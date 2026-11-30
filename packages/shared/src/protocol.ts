@@ -1,0 +1,184 @@
+export type TransportKind = 'webrtc' | 'websocket';
+
+export interface Vec3DTO {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface QuatDTO {
+  x: number;
+  y: number;
+  z: number;
+  w: number;
+}
+
+export interface PeerVehicleSnapshot {
+  peerId: string;
+  name: string;
+  color: [number, number, number];
+  position: Vec3DTO;
+  rotation: QuatDTO;
+  velocity: Vec3DTO;
+  speedKmh: number;
+  isDrifting: boolean;
+  propsSmashed: number;
+  seq: number;
+  timestamp: number;
+  transport: TransportKind;
+}
+
+export interface RoomPeerInfo {
+  peerId: string;
+  name: string;
+  color: [number, number, number];
+  joinedAt: number;
+}
+
+export interface RunRecordDTO {
+  id: string;
+  playerName: string;
+  roomId: string;
+  topSpeedKmh: number;
+  propsSmashed: number;
+  durationSec: number;
+  createdAt: number;
+}
+
+export interface PlayerProfileDTO {
+  id: string;
+  callsign: string;
+  preferredColor: [number, number, number];
+  totalPropsSmashed: number;
+  bestSpeedKmh: number;
+  updatedAt: number;
+}
+
+export type WsClientMessage =
+  | {
+      type: 'room:join';
+      roomId: string;
+      name: string;
+      color: [number, number, number];
+    }
+  | {
+      type: 'room:leave';
+      roomId: string;
+    }
+  | {
+      type: 'ws:state';
+      roomId: string;
+      snapshot: Omit<PeerVehicleSnapshot, 'peerId' | 'transport'>;
+    }
+  | {
+      type: 'rtc:offer';
+      roomId: string;
+      targetPeerId: string;
+      sdp: RTCSessionDescriptionInit;
+    }
+  | {
+      type: 'rtc:answer';
+      roomId: string;
+      targetPeerId: string;
+      sdp: RTCSessionDescriptionInit;
+    }
+  | {
+      type: 'rtc:ice';
+      roomId: string;
+      targetPeerId: string;
+      candidate: RTCIceCandidateInit;
+    }
+  | {
+      type: 'ping';
+      sentAt: number;
+    };
+
+export type WsServerMessage =
+  | {
+      type: 'room:welcome';
+      peerId: string;
+      roomId: string;
+      peers: RoomPeerInfo[];
+      snapshots: PeerVehicleSnapshot[];
+      serverTime: number;
+    }
+  | {
+      type: 'room:peer_joined';
+      roomId: string;
+      peer: RoomPeerInfo;
+    }
+  | {
+      type: 'room:peer_left';
+      roomId: string;
+      peerId: string;
+    }
+  | {
+      type: 'ws:state';
+      roomId: string;
+      snapshot: PeerVehicleSnapshot;
+    }
+  | {
+      type: 'rtc:offer';
+      roomId: string;
+      fromPeerId: string;
+      sdp: RTCSessionDescriptionInit;
+    }
+  | {
+      type: 'rtc:answer';
+      roomId: string;
+      fromPeerId: string;
+      sdp: RTCSessionDescriptionInit;
+    }
+  | {
+      type: 'rtc:ice';
+      roomId: string;
+      fromPeerId: string;
+      candidate: RTCIceCandidateInit;
+    }
+  | {
+      type: 'pong';
+      sentAt: number;
+      serverTime: number;
+    }
+  | {
+      type: 'error';
+      message: string;
+    };
+
+export interface WebRTCDataPacket {
+  type: 'rtc:telemetry' | 'rtc:ping' | 'rtc:pong';
+  snapshot?: Omit<PeerVehicleSnapshot, 'transport'>;
+  sentAt?: number;
+}
+
+export function isFiniteNumber(v: unknown): v is number {
+  return typeof v === 'number' && Number.isFinite(v);
+}
+
+export function sanitizeRoomId(raw: unknown): string {
+  if (typeof raw !== 'string') return 'proving-ground';
+  const cleaned = raw.trim().toLowerCase().replace(/[^a-z0-9-_]/g, '').slice(0, 32);
+  return cleaned || 'proving-ground';
+}
+
+export function sanitizeCallsign(raw: unknown): string {
+  if (typeof raw !== 'string') return 'Driver-99';
+  const cleaned = raw.trim().replace(/[^a-zA-Z0-9 _-]/g, '').slice(0, 20);
+  return cleaned || 'Driver-99';
+}
+
+export function isValidColorTuple(raw: unknown): raw is [number, number, number] {
+  return (
+    Array.isArray(raw) &&
+    raw.length === 3 &&
+    isFiniteNumber(raw[0]) &&
+    isFiniteNumber(raw[1]) &&
+    isFiniteNumber(raw[2]) &&
+    raw[0] >= 0 &&
+    raw[0] <= 1 &&
+    raw[1] >= 0 &&
+    raw[1] <= 1 &&
+    raw[2] >= 0 &&
+    raw[2] <= 1
+  );
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Metro Rush 99",
+  "description": "A custom WebGL2 and TypeScript retro 1999 arcade city racer engine and test arena.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}

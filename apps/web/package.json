@@ -1,0 +1,15 @@
+{
+  "name": "@metro/web",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vp dev --config ../../vite.config.ts --port 3000",
+    "build": "vp build --config ../../vite.config.ts",
+    "check": "vp check"
+  },
+  "dependencies": {
+    "@metro/shared": "workspace:*",
+    "@metro/storage": "workspace:*"
+  }
+}

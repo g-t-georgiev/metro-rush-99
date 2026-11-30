@@ -1,0 +1,6 @@
+[install]
+exact = true
+auto = "auto"
+
+[run]
+shell = "system"

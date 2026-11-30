@@ -1,0 +1,14 @@
+{
+  "name": "@metro/server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun --hot src/index.ts",
+    "start": "bun run src/index.ts"
+  },
+  "dependencies": {
+    "@metro/shared": "workspace:*",
+    "@metro/storage": "workspace:*"
+  }
+}

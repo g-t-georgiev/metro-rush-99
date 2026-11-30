@@ -1,0 +1,476 @@
+import {
+  PeerVehicleSnapshot,
+  RoomPeerInfo,
+  TransportKind,
+  WebRTCDataPacket,
+  WsClientMessage,
+  WsServerMessage,
+} from '@metro/shared';
+
+export type WsConnectionState = 'disconnected' | 'connecting' | 'connected';
+export type RtcPeerState = 'new' | 'signaling' | 'connected' | 'closed' | 'failed';
+
+export interface PeerLinkStatus {
+  peerId: string;
+  name: string;
+  color: [number, number, number];
+  rtcState: RtcPeerState;
+  activeTransport: TransportKind;
+  lastSnapshot: PeerVehicleSnapshot | null;
+}
+
+export interface NetworkStatusSnapshot {
+  wsState: WsConnectionState;
+  wsRttMs: number;
+  roomId: string;
+  localPeerId: string | null;
+  callsign: string;
+  peers: PeerLinkStatus[];
+}
+
+interface ManagedPeer {
+  info: RoomPeerInfo;
+  pc: RTCPeerConnection | null;
+  dc: RTCDataChannel | null;
+  rtcState: RtcPeerState;
+  lastSnapshot: PeerVehicleSnapshot | null;
+}
+
+export class RealtimeClient {
+  private ws: WebSocket | null = null;
+  private wsState: WsConnectionState = 'disconnected';
+  private wsRttMs = 0;
+  private reconnectTimer: number | null = null;
+  private pingTimer: number | null = null;
+  private disposed = false;
+
+  private roomId = 'proving-ground';
+  private callsign = 'Kestrel-01';
+  private color: [number, number, number] = [0.92, 0.22, 0.14];
+  private localPeerId: string | null = null;
+
+  private readonly peers = new Map<string, ManagedPeer>();
+  private readonly statusListeners = new Set<(status: NetworkStatusSnapshot) => void>();
+
+  public onPeerSnapshot: ((snapshot: PeerVehicleSnapshot) => void) | null = null;
+  public onPeerJoined: ((peer: RoomPeerInfo) => void) | null = null;
+  public onPeerLeft: ((peerId: string) => void) | null = null;
+
+  private readonly rtcConfig: RTCConfiguration = {
+    iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+  };
+
+  public subscribe(listener: (status: NetworkStatusSnapshot) => void): () => void {
+    this.statusListeners.add(listener);
+    listener(this.getStatus());
+    return () => {
+      this.statusListeners.delete(listener);
+    };
+  }
+
+  public getStatus(): NetworkStatusSnapshot {
+    const peers: PeerLinkStatus[] = [];
+    for (const p of this.peers.values()) {
+      const rtcOpen = p.dc?.readyState === 'open';
+      peers.push({
+        peerId: p.info.peerId,
+        name: p.info.name,
+        color: p.info.color,
+        rtcState: p.rtcState,
+        activeTransport: rtcOpen ? 'webrtc' : 'websocket',
+        lastSnapshot: p.lastSnapshot,
+      });
+    }
+    return {
+      wsState: this.wsState,
+      wsRttMs: this.wsRttMs,
+      roomId: this.roomId,
+      localPeerId: this.localPeerId,
+      callsign: this.callsign,
+      peers,
+    };
+  }
+
+  private emitStatus(): void {
+    const snap = this.getStatus();
+    for (const fn of this.statusListeners) {
+      fn(snap);
+    }
+  }
+
+  public connect(roomId = 'proving-ground', callsign = 'Kestrel-01', color?: [number, number, number]): void {
+    this.disposed = false;
+    this.roomId = roomId;
+    this.callsign = callsign;
+    if (color) this.color = color;
+
+    if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
+      if (this.ws.readyState === WebSocket.OPEN) {
+        this.sendWs({
+          type: 'room:join',
+          roomId: this.roomId,
+          name: this.callsign,
+          color: this.color,
+        });
+      }
+      return;
+    }
+
+    this.openSocket();
+  }
+
+  public joinRoom(roomId: string, callsign: string, color?: [number, number, number]): void {
+    this.roomId = roomId;
+    this.callsign = callsign;
+    if (color) this.color = color;
+    this.clearPeers();
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      this.sendWs({
+        type: 'room:join',
+        roomId: this.roomId,
+        name: this.callsign,
+        color: this.color,
+      });
+    } else {
+      this.connect(roomId, callsign, color);
+    }
+  }
+
+  private openSocket(): void {
+    if (this.disposed) return;
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const url = `${protocol}//${window.location.host}/ws`;
+
+    this.wsState = 'connecting';
+    this.emitStatus();
+
+    const ws = new WebSocket(url);
+    this.ws = ws;
+
+    ws.onopen = () => {
+      this.wsState = 'connected';
+      this.emitStatus();
+      this.sendWs({
+        type: 'room:join',
+        roomId: this.roomId,
+        name: this.callsign,
+        color: this.color,
+      });
+
+      if (this.pingTimer !== null) window.clearInterval(this.pingTimer);
+      this.pingTimer = window.setInterval(() => {
+        this.sendWs({ type: 'ping', sentAt: performance.now() });
+      }, 3000);
+    };
+
+    ws.onmessage = (event) => {
+      try {
+        const msg = JSON.parse(String(event.data)) as WsServerMessage;
+        this.handleServerMessage(msg);
+      } catch {
+        // Ignore malformed server frames
+      }
+    };
+
+    ws.onclose = () => {
+      this.wsState = 'disconnected';
+      this.localPeerId = null;
+      this.clearPeers();
+      if (this.pingTimer !== null) {
+        window.clearInterval(this.pingTimer);
+        this.pingTimer = null;
+      }
+      this.emitStatus();
+
+      if (!this.disposed) {
+        if (this.reconnectTimer !== null) window.clearTimeout(this.reconnectTimer);
+        this.reconnectTimer = window.setTimeout(() => this.openSocket(), 2500);
+      }
+    };
+
+    ws.onerror = () => {
+      ws.close();
+    };
+  }
+
+  private handleServerMessage(msg: WsServerMessage): void {
+    switch (msg.type) {
+      case 'pong': {
+        this.wsRttMs = Math.max(1, Math.round(performance.now() - msg.sentAt));
+        this.emitStatus();
+        return;
+      }
+
+      case 'room:welcome': {
+        this.localPeerId = msg.peerId;
+        this.roomId = msg.roomId;
+        this.clearPeers();
+
+        for (const peer of msg.peers) {
+          this.registerPeer(peer);
+        }
+        for (const snap of msg.snapshots) {
+          const p = this.peers.get(snap.peerId);
+          if (p) {
+            p.lastSnapshot = snap;
+            this.onPeerSnapshot?.(snap);
+          }
+        }
+        this.emitStatus();
+        return;
+      }
+
+      case 'room:peer_joined': {
+        if (msg.peer.peerId === this.localPeerId) return;
+        this.registerPeer(msg.peer);
+        this.emitStatus();
+        return;
+      }
+
+      case 'room:peer_left': {
+        this.removePeer(msg.peerId);
+        this.emitStatus();
+        return;
+      }
+
+      case 'ws:state': {
+        const peer = this.peers.get(msg.snapshot.peerId);
+        if (peer) {
+          // Prefer live WebRTC stream when open; fall back to WebSocket otherwise
+          if (peer.dc?.readyState !== 'open') {
+            peer.lastSnapshot = msg.snapshot;
+            this.onPeerSnapshot?.(msg.snapshot);
+          }
+        }
+        return;
+      }
+
+      case 'rtc:offer': {
+        void this.handleRtcOffer(msg.fromPeerId, msg.sdp);
+        return;
+      }
+
+      case 'rtc:answer': {
+        void this.handleRtcAnswer(msg.fromPeerId, msg.sdp);
+        return;
+      }
+
+      case 'rtc:ice': {
+        void this.handleRtcIce(msg.fromPeerId, msg.candidate);
+        return;
+      }
+    }
+  }
+
+  private registerPeer(info: RoomPeerInfo): void {
+    if (this.peers.has(info.peerId)) return;
+
+    const managed: ManagedPeer = {
+      info,
+      pc: null,
+      dc: null,
+      rtcState: 'new',
+      lastSnapshot: null,
+    };
+    this.peers.set(info.peerId, managed);
+    this.onPeerJoined?.(info);
+
+    // Deterministic tie-breaker: larger peerId initiates WebRTC offer
+    if (this.localPeerId && this.localPeerId > info.peerId) {
+      void this.initiatePeerConnection(managed);
+    }
+  }
+
+  private createPeerConnection(managed: ManagedPeer): RTCPeerConnection | null {
+    if (typeof RTCPeerConnection === 'undefined') return null;
+
+    const pc = new RTCPeerConnection(this.rtcConfig);
+    managed.pc = pc;
+    managed.rtcState = 'signaling';
+
+    pc.onicecandidate = (ev) => {
+      if (ev.candidate) {
+        this.sendWs({
+          type: 'rtc:ice',
+          roomId: this.roomId,
+          targetPeerId: managed.info.peerId,
+          candidate: ev.candidate.toJSON(),
+        });
+      }
+    };
+
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === 'connected') {
+        managed.rtcState = 'connected';
+      } else if (pc.connectionState === 'failed') {
+        managed.rtcState = 'failed';
+      } else if (pc.connectionState === 'closed') {
+        managed.rtcState = 'closed';
+      }
+      this.emitStatus();
+    };
+
+    pc.ondatachannel = (ev) => {
+      this.attachDataChannel(managed, ev.channel);
+    };
+
+    return pc;
+  }
+
+  private attachDataChannel(managed: ManagedPeer, dc: RTCDataChannel): void {
+    managed.dc = dc;
+    dc.onopen = () => {
+      managed.rtcState = 'connected';
+      this.emitStatus();
+    };
+    dc.onclose = () => {
+      if (managed.rtcState === 'connected') {
+        managed.rtcState = 'closed';
+      }
+      this.emitStatus();
+    };
+    dc.onmessage = (ev) => {
+      try {
+        const pkt = JSON.parse(String(ev.data)) as WebRTCDataPacket;
+        if (pkt.type === 'rtc:telemetry' && pkt.snapshot) {
+          const fullSnap: PeerVehicleSnapshot = {
+            ...pkt.snapshot,
+            peerId: managed.info.peerId,
+            transport: 'webrtc',
+          };
+          managed.lastSnapshot = fullSnap;
+          this.onPeerSnapshot?.(fullSnap);
+        }
+      } catch {
+        // Ignore malformed RTC frame
+      }
+    };
+  }
+
+  private async initiatePeerConnection(managed: ManagedPeer): Promise<void> {
+    const pc = this.createPeerConnection(managed);
+    if (!pc) return;
+    try {
+      const dc = pc.createDataChannel('telemetry', { ordered: false, maxRetransmits: 0 });
+      this.attachDataChannel(managed, dc);
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      this.sendWs({
+        type: 'rtc:offer',
+        roomId: this.roomId,
+        targetPeerId: managed.info.peerId,
+        sdp: offer,
+      });
+    } catch {
+      managed.rtcState = 'failed';
+      this.emitStatus();
+    }
+  }
+
+  private async handleRtcOffer(fromPeerId: string, sdp: RTCSessionDescriptionInit): Promise<void> {
+    const managed = this.peers.get(fromPeerId);
+    if (!managed) return;
+    const pc = managed.pc ?? this.createPeerConnection(managed);
+    if (!pc) return;
+    try {
+      await pc.setRemoteDescription(new RTCSessionDescription(sdp));
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      this.sendWs({
+        type: 'rtc:answer',
+        roomId: this.roomId,
+        targetPeerId: fromPeerId,
+        sdp: answer,
+      });
+    } catch {
+      managed.rtcState = 'failed';
+      this.emitStatus();
+    }
+  }
+
+  private async handleRtcAnswer(fromPeerId: string, sdp: RTCSessionDescriptionInit): Promise<void> {
+    const managed = this.peers.get(fromPeerId);
+    if (!managed?.pc) return;
+    try {
+      await managed.pc.setRemoteDescription(new RTCSessionDescription(sdp));
+    } catch {
+      managed.rtcState = 'failed';
+    }
+  }
+
+  private async handleRtcIce(fromPeerId: string, candidate: RTCIceCandidateInit): Promise<void> {
+    const managed = this.peers.get(fromPeerId);
+    if (!managed?.pc) return;
+    try {
+      await managed.pc.addIceCandidate(new RTCIceCandidate(candidate));
+    } catch {
+      // Ignore late ICE candidates
+    }
+  }
+
+  public broadcastTelemetry(snapshot: Omit<PeerVehicleSnapshot, 'peerId' | 'transport'>): void {
+    if (!this.localPeerId) return;
+
+    let needWsFallback = false;
+    const rtcPacket: WebRTCDataPacket = {
+      type: 'rtc:telemetry',
+      snapshot: {
+        ...snapshot,
+        peerId: this.localPeerId,
+      },
+    };
+    const encodedRtc = JSON.stringify(rtcPacket);
+
+    for (const peer of this.peers.values()) {
+      if (peer.dc && peer.dc.readyState === 'open') {
+        try {
+          peer.dc.send(encodedRtc);
+        } catch {
+          needWsFallback = true;
+        }
+      } else {
+        needWsFallback = true;
+      }
+    }
+
+    // Send over WebSocket when any peer lacks an open WebRTC DataChannel (or to update room snapshot)
+    if (needWsFallback && this.ws?.readyState === WebSocket.OPEN) {
+      this.sendWs({
+        type: 'ws:state',
+        roomId: this.roomId,
+        snapshot,
+      });
+    }
+  }
+
+  private sendWs(msg: WsClientMessage): void {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify(msg));
+    }
+  }
+
+  private removePeer(peerId: string): void {
+    const peer = this.peers.get(peerId);
+    if (!peer) return;
+    peer.dc?.close();
+    peer.pc?.close();
+    this.peers.delete(peerId);
+    this.onPeerLeft?.(peerId);
+  }
+
+  private clearPeers(): void {
+    for (const peerId of Array.from(this.peers.keys())) {
+      this.removePeer(peerId);
+    }
+  }
+
+  public dispose(): void {
+    this.disposed = true;
+    if (this.reconnectTimer !== null) window.clearTimeout(this.reconnectTimer);
+    if (this.pingTimer !== null) window.clearInterval(this.pingTimer);
+    this.clearPeers();
+    this.ws?.close();
+    this.ws = null;
+    this.wsState = 'disconnected';
+  }
+}
