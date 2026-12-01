@@ -7,6 +7,7 @@ import {
   RoadblockSite,
   roadblockSlots,
 } from '../game/policeTactics';
+import { isDiveThreat } from '../game/pedestrianRules';
 import { nearestRoadNode, planRoadRoute } from '../game/roadRoute';
 import {
   followSpeedLimit,
@@ -521,15 +522,14 @@ export class PedestrianAISystem extends System {
       const ped = world.requireComponent(peds[i], PedestrianBrainComponent);
       const item = world.requireComponent(peds[i], RenderableComponent).items[0];
 
-      // Check threat radius (9.5m) and immediately leap perpendicular away
+      // A vehicle bearing down on them: leap sideways out of its path
       if (ped.diveTimer <= 0) {
         for (let h = 0; h < hazards.length; h++) {
           const hz = hazards[h];
           const dx = ped.position.x - hz.x;
           const dz = ped.position.z - hz.z;
           const dist = Math.hypot(dx, dz);
-          const hSpeed = Math.hypot(hz.vx, hz.vz);
-          if (dist < 9.5 && (hSpeed > 2.2 || dist < 4.5)) {
+          if (isDiveThreat(ped.position.x, ped.position.z, hz)) {
             ped.diveTimer = ped.diveDuration;
             // Choose vector perpendicular + away from vehicle velocity
             const nx = dist > 0.01 ? dx / dist : 1;
