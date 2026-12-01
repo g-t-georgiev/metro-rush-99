@@ -54,6 +54,7 @@ import { createProceduralTextures, ProceduralTextureSet } from '../engine/textur
 import { FixedTimestepLoop } from '../engine/time';
 import { RealtimeClient } from '../network/RealtimeClient';
 import { CameraMode, ChaseCameraController } from './chaseCamera';
+import { BACKEND_ENABLED } from '../config/runtime';
 import { CityMapLayout, CityWorld, createMidtownCity } from './cityBuilder';
 import { DifficultyTier, MissionHudState, MissionManager } from './missions';
 import {
@@ -199,11 +200,12 @@ export class GameWorld {
     );
     this.vehicle.applyArchetype(initialSpec);
 
-    this.realtime = new RealtimeClient();
-    this.storage = new StorageController()
-      .registerAdapter(new IndexedDBAdapter('metro_rush_99_db', 1))
-      .registerAdapter(new HttpRemoteStorageAdapter('/api/storage'))
-      .registerAdapter(new MemoryAdapter());
+    this.realtime = new RealtimeClient(BACKEND_ENABLED);
+    this.storage = new StorageController().registerAdapter(new IndexedDBAdapter('metro_rush_99_db', 1));
+    if (BACKEND_ENABLED) {
+      this.storage.registerAdapter(new HttpRemoteStorageAdapter('/api/storage'));
+    }
+    this.storage.registerAdapter(new MemoryAdapter());
 
     // Pre-build GPU meshes for all 6 vehicle archetypes
     for (const spec of VEHICLE_ROSTER) {

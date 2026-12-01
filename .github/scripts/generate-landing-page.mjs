@@ -9,6 +9,8 @@ const { generatedAt, branches } = JSON.parse(fs.readFileSync(inFile, 'utf8'));
 const repo = process.env.REPO || '';
 const defaultBranch = process.env.DEFAULT_BRANCH || 'main';
 const PINNED = [defaultBranch, 'dev'];
+const FAVICON =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="12" fill="#0f172a"/><path d="M12 46 22 18h8l-4 12h12l4-12h8L40 46h-8l4-11H24l-4 11z" fill="#f59e0b"/></svg>';
 
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -51,6 +53,7 @@ const html = `<!doctype html>
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Metro Rush 99 · Branch builds</title>
   <meta name="description" content="Playable builds of every active Metro Rush 99 branch." />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,${encodeURIComponent(FAVICON)}" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=JetBrains+Mono:wght@500&family=Plus+Jakarta+Sans:wght@400;600&display=swap" rel="stylesheet" />
