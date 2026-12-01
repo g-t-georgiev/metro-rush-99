@@ -1,7 +1,13 @@
+import { CITY_MISSIONS, MissionKind } from '../missions';
 import { getVehicleArchetype, isKnownVehicleId, VehicleArchetypeId } from '../vehicles';
 
 export const PROGRESS_STORAGE_KEY = 'metro_rush_99_progression_v1';
 const DEFAULT_VEHICLE: VehicleArchetypeId = 'kestrel_gt';
+
+/** Only races count toward unlocks: a Rampage or a cruise has no one to beat. */
+const WIN_KINDS: ReadonlySet<MissionKind> = new Set<MissionKind>(['blitz', 'checkpoint', 'circuit']);
+/** The most wins anyone can earn: one per race. */
+const MAX_WINS = CITY_MISSIONS.filter((m) => WIN_KINDS.has(m.kind)).length;
 
 /** The subset of the Web Storage API this service needs (localStorage in the browser). */
 export type KeyValueStore = Pick<Storage, 'getItem' | 'setItem'>;
@@ -19,7 +25,10 @@ function browserStore(): KeyValueStore | null {
  * persisted between sessions. Knows nothing about rendering or physics.
  */
 export class ProgressionService {
-  private wins = 0;
+  /** Race missions won at least once. Replaying the same race never counts twice. */
+  private readonly wonMissions = new Set<string>();
+  /** Win count from saves made before wins were tracked per mission; kept so no one loses a car. */
+  private legacyWins = 0;
   private unlockAllFlag = false;
   private vehicle: VehicleArchetypeId = DEFAULT_VEHICLE;
 
@@ -27,8 +36,9 @@ export class ProgressionService {
     this.load();
   }
 
+  /** Distinct races won (or the old save's count, if that is higher). */
   public get missionWins(): number {
-    return this.wins;
+    return Math.max(this.legacyWins, this.wonMissions.size);
   }
 
   public get unlockAll(): boolean {
@@ -41,7 +51,7 @@ export class ProgressionService {
 
   public isVehicleUnlocked(id: VehicleArchetypeId): boolean {
     if (this.unlockAllFlag) return true;
-    return this.wins >= getVehicleArchetype(id).unlockWinsRequired;
+    return this.missionWins >= getVehicleArchetype(id).unlockWinsRequired;
   }
 
   /** Make `id` the saved car. Returns false (and changes nothing) if it is locked. */
@@ -52,9 +62,16 @@ export class ProgressionService {
     return true;
   }
 
-  public recordWin(): void {
-    this.wins++;
+  /**
+   * Record a won mission. Returns true if it raised the win count: the first
+   * win of each race does, while replays and non-race modes (Rampage, Cruise) don't.
+   */
+  public recordWin(missionId: string, kind: MissionKind): boolean {
+    if (!WIN_KINDS.has(kind) || this.wonMissions.has(missionId)) return false;
+    const before = this.missionWins;
+    this.wonMissions.add(missionId);
     this.save();
+    return this.missionWins > before;
   }
 
   public toggleUnlockAll(): void {
@@ -66,9 +83,19 @@ export class ProgressionService {
     try {
       const raw = this.store?.getItem(PROGRESS_STORAGE_KEY);
       if (raw) {
-        const parsed = JSON.parse(raw) as { missionWins?: unknown; unlockAll?: unknown; vehicleId?: unknown };
-        if (typeof parsed.missionWins === 'number' && Number.isFinite(parsed.missionWins)) {
-          this.wins = Math.max(0, Math.floor(parsed.missionWins));
+        const parsed = JSON.parse(raw) as {
+          missionWins?: unknown;
+          legacyWins?: unknown;
+          wonMissions?: unknown;
+          unlockAll?: unknown;
+          vehicleId?: unknown;
+        };
+        if (Array.isArray(parsed.wonMissions)) {
+          for (const id of parsed.wonMissions) if (typeof id === 'string') this.wonMissions.add(id);
+          this.legacyWins = toWinCount(parsed.legacyWins);
+        } else {
+          // A save from before per-mission tracking: honour its count, capped at the races there are.
+          this.legacyWins = toWinCount(parsed.missionWins);
         }
         if (typeof parsed.unlockAll === 'boolean') this.unlockAllFlag = parsed.unlockAll;
         if (typeof parsed.vehicleId === 'string' && isKnownVehicleId(parsed.vehicleId)) {
@@ -86,10 +113,21 @@ export class ProgressionService {
     try {
       this.store?.setItem(
         PROGRESS_STORAGE_KEY,
-        JSON.stringify({ missionWins: this.wins, unlockAll: this.unlockAllFlag, vehicleId: this.vehicle }),
+        JSON.stringify({
+          missionWins: this.missionWins,
+          legacyWins: this.legacyWins,
+          wonMissions: [...this.wonMissions],
+          unlockAll: this.unlockAllFlag,
+          vehicleId: this.vehicle,
+        }),
       );
     } catch {
       // Quota or disabled storage: progression just won't persist.
     }
   }
+}
+
+function toWinCount(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 0;
+  return Math.min(MAX_WINS, Math.max(0, Math.floor(value)));
 }

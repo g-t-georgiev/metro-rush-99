@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { CITY_MISSIONS } from '../src/game/missions';
 import { shallowEqual } from '../src/hooks/shallowEqual';
 import { KeyValueStore, PROGRESS_STORAGE_KEY, ProgressionService } from '../src/game/services/ProgressionService';
 import { VEHICLE_ROSTER } from '../src/game/vehicles';
@@ -14,6 +15,7 @@ function memoryStore(initial?: object): KeyValueStore & { data: Map<string, stri
 }
 
 const lockedCar = VEHICLE_ROSTER.find((v) => v.unlockWinsRequired > 0)!;
+const RACES = CITY_MISSIONS.filter((m) => m.kind === 'blitz' || m.kind === 'checkpoint' || m.kind === 'circuit');
 
 describe('ProgressionService', () => {
   test('starts with defaults when nothing is saved', () => {
@@ -27,10 +29,13 @@ describe('ProgressionService', () => {
     const store = memoryStore();
     const p = new ProgressionService(store);
     expect(p.selectVehicle(lockedCar.id)).toBe(false);
-    for (let i = 0; i < lockedCar.unlockWinsRequired; i++) p.recordWin();
+    const races = RACES.slice(0, lockedCar.unlockWinsRequired);
+    for (const m of races) p.recordWin(m.id, m.kind);
     expect(p.selectVehicle(lockedCar.id)).toBe(true);
     expect(JSON.parse(store.data.get(PROGRESS_STORAGE_KEY)!)).toEqual({
       missionWins: lockedCar.unlockWinsRequired,
+      legacyWins: 0,
+      wonMissions: races.map((m) => m.id),
       unlockAll: false,
       vehicleId: lockedCar.id,
     });
@@ -63,7 +68,7 @@ describe('ProgressionService', () => {
     store.data.set(PROGRESS_STORAGE_KEY, '{not json');
     expect(() => new ProgressionService(store)).not.toThrow();
     const noStore = new ProgressionService(null);
-    expect(() => noStore.recordWin()).not.toThrow();
+    expect(() => noStore.recordWin(RACES[0].id, RACES[0].kind)).not.toThrow();
     expect(noStore.missionWins).toBe(1);
   });
 });
@@ -82,5 +87,34 @@ describe('shallowEqual', () => {
     expect(shallowEqual(NaN, NaN)).toBe(true);
     expect(shallowEqual<unknown>(null, {})).toBe(false);
     expect(shallowEqual<unknown>([1, 2], { 0: 1, 1: 2 })).toBe(false);
+  });
+
+  test('replaying a won race, or winning Rampage or Cruise, does not add wins (bug: win farming)', () => {
+    const p = new ProgressionService(memoryStore());
+    const [race] = RACES;
+    expect(p.recordWin(race.id, race.kind)).toBe(true);
+    for (let i = 0; i < 10; i++) expect(p.recordWin(race.id, race.kind)).toBe(false);
+    for (const m of CITY_MISSIONS.filter((m) => m.kind === 'rampage' || m.kind === 'cruise')) {
+      for (let i = 0; i < 10; i++) expect(p.recordWin(m.id, m.kind)).toBe(false);
+    }
+    expect(p.missionWins).toBe(1);
+  });
+
+  test('won races survive a reload', () => {
+    const store = memoryStore();
+    const a = new ProgressionService(store);
+    a.recordWin(RACES[0].id, RACES[0].kind);
+    a.recordWin(RACES[1].id, RACES[1].kind);
+    const b = new ProgressionService(store);
+    expect(b.missionWins).toBe(2);
+    expect(b.recordWin(RACES[0].id, RACES[0].kind)).toBe(false);
+  });
+
+  test('an old save keeps its unlocks, capped at the number of races', () => {
+    const store = memoryStore({ missionWins: 40, unlockAll: false, vehicleId: 'kestrel_gt' });
+    const a = new ProgressionService(store);
+    expect(a.missionWins).toBe(RACES.length);
+    a.recordWin(RACES[0].id, RACES[0].kind); // rewrites the save in the new format
+    expect(new ProgressionService(store).missionWins).toBe(RACES.length);
   });
 });
