@@ -7,7 +7,8 @@ import {
   WsServerMessage,
 } from '@metro/shared';
 
-export type WsConnectionState = 'disconnected' | 'connecting' | 'connected';
+/** `offline` means this build has no realtime backend, so no socket is opened. */
+export type WsConnectionState = 'offline' | 'disconnected' | 'connecting' | 'connected';
 export type RtcPeerState = 'new' | 'signaling' | 'connected' | 'closed' | 'failed';
 
 export interface PeerLinkStatus {
@@ -38,7 +39,7 @@ interface ManagedPeer {
 
 export class RealtimeClient {
   private ws: WebSocket | null = null;
-  private wsState: WsConnectionState = 'disconnected';
+  private wsState: WsConnectionState;
   private wsRttMs = 0;
   private reconnectTimer: number | null = null;
   private pingTimer: number | null = null;
@@ -59,6 +60,11 @@ export class RealtimeClient {
   private readonly rtcConfig: RTCConfiguration = {
     iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
   };
+
+  /** @param enabled false when the build has no `/ws` backend (static previews). */
+  constructor(private readonly enabled = true) {
+    this.wsState = enabled ? 'disconnected' : 'offline';
+  }
 
   public subscribe(listener: (status: NetworkStatusSnapshot) => void): () => void {
     this.statusListeners.add(listener);
@@ -138,6 +144,11 @@ export class RealtimeClient {
 
   private openSocket(): void {
     if (this.disposed) return;
+    if (!this.enabled) {
+      this.wsState = 'offline';
+      this.emitStatus();
+      return;
+    }
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const url = `${protocol}//${window.location.host}/ws`;
 

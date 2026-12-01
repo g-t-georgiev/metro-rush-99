@@ -28,6 +28,7 @@ import { WeatherMode } from './engine/particles';
 import { TimeOfDay } from './engine/renderer';
 import { CityMapLayout } from './game/cityBuilder';
 import { GameWorld, TelemetrySnapshot } from './game/gameWorld';
+import { BACKEND_ENABLED } from './config/runtime';
 import { CITY_MISSIONS, DifficultyTier } from './game/missions';
 import { VEHICLE_ROSTER } from './game/vehicles';
 import { NetworkStatusSnapshot } from './network/RealtimeClient';
@@ -1030,14 +1031,16 @@ export default function App() {
                     <span className="text-xs font-mono-tabular text-slate-400">{storage.latencyMs} ms</span>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-1.5">
+                  <div className={`grid ${BACKEND_ENABLED ? 'grid-cols-3' : 'grid-cols-2'} gap-1.5`}>
                     {(
                       [
                         { id: 'indexeddb', label: 'IndexedDB' },
                         { id: 'remote-http', label: 'SQLite API' },
                         { id: 'memory', label: 'Memory' },
                       ] as const
-                    ).map((item) => (
+                    )
+                      .filter((item) => BACKEND_ENABLED || item.id !== 'remote-http')
+                      .map((item) => (
                       <button
                         key={item.id}
                         type="button"
