@@ -10,7 +10,7 @@ export function GarageTab() {
   return (
     <section className="space-y-3">
       <div className="flex items-center justify-between text-xs">
-        <span className="text-slate-400 font-mono-tabular">Race/Blitz Wins: {t.missionWins}</span>
+        <span className="text-slate-400 font-mono-tabular">Races won: {t.missionWins}</span>
         <button
           type="button"
           onClick={() => world?.toggleUnlockAllGarage()}

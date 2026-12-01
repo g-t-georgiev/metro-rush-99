@@ -231,7 +231,7 @@ export class GameWorld {
     this.missions.onMissionCompleted = (mission, elapsedSec, smashed, wonRace) => {
       this.audio.playCheckpoint(true);
       this.events.emit('MISSION_COMPLETED', { missionId: mission.id, kind: mission.kind, elapsedSec, wonRace });
-      if (wonRace) this.progression.recordWin();
+      if (wonRace) this.progression.recordWin(mission.id, mission.kind);
       void this.storage.saveRunRecord({
         id: `mission_${mission.id}_${Date.now()}`,
         playerName: `${this.realtime.getStatus().callsign} (${mission.title})`,
