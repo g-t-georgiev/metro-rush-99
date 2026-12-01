@@ -2,6 +2,7 @@ import { ECSWorld, System, SystemContext } from '@metro/shared';
 import { clamp, lerp, vec3 } from '../engine/math';
 import { DifficultyTier } from '../game/missions';
 import { mayStartCrossing } from '../game/crosswalks';
+import { BlockReason, stepHonk } from '../game/honkRules';
 import type { CityWorld } from '../game/cityBuilder';
 import { drawbridgeGateClosed } from '../game/drawbridge';
 import {
@@ -32,7 +33,7 @@ import {
   SteeringComponent,
   TrafficBrainComponent,
 } from './components';
-import { AgentImpactEvent } from './events';
+import { AgentImpactEvent, HonkEvent } from './events';
 import { CityResource, MissionResource } from './resources';
 
 /** A chasing cop this close lunges straight at the player instead of leading them. */
@@ -91,6 +92,8 @@ export class TrafficAISystem extends System {
       world.requireComponent(agents[i], ActiveComponent).active = i < activeQuota;
     }
     this.collectObstacles(world);
+    // Rammed by the player last step: an instant honk.
+    const impacts = world.events.read(AgentImpactEvent);
 
     for (let i = 0; i < agents.length; i++) {
       const id = agents[i];
@@ -133,10 +136,8 @@ export class TrafficAISystem extends System {
       const sLen = Math.hypot(sx, sz) || 1;
       const distToCentre = ((segNode.x - body.position.x) * sx + (segNode.z - body.position.z) * sz) / sLen;
       const light = signalLight(segNode, travelAxis(sx, sz), ctx.elapsedTime);
-      let desiredSpeed = Math.min(
-        signalSpeedLimit(light, distToCentre, brain.cruiseSpeed),
-        followSpeedLimit(this.obstacleOf.get(id)!, this.obstacles, brain.cruiseSpeed),
-      );
+      const trafficLimit = followSpeedLimit(this.obstacleOf.get(id)!, this.obstacles, brain.cruiseSpeed);
+      let desiredSpeed = Math.min(signalSpeedLimit(light, distToCentre, brain.cruiseSpeed), trafficLimit);
       // Hold short of the drawbridge while it is up or about to go up.
       const bridge = city.drawbridge as CityWorld['drawbridge'] | undefined; // absent in bare test cities
       const from = nodes[route.currentNodeId];
@@ -152,6 +153,12 @@ export class TrafficAISystem extends System {
         desiredSpeed = Math.min(desiredSpeed, barrierSpeedLimit((hingeX - body.position.x) * dir, brain.cruiseSpeed));
       }
 
+      // Held up by traffic on a green light: worth a honk if it lasts (not at a red or the bridge).
+      let blockedBy: BlockReason = null;
+      if (light === 'green' && trafficLimit < brain.cruiseSpeed * 0.2 && desiredSpeed === trafficLimit) {
+        blockedBy = 'traffic';
+      }
+
       // Yield if the player is directly in front
       const pdx = player.position.x - body.position.x;
       const pdz = player.position.z - body.position.z;
@@ -162,7 +169,13 @@ export class TrafficAISystem extends System {
         const dot = (pdx / (pDist || 1)) * fx + (pdz / (pDist || 1)) * fz;
         if (dot > 0.65) {
           desiredSpeed = Math.min(desiredSpeed, pDist < 7 ? 0 : brain.cruiseSpeed * 0.35);
+          if (pDist < 10) blockedBy = 'player';
         }
+      }
+
+      if (stepHonk(brain.honk, blockedBy, hasImpact(impacts, id), ctx.dt)) {
+        const pitch = brain.archetypeId === 'metro_bus' ? 0.72 : 1 + ((id % 3) - 1) * 0.06;
+        world.events.send(HonkEvent, new HonkEvent(id, body.position.x, body.position.z, pitch));
       }
 
       steer.seek(laneTgtX, laneTgtZ, desiredSpeed, 2.8);

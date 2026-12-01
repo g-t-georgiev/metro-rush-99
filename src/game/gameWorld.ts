@@ -64,6 +64,8 @@ import { EntityFactory, PEDESTRIAN_SHIRTS } from './prefabs';
 import { ChaseCameraController } from './chaseCamera';
 import { BACKEND_ENABLED } from '../config/runtime';
 import { CityMapLayout, CityWorld, createMidtownCity } from './cityBuilder';
+import { HonkEvent } from '../ecs/events';
+import { honkPan, honkVolume } from './honkRules';
 import { riverRespawn, SINK_DEPTH_M, SINK_SECONDS } from './river';
 import {
   DifficultyTier,
@@ -629,6 +631,28 @@ export class GameWorld {
     this.camera.aspect = width / Math.max(height, 1);
   }
 
+  /** Horns honked this step, nearest two only, panned and faded by where they are. */
+  private playHorns(): void {
+    const honks = this.ecs.events.read(HonkEvent);
+    if (honks.length === 0) return;
+    const v = this.vehicle;
+    quat.getForward(this.hornForward, v.rotation);
+    let played = 0;
+    for (const h of [...honks].sort((a, b) => this.distanceTo(a) - this.distanceTo(b))) {
+      const volume = honkVolume(this.distanceTo(h));
+      if (volume <= 0 || played === 2) break;
+      const pan = honkPan(v.position.x, v.position.z, this.hornForward.x, this.hornForward.z, h.x, h.z);
+      this.audio.playHorn(volume, h.pitch, pan);
+      played++;
+    }
+  }
+
+  private distanceTo(h: HonkEvent): number {
+    return Math.hypot(h.x - this.vehicle.position.x, h.z - this.vehicle.position.z);
+  }
+
+  private readonly hornForward = vec3.create();
+
   /** Seconds left of sinking after going into the river; 0 when on land. */
   private sinkTimer = 0;
   private readonly sinkAt = vec3.create();
@@ -754,6 +778,8 @@ export class GameWorld {
     this.impactSoundCooldown = Math.max(0, this.impactSoundCooldown - dt);
 
     this.ecs.stepFixed(dt, this.elapsedTime);
+
+    this.playHorns();
 
     // In the river (fell short of a drawbridge jump): splash, sink dead in the water, then back to the bank road.
     if (this.sinkTimer > 0) {

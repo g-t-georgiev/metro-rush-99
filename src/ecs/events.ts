@@ -6,6 +6,18 @@ import { EntityId } from '@metro/shared';
  * bus instead.
  */
 
+/** A civilian driver honked this step. Played by the game world, louder the nearer it is. */
+export class HonkEvent {
+  public static readonly typeName = 'HonkEvent';
+  constructor(
+    public readonly entity: EntityId,
+    public readonly x: number,
+    public readonly z: number,
+    /** 1 for a car; lower for a bus. */
+    public readonly pitch: number,
+  ) {}
+}
+
 /** The player's car hit an AI body this step. */
 export class AgentImpactEvent {
   public static readonly typeName = 'AgentImpactEvent';
