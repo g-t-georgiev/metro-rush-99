@@ -139,6 +139,33 @@ export class ActiveComponent extends Component {
   }
 }
 
+/**
+ * Where an AI body wants to go this step. Brains write it; AgentLocomotionSystem
+ * reads it and moves the body. With no target the body coasts to a stop.
+ */
+export class SteeringComponent extends Component {
+  public static override readonly typeName = 'SteeringComponent';
+  public hasTarget = false;
+  public targetX = 0;
+  public targetZ = 0;
+  public targetSpeed = 0;
+  /** Max yaw rate in rad/s. */
+  public turnRate = 2.8;
+
+  public seek(x: number, z: number, speed: number, turnRate: number): void {
+    this.hasTarget = true;
+    this.targetX = x;
+    this.targetZ = z;
+    this.targetSpeed = speed;
+    this.turnRate = turnRate;
+  }
+
+  public stop(): void {
+    this.hasTarget = false;
+    this.targetSpeed = 0;
+  }
+}
+
 /** Follows the city road graph node to node. */
 export class RouteFollowerComponent extends Component {
   public static override readonly typeName = 'RouteFollowerComponent';

@@ -13,6 +13,12 @@ import {
   TrafficAISystem,
 } from '../ecs/aiSystems';
 import {
+  AgentLocomotionSystem,
+  AgentPlayerCollisionSystem,
+  AgentStaticCollisionSystem,
+  AgentVisualSyncSystem,
+} from '../ecs/agentSystems';
+import {
   ActiveComponent,
   CameraRigComponent,
   KinematicBodyComponent,
@@ -436,6 +442,10 @@ export class GameWorld {
       .addFixedSystem(this.policeSystem)
       .addFixedSystem(this.rivalSystem)
       .addFixedSystem(this.pedestrianSystem)
+      .addFixedSystem(new AgentLocomotionSystem())
+      .addFixedSystem(new AgentStaticCollisionSystem())
+      .addFixedSystem(new AgentPlayerCollisionSystem())
+      .addFixedSystem(new AgentVisualSyncSystem())
       .addFixedSystem(new MissionSystem())
       .addFixedSystem(
         new NetworkSyncSystem(
