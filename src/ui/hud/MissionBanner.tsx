@@ -85,7 +85,9 @@ export function MissionBanner() {
               ? mission.totalRacers > 1
                 ? `Finished ${formatOrdinal(mission.racePosition)} in ${mission.elapsedSec.toFixed(1)}s`
                 : `Completed in ${mission.elapsedSec.toFixed(1)}s`
-              : 'Time Expired'}
+              : mission.failReason === 'wrecked'
+                ? 'Wrecked. Race lost'
+                : 'Time Expired'}
           </span>
           <div className="flex items-center gap-2">
             <button

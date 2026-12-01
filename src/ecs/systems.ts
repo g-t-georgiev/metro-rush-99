@@ -145,7 +145,14 @@ export class MissionSystem extends System {
     const input = world.getComponent(players[0], VehicleInputComponent);
     const playerStarted =
       (input !== undefined && input.inputs.throttle > 0.05) || Math.abs(vehicle.forwardSpeedMs) > 1.5;
-    beacon.manager.step(vehicle.position, this.forwardTmp, vehicle.propsSmashed, ctx.dt, playerStarted);
+    beacon.manager.step(
+      vehicle.position,
+      this.forwardTmp,
+      vehicle.propsSmashed,
+      ctx.dt,
+      playerStarted,
+      vehicle.disabledTimer > 0,
+    );
 
     const hud = beacon.manager.getHudState(vehicle.position, this.forwardTmp);
     if (hud.targetPosition && (hud.status === 'active' || hud.status === 'idle')) {
