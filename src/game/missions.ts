@@ -112,7 +112,12 @@ export const CITY_MISSIONS: readonly MissionDefinition[] = [
 
 export class MissionManager {
   private currentMissionIndex = 0;
-  private status: 'idle' | 'active' | 'completed' | 'failed' = 'active';
+  /**
+   * 'idle' = staged on the start line, clock stopped. A mission goes 'active'
+   * the first time the player drives (see step), so the timer never burns
+   * while the player is still in a menu.
+   */
+  private status: 'idle' | 'active' | 'completed' | 'failed' = 'idle';
   private checkpointIndex = 0;
   private currentLap = 1;
   private elapsedSec = 0;
@@ -154,7 +159,7 @@ export class MissionManager {
     this.elapsedSec = 0;
     this.baselineSmashed = currentPropsSmashed;
     this.lastSmashCount = currentPropsSmashed;
-    this.status = 'active';
+    this.status = 'idle';
     this.racePosition = 1;
     this.totalRacers = mission.hasRivals ? 4 : 1;
     return mission;
@@ -163,6 +168,12 @@ export class MissionManager {
   public setRaceStandings(position: number, total: number): void {
     this.racePosition = position;
     this.totalRacers = total;
+  }
+
+  /** Re-anchor the smash counter, e.g. after the arena props were reset. */
+  public rebaseSmashCount(currentPropsSmashed: number): void {
+    this.baselineSmashed = currentPropsSmashed;
+    this.lastSmashCount = currentPropsSmashed;
   }
 
   public getPlayerRaceProgress(): number {
@@ -176,9 +187,14 @@ export class MissionManager {
     playerForward: Readonly<Vec3>,
     currentPropsSmashed: number,
     dt: number,
+    playerStarted = true,
   ): void {
     const mission = this.getCurrentMission();
     this.lastSmashCount = currentPropsSmashed;
+
+    if (this.status === 'idle' && playerStarted) {
+      this.status = 'active';
+    }
 
     if (this.status !== 'active' || mission.kind === 'cruise') {
       return;

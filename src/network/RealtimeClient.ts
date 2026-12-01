@@ -105,7 +105,8 @@ export class RealtimeClient {
   }
 
   public connect(roomId = 'proving-ground', callsign = 'Kestrel-01', color?: [number, number, number]): void {
-    this.disposed = false;
+    // dispose() is terminal: a disposed client must never reopen its socket.
+    if (this.disposed) return;
     this.roomId = roomId;
     this.callsign = callsign;
     if (color) this.color = color;

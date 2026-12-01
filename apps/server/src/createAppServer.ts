@@ -57,7 +57,8 @@ export async function startAppServer(port?: number): Promise<AppServerHandle> {
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distDir));
-    app.get('/{*path}', (_req, res) => {
+    // Express 4 wildcard (the '/{*path}' form is Express 5 only and never matched).
+    app.get('*', (_req, res) => {
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }

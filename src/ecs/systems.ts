@@ -144,10 +144,13 @@ export class MissionSystem extends System {
     const beacon = world.requireComponent(beacons[0], MissionBeaconComponent);
 
     quat.getForward(this.forwardTmp, vehicle.rotation);
-    beacon.manager.step(vehicle.position, this.forwardTmp, vehicle.propsSmashed, ctx.dt);
+    const input = world.getComponent(players[0], VehicleInputComponent);
+    const playerStarted =
+      (input !== undefined && input.inputs.throttle > 0.05) || Math.abs(vehicle.forwardSpeedMs) > 1.5;
+    beacon.manager.step(vehicle.position, this.forwardTmp, vehicle.propsSmashed, ctx.dt, playerStarted);
 
     const hud = beacon.manager.getHudState(vehicle.position, this.forwardTmp);
-    if (hud.targetPosition && hud.status === 'active') {
+    if (hud.targetPosition && (hud.status === 'active' || hud.status === 'idle')) {
       beacon.visible = true;
       const bob = Math.sin(ctx.elapsedTime * 4) * 0.7;
       vec3.set(beacon.beaconNode.position, hud.targetPosition.x, 7.5 + bob, hud.targetPosition.z);
@@ -270,7 +273,8 @@ export class NetworkSyncSystem extends System {
         texture: this.whiteTexture,
         worldMatrix: bodyNode.worldMatrix,
         tint,
-        boundingCenter: tf.position,
+        // Own vector: the render pass writes into it, so it must never alias tf.position.
+        boundingCenter: vec3.clone(tf.position),
         boundingScale: 2.8,
         reflectStrength: 0.35,
       },
@@ -281,7 +285,7 @@ export class NetworkSyncSystem extends System {
         texture: this.whiteTexture,
         worldMatrix: wheelNodes[i].worldMatrix,
         tint: [1, 1, 1, 1],
-        boundingCenter: tf.position,
+        boundingCenter: vec3.clone(tf.position),
         boundingScale: 2.2,
       });
     }
@@ -525,7 +529,7 @@ export class WebGLRenderSystem extends System {
 
       const camRig = world.getComponent(id, CameraRigComponent);
       if (camRig) {
-        camRig.controller.update(this.camera, car.vehicle, interpPos, 1 / 60);
+        camRig.controller.update(this.camera, car.vehicle, interpPos, ctx.dt);
         if (camRig.controller.mode === 'cockpit') {
           // Render cockpit dash attached to vehicle cabin instead of exterior car shell
           mat4.fromPositionQuatScale(

@@ -626,13 +626,15 @@ export class RaycastVehicle {
     // Local quadrant deformation tracking (Front=0, Rear=1, Left=2, Right=3)
     quat.getForward(this.tmpForward, this.rotation);
     quat.getRight(this.tmpRight, this.rotation);
+    // contactNormal points from the car toward what it hit, so a positive dot
+    // with forward means the nose took the hit.
     const fDot = contactNormalX * this.tmpForward.x + contactNormalZ * this.tmpForward.z;
     const rDot = contactNormalX * this.tmpRight.x + contactNormalZ * this.tmpRight.z;
     const mag = clamp(rawDamage / 35, 0.08, 0.45);
-    if (fDot < -0.35) this.deformLevels[0] = clamp(this.deformLevels[0] + mag, 0, 1);
-    else if (fDot > 0.35) this.deformLevels[1] = clamp(this.deformLevels[1] + mag, 0, 1);
-    if (rDot > 0.35) this.deformLevels[2] = clamp(this.deformLevels[2] + mag, 0, 1);
-    else if (rDot < -0.35) this.deformLevels[3] = clamp(this.deformLevels[3] + mag, 0, 1);
+    if (fDot > 0.35) this.deformLevels[0] = clamp(this.deformLevels[0] + mag, 0, 1);
+    else if (fDot < -0.35) this.deformLevels[1] = clamp(this.deformLevels[1] + mag, 0, 1);
+    if (rDot < -0.35) this.deformLevels[2] = clamp(this.deformLevels[2] + mag, 0, 1);
+    else if (rDot > 0.35) this.deformLevels[3] = clamp(this.deformLevels[3] + mag, 0, 1);
 
     if (this.health <= 0 && this.disabledTimer <= 0) {
       this.disabledTimer = 2.6;
@@ -659,8 +661,12 @@ export class RaycastVehicle {
       }
     }
 
-    const effThrottle = this.disabledTimer > 0 ? 0 : inputs.throttle;
-    const effBrake = this.disabledTimer > 0 ? 0.5 : inputs.brake;
+    // A wrecked (disabled) vehicle ignores driver input and is dragged to a halt
+    // by the tow drag below. It must never fall into the automatic reverse branch.
+    const disabled = this.disabledTimer > 0;
+    const effThrottle = disabled ? 0 : inputs.throttle;
+    const effBrake = disabled ? 0 : inputs.brake;
+    const effHandbrake = disabled ? false : inputs.handbrake;
 
     const colliders =
       collidersOrGrid instanceof SpatialHashGrid
@@ -820,12 +826,14 @@ export class RaycastVehicle {
         }
       }
 
-      if (inputs.handbrake && Math.abs(this.forwardSpeedMs) > 1.0) {
+      if (effHandbrake && Math.abs(this.forwardSpeedMs) > 1.0) {
         longForce -= Math.sign(this.forwardSpeedMs) * cfg.brakeForce * 0.42;
       }
 
-      // Surface drag + rolling resistance
-      if (effThrottle < 0.01 && effBrake < 0.01) {
+      // Surface drag + rolling resistance (wrecked cars get a heavy tow drag instead)
+      if (disabled) {
+        longForce -= this.forwardSpeedMs * cfg.mass * 1.6;
+      } else if (effThrottle < 0.01 && effBrake < 0.01) {
         longForce -= this.forwardSpeedMs * cfg.mass * 0.09 * surfaceDrag;
       } else if (surfaceDrag > 1.05) {
         longForce -= this.forwardSpeedMs * cfg.mass * 0.25 * (surfaceDrag - 1);
@@ -836,11 +844,11 @@ export class RaycastVehicle {
       this.tmpForce.z += this.tmpForward.z * longForce * tractionScale;
 
       const driftActive =
-        (inputs.handbrake && Math.abs(this.forwardSpeedMs) > 6.0) ||
+        (effHandbrake && Math.abs(this.forwardSpeedMs) > 6.0) ||
         (Math.abs(lateralSpeed) > 5.5 && Math.abs(this.forwardSpeedMs) > 9.0);
       this.isDrifting = driftActive;
 
-      const baseLateralGrip = inputs.handbrake ? cfg.driftGrip : cfg.lateralGrip;
+      const baseLateralGrip = effHandbrake ? cfg.driftGrip : cfg.lateralGrip;
       const latKillAccel = -lateralSpeed * baseLateralGrip * totalGripScale * (0.4 + 0.6 * (this.groundedCount / 4));
       this.tmpForce.x += this.tmpRight.x * latKillAccel * cfg.mass;
       this.tmpForce.z += this.tmpRight.z * latKillAccel * cfg.mass;
@@ -848,7 +856,7 @@ export class RaycastVehicle {
       const forwardSign = this.forwardSpeedMs >= -0.5 ? 1 : -1;
       const steerSpeedFactor = clamp(Math.abs(this.forwardSpeedMs) / 7.5, 0, 1);
       const drivetrainYawFactor = cfg.drivetrain === 'FWD' ? 0.92 : cfg.drivetrain === 'RWD' ? 1.06 : 1.0;
-      const driftTurnBoost = inputs.handbrake ? 1.38 : 1.0;
+      const driftTurnBoost = effHandbrake ? 1.38 : 1.0;
       const targetYawRate =
         this.steerInputSmoothed *
         2.95 *
@@ -860,7 +868,7 @@ export class RaycastVehicle {
         lerp(1.0, 0.65, speedNorm);
 
       const currentYaw = vec3.dot(this.angularVelocity, this.tmpUp);
-      const yawAccel = (targetYawRate - currentYaw) * (inputs.handbrake ? 10.0 : 14.5);
+      const yawAccel = (targetYawRate - currentYaw) * (effHandbrake ? 10.0 : 14.5);
       const yawTorqueScale = cfg.mass * 0.64;
       this.tmpTorque.x += this.tmpUp.x * yawAccel * yawTorqueScale;
       this.tmpTorque.y += this.tmpUp.y * yawAccel * yawTorqueScale;

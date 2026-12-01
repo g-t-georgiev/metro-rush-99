@@ -1,0 +1,168 @@
+import { GameEventBus } from './events/GameEventBus';
+import type {
+  GameEventMap,
+  GameEvents,
+  GameStateEventKey,
+  HostState,
+} from './events/gameEvents';
+import { GameWorld } from './gameWorld';
+
+type WorldFactory = (canvas: HTMLCanvasElement, events: GameEvents) => GameWorld;
+
+const DETACHED: HostState = { status: 'detached', paused: false, errorMessage: null };
+
+/**
+ * Owns the game's lifecycle outside React: it builds the `GameWorld` (and its
+ * fixed-step loop) on a canvas, wires window and WebGL context events, rebuilds
+ * the world after a context restore, and publishes everything on one event bus.
+ *
+ * React only hands over a canvas (`attach`) and reads state through the hooks
+ * in `src/hooks`, which subscribe to `events`. Nothing in the loop calls React.
+ */
+export class GameHost {
+  public readonly events: GameEvents = new GameEventBus<GameEventMap>();
+
+  private world: GameWorld | null = null;
+  private canvas: HTMLCanvasElement | null = null;
+  private readonly latest = new Map<GameStateEventKey, unknown>();
+  private readonly pauseReasons = new Set<string>();
+  private readonly worldListeners = new Set<() => void>();
+  private teardownWorldBindings: (() => void) | null = null;
+  private readonly createWorld: WorldFactory;
+
+  constructor(createWorld: WorldFactory = (canvas, events) => new GameWorld(canvas, events)) {
+    this.createWorld = createWorld;
+    this.latest.set('HOST_STATE', DETACHED);
+    // Cache every state event so late subscribers (and useSyncExternalStore) see the latest value.
+    const stateKeys: GameStateEventKey[] = ['HOST_STATE', 'WORLD_READY', 'TELEMETRY', 'NETWORK_STATUS', 'STORAGE_STATUS'];
+    for (const key of stateKeys) {
+      this.events.on(key, (payload) => {
+        this.latest.set(key, payload);
+      });
+    }
+  }
+
+  /** Latest payload of a state event, or undefined before the first emit. */
+  public getLatest<K extends GameStateEventKey>(key: K): GameEventMap[K] | undefined {
+    return this.latest.get(key) as GameEventMap[K] | undefined;
+  }
+
+  public getState(): HostState {
+    return this.getLatest('HOST_STATE') ?? DETACHED;
+  }
+
+  /** The running world, for issuing commands. Replaced after a context restore. */
+  public getWorld(): GameWorld | null {
+    return this.world;
+  }
+
+  public subscribeWorld(listener: () => void): () => void {
+    this.worldListeners.add(listener);
+    return () => {
+      this.worldListeners.delete(listener);
+    };
+  }
+
+  public attach(canvas: HTMLCanvasElement): void {
+    if (this.canvas === canvas) return;
+    if (this.canvas) this.detach();
+    this.canvas = canvas;
+    canvas.addEventListener('webglcontextlost', this.onContextLost);
+    canvas.addEventListener('webglcontextrestored', this.onContextRestored);
+    window.addEventListener('resize', this.onResize);
+    this.startWorld();
+  }
+
+  public detach(): void {
+    const canvas = this.canvas;
+    if (!canvas) return;
+    canvas.removeEventListener('webglcontextlost', this.onContextLost);
+    canvas.removeEventListener('webglcontextrestored', this.onContextRestored);
+    window.removeEventListener('resize', this.onResize);
+    this.stopWorld();
+    this.canvas = null;
+    this.setState({ status: 'detached', errorMessage: null });
+  }
+
+  /**
+   * Pause the simulation while any reason is held (menus, modals, a hidden tab).
+   * Reasons survive a world rebuild.
+   */
+  public setPauseReason(reason: string, active: boolean): void {
+    if (active) this.pauseReasons.add(reason);
+    else this.pauseReasons.delete(reason);
+    this.applyPause();
+  }
+
+  private applyPause(): void {
+    const paused = this.pauseReasons.size > 0;
+    this.world?.setPaused(paused);
+    if (this.getState().paused !== paused) {
+      this.setState({ paused });
+    }
+  }
+
+  private startWorld(): void {
+    const canvas = this.canvas;
+    if (!canvas) return;
+    let world: GameWorld;
+    try {
+      world = this.createWorld(canvas, this.events);
+    } catch (err) {
+      this.setState({
+        status: 'error',
+        errorMessage: err instanceof Error ? err.message : 'Unable to initialize WebGL2 context.',
+      });
+      return;
+    }
+
+    this.world = world;
+    const unsubNet = world.realtime.subscribe((snap) => this.events.emit('NETWORK_STATUS', snap));
+    const unsubStorage = world.storage.subscribe((snap) => this.events.emit('STORAGE_STATUS', snap));
+    this.teardownWorldBindings = () => {
+      unsubNet();
+      unsubStorage();
+    };
+
+    this.events.emit('WORLD_READY', { mapLayout: world.getMapLayout() });
+    world.start();
+    this.applyPause();
+    this.setState({ status: 'running', errorMessage: null });
+    this.notifyWorld();
+  }
+
+  private stopWorld(): void {
+    this.teardownWorldBindings?.();
+    this.teardownWorldBindings = null;
+    if (this.world) {
+      this.world.stop();
+      this.world = null;
+      this.notifyWorld();
+    }
+  }
+
+  private setState(patch: Partial<HostState>): void {
+    this.events.emit('HOST_STATE', { ...this.getState(), ...patch });
+  }
+
+  private notifyWorld(): void {
+    for (const listener of Array.from(this.worldListeners)) listener();
+  }
+
+  private readonly onResize = (): void => {
+    this.world?.handleResize();
+  };
+
+  private readonly onContextLost = (e: Event): void => {
+    // preventDefault tells the browser we will handle restoration.
+    e.preventDefault();
+    this.stopWorld();
+    this.setState({ status: 'context-lost' });
+  };
+
+  private readonly onContextRestored = (): void => {
+    // Every GPU buffer, texture and program died with the old context: build a fresh world.
+    this.stopWorld();
+    this.startWorld();
+  };
+}
