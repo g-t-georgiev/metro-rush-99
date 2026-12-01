@@ -4,14 +4,13 @@ import { AgentPhysicsBody, raycastWorld, resolveVehicleAgentCollision } from '..
 import { CityWorld } from '../game/cityBuilder';
 import { DifficultyTier } from '../game/missions';
 import {
-  CityComponent,
-  MissionBeaconComponent,
   PedestrianAgentComponent,
   PlayerVehicleComponent,
   PoliceAgentComponent,
   RivalAgentComponent,
   TrafficAgentComponent,
 } from './components';
+import { CityResource, MissionResource } from './resources';
 
 function angleDiff(from: number, to: number): number {
   let d = to - from;
@@ -101,11 +100,11 @@ export class TrafficAISystem extends System {
   public density = 0.75; // 0..1 fraction of spawned traffic active
 
   public update(world: ECSWorld, ctx: SystemContext): void {
-    const cityEntities = world.query(CityComponent);
+    const cityRes = world.getResource(CityResource);
     const players = world.query(PlayerVehicleComponent);
-    if (cityEntities.length === 0 || players.length === 0) return;
+    if (!cityRes || players.length === 0) return;
 
-    const { city } = world.requireComponent(cityEntities[0], CityComponent);
+    const { city } = cityRes;
     const { vehicle: player } = world.requireComponent(players[0], PlayerVehicleComponent);
     const nodes = city.roadGraph.nodes;
     if (nodes.length === 0) return;
@@ -180,11 +179,11 @@ export class PolicePursuitSystem extends System {
   public anyChasing = false;
 
   public update(world: ECSWorld, ctx: SystemContext): void {
-    const cityEntities = world.query(CityComponent);
+    const cityRes = world.getResource(CityResource);
     const players = world.query(PlayerVehicleComponent);
-    if (cityEntities.length === 0 || players.length === 0) return;
+    if (!cityRes || players.length === 0) return;
 
-    const { city } = world.requireComponent(cityEntities[0], CityComponent);
+    const { city } = cityRes;
     const { vehicle: player } = world.requireComponent(players[0], PlayerVehicleComponent);
     const nodes = city.roadGraph.nodes;
     const policeImmune = player.config.archetypeId === 'interceptor_gt';
@@ -276,14 +275,14 @@ export class RivalRaceSystem extends System {
   public difficulty: DifficultyTier = 'amateur';
 
   public update(world: ECSWorld, ctx: SystemContext): void {
-    const cityEntities = world.query(CityComponent);
+    const cityRes = world.getResource(CityResource);
+    const missionRes = world.getResource(MissionResource);
     const players = world.query(PlayerVehicleComponent);
-    const beacons = world.query(MissionBeaconComponent);
-    if (cityEntities.length === 0 || players.length === 0 || beacons.length === 0) return;
+    if (!cityRes || !missionRes || players.length === 0) return;
 
-    const { city } = world.requireComponent(cityEntities[0], CityComponent);
+    const { city } = cityRes;
     const { vehicle: player } = world.requireComponent(players[0], PlayerVehicleComponent);
-    const { manager } = world.requireComponent(beacons[0], MissionBeaconComponent);
+    const { manager } = missionRes;
 
     const mission = manager.getCurrentMission();
     const rivals = world.query(RivalAgentComponent);

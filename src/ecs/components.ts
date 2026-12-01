@@ -5,7 +5,6 @@ import { AgentPhysicsBody, RaycastVehicle } from '../engine/physics';
 import { RenderItem } from '../engine/renderer';
 import { TransformNode } from '../engine/scene';
 import { ChaseCameraController } from '../game/chaseCamera';
-import { CityWorld } from '../game/cityBuilder';
 import { MissionManager } from '../game/missions';
 import { VehicleArchetypeId } from '../game/vehicles';
 
@@ -208,16 +207,6 @@ export class PedestrianAgentComponent extends Component {
     vec3.copy(this.position, homeA);
     this.walkSpeed = walkSpeed;
     this.renderItem.worldMatrix = mat4.create();
-  }
-}
-
-export class CityComponent extends Component {
-  public static override readonly typeName = 'CityComponent';
-  public readonly city: CityWorld;
-
-  constructor(city: CityWorld) {
-    super();
-    this.city = city;
   }
 }
 
