@@ -8,7 +8,6 @@ import { Camera, TransformNode } from '../engine/scene';
 import { RealtimeClient } from '../network/RealtimeClient';
 import {
   CameraRigComponent,
-  CityComponent,
   MissionBeaconComponent,
   PedestrianAgentComponent,
   PlayerVehicleComponent,
@@ -19,9 +18,11 @@ import {
   TransformComponent,
   VehicleInputComponent,
 } from './components';
+import { CityResource } from './resources';
 
 export class InputSystem extends System {
   public readonly name = 'InputSystem';
+  public override readonly phase = 'input' as const;
   private readonly controller: GameInputController;
   private readonly actions: {
     onResetVehicle: () => void;
@@ -88,9 +89,9 @@ export class VehiclePhysicsSystem extends System {
   public readonly name = 'VehiclePhysicsSystem';
 
   public update(world: ECSWorld, ctx: SystemContext): void {
-    const cityEntities = world.query(CityComponent);
-    if (cityEntities.length === 0) return;
-    const { city } = world.requireComponent(cityEntities[0], CityComponent);
+    const cityRes = world.getResource(CityResource);
+    if (!cityRes) return;
+    const { city } = cityRes;
 
     city.updateDynamicWorld(ctx.elapsedTime);
 
@@ -122,16 +123,14 @@ export class PropSimulationSystem extends System {
   public readonly name = 'PropSimulationSystem';
 
   public update(world: ECSWorld, ctx: SystemContext): void {
-    const cityEntities = world.query(CityComponent);
-    for (let i = 0; i < cityEntities.length; i++) {
-      const { city } = world.requireComponent(cityEntities[i], CityComponent);
-      stepDynamicProps(city.props, city.halfExtent, ctx.dt);
-    }
+    const cityRes = world.getResource(CityResource);
+    if (cityRes) stepDynamicProps(cityRes.city.props, cityRes.city.halfExtent, ctx.dt);
   }
 }
 
 export class MissionSystem extends System {
   public readonly name = 'MissionSystem';
+  public override readonly phase = 'gameplay' as const;
   private readonly forwardTmp = vec3.create();
 
   public update(world: ECSWorld, ctx: SystemContext): void {
@@ -192,6 +191,7 @@ export class MissionSystem extends System {
 
 export class NetworkSyncSystem extends System {
   public readonly name = 'NetworkSyncSystem';
+  public override readonly phase = 'gameplay' as const;
   private readonly realtime: RealtimeClient;
   private readonly remoteBodyMesh: GPUMesh;
   private readonly remoteWheelMesh: GPUMesh;
@@ -403,9 +403,9 @@ export class WebGLRenderSystem extends System {
     const items: RenderItem[] = [];
     const batches = [this.particles.batch];
 
-    const cityEntities = world.query(CityComponent);
-    for (let i = 0; i < cityEntities.length; i++) {
-      const { city } = world.requireComponent(cityEntities[i], CityComponent);
+    const cityRes = world.getResource(CityResource);
+    if (cityRes) {
+      const { city } = cityRes;
       city.updatePropInstances(ctx.alpha);
       items.push(...city.staticRenderItems);
       if (city.circuitActive) {

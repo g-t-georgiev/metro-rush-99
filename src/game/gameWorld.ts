@@ -14,7 +14,6 @@ import {
 } from '../ecs/aiSystems';
 import {
   CameraRigComponent,
-  CityComponent,
   MissionBeaconComponent,
   PedestrianAgentComponent,
   PlayerVehicleComponent,
@@ -33,6 +32,7 @@ import {
   VehiclePhysicsSystem,
   WebGLRenderSystem,
 } from '../ecs/systems';
+import { CityResource, MissionResource } from '../ecs/resources';
 import { AudioEngine } from '../engine/audio';
 import { GameInputController } from '../engine/input';
 import { clamp, mat4, quat, vec3 } from '../engine/math';
@@ -273,9 +273,10 @@ export class GameWorld {
       createCylinderMesh(2.4, 0.2, 13.0, 6, [1.0, 0.78, 0.12], [1.0, 0.95, 0.45]),
     );
 
-    // City ECS Entity
-    const cityEntity = this.ecs.createEntity();
-    this.ecs.addComponent(cityEntity, CityComponent, new CityComponent(this.city));
+    // World resources (singletons, no placeholder entities)
+    this.ecs
+      .setResource(CityResource, new CityResource(this.city))
+      .setResource(MissionResource, new MissionResource(this.missions));
 
     // Mission Beacon ECS Entity
     const missionEntity = this.ecs.createEntity();
