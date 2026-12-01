@@ -7,6 +7,7 @@ import { TransformNode } from '../engine/scene';
 import { ChaseCameraController } from '../game/chaseCamera';
 import type { CityRoadNode } from '../game/cityBuilder';
 import type { CrosswalkSpan } from '../game/crosswalks';
+import { createHonkState, HonkState } from '../game/honkRules';
 import { MissionManager } from '../game/missions';
 import { VehicleArchetypeId } from '../game/vehicles';
 
@@ -197,6 +198,12 @@ export class RouteFollowerComponent extends Component {
 /** Civilian traffic decision state. */
 export class TrafficBrainComponent extends Component {
   public static override readonly typeName = 'TrafficBrainComponent';
+  /** How fed up the driver is (honkRules.ts). */
+  public readonly honk: HonkState = createHonkState();
+  /** Seconds held up by something that is not moving. */
+  public stuckSec = 0;
+  /** Seconds left of pulling out into the next lane to get around it. */
+  public swerveTimer = 0;
   constructor(
     public readonly archetypeId: VehicleArchetypeId,
     public cruiseSpeed: number,

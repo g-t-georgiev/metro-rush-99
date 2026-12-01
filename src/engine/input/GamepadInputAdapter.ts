@@ -83,5 +83,6 @@ export class GamepadInputAdapter implements IGameInputAdapter {
     edgeButton(5, 'shiftUp');
     edgeButton(8, 'resetVehicle');
     edgeButton(9, 'nextMission');
+    edgeButton(10, 'horn'); // left stick click
   }
 }

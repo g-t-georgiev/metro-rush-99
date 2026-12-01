@@ -2,6 +2,7 @@ import { ECSWorld, System, SystemContext } from '@metro/shared';
 import { clamp, lerp, vec3 } from '../engine/math';
 import { DifficultyTier } from '../game/missions';
 import { mayStartCrossing } from '../game/crosswalks';
+import { BlockReason, stepHonk } from '../game/honkRules';
 import type { CityWorld } from '../game/cityBuilder';
 import { drawbridgeGateClosed } from '../game/drawbridge';
 import {
@@ -15,6 +16,11 @@ import { nearestRoadNode, planRoadRoute } from '../game/roadRoute';
 import {
   barrierSpeedLimit,
   followSpeedLimit,
+  laneClear,
+  SWERVE_AFTER_SEC,
+  SWERVE_DURATION_SEC,
+  SWERVE_OFFSET_M,
+  SWERVE_SPEED_FRACTION,
   signalLight,
   signalSpeedLimit,
   TrafficObstacle,
@@ -32,7 +38,7 @@ import {
   SteeringComponent,
   TrafficBrainComponent,
 } from './components';
-import { AgentImpactEvent } from './events';
+import { AgentImpactEvent, HonkEvent } from './events';
 import { CityResource, MissionResource } from './resources';
 
 /** A chasing cop this close lunges straight at the player instead of leading them. */
@@ -91,6 +97,8 @@ export class TrafficAISystem extends System {
       world.requireComponent(agents[i], ActiveComponent).active = i < activeQuota;
     }
     this.collectObstacles(world);
+    // Rammed by the player last step: an instant honk.
+    const impacts = world.events.read(AgentImpactEvent);
 
     for (let i = 0; i < agents.length; i++) {
       const id = agents[i];
@@ -133,23 +141,33 @@ export class TrafficAISystem extends System {
       const sLen = Math.hypot(sx, sz) || 1;
       const distToCentre = ((segNode.x - body.position.x) * sx + (segNode.z - body.position.z) * sz) / sLen;
       const light = signalLight(segNode, travelAxis(sx, sz), ctx.elapsedTime);
-      let desiredSpeed = Math.min(
-        signalSpeedLimit(light, distToCentre, brain.cruiseSpeed),
-        followSpeedLimit(this.obstacleOf.get(id)!, this.obstacles, brain.cruiseSpeed),
-      );
+      const trafficLimit = followSpeedLimit(this.obstacleOf.get(id)!, this.obstacles, brain.cruiseSpeed);
+      let desiredSpeed = Math.min(signalSpeedLimit(light, distToCentre, brain.cruiseSpeed), trafficLimit);
       // Hold short of the drawbridge while it is up or about to go up.
       const bridge = city.drawbridge as CityWorld['drawbridge'] | undefined; // absent in bare test cities
       const from = nodes[route.currentNodeId];
-      if (
+      const waitingForBridge = Boolean(
         bridge &&
         Math.abs(from.z - bridge.z) < 1 &&
         Math.abs(segNode.z - bridge.z) < 1 &&
         (from.x - bridge.x) * (segNode.x - bridge.x) < 0 &&
-        drawbridgeGateClosed(ctx.elapsedTime)
-      ) {
+        drawbridgeGateClosed(ctx.elapsedTime),
+      );
+      if (bridge && waitingForBridge) {
         const dir = Math.sign(segNode.x - from.x);
         const hingeX = bridge.x - dir * bridge.halfSpan;
         desiredSpeed = Math.min(desiredSpeed, barrierSpeedLimit((hingeX - body.position.x) * dir, brain.cruiseSpeed));
+      }
+
+      // Held up by traffic on a green light: worth a honk if it lasts (not at a red or the bridge).
+      let blockedBy: BlockReason = null;
+      if (
+        !waitingForBridge &&
+        light === 'green' &&
+        trafficLimit < brain.cruiseSpeed * 0.2 &&
+        desiredSpeed === trafficLimit
+      ) {
+        blockedBy = 'traffic';
       }
 
       // Yield if the player is directly in front
@@ -162,10 +180,63 @@ export class TrafficAISystem extends System {
         const dot = (pdx / (pDist || 1)) * fx + (pdz / (pDist || 1)) * fz;
         if (dot > 0.65) {
           desiredSpeed = Math.min(desiredSpeed, pDist < 7 ? 0 : brain.cruiseSpeed * 0.35);
+          if (pDist < 10) blockedBy = 'player';
         }
       }
 
-      steer.seek(laneTgtX, laneTgtZ, desiredSpeed, 2.8);
+      // Something parked in the lane: after a while, pull out into the next lane and go around it.
+      const blockerStill =
+        (blockedBy === 'player' && Math.hypot(player.velocity.x, player.velocity.z) < 1.5) || blockedBy === 'traffic';
+      brain.stuckSec = blockerStill && brain.swerveTimer === 0 ? brain.stuckSec + ctx.dt : 0;
+      const fwdX = -Math.sin(body.headingRad);
+      const fwdZ = -Math.cos(body.headingRad);
+      if (
+        blockedBy &&
+        brain.stuckSec >= SWERVE_AFTER_SEC[blockedBy] &&
+        laneClear(body.position.x, body.position.z, fwdX, fwdZ, SWERVE_OFFSET_M, this.obstacles) &&
+        laneClear(body.position.x, body.position.z, fwdX, fwdZ, SWERVE_OFFSET_M, [player.position])
+      ) {
+        brain.swerveTimer = SWERVE_DURATION_SEC;
+        brain.stuckSec = 0;
+      }
+      // Where the car is across the road, and a point a little ahead along it.
+      const along =
+        (body.position.x - curNode.x) * (segDx / segLen) + (body.position.z - curNode.z) * (segDz / segLen);
+      const across = (body.position.x - curNode.x) * rightX + (body.position.z - curNode.z) * rightZ;
+      const aheadT = Math.min(along + 14, segLen);
+      let steered = false;
+      if (brain.swerveTimer > 0) {
+        brain.swerveTimer = Math.max(0, brain.swerveTimer - ctx.dt);
+        // Aim a little ahead along the road, one lane to the left of the car's own.
+        const lateral = route.laneOffset - SWERVE_OFFSET_M;
+        const pass = Math.min(
+          signalSpeedLimit(light, distToCentre, brain.cruiseSpeed),
+          brain.cruiseSpeed * SWERVE_SPEED_FRACTION,
+        );
+        steer.seek(
+          curNode.x + (segDx / segLen) * aheadT + rightX * lateral,
+          curNode.z + (segDz / segLen) * aheadT + rightZ * lateral,
+          pass,
+          2.8,
+        );
+        steered = true;
+      } else if (Math.abs(across - route.laneOffset) > 0.8 && aheadT < segLen) {
+        // Out of its lane (after pulling out, or knocked aside): merge back over a short distance.
+        steer.seek(
+          curNode.x + (segDx / segLen) * aheadT + rightX * route.laneOffset,
+          curNode.z + (segDz / segLen) * aheadT + rightZ * route.laneOffset,
+          desiredSpeed,
+          2.8,
+        );
+        steered = true;
+      }
+
+      if (stepHonk(brain.honk, blockedBy, hasImpact(impacts, id), ctx.dt)) {
+        const pitch = brain.archetypeId === 'metro_bus' ? 0.72 : 1 + ((id % 3) - 1) * 0.06;
+        world.events.send(HonkEvent, new HonkEvent(id, body.position.x, body.position.z, pitch));
+      }
+
+      if (!steered) steer.seek(laneTgtX, laneTgtZ, desiredSpeed, 2.8);
     }
   }
 
