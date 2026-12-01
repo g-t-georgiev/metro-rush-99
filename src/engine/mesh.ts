@@ -651,6 +651,79 @@ export function createVehicleMeshByArchetype(archetypeId: string, primaryColor: 
     return b.build();
   }
 
+  if (archetypeId === 'marquis_coupe') {
+    // Long, low luxury coupe: formal dark roof, chrome bumpers and a hood ornament
+    const vinyl: RGB = [0.1, 0.1, 0.12];
+    b.addSubBox(0, 0.26, 0, 1.98, 0.5, 5.0, primaryColor, bodyDark);
+    b.addSubBox(0, 0.52, -1.55, 1.9, 0.06, 1.7, primaryColor, bodyDark); // long hood
+    b.addSubBox(0, 0.1, -2.53, 2.02, 0.2, 0.12, chrome, chrome);
+    b.addSubBox(0, 0.1, 2.53, 2.02, 0.2, 0.12, chrome, chrome);
+    b.addSubBox(0, 0.33, -2.52, 1.2, 0.2, 0.06, chrome, chrome, chrome); // grille
+    b.addSubBox(0, 0.6, -2.3, 0.06, 0.1, 0.12, chrome, chrome); // ornament
+    b.addSubBox(-0.76, 0.33, -2.53, 0.3, 0.14, 0.05, headlight, headlight, headlight, headlight);
+    b.addSubBox(0.76, 0.33, -2.53, 0.3, 0.14, 0.05, headlight, headlight, headlight, headlight);
+    b.addSubBox(-0.7, 0.34, 2.53, 0.5, 0.12, 0.05, taillight, taillight, taillight, taillight);
+    b.addSubBox(0.7, 0.34, 2.53, 0.5, 0.12, 0.05, taillight, taillight, taillight, taillight);
+    addTaperedCabin(b, 0.51, 1.0, 0.88, 0.74, -0.55, -0.15, 1.35, 1.05, vinyl, glass);
+    b.addSubBox(0, 0.53, 1.95, 1.9, 0.04, 1.0, primaryColor, bodyDark); // trunk deck
+    return b.build();
+  }
+
+  if (archetypeId === 'bison_hd') {
+    // Heavy-duty pickup: tall square cab, long hood, open bed with side walls
+    const bedFloor: RGB = [0.12, 0.12, 0.14];
+    b.addSubBox(0, 0.32, 0, 2.06, 0.3, 5.4, bumper, bumper); // frame
+    b.addSubBox(0, 0.74, -1.75, 2.06, 0.62, 1.9, primaryColor, bodyDark); // hood block
+    b.addSubBox(0, 0.72, -2.71, 1.7, 0.5, 0.06, chrome, chrome, chrome); // grille
+    b.addSubBox(0, 0.3, -2.76, 2.12, 0.28, 0.2, chrome, chrome);
+    b.addSubBox(0, 1.02, -0.2, 2.06, 1.18, 1.3, primaryColor, bodyDark); // cab
+    b.addSubBox(0, 1.3, -0.86, 1.86, 0.5, 0.04, glass, glass, glass); // windshield
+    b.addSubBox(0, 1.3, 0.46, 1.86, 0.42, 0.04, glass, glass, glass); // rear window
+    b.addSubBox(0, 0.52, 1.65, 1.98, 0.08, 2.3, bedFloor, bedFloor); // bed floor
+    b.addSubBox(-0.99, 0.78, 1.65, 0.08, 0.5, 2.3, primaryColor, bodyDark);
+    b.addSubBox(0.99, 0.78, 1.65, 0.08, 0.5, 2.3, primaryColor, bodyDark);
+    b.addSubBox(0, 0.78, 2.78, 2.06, 0.5, 0.08, primaryColor, bodyDark); // tailgate
+    b.addSubBox(0, 0.32, 2.86, 2.1, 0.24, 0.14, bumper, bumper);
+    b.addSubBox(-0.78, 0.84, -2.71, 0.32, 0.18, 0.05, headlight, headlight, headlight, headlight);
+    b.addSubBox(0.78, 0.84, -2.71, 0.32, 0.18, 0.05, headlight, headlight, headlight, headlight);
+    b.addSubBox(-0.96, 0.82, 2.83, 0.12, 0.34, 0.05, taillight, taillight, taillight, taillight);
+    b.addSubBox(0.96, 0.82, 2.83, 0.12, 0.34, 0.05, taillight, taillight, taillight, taillight);
+    return b.build();
+  }
+
+  if (archetypeId === 'rumbler_68') {
+    // Late-60s fastback: long hood with a scoop, roof sloping all the way to a short tail
+    b.addSubBox(0, 0.25, 0, 1.88, 0.48, 4.6, primaryColor, bodyDark);
+    b.addSubBox(0, 0.54, -1.3, 0.5, 0.1, 0.7, bodyDark, bodyDark); // hood scoop
+    b.addSubBox(0, 0.08, -2.33, 1.92, 0.16, 0.1, chrome, chrome);
+    b.addSubBox(0, 0.08, 2.33, 1.92, 0.16, 0.1, chrome, chrome);
+    b.addSubBox(0, 0.32, -2.32, 1.4, 0.24, 0.05, bumper, bumper, bumper); // recessed grille
+    b.addSubBox(-0.72, 0.32, -2.33, 0.2, 0.2, 0.05, headlight, headlight, headlight, headlight);
+    b.addSubBox(0.72, 0.32, -2.33, 0.2, 0.2, 0.05, headlight, headlight, headlight, headlight);
+    b.addSubBox(-0.52, 0.34, 2.32, 0.52, 0.14, 0.05, taillight, taillight, taillight, taillight);
+    b.addSubBox(0.52, 0.34, 2.32, 0.52, 0.14, 0.05, taillight, taillight, taillight, taillight);
+    addTaperedCabin(b, 0.49, 0.93, 0.84, 0.66, -0.6, -0.15, 2.0, 0.85, primaryColor, glass);
+    return b.build();
+  }
+
+  if (archetypeId === 'vortex_gt1') {
+    // Endurance racer: wide, very low, bubble canopy, side intakes, big rear wing on uprights
+    const carbon: RGB = [0.08, 0.08, 0.1];
+    b.addSubBox(0, 0.2, 0, 2.0, 0.36, 4.6, primaryColor, bodyDark);
+    b.addSubBox(0, 0.06, -2.36, 2.04, 0.06, 0.24, carbon, carbon); // front splitter
+    b.addSubBox(-0.98, 0.3, 0.5, 0.06, 0.2, 0.9, carbon, carbon); // side intakes
+    b.addSubBox(0.98, 0.3, 0.5, 0.06, 0.2, 0.9, carbon, carbon);
+    b.addSubBox(-0.7, 0.3, -2.3, 0.4, 0.08, 0.05, headlight, headlight, headlight, headlight);
+    b.addSubBox(0.7, 0.3, -2.3, 0.4, 0.08, 0.05, headlight, headlight, headlight, headlight);
+    b.addSubBox(-0.7, 0.3, 2.3, 0.4, 0.08, 0.05, taillight, taillight, taillight, taillight);
+    b.addSubBox(0.7, 0.3, 2.3, 0.4, 0.08, 0.05, taillight, taillight, taillight, taillight);
+    addTaperedCabin(b, 0.38, 0.78, 0.62, 0.42, -0.7, -0.1, 0.9, 0.5, carbon, glass);
+    b.addSubBox(-0.6, 0.62, 2.05, 0.06, 0.4, 0.14, carbon, carbon); // wing uprights
+    b.addSubBox(0.6, 0.62, 2.05, 0.06, 0.4, 0.14, carbon, carbon);
+    b.addSubBox(0, 0.84, 2.1, 2.0, 0.05, 0.42, primaryColor, carbon); // rear wing
+    return b.build();
+  }
+
   return createArcadeCarBodyMesh(primaryColor);
 }
 
