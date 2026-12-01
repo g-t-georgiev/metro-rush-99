@@ -51,3 +51,17 @@ skill:
      `NODE_ENV !== 'production'`).
    - Production (`npm run build && npm start` via `node server.ts`) executes the
      bundled `./dist/server.mjs` and serves static assets from `./dist/`.
+
+## Branching, CI & Previews
+
+- `main` is the release branch; `dev` is the integration branch. Cut every
+  feature branch from `dev`, open its PR into `dev`, and merge `dev` into
+  `main` for releases. Never commit directly to `main` or `dev`.
+- `.github/workflows/ci.yml` runs `bun install --frozen-lockfile`,
+  `bun run lint` and `bun run build` on every push and on PRs into `dev`/`main`.
+  Commit `bun.lock` whenever dependencies or workspaces change.
+- `.github/workflows/pages.yml` rebuilds GitHub Pages after each CI run and on
+  branch deletion: every branch is built under `/b/<branch-slug>/` and the site
+  root lists all branches with their last commit. It runs from the default
+  branch's copy of the workflow. Static previews have no backend, so `/ws`
+  multiplayer and `/api/storage` are offline there (IndexedDB still works).

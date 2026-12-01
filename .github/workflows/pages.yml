@@ -1,0 +1,66 @@
+name: Branch previews (GitHub Pages)
+
+# Builds every branch of the repository into its own sub-path and publishes a
+# landing page that lists them. The whole site is rebuilt on each run, so
+# deleted branches drop out automatically.
+#
+# `workflow_run` and `delete` always run from the default branch's copy of
+# this file, which is what lets pushes to *any* branch redeploy Pages without
+# loosening the `github-pages` environment's branch protection.
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  delete:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+
+      - id: pages
+        uses: actions/configure-pages@v5
+
+      - name: Build every branch
+        env:
+          BASE_PATH: ${{ steps.pages.outputs.base_path }}
+        run: node .github/scripts/build-branch-previews.mjs
+
+      - name: Generate landing page
+        env:
+          REPO: ${{ github.repository }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: node .github/scripts/generate-landing-page.mjs _site/branches.json _site/index.html
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
