@@ -1,0 +1,53 @@
+# Metro Rush 99 — Project Agent Instructions
+
+This repository is a monorepo for **Metro Rush 99**, a custom vanilla WebGL2 +
+strict TypeScript open-world arcade city racer inspired by *Midtown Madness*
+(1999).
+
+## Project Skills
+
+Before modifying gameplay systems, vehicle physics, AI agents, city streaming,
+WebGL2 shaders/effects, or HUD/camera features, read and follow the project
+skill:
+
+- **`.agents/skills/midtown-madness-1999-spec/SKILL.md`** — Reference
+  specification and implementation directives for 1999 arcade-sim mechanics,
+  mass-ratio physics, ESRB "E" pedestrian evasion, open-city routing, and retro
+  rendering authenticity.
+
+## Repository Structure
+
+- `src/engine/` — Custom vanilla WebGL2 renderer (`renderer.ts`), math library
+  (`math.ts`), procedural 3D meshes (`mesh.ts`), fixed-timestep loop (`time.ts`),
+  raycast vehicle physics & spatial hash grid (`physics.ts`), Web Audio synth
+  (`audio.ts`), instanced particles (`particles.ts`), and plugin-based
+  `GameInputController` (`input/`).
+- `src/ecs/` — OOP/ECS components (`components.ts`), core systems
+  (`systems.ts`), and AI systems (`aiSystems.ts`).
+- `src/game/` — Vehicle roster (`vehicles.ts`), city builder (`cityBuilder.ts`),
+  missions (`missions.ts`), camera controller (`chaseCamera.ts`), and
+  orchestrator (`gameWorld.ts`).
+- `src/components/` — React UI overlays (`Minimap2D.tsx`, `TouchControls.tsx`,
+  `ControlsMapperModal.tsx`).
+- `packages/shared/` — Shared ECS runtime (`ECSWorld`, `Component`, `System`)
+  and network/storage DTOs (`@metro/shared`).
+- `packages/storage/` — Pluggable `StorageController` with IndexedDB, HTTP
+  SQLite API, Memory, and Server SQLite adapters (`@metro/storage`).
+- `apps/server/` & `server.ts` — Express + WebSocket (`/ws`) signaling hub and
+  SQLite REST API, serving Vite middleware in dev and `dist/` in production.
+
+## Engineering & Runtime Standards
+
+1. **100% Original IP**: Never introduce copyrighted car brands, logos, or
+   trademarked city/game names into code, assets, or UI copy.
+2. **Strict TypeScript**: `tsconfig.json` enforces `strict: true`,
+   `noUnusedLocals: true`, and `noUnusedParameters: true`. Run `npm run lint`
+   (`tsc --noEmit`) and `npm run build` to verify changes.
+3. **Zero External 3D Engine Bloat**: Keep rendering in vanilla WebGL2 + GLSL ES
+   3.00 and physics in the custom fixed-timestep (`1/60s`) engine.
+4. **Dev & Production Server Rules**:
+   - Dev server (`npm run dev` via `tsx server.ts`) must always bind port `3000`
+     (ignoring sandbox `PORT=8080` / `K_SERVICE` overrides when
+     `NODE_ENV !== 'production'`).
+   - Production (`npm run build && npm start` via `node server.ts`) executes the
+     bundled `./dist/server.mjs` and serves static assets from `./dist/`.
