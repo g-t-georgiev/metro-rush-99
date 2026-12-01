@@ -23,11 +23,18 @@ export interface MissionDefinition {
   checkpoints: MissionCheckpoint[];
 }
 
+/** Why a mission failed: the clock ran out, or the car was wrecked in a race that allows no repairs. */
+export type MissionFailReason = 'time' | 'wrecked';
+
+/** Mission kinds where a wreck ends the run at once; circuit and cruise tow and repair instead. */
+const WRECK_FAILS: ReadonlySet<MissionKind> = new Set<MissionKind>(['blitz', 'checkpoint']);
+
 export interface MissionHudState {
   missionId: string;
   title: string;
   kind: MissionKind;
   status: 'idle' | 'active' | 'completed' | 'failed';
+  failReason: MissionFailReason | null;
   checkpointIndex: number;
   totalCheckpoints: number;
   lap: number;
@@ -49,6 +56,7 @@ export interface MissionHudState {
 export interface MissionProgressSnapshot {
   missionId: string;
   status: 'idle' | 'active' | 'completed' | 'failed';
+  failReason?: MissionFailReason | null;
   checkpointIndex: number;
   currentLap: number;
   elapsedSec: number;
@@ -132,6 +140,7 @@ export class MissionManager {
    * while the player is still in a menu.
    */
   private status: 'idle' | 'active' | 'completed' | 'failed' = 'idle';
+  private failReason: MissionFailReason | null = null;
   private checkpointIndex = 0;
   private currentLap = 1;
   private elapsedSec = 0;
@@ -174,6 +183,7 @@ export class MissionManager {
     this.baselineSmashed = currentPropsSmashed;
     this.lastSmashCount = currentPropsSmashed;
     this.status = 'idle';
+    this.failReason = null;
     this.racePosition = 1;
     this.totalRacers = mission.hasRivals ? 4 : 1;
     return mission;
@@ -183,6 +193,7 @@ export class MissionManager {
     return {
       missionId: this.getCurrentMission().id,
       status: this.status,
+      failReason: this.failReason,
       checkpointIndex: this.checkpointIndex,
       currentLap: this.currentLap,
       elapsedSec: this.elapsedSec,
@@ -199,6 +210,7 @@ export class MissionManager {
     if (idx < 0) return;
     this.currentMissionIndex = idx;
     this.status = s.status;
+    this.failReason = s.failReason ?? (s.status === 'failed' ? 'time' : null);
     this.checkpointIndex = s.checkpointIndex;
     this.currentLap = s.currentLap;
     this.elapsedSec = s.elapsedSec;
@@ -232,6 +244,7 @@ export class MissionManager {
     currentPropsSmashed: number,
     dt: number,
     playerStarted = true,
+    playerWrecked = false,
   ): void {
     const mission = this.getCurrentMission();
     this.lastSmashCount = currentPropsSmashed;
@@ -244,11 +257,17 @@ export class MissionManager {
       return;
     }
 
+    // Spec: in Blitz and Checkpoint a disabled car loses the race on the spot.
+    if (playerWrecked && WRECK_FAILS.has(mission.kind)) {
+      this.fail('wrecked');
+      return;
+    }
+
     this.elapsedSec += dt;
 
     const effectiveLimit = this.getDifficultyTimeLimit(mission);
     if (effectiveLimit > 0 && this.elapsedSec >= effectiveLimit) {
-      this.status = 'failed';
+      this.fail('time');
       return;
     }
 
@@ -289,6 +308,11 @@ export class MissionManager {
     void playerForward;
   }
 
+  private fail(reason: MissionFailReason): void {
+    this.status = 'failed';
+    this.failReason = reason;
+  }
+
   public getHudState(playerPos: Readonly<Vec3>, playerForward: Readonly<Vec3>): MissionHudState {
     const mission = this.getCurrentMission();
     const cp = mission.checkpoints[this.checkpointIndex] ?? null;
@@ -314,6 +338,7 @@ export class MissionManager {
       title: mission.title,
       kind: mission.kind,
       status: this.status,
+      failReason: this.failReason,
       checkpointIndex: this.checkpointIndex,
       totalCheckpoints: mission.checkpoints.length,
       lap: this.currentLap,

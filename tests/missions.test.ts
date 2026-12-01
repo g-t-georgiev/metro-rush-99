@@ -76,3 +76,51 @@ describe('MissionManager snapshots', () => {
     expect(b.getCurrentMission().id).toBe(a.getCurrentMission().id);
   });
 });
+
+describe('wrecks (bug 14)', () => {
+  const ORIGIN = { x: 0, y: 0, z: 0 };
+  const wreckIn = (id: string): MissionManager => {
+    const m = new MissionManager();
+    m.startMissionById(id, 0);
+    m.step(ORIGIN, FWD, 0, DT, true); // go active
+    m.step(ORIGIN, FWD, 0, DT, true, true); // car disabled
+    return m;
+  };
+
+  test.each(['blitz-harbor-dash', 'checkpoint-midtown-loop'])('a wreck fails %s at once', (id) => {
+    const hud = wreckIn(id).getHudState(ORIGIN, FWD);
+    expect(hud.status).toBe('failed');
+    expect(hud.failReason).toBe('wrecked');
+  });
+
+  test.each(['circuit-downtown-gp', 'rampage-street-sweep', 'cruise-free-roam'])(
+    '%s keeps running through a wreck (tow and repair)',
+    (id) => {
+      const hud = wreckIn(id).getHudState(ORIGIN, FWD);
+      expect(hud.status).toBe('active');
+      expect(hud.failReason).toBeNull();
+    },
+  );
+
+  test('a wreck on the start line does not fail the mission', () => {
+    const m = new MissionManager();
+    m.step(ORIGIN, FWD, 0, DT, false, true);
+    expect(m.getHudState(ORIGIN, FWD).status).toBe('idle');
+  });
+
+  test('running out of time reports the time reason, and a restart clears it', () => {
+    const m = new MissionManager();
+    const limit = m.getDifficultyTimeLimit(m.getCurrentMission());
+    steps(m, Math.ceil(limit / DT) + 2, undefined, true);
+    expect(m.getHudState(ORIGIN, FWD).failReason).toBe('time');
+    m.restartCurrentMission(0);
+    expect(m.getHudState(ORIGIN, FWD).failReason).toBeNull();
+  });
+
+  test('the fail reason survives snapshot and restore', () => {
+    const a = wreckIn('blitz-harbor-dash');
+    const b = new MissionManager();
+    b.restore(a.snapshot());
+    expect(b.getHudState(ORIGIN, FWD).failReason).toBe('wrecked');
+  });
+});

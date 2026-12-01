@@ -49,6 +49,7 @@ export const INITIAL_TELEMETRY: TelemetrySnapshot = {
     title: CITY_MISSIONS[0].title,
     kind: CITY_MISSIONS[0].kind,
     status: 'idle',
+    failReason: null,
     checkpointIndex: 0,
     totalCheckpoints: CITY_MISSIONS[0].checkpoints.length,
     lap: 1,
