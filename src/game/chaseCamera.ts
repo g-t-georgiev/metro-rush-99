@@ -4,7 +4,7 @@ import { Camera } from '../engine/scene';
 
 export type CameraMode = 'chase' | 'far' | 'hood' | 'cockpit';
 
-const CAMERA_MODES: readonly CameraMode[] = ['chase', 'far', 'hood', 'cockpit'];
+export const CAMERA_MODES: readonly CameraMode[] = ['chase', 'far', 'hood', 'cockpit'];
 
 export class ChaseCameraController {
   public mode: CameraMode = 'chase';

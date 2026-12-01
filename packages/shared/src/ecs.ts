@@ -15,8 +15,65 @@ export interface SystemContext {
   elapsedTime: number;
 }
 
+/**
+ * Fixed-step systems run grouped by phase, in this order. Within a phase they
+ * keep registration order.
+ */
+export const SYSTEM_PHASES = ['input', 'simulation', 'collision', 'gameplay', 'presentation'] as const;
+export type SystemPhase = (typeof SYSTEM_PHASES)[number];
+
+/** A class used as a key for resources and events, the same way components are keyed. */
+export interface TypeKey<T extends object> {
+  readonly typeName: string;
+  prototype: T;
+}
+
+/**
+ * Double-buffered per-step event queue. Events sent during step N can be read
+ * by any later system in step N and by every system in step N+1; then they
+ * are dropped. Systems never call each other: they send and read events.
+ */
+export class WorldEvents {
+  private current = new Map<string, object[]>();
+  private previous = new Map<string, object[]>();
+
+  public send<T extends object>(type: TypeKey<T>, event: T): void {
+    const key = type.typeName;
+    let list = this.current.get(key);
+    if (!list) {
+      list = [];
+      this.current.set(key, list);
+    }
+    list.push(event);
+  }
+
+  /** Events of this type from the previous step, then from the current one, oldest first. */
+  public read<T extends object>(type: TypeKey<T>): readonly T[] {
+    const prev = this.previous.get(type.typeName);
+    const cur = this.current.get(type.typeName);
+    if (!prev || prev.length === 0) return (cur ?? []) as T[];
+    if (!cur || cur.length === 0) return prev as T[];
+    return [...prev, ...cur] as T[];
+  }
+
+  /** Called once at the end of every fixed step. */
+  public swap(): void {
+    const recycled = this.previous;
+    this.previous = this.current;
+    recycled.clear();
+    this.current = recycled;
+  }
+
+  public clear(): void {
+    this.current.clear();
+    this.previous.clear();
+  }
+}
+
 export abstract class System {
   public abstract readonly name: string;
+  /** Which fixed-step phase this system belongs to (ignored for render systems). */
+  public readonly phase: SystemPhase = 'simulation';
   public enabled = true;
 
   public onAttach(_world: ECSWorld): void {}
@@ -30,10 +87,42 @@ export class ECSWorld {
   private readonly componentStores = new Map<string, Map<EntityId, object>>();
   private readonly systems: System[] = [];
   private readonly renderSystems: System[] = [];
+  private readonly resources = new Map<string, object>();
+  private readonly queryCache = new Map<string, EntityId[]>();
+  /** Bumped on every structural change (entity or component added/removed). */
+  private structureVersion = 0;
+  private cachedAtVersion = 0;
+
+  public readonly events = new WorldEvents();
+
+  /** World-wide singletons (the city, the mission manager, settings). */
+  public setResource<T extends object>(key: TypeKey<T>, value: T): this {
+    this.resources.set(key.typeName, value);
+    return this;
+  }
+
+  public getResource<T extends object>(key: TypeKey<T>): T | undefined {
+    return this.resources.get(key.typeName) as T | undefined;
+  }
+
+  public requireResource<T extends object>(key: TypeKey<T>): T {
+    const value = this.getResource(key);
+    if (!value) throw new Error(`Missing required resource ${key.typeName}`);
+    return value;
+  }
+
+  public removeResource<T extends object>(key: TypeKey<T>): void {
+    this.resources.delete(key.typeName);
+  }
+
+  private touchStructure(): void {
+    this.structureVersion++;
+  }
 
   public createEntity(): EntityId {
     const id = this.nextEntityId++;
     this.activeEntities.add(id);
+    this.touchStructure();
     return id;
   }
 
@@ -42,6 +131,7 @@ export class ECSWorld {
     for (const store of this.componentStores.values()) {
       store.delete(entityId);
     }
+    this.touchStructure();
   }
 
   public hasEntity(entityId: EntityId): boolean {
@@ -61,6 +151,7 @@ export class ECSWorld {
       store = new Map<EntityId, object>();
       this.componentStores.set(ctor.typeName, store);
     }
+    if (!store.has(entityId)) this.touchStructure();
     store.set(entityId, component);
     return this;
   }
@@ -87,7 +178,7 @@ export class ECSWorld {
     entityId: EntityId,
     ctor: ComponentConstructor<T>,
   ): void {
-    this.componentStores.get(ctor.typeName)?.delete(entityId);
+    if (this.componentStores.get(ctor.typeName)?.delete(entityId)) this.touchStructure();
   }
 
   public hasComponent<T extends object>(
@@ -97,8 +188,26 @@ export class ECSWorld {
     return this.componentStores.get(ctor.typeName)?.has(entityId) ?? false;
   }
 
-  /** Query all active entities that possess every specified component type. */
-  public query(...ctors: readonly ComponentConstructor<object>[]): EntityId[] {
+  /**
+   * All active entities that have every listed component, in insertion order.
+   * The result is cached until the world's structure changes: treat it as
+   * read-only and copy it before sorting or mutating.
+   */
+  public query(...ctors: readonly ComponentConstructor<object>[]): readonly EntityId[] {
+    if (this.cachedAtVersion !== this.structureVersion) {
+      this.queryCache.clear();
+      this.cachedAtVersion = this.structureVersion;
+    }
+    let key = '';
+    for (let i = 0; i < ctors.length; i++) key += ctors[i].typeName + '|';
+    const cached = this.queryCache.get(key);
+    if (cached) return cached;
+    const result = this.runQuery(ctors);
+    this.queryCache.set(key, result);
+    return result;
+  }
+
+  private runQuery(ctors: readonly ComponentConstructor<object>[]): EntityId[] {
     if (ctors.length === 0) return Array.from(this.activeEntities);
 
     // Pick smallest store for fast intersection
@@ -129,9 +238,18 @@ export class ECSWorld {
   }
 
   public addFixedSystem(system: System): this {
-    this.systems.push(system);
+    // Insert after the last system of the same or an earlier phase (stable within a phase).
+    const rank = SYSTEM_PHASES.indexOf(system.phase);
+    let at = this.systems.length;
+    while (at > 0 && SYSTEM_PHASES.indexOf(this.systems[at - 1].phase) > rank) at--;
+    this.systems.splice(at, 0, system);
     system.onAttach(this);
     return this;
+  }
+
+  /** Fixed systems in run order (phase, then registration). */
+  public getFixedSystems(): readonly System[] {
+    return this.systems;
   }
 
   public addRenderSystem(system: System): this {
@@ -148,6 +266,7 @@ export class ECSWorld {
         sys.update(this, ctx);
       }
     }
+    this.events.swap();
   }
 
   public stepRender(alpha: number, dt: number, elapsedTime: number): void {
@@ -171,5 +290,9 @@ export class ECSWorld {
     this.renderSystems.length = 0;
     this.componentStores.clear();
     this.activeEntities.clear();
+    this.resources.clear();
+    this.queryCache.clear();
+    this.events.clear();
+    this.touchStructure();
   }
 }

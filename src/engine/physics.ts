@@ -1,5 +1,6 @@
 import { DrivetrainType, VehicleArchetypeId, VehicleArchetypeSpec } from '../game/vehicles';
 import { clamp, EPSILON, lerp, quat, Quat, vec3, Vec3 } from './math';
+import { PropGrid } from './propGrid';
 
 export type SurfaceType = 'asphalt' | 'sidewalk' | 'grass' | 'water';
 export type TransmissionMode = 'auto' | 'manual';
@@ -322,6 +323,11 @@ export interface DynamicPropBody {
   tint: [number, number, number, number];
 }
 
+// Scratch values for stepDynamicProps, so the per-prop spin allocates nothing.
+const propSpinAxis = vec3.create();
+const propSpinQ: Quat = { x: 0, y: 0, z: 0, w: 1 };
+const propNextQ: Quat = { x: 0, y: 0, z: 0, w: 1 };
+
 export function stepDynamicProps(
   props: DynamicPropBody[],
   arenaHalfExtent: number,
@@ -352,11 +358,10 @@ export function stepDynamicProps(
     const wz = p.angularVelocity.z;
     const wMag = Math.hypot(wx, wy, wz);
     if (wMag > EPSILON) {
-      const dq: Quat = { x: 0, y: 0, z: 0, w: 1 };
-      quat.fromAxisAngle(dq, { x: wx / wMag, y: wy / wMag, z: wz / wMag }, wMag * dt);
-      const nextQ: Quat = { x: 0, y: 0, z: 0, w: 1 };
-      quat.multiply(nextQ, dq, p.rotation);
-      quat.normalize(p.rotation, nextQ);
+      vec3.set(propSpinAxis, wx / wMag, wy / wMag, wz / wMag);
+      quat.fromAxisAngle(propSpinQ, propSpinAxis, wMag * dt);
+      quat.multiply(propNextQ, propSpinQ, p.rotation);
+      quat.normalize(p.rotation, propNextQ);
     }
 
     const minCenterY = p.halfExtents.y * 0.85;
@@ -495,6 +500,22 @@ export interface AgentPhysicsBody {
   headingRad: number;
 }
 
+/** Plain-data copy of a vehicle's dynamic state (used to survive a world rebuild). */
+export interface VehicleStateSnapshot {
+  position: Vec3;
+  rotation: Quat;
+  velocity: Vec3;
+  angularVelocity: Vec3;
+  health: number;
+  disabledTimer: number;
+  propsSmashed: number;
+  deformLevels: [number, number, number, number];
+  transmissionMode: TransmissionMode;
+  manualGear: number;
+  weatherGripMultiplier: number;
+  difficultyDamageScale: number;
+}
+
 export class RaycastVehicle {
   public config: VehicleConfig;
 
@@ -583,6 +604,41 @@ export class RaycastVehicle {
     this.deformLevels = [0, 0, 0, 0];
   }
 
+  public snapshot(): VehicleStateSnapshot {
+    return {
+      position: vec3.clone(this.position),
+      rotation: { ...this.rotation },
+      velocity: vec3.clone(this.velocity),
+      angularVelocity: vec3.clone(this.angularVelocity),
+      health: this.health,
+      disabledTimer: this.disabledTimer,
+      propsSmashed: this.propsSmashed,
+      deformLevels: [...this.deformLevels],
+      transmissionMode: this.transmissionMode,
+      manualGear: this.manualGear,
+      weatherGripMultiplier: this.weatherGripMultiplier,
+      difficultyDamageScale: this.difficultyDamageScale,
+    };
+  }
+
+  /** Restore dynamic state captured by snapshot(); call after applyArchetype. */
+  public restore(s: VehicleStateSnapshot): void {
+    vec3.copy(this.position, s.position);
+    vec3.copy(this.prevPosition, s.position);
+    quat.copy(this.rotation, s.rotation);
+    quat.copy(this.prevRotation, s.rotation);
+    vec3.copy(this.velocity, s.velocity);
+    vec3.copy(this.angularVelocity, s.angularVelocity);
+    this.health = s.health;
+    this.disabledTimer = s.disabledTimer;
+    this.propsSmashed = s.propsSmashed;
+    this.deformLevels = [...s.deformLevels];
+    this.transmissionMode = s.transmissionMode;
+    this.manualGear = s.manualGear;
+    this.weatherGripMultiplier = s.weatherGripMultiplier;
+    this.difficultyDamageScale = s.difficultyDamageScale;
+  }
+
   public shiftUp(): void {
     if (this.transmissionMode !== 'manual') return;
     if (this.manualGear < 5) {
@@ -626,13 +682,15 @@ export class RaycastVehicle {
     // Local quadrant deformation tracking (Front=0, Rear=1, Left=2, Right=3)
     quat.getForward(this.tmpForward, this.rotation);
     quat.getRight(this.tmpRight, this.rotation);
+    // contactNormal points from the car toward what it hit, so a positive dot
+    // with forward means the nose took the hit.
     const fDot = contactNormalX * this.tmpForward.x + contactNormalZ * this.tmpForward.z;
     const rDot = contactNormalX * this.tmpRight.x + contactNormalZ * this.tmpRight.z;
     const mag = clamp(rawDamage / 35, 0.08, 0.45);
-    if (fDot < -0.35) this.deformLevels[0] = clamp(this.deformLevels[0] + mag, 0, 1);
-    else if (fDot > 0.35) this.deformLevels[1] = clamp(this.deformLevels[1] + mag, 0, 1);
-    if (rDot > 0.35) this.deformLevels[2] = clamp(this.deformLevels[2] + mag, 0, 1);
-    else if (rDot < -0.35) this.deformLevels[3] = clamp(this.deformLevels[3] + mag, 0, 1);
+    if (fDot > 0.35) this.deformLevels[0] = clamp(this.deformLevels[0] + mag, 0, 1);
+    else if (fDot < -0.35) this.deformLevels[1] = clamp(this.deformLevels[1] + mag, 0, 1);
+    if (rDot < -0.35) this.deformLevels[2] = clamp(this.deformLevels[2] + mag, 0, 1);
+    else if (rDot > 0.35) this.deformLevels[3] = clamp(this.deformLevels[3] + mag, 0, 1);
 
     if (this.health <= 0 && this.disabledTimer <= 0) {
       this.disabledTimer = 2.6;
@@ -642,7 +700,7 @@ export class RaycastVehicle {
   public step(
     inputs: { throttle: number; brake: number; steer: number; handbrake: boolean },
     collidersOrGrid: readonly StaticCollider[] | SpatialHashGrid,
-    props: DynamicPropBody[],
+    props: DynamicPropBody[] | PropGrid,
     arenaHalfExtent: number,
     dt: number,
     surfaceAt?: (x: number, z: number) => SurfaceType,
@@ -659,8 +717,12 @@ export class RaycastVehicle {
       }
     }
 
-    const effThrottle = this.disabledTimer > 0 ? 0 : inputs.throttle;
-    const effBrake = this.disabledTimer > 0 ? 0.5 : inputs.brake;
+    // A wrecked (disabled) vehicle ignores driver input and is dragged to a halt
+    // by the tow drag below. It must never fall into the automatic reverse branch.
+    const disabled = this.disabledTimer > 0;
+    const effThrottle = disabled ? 0 : inputs.throttle;
+    const effBrake = disabled ? 0 : inputs.brake;
+    const effHandbrake = disabled ? false : inputs.handbrake;
 
     const colliders =
       collidersOrGrid instanceof SpatialHashGrid
@@ -820,12 +882,14 @@ export class RaycastVehicle {
         }
       }
 
-      if (inputs.handbrake && Math.abs(this.forwardSpeedMs) > 1.0) {
+      if (effHandbrake && Math.abs(this.forwardSpeedMs) > 1.0) {
         longForce -= Math.sign(this.forwardSpeedMs) * cfg.brakeForce * 0.42;
       }
 
-      // Surface drag + rolling resistance
-      if (effThrottle < 0.01 && effBrake < 0.01) {
+      // Surface drag + rolling resistance (wrecked cars get a heavy tow drag instead)
+      if (disabled) {
+        longForce -= this.forwardSpeedMs * cfg.mass * 1.6;
+      } else if (effThrottle < 0.01 && effBrake < 0.01) {
         longForce -= this.forwardSpeedMs * cfg.mass * 0.09 * surfaceDrag;
       } else if (surfaceDrag > 1.05) {
         longForce -= this.forwardSpeedMs * cfg.mass * 0.25 * (surfaceDrag - 1);
@@ -836,11 +900,11 @@ export class RaycastVehicle {
       this.tmpForce.z += this.tmpForward.z * longForce * tractionScale;
 
       const driftActive =
-        (inputs.handbrake && Math.abs(this.forwardSpeedMs) > 6.0) ||
+        (effHandbrake && Math.abs(this.forwardSpeedMs) > 6.0) ||
         (Math.abs(lateralSpeed) > 5.5 && Math.abs(this.forwardSpeedMs) > 9.0);
       this.isDrifting = driftActive;
 
-      const baseLateralGrip = inputs.handbrake ? cfg.driftGrip : cfg.lateralGrip;
+      const baseLateralGrip = effHandbrake ? cfg.driftGrip : cfg.lateralGrip;
       const latKillAccel = -lateralSpeed * baseLateralGrip * totalGripScale * (0.4 + 0.6 * (this.groundedCount / 4));
       this.tmpForce.x += this.tmpRight.x * latKillAccel * cfg.mass;
       this.tmpForce.z += this.tmpRight.z * latKillAccel * cfg.mass;
@@ -848,7 +912,7 @@ export class RaycastVehicle {
       const forwardSign = this.forwardSpeedMs >= -0.5 ? 1 : -1;
       const steerSpeedFactor = clamp(Math.abs(this.forwardSpeedMs) / 7.5, 0, 1);
       const drivetrainYawFactor = cfg.drivetrain === 'FWD' ? 0.92 : cfg.drivetrain === 'RWD' ? 1.06 : 1.0;
-      const driftTurnBoost = inputs.handbrake ? 1.38 : 1.0;
+      const driftTurnBoost = effHandbrake ? 1.38 : 1.0;
       const targetYawRate =
         this.steerInputSmoothed *
         2.95 *
@@ -860,7 +924,7 @@ export class RaycastVehicle {
         lerp(1.0, 0.65, speedNorm);
 
       const currentYaw = vec3.dot(this.angularVelocity, this.tmpUp);
-      const yawAccel = (targetYawRate - currentYaw) * (inputs.handbrake ? 10.0 : 14.5);
+      const yawAccel = (targetYawRate - currentYaw) * (effHandbrake ? 10.0 : 14.5);
       const yawTorqueScale = cfg.mass * 0.64;
       this.tmpTorque.x += this.tmpUp.x * yawAccel * yawTorqueScale;
       this.tmpTorque.y += this.tmpUp.y * yawAccel * yawTorqueScale;
@@ -1111,16 +1175,21 @@ export class RaycastVehicle {
     }
   }
 
-  private resolvePropCollisions(props: DynamicPropBody[]): void {
+  private readonly nearbyProps: DynamicPropBody[] = [];
+
+  private resolvePropCollisions(propsOrGrid: DynamicPropBody[] | PropGrid): void {
     quat.getForward(this.tmpForward, this.rotation);
     const carRadius = Math.max(1.2, this.config.halfWidth * 1.25);
     const span = Math.max(0.95, this.config.halfLength - 0.9);
-    const sampleOffsets = [-span, 0, span];
+    const props =
+      propsOrGrid instanceof PropGrid
+        ? propsOrGrid.query(this.position.x, this.position.z, span + carRadius + 3, this.nearbyProps)
+        : propsOrGrid;
 
     for (let i = 0; i < props.length; i++) {
       const prop = props[i];
-      for (let s = 0; s < sampleOffsets.length; s++) {
-        const off = sampleOffsets[s];
+      for (let s = 0; s < 3; s++) {
+        const off = s === 0 ? -span : s === 1 ? 0 : span;
         const cx = this.position.x + this.tmpForward.x * off;
         const cy = this.position.y;
         const cz = this.position.z + this.tmpForward.z * off;
@@ -1168,6 +1237,15 @@ export class RaycastVehicle {
   }
 }
 
+export interface VehicleAgentHit {
+  collided: boolean;
+  deltaV: number;
+  contactPoint: Vec3;
+}
+
+/** Reused result of resolveVehicleAgentCollision: read it before the next call. */
+const agentHit: VehicleAgentHit = { collided: false, deltaV: 0, contactPoint: vec3.create() };
+
 /**
  * Mass-ratio elastic/momentum collision resolution between the Player RaycastVehicle
  * and an AI/Traffic/Police/Rival vehicle body.
@@ -1176,7 +1254,7 @@ export class RaycastVehicle {
 export function resolveVehicleAgentCollision(
   player: RaycastVehicle,
   agent: AgentPhysicsBody,
-): { collided: boolean; deltaV: number; contactPoint: Vec3 } {
+): Readonly<VehicleAgentHit> {
   const playerRadius = Math.max(1.25, (player.config.halfLength + player.config.halfWidth) * 0.56);
   const dx = agent.position.x - player.position.x;
   const dz = agent.position.z - player.position.z;
@@ -1184,7 +1262,9 @@ export function resolveVehicleAgentCollision(
   const distSq = dx * dx + dz * dz;
 
   if (distSq >= minDist * minDist || Math.abs(player.position.y - agent.position.y) > 2.6) {
-    return { collided: false, deltaV: 0, contactPoint: { x: 0, y: 0, z: 0 } };
+    agentHit.collided = false;
+    agentHit.deltaV = 0;
+    return agentHit;
   }
 
   const dist = Math.sqrt(distSq) || 0.01;
@@ -1206,14 +1286,17 @@ export function resolveVehicleAgentCollision(
   const rvz = agent.velocity.z - player.velocity.z;
   const velAlongNormal = rvx * nx + rvz * nz;
 
-  const contactPoint: Vec3 = {
-    x: player.position.x + nx * playerRadius,
-    y: Math.max(player.position.y, agent.position.y) + 0.4,
-    z: player.position.z + nz * playerRadius,
-  };
+  const contactPoint = vec3.set(
+    agentHit.contactPoint,
+    player.position.x + nx * playerRadius,
+    Math.max(player.position.y, agent.position.y) + 0.4,
+    player.position.z + nz * playerRadius,
+  );
 
   if (velAlongNormal > 0) {
-    return { collided: false, deltaV: 0, contactPoint };
+    agentHit.collided = false;
+    agentHit.deltaV = 0;
+    return agentHit;
   }
 
   const restitution = 0.42;
@@ -1240,5 +1323,132 @@ export function resolveVehicleAgentCollision(
     vec3.copy(player.lastImpactPoint, contactPoint);
   }
 
-  return { collided: true, deltaV: totalImpactSpeed, contactPoint };
+  agentHit.collided = true;
+  agentHit.deltaV = totalImpactSpeed;
+  return agentHit;
+}
+
+/**
+ * Two AI vehicles bumping: push them apart by inverse mass and exchange
+ * momentum along the contact normal. A hard enough knock stuns both briefly
+ * so they skid instead of instantly steering back. Returns the closing speed
+ * (0 when they don't touch or are already separating).
+ */
+export function resolveAgentAgentCollision(a: AgentPhysicsBody, b: AgentPhysicsBody): number {
+  const dx = b.position.x - a.position.x;
+  const dz = b.position.z - a.position.z;
+  const minDist = a.radius + b.radius;
+  const distSq = dx * dx + dz * dz;
+  if (distSq >= minDist * minDist) return 0;
+  const dist = Math.sqrt(distSq) || 0.01;
+  const nx = distSq > 1e-8 ? dx / dist : 1;
+  const nz = distSq > 1e-8 ? dz / dist : 0;
+  const pen = minDist - dist;
+  const invA = 1 / a.mass;
+  const invB = 1 / b.mass;
+  const invSum = invA + invB;
+  a.position.x -= nx * pen * (invA / invSum);
+  a.position.z -= nz * pen * (invA / invSum);
+  b.position.x += nx * pen * (invB / invSum);
+  b.position.z += nz * pen * (invB / invSum);
+
+  const closing = (b.velocity.x - a.velocity.x) * nx + (b.velocity.z - a.velocity.z) * nz;
+  if (closing >= 0) return 0;
+  const j = (-(1 + 0.35) * closing) / invSum;
+  a.velocity.x -= j * invA * nx;
+  a.velocity.z -= j * invA * nz;
+  b.velocity.x += j * invB * nx;
+  b.velocity.z += j * invB * nz;
+  if (-closing > 4) {
+    a.stunTimer = Math.max(a.stunTimer, 0.8);
+    b.stunTimer = Math.max(b.stunTimer, 0.8);
+  }
+  return -closing;
+}
+
+/** An AI vehicle hitting a street prop sends it flying, the same way the player's car does (minus the score). */
+export function resolveAgentPropCollision(agent: AgentPhysicsBody, prop: DynamicPropBody): boolean {
+  const dx = prop.position.x - agent.position.x;
+  const dz = prop.position.z - agent.position.z;
+  const minDist = agent.radius + prop.radius;
+  const distSq = dx * dx + dz * dz;
+  if (distSq >= minDist * minDist || Math.abs(prop.position.y - agent.position.y) > 2.4) return false;
+  const dist = Math.sqrt(distSq) || 0.01;
+  const nx = dx / dist;
+  const nz = dz / dist;
+  prop.position.x += nx * (minDist - dist) * 1.05;
+  prop.position.z += nz * (minDist - dist) * 1.05;
+  const speed = Math.hypot(agent.velocity.x, agent.velocity.z);
+  if (speed < 1) return true; // a parked or queuing car just nudges it
+  const launch = Math.max(speed * 1.2, 6);
+  prop.velocity.x = agent.velocity.x * 1.05 + nx * launch * 0.4;
+  prop.velocity.z = agent.velocity.z * 1.05 + nz * launch * 0.4;
+  prop.velocity.y = Math.max(prop.velocity.y, clamp(speed * 0.3 + 3, 3, 13));
+  prop.angularVelocity.x = nz * 9 + (prop.id % 5) - 2;
+  prop.angularVelocity.y = ((prop.id % 7) - 3) * 2;
+  prop.angularVelocity.z = -nx * 9 + (prop.id % 3) - 1;
+  const drag = clamp(prop.mass / agent.mass, 0.004, 0.03);
+  agent.velocity.x *= 1 - drag;
+  agent.velocity.z *= 1 - drag;
+  return true;
+}
+
+/** AI bodies drive over anything lower than this (curbs, bridge decks); taller boxes block them. */
+export const AGENT_STEP_HEIGHT = 0.9;
+
+/**
+ * Push an AI body (a circle in XZ) out of every tall static box it overlaps
+ * and remove the velocity component driving into it. Returns true on contact.
+ */
+export function resolveAgentStaticCollision(agent: AgentPhysicsBody, colliders: readonly StaticCollider[]): boolean {
+  let touched = false;
+  const r = agent.radius;
+  for (let i = 0; i < colliders.length; i++) {
+    const c = colliders[i];
+    if (c.kind !== 'box' || c.max.y <= AGENT_STEP_HEIGHT) continue;
+    const px = agent.position.x;
+    const pz = agent.position.z;
+    const cx = clamp(px, c.min.x, c.max.x);
+    const cz = clamp(pz, c.min.z, c.max.z);
+    let dx = px - cx;
+    let dz = pz - cz;
+    const distSq = dx * dx + dz * dz;
+    if (distSq >= r * r) continue;
+
+    let nx: number;
+    let nz: number;
+    let pen: number;
+    if (distSq > EPSILON) {
+      const dist = Math.sqrt(distSq);
+      nx = dx / dist;
+      nz = dz / dist;
+      pen = r - dist;
+    } else {
+      // Centre is inside the box: leave through the nearest face.
+      const toMinX = px - c.min.x;
+      const toMaxX = c.max.x - px;
+      const toMinZ = pz - c.min.z;
+      const toMaxZ = c.max.z - pz;
+      const m = Math.min(toMinX, toMaxX, toMinZ, toMaxZ);
+      dx = 0;
+      dz = 0;
+      if (m === toMinX) dx = -1;
+      else if (m === toMaxX) dx = 1;
+      else if (m === toMinZ) dz = -1;
+      else dz = 1;
+      nx = dx;
+      nz = dz;
+      pen = m + r;
+    }
+
+    agent.position.x += nx * pen;
+    agent.position.z += nz * pen;
+    const into = agent.velocity.x * nx + agent.velocity.z * nz;
+    if (into < 0) {
+      agent.velocity.x -= into * nx;
+      agent.velocity.z -= into * nz;
+    }
+    touched = true;
+  }
+  return touched;
 }

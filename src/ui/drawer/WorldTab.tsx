@@ -1,0 +1,122 @@
+import { useGameWorld } from '../../hooks';
+import { WeatherMode } from '../../engine/particles';
+import { TimeOfDay } from '../../engine/renderer';
+import { useTelemetry } from '../useTelemetry';
+
+const TIMES: TimeOfDay[] = ['morning', 'noon', 'evening', 'night'];
+const WEATHERS: WeatherMode[] = ['clear', 'cloudy', 'rain', 'snow'];
+
+function choiceClass(selected: boolean): string {
+  return `py-1.5 text-xs capitalize border cursor-pointer ${
+    selected ? 'bg-amber-500 border-amber-400 text-slate-950 font-semibold' : 'bg-slate-900 border-slate-700 text-slate-300'
+  }`;
+}
+
+function toggleClass(on: boolean): string {
+  return `py-2 px-2.5 border cursor-pointer ${
+    on ? 'bg-amber-500/20 border-amber-400 text-amber-300' : 'bg-slate-900 border-slate-700 text-slate-200'
+  }`;
+}
+
+export function WorldTab() {
+  const world = useGameWorld();
+  const t = useTelemetry((s) => ({
+    timeOfDay: s.timeOfDay,
+    weather: s.weather,
+    trafficPct: Math.round(s.trafficDensity * 100),
+    policePct: Math.round(s.policeDensity * 100),
+    transmissionMode: s.transmissionMode,
+    wideFov: s.wideFov,
+    rearViewMirror: s.rearViewMirror,
+    retroMode: s.retroMode,
+    headlightsMode: s.headlightsMode,
+  }));
+
+  return (
+    <section className="space-y-4">
+      <div>
+        <div className="text-xs font-semibold text-amber-400 mb-1.5">Time of Day</div>
+        <div className="grid grid-cols-4 gap-1.5">
+          {TIMES.map((tod) => (
+            <button key={tod} type="button" onClick={() => world?.setTimeOfDay(tod)} className={choiceClass(t.timeOfDay === tod)}>
+              {tod}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div>
+        <div className="text-xs font-semibold text-amber-400 mb-1.5">Weather &amp; Surface Grip</div>
+        <div className="grid grid-cols-4 gap-1.5">
+          {WEATHERS.map((w) => (
+            <button key={w} type="button" onClick={() => world?.setWeather(w)} className={choiceClass(t.weather === w)}>
+              {w}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="space-y-3 border-t border-white/10 pt-3">
+        <label className="block text-xs text-slate-300">
+          <div className="flex justify-between font-mono-tabular mb-1">
+            <span>Traffic Density</span>
+            <span>{t.trafficPct}%</span>
+          </div>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            value={t.trafficPct}
+            onChange={(e) => world?.setTrafficDensity(Number(e.target.value) / 100)}
+            className="w-full accent-amber-400"
+          />
+        </label>
+
+        <label className="block text-xs text-slate-300">
+          <div className="flex justify-between font-mono-tabular mb-1">
+            <span>Police Patrol Density</span>
+            <span>{t.policePct}%</span>
+          </div>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            value={t.policePct}
+            onChange={(e) => world?.setPoliceDensity(Number(e.target.value) / 100)}
+            className="w-full accent-amber-400"
+          />
+        </label>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2 border-t border-white/10 pt-3 text-xs">
+        <button
+          type="button"
+          onClick={() => world?.toggleTransmission()}
+          className="py-2 px-2.5 bg-slate-900 border border-slate-700 hover:border-amber-400 text-slate-200 cursor-pointer"
+        >
+          Gearbox: {t.transmissionMode === 'manual' ? 'Manual (Q/E)' : 'Auto'}
+        </button>
+        <button type="button" onClick={() => world?.toggleWideFov()} className={toggleClass(t.wideFov)}>
+          Wide FOV (Z): {t.wideFov ? 'ON' : 'OFF'}
+        </button>
+        <button
+          type="button"
+          onClick={() => world?.toggleRearViewMirror()}
+          className={toggleClass(t.rearViewMirror)}
+        >
+          Rear-view Mirror: {t.rearViewMirror ? 'ON' : 'OFF'}
+        </button>
+        <button type="button" onClick={() => world?.toggleRetroMode()} className={toggleClass(t.retroMode)}>
+          1999 Low-Res: {t.retroMode ? 'ON' : 'OFF'}
+        </button>
+        <button
+          type="button"
+          onClick={() => world?.cycleHeadlights()}
+          className="py-2 px-2.5 bg-slate-900 border border-slate-700 hover:border-amber-400 text-slate-200 cursor-pointer"
+        >
+          Lights (H): {t.headlightsMode.toUpperCase()}
+        </button>
+      </div>
+    </section>
+  );
+}

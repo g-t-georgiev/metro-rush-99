@@ -1,11 +1,12 @@
 import { Component, TransportKind } from '@metro/shared';
 import { DriveInputs } from '../engine/input';
-import { mat4, quat, Quat, vec3, Vec3 } from '../engine/math';
+import { quat, Quat, vec3, Vec3 } from '../engine/math';
 import { AgentPhysicsBody, RaycastVehicle } from '../engine/physics';
 import { RenderItem } from '../engine/renderer';
 import { TransformNode } from '../engine/scene';
 import { ChaseCameraController } from '../game/chaseCamera';
-import { CityWorld } from '../game/cityBuilder';
+import type { CityRoadNode } from '../game/cityBuilder';
+import type { CrosswalkSpan } from '../game/crosswalks';
 import { MissionManager } from '../game/missions';
 import { VehicleArchetypeId } from '../game/vehicles';
 
@@ -99,96 +100,155 @@ export class RemoteVehicleComponent extends Component {
   }
 }
 
-export class TrafficAgentComponent extends Component {
-  public static override readonly typeName = 'TrafficAgentComponent';
-  public readonly archetypeId: VehicleArchetypeId;
-  public readonly physics: AgentPhysicsBody;
-  public readonly renderItem: RenderItem;
-  public readonly shadowItem: RenderItem;
-  public currentNodeId: number;
-  public targetNodeId: number;
-  public cruiseSpeed: number;
-  public laneOffset = 4.2;
-  public active = true;
-
-  constructor(
-    archetypeId: VehicleArchetypeId,
-    physics: AgentPhysicsBody,
-    renderItem: RenderItem,
-    shadowItem: RenderItem,
-    currentNodeId: number,
-    targetNodeId: number,
-    cruiseSpeed: number,
-  ) {
+/**
+ * A simple kinematic body for AI vehicles (no suspension sim). Positions are
+ * integrated by AgentLocomotion; brains only decide where to go and how fast.
+ */
+export class KinematicBodyComponent extends Component {
+  public static override readonly typeName = 'KinematicBodyComponent';
+  /** Pose at the start of the last fixed step, for interpolating between steps when rendering. */
+  public prevX: number;
+  public prevZ: number;
+  public prevHeadingRad: number;
+  constructor(public readonly body: AgentPhysicsBody) {
     super();
-    this.archetypeId = archetypeId;
-    this.physics = physics;
-    this.renderItem = renderItem;
-    this.shadowItem = shadowItem;
-    this.currentNodeId = currentNodeId;
-    this.targetNodeId = targetNodeId;
-    this.cruiseSpeed = cruiseSpeed;
+    this.prevX = body.position.x;
+    this.prevZ = body.position.z;
+    this.prevHeadingRad = body.headingRad;
+  }
+
+  /** Record the current pose as the start of this step. */
+  public capturePrev(): void {
+    this.prevX = this.body.position.x;
+    this.prevZ = this.body.position.z;
+    this.prevHeadingRad = this.body.headingRad;
   }
 }
 
-export class PoliceAgentComponent extends Component {
-  public static override readonly typeName = 'PoliceAgentComponent';
-  public readonly physics: AgentPhysicsBody;
-  public readonly renderItem: RenderItem;
-  public readonly shadowItem: RenderItem;
-  public currentNodeId: number;
-  public targetNodeId: number;
+/** Mesh draw items owned by an entity. The render system draws every one while the entity is active. */
+export class RenderableComponent extends Component {
+  public static override readonly typeName = 'RenderableComponent';
+  constructor(public readonly items: RenderItem[]) {
+    super();
+  }
+}
+
+/** Planar blob shadow under a kinematic body. */
+export class ShadowCasterComponent extends Component {
+  public static override readonly typeName = 'ShadowCasterComponent';
+  constructor(
+    public readonly item: RenderItem,
+    public readonly scaleX: number,
+    public readonly scaleZ: number,
+  ) {
+    super();
+  }
+}
+
+/** Whether a pooled entity is currently simulated and drawn (density sliders toggle it). */
+export class ActiveComponent extends Component {
+  public static override readonly typeName = 'ActiveComponent';
+  public active = true;
+  constructor(active = true) {
+    super();
+    this.active = active;
+  }
+}
+
+/**
+ * Where an AI body wants to go this step. Brains write it; AgentLocomotionSystem
+ * reads it and moves the body. With no target the body coasts to a stop.
+ */
+export class SteeringComponent extends Component {
+  public static override readonly typeName = 'SteeringComponent';
+  public hasTarget = false;
+  public targetX = 0;
+  public targetZ = 0;
+  public targetSpeed = 0;
+  /** Max yaw rate in rad/s. */
+  public turnRate = 2.8;
+
+  public seek(x: number, z: number, speed: number, turnRate: number): void {
+    this.hasTarget = true;
+    this.targetX = x;
+    this.targetZ = z;
+    this.targetSpeed = speed;
+    this.turnRate = turnRate;
+  }
+
+  public stop(): void {
+    this.hasTarget = false;
+    this.targetSpeed = 0;
+  }
+}
+
+/** Follows the city road graph node to node. */
+export class RouteFollowerComponent extends Component {
+  public static override readonly typeName = 'RouteFollowerComponent';
+  constructor(
+    public currentNodeId: number,
+    public targetNodeId: number,
+    public laneOffset = 4.2,
+  ) {
+    super();
+  }
+}
+
+/** Civilian traffic decision state. */
+export class TrafficBrainComponent extends Component {
+  public static override readonly typeName = 'TrafficBrainComponent';
+  constructor(
+    public readonly archetypeId: VehicleArchetypeId,
+    public cruiseSpeed: number,
+  ) {
+    super();
+  }
+}
+
+/** Police patrol / pursuit decision state. */
+export class PoliceBrainComponent extends Component {
+  public static override readonly typeName = 'PoliceBrainComponent';
   public chasing = false;
   public heatTimer = 0;
-  public active = true;
-
-  constructor(
-    physics: AgentPhysicsBody,
-    renderItem: RenderItem,
-    shadowItem: RenderItem,
-    currentNodeId: number,
-    targetNodeId: number,
-  ) {
-    super();
-    this.physics = physics;
-    this.renderItem = renderItem;
-    this.shadowItem = shadowItem;
-    this.currentNodeId = currentNodeId;
-    this.targetNodeId = targetNodeId;
-  }
+  /** Parked broadside across a street as part of a roadblock. */
+  public roadblock = false;
+  /** After ramming the player, seconds left backing off before the next lunge. */
+  public ramCooldown = 0;
 }
 
-export class RivalAgentComponent extends Component {
-  public static override readonly typeName = 'RivalAgentComponent';
-  public readonly name: string;
-  public readonly physics: AgentPhysicsBody;
-  public readonly renderItem: RenderItem;
-  public readonly shadowItem: RenderItem;
+/** Rival racer progress through the current mission. */
+export class RivalBrainComponent extends Component {
+  public static override readonly typeName = 'RivalBrainComponent';
   public checkpointIndex = 0;
   public lap = 1;
   public finished = false;
-  public baseSpeed: number;
-  public active = false;
-
+  /** Road waypoints toward the next checkpoint (see planRoadRoute). */
+  public route: Array<{ x: number; z: number }> = [];
+  public routeIndex = 0;
+  /** Which lap/checkpoint `route` was planned for; -1 forces a replan. */
+  public routeKey = -1;
   constructor(
-    name: string,
-    physics: AgentPhysicsBody,
-    renderItem: RenderItem,
-    shadowItem: RenderItem,
-    baseSpeed: number,
+    public readonly name: string,
+    public baseSpeed: number,
   ) {
     super();
-    this.name = name;
-    this.physics = physics;
-    this.renderItem = renderItem;
-    this.shadowItem = shadowItem;
-    this.baseSpeed = baseSpeed;
+  }
+
+  /** Drop the current route so the next update plans a fresh one. */
+  public clearRoute(): void {
+    this.route = [];
+    this.routeIndex = 0;
+    this.routeKey = -1;
   }
 }
 
-export class PedestrianAgentComponent extends Component {
-  public static override readonly typeName = 'PedestrianAgentComponent';
+/** Pedestrian walk + ESRB "E" evasive dive state. */
+export class PedestrianBrainComponent extends Component {
+  public static override readonly typeName = 'PedestrianBrainComponent';
   public readonly position: Vec3 = vec3.create();
+  /** Position and heading at the start of the last fixed step (for render interpolation). */
+  public readonly prevPosition: Vec3 = vec3.create();
+  public prevHeadingRad = 0;
   public readonly homeA: Vec3 = vec3.create();
   public readonly homeB: Vec3 = vec3.create();
   public headingRad = 0;
@@ -198,26 +258,19 @@ export class PedestrianAgentComponent extends Component {
   public diveTimer = 0;
   public diveDuration = 0.68;
   public readonly diveVel: Vec3 = vec3.create();
-  public readonly renderItem: RenderItem;
+  /**
+   * Set for a pedestrian whose walk is a crosswalk (homeA/homeB are its curbs):
+   * they wait at each curb until the crossed traffic has a long enough red.
+   */
+  public crossing: { node: CityRoadNode; span: CrosswalkSpan } | null = null;
 
-  constructor(renderItem: RenderItem, homeA: Vec3, homeB: Vec3, walkSpeed: number) {
+  constructor(homeA: Vec3, homeB: Vec3, walkSpeed: number) {
     super();
-    this.renderItem = renderItem;
     vec3.copy(this.homeA, homeA);
     vec3.copy(this.homeB, homeB);
     vec3.copy(this.position, homeA);
+    vec3.copy(this.prevPosition, homeA);
     this.walkSpeed = walkSpeed;
-    this.renderItem.worldMatrix = mat4.create();
-  }
-}
-
-export class CityComponent extends Component {
-  public static override readonly typeName = 'CityComponent';
-  public readonly city: CityWorld;
-
-  constructor(city: CityWorld) {
-    super();
-    this.city = city;
   }
 }
 

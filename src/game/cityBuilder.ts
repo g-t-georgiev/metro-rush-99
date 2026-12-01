@@ -15,8 +15,11 @@ import {
   StaticRampCollider,
   SurfaceType,
 } from '../engine/physics';
+import { PropGrid } from '../engine/propGrid';
 import { GPUMesh, InstancedMeshBatch, RenderItem, WebGL2Renderer } from '../engine/renderer';
 import { ProceduralTextureSet } from '../engine/textures';
+import { cityCrosswalks, Crosswalk, CROSSWALK_WIDTH_M } from './crosswalks';
+import { isSignalized, SignalAxis, SignalLight, signalLight } from './trafficRules';
 
 export interface CityBlockRect {
   x: number;
@@ -37,6 +40,8 @@ export interface CityRoadNode {
 
 export interface CityRoadGraph {
   nodes: CityRoadNode[];
+  /** Painted crosswalks; tests that build a bare graph may leave this out. */
+  crosswalks?: Crosswalk[];
   loopWaypoints: Array<{ x: number; z: number }>;
 }
 
@@ -56,10 +61,16 @@ export interface CityWorld {
   circuitRenderItems: RenderItem[];
   circuitActive: boolean;
   props: DynamicPropBody[];
+  /** Spatial index over `props`, rebuilt every fixed step after they move. */
+  propGrid: PropGrid;
   crateBatch: InstancedMeshBatch;
   barrelBatch: InstancedMeshBatch;
   poleBatch: InstancedMeshBatch;
   hydrantBatch: InstancedMeshBatch;
+  /** Traffic signal posts and lamps at every junction (lamps change with the cycle). */
+  signalBatch: InstancedMeshBatch;
+  /** Zebra stripes of every crosswalk (static). */
+  crosswalkBatch: InstancedMeshBatch;
   mapLayout: CityMapLayout;
   roadGraph: CityRoadGraph;
   drawbridgeAngleRad: number;
@@ -87,6 +98,53 @@ function makeTransform(x: number, y: number, z: number, yawRad = 0): Mat4 {
   return m;
 }
 
+/** Signal posts stand this far from a junction's centre on each axis (on the corner sidewalk). */
+const SIGNAL_CORNER_OFFSET = 11.5;
+/** Zebra stripes: 9 painted bars, 1 m wide every 2 m, across the 20 m road. */
+const ZEBRA_STRIPES_HALF = 4;
+const ZEBRA_STRIPE_PITCH_M = 2;
+const ZEBRA_STRIPE_WIDTH_M = 1;
+const ZEBRA_TINT: [number, number, number, number] = [0.9, 0.9, 0.86, 1];
+const SIGNAL_POST_TINT: [number, number, number, number] = [0.22, 0.23, 0.25, 1];
+const SIGNAL_HOUSING_TINT: [number, number, number, number] = [0.1, 0.1, 0.11, 1];
+/** Tints above 1 keep the lit lamp bright under dim lighting. */
+const SIGNAL_LAMP_TINT: Record<SignalLight, [number, number, number, number]> = {
+  red: [3.2, 0.35, 0.3, 1],
+  amber: [3.0, 1.9, 0.25, 1],
+  green: [0.35, 2.8, 0.9, 1],
+};
+const SIGNAL_LAMP_Y: Record<SignalLight, number> = { red: 6.45, amber: 5.9, green: 5.35 };
+
+/** Central Park fountain: in the park's south-east quarter, clear of the two drives through the park. */
+export const PARK_FOUNTAIN = { x: 98, z: 99, halfSize: 6.8 } as const;
+
+/** North-south avenues and east-west streets of Midtown (world x / z of each road's centre line). */
+export const MIDTOWN_AVENUES_X: readonly number[] = [-210, -120, -30, 60, 148, 260];
+export const MIDTOWN_STREETS_Z: readonly number[] = [-210, -120, -30, 60, 150, 240];
+
+/**
+ * One road node per intersection, linked to its grid neighbours. The river runs
+ * between the last two avenues: only the bridge streets (rows 1 and 3) cross it.
+ */
+export function buildRoadNodes(avenuesX: readonly number[], streetsZ: readonly number[]): CityRoadNode[] {
+  const roadNodes: CityRoadNode[] = [];
+  const cols = avenuesX.length;
+  const rows = streetsZ.length;
+  const isBridgeRow = (r: number) => r === 1 || r === 3;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const id = r * cols + c;
+      const neighbors: number[] = [];
+      if (c > 0 && (c !== 5 || isBridgeRow(r))) neighbors.push(id - 1);
+      if (c < cols - 1 && (c !== 4 || isBridgeRow(r))) neighbors.push(id + 1);
+      if (r > 0) neighbors.push(id - cols);
+      if (r < rows - 1) neighbors.push(id + cols);
+      roadNodes.push({ id, x: avenuesX[c], z: streetsZ[r], neighbors });
+    }
+  }
+  return roadNodes;
+}
+
 export function createMidtownCity(
   renderer: WebGL2Renderer,
   textures: ProceduralTextureSet,
@@ -110,8 +168,8 @@ export function createMidtownCity(
   });
 
   // 2. Major City Avenues & Cross Streets
-  const avenuesX = [-210, -120, -30, 60, 148, 260];
-  const streetsZ = [-210, -120, -30, 60, 150, 240];
+  const avenuesX = [...MIDTOWN_AVENUES_X];
+  const streetsZ = [...MIDTOWN_STREETS_Z];
 
   const nsRoadMesh = renderer.uploadMesh(createPlaneMesh(20, 620, 1, 32, [1, 1, 1]));
   for (const ax of avenuesX) {
@@ -325,15 +383,15 @@ export function createMidtownCity(
   staticRenderItems.push({
     mesh: fountainMesh,
     texture: textures.sidewalkTile,
-    worldMatrix: makeTransform(parkCx, 0.7, parkCz),
+    worldMatrix: makeTransform(PARK_FOUNTAIN.x, 0.7, PARK_FOUNTAIN.z),
     tint: [1, 1, 1, 1],
-    boundingCenter: { x: parkCx, y: 0.7, z: parkCz },
+    boundingCenter: { x: PARK_FOUNTAIN.x, y: 0.7, z: PARK_FOUNTAIN.z },
     boundingScale: 1.2,
   });
   baseStaticColliders.push({
     kind: 'box',
-    min: { x: parkCx - 6.8, y: 0, z: parkCz - 6.8 },
-    max: { x: parkCx + 6.8, y: 1.4, z: parkCz + 6.8 },
+    min: { x: PARK_FOUNTAIN.x - PARK_FOUNTAIN.halfSize, y: 0, z: PARK_FOUNTAIN.z - PARK_FOUNTAIN.halfSize },
+    max: { x: PARK_FOUNTAIN.x + PARK_FOUNTAIN.halfSize, y: 1.4, z: PARK_FOUNTAIN.z + PARK_FOUNTAIN.halfSize },
   });
   addRamp(parkCx - 24, 0, parkCz + 22, 11, 2.8, 13, 0);
   addRamp(parkCx + 24, 0, parkCz - 22, 11, 2.8, 13, Math.PI);
@@ -550,6 +608,24 @@ export function createMidtownCity(
   }
 
   // Build Spatial Hash Grid
+  // Traffic signal heads: one on each corner of every junction. The NW/SE
+  // corners face north-south traffic, the NE/SW corners east-west traffic.
+  const roadNodes = buildRoadNodes(avenuesX, streetsZ);
+  const signalHeads: Array<{ node: CityRoadNode; axis: SignalAxis; x: number; z: number }> = [];
+  for (const node of roadNodes) {
+    if (!isSignalized(node)) continue;
+    for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
+      const x = node.x + sx * SIGNAL_CORNER_OFFSET;
+      const z = node.z + sz * SIGNAL_CORNER_OFFSET;
+      signalHeads.push({ node, axis: sx * sz > 0 ? 'ns' : 'ew', x, z });
+      baseStaticColliders.push({
+        kind: 'box',
+        min: { x: x - 0.2, y: 0, z: z - 0.2 },
+        max: { x: x + 0.2, y: 6.8, z: z + 0.2 },
+      });
+    }
+  }
+
   const activeStaticColliders: StaticCollider[] = [...baseStaticColliders];
   const spatialGrid = new SpatialHashGrid(36);
   spatialGrid.build(activeStaticColliders);
@@ -631,6 +707,7 @@ export function createMidtownCity(
     }
   };
   populateProps();
+  const propGrid = new PropGrid(props);
 
   const crateBatch = renderer.createInstancedBatch(
     crateMesh,
@@ -683,31 +760,85 @@ export function createMidtownCity(
   };
   updatePropInstances(1);
 
-  // 13. Street Routing Waypoint Graph for Traffic, Police & Rival AI
-  const roadNodes: CityRoadNode[] = [];
-  const cols = avenuesX.length;
-  const rows = streetsZ.length;
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      const id = r * cols + c;
-      const neighbors: number[] = [];
-      if (c > 0) {
-        // Avoid crossing river on non-bridge rows!
-        const leftIsRiverGap = c === 5 && r !== 1 && r !== 3;
-        if (!leftIsRiverGap) neighbors.push(r * cols + (c - 1));
+  // 13. Traffic signals: post, housing and one lit lamp per head. The lamp
+  // sits in the red, amber or green slot, so the state reads without colour.
+  const signalBatch = renderer.createInstancedBatch(
+    renderer.uploadMesh(createBoxMesh(1, 1, 1, [1, 1, 1])),
+    textures.white,
+    Math.max(1, signalHeads.length * 3),
+  );
+  const signalShown: Array<SignalLight | null> = signalHeads.map(() => null);
+  const signalRot = quat.identity();
+  const signalPos = vec3.create();
+  const signalScale = vec3.create();
+  const placeSignalPart = (
+    index: number,
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    tint: [number, number, number, number],
+  ) => {
+    vec3.set(signalPos, x, y, z);
+    vec3.set(signalScale, w, h, w);
+    mat4.fromPositionQuatScale(tmpMat, signalPos, signalRot, signalScale);
+    renderer.setInstanceTransform(signalBatch, index, tmpMat, tint);
+  };
+  const updateSignals = (elapsedTime: number): void => {
+    let changed = false;
+    for (let i = 0; i < signalHeads.length; i++) {
+      const light = signalLight(signalHeads[i].node, signalHeads[i].axis, elapsedTime);
+      if (light !== signalShown[i]) {
+        signalShown[i] = light;
+        changed = true;
       }
-      if (c < cols - 1) {
-        const rightIsRiverGap = c === 4 && r !== 1 && r !== 3;
-        if (!rightIsRiverGap) neighbors.push(r * cols + (c + 1));
-      }
-      if (r > 0) neighbors.push((r - 1) * cols + c);
-      if (r < rows - 1) neighbors.push((r + 1) * cols + c);
-      roadNodes.push({ id, x: avenuesX[c], z: streetsZ[r], neighbors });
+    }
+    if (!changed) return;
+    let k = 0;
+    for (let i = 0; i < signalHeads.length; i++) {
+      const { x, z } = signalHeads[i];
+      const light = signalShown[i] ?? 'red';
+      placeSignalPart(k++, x, 2.6, z, 0.22, 5.2, SIGNAL_POST_TINT);
+      placeSignalPart(k++, x, 5.9, z, 0.7, 1.8, SIGNAL_HOUSING_TINT);
+      placeSignalPart(k++, x, SIGNAL_LAMP_Y[light], z, 0.78, 0.5, SIGNAL_LAMP_TINT[light]);
+    }
+    renderer.uploadInstancedBatch(signalBatch, k);
+  };
+  updateSignals(0);
+
+  // 13b. Zebra crosswalks over every paved road leg of every signalised junction.
+  const inPark = (x: number, z: number) => Math.abs(x - parkCx) < parkW * 0.5 && Math.abs(z - parkCz) < parkD * 0.5;
+  const crosswalks = cityCrosswalks(roadNodes, inPark);
+  const stripeCenters: Array<{ x: number; z: number; alongX: boolean }> = [];
+  for (const { span } of crosswalks) {
+    const alongX = span.a.z === span.b.z;
+    const cx = (span.a.x + span.b.x) * 0.5;
+    const cz = (span.a.z + span.b.z) * 0.5;
+    for (let k = -ZEBRA_STRIPES_HALF; k <= ZEBRA_STRIPES_HALF; k++) {
+      const off = k * ZEBRA_STRIPE_PITCH_M;
+      stripeCenters.push({ x: alongX ? cx + off : cx, z: alongX ? cz : cz + off, alongX });
     }
   }
+  const crosswalkBatch = renderer.createInstancedBatch(
+    renderer.uploadMesh(createBoxMesh(1, 1, 1, [1, 1, 1])),
+    textures.white,
+    Math.max(1, stripeCenters.length),
+  );
+  stripeCenters.forEach((st, i) => {
+    vec3.set(signalPos, st.x, 0.035, st.z);
+    if (st.alongX) vec3.set(signalScale, ZEBRA_STRIPE_WIDTH_M, 0.01, CROSSWALK_WIDTH_M);
+    else vec3.set(signalScale, CROSSWALK_WIDTH_M, 0.01, ZEBRA_STRIPE_WIDTH_M);
+    mat4.fromPositionQuatScale(tmpMat, signalPos, signalRot, signalScale);
+    renderer.setInstanceTransform(crosswalkBatch, i, tmpMat, ZEBRA_TINT);
+  });
+  renderer.uploadInstancedBatch(crosswalkBatch, stripeCenters.length);
+
+  // 14. Street Routing Waypoint Graph for Traffic, Police & Rival AI
 
   const roadGraph: CityRoadGraph = {
     nodes: roadNodes,
+    crosswalks,
     loopWaypoints: [
       { x: -210, z: -120 },
       { x: -30, z: -120 },
@@ -742,10 +873,13 @@ export function createMidtownCity(
     circuitRenderItems,
     circuitActive: false,
     props,
+    propGrid,
     crateBatch,
     barrelBatch,
     poleBatch,
     hydrantBatch,
+    signalBatch,
+    crosswalkBatch,
     mapLayout: {
       halfExtent,
       avenuesX,
@@ -796,6 +930,7 @@ export function createMidtownCity(
       spatialGrid.build(activeStaticColliders);
     },
     updateDynamicWorld(elapsedTime: number): void {
+      updateSignals(elapsedTime);
       // 1. 24-second Waterfront Drawbridge Cycle
       const cycle = (elapsedTime % 24) / 24;
       let openRatio = 0;
@@ -853,7 +988,10 @@ export function createMidtownCity(
       }
     },
     updatePropInstances,
-    resetProps: populateProps,
+    resetProps: () => {
+      populateProps();
+      propGrid.rebuild();
+    },
   };
 
   return cityWorld;

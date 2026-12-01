@@ -1,6 +1,7 @@
 import { isSphereInFrustum, mat4, Mat4, Vec3 } from './math';
 import { MeshData } from './mesh';
 import { WeatherMode } from './particles';
+import { GpuResourceTracker } from './gpuResources';
 import { Camera } from './scene';
 
 export type TimeOfDay = 'morning' | 'noon' | 'evening' | 'night';
@@ -244,6 +245,7 @@ function getUniforms(gl: WebGL2RenderingContext, prog: WebGLProgram): ProgramUni
 
 export class WebGL2Renderer {
   public readonly gl: WebGL2RenderingContext;
+  private readonly gpu: GpuResourceTracker;
   private readonly canvas: HTMLCanvasElement;
 
   private standardProgram: WebGLProgram;
@@ -285,6 +287,7 @@ export class WebGL2Renderer {
       throw new Error('WebGL2 is not supported in this browser.');
     }
     this.gl = gl;
+    this.gpu = new GpuResourceTracker(gl);
 
     this.standardProgram = linkProgram(gl, buildVertexShader(false), FRAGMENT_SHADER);
     this.instancedProgram = linkProgram(gl, buildVertexShader(true), FRAGMENT_SHADER);
@@ -382,6 +385,7 @@ export class WebGL2Renderer {
     const gl = this.gl;
     const vao = gl.createVertexArray();
     if (!vao) throw new Error('Failed to create VAO');
+    this.gpu.vao(vao);
     gl.bindVertexArray(vao);
 
     const vboPos = this.createAttribBuffer(0, 3, data.positions);
@@ -391,6 +395,7 @@ export class WebGL2Renderer {
 
     const ibo = gl.createBuffer();
     if (!ibo) throw new Error('Failed to create IBO');
+    this.gpu.buffer(ibo);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, data.indices, gl.STATIC_DRAW);
 
@@ -412,6 +417,7 @@ export class WebGL2Renderer {
     const gl = this.gl;
     const buf = gl.createBuffer();
     if (!buf) throw new Error('Failed to create VBO');
+    this.gpu.buffer(buf);
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
     gl.enableVertexAttribArray(loc);
@@ -423,6 +429,7 @@ export class WebGL2Renderer {
     const gl = this.gl;
     const vao = gl.createVertexArray();
     if (!vao) throw new Error('Failed to create instanced VAO');
+    this.gpu.vao(vao);
     gl.bindVertexArray(vao);
 
     const bindMeshAttrib = (loc: number, size: number, buf: WebGLBuffer): void => {
@@ -443,6 +450,7 @@ export class WebGL2Renderer {
     const data = new Float32Array(maxInstances * strideFloats);
     const instanceBuffer = gl.createBuffer();
     if (!instanceBuffer) throw new Error('Failed to create instance buffer');
+    this.gpu.buffer(instanceBuffer);
     gl.bindBuffer(gl.ARRAY_BUFFER, instanceBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, data.byteLength, gl.DYNAMIC_DRAW);
 
@@ -530,7 +538,50 @@ export class WebGL2Renderer {
     const fc = this.fog.color;
     gl.clearColor(fc[0], fc[1], fc[2], 1.0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    this.lastDrawCalls = 0;
+    this.lastCulledCount = 0;
+    this.drawScene(camera, items, batches);
+  }
 
+  /**
+   * Draw the scene again into a rectangle of the canvas (a rear-view mirror).
+   * `rect` is in fractions of the canvas, measured from the top-left. With
+   * `mirrored`, left and right swap like a real mirror.
+   */
+  public renderInset(
+    camera: Camera,
+    items: readonly RenderItem[],
+    batches: readonly InstancedMeshBatch[],
+    rect: Readonly<{ x: number; y: number; w: number; h: number }>,
+    mirrored: boolean,
+  ): void {
+    const gl = this.gl;
+    const cw = this.canvas.width;
+    const ch = this.canvas.height;
+    const px = Math.round(rect.x * cw);
+    const pw = Math.max(1, Math.round(rect.w * cw));
+    const ph = Math.max(1, Math.round(rect.h * ch));
+    const py = ch - Math.round(rect.y * ch) - ph; // GL's origin is bottom-left
+    gl.enable(gl.SCISSOR_TEST);
+    gl.scissor(px, py, pw, ph);
+    gl.viewport(px, py, pw, ph);
+    const fc = this.fog.color;
+    gl.clearColor(fc[0], fc[1], fc[2], 1.0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    // Flipping x reverses triangle winding, so the front faces flip too.
+    if (mirrored) gl.frontFace(gl.CW);
+    this.drawScene(camera, items, batches);
+    if (mirrored) gl.frontFace(gl.CCW);
+    gl.disable(gl.SCISSOR_TEST);
+    gl.viewport(0, 0, cw, ch);
+  }
+
+  private drawScene(
+    camera: Camera,
+    items: readonly RenderItem[],
+    batches: readonly InstancedMeshBatch[],
+  ): void {
+    const gl = this.gl;
     let drawCalls = 0;
     let culled = 0;
 
@@ -588,12 +639,23 @@ export class WebGL2Renderer {
     }
 
     gl.bindVertexArray(null);
-    this.lastDrawCalls = drawCalls;
-    this.lastCulledCount = culled;
+    this.lastDrawCalls += drawCalls;
+    this.lastCulledCount += culled;
+  }
+
+  /** Hand over textures created elsewhere (e.g. the procedural set) so dispose() frees them too. */
+  public adoptTextures(textures: Iterable<WebGLTexture>): void {
+    for (const t of textures) this.gpu.texture(t);
+  }
+
+  /** Number of GPU buffers, vertex arrays and textures still alive (for leak checks). */
+  public get liveGpuObjects(): number {
+    return this.gpu.liveCount;
   }
 
   public dispose(): void {
     const gl = this.gl;
+    this.gpu.disposeAll();
     gl.deleteProgram(this.standardProgram);
     gl.deleteProgram(this.instancedProgram);
   }

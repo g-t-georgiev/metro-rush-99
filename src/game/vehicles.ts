@@ -220,3 +220,7 @@ export const VEHICLE_ROSTER: readonly VehicleArchetypeSpec[] = [
 export function getVehicleArchetype(id: VehicleArchetypeId): VehicleArchetypeSpec {
   return VEHICLE_ROSTER.find((v) => v.id === id) ?? VEHICLE_ROSTER[1];
 }
+
+export function isKnownVehicleId(id: string): id is VehicleArchetypeId {
+  return VEHICLE_ROSTER.some((v) => v.id === id);
+}

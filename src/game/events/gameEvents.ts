@@ -1,0 +1,40 @@
+import type { StorageHealthMetrics } from '@metro/storage';
+import type { NetworkStatusSnapshot } from '../../network/RealtimeClient';
+import type { CityMapLayout } from '../cityBuilder';
+import type { TelemetrySnapshot } from '../gameWorld';
+import type { MissionKind } from '../missions';
+import { GameEventBus } from './GameEventBus';
+
+export type HostStatus = 'detached' | 'running' | 'context-lost' | 'error';
+
+export interface HostState {
+  status: HostStatus;
+  paused: boolean;
+  errorMessage: string | null;
+}
+
+/**
+ * Every event the game publishes to the outside world. "State" events (the
+ * ones in `GameStateEventKey`) are also cached by `GameHost` so late
+ * subscribers can read the latest value.
+ */
+export interface GameEventMap {
+  /** Host lifecycle: running, paused, WebGL context lost, init error. */
+  HOST_STATE: HostState;
+  /** A (re)built world is up; carries the static minimap layout. */
+  WORLD_READY: { mapLayout: CityMapLayout };
+  /** HUD snapshot, published at a fixed rate (GameWorld.TELEMETRY_HZ), not every frame. */
+  TELEMETRY: TelemetrySnapshot;
+  NETWORK_STATUS: NetworkStatusSnapshot;
+  STORAGE_STATUS: StorageHealthMetrics;
+  /** The minimap key was pressed in game. */
+  MINIMAP_TOGGLE_REQUESTED: undefined;
+  CHECKPOINT_CLEARED: { missionId: string };
+  MISSION_COMPLETED: { missionId: string; kind: MissionKind; elapsedSec: number; wonRace: boolean };
+}
+
+export type GameEventName = keyof GameEventMap;
+
+export type GameStateEventKey = 'HOST_STATE' | 'WORLD_READY' | 'TELEMETRY' | 'NETWORK_STATUS' | 'STORAGE_STATUS';
+
+export type GameEvents = GameEventBus<GameEventMap>;

@@ -1,125 +1,105 @@
 import { ECSWorld, System, SystemContext } from '@metro/shared';
-import { clamp, lerp, mat4, quat, vec3, Vec3 } from '../engine/math';
-import { AgentPhysicsBody, raycastWorld, resolveVehicleAgentCollision } from '../engine/physics';
-import { CityWorld } from '../game/cityBuilder';
+import { clamp, lerp, vec3 } from '../engine/math';
 import { DifficultyTier } from '../game/missions';
+import { mayStartCrossing } from '../game/crosswalks';
 import {
-  CityComponent,
-  MissionBeaconComponent,
-  PedestrianAgentComponent,
+  distancePastRoadblock,
+  pickRoadblockSite,
+  RoadblockSite,
+  roadblockSlots,
+} from '../game/policeTactics';
+import { isDiveThreat } from '../game/pedestrianRules';
+import { nearestRoadNode, planRoadRoute } from '../game/roadRoute';
+import {
+  followSpeedLimit,
+  signalLight,
+  signalSpeedLimit,
+  TrafficObstacle,
+  travelAxis,
+} from '../game/trafficRules';
+import {
+  ActiveComponent,
+  KinematicBodyComponent,
+  PedestrianBrainComponent,
   PlayerVehicleComponent,
-  PoliceAgentComponent,
-  RivalAgentComponent,
-  TrafficAgentComponent,
+  PoliceBrainComponent,
+  RenderableComponent,
+  RivalBrainComponent,
+  RouteFollowerComponent,
+  SteeringComponent,
+  TrafficBrainComponent,
 } from './components';
+import { AgentImpactEvent } from './events';
+import { CityResource, MissionResource } from './resources';
 
-function angleDiff(from: number, to: number): number {
-  let d = to - from;
-  while (d > Math.PI) d -= Math.PI * 2;
-  while (d < -Math.PI) d += Math.PI * 2;
-  return d;
+/** A chasing cop this close lunges straight at the player instead of leading them. */
+const RAM_RANGE_M = 18;
+/** Seconds a cop backs off after a ram before it lunges again. */
+const RAM_RECOVER_SEC = 1.1;
+/** Only cops this far from the player are called in to a roadblock (out of sight). */
+const ROADBLOCK_CALL_IN_MIN_M = 110;
+/** A roadblock is lifted once the player is this far past it, or after ROADBLOCK_MAX_SEC. */
+const ROADBLOCK_CLEAR_PAST_M = 45;
+const ROADBLOCK_MAX_SEC = 30;
+
+interface ActiveRoadblock {
+  site: RoadblockSite;
+  cops: number[];
+  age: number;
 }
 
-function moveAgentAlongTarget(
-  body: AgentPhysicsBody,
-  targetX: number,
-  targetZ: number,
-  targetSpeed: number,
-  turnRate: number,
-  city: CityWorld,
-  dt: number,
-): void {
-  if (body.stunTimer > 0) {
-    body.stunTimer = Math.max(0, body.stunTimer - dt);
-    body.velocity.x *= Math.pow(0.18, dt);
-    body.velocity.z *= Math.pow(0.18, dt);
-    body.position.x += body.velocity.x * dt;
-    body.position.z += body.velocity.z * dt;
-  } else {
-    const dx = targetX - body.position.x;
-    const dz = targetZ - body.position.z;
-    const desiredHeading = Math.atan2(-dx, -dz);
-    const diff = angleDiff(body.headingRad, desiredHeading);
-    body.headingRad += clamp(diff, -turnRate * dt, turnRate * dt);
+/** A rival counts a road waypoint as reached inside this radius (metres). */
+const RIVAL_WAYPOINT_RADIUS = 9;
+/** Pushed this far from its next waypoint, a rival plans a new route. */
+const RIVAL_REPLAN_DISTANCE = 70;
 
-    const fx = -Math.sin(body.headingRad);
-    const fz = -Math.cos(body.headingRad);
-
-    // Simple forward whisker raycast to avoid driving straight into skyscrapers
-    const cols = city.spatialGrid.queryRadius(body.position.x, body.position.z, 16, []);
-    const probeOrigin: Vec3 = { x: body.position.x, y: 0.7, z: body.position.z };
-    const probeDir: Vec3 = { x: fx, y: 0, z: fz };
-    const hit = raycastWorld(probeOrigin, probeDir, 7.5, cols);
-    let speedMul = 1.0;
-    if (hit && hit.distance < 7.2) {
-      // Steer away from obstacle normal
-      const cross = fx * hit.normal.z - fz * hit.normal.x;
-      body.headingRad += (cross >= 0 ? 1 : -1) * turnRate * 1.4 * dt;
-      speedMul = hit.distance < 3.5 ? 0.25 : 0.6;
-    }
-
-    const vx = -Math.sin(body.headingRad) * targetSpeed * speedMul;
-    const vz = -Math.cos(body.headingRad) * targetSpeed * speedMul;
-    body.velocity.x = lerp(body.velocity.x, vx, 1 - Math.exp(-6 * dt));
-    body.velocity.z = lerp(body.velocity.z, vz, 1 - Math.exp(-6 * dt));
-
-    body.position.x += body.velocity.x * dt;
-    body.position.z += body.velocity.z * dt;
-  }
-
-  // Clamp inside city perimeter
-  const bound = city.halfExtent - body.radius - 2;
-  body.position.x = clamp(body.position.x, -bound, bound);
-  body.position.z = clamp(body.position.z, -bound, bound);
-}
-
-function updateAgentMatrices(
-  body: AgentPhysicsBody,
-  worldMatrix: Float32Array,
-  boundingCenter: Vec3,
-  shadowMatrix: Float32Array,
-  shadowCenter: Vec3,
-  shadowScaleX: number,
-  shadowScaleZ: number,
-): void {
-  const q = quat.identity();
-  quat.fromEulerYXZ(q, body.headingRad, 0, 0);
-  mat4.fromPositionQuatScale(worldMatrix, body.position, q, { x: 1, y: 1, z: 1 });
-  vec3.copy(boundingCenter, body.position);
-
-  mat4.fromPositionQuatScale(
-    shadowMatrix,
-    { x: body.position.x, y: 0.048, z: body.position.z },
-    q,
-    { x: shadowScaleX, y: 1, z: shadowScaleZ },
-  );
-  vec3.set(shadowCenter, body.position.x, 0.05, body.position.z);
-}
+/*
+ * Brains: each one decides where its agents want to go and writes that into
+ * SteeringComponent. Moving, collisions and visuals live in agentSystems.ts.
+ */
 
 export class TrafficAISystem extends System {
   public readonly name = 'TrafficAISystem';
   public density = 0.75; // 0..1 fraction of spawned traffic active
+  /** Reused per step: every active AI vehicle, for car-following. */
+  private readonly obstacles: TrafficObstacle[] = [];
+  private readonly obstacleOf = new Map<number, TrafficObstacle>();
+  private readonly obstaclePool: TrafficObstacle[] = [];
 
   public update(world: ECSWorld, ctx: SystemContext): void {
-    const cityEntities = world.query(CityComponent);
+    const cityRes = world.getResource(CityResource);
     const players = world.query(PlayerVehicleComponent);
-    if (cityEntities.length === 0 || players.length === 0) return;
+    if (!cityRes || players.length === 0) return;
 
-    const { city } = world.requireComponent(cityEntities[0], CityComponent);
+    const { city } = cityRes;
     const { vehicle: player } = world.requireComponent(players[0], PlayerVehicleComponent);
     const nodes = city.roadGraph.nodes;
     if (nodes.length === 0) return;
 
-    const agents = world.query(TrafficAgentComponent);
+    const agents = world.query(
+      TrafficBrainComponent,
+      RouteFollowerComponent,
+      KinematicBodyComponent,
+      SteeringComponent,
+      ActiveComponent,
+    );
     const activeQuota = Math.round(agents.length * clamp(this.density, 0, 1));
+    for (let i = 0; i < agents.length; i++) {
+      world.requireComponent(agents[i], ActiveComponent).active = i < activeQuota;
+    }
+    this.collectObstacles(world);
 
     for (let i = 0; i < agents.length; i++) {
-      const t = world.requireComponent(agents[i], TrafficAgentComponent);
-      t.active = i < activeQuota;
-      if (!t.active) continue;
+      const id = agents[i];
+      if (!world.requireComponent(id, ActiveComponent).active) continue;
 
-      const curNode = nodes[t.currentNodeId];
-      const tgtNode = nodes[t.targetNodeId];
+      const brain = world.requireComponent(id, TrafficBrainComponent);
+      const route = world.requireComponent(id, RouteFollowerComponent);
+      const { body } = world.requireComponent(id, KinematicBodyComponent);
+      const steer = world.requireComponent(id, SteeringComponent);
+
+      const curNode = nodes[route.currentNodeId];
+      const tgtNode = nodes[route.targetNodeId];
       if (!curNode || !tgtNode) continue;
 
       const segDx = tgtNode.x - curNode.x;
@@ -129,46 +109,70 @@ export class TrafficAISystem extends System {
       const rightX = -segDz / segLen;
       const rightZ = segDx / segLen;
 
-      const laneTgtX = tgtNode.x + rightX * t.laneOffset;
-      const laneTgtZ = tgtNode.z + rightZ * t.laneOffset;
+      const laneTgtX = tgtNode.x + rightX * route.laneOffset;
+      const laneTgtZ = tgtNode.z + rightZ * route.laneOffset;
 
-      const distToNode = Math.hypot(laneTgtX - t.physics.position.x, laneTgtZ - t.physics.position.z);
+      const distToNode = Math.hypot(laneTgtX - body.position.x, laneTgtZ - body.position.z);
       if (distToNode < 10.5 && tgtNode.neighbors.length > 0) {
-        const candidates = tgtNode.neighbors.filter((n) => n !== t.currentNodeId);
-        const pickList = candidates.length > 0 ? candidates : tgtNode.neighbors;
-        const nextId = pickList[(i + Math.floor(ctx.elapsedTime * 3 + t.targetNodeId)) % pickList.length];
-        t.currentNodeId = t.targetNodeId;
-        t.targetNodeId = nextId;
+        const nextId = pickNextNode(
+          tgtNode.neighbors,
+          route.currentNodeId,
+          i + Math.floor(ctx.elapsedTime * 3 + route.targetNodeId),
+        );
+        route.currentNodeId = route.targetNodeId;
+        route.targetNodeId = nextId;
       }
 
-      // Yield slightly if player is directly in front
-      let desiredSpeed = t.cruiseSpeed;
-      const pdx = player.position.x - t.physics.position.x;
-      const pdz = player.position.z - t.physics.position.z;
+      // Red lights at the junction ahead, then the cars in front.
+      const segNode = nodes[route.targetNodeId];
+      const sx = segNode.x - nodes[route.currentNodeId].x;
+      const sz = segNode.z - nodes[route.currentNodeId].z;
+      const sLen = Math.hypot(sx, sz) || 1;
+      const distToCentre = ((segNode.x - body.position.x) * sx + (segNode.z - body.position.z) * sz) / sLen;
+      const light = signalLight(segNode, travelAxis(sx, sz), ctx.elapsedTime);
+      let desiredSpeed = Math.min(
+        signalSpeedLimit(light, distToCentre, brain.cruiseSpeed),
+        followSpeedLimit(this.obstacleOf.get(id)!, this.obstacles, brain.cruiseSpeed),
+      );
+
+      // Yield if the player is directly in front
+      const pdx = player.position.x - body.position.x;
+      const pdz = player.position.z - body.position.z;
       const pDist = Math.hypot(pdx, pdz);
       if (pDist < 15) {
-        const fx = -Math.sin(t.physics.headingRad);
-        const fz = -Math.cos(t.physics.headingRad);
+        const fx = -Math.sin(body.headingRad);
+        const fz = -Math.cos(body.headingRad);
         const dot = (pdx / (pDist || 1)) * fx + (pdz / (pDist || 1)) * fz;
         if (dot > 0.65) {
-          desiredSpeed = pDist < 7 ? 0 : t.cruiseSpeed * 0.35;
+          desiredSpeed = Math.min(desiredSpeed, pDist < 7 ? 0 : brain.cruiseSpeed * 0.35);
         }
       }
 
-      moveAgentAlongTarget(t.physics, laneTgtX, laneTgtZ, desiredSpeed, 2.8, city, ctx.dt);
-      resolveVehicleAgentCollision(player, t.physics);
+      steer.seek(laneTgtX, laneTgtZ, desiredSpeed, 2.8);
+    }
+  }
 
-      const shadowW = t.archetypeId === 'metro_bus' || t.archetypeId === 'hauler_c120' ? 3.0 : 2.3;
-      const shadowL = t.archetypeId === 'metro_bus' ? 9.4 : t.archetypeId === 'hauler_c120' ? 7.0 : 4.6;
-      updateAgentMatrices(
-        t.physics,
-        t.renderItem.worldMatrix,
-        t.renderItem.boundingCenter,
-        t.shadowItem.worldMatrix,
-        t.shadowItem.boundingCenter,
-        shadowW,
-        shadowL,
-      );
+  /** Snapshot every active AI vehicle (traffic, police, rivals) as a car-following obstacle. */
+  private collectObstacles(world: ECSWorld): void {
+    this.obstacles.length = 0;
+    this.obstacleOf.clear();
+    const vehicles = world.query(KinematicBodyComponent, SteeringComponent, ActiveComponent);
+    for (let i = 0; i < vehicles.length; i++) {
+      const id = vehicles[i];
+      if (!world.requireComponent(id, ActiveComponent).active) continue;
+      if (world.hasComponent(id, PedestrianBrainComponent)) continue;
+      const { body } = world.requireComponent(id, KinematicBodyComponent);
+      // Pooled objects, reused every step.
+      let o = this.obstaclePool[this.obstacles.length];
+      if (!o) {
+        o = { x: 0, z: 0, headingRad: 0 };
+        this.obstaclePool.push(o);
+      }
+      o.x = body.position.x;
+      o.z = body.position.z;
+      o.headingRad = body.headingRad;
+      this.obstacles.push(o);
+      this.obstacleOf.set(id, o);
     }
   }
 }
@@ -178,43 +182,70 @@ export class PolicePursuitSystem extends System {
   public density = 0.75;
   public difficulty: DifficultyTier = 'amateur';
   public anyChasing = false;
+  /** The roadblock currently set up ahead of the player, if any. */
+  public roadblock: ActiveRoadblock | null = null;
+  /** Seconds until the next roadblock may be set up. */
+  private roadblockCooldown = 4;
 
   public update(world: ECSWorld, ctx: SystemContext): void {
-    const cityEntities = world.query(CityComponent);
+    const cityRes = world.getResource(CityResource);
     const players = world.query(PlayerVehicleComponent);
-    if (cityEntities.length === 0 || players.length === 0) return;
+    if (!cityRes || players.length === 0) return;
 
-    const { city } = world.requireComponent(cityEntities[0], CityComponent);
+    const { city } = cityRes;
     const { vehicle: player } = world.requireComponent(players[0], PlayerVehicleComponent);
     const nodes = city.roadGraph.nodes;
     const policeImmune = player.config.archetypeId === 'interceptor_gt';
     const playerSpeed = Math.hypot(player.velocity.x, player.velocity.z);
+    const pro = this.difficulty === 'professional';
 
-    const cops = world.query(PoliceAgentComponent);
+    const cops = world.query(
+      PoliceBrainComponent,
+      RouteFollowerComponent,
+      KinematicBodyComponent,
+      SteeringComponent,
+      ActiveComponent,
+    );
+    // Being rammed (last step) puts a cop on the player's tail.
+    const impacts = world.events.read(AgentImpactEvent);
     const activeQuota = Math.round(cops.length * clamp(this.density, 0, 1));
     let chasingNow = false;
 
+    this.updateRoadblock(world, cops, player, ctx.dt);
+
     for (let i = 0; i < cops.length; i++) {
-      const p = world.requireComponent(cops[i], PoliceAgentComponent);
-      p.active = i < activeQuota;
-      if (!p.active) {
+      const id = cops[i];
+      const p = world.requireComponent(id, PoliceBrainComponent);
+      const state = world.requireComponent(id, ActiveComponent);
+      state.active = i < activeQuota;
+      if (!state.active) {
         p.chasing = false;
         continue;
       }
+      const route = world.requireComponent(id, RouteFollowerComponent);
+      const { body } = world.requireComponent(id, KinematicBodyComponent);
+      const steer = world.requireComponent(id, SteeringComponent);
+      const renderable = world.getComponent(id, RenderableComponent);
 
-      const distToPlayer = Math.hypot(
-        player.position.x - p.physics.position.x,
-        player.position.z - p.physics.position.z,
-      );
+      const distToPlayer = Math.hypot(player.position.x - body.position.x, player.position.z - body.position.z);
+      const hitPlayer = hasImpact(impacts, id);
+      p.ramCooldown = Math.max(0, p.ramCooldown - ctx.dt);
 
       if (policeImmune) {
         p.chasing = false;
         p.heatTimer = 0;
       } else {
-        const triggerSpeed = this.difficulty === 'professional' ? 27 : 34;
-        if (distToPlayer < 48 && (playerSpeed > triggerSpeed || player.lastImpactDeltaV > 6.5)) {
+        if (hitPlayer) {
+          // A ram (or being rammed, or crashing the roadblock) starts or feeds the chase.
+          if (p.chasing) p.ramCooldown = RAM_RECOVER_SEC;
           p.chasing = true;
-          p.heatTimer = this.difficulty === 'professional' ? 14 : 9;
+          p.roadblock = false;
+          p.heatTimer = 12;
+        }
+        const triggerSpeed = pro ? 27 : 34;
+        if (!p.roadblock && distToPlayer < 48 && (playerSpeed > triggerSpeed || player.lastImpactDeltaV > 6.5)) {
+          p.chasing = true;
+          p.heatTimer = pro ? 14 : 9;
         }
         if (p.heatTimer > 0) {
           p.heatTimer = Math.max(0, p.heatTimer - ctx.dt);
@@ -224,73 +255,193 @@ export class PolicePursuitSystem extends System {
         }
       }
 
-      if (p.chasing) {
+      if (p.roadblock) {
+        // Parked across the street with the lights going: hold position.
+        steer.stop();
+        if (renderable) renderable.items[0].tint = flashTint(ctx.elapsedTime);
+      } else if (p.chasing) {
         chasingNow = true;
-        const interceptX = player.position.x + player.velocity.x * 0.4;
-        const interceptZ = player.position.z + player.velocity.z * 0.4;
-        const chaseSpeed = this.difficulty === 'professional' ? 43 : 34;
-        moveAgentAlongTarget(p.physics, interceptX, interceptZ, chaseSpeed, 3.6, city, ctx.dt);
-
-        // Flash red/blue tint cue during chase
-        const flashPhase = Math.floor(ctx.elapsedTime * 8) % 2;
-        p.renderItem.tint = flashPhase === 0 ? [1.0, 0.86, 0.86, 1] : [0.86, 0.92, 1.0, 1];
+        const chaseSpeed = pro ? 43 : 34;
+        if (p.ramCooldown > 0) {
+          // Just rammed: ease off and stay on the player's tail.
+          steer.seek(
+            player.position.x + player.velocity.x * 0.4,
+            player.position.z + player.velocity.z * 0.4,
+            chaseSpeed * 0.55,
+            3.0,
+          );
+        } else if (distToPlayer < RAM_RANGE_M) {
+          // Close enough to ram: aim at where the car is, not where it's going, and floor it.
+          steer.seek(
+            player.position.x + player.velocity.x * 0.12,
+            player.position.z + player.velocity.z * 0.12,
+            chaseSpeed * (pro ? 1.3 : 1.15),
+            4.6,
+          );
+        } else {
+          steer.seek(
+            player.position.x + player.velocity.x * 0.4,
+            player.position.z + player.velocity.z * 0.4,
+            chaseSpeed,
+            3.6,
+          );
+        }
+        if (renderable) renderable.items[0].tint = flashTint(ctx.elapsedTime);
       } else {
-        p.renderItem.tint = [1, 1, 1, 1];
-        const tgtNode = nodes[p.targetNodeId];
+        if (renderable) renderable.items[0].tint = TINT_PLAIN;
+        const tgtNode = nodes[route.targetNodeId];
         if (tgtNode) {
-          const d = Math.hypot(tgtNode.x - p.physics.position.x, tgtNode.z - p.physics.position.z);
+          const d = Math.hypot(tgtNode.x - body.position.x, tgtNode.z - body.position.z);
           if (d < 11 && tgtNode.neighbors.length > 0) {
-            const cands = tgtNode.neighbors.filter((n) => n !== p.currentNodeId);
-            const pool = cands.length > 0 ? cands : tgtNode.neighbors;
-            const nextId = pool[(i + Math.floor(ctx.elapsedTime * 2)) % pool.length];
-            p.currentNodeId = p.targetNodeId;
-            p.targetNodeId = nextId;
+            const nextId = pickNextNode(tgtNode.neighbors, route.currentNodeId, i + Math.floor(ctx.elapsedTime * 2));
+            route.currentNodeId = route.targetNodeId;
+            route.targetNodeId = nextId;
           }
-          moveAgentAlongTarget(p.physics, tgtNode.x + 4, tgtNode.z + 4, 16, 2.6, city, ctx.dt);
+          steer.seek(tgtNode.x + 4, tgtNode.z + 4, 16, 2.6);
+        } else {
+          steer.stop();
         }
       }
-
-      const hitRes = resolveVehicleAgentCollision(player, p.physics);
-      if (hitRes.collided && !policeImmune) {
-        p.chasing = true;
-        p.heatTimer = 12;
-      }
-
-      updateAgentMatrices(
-        p.physics,
-        p.renderItem.worldMatrix,
-        p.renderItem.boundingCenter,
-        p.shadowItem.worldMatrix,
-        p.shadowItem.boundingCenter,
-        2.3,
-        4.7,
-      );
     }
 
     this.anyChasing = chasingNow;
   }
+
+  /**
+   * Roadblocks: while a chase is on, call two out-of-sight patrol cars to park
+   * across the street the player is fleeing down, short of the next junction.
+   * Lifted once the player is past it, the chase ends, or it times out.
+   */
+  private updateRoadblock(
+    world: ECSWorld,
+    cops: readonly number[],
+    player: { position: { x: number; z: number }; velocity: { x: number; z: number } },
+    dt: number,
+  ): void {
+    const nodes = world.requireResource(CityResource).city.roadGraph.nodes;
+    this.roadblockCooldown = Math.max(0, this.roadblockCooldown - dt);
+
+    const block = this.roadblock;
+    if (block) {
+      block.age += dt;
+      let manned = 0;
+      for (const id of block.cops) if (world.getComponent(id, PoliceBrainComponent)?.roadblock) manned++;
+      if (
+        !this.anyChasing ||
+        manned === 0 ||
+        block.age > ROADBLOCK_MAX_SEC ||
+        distancePastRoadblock(block.site, player.position.x, player.position.z) > ROADBLOCK_CLEAR_PAST_M
+      ) {
+        this.liftRoadblock(world);
+      }
+      return;
+    }
+
+    if (!this.anyChasing || this.roadblockCooldown > 0) return;
+    // Try again shortly if there's nowhere to put one right now.
+    this.roadblockCooldown = 2;
+    const speed = Math.hypot(player.velocity.x, player.velocity.z);
+    if (speed < 8) return;
+    const site = pickRoadblockSite(nodes, player.position.x, player.position.z, player.velocity.x, player.velocity.z);
+    if (!site) return;
+
+    const available: number[] = [];
+    for (const id of cops) {
+      if (available.length === 2) break;
+      if (!world.requireComponent(id, ActiveComponent).active) continue;
+      const brain = world.requireComponent(id, PoliceBrainComponent);
+      if (brain.chasing || brain.roadblock) continue;
+      const { position } = world.requireComponent(id, KinematicBodyComponent).body;
+      if (Math.hypot(position.x - player.position.x, position.z - player.position.z) < ROADBLOCK_CALL_IN_MIN_M) continue;
+      available.push(id);
+    }
+    if (available.length === 0) return;
+
+    const slots = roadblockSlots(site, available.length);
+    for (let i = 0; i < available.length; i++) {
+      const id = available[i];
+      const { body } = world.requireComponent(id, KinematicBodyComponent);
+      body.position.x = slots[i].x;
+      body.position.z = slots[i].z;
+      body.headingRad = slots[i].headingRad;
+      vec3.set(body.velocity, 0, 0, 0);
+      body.stunTimer = 0;
+      world.requireComponent(id, PoliceBrainComponent).roadblock = true;
+    }
+    this.roadblock = { site, cops: available, age: 0 };
+    this.roadblockCooldown = this.difficulty === 'professional' ? 12 : 20;
+  }
+
+  /** Send the roadblock's cars back to patrolling from the nearest junction. */
+  private liftRoadblock(world: ECSWorld): void {
+    const block = this.roadblock;
+    this.roadblock = null;
+    if (!block) return;
+    const graph = world.requireResource(CityResource).city.roadGraph;
+    for (const id of block.cops) {
+      const brain = world.getComponent(id, PoliceBrainComponent);
+      if (!brain?.roadblock) continue;
+      brain.roadblock = false;
+      const route = world.getComponent(id, RouteFollowerComponent);
+      const body = world.getComponent(id, KinematicBodyComponent)?.body;
+      if (!route || !body) continue;
+      const nearest = nearestRoadNode(graph, body.position.x, body.position.z);
+      if (nearest < 0) continue;
+      route.currentNodeId = nearest;
+      route.targetNodeId = graph.nodes[nearest].neighbors[0] ?? nearest;
+    }
+  }
+}
+
+/**
+ * The next junction to head for from `neighbors`: any but the one just left
+ * (unless it's a dead end), chosen by `seed`. Allocation-free.
+ */
+function pickNextNode(neighbors: readonly number[], cameFrom: number, seed: number): number {
+  let choices = 0;
+  for (const n of neighbors) if (n !== cameFrom) choices++;
+  if (choices === 0) return neighbors[seed % neighbors.length];
+  let k = seed % choices;
+  for (const n of neighbors) {
+    if (n === cameFrom) continue;
+    if (k-- === 0) return n;
+  }
+  return neighbors[0];
+}
+
+function hasImpact(impacts: readonly AgentImpactEvent[], entity: number): boolean {
+  for (let i = 0; i < impacts.length; i++) if (impacts[i].entity === entity) return true;
+  return false;
+}
+
+// Shared, never mutated: assigning one of these allocates nothing.
+const TINT_PLAIN: [number, number, number, number] = [1, 1, 1, 1];
+const TINT_FLASH_RED: [number, number, number, number] = [1.0, 0.86, 0.86, 1];
+const TINT_FLASH_BLUE: [number, number, number, number] = [0.86, 0.92, 1.0, 1];
+
+function flashTint(elapsedTime: number): [number, number, number, number] {
+  return Math.floor(elapsedTime * 8) % 2 === 0 ? TINT_FLASH_RED : TINT_FLASH_BLUE;
 }
 
 export class RivalRaceSystem extends System {
   public readonly name = 'RivalRaceSystem';
   public difficulty: DifficultyTier = 'amateur';
 
-  public update(world: ECSWorld, ctx: SystemContext): void {
-    const cityEntities = world.query(CityComponent);
+  public update(world: ECSWorld): void {
+    const missionRes = world.getResource(MissionResource);
+    const graph = world.getResource(CityResource)?.city.roadGraph;
     const players = world.query(PlayerVehicleComponent);
-    const beacons = world.query(MissionBeaconComponent);
-    if (cityEntities.length === 0 || players.length === 0 || beacons.length === 0) return;
+    if (!missionRes || players.length === 0) return;
 
-    const { city } = world.requireComponent(cityEntities[0], CityComponent);
     const { vehicle: player } = world.requireComponent(players[0], PlayerVehicleComponent);
-    const { manager } = world.requireComponent(beacons[0], MissionBeaconComponent);
+    const { manager } = missionRes;
 
     const mission = manager.getCurrentMission();
-    const rivals = world.query(RivalAgentComponent);
+    const rivals = world.query(RivalBrainComponent, KinematicBodyComponent, SteeringComponent, ActiveComponent);
 
     if (!mission.hasRivals || mission.checkpoints.length === 0) {
       for (let i = 0; i < rivals.length; i++) {
-        world.requireComponent(rivals[i], RivalAgentComponent).active = false;
+        world.requireComponent(rivals[i], ActiveComponent).active = false;
       }
       manager.setRaceStandings(1, 1);
       return;
@@ -299,19 +450,22 @@ export class RivalRaceSystem extends System {
     const totalCps = mission.checkpoints.length;
     const totalLaps = mission.laps ?? 1;
     const hud = manager.getHudState(player.position, { x: 0, y: 0, z: -1 });
-    const playerScore =
-      manager.getPlayerRaceProgress() * 10000 - (hud.targetPosition ? hud.distanceMeters : 0);
+    const playerScore = manager.getPlayerRaceProgress() * 10000 - (hud.targetPosition ? hud.distanceMeters : 0);
 
     let aheadCount = 0;
 
     for (let i = 0; i < rivals.length; i++) {
-      const r = world.requireComponent(rivals[i], RivalAgentComponent);
-      r.active = true;
+      const id = rivals[i];
+      const r = world.requireComponent(id, RivalBrainComponent);
+      const { body } = world.requireComponent(id, KinematicBodyComponent);
+      const steer = world.requireComponent(id, SteeringComponent);
+      world.requireComponent(id, ActiveComponent).active = true;
+      steer.stop();
 
       if (!r.finished && hud.status === 'active') {
         const cp = mission.checkpoints[r.checkpointIndex];
         if (cp) {
-          const dist = Math.hypot(cp.x - r.physics.position.x, cp.z - r.physics.position.z);
+          const dist = Math.hypot(cp.x - body.position.x, cp.z - body.position.z);
           if (dist <= cp.radius + 3.5) {
             r.checkpointIndex++;
             if (r.checkpointIndex >= totalCps) {
@@ -324,21 +478,17 @@ export class RivalRaceSystem extends System {
             }
           }
 
-          const diffBoost = this.difficulty === 'professional' ? 1.18 : 0.9;
-          const speed = r.baseSpeed * diffBoost;
-          moveAgentAlongTarget(r.physics, cp.x, cp.z, speed, 3.6, city, ctx.dt);
+          const target = mission.checkpoints[r.checkpointIndex];
+          if (target) {
+            const wp = this.nextWaypoint(r, body.position.x, body.position.z, target, graph);
+            const diffBoost = this.difficulty === 'professional' ? 1.18 : 0.9;
+            steer.seek(wp.x, wp.z, r.baseSpeed * diffBoost, 3.6);
+          }
         }
-      } else {
-        r.physics.velocity.x *= Math.pow(0.2, ctx.dt);
-        r.physics.velocity.z *= Math.pow(0.2, ctx.dt);
       }
 
-      resolveVehicleAgentCollision(player, r.physics);
-
       const nextCp = mission.checkpoints[r.checkpointIndex];
-      const distToNext = nextCp
-        ? Math.hypot(nextCp.x - r.physics.position.x, nextCp.z - r.physics.position.z)
-        : 0;
+      const distToNext = nextCp ? Math.hypot(nextCp.x - body.position.x, nextCp.z - body.position.z) : 0;
       const rivalScore = r.finished
         ? (totalLaps * totalCps + 1) * 10000
         : ((r.lap - 1) * totalCps + r.checkpointIndex) * 10000 - distToNext;
@@ -346,92 +496,91 @@ export class RivalRaceSystem extends System {
       if (rivalScore > playerScore) {
         aheadCount++;
       }
-
-      updateAgentMatrices(
-        r.physics,
-        r.renderItem.worldMatrix,
-        r.renderItem.boundingCenter,
-        r.shadowItem.worldMatrix,
-        r.shadowItem.boundingCenter,
-        2.3,
-        4.6,
-      );
     }
 
     manager.setRaceStandings(1 + aheadCount, 1 + rivals.length);
+  }
+
+  /**
+   * Where a rival steers this step: along the roads toward `target`, planning
+   * a route when the checkpoint changes or the rival is knocked off course.
+   */
+  private nextWaypoint(
+    r: RivalBrainComponent,
+    x: number,
+    z: number,
+    target: { x: number; z: number },
+    graph: CityResource['city']['roadGraph'] | undefined,
+  ): { x: number; z: number } {
+    if (!graph) return target;
+    const key = r.lap * 1000 + r.checkpointIndex;
+    let wp = r.route[r.routeIndex];
+    if (r.routeKey !== key || !wp || Math.hypot(wp.x - x, wp.z - z) > RIVAL_REPLAN_DISTANCE) {
+      r.route = planRoadRoute(graph, x, z, target.x, target.z);
+      r.routeIndex = 0;
+      r.routeKey = key;
+      wp = r.route[0];
+    }
+    // Advance past reached corners; the last point is the checkpoint itself.
+    while (r.routeIndex < r.route.length - 1 && Math.hypot(wp.x - x, wp.z - z) < RIVAL_WAYPOINT_RADIUS) {
+      wp = r.route[++r.routeIndex];
+    }
+    return wp ?? target;
   }
 }
 
 export class PedestrianAISystem extends System {
   public readonly name = 'PedestrianAISystem';
+  /** Pooled: a step reuses these objects, so it allocates nothing once warm. */
+  private readonly hazards: Array<{ x: number; z: number; vx: number; vz: number }> = [];
+  private hazardCount = 0;
+
+  private addHazard(x: number, z: number, vx: number, vz: number): void {
+    let h = this.hazards[this.hazardCount];
+    if (!h) {
+      h = { x: 0, z: 0, vx: 0, vz: 0 };
+      this.hazards.push(h);
+    }
+    h.x = x;
+    h.z = z;
+    h.vx = vx;
+    h.vz = vz;
+    this.hazardCount++;
+  }
 
   public update(world: ECSWorld, ctx: SystemContext): void {
     const players = world.query(PlayerVehicleComponent);
     if (players.length === 0) return;
 
     const { vehicle: player } = world.requireComponent(players[0], PlayerVehicleComponent);
-    const traffic = world.query(TrafficAgentComponent);
-    const police = world.query(PoliceAgentComponent);
-    const rivals = world.query(RivalAgentComponent);
 
-    // Gather nearby vehicle positions for ESRB "E" proactive jump-away evasion
-    const hazards: Array<{ x: number; z: number; vx: number; vz: number }> = [
-      {
-        x: player.position.x,
-        z: player.position.z,
-        vx: player.velocity.x,
-        vz: player.velocity.z,
-      },
-    ];
-    for (let i = 0; i < traffic.length; i++) {
-      const t = world.requireComponent(traffic[i], TrafficAgentComponent);
-      if (t.active) {
-        hazards.push({
-          x: t.physics.position.x,
-          z: t.physics.position.z,
-          vx: t.physics.velocity.x,
-          vz: t.physics.velocity.z,
-        });
-      }
-    }
-    for (let i = 0; i < police.length; i++) {
-      const p = world.requireComponent(police[i], PoliceAgentComponent);
-      if (p.active) {
-        hazards.push({
-          x: p.physics.position.x,
-          z: p.physics.position.z,
-          vx: p.physics.velocity.x,
-          vz: p.physics.velocity.z,
-        });
-      }
-    }
-    for (let i = 0; i < rivals.length; i++) {
-      const r = world.requireComponent(rivals[i], RivalAgentComponent);
-      if (r.active) {
-        hazards.push({
-          x: r.physics.position.x,
-          z: r.physics.position.z,
-          vx: r.physics.velocity.x,
-          vz: r.physics.velocity.z,
-        });
-      }
+    // Gather every moving vehicle for ESRB "E" proactive jump-away evasion
+    const hazards = this.hazards;
+    this.hazardCount = 0;
+    this.addHazard(player.position.x, player.position.z, player.velocity.x, player.velocity.z);
+    const agents = world.query(KinematicBodyComponent, ActiveComponent);
+    for (let i = 0; i < agents.length; i++) {
+      if (!world.requireComponent(agents[i], ActiveComponent).active) continue;
+      const { body } = world.requireComponent(agents[i], KinematicBodyComponent);
+      this.addHazard(body.position.x, body.position.z, body.velocity.x, body.velocity.z);
     }
 
-    const peds = world.query(PedestrianAgentComponent);
-    const q = quat.identity();
+    const peds = world.query(PedestrianBrainComponent);
 
     for (let i = 0; i < peds.length; i++) {
-      const ped = world.requireComponent(peds[i], PedestrianAgentComponent);
+      const ped = world.requireComponent(peds[i], PedestrianBrainComponent);
+      // Start of this step's pose, for render interpolation (AgentVisualSyncSystem).
+      vec3.copy(ped.prevPosition, ped.position);
+      ped.prevHeadingRad = ped.headingRad;
 
-      // Check threat radius (9.5m) and immediately leap perpendicular away
+      // A vehicle bearing down on them: leap sideways out of its path
       if (ped.diveTimer <= 0) {
-        for (let h = 0; h < hazards.length; h++) {
+        for (let h = 0; h < this.hazardCount; h++) {
           const hz = hazards[h];
           const dx = ped.position.x - hz.x;
           const dz = ped.position.z - hz.z;
           const dist = Math.hypot(dx, dz);
-          const hSpeed = Math.hypot(hz.vx, hz.vz);
-          if (dist < 9.5 && (hSpeed > 2.2 || dist < 4.5)) {
+          if (isDiveThreat(ped.position.x, ped.position.z, hz)) {
             ped.diveTimer = ped.diveDuration;
             // Choose vector perpendicular + away from vehicle velocity
             const nx = dist > 0.01 ? dx / dist : 1;
@@ -459,9 +608,12 @@ export class PedestrianAISystem extends System {
         ped.position.y = Math.sin(progress * Math.PI) * 1.45;
       } else {
         ped.position.y = 0;
-        const segLen =
-          Math.hypot(ped.homeB.x - ped.homeA.x, ped.homeB.z - ped.homeA.z) || 1;
-        ped.walkT += (ped.walkSpeed / segLen) * ped.walkDir * ctx.dt;
+        const segLen = Math.hypot(ped.homeB.x - ped.homeA.x, ped.homeB.z - ped.homeA.z) || 1;
+        // A crosser at the curb waits for the traffic they cross to have a long enough red.
+        const atCurb = (ped.walkT <= 0 && ped.walkDir > 0) || (ped.walkT >= 1 && ped.walkDir < 0);
+        const waiting =
+          ped.crossing !== null && atCurb && !mayStartCrossing(ped.crossing.node, ped.crossing.span, ctx.elapsedTime);
+        if (!waiting) ped.walkT += (ped.walkSpeed / segLen) * ped.walkDir * ctx.dt;
         if (ped.walkT >= 1) {
           ped.walkT = 1;
           ped.walkDir = -1;
@@ -477,15 +629,6 @@ export class PedestrianAISystem extends System {
         const dirZ = (ped.homeB.z - ped.homeA.z) * ped.walkDir;
         ped.headingRad = Math.atan2(-dirX, -dirZ);
       }
-
-      quat.fromEulerYXZ(q, ped.headingRad, 0, 0);
-      mat4.fromPositionQuatScale(
-        ped.renderItem.worldMatrix,
-        ped.position,
-        q,
-        { x: 1, y: 1, z: 1 },
-      );
-      vec3.copy(ped.renderItem.boundingCenter, ped.position);
     }
   }
 }

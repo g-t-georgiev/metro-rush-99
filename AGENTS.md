@@ -22,13 +22,29 @@ skill:
   raycast vehicle physics & spatial hash grid (`physics.ts`), Web Audio synth
   (`audio.ts`), instanced particles (`particles.ts`), and plugin-based
   `GameInputController` (`input/`).
-- `src/ecs/` — OOP/ECS components (`components.ts`), core systems
-  (`systems.ts`), and AI systems (`aiSystems.ts`).
+- `src/ecs/` — data-only ECS: components (`components.ts`), world resources
+  (`resources.ts`), per-step ECS events (`events.ts`), core systems
+  (`systems.ts`), AI brains that only write `SteeringComponent`
+  (`aiSystems.ts`), and shared single-job agent systems for locomotion,
+  collision and visual sync (`agentSystems.ts`). Fixed systems run in phases:
+  `input` → `simulation` → `collision` → `gameplay` → `presentation`.
 - `src/game/` — Vehicle roster (`vehicles.ts`), city builder (`cityBuilder.ts`),
-  missions (`missions.ts`), camera controller (`chaseCamera.ts`), and
-  orchestrator (`gameWorld.ts`).
+  missions (`missions.ts`), camera controller (`chaseCamera.ts`), prefab
+  tables + `EntityFactory` (`prefabs.ts`), services
+  (`services/SettingsService.ts` for world/presentation settings,
+  `services/ProgressionService.ts` for garage unlocks), the HUD snapshot
+  builder (`telemetry.ts`), the world orchestrator (`gameWorld.ts`),
+  `GameHost.ts` (owns the world and its loop outside React) and the typed game
+  event bus (`events/`).
+- `src/hooks/` — the only bridge from React to the game: `useGameCanvas`,
+  `useGameEvent`, `useGameSelector`, `useGameWorld`, `usePauseWhile`, etc.
+  They subscribe to `GameHost.events`; nothing in the game loop calls React.
+- `src/ui/` — HUD panels (`hud/`) and the control drawer tabs (`drawer/`).
+  Each panel reads only the telemetry fields it shows via `useTelemetry`, so
+  `App.tsx` is just layout and menu state.
 - `src/components/` — React UI overlays (`Minimap2D.tsx`, `TouchControls.tsx`,
   `ControlsMapperModal.tsx`).
+- `tests/` — `bun test` unit tests (`bun run test`); CI runs them.
 - `packages/shared/` — Shared ECS runtime (`ECSWorld`, `Component`, `System`)
   and network/storage DTOs (`@metro/shared`).
 - `packages/storage/` — Pluggable `StorageController` with IndexedDB, HTTP
@@ -58,7 +74,7 @@ skill:
   feature branch from `dev`, open its PR into `dev`, and merge `dev` into
   `main` for releases. Never commit directly to `main` or `dev`.
 - `.github/workflows/ci.yml` runs `bun install --frozen-lockfile`,
-  `bun run lint` and `bun run build` on every push and on PRs into `dev`/`main`.
+  `bun run lint`, `bun run test` and `bun run build` on every push and on PRs into `dev`/`main`.
   Commit `bun.lock` whenever dependencies or workspaces change.
 - `.github/workflows/pages.yml` rebuilds GitHub Pages after each CI run and on
   branch deletion: every branch is built under `/b/<branch-slug>/` and the site

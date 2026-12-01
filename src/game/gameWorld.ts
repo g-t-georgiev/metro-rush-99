@@ -13,15 +13,18 @@ import {
   TrafficAISystem,
 } from '../ecs/aiSystems';
 import {
+  AgentLocomotionSystem,
+  AgentPlayerCollisionSystem,
+  AgentStaticCollisionSystem,
+  AgentTrafficCollisionSystem,
+  AgentVisualSyncSystem,
+} from '../ecs/agentSystems';
+import {
   CameraRigComponent,
-  CityComponent,
+  KinematicBodyComponent,
   MissionBeaconComponent,
-  PedestrianAgentComponent,
   PlayerVehicleComponent,
-  PoliceAgentComponent,
-  RemoteVehicleComponent,
-  RivalAgentComponent,
-  TrafficAgentComponent,
+  RivalBrainComponent,
   TransformComponent,
   VehicleInputComponent,
 } from '../ecs/components';
@@ -33,9 +36,10 @@ import {
   VehiclePhysicsSystem,
   WebGLRenderSystem,
 } from '../ecs/systems';
+import { CityResource, MissionResource } from '../ecs/resources';
 import { AudioEngine } from '../engine/audio';
 import { GameInputController } from '../engine/input';
-import { clamp, mat4, quat, vec3 } from '../engine/math';
+import { mat4, quat, vec3 } from '../engine/math';
 import {
   createArrowMesh,
   createCockpitDashMesh,
@@ -44,84 +48,58 @@ import {
   createShadowBlobMesh,
   createVehicleMeshByArchetype,
   createWheelMesh,
-  RGB,
 } from '../engine/mesh';
 import { ParticleSystem, WeatherMode } from '../engine/particles';
-import { RaycastVehicle, SurfaceType, TransmissionMode } from '../engine/physics';
+import { RaycastVehicle, VehicleStateSnapshot } from '../engine/physics';
 import { GPUMesh, RenderItem, TimeOfDay, WebGL2Renderer } from '../engine/renderer';
 import { Camera, TransformNode } from '../engine/scene';
 import { createProceduralTextures, ProceduralTextureSet } from '../engine/textures';
 import { FixedTimestepLoop } from '../engine/time';
+import type { GameEvents } from './events/gameEvents';
 import { RealtimeClient } from '../network/RealtimeClient';
-import { CameraMode, ChaseCameraController } from './chaseCamera';
+import { ProgressionService } from './services/ProgressionService';
+import { SettingsService, WorldSettings } from './services/SettingsService';
+import { buildTelemetry, computeGearAndRpm, GearReadout } from './telemetry';
+import { EntityFactory, PEDESTRIAN_SHIRTS } from './prefabs';
+import { ChaseCameraController } from './chaseCamera';
 import { BACKEND_ENABLED } from '../config/runtime';
 import { CityMapLayout, CityWorld, createMidtownCity } from './cityBuilder';
-import { DifficultyTier, MissionHudState, MissionManager } from './missions';
 import {
-  DrivetrainType,
+  DifficultyTier,
+  MissionDefinition,
+  MissionManager,
+  MissionProgressSnapshot,
+} from './missions';
+import {
   getVehicleArchetype,
+  isKnownVehicleId,
   VEHICLE_ROSTER,
   VehicleArchetypeId,
 } from './vehicles';
 
-export interface MinimapPeerPose {
-  peerId: string;
-  name: string;
-  x: number;
-  z: number;
-}
+export type { MinimapAgentMarker, MinimapPeerPose, TelemetrySnapshot } from './telemetry';
 
-export interface MinimapAgentMarker {
-  x: number;
-  z: number;
-  kind: 'traffic' | 'police' | 'rival' | 'train';
-  chasing?: boolean;
-}
-
-export interface TelemetrySnapshot {
-  speedKmh: number;
-  speedMph: number;
-  rpmNorm: number;
-  gear: string;
-  transmissionMode: TransmissionMode;
-  health: number;
-  disabledTimer: number;
-  surface: SurfaceType;
-  vehicleId: VehicleArchetypeId;
-  vehicleName: string;
-  drivetrain: DrivetrainType;
-  isDrifting: boolean;
-  airborne: boolean;
-  propsSmashed: number;
-  totalProps: number;
+/**
+ * Everything needed to put a rebuilt world back where the old one was (after a
+ * WebGL context loss). Plain data only: no GPU handles.
+ */
+export interface GameSessionState {
+  elapsedTime: number;
+  sessionStartMs: number;
   topSpeedKmh: number;
-  cameraMode: CameraMode;
-  wideFov: boolean;
-  retroMode: boolean;
-  fogEnabled: boolean;
-  headlightsMode: 'auto' | 'on' | 'off';
-  timeOfDay: TimeOfDay;
-  weather: WeatherMode;
-  difficulty: DifficultyTier;
-  trafficDensity: number;
-  policeDensity: number;
-  policeChasing: boolean;
-  audioMuted: boolean;
-  missionWins: number;
-  unlockAll: boolean;
-  fps: number;
-  drawCalls: number;
-  ecsEntityCount: number;
-  drawbridgeOpenRatio: number;
-  playerX: number;
-  playerZ: number;
-  playerHeadingRad: number;
-  remotePeers: MinimapPeerPose[];
-  aiMarkers: MinimapAgentMarker[];
-  mission: MissionHudState;
+  vehicleId: VehicleArchetypeId;
+  vehicle: VehicleStateSnapshot;
+  mission: MissionProgressSnapshot;
+  rivals: Array<{
+    position: { x: number; y: number; z: number };
+    headingRad: number;
+    checkpointIndex: number;
+    lap: number;
+    finished: boolean;
+  }>;
+  settings: WorldSettings;
 }
 
-const PROGRESS_STORAGE_KEY = 'metro_rush_99_progression_v1';
 
 export class GameWorld {
   public readonly ecs = new ECSWorld();
@@ -140,6 +118,7 @@ export class GameWorld {
   private readonly textures: ProceduralTextureSet;
   private readonly loop: FixedTimestepLoop;
   private readonly trafficSystem: TrafficAISystem;
+  private readonly renderSystem: WebGLRenderSystem;
   private readonly policeSystem: PolicePursuitSystem;
   private readonly rivalSystem: RivalRaceSystem;
   private readonly pedestrianSystem: PedestrianAISystem;
@@ -152,9 +131,10 @@ export class GameWorld {
   private readonly beaconMesh: GPUMesh;
   private readonly playerComp: PlayerVehicleComponent;
 
-  private readonly onTelemetry: (t: TelemetrySnapshot) => void;
-  public onToggleMinimapRequest: (() => void) | null = null;
+  private readonly events: GameEvents;
 
+  /** HUD telemetry is published at this rate, independent of the frame rate. */
+  private static readonly TELEMETRY_HZ = 15;
   private hudEmitAccum = 0;
   private elapsedTime = 0;
   private sessionStartMs = Date.now();
@@ -163,22 +143,16 @@ export class GameWorld {
   private lastRpmNorm = 0.14;
   private impactSoundCooldown = 0;
 
-  public activeVehicleId: VehicleArchetypeId = 'kestrel_gt';
-  public retroMode = false;
-  public fogEnabled = true;
-  public timeOfDay: TimeOfDay = 'noon';
-  public weather: WeatherMode = 'clear';
-  public headlightsMode: 'auto' | 'on' | 'off' = 'auto';
-  public missionWins = 0;
-  public unlockAll = false;
+  public readonly progression: ProgressionService;
+  public readonly settings: SettingsService;
 
-  constructor(canvas: HTMLCanvasElement, onTelemetry: (t: TelemetrySnapshot) => void) {
-    this.onTelemetry = onTelemetry;
-    this.loadProgression();
+  constructor(canvas: HTMLCanvasElement, events: GameEvents) {
+    this.events = events;
+    this.progression = new ProgressionService();
 
     this.renderer = new WebGL2Renderer(canvas);
-    this.renderer.applyEnvironment(this.timeOfDay, this.weather);
     this.textures = createProceduralTextures(this.renderer.gl);
+    this.renderer.adoptTextures(Object.values(this.textures));
 
     this.audio = new AudioEngine();
     this.particles = new ParticleSystem(this.renderer, this.textures.white, 260);
@@ -232,9 +206,10 @@ export class GameWorld {
       createCylinderMesh(2.4, 0.2, 13.0, 6, [1.0, 0.78, 0.12], [1.0, 0.95, 0.45]),
     );
 
-    // City ECS Entity
-    const cityEntity = this.ecs.createEntity();
-    this.ecs.addComponent(cityEntity, CityComponent, new CityComponent(this.city));
+    // World resources (singletons, no placeholder entities)
+    this.ecs
+      .setResource(CityResource, new CityResource(this.city))
+      .setResource(MissionResource, new MissionResource(this.missions));
 
     // Mission Beacon ECS Entity
     const missionEntity = this.ecs.createEntity();
@@ -254,13 +229,12 @@ export class GameWorld {
 
     this.missions.onCheckpointCleared = () => {
       this.audio.playCheckpoint(false);
+      this.events.emit('CHECKPOINT_CLEARED', { missionId: this.missions.getCurrentMission().id });
     };
     this.missions.onMissionCompleted = (mission, elapsedSec, smashed, wonRace) => {
       this.audio.playCheckpoint(true);
-      if (wonRace) {
-        this.missionWins++;
-        this.saveProgression();
-      }
+      this.events.emit('MISSION_COMPLETED', { missionId: mission.id, kind: mission.kind, elapsedSec, wonRace });
+      if (wonRace) this.progression.recordWin(mission.id, mission.kind);
       void this.storage.saveRunRecord({
         id: `mission_${mission.id}_${Date.now()}`,
         playerName: `${this.realtime.getStatus().callsign} (${mission.title})`,
@@ -355,13 +329,16 @@ export class GameWorld {
       .addComponent(playerEntity, CameraRigComponent, new CameraRigComponent(this.chaseCam));
 
     // Spawn AI Traffic, Police, Rivals, Pedestrians
-    this.spawnTrafficAgents();
-    this.spawnPoliceAgents();
-    this.spawnRivalRacers();
-    this.spawnPedestrians();
+    new EntityFactory(this.ecs, {
+      bodyMeshes: this.bodyMeshes,
+      shadowMesh: this.shadowMesh,
+      pedestrianMeshes: PEDESTRIAN_SHIRTS.map((c) => this.renderer.uploadMesh(createPedestrianMesh(c))),
+      whiteTexture: this.textures.white,
+    }).spawnAll(this.city.roadGraph);
 
     // Register ECS Fixed & Render Systems
     this.trafficSystem = new TrafficAISystem();
+    this.renderSystem = new WebGLRenderSystem(this.renderer, this.camera, this.particles);
     this.policeSystem = new PolicePursuitSystem();
     this.rivalSystem = new RivalRaceSystem();
     this.pedestrianSystem = new PedestrianAISystem();
@@ -379,7 +356,7 @@ export class GameWorld {
           onShiftDown: () => this.shiftDown(),
           onToggleTransmission: () => this.toggleTransmission(),
           onToggleWideFov: () => this.toggleWideFov(),
-          onToggleMinimap: () => this.onToggleMinimapRequest?.(),
+          onToggleMinimap: () => this.events.emit('MINIMAP_TOGGLE_REQUESTED'),
           onToggleHeadlights: () => this.cycleHeadlights(),
         }),
       )
@@ -389,6 +366,10 @@ export class GameWorld {
       .addFixedSystem(this.policeSystem)
       .addFixedSystem(this.rivalSystem)
       .addFixedSystem(this.pedestrianSystem)
+      .addFixedSystem(new AgentLocomotionSystem())
+      .addFixedSystem(new AgentTrafficCollisionSystem())
+      .addFixedSystem(new AgentStaticCollisionSystem())
+      .addFixedSystem(new AgentPlayerCollisionSystem())
       .addFixedSystem(new MissionSystem())
       .addFixedSystem(
         new NetworkSyncSystem(
@@ -398,294 +379,64 @@ export class GameWorld {
           this.textures.white,
         ),
       )
-      .addRenderSystem(new WebGLRenderSystem(this.renderer, this.camera, this.particles));
+      .addRenderSystem(new AgentVisualSyncSystem())
+      .addRenderSystem(this.renderSystem);
 
     this.chaseCam.snapToVehicle(this.camera, this.vehicle);
+    this.settings = new SettingsService({
+      renderer: this.renderer,
+      vehicle: this.vehicle,
+      traffic: this.trafficSystem,
+      police: this.policeSystem,
+      camera: this.chaseCam,
+      mirror: this.renderSystem,
+      audio: this.audio,
+      onResolutionChanged: () => this.handleResize(),
+    });
+
     this.loop = new FixedTimestepLoop(this.fixedUpdate, this.render);
-  }
-
-  private spawnTrafficAgents(): void {
-    const nodes = this.city.roadGraph.nodes;
-    if (nodes.length === 0) return;
-
-    const trafficPool: Array<{ id: VehicleArchetypeId; tint: RGB; mass: number; speed: number }> = [
-      { id: 'buggy98', tint: [0.32, 0.72, 0.92], mass: 1100, speed: 15 },
-      { id: 'kestrel_gt', tint: [0.85, 0.86, 0.88], mass: 1450, speed: 17 },
-      { id: 'buggy98', tint: [0.92, 0.45, 0.25], mass: 1100, speed: 14 },
-      { id: 'metro_bus', tint: [0.22, 0.65, 0.48], mass: 7800, speed: 12 },
-      { id: 'hauler_c120', tint: [0.68, 0.25, 0.3], mass: 9200, speed: 13 },
-    ];
-
-    for (let i = 0; i < 18; i++) {
-      const node = nodes[(i * 2 + 1) % nodes.length];
-      const nextId = node.neighbors[0] ?? 0;
-      const pick = trafficPool[i % trafficPool.length];
-      const mesh = this.bodyMeshes.get(pick.id)!;
-      const spec = getVehicleArchetype(pick.id);
-
-      const eid = this.ecs.createEntity();
-      const renderItem: RenderItem = {
-        mesh,
-        texture: this.textures.white,
-        worldMatrix: mat4.create(),
-        tint: [pick.tint[0], pick.tint[1], pick.tint[2], 1],
-        boundingCenter: vec3.create(node.x, spec.halfHeight, node.z),
-        boundingScale: 2.8,
-        reflectStrength: 0.25,
-      };
-      const shadowItem: RenderItem = {
-        mesh: this.shadowMesh,
-        texture: this.textures.white,
-        worldMatrix: mat4.create(),
-        tint: [0.25, 0.25, 0.3, 0.5],
-        boundingCenter: vec3.create(node.x, 0.05, node.z),
-        boundingScale: 3.0,
-      };
-
-      this.ecs.addComponent(
-        eid,
-        TrafficAgentComponent,
-        new TrafficAgentComponent(
-          pick.id,
-          {
-            position: vec3.create(node.x + 4.2, spec.halfHeight + 0.1, node.z + 4.2),
-            velocity: vec3.create(),
-            mass: pick.mass,
-            radius: Math.max(1.4, (spec.halfLength + spec.halfWidth) * 0.52),
-            stunTimer: 0,
-            headingRad: 0,
-          },
-          renderItem,
-          shadowItem,
-          node.id,
-          nextId,
-          pick.speed,
-        ),
-      );
-    }
-  }
-
-  private spawnPoliceAgents(): void {
-    const nodes = this.city.roadGraph.nodes;
-    if (nodes.length === 0) return;
-
-    const copMesh = this.bodyMeshes.get('interceptor_gt')!;
-    const spec = getVehicleArchetype('interceptor_gt');
-
-    for (let i = 0; i < 4; i++) {
-      const node = nodes[(i * 7 + 3) % nodes.length];
-      const nextId = node.neighbors[0] ?? 0;
-      const eid = this.ecs.createEntity();
-
-      const renderItem: RenderItem = {
-        mesh: copMesh,
-        texture: this.textures.white,
-        worldMatrix: mat4.create(),
-        tint: [1, 1, 1, 1],
-        boundingCenter: vec3.create(node.x, 0.7, node.z),
-        boundingScale: 2.8,
-        reflectStrength: 0.35,
-      };
-      const shadowItem: RenderItem = {
-        mesh: this.shadowMesh,
-        texture: this.textures.white,
-        worldMatrix: mat4.create(),
-        tint: [0.25, 0.25, 0.3, 0.55],
-        boundingCenter: vec3.create(node.x, 0.05, node.z),
-        boundingScale: 3.0,
-      };
-
-      this.ecs.addComponent(
-        eid,
-        PoliceAgentComponent,
-        new PoliceAgentComponent(
-          {
-            position: vec3.create(node.x - 4, 0.72, node.z - 4),
-            velocity: vec3.create(),
-            mass: spec.mass,
-            radius: 1.75,
-            stunTimer: 0,
-            headingRad: 0,
-          },
-          renderItem,
-          shadowItem,
-          node.id,
-          nextId,
-        ),
-      );
-    }
-  }
-
-  private spawnRivalRacers(): void {
-    const rivalDefs: Array<{ name: string; arch: VehicleArchetypeId; tint: [number, number, number, number]; speed: number }> = [
-      { name: 'Viper Blue', arch: 'apex_roadster', tint: [0.2, 0.75, 1.0, 1], speed: 41 },
-      { name: 'Solaris Gold', arch: 'kestrel_gt', tint: [1.0, 0.78, 0.16, 1], speed: 39 },
-      { name: 'Volt Green', arch: 'buggy98', tint: [0.25, 0.92, 0.45, 1], speed: 37 },
-    ];
-
-    for (let i = 0; i < rivalDefs.length; i++) {
-      const def = rivalDefs[i];
-      const spec = getVehicleArchetype(def.arch);
-      const eid = this.ecs.createEntity();
-      const renderItem: RenderItem = {
-        mesh: this.bodyMeshes.get(def.arch)!,
-        texture: this.textures.white,
-        worldMatrix: mat4.create(),
-        tint: def.tint,
-        boundingCenter: vec3.create(),
-        boundingScale: 2.8,
-        reflectStrength: 0.4,
-      };
-      const shadowItem: RenderItem = {
-        mesh: this.shadowMesh,
-        texture: this.textures.white,
-        worldMatrix: mat4.create(),
-        tint: [0.25, 0.25, 0.3, 0.55],
-        boundingCenter: vec3.create(),
-        boundingScale: 3.0,
-      };
-      this.ecs.addComponent(
-        eid,
-        RivalAgentComponent,
-        new RivalAgentComponent(
-          def.name,
-          {
-            position: vec3.create(-30, 0.65, 60),
-            velocity: vec3.create(),
-            mass: spec.mass,
-            radius: 1.7,
-            stunTimer: 0,
-            headingRad: 0,
-          },
-          renderItem,
-          shadowItem,
-          def.speed,
-        ),
-      );
-    }
-  }
-
-  private spawnPedestrians(): void {
-    const shirtColors: RGB[] = [
-      [0.24, 0.58, 0.94],
-      [0.95, 0.42, 0.22],
-      [0.28, 0.78, 0.44],
-      [0.94, 0.78, 0.22],
-    ];
-    const pedMeshes = shirtColors.map((c) => this.renderer.uploadMesh(createPedestrianMesh(c)));
-
-    const routes: Array<[number, number, number, number]> = [
-      // Downtown sidewalks
-      [-140, -140, -140, -100],
-      [-100, -140, -60, -140],
-      [-50, -100, -50, -50],
-      [-50, 40, -50, 80],
-      [-190, -100, -190, -50],
-      [-140, 40, -100, 40],
-      // Central Park paths
-      [12, 20, 102, 20],
-      [12, 100, 102, 100],
-      [25, 15, 25, 105],
-      [92, 15, 92, 105],
-      [42, 42, 74, 78],
-      // Civic Plaza & Harbor walkways
-      [-145, 130, -95, 130],
-      [-145, 175, -95, 175],
-      [238, 25, 238, 95],
-      [238, -100, 238, -50],
-    ];
-
-    for (let i = 0; i < 26; i++) {
-      const r = routes[i % routes.length];
-      const offset = (i >= routes.length ? 3.5 : 0);
-      const eid = this.ecs.createEntity();
-      const renderItem: RenderItem = {
-        mesh: pedMeshes[i % pedMeshes.length],
-        texture: this.textures.white,
-        worldMatrix: mat4.create(),
-        tint: [1, 1, 1, 1],
-        boundingCenter: vec3.create(r[0], 0.8, r[1]),
-        boundingScale: 1.5,
-      };
-      this.ecs.addComponent(
-        eid,
-        PedestrianAgentComponent,
-        new PedestrianAgentComponent(
-          renderItem,
-          { x: r[0] + offset, y: 0, z: r[1] + offset },
-          { x: r[2] + offset, y: 0, z: r[3] + offset },
-          1.4 + (i % 4) * 0.25,
-        ),
-      );
-    }
   }
 
   private resetRivalsForMission(): void {
     const m = this.missions.getCurrentMission();
-    const rivals = this.ecs.query(RivalAgentComponent);
+    const rivals = this.ecs.query(RivalBrainComponent, KinematicBodyComponent);
     const fwdX = -Math.sin(m.spawn.yawRad);
     const fwdZ = -Math.cos(m.spawn.yawRad);
     const rightX = Math.cos(m.spawn.yawRad);
     const rightZ = -Math.sin(m.spawn.yawRad);
 
     for (let i = 0; i < rivals.length; i++) {
-      const r = this.ecs.requireComponent(rivals[i], RivalAgentComponent);
+      const r = this.ecs.requireComponent(rivals[i], RivalBrainComponent);
+      const body = this.ecs.requireComponent(rivals[i], KinematicBodyComponent).body;
       r.checkpointIndex = 0;
       r.lap = 1;
       r.finished = false;
-      r.physics.stunTimer = 0;
-      vec3.set(r.physics.velocity, 0, 0, 0);
+      r.clearRoute();
+      body.stunTimer = 0;
+      vec3.set(body.velocity, 0, 0, 0);
       const side = (i % 2 === 0 ? -1 : 1) * 3.8;
       const back = (Math.floor(i / 2) + 1) * 6.5;
       vec3.set(
-        r.physics.position,
+        body.position,
         m.spawn.x + rightX * side - fwdX * back,
         0.65,
         m.spawn.z + rightZ * side - fwdZ * back,
       );
-      r.physics.headingRad = m.spawn.yawRad;
+      body.headingRad = m.spawn.yawRad;
     }
   }
 
-  private loadProgression(): void {
-    try {
-      const raw = window.localStorage.getItem(PROGRESS_STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as { missionWins?: number; unlockAll?: boolean; vehicleId?: VehicleArchetypeId };
-        if (typeof parsed.missionWins === 'number') this.missionWins = parsed.missionWins;
-        if (typeof parsed.unlockAll === 'boolean') this.unlockAll = parsed.unlockAll;
-        if (parsed.vehicleId) this.activeVehicleId = parsed.vehicleId;
-      }
-    } catch {
-      // ignore
-    }
-  }
-
-  private saveProgression(): void {
-    try {
-      window.localStorage.setItem(
-        PROGRESS_STORAGE_KEY,
-        JSON.stringify({
-          missionWins: this.missionWins,
-          unlockAll: this.unlockAll,
-          vehicleId: this.activeVehicleId,
-        }),
-      );
-    } catch {
-      // ignore
-    }
+  public get activeVehicleId(): VehicleArchetypeId {
+    return this.progression.vehicleId;
   }
 
   public isVehicleUnlocked(id: VehicleArchetypeId): boolean {
-    if (this.unlockAll) return true;
-    const spec = getVehicleArchetype(id);
-    return this.missionWins >= spec.unlockWinsRequired;
+    return this.progression.isVehicleUnlocked(id);
   }
 
   public selectVehicle(id: VehicleArchetypeId): void {
-    if (!this.isVehicleUnlocked(id)) return;
+    if (!this.progression.selectVehicle(id)) return;
     const spec = getVehicleArchetype(id);
-    this.activeVehicleId = spec.id;
     this.vehicle.applyArchetype(spec);
     this.playerComp.bodyRenderItem.mesh = this.bodyMeshes.get(spec.id)!;
     const wheelMesh = this.wheelMeshes.get(spec.id)!;
@@ -693,42 +444,22 @@ export class GameWorld {
       this.playerComp.wheelRenderItems[i].mesh = wheelMesh;
     }
     this.playerComp.cockpitRenderItem.mesh = this.cockpitMeshes.get(spec.id)!;
-    this.saveProgression();
   }
 
   public toggleUnlockAllGarage(): void {
-    this.unlockAll = !this.unlockAll;
-    this.saveProgression();
+    this.progression.toggleUnlockAll();
   }
 
   public setTimeOfDay(tod: TimeOfDay): void {
-    this.timeOfDay = tod;
-    this.renderer.applyEnvironment(this.timeOfDay, this.weather);
-    this.applyHeadlightsOverride();
+    this.settings.setTimeOfDay(tod);
   }
 
   public setWeather(w: WeatherMode): void {
-    this.weather = w;
-    this.vehicle.weatherGripMultiplier =
-      w === 'clear' ? 1.0 : w === 'cloudy' ? 0.95 : w === 'rain' ? 0.78 : 0.56;
-    this.renderer.applyEnvironment(this.timeOfDay, this.weather);
-    this.applyHeadlightsOverride();
-  }
-
-  private applyHeadlightsOverride(): void {
-    if (this.headlightsMode === 'on') {
-      this.renderer.headlightPower = 1.55;
-    } else if (this.headlightsMode === 'off') {
-      this.renderer.headlightPower = 0;
-    } else {
-      this.renderer.applyEnvironment(this.timeOfDay, this.weather);
-    }
+    this.settings.setWeather(w);
   }
 
   public cycleHeadlights(): void {
-    this.headlightsMode =
-      this.headlightsMode === 'auto' ? 'on' : this.headlightsMode === 'on' ? 'off' : 'auto';
-    this.applyHeadlightsOverride();
+    this.settings.cycleHeadlights();
   }
 
   public setDifficulty(diff: DifficultyTier): void {
@@ -739,11 +470,11 @@ export class GameWorld {
   }
 
   public setTrafficDensity(d: number): void {
-    this.trafficSystem.density = clamp(d, 0, 1);
+    this.settings.setTrafficDensity(d);
   }
 
   public setPoliceDensity(d: number): void {
-    this.policeSystem.density = clamp(d, 0, 1);
+    this.settings.setPoliceDensity(d);
   }
 
   public toggleTransmission(): void {
@@ -760,12 +491,15 @@ export class GameWorld {
   }
 
   public toggleWideFov(): void {
-    this.chaseCam.wideFov = !this.chaseCam.wideFov;
+    this.settings.toggleWideFov();
+  }
+
+  public toggleRearViewMirror(): void {
+    this.settings.toggleRearViewMirror();
   }
 
   public toggleMuteAudio(): void {
-    this.audio.unlock();
-    this.audio.setMuted(!this.audio.muted);
+    this.settings.toggleMute();
   }
 
   public getMapLayout(): CityMapLayout {
@@ -776,7 +510,10 @@ export class GameWorld {
     this.audio.unlock();
   };
 
+  private stopped = false;
+
   public start(): void {
+    this.stopped = false;
     this.input.attach();
     window.addEventListener('pointerdown', this.unlockAudioHandler, { passive: true });
     window.addEventListener('keydown', this.unlockAudioHandler, { passive: true });
@@ -796,11 +533,81 @@ export class GameWorld {
           updatedAt: Date.now(),
         });
       }
+      // The world may have been torn down while storage was connecting.
+      if (this.stopped) return;
       this.realtime.connect('midtown-open', callsign, [0.92, 0.22, 0.14]);
     });
   }
 
+  public captureSessionState(): GameSessionState {
+    const rivals = this.ecs.query(RivalBrainComponent, KinematicBodyComponent).map((id) => {
+      const r = this.ecs.requireComponent(id, RivalBrainComponent);
+      const body = this.ecs.requireComponent(id, KinematicBodyComponent).body;
+      return {
+        position: vec3.clone(body.position),
+        headingRad: body.headingRad,
+        checkpointIndex: r.checkpointIndex,
+        lap: r.lap,
+        finished: r.finished,
+      };
+    });
+    return {
+      elapsedTime: this.elapsedTime,
+      sessionStartMs: this.sessionStartMs,
+      topSpeedKmh: this.topSpeedKmh,
+      vehicleId: this.activeVehicleId,
+      vehicle: this.vehicle.snapshot(),
+      mission: this.missions.snapshot(),
+      rivals,
+      settings: this.settings.snapshot(),
+    };
+  }
+
+  /** Put a freshly built world back into a captured state. Call before start(). */
+  public restoreSessionState(state: GameSessionState): void {
+    this.elapsedTime = state.elapsedTime;
+    this.sessionStartMs = state.sessionStartMs;
+    this.topSpeedKmh = state.topSpeedKmh;
+
+    if (isKnownVehicleId(state.vehicleId) && this.isVehicleUnlocked(state.vehicleId)) {
+      this.selectVehicle(state.vehicleId);
+    }
+
+    this.missions.restore(state.mission);
+    this.setDifficulty(state.mission.difficulty);
+    this.city.setCircuitMode(this.missions.getCurrentMission().kind === 'circuit');
+    this.vehicle.restore(state.vehicle);
+
+    const rivals = this.ecs.query(RivalBrainComponent, KinematicBodyComponent);
+    for (let i = 0; i < rivals.length && i < state.rivals.length; i++) {
+      const r = this.ecs.requireComponent(rivals[i], RivalBrainComponent);
+      const body = this.ecs.requireComponent(rivals[i], KinematicBodyComponent).body;
+      const saved = state.rivals[i];
+      vec3.copy(body.position, saved.position);
+      body.headingRad = saved.headingRad;
+      r.checkpointIndex = saved.checkpointIndex;
+      r.lap = saved.lap;
+      r.finished = saved.finished;
+      r.clearRoute();
+    }
+
+    this.settings.restore(state.settings);
+    // The restored vehicle state wins over whatever the setters above touched.
+    this.vehicle.restore(state.vehicle);
+    this.chaseCam.snapToVehicle(this.camera, this.vehicle);
+  }
+
+  public setPaused(paused: boolean): void {
+    this.loop.setPaused(paused);
+    if (paused) this.audio.update(0.14, 0, false, false, false, this.elapsedTime);
+  }
+
+  public isPaused(): boolean {
+    return this.loop.isPaused();
+  }
+
   public stop(): void {
+    this.stopped = true;
     this.loop.stop();
     window.removeEventListener('pointerdown', this.unlockAudioHandler);
     window.removeEventListener('keydown', this.unlockAudioHandler);
@@ -827,23 +634,22 @@ export class GameWorld {
   }
 
   public startMission(id: string): void {
-    const m = this.missions.startMissionById(id, this.vehicle.propsSmashed);
-    this.city.setCircuitMode(m.kind === 'circuit');
-    this.vehicle.reset(m.spawn.x, m.spawn.y, m.spawn.z, m.spawn.yawRad);
-    this.resetRivalsForMission();
-    this.chaseCam.snapToVehicle(this.camera, this.vehicle);
+    this.applyMissionStart(this.missions.startMissionById(id, this.vehicle.propsSmashed));
   }
 
   public restartMission(): void {
-    const m = this.missions.restartCurrentMission(this.vehicle.propsSmashed);
-    this.city.setCircuitMode(m.kind === 'circuit');
-    this.vehicle.reset(m.spawn.x, m.spawn.y, m.spawn.z, m.spawn.yawRad);
-    this.resetRivalsForMission();
-    this.chaseCam.snapToVehicle(this.camera, this.vehicle);
+    this.applyMissionStart(this.missions.restartCurrentMission(this.vehicle.propsSmashed));
   }
 
   public cycleMission(): void {
-    const m = this.missions.cycleMission(this.vehicle.propsSmashed);
+    this.applyMissionStart(this.missions.cycleMission(this.vehicle.propsSmashed));
+  }
+
+  private applyMissionStart(m: MissionDefinition): void {
+    // Rampage needs a fresh set of props: already-smashed props never count twice.
+    if (m.kind === 'rampage') {
+      this.resetArenaProps();
+    }
     this.city.setCircuitMode(m.kind === 'circuit');
     this.vehicle.reset(m.spawn.x, m.spawn.y, m.spawn.z, m.spawn.yawRad);
     this.resetRivalsForMission();
@@ -853,23 +659,19 @@ export class GameWorld {
   public resetArenaProps(): void {
     this.city.resetProps();
     this.vehicle.propsSmashed = 0;
+    this.missions.rebaseSmashCount(0);
   }
 
   public cycleCamera(): void {
-    this.chaseCam.cycleMode();
+    this.settings.cycleCamera();
   }
 
   public toggleRetroMode(): void {
-    this.retroMode = !this.retroMode;
-    this.renderer.retroResolutionScale = this.retroMode ? 0.45 : 1.0;
-    this.handleResize();
+    this.settings.toggleRetroMode();
   }
 
   public toggleFog(): void {
-    this.fogEnabled = !this.fogEnabled;
-    this.renderer.fogEnabled = this.fogEnabled;
-    this.renderer.applyEnvironment(this.timeOfDay, this.weather);
-    this.applyHeadlightsOverride();
+    this.settings.toggleFog();
   }
 
   public async switchStorageDriver(driver: StorageDriverType): Promise<void> {
@@ -898,45 +700,8 @@ export class GameWorld {
     return record;
   }
 
-  private computeGearAndRpm(): { gear: string; rpmNorm: number } {
-    const speedMs = Math.abs(this.vehicle.forwardSpeedMs);
-    const speedKmh = Math.round(speedMs * 3.6);
-    const maxKmh = Math.round(this.vehicle.config.topSpeedMs * 3.6);
-
-    if (this.vehicle.transmissionMode === 'manual') {
-      const g = this.vehicle.manualGear;
-      if (g === -1) {
-        return { gear: 'R', rpmNorm: clamp(0.18 + speedMs / 22, 0.18, 0.96) };
-      }
-      if (g === 0) {
-        const rev = this.input.getDriveInputs().throttle * 0.72;
-        return { gear: 'N', rpmNorm: clamp(0.16 + rev, 0.16, 0.9) };
-      }
-      const gearTopFractions = [0, 0.25, 0.45, 0.66, 0.85, 1.0];
-      const high = maxKmh * gearTopFractions[g];
-      const low = g === 1 ? 0 : maxKmh * gearTopFractions[g - 1] * 0.65;
-      const rpm = clamp(0.22 + ((speedKmh - low) / Math.max(high - low, 10)) * 0.75, 0.2, 0.99);
-      return { gear: `M${g}`, rpmNorm: rpm };
-    }
-
-    if (this.vehicle.forwardSpeedMs < -0.6) {
-      return { gear: 'R', rpmNorm: clamp(speedMs / 20, 0.2, 0.95) };
-    }
-    if (speedKmh <= 1) {
-      return { gear: 'N', rpmNorm: 0.14 };
-    }
-
-    const gearThresholds = [0, maxKmh * 0.2, maxKmh * 0.4, maxKmh * 0.62, maxKmh * 0.84, maxKmh];
-    let g = 1;
-    for (let i = 1; i < gearThresholds.length; i++) {
-      if (speedKmh >= gearThresholds[i]) {
-        g = Math.min(5, i + 1);
-      }
-    }
-    const low = gearThresholds[g - 1];
-    const high = gearThresholds[g];
-    const rpmNorm = clamp(0.25 + ((speedKmh - low) / Math.max(high - low, 1)) * 0.72, 0.2, 0.98);
-    return { gear: String(g), rpmNorm };
+  private computeGearAndRpm(): GearReadout {
+    return computeGearAndRpm(this.vehicle, this.input.getDriveInputs().throttle);
   }
 
   private readonly fixedUpdate = (dt: number): void => {
@@ -998,7 +763,7 @@ export class GameWorld {
       this.camera.position.x,
       this.camera.position.y,
       this.camera.position.z,
-      this.weather,
+      this.settings.get().weather,
     );
     this.particles.update(dt);
     this.particles.upload(this.renderer);
@@ -1017,113 +782,34 @@ export class GameWorld {
     );
   };
 
-  private readonly render = (alpha: number, fps: number): void => {
+  private readonly render = (alpha: number, fps: number, frameDt: number): void => {
     this.lastFps = fps;
-    this.ecs.stepRender(alpha, 1 / 60, this.elapsedTime);
+    this.ecs.stepRender(alpha, frameDt, this.elapsedTime);
 
-    this.hudEmitAccum++;
-    if (this.hudEmitAccum >= 3) {
+    this.hudEmitAccum += frameDt;
+    if (this.hudEmitAccum >= 1 / GameWorld.TELEMETRY_HZ) {
       this.hudEmitAccum = 0;
       this.emitTelemetry();
     }
   };
 
   private emitTelemetry(): void {
-    const speedMs = Math.abs(this.vehicle.forwardSpeedMs);
-    const speedKmh = Math.round(speedMs * 3.6);
-    const speedMph = Math.round(speedMs * 2.23694);
-    const { gear } = this.computeGearAndRpm();
-
-    const fwd = vec3.create();
-    quat.getForward(fwd, this.vehicle.rotation);
-    const playerHeadingRad = Math.atan2(fwd.x, -fwd.z);
-
-    const remotePeers: MinimapPeerPose[] = [];
-    const remoteEntities = this.ecs.query(RemoteVehicleComponent, TransformComponent);
-    for (let i = 0; i < remoteEntities.length; i++) {
-      const remote = this.ecs.requireComponent(remoteEntities[i], RemoteVehicleComponent);
-      const tf = this.ecs.requireComponent(remoteEntities[i], TransformComponent);
-      remotePeers.push({
-        peerId: remote.peerId,
-        name: remote.name,
-        x: tf.position.x,
-        z: tf.position.z,
-      });
-    }
-
-    const aiMarkers: MinimapAgentMarker[] = [
-      { x: this.city.trainPose.x, z: this.city.trainPose.z, kind: 'train' },
-    ];
-    const traffic = this.ecs.query(TrafficAgentComponent);
-    for (let i = 0; i < traffic.length; i++) {
-      const t = this.ecs.requireComponent(traffic[i], TrafficAgentComponent);
-      if (t.active) {
-        aiMarkers.push({ x: t.physics.position.x, z: t.physics.position.z, kind: 'traffic' });
-      }
-    }
-    const cops = this.ecs.query(PoliceAgentComponent);
-    for (let i = 0; i < cops.length; i++) {
-      const p = this.ecs.requireComponent(cops[i], PoliceAgentComponent);
-      if (p.active) {
-        aiMarkers.push({
-          x: p.physics.position.x,
-          z: p.physics.position.z,
-          kind: 'police',
-          chasing: p.chasing,
-        });
-      }
-    }
-    const rivals = this.ecs.query(RivalAgentComponent);
-    for (let i = 0; i < rivals.length; i++) {
-      const r = this.ecs.requireComponent(rivals[i], RivalAgentComponent);
-      if (r.active) {
-        aiMarkers.push({ x: r.physics.position.x, z: r.physics.position.z, kind: 'rival' });
-      }
-    }
-
-    const spec = getVehicleArchetype(this.activeVehicleId);
-
-    this.onTelemetry({
-      speedKmh,
-      speedMph,
-      rpmNorm: this.lastRpmNorm,
-      gear,
-      transmissionMode: this.vehicle.transmissionMode,
-      health: Math.round(this.vehicle.health),
-      disabledTimer: this.vehicle.disabledTimer,
-      surface: this.vehicle.currentSurface,
-      vehicleId: spec.id,
-      vehicleName: spec.name,
-      drivetrain: spec.drivetrain,
-      isDrifting: this.vehicle.isDrifting,
-      airborne: this.vehicle.groundedCount === 0,
-      propsSmashed: this.vehicle.propsSmashed,
-      totalProps: this.city.props.length,
-      topSpeedKmh: this.topSpeedKmh,
-      cameraMode: this.chaseCam.mode,
-      wideFov: this.chaseCam.wideFov,
-      retroMode: this.retroMode,
-      fogEnabled: this.fogEnabled,
-      headlightsMode: this.headlightsMode,
-      timeOfDay: this.timeOfDay,
-      weather: this.weather,
-      difficulty: this.missions.difficulty,
-      trafficDensity: this.trafficSystem.density,
-      policeDensity: this.policeSystem.density,
-      policeChasing: this.policeSystem.anyChasing,
-      audioMuted: this.audio.muted,
-      missionWins: this.missionWins,
-      unlockAll: this.unlockAll,
-      fps: this.lastFps,
-      drawCalls: this.renderer.lastDrawCalls,
-      ecsEntityCount: this.ecs.getEntityCount(),
-      drawbridgeOpenRatio: this.city.drawbridgeOpenRatio,
-      playerX: this.vehicle.position.x,
-      playerZ: this.vehicle.position.z,
-      playerHeadingRad,
-      remotePeers,
-      aiMarkers,
-      mission: this.missions.getHudState(this.vehicle.position, fwd),
-    });
+    this.events.emit(
+      'TELEMETRY',
+      buildTelemetry({
+        ecs: this.ecs,
+        vehicle: this.vehicle,
+        spec: getVehicleArchetype(this.activeVehicleId),
+        gear: { gear: this.computeGearAndRpm().gear, rpmNorm: this.lastRpmNorm },
+        settings: this.settings.get(),
+        missions: this.missions,
+        city: this.city,
+        progression: this.progression,
+        policeChasing: this.policeSystem.anyChasing,
+        topSpeedKmh: this.topSpeedKmh,
+        fps: this.lastFps,
+        drawCalls: this.renderer.lastDrawCalls,
+      }),
+    );
   }
 }

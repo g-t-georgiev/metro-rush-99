@@ -30,6 +30,7 @@ export function ControlsMapperModal({
   onToggleTouch,
 }: ControlsMapperModalProps) {
   const [bindings, setBindings] = useState<KeyBindingMap | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [listeningAction, setListeningAction] = useState<GameAction | null>(null);
   const [adapterStates, setAdapterStates] = useState<Array<{ id: string; label: string; enabled: boolean }>>([]);
   const [gamepadName, setGamepadName] = useState<string | null>(null);
@@ -55,9 +56,14 @@ export function ControlsMapperModal({
   const handleStartRebind = (action: GameAction) => {
     setListeningAction(action);
     controller.keyboard.captureNextKey((code) => {
-      controller.setActionBinding(action, code);
+      const takenFrom = controller.setActionBinding(action, code);
       setBindings(controller.getBindings());
       setListeningAction(null);
+      setNotice(
+        takenFrom
+          ? `${formatKeyCode(code)} moved from ${GAME_ACTION_LABELS[takenFrom]} to ${GAME_ACTION_LABELS[action]}.`
+          : null,
+      );
     });
   };
 
@@ -73,6 +79,7 @@ export function ControlsMapperModal({
   const handleReset = () => {
     controller.keyboard.cancelCapture();
     setListeningAction(null);
+    setNotice(null);
     setBindings(controller.resetDefaultBindings());
   };
 
@@ -162,6 +169,11 @@ export function ControlsMapperModal({
               </button>
             </div>
 
+            {notice && (
+              <p className="mb-2 text-[11px] text-amber-300 font-mono-tabular" role="status">
+                {notice}
+              </p>
+            )}
             <div className="divide-y divide-white/5 border border-white/10">
               {(Object.keys(GAME_ACTION_LABELS) as GameAction[]).map((action) => {
                 const isListening = listeningAction === action;
@@ -183,7 +195,9 @@ export function ControlsMapperModal({
                     >
                       {isListening
                         ? 'Press any key...'
-                        : keys.map(formatKeyCode).join(' / ')}
+                        : keys.length > 0
+                          ? keys.map(formatKeyCode).join(' / ')
+                          : 'Unbound'}
                     </button>
                   </div>
                 );
