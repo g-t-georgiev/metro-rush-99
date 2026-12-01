@@ -202,11 +202,23 @@ export class RivalBrainComponent extends Component {
   public checkpointIndex = 0;
   public lap = 1;
   public finished = false;
+  /** Road waypoints toward the next checkpoint (see planRoadRoute). */
+  public route: Array<{ x: number; z: number }> = [];
+  public routeIndex = 0;
+  /** Which lap/checkpoint `route` was planned for; -1 forces a replan. */
+  public routeKey = -1;
   constructor(
     public readonly name: string,
     public baseSpeed: number,
   ) {
     super();
+  }
+
+  /** Drop the current route so the next update plans a fresh one. */
+  public clearRoute(): void {
+    this.route = [];
+    this.routeIndex = 0;
+    this.routeKey = -1;
   }
 }
 
