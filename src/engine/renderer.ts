@@ -538,7 +538,50 @@ export class WebGL2Renderer {
     const fc = this.fog.color;
     gl.clearColor(fc[0], fc[1], fc[2], 1.0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    this.lastDrawCalls = 0;
+    this.lastCulledCount = 0;
+    this.drawScene(camera, items, batches);
+  }
 
+  /**
+   * Draw the scene again into a rectangle of the canvas (a rear-view mirror).
+   * `rect` is in fractions of the canvas, measured from the top-left. With
+   * `mirrored`, left and right swap like a real mirror.
+   */
+  public renderInset(
+    camera: Camera,
+    items: readonly RenderItem[],
+    batches: readonly InstancedMeshBatch[],
+    rect: Readonly<{ x: number; y: number; w: number; h: number }>,
+    mirrored: boolean,
+  ): void {
+    const gl = this.gl;
+    const cw = this.canvas.width;
+    const ch = this.canvas.height;
+    const px = Math.round(rect.x * cw);
+    const pw = Math.max(1, Math.round(rect.w * cw));
+    const ph = Math.max(1, Math.round(rect.h * ch));
+    const py = ch - Math.round(rect.y * ch) - ph; // GL's origin is bottom-left
+    gl.enable(gl.SCISSOR_TEST);
+    gl.scissor(px, py, pw, ph);
+    gl.viewport(px, py, pw, ph);
+    const fc = this.fog.color;
+    gl.clearColor(fc[0], fc[1], fc[2], 1.0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    // Flipping x reverses triangle winding, so the front faces flip too.
+    if (mirrored) gl.frontFace(gl.CW);
+    this.drawScene(camera, items, batches);
+    if (mirrored) gl.frontFace(gl.CCW);
+    gl.disable(gl.SCISSOR_TEST);
+    gl.viewport(0, 0, cw, ch);
+  }
+
+  private drawScene(
+    camera: Camera,
+    items: readonly RenderItem[],
+    batches: readonly InstancedMeshBatch[],
+  ): void {
+    const gl = this.gl;
     let drawCalls = 0;
     let culled = 0;
 
@@ -596,8 +639,8 @@ export class WebGL2Renderer {
     }
 
     gl.bindVertexArray(null);
-    this.lastDrawCalls = drawCalls;
-    this.lastCulledCount = culled;
+    this.lastDrawCalls += drawCalls;
+    this.lastCulledCount += culled;
   }
 
   /** Hand over textures created elsewhere (e.g. the procedural set) so dispose() frees them too. */

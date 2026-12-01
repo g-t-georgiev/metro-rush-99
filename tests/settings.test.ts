@@ -34,6 +34,7 @@ function fakeTargets() {
     traffic: { density: -1 },
     police: { density: -1 },
     camera: { mode: 'far' as CameraMode, wideFov: true as boolean },
+    mirror: { mirrorEnabled: false as boolean },
     audio,
     onResolutionChanged: () => calls.push('resize'),
   } satisfies SettingsTargets;
@@ -141,6 +142,15 @@ describe('SettingsService', () => {
     expect(targets.renderer.headlightPower).toBe(1.55);
     expect(targets.camera.wideFov).toBe(true);
     expect(targets.vehicle.weatherGripMultiplier).toBe(WEATHER_GRIP.rain);
+  });
+
+  test('the rear-view mirror is on by default and toggles', () => {
+    const { targets } = fakeTargets();
+    const s = new SettingsService(targets);
+    expect(targets.mirror.mirrorEnabled).toBe(true);
+    s.toggleRearViewMirror();
+    expect(targets.mirror.mirrorEnabled).toBe(false);
+    expect(s.get().rearViewMirror).toBe(false);
   });
 
   test('a snapshot is a copy, not a live view', () => {

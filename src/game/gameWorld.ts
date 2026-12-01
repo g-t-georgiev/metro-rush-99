@@ -16,6 +16,7 @@ import {
   AgentLocomotionSystem,
   AgentPlayerCollisionSystem,
   AgentStaticCollisionSystem,
+  AgentTrafficCollisionSystem,
   AgentVisualSyncSystem,
 } from '../ecs/agentSystems';
 import {
@@ -117,6 +118,7 @@ export class GameWorld {
   private readonly textures: ProceduralTextureSet;
   private readonly loop: FixedTimestepLoop;
   private readonly trafficSystem: TrafficAISystem;
+  private readonly renderSystem: WebGLRenderSystem;
   private readonly policeSystem: PolicePursuitSystem;
   private readonly rivalSystem: RivalRaceSystem;
   private readonly pedestrianSystem: PedestrianAISystem;
@@ -336,6 +338,7 @@ export class GameWorld {
 
     // Register ECS Fixed & Render Systems
     this.trafficSystem = new TrafficAISystem();
+    this.renderSystem = new WebGLRenderSystem(this.renderer, this.camera, this.particles);
     this.policeSystem = new PolicePursuitSystem();
     this.rivalSystem = new RivalRaceSystem();
     this.pedestrianSystem = new PedestrianAISystem();
@@ -364,9 +367,9 @@ export class GameWorld {
       .addFixedSystem(this.rivalSystem)
       .addFixedSystem(this.pedestrianSystem)
       .addFixedSystem(new AgentLocomotionSystem())
+      .addFixedSystem(new AgentTrafficCollisionSystem())
       .addFixedSystem(new AgentStaticCollisionSystem())
       .addFixedSystem(new AgentPlayerCollisionSystem())
-      .addFixedSystem(new AgentVisualSyncSystem())
       .addFixedSystem(new MissionSystem())
       .addFixedSystem(
         new NetworkSyncSystem(
@@ -376,7 +379,8 @@ export class GameWorld {
           this.textures.white,
         ),
       )
-      .addRenderSystem(new WebGLRenderSystem(this.renderer, this.camera, this.particles));
+      .addRenderSystem(new AgentVisualSyncSystem())
+      .addRenderSystem(this.renderSystem);
 
     this.chaseCam.snapToVehicle(this.camera, this.vehicle);
     this.settings = new SettingsService({
@@ -385,6 +389,7 @@ export class GameWorld {
       traffic: this.trafficSystem,
       police: this.policeSystem,
       camera: this.chaseCam,
+      mirror: this.renderSystem,
       audio: this.audio,
       onResolutionChanged: () => this.handleResize(),
     });
@@ -487,6 +492,10 @@ export class GameWorld {
 
   public toggleWideFov(): void {
     this.settings.toggleWideFov();
+  }
+
+  public toggleRearViewMirror(): void {
+    this.settings.toggleRearViewMirror();
   }
 
   public toggleMuteAudio(): void {

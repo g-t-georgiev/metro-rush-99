@@ -5,6 +5,8 @@ import { AgentPhysicsBody, RaycastVehicle } from '../engine/physics';
 import { RenderItem } from '../engine/renderer';
 import { TransformNode } from '../engine/scene';
 import { ChaseCameraController } from '../game/chaseCamera';
+import type { CityRoadNode } from '../game/cityBuilder';
+import type { CrosswalkSpan } from '../game/crosswalks';
 import { MissionManager } from '../game/missions';
 import { VehicleArchetypeId } from '../game/vehicles';
 
@@ -104,8 +106,22 @@ export class RemoteVehicleComponent extends Component {
  */
 export class KinematicBodyComponent extends Component {
   public static override readonly typeName = 'KinematicBodyComponent';
+  /** Pose at the start of the last fixed step, for interpolating between steps when rendering. */
+  public prevX: number;
+  public prevZ: number;
+  public prevHeadingRad: number;
   constructor(public readonly body: AgentPhysicsBody) {
     super();
+    this.prevX = body.position.x;
+    this.prevZ = body.position.z;
+    this.prevHeadingRad = body.headingRad;
+  }
+
+  /** Record the current pose as the start of this step. */
+  public capturePrev(): void {
+    this.prevX = this.body.position.x;
+    this.prevZ = this.body.position.z;
+    this.prevHeadingRad = this.body.headingRad;
   }
 }
 
@@ -230,6 +246,9 @@ export class RivalBrainComponent extends Component {
 export class PedestrianBrainComponent extends Component {
   public static override readonly typeName = 'PedestrianBrainComponent';
   public readonly position: Vec3 = vec3.create();
+  /** Position and heading at the start of the last fixed step (for render interpolation). */
+  public readonly prevPosition: Vec3 = vec3.create();
+  public prevHeadingRad = 0;
   public readonly homeA: Vec3 = vec3.create();
   public readonly homeB: Vec3 = vec3.create();
   public headingRad = 0;
@@ -239,12 +258,18 @@ export class PedestrianBrainComponent extends Component {
   public diveTimer = 0;
   public diveDuration = 0.68;
   public readonly diveVel: Vec3 = vec3.create();
+  /**
+   * Set for a pedestrian whose walk is a crosswalk (homeA/homeB are its curbs):
+   * they wait at each curb until the crossed traffic has a long enough red.
+   */
+  public crossing: { node: CityRoadNode; span: CrosswalkSpan } | null = null;
 
   constructor(homeA: Vec3, homeB: Vec3, walkSpeed: number) {
     super();
     vec3.copy(this.homeA, homeA);
     vec3.copy(this.homeB, homeB);
     vec3.copy(this.position, homeA);
+    vec3.copy(this.prevPosition, homeA);
     this.walkSpeed = walkSpeed;
   }
 }

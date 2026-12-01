@@ -51,6 +51,8 @@ export class Camera {
   public near = 0.25;
   public far = 340;
   public aspect = 16 / 9;
+  /** Swap left and right, like looking in a mirror (renderers must flip their front-face winding). */
+  public mirrored = false;
 
   public readonly viewMatrix: Mat4 = mat4.create();
   public readonly projMatrix: Mat4 = mat4.create();
@@ -60,6 +62,7 @@ export class Camera {
   public updateMatrices(): void {
     mat4.lookAt(this.viewMatrix, this.position, this.target, this.up);
     mat4.perspective(this.projMatrix, degToRad(this.fovDeg), this.aspect, this.near, this.far);
+    if (this.mirrored) this.projMatrix[0] = -this.projMatrix[0];
     mat4.multiply(this.viewProjMatrix, this.projMatrix, this.viewMatrix);
     extractFrustumPlanes(this.frustum, this.viewProjMatrix);
   }

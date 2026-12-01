@@ -15,8 +15,10 @@ import {
   StaticRampCollider,
   SurfaceType,
 } from '../engine/physics';
+import { PropGrid } from '../engine/propGrid';
 import { GPUMesh, InstancedMeshBatch, RenderItem, WebGL2Renderer } from '../engine/renderer';
 import { ProceduralTextureSet } from '../engine/textures';
+import { cityCrosswalks, Crosswalk, CROSSWALK_WIDTH_M } from './crosswalks';
 import { isSignalized, SignalAxis, SignalLight, signalLight } from './trafficRules';
 
 export interface CityBlockRect {
@@ -38,6 +40,8 @@ export interface CityRoadNode {
 
 export interface CityRoadGraph {
   nodes: CityRoadNode[];
+  /** Painted crosswalks; tests that build a bare graph may leave this out. */
+  crosswalks?: Crosswalk[];
   loopWaypoints: Array<{ x: number; z: number }>;
 }
 
@@ -57,12 +61,16 @@ export interface CityWorld {
   circuitRenderItems: RenderItem[];
   circuitActive: boolean;
   props: DynamicPropBody[];
+  /** Spatial index over `props`, rebuilt every fixed step after they move. */
+  propGrid: PropGrid;
   crateBatch: InstancedMeshBatch;
   barrelBatch: InstancedMeshBatch;
   poleBatch: InstancedMeshBatch;
   hydrantBatch: InstancedMeshBatch;
   /** Traffic signal posts and lamps at every junction (lamps change with the cycle). */
   signalBatch: InstancedMeshBatch;
+  /** Zebra stripes of every crosswalk (static). */
+  crosswalkBatch: InstancedMeshBatch;
   mapLayout: CityMapLayout;
   roadGraph: CityRoadGraph;
   drawbridgeAngleRad: number;
@@ -92,6 +100,11 @@ function makeTransform(x: number, y: number, z: number, yawRad = 0): Mat4 {
 
 /** Signal posts stand this far from a junction's centre on each axis (on the corner sidewalk). */
 const SIGNAL_CORNER_OFFSET = 11.5;
+/** Zebra stripes: 9 painted bars, 1 m wide every 2 m, across the 20 m road. */
+const ZEBRA_STRIPES_HALF = 4;
+const ZEBRA_STRIPE_PITCH_M = 2;
+const ZEBRA_STRIPE_WIDTH_M = 1;
+const ZEBRA_TINT: [number, number, number, number] = [0.9, 0.9, 0.86, 1];
 const SIGNAL_POST_TINT: [number, number, number, number] = [0.22, 0.23, 0.25, 1];
 const SIGNAL_HOUSING_TINT: [number, number, number, number] = [0.1, 0.1, 0.11, 1];
 /** Tints above 1 keep the lit lamp bright under dim lighting. */
@@ -694,6 +707,7 @@ export function createMidtownCity(
     }
   };
   populateProps();
+  const propGrid = new PropGrid(props);
 
   const crateBatch = renderer.createInstancedBatch(
     crateMesh,
@@ -793,10 +807,38 @@ export function createMidtownCity(
   };
   updateSignals(0);
 
+  // 13b. Zebra crosswalks over every paved road leg of every signalised junction.
+  const inPark = (x: number, z: number) => Math.abs(x - parkCx) < parkW * 0.5 && Math.abs(z - parkCz) < parkD * 0.5;
+  const crosswalks = cityCrosswalks(roadNodes, inPark);
+  const stripeCenters: Array<{ x: number; z: number; alongX: boolean }> = [];
+  for (const { span } of crosswalks) {
+    const alongX = span.a.z === span.b.z;
+    const cx = (span.a.x + span.b.x) * 0.5;
+    const cz = (span.a.z + span.b.z) * 0.5;
+    for (let k = -ZEBRA_STRIPES_HALF; k <= ZEBRA_STRIPES_HALF; k++) {
+      const off = k * ZEBRA_STRIPE_PITCH_M;
+      stripeCenters.push({ x: alongX ? cx + off : cx, z: alongX ? cz : cz + off, alongX });
+    }
+  }
+  const crosswalkBatch = renderer.createInstancedBatch(
+    renderer.uploadMesh(createBoxMesh(1, 1, 1, [1, 1, 1])),
+    textures.white,
+    Math.max(1, stripeCenters.length),
+  );
+  stripeCenters.forEach((st, i) => {
+    vec3.set(signalPos, st.x, 0.035, st.z);
+    if (st.alongX) vec3.set(signalScale, ZEBRA_STRIPE_WIDTH_M, 0.01, CROSSWALK_WIDTH_M);
+    else vec3.set(signalScale, CROSSWALK_WIDTH_M, 0.01, ZEBRA_STRIPE_WIDTH_M);
+    mat4.fromPositionQuatScale(tmpMat, signalPos, signalRot, signalScale);
+    renderer.setInstanceTransform(crosswalkBatch, i, tmpMat, ZEBRA_TINT);
+  });
+  renderer.uploadInstancedBatch(crosswalkBatch, stripeCenters.length);
+
   // 14. Street Routing Waypoint Graph for Traffic, Police & Rival AI
 
   const roadGraph: CityRoadGraph = {
     nodes: roadNodes,
+    crosswalks,
     loopWaypoints: [
       { x: -210, z: -120 },
       { x: -30, z: -120 },
@@ -831,11 +873,13 @@ export function createMidtownCity(
     circuitRenderItems,
     circuitActive: false,
     props,
+    propGrid,
     crateBatch,
     barrelBatch,
     poleBatch,
     hydrantBatch,
     signalBatch,
+    crosswalkBatch,
     mapLayout: {
       halfExtent,
       avenuesX,
@@ -944,7 +988,10 @@ export function createMidtownCity(
       }
     },
     updatePropInstances,
-    resetProps: populateProps,
+    resetProps: () => {
+      populateProps();
+      propGrid.rebuild();
+    },
   };
 
   return cityWorld;

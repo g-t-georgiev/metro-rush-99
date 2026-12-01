@@ -23,6 +23,7 @@ export const INITIAL_TELEMETRY: TelemetrySnapshot = {
   topSpeedKmh: 0,
   cameraMode: 'chase',
   wideFov: false,
+  rearViewMirror: true,
   retroMode: false,
   fogEnabled: true,
   headlightsMode: 'auto',
