@@ -43,6 +43,8 @@ jobs:
       - name: Build every branch
         env:
           BASE_PATH: ${{ steps.pages.outputs.base_path }}
+          # Static hosting has no /ws or /api/storage backend.
+          VITE_BACKEND: none
         run: node .github/scripts/build-branch-previews.mjs
 
       - name: Generate landing page
