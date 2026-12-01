@@ -64,6 +64,7 @@ import { EntityFactory, PEDESTRIAN_SHIRTS } from './prefabs';
 import { ChaseCameraController } from './chaseCamera';
 import { BACKEND_ENABLED } from '../config/runtime';
 import { CityMapLayout, CityWorld, createMidtownCity } from './cityBuilder';
+import { riverRespawn } from './river';
 import {
   DifficultyTier,
   MissionDefinition,
@@ -77,6 +78,7 @@ import {
   VehicleArchetypeId,
 } from './vehicles';
 
+const SPLASH_TINT: [number, number, number, number] = [0.78, 0.9, 1.0, 0.85];
 export type { MinimapAgentMarker, MinimapPeerPose, TelemetrySnapshot } from './telemetry';
 
 /**
@@ -627,6 +629,24 @@ export class GameWorld {
     this.camera.aspect = width / Math.max(height, 1);
   }
 
+  /** Put the car back on the nearest bank road. Damage stays: the river is no repair shop. */
+  private splashIntoRiver(): void {
+    const v = this.vehicle;
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2;
+      const { x, z } = v.position;
+      this.particles.spawn(x, 0.3, z, Math.cos(a) * 4, 6 + (i % 4), Math.sin(a) * 4, 0.5, 0.5, 0.5, SPLASH_TINT, 0.9, -14);
+    }
+    this.audio.playImpact(0.6);
+    const pose = riverRespawn(this.city.river, v.position.x, v.position.z);
+    const health = v.health;
+    const deform: typeof v.deformLevels = [...v.deformLevels];
+    v.reset(pose.x, 0.85, pose.z, pose.yawRad);
+    v.health = health;
+    v.deformLevels = deform;
+    this.chaseCam.snapToVehicle(this.camera, v);
+  }
+
   public resetVehicle(): void {
     const m = this.missions.getCurrentMission();
     this.vehicle.reset(m.spawn.x, m.spawn.y, m.spawn.z, m.spawn.yawRad);
@@ -709,6 +729,11 @@ export class GameWorld {
     this.impactSoundCooldown = Math.max(0, this.impactSoundCooldown - dt);
 
     this.ecs.stepFixed(dt, this.elapsedTime);
+
+    // In the river (fell short of a drawbridge jump): splash and go back to the bank road.
+    if (this.vehicle.currentSurface === 'water' && this.vehicle.groundedCount > 0) {
+      this.splashIntoRiver();
+    }
 
     const speedMs = Math.abs(this.vehicle.forwardSpeedMs);
     const speedKmh = Math.round(speedMs * 3.6);

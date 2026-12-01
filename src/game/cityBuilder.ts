@@ -1,4 +1,4 @@
-import { mat4, Mat4, quat, vec3 } from '../engine/math';
+import { mat4, Mat4, quat, vec3, Vec3 } from '../engine/math';
 import {
   createBoxMesh,
   createCylinderMesh,
@@ -19,6 +19,15 @@ import { PropGrid } from '../engine/propGrid';
 import { GPUMesh, InstancedMeshBatch, RenderItem, WebGL2Renderer } from '../engine/renderer';
 import { ProceduralTextureSet } from '../engine/textures';
 import { cityCrosswalks, Crosswalk, CROSSWALK_WIDTH_M } from './crosswalks';
+import {
+  createDrawbridgeWalls,
+  DrawbridgeColliders,
+  drawbridgeAngleRad,
+  drawbridgeOpenRatio,
+  isDrawbridgeBlocking,
+  poseDrawbridgeColliders,
+} from './drawbridge';
+import { quayWalls, RiverLayout } from './river';
 import { isSignalized, SignalAxis, SignalLight, signalLight } from './trafficRules';
 
 export interface CityBlockRect {
@@ -74,6 +83,10 @@ export interface CityWorld {
   mapLayout: CityMapLayout;
   roadGraph: CityRoadGraph;
   drawbridgeAngleRad: number;
+  /** Where the drawbridge is: its leaves are hinged at x ± halfSpan on the street at z. */
+  drawbridge: { x: number; z: number; halfSpan: number; width: number };
+  /** The harbour river: walled banks and where to put back a car that ends up in it. */
+  river: RiverLayout;
   drawbridgeOpenRatio: number;
   trainPose: { x: number; z: number; yawRad: number };
   getSurfaceAt: (x: number, z: number) => SurfaceType;
@@ -100,6 +113,8 @@ function makeTransform(x: number, y: number, z: number, yawRad = 0): Mat4 {
 
 /** Signal posts stand this far from a junction's centre on each axis (on the corner sidewalk). */
 const SIGNAL_CORNER_OFFSET = 11.5;
+const LEAF_AXIS: Readonly<Vec3> = { x: 0, y: 0, z: 1 };
+const LEAF_SCALE: Readonly<Vec3> = { x: 1, y: 1, z: 1 };
 /** Zebra stripes: 9 painted bars, 1 m wide every 2 m, across the 20 m road. */
 const ZEBRA_STRIPES_HALF = 4;
 const ZEBRA_STRIPE_PITCH_M = 2;
@@ -490,10 +505,20 @@ export function createMidtownCity(
     boundingScale: 1.4,
   };
   staticRenderItems.push(westLeafItem, eastLeafItem);
+  const leafQ = quat.identity();
+  const leafPos = vec3.create();
 
-  const westLeafCol = createRampCollider(riverX - 13, 0.25, 60, leafWidth, 0.25, leafLength, -Math.PI * 0.5);
-  const eastLeafCol = createRampCollider(riverX + 13, 0.25, 60, leafWidth, 0.25, leafLength, Math.PI * 0.5);
-  baseStaticColliders.push(westLeafCol, eastLeafCol);
+  const drawbridgeCols: DrawbridgeColliders = {
+    westRamp: createRampCollider(riverX - 13, 0.25, 60, leafWidth, 0.25, leafLength, -Math.PI * 0.5),
+    eastRamp: createRampCollider(riverX + 13, 0.25, 60, leafWidth, 0.25, leafLength, Math.PI * 0.5),
+    ...createDrawbridgeWalls(riverX, leafLength, 60, leafWidth),
+  };
+  baseStaticColliders.push(
+    drawbridgeCols.westRamp,
+    drawbridgeCols.eastRamp,
+    drawbridgeCols.westWall,
+    drawbridgeCols.eastWall,
+  );
 
   mapBlocks.push({
     x: riverX,
@@ -504,6 +529,35 @@ export function createMidtownCity(
     kind: 'bridge',
     color: '#f59e0b',
   });
+
+  // Quay walls along both banks, open only at the two bridges (river.ts).
+  const river: RiverLayout = {
+    x: riverX,
+    width: riverW,
+    crossings: [
+      { z0: -130, z1: -110 },
+      { z0: 60 - leafWidth * 0.5, z1: 60 + leafWidth * 0.5 },
+    ],
+    halfLength: halfExtent,
+    westRoadX: Math.max(...avenuesX.filter((ax) => ax < riverX)),
+    eastRoadX: Math.min(...avenuesX.filter((ax) => ax > riverX)),
+  };
+  for (const wall of quayWalls(river)) {
+    const w = wall.max.x - wall.min.x;
+    const h = wall.max.y - wall.min.y;
+    const d = wall.max.z - wall.min.z;
+    const cx = (wall.min.x + wall.max.x) * 0.5;
+    const cz = (wall.min.z + wall.max.z) * 0.5;
+    staticRenderItems.push({
+      mesh: renderer.uploadMesh(createBoxMesh(w, h, d, [1, 1, 1], Math.max(1, Math.round(d / 8)))),
+      texture: textures.concreteWall,
+      worldMatrix: makeTransform(cx, h * 0.5, cz),
+      tint: [0.82, 0.84, 0.86, 1],
+      boundingCenter: { x: cx, y: h * 0.5, z: cz },
+      boundingScale: 1.2,
+    });
+    baseStaticColliders.push(wall);
+  }
 
   // 10. Elevated 'L' Transit Steel Viaduct Loop & Animated 3-Car 'L' Train
   const elMinX = -134;
@@ -889,13 +943,16 @@ export function createMidtownCity(
     },
     roadGraph,
     drawbridgeAngleRad: 0,
+    drawbridge: { x: riverX, z: 60, halfSpan: leafLength, width: leafWidth },
+    river,
     drawbridgeOpenRatio: 0,
     trainPose: { x: elMinX, z: elMinZ, yawRad: -Math.PI * 0.5 },
     getSurfaceAt(x: number, z: number): SurfaceType {
       // Check river first (excluding bridges)
       if (x >= riverX - riverW * 0.5 && x <= riverX + riverW * 0.5) {
         const onFixedBridge = z >= -130 && z <= -110;
-        const onDrawbridge = z >= 50 && z <= 70 && cityWorld.drawbridgeOpenRatio < 0.35;
+        // While the leaves are still ramps the crossing is deck; once they stand up it is open water.
+        const onDrawbridge = z >= 50 && z <= 70 && !isDrawbridgeBlocking(cityWorld.drawbridgeOpenRatio);
         if (onFixedBridge || onDrawbridge) {
           return 'asphalt';
         }
@@ -931,44 +988,31 @@ export function createMidtownCity(
     },
     updateDynamicWorld(elapsedTime: number): void {
       updateSignals(elapsedTime);
-      // 1. 24-second Waterfront Drawbridge Cycle
-      const cycle = (elapsedTime % 24) / 24;
-      let openRatio = 0;
-      if (cycle > 0.42 && cycle < 0.56) {
-        openRatio = (cycle - 0.42) / 0.14;
-      } else if (cycle >= 0.56 && cycle <= 0.86) {
-        openRatio = 1;
-      } else if (cycle > 0.86) {
-        openRatio = 1 - (cycle - 0.86) / 0.14;
-      }
-      const angle = openRatio * 0.34;
+      // 1. Waterfront drawbridge cycle (drawbridge.ts): low leaves are ramps, raised ones a wall.
+      const openRatio = drawbridgeOpenRatio(elapsedTime);
+      const angle = drawbridgeAngleRad(openRatio);
       cityWorld.drawbridgeAngleRad = angle;
       cityWorld.drawbridgeOpenRatio = openRatio;
+      poseDrawbridgeColliders(drawbridgeCols, openRatio, riverX, leafLength);
 
       const halfLeaf = leafLength * 0.5;
       const cosA = Math.cos(angle);
       const sinA = Math.sin(angle);
-      const liftHeight = leafLength * sinA;
 
       const wHingeX = riverX - leafLength;
       const wCx = wHingeX + halfLeaf * cosA;
       const wCy = 0.25 + halfLeaf * sinA;
-      const wq = quat.identity();
-      quat.fromAxisAngle(wq, { x: 0, y: 0, z: 1 }, angle);
-      mat4.fromPositionQuatScale(westLeafItem.worldMatrix, { x: wCx, y: wCy, z: 60 }, wq, { x: 1, y: 1, z: 1 });
-      westLeafCol.center.x = wCx;
-      westLeafCol.height = Math.max(0.25, liftHeight + 0.25);
-      westLeafCol.length = leafLength * cosA;
+      quat.fromAxisAngle(leafQ, LEAF_AXIS, angle);
+      vec3.set(leafPos, wCx, wCy, 60);
+      mat4.fromPositionQuatScale(westLeafItem.worldMatrix, leafPos, leafQ, LEAF_SCALE);
+      vec3.set(westLeafItem.boundingCenter, wCx, wCy, 60);
 
       const eHingeX = riverX + leafLength;
       const eCx = eHingeX - halfLeaf * cosA;
-      const eCy = 0.25 + halfLeaf * sinA;
-      const eq = quat.identity();
-      quat.fromAxisAngle(eq, { x: 0, y: 0, z: 1 }, -angle);
-      mat4.fromPositionQuatScale(eastLeafItem.worldMatrix, { x: eCx, y: eCy, z: 60 }, eq, { x: 1, y: 1, z: 1 });
-      eastLeafCol.center.x = eCx;
-      eastLeafCol.height = Math.max(0.25, liftHeight + 0.25);
-      eastLeafCol.length = leafLength * cosA;
+      quat.fromAxisAngle(leafQ, LEAF_AXIS, -angle);
+      vec3.set(leafPos, eCx, wCy, 60);
+      mat4.fromPositionQuatScale(eastLeafItem.worldMatrix, leafPos, leafQ, LEAF_SCALE);
+      vec3.set(eastLeafItem.boundingCenter, eCx, wCy, 60);
 
       // 2. Elevated 'L' 3-Car Train Animation
       const trainDist = elapsedTime * 22;
