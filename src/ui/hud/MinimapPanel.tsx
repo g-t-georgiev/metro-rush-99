@@ -20,7 +20,7 @@ export function MinimapPanel() {
           <button
             type="button"
             onClick={() => setVisible(false)}
-            className="absolute top-1.5 right-1.5 opacity-80 sm:opacity-0 sm:group-hover:opacity-100 bg-slate-950/80 p-0.5 text-slate-300 hover:text-white cursor-pointer"
+            className="absolute top-0 right-0 rounded-full opacity-80 sm:opacity-0 sm:group-hover:opacity-100 bg-slate-950/80 p-0.5 text-slate-300 hover:text-white cursor-pointer"
             aria-label="Minimize map"
             title="Toggle Minimap (Tab)"
           >
@@ -52,6 +52,7 @@ function LiveMinimap({ layout }: { layout: CityMapLayout | null }) {
     playerX: s.playerX,
     playerZ: s.playerZ,
     playerHeadingRad: s.playerHeadingRad,
+    speedKmh: s.speedKmh,
     drawbridgeOpenRatio: s.drawbridgeOpenRatio,
     mission: s.mission,
     remotePeers: s.remotePeers,
@@ -63,6 +64,7 @@ function LiveMinimap({ layout }: { layout: CityMapLayout | null }) {
       playerX={t.playerX}
       playerZ={t.playerZ}
       playerHeadingRad={t.playerHeadingRad}
+      speedKmh={t.speedKmh}
       drawbridgeOpenRatio={t.drawbridgeOpenRatio}
       mission={t.mission}
       remotePeers={t.remotePeers}
