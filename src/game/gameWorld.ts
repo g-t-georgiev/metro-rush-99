@@ -150,6 +150,7 @@ export class GameWorld {
 
     this.renderer = new WebGL2Renderer(canvas);
     this.textures = createProceduralTextures(this.renderer.gl);
+    this.renderer.adoptTextures(Object.values(this.textures));
 
     this.audio = new AudioEngine();
     this.particles = new ParticleSystem(this.renderer, this.textures.white, 260);
