@@ -13,14 +13,15 @@ import {
   TrafficAISystem,
 } from '../ecs/aiSystems';
 import {
+  ActiveComponent,
   CameraRigComponent,
+  KinematicBodyComponent,
   MissionBeaconComponent,
-  PedestrianAgentComponent,
   PlayerVehicleComponent,
-  PoliceAgentComponent,
+  PoliceBrainComponent,
   RemoteVehicleComponent,
-  RivalAgentComponent,
-  TrafficAgentComponent,
+  RivalBrainComponent,
+  TrafficBrainComponent,
   TransformComponent,
   VehicleInputComponent,
 } from '../ecs/components';
@@ -44,7 +45,6 @@ import {
   createShadowBlobMesh,
   createVehicleMeshByArchetype,
   createWheelMesh,
-  RGB,
 } from '../engine/mesh';
 import { ParticleSystem, WeatherMode } from '../engine/particles';
 import { RaycastVehicle, SurfaceType, TransmissionMode, VehicleStateSnapshot } from '../engine/physics';
@@ -54,6 +54,7 @@ import { createProceduralTextures, ProceduralTextureSet } from '../engine/textur
 import { FixedTimestepLoop } from '../engine/time';
 import type { GameEvents } from './events/gameEvents';
 import { RealtimeClient } from '../network/RealtimeClient';
+import { EntityFactory, PEDESTRIAN_SHIRTS } from './prefabs';
 import { CameraMode, ChaseCameraController } from './chaseCamera';
 import { BACKEND_ENABLED } from '../config/runtime';
 import { CityMapLayout, CityWorld, createMidtownCity } from './cityBuilder';
@@ -399,10 +400,12 @@ export class GameWorld {
       .addComponent(playerEntity, CameraRigComponent, new CameraRigComponent(this.chaseCam));
 
     // Spawn AI Traffic, Police, Rivals, Pedestrians
-    this.spawnTrafficAgents();
-    this.spawnPoliceAgents();
-    this.spawnRivalRacers();
-    this.spawnPedestrians();
+    new EntityFactory(this.ecs, {
+      bodyMeshes: this.bodyMeshes,
+      shadowMesh: this.shadowMesh,
+      pedestrianMeshes: PEDESTRIAN_SHIRTS.map((c) => this.renderer.uploadMesh(createPedestrianMesh(c))),
+      whiteTexture: this.textures.white,
+    }).spawnAll(this.city.roadGraph);
 
     // Register ECS Fixed & Render Systems
     this.trafficSystem = new TrafficAISystem();
@@ -448,246 +451,31 @@ export class GameWorld {
     this.loop = new FixedTimestepLoop(this.fixedUpdate, this.render);
   }
 
-  private spawnTrafficAgents(): void {
-    const nodes = this.city.roadGraph.nodes;
-    if (nodes.length === 0) return;
-
-    const trafficPool: Array<{ id: VehicleArchetypeId; tint: RGB; mass: number; speed: number }> = [
-      { id: 'buggy98', tint: [0.32, 0.72, 0.92], mass: 1100, speed: 15 },
-      { id: 'kestrel_gt', tint: [0.85, 0.86, 0.88], mass: 1450, speed: 17 },
-      { id: 'buggy98', tint: [0.92, 0.45, 0.25], mass: 1100, speed: 14 },
-      { id: 'metro_bus', tint: [0.22, 0.65, 0.48], mass: 7800, speed: 12 },
-      { id: 'hauler_c120', tint: [0.68, 0.25, 0.3], mass: 9200, speed: 13 },
-    ];
-
-    for (let i = 0; i < 18; i++) {
-      const node = nodes[(i * 2 + 1) % nodes.length];
-      const nextId = node.neighbors[0] ?? 0;
-      const pick = trafficPool[i % trafficPool.length];
-      const mesh = this.bodyMeshes.get(pick.id)!;
-      const spec = getVehicleArchetype(pick.id);
-
-      const eid = this.ecs.createEntity();
-      const renderItem: RenderItem = {
-        mesh,
-        texture: this.textures.white,
-        worldMatrix: mat4.create(),
-        tint: [pick.tint[0], pick.tint[1], pick.tint[2], 1],
-        boundingCenter: vec3.create(node.x, spec.halfHeight, node.z),
-        boundingScale: 2.8,
-        reflectStrength: 0.25,
-      };
-      const shadowItem: RenderItem = {
-        mesh: this.shadowMesh,
-        texture: this.textures.white,
-        worldMatrix: mat4.create(),
-        tint: [0.25, 0.25, 0.3, 0.5],
-        boundingCenter: vec3.create(node.x, 0.05, node.z),
-        boundingScale: 3.0,
-      };
-
-      this.ecs.addComponent(
-        eid,
-        TrafficAgentComponent,
-        new TrafficAgentComponent(
-          pick.id,
-          {
-            position: vec3.create(node.x + 4.2, spec.halfHeight + 0.1, node.z + 4.2),
-            velocity: vec3.create(),
-            mass: pick.mass,
-            radius: Math.max(1.4, (spec.halfLength + spec.halfWidth) * 0.52),
-            stunTimer: 0,
-            headingRad: 0,
-          },
-          renderItem,
-          shadowItem,
-          node.id,
-          nextId,
-          pick.speed,
-        ),
-      );
-    }
-  }
-
-  private spawnPoliceAgents(): void {
-    const nodes = this.city.roadGraph.nodes;
-    if (nodes.length === 0) return;
-
-    const copMesh = this.bodyMeshes.get('interceptor_gt')!;
-    const spec = getVehicleArchetype('interceptor_gt');
-
-    for (let i = 0; i < 4; i++) {
-      const node = nodes[(i * 7 + 3) % nodes.length];
-      const nextId = node.neighbors[0] ?? 0;
-      const eid = this.ecs.createEntity();
-
-      const renderItem: RenderItem = {
-        mesh: copMesh,
-        texture: this.textures.white,
-        worldMatrix: mat4.create(),
-        tint: [1, 1, 1, 1],
-        boundingCenter: vec3.create(node.x, 0.7, node.z),
-        boundingScale: 2.8,
-        reflectStrength: 0.35,
-      };
-      const shadowItem: RenderItem = {
-        mesh: this.shadowMesh,
-        texture: this.textures.white,
-        worldMatrix: mat4.create(),
-        tint: [0.25, 0.25, 0.3, 0.55],
-        boundingCenter: vec3.create(node.x, 0.05, node.z),
-        boundingScale: 3.0,
-      };
-
-      this.ecs.addComponent(
-        eid,
-        PoliceAgentComponent,
-        new PoliceAgentComponent(
-          {
-            position: vec3.create(node.x - 4, 0.72, node.z - 4),
-            velocity: vec3.create(),
-            mass: spec.mass,
-            radius: 1.75,
-            stunTimer: 0,
-            headingRad: 0,
-          },
-          renderItem,
-          shadowItem,
-          node.id,
-          nextId,
-        ),
-      );
-    }
-  }
-
-  private spawnRivalRacers(): void {
-    const rivalDefs: Array<{ name: string; arch: VehicleArchetypeId; tint: [number, number, number, number]; speed: number }> = [
-      { name: 'Viper Blue', arch: 'apex_roadster', tint: [0.2, 0.75, 1.0, 1], speed: 41 },
-      { name: 'Solaris Gold', arch: 'kestrel_gt', tint: [1.0, 0.78, 0.16, 1], speed: 39 },
-      { name: 'Volt Green', arch: 'buggy98', tint: [0.25, 0.92, 0.45, 1], speed: 37 },
-    ];
-
-    for (let i = 0; i < rivalDefs.length; i++) {
-      const def = rivalDefs[i];
-      const spec = getVehicleArchetype(def.arch);
-      const eid = this.ecs.createEntity();
-      const renderItem: RenderItem = {
-        mesh: this.bodyMeshes.get(def.arch)!,
-        texture: this.textures.white,
-        worldMatrix: mat4.create(),
-        tint: def.tint,
-        boundingCenter: vec3.create(),
-        boundingScale: 2.8,
-        reflectStrength: 0.4,
-      };
-      const shadowItem: RenderItem = {
-        mesh: this.shadowMesh,
-        texture: this.textures.white,
-        worldMatrix: mat4.create(),
-        tint: [0.25, 0.25, 0.3, 0.55],
-        boundingCenter: vec3.create(),
-        boundingScale: 3.0,
-      };
-      this.ecs.addComponent(
-        eid,
-        RivalAgentComponent,
-        new RivalAgentComponent(
-          def.name,
-          {
-            position: vec3.create(-30, 0.65, 60),
-            velocity: vec3.create(),
-            mass: spec.mass,
-            radius: 1.7,
-            stunTimer: 0,
-            headingRad: 0,
-          },
-          renderItem,
-          shadowItem,
-          def.speed,
-        ),
-      );
-    }
-  }
-
-  private spawnPedestrians(): void {
-    const shirtColors: RGB[] = [
-      [0.24, 0.58, 0.94],
-      [0.95, 0.42, 0.22],
-      [0.28, 0.78, 0.44],
-      [0.94, 0.78, 0.22],
-    ];
-    const pedMeshes = shirtColors.map((c) => this.renderer.uploadMesh(createPedestrianMesh(c)));
-
-    const routes: Array<[number, number, number, number]> = [
-      // Downtown sidewalks
-      [-140, -140, -140, -100],
-      [-100, -140, -60, -140],
-      [-50, -100, -50, -50],
-      [-50, 40, -50, 80],
-      [-190, -100, -190, -50],
-      [-140, 40, -100, 40],
-      // Central Park paths
-      [12, 20, 102, 20],
-      [12, 100, 102, 100],
-      [25, 15, 25, 105],
-      [92, 15, 92, 105],
-      [42, 42, 74, 78],
-      // Civic Plaza & Harbor walkways
-      [-145, 130, -95, 130],
-      [-145, 175, -95, 175],
-      [238, 25, 238, 95],
-      [238, -100, 238, -50],
-    ];
-
-    for (let i = 0; i < 26; i++) {
-      const r = routes[i % routes.length];
-      const offset = (i >= routes.length ? 3.5 : 0);
-      const eid = this.ecs.createEntity();
-      const renderItem: RenderItem = {
-        mesh: pedMeshes[i % pedMeshes.length],
-        texture: this.textures.white,
-        worldMatrix: mat4.create(),
-        tint: [1, 1, 1, 1],
-        boundingCenter: vec3.create(r[0], 0.8, r[1]),
-        boundingScale: 1.5,
-      };
-      this.ecs.addComponent(
-        eid,
-        PedestrianAgentComponent,
-        new PedestrianAgentComponent(
-          renderItem,
-          { x: r[0] + offset, y: 0, z: r[1] + offset },
-          { x: r[2] + offset, y: 0, z: r[3] + offset },
-          1.4 + (i % 4) * 0.25,
-        ),
-      );
-    }
-  }
-
   private resetRivalsForMission(): void {
     const m = this.missions.getCurrentMission();
-    const rivals = this.ecs.query(RivalAgentComponent);
+    const rivals = this.ecs.query(RivalBrainComponent, KinematicBodyComponent);
     const fwdX = -Math.sin(m.spawn.yawRad);
     const fwdZ = -Math.cos(m.spawn.yawRad);
     const rightX = Math.cos(m.spawn.yawRad);
     const rightZ = -Math.sin(m.spawn.yawRad);
 
     for (let i = 0; i < rivals.length; i++) {
-      const r = this.ecs.requireComponent(rivals[i], RivalAgentComponent);
+      const r = this.ecs.requireComponent(rivals[i], RivalBrainComponent);
+      const body = this.ecs.requireComponent(rivals[i], KinematicBodyComponent).body;
       r.checkpointIndex = 0;
       r.lap = 1;
       r.finished = false;
-      r.physics.stunTimer = 0;
-      vec3.set(r.physics.velocity, 0, 0, 0);
+      body.stunTimer = 0;
+      vec3.set(body.velocity, 0, 0, 0);
       const side = (i % 2 === 0 ? -1 : 1) * 3.8;
       const back = (Math.floor(i / 2) + 1) * 6.5;
       vec3.set(
-        r.physics.position,
+        body.position,
         m.spawn.x + rightX * side - fwdX * back,
         0.65,
         m.spawn.z + rightZ * side - fwdZ * back,
       );
-      r.physics.headingRad = m.spawn.yawRad;
+      body.headingRad = m.spawn.yawRad;
     }
   }
 
@@ -856,11 +644,12 @@ export class GameWorld {
   }
 
   public captureSessionState(): GameSessionState {
-    const rivals = this.ecs.query(RivalAgentComponent).map((id) => {
-      const r = this.ecs.requireComponent(id, RivalAgentComponent);
+    const rivals = this.ecs.query(RivalBrainComponent, KinematicBodyComponent).map((id) => {
+      const r = this.ecs.requireComponent(id, RivalBrainComponent);
+      const body = this.ecs.requireComponent(id, KinematicBodyComponent).body;
       return {
-        position: vec3.clone(r.physics.position),
-        headingRad: r.physics.headingRad,
+        position: vec3.clone(body.position),
+        headingRad: body.headingRad,
         checkpointIndex: r.checkpointIndex,
         lap: r.lap,
         finished: r.finished,
@@ -905,12 +694,13 @@ export class GameWorld {
     this.city.setCircuitMode(this.missions.getCurrentMission().kind === 'circuit');
     this.vehicle.restore(state.vehicle);
 
-    const rivals = this.ecs.query(RivalAgentComponent);
+    const rivals = this.ecs.query(RivalBrainComponent, KinematicBodyComponent);
     for (let i = 0; i < rivals.length && i < state.rivals.length; i++) {
-      const r = this.ecs.requireComponent(rivals[i], RivalAgentComponent);
+      const r = this.ecs.requireComponent(rivals[i], RivalBrainComponent);
+      const body = this.ecs.requireComponent(rivals[i], KinematicBodyComponent).body;
       const saved = state.rivals[i];
-      vec3.copy(r.physics.position, saved.position);
-      r.physics.headingRad = saved.headingRad;
+      vec3.copy(body.position, saved.position);
+      body.headingRad = saved.headingRad;
       r.checkpointIndex = saved.checkpointIndex;
       r.lap = saved.lap;
       r.finished = saved.finished;
@@ -1199,30 +989,18 @@ export class GameWorld {
     const aiMarkers: MinimapAgentMarker[] = [
       { x: this.city.trainPose.x, z: this.city.trainPose.z, kind: 'train' },
     ];
-    const traffic = this.ecs.query(TrafficAgentComponent);
-    for (let i = 0; i < traffic.length; i++) {
-      const t = this.ecs.requireComponent(traffic[i], TrafficAgentComponent);
-      if (t.active) {
-        aiMarkers.push({ x: t.physics.position.x, z: t.physics.position.z, kind: 'traffic' });
-      }
-    }
-    const cops = this.ecs.query(PoliceAgentComponent);
-    for (let i = 0; i < cops.length; i++) {
-      const p = this.ecs.requireComponent(cops[i], PoliceAgentComponent);
-      if (p.active) {
-        aiMarkers.push({
-          x: p.physics.position.x,
-          z: p.physics.position.z,
-          kind: 'police',
-          chasing: p.chasing,
-        });
-      }
-    }
-    const rivals = this.ecs.query(RivalAgentComponent);
-    for (let i = 0; i < rivals.length; i++) {
-      const r = this.ecs.requireComponent(rivals[i], RivalAgentComponent);
-      if (r.active) {
-        aiMarkers.push({ x: r.physics.position.x, z: r.physics.position.z, kind: 'rival' });
+    const agents = this.ecs.query(KinematicBodyComponent, ActiveComponent);
+    for (let i = 0; i < agents.length; i++) {
+      const id = agents[i];
+      if (!this.ecs.requireComponent(id, ActiveComponent).active) continue;
+      const { position } = this.ecs.requireComponent(id, KinematicBodyComponent).body;
+      const cop = this.ecs.getComponent(id, PoliceBrainComponent);
+      if (cop) {
+        aiMarkers.push({ x: position.x, z: position.z, kind: 'police', chasing: cop.chasing });
+      } else if (this.ecs.hasComponent(id, RivalBrainComponent)) {
+        aiMarkers.push({ x: position.x, z: position.z, kind: 'rival' });
+      } else if (this.ecs.hasComponent(id, TrafficBrainComponent)) {
+        aiMarkers.push({ x: position.x, z: position.z, kind: 'traffic' });
       }
     }
 

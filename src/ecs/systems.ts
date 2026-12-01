@@ -7,14 +7,13 @@ import { GPUMesh, RenderItem, WebGL2Renderer } from '../engine/renderer';
 import { Camera, TransformNode } from '../engine/scene';
 import { RealtimeClient } from '../network/RealtimeClient';
 import {
+  ActiveComponent,
   CameraRigComponent,
   MissionBeaconComponent,
-  PedestrianAgentComponent,
   PlayerVehicleComponent,
-  PoliceAgentComponent,
   RemoteVehicleComponent,
-  RivalAgentComponent,
-  TrafficAgentComponent,
+  RenderableComponent,
+  ShadowCasterComponent,
   TransformComponent,
   VehicleInputComponent,
 } from './components';
@@ -422,35 +421,14 @@ export class WebGLRenderSystem extends System {
       }
     }
 
-    // Traffic, Police, Rivals, Pedestrians
-    const traffic = world.query(TrafficAgentComponent);
-    for (let i = 0; i < traffic.length; i++) {
-      const t = world.requireComponent(traffic[i], TrafficAgentComponent);
-      if (t.active) {
-        items.push(t.renderItem, t.shadowItem);
-      }
-    }
-
-    const police = world.query(PoliceAgentComponent);
-    for (let i = 0; i < police.length; i++) {
-      const p = world.requireComponent(police[i], PoliceAgentComponent);
-      if (p.active) {
-        items.push(p.renderItem, p.shadowItem);
-      }
-    }
-
-    const rivals = world.query(RivalAgentComponent);
-    for (let i = 0; i < rivals.length; i++) {
-      const r = world.requireComponent(rivals[i], RivalAgentComponent);
-      if (r.active) {
-        items.push(r.renderItem, r.shadowItem);
-      }
-    }
-
-    const peds = world.query(PedestrianAgentComponent);
-    for (let i = 0; i < peds.length; i++) {
-      const ped = world.requireComponent(peds[i], PedestrianAgentComponent);
-      items.push(ped.renderItem);
+    // AI agents: every renderable entity that isn't switched off by a density slider.
+    const renderables = world.query(RenderableComponent);
+    for (let i = 0; i < renderables.length; i++) {
+      const id = renderables[i];
+      if (world.getComponent(id, ActiveComponent)?.active === false) continue;
+      items.push(...world.requireComponent(id, RenderableComponent).items);
+      const shadow = world.getComponent(id, ShadowCasterComponent);
+      if (shadow) items.push(shadow.item);
     }
 
     const players = world.query(PlayerVehicleComponent, TransformComponent);
