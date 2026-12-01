@@ -417,7 +417,7 @@ export class WebGLRenderSystem extends System {
       if (city.circuitActive) {
         items.push(...city.circuitRenderItems);
       }
-      batches.push(city.crateBatch, city.barrelBatch, city.poleBatch, city.hydrantBatch);
+      batches.push(city.crateBatch, city.barrelBatch, city.poleBatch, city.hydrantBatch, city.signalBatch);
     }
 
     const beacons = world.query(MissionBeaconComponent);

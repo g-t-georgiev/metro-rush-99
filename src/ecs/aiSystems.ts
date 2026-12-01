@@ -3,6 +3,13 @@ import { clamp, lerp, mat4, quat, vec3 } from '../engine/math';
 import { DifficultyTier } from '../game/missions';
 import { planRoadRoute } from '../game/roadRoute';
 import {
+  followSpeedLimit,
+  signalLight,
+  signalSpeedLimit,
+  TrafficObstacle,
+  travelAxis,
+} from '../game/trafficRules';
+import {
   ActiveComponent,
   KinematicBodyComponent,
   PedestrianBrainComponent,
@@ -30,6 +37,9 @@ const RIVAL_REPLAN_DISTANCE = 70;
 export class TrafficAISystem extends System {
   public readonly name = 'TrafficAISystem';
   public density = 0.75; // 0..1 fraction of spawned traffic active
+  /** Reused per step: every active AI vehicle, for car-following. */
+  private readonly obstacles: TrafficObstacle[] = [];
+  private readonly obstacleOf = new Map<number, TrafficObstacle>();
 
   public update(world: ECSWorld, ctx: SystemContext): void {
     const cityRes = world.getResource(CityResource);
@@ -49,12 +59,14 @@ export class TrafficAISystem extends System {
       ActiveComponent,
     );
     const activeQuota = Math.round(agents.length * clamp(this.density, 0, 1));
+    for (let i = 0; i < agents.length; i++) {
+      world.requireComponent(agents[i], ActiveComponent).active = i < activeQuota;
+    }
+    this.collectObstacles(world);
 
     for (let i = 0; i < agents.length; i++) {
       const id = agents[i];
-      const state = world.requireComponent(id, ActiveComponent);
-      state.active = i < activeQuota;
-      if (!state.active) continue;
+      if (!world.requireComponent(id, ActiveComponent).active) continue;
 
       const brain = world.requireComponent(id, TrafficBrainComponent);
       const route = world.requireComponent(id, RouteFollowerComponent);
@@ -84,8 +96,19 @@ export class TrafficAISystem extends System {
         route.targetNodeId = nextId;
       }
 
+      // Red lights at the junction ahead, then the cars in front.
+      const segNode = nodes[route.targetNodeId];
+      const sx = segNode.x - nodes[route.currentNodeId].x;
+      const sz = segNode.z - nodes[route.currentNodeId].z;
+      const sLen = Math.hypot(sx, sz) || 1;
+      const distToCentre = ((segNode.x - body.position.x) * sx + (segNode.z - body.position.z) * sz) / sLen;
+      const light = signalLight(segNode, travelAxis(sx, sz), ctx.elapsedTime);
+      let desiredSpeed = Math.min(
+        signalSpeedLimit(light, distToCentre, brain.cruiseSpeed),
+        followSpeedLimit(this.obstacleOf.get(id)!, this.obstacles, brain.cruiseSpeed),
+      );
+
       // Yield if the player is directly in front
-      let desiredSpeed = brain.cruiseSpeed;
       const pdx = player.position.x - body.position.x;
       const pdz = player.position.z - body.position.z;
       const pDist = Math.hypot(pdx, pdz);
@@ -94,11 +117,27 @@ export class TrafficAISystem extends System {
         const fz = -Math.cos(body.headingRad);
         const dot = (pdx / (pDist || 1)) * fx + (pdz / (pDist || 1)) * fz;
         if (dot > 0.65) {
-          desiredSpeed = pDist < 7 ? 0 : brain.cruiseSpeed * 0.35;
+          desiredSpeed = Math.min(desiredSpeed, pDist < 7 ? 0 : brain.cruiseSpeed * 0.35);
         }
       }
 
       steer.seek(laneTgtX, laneTgtZ, desiredSpeed, 2.8);
+    }
+  }
+
+  /** Snapshot every active AI vehicle (traffic, police, rivals) as a car-following obstacle. */
+  private collectObstacles(world: ECSWorld): void {
+    this.obstacles.length = 0;
+    this.obstacleOf.clear();
+    const vehicles = world.query(KinematicBodyComponent, SteeringComponent, ActiveComponent);
+    for (let i = 0; i < vehicles.length; i++) {
+      const id = vehicles[i];
+      if (!world.requireComponent(id, ActiveComponent).active) continue;
+      if (world.hasComponent(id, PedestrianBrainComponent)) continue;
+      const { body } = world.requireComponent(id, KinematicBodyComponent);
+      const o = { x: body.position.x, z: body.position.z, headingRad: body.headingRad };
+      this.obstacles.push(o);
+      this.obstacleOf.set(id, o);
     }
   }
 }

@@ -17,6 +17,7 @@ import {
 } from '../engine/physics';
 import { GPUMesh, InstancedMeshBatch, RenderItem, WebGL2Renderer } from '../engine/renderer';
 import { ProceduralTextureSet } from '../engine/textures';
+import { isSignalized, SignalAxis, SignalLight, signalLight } from './trafficRules';
 
 export interface CityBlockRect {
   x: number;
@@ -60,6 +61,8 @@ export interface CityWorld {
   barrelBatch: InstancedMeshBatch;
   poleBatch: InstancedMeshBatch;
   hydrantBatch: InstancedMeshBatch;
+  /** Traffic signal posts and lamps at every junction (lamps change with the cycle). */
+  signalBatch: InstancedMeshBatch;
   mapLayout: CityMapLayout;
   roadGraph: CityRoadGraph;
   drawbridgeAngleRad: number;
@@ -86,6 +89,18 @@ function makeTransform(x: number, y: number, z: number, yawRad = 0): Mat4 {
   mat4.fromPositionQuatScale(m, { x, y, z }, q, { x: 1, y: 1, z: 1 });
   return m;
 }
+
+/** Signal posts stand this far from a junction's centre on each axis (on the corner sidewalk). */
+const SIGNAL_CORNER_OFFSET = 11.5;
+const SIGNAL_POST_TINT: [number, number, number, number] = [0.22, 0.23, 0.25, 1];
+const SIGNAL_HOUSING_TINT: [number, number, number, number] = [0.1, 0.1, 0.11, 1];
+/** Tints above 1 keep the lit lamp bright under dim lighting. */
+const SIGNAL_LAMP_TINT: Record<SignalLight, [number, number, number, number]> = {
+  red: [3.2, 0.35, 0.3, 1],
+  amber: [3.0, 1.9, 0.25, 1],
+  green: [0.35, 2.8, 0.9, 1],
+};
+const SIGNAL_LAMP_Y: Record<SignalLight, number> = { red: 6.45, amber: 5.9, green: 5.35 };
 
 /** North-south avenues and east-west streets of Midtown (world x / z of each road's centre line). */
 export const MIDTOWN_AVENUES_X: readonly number[] = [-210, -120, -30, 60, 148, 260];
@@ -577,6 +592,24 @@ export function createMidtownCity(
   }
 
   // Build Spatial Hash Grid
+  // Traffic signal heads: one on each corner of every junction. The NW/SE
+  // corners face north-south traffic, the NE/SW corners east-west traffic.
+  const roadNodes = buildRoadNodes(avenuesX, streetsZ);
+  const signalHeads: Array<{ node: CityRoadNode; axis: SignalAxis; x: number; z: number }> = [];
+  for (const node of roadNodes) {
+    if (!isSignalized(node)) continue;
+    for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
+      const x = node.x + sx * SIGNAL_CORNER_OFFSET;
+      const z = node.z + sz * SIGNAL_CORNER_OFFSET;
+      signalHeads.push({ node, axis: sx * sz > 0 ? 'ns' : 'ew', x, z });
+      baseStaticColliders.push({
+        kind: 'box',
+        min: { x: x - 0.2, y: 0, z: z - 0.2 },
+        max: { x: x + 0.2, y: 6.8, z: z + 0.2 },
+      });
+    }
+  }
+
   const activeStaticColliders: StaticCollider[] = [...baseStaticColliders];
   const spatialGrid = new SpatialHashGrid(36);
   spatialGrid.build(activeStaticColliders);
@@ -710,8 +743,54 @@ export function createMidtownCity(
   };
   updatePropInstances(1);
 
-  // 13. Street Routing Waypoint Graph for Traffic, Police & Rival AI
-  const roadNodes = buildRoadNodes(avenuesX, streetsZ);
+  // 13. Traffic signals: post, housing and one lit lamp per head. The lamp
+  // sits in the red, amber or green slot, so the state reads without colour.
+  const signalBatch = renderer.createInstancedBatch(
+    renderer.uploadMesh(createBoxMesh(1, 1, 1, [1, 1, 1])),
+    textures.white,
+    Math.max(1, signalHeads.length * 3),
+  );
+  const signalShown: Array<SignalLight | null> = signalHeads.map(() => null);
+  const signalRot = quat.identity();
+  const signalPos = vec3.create();
+  const signalScale = vec3.create();
+  const placeSignalPart = (
+    index: number,
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    tint: [number, number, number, number],
+  ) => {
+    vec3.set(signalPos, x, y, z);
+    vec3.set(signalScale, w, h, w);
+    mat4.fromPositionQuatScale(tmpMat, signalPos, signalRot, signalScale);
+    renderer.setInstanceTransform(signalBatch, index, tmpMat, tint);
+  };
+  const updateSignals = (elapsedTime: number): void => {
+    let changed = false;
+    for (let i = 0; i < signalHeads.length; i++) {
+      const light = signalLight(signalHeads[i].node, signalHeads[i].axis, elapsedTime);
+      if (light !== signalShown[i]) {
+        signalShown[i] = light;
+        changed = true;
+      }
+    }
+    if (!changed) return;
+    let k = 0;
+    for (let i = 0; i < signalHeads.length; i++) {
+      const { x, z } = signalHeads[i];
+      const light = signalShown[i] ?? 'red';
+      placeSignalPart(k++, x, 2.6, z, 0.22, 5.2, SIGNAL_POST_TINT);
+      placeSignalPart(k++, x, 5.9, z, 0.7, 1.8, SIGNAL_HOUSING_TINT);
+      placeSignalPart(k++, x, SIGNAL_LAMP_Y[light], z, 0.78, 0.5, SIGNAL_LAMP_TINT[light]);
+    }
+    renderer.uploadInstancedBatch(signalBatch, k);
+  };
+  updateSignals(0);
+
+  // 14. Street Routing Waypoint Graph for Traffic, Police & Rival AI
 
   const roadGraph: CityRoadGraph = {
     nodes: roadNodes,
@@ -753,6 +832,7 @@ export function createMidtownCity(
     barrelBatch,
     poleBatch,
     hydrantBatch,
+    signalBatch,
     mapLayout: {
       halfExtent,
       avenuesX,
@@ -803,6 +883,7 @@ export function createMidtownCity(
       spatialGrid.build(activeStaticColliders);
     },
     updateDynamicWorld(elapsedTime: number): void {
+      updateSignals(elapsedTime);
       // 1. 24-second Waterfront Drawbridge Cycle
       const cycle = (elapsedTime % 24) / 24;
       let openRatio = 0;
