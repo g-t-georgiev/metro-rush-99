@@ -40,6 +40,7 @@ export const INITIAL_TELEMETRY: TelemetrySnapshot = {
   drawCalls: 0,
   ecsEntityCount: 0,
   drawbridgeOpenRatio: 0,
+  splashMessage: null,
   playerX: -30,
   playerZ: 60,
   playerHeadingRad: -Math.PI * 0.5,

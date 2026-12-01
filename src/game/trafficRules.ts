@@ -63,6 +63,18 @@ export function signalSpeedLimit(light: SignalLight, distToCentre: number, cruis
   return cruise * clamp(toStopLine / BRAKE_RAMP_M, 0, 1);
 }
 
+/**
+ * Highest speed allowed `distToBarrier` metres short of a closed barrier (the
+ * raised drawbridge): brake to a stop a few metres before it. A car already
+ * past it keeps going.
+ */
+export function barrierSpeedLimit(distToBarrier: number, cruise: number): number {
+  if (distToBarrier < -1) return cruise;
+  return cruise * clamp((distToBarrier - BARRIER_GAP_M) / BRAKE_RAMP_M, 0, 1);
+}
+/** Cars stop this far short of a closed barrier. */
+const BARRIER_GAP_M = 4;
+
 export interface TrafficObstacle {
   x: number;
   z: number;

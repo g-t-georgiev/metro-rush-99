@@ -2,6 +2,8 @@ import { ECSWorld, System, SystemContext } from '@metro/shared';
 import { clamp, lerp, vec3 } from '../engine/math';
 import { DifficultyTier } from '../game/missions';
 import { mayStartCrossing } from '../game/crosswalks';
+import type { CityWorld } from '../game/cityBuilder';
+import { drawbridgeGateClosed } from '../game/drawbridge';
 import {
   distancePastRoadblock,
   pickRoadblockSite,
@@ -11,6 +13,7 @@ import {
 import { isDiveThreat } from '../game/pedestrianRules';
 import { nearestRoadNode, planRoadRoute } from '../game/roadRoute';
 import {
+  barrierSpeedLimit,
   followSpeedLimit,
   signalLight,
   signalSpeedLimit,
@@ -134,6 +137,20 @@ export class TrafficAISystem extends System {
         signalSpeedLimit(light, distToCentre, brain.cruiseSpeed),
         followSpeedLimit(this.obstacleOf.get(id)!, this.obstacles, brain.cruiseSpeed),
       );
+      // Hold short of the drawbridge while it is up or about to go up.
+      const bridge = city.drawbridge as CityWorld['drawbridge'] | undefined; // absent in bare test cities
+      const from = nodes[route.currentNodeId];
+      if (
+        bridge &&
+        Math.abs(from.z - bridge.z) < 1 &&
+        Math.abs(segNode.z - bridge.z) < 1 &&
+        (from.x - bridge.x) * (segNode.x - bridge.x) < 0 &&
+        drawbridgeGateClosed(ctx.elapsedTime)
+      ) {
+        const dir = Math.sign(segNode.x - from.x);
+        const hingeX = bridge.x - dir * bridge.halfSpan;
+        desiredSpeed = Math.min(desiredSpeed, barrierSpeedLimit((hingeX - body.position.x) * dir, brain.cruiseSpeed));
+      }
 
       // Yield if the player is directly in front
       const pdx = player.position.x - body.position.x;
