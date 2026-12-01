@@ -117,3 +117,41 @@ export function followSpeedLimit(
   }
   return limit;
 }
+
+/** How far left of its own lane a car pulls out to get around something parked in it (one lane over). */
+export const SWERVE_OFFSET_M = 8.4;
+/** Held up this long by something that isn't moving before pulling out: the player quickly, a stuck car later. */
+export const SWERVE_AFTER_SEC = { player: 1.5, traffic: 5 } as const;
+/** A pull-out lasts this long, then the car drifts back into its lane. */
+export const SWERVE_DURATION_SEC = 3.2;
+/** Pulling out happens at this fraction of cruise. */
+export const SWERVE_SPEED_FRACTION = 0.5;
+
+/**
+ * Is the lane `offsetLeft` metres to the left of a car at (x, z) heading
+ * along (fx, fz) free of `others` from just behind it to `lookAhead` ahead?
+ * Used before pulling out into the oncoming lane.
+ */
+export function laneClear(
+  x: number,
+  z: number,
+  fx: number,
+  fz: number,
+  offsetLeft: number,
+  others: readonly Readonly<{ x: number; z: number }>[],
+  lookAhead = 32,
+): boolean {
+  const len = Math.hypot(fx, fz) || 1;
+  const ux = fx / len;
+  const uz = fz / len;
+  for (const o of others) {
+    const dx = o.x - x;
+    const dz = o.z - z;
+    const along = dx * ux + dz * uz;
+    if (along < -4 || along > lookAhead) continue;
+    // Right is (-uz, ux); left offset is the negative of that.
+    const left = -(dx * -uz + dz * ux);
+    if (Math.abs(left - offsetLeft) < LANE_HALF_WIDTH_M) return false;
+  }
+  return true;
+}

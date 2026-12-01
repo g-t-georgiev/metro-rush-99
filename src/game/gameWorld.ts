@@ -357,6 +357,7 @@ export class GameWorld {
           onToggleFog: () => this.toggleFog(),
           onNextMission: () => this.cycleMission(),
           onShiftUp: () => this.shiftUp(),
+          onHorn: () => this.audio.playHorn(0.9, 1.12, 0),
           onShiftDown: () => this.shiftDown(),
           onToggleTransmission: () => this.toggleTransmission(),
           onToggleWideFov: () => this.toggleWideFov(),

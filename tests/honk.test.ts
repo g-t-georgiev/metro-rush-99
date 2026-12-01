@@ -65,75 +65,117 @@ describe('honk rules', () => {
   });
 });
 
-describe('traffic honking', () => {
-  /** An eastbound car on a straight road with the player parked at `playerX`; counts honks over `seconds`. */
-  function honksWithPlayerAt(playerX: number, seconds: number, ram = false): number {
-    const nodes: CityRoadNode[] = [
-      { id: 0, x: -150, z: 0, neighbors: [1] },
-      { id: 1, x: 150, z: 0, neighbors: [0] },
-    ];
-    const world = new ECSWorld();
-    const spatialGrid = new SpatialHashGrid(36);
-    spatialGrid.build([]);
-    world.setResource(
-      CityResource,
-      new CityResource({ spatialGrid, roadGraph: { nodes, loopWaypoints: [] } } as unknown as CityWorld),
-    );
-    const player = new RaycastVehicle(playerX, 0.85, 4.2, 0);
-    player.applyArchetype(getVehicleArchetype('kestrel_gt'));
-    const stub = {} as never;
-    world.addComponent(
-      world.createEntity(),
-      PlayerVehicleComponent,
-      new PlayerVehicleComponent(
-        player,
-        stub,
-        [stub, stub, stub, stub],
-        stub,
-        [stub, stub, stub, stub],
-        stub,
-        stub,
-        stub,
-      ),
-    );
-    const traffic = new TrafficAISystem();
-    traffic.density = 1;
-    world.addFixedSystem(traffic).addFixedSystem(new AgentLocomotionSystem());
-    const body: AgentPhysicsBody = {
-      position: vec3.create(-60, 0.7, 4.2),
-      velocity: vec3.create(),
-      mass: 1400,
-      radius: 1.7,
-      stunTimer: 0,
-      headingRad: -Math.PI * 0.5,
-    };
-    const id = world.createEntity();
+/**
+ * An eastbound car on a straight road (right-hand lane, z = 4.2) with the
+ * player parked at `playerX`; optionally a parked car in the oncoming lane.
+ * Runs `seconds` with the clock frozen and reports honks and where the car ended up.
+ */
+function drive(opts: { playerX: number; seconds: number; ram?: boolean; oncomingParkedX?: number }) {
+  const nodes: CityRoadNode[] = [
+    { id: 0, x: -150, z: 0, neighbors: [1] },
+    { id: 1, x: 150, z: 0, neighbors: [0] },
+  ];
+  const world = new ECSWorld();
+  const spatialGrid = new SpatialHashGrid(36);
+  spatialGrid.build([]);
+  world.setResource(
+    CityResource,
+    new CityResource({ spatialGrid, roadGraph: { nodes, loopWaypoints: [] } } as unknown as CityWorld),
+  );
+  const player = new RaycastVehicle(opts.playerX, 0.85, 4.2, 0);
+  player.applyArchetype(getVehicleArchetype('kestrel_gt'));
+  const stub = {} as never;
+  world.addComponent(
+    world.createEntity(),
+    PlayerVehicleComponent,
+    new PlayerVehicleComponent(
+      player,
+      stub,
+      [stub, stub, stub, stub],
+      stub,
+      [stub, stub, stub, stub],
+      stub,
+      stub,
+      stub,
+    ),
+  );
+  const traffic = new TrafficAISystem();
+  traffic.density = 1;
+  world.addFixedSystem(traffic).addFixedSystem(new AgentLocomotionSystem());
+  const body = (x: number, z: number, heading: number): AgentPhysicsBody => ({
+    position: vec3.create(x, 0.7, z),
+    velocity: vec3.create(),
+    mass: 1400,
+    radius: 1.7,
+    stunTimer: 0,
+    headingRad: heading,
+  });
+  const car = body(-60, 4.2, -Math.PI * 0.5);
+  const id = world.createEntity();
+  world
+    .addComponent(id, KinematicBodyComponent, new KinematicBodyComponent(car))
+    .addComponent(id, SteeringComponent, new SteeringComponent())
+    .addComponent(id, ActiveComponent, new ActiveComponent(true))
+    .addComponent(id, RouteFollowerComponent, new RouteFollowerComponent(0, 1))
+    .addComponent(id, TrafficBrainComponent, new TrafficBrainComponent('buggy98', 15));
+  if (opts.oncomingParkedX !== undefined) {
+    // A parked car in the oncoming lane: an obstacle with steering but no brain, so it never moves.
+    const parked = world.createEntity();
     world
-      .addComponent(id, KinematicBodyComponent, new KinematicBodyComponent(body))
-      .addComponent(id, SteeringComponent, new SteeringComponent())
-      .addComponent(id, ActiveComponent, new ActiveComponent(true))
-      .addComponent(id, RouteFollowerComponent, new RouteFollowerComponent(0, 1))
-      .addComponent(id, TrafficBrainComponent, new TrafficBrainComponent('buggy98', 15));
-    let honks = 0;
-    for (let i = 0; i < Math.round(seconds / DT); i++) {
-      if (ram && i === 10) world.events.send(AgentImpactEvent, new AgentImpactEvent(id, 8));
-      world.stepFixed(DT, 0);
-      honks += world.events.read(HonkEvent).filter((h) => h.entity === id).length;
-    }
-    return honks;
+      .addComponent(
+        parked,
+        KinematicBodyComponent,
+        new KinematicBodyComponent(body(opts.oncomingParkedX, -4.2, Math.PI * 0.5)),
+      )
+      .addComponent(parked, SteeringComponent, new SteeringComponent())
+      .addComponent(parked, ActiveComponent, new ActiveComponent(true));
   }
+  let honks = 0;
+  let maxLeft = 0;
+  for (let i = 0; i < Math.round(opts.seconds / DT); i++) {
+    if (opts.ram && i === 10) world.events.send(AgentImpactEvent, new AgentImpactEvent(id, 8));
+    world.stepFixed(DT, 0);
+    honks += world.events.read(HonkEvent).filter((h) => h.entity === id).length;
+    maxLeft = Math.max(maxLeft, 4.2 - car.position.z);
+  }
+  return { honks, car, maxLeft };
+}
 
-  test('a car stuck behind the parked player honks, a few times over half a minute', () => {
-    const n = honksWithPlayerAt(-40, 30);
-    expect(n).toBeGreaterThanOrEqual(3);
-    expect(n).toBeLessThanOrEqual(Math.ceil(30 / HONK_COOLDOWN_SEC));
+describe('traffic honking', () => {
+  test('a car held up by the parked player honks', () => {
+    expect(drive({ playerX: -40, seconds: 3 }).honks).toBeGreaterThanOrEqual(1);
   });
 
   test('a car with a clear road never honks', () => {
-    expect(honksWithPlayerAt(500, 10)).toBe(0);
+    expect(drive({ playerX: 500, seconds: 10 }).honks).toBe(0);
   });
 
   test('a rammed car honks right away', () => {
-    expect(honksWithPlayerAt(500, 0.5, true)).toBe(1);
+    expect(drive({ playerX: 500, seconds: 0.5, ram: true }).honks).toBe(1);
+  });
+});
+
+describe('traffic swerving', () => {
+  test('a car pulls out around the parked player and carries on in its lane', () => {
+    const { car, maxLeft } = drive({ playerX: -40, seconds: 9 });
+    expect(maxLeft).toBeGreaterThan(5); // went over into the next lane
+    expect(car.position.x).toBeGreaterThan(-20); // got past the player
+    expect(Math.abs(car.position.z - 4.2)).toBeLessThan(1.5); // and back in its own lane
+  });
+
+  test('it waits behind instead when the oncoming lane is taken', () => {
+    const { car, maxLeft } = drive({ playerX: -40, seconds: 12, oncomingParkedX: -30 });
+    expect(maxLeft).toBeLessThan(2);
+    expect(car.position.x).toBeLessThan(-40);
+  });
+});
+
+describe('player horn', () => {
+  test('has a default key that no other action uses', async () => {
+    const { DEFAULT_KEY_BINDINGS } = await import('../src/engine/input/types');
+    const key = DEFAULT_KEY_BINDINGS.horn[0];
+    expect(key).toBe('KeyB');
+    const users = Object.values(DEFAULT_KEY_BINDINGS).filter((keys) => keys.includes(key));
+    expect(users).toHaveLength(1);
   });
 });

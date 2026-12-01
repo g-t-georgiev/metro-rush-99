@@ -200,6 +200,10 @@ export class TrafficBrainComponent extends Component {
   public static override readonly typeName = 'TrafficBrainComponent';
   /** How fed up the driver is (honkRules.ts). */
   public readonly honk: HonkState = createHonkState();
+  /** Seconds held up by something that is not moving. */
+  public stuckSec = 0;
+  /** Seconds left of pulling out into the next lane to get around it. */
+  public swerveTimer = 0;
   constructor(
     public readonly archetypeId: VehicleArchetypeId,
     public cruiseSpeed: number,
