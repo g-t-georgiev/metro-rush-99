@@ -30,8 +30,10 @@ skill:
   `input` → `simulation` → `collision` → `gameplay` → `presentation`.
 - `src/game/` — Vehicle roster (`vehicles.ts`), city builder (`cityBuilder.ts`),
   missions (`missions.ts`), camera controller (`chaseCamera.ts`), prefab
-  tables + `EntityFactory` (`prefabs.ts`), services such as
-  `services/ProgressionService.ts`, the world orchestrator (`gameWorld.ts`),
+  tables + `EntityFactory` (`prefabs.ts`), services
+  (`services/SettingsService.ts` for world/presentation settings,
+  `services/ProgressionService.ts` for garage unlocks), the HUD snapshot
+  builder (`telemetry.ts`), the world orchestrator (`gameWorld.ts`),
   `GameHost.ts` (owns the world and its loop outside React) and the typed game
   event bus (`events/`).
 - `src/hooks/` — the only bridge from React to the game: `useGameCanvas`,
