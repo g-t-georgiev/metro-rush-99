@@ -19,15 +19,11 @@ import {
   AgentVisualSyncSystem,
 } from '../ecs/agentSystems';
 import {
-  ActiveComponent,
   CameraRigComponent,
   KinematicBodyComponent,
   MissionBeaconComponent,
   PlayerVehicleComponent,
-  PoliceBrainComponent,
-  RemoteVehicleComponent,
   RivalBrainComponent,
-  TrafficBrainComponent,
   TransformComponent,
   VehicleInputComponent,
 } from '../ecs/components';
@@ -42,7 +38,7 @@ import {
 import { CityResource, MissionResource } from '../ecs/resources';
 import { AudioEngine } from '../engine/audio';
 import { GameInputController } from '../engine/input';
-import { clamp, mat4, quat, vec3 } from '../engine/math';
+import { mat4, quat, vec3 } from '../engine/math';
 import {
   createArrowMesh,
   createCockpitDashMesh,
@@ -53,7 +49,7 @@ import {
   createWheelMesh,
 } from '../engine/mesh';
 import { ParticleSystem, WeatherMode } from '../engine/particles';
-import { RaycastVehicle, SurfaceType, TransmissionMode, VehicleStateSnapshot } from '../engine/physics';
+import { RaycastVehicle, VehicleStateSnapshot } from '../engine/physics';
 import { GPUMesh, RenderItem, TimeOfDay, WebGL2Renderer } from '../engine/renderer';
 import { Camera, TransformNode } from '../engine/scene';
 import { createProceduralTextures, ProceduralTextureSet } from '../engine/textures';
@@ -61,81 +57,26 @@ import { FixedTimestepLoop } from '../engine/time';
 import type { GameEvents } from './events/gameEvents';
 import { RealtimeClient } from '../network/RealtimeClient';
 import { ProgressionService } from './services/ProgressionService';
+import { SettingsService, WorldSettings } from './services/SettingsService';
+import { buildTelemetry, computeGearAndRpm, GearReadout } from './telemetry';
 import { EntityFactory, PEDESTRIAN_SHIRTS } from './prefabs';
-import { CameraMode, ChaseCameraController } from './chaseCamera';
+import { ChaseCameraController } from './chaseCamera';
 import { BACKEND_ENABLED } from '../config/runtime';
 import { CityMapLayout, CityWorld, createMidtownCity } from './cityBuilder';
 import {
   DifficultyTier,
   MissionDefinition,
-  MissionHudState,
   MissionManager,
   MissionProgressSnapshot,
 } from './missions';
 import {
-  DrivetrainType,
   getVehicleArchetype,
   isKnownVehicleId,
   VEHICLE_ROSTER,
   VehicleArchetypeId,
 } from './vehicles';
 
-export interface MinimapPeerPose {
-  peerId: string;
-  name: string;
-  x: number;
-  z: number;
-}
-
-export interface MinimapAgentMarker {
-  x: number;
-  z: number;
-  kind: 'traffic' | 'police' | 'rival' | 'train';
-  chasing?: boolean;
-}
-
-export interface TelemetrySnapshot {
-  speedKmh: number;
-  speedMph: number;
-  rpmNorm: number;
-  gear: string;
-  transmissionMode: TransmissionMode;
-  health: number;
-  disabledTimer: number;
-  surface: SurfaceType;
-  vehicleId: VehicleArchetypeId;
-  vehicleName: string;
-  drivetrain: DrivetrainType;
-  isDrifting: boolean;
-  airborne: boolean;
-  propsSmashed: number;
-  totalProps: number;
-  topSpeedKmh: number;
-  cameraMode: CameraMode;
-  wideFov: boolean;
-  retroMode: boolean;
-  fogEnabled: boolean;
-  headlightsMode: 'auto' | 'on' | 'off';
-  timeOfDay: TimeOfDay;
-  weather: WeatherMode;
-  difficulty: DifficultyTier;
-  trafficDensity: number;
-  policeDensity: number;
-  policeChasing: boolean;
-  audioMuted: boolean;
-  missionWins: number;
-  unlockAll: boolean;
-  fps: number;
-  drawCalls: number;
-  ecsEntityCount: number;
-  drawbridgeOpenRatio: number;
-  playerX: number;
-  playerZ: number;
-  playerHeadingRad: number;
-  remotePeers: MinimapPeerPose[];
-  aiMarkers: MinimapAgentMarker[];
-  mission: MissionHudState;
-}
+export type { MinimapAgentMarker, MinimapPeerPose, TelemetrySnapshot } from './telemetry';
 
 /**
  * Everything needed to put a rebuilt world back where the old one was (after a
@@ -155,18 +96,7 @@ export interface GameSessionState {
     lap: number;
     finished: boolean;
   }>;
-  settings: {
-    timeOfDay: TimeOfDay;
-    weather: WeatherMode;
-    retroMode: boolean;
-    fogEnabled: boolean;
-    headlightsMode: 'auto' | 'on' | 'off';
-    trafficDensity: number;
-    policeDensity: number;
-    cameraMode: CameraMode;
-    wideFov: boolean;
-    audioMuted: boolean;
-  };
+  settings: WorldSettings;
 }
 
 
@@ -212,18 +142,13 @@ export class GameWorld {
   private impactSoundCooldown = 0;
 
   public readonly progression: ProgressionService;
-  public retroMode = false;
-  public fogEnabled = true;
-  public timeOfDay: TimeOfDay = 'noon';
-  public weather: WeatherMode = 'clear';
-  public headlightsMode: 'auto' | 'on' | 'off' = 'auto';
+  public readonly settings: SettingsService;
 
   constructor(canvas: HTMLCanvasElement, events: GameEvents) {
     this.events = events;
     this.progression = new ProgressionService();
 
     this.renderer = new WebGL2Renderer(canvas);
-    this.renderer.applyEnvironment(this.timeOfDay, this.weather);
     this.textures = createProceduralTextures(this.renderer.gl);
 
     this.audio = new AudioEngine();
@@ -453,6 +378,16 @@ export class GameWorld {
       .addRenderSystem(new WebGLRenderSystem(this.renderer, this.camera, this.particles));
 
     this.chaseCam.snapToVehicle(this.camera, this.vehicle);
+    this.settings = new SettingsService({
+      renderer: this.renderer,
+      vehicle: this.vehicle,
+      traffic: this.trafficSystem,
+      police: this.policeSystem,
+      camera: this.chaseCam,
+      audio: this.audio,
+      onResolutionChanged: () => this.handleResize(),
+    });
+
     this.loop = new FixedTimestepLoop(this.fixedUpdate, this.render);
   }
 
@@ -509,33 +444,15 @@ export class GameWorld {
   }
 
   public setTimeOfDay(tod: TimeOfDay): void {
-    this.timeOfDay = tod;
-    this.renderer.applyEnvironment(this.timeOfDay, this.weather);
-    this.applyHeadlightsOverride();
+    this.settings.setTimeOfDay(tod);
   }
 
   public setWeather(w: WeatherMode): void {
-    this.weather = w;
-    this.vehicle.weatherGripMultiplier =
-      w === 'clear' ? 1.0 : w === 'cloudy' ? 0.95 : w === 'rain' ? 0.78 : 0.56;
-    this.renderer.applyEnvironment(this.timeOfDay, this.weather);
-    this.applyHeadlightsOverride();
-  }
-
-  private applyHeadlightsOverride(): void {
-    if (this.headlightsMode === 'on') {
-      this.renderer.headlightPower = 1.55;
-    } else if (this.headlightsMode === 'off') {
-      this.renderer.headlightPower = 0;
-    } else {
-      this.renderer.applyEnvironment(this.timeOfDay, this.weather);
-    }
+    this.settings.setWeather(w);
   }
 
   public cycleHeadlights(): void {
-    this.headlightsMode =
-      this.headlightsMode === 'auto' ? 'on' : this.headlightsMode === 'on' ? 'off' : 'auto';
-    this.applyHeadlightsOverride();
+    this.settings.cycleHeadlights();
   }
 
   public setDifficulty(diff: DifficultyTier): void {
@@ -546,11 +463,11 @@ export class GameWorld {
   }
 
   public setTrafficDensity(d: number): void {
-    this.trafficSystem.density = clamp(d, 0, 1);
+    this.settings.setTrafficDensity(d);
   }
 
   public setPoliceDensity(d: number): void {
-    this.policeSystem.density = clamp(d, 0, 1);
+    this.settings.setPoliceDensity(d);
   }
 
   public toggleTransmission(): void {
@@ -567,12 +484,11 @@ export class GameWorld {
   }
 
   public toggleWideFov(): void {
-    this.chaseCam.wideFov = !this.chaseCam.wideFov;
+    this.settings.toggleWideFov();
   }
 
   public toggleMuteAudio(): void {
-    this.audio.unlock();
-    this.audio.setMuted(!this.audio.muted);
+    this.settings.toggleMute();
   }
 
   public getMapLayout(): CityMapLayout {
@@ -632,24 +548,12 @@ export class GameWorld {
       vehicle: this.vehicle.snapshot(),
       mission: this.missions.snapshot(),
       rivals,
-      settings: {
-        timeOfDay: this.timeOfDay,
-        weather: this.weather,
-        retroMode: this.retroMode,
-        fogEnabled: this.fogEnabled,
-        headlightsMode: this.headlightsMode,
-        trafficDensity: this.trafficSystem.density,
-        policeDensity: this.policeSystem.density,
-        cameraMode: this.chaseCam.mode,
-        wideFov: this.chaseCam.wideFov,
-        audioMuted: this.audio.muted,
-      },
+      settings: this.settings.snapshot(),
     };
   }
 
   /** Put a freshly built world back into a captured state. Call before start(). */
   public restoreSessionState(state: GameSessionState): void {
-    const st = state.settings;
     this.elapsedTime = state.elapsedTime;
     this.sessionStartMs = state.sessionStartMs;
     this.topSpeedKmh = state.topSpeedKmh;
@@ -675,20 +579,7 @@ export class GameWorld {
       r.finished = saved.finished;
     }
 
-    this.timeOfDay = st.timeOfDay;
-    this.weather = st.weather;
-    this.setWeather(st.weather); // also re-applies grip, environment and headlights
-    this.headlightsMode = st.headlightsMode;
-    this.fogEnabled = st.fogEnabled;
-    this.renderer.fogEnabled = st.fogEnabled;
-    this.renderer.applyEnvironment(this.timeOfDay, this.weather);
-    this.applyHeadlightsOverride();
-    if (this.retroMode !== st.retroMode) this.toggleRetroMode();
-    this.setTrafficDensity(st.trafficDensity);
-    this.setPoliceDensity(st.policeDensity);
-    this.chaseCam.mode = st.cameraMode;
-    this.chaseCam.wideFov = st.wideFov;
-    this.audio.setMuted(st.audioMuted);
+    this.settings.restore(state.settings);
     // The restored vehicle state wins over whatever the setters above touched.
     this.vehicle.restore(state.vehicle);
     this.chaseCam.snapToVehicle(this.camera, this.vehicle);
@@ -760,20 +651,15 @@ export class GameWorld {
   }
 
   public cycleCamera(): void {
-    this.chaseCam.cycleMode();
+    this.settings.cycleCamera();
   }
 
   public toggleRetroMode(): void {
-    this.retroMode = !this.retroMode;
-    this.renderer.retroResolutionScale = this.retroMode ? 0.45 : 1.0;
-    this.handleResize();
+    this.settings.toggleRetroMode();
   }
 
   public toggleFog(): void {
-    this.fogEnabled = !this.fogEnabled;
-    this.renderer.fogEnabled = this.fogEnabled;
-    this.renderer.applyEnvironment(this.timeOfDay, this.weather);
-    this.applyHeadlightsOverride();
+    this.settings.toggleFog();
   }
 
   public async switchStorageDriver(driver: StorageDriverType): Promise<void> {
@@ -802,45 +688,8 @@ export class GameWorld {
     return record;
   }
 
-  private computeGearAndRpm(): { gear: string; rpmNorm: number } {
-    const speedMs = Math.abs(this.vehicle.forwardSpeedMs);
-    const speedKmh = Math.round(speedMs * 3.6);
-    const maxKmh = Math.round(this.vehicle.config.topSpeedMs * 3.6);
-
-    if (this.vehicle.transmissionMode === 'manual') {
-      const g = this.vehicle.manualGear;
-      if (g === -1) {
-        return { gear: 'R', rpmNorm: clamp(0.18 + speedMs / 22, 0.18, 0.96) };
-      }
-      if (g === 0) {
-        const rev = this.input.getDriveInputs().throttle * 0.72;
-        return { gear: 'N', rpmNorm: clamp(0.16 + rev, 0.16, 0.9) };
-      }
-      const gearTopFractions = [0, 0.25, 0.45, 0.66, 0.85, 1.0];
-      const high = maxKmh * gearTopFractions[g];
-      const low = g === 1 ? 0 : maxKmh * gearTopFractions[g - 1] * 0.65;
-      const rpm = clamp(0.22 + ((speedKmh - low) / Math.max(high - low, 10)) * 0.75, 0.2, 0.99);
-      return { gear: `M${g}`, rpmNorm: rpm };
-    }
-
-    if (this.vehicle.forwardSpeedMs < -0.6) {
-      return { gear: 'R', rpmNorm: clamp(speedMs / 20, 0.2, 0.95) };
-    }
-    if (speedKmh <= 1) {
-      return { gear: 'N', rpmNorm: 0.14 };
-    }
-
-    const gearThresholds = [0, maxKmh * 0.2, maxKmh * 0.4, maxKmh * 0.62, maxKmh * 0.84, maxKmh];
-    let g = 1;
-    for (let i = 1; i < gearThresholds.length; i++) {
-      if (speedKmh >= gearThresholds[i]) {
-        g = Math.min(5, i + 1);
-      }
-    }
-    const low = gearThresholds[g - 1];
-    const high = gearThresholds[g];
-    const rpmNorm = clamp(0.25 + ((speedKmh - low) / Math.max(high - low, 1)) * 0.72, 0.2, 0.98);
-    return { gear: String(g), rpmNorm };
+  private computeGearAndRpm(): GearReadout {
+    return computeGearAndRpm(this.vehicle, this.input.getDriveInputs().throttle);
   }
 
   private readonly fixedUpdate = (dt: number): void => {
@@ -902,7 +751,7 @@ export class GameWorld {
       this.camera.position.x,
       this.camera.position.y,
       this.camera.position.z,
-      this.weather,
+      this.settings.get().weather,
     );
     this.particles.update(dt);
     this.particles.upload(this.renderer);
@@ -933,89 +782,22 @@ export class GameWorld {
   };
 
   private emitTelemetry(): void {
-    const speedMs = Math.abs(this.vehicle.forwardSpeedMs);
-    const speedKmh = Math.round(speedMs * 3.6);
-    const speedMph = Math.round(speedMs * 2.23694);
-    const { gear } = this.computeGearAndRpm();
-
-    const fwd = vec3.create();
-    quat.getForward(fwd, this.vehicle.rotation);
-    const playerHeadingRad = Math.atan2(fwd.x, -fwd.z);
-
-    const remotePeers: MinimapPeerPose[] = [];
-    const remoteEntities = this.ecs.query(RemoteVehicleComponent, TransformComponent);
-    for (let i = 0; i < remoteEntities.length; i++) {
-      const remote = this.ecs.requireComponent(remoteEntities[i], RemoteVehicleComponent);
-      const tf = this.ecs.requireComponent(remoteEntities[i], TransformComponent);
-      remotePeers.push({
-        peerId: remote.peerId,
-        name: remote.name,
-        x: tf.position.x,
-        z: tf.position.z,
-      });
-    }
-
-    const aiMarkers: MinimapAgentMarker[] = [
-      { x: this.city.trainPose.x, z: this.city.trainPose.z, kind: 'train' },
-    ];
-    const agents = this.ecs.query(KinematicBodyComponent, ActiveComponent);
-    for (let i = 0; i < agents.length; i++) {
-      const id = agents[i];
-      if (!this.ecs.requireComponent(id, ActiveComponent).active) continue;
-      const { position } = this.ecs.requireComponent(id, KinematicBodyComponent).body;
-      const cop = this.ecs.getComponent(id, PoliceBrainComponent);
-      if (cop) {
-        aiMarkers.push({ x: position.x, z: position.z, kind: 'police', chasing: cop.chasing });
-      } else if (this.ecs.hasComponent(id, RivalBrainComponent)) {
-        aiMarkers.push({ x: position.x, z: position.z, kind: 'rival' });
-      } else if (this.ecs.hasComponent(id, TrafficBrainComponent)) {
-        aiMarkers.push({ x: position.x, z: position.z, kind: 'traffic' });
-      }
-    }
-
-    const spec = getVehicleArchetype(this.activeVehicleId);
-
-    this.events.emit('TELEMETRY', {
-      speedKmh,
-      speedMph,
-      rpmNorm: this.lastRpmNorm,
-      gear,
-      transmissionMode: this.vehicle.transmissionMode,
-      health: Math.round(this.vehicle.health),
-      disabledTimer: this.vehicle.disabledTimer,
-      surface: this.vehicle.currentSurface,
-      vehicleId: spec.id,
-      vehicleName: spec.name,
-      drivetrain: spec.drivetrain,
-      isDrifting: this.vehicle.isDrifting,
-      airborne: this.vehicle.groundedCount === 0,
-      propsSmashed: this.vehicle.propsSmashed,
-      totalProps: this.city.props.length,
-      topSpeedKmh: this.topSpeedKmh,
-      cameraMode: this.chaseCam.mode,
-      wideFov: this.chaseCam.wideFov,
-      retroMode: this.retroMode,
-      fogEnabled: this.fogEnabled,
-      headlightsMode: this.headlightsMode,
-      timeOfDay: this.timeOfDay,
-      weather: this.weather,
-      difficulty: this.missions.difficulty,
-      trafficDensity: this.trafficSystem.density,
-      policeDensity: this.policeSystem.density,
-      policeChasing: this.policeSystem.anyChasing,
-      audioMuted: this.audio.muted,
-      missionWins: this.progression.missionWins,
-      unlockAll: this.progression.unlockAll,
-      fps: this.lastFps,
-      drawCalls: this.renderer.lastDrawCalls,
-      ecsEntityCount: this.ecs.getEntityCount(),
-      drawbridgeOpenRatio: this.city.drawbridgeOpenRatio,
-      playerX: this.vehicle.position.x,
-      playerZ: this.vehicle.position.z,
-      playerHeadingRad,
-      remotePeers,
-      aiMarkers,
-      mission: this.missions.getHudState(this.vehicle.position, fwd),
-    });
+    this.events.emit(
+      'TELEMETRY',
+      buildTelemetry({
+        ecs: this.ecs,
+        vehicle: this.vehicle,
+        spec: getVehicleArchetype(this.activeVehicleId),
+        gear: { gear: this.computeGearAndRpm().gear, rpmNorm: this.lastRpmNorm },
+        settings: this.settings.get(),
+        missions: this.missions,
+        city: this.city,
+        progression: this.progression,
+        policeChasing: this.policeSystem.anyChasing,
+        topSpeedKmh: this.topSpeedKmh,
+        fps: this.lastFps,
+        drawCalls: this.renderer.lastDrawCalls,
+      }),
+    );
   }
 }
