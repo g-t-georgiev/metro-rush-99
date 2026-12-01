@@ -8,3 +8,4 @@ export {
   useHostState,
   usePauseWhile,
 } from './gameHooks';
+export { shallowEqual } from './shallowEqual';
