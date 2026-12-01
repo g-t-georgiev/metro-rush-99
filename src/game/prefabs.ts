@@ -8,6 +8,7 @@ import {
   RivalBrainComponent,
   RouteFollowerComponent,
   ShadowCasterComponent,
+  SteeringComponent,
   TrafficBrainComponent,
 } from '../ecs/components';
 import { mat4, vec3 } from '../engine/math';
@@ -274,6 +275,7 @@ export class EntityFactory {
         ShadowCasterComponent,
         new ShadowCasterComponent(shadowItem, parts.shadow.width, parts.shadow.length),
       )
+      .addComponent(eid, SteeringComponent, new SteeringComponent())
       .addComponent(eid, ActiveComponent, new ActiveComponent(parts.active));
   }
 }

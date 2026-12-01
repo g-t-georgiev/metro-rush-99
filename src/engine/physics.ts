@@ -1301,3 +1301,63 @@ export function resolveVehicleAgentCollision(
 
   return { collided: true, deltaV: totalImpactSpeed, contactPoint };
 }
+
+/** AI bodies drive over anything lower than this (curbs, bridge decks); taller boxes block them. */
+export const AGENT_STEP_HEIGHT = 0.9;
+
+/**
+ * Push an AI body (a circle in XZ) out of every tall static box it overlaps
+ * and remove the velocity component driving into it. Returns true on contact.
+ */
+export function resolveAgentStaticCollision(agent: AgentPhysicsBody, colliders: readonly StaticCollider[]): boolean {
+  let touched = false;
+  const r = agent.radius;
+  for (let i = 0; i < colliders.length; i++) {
+    const c = colliders[i];
+    if (c.kind !== 'box' || c.max.y <= AGENT_STEP_HEIGHT) continue;
+    const px = agent.position.x;
+    const pz = agent.position.z;
+    const cx = clamp(px, c.min.x, c.max.x);
+    const cz = clamp(pz, c.min.z, c.max.z);
+    let dx = px - cx;
+    let dz = pz - cz;
+    const distSq = dx * dx + dz * dz;
+    if (distSq >= r * r) continue;
+
+    let nx: number;
+    let nz: number;
+    let pen: number;
+    if (distSq > EPSILON) {
+      const dist = Math.sqrt(distSq);
+      nx = dx / dist;
+      nz = dz / dist;
+      pen = r - dist;
+    } else {
+      // Centre is inside the box: leave through the nearest face.
+      const toMinX = px - c.min.x;
+      const toMaxX = c.max.x - px;
+      const toMinZ = pz - c.min.z;
+      const toMaxZ = c.max.z - pz;
+      const m = Math.min(toMinX, toMaxX, toMinZ, toMaxZ);
+      dx = 0;
+      dz = 0;
+      if (m === toMinX) dx = -1;
+      else if (m === toMaxX) dx = 1;
+      else if (m === toMinZ) dz = -1;
+      else dz = 1;
+      nx = dx;
+      nz = dz;
+      pen = m + r;
+    }
+
+    agent.position.x += nx * pen;
+    agent.position.z += nz * pen;
+    const into = agent.velocity.x * nx + agent.velocity.z * nz;
+    if (into < 0) {
+      agent.velocity.x -= into * nx;
+      agent.velocity.z -= into * nz;
+    }
+    touched = true;
+  }
+  return touched;
+}
