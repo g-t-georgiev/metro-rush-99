@@ -1,0 +1,146 @@
+/**
+ * Closed sets of names that content files use. Each is a plain `as const`
+ * object rather than a TypeScript `enum`, so the string values round-trip
+ * through JSON unchanged and feed the zod schemas directly.
+ *
+ * Adding a value here is a format change: every `switch` over the type must
+ * handle it (the compiler enforces that through `satisfies Record<…>` tables).
+ */
+
+type ValueOf<T> = T[keyof T];
+
+function valuesOf<T extends Record<string, string>>(table: T): [ValueOf<T>, ...ValueOf<T>[]] {
+  return Object.values(table) as [ValueOf<T>, ...ValueOf<T>[]];
+}
+
+/** What a placed or spawned thing is. Each kind maps to one entry in the game's kind registry. */
+export const EntityKind = {
+  Road: 'road',
+  Intersection: 'intersection',
+  Building: 'building',
+  Landmark: 'landmark',
+  Prop: 'prop',
+  Ramp: 'ramp',
+  Bridge: 'bridge',
+  Drawbridge: 'drawbridge',
+  Vehicle: 'vehicle',
+  Pedestrian: 'pedestrian',
+  Marker: 'marker',
+  Zone: 'zone',
+} as const;
+export type EntityKind = ValueOf<typeof EntityKind>;
+export const ENTITY_KINDS = valuesOf(EntityKind);
+
+/** Which brain drives a vehicle. */
+export const VehicleRole = {
+  Player: 'player',
+  Traffic: 'traffic',
+  Rival: 'rival',
+  Police: 'police',
+} as const;
+export type VehicleRole = ValueOf<typeof VehicleRole>;
+export const VEHICLE_ROLES = valuesOf(VehicleRole);
+
+/** Silhouette the procedural car mesh builder draws. */
+export const BodyStyle = {
+  Hatch: 'hatch',
+  Coupe: 'coupe',
+  Sedan: 'sedan',
+  Roadster: 'roadster',
+  Muscle: 'muscle',
+  Van: 'van',
+  Pickup: 'pickup',
+  Taxi: 'taxi',
+  Bus: 'bus',
+  Truck: 'truck',
+} as const;
+export type BodyStyle = ValueOf<typeof BodyStyle>;
+export const BODY_STYLES = valuesOf(BodyStyle);
+
+export const Drivetrain = {
+  FWD: 'FWD',
+  RWD: 'RWD',
+  AWD: 'AWD',
+} as const;
+export type Drivetrain = ValueOf<typeof Drivetrain>;
+export const DRIVETRAINS = valuesOf(Drivetrain);
+
+export const PedestrianBehavior = {
+  Walker: 'walker',
+  Jogger: 'jogger',
+  Idler: 'idler',
+  Crowd: 'crowd',
+} as const;
+export type PedestrianBehavior = ValueOf<typeof PedestrianBehavior>;
+export const PEDESTRIAN_BEHAVIORS = valuesOf(PedestrianBehavior);
+
+export const PedestrianBuild = {
+  Slim: 'slim',
+  Average: 'average',
+  Broad: 'broad',
+} as const;
+export type PedestrianBuild = ValueOf<typeof PedestrianBuild>;
+export const PEDESTRIAN_BUILDS = valuesOf(PedestrianBuild);
+
+/** Facade and surface materials; a theme gives each its colours and texture generator. */
+export const Material = {
+  Limestone: 'limestone',
+  Brick: 'brick',
+  Glass: 'glass',
+  Concrete: 'concrete',
+  Steel: 'steel',
+  Asphalt: 'asphalt',
+  Grass: 'grass',
+  Water: 'water',
+} as const;
+export type Material = ValueOf<typeof Material>;
+export const MATERIALS = valuesOf(Material);
+
+export const MissionKind = {
+  Cruise: 'cruise',
+  Blitz: 'blitz',
+  Checkpoint: 'checkpoint',
+  Circuit: 'circuit',
+  Rampage: 'rampage',
+} as const;
+export type MissionKind = ValueOf<typeof MissionKind>;
+export const MISSION_KINDS = valuesOf(MissionKind);
+
+export const DifficultyTier = {
+  Amateur: 'amateur',
+  Professional: 'professional',
+} as const;
+export type DifficultyTier = ValueOf<typeof DifficultyTier>;
+export const DIFFICULTY_TIERS = valuesOf(DifficultyTier);
+
+/** Trigger volumes a level can mark out. */
+export const ZoneKind = {
+  PolicePatrol: 'police-patrol',
+  NoSpawn: 'no-spawn',
+  PedestrianCrowd: 'pedestrian-crowd',
+} as const;
+export type ZoneKind = ValueOf<typeof ZoneKind>;
+export const ZONE_KINDS = valuesOf(ZoneKind);
+
+/** Mixer channel a sound plays on. */
+export const SoundBus = {
+  Engines: 'engines',
+  Sfx: 'sfx',
+  Sirens: 'sirens',
+  Ui: 'ui',
+  Music: 'music',
+} as const;
+export type SoundBus = ValueOf<typeof SoundBus>;
+export const SOUND_BUSES = valuesOf(SoundBus);
+
+/** The `format` tag every content file starts with; it selects the schema. */
+export const ContentFormat = {
+  Vehicle: 'metro-rush/vehicle',
+  Pedestrian: 'metro-rush/pedestrian',
+  Structure: 'metro-rush/structure',
+  Level: 'metro-rush/level',
+  Theme: 'metro-rush/theme',
+  Sound: 'metro-rush/sound',
+} as const;
+export type ContentFormat = ValueOf<typeof ContentFormat>;
+export const CONTENT_FORMATS = valuesOf(ContentFormat);

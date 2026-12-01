@@ -1,0 +1,126 @@
+import { z } from 'zod';
+import { ContentFormat, DIFFICULTY_TIERS, MISSION_KINDS, ZONE_KINDS } from '../kinds';
+import { Finite, header, HexColor, Id, NonNegative, Positive, Unit, Vec3 } from './common';
+import { STRUCTURE_KINDS } from './structure';
+
+/** A structure prefab placed in the level. */
+const StructurePlacement = z.strictObject({
+  kind: z.enum(STRUCTURE_KINDS),
+  prefab: Id,
+  id: Id.optional(),
+  at: Vec3,
+  yawRad: Finite.default(0),
+  /** Overrides the prefab's footprint and height: `[width, height, depth]`. */
+  size: z.tuple([Positive, Positive, Positive]).optional(),
+});
+
+/** A named point that missions, spawns and cameras refer to by id. */
+const MarkerPlacement = z.strictObject({
+  kind: z.literal('marker'),
+  id: Id,
+  at: Vec3,
+  yawRad: Finite.default(0),
+  radius: Positive.optional().describe('trigger radius in metres, for checkpoints'),
+  label: z.string().max(60).optional(),
+});
+
+const ZonePlacement = z.strictObject({
+  kind: z.literal('zone'),
+  id: Id,
+  zone: z.enum(ZONE_KINDS),
+  /** Axis-aligned rectangle on the ground: `[minX, minZ, maxX, maxZ]`. */
+  rect: z.tuple([Finite, Finite, Finite, Finite]).refine(([x0, z0, x1, z1]) => x0 < x1 && z0 < z1, 'rect must be [minX, minZ, maxX, maxZ]'),
+});
+
+export const LevelEntity = z.union([StructurePlacement, MarkerPlacement, ZonePlacement]);
+
+const Weighted = z.strictObject({ prefab: Id, weight: Positive.default(1) });
+
+const Mission = z.strictObject({
+  id: Id,
+  title: z.string().min(1).max(60),
+  subtitle: z.string().max(160).optional(),
+  kind: z.enum(MISSION_KINDS),
+  /** Marker id where the player starts. */
+  start: Id,
+  /** Marker ids in order. */
+  checkpoints: z.array(Id).default([]),
+  /** Seconds per difficulty; 0 = unlimited. A single number applies to both. */
+  timeLimitSec: z.union([NonNegative, z.partialRecord(z.enum(DIFFICULTY_TIERS), NonNegative)]).default(0),
+  laps: Positive.int().optional(),
+  rivals: z.boolean().optional(),
+  targetSmashCount: Positive.int().optional(),
+});
+
+export const Level = z.strictObject({
+  ...header(ContentFormat.Level),
+  name: z.string().min(1).max(60),
+  theme: Id,
+  seed: z.number().int().default(1),
+  bounds: z.strictObject({ halfExtent: Positive }),
+  roads: z.strictObject({
+    grid: z.strictObject({
+      avenuesX: z.array(Finite).min(2),
+      streetsZ: z.array(Finite).min(2),
+    }),
+    laneWidthM: Positive.optional(),
+    speedLimitKmh: Positive.optional(),
+  }),
+  entities: z.array(LevelEntity).default([]),
+  population: z
+    .strictObject({
+      traffic: z.strictObject({ count: NonNegative.int(), pool: z.array(Weighted).min(1) }).optional(),
+      police: z.strictObject({ count: NonNegative.int(), prefab: Id }).optional(),
+      rivals: z.array(z.strictObject({ name: z.string().max(30), prefab: Id, tint: HexColor.optional() })).optional(),
+      pedestrians: z.strictObject({ density: Unit, pool: z.array(Weighted).min(1) }).optional(),
+    })
+    .default({}),
+  missions: z.array(Mission).default([]),
+});
+export type Level = z.infer<typeof Level>;
+export type LevelEntity = z.infer<typeof LevelEntity>;
+
+/** A broken cross-reference inside one level file. */
+export interface LevelReferenceIssue {
+  path: (string | number)[];
+  message: string;
+}
+
+/**
+ * Checks what a schema cannot: ids are unique and missions only name markers
+ * that exist. Prefab ids are checked against the catalog by the loader.
+ */
+export function checkLevelReferences(level: Level): LevelReferenceIssue[] {
+  const issues: LevelReferenceIssue[] = [];
+  const seen = new Map<string, number>();
+  const markers = new Set<string>();
+  level.entities.forEach((entity, i) => {
+    if (!entity.id) return;
+    const first = seen.get(entity.id);
+    if (first !== undefined) {
+      issues.push({ path: ['entities', i, 'id'], message: `duplicate id "${entity.id}" (first used at entities[${first}])` });
+    } else {
+      seen.set(entity.id, i);
+    }
+    if (entity.kind === 'marker') markers.add(entity.id);
+  });
+
+  const missionIds = new Set<string>();
+  level.missions.forEach((mission, i) => {
+    if (missionIds.has(mission.id)) issues.push({ path: ['missions', i, 'id'], message: `duplicate mission id "${mission.id}"` });
+    missionIds.add(mission.id);
+    if (!markers.has(mission.start)) {
+      issues.push({ path: ['missions', i, 'start'], message: `no marker "${mission.start}"` });
+    }
+    mission.checkpoints.forEach((cp, j) => {
+      if (!markers.has(cp)) issues.push({ path: ['missions', i, 'checkpoints', j], message: `no marker "${cp}"` });
+    });
+    if (mission.kind === 'circuit' && !mission.laps) {
+      issues.push({ path: ['missions', i, 'laps'], message: 'circuit missions need "laps"' });
+    }
+    if (mission.kind === 'rampage' && !mission.targetSmashCount) {
+      issues.push({ path: ['missions', i, 'targetSmashCount'], message: 'rampage missions need "targetSmashCount"' });
+    }
+  });
+  return issues;
+}

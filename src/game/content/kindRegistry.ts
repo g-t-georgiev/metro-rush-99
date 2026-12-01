@@ -1,0 +1,115 @@
+import type { Component } from '@metro/shared';
+import { EntityKind } from '@metro/content';
+import {
+  ActiveComponent,
+  KinematicBodyComponent,
+  PedestrianBrainComponent,
+  RenderableComponent,
+  ShadowCasterComponent,
+  SteeringComponent,
+  TrafficBrainComponent,
+} from '../../ecs/components';
+
+/** Any component class, used only as a key here (never constructed by the registry). */
+type ComponentClass = abstract new (...args: never[]) => Component;
+
+/**
+ * How the loader turns content of a kind into the running game:
+ * - `bake`: folded into static world data (road graph, colliders, `PropGrid`, instanced meshes);
+ * - `spawn`: becomes one ECS entity per instance, with the listed components;
+ * - `reference`: data other content points at (markers, zones); no entity of its own.
+ */
+export type KindStage = 'bake' | 'spawn' | 'reference';
+
+export interface KindSpec {
+  stage: KindStage;
+  /** Components a spawned entity of this kind carries (spawn kinds only). */
+  components: readonly ComponentClass[];
+  /** Systems that act on this kind, by name, for docs and the editor's inspector. */
+  systems: readonly string[];
+  /** Where today's code builds it; roadmap PRs 1.3 and 1.4 move each to the loader. */
+  builtBy: string;
+}
+
+/**
+ * The contract between content files and the engine: every `EntityKind` has
+ * exactly one entry (the `satisfies` check fails the build if one is missing).
+ */
+export const KIND_REGISTRY = {
+  [EntityKind.Road]: {
+    stage: 'bake',
+    components: [],
+    systems: ['TrafficAISystem', 'RivalRaceSystem'],
+    builtBy: 'cityBuilder.buildRoadNodes',
+  },
+  [EntityKind.Intersection]: {
+    stage: 'bake',
+    components: [],
+    systems: ['TrafficAISystem (signals)', 'PedestrianAISystem (crosswalks)'],
+    builtBy: 'cityBuilder.createMidtownCity',
+  },
+  [EntityKind.Building]: {
+    stage: 'bake',
+    components: [],
+    systems: ['AgentStaticCollisionSystem', 'VehiclePhysicsSystem'],
+    builtBy: 'cityBuilder.addBuilding',
+  },
+  [EntityKind.Landmark]: {
+    stage: 'bake',
+    components: [],
+    systems: ['AgentStaticCollisionSystem', 'VehiclePhysicsSystem'],
+    builtBy: 'cityBuilder.createMidtownCity',
+  },
+  [EntityKind.Prop]: {
+    stage: 'bake',
+    components: [],
+    systems: ['PropSimulationSystem', 'MissionSystem (rampage)'],
+    builtBy: 'cityBuilder.populateProps',
+  },
+  [EntityKind.Ramp]: {
+    stage: 'bake',
+    components: [],
+    systems: ['VehiclePhysicsSystem'],
+    builtBy: 'cityBuilder.addRamp',
+  },
+  [EntityKind.Bridge]: {
+    stage: 'bake',
+    components: [],
+    systems: ['VehiclePhysicsSystem'],
+    builtBy: 'cityBuilder.createMidtownCity',
+  },
+  [EntityKind.Drawbridge]: {
+    stage: 'bake',
+    components: [],
+    systems: ['VehiclePhysicsSystem', 'TrafficAISystem (bridge gap)'],
+    builtBy: 'cityBuilder.createMidtownCity',
+  },
+  [EntityKind.Vehicle]: {
+    stage: 'spawn',
+    components: [ActiveComponent, KinematicBodyComponent, SteeringComponent, TrafficBrainComponent, RenderableComponent, ShadowCasterComponent],
+    systems: ['TrafficAISystem', 'PolicePursuitSystem', 'RivalRaceSystem', 'AgentLocomotionSystem', 'AgentTrafficCollisionSystem'],
+    builtBy: 'prefabs.EntityFactory',
+  },
+  [EntityKind.Pedestrian]: {
+    stage: 'spawn',
+    components: [ActiveComponent, KinematicBodyComponent, SteeringComponent, PedestrianBrainComponent, RenderableComponent],
+    systems: ['PedestrianAISystem', 'AgentLocomotionSystem'],
+    builtBy: 'prefabs.EntityFactory',
+  },
+  [EntityKind.Marker]: {
+    stage: 'reference',
+    components: [],
+    systems: ['MissionSystem'],
+    builtBy: 'missions.CITY_MISSIONS',
+  },
+  [EntityKind.Zone]: {
+    stage: 'reference',
+    components: [],
+    systems: ['PolicePursuitSystem', 'PedestrianAISystem'],
+    builtBy: '(new in the level format)',
+  },
+} as const satisfies Record<EntityKind, KindSpec>;
+
+export function kindSpec(kind: EntityKind): KindSpec {
+  return KIND_REGISTRY[kind];
+}
