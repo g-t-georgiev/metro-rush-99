@@ -64,7 +64,7 @@ import { EntityFactory, PEDESTRIAN_SHIRTS } from './prefabs';
 import { ChaseCameraController } from './chaseCamera';
 import { BACKEND_ENABLED } from '../config/runtime';
 import { CityMapLayout, CityWorld, createMidtownCity } from './cityBuilder';
-import { riverRespawn } from './river';
+import { riverRespawn, SINK_DEPTH_M, SINK_SECONDS } from './river';
 import {
   DifficultyTier,
   MissionDefinition,
@@ -629,7 +629,10 @@ export class GameWorld {
     this.camera.aspect = width / Math.max(height, 1);
   }
 
-  /** Put the car back on the nearest bank road. Damage stays: the river is no repair shop. */
+  /** Seconds left of sinking after going into the river; 0 when on land. */
+  private sinkTimer = 0;
+  private readonly sinkAt = vec3.create();
+
   private splashIntoRiver(): void {
     const v = this.vehicle;
     for (let i = 0; i < 24; i++) {
@@ -638,7 +641,27 @@ export class GameWorld {
       this.particles.spawn(x, 0.3, z, Math.cos(a) * 4, 6 + (i % 4), Math.sin(a) * 4, 0.5, 0.5, 0.5, SPLASH_TINT, 0.9, -14);
     }
     this.audio.playImpact(0.6);
-    const pose = riverRespawn(this.city.river, v.position.x, v.position.z);
+    vec3.copy(this.sinkAt, v.position);
+    this.sinkTimer = SINK_SECONDS;
+    this.holdSinking(0);
+  }
+
+  /** Dead in the water: no speed, slowly going under, whatever physics wanted this step. */
+  private holdSinking(dt: number): void {
+    const v = this.vehicle;
+    this.sinkTimer = Math.max(0, this.sinkTimer - dt);
+    const progress = 1 - this.sinkTimer / SINK_SECONDS;
+    vec3.set(v.position, this.sinkAt.x, this.sinkAt.y - progress * SINK_DEPTH_M, this.sinkAt.z);
+    vec3.set(v.velocity, 0, 0, 0);
+    vec3.set(v.angularVelocity, 0, 0, 0);
+    v.forwardSpeedMs = 0;
+    if (this.sinkTimer === 0) this.backToBank();
+  }
+
+  /** Put the car back on the nearest bank road. Damage stays: the river is no repair shop. */
+  private backToBank(): void {
+    const v = this.vehicle;
+    const pose = riverRespawn(this.city.river, this.sinkAt.x, this.sinkAt.z);
     const health = v.health;
     const deform: typeof v.deformLevels = [...v.deformLevels];
     v.reset(pose.x, 0.85, pose.z, pose.yawRad);
@@ -649,6 +672,7 @@ export class GameWorld {
 
   public resetVehicle(): void {
     const m = this.missions.getCurrentMission();
+    this.sinkTimer = 0;
     this.vehicle.reset(m.spawn.x, m.spawn.y, m.spawn.z, m.spawn.yawRad);
     this.chaseCam.snapToVehicle(this.camera, this.vehicle);
   }
@@ -671,6 +695,7 @@ export class GameWorld {
       this.resetArenaProps();
     }
     this.city.setCircuitMode(m.kind === 'circuit');
+    this.sinkTimer = 0;
     this.vehicle.reset(m.spawn.x, m.spawn.y, m.spawn.z, m.spawn.yawRad);
     this.resetRivalsForMission();
     this.chaseCam.snapToVehicle(this.camera, this.vehicle);
@@ -730,8 +755,10 @@ export class GameWorld {
 
     this.ecs.stepFixed(dt, this.elapsedTime);
 
-    // In the river (fell short of a drawbridge jump): splash and go back to the bank road.
-    if (this.vehicle.currentSurface === 'water' && this.vehicle.groundedCount > 0) {
+    // In the river (fell short of a drawbridge jump): splash, sink dead in the water, then back to the bank road.
+    if (this.sinkTimer > 0) {
+      this.holdSinking(dt);
+    } else if (this.vehicle.currentSurface === 'water' && this.vehicle.groundedCount > 0) {
       this.splashIntoRiver();
     }
 
@@ -831,6 +858,7 @@ export class GameWorld {
         city: this.city,
         progression: this.progression,
         policeChasing: this.policeSystem.anyChasing,
+        sinking: this.sinkTimer > 0,
         topSpeedKmh: this.topSpeedKmh,
         fps: this.lastFps,
         drawCalls: this.renderer.lastDrawCalls,

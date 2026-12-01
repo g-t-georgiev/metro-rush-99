@@ -21,6 +21,11 @@ export interface RiverLayout {
 }
 
 export const QUAY_WALL_HEIGHT_M = 1.1;
+/** A car that goes in sinks, dead in the water, for this long before it is put back on the bank. */
+export const SINK_SECONDS = 1.6;
+/** How far it sinks in that time. */
+export const SINK_DEPTH_M = 1.8;
+export const SPLASH_MESSAGE = 'Splashdown! Towing you back to the bank…';
 export const QUAY_WALL_THICKNESS_M = 0.8;
 
 /** One wall segment per bank per gap between crossings. */
