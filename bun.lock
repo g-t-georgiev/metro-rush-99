@@ -31,6 +31,33 @@
         "typescript": "^7.0.2",
       },
     },
+    "apps/server": {
+      "name": "@metro/server",
+      "version": "1.0.0",
+      "dependencies": {
+        "@metro/shared": "workspace:*",
+        "@metro/storage": "workspace:*",
+      },
+    },
+    "apps/web": {
+      "name": "@metro/web",
+      "version": "1.0.0",
+      "dependencies": {
+        "@metro/shared": "workspace:*",
+        "@metro/storage": "workspace:*",
+      },
+    },
+    "packages/shared": {
+      "name": "@metro/shared",
+      "version": "1.0.0",
+    },
+    "packages/storage": {
+      "name": "@metro/storage",
+      "version": "1.0.0",
+      "dependencies": {
+        "@metro/shared": "workspace:*",
+      },
+    },
   },
   "packages": {
     "@babel/code-frame": ["@babel/code-frame@7.29.7", "", { "dependencies": { "@babel/helper-validator-identifier": "^7.29.7", "js-tokens": "^4.0.0", "picocolors": "^1.1.1" } }, "sha512-Aup7aUOfpbAUg2ROOJN6Iw5f9DMBlzu0mIkm/malLQFN/YQgO48wCj0Kxa3sEHJvPVFg7siR+qRInwXd2qhQKw=="],
@@ -104,6 +131,14 @@
     "@jridgewell/sourcemap-codec": ["@jridgewell/sourcemap-codec@1.6.0", "", {}, "sha512-T7jf+5zgsZHwNJ4lvQ7/aezbyk0nNX+zJVWpmHA7VYsEx7a7qr5Rg5IbtJFqkgze5Y2sruq1RUY8Q837Od7iFw=="],
 
     "@jridgewell/trace-mapping": ["@jridgewell/trace-mapping@0.3.31", "", { "dependencies": { "@jridgewell/resolve-uri": "^3.1.0", "@jridgewell/sourcemap-codec": "^1.4.14" } }, "sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw=="],
+
+    "@metro/server": ["@metro/server@workspace:apps/server"],
+
+    "@metro/shared": ["@metro/shared@workspace:packages/shared"],
+
+    "@metro/storage": ["@metro/storage@workspace:packages/storage"],
+
+    "@metro/web": ["@metro/web@workspace:apps/web"],
 
     "@oxc-project/runtime": ["@oxc-project/runtime@0.159.0", "", {}, "sha512-z+wJlHpqB2rsnQ5PbQlWKC7lYISlHrniQ3N5JF4LGaa+kOopx5u5DMT2P7pN12fsXFg1gVcoLdRXPRyIS61OKQ=="],
 
