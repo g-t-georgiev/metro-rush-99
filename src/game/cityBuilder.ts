@@ -87,6 +87,33 @@ function makeTransform(x: number, y: number, z: number, yawRad = 0): Mat4 {
   return m;
 }
 
+/** North-south avenues and east-west streets of Midtown (world x / z of each road's centre line). */
+export const MIDTOWN_AVENUES_X: readonly number[] = [-210, -120, -30, 60, 148, 260];
+export const MIDTOWN_STREETS_Z: readonly number[] = [-210, -120, -30, 60, 150, 240];
+
+/**
+ * One road node per intersection, linked to its grid neighbours. The river runs
+ * between the last two avenues: only the bridge streets (rows 1 and 3) cross it.
+ */
+export function buildRoadNodes(avenuesX: readonly number[], streetsZ: readonly number[]): CityRoadNode[] {
+  const roadNodes: CityRoadNode[] = [];
+  const cols = avenuesX.length;
+  const rows = streetsZ.length;
+  const isBridgeRow = (r: number) => r === 1 || r === 3;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const id = r * cols + c;
+      const neighbors: number[] = [];
+      if (c > 0 && (c !== 5 || isBridgeRow(r))) neighbors.push(id - 1);
+      if (c < cols - 1 && (c !== 4 || isBridgeRow(r))) neighbors.push(id + 1);
+      if (r > 0) neighbors.push(id - cols);
+      if (r < rows - 1) neighbors.push(id + cols);
+      roadNodes.push({ id, x: avenuesX[c], z: streetsZ[r], neighbors });
+    }
+  }
+  return roadNodes;
+}
+
 export function createMidtownCity(
   renderer: WebGL2Renderer,
   textures: ProceduralTextureSet,
@@ -110,8 +137,8 @@ export function createMidtownCity(
   });
 
   // 2. Major City Avenues & Cross Streets
-  const avenuesX = [-210, -120, -30, 60, 148, 260];
-  const streetsZ = [-210, -120, -30, 60, 150, 240];
+  const avenuesX = [...MIDTOWN_AVENUES_X];
+  const streetsZ = [...MIDTOWN_STREETS_Z];
 
   const nsRoadMesh = renderer.uploadMesh(createPlaneMesh(20, 620, 1, 32, [1, 1, 1]));
   for (const ax of avenuesX) {
@@ -684,27 +711,7 @@ export function createMidtownCity(
   updatePropInstances(1);
 
   // 13. Street Routing Waypoint Graph for Traffic, Police & Rival AI
-  const roadNodes: CityRoadNode[] = [];
-  const cols = avenuesX.length;
-  const rows = streetsZ.length;
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      const id = r * cols + c;
-      const neighbors: number[] = [];
-      if (c > 0) {
-        // Avoid crossing river on non-bridge rows!
-        const leftIsRiverGap = c === 5 && r !== 1 && r !== 3;
-        if (!leftIsRiverGap) neighbors.push(r * cols + (c - 1));
-      }
-      if (c < cols - 1) {
-        const rightIsRiverGap = c === 4 && r !== 1 && r !== 3;
-        if (!rightIsRiverGap) neighbors.push(r * cols + (c + 1));
-      }
-      if (r > 0) neighbors.push((r - 1) * cols + c);
-      if (r < rows - 1) neighbors.push((r + 1) * cols + c);
-      roadNodes.push({ id, x: avenuesX[c], z: streetsZ[r], neighbors });
-    }
-  }
+  const roadNodes = buildRoadNodes(avenuesX, streetsZ);
 
   const roadGraph: CityRoadGraph = {
     nodes: roadNodes,

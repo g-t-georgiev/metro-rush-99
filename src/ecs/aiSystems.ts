@@ -1,6 +1,7 @@
 import { ECSWorld, System, SystemContext } from '@metro/shared';
 import { clamp, lerp, mat4, quat, vec3 } from '../engine/math';
 import { DifficultyTier } from '../game/missions';
+import { planRoadRoute } from '../game/roadRoute';
 import {
   ActiveComponent,
   KinematicBodyComponent,
@@ -15,6 +16,11 @@ import {
 } from './components';
 import { AgentImpactEvent } from './events';
 import { CityResource, MissionResource } from './resources';
+
+/** A rival counts a road waypoint as reached inside this radius (metres). */
+const RIVAL_WAYPOINT_RADIUS = 9;
+/** Pushed this far from its next waypoint, a rival plans a new route. */
+const RIVAL_REPLAN_DISTANCE = 70;
 
 /*
  * Brains: each one decides where its agents want to go and writes that into
@@ -202,6 +208,7 @@ export class RivalRaceSystem extends System {
 
   public update(world: ECSWorld): void {
     const missionRes = world.getResource(MissionResource);
+    const graph = world.getResource(CityResource)?.city.roadGraph;
     const players = world.query(PlayerVehicleComponent);
     if (!missionRes || players.length === 0) return;
 
@@ -250,8 +257,12 @@ export class RivalRaceSystem extends System {
             }
           }
 
-          const diffBoost = this.difficulty === 'professional' ? 1.18 : 0.9;
-          steer.seek(cp.x, cp.z, r.baseSpeed * diffBoost, 3.6);
+          const target = mission.checkpoints[r.checkpointIndex];
+          if (target) {
+            const wp = this.nextWaypoint(r, body.position.x, body.position.z, target, graph);
+            const diffBoost = this.difficulty === 'professional' ? 1.18 : 0.9;
+            steer.seek(wp.x, wp.z, r.baseSpeed * diffBoost, 3.6);
+          }
         }
       }
 
@@ -267,6 +278,33 @@ export class RivalRaceSystem extends System {
     }
 
     manager.setRaceStandings(1 + aheadCount, 1 + rivals.length);
+  }
+
+  /**
+   * Where a rival steers this step: along the roads toward `target`, planning
+   * a route when the checkpoint changes or the rival is knocked off course.
+   */
+  private nextWaypoint(
+    r: RivalBrainComponent,
+    x: number,
+    z: number,
+    target: { x: number; z: number },
+    graph: CityResource['city']['roadGraph'] | undefined,
+  ): { x: number; z: number } {
+    if (!graph) return target;
+    const key = r.lap * 1000 + r.checkpointIndex;
+    let wp = r.route[r.routeIndex];
+    if (r.routeKey !== key || !wp || Math.hypot(wp.x - x, wp.z - z) > RIVAL_REPLAN_DISTANCE) {
+      r.route = planRoadRoute(graph, x, z, target.x, target.z);
+      r.routeIndex = 0;
+      r.routeKey = key;
+      wp = r.route[0];
+    }
+    // Advance past reached corners; the last point is the checkpoint itself.
+    while (r.routeIndex < r.route.length - 1 && Math.hypot(wp.x - x, wp.z - z) < RIVAL_WAYPOINT_RADIUS) {
+      wp = r.route[++r.routeIndex];
+    }
+    return wp ?? target;
   }
 }
 

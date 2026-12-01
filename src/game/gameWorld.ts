@@ -405,6 +405,7 @@ export class GameWorld {
       r.checkpointIndex = 0;
       r.lap = 1;
       r.finished = false;
+      r.clearRoute();
       body.stunTimer = 0;
       vec3.set(body.velocity, 0, 0, 0);
       const side = (i % 2 === 0 ? -1 : 1) * 3.8;
@@ -577,6 +578,7 @@ export class GameWorld {
       r.checkpointIndex = saved.checkpointIndex;
       r.lap = saved.lap;
       r.finished = saved.finished;
+      r.clearRoute();
     }
 
     this.settings.restore(state.settings);
