@@ -1,5 +1,6 @@
 import { clamp } from '../math';
 import { GamepadInputAdapter } from './GamepadInputAdapter';
+import { rebindKey, sanitizeBindings } from './bindings';
 import { KeyboardInputAdapter } from './KeyboardInputAdapter';
 import { TouchInputAdapter } from './TouchInputAdapter';
 import {
@@ -94,10 +95,15 @@ export class GameInputController {
     return clone;
   }
 
-  public setActionBinding(action: GameAction, primaryCode: string): void {
-    const existing = this.bindings[action].filter((c) => c !== primaryCode);
-    this.bindings[action] = [primaryCode, ...existing].slice(0, 2);
+  /**
+   * Bind `primaryCode` to `action`, taking it off any other action so one key
+   * never drives two. Returns the action it was taken from, if any.
+   */
+  public setActionBinding(action: GameAction, primaryCode: string): GameAction | null {
+    const { bindings, takenFrom } = rebindKey(this.bindings, action, primaryCode);
+    this.bindings = bindings;
     this.saveBindings();
+    return takenFrom;
   }
 
   public resetDefaultBindings(): KeyBindingMap {
@@ -109,17 +115,7 @@ export class GameInputController {
   private loadBindings(): KeyBindingMap {
     try {
       const raw = window.localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as Partial<KeyBindingMap>;
-        const merged = structuredClone(DEFAULT_KEY_BINDINGS);
-        for (const action of Object.keys(DEFAULT_KEY_BINDINGS) as GameAction[]) {
-          const val = parsed[action];
-          if (Array.isArray(val) && val.every((v) => typeof v === 'string')) {
-            merged[action] = val.slice(0, 2);
-          }
-        }
-        return merged;
-      }
+      if (raw) return sanitizeBindings(JSON.parse(raw));
     } catch {
       // Ignore storage errors
     }
