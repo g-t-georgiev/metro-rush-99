@@ -194,6 +194,10 @@ export class PoliceBrainComponent extends Component {
   public static override readonly typeName = 'PoliceBrainComponent';
   public chasing = false;
   public heatTimer = 0;
+  /** Parked broadside across a street as part of a roadblock. */
+  public roadblock = false;
+  /** After ramming the player, seconds left backing off before the next lunge. */
+  public ramCooldown = 0;
 }
 
 /** Rival racer progress through the current mission. */

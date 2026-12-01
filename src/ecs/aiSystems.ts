@@ -1,7 +1,13 @@
 import { ECSWorld, System, SystemContext } from '@metro/shared';
 import { clamp, lerp, mat4, quat, vec3 } from '../engine/math';
 import { DifficultyTier } from '../game/missions';
-import { planRoadRoute } from '../game/roadRoute';
+import {
+  distancePastRoadblock,
+  pickRoadblockSite,
+  RoadblockSite,
+  roadblockSlots,
+} from '../game/policeTactics';
+import { nearestRoadNode, planRoadRoute } from '../game/roadRoute';
 import {
   followSpeedLimit,
   signalLight,
@@ -23,6 +29,22 @@ import {
 } from './components';
 import { AgentImpactEvent } from './events';
 import { CityResource, MissionResource } from './resources';
+
+/** A chasing cop this close lunges straight at the player instead of leading them. */
+const RAM_RANGE_M = 18;
+/** Seconds a cop backs off after a ram before it lunges again. */
+const RAM_RECOVER_SEC = 1.1;
+/** Only cops this far from the player are called in to a roadblock (out of sight). */
+const ROADBLOCK_CALL_IN_MIN_M = 110;
+/** A roadblock is lifted once the player is this far past it, or after ROADBLOCK_MAX_SEC. */
+const ROADBLOCK_CLEAR_PAST_M = 45;
+const ROADBLOCK_MAX_SEC = 30;
+
+interface ActiveRoadblock {
+  site: RoadblockSite;
+  cops: number[];
+  age: number;
+}
 
 /** A rival counts a road waypoint as reached inside this radius (metres). */
 const RIVAL_WAYPOINT_RADIUS = 9;
@@ -147,6 +169,10 @@ export class PolicePursuitSystem extends System {
   public density = 0.75;
   public difficulty: DifficultyTier = 'amateur';
   public anyChasing = false;
+  /** The roadblock currently set up ahead of the player, if any. */
+  public roadblock: ActiveRoadblock | null = null;
+  /** Seconds until the next roadblock may be set up. */
+  private roadblockCooldown = 4;
 
   public update(world: ECSWorld, ctx: SystemContext): void {
     const cityRes = world.getResource(CityResource);
@@ -158,6 +184,7 @@ export class PolicePursuitSystem extends System {
     const nodes = city.roadGraph.nodes;
     const policeImmune = player.config.archetypeId === 'interceptor_gt';
     const playerSpeed = Math.hypot(player.velocity.x, player.velocity.z);
+    const pro = this.difficulty === 'professional';
 
     const cops = world.query(
       PoliceBrainComponent,
@@ -170,6 +197,8 @@ export class PolicePursuitSystem extends System {
     const impacts = world.events.read(AgentImpactEvent);
     const activeQuota = Math.round(cops.length * clamp(this.density, 0, 1));
     let chasingNow = false;
+
+    this.updateRoadblock(world, cops, player, ctx.dt);
 
     for (let i = 0; i < cops.length; i++) {
       const id = cops[i];
@@ -186,19 +215,24 @@ export class PolicePursuitSystem extends System {
       const renderable = world.getComponent(id, RenderableComponent);
 
       const distToPlayer = Math.hypot(player.position.x - body.position.x, player.position.z - body.position.z);
+      const hitPlayer = impacts.some((e) => e.entity === id);
+      p.ramCooldown = Math.max(0, p.ramCooldown - ctx.dt);
 
       if (policeImmune) {
         p.chasing = false;
         p.heatTimer = 0;
       } else {
-        if (impacts.some((e) => e.entity === id)) {
+        if (hitPlayer) {
+          // A ram (or being rammed, or crashing the roadblock) starts or feeds the chase.
+          if (p.chasing) p.ramCooldown = RAM_RECOVER_SEC;
           p.chasing = true;
+          p.roadblock = false;
           p.heatTimer = 12;
         }
-        const triggerSpeed = this.difficulty === 'professional' ? 27 : 34;
-        if (distToPlayer < 48 && (playerSpeed > triggerSpeed || player.lastImpactDeltaV > 6.5)) {
+        const triggerSpeed = pro ? 27 : 34;
+        if (!p.roadblock && distToPlayer < 48 && (playerSpeed > triggerSpeed || player.lastImpactDeltaV > 6.5)) {
           p.chasing = true;
-          p.heatTimer = this.difficulty === 'professional' ? 14 : 9;
+          p.heatTimer = pro ? 14 : 9;
         }
         if (p.heatTimer > 0) {
           p.heatTimer = Math.max(0, p.heatTimer - ctx.dt);
@@ -208,16 +242,38 @@ export class PolicePursuitSystem extends System {
         }
       }
 
-      if (p.chasing) {
+      if (p.roadblock) {
+        // Parked across the street with the lights going: hold position.
+        steer.stop();
+        if (renderable) renderable.items[0].tint = flashTint(ctx.elapsedTime);
+      } else if (p.chasing) {
         chasingNow = true;
-        const interceptX = player.position.x + player.velocity.x * 0.4;
-        const interceptZ = player.position.z + player.velocity.z * 0.4;
-        const chaseSpeed = this.difficulty === 'professional' ? 43 : 34;
-        steer.seek(interceptX, interceptZ, chaseSpeed, 3.6);
-
-        // Flash red/blue tint cue during chase
-        const flashPhase = Math.floor(ctx.elapsedTime * 8) % 2;
-        if (renderable) renderable.items[0].tint = flashPhase === 0 ? [1.0, 0.86, 0.86, 1] : [0.86, 0.92, 1.0, 1];
+        const chaseSpeed = pro ? 43 : 34;
+        if (p.ramCooldown > 0) {
+          // Just rammed: ease off and stay on the player's tail.
+          steer.seek(
+            player.position.x + player.velocity.x * 0.4,
+            player.position.z + player.velocity.z * 0.4,
+            chaseSpeed * 0.55,
+            3.0,
+          );
+        } else if (distToPlayer < RAM_RANGE_M) {
+          // Close enough to ram: aim at where the car is, not where it's going, and floor it.
+          steer.seek(
+            player.position.x + player.velocity.x * 0.12,
+            player.position.z + player.velocity.z * 0.12,
+            chaseSpeed * (pro ? 1.3 : 1.15),
+            4.6,
+          );
+        } else {
+          steer.seek(
+            player.position.x + player.velocity.x * 0.4,
+            player.position.z + player.velocity.z * 0.4,
+            chaseSpeed,
+            3.6,
+          );
+        }
+        if (renderable) renderable.items[0].tint = flashTint(ctx.elapsedTime);
       } else {
         if (renderable) renderable.items[0].tint = [1, 1, 1, 1];
         const tgtNode = nodes[route.targetNodeId];
@@ -239,6 +295,94 @@ export class PolicePursuitSystem extends System {
 
     this.anyChasing = chasingNow;
   }
+
+  /**
+   * Roadblocks: while a chase is on, call two out-of-sight patrol cars to park
+   * across the street the player is fleeing down, short of the next junction.
+   * Lifted once the player is past it, the chase ends, or it times out.
+   */
+  private updateRoadblock(
+    world: ECSWorld,
+    cops: readonly number[],
+    player: { position: { x: number; z: number }; velocity: { x: number; z: number } },
+    dt: number,
+  ): void {
+    const nodes = world.requireResource(CityResource).city.roadGraph.nodes;
+    this.roadblockCooldown = Math.max(0, this.roadblockCooldown - dt);
+
+    const block = this.roadblock;
+    if (block) {
+      block.age += dt;
+      const manned = block.cops.filter((id) => world.getComponent(id, PoliceBrainComponent)?.roadblock);
+      if (
+        !this.anyChasing ||
+        manned.length === 0 ||
+        block.age > ROADBLOCK_MAX_SEC ||
+        distancePastRoadblock(block.site, player.position.x, player.position.z) > ROADBLOCK_CLEAR_PAST_M
+      ) {
+        this.liftRoadblock(world);
+      }
+      return;
+    }
+
+    if (!this.anyChasing || this.roadblockCooldown > 0) return;
+    // Try again shortly if there's nowhere to put one right now.
+    this.roadblockCooldown = 2;
+    const speed = Math.hypot(player.velocity.x, player.velocity.z);
+    if (speed < 8) return;
+    const site = pickRoadblockSite(nodes, player.position.x, player.position.z, player.velocity.x, player.velocity.z);
+    if (!site) return;
+
+    const available: number[] = [];
+    for (const id of cops) {
+      if (available.length === 2) break;
+      if (!world.requireComponent(id, ActiveComponent).active) continue;
+      const brain = world.requireComponent(id, PoliceBrainComponent);
+      if (brain.chasing || brain.roadblock) continue;
+      const { position } = world.requireComponent(id, KinematicBodyComponent).body;
+      if (Math.hypot(position.x - player.position.x, position.z - player.position.z) < ROADBLOCK_CALL_IN_MIN_M) continue;
+      available.push(id);
+    }
+    if (available.length === 0) return;
+
+    const slots = roadblockSlots(site, available.length);
+    for (let i = 0; i < available.length; i++) {
+      const id = available[i];
+      const { body } = world.requireComponent(id, KinematicBodyComponent);
+      body.position.x = slots[i].x;
+      body.position.z = slots[i].z;
+      body.headingRad = slots[i].headingRad;
+      vec3.set(body.velocity, 0, 0, 0);
+      body.stunTimer = 0;
+      world.requireComponent(id, PoliceBrainComponent).roadblock = true;
+    }
+    this.roadblock = { site, cops: available, age: 0 };
+    this.roadblockCooldown = this.difficulty === 'professional' ? 12 : 20;
+  }
+
+  /** Send the roadblock's cars back to patrolling from the nearest junction. */
+  private liftRoadblock(world: ECSWorld): void {
+    const block = this.roadblock;
+    this.roadblock = null;
+    if (!block) return;
+    const graph = world.requireResource(CityResource).city.roadGraph;
+    for (const id of block.cops) {
+      const brain = world.getComponent(id, PoliceBrainComponent);
+      if (!brain?.roadblock) continue;
+      brain.roadblock = false;
+      const route = world.getComponent(id, RouteFollowerComponent);
+      const body = world.getComponent(id, KinematicBodyComponent)?.body;
+      if (!route || !body) continue;
+      const nearest = nearestRoadNode(graph, body.position.x, body.position.z);
+      if (nearest < 0) continue;
+      route.currentNodeId = nearest;
+      route.targetNodeId = graph.nodes[nearest].neighbors[0] ?? nearest;
+    }
+  }
+}
+
+function flashTint(elapsedTime: number): [number, number, number, number] {
+  return Math.floor(elapsedTime * 8) % 2 === 0 ? [1.0, 0.86, 0.86, 1] : [0.86, 0.92, 1.0, 1];
 }
 
 export class RivalRaceSystem extends System {
