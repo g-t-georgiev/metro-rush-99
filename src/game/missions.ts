@@ -1,6 +1,7 @@
 import { Vec3 } from '../engine/math';
 
-export type MissionKind = 'cruise' | 'blitz' | 'checkpoint' | 'rampage';
+export type MissionKind = 'cruise' | 'blitz' | 'checkpoint' | 'circuit' | 'rampage';
+export type DifficultyTier = 'amateur' | 'professional';
 
 export interface MissionCheckpoint {
   x: number;
@@ -14,7 +15,9 @@ export interface MissionDefinition {
   title: string;
   subtitle: string;
   kind: MissionKind;
-  timeLimitSec: number; // 0 = unlimited (Cruise)
+  timeLimitSec: number; // 0 = unlimited
+  laps?: number;
+  hasRivals?: boolean;
   targetSmashCount?: number;
   spawn: { x: number; y: number; z: number; yawRad: number };
   checkpoints: MissionCheckpoint[];
@@ -27,13 +30,17 @@ export interface MissionHudState {
   status: 'idle' | 'active' | 'completed' | 'failed';
   checkpointIndex: number;
   totalCheckpoints: number;
+  lap: number;
+  totalLaps: number;
+  racePosition: number;
+  totalRacers: number;
   timeRemainingSec: number;
   elapsedSec: number;
   targetPosition: Vec3 | null;
   targetRadius: number;
   targetLabel: string;
   distanceMeters: number;
-  bearingRad: number; // Relative angle for compass/indicator
+  bearingRad: number;
   smashGoal: number;
   smashProgress: number;
 }
@@ -42,7 +49,7 @@ export const CITY_MISSIONS: readonly MissionDefinition[] = [
   {
     id: 'blitz-harbor-dash',
     title: 'Harbor Drawbridge Blitz',
-    subtitle: 'Race from Downtown Avenue across the Harbor Drawbridge to Pier Gate.',
+    subtitle: 'Beat the clock from Downtown across the Harbor Drawbridge to Pier Gate.',
     kind: 'blitz',
     timeLimitSec: 45,
     spawn: { x: -30, y: 0.85, z: 60, yawRad: -Math.PI * 0.5 },
@@ -53,16 +60,33 @@ export const CITY_MISSIONS: readonly MissionDefinition[] = [
   },
   {
     id: 'checkpoint-midtown-loop',
-    title: 'Midtown Shortcut Circuit',
-    subtitle: 'Clear 4 open-route city checkpoints through Downtown, Park, and Harbor.',
+    title: 'Midtown Checkpoint Race',
+    subtitle: 'Open-city street sprint vs 3 Rival Drivers through Downtown, Harbor, and Park.',
     kind: 'checkpoint',
-    timeLimitSec: 90,
+    timeLimitSec: 105,
+    hasRivals: true,
     spawn: { x: -30, y: 0.85, z: -30, yawRad: 0 },
     checkpoints: [
-      { x: -120, z: -120, radius: 13, label: 'Financial Plaza' },
-      { x: 60, z: -120, radius: 13, label: 'North Bridge Entry' },
-      { x: 260, z: -30, radius: 14, label: 'Harbor Boulevard' },
-      { x: 58, z: 60, radius: 16, label: 'Central Park Fountain' },
+      { x: -120, z: -120, radius: 14, label: 'Financial Plaza' },
+      { x: 60, z: -120, radius: 14, label: 'North Bridge Entry' },
+      { x: 260, z: -30, radius: 15, label: 'Harbor Boulevard' },
+      { x: 58, z: 60, radius: 17, label: 'Central Park Fountain' },
+    ],
+  },
+  {
+    id: 'circuit-downtown-gp',
+    title: 'Downtown L-Loop Circuit',
+    subtitle: '2-lap closed-avenue circuit underneath the Elevated L track vs 3 Rival Drivers.',
+    kind: 'circuit',
+    timeLimitSec: 120,
+    laps: 2,
+    hasRivals: true,
+    spawn: { x: -120, y: 0.85, z: 60, yawRad: Math.PI * 0.5 },
+    checkpoints: [
+      { x: -210, z: 60, radius: 14, label: 'West Loop Turn' },
+      { x: -210, z: -120, radius: 14, label: 'North-West Corner' },
+      { x: -30, z: -120, radius: 14, label: 'Downtown North Straight' },
+      { x: -30, z: 60, radius: 14, label: 'Central Plaza Hairpin' },
     ],
   },
   {
@@ -73,14 +97,12 @@ export const CITY_MISSIONS: readonly MissionDefinition[] = [
     timeLimitSec: 60,
     targetSmashCount: 15,
     spawn: { x: -120, y: 0.85, z: 105, yawRad: Math.PI },
-    checkpoints: [
-      { x: -120, z: 185, radius: 18, label: 'Civic Crate Stack' },
-    ],
+    checkpoints: [{ x: -120, z: 185, radius: 18, label: 'Civic Crate Stack' }],
   },
   {
     id: 'cruise-free-roam',
     title: 'Midtown Free Cruise',
-    subtitle: 'Explore downtown alleys, Central Park jumps, and the waterfront drawbridge.',
+    subtitle: 'Explore downtown alleys, Elevated L tracks, Central Park jumps, and harbor bridges.',
     kind: 'cruise',
     timeLimitSec: 0,
     spawn: { x: -30, y: 0.85, z: 60, yawRad: -Math.PI * 0.5 },
@@ -92,14 +114,26 @@ export class MissionManager {
   private currentMissionIndex = 0;
   private status: 'idle' | 'active' | 'completed' | 'failed' = 'active';
   private checkpointIndex = 0;
+  private currentLap = 1;
   private elapsedSec = 0;
   private baselineSmashed = 0;
   private lastSmashCount = 0;
+  private racePosition = 1;
+  private totalRacers = 1;
+  public difficulty: DifficultyTier = 'amateur';
 
-  public onMissionCompleted: ((mission: MissionDefinition, elapsedSec: number, smashed: number) => void) | null = null;
+  public onMissionCompleted: ((mission: MissionDefinition, elapsedSec: number, smashed: number, wonRace: boolean) => void) | null = null;
+  public onCheckpointCleared: (() => void) | null = null;
 
   public getCurrentMission(): MissionDefinition {
     return CITY_MISSIONS[this.currentMissionIndex];
+  }
+
+  public getDifficultyTimeLimit(mission: MissionDefinition): number {
+    if (mission.timeLimitSec <= 0) return 0;
+    return this.difficulty === 'amateur'
+      ? Math.round(mission.timeLimitSec * 1.18)
+      : Math.round(mission.timeLimitSec * 0.88);
   }
 
   public startMissionById(id: string, currentPropsSmashed: number): MissionDefinition {
@@ -114,12 +148,27 @@ export class MissionManager {
   }
 
   public restartCurrentMission(currentPropsSmashed: number): MissionDefinition {
+    const mission = this.getCurrentMission();
     this.checkpointIndex = 0;
+    this.currentLap = 1;
     this.elapsedSec = 0;
     this.baselineSmashed = currentPropsSmashed;
     this.lastSmashCount = currentPropsSmashed;
     this.status = 'active';
-    return this.getCurrentMission();
+    this.racePosition = 1;
+    this.totalRacers = mission.hasRivals ? 4 : 1;
+    return mission;
+  }
+
+  public setRaceStandings(position: number, total: number): void {
+    this.racePosition = position;
+    this.totalRacers = total;
+  }
+
+  public getPlayerRaceProgress(): number {
+    const mission = this.getCurrentMission();
+    const totalPerLap = Math.max(1, mission.checkpoints.length);
+    return (this.currentLap - 1) * totalPerLap + this.checkpointIndex;
   }
 
   public step(
@@ -137,7 +186,8 @@ export class MissionManager {
 
     this.elapsedSec += dt;
 
-    if (mission.timeLimitSec > 0 && this.elapsedSec >= mission.timeLimitSec) {
+    const effectiveLimit = this.getDifficultyTimeLimit(mission);
+    if (effectiveLimit > 0 && this.elapsedSec >= effectiveLimit) {
       this.status = 'failed';
       return;
     }
@@ -146,24 +196,33 @@ export class MissionManager {
       const smashedDelta = currentPropsSmashed - this.baselineSmashed;
       if (smashedDelta >= (mission.targetSmashCount ?? 15)) {
         this.status = 'completed';
-        this.onMissionCompleted?.(mission, this.elapsedSec, smashedDelta);
+        this.onMissionCompleted?.(mission, this.elapsedSec, smashedDelta, true);
       }
       return;
     }
 
-    // Blitz & Checkpoint modes
     const cp = mission.checkpoints[this.checkpointIndex];
     if (cp) {
       const dist = Math.hypot(playerPos.x - cp.x, playerPos.z - cp.z);
       if (dist <= cp.radius) {
         this.checkpointIndex++;
+        this.onCheckpointCleared?.();
+
         if (this.checkpointIndex >= mission.checkpoints.length) {
-          this.status = 'completed';
-          this.onMissionCompleted?.(
-            mission,
-            this.elapsedSec,
-            currentPropsSmashed - this.baselineSmashed,
-          );
+          const totalLaps = mission.laps ?? 1;
+          if (this.currentLap < totalLaps) {
+            this.currentLap++;
+            this.checkpointIndex = 0;
+          } else {
+            this.status = 'completed';
+            const wonRace = !mission.hasRivals || this.racePosition === 1;
+            this.onMissionCompleted?.(
+              mission,
+              this.elapsedSec,
+              currentPropsSmashed - this.baselineSmashed,
+              wonRace,
+            );
+          }
         }
       }
     }
@@ -186,8 +245,9 @@ export class MissionManager {
       bearingRad = angleToTarget - carHeading;
     }
 
+    const effectiveLimit = this.getDifficultyTimeLimit(mission);
     const timeRemainingSec =
-      mission.timeLimitSec > 0 ? Math.max(0, mission.timeLimitSec - this.elapsedSec) : 0;
+      effectiveLimit > 0 ? Math.max(0, effectiveLimit - this.elapsedSec) : 0;
 
     return {
       missionId: mission.id,
@@ -196,6 +256,10 @@ export class MissionManager {
       status: this.status,
       checkpointIndex: this.checkpointIndex,
       totalCheckpoints: mission.checkpoints.length,
+      lap: this.currentLap,
+      totalLaps: mission.laps ?? 1,
+      racePosition: this.racePosition,
+      totalRacers: this.totalRacers,
       timeRemainingSec,
       elapsedSec: this.elapsedSec,
       targetPosition,

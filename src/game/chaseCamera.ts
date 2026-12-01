@@ -2,12 +2,13 @@ import { clamp, damp, lerp, quat, vec3, Vec3 } from '../engine/math';
 import { RaycastVehicle } from '../engine/physics';
 import { Camera } from '../engine/scene';
 
-export type CameraMode = 'chase' | 'far' | 'hood';
+export type CameraMode = 'chase' | 'far' | 'hood' | 'cockpit';
 
-const CAMERA_MODES: readonly CameraMode[] = ['chase', 'far', 'hood'];
+const CAMERA_MODES: readonly CameraMode[] = ['chase', 'far', 'hood', 'cockpit'];
 
 export class ChaseCameraController {
   public mode: CameraMode = 'chase';
+  public wideFov = false;
   private smoothedYawForward = vec3.create(0, 0, -1);
   private initialized = false;
 
@@ -56,7 +57,6 @@ export class ChaseCameraController {
       vec3.copy(flatFwd, this.smoothedYawForward);
     }
 
-    // Blend chase direction slightly toward velocity vector when moving fast forward
     const horizSpeed = Math.hypot(vehicle.velocity.x, vehicle.velocity.z);
     if (vehicle.forwardSpeedMs > 5 && horizSpeed > 5) {
       const velDir = vec3.create(vehicle.velocity.x / horizSpeed, 0, vehicle.velocity.z / horizSpeed);
@@ -65,34 +65,42 @@ export class ChaseCameraController {
     }
 
     const speedRatio = clamp(horizSpeed / vehicle.config.topSpeedMs, 0, 1);
+    const fovBonus = this.wideFov ? 14 : 0;
 
-    if (this.mode === 'hood') {
+    if (this.mode === 'hood' || this.mode === 'cockpit') {
       const up = vec3.create();
+      const right = vec3.create();
       quat.getUp(up, vehicle.rotation);
+      quat.getRight(right, vehicle.rotation);
+
+      const isCockpit = this.mode === 'cockpit';
+      const fwdOffset = isCockpit ? -0.15 : 0.65;
+      const upOffset = isCockpit ? 0.88 + vehicle.config.halfHeight * 0.45 : 1.05 + vehicle.config.halfHeight * 0.4;
+      const sideOffset = isCockpit ? -0.34 : 0;
 
       vec3.set(
         camera.position,
-        interpPos.x + carFwd.x * 0.55 + up.x * 1.18,
-        interpPos.y + carFwd.y * 0.55 + up.y * 1.18,
-        interpPos.z + carFwd.z * 0.55 + up.z * 1.18,
+        interpPos.x + carFwd.x * fwdOffset + up.x * upOffset + right.x * sideOffset,
+        interpPos.y + carFwd.y * fwdOffset + up.y * upOffset + right.y * sideOffset,
+        interpPos.z + carFwd.z * fwdOffset + up.z * upOffset + right.z * sideOffset,
       );
       vec3.set(
         camera.target,
-        camera.position.x + carFwd.x * 18,
-        camera.position.y + carFwd.y * 18 - 0.5,
-        camera.position.z + carFwd.z * 18,
+        camera.position.x + carFwd.x * 20,
+        camera.position.y + carFwd.y * 20 - 0.35,
+        camera.position.z + carFwd.z * 20,
       );
-      camera.fovDeg = damp(camera.fovDeg, lerp(68, 82, speedRatio), 8, dt);
+      camera.fovDeg = damp(camera.fovDeg, lerp(isCockpit ? 72 : 68, isCockpit ? 84 : 82, speedRatio) + fovBonus, 8, dt);
       camera.updateMatrices();
       return;
     }
 
-    // Smooth camera yaw follow
     vec3.damp(this.smoothedYawForward, this.smoothedYawForward, flatFwd, 7.5, dt);
     vec3.normalize(this.smoothedYawForward, this.smoothedYawForward);
 
-    const dist = this.mode === 'far' ? 10.6 : 7.4;
-    const height = this.mode === 'far' ? 4.4 : 2.85;
+    const sizeBoost = Math.max(0, vehicle.config.halfLength - 2.15) * 1.45;
+    const dist = (this.mode === 'far' ? 10.6 : 7.4) + sizeBoost;
+    const height = (this.mode === 'far' ? 4.4 : 2.85) + Math.max(0, vehicle.config.halfHeight - 0.44) * 2.2;
     const lookAhead = this.mode === 'far' ? 4.5 : 3.8;
 
     const desiredPos: Vec3 = {
@@ -110,8 +118,8 @@ export class ChaseCameraController {
     vec3.damp(camera.position, camera.position, desiredPos, 11.5, dt);
     vec3.damp(camera.target, camera.target, desiredTarget, 15.0, dt);
 
-    const baseFov = this.mode === 'far' ? 66 : 62;
-    const maxFov = this.mode === 'far' ? 80 : 76;
+    const baseFov = (this.mode === 'far' ? 66 : 62) + fovBonus;
+    const maxFov = (this.mode === 'far' ? 80 : 76) + fovBonus;
     camera.fovDeg = damp(camera.fovDeg, lerp(baseFov, maxFov, speedRatio), 7, dt);
 
     camera.updateMatrices();

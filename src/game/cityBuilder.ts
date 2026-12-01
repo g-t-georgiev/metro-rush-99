@@ -2,6 +2,7 @@ import { mat4, Mat4, quat, vec3 } from '../engine/math';
 import {
   createBoxMesh,
   createCylinderMesh,
+  createElevatedTrainCarMesh,
   createPlaneMesh,
   createRampMesh,
 } from '../engine/mesh';
@@ -9,8 +10,10 @@ import {
   createRampCollider,
   DynamicPropBody,
   SpatialHashGrid,
+  StaticBoxCollider,
   StaticCollider,
   StaticRampCollider,
+  SurfaceType,
 } from '../engine/physics';
 import { GPUMesh, InstancedMeshBatch, RenderItem, WebGL2Renderer } from '../engine/renderer';
 import { ProceduralTextureSet } from '../engine/textures';
@@ -25,21 +28,24 @@ export interface CityBlockRect {
   color: string;
 }
 
+export interface CityRoadNode {
+  id: number;
+  x: number;
+  z: number;
+  neighbors: number[];
+}
+
+export interface CityRoadGraph {
+  nodes: CityRoadNode[];
+  loopWaypoints: Array<{ x: number; z: number }>;
+}
+
 export interface CityMapLayout {
   halfExtent: number;
   avenuesX: number[];
   streetsZ: number[];
   blocks: CityBlockRect[];
-}
-
-export interface DrawbridgeLeaf {
-  renderItem: RenderItem;
-  collider: StaticRampCollider;
-  pivotX: number;
-  pivotZ: number;
-  length: number;
-  width: number;
-  yaw: number;
+  elLoopRect: { minX: number; maxX: number; minZ: number; maxZ: number };
 }
 
 export interface CityWorld {
@@ -47,14 +53,20 @@ export interface CityWorld {
   spatialGrid: SpatialHashGrid;
   staticColliders: StaticCollider[];
   staticRenderItems: RenderItem[];
+  circuitRenderItems: RenderItem[];
+  circuitActive: boolean;
   props: DynamicPropBody[];
   crateBatch: InstancedMeshBatch;
   barrelBatch: InstancedMeshBatch;
   poleBatch: InstancedMeshBatch;
   hydrantBatch: InstancedMeshBatch;
   mapLayout: CityMapLayout;
+  roadGraph: CityRoadGraph;
   drawbridgeAngleRad: number;
   drawbridgeOpenRatio: number;
+  trainPose: { x: number; z: number; yawRad: number };
+  getSurfaceAt: (x: number, z: number) => SurfaceType;
+  setCircuitMode: (active: boolean) => void;
   updateDynamicWorld: (elapsedTime: number) => void;
   updatePropInstances: (alpha: number) => void;
   resetProps: () => void;
@@ -79,9 +91,11 @@ export function createMidtownCity(
   renderer: WebGL2Renderer,
   textures: ProceduralTextureSet,
 ): CityWorld {
-  const halfExtent = 320; // 640m x 640m open-world Midtown sandbox
-  const staticColliders: StaticCollider[] = [];
+  const halfExtent = 320;
+  const baseStaticColliders: StaticCollider[] = [];
+  const circuitColliders: StaticBoxCollider[] = [];
   const staticRenderItems: RenderItem[] = [];
+  const circuitRenderItems: RenderItem[] = [];
   const mapBlocks: CityBlockRect[] = [];
 
   // 1. Base Asphalt Ground Plane (640m x 640m)
@@ -95,7 +109,7 @@ export function createMidtownCity(
     boundingScale: 2.0,
   });
 
-  // 2. Major City Avenues & Cross Streets (textured strips slightly above base y=0.02)
+  // 2. Major City Avenues & Cross Streets
   const avenuesX = [-210, -120, -30, 60, 148, 260];
   const streetsZ = [-210, -120, -30, 60, 150, 240];
 
@@ -165,7 +179,8 @@ export function createMidtownCity(
   addBoundary(wallEW, -halfExtent - wallT * 0.5, 0);
   addBoundary(wallEW, halfExtent + wallT * 0.5, 0);
 
-  // Helper: Add Sidewalk Base + Skyscraper / Building
+  const sidewalkRects: Array<{ x0: number; x1: number; z0: number; z1: number }> = [];
+
   const addSidewalk = (cx: number, cz: number, w: number, d: number): void => {
     const mesh = renderer.uploadMesh(createPlaneMesh(w, d, Math.round(w / 6), Math.round(d / 6), [1, 1, 1]));
     staticRenderItems.push({
@@ -175,6 +190,12 @@ export function createMidtownCity(
       tint: [1, 1, 1, 1],
       boundingCenter: { x: cx, y: 0, z: cz },
       boundingScale: 1.2,
+    });
+    sidewalkRects.push({
+      x0: cx - w * 0.5,
+      x1: cx + w * 0.5,
+      z0: cz - d * 0.5,
+      z1: cz + d * 0.5,
     });
   };
 
@@ -203,7 +224,7 @@ export function createMidtownCity(
       boundingCenter: { x: cx, y: h * 0.5, z: cz },
       boundingScale: 1.15,
     });
-    staticColliders.push({
+    baseStaticColliders.push({
       kind: 'box',
       min: { x: cx - w * 0.5, y: 0, z: cz - d * 0.5 },
       max: { x: cx + w * 0.5, y: h, z: cz + d * 0.5 },
@@ -239,11 +260,11 @@ export function createMidtownCity(
       boundingScale: 1.15,
     });
     const col = createRampCollider(cx, baseY, cz, w, h, l, yawRad);
-    staticColliders.push(col);
+    baseStaticColliders.push(col);
     return col;
   };
 
-  // 5. Downtown Skyscraper Blocks (West & North-West with drive-through alleys!)
+  // 5. Downtown Skyscraper Blocks with drive-through alleys
   const downtownBlocks: Array<[number, number]> = [
     [-165, -165],
     [-75, -165],
@@ -262,7 +283,6 @@ export function createMidtownCity(
 
   downtownBlocks.forEach(([bx, bz], idx) => {
     addSidewalk(bx, bz, 64, 64);
-    // Split each block into 2 towers separated by a drive-through alley!
     const h1 = 22 + ((idx * 13) % 34);
     const h2 = 16 + ((idx * 19) % 28);
     const styles: Array<'glass' | 'brick' | 'limestone'> = ['glass', 'limestone', 'brick'];
@@ -277,7 +297,7 @@ export function createMidtownCity(
     }
   });
 
-  // 6. Central City Park (x = -12..130, z = -12..132) — wide open grass shortcut + fountain + ramps
+  // 6. Central City Park (x = -10..126, z = -8..128)
   const parkCx = 58;
   const parkCz = 60;
   const parkW = 136;
@@ -301,7 +321,6 @@ export function createMidtownCity(
     color: '#2e7d32',
   });
 
-  // Central Park Monument Fountain + Dual Park Jump Ramps
   const fountainMesh = renderer.uploadMesh(createCylinderMesh(6.5, 7.5, 1.4, 14, [0.85, 0.87, 0.9]));
   staticRenderItems.push({
     mesh: fountainMesh,
@@ -311,7 +330,7 @@ export function createMidtownCity(
     boundingCenter: { x: parkCx, y: 0.7, z: parkCz },
     boundingScale: 1.2,
   });
-  staticColliders.push({
+  baseStaticColliders.push({
     kind: 'box',
     min: { x: parkCx - 6.8, y: 0, z: parkCz - 6.8 },
     max: { x: parkCx + 6.8, y: 1.4, z: parkCz + 6.8 },
@@ -319,7 +338,7 @@ export function createMidtownCity(
   addRamp(parkCx - 24, 0, parkCz + 22, 11, 2.8, 13, 0);
   addRamp(parkCx + 24, 0, parkCz - 22, 11, 2.8, 13, Math.PI);
 
-  // 7. Civic Stadium / Stunt Plaza (South-West x = -165..-75, z = 110..200)
+  // 7. Civic Stadium / Stunt Plaza
   addSidewalk(-120, 150, 130, 110);
   mapBlocks.push({
     x: -120,
@@ -332,7 +351,6 @@ export function createMidtownCity(
   });
   addBuilding(-165, 195, 36, 18, 28, 'limestone');
   addBuilding(-75, 195, 36, 18, 28, 'limestone');
-  // Elevated Civic Stunt Deck + Ramps
   const deckMesh = renderer.uploadMesh(createBoxMesh(28, 3.0, 28, [1, 1, 1], 4));
   staticRenderItems.push({
     mesh: deckMesh,
@@ -342,7 +360,7 @@ export function createMidtownCity(
     boundingCenter: { x: -120, y: 1.5, z: 150 },
     boundingScale: 1.2,
   });
-  staticColliders.push({
+  baseStaticColliders.push({
     kind: 'box',
     min: { x: -134, y: 0, z: 136 },
     max: { x: -106, y: 3.0, z: 164 },
@@ -356,7 +374,7 @@ export function createMidtownCity(
   addSidewalk(105, 195, 64, 58);
   addBuilding(105, 195, 44, 24, 38, 'glass');
 
-  // 8. Harbor Pier District (East of River x = 230..305)
+  // 8. Harbor Pier District
   const harborBlocks: Array<[number, number, number, 'brick' | 'limestone' | 'glass']> = [
     [265, -185, 14, 'brick'],
     [265, -65, 12, 'limestone'],
@@ -368,8 +386,7 @@ export function createMidtownCity(
     addBuilding(hx + 22, hz, 34, hh, 38, style);
   }
 
-  // 9. Twin River Crossings:
-  // (A) Fixed North Steel Bridge at z = -120 (always flat & driveable)
+  // 9. Twin River Crossings (Fixed Bridge + Animated Drawbridge)
   const fixedBridgeMesh = renderer.uploadMesh(createBoxMesh(58, 0.6, 20, [1, 1, 1], 4));
   staticRenderItems.push({
     mesh: fixedBridgeMesh,
@@ -379,7 +396,7 @@ export function createMidtownCity(
     boundingCenter: { x: riverX, y: 0.3, z: -120 },
     boundingScale: 1.2,
   });
-  staticColliders.push({
+  baseStaticColliders.push({
     kind: 'box',
     min: { x: riverX - 29, y: -0.2, z: -130 },
     max: { x: riverX + 29, y: 0.6, z: -110 },
@@ -394,12 +411,8 @@ export function createMidtownCity(
     color: '#cbd5e1',
   });
 
-  // (B) Animated Waterfront Drawbridge at z = 60 (Two hinged leaves over the river!)
   const leafLength = 26;
   const leafWidth = 20;
-  // Create leaf geometry with pivot at local z = +leafLength/2 so rotating around X/Z lifts cleanly!
-  // We'll build a centered box and transform its worldMatrix around the hinge pivot each frame,
-  // and update its paired StaticRampCollider height dynamically!
   const leafMesh = renderer.uploadMesh(createBoxMesh(leafLength, 0.65, leafWidth, [1, 1, 1], 3));
 
   const westLeafItem: RenderItem = {
@@ -420,11 +433,9 @@ export function createMidtownCity(
   };
   staticRenderItems.push(westLeafItem, eastLeafItem);
 
-  // West leaf rises heading East (+X): yaw = -PI/2 means ramp local -Z points toward +X
   const westLeafCol = createRampCollider(riverX - 13, 0.25, 60, leafWidth, 0.25, leafLength, -Math.PI * 0.5);
-  // East leaf rises heading West (-X): yaw = +PI/2 means ramp local -Z points toward -X
   const eastLeafCol = createRampCollider(riverX + 13, 0.25, 60, leafWidth, 0.25, leafLength, Math.PI * 0.5);
-  staticColliders.push(westLeafCol, eastLeafCol);
+  baseStaticColliders.push(westLeafCol, eastLeafCol);
 
   mapBlocks.push({
     x: riverX,
@@ -436,34 +447,131 @@ export function createMidtownCity(
     color: '#f59e0b',
   });
 
-  // Build Spatial Hash Grid for all static colliders
-  const spatialGrid = new SpatialHashGrid(36);
-  spatialGrid.build(staticColliders);
+  // 10. Elevated 'L' Transit Steel Viaduct Loop & Animated 3-Car 'L' Train
+  const elMinX = -134;
+  const elMaxX = 136;
+  const elMinZ = -134;
+  const elMaxZ = 44;
+  const elSpanX = elMaxX - elMinX;
+  const elSpanZ = elMaxZ - elMinZ;
+  const elY = 7.4;
 
-  // 10. Instanced Destructible City Props (Hydrants, Streetlamps, Crates, Barrels)
+  const girderEW = renderer.uploadMesh(createBoxMesh(elSpanX + 4, 0.9, 3.6, [0.36, 0.4, 0.46], 18));
+  const girderNS = renderer.uploadMesh(createBoxMesh(3.6, 0.9, elSpanZ + 4, [0.36, 0.4, 0.46], 18));
+  const pillarMesh = renderer.uploadMesh(createBoxMesh(1.3, elY - 0.3, 1.3, [0.32, 0.36, 0.42], 2));
+
+  const addGirder = (mesh: GPUMesh, cx: number, cz: number): void => {
+    staticRenderItems.push({
+      mesh,
+      texture: textures.concreteWall,
+      worldMatrix: makeTransform(cx, elY, cz),
+      tint: [0.85, 0.9, 0.95, 1],
+      boundingCenter: { x: cx, y: elY, z: cz },
+      boundingScale: 1.5,
+    });
+  };
+  addGirder(girderEW, (elMinX + elMaxX) * 0.5, elMinZ);
+  addGirder(girderEW, (elMinX + elMaxX) * 0.5, elMaxZ);
+  addGirder(girderNS, elMinX, (elMinZ + elMaxZ) * 0.5);
+  addGirder(girderNS, elMaxX, (elMinZ + elMaxZ) * 0.5);
+
+  const pillarCoords: Array<[number, number]> = [
+    [elMinX, elMinZ],
+    [elMaxX, elMinZ],
+    [elMinX, elMaxZ],
+    [elMaxX, elMaxZ],
+    [-44, elMinZ],
+    [46, elMinZ],
+    [-44, elMaxZ],
+    [46, elMaxZ],
+    [elMinX, -45],
+    [elMaxX, -45],
+  ];
+  for (const [px, pz] of pillarCoords) {
+    staticRenderItems.push({
+      mesh: pillarMesh,
+      texture: textures.concreteWall,
+      worldMatrix: makeTransform(px, (elY - 0.3) * 0.5, pz),
+      tint: [0.82, 0.86, 0.92, 1],
+      boundingCenter: { x: px, y: elY * 0.5, z: pz },
+      boundingScale: 1.2,
+    });
+    baseStaticColliders.push({
+      kind: 'box',
+      min: { x: px - 0.7, y: 0, z: pz - 0.7 },
+      max: { x: px + 0.7, y: elY, z: pz + 0.7 },
+    });
+  }
+
+  // 3-Car Articulated Elevated Train
+  const trainCarMesh = renderer.uploadMesh(createElevatedTrainCarMesh());
+  const trainCars: RenderItem[] = [0, 1, 2].map(() => ({
+    mesh: trainCarMesh,
+    texture: textures.white,
+    worldMatrix: makeTransform(elMinX, elY + 0.55, elMinZ),
+    tint: [1, 1, 1, 1],
+    boundingCenter: { x: elMinX, y: elY + 1.5, z: elMinZ },
+    boundingScale: 1.4,
+    reflectStrength: 0.25,
+  }));
+  staticRenderItems.push(...trainCars);
+
+  // 11. Optional Circuit Race Roadblock Barriers (Only enabled in 'circuit' mode)
+  const barrierSpecs: Array<{ x: number; z: number; w: number; d: number }> = [
+    // Frame the Downtown Circuit Loop: x in [-210..-30], z in [-120..60]
+    { x: -232, z: -120, w: 4, d: 22 },
+    { x: -232, z: 60, w: 4, d: 22 },
+    { x: -120, z: -144, w: 22, d: 4 },
+    { x: -30, z: -144, w: 22, d: 4 },
+    { x: -210, z: -144, w: 22, d: 4 },
+    { x: -8, z: -120, w: 4, d: 22 },
+    { x: -8, z: -30, w: 4, d: 22 },
+    { x: -8, z: 60, w: 4, d: 22 },
+    { x: -210, z: 82, w: 22, d: 4 },
+    { x: -120, z: 82, w: 22, d: 4 },
+    { x: -30, z: 82, w: 22, d: 4 },
+  ];
+
+  for (const bs of barrierSpecs) {
+    const bMesh = renderer.uploadMesh(createBoxMesh(bs.w, 1.4, bs.d, [1, 1, 1], 4));
+    circuitRenderItems.push({
+      mesh: bMesh,
+      texture: textures.rampHazard,
+      worldMatrix: makeTransform(bs.x, 0.7, bs.z),
+      tint: [1, 0.92, 0.85, 1],
+      boundingCenter: { x: bs.x, y: 0.7, z: bs.z },
+      boundingScale: 1.2,
+    });
+    circuitColliders.push({
+      kind: 'box',
+      min: { x: bs.x - bs.w * 0.5, y: 0, z: bs.z - bs.d * 0.5 },
+      max: { x: bs.x + bs.w * 0.5, y: 1.5, z: bs.z + bs.d * 0.5 },
+    });
+  }
+
+  // Build Spatial Hash Grid
+  const activeStaticColliders: StaticCollider[] = [...baseStaticColliders];
+  const spatialGrid = new SpatialHashGrid(36);
+  spatialGrid.build(activeStaticColliders);
+
+  // 12. Instanced Destructible City Props
   const crateMesh = renderer.uploadMesh(createBoxMesh(1.3, 1.3, 1.3, [1, 1, 1], 1));
   const barrelMesh = renderer.uploadMesh(createCylinderMesh(0.52, 0.52, 1.35, 10, [1, 1, 1]));
   const poleMesh = renderer.uploadMesh(createCylinderMesh(0.14, 0.22, 4.4, 8, [0.95, 0.78, 0.16]));
   const hydrantMesh = renderer.uploadMesh(createCylinderMesh(0.28, 0.34, 1.05, 8, [1, 1, 1]));
 
   const propSeeds: PropSeed[] = [];
-
-  // Fire Hydrants along downtown & park street corners
   for (const ax of [-120, -30, 60, 148, 260]) {
     for (const sz of [-120, -30, 60, 150]) {
       propSeeds.push({ x: ax + 12.5, y: 0.52, z: sz + 12.5, kind: 'hydrant' });
     }
   }
-
-  // Streetlamps along main avenues
   for (let z = -220; z <= 220; z += 45) {
     propSeeds.push({ x: -42, y: 2.2, z, kind: 'pole' });
     propSeeds.push({ x: -18, y: 2.2, z, kind: 'pole' });
     propSeeds.push({ x: 148 + 12, y: 2.2, z, kind: 'pole' });
     propSeeds.push({ x: 248, y: 2.2, z, kind: 'pole' });
   }
-
-  // Crate pyramids in Civic Plaza & Harbor Pier
   for (let r = 0; r < 3; r++) {
     for (let c = 0; c < 4 - r; c++) {
       propSeeds.push({
@@ -480,8 +588,6 @@ export function createMidtownCity(
       });
     }
   }
-
-  // Hazard barrels near bridge approaches & park ramps
   for (let i = 0; i < 6; i++) {
     propSeeds.push({ x: 158, y: 0.68, z: 48 + i * 4.8, kind: 'barrel' });
     propSeeds.push({ x: 226, y: 0.68, z: 48 + i * 4.8, kind: 'barrel' });
@@ -575,14 +681,66 @@ export function createMidtownCity(
     renderer.uploadInstancedBatch(poleBatch, pi);
     renderer.uploadInstancedBatch(hydrantBatch, hi);
   };
-
   updatePropInstances(1);
+
+  // 13. Street Routing Waypoint Graph for Traffic, Police & Rival AI
+  const roadNodes: CityRoadNode[] = [];
+  const cols = avenuesX.length;
+  const rows = streetsZ.length;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const id = r * cols + c;
+      const neighbors: number[] = [];
+      if (c > 0) {
+        // Avoid crossing river on non-bridge rows!
+        const leftIsRiverGap = c === 5 && r !== 1 && r !== 3;
+        if (!leftIsRiverGap) neighbors.push(r * cols + (c - 1));
+      }
+      if (c < cols - 1) {
+        const rightIsRiverGap = c === 4 && r !== 1 && r !== 3;
+        if (!rightIsRiverGap) neighbors.push(r * cols + (c + 1));
+      }
+      if (r > 0) neighbors.push((r - 1) * cols + c);
+      if (r < rows - 1) neighbors.push((r + 1) * cols + c);
+      roadNodes.push({ id, x: avenuesX[c], z: streetsZ[r], neighbors });
+    }
+  }
+
+  const roadGraph: CityRoadGraph = {
+    nodes: roadNodes,
+    loopWaypoints: [
+      { x: -210, z: -120 },
+      { x: -30, z: -120 },
+      { x: -30, z: 60 },
+      { x: -210, z: 60 },
+    ],
+  };
+
+  const evalElLoopPoint = (distAlong: number): { x: number; z: number; yawRad: number } => {
+    const perimeter = 2 * (elSpanX + elSpanZ);
+    let d = ((distAlong % perimeter) + perimeter) % perimeter;
+    if (d < elSpanX) {
+      return { x: elMinX + d, z: elMinZ, yawRad: -Math.PI * 0.5 };
+    }
+    d -= elSpanX;
+    if (d < elSpanZ) {
+      return { x: elMaxX, z: elMinZ + d, yawRad: Math.PI };
+    }
+    d -= elSpanZ;
+    if (d < elSpanX) {
+      return { x: elMaxX - d, z: elMaxZ, yawRad: Math.PI * 0.5 };
+    }
+    d -= elSpanX;
+    return { x: elMinX, z: elMaxZ - d, yawRad: 0 };
+  };
 
   const cityWorld: CityWorld = {
     halfExtent,
     spatialGrid,
-    staticColliders,
+    staticColliders: activeStaticColliders,
     staticRenderItems,
+    circuitRenderItems,
+    circuitActive: false,
     props,
     crateBatch,
     barrelBatch,
@@ -593,11 +751,52 @@ export function createMidtownCity(
       avenuesX,
       streetsZ,
       blocks: mapBlocks,
+      elLoopRect: { minX: elMinX, maxX: elMaxX, minZ: elMinZ, maxZ: elMaxZ },
     },
+    roadGraph,
     drawbridgeAngleRad: 0,
     drawbridgeOpenRatio: 0,
+    trainPose: { x: elMinX, z: elMinZ, yawRad: -Math.PI * 0.5 },
+    getSurfaceAt(x: number, z: number): SurfaceType {
+      // Check river first (excluding bridges)
+      if (x >= riverX - riverW * 0.5 && x <= riverX + riverW * 0.5) {
+        const onFixedBridge = z >= -130 && z <= -110;
+        const onDrawbridge = z >= 50 && z <= 70 && cityWorld.drawbridgeOpenRatio < 0.35;
+        if (onFixedBridge || onDrawbridge) {
+          return 'asphalt';
+        }
+        return 'water';
+      }
+      // Check Central Park grass
+      if (
+        x >= parkCx - parkW * 0.5 &&
+        x <= parkCx + parkW * 0.5 &&
+        z >= parkCz - parkD * 0.5 &&
+        z <= parkCz + parkD * 0.5
+      ) {
+        return 'grass';
+      }
+      // Check sidewalks
+      for (let i = 0; i < sidewalkRects.length; i++) {
+        const r = sidewalkRects[i];
+        if (x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1) {
+          return 'sidewalk';
+        }
+      }
+      return 'asphalt';
+    },
+    setCircuitMode(active: boolean): void {
+      if (cityWorld.circuitActive === active) return;
+      cityWorld.circuitActive = active;
+      activeStaticColliders.length = 0;
+      activeStaticColliders.push(...baseStaticColliders);
+      if (active) {
+        activeStaticColliders.push(...circuitColliders);
+      }
+      spatialGrid.build(activeStaticColliders);
+    },
     updateDynamicWorld(elapsedTime: number): void {
-      // Smooth 24-second drawbridge cycle: flat for 12s, open/ramp for 12s!
+      // 1. 24-second Waterfront Drawbridge Cycle
       const cycle = (elapsedTime % 24) / 24;
       let openRatio = 0;
       if (cycle > 0.42 && cycle < 0.56) {
@@ -607,7 +806,7 @@ export function createMidtownCity(
       } else if (cycle > 0.86) {
         openRatio = 1 - (cycle - 0.86) / 0.14;
       }
-      const angle = openRatio * 0.34; // ~19.5 degrees stunt launch ramp!
+      const angle = openRatio * 0.34;
       cityWorld.drawbridgeAngleRad = angle;
       cityWorld.drawbridgeOpenRatio = openRatio;
 
@@ -616,7 +815,6 @@ export function createMidtownCity(
       const sinA = Math.sin(angle);
       const liftHeight = leafLength * sinA;
 
-      // West hinge at x = riverX - 26
       const wHingeX = riverX - leafLength;
       const wCx = wHingeX + halfLeaf * cosA;
       const wCy = 0.25 + halfLeaf * sinA;
@@ -627,7 +825,6 @@ export function createMidtownCity(
       westLeafCol.height = Math.max(0.25, liftHeight + 0.25);
       westLeafCol.length = leafLength * cosA;
 
-      // East hinge at x = riverX + 26
       const eHingeX = riverX + leafLength;
       const eCx = eHingeX - halfLeaf * cosA;
       const eCy = 0.25 + halfLeaf * sinA;
@@ -637,6 +834,23 @@ export function createMidtownCity(
       eastLeafCol.center.x = eCx;
       eastLeafCol.height = Math.max(0.25, liftHeight + 0.25);
       eastLeafCol.length = leafLength * cosA;
+
+      // 2. Elevated 'L' 3-Car Train Animation
+      const trainDist = elapsedTime * 22;
+      for (let c = 0; c < trainCars.length; c++) {
+        const pose = evalElLoopPoint(trainDist - c * 15.2);
+        const carQ = quat.identity();
+        quat.fromEulerYXZ(carQ, pose.yawRad, 0, 0);
+        mat4.fromPositionQuatScale(trainCars[c].worldMatrix, { x: pose.x, y: elY + 0.55, z: pose.z }, carQ, {
+          x: 1,
+          y: 1,
+          z: 1,
+        });
+        vec3.set(trainCars[c].boundingCenter, pose.x, elY + 1.5, pose.z);
+        if (c === 0) {
+          cityWorld.trainPose = pose;
+        }
+      }
     },
     updatePropInstances,
     resetProps: populateProps,

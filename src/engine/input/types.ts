@@ -4,9 +4,15 @@ export type GameAction =
   | 'steerLeft'
   | 'steerRight'
   | 'handbrake'
+  | 'shiftUp'
+  | 'shiftDown'
+  | 'toggleTransmission'
   | 'resetVehicle'
   | 'resetProps'
   | 'cycleCamera'
+  | 'toggleWideFov'
+  | 'toggleMinimap'
+  | 'toggleHeadlights'
   | 'toggleRetro'
   | 'toggleFog'
   | 'nextMission';
@@ -17,9 +23,15 @@ export const GAME_ACTION_LABELS: Record<GameAction, string> = {
   steerLeft: 'Steer Left',
   steerRight: 'Steer Right',
   handbrake: 'Handbrake / Drift',
+  shiftUp: 'Manual Shift Up',
+  shiftDown: 'Manual Shift Down',
+  toggleTransmission: 'Auto / Manual Gearbox',
   resetVehicle: 'Reset Car',
   resetProps: 'Reset City Props',
   cycleCamera: 'Cycle Camera',
+  toggleWideFov: 'Toggle Wide FOV',
+  toggleMinimap: 'Toggle Minimap',
+  toggleHeadlights: 'Toggle Headlights',
   toggleRetro: '1999 Low-Res Mode',
   toggleFog: 'Toggle Distance Fog',
   nextMission: 'Cycle Mission',
@@ -33,9 +45,15 @@ export const DEFAULT_KEY_BINDINGS: KeyBindingMap = {
   steerLeft: ['KeyA', 'ArrowLeft'],
   steerRight: ['KeyD', 'ArrowRight'],
   handbrake: ['Space'],
+  shiftUp: ['KeyE'],
+  shiftDown: ['KeyQ'],
+  toggleTransmission: ['KeyG'],
   resetVehicle: ['KeyR'],
   resetProps: ['KeyT'],
   cycleCamera: ['KeyC'],
+  toggleWideFov: ['KeyZ'],
+  toggleMinimap: ['Tab'],
+  toggleHeadlights: ['KeyH'],
   toggleRetro: ['KeyV'],
   toggleFog: ['KeyF'],
   nextMission: ['KeyM'],

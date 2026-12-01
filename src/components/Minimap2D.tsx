@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { CityMapLayout } from '../game/cityBuilder';
-import { MinimapPeerPose } from '../game/gameWorld';
+import { MinimapAgentMarker, MinimapPeerPose } from '../game/gameWorld';
 import { MissionHudState } from '../game/missions';
 
 interface Minimap2DProps {
@@ -11,6 +11,7 @@ interface Minimap2DProps {
   drawbridgeOpenRatio: number;
   mission: MissionHudState;
   remotePeers: MinimapPeerPose[];
+  aiMarkers: MinimapAgentMarker[];
 }
 
 export function Minimap2D({
@@ -21,6 +22,7 @@ export function Minimap2D({
   drawbridgeOpenRatio,
   mission,
   remotePeers,
+  aiMarkers,
 }: Minimap2DProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -63,7 +65,7 @@ export function Minimap2D({
       ctx.fillRect(0, toPxY(sz) - roadPx * 0.5, size, roadPx);
     }
 
-    // 4. Bridges (drawbridge highlights amber when lifted)
+    // 4. Bridges
     for (const block of layout.blocks) {
       if (block.kind !== 'bridge') continue;
       ctx.fillStyle =
@@ -76,7 +78,7 @@ export function Minimap2D({
       );
     }
 
-    // 5. Skyscraper & Building Footprints
+    // 5. Skyscraper Footprints
     for (const block of layout.blocks) {
       if (block.kind !== 'building') continue;
       ctx.fillStyle = block.color;
@@ -88,10 +90,21 @@ export function Minimap2D({
       );
     }
 
+    // 6. Elevated 'L' Track Loop
+    const el = layout.elLoopRect;
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.7)';
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(
+      toPxX(el.minX),
+      toPxY(el.minZ),
+      (el.maxX - el.minX) * scale,
+      (el.maxZ - el.minZ) * scale,
+    );
+
     const px = toPxX(playerX);
     const py = toPxY(playerZ);
 
-    // 6. Active Mission Target & Bearing Line
+    // 7. Active Mission Target & Bearing Line
     if (mission.targetPosition && mission.status === 'active') {
       const tx = toPxX(mission.targetPosition.x);
       const ty = toPxY(mission.targetPosition.z);
@@ -119,17 +132,41 @@ export function Minimap2D({
       ctx.fill();
     }
 
-    // 7. Remote Multiplayer Peers
+    // 8. AI Traffic, Police, Rivals & Elevated Train
+    const flash = Math.floor(performance.now() / 180) % 2 === 0;
+    for (const marker of aiMarkers) {
+      const mx = toPxX(marker.x);
+      const my = toPxY(marker.z);
+      if (marker.kind === 'traffic') {
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillRect(mx - 1.5, my - 1.5, 3, 3);
+      } else if (marker.kind === 'train') {
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fillRect(mx - 3, my - 2, 6, 4);
+      } else if (marker.kind === 'police') {
+        ctx.fillStyle = marker.chasing ? (flash ? '#ef4444' : '#3b82f6') : '#60a5fa';
+        ctx.beginPath();
+        ctx.arc(mx, my, marker.chasing ? 3.2 : 2.3, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (marker.kind === 'rival') {
+        ctx.fillStyle = '#22d3ee';
+        ctx.beginPath();
+        ctx.arc(mx, my, 3.0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // 9. Remote Multiplayer Peers
     for (const peer of remotePeers) {
       const rx = toPxX(peer.x);
       const ry = toPxY(peer.z);
-      ctx.fillStyle = '#38bdf8';
+      ctx.fillStyle = '#a855f7';
       ctx.beginPath();
       ctx.arc(rx, ry, 3, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // 8. Player Heading Arrow
+    // 10. Player Heading Arrow
     ctx.save();
     ctx.translate(px, py);
     ctx.rotate(playerHeadingRad);
@@ -145,7 +182,7 @@ export function Minimap2D({
     ctx.fill();
     ctx.stroke();
     ctx.restore();
-  }, [layout, playerX, playerZ, playerHeadingRad, drawbridgeOpenRatio, mission, remotePeers]);
+  }, [layout, playerX, playerZ, playerHeadingRad, drawbridgeOpenRatio, mission, remotePeers, aiMarkers]);
 
   return (
     <div className="bg-slate-950/85 backdrop-blur-sm border border-white/15 p-1.5">

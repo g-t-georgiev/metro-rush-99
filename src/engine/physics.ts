@@ -1,4 +1,8 @@
+import { DrivetrainType, VehicleArchetypeId, VehicleArchetypeSpec } from '../game/vehicles';
 import { clamp, EPSILON, lerp, quat, Quat, vec3, Vec3 } from './math';
+
+export type SurfaceType = 'asphalt' | 'sidewalk' | 'grass' | 'water';
+export type TransmissionMode = 'auto' | 'manual';
 
 export interface StaticBoxCollider {
   kind: 'box';
@@ -170,7 +174,6 @@ export function raycastWorld(
   let bestPoint: Vec3 | null = null;
   let bestNormal: Vec3 | null = null;
 
-  // Ground plane y = 0
   if (dir.y < -EPSILON) {
     const t = -origin.y / dir.y;
     if (t >= 0 && t <= maxDist && t < bestDist) {
@@ -407,11 +410,18 @@ export interface WheelState {
 }
 
 export interface VehicleConfig {
+  archetypeId: VehicleArchetypeId;
+  drivetrain: DrivetrainType;
+  durability: number;
   mass: number;
   halfWidth: number;
   halfHeight: number;
   halfLength: number;
   wheelRadius: number;
+  wheelWidth: number;
+  wheelTrackX: number;
+  wheelBaseFrontZ: number;
+  wheelBaseRearZ: number;
   suspensionRestLength: number;
   springStiffness: number;
   damperStiffness: number;
@@ -419,25 +429,74 @@ export interface VehicleConfig {
   reverseForce: number;
   brakeForce: number;
   topSpeedMs: number;
+  maxSteerRad: number;
+  lateralGrip: number;
+  driftGrip: number;
 }
 
 export const DEFAULT_ARCADE_CAR_CONFIG: VehicleConfig = {
-  mass: 1350,
+  archetypeId: 'kestrel_gt',
+  drivetrain: 'RWD',
+  durability: 1.15,
+  mass: 1420,
   halfWidth: 0.96,
   halfHeight: 0.44,
   halfLength: 2.15,
   wheelRadius: 0.36,
+  wheelWidth: 0.3,
+  wheelTrackX: 0.87,
+  wheelBaseFrontZ: -1.32,
+  wheelBaseRearZ: 1.32,
   suspensionRestLength: 0.44,
-  springStiffness: 42000,
-  damperStiffness: 5200,
-  engineForce: 17200,
-  reverseForce: 9800,
-  brakeForce: 23000,
-  topSpeedMs: 53, // ~190 km/h city sprint top speed
+  springStiffness: 43000,
+  damperStiffness: 5300,
+  engineForce: 18600,
+  reverseForce: 10200,
+  brakeForce: 24500,
+  topSpeedMs: 55,
+  maxSteerRad: 0.56,
+  lateralGrip: 11.2,
+  driftGrip: 3.1,
 };
 
+export function vehicleConfigFromSpec(spec: VehicleArchetypeSpec): VehicleConfig {
+  return {
+    archetypeId: spec.id,
+    drivetrain: spec.drivetrain,
+    durability: spec.durability,
+    mass: spec.mass,
+    halfWidth: spec.halfWidth,
+    halfHeight: spec.halfHeight,
+    halfLength: spec.halfLength,
+    wheelRadius: spec.wheelRadius,
+    wheelWidth: spec.wheelWidth,
+    wheelTrackX: spec.wheelTrackX,
+    wheelBaseFrontZ: spec.wheelBaseFrontZ,
+    wheelBaseRearZ: spec.wheelBaseRearZ,
+    suspensionRestLength: spec.suspensionRestLength,
+    springStiffness: spec.springStiffness,
+    damperStiffness: spec.damperStiffness,
+    engineForce: spec.engineForce,
+    reverseForce: spec.reverseForce,
+    brakeForce: spec.brakeForce,
+    topSpeedMs: spec.topSpeedMs,
+    maxSteerRad: spec.maxSteerRad,
+    lateralGrip: spec.lateralGrip,
+    driftGrip: spec.driftGrip,
+  };
+}
+
+export interface AgentPhysicsBody {
+  position: Vec3;
+  velocity: Vec3;
+  mass: number;
+  radius: number;
+  stunTimer: number;
+  headingRad: number;
+}
+
 export class RaycastVehicle {
-  public readonly config: VehicleConfig;
+  public config: VehicleConfig;
 
   public readonly position: Vec3 = vec3.create(0, 1.0, 0);
   public readonly prevPosition: Vec3 = vec3.create(0, 1.0, 0);
@@ -457,6 +516,19 @@ export class RaycastVehicle {
   public groundedCount = 0;
   public propsSmashed = 0;
 
+  // Expanded Simulation State
+  public transmissionMode: TransmissionMode = 'auto';
+  public manualGear = 1; // -1 = R, 0 = N, 1..5 = Forward
+  public health = 100;
+  public maxHealth = 100;
+  public disabledTimer = 0;
+  public difficultyDamageScale = 1.0;
+  public currentSurface: SurfaceType = 'asphalt';
+  public weatherGripMultiplier = 1.0;
+  public lastImpactDeltaV = 0;
+  public readonly lastImpactPoint: Vec3 = vec3.create();
+  public deformLevels: [number, number, number, number] = [0, 0, 0, 0]; // Front, Rear, Left, Right
+
   private readonly spawnPos: Vec3 = vec3.create(0, 1.0, 0);
   private readonly spawnYaw: number;
 
@@ -468,8 +540,14 @@ export class RaycastVehicle {
   private readonly tmpTorque = vec3.create();
   private readonly nearbyScratch: StaticCollider[] = [];
 
-  constructor(spawnX = 0, spawnY = 0.85, spawnZ = 32, spawnYawRad = 0, config = DEFAULT_ARCADE_CAR_CONFIG) {
-    this.config = config;
+  constructor(
+    spawnX = 0,
+    spawnY = 0.85,
+    spawnZ = 32,
+    spawnYawRad = 0,
+    config: VehicleConfig = DEFAULT_ARCADE_CAR_CONFIG,
+  ) {
+    this.config = { ...config };
     this.spawnYaw = spawnYawRad;
     vec3.set(this.spawnPos, spawnX, spawnY, spawnZ);
 
@@ -485,13 +563,38 @@ export class RaycastVehicle {
     });
 
     this.wheels = [
-      makeWheel(-0.85, 0.08, -1.32, true),
-      makeWheel(0.85, 0.08, -1.32, true),
-      makeWheel(-0.87, 0.08, 1.32, false),
-      makeWheel(0.87, 0.08, 1.32, false),
+      makeWheel(-config.wheelTrackX, 0.08, config.wheelBaseFrontZ, true),
+      makeWheel(config.wheelTrackX, 0.08, config.wheelBaseFrontZ, true),
+      makeWheel(-config.wheelTrackX, 0.08, config.wheelBaseRearZ, false),
+      makeWheel(config.wheelTrackX, 0.08, config.wheelBaseRearZ, false),
     ];
 
     this.reset();
+  }
+
+  public applyArchetype(spec: VehicleArchetypeSpec): void {
+    this.config = vehicleConfigFromSpec(spec);
+    this.wheels[0].localOffset = { x: -spec.wheelTrackX, y: 0.08, z: spec.wheelBaseFrontZ };
+    this.wheels[1].localOffset = { x: spec.wheelTrackX, y: 0.08, z: spec.wheelBaseFrontZ };
+    this.wheels[2].localOffset = { x: -spec.wheelTrackX, y: 0.08, z: spec.wheelBaseRearZ };
+    this.wheels[3].localOffset = { x: spec.wheelTrackX, y: 0.08, z: spec.wheelBaseRearZ };
+    this.health = 100;
+    this.disabledTimer = 0;
+    this.deformLevels = [0, 0, 0, 0];
+  }
+
+  public shiftUp(): void {
+    if (this.transmissionMode !== 'manual') return;
+    if (this.manualGear < 5) {
+      this.manualGear++;
+    }
+  }
+
+  public shiftDown(): void {
+    if (this.transmissionMode !== 'manual') return;
+    if (this.manualGear > -1) {
+      this.manualGear--;
+    }
   }
 
   public reset(x = this.spawnPos.x, y = this.spawnPos.y, z = this.spawnPos.z, yaw = this.spawnYaw): void {
@@ -506,6 +609,34 @@ export class RaycastVehicle {
     this.steerInputSmoothed = 0;
     this.forwardSpeedMs = 0;
     this.isDrifting = false;
+    this.health = 100;
+    this.disabledTimer = 0;
+    this.manualGear = 1;
+    this.lastImpactDeltaV = 0;
+    this.deformLevels = [0, 0, 0, 0];
+  }
+
+  public applyDamageImpulse(deltaV: number, contactNormalX = 0, contactNormalZ = 0): void {
+    this.lastImpactDeltaV = Math.max(this.lastImpactDeltaV, deltaV);
+    if (deltaV <= 5.0) return;
+
+    const rawDamage = ((deltaV - 5.0) * 1.9 * this.difficultyDamageScale) / Math.max(0.5, this.config.durability);
+    this.health = Math.max(0, this.health - rawDamage);
+
+    // Local quadrant deformation tracking (Front=0, Rear=1, Left=2, Right=3)
+    quat.getForward(this.tmpForward, this.rotation);
+    quat.getRight(this.tmpRight, this.rotation);
+    const fDot = contactNormalX * this.tmpForward.x + contactNormalZ * this.tmpForward.z;
+    const rDot = contactNormalX * this.tmpRight.x + contactNormalZ * this.tmpRight.z;
+    const mag = clamp(rawDamage / 35, 0.08, 0.45);
+    if (fDot < -0.35) this.deformLevels[0] = clamp(this.deformLevels[0] + mag, 0, 1);
+    else if (fDot > 0.35) this.deformLevels[1] = clamp(this.deformLevels[1] + mag, 0, 1);
+    if (rDot > 0.35) this.deformLevels[2] = clamp(this.deformLevels[2] + mag, 0, 1);
+    else if (rDot < -0.35) this.deformLevels[3] = clamp(this.deformLevels[3] + mag, 0, 1);
+
+    if (this.health <= 0 && this.disabledTimer <= 0) {
+      this.disabledTimer = 2.6;
+    }
   }
 
   public step(
@@ -514,14 +645,40 @@ export class RaycastVehicle {
     props: DynamicPropBody[],
     arenaHalfExtent: number,
     dt: number,
+    surfaceAt?: (x: number, z: number) => SurfaceType,
   ): void {
+    this.lastImpactDeltaV = 0;
     vec3.copy(this.prevPosition, this.position);
     quat.copy(this.prevRotation, this.rotation);
 
+    if (this.disabledTimer > 0) {
+      this.disabledTimer -= dt;
+      if (this.disabledTimer <= 0) {
+        this.disabledTimer = 0;
+        this.health = 50; // Roadside tow repair
+      }
+    }
+
+    const effThrottle = this.disabledTimer > 0 ? 0 : inputs.throttle;
+    const effBrake = this.disabledTimer > 0 ? 0.5 : inputs.brake;
+
     const colliders =
       collidersOrGrid instanceof SpatialHashGrid
-        ? collidersOrGrid.queryRadius(this.position.x, this.position.z, 18, this.nearbyScratch)
+        ? collidersOrGrid.queryRadius(this.position.x, this.position.z, 22, this.nearbyScratch)
         : collidersOrGrid;
+
+    this.currentSurface = surfaceAt ? surfaceAt(this.position.x, this.position.z) : 'asphalt';
+    const awdBonus = this.config.drivetrain === 'AWD' ? 0.12 : 0;
+    const surfaceGrip =
+      this.currentSurface === 'water'
+        ? 0.42 + awdBonus
+        : this.currentSurface === 'grass'
+          ? 0.68 + awdBonus
+          : this.currentSurface === 'sidewalk'
+            ? 0.94
+            : 1.0;
+    const surfaceDrag =
+      this.currentSurface === 'water' ? 2.8 : this.currentSurface === 'grass' ? 1.38 : 1.0;
 
     const cfg = this.config;
     const gravity = -24.5;
@@ -549,7 +706,7 @@ export class RaycastVehicle {
 
     const speedAbs = vec3.len(this.velocity);
     const speedNorm = clamp(speedAbs / cfg.topSpeedMs, 0, 1);
-    const maxSteerAngle = lerp(0.56, 0.24, Math.pow(speedNorm, 0.75));
+    const maxSteerAngle = lerp(cfg.maxSteerRad, cfg.maxSteerRad * 0.44, Math.pow(speedNorm, 0.75));
     const frontSteerAngle = this.steerInputSmoothed * maxSteerAngle;
 
     this.forwardSpeedMs = vec3.dot(this.velocity, this.tmpForward);
@@ -579,7 +736,7 @@ export class RaycastVehicle {
 
         const springForce = compression * cfg.springStiffness;
         const damperForce = compressionVel * cfg.damperStiffness * cfg.suspensionRestLength;
-        const normalForce = clamp(springForce + damperForce, 0, cfg.mass * 42);
+        const normalForce = clamp(springForce + damperForce, 0, cfg.mass * 44);
 
         const fDirX = lerp(hit.normal.x, 0, 0.25);
         const fDirY = lerp(hit.normal.y, 1, 0.25);
@@ -606,34 +763,72 @@ export class RaycastVehicle {
       w.spinAngle -= (this.forwardSpeedMs / cfg.wheelRadius) * dt;
     }
 
+    const totalGripScale = clamp(surfaceGrip * this.weatherGripMultiplier, 0.35, 1.15);
+
     if (this.groundedCount > 0) {
-      const tractionScale = 0.4 + 0.6 * (this.groundedCount / 4);
+      const tractionScale = (0.4 + 0.6 * (this.groundedCount / 4)) * Math.min(1.05, totalGripScale + 0.15);
 
       let longForce = 0;
-      if (inputs.throttle > 0.01) {
-        if (this.forwardSpeedMs < -2.0) {
-          longForce += cfg.brakeForce * inputs.throttle;
+      if (this.transmissionMode === 'manual') {
+        // Manual Gear Curve (-1=R, 0=N, 1..5=Forward)
+        const gearTopFractions = [0, 0.25, 0.45, 0.66, 0.85, 1.0];
+        if (this.manualGear === -1) {
+          if (effThrottle > 0.01 && this.forwardSpeedMs > -22) {
+            longForce -= cfg.reverseForce * effThrottle;
+          }
+          if (effBrake > 0.01) {
+            longForce += Math.sign(-this.forwardSpeedMs) * cfg.brakeForce * effBrake;
+          }
+        } else if (this.manualGear === 0) {
+          if (effBrake > 0.01 && Math.abs(this.forwardSpeedMs) > 0.4) {
+            longForce -= Math.sign(this.forwardSpeedMs) * cfg.brakeForce * effBrake;
+          }
         } else {
-          const topRatio = clamp(this.forwardSpeedMs / cfg.topSpeedMs, 0, 1);
-          const accelCurve = 1.0 - Math.pow(topRatio, 2.2);
-          longForce += cfg.engineForce * inputs.throttle * accelCurve;
+          const gearMaxSpeed = cfg.topSpeedMs * (gearTopFractions[this.manualGear] ?? 1.0);
+          const gearPowerBoost = 1.25 - this.manualGear * 0.08;
+          if (effThrottle > 0.01) {
+            if (this.forwardSpeedMs < gearMaxSpeed) {
+              const ratio = clamp(this.forwardSpeedMs / gearMaxSpeed, 0, 1);
+              longForce += cfg.engineForce * gearPowerBoost * effThrottle * (1 - Math.pow(ratio, 2.5));
+            } else {
+              // Rev limiter drag above current gear ceiling
+              longForce -= (this.forwardSpeedMs - gearMaxSpeed) * cfg.mass * 1.8;
+            }
+          }
+          if (effBrake > 0.01 && this.forwardSpeedMs > 0.5) {
+            longForce -= cfg.brakeForce * effBrake;
+          }
         }
-      }
+      } else {
+        // Automatic Arcade Mode
+        if (effThrottle > 0.01) {
+          if (this.forwardSpeedMs < -2.0) {
+            longForce += cfg.brakeForce * effThrottle;
+          } else {
+            const topRatio = clamp(this.forwardSpeedMs / cfg.topSpeedMs, 0, 1);
+            const accelCurve = 1.0 - Math.pow(topRatio, 2.2);
+            longForce += cfg.engineForce * effThrottle * accelCurve;
+          }
+        }
 
-      if (inputs.brake > 0.01) {
-        if (this.forwardSpeedMs > 1.8) {
-          longForce -= cfg.brakeForce * inputs.brake;
-        } else if (this.forwardSpeedMs > -20) {
-          longForce -= cfg.reverseForce * inputs.brake;
+        if (effBrake > 0.01) {
+          if (this.forwardSpeedMs > 1.8) {
+            longForce -= cfg.brakeForce * effBrake;
+          } else if (this.forwardSpeedMs > -22) {
+            longForce -= cfg.reverseForce * effBrake;
+          }
         }
       }
 
       if (inputs.handbrake && Math.abs(this.forwardSpeedMs) > 1.0) {
-        longForce -= Math.sign(this.forwardSpeedMs) * cfg.brakeForce * 0.45;
+        longForce -= Math.sign(this.forwardSpeedMs) * cfg.brakeForce * 0.42;
       }
 
-      if (inputs.throttle < 0.01 && inputs.brake < 0.01) {
-        longForce -= this.forwardSpeedMs * 110;
+      // Surface drag + rolling resistance
+      if (effThrottle < 0.01 && effBrake < 0.01) {
+        longForce -= this.forwardSpeedMs * cfg.mass * 0.09 * surfaceDrag;
+      } else if (surfaceDrag > 1.05) {
+        longForce -= this.forwardSpeedMs * cfg.mass * 0.25 * (surfaceDrag - 1);
       }
 
       this.tmpForce.x += this.tmpForward.x * longForce * tractionScale;
@@ -641,17 +836,18 @@ export class RaycastVehicle {
       this.tmpForce.z += this.tmpForward.z * longForce * tractionScale;
 
       const driftActive =
-        (inputs.handbrake && Math.abs(this.forwardSpeedMs) > 6.5) ||
-        (Math.abs(lateralSpeed) > 6.0 && Math.abs(this.forwardSpeedMs) > 10.0);
+        (inputs.handbrake && Math.abs(this.forwardSpeedMs) > 6.0) ||
+        (Math.abs(lateralSpeed) > 5.5 && Math.abs(this.forwardSpeedMs) > 9.0);
       this.isDrifting = driftActive;
 
-      const lateralGrip = inputs.handbrake ? 3.2 : 11.2;
-      const latKillAccel = -lateralSpeed * lateralGrip * tractionScale;
+      const baseLateralGrip = inputs.handbrake ? cfg.driftGrip : cfg.lateralGrip;
+      const latKillAccel = -lateralSpeed * baseLateralGrip * totalGripScale * (0.4 + 0.6 * (this.groundedCount / 4));
       this.tmpForce.x += this.tmpRight.x * latKillAccel * cfg.mass;
       this.tmpForce.z += this.tmpRight.z * latKillAccel * cfg.mass;
 
       const forwardSign = this.forwardSpeedMs >= -0.5 ? 1 : -1;
       const steerSpeedFactor = clamp(Math.abs(this.forwardSpeedMs) / 7.5, 0, 1);
+      const drivetrainYawFactor = cfg.drivetrain === 'FWD' ? 0.92 : cfg.drivetrain === 'RWD' ? 1.06 : 1.0;
       const driftTurnBoost = inputs.handbrake ? 1.38 : 1.0;
       const targetYawRate =
         this.steerInputSmoothed *
@@ -659,13 +855,16 @@ export class RaycastVehicle {
         steerSpeedFactor *
         forwardSign *
         driftTurnBoost *
+        drivetrainYawFactor *
+        clamp(totalGripScale, 0.62, 1.05) *
         lerp(1.0, 0.65, speedNorm);
 
       const currentYaw = vec3.dot(this.angularVelocity, this.tmpUp);
       const yawAccel = (targetYawRate - currentYaw) * (inputs.handbrake ? 10.0 : 14.5);
-      this.tmpTorque.x += this.tmpUp.x * yawAccel * 900;
-      this.tmpTorque.y += this.tmpUp.y * yawAccel * 900;
-      this.tmpTorque.z += this.tmpUp.z * yawAccel * 900;
+      const yawTorqueScale = cfg.mass * 0.64;
+      this.tmpTorque.x += this.tmpUp.x * yawAccel * yawTorqueScale;
+      this.tmpTorque.y += this.tmpUp.y * yawAccel * yawTorqueScale;
+      this.tmpTorque.z += this.tmpUp.z * yawAccel * yawTorqueScale;
     } else {
       this.isDrifting = false;
       const pitchErr = this.tmpForward.y;
@@ -679,9 +878,11 @@ export class RaycastVehicle {
     this.velocity.y += this.tmpForce.y * invMass * dt;
     this.velocity.z += this.tmpForce.z * invMass * dt;
 
-    const ixInv = 1 / 1900;
-    const iyInv = 1 / 2500;
-    const izInv = 1 / 1200;
+    // Inertia tensor scaled by mass/dimensions
+    const massRatio = cfg.mass / 1420;
+    const ixInv = 1 / (1900 * massRatio);
+    const iyInv = 1 / (2500 * massRatio);
+    const izInv = 1 / (1200 * massRatio);
 
     const localTx = vec3.dot(this.tmpTorque, this.tmpRight);
     const localTy = vec3.dot(this.tmpTorque, this.tmpUp);
@@ -732,7 +933,7 @@ export class RaycastVehicle {
       this.position.y = Math.max(this.position.y, 0.85);
     }
 
-    const accelSign = inputs.throttle - inputs.brake;
+    const accelSign = effThrottle - effBrake;
     const targetPitch =
       this.groundedCount > 0
         ? clamp(accelSign * 0.045 - this.velocity.y * 0.008, -0.09, 0.09)
@@ -748,15 +949,16 @@ export class RaycastVehicle {
 
   private resolveStaticCollisions(colliders: readonly StaticCollider[], arenaHalfExtent: number): void {
     const cfg = this.config;
-    const bodyRadius = 1.05;
-    const minChassisY = 0.42;
+    const bodyRadius = Math.max(0.95, cfg.halfWidth * 1.05);
+    const minChassisY = cfg.halfHeight;
     if (this.position.y < minChassisY) {
       this.position.y = minChassisY;
       if (this.velocity.y < 0) this.velocity.y = 0;
     }
 
     quat.getForward(this.tmpForward, this.rotation);
-    const sampleOffsets = [-1.25, 0, 1.25];
+    const span = Math.max(1.0, cfg.halfLength - 0.85);
+    const sampleOffsets = [-span, 0, span];
     const wallLimit = arenaHalfExtent - bodyRadius;
 
     for (let s = 0; s < sampleOffsets.length; s++) {
@@ -767,12 +969,18 @@ export class RaycastVehicle {
       if (sx < -wallLimit) {
         this.position.x += -wallLimit - sx;
         if (this.velocity.x < 0) {
+          const dv = Math.abs(this.velocity.x) * 1.18;
+          this.applyDamageImpulse(dv, -1, 0);
+          vec3.set(this.lastImpactPoint, sx, this.position.y, sz);
           this.velocity.x = -this.velocity.x * 0.18;
           this.velocity.z *= 0.94;
         }
       } else if (sx > wallLimit) {
         this.position.x -= sx - wallLimit;
         if (this.velocity.x > 0) {
+          const dv = Math.abs(this.velocity.x) * 1.18;
+          this.applyDamageImpulse(dv, 1, 0);
+          vec3.set(this.lastImpactPoint, sx, this.position.y, sz);
           this.velocity.x = -this.velocity.x * 0.18;
           this.velocity.z *= 0.94;
         }
@@ -781,12 +989,18 @@ export class RaycastVehicle {
       if (sz < -wallLimit) {
         this.position.z += -wallLimit - sz;
         if (this.velocity.z < 0) {
+          const dv = Math.abs(this.velocity.z) * 1.18;
+          this.applyDamageImpulse(dv, 0, -1);
+          vec3.set(this.lastImpactPoint, sx, this.position.y, sz);
           this.velocity.z = -this.velocity.z * 0.18;
           this.velocity.x *= 0.94;
         }
       } else if (sz > wallLimit) {
         this.position.z -= sz - wallLimit;
         if (this.velocity.z > 0) {
+          const dv = Math.abs(this.velocity.z) * 1.18;
+          this.applyDamageImpulse(dv, 0, 1);
+          vec3.set(this.lastImpactPoint, sx, this.position.y, sz);
           this.velocity.z = -this.velocity.z * 0.18;
           this.velocity.x *= 0.94;
         }
@@ -835,6 +1049,9 @@ export class RaycastVehicle {
                   this.position.z += nz * pen;
                   const vn = this.velocity.x * nx + this.velocity.z * nz;
                   if (vn < 0) {
+                    const dv = Math.abs(vn) * 1.18;
+                    this.applyDamageImpulse(dv, -nx, -nz);
+                    vec3.set(this.lastImpactPoint, closestX, this.position.y, closestZ);
                     this.velocity.x -= nx * vn * 1.18;
                     this.velocity.z -= nz * vn * 1.18;
                     this.velocity.x *= 0.95;
@@ -849,16 +1066,28 @@ export class RaycastVehicle {
                 const minPen = Math.min(penLeft, penRight, penFront, penBack);
                 if (minPen === penLeft) {
                   this.position.x -= penLeft + effR;
-                  if (this.velocity.x > 0) this.velocity.x *= -0.2;
+                  if (this.velocity.x > 0) {
+                    this.applyDamageImpulse(Math.abs(this.velocity.x) * 1.2, 1, 0);
+                    this.velocity.x *= -0.2;
+                  }
                 } else if (minPen === penRight) {
                   this.position.x += penRight + effR;
-                  if (this.velocity.x < 0) this.velocity.x *= -0.2;
+                  if (this.velocity.x < 0) {
+                    this.applyDamageImpulse(Math.abs(this.velocity.x) * 1.2, -1, 0);
+                    this.velocity.x *= -0.2;
+                  }
                 } else if (minPen === penFront) {
                   this.position.z -= penFront + effR;
-                  if (this.velocity.z > 0) this.velocity.z *= -0.2;
+                  if (this.velocity.z > 0) {
+                    this.applyDamageImpulse(Math.abs(this.velocity.z) * 1.2, 0, 1);
+                    this.velocity.z *= -0.2;
+                  }
                 } else {
                   this.position.z += penBack + effR;
-                  if (this.velocity.z < 0) this.velocity.z *= -0.2;
+                  if (this.velocity.z < 0) {
+                    this.applyDamageImpulse(Math.abs(this.velocity.z) * 1.2, 0, -1);
+                    this.velocity.z *= -0.2;
+                  }
                 }
               }
             }
@@ -884,8 +1113,9 @@ export class RaycastVehicle {
 
   private resolvePropCollisions(props: DynamicPropBody[]): void {
     quat.getForward(this.tmpForward, this.rotation);
-    const carRadius = 1.25;
-    const sampleOffsets = [-1.05, 0, 1.05];
+    const carRadius = Math.max(1.2, this.config.halfWidth * 1.25);
+    const span = Math.max(0.95, this.config.halfLength - 0.9);
+    const sampleOffsets = [-span, 0, span];
 
     for (let i = 0; i < props.length; i++) {
       const prop = props[i];
@@ -901,7 +1131,7 @@ export class RaycastVehicle {
         const minDist = carRadius + prop.radius;
         const distSq = dx * dx + dz * dz;
 
-        if (distSq < minDist * minDist && Math.abs(dy) < 2.2) {
+        if (distSq < minDist * minDist && Math.abs(dy) < 2.4) {
           const dist = Math.sqrt(distSq) || 0.01;
           const nx = dx / dist;
           const nz = dz / dist;
@@ -912,7 +1142,7 @@ export class RaycastVehicle {
 
           const carSpeed = vec3.len(this.velocity);
           const launchScale = Math.max(carSpeed * 1.35, 8.5);
-          const massFactor = clamp(120 / prop.mass, 0.7, 1.8);
+          const massFactor = clamp(this.config.mass / (prop.mass * 12), 0.7, 2.2);
 
           prop.velocity.x = this.velocity.x * 1.15 + nx * launchScale * 0.45 * massFactor;
           prop.velocity.z = this.velocity.z * 1.15 + nz * launchScale * 0.45 * massFactor;
@@ -927,12 +1157,88 @@ export class RaycastVehicle {
             this.propsSmashed++;
           }
 
-          const slowFactor = prop.kind === 'pole' || prop.kind === 'hydrant' ? 0.985 : 0.975;
-          this.velocity.x *= slowFactor;
-          this.velocity.z *= slowFactor;
+          // Heavy vehicles barely feel street props
+          const propDrag = clamp(prop.mass / this.config.mass, 0.004, 0.03);
+          this.velocity.x *= 1 - propDrag;
+          this.velocity.z *= 1 - propDrag;
           break;
         }
       }
     }
   }
+}
+
+/**
+ * Mass-ratio elastic/momentum collision resolution between the Player RaycastVehicle
+ * and an AI/Traffic/Police/Rival vehicle body.
+ * Ensures heavy Bus/Semi plows sedans while lightweight Roadsters suffer heavy deflection & damage.
+ */
+export function resolveVehicleAgentCollision(
+  player: RaycastVehicle,
+  agent: AgentPhysicsBody,
+): { collided: boolean; deltaV: number; contactPoint: Vec3 } {
+  const playerRadius = Math.max(1.25, (player.config.halfLength + player.config.halfWidth) * 0.56);
+  const dx = agent.position.x - player.position.x;
+  const dz = agent.position.z - player.position.z;
+  const minDist = playerRadius + agent.radius;
+  const distSq = dx * dx + dz * dz;
+
+  if (distSq >= minDist * minDist || Math.abs(player.position.y - agent.position.y) > 2.6) {
+    return { collided: false, deltaV: 0, contactPoint: { x: 0, y: 0, z: 0 } };
+  }
+
+  const dist = Math.sqrt(distSq) || 0.01;
+  const nx = dx / dist;
+  const nz = dz / dist;
+  const pen = minDist - dist;
+
+  const invMassP = 1 / player.config.mass;
+  const invMassA = 1 / agent.mass;
+  const invSum = invMassP + invMassA;
+
+  // Positional separation weighted by inverse mass
+  player.position.x -= nx * pen * (invMassP / invSum);
+  player.position.z -= nz * pen * (invMassP / invSum);
+  agent.position.x += nx * pen * (invMassA / invSum);
+  agent.position.z += nz * pen * (invMassA / invSum);
+
+  const rvx = agent.velocity.x - player.velocity.x;
+  const rvz = agent.velocity.z - player.velocity.z;
+  const velAlongNormal = rvx * nx + rvz * nz;
+
+  const contactPoint: Vec3 = {
+    x: player.position.x + nx * playerRadius,
+    y: Math.max(player.position.y, agent.position.y) + 0.4,
+    z: player.position.z + nz * playerRadius,
+  };
+
+  if (velAlongNormal > 0) {
+    return { collided: false, deltaV: 0, contactPoint };
+  }
+
+  const restitution = 0.42;
+  const j = (-(1 + restitution) * velAlongNormal) / invSum;
+
+  const pDeltaVx = -j * invMassP * nx;
+  const pDeltaVz = -j * invMassP * nz;
+  player.velocity.x += pDeltaVx;
+  player.velocity.z += pDeltaVz;
+
+  const aDeltaVx = j * invMassA * nx;
+  const aDeltaVz = j * invMassA * nz;
+  agent.velocity.x += aDeltaVx;
+  agent.velocity.z += aDeltaVz;
+  agent.stunTimer = Math.max(agent.stunTimer, 1.4);
+
+  const playerDeltaV = Math.hypot(pDeltaVx, pDeltaVz);
+  const totalImpactSpeed = Math.abs(velAlongNormal);
+  if (playerDeltaV > 3.5) {
+    player.applyDamageImpulse(playerDeltaV, nx, nz);
+    vec3.copy(player.lastImpactPoint, contactPoint);
+  } else if (totalImpactSpeed > 4.0) {
+    player.lastImpactDeltaV = Math.max(player.lastImpactDeltaV, totalImpactSpeed * 0.5);
+    vec3.copy(player.lastImpactPoint, contactPoint);
+  }
+
+  return { collided: true, deltaV: totalImpactSpeed, contactPoint };
 }

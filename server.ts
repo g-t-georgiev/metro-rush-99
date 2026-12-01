@@ -1,28 +1,22 @@
 import 'dotenv/config';
 
-const isProd =
-  process.env.NODE_ENV === 'production' || Boolean(process.env.K_SERVICE);
+const isBun = typeof (globalThis as { Bun?: unknown }).Bun !== 'undefined';
+const isTsx = process.execArgv.some((arg) => arg.includes('tsx'));
+const isDev = process.env.NODE_ENV === 'development' || isBun || isTsx;
+const isExplicitProd = process.env.NODE_ENV === 'production';
 
 async function boot() {
-  if (isProd) {
+  if (isExplicitProd || !isDev) {
     const bundledPath = './dist/server.mjs';
     await import(bundledPath);
     return;
   }
 
-  try {
-    const devEntry = './apps/server/src/index.ts';
-    await import(devEntry);
-  } catch (err) {
-    // Fallback when invoked directly with `node server.ts` without tsx or NODE_ENV=production
-    const bundledPath = './dist/server.mjs';
-    try {
-      await import(bundledPath);
-    } catch {
-      console.error('Failed to start server:', err);
-      process.exit(1);
-    }
-  }
+  const devEntry = './apps/server/src/index.ts';
+  await import(devEntry);
 }
 
-void boot();
+void boot().catch((err) => {
+  console.error('Failed to start server:', err);
+  process.exit(1);
+});

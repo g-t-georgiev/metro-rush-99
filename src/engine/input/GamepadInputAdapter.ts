@@ -79,6 +79,8 @@ export class GamepadInputAdapter implements IGameInputAdapter {
     };
 
     edgeButton(3, 'cycleCamera');
+    edgeButton(4, 'shiftDown');
+    edgeButton(5, 'shiftUp');
     edgeButton(8, 'resetVehicle');
     edgeButton(9, 'nextMission');
   }

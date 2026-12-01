@@ -1,6 +1,9 @@
 import { isSphereInFrustum, mat4, Mat4, Vec3 } from './math';
 import { MeshData } from './mesh';
+import { WeatherMode } from './particles';
 import { Camera } from './scene';
+
+export type TimeOfDay = 'morning' | 'noon' | 'evening' | 'night';
 
 export interface GPUMesh {
   vao: WebGLVertexArrayObject;
@@ -20,7 +23,7 @@ export interface InstancedMeshBatch {
   vao: WebGLVertexArrayObject;
   maxInstances: number;
   instanceCount: number;
-  data: Float32Array; // 20 floats per instance: 16 (mat4) + 4 (vec4 rgba tint)
+  data: Float32Array;
 }
 
 export interface RenderItem {
@@ -30,6 +33,7 @@ export interface RenderItem {
   tint: [number, number, number, number];
   boundingCenter: Vec3;
   boundingScale: number;
+  reflectStrength?: number; // 1999 fake spherical chrome gloss pass
 }
 
 export interface FogSettings {
@@ -71,14 +75,20 @@ layout(location = 3) in vec3 aColor;
 ${instanceAttribs}
 
 uniform mat4 uViewProj;
+uniform mat4 uView;
 uniform vec3 uCameraPos;
 uniform vec3 uSunDir;
 uniform vec3 uSunColor;
 uniform vec3 uSkyColor;
 uniform vec3 uGroundColor;
+uniform float uReflectStrength;
+uniform vec3 uHeadlightPos;
+uniform vec3 uHeadlightDir;
+uniform float uHeadlightPower;
 
 out vec2 vUv;
 out vec3 vLightingColor;
+out vec3 vEnvGloss;
 out float vViewDist;
 out float vAlpha;
 
@@ -92,6 +102,24 @@ void main() {
   float hemi = worldNormal.y * 0.5 + 0.5;
   vec3 ambient = mix(uGroundColor, uSkyColor, hemi);
   vec3 lit = ambient + uSunColor * ndotl;
+
+  // Dynamic nighttime vehicle headlight vertex cone
+  if (uHeadlightPower > 0.01) {
+    vec3 toFrag = worldPos.xyz - uHeadlightPos;
+    float dist = length(toFrag);
+    if (dist < 46.0 && dist > 0.1) {
+      vec3 dirToFrag = toFrag / dist;
+      float cone = clamp((dot(dirToFrag, uHeadlightDir) - 0.72) / 0.28, 0.0, 1.0);
+      float atten = 1.0 - (dist / 46.0);
+      lit += vec3(1.0, 0.94, 0.75) * cone * atten * uHeadlightPower;
+    }
+  }
+
+  // Fake spherical chrome/gloss environment reflection (1999 vehicle body sheen)
+  vec3 viewNormal = normalize(mat3(uView) * worldNormal);
+  float specBand = pow(clamp(viewNormal.y * 0.5 + 0.5, 0.0, 1.0), 3.0) * 0.65 +
+                   pow(clamp(1.0 - abs(viewNormal.x), 0.0, 1.0), 4.0) * 0.35;
+  vEnvGloss = uSkyColor * (specBand * uReflectStrength);
 
   vLightingColor = aColor * tint.rgb * lit;
   vAlpha = tint.a;
@@ -115,6 +143,7 @@ uniform int uUseExpFog;
 
 in vec2 vUv;
 in vec3 vLightingColor;
+in vec3 vEnvGloss;
 in float vViewDist;
 in float vAlpha;
 
@@ -122,7 +151,7 @@ out vec4 fragColor;
 
 void main() {
   vec4 texel = texture(uTexture, vUv);
-  vec3 shaded = texel.rgb * vLightingColor;
+  vec3 shaded = texel.rgb * vLightingColor + vEnvGloss;
 
   float fogFactor;
   if (uUseExpFog == 1) {
@@ -138,11 +167,16 @@ void main() {
 
 interface ProgramUniforms {
   uViewProj: WebGLUniformLocation | null;
+  uView: WebGLUniformLocation | null;
   uCameraPos: WebGLUniformLocation | null;
   uSunDir: WebGLUniformLocation | null;
   uSunColor: WebGLUniformLocation | null;
   uSkyColor: WebGLUniformLocation | null;
   uGroundColor: WebGLUniformLocation | null;
+  uReflectStrength: WebGLUniformLocation | null;
+  uHeadlightPos: WebGLUniformLocation | null;
+  uHeadlightDir: WebGLUniformLocation | null;
+  uHeadlightPower: WebGLUniformLocation | null;
   uTexture: WebGLUniformLocation | null;
   uFogColor: WebGLUniformLocation | null;
   uFogNear: WebGLUniformLocation | null;
@@ -187,11 +221,16 @@ function linkProgram(gl: WebGL2RenderingContext, vsSrc: string, fsSrc: string): 
 function getUniforms(gl: WebGL2RenderingContext, prog: WebGLProgram): ProgramUniforms {
   return {
     uViewProj: gl.getUniformLocation(prog, 'uViewProj'),
+    uView: gl.getUniformLocation(prog, 'uView'),
     uCameraPos: gl.getUniformLocation(prog, 'uCameraPos'),
     uSunDir: gl.getUniformLocation(prog, 'uSunDir'),
     uSunColor: gl.getUniformLocation(prog, 'uSunColor'),
     uSkyColor: gl.getUniformLocation(prog, 'uSkyColor'),
     uGroundColor: gl.getUniformLocation(prog, 'uGroundColor'),
+    uReflectStrength: gl.getUniformLocation(prog, 'uReflectStrength'),
+    uHeadlightPos: gl.getUniformLocation(prog, 'uHeadlightPos'),
+    uHeadlightDir: gl.getUniformLocation(prog, 'uHeadlightDir'),
+    uHeadlightPower: gl.getUniformLocation(prog, 'uHeadlightPower'),
     uTexture: gl.getUniformLocation(prog, 'uTexture'),
     uFogColor: gl.getUniformLocation(prog, 'uFogColor'),
     uFogNear: gl.getUniformLocation(prog, 'uFogNear'),
@@ -212,19 +251,24 @@ export class WebGL2Renderer {
   private stdUniforms: ProgramUniforms;
   private instUniforms: ProgramUniforms;
 
-  public retroResolutionScale = 1.0; // 1.0 = native crisp; 0.5 = 1999 3dfx low-res mode
+  public retroResolutionScale = 1.0;
+  public fogEnabled = true;
   public fog: FogSettings = {
-    color: [0.56, 0.72, 0.88],
-    near: 55,
-    far: 225,
+    color: [0.56, 0.75, 0.94],
+    near: 85,
+    far: 310,
     density: 0.0085,
     useExpFog: false,
   };
 
   public sunDirection: [number, number, number] = [0.52, 0.76, 0.39];
   public sunColor: [number, number, number] = [1.05, 0.99, 0.88];
-  public skyAmbient: [number, number, number] = [0.46, 0.56, 0.72];
+  public skyAmbient: [number, number, number] = [0.48, 0.58, 0.74];
   public groundAmbient: [number, number, number] = [0.24, 0.25, 0.28];
+
+  public headlightPos: [number, number, number] = [0, 1, 0];
+  public headlightDir: [number, number, number] = [0, 0, -1];
+  public headlightPower = 0;
 
   public lastDrawCalls = 0;
   public lastCulledCount = 0;
@@ -232,7 +276,7 @@ export class WebGL2Renderer {
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
     const gl = canvas.getContext('webgl2', {
-      antialias: false, // Crisp 1999 hardware edge aesthetic
+      antialias: false,
       alpha: false,
       depth: true,
       powerPreference: 'high-performance',
@@ -251,6 +295,75 @@ export class WebGL2Renderer {
     gl.depthFunc(gl.LEQUAL);
     gl.enable(gl.CULL_FACE);
     gl.cullFace(gl.BACK);
+  }
+
+  public applyEnvironment(timeOfDay: TimeOfDay, weather: WeatherMode): void {
+    // 1. Base lighting by Time of Day
+    if (timeOfDay === 'morning') {
+      this.sunDirection = [0.72, 0.48, 0.45];
+      this.sunColor = [1.1, 0.86, 0.68];
+      this.skyAmbient = [0.52, 0.56, 0.72];
+      this.groundAmbient = [0.26, 0.24, 0.26];
+      this.fog.color = [0.84, 0.72, 0.68];
+      this.headlightPower = 0.2;
+    } else if (timeOfDay === 'noon') {
+      this.sunDirection = [0.52, 0.76, 0.39];
+      this.sunColor = [1.05, 0.99, 0.88];
+      this.skyAmbient = [0.48, 0.58, 0.74];
+      this.groundAmbient = [0.24, 0.25, 0.28];
+      this.fog.color = [0.56, 0.75, 0.94];
+      this.headlightPower = 0;
+    } else if (timeOfDay === 'evening') {
+      this.sunDirection = [-0.75, 0.32, -0.45];
+      this.sunColor = [1.15, 0.62, 0.38];
+      this.skyAmbient = [0.44, 0.38, 0.56];
+      this.groundAmbient = [0.22, 0.18, 0.22];
+      this.fog.color = [0.76, 0.48, 0.42];
+      this.headlightPower = 0.55;
+    } else {
+      // Nighttime vertex-lit Midtown
+      this.sunDirection = [0.2, 0.85, 0.3];
+      this.sunColor = [0.24, 0.28, 0.42];
+      this.skyAmbient = [0.18, 0.22, 0.35];
+      this.groundAmbient = [0.1, 0.11, 0.15];
+      this.fog.color = [0.07, 0.1, 0.18];
+      this.headlightPower = 1.45;
+    }
+
+    // 2. Weather modulation
+    let fogNear = 85;
+    let fogFar = 310;
+    if (weather === 'cloudy') {
+      this.sunColor = [this.sunColor[0] * 0.65, this.sunColor[1] * 0.68, this.sunColor[2] * 0.72];
+      this.fog.color = [
+        this.fog.color[0] * 0.72 + 0.16,
+        this.fog.color[1] * 0.72 + 0.17,
+        this.fog.color[2] * 0.72 + 0.19,
+      ];
+      fogNear = 65;
+      fogFar = 250;
+    } else if (weather === 'rain') {
+      this.sunColor = [this.sunColor[0] * 0.52, this.sunColor[1] * 0.58, this.sunColor[2] * 0.68];
+      this.fog.color = [
+        this.fog.color[0] * 0.55 + 0.14,
+        this.fog.color[1] * 0.58 + 0.16,
+        this.fog.color[2] * 0.65 + 0.19,
+      ];
+      fogNear = 45;
+      fogFar = 205;
+    } else if (weather === 'snow') {
+      this.sunColor = [this.sunColor[0] * 0.72, this.sunColor[1] * 0.76, this.sunColor[2] * 0.84];
+      this.fog.color = [
+        Math.min(0.92, this.fog.color[0] * 0.5 + 0.38),
+        Math.min(0.94, this.fog.color[1] * 0.5 + 0.4),
+        Math.min(0.97, this.fog.color[2] * 0.5 + 0.42),
+      ];
+      fogNear = 36;
+      fogFar = 185;
+    }
+
+    this.fog.near = this.fogEnabled ? fogNear : 900;
+    this.fog.far = this.fogEnabled ? fogFar : 1400;
   }
 
   public resize(widthCss: number, heightCss: number): void {
@@ -382,9 +495,9 @@ export class WebGL2Renderer {
   private applySharedUniforms(u: ProgramUniforms, camera: Camera): void {
     const gl = this.gl;
     gl.uniformMatrix4fv(u.uViewProj, false, camera.viewProjMatrix);
+    gl.uniformMatrix4fv(u.uView, false, camera.viewMatrix);
     gl.uniform3f(u.uCameraPos, camera.position.x, camera.position.y, camera.position.z);
 
-    // Normalize sun direction
     const sx = this.sunDirection[0];
     const sy = this.sunDirection[1];
     const sz = this.sunDirection[2];
@@ -394,6 +507,11 @@ export class WebGL2Renderer {
     gl.uniform3fv(u.uSunColor, this.sunColor);
     gl.uniform3fv(u.uSkyColor, this.skyAmbient);
     gl.uniform3fv(u.uGroundColor, this.groundAmbient);
+    gl.uniform1f(u.uReflectStrength, 0);
+
+    gl.uniform3fv(u.uHeadlightPos, this.headlightPos);
+    gl.uniform3fv(u.uHeadlightDir, this.headlightDir);
+    gl.uniform1f(u.uHeadlightPower, this.headlightPower);
 
     gl.uniform3fv(u.uFogColor, this.fog.color);
     gl.uniform1f(u.uFogNear, this.fog.near);
@@ -416,7 +534,6 @@ export class WebGL2Renderer {
     let drawCalls = 0;
     let culled = 0;
 
-    // 1. Standard non-instanced items with frustum culling
     gl.useProgram(this.standardProgram);
     this.applySharedUniforms(this.stdUniforms, camera);
     gl.activeTexture(gl.TEXTURE0);
@@ -437,13 +554,13 @@ export class WebGL2Renderer {
 
       gl.uniformMatrix4fv(this.stdUniforms.uModel, false, item.worldMatrix);
       gl.uniform4fv(this.stdUniforms.uTint, item.tint);
+      gl.uniform1f(this.stdUniforms.uReflectStrength, item.reflectStrength ?? 0);
 
       gl.bindVertexArray(item.mesh.vao);
       gl.drawElements(gl.TRIANGLES, item.mesh.indexCount, gl.UNSIGNED_SHORT, 0);
       drawCalls++;
     }
 
-    // 2. Instanced batches (drawElementsInstanced)
     if (batches.length > 0) {
       gl.useProgram(this.instancedProgram);
       this.applySharedUniforms(this.instUniforms, camera);

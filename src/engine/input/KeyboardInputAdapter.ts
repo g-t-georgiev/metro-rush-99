@@ -31,6 +31,7 @@ export class KeyboardInputAdapter implements IGameInputAdapter {
 
     if (
       e.code === 'Space' ||
+      e.code === 'Tab' ||
       e.code === 'ArrowUp' ||
       e.code === 'ArrowDown' ||
       e.code === 'ArrowLeft' ||

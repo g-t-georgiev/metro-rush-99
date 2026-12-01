@@ -12,7 +12,11 @@ export interface AppServerHandle {
   storage: StorageController;
 }
 
-export async function startAppServer(port = Number(process.env.PORT ?? 3000)): Promise<AppServerHandle> {
+export async function startAppServer(port?: number): Promise<AppServerHandle> {
+  const isProd =
+    process.env.NODE_ENV === 'production' || import.meta.url.endsWith('.mjs');
+  const listenPort = port ?? (isProd ? Number(process.env.PORT ?? 3000) : 3000);
+
   const app = express();
   app.use(express.json({ limit: '256kb' }));
 
@@ -24,7 +28,7 @@ export async function startAppServer(port = Number(process.env.PORT ?? 3000)): P
 
   await storage.connect('sqlite', ['memory']);
 
-  // Create HTTP server so WebSocket upgrade shares port 3000
+  // Create HTTP server so WebSocket upgrade shares the listening port
   const server = http.createServer(app);
   const hub = new RealtimeHub(server);
 
@@ -43,11 +47,6 @@ export async function startAppServer(port = Number(process.env.PORT ?? 3000)): P
 
   app.use('/api/storage', createStorageRouter(storage));
 
-  const isProd =
-    process.env.NODE_ENV === 'production' ||
-    Boolean(process.env.K_SERVICE) ||
-    import.meta.url.endsWith('.mjs');
-
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -64,7 +63,7 @@ export async function startAppServer(port = Number(process.env.PORT ?? 3000)): P
   }
 
   await new Promise<void>((resolve) => {
-    server.listen(port, '0.0.0.0', () => {
+    server.listen(listenPort, '0.0.0.0', () => {
       resolve();
     });
   });

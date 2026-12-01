@@ -1,11 +1,13 @@
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Disc } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronDown, ChevronUp, Disc } from 'lucide-react';
 import { GameAction, TouchInputAdapter } from '../engine/input';
+import { TransmissionMode } from '../engine/physics';
 
 interface TouchControlsProps {
   touchAdapter: TouchInputAdapter | null;
+  transmissionMode: TransmissionMode;
 }
 
-export function TouchControls({ touchAdapter }: TouchControlsProps) {
+export function TouchControls({ touchAdapter, transmissionMode }: TouchControlsProps) {
   if (!touchAdapter) return null;
 
   const bindHold = (action: GameAction) => ({
@@ -44,35 +46,66 @@ export function TouchControls({ touchAdapter }: TouchControlsProps) {
         </button>
       </div>
 
-      {/* Right Hand: Drift, Brake, Accelerate */}
-      <div className="pointer-events-auto flex items-end gap-2">
-        <button
-          type="button"
-          aria-label="Handbrake Drift"
-          {...bindHold('handbrake')}
-          className="w-13 h-13 flex flex-col items-center justify-center bg-slate-950/70 active:bg-amber-500 active:text-slate-950 text-amber-400 border border-white/20 backdrop-blur-sm text-[10px] font-semibold touch-none"
-        >
-          <Disc className="w-4 h-4" />
-          <span>DRIFT</span>
-        </button>
-        <button
-          type="button"
-          aria-label="Brake or Reverse"
-          {...bindHold('brake')}
-          className="w-14 h-16 flex flex-col items-center justify-center bg-red-950/75 active:bg-red-500 text-white border border-red-400/35 backdrop-blur-sm text-[10px] font-semibold touch-none"
-        >
-          <ArrowDown className="w-5 h-5" />
-          <span>BRK</span>
-        </button>
-        <button
-          type="button"
-          aria-label="Accelerate"
-          {...bindHold('throttle')}
-          className="w-16 h-20 flex flex-col items-center justify-center bg-emerald-950/80 active:bg-emerald-400 active:text-slate-950 text-emerald-200 border border-emerald-400/40 backdrop-blur-sm text-xs font-bold touch-none"
-        >
-          <ArrowUp className="w-6 h-6" />
-          <span>GAS</span>
-        </button>
+      {/* Right Hand: Manual Shift (when Manual), Drift, Brake, Accelerate */}
+      <div className="pointer-events-auto flex flex-col items-end gap-2">
+        {transmissionMode === 'manual' && (
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              aria-label="Shift Down"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                touchAdapter.triggerPress('shiftDown');
+              }}
+              className="w-12 h-10 flex items-center justify-center bg-slate-950/80 active:bg-amber-500 active:text-slate-950 text-amber-300 border border-white/20 text-xs font-bold touch-none"
+            >
+              <ChevronDown className="w-4 h-4" />
+              <span>G-</span>
+            </button>
+            <button
+              type="button"
+              aria-label="Shift Up"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                touchAdapter.triggerPress('shiftUp');
+              }}
+              className="w-12 h-10 flex items-center justify-center bg-slate-950/80 active:bg-amber-500 active:text-slate-950 text-amber-300 border border-white/20 text-xs font-bold touch-none"
+            >
+              <ChevronUp className="w-4 h-4" />
+              <span>G+</span>
+            </button>
+          </div>
+        )}
+
+        <div className="flex items-end gap-2">
+          <button
+            type="button"
+            aria-label="Handbrake Drift"
+            {...bindHold('handbrake')}
+            className="w-13 h-13 flex flex-col items-center justify-center bg-slate-950/70 active:bg-amber-500 active:text-slate-950 text-amber-400 border border-white/20 backdrop-blur-sm text-[10px] font-semibold touch-none"
+          >
+            <Disc className="w-4 h-4" />
+            <span>DRIFT</span>
+          </button>
+          <button
+            type="button"
+            aria-label="Brake or Reverse"
+            {...bindHold('brake')}
+            className="w-14 h-16 flex flex-col items-center justify-center bg-red-950/75 active:bg-red-500 text-white border border-red-400/35 backdrop-blur-sm text-[10px] font-semibold touch-none"
+          >
+            <ArrowDown className="w-5 h-5" />
+            <span>BRK</span>
+          </button>
+          <button
+            type="button"
+            aria-label="Accelerate"
+            {...bindHold('throttle')}
+            className="w-16 h-20 flex flex-col items-center justify-center bg-emerald-950/80 active:bg-emerald-400 active:text-slate-950 text-emerald-200 border border-emerald-400/40 backdrop-blur-sm text-xs font-bold touch-none"
+          >
+            <ArrowUp className="w-6 h-6" />
+            <span>GAS</span>
+          </button>
+        </div>
       </div>
     </div>
   );

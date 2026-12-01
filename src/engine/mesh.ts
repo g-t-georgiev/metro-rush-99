@@ -40,6 +40,19 @@ interface MeshBuilder {
     uvScaleV?: number,
   ): void;
   addTri(p0: Vec3, p1: Vec3, p2: Vec3, n: Vec3, c: RGB): void;
+  addSubBox(
+    cx: number,
+    cy: number,
+    cz: number,
+    w: number,
+    h: number,
+    d: number,
+    topCol: RGB,
+    sideCol: RGB,
+    frontCol?: RGB,
+    backCol?: RGB,
+    bottomCol?: RGB,
+  ): void;
   build(): MeshData;
 }
 
@@ -57,7 +70,7 @@ function createBuilder(): MeshBuilder {
     col.push(c[0], c[1], c[2]);
   };
 
-  return {
+  const builder: MeshBuilder = {
     pos,
     norm,
     uv,
@@ -78,6 +91,78 @@ function createBuilder(): MeshBuilder {
       pushVertex(p2, n, 0.5, 1, c);
       idx.push(base, base + 1, base + 2);
     },
+    addSubBox(
+      cx,
+      cy,
+      cz,
+      w,
+      h,
+      d,
+      topCol,
+      sideCol,
+      frontCol = sideCol,
+      backCol = sideCol,
+      bottomCol = [0.15, 0.16, 0.19],
+    ) {
+      const hx = w * 0.5;
+      const hy = h * 0.5;
+      const hz = d * 0.5;
+
+      // Front (-Z)
+      builder.addQuad(
+        { x: cx + hx, y: cy - hy, z: cz - hz },
+        { x: cx - hx, y: cy - hy, z: cz - hz },
+        { x: cx - hx, y: cy + hy, z: cz - hz },
+        { x: cx + hx, y: cy + hy, z: cz - hz },
+        { x: 0, y: 0, z: -1 },
+        frontCol,
+      );
+      // Back (+Z)
+      builder.addQuad(
+        { x: cx - hx, y: cy - hy, z: cz + hz },
+        { x: cx + hx, y: cy - hy, z: cz + hz },
+        { x: cx + hx, y: cy + hy, z: cz + hz },
+        { x: cx - hx, y: cy + hy, z: cz + hz },
+        { x: 0, y: 0, z: 1 },
+        backCol,
+      );
+      // Right (+X)
+      builder.addQuad(
+        { x: cx + hx, y: cy - hy, z: cz + hz },
+        { x: cx + hx, y: cy - hy, z: cz - hz },
+        { x: cx + hx, y: cy + hy, z: cz - hz },
+        { x: cx + hx, y: cy + hy, z: cz + hz },
+        { x: 1, y: 0, z: 0 },
+        sideCol,
+      );
+      // Left (-X)
+      builder.addQuad(
+        { x: cx - hx, y: cy - hy, z: cz - hz },
+        { x: cx - hx, y: cy - hy, z: cz + hz },
+        { x: cx - hx, y: cy + hy, z: cz + hz },
+        { x: cx - hx, y: cy + hy, z: cz - hz },
+        { x: -1, y: 0, z: 0 },
+        sideCol,
+      );
+      // Top (+Y)
+      builder.addQuad(
+        { x: cx - hx, y: cy + hy, z: cz + hz },
+        { x: cx + hx, y: cy + hy, z: cz + hz },
+        { x: cx + hx, y: cy + hy, z: cz - hz },
+        { x: cx - hx, y: cy + hy, z: cz - hz },
+        { x: 0, y: 1, z: 0 },
+        topCol,
+      );
+      // Bottom (-Y)
+      builder.addQuad(
+        { x: cx - hx, y: cy - hy, z: cz - hz },
+        { x: cx + hx, y: cy - hy, z: cz - hz },
+        { x: cx + hx, y: cy - hy, z: cz + hz },
+        { x: cx - hx, y: cy - hy, z: cz + hz },
+        { x: 0, y: -1, z: 0 },
+        bottomCol,
+      );
+    },
     build(): MeshData {
       const positions = new Float32Array(pos);
       return {
@@ -90,6 +175,8 @@ function createBuilder(): MeshBuilder {
       };
     },
   };
+
+  return builder;
 }
 
 export function createPlaneMesh(
@@ -127,7 +214,6 @@ export function createBoxMesh(
   const hy = height * 0.5;
   const hz = depth * 0.5;
 
-  // Front (+Z)
   b.addQuad(
     { x: -hx, y: -hy, z: hz },
     { x: hx, y: -hy, z: hz },
@@ -138,7 +224,6 @@ export function createBoxMesh(
     uvScale,
     uvScale,
   );
-  // Back (-Z)
   b.addQuad(
     { x: hx, y: -hy, z: -hz },
     { x: -hx, y: -hy, z: -hz },
@@ -149,7 +234,6 @@ export function createBoxMesh(
     uvScale,
     uvScale,
   );
-  // Right (+X)
   b.addQuad(
     { x: hx, y: -hy, z: hz },
     { x: hx, y: -hy, z: -hz },
@@ -160,7 +244,6 @@ export function createBoxMesh(
     uvScale,
     uvScale,
   );
-  // Left (-X)
   b.addQuad(
     { x: -hx, y: -hy, z: -hz },
     { x: -hx, y: -hy, z: hz },
@@ -171,7 +254,6 @@ export function createBoxMesh(
     uvScale,
     uvScale,
   );
-  // Top (+Y)
   b.addQuad(
     { x: -hx, y: hy, z: hz },
     { x: hx, y: hy, z: hz },
@@ -182,7 +264,6 @@ export function createBoxMesh(
     uvScale,
     uvScale,
   );
-  // Bottom (-Y)
   b.addQuad(
     { x: -hx, y: -hy, z: -hz },
     { x: hx, y: -hy, z: -hz },
@@ -197,9 +278,6 @@ export function createBoxMesh(
   return b.build();
 }
 
-/**
- * Wedge ramp centered horizontally around (0, 0, 0), base at y = 0, rising from +Z (y=0) to -Z (y=height).
- */
 export function createRampMesh(
   width: number,
   height: number,
@@ -210,12 +288,10 @@ export function createRampMesh(
   const hx = width * 0.5;
   const hz = length * 0.5;
 
-  // Slope normal
   const slopeLen = Math.hypot(height, length);
   const ny = length / slopeLen;
   const nz = height / slopeLen;
 
-  // Sloped top surface (+Z bottom -> -Z top)
   b.addQuad(
     { x: -hx, y: 0, z: hz },
     { x: hx, y: 0, z: hz },
@@ -226,8 +302,6 @@ export function createRampMesh(
     Math.max(1, Math.round(width / 3)),
     Math.max(1, Math.round(length / 3)),
   );
-
-  // Back vertical wall (-Z)
   b.addQuad(
     { x: hx, y: 0, z: -hz },
     { x: -hx, y: 0, z: -hz },
@@ -238,8 +312,6 @@ export function createRampMesh(
     1,
     1,
   );
-
-  // Left triangle (-X)
   b.addTri(
     { x: -hx, y: 0, z: -hz },
     { x: -hx, y: 0, z: hz },
@@ -247,8 +319,6 @@ export function createRampMesh(
     { x: -1, y: 0, z: 0 },
     [color[0] * 0.85, color[1] * 0.85, color[2] * 0.85],
   );
-
-  // Right triangle (+X)
   b.addTri(
     { x: hx, y: 0, z: hz },
     { x: hx, y: 0, z: -hz },
@@ -289,30 +359,13 @@ export function createCylinderMesh(
     const nz = Math.sin((a0 + a1) * 0.5);
     b.addQuad(p1, p0, p3, p2, { x: nx, y: 0, z: nz }, color, 1 / segments, 1);
 
-    // Top cap triangle
-    b.addTri(
-      { x: 0, y: hy, z: 0 },
-      p2,
-      p3,
-      { x: 0, y: 1, z: 0 },
-      topCol,
-    );
-    // Bottom cap triangle
-    b.addTri(
-      { x: 0, y: -hy, z: 0 },
-      p0,
-      p1,
-      { x: 0, y: -1, z: 0 },
-      topCol,
-    );
+    b.addTri({ x: 0, y: hy, z: 0 }, p2, p3, { x: 0, y: 1, z: 0 }, topCol);
+    b.addTri({ x: 0, y: -hy, z: 0 }, p0, p1, { x: 0, y: -1, z: 0 }, topCol);
   }
 
   return b.build();
 }
 
-/**
- * Wheel mesh aligned along X axis (axle along X, tire rolling in YZ plane).
- */
 export function createWheelMesh(radius: number, width: number): MeshData {
   const b = createBuilder();
   const hw = width * 0.5;
@@ -332,7 +385,6 @@ export function createWheelMesh(radius: number, width: number): MeshData {
     const ny = Math.cos((a0 + a1) * 0.5);
     const nz = Math.sin((a0 + a1) * 0.5);
 
-    // Outer tread band
     b.addQuad(
       { x: -hw, y: y0, z: z0 },
       { x: hw, y: y0, z: z0 },
@@ -350,7 +402,6 @@ export function createWheelMesh(radius: number, width: number): MeshData {
     const ry1 = Math.cos(a1) * rimR;
     const rz1 = Math.sin(a1) * rimR;
 
-    // Right face (+X) tire sidewall + rim
     b.addQuad(
       { x: hw, y: ry0, z: rz0 },
       { x: hw, y: y0, z: z0 },
@@ -368,7 +419,6 @@ export function createWheelMesh(radius: number, width: number): MeshData {
       spokeCol,
     );
 
-    // Left face (-X) tire sidewall + rim
     b.addQuad(
       { x: -hw, y: y0, z: z0 },
       { x: -hw, y: ry0, z: rz0 },
@@ -389,13 +439,66 @@ export function createWheelMesh(radius: number, width: number): MeshData {
   return b.build();
 }
 
+function addTaperedCabin(
+  b: MeshBuilder,
+  cabY0: number,
+  cabY1: number,
+  botW: number,
+  topW: number,
+  botFrontZ: number,
+  topFrontZ: number,
+  botRearZ: number,
+  topRearZ: number,
+  roofCol: RGB,
+  glassCol: RGB,
+): void {
+  b.addQuad(
+    { x: -topW, y: cabY1, z: topRearZ },
+    { x: topW, y: cabY1, z: topRearZ },
+    { x: topW, y: cabY1, z: topFrontZ },
+    { x: -topW, y: cabY1, z: topFrontZ },
+    { x: 0, y: 1, z: 0 },
+    roofCol,
+  );
+  b.addQuad(
+    { x: botW, y: cabY0, z: botFrontZ },
+    { x: -botW, y: cabY0, z: botFrontZ },
+    { x: -topW, y: cabY1, z: topFrontZ },
+    { x: topW, y: cabY1, z: topFrontZ },
+    { x: 0, y: 0.68, z: -0.73 },
+    glassCol,
+  );
+  b.addQuad(
+    { x: -botW, y: cabY0, z: botRearZ },
+    { x: botW, y: cabY0, z: botRearZ },
+    { x: topW, y: cabY1, z: topRearZ },
+    { x: -topW, y: cabY1, z: topRearZ },
+    { x: 0, y: 0.68, z: 0.73 },
+    glassCol,
+  );
+  b.addQuad(
+    { x: botW, y: cabY0, z: botRearZ },
+    { x: botW, y: cabY0, z: botFrontZ },
+    { x: topW, y: cabY1, z: topFrontZ },
+    { x: topW, y: cabY1, z: topRearZ },
+    { x: 0.92, y: 0.38, z: 0 },
+    glassCol,
+  );
+  b.addQuad(
+    { x: -botW, y: cabY0, z: botFrontZ },
+    { x: -botW, y: cabY0, z: botRearZ },
+    { x: -topW, y: cabY1, z: topRearZ },
+    { x: -topW, y: cabY1, z: topFrontZ },
+    { x: -0.92, y: 0.38, z: 0 },
+    glassCol,
+  );
+}
+
 /**
  * Sculpted 1999 arcade sports coupe chassis ("Kestrel GT").
- * Forward is -Z, Right is +X, Up is +Y. Origin is near center of lower chassis.
  */
 export function createArcadeCarBodyMesh(primaryColor: RGB = [0.92, 0.24, 0.14]): MeshData {
   const b = createBuilder();
-
   const bodyDark: RGB = [primaryColor[0] * 0.72, primaryColor[1] * 0.72, primaryColor[2] * 0.72];
   const stripe: RGB = [0.96, 0.96, 0.98];
   const glass: RGB = [0.16, 0.24, 0.34];
@@ -403,83 +506,8 @@ export function createArcadeCarBodyMesh(primaryColor: RGB = [0.92, 0.24, 0.14]):
   const headlight: RGB = [1.0, 0.96, 0.74];
   const taillight: RGB = [0.95, 0.14, 0.12];
 
-  // Helper for colored axis-aligned sub-boxes inside the car silhouette
-  const addSubBox = (
-    cx: number,
-    cy: number,
-    cz: number,
-    w: number,
-    h: number,
-    d: number,
-    topCol: RGB,
-    sideCol: RGB,
-    frontCol: RGB = sideCol,
-    backCol: RGB = sideCol,
-  ): void => {
-    const hx = w * 0.5;
-    const hy = h * 0.5;
-    const hz = d * 0.5;
+  b.addSubBox(0, 0.24, 0, 1.94, 0.46, 4.3, primaryColor, bodyDark, bodyDark, bodyDark);
 
-    // Front (-Z in car space)
-    b.addQuad(
-      { x: cx + hx, y: cy - hy, z: cz - hz },
-      { x: cx - hx, y: cy - hy, z: cz - hz },
-      { x: cx - hx, y: cy + hy, z: cz - hz },
-      { x: cx + hx, y: cy + hy, z: cz - hz },
-      { x: 0, y: 0, z: -1 },
-      frontCol,
-    );
-    // Back (+Z)
-    b.addQuad(
-      { x: cx - hx, y: cy - hy, z: cz + hz },
-      { x: cx + hx, y: cy - hy, z: cz + hz },
-      { x: cx + hx, y: cy + hy, z: cz + hz },
-      { x: cx - hx, y: cy + hy, z: cz + hz },
-      { x: 0, y: 0, z: 1 },
-      backCol,
-    );
-    // Right (+X)
-    b.addQuad(
-      { x: cx + hx, y: cy - hy, z: cz + hz },
-      { x: cx + hx, y: cy - hy, z: cz - hz },
-      { x: cx + hx, y: cy + hy, z: cz - hz },
-      { x: cx + hx, y: cy + hy, z: cz + hz },
-      { x: 1, y: 0, z: 0 },
-      sideCol,
-    );
-    // Left (-X)
-    b.addQuad(
-      { x: cx - hx, y: cy - hy, z: cz - hz },
-      { x: cx - hx, y: cy - hy, z: cz + hz },
-      { x: cx - hx, y: cy + hy, z: cz + hz },
-      { x: cx - hx, y: cy + hy, z: cz - hz },
-      { x: -1, y: 0, z: 0 },
-      sideCol,
-    );
-    // Top (+Y)
-    b.addQuad(
-      { x: cx - hx, y: cy + hy, z: cz + hz },
-      { x: cx + hx, y: cy + hy, z: cz + hz },
-      { x: cx + hx, y: cy + hy, z: cz - hz },
-      { x: cx - hx, y: cy + hy, z: cz - hz },
-      { x: 0, y: 1, z: 0 },
-      topCol,
-    );
-    // Bottom (-Y)
-    b.addQuad(
-      { x: cx - hx, y: cy - hy, z: cz - hz },
-      { x: cx + hx, y: cy - hy, z: cz - hz },
-      { x: cx + hx, y: cy - hy, z: cz + hz },
-      { x: cx - hx, y: cy - hy, z: cz + hz },
-      { x: 0, y: -1, z: 0 },
-      bumper,
-    );
-  };
-
-  // Lower chassis tub (length 4.3m, width 1.94m)
-  addSubBox(0, 0.24, 0, 1.94, 0.46, 4.3, primaryColor, bodyDark, bodyDark, bodyDark);
-
-  // Racing hood & trunk twin stripes (subtle raised quad)
   b.addQuad(
     { x: -0.22, y: 0.478, z: -0.8 },
     { x: -0.06, y: 0.478, z: -0.8 },
@@ -497,78 +525,232 @@ export function createArcadeCarBodyMesh(primaryColor: RGB = [0.92, 0.24, 0.14]):
     stripe,
   );
 
-  // Front & rear bumpers
-  addSubBox(0, 0.08, -2.16, 1.98, 0.2, 0.16, bumper, bumper);
-  addSubBox(0, 0.09, 2.16, 1.98, 0.22, 0.16, bumper, bumper);
+  b.addSubBox(0, 0.08, -2.16, 1.98, 0.2, 0.16, bumper, bumper);
+  b.addSubBox(0, 0.09, 2.16, 1.98, 0.22, 0.16, bumper, bumper);
 
-  // Headlights (front -Z)
-  addSubBox(-0.66, 0.28, -2.16, 0.36, 0.14, 0.05, headlight, headlight, headlight, headlight);
-  addSubBox(0.66, 0.28, -2.16, 0.36, 0.14, 0.05, headlight, headlight, headlight, headlight);
+  b.addSubBox(-0.66, 0.28, -2.16, 0.36, 0.14, 0.05, headlight, headlight, headlight, headlight);
+  b.addSubBox(0.66, 0.28, -2.16, 0.36, 0.14, 0.05, headlight, headlight, headlight, headlight);
 
-  // Taillights (rear +Z)
-  addSubBox(-0.64, 0.31, 2.16, 0.44, 0.14, 0.05, taillight, taillight, taillight, taillight);
-  addSubBox(0.64, 0.31, 2.16, 0.44, 0.14, 0.05, taillight, taillight, taillight, taillight);
+  b.addSubBox(-0.64, 0.31, 2.16, 0.44, 0.14, 0.05, taillight, taillight, taillight, taillight);
+  b.addSubBox(0.64, 0.31, 2.16, 0.44, 0.14, 0.05, taillight, taillight, taillight, taillight);
 
-  // Tapered greenhouse / cabin (sloped windshield & rear window)
-  const cabY0 = 0.47;
-  const cabY1 = 0.96;
-  const botW = 0.84;
-  const topW = 0.66;
-  const botFrontZ = -0.82;
-  const topFrontZ = -0.32;
-  const botRearZ = 1.25;
-  const topRearZ = 0.72;
+  addTaperedCabin(b, 0.47, 0.96, 0.84, 0.66, -0.82, -0.32, 1.25, 0.72, primaryColor, glass);
 
-  // Roof
-  b.addQuad(
-    { x: -topW, y: cabY1, z: topRearZ },
-    { x: topW, y: cabY1, z: topRearZ },
-    { x: topW, y: cabY1, z: topFrontZ },
-    { x: -topW, y: cabY1, z: topFrontZ },
-    { x: 0, y: 1, z: 0 },
-    primaryColor,
-  );
-  // Windshield (-Z)
-  b.addQuad(
-    { x: botW, y: cabY0, z: botFrontZ },
-    { x: -botW, y: cabY0, z: botFrontZ },
-    { x: -topW, y: cabY1, z: topFrontZ },
-    { x: topW, y: cabY1, z: topFrontZ },
-    { x: 0, y: 0.68, z: -0.73 },
-    glass,
-  );
-  // Rear window (+Z)
-  b.addQuad(
-    { x: -botW, y: cabY0, z: botRearZ },
-    { x: botW, y: cabY0, z: botRearZ },
-    { x: topW, y: cabY1, z: topRearZ },
-    { x: -topW, y: cabY1, z: topRearZ },
-    { x: 0, y: 0.68, z: 0.73 },
-    glass,
-  );
-  // Right cabin window (+X)
-  b.addQuad(
-    { x: botW, y: cabY0, z: botRearZ },
-    { x: botW, y: cabY0, z: botFrontZ },
-    { x: topW, y: cabY1, z: topFrontZ },
-    { x: topW, y: cabY1, z: topRearZ },
-    { x: 0.92, y: 0.38, z: 0 },
-    glass,
-  );
-  // Left cabin window (-X)
-  b.addQuad(
-    { x: -botW, y: cabY0, z: botFrontZ },
-    { x: -botW, y: cabY0, z: botRearZ },
-    { x: -topW, y: cabY1, z: topRearZ },
-    { x: -topW, y: cabY1, z: topFrontZ },
-    { x: -0.92, y: 0.38, z: 0 },
-    glass,
-  );
-
-  // Rear Wing Spoiler
-  addSubBox(-0.62, 0.58, 1.88, 0.08, 0.22, 0.22, bodyDark, bodyDark);
-  addSubBox(0.62, 0.58, 1.88, 0.08, 0.22, 0.22, bodyDark, bodyDark);
-  addSubBox(0, 0.71, 1.92, 1.84, 0.07, 0.34, primaryColor, bodyDark);
+  b.addSubBox(-0.62, 0.58, 1.88, 0.08, 0.22, 0.22, bodyDark, bodyDark);
+  b.addSubBox(0.62, 0.58, 1.88, 0.08, 0.22, 0.22, bodyDark, bodyDark);
+  b.addSubBox(0, 0.71, 1.92, 1.84, 0.07, 0.34, primaryColor, bodyDark);
 
   return b.build();
+}
+
+export function createVehicleMeshByArchetype(archetypeId: string, primaryColor: RGB): MeshData {
+  if (archetypeId === 'kestrel_gt') {
+    return createArcadeCarBodyMesh(primaryColor);
+  }
+
+  const b = createBuilder();
+  const bodyDark: RGB = [primaryColor[0] * 0.72, primaryColor[1] * 0.72, primaryColor[2] * 0.72];
+  const glass: RGB = [0.16, 0.25, 0.36];
+  const bumper: RGB = [0.16, 0.17, 0.2];
+  const headlight: RGB = [1.0, 0.96, 0.74];
+  const taillight: RGB = [0.95, 0.14, 0.12];
+  const chrome: RGB = [0.85, 0.88, 0.92];
+
+  if (archetypeId === 'buggy98') {
+    // Compact curved-roof 90s hatch
+    b.addSubBox(0, 0.24, 0, 1.72, 0.44, 3.5, primaryColor, bodyDark);
+    b.addSubBox(0, 0.08, -1.78, 1.76, 0.18, 0.14, bumper, bumper);
+    b.addSubBox(0, 0.09, 1.78, 1.76, 0.2, 0.14, bumper, bumper);
+    b.addSubBox(-0.56, 0.28, -1.76, 0.3, 0.18, 0.05, headlight, headlight, headlight, headlight);
+    b.addSubBox(0.56, 0.28, -1.76, 0.3, 0.18, 0.05, headlight, headlight, headlight, headlight);
+    b.addSubBox(-0.58, 0.3, 1.76, 0.28, 0.16, 0.05, taillight, taillight, taillight, taillight);
+    b.addSubBox(0.58, 0.3, 1.76, 0.28, 0.16, 0.05, taillight, taillight, taillight, taillight);
+    addTaperedCabin(b, 0.46, 1.06, 0.78, 0.6, -0.78, -0.25, 1.48, 1.05, primaryColor, glass);
+    return b.build();
+  }
+
+  if (archetypeId === 'apex_roadster') {
+    // Wide low-slung wedge roadster with open cockpit & dual roll hoops
+    b.addSubBox(0, 0.18, 0, 1.96, 0.34, 4.1, primaryColor, bodyDark);
+    b.addSubBox(0, 0.22, -2.05, 1.98, 0.16, 0.16, bumper, bumper);
+    b.addSubBox(0, 0.24, 2.05, 1.98, 0.18, 0.14, bumper, bumper);
+    b.addSubBox(-0.7, 0.22, -2.06, 0.34, 0.11, 0.05, headlight, headlight, headlight, headlight);
+    b.addSubBox(0.7, 0.22, -2.06, 0.34, 0.11, 0.05, headlight, headlight, headlight, headlight);
+    b.addSubBox(-0.68, 0.26, 2.06, 0.4, 0.12, 0.05, taillight, taillight, taillight, taillight);
+    b.addSubBox(0.68, 0.26, 2.06, 0.4, 0.12, 0.05, taillight, taillight, taillight, taillight);
+    // Low slanted windshield & cockpit bucket
+    addTaperedCabin(b, 0.35, 0.72, 0.82, 0.7, -0.78, -0.35, -0.2, -0.32, [0.18, 0.2, 0.24], glass);
+    // Dual chrome roll hoops + rear deck aero wing
+    b.addSubBox(-0.42, 0.56, 0.52, 0.22, 0.36, 0.12, chrome, chrome);
+    b.addSubBox(0.42, 0.56, 0.52, 0.22, 0.36, 0.12, chrome, chrome);
+    b.addSubBox(0, 0.49, 1.84, 1.88, 0.06, 0.3, primaryColor, bodyDark);
+    return b.build();
+  }
+
+  if (archetypeId === 'metro_bus') {
+    // 9.1m City Transit Coach
+    const roofCol: RGB = [0.92, 0.94, 0.96];
+    const windowStrip: RGB = [0.15, 0.24, 0.33];
+    const stripeCol: RGB = [0.96, 0.74, 0.14];
+    b.addSubBox(0, 0.55, 0, 2.58, 1.05, 9.1, bodyDark, primaryColor);
+    b.addSubBox(0, 1.52, 0, 2.52, 0.92, 8.95, roofCol, windowStrip, windowStrip, windowStrip);
+    b.addSubBox(0, 2.06, 0, 2.48, 0.2, 8.85, roofCol, roofCol);
+    // Amber transit stripe & destination marquee
+    b.addSubBox(0, 1.04, 0, 2.61, 0.16, 8.9, stripeCol, stripeCol);
+    b.addSubBox(0, 1.98, -4.52, 1.45, 0.22, 0.08, stripeCol, stripeCol, stripeCol);
+    b.addSubBox(0, 0.16, -4.56, 2.62, 0.28, 0.18, bumper, bumper);
+    b.addSubBox(0, 0.18, 4.56, 2.62, 0.28, 0.18, bumper, bumper);
+    b.addSubBox(-0.92, 0.42, -4.56, 0.42, 0.2, 0.06, headlight, headlight, headlight);
+    b.addSubBox(0.92, 0.42, -4.56, 0.42, 0.2, 0.06, headlight, headlight, headlight);
+    b.addSubBox(-0.96, 0.52, 4.56, 0.38, 0.26, 0.06, taillight, taillight, taillight);
+    b.addSubBox(0.96, 0.52, 4.56, 0.38, 0.26, 0.06, taillight, taillight, taillight);
+    return b.build();
+  }
+
+  if (archetypeId === 'interceptor_gt') {
+    // Black & White Police Pursuit Cruiser with Lightbar & Pushbar
+    const black: RGB = [0.13, 0.15, 0.2];
+    const whiteDoor: RGB = [0.95, 0.96, 0.98];
+    b.addSubBox(0, 0.25, -1.45, 1.96, 0.46, 1.55, black, black);
+    b.addSubBox(0, 0.25, 0.05, 1.96, 0.46, 1.45, whiteDoor, whiteDoor);
+    b.addSubBox(0, 0.25, 1.52, 1.96, 0.46, 1.45, black, black);
+    // Front pushbar
+    b.addSubBox(0, 0.22, -2.32, 1.32, 0.4, 0.16, bumper, bumper);
+    b.addSubBox(-0.66, 0.3, -2.23, 0.34, 0.15, 0.05, headlight, headlight, headlight);
+    b.addSubBox(0.66, 0.3, -2.23, 0.34, 0.15, 0.05, headlight, headlight, headlight);
+    b.addSubBox(-0.66, 0.32, 2.25, 0.42, 0.15, 0.05, taillight, taillight, taillight);
+    b.addSubBox(0.66, 0.32, 2.25, 0.42, 0.15, 0.05, taillight, taillight, taillight);
+    addTaperedCabin(b, 0.48, 0.99, 0.85, 0.68, -0.84, -0.3, 1.25, 0.72, whiteDoor, glass);
+    // Red/Blue Emergency Roof Lightbar
+    b.addSubBox(-0.34, 1.07, 0.18, 0.56, 0.14, 0.28, [0.98, 0.16, 0.14], [0.98, 0.16, 0.14]);
+    b.addSubBox(0.34, 1.07, 0.18, 0.56, 0.14, 0.28, [0.16, 0.48, 1.0], [0.16, 0.48, 1.0]);
+    b.addSubBox(0, 1.06, 0.18, 0.16, 0.12, 0.26, whiteDoor, whiteDoor);
+    return b.build();
+  }
+
+  if (archetypeId === 'hauler_c120') {
+    // Heavy Semi-Truck Tractor with tall sleeper cab, chrome stacks & fifth wheel
+    b.addSubBox(0, 0.28, 0.2, 2.52, 0.46, 6.7, bumper, bumper); // heavy chassis rails
+    // Engine hood + chrome grille
+    b.addSubBox(0, 0.82, -2.18, 2.16, 0.92, 2.1, primaryColor, bodyDark);
+    b.addSubBox(0, 0.82, -3.26, 1.72, 0.82, 0.12, chrome, chrome, chrome);
+    b.addSubBox(0, 0.24, -3.3, 2.58, 0.34, 0.22, chrome, chrome, chrome);
+    // Tall sleeper cab
+    b.addSubBox(0, 1.48, -0.2, 2.48, 1.88, 2.1, primaryColor, bodyDark);
+    b.addSubBox(0, 1.62, -1.26, 2.15, 0.56, 0.08, glass, glass, glass);
+    // Twin vertical chrome exhaust stacks
+    b.addSubBox(-1.14, 1.85, 0.82, 0.18, 2.4, 0.18, chrome, chrome);
+    b.addSubBox(1.14, 1.85, 0.82, 0.18, 2.4, 0.18, chrome, chrome);
+    // Fifth-wheel rear deck
+    b.addSubBox(0, 0.58, 2.25, 1.45, 0.18, 1.65, bumper, bumper);
+    // Headlights & taillights
+    b.addSubBox(-0.84, 0.52, -3.28, 0.36, 0.2, 0.06, headlight, headlight, headlight);
+    b.addSubBox(0.84, 0.52, -3.28, 0.36, 0.2, 0.06, headlight, headlight, headlight);
+    b.addSubBox(-0.88, 0.38, 3.45, 0.4, 0.18, 0.06, taillight, taillight, taillight);
+    b.addSubBox(0.88, 0.38, 3.45, 0.4, 0.18, 0.06, taillight, taillight, taillight);
+    return b.build();
+  }
+
+  return createArcadeCarBodyMesh(primaryColor);
+}
+
+/**
+ * Elevated 'L' Transit Railcar (1999 Chicago/Midtown Loop metallic coach)
+ */
+export function createElevatedTrainCarMesh(): MeshData {
+  const b = createBuilder();
+  const steel: RGB = [0.74, 0.78, 0.84];
+  const darkTrim: RGB = [0.22, 0.26, 0.34];
+  const blueStripe: RGB = [0.16, 0.45, 0.86];
+  const glass: RGB = [0.14, 0.21, 0.31];
+  const lamp: RGB = [1.0, 0.92, 0.55];
+
+  b.addSubBox(0, 0.25, 0, 2.45, 0.42, 13.6, darkTrim, darkTrim); // bogies & underframe
+  b.addSubBox(0, 1.35, 0, 2.68, 1.85, 14.0, steel, steel); // brushed aluminum body
+  b.addSubBox(0, 1.05, 0, 2.71, 0.28, 13.9, blueStripe, blueStripe); // transit stripe
+  b.addSubBox(0, 1.65, 0, 2.71, 0.52, 12.6, glass, glass); // passenger window band
+  b.addSubBox(0, 2.38, 0, 2.46, 0.24, 13.7, darkTrim, darkTrim); // HVAC roof pod
+  b.addSubBox(0, 1.5, -7.02, 1.6, 0.7, 0.08, glass, glass, glass);
+  b.addSubBox(-0.75, 0.82, -7.02, 0.32, 0.2, 0.08, lamp, lamp, lamp);
+  b.addSubBox(0.75, 0.82, -7.02, 0.32, 0.2, 0.08, lamp, lamp, lamp);
+  return b.build();
+}
+
+/**
+ * Low-poly 1999 Pedestrian silhouette (ESRB E-rated agile jumper)
+ */
+export function createPedestrianMesh(shirtColor: RGB = [0.22, 0.56, 0.88]): MeshData {
+  const b = createBuilder();
+  const skin: RGB = [0.88, 0.72, 0.58];
+  const pants: RGB = [0.2, 0.24, 0.34];
+  const hair: RGB = [0.24, 0.17, 0.12];
+
+  // Legs
+  b.addSubBox(-0.12, 0.4, 0, 0.18, 0.8, 0.22, pants, pants);
+  b.addSubBox(0.12, 0.4, 0, 0.18, 0.8, 0.22, pants, pants);
+  // Torso
+  b.addSubBox(0, 1.08, 0, 0.48, 0.58, 0.26, shirtColor, shirtColor);
+  // Arms
+  b.addSubBox(-0.32, 1.06, 0, 0.14, 0.52, 0.16, shirtColor, shirtColor);
+  b.addSubBox(0.32, 1.06, 0, 0.14, 0.52, 0.16, shirtColor, shirtColor);
+  // Head
+  b.addSubBox(0, 1.54, 0, 0.28, 0.3, 0.28, hair, skin, skin, hair);
+  return b.build();
+}
+
+/**
+ * Floating 3D directional checkpoint arrow mounted above player roof
+ */
+export function createArrowMesh(color: RGB = [1.0, 0.8, 0.14]): MeshData {
+  const b = createBuilder();
+  const dark: RGB = [color[0] * 0.72, color[1] * 0.72, color[2] * 0.72];
+  // Shaft (+Z tail -> -Z tip)
+  b.addSubBox(0, 0, 0.32, 0.34, 0.16, 0.78, color, dark);
+  // Arrowhead (-Z tip)
+  const tip: Vec3 = { x: 0, y: 0.08, z: -0.78 };
+  const tipBot: Vec3 = { x: 0, y: -0.08, z: -0.78 };
+  const lTop: Vec3 = { x: -0.56, y: 0.08, z: -0.02 };
+  const rTop: Vec3 = { x: 0.56, y: 0.08, z: -0.02 };
+  const lBot: Vec3 = { x: -0.56, y: -0.08, z: -0.02 };
+  const rBot: Vec3 = { x: 0.56, y: -0.08, z: -0.02 };
+
+  b.addTri(lTop, rTop, tip, { x: 0, y: 1, z: 0 }, color);
+  b.addTri(rBot, lBot, tipBot, { x: 0, y: -1, z: 0 }, dark);
+  b.addQuad(lBot, lTop, tip, tipBot, { x: -0.75, y: 0, z: -0.66 }, dark);
+  b.addQuad(tipBot, tip, rTop, rBot, { x: 0.75, y: 0, z: -0.66 }, dark);
+  b.addQuad(lBot, rBot, rTop, lTop, { x: 0, y: 0, z: 1 }, dark);
+  return b.build();
+}
+
+/**
+ * 1999 Cockpit Dashboard & A-pillar cowl mesh rendered in Cockpit Camera view
+ */
+export function createCockpitDashMesh(hoodColor: RGB = [0.92, 0.22, 0.14]): MeshData {
+  const b = createBuilder();
+  const dashMat: RGB = [0.14, 0.15, 0.18];
+  const clusterGlow: RGB = [0.16, 0.75, 0.45];
+  const wheelRim: RGB = [0.22, 0.24, 0.28];
+
+  // Hood visible out front
+  b.addSubBox(0, -0.34, -1.12, 1.65, 0.12, 1.1, hoodColor, hoodColor);
+  // Dashboard cowl
+  b.addSubBox(0, -0.26, -0.45, 1.56, 0.26, 0.36, dashMat, dashMat);
+  // Gauge cluster accent
+  b.addSubBox(-0.34, -0.18, -0.29, 0.42, 0.12, 0.05, clusterGlow, clusterGlow, clusterGlow, clusterGlow);
+  // Left & Right A-pillars
+  b.addSubBox(-0.74, 0.26, -0.48, 0.08, 0.85, 0.08, dashMat, dashMat);
+  b.addSubBox(0.74, 0.26, -0.48, 0.08, 0.85, 0.08, dashMat, dashMat);
+  // Steering wheel ring (box segments)
+  b.addSubBox(-0.34, -0.14, -0.22, 0.3, 0.05, 0.05, wheelRim, wheelRim);
+  b.addSubBox(-0.34, -0.34, -0.22, 0.3, 0.05, 0.05, wheelRim, wheelRim);
+  b.addSubBox(-0.48, -0.24, -0.22, 0.05, 0.22, 0.05, wheelRim, wheelRim);
+  b.addSubBox(-0.2, -0.24, -0.22, 0.05, 0.22, 0.05, wheelRim, wheelRim);
+  return b.build();
+}
+
+/**
+ * Simple dark ground shadow blob quad
+ */
+export function createShadowBlobMesh(): MeshData {
+  return createPlaneMesh(1, 1, 1, 1, [0.06, 0.07, 0.09]);
 }

@@ -1,6 +1,7 @@
 import { ECSWorld, EntityId, PeerVehicleSnapshot, RoomPeerInfo, System, SystemContext } from '@metro/shared';
 import { GameInputController } from '../engine/input';
 import { clamp, mat4, quat, vec3 } from '../engine/math';
+import { ParticleSystem } from '../engine/particles';
 import { stepDynamicProps } from '../engine/physics';
 import { GPUMesh, RenderItem, WebGL2Renderer } from '../engine/renderer';
 import { Camera, TransformNode } from '../engine/scene';
@@ -9,8 +10,12 @@ import {
   CameraRigComponent,
   CityComponent,
   MissionBeaconComponent,
+  PedestrianAgentComponent,
   PlayerVehicleComponent,
+  PoliceAgentComponent,
   RemoteVehicleComponent,
+  RivalAgentComponent,
+  TrafficAgentComponent,
   TransformComponent,
   VehicleInputComponent,
 } from './components';
@@ -25,6 +30,12 @@ export class InputSystem extends System {
     onToggleRetro: () => void;
     onToggleFog: () => void;
     onNextMission: () => void;
+    onShiftUp: () => void;
+    onShiftDown: () => void;
+    onToggleTransmission: () => void;
+    onToggleWideFov: () => void;
+    onToggleMinimap: () => void;
+    onToggleHeadlights: () => void;
   };
 
   constructor(
@@ -36,6 +47,12 @@ export class InputSystem extends System {
       onToggleRetro: () => void;
       onToggleFog: () => void;
       onNextMission: () => void;
+      onShiftUp: () => void;
+      onShiftDown: () => void;
+      onToggleTransmission: () => void;
+      onToggleWideFov: () => void;
+      onToggleMinimap: () => void;
+      onToggleHeadlights: () => void;
     },
   ) {
     super();
@@ -51,6 +68,12 @@ export class InputSystem extends System {
     if (this.controller.wasPressed('toggleRetro')) this.actions.onToggleRetro();
     if (this.controller.wasPressed('toggleFog')) this.actions.onToggleFog();
     if (this.controller.wasPressed('nextMission')) this.actions.onNextMission();
+    if (this.controller.wasPressed('shiftUp')) this.actions.onShiftUp();
+    if (this.controller.wasPressed('shiftDown')) this.actions.onShiftDown();
+    if (this.controller.wasPressed('toggleTransmission')) this.actions.onToggleTransmission();
+    if (this.controller.wasPressed('toggleWideFov')) this.actions.onToggleWideFov();
+    if (this.controller.wasPressed('toggleMinimap')) this.actions.onToggleMinimap();
+    if (this.controller.wasPressed('toggleHeadlights')) this.actions.onToggleHeadlights();
 
     const drive = this.controller.getDriveInputs();
     const entities = world.query(VehicleInputComponent);
@@ -84,6 +107,7 @@ export class VehiclePhysicsSystem extends System {
         city.props,
         city.halfExtent,
         ctx.dt,
+        city.getSurfaceAt,
       );
 
       vec3.copy(tf.prevPosition, car.vehicle.prevPosition);
@@ -115,7 +139,8 @@ export class MissionSystem extends System {
     const beacons = world.query(MissionBeaconComponent);
     if (players.length === 0 || beacons.length === 0) return;
 
-    const { vehicle } = world.requireComponent(players[0], PlayerVehicleComponent);
+    const pComp = world.requireComponent(players[0], PlayerVehicleComponent);
+    const { vehicle } = pComp;
     const beacon = world.requireComponent(beacons[0], MissionBeaconComponent);
 
     quat.getForward(this.forwardTmp, vehicle.rotation);
@@ -134,8 +159,30 @@ export class MissionSystem extends System {
         { x: 1, y: 1, z: 1 },
       );
       vec3.copy(beacon.beaconItem.boundingCenter, beacon.beaconNode.position);
+
+      // Update floating 3D arrow above player roof pointing toward checkpoint
+      pComp.arrowVisible = true;
+      const targetYaw = Math.atan2(
+        vehicle.position.x - hud.targetPosition.x,
+        vehicle.position.z - hud.targetPosition.z,
+      );
+      vec3.set(
+        pComp.arrowNode.position,
+        vehicle.position.x,
+        vehicle.position.y + vehicle.config.halfHeight * 2.4 + 1.2 + Math.sin(ctx.elapsedTime * 5) * 0.12,
+        vehicle.position.z,
+      );
+      quat.fromEulerYXZ(pComp.arrowNode.rotation, targetYaw, 0, 0);
+      mat4.fromPositionQuatScale(
+        pComp.arrowRenderItem.worldMatrix,
+        pComp.arrowNode.position,
+        pComp.arrowNode.rotation,
+        { x: 1, y: 1, z: 1 },
+      );
+      vec3.copy(pComp.arrowRenderItem.boundingCenter, pComp.arrowNode.position);
     } else {
       beacon.visible = false;
+      pComp.arrowVisible = false;
     }
   }
 }
@@ -225,6 +272,7 @@ export class NetworkSyncSystem extends System {
         tint,
         boundingCenter: tf.position,
         boundingScale: 2.8,
+        reflectStrength: 0.35,
       },
     ];
     for (let i = 0; i < 4; i++) {
@@ -338,22 +386,27 @@ export class WebGLRenderSystem extends System {
   public readonly name = 'WebGLRenderSystem';
   private readonly renderer: WebGL2Renderer;
   private readonly camera: Camera;
+  private readonly particles: ParticleSystem;
 
-  constructor(renderer: WebGL2Renderer, camera: Camera) {
+  constructor(renderer: WebGL2Renderer, camera: Camera, particles: ParticleSystem) {
     super();
     this.renderer = renderer;
     this.camera = camera;
+    this.particles = particles;
   }
 
   public update(world: ECSWorld, ctx: SystemContext): void {
     const items: RenderItem[] = [];
-    const batches = [];
+    const batches = [this.particles.batch];
 
     const cityEntities = world.query(CityComponent);
     for (let i = 0; i < cityEntities.length; i++) {
       const { city } = world.requireComponent(cityEntities[i], CityComponent);
       city.updatePropInstances(ctx.alpha);
       items.push(...city.staticRenderItems);
+      if (city.circuitActive) {
+        items.push(...city.circuitRenderItems);
+      }
       batches.push(city.crateBatch, city.barrelBatch, city.poleBatch, city.hydrantBatch);
     }
 
@@ -363,6 +416,37 @@ export class WebGLRenderSystem extends System {
       if (b.visible) {
         items.push(b.beaconItem);
       }
+    }
+
+    // Traffic, Police, Rivals, Pedestrians
+    const traffic = world.query(TrafficAgentComponent);
+    for (let i = 0; i < traffic.length; i++) {
+      const t = world.requireComponent(traffic[i], TrafficAgentComponent);
+      if (t.active) {
+        items.push(t.renderItem, t.shadowItem);
+      }
+    }
+
+    const police = world.query(PoliceAgentComponent);
+    for (let i = 0; i < police.length; i++) {
+      const p = world.requireComponent(police[i], PoliceAgentComponent);
+      if (p.active) {
+        items.push(p.renderItem, p.shadowItem);
+      }
+    }
+
+    const rivals = world.query(RivalAgentComponent);
+    for (let i = 0; i < rivals.length; i++) {
+      const r = world.requireComponent(rivals[i], RivalAgentComponent);
+      if (r.active) {
+        items.push(r.renderItem, r.shadowItem);
+      }
+    }
+
+    const peds = world.query(PedestrianAgentComponent);
+    for (let i = 0; i < peds.length; i++) {
+      const ped = world.requireComponent(peds[i], PedestrianAgentComponent);
+      items.push(ped.renderItem);
     }
 
     const players = world.query(PlayerVehicleComponent, TransformComponent);
@@ -382,7 +466,15 @@ export class WebGLRenderSystem extends System {
       vec3.copy(tf.node.position, interpPos);
       quat.copy(tf.node.rotation, interpRot);
 
+      // Visual deformation squash/scorch tint based on health
+      const dmgRatio = 1 - car.vehicle.health / car.vehicle.maxHealth;
+      const squashZ = 1 - (car.vehicle.deformLevels[0] + car.vehicle.deformLevels[1]) * 0.08;
+      const squashX = 1 - (car.vehicle.deformLevels[2] + car.vehicle.deformLevels[3]) * 0.07;
+      vec3.set(car.bodyNode.scale, squashX, 1, squashZ);
       quat.fromEulerYXZ(car.bodyNode.rotation, 0, car.vehicle.visualPitch, car.vehicle.visualRoll);
+
+      const tintShade = 1 - dmgRatio * 0.35;
+      car.bodyRenderItem.tint = [tintShade, tintShade * (1 - dmgRatio * 0.12), tintShade * (1 - dmgRatio * 0.15), 1];
 
       for (let wIdx = 0; wIdx < 4; wIdx++) {
         const w = car.vehicle.wheels[wIdx];
@@ -403,17 +495,72 @@ export class WebGLRenderSystem extends System {
       }
 
       tf.node.updateWorldMatrix();
-      vec3.copy(car.bodyRenderItem.boundingCenter, interpPos);
-      items.push(car.bodyRenderItem);
-      for (let wIdx = 0; wIdx < 4; wIdx++) {
-        const wm = car.wheelNodes[wIdx].worldMatrix;
-        vec3.set(car.wheelRenderItems[wIdx].boundingCenter, wm[12], wm[13], wm[14]);
-        items.push(car.wheelRenderItems[wIdx]);
-      }
+
+      // Update headlight uniform pos/dir from player forward
+      const fwd = vec3.create();
+      quat.getForward(fwd, interpRot);
+      this.renderer.headlightPos = [
+        interpPos.x + fwd.x * 1.8,
+        interpPos.y + 0.7,
+        interpPos.z + fwd.z * 1.8,
+      ];
+      this.renderer.headlightDir = [fwd.x, fwd.y - 0.06, fwd.z];
+
+      // Ground projected shadow blob
+      const flatQ = quat.identity();
+      const yaw = Math.atan2(-fwd.x, -fwd.z);
+      quat.fromEulerYXZ(flatQ, yaw, 0, 0);
+      mat4.fromPositionQuatScale(
+        car.shadowRenderItem.worldMatrix,
+        { x: interpPos.x, y: 0.048, z: interpPos.z },
+        flatQ,
+        {
+          x: car.vehicle.config.halfWidth * 2.3,
+          y: 1,
+          z: car.vehicle.config.halfLength * 2.15,
+        },
+      );
+      vec3.set(car.shadowRenderItem.boundingCenter, interpPos.x, 0.05, interpPos.z);
+      items.push(car.shadowRenderItem);
 
       const camRig = world.getComponent(id, CameraRigComponent);
       if (camRig) {
         camRig.controller.update(this.camera, car.vehicle, interpPos, 1 / 60);
+        if (camRig.controller.mode === 'cockpit') {
+          // Render cockpit dash attached to vehicle cabin instead of exterior car shell
+          mat4.fromPositionQuatScale(
+            car.cockpitRenderItem.worldMatrix,
+            {
+              x: interpPos.x,
+              y: interpPos.y + 0.72 + car.vehicle.config.halfHeight * 0.4,
+              z: interpPos.z,
+            },
+            interpRot,
+            { x: 1, y: 1, z: 1 },
+          );
+          vec3.copy(car.cockpitRenderItem.boundingCenter, interpPos);
+          items.push(car.cockpitRenderItem);
+        } else {
+          vec3.copy(car.bodyRenderItem.boundingCenter, interpPos);
+          items.push(car.bodyRenderItem);
+          for (let wIdx = 0; wIdx < 4; wIdx++) {
+            const wm = car.wheelNodes[wIdx].worldMatrix;
+            vec3.set(car.wheelRenderItems[wIdx].boundingCenter, wm[12], wm[13], wm[14]);
+            items.push(car.wheelRenderItems[wIdx]);
+          }
+        }
+      } else {
+        vec3.copy(car.bodyRenderItem.boundingCenter, interpPos);
+        items.push(car.bodyRenderItem);
+        for (let wIdx = 0; wIdx < 4; wIdx++) {
+          const wm = car.wheelNodes[wIdx].worldMatrix;
+          vec3.set(car.wheelRenderItems[wIdx].boundingCenter, wm[12], wm[13], wm[14]);
+          items.push(car.wheelRenderItems[wIdx]);
+        }
+      }
+
+      if (car.arrowVisible) {
+        items.push(car.arrowRenderItem);
       }
     }
 
