@@ -40,6 +40,8 @@ export const TRAFFIC_POOL: readonly TrafficPrefab[] = [
   { archetype: 'buggy98', tint: [0.32, 0.72, 0.92], mass: 1100, cruiseSpeed: 15, shadow: CAR_SHADOW },
   { archetype: 'kestrel_gt', tint: [0.85, 0.86, 0.88], mass: 1450, cruiseSpeed: 17, shadow: CAR_SHADOW },
   { archetype: 'buggy98', tint: [0.92, 0.45, 0.25], mass: 1100, cruiseSpeed: 14, shadow: CAR_SHADOW },
+  { archetype: 'marquis_coupe', tint: [0.46, 0.2, 0.36], mass: 1820, cruiseSpeed: 15, shadow: { width: 2.4, length: 5.2 } },
+  { archetype: 'bison_hd', tint: [0.78, 0.62, 0.38], mass: 2600, cruiseSpeed: 14, shadow: { width: 2.5, length: 5.4 } },
   { archetype: 'metro_bus', tint: [0.22, 0.65, 0.48], mass: 7800, cruiseSpeed: 12, shadow: { width: 3.0, length: 9.4 } },
   { archetype: 'hauler_c120', tint: [0.68, 0.25, 0.3], mass: 9200, cruiseSpeed: 13, shadow: { width: 3.0, length: 7.0 } },
 ];
