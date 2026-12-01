@@ -102,6 +102,9 @@ const SIGNAL_LAMP_TINT: Record<SignalLight, [number, number, number, number]> = 
 };
 const SIGNAL_LAMP_Y: Record<SignalLight, number> = { red: 6.45, amber: 5.9, green: 5.35 };
 
+/** Central Park fountain: in the park's south-east quarter, clear of the two drives through the park. */
+export const PARK_FOUNTAIN = { x: 98, z: 99, halfSize: 6.8 } as const;
+
 /** North-south avenues and east-west streets of Midtown (world x / z of each road's centre line). */
 export const MIDTOWN_AVENUES_X: readonly number[] = [-210, -120, -30, 60, 148, 260];
 export const MIDTOWN_STREETS_Z: readonly number[] = [-210, -120, -30, 60, 150, 240];
@@ -367,15 +370,15 @@ export function createMidtownCity(
   staticRenderItems.push({
     mesh: fountainMesh,
     texture: textures.sidewalkTile,
-    worldMatrix: makeTransform(parkCx, 0.7, parkCz),
+    worldMatrix: makeTransform(PARK_FOUNTAIN.x, 0.7, PARK_FOUNTAIN.z),
     tint: [1, 1, 1, 1],
-    boundingCenter: { x: parkCx, y: 0.7, z: parkCz },
+    boundingCenter: { x: PARK_FOUNTAIN.x, y: 0.7, z: PARK_FOUNTAIN.z },
     boundingScale: 1.2,
   });
   baseStaticColliders.push({
     kind: 'box',
-    min: { x: parkCx - 6.8, y: 0, z: parkCz - 6.8 },
-    max: { x: parkCx + 6.8, y: 1.4, z: parkCz + 6.8 },
+    min: { x: PARK_FOUNTAIN.x - PARK_FOUNTAIN.halfSize, y: 0, z: PARK_FOUNTAIN.z - PARK_FOUNTAIN.halfSize },
+    max: { x: PARK_FOUNTAIN.x + PARK_FOUNTAIN.halfSize, y: 1.4, z: PARK_FOUNTAIN.z + PARK_FOUNTAIN.halfSize },
   });
   addRamp(parkCx - 24, 0, parkCz + 22, 11, 2.8, 13, 0);
   addRamp(parkCx + 24, 0, parkCz - 22, 11, 2.8, 13, Math.PI);

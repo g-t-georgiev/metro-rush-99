@@ -92,7 +92,7 @@ export const CITY_MISSIONS: readonly MissionDefinition[] = [
       { x: -120, z: -120, radius: 14, label: 'Financial Plaza' },
       { x: 60, z: -120, radius: 14, label: 'North Bridge Entry' },
       { x: 260, z: -30, radius: 15, label: 'Harbor Boulevard' },
-      { x: 58, z: 60, radius: 17, label: 'Central Park Fountain' },
+      { x: 58, z: 60, radius: 17, label: 'Central Park Crossing' },
     ],
   },
   {

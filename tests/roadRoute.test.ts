@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { CityRoadGraph } from '../src/game/cityBuilder';
-import { buildRoadNodes, MIDTOWN_AVENUES_X, MIDTOWN_STREETS_Z } from '../src/game/cityBuilder';
+import { buildRoadNodes, MIDTOWN_AVENUES_X, MIDTOWN_STREETS_Z, PARK_FOUNTAIN } from '../src/game/cityBuilder';
 import { CITY_MISSIONS } from '../src/game/missions';
 import { findRoadPath, nearestRoadNode, planRoadRoute } from '../src/game/roadRoute';
 
@@ -98,4 +98,13 @@ describe('Midtown rival routes', () => {
       }
     },
   );
+});
+
+describe('Central Park fountain', () => {
+  test('sits clear of every street, so no road or mission start runs into it', () => {
+    const roadHalfWidth = 10;
+    const { x, z, halfSize } = PARK_FOUNTAIN;
+    for (const ax of MIDTOWN_AVENUES_X) expect(Math.abs(x - ax)).toBeGreaterThan(roadHalfWidth + halfSize);
+    for (const sz of MIDTOWN_STREETS_Z) expect(Math.abs(z - sz)).toBeGreaterThan(roadHalfWidth + halfSize);
+  });
 });
