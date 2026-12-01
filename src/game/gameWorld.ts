@@ -60,6 +60,7 @@ import { createProceduralTextures, ProceduralTextureSet } from '../engine/textur
 import { FixedTimestepLoop } from '../engine/time';
 import type { GameEvents } from './events/gameEvents';
 import { RealtimeClient } from '../network/RealtimeClient';
+import { ProgressionService } from './services/ProgressionService';
 import { EntityFactory, PEDESTRIAN_SHIRTS } from './prefabs';
 import { CameraMode, ChaseCameraController } from './chaseCamera';
 import { BACKEND_ENABLED } from '../config/runtime';
@@ -168,7 +169,6 @@ export interface GameSessionState {
   };
 }
 
-const PROGRESS_STORAGE_KEY = 'metro_rush_99_progression_v1';
 
 export class GameWorld {
   public readonly ecs = new ECSWorld();
@@ -211,18 +211,16 @@ export class GameWorld {
   private lastRpmNorm = 0.14;
   private impactSoundCooldown = 0;
 
-  public activeVehicleId: VehicleArchetypeId = 'kestrel_gt';
+  public readonly progression: ProgressionService;
   public retroMode = false;
   public fogEnabled = true;
   public timeOfDay: TimeOfDay = 'noon';
   public weather: WeatherMode = 'clear';
   public headlightsMode: 'auto' | 'on' | 'off' = 'auto';
-  public missionWins = 0;
-  public unlockAll = false;
 
   constructor(canvas: HTMLCanvasElement, events: GameEvents) {
     this.events = events;
-    this.loadProgression();
+    this.progression = new ProgressionService();
 
     this.renderer = new WebGL2Renderer(canvas);
     this.renderer.applyEnvironment(this.timeOfDay, this.weather);
@@ -308,10 +306,7 @@ export class GameWorld {
     this.missions.onMissionCompleted = (mission, elapsedSec, smashed, wonRace) => {
       this.audio.playCheckpoint(true);
       this.events.emit('MISSION_COMPLETED', { missionId: mission.id, kind: mission.kind, elapsedSec, wonRace });
-      if (wonRace) {
-        this.missionWins++;
-        this.saveProgression();
-      }
+      if (wonRace) this.progression.recordWin();
       void this.storage.saveRunRecord({
         id: `mission_${mission.id}_${Date.now()}`,
         playerName: `${this.realtime.getStatus().callsign} (${mission.title})`,
@@ -489,51 +484,17 @@ export class GameWorld {
     }
   }
 
-  private loadProgression(): void {
-    try {
-      const raw = window.localStorage.getItem(PROGRESS_STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as { missionWins?: number; unlockAll?: boolean; vehicleId?: VehicleArchetypeId };
-        if (typeof parsed.missionWins === 'number') this.missionWins = parsed.missionWins;
-        if (typeof parsed.unlockAll === 'boolean') this.unlockAll = parsed.unlockAll;
-        if (typeof parsed.vehicleId === 'string' && isKnownVehicleId(parsed.vehicleId)) {
-          this.activeVehicleId = parsed.vehicleId;
-        }
-      }
-    } catch {
-      // ignore
-    }
-    // A saved car that is no longer unlocked (e.g. unlock-all switched off) falls back to the default.
-    if (!this.isVehicleUnlocked(this.activeVehicleId)) {
-      this.activeVehicleId = 'kestrel_gt';
-    }
-  }
-
-  private saveProgression(): void {
-    try {
-      window.localStorage.setItem(
-        PROGRESS_STORAGE_KEY,
-        JSON.stringify({
-          missionWins: this.missionWins,
-          unlockAll: this.unlockAll,
-          vehicleId: this.activeVehicleId,
-        }),
-      );
-    } catch {
-      // ignore
-    }
+  public get activeVehicleId(): VehicleArchetypeId {
+    return this.progression.vehicleId;
   }
 
   public isVehicleUnlocked(id: VehicleArchetypeId): boolean {
-    if (this.unlockAll) return true;
-    const spec = getVehicleArchetype(id);
-    return this.missionWins >= spec.unlockWinsRequired;
+    return this.progression.isVehicleUnlocked(id);
   }
 
   public selectVehicle(id: VehicleArchetypeId): void {
-    if (!this.isVehicleUnlocked(id)) return;
+    if (!this.progression.selectVehicle(id)) return;
     const spec = getVehicleArchetype(id);
-    this.activeVehicleId = spec.id;
     this.vehicle.applyArchetype(spec);
     this.playerComp.bodyRenderItem.mesh = this.bodyMeshes.get(spec.id)!;
     const wheelMesh = this.wheelMeshes.get(spec.id)!;
@@ -541,12 +502,10 @@ export class GameWorld {
       this.playerComp.wheelRenderItems[i].mesh = wheelMesh;
     }
     this.playerComp.cockpitRenderItem.mesh = this.cockpitMeshes.get(spec.id)!;
-    this.saveProgression();
   }
 
   public toggleUnlockAllGarage(): void {
-    this.unlockAll = !this.unlockAll;
-    this.saveProgression();
+    this.progression.toggleUnlockAll();
   }
 
   public setTimeOfDay(tod: TimeOfDay): void {
@@ -1045,8 +1004,8 @@ export class GameWorld {
       policeDensity: this.policeSystem.density,
       policeChasing: this.policeSystem.anyChasing,
       audioMuted: this.audio.muted,
-      missionWins: this.missionWins,
-      unlockAll: this.unlockAll,
+      missionWins: this.progression.missionWins,
+      unlockAll: this.progression.unlockAll,
       fps: this.lastFps,
       drawCalls: this.renderer.lastDrawCalls,
       ecsEntityCount: this.ecs.getEntityCount(),

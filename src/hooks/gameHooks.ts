@@ -50,7 +50,8 @@ export function useGameEvent<K extends GameStateEventKey>(
 /**
  * Subscribe to a slice of a state event. The component re-renders only when
  * `isEqual(previous, next)` is false, so a widget that reads only speed does
- * not re-render for every telemetry field.
+ * not re-render for every telemetry field. The selection is cached per
+ * payload, so `selector` must only depend on the payload.
  */
 export function useGameSelector<K extends GameStateEventKey, S>(
   type: K,
@@ -63,10 +64,11 @@ export function useGameSelector<K extends GameStateEventKey, S>(
   const subscribe = useCallback((notify: () => void) => host.events.on(type, notify), [host, type]);
   const getSnapshot = (): S => {
     const source = host.getLatest(type);
-    if (source === undefined) return fallback;
     const prev = cache.current;
+    // Same payload as last time (including "nothing yet"): hand back the same
+    // selection so useSyncExternalStore sees a stable snapshot.
     if (prev && prev.source === source) return prev.selected;
-    const next = selector(source);
+    const next = source === undefined ? fallback : selector(source);
     if (prev && isEqual(prev.selected, next)) {
       cache.current = { source, selected: prev.selected };
       return prev.selected;
