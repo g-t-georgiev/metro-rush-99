@@ -2,7 +2,10 @@ import { ECSWorld, System, SystemContext } from '@metro/shared';
 import { clamp, lerp, mat4, quat, vec3, Vec3 } from '../engine/math';
 import {
   AgentPhysicsBody,
+  DynamicPropBody,
   raycastWorld,
+  resolveAgentAgentCollision,
+  resolveAgentPropCollision,
   resolveAgentStaticCollision,
   resolveVehicleAgentCollision,
   StaticCollider,
@@ -10,6 +13,7 @@ import {
 import {
   ActiveComponent,
   KinematicBodyComponent,
+  PedestrianBrainComponent,
   PlayerVehicleComponent,
   RenderableComponent,
   ShadowCasterComponent,
@@ -50,8 +54,11 @@ export class AgentLocomotionSystem extends System {
 
     for (let i = 0; i < agents.length; i++) {
       const id = agents[i];
+      const kin = world.requireComponent(id, KinematicBodyComponent);
+      // The step starts here for every AI body: remember where it was, for render interpolation.
+      kin.capturePrev();
       if (!isActive(world, id)) continue;
-      const { body } = world.requireComponent(id, KinematicBodyComponent);
+      const { body } = kin;
       const steer = world.requireComponent(id, SteeringComponent);
 
       if (body.stunTimer > 0) {
@@ -114,6 +121,46 @@ export class AgentLocomotionSystem extends System {
  * locomotion only steers; without this pass a body that was shoved or turned
  * too late drove straight through walls.
  */
+/**
+ * AI vehicles bumping into each other and knocking street props over.
+ * Runs before AgentStaticCollisionSystem so walls get the last word.
+ */
+export class AgentTrafficCollisionSystem extends System {
+  public readonly name = 'AgentTrafficCollisionSystem';
+  public override readonly phase = 'collision';
+  private readonly bodies: AgentPhysicsBody[] = [];
+  private readonly nearbyProps: DynamicPropBody[] = [];
+
+  public update(world: ECSWorld): void {
+    const bodies = this.bodies;
+    bodies.length = 0;
+    const agents = world.query(KinematicBodyComponent);
+    for (let i = 0; i < agents.length; i++) {
+      if (isActive(world, agents[i])) bodies.push(world.requireComponent(agents[i], KinematicBodyComponent).body);
+    }
+
+    // Every pair once. A few dozen cars, so the plain double loop with a cheap
+    // bounding check costs less than keeping a broadphase up to date.
+    for (let i = 0; i < bodies.length; i++) {
+      const a = bodies[i];
+      for (let j = i + 1; j < bodies.length; j++) {
+        const b = bodies[j];
+        const reach = a.radius + b.radius;
+        if (Math.abs(a.position.x - b.position.x) >= reach || Math.abs(a.position.z - b.position.z) >= reach) continue;
+        resolveAgentAgentCollision(a, b);
+      }
+    }
+
+    const grid = world.getResource(CityResource)?.city.propGrid;
+    if (!grid) return;
+    for (let i = 0; i < bodies.length; i++) {
+      const a = bodies[i];
+      const near = grid.query(a.position.x, a.position.z, a.radius + 1.5, this.nearbyProps);
+      for (let k = 0; k < near.length; k++) resolveAgentPropCollision(a, near[k]);
+    }
+  }
+}
+
 export class AgentStaticCollisionSystem extends System {
   public readonly name = 'AgentStaticCollisionSystem';
   public override readonly phase = 'collision';
@@ -160,31 +207,60 @@ export class AgentPlayerCollisionSystem extends System {
 
 const tmpAgentQuat = quat.identity();
 
-/** Copies each AI body's pose into its first render item and its blob shadow. */
+/** Past this, a jump between steps is a teleport (reset, roadblock call-in): snap, don't glide. */
+const SNAP_DISTANCE_M = 20;
+const UNIT_SCALE: Readonly<Vec3> = { x: 1, y: 1, z: 1 };
+const tmpPos = vec3.create();
+const tmpShadowPos = vec3.create();
+const tmpShadowScale = vec3.create();
+
+/** Blend two headings the short way round. */
+function lerpAngle(from: number, to: number, t: number): number {
+  return from + angleDiff(from, to) * t;
+}
+
+/**
+ * Render system: places each AI body's render item and blob shadow between its
+ * last two fixed-step poses (ctx.alpha), so traffic moves smoothly on displays
+ * faster than the 60 Hz simulation.
+ */
 export class AgentVisualSyncSystem extends System {
   public readonly name = 'AgentVisualSyncSystem';
   public override readonly phase = 'presentation';
 
-  public update(world: ECSWorld): void {
+  public update(world: ECSWorld, ctx: SystemContext): void {
     const agents = world.query(KinematicBodyComponent, RenderableComponent);
     for (let i = 0; i < agents.length; i++) {
       const id = agents[i];
       if (!isActive(world, id)) continue;
-      const { body } = world.requireComponent(id, KinematicBodyComponent);
+      const kin = world.requireComponent(id, KinematicBodyComponent);
+      const { body } = kin;
       const item = world.requireComponent(id, RenderableComponent).items[0];
-      quat.fromEulerYXZ(tmpAgentQuat, body.headingRad, 0, 0);
-      mat4.fromPositionQuatScale(item.worldMatrix, body.position, tmpAgentQuat, { x: 1, y: 1, z: 1 });
-      vec3.copy(item.boundingCenter, body.position);
+
+      const jump = Math.hypot(body.position.x - kin.prevX, body.position.z - kin.prevZ);
+      const t = jump > SNAP_DISTANCE_M ? 1 : ctx.alpha;
+      vec3.set(tmpPos, lerp(kin.prevX, body.position.x, t), body.position.y, lerp(kin.prevZ, body.position.z, t));
+      quat.fromEulerYXZ(tmpAgentQuat, lerpAngle(kin.prevHeadingRad, body.headingRad, t), 0, 0);
+      mat4.fromPositionQuatScale(item.worldMatrix, tmpPos, tmpAgentQuat, UNIT_SCALE);
+      vec3.copy(item.boundingCenter, tmpPos);
 
       const shadow = world.getComponent(id, ShadowCasterComponent);
       if (!shadow) continue;
-      mat4.fromPositionQuatScale(
-        shadow.item.worldMatrix,
-        { x: body.position.x, y: 0.048, z: body.position.z },
-        tmpAgentQuat,
-        { x: shadow.scaleX, y: 1, z: shadow.scaleZ },
-      );
-      vec3.set(shadow.item.boundingCenter, body.position.x, 0.05, body.position.z);
+      vec3.set(tmpShadowPos, tmpPos.x, 0.048, tmpPos.z);
+      vec3.set(tmpShadowScale, shadow.scaleX, 1, shadow.scaleZ);
+      mat4.fromPositionQuatScale(shadow.item.worldMatrix, tmpShadowPos, tmpAgentQuat, tmpShadowScale);
+      vec3.set(shadow.item.boundingCenter, tmpPos.x, 0.05, tmpPos.z);
+    }
+
+    // Pedestrians: same blend between their last two steps.
+    const peds = world.query(PedestrianBrainComponent, RenderableComponent);
+    for (let i = 0; i < peds.length; i++) {
+      const ped = world.requireComponent(peds[i], PedestrianBrainComponent);
+      const item = world.requireComponent(peds[i], RenderableComponent).items[0];
+      vec3.lerp(tmpPos, ped.prevPosition, ped.position, ctx.alpha);
+      quat.fromEulerYXZ(tmpAgentQuat, lerpAngle(ped.prevHeadingRad, ped.headingRad, ctx.alpha), 0, 0);
+      mat4.fromPositionQuatScale(item.worldMatrix, tmpPos, tmpAgentQuat, UNIT_SCALE);
+      vec3.copy(item.boundingCenter, tmpPos);
     }
   }
 }

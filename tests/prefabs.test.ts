@@ -12,8 +12,9 @@ import {
   TrafficBrainComponent,
 } from '../src/ecs/components';
 import type { GPUMesh } from '../src/engine/renderer';
-import type { CityRoadGraph } from '../src/game/cityBuilder';
+import { buildRoadNodes, CityRoadGraph, MIDTOWN_AVENUES_X, MIDTOWN_STREETS_Z } from '../src/game/cityBuilder';
 import {
+  CROSSWALK_PEDESTRIAN_COUNT,
   EntityFactory,
   PEDESTRIAN_COUNT,
   PEDESTRIAN_SHIRTS,
@@ -22,6 +23,7 @@ import {
   TRAFFIC_COUNT,
   TRAFFIC_POOL,
 } from '../src/game/prefabs';
+import { isSignalized } from '../src/game/trafficRules';
 import type { VehicleArchetypeId } from '../src/game/vehicles';
 
 const fakeMesh = (): GPUMesh => ({}) as GPUMesh;
@@ -61,6 +63,20 @@ describe('EntityFactory', () => {
     // Vehicles cast shadows, pedestrians don't.
     const casters = ecs.query(ShadowCasterComponent);
     expect(casters).toHaveLength(TRAFFIC_COUNT + POLICE_PREFAB.count + RIVAL_PREFABS.length);
+  });
+
+  test('crosswalk pedestrians stand on the curbs of signalised junctions', () => {
+    const nodes = buildRoadNodes(MIDTOWN_AVENUES_X, MIDTOWN_STREETS_Z);
+    const ecs = new ECSWorld();
+    const ids = makeFactory(ecs).spawnCrosswalkPedestrians({ nodes, loopWaypoints: [] });
+    expect(ids).toHaveLength(CROSSWALK_PEDESTRIAN_COUNT);
+    for (const id of ids) {
+      const ped = ecs.requireComponent(id, PedestrianBrainComponent);
+      expect(ped.crossing).not.toBeNull();
+      expect(isSignalized(ped.crossing!.node)).toBe(true);
+      expect(ped.homeA.x).toBe(ped.crossing!.span.a.x);
+      expect(ped.homeB.z).toBe(ped.crossing!.span.b.z);
+    }
   });
 
   test('rivals start inactive, traffic and police start active', () => {

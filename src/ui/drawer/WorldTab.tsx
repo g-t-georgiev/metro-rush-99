@@ -27,6 +27,7 @@ export function WorldTab() {
     policePct: Math.round(s.policeDensity * 100),
     transmissionMode: s.transmissionMode,
     wideFov: s.wideFov,
+    rearViewMirror: s.rearViewMirror,
     retroMode: s.retroMode,
     headlightsMode: s.headlightsMode,
   }));
@@ -97,6 +98,13 @@ export function WorldTab() {
         </button>
         <button type="button" onClick={() => world?.toggleWideFov()} className={toggleClass(t.wideFov)}>
           Wide FOV (Z): {t.wideFov ? 'ON' : 'OFF'}
+        </button>
+        <button
+          type="button"
+          onClick={() => world?.toggleRearViewMirror()}
+          className={toggleClass(t.rearViewMirror)}
+        >
+          Rear-view Mirror: {t.rearViewMirror ? 'ON' : 'OFF'}
         </button>
         <button type="button" onClick={() => world?.toggleRetroMode()} className={toggleClass(t.retroMode)}>
           1999 Low-Res: {t.retroMode ? 'ON' : 'OFF'}

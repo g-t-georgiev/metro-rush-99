@@ -16,6 +16,7 @@ export interface WorldSettings {
   policeDensity: number;
   cameraMode: CameraMode;
   wideFov: boolean;
+  rearViewMirror: boolean;
   audioMuted: boolean;
 }
 
@@ -29,6 +30,7 @@ export const DEFAULT_SETTINGS: Readonly<WorldSettings> = {
   policeDensity: 0.75,
   cameraMode: 'chase',
   wideFov: false,
+  rearViewMirror: true,
   audioMuted: false,
 };
 
@@ -59,6 +61,8 @@ export interface SettingsTargets {
   traffic: { density: number };
   police: { density: number };
   camera: { mode: CameraMode; wideFov: boolean };
+  /** The render pass that draws the rear-view mirror. */
+  mirror: { mirrorEnabled: boolean };
   audio: { setMuted(muted: boolean): void; unlock(): void };
   /** Called after the render resolution scale changes (the canvas must be resized). */
   onResolutionChanged?: () => void;
@@ -142,6 +146,11 @@ export class SettingsService {
     this.targets.camera.wideFov = this.state.wideFov;
   }
 
+  public toggleRearViewMirror(): void {
+    this.state.rearViewMirror = !this.state.rearViewMirror;
+    this.targets.mirror.mirrorEnabled = this.state.rearViewMirror;
+  }
+
   public toggleMute(): void {
     // A click is a user gesture: the browser lets the audio context start now.
     this.targets.audio.unlock();
@@ -156,6 +165,7 @@ export class SettingsService {
     targets.police.density = clamp(state.policeDensity, 0, 1);
     targets.camera.mode = state.cameraMode;
     targets.camera.wideFov = state.wideFov;
+    targets.mirror.mirrorEnabled = state.rearViewMirror;
     targets.audio.setMuted(state.audioMuted);
     this.applyLighting();
     this.applyRetro();

@@ -16,6 +16,7 @@ import { RGB } from '../engine/mesh';
 import { AgentPhysicsBody } from '../engine/physics';
 import { GPUMesh, RenderItem } from '../engine/renderer';
 import { CityRoadGraph } from './cityBuilder';
+import { cityCrosswalks, CROSSING_SPEED } from './crosswalks';
 import { getVehicleArchetype, VehicleArchetypeId } from './vehicles';
 
 type RGBA = [number, number, number, number];
@@ -77,7 +78,6 @@ export const PEDESTRIAN_ROUTES: ReadonlyArray<readonly [number, number, number, 
   [-140, -140, -140, -100],
   [-100, -140, -60, -140],
   [-50, -100, -50, -50],
-  [-50, 40, -50, 80],
   [-190, -100, -190, -50],
   [-140, 40, -100, 40],
   // Central Park paths
@@ -93,6 +93,8 @@ export const PEDESTRIAN_ROUTES: ReadonlyArray<readonly [number, number, number, 
   [238, -100, 238, -50],
 ];
 export const PEDESTRIAN_COUNT = 26;
+/** Pedestrians who walk back and forth over a crosswalk at a signalised junction. */
+export const CROSSWALK_PEDESTRIAN_COUNT = 8;
 
 /* ------------------------------------------------------------------ */
 /* Assembly                                                            */
@@ -122,6 +124,7 @@ export class EntityFactory {
     this.spawnPolice(roadGraph);
     this.spawnRivals();
     this.spawnPedestrians();
+    this.spawnCrosswalkPedestrians(roadGraph);
   }
 
   public spawnTraffic(roadGraph: CityRoadGraph): EntityId[] {
@@ -206,29 +209,49 @@ export class EntityFactory {
     for (let i = 0; i < PEDESTRIAN_COUNT; i++) {
       const r = routes[i % routes.length];
       const offset = i >= routes.length ? 3.5 : 0;
-      const eid = this.ecs.createEntity();
-      const item: RenderItem = {
-        mesh: this.assets.pedestrianMeshes[i % this.assets.pedestrianMeshes.length],
-        texture: this.assets.whiteTexture,
-        worldMatrix: mat4.create(),
-        tint: [1, 1, 1, 1],
-        boundingCenter: vec3.create(r[0], 0.8, r[1]),
-        boundingScale: 1.5,
-      };
-      this.ecs
-        .addComponent(eid, RenderableComponent, new RenderableComponent([item]))
-        .addComponent(
-          eid,
-          PedestrianBrainComponent,
-          new PedestrianBrainComponent(
-            { x: r[0] + offset, y: 0, z: r[1] + offset },
-            { x: r[2] + offset, y: 0, z: r[3] + offset },
-            1.4 + (i % 4) * 0.25,
-          ),
-        );
-      ids.push(eid);
+      const brain = new PedestrianBrainComponent(
+        { x: r[0] + offset, y: 0, z: r[1] + offset },
+        { x: r[2] + offset, y: 0, z: r[3] + offset },
+        1.4 + (i % 4) * 0.25,
+      );
+      ids.push(this.addPedestrian(i, brain));
     }
     return ids;
+  }
+
+  /** Spreads crossers over the city's crosswalks, one crosswalk each. */
+  public spawnCrosswalkPedestrians(roadGraph: CityRoadGraph): EntityId[] {
+    const ids: EntityId[] = [];
+    const crosswalks = roadGraph.crosswalks ?? cityCrosswalks(roadGraph.nodes);
+    if (crosswalks.length === 0) return ids;
+    const count = Math.min(CROSSWALK_PEDESTRIAN_COUNT, crosswalks.length);
+    for (let i = 0; i < count; i++) {
+      const { node, span } = crosswalks[Math.floor((i * crosswalks.length) / count + 1) % crosswalks.length];
+      const brain = new PedestrianBrainComponent(
+        { x: span.a.x, y: 0, z: span.a.z },
+        { x: span.b.x, y: 0, z: span.b.z },
+        CROSSING_SPEED,
+      );
+      brain.crossing = { node, span };
+      ids.push(this.addPedestrian(PEDESTRIAN_COUNT + i, brain));
+    }
+    return ids;
+  }
+
+  private addPedestrian(index: number, brain: PedestrianBrainComponent): EntityId {
+    const eid = this.ecs.createEntity();
+    const item: RenderItem = {
+      mesh: this.assets.pedestrianMeshes[index % this.assets.pedestrianMeshes.length],
+      texture: this.assets.whiteTexture,
+      worldMatrix: mat4.create(),
+      tint: [1, 1, 1, 1],
+      boundingCenter: vec3.create(brain.position.x, 0.8, brain.position.z),
+      boundingScale: 1.5,
+    };
+    this.ecs
+      .addComponent(eid, RenderableComponent, new RenderableComponent([item]))
+      .addComponent(eid, PedestrianBrainComponent, brain);
+    return eid;
   }
 
   private mesh(archetype: VehicleArchetypeId): GPUMesh {

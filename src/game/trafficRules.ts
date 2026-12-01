@@ -15,8 +15,11 @@ export const SIGNAL_ALL_RED_SEC = 1.5;
 const HALF_CYCLE = SIGNAL_GREEN_SEC + SIGNAL_AMBER_SEC + SIGNAL_ALL_RED_SEC;
 export const SIGNAL_CYCLE_SEC = HALF_CYCLE * 2;
 
-/** Cars stop this far before an intersection's centre (roads are 20 m wide). */
-export const STOP_LINE_M = 14;
+/**
+ * Cars stop this far before an intersection's centre (roads are 20 m wide).
+ * Far enough that a stopped car's nose stays behind the crosswalk (crosswalks.ts).
+ */
+export const STOP_LINE_M = 18;
 /** On amber, a car closer than this past the stop line keeps going rather than slam the brakes. */
 const AMBER_COMMIT_M = 9;
 /** Distance over which a car brakes from cruise to a stop. */

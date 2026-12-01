@@ -1,6 +1,7 @@
 import { ECSWorld, System, SystemContext } from '@metro/shared';
-import { clamp, lerp, mat4, quat, vec3 } from '../engine/math';
+import { clamp, lerp, vec3 } from '../engine/math';
 import { DifficultyTier } from '../game/missions';
+import { mayStartCrossing } from '../game/crosswalks';
 import {
   distancePastRoadblock,
   pickRoadblockSite,
@@ -63,6 +64,7 @@ export class TrafficAISystem extends System {
   /** Reused per step: every active AI vehicle, for car-following. */
   private readonly obstacles: TrafficObstacle[] = [];
   private readonly obstacleOf = new Map<number, TrafficObstacle>();
+  private readonly obstaclePool: TrafficObstacle[] = [];
 
   public update(world: ECSWorld, ctx: SystemContext): void {
     const cityRes = world.getResource(CityResource);
@@ -112,9 +114,11 @@ export class TrafficAISystem extends System {
 
       const distToNode = Math.hypot(laneTgtX - body.position.x, laneTgtZ - body.position.z);
       if (distToNode < 10.5 && tgtNode.neighbors.length > 0) {
-        const candidates = tgtNode.neighbors.filter((n) => n !== route.currentNodeId);
-        const pickList = candidates.length > 0 ? candidates : tgtNode.neighbors;
-        const nextId = pickList[(i + Math.floor(ctx.elapsedTime * 3 + route.targetNodeId)) % pickList.length];
+        const nextId = pickNextNode(
+          tgtNode.neighbors,
+          route.currentNodeId,
+          i + Math.floor(ctx.elapsedTime * 3 + route.targetNodeId),
+        );
         route.currentNodeId = route.targetNodeId;
         route.targetNodeId = nextId;
       }
@@ -158,7 +162,15 @@ export class TrafficAISystem extends System {
       if (!world.requireComponent(id, ActiveComponent).active) continue;
       if (world.hasComponent(id, PedestrianBrainComponent)) continue;
       const { body } = world.requireComponent(id, KinematicBodyComponent);
-      const o = { x: body.position.x, z: body.position.z, headingRad: body.headingRad };
+      // Pooled objects, reused every step.
+      let o = this.obstaclePool[this.obstacles.length];
+      if (!o) {
+        o = { x: 0, z: 0, headingRad: 0 };
+        this.obstaclePool.push(o);
+      }
+      o.x = body.position.x;
+      o.z = body.position.z;
+      o.headingRad = body.headingRad;
       this.obstacles.push(o);
       this.obstacleOf.set(id, o);
     }
@@ -216,7 +228,7 @@ export class PolicePursuitSystem extends System {
       const renderable = world.getComponent(id, RenderableComponent);
 
       const distToPlayer = Math.hypot(player.position.x - body.position.x, player.position.z - body.position.z);
-      const hitPlayer = impacts.some((e) => e.entity === id);
+      const hitPlayer = hasImpact(impacts, id);
       p.ramCooldown = Math.max(0, p.ramCooldown - ctx.dt);
 
       if (policeImmune) {
@@ -276,14 +288,12 @@ export class PolicePursuitSystem extends System {
         }
         if (renderable) renderable.items[0].tint = flashTint(ctx.elapsedTime);
       } else {
-        if (renderable) renderable.items[0].tint = [1, 1, 1, 1];
+        if (renderable) renderable.items[0].tint = TINT_PLAIN;
         const tgtNode = nodes[route.targetNodeId];
         if (tgtNode) {
           const d = Math.hypot(tgtNode.x - body.position.x, tgtNode.z - body.position.z);
           if (d < 11 && tgtNode.neighbors.length > 0) {
-            const cands = tgtNode.neighbors.filter((n) => n !== route.currentNodeId);
-            const pool = cands.length > 0 ? cands : tgtNode.neighbors;
-            const nextId = pool[(i + Math.floor(ctx.elapsedTime * 2)) % pool.length];
+            const nextId = pickNextNode(tgtNode.neighbors, route.currentNodeId, i + Math.floor(ctx.elapsedTime * 2));
             route.currentNodeId = route.targetNodeId;
             route.targetNodeId = nextId;
           }
@@ -314,10 +324,11 @@ export class PolicePursuitSystem extends System {
     const block = this.roadblock;
     if (block) {
       block.age += dt;
-      const manned = block.cops.filter((id) => world.getComponent(id, PoliceBrainComponent)?.roadblock);
+      let manned = 0;
+      for (const id of block.cops) if (world.getComponent(id, PoliceBrainComponent)?.roadblock) manned++;
       if (
         !this.anyChasing ||
-        manned.length === 0 ||
+        manned === 0 ||
         block.age > ROADBLOCK_MAX_SEC ||
         distancePastRoadblock(block.site, player.position.x, player.position.z) > ROADBLOCK_CLEAR_PAST_M
       ) {
@@ -382,8 +393,34 @@ export class PolicePursuitSystem extends System {
   }
 }
 
+/**
+ * The next junction to head for from `neighbors`: any but the one just left
+ * (unless it's a dead end), chosen by `seed`. Allocation-free.
+ */
+function pickNextNode(neighbors: readonly number[], cameFrom: number, seed: number): number {
+  let choices = 0;
+  for (const n of neighbors) if (n !== cameFrom) choices++;
+  if (choices === 0) return neighbors[seed % neighbors.length];
+  let k = seed % choices;
+  for (const n of neighbors) {
+    if (n === cameFrom) continue;
+    if (k-- === 0) return n;
+  }
+  return neighbors[0];
+}
+
+function hasImpact(impacts: readonly AgentImpactEvent[], entity: number): boolean {
+  for (let i = 0; i < impacts.length; i++) if (impacts[i].entity === entity) return true;
+  return false;
+}
+
+// Shared, never mutated: assigning one of these allocates nothing.
+const TINT_PLAIN: [number, number, number, number] = [1, 1, 1, 1];
+const TINT_FLASH_RED: [number, number, number, number] = [1.0, 0.86, 0.86, 1];
+const TINT_FLASH_BLUE: [number, number, number, number] = [0.86, 0.92, 1.0, 1];
+
 function flashTint(elapsedTime: number): [number, number, number, number] {
-  return Math.floor(elapsedTime * 8) % 2 === 0 ? [1.0, 0.86, 0.86, 1] : [0.86, 0.92, 1.0, 1];
+  return Math.floor(elapsedTime * 8) % 2 === 0 ? TINT_FLASH_RED : TINT_FLASH_BLUE;
 }
 
 export class RivalRaceSystem extends System {
@@ -492,11 +529,24 @@ export class RivalRaceSystem extends System {
   }
 }
 
-const tmpPedQuat = quat.identity();
-
 export class PedestrianAISystem extends System {
   public readonly name = 'PedestrianAISystem';
+  /** Pooled: a step reuses these objects, so it allocates nothing once warm. */
   private readonly hazards: Array<{ x: number; z: number; vx: number; vz: number }> = [];
+  private hazardCount = 0;
+
+  private addHazard(x: number, z: number, vx: number, vz: number): void {
+    let h = this.hazards[this.hazardCount];
+    if (!h) {
+      h = { x: 0, z: 0, vx: 0, vz: 0 };
+      this.hazards.push(h);
+    }
+    h.x = x;
+    h.z = z;
+    h.vx = vx;
+    h.vz = vz;
+    this.hazardCount++;
+  }
 
   public update(world: ECSWorld, ctx: SystemContext): void {
     const players = world.query(PlayerVehicleComponent);
@@ -506,25 +556,26 @@ export class PedestrianAISystem extends System {
 
     // Gather every moving vehicle for ESRB "E" proactive jump-away evasion
     const hazards = this.hazards;
-    hazards.length = 0;
-    hazards.push({ x: player.position.x, z: player.position.z, vx: player.velocity.x, vz: player.velocity.z });
+    this.hazardCount = 0;
+    this.addHazard(player.position.x, player.position.z, player.velocity.x, player.velocity.z);
     const agents = world.query(KinematicBodyComponent, ActiveComponent);
     for (let i = 0; i < agents.length; i++) {
       if (!world.requireComponent(agents[i], ActiveComponent).active) continue;
       const { body } = world.requireComponent(agents[i], KinematicBodyComponent);
-      hazards.push({ x: body.position.x, z: body.position.z, vx: body.velocity.x, vz: body.velocity.z });
+      this.addHazard(body.position.x, body.position.z, body.velocity.x, body.velocity.z);
     }
 
-    const peds = world.query(PedestrianBrainComponent, RenderableComponent);
-    const q = tmpPedQuat;
+    const peds = world.query(PedestrianBrainComponent);
 
     for (let i = 0; i < peds.length; i++) {
       const ped = world.requireComponent(peds[i], PedestrianBrainComponent);
-      const item = world.requireComponent(peds[i], RenderableComponent).items[0];
+      // Start of this step's pose, for render interpolation (AgentVisualSyncSystem).
+      vec3.copy(ped.prevPosition, ped.position);
+      ped.prevHeadingRad = ped.headingRad;
 
       // A vehicle bearing down on them: leap sideways out of its path
       if (ped.diveTimer <= 0) {
-        for (let h = 0; h < hazards.length; h++) {
+        for (let h = 0; h < this.hazardCount; h++) {
           const hz = hazards[h];
           const dx = ped.position.x - hz.x;
           const dz = ped.position.z - hz.z;
@@ -558,7 +609,11 @@ export class PedestrianAISystem extends System {
       } else {
         ped.position.y = 0;
         const segLen = Math.hypot(ped.homeB.x - ped.homeA.x, ped.homeB.z - ped.homeA.z) || 1;
-        ped.walkT += (ped.walkSpeed / segLen) * ped.walkDir * ctx.dt;
+        // A crosser at the curb waits for the traffic they cross to have a long enough red.
+        const atCurb = (ped.walkT <= 0 && ped.walkDir > 0) || (ped.walkT >= 1 && ped.walkDir < 0);
+        const waiting =
+          ped.crossing !== null && atCurb && !mayStartCrossing(ped.crossing.node, ped.crossing.span, ctx.elapsedTime);
+        if (!waiting) ped.walkT += (ped.walkSpeed / segLen) * ped.walkDir * ctx.dt;
         if (ped.walkT >= 1) {
           ped.walkT = 1;
           ped.walkDir = -1;
@@ -574,10 +629,6 @@ export class PedestrianAISystem extends System {
         const dirZ = (ped.homeB.z - ped.homeA.z) * ped.walkDir;
         ped.headingRad = Math.atan2(-dirX, -dirZ);
       }
-
-      quat.fromEulerYXZ(q, ped.headingRad, 0, 0);
-      mat4.fromPositionQuatScale(item.worldMatrix, ped.position, q, { x: 1, y: 1, z: 1 });
-      vec3.copy(item.boundingCenter, ped.position);
     }
   }
 }

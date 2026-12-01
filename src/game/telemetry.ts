@@ -55,6 +55,7 @@ export interface TelemetrySnapshot {
   topSpeedKmh: number;
   cameraMode: CameraMode;
   wideFov: boolean;
+  rearViewMirror: boolean;
   retroMode: boolean;
   fogEnabled: boolean;
   headlightsMode: 'auto' | 'on' | 'off';
@@ -216,6 +217,7 @@ export function buildTelemetry(src: TelemetrySources): TelemetrySnapshot {
     topSpeedKmh: src.topSpeedKmh,
     cameraMode: settings.cameraMode,
     wideFov: settings.wideFov,
+    rearViewMirror: settings.rearViewMirror,
     retroMode: settings.retroMode,
     fogEnabled: settings.fogEnabled,
     headlightsMode: settings.headlightsMode,

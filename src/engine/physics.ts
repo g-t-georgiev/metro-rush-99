@@ -1,5 +1,6 @@
 import { DrivetrainType, VehicleArchetypeId, VehicleArchetypeSpec } from '../game/vehicles';
 import { clamp, EPSILON, lerp, quat, Quat, vec3, Vec3 } from './math';
+import { PropGrid } from './propGrid';
 
 export type SurfaceType = 'asphalt' | 'sidewalk' | 'grass' | 'water';
 export type TransmissionMode = 'auto' | 'manual';
@@ -322,6 +323,11 @@ export interface DynamicPropBody {
   tint: [number, number, number, number];
 }
 
+// Scratch values for stepDynamicProps, so the per-prop spin allocates nothing.
+const propSpinAxis = vec3.create();
+const propSpinQ: Quat = { x: 0, y: 0, z: 0, w: 1 };
+const propNextQ: Quat = { x: 0, y: 0, z: 0, w: 1 };
+
 export function stepDynamicProps(
   props: DynamicPropBody[],
   arenaHalfExtent: number,
@@ -352,11 +358,10 @@ export function stepDynamicProps(
     const wz = p.angularVelocity.z;
     const wMag = Math.hypot(wx, wy, wz);
     if (wMag > EPSILON) {
-      const dq: Quat = { x: 0, y: 0, z: 0, w: 1 };
-      quat.fromAxisAngle(dq, { x: wx / wMag, y: wy / wMag, z: wz / wMag }, wMag * dt);
-      const nextQ: Quat = { x: 0, y: 0, z: 0, w: 1 };
-      quat.multiply(nextQ, dq, p.rotation);
-      quat.normalize(p.rotation, nextQ);
+      vec3.set(propSpinAxis, wx / wMag, wy / wMag, wz / wMag);
+      quat.fromAxisAngle(propSpinQ, propSpinAxis, wMag * dt);
+      quat.multiply(propNextQ, propSpinQ, p.rotation);
+      quat.normalize(p.rotation, propNextQ);
     }
 
     const minCenterY = p.halfExtents.y * 0.85;
@@ -695,7 +700,7 @@ export class RaycastVehicle {
   public step(
     inputs: { throttle: number; brake: number; steer: number; handbrake: boolean },
     collidersOrGrid: readonly StaticCollider[] | SpatialHashGrid,
-    props: DynamicPropBody[],
+    props: DynamicPropBody[] | PropGrid,
     arenaHalfExtent: number,
     dt: number,
     surfaceAt?: (x: number, z: number) => SurfaceType,
@@ -1170,16 +1175,21 @@ export class RaycastVehicle {
     }
   }
 
-  private resolvePropCollisions(props: DynamicPropBody[]): void {
+  private readonly nearbyProps: DynamicPropBody[] = [];
+
+  private resolvePropCollisions(propsOrGrid: DynamicPropBody[] | PropGrid): void {
     quat.getForward(this.tmpForward, this.rotation);
     const carRadius = Math.max(1.2, this.config.halfWidth * 1.25);
     const span = Math.max(0.95, this.config.halfLength - 0.9);
-    const sampleOffsets = [-span, 0, span];
+    const props =
+      propsOrGrid instanceof PropGrid
+        ? propsOrGrid.query(this.position.x, this.position.z, span + carRadius + 3, this.nearbyProps)
+        : propsOrGrid;
 
     for (let i = 0; i < props.length; i++) {
       const prop = props[i];
-      for (let s = 0; s < sampleOffsets.length; s++) {
-        const off = sampleOffsets[s];
+      for (let s = 0; s < 3; s++) {
+        const off = s === 0 ? -span : s === 1 ? 0 : span;
         const cx = this.position.x + this.tmpForward.x * off;
         const cy = this.position.y;
         const cz = this.position.z + this.tmpForward.z * off;
@@ -1227,6 +1237,15 @@ export class RaycastVehicle {
   }
 }
 
+export interface VehicleAgentHit {
+  collided: boolean;
+  deltaV: number;
+  contactPoint: Vec3;
+}
+
+/** Reused result of resolveVehicleAgentCollision: read it before the next call. */
+const agentHit: VehicleAgentHit = { collided: false, deltaV: 0, contactPoint: vec3.create() };
+
 /**
  * Mass-ratio elastic/momentum collision resolution between the Player RaycastVehicle
  * and an AI/Traffic/Police/Rival vehicle body.
@@ -1235,7 +1254,7 @@ export class RaycastVehicle {
 export function resolveVehicleAgentCollision(
   player: RaycastVehicle,
   agent: AgentPhysicsBody,
-): { collided: boolean; deltaV: number; contactPoint: Vec3 } {
+): Readonly<VehicleAgentHit> {
   const playerRadius = Math.max(1.25, (player.config.halfLength + player.config.halfWidth) * 0.56);
   const dx = agent.position.x - player.position.x;
   const dz = agent.position.z - player.position.z;
@@ -1243,7 +1262,9 @@ export function resolveVehicleAgentCollision(
   const distSq = dx * dx + dz * dz;
 
   if (distSq >= minDist * minDist || Math.abs(player.position.y - agent.position.y) > 2.6) {
-    return { collided: false, deltaV: 0, contactPoint: { x: 0, y: 0, z: 0 } };
+    agentHit.collided = false;
+    agentHit.deltaV = 0;
+    return agentHit;
   }
 
   const dist = Math.sqrt(distSq) || 0.01;
@@ -1265,14 +1286,17 @@ export function resolveVehicleAgentCollision(
   const rvz = agent.velocity.z - player.velocity.z;
   const velAlongNormal = rvx * nx + rvz * nz;
 
-  const contactPoint: Vec3 = {
-    x: player.position.x + nx * playerRadius,
-    y: Math.max(player.position.y, agent.position.y) + 0.4,
-    z: player.position.z + nz * playerRadius,
-  };
+  const contactPoint = vec3.set(
+    agentHit.contactPoint,
+    player.position.x + nx * playerRadius,
+    Math.max(player.position.y, agent.position.y) + 0.4,
+    player.position.z + nz * playerRadius,
+  );
 
   if (velAlongNormal > 0) {
-    return { collided: false, deltaV: 0, contactPoint };
+    agentHit.collided = false;
+    agentHit.deltaV = 0;
+    return agentHit;
   }
 
   const restitution = 0.42;
@@ -1299,7 +1323,74 @@ export function resolveVehicleAgentCollision(
     vec3.copy(player.lastImpactPoint, contactPoint);
   }
 
-  return { collided: true, deltaV: totalImpactSpeed, contactPoint };
+  agentHit.collided = true;
+  agentHit.deltaV = totalImpactSpeed;
+  return agentHit;
+}
+
+/**
+ * Two AI vehicles bumping: push them apart by inverse mass and exchange
+ * momentum along the contact normal. A hard enough knock stuns both briefly
+ * so they skid instead of instantly steering back. Returns the closing speed
+ * (0 when they don't touch or are already separating).
+ */
+export function resolveAgentAgentCollision(a: AgentPhysicsBody, b: AgentPhysicsBody): number {
+  const dx = b.position.x - a.position.x;
+  const dz = b.position.z - a.position.z;
+  const minDist = a.radius + b.radius;
+  const distSq = dx * dx + dz * dz;
+  if (distSq >= minDist * minDist) return 0;
+  const dist = Math.sqrt(distSq) || 0.01;
+  const nx = distSq > 1e-8 ? dx / dist : 1;
+  const nz = distSq > 1e-8 ? dz / dist : 0;
+  const pen = minDist - dist;
+  const invA = 1 / a.mass;
+  const invB = 1 / b.mass;
+  const invSum = invA + invB;
+  a.position.x -= nx * pen * (invA / invSum);
+  a.position.z -= nz * pen * (invA / invSum);
+  b.position.x += nx * pen * (invB / invSum);
+  b.position.z += nz * pen * (invB / invSum);
+
+  const closing = (b.velocity.x - a.velocity.x) * nx + (b.velocity.z - a.velocity.z) * nz;
+  if (closing >= 0) return 0;
+  const j = (-(1 + 0.35) * closing) / invSum;
+  a.velocity.x -= j * invA * nx;
+  a.velocity.z -= j * invA * nz;
+  b.velocity.x += j * invB * nx;
+  b.velocity.z += j * invB * nz;
+  if (-closing > 4) {
+    a.stunTimer = Math.max(a.stunTimer, 0.8);
+    b.stunTimer = Math.max(b.stunTimer, 0.8);
+  }
+  return -closing;
+}
+
+/** An AI vehicle hitting a street prop sends it flying, the same way the player's car does (minus the score). */
+export function resolveAgentPropCollision(agent: AgentPhysicsBody, prop: DynamicPropBody): boolean {
+  const dx = prop.position.x - agent.position.x;
+  const dz = prop.position.z - agent.position.z;
+  const minDist = agent.radius + prop.radius;
+  const distSq = dx * dx + dz * dz;
+  if (distSq >= minDist * minDist || Math.abs(prop.position.y - agent.position.y) > 2.4) return false;
+  const dist = Math.sqrt(distSq) || 0.01;
+  const nx = dx / dist;
+  const nz = dz / dist;
+  prop.position.x += nx * (minDist - dist) * 1.05;
+  prop.position.z += nz * (minDist - dist) * 1.05;
+  const speed = Math.hypot(agent.velocity.x, agent.velocity.z);
+  if (speed < 1) return true; // a parked or queuing car just nudges it
+  const launch = Math.max(speed * 1.2, 6);
+  prop.velocity.x = agent.velocity.x * 1.05 + nx * launch * 0.4;
+  prop.velocity.z = agent.velocity.z * 1.05 + nz * launch * 0.4;
+  prop.velocity.y = Math.max(prop.velocity.y, clamp(speed * 0.3 + 3, 3, 13));
+  prop.angularVelocity.x = nz * 9 + (prop.id % 5) - 2;
+  prop.angularVelocity.y = ((prop.id % 7) - 3) * 2;
+  prop.angularVelocity.z = -nx * 9 + (prop.id % 3) - 1;
+  const drag = clamp(prop.mass / agent.mass, 0.004, 0.03);
+  agent.velocity.x *= 1 - drag;
+  agent.velocity.z *= 1 - drag;
+  return true;
 }
 
 /** AI bodies drive over anything lower than this (curbs, bridge decks); taller boxes block them. */
