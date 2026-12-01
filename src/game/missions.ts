@@ -45,6 +45,20 @@ export interface MissionHudState {
   smashProgress: number;
 }
 
+/** Plain-data copy of a MissionManager's progress (used to survive a world rebuild). */
+export interface MissionProgressSnapshot {
+  missionId: string;
+  status: 'idle' | 'active' | 'completed' | 'failed';
+  checkpointIndex: number;
+  currentLap: number;
+  elapsedSec: number;
+  baselineSmashed: number;
+  lastSmashCount: number;
+  racePosition: number;
+  totalRacers: number;
+  difficulty: DifficultyTier;
+}
+
 export const CITY_MISSIONS: readonly MissionDefinition[] = [
   {
     id: 'blitz-harbor-dash',
@@ -163,6 +177,36 @@ export class MissionManager {
     this.racePosition = 1;
     this.totalRacers = mission.hasRivals ? 4 : 1;
     return mission;
+  }
+
+  public snapshot(): MissionProgressSnapshot {
+    return {
+      missionId: this.getCurrentMission().id,
+      status: this.status,
+      checkpointIndex: this.checkpointIndex,
+      currentLap: this.currentLap,
+      elapsedSec: this.elapsedSec,
+      baselineSmashed: this.baselineSmashed,
+      lastSmashCount: this.lastSmashCount,
+      racePosition: this.racePosition,
+      totalRacers: this.totalRacers,
+      difficulty: this.difficulty,
+    };
+  }
+
+  public restore(s: MissionProgressSnapshot): void {
+    const idx = CITY_MISSIONS.findIndex((m) => m.id === s.missionId);
+    if (idx < 0) return;
+    this.currentMissionIndex = idx;
+    this.status = s.status;
+    this.checkpointIndex = s.checkpointIndex;
+    this.currentLap = s.currentLap;
+    this.elapsedSec = s.elapsedSec;
+    this.baselineSmashed = s.baselineSmashed;
+    this.lastSmashCount = s.lastSmashCount;
+    this.racePosition = s.racePosition;
+    this.totalRacers = s.totalRacers;
+    this.difficulty = s.difficulty;
   }
 
   public setRaceStandings(position: number, total: number): void {

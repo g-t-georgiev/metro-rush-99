@@ -5,7 +5,7 @@ import type {
   GameStateEventKey,
   HostState,
 } from './events/gameEvents';
-import { GameWorld } from './gameWorld';
+import { GameSessionState, GameWorld } from './gameWorld';
 
 type WorldFactory = (canvas: HTMLCanvasElement, events: GameEvents) => GameWorld;
 
@@ -28,6 +28,8 @@ export class GameHost {
   private readonly pauseReasons = new Set<string>();
   private readonly worldListeners = new Set<() => void>();
   private teardownWorldBindings: (() => void) | null = null;
+  /** Captured when the WebGL context is lost, replayed into the rebuilt world. */
+  private pendingRestore: GameSessionState | null = null;
   private readonly createWorld: WorldFactory;
 
   constructor(createWorld: WorldFactory = (canvas, events) => new GameWorld(canvas, events)) {
@@ -76,6 +78,7 @@ export class GameHost {
   public detach(): void {
     const canvas = this.canvas;
     if (!canvas) return;
+    this.pendingRestore = null;
     canvas.removeEventListener('webglcontextlost', this.onContextLost);
     canvas.removeEventListener('webglcontextrestored', this.onContextRestored);
     window.removeEventListener('resize', this.onResize);
@@ -114,6 +117,15 @@ export class GameHost {
         errorMessage: err instanceof Error ? err.message : 'Unable to initialize WebGL2 context.',
       });
       return;
+    }
+
+    if (this.pendingRestore) {
+      try {
+        world.restoreSessionState(this.pendingRestore);
+      } catch (err) {
+        console.error('[GameHost] could not restore the previous session; starting fresh', err);
+      }
+      this.pendingRestore = null;
     }
 
     this.world = world;
@@ -156,6 +168,8 @@ export class GameHost {
   private readonly onContextLost = (e: Event): void => {
     // preventDefault tells the browser we will handle restoration.
     e.preventDefault();
+    // CPU-side state is still intact: keep it so the rebuilt world picks up where this one was.
+    if (this.world) this.pendingRestore = this.world.captureSessionState();
     this.stopWorld();
     this.setState({ status: 'context-lost' });
   };

@@ -1,4 +1,5 @@
-import express, { Request, Response, Router } from 'express';
+import { timingSafeEqual } from 'node:crypto';
+import express, { NextFunction, Request, Response, Router } from 'express';
 import {
   STORAGE_STORES,
   StorageController,
@@ -14,8 +15,72 @@ function isValidRecordId(id: unknown): id is string {
   return typeof id === 'string' && id.length > 0 && id.length <= 80 && /^[a-zA-Z0-9._-]+$/.test(id);
 }
 
-export function createStorageRouter(storageController: StorageController): Router {
+export interface StorageRouterOptions {
+  /**
+   * Token required for destructive routes (DELETE). When unset, those routes
+   * are disabled entirely. Read from STORAGE_ADMIN_TOKEN by default.
+   */
+  adminToken?: string;
+  /** Max PUTs per client IP per minute (the game saves runs and profiles this way). */
+  writesPerMinute?: number;
+}
+
+function tokensMatch(given: string, expected: string): boolean {
+  const a = Buffer.from(given);
+  const b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+function readToken(req: Request): string {
+  const auth = req.get('authorization') ?? '';
+  if (auth.toLowerCase().startsWith('bearer ')) return auth.slice(7).trim();
+  return req.get('x-admin-token') ?? '';
+}
+
+export function requireAdminToken(adminToken: string | undefined) {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    if (!adminToken) {
+      res.status(403).json({ error: 'Destructive storage routes are disabled (STORAGE_ADMIN_TOKEN is not set)' });
+      return;
+    }
+    if (!tokensMatch(readToken(req), adminToken)) {
+      res.status(401).json({ error: 'Admin token required' });
+      return;
+    }
+    next();
+  };
+}
+
+/** Fixed one-minute window per IP; enough to stop a script from flooding the leaderboard. */
+export function rateLimitWrites(limitPerMinute: number, now: () => number = Date.now) {
+  const windows = new Map<string, { start: number; count: number }>();
+  return (req: Request, res: Response, next: NextFunction): void => {
+    const key = req.ip ?? 'unknown';
+    const t = now();
+    let w = windows.get(key);
+    if (!w || t - w.start >= 60_000) {
+      w = { start: t, count: 0 };
+      windows.set(key, w);
+    }
+    w.count++;
+    if (w.count > limitPerMinute) {
+      res.status(429).json({ error: 'Too many writes, slow down' });
+      return;
+    }
+    if (windows.size > 10_000) {
+      for (const [k, v] of windows) if (t - v.start >= 60_000) windows.delete(k);
+    }
+    next();
+  };
+}
+
+export function createStorageRouter(
+  storageController: StorageController,
+  options: StorageRouterOptions = {},
+): Router {
   const router = express.Router();
+  const adminOnly = requireAdminToken(options.adminToken ?? process.env.STORAGE_ADMIN_TOKEN);
+  const limitWrites = rateLimitWrites(options.writesPerMinute ?? 30);
 
   router.get('/health', (_req: Request, res: Response) => {
     res.json({ health: storageController.getHealth() });
@@ -70,7 +135,7 @@ export function createStorageRouter(storageController: StorageController): Route
     }
   });
 
-  router.put('/:store', async (req: Request, res: Response) => {
+  router.put('/:store', limitWrites, async (req: Request, res: Response) => {
     const store = parseStoreName(req.params.store);
     if (!store) {
       res.status(400).json({ error: 'Invalid store name' });
@@ -89,7 +154,7 @@ export function createStorageRouter(storageController: StorageController): Route
     }
   });
 
-  router.delete('/:store/:id', async (req: Request, res: Response) => {
+  router.delete('/:store/:id', adminOnly, async (req: Request, res: Response) => {
     const store = parseStoreName(req.params.store);
     const id = req.params.id;
     if (!store || !isValidRecordId(id)) {
@@ -104,7 +169,7 @@ export function createStorageRouter(storageController: StorageController): Route
     }
   });
 
-  router.delete('/:store', async (req: Request, res: Response) => {
+  router.delete('/:store', adminOnly, async (req: Request, res: Response) => {
     const store = parseStoreName(req.params.store);
     if (!store) {
       res.status(400).json({ error: 'Invalid store name' });

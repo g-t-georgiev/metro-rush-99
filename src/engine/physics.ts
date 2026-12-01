@@ -495,6 +495,22 @@ export interface AgentPhysicsBody {
   headingRad: number;
 }
 
+/** Plain-data copy of a vehicle's dynamic state (used to survive a world rebuild). */
+export interface VehicleStateSnapshot {
+  position: Vec3;
+  rotation: Quat;
+  velocity: Vec3;
+  angularVelocity: Vec3;
+  health: number;
+  disabledTimer: number;
+  propsSmashed: number;
+  deformLevels: [number, number, number, number];
+  transmissionMode: TransmissionMode;
+  manualGear: number;
+  weatherGripMultiplier: number;
+  difficultyDamageScale: number;
+}
+
 export class RaycastVehicle {
   public config: VehicleConfig;
 
@@ -581,6 +597,41 @@ export class RaycastVehicle {
     this.health = 100;
     this.disabledTimer = 0;
     this.deformLevels = [0, 0, 0, 0];
+  }
+
+  public snapshot(): VehicleStateSnapshot {
+    return {
+      position: vec3.clone(this.position),
+      rotation: { ...this.rotation },
+      velocity: vec3.clone(this.velocity),
+      angularVelocity: vec3.clone(this.angularVelocity),
+      health: this.health,
+      disabledTimer: this.disabledTimer,
+      propsSmashed: this.propsSmashed,
+      deformLevels: [...this.deformLevels],
+      transmissionMode: this.transmissionMode,
+      manualGear: this.manualGear,
+      weatherGripMultiplier: this.weatherGripMultiplier,
+      difficultyDamageScale: this.difficultyDamageScale,
+    };
+  }
+
+  /** Restore dynamic state captured by snapshot(); call after applyArchetype. */
+  public restore(s: VehicleStateSnapshot): void {
+    vec3.copy(this.position, s.position);
+    vec3.copy(this.prevPosition, s.position);
+    quat.copy(this.rotation, s.rotation);
+    quat.copy(this.prevRotation, s.rotation);
+    vec3.copy(this.velocity, s.velocity);
+    vec3.copy(this.angularVelocity, s.angularVelocity);
+    this.health = s.health;
+    this.disabledTimer = s.disabledTimer;
+    this.propsSmashed = s.propsSmashed;
+    this.deformLevels = [...s.deformLevels];
+    this.transmissionMode = s.transmissionMode;
+    this.manualGear = s.manualGear;
+    this.weatherGripMultiplier = s.weatherGripMultiplier;
+    this.difficultyDamageScale = s.difficultyDamageScale;
   }
 
   public shiftUp(): void {

@@ -232,6 +232,9 @@ export default function App() {
       await world.storage.clearStore('runs');
       await refreshRuns(world);
       setStorageNotice('Cleared saved run history');
+    } catch (err) {
+      // The SQLite server only allows clearing with an admin token.
+      setStorageNotice(err instanceof Error ? err.message : 'Could not clear runs');
     } finally {
       setStorageBusy(false);
     }

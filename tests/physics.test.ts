@@ -87,3 +87,22 @@ describe('RaycastVehicle', () => {
     expect(100 - roadster.health).toBeGreaterThan(100 - hauler.health);
   });
 });
+
+describe('RaycastVehicle snapshots', () => {
+  test('restore reproduces pose, motion and damage', () => {
+    const a = makeCar();
+    run(a, NO_INPUT, 0.5);
+    run(a, FULL_THROTTLE, 1.5);
+    a.applyDamageImpulse(14, 0, -1);
+    a.propsSmashed = 7;
+
+    const b = makeCar();
+    b.restore(a.snapshot());
+    expect(b.snapshot()).toEqual(a.snapshot());
+
+    // Both continue identically from the same state.
+    run(a, FULL_THROTTLE, 0.5);
+    run(b, FULL_THROTTLE, 0.5);
+    expect(b.position.z).toBeCloseTo(a.position.z, 6);
+  });
+});

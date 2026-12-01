@@ -60,3 +60,19 @@ describe('MissionManager', () => {
     expect(m.getHudState({ x: 0, y: 0, z: 0 }, FWD).status).toBe('completed');
   });
 });
+
+describe('MissionManager snapshots', () => {
+  test('restore puts progress back exactly', () => {
+    const a = new MissionManager();
+    a.cycleMission(0);
+    a.difficulty = 'professional';
+    const cp = a.getCurrentMission().checkpoints[0];
+    a.step({ x: cp.x, y: 0, z: cp.z }, FWD, 3, DT, true);
+    steps(a, 90, undefined, true, 3);
+
+    const b = new MissionManager();
+    b.restore(a.snapshot());
+    expect(b.snapshot()).toEqual(a.snapshot());
+    expect(b.getCurrentMission().id).toBe(a.getCurrentMission().id);
+  });
+});
