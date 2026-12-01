@@ -2,7 +2,7 @@ export const FIXED_DT = 1 / 60;
 export const MAX_FRAME_DT = 0.1;
 
 export type FixedUpdateFn = (dt: number) => void;
-export type RenderFn = (alpha: number, fps: number) => void;
+export type RenderFn = (alpha: number, fps: number, frameDt: number) => void;
 
 export class FixedTimestepLoop {
   private rafId: number | null = null;
@@ -12,6 +12,7 @@ export class FixedTimestepLoop {
   private frameCounter = 0;
   private currentFps = 60;
   private running = false;
+  private paused = false;
 
   private readonly onFixedUpdate: FixedUpdateFn;
   private readonly onRender: RenderFn;
@@ -31,6 +32,19 @@ export class FixedTimestepLoop {
     this.rafId = requestAnimationFrame(this.tick);
   }
 
+  /**
+   * While paused the simulation is frozen but frames keep rendering, so the
+   * world stays visible behind menus.
+   */
+  public setPaused(paused: boolean): void {
+    this.paused = paused;
+    this.accumulator = 0;
+  }
+
+  public isPaused(): boolean {
+    return this.paused;
+  }
+
   public stop(): void {
     this.running = false;
     if (this.rafId !== null) {
@@ -46,7 +60,9 @@ export class FixedTimestepLoop {
     this.lastTimeMs = nowMs;
     const clampedDt = rawDt > MAX_FRAME_DT ? MAX_FRAME_DT : rawDt < 0 ? 0 : rawDt;
 
-    this.accumulator += clampedDt;
+    if (!this.paused) {
+      this.accumulator += clampedDt;
+    }
     this.fpsTimer += clampedDt;
     this.frameCounter++;
 
@@ -68,8 +84,8 @@ export class FixedTimestepLoop {
       this.accumulator = 0;
     }
 
-    const alpha = this.accumulator / FIXED_DT;
-    this.onRender(alpha, this.currentFps);
+    const alpha = this.paused ? 1 : this.accumulator / FIXED_DT;
+    this.onRender(alpha, this.currentFps, clampedDt);
 
     this.rafId = requestAnimationFrame(this.tick);
   };

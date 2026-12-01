@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { RunRecordDTO } from '@metro/shared';
 import { StorageDriverType, StorageHealthMetrics } from '@metro/storage';
 import {
@@ -26,8 +26,15 @@ import { Minimap2D } from './components/Minimap2D';
 import { TouchControls } from './components/TouchControls';
 import { WeatherMode } from './engine/particles';
 import { TimeOfDay } from './engine/renderer';
-import { CityMapLayout } from './game/cityBuilder';
 import { GameWorld, TelemetrySnapshot } from './game/gameWorld';
+import {
+  useGameCanvas,
+  useGameEvent,
+  useGameEventListener,
+  useGameWorld,
+  useHostState,
+  usePauseWhile,
+} from './hooks';
 import { BACKEND_ENABLED } from './config/runtime';
 import { CITY_MISSIONS, DifficultyTier } from './game/missions';
 import { VEHICLE_ROSTER } from './game/vehicles';
@@ -77,7 +84,7 @@ const INITIAL_TELEMETRY: TelemetrySnapshot = {
     missionId: CITY_MISSIONS[0].id,
     title: CITY_MISSIONS[0].title,
     kind: CITY_MISSIONS[0].kind,
-    status: 'active',
+    status: 'idle',
     checkpointIndex: 0,
     totalCheckpoints: CITY_MISSIONS[0].checkpoints.length,
     lap: 1,
@@ -136,16 +143,19 @@ function formatOrdinal(n: number): string {
 }
 
 export default function App() {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const worldRef = useRef<GameWorld | null>(null);
+  // The game lives in GameHost (outside React). This component only hands it the
+  // canvas and reads state through hooks that subscribe to the game event bus.
+  const canvasRef = useGameCanvas();
+  const world = useGameWorld();
+  const host = useHostState();
 
-  const [telemetry, setTelemetry] = useState<TelemetrySnapshot>(INITIAL_TELEMETRY);
-  const [mapLayout, setMapLayout] = useState<CityMapLayout | null>(null);
-  const [network, setNetwork] = useState<NetworkStatusSnapshot>(INITIAL_NETWORK);
-  const [storage, setStorage] = useState<StorageHealthMetrics>(INITIAL_STORAGE);
+  const telemetry = useGameEvent('TELEMETRY', INITIAL_TELEMETRY);
+  const mapLayout = useGameEvent('WORLD_READY')?.mapLayout ?? null;
+  const network = useGameEvent('NETWORK_STATUS', INITIAL_NETWORK);
+  const storage = useGameEvent('STORAGE_STATUS', INITIAL_STORAGE);
   const [runs, setRuns] = useState<RunRecordDTO[]>([]);
-  const [webglError, setWebglError] = useState<string | null>(null);
-  const [contextLost, setContextLost] = useState(false);
+  const webglError = host.status === 'error' ? host.errorMessage : null;
+  const contextLost = host.status === 'context-lost';
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerTab, setDrawerTab] = useState<DrawerTab>('garage');
@@ -158,71 +168,27 @@ export default function App() {
   const [storageBusy, setStorageBusy] = useState(false);
   const [storageNotice, setStorageNotice] = useState<string | null>(null);
 
-  const refreshRuns = useCallback(async (world: GameWorld) => {
+  // Freeze the simulation (and the mission clock) while a menu covers the road.
+  usePauseWhile('drawer', drawerOpen);
+  usePauseWhile('controls', controlsOpen);
+
+  useGameEventListener('MINIMAP_TOGGLE_REQUESTED', () => setMinimapVisible((v) => !v));
+
+  const refreshRuns = useCallback(async (target: GameWorld) => {
     try {
-      const top = await world.storage.listTopRuns(10);
+      const top = await target.storage.listTopRuns(10);
       setRuns(top);
     } catch {
       setRuns([]);
     }
   }, []);
 
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-
-    const handleContextLost = (e: Event) => {
-      e.preventDefault();
-      setContextLost(true);
-    };
-    const handleContextRestored = () => {
-      setContextLost(false);
-    };
-
-    canvas.addEventListener('webglcontextlost', handleContextLost);
-    canvas.addEventListener('webglcontextrestored', handleContextRestored);
-
-    let world: GameWorld;
-    try {
-      world = new GameWorld(canvas, (snap) => setTelemetry(snap));
-    } catch (err) {
-      setWebglError(err instanceof Error ? err.message : 'Unable to initialize WebGL2 context.');
-      return () => {
-        canvas.removeEventListener('webglcontextlost', handleContextLost);
-        canvas.removeEventListener('webglcontextrestored', handleContextRestored);
-      };
-    }
-
-    worldRef.current = world;
-    world.onToggleMinimapRequest = () => setMinimapVisible((v) => !v);
-    setMapLayout(world.getMapLayout());
-
-    const unsubNet = world.realtime.subscribe((netSnap) => setNetwork(netSnap));
-    const unsubStorage = world.storage.subscribe((stSnap) => {
-      setStorage(stSnap);
-      if (stSnap.state === 'connected') {
-        void refreshRuns(world);
-      }
-    });
-
-    world.start();
-    const onResize = () => world.handleResize();
-    window.addEventListener('resize', onResize);
-
-    return () => {
-      window.removeEventListener('resize', onResize);
-      unsubNet();
-      unsubStorage();
-      world.stop();
-      worldRef.current = null;
-      canvas.removeEventListener('webglcontextlost', handleContextLost);
-      canvas.removeEventListener('webglcontextrestored', handleContextRestored);
-    };
-  }, [refreshRuns]);
+  useGameEventListener('STORAGE_STATUS', (snap) => {
+    if (snap.state === 'connected' && world) void refreshRuns(world);
+  });
 
   const handleJoinRoom = (e: React.FormEvent) => {
     e.preventDefault();
-    const world = worldRef.current;
     if (!world) return;
     const cleanRoom = roomInput.trim() || 'midtown-open';
     const cleanCallsign = callsignInput.trim() || 'Kestrel-01';
@@ -230,7 +196,6 @@ export default function App() {
   };
 
   const handleSwitchDriver = async (driver: StorageDriverType) => {
-    const world = worldRef.current;
     if (!world) return;
     setStorageBusy(true);
     setStorageNotice(null);
@@ -246,7 +211,6 @@ export default function App() {
   };
 
   const handleSaveRun = async () => {
-    const world = worldRef.current;
     if (!world) return;
     setStorageBusy(true);
     setStorageNotice(null);
@@ -262,13 +226,15 @@ export default function App() {
   };
 
   const handleClearRuns = async () => {
-    const world = worldRef.current;
     if (!world) return;
     setStorageBusy(true);
     try {
       await world.storage.clearStore('runs');
       await refreshRuns(world);
       setStorageNotice('Cleared saved run history');
+    } catch (err) {
+      // The SQLite server only allows clearing with an admin token.
+      setStorageNotice(err instanceof Error ? err.message : 'Could not clear runs');
     } finally {
       setStorageBusy(false);
     }
@@ -321,7 +287,7 @@ export default function App() {
             <div className="pointer-events-auto flex items-center gap-1 sm:gap-1.5 bg-slate-950/80 backdrop-blur-sm border border-white/10 p-1">
               <button
                 type="button"
-                onClick={() => worldRef.current?.cycleCamera()}
+                onClick={() => world?.cycleCamera()}
                 className="flex items-center gap-1 px-2 py-1.5 sm:px-2.5 text-xs font-medium text-slate-200 hover:bg-white/10 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 title="Cycle Camera (C)"
               >
@@ -331,7 +297,7 @@ export default function App() {
 
               <button
                 type="button"
-                onClick={() => worldRef.current?.resetVehicle()}
+                onClick={() => world?.resetVehicle()}
                 className="flex items-center gap-1 px-2 py-1.5 sm:px-2.5 text-xs font-medium text-slate-200 hover:bg-white/10 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 title="Reset / Repair Car (R)"
               >
@@ -341,7 +307,7 @@ export default function App() {
 
               <button
                 type="button"
-                onClick={() => worldRef.current?.toggleMuteAudio()}
+                onClick={() => world?.toggleMuteAudio()}
                 className="flex items-center gap-1 px-2 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/10 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 title={telemetry.audioMuted ? 'Unmute Audio' : 'Mute Audio'}
               >
@@ -465,7 +431,12 @@ export default function App() {
                 </div>
               </div>
 
-              {mission.status === 'active' ? (
+              {mission.status === 'idle' && mission.kind !== 'cruise' && (
+                <div className="mt-1 text-xs font-semibold text-amber-300 font-mono-tabular">
+                  On the line. Hit the throttle to start the clock.
+                </div>
+              )}
+              {mission.status === 'active' || mission.status === 'idle' ? (
                 <div className="mt-1 flex items-center justify-between gap-2 text-xs text-slate-300 font-mono-tabular">
                   {mission.kind === 'cruise' ? (
                     <span className="text-slate-400">
@@ -490,7 +461,7 @@ export default function App() {
 
                   <button
                     type="button"
-                    onClick={() => worldRef.current?.cycleMission()}
+                    onClick={() => world?.cycleMission()}
                     className="text-[11px] text-amber-400 hover:underline shrink-0 cursor-pointer"
                   >
                     Next
@@ -512,14 +483,14 @@ export default function App() {
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => worldRef.current?.restartMission()}
+                      onClick={() => world?.restartMission()}
                       className="px-2 py-0.5 bg-amber-500 text-slate-950 font-semibold cursor-pointer"
                     >
                       Retry
                     </button>
                     <button
                       type="button"
-                      onClick={() => worldRef.current?.cycleMission()}
+                      onClick={() => world?.cycleMission()}
                       className="px-2 py-0.5 bg-slate-800 text-white cursor-pointer"
                     >
                       Next
@@ -669,7 +640,7 @@ export default function App() {
       {/* Responsive Touch Controls Overlay */}
       {touchEnabled && !drawerOpen && !controlsOpen && (
         <TouchControls
-          touchAdapter={worldRef.current?.input.touch ?? null}
+          touchAdapter={world?.input.touch ?? null}
           transmissionMode={telemetry.transmissionMode}
         />
       )}
@@ -727,7 +698,7 @@ export default function App() {
                   </span>
                   <button
                     type="button"
-                    onClick={() => worldRef.current?.toggleUnlockAllGarage()}
+                    onClick={() => world?.toggleUnlockAllGarage()}
                     className={`flex items-center gap-1 px-2 py-1 border text-[11px] cursor-pointer ${
                       telemetry.unlockAll
                         ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300'
@@ -748,7 +719,7 @@ export default function App() {
                         key={spec.id}
                         type="button"
                         disabled={!unlocked}
-                        onClick={() => worldRef.current?.selectVehicle(spec.id)}
+                        onClick={() => world?.selectVehicle(spec.id)}
                         className={`w-full text-left p-2.5 border transition-colors ${
                           active
                             ? 'bg-amber-500/15 border-amber-400 text-white cursor-pointer'
@@ -789,7 +760,7 @@ export default function App() {
                       <button
                         key={tier}
                         type="button"
-                        onClick={() => worldRef.current?.setDifficulty(tier)}
+                        onClick={() => world?.setDifficulty(tier)}
                         className={`py-1.5 px-2 text-xs font-medium border capitalize cursor-pointer ${
                           telemetry.difficulty === tier
                             ? 'bg-amber-500 border-amber-400 text-slate-950 font-semibold'
@@ -811,7 +782,7 @@ export default function App() {
                         key={m.id}
                         type="button"
                         onClick={() => {
-                          worldRef.current?.startMission(m.id);
+                          world?.startMission(m.id);
                           setDrawerOpen(false);
                         }}
                         className={`w-full text-left px-3 py-2 border transition-colors cursor-pointer ${
@@ -844,7 +815,7 @@ export default function App() {
                       <button
                         key={tod}
                         type="button"
-                        onClick={() => worldRef.current?.setTimeOfDay(tod)}
+                        onClick={() => world?.setTimeOfDay(tod)}
                         className={`py-1.5 text-xs capitalize border cursor-pointer ${
                           telemetry.timeOfDay === tod
                             ? 'bg-amber-500 border-amber-400 text-slate-950 font-semibold'
@@ -864,7 +835,7 @@ export default function App() {
                       <button
                         key={w}
                         type="button"
-                        onClick={() => worldRef.current?.setWeather(w)}
+                        onClick={() => world?.setWeather(w)}
                         className={`py-1.5 text-xs capitalize border cursor-pointer ${
                           telemetry.weather === w
                             ? 'bg-amber-500 border-amber-400 text-slate-950 font-semibold'
@@ -888,7 +859,7 @@ export default function App() {
                       min={0}
                       max={100}
                       value={Math.round(telemetry.trafficDensity * 100)}
-                      onChange={(e) => worldRef.current?.setTrafficDensity(Number(e.target.value) / 100)}
+                      onChange={(e) => world?.setTrafficDensity(Number(e.target.value) / 100)}
                       className="w-full accent-amber-400"
                     />
                   </label>
@@ -903,7 +874,7 @@ export default function App() {
                       min={0}
                       max={100}
                       value={Math.round(telemetry.policeDensity * 100)}
-                      onChange={(e) => worldRef.current?.setPoliceDensity(Number(e.target.value) / 100)}
+                      onChange={(e) => world?.setPoliceDensity(Number(e.target.value) / 100)}
                       className="w-full accent-amber-400"
                     />
                   </label>
@@ -912,14 +883,14 @@ export default function App() {
                 <div className="grid grid-cols-2 gap-2 border-t border-white/10 pt-3 text-xs">
                   <button
                     type="button"
-                    onClick={() => worldRef.current?.toggleTransmission()}
+                    onClick={() => world?.toggleTransmission()}
                     className="py-2 px-2.5 bg-slate-900 border border-slate-700 hover:border-amber-400 text-slate-200 cursor-pointer"
                   >
                     Gearbox: {telemetry.transmissionMode === 'manual' ? 'Manual (Q/E)' : 'Auto'}
                   </button>
                   <button
                     type="button"
-                    onClick={() => worldRef.current?.toggleWideFov()}
+                    onClick={() => world?.toggleWideFov()}
                     className={`py-2 px-2.5 border cursor-pointer ${
                       telemetry.wideFov
                         ? 'bg-amber-500/20 border-amber-400 text-amber-300'
@@ -930,7 +901,7 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => worldRef.current?.toggleRetroMode()}
+                    onClick={() => world?.toggleRetroMode()}
                     className={`py-2 px-2.5 border cursor-pointer ${
                       telemetry.retroMode
                         ? 'bg-amber-500/20 border-amber-400 text-amber-300'
@@ -941,7 +912,7 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => worldRef.current?.cycleHeadlights()}
+                    onClick={() => world?.cycleHeadlights()}
                     className="py-2 px-2.5 bg-slate-900 border border-slate-700 hover:border-amber-400 text-slate-200 cursor-pointer"
                   >
                     Lights (H): {telemetry.headlightsMode.toUpperCase()}
@@ -1119,7 +1090,7 @@ export default function App() {
       <ControlsMapperModal
         open={controlsOpen}
         onClose={() => setControlsOpen(false)}
-        controller={worldRef.current?.input ?? null}
+        controller={world?.input ?? null}
         touchEnabled={touchEnabled}
         onToggleTouch={() => setTouchEnabled((v) => !v)}
       />

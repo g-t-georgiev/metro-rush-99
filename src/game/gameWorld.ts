@@ -47,19 +47,27 @@ import {
   RGB,
 } from '../engine/mesh';
 import { ParticleSystem, WeatherMode } from '../engine/particles';
-import { RaycastVehicle, SurfaceType, TransmissionMode } from '../engine/physics';
+import { RaycastVehicle, SurfaceType, TransmissionMode, VehicleStateSnapshot } from '../engine/physics';
 import { GPUMesh, RenderItem, TimeOfDay, WebGL2Renderer } from '../engine/renderer';
 import { Camera, TransformNode } from '../engine/scene';
 import { createProceduralTextures, ProceduralTextureSet } from '../engine/textures';
 import { FixedTimestepLoop } from '../engine/time';
+import type { GameEvents } from './events/gameEvents';
 import { RealtimeClient } from '../network/RealtimeClient';
 import { CameraMode, ChaseCameraController } from './chaseCamera';
 import { BACKEND_ENABLED } from '../config/runtime';
 import { CityMapLayout, CityWorld, createMidtownCity } from './cityBuilder';
-import { DifficultyTier, MissionHudState, MissionManager } from './missions';
+import {
+  DifficultyTier,
+  MissionDefinition,
+  MissionHudState,
+  MissionManager,
+  MissionProgressSnapshot,
+} from './missions';
 import {
   DrivetrainType,
   getVehicleArchetype,
+  isKnownVehicleId,
   VEHICLE_ROSTER,
   VehicleArchetypeId,
 } from './vehicles';
@@ -121,6 +129,38 @@ export interface TelemetrySnapshot {
   mission: MissionHudState;
 }
 
+/**
+ * Everything needed to put a rebuilt world back where the old one was (after a
+ * WebGL context loss). Plain data only: no GPU handles.
+ */
+export interface GameSessionState {
+  elapsedTime: number;
+  sessionStartMs: number;
+  topSpeedKmh: number;
+  vehicleId: VehicleArchetypeId;
+  vehicle: VehicleStateSnapshot;
+  mission: MissionProgressSnapshot;
+  rivals: Array<{
+    position: { x: number; y: number; z: number };
+    headingRad: number;
+    checkpointIndex: number;
+    lap: number;
+    finished: boolean;
+  }>;
+  settings: {
+    timeOfDay: TimeOfDay;
+    weather: WeatherMode;
+    retroMode: boolean;
+    fogEnabled: boolean;
+    headlightsMode: 'auto' | 'on' | 'off';
+    trafficDensity: number;
+    policeDensity: number;
+    cameraMode: CameraMode;
+    wideFov: boolean;
+    audioMuted: boolean;
+  };
+}
+
 const PROGRESS_STORAGE_KEY = 'metro_rush_99_progression_v1';
 
 export class GameWorld {
@@ -152,9 +192,10 @@ export class GameWorld {
   private readonly beaconMesh: GPUMesh;
   private readonly playerComp: PlayerVehicleComponent;
 
-  private readonly onTelemetry: (t: TelemetrySnapshot) => void;
-  public onToggleMinimapRequest: (() => void) | null = null;
+  private readonly events: GameEvents;
 
+  /** HUD telemetry is published at this rate, independent of the frame rate. */
+  private static readonly TELEMETRY_HZ = 15;
   private hudEmitAccum = 0;
   private elapsedTime = 0;
   private sessionStartMs = Date.now();
@@ -172,8 +213,8 @@ export class GameWorld {
   public missionWins = 0;
   public unlockAll = false;
 
-  constructor(canvas: HTMLCanvasElement, onTelemetry: (t: TelemetrySnapshot) => void) {
-    this.onTelemetry = onTelemetry;
+  constructor(canvas: HTMLCanvasElement, events: GameEvents) {
+    this.events = events;
     this.loadProgression();
 
     this.renderer = new WebGL2Renderer(canvas);
@@ -254,9 +295,11 @@ export class GameWorld {
 
     this.missions.onCheckpointCleared = () => {
       this.audio.playCheckpoint(false);
+      this.events.emit('CHECKPOINT_CLEARED', { missionId: this.missions.getCurrentMission().id });
     };
     this.missions.onMissionCompleted = (mission, elapsedSec, smashed, wonRace) => {
       this.audio.playCheckpoint(true);
+      this.events.emit('MISSION_COMPLETED', { missionId: mission.id, kind: mission.kind, elapsedSec, wonRace });
       if (wonRace) {
         this.missionWins++;
         this.saveProgression();
@@ -379,7 +422,7 @@ export class GameWorld {
           onShiftDown: () => this.shiftDown(),
           onToggleTransmission: () => this.toggleTransmission(),
           onToggleWideFov: () => this.toggleWideFov(),
-          onToggleMinimap: () => this.onToggleMinimapRequest?.(),
+          onToggleMinimap: () => this.events.emit('MINIMAP_TOGGLE_REQUESTED'),
           onToggleHeadlights: () => this.cycleHeadlights(),
         }),
       )
@@ -654,10 +697,16 @@ export class GameWorld {
         const parsed = JSON.parse(raw) as { missionWins?: number; unlockAll?: boolean; vehicleId?: VehicleArchetypeId };
         if (typeof parsed.missionWins === 'number') this.missionWins = parsed.missionWins;
         if (typeof parsed.unlockAll === 'boolean') this.unlockAll = parsed.unlockAll;
-        if (parsed.vehicleId) this.activeVehicleId = parsed.vehicleId;
+        if (typeof parsed.vehicleId === 'string' && isKnownVehicleId(parsed.vehicleId)) {
+          this.activeVehicleId = parsed.vehicleId;
+        }
       }
     } catch {
       // ignore
+    }
+    // A saved car that is no longer unlocked (e.g. unlock-all switched off) falls back to the default.
+    if (!this.isVehicleUnlocked(this.activeVehicleId)) {
+      this.activeVehicleId = 'kestrel_gt';
     }
   }
 
@@ -776,7 +825,10 @@ export class GameWorld {
     this.audio.unlock();
   };
 
+  private stopped = false;
+
   public start(): void {
+    this.stopped = false;
     this.input.attach();
     window.addEventListener('pointerdown', this.unlockAudioHandler, { passive: true });
     window.addEventListener('keydown', this.unlockAudioHandler, { passive: true });
@@ -796,11 +848,103 @@ export class GameWorld {
           updatedAt: Date.now(),
         });
       }
+      // The world may have been torn down while storage was connecting.
+      if (this.stopped) return;
       this.realtime.connect('midtown-open', callsign, [0.92, 0.22, 0.14]);
     });
   }
 
+  public captureSessionState(): GameSessionState {
+    const rivals = this.ecs.query(RivalAgentComponent).map((id) => {
+      const r = this.ecs.requireComponent(id, RivalAgentComponent);
+      return {
+        position: vec3.clone(r.physics.position),
+        headingRad: r.physics.headingRad,
+        checkpointIndex: r.checkpointIndex,
+        lap: r.lap,
+        finished: r.finished,
+      };
+    });
+    return {
+      elapsedTime: this.elapsedTime,
+      sessionStartMs: this.sessionStartMs,
+      topSpeedKmh: this.topSpeedKmh,
+      vehicleId: this.activeVehicleId,
+      vehicle: this.vehicle.snapshot(),
+      mission: this.missions.snapshot(),
+      rivals,
+      settings: {
+        timeOfDay: this.timeOfDay,
+        weather: this.weather,
+        retroMode: this.retroMode,
+        fogEnabled: this.fogEnabled,
+        headlightsMode: this.headlightsMode,
+        trafficDensity: this.trafficSystem.density,
+        policeDensity: this.policeSystem.density,
+        cameraMode: this.chaseCam.mode,
+        wideFov: this.chaseCam.wideFov,
+        audioMuted: this.audio.muted,
+      },
+    };
+  }
+
+  /** Put a freshly built world back into a captured state. Call before start(). */
+  public restoreSessionState(state: GameSessionState): void {
+    const st = state.settings;
+    this.elapsedTime = state.elapsedTime;
+    this.sessionStartMs = state.sessionStartMs;
+    this.topSpeedKmh = state.topSpeedKmh;
+
+    if (isKnownVehicleId(state.vehicleId) && this.isVehicleUnlocked(state.vehicleId)) {
+      this.selectVehicle(state.vehicleId);
+    }
+
+    this.missions.restore(state.mission);
+    this.setDifficulty(state.mission.difficulty);
+    this.city.setCircuitMode(this.missions.getCurrentMission().kind === 'circuit');
+    this.vehicle.restore(state.vehicle);
+
+    const rivals = this.ecs.query(RivalAgentComponent);
+    for (let i = 0; i < rivals.length && i < state.rivals.length; i++) {
+      const r = this.ecs.requireComponent(rivals[i], RivalAgentComponent);
+      const saved = state.rivals[i];
+      vec3.copy(r.physics.position, saved.position);
+      r.physics.headingRad = saved.headingRad;
+      r.checkpointIndex = saved.checkpointIndex;
+      r.lap = saved.lap;
+      r.finished = saved.finished;
+    }
+
+    this.timeOfDay = st.timeOfDay;
+    this.weather = st.weather;
+    this.setWeather(st.weather); // also re-applies grip, environment and headlights
+    this.headlightsMode = st.headlightsMode;
+    this.fogEnabled = st.fogEnabled;
+    this.renderer.fogEnabled = st.fogEnabled;
+    this.renderer.applyEnvironment(this.timeOfDay, this.weather);
+    this.applyHeadlightsOverride();
+    if (this.retroMode !== st.retroMode) this.toggleRetroMode();
+    this.setTrafficDensity(st.trafficDensity);
+    this.setPoliceDensity(st.policeDensity);
+    this.chaseCam.mode = st.cameraMode;
+    this.chaseCam.wideFov = st.wideFov;
+    this.audio.setMuted(st.audioMuted);
+    // The restored vehicle state wins over whatever the setters above touched.
+    this.vehicle.restore(state.vehicle);
+    this.chaseCam.snapToVehicle(this.camera, this.vehicle);
+  }
+
+  public setPaused(paused: boolean): void {
+    this.loop.setPaused(paused);
+    if (paused) this.audio.update(0.14, 0, false, false, false, this.elapsedTime);
+  }
+
+  public isPaused(): boolean {
+    return this.loop.isPaused();
+  }
+
   public stop(): void {
+    this.stopped = true;
     this.loop.stop();
     window.removeEventListener('pointerdown', this.unlockAudioHandler);
     window.removeEventListener('keydown', this.unlockAudioHandler);
@@ -827,23 +971,22 @@ export class GameWorld {
   }
 
   public startMission(id: string): void {
-    const m = this.missions.startMissionById(id, this.vehicle.propsSmashed);
-    this.city.setCircuitMode(m.kind === 'circuit');
-    this.vehicle.reset(m.spawn.x, m.spawn.y, m.spawn.z, m.spawn.yawRad);
-    this.resetRivalsForMission();
-    this.chaseCam.snapToVehicle(this.camera, this.vehicle);
+    this.applyMissionStart(this.missions.startMissionById(id, this.vehicle.propsSmashed));
   }
 
   public restartMission(): void {
-    const m = this.missions.restartCurrentMission(this.vehicle.propsSmashed);
-    this.city.setCircuitMode(m.kind === 'circuit');
-    this.vehicle.reset(m.spawn.x, m.spawn.y, m.spawn.z, m.spawn.yawRad);
-    this.resetRivalsForMission();
-    this.chaseCam.snapToVehicle(this.camera, this.vehicle);
+    this.applyMissionStart(this.missions.restartCurrentMission(this.vehicle.propsSmashed));
   }
 
   public cycleMission(): void {
-    const m = this.missions.cycleMission(this.vehicle.propsSmashed);
+    this.applyMissionStart(this.missions.cycleMission(this.vehicle.propsSmashed));
+  }
+
+  private applyMissionStart(m: MissionDefinition): void {
+    // Rampage needs a fresh set of props: already-smashed props never count twice.
+    if (m.kind === 'rampage') {
+      this.resetArenaProps();
+    }
     this.city.setCircuitMode(m.kind === 'circuit');
     this.vehicle.reset(m.spawn.x, m.spawn.y, m.spawn.z, m.spawn.yawRad);
     this.resetRivalsForMission();
@@ -853,6 +996,7 @@ export class GameWorld {
   public resetArenaProps(): void {
     this.city.resetProps();
     this.vehicle.propsSmashed = 0;
+    this.missions.rebaseSmashCount(0);
   }
 
   public cycleCamera(): void {
@@ -1017,12 +1161,12 @@ export class GameWorld {
     );
   };
 
-  private readonly render = (alpha: number, fps: number): void => {
+  private readonly render = (alpha: number, fps: number, frameDt: number): void => {
     this.lastFps = fps;
-    this.ecs.stepRender(alpha, 1 / 60, this.elapsedTime);
+    this.ecs.stepRender(alpha, frameDt, this.elapsedTime);
 
-    this.hudEmitAccum++;
-    if (this.hudEmitAccum >= 3) {
+    this.hudEmitAccum += frameDt;
+    if (this.hudEmitAccum >= 1 / GameWorld.TELEMETRY_HZ) {
       this.hudEmitAccum = 0;
       this.emitTelemetry();
     }
@@ -1083,7 +1227,7 @@ export class GameWorld {
 
     const spec = getVehicleArchetype(this.activeVehicleId);
 
-    this.onTelemetry({
+    this.events.emit('TELEMETRY', {
       speedKmh,
       speedMph,
       rpmNorm: this.lastRpmNorm,
