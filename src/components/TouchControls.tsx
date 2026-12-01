@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronDown, ChevronUp, Disc } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronDown, ChevronUp, Disc, Megaphone } from 'lucide-react';
 import { GameAction, TouchInputAdapter } from '../engine/input';
 import { TransmissionMode } from '../engine/physics';
 
@@ -78,6 +78,18 @@ export function TouchControls({ touchAdapter, transmissionMode }: TouchControlsP
         )}
 
         <div className="flex items-end gap-2">
+          <button
+            type="button"
+            aria-label="Horn"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              touchAdapter.triggerPress('horn');
+            }}
+            className="w-11 h-11 flex flex-col items-center justify-center bg-slate-950/70 active:bg-amber-500 active:text-slate-950 text-amber-300 border border-white/20 backdrop-blur-sm text-[10px] font-semibold touch-none"
+          >
+            <Megaphone className="w-4 h-4" />
+            <span>HORN</span>
+          </button>
           <button
             type="button"
             aria-label="Handbrake Drift"

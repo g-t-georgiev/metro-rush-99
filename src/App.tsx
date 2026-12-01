@@ -9,6 +9,7 @@ import { MinimapPanel } from './ui/hud/MinimapPanel';
 import { MissionBanner } from './ui/hud/MissionBanner';
 import { StatusLine } from './ui/hud/StatusLine';
 import { RearViewMirrorFrame } from './ui/hud/RearViewMirrorFrame';
+import { SplashNotice } from './ui/hud/SplashNotice';
 import { useTelemetry } from './ui/useTelemetry';
 
 function detectTouchDevice(): boolean {
@@ -49,6 +50,7 @@ export default function App() {
       {/* Full-Viewport WebGL2 Midtown City Canvas */}
       <canvas ref={canvasRef} className={`w-full h-full block touch-none ${retroMode ? 'pixelated-canvas' : ''}`} />
       <RearViewMirrorFrame />
+      <SplashNotice />
 
       {/* WebGL2 Fallback / Context Loss Overlay */}
       {(webglError || contextLost) && (

@@ -64,6 +64,9 @@ import { EntityFactory, PEDESTRIAN_SHIRTS } from './prefabs';
 import { ChaseCameraController } from './chaseCamera';
 import { BACKEND_ENABLED } from '../config/runtime';
 import { CityMapLayout, CityWorld, createMidtownCity } from './cityBuilder';
+import { HonkEvent } from '../ecs/events';
+import { honkPan, honkVolume } from './honkRules';
+import { riverRespawn, SINK_DEPTH_M, SINK_SECONDS } from './river';
 import {
   DifficultyTier,
   MissionDefinition,
@@ -77,6 +80,7 @@ import {
   VehicleArchetypeId,
 } from './vehicles';
 
+const SPLASH_TINT: [number, number, number, number] = [0.78, 0.9, 1.0, 0.85];
 export type { MinimapAgentMarker, MinimapPeerPose, TelemetrySnapshot } from './telemetry';
 
 /**
@@ -353,6 +357,7 @@ export class GameWorld {
           onToggleFog: () => this.toggleFog(),
           onNextMission: () => this.cycleMission(),
           onShiftUp: () => this.shiftUp(),
+          onHorn: () => this.audio.playHorn(0.9, 1.12, 0),
           onShiftDown: () => this.shiftDown(),
           onToggleTransmission: () => this.toggleTransmission(),
           onToggleWideFov: () => this.toggleWideFov(),
@@ -627,8 +632,72 @@ export class GameWorld {
     this.camera.aspect = width / Math.max(height, 1);
   }
 
+  /** Horns honked this step, nearest two only, panned and faded by where they are. */
+  private playHorns(): void {
+    const honks = this.ecs.events.read(HonkEvent);
+    if (honks.length === 0) return;
+    const v = this.vehicle;
+    quat.getForward(this.hornForward, v.rotation);
+    let played = 0;
+    for (const h of [...honks].sort((a, b) => this.distanceTo(a) - this.distanceTo(b))) {
+      const volume = honkVolume(this.distanceTo(h));
+      if (volume <= 0 || played === 2) break;
+      const pan = honkPan(v.position.x, v.position.z, this.hornForward.x, this.hornForward.z, h.x, h.z);
+      this.audio.playHorn(volume, h.pitch, pan);
+      played++;
+    }
+  }
+
+  private distanceTo(h: HonkEvent): number {
+    return Math.hypot(h.x - this.vehicle.position.x, h.z - this.vehicle.position.z);
+  }
+
+  private readonly hornForward = vec3.create();
+
+  /** Seconds left of sinking after going into the river; 0 when on land. */
+  private sinkTimer = 0;
+  private readonly sinkAt = vec3.create();
+
+  private splashIntoRiver(): void {
+    const v = this.vehicle;
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2;
+      const { x, z } = v.position;
+      this.particles.spawn(x, 0.3, z, Math.cos(a) * 4, 6 + (i % 4), Math.sin(a) * 4, 0.5, 0.5, 0.5, SPLASH_TINT, 0.9, -14);
+    }
+    this.audio.playImpact(0.6);
+    vec3.copy(this.sinkAt, v.position);
+    this.sinkTimer = SINK_SECONDS;
+    this.holdSinking(0);
+  }
+
+  /** Dead in the water: no speed, slowly going under, whatever physics wanted this step. */
+  private holdSinking(dt: number): void {
+    const v = this.vehicle;
+    this.sinkTimer = Math.max(0, this.sinkTimer - dt);
+    const progress = 1 - this.sinkTimer / SINK_SECONDS;
+    vec3.set(v.position, this.sinkAt.x, this.sinkAt.y - progress * SINK_DEPTH_M, this.sinkAt.z);
+    vec3.set(v.velocity, 0, 0, 0);
+    vec3.set(v.angularVelocity, 0, 0, 0);
+    v.forwardSpeedMs = 0;
+    if (this.sinkTimer === 0) this.backToBank();
+  }
+
+  /** Put the car back on the nearest bank road. Damage stays: the river is no repair shop. */
+  private backToBank(): void {
+    const v = this.vehicle;
+    const pose = riverRespawn(this.city.river, this.sinkAt.x, this.sinkAt.z);
+    const health = v.health;
+    const deform: typeof v.deformLevels = [...v.deformLevels];
+    v.reset(pose.x, 0.85, pose.z, pose.yawRad);
+    v.health = health;
+    v.deformLevels = deform;
+    this.chaseCam.snapToVehicle(this.camera, v);
+  }
+
   public resetVehicle(): void {
     const m = this.missions.getCurrentMission();
+    this.sinkTimer = 0;
     this.vehicle.reset(m.spawn.x, m.spawn.y, m.spawn.z, m.spawn.yawRad);
     this.chaseCam.snapToVehicle(this.camera, this.vehicle);
   }
@@ -651,6 +720,7 @@ export class GameWorld {
       this.resetArenaProps();
     }
     this.city.setCircuitMode(m.kind === 'circuit');
+    this.sinkTimer = 0;
     this.vehicle.reset(m.spawn.x, m.spawn.y, m.spawn.z, m.spawn.yawRad);
     this.resetRivalsForMission();
     this.chaseCam.snapToVehicle(this.camera, this.vehicle);
@@ -709,6 +779,15 @@ export class GameWorld {
     this.impactSoundCooldown = Math.max(0, this.impactSoundCooldown - dt);
 
     this.ecs.stepFixed(dt, this.elapsedTime);
+
+    this.playHorns();
+
+    // In the river (fell short of a drawbridge jump): splash, sink dead in the water, then back to the bank road.
+    if (this.sinkTimer > 0) {
+      this.holdSinking(dt);
+    } else if (this.vehicle.currentSurface === 'water' && this.vehicle.groundedCount > 0) {
+      this.splashIntoRiver();
+    }
 
     const speedMs = Math.abs(this.vehicle.forwardSpeedMs);
     const speedKmh = Math.round(speedMs * 3.6);
@@ -806,6 +885,7 @@ export class GameWorld {
         city: this.city,
         progression: this.progression,
         policeChasing: this.policeSystem.anyChasing,
+        sinking: this.sinkTimer > 0,
         topSpeedKmh: this.topSpeedKmh,
         fps: this.lastFps,
         drawCalls: this.renderer.lastDrawCalls,

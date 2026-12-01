@@ -177,6 +177,50 @@ export class AudioEngine {
     osc.stop(now + 0.19);
   }
 
+  /**
+   * A car horn: two detuned square tones a major third apart through a
+   * lowpass, held for about a third of a second. `volume` 0..1, `pitch` 1 for
+   * a car (lower for a bus), `pan` -1 left .. 1 right.
+   */
+  public playHorn(volume: number, pitch = 1, pan = 0): void {
+    if (!this.initialized || !this.ctx || !this.masterGain || this.muted || volume <= 0.01) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const hold = 0.32;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 2200 * pitch;
+    filter.Q.value = 1.1;
+
+    const gain = ctx.createGain();
+    const peak = clamp(volume, 0, 1) * 0.07;
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(peak, now + 0.015);
+    gain.gain.setValueAtTime(peak, now + hold);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + hold + 0.07);
+
+    filter.connect(gain);
+    let out: AudioNode = gain;
+    if (typeof ctx.createStereoPanner === 'function') {
+      const panner = ctx.createStereoPanner();
+      panner.pan.value = clamp(pan, -1, 1);
+      gain.connect(panner);
+      out = panner;
+    }
+    out.connect(this.masterGain);
+
+    for (const hz of [392, 494]) {
+      const osc = ctx.createOscillator();
+      osc.type = 'square';
+      osc.frequency.value = hz * pitch;
+      osc.detune.value = (Math.random() - 0.5) * 14;
+      osc.connect(filter);
+      osc.start(now);
+      osc.stop(now + hold + 0.08);
+    }
+  }
+
   public playCheckpoint(isFinish = false): void {
     if (!this.initialized || !this.ctx || !this.masterGain || this.muted) return;
     const ctx = this.ctx;

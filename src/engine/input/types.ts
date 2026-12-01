@@ -4,6 +4,7 @@ export type GameAction =
   | 'steerLeft'
   | 'steerRight'
   | 'handbrake'
+  | 'horn'
   | 'shiftUp'
   | 'shiftDown'
   | 'toggleTransmission'
@@ -23,6 +24,7 @@ export const GAME_ACTION_LABELS: Record<GameAction, string> = {
   steerLeft: 'Steer Left',
   steerRight: 'Steer Right',
   handbrake: 'Handbrake / Drift',
+  horn: 'Horn',
   shiftUp: 'Manual Shift Up',
   shiftDown: 'Manual Shift Down',
   toggleTransmission: 'Auto / Manual Gearbox',
@@ -45,6 +47,7 @@ export const DEFAULT_KEY_BINDINGS: KeyBindingMap = {
   steerLeft: ['KeyA', 'ArrowLeft'],
   steerRight: ['KeyD', 'ArrowRight'],
   handbrake: ['Space'],
+  horn: ['KeyB'],
   shiftUp: ['KeyE'],
   shiftDown: ['KeyQ'],
   toggleTransmission: ['KeyG'],

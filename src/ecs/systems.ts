@@ -37,6 +37,7 @@ export class InputSystem extends System {
     onToggleWideFov: () => void;
     onToggleMinimap: () => void;
     onToggleHeadlights: () => void;
+    onHorn: () => void;
   };
 
   constructor(
@@ -54,6 +55,7 @@ export class InputSystem extends System {
       onToggleWideFov: () => void;
       onToggleMinimap: () => void;
       onToggleHeadlights: () => void;
+      onHorn: () => void;
     },
   ) {
     super();
@@ -75,6 +77,7 @@ export class InputSystem extends System {
     if (this.controller.wasPressed('toggleWideFov')) this.actions.onToggleWideFov();
     if (this.controller.wasPressed('toggleMinimap')) this.actions.onToggleMinimap();
     if (this.controller.wasPressed('toggleHeadlights')) this.actions.onToggleHeadlights();
+    if (this.controller.wasPressed('horn')) this.actions.onHorn();
 
     const drive = this.controller.getDriveInputs();
     const entities = world.query(VehicleInputComponent);

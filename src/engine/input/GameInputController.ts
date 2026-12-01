@@ -22,6 +22,7 @@ function createEmptyBuffer(): InputFrameBuffer {
       steerLeft: 0,
       steerRight: 0,
       handbrake: 0,
+      horn: 0,
       shiftUp: 0,
       shiftDown: 0,
       toggleTransmission: 0,

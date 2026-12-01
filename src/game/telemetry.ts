@@ -14,6 +14,7 @@ import type { RaycastVehicle, SurfaceType, TransmissionMode } from '../engine/ph
 import type { TimeOfDay } from '../engine/renderer';
 import type { CameraMode } from './chaseCamera';
 import type { DifficultyTier, MissionHudState, MissionManager } from './missions';
+import { SPLASH_MESSAGE } from './river';
 import type { WorldSettings } from './services/SettingsService';
 import type { DrivetrainType, VehicleArchetypeId, VehicleArchetypeSpec } from './vehicles';
 
@@ -72,6 +73,8 @@ export interface TelemetrySnapshot {
   drawCalls: number;
   ecsEntityCount: number;
   drawbridgeOpenRatio: number;
+  /** Shown big on screen while the car is sinking in the river; null otherwise. */
+  splashMessage: string | null;
   playerX: number;
   playerZ: number;
   playerHeadingRad: number;
@@ -185,6 +188,8 @@ export interface TelemetrySources {
   };
   progression: { missionWins: number; unlockAll: boolean };
   policeChasing: boolean;
+  /** The car went into the river and is sinking before it is put back on the bank. */
+  sinking?: boolean;
   topSpeedKmh: number;
   fps: number;
   drawCalls: number;
@@ -234,6 +239,7 @@ export function buildTelemetry(src: TelemetrySources): TelemetrySnapshot {
     drawCalls: src.drawCalls,
     ecsEntityCount: src.ecs.getEntityCount(),
     drawbridgeOpenRatio: src.city.drawbridgeOpenRatio,
+    splashMessage: src.sinking ? SPLASH_MESSAGE : null,
     playerX: vehicle.position.x,
     playerZ: vehicle.position.z,
     playerHeadingRad: Math.atan2(tmpForward.x, -tmpForward.z),
