@@ -1,0 +1,17 @@
+{
+  "$schema": "../../../schema/vehicle.schema.json",
+  "format": "metro-rush/vehicle",
+  "version": 1,
+  "id": "traffic_buggy_teal",
+  "extends": "buggy98",
+  "name": "Teal Buggy",
+  "roles": [
+    "traffic"
+  ],
+  "ai": {
+    "cruiseSpeedMs": 15
+  },
+  "visual": {
+    "primary": "#4d8c1d"
+  }
+}

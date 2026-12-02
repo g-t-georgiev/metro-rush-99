@@ -76,7 +76,7 @@ function level(overrides: Record<string, unknown> = {}) {
     ],
     population: {
       traffic: { count: 6, pool: [{ prefab: 'buggy98', weight: 2 }, { prefab: 'metro_bus' }] },
-      pedestrians: { density: 0.5, pool: [{ prefab: 'commuter' }] },
+      pedestrians: { count: 4, pool: [{ prefab: 'commuter' }] },
     },
     missions: [
       {

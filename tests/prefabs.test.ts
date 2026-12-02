@@ -13,32 +13,30 @@ import {
 } from '../src/ecs/components';
 import type { GPUMesh } from '../src/engine/renderer';
 import { buildRoadNodes, CityRoadGraph, MIDTOWN_AVENUES_X, MIDTOWN_STREETS_Z } from '../src/game/cityBuilder';
-import {
-  CROSSWALK_PEDESTRIAN_COUNT,
-  EntityFactory,
-  PEDESTRIAN_COUNT,
-  PEDESTRIAN_SHIRTS,
-  POLICE_PREFAB,
-  RIVAL_PREFABS,
-  TRAFFIC_COUNT,
-  TRAFFIC_POOL,
-} from '../src/game/prefabs';
+import { GAME_CONTENT } from '../src/game/content/catalog';
+import { loadDefaultPopulation, populationShirts, populationVehicles } from '../src/game/content/population';
+import { EntityFactory } from '../src/game/prefabs';
 import { isSignalized } from '../src/game/trafficRules';
 import type { VehicleArchetypeId } from '../src/game/vehicles';
 
 const fakeMesh = (): GPUMesh => ({}) as GPUMesh;
 
+const population = loadDefaultPopulation(GAME_CONTENT);
+const TRAFFIC_COUNT = population.traffic.length;
+const POLICE_COUNT = population.police.length;
+const RIVAL_COUNT = population.rivals.length;
+const WALKER_COUNT = population.walkers.length;
+
 function makeFactory(ecs: ECSWorld): EntityFactory {
   const vehicleMeshes = new Map<VehicleArchetypeId, GPUMesh>();
-  for (const p of TRAFFIC_POOL) vehicleMeshes.set(p.archetype, fakeMesh());
-  for (const r of RIVAL_PREFABS) vehicleMeshes.set(r.archetype, fakeMesh());
-  vehicleMeshes.set(POLICE_PREFAB.archetype, fakeMesh());
-  return new EntityFactory(ecs, {
-    vehicleMeshes,
-    shadowMesh: fakeMesh(),
-    pedestrianMeshes: PEDESTRIAN_SHIRTS.map(fakeMesh),
-    whiteTexture: {} as WebGLTexture,
-  });
+  for (const spec of populationVehicles(population)) vehicleMeshes.set(spec.id, fakeMesh());
+  const pedestrianMeshes = new Map<string, GPUMesh>();
+  for (const shirt of populationShirts(population)) pedestrianMeshes.set(shirt, fakeMesh());
+  return new EntityFactory(
+    ecs,
+    { vehicleMeshes, shadowMesh: fakeMesh(), pedestrianMeshes, whiteTexture: {} as WebGLTexture },
+    population,
+  );
 }
 
 const graph: CityRoadGraph = {
@@ -55,21 +53,21 @@ describe('EntityFactory', () => {
       TRAFFIC_COUNT,
     );
     expect(ecs.query(PoliceBrainComponent, RouteFollowerComponent, KinematicBodyComponent, ActiveComponent)).toHaveLength(
-      POLICE_PREFAB.count,
+      POLICE_COUNT,
     );
-    expect(ecs.query(RivalBrainComponent, KinematicBodyComponent, ActiveComponent)).toHaveLength(RIVAL_PREFABS.length);
-    expect(ecs.query(PedestrianBrainComponent, RenderableComponent)).toHaveLength(PEDESTRIAN_COUNT);
+    expect(ecs.query(RivalBrainComponent, KinematicBodyComponent, ActiveComponent)).toHaveLength(RIVAL_COUNT);
+    expect(ecs.query(PedestrianBrainComponent, RenderableComponent)).toHaveLength(WALKER_COUNT);
 
     // Vehicles cast shadows, pedestrians don't.
     const casters = ecs.query(ShadowCasterComponent);
-    expect(casters).toHaveLength(TRAFFIC_COUNT + POLICE_PREFAB.count + RIVAL_PREFABS.length);
+    expect(casters).toHaveLength(TRAFFIC_COUNT + POLICE_COUNT + RIVAL_COUNT);
   });
 
   test('crosswalk pedestrians stand on the curbs of signalised junctions', () => {
     const nodes = buildRoadNodes(MIDTOWN_AVENUES_X, MIDTOWN_STREETS_Z);
     const ecs = new ECSWorld();
     const ids = makeFactory(ecs).spawnCrosswalkPedestrians({ nodes, loopWaypoints: [] });
-    expect(ids).toHaveLength(CROSSWALK_PEDESTRIAN_COUNT);
+    expect(ids).toHaveLength(population.crossers.length);
     for (const id of ids) {
       const ped = ecs.requireComponent(id, PedestrianBrainComponent);
       expect(ped.crossing).not.toBeNull();
@@ -90,20 +88,21 @@ describe('EntityFactory', () => {
     }
   });
 
-  test('buses get the long shadow from their prefab', () => {
+  test('buses get a long shadow from their dimensions, and honk low', () => {
     const ecs = new ECSWorld();
     makeFactory(ecs).spawnTraffic(graph);
     const bus = ecs
       .query(TrafficBrainComponent)
-      .find((id) => ecs.requireComponent(id, TrafficBrainComponent).archetypeId === 'metro_bus');
+      .find((id) => ecs.requireComponent(id, TrafficBrainComponent).archetypeId === 'traffic_bus_green');
     expect(bus).toBeDefined();
     expect(ecs.requireComponent(bus!, ShadowCasterComponent).scaleZ).toBe(9.4);
+    expect(ecs.requireComponent(bus!, TrafficBrainComponent).hornPitch).toBe(0.72);
   });
 
   test('an empty road graph spawns no route followers', () => {
     const ecs = new ECSWorld();
     makeFactory(ecs).spawnAll({ nodes: [], loopWaypoints: [] } as unknown as CityRoadGraph);
     expect(ecs.query(RouteFollowerComponent)).toHaveLength(0);
-    expect(ecs.query(RivalBrainComponent)).toHaveLength(RIVAL_PREFABS.length);
+    expect(ecs.query(RivalBrainComponent)).toHaveLength(RIVAL_COUNT);
   });
 });

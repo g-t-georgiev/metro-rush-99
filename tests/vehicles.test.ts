@@ -63,7 +63,7 @@ describe('the full roster', () => {
 
 describe('vehicle catalog', () => {
   test('the roster is built from content/catalog/vehicles in garage order', () => {
-    const prefabs = GAME_CONTENT.all(ContentFormat.Vehicle);
+    const prefabs = GAME_CONTENT.all(ContentFormat.Vehicle).filter((p) => p.roles.includes('player'));
     expect(prefabs).toHaveLength(VEHICLE_ROSTER.length);
     const orders = VEHICLE_ROSTER.map((v) => prefabs.find((p) => p.id === v.id)!.order);
     expect(orders).toEqual([...orders].sort((a, b) => a - b));

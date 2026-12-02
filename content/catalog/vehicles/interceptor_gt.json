@@ -4,8 +4,12 @@
   "version": 1,
   "id": "interceptor_gt",
   "name": "Interceptor GT",
-  "tagline": "AWD city patrol cruiser. High grip — traffic & cruisers give way.",
+  "tagline": "AWD city patrol cruiser. High grip \u2014 traffic & cruisers give way.",
   "order": 70,
+  "roles": [
+    "player",
+    "police"
+  ],
   "physics": {
     "drivetrain": "AWD",
     "mass": 1680,

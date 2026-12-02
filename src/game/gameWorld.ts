@@ -60,7 +60,9 @@ import { RealtimeClient } from '../network/RealtimeClient';
 import { ProgressionService } from './services/ProgressionService';
 import { SettingsService, WorldSettings } from './services/SettingsService';
 import { buildTelemetry, computeGearAndRpm, GearReadout } from './telemetry';
-import { createAgentVehicleMesh, EntityFactory, PEDESTRIAN_SHIRTS } from './prefabs';
+import { createAgentVehicleMesh, EntityFactory } from './prefabs';
+import { GAME_CONTENT } from './content/catalog';
+import { loadDefaultPopulation, populationShirts, populationVehicles } from './content/population';
 import { ChaseCameraController } from './chaseCamera';
 import { BACKEND_ENABLED } from '../config/runtime';
 import { CityMapLayout, CityWorld, createMidtownCity } from './cityBuilder';
@@ -76,6 +78,7 @@ import {
 import {
   getVehicleArchetype,
   isKnownVehicleId,
+  hexToRgb,
   VEHICLE_ROSTER,
   VehicleArchetypeId,
 } from './vehicles';
@@ -333,16 +336,20 @@ export class GameWorld {
       .addComponent(playerEntity, CameraRigComponent, new CameraRigComponent(this.chaseCam));
 
     // Spawn AI Traffic, Police, Rivals, Pedestrians
+    const population = loadDefaultPopulation(GAME_CONTENT);
     const vehicleMeshes = new Map<VehicleArchetypeId, GPUMesh>();
-    for (const spec of VEHICLE_ROSTER) {
+    for (const spec of populationVehicles(population)) {
       vehicleMeshes.set(spec.id, this.renderer.uploadMesh(createAgentVehicleMesh(spec)));
     }
-    new EntityFactory(this.ecs, {
-      vehicleMeshes,
-      shadowMesh: this.shadowMesh,
-      pedestrianMeshes: PEDESTRIAN_SHIRTS.map((c) => this.renderer.uploadMesh(createPedestrianMesh(c))),
-      whiteTexture: this.textures.white,
-    }).spawnAll(this.city.roadGraph);
+    const pedestrianMeshes = new Map<string, GPUMesh>();
+    for (const shirt of populationShirts(population)) {
+      pedestrianMeshes.set(shirt, this.renderer.uploadMesh(createPedestrianMesh(hexToRgb(shirt))));
+    }
+    new EntityFactory(
+      this.ecs,
+      { vehicleMeshes, shadowMesh: this.shadowMesh, pedestrianMeshes, whiteTexture: this.textures.white },
+      population,
+    ).spawnAll(this.city.roadGraph);
 
     // Register ECS Fixed & Render Systems
     this.trafficSystem = new TrafficAISystem();

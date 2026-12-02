@@ -335,6 +335,7 @@
             "properties": {
               "name": {
                 "type": "string",
+                "minLength": 1,
                 "maxLength": 30
               },
               "prefab": {
@@ -342,14 +343,16 @@
                 "maxLength": 64,
                 "pattern": "^[a-z0-9][a-z0-9_.-]*$"
               },
-              "tint": {
-                "type": "string",
-                "pattern": "^#[0-9a-fA-F]{6}$"
+              "speedMs": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "top racing speed, m/s"
               }
             },
             "required": [
               "name",
-              "prefab"
+              "prefab",
+              "speedMs"
             ],
             "additionalProperties": false
           }
@@ -357,10 +360,16 @@
         "pedestrians": {
           "type": "object",
           "properties": {
-            "density": {
-              "type": "number",
+            "count": {
+              "type": "integer",
               "minimum": 0,
-              "maximum": 1
+              "maximum": 9007199254740991
+            },
+            "crossers": {
+              "default": 0,
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
             },
             "pool": {
               "minItems": 1,
@@ -384,10 +393,34 @@
                 ],
                 "additionalProperties": false
               }
+            },
+            "paths": {
+              "default": [],
+              "type": "array",
+              "items": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 4,
+                "maxItems": 4
+              }
             }
           },
           "required": [
-            "density",
+            "count",
             "pool"
           ],
           "additionalProperties": false

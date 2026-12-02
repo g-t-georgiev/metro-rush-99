@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ContentFormat, DIFFICULTY_TIERS, MISSION_KINDS, ZONE_KINDS } from '../kinds';
-import { Finite, header, HexColor, Id, NonNegative, Positive, Unit, Vec3 } from './common';
+import { Finite, header, Id, NonNegative, Positive, Vec3 } from './common';
 import { STRUCTURE_KINDS } from './structure';
 
 /** A structure prefab placed in the level. */
@@ -69,10 +69,25 @@ export const Level = z.strictObject({
   entities: z.array(LevelEntity).default([]),
   population: z
     .strictObject({
+      /** Traffic cars, picked from the weighted pool with the level's seeded RNG. Prefabs need the `traffic` role. */
       traffic: z.strictObject({ count: NonNegative.int(), pool: z.array(Weighted).min(1) }).optional(),
+      /** Patrol cars. The prefab needs the `police` role. */
       police: z.strictObject({ count: NonNegative.int(), prefab: Id }).optional(),
-      rivals: z.array(z.strictObject({ name: z.string().max(30), prefab: Id, tint: HexColor.optional() })).optional(),
-      pedestrians: z.strictObject({ density: Unit, pool: z.array(Weighted).min(1) }).optional(),
+      /** Race opponents, in grid order. Prefabs need the `rival` role. */
+      rivals: z
+        .array(z.strictObject({ name: z.string().min(1).max(30), prefab: Id, speedMs: Positive.describe('top racing speed, m/s') }))
+        .optional(),
+      pedestrians: z
+        .strictObject({
+          /** Walkers pacing the paths below, spread over them in turn. */
+          count: NonNegative.int(),
+          /** Extra walkers crossing at signalised crosswalks. */
+          crossers: NonNegative.int().default(0),
+          pool: z.array(Weighted).min(1),
+          /** Sidewalk segments walkers pace back and forth on: `[ax, az, bx, bz]`. */
+          paths: z.array(z.tuple([Finite, Finite, Finite, Finite])).default([]),
+        })
+        .optional(),
     })
     .default({}),
   missions: z.array(Mission).default([]),

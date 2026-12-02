@@ -1,4 +1,4 @@
-import { BodyStyle, ContentFormat, VehiclePrefab } from '@metro/content';
+import { BodyStyle, ContentFormat, VehiclePrefab, VehicleRole } from '@metro/content';
 import { GAME_CONTENT } from './content/catalog';
 
 /** A vehicle catalog id, e.g. `kestrel_gt`; valid ids come from `content/catalog/vehicles/`. */
@@ -15,6 +15,10 @@ export interface VehicleArchetypeSpec {
   name: string;
   tagline: string;
   bodyStyle: BodyStyle;
+  /** Who may drive it: the garage lists `player` cars; the level population picks AI cars by role. */
+  roles: readonly VehicleRole[];
+  /** Cruising speed on an open road, m/s, for AI drivers. */
+  cruiseSpeedMs?: number;
   drivetrain: DrivetrainType;
   mass: number;
   durability: number;
@@ -55,6 +59,8 @@ export function vehicleSpecFromPrefab(prefab: VehiclePrefab): VehicleArchetypeSp
     name: prefab.name,
     tagline: prefab.tagline ?? '',
     bodyStyle: visual.bodyStyle,
+    roles: prefab.roles,
+    cruiseSpeedMs: prefab.ai?.cruiseSpeedMs,
     ...physics,
     policeImmune: physics.policeImmune ?? false,
     unlockWinsRequired: prefab.unlock?.winsRequired ?? 0,
@@ -74,7 +80,16 @@ export function buildVehicleRoster(prefabs: readonly VehiclePrefab[]): VehicleAr
     .map(vehicleSpecFromPrefab);
 }
 
-export const VEHICLE_ROSTER: readonly VehicleArchetypeSpec[] = buildVehicleRoster(GAME_CONTENT.all(ContentFormat.Vehicle));
+/** Every vehicle in the catalog: player cars plus the traffic, police and rival variants. */
+export const VEHICLE_CATALOG: readonly VehicleArchetypeSpec[] = buildVehicleRoster(GAME_CONTENT.all(ContentFormat.Vehicle));
+
+/** The cars a player can pick in the garage, in garage order. */
+export const VEHICLE_ROSTER: readonly VehicleArchetypeSpec[] = VEHICLE_CATALOG.filter((v) => v.roles.includes('player'));
+
+/** Any catalog vehicle by id, AI-only variants included; undefined when unknown. */
+export function findVehicleSpec(id: string): VehicleArchetypeSpec | undefined {
+  return VEHICLE_CATALOG.find((v) => v.id === id);
+}
 
 /** The car the game falls back to for an unknown id. */
 export const DEFAULT_VEHICLE_ID: VehicleArchetypeId = 'kestrel_gt';

@@ -1,5 +1,5 @@
-import { ContentFormat } from './kinds';
-import { ContentOf, parseContent } from './validate';
+import { ContentFormat, VehicleRole } from './kinds';
+import { ContentOf, formatPath, parseContent } from './validate';
 
 /** One content file as loaded from disk or a bundle, before validation. */
 export interface ContentFile {
@@ -30,14 +30,21 @@ export function mergeContent(parent: Raw, child: Raw): Raw {
 /** Validated content grouped by format, each keyed by id. */
 export class ContentCatalog {
   private readonly byFormat = new Map<ContentFormat, Map<string, unknown>>();
+  private readonly sources = new Map<string, string>();
 
-  public add<F extends ContentFormat>(format: F, id: string, value: ContentOf<F>): void {
+  public add<F extends ContentFormat>(format: F, id: string, value: ContentOf<F>, source = `${format}#${id}`): void {
     let table = this.byFormat.get(format);
     if (!table) {
       table = new Map();
       this.byFormat.set(format, table);
     }
     table.set(id, value);
+    this.sources.set(`${format}#${id}`, source);
+  }
+
+  /** The file an entry came from, for error messages. */
+  public sourceOf(format: ContentFormat, id: string): string {
+    return this.sources.get(`${format}#${id}`) ?? `${format}#${id}`;
   }
 
   public get<F extends ContentFormat>(format: F, id: string): ContentOf<F> | undefined {
@@ -122,7 +129,36 @@ export function buildCatalog(files: readonly ContentFile[]): CatalogResult {
       continue;
     }
     const value = result.value;
-    catalog.add(value.format, value.id, value as never);
+    catalog.add(value.format, value.id, value as never, entry.source);
   }
+  errors.push(...checkCatalogReferences(catalog));
   return { catalog, errors };
+}
+
+/**
+ * Checks references between files: every prefab a level's population names
+ * exists, with the right format and, for cars, the role it is used in.
+ */
+export function checkCatalogReferences(catalog: ContentCatalog): string[] {
+  const errors: string[] = [];
+  for (const level of catalog.all(ContentFormat.Level)) {
+    const source = catalog.sourceOf(ContentFormat.Level, level.id);
+    const vehicle = (path: (string | number)[], id: string, role: VehicleRole) => {
+      const car = catalog.get(ContentFormat.Vehicle, id);
+      if (!car) errors.push(`${source}: ${formatPath(path)}: no vehicle "${id}"`);
+      else if (!car.roles.includes(role)) {
+        errors.push(`${source}: ${formatPath(path)}: vehicle "${id}" lacks the "${role}" role (has ${car.roles.join(', ')})`);
+      }
+    };
+    const pop = level.population;
+    pop.traffic?.pool.forEach((e, i) => vehicle(['population', 'traffic', 'pool', i, 'prefab'], e.prefab, 'traffic'));
+    if (pop.police) vehicle(['population', 'police', 'prefab'], pop.police.prefab, 'police');
+    pop.rivals?.forEach((r, i) => vehicle(['population', 'rivals', i, 'prefab'], r.prefab, 'rival'));
+    pop.pedestrians?.pool.forEach((e, i) => {
+      if (!catalog.get(ContentFormat.Pedestrian, e.prefab)) {
+        errors.push(`${source}: ${formatPath(['population', 'pedestrians', 'pool', i, 'prefab'])}: no pedestrian "${e.prefab}"`);
+      }
+    });
+  }
+  return errors;
 }
