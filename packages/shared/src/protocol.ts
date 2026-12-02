@@ -1,3 +1,5 @@
+import type { RaceStateDTO } from './race';
+
 export type TransportKind = 'webrtc' | 'websocket';
 
 export interface Vec3DTO {
@@ -105,6 +107,18 @@ export type WsClientMessage =
   | {
       type: 'ping';
       sentAt: number;
+    }
+  | {
+      /** Pick the race for the next start (lobby only). */
+      type: 'race:select';
+      levelId: string;
+      missionId: string;
+    }
+  | {
+      /** Ready or not for the selected race. A client on another level cannot be ready. */
+      type: 'race:ready';
+      ready: boolean;
+      levelId: string;
     };
 
 export type WsServerMessage =
@@ -117,6 +131,11 @@ export type WsServerMessage =
       serverTime: number;
       /** Present when the server simulates a poor network. */
       netConditions?: NetConditions;
+    }
+  | {
+      type: 'race:state';
+      roomId: string;
+      race: RaceStateDTO;
     }
   | {
       type: 'room:peer_joined';

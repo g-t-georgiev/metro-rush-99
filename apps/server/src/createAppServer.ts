@@ -35,7 +35,13 @@ export async function startAppServer(port?: number, options: AppServerOptions = 
 
   // Create HTTP server so WebSocket upgrade shares the listening port
   const server = http.createServer(app);
-  const hub = new RealtimeHub(server, options.realtime);
+  const hub = new RealtimeHub(server, {
+    ...options.realtime,
+    onRaceFinished: (record) => {
+      void storage.saveRaceRecord(record).catch((err) => console.error('Could not save race result:', err));
+      options.realtime?.onRaceFinished?.(record);
+    },
+  });
 
   app.get('/api/health', (_req, res) => {
     res.json({
@@ -48,6 +54,14 @@ export async function startAppServer(port?: number, options: AppServerOptions = 
 
   app.get('/api/rooms', (_req, res) => {
     res.json({ rooms: hub.getRoomSummaries() });
+  });
+
+  app.get('/api/races', async (_req, res) => {
+    try {
+      res.json({ races: await storage.listRaces(20) });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Could not list races' });
+    }
   });
 
   app.use('/api/storage', createStorageRouter(storage));

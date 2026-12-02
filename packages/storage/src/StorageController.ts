@@ -1,4 +1,4 @@
-import { PlayerProfileDTO, RunRecordDTO } from '@metro/shared';
+import { PlayerProfileDTO, RaceRecordDTO, RunRecordDTO } from '@metro/shared';
 import {
   IDatabaseAdapter,
   STORAGE_STORES,
@@ -28,6 +28,7 @@ export class StorageController {
     runs: 0,
     peers: 0,
     replays: 0,
+    races: 0,
   };
 
   public registerAdapter(adapter: IDatabaseAdapter): this {
@@ -127,6 +128,7 @@ export class StorageController {
       runs: 0,
       peers: 0,
       replays: 0,
+      races: 0,
     };
     for (const store of STORAGE_STORES) {
       counts[store] = await adapter.count(store);
@@ -191,6 +193,17 @@ export class StorageController {
 
   public async saveRunRecord(run: RunRecordDTO): Promise<RunRecordDTO> {
     return this.putRaw('runs', { ...run, updatedAt: run.createdAt });
+  }
+
+  /** A race the server refereed (`RealtimeHub` → `onRaceFinished`). */
+  public async saveRaceRecord(race: RaceRecordDTO): Promise<RaceRecordDTO> {
+    return this.putRaw('races', { ...race, updatedAt: race.finishedAt });
+  }
+
+  /** Most recent races first. */
+  public async listRaces(limit = 20): Promise<RaceRecordDTO[]> {
+    const races = await this.listRaw<RaceRecordDTO>('races', 200);
+    return races.sort((a, b) => b.finishedAt - a.finishedAt).slice(0, limit);
   }
 
   public async listTopRuns(limit = 15): Promise<RunRecordDTO[]> {

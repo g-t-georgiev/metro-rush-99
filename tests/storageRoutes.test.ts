@@ -54,4 +54,15 @@ describe('storage routes (bug 6)', () => {
     for (let i = 0; i < 4; i++) statuses.push((await put(locked.url)).status);
     expect(statuses).toEqual([200, 200, 200, 429]);
   });
+
+  test('race results are written by the server only, never over HTTP', async () => {
+    const forged = { id: 'race_x', roomId: 'r', results: [{ name: 'me', place: 1 }] };
+    const res = await fetch(`${open.url}/races`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(forged),
+    });
+    expect(res.status).toBe(403);
+    expect((await fetch(`${open.url}/races`)).status).toBe(200);
+  });
 });

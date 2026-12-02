@@ -1,6 +1,7 @@
 import {
   NetConditions,
   PeerVehicleSnapshot,
+  RaceStateDTO,
   RoomPeerInfo,
   TransportKind,
   WebRTCDataPacket,
@@ -30,6 +31,10 @@ export interface NetworkStatusSnapshot {
   peers: PeerLinkStatus[];
   /** The network the server simulates, when it does (`bun run dev:mp`). */
   netConditions: NetConditions | null;
+  /** The room's race as the server last sent it; null until it has. */
+  race: RaceStateDTO | null;
+  /** `performance.now()` when `race` arrived, to count its timers down locally. */
+  raceReceivedAt: number;
 }
 
 export interface RealtimeClientOptions {
@@ -63,6 +68,8 @@ export class RealtimeClient {
   private color: [number, number, number] = [0.92, 0.22, 0.14];
   private localPeerId: string | null = null;
   private netConditions: NetConditions | null = null;
+  private race: RaceStateDTO | null = null;
+  private raceReceivedAt = 0;
   private readonly enabled: boolean;
   private readonly rtcEnabled: boolean;
 
@@ -112,6 +119,8 @@ export class RealtimeClient {
       callsign: this.callsign,
       peers,
       netConditions: this.netConditions,
+      race: this.race,
+      raceReceivedAt: this.raceReceivedAt,
     };
   }
 
@@ -205,6 +214,7 @@ export class RealtimeClient {
     ws.onclose = () => {
       this.wsState = 'disconnected';
       this.localPeerId = null;
+      this.race = null;
       this.clearPeers();
       if (this.pingTimer !== null) {
         window.clearInterval(this.pingTimer);
@@ -235,6 +245,7 @@ export class RealtimeClient {
         this.localPeerId = msg.peerId;
         this.roomId = msg.roomId;
         this.netConditions = msg.netConditions ?? null;
+        this.race = null;
         this.clearPeers();
 
         for (const peer of msg.peers) {
@@ -273,6 +284,13 @@ export class RealtimeClient {
             this.onPeerSnapshot?.(msg.snapshot);
           }
         }
+        return;
+      }
+
+      case 'race:state': {
+        this.race = msg.race;
+        this.raceReceivedAt = performance.now();
+        this.emitStatus();
         return;
       }
 
@@ -472,6 +490,16 @@ export class RealtimeClient {
         snapshot,
       });
     }
+  }
+
+  /** Ask the server to run this mission as the room's next race. */
+  public selectRace(levelId: string, missionId: string): void {
+    this.sendWs({ type: 'race:select', levelId, missionId });
+  }
+
+  /** Ready (or not) for the room's race; `levelId` is the city this client is driving. */
+  public setRaceReady(ready: boolean, levelId: string): void {
+    this.sendWs({ type: 'race:ready', ready, levelId });
   }
 
   private sendWs(msg: WsClientMessage): void {

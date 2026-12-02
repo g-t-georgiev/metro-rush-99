@@ -74,6 +74,8 @@ export class Simulation {
 
   /** Seconds left of sinking after going into the river; 0 when on land. */
   private sinkTimer = 0;
+  /** Where the car is held still (on a race grid before GO); null when it drives. */
+  private heldAt: { x: number; y: number; z: number; yawRad: number } | null = null;
   private readonly sinkAt = vec3.create();
   private readonly input: VehicleInputComponent;
 
@@ -137,6 +139,23 @@ export class Simulation {
     return this.sinkTimer > 0;
   }
 
+  /** True while the car is held on a start grid. */
+  public get held(): boolean {
+    return this.heldAt !== null;
+  }
+
+  /**
+   * Puts the car on `pose` and keeps it there, whatever the inputs, until
+   * called with null: a race grid before GO.
+   */
+  public holdAt(pose: { x: number; y: number; z: number; yawRad: number } | null): void {
+    this.heldAt = pose ? { ...pose } : null;
+    if (pose) {
+      this.sinkTimer = 0;
+      this.vehicle.reset(pose.x, pose.y, pose.z, pose.yawRad);
+    }
+  }
+
   public get anyPoliceChasing(): boolean {
     return this.police.anyChasing;
   }
@@ -146,6 +165,11 @@ export class Simulation {
     this.elapsedTime += dt;
     this.ecs.stepFixed(dt, this.elapsedTime);
     const events: SimulationStepEvents = { splashed: false, backOnBank: false };
+    if (this.heldAt) {
+      const p = this.heldAt;
+      this.vehicle.reset(p.x, p.y, p.z, p.yawRad);
+      return events;
+    }
 
     // In the river (fell short of a drawbridge jump): sink dead in the water, then back to the bank road.
     if (this.sinkTimer > 0) {

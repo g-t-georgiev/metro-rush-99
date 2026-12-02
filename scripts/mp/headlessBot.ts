@@ -1,5 +1,5 @@
 import { ContentFormat, createRng } from '@metro/content';
-import type { WsClientMessage, WsServerMessage } from '@metro/shared';
+import { raceGridPose, RaceStateDTO, WsClientMessage, WsServerMessage } from '@metro/shared';
 import { quat, vec3 } from '../../src/engine/math';
 import { GAME_CONTENT } from '../../src/game/content/catalog';
 import { Simulation } from '../../src/sim/Simulation';
@@ -17,13 +17,17 @@ export interface HeadlessBotOptions {
   color: [number, number, number];
   levelId: string;
   seed: number;
+  /** Pick this mission as the room's race on joining (so bots can race with no one at a browser). */
+  selectRace?: string;
 }
 
 /**
  * A driver with no browser: runs its own `Simulation` in Bun, wanders the
  * roads, and talks to the game server like a browser client does (join the
  * room, send its car state 20 times a second). `bun run dev:mp --bots N`
- * starts these so a single screen still shows other cars moving.
+ * starts these so a single screen still shows other cars moving. In the
+ * room's online race it says ready as soon as a race on its level is picked,
+ * lines up on its grid slot and drives the checkpoints.
  */
 export class HeadlessBot {
   public readonly sim: Simulation;
@@ -36,6 +40,15 @@ export class HeadlessBot {
   private readonly forward = vec3.create();
   public peerId: string | null = null;
   public sent = 0;
+  /** The room's race as the server last sent it. */
+  public race: RaceStateDTO | null = null;
+  /** Racing: on the grid or past GO in the current race. */
+  private inRace = false;
+  /** Seconds left of backing out after getting stuck mid-race (a reset would be a teleport). */
+  private reverseFor = 0;
+  /** Next checkpoint and lap of the online race, counted as the server does. */
+  private raceCp = 0;
+  private raceLap = 1;
 
   constructor(private readonly options: HeadlessBotOptions) {
     const level = GAME_CONTENT.get(ContentFormat.Level, options.levelId);
@@ -56,7 +69,13 @@ export class HeadlessBot {
     };
     ws.onmessage = (ev) => {
       const msg = JSON.parse(String(ev.data)) as WsServerMessage;
-      if (msg.type === 'room:welcome') this.peerId = msg.peerId;
+      if (msg.type === 'room:welcome') {
+        this.peerId = msg.peerId;
+        if (this.options.selectRace) {
+          this.send({ type: 'race:select', levelId: this.options.levelId, missionId: this.options.selectRace });
+        }
+      }
+      if (msg.type === 'race:state') this.onRace(msg.race);
     };
     ws.onclose = () => this.stop();
     this.lastTick = performance.now();
@@ -83,10 +102,33 @@ export class HeadlessBot {
     }
   }
 
+  /** Follows the server's race: ready in the lobby, grid at the countdown, go at GO. */
+  public onRace(race: RaceStateDTO): void {
+    this.race = race;
+    const me = race.racers.find((r) => r.peerId === this.peerId);
+    const onMyLevel = race.levelId === this.options.levelId && race.missionId !== null;
+    if (race.phase === 'lobby') {
+      this.sim.holdAt(null);
+      this.inRace = false;
+      if (me && !me.ready && onMyLevel) this.send({ type: 'race:ready', ready: true, levelId: this.options.levelId });
+    } else if (race.phase === 'countdown' && me && me.slot >= 0 && onMyLevel && !this.inRace) {
+      const mission = this.sim.startMission(race.missionId!);
+      this.sim.holdAt(raceGridPose(mission.spawn, me.slot));
+      this.inRace = true;
+      this.raceCp = 0;
+      this.raceLap = 1;
+    } else if (race.phase !== 'countdown') {
+      this.sim.holdAt(null);
+      if (race.phase === 'results') this.inRace = false;
+    }
+  }
+
   /** One fixed step of driving. Exposed for tests through `sim`. */
   public drive(dt: number): void {
     const v = this.sim.vehicle;
     quat.getForward(this.forward, v.rotation);
+    const racing = this.inRace && this.race?.phase === 'racing';
+    const target = racing ? this.nextCheckpoint() : null;
     const { inputs, stuck } = this.wanderer.update(
       v.position.x,
       v.position.z,
@@ -94,11 +136,40 @@ export class HeadlessBot {
       this.forward.z,
       v.forwardSpeedMs,
       dt,
+      target ? { x: target.x, z: target.z } : null,
     );
-    // Stuck or wrecked: back to the start, as a player would press reset.
-    if (stuck || v.health <= 0) this.sim.resetVehicle();
-    this.sim.setPlayerInput(inputs);
+    if (stuck && racing && v.health > 0) {
+      this.reverseFor = 1.5;
+    } else if (stuck || v.health <= 0) {
+      // Stuck or wrecked: back to the start, as a player would press reset.
+      this.sim.resetVehicle();
+    }
+    if (this.reverseFor > 0) {
+      this.reverseFor -= dt;
+      this.sim.setPlayerInput({ throttle: 0, brake: 1, steer: -inputs.steer, handbrake: false });
+    } else {
+      this.sim.setPlayerInput(inputs);
+    }
     this.sim.step(dt);
+  }
+
+  /**
+   * The checkpoint to drive to, by the race's own count rather than the local
+   * mission's, which stops at its time limit while the online race goes on.
+   */
+  private nextCheckpoint(): { x: number; z: number } | null {
+    const { checkpoints, laps } = this.sim.missions.getCurrentMission();
+    const v = this.sim.vehicle.position;
+    let cp = checkpoints[this.raceCp];
+    if (cp && Math.hypot(cp.x - v.x, cp.z - v.z) <= cp.radius * 0.8) {
+      this.raceCp++;
+      if (this.raceCp >= checkpoints.length && this.raceLap < (laps ?? 1)) {
+        this.raceLap++;
+        this.raceCp = 0;
+      }
+      cp = checkpoints[this.raceCp];
+    }
+    return cp ?? null;
   }
 
   private sendState(): void {

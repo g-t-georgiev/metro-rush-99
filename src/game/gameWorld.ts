@@ -37,6 +37,7 @@ import { FixedTimestepLoop } from '../engine/time';
 import type { GameEvents } from './events/gameEvents';
 import { RealtimeClient } from '../network/RealtimeClient';
 import { DEFAULT_ROOM_ID, NetSessionParams, readNetSessionParams } from '../network/sessionParams';
+import { OnlineRaceSync } from './onlineRace';
 import { Simulation } from '../sim/Simulation';
 import { ProgressionService } from './services/ProgressionService';
 import { SettingsService, WorldSettings } from './services/SettingsService';
@@ -120,6 +121,9 @@ export class GameWorld {
   private readonly events: GameEvents;
   /** Room, callsign and colour from the URL (`bun run dev:mp` clients). */
   private readonly netParams: NetSessionParams;
+  /** Follows the room's server-run race (grid, GO, back to the lobby). */
+  public readonly onlineRace: OnlineRaceSync;
+  private unsubscribeRace: (() => void) | null = null;
 
   /** HUD telemetry is published at this rate, independent of the frame rate. */
   private static readonly TELEMETRY_HZ = 15;
@@ -194,7 +198,7 @@ export class GameWorld {
 
     this.netParams = readNetSessionParams(window.location.search);
     this.realtime = new RealtimeClient({ enabled: BACKEND_ENABLED, rtc: this.netParams.rtc });
-    this.storage = new StorageController().registerAdapter(new IndexedDBAdapter('metro_rush_99_db', 1));
+    this.storage = new StorageController().registerAdapter(new IndexedDBAdapter('metro_rush_99_db', 2));
     if (BACKEND_ENABLED) {
       this.storage.registerAdapter(new HttpRemoteStorageAdapter('/api/storage'));
     }
@@ -354,7 +358,32 @@ export class GameWorld {
       onResolutionChanged: () => this.handleResize(),
     });
 
+    this.onlineRace = new OnlineRaceSync({
+      levelId: city.levelId,
+      startMission: (id) => this.sim.startMission(id),
+      holdAt: (pose) => this.sim.holdAt(pose),
+      setAiRivals: (enabled) => {
+        this.sim.rivals.enabled = enabled;
+      },
+      snapCamera: () => this.snapCamera(),
+    });
+    this.unsubscribeRace = this.realtime.subscribe((status) =>
+      this.onlineRace.update(status.race, status.localPeerId),
+    );
+
     this.loop = new FixedTimestepLoop(this.fixedUpdate, this.render);
+  }
+
+  /** Ready (or not) for the room's online race; picks the current mission first if no race is chosen yet. */
+  public setRaceReady(ready: boolean): void {
+    const race = this.realtime.getStatus().race;
+    if (ready && !race?.missionId) this.selectRace(this.missions.getCurrentMission().id);
+    this.realtime.setRaceReady(ready, this.citySelection.levelId);
+  }
+
+  /** Proposes a mission of this level as the room's next online race. */
+  public selectRace(missionId: string): void {
+    this.realtime.selectRace(this.citySelection.levelId, missionId);
   }
 
   public get activeVehicleId(): VehicleArchetypeId {
@@ -549,6 +578,8 @@ export class GameWorld {
 
   public stop(): void {
     this.stopped = true;
+    this.unsubscribeRace?.();
+    this.unsubscribeRace = null;
     this.loop.stop();
     window.removeEventListener('pointerdown', this.unlockAudioHandler);
     window.removeEventListener('keydown', this.unlockAudioHandler);

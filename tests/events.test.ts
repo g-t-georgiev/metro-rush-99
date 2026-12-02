@@ -57,6 +57,8 @@ describe('GameHost', () => {
       callsign: 'c',
       peers: [],
       netConditions: null,
+      race: null,
+      raceReceivedAt: 0,
     });
     expect(host.getLatest('NETWORK_STATUS')?.wsState).toBe('offline');
     expect(host.getState().status).toBe('detached');
