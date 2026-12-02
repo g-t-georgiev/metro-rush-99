@@ -91,8 +91,13 @@ Formats: `metro-rush/vehicle`, `metro-rush/pedestrian`, `metro-rush/structure`,
   Blocks tool paints a block as seeded buildings, park, plaza or clear.
   Painting replaces what the painter made before (ids starting `fill-`) and
   unnamed buildings, props and ground in that block; anything with an id of
-  its own stays. Undo, redo and Download (the level as JSON) are in the
-  toolbar.
+  its own stays. Select (S) picks anything on the plan: drag it to move
+  (1 m snap), drag its handle or press Q/E to turn it, arrows nudge, Del
+  deletes (not a marker a mission uses), Ctrl+D duplicates. The inspector
+  lists the selected entity's fields straight from the level schema, with
+  its problems on top; renaming a marker renames it in the missions. The
+  Place palette drops any structure prefab or a marker. Undo, redo and
+  Download (the level as JSON) are in the toolbar.
 - `bun run test` validates every JSON file in this folder and fails if the
   generated files are stale. Errors name the file and field, for example
   `levels/midtown/level.json: missions[0].start: no marker "spawn-downtown"`.

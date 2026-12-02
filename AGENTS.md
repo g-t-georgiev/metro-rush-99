@@ -33,7 +33,9 @@ skill:
   `/editor/` (`editor/index.html`, a second Vite input). `levelSource.ts`
   opens a bundled level or a JSON file and validates it like the content
   build; `levelEdits.ts` holds the pure edits (roads, block painting) on
-  the level as written in its file; `viewport.ts` is the 2D plan camera;
+  the level as written in its file; `entityPick.ts` outlines and picks
+  entities; `Inspector.tsx` builds its form from the zod level schema;
+  `viewport.ts` is the 2D plan camera;
   `planDraw.ts` draws the bake.
 - `src/game/` — Vehicle roster (`vehicles.ts`), the city bake (`cityBake.ts`:
   level JSON to road graph, colliders, surfaces, props and minimap, no GPU)

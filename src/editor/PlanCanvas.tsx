@@ -7,8 +7,8 @@ const WHEEL_PX_PER_DOUBLING = 600;
 
 /** The active tool's pointer handlers, in world metres. `down` returns true to take the drag (no pan). */
 export interface PlanTool {
-  down: (world: { x: number; z: number }, button: number) => boolean;
-  move?: (world: { x: number; z: number }) => void;
+  down: (world: { x: number; z: number }, button: number, pxPerM: number) => boolean;
+  move?: (world: { x: number; z: number }, pxPerM: number) => void;
   up?: (world: { x: number; z: number }) => void;
   /** Drawn over the plan, in screen pixels. */
   overlay?: (ctx: CanvasRenderingContext2D, view: PlanView) => void;
@@ -126,7 +126,7 @@ export function PlanCanvas({ scene, tool, fitKey, onCursor, onFile }: PlanCanvas
           canvasRef.current!.setPointerCapture(e.pointerId);
           const p = local(e);
           pointers.current.set(e.pointerId, p);
-          if (tool && view && pointers.current.size === 1 && e.button !== 1 && tool.down(screenToWorld(view, p.x, p.y), e.button)) {
+          if (tool && view && pointers.current.size === 1 && e.button !== 1 && tool.down(screenToWorld(view, p.x, p.y), e.button, view.pxPerM)) {
             toolDrag.current = e.pointerId;
             return;
           }
@@ -140,7 +140,7 @@ export function PlanCanvas({ scene, tool, fitKey, onCursor, onFile }: PlanCanvas
           if (!pointers.current.has(e.pointerId)) return;
           pointers.current.set(e.pointerId, p);
           if (toolDrag.current === e.pointerId) {
-            if (view) tool?.move?.(screenToWorld(view, p.x, p.y));
+            if (view) tool?.move?.(screenToWorld(view, p.x, p.y), view.pxPerM);
             return;
           }
           if (pointers.current.size === 2) {

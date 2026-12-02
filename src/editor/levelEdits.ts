@@ -244,3 +244,140 @@ function lotBuildings(
   }
   return out;
 }
+
+// --- Entities: place, move, rotate, duplicate, delete, set a field ---
+
+/** Entity positions snap to this many metres when moved or placed. */
+export const MOVE_SNAP_M = 1;
+
+const snap = (v: number, step = MOVE_SNAP_M) => Math.round(v / step) * step;
+
+function withEntity(doc: LevelDoc, index: number, entity: EntityDoc): LevelDoc {
+  const entities = [...(doc.entities ?? [])];
+  entities[index] = entity;
+  return { ...doc, entities };
+}
+
+function entityAt(doc: LevelDoc, index: number): EntityDoc | null {
+  return doc.entities?.[index] ?? null;
+}
+
+/** The ground-plan anchor an entity is moved by: `at`, a rect's corner, or a river's x. */
+export function entityAnchor(e: EntityDoc): { x: number; z: number } {
+  if ('at' in e && Array.isArray(e.at)) return e.at.length === 3 ? { x: e.at[0], z: e.at[2] } : { x: e.at[0], z: e.at[1] };
+  if ('rect' in e && Array.isArray(e.rect)) return { x: e.rect[0], z: e.rect[1] };
+  if (e.kind === 'river') return { x: e.x, z: 0 };
+  return { x: 0, z: 0 };
+}
+
+/**
+ * Puts the entity's anchor at (`x`, `z`), snapped; a rect keeps its size and
+ * a transit loop takes its pillars along. A river only moves east-west.
+ */
+export function moveEntityTo(doc: LevelDoc, index: number, x: number, z: number): EditResult {
+  const e = entityAt(doc, index);
+  if (!e) return { ok: false, error: `no entity ${index}` };
+  const from = entityAnchor(e);
+  const dx = snap(x) - from.x;
+  const dz = snap(z) - from.z;
+  if (dx === 0 && dz === 0) return { ok: true, doc };
+  let moved: EntityDoc;
+  if ('at' in e && Array.isArray(e.at)) {
+    moved = e.at.length === 3
+      ? ({ ...e, at: [e.at[0] + dx, e.at[1], e.at[2] + dz] } as EntityDoc)
+      : ({ ...e, at: [e.at[0] + dx, e.at[1] + dz] } as EntityDoc);
+  } else if ('rect' in e && Array.isArray(e.rect)) {
+    const [x0, z0, x1, z1] = e.rect;
+    moved = { ...e, rect: [x0 + dx, z0 + dz, x1 + dx, z1 + dz] } as EntityDoc;
+    if (e.kind === 'transit' && e.pillars) moved = { ...moved, pillars: e.pillars.map(([px, pz]) => [px + dx, pz + dz]) } as EntityDoc;
+  } else if (e.kind === 'river') {
+    moved = { ...e, x: e.x + dx };
+  } else {
+    return { ok: false, error: `a ${e.kind} can't be moved` };
+  }
+  return { ok: true, doc: withEntity(doc, index, moved) };
+}
+
+/** Whether an entity has a facing the rotate handle can turn. */
+export function hasYaw(e: EntityDoc): boolean {
+  return 'at' in e && Array.isArray(e.at) && e.at.length === 3;
+}
+
+/** Sets an entity's facing, wrapped to (-π, π] and rounded to a hundredth of a degree's worth. */
+export function rotateEntityTo(doc: LevelDoc, index: number, yawRad: number): EditResult {
+  const e = entityAt(doc, index);
+  if (!e || !hasYaw(e)) return { ok: false, error: 'only structures and markers turn' };
+  let yaw = Math.atan2(Math.sin(yawRad), Math.cos(yawRad));
+  yaw = Math.round(yaw * 10000) / 10000;
+  if (Object.is(yaw, -0)) yaw = 0;
+  if (((e as { yawRad?: number }).yawRad ?? 0) === yaw) return { ok: true, doc };
+  return { ok: true, doc: withEntity(doc, index, { ...e, yawRad: yaw } as EntityDoc) };
+}
+
+/** An id no entity uses yet: `base`, else `base-2`, `base-3`… */
+export function freeId(doc: LevelDoc, base: string): string {
+  const used = new Set((doc.entities ?? []).map((e) => e.id).filter(Boolean));
+  if (!used.has(base)) return base;
+  for (let n = 2; ; n++) if (!used.has(`${base}-${n}`)) return `${base}-${n}`;
+}
+
+/** Missions that name this marker id (a marker they use can't be deleted). */
+export function missionsUsing(doc: LevelDoc, markerId: string): string[] {
+  return (doc.missions ?? []).filter((m) => m.start === markerId || (m.checkpoints ?? []).includes(markerId)).map((m) => m.id);
+}
+
+export function removeEntity(doc: LevelDoc, index: number): EditResult {
+  const e = entityAt(doc, index);
+  if (!e) return { ok: false, error: `no entity ${index}` };
+  if (e.kind === 'marker') {
+    const using = missionsUsing(doc, e.id);
+    if (using.length > 0) return { ok: false, error: `marker "${e.id}" is used by ${using.map((m) => `"${m}"`).join(', ')}` };
+  }
+  return { ok: true, doc: { ...doc, entities: (doc.entities ?? []).filter((_, i) => i !== index) } };
+}
+
+/** A copy next to the original (10 m east and south), with a fresh id when the original had one. */
+export function duplicateEntity(doc: LevelDoc, index: number): EditResult {
+  const e = entityAt(doc, index);
+  if (!e) return { ok: false, error: `no entity ${index}` };
+  const copy = structuredClone(e) as EntityDoc;
+  if (copy.id) (copy as { id: string }).id = freeId(doc, copy.id.replace(/-\d+$/, ''));
+  const entities = [...(doc.entities ?? []), copy];
+  const placed = { ...doc, entities };
+  const a = entityAnchor(copy);
+  return moveEntityTo(placed, entities.length - 1, a.x + 10, a.z + 10);
+}
+
+/** Places a structure prefab, or a marker when `prefab` is null, at (`x`, `z`), snapped. */
+export function placeEntity(doc: LevelDoc, catalog: ContentCatalog, prefab: string | null, x: number, z: number): EditResult {
+  const at: [number, number, number] = [snap(x), 0, snap(z)];
+  let entity: EntityDoc;
+  if (prefab === null) {
+    entity = { kind: 'marker', id: freeId(doc, 'marker'), at };
+  } else {
+    const p = catalog.get(ContentFormat.Structure, prefab);
+    if (!p) return { ok: false, error: `no structure "${prefab}"` };
+    entity = { kind: p.kind, prefab, at };
+  }
+  return { ok: true, doc: { ...doc, entities: [...(doc.entities ?? []), entity] } };
+}
+
+/** Sets (or, with `undefined`, removes) one top-level field of an entity. The schema check happens on validation. */
+export function setEntityField(doc: LevelDoc, index: number, key: string, value: unknown): EditResult {
+  const e = entityAt(doc, index);
+  if (!e) return { ok: false, error: `no entity ${index}` };
+  if (key === 'kind') return { ok: false, error: "an entity's kind can't change" };
+  const next = { ...e } as Record<string, unknown>;
+  if (value === undefined) delete next[key];
+  else next[key] = value;
+  // Renaming a marker carries the missions that use it along.
+  if (e.kind === 'marker' && key === 'id' && typeof value === 'string' && value !== e.id) {
+    const missions = (doc.missions ?? []).map((m) => ({
+      ...m,
+      start: m.start === e.id ? value : m.start,
+      checkpoints: m.checkpoints?.map((c) => (c === e.id ? value : c)),
+    }));
+    return { ok: true, doc: { ...withEntity(doc, index, next as EntityDoc), missions } };
+  }
+  return { ok: true, doc: withEntity(doc, index, next as EntityDoc) };
+}

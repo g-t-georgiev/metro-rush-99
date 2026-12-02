@@ -6,8 +6,18 @@ import { DEFAULT_LEVEL_ID, listLevels } from '../game/content/levels';
 import { DEFAULT_THEME_ID, listThemes, themeMapColors } from '../game/content/themes';
 import { ALL_LAYERS, PlanLayers, PlanScene } from './planDraw';
 import { PlanCanvas, PlanTool } from './PlanCanvas';
+import { entityOutlines, EntityShape, pickEntity } from './entityPick';
+import { Inspector } from './Inspector';
 import {
   addRoad,
+  duplicateEntity,
+  entityAnchor,
+  hasYaw,
+  moveEntityTo,
+  placeEntity,
+  removeEntity,
+  rotateEntityTo,
+  setEntityField,
   blockAt,
   blockCells,
   BlockFill,
@@ -25,6 +35,9 @@ import { bundledLevelFile, openLevelData } from './levelSource';
 import { PlanView, worldToScreen } from './viewport';
 
 const LEVELS = listLevels();
+const PREFABS = GAME_CONTENT.all(ContentFormat.Structure)
+  .map((s) => ({ id: s.id, name: s.name ?? s.id, kind: s.kind }))
+  .sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name));
 const THEMES = listThemes();
 const LAYER_NAMES: Array<[keyof PlanLayers, string]> = [
   ['grid', 'Grid'],
@@ -63,6 +76,10 @@ export function EditorApp() {
   const [fill, setFill] = useState<BlockFill>('buildings');
   const [dragRoad, setDragRoad] = useState<{ index: number; pos: number } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [selected, setSelected] = useState<number | null>(null);
+  const [placing, setPlacing] = useState<string | null>(null);
+  /** The drag in progress with the select tool: moving (grab offset) or turning a selected entity. */
+  const grab = useRef<{ mode: 'move' | 'rotate'; index: number; dx: number; dz: number; pushed: boolean } | null>(null);
   const painted = useRef(new Set<string>());
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -73,6 +90,7 @@ export function EditorApp() {
   const open = (next: DocState) => {
     setHistory(fresh(next));
     setDragRoad(null);
+    setSelected(null);
     const level = next.parseErrors ? null : openLevelData(next.data, next.source).level;
     if (level) {
       if (THEMES.some((t) => t.id === level.theme)) setThemeId(level.theme);
@@ -84,7 +102,8 @@ export function EditorApp() {
     if (dirty && !window.confirm('Discard your unsaved changes?')) return;
     open(parseDoc(await file.text(), file.name));
   };
-  const commit = (r: EditResult) => {
+  /** Applies an edit; `replace` folds it into the last step (one undo step per drag). */
+  const commit = (r: EditResult, replace = false) => {
     if (!r.ok) {
       setNotice(r.error);
       return;
@@ -92,6 +111,10 @@ export function EditorApp() {
     if (r.doc === current.data) return;
     setNotice(null);
     setHistory((h) => {
+      if (replace && h.index > 0) {
+        const stack = [...h.stack.slice(0, h.index), { source: h.stack[h.index].source, data: r.doc }];
+        return { stack, index: h.index, savedIndex: h.savedIndex === h.index ? -1 : h.savedIndex };
+      }
       const stack = [...h.stack.slice(0, h.index + 1), { source: h.stack[h.index].source, data: r.doc }].slice(-MAX_UNDO);
       // A saved version past the undo point is gone once a new edit branches off.
       const saved = h.savedIndex > h.index ? -1 : h.savedIndex - (h.index + 2 - stack.length);
@@ -117,10 +140,58 @@ export function EditorApp() {
     return () => clearTimeout(t);
   }, [notice]);
 
+  const keyHandler = useRef<(e: KeyboardEvent) => void>(() => {});
+  keyHandler.current = (e: KeyboardEvent) => {
+    const target = e.target as HTMLElement | null;
+    if (target && /^(INPUT|SELECT|TEXTAREA)$/.test(target.tagName)) return;
+    const mod = e.ctrlKey || e.metaKey;
+    const sel = doc && selected !== null && doc.entities?.[selected] ? selected : null;
+    if (sel !== null && doc) {
+      const e0 = doc.entities![sel];
+      const a = entityAnchor(e0);
+      const step = e.shiftKey ? 10 : 1;
+      const nudge: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        const r = removeEntity(doc, sel);
+        commit(r);
+        if (r.ok) setSelected(null);
+        return;
+      }
+      if (mod && e.key.toLowerCase() === 'd') {
+        e.preventDefault();
+        const r = duplicateEntity(doc, sel);
+        commit(r);
+        if (r.ok) setSelected(r.doc.entities!.length - 1);
+        return;
+      }
+      if (!mod && nudge[e.key]) {
+        e.preventDefault();
+        commit(moveEntityTo(doc, sel, a.x + nudge[e.key][0], a.z + nudge[e.key][1]));
+        return;
+      }
+      if (!mod && (e.key === 'q' || e.key === 'e') && hasYaw(e0)) {
+        const yaw = (e0 as { yawRad?: number }).yawRad ?? 0;
+        commit(rotateEntityTo(doc, sel, yaw + ((e.key === 'e' ? 1 : -1) * Math.PI) / 12));
+        return;
+      }
+    }
+    if (e.key === 'Escape') {
+      setSelected(null);
+      setPlacing(null);
+    }
+    window.dispatchEvent(new CustomEvent('editor-key', { detail: e }));
+  };
+
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (target && /^(INPUT|SELECT|TEXTAREA)$/.test(target.tagName)) return;
+    const onRaw = (e: KeyboardEvent) => keyHandler.current(e);
+    window.addEventListener('keydown', onRaw);
+    return () => window.removeEventListener('keydown', onRaw);
+  }, []);
+
+  useEffect(() => {
+    const onKey = (ev: Event) => {
+      const e = (ev as CustomEvent<KeyboardEvent>).detail;
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.key.toLowerCase() === 'z') {
         e.preventDefault();
@@ -134,8 +205,8 @@ export function EditorApp() {
         if (next) setToolName(next);
       }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('editor-key', onKey);
+    return () => window.removeEventListener('editor-key', onKey);
   }, []);
 
   useEffect(() => {
@@ -148,8 +219,100 @@ export function EditorApp() {
   const cells = useMemo(() => (doc ? blockCells(doc) : []), [doc]);
   const along = (w: { x: number; z: number }) => (axis === 'avenue' ? w.x : w.z);
 
+  const outlines = useMemo(() => (doc ? entityOutlines(doc, opened.catalog) : []), [doc, opened.catalog]);
+
   const tool = useMemo<PlanTool | null>(() => {
     if (!doc || toolName === 'pan') return null;
+    if (toolName === 'select') {
+      const sel = selected !== null && doc.entities?.[selected] ? selected : null;
+      const handle = (pxPerM: number) => (sel !== null ? rotateHandle(doc.entities![sel], outlines[sel].shapes[0], pxPerM) : null);
+      return {
+        cursor: 'cursor-default',
+        down: (w, button, pxPerM) => {
+          if (button !== 0) return false;
+          const hnd = handle(pxPerM);
+          if (sel !== null && hnd && Math.hypot(w.x - hnd.x, w.z - hnd.z) <= HANDLE_PX / pxPerM) {
+            grab.current = { mode: 'rotate', index: sel, dx: 0, dz: 0, pushed: false };
+            return true;
+          }
+          const hit = pickEntity(outlines, w.x, w.z, pxPerM);
+          setSelected(hit);
+          if (hit === null) return false; // empty ground: pan
+          const a = entityAnchor(doc.entities![hit]);
+          grab.current = { mode: 'move', index: hit, dx: a.x - w.x, dz: a.z - w.z, pushed: false };
+          return true;
+        },
+        move: (w) => {
+          const g = grab.current;
+          if (!g) return;
+          const e0 = doc.entities?.[g.index];
+          if (!e0) return;
+          let r: EditResult;
+          if (g.mode === 'move') r = moveEntityTo(doc, g.index, w.x + g.dx, w.z + g.dz);
+          else {
+            const c = outlines[g.index].shapes[0];
+            const raw = facingYaw(e0, w.x - c.x, w.z - c.z);
+            r = rotateEntityTo(doc, g.index, Math.round(raw / ROTATE_SNAP) * ROTATE_SNAP);
+          }
+          if (r.ok && r.doc === doc) return;
+          commit(r, g.pushed);
+          g.pushed = g.pushed || r.ok;
+        },
+        up: () => {
+          grab.current = null;
+        },
+        overlay: (ctx, view) => {
+          const hover = cursor ? pickEntity(outlines, cursor.x, cursor.z, view.pxPerM) : null;
+          if (hover !== null && hover !== sel) {
+            ctx.strokeStyle = 'rgba(226,232,240,0.7)';
+            ctx.lineWidth = 1.5;
+            for (const sh of outlines[hover].shapes) strokeShape(ctx, view, sh);
+          }
+          if (sel === null) return;
+          ctx.strokeStyle = '#f59e0b';
+          ctx.lineWidth = 2;
+          for (const sh of outlines[sel].shapes) strokeShape(ctx, view, sh);
+          const hnd = handle(view.pxPerM);
+          if (hnd) {
+            const c = worldToScreen(view, outlines[sel].shapes[0].x, outlines[sel].shapes[0].z);
+            const h = worldToScreen(view, hnd.x, hnd.z);
+            ctx.beginPath();
+            ctx.moveTo(c.x, c.y);
+            ctx.lineTo(h.x, h.y);
+            ctx.stroke();
+            ctx.fillStyle = '#f59e0b';
+            ctx.beginPath();
+            ctx.arc(h.x, h.y, HANDLE_PX * 0.6, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        },
+      };
+    }
+    if (toolName === 'place') {
+      const ghost = placing === MARKER_ITEM ? null : opened.catalog.get(ContentFormat.Structure, placing ?? '');
+      return {
+        cursor: 'cursor-copy',
+        down: (w, button) => {
+          if (button !== 0 || !placing) return false;
+          const r = placeEntity(doc, opened.catalog, placing === MARKER_ITEM ? null : placing, w.x, w.z);
+          commit(r);
+          if (r.ok) setSelected(r.doc.entities!.length - 1);
+          return true;
+        },
+        overlay: (ctx, view) => {
+          if (!cursor || !placing) return;
+          ctx.strokeStyle = '#4ade80';
+          ctx.fillStyle = 'rgba(74,222,128,0.2)';
+          ctx.lineWidth = 2;
+          const x = Math.round(cursor.x);
+          const z = Math.round(cursor.z);
+          const sh: EntityShape = ghost
+            ? { type: 'box', x, z, w: (ghost.size ?? [4, 4, 4])[0], d: (ghost.size ?? [4, 4, 4])[2], yawRad: 0 }
+            : { type: 'circle', x, z, r: 0 };
+          strokeShape(ctx, view, sh, true);
+        },
+      };
+    }
     if (toolName === 'road') {
       return {
         cursor: 'cursor-crosshair',
@@ -212,7 +375,7 @@ export function EditorApp() {
         }
       },
     };
-  }, [doc, toolName, axis, fill, dragRoad, cursor, cells, opened.catalog]);
+  }, [doc, toolName, axis, fill, dragRoad, cursor, cells, opened.catalog, outlines, selected, placing]);
 
   const scene = useMemo<PlanScene | null>(() => {
     if (!opened.level || !opened.bake) return null;
@@ -394,6 +557,61 @@ export function EditorApp() {
             )}
           </section>
 
+          {doc && selected !== null && doc.entities?.[selected] && (
+            <section className="p-3 border-b border-slate-800" aria-labelledby="inspector-h">
+              <h2 id="inspector-h" className="text-xs font-semibold text-amber-400 mb-1.5">
+                Selected
+              </h2>
+              <Inspector
+                entity={doc.entities[selected]}
+                index={selected}
+                catalog={opened.catalog}
+                errors={opened.errors.filter((e) => new RegExp(`: entities\\[${selected}\\][.:]`).test(e))}
+                onSet={(key, value) => commit(setEntityField(doc, selected, key, value))}
+                onDelete={() => {
+                  const r = removeEntity(doc, selected);
+                  commit(r);
+                  if (r.ok) setSelected(null);
+                }}
+                onDuplicate={() => {
+                  const r = duplicateEntity(doc, selected);
+                  commit(r);
+                  if (r.ok) setSelected(r.doc.entities!.length - 1);
+                }}
+              />
+            </section>
+          )}
+
+          {doc && (
+            <section className="p-3 border-b border-slate-800" aria-labelledby="palette-h">
+              <h2 id="palette-h" className="text-xs font-semibold text-amber-400 mb-1.5">
+                Place
+              </h2>
+              <div className="flex flex-wrap gap-1" role="listbox" aria-label="Prefabs">
+                {[[MARKER_ITEM, 'Marker', 'marker'] as const, ...PREFABS.map((p) => [p.id, p.name, p.kind] as const)].map(([id, name, kind]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    role="option"
+                    aria-selected={toolName === 'place' && placing === id}
+                    title={`${name} (${kind})`}
+                    onClick={() => {
+                      setPlacing(id);
+                      setToolName('place');
+                    }}
+                    className={`text-xs px-2 py-1 border cursor-pointer ${
+                      toolName === 'place' && placing === id
+                        ? 'border-emerald-400 bg-emerald-500/15 text-emerald-200'
+                        : 'border-slate-700 text-slate-300 hover:border-amber-400'
+                    }`}
+                  >
+                    {name}
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+
           {level && (
             <section className="p-3 border-b border-slate-800" aria-labelledby="level-h">
               <h2 id="level-h" className="text-xs font-semibold text-amber-400 mb-1.5">
@@ -464,7 +682,7 @@ export function EditorApp() {
               ))}
             </div>
             <p className="mt-3 text-xs text-slate-500">
-              Drag to pan (middle-drag while a tool is on), scroll or pinch to zoom. Keys: V pan, R roads, B blocks, Ctrl+Z undo. Drop a level file on the plan to open it.
+              Drag to pan (middle-drag while a tool is on), scroll or pinch to zoom. Keys: V pan, S select, R roads, B blocks, Ctrl+Z undo. With a selection: drag to move, the handle or Q/E to turn, arrows to nudge, Del to delete, Ctrl+D to duplicate. Drop a level file on the plan to open it.
             </p>
           </section>
         </aside>
@@ -473,13 +691,54 @@ export function EditorApp() {
   );
 }
 
-type ToolName = 'pan' | 'road' | 'paint';
+type ToolName = 'pan' | 'select' | 'place' | 'road' | 'paint';
 const TOOLS: Array<[ToolName, string, string]> = [
   ['pan', 'Pan', 'v'],
+  ['select', 'Select', 's'],
   ['road', 'Roads', 'r'],
   ['paint', 'Blocks', 'b'],
 ];
-const TOOL_KEYS: Record<string, ToolName> = { v: 'pan', escape: 'pan', r: 'road', b: 'paint' };
+const TOOL_KEYS: Record<string, ToolName> = { v: 'pan', escape: 'select', s: 'select', r: 'road', b: 'paint' };
+/** The palette item that places a marker rather than a structure. */
+const MARKER_ITEM = '__marker';
+/** Rotate handle size and distance beyond the outline, in screen pixels. */
+const HANDLE_PX = 9;
+const HANDLE_GAP_PX = 22;
+/** Dragging the rotate handle turns in 5° steps; Q and E turn 15°. */
+const ROTATE_SNAP = Math.PI / 36;
+
+/**
+ * Yaw that points an entity's front along (dx, dz). A marker faces
+ * (sin y, -cos y), as a car's heading does; a structure's front, drawn
+ * rotated by -yaw, is (-sin y, -cos y).
+ */
+function facingYaw(e: { kind: string }, dx: number, dz: number): number {
+  return e.kind === 'marker' ? Math.atan2(dx, -dz) : Math.atan2(-dx, -dz);
+}
+
+/** Where the rotate handle sits for an entity that turns, in world metres. */
+function rotateHandle(e: NonNullable<LevelDoc['entities']>[number], shape: EntityShape, pxPerM: number): { x: number; z: number } | null {
+  if (!hasYaw(e)) return null;
+  const yaw = (e as { yawRad?: number }).yawRad ?? 0;
+  const reach = (shape.type === 'box' ? Math.max(shape.w, shape.d) / 2 : 0) + HANDLE_GAP_PX / pxPerM;
+  const fx = e.kind === 'marker' ? Math.sin(yaw) : -Math.sin(yaw);
+  return { x: shape.x + fx * reach, z: shape.z - Math.cos(yaw) * reach };
+}
+
+function strokeShape(ctx: CanvasRenderingContext2D, view: PlanView, sh: EntityShape, fill = false): void {
+  const c = worldToScreen(view, sh.x, sh.z);
+  ctx.save();
+  ctx.translate(c.x, c.y);
+  ctx.beginPath();
+  if (sh.type === 'circle') ctx.arc(0, 0, Math.max(sh.r * view.pxPerM, 8), 0, Math.PI * 2);
+  else {
+    ctx.rotate(-sh.yawRad);
+    ctx.rect((-sh.w / 2) * view.pxPerM, (-sh.d / 2) * view.pxPerM, sh.w * view.pxPerM, sh.d * view.pxPerM);
+  }
+  if (fill) ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}
 const FILLS: Array<[BlockFill, string]> = [
   ['buildings', 'Buildings'],
   ['park', 'Park'],
