@@ -113,6 +113,16 @@ skill:
   SQLite API, Memory, and Server SQLite adapters (`@metro/storage`).
 - `apps/server/` & `server.ts` — Express + WebSocket (`/ws`) signaling hub and
   SQLite REST API, serving Vite middleware in dev and `dist/` in production.
+  `linkConditioner.ts` can add latency, jitter and loss to every hub link
+  (`RealtimeHubOptions.netConditions`); off unless `dev:mp` asks for it.
+- `scripts/devMultiplayer.ts` — `bun run dev:mp`: the server plus N browser
+  clients in one room (`--clients`, each opened as
+  `/?room=&name=&color=&rtc=0`, read by `src/network/sessionParams.ts`),
+  optional headless bots that drive a `Simulation` round the roads
+  (`--bots`, `scripts/mp/headlessBot.ts`), and a simulated network
+  (`--net lan|good|wifi|mobile|bad`, `--latency`, `--jitter`, `--loss`).
+  WebRTC between browsers is off unless `--rtc`, so every car state goes
+  through the server and its conditions. `--help` lists the options.
 
 ## Engineering & Runtime Standards
 

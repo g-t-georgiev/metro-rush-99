@@ -4,6 +4,7 @@ import type { Server as HttpServer } from 'node:http';
 import {
   isFiniteNumber,
   isValidColorTuple,
+  NetConditions,
   PeerVehicleSnapshot,
   RoomPeerInfo,
   sanitizeCallsign,
@@ -12,6 +13,12 @@ import {
   WsServerMessage,
 } from '@metro/shared';
 import { WebSocket, WebSocketServer } from 'ws';
+import { isConditioned, LinkConditioner, LinkConditionerDeps, NO_CONDITIONS } from './linkConditioner';
+
+/** Car states are sent many times a second and the next one replaces a lost one: they may be dropped. */
+function isUnreliable(type: string): boolean {
+  return type === 'ws:state';
+}
 
 interface ClientSession {
   peerId: string;
@@ -19,6 +26,17 @@ interface ClientSession {
   roomId: string | null;
   info: RoomPeerInfo | null;
   lastSnapshot: PeerVehicleSnapshot | null;
+  /** Client to server, and server to client. */
+  inbound: LinkConditioner;
+  outbound: LinkConditioner;
+  closed: boolean;
+}
+
+export interface RealtimeHubOptions {
+  /** Simulated latency, jitter and loss on every link (`bun run dev:mp`). None by default. */
+  netConditions?: NetConditions;
+  /** For tests: a seeded random source and fake clock. */
+  conditionerDeps?: LinkConditionerDeps;
 }
 
 interface RoomState {
@@ -42,8 +60,12 @@ export class RealtimeHub {
   private readonly wss: WebSocketServer;
   private readonly sessions = new Map<WebSocket, ClientSession>();
   private readonly rooms = new Map<string, RoomState>();
+  public readonly netConditions: NetConditions;
+  private readonly conditionerDeps: LinkConditionerDeps;
 
-  constructor(httpServer: HttpServer) {
+  constructor(httpServer: HttpServer, options: RealtimeHubOptions = {}) {
+    this.netConditions = options.netConditions ?? NO_CONDITIONS;
+    this.conditionerDeps = options.conditionerDeps ?? {};
     this.wss = new WebSocketServer({
       server: httpServer,
       path: '/ws',
@@ -75,28 +97,35 @@ export class RealtimeHub {
       roomId: null,
       info: null,
       lastSnapshot: null,
+      inbound: new LinkConditioner(this.netConditions, this.conditionerDeps),
+      outbound: new LinkConditioner(this.netConditions, this.conditionerDeps),
+      closed: false,
     };
     this.sessions.set(socket, session);
 
     socket.on('message', (raw: Buffer | string) => {
+      let msg: WsClientMessage;
       try {
         const text = typeof raw === 'string' ? raw : raw.toString('utf8');
-        const msg = JSON.parse(text) as WsClientMessage;
-        this.routeMessage(session, msg);
+        msg = JSON.parse(text) as WsClientMessage;
       } catch {
-        this.send(socket, { type: 'error', message: 'Malformed WebSocket message' });
+        this.send(session, { type: 'error', message: 'Malformed WebSocket message' });
+        return;
       }
+      const type = msg && typeof msg === 'object' ? String(msg.type) : '';
+      session.inbound.deliver(!isUnreliable(type), () => {
+        // A delayed message can land after its sender left.
+        if (!session.closed) this.routeMessage(session, msg);
+      });
     });
 
-    socket.on('close', () => {
+    const close = (): void => {
+      session.closed = true;
       this.leaveCurrentRoom(session);
       this.sessions.delete(socket);
-    });
-
-    socket.on('error', () => {
-      this.leaveCurrentRoom(session);
-      this.sessions.delete(socket);
-    });
+    };
+    socket.on('close', close);
+    socket.on('error', close);
   }
 
   private routeMessage(session: ClientSession, msg: WsClientMessage): void {
@@ -105,7 +134,7 @@ export class RealtimeHub {
     switch (msg.type) {
       case 'ping': {
         if (isFiniteNumber(msg.sentAt)) {
-          this.send(session.socket, {
+          this.send(session, {
             type: 'pong',
             sentAt: msg.sentAt,
             serverTime: Date.now(),
@@ -149,13 +178,14 @@ export class RealtimeHub {
 
         room.peers.set(session.peerId, session);
 
-        this.send(session.socket, {
+        this.send(session, {
           type: 'room:welcome',
           peerId: session.peerId,
           roomId,
           peers: existingPeers,
           snapshots: existingSnapshots,
           serverTime: Date.now(),
+          ...(isConditioned(this.netConditions) ? { netConditions: this.netConditions } : {}),
         });
 
         this.broadcastRoom(
@@ -252,7 +282,7 @@ export class RealtimeHub {
     if (!room) return;
     const target = room.peers.get(targetPeerId);
     if (!target) return;
-    this.send(target.socket, payload);
+    this.send(target, payload);
   }
 
   private leaveCurrentRoom(session: ClientSession): void {
@@ -280,16 +310,19 @@ export class RealtimeHub {
     const encoded = JSON.stringify(msg);
     for (const peer of room.peers.values()) {
       if (excludePeerId && peer.peerId === excludePeerId) continue;
-      if (peer.socket.readyState === WebSocket.OPEN) {
-        peer.socket.send(encoded);
-      }
+      this.sendEncoded(peer, msg.type, encoded);
     }
   }
 
-  private send(socket: WebSocket, msg: WsServerMessage): void {
-    if (socket.readyState === WebSocket.OPEN) {
-      socket.send(JSON.stringify(msg));
-    }
+  private send(session: ClientSession, msg: WsServerMessage): void {
+    this.sendEncoded(session, msg.type, JSON.stringify(msg));
+  }
+
+  private sendEncoded(session: ClientSession, type: string, encoded: string): void {
+    const { socket } = session;
+    session.outbound.deliver(!isUnreliable(type), () => {
+      if (socket.readyState === WebSocket.OPEN) socket.send(encoded);
+    });
   }
 
   public dispose(): void {

@@ -3,7 +3,7 @@ import path from 'node:path';
 import express from 'express';
 import { StorageController, MemoryAdapter } from '@metro/storage';
 import { ServerSQLiteAdapter } from '@metro/storage/server';
-import { RealtimeHub } from './RealtimeHub';
+import { RealtimeHub, RealtimeHubOptions } from './RealtimeHub';
 import { createStorageRouter } from './StorageRoutes';
 
 export interface AppServerHandle {
@@ -12,7 +12,12 @@ export interface AppServerHandle {
   storage: StorageController;
 }
 
-export async function startAppServer(port?: number): Promise<AppServerHandle> {
+export interface AppServerOptions {
+  /** Realtime hub options, e.g. simulated network conditions for `bun run dev:mp`. */
+  realtime?: RealtimeHubOptions;
+}
+
+export async function startAppServer(port?: number, options: AppServerOptions = {}): Promise<AppServerHandle> {
   const isProd =
     process.env.NODE_ENV === 'production' || import.meta.url.endsWith('.mjs');
   const listenPort = port ?? (isProd ? Number(process.env.PORT ?? 3000) : 3000);
@@ -30,7 +35,7 @@ export async function startAppServer(port?: number): Promise<AppServerHandle> {
 
   // Create HTTP server so WebSocket upgrade shares the listening port
   const server = http.createServer(app);
-  const hub = new RealtimeHub(server);
+  const hub = new RealtimeHub(server, options.realtime);
 
   app.get('/api/health', (_req, res) => {
     res.json({

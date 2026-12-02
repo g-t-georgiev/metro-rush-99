@@ -36,6 +36,7 @@ import { createProceduralTextures, ProceduralTextureSet } from '../engine/textur
 import { FixedTimestepLoop } from '../engine/time';
 import type { GameEvents } from './events/gameEvents';
 import { RealtimeClient } from '../network/RealtimeClient';
+import { DEFAULT_ROOM_ID, NetSessionParams, readNetSessionParams } from '../network/sessionParams';
 import { Simulation } from '../sim/Simulation';
 import { ProgressionService } from './services/ProgressionService';
 import { SettingsService, WorldSettings } from './services/SettingsService';
@@ -117,6 +118,8 @@ export class GameWorld {
   private readonly playerVisual: PlayerVisualComponent;
 
   private readonly events: GameEvents;
+  /** Room, callsign and colour from the URL (`bun run dev:mp` clients). */
+  private readonly netParams: NetSessionParams;
 
   /** HUD telemetry is published at this rate, independent of the frame rate. */
   private static readonly TELEMETRY_HZ = 15;
@@ -189,7 +192,8 @@ export class GameWorld {
     this.chaseCam = new ChaseCameraController();
     this.city = createCityWorld(this.renderer, this.textures, this.sim.city, themeMapColors(theme));
 
-    this.realtime = new RealtimeClient(BACKEND_ENABLED);
+    this.netParams = readNetSessionParams(window.location.search);
+    this.realtime = new RealtimeClient({ enabled: BACKEND_ENABLED, rtc: this.netParams.rtc });
     this.storage = new StorageController().registerAdapter(new IndexedDBAdapter('metro_rush_99_db', 1));
     if (BACKEND_ENABLED) {
       this.storage.registerAdapter(new HttpRemoteStorageAdapter('/api/storage'));
@@ -459,7 +463,8 @@ export class GameWorld {
       }
       // The world may have been torn down while storage was connecting.
       if (this.stopped) return;
-      this.realtime.connect('midtown-open', callsign, [0.92, 0.22, 0.14]);
+      const { roomId, callsign: urlCallsign, color } = this.netParams;
+      this.realtime.connect(roomId ?? DEFAULT_ROOM_ID, urlCallsign ?? callsign, color ?? [0.92, 0.22, 0.14]);
     });
   }
 
