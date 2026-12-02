@@ -1,5 +1,5 @@
 import { AGENT_STEP_HEIGHT, StaticCollider } from '../engine/physics';
-import type { CityRoadGraph, CityRoadNode } from './cityBuilder';
+import type { CityRoadGraph, CityRoadNode } from './cityBake';
 
 export interface RoutePoint {
   x: number;

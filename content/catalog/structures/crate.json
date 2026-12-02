@@ -1,0 +1,19 @@
+{
+  "$schema": "../../schema/structure.schema.json",
+  "format": "metro-rush/structure",
+  "version": 1,
+  "id": "crate",
+  "name": "Wooden crate",
+  "kind": "prop",
+  "mesh": {
+    "type": "procedural",
+    "builder": "crate"
+  },
+  "size": [1.3, 1.3, 1.3],
+  "collider": "none",
+  "breakable": {
+    "mass": 68,
+    "breakImpulse": 0,
+    "radius": 0.72
+  }
+}

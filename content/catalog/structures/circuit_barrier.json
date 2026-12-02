@@ -1,0 +1,15 @@
+{
+  "$schema": "../../schema/structure.schema.json",
+  "format": "metro-rush/structure",
+  "version": 1,
+  "id": "circuit_barrier",
+  "name": "Circuit barrier",
+  "kind": "prop",
+  "mesh": {
+    "type": "procedural",
+    "builder": "box"
+  },
+  "material": "hazard",
+  "tint": "#ffebd9",
+  "size": [22, 1.5, 4]
+}

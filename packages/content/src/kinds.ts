@@ -23,6 +23,12 @@ export const EntityKind = {
   Ramp: 'ramp',
   Bridge: 'bridge',
   Drawbridge: 'drawbridge',
+  /** A north-south channel of water; quay walls line it except where bridges cross. */
+  River: 'river',
+  /** A paved or planted ground area: sidewalk, plaza or grass. */
+  Ground: 'ground',
+  /** An elevated rail loop with its pillars and an animated train. */
+  Transit: 'transit',
   Vehicle: 'vehicle',
   Pedestrian: 'pedestrian',
   Marker: 'marker',
@@ -92,6 +98,10 @@ export const Material = {
   Asphalt: 'asphalt',
   Grass: 'grass',
   Water: 'water',
+  /** Square paving slabs: sidewalks, plazas, the fountain rim. */
+  Paving: 'paving',
+  /** Yellow-and-black warning stripes: ramps and barriers. */
+  Hazard: 'hazard',
 } as const;
 export type Material = ValueOf<typeof Material>;
 export const MATERIALS = valuesOf(Material);
@@ -112,6 +122,15 @@ export const DifficultyTier = {
 } as const;
 export type DifficultyTier = ValueOf<typeof DifficultyTier>;
 export const DIFFICULTY_TIERS = valuesOf(DifficultyTier);
+
+/** What a ground area is paved or planted with; it sets the drive surface and the minimap colour. */
+export const GroundSurface = {
+  Sidewalk: 'sidewalk',
+  Plaza: 'plaza',
+  Grass: 'grass',
+} as const;
+export type GroundSurface = ValueOf<typeof GroundSurface>;
+export const GROUND_SURFACES = valuesOf(GroundSurface);
 
 /** Trigger volumes a level can mark out. */
 export const ZoneKind = {

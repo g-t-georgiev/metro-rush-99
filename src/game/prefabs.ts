@@ -15,7 +15,7 @@ import { mat4, vec3 } from '../engine/math';
 import { createVehicleBodyMesh, createWheelMesh, MeshData, mergeMeshes } from '../engine/mesh';
 import { AgentPhysicsBody, restRideHeight } from '../engine/physics';
 import { GPUMesh, RenderItem } from '../engine/renderer';
-import { CityRoadGraph } from './cityBuilder';
+import { CityRoadGraph } from './cityBake';
 import { cityCrosswalks, CROSSING_SPEED } from './crosswalks';
 import type { ResolvedPopulation } from './content/population';
 import { VehicleArchetypeId, VehicleArchetypeSpec } from './vehicles';

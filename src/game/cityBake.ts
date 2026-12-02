@@ -1,0 +1,524 @@
+import {
+  ContentCatalog,
+  ContentFormat,
+  GroundSurface,
+  Level,
+  LevelEntity,
+  Material,
+  StructurePrefab,
+} from '@metro/content';
+import {
+  createRampCollider,
+  PropKind,
+  StaticBoxCollider,
+  StaticCollider,
+  SurfaceType,
+} from '../engine/physics';
+import { cityCrosswalks, Crosswalk } from './crosswalks';
+import { createDrawbridgeWalls, DrawbridgeColliders, isDrawbridgeBlocking } from './drawbridge';
+import { quayWalls, RiverLayout } from './river';
+import { closeBlockedRoadNodes } from './roadRoute';
+import { isSignalized, SignalAxis } from './trafficRules';
+import { hexToRgb } from './vehicles';
+
+/*
+ * The bake turns a level file into the static data the simulation runs on:
+ * the road graph, colliders, drive surfaces, breakable props and the minimap
+ * layout. It touches no GPU or DOM, so a headless server or a test can bake a
+ * level exactly as the game does. `cityBuilder.ts` then builds the visuals
+ * from the same bake.
+ */
+
+export type RGBA = [number, number, number, number];
+
+export interface CityBlockRect {
+  x: number;
+  z: number;
+  w: number;
+  d: number;
+  h: number;
+  kind: 'building' | 'park' | 'water' | 'bridge' | 'deck' | 'plaza';
+  color: string;
+}
+
+export interface CityRoadNode {
+  id: number;
+  x: number;
+  z: number;
+  neighbors: number[];
+}
+
+export interface CityRoadGraph {
+  nodes: CityRoadNode[];
+  /** Painted crosswalks; tests that build a bare graph may leave this out. */
+  crosswalks?: Crosswalk[];
+  loopWaypoints: Array<{ x: number; z: number }>;
+}
+
+export interface CityMapLayout {
+  halfExtent: number;
+  avenuesX: number[];
+  streetsZ: number[];
+  blocks: CityBlockRect[];
+  /** The elevated rail loop, or null for a level without one. */
+  elLoopRect: { minX: number; maxX: number; minZ: number; maxZ: number } | null;
+}
+
+export interface GroundRect {
+  x0: number;
+  x1: number;
+  z0: number;
+  z1: number;
+}
+
+/** One placed structure (building, landmark, ramp, static prop), ready to collide and draw. */
+export interface StaticPiece {
+  /** Procedural mesh builder named by the prefab: `box`, `ramp`, `fountain`. */
+  builder: string;
+  material: Material;
+  tint: RGBA;
+  /** Centre of the footprint, at the base. */
+  x: number;
+  y: number;
+  z: number;
+  /** `[width, height, depth]` in metres. */
+  size: readonly [number, number, number];
+  yawRad: number;
+  /** Present only while a circuit race runs. */
+  circuitOnly: boolean;
+}
+
+/** A breakable prop at rest, before physics takes over. */
+export interface PropSeed {
+  kind: PropKind;
+  x: number;
+  y: number;
+  z: number;
+  halfExtents: { x: number; y: number; z: number };
+  mass: number;
+  radius: number;
+}
+
+export interface SignalHead {
+  node: CityRoadNode;
+  axis: SignalAxis;
+  x: number;
+  z: number;
+}
+
+export interface BridgeDeck {
+  x: number;
+  z: number;
+  lengthM: number;
+  widthM: number;
+}
+
+export interface DrawbridgeLayout {
+  /** Leaves are hinged at x ± halfSpan on the street at z. */
+  x: number;
+  z: number;
+  halfSpan: number;
+  width: number;
+}
+
+export interface TransitLoop {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  heightM: number;
+  /** Every pillar, corners first. */
+  pillars: Array<[number, number]>;
+  train: { cars: number; speedMs: number; carSpacingM: number };
+}
+
+export interface CityBake {
+  levelId: string;
+  halfExtent: number;
+  avenuesX: number[];
+  streetsZ: number[];
+  roadGraph: CityRoadGraph;
+  signalHeads: SignalHead[];
+  /** Paved ground (sidewalks and plazas). */
+  pavedRects: GroundRect[];
+  /** Grass areas as placed, before roads are cut out of them. */
+  grassAreas: GroundRect[];
+  /** Grass actually laid: each area minus the roads that cross it. */
+  lawns: GroundRect[];
+  pieces: StaticPiece[];
+  river: RiverLayout | null;
+  bridges: BridgeDeck[];
+  drawbridge: DrawbridgeLayout | null;
+  /** Posed every step by the drawbridge cycle; part of `baseColliders`. */
+  drawbridgeColliders: DrawbridgeColliders | null;
+  transit: TransitLoop | null;
+  /** Colliders present in every mode. */
+  baseColliders: StaticCollider[];
+  /** Extra colliders while a circuit race runs. */
+  circuitColliders: StaticBoxCollider[];
+  props: PropSeed[];
+  mapLayout: CityMapLayout;
+}
+
+/** Half the width of every avenue and street (roads are 20 m wide). */
+export const ROAD_HALF_WIDTH_M = 10;
+/** Signal posts stand this far from a junction's centre on each axis (on the corner sidewalk). */
+const SIGNAL_CORNER_OFFSET = 11.5;
+const SIGNAL_POST_HEIGHT_M = 6.8;
+/** A fixed bridge deck runs from just under the road to this height. */
+const BRIDGE_DECK_TOP_M = 0.6;
+/** Drawbridge leaves are drawn and posed from this height. */
+const DRAWBRIDGE_DECK_Y = 0.25;
+
+const MATERIAL_MAP_COLOR: Partial<Record<Material, string>> = {
+  glass: '#475569',
+  brick: '#7c3f2f',
+  limestone: '#8b8378',
+};
+const SURFACE_MAP: Partial<Record<GroundSurface, { kind: CityBlockRect['kind']; color: string }>> = {
+  grass: { kind: 'park', color: '#2e7d32' },
+  plaza: { kind: 'plaza', color: '#64748b' },
+};
+const PROP_KINDS: Record<string, PropKind> = { crate: 'crate', barrel: 'barrel', pole: 'pole', hydrant: 'hydrant' };
+
+/**
+ * One road node per intersection, linked to its grid neighbours. Where a river
+ * runs between two avenues, only the streets a crossing carries link across it.
+ */
+export function buildRoadNodes(
+  avenuesX: readonly number[],
+  streetsZ: readonly number[],
+  river?: { x: number; crossings: ReadonlyArray<{ z0: number; z1: number }> },
+): CityRoadNode[] {
+  const roadNodes: CityRoadNode[] = [];
+  const cols = avenuesX.length;
+  const rows = streetsZ.length;
+  const linked = (c: number, r: number): boolean => {
+    if (!river) return true;
+    const crossesRiver = (avenuesX[c] - river.x) * (avenuesX[c + 1] - river.x) < 0;
+    return !crossesRiver || river.crossings.some((cr) => streetsZ[r] >= cr.z0 && streetsZ[r] <= cr.z1);
+  };
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const id = r * cols + c;
+      const neighbors: number[] = [];
+      if (c > 0 && linked(c - 1, r)) neighbors.push(id - 1);
+      if (c < cols - 1 && linked(c, r)) neighbors.push(id + 1);
+      if (r > 0) neighbors.push(id - cols);
+      if (r < rows - 1) neighbors.push(id + cols);
+      roadNodes.push({ id, x: avenuesX[c], z: streetsZ[r], neighbors });
+    }
+  }
+  return roadNodes;
+}
+
+/**
+ * Splits a ground rectangle (a park, a plaza) into the pieces left between the
+ * avenues and streets that cross it, so those roads stay visible and drivable.
+ */
+export function splitAroundRoads(
+  rect: GroundRect,
+  avenuesX: readonly number[],
+  streetsZ: readonly number[],
+  roadHalfWidth: number,
+): GroundRect[] {
+  const cuts = (lo: number, hi: number, roads: readonly number[]): Array<[number, number]> => {
+    const spans: Array<[number, number]> = [];
+    let start = lo;
+    for (const r of [...roads].sort((a, b) => a - b)) {
+      if (r + roadHalfWidth <= lo || r - roadHalfWidth >= hi) continue;
+      if (r - roadHalfWidth > start) spans.push([start, r - roadHalfWidth]);
+      start = Math.max(start, r + roadHalfWidth);
+    }
+    if (hi > start) spans.push([start, hi]);
+    return spans;
+  };
+  const out: GroundRect[] = [];
+  for (const [x0, x1] of cuts(rect.x0, rect.x1, avenuesX)) {
+    for (const [z0, z1] of cuts(rect.z0, rect.z1, streetsZ)) out.push({ x0, x1, z0, z1 });
+  }
+  return out;
+}
+
+const rectOf = ([x0, z0, x1, z1]: readonly [number, number, number, number]): GroundRect => ({ x0, x1, z0, z1 });
+const inRect = (r: GroundRect, x: number, z: number) => x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1;
+const rgba = (hex: string | undefined): RGBA => (hex ? [...hexToRgb(hex), 1] : [1, 1, 1, 1]);
+
+/** Where the river's banks stay open: under each fixed bridge and drawbridge. */
+function riverCrossings(entities: readonly LevelEntity[]): Array<{ z0: number; z1: number }> {
+  const out: Array<{ z0: number; z1: number }> = [];
+  for (const e of entities) {
+    if (e.kind === 'bridge' || e.kind === 'drawbridge') out.push({ z0: e.at[1] - e.widthM * 0.5, z1: e.at[1] + e.widthM * 0.5 });
+  }
+  return out;
+}
+
+/** The level's road nodes before any junction is closed (what `bakeLevel` starts from). */
+export function levelRoadNodes(level: Level): CityRoadNode[] {
+  const river = level.entities.find((e) => e.kind === 'river');
+  const { avenuesX, streetsZ } = level.roads.grid;
+  return buildRoadNodes(
+    avenuesX,
+    streetsZ,
+    river?.kind === 'river' ? { x: river.x, crossings: riverCrossings(level.entities) } : undefined,
+  );
+}
+
+/**
+ * Bakes a level. Every structure it places must be in the catalog (the
+ * catalog's reference check reports one that is not); a missing one throws.
+ * Returns fresh objects each call, so two worlds never share mutable colliders.
+ */
+export function bakeLevel(level: Level, catalog: ContentCatalog): CityBake {
+  const halfExtent = level.bounds.halfExtent;
+  const avenuesX = [...level.roads.grid.avenuesX];
+  const streetsZ = [...level.roads.grid.streetsZ];
+  const baseColliders: StaticCollider[] = [];
+  const circuitColliders: StaticBoxCollider[] = [];
+  const blocks: CityBlockRect[] = [];
+  const pavedRects: GroundRect[] = [];
+  const grassAreas: GroundRect[] = [];
+  const pieces: StaticPiece[] = [];
+  const props: PropSeed[] = [];
+  const bridges: BridgeDeck[] = [];
+  let river: RiverLayout | null = null;
+  let drawbridge: DrawbridgeLayout | null = null;
+  let drawbridgeColliders: DrawbridgeColliders | null = null;
+  let transit: TransitLoop | null = null;
+
+  const structure = (id: string): StructurePrefab => {
+    const prefab = catalog.get(ContentFormat.Structure, id);
+    if (!prefab) throw new Error(`Level "${level.id}" places unknown structure "${id}"`);
+    return prefab;
+  };
+
+  for (const e of level.entities) {
+    switch (e.kind) {
+      case 'river': {
+        river = {
+          x: e.x,
+          width: e.widthM,
+          crossings: riverCrossings(level.entities),
+          halfLength: halfExtent,
+          westRoadX: Math.max(...avenuesX.filter((ax) => ax < e.x)),
+          eastRoadX: Math.min(...avenuesX.filter((ax) => ax > e.x)),
+        };
+        blocks.push({ x: e.x, z: 0, w: e.widthM, d: halfExtent * 2, h: 0, kind: 'water', color: '#1d4ed8' });
+        break;
+      }
+      case 'ground': {
+        const rect = rectOf(e.rect);
+        if (e.surface === 'grass') grassAreas.push(rect);
+        else pavedRects.push(rect);
+        const map = SURFACE_MAP[e.surface];
+        if (map) {
+          blocks.push({
+            x: (rect.x0 + rect.x1) * 0.5,
+            z: (rect.z0 + rect.z1) * 0.5,
+            w: rect.x1 - rect.x0,
+            d: rect.z1 - rect.z0,
+            h: 0,
+            ...map,
+          });
+        }
+        break;
+      }
+      case 'bridge': {
+        const [x, z] = e.at;
+        bridges.push({ x, z, lengthM: e.lengthM, widthM: e.widthM });
+        baseColliders.push({
+          kind: 'box',
+          min: { x: x - e.lengthM * 0.5, y: -0.2, z: z - e.widthM * 0.5 },
+          max: { x: x + e.lengthM * 0.5, y: BRIDGE_DECK_TOP_M, z: z + e.widthM * 0.5 },
+        });
+        blocks.push({ x, z, w: e.lengthM, d: e.widthM, h: 0, kind: 'bridge', color: '#cbd5e1' });
+        break;
+      }
+      case 'drawbridge': {
+        const [x, z] = e.at;
+        const leaf = e.leafLengthM;
+        drawbridge = { x, z, halfSpan: leaf, width: e.widthM };
+        drawbridgeColliders = {
+          westRamp: createRampCollider(x - leaf * 0.5, DRAWBRIDGE_DECK_Y, z, e.widthM, 0.25, leaf, -Math.PI * 0.5),
+          eastRamp: createRampCollider(x + leaf * 0.5, DRAWBRIDGE_DECK_Y, z, e.widthM, 0.25, leaf, Math.PI * 0.5),
+          ...createDrawbridgeWalls(x, leaf, z, e.widthM),
+        };
+        baseColliders.push(
+          drawbridgeColliders.westRamp,
+          drawbridgeColliders.eastRamp,
+          drawbridgeColliders.westWall,
+          drawbridgeColliders.eastWall,
+        );
+        // The deck plus a few metres of approach on each bank.
+        blocks.push({ x, z, w: leaf * 2 + 6, d: e.widthM, h: 0, kind: 'bridge', color: '#f59e0b' });
+        break;
+      }
+      case 'transit': {
+        const [minX, minZ, maxX, maxZ] = e.rect;
+        const pillars: Array<[number, number]> = [
+          [minX, minZ],
+          [maxX, minZ],
+          [minX, maxZ],
+          [maxX, maxZ],
+          ...e.pillars.map(([px, pz]): [number, number] => [px, pz]),
+        ];
+        transit = { minX, maxX, minZ, maxZ, heightM: e.heightM, pillars, train: { ...e.train } };
+        for (const [px, pz] of pillars) {
+          baseColliders.push({
+            kind: 'box',
+            min: { x: px - 0.7, y: 0, z: pz - 0.7 },
+            max: { x: px + 0.7, y: e.heightM, z: pz + 0.7 },
+          });
+        }
+        break;
+      }
+      case 'building':
+      case 'landmark':
+      case 'ramp':
+      case 'prop': {
+        const prefab = structure(e.prefab);
+        const size = e.size ?? prefab.size ?? [1, 1, 1];
+        const count = e.repeat?.count ?? 1;
+        const step = e.repeat?.step ?? [0, 0, 0];
+        for (let i = 0; i < count; i++) {
+          const x = e.at[0] + step[0] * i;
+          const y = e.at[1] + step[1] * i;
+          const z = e.at[2] + step[2] * i;
+          const builder = prefab.mesh.type === 'procedural' ? prefab.mesh.builder : 'box';
+          const propKind = PROP_KINDS[builder];
+          if (prefab.breakable && propKind) {
+            const half = { x: size[0] * 0.5, y: size[1] * 0.5, z: size[2] * 0.5 };
+            props.push({
+              kind: propKind,
+              x,
+              y: y + half.y,
+              z,
+              halfExtents: half,
+              mass: prefab.breakable.mass,
+              radius: prefab.breakable.radius ?? Math.hypot(half.x, half.z),
+            });
+            continue;
+          }
+          const circuitOnly = e.onlyIn === 'circuit';
+          pieces.push({
+            builder,
+            material: prefab.material ?? 'concrete',
+            tint: rgba(prefab.tint),
+            x,
+            y,
+            z,
+            size,
+            yawRad: e.yawRad,
+            circuitOnly,
+          });
+          if (prefab.collider === 'none') continue;
+          const [w, h, d] = size;
+          if (e.kind === 'ramp') {
+            baseColliders.push(createRampCollider(x, y, z, w, h, d, e.yawRad));
+            continue;
+          }
+          const box: StaticBoxCollider = {
+            kind: 'box',
+            min: { x: x - w * 0.5, y, z: z - d * 0.5 },
+            max: { x: x + w * 0.5, y: y + h, z: z + d * 0.5 },
+          };
+          if (circuitOnly) circuitColliders.push(box);
+          else baseColliders.push(box);
+          if (e.kind === 'building') {
+            blocks.push({ x, z, w, d, h, kind: 'building', color: MATERIAL_MAP_COLOR[prefab.material ?? 'concrete'] ?? '#8b8378' });
+          }
+        }
+        break;
+      }
+      case 'marker':
+      case 'zone':
+        break;
+    }
+  }
+
+  const finalRiver = river as RiverLayout | null;
+  if (finalRiver) baseColliders.push(...quayWalls(finalRiver));
+
+  const nodes = levelRoadNodes(level);
+  // Junctions under something cars can't drive over (the stunt deck) close: AI routes around them.
+  closeBlockedRoadNodes(nodes, baseColliders);
+
+  // Traffic signal heads: one on each corner of every junction. The NW/SE
+  // corners face north-south traffic, the NE/SW corners east-west traffic.
+  const signalHeads: SignalHead[] = [];
+  for (const node of nodes) {
+    if (!isSignalized(node)) continue;
+    for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
+      const x = node.x + sx * SIGNAL_CORNER_OFFSET;
+      const z = node.z + sz * SIGNAL_CORNER_OFFSET;
+      signalHeads.push({ node, axis: sx * sz > 0 ? 'ns' : 'ew', x, z });
+      baseColliders.push({
+        kind: 'box',
+        min: { x: x - 0.2, y: 0, z: z - 0.2 },
+        max: { x: x + 0.2, y: SIGNAL_POST_HEIGHT_M, z: z + 0.2 },
+      });
+    }
+  }
+
+  // No zebra stripes across a road through a park.
+  const crosswalks = cityCrosswalks(nodes, (x, z) => grassAreas.some((r) => inRect(r, x, z)));
+  const lawns = grassAreas.flatMap((r) => splitAroundRoads(r, avenuesX, streetsZ, ROAD_HALF_WIDTH_M));
+  const loop = transit as TransitLoop | null;
+
+  return {
+    levelId: level.id,
+    halfExtent,
+    avenuesX,
+    streetsZ,
+    roadGraph: {
+      nodes,
+      crosswalks,
+      // The downtown circuit; moves into the circuit mission's checkpoints with roadmap PR 1.5.
+      loopWaypoints: [
+        { x: -210, z: -120 },
+        { x: -30, z: -120 },
+        { x: -30, z: 60 },
+        { x: -210, z: 60 },
+      ],
+    },
+    signalHeads,
+    pavedRects,
+    grassAreas,
+    lawns,
+    pieces,
+    river: finalRiver,
+    bridges,
+    drawbridge,
+    drawbridgeColliders,
+    transit: loop,
+    baseColliders,
+    circuitColliders,
+    props,
+    mapLayout: {
+      halfExtent,
+      avenuesX,
+      streetsZ,
+      blocks,
+      elLoopRect: loop ? { minX: loop.minX, maxX: loop.maxX, minZ: loop.minZ, maxZ: loop.maxZ } : null,
+    },
+  };
+}
+
+/**
+ * What a wheel at (x, z) rolls on. Water wins inside the river except on a
+ * bridge (the drawbridge only while its leaves are low enough to drive),
+ * then grass on a lawn, then paving; everything else is road.
+ */
+export function surfaceAt(bake: CityBake, x: number, z: number, drawbridgeOpenRatio: number): SurfaceType {
+  const { river, drawbridge } = bake;
+  if (river && Math.abs(x - river.x) <= river.width * 0.5) {
+    for (const b of bake.bridges) if (Math.abs(z - b.z) <= b.widthM * 0.5) return 'asphalt';
+    if (drawbridge && Math.abs(z - drawbridge.z) <= drawbridge.width * 0.5 && !isDrawbridgeBlocking(drawbridgeOpenRatio)) {
+      return 'asphalt';
+    }
+    return 'water';
+  }
+  for (const l of bake.lawns) if (inRect(l, x, z)) return 'grass';
+  for (const r of bake.pavedRects) if (inRect(r, x, z)) return 'sidewalk';
+  return 'asphalt';
+}

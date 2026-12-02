@@ -1,0 +1,16 @@
+{
+  "$schema": "../../schema/structure.schema.json",
+  "format": "metro-rush/structure",
+  "version": 1,
+  "id": "stunt_deck",
+  "name": "Stunt deck",
+  "kind": "landmark",
+  "mesh": {
+    "type": "procedural",
+    "builder": "box"
+  },
+  "material": "concrete",
+  "tint": "#e6ebf5",
+  "size": [28, 3, 28],
+  "mapLabel": "Stunt deck"
+}

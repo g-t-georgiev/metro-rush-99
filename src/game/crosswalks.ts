@@ -1,4 +1,4 @@
-import type { CityRoadNode } from './cityBuilder';
+import type { CityRoadNode } from './cityBake';
 import {
   signalLight,
   SignalAxis,

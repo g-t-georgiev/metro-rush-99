@@ -42,6 +42,18 @@ Formats: `metro-rush/vehicle`, `metro-rush/pedestrian`, `metro-rush/structure`,
   pedestrians come from weighted pools, and every random choice (which
   variant, which shirt, how fast a walker goes) uses the level's `seed`, so a
   level fills the same way every time. Change the seed to reshuffle.
+- A level's `entities` lay out the city. Structures (`building`, `landmark`,
+  `ramp`, `prop`) name a prefab in `catalog/structures/` and may override its
+  `size`; `repeat` places a row of copies and `onlyIn: "circuit"` keeps a
+  piece out of every other mode. `ground` lays sidewalks, plazas and grass
+  (grass is cut around crossing roads), `river`, `bridge` and `drawbridge`
+  build the waterfront (streets link across the river only where a bridge
+  carries them), and `transit` raises the elevated loop and its train.
+  Signals, crosswalks, quay walls and the perimeter come from the roads and
+  river on their own.
+- `src/game/cityBake.ts` bakes a level into the road graph, colliders,
+  surfaces, props and minimap without touching the GPU; the game, tests and
+  (later) the server all bake the same way.
 - `bun run test` validates every JSON file in this folder and fails if the
   generated files are stale. Errors name the file and field, for example
   `levels/midtown/level.json: missions[0].start: no marker "spawn-downtown"`.

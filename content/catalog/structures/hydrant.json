@@ -1,0 +1,19 @@
+{
+  "$schema": "../../schema/structure.schema.json",
+  "format": "metro-rush/structure",
+  "version": 1,
+  "id": "hydrant",
+  "name": "Fire hydrant",
+  "kind": "prop",
+  "mesh": {
+    "type": "procedural",
+    "builder": "hydrant"
+  },
+  "size": [0.68, 1.04, 0.68],
+  "collider": "none",
+  "breakable": {
+    "mass": 48,
+    "breakImpulse": 0,
+    "radius": 0.45
+  }
+}

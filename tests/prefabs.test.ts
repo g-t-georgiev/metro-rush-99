@@ -12,7 +12,8 @@ import {
   TrafficBrainComponent,
 } from '../src/ecs/components';
 import type { GPUMesh } from '../src/engine/renderer';
-import { buildRoadNodes, CityRoadGraph, MIDTOWN_AVENUES_X, MIDTOWN_STREETS_Z } from '../src/game/cityBuilder';
+import type { CityRoadGraph } from '../src/game/cityBuilder';
+import { midtownRoadNodes } from './midtown';
 import { GAME_CONTENT } from '../src/game/content/catalog';
 import { loadDefaultPopulation, populationShirts, populationVehicles } from '../src/game/content/population';
 import { EntityFactory } from '../src/game/prefabs';
@@ -64,7 +65,7 @@ describe('EntityFactory', () => {
   });
 
   test('crosswalk pedestrians stand on the curbs of signalised junctions', () => {
-    const nodes = buildRoadNodes(MIDTOWN_AVENUES_X, MIDTOWN_STREETS_Z);
+    const nodes = midtownRoadNodes();
     const ecs = new ECSWorld();
     const ids = makeFactory(ecs).spawnCrosswalkPedestrians({ nodes, loopWaypoints: [] });
     expect(ids).toHaveLength(population.crossers.length);

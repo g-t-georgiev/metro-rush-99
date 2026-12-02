@@ -22,7 +22,8 @@ import {
 import { PropGrid } from '../src/engine/propGrid';
 import type { RenderItem } from '../src/engine/renderer';
 import { Camera } from '../src/engine/scene';
-import { buildRoadNodes, CityRoadNode, CityWorld, MIDTOWN_AVENUES_X, MIDTOWN_STREETS_Z } from '../src/game/cityBuilder';
+import type { CityRoadNode, CityWorld } from '../src/game/cityBuilder';
+import { midtownRoadNodes } from './midtown';
 import {
   cityCrosswalks,
   CROSSING_SPEED,
@@ -249,7 +250,7 @@ describe('rear-view mirror camera', () => {
 });
 
 describe('crosswalks', () => {
-  const nodes = buildRoadNodes(MIDTOWN_AVENUES_X, MIDTOWN_STREETS_Z);
+  const nodes = midtownRoadNodes();
   const junction = nodes.find((n) => isSignalized(n) && n.neighbors.length === 4)!;
   const tee = nodes.find((n) => isSignalized(n) && n.neighbors.length === 3)!;
 

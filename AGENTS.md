@@ -28,7 +28,9 @@ skill:
   (`aiSystems.ts`), and shared single-job agent systems for locomotion,
   collision and visual sync (`agentSystems.ts`). Fixed systems run in phases:
   `input` → `simulation` → `collision` → `gameplay` → `presentation`.
-- `src/game/` — Vehicle roster (`vehicles.ts`), city builder (`cityBuilder.ts`),
+- `src/game/` — Vehicle roster (`vehicles.ts`), the city bake (`cityBake.ts`:
+  level JSON to road graph, colliders, surfaces, props and minimap, no GPU)
+  and the city's visuals and animation over it (`cityBuilder.ts`),
   missions (`missions.ts`), camera controller (`chaseCamera.ts`),
   `EntityFactory` (`prefabs.ts`, spawns a resolved level population), services
   (`services/SettingsService.ts` for world/presentation settings,
@@ -64,6 +66,8 @@ skill:
   rival and pedestrian spawns come from `population` in
   `content/levels/midtown/level.json`; `src/game/content/population.ts`
   resolves it with the level's seeded RNG (`createRng` in `@metro/content`).
+  The city layout is that level's `entities`, placing structure prefabs from
+  `content/catalog/structures/`.
   `src/game/content/kindRegistry.ts` maps each entity kind to its components
   and systems.
 - `packages/storage/` — Pluggable `StorageController` with IndexedDB, HTTP
