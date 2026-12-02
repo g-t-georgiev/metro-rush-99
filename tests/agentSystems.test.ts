@@ -46,12 +46,11 @@ function fakeCity(colliders: StaticBoxCollider[]): CityWorld {
 function addPlayer(world: ECSWorld, x: number, z: number): RaycastVehicle {
   const car = new RaycastVehicle(x, 0.85, z, 0);
   car.applyArchetype(getVehicleArchetype('kestrel_gt'));
-  const stub = {} as never;
   const id = world.createEntity();
   world.addComponent(
     id,
     PlayerVehicleComponent,
-    new PlayerVehicleComponent(car, stub, [stub, stub, stub, stub], stub, [stub, stub, stub, stub], stub, stub, stub),
+    new PlayerVehicleComponent(car),
   );
   return car;
 }

@@ -24,8 +24,9 @@ skill:
   definitions and audio files), instanced particles (`particles.ts`), and plugin-based
   `GameInputController` (`input/`).
 - `src/ecs/` — data-only ECS: components (`components.ts`), world resources
-  (`resources.ts`), per-step ECS events (`events.ts`), core systems
-  (`systems.ts`), AI brains that only write `SteeringComponent`
+  (`resources.ts`), per-step ECS events (`events.ts`), the sim's own fixed
+  systems (`simSystems.ts`: vehicle physics, props, mission), the client's
+  input, network and render systems (`systems.ts`), AI brains that only write `SteeringComponent`
   (`aiSystems.ts`), and shared single-job agent systems for locomotion,
   collision and visual sync (`agentSystems.ts`). Fixed systems run in phases:
   `input` → `simulation` → `collision` → `gameplay` → `presentation`.
@@ -53,15 +54,24 @@ skill:
   `GameHost.reloadLevel()` on each newer write.
 - `src/game/` — Vehicle roster (`vehicles.ts`), the city bake (`cityBake.ts`:
   level JSON to road graph, colliders, surfaces, props and minimap, no GPU)
-  and the city's visuals and animation over it (`cityBuilder.ts`),
+  the simulated city over it (`citySim.ts`: colliders, props, drawbridge and
+  train as plain data) and the city's visuals drawn over that same object
+  (`cityBuilder.ts`, `createCityWorld`),
   missions (`missions.ts`: `MissionManager` and `missionsFromLevel`, which
   resolves a level's missions and marker ids), camera controller (`chaseCamera.ts`),
   `EntityFactory` (`prefabs.ts`, spawns a resolved level population), services
   (`services/SettingsService.ts` for world/presentation settings,
   `services/ProgressionService.ts` for garage unlocks), the HUD snapshot
-  builder (`telemetry.ts`), the world orchestrator (`gameWorld.ts`),
+  builder (`telemetry.ts`), the browser client (`gameWorld.ts`: wraps a
+  `Simulation` with renderer, camera, particles, audio, input and network),
   `GameHost.ts` (owns the world and its loop outside React) and the typed game
   event bus (`events/`).
+- `src/sim/` — `Simulation.ts`, the game with no presentation: city, player
+  car, AI and mission, stepped from player inputs. It runs in Bun as is (see
+  `tests/simulation.test.ts`; the game server builds on it); that test fails if any
+  renderer, input-device, particle, audio or network module becomes
+  reachable from it. Keep GPU and DOM code out of everything it imports
+  (type-only imports are fine).
 - `src/hooks/` — the only bridge from React to the game: `useGameCanvas`,
   `useGameEvent`, `useGameSelector`, `useGameWorld`, `usePauseWhile`, etc.
   They subscribe to `GameHost.events`; nothing in the game loop calls React.

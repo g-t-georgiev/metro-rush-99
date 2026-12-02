@@ -14,7 +14,7 @@ import {
 import { mat4, vec3 } from '../engine/math';
 import { createVehicleBodyMesh, createWheelMesh, MeshData, mergeMeshes } from '../engine/mesh';
 import { AgentPhysicsBody, restRideHeight } from '../engine/physics';
-import { GPUMesh, RenderItem } from '../engine/renderer';
+import type { GPUMesh, RenderItem } from '../engine/renderer';
 import { CityRoadGraph } from './cityBake';
 import { cityCrosswalks, CROSSING_SPEED } from './crosswalks';
 import type { ResolvedPopulation } from './content/population';
@@ -84,7 +84,8 @@ export interface EntityFactoryAssets {
 export class EntityFactory {
   constructor(
     private readonly ecs: ECSWorld,
-    private readonly assets: EntityFactoryAssets,
+    /** Meshes to draw the entities with; null for a headless simulation (the game server, tests). */
+    private readonly assets: EntityFactoryAssets | null,
     private readonly population: ResolvedPopulation,
   ) {}
 
@@ -111,7 +112,7 @@ export class EntityFactory {
           spec.mass,
           Math.max(1.4, (spec.halfLength + spec.halfWidth) * 0.52),
         ),
-        mesh: this.mesh(spec.id),
+        archetype: spec.id,
         tint: [1, 1, 1, 1],
         reflectStrength: 0.25,
         shadowAlpha: 0.5,
@@ -135,7 +136,7 @@ export class EntityFactory {
       const eid = this.ecs.createEntity();
       this.addVehicleParts(eid, {
         body: makeBody(node.x - 4, restRideHeight(spec), node.z - 4, spec.mass, POLICE_RADIUS),
-        mesh: this.mesh(spec.id),
+        archetype: spec.id,
         tint: [1, 1, 1, 1],
         reflectStrength: 0.35,
         shadowAlpha: 0.55,
@@ -156,7 +157,7 @@ export class EntityFactory {
       const eid = this.ecs.createEntity();
       this.addVehicleParts(eid, {
         body: makeBody(-30, restRideHeight(spec), 60, spec.mass, RIVAL_RADIUS),
-        mesh: this.mesh(spec.id),
+        archetype: spec.id,
         tint: [1, 1, 1, 1],
         reflectStrength: 0.4,
         shadowAlpha: 0.55,
@@ -195,9 +196,11 @@ export class EntityFactory {
   }
 
   private addPedestrian(shirt: string, brain: PedestrianBrainComponent): EntityId {
+    const eid = this.ecs.createEntity();
+    this.ecs.addComponent(eid, PedestrianBrainComponent, brain);
+    if (!this.assets) return eid;
     const mesh = this.assets.pedestrianMeshes.get(shirt);
     if (!mesh) throw new Error(`No pedestrian mesh uploaded for shirt ${shirt}`);
-    const eid = this.ecs.createEntity();
     const item: RenderItem = {
       mesh,
       texture: this.assets.whiteTexture,
@@ -206,23 +209,15 @@ export class EntityFactory {
       boundingCenter: vec3.create(brain.position.x, 0.8, brain.position.z),
       boundingScale: 1.5,
     };
-    this.ecs
-      .addComponent(eid, RenderableComponent, new RenderableComponent([item]))
-      .addComponent(eid, PedestrianBrainComponent, brain);
+    this.ecs.addComponent(eid, RenderableComponent, new RenderableComponent([item]));
     return eid;
-  }
-
-  private mesh(archetype: VehicleArchetypeId): GPUMesh {
-    const mesh = this.assets.vehicleMeshes.get(archetype);
-    if (!mesh) throw new Error(`No vehicle mesh uploaded for ${archetype}`);
-    return mesh;
   }
 
   private addVehicleParts(
     eid: EntityId,
     parts: {
       body: AgentPhysicsBody;
-      mesh: GPUMesh;
+      archetype: VehicleArchetypeId;
       tint: RGBA;
       reflectStrength: number;
       shadowAlpha: number;
@@ -231,8 +226,15 @@ export class EntityFactory {
     },
   ): void {
     const { body } = parts;
+    this.ecs
+      .addComponent(eid, KinematicBodyComponent, new KinematicBodyComponent(body))
+      .addComponent(eid, SteeringComponent, new SteeringComponent())
+      .addComponent(eid, ActiveComponent, new ActiveComponent(parts.active));
+    if (!this.assets) return;
+    const mesh = this.assets.vehicleMeshes.get(parts.archetype);
+    if (!mesh) throw new Error(`No vehicle mesh uploaded for ${parts.archetype}`);
     const item: RenderItem = {
-      mesh: parts.mesh,
+      mesh,
       texture: this.assets.whiteTexture,
       worldMatrix: mat4.create(),
       tint: parts.tint,
@@ -249,15 +251,8 @@ export class EntityFactory {
       boundingScale: 3.0,
     };
     this.ecs
-      .addComponent(eid, KinematicBodyComponent, new KinematicBodyComponent(body))
       .addComponent(eid, RenderableComponent, new RenderableComponent([item]))
-      .addComponent(
-        eid,
-        ShadowCasterComponent,
-        new ShadowCasterComponent(shadowItem, parts.shadow.width, parts.shadow.length),
-      )
-      .addComponent(eid, SteeringComponent, new SteeringComponent())
-      .addComponent(eid, ActiveComponent, new ActiveComponent(parts.active));
+      .addComponent(eid, ShadowCasterComponent, new ShadowCasterComponent(shadowItem, parts.shadow.width, parts.shadow.length));
   }
 }
 

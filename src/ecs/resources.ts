@@ -1,4 +1,4 @@
-import type { CityWorld } from '../game/cityBuilder';
+import type { CitySim } from '../game/citySim';
 import type { MissionManager } from '../game/missions';
 
 /**
@@ -8,7 +8,7 @@ import type { MissionManager } from '../game/missions';
  */
 export class CityResource {
   public static readonly typeName = 'CityResource';
-  constructor(public readonly city: CityWorld) {}
+  constructor(public readonly city: CitySim) {}
 }
 
 export class MissionResource {

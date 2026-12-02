@@ -84,20 +84,10 @@ function drive(opts: { playerX: number; seconds: number; ram?: boolean; oncoming
   );
   const player = new RaycastVehicle(opts.playerX, 0.85, 4.2, 0);
   player.applyArchetype(getVehicleArchetype('kestrel_gt'));
-  const stub = {} as never;
   world.addComponent(
     world.createEntity(),
     PlayerVehicleComponent,
-    new PlayerVehicleComponent(
-      player,
-      stub,
-      [stub, stub, stub, stub],
-      stub,
-      [stub, stub, stub, stub],
-      stub,
-      stub,
-      stub,
-    ),
+    new PlayerVehicleComponent(player),
   );
   const traffic = new TrafficAISystem();
   traffic.density = 1;

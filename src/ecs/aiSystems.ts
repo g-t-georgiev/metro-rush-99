@@ -3,7 +3,7 @@ import { clamp, lerp, vec3 } from '../engine/math';
 import { DifficultyTier } from '../game/missions';
 import { mayStartCrossing } from '../game/crosswalks';
 import { BlockReason, stepHonk } from '../game/honkRules';
-import type { CityWorld } from '../game/cityBuilder';
+import type { CitySim } from '../game/citySim';
 import { drawbridgeGateClosed } from '../game/drawbridge';
 import {
   distancePastRoadblock,
@@ -144,7 +144,7 @@ export class TrafficAISystem extends System {
       const trafficLimit = followSpeedLimit(this.obstacleOf.get(id)!, this.obstacles, brain.cruiseSpeed);
       let desiredSpeed = Math.min(signalSpeedLimit(light, distToCentre, brain.cruiseSpeed), trafficLimit);
       // Hold short of the drawbridge while it is up or about to go up.
-      const bridge = city.drawbridge as CityWorld['drawbridge'] | undefined; // absent in bare test cities
+      const bridge = city.drawbridge as CitySim['drawbridge'] | undefined; // absent in bare test cities
       const from = nodes[route.currentNodeId];
       const waitingForBridge = Boolean(
         bridge &&

@@ -183,20 +183,10 @@ describe('traffic at the drawbridge', () => {
     );
     const player = new RaycastVehicle(0, 0.85, 300, 0);
     player.applyArchetype(getVehicleArchetype('kestrel_gt'));
-    const stub = {} as never;
     world.addComponent(
       world.createEntity(),
       PlayerVehicleComponent,
-      new PlayerVehicleComponent(
-        player,
-        stub,
-        [stub, stub, stub, stub],
-        stub,
-        [stub, stub, stub, stub],
-        stub,
-        stub,
-        stub,
-      ),
+      new PlayerVehicleComponent(player),
     );
     const traffic = new TrafficAISystem();
     traffic.density = 1;
