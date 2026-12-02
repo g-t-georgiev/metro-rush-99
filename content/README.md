@@ -102,7 +102,12 @@ Formats: `metro-rush/vehicle`, `metro-rush/pedestrian`, `metro-rush/structure`,
   Population and Level tabs edit those parts with forms built from the
   schema. The Validation panel lists errors and warnings (a building on a
   road, something off the map, a mission starting inside a building or
-  racing to no checkpoints); click one to jump to it. Undo, redo and
+  racing to no checkpoints); click one to jump to it. Plan / Split / 3D
+  switch to a 3D view of the level as the game draws it, rebuilt after each
+  edit: drag to orbit, right-drag or Shift-drag to pan, wheel to zoom, click
+  to select. The selection gets a gizmo: the red arrow moves it east–west,
+  the blue arrow north–south, the white centre (or the selected thing
+  itself) anywhere, and the orange ring turns it. Undo, redo and
   Download (the level as JSON, in the same layout as the files here) are
   in the toolbar. Under `bun run dev` (or `dev:web`) the toolbar also has
   Save to repo (Ctrl+S): it writes `levels/<id>/level.json` and, for a new

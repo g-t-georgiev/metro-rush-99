@@ -47,6 +47,7 @@ import {
 import { bundledLevelFile, openLevelData } from './levelSource';
 import { PlanView, worldToScreen } from './viewport';
 import { probeDevSave, saveToRepo } from './devSave';
+import { Preview3D, PreviewSelection } from './Preview3D';
 
 const LEVELS = listLevels();
 const PREFABS = GAME_CONTENT.all(ContentFormat.Structure)
@@ -94,6 +95,7 @@ export function EditorApp() {
   const [selected, setSelected] = useState<number | null>(null);
   const [tab, setTab] = useState<SideTab>('edit');
   const [placing, setPlacing] = useState<string | null>(null);
+  const [viewMode, setViewMode] = useState<ViewMode>(() => readViewMode());
   /** The drag in progress with the select tool: moving (grab offset) or turning a selected entity. */
   const grab = useRef<{ mode: 'move' | 'rotate'; index: number; dx: number; dz: number; pushed: boolean } | null>(null);
   const painted = useRef(new Set<string>());
@@ -289,6 +291,20 @@ export function EditorApp() {
   const along = (w: { x: number; z: number }) => (axis === 'avenue' ? w.x : w.z);
 
   const outlines = useMemo(() => (doc ? entityOutlines(doc, opened.catalog) : []), [doc, opened.catalog]);
+  const previewSelection = useMemo<PreviewSelection | null>(() => {
+    const e0 = doc && selected !== null ? doc.entities?.[selected] : undefined;
+    if (!e0 || selected === null) return null;
+    const a = entityAnchor(e0);
+    return { index: selected, x: a.x, z: a.z, canRotate: hasYaw(e0) };
+  }, [doc, selected]);
+  /** A gizmo drag in the 3D preview: one undo step from its first change to its last. */
+  const dragged3d = useRef(false);
+  const drag3d = (first: boolean, r: EditResult) => {
+    if (first) dragged3d.current = false;
+    if (r.ok && r.doc === doc) return;
+    commit(r, dragged3d.current);
+    dragged3d.current = dragged3d.current || r.ok;
+  };
   const warnings = useMemo(() => (doc && opened.bake ? levelWarnings(doc, opened.catalog, opened.bake) : []), [doc, opened]);
   const missionIndex = doc?.missions?.findIndex((m) => m.id === missionId) ?? -1;
   const markerIds = useMemo(
@@ -524,7 +540,7 @@ export function EditorApp() {
         </label>
         <select
           id="level-select"
-          className={selectClass}
+          className={`${selectClass} max-w-56`}
           value={bundledId}
           onChange={(e) => {
             if (!e.target.value || (dirty && !window.confirm('Discard your unsaved changes?'))) return;
@@ -565,6 +581,22 @@ export function EditorApp() {
         <button type="button" className={buttonClass} onClick={() => setFitKey((k) => k + 1)}>
           Fit
         </button>
+        <div className="flex border border-slate-700" role="group" aria-label="View">
+          {VIEW_MODES.map(([m, label]) => (
+            <button
+              key={m}
+              type="button"
+              aria-pressed={viewMode === m}
+              onClick={() => {
+                setViewMode(m);
+                saveViewMode(m);
+              }}
+              className={`px-2.5 py-1.5 text-sm cursor-pointer ${viewMode === m ? 'bg-amber-500 text-slate-950 font-semibold' : 'bg-slate-900 text-slate-300 hover:text-amber-300'}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
         <span className="w-px h-6 bg-slate-700 mx-1" aria-hidden />
         <button type="button" className={buttonClass} onClick={undo} disabled={history.index === 0} title="Undo (Ctrl+Z)">
           Undo
@@ -607,58 +639,93 @@ export function EditorApp() {
       </header>
 
       <div className="flex-1 min-h-0 flex flex-col md:flex-row">
-        <main className="relative flex-1 min-h-[50vh] md:min-h-0">
-          <PlanCanvas
-            scene={scene}
-            tool={tool}
-            fitKey={fitKey}
-            onFile={(f) => void openFile(f)}
-            onCursor={(w, pxPerM) => {
-              setCursor(w);
-              setZoom(pxPerM);
-            }}
-          />
-          <div className="absolute left-2 top-2 flex flex-col gap-1.5 items-start" role="toolbar" aria-label="Tools">
-            <div className="flex bg-slate-950/90 border border-slate-700">
-              {TOOLS.map(([name, label, key]) => (
-                <button
-                  key={name}
-                  type="button"
-                  aria-pressed={toolName === name}
-                  title={`${label} (${key.toUpperCase()})`}
-                  onClick={() => setToolName(name)}
-                  className={`px-3 py-1.5 text-sm cursor-pointer ${
-                    toolName === name ? 'bg-amber-500 text-slate-950 font-semibold' : 'text-slate-300 hover:text-amber-300'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            {toolName === 'road' && (
-              <div className="flex items-center gap-2 bg-slate-950/90 border border-slate-700 px-2 py-1 text-xs text-slate-300">
-                {(['avenue', 'street'] as const).map((a) => (
-                  <label key={a} className="flex items-center gap-1 cursor-pointer capitalize">
-                    <input type="radio" name="axis" checked={axis === a} onChange={() => setAxis(a)} className="accent-amber-500" />
-                    {a === 'avenue' ? 'Avenue (north–south)' : 'Street (east–west)'}
-                  </label>
-                ))}
-                <span className="text-slate-500">Click to add, drag to move, right-click to remove</span>
-              </div>
-            )}
-            {toolName === 'paint' && (
-              <div className="flex items-center gap-2 bg-slate-950/90 border border-slate-700 px-2 py-1 text-xs text-slate-300">
-                {FILLS.map(([f, label]) => (
-                  <label key={f} className="flex items-center gap-1 cursor-pointer">
-                    <input type="radio" name="fill" checked={fill === f} onChange={() => setFill(f)} className="accent-amber-500" />
-                    <span className="inline-block w-2.5 h-2.5" style={{ background: FILL_COLORS[f] }} />
+        <main className="relative flex-1 min-h-[50vh] md:min-h-0 flex flex-col lg:flex-row">
+          <div className={`relative flex-1 min-h-0 min-w-0 ${viewMode === '3d' ? 'hidden' : ''}`} data-testid="plan-pane">
+            <PlanCanvas
+              scene={scene}
+              tool={tool}
+              fitKey={fitKey}
+              onFile={(f) => void openFile(f)}
+              onCursor={(w, pxPerM) => {
+                setCursor(w);
+                setZoom(pxPerM);
+              }}
+            />
+            <div className="absolute left-2 top-2 flex flex-col gap-1.5 items-start" role="toolbar" aria-label="Tools">
+              <div className="flex bg-slate-950/90 border border-slate-700">
+                {TOOLS.map(([name, label, key]) => (
+                  <button
+                    key={name}
+                    type="button"
+                    aria-pressed={toolName === name}
+                    title={`${label} (${key.toUpperCase()})`}
+                    onClick={() => setToolName(name)}
+                    className={`px-3 py-1.5 text-sm cursor-pointer ${
+                      toolName === name ? 'bg-amber-500 text-slate-950 font-semibold' : 'text-slate-300 hover:text-amber-300'
+                    }`}
+                  >
                     {label}
-                  </label>
+                  </button>
                 ))}
-                <span className="text-slate-500">Click or drag over blocks</span>
+              </div>
+              {toolName === 'road' && (
+                <div className="flex items-center gap-2 bg-slate-950/90 border border-slate-700 px-2 py-1 text-xs text-slate-300">
+                  {(['avenue', 'street'] as const).map((a) => (
+                    <label key={a} className="flex items-center gap-1 cursor-pointer capitalize">
+                      <input type="radio" name="axis" checked={axis === a} onChange={() => setAxis(a)} className="accent-amber-500" />
+                      {a === 'avenue' ? 'Avenue (north–south)' : 'Street (east–west)'}
+                    </label>
+                  ))}
+                  <span className="text-slate-500">Click to add, drag to move, right-click to remove</span>
+                </div>
+              )}
+              {toolName === 'paint' && (
+                <div className="flex items-center gap-2 bg-slate-950/90 border border-slate-700 px-2 py-1 text-xs text-slate-300">
+                  {FILLS.map(([f, label]) => (
+                    <label key={f} className="flex items-center gap-1 cursor-pointer">
+                      <input type="radio" name="fill" checked={fill === f} onChange={() => setFill(f)} className="accent-amber-500" />
+                      <span className="inline-block w-2.5 h-2.5" style={{ background: FILL_COLORS[f] }} />
+                      {label}
+                    </label>
+                  ))}
+                  <span className="text-slate-500">Click or drag over blocks</span>
+                </div>
+              )}
+            </div>
+            {!scene && (
+              <div className="absolute inset-0 flex items-center justify-center text-slate-400 text-sm pointer-events-none">
+                Fix the problems listed to see the plan.
               </div>
             )}
+            <div className="absolute left-2 bottom-2 bg-slate-950/85 border border-slate-800 px-2 py-1 font-mono text-xs text-slate-300">
+              {cursor ? `x ${cursor.x.toFixed(1)}  z ${cursor.z.toFixed(1)}` : 'x –  z –'} · {zoom.toFixed(2)} px/m
+            </div>
           </div>
+          {viewMode !== 'plan' && (
+            <div className="relative flex-1 min-h-[40vh] lg:min-h-0 min-w-0 border-t lg:border-t-0 lg:border-l border-slate-800">
+              <Preview3D
+                bake={opened.bake}
+                themeId={themeId}
+                outlines={outlines}
+                selection={previewSelection}
+                fitKey={fitKey}
+                onSelect={(i) => {
+                  setSelected(i);
+                  if (i !== null) {
+                    setTab('edit');
+                    setToolName('select');
+                  }
+                }}
+                onMove={(i, x, z, first) => {
+                  if (doc) drag3d(first, moveEntityTo(doc, i, x, z));
+                }}
+                onTurn={(i, dx, dz, first) => {
+                  const e0 = doc?.entities?.[i];
+                  if (doc && e0) drag3d(first, rotateEntityTo(doc, i, Math.round(facingYaw(e0, dx, dz) / ROTATE_SNAP) * ROTATE_SNAP));
+                }}
+              />
+            </div>
+          )}
           {notice && (
             <div
               role="status"
@@ -669,14 +736,6 @@ export function EditorApp() {
               {notice}
             </div>
           )}
-          {!scene && (
-            <div className="absolute inset-0 flex items-center justify-center text-slate-400 text-sm pointer-events-none">
-              Fix the problems listed to see the plan.
-            </div>
-          )}
-          <div className="absolute left-2 bottom-2 bg-slate-950/85 border border-slate-800 px-2 py-1 font-mono text-xs text-slate-300">
-            {cursor ? `x ${cursor.x.toFixed(1)}  z ${cursor.z.toFixed(1)}` : 'x –  z –'} · {zoom.toFixed(2)} px/m
-          </div>
         </main>
 
         <aside className="md:w-80 shrink-0 border-t md:border-t-0 md:border-l border-slate-800 bg-slate-900/60 overflow-y-auto max-h-[45vh] md:max-h-none text-sm">
@@ -1042,6 +1101,29 @@ interface History {
 }
 
 const fresh = (doc: DocState): History => ({ stack: [doc], index: 0, savedIndex: 0 });
+
+type ViewMode = 'plan' | 'split' | '3d';
+const VIEW_MODES: Array<[ViewMode, string]> = [
+  ['plan', 'Plan'],
+  ['split', 'Split'],
+  ['3d', '3D'],
+];
+const VIEW_MODE_KEY = 'metro_rush_99_editor_view_v1';
+function readViewMode(): ViewMode {
+  try {
+    const v = window.localStorage.getItem(VIEW_MODE_KEY);
+    return v === 'split' || v === '3d' ? v : 'plan';
+  } catch {
+    return 'plan';
+  }
+}
+function saveViewMode(m: ViewMode): void {
+  try {
+    window.localStorage.setItem(VIEW_MODE_KEY, m);
+  } catch {
+    // The choice lasts for this page only.
+  }
+}
 
 /** Levels saved to the repo in this session; the page's bundled copies are from when it loaded. */
 const savedThisSession = new Map<string, LevelDoc>();

@@ -37,7 +37,12 @@ skill:
   entities; `schemaFields.ts` reads field specs from the zod level schema
   and `SchemaForm.tsx` renders them (the inspector, mission, population and
   level forms); `levelWarnings.ts` finds valid-but-wrong layouts;
-  `viewport.ts` is the 2D plan camera;
+  `viewport.ts` is the 2D plan camera; `Preview3D.tsx` is the 3D view
+  (Plan / Split / 3D in the toolbar), built with the game's own
+  `createCityWorld` and `WebGL2Renderer` from the editor's bake and rebuilt
+  after each edit; `orbit.ts` is its camera and picking rays, `gizmo.ts` its
+  move (x, z, free) and turn handles, and `pickEntity3D` in `entityPick.ts`
+  picks by each outline raised to its height;
   `planDraw.ts` draws the bake; `devSave.ts` talks to the dev-only save
   endpoint (`scripts/devLevelApi.ts`, a Vite plugin: `PUT
   /api/dev/levels/:id` writes `content/levels/<id>/level.json` with
