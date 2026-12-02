@@ -79,6 +79,7 @@ export const INITIAL_NETWORK: NetworkStatusSnapshot = {
   localPeerId: null,
   callsign: 'Kestrel-01',
   peers: [],
+  netConditions: null,
 };
 
 export const INITIAL_STORAGE: StorageHealthMetrics = {

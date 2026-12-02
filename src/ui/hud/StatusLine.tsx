@@ -29,6 +29,15 @@ export function StatusLine() {
         <span>
           Room: {network.roomId} ({network.peers.length + 1} online)
         </span>
+        {network.netConditions && (
+          <>
+            <span aria-hidden="true">·</span>
+            <span className="text-amber-300" title="The dev server is simulating a slower network">
+              Sim net: {network.netConditions.latencyMs}±{Math.round(network.netConditions.jitterMs / 2)}ms,{' '}
+              {Math.round(network.netConditions.loss * 100)}% loss
+            </span>
+          </>
+        )}
         <span aria-hidden="true">·</span>
         <span>DB: {storage.label}</span>
       </div>

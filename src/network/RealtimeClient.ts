@@ -1,4 +1,5 @@
 import {
+  NetConditions,
   PeerVehicleSnapshot,
   RoomPeerInfo,
   TransportKind,
@@ -27,6 +28,18 @@ export interface NetworkStatusSnapshot {
   localPeerId: string | null;
   callsign: string;
   peers: PeerLinkStatus[];
+  /** The network the server simulates, when it does (`bun run dev:mp`). */
+  netConditions: NetConditions | null;
+}
+
+export interface RealtimeClientOptions {
+  /** false when the build has no `/ws` backend (static previews). */
+  enabled?: boolean;
+  /**
+   * Direct WebRTC links between peers. Off for `dev:mp` with a simulated
+   * network, so every car state goes through the server and its conditions.
+   */
+  rtc?: boolean;
 }
 
 interface ManagedPeer {
@@ -49,6 +62,9 @@ export class RealtimeClient {
   private callsign = 'Kestrel-01';
   private color: [number, number, number] = [0.92, 0.22, 0.14];
   private localPeerId: string | null = null;
+  private netConditions: NetConditions | null = null;
+  private readonly enabled: boolean;
+  private readonly rtcEnabled: boolean;
 
   private readonly peers = new Map<string, ManagedPeer>();
   private readonly statusListeners = new Set<(status: NetworkStatusSnapshot) => void>();
@@ -61,9 +77,10 @@ export class RealtimeClient {
     iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
   };
 
-  /** @param enabled false when the build has no `/ws` backend (static previews). */
-  constructor(private readonly enabled = true) {
-    this.wsState = enabled ? 'disconnected' : 'offline';
+  constructor(options: RealtimeClientOptions = {}) {
+    this.enabled = options.enabled ?? true;
+    this.rtcEnabled = options.rtc ?? true;
+    this.wsState = this.enabled ? 'disconnected' : 'offline';
   }
 
   public subscribe(listener: (status: NetworkStatusSnapshot) => void): () => void {
@@ -94,6 +111,7 @@ export class RealtimeClient {
       localPeerId: this.localPeerId,
       callsign: this.callsign,
       peers,
+      netConditions: this.netConditions,
     };
   }
 
@@ -216,6 +234,7 @@ export class RealtimeClient {
       case 'room:welcome': {
         this.localPeerId = msg.peerId;
         this.roomId = msg.roomId;
+        this.netConditions = msg.netConditions ?? null;
         this.clearPeers();
 
         for (const peer of msg.peers) {
@@ -294,7 +313,7 @@ export class RealtimeClient {
   }
 
   private createPeerConnection(managed: ManagedPeer): RTCPeerConnection | null {
-    if (typeof RTCPeerConnection === 'undefined') return null;
+    if (!this.rtcEnabled || typeof RTCPeerConnection === 'undefined') return null;
 
     const pc = new RTCPeerConnection(this.rtcConfig);
     managed.pc = pc;

@@ -35,6 +35,20 @@ export interface RoomPeerInfo {
   joinedAt: number;
 }
 
+/**
+ * Network conditions the server adds to every link, for testing on one
+ * machine (`bun run dev:mp`). `latencyMs` is added round trip, half each way;
+ * `jitterMs` spreads each one-way delay by up to half of it either side;
+ * `loss` (0..1) drops that share of unreliable messages (car states) on each
+ * leg, client to server and server to client, as UDP would. All zero in
+ * production.
+ */
+export interface NetConditions {
+  latencyMs: number;
+  jitterMs: number;
+  loss: number;
+}
+
 export interface RunRecordDTO {
   id: string;
   playerName: string;
@@ -101,6 +115,8 @@ export type WsServerMessage =
       peers: RoomPeerInfo[];
       snapshots: PeerVehicleSnapshot[];
       serverTime: number;
+      /** Present when the server simulates a poor network. */
+      netConditions?: NetConditions;
     }
   | {
       type: 'room:peer_joined';
