@@ -68,6 +68,28 @@
                   },
                   "detuneCents": {
                     "type": "number"
+                  },
+                  "jitterCents": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "glide": {
+                    "type": "object",
+                    "properties": {
+                      "toHz": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      },
+                      "ms": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      }
+                    },
+                    "required": [
+                      "toHz",
+                      "ms"
+                    ],
+                    "additionalProperties": false
                   }
                 },
                 "required": [
@@ -186,6 +208,11 @@
             "type": "number",
             "minimum": 0,
             "maximum": 1
+          },
+          "delayMs": {
+            "default": 0,
+            "type": "number",
+            "minimum": 0
           }
         },
         "required": [
@@ -216,6 +243,11 @@
             "items": false,
             "minItems": 2,
             "maxItems": 2
+          },
+          "smoothMs": {
+            "default": 40,
+            "type": "number",
+            "minimum": 0
           },
           "drives": {
             "minItems": 1,

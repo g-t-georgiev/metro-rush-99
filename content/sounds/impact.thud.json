@@ -1,0 +1,21 @@
+{
+  "$schema": "../schema/sound.schema.json",
+  "format": "metro-rush/sound",
+  "version": 1,
+  "id": "impact.thud",
+  "bus": "sfx",
+  "voices": [
+    {
+      "source": {
+        "type": "oscillator",
+        "wave": "triangle",
+        "freqHz": 140,
+        "glide": {"toHz": 34, "ms": 160}
+      },
+      "envelope": {"attackMs": 0, "decayMs": 180, "sustain": 0, "releaseMs": 0}
+    }
+  ],
+  "variants": {
+    "pitch": [1, 1.28]
+  }
+}

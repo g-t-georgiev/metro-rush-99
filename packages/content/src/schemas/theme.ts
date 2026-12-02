@@ -18,9 +18,9 @@ export const MaterialLook = z.strictObject({
 export type MaterialLook = z.infer<typeof MaterialLook>;
 
 /**
- * A swappable skin: material looks, colour palettes, and (with later roadmap
- * PRs) sky, fog and sound cues. Any theme can be applied to any level; a
- * material it leaves out keeps the default theme's look.
+ * A swappable skin: material looks, colour palettes, sound cues, and (with
+ * later roadmap PRs) sky and fog. Any theme can be applied to any level; a
+ * material or cue it leaves out keeps the default theme's.
  */
 export const Theme = z.strictObject({
   ...header(ContentFormat.Theme),
@@ -33,7 +33,7 @@ export const Theme = z.strictObject({
   sky: z.strictObject({ zenith: HexColor, horizon: HexColor }).optional(),
   /** Not applied yet: lighting is time-of-day driven until the graphics phase. */
   fog: z.strictObject({ color: HexColor, density: Unit }).optional(),
-  /** Game cue name → sound id, e.g. `"impact": "impact.metal"` (roadmap PR 1.7). */
+  /** Game cue name → sound id, e.g. `"horn": "horn.harbor"`. */
   sounds: z.record(Id, Id).default({}),
 });
 export type Theme = z.infer<typeof Theme>;

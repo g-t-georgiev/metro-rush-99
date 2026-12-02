@@ -1,0 +1,41 @@
+{
+  "$schema": "../schema/sound.schema.json",
+  "format": "metro-rush/sound",
+  "version": 1,
+  "id": "engine.heavy",
+  "bus": "engines",
+  "loop": true,
+  "gain": 0.14,
+  "voices": [
+    {
+      "source": {"type": "oscillator", "wave": "sawtooth", "freqHz": 55},
+      "filter": {"type": "lowpass", "freqHz": 320, "q": 2.2}
+    },
+    {
+      "source": {"type": "oscillator", "wave": "triangle", "freqHz": 27.5},
+      "filter": {"type": "lowpass", "freqHz": 320, "q": 2.2}
+    }
+  ],
+  "params": {
+    "rpm": {
+      "range": [0, 1],
+      "smoothMs": 40,
+      "drives": [
+        {"target": "voices[0].source.freqHz", "map": [34, 129]},
+        {"target": "voices[1].source.freqHz", "map": [17, 64.5]},
+        {"target": "voices[0].filter.freqHz", "map": [220, 1000]},
+        {"target": "voices[1].filter.freqHz", "map": [220, 1000]},
+        {"target": "master.gain", "map": [0.11, 0.17]}
+      ]
+    },
+    "throttle": {
+      "range": [0, 1],
+      "smoothMs": 50,
+      "drives": [
+        {"target": "voices[0].filter.freqHz", "map": [0, 260]},
+        {"target": "voices[1].filter.freqHz", "map": [0, 260]},
+        {"target": "master.gain", "map": [0, 0.1]}
+      ]
+    }
+  }
+}

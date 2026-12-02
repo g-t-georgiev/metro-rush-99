@@ -19,8 +19,9 @@ skill:
 
 - `src/engine/` — Custom vanilla WebGL2 renderer (`renderer.ts`), math library
   (`math.ts`), procedural 3D meshes (`mesh.ts`), fixed-timestep loop (`time.ts`),
-  raycast vehicle physics & spatial hash grid (`physics.ts`), Web Audio synth
-  (`audio.ts`), instanced particles (`particles.ts`), and plugin-based
+  raycast vehicle physics & spatial hash grid (`physics.ts`), audio engine
+  (`audio.ts`: buses and game cues; `soundPlayer.ts` plays JSON sound
+  definitions and audio files), instanced particles (`particles.ts`), and plugin-based
   `GameInputController` (`input/`).
 - `src/ecs/` — data-only ECS: components (`components.ts`), world resources
   (`resources.ts`), per-step ECS events (`events.ts`), core systems

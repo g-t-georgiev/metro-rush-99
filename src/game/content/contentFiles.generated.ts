@@ -33,6 +33,15 @@ import c_catalog_vehicles_traffic_traffic_kestrel_silver from '../../../content/
 import c_catalog_vehicles_traffic_traffic_marquis_plum from '../../../content/catalog/vehicles/traffic/traffic_marquis_plum.json';
 import c_catalog_vehicles_vortex_gt1 from '../../../content/catalog/vehicles/vortex_gt1.json';
 import c_levels_midtown_level from '../../../content/levels/midtown/level.json';
+import c_sounds_engine_car from '../../../content/sounds/engine.car.json';
+import c_sounds_engine_heavy from '../../../content/sounds/engine.heavy.json';
+import c_sounds_horn_car from '../../../content/sounds/horn.car.json';
+import c_sounds_horn_harbor from '../../../content/sounds/horn.harbor.json';
+import c_sounds_impact_thud from '../../../content/sounds/impact.thud.json';
+import c_sounds_siren_police from '../../../content/sounds/siren.police.json';
+import c_sounds_tyre_screech from '../../../content/sounds/tyre.screech.json';
+import c_sounds_ui_checkpoint from '../../../content/sounds/ui.checkpoint.json';
+import c_sounds_ui_finish from '../../../content/sounds/ui.finish.json';
 import c_themes_harbor_dusk from '../../../content/themes/harbor-dusk.json';
 import c_themes_metro_1999 from '../../../content/themes/metro-1999.json';
 
@@ -70,6 +79,15 @@ export const CONTENT_FILES: readonly ContentFile[] = [
   { source: 'catalog/vehicles/traffic/traffic_marquis_plum.json', data: c_catalog_vehicles_traffic_traffic_marquis_plum },
   { source: 'catalog/vehicles/vortex_gt1.json', data: c_catalog_vehicles_vortex_gt1 },
   { source: 'levels/midtown/level.json', data: c_levels_midtown_level },
+  { source: 'sounds/engine.car.json', data: c_sounds_engine_car },
+  { source: 'sounds/engine.heavy.json', data: c_sounds_engine_heavy },
+  { source: 'sounds/horn.car.json', data: c_sounds_horn_car },
+  { source: 'sounds/horn.harbor.json', data: c_sounds_horn_harbor },
+  { source: 'sounds/impact.thud.json', data: c_sounds_impact_thud },
+  { source: 'sounds/siren.police.json', data: c_sounds_siren_police },
+  { source: 'sounds/tyre.screech.json', data: c_sounds_tyre_screech },
+  { source: 'sounds/ui.checkpoint.json', data: c_sounds_ui_checkpoint },
+  { source: 'sounds/ui.finish.json', data: c_sounds_ui_finish },
   { source: 'themes/harbor-dusk.json', data: c_themes_harbor_dusk },
   { source: 'themes/metro-1999.json', data: c_themes_metro_1999 },
 ];

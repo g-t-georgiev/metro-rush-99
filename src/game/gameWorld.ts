@@ -69,6 +69,7 @@ import { bakeLevel } from './cityBake';
 import { CityMapLayout, CityWorld, createCityWorld } from './cityBuilder';
 import { getLevel } from './content/levels';
 import { themeMapColors, themeTextureLooks, getTheme } from './content/themes';
+import { themeSoundResolver } from './content/sounds';
 import { CitySelection, defaultCity } from './services/CityPreference';
 import { HonkEvent } from '../ecs/events';
 import { honkPan, honkVolume } from './honkRules';
@@ -171,7 +172,7 @@ export class GameWorld {
     this.textures = createProceduralTextures(this.renderer.gl, themeTextureLooks(theme));
     this.renderer.adoptTextures(Object.values(this.textures));
 
-    this.audio = new AudioEngine();
+    this.audio = new AudioEngine(themeSoundResolver(theme));
     this.particles = new ParticleSystem(this.renderer, this.textures.white, 260);
     this.input = new GameInputController();
     this.camera = new Camera();
