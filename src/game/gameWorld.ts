@@ -1,4 +1,4 @@
-import { ECSWorld, RunRecordDTO } from '@metro/shared';
+import { RunRecordDTO } from '@metro/shared';
 import {
   HttpRemoteStorageAdapter,
   IndexedDBAdapter,
@@ -6,37 +6,16 @@ import {
   StorageController,
   StorageDriverType,
 } from '@metro/storage';
-import {
-  PedestrianAISystem,
-  PolicePursuitSystem,
-  RivalRaceSystem,
-  TrafficAISystem,
-} from '../ecs/aiSystems';
-import {
-  AgentLocomotionSystem,
-  AgentPlayerCollisionSystem,
-  AgentStaticCollisionSystem,
-  AgentTrafficCollisionSystem,
-  AgentVisualSyncSystem,
-} from '../ecs/agentSystems';
+import { AgentVisualSyncSystem } from '../ecs/agentSystems';
 import {
   CameraRigComponent,
   KinematicBodyComponent,
   MissionBeaconComponent,
-  PlayerVehicleComponent,
+  PlayerVisualComponent,
   RivalBrainComponent,
   TransformComponent,
-  VehicleInputComponent,
 } from '../ecs/components';
-import {
-  InputSystem,
-  MissionSystem,
-  NetworkSyncSystem,
-  PropSimulationSystem,
-  VehiclePhysicsSystem,
-  WebGLRenderSystem,
-} from '../ecs/systems';
-import { CityResource, MissionResource } from '../ecs/resources';
+import { InputSystem, NetworkSyncSystem, WebGLRenderSystem } from '../ecs/systems';
 import { AudioEngine } from '../engine/audio';
 import { GameInputController } from '../engine/input';
 import { mat4, quat, vec3 } from '../engine/math';
@@ -57,15 +36,15 @@ import { createProceduralTextures, ProceduralTextureSet } from '../engine/textur
 import { FixedTimestepLoop } from '../engine/time';
 import type { GameEvents } from './events/gameEvents';
 import { RealtimeClient } from '../network/RealtimeClient';
+import { Simulation } from '../sim/Simulation';
 import { ProgressionService } from './services/ProgressionService';
 import { SettingsService, WorldSettings } from './services/SettingsService';
 import { buildTelemetry, computeGearAndRpm, GearReadout } from './telemetry';
-import { createAgentVehicleMesh, EntityFactory } from './prefabs';
+import { createAgentVehicleMesh } from './prefabs';
 import { GAME_CONTENT } from './content/catalog';
-import { populationShirts, populationVehicles, resolvePopulation } from './content/population';
+import { populationShirts, populationVehicles } from './content/population';
 import { ChaseCameraController } from './chaseCamera';
 import { BACKEND_ENABLED } from '../config/runtime';
-import { bakeLevel } from './cityBake';
 import { CityMapLayout, CityWorld, createCityWorld } from './cityBuilder';
 import { getLevel } from './content/levels';
 import { themeMapColors, themeTextureLooks, getTheme } from './content/themes';
@@ -73,14 +52,7 @@ import { themeSoundResolver } from './content/sounds';
 import { CitySelection, defaultCity } from './services/CityPreference';
 import { HonkEvent } from '../ecs/events';
 import { honkPan, honkVolume } from './honkRules';
-import { riverRespawn, SINK_DEPTH_M, SINK_SECONDS } from './river';
-import {
-  DifficultyTier,
-  MissionDefinition,
-  MissionManager,
-  missionsFromLevel,
-  MissionProgressSnapshot,
-} from './missions';
+import { DifficultyTier, MissionManager, MissionProgressSnapshot } from './missions';
 import {
   getVehicleArchetype,
   isKnownVehicleId,
@@ -113,16 +85,20 @@ export interface GameSessionState {
   settings: WorldSettings;
 }
 
-
+/**
+ * The browser client: the headless `Simulation` plus everything a player sees,
+ * hears and touches (renderer, camera, particles, audio, input devices) and the
+ * network and storage around it.
+ */
 export class GameWorld {
-  public readonly ecs = new ECSWorld();
+  /** The game itself; everything below only shows it or feeds it inputs. */
+  public readonly sim: Simulation;
   public readonly renderer: WebGL2Renderer;
   public readonly input: GameInputController;
   public readonly camera: Camera;
   public readonly chaseCam: ChaseCameraController;
-  public readonly vehicle: RaycastVehicle;
+  /** The sim's city with its meshes: the same object as `sim.city`. */
   public readonly city: CityWorld;
-  public readonly missions: MissionManager;
   public readonly realtime: RealtimeClient;
   public readonly storage: StorageController;
   public readonly audio: AudioEngine;
@@ -130,11 +106,7 @@ export class GameWorld {
 
   private readonly textures: ProceduralTextureSet;
   private readonly loop: FixedTimestepLoop;
-  private readonly trafficSystem: TrafficAISystem;
   private readonly renderSystem: WebGLRenderSystem;
-  private readonly policeSystem: PolicePursuitSystem;
-  private readonly rivalSystem: RivalRaceSystem;
-  private readonly pedestrianSystem: PedestrianAISystem;
 
   private readonly bodyMeshes = new Map<VehicleArchetypeId, GPUMesh>();
   private readonly wheelMeshes = new Map<VehicleArchetypeId, GPUMesh>();
@@ -142,16 +114,14 @@ export class GameWorld {
   private readonly shadowMesh: GPUMesh;
   private readonly arrowMesh: GPUMesh;
   private readonly beaconMesh: GPUMesh;
-  private readonly playerComp: PlayerVehicleComponent;
+  private readonly playerVisual: PlayerVisualComponent;
 
   private readonly events: GameEvents;
 
   /** HUD telemetry is published at this rate, independent of the frame rate. */
   private static readonly TELEMETRY_HZ = 15;
   private hudEmitAccum = 0;
-  private elapsedTime = 0;
   private sessionStartMs = Date.now();
-  private topSpeedKmh = 0;
   private lastFps = 60;
   private lastRpmNorm = 0.14;
   private impactSoundCooldown = 0;
@@ -160,6 +130,26 @@ export class GameWorld {
   /** The level and theme this world was built from. */
   public readonly citySelection: CitySelection;
   public readonly settings: SettingsService;
+
+  public get ecs() {
+    return this.sim.ecs;
+  }
+
+  public get vehicle(): RaycastVehicle {
+    return this.sim.vehicle;
+  }
+
+  public get missions(): MissionManager {
+    return this.sim.missions;
+  }
+
+  private get elapsedTime(): number {
+    return this.sim.elapsedTime;
+  }
+
+  private get topSpeedKmh(): number {
+    return this.sim.topSpeedKmh;
+  }
 
   constructor(canvas: HTMLCanvasElement, events: GameEvents, city: CitySelection = defaultCity()) {
     this.events = events;
@@ -171,6 +161,25 @@ export class GameWorld {
     this.renderer = new WebGL2Renderer(canvas);
     this.textures = createProceduralTextures(this.renderer.gl, themeTextureLooks(theme));
     this.renderer.adoptTextures(Object.values(this.textures));
+    this.shadowMesh = this.renderer.uploadMesh(createShadowBlobMesh());
+
+    this.sim = new Simulation({
+      level,
+      catalog: GAME_CONTENT,
+      theme,
+      vehicleId: this.activeVehicleId,
+      assets: (population) => {
+        const vehicleMeshes = new Map<VehicleArchetypeId, GPUMesh>();
+        for (const spec of populationVehicles(population)) {
+          vehicleMeshes.set(spec.id, this.renderer.uploadMesh(createAgentVehicleMesh(spec)));
+        }
+        const pedestrianMeshes = new Map<string, GPUMesh>();
+        for (const shirt of populationShirts(population)) {
+          pedestrianMeshes.set(shirt, this.renderer.uploadMesh(createPedestrianMesh(hexToRgb(shirt))));
+        }
+        return { vehicleMeshes, shadowMesh: this.shadowMesh, pedestrianMeshes, whiteTexture: this.textures.white };
+      },
+    });
 
     this.audio = new AudioEngine(themeSoundResolver(theme));
     this.particles = new ParticleSystem(this.renderer, this.textures.white, 260);
@@ -178,19 +187,7 @@ export class GameWorld {
     this.camera = new Camera();
     this.camera.far = 420;
     this.chaseCam = new ChaseCameraController();
-    this.city = createCityWorld(this.renderer, this.textures, bakeLevel(level, GAME_CONTENT), themeMapColors(theme));
-    this.missions = new MissionManager(missionsFromLevel(level));
-    const initialMission = this.missions.getCurrentMission();
-    this.city.setCircuitMode(initialMission.kind === 'circuit');
-
-    const initialSpec = getVehicleArchetype(this.activeVehicleId);
-    this.vehicle = new RaycastVehicle(
-      initialMission.spawn.x,
-      initialMission.spawn.y,
-      initialMission.spawn.z,
-      initialMission.spawn.yawRad,
-    );
-    this.vehicle.applyArchetype(initialSpec);
+    this.city = createCityWorld(this.renderer, this.textures, this.sim.city, themeMapColors(theme));
 
     this.realtime = new RealtimeClient(BACKEND_ENABLED);
     this.storage = new StorageController().registerAdapter(new IndexedDBAdapter('metro_rush_99_db', 1));
@@ -201,36 +198,18 @@ export class GameWorld {
 
     // Pre-build GPU meshes for every vehicle in the catalog
     for (const spec of VEHICLE_ROSTER) {
-      this.bodyMeshes.set(
-        spec.id,
-        this.renderer.uploadMesh(createVehicleBodyMesh(spec.bodyStyle, spec.primaryColor)),
-      );
-      this.wheelMeshes.set(
-        spec.id,
-        this.renderer.uploadMesh(createWheelMesh(spec.wheelRadius, spec.wheelWidth)),
-      );
-      this.cockpitMeshes.set(
-        spec.id,
-        this.renderer.uploadMesh(createCockpitDashMesh(spec.primaryColor)),
-      );
+      this.bodyMeshes.set(spec.id, this.renderer.uploadMesh(createVehicleBodyMesh(spec.bodyStyle, spec.primaryColor)));
+      this.wheelMeshes.set(spec.id, this.renderer.uploadMesh(createWheelMesh(spec.wheelRadius, spec.wheelWidth)));
+      this.cockpitMeshes.set(spec.id, this.renderer.uploadMesh(createCockpitDashMesh(spec.primaryColor)));
     }
 
-    const remoteBodyMesh = this.renderer.uploadMesh(
-      createVehicleBodyMesh('coupe', [1, 1, 1]),
-    );
-    this.shadowMesh = this.renderer.uploadMesh(createShadowBlobMesh());
+    const remoteBodyMesh = this.renderer.uploadMesh(createVehicleBodyMesh('coupe', [1, 1, 1]));
     this.arrowMesh = this.renderer.uploadMesh(createArrowMesh([1.0, 0.82, 0.14]));
     this.beaconMesh = this.renderer.uploadMesh(
       createCylinderMesh(2.4, 0.2, 13.0, 6, [1.0, 0.78, 0.12], [1.0, 0.95, 0.45]),
     );
 
-    // World resources (singletons, no placeholder entities)
-    this.ecs
-      .setResource(CityResource, new CityResource(this.city))
-      .setResource(MissionResource, new MissionResource(this.missions));
-
-    // Mission Beacon ECS Entity
-    const missionEntity = this.ecs.createEntity();
+    // Mission beacon
     const beaconItem: RenderItem = {
       mesh: this.beaconMesh,
       texture: this.textures.white,
@@ -239,11 +218,7 @@ export class GameWorld {
       boundingCenter: vec3.create(),
       boundingScale: 1.5,
     };
-    this.ecs.addComponent(
-      missionEntity,
-      MissionBeaconComponent,
-      new MissionBeaconComponent(this.missions, beaconItem),
-    );
+    this.ecs.addComponent(this.ecs.createEntity(), MissionBeaconComponent, new MissionBeaconComponent(beaconItem));
 
     this.missions.onCheckpointCleared = () => {
       this.audio.playCheckpoint(false);
@@ -264,24 +239,18 @@ export class GameWorld {
       });
     };
 
-    // Player Vehicle ECS Entity
-    const playerEntity = this.ecs.createEntity();
-    const playerTf = new TransformComponent();
-    vec3.copy(playerTf.position, this.vehicle.position);
-    vec3.copy(playerTf.prevPosition, this.vehicle.position);
-
+    // The player's car as drawn: nodes and render items on the sim's player entity.
+    const playerEntity = this.sim.playerEntity;
+    const playerNode = this.ecs.requireComponent(playerEntity, TransformComponent).node;
     const bodyNode = new TransformNode();
-    playerTf.node.addChild(bodyNode);
-
+    playerNode.addChild(bodyNode);
     const wheelNodes: [TransformNode, TransformNode, TransformNode, TransformNode] = [
       new TransformNode(),
       new TransformNode(),
       new TransformNode(),
       new TransformNode(),
     ];
-    for (let i = 0; i < 4; i++) {
-      playerTf.node.addChild(wheelNodes[i]);
-    }
+    for (let i = 0; i < 4; i++) playerNode.addChild(wheelNodes[i]);
 
     const bodyRenderItem: RenderItem = {
       mesh: this.bodyMeshes.get(this.activeVehicleId)!,
@@ -329,7 +298,7 @@ export class GameWorld {
       reflectStrength: 0.15,
     };
 
-    this.playerComp = new PlayerVehicleComponent(
+    this.playerVisual = new PlayerVisualComponent(
       this.vehicle,
       bodyNode,
       wheelNodes,
@@ -339,36 +308,12 @@ export class GameWorld {
       arrowRenderItem,
       cockpitRenderItem,
     );
-
     this.ecs
-      .addComponent(playerEntity, TransformComponent, playerTf)
-      .addComponent(playerEntity, VehicleInputComponent, new VehicleInputComponent())
-      .addComponent(playerEntity, PlayerVehicleComponent, this.playerComp)
+      .addComponent(playerEntity, PlayerVisualComponent, this.playerVisual)
       .addComponent(playerEntity, CameraRigComponent, new CameraRigComponent(this.chaseCam));
 
-    // Spawn AI Traffic, Police, Rivals, Pedestrians
-    const population = resolvePopulation(level, GAME_CONTENT, theme);
-    const vehicleMeshes = new Map<VehicleArchetypeId, GPUMesh>();
-    for (const spec of populationVehicles(population)) {
-      vehicleMeshes.set(spec.id, this.renderer.uploadMesh(createAgentVehicleMesh(spec)));
-    }
-    const pedestrianMeshes = new Map<string, GPUMesh>();
-    for (const shirt of populationShirts(population)) {
-      pedestrianMeshes.set(shirt, this.renderer.uploadMesh(createPedestrianMesh(hexToRgb(shirt))));
-    }
-    new EntityFactory(
-      this.ecs,
-      { vehicleMeshes, shadowMesh: this.shadowMesh, pedestrianMeshes, whiteTexture: this.textures.white },
-      population,
-    ).spawnAll(this.city.roadGraph);
-
-    // Register ECS Fixed & Render Systems
-    this.trafficSystem = new TrafficAISystem();
-    this.renderSystem = new WebGLRenderSystem(this.renderer, this.camera, this.particles);
-    this.policeSystem = new PolicePursuitSystem();
-    this.rivalSystem = new RivalRaceSystem();
-    this.pedestrianSystem = new PedestrianAISystem();
-
+    // Client systems around the sim's: input first, networking after the mission, then drawing.
+    this.renderSystem = new WebGLRenderSystem(this.renderer, this.camera, this.particles, this.city);
     this.ecs
       .addFixedSystem(
         new InputSystem(this.input, {
@@ -387,24 +332,8 @@ export class GameWorld {
           onToggleHeadlights: () => this.cycleHeadlights(),
         }),
       )
-      .addFixedSystem(new VehiclePhysicsSystem())
-      .addFixedSystem(new PropSimulationSystem())
-      .addFixedSystem(this.trafficSystem)
-      .addFixedSystem(this.policeSystem)
-      .addFixedSystem(this.rivalSystem)
-      .addFixedSystem(this.pedestrianSystem)
-      .addFixedSystem(new AgentLocomotionSystem())
-      .addFixedSystem(new AgentTrafficCollisionSystem())
-      .addFixedSystem(new AgentStaticCollisionSystem())
-      .addFixedSystem(new AgentPlayerCollisionSystem())
-      .addFixedSystem(new MissionSystem())
       .addFixedSystem(
-        new NetworkSyncSystem(
-          this.realtime,
-          remoteBodyMesh,
-          this.wheelMeshes.get('kestrel_gt')!,
-          this.textures.white,
-        ),
+        new NetworkSyncSystem(this.realtime, remoteBodyMesh, this.wheelMeshes.get('kestrel_gt')!, this.textures.white),
       )
       .addRenderSystem(new AgentVisualSyncSystem())
       .addRenderSystem(this.renderSystem);
@@ -413,8 +342,8 @@ export class GameWorld {
     this.settings = new SettingsService({
       renderer: this.renderer,
       vehicle: this.vehicle,
-      traffic: this.trafficSystem,
-      police: this.policeSystem,
+      traffic: this.sim.traffic,
+      police: this.sim.police,
       camera: this.chaseCam,
       mirror: this.renderSystem,
       audio: this.audio,
@@ -422,35 +351,6 @@ export class GameWorld {
     });
 
     this.loop = new FixedTimestepLoop(this.fixedUpdate, this.render);
-  }
-
-  private resetRivalsForMission(): void {
-    const m = this.missions.getCurrentMission();
-    const rivals = this.ecs.query(RivalBrainComponent, KinematicBodyComponent);
-    const fwdX = -Math.sin(m.spawn.yawRad);
-    const fwdZ = -Math.cos(m.spawn.yawRad);
-    const rightX = Math.cos(m.spawn.yawRad);
-    const rightZ = -Math.sin(m.spawn.yawRad);
-
-    for (let i = 0; i < rivals.length; i++) {
-      const r = this.ecs.requireComponent(rivals[i], RivalBrainComponent);
-      const body = this.ecs.requireComponent(rivals[i], KinematicBodyComponent).body;
-      r.checkpointIndex = 0;
-      r.lap = 1;
-      r.finished = false;
-      r.clearRoute();
-      body.stunTimer = 0;
-      vec3.set(body.velocity, 0, 0, 0);
-      const side = (i % 2 === 0 ? -1 : 1) * 3.8;
-      const back = (Math.floor(i / 2) + 1) * 6.5;
-      vec3.set(
-        body.position,
-        m.spawn.x + rightX * side - fwdX * back,
-        0.65,
-        m.spawn.z + rightZ * side - fwdZ * back,
-      );
-      body.headingRad = m.spawn.yawRad;
-    }
   }
 
   public get activeVehicleId(): VehicleArchetypeId {
@@ -465,12 +365,12 @@ export class GameWorld {
     if (!this.progression.selectVehicle(id)) return;
     const spec = getVehicleArchetype(id);
     this.vehicle.applyArchetype(spec);
-    this.playerComp.bodyRenderItem.mesh = this.bodyMeshes.get(spec.id)!;
+    this.playerVisual.bodyRenderItem.mesh = this.bodyMeshes.get(spec.id)!;
     const wheelMesh = this.wheelMeshes.get(spec.id)!;
     for (let i = 0; i < 4; i++) {
-      this.playerComp.wheelRenderItems[i].mesh = wheelMesh;
+      this.playerVisual.wheelRenderItems[i].mesh = wheelMesh;
     }
-    this.playerComp.cockpitRenderItem.mesh = this.cockpitMeshes.get(spec.id)!;
+    this.playerVisual.cockpitRenderItem.mesh = this.cockpitMeshes.get(spec.id)!;
   }
 
   public toggleUnlockAllGarage(): void {
@@ -490,10 +390,7 @@ export class GameWorld {
   }
 
   public setDifficulty(diff: DifficultyTier): void {
-    this.missions.difficulty = diff;
-    this.policeSystem.difficulty = diff;
-    this.rivalSystem.difficulty = diff;
-    this.vehicle.difficultyDamageScale = diff === 'amateur' ? 0.65 : 1.35;
+    this.sim.setDifficulty(diff);
   }
 
   public setTrafficDensity(d: number): void {
@@ -592,9 +489,9 @@ export class GameWorld {
 
   /** Put a freshly built world back into a captured state. Call before start(). */
   public restoreSessionState(state: GameSessionState): void {
-    this.elapsedTime = state.elapsedTime;
+    this.sim.elapsedTime = state.elapsedTime;
     this.sessionStartMs = state.sessionStartMs;
-    this.topSpeedKmh = state.topSpeedKmh;
+    this.sim.topSpeedKmh = state.topSpeedKmh;
 
     if (isKnownVehicleId(state.vehicleId) && this.isVehicleUnlocked(state.vehicleId)) {
       this.selectVehicle(state.vehicleId);
@@ -688,84 +585,41 @@ export class GameWorld {
 
   private readonly hornForward = vec3.create();
 
-  /** Seconds left of sinking after going into the river; 0 when on land. */
-  private sinkTimer = 0;
-  private readonly sinkAt = vec3.create();
-
-  private splashIntoRiver(): void {
-    const v = this.vehicle;
+  private splash(): void {
+    const { x, z } = this.vehicle.position;
     for (let i = 0; i < 24; i++) {
       const a = (i / 24) * Math.PI * 2;
-      const { x, z } = v.position;
       this.particles.spawn(x, 0.3, z, Math.cos(a) * 4, 6 + (i % 4), Math.sin(a) * 4, 0.5, 0.5, 0.5, SPLASH_TINT, 0.9, -14);
     }
     this.audio.playImpact(0.6);
-    vec3.copy(this.sinkAt, v.position);
-    this.sinkTimer = SINK_SECONDS;
-    this.holdSinking(0);
   }
 
-  /** Dead in the water: no speed, slowly going under, whatever physics wanted this step. */
-  private holdSinking(dt: number): void {
-    const v = this.vehicle;
-    this.sinkTimer = Math.max(0, this.sinkTimer - dt);
-    const progress = 1 - this.sinkTimer / SINK_SECONDS;
-    vec3.set(v.position, this.sinkAt.x, this.sinkAt.y - progress * SINK_DEPTH_M, this.sinkAt.z);
-    vec3.set(v.velocity, 0, 0, 0);
-    vec3.set(v.angularVelocity, 0, 0, 0);
-    v.forwardSpeedMs = 0;
-    if (this.sinkTimer === 0) this.backToBank();
-  }
-
-  /** Put the car back on the nearest bank road. Damage stays: the river is no repair shop. */
-  private backToBank(): void {
-    const v = this.vehicle;
-    const river = this.city.river;
-    if (!river) return; // only a level with a river has water to sink in
-    const pose = riverRespawn(river, this.sinkAt.x, this.sinkAt.z);
-    const health = v.health;
-    const deform: typeof v.deformLevels = [...v.deformLevels];
-    v.reset(pose.x, 0.85, pose.z, pose.yawRad);
-    v.health = health;
-    v.deformLevels = deform;
-    this.chaseCam.snapToVehicle(this.camera, v);
+  private snapCamera(): void {
+    this.chaseCam.snapToVehicle(this.camera, this.vehicle);
   }
 
   public resetVehicle(): void {
-    const m = this.missions.getCurrentMission();
-    this.sinkTimer = 0;
-    this.vehicle.reset(m.spawn.x, m.spawn.y, m.spawn.z, m.spawn.yawRad);
-    this.chaseCam.snapToVehicle(this.camera, this.vehicle);
+    this.sim.resetVehicle();
+    this.snapCamera();
   }
 
   public startMission(id: string): void {
-    this.applyMissionStart(this.missions.startMissionById(id, this.vehicle.propsSmashed));
+    this.sim.startMission(id);
+    this.snapCamera();
   }
 
   public restartMission(): void {
-    this.applyMissionStart(this.missions.restartCurrentMission(this.vehicle.propsSmashed));
+    this.sim.restartMission();
+    this.snapCamera();
   }
 
   public cycleMission(): void {
-    this.applyMissionStart(this.missions.cycleMission(this.vehicle.propsSmashed));
-  }
-
-  private applyMissionStart(m: MissionDefinition): void {
-    // Rampage needs a fresh set of props: already-smashed props never count twice.
-    if (m.kind === 'rampage') {
-      this.resetArenaProps();
-    }
-    this.city.setCircuitMode(m.kind === 'circuit');
-    this.sinkTimer = 0;
-    this.vehicle.reset(m.spawn.x, m.spawn.y, m.spawn.z, m.spawn.yawRad);
-    this.resetRivalsForMission();
-    this.chaseCam.snapToVehicle(this.camera, this.vehicle);
+    this.sim.cycleMission();
+    this.snapCamera();
   }
 
   public resetArenaProps(): void {
-    this.city.resetProps();
-    this.vehicle.propsSmashed = 0;
-    this.missions.rebaseSmashCount(0);
+    this.sim.resetArenaProps();
   }
 
   public cycleCamera(): void {
@@ -811,25 +665,14 @@ export class GameWorld {
   }
 
   private readonly fixedUpdate = (dt: number): void => {
-    this.elapsedTime += dt;
     this.impactSoundCooldown = Math.max(0, this.impactSoundCooldown - dt);
 
-    this.ecs.stepFixed(dt, this.elapsedTime);
-
+    const stepEvents = this.sim.step(dt);
     this.playHorns();
-
-    // In the river (fell short of a drawbridge jump): splash, sink dead in the water, then back to the bank road.
-    if (this.sinkTimer > 0) {
-      this.holdSinking(dt);
-    } else if (this.vehicle.currentSurface === 'water' && this.vehicle.groundedCount > 0) {
-      this.splashIntoRiver();
-    }
+    if (stepEvents.splashed) this.splash();
+    if (stepEvents.backOnBank) this.snapCamera();
 
     const speedMs = Math.abs(this.vehicle.forwardSpeedMs);
-    const speedKmh = Math.round(speedMs * 3.6);
-    if (speedKmh > this.topSpeedKmh) {
-      this.topSpeedKmh = speedKmh;
-    }
 
     const { rpmNorm } = this.computeGearAndRpm();
     this.lastRpmNorm = rpmNorm;
@@ -892,7 +735,7 @@ export class GameWorld {
       drive.throttle,
       this.vehicle.isDrifting,
       isHeavy,
-      this.policeSystem.anyChasing,
+      this.sim.anyPoliceChasing,
       this.elapsedTime,
     );
   };
@@ -920,8 +763,8 @@ export class GameWorld {
         missions: this.missions,
         city: this.city,
         progression: this.progression,
-        policeChasing: this.policeSystem.anyChasing,
-        sinking: this.sinkTimer > 0,
+        policeChasing: this.sim.anyPoliceChasing,
+        sinking: this.sim.sinking,
         topSpeedKmh: this.topSpeedKmh,
         fps: this.lastFps,
         drawCalls: this.renderer.lastDrawCalls,

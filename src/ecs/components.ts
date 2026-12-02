@@ -1,14 +1,13 @@
 import { Component, TransportKind } from '@metro/shared';
-import { DriveInputs } from '../engine/input';
+import type { DriveInputs } from '../engine/input';
 import { quat, Quat, vec3, Vec3 } from '../engine/math';
 import { AgentPhysicsBody, RaycastVehicle } from '../engine/physics';
-import { RenderItem } from '../engine/renderer';
+import type { RenderItem } from '../engine/renderer';
 import { TransformNode } from '../engine/scene';
-import { ChaseCameraController } from '../game/chaseCamera';
+import type { ChaseCameraController } from '../game/chaseCamera';
 import type { CityRoadNode } from '../game/cityBake';
 import type { CrosswalkSpan } from '../game/crosswalks';
 import { createHonkState, HonkState } from '../game/honkRules';
-import { MissionManager } from '../game/missions';
 import { VehicleArchetypeId } from '../game/vehicles';
 
 export class TransformComponent extends Component {
@@ -30,8 +29,17 @@ export class VehicleInputComponent extends Component {
   };
 }
 
+/** The car a player drives: its physics body. What it looks like is `PlayerVisualComponent`, on the client only. */
 export class PlayerVehicleComponent extends Component {
   public static override readonly typeName = 'PlayerVehicleComponent';
+  constructor(public readonly vehicle: RaycastVehicle) {
+    super();
+  }
+}
+
+/** How the player's car is drawn: scene nodes and mesh items, posed by the render system. */
+export class PlayerVisualComponent extends Component {
+  public static override readonly typeName = 'PlayerVisualComponent';
   public readonly vehicle: RaycastVehicle;
   public readonly bodyNode: TransformNode;
   public readonly wheelNodes: [TransformNode, TransformNode, TransformNode, TransformNode];
@@ -293,16 +301,15 @@ export class CameraRigComponent extends Component {
   }
 }
 
+/** The floating checkpoint beacon (client only); the render system places it at the mission's next target. */
 export class MissionBeaconComponent extends Component {
   public static override readonly typeName = 'MissionBeaconComponent';
-  public readonly manager: MissionManager;
   public readonly beaconItem: RenderItem;
   public readonly beaconNode: TransformNode = new TransformNode();
   public visible = false;
 
-  constructor(manager: MissionManager, beaconItem: RenderItem) {
+  constructor(beaconItem: RenderItem) {
     super();
-    this.manager = manager;
     this.beaconItem = beaconItem;
   }
 }

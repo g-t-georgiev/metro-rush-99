@@ -64,11 +64,10 @@ function setup() {
   );
   const player = new RaycastVehicle(-200, 0.85, -120, 0);
   player.applyArchetype(getVehicleArchetype('kestrel_gt'));
-  const stub = {} as never;
   world.addComponent(
     world.createEntity(),
     PlayerVehicleComponent,
-    new PlayerVehicleComponent(player, stub, [stub, stub, stub, stub], stub, [stub, stub, stub, stub], stub, stub, stub),
+    new PlayerVehicleComponent(player),
   );
   const police = new PolicePursuitSystem();
   police.density = 1;

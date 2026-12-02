@@ -7,14 +7,12 @@ import {
   createPlaneMesh,
   createRampMesh,
 } from '../engine/mesh';
-import { DynamicPropBody, SpatialHashGrid, StaticCollider, SurfaceType } from '../engine/physics';
-import { PropGrid } from '../engine/propGrid';
 import { GPUMesh, InstancedMeshBatch, RenderItem, WebGL2Renderer } from '../engine/renderer';
 import { ProceduralTextureSet } from '../engine/textures';
-import { CityBake, CityMapLayout, CityRoadGraph, RGBA, StaticPiece, surfaceAt } from './cityBake';
+import { CityMapLayout, RGBA, StaticPiece } from './cityBake';
+import { CitySim, trainLoopPoint } from './citySim';
 import { CROSSWALK_WIDTH_M } from './crosswalks';
-import { drawbridgeAngleRad, drawbridgeOpenRatio, poseDrawbridgeColliders } from './drawbridge';
-import { quayWalls, RiverLayout } from './river';
+import { quayWalls } from './river';
 import { SignalLight, signalLight } from './trafficRules';
 
 export type {
@@ -26,24 +24,18 @@ export type {
   GroundRect,
 } from './cityBake';
 export { buildRoadNodes, ROAD_HALF_WIDTH_M, splitAroundRoads } from './cityBake';
+export type { CitySim } from './citySim';
+export { createCitySim } from './citySim';
 
 /*
  * The visual half of a city: meshes, instanced batches and the per-frame
  * animation (signals, drawbridge, train, props) built over a `CityBake`.
  */
 
-export interface CityWorld {
-  /** The static data this city was built from (`cityBake.ts`). */
-  bake: CityBake;
-  halfExtent: number;
-  spatialGrid: SpatialHashGrid;
-  staticColliders: StaticCollider[];
+/** A city with its visuals: the same object as its `CitySim`, with meshes and batches added. */
+export interface CityWorld extends CitySim {
   staticRenderItems: RenderItem[];
   circuitRenderItems: RenderItem[];
-  circuitActive: boolean;
-  props: DynamicPropBody[];
-  /** Spatial index over `props`, rebuilt every fixed step after they move. */
-  propGrid: PropGrid;
   crateBatch: InstancedMeshBatch;
   barrelBatch: InstancedMeshBatch;
   poleBatch: InstancedMeshBatch;
@@ -52,20 +44,11 @@ export interface CityWorld {
   signalBatch: InstancedMeshBatch;
   /** Zebra stripes of every crosswalk (static). */
   crosswalkBatch: InstancedMeshBatch;
+  /** The minimap's blocks, recoloured by the theme. */
   mapLayout: CityMapLayout;
-  roadGraph: CityRoadGraph;
-  drawbridgeAngleRad: number;
-  /** Where the drawbridge is: its leaves are hinged at x ± halfSpan on the street at z. */
-  drawbridge: { x: number; z: number; halfSpan: number; width: number } | undefined;
-  /** The harbour river: walled banks and where to put back a car that ends up in it. */
-  river: RiverLayout | undefined;
-  drawbridgeOpenRatio: number;
-  trainPose: { x: number; z: number; yawRad: number };
-  getSurfaceAt: (x: number, z: number) => SurfaceType;
-  setCircuitMode: (active: boolean) => void;
-  updateDynamicWorld: (elapsedTime: number) => void;
+  /** Poses the signals, drawbridge leaves and train cars from the sim's state at `elapsedTime`. */
+  updateVisuals: (elapsedTime: number) => void;
   updatePropInstances: (alpha: number) => void;
-  resetProps: () => void;
 }
 
 function makeTransform(x: number, y: number, z: number, yawRad = 0): Mat4 {
@@ -122,9 +105,10 @@ function materialTexture(textures: ProceduralTextureSet, material: Material): We
 export function createCityWorld(
   renderer: WebGL2Renderer,
   textures: ProceduralTextureSet,
-  bake: CityBake,
+  sim: CitySim,
   mapColors?: Partial<Record<Material, string>>,
 ): CityWorld {
+  const { bake } = sim;
   const { halfExtent, avenuesX, streetsZ } = bake;
   const staticRenderItems: RenderItem[] = [];
   const circuitRenderItems: RenderItem[] = [];
@@ -266,11 +250,6 @@ export function createCityWorld(
     }
   }
 
-  const baseColliders = bake.baseColliders;
-  const activeStaticColliders: StaticCollider[] = [...baseColliders];
-  const spatialGrid = new SpatialHashGrid(36);
-  spatialGrid.build(activeStaticColliders);
-
   // 9. Instanced breakable props.
   const crateMesh = renderer.uploadMesh(createBoxMesh(1.3, 1.3, 1.3, [1, 1, 1], 1));
   const barrelMesh = renderer.uploadMesh(createCylinderMesh(0.52, 0.52, 1.35, 10, [1, 1, 1]));
@@ -278,31 +257,9 @@ export function createCityWorld(
   const hydrantMesh = renderer.uploadMesh(createCylinderMesh(0.28, 0.34, 1.05, 8, [1, 1, 1]));
 
   const seeds = bake.props;
-  const props: DynamicPropBody[] = [];
-  const populateProps = (): void => {
-    props.length = 0;
-    seeds.forEach((seed, i) => {
-      props.push({
-        id: i + 1,
-        kind: seed.kind,
-        position: vec3.create(seed.x, seed.y, seed.z),
-        prevPosition: vec3.create(seed.x, seed.y, seed.z),
-        rotation: quat.identity(),
-        prevRotation: quat.identity(),
-        velocity: vec3.create(0, 0, 0),
-        angularVelocity: vec3.create(0, 0, 0),
-        halfExtents: { ...seed.halfExtents },
-        radius: seed.radius,
-        mass: seed.mass,
-        hitOnce: false,
-        tint: [1, 1, 1, 1],
-      });
-    });
-  };
-  populateProps();
-  const propGrid = new PropGrid(props);
+  const { props } = sim;
 
-  const countOf = (kind: DynamicPropBody['kind']) => Math.max(1, seeds.filter((p) => p.kind === kind).length);
+  const countOf = (kind: (typeof seeds)[number]['kind']) => Math.max(1, seeds.filter((p) => p.kind === kind).length);
   const crateBatch = renderer.createInstancedBatch(crateMesh, textures.crateWood, countOf('crate'));
   const barrelBatch = renderer.createInstancedBatch(barrelMesh, textures.barrelStripe, countOf('barrel'));
   const poleBatch = renderer.createInstancedBatch(poleMesh, textures.white, countOf('pole'));
@@ -400,34 +357,48 @@ export function createCityWorld(
   });
   renderer.uploadInstancedBatch(crosswalkBatch, stripeCenters.length);
 
-  const evalLoopPoint = (distAlong: number): { x: number; z: number; yawRad: number } => {
-    if (!transit) return { x: 0, z: 0, yawRad: 0 };
-    const { minX, maxX, minZ, maxZ } = transit;
-    const spanX = maxX - minX;
-    const spanZ = maxZ - minZ;
-    const perimeter = 2 * (spanX + spanZ);
-    let d = ((distAlong % perimeter) + perimeter) % perimeter;
-    if (d < spanX) return { x: minX + d, z: minZ, yawRad: -Math.PI * 0.5 };
-    d -= spanX;
-    if (d < spanZ) return { x: maxX, z: minZ + d, yawRad: Math.PI };
-    d -= spanZ;
-    if (d < spanX) return { x: maxX - d, z: maxZ, yawRad: Math.PI * 0.5 };
-    d -= spanX;
-    return { x: minX, z: maxZ - d, yawRad: 0 };
-  };
   const carQ = quat.identity();
   const carPos = vec3.create();
 
-  const cityWorld: CityWorld = {
-    bake,
-    halfExtent,
-    spatialGrid,
-    staticColliders: activeStaticColliders,
+  const updateVisuals = (elapsedTime: number): void => {
+    updateSignals(elapsedTime);
+    // 1. Drawbridge leaves, at the angle the sim set.
+    const { drawbridge } = bake;
+    if (drawbridge && leaves) {
+      const angle = sim.drawbridgeAngleRad;
+      const { x, z, halfSpan: leafLength } = drawbridge;
+      const halfLeaf = leafLength * 0.5;
+      const cosA = Math.cos(angle);
+      const cy = 0.25 + halfLeaf * Math.sin(angle);
+      const wCx = x - leafLength + halfLeaf * cosA;
+      quat.fromAxisAngle(leafQ, LEAF_AXIS, angle);
+      vec3.set(leafPos, wCx, cy, z);
+      mat4.fromPositionQuatScale(leaves.west.worldMatrix, leafPos, leafQ, LEAF_SCALE);
+      vec3.set(leaves.west.boundingCenter, wCx, cy, z);
+
+      const eCx = x + leafLength - halfLeaf * cosA;
+      quat.fromAxisAngle(leafQ, LEAF_AXIS, -angle);
+      vec3.set(leafPos, eCx, cy, z);
+      mat4.fromPositionQuatScale(leaves.east.worldMatrix, leafPos, leafQ, LEAF_SCALE);
+      vec3.set(leaves.east.boundingCenter, eCx, cy, z);
+    }
+
+    // 2. Elevated train.
+    if (transit) {
+      const trainDist = elapsedTime * transit.train.speedMs;
+      for (let c = 0; c < trainCars.length; c++) {
+        const pose = trainLoopPoint(transit, trainDist - c * transit.train.carSpacingM);
+        quat.fromEulerYXZ(carQ, pose.yawRad, 0, 0);
+        vec3.set(carPos, pose.x, transit.heightM + 0.55, pose.z);
+        mat4.fromPositionQuatScale(trainCars[c].worldMatrix, carPos, carQ, LEAF_SCALE);
+        vec3.set(trainCars[c].boundingCenter, pose.x, transit.heightM + 1.5, pose.z);
+      }
+    }
+  };
+
+  const visuals = {
     staticRenderItems,
     circuitRenderItems,
-    circuitActive: false,
-    props,
-    propGrid,
     crateBatch,
     barrelBatch,
     poleBatch,
@@ -440,71 +411,12 @@ export function createCityWorld(
           blocks: bake.mapLayout.blocks.map((b) => ({ ...b, color: (b.material && mapColors[b.material]) || b.color })),
         }
       : bake.mapLayout,
-    roadGraph: bake.roadGraph,
-    drawbridgeAngleRad: 0,
-    drawbridge: bake.drawbridge ?? undefined,
-    river: river ?? undefined,
-    drawbridgeOpenRatio: 0,
-    trainPose: evalLoopPoint(0),
-    getSurfaceAt(x: number, z: number): SurfaceType {
-      return surfaceAt(bake, x, z, cityWorld.drawbridgeOpenRatio);
-    },
-    setCircuitMode(active: boolean): void {
-      if (cityWorld.circuitActive === active) return;
-      cityWorld.circuitActive = active;
-      activeStaticColliders.length = 0;
-      activeStaticColliders.push(...baseColliders);
-      if (active) activeStaticColliders.push(...bake.circuitColliders);
-      spatialGrid.build(activeStaticColliders);
-    },
-    updateDynamicWorld(elapsedTime: number): void {
-      updateSignals(elapsedTime);
-      // 1. Drawbridge cycle (drawbridge.ts): low leaves are ramps, raised ones a wall.
-      const { drawbridge, drawbridgeColliders } = bake;
-      if (drawbridge && drawbridgeColliders && leaves) {
-        const openRatio = drawbridgeOpenRatio(elapsedTime);
-        const angle = drawbridgeAngleRad(openRatio);
-        cityWorld.drawbridgeAngleRad = angle;
-        cityWorld.drawbridgeOpenRatio = openRatio;
-        const { x, z, halfSpan: leafLength } = drawbridge;
-        poseDrawbridgeColliders(drawbridgeColliders, openRatio, x, leafLength);
-
-        const halfLeaf = leafLength * 0.5;
-        const cosA = Math.cos(angle);
-        const cy = 0.25 + halfLeaf * Math.sin(angle);
-        const wCx = x - leafLength + halfLeaf * cosA;
-        quat.fromAxisAngle(leafQ, LEAF_AXIS, angle);
-        vec3.set(leafPos, wCx, cy, z);
-        mat4.fromPositionQuatScale(leaves.west.worldMatrix, leafPos, leafQ, LEAF_SCALE);
-        vec3.set(leaves.west.boundingCenter, wCx, cy, z);
-
-        const eCx = x + leafLength - halfLeaf * cosA;
-        quat.fromAxisAngle(leafQ, LEAF_AXIS, -angle);
-        vec3.set(leafPos, eCx, cy, z);
-        mat4.fromPositionQuatScale(leaves.east.worldMatrix, leafPos, leafQ, LEAF_SCALE);
-        vec3.set(leaves.east.boundingCenter, eCx, cy, z);
-      }
-
-      // 2. Elevated train.
-      if (transit) {
-        const trainDist = elapsedTime * transit.train.speedMs;
-        for (let c = 0; c < trainCars.length; c++) {
-          const pose = evalLoopPoint(trainDist - c * transit.train.carSpacingM);
-          quat.fromEulerYXZ(carQ, pose.yawRad, 0, 0);
-          vec3.set(carPos, pose.x, transit.heightM + 0.55, pose.z);
-          mat4.fromPositionQuatScale(trainCars[c].worldMatrix, carPos, carQ, LEAF_SCALE);
-          vec3.set(trainCars[c].boundingCenter, pose.x, transit.heightM + 1.5, pose.z);
-          if (c === 0) cityWorld.trainPose = pose;
-        }
-      }
-    },
+    updateVisuals,
     updatePropInstances,
-    resetProps: () => {
-      populateProps();
-      propGrid.rebuild();
-    },
   };
-
+  // The same object as the sim, so systems holding either see one city.
+  const cityWorld: CityWorld = Object.assign(sim, visuals);
+  updateVisuals(0);
   return cityWorld;
 }
 

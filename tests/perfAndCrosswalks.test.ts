@@ -212,11 +212,10 @@ describe('smoothing above 60 Hz', () => {
     const world = new ECSWorld();
     const car = new RaycastVehicle(500, 0.85, 500, 0);
     car.applyArchetype(getVehicleArchetype('kestrel_gt'));
-    const stub = {} as never;
     world.addComponent(
       world.createEntity(),
       PlayerVehicleComponent,
-      new PlayerVehicleComponent(car, stub, [stub, stub, stub, stub], stub, [stub, stub, stub, stub], stub, stub, stub),
+      new PlayerVehicleComponent(car),
     );
     world.addFixedSystem(new PedestrianAISystem());
     world.addRenderSystem(new AgentVisualSyncSystem());
@@ -311,11 +310,10 @@ describe('crosswalks', () => {
     const world = new ECSWorld();
     const car = new RaycastVehicle(900, 0.85, 900, 0);
     car.applyArchetype(getVehicleArchetype('kestrel_gt'));
-    const stub = {} as never;
     world.addComponent(
       world.createEntity(),
       PlayerVehicleComponent,
-      new PlayerVehicleComponent(car, stub, [stub, stub, stub, stub], stub, [stub, stub, stub, stub], stub, stub, stub),
+      new PlayerVehicleComponent(car),
     );
     world.addFixedSystem(new PedestrianAISystem());
     const span = crosswalkSpan(junction, 'n');

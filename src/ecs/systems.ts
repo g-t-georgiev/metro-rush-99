@@ -2,7 +2,6 @@ import { ECSWorld, EntityId, PeerVehicleSnapshot, RoomPeerInfo, System, SystemCo
 import { GameInputController } from '../engine/input';
 import { clamp, mat4, quat, vec3, Vec3 } from '../engine/math';
 import { ParticleSystem } from '../engine/particles';
-import { stepDynamicProps } from '../engine/physics';
 import { GPUMesh, InstancedMeshBatch, RenderItem, WebGL2Renderer } from '../engine/renderer';
 import { Camera, TransformNode } from '../engine/scene';
 import { MIRROR_MIN_CSS_WIDTH, MIRROR_RECT } from '../game/mirrorLayout';
@@ -12,13 +11,15 @@ import {
   CameraRigComponent,
   MissionBeaconComponent,
   PlayerVehicleComponent,
+  PlayerVisualComponent,
   RemoteVehicleComponent,
   RenderableComponent,
   ShadowCasterComponent,
   TransformComponent,
   VehicleInputComponent,
 } from './components';
-import { CityResource } from './resources';
+import { MissionResource } from './resources';
+import type { CityWorld } from '../game/cityBuilder';
 
 export class InputSystem extends System {
   public readonly name = 'InputSystem';
@@ -84,119 +85,6 @@ export class InputSystem extends System {
     for (let i = 0; i < entities.length; i++) {
       const comp = world.requireComponent(entities[i], VehicleInputComponent);
       comp.inputs = drive;
-    }
-  }
-}
-
-export class VehiclePhysicsSystem extends System {
-  public readonly name = 'VehiclePhysicsSystem';
-
-  public update(world: ECSWorld, ctx: SystemContext): void {
-    const cityRes = world.getResource(CityResource);
-    if (!cityRes) return;
-    const { city } = cityRes;
-
-    city.updateDynamicWorld(ctx.elapsedTime);
-
-    const carEntities = world.query(PlayerVehicleComponent, VehicleInputComponent, TransformComponent);
-    for (let i = 0; i < carEntities.length; i++) {
-      const id = carEntities[i];
-      const car = world.requireComponent(id, PlayerVehicleComponent);
-      const input = world.requireComponent(id, VehicleInputComponent);
-      const tf = world.requireComponent(id, TransformComponent);
-
-      car.vehicle.step(
-        input.inputs,
-        city.spatialGrid,
-        city.propGrid,
-        city.halfExtent,
-        ctx.dt,
-        city.getSurfaceAt,
-      );
-
-      vec3.copy(tf.prevPosition, car.vehicle.prevPosition);
-      vec3.copy(tf.position, car.vehicle.position);
-      quat.copy(tf.prevRotation, car.vehicle.prevRotation);
-      quat.copy(tf.rotation, car.vehicle.rotation);
-    }
-  }
-}
-
-export class PropSimulationSystem extends System {
-  public readonly name = 'PropSimulationSystem';
-
-  public update(world: ECSWorld, ctx: SystemContext): void {
-    const cityRes = world.getResource(CityResource);
-    if (!cityRes) return;
-    stepDynamicProps(cityRes.city.props, cityRes.city.halfExtent, ctx.dt);
-    cityRes.city.propGrid.rebuild();
-  }
-}
-
-export class MissionSystem extends System {
-  public readonly name = 'MissionSystem';
-  public override readonly phase = 'gameplay' as const;
-  private readonly forwardTmp = vec3.create();
-
-  public update(world: ECSWorld, ctx: SystemContext): void {
-    const players = world.query(PlayerVehicleComponent);
-    const beacons = world.query(MissionBeaconComponent);
-    if (players.length === 0 || beacons.length === 0) return;
-
-    const pComp = world.requireComponent(players[0], PlayerVehicleComponent);
-    const { vehicle } = pComp;
-    const beacon = world.requireComponent(beacons[0], MissionBeaconComponent);
-
-    quat.getForward(this.forwardTmp, vehicle.rotation);
-    const input = world.getComponent(players[0], VehicleInputComponent);
-    const playerStarted =
-      (input !== undefined && input.inputs.throttle > 0.05) || Math.abs(vehicle.forwardSpeedMs) > 1.5;
-    beacon.manager.step(
-      vehicle.position,
-      this.forwardTmp,
-      vehicle.propsSmashed,
-      ctx.dt,
-      playerStarted,
-      vehicle.disabledTimer > 0,
-    );
-
-    const hud = beacon.manager.getHudState(vehicle.position, this.forwardTmp);
-    if (hud.targetPosition && (hud.status === 'active' || hud.status === 'idle')) {
-      beacon.visible = true;
-      const bob = Math.sin(ctx.elapsedTime * 4) * 0.7;
-      vec3.set(beacon.beaconNode.position, hud.targetPosition.x, 7.5 + bob, hud.targetPosition.z);
-      quat.fromEulerYXZ(beacon.beaconNode.rotation, ctx.elapsedTime * 1.8, 0, 0);
-      mat4.fromPositionQuatScale(
-        beacon.beaconItem.worldMatrix,
-        beacon.beaconNode.position,
-        beacon.beaconNode.rotation,
-        { x: 1, y: 1, z: 1 },
-      );
-      vec3.copy(beacon.beaconItem.boundingCenter, beacon.beaconNode.position);
-
-      // Update floating 3D arrow above player roof pointing toward checkpoint
-      pComp.arrowVisible = true;
-      const targetYaw = Math.atan2(
-        vehicle.position.x - hud.targetPosition.x,
-        vehicle.position.z - hud.targetPosition.z,
-      );
-      vec3.set(
-        pComp.arrowNode.position,
-        vehicle.position.x,
-        vehicle.position.y + vehicle.config.halfHeight * 2.4 + 1.2 + Math.sin(ctx.elapsedTime * 5) * 0.12,
-        vehicle.position.z,
-      );
-      quat.fromEulerYXZ(pComp.arrowNode.rotation, targetYaw, 0, 0);
-      mat4.fromPositionQuatScale(
-        pComp.arrowRenderItem.worldMatrix,
-        pComp.arrowNode.position,
-        pComp.arrowNode.rotation,
-        { x: 1, y: 1, z: 1 },
-      );
-      vec3.copy(pComp.arrowRenderItem.boundingCenter, pComp.arrowNode.position);
-    } else {
-      beacon.visible = false;
-      pComp.arrowVisible = false;
     }
   }
 }
@@ -423,12 +311,52 @@ export class WebGLRenderSystem extends System {
   private readonly renderer: WebGL2Renderer;
   private readonly camera: Camera;
   private readonly particles: ParticleSystem;
+  private readonly city: CityWorld;
+  private readonly forwardTmp = vec3.create();
 
-  constructor(renderer: WebGL2Renderer, camera: Camera, particles: ParticleSystem) {
+  constructor(renderer: WebGL2Renderer, camera: Camera, particles: ParticleSystem, city: CityWorld) {
     super();
     this.renderer = renderer;
     this.camera = camera;
     this.particles = particles;
+    this.city = city;
+  }
+
+  /** The beacon over the mission's next target and the arrow over the player's roof. */
+  private poseMissionMarkers(world: ECSWorld, elapsedTime: number): void {
+    const players = world.query(PlayerVisualComponent);
+    const beacons = world.query(MissionBeaconComponent);
+    const missions = world.getResource(MissionResource);
+    if (players.length === 0 || beacons.length === 0 || !missions) return;
+    const pComp = world.requireComponent(players[0], PlayerVisualComponent);
+    const { vehicle } = pComp;
+    const beacon = world.requireComponent(beacons[0], MissionBeaconComponent);
+    quat.getForward(this.forwardTmp, vehicle.rotation);
+    const hud = missions.manager.getHudState(vehicle.position, this.forwardTmp);
+    if (hud.targetPosition && (hud.status === 'active' || hud.status === 'idle')) {
+      beacon.visible = true;
+      const bob = Math.sin(elapsedTime * 4) * 0.7;
+      vec3.set(beacon.beaconNode.position, hud.targetPosition.x, 7.5 + bob, hud.targetPosition.z);
+      quat.fromEulerYXZ(beacon.beaconNode.rotation, elapsedTime * 1.8, 0, 0);
+      mat4.fromPositionQuatScale(beacon.beaconItem.worldMatrix, beacon.beaconNode.position, beacon.beaconNode.rotation, { x: 1, y: 1, z: 1 });
+      vec3.copy(beacon.beaconItem.boundingCenter, beacon.beaconNode.position);
+
+      // The floating arrow above the player's roof points at the checkpoint.
+      pComp.arrowVisible = true;
+      const targetYaw = Math.atan2(vehicle.position.x - hud.targetPosition.x, vehicle.position.z - hud.targetPosition.z);
+      vec3.set(
+        pComp.arrowNode.position,
+        vehicle.position.x,
+        vehicle.position.y + vehicle.config.halfHeight * 2.4 + 1.2 + Math.sin(elapsedTime * 5) * 0.12,
+        vehicle.position.z,
+      );
+      quat.fromEulerYXZ(pComp.arrowNode.rotation, targetYaw, 0, 0);
+      mat4.fromPositionQuatScale(pComp.arrowRenderItem.worldMatrix, pComp.arrowNode.position, pComp.arrowNode.rotation, { x: 1, y: 1, z: 1 });
+      vec3.copy(pComp.arrowRenderItem.boundingCenter, pComp.arrowNode.position);
+    } else {
+      beacon.visible = false;
+      pComp.arrowVisible = false;
+    }
   }
 
   public update(world: ECSWorld, ctx: SystemContext): void {
@@ -439,9 +367,9 @@ export class WebGLRenderSystem extends System {
     batches.length = 0;
     batches.push(this.particles.batch);
 
-    const cityRes = world.getResource(CityResource);
-    if (cityRes) {
-      const { city } = cityRes;
+    {
+      const { city } = this;
+      city.updateVisuals(ctx.elapsedTime);
       city.updatePropInstances(ctx.alpha);
       pushAll(items, city.staticRenderItems);
       if (city.circuitActive) {
@@ -450,6 +378,7 @@ export class WebGLRenderSystem extends System {
       batches.push(city.crateBatch, city.barrelBatch, city.poleBatch, city.hydrantBatch, city.signalBatch, city.crosswalkBatch);
     }
 
+    this.poseMissionMarkers(world, ctx.elapsedTime);
     const beacons = world.query(MissionBeaconComponent);
     for (let i = 0; i < beacons.length; i++) {
       const b = world.requireComponent(beacons[i], MissionBeaconComponent);
@@ -468,12 +397,12 @@ export class WebGLRenderSystem extends System {
       if (shadow) items.push(shadow.item);
     }
 
-    const players = world.query(PlayerVehicleComponent, TransformComponent);
+    const players = world.query(PlayerVisualComponent, TransformComponent);
     const { interpPos, interpRot, steerQ, spinQ, flipQ, steeredFlip, fwd, flatQ, shadowPos, shadowScale } = this.scratch;
 
     for (let i = 0; i < players.length; i++) {
       const id = players[i];
-      const car = world.requireComponent(id, PlayerVehicleComponent);
+      const car = world.requireComponent(id, PlayerVisualComponent);
       const tf = world.requireComponent(id, TransformComponent);
 
       vec3.lerp(interpPos, tf.prevPosition, tf.position, ctx.alpha);

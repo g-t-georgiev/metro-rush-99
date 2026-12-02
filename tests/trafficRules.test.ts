@@ -128,11 +128,10 @@ describe('TrafficAISystem at a junction', () => {
     );
     const player = new RaycastVehicle(300, 0.85, 300, 0);
     player.applyArchetype(getVehicleArchetype('kestrel_gt'));
-    const stub = {} as never;
     world.addComponent(
       world.createEntity(),
       PlayerVehicleComponent,
-      new PlayerVehicleComponent(player, stub, [stub, stub, stub, stub], stub, [stub, stub, stub, stub], stub, stub, stub),
+      new PlayerVehicleComponent(player),
     );
     const traffic = new TrafficAISystem();
     traffic.density = 1;
