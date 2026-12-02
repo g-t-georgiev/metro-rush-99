@@ -29,8 +29,8 @@ skill:
   collision and visual sync (`agentSystems.ts`). Fixed systems run in phases:
   `input` → `simulation` → `collision` → `gameplay` → `presentation`.
 - `src/game/` — Vehicle roster (`vehicles.ts`), city builder (`cityBuilder.ts`),
-  missions (`missions.ts`), camera controller (`chaseCamera.ts`), prefab
-  tables + `EntityFactory` (`prefabs.ts`), services
+  missions (`missions.ts`), camera controller (`chaseCamera.ts`),
+  `EntityFactory` (`prefabs.ts`, spawns a resolved level population), services
   (`services/SettingsService.ts` for world/presentation settings,
   `services/ProgressionService.ts` for garage unlocks), the HUD snapshot
   builder (`telemetry.ts`), the world orchestrator (`gameWorld.ts`),
@@ -59,7 +59,11 @@ skill:
   `GAME_CONTENT` in `src/game/content/catalog.ts` loads); tests validate every
   file and fail on stale generated files. Vehicles live in
   `content/catalog/vehicles/*.json`; `src/game/vehicles.ts` flattens them into
-  `VEHICLE_ROSTER`, and `visual.bodyStyle` picks the mesh builder.
+  `VEHICLE_CATALOG` (all) and `VEHICLE_ROSTER` (the `player` role, for the
+  garage), and `visual.bodyStyle` picks the mesh builder. Traffic, police,
+  rival and pedestrian spawns come from `population` in
+  `content/levels/midtown/level.json`; `src/game/content/population.ts`
+  resolves it with the level's seeded RNG (`createRng` in `@metro/content`).
   `src/game/content/kindRegistry.ts` maps each entity kind to its components
   and systems.
 - `packages/storage/` — Pluggable `StorageController` with IndexedDB, HTTP

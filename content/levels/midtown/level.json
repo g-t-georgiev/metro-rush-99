@@ -1,0 +1,186 @@
+{
+  "$schema": "../../schema/level.schema.json",
+  "format": "metro-rush/level",
+  "version": 1,
+  "id": "midtown",
+  "name": "Midtown",
+  "theme": "metro-1999",
+  "seed": 1999,
+  "bounds": {
+    "halfExtent": 320
+  },
+  "roads": {
+    "grid": {
+      "avenuesX": [
+        -210,
+        -120,
+        -30,
+        60,
+        148,
+        260
+      ],
+      "streetsZ": [
+        -210,
+        -120,
+        -30,
+        60,
+        150,
+        240
+      ]
+    }
+  },
+  "entities": [],
+  "population": {
+    "traffic": {
+      "count": 18,
+      "pool": [
+        {
+          "prefab": "traffic_buggy_teal",
+          "weight": 1
+        },
+        {
+          "prefab": "traffic_kestrel_silver",
+          "weight": 1
+        },
+        {
+          "prefab": "traffic_buggy_rust",
+          "weight": 1
+        },
+        {
+          "prefab": "traffic_marquis_plum",
+          "weight": 1
+        },
+        {
+          "prefab": "traffic_bison_tan",
+          "weight": 1
+        },
+        {
+          "prefab": "traffic_bus_green",
+          "weight": 1
+        },
+        {
+          "prefab": "traffic_hauler_maroon",
+          "weight": 1
+        }
+      ]
+    },
+    "police": {
+      "count": 4,
+      "prefab": "interceptor_gt"
+    },
+    "rivals": [
+      {
+        "name": "Viper Blue",
+        "prefab": "rival_viper_blue",
+        "speedMs": 41
+      },
+      {
+        "name": "Solaris Gold",
+        "prefab": "rival_solaris_gold",
+        "speedMs": 39
+      },
+      {
+        "name": "Volt Green",
+        "prefab": "rival_volt_green",
+        "speedMs": 37
+      }
+    ],
+    "pedestrians": {
+      "count": 26,
+      "crossers": 8,
+      "pool": [
+        {
+          "prefab": "commuter",
+          "weight": 1
+        }
+      ],
+      "paths": [
+        [
+          -140,
+          -140,
+          -140,
+          -100
+        ],
+        [
+          -100,
+          -140,
+          -60,
+          -140
+        ],
+        [
+          -50,
+          -100,
+          -50,
+          -50
+        ],
+        [
+          -190,
+          -100,
+          -190,
+          -50
+        ],
+        [
+          -140,
+          40,
+          -100,
+          40
+        ],
+        [
+          12,
+          20,
+          102,
+          20
+        ],
+        [
+          12,
+          100,
+          102,
+          100
+        ],
+        [
+          25,
+          15,
+          25,
+          105
+        ],
+        [
+          92,
+          15,
+          92,
+          105
+        ],
+        [
+          42,
+          42,
+          74,
+          78
+        ],
+        [
+          -145,
+          130,
+          -95,
+          130
+        ],
+        [
+          -145,
+          175,
+          -95,
+          175
+        ],
+        [
+          238,
+          25,
+          238,
+          95
+        ],
+        [
+          238,
+          -100,
+          238,
+          -50
+        ]
+      ]
+    }
+  },
+  "missions": []
+}

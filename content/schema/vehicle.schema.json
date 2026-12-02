@@ -38,6 +38,36 @@
       "minimum": -9007199254740991,
       "maximum": 9007199254740991
     },
+    "roles": {
+      "default": [
+        "player"
+      ],
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "player",
+          "traffic",
+          "rival",
+          "police"
+        ]
+      }
+    },
+    "ai": {
+      "type": "object",
+      "properties": {
+        "cruiseSpeedMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "m/s on an open road"
+        }
+      },
+      "required": [
+        "cruiseSpeedMs"
+      ],
+      "additionalProperties": false
+    },
     "physics": {
       "type": "object",
       "properties": {

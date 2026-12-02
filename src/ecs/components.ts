@@ -207,6 +207,8 @@ export class TrafficBrainComponent extends Component {
   constructor(
     public readonly archetypeId: VehicleArchetypeId,
     public cruiseSpeed: number,
+    /** Horn pitch multiplier: buses and trucks honk lower. */
+    public readonly hornPitch = 1,
   ) {
     super();
   }

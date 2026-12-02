@@ -88,13 +88,13 @@ export const KIND_REGISTRY = {
     stage: 'spawn',
     components: [ActiveComponent, KinematicBodyComponent, SteeringComponent, TrafficBrainComponent, RenderableComponent, ShadowCasterComponent],
     systems: ['TrafficAISystem', 'PolicePursuitSystem', 'RivalRaceSystem', 'AgentLocomotionSystem', 'AgentTrafficCollisionSystem'],
-    builtBy: 'prefabs.EntityFactory',
+    builtBy: 'population.resolvePopulation + prefabs.EntityFactory',
   },
   [EntityKind.Pedestrian]: {
     stage: 'spawn',
     components: [ActiveComponent, KinematicBodyComponent, SteeringComponent, PedestrianBrainComponent, RenderableComponent],
     systems: ['PedestrianAISystem', 'AgentLocomotionSystem'],
-    builtBy: 'prefabs.EntityFactory',
+    builtBy: 'population.resolvePopulation + prefabs.EntityFactory',
   },
   [EntityKind.Marker]: {
     stage: 'reference',

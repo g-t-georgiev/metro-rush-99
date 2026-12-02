@@ -1,0 +1,102 @@
+import { describe, expect, test } from 'bun:test';
+import {
+  buildCatalog,
+  ContentFormat,
+  createRng,
+  Level,
+  pickOne,
+  pickWeighted,
+  sampleRange,
+} from '@metro/content';
+import { GAME_CONTENT } from '../src/game/content/catalog';
+import { CONTENT_FILES } from '../src/game/content/contentFiles.generated';
+import { DEFAULT_LEVEL_ID, loadDefaultPopulation, resolvePopulation } from '../src/game/content/population';
+import { findVehicleSpec, VEHICLE_ROSTER } from '../src/game/vehicles';
+
+const midtown = (): Level => GAME_CONTENT.get(ContentFormat.Level, DEFAULT_LEVEL_ID)!;
+
+describe('seeded random', () => {
+  test('the same seed gives the same sequence, a different seed a different one', () => {
+    const a = createRng(7);
+    const b = createRng(7);
+    const c = createRng(8);
+    const seqA = Array.from({ length: 5 }, a);
+    expect(Array.from({ length: 5 }, b)).toEqual(seqA);
+    expect(Array.from({ length: 5 }, c)).not.toEqual(seqA);
+    for (const v of seqA) expect(v >= 0 && v < 1).toBe(true);
+  });
+
+  test('ranges, weights and single values', () => {
+    const rng = createRng(1);
+    expect(sampleRange(rng, 3)).toBe(3);
+    for (let i = 0; i < 50; i++) {
+      const v = sampleRange(rng, [2, 4]);
+      expect(v >= 2 && v <= 4).toBe(true);
+    }
+    expect(pickOne(rng, '#fff')).toBe('#fff');
+
+    const counts = { a: 0, b: 0 };
+    for (let i = 0; i < 4000; i++) counts[pickWeighted(rng, [{ id: 'a' as const, weight: 3 }, { id: 'b' as const, weight: 1 }]).id]++;
+    expect(counts.a / counts.b).toBeGreaterThan(2.5);
+    expect(counts.a / counts.b).toBeLessThan(3.5);
+  });
+});
+
+describe('level population', () => {
+  test('Midtown fills the city from its level file', () => {
+    const pop = loadDefaultPopulation(GAME_CONTENT);
+    const level = midtown();
+    expect(pop.traffic).toHaveLength(level.population.traffic!.count);
+    expect(pop.police).toHaveLength(level.population.police!.count);
+    expect(pop.rivals.map((r) => r.name)).toEqual(['Viper Blue', 'Solaris Gold', 'Volt Green']);
+    expect(pop.walkers).toHaveLength(level.population.pedestrians!.count);
+    expect(pop.crossers).toHaveLength(level.population.pedestrians!.crossers);
+    for (const t of pop.traffic) expect(t.spec.roles).toContain('traffic');
+    for (const w of pop.walkers) {
+      expect(w.shirt).toMatch(/^#[0-9a-f]{6}$/);
+      expect(w.speedMs >= 1.4 && w.speedMs <= 2.15).toBe(true);
+    }
+  });
+
+  test('the same level resolves the same way every time', () => {
+    expect(resolvePopulation(midtown(), GAME_CONTENT)).toEqual(resolvePopulation(midtown(), GAME_CONTENT));
+    const reseeded = resolvePopulation({ ...midtown(), seed: 42 }, GAME_CONTENT);
+    expect(reseeded.traffic.map((t) => t.spec.id)).not.toEqual(
+      resolvePopulation(midtown(), GAME_CONTENT).traffic.map((t) => t.spec.id),
+    );
+  });
+
+  test('AI-only variants stay out of the garage but keep their parent car', () => {
+    expect(VEHICLE_ROSTER.some((v) => v.id.startsWith('traffic_') || v.id.startsWith('rival_'))).toBe(false);
+    const bus = findVehicleSpec('traffic_bus_green')!;
+    const parent = findVehicleSpec('metro_bus')!;
+    expect(bus.bodyStyle).toBe('bus');
+    expect(bus.halfLength).toBe(parent.halfLength);
+    expect(bus.primaryColor).not.toEqual(parent.primaryColor);
+    expect(bus.cruiseSpeedMs).toBe(12);
+  });
+});
+
+describe('catalog references', () => {
+  const withLevel = (population: Record<string, unknown>) => {
+    const base = CONTENT_FILES.find((f) => f.source.endsWith('levels/midtown/level.json'))!;
+    const data = { ...(base.data as Record<string, unknown>), population };
+    return buildCatalog([...CONTENT_FILES.filter((f) => f !== base), { source: base.source, data }]).errors;
+  };
+
+  test('the bundled content has no broken references', () => {
+    expect(buildCatalog(CONTENT_FILES).errors).toEqual([]);
+  });
+
+  test('a missing prefab or a car in the wrong role is reported with its path', () => {
+    const errors = withLevel({
+      traffic: { count: 2, pool: [{ prefab: 'no_such_car' }] },
+      police: { count: 1, prefab: 'buggy98' },
+      pedestrians: { count: 1, pool: [{ prefab: 'ghost' }] },
+    });
+    expect(errors).toHaveLength(3);
+    expect(errors[0]).toContain('population.traffic.pool[0].prefab: no vehicle "no_such_car"');
+    expect(errors[1]).toContain('vehicle "buggy98" lacks the "police" role');
+    expect(errors[2]).toContain('no pedestrian "ghost"');
+  });
+});

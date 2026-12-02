@@ -1,0 +1,14 @@
+{
+  "$schema": "../../../schema/vehicle.schema.json",
+  "format": "metro-rush/vehicle",
+  "version": 1,
+  "id": "rival_solaris_gold",
+  "extends": "kestrel_gt",
+  "name": "Solaris Gold",
+  "roles": [
+    "rival"
+  ],
+  "visual": {
+    "primary": "#eb2c06"
+  }
+}

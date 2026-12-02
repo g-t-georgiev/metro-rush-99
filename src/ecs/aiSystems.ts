@@ -232,7 +232,7 @@ export class TrafficAISystem extends System {
       }
 
       if (stepHonk(brain.honk, blockedBy, hasImpact(impacts, id), ctx.dt)) {
-        const pitch = brain.archetypeId === 'metro_bus' ? 0.72 : 1 + ((id % 3) - 1) * 0.06;
+        const pitch = brain.hornPitch * (1 + ((id % 3) - 1) * 0.06);
         world.events.send(HonkEvent, new HonkEvent(id, body.position.x, body.position.z, pitch));
       }
 

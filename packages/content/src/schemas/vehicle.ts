@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { BODY_STYLES, ContentFormat, DRIVETRAINS } from '../kinds';
+import { BODY_STYLES, ContentFormat, DRIVETRAINS, VEHICLE_ROLES } from '../kinds';
 import { Finite, header, HexColor, Id, NonNegative, Positive, prefabBase } from './common';
 
 /** Handling and collision numbers, in SI units, as the physics step consumes them. */
@@ -53,6 +53,10 @@ export const VehiclePrefab = z.strictObject({
   tagline: z.string().max(120).optional(),
   /** Position in the garage list; lower comes first, ties sort by id. */
   order: z.number().int().default(100),
+  /** Who may drive it: `player` puts it in the garage; the others let a level's population use it. */
+  roles: z.array(z.enum(VEHICLE_ROLES)).min(1).default(['player']),
+  /** Tuning for AI drivers of this car. */
+  ai: z.strictObject({ cruiseSpeedMs: Positive.describe('m/s on an open road') }).optional(),
   physics: VehiclePhysics,
   dimensions: VehicleDimensions,
   suspension: VehicleSuspension,

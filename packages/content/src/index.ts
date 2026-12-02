@@ -9,3 +9,4 @@ export * from './schemas/vehicle';
 export * from './validate';
 export * from './jsonSchema';
 export * from './catalog';
+export * from './random';
