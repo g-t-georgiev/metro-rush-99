@@ -74,7 +74,7 @@ export interface MissionProgressSnapshot {
 /** Height the car is dropped at over a mission's start marker. */
 const SPAWN_HEIGHT_M = 0.85;
 /** Trigger radius for a checkpoint marker that gives none. */
-const DEFAULT_CHECKPOINT_RADIUS_M = 14;
+export const DEFAULT_CHECKPOINT_RADIUS_M = 14;
 /** Time-limit scale per tier when a mission gives one base limit. */
 const TIER_TIME_SCALE: Record<DifficultyTier, number> = { amateur: 1.18, professional: 0.88 };
 

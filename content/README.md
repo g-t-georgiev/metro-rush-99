@@ -84,6 +84,9 @@ Formats: `metro-rush/vehicle`, `metro-rush/pedestrian`, `metro-rush/structure`,
 - `src/game/cityBake.ts` bakes a level into the road graph, colliders,
   surfaces, props and minimap without touching the GPU; the game, tests and
   (later) the server all bake the same way.
+- The level editor at `/editor/` (or World tab > Open the level editor)
+  opens a bundled level or any level JSON file (pick or drop it), lists its
+  problems by file and field, and draws its plan. Editing comes next.
 - `bun run test` validates every JSON file in this folder and fails if the
   generated files are stale. Errors name the file and field, for example
   `levels/midtown/level.json: missions[0].start: no marker "spawn-downtown"`.

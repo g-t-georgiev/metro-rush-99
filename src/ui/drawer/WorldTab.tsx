@@ -59,6 +59,14 @@ function CityPicker() {
           ))}
         </div>
       </div>
+      <a
+        href={`${import.meta.env.BASE_URL}editor/`}
+        target="_blank"
+        rel="noopener"
+        className="block text-center py-1.5 text-xs border border-slate-700 bg-slate-900 text-slate-300 hover:border-amber-400 hover:text-amber-300"
+      >
+        Open the level editor
+      </a>
     </div>
   );
 }
