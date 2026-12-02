@@ -32,7 +32,7 @@ export function MissionsTab({ onMissionStarted }: { onMissionStarted: () => void
 
       <div className="space-y-1.5">
         <div className="text-xs font-semibold text-amber-400">Events &amp; Modes</div>
-        {CITY_MISSIONS.map((m) => {
+        {(world?.missions.list() ?? CITY_MISSIONS).map((m) => {
           const active = m.id === t.missionId;
           return (
             <button

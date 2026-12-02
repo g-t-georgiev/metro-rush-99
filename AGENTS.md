@@ -38,7 +38,14 @@ skill:
   and `SchemaForm.tsx` renders them (the inspector, mission, population and
   level forms); `levelWarnings.ts` finds valid-but-wrong layouts;
   `viewport.ts` is the 2D plan camera;
-  `planDraw.ts` draws the bake.
+  `planDraw.ts` draws the bake; `devSave.ts` talks to the dev-only save
+  endpoint (`scripts/devLevelApi.ts`, a Vite plugin: `PUT
+  /api/dev/levels/:id` writes `content/levels/<id>/level.json` with
+  `formatContentJson` from `@metro/content`, so saved files diff cleanly).
+  Play-test hands the level to the game through local storage
+  (`src/game/content/playtest.ts`); the game opened with `?playtest` runs a
+  `PlaytestSession` (`src/game/playtestSession.ts`) that loads it and calls
+  `GameHost.reloadLevel()` on each newer write.
 - `src/game/` — Vehicle roster (`vehicles.ts`), the city bake (`cityBake.ts`:
   level JSON to road graph, colliders, surfaces, props and minimap, no GPU)
   and the city's visuals and animation over it (`cityBuilder.ts`),

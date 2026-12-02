@@ -103,7 +103,13 @@ Formats: `metro-rush/vehicle`, `metro-rush/pedestrian`, `metro-rush/structure`,
   schema. The Validation panel lists errors and warnings (a building on a
   road, something off the map, a mission starting inside a building or
   racing to no checkpoints); click one to jump to it. Undo, redo and
-  Download (the level as JSON) are in the toolbar.
+  Download (the level as JSON, in the same layout as the files here) are
+  in the toolbar. Under `bun run dev` (or `dev:web`) the toolbar also has
+  Save to repo (Ctrl+S): it writes `levels/<id>/level.json` and, for a new
+  id, regenerates the content index. Builds and previews have no save
+  endpoint, so Ctrl+S downloads there. Play-test opens the game on the
+  level being edited; while that tab is open, every valid edit reloads the
+  level in the game and the run carries on.
 - `bun run test` validates every JSON file in this folder and fails if the
   generated files are stale. Errors name the file and field, for example
   `levels/midtown/level.json: missions[0].start: no marker "spawn-downtown"`.

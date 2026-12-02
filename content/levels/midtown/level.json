@@ -209,7 +209,13 @@
       "label": "Central Plaza"
     },
     {"kind": "marker", "id": "start-downtown", "at": [-30, 0, -30], "label": "Downtown"},
-    {"kind": "marker", "id": "start-civic-west", "at": [-120, 0, 60], "yawRad": 1.5707963267948966, "label": "Civic West"},
+    {
+      "kind": "marker",
+      "id": "start-civic-west",
+      "at": [-120, 0, 60],
+      "yawRad": 1.5707963267948966,
+      "label": "Civic West"
+    },
     {
       "kind": "marker",
       "id": "start-civic-plaza",
