@@ -138,7 +138,7 @@ export function buildCatalog(files: readonly ContentFile[]): CatalogResult {
 /**
  * Checks references between files: every structure a level places and every
  * prefab its population names exists, with the right format and kind, and,
- * for cars, the role it is used in.
+ * for cars, the role it is used in; and every sound a theme maps a cue to exists.
  */
 export function checkCatalogReferences(catalog: ContentCatalog): string[] {
   const errors: string[] = [];
@@ -169,6 +169,12 @@ export function checkCatalogReferences(catalog: ContentCatalog): string[] {
         errors.push(`${source}: ${formatPath(['population', 'pedestrians', 'pool', i, 'prefab'])}: no pedestrian "${e.prefab}"`);
       }
     });
+  }
+  for (const theme of catalog.all(ContentFormat.Theme)) {
+    const source = catalog.sourceOf(ContentFormat.Theme, theme.id);
+    for (const [cue, id] of Object.entries(theme.sounds)) {
+      if (!catalog.get(ContentFormat.Sound, id)) errors.push(`${source}: ${formatPath(['sounds', cue])}: no sound "${id}"`);
+    }
   }
   return errors;
 }

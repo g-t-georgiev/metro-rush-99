@@ -1,112 +1,88 @@
+import type { SoundBus, SoundDefinition } from '@metro/content';
 import { clamp } from './math';
+import { PlayOptions, SoundHandle, SoundPlayer, SoundPlayerOptions } from './soundPlayer';
 
+/**
+ * The moments the game makes a sound. A theme maps each cue to a sound
+ * definition (`theme.sounds`), so the game asks for "horn", not for oscillators.
+ */
+export const SoundCue = {
+  Engine: 'engine',
+  EngineHeavy: 'engine-heavy',
+  Screech: 'screech',
+  Siren: 'siren',
+  Impact: 'impact',
+  Horn: 'horn',
+  Checkpoint: 'checkpoint',
+  Finish: 'finish',
+} as const;
+export type SoundCue = (typeof SoundCue)[keyof typeof SoundCue];
+
+/** Finds the sound a cue plays; undefined leaves the cue silent. */
+export type SoundResolver = (cue: string) => SoundDefinition | undefined;
+
+/** Master output level when not muted. */
+const MASTER_GAIN = 0.28;
+const BUSES: readonly SoundBus[] = ['engines', 'sfx', 'sirens', 'ui', 'music'];
+/** Siren wail speed, rad/s of game time. */
+const SIREN_WAIL_RATE = 5.2;
+
+export interface AudioEngineOptions extends SoundPlayerOptions {
+  /** Makes the context; defaults to the browser's AudioContext. */
+  createContext?: () => AudioContext | null;
+}
+
+/**
+ * The game's audio: one AudioContext, a bus per mixer channel, and the
+ * driving loops (engine, tyre screech, siren) fed each frame. What each cue
+ * sounds like comes from content through `resolve`.
+ */
 export class AudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
-  private engineOsc: OscillatorNode | null = null;
-  private engineSubOsc: OscillatorNode | null = null;
-  private engineFilter: BiquadFilterNode | null = null;
-  private engineGain: GainNode | null = null;
+  private readonly buses = new Map<SoundBus, GainNode>();
+  private player: SoundPlayer | null = null;
 
-  private screechGain: GainNode | null = null;
-  private sirenOsc: OscillatorNode | null = null;
-  private sirenGain: GainNode | null = null;
+  private engine: SoundHandle | null = null;
+  private engineCue: SoundCue | null = null;
+  private screech: SoundHandle | null = null;
+  private siren: SoundHandle | null = null;
 
   public muted = false;
   private initialized = false;
 
+  constructor(
+    private readonly resolve: SoundResolver = () => undefined,
+    private readonly options: AudioEngineOptions = {},
+  ) {}
+
   public unlock(): void {
     if (this.initialized) {
-      if (this.ctx && this.ctx.state === 'suspended') {
-        void this.ctx.resume();
-      }
+      if (this.ctx && this.ctx.state === 'suspended') void this.ctx.resume();
       return;
     }
-
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-
     try {
-      const ctx = new AudioCtx();
+      const ctx = (this.options.createContext ?? defaultContext)();
+      if (!ctx) return;
       this.ctx = ctx;
 
       const master = ctx.createGain();
-      master.gain.value = this.muted ? 0 : 0.28;
+      master.gain.value = this.muted ? 0 : MASTER_GAIN;
       master.connect(ctx.destination);
       this.masterGain = master;
-
-      // Engine synth (sawtooth + sub triangle through resonant lowpass)
-      const filter = ctx.createBiquadFilter();
-      filter.type = 'lowpass';
-      filter.frequency.value = 320;
-      filter.Q.value = 2.2;
-
-      const eGain = ctx.createGain();
-      eGain.gain.value = 0.14;
-
-      const osc1 = ctx.createOscillator();
-      osc1.type = 'sawtooth';
-      osc1.frequency.value = 55;
-
-      const osc2 = ctx.createOscillator();
-      osc2.type = 'triangle';
-      osc2.frequency.value = 27.5;
-
-      osc1.connect(filter);
-      osc2.connect(filter);
-      filter.connect(eGain);
-      eGain.connect(master);
-
-      osc1.start();
-      osc2.start();
-
-      this.engineOsc = osc1;
-      this.engineSubOsc = osc2;
-      this.engineFilter = filter;
-      this.engineGain = eGain;
-
-      // Tire screech white noise generator
-      const bufferSize = ctx.sampleRate;
-      const noiseBuf = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-      const data = noiseBuf.getChannelData(0);
-      for (let i = 0; i < bufferSize; i++) {
-        data[i] = Math.random() * 2 - 1;
+      for (const bus of BUSES) {
+        const g = ctx.createGain();
+        g.connect(master);
+        this.buses.set(bus, g);
       }
-      const noiseSrc = ctx.createBufferSource();
-      noiseSrc.buffer = noiseBuf;
-      noiseSrc.loop = true;
+      this.player = new SoundPlayer(ctx, (bus) => this.buses.get(bus) ?? master, this.options);
+      const sounds = Object.values(SoundCue)
+        .map((cue) => this.resolve(cue))
+        .filter((s): s is SoundDefinition => !!s);
+      void this.player.preload(sounds);
 
-      const bandpass = ctx.createBiquadFilter();
-      bandpass.type = 'bandpass';
-      bandpass.frequency.value = 1350;
-      bandpass.Q.value = 4.5;
-
-      const sGain = ctx.createGain();
-      sGain.gain.value = 0;
-
-      noiseSrc.connect(bandpass);
-      bandpass.connect(sGain);
-      sGain.connect(master);
-      noiseSrc.start();
-      this.screechGain = sGain;
-
-      // Police siren oscillator
-      const sirenOsc = ctx.createOscillator();
-      sirenOsc.type = 'square';
-      sirenOsc.frequency.value = 650;
-      const sirenFilter = ctx.createBiquadFilter();
-      sirenFilter.type = 'lowpass';
-      sirenFilter.frequency.value = 1400;
-      const sirenGain = ctx.createGain();
-      sirenGain.gain.value = 0;
-
-      sirenOsc.connect(sirenFilter);
-      sirenFilter.connect(sirenGain);
-      sirenGain.connect(master);
-      sirenOsc.start();
-      this.sirenOsc = sirenOsc;
-      this.sirenGain = sirenGain;
-
+      this.screech = this.startLoop(SoundCue.Screech, { params: { level: 0 } });
+      this.siren = this.startLoop(SoundCue.Siren, { params: { level: 0 } });
       this.initialized = true;
     } catch {
       // Ignore browser audio errors
@@ -116,8 +92,28 @@ export class AudioEngine {
   public setMuted(muted: boolean): void {
     this.muted = muted;
     if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(muted ? 0 : 0.28, this.ctx.currentTime, 0.04);
+      this.masterGain.gain.setTargetAtTime(muted ? 0 : MASTER_GAIN, this.ctx.currentTime, 0.04);
     }
+  }
+
+  /** A mixer channel's level, 0..1 (all start at 1). */
+  public setBusGain(bus: SoundBus, gain: number): void {
+    const g = this.buses.get(bus);
+    if (g && this.ctx) g.gain.setTargetAtTime(clamp(gain, 0, 1), this.ctx.currentTime, 0.04);
+  }
+
+  /** Plays a cue's sound once; nothing when muted or the theme has no sound for it. */
+  public playCue(cue: string, options?: PlayOptions): SoundHandle | null {
+    if (!this.player || this.muted) return null;
+    const sound = this.resolve(cue);
+    return sound ? this.player.play(sound, options) : null;
+  }
+
+  /** Starts a cue's sound and hands back its handle; muting silences it through the master. */
+  public startLoop(cue: string, options?: PlayOptions): SoundHandle | null {
+    if (!this.player) return null;
+    const sound = this.resolve(cue);
+    return sound ? this.player.play(sound, options) : null;
   }
 
   public update(
@@ -128,120 +124,39 @@ export class AudioEngine {
     policeChasing: boolean,
     elapsedTime: number,
   ): void {
-    if (!this.initialized || !this.ctx) return;
-    const now = this.ctx.currentTime;
+    if (!this.initialized) return;
 
-    if (this.engineOsc && this.engineSubOsc && this.engineFilter && this.engineGain) {
-      const baseHz = isHeavyVehicle ? 34 : 52;
-      const spanHz = isHeavyVehicle ? 95 : 175;
-      const freq = baseHz + clamp(rpmNorm, 0, 1) * spanHz;
-      this.engineOsc.frequency.setTargetAtTime(freq, now, 0.04);
-      this.engineSubOsc.frequency.setTargetAtTime(freq * 0.5, now, 0.04);
-      this.engineFilter.frequency.setTargetAtTime(220 + rpmNorm * 780 + throttle * 260, now, 0.05);
-      this.engineGain.gain.setTargetAtTime(0.11 + throttle * 0.1 + rpmNorm * 0.06, now, 0.05);
+    const cue = isHeavyVehicle ? SoundCue.EngineHeavy : SoundCue.Engine;
+    if (cue !== this.engineCue) {
+      this.engine?.stop();
+      this.engineCue = cue;
+      this.engine = this.startLoop(cue, { params: { rpm: rpmNorm, throttle } });
     }
+    this.engine?.setParam('rpm', rpmNorm);
+    this.engine?.setParam('throttle', throttle);
 
-    if (this.screechGain) {
-      this.screechGain.gain.setTargetAtTime(isDrifting ? 0.11 : 0, now, 0.04);
-    }
+    this.screech?.setParam('level', isDrifting ? 1 : 0);
 
-    if (this.sirenOsc && this.sirenGain) {
-      if (policeChasing) {
-        const wail = 660 + Math.sin(elapsedTime * 5.2) * 230;
-        this.sirenOsc.frequency.setTargetAtTime(wail, now, 0.03);
-        this.sirenGain.gain.setTargetAtTime(0.055, now, 0.08);
-      } else {
-        this.sirenGain.gain.setTargetAtTime(0, now, 0.08);
-      }
-    }
+    if (policeChasing) this.siren?.setParam('wail', Math.sin(elapsedTime * SIREN_WAIL_RATE));
+    this.siren?.setParam('level', policeChasing ? 1 : 0);
   }
 
+  /** A collision thud; `intensity` sets its loudness. */
   public playImpact(intensity: number): void {
-    if (!this.initialized || !this.ctx || !this.masterGain || this.muted) return;
-    const ctx = this.ctx;
-    const now = ctx.currentTime;
-    const vol = clamp(intensity, 0.08, 0.55);
-
-    const osc = ctx.createOscillator();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(140 + Math.random() * 40, now);
-    osc.frequency.exponentialRampToValueAtTime(34, now + 0.16);
-
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(vol, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
-
-    osc.connect(gain);
-    gain.connect(this.masterGain);
-    osc.start(now);
-    osc.stop(now + 0.19);
+    this.playCue(SoundCue.Impact, { gain: clamp(intensity, 0.08, 0.55) });
   }
 
   /**
-   * A car horn: two detuned square tones a major third apart through a
-   * lowpass, held for about a third of a second. `volume` 0..1, `pitch` 1 for
-   * a car (lower for a bus), `pan` -1 left .. 1 right.
+   * A car horn. `volume` 0..1, `pitch` 1 for a car (lower for a bus), `pan`
+   * -1 left .. 1 right.
    */
   public playHorn(volume: number, pitch = 1, pan = 0): void {
-    if (!this.initialized || !this.ctx || !this.masterGain || this.muted || volume <= 0.01) return;
-    const ctx = this.ctx;
-    const now = ctx.currentTime;
-    const hold = 0.32;
-
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = 2200 * pitch;
-    filter.Q.value = 1.1;
-
-    const gain = ctx.createGain();
-    const peak = clamp(volume, 0, 1) * 0.07;
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(peak, now + 0.015);
-    gain.gain.setValueAtTime(peak, now + hold);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + hold + 0.07);
-
-    filter.connect(gain);
-    let out: AudioNode = gain;
-    if (typeof ctx.createStereoPanner === 'function') {
-      const panner = ctx.createStereoPanner();
-      panner.pan.value = clamp(pan, -1, 1);
-      gain.connect(panner);
-      out = panner;
-    }
-    out.connect(this.masterGain);
-
-    for (const hz of [392, 494]) {
-      const osc = ctx.createOscillator();
-      osc.type = 'square';
-      osc.frequency.value = hz * pitch;
-      osc.detune.value = (Math.random() - 0.5) * 14;
-      osc.connect(filter);
-      osc.start(now);
-      osc.stop(now + hold + 0.08);
-    }
+    if (volume <= 0.01) return;
+    this.playCue(SoundCue.Horn, { gain: clamp(volume, 0, 1), pitch, pan });
   }
 
   public playCheckpoint(isFinish = false): void {
-    if (!this.initialized || !this.ctx || !this.masterGain || this.muted) return;
-    const ctx = this.ctx;
-    const now = ctx.currentTime;
-
-    const notes = isFinish ? [523.25, 659.25, 783.99, 1046.5] : [587.33, 880];
-    notes.forEach((hz, idx) => {
-      const osc = ctx.createOscillator();
-      osc.type = 'square';
-      const t = now + idx * 0.075;
-      osc.frequency.setValueAtTime(hz, t);
-
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0.09, t);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
-
-      osc.connect(g);
-      g.connect(this.masterGain!);
-      osc.start(t);
-      osc.stop(t + 0.17);
-    });
+    this.playCue(isFinish ? SoundCue.Finish : SoundCue.Checkpoint);
   }
 
   public dispose(): void {
@@ -249,6 +164,16 @@ export class AudioEngine {
       void this.ctx.close();
       this.ctx = null;
     }
+    this.player = null;
+    this.engine = this.screech = this.siren = null;
+    this.engineCue = null;
+    this.buses.clear();
     this.initialized = false;
   }
+}
+
+function defaultContext(): AudioContext | null {
+  if (typeof window === 'undefined') return null;
+  const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  return AudioCtx ? new AudioCtx() : null;
 }

@@ -1,0 +1,20 @@
+{
+  "$schema": "../schema/sound.schema.json",
+  "format": "metro-rush/sound",
+  "version": 1,
+  "id": "ui.checkpoint",
+  "bus": "ui",
+  "gain": 0.09,
+  "voices": [
+    {
+      "source": {"type": "oscillator", "wave": "square", "freqHz": 587.33},
+      "envelope": {"attackMs": 0, "decayMs": 160, "sustain": 0, "releaseMs": 0},
+      "delayMs": 0
+    },
+    {
+      "source": {"type": "oscillator", "wave": "square", "freqHz": 880},
+      "envelope": {"attackMs": 0, "decayMs": 160, "sustain": 0, "releaseMs": 0},
+      "delayMs": 75
+    }
+  ]
+}

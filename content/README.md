@@ -64,7 +64,23 @@ Formats: `metro-rush/vehicle`, `metro-rush/pedestrian`, `metro-rush/structure`,
   leaves out keeps the Metro 1999 look. `palettes` hold colour lists that
   content names as `palette:<name>`; the commuter's shirts use
   `palette:shirts`. Players pick the level and theme in the World tab; the
-  choice is remembered. Sky, fog and sound cues in a theme are not applied yet.
+  choice is remembered. Sky and fog in a theme are not applied yet.
+- A sound (`sounds/*.json`) is a Web Audio graph as data, played by
+  `src/engine/soundPlayer.ts`. Each voice has a `source` (an `oscillator`
+  with `wave`, `freqHz`, optional `jitterCents` and `glide`; `noise` in
+  `white`, `pink` or `brown`; or a `sample`, an audio file), an optional
+  `filter`, an optional `envelope` (attack, decay to sustain, release; a
+  sustain of 1 makes the decay a hold) and a `delayMs` for arpeggios.
+  `loop: true` sounds run until stopped and follow their `params`: each
+  param maps a game value from its `range` onto audio params such as
+  `voices[0].source.freqHz` or `master.gain` (the sound's own level), and
+  several params driving one target add up. `variants` randomise pitch and
+  gain per play. Audio files go in `public/sounds/` and a sample's `url` is
+  relative to the page, e.g. `"sounds/crash.ogg"`.
+- A theme's `sounds` maps game cues to sound ids: `engine`, `engine-heavy`,
+  `screech`, `siren`, `impact`, `horn`, `checkpoint`, `finish`. A cue a
+  theme leaves out plays the Metro 1999 sound; Harbor Dusk only swaps the
+  horn.
 - `src/game/cityBake.ts` bakes a level into the road graph, colliders,
   surfaces, props and minimap without touching the GPU; the game, tests and
   (later) the server all bake the same way.

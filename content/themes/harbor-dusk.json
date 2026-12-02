@@ -19,5 +19,8 @@
     "steel": {"base": "#5a4e46", "accent": "#3c332d", "highlight": "#f97316"},
     "grass": {"base": "#5b7a2e", "map": "#55732b"},
     "water": {"base": "#155e75", "accent": "#5eead4", "detail": "#0f3d4d"}
+  },
+  "sounds": {
+    "horn": "horn.harbor"
   }
 }

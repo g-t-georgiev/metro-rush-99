@@ -19,5 +19,15 @@
     "steel": {"base": "#475569", "accent": "#334155", "highlight": "#f59e0b"},
     "grass": {"base": "#2c7a34", "map": "#2e7d32"},
     "water": {"base": "#1d4ed8", "accent": "#38bdf8", "detail": "#1e40af"}
+  },
+  "sounds": {
+    "engine": "engine.car",
+    "engine-heavy": "engine.heavy",
+    "screech": "tyre.screech",
+    "siren": "siren.police",
+    "impact": "impact.thud",
+    "horn": "horn.car",
+    "checkpoint": "ui.checkpoint",
+    "finish": "ui.finish"
   }
 }

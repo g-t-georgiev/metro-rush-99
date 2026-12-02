@@ -8,6 +8,10 @@ const SoundSource = z.discriminatedUnion('type', [
     wave: z.enum(['sine', 'square', 'sawtooth', 'triangle']),
     freqHz: Positive,
     detuneCents: Finite.optional(),
+    /** Random detune per play, ± this many cents, so repeats don't sound identical. */
+    jitterCents: NonNegative.optional(),
+    /** Slide the pitch to `toHz` over `ms` after the voice starts (exponential). */
+    glide: z.strictObject({ toHz: Positive, ms: Positive }).optional(),
   }),
   z.strictObject({ type: z.literal('noise'), color: z.enum(['white', 'pink', 'brown']) }),
   z.strictObject({ type: z.literal('sample'), url: z.string().min(1), playbackRate: Positive.optional() }),
@@ -20,6 +24,11 @@ const SoundFilter = z.strictObject({
   gainDb: Finite.optional(),
 });
 
+/**
+ * Gain over time. A one-shot rises over `attackMs`, falls to `sustain` over
+ * `decayMs`, then fades out over `releaseMs`; a held sustain of 1 with a long
+ * decay is a hold. Ramps are exponential, as the ear hears them.
+ */
 const Envelope = z.strictObject({
   attackMs: NonNegative,
   decayMs: NonNegative.optional(),
@@ -32,11 +41,20 @@ const Voice = z.strictObject({
   filter: SoundFilter.optional(),
   envelope: Envelope.optional(),
   gain: Unit.default(1),
+  /** Start this long after the sound does (arpeggios). */
+  delayMs: NonNegative.default(0),
 });
 
-/** One game value (rpm, throttle, intensity…) driving one or more audio params. */
+/**
+ * One game value (rpm, throttle, intensity…) driving one or more audio params.
+ * The value is clamped to `range` and mapped linearly (or exponentially) onto
+ * each target's `map`. When several params drive the same target, their
+ * mapped values add up (filter = 220 + 780·rpm + 260·throttle).
+ */
 const ParamBinding = z.strictObject({
   range: z.tuple([Finite, Finite]),
+  /** How quickly targets follow a new value: the time constant of the glide. */
+  smoothMs: NonNegative.default(40),
   drives: z
     .array(
       z.strictObject({
@@ -51,7 +69,9 @@ const ParamBinding = z.strictObject({
 /**
  * A sound as data: Web Audio voices (oscillators, noise or audio files) with
  * filters and envelopes, plus bindings from game values to their params.
- * The audio engine refactor (roadmap PR 1.7) plays these.
+ * `src/engine/soundPlayer.ts` plays them: a looping sound runs until stopped
+ * and follows its params; a one-shot plays its envelopes and ends.
+ * `master.gain` is the sound's own output level (starting at `gain`).
  */
 export const SoundDefinition = z
   .strictObject({
