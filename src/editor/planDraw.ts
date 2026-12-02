@@ -13,6 +13,7 @@ export interface PlanLayers {
   markers: boolean;
   zones: boolean;
   transit: boolean;
+  walkers: boolean;
 }
 
 export const ALL_LAYERS: PlanLayers = {
@@ -24,6 +25,7 @@ export const ALL_LAYERS: PlanLayers = {
   markers: true,
   zones: true,
   transit: true,
+  walkers: true,
 };
 
 export interface PlanScene {
@@ -218,6 +220,19 @@ export function drawPlan(ctx: CanvasRenderingContext2D, view: PlanView, scene: P
       const [x0, z0, x1, z1] = e.rect;
       ctx.strokeRect(x0, z0, x1 - x0, z1 - z0);
     }
+    ctx.setLineDash([]);
+  }
+
+  if (layers.walkers) {
+    ctx.strokeStyle = 'rgba(56,189,248,0.8)';
+    ctx.lineWidth = Math.max(1.5 * px, 1);
+    ctx.setLineDash([2 * px, 3 * px]);
+    ctx.beginPath();
+    for (const [ax, az, bx, bz] of level.population.pedestrians?.paths ?? []) {
+      ctx.moveTo(ax, az);
+      ctx.lineTo(bx, bz);
+    }
+    ctx.stroke();
     ctx.setLineDash([]);
   }
 

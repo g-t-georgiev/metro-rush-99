@@ -8,9 +8,21 @@ import { ALL_LAYERS, PlanLayers, PlanScene } from './planDraw';
 import { PlanCanvas, PlanTool } from './PlanCanvas';
 import { entityOutlines, EntityShape, pickEntity } from './entityPick';
 import { Inspector } from './Inspector';
+import { SchemaForm } from './SchemaForm';
+import { levelFields, missionFields, populationFields } from './schemaFields';
+import { errorTarget, levelWarnings } from './levelWarnings';
 import {
+  addCheckpoint,
+  addMission,
   addRoad,
   duplicateEntity,
+  removeCheckpoint,
+  removeMission,
+  setLevelField,
+  setMissionField,
+  setPopulationField,
+  shiftCheckpoint,
+  shiftMission,
   entityAnchor,
   hasYaw,
   moveEntityTo,
@@ -48,6 +60,7 @@ const LAYER_NAMES: Array<[keyof PlanLayers, string]> = [
   ['markers', 'Markers'],
   ['zones', 'Zones'],
   ['transit', 'Transit'],
+  ['walkers', 'Walker paths'],
 ];
 
 const selectClass = 'bg-slate-900 border border-slate-700 text-slate-200 text-sm px-2 py-1.5 rounded-none';
@@ -77,6 +90,7 @@ export function EditorApp() {
   const [dragRoad, setDragRoad] = useState<{ index: number; pos: number } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
+  const [tab, setTab] = useState<SideTab>('edit');
   const [placing, setPlacing] = useState<string | null>(null);
   /** The drag in progress with the select tool: moving (grab offset) or turning a selected entity. */
   const grab = useRef<{ mode: 'move' | 'rotate'; index: number; dx: number; dz: number; pushed: boolean } | null>(null);
@@ -220,6 +234,22 @@ export function EditorApp() {
   const along = (w: { x: number; z: number }) => (axis === 'avenue' ? w.x : w.z);
 
   const outlines = useMemo(() => (doc ? entityOutlines(doc, opened.catalog) : []), [doc, opened.catalog]);
+  const warnings = useMemo(() => (doc && opened.bake ? levelWarnings(doc, opened.catalog, opened.bake) : []), [doc, opened]);
+  const missionIndex = doc?.missions?.findIndex((m) => m.id === missionId) ?? -1;
+  const markerIds = useMemo(
+    () => (doc?.entities ?? []).flatMap((e) => (e.kind === 'marker' ? [e.id] : [])),
+    [doc],
+  );
+  const goTo = (t: { entity?: number; mission?: number }) => {
+    if (t.entity !== undefined) {
+      setSelected(t.entity);
+      setTab('edit');
+      setToolName('select');
+    } else if (t.mission !== undefined && doc?.missions?.[t.mission]) {
+      setMissionId(doc.missions[t.mission].id);
+      setTab('missions');
+    }
+  };
 
   const tool = useMemo<PlanTool | null>(() => {
     if (!doc || toolName === 'pan') return null;
@@ -285,6 +315,41 @@ export function EditorApp() {
             ctx.arc(h.x, h.y, HANDLE_PX * 0.6, 0, Math.PI * 2);
             ctx.fill();
           }
+        },
+      };
+    }
+    if (toolName === 'checkpoint') {
+      const markersOnly = new Set(['marker']);
+      return {
+        cursor: 'cursor-crosshair',
+        down: (w, button, pxPerM) => {
+          if (button !== 0) return false;
+          if (missionIndex < 0) {
+            setNotice('pick a mission first');
+            return true;
+          }
+          const hit = pickEntity(outlines, w.x, w.z, pxPerM, markersOnly);
+          if (hit !== null) {
+            commit(addCheckpoint(doc, missionIndex, doc.entities![hit].id!));
+            return true;
+          }
+          // Empty ground: a new marker there becomes the next checkpoint.
+          const placed = placeEntity(doc, opened.catalog, null, w.x, w.z);
+          if (!placed.ok) {
+            commit(placed);
+            return true;
+          }
+          const id = placed.doc.entities!.at(-1)!.id!;
+          commit(addCheckpoint(placed.doc, missionIndex, id));
+          return true;
+        },
+        overlay: (ctx, view) => {
+          const hover = cursor ? pickEntity(outlines, cursor.x, cursor.z, view.pxPerM, markersOnly) : null;
+          ctx.strokeStyle = '#f472b6';
+          ctx.fillStyle = 'rgba(244,114,182,0.2)';
+          ctx.lineWidth = 2;
+          if (hover !== null) strokeShape(ctx, view, outlines[hover].shapes[0], true);
+          else if (cursor) strokeShape(ctx, view, { type: 'circle', x: Math.round(cursor.x), z: Math.round(cursor.z), r: 0 }, false);
         },
       };
     }
@@ -375,7 +440,7 @@ export function EditorApp() {
         }
       },
     };
-  }, [doc, toolName, axis, fill, dragRoad, cursor, cells, opened.catalog, outlines, selected, placing]);
+  }, [doc, toolName, axis, fill, dragRoad, cursor, cells, opened.catalog, outlines, selected, placing, missionIndex]);
 
   const scene = useMemo<PlanScene | null>(() => {
     if (!opened.level || !opened.bake) return null;
@@ -542,22 +607,46 @@ export function EditorApp() {
             <h2 id="problems-h" className="text-xs font-semibold text-amber-400 mb-1.5">
               Validation
             </h2>
-            {opened.errors.length === 0 ? (
+            {opened.errors.length === 0 && warnings.length === 0 ? (
               <p className="text-emerald-400" data-testid="valid">
                 No problems found.
               </p>
             ) : (
-              <ul className="space-y-1.5" data-testid="problems">
+              <ul className="space-y-1" data-testid="problems">
                 {opened.errors.map((e, i) => (
-                  <li key={i} className="font-mono text-xs text-rose-300 break-words">
-                    {e}
+                  <li key={`e${i}`}>
+                    <button type="button" onClick={() => goTo(errorTarget(e))} className="text-left font-mono text-xs text-rose-300 break-words hover:underline">
+                      {e}
+                    </button>
+                  </li>
+                ))}
+                {warnings.map((w, i) => (
+                  <li key={`w${i}`}>
+                    <button type="button" onClick={() => goTo(w)} className="text-left text-xs text-amber-300 break-words hover:underline" data-testid="warning">
+                      ⚠ {w.message}
+                    </button>
                   </li>
                 ))}
               </ul>
             )}
           </section>
 
-          {doc && selected !== null && doc.entities?.[selected] && (
+          <div role="tablist" aria-label="Panels" className="flex border-b border-slate-800 text-xs">
+            {SIDE_TABS.map(([t, label]) => (
+              <button
+                key={t}
+                type="button"
+                role="tab"
+                aria-selected={tab === t}
+                onClick={() => setTab(t)}
+                className={`flex-1 py-2 cursor-pointer ${tab === t ? 'text-amber-300 border-b-2 border-amber-400' : 'text-slate-400 hover:text-slate-200'}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {tab === 'edit' && doc && selected !== null && doc.entities?.[selected] && (
             <section className="p-3 border-b border-slate-800" aria-labelledby="inspector-h">
               <h2 id="inspector-h" className="text-xs font-semibold text-amber-400 mb-1.5">
                 Selected
@@ -582,7 +671,7 @@ export function EditorApp() {
             </section>
           )}
 
-          {doc && (
+          {tab === 'edit' && doc && (
             <section className="p-3 border-b border-slate-800" aria-labelledby="palette-h">
               <h2 id="palette-h" className="text-xs font-semibold text-amber-400 mb-1.5">
                 Place
@@ -612,8 +701,8 @@ export function EditorApp() {
             </section>
           )}
 
-          {level && (
-            <section className="p-3 border-b border-slate-800" aria-labelledby="level-h">
+          {tab === 'level' && level && doc && (
+            <section className="p-3 border-b border-slate-800 space-y-3" aria-labelledby="level-h">
               <h2 id="level-h" className="text-xs font-semibold text-amber-400 mb-1.5">
                 {level.name}
               </h2>
@@ -637,30 +726,133 @@ export function EditorApp() {
                   </div>
                 ))}
               </dl>
+              <SchemaForm
+                fields={levelFields()}
+                value={doc as Record<string, unknown>}
+                labelPrefix="level "
+                choicesFor={(path) => (path === 'theme' ? THEMES.map((t) => t.id) : undefined)}
+                onSet={(key, value) => commit(setLevelField(doc, key, value))}
+              />
             </section>
           )}
 
-          {level && level.missions.length > 0 && (
-            <section className="p-3 border-b border-slate-800" aria-labelledby="missions-h">
-              <h2 id="missions-h" className="text-xs font-semibold text-amber-400 mb-1.5">
-                Missions
+          {tab === 'population' && doc && (
+            <section className="p-3 border-b border-slate-800 space-y-2" aria-labelledby="population-h">
+              <h2 id="population-h" className="text-xs font-semibold text-amber-400">
+                Population
               </h2>
+              <p className="text-xs text-slate-500">
+                Who fills the city. The level seed picks each car and walker from the weighted pools. Walker paths are drawn on the plan.
+              </p>
+              <SchemaForm
+                fields={populationFields()}
+                value={(doc.population ?? {}) as Record<string, unknown>}
+                labelPrefix="population "
+                choicesFor={(path) => (path === 'police.prefab' ? POLICE_CARS : undefined)}
+                onSet={(key, value) => commit(setPopulationField(doc, key, value))}
+              />
+            </section>
+          )}
+
+          {tab === 'missions' && doc && (
+            <section className="p-3 border-b border-slate-800 space-y-2" aria-labelledby="missions-h">
+              <div className="flex items-center">
+                <h2 id="missions-h" className="text-xs font-semibold text-amber-400">
+                  Missions
+                </h2>
+                <button
+                  type="button"
+                  className="ml-auto text-xs px-2 py-0.5 border border-slate-700 hover:border-amber-400"
+                  onClick={() => {
+                    const r = addMission(doc);
+                    commit(r);
+                    if (r.ok) setMissionId(r.doc.missions!.at(-1)!.id);
+                  }}
+                >
+                  + New mission
+                </button>
+              </div>
               <ul className="space-y-1">
-                {level.missions.map((m) => (
-                  <li key={m.id}>
+                {(doc.missions ?? []).map((m, i) => (
+                  <li key={`${m.id}-${i}`} className="flex items-stretch gap-1">
                     <button
                       type="button"
                       onClick={() => setMissionId(missionId === m.id ? null : m.id)}
-                      className={`w-full text-left px-2 py-1 border cursor-pointer ${
+                      className={`flex-1 min-w-0 text-left px-2 py-1 border cursor-pointer ${
                         missionId === m.id ? 'border-pink-400 bg-pink-500/10 text-pink-200' : 'border-slate-800 text-slate-300'
                       }`}
                     >
                       <span className="font-semibold">{m.title}</span>
-                      <span className="text-slate-500 text-xs"> · {m.checkpoints.length} checkpoints</span>
+                      <span className="text-slate-500 text-xs"> · {m.kind} · {(m.checkpoints ?? []).length} checkpoints</span>
+                    </button>
+                    <button type="button" aria-label={`move ${m.id} up`} className="px-1 text-slate-500 hover:text-amber-300" onClick={() => commit(shiftMission(doc, i, -1))}>
+                      ↑
+                    </button>
+                    <button type="button" aria-label={`move ${m.id} down`} className="px-1 text-slate-500 hover:text-amber-300" onClick={() => commit(shiftMission(doc, i, 1))}>
+                      ↓
                     </button>
                   </li>
                 ))}
               </ul>
+              {missionIndex >= 0 && (() => {
+                const m = doc.missions![missionIndex];
+                return (
+                  <div className="space-y-2 pt-2 border-t border-slate-800" data-testid="mission-form">
+                    <SchemaForm
+                      fields={missionFields().filter((f) => f.key !== 'checkpoints')}
+                      value={m as Record<string, unknown>}
+                      labelPrefix="mission "
+                      choicesFor={(path) => (path === 'start' ? markerIds : undefined)}
+                      onSet={(key, value) => {
+                        commit(setMissionField(doc, missionIndex, key, value));
+                        if (key === 'id' && typeof value === 'string') setMissionId(value);
+                      }}
+                    />
+                    <div className="flex items-center">
+                      <span className="text-xs text-slate-400">Checkpoints</span>
+                      <button
+                        type="button"
+                        aria-pressed={toolName === 'checkpoint'}
+                        onClick={() => setToolName(toolName === 'checkpoint' ? 'select' : 'checkpoint')}
+                        className={`ml-auto text-xs px-2 py-0.5 border ${toolName === 'checkpoint' ? 'border-pink-400 text-pink-200 bg-pink-500/10' : 'border-slate-700 hover:border-pink-400'}`}
+                      >
+                        {toolName === 'checkpoint' ? 'Done picking' : 'Pick on plan'}
+                      </button>
+                    </div>
+                    {toolName === 'checkpoint' && (
+                      <p className="text-xs text-pink-200/80">Click a marker to add it, or empty ground to add a new marker there.</p>
+                    )}
+                    <ol className="space-y-1">
+                      {(m.checkpoints ?? []).map((c, j) => (
+                        <li key={`${c}-${j}`} className="flex items-center gap-1 text-xs">
+                          <span className="w-5 text-right text-pink-300 font-semibold">{j + 1}</span>
+                          <span className="flex-1 font-mono truncate">{c}</span>
+                          <button type="button" aria-label={`checkpoint ${j + 1} up`} className="px-1 text-slate-500 hover:text-amber-300" onClick={() => commit(shiftCheckpoint(doc, missionIndex, j, -1))}>
+                            ↑
+                          </button>
+                          <button type="button" aria-label={`checkpoint ${j + 1} down`} className="px-1 text-slate-500 hover:text-amber-300" onClick={() => commit(shiftCheckpoint(doc, missionIndex, j, 1))}>
+                            ↓
+                          </button>
+                          <button type="button" aria-label={`remove checkpoint ${j + 1}`} className="px-1 text-slate-500 hover:text-rose-300" onClick={() => commit(removeCheckpoint(doc, missionIndex, j))}>
+                            ×
+                          </button>
+                        </li>
+                      ))}
+                    </ol>
+                    <button
+                      type="button"
+                      className="text-xs px-2 py-0.5 border border-rose-800 text-rose-300 hover:border-rose-400"
+                      onClick={() => {
+                        const r = removeMission(doc, missionIndex);
+                        commit(r);
+                        if (r.ok) setMissionId(null);
+                      }}
+                    >
+                      Delete mission
+                    </button>
+                  </div>
+                );
+              })()}
             </section>
           )}
 
@@ -691,7 +883,18 @@ export function EditorApp() {
   );
 }
 
-type ToolName = 'pan' | 'select' | 'place' | 'road' | 'paint';
+type ToolName = 'pan' | 'select' | 'place' | 'road' | 'paint' | 'checkpoint';
+type SideTab = 'edit' | 'missions' | 'population' | 'level';
+const SIDE_TABS: Array<[SideTab, string]> = [
+  ['edit', 'Entities'],
+  ['missions', 'Missions'],
+  ['population', 'Population'],
+  ['level', 'Level'],
+];
+const POLICE_CARS = GAME_CONTENT.all(ContentFormat.Vehicle)
+  .filter((v) => v.roles.includes('police'))
+  .map((v) => v.id)
+  .sort();
 const TOOLS: Array<[ToolName, string, string]> = [
   ['pan', 'Pan', 'v'],
   ['select', 'Select', 's'],
