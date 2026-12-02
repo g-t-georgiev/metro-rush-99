@@ -176,19 +176,24 @@ export function EditorApp() {
 
   // Play-test: the game tab opened from here follows every valid edit.
   const [playtesting, setPlaytesting] = useState(false);
+  const lastSent = useRef<LevelDoc | null>(null);
   const playtest = () => {
     if (!doc) return;
     if (!sendPlaytest(opened.source, doc)) {
       setNotice('Play-test needs local storage, which this browser has turned off');
       return;
     }
+    lastSent.current = doc;
     setPlaytesting(true);
     window.open(`${import.meta.env.BASE_URL}?playtest=1`, 'metro-rush-playtest');
   };
   const validDoc = opened.errors.length === 0 ? doc : null;
   useEffect(() => {
-    if (!playtesting || !validDoc) return;
-    const t = setTimeout(() => sendPlaytest(opened.source, validDoc), 400);
+    if (!playtesting || !validDoc || validDoc === lastSent.current) return;
+    const t = setTimeout(() => {
+      lastSent.current = validDoc;
+      sendPlaytest(opened.source, validDoc);
+    }, 400);
     return () => clearTimeout(t);
   }, [playtesting, validDoc, opened.source]);
 
@@ -657,7 +662,9 @@ export function EditorApp() {
           {notice && (
             <div
               role="status"
-              className="absolute left-1/2 -translate-x-1/2 bottom-10 bg-rose-950/95 border border-rose-500 text-rose-100 text-sm px-3 py-1.5"
+              className={`absolute left-1/2 -translate-x-1/2 bottom-10 border text-sm px-3 py-1.5 ${
+                notice.startsWith('Saved ') ? 'bg-emerald-950/95 border-emerald-500 text-emerald-100' : 'bg-rose-950/95 border-rose-500 text-rose-100'
+              }`}
             >
               {notice}
             </div>
