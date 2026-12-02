@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { GAME_CONTENT } from '../src/game/content/catalog';
 import { entityOutlines, pickEntity } from '../src/editor/entityPick';
-import { entityFields } from '../src/editor/Inspector';
+import { entityFields } from '../src/editor/schemaFields';
 import {
   duplicateEntity,
   freeId,

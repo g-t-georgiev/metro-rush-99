@@ -34,7 +34,9 @@ skill:
   opens a bundled level or a JSON file and validates it like the content
   build; `levelEdits.ts` holds the pure edits (roads, block painting) on
   the level as written in its file; `entityPick.ts` outlines and picks
-  entities; `Inspector.tsx` builds its form from the zod level schema;
+  entities; `schemaFields.ts` reads field specs from the zod level schema
+  and `SchemaForm.tsx` renders them (the inspector, mission, population and
+  level forms); `levelWarnings.ts` finds valid-but-wrong layouts;
   `viewport.ts` is the 2D plan camera;
   `planDraw.ts` draws the bake.
 - `src/game/` — Vehicle roster (`vehicles.ts`), the city bake (`cityBake.ts`:

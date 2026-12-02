@@ -1,0 +1,128 @@
+import { describe, expect, test } from 'bun:test';
+import { GAME_CONTENT } from '../src/game/content/catalog';
+import {
+  addCheckpoint,
+  addMission,
+  LevelDoc,
+  moveEntityTo,
+  moveRoad,
+  removeCheckpoint,
+  removeMission,
+  setLevelField,
+  setMissionField,
+  setPopulationField,
+  shiftCheckpoint,
+  shiftMission,
+} from '../src/editor/levelEdits';
+import { bundledLevelFile, openLevelData } from '../src/editor/levelSource';
+import { errorTarget, levelWarnings } from '../src/editor/levelWarnings';
+import { levelFields, missionFields, populationFields } from '../src/editor/schemaFields';
+import { starterValue } from '../src/editor/SchemaForm';
+
+const midtown = () => bundledLevelFile('midtown')!.data as LevelDoc;
+const ok = (r: { ok: boolean }) => {
+  if (!r.ok) throw new Error((r as { error?: string }).error);
+  return (r as unknown as { doc: LevelDoc }).doc;
+};
+const opened = (d: LevelDoc) => openLevelData(d, 'edited.json');
+const warnings = (d: LevelDoc) => levelWarnings(d, GAME_CONTENT, opened(d).bake!);
+
+describe('mission edits', () => {
+  test('a new mission starts at the first marker and validates', () => {
+    const doc = ok(addMission(midtown()));
+    const m = doc.missions!.at(-1)!;
+    expect(m).toMatchObject({ id: 'mission', title: 'New mission', kind: 'checkpoint', checkpoints: [] });
+    expect(m.start).toBe(midtown().entities!.find((e) => e.kind === 'marker')!.id);
+    expect(opened(doc).errors).toEqual([]);
+    // …but a checkpoint race with no checkpoints is flagged.
+    expect(warnings(doc).map((w) => w.message)).toEqual(['checkpoint mission "mission" has no checkpoints']);
+    expect(ok(addMission(doc)).missions!.at(-1)!.id).toBe('mission-2');
+  });
+
+  test('checkpoints: add, refuse a repeat, reorder, remove', () => {
+    let doc = ok(addMission(midtown()));
+    const i = doc.missions!.length - 1;
+    const markers = doc.entities!.filter((e) => e.kind === 'marker').map((e) => e.id!);
+    doc = ok(addCheckpoint(doc, i, markers[1]));
+    doc = ok(addCheckpoint(doc, i, markers[2]));
+    expect(addCheckpoint(doc, i, markers[2]).ok).toBe(false);
+    doc = ok(shiftCheckpoint(doc, i, 1, -1));
+    expect(doc.missions![i].checkpoints).toEqual([markers[2], markers[1]]);
+    expect(ok(shiftCheckpoint(doc, i, 0, -1))).toBe(doc); // already first
+    doc = ok(removeCheckpoint(doc, i, 0));
+    expect(doc.missions![i].checkpoints).toEqual([markers[1]]);
+    expect(opened(doc).errors).toEqual([]);
+    expect(warnings(doc)).toEqual([]);
+  });
+
+  test('reorder and delete missions; fields set and unset', () => {
+    const doc = midtown();
+    const ids = doc.missions!.map((m) => m.id);
+    expect(ok(shiftMission(doc, 1, -1)).missions!.map((m) => m.id)).toEqual([ids[1], ids[0], ...ids.slice(2)]);
+    expect(ok(removeMission(doc, 0)).missions!.map((m) => m.id)).toEqual(ids.slice(1));
+    const titled = ok(setMissionField(doc, 0, 'title', 'Harbor Dash'));
+    expect(titled.missions![0].title).toBe('Harbor Dash');
+    expect(ok(setMissionField(doc, 0, 'subtitle', undefined)).missions![0]).not.toHaveProperty('subtitle');
+    // A bad start shows up in validation, pointing at the mission.
+    const bad = ok(setMissionField(doc, 0, 'start', 'nowhere'));
+    const err = opened(bad).errors[0];
+    expect(err).toBe('edited.json: missions[0].start: no marker "nowhere"');
+    expect(errorTarget(err)).toEqual({ mission: 0 });
+  });
+
+  test('population and level fields', () => {
+    const doc = ok(setPopulationField(midtown(), 'police', { count: 5, prefab: 'police_interceptor' }));
+    expect(doc.population!.police).toEqual({ count: 5, prefab: 'police_interceptor' });
+    const errs = opened(ok(setPopulationField(midtown(), 'police', { count: 5, prefab: 'traffic_bison_tan' }))).errors;
+    expect(errs[0]).toMatch(/population\.police\.prefab: vehicle "traffic_bison_tan" lacks the "police" role/);
+    expect(ok(setLevelField(midtown(), 'name', 'Uptown')).name).toBe('Uptown');
+    expect(setLevelField(midtown(), 'roads', {}).ok).toBe(false);
+  });
+});
+
+describe('warnings', () => {
+  test('Midtown as shipped has none', () => {
+    expect(warnings(midtown())).toEqual([]);
+  });
+
+  test('a building left on a moved road, and something off the map', () => {
+    let doc = ok(moveRoad(midtown(), 'avenue', 0, -185)); // into the buildings at x ≈ -181
+    const w = warnings(doc);
+    expect(w.length).toBeGreaterThan(0);
+    expect(w[0].message).toMatch(/^building .* stands on the avenue at x = -185$/);
+    expect(w[0].entity).toBeDefined();
+    const b = doc.entities!.findIndex((e) => e.kind === 'prop');
+    doc = ok(moveEntityTo(midtown(), b, 400, 0));
+    expect(warnings(doc).find((x) => x.entity === b)?.message).toMatch(/is off the map \(±320 m\)$/);
+  });
+
+  test('a mission starting inside a building', () => {
+    const doc = midtown();
+    const b = doc.entities!.find((e) => e.kind === 'building') as { at: number[] };
+    const start = doc.missions![0].start;
+    const m = doc.entities!.findIndex((e) => e.kind === 'marker' && e.id === start);
+    const moved = ok(moveEntityTo(doc, m, b.at[0], b.at[2]));
+    expect(warnings(moved).map((w) => w.message)).toContain(`mission "${doc.missions![0].id}" starts inside building ${(b as unknown as { prefab: string }).prefab} (entities[${doc.entities!.indexOf(b as never)}])`);
+  });
+
+  test('error targets', () => {
+    expect(errorTarget('x.json: entities[12].prefab: no structure "a"')).toEqual({ entity: 12 });
+    expect(errorTarget('x.json: name: too long')).toEqual({});
+  });
+});
+
+describe('schema forms', () => {
+  test('missions, population and level fields come from the schema', () => {
+    expect(missionFields().map((f) => f.key)).toEqual(['id', 'title', 'subtitle', 'kind', 'start', 'checkpoints', 'timeLimitSec', 'laps', 'rivals', 'targetSmashCount']);
+    expect(missionFields().find((f) => f.key === 'timeLimitSec')).toMatchObject({ type: 'union', variants: ['number', 'record'] });
+    const pop = populationFields();
+    expect(pop.map((f) => f.key)).toEqual(['traffic', 'police', 'rivals', 'pedestrians']);
+    expect(pop.find((f) => f.key === 'police')!.fields!.map((f) => f.key)).toEqual(['count', 'prefab']);
+    expect(levelFields().map((f) => f.key)).toEqual(['id', 'name', 'theme', 'seed', 'bounds']);
+  });
+
+  test('a new optional object starts with its required fields', () => {
+    const police = populationFields().find((f) => f.key === 'police')!;
+    expect(starterValue(police)).toEqual({ count: 0, prefab: '' });
+  });
+});

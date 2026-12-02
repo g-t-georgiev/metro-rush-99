@@ -96,7 +96,13 @@ Formats: `metro-rush/vehicle`, `metro-rush/pedestrian`, `metro-rush/structure`,
   deletes (not a marker a mission uses), Ctrl+D duplicates. The inspector
   lists the selected entity's fields straight from the level schema, with
   its problems on top; renaming a marker renames it in the missions. The
-  Place palette drops any structure prefab or a marker. Undo, redo and
+  Place palette drops any structure prefab or a marker. The Missions tab
+  adds, reorders, edits and deletes missions; "Pick on plan" appends
+  markers as checkpoints (a click on empty ground makes a new marker). The
+  Population and Level tabs edit those parts with forms built from the
+  schema. The Validation panel lists errors and warnings (a building on a
+  road, something off the map, a mission starting inside a building or
+  racing to no checkpoints); click one to jump to it. Undo, redo and
   Download (the level as JSON) are in the toolbar.
 - `bun run test` validates every JSON file in this folder and fails if the
   generated files are stale. Errors name the file and field, for example

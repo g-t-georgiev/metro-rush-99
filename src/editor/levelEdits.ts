@@ -381,3 +381,104 @@ export function setEntityField(doc: LevelDoc, index: number, key: string, value:
   }
   return { ok: true, doc: withEntity(doc, index, next as EntityDoc) };
 }
+
+// --- Missions and population ---
+
+type MissionDoc = NonNullable<LevelDoc['missions']>[number];
+
+function withMission(doc: LevelDoc, index: number, mission: MissionDoc): LevelDoc {
+  const missions = [...(doc.missions ?? [])];
+  missions[index] = mission;
+  return { ...doc, missions };
+}
+
+function missionAt(doc: LevelDoc, index: number): MissionDoc | null {
+  return doc.missions?.[index] ?? null;
+}
+
+/** A free mission id: `base`, else `base-2`… */
+export function freeMissionId(doc: LevelDoc, base: string): string {
+  const used = new Set((doc.missions ?? []).map((m) => m.id));
+  if (!used.has(base)) return base;
+  for (let n = 2; ; n++) if (!used.has(`${base}-${n}`)) return `${base}-${n}`;
+}
+
+/** A new checkpoint race starting at the level's first marker (or a new one at the centre). */
+export function addMission(doc: LevelDoc): EditResult {
+  let next = doc;
+  let start = (doc.entities ?? []).find((e) => e.kind === 'marker')?.id;
+  if (!start) {
+    const placed = placeEntity(doc, new ContentCatalog(), null, 0, 0);
+    if (!placed.ok) return placed;
+    next = placed.doc;
+    start = (next.entities ?? []).at(-1)!.id!;
+  }
+  const mission: MissionDoc = { id: freeMissionId(next, 'mission'), title: 'New mission', kind: 'checkpoint', start, checkpoints: [] };
+  return { ok: true, doc: { ...next, missions: [...(next.missions ?? []), mission] } };
+}
+
+export function removeMission(doc: LevelDoc, index: number): EditResult {
+  if (!missionAt(doc, index)) return { ok: false, error: `no mission ${index}` };
+  return { ok: true, doc: { ...doc, missions: (doc.missions ?? []).filter((_, i) => i !== index) } };
+}
+
+/** Moves a mission up (-1) or down (+1) the list; the game lists missions in file order. */
+export function shiftMission(doc: LevelDoc, index: number, by: -1 | 1): EditResult {
+  const list = [...(doc.missions ?? [])];
+  const to = index + by;
+  if (!list[index] || to < 0 || to >= list.length) return { ok: true, doc };
+  [list[index], list[to]] = [list[to], list[index]];
+  return { ok: true, doc: { ...doc, missions: list } };
+}
+
+export function setMissionField(doc: LevelDoc, index: number, key: string, value: unknown): EditResult {
+  const m = missionAt(doc, index);
+  if (!m) return { ok: false, error: `no mission ${index}` };
+  const next = { ...m } as Record<string, unknown>;
+  if (value === undefined) delete next[key];
+  else next[key] = value;
+  return { ok: true, doc: withMission(doc, index, next as MissionDoc) };
+}
+
+/** Appends a marker to a mission's checkpoints (a marker can't follow itself). */
+export function addCheckpoint(doc: LevelDoc, index: number, markerId: string): EditResult {
+  const m = missionAt(doc, index);
+  if (!m) return { ok: false, error: `no mission ${index}` };
+  const list = m.checkpoints ?? [];
+  if (list.at(-1) === markerId) return { ok: false, error: `"${markerId}" is already the last checkpoint` };
+  return { ok: true, doc: withMission(doc, index, { ...m, checkpoints: [...list, markerId] }) };
+}
+
+export function removeCheckpoint(doc: LevelDoc, index: number, at: number): EditResult {
+  const m = missionAt(doc, index);
+  if (!m) return { ok: false, error: `no mission ${index}` };
+  return { ok: true, doc: withMission(doc, index, { ...m, checkpoints: (m.checkpoints ?? []).filter((_, i) => i !== at) }) };
+}
+
+export function shiftCheckpoint(doc: LevelDoc, index: number, at: number, by: -1 | 1): EditResult {
+  const m = missionAt(doc, index);
+  const list = [...(m?.checkpoints ?? [])];
+  const to = at + by;
+  if (!m || !list[at] || to < 0 || to >= list.length) return { ok: true, doc };
+  [list[at], list[to]] = [list[to], list[at]];
+  return { ok: true, doc: withMission(doc, index, { ...m, checkpoints: list }) };
+}
+
+/** Sets (or removes) one field of the level's population. */
+export function setPopulationField(doc: LevelDoc, key: string, value: unknown): EditResult {
+  const next = { ...(doc.population ?? {}) } as Record<string, unknown>;
+  if (value === undefined) delete next[key];
+  else next[key] = value;
+  return { ok: true, doc: { ...doc, population: next as LevelDoc['population'] } };
+}
+
+/** Sets (or removes) one top-level field of the level (name, theme, seed, bounds). */
+export function setLevelField(doc: LevelDoc, key: string, value: unknown): EditResult {
+  if (['format', 'version', 'roads', 'entities', 'missions', 'population'].includes(key)) {
+    return { ok: false, error: `"${key}" is edited with its own tools` };
+  }
+  const next = { ...doc } as Record<string, unknown>;
+  if (value === undefined) delete next[key];
+  else next[key] = value;
+  return { ok: true, doc: next as LevelDoc };
+}
