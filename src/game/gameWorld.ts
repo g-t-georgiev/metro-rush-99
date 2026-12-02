@@ -60,7 +60,7 @@ import { RealtimeClient } from '../network/RealtimeClient';
 import { ProgressionService } from './services/ProgressionService';
 import { SettingsService, WorldSettings } from './services/SettingsService';
 import { buildTelemetry, computeGearAndRpm, GearReadout } from './telemetry';
-import { EntityFactory, PEDESTRIAN_SHIRTS } from './prefabs';
+import { createAgentVehicleMesh, EntityFactory, PEDESTRIAN_SHIRTS } from './prefabs';
 import { ChaseCameraController } from './chaseCamera';
 import { BACKEND_ENABLED } from '../config/runtime';
 import { CityMapLayout, CityWorld, createMidtownCity } from './cityBuilder';
@@ -333,8 +333,12 @@ export class GameWorld {
       .addComponent(playerEntity, CameraRigComponent, new CameraRigComponent(this.chaseCam));
 
     // Spawn AI Traffic, Police, Rivals, Pedestrians
+    const vehicleMeshes = new Map<VehicleArchetypeId, GPUMesh>();
+    for (const spec of VEHICLE_ROSTER) {
+      vehicleMeshes.set(spec.id, this.renderer.uploadMesh(createAgentVehicleMesh(spec)));
+    }
     new EntityFactory(this.ecs, {
-      bodyMeshes: this.bodyMeshes,
+      vehicleMeshes,
       shadowMesh: this.shadowMesh,
       pedestrianMeshes: PEDESTRIAN_SHIRTS.map((c) => this.renderer.uploadMesh(createPedestrianMesh(c))),
       whiteTexture: this.textures.white,

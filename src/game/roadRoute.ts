@@ -1,15 +1,42 @@
-import type { CityRoadGraph } from './cityBuilder';
+import { AGENT_STEP_HEIGHT, StaticCollider } from '../engine/physics';
+import type { CityRoadGraph, CityRoadNode } from './cityBuilder';
 
 export interface RoutePoint {
   x: number;
   z: number;
 }
 
-/** Id of the road node closest to (x, z), or -1 for an empty graph. */
+/**
+ * Closes every junction whose centre sits inside something AI cars cannot drive
+ * over (a box taller than `AGENT_STEP_HEIGHT`, such as the stunt deck built over
+ * the Civic Stadium crossing): the node loses all its links, and its neighbours
+ * stop linking to it. Ids stay stable, so `nodes[id]` still works. Returns the
+ * closed ids.
+ */
+export function closeBlockedRoadNodes(nodes: CityRoadNode[], colliders: readonly StaticCollider[]): number[] {
+  const closed = new Set<number>();
+  for (const node of nodes) {
+    for (const c of colliders) {
+      if (c.kind !== 'box' || c.max.y <= AGENT_STEP_HEIGHT) continue;
+      if (node.x >= c.min.x && node.x <= c.max.x && node.z >= c.min.z && node.z <= c.max.z) {
+        closed.add(node.id);
+        break;
+      }
+    }
+  }
+  if (closed.size === 0) return [];
+  for (const node of nodes) {
+    node.neighbors = closed.has(node.id) ? [] : node.neighbors.filter((n) => !closed.has(n));
+  }
+  return [...closed];
+}
+
+/** Id of the open road node closest to (x, z), or -1 for an empty graph. */
 export function nearestRoadNode(graph: CityRoadGraph, x: number, z: number): number {
   let best = -1;
   let bestDist = Infinity;
   for (const node of graph.nodes) {
+    if (node.neighbors.length === 0) continue; // closed junction
     const d = (node.x - x) ** 2 + (node.z - z) ** 2;
     if (d < bestDist) {
       bestDist = d;

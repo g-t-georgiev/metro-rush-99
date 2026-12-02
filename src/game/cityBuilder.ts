@@ -28,6 +28,7 @@ import {
   poseDrawbridgeColliders,
 } from './drawbridge';
 import { quayWalls, RiverLayout } from './river';
+import { closeBlockedRoadNodes } from './roadRoute';
 import { isSignalized, SignalAxis, SignalLight, signalLight } from './trafficRules';
 
 export interface CityBlockRect {
@@ -158,6 +159,44 @@ export function buildRoadNodes(avenuesX: readonly number[], streetsZ: readonly n
     }
   }
   return roadNodes;
+}
+
+/** Half the width of every avenue and street (roads are 20 m wide). */
+export const ROAD_HALF_WIDTH_M = 10;
+
+export interface GroundRect {
+  x0: number;
+  x1: number;
+  z0: number;
+  z1: number;
+}
+
+/**
+ * Splits a ground rectangle (a park, a plaza) into the pieces left between the
+ * avenues and streets that cross it, so those roads stay visible and drivable.
+ */
+export function splitAroundRoads(
+  rect: GroundRect,
+  avenuesX: readonly number[],
+  streetsZ: readonly number[],
+  roadHalfWidth: number,
+): GroundRect[] {
+  const cuts = (lo: number, hi: number, roads: readonly number[]): Array<[number, number]> => {
+    const spans: Array<[number, number]> = [];
+    let start = lo;
+    for (const r of [...roads].sort((a, b) => a - b)) {
+      if (r + roadHalfWidth <= lo || r - roadHalfWidth >= hi) continue;
+      if (r - roadHalfWidth > start) spans.push([start, r - roadHalfWidth]);
+      start = Math.max(start, r + roadHalfWidth);
+    }
+    if (hi > start) spans.push([start, hi]);
+    return spans;
+  };
+  const out: GroundRect[] = [];
+  for (const [x0, x1] of cuts(rect.x0, rect.x1, avenuesX)) {
+    for (const [z0, z1] of cuts(rect.z0, rect.z1, streetsZ)) out.push({ x0, x1, z0, z1 });
+  }
+  return out;
 }
 
 export function createMidtownCity(
@@ -375,15 +414,27 @@ export function createMidtownCity(
   const parkCz = 60;
   const parkW = 136;
   const parkD = 136;
-  const parkMesh = renderer.uploadMesh(createPlaneMesh(parkW, parkD, 14, 14, [1, 1, 1]));
-  staticRenderItems.push({
-    mesh: parkMesh,
-    texture: textures.grassPark,
-    worldMatrix: makeTransform(parkCx, 0.03, parkCz),
-    tint: [1, 1, 1, 1],
-    boundingCenter: { x: parkCx, y: 0, z: parkCz },
-    boundingScale: 1.4,
-  });
+  // The avenue and street through the park stay asphalt: grass goes on the lawns between them.
+  const parkLawns = splitAroundRoads(
+    { x0: parkCx - parkW * 0.5, x1: parkCx + parkW * 0.5, z0: parkCz - parkD * 0.5, z1: parkCz + parkD * 0.5 },
+    avenuesX,
+    streetsZ,
+    ROAD_HALF_WIDTH_M,
+  );
+  for (const lawn of parkLawns) {
+    const w = lawn.x1 - lawn.x0;
+    const d = lawn.z1 - lawn.z0;
+    const cx = (lawn.x0 + lawn.x1) * 0.5;
+    const cz = (lawn.z0 + lawn.z1) * 0.5;
+    staticRenderItems.push({
+      mesh: renderer.uploadMesh(createPlaneMesh(w, d, (w / parkW) * 14, (d / parkD) * 14, [1, 1, 1])),
+      texture: textures.grassPark,
+      worldMatrix: makeTransform(cx, 0.03, cz),
+      tint: [1, 1, 1, 1],
+      boundingCenter: { x: cx, y: 0, z: cz },
+      boundingScale: 1.4,
+    });
+  }
   mapBlocks.push({
     x: parkCx,
     z: parkCz,
@@ -665,6 +716,8 @@ export function createMidtownCity(
   // Traffic signal heads: one on each corner of every junction. The NW/SE
   // corners face north-south traffic, the NE/SW corners east-west traffic.
   const roadNodes = buildRoadNodes(avenuesX, streetsZ);
+  // The stunt deck sits on the Civic Stadium crossing: AI routes around it.
+  closeBlockedRoadNodes(roadNodes, baseStaticColliders);
   const signalHeads: Array<{ node: CityRoadNode; axis: SignalAxis; x: number; z: number }> = [];
   for (const node of roadNodes) {
     if (!isSignalized(node)) continue;
@@ -959,13 +1012,9 @@ export function createMidtownCity(
         return 'water';
       }
       // Check Central Park grass
-      if (
-        x >= parkCx - parkW * 0.5 &&
-        x <= parkCx + parkW * 0.5 &&
-        z >= parkCz - parkD * 0.5 &&
-        z <= parkCz + parkD * 0.5
-      ) {
-        return 'grass';
+      for (let i = 0; i < parkLawns.length; i++) {
+        const l = parkLawns[i];
+        if (x >= l.x0 && x <= l.x1 && z >= l.z0 && z <= l.z1) return 'grass';
       }
       // Check sidewalks
       for (let i = 0; i < sidewalkRects.length; i++) {
