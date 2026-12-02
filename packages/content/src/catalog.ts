@@ -1,0 +1,128 @@
+import { ContentFormat } from './kinds';
+import { ContentOf, parseContent } from './validate';
+
+/** One content file as loaded from disk or a bundle, before validation. */
+export interface ContentFile {
+  /** Path relative to `content/`, used in error messages. */
+  source: string;
+  data: unknown;
+}
+
+type Raw = Record<string, unknown>;
+
+function isPlainObject(value: unknown): value is Raw {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+/**
+ * Deep-merges `child` over `parent`: nested objects merge key by key, while
+ * arrays and plain values in the child replace the parent's.
+ */
+export function mergeContent(parent: Raw, child: Raw): Raw {
+  const out: Raw = { ...parent };
+  for (const [key, value] of Object.entries(child)) {
+    const base = out[key];
+    out[key] = isPlainObject(base) && isPlainObject(value) ? mergeContent(base, value) : value;
+  }
+  return out;
+}
+
+/** Validated content grouped by format, each keyed by id. */
+export class ContentCatalog {
+  private readonly byFormat = new Map<ContentFormat, Map<string, unknown>>();
+
+  public add<F extends ContentFormat>(format: F, id: string, value: ContentOf<F>): void {
+    let table = this.byFormat.get(format);
+    if (!table) {
+      table = new Map();
+      this.byFormat.set(format, table);
+    }
+    table.set(id, value);
+  }
+
+  public get<F extends ContentFormat>(format: F, id: string): ContentOf<F> | undefined {
+    return this.byFormat.get(format)?.get(id) as ContentOf<F> | undefined;
+  }
+
+  /** Every entry of a format, in id order. */
+  public all<F extends ContentFormat>(format: F): ContentOf<F>[] {
+    const table = this.byFormat.get(format);
+    if (!table) return [];
+    return [...table.keys()].sort().map((id) => table.get(id) as ContentOf<F>);
+  }
+}
+
+export interface CatalogResult {
+  catalog: ContentCatalog;
+  errors: string[];
+}
+
+/**
+ * Builds a catalog from raw files: resolves `extends` (same format, single
+ * parent, merged with `mergeContent`), then validates each merged entry.
+ * Invalid files are left out and reported; valid ones are still returned.
+ */
+export function buildCatalog(files: readonly ContentFile[]): CatalogResult {
+  const errors: string[] = [];
+  const raws = new Map<string, { source: string; data: Raw }>();
+  const keyOf = (format: unknown, id: unknown) => `${String(format)}#${String(id)}`;
+
+  for (const file of files) {
+    if (!isPlainObject(file.data)) {
+      errors.push(`${file.source}: (root): expected a JSON object`);
+      continue;
+    }
+    const key = keyOf(file.data.format, file.data.id);
+    const existing = raws.get(key);
+    if (existing) {
+      errors.push(`${file.source}: id: "${String(file.data.id)}" is already defined in ${existing.source}`);
+      continue;
+    }
+    raws.set(key, { source: file.source, data: file.data });
+  }
+
+  const resolved = new Map<string, Raw | null>();
+  const resolve = (key: string, chain: string[]): Raw | null => {
+    if (resolved.has(key)) return resolved.get(key) ?? null;
+    const entry = raws.get(key)!;
+    const parentId = entry.data.extends;
+    if (parentId === undefined) {
+      resolved.set(key, entry.data);
+      return entry.data;
+    }
+    const parentKey = keyOf(entry.data.format, parentId);
+    if (chain.includes(parentKey)) {
+      errors.push(`${entry.source}: extends: cycle through "${String(parentId)}"`);
+      resolved.set(key, null);
+      return null;
+    }
+    if (!raws.has(parentKey)) {
+      errors.push(`${entry.source}: extends: no ${String(entry.data.format)} with id "${String(parentId)}"`);
+      resolved.set(key, null);
+      return null;
+    }
+    const parent = resolve(parentKey, [...chain, key]);
+    if (!parent) {
+      resolved.set(key, null);
+      return null;
+    }
+    const { $schema: _schema, ...inheritable } = parent;
+    const merged = mergeContent(inheritable, entry.data);
+    resolved.set(key, merged);
+    return merged;
+  };
+
+  const catalog = new ContentCatalog();
+  for (const [key, entry] of raws) {
+    const merged = resolve(key, [key]);
+    if (!merged) continue;
+    const result = parseContent(merged, entry.source);
+    if (!result.ok) {
+      errors.push(...result.errors);
+      continue;
+    }
+    const value = result.value;
+    catalog.add(value.format, value.id, value as never);
+  }
+  return { catalog, errors };
+}

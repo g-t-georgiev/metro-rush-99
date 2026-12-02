@@ -46,7 +46,7 @@ import {
   createCylinderMesh,
   createPedestrianMesh,
   createShadowBlobMesh,
-  createVehicleMeshByArchetype,
+  createVehicleBodyMesh,
   createWheelMesh,
 } from '../engine/mesh';
 import { ParticleSystem, WeatherMode } from '../engine/particles';
@@ -185,11 +185,11 @@ export class GameWorld {
     }
     this.storage.registerAdapter(new MemoryAdapter());
 
-    // Pre-build GPU meshes for all 6 vehicle archetypes
+    // Pre-build GPU meshes for every vehicle in the catalog
     for (const spec of VEHICLE_ROSTER) {
       this.bodyMeshes.set(
         spec.id,
-        this.renderer.uploadMesh(createVehicleMeshByArchetype(spec.id, spec.primaryColor)),
+        this.renderer.uploadMesh(createVehicleBodyMesh(spec.bodyStyle, spec.primaryColor)),
       );
       this.wheelMeshes.set(
         spec.id,
@@ -202,7 +202,7 @@ export class GameWorld {
     }
 
     const remoteBodyMesh = this.renderer.uploadMesh(
-      createVehicleMeshByArchetype('kestrel_gt', [1, 1, 1]),
+      createVehicleBodyMesh('coupe', [1, 1, 1]),
     );
     this.shadowMesh = this.renderer.uploadMesh(createShadowBlobMesh());
     this.arrowMesh = this.renderer.uploadMesh(createArrowMesh([1.0, 0.82, 0.14]));

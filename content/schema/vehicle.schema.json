@@ -32,6 +32,12 @@
       "type": "string",
       "maxLength": 120
     },
+    "order": {
+      "default": 100,
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    },
     "physics": {
       "type": "object",
       "properties": {
@@ -181,14 +187,14 @@
           "enum": [
             "hatch",
             "coupe",
-            "sedan",
-            "roadster",
-            "muscle",
-            "van",
+            "luxury",
             "pickup",
-            "taxi",
+            "roadster",
             "bus",
-            "truck"
+            "cruiser",
+            "semi",
+            "fastback",
+            "racer"
           ]
         },
         "primary": {

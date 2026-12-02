@@ -1,0 +1,44 @@
+{
+  "$schema": "../../schema/vehicle.schema.json",
+  "format": "metro-rush/vehicle",
+  "version": 1,
+  "id": "vortex_gt1",
+  "name": "Vortex GT1",
+  "tagline": "Endurance race car. The fastest thing in town, and the most fragile.",
+  "order": 100,
+  "physics": {
+    "drivetrain": "RWD",
+    "mass": 1050,
+    "durability": 0.6,
+    "engineForce": 24500,
+    "reverseForce": 10000,
+    "brakeForce": 30000,
+    "topSpeedMs": 72,
+    "maxSteerRad": 0.5,
+    "lateralGrip": 13.8,
+    "driftGrip": 3
+  },
+  "dimensions": {
+    "halfWidth": 1,
+    "halfHeight": 0.34,
+    "halfLength": 2.3,
+    "wheelRadius": 0.36,
+    "wheelWidth": 0.36,
+    "wheelTrackX": 0.9,
+    "wheelBaseFrontZ": -1.38,
+    "wheelBaseRearZ": 1.36
+  },
+  "suspension": {
+    "restLength": 0.32,
+    "springStiffness": 52000,
+    "damperStiffness": 6400
+  },
+  "visual": {
+    "bodyStyle": "racer",
+    "primary": "#fa8014",
+    "accent": "#fb923c"
+  },
+  "unlock": {
+    "winsRequired": 3
+  }
+}

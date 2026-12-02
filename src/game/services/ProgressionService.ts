@@ -1,8 +1,8 @@
 import { CITY_MISSIONS, MissionKind } from '../missions';
-import { getVehicleArchetype, isKnownVehicleId, VehicleArchetypeId } from '../vehicles';
+import { DEFAULT_VEHICLE_ID, getVehicleArchetype, isKnownVehicleId, VehicleArchetypeId } from '../vehicles';
 
 export const PROGRESS_STORAGE_KEY = 'metro_rush_99_progression_v1';
-const DEFAULT_VEHICLE: VehicleArchetypeId = 'kestrel_gt';
+const DEFAULT_VEHICLE: VehicleArchetypeId = DEFAULT_VEHICLE_ID;
 
 /** Only races count toward unlocks: a Rampage or a cruise has no one to beat. */
 const WIN_KINDS: ReadonlySet<MissionKind> = new Set<MissionKind>(['blitz', 'checkpoint', 'circuit']);

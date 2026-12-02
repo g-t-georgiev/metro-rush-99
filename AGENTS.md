@@ -53,8 +53,13 @@ skill:
   file + field-path errors and level cross-reference checks, and JSON Schema
   generation.
 - `content/` — Game data as JSON (catalog, themes, sounds, levels) plus the
-  generated `schema/` folder. Run `bun run content:schema` after changing a
-  schema; tests validate every file and fail on stale schemas.
+  generated `schema/` folder. Run `bun run content:build` after adding a file
+  or changing a schema (it also regenerates
+  `src/game/content/contentFiles.generated.ts`, the bundled index that
+  `GAME_CONTENT` in `src/game/content/catalog.ts` loads); tests validate every
+  file and fail on stale generated files. Vehicles live in
+  `content/catalog/vehicles/*.json`; `src/game/vehicles.ts` flattens them into
+  `VEHICLE_ROSTER`, and `visual.bodyStyle` picks the mesh builder.
   `src/game/content/kindRegistry.ts` maps each entity kind to its components
   and systems.
 - `packages/storage/` — Pluggable `StorageController` with IndexedDB, HTTP
