@@ -29,6 +29,10 @@ skill:
   (`aiSystems.ts`), and shared single-job agent systems for locomotion,
   collision and visual sync (`agentSystems.ts`). Fixed systems run in phases:
   `input` → `simulation` → `collision` → `gameplay` → `presentation`.
+- `src/editor/` — The level editor (roadmap phase 2), its own page at
+  `/editor/` (`editor/index.html`, a second Vite input). `levelSource.ts`
+  opens a bundled level or a JSON file and validates it like the content
+  build; `viewport.ts` is the 2D plan camera; `planDraw.ts` draws the bake.
 - `src/game/` — Vehicle roster (`vehicles.ts`), the city bake (`cityBake.ts`:
   level JSON to road graph, colliders, surfaces, props and minimap, no GPU)
   and the city's visuals and animation over it (`cityBuilder.ts`),

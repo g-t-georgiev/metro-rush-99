@@ -28,6 +28,15 @@ export default defineConfig(() => {
         },
       },
     ],
+    build: {
+      rollupOptions: {
+        // The game, and the level editor at /editor/.
+        input: {
+          main: path.resolve(__dirname, 'index.html'),
+          editor: path.resolve(__dirname, 'editor/index.html'),
+        },
+      },
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),
