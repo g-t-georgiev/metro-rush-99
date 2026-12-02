@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { CityRoadGraph } from '../src/game/cityBuilder';
-import { buildRoadNodes, MIDTOWN_AVENUES_X, MIDTOWN_STREETS_Z, PARK_FOUNTAIN } from '../src/game/cityBuilder';
+import { bakeMidtown, MIDTOWN_AVENUES_X, MIDTOWN_STREETS_Z, midtownRoadNodes } from './midtown';
 import { CITY_MISSIONS } from '../src/game/missions';
 import { findRoadPath, nearestRoadNode, planRoadRoute } from '../src/game/roadRoute';
 
@@ -75,7 +75,7 @@ describe('road routes (bug 3)', () => {
 
 describe('Midtown rival routes', () => {
   const graph: CityRoadGraph = {
-    nodes: buildRoadNodes(MIDTOWN_AVENUES_X, MIDTOWN_STREETS_Z),
+    nodes: midtownRoadNodes(),
     loopWaypoints: [],
   };
   const RIVER_X = (MIDTOWN_AVENUES_X[4] + MIDTOWN_AVENUES_X[5]) / 2;
@@ -103,7 +103,8 @@ describe('Midtown rival routes', () => {
 describe('Central Park fountain', () => {
   test('sits clear of every street, so no road or mission start runs into it', () => {
     const roadHalfWidth = 10;
-    const { x, z, halfSize } = PARK_FOUNTAIN;
+    const { x, z, size } = bakeMidtown().pieces.find((p) => p.builder === 'fountain')!;
+    const halfSize = size[0] / 2;
     for (const ax of MIDTOWN_AVENUES_X) expect(Math.abs(x - ax)).toBeGreaterThan(roadHalfWidth + halfSize);
     for (const sz of MIDTOWN_STREETS_Z) expect(Math.abs(z - sz)).toBeGreaterThan(roadHalfWidth + halfSize);
   });

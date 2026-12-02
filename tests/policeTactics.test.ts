@@ -13,17 +13,13 @@ import { AgentImpactEvent } from '../src/ecs/events';
 import { CityResource } from '../src/ecs/resources';
 import { vec3 } from '../src/engine/math';
 import { AgentPhysicsBody, RaycastVehicle, SpatialHashGrid } from '../src/engine/physics';
-import {
-  buildRoadNodes,
-  CityWorld,
-  MIDTOWN_AVENUES_X,
-  MIDTOWN_STREETS_Z,
-} from '../src/game/cityBuilder';
+import type { CityWorld } from '../src/game/cityBuilder';
+import { midtownRoadNodes } from './midtown';
 import { distancePastRoadblock, pickRoadblockSite, roadblockSlots } from '../src/game/policeTactics';
 import { getVehicleArchetype } from '../src/game/vehicles';
 
 const DT = 1 / 60;
-const nodes = buildRoadNodes(MIDTOWN_AVENUES_X, MIDTOWN_STREETS_Z);
+const nodes = midtownRoadNodes();
 
 describe('roadblock placement', () => {
   test('goes up just short of the next junction ahead on the same street', () => {

@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { createWheelMesh, mergeMeshes } from '../src/engine/mesh';
 import { RaycastVehicle, restRideHeight, REVERSE_DELAY_SEC, StaticCollider } from '../src/engine/physics';
-import { buildRoadNodes, MIDTOWN_AVENUES_X, MIDTOWN_STREETS_Z, splitAroundRoads } from '../src/game/cityBuilder';
+import { splitAroundRoads } from '../src/game/cityBake';
+import { MIDTOWN_AVENUES_X, MIDTOWN_STREETS_Z, midtownRoadNodes } from './midtown';
 import { createAgentVehicleMesh } from '../src/game/prefabs';
 import { closeBlockedRoadNodes, findRoadPath, nearestRoadNode } from '../src/game/roadRoute';
 import { getVehicleArchetype, VEHICLE_ROSTER } from '../src/game/vehicles';
@@ -93,7 +94,7 @@ describe('junctions under the stunt deck', () => {
   const curb: StaticCollider = { kind: 'box', min: { x: 50, y: 0, z: 50 }, max: { x: 70, y: 0.3, z: 70 } };
 
   test('a junction inside a tall box is cut out of the graph; low boxes are ignored', () => {
-    const nodes = buildRoadNodes(MIDTOWN_AVENUES_X, MIDTOWN_STREETS_Z);
+    const nodes = midtownRoadNodes();
     const closed = closeBlockedRoadNodes(nodes, [deck, curb]);
     expect(closed).toHaveLength(1);
     const node = nodes[closed[0]];
@@ -103,7 +104,7 @@ describe('junctions under the stunt deck', () => {
   });
 
   test('routes go around the closed junction and nothing snaps onto it', () => {
-    const nodes = buildRoadNodes(MIDTOWN_AVENUES_X, MIDTOWN_STREETS_Z);
+    const nodes = midtownRoadNodes();
     const [closedId] = closeBlockedRoadNodes(nodes, [deck]);
     const graph = { nodes, crosswalks: [], loopWaypoints: [] };
     const from = nodes.find((n) => n.x === -210 && n.z === 150)!;

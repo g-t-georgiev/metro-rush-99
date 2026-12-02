@@ -5,7 +5,7 @@ import { AgentPhysicsBody, RaycastVehicle } from '../engine/physics';
 import { RenderItem } from '../engine/renderer';
 import { TransformNode } from '../engine/scene';
 import { ChaseCameraController } from '../game/chaseCamera';
-import type { CityRoadNode } from '../game/cityBuilder';
+import type { CityRoadNode } from '../game/cityBake';
 import type { CrosswalkSpan } from '../game/crosswalks';
 import { createHonkState, HonkState } from '../game/honkRules';
 import { MissionManager } from '../game/missions';

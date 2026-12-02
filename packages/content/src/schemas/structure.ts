@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ContentFormat, MATERIALS } from '../kinds';
-import { header, Id, NonNegative, Positive, prefabBase } from './common';
+import { header, HexColor, Id, NonNegative, Positive, prefabBase } from './common';
 
 /** Kinds a structure prefab can be; vehicles and pedestrians have their own formats. */
 export const STRUCTURE_KINDS = ['building', 'landmark', 'prop', 'ramp'] as const;
@@ -17,6 +17,8 @@ export const StructurePrefab = z.strictObject({
   kind: z.enum(STRUCTURE_KINDS),
   mesh: MeshSource,
   material: z.enum(MATERIALS).optional(),
+  /** Colour multiplied over the material, `#ffffff` for none. */
+  tint: HexColor.optional(),
   /** Default footprint and height in metres; a placement may override it. */
   size: z.tuple([Positive, Positive, Positive]).optional(),
   collider: z.enum(['box', 'none']).default('box'),
@@ -26,6 +28,8 @@ export const StructurePrefab = z.strictObject({
       mass: Positive.describe('kg'),
       breakImpulse: NonNegative,
       scoreValue: NonNegative.int().default(1),
+      /** Contact radius against cars, metres; defaults to the footprint's half diagonal. */
+      radius: Positive.optional(),
     })
     .optional(),
   mapLabel: z.string().max(40).optional(),

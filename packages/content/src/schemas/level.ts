@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ContentFormat, DIFFICULTY_TIERS, MISSION_KINDS, ZONE_KINDS } from '../kinds';
+import { ContentFormat, DIFFICULTY_TIERS, GROUND_SURFACES, MISSION_KINDS, ZONE_KINDS } from '../kinds';
 import { Finite, header, Id, NonNegative, Positive, Vec3 } from './common';
 import { STRUCTURE_KINDS } from './structure';
 
@@ -12,6 +12,62 @@ const StructurePlacement = z.strictObject({
   yawRad: Finite.default(0),
   /** Overrides the prefab's footprint and height: `[width, height, depth]`. */
   size: z.tuple([Positive, Positive, Positive]).optional(),
+  /** Places `count` copies, each `step` metres on from the last (a row of poles, a stack of crates). */
+  repeat: z.strictObject({ count: Positive.int(), step: Vec3 }).optional(),
+  /** Only present while a mission of this kind runs (circuit barriers). */
+  onlyIn: z.enum(MISSION_KINDS).optional(),
+});
+
+/** Axis-aligned rectangle on the ground: `[minX, minZ, maxX, maxZ]`. */
+const Rect = z
+  .tuple([Finite, Finite, Finite, Finite])
+  .refine(([x0, z0, x1, z1]) => x0 < x1 && z0 < z1, 'rect must be [minX, minZ, maxX, maxZ]');
+
+/** A sidewalk, plaza or lawn. Grass is cut around the roads that cross it, so they stay drivable. */
+const GroundPlacement = z.strictObject({
+  kind: z.literal('ground'),
+  id: Id.optional(),
+  surface: z.enum(GROUND_SURFACES),
+  rect: Rect,
+});
+
+/** A north-south river channel centred on `x`; it runs the full height of the map. */
+const RiverPlacement = z.strictObject({
+  kind: z.literal('river'),
+  id: Id.optional(),
+  x: Finite,
+  widthM: Positive,
+});
+
+/** A fixed deck carrying an east-west street over the river. */
+const BridgePlacement = z.strictObject({
+  kind: z.literal('bridge'),
+  id: Id.optional(),
+  /** Deck centre `[x, z]`. */
+  at: z.tuple([Finite, Finite]),
+  lengthM: Positive.describe('along x'),
+  widthM: Positive.describe('along z'),
+});
+
+/** A bascule bridge: two leaves hinged on the banks that rise on the drawbridge cycle. */
+const DrawbridgePlacement = z.strictObject({
+  kind: z.literal('drawbridge'),
+  id: Id.optional(),
+  /** Centre of the span `[x, z]`. */
+  at: z.tuple([Finite, Finite]),
+  leafLengthM: Positive,
+  widthM: Positive.describe('along z'),
+});
+
+/** An elevated rail loop around `rect`, held up by pillars, with a train running on it. */
+const TransitPlacement = z.strictObject({
+  kind: z.literal('transit'),
+  id: Id.optional(),
+  rect: Rect,
+  heightM: Positive,
+  /** Pillars besides the four corners: `[x, z]` on the loop. */
+  pillars: z.array(z.tuple([Finite, Finite])).default([]),
+  train: z.strictObject({ cars: Positive.int(), speedMs: Positive, carSpacingM: Positive }),
 });
 
 /** A named point that missions, spawns and cameras refer to by id. */
@@ -28,11 +84,19 @@ const ZonePlacement = z.strictObject({
   kind: z.literal('zone'),
   id: Id,
   zone: z.enum(ZONE_KINDS),
-  /** Axis-aligned rectangle on the ground: `[minX, minZ, maxX, maxZ]`. */
-  rect: z.tuple([Finite, Finite, Finite, Finite]).refine(([x0, z0, x1, z1]) => x0 < x1 && z0 < z1, 'rect must be [minX, minZ, maxX, maxZ]'),
+  rect: Rect,
 });
 
-export const LevelEntity = z.union([StructurePlacement, MarkerPlacement, ZonePlacement]);
+export const LevelEntity = z.union([
+  StructurePlacement,
+  MarkerPlacement,
+  ZonePlacement,
+  GroundPlacement,
+  RiverPlacement,
+  BridgePlacement,
+  DrawbridgePlacement,
+  TransitPlacement,
+]);
 
 const Weighted = z.strictObject({ prefab: Id, weight: Positive.default(1) });
 

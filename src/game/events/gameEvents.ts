@@ -1,6 +1,6 @@
 import type { StorageHealthMetrics } from '@metro/storage';
 import type { NetworkStatusSnapshot } from '../../network/RealtimeClient';
-import type { CityMapLayout } from '../cityBuilder';
+import type { CityMapLayout } from '../cityBake';
 import type { TelemetrySnapshot } from '../gameWorld';
 import type { MissionKind } from '../missions';
 import { GameEventBus } from './GameEventBus';

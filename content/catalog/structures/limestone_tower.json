@@ -1,0 +1,14 @@
+{
+  "$schema": "../../schema/structure.schema.json",
+  "format": "metro-rush/structure",
+  "version": 1,
+  "id": "limestone_tower",
+  "name": "Limestone tower",
+  "kind": "building",
+  "mesh": {
+    "type": "procedural",
+    "builder": "box"
+  },
+  "material": "limestone",
+  "size": [30, 30, 30]
+}

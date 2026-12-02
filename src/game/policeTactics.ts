@@ -1,4 +1,4 @@
-import type { CityRoadNode } from './cityBuilder';
+import type { CityRoadNode } from './cityBake';
 
 /*
  * Police tactics from the spec: "Uses aggressive ramming and roadblock

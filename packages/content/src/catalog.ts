@@ -136,8 +136,9 @@ export function buildCatalog(files: readonly ContentFile[]): CatalogResult {
 }
 
 /**
- * Checks references between files: every prefab a level's population names
- * exists, with the right format and, for cars, the role it is used in.
+ * Checks references between files: every structure a level places and every
+ * prefab its population names exists, with the right format and kind, and,
+ * for cars, the role it is used in.
  */
 export function checkCatalogReferences(catalog: ContentCatalog): string[] {
   const errors: string[] = [];
@@ -154,6 +155,15 @@ export function checkCatalogReferences(catalog: ContentCatalog): string[] {
     pop.traffic?.pool.forEach((e, i) => vehicle(['population', 'traffic', 'pool', i, 'prefab'], e.prefab, 'traffic'));
     if (pop.police) vehicle(['population', 'police', 'prefab'], pop.police.prefab, 'police');
     pop.rivals?.forEach((r, i) => vehicle(['population', 'rivals', i, 'prefab'], r.prefab, 'rival'));
+    level.entities.forEach((entity, i) => {
+      if (!('prefab' in entity)) return;
+      const prefab = catalog.get(ContentFormat.Structure, entity.prefab);
+      const path = formatPath(['entities', i, 'prefab']);
+      if (!prefab) errors.push(`${source}: ${path}: no structure "${entity.prefab}"`);
+      else if (prefab.kind !== entity.kind) {
+        errors.push(`${source}: ${path}: structure "${entity.prefab}" is a ${prefab.kind}, placed as a ${entity.kind}`);
+      }
+    });
     pop.pedestrians?.pool.forEach((e, i) => {
       if (!catalog.get(ContentFormat.Pedestrian, e.prefab)) {
         errors.push(`${source}: ${formatPath(['population', 'pedestrians', 'pool', i, 'prefab'])}: no pedestrian "${e.prefab}"`);

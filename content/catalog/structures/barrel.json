@@ -1,0 +1,19 @@
+{
+  "$schema": "../../schema/structure.schema.json",
+  "format": "metro-rush/structure",
+  "version": 1,
+  "id": "barrel",
+  "name": "Oil barrel",
+  "kind": "prop",
+  "mesh": {
+    "type": "procedural",
+    "builder": "barrel"
+  },
+  "size": [1.04, 1.36, 1.04],
+  "collider": "none",
+  "breakable": {
+    "mass": 92,
+    "breakImpulse": 0,
+    "radius": 0.56
+  }
+}

@@ -1,5 +1,5 @@
 import { clamp } from '../engine/math';
-import type { CityRoadNode } from './cityBuilder';
+import type { CityRoadNode } from './cityBake';
 
 /*
  * Traffic signals and right-of-way for civilian cars. Pure functions of the

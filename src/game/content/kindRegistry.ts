@@ -27,7 +27,7 @@ export interface KindSpec {
   components: readonly ComponentClass[];
   /** Systems that act on this kind, by name, for docs and the editor's inspector. */
   systems: readonly string[];
-  /** Where today's code builds it; roadmap PRs 1.3 and 1.4 move each to the loader. */
+  /** The function that turns this kind's content into game data. */
   builtBy: string;
 }
 
@@ -40,49 +40,67 @@ export const KIND_REGISTRY = {
     stage: 'bake',
     components: [],
     systems: ['TrafficAISystem', 'RivalRaceSystem'],
-    builtBy: 'cityBuilder.buildRoadNodes',
+    builtBy: 'cityBake.levelRoadNodes',
   },
   [EntityKind.Intersection]: {
     stage: 'bake',
     components: [],
     systems: ['TrafficAISystem (signals)', 'PedestrianAISystem (crosswalks)'],
-    builtBy: 'cityBuilder.createMidtownCity',
+    builtBy: 'cityBake.bakeLevel',
   },
   [EntityKind.Building]: {
     stage: 'bake',
     components: [],
     systems: ['AgentStaticCollisionSystem', 'VehiclePhysicsSystem'],
-    builtBy: 'cityBuilder.addBuilding',
+    builtBy: 'cityBake.bakeLevel',
   },
   [EntityKind.Landmark]: {
     stage: 'bake',
     components: [],
     systems: ['AgentStaticCollisionSystem', 'VehiclePhysicsSystem'],
-    builtBy: 'cityBuilder.createMidtownCity',
+    builtBy: 'cityBake.bakeLevel',
   },
   [EntityKind.Prop]: {
     stage: 'bake',
     components: [],
     systems: ['PropSimulationSystem', 'MissionSystem (rampage)'],
-    builtBy: 'cityBuilder.populateProps',
+    builtBy: 'cityBake.bakeLevel',
   },
   [EntityKind.Ramp]: {
     stage: 'bake',
     components: [],
     systems: ['VehiclePhysicsSystem'],
-    builtBy: 'cityBuilder.addRamp',
+    builtBy: 'cityBake.bakeLevel',
   },
   [EntityKind.Bridge]: {
     stage: 'bake',
     components: [],
     systems: ['VehiclePhysicsSystem'],
-    builtBy: 'cityBuilder.createMidtownCity',
+    builtBy: 'cityBake.bakeLevel',
   },
   [EntityKind.Drawbridge]: {
     stage: 'bake',
     components: [],
     systems: ['VehiclePhysicsSystem', 'TrafficAISystem (bridge gap)'],
-    builtBy: 'cityBuilder.createMidtownCity',
+    builtBy: 'cityBake.bakeLevel',
+  },
+  [EntityKind.River]: {
+    stage: 'bake',
+    components: [],
+    systems: ['VehiclePhysicsSystem (quay walls, splashdown)'],
+    builtBy: 'cityBake.bakeLevel',
+  },
+  [EntityKind.Ground]: {
+    stage: 'bake',
+    components: [],
+    systems: ['VehiclePhysicsSystem (surface grip)', 'PedestrianAISystem'],
+    builtBy: 'cityBake.bakeLevel',
+  },
+  [EntityKind.Transit]: {
+    stage: 'bake',
+    components: [],
+    systems: ['AgentStaticCollisionSystem', 'VehiclePhysicsSystem'],
+    builtBy: 'cityBake.bakeLevel',
   },
   [EntityKind.Vehicle]: {
     stage: 'spawn',

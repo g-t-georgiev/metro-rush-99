@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { CityMapLayout } from '../game/cityBuilder';
+import { CityMapLayout } from '../game/cityBake';
 import { MissionHudState } from '../game/missions';
 import { MinimapAgentMarker, MinimapPeerPose } from '../game/telemetry';
 import {
@@ -161,9 +161,11 @@ function drawRadar(
   }
 
   const el = layout.elLoopRect;
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.7)';
-  ctx.lineWidth = 1.2 / view.pxPerMeter;
-  ctx.strokeRect(el.minX, el.minZ, el.maxX - el.minX, el.maxZ - el.minZ);
+  if (el) {
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.7)';
+    ctx.lineWidth = 1.2 / view.pxPerMeter;
+    ctx.strokeRect(el.minX, el.minZ, el.maxX - el.minX, el.maxZ - el.minZ);
+  }
   ctx.restore();
 
   // --- Markers, in screen pixels so they keep their size at any zoom ---

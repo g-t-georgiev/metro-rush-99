@@ -51,7 +51,9 @@
           "steel",
           "asphalt",
           "grass",
-          "water"
+          "water",
+          "paving",
+          "hazard"
         ]
       },
       "additionalProperties": {

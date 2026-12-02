@@ -697,7 +697,9 @@ export class GameWorld {
   /** Put the car back on the nearest bank road. Damage stays: the river is no repair shop. */
   private backToBank(): void {
     const v = this.vehicle;
-    const pose = riverRespawn(this.city.river, this.sinkAt.x, this.sinkAt.z);
+    const river = this.city.river;
+    if (!river) return; // only a level with a river has water to sink in
+    const pose = riverRespawn(river, this.sinkAt.x, this.sinkAt.z);
     const health = v.health;
     const deform: typeof v.deformLevels = [...v.deformLevels];
     v.reset(pose.x, 0.85, pose.z, pose.yawRad);
