@@ -47,6 +47,16 @@ skill:
 - `tests/` — `bun test` unit tests (`bun run test`); CI runs them.
 - `packages/shared/` — Shared ECS runtime (`ECSWorld`, `Component`, `System`)
   and network/storage DTOs (`@metro/shared`).
+- `packages/content/` — Content formats (`@metro/content`): entity kinds and
+  other closed sets as `as const` enums (`kinds.ts`), zod schemas per format
+  (vehicle, pedestrian, structure, level, theme, sound), `parseContent` with
+  file + field-path errors and level cross-reference checks, and JSON Schema
+  generation.
+- `content/` — Game data as JSON (catalog, themes, sounds, levels) plus the
+  generated `schema/` folder. Run `bun run content:schema` after changing a
+  schema; tests validate every file and fail on stale schemas.
+  `src/game/content/kindRegistry.ts` maps each entity kind to its components
+  and systems.
 - `packages/storage/` — Pluggable `StorageController` with IndexedDB, HTTP
   SQLite API, Memory, and Server SQLite adapters (`@metro/storage`).
 - `apps/server/` & `server.ts` — Express + WebSocket (`/ws`) signaling hub and

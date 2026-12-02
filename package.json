@@ -16,7 +16,9 @@
     "start": "node server.ts",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit && tsc --noEmit -p tests",
-    "test": "bun test tests"
+    "test": "bun test tests",
+    "content:schema": "bun run scripts/gen-content-schemas.ts",
+    "content:check": "bun run scripts/gen-content-schemas.ts --check"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
@@ -31,7 +33,8 @@
     "react-dom": "^19.0.1",
     "vite": "^8.3.0",
     "vite-plus": "^1.8.0",
-    "ws": "^8.23.1"
+    "ws": "^8.23.1",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/bun": "1.4.5",

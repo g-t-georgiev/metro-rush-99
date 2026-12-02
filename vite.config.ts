@@ -32,6 +32,7 @@ export default defineConfig(() => {
       alias: {
         '@': path.resolve(__dirname, '.'),
         '@metro/shared': path.resolve(__dirname, 'packages/shared/src/index.ts'),
+        '@metro/content': path.resolve(__dirname, 'packages/content/src/index.ts'),
         '@metro/storage': path.resolve(__dirname, 'packages/storage/src/index.ts'),
       },
     },

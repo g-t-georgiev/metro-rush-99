@@ -27,6 +27,9 @@
       "@metro/shared": [
         "./packages/shared/src/index.ts"
       ],
+      "@metro/content": [
+        "./packages/content/src/index.ts"
+      ],
       "@metro/storage": [
         "./packages/storage/src/index.ts"
       ],
