@@ -70,6 +70,10 @@ skill:
   The city layout is that level's `entities`, placing structure prefabs from
   `content/catalog/structures/`; its `missions` name `marker` entities for
   their start and checkpoints. `src/game/content/levels.ts` loads the level.
+  Themes (`content/themes/*.json`) recolour materials through the texture
+  generators in `src/engine/textures.ts` (`src/game/content/themes.ts` maps
+  them); `GameHost.selectCity` rebuilds the world for a chosen level and
+  theme, and `services/CityPreference.ts` remembers it.
   `src/game/content/kindRegistry.ts` maps each entity kind to its components
   and systems.
 - `packages/storage/` — Pluggable `StorageController` with IndexedDB, HTTP

@@ -62,10 +62,14 @@ import { SettingsService, WorldSettings } from './services/SettingsService';
 import { buildTelemetry, computeGearAndRpm, GearReadout } from './telemetry';
 import { createAgentVehicleMesh, EntityFactory } from './prefabs';
 import { GAME_CONTENT } from './content/catalog';
-import { loadDefaultPopulation, populationShirts, populationVehicles } from './content/population';
+import { populationShirts, populationVehicles, resolvePopulation } from './content/population';
 import { ChaseCameraController } from './chaseCamera';
 import { BACKEND_ENABLED } from '../config/runtime';
-import { CityMapLayout, CityWorld, createMidtownCity } from './cityBuilder';
+import { bakeLevel } from './cityBake';
+import { CityMapLayout, CityWorld, createCityWorld } from './cityBuilder';
+import { getLevel } from './content/levels';
+import { themeMapColors, themeTextureLooks, getTheme } from './content/themes';
+import { CitySelection, defaultCity } from './services/CityPreference';
 import { HonkEvent } from '../ecs/events';
 import { honkPan, honkVolume } from './honkRules';
 import { riverRespawn, SINK_DEPTH_M, SINK_SECONDS } from './river';
@@ -73,6 +77,7 @@ import {
   DifficultyTier,
   MissionDefinition,
   MissionManager,
+  missionsFromLevel,
   MissionProgressSnapshot,
 } from './missions';
 import {
@@ -151,14 +156,19 @@ export class GameWorld {
   private impactSoundCooldown = 0;
 
   public readonly progression: ProgressionService;
+  /** The level and theme this world was built from. */
+  public readonly citySelection: CitySelection;
   public readonly settings: SettingsService;
 
-  constructor(canvas: HTMLCanvasElement, events: GameEvents) {
+  constructor(canvas: HTMLCanvasElement, events: GameEvents, city: CitySelection = defaultCity()) {
     this.events = events;
     this.progression = new ProgressionService();
+    this.citySelection = city;
+    const level = getLevel(city.levelId);
+    const theme = getTheme(city.themeId);
 
     this.renderer = new WebGL2Renderer(canvas);
-    this.textures = createProceduralTextures(this.renderer.gl);
+    this.textures = createProceduralTextures(this.renderer.gl, themeTextureLooks(theme));
     this.renderer.adoptTextures(Object.values(this.textures));
 
     this.audio = new AudioEngine();
@@ -167,8 +177,8 @@ export class GameWorld {
     this.camera = new Camera();
     this.camera.far = 420;
     this.chaseCam = new ChaseCameraController();
-    this.city = createMidtownCity(this.renderer, this.textures);
-    this.missions = new MissionManager();
+    this.city = createCityWorld(this.renderer, this.textures, bakeLevel(level, GAME_CONTENT), themeMapColors(theme));
+    this.missions = new MissionManager(missionsFromLevel(level));
     const initialMission = this.missions.getCurrentMission();
     this.city.setCircuitMode(initialMission.kind === 'circuit');
 
@@ -336,7 +346,7 @@ export class GameWorld {
       .addComponent(playerEntity, CameraRigComponent, new CameraRigComponent(this.chaseCam));
 
     // Spawn AI Traffic, Police, Rivals, Pedestrians
-    const population = loadDefaultPopulation(GAME_CONTENT);
+    const population = resolvePopulation(level, GAME_CONTENT, theme);
     const vehicleMeshes = new Map<VehicleArchetypeId, GPUMesh>();
     for (const spec of populationVehicles(population)) {
       vehicleMeshes.set(spec.id, this.renderer.uploadMesh(createAgentVehicleMesh(spec)));
@@ -611,6 +621,18 @@ export class GameWorld {
     // The restored vehicle state wins over whatever the setters above touched.
     this.vehicle.restore(state.vehicle);
     this.chaseCam.snapToVehicle(this.camera, this.vehicle);
+  }
+
+  /**
+   * After a switch to another level: keep the player's car, difficulty and
+   * world settings, but start the new level's first mission fresh.
+   */
+  public restorePreferences(state: GameSessionState): void {
+    if (isKnownVehicleId(state.vehicleId) && this.isVehicleUnlocked(state.vehicleId)) {
+      this.selectVehicle(state.vehicleId);
+    }
+    this.setDifficulty(state.mission.difficulty);
+    this.settings.restore(state.settings);
   }
 
   public setPaused(paused: boolean): void {

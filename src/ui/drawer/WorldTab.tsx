@@ -1,9 +1,13 @@
-import { useGameWorld } from '../../hooks';
+import { listLevels } from '../../game/content/levels';
+import { listThemes } from '../../game/content/themes';
+import { useGameEvent, useGameHost, useGameWorld } from '../../hooks';
 import { WeatherMode } from '../../engine/particles';
 import { TimeOfDay } from '../../engine/renderer';
 import { useTelemetry } from '../useTelemetry';
 
 const TIMES: TimeOfDay[] = ['morning', 'noon', 'evening', 'night'];
+const LEVELS = listLevels();
+const THEMES = listThemes();
 const WEATHERS: WeatherMode[] = ['clear', 'cloudy', 'rain', 'snow'];
 
 function choiceClass(selected: boolean): string {
@@ -16,6 +20,47 @@ function toggleClass(on: boolean): string {
   return `py-2 px-2.5 border cursor-pointer ${
     on ? 'bg-amber-500/20 border-amber-400 text-amber-300' : 'bg-slate-900 border-slate-700 text-slate-200'
   }`;
+}
+
+/** Level select and theme picker: either one rebuilds the world. */
+function CityPicker() {
+  const host = useGameHost();
+  const city = useGameEvent('WORLD_READY')?.city ?? host.getCity();
+  return (
+    <div className="space-y-3">
+      <div>
+        <div className="text-xs font-semibold text-amber-400 mb-1.5">City</div>
+        <div className="grid grid-cols-2 gap-1.5">
+          {LEVELS.map((l) => (
+            <button
+              key={l.id}
+              type="button"
+              onClick={() => host.selectCity({ levelId: l.id, themeId: city.themeId })}
+              className={choiceClass(city.levelId === l.id)}
+            >
+              {l.name}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div>
+        <div className="text-xs font-semibold text-amber-400 mb-1.5">Theme</div>
+        <div className="grid grid-cols-2 gap-1.5">
+          {THEMES.map((th) => (
+            <button
+              key={th.id}
+              type="button"
+              title={th.description}
+              onClick={() => host.selectCity({ levelId: city.levelId, themeId: th.id })}
+              className={choiceClass(city.themeId === th.id)}
+            >
+              {th.name}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export function WorldTab() {
@@ -34,7 +79,9 @@ export function WorldTab() {
 
   return (
     <section className="space-y-4">
-      <div>
+      <CityPicker />
+
+      <div className="border-t border-white/10 pt-3">
         <div className="text-xs font-semibold text-amber-400 mb-1.5">Time of Day</div>
         <div className="grid grid-cols-4 gap-1.5">
           {TIMES.map((tod) => (

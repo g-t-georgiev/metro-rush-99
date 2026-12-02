@@ -1,6 +1,7 @@
 import type { StorageHealthMetrics } from '@metro/storage';
 import type { NetworkStatusSnapshot } from '../../network/RealtimeClient';
 import type { CityMapLayout } from '../cityBake';
+import type { CitySelection } from '../services/CityPreference';
 import type { TelemetrySnapshot } from '../gameWorld';
 import type { MissionKind } from '../missions';
 import { GameEventBus } from './GameEventBus';
@@ -22,7 +23,7 @@ export interface GameEventMap {
   /** Host lifecycle: running, paused, WebGL context lost, init error. */
   HOST_STATE: HostState;
   /** A (re)built world is up; carries the static minimap layout. */
-  WORLD_READY: { mapLayout: CityMapLayout };
+  WORLD_READY: { mapLayout: CityMapLayout; city: CitySelection };
   /** HUD snapshot, published at a fixed rate (GameWorld.TELEMETRY_HZ), not every frame. */
   TELEMETRY: TelemetrySnapshot;
   NETWORK_STATUS: NetworkStatusSnapshot;
