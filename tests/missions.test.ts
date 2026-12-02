@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test';
-import { CITY_MISSIONS, MissionManager } from '../src/game/missions';
+import { Level } from '@metro/content';
+import { CITY_MISSIONS, MissionManager, missionsFromLevel } from '../src/game/missions';
+import { MIDTOWN_LEVEL } from './midtown';
 
 const FWD = { x: 0, y: 0, z: -1 };
 const DT = 1 / 60;
@@ -122,5 +124,45 @@ describe('wrecks (bug 14)', () => {
     const b = new MissionManager();
     b.restore(a.snapshot());
     expect(b.getHudState(ORIGIN, FWD).failReason).toBe('wrecked');
+  });
+});
+
+describe('missions from the level file', () => {
+  test('marker ids resolve to the spawn pose and checkpoint circles', () => {
+    const blitz = CITY_MISSIONS.find((m) => m.id === 'blitz-harbor-dash')!;
+    expect(blitz.spawn).toEqual({ x: -30, y: 0.85, z: 60, yawRad: -Math.PI * 0.5 });
+    expect(blitz.checkpoints).toEqual([
+      { x: 148, z: 60, radius: 13, label: 'Drawbridge Approach' },
+      { x: 260, z: 60, radius: 15, label: 'Harbor Pier Finish' },
+    ]);
+    expect(CITY_MISSIONS.map((m) => m.kind)).toEqual(['blitz', 'checkpoint', 'circuit', 'rampage', 'cruise']);
+  });
+
+  test('per-tier time limits are used as given; a single limit is scaled', () => {
+    const level: Level = {
+      ...MIDTOWN_LEVEL,
+      missions: [
+        { ...MIDTOWN_LEVEL.missions[0], id: 'exact', timeLimitSec: { amateur: 50, professional: 30 } },
+        { ...MIDTOWN_LEVEL.missions[0], id: 'scaled', timeLimitSec: 100 },
+      ],
+    };
+    const m = new MissionManager(missionsFromLevel(level));
+    const [exact, scaled] = missionsFromLevel(level);
+    m.difficulty = 'amateur';
+    expect([m.getDifficultyTimeLimit(exact), m.getDifficultyTimeLimit(scaled)]).toEqual([50, 118]);
+    m.difficulty = 'professional';
+    expect([m.getDifficultyTimeLimit(exact), m.getDifficultyTimeLimit(scaled)]).toEqual([30, 88]);
+  });
+
+  test('a manager runs whatever missions its level gives it', () => {
+    const level: Level = { ...MIDTOWN_LEVEL, missions: [{ ...MIDTOWN_LEVEL.missions[4], id: 'only-one' }] };
+    const m = new MissionManager(missionsFromLevel(level));
+    expect(m.getCurrentMission().id).toBe('only-one');
+    expect(m.cycleMission(0).id).toBe('only-one');
+  });
+
+  test('a mission naming a missing marker throws with both ids', () => {
+    const level: Level = { ...MIDTOWN_LEVEL, missions: [{ ...MIDTOWN_LEVEL.missions[0], start: 'nowhere' }] };
+    expect(() => missionsFromLevel(level)).toThrow('names missing marker "nowhere"');
   });
 });

@@ -52,7 +52,6 @@ export interface CityRoadGraph {
   nodes: CityRoadNode[];
   /** Painted crosswalks; tests that build a bare graph may leave this out. */
   crosswalks?: Crosswalk[];
-  loopWaypoints: Array<{ x: number; z: number }>;
 }
 
 export interface CityMapLayout {
@@ -473,13 +472,6 @@ export function bakeLevel(level: Level, catalog: ContentCatalog): CityBake {
     roadGraph: {
       nodes,
       crosswalks,
-      // The downtown circuit; moves into the circuit mission's checkpoints with roadmap PR 1.5.
-      loopWaypoints: [
-        { x: -210, z: -120 },
-        { x: -30, z: -120 },
-        { x: -30, z: 60 },
-        { x: -210, z: 60 },
-      ],
     },
     signalHeads,
     pavedRects,

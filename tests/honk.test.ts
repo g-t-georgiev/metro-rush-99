@@ -80,7 +80,7 @@ function drive(opts: { playerX: number; seconds: number; ram?: boolean; oncoming
   spatialGrid.build([]);
   world.setResource(
     CityResource,
-    new CityResource({ spatialGrid, roadGraph: { nodes, loopWaypoints: [] } } as unknown as CityWorld),
+    new CityResource({ spatialGrid, roadGraph: { nodes } } as unknown as CityWorld),
   );
   const player = new RaycastVehicle(opts.playerX, 0.85, 4.2, 0);
   player.applyArchetype(getVehicleArchetype('kestrel_gt'));

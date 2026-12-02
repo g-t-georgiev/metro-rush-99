@@ -40,7 +40,7 @@ function box(minX: number, minZ: number, maxX: number, maxZ: number, height = 20
 function fakeCity(colliders: StaticBoxCollider[]): CityWorld {
   const spatialGrid = new SpatialHashGrid(36);
   spatialGrid.build(colliders);
-  return { spatialGrid, halfExtent: 400, roadGraph: { nodes: [], loopWaypoints: [] } } as unknown as CityWorld;
+  return { spatialGrid, halfExtent: 400, roadGraph: { nodes: [] } } as unknown as CityWorld;
 }
 
 function addPlayer(world: ECSWorld, x: number, z: number): RaycastVehicle {

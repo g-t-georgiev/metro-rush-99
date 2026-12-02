@@ -9,9 +9,9 @@ import {
   sampleRange,
 } from '@metro/content';
 import { buildVehicleRoster, VehicleArchetypeSpec } from '../vehicles';
+import { DEFAULT_LEVEL_ID, getLevel } from './levels';
 
-/** The level the game loads until level select arrives (roadmap PR 1.6). */
-export const DEFAULT_LEVEL_ID = 'midtown';
+export { DEFAULT_LEVEL_ID };
 
 /** Shirt colour for a `palette:` ref until themes resolve them (roadmap PR 1.6). */
 const FALLBACK_SHIRT = '#8a8f99';
@@ -127,7 +127,5 @@ export function populationVehicles(pop: ResolvedPopulation): VehicleArchetypeSpe
 
 /** The game's default level, resolved against the bundled content. */
 export function loadDefaultPopulation(catalog: ContentCatalog): ResolvedPopulation {
-  const level = catalog.get(ContentFormat.Level, DEFAULT_LEVEL_ID);
-  if (!level) throw new Error(`No level "${DEFAULT_LEVEL_ID}" in the content catalog`);
-  return resolvePopulation(level, catalog);
+  return resolvePopulation(getLevel(DEFAULT_LEVEL_ID, catalog), catalog);
 }

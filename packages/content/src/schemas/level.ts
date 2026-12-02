@@ -109,7 +109,7 @@ const Mission = z.strictObject({
   start: Id,
   /** Marker ids in order. */
   checkpoints: z.array(Id).default([]),
-  /** Seconds per difficulty; 0 = unlimited. A single number applies to both. */
+  /** Seconds; 0 = unlimited. One number is the base, scaled per difficulty (amateur ×1.18, professional ×0.88); per-tier values are used as given. */
   timeLimitSec: z.union([NonNegative, z.partialRecord(z.enum(DIFFICULTY_TIERS), NonNegative)]).default(0),
   laps: Positive.int().optional(),
   rivals: z.boolean().optional(),

@@ -19,13 +19,13 @@ function grid(cols: number, rows: number, cut: Array<[number, number]> = []): Ci
       nodes.push({ id, x: c * 100, z: r * 100, neighbors: neighbors.filter((n) => !cutSet.has(`${id}-${n}`)) });
     }
   }
-  return { nodes, loopWaypoints: [] };
+  return { nodes };
 }
 
 describe('road routes (bug 3)', () => {
   test('nearest node', () => {
     expect(nearestRoadNode(grid(3, 3), 190, 110)).toBe(5);
-    expect(nearestRoadNode({ nodes: [], loopWaypoints: [] }, 0, 0)).toBe(-1);
+    expect(nearestRoadNode({ nodes: [] }, 0, 0)).toBe(-1);
   });
 
   test('every step of a path follows a road link', () => {
@@ -76,7 +76,6 @@ describe('road routes (bug 3)', () => {
 describe('Midtown rival routes', () => {
   const graph: CityRoadGraph = {
     nodes: midtownRoadNodes(),
-    loopWaypoints: [],
   };
   const RIVER_X = (MIDTOWN_AVENUES_X[4] + MIDTOWN_AVENUES_X[5]) / 2;
   const BRIDGE_Z = [MIDTOWN_STREETS_Z[1], MIDTOWN_STREETS_Z[3]];

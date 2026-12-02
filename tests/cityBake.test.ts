@@ -81,10 +81,15 @@ describe('city bake', () => {
 
   test('a structure placed as the wrong kind is reported', () => {
     const base = CONTENT_FILES.find((f) => f.source.endsWith('levels/midtown/level.json'))!;
-    const data = { ...MIDTOWN_LEVEL, entities: [{ kind: 'building', prefab: 'hazard_ramp', at: [0, 0, 0] }, { kind: 'prop', prefab: 'nope', at: [0, 0, 0] }] };
+    const n = MIDTOWN_LEVEL.entities.length;
+    const bad = [
+      { kind: 'building', prefab: 'hazard_ramp', at: [0, 0, 0] },
+      { kind: 'prop', prefab: 'nope', at: [0, 0, 0] },
+    ];
+    const data = { ...MIDTOWN_LEVEL, entities: [...MIDTOWN_LEVEL.entities, ...bad] };
     const { errors } = buildCatalog([...CONTENT_FILES.filter((f) => f !== base), { source: base.source, data }]);
     expect(errors).toHaveLength(2);
-    expect(errors[0]).toContain('entities[0].prefab: structure "hazard_ramp" is a ramp, placed as a building');
-    expect(errors[1]).toContain('entities[1].prefab: no structure "nope"');
+    expect(errors[0]).toContain(`entities[${n}].prefab: structure "hazard_ramp" is a ramp, placed as a building`);
+    expect(errors[1]).toContain(`entities[${n + 1}].prefab: no structure "nope"`);
   });
 });
