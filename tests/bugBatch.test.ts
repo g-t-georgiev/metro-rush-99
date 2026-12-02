@@ -106,7 +106,7 @@ describe('junctions under the stunt deck', () => {
   test('routes go around the closed junction and nothing snaps onto it', () => {
     const nodes = midtownRoadNodes();
     const [closedId] = closeBlockedRoadNodes(nodes, [deck]);
-    const graph = { nodes, crosswalks: [], loopWaypoints: [] };
+    const graph = { nodes, crosswalks: [] };
     const from = nodes.find((n) => n.x === -210 && n.z === 150)!;
     const to = nodes.find((n) => n.x === -30 && n.z === 150)!;
     const route = findRoadPath(graph, from.id, to.id);

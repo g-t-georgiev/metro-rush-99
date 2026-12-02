@@ -1,4 +1,4 @@
-import { ContentFormat, Level, Material } from '@metro/content';
+import { Material } from '@metro/content';
 import { mat4, Mat4, quat, vec3, Vec3 } from '../engine/math';
 import {
   createBoxMesh,
@@ -13,7 +13,7 @@ import { GPUMesh, InstancedMeshBatch, RenderItem, WebGL2Renderer } from '../engi
 import { ProceduralTextureSet } from '../engine/textures';
 import { bakeLevel, CityBake, CityMapLayout, CityRoadGraph, RGBA, StaticPiece, surfaceAt } from './cityBake';
 import { GAME_CONTENT } from './content/catalog';
-import { DEFAULT_LEVEL_ID } from './content/population';
+import { DEFAULT_LEVEL } from './content/levels';
 import { CROSSWALK_WIDTH_M } from './crosswalks';
 import { drawbridgeAngleRad, drawbridgeOpenRatio, poseDrawbridgeColliders } from './drawbridge';
 import { quayWalls, RiverLayout } from './river';
@@ -119,9 +119,7 @@ function materialTexture(textures: ProceduralTextureSet, material: Material): We
 
 /** The level the game loads until level select arrives (roadmap PR 1.6), baked from the bundled content. */
 export function bakeDefaultLevel(): CityBake {
-  const level: Level | undefined = GAME_CONTENT.get(ContentFormat.Level, DEFAULT_LEVEL_ID);
-  if (!level) throw new Error(`No level "${DEFAULT_LEVEL_ID}" in the content catalog`);
-  return bakeLevel(level, GAME_CONTENT);
+  return bakeLevel(DEFAULT_LEVEL, GAME_CONTENT);
 }
 
 export function createMidtownCity(renderer: WebGL2Renderer, textures: ProceduralTextureSet): CityWorld {

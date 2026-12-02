@@ -200,7 +200,52 @@
       "prefab": "barrel",
       "at": [28.5, 0, 92],
       "repeat": {"count": 6, "step": [2.2, 0, 0]}
-    }
+    },
+    {
+      "kind": "marker",
+      "id": "start-central-plaza",
+      "at": [-30, 0, 60],
+      "yawRad": -1.5707963267948966,
+      "label": "Central Plaza"
+    },
+    {"kind": "marker", "id": "start-downtown", "at": [-30, 0, -30], "label": "Downtown"},
+    {"kind": "marker", "id": "start-civic-west", "at": [-120, 0, 60], "yawRad": 1.5707963267948966, "label": "Civic West"},
+    {
+      "kind": "marker",
+      "id": "start-civic-plaza",
+      "at": [-120, 0, 105],
+      "yawRad": 3.141592653589793,
+      "label": "Civic Plaza"
+    },
+    {"kind": "marker", "id": "cp-drawbridge-approach", "at": [148, 0, 60], "radius": 13, "label": "Drawbridge Approach"},
+    {"kind": "marker", "id": "cp-harbor-pier-finish", "at": [260, 0, 60], "radius": 15, "label": "Harbor Pier Finish"},
+    {"kind": "marker", "id": "cp-financial-plaza", "at": [-120, 0, -120], "radius": 14, "label": "Financial Plaza"},
+    {"kind": "marker", "id": "cp-north-bridge-entry", "at": [60, 0, -120], "radius": 14, "label": "North Bridge Entry"},
+    {"kind": "marker", "id": "cp-harbor-boulevard", "at": [260, 0, -30], "radius": 15, "label": "Harbor Boulevard"},
+    {
+      "kind": "marker",
+      "id": "cp-central-park-crossing",
+      "at": [58, 0, 60],
+      "radius": 17,
+      "label": "Central Park Crossing"
+    },
+    {"kind": "marker", "id": "cp-west-loop-turn", "at": [-210, 0, 60], "radius": 14, "label": "West Loop Turn"},
+    {"kind": "marker", "id": "cp-north-west-corner", "at": [-210, 0, -120], "radius": 14, "label": "North-West Corner"},
+    {
+      "kind": "marker",
+      "id": "cp-downtown-north-straight",
+      "at": [-30, 0, -120],
+      "radius": 14,
+      "label": "Downtown North Straight"
+    },
+    {
+      "kind": "marker",
+      "id": "cp-central-plaza-hairpin",
+      "at": [-30, 0, 60],
+      "radius": 14,
+      "label": "Central Plaza Hairpin"
+    },
+    {"kind": "marker", "id": "cp-civic-crate-stack", "at": [-120, 0, 185], "radius": 18, "label": "Civic Crate Stack"}
   ],
   "population": {
     "traffic": {
@@ -245,5 +290,53 @@
       ]
     }
   },
-  "missions": []
+  "missions": [
+    {
+      "id": "blitz-harbor-dash",
+      "title": "Harbor Drawbridge Blitz",
+      "subtitle": "Beat the clock from Downtown across the Harbor Drawbridge to Pier Gate.",
+      "kind": "blitz",
+      "start": "start-central-plaza",
+      "checkpoints": ["cp-drawbridge-approach", "cp-harbor-pier-finish"],
+      "timeLimitSec": 45
+    },
+    {
+      "id": "checkpoint-midtown-loop",
+      "title": "Midtown Checkpoint Race",
+      "subtitle": "Open-city street sprint vs 3 Rival Drivers through Downtown, Harbor, and Park.",
+      "kind": "checkpoint",
+      "start": "start-downtown",
+      "checkpoints": ["cp-financial-plaza", "cp-north-bridge-entry", "cp-harbor-boulevard", "cp-central-park-crossing"],
+      "timeLimitSec": 105,
+      "rivals": true
+    },
+    {
+      "id": "circuit-downtown-gp",
+      "title": "Downtown L-Loop Circuit",
+      "subtitle": "2-lap closed-avenue circuit underneath the Elevated L track vs 3 Rival Drivers.",
+      "kind": "circuit",
+      "start": "start-civic-west",
+      "checkpoints": ["cp-west-loop-turn", "cp-north-west-corner", "cp-downtown-north-straight", "cp-central-plaza-hairpin"],
+      "timeLimitSec": 120,
+      "laps": 2,
+      "rivals": true
+    },
+    {
+      "id": "rampage-street-sweep",
+      "title": "Street Sweep Rampage",
+      "subtitle": "Smash 15 hydrants, streetlamps, crates, or barrels in 60 seconds.",
+      "kind": "rampage",
+      "start": "start-civic-plaza",
+      "checkpoints": ["cp-civic-crate-stack"],
+      "timeLimitSec": 60,
+      "targetSmashCount": 15
+    },
+    {
+      "id": "cruise-free-roam",
+      "title": "Midtown Free Cruise",
+      "subtitle": "Explore downtown alleys, Elevated L tracks, Central Park jumps, and harbor bridges.",
+      "kind": "cruise",
+      "start": "start-central-plaza"
+    }
+  ]
 }

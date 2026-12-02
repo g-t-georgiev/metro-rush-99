@@ -51,6 +51,11 @@ Formats: `metro-rush/vehicle`, `metro-rush/pedestrian`, `metro-rush/structure`,
   carries them), and `transit` raises the elevated loop and its train.
   Signals, crosswalks, quay walls and the perimeter come from the roads and
   river on their own.
+- A level's `missions` refer to `marker` entities by id: `start` is the spawn
+  (its `yawRad` faces the car) and each checkpoint marker gives its `radius`
+  and `label`. `timeLimitSec` is a base in seconds, scaled per difficulty, or
+  `{ "amateur": 50, "professional": 30 }` for exact limits. The game lists
+  the missions in file order.
 - `src/game/cityBake.ts` bakes a level into the road graph, colliders,
   surfaces, props and minimap without touching the GPU; the game, tests and
   (later) the server all bake the same way.

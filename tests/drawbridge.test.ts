@@ -177,7 +177,7 @@ describe('traffic at the drawbridge', () => {
       CityResource,
       new CityResource({
         spatialGrid,
-        roadGraph: { nodes, loopWaypoints: [] },
+        roadGraph: { nodes },
         drawbridge: { x: 0, z: 0, halfSpan: LEAF, width: WIDTH },
       } as unknown as CityWorld),
     );

@@ -118,7 +118,7 @@ export const KIND_REGISTRY = {
     stage: 'reference',
     components: [],
     systems: ['MissionSystem'],
-    builtBy: 'missions.CITY_MISSIONS',
+    builtBy: 'missions.missionsFromLevel',
   },
   [EntityKind.Zone]: {
     stage: 'reference',

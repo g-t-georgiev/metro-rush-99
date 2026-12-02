@@ -1,7 +1,8 @@
+import type { DifficultyTier, Level, LevelEntity, MissionKind } from '@metro/content';
 import { Vec3 } from '../engine/math';
+import { DEFAULT_LEVEL } from './content/levels';
 
-export type MissionKind = 'cruise' | 'blitz' | 'checkpoint' | 'circuit' | 'rampage';
-export type DifficultyTier = 'amateur' | 'professional';
+export type { DifficultyTier, MissionKind };
 
 export interface MissionCheckpoint {
   x: number;
@@ -15,7 +16,10 @@ export interface MissionDefinition {
   title: string;
   subtitle: string;
   kind: MissionKind;
-  timeLimitSec: number; // 0 = unlimited
+  /** Base limit in seconds, scaled by tier; 0 = unlimited. */
+  timeLimitSec: number;
+  /** Exact limits per tier, when the level gives them; they win over the scaled base. */
+  timeLimitByTier?: Partial<Record<DifficultyTier, number>>;
   laps?: number;
   hasRivals?: boolean;
   targetSmashCount?: number;
@@ -67,72 +71,59 @@ export interface MissionProgressSnapshot {
   difficulty: DifficultyTier;
 }
 
-export const CITY_MISSIONS: readonly MissionDefinition[] = [
-  {
-    id: 'blitz-harbor-dash',
-    title: 'Harbor Drawbridge Blitz',
-    subtitle: 'Beat the clock from Downtown across the Harbor Drawbridge to Pier Gate.',
-    kind: 'blitz',
-    timeLimitSec: 45,
-    spawn: { x: -30, y: 0.85, z: 60, yawRad: -Math.PI * 0.5 },
-    checkpoints: [
-      { x: 148, z: 60, radius: 13, label: 'Drawbridge Approach' },
-      { x: 260, z: 60, radius: 15, label: 'Harbor Pier Finish' },
-    ],
-  },
-  {
-    id: 'checkpoint-midtown-loop',
-    title: 'Midtown Checkpoint Race',
-    subtitle: 'Open-city street sprint vs 3 Rival Drivers through Downtown, Harbor, and Park.',
-    kind: 'checkpoint',
-    timeLimitSec: 105,
-    hasRivals: true,
-    spawn: { x: -30, y: 0.85, z: -30, yawRad: 0 },
-    checkpoints: [
-      { x: -120, z: -120, radius: 14, label: 'Financial Plaza' },
-      { x: 60, z: -120, radius: 14, label: 'North Bridge Entry' },
-      { x: 260, z: -30, radius: 15, label: 'Harbor Boulevard' },
-      { x: 58, z: 60, radius: 17, label: 'Central Park Crossing' },
-    ],
-  },
-  {
-    id: 'circuit-downtown-gp',
-    title: 'Downtown L-Loop Circuit',
-    subtitle: '2-lap closed-avenue circuit underneath the Elevated L track vs 3 Rival Drivers.',
-    kind: 'circuit',
-    timeLimitSec: 120,
-    laps: 2,
-    hasRivals: true,
-    spawn: { x: -120, y: 0.85, z: 60, yawRad: Math.PI * 0.5 },
-    checkpoints: [
-      { x: -210, z: 60, radius: 14, label: 'West Loop Turn' },
-      { x: -210, z: -120, radius: 14, label: 'North-West Corner' },
-      { x: -30, z: -120, radius: 14, label: 'Downtown North Straight' },
-      { x: -30, z: 60, radius: 14, label: 'Central Plaza Hairpin' },
-    ],
-  },
-  {
-    id: 'rampage-street-sweep',
-    title: 'Street Sweep Rampage',
-    subtitle: 'Smash 15 hydrants, streetlamps, crates, or barrels in 60 seconds.',
-    kind: 'rampage',
-    timeLimitSec: 60,
-    targetSmashCount: 15,
-    spawn: { x: -120, y: 0.85, z: 105, yawRad: Math.PI },
-    checkpoints: [{ x: -120, z: 185, radius: 18, label: 'Civic Crate Stack' }],
-  },
-  {
-    id: 'cruise-free-roam',
-    title: 'Midtown Free Cruise',
-    subtitle: 'Explore downtown alleys, Elevated L tracks, Central Park jumps, and harbor bridges.',
-    kind: 'cruise',
-    timeLimitSec: 0,
-    spawn: { x: -30, y: 0.85, z: 60, yawRad: -Math.PI * 0.5 },
-    checkpoints: [],
-  },
-];
+/** Height the car is dropped at over a mission's start marker. */
+const SPAWN_HEIGHT_M = 0.85;
+/** Trigger radius for a checkpoint marker that gives none. */
+const DEFAULT_CHECKPOINT_RADIUS_M = 14;
+/** Time-limit scale per tier when a mission gives one base limit. */
+const TIER_TIME_SCALE: Record<DifficultyTier, number> = { amateur: 1.18, professional: 0.88 };
+
+type MarkerPlacement = Extract<LevelEntity, { kind: 'marker' }>;
+
+/**
+ * A level's missions with every marker id resolved to a position: the start
+ * marker becomes the spawn pose, checkpoint markers become trigger circles.
+ * The level's reference check guarantees the markers exist; one that is
+ * still missing throws.
+ */
+export function missionsFromLevel(level: Level): MissionDefinition[] {
+  const markers = new Map<string, MarkerPlacement>();
+  for (const e of level.entities) if (e.kind === 'marker') markers.set(e.id, e);
+  const marker = (missionId: string, id: string): MarkerPlacement => {
+    const m = markers.get(id);
+    if (!m) throw new Error(`Mission "${missionId}" in level "${level.id}" names missing marker "${id}"`);
+    return m;
+  };
+  return level.missions.map((m) => {
+    const start = marker(m.id, m.start);
+    const limit = m.timeLimitSec;
+    return {
+      id: m.id,
+      title: m.title,
+      subtitle: m.subtitle ?? '',
+      kind: m.kind,
+      timeLimitSec: typeof limit === 'number' ? limit : (limit.amateur ?? limit.professional ?? 0),
+      timeLimitByTier: typeof limit === 'number' ? undefined : limit,
+      laps: m.laps,
+      hasRivals: m.rivals,
+      targetSmashCount: m.targetSmashCount,
+      spawn: { x: start.at[0], y: start.at[1] + SPAWN_HEIGHT_M, z: start.at[2], yawRad: start.yawRad },
+      checkpoints: m.checkpoints.map((id) => {
+        const cp = marker(m.id, id);
+        return { x: cp.at[0], z: cp.at[2], radius: cp.radius ?? DEFAULT_CHECKPOINT_RADIUS_M, label: cp.label ?? id };
+      }),
+    };
+  });
+}
+
+/** Missions of the level the game loads (`content/levels/<id>/level.json`). */
+export const CITY_MISSIONS: readonly MissionDefinition[] = missionsFromLevel(DEFAULT_LEVEL);
 
 export class MissionManager {
+  constructor(private readonly missions: readonly MissionDefinition[] = CITY_MISSIONS) {
+    if (missions.length === 0) throw new Error('MissionManager needs at least one mission');
+  }
+
   private currentMissionIndex = 0;
   /**
    * 'idle' = staged on the start line, clock stopped. A mission goes 'active'
@@ -154,24 +145,24 @@ export class MissionManager {
   public onCheckpointCleared: (() => void) | null = null;
 
   public getCurrentMission(): MissionDefinition {
-    return CITY_MISSIONS[this.currentMissionIndex];
+    return this.missions[this.currentMissionIndex];
   }
 
   public getDifficultyTimeLimit(mission: MissionDefinition): number {
+    const exact = mission.timeLimitByTier?.[this.difficulty];
+    if (exact !== undefined) return exact;
     if (mission.timeLimitSec <= 0) return 0;
-    return this.difficulty === 'amateur'
-      ? Math.round(mission.timeLimitSec * 1.18)
-      : Math.round(mission.timeLimitSec * 0.88);
+    return Math.round(mission.timeLimitSec * TIER_TIME_SCALE[this.difficulty]);
   }
 
   public startMissionById(id: string, currentPropsSmashed: number): MissionDefinition {
-    const idx = CITY_MISSIONS.findIndex((m) => m.id === id);
+    const idx = this.missions.findIndex((m) => m.id === id);
     this.currentMissionIndex = idx >= 0 ? idx : 0;
     return this.restartCurrentMission(currentPropsSmashed);
   }
 
   public cycleMission(currentPropsSmashed: number): MissionDefinition {
-    this.currentMissionIndex = (this.currentMissionIndex + 1) % CITY_MISSIONS.length;
+    this.currentMissionIndex = (this.currentMissionIndex + 1) % this.missions.length;
     return this.restartCurrentMission(currentPropsSmashed);
   }
 
@@ -206,7 +197,7 @@ export class MissionManager {
   }
 
   public restore(s: MissionProgressSnapshot): void {
-    const idx = CITY_MISSIONS.findIndex((m) => m.id === s.missionId);
+    const idx = this.missions.findIndex((m) => m.id === s.missionId);
     if (idx < 0) return;
     this.currentMissionIndex = idx;
     this.status = s.status;

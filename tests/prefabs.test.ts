@@ -42,7 +42,6 @@ function makeFactory(ecs: ECSWorld): EntityFactory {
 
 const graph: CityRoadGraph = {
   nodes: Array.from({ length: 10 }, (_, i) => ({ id: i, x: i * 40, z: 0, neighbors: [(i + 1) % 10] })),
-  loopWaypoints: [],
 } as unknown as CityRoadGraph;
 
 describe('EntityFactory', () => {
@@ -67,7 +66,7 @@ describe('EntityFactory', () => {
   test('crosswalk pedestrians stand on the curbs of signalised junctions', () => {
     const nodes = midtownRoadNodes();
     const ecs = new ECSWorld();
-    const ids = makeFactory(ecs).spawnCrosswalkPedestrians({ nodes, loopWaypoints: [] });
+    const ids = makeFactory(ecs).spawnCrosswalkPedestrians({ nodes });
     expect(ids).toHaveLength(population.crossers.length);
     for (const id of ids) {
       const ped = ecs.requireComponent(id, PedestrianBrainComponent);
@@ -102,7 +101,7 @@ describe('EntityFactory', () => {
 
   test('an empty road graph spawns no route followers', () => {
     const ecs = new ECSWorld();
-    makeFactory(ecs).spawnAll({ nodes: [], loopWaypoints: [] } as unknown as CityRoadGraph);
+    makeFactory(ecs).spawnAll({ nodes: [] } as unknown as CityRoadGraph);
     expect(ecs.query(RouteFollowerComponent)).toHaveLength(0);
     expect(ecs.query(RivalBrainComponent)).toHaveLength(RIVAL_COUNT);
   });

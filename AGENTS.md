@@ -31,7 +31,8 @@ skill:
 - `src/game/` — Vehicle roster (`vehicles.ts`), the city bake (`cityBake.ts`:
   level JSON to road graph, colliders, surfaces, props and minimap, no GPU)
   and the city's visuals and animation over it (`cityBuilder.ts`),
-  missions (`missions.ts`), camera controller (`chaseCamera.ts`),
+  missions (`missions.ts`: `MissionManager` and `missionsFromLevel`, which
+  resolves a level's missions and marker ids), camera controller (`chaseCamera.ts`),
   `EntityFactory` (`prefabs.ts`, spawns a resolved level population), services
   (`services/SettingsService.ts` for world/presentation settings,
   `services/ProgressionService.ts` for garage unlocks), the HUD snapshot
@@ -67,7 +68,8 @@ skill:
   `content/levels/midtown/level.json`; `src/game/content/population.ts`
   resolves it with the level's seeded RNG (`createRng` in `@metro/content`).
   The city layout is that level's `entities`, placing structure prefabs from
-  `content/catalog/structures/`.
+  `content/catalog/structures/`; its `missions` name `marker` entities for
+  their start and checkpoints. `src/game/content/levels.ts` loads the level.
   `src/game/content/kindRegistry.ts` maps each entity kind to its components
   and systems.
 - `packages/storage/` — Pluggable `StorageController` with IndexedDB, HTTP

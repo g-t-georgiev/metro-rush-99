@@ -60,7 +60,7 @@ function setup() {
   spatialGrid.build([]);
   world.setResource(
     CityResource,
-    new CityResource({ spatialGrid, roadGraph: { nodes, loopWaypoints: [] } } as unknown as CityWorld),
+    new CityResource({ spatialGrid, roadGraph: { nodes } } as unknown as CityWorld),
   );
   const player = new RaycastVehicle(-200, 0.85, -120, 0);
   player.applyArchetype(getVehicleArchetype('kestrel_gt'));
