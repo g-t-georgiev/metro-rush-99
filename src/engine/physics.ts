@@ -534,6 +534,9 @@ export class RaycastVehicle {
   public steerInputSmoothed = 0;
   public forwardSpeedMs = 0;
   public isDrifting = false;
+  /** Automatic box: false after braking from speed, until the car has sat still for `REVERSE_DELAY_SEC`. */
+  private reverseArmed = true;
+  private stoppedSec = 0;
   public groundedCount = 0;
   public propsSmashed = 0;
 
@@ -595,10 +598,10 @@ export class RaycastVehicle {
 
   public applyArchetype(spec: VehicleArchetypeSpec): void {
     this.config = vehicleConfigFromSpec(spec);
-    this.wheels[0].localOffset = { x: -spec.wheelTrackX, y: 0.08, z: spec.wheelBaseFrontZ };
-    this.wheels[1].localOffset = { x: spec.wheelTrackX, y: 0.08, z: spec.wheelBaseFrontZ };
-    this.wheels[2].localOffset = { x: -spec.wheelTrackX, y: 0.08, z: spec.wheelBaseRearZ };
-    this.wheels[3].localOffset = { x: spec.wheelTrackX, y: 0.08, z: spec.wheelBaseRearZ };
+    this.wheels[0].localOffset = { x: -spec.wheelTrackX, y: WHEEL_ANCHOR_Y, z: spec.wheelBaseFrontZ };
+    this.wheels[1].localOffset = { x: spec.wheelTrackX, y: WHEEL_ANCHOR_Y, z: spec.wheelBaseFrontZ };
+    this.wheels[2].localOffset = { x: -spec.wheelTrackX, y: WHEEL_ANCHOR_Y, z: spec.wheelBaseRearZ };
+    this.wheels[3].localOffset = { x: spec.wheelTrackX, y: WHEEL_ANCHOR_Y, z: spec.wheelBaseRearZ };
     this.health = 100;
     this.disabledTimer = 0;
     this.deformLevels = [0, 0, 0, 0];
@@ -662,6 +665,8 @@ export class RaycastVehicle {
     vec3.set(this.angularVelocity, 0, 0, 0);
     this.visualPitch = 0;
     this.visualRoll = 0;
+    this.reverseArmed = true;
+    this.stoppedSec = 0;
     this.steerInputSmoothed = 0;
     this.forwardSpeedMs = 0;
     this.isDrifting = false;
@@ -743,7 +748,7 @@ export class RaycastVehicle {
       this.currentSurface === 'water' ? 2.8 : this.currentSurface === 'grass' ? 1.38 : 1.0;
 
     const cfg = this.config;
-    const gravity = -24.5;
+    const gravity = VEHICLE_GRAVITY;
 
     quat.getForward(this.tmpForward, this.rotation);
     quat.getRight(this.tmpRight, this.rotation);
@@ -876,9 +881,20 @@ export class RaycastVehicle {
         if (effBrake > 0.01) {
           if (this.forwardSpeedMs > 1.8) {
             longForce -= cfg.brakeForce * effBrake;
+            this.reverseArmed = false;
+            this.stoppedSec = 0;
+          } else if (!this.reverseArmed) {
+            // Braked down from speed: come to a full stop and pause before reverse
+            // engages, instead of rolling straight on into reverse.
+            longForce -= this.forwardSpeedMs * cfg.mass * COAST_HOLD_RATE * 2;
+            this.stoppedSec = Math.abs(this.forwardSpeedMs) < 0.3 ? this.stoppedSec + dt : 0;
+            if (this.stoppedSec >= REVERSE_DELAY_SEC) this.reverseArmed = true;
           } else if (this.forwardSpeedMs > -22) {
             longForce -= cfg.reverseForce * effBrake;
           }
+        } else {
+          this.reverseArmed = true;
+          this.stoppedSec = 0;
         }
       }
 
@@ -890,7 +906,10 @@ export class RaycastVehicle {
       if (disabled) {
         longForce -= this.forwardSpeedMs * cfg.mass * 1.6;
       } else if (effThrottle < 0.01 && effBrake < 0.01) {
-        longForce -= this.forwardSpeedMs * cfg.mass * 0.09 * surfaceDrag;
+        // Light rolling drag at speed; near a standstill the brakes hold, so a car
+        // that just stopped (or backed up) settles instead of creeping on.
+        const hold = Math.abs(this.forwardSpeedMs) < COAST_HOLD_SPEED_MS ? COAST_HOLD_RATE : 0.09 * surfaceDrag;
+        longForce -= this.forwardSpeedMs * cfg.mass * hold;
       } else if (surfaceDrag > 1.05) {
         longForce -= this.forwardSpeedMs * cfg.mass * 0.25 * (surfaceDrag - 1);
       }
@@ -1392,6 +1411,29 @@ export function resolveAgentPropCollision(agent: AgentPhysicsBody, prop: Dynamic
   agent.velocity.z *= 1 - drag;
   return true;
 }
+
+/** Downward acceleration on player cars (m/s², arcade-heavy). */
+export const VEHICLE_GRAVITY = -24.5;
+/** Wheel anchors sit this far above the body origin (`localOffset.y`). */
+const WHEEL_ANCHOR_Y = 0.08;
+
+/**
+ * Height of a car's body origin above flat ground once its suspension has
+ * settled: wheel radius plus the spring length left after carrying the car's
+ * weight on four wheels, less the anchor offset. AI cars ride at this height so
+ * they sit on their wheels exactly like the player's car.
+ */
+export function restRideHeight(spec: Pick<VehicleArchetypeSpec, 'mass' | 'wheelRadius' | 'suspensionRestLength' | 'springStiffness'>): number {
+  const compression = clamp((spec.mass * -VEHICLE_GRAVITY) / (4 * spec.springStiffness), 0, 1);
+  return spec.wheelRadius + spec.suspensionRestLength * (1 - compression) - WHEEL_ANCHOR_Y;
+}
+
+/** Below this speed (m/s) with no pedal pressed, a car is held to a stop. */
+export const COAST_HOLD_SPEED_MS = 1.5;
+/** How hard that hold pulls the speed to zero (1/s): about 0.3 s to settle. */
+const COAST_HOLD_RATE = 3.5;
+/** Seconds a car braked to a stop waits, brake still held, before reverse engages. */
+export const REVERSE_DELAY_SEC = 0.5;
 
 /** AI bodies drive over anything lower than this (curbs, bridge decks); taller boxes block them. */
 export const AGENT_STEP_HEIGHT = 0.9;

@@ -12,14 +12,19 @@ import {
   TrafficBrainComponent,
 } from '../ecs/components';
 import { mat4, vec3 } from '../engine/math';
-import { RGB } from '../engine/mesh';
-import { AgentPhysicsBody } from '../engine/physics';
+import { createVehicleBodyMesh, createWheelMesh, MeshData, mergeMeshes, RGB } from '../engine/mesh';
+import { AgentPhysicsBody, restRideHeight } from '../engine/physics';
 import { GPUMesh, RenderItem } from '../engine/renderer';
 import { CityRoadGraph } from './cityBuilder';
 import { cityCrosswalks, CROSSING_SPEED } from './crosswalks';
-import { getVehicleArchetype, VehicleArchetypeId } from './vehicles';
+import { getVehicleArchetype, VehicleArchetypeId, VehicleArchetypeSpec } from './vehicles';
 
 type RGBA = [number, number, number, number];
+
+/** Junctions cars can spawn at: closed ones (no links) are skipped. */
+function openNodes(roadGraph: CityRoadGraph): CityRoadGraph['nodes'] {
+  return roadGraph.nodes.filter((n) => n.neighbors.length > 0);
+}
 
 /* ------------------------------------------------------------------ */
 /* Prefab data: what spawns, kept apart from how it is assembled.      */
@@ -98,12 +103,31 @@ export const PEDESTRIAN_COUNT = 26;
 /** Pedestrians who walk back and forth over a crosswalk at a signalised junction. */
 export const CROSSWALK_PEDESTRIAN_COUNT = 8;
 
+/**
+ * One-draw mesh for an AI car: its body plus four wheels where the player's
+ * car carries them at rest (AI cars ride at `restRideHeight`, wheels touching
+ * the ground). The wheels don't spin or steer; AI cars are seen from a distance.
+ */
+export function createAgentVehicleMesh(spec: VehicleArchetypeSpec): MeshData {
+  const wheel = createWheelMesh(spec.wheelRadius, spec.wheelWidth);
+  const y = spec.wheelRadius - restRideHeight(spec);
+  const wheelAt = (x: number, z: number) => ({ mesh: wheel, offset: { x, y, z }, flipY: x < 0 });
+  return mergeMeshes([
+    { mesh: createVehicleBodyMesh(spec.bodyStyle, spec.primaryColor), offset: { x: 0, y: 0, z: 0 } },
+    wheelAt(-spec.wheelTrackX, spec.wheelBaseFrontZ),
+    wheelAt(spec.wheelTrackX, spec.wheelBaseFrontZ),
+    wheelAt(-spec.wheelTrackX, spec.wheelBaseRearZ),
+    wheelAt(spec.wheelTrackX, spec.wheelBaseRearZ),
+  ]);
+}
+
 /* ------------------------------------------------------------------ */
 /* Assembly                                                            */
 /* ------------------------------------------------------------------ */
 
 export interface EntityFactoryAssets {
-  bodyMeshes: ReadonlyMap<VehicleArchetypeId, GPUMesh>;
+  /** AI car meshes: body with its four wheels baked in (`createAgentVehicleMesh`). */
+  vehicleMeshes: ReadonlyMap<VehicleArchetypeId, GPUMesh>;
   shadowMesh: GPUMesh;
   /** One mesh per entry of PEDESTRIAN_SHIRTS. */
   pedestrianMeshes: readonly GPUMesh[];
@@ -130,7 +154,7 @@ export class EntityFactory {
   }
 
   public spawnTraffic(roadGraph: CityRoadGraph): EntityId[] {
-    const nodes = roadGraph.nodes;
+    const nodes = openNodes(roadGraph);
     const ids: EntityId[] = [];
     if (nodes.length === 0) return ids;
     for (let i = 0; i < TRAFFIC_COUNT; i++) {
@@ -141,7 +165,7 @@ export class EntityFactory {
       this.addVehicleParts(eid, {
         body: makeBody(
           node.x + 4.2,
-          spec.halfHeight + 0.1,
+          restRideHeight(spec),
           node.z + 4.2,
           prefab.mass,
           Math.max(1.4, (spec.halfLength + spec.halfWidth) * 0.52),
@@ -162,7 +186,7 @@ export class EntityFactory {
   }
 
   public spawnPolice(roadGraph: CityRoadGraph): EntityId[] {
-    const nodes = roadGraph.nodes;
+    const nodes = openNodes(roadGraph);
     const ids: EntityId[] = [];
     if (nodes.length === 0) return ids;
     const spec = getVehicleArchetype(POLICE_PREFAB.archetype);
@@ -170,7 +194,7 @@ export class EntityFactory {
       const node = nodes[(i * 7 + 3) % nodes.length];
       const eid = this.ecs.createEntity();
       this.addVehicleParts(eid, {
-        body: makeBody(node.x - 4, 0.72, node.z - 4, spec.mass, POLICE_PREFAB.radius),
+        body: makeBody(node.x - 4, restRideHeight(spec), node.z - 4, spec.mass, POLICE_PREFAB.radius),
         mesh: this.mesh(POLICE_PREFAB.archetype),
         tint: [1, 1, 1, 1],
         reflectStrength: 0.35,
@@ -192,7 +216,7 @@ export class EntityFactory {
       const spec = getVehicleArchetype(prefab.archetype);
       const eid = this.ecs.createEntity();
       this.addVehicleParts(eid, {
-        body: makeBody(-30, 0.65, 60, spec.mass, 1.7),
+        body: makeBody(-30, restRideHeight(spec), 60, spec.mass, 1.7),
         mesh: this.mesh(prefab.archetype),
         tint: prefab.tint,
         reflectStrength: 0.4,
@@ -257,8 +281,8 @@ export class EntityFactory {
   }
 
   private mesh(archetype: VehicleArchetypeId): GPUMesh {
-    const mesh = this.assets.bodyMeshes.get(archetype);
-    if (!mesh) throw new Error(`No body mesh uploaded for ${archetype}`);
+    const mesh = this.assets.vehicleMeshes.get(archetype);
+    if (!mesh) throw new Error(`No vehicle mesh uploaded for ${archetype}`);
     return mesh;
   }
 

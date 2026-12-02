@@ -29,12 +29,12 @@ import type { VehicleArchetypeId } from '../src/game/vehicles';
 const fakeMesh = (): GPUMesh => ({}) as GPUMesh;
 
 function makeFactory(ecs: ECSWorld): EntityFactory {
-  const bodyMeshes = new Map<VehicleArchetypeId, GPUMesh>();
-  for (const p of TRAFFIC_POOL) bodyMeshes.set(p.archetype, fakeMesh());
-  for (const r of RIVAL_PREFABS) bodyMeshes.set(r.archetype, fakeMesh());
-  bodyMeshes.set(POLICE_PREFAB.archetype, fakeMesh());
+  const vehicleMeshes = new Map<VehicleArchetypeId, GPUMesh>();
+  for (const p of TRAFFIC_POOL) vehicleMeshes.set(p.archetype, fakeMesh());
+  for (const r of RIVAL_PREFABS) vehicleMeshes.set(r.archetype, fakeMesh());
+  vehicleMeshes.set(POLICE_PREFAB.archetype, fakeMesh());
   return new EntityFactory(ecs, {
-    bodyMeshes,
+    vehicleMeshes,
     shadowMesh: fakeMesh(),
     pedestrianMeshes: PEDESTRIAN_SHIRTS.map(fakeMesh),
     whiteTexture: {} as WebGLTexture,

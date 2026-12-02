@@ -545,6 +545,50 @@ export function createArcadeCarBodyMesh(primaryColor: RGB = [0.92, 0.24, 0.14]):
 }
 
 /** Procedural car body for a catalog `visual.bodyStyle`. */
+/** One mesh placed inside a merged mesh: moved by `offset`, optionally turned 180° about Y. */
+export interface MeshPart {
+  mesh: MeshData;
+  offset: Vec3;
+  /** Turn the part half a circle about Y first (left-side wheels face outward). */
+  flipY?: boolean;
+}
+
+/** Bakes several meshes into one draw (vertex colours, UVs and normals kept). */
+export function mergeMeshes(parts: readonly MeshPart[]): MeshData {
+  let vertexCount = 0;
+  let indexCount = 0;
+  for (const p of parts) {
+    vertexCount += p.mesh.positions.length / 3;
+    indexCount += p.mesh.indices.length;
+  }
+  if (vertexCount > 65535) throw new Error(`mergeMeshes: ${vertexCount} vertices exceed 16-bit indices`);
+  const positions = new Float32Array(vertexCount * 3);
+  const normals = new Float32Array(vertexCount * 3);
+  const uvs = new Float32Array(vertexCount * 2);
+  const colors = new Float32Array(vertexCount * 3);
+  const indices = new Uint16Array(indexCount);
+  let v = 0;
+  let ix = 0;
+  for (const { mesh, offset, flipY } of parts) {
+    const n = mesh.positions.length / 3;
+    const sign = flipY ? -1 : 1;
+    for (let i = 0; i < n; i++) {
+      positions[(v + i) * 3] = sign * mesh.positions[i * 3] + offset.x;
+      positions[(v + i) * 3 + 1] = mesh.positions[i * 3 + 1] + offset.y;
+      positions[(v + i) * 3 + 2] = sign * mesh.positions[i * 3 + 2] + offset.z;
+      normals[(v + i) * 3] = sign * mesh.normals[i * 3];
+      normals[(v + i) * 3 + 1] = mesh.normals[i * 3 + 1];
+      normals[(v + i) * 3 + 2] = sign * mesh.normals[i * 3 + 2];
+    }
+    uvs.set(mesh.uvs, v * 2);
+    colors.set(mesh.colors, v * 3);
+    for (let i = 0; i < mesh.indices.length; i++) indices[ix + i] = mesh.indices[i] + v;
+    v += n;
+    ix += mesh.indices.length;
+  }
+  return { positions, normals, uvs, colors, indices, boundingRadius: computeBoundingRadius(positions) };
+}
+
 export function createVehicleBodyMesh(bodyStyle: BodyStyle, primaryColor: RGB): MeshData {
   if (bodyStyle === 'coupe') {
     return createArcadeCarBodyMesh(primaryColor);
