@@ -12,7 +12,12 @@ export interface EntityOutline {
   shapes: EntityShape[];
   /** Lower draws (and picks) first; markers sit on top of everything. */
   layer: number;
+  /** Metres above the ground the 3D preview picks it up to; 0 for things on the ground. */
+  height: number;
 }
+
+/** How tall a marker's pick column is in the 3D preview. */
+const MARKER_HEIGHT_M = 2.5;
 
 /** Markers are this many pixels wide on screen however far the view is zoomed out. */
 const MARKER_PICK_PX = 9;
@@ -37,8 +42,10 @@ export function entityOutlines(doc: LevelDoc, catalog: ContentCatalog): EntityOu
   return (doc.entities ?? []).map((e, index) => {
     const layer = LAYER[e.kind] ?? 5;
     const shapes: EntityShape[] = [];
+    let height = 0;
     switch (e.kind) {
       case 'marker':
+        height = MARKER_HEIGHT_M;
         shapes.push({ type: 'circle', x: e.at[0], z: e.at[2], r: e.radius ?? 0 });
         break;
       case 'ground':
@@ -70,7 +77,8 @@ export function entityOutlines(doc: LevelDoc, catalog: ContentCatalog): EntityOu
         break;
       default: {
         const prefab = catalog.get(ContentFormat.Structure, e.prefab);
-        const [w, , d] = e.size ?? prefab?.size ?? [4, 4, 4];
+        const [w, hy, d] = e.size ?? prefab?.size ?? [4, 4, 4];
+        height = hy;
         const count = e.repeat?.count ?? 1;
         const step = e.repeat?.step ?? [0, 0, 0];
         for (let i = 0; i < count; i++) {
@@ -78,7 +86,7 @@ export function entityOutlines(doc: LevelDoc, catalog: ContentCatalog): EntityOu
         }
       }
     }
-    return { index, kind: e.kind, shapes, layer };
+    return { index, kind: e.kind, shapes, layer, height };
   });
 }
 
@@ -118,4 +126,94 @@ export function pickEntity(
     if (!best || o.layer > best.layer || (o.layer === best.layer && area(o) < area(best))) best = o;
   }
   return best ? best.index : null;
+}
+
+/** A ray in world metres (the 3D preview's pointer). */
+export interface PickRay {
+  origin: { x: number; y: number; z: number };
+  dir: { x: number; y: number; z: number };
+}
+
+/**
+ * The entity the ray hits first in the 3D preview: a structure by its box
+ * (outline × height), anything flat where the ray meets the ground. Things
+ * hit at the same spot are ordered like the plan's pick. `pxPerMAt` gives
+ * the screen scale at a distance, so markers stay a few pixels wide.
+ */
+export function pickEntity3D(
+  outlines: readonly EntityOutline[],
+  ray: PickRay,
+  pxPerMAt: (distance: number) => number,
+): number | null {
+  const ground = ray.dir.y < -1e-6 ? -ray.origin.y / ray.dir.y : Infinity;
+  const hits: Array<{ o: EntityOutline; t: number }> = [];
+  for (const o of outlines) {
+    let t = Infinity;
+    for (const s of o.shapes) {
+      t = Math.min(t, o.height > 0 ? hitColumn(s, o.height, ray, pxPerMAt) : hitFlat(s, ray, ground, pxPerMAt));
+    }
+    if (t < Infinity) hits.push({ o, t });
+  }
+  if (hits.length === 0) return null;
+  // Hits within half a metre of the nearest count as the same spot (a crate on a plaza).
+  const nearest = Math.min(...hits.map((h) => h.t));
+  let best: EntityOutline | null = null;
+  for (const { o, t } of hits) {
+    if (t > nearest + 0.5) continue;
+    if (!best || o.layer > best.layer || (o.layer === best.layer && area(o) < area(best))) best = o;
+  }
+  return best ? best.index : null;
+}
+
+function hitFlat(s: EntityShape, ray: PickRay, t: number, pxPerMAt: (d: number) => number): number {
+  if (t === Infinity) return Infinity;
+  const x = ray.origin.x + ray.dir.x * t;
+  const z = ray.origin.z + ray.dir.z * t;
+  return inside(s, x, z, pxPerMAt(t)) ? t : Infinity;
+}
+
+/** Slab test against the shape raised to `height`, in the shape's own frame. */
+function hitColumn(s: EntityShape, height: number, ray: PickRay, pxPerMAt: (d: number) => number): number {
+  const ox = ray.origin.x - s.x;
+  const oz = ray.origin.z - s.z;
+  let hw: number;
+  let hd: number;
+  let lox = ox;
+  let loz = oz;
+  let ldx = ray.dir.x;
+  let ldz = ray.dir.z;
+  if (s.type === 'box') {
+    const c = Math.cos(s.yawRad);
+    const sn = Math.sin(s.yawRad);
+    lox = ox * c - oz * sn;
+    loz = ox * sn + oz * c;
+    ldx = ray.dir.x * c - ray.dir.z * sn;
+    ldz = ray.dir.x * sn + ray.dir.z * c;
+    hw = s.w / 2;
+    hd = s.d / 2;
+  } else {
+    // A marker: a square column a few pixels wide where it stands.
+    const dist = Math.hypot(ox, ray.origin.y, oz);
+    hw = hd = Math.max(s.r, MARKER_PICK_PX / pxPerMAt(dist));
+  }
+  let t0 = 0;
+  let t1 = Infinity;
+  const slabs: Array<[number, number, number, number]> = [
+    [lox, ldx, -hw, hw],
+    [ray.origin.y, ray.dir.y, 0, height],
+    [loz, ldz, -hd, hd],
+  ];
+  for (const [o, d, lo, hi] of slabs) {
+    if (Math.abs(d) < 1e-9) {
+      if (o < lo || o > hi) return Infinity;
+      continue;
+    }
+    let a = (lo - o) / d;
+    let b = (hi - o) / d;
+    if (a > b) [a, b] = [b, a];
+    t0 = Math.max(t0, a);
+    t1 = Math.min(t1, b);
+    if (t0 > t1) return Infinity;
+  }
+  return t0;
 }

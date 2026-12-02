@@ -543,6 +543,13 @@ export class WebGL2Renderer {
     this.drawScene(camera, items, batches);
   }
 
+  /** Draw items over what is already on the canvas, never hidden by it (editor gizmos). */
+  public renderOverlay(camera: Camera, items: readonly RenderItem[]): void {
+    const gl = this.gl;
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    this.drawScene(camera, items, []);
+  }
+
   /**
    * Draw the scene again into a rectangle of the canvas (a rear-view mirror).
    * `rect` is in fractions of the canvas, measured from the top-left. With
