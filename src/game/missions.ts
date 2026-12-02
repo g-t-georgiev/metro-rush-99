@@ -144,6 +144,11 @@ export class MissionManager {
   public onMissionCompleted: ((mission: MissionDefinition, elapsedSec: number, smashed: number, wonRace: boolean) => void) | null = null;
   public onCheckpointCleared: (() => void) | null = null;
 
+  /** Every mission of the level, in its order. */
+  public list(): readonly MissionDefinition[] {
+    return this.missions;
+  }
+
   public getCurrentMission(): MissionDefinition {
     return this.missions[this.currentMissionIndex];
   }
@@ -202,7 +207,8 @@ export class MissionManager {
     this.currentMissionIndex = idx;
     this.status = s.status;
     this.failReason = s.failReason ?? (s.status === 'failed' ? 'time' : null);
-    this.checkpointIndex = s.checkpointIndex;
+    // A level reloaded from the editor may have fewer checkpoints than when the snapshot was taken.
+    this.checkpointIndex = Math.min(s.checkpointIndex, this.missions[idx].checkpoints.length);
     this.currentLap = s.currentLap;
     this.elapsedSec = s.elapsedSec;
     this.baselineSmashed = s.baselineSmashed;

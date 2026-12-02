@@ -85,6 +85,18 @@ export class GameHost {
     this.startWorld();
   }
 
+  /**
+   * Rebuild the world from the current level's content, keeping the run where
+   * it was. The level editor's play-test calls this after changing the level
+   * in the catalog.
+   */
+  public reloadLevel(): void {
+    if (!this.world) return;
+    this.pendingRestore = this.world.captureSessionState();
+    this.stopWorld();
+    this.startWorld();
+  }
+
   /** The running world, for issuing commands. Replaced after a context restore. */
   public getWorld(): GameWorld | null {
     return this.world;

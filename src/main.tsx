@@ -1,10 +1,30 @@
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
+import { isPlaytestUrl } from './game/content/playtest';
+import { PlaytestSession } from './game/playtestSession';
 import { GameHostProvider } from './hooks';
+import { PlaytestBadge } from './ui/PlaytestBadge';
 import './index.css';
 
+/** Opened from the level editor's Play-test button: drive the editor's level and follow its edits. */
+function startPlaytest(): PlaytestSession | null {
+  if (!isPlaytestUrl(window.location.search)) return null;
+  let store: Storage | null = null;
+  try {
+    store = window.localStorage;
+  } catch {
+    // Storage disabled: the session reports that there is no level.
+  }
+  const session = new PlaytestSession(store);
+  session.listen();
+  return session;
+}
+
+const playtest = startPlaytest();
+
 createRoot(document.getElementById('root')!).render(
-  <GameHostProvider>
+  <GameHostProvider host={playtest?.host}>
     <App />
+    {playtest && <PlaytestBadge session={playtest} />}
   </GameHostProvider>,
 );

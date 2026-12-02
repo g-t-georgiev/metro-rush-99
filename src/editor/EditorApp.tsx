@@ -1,8 +1,9 @@
-import { ContentFormat } from '@metro/content';
+import { ContentFormat, formatContentJson } from '@metro/content';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ROAD_HALF_WIDTH_M } from '../game/cityBake';
 import { GAME_CONTENT } from '../game/content/catalog';
 import { DEFAULT_LEVEL_ID, listLevels } from '../game/content/levels';
+import { writePlaytest } from '../game/content/playtest';
 import { DEFAULT_THEME_ID, listThemes, themeMapColors } from '../game/content/themes';
 import { ALL_LAYERS, PlanLayers, PlanScene } from './planDraw';
 import { PlanCanvas, PlanTool } from './PlanCanvas';
@@ -45,6 +46,7 @@ import {
 } from './levelEdits';
 import { bundledLevelFile, openLevelData } from './levelSource';
 import { PlanView, worldToScreen } from './viewport';
+import { probeDevSave, saveToRepo } from './devSave';
 
 const LEVELS = listLevels();
 const PREFABS = GAME_CONTENT.all(ContentFormat.Structure)
@@ -139,7 +141,7 @@ export function EditorApp() {
   const redo = () => setHistory((h) => (h.index < h.stack.length - 1 ? { ...h, index: h.index + 1 } : h));
   const download = () => {
     if (!doc) return;
-    const blob = new Blob([JSON.stringify(doc, null, 2) + '\n'], { type: 'application/json' });
+    const blob = new Blob([formatContentJson(doc)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = `${String(doc.id)}.json`;
@@ -147,6 +149,48 @@ export function EditorApp() {
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     setHistory((h) => ({ ...h, savedIndex: h.index }));
   };
+
+  const [canSave, setCanSave] = useState(false);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void probeDevSave().then((ok) => live && setCanSave(ok));
+    return () => {
+      live = false;
+    };
+  }, []);
+  const save = async () => {
+    if (!doc || saving) return;
+    const at = history.index;
+    setSaving(true);
+    const result = await saveToRepo(doc);
+    setSaving(false);
+    if (!result.ok) {
+      setNotice(`Not saved: ${result.errors[0] ?? 'unknown error'}`);
+      return;
+    }
+    rememberSaved(doc);
+    setHistory((h) => ({ ...h, savedIndex: h.index === at ? at : h.savedIndex }));
+    setNotice(result.created ? `Saved ${result.file} (new level: reload the game to see it in its level list)` : `Saved ${result.file}`);
+  };
+
+  // Play-test: the game tab opened from here follows every valid edit.
+  const [playtesting, setPlaytesting] = useState(false);
+  const playtest = () => {
+    if (!doc) return;
+    if (!sendPlaytest(opened.source, doc)) {
+      setNotice('Play-test needs local storage, which this browser has turned off');
+      return;
+    }
+    setPlaytesting(true);
+    window.open(`${import.meta.env.BASE_URL}?playtest=1`, 'metro-rush-playtest');
+  };
+  const validDoc = opened.errors.length === 0 ? doc : null;
+  useEffect(() => {
+    if (!playtesting || !validDoc) return;
+    const t = setTimeout(() => sendPlaytest(opened.source, validDoc), 400);
+    return () => clearTimeout(t);
+  }, [playtesting, validDoc, opened.source]);
 
   useEffect(() => {
     if (!notice) return;
@@ -156,9 +200,15 @@ export function EditorApp() {
 
   const keyHandler = useRef<(e: KeyboardEvent) => void>(() => {});
   keyHandler.current = (e: KeyboardEvent) => {
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && !e.shiftKey && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      if (canSave) void save();
+      else download();
+      return;
+    }
     const target = e.target as HTMLElement | null;
     if (target && /^(INPUT|SELECT|TEXTAREA)$/.test(target.tagName)) return;
-    const mod = e.ctrlKey || e.metaKey;
     const sel = doc && selected !== null && doc.entities?.[selected] ? selected : null;
     if (sel !== null && doc) {
       const e0 = doc.entities![sel];
@@ -524,7 +574,27 @@ export function EditorApp() {
           Redo
         </button>
         <button type="button" className={buttonClass} onClick={download} disabled={!doc} title="Download the level as JSON">
-          Download{dirty ? ' •' : ''}
+          Download{dirty && !canSave ? ' •' : ''}
+        </button>
+        {canSave && (
+          <button
+            type="button"
+            className={buttonClass}
+            onClick={() => void save()}
+            disabled={!doc || saving}
+            title={doc ? `Write content/levels/${String(doc.id)}/level.json (Ctrl+S)` : undefined}
+          >
+            {saving ? 'Saving…' : `Save to repo${dirty ? ' •' : ''}`}
+          </button>
+        )}
+        <button
+          type="button"
+          className={buttonClass}
+          onClick={playtest}
+          disabled={!validDoc}
+          title={validDoc ? 'Drive this level in the game; the game reloads it as you edit' : 'Fix the errors to play-test'}
+        >
+          Play-test{playtesting ? ' ●' : ''}
         </button>
         <a href="../" className="ml-auto text-sm text-slate-400 hover:text-amber-300">
           Back to the game
@@ -966,8 +1036,26 @@ interface History {
 
 const fresh = (doc: DocState): History => ({ stack: [doc], index: 0, savedIndex: 0 });
 
+/** Levels saved to the repo in this session; the page's bundled copies are from when it loaded. */
+const savedThisSession = new Map<string, LevelDoc>();
+function rememberSaved(doc: LevelDoc): void {
+  if (typeof doc.id === 'string') savedThisSession.set(doc.id, structuredClone(doc));
+}
+
+/** Hands the level to the play-test tab; false when local storage is unavailable. */
+function sendPlaytest(source: string, doc: LevelDoc): boolean {
+  try {
+    writePlaytest(window.localStorage, source, doc);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function bundledDoc(id: string): DocState {
   const file = bundledLevelFile(id);
+  const saved = savedThisSession.get(id);
+  if (saved) return { source: `levels/${id}/level.json`, data: structuredClone(saved) };
   return file ? { source: file.source, data: file.data } : { source: `levels/${id}`, data: null, parseErrors: [`no bundled level "${id}"`] };
 }
 
