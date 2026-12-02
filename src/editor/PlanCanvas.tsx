@@ -5,8 +5,19 @@ import { fitView, panBy, PlanView, resizeView, screenToWorld, zoomAt } from './v
 /** Wheel notches per doubling of the zoom. */
 const WHEEL_PX_PER_DOUBLING = 600;
 
+/** The active tool's pointer handlers, in world metres. `down` returns true to take the drag (no pan). */
+export interface PlanTool {
+  down: (world: { x: number; z: number }, button: number) => boolean;
+  move?: (world: { x: number; z: number }) => void;
+  up?: (world: { x: number; z: number }) => void;
+  /** Drawn over the plan, in screen pixels. */
+  overlay?: (ctx: CanvasRenderingContext2D, view: PlanView) => void;
+  cursor?: string;
+}
+
 export interface PlanCanvasProps {
   scene: PlanScene | null;
+  tool?: PlanTool | null;
   /** Bumped to refit the view to the level. */
   fitKey: number;
   onCursor: (world: { x: number; z: number } | null, pxPerM: number) => void;
@@ -14,7 +25,7 @@ export interface PlanCanvasProps {
 }
 
 /** The 2D plan: drag to pan, wheel or pinch to zoom around the pointer, drop a JSON file to open it. */
-export function PlanCanvas({ scene, fitKey, onCursor, onFile }: PlanCanvasProps) {
+export function PlanCanvas({ scene, tool, fitKey, onCursor, onFile }: PlanCanvasProps) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [view, setView] = useState<PlanView | null>(null);
@@ -22,6 +33,7 @@ export function PlanCanvas({ scene, fitKey, onCursor, onFile }: PlanCanvasProps)
   const drag = useRef<{ x: number; y: number; id: number } | null>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const pinch = useRef<number | null>(null);
+  const toolDrag = useRef<number | null>(null);
 
   const halfExtent = scene?.bake.halfExtent ?? 0;
 
@@ -55,13 +67,20 @@ export function PlanCanvas({ scene, fitKey, onCursor, onFile }: PlanCanvasProps)
     }
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    if (scene) drawPlan(ctx, view, scene, dpr);
-    else {
+    if (scene) {
+      drawPlan(ctx, view, scene, dpr);
+      if (tool?.overlay) {
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.save();
+        tool.overlay(ctx, view);
+        ctx.restore();
+      }
+    } else {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.fillStyle = '#0b0f16';
       ctx.fillRect(0, 0, w, h);
     }
-  }, [view, scene]);
+  }, [view, scene, tool]);
 
   // Wheel needs a non-passive listener to stop the page from scrolling.
   useEffect(() => {
@@ -101,11 +120,17 @@ export function PlanCanvas({ scene, fitKey, onCursor, onFile }: PlanCanvasProps)
       <canvas
         ref={canvasRef}
         data-testid="plan-canvas"
-        className="absolute inset-0 w-full h-full touch-none cursor-grab active:cursor-grabbing"
+        className={`absolute inset-0 w-full h-full touch-none ${tool?.cursor ?? 'cursor-grab active:cursor-grabbing'}`}
+        onContextMenu={(e) => e.preventDefault()}
         onPointerDown={(e) => {
           canvasRef.current!.setPointerCapture(e.pointerId);
           const p = local(e);
           pointers.current.set(e.pointerId, p);
+          if (tool && view && pointers.current.size === 1 && e.button !== 1 && tool.down(screenToWorld(view, p.x, p.y), e.button)) {
+            toolDrag.current = e.pointerId;
+            return;
+          }
+          if (toolDrag.current !== null) return;
           drag.current = { ...p, id: e.pointerId };
           pinch.current = null;
         }}
@@ -114,6 +139,10 @@ export function PlanCanvas({ scene, fitKey, onCursor, onFile }: PlanCanvasProps)
           if (view) onCursor(screenToWorld(view, p.x, p.y), view.pxPerM);
           if (!pointers.current.has(e.pointerId)) return;
           pointers.current.set(e.pointerId, p);
+          if (toolDrag.current === e.pointerId) {
+            if (view) tool?.move?.(screenToWorld(view, p.x, p.y));
+            return;
+          }
           if (pointers.current.size === 2) {
             const [a, b] = [...pointers.current.values()];
             const dist = Math.hypot(a.x - b.x, a.y - b.y);
@@ -129,11 +158,18 @@ export function PlanCanvas({ scene, fitKey, onCursor, onFile }: PlanCanvasProps)
         }}
         onPointerUp={(e) => {
           pointers.current.delete(e.pointerId);
+          if (toolDrag.current === e.pointerId) {
+            toolDrag.current = null;
+            const p = local(e);
+            if (view) tool?.up?.(screenToWorld(view, p.x, p.y));
+            return;
+          }
           pinch.current = null;
           if (drag.current?.id === e.pointerId) drag.current = null;
         }}
         onPointerCancel={(e) => {
           pointers.current.delete(e.pointerId);
+          toolDrag.current = null;
           pinch.current = null;
           drag.current = null;
         }}

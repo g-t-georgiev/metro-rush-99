@@ -86,7 +86,13 @@ Formats: `metro-rush/vehicle`, `metro-rush/pedestrian`, `metro-rush/structure`,
   (later) the server all bake the same way.
 - The level editor at `/editor/` (or World tab > Open the level editor)
   opens a bundled level or any level JSON file (pick or drop it), lists its
-  problems by file and field, and draws its plan. Editing comes next.
+  problems by file and field, and draws its plan. The Roads tool adds,
+  drags and removes avenues and streets (snapped to 5 m, 40 m apart); the
+  Blocks tool paints a block as seeded buildings, park, plaza or clear.
+  Painting replaces what the painter made before (ids starting `fill-`) and
+  unnamed buildings, props and ground in that block; anything with an id of
+  its own stays. Undo, redo and Download (the level as JSON) are in the
+  toolbar.
 - `bun run test` validates every JSON file in this folder and fails if the
   generated files are stale. Errors name the file and field, for example
   `levels/midtown/level.json: missions[0].start: no marker "spawn-downtown"`.

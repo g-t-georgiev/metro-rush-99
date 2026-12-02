@@ -17,6 +17,12 @@ export interface OpenedLevel {
   errors: string[];
 }
 
+/** A bundled level's file as written (no defaults filled in), for editing. */
+export function bundledLevelFile(id: string, files: readonly ContentFile[] = CONTENT_FILES): ContentFile | null {
+  const file = files.find((f) => isLevelData(f.data) && f.data.id === id);
+  return file ? { source: file.source, data: structuredClone(file.data) } : null;
+}
+
 /** Opens a bundled level by id. */
 export function openBundledLevel(id: string, files: readonly ContentFile[] = CONTENT_FILES): OpenedLevel {
   const file = files.find((f) => isLevelData(f.data) && f.data.id === id);
