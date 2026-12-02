@@ -1,7 +1,16 @@
 import { describe, expect, test } from 'bun:test';
-import { createArcadeCarBodyMesh, createVehicleMeshByArchetype } from '../src/engine/mesh';
+import { createArcadeCarBodyMesh, createVehicleBodyMesh } from '../src/engine/mesh';
 import { CITY_MISSIONS } from '../src/game/missions';
-import { isKnownVehicleId, VEHICLE_ROSTER } from '../src/game/vehicles';
+import { ContentFormat } from '@metro/content';
+import { GAME_CONTENT } from '../src/game/content/catalog';
+import {
+  buildVehicleRoster,
+  DEFAULT_VEHICLE_ID,
+  getVehicleArchetype,
+  isKnownVehicleId,
+  vehicleSpecFromPrefab,
+  VEHICLE_ROSTER,
+} from '../src/game/vehicles';
 
 describe('vehicle roster', () => {
   test('known ids pass and stale ids are rejected (bug 5)', () => {
@@ -34,10 +43,10 @@ describe('the full roster', () => {
   test('every car has its own body mesh, not the generic fallback', () => {
     const fallback = createArcadeCarBodyMesh([1, 1, 1]).positions.length;
     for (const v of VEHICLE_ROSTER) {
-      const mesh = createVehicleMeshByArchetype(v.id, [1, 1, 1]);
+      const mesh = createVehicleBodyMesh(v.bodyStyle, [1, 1, 1]);
       expect(mesh.positions.length).toBeGreaterThan(0);
       expect(mesh.indices.length % 3).toBe(0);
-      if (v.id !== 'kestrel_gt') expect(mesh.positions.length).not.toBe(fallback);
+      if (v.bodyStyle !== 'coupe') expect(mesh.positions.length).not.toBe(fallback);
     }
   });
 
@@ -49,5 +58,34 @@ describe('the full roster', () => {
       expect(v.topSpeedMs).toBeLessThan(90);
       expect(v.mass).toBeGreaterThan(500);
     }
+  });
+});
+
+describe('vehicle catalog', () => {
+  test('the roster is built from content/catalog/vehicles in garage order', () => {
+    const prefabs = GAME_CONTENT.all(ContentFormat.Vehicle);
+    expect(prefabs).toHaveLength(VEHICLE_ROSTER.length);
+    const orders = VEHICLE_ROSTER.map((v) => prefabs.find((p) => p.id === v.id)!.order);
+    expect(orders).toEqual([...orders].sort((a, b) => a - b));
+  });
+
+  test('a prefab maps onto the flat runtime spec', () => {
+    const kestrel = GAME_CONTENT.get(ContentFormat.Vehicle, 'kestrel_gt')!;
+    const spec = vehicleSpecFromPrefab({ ...kestrel, visual: { ...kestrel.visual, primary: '#ff8000' } });
+    expect(spec.primaryColor).toEqual([1, 128 / 255, 0]);
+    expect(spec.suspensionRestLength).toBe(kestrel.suspension.restLength);
+    expect(spec.unlockWinsRequired).toBe(kestrel.unlock?.winsRequired ?? 0);
+    expect(spec.bodyStyle).toBe('coupe');
+  });
+
+  test('cars with the same order sort by id, and unknown ids fall back to the default car', () => {
+    const kestrel = GAME_CONTENT.get(ContentFormat.Vehicle, 'kestrel_gt')!;
+    const roster = buildVehicleRoster([
+      { ...kestrel, id: 'zeta', order: 5 },
+      { ...kestrel, id: 'alpha', order: 5 },
+      { ...kestrel, id: 'first', order: 1 },
+    ]);
+    expect(roster.map((v) => v.id)).toEqual(['first', 'alpha', 'zeta']);
+    expect(getVehicleArchetype('no_such_car').id).toBe(DEFAULT_VEHICLE_ID);
   });
 });

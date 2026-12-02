@@ -41,18 +41,18 @@ export const VehicleRole = {
 export type VehicleRole = ValueOf<typeof VehicleRole>;
 export const VEHICLE_ROLES = valuesOf(VehicleRole);
 
-/** Silhouette the procedural car mesh builder draws. */
+/** Silhouette the procedural car mesh builder draws; one builder per value. */
 export const BodyStyle = {
   Hatch: 'hatch',
   Coupe: 'coupe',
-  Sedan: 'sedan',
-  Roadster: 'roadster',
-  Muscle: 'muscle',
-  Van: 'van',
+  Luxury: 'luxury',
   Pickup: 'pickup',
-  Taxi: 'taxi',
+  Roadster: 'roadster',
   Bus: 'bus',
-  Truck: 'truck',
+  Cruiser: 'cruiser',
+  Semi: 'semi',
+  Fastback: 'fastback',
+  Racer: 'racer',
 } as const;
 export type BodyStyle = ValueOf<typeof BodyStyle>;
 export const BODY_STYLES = valuesOf(BodyStyle);

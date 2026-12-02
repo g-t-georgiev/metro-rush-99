@@ -27,7 +27,13 @@ Every file starts with a header that picks its schema:
 Formats: `metro-rush/vehicle`, `metro-rush/pedestrian`, `metro-rush/structure`,
 `metro-rush/level`, `metro-rush/theme`, `metro-rush/sound`.
 
-- `bun run content:schema` regenerates `schema/` after a schema change.
-- `bun run test` validates every JSON file in this folder and fails if
-  `schema/` is stale. Errors name the file and field, for example
+- `bun run content:build` after adding, removing or renaming a file, or
+  changing a schema. It regenerates `schema/` and
+  `src/game/content/contentFiles.generated.ts`, which bundles every file here
+  into the game. No other code change is needed: a new file in
+  `catalog/vehicles/` shows up in the garage.
+- A file can `"extends"` another of the same format by id; nested objects
+  merge, arrays and values replace.
+- `bun run test` validates every JSON file in this folder and fails if the
+  generated files are stale. Errors name the file and field, for example
   `levels/midtown/level.json: missions[0].start: no marker "spawn-downtown"`.

@@ -51,6 +51,8 @@ export const VehiclePrefab = z.strictObject({
   ...header(ContentFormat.Vehicle),
   ...prefabBase,
   tagline: z.string().max(120).optional(),
+  /** Position in the garage list; lower comes first, ties sort by id. */
+  order: z.number().int().default(100),
   physics: VehiclePhysics,
   dimensions: VehicleDimensions,
   suspension: VehicleSuspension,

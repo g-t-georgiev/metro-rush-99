@@ -1,0 +1,44 @@
+{
+  "$schema": "../../schema/vehicle.schema.json",
+  "format": "metro-rush/vehicle",
+  "version": 1,
+  "id": "kestrel_gt",
+  "name": "Kestrel GT",
+  "tagline": "1999 RWD muscle coupe. Balanced drift control & twin racing stripes.",
+  "order": 20,
+  "physics": {
+    "drivetrain": "RWD",
+    "mass": 1420,
+    "durability": 1.15,
+    "engineForce": 18600,
+    "reverseForce": 10200,
+    "brakeForce": 24500,
+    "topSpeedMs": 55,
+    "maxSteerRad": 0.56,
+    "lateralGrip": 11.2,
+    "driftGrip": 3.1
+  },
+  "dimensions": {
+    "halfWidth": 0.96,
+    "halfHeight": 0.44,
+    "halfLength": 2.15,
+    "wheelRadius": 0.36,
+    "wheelWidth": 0.3,
+    "wheelTrackX": 0.87,
+    "wheelBaseFrontZ": -1.32,
+    "wheelBaseRearZ": 1.32
+  },
+  "suspension": {
+    "restLength": 0.44,
+    "springStiffness": 43000,
+    "damperStiffness": 5300
+  },
+  "visual": {
+    "bodyStyle": "coupe",
+    "primary": "#eb3824",
+    "accent": "#ef4444"
+  },
+  "unlock": {
+    "winsRequired": 0
+  }
+}

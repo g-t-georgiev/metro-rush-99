@@ -1,3 +1,4 @@
+import type { BodyStyle } from '@metro/content';
 import { Vec3 } from './math';
 
 export interface MeshData {
@@ -543,8 +544,9 @@ export function createArcadeCarBodyMesh(primaryColor: RGB = [0.92, 0.24, 0.14]):
   return b.build();
 }
 
-export function createVehicleMeshByArchetype(archetypeId: string, primaryColor: RGB): MeshData {
-  if (archetypeId === 'kestrel_gt') {
+/** Procedural car body for a catalog `visual.bodyStyle`. */
+export function createVehicleBodyMesh(bodyStyle: BodyStyle, primaryColor: RGB): MeshData {
+  if (bodyStyle === 'coupe') {
     return createArcadeCarBodyMesh(primaryColor);
   }
 
@@ -556,7 +558,7 @@ export function createVehicleMeshByArchetype(archetypeId: string, primaryColor: 
   const taillight: RGB = [0.95, 0.14, 0.12];
   const chrome: RGB = [0.85, 0.88, 0.92];
 
-  if (archetypeId === 'buggy98') {
+  if (bodyStyle === 'hatch') {
     // Compact curved-roof 90s hatch
     b.addSubBox(0, 0.24, 0, 1.72, 0.44, 3.5, primaryColor, bodyDark);
     b.addSubBox(0, 0.08, -1.78, 1.76, 0.18, 0.14, bumper, bumper);
@@ -569,7 +571,7 @@ export function createVehicleMeshByArchetype(archetypeId: string, primaryColor: 
     return b.build();
   }
 
-  if (archetypeId === 'apex_roadster') {
+  if (bodyStyle === 'roadster') {
     // Wide low-slung wedge roadster with open cockpit & dual roll hoops
     b.addSubBox(0, 0.18, 0, 1.96, 0.34, 4.1, primaryColor, bodyDark);
     b.addSubBox(0, 0.22, -2.05, 1.98, 0.16, 0.16, bumper, bumper);
@@ -587,7 +589,7 @@ export function createVehicleMeshByArchetype(archetypeId: string, primaryColor: 
     return b.build();
   }
 
-  if (archetypeId === 'metro_bus') {
+  if (bodyStyle === 'bus') {
     // 9.1m City Transit Coach
     const roofCol: RGB = [0.92, 0.94, 0.96];
     const windowStrip: RGB = [0.15, 0.24, 0.33];
@@ -607,7 +609,7 @@ export function createVehicleMeshByArchetype(archetypeId: string, primaryColor: 
     return b.build();
   }
 
-  if (archetypeId === 'interceptor_gt') {
+  if (bodyStyle === 'cruiser') {
     // Black & White Police Pursuit Cruiser with Lightbar & Pushbar
     const black: RGB = [0.13, 0.15, 0.2];
     const whiteDoor: RGB = [0.95, 0.96, 0.98];
@@ -628,7 +630,7 @@ export function createVehicleMeshByArchetype(archetypeId: string, primaryColor: 
     return b.build();
   }
 
-  if (archetypeId === 'hauler_c120') {
+  if (bodyStyle === 'semi') {
     // Heavy Semi-Truck Tractor with tall sleeper cab, chrome stacks & fifth wheel
     b.addSubBox(0, 0.28, 0.2, 2.52, 0.46, 6.7, bumper, bumper); // heavy chassis rails
     // Engine hood + chrome grille
@@ -651,7 +653,7 @@ export function createVehicleMeshByArchetype(archetypeId: string, primaryColor: 
     return b.build();
   }
 
-  if (archetypeId === 'marquis_coupe') {
+  if (bodyStyle === 'luxury') {
     // Long, low luxury coupe: formal dark roof, chrome bumpers and a hood ornament
     const vinyl: RGB = [0.1, 0.1, 0.12];
     b.addSubBox(0, 0.26, 0, 1.98, 0.5, 5.0, primaryColor, bodyDark);
@@ -669,7 +671,7 @@ export function createVehicleMeshByArchetype(archetypeId: string, primaryColor: 
     return b.build();
   }
 
-  if (archetypeId === 'bison_hd') {
+  if (bodyStyle === 'pickup') {
     // Heavy-duty pickup: tall square cab, long hood, open bed with side walls
     const bedFloor: RGB = [0.12, 0.12, 0.14];
     b.addSubBox(0, 0.32, 0, 2.06, 0.3, 5.4, bumper, bumper); // frame
@@ -691,7 +693,7 @@ export function createVehicleMeshByArchetype(archetypeId: string, primaryColor: 
     return b.build();
   }
 
-  if (archetypeId === 'rumbler_68') {
+  if (bodyStyle === 'fastback') {
     // Late-60s fastback: long hood with a scoop, roof sloping all the way to a short tail
     b.addSubBox(0, 0.25, 0, 1.88, 0.48, 4.6, primaryColor, bodyDark);
     b.addSubBox(0, 0.54, -1.3, 0.5, 0.1, 0.7, bodyDark, bodyDark); // hood scoop
@@ -706,7 +708,7 @@ export function createVehicleMeshByArchetype(archetypeId: string, primaryColor: 
     return b.build();
   }
 
-  if (archetypeId === 'vortex_gt1') {
+  if (bodyStyle === 'racer') {
     // Endurance racer: wide, very low, bubble canopy, side intakes, big rear wing on uprights
     const carbon: RGB = [0.08, 0.08, 0.1];
     b.addSubBox(0, 0.2, 0, 2.0, 0.36, 4.6, primaryColor, bodyDark);

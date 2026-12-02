@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  buildCatalog,
   buildJsonSchemas,
   ContentFormat,
   CONTENT_FORMATS,
@@ -12,6 +13,8 @@ import {
   schemaFileName,
 } from '@metro/content';
 import { KIND_REGISTRY } from '../src/game/content/kindRegistry';
+import { CONTENT_FILES } from '../src/game/content/contentFiles.generated';
+import { listContentJson, renderContentIndex } from '../scripts/gen-content';
 
 const CONTENT_DIR = path.resolve(import.meta.dir, '../content');
 
@@ -52,7 +55,7 @@ const vehicle = {
     wheelBaseRearZ: 1.3,
   },
   suspension: { restLength: 0.42, springStiffness: 40000, damperStiffness: 4800 },
-  visual: { bodyStyle: 'muscle', primary: '#d93a2b', accent: '#f8fafc' },
+  visual: { bodyStyle: 'coupe', primary: '#d93a2b', accent: '#f8fafc' },
   audio: { engine: 'engine.v8-low', horn: 'horn.dual-tone' },
 };
 
@@ -175,12 +178,12 @@ describe('content schemas', () => {
 });
 
 describe('content folder', () => {
-  test('every JSON file under content/ validates', () => {
-    const errors = listJson(CONTENT_DIR).flatMap((file) => {
-      const result = parseContentText(fs.readFileSync(file, 'utf8'), path.relative(CONTENT_DIR, file));
-      return result.ok ? [] : result.errors;
-    });
-    expect(errors).toEqual([]);
+  test('every JSON file under content/ validates, with extends resolved', () => {
+    const files = listJson(CONTENT_DIR).map((file) => ({
+      source: path.relative(CONTENT_DIR, file).split(path.sep).join('/'),
+      data: JSON.parse(fs.readFileSync(file, 'utf8')) as unknown,
+    }));
+    expect(buildCatalog(files).errors).toEqual([]);
   });
 
   test('generated JSON Schema files are up to date', () => {
@@ -190,6 +193,47 @@ describe('content folder', () => {
       const onDisk = fs.readFileSync(path.join(CONTENT_DIR, 'schema', file), 'utf8');
       expect(onDisk).toBe(`${JSON.stringify(doc, null, 2)}\n`);
     }
+  });
+
+  test('the bundled content index lists every file (run bun run content:build if not)', () => {
+    const files = listContentJson(CONTENT_DIR);
+    expect(CONTENT_FILES.map((f) => f.source)).toEqual(files);
+    const onDisk = fs.readFileSync(path.resolve(import.meta.dir, '../src/game/content/contentFiles.generated.ts'), 'utf8');
+    expect(onDisk).toBe(renderContentIndex(files));
+  });
+});
+
+describe('catalog building', () => {
+  const base = { ...vehicle, id: 'sedan_base' };
+
+  test('extends deep-merges the parent and validates the result', () => {
+    const child = { format: 'metro-rush/vehicle', version: 1, id: 'taxi', extends: 'sedan_base', name: 'Taxi', visual: { primary: '#f5c518' } };
+    const { catalog, errors } = buildCatalog([
+      { source: 'a.json', data: base },
+      { source: 'b.json', data: child },
+    ]);
+    expect(errors).toEqual([]);
+    const taxi = catalog.get(ContentFormat.Vehicle, 'taxi');
+    expect(taxi?.visual).toEqual({ bodyStyle: 'coupe', primary: '#f5c518', accent: '#f8fafc' });
+    expect(taxi?.physics.mass).toBe(1420);
+    expect(catalog.all(ContentFormat.Vehicle).map((v) => v.id)).toEqual(['sedan_base', 'taxi']);
+  });
+
+  test('missing parents, cycles and duplicate ids are reported', () => {
+    const a = { format: 'metro-rush/vehicle', version: 1, id: 'a', extends: 'b' };
+    const b = { format: 'metro-rush/vehicle', version: 1, id: 'b', extends: 'a' };
+    const orphan = { format: 'metro-rush/vehicle', version: 1, id: 'orphan', extends: 'ghost' };
+    const { catalog, errors } = buildCatalog([
+      { source: 'a.json', data: a },
+      { source: 'b.json', data: b },
+      { source: 'orphan.json', data: orphan },
+      { source: 'base.json', data: base },
+      { source: 'dupe.json', data: base },
+    ]);
+    expect(errors).toContain('orphan.json: extends: no metro-rush/vehicle with id "ghost"');
+    expect(errors).toContain('dupe.json: id: "sedan_base" is already defined in base.json');
+    expect(errors.some((e) => e.includes('extends: cycle through'))).toBe(true);
+    expect(catalog.all(ContentFormat.Vehicle).map((v) => v.id)).toEqual(['sedan_base']);
   });
 });
 

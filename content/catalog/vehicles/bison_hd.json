@@ -1,0 +1,44 @@
+{
+  "$schema": "../../schema/vehicle.schema.json",
+  "format": "metro-rush/vehicle",
+  "version": 1,
+  "id": "bison_hd",
+  "name": "Bison HD",
+  "tagline": "AWD heavy-duty pickup. Slow to wind up, steady in a corner, shrugs off hits.",
+  "order": 40,
+  "physics": {
+    "drivetrain": "AWD",
+    "mass": 2600,
+    "durability": 1.9,
+    "engineForce": 30000,
+    "reverseForce": 15000,
+    "brakeForce": 36000,
+    "topSpeedMs": 47,
+    "maxSteerRad": 0.5,
+    "lateralGrip": 11.6,
+    "driftGrip": 4.4
+  },
+  "dimensions": {
+    "halfWidth": 1.05,
+    "halfHeight": 0.6,
+    "halfLength": 2.75,
+    "wheelRadius": 0.44,
+    "wheelWidth": 0.34,
+    "wheelTrackX": 0.95,
+    "wheelBaseFrontZ": -1.75,
+    "wheelBaseRearZ": 1.7
+  },
+  "suspension": {
+    "restLength": 0.52,
+    "springStiffness": 78000,
+    "damperStiffness": 9200
+  },
+  "visual": {
+    "bodyStyle": "pickup",
+    "primary": "#c79e5c",
+    "accent": "#d4a35a"
+  },
+  "unlock": {
+    "winsRequired": 0
+  }
+}

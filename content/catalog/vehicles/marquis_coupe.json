@@ -1,0 +1,44 @@
+{
+  "$schema": "../../schema/vehicle.schema.json",
+  "format": "metro-rush/vehicle",
+  "version": 1,
+  "id": "marquis_coupe",
+  "name": "Marquis Coupe",
+  "tagline": "Heavy FWD luxury coupe. Pulls hard off the line, leans hard in the bends.",
+  "order": 30,
+  "physics": {
+    "drivetrain": "FWD",
+    "mass": 1820,
+    "durability": 1.3,
+    "engineForce": 19400,
+    "reverseForce": 10400,
+    "brakeForce": 23000,
+    "topSpeedMs": 49,
+    "maxSteerRad": 0.5,
+    "lateralGrip": 10.2,
+    "driftGrip": 3.6
+  },
+  "dimensions": {
+    "halfWidth": 1,
+    "halfHeight": 0.46,
+    "halfLength": 2.5,
+    "wheelRadius": 0.36,
+    "wheelWidth": 0.28,
+    "wheelTrackX": 0.9,
+    "wheelBaseFrontZ": -1.6,
+    "wheelBaseRearZ": 1.55
+  },
+  "suspension": {
+    "restLength": 0.48,
+    "springStiffness": 40000,
+    "damperStiffness": 4400
+  },
+  "visual": {
+    "bodyStyle": "luxury",
+    "primary": "#5c296b",
+    "accent": "#c084fc"
+  },
+  "unlock": {
+    "winsRequired": 0
+  }
+}
