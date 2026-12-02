@@ -33,6 +33,8 @@ import c_catalog_vehicles_traffic_traffic_kestrel_silver from '../../../content/
 import c_catalog_vehicles_traffic_traffic_marquis_plum from '../../../content/catalog/vehicles/traffic/traffic_marquis_plum.json';
 import c_catalog_vehicles_vortex_gt1 from '../../../content/catalog/vehicles/vortex_gt1.json';
 import c_levels_midtown_level from '../../../content/levels/midtown/level.json';
+import c_themes_harbor_dusk from '../../../content/themes/harbor-dusk.json';
+import c_themes_metro_1999 from '../../../content/themes/metro-1999.json';
 
 export const CONTENT_FILES: readonly ContentFile[] = [
   { source: 'catalog/pedestrians/commuter.json', data: c_catalog_pedestrians_commuter },
@@ -68,4 +70,6 @@ export const CONTENT_FILES: readonly ContentFile[] = [
   { source: 'catalog/vehicles/traffic/traffic_marquis_plum.json', data: c_catalog_vehicles_traffic_traffic_marquis_plum },
   { source: 'catalog/vehicles/vortex_gt1.json', data: c_catalog_vehicles_vortex_gt1 },
   { source: 'levels/midtown/level.json', data: c_levels_midtown_level },
+  { source: 'themes/harbor-dusk.json', data: c_themes_harbor_dusk },
+  { source: 'themes/metro-1999.json', data: c_themes_metro_1999 },
 ];

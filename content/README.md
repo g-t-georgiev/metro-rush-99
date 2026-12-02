@@ -56,6 +56,15 @@ Formats: `metro-rush/vehicle`, `metro-rush/pedestrian`, `metro-rush/structure`,
   and `label`. `timeLimitSec` is a base in seconds, scaled per difficulty, or
   `{ "amateur": 50, "professional": 30 }` for exact limits. The game lists
   the missions in file order.
+- A theme (`themes/*.json`) repaints any level. Each material (`brick`,
+  `glass`, `asphalt`, `grass` and so on) gets a look: `base`, `accent`,
+  `detail` and `highlight` colours for its texture generator (`facade`,
+  `road`, `paving`, `hazard`, `concrete`, `grass`, `water`, `steel-deck`), an
+  optional `seed`, and a `map` colour for the minimap. A material a theme
+  leaves out keeps the Metro 1999 look. `palettes` hold colour lists that
+  content names as `palette:<name>`; the commuter's shirts use
+  `palette:shirts`. Players pick the level and theme in the World tab; the
+  choice is remembered. Sky, fog and sound cues in a theme are not applied yet.
 - `src/game/cityBake.ts` bakes a level into the road graph, colliders,
   surfaces, props and minimap without touching the GPU; the game, tests and
   (later) the server all bake the same way.

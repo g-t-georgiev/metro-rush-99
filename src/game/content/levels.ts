@@ -12,3 +12,11 @@ export function getLevel(id: string, catalog: ContentCatalog = GAME_CONTENT): Le
 }
 
 export const DEFAULT_LEVEL: Level = getLevel(DEFAULT_LEVEL_ID);
+
+/** Every bundled level, by name, for level select. */
+export function listLevels(catalog: ContentCatalog = GAME_CONTENT): Array<{ id: string; name: string; theme: string }> {
+  return catalog
+    .all(ContentFormat.Level)
+    .map((l) => ({ id: l.id, name: l.name, theme: l.theme }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}

@@ -11,12 +11,7 @@
     ]
   },
   "outfit": {
-    "shirt": [
-      "#3d94f0",
-      "#f26b38",
-      "#47c770",
-      "#f0c738"
-    ]
+    "shirt": "palette:shirts"
   },
   "behavior": "walker",
   "speedMs": [

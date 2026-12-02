@@ -7,13 +7,15 @@ import {
   pickWeighted,
   PedestrianPrefab,
   sampleRange,
+  Theme,
 } from '@metro/content';
 import { buildVehicleRoster, VehicleArchetypeSpec } from '../vehicles';
 import { DEFAULT_LEVEL_ID, getLevel } from './levels';
+import { DEFAULT_THEME_ID, getTheme, resolveColorRef } from './themes';
 
 export { DEFAULT_LEVEL_ID };
 
-/** Shirt colour for a `palette:` ref until themes resolve them (roadmap PR 1.6). */
+/** Shirt colour for a `palette:` ref the theme has no palette for. */
 const FALLBACK_SHIRT = '#8a8f99';
 
 export interface TrafficSpawn {
@@ -56,7 +58,12 @@ const DEFAULT_CRUISE_MS = 14;
 /** Walkers past the first lap of paths step this far off the line, so two don't overlap. */
 const SECOND_LAP_OFFSET_M = 3.5;
 
-export function resolvePopulation(level: Level, catalog: ContentCatalog): ResolvedPopulation {
+/**
+ * `theme` resolves `palette:` colour refs (pedestrian shirts); it defaults to
+ * the level's own theme.
+ */
+export function resolvePopulation(level: Level, catalog: ContentCatalog, theme?: Theme): ResolvedPopulation {
+  const skin = theme ?? catalog.get(ContentFormat.Theme, level.theme) ?? getTheme(DEFAULT_THEME_ID, catalog);
   const rng = createRng(level.seed);
   const specs = new Map(buildVehicleRoster(catalog.all(ContentFormat.Vehicle)).map((s) => [s.id, s]));
   const vehicle = (id: string): VehicleArchetypeSpec => {
@@ -89,7 +96,7 @@ export function resolvePopulation(level: Level, catalog: ContentCatalog): Resolv
       const id = pickWeighted(rng, peds.pool).prefab;
       const prefab = catalog.get(ContentFormat.Pedestrian, id);
       if (!prefab) throw new Error(`Level "${level.id}" names unknown pedestrian "${id}"`);
-      return pedestrianLook(rng, prefab);
+      return pedestrianLook(rng, prefab, skin);
     };
     const { paths } = peds;
     if (paths.length > 0) {
@@ -105,10 +112,10 @@ export function resolvePopulation(level: Level, catalog: ContentCatalog): Resolv
   return { traffic, police, rivals, walkers, crossers };
 }
 
-function pedestrianLook(rng: () => number, prefab: PedestrianPrefab): PedestrianLook {
-  const shirt = pickOne(rng, prefab.outfit.shirt);
+function pedestrianLook(rng: () => number, prefab: PedestrianPrefab, theme: Theme): PedestrianLook {
+  const shirt = resolveColorRef(theme, pickOne(rng, prefab.outfit.shirt), (n) => Math.floor(rng() * n), FALLBACK_SHIRT);
   return {
-    shirt: shirt.startsWith('#') ? shirt : FALLBACK_SHIRT,
+    shirt,
     speedMs: sampleRange(rng, prefab.speedMs),
   };
 }
@@ -126,6 +133,6 @@ export function populationVehicles(pop: ResolvedPopulation): VehicleArchetypeSpe
 }
 
 /** The game's default level, resolved against the bundled content. */
-export function loadDefaultPopulation(catalog: ContentCatalog): ResolvedPopulation {
-  return resolvePopulation(getLevel(DEFAULT_LEVEL_ID, catalog), catalog);
+export function loadDefaultPopulation(catalog: ContentCatalog, theme?: Theme): ResolvedPopulation {
+  return resolvePopulation(getLevel(DEFAULT_LEVEL_ID, catalog), catalog, theme);
 }

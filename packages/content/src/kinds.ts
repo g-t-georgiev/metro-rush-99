@@ -132,6 +132,28 @@ export const GroundSurface = {
 export type GroundSurface = ValueOf<typeof GroundSurface>;
 export const GROUND_SURFACES = valuesOf(GroundSurface);
 
+/** Procedural texture generators a theme can pick for a material; each paints from the look's colours. */
+export const TextureGenerator = {
+  /** Window grid: base wall, accent frames, detail dark windows, highlight lit windows. */
+  Facade: 'facade',
+  /** Road asphalt noise around base, accent centre stripes, highlight shoulder lines. */
+  Road: 'road',
+  /** Paving slabs: base noise, accent joints. */
+  Paving: 'paving',
+  /** Diagonal stripes: base, accent stripes, highlight border. */
+  Hazard: 'hazard',
+  /** Concrete noise with a two-band curb: accent and highlight bands. */
+  Concrete: 'concrete',
+  /** Grass noise around base. */
+  Grass: 'grass',
+  /** Water ripples: base, accent crests, detail troughs. */
+  Water: 'water',
+  /** Steel planking: base, accent seams, highlight edge stripes. */
+  SteelDeck: 'steel-deck',
+} as const;
+export type TextureGenerator = ValueOf<typeof TextureGenerator>;
+export const TEXTURE_GENERATORS = valuesOf(TextureGenerator);
+
 /** Trigger volumes a level can mark out. */
 export const ZoneKind = {
   PolicePatrol: 'police-patrol',

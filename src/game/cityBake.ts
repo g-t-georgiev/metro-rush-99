@@ -39,6 +39,8 @@ export interface CityBlockRect {
   h: number;
   kind: 'building' | 'park' | 'water' | 'bridge' | 'deck' | 'plaza';
   color: string;
+  /** What it is made of, so a theme can recolour it on the minimap. */
+  material?: Material;
 }
 
 export interface CityRoadNode {
@@ -174,9 +176,9 @@ const MATERIAL_MAP_COLOR: Partial<Record<Material, string>> = {
   brick: '#7c3f2f',
   limestone: '#8b8378',
 };
-const SURFACE_MAP: Partial<Record<GroundSurface, { kind: CityBlockRect['kind']; color: string }>> = {
-  grass: { kind: 'park', color: '#2e7d32' },
-  plaza: { kind: 'plaza', color: '#64748b' },
+const SURFACE_MAP: Partial<Record<GroundSurface, { kind: CityBlockRect['kind']; color: string; material: Material }>> = {
+  grass: { kind: 'park', color: '#2e7d32', material: 'grass' },
+  plaza: { kind: 'plaza', color: '#64748b', material: 'paving' },
 };
 const PROP_KINDS: Record<string, PropKind> = { crate: 'crate', barrel: 'barrel', pole: 'pole', hydrant: 'hydrant' };
 
@@ -302,7 +304,7 @@ export function bakeLevel(level: Level, catalog: ContentCatalog): CityBake {
           westRoadX: Math.max(...avenuesX.filter((ax) => ax < e.x)),
           eastRoadX: Math.min(...avenuesX.filter((ax) => ax > e.x)),
         };
-        blocks.push({ x: e.x, z: 0, w: e.widthM, d: halfExtent * 2, h: 0, kind: 'water', color: '#1d4ed8' });
+        blocks.push({ x: e.x, z: 0, w: e.widthM, d: halfExtent * 2, h: 0, kind: 'water', color: '#1d4ed8', material: 'water' });
         break;
       }
       case 'ground': {
@@ -424,7 +426,8 @@ export function bakeLevel(level: Level, catalog: ContentCatalog): CityBake {
           if (circuitOnly) circuitColliders.push(box);
           else baseColliders.push(box);
           if (e.kind === 'building') {
-            blocks.push({ x, z, w, d, h, kind: 'building', color: MATERIAL_MAP_COLOR[prefab.material ?? 'concrete'] ?? '#8b8378' });
+            const material = prefab.material ?? 'concrete';
+            blocks.push({ x, z, w, d, h, kind: 'building', color: MATERIAL_MAP_COLOR[material] ?? '#8b8378', material });
           }
         }
         break;

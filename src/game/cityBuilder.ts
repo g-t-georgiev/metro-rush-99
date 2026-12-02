@@ -11,9 +11,7 @@ import { DynamicPropBody, SpatialHashGrid, StaticCollider, SurfaceType } from '.
 import { PropGrid } from '../engine/propGrid';
 import { GPUMesh, InstancedMeshBatch, RenderItem, WebGL2Renderer } from '../engine/renderer';
 import { ProceduralTextureSet } from '../engine/textures';
-import { bakeLevel, CityBake, CityMapLayout, CityRoadGraph, RGBA, StaticPiece, surfaceAt } from './cityBake';
-import { GAME_CONTENT } from './content/catalog';
-import { DEFAULT_LEVEL } from './content/levels';
+import { CityBake, CityMapLayout, CityRoadGraph, RGBA, StaticPiece, surfaceAt } from './cityBake';
 import { CROSSWALK_WIDTH_M } from './crosswalks';
 import { drawbridgeAngleRad, drawbridgeOpenRatio, poseDrawbridgeColliders } from './drawbridge';
 import { quayWalls, RiverLayout } from './river';
@@ -117,16 +115,16 @@ function materialTexture(textures: ProceduralTextureSet, material: Material): We
   return table[material];
 }
 
-/** The level the game loads until level select arrives (roadmap PR 1.6), baked from the bundled content. */
-export function bakeDefaultLevel(): CityBake {
-  return bakeLevel(DEFAULT_LEVEL, GAME_CONTENT);
-}
-
-export function createMidtownCity(renderer: WebGL2Renderer, textures: ProceduralTextureSet): CityWorld {
-  return createCityWorld(renderer, textures, bakeDefaultLevel());
-}
-
-export function createCityWorld(renderer: WebGL2Renderer, textures: ProceduralTextureSet, bake: CityBake): CityWorld {
+/**
+ * Builds a city's visuals over its bake. `mapColors` recolours minimap blocks
+ * by material (the theme's map colours); without it the bake's own colours stay.
+ */
+export function createCityWorld(
+  renderer: WebGL2Renderer,
+  textures: ProceduralTextureSet,
+  bake: CityBake,
+  mapColors?: Partial<Record<Material, string>>,
+): CityWorld {
   const { halfExtent, avenuesX, streetsZ } = bake;
   const staticRenderItems: RenderItem[] = [];
   const circuitRenderItems: RenderItem[] = [];
@@ -436,7 +434,12 @@ export function createCityWorld(renderer: WebGL2Renderer, textures: ProceduralTe
     hydrantBatch,
     signalBatch,
     crosswalkBatch,
-    mapLayout: bake.mapLayout,
+    mapLayout: mapColors
+      ? {
+          ...bake.mapLayout,
+          blocks: bake.mapLayout.blocks.map((b) => ({ ...b, color: (b.material && mapColors[b.material]) || b.color })),
+        }
+      : bake.mapLayout,
     roadGraph: bake.roadGraph,
     drawbridgeAngleRad: 0,
     drawbridge: bake.drawbridge ?? undefined,
