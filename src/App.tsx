@@ -10,6 +10,7 @@ import { MissionBanner } from './ui/hud/MissionBanner';
 import { StatusLine } from './ui/hud/StatusLine';
 import { RearViewMirrorFrame } from './ui/hud/RearViewMirrorFrame';
 import { SplashNotice } from './ui/hud/SplashNotice';
+import { RacePanel } from './ui/hud/RacePanel';
 import { useTelemetry } from './ui/useTelemetry';
 
 function detectTouchDevice(): boolean {
@@ -84,6 +85,9 @@ export default function App() {
             <MinimapPanel />
             <MissionBanner />
             {touchEnabled && <CompactSpeedo />}
+          </div>
+          <div className="flex justify-end">
+            <RacePanel />
           </div>
         </div>
 

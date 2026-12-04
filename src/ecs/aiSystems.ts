@@ -514,6 +514,8 @@ function flashTint(elapsedTime: number): [number, number, number, number] {
 export class RivalRaceSystem extends System {
   public readonly name = 'RivalRaceSystem';
   public difficulty: DifficultyTier = 'amateur';
+  /** Off during an online race: the other cars are people, not AI. */
+  public enabled = true;
 
   public update(world: ECSWorld): void {
     const missionRes = world.getResource(MissionResource);
@@ -527,7 +529,7 @@ export class RivalRaceSystem extends System {
     const mission = manager.getCurrentMission();
     const rivals = world.query(RivalBrainComponent, KinematicBodyComponent, SteeringComponent, ActiveComponent);
 
-    if (!mission.hasRivals || mission.checkpoints.length === 0) {
+    if (!this.enabled || !mission.hasRivals || mission.checkpoints.length === 0) {
       for (let i = 0; i < rivals.length; i++) {
         world.requireComponent(rivals[i], ActiveComponent).active = false;
       }

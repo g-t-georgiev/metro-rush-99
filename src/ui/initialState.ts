@@ -80,6 +80,8 @@ export const INITIAL_NETWORK: NetworkStatusSnapshot = {
   callsign: 'Kestrel-01',
   peers: [],
   netConditions: null,
+  race: null,
+  raceReceivedAt: 0,
 };
 
 export const INITIAL_STORAGE: StorageHealthMetrics = {
@@ -87,7 +89,7 @@ export const INITIAL_STORAGE: StorageHealthMetrics = {
   label: 'Browser IndexedDB',
   state: 'disconnected',
   latencyMs: 0,
-  recordCounts: { profiles: 0, runs: 0, peers: 0, replays: 0 },
+  recordCounts: { profiles: 0, runs: 0, peers: 0, replays: 0, races: 0 },
   lastOperationAt: null,
   errorMessage: null,
 };

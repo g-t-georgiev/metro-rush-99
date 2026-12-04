@@ -65,6 +65,7 @@ async function main(): Promise<void> {
       color: parseHexColor(CLIENT_COLORS[(opts.clients + i) % CLIENT_COLORS.length])!,
       levelId: opts.levelId,
       seed: i + 1,
+      selectRace: i === 0 ? (opts.race ?? undefined) : undefined,
     });
     bot.start();
     bots.push(bot);

@@ -115,6 +115,20 @@ skill:
   SQLite REST API, serving Vite middleware in dev and `dist/` in production.
   `linkConditioner.ts` can add latency, jitter and loss to every hub link
   (`RealtimeHubOptions.netConditions`); off unless `dev:mp` asks for it.
+  Online races are server-owned (`apps/server/src/race/`): `RaceRoom` is the
+  pure state machine per room (lobby → countdown → racing → results → lobby)
+  that judges checkpoints from the car states the hub relays, refuses
+  impossible jumps (a distance budget refilled at 110 m/s; checkpoints do
+  not count for 3 s after a refused state), orders the finish by the
+  server clock and hands the record to `onRaceFinished`, which saves it in
+  the server-only `races` store (`GET /api/races`; HTTP writes refused).
+  `raceTrack.ts` reads the mission from the bundled levels; only blitz,
+  checkpoint and circuit missions race. Protocol types and `raceGridPose`
+  live in `packages/shared/src/race.ts`. On the client,
+  `src/game/onlineRace.ts` (`OnlineRaceSync`) starts the mission, holds the
+  car on its grid slot (`Simulation.holdAt`) until GO and turns the AI
+  rivals off; `src/ui/hud/RacePanel.tsx` is the lobby, countdown,
+  standings and results.
 - `scripts/devMultiplayer.ts` — `bun run dev:mp`: the server plus N browser
   clients in one room (`--clients`, each opened as
   `/?room=&name=&color=&rtc=0`, read by `src/network/sessionParams.ts`),
@@ -122,7 +136,9 @@ skill:
   (`--bots`, `scripts/mp/headlessBot.ts`), and a simulated network
   (`--net lan|good|wifi|mobile|bad`, `--latency`, `--jitter`, `--loss`).
   WebRTC between browsers is off unless `--rtc`, so every car state goes
-  through the server and its conditions. `--help` lists the options.
+  through the server and its conditions. Bots ready up for any race picked
+  on their level, and `--race <missionId>` has them pick one themselves.
+  `--help` lists the options.
 
 ## Engineering & Runtime Standards
 

@@ -6,6 +6,7 @@ import {
   isValidColorTuple,
   NetConditions,
   PeerVehicleSnapshot,
+  RaceRecordDTO,
   RoomPeerInfo,
   sanitizeCallsign,
   sanitizeRoomId,
@@ -14,6 +15,8 @@ import {
 } from '@metro/shared';
 import { WebSocket, WebSocketServer } from 'ws';
 import { isConditioned, LinkConditioner, LinkConditionerDeps, NO_CONDITIONS } from './linkConditioner';
+import { RaceRoom } from './race/RaceRoom';
+import { contentRaceTrack, RaceTrackLookup } from './race/raceTrack';
 
 /** Car states are sent many times a second and the next one replaces a lost one: they may be dropped. */
 function isUnreliable(type: string): boolean {
@@ -37,11 +40,22 @@ export interface RealtimeHubOptions {
   netConditions?: NetConditions;
   /** For tests: a seeded random source and fake clock. */
   conditionerDeps?: LinkConditionerDeps;
+  /** Where races find their missions; the game's bundled levels by default. */
+  raceTracks?: RaceTrackLookup;
+  /** Called once per finished race, e.g. to save it. */
+  onRaceFinished?: (record: RaceRecordDTO) => void;
+  /** Server clock for races; `Date.now` by default. */
+  now?: () => number;
+  /** How often running races are moved on by the clock (countdown, cut-offs). */
+  raceTickMs?: number;
 }
 
 interface RoomState {
   roomId: string;
   peers: Map<string, ClientSession>;
+  race: RaceRoom;
+  /** The race changed since it was last sent to the room. */
+  raceDirty: boolean;
 }
 
 function isValidVec3(v: unknown): v is { x: number; y: number; z: number } {
@@ -62,10 +76,17 @@ export class RealtimeHub {
   private readonly rooms = new Map<string, RoomState>();
   public readonly netConditions: NetConditions;
   private readonly conditionerDeps: LinkConditionerDeps;
+  private readonly options: RealtimeHubOptions;
+  private readonly now: () => number;
+  private readonly raceTimer: ReturnType<typeof setInterval>;
 
   constructor(httpServer: HttpServer, options: RealtimeHubOptions = {}) {
     this.netConditions = options.netConditions ?? NO_CONDITIONS;
     this.conditionerDeps = options.conditionerDeps ?? {};
+    this.options = options;
+    this.now = options.now ?? Date.now;
+    this.raceTimer = setInterval(() => this.tickRaces(), options.raceTickMs ?? 200);
+    this.raceTimer.unref?.();
     this.wss = new WebSocketServer({
       server: httpServer,
       path: '/ws',
@@ -115,7 +136,9 @@ export class RealtimeHub {
       const type = msg && typeof msg === 'object' ? String(msg.type) : '';
       session.inbound.deliver(!isUnreliable(type), () => {
         // A delayed message can land after its sender left.
-        if (!session.closed) this.routeMessage(session, msg);
+        if (session.closed) return;
+        this.routeMessage(session, msg);
+        this.flushRaces();
       });
     });
 
@@ -123,6 +146,7 @@ export class RealtimeHub {
       session.closed = true;
       this.leaveCurrentRoom(session);
       this.sessions.delete(socket);
+      this.flushRaces();
     };
     socket.on('close', close);
     socket.on('error', close);
@@ -154,7 +178,7 @@ export class RealtimeHub {
 
         let room = this.rooms.get(roomId);
         if (!room) {
-          room = { roomId, peers: new Map() };
+          room = this.createRoom(roomId);
           this.rooms.set(roomId, room);
         }
 
@@ -177,6 +201,7 @@ export class RealtimeHub {
         }
 
         room.peers.set(session.peerId, session);
+        room.race.join(session.peerId, name, color);
 
         this.send(session, {
           type: 'room:welcome',
@@ -228,6 +253,7 @@ export class RealtimeHub {
           transport: 'websocket',
         };
         session.lastSnapshot = verifiedSnapshot;
+        room.race.carState(session.peerId, s.position.x, s.position.z, this.now());
         this.broadcastRoom(
           room,
           {
@@ -237,6 +263,22 @@ export class RealtimeHub {
           },
           session.peerId,
         );
+        return;
+      }
+
+      case 'race:select': {
+        const room = session.roomId ? this.rooms.get(session.roomId) : undefined;
+        if (room && typeof msg.levelId === 'string' && typeof msg.missionId === 'string') {
+          room.race.select(msg.levelId, msg.missionId);
+        }
+        return;
+      }
+
+      case 'race:ready': {
+        const room = session.roomId ? this.rooms.get(session.roomId) : undefined;
+        if (room && typeof msg.levelId === 'string') {
+          room.race.setReady(session.peerId, msg.ready === true, msg.levelId, this.now());
+        }
         return;
       }
 
@@ -295,6 +337,7 @@ export class RealtimeHub {
 
     if (!room) return;
     room.peers.delete(session.peerId);
+    room.race.leave(session.peerId, this.now());
     if (room.peers.size === 0) {
       this.rooms.delete(roomId);
     } else {
@@ -325,7 +368,39 @@ export class RealtimeHub {
     });
   }
 
+  private createRoom(roomId: string): RoomState {
+    const room: RoomState = {
+      roomId,
+      peers: new Map(),
+      raceDirty: false,
+      race: new RaceRoom(roomId, this.options.raceTracks ?? contentRaceTrack, {
+        onChange: () => {
+          room.raceDirty = true;
+        },
+        onFinished: (record) => this.options.onRaceFinished?.(record),
+      }),
+    };
+    return room;
+  }
+
+  private tickRaces(): void {
+    const now = this.now();
+    for (const room of this.rooms.values()) room.race.tick(now);
+    this.flushRaces();
+  }
+
+  /** Sends each changed race to its room, once however many things changed. */
+  public flushRaces(): void {
+    const now = this.now();
+    for (const room of this.rooms.values()) {
+      if (!room.raceDirty) continue;
+      room.raceDirty = false;
+      this.broadcastRoom(room, { type: 'race:state', roomId: room.roomId, race: room.race.snapshot(now) });
+    }
+  }
+
   public dispose(): void {
+    clearInterval(this.raceTimer);
     this.wss.close();
   }
 }

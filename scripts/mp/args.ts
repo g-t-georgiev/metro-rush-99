@@ -9,6 +9,8 @@ export interface DevMpOptions {
   bots: number;
   roomId: string;
   levelId: string;
+  /** A mission the first bot picks as the room's race, so bots race on their own. */
+  race: string | null;
   net: NetConditions;
   /** Direct WebRTC between browsers. Off by default, so every car state goes through the server and its simulated network. */
   rtc: boolean;
@@ -30,6 +32,9 @@ multiplayer can be tried on one machine.
   --loss PCT       car states dropped on each leg, in percent (0-95)
   --room ID        room to join (default dev-mp)
   --level ID       level the bots drive (default midtown)
+  --race MISSION   have the bots pick this mission as the room's online race
+                   and ready up (e.g. --race checkpoint-midtown-loop); they also ready
+                   up for any race a player picks on their level
   --port N         server port (default 3000)
   --rtc            keep direct WebRTC links (they bypass the simulated network)
   --no-open        print the client URLs instead of opening them
@@ -46,6 +51,7 @@ export function parseDevMpArgs(argv: readonly string[]): DevMpOptions {
     bots: 0,
     roomId: 'dev-mp',
     levelId: 'midtown',
+    race: null,
     net: NO_CONDITIONS,
     rtc: false,
     open: true,
@@ -72,6 +78,7 @@ export function parseDevMpArgs(argv: readonly string[]): DevMpOptions {
       case '--port': opts.port = int(1, 65535); break;
       case '--room': opts.roomId = value(); break;
       case '--level': opts.levelId = value(); break;
+      case '--race': opts.race = value(); break;
       case '--net': {
         const name = value();
         const profile = NET_PROFILES[name];
