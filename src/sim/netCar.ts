@@ -14,35 +14,21 @@ export function loadCarState(car: PlayerCar, s: CarNetStateDTO): void {
   car.loadState({ sinkTimer: s.sinkTimer, sinkAt: { x: s.sinkAt[0], y: s.sinkAt[1], z: s.sinkAt[2] } });
 }
 
-const r5 = (v: number): number => Math.round(v * 1e5) / 1e5;
-
-/** The state rounded for sending: about half the bytes, and well under a millimetre off. */
-export function roundCarState(s: CarNetStateDTO): CarNetStateDTO {
-  return {
-    ...s,
-    position: s.position.map(r5) as CarNetStateDTO['position'],
-    rotation: s.rotation.map(r5) as CarNetStateDTO['rotation'],
-    velocity: s.velocity.map(r5) as CarNetStateDTO['velocity'],
-    angularVelocity: s.angularVelocity.map(r5) as CarNetStateDTO['angularVelocity'],
-    steer: r5(s.steer),
-    suspension: s.suspension.map(r5) as CarNetStateDTO['suspension'],
-    health: r5(s.health),
-    disabledTimer: r5(s.disabledTimer),
-    deformLevels: s.deformLevels.map(r5) as CarNetStateDTO['deformLevels'],
-    stoppedSec: r5(s.stoppedSec),
-    sinkTimer: r5(s.sinkTimer),
-    sinkAt: s.sinkAt.map(r5) as CarNetStateDTO['sinkAt'],
-  };
-}
-
 /** How far a predicted state is from the server's: metres of position, plus velocity and heading. */
 export function carStateError(a: CarNetStateDTO, b: CarNetStateDTO): number {
   const dp = Math.hypot(a.position[0] - b.position[0], a.position[1] - b.position[1], a.position[2] - b.position[2]);
   const dv = Math.hypot(a.velocity[0] - b.velocity[0], a.velocity[1] - b.velocity[1], a.velocity[2] - b.velocity[2]);
-  const dot = Math.abs(
-    a.rotation[0] * b.rotation[0] + a.rotation[1] * b.rotation[1] + a.rotation[2] * b.rotation[2] + a.rotation[3] * b.rotation[3],
+  // Angle between the headings from the chord between the quaternions (q and -q are the same turn);
+  // acos of their dot product would blow tiny rounding up near 1.
+  const dot = a.rotation[0] * b.rotation[0] + a.rotation[1] * b.rotation[1] + a.rotation[2] * b.rotation[2] + a.rotation[3] * b.rotation[3];
+  const s = dot < 0 ? -1 : 1;
+  const chord = Math.hypot(
+    a.rotation[0] - s * b.rotation[0],
+    a.rotation[1] - s * b.rotation[1],
+    a.rotation[2] - s * b.rotation[2],
+    a.rotation[3] - s * b.rotation[3],
   );
-  const dq = 2 * Math.acos(Math.min(1, dot));
+  const dq = 4 * Math.asin(Math.min(1, chord / 2));
   return Math.max(dp, dv * 0.1, dq * 2, Math.abs(a.health - b.health) * 0.01, Math.abs(a.sinkTimer - b.sinkTimer));
 }
 

@@ -6,6 +6,7 @@ import {
   RaceStateDTO,
   RoomPeerInfo,
   SimCarDTO,
+  SimStateDecoder,
   TransportKind,
   WebRTCDataPacket,
   WsClientMessage,
@@ -78,6 +79,7 @@ export class RealtimeClient {
   private race: RaceStateDTO | null = null;
   private raceReceivedAt = 0;
   private authority: NetAuthority = 'client';
+  private readonly simDecoder = new SimStateDecoder();
   private readonly enabled: boolean;
   private readonly rtcEnabled: boolean;
 
@@ -269,6 +271,7 @@ export class RealtimeClient {
         this.roomId = msg.roomId;
         this.netConditions = msg.netConditions ?? null;
         this.setAuthority(msg.authority ?? 'client');
+        this.simDecoder.reset();
         this.race = null;
         this.clearPeers();
 
@@ -312,7 +315,10 @@ export class RealtimeClient {
       }
 
       case 'sim:state': {
-        for (const car of msg.cars) {
+        const cars = this.simDecoder.decode(msg.state);
+        if (!cars) return;
+        const serverTimeMs = msg.state.time;
+        for (const car of cars) {
           if (car.peerId === this.localPeerId) {
             this.onOwnCarState?.(car);
             continue;
@@ -333,7 +339,8 @@ export class RealtimeClient {
             isDrifting: car.drift,
             propsSmashed: 0,
             seq: car.ack,
-            timestamp: Date.now(),
+            // Server world time: remote cars are drawn on the server's clock (see `SnapshotBuffer`).
+            timestamp: serverTimeMs,
             transport: 'websocket',
           };
           peer.lastSnapshot = snap;
@@ -552,7 +559,7 @@ export class RealtimeClient {
   /** The player's newest inputs, when the server runs the cars. */
   public sendInputs(batch: InputBatchDTO): void {
     if (!this.localPeerId || this.authority !== 'server') return;
-    this.sendWs({ type: 'input:frames', roomId: this.roomId, batch });
+    this.sendWs({ type: 'input:frames', roomId: this.roomId, batch, simAck: this.simDecoder.latest });
   }
 
   private setAuthority(authority: NetAuthority): void {

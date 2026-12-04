@@ -145,6 +145,17 @@ skill:
   `PlayerCar.step` (`RaycastVehicle.saveDynamics`/`loadDynamics` hold
   everything a step reads). AI traffic does not push the player's car in
   this mode (`Simulation.agentCollisions`), and props stay per client.
+  `sim:state` goes out per client through `SimStateEncoder`
+  (`packages/shared/src/simCodec.ts`): each car is a row of whole numbers
+  (mm, 1e-4 quaternion, ...) sent as changes from the newest state that
+  client acknowledged (`simAck` on `input:frames`), full rows when it has
+  none in the last 32; `SimStateDecoder` reverses it. A correction to the
+  player's own car glides: `Simulation.smoothCorrection` keeps drawing it
+  where it was and `VehiclePhysicsSystem` fades the offset
+  (`PlayerVehicleComponent.renderOffset`/`renderTurn`, ~0.1 s). Remote cars
+  in both modes are drawn a little in the past between received states
+  (`src/engine/snapshotBuffer.ts`: Hermite on position and velocity, short
+  extrapolation, a per-car `PlaybackClock` whose delay grows with jitter).
 - `scripts/devMultiplayer.ts` — `bun run dev:mp`: the server plus N browser
   clients in one room (`--clients`, each opened as
   `/?room=&name=&color=&rtc=0`, read by `src/network/sessionParams.ts`),

@@ -1,5 +1,5 @@
 import { ContentFormat, createRng } from '@metro/content';
-import { raceGridPose, RaceStateDTO, WsClientMessage, WsServerMessage } from '@metro/shared';
+import { raceGridPose, RaceStateDTO, SimStateDecoder, WsClientMessage, WsServerMessage } from '@metro/shared';
 import { quat, vec3 } from '../../src/engine/math';
 import { GAME_CONTENT } from '../../src/game/content/catalog';
 import { PredictedCar } from '../../src/sim/predictedCar';
@@ -52,6 +52,7 @@ export class HeadlessBot {
   private raceLap = 1;
   /** The car predicted from its inputs, when the server runs the cars; null when this bot runs its own. */
   public prediction: PredictedCar | null = null;
+  private readonly simDecoder = new SimStateDecoder();
 
   constructor(private readonly options: HeadlessBotOptions) {
     const level = GAME_CONTENT.get(ContentFormat.Level, options.levelId);
@@ -75,13 +76,14 @@ export class HeadlessBot {
       if (msg.type === 'room:welcome') {
         this.peerId = msg.peerId;
         this.setServerAuthority(msg.authority === 'server');
+        this.simDecoder.reset();
         if (this.options.selectRace) {
           this.send({ type: 'race:select', levelId: this.options.levelId, missionId: this.options.selectRace });
         }
       }
       if (msg.type === 'race:state') this.onRace(msg.race);
       if (msg.type === 'sim:state') {
-        const own = msg.cars.find((c) => c.peerId === this.peerId);
+        const own = this.simDecoder.decode(msg.state)?.find((c) => c.peerId === this.peerId);
         if (own) this.prediction?.onServerState(own);
       }
     };
@@ -105,7 +107,9 @@ export class HeadlessBot {
     for (let i = 0; i < steps; i++) this.drive(DT);
     if (this.prediction) {
       const batch = this.prediction.takeBatch();
-      if (batch && this.peerId) this.send({ type: 'input:frames', roomId: this.options.roomId, batch });
+      if (batch && this.peerId) {
+        this.send({ type: 'input:frames', roomId: this.options.roomId, batch, simAck: this.simDecoder.latest });
+      }
       return;
     }
     this.sendAccum += steps * DT;

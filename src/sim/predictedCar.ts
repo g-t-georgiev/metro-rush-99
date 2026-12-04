@@ -122,8 +122,10 @@ export class PredictedCar {
     if (error <= CORRECTION_THRESHOLD) return;
 
     this.stats.corrections++;
+    const drawn = this.sim.drawnPose();
     loadCarState(this.sim.car, car.s);
     this.replay(rest);
+    this.sim.smoothCorrection(drawn);
   }
 
   /** Drives `frames` again from the car's current state, as they were driven the first time. */

@@ -15,7 +15,7 @@ import { CitySim, createCitySim } from '../../../../src/game/citySim';
 import { GAME_CONTENT } from '../../../../src/game/content/catalog';
 import { missionsFromLevel } from '../../../../src/game/missions';
 import { getVehicleArchetype, isKnownVehicleId } from '../../../../src/game/vehicles';
-import { frameInputs, roundCarState, samePose, saveCarState } from '../../../../src/sim/netCar';
+import { frameInputs, samePose, saveCarState } from '../../../../src/sim/netCar';
 import { PlayerCar } from '../../../../src/sim/playerCar';
 
 /** Missing inputs are covered by repeating the last one this many steps; then the car waits for its client. */
@@ -217,7 +217,7 @@ export class AuthorityRoom {
         ack: sc.ack,
         at: sc.ackAt,
         tp: sc.lastTeleportSeq,
-        s: roundCarState(saveCarState(sc.car)),
+        s: saveCarState(sc.car),
         kmh: Math.round(Math.abs(sc.vehicle.forwardSpeedMs) * 3.6),
         drift: sc.vehicle.isDrifting,
       });
