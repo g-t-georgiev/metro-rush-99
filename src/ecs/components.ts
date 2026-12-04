@@ -119,6 +119,10 @@ export class KinematicBodyComponent extends Component {
   public prevX: number;
   public prevZ: number;
   public prevHeadingRad: number;
+  /** Seconds the body has been pinned (asked to drive, barely moving); see AgentLocomotionSystem. */
+  public wedgedSec = 0;
+  /** Seconds left backing out after being pinned against a wall. */
+  public reverseSec = 0;
   constructor(public readonly body: AgentPhysicsBody) {
     super();
     this.prevX = body.position.x;
@@ -231,6 +235,15 @@ export class PoliceBrainComponent extends Component {
   public roadblock = false;
   /** After ramming the player, seconds left backing off before the next lunge. */
   public ramCooldown = 0;
+  /** Road waypoints toward the player while a building blocks the direct line (see planRoadRoute). */
+  public route: Array<{ x: number; z: number }> = [];
+  public routeIndex = 0;
+  /** Seconds until the chase route is planned again. */
+  public replanSec = 0;
+  /** Seconds until the line of sight to the player is checked again. */
+  public sightCheckSec = 0;
+  /** Whether nothing stood between this cop and the player at the last check. */
+  public playerInSight = true;
 }
 
 /** Rival racer progress through the current mission. */
