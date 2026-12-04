@@ -132,3 +132,47 @@ export function planRoadRoute(
   points.push(target);
   return points;
 }
+
+/**
+ * True when nothing AI cars cannot drive over (a box taller than
+ * `AGENT_STEP_HEIGHT`) stands on the straight line from (x0, z0) to (x1, z1).
+ * A 2D slab test on the box footprints; allocation-free.
+ */
+export function lineOfSightClear(
+  colliders: readonly StaticCollider[],
+  x0: number,
+  z0: number,
+  x1: number,
+  z1: number,
+): boolean {
+  const dx = x1 - x0;
+  const dz = z1 - z0;
+  for (let i = 0; i < colliders.length; i++) {
+    const c = colliders[i];
+    if (c.kind !== 'box' || c.max.y <= AGENT_STEP_HEIGHT) continue;
+    let tmin = 0;
+    let tmax = 1;
+    if (Math.abs(dx) < 1e-9) {
+      if (x0 < c.min.x || x0 > c.max.x) continue;
+    } else {
+      let t1 = (c.min.x - x0) / dx;
+      let t2 = (c.max.x - x0) / dx;
+      if (t1 > t2) [t1, t2] = [t2, t1];
+      tmin = Math.max(tmin, t1);
+      tmax = Math.min(tmax, t2);
+      if (tmin > tmax) continue;
+    }
+    if (Math.abs(dz) < 1e-9) {
+      if (z0 < c.min.z || z0 > c.max.z) continue;
+    } else {
+      let t1 = (c.min.z - z0) / dz;
+      let t2 = (c.max.z - z0) / dz;
+      if (t1 > t2) [t1, t2] = [t2, t1];
+      tmin = Math.max(tmin, t1);
+      tmax = Math.min(tmax, t2);
+      if (tmin > tmax) continue;
+    }
+    return false;
+  }
+  return true;
+}
