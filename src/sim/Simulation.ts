@@ -17,7 +17,7 @@ import {
 import { CityResource, MissionResource } from '../ecs/resources';
 import { MissionSystem, PropSimulationSystem, VehiclePhysicsSystem } from '../ecs/simSystems';
 import type { DriveInputs } from '../engine/input/types';
-import { vec3 } from '../engine/math';
+import { quat, Quat, vec3, Vec3 } from '../engine/math';
 import { RaycastVehicle } from '../engine/physics';
 import { bakeLevel } from '../game/cityBake';
 import { CitySim, createCitySim } from '../game/citySim';
@@ -26,6 +26,9 @@ import { DifficultyTier, MissionDefinition, MissionManager, missionsFromLevel } 
 import { EntityFactory, EntityFactoryAssets } from '../game/prefabs';
 import { getVehicleArchetype, VehicleArchetypeId } from '../game/vehicles';
 import { CarPose, PlayerCar } from './playerCar';
+
+/** A correction moving the car further than this is shown as the jump it is. */
+const MAX_SMOOTHED_CORRECTION_M = 6;
 
 export interface SimulationOptions {
   level: Level;
@@ -172,6 +175,37 @@ export class Simulation {
    */
   public set onBeforePhysics(fn: (() => void) | null) {
     this.vehiclePhysics.beforeStep = fn;
+  }
+
+  /** Where the player's car is drawn now: its pose plus what is left of a correction's offset. */
+  public drawnPose(): { position: Vec3; rotation: Quat } {
+    const pv = this.ecs.requireComponent(this.playerEntity, PlayerVehicleComponent);
+    const position = vec3.add(vec3.create(), this.vehicle.position, pv.renderOffset);
+    const rotation = quat.multiply(quat.identity(), pv.renderTurn, this.vehicle.rotation);
+    return { position, rotation };
+  }
+
+  /**
+   * The car was just moved by a correction while it was drawn at `from`:
+   * keep drawing it there and let the offset fade, unless the move is a
+   * jump no glide would make sense of.
+   */
+  public smoothCorrection(from: { position: Vec3; rotation: Quat }): void {
+    const pv = this.ecs.requireComponent(this.playerEntity, PlayerVehicleComponent);
+    vec3.sub(pv.renderOffset, from.position, this.vehicle.position);
+    const r = this.vehicle.rotation;
+    // from.rotation × conjugate(rotation): the turn from where it is to where it was drawn.
+    quat.normalize(pv.renderTurn, quat.multiply(pv.renderTurn, from.rotation, { x: -r.x, y: -r.y, z: -r.z, w: r.w }));
+    if (pv.renderTurn.w < 0) {
+      pv.renderTurn.x *= -1;
+      pv.renderTurn.y *= -1;
+      pv.renderTurn.z *= -1;
+      pv.renderTurn.w *= -1;
+    }
+    if (vec3.len(pv.renderOffset) > MAX_SMOOTHED_CORRECTION_M) {
+      vec3.set(pv.renderOffset, 0, 0, 0);
+      quat.setIdentity(pv.renderTurn);
+    }
   }
 
   public get anyPoliceChasing(): boolean {

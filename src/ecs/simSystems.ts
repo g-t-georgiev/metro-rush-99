@@ -10,6 +10,10 @@ import { CityResource, MissionResource } from './resources';
  * Nothing here draws, plays sound, reads devices or talks to the network.
  */
 
+/** A correction's visual offset shrinks by e every this many seconds. */
+const CORRECTION_SMOOTH_S = 0.1;
+const IDENTITY_Q = quat.identity();
+
 export class VehiclePhysicsSystem extends System {
   public readonly name = 'VehiclePhysicsSystem';
   /**
@@ -42,10 +46,21 @@ export class VehiclePhysicsSystem extends System {
         city.getSurfaceAt,
       );
 
-      vec3.copy(tf.prevPosition, car.vehicle.prevPosition);
-      vec3.copy(tf.position, car.vehicle.position);
-      quat.copy(tf.prevRotation, car.vehicle.prevRotation);
-      quat.copy(tf.rotation, car.vehicle.rotation);
+      // Drawn where it is, plus what is left of a correction's offset (see PlayerVehicleComponent).
+      const off = car.renderOffset;
+      const turn = car.renderTurn;
+      vec3.add(tf.prevPosition, car.vehicle.prevPosition, off);
+      quat.multiply(tf.prevRotation, turn, car.vehicle.prevRotation);
+      const keep = Math.exp(-ctx.dt / CORRECTION_SMOOTH_S);
+      if (vec3.lenSq(off) > 1e-8 || turn.w < 0.999999) {
+        vec3.scale(off, off, keep);
+        quat.slerp(turn, IDENTITY_Q, turn, keep);
+      } else {
+        vec3.set(off, 0, 0, 0);
+        quat.setIdentity(turn);
+      }
+      vec3.add(tf.position, car.vehicle.position, off);
+      quat.multiply(tf.rotation, turn, car.vehicle.rotation);
     }
   }
 }

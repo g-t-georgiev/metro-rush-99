@@ -102,6 +102,8 @@ export class NetworkSyncSystem extends System {
   private sendTimer = 0;
   private readonly sendInterval = 1 / 20;
   private worldRef: ECSWorld | null = null;
+  /** Local time, seconds: remote cars are drawn by it. */
+  private readonly now = (): number => performance.now() / 1000;
 
   constructor(
     realtime: RealtimeClient,
@@ -226,12 +228,14 @@ export class NetworkSyncSystem extends System {
     const remote = world.getComponent(eid, RemoteVehicleComponent);
     if (!remote) return;
 
-    vec3.set(remote.targetPosition, snap.position.x, snap.position.y, snap.position.z);
-    remote.targetRotation.x = snap.rotation.x;
-    remote.targetRotation.y = snap.rotation.y;
-    remote.targetRotation.z = snap.rotation.z;
-    remote.targetRotation.w = snap.rotation.w;
-    vec3.set(remote.velocity, snap.velocity.x, snap.velocity.y, snap.velocity.z);
+    const t = snap.timestamp / 1000;
+    remote.clock.observe(t, this.now());
+    remote.buffer.push({
+      t,
+      position: vec3.create(snap.position.x, snap.position.y, snap.position.z),
+      rotation: { x: snap.rotation.x, y: snap.rotation.y, z: snap.rotation.z, w: snap.rotation.w },
+      velocity: vec3.create(snap.velocity.x, snap.velocity.y, snap.velocity.z),
+    });
     remote.speedKmh = snap.speedKmh;
     remote.isDrifting = snap.isDrifting;
     remote.transport = snap.transport;
@@ -273,13 +277,8 @@ export class NetworkSyncSystem extends System {
 
       vec3.copy(tf.prevPosition, tf.position);
       quat.copy(tf.prevRotation, tf.rotation);
-
-      remote.targetPosition.x += remote.velocity.x * ctx.dt * 0.65;
-      remote.targetPosition.y += remote.velocity.y * ctx.dt * 0.2;
-      remote.targetPosition.z += remote.velocity.z * ctx.dt * 0.65;
-
-      vec3.damp(tf.position, tf.position, remote.targetPosition, 16, ctx.dt);
-      quat.slerp(tf.rotation, tf.rotation, remote.targetRotation, 1 - Math.exp(-16 * ctx.dt));
+      // Drawn a little in the past, between states already here (see snapshotBuffer.ts).
+      remote.buffer.sample(remote.clock.renderTime(this.now()), tf.position, tf.rotation);
 
       remote.wheelSpinAngle -= (remote.speedKmh / 3.6 / 0.36) * ctx.dt;
     }

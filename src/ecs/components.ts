@@ -9,6 +9,7 @@ import type { CityRoadNode } from '../game/cityBake';
 import type { CrosswalkSpan } from '../game/crosswalks';
 import { createHonkState, HonkState } from '../game/honkRules';
 import { VehicleArchetypeId } from '../game/vehicles';
+import { PlaybackClock, SnapshotBuffer } from '../engine/snapshotBuffer';
 
 export class TransformComponent extends Component {
   public static override readonly typeName = 'TransformComponent';
@@ -32,6 +33,13 @@ export class VehicleInputComponent extends Component {
 /** The car a player drives: its physics body. What it looks like is `PlayerVisualComponent`, on the client only. */
 export class PlayerVehicleComponent extends Component {
   public static override readonly typeName = 'PlayerVehicleComponent';
+  /**
+   * Where the car is drawn relative to where it is, after a server correction
+   * moved it: shrinks to nothing in a fraction of a second, so the car glides
+   * onto its corrected path instead of jumping.
+   */
+  public readonly renderOffset: Vec3 = vec3.create();
+  public readonly renderTurn: Quat = quat.identity();
   constructor(public readonly vehicle: RaycastVehicle) {
     super();
   }
@@ -80,9 +88,10 @@ export class RemoteVehicleComponent extends Component {
   public readonly peerId: string;
   public readonly name: string;
   public readonly color: [number, number, number];
-  public readonly targetPosition: Vec3 = vec3.create(0, 0.85, 24);
-  public readonly targetRotation: Quat = quat.identity();
-  public readonly velocity: Vec3 = vec3.create();
+  /** States received, drawn a little in the past between two of them. */
+  public readonly buffer = new SnapshotBuffer();
+  /** The sender's clock as seen from here, and how far behind it to draw. */
+  public readonly clock = new PlaybackClock();
   public speedKmh = 0;
   public isDrifting = false;
   public transport: TransportKind = 'websocket';

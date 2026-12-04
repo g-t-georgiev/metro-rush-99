@@ -7,12 +7,15 @@ import {
   parseInputBatch,
   raceGridPose,
   SIM_DT,
-  SimCarDTO,
+  SimStateDecoder,
+  SimStateEncoder,
+  SimStateWire,
   WsServerMessage,
 } from '@metro/shared';
 import { RealtimeHub } from '../apps/server/src/RealtimeHub';
 import { allowedPoses, AuthorityLevel, AuthorityRoom, MAX_REPEAT } from '../apps/server/src/authority/AuthorityRoom';
 import { createRng } from '@metro/content';
+import { vec3 } from '../src/engine/math';
 import { bakeLevel } from '../src/game/cityBake';
 import { GAME_CONTENT } from '../src/game/content/catalog';
 import { missionsFromLevel } from '../src/game/missions';
@@ -91,16 +94,24 @@ function play(opts: { steps: number; delay: () => number; loss: number; seed?: n
   const room = new AuthorityRoom(lookup);
   const rng = createRng(opts.seed ?? 7);
   const up = new Link<InputBatchDTO>(opts.delay, opts.loss, rng);
-  const down = new Link<SimCarDTO[]>(opts.delay, opts.loss, rng);
+  // States go down as they do on the wire: whole numbers, as changes from the last acknowledged.
+  const down = new Link<SimStateWire>(opts.delay, opts.loss, rng);
+  const encoder = new SimStateEncoder();
+  const decoder = new SimStateDecoder();
   for (let step = 0; step < opts.steps; step++) {
     sim.setPlayerInput(inputsAt(step));
     car.step(SIM_DT);
     if (step % 2 === 1) up.send(step, car.takeBatch()!);
     for (const batch of up.receive(step)) room.receive('p1', parseInputBatch(batch)!);
+    // The acknowledgement rides with the inputs (a step late here, as on the wire).
+    encoder.ack(decoder.latest);
     room.tick();
     opts.meddle?.(step, room);
-    if (step % 3 === 2) down.send(step, room.states());
-    for (const cars of down.receive(step)) if (cars[0]) car.onServerState(cars[0]);
+    if (step % 3 === 2 && room.states().length > 0) down.send(step, encoder.encode(room.states(), room.worldTime));
+    for (const wire of down.receive(step)) {
+      const cars = decoder.decode(wire);
+      if (cars?.[0]) car.onServerState(cars[0]);
+    }
   }
   settle(car, room, up.receive(Infinity));
   return { sim, car, room };
@@ -132,6 +143,35 @@ describe('server-run cars', () => {
     expect(car.stats.corrections).toBeGreaterThanOrEqual(1);
     expect(car.stats.replayed).toBeGreaterThan(0);
     expect(carStateError(saveCarState(room.carOf('p1')!), saveCarState(sim.car))).toBeLessThan(CORRECTION_THRESHOLD);
+  });
+
+  test('a correction glides: the car is drawn where it was and eases onto the corrected path', () => {
+    const { sim, car } = client();
+    const room = new AuthorityRoom(lookup);
+    for (let step = 0; step < 120; step++) {
+      sim.setPlayerInput({ throttle: 1, brake: 0, steer: 0, handbrake: false });
+      car.step(SIM_DT);
+      room.receive('p1', parseInputBatch(car.takeBatch())!);
+      room.tick();
+      // A sideways shove only the server knows about.
+      if (step === 100) room.carOf('p1')!.vehicle.position.x += 1;
+      const s = room.states()[0];
+      if (s && step >= 100) {
+        const before = sim.drawnPose().position.x;
+        const corrections = car.stats.corrections;
+        car.onServerState(s);
+        if (car.stats.corrections > corrections) {
+          // Drawn where it was the moment before, though it is now a metre over.
+          expect(sim.drawnPose().position.x).toBeCloseTo(before, 6);
+          expect(Math.abs(sim.vehicle.position.x - before)).toBeGreaterThan(0.5);
+          break;
+        }
+      }
+    }
+    expect(car.stats.corrections).toBe(1);
+    // Half a second later the drawn car is on the real one.
+    for (let i = 0; i < 30; i++) car.step(SIM_DT);
+    expect(vec3.distance(sim.drawnPose().position, sim.vehicle.position)).toBeLessThan(0.01);
   });
 
   test('over a lossy, jittery link the client and server still agree once it settles', () => {
@@ -269,11 +309,27 @@ describe('RealtimeHub with server-run cars', () => {
     const states = got.filter((m) => m.type === 'sim:state');
     const last = states[states.length - 1];
     if (last.type !== 'sim:state') throw new Error('unreachable');
-    expect(last.cars).toHaveLength(1);
-    expect(last.cars[0].ack).toBe(6);
-    car.onServerState(last.cars[0]);
+    const decoder = new SimStateDecoder();
+    const cars = decoder.decode(last.state)!;
+    expect(last.state.base).toBe(-1);
+    expect(cars).toHaveLength(1);
+    expect(cars[0].ack).toBe(6);
+    car.onServerState(cars[0]);
     expect(car.stats.corrections).toBe(0);
     expect(car.stats.pending).toBe(0);
+
+    // Acknowledged: the next state comes as changes from it.
+    ws.send(JSON.stringify({ type: 'input:frames', roomId: 'lab', batch: car.takeBatch(), simAck: decoder.latest }));
+    await new Promise((r) => setTimeout(r, 30));
+    const before = got.length;
+    for (let i = 0; i < 3; i++) hub.stepAuthority();
+    await until(() => got.slice(before).some((m) => m.type === 'sim:state'));
+    const next = got.slice(before).find((m) => m.type === 'sim:state');
+    if (next?.type !== 'sim:state') throw new Error('unreachable');
+    expect(next.state.base).toBe(last.state.id);
+    expect(next.state.cars[0].f).toBeUndefined();
+    // No new inputs came: the server repeated the last one for those three steps.
+    expect(decoder.decode(next.state)![0].ack).toBe(9);
     ws.close();
   });
 });

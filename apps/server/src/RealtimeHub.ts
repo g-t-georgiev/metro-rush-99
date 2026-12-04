@@ -12,6 +12,7 @@ import {
   RoomPeerInfo,
   sanitizeCallsign,
   sanitizeRoomId,
+  SimStateEncoder,
   SIM_HZ,
   SIM_STATE_HZ,
   WsClientMessage,
@@ -41,6 +42,8 @@ interface ClientSession {
   inbound: LinkConditioner;
   outbound: LinkConditioner;
   closed: boolean;
+  /** Server-run cars: each client gets states as changes from the last it acknowledged. */
+  simEncoder: SimStateEncoder;
 }
 
 export interface RealtimeHubOptions {
@@ -152,6 +155,7 @@ export class RealtimeHub {
       inbound: new LinkConditioner(this.netConditions, this.conditionerDeps),
       outbound: new LinkConditioner(this.netConditions, this.conditionerDeps),
       closed: false,
+      simEncoder: new SimStateEncoder(),
     };
     this.sessions.set(socket, session);
 
@@ -220,6 +224,7 @@ export class RealtimeHub {
           joinedAt: Date.now(),
         };
         session.roomId = roomId;
+        session.simEncoder = new SimStateEncoder();
         session.info = peerInfo;
         session.lastSnapshot = null;
 
@@ -267,6 +272,7 @@ export class RealtimeHub {
         const room = this.rooms.get(session.roomId);
         const batch = parseInputBatch(msg.batch);
         if (room?.sim && batch) room.sim.receive(session.peerId, batch);
+        if (isFiniteNumber(msg.simAck)) session.simEncoder.ack(msg.simAck);
         return;
       }
 
@@ -471,7 +477,9 @@ export class RealtimeHub {
       if (!send || room.sim.carCount === 0) continue;
       const cars = room.sim.states();
       if (cars.length === 0) continue;
-      this.broadcastRoom(room, { type: 'sim:state', roomId: room.roomId, time: room.sim.worldTime, cars });
+      for (const peer of room.peers.values()) {
+        this.send(peer, { type: 'sim:state', roomId: room.roomId, state: peer.simEncoder.encode(cars, room.sim.worldTime) });
+      }
       for (const car of cars) room.race.carState(car.peerId, car.s.position[0], car.s.position[2], now);
     }
     if (send) this.flushRaces();

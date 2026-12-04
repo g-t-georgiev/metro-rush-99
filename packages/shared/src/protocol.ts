@@ -1,4 +1,5 @@
-import type { InputBatchDTO, NetAuthority, SimCarDTO } from './netsim';
+import type { InputBatchDTO, NetAuthority } from './netsim';
+import type { SimStateWire } from './simCodec';
 import type { RaceStateDTO } from './race';
 
 export type TransportKind = 'webrtc' | 'websocket';
@@ -126,6 +127,8 @@ export type WsClientMessage =
       type: 'input:frames';
       roomId: string;
       batch: InputBatchDTO;
+      /** The newest `sim:state` received, so the server can send the next as changes from it. */
+      simAck?: number;
     };
 
 export type WsServerMessage =
@@ -142,12 +145,10 @@ export type WsServerMessage =
       authority?: NetAuthority;
     }
   | {
-      /** Every car the server runs in the room, after its latest step. */
+      /** Every car the server runs in the room, after its latest step (decode with `SimStateDecoder`). */
       type: 'sim:state';
       roomId: string;
-      /** Server world time, seconds. */
-      time: number;
-      cars: SimCarDTO[];
+      state: SimStateWire;
     }
   | {
       type: 'race:state';
