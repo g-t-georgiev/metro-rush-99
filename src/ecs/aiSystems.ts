@@ -4,6 +4,7 @@ import { DifficultyTier } from '../game/missions';
 import { mayStartCrossing } from '../game/crosswalks';
 import { BlockReason, stepHonk } from '../game/honkRules';
 import type { CitySim } from '../game/citySim';
+import type { StaticCollider } from '../engine/physics';
 import { drawbridgeGateClosed } from '../game/drawbridge';
 import {
   distancePastRoadblock,
@@ -12,7 +13,7 @@ import {
   roadblockSlots,
 } from '../game/policeTactics';
 import { isDiveThreat } from '../game/pedestrianRules';
-import { nearestRoadNode, planRoadRoute } from '../game/roadRoute';
+import { lineOfSightClear, nearestRoadNode, planRoadRoute } from '../game/roadRoute';
 import {
   barrierSpeedLimit,
   followSpeedLimit,
@@ -50,6 +51,12 @@ const ROADBLOCK_CALL_IN_MIN_M = 110;
 /** A roadblock is lifted once the player is this far past it, or after ROADBLOCK_MAX_SEC. */
 const ROADBLOCK_CLEAR_PAST_M = 45;
 const ROADBLOCK_MAX_SEC = 30;
+/** How often a chasing cop checks whether a building stands between it and the player. */
+const SIGHT_CHECK_SEC = 0.25;
+/** How often a cop with no line of sight replans its road route to the player. */
+const CHASE_REPLAN_SEC = 1.0;
+/** A cop counts a chase waypoint as reached inside this radius (metres). */
+const CHASE_WAYPOINT_RADIUS = 10;
 
 interface ActiveRoadblock {
   site: RoadblockSite;
@@ -274,6 +281,9 @@ export class PolicePursuitSystem extends System {
   public roadblock: ActiveRoadblock | null = null;
   /** Seconds until the next roadblock may be set up. */
   private roadblockCooldown = 4;
+  private readonly nearby: StaticCollider[] = [];
+  /** Reused for the direct-seek waypoint, so a chase step allocates nothing. */
+  private readonly leadPoint = { x: 0, z: 0 };
 
   public update(world: ECSWorld, ctx: SystemContext): void {
     const cityRes = world.getResource(CityResource);
@@ -317,6 +327,7 @@ export class PolicePursuitSystem extends System {
 
       const distToPlayer = Math.hypot(player.position.x - body.position.x, player.position.z - body.position.z);
       const hitPlayer = hasImpact(impacts, id);
+      const wasChasing = p.chasing;
       p.ramCooldown = Math.max(0, p.ramCooldown - ctx.dt);
 
       if (policeImmune) {
@@ -367,15 +378,14 @@ export class PolicePursuitSystem extends System {
             4.6,
           );
         } else {
-          steer.seek(
-            player.position.x + player.velocity.x * 0.4,
-            player.position.z + player.velocity.z * 0.4,
-            chaseSpeed,
-            3.6,
-          );
+          const leadX = player.position.x + player.velocity.x * 0.4;
+          const leadZ = player.position.z + player.velocity.z * 0.4;
+          const wp = this.chaseWaypoint(city, p, body.position.x, body.position.z, leadX, leadZ, ctx.dt);
+          steer.seek(wp.x, wp.z, chaseSpeed, 3.6);
         }
         if (renderable) renderable.items[0].tint = flashTint(ctx.elapsedTime);
       } else {
+        if (wasChasing) resumePatrol(city.roadGraph, route, body.position.x, body.position.z);
         if (renderable) renderable.items[0].tint = TINT_PLAIN;
         const tgtNode = nodes[route.targetNodeId];
         if (tgtNode) {
@@ -393,6 +403,50 @@ export class PolicePursuitSystem extends System {
     }
 
     this.anyChasing = chasingNow;
+  }
+
+  /**
+   * Where a chasing cop steers: straight at the player while nothing stands
+   * in between, otherwise along the roads. Seeking the player through a
+   * block drove cops nose-first into the buildings in the way.
+   */
+  private chaseWaypoint(
+    city: CitySim,
+    p: PoliceBrainComponent,
+    x: number,
+    z: number,
+    leadX: number,
+    leadZ: number,
+    dt: number,
+  ): { x: number; z: number } {
+    p.sightCheckSec -= dt;
+    if (p.sightCheckSec <= 0) {
+      p.sightCheckSec = SIGHT_CHECK_SEC;
+      const midX = (x + leadX) / 2;
+      const midZ = (z + leadZ) / 2;
+      const reach = Math.hypot(leadX - x, leadZ - z) / 2 + 4;
+      const cols = city.spatialGrid.queryRadius(midX, midZ, reach, this.nearby);
+      const inSight = lineOfSightClear(cols, x, z, leadX, leadZ);
+      if (!inSight && p.playerInSight) p.replanSec = 0;
+      p.playerInSight = inSight;
+    }
+    this.leadPoint.x = leadX;
+    this.leadPoint.z = leadZ;
+    if (p.playerInSight) {
+      p.route.length = 0;
+      return this.leadPoint;
+    }
+    p.replanSec -= dt;
+    if (p.replanSec <= 0 || p.routeIndex >= p.route.length) {
+      p.replanSec = CHASE_REPLAN_SEC;
+      p.route = planRoadRoute(city.roadGraph, x, z, leadX, leadZ);
+      p.routeIndex = 0;
+    }
+    let wp = p.route[p.routeIndex];
+    while (p.routeIndex < p.route.length - 1 && Math.hypot(wp.x - x, wp.z - z) < CHASE_WAYPOINT_RADIUS) {
+      wp = p.route[++p.routeIndex];
+    }
+    return wp ?? this.leadPoint;
   }
 
   /**
@@ -473,12 +527,26 @@ export class PolicePursuitSystem extends System {
       const route = world.getComponent(id, RouteFollowerComponent);
       const body = world.getComponent(id, KinematicBodyComponent)?.body;
       if (!route || !body) continue;
-      const nearest = nearestRoadNode(graph, body.position.x, body.position.z);
-      if (nearest < 0) continue;
-      route.currentNodeId = nearest;
-      route.targetNodeId = graph.nodes[nearest].neighbors[0] ?? nearest;
+      resumePatrol(graph, route, body.position.x, body.position.z);
     }
   }
+}
+
+/**
+ * Points a cop coming off a chase (or a roadblock) at the junction nearest to
+ * where it is now. Its old patrol target could be blocks away, and heading
+ * straight for it drove the car into the buildings in between.
+ */
+function resumePatrol(
+  graph: CitySim['roadGraph'],
+  route: RouteFollowerComponent,
+  x: number,
+  z: number,
+): void {
+  const nearest = nearestRoadNode(graph, x, z);
+  if (nearest < 0) return;
+  route.currentNodeId = nearest;
+  route.targetNodeId = nearest;
 }
 
 /**

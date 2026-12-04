@@ -39,6 +39,43 @@ function angleDiff(from: number, to: number): number {
   return d;
 }
 
+/** Pinned this long (asked to drive, barely moving) before backing out. */
+const WEDGED_AFTER_SEC = 0.8;
+/** How long a pinned body reverses, swinging its nose toward the target. */
+const REVERSE_SEC = 1.1;
+const REVERSE_SPEED = 7;
+
+/**
+ * Counts how long a body has been asked to drive somewhere but is barely
+ * moving: nose against a wall, or caught mid U-turn between the wall the
+ * whisker avoids and the target behind it. Brains that mean to wait (red
+ * lights, queues, roadblocks) ask for no speed, so they never count.
+ * Reads the velocity left by last step's collisions.
+ */
+function watchForWedge(kin: KinematicBodyComponent, steer: SteeringComponent, dt: number): void {
+  const { body } = kin;
+  const speed = Math.hypot(body.velocity.x, body.velocity.z);
+  const toTarget = Math.hypot(steer.targetX - body.position.x, steer.targetZ - body.position.z);
+  const pinned = steer.targetSpeed > 4 && toTarget > 6 && speed < Math.max(1.5, steer.targetSpeed * 0.12);
+  kin.wedgedSec = pinned ? kin.wedgedSec + dt : 0;
+  if (kin.wedgedSec >= WEDGED_AFTER_SEC) {
+    kin.wedgedSec = 0;
+    kin.reverseSec = REVERSE_SEC;
+  }
+}
+
+/** Reverse away from whatever pinned the body, turning so it faces the target when done. */
+function backOut(body: AgentPhysicsBody, steer: SteeringComponent, dt: number): void {
+  const desiredHeading = Math.atan2(-(steer.targetX - body.position.x), -(steer.targetZ - body.position.z));
+  const turn = steer.turnRate * dt;
+  body.headingRad += clamp(angleDiff(body.headingRad, desiredHeading), -turn, turn);
+  const vx = Math.sin(body.headingRad) * REVERSE_SPEED;
+  const vz = Math.cos(body.headingRad) * REVERSE_SPEED;
+  const k = 1 - Math.exp(-8 * dt);
+  body.velocity.x = lerp(body.velocity.x, vx, k);
+  body.velocity.z = lerp(body.velocity.z, vz, k);
+}
+
 /** Turns toward the steering target, eases speed, feels ahead for walls, and integrates. */
 export class AgentLocomotionSystem extends System {
   public readonly name = 'AgentLocomotionSystem';
@@ -69,7 +106,11 @@ export class AgentLocomotionSystem extends System {
       } else if (!steer.hasTarget) {
         body.velocity.x *= Math.pow(0.2, dt);
         body.velocity.z *= Math.pow(0.2, dt);
+      } else if (kin.reverseSec > 0) {
+        kin.reverseSec = Math.max(0, kin.reverseSec - dt);
+        backOut(body, steer, dt);
       } else {
+        watchForWedge(kin, steer, dt);
         this.steerToward(body, steer, city?.spatialGrid, dt);
       }
 
@@ -102,8 +143,13 @@ export class AgentLocomotionSystem extends System {
       vec3.set(this.probeDir, fx, 0, fz);
       const hit = raycastWorld(this.probeOrigin, this.probeDir, 7.5, cols);
       if (hit && hit.distance < 7.2) {
+        // cross is -d(forward·normal)/dheading, so turning against its sign swings the
+        // nose off the wall. (Turning with it steered cars square into walls, where
+        // they stayed pinned.) Head-on, turn toward the side the target is on.
         const cross = fx * hit.normal.z - fz * hit.normal.x;
-        body.headingRad += (cross >= 0 ? 1 : -1) * steer.turnRate * 1.4 * dt;
+        const side = angleDiff(body.headingRad, desiredHeading);
+        const away = cross > 0.05 ? -1 : cross < -0.05 ? 1 : side >= 0 ? 1 : -1;
+        body.headingRad += away * steer.turnRate * 1.4 * dt;
         speedMul = hit.distance < 3.5 ? 0.25 : 0.6;
       }
     }
@@ -178,9 +224,17 @@ export class AgentStaticCollisionSystem extends System {
       const cols = city.spatialGrid.queryRadius(body.position.x, body.position.z, body.radius + 4, this.nearby);
       resolveAgentStaticCollision(body, cols);
 
+      // The city edge stops the body like a wall would: no speed left into it, so
+      // a car pressing on the edge reads as pinned (see watchForWedge).
       const bound = city.halfExtent - body.radius - 2;
-      body.position.x = clamp(body.position.x, -bound, bound);
-      body.position.z = clamp(body.position.z, -bound, bound);
+      if (Math.abs(body.position.x) > bound) {
+        body.position.x = clamp(body.position.x, -bound, bound);
+        if (body.velocity.x * body.position.x > 0) body.velocity.x = 0;
+      }
+      if (Math.abs(body.position.z) > bound) {
+        body.position.z = clamp(body.position.z, -bound, bound);
+        if (body.velocity.z * body.position.z > 0) body.velocity.z = 0;
+      }
     }
   }
 }
