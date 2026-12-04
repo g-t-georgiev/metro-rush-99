@@ -38,6 +38,20 @@ export function StatusLine() {
             </span>
           </>
         )}
+        {network.authority === 'server' && (
+          <>
+            <span aria-hidden="true">·</span>
+            <span
+              className="text-sky-300"
+              title="The server runs the cars; yours is predicted here and corrected when the server disagrees"
+            >
+              Server physics
+              {network.prediction
+                ? ` (${network.prediction.corrections} fixes, ${network.prediction.pending} unacked)`
+                : ''}
+            </span>
+          </>
+        )}
         <span aria-hidden="true">·</span>
         <span>DB: {storage.label}</span>
       </div>

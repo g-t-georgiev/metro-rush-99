@@ -88,6 +88,12 @@ describe('dev:mp options', () => {
     expect(o).toMatchObject({ clients: 3, bots: 4, rtc: true });
   });
 
+  test('--authority picks who runs the cars', () => {
+    expect(parseDevMpArgs([]).authority).toBe('client');
+    expect(parseDevMpArgs(['--authority', 'server']).authority).toBe('server');
+    expect(() => parseDevMpArgs(['--authority', 'peer'])).toThrow(/client or server/);
+  });
+
   test('rejects unknown options and bad numbers', () => {
     expect(() => parseDevMpArgs(['--net', 'dialup'])).toThrow(/Unknown --net/);
     expect(() => parseDevMpArgs(['--clients', 'two'])).toThrow(/whole number/);

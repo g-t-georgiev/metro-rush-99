@@ -189,8 +189,11 @@ export class AgentStaticCollisionSystem extends System {
 export class AgentPlayerCollisionSystem extends System {
   public readonly name = 'AgentPlayerCollisionSystem';
   public override readonly phase = 'collision';
+  /** Off when the server owns the player's car (see `Simulation.agentCollisions`). */
+  public enabled = true;
 
   public update(world: ECSWorld): void {
+    if (!this.enabled) return;
     const players = world.query(PlayerVehicleComponent);
     if (players.length === 0) return;
     const { vehicle: player } = world.requireComponent(players[0], PlayerVehicleComponent);

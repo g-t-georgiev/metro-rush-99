@@ -2,6 +2,7 @@ import { ContentFormat, createRng } from '@metro/content';
 import { raceGridPose, RaceStateDTO, WsClientMessage, WsServerMessage } from '@metro/shared';
 import { quat, vec3 } from '../../src/engine/math';
 import { GAME_CONTENT } from '../../src/game/content/catalog';
+import { PredictedCar } from '../../src/sim/predictedCar';
 import { Simulation } from '../../src/sim/Simulation';
 import { RoadWanderer } from './autopilot';
 
@@ -49,6 +50,8 @@ export class HeadlessBot {
   /** Next checkpoint and lap of the online race, counted as the server does. */
   private raceCp = 0;
   private raceLap = 1;
+  /** The car predicted from its inputs, when the server runs the cars; null when this bot runs its own. */
+  public prediction: PredictedCar | null = null;
 
   constructor(private readonly options: HeadlessBotOptions) {
     const level = GAME_CONTENT.get(ContentFormat.Level, options.levelId);
@@ -71,11 +74,16 @@ export class HeadlessBot {
       const msg = JSON.parse(String(ev.data)) as WsServerMessage;
       if (msg.type === 'room:welcome') {
         this.peerId = msg.peerId;
+        this.setServerAuthority(msg.authority === 'server');
         if (this.options.selectRace) {
           this.send({ type: 'race:select', levelId: this.options.levelId, missionId: this.options.selectRace });
         }
       }
       if (msg.type === 'race:state') this.onRace(msg.race);
+      if (msg.type === 'sim:state') {
+        const own = msg.cars.find((c) => c.peerId === this.peerId);
+        if (own) this.prediction?.onServerState(own);
+      }
     };
     ws.onclose = () => this.stop();
     this.lastTick = performance.now();
@@ -95,6 +103,11 @@ export class HeadlessBot {
     const steps = Math.min(30, Math.round((now - this.lastTick) / 1000 / DT));
     this.lastTick += (steps * DT) * 1000;
     for (let i = 0; i < steps; i++) this.drive(DT);
+    if (this.prediction) {
+      const batch = this.prediction.takeBatch();
+      if (batch && this.peerId) this.send({ type: 'input:frames', roomId: this.options.roomId, batch });
+      return;
+    }
     this.sendAccum += steps * DT;
     if (this.sendAccum >= 1 / SEND_HZ) {
       this.sendAccum = 0;
@@ -150,7 +163,24 @@ export class HeadlessBot {
     } else {
       this.sim.setPlayerInput(inputs);
     }
-    this.sim.step(dt);
+    if (this.prediction) this.prediction.step(dt);
+    else this.sim.step(dt);
+  }
+
+  /** Sends inputs and predicts the car (server-run cars), or runs it and sends its state. */
+  public setServerAuthority(on: boolean): void {
+    if (on && !this.prediction) {
+      this.prediction = new PredictedCar(this.sim, () => ({
+        levelId: this.options.levelId,
+        vehicleId: this.sim.vehicle.config.archetypeId,
+        grip: this.sim.vehicle.weatherGripMultiplier,
+        damageScale: this.sim.vehicle.difficultyDamageScale,
+        circuit: this.sim.city.circuitActive,
+      }));
+    } else if (!on && this.prediction) {
+      this.prediction.dispose();
+      this.prediction = null;
+    }
   }
 
   /**

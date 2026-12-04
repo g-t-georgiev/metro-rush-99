@@ -37,13 +37,20 @@ async function main(): Promise<void> {
     return;
   }
 
-  const { server, hub } = await startAppServer(opts.port, { realtime: { netConditions: opts.net } });
+  const { server, hub } = await startAppServer(opts.port, {
+    realtime: { netConditions: opts.net, authority: opts.authority },
+  });
   const { latencyMs, jitterMs, loss } = opts.net;
   console.log(`\nMetro Rush 99 dev:mp on http://localhost:${opts.port}  room "${opts.roomId}"`);
   console.log(
     isConditioned(opts.net)
       ? `Simulated network: +${latencyMs} ms round trip, ±${Math.round(jitterMs / 2)} ms jitter, ${Math.round(loss * 100)}% loss of car states each way`
       : 'Network: no simulated latency or loss (try --net wifi, --net mobile or --net bad)',
+  );
+  console.log(
+    opts.authority === 'server'
+      ? 'Physics: the server runs every car; clients send inputs, predict and correct'
+      : 'Physics: each client runs its own car; the server relays car states',
   );
   console.log(`WebRTC between browsers: ${opts.rtc ? 'on (bypasses the simulated network)' : 'off'}\n`);
 
