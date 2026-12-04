@@ -1,4 +1,4 @@
-import type { NetConditions } from '@metro/shared';
+import type { NetAuthority, NetConditions } from '@metro/shared';
 import { clampConditions, NET_PROFILES, NO_CONDITIONS } from '../../apps/server/src/linkConditioner';
 
 export interface DevMpOptions {
@@ -12,6 +12,8 @@ export interface DevMpOptions {
   /** A mission the first bot picks as the room's race, so bots race on their own. */
   race: string | null;
   net: NetConditions;
+  /** Who runs the cars' physics: each client its own, or the server (inputs up, states down, client prediction). */
+  authority: NetAuthority;
   /** Direct WebRTC between browsers. Off by default, so every car state goes through the server and its simulated network. */
   rtc: boolean;
   /** Open the client URLs in the system browser. */
@@ -36,6 +38,9 @@ multiplayer can be tried on one machine.
                    and ready up (e.g. --race checkpoint-midtown-loop); they also ready
                    up for any race a player picks on their level
   --port N         server port (default 3000)
+  --authority WHO  who runs the cars' physics: client (default; each client its
+                   own, the server relays) or server (clients send inputs and
+                   predict; the server runs every car and corrects them)
   --rtc            keep direct WebRTC links (they bypass the simulated network)
   --no-open        print the client URLs instead of opening them
   --help           this text
@@ -53,6 +58,7 @@ export function parseDevMpArgs(argv: readonly string[]): DevMpOptions {
     levelId: 'midtown',
     race: null,
     net: NO_CONDITIONS,
+    authority: 'client',
     rtc: false,
     open: true,
     help: false,
@@ -89,6 +95,12 @@ export function parseDevMpArgs(argv: readonly string[]): DevMpOptions {
       case '--latency': custom.latencyMs = int(0, 5000); break;
       case '--jitter': custom.jitterMs = int(0, 5000); break;
       case '--loss': custom.loss = int(0, 95) / 100; break;
+      case '--authority': {
+        const who = value();
+        if (who !== 'client' && who !== 'server') throw new Error(`--authority must be client or server, got "${who}"`);
+        opts.authority = who;
+        break;
+      }
       case '--rtc': opts.rtc = true; break;
       case '--no-open': opts.open = false; break;
       case '--help': case '-h': opts.help = true; break;

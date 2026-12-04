@@ -24,8 +24,8 @@ import { CitySim, createCitySim } from '../game/citySim';
 import { resolvePopulation, ResolvedPopulation } from '../game/content/population';
 import { DifficultyTier, MissionDefinition, MissionManager, missionsFromLevel } from '../game/missions';
 import { EntityFactory, EntityFactoryAssets } from '../game/prefabs';
-import { riverRespawn, SINK_DEPTH_M, SINK_SECONDS } from '../game/river';
 import { getVehicleArchetype, VehicleArchetypeId } from '../game/vehicles';
+import { CarPose, PlayerCar } from './playerCar';
 
 export interface SimulationOptions {
   level: Level;
@@ -72,12 +72,11 @@ export class Simulation {
   public elapsedTime = 0;
   public topSpeedKmh = 0;
 
-  /** Seconds left of sinking after going into the river; 0 when on land. */
-  private sinkTimer = 0;
-  /** Where the car is held still (on a race grid before GO); null when it drives. */
-  private heldAt: { x: number; y: number; z: number; yawRad: number } | null = null;
-  private readonly sinkAt = vec3.create();
+  /** The player's car with its grid hold and river rules (shared with the server's sim). */
+  public readonly car: PlayerCar;
   private readonly input: VehicleInputComponent;
+  private readonly agentPlayerCollisions = new AgentPlayerCollisionSystem();
+  private readonly vehiclePhysics = new VehiclePhysicsSystem();
 
   constructor(options: SimulationOptions) {
     const { level, catalog } = options;
@@ -88,6 +87,7 @@ export class Simulation {
 
     this.vehicle = new RaycastVehicle(first.spawn.x, first.spawn.y, first.spawn.z, first.spawn.yawRad);
     this.vehicle.applyArchetype(getVehicleArchetype(options.vehicleId));
+    this.car = new PlayerCar(this.vehicle, this.city);
 
     this.ecs
       .setResource(CityResource, new CityResource(this.city))
@@ -113,7 +113,7 @@ export class Simulation {
     this.rivals = new RivalRaceSystem();
     this.pedestrians = new PedestrianAISystem();
     this.ecs
-      .addFixedSystem(new VehiclePhysicsSystem())
+      .addFixedSystem(this.vehiclePhysics)
       .addFixedSystem(new PropSimulationSystem())
       .addFixedSystem(this.traffic)
       .addFixedSystem(this.police)
@@ -122,7 +122,7 @@ export class Simulation {
       .addFixedSystem(new AgentLocomotionSystem())
       .addFixedSystem(new AgentTrafficCollisionSystem())
       .addFixedSystem(new AgentStaticCollisionSystem())
-      .addFixedSystem(new AgentPlayerCollisionSystem())
+      .addFixedSystem(this.agentPlayerCollisions)
       .addFixedSystem(new MissionSystem());
   }
 
@@ -136,24 +136,42 @@ export class Simulation {
   }
 
   public get sinking(): boolean {
-    return this.sinkTimer > 0;
+    return this.car.sinking;
   }
 
   /** True while the car is held on a start grid. */
   public get held(): boolean {
-    return this.heldAt !== null;
+    return this.car.held !== null;
   }
 
   /**
    * Puts the car on `pose` and keeps it there, whatever the inputs, until
    * called with null: a race grid before GO.
    */
-  public holdAt(pose: { x: number; y: number; z: number; yawRad: number } | null): void {
-    this.heldAt = pose ? { ...pose } : null;
-    if (pose) {
-      this.sinkTimer = 0;
-      this.vehicle.reset(pose.x, pose.y, pose.z, pose.yawRad);
-    }
+  public holdAt(pose: CarPose | null): void {
+    this.car.holdAt(pose);
+  }
+
+  /**
+   * Whether AI traffic, police and pedestrians push the player's car about.
+   * Off when the server owns the car's physics: it has no traffic, so a bump
+   * here would only be undone by its next correction.
+   */
+  public get agentCollisions(): boolean {
+    return this.agentPlayerCollisions.enabled;
+  }
+
+  public set agentCollisions(on: boolean) {
+    this.agentPlayerCollisions.enabled = on;
+  }
+
+  /**
+   * Called at the start of each physics step, once the inputs systems have set
+   * the step's controls and any reset has happened (`PredictedCar` records the
+   * step here). Null when nothing listens.
+   */
+  public set onBeforePhysics(fn: (() => void) | null) {
+    this.vehiclePhysics.beforeStep = fn;
   }
 
   public get anyPoliceChasing(): boolean {
@@ -164,59 +182,16 @@ export class Simulation {
   public step(dt: number): SimulationStepEvents {
     this.elapsedTime += dt;
     this.ecs.stepFixed(dt, this.elapsedTime);
-    const events: SimulationStepEvents = { splashed: false, backOnBank: false };
-    if (this.heldAt) {
-      const p = this.heldAt;
-      this.vehicle.reset(p.x, p.y, p.z, p.yawRad);
-      return events;
-    }
-
-    // In the river (fell short of a drawbridge jump): sink dead in the water, then back to the bank road.
-    if (this.sinkTimer > 0) {
-      events.backOnBank = this.holdSinking(dt);
-    } else if (this.vehicle.currentSurface === 'water' && this.vehicle.groundedCount > 0) {
-      vec3.copy(this.sinkAt, this.vehicle.position);
-      this.sinkTimer = SINK_SECONDS;
-      this.holdSinking(0);
-      events.splashed = true;
-    }
+    const events: SimulationStepEvents = this.car.afterPhysics(dt);
+    if (this.car.held) return events;
 
     const speedKmh = Math.round(Math.abs(this.vehicle.forwardSpeedMs) * 3.6);
     if (speedKmh > this.topSpeedKmh) this.topSpeedKmh = speedKmh;
     return events;
   }
 
-  /** Dead in the water: no speed, slowly going under. True once the car is back on the bank. */
-  private holdSinking(dt: number): boolean {
-    const v = this.vehicle;
-    this.sinkTimer = Math.max(0, this.sinkTimer - dt);
-    const progress = 1 - this.sinkTimer / SINK_SECONDS;
-    vec3.set(v.position, this.sinkAt.x, this.sinkAt.y - progress * SINK_DEPTH_M, this.sinkAt.z);
-    vec3.set(v.velocity, 0, 0, 0);
-    vec3.set(v.angularVelocity, 0, 0, 0);
-    v.forwardSpeedMs = 0;
-    if (this.sinkTimer > 0) return false;
-    this.backToBank();
-    return true;
-  }
-
-  /** Put the car back on the nearest bank road. Damage stays: the river is no repair shop. */
-  private backToBank(): void {
-    const v = this.vehicle;
-    const river = this.city.river;
-    if (!river) return; // only a level with a river has water to sink in
-    const pose = riverRespawn(river, this.sinkAt.x, this.sinkAt.z);
-    const health = v.health;
-    const deform: typeof v.deformLevels = [...v.deformLevels];
-    v.reset(pose.x, 0.85, pose.z, pose.yawRad);
-    v.health = health;
-    v.deformLevels = deform;
-  }
-
   public resetVehicle(): void {
-    const m = this.missions.getCurrentMission();
-    this.sinkTimer = 0;
-    this.vehicle.reset(m.spawn.x, m.spawn.y, m.spawn.z, m.spawn.yawRad);
+    this.car.teleport(this.missions.getCurrentMission().spawn);
   }
 
   public startMission(id: string): MissionDefinition {
@@ -235,8 +210,7 @@ export class Simulation {
     // Rampage needs a fresh set of props: already-smashed props never count twice.
     if (m.kind === 'rampage') this.resetArenaProps();
     this.city.setCircuitMode(m.kind === 'circuit');
-    this.sinkTimer = 0;
-    this.vehicle.reset(m.spawn.x, m.spawn.y, m.spawn.z, m.spawn.yawRad);
+    this.car.teleport(m.spawn);
     this.resetRivalsForMission();
     return m;
   }

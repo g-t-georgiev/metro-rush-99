@@ -1,8 +1,11 @@
 import {
+  InputBatchDTO,
+  NetAuthority,
   NetConditions,
   PeerVehicleSnapshot,
   RaceStateDTO,
   RoomPeerInfo,
+  SimCarDTO,
   TransportKind,
   WebRTCDataPacket,
   WsClientMessage,
@@ -35,6 +38,10 @@ export interface NetworkStatusSnapshot {
   race: RaceStateDTO | null;
   /** `performance.now()` when `race` arrived, to count its timers down locally. */
   raceReceivedAt: number;
+  /** Who runs the cars' physics in this room. */
+  authority: NetAuthority;
+  /** How the prediction of the player's car is doing, when the server runs the cars. */
+  prediction: { corrections: number; lastError: number; pending: number } | null;
 }
 
 export interface RealtimeClientOptions {
@@ -70,6 +77,7 @@ export class RealtimeClient {
   private netConditions: NetConditions | null = null;
   private race: RaceStateDTO | null = null;
   private raceReceivedAt = 0;
+  private authority: NetAuthority = 'client';
   private readonly enabled: boolean;
   private readonly rtcEnabled: boolean;
 
@@ -79,6 +87,12 @@ export class RealtimeClient {
   public onPeerSnapshot: ((snapshot: PeerVehicleSnapshot) => void) | null = null;
   public onPeerJoined: ((peer: RoomPeerInfo) => void) | null = null;
   public onPeerLeft: ((peerId: string) => void) | null = null;
+  /** Shown in the status (`PredictedCar.stats`); set by whoever predicts the player's car. */
+  public predictionStats: { corrections: number; lastError: number; pending: number } | null = null;
+  /** The server's state of this client's own car, when the server runs the cars. */
+  public onOwnCarState: ((car: SimCarDTO) => void) | null = null;
+  /** The room switched to or from server-run cars (on joining). */
+  public onAuthorityChanged: ((authority: NetAuthority) => void) | null = null;
 
   private readonly rtcConfig: RTCConfiguration = {
     iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
@@ -121,6 +135,14 @@ export class RealtimeClient {
       netConditions: this.netConditions,
       race: this.race,
       raceReceivedAt: this.raceReceivedAt,
+      authority: this.authority,
+      prediction: this.predictionStats
+        ? {
+            corrections: this.predictionStats.corrections,
+            lastError: this.predictionStats.lastError,
+            pending: this.predictionStats.pending,
+          }
+        : null,
     };
   }
 
@@ -215,6 +237,7 @@ export class RealtimeClient {
       this.wsState = 'disconnected';
       this.localPeerId = null;
       this.race = null;
+      this.setAuthority('client');
       this.clearPeers();
       if (this.pingTimer !== null) {
         window.clearInterval(this.pingTimer);
@@ -245,6 +268,7 @@ export class RealtimeClient {
         this.localPeerId = msg.peerId;
         this.roomId = msg.roomId;
         this.netConditions = msg.netConditions ?? null;
+        this.setAuthority(msg.authority ?? 'client');
         this.race = null;
         this.clearPeers();
 
@@ -287,6 +311,37 @@ export class RealtimeClient {
         return;
       }
 
+      case 'sim:state': {
+        for (const car of msg.cars) {
+          if (car.peerId === this.localPeerId) {
+            this.onOwnCarState?.(car);
+            continue;
+          }
+          const peer = this.peers.get(car.peerId);
+          if (!peer) continue;
+          const [x, y, z] = car.s.position;
+          const [qx, qy, qz, qw] = car.s.rotation;
+          const [vx, vy, vz] = car.s.velocity;
+          const snap: PeerVehicleSnapshot = {
+            peerId: car.peerId,
+            name: peer.info.name,
+            color: peer.info.color,
+            position: { x, y, z },
+            rotation: { x: qx, y: qy, z: qz, w: qw },
+            velocity: { x: vx, y: vy, z: vz },
+            speedKmh: car.kmh,
+            isDrifting: car.drift,
+            propsSmashed: 0,
+            seq: car.ack,
+            timestamp: Date.now(),
+            transport: 'websocket',
+          };
+          peer.lastSnapshot = snap;
+          this.onPeerSnapshot?.(snap);
+        }
+        return;
+      }
+
       case 'race:state': {
         this.race = msg.race;
         this.raceReceivedAt = performance.now();
@@ -325,7 +380,8 @@ export class RealtimeClient {
     this.onPeerJoined?.(info);
 
     // Deterministic tie-breaker: larger peerId initiates WebRTC offer
-    if (this.localPeerId && this.localPeerId > info.peerId) {
+    // With the server running the cars there is nothing for peers to send each other.
+    if (this.authority !== 'server' && this.localPeerId && this.localPeerId > info.peerId) {
       void this.initiatePeerConnection(managed);
     }
   }
@@ -458,7 +514,8 @@ export class RealtimeClient {
   }
 
   public broadcastTelemetry(snapshot: Omit<PeerVehicleSnapshot, 'peerId' | 'transport'>): void {
-    if (!this.localPeerId) return;
+    // The server runs the cars and sends everyone their states.
+    if (!this.localPeerId || this.authority === 'server') return;
 
     let needWsFallback = false;
     const rtcPacket: WebRTCDataPacket = {
@@ -490,6 +547,18 @@ export class RealtimeClient {
         snapshot,
       });
     }
+  }
+
+  /** The player's newest inputs, when the server runs the cars. */
+  public sendInputs(batch: InputBatchDTO): void {
+    if (!this.localPeerId || this.authority !== 'server') return;
+    this.sendWs({ type: 'input:frames', roomId: this.roomId, batch });
+  }
+
+  private setAuthority(authority: NetAuthority): void {
+    if (authority === this.authority) return;
+    this.authority = authority;
+    this.onAuthorityChanged?.(authority);
   }
 
   /** Ask the server to run this mission as the room's next race. */

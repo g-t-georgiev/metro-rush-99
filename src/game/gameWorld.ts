@@ -38,6 +38,7 @@ import type { GameEvents } from './events/gameEvents';
 import { RealtimeClient } from '../network/RealtimeClient';
 import { DEFAULT_ROOM_ID, NetSessionParams, readNetSessionParams } from '../network/sessionParams';
 import { OnlineRaceSync } from './onlineRace';
+import { PredictedCar } from '../sim/predictedCar';
 import { Simulation } from '../sim/Simulation';
 import { ProgressionService } from './services/ProgressionService';
 import { SettingsService, WorldSettings } from './services/SettingsService';
@@ -124,6 +125,9 @@ export class GameWorld {
   /** Follows the room's server-run race (grid, GO, back to the lobby). */
   public readonly onlineRace: OnlineRaceSync;
   private unsubscribeRace: (() => void) | null = null;
+  /** The player's car predicted from its inputs, when the room's server runs the cars. */
+  private prediction: PredictedCar | null = null;
+  private stepsSinceInputSend = 0;
 
   /** HUD telemetry is published at this rate, independent of the frame rate. */
   private static readonly TELEMETRY_HZ = 15;
@@ -198,6 +202,8 @@ export class GameWorld {
 
     this.netParams = readNetSessionParams(window.location.search);
     this.realtime = new RealtimeClient({ enabled: BACKEND_ENABLED, rtc: this.netParams.rtc });
+    this.realtime.onAuthorityChanged = (authority) => this.setServerAuthority(authority === 'server');
+    this.realtime.onOwnCarState = (car) => this.prediction?.onServerState(car);
     this.storage = new StorageController().registerAdapter(new IndexedDBAdapter('metro_rush_99_db', 2));
     if (BACKEND_ENABLED) {
       this.storage.registerAdapter(new HttpRemoteStorageAdapter('/api/storage'));
@@ -384,6 +390,25 @@ export class GameWorld {
   /** Proposes a mission of this level as the room's next online race. */
   public selectRace(missionId: string): void {
     this.realtime.selectRace(this.citySelection.levelId, missionId);
+  }
+
+  /** Hands the car's physics to the server (predicting it here meanwhile), or takes them back. */
+  private setServerAuthority(on: boolean): void {
+    if (on && !this.prediction) {
+      this.prediction = new PredictedCar(this.sim, () => ({
+        levelId: this.citySelection.levelId,
+        vehicleId: this.vehicle.config.archetypeId,
+        grip: this.vehicle.weatherGripMultiplier,
+        damageScale: this.vehicle.difficultyDamageScale,
+        circuit: this.sim.city.circuitActive,
+      }));
+      this.realtime.predictionStats = this.prediction.stats;
+      this.snapCamera();
+    } else if (!on && this.prediction) {
+      this.prediction.dispose();
+      this.prediction = null;
+      this.realtime.predictionStats = null;
+    }
   }
 
   public get activeVehicleId(): VehicleArchetypeId {
@@ -703,7 +728,13 @@ export class GameWorld {
   private readonly fixedUpdate = (dt: number): void => {
     this.impactSoundCooldown = Math.max(0, this.impactSoundCooldown - dt);
 
-    const stepEvents = this.sim.step(dt);
+    const stepEvents = this.prediction ? this.prediction.step(dt) : this.sim.step(dt);
+    // Inputs go to the server 30 times a second, each batch repeating the last few.
+    if (this.prediction && ++this.stepsSinceInputSend >= 2) {
+      this.stepsSinceInputSend = 0;
+      const batch = this.prediction.takeBatch();
+      if (batch) this.realtime.sendInputs(batch);
+    }
     this.playHorns();
     if (stepEvents.splashed) this.splash();
     if (stepEvents.backOnBank) this.snapCamera();

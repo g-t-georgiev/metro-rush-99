@@ -4,24 +4,32 @@ import type { Server as HttpServer } from 'node:http';
 import {
   isFiniteNumber,
   isValidColorTuple,
+  NetAuthority,
   NetConditions,
+  parseInputBatch,
   PeerVehicleSnapshot,
   RaceRecordDTO,
   RoomPeerInfo,
   sanitizeCallsign,
   sanitizeRoomId,
+  SIM_HZ,
+  SIM_STATE_HZ,
   WsClientMessage,
   WsServerMessage,
 } from '@metro/shared';
 import { WebSocket, WebSocketServer } from 'ws';
+import { AuthorityLevelLookup, AuthorityRoom, contentAuthorityLevel } from './authority/AuthorityRoom';
 import { isConditioned, LinkConditioner, LinkConditionerDeps, NO_CONDITIONS } from './linkConditioner';
 import { RaceRoom } from './race/RaceRoom';
 import { contentRaceTrack, RaceTrackLookup } from './race/raceTrack';
 
 /** Car states are sent many times a second and the next one replaces a lost one: they may be dropped. */
 function isUnreliable(type: string): boolean {
-  return type === 'ws:state';
+  return type === 'ws:state' || type === 'input:frames' || type === 'sim:state';
 }
+
+/** Fixed steps one tick of the server's timer may run at most, after a stall (a quarter second). */
+const MAX_STEPS_PER_TICK = 15;
 
 interface ClientSession {
   peerId: string;
@@ -48,6 +56,16 @@ export interface RealtimeHubOptions {
   now?: () => number;
   /** How often running races are moved on by the clock (countdown, cut-offs). */
   raceTickMs?: number;
+  /**
+   * 'server' runs every car's physics here from the players' inputs and sends
+   * the results back (`netsim.ts`); 'client' (the default) relays the states
+   * each client sends.
+   */
+  authority?: NetAuthority;
+  /** Levels the server runs cars on, when it does; the game's bundled levels by default. */
+  authorityLevels?: AuthorityLevelLookup;
+  /** For tests: no timer; call `stepAuthority` instead. */
+  manualAuthorityClock?: boolean;
 }
 
 interface RoomState {
@@ -56,6 +74,8 @@ interface RoomState {
   race: RaceRoom;
   /** The race changed since it was last sent to the room. */
   raceDirty: boolean;
+  /** The room's cars, when the server runs them. */
+  sim: AuthorityRoom | null;
 }
 
 function isValidVec3(v: unknown): v is { x: number; y: number; z: number } {
@@ -79,6 +99,11 @@ export class RealtimeHub {
   private readonly options: RealtimeHubOptions;
   private readonly now: () => number;
   private readonly raceTimer: ReturnType<typeof setInterval>;
+  public readonly authority: NetAuthority;
+  private readonly simTimer: ReturnType<typeof setInterval> | null = null;
+  /** Real time the authority clock has caught up to, in ms (`performance.now`). */
+  private simClock = 0;
+  private simTicks = 0;
 
   constructor(httpServer: HttpServer, options: RealtimeHubOptions = {}) {
     this.netConditions = options.netConditions ?? NO_CONDITIONS;
@@ -87,6 +112,12 @@ export class RealtimeHub {
     this.now = options.now ?? Date.now;
     this.raceTimer = setInterval(() => this.tickRaces(), options.raceTickMs ?? 200);
     this.raceTimer.unref?.();
+    this.authority = options.authority ?? 'client';
+    if (this.authority === 'server' && !options.manualAuthorityClock) {
+      this.simClock = performance.now();
+      this.simTimer = setInterval(() => this.runAuthorityClock(), 1000 / SIM_HZ / 2);
+      this.simTimer.unref?.();
+    }
     this.wss = new WebSocketServer({
       server: httpServer,
       path: '/ws',
@@ -211,6 +242,7 @@ export class RealtimeHub {
           snapshots: existingSnapshots,
           serverTime: Date.now(),
           ...(isConditioned(this.netConditions) ? { netConditions: this.netConditions } : {}),
+          ...(this.authority === 'server' ? { authority: 'server' as const } : {}),
         });
 
         this.broadcastRoom(
@@ -230,8 +262,18 @@ export class RealtimeHub {
         return;
       }
 
+      case 'input:frames': {
+        if (!session.roomId || !session.info) return;
+        const room = this.rooms.get(session.roomId);
+        const batch = parseInputBatch(msg.batch);
+        if (room?.sim && batch) room.sim.receive(session.peerId, batch);
+        return;
+      }
+
       case 'ws:state': {
         if (!session.roomId || !session.info) return;
+        // The server runs the cars: a client's own idea of where its car is counts for nothing.
+        if (this.authority === 'server') return;
         const room = this.rooms.get(session.roomId);
         if (!room) return;
         const s = msg.snapshot;
@@ -338,6 +380,7 @@ export class RealtimeHub {
     if (!room) return;
     room.peers.delete(session.peerId);
     room.race.leave(session.peerId, this.now());
+    room.sim?.remove(session.peerId);
     if (room.peers.size === 0) {
       this.rooms.delete(roomId);
     } else {
@@ -373,6 +416,7 @@ export class RealtimeHub {
       roomId,
       peers: new Map(),
       raceDirty: false,
+      sim: this.authority === 'server' ? new AuthorityRoom(this.options.authorityLevels ?? contentAuthorityLevel) : null,
       race: new RaceRoom(roomId, this.options.raceTracks ?? contentRaceTrack, {
         onChange: () => {
           room.raceDirty = true;
@@ -399,8 +443,43 @@ export class RealtimeHub {
     }
   }
 
+  /** Catches the authority clock up with real time, a fixed step at a time. */
+  private runAuthorityClock(): void {
+    const now = performance.now();
+    let steps = Math.floor((now - this.simClock) * SIM_HZ / 1000);
+    if (steps <= 0) return;
+    if (steps > MAX_STEPS_PER_TICK) {
+      // Stalled (a debugger, a sleeping laptop): drop the time rather than race through it.
+      this.simClock = now - (1000 / SIM_HZ) * MAX_STEPS_PER_TICK;
+      steps = MAX_STEPS_PER_TICK;
+    }
+    this.simClock += (steps * 1000) / SIM_HZ;
+    for (let i = 0; i < steps; i++) this.stepAuthority();
+  }
+
+  /**
+   * One fixed step of every room's cars; every third step, their states go
+   * to the room and their positions to the race referee.
+   */
+  public stepAuthority(): void {
+    this.simTicks++;
+    const send = this.simTicks % Math.round(SIM_HZ / SIM_STATE_HZ) === 0;
+    const now = this.now();
+    for (const room of this.rooms.values()) {
+      if (!room.sim) continue;
+      room.sim.tick();
+      if (!send || room.sim.carCount === 0) continue;
+      const cars = room.sim.states();
+      if (cars.length === 0) continue;
+      this.broadcastRoom(room, { type: 'sim:state', roomId: room.roomId, time: room.sim.worldTime, cars });
+      for (const car of cars) room.race.carState(car.peerId, car.s.position[0], car.s.position[2], now);
+    }
+    if (send) this.flushRaces();
+  }
+
   public dispose(): void {
     clearInterval(this.raceTimer);
+    if (this.simTimer) clearInterval(this.simTimer);
     this.wss.close();
   }
 }

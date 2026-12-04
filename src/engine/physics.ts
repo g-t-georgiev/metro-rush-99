@@ -516,6 +516,23 @@ export interface VehicleStateSnapshot {
   difficultyDamageScale: number;
 }
 
+/** The car's full dynamic state (see `RaycastVehicle.saveDynamics`), as plain numbers for the wire. */
+export interface VehicleDynamics {
+  position: [number, number, number];
+  rotation: [number, number, number, number];
+  velocity: [number, number, number];
+  angularVelocity: [number, number, number];
+  steer: number;
+  suspension: [number, number, number, number];
+  health: number;
+  disabledTimer: number;
+  deformLevels: [number, number, number, number];
+  transmissionMode: TransmissionMode;
+  manualGear: number;
+  reverseArmed: boolean;
+  stoppedSec: number;
+}
+
 export class RaycastVehicle {
   public config: VehicleConfig;
 
@@ -640,6 +657,58 @@ export class RaycastVehicle {
     this.manualGear = s.manualGear;
     this.weatherGripMultiplier = s.weatherGripMultiplier;
     this.difficultyDamageScale = s.difficultyDamageScale;
+  }
+
+  /**
+   * Everything a step reads from the car besides its inputs and the world, so
+   * that loading it and replaying the same inputs gives the same result: the
+   * server's correction and the client's replay of unacknowledged inputs.
+   */
+  public saveDynamics(): VehicleDynamics {
+    const v3 = (v: Vec3): [number, number, number] => [v.x, v.y, v.z];
+    return {
+      position: v3(this.position),
+      rotation: [this.rotation.x, this.rotation.y, this.rotation.z, this.rotation.w],
+      velocity: v3(this.velocity),
+      angularVelocity: v3(this.angularVelocity),
+      steer: this.steerInputSmoothed,
+      suspension: [
+        this.wheels[0].suspensionCompression,
+        this.wheels[1].suspensionCompression,
+        this.wheels[2].suspensionCompression,
+        this.wheels[3].suspensionCompression,
+      ],
+      health: this.health,
+      disabledTimer: this.disabledTimer,
+      deformLevels: [...this.deformLevels],
+      transmissionMode: this.transmissionMode,
+      manualGear: this.manualGear,
+      reverseArmed: this.reverseArmed,
+      stoppedSec: this.stoppedSec,
+    };
+  }
+
+  public loadDynamics(d: VehicleDynamics): void {
+    vec3.set(this.position, d.position[0], d.position[1], d.position[2]);
+    vec3.copy(this.prevPosition, this.position);
+    this.rotation.x = d.rotation[0];
+    this.rotation.y = d.rotation[1];
+    this.rotation.z = d.rotation[2];
+    this.rotation.w = d.rotation[3];
+    quat.copy(this.prevRotation, this.rotation);
+    vec3.set(this.velocity, d.velocity[0], d.velocity[1], d.velocity[2]);
+    vec3.set(this.angularVelocity, d.angularVelocity[0], d.angularVelocity[1], d.angularVelocity[2]);
+    quat.getForward(this.tmpForward, this.rotation);
+    this.forwardSpeedMs = vec3.dot(this.velocity, this.tmpForward);
+    this.steerInputSmoothed = d.steer;
+    for (let i = 0; i < 4; i++) this.wheels[i].suspensionCompression = d.suspension[i];
+    this.health = d.health;
+    this.disabledTimer = d.disabledTimer;
+    this.deformLevels = [...d.deformLevels];
+    this.transmissionMode = d.transmissionMode;
+    this.manualGear = d.manualGear;
+    this.reverseArmed = d.reverseArmed;
+    this.stoppedSec = d.stoppedSec;
   }
 
   public shiftUp(): void {

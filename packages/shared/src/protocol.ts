@@ -1,3 +1,4 @@
+import type { InputBatchDTO, NetAuthority, SimCarDTO } from './netsim';
 import type { RaceStateDTO } from './race';
 
 export type TransportKind = 'webrtc' | 'websocket';
@@ -119,6 +120,12 @@ export type WsClientMessage =
       type: 'race:ready';
       ready: boolean;
       levelId: string;
+    }
+  | {
+      /** The player's newest inputs, when the server runs the cars (see `netsim.ts`). */
+      type: 'input:frames';
+      roomId: string;
+      batch: InputBatchDTO;
     };
 
 export type WsServerMessage =
@@ -131,6 +138,16 @@ export type WsServerMessage =
       serverTime: number;
       /** Present when the server simulates a poor network. */
       netConditions?: NetConditions;
+      /** 'server' when the server runs every car: send `input:frames`, not `ws:state`. Absent means 'client'. */
+      authority?: NetAuthority;
+    }
+  | {
+      /** Every car the server runs in the room, after its latest step. */
+      type: 'sim:state';
+      roomId: string;
+      /** Server world time, seconds. */
+      time: number;
+      cars: SimCarDTO[];
     }
   | {
       type: 'race:state';

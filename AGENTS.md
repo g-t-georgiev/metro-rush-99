@@ -129,6 +129,22 @@ skill:
   car on its grid slot (`Simulation.holdAt`) until GO and turns the AI
   rivals off; `src/ui/hud/RacePanel.tsx` is the lobby, countdown,
   standings and results.
+  Server-authoritative cars are opt-in (`RealtimeHubOptions.authority =
+  'server'`, `dev:mp --authority server`; protocol in
+  `packages/shared/src/netsim.ts`). Clients send `input:frames` (seq-numbered
+  steps, each batch repeating the newest 8, plus unacknowledged teleports
+  and the grid hold pose); `apps/server/src/authority/AuthorityRoom.ts` runs
+  one `PlayerCar` per player on its own `CitySim` at 60 Hz, repeats a
+  missing input for up to 6 steps then waits, runs two steps a tick to
+  catch up a backlog, only places cars on mission spawns or grid slots, and
+  sends `sim:state` (full car state, ack, world time) 20 times a second; the
+  race referee then reads the server's positions and ignores `ws:state`.
+  On the client `src/sim/predictedCar.ts` drives each step at once, keeps it
+  with its inputs, and when the server's state for an acknowledged step is
+  off by more than 2 cm snaps to it and replays the later steps with
+  `PlayerCar.step` (`RaycastVehicle.saveDynamics`/`loadDynamics` hold
+  everything a step reads). AI traffic does not push the player's car in
+  this mode (`Simulation.agentCollisions`), and props stay per client.
 - `scripts/devMultiplayer.ts` — `bun run dev:mp`: the server plus N browser
   clients in one room (`--clients`, each opened as
   `/?room=&name=&color=&rtc=0`, read by `src/network/sessionParams.ts`),

@@ -12,11 +12,17 @@ import { CityResource, MissionResource } from './resources';
 
 export class VehiclePhysicsSystem extends System {
   public readonly name = 'VehiclePhysicsSystem';
+  /**
+   * Runs at the start of every physics step, after the input systems have
+   * set this step's controls: the client's prediction records them here.
+   */
+  public beforeStep: (() => void) | null = null;
 
   public update(world: ECSWorld, ctx: SystemContext): void {
     const cityRes = world.getResource(CityResource);
     if (!cityRes) return;
     const { city } = cityRes;
+    this.beforeStep?.();
 
     city.updateDynamicWorld(ctx.elapsedTime);
 
