@@ -85,6 +85,7 @@ export const INITIAL_NETWORK: NetworkStatusSnapshot = {
   raceReceivedAt: 0,
   authority: 'client',
   prediction: null,
+  refused: null,
 };
 
 export const INITIAL_STORAGE: StorageHealthMetrics = {

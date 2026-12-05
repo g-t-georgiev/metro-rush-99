@@ -4,6 +4,7 @@ import type { Server as HttpServer } from 'node:http';
 import {
   isFiniteNumber,
   isValidColorTuple,
+  MAX_GRID_SLOTS,
   NetAuthority,
   NetConditions,
   parseInputBatch,
@@ -32,6 +33,40 @@ function isUnreliable(type: string): boolean {
 /** Fixed steps one tick of the server's timer may run at most, after a stall (a quarter second). */
 const MAX_STEPS_PER_TICK = 15;
 
+/**
+ * What one server takes on before it turns people away (roadmap 3.8). A
+ * full server closes new sockets with 1013 (try again later); a full room
+ * answers `room:refused` and the player stays where they were.
+ */
+export interface HubLimits {
+  /** Open sockets in all. */
+  maxConnections: number;
+  /** Open sockets from one address. */
+  maxConnectionsPerIp: number;
+  /** Rooms with anyone in them. */
+  maxRooms: number;
+  /** Players in one room: the size of a race grid. */
+  maxPeersPerRoom: number;
+  /** Messages a socket may send a second on average (cars send 20-30), and the burst above that. */
+  messagesPerSecond: number;
+  messageBurst: number;
+  /** Seconds between keep-alive pings; a socket that has not answered the last one is dropped. */
+  heartbeatSec: number;
+}
+
+export const DEFAULT_HUB_LIMITS: HubLimits = {
+  maxConnections: 200,
+  maxConnectionsPerIp: 8,
+  maxRooms: 50,
+  maxPeersPerRoom: MAX_GRID_SLOTS,
+  messagesPerSecond: 90,
+  messageBurst: 180,
+  heartbeatSec: 30,
+};
+
+/** A socket over its message budget this many times in a row is closed (1008). */
+const MAX_OVER_BUDGET = 200;
+
 interface ClientSession {
   peerId: string;
   socket: WebSocket;
@@ -42,6 +77,14 @@ interface ClientSession {
   inbound: LinkConditioner;
   outbound: LinkConditioner;
   closed: boolean;
+  /** The address it came from, for the per-address limit. */
+  ip: string;
+  /** Message budget: tokens refill at `messagesPerSecond`, one per message. */
+  tokens: number;
+  tokensAt: number;
+  overBudget: number;
+  /** Answered the last keep-alive ping. */
+  alive: boolean;
   /** Server-run cars: each client gets states as changes from the last it acknowledged. */
   simEncoder: SimStateEncoder;
 }
@@ -69,6 +112,13 @@ export interface RealtimeHubOptions {
   authorityLevels?: AuthorityLevelLookup;
   /** For tests: no timer; call `stepAuthority` instead. */
   manualAuthorityClock?: boolean;
+  /** Capacity limits; `DEFAULT_HUB_LIMITS` for any left out. */
+  limits?: Partial<HubLimits>;
+  /**
+   * Take the client's address from `X-Forwarded-For` (first entry) or
+   * `Fly-Client-IP`: only behind a proxy that sets them, as a host's does.
+   */
+  trustProxy?: boolean;
 }
 
 interface RoomState {
@@ -107,6 +157,11 @@ export class RealtimeHub {
   /** Real time the authority clock has caught up to, in ms (`performance.now`). */
   private simClock = 0;
   private simTicks = 0;
+  public readonly limits: HubLimits;
+  private readonly perIp = new Map<string, number>();
+  private readonly heartbeat: ReturnType<typeof setInterval>;
+  /** Shutting down: no new sockets or rooms. */
+  private draining = false;
 
   constructor(httpServer: HttpServer, options: RealtimeHubOptions = {}) {
     this.netConditions = options.netConditions ?? NO_CONDITIONS;
@@ -121,15 +176,60 @@ export class RealtimeHub {
       this.simTimer = setInterval(() => this.runAuthorityClock(), 1000 / SIM_HZ / 2);
       this.simTimer.unref?.();
     }
+    this.limits = { ...DEFAULT_HUB_LIMITS, ...options.limits };
     this.wss = new WebSocketServer({
       server: httpServer,
       path: '/ws',
       maxPayload: 64 * 1024,
     });
 
-    this.wss.on('connection', (socket: WebSocket, _req: IncomingMessage) => {
-      this.handleConnection(socket);
+    this.wss.on('connection', (socket: WebSocket, req: IncomingMessage) => {
+      this.handleConnection(socket, this.clientIp(req));
     });
+    this.heartbeat = setInterval(() => this.checkHeartbeats(), this.limits.heartbeatSec * 1000);
+    this.heartbeat.unref?.();
+  }
+
+  /** Sockets open now, and rooms with anyone in them. */
+  public get stats(): { connections: number; rooms: number; draining: boolean } {
+    return { connections: this.sessions.size, rooms: this.rooms.size, draining: this.draining };
+  }
+
+  private clientIp(req: IncomingMessage): string {
+    if (this.options.trustProxy) {
+      const fly = req.headers['fly-client-ip'];
+      if (typeof fly === 'string' && fly) return fly.trim();
+      const xff = req.headers['x-forwarded-for'];
+      const first = (Array.isArray(xff) ? xff[0] : xff)?.split(',')[0]?.trim();
+      if (first) return first;
+    }
+    return req.socket.remoteAddress ?? 'unknown';
+  }
+
+  /** Drops sockets that did not answer the last ping, and pings the rest. */
+  private checkHeartbeats(): void {
+    for (const [socket, session] of this.sessions) {
+      if (!session.alive) {
+        socket.terminate();
+        continue;
+      }
+      session.alive = false;
+      try {
+        socket.ping();
+      } catch {
+        socket.terminate();
+      }
+    }
+  }
+
+  /**
+   * Stops taking players and tells those connected the server is going
+   * away (1001), so their clients reconnect to the next one. For a
+   * graceful shutdown.
+   */
+  public drain(): void {
+    this.draining = true;
+    for (const socket of this.sessions.keys()) socket.close(1001, 'Server restarting');
   }
 
   public getRoomSummaries(): Array<{ roomId: string; peerCount: number; peers: string[] }> {
@@ -144,7 +244,21 @@ export class RealtimeHub {
     return out;
   }
 
-  private handleConnection(socket: WebSocket): void {
+  private handleConnection(socket: WebSocket, ip = 'unknown'): void {
+    if (this.draining) {
+      socket.close(1001, 'Server restarting');
+      return;
+    }
+    if (this.sessions.size >= this.limits.maxConnections) {
+      socket.close(1013, 'Server full');
+      return;
+    }
+    const fromIp = this.perIp.get(ip) ?? 0;
+    if (fromIp >= this.limits.maxConnectionsPerIp) {
+      socket.close(1013, 'Too many connections from this address');
+      return;
+    }
+    this.perIp.set(ip, fromIp + 1);
     const peerId = `peer_${crypto.randomBytes(4).toString('hex')}`;
     const session: ClientSession = {
       peerId,
@@ -155,11 +269,25 @@ export class RealtimeHub {
       inbound: new LinkConditioner(this.netConditions, this.conditionerDeps),
       outbound: new LinkConditioner(this.netConditions, this.conditionerDeps),
       closed: false,
+      ip,
+      tokens: this.limits.messageBurst,
+      tokensAt: performance.now(),
+      overBudget: 0,
+      alive: true,
       simEncoder: new SimStateEncoder(),
     };
     this.sessions.set(socket, session);
+    socket.on('pong', () => {
+      session.alive = true;
+    });
 
     socket.on('message', (raw: Buffer | string) => {
+      session.alive = true;
+      if (!this.takeToken(session)) {
+        if (++session.overBudget >= MAX_OVER_BUDGET) socket.close(1008, 'Too many messages');
+        return;
+      }
+      session.overBudget = 0;
       let msg: WsClientMessage;
       try {
         const text = typeof raw === 'string' ? raw : raw.toString('utf8');
@@ -178,13 +306,28 @@ export class RealtimeHub {
     });
 
     const close = (): void => {
+      if (session.closed) return;
       session.closed = true;
+      const n = (this.perIp.get(session.ip) ?? 1) - 1;
+      if (n > 0) this.perIp.set(session.ip, n);
+      else this.perIp.delete(session.ip);
       this.leaveCurrentRoom(session);
       this.sessions.delete(socket);
       this.flushRaces();
     };
     socket.on('close', close);
     socket.on('error', close);
+  }
+
+  /** One message off the socket's budget; false when it has none left (the message is dropped). */
+  private takeToken(session: ClientSession): boolean {
+    const now = performance.now();
+    const { messagesPerSecond, messageBurst } = this.limits;
+    session.tokens = Math.min(messageBurst, session.tokens + ((now - session.tokensAt) / 1000) * messagesPerSecond);
+    session.tokensAt = now;
+    if (session.tokens < 1) return false;
+    session.tokens -= 1;
+    return true;
   }
 
   private routeMessage(session: ClientSession, msg: WsClientMessage): void {
@@ -209,9 +352,20 @@ export class RealtimeHub {
           ? msg.color
           : [0.18, 0.62, 0.94];
 
+        let room = this.rooms.get(roomId);
+        const already = room?.peers.has(session.peerId) ?? false;
+        if (!already && room && room.peers.size >= this.limits.maxPeersPerRoom) {
+          this.send(session, { type: 'room:refused', roomId, reason: 'full' });
+          return;
+        }
+        if (!room && (this.rooms.size >= this.limits.maxRooms || this.draining)) {
+          this.send(session, { type: 'room:refused', roomId, reason: 'server_busy' });
+          return;
+        }
+
         this.leaveCurrentRoom(session);
 
-        let room = this.rooms.get(roomId);
+        room = this.rooms.get(roomId);
         if (!room) {
           room = this.createRoom(roomId);
           this.rooms.set(roomId, room);
@@ -487,6 +641,7 @@ export class RealtimeHub {
 
   public dispose(): void {
     clearInterval(this.raceTimer);
+    clearInterval(this.heartbeat);
     if (this.simTimer) clearInterval(this.simTimer);
     this.wss.close();
   }
