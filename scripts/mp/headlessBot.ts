@@ -4,13 +4,23 @@ import { quat, vec3 } from '../../src/engine/math';
 import { GAME_CONTENT } from '../../src/game/content/catalog';
 import { PredictedCar } from '../../src/sim/predictedCar';
 import { Simulation } from '../../src/sim/Simulation';
-import { RoadWanderer, steerTowards } from './autopilot';
+import { crossesWater } from '../../src/ecs/aiSystems';
+import { AiDriveInputs, AiDriveTarget, AiLookAhead, backOutInputs, driveToward } from '../../src/sim/aiDriver';
+import { RoadWanderer } from './autopilot';
 
 const DT = 1 / 60;
 /** A cop closer than this to the robber drives straight at it rather than along the roads. */
 const CHASE_DIRECT_M = 35;
 /** A cop plans a new road route once the robber is this far from the last one's goal. */
 const CHASE_REPLAN_M = 15;
+/** Bots keep to about 100 km/h on the roads, and push on to 145 km/h closing in on the robber. */
+const CRUISE_SPEED_MS = 28;
+const CHASE_SPEED_MS = 40;
+/** How long a pinned bot holds the brake to back out: the stop, the pause before reverse, then reversing. */
+const BACK_OUT_SEC = 2;
+/** Pinned this many times within the window, the bot is trapped and resets. */
+const STUCK_RESETS_AFTER = 4;
+const STUCK_WINDOW_SEC = 30;
 /** Car states per second, as the browser client sends them (`NetworkSyncSystem`). */
 const SEND_HZ = 20;
 
@@ -51,8 +61,14 @@ export class HeadlessBot {
   public race: RaceStateDTO | null = null;
   /** Racing: on the grid or past GO in the current race. */
   private inRace = false;
-  /** Seconds left of backing out after getting stuck mid-race (a reset would be a teleport). */
+  /** Seconds left of backing out after getting stuck (a reset would be a teleport). */
   private reverseFor = 0;
+  /** When (on `clock`) the bot last got pinned, within the last STUCK_WINDOW_SEC. */
+  private stuckTimes: number[] = [];
+  private clock = 0;
+  private readonly inputs: AiDriveInputs = { throttle: 0, brake: 0, steer: 0, handbrake: false };
+  private readonly target: AiDriveTarget = { x: 0, z: 0, speed: 0, next: null, cornerAccel: 8 };
+  private readonly eyes = new AiLookAhead();
   /** Next checkpoint and lap of the online race, counted as the server does. */
   private raceCp = 0;
   private raceLap = 1;
@@ -68,6 +84,11 @@ export class HeadlessBot {
     const level = GAME_CONTENT.get(ContentFormat.Level, options.levelId);
     if (!level) throw new Error(`Unknown level "${options.levelId}"`);
     this.sim = new Simulation({ level, catalog: GAME_CONTENT, vehicleId: 'kestrel_gt' });
+    // The bot's own traffic, cops and rivals exist only in its head: nobody else sees them,
+    // so they must not shove it about (the others saw it jink and stop for no reason).
+    this.sim.agentCollisions = false;
+    this.sim.police.enabled = false;
+    this.sim.rivals.enabled = false;
     const rng = createRng(options.seed);
     this.wanderer = new RoadWanderer(this.sim.city.roadGraph, rng);
     // Spread bots over the city's missions so they do not all start on one spot.
@@ -181,23 +202,47 @@ export class HeadlessBot {
       target ? { x: target.x, z: target.z } : null,
     );
     const { stuck } = wandered;
-    let { inputs } = wandered;
-    if (quarry && Math.hypot(quarry.x - v.position.x, quarry.z - v.position.z) < CHASE_DIRECT_M) {
-      inputs = steerTowards(v.position.x, v.position.z, this.forward.x, this.forward.z, v.forwardSpeedMs, quarry);
+    // Drive it as the AI cars are driven (src/sim/aiDriver.ts): the car's own physics, slowing
+    // for the corner after the next one, swerving round posts and walls.
+    let wp = wandered.waypoint;
+    let after = wandered.after;
+    let speed = CRUISE_SPEED_MS;
+    if (
+      quarry &&
+      Math.hypot(quarry.x - v.position.x, quarry.z - v.position.z) < CHASE_DIRECT_M &&
+      !crossesWater(this.sim.city, v.position.x, v.position.z, quarry.x, quarry.z)
+    ) {
+      wp = quarry;
+      after = null;
+      speed = CHASE_SPEED_MS;
     }
-    if (stuck && racing && v.health > 0) {
-      this.reverseFor = 1.5;
-    } else if (stuck || (v.health <= 0 && !pursuit)) {
-      // (In cops and robbers a wreck waits for its tow repair: a reset is a jump, and the robber's is a bust.)
-      // Stuck or wrecked: back to the start, as a player would press reset.
-      this.sim.resetVehicle();
+    if (stuck) {
+      // Pinned (nose in a wall, wedged on a post): back out the way a player would.
+      // A reset puts the car somewhere else in an instant, which the others see as a pop.
+      this.stuckTimes = this.stuckTimes.filter((t) => this.clock - t < STUCK_WINDOW_SEC);
+      this.stuckTimes.push(this.clock);
+      this.reverseFor = BACK_OUT_SEC;
+      // Truly trapped (on its roof, boxed in) after several tries: then, and only then, reset.
+      if (this.stuckTimes.length >= STUCK_RESETS_AFTER && !pursuit) {
+        this.stuckTimes = [];
+        this.reverseFor = 0;
+        this.sim.resetVehicle();
+      }
     }
+    this.clock += dt;
+    const inputs = this.inputs;
     if (this.reverseFor > 0) {
       this.reverseFor -= dt;
-      this.sim.setPlayerInput({ throttle: 0, brake: 1, steer: -inputs.steer, handbrake: false });
+      backOutInputs(v, wp.x, wp.z, inputs);
     } else {
-      this.sim.setPlayerInput(inputs);
+      this.target.x = wp.x;
+      this.target.z = wp.z;
+      this.target.speed = speed;
+      this.target.next = after;
+      driveToward(v, this.target, inputs);
+      this.eyes.apply(v, this.sim.city.spatialGrid, wp.x, wp.z, inputs);
     }
+    this.sim.setPlayerInput(inputs);
     if (this.prediction) this.prediction.step(dt);
     else this.sim.step(dt);
   }

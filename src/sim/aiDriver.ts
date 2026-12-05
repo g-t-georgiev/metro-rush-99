@@ -1,5 +1,5 @@
-import { clamp } from '../engine/math';
-import type { RaycastVehicle } from '../engine/physics';
+import { clamp, vec3, Vec3 } from '../engine/math';
+import { raycastWorld, RaycastVehicle, StaticCollider } from '../engine/physics';
 
 /*
  * The driver of an AI car. Brains say where to go and how fast (a steering
@@ -157,6 +157,56 @@ export function avoidObstacle(out: AiDriveInputs, distance: number, speed: numbe
   if (distance < (speed * speed) / 16 + 2 && speed > 2) {
     out.throttle = 0;
     out.brake = Math.max(out.brake, 0.7);
+  }
+}
+
+/** Probes across the nose: left corner, middle, right corner. */
+const PROBE_SIDES = [-1, 0, 1] as const;
+
+/**
+ * The driver's eyes: three probes ahead (the middle of the nose and both
+ * corners), longer the faster the car goes, and a swerve and brake for what
+ * they hit. A thin lamp post between the probes is narrower than the car, so
+ * a corner probe is what catches it. Shared by AI cars and dev:mp bots.
+ */
+export class AiLookAhead {
+  private readonly nearby: StaticCollider[] = [];
+  private readonly origin: Vec3 = vec3.create();
+  private readonly dir: Vec3 = vec3.create();
+  private readonly bestNormal: Vec3 = vec3.create();
+
+  public apply(
+    v: RaycastVehicle,
+    grid: { queryRadius(x: number, z: number, r: number, out: StaticCollider[]): StaticCollider[] },
+    targetX: number,
+    targetZ: number,
+    out: AiDriveInputs,
+  ): void {
+    const speed = Math.max(0, v.forwardSpeedMs);
+    const reach = 5 + speed * 0.9;
+    const heading = vehicleHeading(v);
+    const fx = -Math.sin(heading);
+    const fz = -Math.cos(heading);
+    const { x, y, z } = v.position;
+    const toTarget = Math.hypot(targetX - x, targetZ - z);
+    this.nearby.length = 0;
+    const cols = grid.queryRadius(x + fx * reach * 0.5, z + fz * reach * 0.5, reach * 0.5 + 4, this.nearby);
+    const half = v.config.halfWidth + 0.25;
+    let best = Infinity;
+    for (const side of PROBE_SIDES) {
+      // Right of the nose is (-fz, fx).
+      vec3.set(this.origin, x - fz * half * side, y + 0.1, z + fx * half * side);
+      vec3.set(this.dir, fx, 0, fz);
+      const hit = raycastWorld(this.origin, this.dir, reach, cols);
+      // Nothing, a ramp to drive up, or something past the target (the target is the way round it).
+      if (!hit || Math.abs(hit.normal.y) > 0.5 || hit.distance > toTarget || hit.distance >= best) continue;
+      best = hit.distance;
+      vec3.copy(this.bestNormal, hit.normal);
+    }
+    if (!Number.isFinite(best)) return;
+    const cross = fx * this.bestNormal.z - fz * this.bestNormal.x;
+    const side = angleDiff(heading, Math.atan2(-(targetX - x), -(targetZ - z)));
+    avoidObstacle(out, best, speed, cross, side);
   }
 }
 
