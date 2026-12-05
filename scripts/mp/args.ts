@@ -53,6 +53,17 @@ multiplayer can be tried on one machine.
 /** Distinct, bright car colours for the clients, as `rrggbb`. */
 export const CLIENT_COLORS = ['e8402a', '2f9ef0', '3cc46a', 'f2b51c', 'b05cf0', 'f07ab8', '25d0c8', 'ff8a2a'];
 
+/**
+ * Drops one pair of quotes around a whole argument. On Windows, `bun run`
+ * hands script arguments to cmd.exe (bunfig `shell = "system"`), and they can
+ * arrive still wrapped in the quotes it added: `"3"` instead of `3`.
+ */
+export function unquote(arg: string): string {
+  const t = arg.trim();
+  if (t.length >= 2 && (t[0] === '"' || t[0] === "'") && t[t.length - 1] === t[0]) return t.slice(1, -1);
+  return t;
+}
+
 export function parseDevMpArgs(argv: readonly string[]): DevMpOptions {
   const opts: DevMpOptions = {
     port: 3000,
@@ -70,12 +81,12 @@ export function parseDevMpArgs(argv: readonly string[]): DevMpOptions {
   };
   const custom: Partial<NetConditions> = {};
   for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i];
+    const arg = unquote(argv[i]);
     const [flag, inline] = arg.includes('=') ? [arg.slice(0, arg.indexOf('=')), arg.slice(arg.indexOf('=') + 1)] : [arg, undefined];
     const value = (): string => {
       const v = inline ?? argv[++i];
       if (v === undefined) throw new Error(`${flag} needs a value`);
-      return v;
+      return unquote(v);
     };
     const int = (min: number, max: number): number => {
       const raw = value();

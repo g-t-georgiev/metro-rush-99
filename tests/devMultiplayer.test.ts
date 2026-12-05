@@ -90,6 +90,15 @@ describe('dev:mp options', () => {
 
   test('--authority picks who runs the cars; --pursuit has the bots play cops and robbers', () => {
     expect(parseDevMpArgs([]).authority).toBe('client');
+  });
+
+  test('arguments still wrapped in quotes (Windows cmd via bun run) are read as typed', () => {
+    const o = parseDevMpArgs(['--pursuit', '--bots', '"3"', '"--clients"', "'1'", '--room="den"', '--net', '"wifi"']);
+    expect(o.bots).toBe(3);
+    expect(o.clients).toBe(1);
+    expect(o.pursuit).toBe(true);
+    expect(o.roomId).toBe('den');
+    expect(() => parseDevMpArgs(['--bots', '"x"'])).toThrow('got "x"');
     expect(parseDevMpArgs([]).pursuit).toBe(false);
     expect(parseDevMpArgs(['--pursuit', '--bots', '3']).pursuit).toBe(true);
     expect(parseDevMpArgs(['--authority', 'server']).authority).toBe('server');
