@@ -134,8 +134,18 @@ function drawRadar(
   ctx.fillStyle = '#181c23';
   ctx.fillRect(-h, -h, h * 2, h * 2);
 
-  const rect = (x: number, z: number, w: number, d: number) =>
-    ctx.fillRect(x - w * 0.5, z - d * 0.5, Math.max(minWorld, w), Math.max(minWorld, d));
+  const rect = (x: number, z: number, w: number, d: number, yawRad = 0) => {
+    if (!yawRad) {
+      ctx.fillRect(x - w * 0.5, z - d * 0.5, Math.max(minWorld, w), Math.max(minWorld, d));
+      return;
+    }
+    // Turned as its mesh is: a yaw turns local x toward -z, the canvas's rotate the other way.
+    ctx.save();
+    ctx.translate(x, z);
+    ctx.rotate(-yawRad);
+    ctx.fillRect(-w * 0.5, -d * 0.5, Math.max(minWorld, w), Math.max(minWorld, d));
+    ctx.restore();
+  };
 
   for (const block of layout.blocks) {
     if (block.kind === 'building' || block.kind === 'bridge') continue;
@@ -168,7 +178,7 @@ function drawRadar(
   for (const block of layout.blocks) {
     if (block.kind !== 'building') continue;
     ctx.fillStyle = block.color;
-    rect(block.x, block.z, block.w, block.d);
+    rect(block.x, block.z, block.w, block.d, block.yawRad);
   }
 
   // Raised roads over everything under them, with a darker edge for the barriers.

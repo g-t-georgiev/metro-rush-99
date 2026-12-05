@@ -148,3 +148,34 @@ describe('a level with slanted roads', () => {
     expect(offRoad / onPath).toBeLessThan(0.02);
   });
 });
+
+describe('side streets and fast lookups', () => {
+  test('a side street crossing an arterial gives way (no lights); two arterials crossing get them', async () => {
+    const { markFreewayJunctions, addRoadPaths: lay } = await import('../src/game/roadNetwork');
+    const { isSignalized } = await import('../src/game/trafficRules');
+    const nodes: CityRoadNode[] = [];
+    const edges: CityRoadEdge[] = [];
+    lay(nodes, edges, [
+      { points: [[-100, 0], [100, 0]], widthM: 20 },
+      { points: [[0, -100], [0, 100]], widthM: 12, kind: 'local' },
+      { points: [[60, -100], [60, 100]], widthM: 20 },
+    ]);
+    markFreewayJunctions(nodes, edges);
+    const at = (x: number, z: number) => nodes.find((n) => Math.hypot(n.x - x, n.z - z) < 0.01)!;
+    expect(isSignalized(at(0, 0))).toBe(false);
+    expect(isSignalized(at(60, 0))).toBe(true);
+  });
+
+  test('the road lookup grid finds exactly the stretches that cover a point', async () => {
+    const { edgesNear, distanceToEdge } = await import('../src/game/roadNetwork');
+    const { nodes, edges } = square();
+    addRoadPaths(nodes, edges, [{ points: [[-20, 37], [130, 81]], widthM: 16 }]);
+    for (let x = -30; x <= 130; x += 3.7) {
+      for (let z = -30; z <= 130; z += 3.7) {
+        const covering = edges.filter((e) => distanceToEdge(nodes, e, x, z) <= e.halfWidth);
+        const near = edgesNear(nodes, edges, x, z);
+        for (const e of covering) expect(near).toContain(e);
+      }
+    }
+  });
+});

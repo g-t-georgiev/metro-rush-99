@@ -7,9 +7,58 @@ export type TransmissionMode = 'auto' | 'manual';
 
 export interface StaticBoxCollider {
   kind: 'box';
+  /** Corners of the box in its own frame (as if unturned, centred where it stands). */
   min: Vec3;
   max: Vec3;
+  /** A box turned about the vertical through (cx, cz) by `yaw`; missing for one lined up with the axes. */
+  turn?: BoxTurn;
 }
+
+/** How a turned box is turned: about (cx, cz), with the yaw's cosine and sine kept. */
+export interface BoxTurn {
+  cx: number;
+  cz: number;
+  yaw: number;
+  cos: number;
+  sin: number;
+}
+
+/**
+ * A box `w` x `h` x `d` standing at (cx, baseY, cz), turned `yawRad` about the
+ * vertical as a render transform turns its mesh. Unturned (yaw a whole number
+ * of half-turns) it is a plain axis-aligned box; a quarter-turn swaps w and d.
+ */
+export function createBoxCollider(cx: number, baseY: number, cz: number, w: number, h: number, d: number, yawRad = 0): StaticBoxCollider {
+  const quarter = Math.round(yawRad / (Math.PI / 2));
+  const aligned = Math.abs(yawRad - quarter * (Math.PI / 2)) < 1e-6;
+  const [hw, hd] = aligned && quarter % 2 !== 0 ? [d * 0.5, w * 0.5] : [w * 0.5, d * 0.5];
+  const box: StaticBoxCollider = {
+    kind: 'box',
+    min: { x: cx - hw, y: baseY, z: cz - hd },
+    max: { x: cx + hw, y: baseY + h, z: cz + hd },
+  };
+  if (!aligned) box.turn = { cx, cz, yaw: yawRad, cos: Math.cos(yawRad), sin: Math.sin(yawRad) };
+  return box;
+}
+
+/** A world point (x, z) in a turned box's own frame, written to `out`. */
+export function boxLocalPoint(t: Readonly<BoxTurn>, x: number, z: number, out: { x: number; z: number }): { x: number; z: number } {
+  const dx = x - t.cx;
+  const dz = z - t.cz;
+  out.x = dx * t.cos - dz * t.sin + t.cx;
+  out.z = dx * t.sin + dz * t.cos + t.cz;
+  return out;
+}
+
+/** A direction (x, z) in a turned box's frame, back in world terms, written to `out`. */
+export function boxWorldDir(t: Readonly<BoxTurn>, x: number, z: number, out: { x: number; z: number }): { x: number; z: number } {
+  out.x = x * t.cos + z * t.sin;
+  out.z = -x * t.sin + z * t.cos;
+  return out;
+}
+
+const scratchLocal = { x: 0, z: 0 };
+const scratchLocal2 = { x: 0, z: 0 };
 
 export interface StaticRampCollider {
   kind: 'ramp';
@@ -69,7 +118,13 @@ export class SpatialHashGrid {
 
   private getBoundsXZ(col: StaticCollider): { minX: number; maxX: number; minZ: number; maxZ: number } {
     if (col.kind === 'box') {
-      return { minX: col.min.x, maxX: col.max.x, minZ: col.min.z, maxZ: col.max.z };
+      const t = col.turn;
+      if (!t) return { minX: col.min.x, maxX: col.max.x, minZ: col.min.z, maxZ: col.max.z };
+      const hw = (col.max.x - col.min.x) * 0.5;
+      const hd = (col.max.z - col.min.z) * 0.5;
+      const ex = Math.abs(t.cos) * hw + Math.abs(t.sin) * hd;
+      const ez = Math.abs(t.sin) * hw + Math.abs(t.cos) * hd;
+      return { minX: t.cx - ex, maxX: t.cx + ex, minZ: t.cz - ez, maxZ: t.cz + ez };
     }
     const r = Math.hypot(col.width * 0.5, col.length * 0.5);
     return {
@@ -192,18 +247,30 @@ export function raycastWorld(
   for (let i = 0; i < colliders.length; i++) {
     const col = colliders[i];
     if (col.kind === 'box') {
+      // A turned box: the ray in the box's own frame (distances along it are the same).
+      let ox = origin.x;
+      let oz = origin.z;
+      let ddx = dir.x;
+      let ddz = dir.z;
+      if (col.turn) {
+        boxLocalPoint(col.turn, origin.x, origin.z, scratchLocal);
+        ox = scratchLocal.x;
+        oz = scratchLocal.z;
+        ddx = dir.x * col.turn.cos - dir.z * col.turn.sin;
+        ddz = dir.x * col.turn.sin + dir.z * col.turn.cos;
+      }
       let tmin = 0;
       let tmax = maxDist;
       let hitNx = 0;
       let hitNy = 0;
       let hitNz = 0;
 
-      if (Math.abs(dir.x) < EPSILON) {
-        if (origin.x < col.min.x || origin.x > col.max.x) continue;
+      if (Math.abs(ddx) < EPSILON) {
+        if (ox < col.min.x || ox > col.max.x) continue;
       } else {
-        const inv = 1 / dir.x;
-        let t1 = (col.min.x - origin.x) * inv;
-        let t2 = (col.max.x - origin.x) * inv;
+        const inv = 1 / ddx;
+        let t1 = (col.min.x - ox) * inv;
+        let t2 = (col.max.x - ox) * inv;
         let nx = -1;
         if (t1 > t2) {
           const tmp = t1;
@@ -244,12 +311,12 @@ export function raycastWorld(
         if (tmin > tmax) continue;
       }
 
-      if (Math.abs(dir.z) < EPSILON) {
-        if (origin.z < col.min.z || origin.z > col.max.z) continue;
+      if (Math.abs(ddz) < EPSILON) {
+        if (oz < col.min.z || oz > col.max.z) continue;
       } else {
-        const inv = 1 / dir.z;
-        let t1 = (col.min.z - origin.z) * inv;
-        let t2 = (col.max.z - origin.z) * inv;
+        const inv = 1 / ddz;
+        let t1 = (col.min.z - oz) * inv;
+        let t2 = (col.max.z - oz) * inv;
         let nz = -1;
         if (t1 > t2) {
           const tmp = t1;
@@ -275,6 +342,11 @@ export function raycastWorld(
           z: origin.z + dir.z * tmin,
         };
         bestNormal = { x: hitNx, y: hitNy, z: hitNz };
+        if (col.turn) {
+          boxWorldDir(col.turn, hitNx, hitNz, scratchLocal2);
+          bestNormal.x = scratchLocal2.x;
+          bestNormal.z = scratchLocal2.z;
+        }
       }
     } else {
       if (dir.y >= -EPSILON) continue;
@@ -1169,89 +1241,7 @@ export class RaycastVehicle {
     for (let i = 0; i < colliders.length; i++) {
       const col = colliders[i];
       if (col.kind === 'box') {
-        for (let s = 0; s < sampleOffsets.length; s++) {
-          const off = sampleOffsets[s];
-          const sx = this.position.x + this.tmpForward.x * off;
-          const sy = this.position.y + this.tmpForward.y * off;
-          const sz = this.position.z + this.tmpForward.z * off;
-
-          const closestX = clamp(sx, col.min.x, col.max.x);
-          const closestY = clamp(sy, col.min.y, col.max.y);
-          const closestZ = clamp(sz, col.min.z, col.max.z);
-
-          const dx = sx - closestX;
-          const dy = sy - closestY;
-          const dz = sz - closestZ;
-          const distSq = dx * dx + dy * dy + dz * dz;
-
-          const effR = bodyRadius;
-          const vertR = cfg.halfHeight + 0.18;
-
-          if (distSq < effR * effR) {
-            if (sy >= col.max.y - 0.15 && Math.abs(dy) < vertR) {
-              const pushY = col.max.y + vertR - sy;
-              if (pushY > 0 && pushY < 0.7) {
-                this.position.y += pushY;
-                if (this.velocity.y < 0) this.velocity.y = 0;
-                continue;
-              }
-            }
-
-            if (sy + vertR > col.min.y + 0.1 && sy - vertR < col.max.y - 0.15) {
-              const hDist = Math.hypot(dx, dz);
-              if (hDist > EPSILON) {
-                const nx = dx / hDist;
-                const nz = dz / hDist;
-                const pen = effR - hDist;
-                if (pen > 0) {
-                  this.position.x += nx * pen;
-                  this.position.z += nz * pen;
-                  const vn = this.velocity.x * nx + this.velocity.z * nz;
-                  if (vn < 0) {
-                    const dv = Math.abs(vn) * 1.18;
-                    this.applyDamageImpulse(dv, -nx, -nz);
-                    vec3.set(this.lastImpactPoint, closestX, this.position.y, closestZ);
-                    this.velocity.x -= nx * vn * 1.18;
-                    this.velocity.z -= nz * vn * 1.18;
-                    this.velocity.x *= 0.95;
-                    this.velocity.z *= 0.95;
-                  }
-                }
-              } else {
-                const penLeft = sx - col.min.x;
-                const penRight = col.max.x - sx;
-                const penFront = sz - col.min.z;
-                const penBack = col.max.z - sz;
-                const minPen = Math.min(penLeft, penRight, penFront, penBack);
-                if (minPen === penLeft) {
-                  this.position.x -= penLeft + effR;
-                  if (this.velocity.x > 0) {
-                    this.applyDamageImpulse(Math.abs(this.velocity.x) * 1.2, 1, 0);
-                    this.velocity.x *= -0.2;
-                  }
-                } else if (minPen === penRight) {
-                  this.position.x += penRight + effR;
-                  if (this.velocity.x < 0) {
-                    this.applyDamageImpulse(Math.abs(this.velocity.x) * 1.2, -1, 0);
-                    this.velocity.x *= -0.2;
-                  }
-                } else if (minPen === penFront) {
-                  this.position.z -= penFront + effR;
-                  if (this.velocity.z > 0) {
-                    this.applyDamageImpulse(Math.abs(this.velocity.z) * 1.2, 0, 1);
-                    this.velocity.z *= -0.2;
-                  }
-                } else {
-                  this.position.z += penBack + effR;
-                  if (this.velocity.z < 0) {
-                    this.applyDamageImpulse(Math.abs(this.velocity.z) * 1.2, 0, -1);
-                    this.velocity.z *= -0.2;
-                  }
-                }
-              }
-            }
-          }
-        }
+        this.collideStaticBox(col, sampleOffsets, bodyRadius);
       } else {
         const surf = getRampSurfaceAt(col, this.position.x, this.position.z);
         if (surf) {
@@ -1269,6 +1259,138 @@ export class RaycastVehicle {
         if (col.rails) this.keepOnDeck(col, colliders, bodyRadius);
       }
     }
+  }
+
+  /**
+   * The car against one static box: stepping up onto a low one (a curb, a
+   * bridge deck), or pushed out of its sides losing the speed it had into
+   * it. Worked in the box's own frame, so a turned building is solid too.
+   */
+  private collideStaticBox(col: StaticBoxCollider, sampleOffsets: readonly number[], bodyRadius: number): void {
+    const cfg = this.config;
+    const t = col.turn;
+    let px = this.position.x;
+    let pz = this.position.z;
+    let fx = this.tmpForward.x;
+    let fz = this.tmpForward.z;
+    let vx = this.velocity.x;
+    let vz = this.velocity.z;
+    if (t) {
+      boxLocalPoint(t, px, pz, scratchLocal);
+      px = scratchLocal.x;
+      pz = scratchLocal.z;
+      [fx, fz] = [fx * t.cos - fz * t.sin, fx * t.sin + fz * t.cos];
+      [vx, vz] = [vx * t.cos - vz * t.sin, vx * t.sin + vz * t.cos];
+    }
+    // A hit's direction toward the box, in world terms, for the damage model.
+    const damage = (dv: number, nx: number, nz: number): void => {
+      if (t) {
+        boxWorldDir(t, nx, nz, scratchLocal2);
+        this.applyDamageImpulse(dv, scratchLocal2.x, scratchLocal2.z);
+      } else {
+        this.applyDamageImpulse(dv, nx, nz);
+      }
+    };
+    const impactAt = (x: number, z: number): void => {
+      if (t) {
+        boxWorldDir(t, x - t.cx, z - t.cz, scratchLocal2);
+        vec3.set(this.lastImpactPoint, scratchLocal2.x + t.cx, this.position.y, scratchLocal2.z + t.cz);
+      } else {
+        vec3.set(this.lastImpactPoint, x, this.position.y, z);
+      }
+    };
+    const fy = this.tmpForward.y;
+    const effR = bodyRadius;
+    const vertR = cfg.halfHeight + 0.18;
+    for (let s = 0; s < sampleOffsets.length; s++) {
+      const off = sampleOffsets[s];
+      const sx = px + fx * off;
+      const sy = this.position.y + fy * off;
+      const sz = pz + fz * off;
+
+      const closestX = clamp(sx, col.min.x, col.max.x);
+      const closestY = clamp(sy, col.min.y, col.max.y);
+      const closestZ = clamp(sz, col.min.z, col.max.z);
+
+      const dx = sx - closestX;
+      const dy = sy - closestY;
+      const dz = sz - closestZ;
+      const distSq = dx * dx + dy * dy + dz * dz;
+      if (distSq >= effR * effR) continue;
+
+      if (sy >= col.max.y - 0.15 && Math.abs(dy) < vertR) {
+        const pushY = col.max.y + vertR - sy;
+        if (pushY > 0 && pushY < 0.7) {
+          this.position.y += pushY;
+          if (this.velocity.y < 0) this.velocity.y = 0;
+          continue;
+        }
+      }
+      if (!(sy + vertR > col.min.y + 0.1 && sy - vertR < col.max.y - 0.15)) continue;
+
+      const hDist = Math.hypot(dx, dz);
+      if (hDist > EPSILON) {
+        const nx = dx / hDist;
+        const nz = dz / hDist;
+        const pen = effR - hDist;
+        if (pen > 0) {
+          px += nx * pen;
+          pz += nz * pen;
+          const vn = vx * nx + vz * nz;
+          if (vn < 0) {
+            damage(Math.abs(vn) * 1.18, -nx, -nz);
+            impactAt(closestX, closestZ);
+            vx -= nx * vn * 1.18;
+            vz -= nz * vn * 1.18;
+            vx *= 0.95;
+            vz *= 0.95;
+          }
+        }
+      } else {
+        const penLeft = sx - col.min.x;
+        const penRight = col.max.x - sx;
+        const penFront = sz - col.min.z;
+        const penBack = col.max.z - sz;
+        const minPen = Math.min(penLeft, penRight, penFront, penBack);
+        if (minPen === penLeft) {
+          px -= penLeft + effR;
+          if (vx > 0) {
+            damage(Math.abs(vx) * 1.2, 1, 0);
+            vx *= -0.2;
+          }
+        } else if (minPen === penRight) {
+          px += penRight + effR;
+          if (vx < 0) {
+            damage(Math.abs(vx) * 1.2, -1, 0);
+            vx *= -0.2;
+          }
+        } else if (minPen === penFront) {
+          pz -= penFront + effR;
+          if (vz > 0) {
+            damage(Math.abs(vz) * 1.2, 0, 1);
+            vz *= -0.2;
+          }
+        } else {
+          pz += penBack + effR;
+          if (vz < 0) {
+            damage(Math.abs(vz) * 1.2, 0, -1);
+            vz *= -0.2;
+          }
+        }
+      }
+    }
+    if (t) {
+      boxWorldDir(t, px - t.cx, pz - t.cz, scratchLocal2);
+      px = scratchLocal2.x + t.cx;
+      pz = scratchLocal2.z + t.cz;
+      boxWorldDir(t, vx, vz, scratchLocal2);
+      vx = scratchLocal2.x;
+      vz = scratchLocal2.z;
+    }
+    this.position.x = px;
+    this.position.z = pz;
+    this.velocity.x = vx;
+    this.velocity.z = vz;
   }
 
   /**
@@ -1568,8 +1690,15 @@ export function resolveAgentStaticCollision(agent: AgentPhysicsBody, colliders: 
   for (let i = 0; i < colliders.length; i++) {
     const c = colliders[i];
     if (c.kind !== 'box' || c.max.y <= AGENT_STEP_HEIGHT) continue;
-    const px = agent.position.x;
-    const pz = agent.position.z;
+    // A turned box: work in its frame, then turn the push and velocity back.
+    const t = c.turn;
+    let px = agent.position.x;
+    let pz = agent.position.z;
+    if (t) {
+      boxLocalPoint(t, px, pz, scratchLocal);
+      px = scratchLocal.x;
+      pz = scratchLocal.z;
+    }
     const cx = clamp(px, c.min.x, c.max.x);
     const cz = clamp(pz, c.min.z, c.max.z);
     let dx = px - cx;
@@ -1601,6 +1730,11 @@ export function resolveAgentStaticCollision(agent: AgentPhysicsBody, colliders: 
       nx = dx;
       nz = dz;
       pen = m + r;
+    }
+    if (t) {
+      boxWorldDir(t, nx, nz, scratchLocal2);
+      nx = scratchLocal2.x;
+      nz = scratchLocal2.z;
     }
 
     agent.position.x += nx * pen;

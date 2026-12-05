@@ -4,6 +4,9 @@ import {
   createBoxMesh,
   createCylinderMesh,
   createDeckMeshes,
+  mergePlacedMeshes,
+  MeshData,
+  PlacedMesh,
   createElevatedTrainCarMesh,
   createPlaneMesh,
   createRampMesh,
@@ -19,6 +22,10 @@ import { DECK_THICKNESS_M, PILLAR_HALF_M } from './roadDecks';
 
 /** Crash barriers along raised roads. */
 const DECK_RAIL_HEIGHT_M = 0.9;
+/** Road pieces are merged into one mesh per tile this size (drawn and culled together). */
+const ROAD_TILE_M = 160;
+/** Roads at any angle lie over sidewalks and lawns (0.035 and 0.03), so a block's paving can run under them. */
+const PATH_ROAD_Y = 0.04;
 
 export type {
   CityBake,
@@ -149,42 +156,47 @@ export function createCityWorld(
   for (const sz of streetsZ) {
     pushItem(staticRenderItems, roadMesh, textures.asphaltRoad, 0, 0.025, sz, { yawRad: Math.PI * 0.5, boundingY: 0, boundingScale: 1.5 });
   }
-  // Roads at any angle: a strip per stretch, and a round cap at each of its ends to fill the joins.
-  const capMeshes = new Map<number, GPUMesh>();
+  // Roads at any angle and raised roads, merged into one mesh per tile and texture (a
+  // city has hundreds of stretches): ground strips with round caps at the joins, then
+  // deck slabs with crash barriers, round pads over raised joins, and pillars.
+  const tiles = new Map<string, { x: number; z: number; road: PlacedMesh[]; concrete: PlacedMesh[] }>();
+  const tileOf = (x: number, z: number) => {
+    const tx = Math.floor(x / ROAD_TILE_M);
+    const tz = Math.floor(z / ROAD_TILE_M);
+    const key = `${tx},${tz}`;
+    let t = tiles.get(key);
+    if (!t) tiles.set(key, (t = { x: (tx + 0.5) * ROAD_TILE_M, z: (tz + 0.5) * ROAD_TILE_M, road: [], concrete: [] }));
+    return t;
+  };
+  const { nodes: roadNodes } = bake.roadGraph;
+  const capMeshes = new Map<string, MeshData>();
+  const capMesh = (r: number, h: number): MeshData => {
+    const key = `${r}:${h}`;
+    let m = capMeshes.get(key);
+    if (!m) capMeshes.set(key, (m = createCylinderMesh(r, r, h, 20, [1, 1, 1])));
+    return m;
+  };
   const capped = new Set<string>();
   for (const e of bake.pathEdges) {
-    const A = bake.roadGraph.nodes[e.a];
-    const B = bake.roadGraph.nodes[e.b];
+    const A = roadNodes[e.a];
+    const B = roadNodes[e.b];
     const dx = B.x - A.x;
     const dz = B.z - A.z;
     const len = Math.hypot(dx, dz);
     if (len < 0.5) continue;
-    const w = e.halfWidth * 2;
-    const strip = renderer.uploadMesh(createPlaneMesh(w, len, 1, Math.max(1, Math.round(len / 20)), [1, 1, 1]));
-    pushItem(staticRenderItems, strip, textures.asphaltRoad, (A.x + B.x) * 0.5, 0.03, (A.z + B.z) * 0.5, {
-      yawRad: Math.atan2(dx, dz),
-      boundingY: 0,
-      boundingScale: 1.5,
-    });
+    const strip = createPlaneMesh(e.halfWidth * 2, len, 1, Math.max(1, Math.round(len / 20)), [1, 1, 1]);
+    tileOf((A.x + B.x) * 0.5, (A.z + B.z) * 0.5).road.push({ mesh: strip, x: (A.x + B.x) * 0.5, y: PATH_ROAD_Y, z: (A.z + B.z) * 0.5, yaw: Math.atan2(dx, dz) });
     for (const n of [A, B]) {
       const key = `${n.id}:${e.halfWidth}`;
       if (capped.has(key)) continue;
       capped.add(key);
-      let cap = capMeshes.get(e.halfWidth);
-      if (!cap) {
-        cap = renderer.uploadMesh(createCylinderMesh(e.halfWidth, e.halfWidth, 0.02, 20, [1, 1, 1]));
-        capMeshes.set(e.halfWidth, cap);
-      }
-      pushItem(staticRenderItems, cap, textures.asphaltRoad, n.x, 0.016, n.z, { boundingY: 0 });
+      tileOf(n.x, n.z).road.push({ mesh: capMesh(e.halfWidth, 0.02), x: n.x, y: PATH_ROAD_Y - 0.012, z: n.z });
     }
   }
-
-  // Raised roads: a slab with crash barriers per stretch, a round pad at each raised join, and pillars.
-  const deckCaps = new Map<number, GPUMesh>();
-  const deckCapped = new Set<number>();
+  const padded = new Set<number>();
   for (const e of bake.deckEdges) {
-    const A = bake.roadGraph.nodes[e.a];
-    const B = bake.roadGraph.nodes[e.b];
+    const A = roadNodes[e.a];
+    const B = roadNodes[e.b];
     const ya = A.y ?? 0;
     const yb = B.y ?? 0;
     const dx = B.x - A.x;
@@ -192,27 +204,29 @@ export function createCityWorld(
     const len = Math.hypot(dx, dz);
     if (len < 0.5) continue;
     const { top, body } = createDeckMeshes(len, e.halfWidth, yb - ya, DECK_THICKNESS_M, DECK_RAIL_HEIGHT_M);
-    const at = { yawRad: Math.atan2(dx, dz), boundingY: (ya + yb) * 0.5, boundingScale: 1.2 };
     const mx = (A.x + B.x) * 0.5;
     const my = (ya + yb) * 0.5 + 0.01;
     const mz = (A.z + B.z) * 0.5;
-    pushItem(staticRenderItems, renderer.uploadMesh(top), textures.asphaltRoad, mx, my, mz, at);
-    pushItem(staticRenderItems, renderer.uploadMesh(body), textures.concreteWall, mx, my, mz, at);
+    const tile = tileOf(mx, mz);
+    const yaw = Math.atan2(dx, dz);
+    tile.road.push({ mesh: top, x: mx, y: my, z: mz, yaw });
+    tile.concrete.push({ mesh: body, x: mx, y: my, z: mz, yaw });
     for (const n of [A, B]) {
       const y = n.y ?? 0;
-      if (y <= 0.3 || deckCapped.has(n.id)) continue;
-      deckCapped.add(n.id);
-      let cap = deckCaps.get(e.halfWidth);
-      if (!cap) {
-        cap = renderer.uploadMesh(createCylinderMesh(e.halfWidth, e.halfWidth, DECK_THICKNESS_M, 20, [1, 1, 1]));
-        deckCaps.set(e.halfWidth, cap);
-      }
-      pushItem(staticRenderItems, cap, textures.asphaltRoad, n.x, y + 0.005 - DECK_THICKNESS_M * 0.5, n.z, { boundingY: y });
+      if (y <= 0.3 || padded.has(n.id)) continue;
+      padded.add(n.id);
+      tileOf(n.x, n.z).road.push({ mesh: capMesh(e.halfWidth, DECK_THICKNESS_M), x: n.x, y: y + 0.005 - DECK_THICKNESS_M * 0.5, z: n.z });
     }
   }
   for (const p of bake.deckPillars) {
-    const mesh = renderer.uploadMesh(createBoxMesh(PILLAR_HALF_M * 2, p.top, PILLAR_HALF_M * 2, [1, 1, 1], Math.max(1, Math.round(p.top / 4))));
-    pushItem(staticRenderItems, mesh, textures.concreteWall, p.x, p.top * 0.5, p.z, { boundingY: p.top * 0.5 });
+    const pillar = createBoxMesh(PILLAR_HALF_M * 2, p.top, PILLAR_HALF_M * 2, [1, 1, 1], Math.max(1, Math.round(p.top / 4)));
+    tileOf(p.x, p.z).concrete.push({ mesh: pillar, x: p.x, y: p.top * 0.5, z: p.z });
+  }
+  for (const t of tiles.values()) {
+    for (const [parts, texture] of [[t.road, textures.asphaltRoad], [t.concrete, textures.concreteWall]] as const) {
+      if (parts.length === 0) continue;
+      pushItem(staticRenderItems, renderer.uploadMesh(mergePlacedMeshes(parts, t.x, t.z)), texture, t.x, 0, t.z, { boundingY: 4, boundingScale: 1.05 });
+    }
   }
 
   // 2. River channel and its quay walls.
@@ -424,7 +438,7 @@ export function createCityWorld(
     Math.max(1, stripeCenters.length),
   );
   stripeCenters.forEach((st, i) => {
-    vec3.set(signalPos, st.x, 0.035, st.z);
+    vec3.set(signalPos, st.x, 0.046, st.z);
     vec3.set(signalScale, ZEBRA_STRIPE_WIDTH_M, 0.01, CROSSWALK_WIDTH_M);
     quat.fromEulerYXZ(stripeRot, st.yaw, 0, 0);
     mat4.fromPositionQuatScale(tmpMat, signalPos, stripeRot, signalScale);

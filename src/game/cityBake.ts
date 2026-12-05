@@ -8,6 +8,7 @@ import {
   StructurePrefab,
 } from '@metro/content';
 import {
+  createBoxCollider,
   createRampCollider,
   PropKind,
   StaticBoxCollider,
@@ -21,7 +22,7 @@ import { closeBlockedRoadNodes } from './roadRoute';
 import { isSignalized, SignalAxis } from './trafficRules';
 import { hexToRgb } from './vehicles';
 import { bakeRoadDecks, DeckPillar, deckHeightAt } from './roadDecks';
-import { addRoadPaths, CityRoadEdge, distanceToEdge, edgesFromNodes, DECK_MIN_Y_M, isDeckEdge, markFreewayJunctions } from './roadNetwork';
+import { addRoadPaths, CityRoadEdge, distanceToEdge, edgesFromNodes, DECK_MIN_Y_M, edgesNear, isDeckEdge, markFreewayJunctions } from './roadNetwork';
 
 /*
  * The bake turns a level file into the static data the simulation runs on:
@@ -41,6 +42,8 @@ export interface CityBlockRect {
   h: number;
   kind: 'building' | 'park' | 'water' | 'bridge' | 'deck' | 'plaza';
   color: string;
+  /** Turned about its centre (as the building's mesh is); missing for an unturned rect. */
+  yawRad?: number;
   /** What it is made of, so a theme can recolour it on the minimap. */
   material?: Material;
 }
@@ -464,16 +467,15 @@ export function bakeLevel(level: Level, catalog: ContentCatalog): CityBake {
             baseColliders.push(createRampCollider(x, y, z, w, h, d, e.yawRad));
             continue;
           }
-          const box: StaticBoxCollider = {
-            kind: 'box',
-            min: { x: x - w * 0.5, y, z: z - d * 0.5 },
-            max: { x: x + w * 0.5, y: y + h, z: z + d * 0.5 },
-          };
+          // Turned with its mesh: a building at any angle is solid where it stands.
+          const box: StaticBoxCollider = createBoxCollider(x, y, z, w, h, d, e.yawRad ?? 0);
           if (circuitOnly) circuitColliders.push(box);
           else baseColliders.push(box);
           if (e.kind === 'building') {
             const material = prefab.material ?? 'concrete';
-            blocks.push({ x, z, w, d, h, kind: 'building', color: MATERIAL_MAP_COLOR[material] ?? '#8b8378', material });
+            const block: CityBlockRect = { x, z, w, d, h, kind: 'building', color: MATERIAL_MAP_COLOR[material] ?? '#8b8378', material };
+            if (e.yawRad) block.yawRad = e.yawRad;
+            blocks.push(block);
           }
         }
         break;
@@ -596,7 +598,7 @@ export function surfaceAt(bake: CityBake, x: number, z: number, drawbridgeOpenRa
     return 'water';
   }
   // A path road runs over whatever ground it crosses.
-  for (const e of bake.pathEdges) if (distanceToEdge(bake.roadGraph.nodes, e, x, z) <= e.halfWidth) return 'asphalt';
+  for (const e of edgesNear(bake.roadGraph.nodes, bake.pathEdges, x, z)) if (distanceToEdge(bake.roadGraph.nodes, e, x, z) <= e.halfWidth) return 'asphalt';
   for (const l of bake.lawns) if (inRect(l, x, z)) return 'grass';
   for (const r of bake.pavedRects) if (inRect(r, x, z)) return 'sidewalk';
   return 'asphalt';

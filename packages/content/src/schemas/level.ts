@@ -143,8 +143,11 @@ export const Level = z.strictObject({
           widthM: Positive.default(20).describe('full width of the road, metres'),
           /** Rounds each bend into an arc of this radius (0 keeps sharp corners). */
           curveRadiusM: NonNegative.default(0),
-          /** A freeway's junctions (merges, ramps) have no traffic lights. */
-          kind: z.enum(['street', 'freeway']).default('street'),
+          /**
+           * `street`: an arterial with lights where three or more meet. `local`: a side
+           * street, no lights of its own. `freeway`: merges and ramps without lights.
+           */
+          kind: z.enum(['street', 'local', 'freeway']).default('street'),
         }),
       )
       .default([]),

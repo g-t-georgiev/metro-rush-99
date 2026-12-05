@@ -1,5 +1,7 @@
 import { ContentCatalog } from '@metro/content';
 import { CityBake, ROAD_HALF_WIDTH_M } from '../game/cityBake';
+import { DECK_THICKNESS_M } from '../game/roadDecks';
+import { DECK_MIN_Y_M, edgesFromNodes } from '../game/roadNetwork';
 import { entityAnchor, LevelDoc } from './levelEdits';
 import { entityOutlines, EntityShape, pickEntity } from './entityPick';
 
@@ -22,45 +24,96 @@ const NEEDS_CHECKPOINTS = new Set(['checkpoint', 'circuit', 'blitz']);
 /** Overlaps smaller than this (metres) are ignored: footprints may touch the curb. */
 const OVERLAP_SLACK_M = 0.5;
 
-function aabb(s: EntityShape): { x0: number; x1: number; z0: number; z1: number } {
-  if (s.type === 'circle') return { x0: s.x - s.r, x1: s.x + s.r, z0: s.z - s.r, z1: s.z + s.r };
-  const c = Math.abs(Math.cos(s.yawRad));
-  const n = Math.abs(Math.sin(s.yawRad));
-  const hx = (s.w * c + s.d * n) / 2;
-  const hz = (s.w * n + s.d * c) / 2;
-  return { x0: s.x - hx, x1: s.x + hx, z0: s.z - hz, z1: s.z + hz };
+
+/** A stretch of baked road: its centre line, half width, deck height (0 on the street), and what to call it. */
+interface RoadBand {
+  ax: number;
+  az: number;
+  bx: number;
+  bz: number;
+  halfWidth: number;
+  /** Underside height for a raised road: what stands lower than this fits under it. */
+  clearance: number;
+  label: string;
 }
 
-type Box = { x0: number; x1: number; z0: number; z1: number };
-
-/** The baked road pieces as boxes (the grid's lines stop at the river, so the bake is the truth). */
-function roadBoxes(bake: CityBake): Array<Box & { label: string }> {
+/** Every baked road stretch, at any angle (the grid's lines stop at the river, so the bake is the truth). */
+function roadBands(bake: CityBake): RoadBand[] {
   const nodes = bake.roadGraph.nodes;
-  const out: Array<Box & { label: string }> = [];
-  for (const n of nodes) {
-    for (const id of n.neighbors) {
-      const m = nodes[id];
-      if (!m || id < n.id) continue;
-      // A road at an angle has no tight box; its overlaps are left to the play-test.
-      if (n.x !== m.x && n.z !== m.z) continue;
-      out.push({
-        x0: Math.min(n.x, m.x) - ROAD_HALF_WIDTH_M,
-        x1: Math.max(n.x, m.x) + ROAD_HALF_WIDTH_M,
-        z0: Math.min(n.z, m.z) - ROAD_HALF_WIDTH_M,
-        z1: Math.max(n.z, m.z) + ROAD_HALF_WIDTH_M,
-        label: n.x === m.x ? `the avenue at x = ${n.x}` : `the street at z = ${n.z}`,
-      });
-    }
-  }
-  return out;
+  const edges = bake.roadGraph.edges ?? edgesFromNodes(nodes, ROAD_HALF_WIDTH_M);
+  return edges.map((e) => {
+    const A = nodes[e.a];
+    const B = nodes[e.b];
+    const low = Math.min(A.y ?? 0, B.y ?? 0);
+    const label =
+      !e.path && A.x === B.x
+        ? `the avenue at x = ${A.x}`
+        : !e.path && A.z === B.z
+          ? `the street at z = ${A.z}`
+          : `the road from (${Math.round(A.x)}, ${Math.round(A.z)}) to (${Math.round(B.x)}, ${Math.round(B.z)})`;
+    return { ax: A.x, az: A.z, bx: B.x, bz: B.z, halfWidth: e.halfWidth, clearance: low > DECK_MIN_Y_M ? low - DECK_THICKNESS_M : 0, label };
+  });
 }
 
-const overlaps = (a: Box, b: Box, slack = 0) => a.x1 > b.x0 + slack && a.x0 < b.x1 - slack && a.z1 > b.z0 + slack && a.z0 < b.z1 - slack;
+/** The corners of a shape's footprint, turned as it is. */
+function corners(s: Extract<EntityShape, { type: 'box' }>): Array<[number, number]> {
+  const c = Math.cos(s.yawRad);
+  const n = Math.sin(s.yawRad);
+  return [
+    [-1, -1],
+    [1, -1],
+    [1, 1],
+    [-1, 1],
+  ].map(([i, k]): [number, number] => {
+    const lx = (i * s.w) / 2;
+    const lz = (k * s.d) / 2;
+    // As a mesh turns: local x toward -z for a positive yaw.
+    return [s.x + lx * c + lz * n, s.z - lx * n + lz * c];
+  });
+}
+
+function pointSegment(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
+  const lx = bx - ax;
+  const lz = bz - az;
+  const len2 = lx * lx + lz * lz || 1;
+  const t = Math.max(0, Math.min(1, ((px - ax) * lx + (pz - az) * lz) / len2));
+  return Math.hypot(ax + lx * t - px, az + lz * t - pz);
+}
+
+function segmentsCross(a: [number, number], b: [number, number], c: [number, number], d: [number, number]): boolean {
+  const o = (p: [number, number], q: [number, number], r: [number, number]) => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]));
+  return o(a, b, c) !== o(a, b, d) && o(c, d, a) !== o(c, d, b);
+}
+
+/** How far a footprint is from a road's centre line (0 when the line runs through it). */
+function shapeToRoad(s: EntityShape, r: RoadBand): number {
+  if (s.type === 'circle') return Math.max(0, pointSegment(s.x, s.z, r.ax, r.az, r.bx, r.bz) - s.r);
+  const poly = corners(s);
+  const a: [number, number] = [r.ax, r.az];
+  const b: [number, number] = [r.bx, r.bz];
+  // The line's ends inside the footprint, or crossing one of its sides.
+  const inside = (px: number, pz: number) => {
+    const dx = px - s.x;
+    const dz = pz - s.z;
+    const c = Math.cos(s.yawRad);
+    const n = Math.sin(s.yawRad);
+    return Math.abs(dx * c - dz * n) <= s.w / 2 && Math.abs(dx * n + dz * c) <= s.d / 2;
+  };
+  if (inside(r.ax, r.az) || inside(r.bx, r.bz)) return 0;
+  let best = Infinity;
+  for (let i = 0; i < 4; i++) {
+    const p = poly[i];
+    const q = poly[(i + 1) % 4];
+    if (segmentsCross(a, b, p, q)) return 0;
+    best = Math.min(best, pointSegment(p[0], p[1], r.ax, r.az, r.bx, r.bz), pointSegment(r.ax, r.az, p[0], p[1], q[0], q[1]), pointSegment(r.bx, r.bz, p[0], p[1], q[0], q[1]));
+  }
+  return best;
+}
 
 export function levelWarnings(doc: LevelDoc, catalog: ContentCatalog, bake: CityBake): LevelWarning[] {
   const out: LevelWarning[] = [];
   const h = doc.bounds.halfExtent;
-  const roads = roadBoxes(bake);
+  const roads = roadBands(bake);
 
   const entities = doc.entities ?? [];
   const outlines = entityOutlines(doc, catalog);
@@ -78,7 +131,8 @@ export function levelWarnings(doc: LevelDoc, catalog: ContentCatalog, bake: City
     }
     if (!OFF_ROAD_KINDS.has(e.kind)) return;
     for (const s of o.shapes) {
-      const road = roads.find((r) => overlaps(aabb(s), r, OVERLAP_SLACK_M));
+      // Under a raised road is fine for something low enough to fit beneath it.
+      const road = roads.find((r) => (r.clearance === 0 || o.height > r.clearance) && shapeToRoad(s, r) < r.halfWidth - OVERLAP_SLACK_M);
       if (road) {
         out.push({ message: `${name(o.index)} stands on ${road.label}`, entity: o.index });
         return;
