@@ -34,7 +34,10 @@ skill:
   `/editor/` (`editor/index.html`, a second Vite input). `levelSource.ts`
   opens a bundled level or a JSON file and validates it like the content
   build; `levelEdits.ts` holds the pure edits (roads, block painting) on
-  the level as written in its file; `entityPick.ts` outlines and picks
+  the level as written in its file; `pathEdits.ts` the edits for roads at
+  any angle (`roads.paths`: points, heights, width, kind, curves) and for
+  outlines of any shape (water, river channels, parks, plazas), used by the
+  plan's Roads (P) and Areas (A) tools; `entityPick.ts` outlines and picks
   entities; `schemaFields.ts` reads field specs from the zod level schema
   and `SchemaForm.tsx` renders them (the inspector, mission, population and
   level forms); `levelWarnings.ts` finds valid-but-wrong layouts;
@@ -53,7 +56,10 @@ skill:
   `PlaytestSession` (`src/game/playtestSession.ts`) that loads it and calls
   `GameHost.reloadLevel()` on each newer write.
 - `src/game/` — Vehicle roster (`vehicles.ts`), the city bake (`cityBake.ts`:
-  level JSON to road graph, colliders, surfaces, props and minimap, no GPU)
+  level JSON to road graph, colliders, surfaces, props and minimap, no GPU;
+  roads at any angle and raised decks come from `roadNetwork.ts` and
+  `roadDecks.ts`, water and ground of any shape from `areas.ts`, with a
+  railed bridge wherever a ground road crosses water)
   the simulated city over it (`citySim.ts`: colliders, props, drawbridge and
   train as plain data) and the city's visuals drawn over that same object
   (`cityBuilder.ts`, `createCityWorld`),
