@@ -264,5 +264,6 @@ function makeBody(x: number, y: number, z: number, mass: number, radius: number)
     radius,
     stunTimer: 0,
     headingRad: 0,
+    rideHeight: y,
   };
 }

@@ -93,3 +93,15 @@ describe('city bake', () => {
     expect(errors[1]).toContain(`entities[${n + 1}].prefab: no structure "nope"`);
   });
 });
+
+describe('ground under AI cars', () => {
+  test('a fixed bridge deck stands above the street; elsewhere the ground is the street', async () => {
+    const { bakeMidtown } = await import('./midtown');
+    const { groundHeightAt } = await import('../src/game/cityBake');
+    const bake = bakeMidtown();
+    expect(bake.bridges.length).toBeGreaterThan(0);
+    const b = bake.bridges[0];
+    expect(groundHeightAt(bake, b.x, b.z)).toBeGreaterThan(0.5);
+    expect(groundHeightAt(bake, b.x + b.lengthM, b.z)).toBe(0);
+  });
+});

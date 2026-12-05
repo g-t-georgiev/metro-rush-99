@@ -504,6 +504,14 @@ export function bakeLevel(level: Level, catalog: ContentCatalog): CityBake {
  * bridge (the drawbridge only while its leaves are low enough to drive),
  * then grass on a lawn, then paving; everything else is road.
  */
+/** The height of the drivable ground at (x, z): a fixed bridge's deck, or the street (0). */
+export function groundHeightAt(bake: Pick<CityBake, 'bridges'>, x: number, z: number): number {
+  for (const b of bake.bridges) {
+    if (Math.abs(x - b.x) <= b.lengthM * 0.5 && Math.abs(z - b.z) <= b.widthM * 0.5) return BRIDGE_DECK_TOP_M;
+  }
+  return 0;
+}
+
 export function surfaceAt(bake: CityBake, x: number, z: number, drawbridgeOpenRatio: number): SurfaceType {
   const { river, drawbridge } = bake;
   if (river && Math.abs(x - river.x) <= river.width * 0.5) {

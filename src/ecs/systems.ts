@@ -397,6 +397,9 @@ export class WebGLRenderSystem extends System {
     flipQ: quat.identity(),
     steeredFlip: quat.identity(),
     fwd: vec3.create(),
+    /** The player's drawn pose, kept for the mirror: interpPos/fwd are reused for every other car after the player. */
+    mirrorPos: vec3.create(),
+    mirrorFwd: vec3.create(),
     flatQ: quat.identity(),
     shadowPos: vec3.create(),
     shadowScale: vec3.create(),
@@ -538,6 +541,8 @@ export class WebGLRenderSystem extends System {
 
       // Update headlight uniform pos/dir from player forward
       quat.getForward(fwd, interpRot);
+      vec3.copy(this.scratch.mirrorPos, interpPos);
+      vec3.copy(this.scratch.mirrorFwd, fwd);
       const hp = this.renderer.headlightPos;
       hp[0] = interpPos.x + fwd.x * 1.8;
       hp[1] = interpPos.y + 0.7;
@@ -630,7 +635,6 @@ export class WebGLRenderSystem extends System {
 
     if (this.mirrorEnabled && players.length > 0) {
       const car = world.requireComponent(players[0], PlayerVehicleComponent).vehicle;
-      // interpPos / fwd still hold the player's interpolated pose from the loop above.
       this.drawRearViewMirror(items, batches, car.config.halfLength);
     }
   }
@@ -652,7 +656,7 @@ export class WebGLRenderSystem extends System {
     batches: readonly InstancedMeshBatch[],
     halfLength: number,
   ): void {
-    const { interpPos, fwd } = this.scratch;
+    const { mirrorPos: interpPos, mirrorFwd: fwd } = this.scratch;
     const cam = this.mirrorCamera;
     // Just behind the rear bumper at roof height, looking back along the road.
     const fx = fwd.x;
