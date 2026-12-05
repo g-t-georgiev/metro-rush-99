@@ -45,6 +45,30 @@ import {
   snapRoad,
 } from './levelEdits';
 import { bundledLevelFile, openLevelData } from './levelSource';
+import {
+  addArea,
+  addPath,
+  AreaKind,
+  channelPreview,
+  insertOutlinePoint,
+  insertPathPoint,
+  isClosedOutline,
+  moveOutlinePoint,
+  movePathPoint,
+  outlinePoints,
+  PATH_SNAP_M,
+  pathAt,
+  pathList,
+  pathPoint,
+  PathStyle,
+  pointHandles,
+  removeOutlinePoint,
+  removePath,
+  removePathPoint,
+  setPathField,
+  setPathPointHeight,
+  snapPathPoint,
+} from './pathEdits';
 import { PlanView, worldToScreen } from './viewport';
 import { probeDevSave, saveToRepo } from './devSave';
 import { Preview3D, PreviewSelection } from './Preview3D';
@@ -93,6 +117,21 @@ export function EditorApp() {
   const [dragRoad, setDragRoad] = useState<{ index: number; pos: number } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
+  /** The road at any angle picked with the roads-at-any-angle tool. */
+  const [selectedPath, setSelectedPath] = useState<number | null>(null);
+  /** Points of a road or outline being drawn, in order, with the tool drawing them (another tool drops them). */
+  const [drafted, setDrafted] = useState<{ tool: ToolName; points: Array<[number, number]> } | null>(null);
+  const draft = drafted && drafted.tool === toolName ? drafted.points : null;
+  const setDraft = (points: Array<[number, number]> | null) => setDrafted(points ? { tool: toolName, points } : null);
+  const [pathStyle, setPathStyle] = useState<PathStyle>({ widthM: 16, kind: 'street', curveRadiusM: 0 });
+  /** Height of the points a new road is drawn with (0: on the ground). */
+  const [pathHeight, setPathHeight] = useState(0);
+  const [areaKind, setAreaKind] = useState<AreaKind>('water');
+  const [channelWidth, setChannelWidth] = useState(30);
+  /** A point handle being dragged: of a road (`path`) or of an entity's outline. */
+  const pointDrag = useRef<{ target: 'path' | 'outline'; index: number; k: number; pushed: boolean } | null>(null);
+  /** When and where the last draft point went down, to finish a draft on a double click. */
+  const lastDraftClick = useRef<{ t: number; x: number; z: number } | null>(null);
   const [tab, setTab] = useState<SideTab>('edit');
   const [placing, setPlacing] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>(() => readViewMode());
@@ -109,6 +148,8 @@ export function EditorApp() {
     setHistory(fresh(next));
     setDragRoad(null);
     setSelected(null);
+    setSelectedPath(null);
+    setDraft(null);
     const level = next.parseErrors ? null : openLevelData(next.data, next.source).level;
     if (level) {
       if (THEMES.some((t) => t.id === level.theme)) setThemeId(level.theme);
@@ -205,6 +246,30 @@ export function EditorApp() {
     return () => clearTimeout(t);
   }, [notice]);
 
+  /** Turns the points drawn so far into a road or an area. */
+  const finishDraft = () => {
+    const pts = draft;
+    setDraft(null);
+    lastDraftClick.current = null;
+    if (!doc || !pts) return;
+    if (toolName === 'path') {
+      const r = addPath(doc, pts.map(([x, z]) => pathPoint(x, z, pathHeight)), pathStyle);
+      commit(r);
+      if (r.ok) {
+        setSelectedPath(pathList(r.doc).length - 1);
+        setSelected(null);
+      }
+    } else if (toolName === 'area') {
+      const r = addArea(doc, areaKind, pts, channelWidth);
+      commit(r);
+      if (r.ok) {
+        setSelected(r.doc.entities!.length - 1);
+        setTab('edit');
+        setToolName('select');
+      }
+    }
+  };
+
   const keyHandler = useRef<(e: KeyboardEvent) => void>(() => {});
   keyHandler.current = (e: KeyboardEvent) => {
     const mod = e.ctrlKey || e.metaKey;
@@ -216,6 +281,35 @@ export function EditorApp() {
     }
     const target = e.target as HTMLElement | null;
     if (target && /^(INPUT|SELECT|TEXTAREA)$/.test(target.tagName)) return;
+    if (draft) {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        finishDraft();
+        return;
+      }
+      if (e.key === 'Escape') {
+        setDraft(null);
+        return;
+      }
+      if (e.key === 'Backspace' || e.key === 'Delete') {
+        e.preventDefault();
+        setDraft(draft.length > 1 ? draft.slice(0, -1) : null);
+        return;
+      }
+    }
+    if (toolName === 'path' && selectedPath !== null && doc) {
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        const r = removePath(doc, selectedPath);
+        commit(r);
+        if (r.ok) setSelectedPath(null);
+        return;
+      }
+      if (e.key === 'Escape') {
+        setSelectedPath(null);
+        return;
+      }
+    }
     const sel = doc && selected !== null && doc.entities?.[selected] ? selected : null;
     if (sel !== null && doc) {
       const e0 = doc.entities![sel];
@@ -327,9 +421,24 @@ export function EditorApp() {
     if (toolName === 'select') {
       const sel = selected !== null && doc.entities?.[selected] ? selected : null;
       const handle = (pxPerM: number) => (sel !== null ? rotateHandle(doc.entities![sel], outlines[sel].shapes[0], pxPerM) : null);
+      const selPoints = sel !== null ? outlinePoints(doc.entities![sel]) : null;
+      const selHandles = sel !== null && selPoints ? pointHandles(selPoints, isClosedOutline(doc.entities![sel])) : null;
       return {
         cursor: 'cursor-default',
         down: (w, button, pxPerM) => {
+          // An outline's points: drag one, right-click to take it out, drag a side's middle to add one.
+          if (sel !== null && selHandles) {
+            const hit = handleAt(selHandles, w, pxPerM);
+            if (hit) {
+              if (hit.mid && button === 0) {
+                const r = insertOutlinePoint(doc, sel, hit.k, w.x, w.z);
+                commit(r);
+                pointDrag.current = { target: 'outline', index: sel, k: hit.k + 1, pushed: r.ok };
+              } else if (!hit.mid && button === 2) commit(removeOutlinePoint(doc, sel, hit.k));
+              else if (!hit.mid && button === 0) pointDrag.current = { target: 'outline', index: sel, k: hit.k, pushed: false };
+              return true;
+            }
+          }
           if (button !== 0) return false;
           const hnd = handle(pxPerM);
           if (sel !== null && hnd && Math.hypot(w.x - hnd.x, w.z - hnd.z) <= HANDLE_PX / pxPerM) {
@@ -344,6 +453,14 @@ export function EditorApp() {
           return true;
         },
         move: (w) => {
+          const pd = pointDrag.current;
+          if (pd) {
+            const r = moveOutlinePoint(doc, pd.index, pd.k, w.x, w.z);
+            if (r.ok && r.doc === doc) return;
+            commit(r, pd.pushed);
+            pd.pushed = pd.pushed || r.ok;
+            return;
+          }
           const g = grab.current;
           if (!g) return;
           const e0 = doc.entities?.[g.index];
@@ -361,8 +478,10 @@ export function EditorApp() {
         },
         up: () => {
           grab.current = null;
+          pointDrag.current = null;
         },
         overlay: (ctx, view) => {
+          if (selHandles) drawHandles(ctx, view, selHandles);
           const hover = cursor ? pickEntity(outlines, cursor.x, cursor.z, view.pxPerM) : null;
           if (hover !== null && hover !== sel) {
             ctx.strokeStyle = 'rgba(226,232,240,0.7)';
@@ -449,6 +568,101 @@ export function EditorApp() {
         },
       };
     }
+    if (toolName === 'path' || toolName === 'area') {
+      const isPath = toolName === 'path';
+      const sp = isPath && selectedPath !== null && pathList(doc)[selectedPath] ? selectedPath : null;
+      const spHandles = sp !== null ? pointHandles(pathList(doc)[sp].points, false) : null;
+      const landing = (w: { x: number; z: number }, pxPerM: number) =>
+        isPath ? snapPathPoint(doc, opened.bake, w.x, w.z, Math.max(PATH_SNAP_M, 8 / pxPerM), pathHeight) : { x: Math.round(w.x), z: Math.round(w.z), snapped: false };
+      return {
+        cursor: 'cursor-crosshair',
+        down: (w, button, pxPerM) => {
+          if (draft) {
+            if (button === 2) {
+              finishDraft();
+              return true;
+            }
+            if (button !== 0) return false;
+            const p = landing(w, pxPerM);
+            const last = lastDraftClick.current;
+            const now = performance.now();
+            // A second click on the same spot finishes, as a double click does.
+            if (last && now - last.t < DOUBLE_CLICK_MS && Math.hypot(last.x - w.x, last.z - w.z) * pxPerM < HANDLE_PX) {
+              finishDraft();
+              return true;
+            }
+            lastDraftClick.current = { t: now, x: w.x, z: w.z };
+            const prev = draft[draft.length - 1];
+            if (prev[0] !== p.x || prev[1] !== p.z) setDraft([...draft, [p.x, p.z]]);
+            return true;
+          }
+          if (sp !== null && spHandles) {
+            const hit = handleAt(spHandles, w, pxPerM);
+            if (hit) {
+              if (hit.mid && button === 0) {
+                const r = insertPathPoint(doc, sp, hit.k, w.x, w.z);
+                commit(r);
+                pointDrag.current = { target: 'path', index: sp, k: hit.k + 1, pushed: r.ok };
+              } else if (!hit.mid && button === 2) commit(removePathPoint(doc, sp, hit.k));
+              else if (!hit.mid && button === 0) pointDrag.current = { target: 'path', index: sp, k: hit.k, pushed: false };
+              return true;
+            }
+          }
+          if (button !== 0) return false;
+          if (isPath) {
+            const hit = pathAt(doc, w.x, w.z);
+            if (hit !== null) {
+              setSelectedPath(hit);
+              setSelected(null);
+              return true;
+            }
+            setSelectedPath(null);
+          }
+          const p = landing(w, pxPerM);
+          setDraft([[p.x, p.z]]);
+          lastDraftClick.current = { t: performance.now(), x: w.x, z: w.z };
+          return true;
+        },
+        move: (w) => {
+          const pd = pointDrag.current;
+          if (!pd) return;
+          const r = movePathPoint(doc, pd.index, pd.k, w.x, w.z);
+          if (r.ok && r.doc === doc) return;
+          commit(r, pd.pushed);
+          pd.pushed = pd.pushed || r.ok;
+        },
+        up: () => {
+          pointDrag.current = null;
+        },
+        overlay: (ctx, view) => {
+          if (isPath && draft === null && cursor && sp === null) {
+            const hover = pathAt(doc, cursor.x, cursor.z);
+            if (hover !== null) strokePath(ctx, view, pathList(doc)[hover], 'rgba(226,232,240,0.7)');
+          }
+          if (sp !== null && spHandles) {
+            strokePath(ctx, view, pathList(doc)[sp], '#f59e0b');
+            drawHandles(ctx, view, spHandles, pathList(doc)[sp].points.map((q) => q[2] ?? 0));
+          }
+          const at = cursor ? landing(cursor, view.pxPerM) : null;
+          const pts: Array<[number, number]> = [...(draft ?? []), ...(at ? [[at.x, at.z] as [number, number]] : [])];
+          const color = isPath ? '#4ade80' : AREA_COLORS[areaKind];
+          if (draft && pts.length >= 2) {
+            if (isPath) strokePath(ctx, view, { points: pts, widthM: pathStyle.widthM }, color, 0.25);
+            else if (areaKind === 'channel') for (const poly of channelPreview(pts, channelWidth)) fillOutline(ctx, view, poly, color, 0.25, true);
+            else fillOutline(ctx, view, pts, color, 0.25, pts.length >= 3);
+          }
+          if (draft) drawHandles(ctx, view, { corners: draft, mids: [] });
+          if (at) {
+            const c = worldToScreen(view, at.x, at.z);
+            ctx.strokeStyle = at.snapped ? '#22d3ee' : color;
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(c.x, c.y, at.snapped ? HANDLE_PX : HANDLE_PX * 0.6, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+        },
+      };
+    }
     if (toolName === 'road') {
       return {
         cursor: 'cursor-crosshair',
@@ -511,7 +725,8 @@ export function EditorApp() {
         }
       },
     };
-  }, [doc, toolName, axis, fill, dragRoad, cursor, cells, opened.catalog, outlines, selected, placing, missionIndex]);
+  }, [doc, toolName, axis, fill, dragRoad, cursor, cells, opened.catalog, opened.bake, outlines, selected, placing, missionIndex, draft, selectedPath, pathStyle, pathHeight, areaKind, channelWidth]);
+
 
   const scene = useMemo<PlanScene | null>(() => {
     if (!opened.level || !opened.bake) return null;
@@ -679,6 +894,64 @@ export function EditorApp() {
                   <span className="text-slate-500">Click to add, drag to move, right-click to remove</span>
                 </div>
               )}
+              {toolName === 'path' && (
+                <div className="flex flex-wrap items-center gap-2 bg-slate-950/90 border border-slate-700 px-2 py-1 text-xs text-slate-300 max-w-[42rem]" data-testid="path-options">
+                  <label className="flex items-center gap-1">
+                    Width
+                    <select className="bg-slate-900 border border-slate-700 px-1" value={pathStyle.widthM} onChange={(e) => setPathStyle({ ...pathStyle, widthM: Number(e.target.value) })}>
+                      {PATH_WIDTHS.map((w) => (
+                        <option key={w} value={w}>
+                          {w} m
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="flex items-center gap-1">
+                    Kind
+                    <select className="bg-slate-900 border border-slate-700 px-1" value={pathStyle.kind} onChange={(e) => setPathStyle({ ...pathStyle, kind: e.target.value as PathStyle['kind'] })}>
+                      {PATH_KINDS.map(([k, label]) => (
+                        <option key={k} value={k}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="flex items-center gap-1">
+                    Curves
+                    <input type="number" min={0} step={5} className="w-14 bg-slate-900 border border-slate-700 px-1" value={pathStyle.curveRadiusM} onChange={(e) => setPathStyle({ ...pathStyle, curveRadiusM: Math.max(0, Number(e.target.value) || 0) })} />
+                    m
+                  </label>
+                  <label className="flex items-center gap-1" title="Draw the new road this high: 0 on the ground, 6 m or more to pass over other roads">
+                    Height
+                    <input type="number" min={0} step={1} className="w-12 bg-slate-900 border border-slate-700 px-1" value={pathHeight} onChange={(e) => setPathHeight(Math.max(0, Number(e.target.value) || 0))} />
+                    m
+                  </label>
+                  <span className="text-slate-500 w-full">
+                    {draft ? 'Click to add points; double-click, Enter or right-click to finish; Backspace undoes a point, Esc cancels' : 'Click empty ground to start a road, click a road to edit its points (drag, right-click to remove, drag a middle dot to add)'}
+                  </span>
+                </div>
+              )}
+              {toolName === 'area' && (
+                <div className="flex flex-wrap items-center gap-2 bg-slate-950/90 border border-slate-700 px-2 py-1 text-xs text-slate-300 max-w-[42rem]" data-testid="area-options">
+                  {AREA_KINDS.map(([k, label]) => (
+                    <label key={k} className="flex items-center gap-1 cursor-pointer">
+                      <input type="radio" name="area-kind" checked={areaKind === k} onChange={() => setAreaKind(k)} className="accent-amber-500" />
+                      <span className="inline-block w-2.5 h-2.5" style={{ background: AREA_COLORS[k] }} />
+                      {label}
+                    </label>
+                  ))}
+                  {areaKind === 'channel' && (
+                    <label className="flex items-center gap-1">
+                      Width
+                      <input type="number" min={4} step={2} className="w-14 bg-slate-900 border border-slate-700 px-1" value={channelWidth} onChange={(e) => setChannelWidth(Math.max(4, Number(e.target.value) || 4))} />
+                      m
+                    </label>
+                  )}
+                  <span className="text-slate-500 w-full">
+                    {areaKind === 'channel' ? 'Click along the river' : 'Click round the outline'}; double-click, Enter or right-click to finish. Select it afterwards to drag its points.
+                  </span>
+                </div>
+              )}
               {toolName === 'paint' && (
                 <div className="flex items-center gap-2 bg-slate-950/90 border border-slate-700 px-2 py-1 text-xs text-slate-300">
                   {FILLS.map(([f, label]) => (
@@ -781,6 +1054,74 @@ export function EditorApp() {
               </button>
             ))}
           </div>
+
+          {tab === 'edit' && doc && toolName === 'path' && selectedPath !== null && pathList(doc)[selectedPath] && (() => {
+            const p = pathList(doc)[selectedPath];
+            const sp = selectedPath;
+            return (
+              <section className="p-3 border-b border-slate-800 space-y-2" aria-labelledby="road-h" data-testid="road-inspector">
+                <h2 id="road-h" className="text-xs font-semibold text-amber-400">
+                  Road {p.id ? `"${p.id}"` : sp + 1}
+                </h2>
+                <div className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-1 items-center text-xs">
+                  <label htmlFor="road-width" className="text-slate-400">Width (m)</label>
+                  <input id="road-width" type="number" min={4} step={2} className="bg-slate-900 border border-slate-700 px-1" value={p.widthM ?? 20} onChange={(e) => commit(setPathField(doc, sp, 'widthM', Number(e.target.value) === 20 ? undefined : Math.max(4, Number(e.target.value) || 4)))} />
+                  <label htmlFor="road-kind" className="text-slate-400">Kind</label>
+                  <select id="road-kind" className="bg-slate-900 border border-slate-700 px-1" value={p.kind ?? 'street'} onChange={(e) => commit(setPathField(doc, sp, 'kind', e.target.value === 'street' ? undefined : e.target.value))}>
+                    {PATH_KINDS.map(([k, label]) => (
+                      <option key={k} value={k}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                  <label htmlFor="road-curve" className="text-slate-400">Curve radius (m)</label>
+                  <input id="road-curve" type="number" min={0} step={5} className="bg-slate-900 border border-slate-700 px-1" value={p.curveRadiusM ?? 0} onChange={(e) => commit(setPathField(doc, sp, 'curveRadiusM', Number(e.target.value) > 0 ? Number(e.target.value) : undefined))} />
+                </div>
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="text-slate-500">
+                      <th className="text-left font-normal">#</th>
+                      <th className="text-left font-normal">x</th>
+                      <th className="text-left font-normal">z</th>
+                      <th className="text-left font-normal">height</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {p.points.map((q, k) => (
+                      <tr key={k}>
+                        <td className="text-slate-500">{k + 1}</td>
+                        <td className="font-mono">{q[0]}</td>
+                        <td className="font-mono">{q[1]}</td>
+                        <td>
+                          <input
+                            type="number"
+                            min={0}
+                            step={1}
+                            aria-label={`height of point ${k + 1}`}
+                            className="w-16 bg-slate-900 border border-slate-700 px-1"
+                            value={q[2] ?? 0}
+                            onChange={(e) => commit(setPathPointHeight(doc, sp, k, Math.max(0, Number(e.target.value) || 0)))}
+                          />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <p className="text-xs text-slate-500">Raise points 6 m or more to pass over other roads; a road rises and falls between its points.</p>
+                <button
+                  type="button"
+                  className="text-xs px-2 py-0.5 border border-rose-800 text-rose-300 hover:border-rose-400"
+                  onClick={() => {
+                    const r = removePath(doc, sp);
+                    commit(r);
+                    if (r.ok) setSelectedPath(null);
+                  }}
+                >
+                  Delete road
+                </button>
+              </section>
+            );
+          })()}
 
           {tab === 'edit' && doc && selected !== null && doc.entities?.[selected] && (
             <section className="p-3 border-b border-slate-800" aria-labelledby="inspector-h">
@@ -1010,7 +1351,7 @@ export function EditorApp() {
               ))}
             </div>
             <p className="mt-3 text-xs text-slate-500">
-              Drag to pan (middle-drag while a tool is on), scroll or pinch to zoom. Keys: V pan, S select, R roads, B blocks, Ctrl+Z undo. With a selection: drag to move, the handle or Q/E to turn, arrows to nudge, Del to delete, Ctrl+D to duplicate. Drop a level file on the plan to open it.
+              Drag to pan (middle-drag while a tool is on), scroll or pinch to zoom. Keys: V pan, S select, R grid roads, P roads at any angle, A water and ground areas, B blocks, Ctrl+Z undo. With a selection: drag to move, the handle or Q/E to turn, arrows to nudge, Del to delete, Ctrl+D to duplicate. Drop a level file on the plan to open it.
             </p>
           </section>
         </aside>
@@ -1019,7 +1360,7 @@ export function EditorApp() {
   );
 }
 
-type ToolName = 'pan' | 'select' | 'place' | 'road' | 'paint' | 'checkpoint';
+type ToolName = 'pan' | 'select' | 'place' | 'road' | 'path' | 'area' | 'paint' | 'checkpoint';
 type SideTab = 'edit' | 'missions' | 'population' | 'level';
 const SIDE_TABS: Array<[SideTab, string]> = [
   ['edit', 'Entities'],
@@ -1034,10 +1375,27 @@ const POLICE_CARS = GAME_CONTENT.all(ContentFormat.Vehicle)
 const TOOLS: Array<[ToolName, string, string]> = [
   ['pan', 'Pan', 'v'],
   ['select', 'Select', 's'],
-  ['road', 'Roads', 'r'],
+  ['road', 'Grid', 'r'],
+  ['path', 'Roads', 'p'],
+  ['area', 'Areas', 'a'],
   ['paint', 'Blocks', 'b'],
 ];
-const TOOL_KEYS: Record<string, ToolName> = { v: 'pan', escape: 'select', s: 'select', r: 'road', b: 'paint' };
+const TOOL_KEYS: Record<string, ToolName> = { v: 'pan', escape: 'select', s: 'select', r: 'road', p: 'path', a: 'area', b: 'paint' };
+/** Two clicks on one spot within this long finish a road or outline. */
+const DOUBLE_CLICK_MS = 400;
+const AREA_KINDS: Array<[AreaKind, string]> = [
+  ['water', 'Water'],
+  ['channel', 'River'],
+  ['grass', 'Park'],
+  ['plaza', 'Plaza'],
+];
+const AREA_COLORS: Record<AreaKind, string> = { water: '#3b82f6', channel: '#3b82f6', grass: '#4ade80', plaza: '#94a3b8' };
+const PATH_WIDTHS = [8, 12, 16, 20, 24, 30];
+const PATH_KINDS: Array<[PathStyle['kind'], string]> = [
+  ['street', 'Street'],
+  ['local', 'Side street'],
+  ['freeway', 'Freeway'],
+];
 /** The palette item that places a marker rather than a structure. */
 const MARKER_ITEM = '__marker';
 /** Rotate handle size and distance beyond the outline, in screen pixels. */
@@ -1194,4 +1552,87 @@ function strokeCell(ctx: CanvasRenderingContext2D, view: PlanView, c: { x0: numb
   const a = worldToScreen(view, c.x0, c.z0);
   const b = worldToScreen(view, c.x1, c.z1);
   ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
+}
+
+/** Which point handle (or side middle, `mid`) is under (x, z), within a few pixels. */
+function handleAt(h: { corners: Array<[number, number]>; mids: Array<[number, number]> }, w: { x: number; z: number }, pxPerM: number): { k: number; mid: boolean } | null {
+  const r = HANDLE_PX / pxPerM;
+  const k = h.corners.findIndex(([x, z]) => Math.hypot(x - w.x, z - w.z) <= r);
+  if (k >= 0) return { k, mid: false };
+  const m = h.mids.findIndex(([x, z]) => Math.hypot(x - w.x, z - w.z) <= r * 0.8);
+  return m >= 0 ? { k: m, mid: true } : null;
+}
+
+/** Square handles on the points, small round ones on each side's middle; a raised point shows its height. */
+function drawHandles(
+  ctx: CanvasRenderingContext2D,
+  view: PlanView,
+  h: { corners: Array<[number, number]>; mids: Array<[number, number]> },
+  heights?: number[],
+): void {
+  ctx.lineWidth = 1.5;
+  for (const [x, z] of h.mids) {
+    const c = worldToScreen(view, x, z);
+    ctx.fillStyle = 'rgba(15,23,42,0.85)';
+    ctx.strokeStyle = '#f59e0b';
+    ctx.beginPath();
+    ctx.arc(c.x, c.y, HANDLE_PX * 0.45, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.font = '700 11px "JetBrains Mono", monospace';
+  h.corners.forEach(([x, z], i) => {
+    const c = worldToScreen(view, x, z);
+    const s = HANDLE_PX * 0.7;
+    ctx.fillStyle = '#f59e0b';
+    ctx.strokeStyle = '#0f172a';
+    ctx.fillRect(c.x - s, c.y - s, s * 2, s * 2);
+    ctx.strokeRect(c.x - s, c.y - s, s * 2, s * 2);
+    const y = heights?.[i] ?? 0;
+    if (y > 0) {
+      ctx.fillStyle = '#fde68a';
+      ctx.fillText(`${y} m`, c.x + s + 3, c.y - s);
+    }
+  });
+}
+
+/** A road's band along its points, in screen pixels. */
+function strokePath(ctx: CanvasRenderingContext2D, view: PlanView, p: { points: ReadonlyArray<readonly number[]>; widthM?: number }, color: string, alpha = 0.35): void {
+  if (p.points.length < 2) return;
+  ctx.save();
+  ctx.beginPath();
+  p.points.forEach((q, i) => {
+    const c = worldToScreen(view, q[0], q[1]);
+    if (i === 0) ctx.moveTo(c.x, c.y);
+    else ctx.lineTo(c.x, c.y);
+  });
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.globalAlpha = alpha;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = Math.max(3, (p.widthM ?? 20) * view.pxPerM);
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.restore();
+}
+
+function fillOutline(ctx: CanvasRenderingContext2D, view: PlanView, pts: ReadonlyArray<readonly [number, number]>, color: string, alpha: number, closed: boolean): void {
+  ctx.save();
+  ctx.beginPath();
+  pts.forEach(([x, z], i) => {
+    const c = worldToScreen(view, x, z);
+    if (i === 0) ctx.moveTo(c.x, c.y);
+    else ctx.lineTo(c.x, c.y);
+  });
+  if (closed) ctx.closePath();
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = color;
+  if (closed) ctx.fill();
+  ctx.globalAlpha = 1;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.restore();
 }

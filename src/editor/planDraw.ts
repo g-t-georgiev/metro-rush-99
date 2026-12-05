@@ -1,5 +1,5 @@
 import type { Level, Material } from '@metro/content';
-import { CityBake, ROAD_HALF_WIDTH_M } from '../game/cityBake';
+import { CityBake } from '../game/cityBake';
 import { DEFAULT_CHECKPOINT_RADIUS_M } from '../game/missions';
 import { gridStep, PlanView, visibleBounds, worldToScreen } from './viewport';
 
@@ -57,6 +57,8 @@ const C = {
   lawn: '#356b3b',
   water: '#1d4ed8',
   road: '#262b34',
+  deck: '#3b4352',
+  deckEdge: '#0b0f16',
   roadLine: 'rgba(250,204,21,0.45)',
   bridge: '#94a3b8',
   drawbridge: '#f59e0b',
@@ -135,21 +137,31 @@ export function drawPlan(ctx: CanvasRenderingContext2D, view: PlanView, scene: P
   if (layers.grid) drawGrid(ctx, view, h, px);
 
   if (layers.roads) {
-    ctx.strokeStyle = C.road;
-    ctx.lineWidth = ROAD_HALF_WIDTH_M * 2;
-    ctx.lineCap = 'square';
     const nodes = bake.roadGraph.nodes;
-    ctx.beginPath();
-    for (const n of nodes) {
-      for (const id of n.neighbors) {
-        if (id < n.id) continue; // each edge once
-        const m = nodes[id];
-        if (!m) continue;
-        ctx.moveTo(n.x, n.z);
-        ctx.lineTo(m.x, m.z);
+    // Each stretch at its own width (grid roads 20 m, paths as drawn); raised ones over the rest.
+    const edges = (bake.roadGraph.edges ?? []).filter((e) => nodes[e.a]?.neighbors.includes(e.b));
+    const deck = (e: (typeof edges)[number]) => Math.max(nodes[e.a].y ?? 0, nodes[e.b].y ?? 0) > 0.3;
+    const strokeEdges = (list: typeof edges, extra: number) => {
+      for (const e of list) {
+        ctx.lineWidth = e.halfWidth * 2 + extra;
+        ctx.beginPath();
+        ctx.moveTo(nodes[e.a].x, nodes[e.a].z);
+        ctx.lineTo(nodes[e.b].x, nodes[e.b].z);
+        ctx.stroke();
       }
+    };
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = C.road;
+    strokeEdges(edges.filter((e) => !deck(e)), 0);
+    ctx.strokeStyle = C.deckEdge;
+    strokeEdges(edges.filter(deck), 2);
+    ctx.strokeStyle = C.deck;
+    strokeEdges(edges.filter(deck), 0);
+    ctx.beginPath();
+    for (const e of edges) {
+      ctx.moveTo(nodes[e.a].x, nodes[e.a].z);
+      ctx.lineTo(nodes[e.b].x, nodes[e.b].z);
     }
-    ctx.stroke();
     if (s > 0.6) {
       ctx.strokeStyle = C.roadLine;
       ctx.lineWidth = Math.max(0.3, px);
