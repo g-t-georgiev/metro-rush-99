@@ -73,6 +73,7 @@ async function main(): Promise<void> {
       levelId: opts.levelId,
       seed: i + 1,
       selectRace: i === 0 ? (opts.race ?? undefined) : undefined,
+      selectPursuit: i === 0 && opts.pursuit,
     });
     bot.start();
     bots.push(bot);

@@ -8,6 +8,25 @@
  */
 export type RacePhase = 'lobby' | 'countdown' | 'racing' | 'results';
 
+/**
+ * What the room plays: a race to the finish, or cops and robbers (roadmap
+ * 3.6): one robber, every other player a cop. A cop within
+ * `PURSUIT_BUST_RANGE_M` of the robber while the robber is slower than
+ * `PURSUIT_BUST_SPEED_MS` fills the bust meter, which empties at the same
+ * rate otherwise; full, and the cops win. The robber wins by lasting
+ * `PURSUIT_TIME_MS`. Cops wait on the grid for `PURSUIT_HEAD_START_MS`
+ * after GO, and nobody is busted while they do.
+ */
+export type RaceMode = 'race' | 'pursuit';
+export type RacerRole = 'racer' | 'robber' | 'cop';
+
+export const PURSUIT_TIME_MS = 3 * 60_000;
+export const PURSUIT_HEAD_START_MS = 5000;
+export const PURSUIT_BUST_RANGE_M = 8;
+/** 40 km/h. */
+export const PURSUIT_BUST_SPEED_MS = 40 / 3.6;
+export const PURSUIT_BUST_MS = 3000;
+
 /** Seconds of countdown between everyone being ready and GO. */
 export const RACE_COUNTDOWN_MS = 4000;
 /** After the first car finishes, the others have this long before they are out (DNF). */
@@ -19,6 +38,11 @@ export const RACE_RESULTS_MS = 12_000;
 
 /** Mission kinds that are a race to a finish line: cruise has no end and rampage scores smashes. */
 export const RACE_MISSION_KINDS: readonly string[] = ['blitz', 'checkpoint', 'circuit'];
+
+/** A mission that can be raced to a finish: one of those kinds, with checkpoints. */
+export function isRaceMission(m: { kind: string; checkpoints: readonly unknown[] }): boolean {
+  return RACE_MISSION_KINDS.includes(m.kind) && m.checkpoints.length > 0;
+}
 
 /** `m:ss.s` for a race time. */
 export function formatRaceTime(ms: number): string {
@@ -46,10 +70,13 @@ export interface RacerDTO {
   dnf: boolean;
   /** Car states the server refused to count (moved faster than any car can). */
   flags: number;
+  /** 'racer' in a race; in cops and robbers, 'robber' or 'cop' once the race has started. */
+  role: RacerRole;
 }
 
 export interface RaceStateDTO {
   phase: RacePhase;
+  mode: RaceMode;
   /** The level and mission the race runs on; null in a lobby where no one has picked one yet. */
   levelId: string | null;
   missionId: string | null;
@@ -63,10 +90,17 @@ export interface RaceStateDTO {
   /** Results: milliseconds until the room goes back to the lobby. */
   lobbyInMs: number;
   racers: RacerDTO[];
+  /** Cops and robbers: the bust meter, 0..1 (in steps of 0.05). */
+  bust: number;
+  /** Cops and robbers: milliseconds until the cops may go, when the server sent this. */
+  copsInMs: number;
+  /** Cops and robbers, at the results: who won. */
+  outcome: 'escaped' | 'busted' | null;
 }
 
 export interface RaceResultEntryDTO {
   peerId: string;
+  role?: RacerRole;
   name: string;
   place: number | null;
   timeMs: number | null;
@@ -77,6 +111,8 @@ export interface RaceResultEntryDTO {
 /** One finished race, as the server saves it (`races` store). */
 export interface RaceRecordDTO {
   id: string;
+  /** Absent on races saved before cops and robbers: a race. */
+  mode?: RaceMode;
   roomId: string;
   levelId: string;
   missionId: string;

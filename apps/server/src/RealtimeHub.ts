@@ -317,7 +317,7 @@ export class RealtimeHub {
       case 'race:select': {
         const room = session.roomId ? this.rooms.get(session.roomId) : undefined;
         if (room && typeof msg.levelId === 'string' && typeof msg.missionId === 'string') {
-          room.race.select(msg.levelId, msg.missionId);
+          room.race.select(msg.levelId, msg.missionId, msg.mode === 'pursuit' ? 'pursuit' : 'race');
         }
         return;
       }

@@ -3,6 +3,7 @@ import {
   NetAuthority,
   NetConditions,
   PeerVehicleSnapshot,
+  RaceMode,
   RaceStateDTO,
   RoomPeerInfo,
   SimCarDTO,
@@ -569,8 +570,8 @@ export class RealtimeClient {
   }
 
   /** Ask the server to run this mission as the room's next race. */
-  public selectRace(levelId: string, missionId: string): void {
-    this.sendWs({ type: 'race:select', levelId, missionId });
+  public selectRace(levelId: string, missionId: string, mode: RaceMode = 'race'): void {
+    this.sendWs({ type: 'race:select', levelId, missionId, mode });
   }
 
   /** Ready (or not) for the room's race; `levelId` is the city this client is driving. */
