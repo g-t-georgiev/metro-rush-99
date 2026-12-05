@@ -2,7 +2,7 @@ import type { DriveInputs } from '../engine/input/types';
 import { vec3 } from '../engine/math';
 import type { RaycastVehicle } from '../engine/physics';
 import type { CitySim } from '../game/citySim';
-import { riverRespawn, SINK_DEPTH_M, SINK_SECONDS } from '../game/river';
+import { SINK_DEPTH_M, SINK_SECONDS } from '../game/river';
 
 export interface CarPose {
   x: number;
@@ -122,12 +122,10 @@ export class PlayerCar {
     return true;
   }
 
-  /** Put the car back on the nearest bank road. Damage stays: the river is no repair shop. */
+  /** Put the car back on the nearest road beside the water. Damage stays: the river is no repair shop. */
   private backToBank(): void {
     const v = this.vehicle;
-    const river = this.city.river;
-    if (!river) return; // only a level with a river has water to sink in
-    const pose = riverRespawn(river, this.sinkAt.x, this.sinkAt.z);
+    const pose = this.city.respawnFromWater(this.sinkAt.x, this.sinkAt.z);
     const health = v.health;
     const deform: typeof v.deformLevels = [...v.deformLevels];
     v.reset(pose.x, 0.85, pose.z, pose.yawRad);

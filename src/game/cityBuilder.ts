@@ -4,6 +4,7 @@ import {
   createBoxMesh,
   createCylinderMesh,
   createDeckMeshes,
+  createFlatMesh,
   mergePlacedMeshes,
   MeshData,
   PlacedMesh,
@@ -17,11 +18,15 @@ import { CityMapLayout, RGBA, StaticPiece } from './cityBake';
 import { CitySim, trainLoopPoint } from './citySim';
 import { CROSSWALK_WIDTH_M } from './crosswalks';
 import { quayWalls } from './river';
+import { AreaPolygon, triangulate } from './areas';
 import { SignalLight, signalLight } from './trafficRules';
 import { DECK_THICKNESS_M, PILLAR_HALF_M } from './roadDecks';
 
 /** Crash barriers along raised roads. */
 const DECK_RAIL_HEIGHT_M = 0.9;
+/** A bridge over water of any shape: its slab, and its road just above the roads that lead onto it. */
+const WATER_BRIDGE_THICKNESS_M = 0.8;
+const WATER_BRIDGE_Y = 0.045;
 /** Road pieces are merged into one mesh per tile this size (drawn and culled together). */
 const ROAD_TILE_M = 160;
 /** Roads at any angle lie over sidewalks and lawns (0.035 and 0.03), so a block's paving can run under them. */
@@ -218,6 +223,14 @@ export function createCityWorld(
       tileOf(n.x, n.z).road.push({ mesh: capMesh(e.halfWidth, DECK_THICKNESS_M), x: n.x, y: y + 0.005 - DECK_THICKNESS_M * 0.5, z: n.z });
     }
   }
+  // Bridges over water of any shape: a flat deck with barriers, the road's own surface on top.
+  for (const b of bake.waterBridges) {
+    const { top, body } = createDeckMeshes(b.lengthM, b.widthM * 0.5, 0, WATER_BRIDGE_THICKNESS_M, DECK_RAIL_HEIGHT_M);
+    const tile = tileOf(b.x, b.z);
+    // The deck meshes run along local +z; the bridge's yaw is a ramp collider's (facing -z), the same line.
+    tile.road.push({ mesh: top, x: b.x, y: WATER_BRIDGE_Y, z: b.z, yaw: b.yawRad });
+    tile.concrete.push({ mesh: body, x: b.x, y: WATER_BRIDGE_Y, z: b.z, yaw: b.yawRad });
+  }
   for (const p of bake.deckPillars) {
     const pillar = createBoxMesh(PILLAR_HALF_M * 2, p.top, PILLAR_HALF_M * 2, [1, 1, 1], Math.max(1, Math.round(p.top / 4)));
     tileOf(p.x, p.z).concrete.push({ mesh: pillar, x: p.x, y: p.top * 0.5, z: p.z });
@@ -275,6 +288,20 @@ export function createCityWorld(
     const mesh = renderer.uploadMesh(createPlaneMesh(w, d, w / GRASS_TILE_M, d / GRASS_TILE_M, [1, 1, 1]));
     pushItem(staticRenderItems, mesh, textures.grassPark, (l.x0 + l.x1) * 0.5, 0.03, (l.z0 + l.z1) * 0.5, { boundingY: 0, boundingScale: 1.4 });
   }
+
+  // Ground and water of any shape, under the roads: parks, then paving, then water (a lake in a park).
+  const flat = (areas: readonly AreaPolygon[], texture: WebGLTexture, tileM: number, y: number) => {
+    for (const a of areas) {
+      const cx = (a.minX + a.maxX) * 0.5;
+      const cz = (a.minZ + a.maxZ) * 0.5;
+      const local = a.points.map(([x, z]): [number, number] => [x - cx, z - cz]);
+      const mesh = renderer.uploadMesh(createFlatMesh(local, triangulate(a.points), tileM, [cx, cz]));
+      pushItem(staticRenderItems, mesh, texture, cx, y, cz, { boundingY: 0, boundingScale: 1.1 });
+    }
+  };
+  flat(bake.grassPolys.areas, textures.grassPark, GRASS_TILE_M, 0.006);
+  flat(bake.pavedPolys.areas, textures.sidewalkTile, 6, 0.011);
+  flat(bake.water.areas, textures.waterRiver, 24, 0.016);
 
   // 5. Buildings, landmarks, ramps and circuit barriers.
   for (const piece of bake.pieces) {
@@ -498,6 +525,7 @@ export function createCityWorld(
       ? {
           ...bake.mapLayout,
           blocks: bake.mapLayout.blocks.map((b) => ({ ...b, color: (b.material && mapColors[b.material]) || b.color })),
+          areas: bake.mapLayout.areas.map((a) => ({ ...a, color: mapColors[a.material] || a.color })),
         }
       : bake.mapLayout,
     updateVisuals,

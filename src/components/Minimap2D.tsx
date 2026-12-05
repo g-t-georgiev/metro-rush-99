@@ -153,6 +153,18 @@ function drawRadar(
     rect(block.x, block.z, block.w, block.d);
   }
 
+  // Parks, plazas and water of any shape (water last: a lake in a park).
+  for (const kind of ['park', 'plaza', 'water'] as const) {
+    for (const a of layout.areas ?? []) {
+      if (a.kind !== kind) continue;
+      ctx.fillStyle = a.color;
+      ctx.beginPath();
+      a.points.forEach(([x, z], i) => (i === 0 ? ctx.moveTo(x, z) : ctx.lineTo(x, z)));
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
   ctx.fillStyle = '#333944';
   const roadW = 20;
   for (const ax of layout.avenuesX) ctx.fillRect(ax - roadW * 0.5, -h, roadW, h * 2);
@@ -169,6 +181,17 @@ function drawRadar(
     }
   }
 
+  if (layout.bridgeRoads?.length) {
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineCap = 'butt';
+    for (const [ax, az, bx, bz, w] of layout.bridgeRoads) {
+      ctx.lineWidth = w;
+      ctx.beginPath();
+      ctx.moveTo(ax, az);
+      ctx.lineTo(bx, bz);
+      ctx.stroke();
+    }
+  }
   for (const block of layout.blocks) {
     if (block.kind !== 'bridge') continue;
     ctx.fillStyle = block.z === 60 && p.drawbridgeOpenRatio > 0.15 ? '#f59e0b' : '#cbd5e1';

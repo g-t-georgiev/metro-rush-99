@@ -1070,7 +1070,15 @@ function strokeShape(ctx: CanvasRenderingContext2D, view: PlanView, sh: EntitySh
   ctx.translate(c.x, c.y);
   ctx.beginPath();
   if (sh.type === 'circle') ctx.arc(0, 0, Math.max(sh.r * view.pxPerM, 8), 0, Math.PI * 2);
-  else {
+  else if (sh.type === 'polygon') {
+    sh.points.forEach(([x, z], i) => {
+      const px = (x - sh.x) * view.pxPerM;
+      const py = (z - sh.z) * view.pxPerM;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    });
+    ctx.closePath();
+  } else {
     ctx.rotate(-sh.yawRad);
     ctx.rect((-sh.w / 2) * view.pxPerM, (-sh.d / 2) * view.pxPerM, sh.w * view.pxPerM, sh.d * view.pxPerM);
   }

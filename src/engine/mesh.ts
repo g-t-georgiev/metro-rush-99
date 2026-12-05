@@ -1025,3 +1025,38 @@ export function createCockpitDashMesh(hoodColor: RGB = [0.92, 0.22, 0.14]): Mesh
 export function createShadowBlobMesh(): MeshData {
   return createPlaneMesh(1, 1, 1, 1, [0.06, 0.07, 0.09]);
 }
+
+/**
+ * A flat area of any shape at y = 0, facing up: `points` as `[x, z]` around
+ * its outline (relative to where it will be placed) and `triangles` as index
+ * triples into them. The texture repeats every `tileM` metres, laid in world
+ * metres from `uvOrigin`, so neighbouring areas line up.
+ */
+export function createFlatMesh(
+  points: ReadonlyArray<readonly [number, number]>,
+  triangles: readonly number[],
+  tileM: number,
+  uvOrigin: readonly [number, number] = [0, 0],
+  color: RGB = [1, 1, 1],
+): MeshData {
+  const n = points.length;
+  const positions = new Float32Array(n * 3);
+  const normals = new Float32Array(n * 3);
+  const uvs = new Float32Array(n * 2);
+  const colors = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const [x, z] = points[i];
+    positions.set([x, 0, z], i * 3);
+    normals.set([0, 1, 0], i * 3);
+    uvs.set([(x + uvOrigin[0]) / tileM, (z + uvOrigin[1]) / tileM], i * 2);
+    colors.set(color, i * 3);
+  }
+  const indices = new Uint16Array(triangles.length);
+  for (let t = 0; t + 2 < triangles.length; t += 3) {
+    const [a, b, c] = [triangles[t], triangles[t + 1], triangles[t + 2]];
+    // Wound to face +y.
+    const up = (points[b][1] - points[a][1]) * (points[c][0] - points[a][0]) - (points[b][0] - points[a][0]) * (points[c][1] - points[a][1]);
+    indices.set(up >= 0 ? [a, b, c] : [a, c, b], t);
+  }
+  return { positions, normals, uvs, colors, indices, boundingRadius: computeBoundingRadius(positions) };
+}

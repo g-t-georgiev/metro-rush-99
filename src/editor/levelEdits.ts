@@ -269,12 +269,15 @@ export function entityAnchor(e: EntityDoc): { x: number; z: number } {
   if ('at' in e && Array.isArray(e.at)) return e.at.length === 3 ? { x: e.at[0], z: e.at[2] } : { x: e.at[0], z: e.at[1] };
   if ('rect' in e && Array.isArray(e.rect)) return { x: e.rect[0], z: e.rect[1] };
   if (e.kind === 'river') return { x: e.x, z: 0 };
+  // An outline or a centre line: by its first point.
+  if ('points' in e && Array.isArray(e.points)) return { x: e.points[0][0], z: e.points[0][1] };
+  if ('line' in e && Array.isArray(e.line)) return { x: e.line[0][0], z: e.line[0][1] };
   return { x: 0, z: 0 };
 }
 
 /**
  * Puts the entity's anchor at (`x`, `z`), snapped; a rect keeps its size and
- * a transit loop takes its pillars along. A river only moves east-west.
+ * a transit loop takes its pillars along, an outline all its points. A river only moves east-west.
  */
 export function moveEntityTo(doc: LevelDoc, index: number, x: number, z: number): EditResult {
   const e = entityAt(doc, index);
@@ -294,6 +297,10 @@ export function moveEntityTo(doc: LevelDoc, index: number, x: number, z: number)
     if (e.kind === 'transit' && e.pillars) moved = { ...moved, pillars: e.pillars.map(([px, pz]) => [px + dx, pz + dz]) } as EntityDoc;
   } else if (e.kind === 'river') {
     moved = { ...e, x: e.x + dx };
+  } else if ('points' in e && Array.isArray(e.points)) {
+    moved = { ...e, points: e.points.map(([px, pz]) => [px + dx, pz + dz]) } as EntityDoc;
+  } else if ('line' in e && Array.isArray(e.line)) {
+    moved = { ...e, line: e.line.map(([px, pz]) => [px + dx, pz + dz]) } as EntityDoc;
   } else {
     return { ok: false, error: `a ${e.kind} can't be moved` };
   }
