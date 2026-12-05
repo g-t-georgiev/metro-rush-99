@@ -41,6 +41,8 @@ function roadBoxes(bake: CityBake): Array<Box & { label: string }> {
     for (const id of n.neighbors) {
       const m = nodes[id];
       if (!m || id < n.id) continue;
+      // A road at an angle has no tight box; its overlaps are left to the play-test.
+      if (n.x !== m.x && n.z !== m.z) continue;
       out.push({
         x0: Math.min(n.x, m.x) - ROAD_HALF_WIDTH_M,
         x1: Math.max(n.x, m.x) + ROAD_HALF_WIDTH_M,

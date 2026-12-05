@@ -1,4 +1,5 @@
 import type { CityRoadNode } from './cityBake';
+import { fromJunctionFrame, toJunctionFrame } from './roadNetwork';
 import {
   signalLight,
   SignalAxis,
@@ -29,14 +30,18 @@ export const CROSSING_SPEED = 2.4;
 export type JunctionLeg = 'n' | 's' | 'e' | 'w';
 export const JUNCTION_LEGS: readonly JunctionLeg[] = ['n', 's', 'e', 'w'];
 
+/** tan 12°: a leg further than this off the junction's frame is a slanted road. */
+const LEG_SLANT_MAX = 0.21;
+
 /** The legs of `node` that have a road on them (a T-junction has three). */
 export function junctionLegs(node: Readonly<CityRoadNode>, nodes: readonly Readonly<CityRoadNode>[]): JunctionLeg[] {
   const legs: JunctionLeg[] = [];
   for (const id of node.neighbors) {
     const n = nodes[id];
     if (!n) continue;
-    const dx = n.x - node.x;
-    const dz = n.z - node.z;
+    const { x: dx, z: dz } = toJunctionFrame(node.axisRad ?? 0, n.x - node.x, n.z - node.z);
+    // A road meeting the junction at a slant has no square crossing to paint.
+    if (Math.min(Math.abs(dx), Math.abs(dz)) > LEG_SLANT_MAX * Math.max(Math.abs(dx), Math.abs(dz))) continue;
     if (Math.abs(dz) >= Math.abs(dx)) legs.push(dz < 0 ? 'n' : 's');
     else legs.push(dx > 0 ? 'e' : 'w');
   }
@@ -51,8 +56,24 @@ export interface CrosswalkSpan {
   trafficAxis: SignalAxis;
 }
 
-/** The crosswalk over the `leg` road of `node`. */
+/** The crosswalk over the `leg` road of `node` (legs are in the junction's own frame). */
 export function crosswalkSpan(node: Readonly<CityRoadNode>, leg: JunctionLeg): CrosswalkSpan {
+  const local = crosswalkSpanLocal(leg);
+  const a = node.axisRad ?? 0;
+  if (a === 0) {
+    local.a.x += node.x;
+    local.a.z += node.z;
+    local.b.x += node.x;
+    local.b.z += node.z;
+    return local;
+  }
+  const pa = fromJunctionFrame(a, local.a.x, local.a.z);
+  const pb = fromJunctionFrame(a, local.b.x, local.b.z);
+  return { a: { x: node.x + pa.x, z: node.z + pa.z }, b: { x: node.x + pb.x, z: node.z + pb.z }, trafficAxis: local.trafficAxis };
+}
+
+function crosswalkSpanLocal(leg: JunctionLeg): CrosswalkSpan {
+  const node = { x: 0, z: 0 };
   switch (leg) {
     case 'n':
       return {

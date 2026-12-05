@@ -1,6 +1,6 @@
 import { ContentCatalog, ContentFormat, createRng, Level } from '@metro/content';
 import type { z } from 'zod';
-import { ROAD_HALF_WIDTH_M } from '../game/cityBake';
+import { levelGrid, ROAD_HALF_WIDTH_M } from '../game/cityBake';
 
 /**
  * Edits on a level as it is written in its file (defaults left out), so an
@@ -33,12 +33,14 @@ const SMALLEST_BLOCK_M = 20;
 export const FILL_ID_PREFIX = 'fill-';
 
 export function roadList(doc: LevelDoc, axis: RoadAxis): number[] {
-  return axis === 'avenue' ? doc.roads.grid.avenuesX : doc.roads.grid.streetsZ;
+  const grid = levelGrid(doc);
+  return axis === 'avenue' ? grid.avenuesX : grid.streetsZ;
 }
 
 function withRoads(doc: LevelDoc, axis: RoadAxis, list: number[]): LevelDoc {
   const sorted = [...list].sort((a, b) => a - b);
-  const grid = axis === 'avenue' ? { ...doc.roads.grid, avenuesX: sorted } : { ...doc.roads.grid, streetsZ: sorted };
+  const current = levelGrid(doc);
+  const grid = axis === 'avenue' ? { ...current, avenuesX: sorted } : { ...current, streetsZ: sorted };
   return { ...doc, roads: { ...doc.roads, grid } };
 }
 
@@ -115,8 +117,8 @@ const keyPart = (v: number) => (v < 0 ? `m${Math.round(-v)}` : `${Math.round(v)}
 /** Every block of the road grid, west to east, north to south. */
 export function blockCells(doc: LevelDoc): BlockCell[] {
   const h = doc.bounds.halfExtent;
-  const xs = spans(doc.roads.grid.avenuesX, h);
-  const zs = spans(doc.roads.grid.streetsZ, h);
+  const xs = spans(levelGrid(doc).avenuesX, h);
+  const zs = spans(levelGrid(doc).streetsZ, h);
   const out: BlockCell[] = [];
   for (const [z0, z1] of zs) {
     for (const [x0, x1] of xs) out.push({ key: `${keyPart(x0)}_${keyPart(z0)}`, x0, z0, x1, z1 });

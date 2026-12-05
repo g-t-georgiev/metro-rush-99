@@ -147,6 +147,17 @@ function drawRadar(
   const roadW = 20;
   for (const ax of layout.avenuesX) ctx.fillRect(ax - roadW * 0.5, -h, roadW, h * 2);
   for (const sz of layout.streetsZ) ctx.fillRect(-h, sz - roadW * 0.5, h * 2, roadW);
+  if (layout.pathRoads?.length) {
+    ctx.strokeStyle = '#333944';
+    ctx.lineCap = 'round';
+    for (const [ax, az, bx, bz, w] of layout.pathRoads) {
+      ctx.lineWidth = w;
+      ctx.beginPath();
+      ctx.moveTo(ax, az);
+      ctx.lineTo(bx, bz);
+      ctx.stroke();
+    }
+  }
 
   for (const block of layout.blocks) {
     if (block.kind !== 'bridge') continue;

@@ -144,6 +144,35 @@ export function createCityWorld(
   for (const sz of streetsZ) {
     pushItem(staticRenderItems, roadMesh, textures.asphaltRoad, 0, 0.025, sz, { yawRad: Math.PI * 0.5, boundingY: 0, boundingScale: 1.5 });
   }
+  // Roads at any angle: a strip per stretch, and a round cap at each of its ends to fill the joins.
+  const capMeshes = new Map<number, GPUMesh>();
+  const capped = new Set<string>();
+  for (const e of bake.pathEdges) {
+    const A = bake.roadGraph.nodes[e.a];
+    const B = bake.roadGraph.nodes[e.b];
+    const dx = B.x - A.x;
+    const dz = B.z - A.z;
+    const len = Math.hypot(dx, dz);
+    if (len < 0.5) continue;
+    const w = e.halfWidth * 2;
+    const strip = renderer.uploadMesh(createPlaneMesh(w, len, 1, Math.max(1, Math.round(len / 20)), [1, 1, 1]));
+    pushItem(staticRenderItems, strip, textures.asphaltRoad, (A.x + B.x) * 0.5, 0.03, (A.z + B.z) * 0.5, {
+      yawRad: Math.atan2(dx, dz),
+      boundingY: 0,
+      boundingScale: 1.5,
+    });
+    for (const n of [A, B]) {
+      const key = `${n.id}:${e.halfWidth}`;
+      if (capped.has(key)) continue;
+      capped.add(key);
+      let cap = capMeshes.get(e.halfWidth);
+      if (!cap) {
+        cap = renderer.uploadMesh(createCylinderMesh(e.halfWidth, e.halfWidth, 0.02, 20, [1, 1, 1]));
+        capMeshes.set(e.halfWidth, cap);
+      }
+      pushItem(staticRenderItems, cap, textures.asphaltRoad, n.x, 0.016, n.z, { boundingY: 0 });
+    }
+  }
 
   // 2. River channel and its quay walls.
   const { river } = bake;
@@ -333,16 +362,21 @@ export function createCityWorld(
   updateSignals(0);
 
   // 11. Zebra crosswalks over every paved road leg of every signalised junction.
-  const stripeCenters: Array<{ x: number; z: number; alongX: boolean }> = [];
+  // Stripes are laid along the crossing (its yaw turns a stripe's narrow side that way).
+  const stripeCenters: Array<{ x: number; z: number; yaw: number }> = [];
   for (const { span } of bake.roadGraph.crosswalks ?? []) {
-    const alongX = span.a.z === span.b.z;
+    const len = Math.hypot(span.b.x - span.a.x, span.b.z - span.a.z) || 1;
+    const ux = (span.b.x - span.a.x) / len;
+    const uz = (span.b.z - span.a.z) / len;
+    const yaw = Math.atan2(-uz, ux);
     const cx = (span.a.x + span.b.x) * 0.5;
     const cz = (span.a.z + span.b.z) * 0.5;
     for (let k = -ZEBRA_STRIPES_HALF; k <= ZEBRA_STRIPES_HALF; k++) {
       const off = k * ZEBRA_STRIPE_PITCH_M;
-      stripeCenters.push({ x: alongX ? cx + off : cx, z: alongX ? cz : cz + off, alongX });
+      stripeCenters.push({ x: cx + ux * off, z: cz + uz * off, yaw });
     }
   }
+  const stripeRot = quat.identity();
   const crosswalkBatch = renderer.createInstancedBatch(
     renderer.uploadMesh(createBoxMesh(1, 1, 1, [1, 1, 1])),
     textures.white,
@@ -350,9 +384,9 @@ export function createCityWorld(
   );
   stripeCenters.forEach((st, i) => {
     vec3.set(signalPos, st.x, 0.035, st.z);
-    if (st.alongX) vec3.set(signalScale, ZEBRA_STRIPE_WIDTH_M, 0.01, CROSSWALK_WIDTH_M);
-    else vec3.set(signalScale, CROSSWALK_WIDTH_M, 0.01, ZEBRA_STRIPE_WIDTH_M);
-    mat4.fromPositionQuatScale(tmpMat, signalPos, signalRot, signalScale);
+    vec3.set(signalScale, ZEBRA_STRIPE_WIDTH_M, 0.01, CROSSWALK_WIDTH_M);
+    quat.fromEulerYXZ(stripeRot, st.yaw, 0, 0);
+    mat4.fromPositionQuatScale(tmpMat, signalPos, stripeRot, signalScale);
     renderer.setInstanceTransform(crosswalkBatch, i, tmpMat, ZEBRA_TINT);
   });
   renderer.uploadInstancedBatch(crosswalkBatch, stripeCenters.length);

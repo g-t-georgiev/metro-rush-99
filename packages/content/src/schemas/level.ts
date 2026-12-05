@@ -123,10 +123,26 @@ export const Level = z.strictObject({
   seed: z.number().int().default(1),
   bounds: z.strictObject({ halfExtent: Positive }),
   roads: z.strictObject({
-    grid: z.strictObject({
-      avenuesX: z.array(Finite).min(2),
-      streetsZ: z.array(Finite).min(2),
-    }),
+    /** Straight north-south avenues and east-west streets, each running the width of the map. */
+    grid: z
+      .strictObject({
+        avenuesX: z.array(Finite).min(2),
+        streetsZ: z.array(Finite).min(2),
+      })
+      .optional(),
+    /**
+     * Roads at any angle: polylines of [x, z] points. A junction is made
+     * wherever one crosses or ends on another road (within 4 m).
+     */
+    paths: z
+      .array(
+        z.strictObject({
+          id: Id.optional(),
+          points: z.array(z.tuple([Finite, Finite])).min(2),
+          widthM: Positive.default(20).describe('full width of the road, metres'),
+        }),
+      )
+      .default([]),
     laneWidthM: Positive.optional(),
     speedLimitKmh: Positive.optional(),
   }),

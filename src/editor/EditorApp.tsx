@@ -853,7 +853,7 @@ export function EditorApp() {
                 </dd>
                 <dt className="text-slate-400">Roads</dt>
                 <dd>
-                  {level.roads.grid.avenuesX.length} avenues, {level.roads.grid.streetsZ.length} streets
+                  {level.roads.grid?.avenuesX.length ?? 0} avenues, {level.roads.grid?.streetsZ.length ?? 0} streets, {level.roads.paths?.length ?? 0} paths
                 </dd>
                 {counts.map(([kind, n]) => (
                   <div key={kind} className="contents">

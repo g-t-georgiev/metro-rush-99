@@ -1,5 +1,6 @@
 import { clamp } from '../engine/math';
 import type { CityRoadNode } from './cityBake';
+import { toJunctionFrame } from './roadNetwork';
 
 /*
  * Traffic signals and right-of-way for civilian cars. Pure functions of the
@@ -45,8 +46,9 @@ export function signalLight(node: Readonly<CityRoadNode>, axis: SignalAxis, t: n
   return 'red';
 }
 
-/** Which way a road segment runs. */
-export function travelAxis(dx: number, dz: number): SignalAxis {
+/** Which way a road segment runs, in the frame of the junction it meets (`axisRad`, 0 for the grid). */
+export function travelAxis(dx: number, dz: number, axisRad = 0): SignalAxis {
+  if (axisRad !== 0) ({ x: dx, z: dz } = toJunctionFrame(axisRad, dx, dz));
   return Math.abs(dz) >= Math.abs(dx) ? 'ns' : 'ew';
 }
 
