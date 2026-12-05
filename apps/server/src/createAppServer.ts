@@ -5,6 +5,7 @@ import { StorageController, MemoryAdapter } from '@metro/storage';
 import { ServerSQLiteAdapter } from '@metro/storage/server';
 import { RealtimeHub, RealtimeHubOptions } from './RealtimeHub';
 import { createStorageRouter } from './StorageRoutes';
+import { createTimeTrialRouter, TimeTrialRouterOptions } from './leaderboard/timeTrialRoutes';
 
 export interface AppServerHandle {
   server: http.Server;
@@ -15,6 +16,8 @@ export interface AppServerHandle {
 export interface AppServerOptions {
   /** Realtime hub options, e.g. simulated network conditions for `bun run dev:mp`. */
   realtime?: RealtimeHubOptions;
+  /** Time trial checking, e.g. a test's own levels. */
+  timeTrials?: TimeTrialRouterOptions;
 }
 
 export async function startAppServer(port?: number, options: AppServerOptions = {}): Promise<AppServerHandle> {
@@ -23,7 +26,6 @@ export async function startAppServer(port?: number, options: AppServerOptions = 
   const listenPort = port ?? (isProd ? Number(process.env.PORT ?? 3000) : 3000);
 
   const app = express();
-  app.use(express.json({ limit: '256kb' }));
 
   // Initialize OOP StorageController with SQLite primary + Memory fallback
   const storage = new StorageController();
@@ -32,6 +34,10 @@ export async function startAppServer(port?: number, options: AppServerOptions = 
     .registerAdapter(new MemoryAdapter());
 
   await storage.connect('sqlite', ['memory']);
+
+  // Before the JSON parser below: a time trial's recording is bigger than it allows.
+  app.use('/api', createTimeTrialRouter(storage, options.timeTrials));
+  app.use(express.json({ limit: '256kb' }));
 
   // Create HTTP server so WebSocket upgrade shares the listening port
   const server = http.createServer(app);

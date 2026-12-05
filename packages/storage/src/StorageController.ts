@@ -1,4 +1,11 @@
-import { PlayerProfileDTO, RaceRecordDTO, RunRecordDTO } from '@metro/shared';
+import {
+  GhostRecordDTO,
+  LEADERBOARD_SIZE,
+  LeaderboardEntryDTO,
+  PlayerProfileDTO,
+  RaceRecordDTO,
+  RunRecordDTO,
+} from '@metro/shared';
 import {
   IDatabaseAdapter,
   STORAGE_STORES,
@@ -29,6 +36,8 @@ export class StorageController {
     peers: 0,
     replays: 0,
     races: 0,
+    leaderboard: 0,
+    ghosts: 0,
   };
 
   public registerAdapter(adapter: IDatabaseAdapter): this {
@@ -129,6 +138,8 @@ export class StorageController {
       peers: 0,
       replays: 0,
       races: 0,
+      leaderboard: 0,
+      ghosts: 0,
     };
     for (const store of STORAGE_STORES) {
       counts[store] = await adapter.count(store);
@@ -204,6 +215,29 @@ export class StorageController {
   public async listRaces(limit = 20): Promise<RaceRecordDTO[]> {
     const races = await this.listRaw<RaceRecordDTO>('races', 200);
     return races.sort((a, b) => b.finishedAt - a.finishedAt).slice(0, limit);
+  }
+
+  /** A mission's fastest checked time trials, fastest first. */
+  public async listLeaderboard(levelId: string, missionId: string, limit = LEADERBOARD_SIZE): Promise<LeaderboardEntryDTO[]> {
+    const rows = await this.listRaw<LeaderboardEntryDTO>('leaderboard', 10_000);
+    return rows
+      .filter((r) => r.levelId === levelId && r.missionId === missionId)
+      .sort((a, b) => a.timeMs - b.timeMs || a.createdAt - b.createdAt)
+      .slice(0, limit);
+  }
+
+  public getLeaderboardEntry(id: string): Promise<LeaderboardEntryDTO | null> {
+    return this.getRaw<LeaderboardEntryDTO>('leaderboard', id);
+  }
+
+  /** A driver's best time on a mission and its ghost, saved together. */
+  public async saveTimeTrial(entry: LeaderboardEntryDTO, ghost: GhostRecordDTO): Promise<void> {
+    await this.putRaw('ghosts', { ...ghost, updatedAt: ghost.createdAt });
+    await this.putRaw('leaderboard', { ...entry, updatedAt: entry.createdAt });
+  }
+
+  public getGhost(id: string): Promise<GhostRecordDTO | null> {
+    return this.getRaw<GhostRecordDTO>('ghosts', id);
   }
 
   public async listTopRuns(limit = 15): Promise<RunRecordDTO[]> {

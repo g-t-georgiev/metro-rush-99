@@ -14,6 +14,7 @@ import type { RaycastVehicle, SurfaceType, TransmissionMode } from '../engine/ph
 import type { TimeOfDay } from '../engine/renderer';
 import type { CameraMode } from './chaseCamera';
 import type { DifficultyTier, MissionHudState, MissionManager } from './missions';
+import type { TimeTrialHud } from './timeTrial';
 import { SPLASH_MESSAGE } from './river';
 import type { WorldSettings } from './services/SettingsService';
 import type { DrivetrainType, VehicleArchetypeId, VehicleArchetypeSpec } from './vehicles';
@@ -81,6 +82,8 @@ export interface TelemetrySnapshot {
   remotePeers: MinimapPeerPose[];
   aiMarkers: MinimapAgentMarker[];
   mission: MissionHudState;
+  /** The time trial being driven, if any. */
+  timeTrial: TimeTrialHud | null;
 }
 
 /** What the gearbox shows: gear label (R, N, 1-5, M1-M5) and needle position 0..1. */
@@ -193,6 +196,7 @@ export interface TelemetrySources {
   topSpeedKmh: number;
   fps: number;
   drawCalls: number;
+  timeTrial?: TimeTrialHud | null;
 }
 
 const tmpForward: Vec3 = vec3.create();
@@ -246,5 +250,13 @@ export function buildTelemetry(src: TelemetrySources): TelemetrySnapshot {
     remotePeers,
     aiMarkers,
     mission: src.missions.getHudState(vehicle.position, tmpForward),
+    // A copy: the session changes its own as the run goes on.
+    timeTrial: src.timeTrial
+      ? {
+          ...src.timeTrial,
+          ghost: src.timeTrial.ghost && { ...src.timeTrial.ghost },
+          result: src.timeTrial.result && { ...src.timeTrial.result },
+        }
+      : null,
   };
 }

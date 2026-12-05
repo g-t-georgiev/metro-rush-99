@@ -1,5 +1,7 @@
 import { useGameWorld } from '../../hooks';
+import { isRaceMission } from '@metro/shared';
 import { CITY_MISSIONS, DifficultyTier } from '../../game/missions';
+import { LeaderboardPanel } from './LeaderboardPanel';
 import { useTelemetry } from '../useTelemetry';
 
 const TIERS: DifficultyTier[] = ['amateur', 'professional'];
@@ -7,6 +9,8 @@ const TIERS: DifficultyTier[] = ['amateur', 'professional'];
 export function MissionsTab({ onMissionStarted }: { onMissionStarted: () => void }) {
   const world = useGameWorld();
   const t = useTelemetry((s) => ({ difficulty: s.difficulty, missionId: s.mission.missionId }));
+  const missions = world?.missions.list() ?? CITY_MISSIONS;
+  const current = missions.find((m) => m.id === t.missionId);
 
   return (
     <section className="space-y-4">
@@ -32,7 +36,7 @@ export function MissionsTab({ onMissionStarted }: { onMissionStarted: () => void
 
       <div className="space-y-1.5">
         <div className="text-xs font-semibold text-amber-400">Events &amp; Modes</div>
-        {(world?.missions.list() ?? CITY_MISSIONS).map((m) => {
+        {missions.map((m) => {
           const active = m.id === t.missionId;
           return (
             <button
@@ -59,6 +63,8 @@ export function MissionsTab({ onMissionStarted }: { onMissionStarted: () => void
           );
         })}
       </div>
+
+      {current && isRaceMission(current) && <LeaderboardPanel missionId={current.id} onStarted={onMissionStarted} />}
     </section>
   );
 }

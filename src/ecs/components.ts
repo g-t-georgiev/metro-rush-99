@@ -99,6 +99,12 @@ export class RemoteVehicleComponent extends Component {
   public readonly wheelNodes: [TransformNode, TransformNode, TransformNode, TransformNode];
   public readonly renderItems: RenderItem[];
   public wheelSpinAngle = 0;
+  /**
+   * A time trial's ghost rather than another player: driven from a
+   * recorded track on the mission clock (`GhostPlaybackSystem`), not by
+   * the network.
+   */
+  public readonly ghost: boolean;
 
   constructor(
     peerId: string,
@@ -107,8 +113,10 @@ export class RemoteVehicleComponent extends Component {
     bodyNode: TransformNode,
     wheelNodes: [TransformNode, TransformNode, TransformNode, TransformNode],
     renderItems: RenderItem[],
+    ghost = false,
   ) {
     super();
+    this.ghost = ghost;
     this.peerId = peerId;
     this.name = name;
     this.color = color;
