@@ -29,6 +29,14 @@ export function StatusLine() {
         <span>
           Room: {network.roomId} ({network.peers.length + 1} online)
         </span>
+        {network.refused && (
+          <>
+            <span aria-hidden="true">·</span>
+            <span className="text-red-300" role="status">
+              {network.refused}
+            </span>
+          </>
+        )}
         {network.netConditions && (
           <>
             <span aria-hidden="true">·</span>

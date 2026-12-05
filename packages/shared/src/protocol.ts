@@ -198,6 +198,12 @@ export type WsServerMessage =
   | {
       type: 'error';
       message: string;
+    }
+  | {
+      /** A join turned away: the room has a full grid, or the server has all the rooms it takes. */
+      type: 'room:refused';
+      roomId: string;
+      reason: 'full' | 'server_busy';
     };
 
 export interface WebRTCDataPacket {

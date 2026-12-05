@@ -11,6 +11,8 @@ export interface AppServerHandle {
   server: http.Server;
   hub: RealtimeHub;
   storage: StorageController;
+  /** Graceful shutdown: readiness fails, players are told to reconnect, then the port and database close. */
+  close(): Promise<void>;
 }
 
 export interface AppServerOptions {
@@ -18,6 +20,10 @@ export interface AppServerOptions {
   realtime?: RealtimeHubOptions;
   /** Time trial checking, e.g. a test's own levels. */
   timeTrials?: TimeTrialRouterOptions;
+  /** The SQLite file; `data/metro_rush.sqlite` under the working directory by default. */
+  dbPath?: string;
+  /** Behind a host's proxy: rate limits key on the forwarded client address. */
+  trustProxy?: boolean;
 }
 
 export async function startAppServer(port?: number, options: AppServerOptions = {}): Promise<AppServerHandle> {
@@ -26,11 +32,12 @@ export async function startAppServer(port?: number, options: AppServerOptions = 
   const listenPort = port ?? (isProd ? Number(process.env.PORT ?? 3000) : 3000);
 
   const app = express();
+  if (options.trustProxy) app.set('trust proxy', true);
 
   // Initialize OOP StorageController with SQLite primary + Memory fallback
   const storage = new StorageController();
   storage
-    .registerAdapter(new ServerSQLiteAdapter(path.resolve(process.cwd(), 'data/metro_rush.sqlite')))
+    .registerAdapter(new ServerSQLiteAdapter(options.dbPath ?? path.resolve(process.cwd(), 'data/metro_rush.sqlite')))
     .registerAdapter(new MemoryAdapter());
 
   await storage.connect('sqlite', ['memory']);
@@ -47,6 +54,26 @@ export async function startAppServer(port?: number, options: AppServerOptions = 
       void storage.saveRaceRecord(record).catch((err) => console.error('Could not save race result:', err));
       options.realtime?.onRaceFinished?.(record);
     },
+  });
+
+  const startedAt = Date.now();
+  let closing = false;
+
+  // Liveness: the process answers. A host restarts the machine when this fails.
+  app.get('/api/healthz', (_req, res) => {
+    res.json({ status: 'ok', uptimeSec: Math.round((Date.now() - startedAt) / 1000) });
+  });
+
+  // Readiness: the database is up and the server is not shutting down. A host sends players elsewhere when this fails.
+  app.get('/api/readyz', (_req, res) => {
+    const db = storage.getHealth();
+    const ready = !closing && db.state === 'connected';
+    res.status(ready ? 200 : 503).json({
+      status: ready ? 'ready' : 'unavailable',
+      storage: db.driver,
+      ...hub.stats,
+      maxConnections: hub.limits.maxConnections,
+    });
   });
 
   app.get('/api/health', (_req, res) => {
@@ -94,5 +121,14 @@ export async function startAppServer(port?: number, options: AppServerOptions = 
     });
   });
 
-  return { server, hub, storage };
+  const close = async (): Promise<void> => {
+    if (closing) return;
+    closing = true;
+    hub.drain();
+    hub.dispose();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await storage.disconnect().catch(() => undefined);
+  };
+
+  return { server, hub, storage, close };
 }

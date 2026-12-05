@@ -210,6 +210,37 @@ skill:
    - Production (`npm run build && npm start` via `node server.ts`) executes the
      bundled `./dist/server.mjs` and serves static assets from `./dist/`.
 
+## Running the server in Docker
+
+- `Dockerfile` builds the game server image (roadmap 3.8): Bun, production
+  dependencies, the server's sources and the built client in `dist/`, run
+  as `bun apps/server/src/index.ts` with `NODE_ENV=production`. SQLite
+  (races, leaderboards, ghosts) lives in `DATA_DIR`, `/data` in the image:
+  mount a volume there. `docker build -t metro-rush-99 .` then
+  `docker run -p 3000:3000 -v metro-data:/data metro-rush-99`. Behind a
+  TLS-intercepting proxy, pass its CA with `--secret id=ca,src=<file>`.
+- Settings are environment variables, read and checked by
+  `apps/server/src/config.ts` (a bad value stops the server at start):
+  `PORT`, `DATA_DIR`, `NET_AUTHORITY` (`client`|`server`), `TRUST_PROXY`
+  (take client addresses from `Fly-Client-IP`/`X-Forwarded-For`; only
+  behind a proxy that sets them), `MAX_CONNECTIONS`,
+  `MAX_CONNECTIONS_PER_IP`, `MAX_ROOMS`, `MAX_ROOM_PEERS` (at most 8, a race
+  grid). Defaults: `DEFAULT_HUB_LIMITS` in `RealtimeHub.ts`.
+- `GET /api/healthz` is liveness (the image's `HEALTHCHECK`);
+  `GET /api/readyz` answers 503 once the database is down or the server is
+  draining. On SIGTERM the server drains: new sockets are turned away,
+  players get close code 1001 and reconnect, then the port and database
+  close (10 s at most).
+- Limits in `RealtimeHub`: a full server or address closes new sockets with
+  1013, a full room or the room cap answers `room:refused` (the client
+  shows it in the status line and backs off its reconnects up to 30 s), a
+  socket over its message budget has messages dropped and is closed with
+  1008 if it keeps on, and silent sockets are dropped by a ping every
+  `heartbeatSec`.
+- CI's `image` job builds the image on PRs and on `dev`/`main`, starts it,
+  waits for `/api/readyz` and checks it stops gracefully. No host is picked
+  yet (Georgi, Dec 5), so nothing deploys it.
+
 ## Branching, CI & Previews
 
 - `main` is the release branch; `dev` is the integration branch. Cut every

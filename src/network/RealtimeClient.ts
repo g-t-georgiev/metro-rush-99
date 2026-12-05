@@ -44,6 +44,8 @@ export interface NetworkStatusSnapshot {
   authority: NetAuthority;
   /** How the prediction of the player's car is doing, when the server runs the cars. */
   prediction: { corrections: number; lastError: number; pending: number } | null;
+  /** Why the server turned this client away (a full room or server); null once in a room. */
+  refused: string | null;
 }
 
 export interface RealtimeClientOptions {
@@ -69,6 +71,9 @@ export class RealtimeClient {
   private wsState: WsConnectionState;
   private wsRttMs = 0;
   private reconnectTimer: number | null = null;
+  private refused: string | null = null;
+  /** Closes in a row without getting into a room: the reconnect waits longer each time, up to half a minute. */
+  private failedConnects = 0;
   private pingTimer: number | null = null;
   private disposed = false;
 
@@ -139,6 +144,7 @@ export class RealtimeClient {
       race: this.race,
       raceReceivedAt: this.raceReceivedAt,
       authority: this.authority,
+      refused: this.refused,
       prediction: this.predictionStats
         ? {
             corrections: this.predictionStats.corrections,
@@ -236,8 +242,11 @@ export class RealtimeClient {
       }
     };
 
-    ws.onclose = () => {
+    ws.onclose = (event) => {
       this.wsState = 'disconnected';
+      // 1013: the server is full (try again later); 1001: it is restarting.
+      if (event.code === 1013) this.refused = event.reason || 'Server full';
+      this.failedConnects++;
       this.localPeerId = null;
       this.race = null;
       this.setAuthority('client');
@@ -250,7 +259,8 @@ export class RealtimeClient {
 
       if (!this.disposed) {
         if (this.reconnectTimer !== null) window.clearTimeout(this.reconnectTimer);
-        this.reconnectTimer = window.setTimeout(() => this.openSocket(), 2500);
+        const wait = Math.min(30_000, 2500 * 2 ** Math.max(0, this.failedConnects - 1));
+        this.reconnectTimer = window.setTimeout(() => this.openSocket(), wait);
       }
     };
 
@@ -267,7 +277,15 @@ export class RealtimeClient {
         return;
       }
 
+      case 'room:refused': {
+        this.refused = msg.reason === 'full' ? `Room ${msg.roomId} is full` : 'The server has no room for a new game right now';
+        this.emitStatus();
+        return;
+      }
+
       case 'room:welcome': {
+        this.refused = null;
+        this.failedConnects = 0;
         this.localPeerId = msg.peerId;
         this.roomId = msg.roomId;
         this.netConditions = msg.netConditions ?? null;
