@@ -266,6 +266,7 @@ function collectObstacles(
     }
     o.x = body.position.x;
     o.z = body.position.z;
+    o.y = body.position.y;
     o.headingRad = body.headingRad;
     obstacles.push(o);
     obstacleOf.set(id, o);

@@ -20,6 +20,8 @@ export interface StaticRampCollider {
   yaw: number;
   cosYaw: number;
   sinYaw: number;
+  /** A road deck with crash barriers down its long sides: a car on it can't drive off them. */
+  rails?: boolean;
 }
 
 export type StaticCollider = StaticBoxCollider | StaticRampCollider;
@@ -32,8 +34,9 @@ export function createRampCollider(
   height: number,
   length: number,
   yawRad = 0,
+  rails = false,
 ): StaticRampCollider {
-  return {
+  const ramp: StaticRampCollider = {
     kind: 'ramp',
     center: { x: cx, y: baseY, z: cz },
     width,
@@ -43,6 +46,8 @@ export function createRampCollider(
     cosYaw: Math.cos(yawRad),
     sinYaw: Math.sin(yawRad),
   };
+  if (rails) ramp.rails = true;
+  return ramp;
 }
 
 /**
@@ -779,7 +784,7 @@ export class RaycastVehicle {
     props: DynamicPropBody[] | PropGrid,
     arenaHalfExtent: number,
     dt: number,
-    surfaceAt?: (x: number, z: number) => SurfaceType,
+    surfaceAt?: (x: number, z: number, y?: number) => SurfaceType,
   ): void {
     this.lastImpactDeltaV = 0;
     vec3.copy(this.prevPosition, this.position);
@@ -805,7 +810,7 @@ export class RaycastVehicle {
         ? collidersOrGrid.queryRadius(this.position.x, this.position.z, 22, this.nearbyScratch)
         : collidersOrGrid;
 
-    this.currentSurface = surfaceAt ? surfaceAt(this.position.x, this.position.z) : 'asphalt';
+    this.currentSurface = surfaceAt ? surfaceAt(this.position.x, this.position.z, this.position.y) : 'asphalt';
     const awdBonus = this.config.drivetrain === 'AWD' ? 0.12 : 0;
     const surfaceGrip =
       this.currentSurface === 'water'
@@ -1261,7 +1266,51 @@ export class RaycastVehicle {
             }
           }
         }
+        if (col.rails) this.keepOnDeck(col, colliders, bodyRadius);
       }
+    }
+  }
+
+  /**
+   * The crash barriers along a road deck: a car reaching one is held on the
+   * deck and loses the speed it had into it, as against a wall. Where the car
+   * is also on the next stretch of deck (a bend, a merge) that one carries it.
+   */
+  private keepOnDeck(deck: StaticRampCollider, colliders: readonly StaticCollider[], radius: number): void {
+    const dx = this.position.x - deck.center.x;
+    const dz = this.position.z - deck.center.z;
+    const lx = dx * deck.cosYaw - dz * deck.sinYaw;
+    const lz = dx * deck.sinYaw + dz * deck.cosYaw;
+    const hw = deck.width * 0.5;
+    const hl = deck.length * 0.5;
+    const inner = hw - radius;
+    if (Math.abs(lz) > hl || Math.abs(lx) <= inner || Math.abs(lx) > hw + 1.5) return;
+    const deckY = deck.center.y + deck.height * clamp((hl - lz) / deck.length, 0, 1);
+    if (this.position.y < deckY - 0.3 || this.position.y > deckY + 3) return;
+    for (let i = 0; i < colliders.length; i++) {
+      const other = colliders[i];
+      if (other === deck || other.kind !== 'ramp' || !other.rails) continue;
+      const surf = getRampSurfaceAt(other, this.position.x, this.position.z);
+      if (surf && Math.abs(surf.y - deckY) < 1.5) {
+        const ox = (this.position.x - other.center.x) * other.cosYaw - (this.position.z - other.center.z) * other.sinYaw;
+        if (Math.abs(ox) <= other.width * 0.5 - radius) return;
+      }
+    }
+    const side = Math.sign(lx);
+    // Outward across the deck, in world terms (the inverse of the turn into deck space).
+    const nx = side * deck.cosYaw;
+    const nz = -side * deck.sinYaw;
+    const push = Math.abs(lx) - inner;
+    this.position.x -= nx * push;
+    this.position.z -= nz * push;
+    const vn = this.velocity.x * nx + this.velocity.z * nz;
+    if (vn > 0) {
+      this.applyDamageImpulse(vn * 1.18, nx, nz);
+      vec3.set(this.lastImpactPoint, this.position.x + nx * radius, this.position.y, this.position.z + nz * radius);
+      this.velocity.x -= nx * vn * 1.18;
+      this.velocity.z -= nz * vn * 1.18;
+      this.velocity.x *= 0.95;
+      this.velocity.z *= 0.95;
     }
   }
 

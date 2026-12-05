@@ -30,9 +30,10 @@ export interface CitySim {
   drawbridgeOpenRatio: number;
   /** The lead train car, for the minimap. */
   trainPose: { x: number; z: number; yawRad: number };
-  getSurfaceAt: (x: number, z: number) => SurfaceType;
+  /** `y` (the height of what is asking) lets a car up on a road deck read the deck, not the ground below. */
+  getSurfaceAt: (x: number, z: number, y?: number) => SurfaceType;
   /** Height of the drivable ground at (x, z): AI cars ride on it (a bridge deck stands above the street). */
-  groundHeightAt: (x: number, z: number) => number;
+  groundHeightAt: (x: number, z: number, y?: number) => number;
   /** Circuit barriers only stand while a circuit race is on. */
   setCircuitMode: (active: boolean) => void;
   /** Moves the drawbridge (and its colliders) and the train to `elapsedTime`. */
@@ -92,11 +93,11 @@ export function createCitySim(bake: CityBake): CitySim {
     river: bake.river ?? undefined,
     drawbridgeOpenRatio: 0,
     trainPose: evalLoopPoint(0),
-    getSurfaceAt(x: number, z: number): SurfaceType {
-      return surfaceAt(bake, x, z, sim.drawbridgeOpenRatio);
+    getSurfaceAt(x: number, z: number, y?: number): SurfaceType {
+      return surfaceAt(bake, x, z, sim.drawbridgeOpenRatio, y);
     },
-    groundHeightAt(x: number, z: number): number {
-      return groundHeightAt(bake, x, z);
+    groundHeightAt(x: number, z: number, y?: number): number {
+      return groundHeightAt(bake, x, z, y);
     },
     setCircuitMode(active: boolean): void {
       if (sim.circuitActive === active) return;

@@ -267,6 +267,9 @@ export class AgentLocomotionSystem extends System {
  * AI vehicles bumping into each other and knocking street props over.
  * Runs before AgentStaticCollisionSystem so walls get the last word.
  */
+/** Two cars further apart in height than this are on different levels (a deck and the street below). */
+const LEVEL_APART_M = 2.5;
+
 export class AgentTrafficCollisionSystem extends System {
   public readonly name = 'AgentTrafficCollisionSystem';
   public override readonly phase = 'collision';
@@ -295,6 +298,8 @@ export class AgentTrafficCollisionSystem extends System {
         const b = bodies[j];
         const reach = a.radius + b.radius;
         if (Math.abs(a.position.x - b.position.x) >= reach || Math.abs(a.position.z - b.position.z) >= reach) continue;
+        // One on a freeway, the other on the street under it.
+        if (Math.abs(a.position.y - b.position.y) > LEVEL_APART_M) continue;
         resolveAgentAgentCollision(a, b);
       }
     }
@@ -360,6 +365,7 @@ export class AgentPlayerCollisionSystem extends System {
       const id = agents[i];
       if (!isActive(world, id)) continue;
       const { body } = world.requireComponent(id, KinematicBodyComponent);
+      if (Math.abs(player.position.y - body.position.y) > LEVEL_APART_M) continue;
       const hit = resolveVehicleAgentCollision(player, body);
       if (hit.collided) world.events.send(AgentImpactEvent, new AgentImpactEvent(id, hit.deltaV));
     }

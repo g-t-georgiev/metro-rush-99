@@ -89,18 +89,40 @@
                 "minItems": 2,
                 "type": "array",
                 "items": {
-                  "type": "array",
-                  "prefixItems": [
+                  "anyOf": [
                     {
-                      "type": "number"
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "items": false,
+                      "minItems": 2,
+                      "maxItems": 2
                     },
                     {
-                      "type": "number"
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number",
+                          "minimum": 0
+                        }
+                      ],
+                      "items": false,
+                      "minItems": 3,
+                      "maxItems": 3
                     }
-                  ],
-                  "items": false,
-                  "minItems": 2,
-                  "maxItems": 2
+                  ]
                 }
               },
               "widthM": {
@@ -108,6 +130,19 @@
                 "description": "full width of the road, metres",
                 "type": "number",
                 "exclusiveMinimum": 0
+              },
+              "curveRadiusM": {
+                "default": 0,
+                "type": "number",
+                "minimum": 0
+              },
+              "kind": {
+                "default": "street",
+                "type": "string",
+                "enum": [
+                  "street",
+                  "freeway"
+                ]
               }
             },
             "required": [

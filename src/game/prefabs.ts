@@ -23,8 +23,9 @@ import { VehicleArchetypeId, VehicleArchetypeSpec } from './vehicles';
 type RGBA = [number, number, number, number];
 
 /** Junctions cars can spawn at: closed ones (no links) are skipped. */
+/** Where cars start: open junctions on the street (a car put down on a freeway would drop to the street below). */
 function openNodes(roadGraph: CityRoadGraph): CityRoadGraph['nodes'] {
-  return roadGraph.nodes.filter((n) => n.neighbors.length > 0);
+  return roadGraph.nodes.filter((n) => n.neighbors.length > 0 && (n.y ?? 0) < 0.3);
 }
 
 /**
