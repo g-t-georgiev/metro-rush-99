@@ -299,6 +299,62 @@ export function createDeckMeshes(
   return { top: top.build(), body: body.build() };
 }
 
+/** A mesh placed at (x, y, z) and turned `yaw` about the vertical (as a render transform would). */
+export interface PlacedMesh {
+  mesh: MeshData;
+  x: number;
+  y: number;
+  z: number;
+  yaw?: number;
+}
+
+/**
+ * One mesh from many placed pieces, so a city's worth of road pieces draws in
+ * a handful of calls. Positions are relative to the origin given; the caller
+ * places the result there. Splits never happen here: keep the pieces under
+ * 65k vertices (a tile of road).
+ */
+export function mergePlacedMeshes(parts: readonly PlacedMesh[], originX = 0, originZ = 0): MeshData {
+  let vertexCount = 0;
+  let indexCount = 0;
+  for (const p of parts) {
+    vertexCount += p.mesh.positions.length / 3;
+    indexCount += p.mesh.indices.length;
+  }
+  if (vertexCount > 65535) throw new Error(`mergePlacedMeshes: ${vertexCount} vertices is more than one mesh can index`);
+  const positions = new Float32Array(vertexCount * 3);
+  const normals = new Float32Array(vertexCount * 3);
+  const uvs = new Float32Array(vertexCount * 2);
+  const colors = new Float32Array(vertexCount * 3);
+  const indices = new Uint16Array(indexCount);
+  let v = 0;
+  let k = 0;
+  for (const { mesh, x, y, z, yaw = 0 } of parts) {
+    const c = Math.cos(yaw);
+    const s = Math.sin(yaw);
+    const n = mesh.positions.length / 3;
+    for (let i = 0; i < n; i++) {
+      const lx = mesh.positions[i * 3];
+      const ly = mesh.positions[i * 3 + 1];
+      const lz = mesh.positions[i * 3 + 2];
+      positions[(v + i) * 3] = lx * c + lz * s + x - originX;
+      positions[(v + i) * 3 + 1] = ly + y;
+      positions[(v + i) * 3 + 2] = -lx * s + lz * c + z - originZ;
+      const nx = mesh.normals[i * 3];
+      const nz = mesh.normals[i * 3 + 2];
+      normals[(v + i) * 3] = nx * c + nz * s;
+      normals[(v + i) * 3 + 1] = mesh.normals[i * 3 + 1];
+      normals[(v + i) * 3 + 2] = -nx * s + nz * c;
+    }
+    uvs.set(mesh.uvs, v * 2);
+    colors.set(mesh.colors, v * 3);
+    for (let i = 0; i < mesh.indices.length; i++) indices[k + i] = mesh.indices[i] + v;
+    v += n;
+    k += mesh.indices.length;
+  }
+  return { positions, normals, uvs, colors, indices, boundingRadius: computeBoundingRadius(positions) };
+}
+
 export function createBoxMesh(
   width: number,
   height: number,

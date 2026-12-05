@@ -1,4 +1,4 @@
-import { AGENT_STEP_HEIGHT, StaticCollider } from '../engine/physics';
+import { AGENT_STEP_HEIGHT, boxLocalPoint, StaticCollider } from '../engine/physics';
 import type { CityRoadGraph, CityRoadNode } from './cityBake';
 
 export interface RoutePoint {
@@ -20,7 +20,8 @@ export function closeBlockedRoadNodes(nodes: CityRoadNode[], colliders: readonly
       if (c.kind !== 'box' || c.max.y <= AGENT_STEP_HEIGHT) continue;
       // Something under a raised junction (a pillar) doesn't block it.
       if ((node.y ?? 0) >= c.max.y) continue;
-      if (node.x >= c.min.x && node.x <= c.max.x && node.z >= c.min.z && node.z <= c.max.z) {
+      const { x, z } = c.turn ? boxLocalPoint(c.turn, node.x, node.z, { x: 0, z: 0 }) : node;
+      if (x >= c.min.x && x <= c.max.x && z >= c.min.z && z <= c.max.z) {
         closed.add(node.id);
         break;
       }
@@ -140,18 +141,32 @@ export function planRoadRoute(
  * `AGENT_STEP_HEIGHT`) stands on the straight line from (x0, z0) to (x1, z1).
  * A 2D slab test on the box footprints; allocation-free.
  */
+const losLocal = { x: 0, z: 0 };
+
 export function lineOfSightClear(
   colliders: readonly StaticCollider[],
-  x0: number,
-  z0: number,
+  ax: number,
+  az: number,
   x1: number,
   z1: number,
 ): boolean {
-  const dx = x1 - x0;
-  const dz = z1 - z0;
+  const adx = x1 - ax;
+  const adz = z1 - az;
   for (let i = 0; i < colliders.length; i++) {
     const c = colliders[i];
     if (c.kind !== 'box' || c.max.y <= AGENT_STEP_HEIGHT) continue;
+    // A turned box: test the line in the box's own frame.
+    let x0 = ax;
+    let z0 = az;
+    let dx = adx;
+    let dz = adz;
+    if (c.turn) {
+      boxLocalPoint(c.turn, ax, az, losLocal);
+      x0 = losLocal.x;
+      z0 = losLocal.z;
+      dx = adx * c.turn.cos - adz * c.turn.sin;
+      dz = adx * c.turn.sin + adz * c.turn.cos;
+    }
     let tmin = 0;
     let tmax = 1;
     if (Math.abs(dx) < 1e-9) {

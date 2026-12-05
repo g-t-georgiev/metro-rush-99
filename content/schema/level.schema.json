@@ -141,6 +141,7 @@
                 "type": "string",
                 "enum": [
                   "street",
+                  "local",
                   "freeway"
                 ]
               }

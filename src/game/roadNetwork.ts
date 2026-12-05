@@ -23,8 +23,8 @@ export interface RoadPathSpec {
   widthM: number;
   /** Each bend becomes an arc of this radius (0 or missing: sharp corners). */
   curveRadiusM?: number;
-  /** Freeway junctions (merges, ramps) have no traffic lights. */
-  kind?: 'street' | 'freeway';
+  /** Arterial `street` (the default), side-street `local`, or `freeway`: only arterials get traffic lights. */
+  kind?: 'street' | 'local' | 'freeway';
 }
 
 /** One stretch of road between two junctions or bends. */
@@ -36,6 +36,8 @@ export interface CityRoadEdge {
   path: boolean;
   /** Part of a freeway (or its ramps). */
   freeway?: boolean;
+  /** A side street: junctions it makes with an arterial have no lights. */
+  local?: boolean;
 }
 
 /** A path ending this close to a junction (or a point of road) joins it rather than stopping short. */
@@ -207,6 +209,7 @@ export function addRoadPaths(nodes: CityRoadNode[], edges: CityRoadEdge[], paths
   for (const path of paths) {
     const halfWidth = path.widthM * 0.5;
     const freeway = path.kind === 'freeway';
+    const local = path.kind === 'local';
     const pts = expandPath(path.points, path.curveRadiusM ?? 0);
     for (let k = 0; k + 1 < pts.length; k++) {
       const [px, pz, py] = pts[k];
@@ -272,7 +275,7 @@ export function addRoadPaths(nodes: CityRoadNode[], edges: CityRoadEdge[], paths
       for (const c of cuts) {
         if (prev >= 0 && c.node !== prev && !nodes[prev].neighbors.includes(c.node)) {
           link(nodes, prev, c.node);
-          edges.push({ a: prev, b: c.node, halfWidth, path: true, freeway });
+          edges.push({ a: prev, b: c.node, halfWidth, path: true, freeway, local });
         }
         prev = c.node;
       }
@@ -281,18 +284,19 @@ export function addRoadPaths(nodes: CityRoadNode[], edges: CityRoadEdge[], paths
 }
 
 /**
- * Turns the lights off where they don't belong: junctions up on a deck, and
- * those where only freeway roads meet (merges and splits).
+ * Turns the lights off where they don't belong: junctions up on decks, and
+ * any where fewer than three arterial roads meet (a side street joining a
+ * boulevard gives way instead; freeway merges and ramps just merge).
  */
 export function markFreewayJunctions(nodes: CityRoadNode[], edges: readonly CityRoadEdge[]): void {
-  const street = new Set<number>();
+  const arterialLegs = new Map<number, number>();
   for (const e of edges) {
-    if (e.freeway) continue;
-    street.add(e.a);
-    street.add(e.b);
+    if (e.freeway || e.local) continue;
+    arterialLegs.set(e.a, (arterialLegs.get(e.a) ?? 0) + 1);
+    arterialLegs.set(e.b, (arterialLegs.get(e.b) ?? 0) + 1);
   }
   for (const n of nodes) {
-    if (nodeY(n) > DECK_MIN_Y_M || (n.neighbors.length > 0 && !street.has(n.id))) n.noSignal = true;
+    if (nodeY(n) > DECK_MIN_Y_M || (n.neighbors.length > 0 && (arterialLegs.get(n.id) ?? 0) < 3)) n.noSignal = true;
   }
 }
 
@@ -335,4 +339,47 @@ export function fromJunctionFrame(axisRad: number, lx: number, lz: number): { x:
   const c = Math.cos(axisRad);
   const s = Math.sin(axisRad);
   return { x: lx * c + lz * s, z: -lx * s + lz * c };
+}
+
+/** Size of an `EdgeIndex` cell, metres. */
+const INDEX_CELL_M = 32;
+const indexes = new WeakMap<readonly CityRoadEdge[], Map<number, CityRoadEdge[]>>();
+const NONE: readonly CityRoadEdge[] = [];
+
+function cellKey(ix: number, iz: number): number {
+  return (ix + 4096) * 8192 + (iz + 4096);
+}
+
+/**
+ * The edges of `edges` whose road could cover (x, z): a grid of buckets built
+ * once per list (a city has hundreds of stretches, and every wheel asks).
+ */
+export function edgesNear(nodes: readonly CityRoadNode[], edges: readonly CityRoadEdge[], x: number, z: number): readonly CityRoadEdge[] {
+  let index = indexes.get(edges);
+  if (!index) {
+    index = new Map();
+    for (const e of edges) {
+      const A = nodes[e.a];
+      const B = nodes[e.b];
+      const r = e.halfWidth + 0.5;
+      const ix0 = Math.floor((Math.min(A.x, B.x) - r) / INDEX_CELL_M);
+      const ix1 = Math.floor((Math.max(A.x, B.x) + r) / INDEX_CELL_M);
+      const iz0 = Math.floor((Math.min(A.z, B.z) - r) / INDEX_CELL_M);
+      const iz1 = Math.floor((Math.max(A.z, B.z) + r) / INDEX_CELL_M);
+      for (let ix = ix0; ix <= ix1; ix++) {
+        for (let iz = iz0; iz <= iz1; iz++) {
+          // Only the cells the stretch's band actually passes through.
+          const cx = (ix + 0.5) * INDEX_CELL_M;
+          const cz = (iz + 0.5) * INDEX_CELL_M;
+          if (distanceToEdge(nodes, e, cx, cz) > r + INDEX_CELL_M * 0.7072) continue;
+          const key = cellKey(ix, iz);
+          let bucket = index.get(key);
+          if (!bucket) index.set(key, (bucket = []));
+          bucket.push(e);
+        }
+      }
+    }
+    indexes.set(edges, index);
+  }
+  return index.get(cellKey(Math.floor(x / INDEX_CELL_M), Math.floor(z / INDEX_CELL_M))) ?? NONE;
 }

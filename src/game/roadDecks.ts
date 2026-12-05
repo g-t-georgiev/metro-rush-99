@@ -1,6 +1,6 @@
 import { createRampCollider, StaticCollider } from '../engine/physics';
 import type { CityRoadNode } from './cityBake';
-import { CityRoadEdge, DECK_MIN_Y_M, distanceToEdge, isDeckEdge, nodeY } from './roadNetwork';
+import { CityRoadEdge, DECK_MIN_Y_M, distanceToEdge, edgesNear, isDeckEdge, nodeY } from './roadNetwork';
 
 /*
  * Raised roads: freeways and their ramps. Each stretch of road up on a deck
@@ -89,7 +89,7 @@ export function bakeRoadDecks(nodes: readonly CityRoadNode[], edges: readonly Ci
 /** The highest road deck under (x, z) that is no more than a step above `y`, or null when there is none. */
 export function deckHeightAt(nodes: readonly CityRoadNode[], decks: readonly CityRoadEdge[], x: number, z: number, y: number): number | null {
   let best: number | null = null;
-  for (const e of decks) {
+  for (const e of edgesNear(nodes, decks, x, z)) {
     if (distanceToEdge(nodes, e, x, z) > e.halfWidth) continue;
     const h = deckSurfaceY(nodes, e, x, z);
     if (h <= y + 1.5 && (best === null || h > best)) best = h;
