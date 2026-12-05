@@ -116,6 +116,15 @@ export function drawPlan(ctx: CanvasRenderingContext2D, view: PlanView, scene: P
       ctx.fillStyle = b.material ? scene.mapColors[b.material] : b.color;
       ctx.fillRect(b.x - b.w / 2, b.z - b.d / 2, b.w, b.d);
     }
+    // Areas of any shape: parks and plazas, then water over them (a lake in a park).
+    for (const kind of ['park', 'plaza', 'water'] as const) {
+      for (const a of bake.mapLayout.areas) {
+        if (a.kind !== kind) continue;
+        ctx.fillStyle = scene.mapColors[a.material] ?? a.color;
+        tracePolygon(ctx, a.points);
+        ctx.fill();
+      }
+    }
     if (bake.river) {
       const r = bake.river;
       ctx.fillStyle = scene.mapColors.water ?? C.water;
@@ -150,6 +159,16 @@ export function drawPlan(ctx: CanvasRenderingContext2D, view: PlanView, scene: P
     }
     ctx.fillStyle = C.bridge;
     for (const b of bake.bridges) ctx.fillRect(b.x - b.lengthM / 2, b.z - b.widthM / 2, b.lengthM, b.widthM);
+    // Bridges over water of any shape, along their roads.
+    ctx.strokeStyle = C.bridge;
+    ctx.lineCap = 'butt';
+    for (const [ax, az, bx, bz, w] of bake.mapLayout.bridgeRoads) {
+      ctx.lineWidth = w;
+      ctx.beginPath();
+      ctx.moveTo(ax, az);
+      ctx.lineTo(bx, bz);
+      ctx.stroke();
+    }
     if (bake.drawbridge) {
       const d = bake.drawbridge;
       ctx.fillStyle = C.drawbridge;
@@ -356,4 +375,10 @@ function drawGrid(ctx: CanvasRenderingContext2D, view: PlanView, h: number, px: 
 function isMultiple(v: number, step: number): boolean {
   const r = Math.abs(v / step - Math.round(v / step));
   return r < 1e-6;
+}
+
+function tracePolygon(ctx: CanvasRenderingContext2D, points: ReadonlyArray<readonly [number, number]>): void {
+  ctx.beginPath();
+  points.forEach(([x, z], i) => (i === 0 ? ctx.moveTo(x, z) : ctx.lineTo(x, z)));
+  ctx.closePath();
 }

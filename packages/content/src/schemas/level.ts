@@ -31,6 +31,34 @@ const GroundPlacement = z.strictObject({
   rect: Rect,
 });
 
+/** A point `[x, z]` of an outline or a centre line. */
+const Point2 = z.tuple([Finite, Finite]);
+
+/** Ground of any shape (a park, a plaza, a paved lot): an outline of `[x, z]` points. */
+const GroundArea = z.strictObject({
+  kind: z.literal('ground'),
+  id: Id.optional(),
+  surface: z.enum(GROUND_SURFACES),
+  points: z.array(Point2).min(3),
+});
+
+/**
+ * Water of any shape: a sea, a bay or a lake as an outline (`points`), or a
+ * winding river as a centre line and a width (`line`, `widthM`). Roads cross
+ * it on bridges wherever they run over it.
+ */
+const WaterArea = z.strictObject({
+  kind: z.literal('water'),
+  id: Id.optional(),
+  points: z.array(Point2).min(3),
+});
+const WaterChannel = z.strictObject({
+  kind: z.literal('water'),
+  id: Id.optional(),
+  line: z.array(Point2).min(2),
+  widthM: Positive,
+});
+
 /** A north-south river channel centred on `x`; it runs the full height of the map. */
 const RiverPlacement = z.strictObject({
   kind: z.literal('river'),
@@ -92,7 +120,10 @@ export const LevelEntity = z.union([
   MarkerPlacement,
   ZonePlacement,
   GroundPlacement,
+  GroundArea,
   RiverPlacement,
+  WaterArea,
+  WaterChannel,
   BridgePlacement,
   DrawbridgePlacement,
   TransitPlacement,

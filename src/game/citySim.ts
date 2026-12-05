@@ -1,9 +1,9 @@
 import { quat, vec3 } from '../engine/math';
 import { DynamicPropBody, SpatialHashGrid, StaticCollider, SurfaceType } from '../engine/physics';
 import { PropGrid } from '../engine/propGrid';
-import { CityBake, CityRoadGraph, groundHeightAt, surfaceAt } from './cityBake';
+import { CityBake, CityRoadGraph, groundHeightAt, surfaceAt, waterRespawn } from './cityBake';
 import { drawbridgeAngleRad, drawbridgeOpenRatio, poseDrawbridgeColliders } from './drawbridge';
-import type { RiverLayout } from './river';
+import type { RespawnPose, RiverLayout } from './river';
 
 /**
  * The simulated half of a city: what cars, AI and props collide with and
@@ -34,6 +34,8 @@ export interface CitySim {
   getSurfaceAt: (x: number, z: number, y?: number) => SurfaceType;
   /** Height of the drivable ground at (x, z): AI cars ride on it (a bridge deck stands above the street). */
   groundHeightAt: (x: number, z: number, y?: number) => number;
+  /** Where a car that went into the water at (x, z) is put back on the road. */
+  respawnFromWater: (x: number, z: number) => RespawnPose;
   /** Circuit barriers only stand while a circuit race is on. */
   setCircuitMode: (active: boolean) => void;
   /** Moves the drawbridge (and its colliders) and the train to `elapsedTime`. */
@@ -98,6 +100,9 @@ export function createCitySim(bake: CityBake): CitySim {
     },
     groundHeightAt(x: number, z: number, y?: number): number {
       return groundHeightAt(bake, x, z, y);
+    },
+    respawnFromWater(x: number, z: number): RespawnPose {
+      return waterRespawn(bake, x, z);
     },
     setCircuitMode(active: boolean): void {
       if (sim.circuitActive === active) return;

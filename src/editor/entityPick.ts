@@ -1,10 +1,13 @@
 import { ContentCatalog, ContentFormat } from '@metro/content';
+import { channelPolygons, insidePolygon, Polygon } from '../game/areas';
 import type { LevelDoc } from './levelEdits';
 
 /** An entity's outline on the ground plan, in world metres. */
 export type EntityShape =
   | { type: 'box'; x: number; z: number; w: number; d: number; yawRad: number }
-  | { type: 'circle'; x: number; z: number; r: number };
+  | { type: 'circle'; x: number; z: number; r: number }
+  /** An outline of any shape (water, a park); x, z is the middle of its bounds. */
+  | { type: 'polygon'; x: number; z: number; points: Polygon };
 
 export interface EntityOutline {
   index: number;
@@ -25,6 +28,8 @@ const MARKER_PICK_PX = 9;
 const LAYER: Record<string, number> = {
   river: 0,
   ground: 1,
+  // Over the ground it lies in: a lake in a park picks as the lake.
+  water: 1.5,
   zone: 2,
   transit: 3,
   bridge: 4,
@@ -48,8 +53,15 @@ export function entityOutlines(doc: LevelDoc, catalog: ContentCatalog): EntityOu
         height = MARKER_HEIGHT_M;
         shapes.push({ type: 'circle', x: e.at[0], z: e.at[2], r: e.radius ?? 0 });
         break;
+      case 'water':
+        for (const p of 'points' in e ? [e.points] : channelPolygons(e.line, e.widthM)) shapes.push(polygonShape(p));
+        break;
       case 'ground':
       case 'zone': {
+        if ('points' in e) {
+          shapes.push(polygonShape(e.points));
+          break;
+        }
         const [x0, z0, x1, z1] = e.rect;
         shapes.push({ type: 'box', x: (x0 + x1) / 2, z: (z0 + z1) / 2, w: x1 - x0, d: z1 - z0, yawRad: 0 });
         break;
@@ -90,7 +102,20 @@ export function entityOutlines(doc: LevelDoc, catalog: ContentCatalog): EntityOu
   });
 }
 
+function polygonShape(points: Polygon): EntityShape {
+  const xs = points.map((p) => p[0]);
+  const zs = points.map((p) => p[1]);
+  return { type: 'polygon', x: (Math.min(...xs) + Math.max(...xs)) / 2, z: (Math.min(...zs) + Math.max(...zs)) / 2, points };
+}
+
+function polygonArea(points: Polygon): number {
+  let a = 0;
+  for (let i = 0, j = points.length - 1; i < points.length; j = i++) a += points[j][0] * points[i][1] - points[i][0] * points[j][1];
+  return Math.abs(a) / 2;
+}
+
 function inside(s: EntityShape, x: number, z: number, pxPerM: number): boolean {
+  if (s.type === 'polygon') return insidePolygon(s.points, x, z);
   if (s.type === 'circle') return Math.hypot(x - s.x, z - s.z) <= Math.max(s.r, MARKER_PICK_PX / pxPerM);
   // Into the box's own frame (the inverse of the bake's yaw).
   const dx = x - s.x;
@@ -104,7 +129,7 @@ function inside(s: EntityShape, x: number, z: number, pxPerM: number): boolean {
 }
 
 function area(o: EntityOutline): number {
-  return o.shapes.reduce((a, s) => a + (s.type === 'circle' ? Math.PI * s.r * s.r : s.w * s.d), 0);
+  return o.shapes.reduce((a, s) => a + (s.type === 'circle' ? Math.PI * s.r * s.r : s.type === 'polygon' ? polygonArea(s.points) : s.w * s.d), 0);
 }
 
 /**
@@ -182,6 +207,7 @@ function hitColumn(s: EntityShape, height: number, ray: PickRay, pxPerMAt: (d: n
   let loz = oz;
   let ldx = ray.dir.x;
   let ldz = ray.dir.z;
+  if (s.type === 'polygon') return Infinity; // flat things are picked on the ground
   if (s.type === 'box') {
     const c = Math.cos(s.yawRad);
     const sn = Math.sin(s.yawRad);

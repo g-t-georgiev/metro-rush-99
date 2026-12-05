@@ -12,7 +12,6 @@ import {
   StaticCollider,
 } from '../engine/physics';
 import type { CitySim } from '../game/citySim';
-import { riverRespawn } from '../game/river';
 import { AiDriveInputs, AiDriveTarget, AiLookAhead, backOutInputs, coastInputs, driveToward, vehicleHeading } from '../sim/aiDriver';
 import {
   ActiveComponent,
@@ -198,9 +197,9 @@ export class AgentLocomotionSystem extends System {
 
     v.step(inputs, city.spatialGrid, city.propGrid, city.halfExtent, dt, city.getSurfaceAt);
 
-    // Drove into the river: fished out onto the bank road, as the player's car is.
-    if (city.river && v.currentSurface === 'water' && v.groundedCount > 0) {
-      const pose = riverRespawn(city.river, v.position.x, v.position.z);
+    // Drove into the water: fished out onto the nearest road, as the player's car is.
+    if (v.currentSurface === 'water' && v.groundedCount > 0) {
+      const pose = city.respawnFromWater(v.position.x, v.position.z);
       v.reset(pose.x, body.rideHeight ?? 0.6, pose.z, pose.yawRad);
     }
 

@@ -1,5 +1,5 @@
 import { ContentCatalog } from '@metro/content';
-import { CityBake, ROAD_HALF_WIDTH_M } from '../game/cityBake';
+import { CityBake, ROAD_HALF_WIDTH_M, surfaceAt } from '../game/cityBake';
 import { DECK_THICKNESS_M } from '../game/roadDecks';
 import { DECK_MIN_Y_M, edgesFromNodes } from '../game/roadNetwork';
 import { entityAnchor, LevelDoc } from './levelEdits';
@@ -88,6 +88,7 @@ function segmentsCross(a: [number, number], b: [number, number], c: [number, num
 /** How far a footprint is from a road's centre line (0 when the line runs through it). */
 function shapeToRoad(s: EntityShape, r: RoadBand): number {
   if (s.type === 'circle') return Math.max(0, pointSegment(s.x, s.z, r.ax, r.az, r.bx, r.bz) - s.r);
+  if (s.type === 'polygon') return Infinity; // ground and water: roads may cross them
   const poly = corners(s);
   const a: [number, number] = [r.ax, r.az];
   const b: [number, number] = [r.bx, r.bz];
@@ -125,11 +126,16 @@ export function levelWarnings(doc: LevelDoc, catalog: ContentCatalog, bake: City
   outlines.forEach((o) => {
     const e = entities[o.index];
     const a = entityAnchor(e);
-    if (e.kind !== 'river' && (Math.abs(a.x) > h || Math.abs(a.z) > h)) {
+    if (e.kind !== 'river' && e.kind !== 'water' && (Math.abs(a.x) > h || Math.abs(a.z) > h)) {
       out.push({ message: `${name(o.index)} is off the map (±${h} m)`, entity: o.index });
       return;
     }
     if (!OFF_ROAD_KINDS.has(e.kind)) return;
+    // Built out over the water (often after a coastline or river was drawn).
+    if (o.shapes.some((s) => s.type === 'box' && surfaceAt(bake, s.x, s.z, 0) === 'water')) {
+      out.push({ message: `${name(o.index)} stands in the water`, entity: o.index });
+      return;
+    }
     for (const s of o.shapes) {
       // Under a raised road is fine for something low enough to fit beneath it.
       const road = roads.find((r) => (r.clearance === 0 || o.height > r.clearance) && shapeToRoad(s, r) < r.halfWidth - OVERLAP_SLACK_M);
@@ -148,6 +154,9 @@ export function levelWarnings(doc: LevelDoc, catalog: ContentCatalog, bake: City
     const inside = start ? pickEntity(solid, start.at[0], start.at[2], 1e6) : null;
     if (inside !== null) {
       out.push({ message: `mission "${m.id}" starts inside ${name(inside)}`, mission: i });
+    }
+    if (start && surfaceAt(bake, start.at[0], start.at[2], 0) === 'water') {
+      out.push({ message: `mission "${m.id}" starts in the water`, mission: i });
     }
     if (NEEDS_CHECKPOINTS.has(m.kind) && (m.checkpoints ?? []).length === 0) {
       out.push({ message: `${m.kind} mission "${m.id}" has no checkpoints`, mission: i });
