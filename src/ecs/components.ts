@@ -140,11 +140,30 @@ export class KinematicBodyComponent extends Component {
   public wedgedSec = 0;
   /** Seconds left backing out after being pinned against a wall. */
   public reverseSec = 0;
-  constructor(public readonly body: AgentPhysicsBody) {
+  /**
+   * The body's pose as its car left it at the end of the last step. A body
+   * moved further than collisions could, or turned, was put somewhere on
+   * purpose (respawn, roadblock, race grid) and its car goes there too.
+   */
+  public syncedX: number;
+  public syncedZ: number;
+  public syncedHeadingRad: number;
+  /**
+   * The car under this body: driven with the player's own physics. Without
+   * one (tests, bare bodies) the body moves kinematically.
+   */
+  constructor(
+    public readonly body: AgentPhysicsBody,
+    public readonly vehicle: RaycastVehicle | null = null,
+  ) {
     super();
     this.prevX = body.position.x;
     this.prevZ = body.position.z;
     this.prevHeadingRad = body.headingRad;
+    this.syncedX = body.position.x;
+    this.syncedZ = body.position.z;
+    this.syncedHeadingRad = body.headingRad;
+    vehicle?.reset(body.position.x, body.position.y, body.position.z, body.headingRad);
   }
 
   /** Record the current pose as the start of this step. */
@@ -195,15 +214,30 @@ export class SteeringComponent extends Component {
   public targetX = 0;
   public targetZ = 0;
   public targetSpeed = 0;
-  /** Max yaw rate in rad/s. */
+  /** Max yaw rate in rad/s (a body without a car of its own turns at this rate). */
   public turnRate = 2.8;
+  /** The point after the target, when the brain knows it: a car slows for that corner in time. */
+  public hasNext = false;
+  public nextX = 0;
+  public nextZ = 0;
+  /** Sideways grip a car's driver uses in corners, m/s² (see aiDriver.ts). */
+  public cornerAccel = 6.5;
 
-  public seek(x: number, z: number, speed: number, turnRate: number): void {
+  public seek(x: number, z: number, speed: number, turnRate: number, cornerAccel = 6.5): void {
     this.hasTarget = true;
     this.targetX = x;
     this.targetZ = z;
     this.targetSpeed = speed;
     this.turnRate = turnRate;
+    this.cornerAccel = cornerAccel;
+    this.hasNext = false;
+  }
+
+  /** After `seek`: the road goes on to (x, z) past the target. */
+  public then(x: number, z: number): void {
+    this.hasNext = true;
+    this.nextX = x;
+    this.nextZ = z;
   }
 
   public stop(): void {
@@ -222,6 +256,9 @@ export class RouteFollowerComponent extends Component {
   ) {
     super();
   }
+
+  /** The junction after the target, picked ahead so the car can slow for that turn; -1 until picked. */
+  public nextNodeId = -1;
 }
 
 /** Civilian traffic decision state. */

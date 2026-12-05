@@ -13,7 +13,7 @@ import {
 } from '../ecs/components';
 import { mat4, vec3 } from '../engine/math';
 import { createVehicleBodyMesh, createWheelMesh, MeshData, mergeMeshes } from '../engine/mesh';
-import { AgentPhysicsBody, restRideHeight } from '../engine/physics';
+import { AgentPhysicsBody, RaycastVehicle, restRideHeight, vehicleConfigFromSpec } from '../engine/physics';
 import type { GPUMesh, RenderItem } from '../engine/renderer';
 import { CityRoadGraph } from './cityBake';
 import { cityCrosswalks, CROSSING_SPEED } from './crosswalks';
@@ -112,7 +112,7 @@ export class EntityFactory {
           spec.mass,
           Math.max(1.4, (spec.halfLength + spec.halfWidth) * 0.52),
         ),
-        archetype: spec.id,
+        spec,
         tint: [1, 1, 1, 1],
         reflectStrength: 0.25,
         shadowAlpha: 0.5,
@@ -136,7 +136,7 @@ export class EntityFactory {
       const eid = this.ecs.createEntity();
       this.addVehicleParts(eid, {
         body: makeBody(node.x - 4, restRideHeight(spec), node.z - 4, spec.mass, POLICE_RADIUS),
-        archetype: spec.id,
+        spec,
         tint: [1, 1, 1, 1],
         reflectStrength: 0.35,
         shadowAlpha: 0.55,
@@ -157,7 +157,7 @@ export class EntityFactory {
       const eid = this.ecs.createEntity();
       this.addVehicleParts(eid, {
         body: makeBody(-30, restRideHeight(spec), 60, spec.mass, RIVAL_RADIUS),
-        archetype: spec.id,
+        spec,
         tint: [1, 1, 1, 1],
         reflectStrength: 0.4,
         shadowAlpha: 0.55,
@@ -217,7 +217,7 @@ export class EntityFactory {
     eid: EntityId,
     parts: {
       body: AgentPhysicsBody;
-      archetype: VehicleArchetypeId;
+      spec: VehicleArchetypeSpec;
       tint: RGBA;
       reflectStrength: number;
       shadowAlpha: number;
@@ -226,13 +226,15 @@ export class EntityFactory {
     },
   ): void {
     const { body } = parts;
+    // The same car physics as the player's: the AI drives it with inputs (aiDriver.ts).
+    const vehicle = new RaycastVehicle(body.position.x, body.position.y, body.position.z, body.headingRad, vehicleConfigFromSpec(parts.spec));
     this.ecs
-      .addComponent(eid, KinematicBodyComponent, new KinematicBodyComponent(body))
+      .addComponent(eid, KinematicBodyComponent, new KinematicBodyComponent(body, vehicle))
       .addComponent(eid, SteeringComponent, new SteeringComponent())
       .addComponent(eid, ActiveComponent, new ActiveComponent(parts.active));
     if (!this.assets) return;
-    const mesh = this.assets.vehicleMeshes.get(parts.archetype);
-    if (!mesh) throw new Error(`No vehicle mesh uploaded for ${parts.archetype}`);
+    const mesh = this.assets.vehicleMeshes.get(parts.spec.id);
+    if (!mesh) throw new Error(`No vehicle mesh uploaded for ${parts.spec.id}`);
     const item: RenderItem = {
       mesh,
       texture: this.assets.whiteTexture,

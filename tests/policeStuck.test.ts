@@ -145,7 +145,10 @@ describe('police chase in Midtown', () => {
       sim.holdAt({ x, y: 0.6, z, yawRad: Math.atan2(-(to.x - from.x), -(to.z - from.z)) });
       for (const id of cops) {
         const brain = sim.ecs.requireComponent(id, PoliceBrainComponent);
-        if (!brain.roadblock) {
+        // Only cops in chase range: past 175 m the game calls a chase off, and forcing it
+        // back on every step left those cops circling their nearest junction.
+        const cop = sim.ecs.requireComponent(id, KinematicBodyComponent).body.position;
+        if (!brain.roadblock && Math.hypot(cop.x - x, cop.z - z) < 170) {
           brain.chasing = true;
           brain.heatTimer = 10;
         }
@@ -154,7 +157,9 @@ describe('police chase in Midtown', () => {
       if (i < 120) continue;
       for (const id of cops) {
         if (!sim.ecs.requireComponent(id, ActiveComponent).active) continue;
-        if (sim.ecs.requireComponent(id, PoliceBrainComponent).roadblock) continue;
+        const brain = sim.ecs.requireComponent(id, PoliceBrainComponent);
+        // Patrolling cops wait at red lights and queue in traffic; only the chase is measured.
+        if (brain.roadblock || !brain.chasing) continue;
         const b = sim.ecs.requireComponent(id, KinematicBodyComponent).body;
         copSteps++;
         const far = Math.hypot(b.position.x - x, b.position.z - z) > 25;

@@ -8,8 +8,12 @@ import {
   resolveAgentPropCollision,
   resolveAgentStaticCollision,
   resolveVehicleAgentCollision,
+  RaycastVehicle,
   StaticCollider,
 } from '../engine/physics';
+import type { CitySim } from '../game/citySim';
+import { riverRespawn } from '../game/river';
+import { AiDriveInputs, AiDriveTarget, avoidObstacle, backOutInputs, coastInputs, driveToward, vehicleHeading } from '../sim/aiDriver';
 import {
   ActiveComponent,
   KinematicBodyComponent,
@@ -39,11 +43,15 @@ function angleDiff(from: number, to: number): number {
   return d;
 }
 
+/** A body moved further than this between steps was put there on purpose (collisions never move it so far). */
+const TELEPORT_M = 3;
 /** Pinned this long (asked to drive, barely moving) before backing out. */
 const WEDGED_AFTER_SEC = 0.8;
 /** How long a pinned body reverses, swinging its nose toward the target. */
 const REVERSE_SEC = 1.1;
 const REVERSE_SPEED = 7;
+/** How long an AI car holds the brake to back out: stop, the pause before reverse, then about a second rolling back. */
+const CAR_REVERSE_SEC = 2;
 
 /**
  * Counts how long a body has been asked to drive somewhere but is barely
@@ -52,7 +60,7 @@ const REVERSE_SPEED = 7;
  * lights, queues, roadblocks) ask for no speed, so they never count.
  * Reads the velocity left by last step's collisions.
  */
-function watchForWedge(kin: KinematicBodyComponent, steer: SteeringComponent, dt: number): void {
+function watchForWedge(kin: KinematicBodyComponent, steer: SteeringComponent, dt: number, reverseFor = REVERSE_SEC): void {
   const { body } = kin;
   const speed = Math.hypot(body.velocity.x, body.velocity.z);
   const toTarget = Math.hypot(steer.targetX - body.position.x, steer.targetZ - body.position.z);
@@ -60,7 +68,7 @@ function watchForWedge(kin: KinematicBodyComponent, steer: SteeringComponent, dt
   kin.wedgedSec = pinned ? kin.wedgedSec + dt : 0;
   if (kin.wedgedSec >= WEDGED_AFTER_SEC) {
     kin.wedgedSec = 0;
-    kin.reverseSec = REVERSE_SEC;
+    kin.reverseSec = reverseFor;
   }
 }
 
@@ -83,6 +91,9 @@ export class AgentLocomotionSystem extends System {
   private readonly nearby: StaticCollider[] = [];
   private readonly probeOrigin: Vec3 = vec3.create();
   private readonly probeDir: Vec3 = vec3.create();
+  private readonly inputs: AiDriveInputs = { throttle: 0, brake: 0, steer: 0, handbrake: false };
+  private readonly nextPoint = { x: 0, z: 0 };
+  private readonly target: AiDriveTarget = { x: 0, z: 0, speed: 0, next: null, cornerAccel: 6.5 };
 
   public update(world: ECSWorld, ctx: SystemContext): void {
     const city = world.getResource(CityResource)?.city;
@@ -97,6 +108,11 @@ export class AgentLocomotionSystem extends System {
       if (!isActive(world, id)) continue;
       const { body } = kin;
       const steer = world.requireComponent(id, SteeringComponent);
+
+      if (kin.vehicle && city) {
+        this.driveCar(kin, kin.vehicle, steer, city, dt);
+        continue;
+      }
 
       if (body.stunTimer > 0) {
         // Knocked loose: skid freely until the stun wears off.
@@ -119,6 +135,113 @@ export class AgentLocomotionSystem extends System {
       // On the ground under it: a bridge deck stands above the street.
       if (city && body.rideHeight !== undefined) body.position.y = body.rideHeight + city.groundHeightAt(body.position.x, body.position.z);
     }
+  }
+
+  /**
+   * One step of an AI car on the player's physics: take in what collisions did
+   * to the body since the last step, work out the driver's inputs, step the car
+   * and hand its pose back to the body.
+   */
+  private driveCar(kin: KinematicBodyComponent, v: RaycastVehicle, steer: SteeringComponent, city: CitySim, dt: number): void {
+    const { body } = kin;
+    const moved = Math.hypot(body.position.x - kin.syncedX, body.position.z - kin.syncedZ);
+    if (moved > TELEPORT_M || body.headingRad !== kin.syncedHeadingRad) {
+      // Put somewhere on purpose (respawn, roadblock, race grid): the car goes there, at rest.
+      const { health, deformLevels } = v;
+      v.reset(body.position.x, city.groundHeightAt(body.position.x, body.position.z) + (body.rideHeight ?? 0.6), body.position.z, body.headingRad);
+      v.health = health;
+      v.deformLevels = deformLevels;
+      kin.prevX = body.position.x;
+      kin.prevZ = body.position.z;
+      kin.prevHeadingRad = body.headingRad;
+    } else {
+      // Bumps with other cars and the player moved the body: the car feels them too.
+      v.position.x = body.position.x;
+      v.position.z = body.position.z;
+    }
+    v.velocity.x = body.velocity.x;
+    v.velocity.z = body.velocity.z;
+
+    const inputs = this.inputs;
+    if (body.stunTimer > 0) {
+      // Knocked loose: nobody at the wheel until the driver catches the car.
+      body.stunTimer = Math.max(0, body.stunTimer - dt);
+      coastInputs(inputs);
+    } else if (!steer.hasTarget) {
+      this.target.x = v.position.x;
+      this.target.z = v.position.z;
+      this.target.speed = 0;
+      this.target.next = null;
+      driveToward(v, this.target, inputs);
+    } else if (kin.reverseSec > 0) {
+      kin.reverseSec = Math.max(0, kin.reverseSec - dt);
+      backOutInputs(v, steer.targetX, steer.targetZ, inputs);
+    } else {
+      // A car needs its stop and the pause before reverse engages, then room to swing round.
+      watchForWedge(kin, steer, dt, CAR_REVERSE_SEC);
+      const t = this.target;
+      t.x = steer.targetX;
+      t.z = steer.targetZ;
+      t.speed = steer.targetSpeed;
+      t.cornerAccel = steer.cornerAccel;
+      if (steer.hasNext) {
+        this.nextPoint.x = steer.nextX;
+        this.nextPoint.z = steer.nextZ;
+        t.next = this.nextPoint;
+      } else {
+        t.next = null;
+      }
+      driveToward(v, t, inputs);
+      this.lookAhead(v, body, steer, city, inputs);
+    }
+
+    v.step(inputs, city.spatialGrid, city.propGrid, city.halfExtent, dt, city.getSurfaceAt);
+
+    // Drove into the river: fished out onto the bank road, as the player's car is.
+    if (city.river && v.currentSurface === 'water' && v.groundedCount > 0) {
+      const pose = riverRespawn(city.river, v.position.x, v.position.z);
+      v.reset(pose.x, body.rideHeight ?? 0.6, pose.z, pose.yawRad);
+    }
+
+    body.position.x = v.position.x;
+    body.position.y = v.position.y;
+    body.position.z = v.position.z;
+    body.velocity.x = v.velocity.x;
+    body.velocity.z = v.velocity.z;
+    body.headingRad = vehicleHeading(v);
+    kin.syncedX = body.position.x;
+    kin.syncedZ = body.position.z;
+    kin.syncedHeadingRad = body.headingRad;
+  }
+
+  /**
+   * The driver's eyes: three probes ahead (the middle of the nose and both
+   * corners), longer the faster the car goes. A thin lamp post between the
+   * probes is narrower than the car, so a corner probe is what catches it.
+   */
+  private lookAhead(v: RaycastVehicle, body: AgentPhysicsBody, steer: SteeringComponent, city: CitySim, inputs: AiDriveInputs): void {
+    const speed = Math.max(0, v.forwardSpeedMs);
+    const reach = 5 + speed * 0.9;
+    const fx = -Math.sin(body.headingRad);
+    const fz = -Math.cos(body.headingRad);
+    const toTarget = Math.hypot(steer.targetX - body.position.x, steer.targetZ - body.position.z);
+    this.nearby.length = 0;
+    const cols = city.spatialGrid.queryRadius(body.position.x + fx * reach * 0.5, body.position.z + fz * reach * 0.5, reach * 0.5 + 4, this.nearby);
+    const half = v.config.halfWidth + 0.25;
+    let best: { distance: number; normal: Vec3 } | null = null;
+    for (const side of PROBE_SIDES) {
+      // Right of the nose is (-fz, fx).
+      vec3.set(this.probeOrigin, body.position.x - fz * half * side, body.position.y + 0.1, body.position.z + fx * half * side);
+      vec3.set(this.probeDir, fx, 0, fz);
+      const hit = raycastWorld(this.probeOrigin, this.probeDir, reach, cols);
+      // Nothing, a ramp to drive up, or something past the target (the target is the way round it).
+      if (!hit || Math.abs(hit.normal.y) > 0.5 || hit.distance > toTarget) continue;
+      if (!best || hit.distance < best.distance) best = { distance: hit.distance, normal: vec3.clone(hit.normal) };
+    }
+    if (!best) return;
+    const cross = fx * best.normal.z - fz * best.normal.x;
+    const side = angleDiff(body.headingRad, Math.atan2(-(steer.targetX - body.position.x), -(steer.targetZ - body.position.z)));
+    avoidObstacle(inputs, best.distance, speed, cross, side);
   }
 
   private steerToward(
@@ -177,14 +300,20 @@ export class AgentTrafficCollisionSystem extends System {
   public readonly name = 'AgentTrafficCollisionSystem';
   public override readonly phase = 'collision';
   private readonly bodies: AgentPhysicsBody[] = [];
+  private readonly onWheels: boolean[] = [];
   private readonly nearbyProps: DynamicPropBody[] = [];
 
   public update(world: ECSWorld): void {
     const bodies = this.bodies;
+    const onWheels = this.onWheels;
     bodies.length = 0;
+    onWheels.length = 0;
     const agents = world.query(KinematicBodyComponent);
     for (let i = 0; i < agents.length; i++) {
-      if (isActive(world, agents[i])) bodies.push(world.requireComponent(agents[i], KinematicBodyComponent).body);
+      if (!isActive(world, agents[i])) continue;
+      const kin = world.requireComponent(agents[i], KinematicBodyComponent);
+      bodies.push(kin.body);
+      onWheels.push(kin.vehicle !== null);
     }
 
     // Every pair once. A few dozen cars, so the plain double loop with a cheap
@@ -202,6 +331,8 @@ export class AgentTrafficCollisionSystem extends System {
     const grid = world.getResource(CityResource)?.city.propGrid;
     if (!grid) return;
     for (let i = 0; i < bodies.length; i++) {
+      // A car on the player's physics knocks props over itself, as the player's car does.
+      if (onWheels[i]) continue;
       const a = bodies[i];
       const near = grid.query(a.position.x, a.position.z, a.radius + 1.5, this.nearbyProps);
       for (let k = 0; k < near.length; k++) resolveAgentPropCollision(a, near[k]);
@@ -265,6 +396,8 @@ export class AgentPlayerCollisionSystem extends System {
 }
 
 const tmpAgentQuat = quat.identity();
+/** Probes across the nose: left corner, middle, right corner. */
+const PROBE_SIDES = [-1, 0, 1] as const;
 
 /** Past this, a jump between steps is a teleport (reset, roadblock call-in): snap, don't glide. */
 const SNAP_DISTANCE_M = 20;
@@ -299,14 +432,26 @@ export class AgentVisualSyncSystem extends System {
       const jump = Math.hypot(body.position.x - kin.prevX, body.position.z - kin.prevZ);
       const t = jump > SNAP_DISTANCE_M ? 1 : ctx.alpha;
       vec3.set(tmpPos, lerp(kin.prevX, body.position.x, t), body.position.y, lerp(kin.prevZ, body.position.z, t));
-      quat.fromEulerYXZ(tmpAgentQuat, lerpAngle(kin.prevHeadingRad, body.headingRad, t), 0, 0);
+      const car = kin.vehicle;
+      if (car && t < 1) {
+        // The car's own pose: it pitches under braking and leans in corners like the player's.
+        quat.slerp(tmpAgentQuat, car.prevRotation, car.rotation, t);
+        tmpPos.y = lerp(car.prevPosition.y, car.position.y, t);
+      } else if (car) {
+        quat.copy(tmpAgentQuat, car.rotation);
+      } else {
+        quat.fromEulerYXZ(tmpAgentQuat, lerpAngle(kin.prevHeadingRad, body.headingRad, t), 0, 0);
+      }
       mat4.fromPositionQuatScale(item.worldMatrix, tmpPos, tmpAgentQuat, UNIT_SCALE);
       vec3.copy(item.boundingCenter, tmpPos);
 
       const shadow = world.getComponent(id, ShadowCasterComponent);
       if (!shadow) continue;
-      vec3.set(tmpShadowPos, tmpPos.x, 0.048, tmpPos.z);
+      // On the ground under the car (a bridge deck stands above the street).
+      const groundY = car && body.rideHeight !== undefined ? Math.max(0, tmpPos.y - body.rideHeight) : 0;
+      vec3.set(tmpShadowPos, tmpPos.x, groundY + 0.048, tmpPos.z);
       vec3.set(tmpShadowScale, shadow.scaleX, 1, shadow.scaleZ);
+      if (car) quat.fromEulerYXZ(tmpAgentQuat, lerpAngle(kin.prevHeadingRad, body.headingRad, t), 0, 0);
       mat4.fromPositionQuatScale(shadow.item.worldMatrix, tmpShadowPos, tmpAgentQuat, tmpShadowScale);
       vec3.set(shadow.item.boundingCenter, tmpPos.x, 0.05, tmpPos.z);
     }
