@@ -19,7 +19,8 @@
     "lint": "tsc --noEmit && tsc --noEmit -p tests",
     "test": "bun test tests",
     "content:build": "bun run scripts/gen-content.ts",
-    "content:check": "bun run scripts/gen-content.ts --check"
+    "content:check": "bun run scripts/gen-content.ts --check",
+    "osm:import": "bun run scripts/osmImport.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

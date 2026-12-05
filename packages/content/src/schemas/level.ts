@@ -152,6 +152,8 @@ export const Level = z.strictObject({
   name: z.string().min(1).max(60),
   theme: Id,
   seed: z.number().int().default(1),
+  /** Credit for where the map came from, shown in the game (e.g. "Map data © OpenStreetMap contributors"). */
+  attribution: z.string().min(1).max(200).optional(),
   bounds: z.strictObject({ halfExtent: Positive }),
   roads: z.strictObject({
     /** Straight north-south avenues and east-west streets, each running the width of the map. */
