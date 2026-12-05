@@ -3,6 +3,7 @@ import { mat4, Mat4, quat, vec3, Vec3 } from '../engine/math';
 import {
   createBoxMesh,
   createCylinderMesh,
+  createDeckMeshes,
   createElevatedTrainCarMesh,
   createPlaneMesh,
   createRampMesh,
@@ -14,6 +15,10 @@ import { CitySim, trainLoopPoint } from './citySim';
 import { CROSSWALK_WIDTH_M } from './crosswalks';
 import { quayWalls } from './river';
 import { SignalLight, signalLight } from './trafficRules';
+import { DECK_THICKNESS_M, PILLAR_HALF_M } from './roadDecks';
+
+/** Crash barriers along raised roads. */
+const DECK_RAIL_HEIGHT_M = 0.9;
 
 export type {
   CityBake,
@@ -172,6 +177,42 @@ export function createCityWorld(
       }
       pushItem(staticRenderItems, cap, textures.asphaltRoad, n.x, 0.016, n.z, { boundingY: 0 });
     }
+  }
+
+  // Raised roads: a slab with crash barriers per stretch, a round pad at each raised join, and pillars.
+  const deckCaps = new Map<number, GPUMesh>();
+  const deckCapped = new Set<number>();
+  for (const e of bake.deckEdges) {
+    const A = bake.roadGraph.nodes[e.a];
+    const B = bake.roadGraph.nodes[e.b];
+    const ya = A.y ?? 0;
+    const yb = B.y ?? 0;
+    const dx = B.x - A.x;
+    const dz = B.z - A.z;
+    const len = Math.hypot(dx, dz);
+    if (len < 0.5) continue;
+    const { top, body } = createDeckMeshes(len, e.halfWidth, yb - ya, DECK_THICKNESS_M, DECK_RAIL_HEIGHT_M);
+    const at = { yawRad: Math.atan2(dx, dz), boundingY: (ya + yb) * 0.5, boundingScale: 1.2 };
+    const mx = (A.x + B.x) * 0.5;
+    const my = (ya + yb) * 0.5 + 0.01;
+    const mz = (A.z + B.z) * 0.5;
+    pushItem(staticRenderItems, renderer.uploadMesh(top), textures.asphaltRoad, mx, my, mz, at);
+    pushItem(staticRenderItems, renderer.uploadMesh(body), textures.concreteWall, mx, my, mz, at);
+    for (const n of [A, B]) {
+      const y = n.y ?? 0;
+      if (y <= 0.3 || deckCapped.has(n.id)) continue;
+      deckCapped.add(n.id);
+      let cap = deckCaps.get(e.halfWidth);
+      if (!cap) {
+        cap = renderer.uploadMesh(createCylinderMesh(e.halfWidth, e.halfWidth, DECK_THICKNESS_M, 20, [1, 1, 1]));
+        deckCaps.set(e.halfWidth, cap);
+      }
+      pushItem(staticRenderItems, cap, textures.asphaltRoad, n.x, y + 0.005 - DECK_THICKNESS_M * 0.5, n.z, { boundingY: y });
+    }
+  }
+  for (const p of bake.deckPillars) {
+    const mesh = renderer.uploadMesh(createBoxMesh(PILLAR_HALF_M * 2, p.top, PILLAR_HALF_M * 2, [1, 1, 1], Math.max(1, Math.round(p.top / 4))));
+    pushItem(staticRenderItems, mesh, textures.concreteWall, p.x, p.top * 0.5, p.z, { boundingY: p.top * 0.5 });
   }
 
   // 2. River channel and its quay walls.

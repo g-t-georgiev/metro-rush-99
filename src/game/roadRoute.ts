@@ -18,6 +18,8 @@ export function closeBlockedRoadNodes(nodes: CityRoadNode[], colliders: readonly
   for (const node of nodes) {
     for (const c of colliders) {
       if (c.kind !== 'box' || c.max.y <= AGENT_STEP_HEIGHT) continue;
+      // Something under a raised junction (a pillar) doesn't block it.
+      if ((node.y ?? 0) >= c.max.y) continue;
       if (node.x >= c.min.x && node.x <= c.max.x && node.z >= c.min.z && node.z <= c.max.z) {
         closed.add(node.id);
         break;

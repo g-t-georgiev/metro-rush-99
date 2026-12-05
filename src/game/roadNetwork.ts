@@ -7,12 +7,24 @@ import type { CityRoadNode } from './cityBake';
  * every road meets every other at a node and the AI's road graph stays one
  * connected network. Node ids stay the index into `nodes`, and the grid's own
  * nodes keep the ids they had.
+ *
+ * Paths can bend in arcs (`curveRadiusM`) and rise onto decks (a point's
+ * third number is its height). Roads only meet where they are at the same
+ * height, so a raised freeway passes over the streets under it, and its ramps
+ * join them where they come down.
  */
+
+/** A path point: `[x, z]` on the ground, or `[x, z, y]` raised `y` metres. */
+export type RoadPathPoint = readonly [number, number] | readonly [number, number, number];
 
 /** A polyline of road from the level file, with its width. */
 export interface RoadPathSpec {
-  points: ReadonlyArray<readonly [number, number]>;
+  points: ReadonlyArray<RoadPathPoint>;
   widthM: number;
+  /** Each bend becomes an arc of this radius (0 or missing: sharp corners). */
+  curveRadiusM?: number;
+  /** Freeway junctions (merges, ramps) have no traffic lights. */
+  kind?: 'street' | 'freeway';
 }
 
 /** One stretch of road between two junctions or bends. */
@@ -22,10 +34,18 @@ export interface CityRoadEdge {
   halfWidth: number;
   /** Laid from a level path (drawn and surfaced as its own strip); grid roads are drawn as whole lines. */
   path: boolean;
+  /** Part of a freeway (or its ramps). */
+  freeway?: boolean;
 }
 
 /** A path ending this close to a junction (or a point of road) joins it rather than stopping short. */
 export const ROAD_SNAP_M = 4;
+/** Roads further apart in height than this pass over one another instead of meeting. */
+export const ROAD_LEVEL_M = 1.5;
+/** A road higher than this is on a deck (drawn, held up and collided with as one). */
+export const DECK_MIN_Y_M = 0.3;
+/** Arcs are drawn with a point every this many radians of turn. */
+const ARC_STEP_RAD = (8 * Math.PI) / 180;
 /** Junction frames are kept to this range: two roads at right angles share one. */
 const QUARTER = Math.PI / 2;
 
@@ -41,7 +61,7 @@ export function junctionAxis(dx: number, dz: number): number {
 export function edgesFromNodes(nodes: readonly CityRoadNode[], halfWidth: number): CityRoadEdge[] {
   const out: CityRoadEdge[] = [];
   for (const n of nodes) {
-    for (const id of n.neighbors) if (id > n.id) out.push({ a: n.id, b: id, halfWidth, path: false });
+    for (const id of n.neighbors) if (id > n.id) out.push({ a: n.id, b: id, halfWidth, path: false, freeway: false });
   }
   return out;
 }
@@ -57,17 +77,25 @@ function unlink(nodes: CityRoadNode[], a: number, b: number): void {
   nodes[b].neighbors = nodes[b].neighbors.filter((n) => n !== a);
 }
 
-function addNode(nodes: CityRoadNode[], x: number, z: number, axisRad: number): number {
+function addNode(nodes: CityRoadNode[], x: number, z: number, y: number, axisRad: number): number {
   const id = nodes.length;
-  nodes.push({ id, x, z, neighbors: [], axisRad });
+  const node: CityRoadNode = { id, x, z, neighbors: [], axisRad };
+  if (y > 0) node.y = y;
+  nodes.push(node);
   return id;
 }
 
-/** The node within ROAD_SNAP_M of (x, z), nearest first; -1 when there is none. */
-function nodeNear(nodes: readonly CityRoadNode[], x: number, z: number): number {
+/** Height of a node (0 on the ground). */
+export function nodeY(n: Readonly<CityRoadNode>): number {
+  return n.y ?? 0;
+}
+
+/** The node within ROAD_SNAP_M of (x, z) at about height y, nearest first; -1 when there is none. */
+function nodeNear(nodes: readonly CityRoadNode[], x: number, z: number, y: number): number {
   let best = -1;
   let bestD = ROAD_SNAP_M;
   for (const n of nodes) {
+    if (Math.abs(nodeY(n) - y) > ROAD_LEVEL_M) continue;
     const d = Math.hypot(n.x - x, n.z - z);
     if (d < bestD) {
       bestD = d;
@@ -119,61 +147,121 @@ function edgeHolding(nodes: readonly CityRoadNode[], edges: readonly CityRoadEdg
 }
 
 /**
- * Lays `paths` into the road network in place: splits the roads they cross,
- * joins the junctions they end at or pass through, and adds their own edges.
+ * A path's points with every bend rounded into an arc of `radius` (heights
+ * blend along it). A bend too tight for the radius between short legs gets
+ * the biggest arc that fits in half of each leg.
+ */
+export function expandPath(points: ReadonlyArray<RoadPathPoint>, radius = 0): Array<[number, number, number]> {
+  const pts = points.map((p): [number, number, number] => [p[0], p[1], p[2] ?? 0]);
+  if (radius <= 0 || pts.length < 3) return pts;
+  const out: Array<[number, number, number]> = [pts[0]];
+  for (let i = 1; i + 1 < pts.length; i++) {
+    const [ax, az, ay] = pts[i - 1];
+    const [px, pz, py] = pts[i];
+    const [bx, bz, by] = pts[i + 1];
+    const lenIn = Math.hypot(px - ax, pz - az);
+    const lenOut = Math.hypot(bx - px, bz - pz);
+    if (lenIn < 1e-6 || lenOut < 1e-6) continue;
+    const ux = (px - ax) / lenIn;
+    const uz = (pz - az) / lenIn;
+    const vx = (bx - px) / lenOut;
+    const vz = (bz - pz) / lenOut;
+    const cross = ux * vz - uz * vx;
+    const turn = Math.atan2(Math.abs(cross), ux * vx + uz * vz);
+    if (turn < 0.02) {
+      out.push(pts[i]);
+      continue;
+    }
+    const half = Math.tan(turn / 2);
+    const d = Math.min(radius * half, lenIn * 0.5, lenOut * 0.5);
+    const r = d / half;
+    const t1: [number, number, number] = [px - ux * d, pz - uz * d, ay + (py - ay) * ((lenIn - d) / lenIn)];
+    const t2: [number, number, number] = [px + vx * d, pz + vz * d, py + (by - py) * (d / lenOut)];
+    // The centre is off to the side the road turns towards: (-uz, ux) leans the way of a positive cross.
+    const side = Math.sign(cross);
+    const cx = t1[0] - uz * r * side;
+    const cz = t1[1] + ux * r * side;
+    const rx = t1[0] - cx;
+    const rz = t1[1] - cz;
+    // Sweep the arc the way that ends on t2.
+    const sweep = Math.abs(Math.cos(turn) * rx - Math.sin(turn) * rz + cx - t2[0]) + Math.abs(Math.sin(turn) * rx + Math.cos(turn) * rz + cz - t2[1]) < 1e-3 * r + 1e-6 ? turn : -turn;
+    const steps = Math.max(2, Math.ceil(turn / ARC_STEP_RAD));
+    out.push(t1);
+    for (let k = 1; k < steps; k++) {
+      const f = k / steps;
+      const a = sweep * f;
+      out.push([cx + rx * Math.cos(a) - rz * Math.sin(a), cz + rx * Math.sin(a) + rz * Math.cos(a), t1[2] + (t2[2] - t1[2]) * f]);
+    }
+    out.push(t2);
+  }
+  out.push(pts[pts.length - 1]);
+  return out;
+}
+
+/**
+ * Lays `paths` into the road network in place: splits the roads they cross
+ * at their height, joins the junctions they end at or pass through, and adds
+ * their own edges.
  */
 export function addRoadPaths(nodes: CityRoadNode[], edges: CityRoadEdge[], paths: readonly RoadPathSpec[]): void {
   for (const path of paths) {
     const halfWidth = path.widthM * 0.5;
-    for (let k = 0; k + 1 < path.points.length; k++) {
-      const [px, pz] = path.points[k];
-      const [qx, qz] = path.points[k + 1];
+    const freeway = path.kind === 'freeway';
+    const pts = expandPath(path.points, path.curveRadiusM ?? 0);
+    for (let k = 0; k + 1 < pts.length; k++) {
+      const [px, pz, py] = pts[k];
+      const [qx, qz, qy] = pts[k + 1];
       const axis = junctionAxis(qx - px, qz - pz);
       const len = Math.hypot(qx - px, qz - pz);
       if (len < 1e-6) continue;
+      const yAt = (t: number): number => py + (qy - py) * t;
 
       // Every point along this piece where it meets the network, by distance along it.
       const cuts: Array<{ t: number; node: number }> = [];
-      const at = (t: number, x: number, z: number): void => {
-        const near = nodeNear(nodes, x, z);
-        cuts.push({ t, node: near >= 0 ? near : addNode(nodes, x, z, axis) });
+      const at = (t: number, x: number, z: number, y: number): void => {
+        const near = nodeNear(nodes, x, z, y);
+        cuts.push({ t, node: near >= 0 ? near : addNode(nodes, x, z, y, axis) });
       };
-      at(0, px, pz);
-      at(1, qx, qz);
+      at(0, px, pz, py);
+      at(1, qx, qz, qy);
 
-      // Junctions it passes over or close by.
+      // Junctions it passes over or close by, at its own height.
       for (const n of nodes) {
         const t = ((n.x - px) * (qx - px) + (n.z - pz) * (qz - pz)) / (len * len);
         if (t <= 0 || t >= 1) continue;
+        if (Math.abs(nodeY(n) - yAt(t)) > ROAD_LEVEL_M) continue;
         const d = Math.hypot(px + (qx - px) * t - n.x, pz + (qz - pz) * t - n.z);
         if (d < ROAD_SNAP_M) cuts.push({ t, node: n.id });
       }
 
-      // Roads it crosses: split each at the crossing with a new junction there.
-      const crossings: Array<{ edge: CityRoadEdge; t: number; x: number; z: number }> = [];
+      // Roads it crosses at the same height: split each at the crossing with a new junction there.
+      const crossings: Array<{ edge: CityRoadEdge; t: number; x: number; z: number; y: number }> = [];
       for (const e of edges) {
         const A = nodes[e.a];
         const B = nodes[e.b];
         const hit = crossing(px, pz, qx, qz, A.x, A.z, B.x, B.z);
         if (!hit) continue;
+        const ey = nodeY(A) + (nodeY(B) - nodeY(A)) * hit.u;
+        // One passes over the other.
+        if (Math.abs(ey - yAt(hit.t)) > ROAD_LEVEL_M) continue;
         const elen = Math.hypot(B.x - A.x, B.z - A.z);
         // Crossing at (or next to) an end of that road is the junction already found.
         if (hit.u * elen < ROAD_SNAP_M || (1 - hit.u) * elen < ROAD_SNAP_M) continue;
-        crossings.push({ edge: e, t: hit.t, x: px + (qx - px) * hit.t, z: pz + (qz - pz) * hit.t });
+        crossings.push({ edge: e, t: hit.t, x: px + (qx - px) * hit.t, z: pz + (qz - pz) * hit.t, y: ey });
       }
       for (const c of crossings) {
-        const near = nodeNear(nodes, c.x, c.z);
+        const near = nodeNear(nodes, c.x, c.z, c.y);
         const e = edgeHolding(nodes, edges, c.edge, c.x, c.z);
         let id = near;
         if (id < 0 || (id !== e.a && id !== e.b)) {
           const A = nodes[e.a];
           const B = nodes[e.b];
-          id = near >= 0 ? near : addNode(nodes, c.x, c.z, junctionAxis(B.x - A.x, B.z - A.z));
+          id = near >= 0 ? near : addNode(nodes, c.x, c.z, c.y, junctionAxis(B.x - A.x, B.z - A.z));
           unlink(nodes, e.a, e.b);
           edges.splice(edges.indexOf(e), 1);
           link(nodes, e.a, id);
           link(nodes, id, e.b);
-          edges.push({ a: e.a, b: id, halfWidth: e.halfWidth, path: e.path }, { a: id, b: e.b, halfWidth: e.halfWidth, path: e.path });
+          edges.push({ ...e, a: e.a, b: id }, { ...e, a: id, b: e.b });
         }
         cuts.push({ t: c.t, node: id });
       }
@@ -184,12 +272,44 @@ export function addRoadPaths(nodes: CityRoadNode[], edges: CityRoadEdge[], paths
       for (const c of cuts) {
         if (prev >= 0 && c.node !== prev && !nodes[prev].neighbors.includes(c.node)) {
           link(nodes, prev, c.node);
-          edges.push({ a: prev, b: c.node, halfWidth, path: true });
+          edges.push({ a: prev, b: c.node, halfWidth, path: true, freeway });
         }
         prev = c.node;
       }
     }
   }
+}
+
+/**
+ * Turns the lights off where they don't belong: junctions up on a deck, and
+ * those where only freeway roads meet (merges and splits).
+ */
+export function markFreewayJunctions(nodes: CityRoadNode[], edges: readonly CityRoadEdge[]): void {
+  const street = new Set<number>();
+  for (const e of edges) {
+    if (e.freeway) continue;
+    street.add(e.a);
+    street.add(e.b);
+  }
+  for (const n of nodes) {
+    if (nodeY(n) > DECK_MIN_Y_M || (n.neighbors.length > 0 && !street.has(n.id))) n.noSignal = true;
+  }
+}
+
+/** Whether `e` runs up on a deck at either end (a ramp or a raised road). */
+export function isDeckEdge(nodes: readonly CityRoadNode[], e: CityRoadEdge): boolean {
+  return Math.max(nodeY(nodes[e.a]), nodeY(nodes[e.b])) > DECK_MIN_Y_M;
+}
+
+/** The height of `e`'s road surface level with (x, z) (its ends' heights blended along it). */
+export function edgeHeightAt(nodes: readonly CityRoadNode[], e: CityRoadEdge, x: number, z: number): number {
+  const A = nodes[e.a];
+  const B = nodes[e.b];
+  const lx = B.x - A.x;
+  const lz = B.z - A.z;
+  const len2 = lx * lx + lz * lz || 1;
+  const t = Math.max(0, Math.min(1, ((x - A.x) * lx + (z - A.z) * lz) / len2));
+  return nodeY(A) + (nodeY(B) - nodeY(A)) * t;
 }
 
 /** The shortest distance from (x, z) to the centre line of `e`. */

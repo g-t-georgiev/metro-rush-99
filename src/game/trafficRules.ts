@@ -28,7 +28,7 @@ const BRAKE_RAMP_M = 26;
 
 /** Only real junctions get lights; a corner with two roads is just a bend. */
 export function isSignalized(node: Readonly<CityRoadNode>): boolean {
-  return node.neighbors.length >= 3;
+  return node.neighbors.length >= 3 && !node.noSignal;
 }
 
 /** Each junction runs its cycle from its own offset so the city doesn't flip all at once. */
@@ -81,6 +81,8 @@ export interface TrafficObstacle {
   x: number;
   z: number;
   headingRad: number;
+  /** Height (a car up on a freeway deck); missing is the street. */
+  y?: number;
 }
 
 /** How far ahead a car looks for other vehicles. */
@@ -106,6 +108,8 @@ export function followSpeedLimit(
   let limit = cruise;
   for (const o of others) {
     if (o === self) continue;
+    // A car on the deck above, or the street below, is not in the way.
+    if (Math.abs((o.y ?? 0) - (self.y ?? 0)) > 2.5) continue;
     const dx = o.x - self.x;
     const dz = o.z - self.z;
     const along = dx * fx + dz * fz;

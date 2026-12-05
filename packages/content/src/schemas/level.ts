@@ -138,8 +138,13 @@ export const Level = z.strictObject({
       .array(
         z.strictObject({
           id: Id.optional(),
-          points: z.array(z.tuple([Finite, Finite])).min(2),
+          /** `[x, z]` on the ground, or `[x, z, y]` raised to a deck `y` metres up (heights blend between points). */
+          points: z.array(z.union([z.tuple([Finite, Finite]), z.tuple([Finite, Finite, NonNegative])])).min(2),
           widthM: Positive.default(20).describe('full width of the road, metres'),
+          /** Rounds each bend into an arc of this radius (0 keeps sharp corners). */
+          curveRadiusM: NonNegative.default(0),
+          /** A freeway's junctions (merges, ramps) have no traffic lights. */
+          kind: z.enum(['street', 'freeway']).default('street'),
         }),
       )
       .default([]),

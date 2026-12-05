@@ -171,6 +171,21 @@ function drawRadar(
     rect(block.x, block.z, block.w, block.d);
   }
 
+  // Raised roads over everything under them, with a darker edge for the barriers.
+  if (layout.deckRoads?.length) {
+    ctx.lineCap = 'round';
+    for (const [colour, extra] of [['#1f2937', 3], ['#4b5563', 0]] as const) {
+      ctx.strokeStyle = colour;
+      for (const [ax, az, bx, bz, w] of layout.deckRoads) {
+        ctx.lineWidth = w + extra;
+        ctx.beginPath();
+        ctx.moveTo(ax, az);
+        ctx.lineTo(bx, bz);
+        ctx.stroke();
+      }
+    }
+  }
+
   const el = layout.elLoopRect;
   if (el) {
     ctx.strokeStyle = 'rgba(148, 163, 184, 0.7)';

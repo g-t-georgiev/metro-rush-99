@@ -203,6 +203,102 @@ export function createPlaneMesh(
   return b.build();
 }
 
+/**
+ * A stretch of raised road along local +z, `length` long, rising `rise` from
+ * its -z end to its +z end, centred on the origin: the road `top` (its own
+ * texture), and the `body` under it with a crash barrier `railHeight` high
+ * down each side.
+ */
+export function createDeckMeshes(
+  length: number,
+  halfWidth: number,
+  rise: number,
+  thickness: number,
+  railHeight: number,
+  railWidth = 0.4,
+): { top: MeshData; body: MeshData } {
+  const hz = length * 0.5;
+  const yAt = (z: number): number => (rise * z) / (length || 1);
+  const slopeN = Math.hypot(length, rise) || 1;
+  const up: Vec3 = { x: 0, y: length / slopeN, z: -rise / slopeN };
+  const down: Vec3 = { x: 0, y: -up.y, z: -up.z };
+  const white: RGB = [1, 1, 1];
+
+  const top = createBuilder();
+  top.addQuad(
+    { x: -halfWidth, y: yAt(hz), z: hz },
+    { x: halfWidth, y: yAt(hz), z: hz },
+    { x: halfWidth, y: yAt(-hz), z: -hz },
+    { x: -halfWidth, y: yAt(-hz), z: -hz },
+    up,
+    white,
+    1,
+    Math.max(1, length / 20),
+  );
+
+  const body = createBuilder();
+  const v = Math.max(1, length / 8);
+  // A wall facing +x at `x` from `lo` to `hi` above the road line, and one facing -x.
+  const wallPlusX = (x: number, lo: number, hi: number): void =>
+    body.addQuad(
+      { x, y: yAt(hz) + lo, z: hz },
+      { x, y: yAt(-hz) + lo, z: -hz },
+      { x, y: yAt(-hz) + hi, z: -hz },
+      { x, y: yAt(hz) + hi, z: hz },
+      { x: 1, y: 0, z: 0 },
+      white,
+      v,
+      1,
+    );
+  const wallMinusX = (x: number, lo: number, hi: number): void =>
+    body.addQuad(
+      { x, y: yAt(-hz) + lo, z: -hz },
+      { x, y: yAt(hz) + lo, z: hz },
+      { x, y: yAt(hz) + hi, z: hz },
+      { x, y: yAt(-hz) + hi, z: -hz },
+      { x: -1, y: 0, z: 0 },
+      white,
+      v,
+      1,
+    );
+  const flat = (x0: number, x1: number, dy: number, n: Vec3): void => {
+    if (n.y > 0) {
+      body.addQuad(
+        { x: x0, y: yAt(hz) + dy, z: hz },
+        { x: x1, y: yAt(hz) + dy, z: hz },
+        { x: x1, y: yAt(-hz) + dy, z: -hz },
+        { x: x0, y: yAt(-hz) + dy, z: -hz },
+        n,
+        white,
+        1,
+        v,
+      );
+    } else {
+      body.addQuad(
+        { x: x0, y: yAt(-hz) + dy, z: -hz },
+        { x: x1, y: yAt(-hz) + dy, z: -hz },
+        { x: x1, y: yAt(hz) + dy, z: hz },
+        { x: x0, y: yAt(hz) + dy, z: hz },
+        n,
+        white,
+        1,
+        v,
+      );
+    }
+  };
+  // Outer faces, slab and barrier in one.
+  wallPlusX(halfWidth, -thickness, railHeight);
+  wallMinusX(-halfWidth, -thickness, railHeight);
+  // Underside.
+  flat(-halfWidth, halfWidth, -thickness, down);
+  // Barriers: the faces toward the road, and their tops.
+  wallMinusX(halfWidth - railWidth, 0, railHeight);
+  wallPlusX(-halfWidth + railWidth, 0, railHeight);
+  flat(halfWidth - railWidth, halfWidth, railHeight, up);
+  flat(-halfWidth, -halfWidth + railWidth, railHeight, up);
+  return { top: top.build(), body: body.build() };
+}
+
 export function createBoxMesh(
   width: number,
   height: number,

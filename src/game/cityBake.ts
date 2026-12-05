@@ -20,7 +20,8 @@ import { quayWalls, RiverLayout } from './river';
 import { closeBlockedRoadNodes } from './roadRoute';
 import { isSignalized, SignalAxis } from './trafficRules';
 import { hexToRgb } from './vehicles';
-import { addRoadPaths, CityRoadEdge, distanceToEdge, edgesFromNodes } from './roadNetwork';
+import { bakeRoadDecks, DeckPillar, deckHeightAt } from './roadDecks';
+import { addRoadPaths, CityRoadEdge, distanceToEdge, edgesFromNodes, DECK_MIN_Y_M, isDeckEdge, markFreewayJunctions } from './roadNetwork';
 
 /*
  * The bake turns a level file into the static data the simulation runs on:
@@ -54,6 +55,10 @@ export interface CityRoadNode {
    * east-west). Signals, crosswalks and which way counts as "along" use it.
    */
   axisRad?: number;
+  /** Height of the road here, metres (missing: on the ground). */
+  y?: number;
+  /** No traffic lights here, however many roads meet (freeway merges, raised junctions). */
+  noSignal?: boolean;
 }
 
 export interface CityRoadGraph {
@@ -70,6 +75,8 @@ export interface CityMapLayout {
   streetsZ: number[];
   /** Roads laid from level paths, as [ax, az, bx, bz, width] (the grid's are avenuesX/streetsZ). */
   pathRoads: Array<[number, number, number, number, number]>;
+  /** Raised roads (freeways and ramps), the same way: drawn over the buildings' footprints. */
+  deckRoads: Array<[number, number, number, number, number]>;
   blocks: CityBlockRect[];
   /** The elevated rail loop, or null for a level without one. */
   elLoopRect: { minX: number; maxX: number; minZ: number; maxZ: number } | null;
@@ -149,8 +156,12 @@ export interface CityBake {
   avenuesX: number[];
   streetsZ: number[];
   roadGraph: CityRoadGraph;
-  /** The roads laid from level paths: drawn as their own strips, and road surface wherever they run. */
+  /** The roads laid from level paths on the ground: drawn as their own strips, and road surface wherever they run. */
   pathEdges: CityRoadEdge[];
+  /** Roads up on decks (freeways and their ramps): drawn as raised slabs, driven on through their colliders. */
+  deckEdges: CityRoadEdge[];
+  /** The pillars under them. */
+  deckPillars: DeckPillar[];
   signalHeads: SignalHead[];
   /** Paved ground (sidewalks and plazas). */
   pavedRects: GroundRect[];
@@ -281,6 +292,7 @@ export function levelRoadNetwork(level: Level): { nodes: CityRoadNode[]; edges: 
       : [];
   const edges = edgesFromNodes(nodes, ROAD_HALF_WIDTH_M);
   addRoadPaths(nodes, edges, level.roads.paths ?? []);
+  markFreewayJunctions(nodes, edges);
   return { nodes, edges };
 }
 
@@ -476,6 +488,10 @@ export function bakeLevel(level: Level, catalog: ContentCatalog): CityBake {
   if (finalRiver) baseColliders.push(...quayWalls(finalRiver));
 
   const { nodes, edges } = levelRoadNetwork(level);
+  const deckEdges = edges.filter((e) => isDeckEdge(nodes, e));
+  const pathEdges = edges.filter((e) => e.path && !isDeckEdge(nodes, e));
+  const decks = bakeRoadDecks(nodes, edges);
+  baseColliders.push(...decks.colliders);
   // Junctions under something cars can't drive over (the stunt deck) close: AI routes around them.
   closeBlockedRoadNodes(nodes, baseColliders);
 
@@ -516,7 +532,9 @@ export function bakeLevel(level: Level, catalog: ContentCatalog): CityBake {
       edges,
       crosswalks,
     },
-    pathEdges: edges.filter((e) => e.path),
+    pathEdges,
+    deckEdges,
+    deckPillars: decks.pillars,
     signalHeads,
     pavedRects,
     grassAreas,
@@ -534,9 +552,8 @@ export function bakeLevel(level: Level, catalog: ContentCatalog): CityBake {
       halfExtent,
       avenuesX,
       streetsZ,
-      pathRoads: edges
-        .filter((e) => e.path)
-        .map((e): [number, number, number, number, number] => [nodes[e.a].x, nodes[e.a].z, nodes[e.b].x, nodes[e.b].z, e.halfWidth * 2]),
+      pathRoads: pathEdges.map((e): [number, number, number, number, number] => [nodes[e.a].x, nodes[e.a].z, nodes[e.b].x, nodes[e.b].z, e.halfWidth * 2]),
+      deckRoads: deckEdges.map((e): [number, number, number, number, number] => [nodes[e.a].x, nodes[e.a].z, nodes[e.b].x, nodes[e.b].z, e.halfWidth * 2]),
       blocks,
       elLoopRect: loop ? { minX: loop.minX, maxX: loop.maxX, minZ: loop.minZ, maxZ: loop.maxZ } : null,
     },
@@ -548,16 +565,29 @@ export function bakeLevel(level: Level, catalog: ContentCatalog): CityBake {
  * bridge (the drawbridge only while its leaves are low enough to drive),
  * then grass on a lawn, then paving; everything else is road.
  */
-/** The height of the drivable ground at (x, z): a fixed bridge's deck, or the street (0). */
-export function groundHeightAt(bake: Pick<CityBake, 'bridges'>, x: number, z: number): number {
+/**
+ * The height of the drivable ground at (x, z): a fixed bridge's deck, or the
+ * street (0). Given the height `y` of what stands there, a road deck no more
+ * than a step above it counts too (a car on a freeway, not the street below).
+ */
+export function groundHeightAt(bake: Pick<CityBake, 'bridges' | 'deckEdges' | 'roadGraph'>, x: number, z: number, y?: number): number {
+  if (y !== undefined && bake.deckEdges.length > 0) {
+    const deck = deckHeightAt(bake.roadGraph.nodes, bake.deckEdges, x, z, y);
+    if (deck !== null) return deck;
+  }
   for (const b of bake.bridges) {
     if (Math.abs(x - b.x) <= b.lengthM * 0.5 && Math.abs(z - b.z) <= b.widthM * 0.5) return BRIDGE_DECK_TOP_M;
   }
   return 0;
 }
 
-export function surfaceAt(bake: CityBake, x: number, z: number, drawbridgeOpenRatio: number): SurfaceType {
+export function surfaceAt(bake: CityBake, x: number, z: number, drawbridgeOpenRatio: number, y?: number): SurfaceType {
   const { river, drawbridge } = bake;
+  // Up on a road deck (a freeway over the river, say): road, whatever is below.
+  if (y !== undefined && y > DECK_MIN_Y_M + 0.6 && bake.deckEdges.length > 0) {
+    const deck = deckHeightAt(bake.roadGraph.nodes, bake.deckEdges, x, z, y);
+    if (deck !== null && deck > DECK_MIN_Y_M && y - deck < 2.5) return 'asphalt';
+  }
   if (river && Math.abs(x - river.x) <= river.width * 0.5) {
     for (const b of bake.bridges) if (Math.abs(z - b.z) <= b.widthM * 0.5) return 'asphalt';
     if (drawbridge && Math.abs(z - drawbridge.z) <= drawbridge.width * 0.5 && !isDrawbridgeBlocking(drawbridgeOpenRatio)) {
