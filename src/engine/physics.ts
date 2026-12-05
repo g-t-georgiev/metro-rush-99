@@ -498,6 +498,8 @@ export interface AgentPhysicsBody {
   radius: number;
   stunTimer: number;
   headingRad: number;
+  /** Height of the body's origin above the ground it drives on; `position.y` follows the ground (a bridge deck). */
+  rideHeight?: number;
 }
 
 /** Plain-data copy of a vehicle's dynamic state (used to survive a world rebuild). */

@@ -1,7 +1,7 @@
 import { quat, vec3 } from '../engine/math';
 import { DynamicPropBody, SpatialHashGrid, StaticCollider, SurfaceType } from '../engine/physics';
 import { PropGrid } from '../engine/propGrid';
-import { CityBake, CityRoadGraph, surfaceAt } from './cityBake';
+import { CityBake, CityRoadGraph, groundHeightAt, surfaceAt } from './cityBake';
 import { drawbridgeAngleRad, drawbridgeOpenRatio, poseDrawbridgeColliders } from './drawbridge';
 import type { RiverLayout } from './river';
 
@@ -31,6 +31,8 @@ export interface CitySim {
   /** The lead train car, for the minimap. */
   trainPose: { x: number; z: number; yawRad: number };
   getSurfaceAt: (x: number, z: number) => SurfaceType;
+  /** Height of the drivable ground at (x, z): AI cars ride on it (a bridge deck stands above the street). */
+  groundHeightAt: (x: number, z: number) => number;
   /** Circuit barriers only stand while a circuit race is on. */
   setCircuitMode: (active: boolean) => void;
   /** Moves the drawbridge (and its colliders) and the train to `elapsedTime`. */
@@ -92,6 +94,9 @@ export function createCitySim(bake: CityBake): CitySim {
     trainPose: evalLoopPoint(0),
     getSurfaceAt(x: number, z: number): SurfaceType {
       return surfaceAt(bake, x, z, sim.drawbridgeOpenRatio);
+    },
+    groundHeightAt(x: number, z: number): number {
+      return groundHeightAt(bake, x, z);
     },
     setCircuitMode(active: boolean): void {
       if (sim.circuitActive === active) return;

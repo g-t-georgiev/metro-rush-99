@@ -116,6 +116,8 @@ export class AgentLocomotionSystem extends System {
 
       body.position.x += body.velocity.x * dt;
       body.position.z += body.velocity.z * dt;
+      // On the ground under it: a bridge deck stands above the street.
+      if (city && body.rideHeight !== undefined) body.position.y = body.rideHeight + city.groundHeightAt(body.position.x, body.position.z);
     }
   }
 
