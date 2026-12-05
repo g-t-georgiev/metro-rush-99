@@ -1,9 +1,18 @@
-import { ECSWorld, EntityId, PeerVehicleSnapshot, RoomPeerInfo, System, SystemContext } from '@metro/shared';
+import {
+  ECSWorld,
+  EntityId,
+  GhostSampleDTO,
+  PeerVehicleSnapshot,
+  RoomPeerInfo,
+  System,
+  SystemContext,
+} from '@metro/shared';
 import { GameInputController } from '../engine/input';
 import { clamp, mat4, quat, vec3, Vec3 } from '../engine/math';
 import { ParticleSystem } from '../engine/particles';
 import { GPUMesh, InstancedMeshBatch, RenderItem, WebGL2Renderer } from '../engine/renderer';
 import { Camera, TransformNode } from '../engine/scene';
+import { SnapshotBuffer } from '../engine/snapshotBuffer';
 import { MIRROR_MIN_CSS_WIDTH, MIRROR_RECT } from '../game/mirrorLayout';
 import { RealtimeClient } from '../network/RealtimeClient';
 import {
@@ -89,6 +98,142 @@ export class InputSystem extends System {
   }
 }
 
+export interface RemoteCarMeshes {
+  body: GPUMesh;
+  wheel: GPUMesh;
+  texture: WebGLTexture;
+}
+
+/** Another car drawn in the world without physics: a remote player's, or a time trial's ghost. */
+export function spawnRemoteCar(
+  world: ECSWorld,
+  meshes: RemoteCarMeshes,
+  car: { peerId: string; name: string; color: [number, number, number]; tint: [number, number, number, number]; ghost?: boolean },
+): EntityId {
+  const eid = world.createEntity();
+  const tf = new TransformComponent();
+  vec3.set(tf.position, -30, 0.85, 68);
+  vec3.copy(tf.prevPosition, tf.position);
+
+  const bodyNode = new TransformNode();
+  tf.node.addChild(bodyNode);
+
+  const wheelNodes: [TransformNode, TransformNode, TransformNode, TransformNode] = [
+    new TransformNode(),
+    new TransformNode(),
+    new TransformNode(),
+    new TransformNode(),
+  ];
+  const offsets: Array<[number, number, number]> = [
+    [-0.85, -0.22, -1.32],
+    [0.85, -0.22, -1.32],
+    [-0.87, -0.22, 1.32],
+    [0.87, -0.22, 1.32],
+  ];
+  for (let i = 0; i < 4; i++) {
+    vec3.set(wheelNodes[i].position, offsets[i][0], offsets[i][1], offsets[i][2]);
+    tf.node.addChild(wheelNodes[i]);
+  }
+
+  const renderItems: RenderItem[] = [
+    {
+      mesh: meshes.body,
+      texture: meshes.texture,
+      worldMatrix: bodyNode.worldMatrix,
+      tint: car.tint,
+      // Own vector: the render pass writes into it, so it must never alias tf.position.
+      boundingCenter: vec3.clone(tf.position),
+      boundingScale: 2.8,
+      reflectStrength: 0.35,
+    },
+  ];
+  for (let i = 0; i < 4; i++) {
+    renderItems.push({
+      mesh: meshes.wheel,
+      texture: meshes.texture,
+      worldMatrix: wheelNodes[i].worldMatrix,
+      tint: [1, 1, 1, 1],
+      boundingCenter: vec3.clone(tf.position),
+      boundingScale: 2.2,
+    });
+  }
+
+  world
+    .addComponent(eid, TransformComponent, tf)
+    .addComponent(
+      eid,
+      RemoteVehicleComponent,
+      new RemoteVehicleComponent(car.peerId, car.name, car.color, bodyNode, wheelNodes, renderItems, car.ghost ?? false),
+    );
+  return eid;
+}
+
+/**
+ * Drives the time trial's ghost (if any) along its recorded track on the
+ * mission clock: on the start line until the clock starts, then where the
+ * ghost was at that time, and on past the finish at the same pace.
+ */
+export class GhostPlaybackSystem extends System {
+  public readonly name = 'GhostPlaybackSystem';
+  public override readonly phase = 'gameplay' as const;
+  private readonly buffer = new SnapshotBuffer(Number.POSITIVE_INFINITY);
+  private entity: EntityId | null = null;
+  private t = 0;
+
+  constructor(private readonly meshes: RemoteCarMeshes) {
+    super();
+  }
+
+  /** Shows `samples` as the ghost named `name`, or removes the ghost with null. */
+  public show(world: ECSWorld, ghost: { name: string; samples: readonly GhostSampleDTO[] } | null): void {
+    if (this.entity !== null) world.destroyEntity(this.entity);
+    this.entity = null;
+    this.buffer.clear();
+    this.t = 0;
+    if (!ghost || ghost.samples.length === 0) return;
+    for (const s of ghost.samples) {
+      this.buffer.push({
+        t: s.t,
+        position: vec3.create(s.position[0], s.position[1], s.position[2]),
+        rotation: { x: s.rotation[0], y: s.rotation[1], z: s.rotation[2], w: s.rotation[3] },
+        velocity: vec3.create(s.velocity[0], s.velocity[1], s.velocity[2]),
+      });
+    }
+    this.entity = spawnRemoteCar(world, this.meshes, {
+      peerId: 'ghost',
+      name: `Ghost · ${ghost.name}`,
+      color: GHOST_TINT_RGB,
+      tint: [...GHOST_TINT_RGB, 1],
+      ghost: true,
+    });
+    const tf = world.requireComponent(this.entity, TransformComponent);
+    this.buffer.sample(0, tf.position, tf.rotation);
+    vec3.copy(tf.prevPosition, tf.position);
+    quat.copy(tf.prevRotation, tf.rotation);
+  }
+
+  public update(world: ECSWorld, ctx: SystemContext): void {
+    if (this.entity === null) return;
+    const missions = world.getResource(MissionResource)?.manager;
+    const tf = world.getComponent(this.entity, TransformComponent);
+    const remote = world.getComponent(this.entity, RemoteVehicleComponent);
+    if (!missions || !tf || !remote) return;
+    const state = missions.state;
+    if (state === 'idle') this.t = 0;
+    else if (state === 'active') this.t = missions.elapsed;
+    else this.t += ctx.dt;
+    vec3.copy(tf.prevPosition, tf.position);
+    quat.copy(tf.prevRotation, tf.rotation);
+    this.buffer.sample(this.t, tf.position, tf.rotation);
+    const speed = vec3.distance(tf.position, tf.prevPosition) / Math.max(ctx.dt, 1e-6);
+    remote.speedKmh = speed * 3.6;
+    remote.wheelSpinAngle -= (speed / 0.36) * ctx.dt;
+  }
+}
+
+/** Pale blue-white: a ghost is nobody's car colour. */
+const GHOST_TINT_RGB: [number, number, number] = [0.7, 0.88, 1];
+
 export class NetworkSyncSystem extends System {
   public readonly name = 'NetworkSyncSystem';
   public override readonly phase = 'gameplay' as const;
@@ -136,70 +281,18 @@ export class NetworkSyncSystem extends System {
   private spawnPeerEntity(peer: RoomPeerInfo): void {
     const world = this.worldRef;
     if (!world || this.peerEntityMap.has(peer.peerId)) return;
-
-    const eid = world.createEntity();
-    const tf = new TransformComponent();
-    vec3.set(tf.position, -30, 0.85, 68);
-    vec3.copy(tf.prevPosition, tf.position);
-
-    const bodyNode = new TransformNode();
-    tf.node.addChild(bodyNode);
-
-    const wheelNodes: [TransformNode, TransformNode, TransformNode, TransformNode] = [
-      new TransformNode(),
-      new TransformNode(),
-      new TransformNode(),
-      new TransformNode(),
-    ];
-    const offsets: Array<[number, number, number]> = [
-      [-0.85, -0.22, -1.32],
-      [0.85, -0.22, -1.32],
-      [-0.87, -0.22, 1.32],
-      [0.87, -0.22, 1.32],
-    ];
-    for (let i = 0; i < 4; i++) {
-      vec3.set(wheelNodes[i].position, offsets[i][0], offsets[i][1], offsets[i][2]);
-      tf.node.addChild(wheelNodes[i]);
-    }
-
     const tint: [number, number, number, number] = [
       clamp(peer.color[0] * 1.05, 0.2, 1),
       clamp(peer.color[1] * 1.05, 0.2, 1),
       clamp(peer.color[2] * 1.05, 0.2, 1),
       1,
     ];
-
-    const renderItems: RenderItem[] = [
-      {
-        mesh: this.remoteBodyMesh,
-        texture: this.whiteTexture,
-        worldMatrix: bodyNode.worldMatrix,
-        tint,
-        // Own vector: the render pass writes into it, so it must never alias tf.position.
-        boundingCenter: vec3.clone(tf.position),
-        boundingScale: 2.8,
-        reflectStrength: 0.35,
-      },
-    ];
-    for (let i = 0; i < 4; i++) {
-      renderItems.push({
-        mesh: this.remoteWheelMesh,
-        texture: this.whiteTexture,
-        worldMatrix: wheelNodes[i].worldMatrix,
-        tint: [1, 1, 1, 1],
-        boundingCenter: vec3.clone(tf.position),
-        boundingScale: 2.2,
-      });
-    }
-
-    world
-      .addComponent(eid, TransformComponent, tf)
-      .addComponent(
-        eid,
-        RemoteVehicleComponent,
-        new RemoteVehicleComponent(peer.peerId, peer.name, peer.color, bodyNode, wheelNodes, renderItems),
-      );
-
+    const eid = spawnRemoteCar(world, { body: this.remoteBodyMesh, wheel: this.remoteWheelMesh, texture: this.whiteTexture }, {
+      peerId: peer.peerId,
+      name: peer.name,
+      color: peer.color,
+      tint,
+    });
     this.peerEntityMap.set(peer.peerId, eid);
   }
 
@@ -273,6 +366,7 @@ export class NetworkSyncSystem extends System {
     for (let i = 0; i < remotes.length; i++) {
       const id = remotes[i];
       const remote = world.requireComponent(id, RemoteVehicleComponent);
+      if (remote.ghost) continue;
       const tf = world.requireComponent(id, TransformComponent);
 
       vec3.copy(tf.prevPosition, tf.position);

@@ -2,6 +2,7 @@ import { ECSWorld, System, SystemContext } from '@metro/shared';
 import { quat, vec3 } from '../engine/math';
 import { stepDynamicProps } from '../engine/physics';
 import { PlayerVehicleComponent, TransformComponent, VehicleInputComponent } from './components';
+import { playerStartedDriving } from '../game/missions';
 import { CityResource, MissionResource } from './resources';
 
 /*
@@ -90,8 +91,7 @@ export class MissionSystem extends System {
     const { vehicle } = world.requireComponent(players[0], PlayerVehicleComponent);
     quat.getForward(this.forwardTmp, vehicle.rotation);
     const input = world.getComponent(players[0], VehicleInputComponent);
-    const playerStarted =
-      (input !== undefined && input.inputs.throttle > 0.05) || Math.abs(vehicle.forwardSpeedMs) > 1.5;
+    const playerStarted = playerStartedDriving(input?.inputs.throttle ?? 0, vehicle.forwardSpeedMs);
     missions.manager.step(
       vehicle.position,
       this.forwardTmp,

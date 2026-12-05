@@ -27,6 +27,9 @@ export interface PoseSample {
 export class SnapshotBuffer {
   private samples: PoseSample[] = [];
 
+  /** `maxSamples`: the newest kept; a ghost's whole track is one buffer. */
+  constructor(private readonly maxSamples = MAX_SAMPLES) {}
+
   public get size(): number {
     return this.samples.length;
   }
@@ -38,7 +41,7 @@ export class SnapshotBuffer {
     while (at > 0 && list[at - 1].t > s.t) at--;
     if (at > 0 && list[at - 1].t === s.t) list[at - 1] = s;
     else list.splice(at, 0, s);
-    if (list.length > MAX_SAMPLES) list.splice(0, list.length - MAX_SAMPLES);
+    if (list.length > this.maxSamples) list.splice(0, list.length - this.maxSamples);
   }
 
   /** Forget everything (the car was teleported far, or its clock jumped). */

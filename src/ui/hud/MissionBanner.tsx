@@ -1,4 +1,6 @@
-import { Flag, Navigation } from 'lucide-react';
+import { formatRaceTime } from '@metro/shared';
+import { Flag, Ghost, Navigation } from 'lucide-react';
+import type { TimeTrialResult } from '../../game/timeTrial';
 import { useGameWorld } from '../../hooks';
 import { formatOrdinal } from '../format';
 import { useTelemetry } from '../useTelemetry';
@@ -6,10 +8,11 @@ import { useTelemetry } from '../useTelemetry';
 /** Active objective, race standing, clock and bearing to the next checkpoint. */
 export function MissionBanner() {
   const world = useGameWorld();
-  const { mission, timeOfDay, weather } = useTelemetry((s) => ({
+  const { mission, timeOfDay, weather, trial } = useTelemetry((s) => ({
     mission: s.mission,
     timeOfDay: s.timeOfDay,
     weather: s.weather,
+    trial: s.timeTrial,
   }));
 
   return (
@@ -42,6 +45,27 @@ export function MissionBanner() {
         </div>
       </div>
 
+      {trial && (
+        <div className="mt-1 flex items-center justify-between gap-2 text-[11px] font-mono-tabular">
+          <span className="flex items-center gap-1 text-cyan-300 truncate">
+            <Ghost className="w-3.5 h-3.5 shrink-0" />
+            {trial.ghost ? `vs ${trial.ghost.name} ${formatRaceTime(trial.ghost.timeMs)}` : 'Time trial, no ghost'}
+            {trial.personalBestMs !== null && <span className="text-slate-400"> · PB {formatRaceTime(trial.personalBestMs)}</span>}
+          </span>
+          <button
+            type="button"
+            onClick={() => world?.stopTimeTrial()}
+            className="text-[11px] text-slate-400 hover:text-white hover:underline shrink-0 cursor-pointer"
+          >
+            Leave
+          </button>
+        </div>
+      )}
+      {trial?.result && (
+        <div className="mt-1 text-[11px] font-semibold font-mono-tabular">
+          <TrialResultLine result={trial.result} />
+        </div>
+      )}
       {mission.status === 'idle' && mission.kind !== 'cruise' && (
         <div className="mt-1 text-xs font-semibold text-amber-300 font-mono-tabular">
           On the line. Hit the throttle to start the clock.
@@ -109,4 +133,29 @@ export function MissionBanner() {
       )}
     </div>
   );
+}
+
+/** Where a finished time trial stands: being checked, on the board, kept here only, refused or given up. */
+function TrialResultLine({ result }: { result: TimeTrialResult }) {
+  switch (result.phase) {
+    case 'checking':
+      return <span className="text-slate-300">{formatRaceTime(result.timeMs)}: checking with the server…</span>;
+    case 'saved':
+      return (
+        <span className="text-emerald-400">
+          {formatRaceTime(result.timeMs)}: {result.personalBest ? 'new best, ' : ''}#{result.rank} on the leaderboard
+        </span>
+      );
+    case 'local':
+      return (
+        <span className="text-emerald-400">
+          {formatRaceTime(result.timeMs)}
+          {result.personalBest ? ': new personal best' : ''} (no leaderboard offline)
+        </span>
+      );
+    case 'refused':
+      return <span className="text-red-400">{formatRaceTime(result.timeMs)} not posted: {result.reason}</span>;
+    case 'aborted':
+      return <span className="text-red-400">Run void: {result.reason}. Retry to go again.</span>;
+  }
 }

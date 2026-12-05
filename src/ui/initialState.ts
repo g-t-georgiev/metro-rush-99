@@ -70,6 +70,7 @@ export const INITIAL_TELEMETRY: TelemetrySnapshot = {
     smashGoal: 0,
     smashProgress: 0,
   },
+  timeTrial: null,
 };
 
 export const INITIAL_NETWORK: NetworkStatusSnapshot = {
@@ -91,7 +92,7 @@ export const INITIAL_STORAGE: StorageHealthMetrics = {
   label: 'Browser IndexedDB',
   state: 'disconnected',
   latencyMs: 0,
-  recordCounts: { profiles: 0, runs: 0, peers: 0, replays: 0, races: 0 },
+  recordCounts: { profiles: 0, runs: 0, peers: 0, replays: 0, races: 0, leaderboard: 0, ghosts: 0 },
   lastOperationAt: null,
   errorMessage: null,
 };

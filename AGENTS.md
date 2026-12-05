@@ -166,6 +166,23 @@ skill:
   in both modes are drawn a little in the past between received states
   (`src/engine/snapshotBuffer.ts`: Hermite on position and velocity, short
   extrapolation, a per-car `PlaybackClock` whose delay grows with jitter).
+- Time trials, leaderboards and ghosts (roadmap 3.7): a race mission driven
+  alone (`src/game/timeTrial.ts`: no traffic bumps, police or AI rivals,
+  props put back) is recorded by `src/sim/runRecorder.ts` as each step's
+  quantized inputs (run-length encoded) plus the car's full state once a
+  second (`RunRecordingDTO` in `packages/shared/src/ghost.ts`).
+  `POST /api/time-trials` (`apps/server/src/leaderboard/timeTrialRoutes.ts`,
+  mounted before the 256 kb JSON parser) re-drives it with
+  `src/sim/ghostReplay.ts`: every second must end within
+  `KEYFRAME_TOLERANCE` of its keyframe (then the car is put on it, so float
+  drift between browser and server never piles up), the mission must be won
+  on the last step, and the time is the server's own mission clock. A
+  name's best per mission goes in the server-only stores `leaderboard` and
+  `ghosts` (a pose every 6 steps on the mission clock);
+  `GET /api/leaderboard/:levelId/:missionId` and `GET /api/ghosts/:id` read
+  them. Your own best is also kept in the browser (`replays`, `pb.<level>.<mission>`),
+  which is all a static build has. The ghost is a `RemoteVehicleComponent`
+  with `ghost: true`, moved by `GhostPlaybackSystem`.
 - `scripts/devMultiplayer.ts` — `bun run dev:mp`: the server plus N browser
   clients in one room (`--clients`, each opened as
   `/?room=&name=&color=&rtc=0`, read by `src/network/sessionParams.ts`),

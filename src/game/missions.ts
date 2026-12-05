@@ -71,6 +71,11 @@ export interface MissionProgressSnapshot {
   difficulty: DifficultyTier;
 }
 
+/** The mission clock starts the first step the player drives: on the throttle, or already rolling. */
+export function playerStartedDriving(throttle: number, forwardSpeedMs: number): boolean {
+  return throttle > 0.05 || Math.abs(forwardSpeedMs) > 1.5;
+}
+
 /** Height the car is dropped at over a mission's start marker. */
 const SPAWN_HEIGHT_M = 0.85;
 /** Trigger radius for a checkpoint marker that gives none. */
@@ -143,6 +148,16 @@ export class MissionManager {
 
   public onMissionCompleted: ((mission: MissionDefinition, elapsedSec: number, smashed: number, wonRace: boolean) => void) | null = null;
   public onCheckpointCleared: (() => void) | null = null;
+
+  /** Where the current mission is: staged, running, won or lost. */
+  public get state(): 'idle' | 'active' | 'completed' | 'failed' {
+    return this.status;
+  }
+
+  /** Seconds on the current mission's clock. */
+  public get elapsed(): number {
+    return this.elapsedSec;
+  }
 
   /** Every mission of the level, in its order. */
   public list(): readonly MissionDefinition[] {

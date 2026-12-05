@@ -1,4 +1,4 @@
-import { RunRecordDTO } from '@metro/shared';
+import { ghostSamples, RunRecordDTO } from '@metro/shared';
 import {
   HttpRemoteStorageAdapter,
   IndexedDBAdapter,
@@ -15,7 +15,7 @@ import {
   RivalBrainComponent,
   TransformComponent,
 } from '../ecs/components';
-import { InputSystem, NetworkSyncSystem, WebGLRenderSystem } from '../ecs/systems';
+import { GhostPlaybackSystem, InputSystem, NetworkSyncSystem, WebGLRenderSystem } from '../ecs/systems';
 import { AudioEngine } from '../engine/audio';
 import { GameInputController } from '../engine/input';
 import { mat4, quat, vec3 } from '../engine/math';
@@ -38,6 +38,7 @@ import type { GameEvents } from './events/gameEvents';
 import { RealtimeClient } from '../network/RealtimeClient';
 import { DEFAULT_ROOM_ID, NetSessionParams, readNetSessionParams } from '../network/sessionParams';
 import { OnlineRaceSync } from './onlineRace';
+import { GhostChoice, TimeTrialSession } from './timeTrial';
 import { PredictedCar } from '../sim/predictedCar';
 import { Simulation } from '../sim/Simulation';
 import { ProgressionService } from './services/ProgressionService';
@@ -127,6 +128,10 @@ export class GameWorld {
   private unsubscribeRace: (() => void) | null = null;
   /** The player's car predicted from its inputs, when the room's server runs the cars. */
   private prediction: PredictedCar | null = null;
+  private readonly ghostPlayback: GhostPlaybackSystem;
+  /** Time trials against ghosts, for the leaderboards (roadmap 3.7). */
+  public readonly timeTrial: TimeTrialSession;
+  private lastGhostChoice: GhostChoice | null = null;
   private stepsSinceInputSend = 0;
 
   /** HUD telemetry is published at this rate, independent of the frame rate. */
@@ -204,7 +209,7 @@ export class GameWorld {
     this.realtime = new RealtimeClient({ enabled: BACKEND_ENABLED, rtc: this.netParams.rtc });
     this.realtime.onAuthorityChanged = (authority) => this.setServerAuthority(authority === 'server');
     this.realtime.onOwnCarState = (car) => this.prediction?.onServerState(car);
-    this.storage = new StorageController().registerAdapter(new IndexedDBAdapter('metro_rush_99_db', 2));
+    this.storage = new StorageController().registerAdapter(new IndexedDBAdapter('metro_rush_99_db', 3));
     if (BACKEND_ENABLED) {
       this.storage.registerAdapter(new HttpRemoteStorageAdapter('/api/storage'));
     }
@@ -328,6 +333,21 @@ export class GameWorld {
 
     // Client systems around the sim's: input first, networking after the mission, then drawing.
     this.renderSystem = new WebGLRenderSystem(this.renderer, this.camera, this.particles, this.city);
+    this.ghostPlayback = new GhostPlaybackSystem({
+      body: remoteBodyMesh,
+      wheel: this.wheelMeshes.get('kestrel_gt')!,
+      texture: this.textures.white,
+    });
+    this.timeTrial = new TimeTrialSession({
+      sim: this.sim,
+      storage: this.storage,
+      levelId: () => this.citySelection.levelId,
+      callsign: () => this.realtime.getStatus().callsign,
+      backend: BACKEND_ENABLED,
+      showGhost: (ghost) =>
+        this.ghostPlayback.show(this.ecs, ghost ? { name: ghost.name, samples: ghostSamples(ghost.track) } : null),
+      snapCamera: () => this.snapCamera(),
+    });
     this.ecs
       .addFixedSystem(
         new InputSystem(this.input, {
@@ -349,6 +369,7 @@ export class GameWorld {
       .addFixedSystem(
         new NetworkSyncSystem(this.realtime, remoteBodyMesh, this.wheelMeshes.get('kestrel_gt')!, this.textures.white),
       )
+      .addFixedSystem(this.ghostPlayback)
       .addRenderSystem(new AgentVisualSyncSystem())
       .addRenderSystem(this.renderSystem);
 
@@ -366,7 +387,10 @@ export class GameWorld {
 
     this.onlineRace = new OnlineRaceSync({
       levelId: city.levelId,
-      startMission: (id) => this.sim.startMission(id),
+      startMission: (id) => {
+        this.timeTrial.stop();
+        return this.sim.startMission(id);
+      },
       holdAt: (pose) => this.sim.holdAt(pose),
       setAiRivals: (enabled) => {
         this.sim.rivals.enabled = enabled;
@@ -405,6 +429,8 @@ export class GameWorld {
   /** Hands the car's physics to the server (predicting it here meanwhile), or takes them back. */
   private setServerAuthority(on: boolean): void {
     if (on && !this.prediction) {
+      // The server's car and a time trial's recording both want each step's inputs.
+      this.timeTrial.stop();
       this.prediction = new PredictedCar(this.sim, () => ({
         levelId: this.citySelection.levelId,
         vehicleId: this.vehicle.config.archetypeId,
@@ -676,18 +702,41 @@ export class GameWorld {
   }
 
   public startMission(id: string): void {
+    this.timeTrial.stop();
     this.sim.startMission(id);
     this.snapCamera();
   }
 
   public restartMission(): void {
+    // Retry in a time trial is another time trial, against the same ghost.
+    const trial = this.timeTrial.state;
+    if (trial && this.lastGhostChoice) {
+      this.startTimeTrial(trial.missionId, this.lastGhostChoice);
+      return;
+    }
     this.sim.restartMission();
     this.snapCamera();
   }
 
   public cycleMission(): void {
+    this.timeTrial.stop();
     this.sim.cycleMission();
     this.snapCamera();
+  }
+
+  /**
+   * Races a mission alone against a ghost, for the leaderboard. Not while
+   * the server runs the car (an online room with server authority) or an
+   * online race is on.
+   */
+  public startTimeTrial(missionId: string, ghost: GhostChoice = { kind: 'personal' }): boolean {
+    if (this.prediction || this.onlineRace.racing) return false;
+    this.lastGhostChoice = ghost;
+    return this.timeTrial.start(missionId, ghost);
+  }
+
+  public stopTimeTrial(): void {
+    this.timeTrial.stop();
   }
 
   public resetArenaProps(): void {
@@ -740,6 +789,7 @@ export class GameWorld {
     this.impactSoundCooldown = Math.max(0, this.impactSoundCooldown - dt);
 
     const stepEvents = this.prediction ? this.prediction.step(dt) : this.sim.step(dt);
+    this.timeTrial.afterStep();
     // Inputs go to the server 30 times a second, each batch repeating the last few.
     if (this.prediction && ++this.stepsSinceInputSend >= 2) {
       this.stepsSinceInputSend = 0;
@@ -846,6 +896,7 @@ export class GameWorld {
         topSpeedKmh: this.topSpeedKmh,
         fps: this.lastFps,
         drawCalls: this.renderer.lastDrawCalls,
+        timeTrial: this.timeTrial.state,
       }),
     );
   }
