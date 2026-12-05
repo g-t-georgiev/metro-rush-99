@@ -88,8 +88,10 @@ describe('dev:mp options', () => {
     expect(o).toMatchObject({ clients: 3, bots: 4, rtc: true });
   });
 
-  test('--authority picks who runs the cars', () => {
+  test('--authority picks who runs the cars; --pursuit has the bots play cops and robbers', () => {
     expect(parseDevMpArgs([]).authority).toBe('client');
+    expect(parseDevMpArgs([]).pursuit).toBe(false);
+    expect(parseDevMpArgs(['--pursuit', '--bots', '3']).pursuit).toBe(true);
     expect(parseDevMpArgs(['--authority', 'server']).authority).toBe('server');
     expect(() => parseDevMpArgs(['--authority', 'peer'])).toThrow(/client or server/);
   });

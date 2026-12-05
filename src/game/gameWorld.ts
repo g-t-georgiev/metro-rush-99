@@ -392,6 +392,16 @@ export class GameWorld {
     this.realtime.selectRace(this.citySelection.levelId, missionId);
   }
 
+  /**
+   * Proposes cops and robbers as the room's next game, starting from the
+   * level's free-roam mission (nothing on the HUD but the chase), or the
+   * current mission when the level has none.
+   */
+  public selectPursuit(): void {
+    const venue = this.missions.list().find((m) => m.kind === 'cruise') ?? this.missions.getCurrentMission();
+    this.realtime.selectRace(this.citySelection.levelId, venue.id, 'pursuit');
+  }
+
   /** Hands the car's physics to the server (predicting it here meanwhile), or takes them back. */
   private setServerAuthority(on: boolean): void {
     if (on && !this.prediction) {
@@ -660,6 +670,7 @@ export class GameWorld {
   }
 
   public resetVehicle(): void {
+    if (this.onlineRace.blocksReset) return;
     this.sim.resetVehicle();
     this.snapCamera();
   }

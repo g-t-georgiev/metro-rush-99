@@ -129,6 +129,16 @@ skill:
   car on its grid slot (`Simulation.holdAt`) until GO and turns the AI
   rivals off; `src/ui/hud/RacePanel.tsx` is the lobby, countdown,
   standings and results.
+  Cops and robbers is the same room in `mode: 'pursuit'` (`race:select`
+  with `mode`; any mission of the level, only its start is used, the
+  client picks the cruise mission): 2+ players, the robber taken in turn
+  and put on pole, cops held on the grid for 5 s after GO. `RaceRoom`
+  smooths each car's speed from its accepted positions; a cop within 8 m of
+  a robber under 40 km/h fills the bust meter (3 s, drains at the same
+  rate, sent in 5% steps), full is a bust, 3 minutes is an escape, and one
+  side leaving ends it. Winners take place 1, losers 2; the saved record
+  has `mode` and each result's `role`. Bots chase the robber
+  (`dev:mp --pursuit`).
   Server-authoritative cars are opt-in (`RealtimeHubOptions.authority =
   'server'`, `dev:mp --authority server`; protocol in
   `packages/shared/src/netsim.ts`). Clients send `input:frames` (seq-numbered

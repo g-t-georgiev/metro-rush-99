@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Check, Flag, Trophy, Users } from 'lucide-react';
-import { formatRaceTime, RACE_MISSION_KINDS, RacerDTO, RaceStateDTO } from '@metro/shared';
+import { Check, Flag, Siren, Trophy, Users } from 'lucide-react';
+import { formatRaceTime, PURSUIT_TIME_MS, RACE_MISSION_KINDS, RacerDTO, RaceStateDTO } from '@metro/shared';
 import { useGameEvent, useGameWorld } from '../../hooks';
 import { formatOrdinal } from '../format';
 import { INITIAL_NETWORK } from '../initialState';
@@ -24,8 +24,9 @@ function swatch(r: RacerDTO): string {
 
 /**
  * The room's online race, run by the server: lobby with ready-up, a big
- * countdown, live standings and the results. Shown once someone else is in
- * the room or a race is on.
+ * countdown, live standings and the results; in cops and robbers, the roles,
+ * the bust meter and the clock. Shown once someone else is in the room or a
+ * race is on.
  */
 export function RacePanel() {
   const world = useGameWorld();
@@ -41,6 +42,8 @@ export function RacePanel() {
   const sinceMs = now - network.raceReceivedAt;
   const levelId = world?.citySelection.levelId ?? null;
   const otherLevel = race.levelId !== null && race.levelId !== levelId;
+  const pursuit = race.mode === 'pursuit';
+  const copsWaitS = Math.ceil((race.copsInMs - (race.phase === 'racing' ? sinceMs : 0)) / 1000);
 
   return (
     <>
@@ -48,13 +51,37 @@ export function RacePanel() {
       <div className="pointer-events-auto w-64 bg-slate-950/85 backdrop-blur-sm border border-cyan-300/30 px-3 py-2 text-xs">
         <div className="flex items-center justify-between gap-2">
           <span className="flex items-center gap-1.5 font-display font-bold text-cyan-200">
-            {race.phase === 'results' ? <Trophy className="w-3.5 h-3.5" /> : <Flag className="w-3.5 h-3.5" />}
-            Online race
+            {race.phase === 'results' ? (
+              <Trophy className="w-3.5 h-3.5" />
+            ) : pursuit ? (
+              <Siren className="w-3.5 h-3.5" />
+            ) : (
+              <Flag className="w-3.5 h-3.5" />
+            )}
+            {pursuit ? 'Cops & robbers' : 'Online race'}
           </span>
           <span className="font-mono-tabular text-slate-400">{phaseLabel(race, sinceMs)}</span>
         </div>
-        <div className="mt-0.5 truncate text-slate-200">{race.title || 'No race picked yet'}</div>
-        {race.laps > 1 && <div className="text-slate-500">{race.laps} laps</div>}
+        <div className="mt-0.5 truncate text-slate-200">
+          {pursuit ? `From ${race.title}` : race.title || 'No race picked yet'}
+        </div>
+        {!pursuit && race.laps > 1 && <div className="text-slate-500">{race.laps} laps</div>}
+        {pursuit && race.phase === 'racing' && (
+          <div className="mt-1.5" aria-label="Bust meter">
+            <div className="flex justify-between text-slate-400">
+              <span>{copsWaitS > 0 ? `Cops go in ${copsWaitS}s` : 'Bust meter'}</span>
+              <span className="font-mono-tabular">{Math.round(race.bust * 100)}%</span>
+            </div>
+            <div className="mt-0.5 h-1.5 bg-slate-800">
+              <div className="h-full bg-red-500 transition-[width] duration-200" style={{ width: `${race.bust * 100}%` }} />
+            </div>
+          </div>
+        )}
+        {pursuit && race.phase === 'results' && race.outcome && (
+          <div className={`mt-1 font-semibold ${race.outcome === 'busted' ? 'text-sky-300' : 'text-amber-300'}`}>
+            {race.outcome === 'busted' ? 'Busted! The cops win.' : 'The robber got away!'}
+          </div>
+        )}
 
         <ol className="mt-1.5 space-y-0.5 font-mono-tabular">
           {race.racers.map((r) => (
@@ -72,13 +99,22 @@ export function RacePanel() {
               <p className="text-amber-300">This race is in another city. Switch city to join it.</p>
             ) : (
               <>
-                {RACE_MISSION_KINDS.includes(mission.kind) && mission.missionId !== race.missionId && (
+                {RACE_MISSION_KINDS.includes(mission.kind) && (pursuit || mission.missionId !== race.missionId) && (
                   <button
                     type="button"
                     onClick={() => world.selectRace(mission.missionId)}
                     className="w-full py-1 border border-slate-600 bg-slate-800 hover:bg-slate-700 text-slate-100 cursor-pointer"
                   >
                     Race “{mission.title}”
+                  </button>
+                )}
+                {!pursuit && (
+                  <button
+                    type="button"
+                    onClick={() => world.selectPursuit()}
+                    className="w-full py-1 border border-slate-600 bg-slate-800 hover:bg-slate-700 text-slate-100 cursor-pointer"
+                  >
+                    Play cops &amp; robbers
                   </button>
                 )}
                 <button
@@ -91,7 +127,11 @@ export function RacePanel() {
                 >
                   {me?.ready ? 'Ready! (click to cancel)' : 'Ready'}
                 </button>
-                <p className="text-slate-500">The race starts when everyone in the room is ready.</p>
+                <p className="text-slate-500">
+                  {pursuit
+                    ? 'One robber, the rest cops. Stay out of reach or keep moving for 3 minutes; a cop close to a slow robber fills the bust meter. The robber cannot reset. Starts when all are ready (2 or more).'
+                    : 'The race starts when everyone in the room is ready.'}
+                </p>
               </>
             )}
           </div>
@@ -110,7 +150,10 @@ function phaseLabel(race: RaceStateDTO, sinceMs: number): string {
     case 'countdown':
       return 'starting';
     case 'racing':
-      return formatRaceTime(race.elapsedMs + sinceMs);
+      // Cops and robbers counts down to the robber's escape.
+      return race.mode === 'pursuit'
+        ? formatRaceTime(PURSUIT_TIME_MS - race.elapsedMs - sinceMs)
+        : formatRaceTime(race.elapsedMs + sinceMs);
     case 'results':
       return `lobby in ${Math.max(0, Math.ceil((race.lobbyInMs - sinceMs) / 1000))}s`;
   }
@@ -121,6 +164,16 @@ function RacerStatus({ race, racer }: { race: RaceStateDTO; racer: RacerDTO }) {
     return racer.ready ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Users className="w-3 h-3 text-slate-600" />;
   }
   if (racer.slot < 0) return <span className="text-slate-500">watching</span>;
+  if (race.mode === 'pursuit') {
+    const label = racer.role === 'robber' ? 'Robber' : 'Cop';
+    const won = racer.place === 1;
+    return (
+      <span className={racer.role === 'robber' ? 'text-amber-300' : 'text-sky-300'}>
+        {race.phase === 'results' ? `${label} · ${won ? 'won' : 'lost'}` : label}
+        {racer.flags > 0 ? <span className="text-red-400"> ⚑{racer.flags}</span> : null}
+      </span>
+    );
+  }
   if (racer.place !== null && racer.finishMs !== null) {
     return (
       <span className="text-amber-300">

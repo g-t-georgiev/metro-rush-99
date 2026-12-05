@@ -15,14 +15,16 @@ export interface OnlineRaceHooks {
 
 /**
  * Follows the server's race on this client: at the countdown it starts the
- * mission and parks the car on its grid slot, at GO it lets go, and back in
- * the lobby it gives the AI rivals back. The server decides everything; this
+ * mission and parks the car on its grid slot, at GO it lets go (a cop in cops
+ * and robbers waits out the robber's head start first), and back in the
+ * lobby it gives the AI rivals back. The server decides everything; this
  * only reacts to the states it sends.
  */
 export class OnlineRaceSync {
   /** The car is on the grid or racing in the current race. */
   private inRace = false;
   private holding = false;
+  private robber = false;
 
   constructor(private readonly hooks: OnlineRaceHooks) {}
 
@@ -30,8 +32,14 @@ export class OnlineRaceSync {
     return this.inRace;
   }
 
+  /** The robber in a running cops and robbers: a reset would be a jump away from the cops, which the server calls a bust. */
+  public get blocksReset(): boolean {
+    return this.robber;
+  }
+
   public update(race: RaceStateDTO | null, localPeerId: string | null): void {
     const me = race?.racers.find((r) => r.peerId === localPeerId);
+    this.robber = race?.mode === 'pursuit' && race.phase === 'racing' && me?.role === 'robber';
     const mine = !!race && !!me && me.slot >= 0 && race.levelId === this.hooks.levelId && race.missionId !== null;
 
     if (race && mine && race.phase === 'countdown' && !this.inRace) {
@@ -43,7 +51,9 @@ export class OnlineRaceSync {
       this.holding = true;
       return;
     }
-    if (this.holding && (!race || race.phase !== 'countdown')) {
+    const waiting =
+      !!race && (race.phase === 'countdown' || (race.phase === 'racing' && me?.role === 'cop' && race.copsInMs > 0));
+    if (this.holding && (!waiting || !mine)) {
       this.hooks.holdAt(null);
       this.holding = false;
     }

@@ -1,11 +1,19 @@
 import {
+  isRaceMission,
+  PURSUIT_BUST_MS,
+  PURSUIT_BUST_RANGE_M,
+  PURSUIT_BUST_SPEED_MS,
+  PURSUIT_HEAD_START_MS,
+  PURSUIT_TIME_MS,
   RACE_COUNTDOWN_MS,
   RACE_FINISH_GRACE_MS,
   RACE_MAX_MS,
   RACE_RESULTS_MS,
+  RaceMode,
   RacePhase,
   RaceRecordDTO,
   RacerDTO,
+  RacerRole,
   RaceStateDTO,
 } from '@metro/shared';
 import type { RaceTrack, RaceTrackLookup } from './raceTrack';
@@ -40,6 +48,9 @@ interface Racer {
   /** Metres the car may still move before a state counts as a jump (see MOVE_BUDGET_MAX_M). */
   moveBudget: number;
   quarantineUntil: number;
+  role: RacerRole;
+  /** Ground speed from the accepted positions, smoothed over about a quarter second. */
+  speedMs: number;
 }
 
 export interface RaceRoomEvents {
@@ -57,6 +68,7 @@ export interface RaceRoomEvents {
  */
 export class RaceRoom {
   public phase: RacePhase = 'lobby';
+  public mode: RaceMode = 'race';
   public track: RaceTrack | null = null;
   private readonly racers = new Map<string, Racer>();
   /** Server time of GO (countdown) or of the start (racing, results). */
@@ -64,6 +76,14 @@ export class RaceRoom {
   private firstFinishAt: number | null = null;
   private resultsUntil = 0;
   private finishedCount = 0;
+  /** Cops and robbers played in this room, to take turns being the robber. */
+  private pursuits = 0;
+  private bustMs = 0;
+  /** The bust meter as last sent, in steps of 0.05. */
+  private bust = 0;
+  private judgedAt = 0;
+  private copsReleased = false;
+  private outcome: 'escaped' | 'busted' | null = null;
 
   constructor(
     public readonly roomId: string,
@@ -93,6 +113,8 @@ export class RaceRoom {
       last: null,
       moveBudget: MOVE_BUDGET_MAX_M,
       quarantineUntil: 0,
+      role: 'racer',
+      speedMs: 0,
     });
     this.changed();
   }
@@ -106,12 +128,17 @@ export class RaceRoom {
     this.tick(now);
   }
 
-  /** Pick the race for the next start. Only in the lobby; clears everyone's ready flag. */
-  public select(levelId: string, missionId: string): boolean {
+  /**
+   * Pick the race for the next start. Only in the lobby; clears everyone's
+   * ready flag. A race needs a mission with checkpoints; cops and robbers
+   * only uses the mission's start.
+   */
+  public select(levelId: string, missionId: string, mode: RaceMode = 'race'): boolean {
     if (this.phase !== 'lobby') return false;
     const track = this.lookup(levelId, missionId);
-    if (!track) return false;
+    if (!track || (mode === 'race' && !isRaceMission(track))) return false;
     this.track = track;
+    this.mode = mode;
     for (const r of this.racers.values()) r.ready = false;
     this.changed();
     return true;
@@ -145,10 +172,16 @@ export class RaceRoom {
       r.flags++;
       r.quarantineUntil = now + QUARANTINE_MS;
       this.changed();
+      // A robber who jumps away (a reset to the start, a cheat) has given up the chase.
+      if (this.mode === 'pursuit' && r.role === 'robber') this.endPursuit(now, 'busted');
       return;
     }
     r.moveBudget -= moved;
-    if (now < r.quarantineUntil) return;
+    if (dt > 0) {
+      // States come in bursts and gaps; a long gap says nothing about the speed before it.
+      r.speedMs = dt > 0.5 ? moved / dt : r.speedMs + (moved / dt - r.speedMs) * Math.min(1, dt / 0.25);
+    }
+    if (now < r.quarantineUntil || this.mode === 'pursuit') return;
 
     const cp = this.track.checkpoints[r.checkpointIndex];
     if (!cp || segmentDistance(prev.x, prev.z, x, z, cp.x, cp.z) > cp.radius) return;
@@ -172,10 +205,19 @@ export class RaceRoom {
     switch (this.phase) {
       case 'lobby': {
         const starters = this.starters();
-        if (this.track && starters.length > 0 && starters.length === this.racers.size) {
+        const enough = this.mode === 'pursuit' ? starters.length >= 2 : starters.length > 0;
+        if (this.track && enough && starters.length === this.racers.size) {
           this.phase = 'countdown';
           this.startAt = now + RACE_COUNTDOWN_MS;
-          starters.sort((a, b) => a.peerId.localeCompare(b.peerId)).forEach((r, i) => {
+          starters.sort((a, b) => a.peerId.localeCompare(b.peerId));
+          // Cops and robbers: everyone takes a turn as the robber, who starts on pole.
+          if (this.mode === 'pursuit') {
+            const robber = starters.splice(this.pursuits++ % starters.length, 1)[0];
+            starters.unshift(robber);
+          }
+          starters.forEach((r, i) => {
+            r.role = this.mode === 'race' ? 'racer' : i === 0 ? 'robber' : 'cop';
+            r.speedMs = 0;
             r.slot = i;
             r.checkpointIndex = 0;
             r.lap = 1;
@@ -187,6 +229,10 @@ export class RaceRoom {
           });
           this.finishedCount = 0;
           this.firstFinishAt = null;
+          this.bustMs = 0;
+          this.bust = 0;
+          this.copsReleased = false;
+          this.outcome = null;
           this.changed();
         }
         return;
@@ -194,6 +240,7 @@ export class RaceRoom {
       case 'countdown': {
         if (now >= this.startAt) {
           this.phase = 'racing';
+          this.judgedAt = now;
           // Positions from the grid count from GO.
           for (const r of this.racers.values()) {
             r.last = null;
@@ -204,6 +251,10 @@ export class RaceRoom {
         return;
       }
       case 'racing': {
+        if (this.mode === 'pursuit') {
+          this.judgePursuit(now);
+          return;
+        }
         const racing = this.starters().filter((r) => r.finishMs === null && !r.dnf);
         const cutOff =
           now - this.startAt >= RACE_MAX_MS ||
@@ -220,10 +271,21 @@ export class RaceRoom {
 
   public snapshot(now: number): RaceStateDTO {
     const racers: RacerDTO[] = [...this.racers.values()]
-      .map(({ last: _last, quarantineUntil: _q, moveBudget: _b, ...r }) => ({ ...r }))
+      .map(({ last: _last, quarantineUntil: _q, moveBudget: _b, speedMs: _s, ...r }) => ({ ...r }))
       .sort(byStanding);
+    const pursuit = this.mode === 'pursuit';
     return {
       phase: this.phase,
+      mode: this.mode,
+      bust: pursuit ? this.bust : 0,
+      copsInMs: !pursuit
+        ? 0
+        : this.phase === 'countdown'
+          ? PURSUIT_HEAD_START_MS
+          : this.phase === 'racing' && !this.copsReleased
+            ? Math.max(0, this.startAt + PURSUIT_HEAD_START_MS - now)
+            : 0,
+      outcome: pursuit ? this.outcome : null,
       levelId: this.track?.levelId ?? null,
       missionId: this.track?.missionId ?? null,
       title: this.track?.title ?? '',
@@ -250,9 +312,18 @@ export class RaceRoom {
     if (!track || this.starters().length === 0) return;
     const results = this.starters()
       .sort(byStanding)
-      .map((r) => ({ peerId: r.peerId, name: r.name, place: r.place, timeMs: r.finishMs, dnf: r.dnf, flags: r.flags }));
+      .map((r) => ({
+        peerId: r.peerId,
+        name: r.name,
+        role: r.role,
+        place: r.place,
+        timeMs: r.finishMs,
+        dnf: r.dnf,
+        flags: r.flags,
+      }));
     this.events.onFinished?.({
       id: `race_${this.roomId}_${this.startAt}`,
+      mode: this.mode,
       roomId: this.roomId,
       levelId: track.levelId,
       missionId: track.missionId,
@@ -264,11 +335,59 @@ export class RaceRoom {
     });
   }
 
+  /**
+   * Cops and robbers, every tick of the race: lets the cops go after their
+   * head start, fills or empties the bust meter, and ends the game on a bust,
+   * at the time limit, or when one side has left.
+   */
+  private judgePursuit(now: number): void {
+    const dt = Math.max(0, now - this.judgedAt);
+    this.judgedAt = now;
+    const players = this.starters();
+    const robber = players.find((r) => r.role === 'robber');
+    const cops = players.filter((r) => r.role === 'cop');
+    if (!robber) return this.endPursuit(now, 'busted');
+    if (cops.length === 0) return this.endPursuit(now, 'escaped');
+    if (!this.copsReleased) {
+      if (now - this.startAt < PURSUIT_HEAD_START_MS) return;
+      this.copsReleased = true;
+      this.changed();
+    }
+    const at = robber.last;
+    const pressed =
+      at !== null &&
+      now >= robber.quarantineUntil &&
+      robber.speedMs < PURSUIT_BUST_SPEED_MS &&
+      cops.some(
+        (c) => c.last !== null && now >= c.quarantineUntil && Math.hypot(c.last.x - at.x, c.last.z - at.z) <= PURSUIT_BUST_RANGE_M,
+      );
+    this.bustMs = Math.max(0, Math.min(PURSUIT_BUST_MS, this.bustMs + (pressed ? dt : -dt)));
+    const bust = Math.round((this.bustMs / PURSUIT_BUST_MS) * 20) / 20;
+    if (bust !== this.bust) {
+      this.bust = bust;
+      this.changed();
+    }
+    if (this.bustMs >= PURSUIT_BUST_MS) this.endPursuit(now, 'busted');
+    else if (now - this.startAt >= PURSUIT_TIME_MS) this.endPursuit(now, 'escaped');
+  }
+
+  /** The winning side all take first place, the other side second. */
+  private endPursuit(now: number, outcome: 'escaped' | 'busted'): void {
+    this.outcome = outcome;
+    const winner: RacerRole = outcome === 'escaped' ? 'robber' : 'cop';
+    for (const r of this.starters()) {
+      r.finishMs = now - this.startAt;
+      r.place = r.role === winner ? 1 : 2;
+    }
+    this.finish(now);
+  }
+
   private toLobby(): void {
     this.phase = 'lobby';
     for (const r of this.racers.values()) {
       r.ready = false;
       r.slot = 0;
+      r.role = 'racer';
     }
     this.changed();
   }

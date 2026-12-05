@@ -4,9 +4,13 @@ import { quat, vec3 } from '../../src/engine/math';
 import { GAME_CONTENT } from '../../src/game/content/catalog';
 import { PredictedCar } from '../../src/sim/predictedCar';
 import { Simulation } from '../../src/sim/Simulation';
-import { RoadWanderer } from './autopilot';
+import { RoadWanderer, steerTowards } from './autopilot';
 
 const DT = 1 / 60;
+/** A cop closer than this to the robber drives straight at it rather than along the roads. */
+const CHASE_DIRECT_M = 35;
+/** A cop plans a new road route once the robber is this far from the last one's goal. */
+const CHASE_REPLAN_M = 15;
 /** Car states per second, as the browser client sends them (`NetworkSyncSystem`). */
 const SEND_HZ = 20;
 
@@ -20,6 +24,8 @@ export interface HeadlessBotOptions {
   seed: number;
   /** Pick this mission as the room's race on joining (so bots can race with no one at a browser). */
   selectRace?: string;
+  /** Pick cops and robbers as the room's game on joining (from the level's free-roam mission). */
+  selectPursuit?: boolean;
 }
 
 /**
@@ -53,6 +59,10 @@ export class HeadlessBot {
   /** The car predicted from its inputs, when the server runs the cars; null when this bot runs its own. */
   public prediction: PredictedCar | null = null;
   private readonly simDecoder = new SimStateDecoder();
+  /** Where the other cars in the room were last seen. */
+  private readonly others = new Map<string, { x: number; z: number }>();
+  /** A cop's road-route goal: the robber's position, moved on only once the robber is well away from it. */
+  private chaseGoal: { x: number; z: number } | null = null;
 
   constructor(private readonly options: HeadlessBotOptions) {
     const level = GAME_CONTENT.get(ContentFormat.Level, options.levelId);
@@ -77,14 +87,24 @@ export class HeadlessBot {
         this.peerId = msg.peerId;
         this.setServerAuthority(msg.authority === 'server');
         this.simDecoder.reset();
-        if (this.options.selectRace) {
+        if (this.options.selectPursuit) {
+          const venue = this.sim.missions.list().find((m) => m.kind === 'cruise') ?? this.sim.missions.list()[0];
+          this.send({ type: 'race:select', levelId: this.options.levelId, missionId: venue.id, mode: 'pursuit' });
+        } else if (this.options.selectRace) {
           this.send({ type: 'race:select', levelId: this.options.levelId, missionId: this.options.selectRace });
         }
       }
       if (msg.type === 'race:state') this.onRace(msg.race);
+      if (msg.type === 'ws:state') {
+        const { peerId, position } = msg.snapshot;
+        this.others.set(peerId, { x: position.x, z: position.z });
+      }
       if (msg.type === 'sim:state') {
-        const own = this.simDecoder.decode(msg.state)?.find((c) => c.peerId === this.peerId);
-        if (own) this.prediction?.onServerState(own);
+        const cars = this.simDecoder.decode(msg.state) ?? [];
+        for (const c of cars) {
+          if (c.peerId === this.peerId) this.prediction?.onServerState(c);
+          else this.others.set(c.peerId, { x: c.s.position[0], z: c.s.position[2] });
+        }
       }
     };
     ws.onclose = () => this.stop();
@@ -135,7 +155,9 @@ export class HeadlessBot {
       this.raceCp = 0;
       this.raceLap = 1;
     } else if (race.phase !== 'countdown') {
-      this.sim.holdAt(null);
+      // A cop waits out the robber's head start on the grid.
+      const waiting = race.phase === 'racing' && me?.role === 'cop' && race.copsInMs > 0;
+      if (!waiting) this.sim.holdAt(null);
       if (race.phase === 'results') this.inRace = false;
     }
   }
@@ -145,8 +167,11 @@ export class HeadlessBot {
     const v = this.sim.vehicle;
     quat.getForward(this.forward, v.rotation);
     const racing = this.inRace && this.race?.phase === 'racing';
-    const target = racing ? this.nextCheckpoint() : null;
-    const { inputs, stuck } = this.wanderer.update(
+    const pursuit = racing && this.race?.mode === 'pursuit';
+    const quarry = pursuit ? this.robberToChase() : null;
+    // A robber just roams; a cop follows the roads to the robber, and drives straight at it once close.
+    const target = pursuit ? this.chaseGoalFor(quarry) : racing ? this.nextCheckpoint() : null;
+    const wandered = this.wanderer.update(
       v.position.x,
       v.position.z,
       this.forward.x,
@@ -155,9 +180,15 @@ export class HeadlessBot {
       dt,
       target ? { x: target.x, z: target.z } : null,
     );
+    const { stuck } = wandered;
+    let { inputs } = wandered;
+    if (quarry && Math.hypot(quarry.x - v.position.x, quarry.z - v.position.z) < CHASE_DIRECT_M) {
+      inputs = steerTowards(v.position.x, v.position.z, this.forward.x, this.forward.z, v.forwardSpeedMs, quarry);
+    }
     if (stuck && racing && v.health > 0) {
       this.reverseFor = 1.5;
-    } else if (stuck || v.health <= 0) {
+    } else if (stuck || (v.health <= 0 && !pursuit)) {
+      // (In cops and robbers a wreck waits for its tow repair: a reset is a jump, and the robber's is a bust.)
       // Stuck or wrecked: back to the start, as a player would press reset.
       this.sim.resetVehicle();
     }
@@ -185,6 +216,23 @@ export class HeadlessBot {
       this.prediction.dispose();
       this.prediction = null;
     }
+  }
+
+  /** As a cop: where the robber was last seen; null as the robber, or when it has not been seen yet. */
+  private robberToChase(): { x: number; z: number } | null {
+    const me = this.race?.racers.find((r) => r.peerId === this.peerId);
+    const robber = this.race?.racers.find((r) => r.role === 'robber');
+    if (me?.role !== 'cop' || !robber) return null;
+    return this.others.get(robber.peerId) ?? null;
+  }
+
+  /** The road-route goal for chasing `quarry`, replanned only when the robber has moved well away from it. */
+  private chaseGoalFor(quarry: { x: number; z: number } | null): { x: number; z: number } | null {
+    if (!quarry) return (this.chaseGoal = null);
+    if (!this.chaseGoal || Math.hypot(quarry.x - this.chaseGoal.x, quarry.z - this.chaseGoal.z) > CHASE_REPLAN_M) {
+      this.chaseGoal = { ...quarry };
+    }
+    return this.chaseGoal;
   }
 
   /**

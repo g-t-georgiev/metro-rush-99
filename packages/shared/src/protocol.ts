@@ -1,6 +1,6 @@
 import type { InputBatchDTO, NetAuthority } from './netsim';
 import type { SimStateWire } from './simCodec';
-import type { RaceStateDTO } from './race';
+import type { RaceMode, RaceStateDTO } from './race';
 
 export type TransportKind = 'webrtc' | 'websocket';
 
@@ -115,6 +115,8 @@ export type WsClientMessage =
       type: 'race:select';
       levelId: string;
       missionId: string;
+      /** 'race' when absent. In cops and robbers any mission will do: only its start is used. */
+      mode?: RaceMode;
     }
   | {
       /** Ready or not for the selected race. A client on another level cannot be ready. */

@@ -11,6 +11,8 @@ export interface DevMpOptions {
   levelId: string;
   /** A mission the first bot picks as the room's race, so bots race on their own. */
   race: string | null;
+  /** The first bot picks cops and robbers instead. */
+  pursuit: boolean;
   net: NetConditions;
   /** Who runs the cars' physics: each client its own, or the server (inputs up, states down, client prediction). */
   authority: NetAuthority;
@@ -37,6 +39,8 @@ multiplayer can be tried on one machine.
   --race MISSION   have the bots pick this mission as the room's online race
                    and ready up (e.g. --race checkpoint-midtown-loop); they also ready
                    up for any race a player picks on their level
+  --pursuit        have the bots pick cops and robbers and ready up (needs
+                   --bots 2 or more, or players to join)
   --port N         server port (default 3000)
   --authority WHO  who runs the cars' physics: client (default; each client its
                    own, the server relays) or server (clients send inputs and
@@ -57,6 +61,7 @@ export function parseDevMpArgs(argv: readonly string[]): DevMpOptions {
     roomId: 'dev-mp',
     levelId: 'midtown',
     race: null,
+    pursuit: false,
     net: NO_CONDITIONS,
     authority: 'client',
     rtc: false,
@@ -85,6 +90,7 @@ export function parseDevMpArgs(argv: readonly string[]): DevMpOptions {
       case '--room': opts.roomId = value(); break;
       case '--level': opts.levelId = value(); break;
       case '--race': opts.race = value(); break;
+      case '--pursuit': opts.pursuit = true; break;
       case '--net': {
         const name = value();
         const profile = NET_PROFILES[name];

@@ -1,5 +1,4 @@
 import { ContentFormat } from '@metro/content';
-import { RACE_MISSION_KINDS } from '@metro/shared';
 import { GAME_CONTENT } from '../../../../src/game/content/catalog';
 import { MissionKind, missionsFromLevel } from '../../../../src/game/missions';
 
@@ -16,16 +15,16 @@ export interface RaceTrack {
 
 export type RaceTrackLookup = (levelId: string, missionId: string) => RaceTrack | null;
 
-export function isRaceable(m: { kind: MissionKind; checkpoints: readonly unknown[] }): boolean {
-  return RACE_MISSION_KINDS.includes(m.kind) && m.checkpoints.length > 0;
-}
-
-/** Races from the game's own levels, as bundled with the server (the same content the clients load). */
+/**
+ * Missions from the game's own levels, as bundled with the server (the same
+ * content the clients load). Any mission: a race needs one with checkpoints
+ * (`isRaceMission`, checked by `RaceRoom.select`), cops and robbers only its start.
+ */
 export const contentRaceTrack: RaceTrackLookup = (levelId, missionId) => {
   const level = GAME_CONTENT.get(ContentFormat.Level, levelId);
   if (!level) return null;
   const m = missionsFromLevel(level).find((x) => x.id === missionId);
-  if (!m || !isRaceable(m)) return null;
+  if (!m) return null;
   return {
     levelId,
     missionId,
