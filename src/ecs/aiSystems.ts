@@ -53,6 +53,8 @@ const ROADBLOCK_CLEAR_PAST_M = 45;
 const ROADBLOCK_MAX_SEC = 30;
 /** How often a chasing cop checks whether a building stands between it and the player. */
 const SIGHT_CHECK_SEC = 0.25;
+/** Half the width a cop needs to drive straight at the player: the car plus a little room. */
+const CAR_HALF_LANE_M = 1.6;
 /** How often a cop with no line of sight replans its road route to the player. */
 const CHASE_REPLAN_SEC = 1.0;
 /** A cop counts a chase waypoint as reached inside this radius (metres). */
@@ -63,6 +65,14 @@ interface ActiveRoadblock {
   cops: number[];
   age: number;
 }
+
+/** Sideways grip drivers use in corners, m/s² (see aiDriver.ts): traffic is careful, cops and rivals push. */
+const TRAFFIC_CORNER_ACCEL = 5.5;
+const PATROL_CORNER_ACCEL = 6.5;
+/** A cop on patrol cruises at about 58 km/h. */
+const PATROL_SPEED_MS = 16;
+const CHASE_CORNER_ACCEL = 10;
+const RIVAL_CORNER_ACCEL = 9;
 
 /** A rival counts a road waypoint as reached inside this radius (metres). */
 const RIVAL_WAYPOINT_RADIUS = 9;
@@ -103,7 +113,7 @@ export class TrafficAISystem extends System {
     for (let i = 0; i < agents.length; i++) {
       world.requireComponent(agents[i], ActiveComponent).active = i < activeQuota;
     }
-    this.collectObstacles(world);
+    collectObstacles(world, this.obstacles, this.obstacleOf, this.obstaclePool);
     // Rammed by the player last step: an instant honk.
     const impacts = world.events.read(AgentImpactEvent);
 
@@ -131,15 +141,8 @@ export class TrafficAISystem extends System {
       const laneTgtZ = tgtNode.z + rightZ * route.laneOffset;
 
       const distToNode = Math.hypot(laneTgtX - body.position.x, laneTgtZ - body.position.z);
-      if (distToNode < 10.5 && tgtNode.neighbors.length > 0) {
-        const nextId = pickNextNode(
-          tgtNode.neighbors,
-          route.currentNodeId,
-          i + Math.floor(ctx.elapsedTime * 3 + route.targetNodeId),
-        );
-        route.currentNodeId = route.targetNodeId;
-        route.targetNodeId = nextId;
-      }
+      const turnSeed = i + Math.floor(ctx.elapsedTime * 3 + route.targetNodeId);
+      if (distToNode < 10.5 && tgtNode.neighbors.length > 0) advanceRoute(route, nodes, turnSeed);
 
       // Red lights at the junction ahead, then the cars in front.
       const segNode = nodes[route.targetNodeId];
@@ -151,20 +154,9 @@ export class TrafficAISystem extends System {
       const trafficLimit = followSpeedLimit(this.obstacleOf.get(id)!, this.obstacles, brain.cruiseSpeed);
       let desiredSpeed = Math.min(signalSpeedLimit(light, distToCentre, brain.cruiseSpeed), trafficLimit);
       // Hold short of the drawbridge while it is up or about to go up.
-      const bridge = city.drawbridge as CitySim['drawbridge'] | undefined; // absent in bare test cities
-      const from = nodes[route.currentNodeId];
-      const waitingForBridge = Boolean(
-        bridge &&
-        Math.abs(from.z - bridge.z) < 1 &&
-        Math.abs(segNode.z - bridge.z) < 1 &&
-        (from.x - bridge.x) * (segNode.x - bridge.x) < 0 &&
-        drawbridgeGateClosed(ctx.elapsedTime),
-      );
-      if (bridge && waitingForBridge) {
-        const dir = Math.sign(segNode.x - from.x);
-        const hingeX = bridge.x - dir * bridge.halfSpan;
-        desiredSpeed = Math.min(desiredSpeed, barrierSpeedLimit((hingeX - body.position.x) * dir, brain.cruiseSpeed));
-      }
+      const bridgeLimit = drawbridgeSpeedLimit(city, nodes[route.currentNodeId], segNode, body.position.x, brain.cruiseSpeed, ctx.elapsedTime);
+      const waitingForBridge = bridgeLimit !== null;
+      if (bridgeLimit !== null) desiredSpeed = Math.min(desiredSpeed, bridgeLimit);
 
       // Held up by traffic on a green light: worth a honk if it lasts (not at a red or the bridge).
       let blockedBy: BlockReason = null;
@@ -243,32 +235,40 @@ export class TrafficAISystem extends System {
         world.events.send(HonkEvent, new HonkEvent(id, body.position.x, body.position.z, pitch));
       }
 
-      if (!steered) steer.seek(laneTgtX, laneTgtZ, desiredSpeed, 2.8);
+      if (!steered) {
+        steer.seek(laneTgtX, laneTgtZ, desiredSpeed, 2.8, TRAFFIC_CORNER_ACCEL);
+        laneAfter(route, nodes, turnSeed, steer);
+      }
     }
   }
 
-  /** Snapshot every active AI vehicle (traffic, police, rivals) as a car-following obstacle. */
-  private collectObstacles(world: ECSWorld): void {
-    this.obstacles.length = 0;
-    this.obstacleOf.clear();
-    const vehicles = world.query(KinematicBodyComponent, SteeringComponent, ActiveComponent);
-    for (let i = 0; i < vehicles.length; i++) {
-      const id = vehicles[i];
-      if (!world.requireComponent(id, ActiveComponent).active) continue;
-      if (world.hasComponent(id, PedestrianBrainComponent)) continue;
-      const { body } = world.requireComponent(id, KinematicBodyComponent);
-      // Pooled objects, reused every step.
-      let o = this.obstaclePool[this.obstacles.length];
-      if (!o) {
-        o = { x: 0, z: 0, headingRad: 0 };
-        this.obstaclePool.push(o);
-      }
-      o.x = body.position.x;
-      o.z = body.position.z;
-      o.headingRad = body.headingRad;
-      this.obstacles.push(o);
-      this.obstacleOf.set(id, o);
+}
+
+/** Snapshots every active AI vehicle (traffic, police, rivals) as a car-following obstacle, into pooled objects. */
+function collectObstacles(
+  world: ECSWorld,
+  obstacles: TrafficObstacle[],
+  obstacleOf: Map<number, TrafficObstacle>,
+  pool: TrafficObstacle[],
+): void {
+  obstacles.length = 0;
+  obstacleOf.clear();
+  const vehicles = world.query(KinematicBodyComponent, SteeringComponent, ActiveComponent);
+  for (let i = 0; i < vehicles.length; i++) {
+    const id = vehicles[i];
+    if (!world.requireComponent(id, ActiveComponent).active) continue;
+    if (world.hasComponent(id, PedestrianBrainComponent)) continue;
+    const { body } = world.requireComponent(id, KinematicBodyComponent);
+    let o = pool[obstacles.length];
+    if (!o) {
+      o = { x: 0, z: 0, headingRad: 0 };
+      pool.push(o);
     }
+    o.x = body.position.x;
+    o.z = body.position.z;
+    o.headingRad = body.headingRad;
+    obstacles.push(o);
+    obstacleOf.set(id, o);
   }
 }
 
@@ -282,6 +282,10 @@ export class PolicePursuitSystem extends System {
   /** Seconds until the next roadblock may be set up. */
   private roadblockCooldown = 4;
   private readonly nearby: StaticCollider[] = [];
+  /** Every active AI vehicle, for a patrolling cop to queue behind (see followSpeedLimit). */
+  private readonly obstacles: TrafficObstacle[] = [];
+  private readonly obstacleOf = new Map<number, TrafficObstacle>();
+  private readonly obstaclePool: TrafficObstacle[] = [];
   /** Reused for the direct-seek waypoint, so a chase step allocates nothing. */
   private readonly leadPoint = { x: 0, z: 0 };
 
@@ -292,7 +296,6 @@ export class PolicePursuitSystem extends System {
 
     const { city } = cityRes;
     const { vehicle: player } = world.requireComponent(players[0], PlayerVehicleComponent);
-    const nodes = city.roadGraph.nodes;
     const policeImmune = player.config.archetypeId === 'interceptor_gt';
     const playerSpeed = Math.hypot(player.velocity.x, player.velocity.z);
     const pro = this.difficulty === 'professional';
@@ -310,6 +313,7 @@ export class PolicePursuitSystem extends System {
     let chasingNow = false;
 
     this.updateRoadblock(world, cops, player, ctx.dt);
+    collectObstacles(world, this.obstacles, this.obstacleOf, this.obstaclePool);
 
     for (let i = 0; i < cops.length; i++) {
       const id = cops[i];
@@ -361,48 +365,95 @@ export class PolicePursuitSystem extends System {
       } else if (p.chasing) {
         chasingNow = true;
         const chaseSpeed = pro ? 43 : 34;
-        if (p.ramCooldown > 0) {
+        // Straight at the player across pavement and grass is fine; across the river is not.
+        const ramX = player.position.x + player.velocity.x * 0.12;
+        const ramZ = player.position.z + player.velocity.z * 0.12;
+        const closeIn = distToPlayer < RAM_RANGE_M && !crossesWater(city, body.position.x, body.position.z, ramX, ramZ);
+        if (closeIn && p.ramCooldown > 0) {
           // Just rammed: ease off and stay on the player's tail.
           steer.seek(
             player.position.x + player.velocity.x * 0.4,
             player.position.z + player.velocity.z * 0.4,
             chaseSpeed * 0.55,
             3.0,
+            CHASE_CORNER_ACCEL,
           );
-        } else if (distToPlayer < RAM_RANGE_M) {
+        } else if (closeIn) {
           // Close enough to ram: aim at where the car is, not where it's going, and floor it.
-          steer.seek(
-            player.position.x + player.velocity.x * 0.12,
-            player.position.z + player.velocity.z * 0.12,
-            chaseSpeed * (pro ? 1.3 : 1.15),
-            4.6,
-          );
+          steer.seek(ramX, ramZ, chaseSpeed * (pro ? 1.3 : 1.15), 4.6, CHASE_CORNER_ACCEL);
         } else {
           const leadX = player.position.x + player.velocity.x * 0.4;
           const leadZ = player.position.z + player.velocity.z * 0.4;
-          const wp = this.chaseWaypoint(city, p, body.position.x, body.position.z, leadX, leadZ, ctx.dt);
-          steer.seek(wp.x, wp.z, chaseSpeed, 3.6);
+          const wp = this.chaseWaypoint(city, p, body.position.x, body.position.z, Math.hypot(body.velocity.x, body.velocity.z), leadX, leadZ, ctx.dt);
+          steer.seek(wp.x, wp.z, chaseSpeed, 3.6, CHASE_CORNER_ACCEL);
+          const after = p.route.length > 0 ? p.route[p.routeIndex + 1] : undefined;
+          if (after) steer.then(after.x, after.z);
         }
         if (renderable) renderable.items[0].tint = flashTint(ctx.elapsedTime);
       } else {
         if (wasChasing) resumePatrol(city.roadGraph, route, body.position.x, body.position.z);
         if (renderable) renderable.items[0].tint = TINT_PLAIN;
-        const tgtNode = nodes[route.targetNodeId];
-        if (tgtNode) {
-          const d = Math.hypot(tgtNode.x - body.position.x, tgtNode.z - body.position.z);
-          if (d < 11 && tgtNode.neighbors.length > 0) {
-            const nextId = pickNextNode(tgtNode.neighbors, route.currentNodeId, i + Math.floor(ctx.elapsedTime * 2));
-            route.currentNodeId = route.targetNodeId;
-            route.targetNodeId = nextId;
-          }
-          steer.seek(tgtNode.x + 4, tgtNode.z + 4, 16, 2.6);
-        } else {
-          steer.stop();
-        }
+        this.patrol(id, city, route, body.position.x, body.position.z, i, ctx.elapsedTime, steer);
       }
     }
 
     this.anyChasing = chasingNow;
+  }
+
+  /**
+   * A cop on patrol drives like traffic: in its lane, junction to junction,
+   * stopping at red lights and for the drawbridge.
+   */
+  private patrol(
+    id: number,
+    city: CitySim,
+    route: RouteFollowerComponent,
+    x: number,
+    z: number,
+    index: number,
+    elapsedTime: number,
+    steer: SteeringComponent,
+    depth = 0,
+  ): void {
+    const nodes = city.roadGraph.nodes;
+    let tgt = nodes[route.targetNodeId];
+    const self = this.obstacleOf.get(id);
+    const seed = index + Math.floor(elapsedTime * 2) + route.targetNodeId;
+    if (!tgt) {
+      steer.stop();
+      return;
+    }
+    if (route.currentNodeId === route.targetNodeId) {
+      // Just back from a chase: first to the middle of the nearest junction, then on from there.
+      if (Math.hypot(tgt.x - x, tgt.z - z) < 11 && tgt.neighbors.length > 0) {
+        route.targetNodeId = pickNextNode(tgt.neighbors, -1, seed);
+        route.nextNodeId = -1;
+        tgt = nodes[route.targetNodeId];
+      } else {
+        steer.seek(tgt.x, tgt.z, PATROL_SPEED_MS, 2.6, PATROL_CORNER_ACCEL);
+        return;
+      }
+    }
+    const from = nodes[route.currentNodeId];
+    const sx = tgt.x - from.x;
+    const sz = tgt.z - from.z;
+    const sLen = Math.hypot(sx, sz) || 1;
+    const laneX = tgt.x - (sz / sLen) * route.laneOffset;
+    const laneZ = tgt.z + (sx / sLen) * route.laneOffset;
+    if (Math.hypot(laneX - x, laneZ - z) < 11 && tgt.neighbors.length > 0 && depth < 2) {
+      advanceRoute(route, nodes, seed);
+      this.patrol(id, city, route, x, z, index, elapsedTime, steer, depth + 1);
+      return;
+    }
+    const distToCentre = ((tgt.x - x) * sx + (tgt.z - z) * sz) / sLen;
+    const light = signalLight(tgt, travelAxis(sx, sz), elapsedTime);
+    let speed = signalSpeedLimit(light, distToCentre, PATROL_SPEED_MS);
+    const bridgeLimit = drawbridgeSpeedLimit(city, from, tgt, x, PATROL_SPEED_MS, elapsedTime);
+    if (bridgeLimit !== null) speed = Math.min(speed, bridgeLimit);
+    // Queue behind the cars ahead, as traffic does.
+    if (self) speed = Math.min(speed, followSpeedLimit(self, this.obstacles, PATROL_SPEED_MS));
+    steer.seek(laneX, laneZ, speed, 2.6, PATROL_CORNER_ACCEL);
+    laneAfter(route, nodes, seed, steer);
   }
 
   /**
@@ -415,6 +466,7 @@ export class PolicePursuitSystem extends System {
     p: PoliceBrainComponent,
     x: number,
     z: number,
+    speed: number,
     leadX: number,
     leadZ: number,
     dt: number,
@@ -426,7 +478,16 @@ export class PolicePursuitSystem extends System {
       const midZ = (z + leadZ) / 2;
       const reach = Math.hypot(leadX - x, leadZ - z) / 2 + 4;
       const cols = city.spatialGrid.queryRadius(midX, midZ, reach, this.nearby);
-      const inSight = lineOfSightClear(cols, x, z, leadX, leadZ);
+      // A lane as wide as the car, not a thin line: a line that grazes a building's
+      // corner put the car's own corner into it.
+      const len = Math.hypot(leadX - x, leadZ - z) || 1;
+      const ox = (-(leadZ - z) / len) * CAR_HALF_LANE_M;
+      const oz = ((leadX - x) / len) * CAR_HALF_LANE_M;
+      const inSight =
+        lineOfSightClear(cols, x, z, leadX, leadZ) &&
+        lineOfSightClear(cols, x + ox, z + oz, leadX + ox, leadZ + oz) &&
+        lineOfSightClear(cols, x - ox, z - oz, leadX - ox, leadZ - oz) &&
+        !crossesWater(city, x, z, leadX, leadZ);
       if (!inSight && p.playerInSight) p.replanSec = 0;
       p.playerInSight = inSight;
     }
@@ -443,7 +504,7 @@ export class PolicePursuitSystem extends System {
       p.routeIndex = 0;
     }
     let wp = p.route[p.routeIndex];
-    while (p.routeIndex < p.route.length - 1 && Math.hypot(wp.x - x, wp.z - z) < CHASE_WAYPOINT_RADIUS) {
+    while (p.routeIndex < p.route.length - 1 && Math.hypot(wp.x - x, wp.z - z) < waypointRadius(CHASE_WAYPOINT_RADIUS, speed)) {
       wp = p.route[++p.routeIndex];
     }
     return wp ?? this.leadPoint;
@@ -565,6 +626,90 @@ function pickNextNode(neighbors: readonly number[], cameFrom: number, seed: numb
   return neighbors[0];
 }
 
+/**
+ * The speed that stops a car short of the drawbridge while it is up or about
+ * to go up, when the street from `from` to `to` crosses it; null otherwise.
+ */
+function drawbridgeSpeedLimit(
+  city: CitySim,
+  from: { x: number; z: number },
+  to: { x: number; z: number },
+  x: number,
+  cruise: number,
+  elapsedTime: number,
+): number | null {
+  const bridge = city.drawbridge as CitySim['drawbridge'] | undefined; // absent in bare test cities
+  if (
+    !bridge ||
+    Math.abs(from.z - bridge.z) >= 1 ||
+    Math.abs(to.z - bridge.z) >= 1 ||
+    (from.x - bridge.x) * (to.x - bridge.x) >= 0 ||
+    !drawbridgeGateClosed(elapsedTime)
+  ) {
+    return null;
+  }
+  const dir = Math.sign(to.x - from.x);
+  const hingeX = bridge.x - dir * bridge.halfSpan;
+  return barrierSpeedLimit((hingeX - x) * dir, cruise);
+}
+
+/** Moves a route on to its next junction (the one picked ahead, if any). */
+function advanceRoute(route: RouteFollowerComponent, nodes: CitySim['roadGraph']['nodes'], seed: number): void {
+  const tgt = nodes[route.targetNodeId];
+  const next = route.nextNodeId >= 0 && tgt.neighbors.includes(route.nextNodeId)
+    ? route.nextNodeId
+    : pickNextNode(tgt.neighbors, route.currentNodeId, seed);
+  route.currentNodeId = route.targetNodeId;
+  route.targetNodeId = next;
+  route.nextNodeId = -1;
+}
+
+/**
+ * Tells the driver where the road goes after the junction ahead (the lane
+ * point at the far end of the next street), picking that turn now if it
+ * hasn't been yet, so the car slows down for it in time.
+ */
+function laneAfter(
+  route: RouteFollowerComponent,
+  nodes: CitySim['roadGraph']['nodes'],
+  seed: number,
+  steer: SteeringComponent,
+): void {
+  const tgt = nodes[route.targetNodeId];
+  if (!tgt || tgt.neighbors.length === 0) return;
+  if (route.nextNodeId < 0 || !tgt.neighbors.includes(route.nextNodeId)) {
+    route.nextNodeId = pickNextNode(tgt.neighbors, route.currentNodeId, seed);
+  }
+  const nxt = nodes[route.nextNodeId];
+  if (!nxt) return;
+  const dx = nxt.x - tgt.x;
+  const dz = nxt.z - tgt.z;
+  const len = Math.hypot(dx, dz) || 1;
+  // A point a little way into the next street, in its right-hand lane.
+  const into = Math.min(20, len);
+  steer.then(
+    tgt.x + (dx / len) * into - (dz / len) * route.laneOffset,
+    tgt.z + (dz / len) * into + (dx / len) * route.laneOffset,
+  );
+}
+
+/** True when the straight line between two points runs over open water (the river, away from its bridges). */
+export function crossesWater(city: Partial<Pick<CitySim, 'getSurfaceAt'>>, x0: number, z0: number, x1: number, z1: number): boolean {
+  if (!city.getSurfaceAt) return false; // bare test cities have no surfaces
+  const len = Math.hypot(x1 - x0, z1 - z0);
+  const n = Math.max(1, Math.ceil(len / 3));
+  for (let k = 0; k <= n; k++) {
+    const t = k / n;
+    if (city.getSurfaceAt(x0 + (x1 - x0) * t, z0 + (z1 - z0) * t) === 'water') return true;
+  }
+  return false;
+}
+
+/** A corner counts as reached sooner the faster the car comes at it, so it starts turning in time. */
+function waypointRadius(base: number, speed: number): number {
+  return Math.max(base, speed * 0.75);
+}
+
 function hasImpact(impacts: readonly AgentImpactEvent[], entity: number): boolean {
   for (let i = 0; i < impacts.length; i++) if (impacts[i].entity === entity) return true;
   return false;
@@ -638,9 +783,11 @@ export class RivalRaceSystem extends System {
 
           const target = mission.checkpoints[r.checkpointIndex];
           if (target) {
-            const wp = this.nextWaypoint(r, body.position.x, body.position.z, target, graph);
+            const wp = this.nextWaypoint(r, body.position.x, body.position.z, Math.hypot(body.velocity.x, body.velocity.z), target, graph);
             const diffBoost = this.difficulty === 'professional' ? 1.18 : 0.9;
-            steer.seek(wp.x, wp.z, r.baseSpeed * diffBoost, 3.6);
+            steer.seek(wp.x, wp.z, r.baseSpeed * diffBoost, 3.6, RIVAL_CORNER_ACCEL);
+            const after = r.route[r.routeIndex + 1];
+            if (after) steer.then(after.x, after.z);
           }
         }
       }
@@ -667,6 +814,7 @@ export class RivalRaceSystem extends System {
     r: RivalBrainComponent,
     x: number,
     z: number,
+    speed: number,
     target: { x: number; z: number },
     graph: CityResource['city']['roadGraph'] | undefined,
   ): { x: number; z: number } {
@@ -680,7 +828,7 @@ export class RivalRaceSystem extends System {
       wp = r.route[0];
     }
     // Advance past reached corners; the last point is the checkpoint itself.
-    while (r.routeIndex < r.route.length - 1 && Math.hypot(wp.x - x, wp.z - z) < RIVAL_WAYPOINT_RADIUS) {
+    while (r.routeIndex < r.route.length - 1 && Math.hypot(wp.x - x, wp.z - z) < waypointRadius(RIVAL_WAYPOINT_RADIUS, speed)) {
       wp = r.route[++r.routeIndex];
     }
     return wp ?? target;
