@@ -20,6 +20,7 @@ import { quayWalls, RiverLayout } from './river';
 import { closeBlockedRoadNodes } from './roadRoute';
 import { isSignalized, SignalAxis } from './trafficRules';
 import { hexToRgb } from './vehicles';
+import { addRoadPaths, CityRoadEdge, distanceToEdge, edgesFromNodes } from './roadNetwork';
 
 /*
  * The bake turns a level file into the static data the simulation runs on:
@@ -48,10 +49,17 @@ export interface CityRoadNode {
   x: number;
   z: number;
   neighbors: number[];
+  /**
+   * How the junction is turned, radians (0: its roads run north-south and
+   * east-west). Signals, crosswalks and which way counts as "along" use it.
+   */
+  axisRad?: number;
 }
 
 export interface CityRoadGraph {
   nodes: CityRoadNode[];
+  /** Every stretch of road between junctions; tests that build a bare graph may leave this out. */
+  edges?: CityRoadEdge[];
   /** Painted crosswalks; tests that build a bare graph may leave this out. */
   crosswalks?: Crosswalk[];
 }
@@ -60,6 +68,8 @@ export interface CityMapLayout {
   halfExtent: number;
   avenuesX: number[];
   streetsZ: number[];
+  /** Roads laid from level paths, as [ax, az, bx, bz, width] (the grid's are avenuesX/streetsZ). */
+  pathRoads: Array<[number, number, number, number, number]>;
   blocks: CityBlockRect[];
   /** The elevated rail loop, or null for a level without one. */
   elLoopRect: { minX: number; maxX: number; minZ: number; maxZ: number } | null;
@@ -139,6 +149,8 @@ export interface CityBake {
   avenuesX: number[];
   streetsZ: number[];
   roadGraph: CityRoadGraph;
+  /** The roads laid from level paths: drawn as their own strips, and road surface wherever they run. */
+  pathEdges: CityRoadEdge[];
   signalHeads: SignalHead[];
   /** Paved ground (sidewalks and plazas). */
   pavedRects: GroundRect[];
@@ -256,13 +268,37 @@ function riverCrossings(entities: readonly LevelEntity[]): Array<{ z0: number; z
 
 /** The level's road nodes before any junction is closed (what `bakeLevel` starts from). */
 export function levelRoadNodes(level: Level): CityRoadNode[] {
+  return levelRoadNetwork(level).nodes;
+}
+
+/** The level's road junctions and the roads between them: the grid's, then its paths laid over it. */
+export function levelRoadNetwork(level: Level): { nodes: CityRoadNode[]; edges: CityRoadEdge[] } {
   const river = level.entities.find((e) => e.kind === 'river');
-  const { avenuesX, streetsZ } = level.roads.grid;
-  return buildRoadNodes(
-    avenuesX,
-    streetsZ,
-    river?.kind === 'river' ? { x: river.x, crossings: riverCrossings(level.entities) } : undefined,
-  );
+  const { avenuesX, streetsZ } = levelGrid(level);
+  const nodes =
+    avenuesX.length > 0 && streetsZ.length > 0
+      ? buildRoadNodes(avenuesX, streetsZ, river?.kind === 'river' ? { x: river.x, crossings: riverCrossings(level.entities) } : undefined)
+      : [];
+  const edges = edgesFromNodes(nodes, ROAD_HALF_WIDTH_M);
+  addRoadPaths(nodes, edges, level.roads.paths ?? []);
+  return { nodes, edges };
+}
+
+/** The level's straight grid, empty when it has none (a city of paths only). */
+export function levelGrid(level: { roads: { grid?: { avenuesX: number[]; streetsZ: number[] } } }): { avenuesX: number[]; streetsZ: number[] } {
+  return { avenuesX: [...(level.roads.grid?.avenuesX ?? [])], streetsZ: [...(level.roads.grid?.streetsZ ?? [])] };
+}
+
+/** The north-south roads either side of the river, where a car that went in is put back. */
+function bankRoads(level: Level, riverX: number): { westRoadX: number; eastRoadX: number } {
+  const { avenuesX } = levelGrid(level);
+  const xs = avenuesX.length > 0 ? avenuesX : levelRoadNetwork(level).nodes.map((n) => n.x);
+  const west = xs.filter((x) => x < riverX);
+  const east = xs.filter((x) => x > riverX);
+  return {
+    westRoadX: west.length > 0 ? Math.max(...west) : riverX - 40,
+    eastRoadX: east.length > 0 ? Math.min(...east) : riverX + 40,
+  };
 }
 
 /**
@@ -272,8 +308,7 @@ export function levelRoadNodes(level: Level): CityRoadNode[] {
  */
 export function bakeLevel(level: Level, catalog: ContentCatalog): CityBake {
   const halfExtent = level.bounds.halfExtent;
-  const avenuesX = [...level.roads.grid.avenuesX];
-  const streetsZ = [...level.roads.grid.streetsZ];
+  const { avenuesX, streetsZ } = levelGrid(level);
   const baseColliders: StaticCollider[] = [];
   const circuitColliders: StaticBoxCollider[] = [];
   const blocks: CityBlockRect[] = [];
@@ -301,8 +336,7 @@ export function bakeLevel(level: Level, catalog: ContentCatalog): CityBake {
           width: e.widthM,
           crossings: riverCrossings(level.entities),
           halfLength: halfExtent,
-          westRoadX: Math.max(...avenuesX.filter((ax) => ax < e.x)),
-          eastRoadX: Math.min(...avenuesX.filter((ax) => ax > e.x)),
+          ...bankRoads(level, e.x),
         };
         blocks.push({ x: e.x, z: 0, w: e.widthM, d: halfExtent * 2, h: 0, kind: 'water', color: '#1d4ed8', material: 'water' });
         break;
@@ -441,7 +475,7 @@ export function bakeLevel(level: Level, catalog: ContentCatalog): CityBake {
   const finalRiver = river as RiverLayout | null;
   if (finalRiver) baseColliders.push(...quayWalls(finalRiver));
 
-  const nodes = levelRoadNodes(level);
+  const { nodes, edges } = levelRoadNetwork(level);
   // Junctions under something cars can't drive over (the stunt deck) close: AI routes around them.
   closeBlockedRoadNodes(nodes, baseColliders);
 
@@ -450,9 +484,14 @@ export function bakeLevel(level: Level, catalog: ContentCatalog): CityBake {
   const signalHeads: SignalHead[] = [];
   for (const node of nodes) {
     if (!isSignalized(node)) continue;
+    // Corners in the junction's own frame, turned with it.
+    const c = Math.cos(node.axisRad ?? 0);
+    const sn = Math.sin(node.axisRad ?? 0);
     for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
-      const x = node.x + sx * SIGNAL_CORNER_OFFSET;
-      const z = node.z + sz * SIGNAL_CORNER_OFFSET;
+      const lx = sx * SIGNAL_CORNER_OFFSET;
+      const lz = sz * SIGNAL_CORNER_OFFSET;
+      const x = node.x + lx * c + lz * sn;
+      const z = node.z - lx * sn + lz * c;
       signalHeads.push({ node, axis: sx * sz > 0 ? 'ns' : 'ew', x, z });
       baseColliders.push({
         kind: 'box',
@@ -474,8 +513,10 @@ export function bakeLevel(level: Level, catalog: ContentCatalog): CityBake {
     streetsZ,
     roadGraph: {
       nodes,
+      edges,
       crosswalks,
     },
+    pathEdges: edges.filter((e) => e.path),
     signalHeads,
     pavedRects,
     grassAreas,
@@ -493,6 +534,9 @@ export function bakeLevel(level: Level, catalog: ContentCatalog): CityBake {
       halfExtent,
       avenuesX,
       streetsZ,
+      pathRoads: edges
+        .filter((e) => e.path)
+        .map((e): [number, number, number, number, number] => [nodes[e.a].x, nodes[e.a].z, nodes[e.b].x, nodes[e.b].z, e.halfWidth * 2]),
       blocks,
       elLoopRect: loop ? { minX: loop.minX, maxX: loop.maxX, minZ: loop.minZ, maxZ: loop.maxZ } : null,
     },
@@ -521,6 +565,8 @@ export function surfaceAt(bake: CityBake, x: number, z: number, drawbridgeOpenRa
     }
     return 'water';
   }
+  // A path road runs over whatever ground it crosses.
+  for (const e of bake.pathEdges) if (distanceToEdge(bake.roadGraph.nodes, e, x, z) <= e.halfWidth) return 'asphalt';
   for (const l of bake.lawns) if (inRect(l, x, z)) return 'grass';
   for (const r of bake.pavedRects) if (inRect(r, x, z)) return 'sidewalk';
   return 'asphalt';

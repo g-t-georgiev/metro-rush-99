@@ -74,6 +74,48 @@
           ],
           "additionalProperties": false
         },
+        "paths": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 64,
+                "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+              },
+              "points": {
+                "minItems": 2,
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "items": false,
+                  "minItems": 2,
+                  "maxItems": 2
+                }
+              },
+              "widthM": {
+                "default": 20,
+                "description": "full width of the road, metres",
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            },
+            "required": [
+              "points"
+            ],
+            "additionalProperties": false
+          }
+        },
         "laneWidthM": {
           "type": "number",
           "exclusiveMinimum": 0
@@ -83,9 +125,6 @@
           "exclusiveMinimum": 0
         }
       },
-      "required": [
-        "grid"
-      ],
       "additionalProperties": false
     },
     "entities": {

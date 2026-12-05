@@ -30,9 +30,9 @@ const valid = (doc: LevelDoc) => {
 describe('road tool', () => {
   test('adds a road snapped to 5 m, keeps the list sorted, and the level still bakes', () => {
     const doc = ok(addRoad(midtown(), 'street', 196.4));
-    expect(doc.roads.grid.streetsZ).toEqual([-210, -120, -30, 60, 150, 195, 240]);
+    expect(doc.roads.grid!.streetsZ).toEqual([-210, -120, -30, 60, 150, 195, 240]);
     // The original document is untouched (undo keeps it).
-    expect(midtown().roads.grid.streetsZ).toEqual([-210, -120, -30, 60, 150, 240]);
+    expect(midtown().roads.grid!.streetsZ).toEqual([-210, -120, -30, 60, 150, 240]);
     // Too close to 150 and 240? 195 is 45 from each, so it fits; 205 would not.
     expect(addRoad(midtown(), 'street', 205)).toEqual({ ok: false, error: 'too close to the street at 240 m (keep 40 m apart)' });
     valid(doc);
@@ -43,14 +43,14 @@ describe('road tool', () => {
     let doc: LevelDoc = { ...midtown(), roads: { grid: { avenuesX: [-100, 100], streetsZ: [-100, 100] } } };
     expect(removeRoad(doc, 'avenue', 0)).toEqual({ ok: false, error: 'a level needs at least two avenues' });
     doc = ok(addRoad(doc, 'avenue', 0));
-    expect(ok(removeRoad(doc, 'avenue', 1)).roads.grid.avenuesX).toEqual([-100, 100]);
+    expect(ok(removeRoad(doc, 'avenue', 1)).roads.grid!.avenuesX).toEqual([-100, 100]);
   });
 
   test('moving re-sorts, a no-op move returns the same doc, and picking finds the nearest road', () => {
     const doc = midtown();
     expect(moveRoad(doc, 'avenue', 0, -211)).toEqual({ ok: true, doc });
     const moved = ok(moveRoad(doc, 'avenue', 0, -250));
-    expect(moved.roads.grid.avenuesX[0]).toBe(-250);
+    expect(moved.roads.grid!.avenuesX[0]).toBe(-250);
     expect(moveRoad(doc, 'avenue', 0, -100).ok).toBe(false);
     expect(roadAt(doc, 'avenue', -205, 0)).toBe(0);
     expect(roadAt(doc, 'street', 0, -205)).toBe(0);

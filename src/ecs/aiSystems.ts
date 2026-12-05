@@ -150,7 +150,7 @@ export class TrafficAISystem extends System {
       const sz = segNode.z - nodes[route.currentNodeId].z;
       const sLen = Math.hypot(sx, sz) || 1;
       const distToCentre = ((segNode.x - body.position.x) * sx + (segNode.z - body.position.z) * sz) / sLen;
-      const light = signalLight(segNode, travelAxis(sx, sz), ctx.elapsedTime);
+      const light = signalLight(segNode, travelAxis(sx, sz, segNode.axisRad), ctx.elapsedTime);
       const trafficLimit = followSpeedLimit(this.obstacleOf.get(id)!, this.obstacles, brain.cruiseSpeed);
       let desiredSpeed = Math.min(signalSpeedLimit(light, distToCentre, brain.cruiseSpeed), trafficLimit);
       // Hold short of the drawbridge while it is up or about to go up.
@@ -446,7 +446,7 @@ export class PolicePursuitSystem extends System {
       return;
     }
     const distToCentre = ((tgt.x - x) * sx + (tgt.z - z) * sz) / sLen;
-    const light = signalLight(tgt, travelAxis(sx, sz), elapsedTime);
+    const light = signalLight(tgt, travelAxis(sx, sz, tgt.axisRad), elapsedTime);
     let speed = signalSpeedLimit(light, distToCentre, PATROL_SPEED_MS);
     const bridgeLimit = drawbridgeSpeedLimit(city, from, tgt, x, PATROL_SPEED_MS, elapsedTime);
     if (bridgeLimit !== null) speed = Math.min(speed, bridgeLimit);
