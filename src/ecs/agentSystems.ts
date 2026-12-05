@@ -13,7 +13,7 @@ import {
 } from '../engine/physics';
 import type { CitySim } from '../game/citySim';
 import { riverRespawn } from '../game/river';
-import { AiDriveInputs, AiDriveTarget, avoidObstacle, backOutInputs, coastInputs, driveToward, vehicleHeading } from '../sim/aiDriver';
+import { AiDriveInputs, AiDriveTarget, AiLookAhead, backOutInputs, coastInputs, driveToward, vehicleHeading } from '../sim/aiDriver';
 import {
   ActiveComponent,
   KinematicBodyComponent,
@@ -93,6 +93,7 @@ export class AgentLocomotionSystem extends System {
   private readonly probeDir: Vec3 = vec3.create();
   private readonly inputs: AiDriveInputs = { throttle: 0, brake: 0, steer: 0, handbrake: false };
   private readonly nextPoint = { x: 0, z: 0 };
+  private readonly eyes = new AiLookAhead();
   private readonly target: AiDriveTarget = { x: 0, z: 0, speed: 0, next: null, cornerAccel: 6.5 };
 
   public update(world: ECSWorld, ctx: SystemContext): void {
@@ -192,7 +193,7 @@ export class AgentLocomotionSystem extends System {
         t.next = null;
       }
       driveToward(v, t, inputs);
-      this.lookAhead(v, body, steer, city, inputs);
+      this.eyes.apply(v, city.spatialGrid, steer.targetX, steer.targetZ, inputs);
     }
 
     v.step(inputs, city.spatialGrid, city.propGrid, city.halfExtent, dt, city.getSurfaceAt);
@@ -212,36 +213,6 @@ export class AgentLocomotionSystem extends System {
     kin.syncedX = body.position.x;
     kin.syncedZ = body.position.z;
     kin.syncedHeadingRad = body.headingRad;
-  }
-
-  /**
-   * The driver's eyes: three probes ahead (the middle of the nose and both
-   * corners), longer the faster the car goes. A thin lamp post between the
-   * probes is narrower than the car, so a corner probe is what catches it.
-   */
-  private lookAhead(v: RaycastVehicle, body: AgentPhysicsBody, steer: SteeringComponent, city: CitySim, inputs: AiDriveInputs): void {
-    const speed = Math.max(0, v.forwardSpeedMs);
-    const reach = 5 + speed * 0.9;
-    const fx = -Math.sin(body.headingRad);
-    const fz = -Math.cos(body.headingRad);
-    const toTarget = Math.hypot(steer.targetX - body.position.x, steer.targetZ - body.position.z);
-    this.nearby.length = 0;
-    const cols = city.spatialGrid.queryRadius(body.position.x + fx * reach * 0.5, body.position.z + fz * reach * 0.5, reach * 0.5 + 4, this.nearby);
-    const half = v.config.halfWidth + 0.25;
-    let best: { distance: number; normal: Vec3 } | null = null;
-    for (const side of PROBE_SIDES) {
-      // Right of the nose is (-fz, fx).
-      vec3.set(this.probeOrigin, body.position.x - fz * half * side, body.position.y + 0.1, body.position.z + fx * half * side);
-      vec3.set(this.probeDir, fx, 0, fz);
-      const hit = raycastWorld(this.probeOrigin, this.probeDir, reach, cols);
-      // Nothing, a ramp to drive up, or something past the target (the target is the way round it).
-      if (!hit || Math.abs(hit.normal.y) > 0.5 || hit.distance > toTarget) continue;
-      if (!best || hit.distance < best.distance) best = { distance: hit.distance, normal: vec3.clone(hit.normal) };
-    }
-    if (!best) return;
-    const cross = fx * best.normal.z - fz * best.normal.x;
-    const side = angleDiff(body.headingRad, Math.atan2(-(steer.targetX - body.position.x), -(steer.targetZ - body.position.z)));
-    avoidObstacle(inputs, best.distance, speed, cross, side);
   }
 
   private steerToward(
@@ -396,8 +367,6 @@ export class AgentPlayerCollisionSystem extends System {
 }
 
 const tmpAgentQuat = quat.identity();
-/** Probes across the nose: left corner, middle, right corner. */
-const PROBE_SIDES = [-1, 0, 1] as const;
 
 /** Past this, a jump between steps is a teleport (reset, roadblock call-in): snap, don't glide. */
 const SNAP_DISTANCE_M = 20;

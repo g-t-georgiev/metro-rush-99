@@ -71,7 +71,7 @@ export class RoadWanderer {
     speedMs: number,
     dt: number,
     goal: RoutePoint | null = null,
-  ): { inputs: DriveInputs; stuck: boolean } {
+  ): { inputs: DriveInputs; stuck: boolean; waypoint: RoutePoint; after: RoutePoint | null } {
     if (goal && (!this.goal || Math.hypot(goal.x - this.goal.x, goal.z - this.goal.z) > 1)) {
       this.goal = { x: goal.x, z: goal.z };
       this.route = planRoadRoute(this.graph, x, z, goal.x, goal.z);
@@ -82,7 +82,9 @@ export class RoadWanderer {
     }
     if (this.routeIndex >= this.route.length) this.pickDestination(x, z);
     let wp = this.route[this.routeIndex];
-    while (wp && Math.hypot(wp.x - x, wp.z - z) < WAYPOINT_RADIUS_M) {
+    // Reached sooner the faster the car comes at it, so the turn starts in time.
+    const reachedWithin = Math.max(WAYPOINT_RADIUS_M, Math.abs(speedMs) * 0.75);
+    while (wp && Math.hypot(wp.x - x, wp.z - z) < reachedWithin) {
       wp = this.route[++this.routeIndex];
     }
     if (!wp) {
@@ -107,7 +109,7 @@ export class RoadWanderer {
       const turn = Math.abs(Math.atan2(Math.sin(outA - inA), Math.cos(outA - inA)));
       if (turn > 0.6) maxSpeed = CORNER_SPEED_MS;
     }
-    return { inputs: steerTowards(x, z, forwardX, forwardZ, speedMs, wp, maxSpeed), stuck };
+    return { inputs: steerTowards(x, z, forwardX, forwardZ, speedMs, wp, maxSpeed), stuck, waypoint: wp, after: next ?? null };
   }
 
   private pickDestination(x: number, z: number): void {
