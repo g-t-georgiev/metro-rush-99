@@ -86,6 +86,8 @@ export interface CityMapLayout {
   areas: MapArea[];
   /** Bridges where roads cross water of any shape, as [ax, az, bx, bz, width]. */
   bridgeRoads: Array<[number, number, number, number, number]>;
+  /** Credit for the map data (e.g. OpenStreetMap's), shown under the minimap. */
+  attribution?: string;
   /** The elevated rail loop, or null for a level without one. */
   elLoopRect: { minX: number; maxX: number; minZ: number; maxZ: number } | null;
 }
@@ -628,6 +630,7 @@ export function bakeLevel(level: Level, catalog: ContentCatalog): CityBake {
         const hz = -Math.cos(b.yawRad) * b.lengthM * 0.5;
         return [b.x - hx, b.z - hz, b.x + hx, b.z + hz, b.widthM];
       }),
+      ...(level.attribution ? { attribution: level.attribution } : {}),
       elLoopRect: loop ? { minX: loop.minX, maxX: loop.maxX, minZ: loop.minZ, maxZ: loop.maxZ } : null,
     },
   };

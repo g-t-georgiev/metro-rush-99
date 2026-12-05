@@ -34,6 +34,11 @@
       "minimum": -9007199254740991,
       "maximum": 9007199254740991
     },
+    "attribution": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
     "bounds": {
       "type": "object",
       "properties": {

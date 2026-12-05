@@ -47,6 +47,14 @@ skill:
   after each edit; `orbit.ts` is its camera and picking rays, `gizmo.ts` its
   move (x, z, free) and turn handles, and `pickEntity3D` in `entityPick.ts`
   picks by each outline raised to its height;
+  `osm/` turns OpenStreetMap data (OSM XML or Overpass JSON, `osmData.ts`)
+  into a level (`osmToLevel.ts`: roads with bridge heights, water and
+  coastline, parks, plazas, buildings as our own prefabs, no OSM names),
+  used by the editor's "Import OSM…" dialog (`OsmImportDialog.tsx`, which
+  can also fetch an area from Overpass) and by `bun run osm:import <file>
+  --id <id>`; an imported level carries the ODbL credit in its
+  `attribution` field, shown under the minimap. Keep that credit on any
+  level built from OSM data;
   `planDraw.ts` draws the bake; `devSave.ts` talks to the dev-only save
   endpoint (`scripts/devLevelApi.ts`, a Vite plugin: `PUT
   /api/dev/levels/:id` writes `content/levels/<id>/level.json` with

@@ -72,6 +72,7 @@ import {
 import { PlanView, worldToScreen } from './viewport';
 import { probeDevSave, saveToRepo } from './devSave';
 import { Preview3D, PreviewSelection } from './Preview3D';
+import { OsmImportDialog } from './OsmImportDialog';
 
 const LEVELS = listLevels();
 const PREFABS = GAME_CONTENT.all(ContentFormat.Structure)
@@ -116,6 +117,7 @@ export function EditorApp() {
   const [fill, setFill] = useState<BlockFill>('buildings');
   const [dragRoad, setDragRoad] = useState<{ index: number; pos: number } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [showOsm, setShowOsm] = useState(false);
   const [selected, setSelected] = useState<number | null>(null);
   /** The road at any angle picked with the roads-at-any-angle tool. */
   const [selectedPath, setSelectedPath] = useState<number | null>(null);
@@ -772,6 +774,15 @@ export function EditorApp() {
         <button type="button" className={buttonClass} onClick={() => fileRef.current?.click()}>
           Open JSON…
         </button>
+        <button
+          type="button"
+          className={buttonClass}
+          onClick={() => {
+            if (!dirty || window.confirm('Discard your unsaved changes?')) setShowOsm(true);
+          }}
+        >
+          Import OSM…
+        </button>
         <input
           ref={fileRef}
           type="file"
@@ -1356,6 +1367,21 @@ export function EditorApp() {
           </section>
         </aside>
       </div>
+      {showOsm && (
+        <OsmImportDialog
+          onClose={() => setShowOsm(false)}
+          onImport={(level, report) => {
+            open({ source: `levels/${level.id}/level.json`, data: level });
+            // A new level from map data: nothing on disk matches it yet.
+            setHistory((h) => ({ ...h, savedIndex: -1 }));
+            setShowOsm(false);
+            setNotice(
+              `Imported ${report.roads} roads (${report.raisedRoads} raised), ${report.water} water, ${report.parks} parks, ${report.plazas} plazas, ${report.buildings} buildings` +
+                (report.buildingsSkipped ? ` (${report.buildingsSkipped} skipped)` : ''),
+            );
+          }}
+        />
+      )}
     </div>
   );
 }

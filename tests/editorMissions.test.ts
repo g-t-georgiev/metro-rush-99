@@ -118,7 +118,7 @@ describe('schema forms', () => {
     const pop = populationFields();
     expect(pop.map((f) => f.key)).toEqual(['traffic', 'police', 'rivals', 'pedestrians']);
     expect(pop.find((f) => f.key === 'police')!.fields!.map((f) => f.key)).toEqual(['count', 'prefab']);
-    expect(levelFields().map((f) => f.key)).toEqual(['id', 'name', 'theme', 'seed', 'bounds']);
+    expect(levelFields().map((f) => f.key)).toEqual(['id', 'name', 'theme', 'seed', 'attribution', 'bounds']);
   });
 
   test('a new optional object starts with its required fields', () => {
