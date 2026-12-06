@@ -13,6 +13,7 @@ import {
   WsClientMessage,
   WsServerMessage,
 } from '@metro/shared';
+import { openRoomId } from './sessionParams';
 
 /** `offline` means this build has no realtime backend, so no socket is opened. */
 export type WsConnectionState = 'offline' | 'disconnected' | 'connecting' | 'connected';
@@ -119,6 +120,7 @@ export class RealtimeClient {
     this.enabled = options.enabled ?? true;
     this.rtcEnabled = options.rtc ?? true;
     this.levelId = options.levelId;
+    if (options.levelId) this.roomId = openRoomId(options.levelId);
     this.wsState = this.enabled ? 'disconnected' : 'offline';
   }
 

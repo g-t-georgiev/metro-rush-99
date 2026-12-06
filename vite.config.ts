@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { defineConfig } from 'vite';
 import { devLevelApi } from './scripts/devLevelApi';
+import { pwaServiceWorker, SW_ENTRY_NAME, SW_FILE } from './scripts/pwaServiceWorker';
 
 export default defineConfig(() => {
   return {
@@ -12,6 +13,8 @@ export default defineConfig(() => {
       tailwindcss(),
       // The level editor's "Save to repo" (dev server only).
       devLevelApi(__dirname),
+      // Fills the service worker's precache list and version (roadmap 6.2).
+      pwaServiceWorker(),
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.
@@ -33,10 +36,15 @@ export default defineConfig(() => {
     ],
     build: {
       rollupOptions: {
-        // The game, and the level editor at /editor/.
+        // The game, the level editor at /editor/, and the service worker at sw.js.
         input: {
           main: path.resolve(__dirname, 'index.html'),
           editor: path.resolve(__dirname, 'editor/index.html'),
+          [SW_ENTRY_NAME]: path.resolve(__dirname, 'src/pwa/sw.ts'),
+        },
+        output: {
+          // The worker keeps one name so the browser can find each new version.
+          entryFileNames: (chunk) => (chunk.name === SW_ENTRY_NAME ? SW_FILE : 'assets/[name]-[hash].js'),
         },
       },
     },
