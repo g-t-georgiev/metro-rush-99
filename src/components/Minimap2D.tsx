@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
-import { CityMapLayout } from '../game/cityBake';
-import { MissionHudState } from '../game/missions';
+import { CityMapLayout } from '@metro/sim/game/cityBake';
+import { MissionHudState } from '@metro/sim/game/missions';
 import { MinimapAgentMarker, MinimapPeerPose } from '../game/telemetry';
 import {
   angleDelta,

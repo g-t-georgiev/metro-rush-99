@@ -46,6 +46,7 @@ export default defineConfig(() => {
         '@metro/shared': path.resolve(__dirname, 'packages/shared/src/index.ts'),
         '@metro/content': path.resolve(__dirname, 'packages/content/src/index.ts'),
         '@metro/storage': path.resolve(__dirname, 'packages/storage/src/index.ts'),
+        '@metro/sim': path.resolve(__dirname, 'packages/sim/src'),
       },
     },
     server: {

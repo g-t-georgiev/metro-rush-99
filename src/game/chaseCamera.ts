@@ -1,6 +1,6 @@
-import { clamp, damp, lerp, quat, vec3, Vec3 } from '../engine/math';
-import { RaycastVehicle } from '../engine/physics';
-import { Camera } from '../engine/scene';
+import { clamp, damp, lerp, quat, vec3, Vec3 } from '@metro/sim/engine/math';
+import { RaycastVehicle } from '@metro/sim/engine/physics';
+import { Camera } from '@metro/sim/engine/scene';
 
 export type CameraMode = 'chase' | 'far' | 'hood' | 'cockpit';
 

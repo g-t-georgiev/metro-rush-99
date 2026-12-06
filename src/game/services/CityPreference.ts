@@ -1,6 +1,6 @@
 import { ContentCatalog, ContentFormat } from '@metro/content';
-import { GAME_CONTENT } from '../content/catalog';
-import { DEFAULT_LEVEL_ID } from '../content/levels';
+import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
+import { DEFAULT_LEVEL_ID } from '@metro/sim/game/content/levels';
 import type { KeyValueStore } from './ProgressionService';
 
 export const CITY_STORAGE_KEY = 'metro_rush_99_city_v1';

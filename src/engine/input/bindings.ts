@@ -1,4 +1,4 @@
-import { DEFAULT_KEY_BINDINGS, GameAction, KeyBindingMap } from './types';
+import { DEFAULT_KEY_BINDINGS, GameAction, KeyBindingMap } from '@metro/sim/engine/input/types';
 
 /** Each action holds at most a primary and a secondary key. */
 export const MAX_KEYS_PER_ACTION = 2;

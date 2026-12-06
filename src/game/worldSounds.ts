@@ -1,9 +1,9 @@
 import { ECSWorld } from '@metro/shared';
-import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent } from '../ecs/components';
+import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent } from '@metro/sim/ecs/components';
 import { EngineSoundComponent, RemoteVehicleComponent } from '../ecs/presentationComponents';
 import { SoundCue, SoundEmitter } from '../engine/audio';
-import { clamp } from '../engine/math';
-import { findVehicleSpec } from './vehicles';
+import { clamp } from '@metro/sim/engine/math';
+import { findVehicleSpec } from '@metro/sim/game/vehicles';
 
 /** AI and remote engines are heard within this many metres... */
 export const ENGINE_HEARING_M = 48;

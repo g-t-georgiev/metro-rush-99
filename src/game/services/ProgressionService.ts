@@ -1,5 +1,5 @@
-import { CITY_MISSIONS, MissionKind } from '../missions';
-import { DEFAULT_VEHICLE_ID, getVehicleArchetype, isKnownVehicleId, VehicleArchetypeId } from '../vehicles';
+import { CITY_MISSIONS, MissionKind } from '@metro/sim/game/missions';
+import { DEFAULT_VEHICLE_ID, getVehicleArchetype, isKnownVehicleId, VehicleArchetypeId } from '@metro/sim/game/vehicles';
 
 export const PROGRESS_STORAGE_KEY = 'metro_rush_99_progression_v1';
 const DEFAULT_VEHICLE: VehicleArchetypeId = DEFAULT_VEHICLE_ID;

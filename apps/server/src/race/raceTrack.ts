@@ -1,6 +1,6 @@
 import { ContentFormat } from '@metro/content';
-import { GAME_CONTENT } from '../../../../src/game/content/catalog';
-import { MissionKind, missionsFromLevel } from '../../../../src/game/missions';
+import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
+import { MissionKind, missionsFromLevel } from '@metro/sim/game/missions';
 
 /** What the server needs of a mission to referee a race on it. */
 export interface RaceTrack {

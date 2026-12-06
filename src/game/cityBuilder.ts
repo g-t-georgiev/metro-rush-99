@@ -1,5 +1,5 @@
 import { Material } from '@metro/content';
-import { mat4, Mat4, quat, vec3, Vec3 } from '../engine/math';
+import { mat4, Mat4, quat, vec3, Vec3 } from '@metro/sim/engine/math';
 import {
   createBoxMesh,
   createCylinderMesh,
@@ -14,14 +14,14 @@ import {
 } from '../engine/mesh';
 import { GPUMesh, InstancedMeshBatch, RenderItem, WebGL2Renderer } from '../engine/renderer';
 import { ProceduralTextureSet } from '../engine/textures';
-import { CityMapLayout, RGBA, StaticPiece } from './cityBake';
-import { CitySim, trainLoopPoint } from './citySim';
-import { CROSSWALK_WIDTH_M } from './crosswalks';
-import { quayWalls } from './river';
-import { AreaPolygon, triangulate } from './areas';
-import { SignalLight, signalLight } from './trafficRules';
-import { DECK_THICKNESS_M, PILLAR_HALF_M } from './roadDecks';
-import { SIDEWALK_M } from './cityBake';
+import { CityMapLayout, RGBA, StaticPiece } from '@metro/sim/game/cityBake';
+import { CitySim, trainLoopPoint } from '@metro/sim/game/citySim';
+import { CROSSWALK_WIDTH_M } from '@metro/sim/game/crosswalks';
+import { quayWalls } from '@metro/sim/game/river';
+import { AreaPolygon, triangulate } from '@metro/sim/game/areas';
+import { SignalLight, signalLight } from '@metro/sim/game/trafficRules';
+import { DECK_THICKNESS_M, PILLAR_HALF_M } from '@metro/sim/game/roadDecks';
+import { SIDEWALK_M } from '@metro/sim/game/cityBake';
 import { LAMP_ARM_M, LAMP_HEIGHT_M, placeStreetLamps, StreetLamp } from './streetLights';
 
 /** Crash barriers along raised roads. */
@@ -44,10 +44,10 @@ export type {
   CityRoadGraph,
   CityRoadNode,
   GroundRect,
-} from './cityBake';
-export { buildRoadNodes, ROAD_HALF_WIDTH_M, splitAroundRoads } from './cityBake';
-export type { CitySim } from './citySim';
-export { createCitySim } from './citySim';
+} from '@metro/sim/game/cityBake';
+export { buildRoadNodes, ROAD_HALF_WIDTH_M, splitAroundRoads } from '@metro/sim/game/cityBake';
+export type { CitySim } from '@metro/sim/game/citySim';
+export { createCitySim } from '@metro/sim/game/citySim';
 
 /*
  * The visual half of a city: meshes, instanced batches and the per-frame

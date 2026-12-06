@@ -1,10 +1,10 @@
 import { ContentFormat, formatContentJson } from '@metro/content';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ROAD_HALF_WIDTH_M } from '../game/cityBake';
-import { GAME_CONTENT } from '../game/content/catalog';
-import { DEFAULT_LEVEL_ID, listLevels } from '../game/content/levels';
+import { ROAD_HALF_WIDTH_M } from '@metro/sim/game/cityBake';
+import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
+import { DEFAULT_LEVEL_ID, listLevels } from '@metro/sim/game/content/levels';
 import { writePlaytest } from '../game/content/playtest';
-import { DEFAULT_THEME_ID, listThemes, themeMapColors } from '../game/content/themes';
+import { DEFAULT_THEME_ID, listThemes, themeMapColors } from '@metro/sim/game/content/themes';
 import { ALL_LAYERS, PlanLayers, PlanScene } from './planDraw';
 import { PlanCanvas, PlanTool } from './PlanCanvas';
 import { entityOutlines, EntityShape, pickEntity } from './entityPick';

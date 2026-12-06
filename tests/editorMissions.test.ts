@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { GAME_CONTENT } from '../src/game/content/catalog';
+import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import {
   addCheckpoint,
   addMission,

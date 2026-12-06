@@ -1,6 +1,6 @@
 import { useGameWorld } from '../../hooks';
 import { isRaceMission } from '@metro/shared';
-import { CITY_MISSIONS, DifficultyTier } from '../../game/missions';
+import { CITY_MISSIONS, DifficultyTier } from '@metro/sim/game/missions';
 import { LeaderboardPanel } from './LeaderboardPanel';
 import { useTelemetry } from '../useTelemetry';
 

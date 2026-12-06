@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { quat, vec3 } from '../src/engine/math';
+import { quat, vec3 } from '@metro/sim/engine/math';
 import { BASE_INTERP_DELAY_S, MAX_EXTRAPOLATE_S, PlaybackClock, SnapshotBuffer } from '../src/engine/snapshotBuffer';
 
 /** A car driving along +x at 20 m/s, as states at time t. */

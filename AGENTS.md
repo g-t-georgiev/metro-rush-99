@@ -110,13 +110,20 @@ skill:
   `Simulation` with renderer, camera, particles, audio, input and network),
   `GameHost.ts` (owns the world and its loop outside React) and the typed game
   event bus (`events/`).
-- `src/sim/` — `Simulation.ts`, the game with no presentation: city, player
-  car, AI and mission, stepped from player inputs. It runs in Bun as is (see
-  `tests/simulation.test.ts`; the game server builds on it); that test fails if any
-  renderer, mesh, input-device, particle, audio or network module becomes
-  reachable from the sim's entry points, type-only imports included. Keep
-  GPU, DOM and presentation code (even its types) out of everything it
-  imports; a theme's look is `content/themeLooks.ts`, its data `themes.ts`.
+- `packages/sim` (`@metro/sim`) — the game with no presentation:
+  `sim/Simulation.ts` (city, player car, AI and mission, stepped from player
+  inputs), the city bake and sim, road graph, missions, vehicles, content
+  loading, the sim's ECS components and systems, and the pure engine parts
+  (math, physics, propGrid, scene, input types). Its `src/` keeps the same
+  `sim/`, `game/`, `ecs/`, `engine/` folders as the client's `src/`, and the
+  client, server, scripts and tests import it as `@metro/sim/<folder>/<file>`
+  (no relative paths into it). It runs in Bun as is; `tests/simulation.test.ts`
+  fails if it imports anything outside itself, `@metro/shared`,
+  `@metro/content` and the content JSON, type-only imports included. Keep
+  GPU, DOM and presentation code (even its types) in `src/`: render
+  components are `src/ecs/presentationComponents.ts`, a theme's look
+  `src/game/content/themeLooks.ts`, AI meshes `src/game/agentVisuals.ts`.
+- `src/sim/` — client-side recording of runs (`runRecorder.ts`).
 - `src/hooks/` — the only bridge from React to the game: `useGameCanvas`,
   `useGameEvent`, `useGameSelector`, `useGameWorld`, `usePauseWhile`, etc.
   They subscribe to `GameHost.events`; nothing in the game loop calls React.
@@ -136,18 +143,18 @@ skill:
 - `content/` — Game data as JSON (catalog, themes, sounds, levels) plus the
   generated `schema/` folder. Run `bun run content:build` after adding a file
   or changing a schema (it also regenerates
-  `src/game/content/contentFiles.generated.ts`, the bundled index that
-  `GAME_CONTENT` in `src/game/content/catalog.ts` loads); tests validate every
+  `packages/sim/src/game/content/contentFiles.generated.ts`, the bundled index that
+  `GAME_CONTENT` in `packages/sim/src/game/content/catalog.ts` loads); tests validate every
   file and fail on stale generated files. Vehicles live in
-  `content/catalog/vehicles/*.json`; `src/game/vehicles.ts` flattens them into
+  `content/catalog/vehicles/*.json`; `packages/sim/src/game/vehicles.ts` flattens them into
   `VEHICLE_CATALOG` (all) and `VEHICLE_ROSTER` (the `player` role, for the
   garage), and `visual.bodyStyle` picks the mesh builder. Traffic, police,
   rival and pedestrian spawns come from `population` in
-  `content/levels/midtown/level.json`; `src/game/content/population.ts`
+  `content/levels/midtown/level.json`; `packages/sim/src/game/content/population.ts`
   resolves it with the level's seeded RNG (`createRng` in `@metro/content`).
   The city layout is that level's `entities`, placing structure prefabs from
   `content/catalog/structures/`; its `missions` name `marker` entities for
-  their start and checkpoints. `src/game/content/levels.ts` loads the level.
+  their start and checkpoints. `packages/sim/src/game/content/levels.ts` loads the level.
   Midtown is real downtown Los Angeles imported from OpenStreetMap (streets,
   freeway ramps, parks and building footprints; keep its `attribution`),
   with the missions, circuit barriers, props and walker paths laid on by
@@ -158,7 +165,7 @@ skill:
   paths get a sidewalk `SIDEWALK_M` wide either side (`bake.sidewalkEdges`:
   surface, 3D and the editor plan); freeways do not.
   Themes (`content/themes/*.json`) recolour materials through the texture
-  generators in `src/engine/textures.ts` (`src/game/content/themes.ts` maps
+  generators in `src/engine/textures.ts` (`packages/sim/src/game/content/themes.ts` maps
   them); `GameHost.selectCity` rebuilds the world for a chosen level and
   theme, and `services/CityPreference.ts` remembers it.
   `src/game/content/kindRegistry.ts` maps each entity kind to its components
@@ -215,7 +222,7 @@ skill:
   catch up a backlog, only places cars on mission spawns or grid slots, and
   sends `sim:state` (full car state, ack, world time) 20 times a second; the
   race referee then reads the server's positions and ignores `ws:state`.
-  On the client `src/sim/predictedCar.ts` drives each step at once, keeps it
+  On the client `packages/sim/src/sim/predictedCar.ts` drives each step at once, keeps it
   with its inputs, and when the server's state for an acknowledged step is
   off by more than 2 cm snaps to it and replays the later steps with
   `PlayerCar.step` (`RaycastVehicle.saveDynamics`/`loadDynamics` hold
@@ -244,7 +251,7 @@ skill:
   second (`RunRecordingDTO` in `packages/shared/src/ghost.ts`).
   `POST /api/time-trials` (`apps/server/src/leaderboard/timeTrialRoutes.ts`,
   mounted before the 256 kb JSON parser) re-drives it with
-  `src/sim/ghostReplay.ts`: every second must end within
+  `packages/sim/src/sim/ghostReplay.ts`: every second must end within
   `KEYFRAME_TOLERANCE` of its keyframe (then the car is put on it, so float
   drift between browser and server never piles up), the mission must be won
   on the last step, and the time is the server's own mission clock. A

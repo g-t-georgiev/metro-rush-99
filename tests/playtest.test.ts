@@ -5,10 +5,10 @@ import path from 'node:path';
 import { buildCatalog, ContentFormat, formatContentJson } from '@metro/content';
 import { listLevelIds, saveLevel } from '../scripts/devLevelApi';
 import { probeDevSave, saveToRepo } from '../src/editor/devSave';
-import { CONTENT_FILES } from '../src/game/content/contentFiles.generated';
+import { CONTENT_FILES } from '@metro/sim/game/content/contentFiles.generated';
 import { applyPlaytest, isPlaytestUrl, PLAYTEST_STORAGE_KEY, readPlaytest, writePlaytest } from '../src/game/content/playtest';
 import type { GameHost } from '../src/game/GameHost';
-import { MissionManager, missionsFromLevel } from '../src/game/missions';
+import { MissionManager, missionsFromLevel } from '@metro/sim/game/missions';
 import { PlaytestSession } from '../src/game/playtestSession';
 import { CityPreference, CitySelection } from '../src/game/services/CityPreference';
 import { MIDTOWN_LEVEL } from './midtown';
@@ -41,7 +41,7 @@ describe('dev level save', () => {
   const tempRepo = () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'metro-save-'));
     fs.mkdirSync(path.join(root, 'content/levels/midtown'), { recursive: true });
-    fs.mkdirSync(path.join(root, 'src/game/content'), { recursive: true });
+    fs.mkdirSync(path.join(root, 'packages/sim/src/game/content'), { recursive: true });
     fs.copyFileSync(path.join(ROOT, 'content/levels/midtown/level.json'), path.join(root, 'content/levels/midtown/level.json'));
     return root;
   };
@@ -63,8 +63,8 @@ describe('dev level save', () => {
     const r = saveLevel(root, 'uptown', doc);
     expect(r.status).toBe(201);
     expect(r.body).toEqual({ ok: true, file: 'content/levels/uptown/level.json', created: true });
-    const index = fs.readFileSync(path.join(root, 'src/game/content/contentFiles.generated.ts'), 'utf8');
-    expect(index).toContain("'../../../content/levels/uptown/level.json'");
+    const index = fs.readFileSync(path.join(root, 'packages/sim/src/game/content/contentFiles.generated.ts'), 'utf8');
+    expect(index).toContain("'../../../../../content/levels/uptown/level.json'");
     expect(listLevelIds(root)).toEqual(['midtown', 'uptown']);
   });
 

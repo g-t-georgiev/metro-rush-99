@@ -1,8 +1,8 @@
-import { isSphereInFrustum, mat4, Mat4, Vec3 } from './math';
+import { isSphereInFrustum, mat4, Mat4, Vec3 } from '@metro/sim/engine/math';
 import { MeshData } from './mesh';
 import { WeatherMode } from './particles';
 import { GpuResourceTracker } from './gpuResources';
-import { Camera } from './scene';
+import { Camera } from '@metro/sim/engine/scene';
 import { createShadowFrustum, fitShadowFrustum, ShadowMap, shadowFocus } from './shadowMap';
 import { applyThemeAtmosphere, Environment, environmentFor, ThemeAtmosphere, TimeOfDay } from './environment';
 import { buildSceneVertexShader, getSceneUniforms, SCENE_FRAGMENT_SHADER, SceneUniforms } from './sceneShader';

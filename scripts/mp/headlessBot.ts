@@ -1,11 +1,11 @@
 import { ContentFormat, createRng } from '@metro/content';
 import { raceGridPose, RaceStateDTO, SimStateDecoder, WsClientMessage, WsServerMessage } from '@metro/shared';
-import { quat, vec3 } from '../../src/engine/math';
-import { GAME_CONTENT } from '../../src/game/content/catalog';
-import { PredictedCar } from '../../src/sim/predictedCar';
-import { Simulation } from '../../src/sim/Simulation';
-import { crossesWater } from '../../src/ecs/aiSystems';
-import { AiDriveInputs, AiDriveTarget, AiLookAhead, backOutInputs, driveToward } from '../../src/sim/aiDriver';
+import { quat, vec3 } from '@metro/sim/engine/math';
+import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
+import { PredictedCar } from '@metro/sim/sim/predictedCar';
+import { Simulation } from '@metro/sim/sim/Simulation';
+import { crossesWater } from '@metro/sim/ecs/aiSystems';
+import { AiDriveInputs, AiDriveTarget, AiLookAhead, backOutInputs, driveToward } from '@metro/sim/sim/aiDriver';
 import { RoadWanderer } from './autopilot';
 
 const DT = 1 / 60;

@@ -1,13 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 import { ContentFormat, LevelEntity } from '@metro/content';
 import { levelWarnings } from '../src/editor/levelWarnings';
-import { boxLocalPoint, StaticCollider } from '../src/engine/physics';
-import { bakeLevel } from '../src/game/cityBake';
-import { createCitySim } from '../src/game/citySim';
-import { GAME_CONTENT } from '../src/game/content/catalog';
-import { DEFAULT_LEVEL_ID, getLevel, listLevels } from '../src/game/content/levels';
-import { missionsFromLevel } from '../src/game/missions';
-import { planRoadRoute } from '../src/game/roadRoute';
+import { boxLocalPoint, StaticCollider } from '@metro/sim/engine/physics';
+import { bakeLevel } from '@metro/sim/game/cityBake';
+import { createCitySim } from '@metro/sim/game/citySim';
+import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
+import { DEFAULT_LEVEL_ID, getLevel, listLevels } from '@metro/sim/game/content/levels';
+import { missionsFromLevel } from '@metro/sim/game/missions';
+import { planRoadRoute } from '@metro/sim/game/roadRoute';
 import { distanceToSegment } from '../src/editor/osm/geometry';
 import { MIDTOWN_LEVEL } from './midtown';
 

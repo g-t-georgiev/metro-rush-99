@@ -1,29 +1,29 @@
 import { describe, expect, test } from 'bun:test';
 import { ECSWorld } from '@metro/shared';
-import { AgentLocomotionSystem, AgentTrafficCollisionSystem } from '../src/ecs/agentSystems';
+import { AgentLocomotionSystem, AgentTrafficCollisionSystem } from '@metro/sim/ecs/agentSystems';
 import { AgentVisualSyncSystem } from '../src/ecs/agentVisualSystems';
-import { PedestrianAISystem } from '../src/ecs/aiSystems';
+import { PedestrianAISystem } from '@metro/sim/ecs/aiSystems';
 import {
   ActiveComponent,
   KinematicBodyComponent,
   PedestrianBrainComponent,
   PlayerVehicleComponent,
   SteeringComponent,
-} from '../src/ecs/components';
+} from '@metro/sim/ecs/components';
 import { RenderableComponent } from '../src/ecs/presentationComponents';
-import { AgentCrashEvent, AgentPropSmashEvent } from '../src/ecs/events';
-import { CityResource } from '../src/ecs/resources';
-import { mat4, vec3 } from '../src/engine/math';
+import { AgentCrashEvent, AgentPropSmashEvent } from '@metro/sim/ecs/events';
+import { CityResource } from '@metro/sim/ecs/resources';
+import { mat4, vec3 } from '@metro/sim/engine/math';
 import {
   AgentPhysicsBody,
   DynamicPropBody,
   RaycastVehicle,
   resolveAgentAgentCollision,
   resolveAgentPropCollision,
-} from '../src/engine/physics';
-import { PropGrid } from '../src/engine/propGrid';
+} from '@metro/sim/engine/physics';
+import { PropGrid } from '@metro/sim/engine/propGrid';
 import type { RenderItem } from '../src/engine/renderer';
-import { Camera } from '../src/engine/scene';
+import { Camera } from '@metro/sim/engine/scene';
 import type { CityRoadNode, CityWorld } from '../src/game/cityBuilder';
 import { midtownRoadNodes } from './midtown';
 import {
@@ -35,9 +35,9 @@ import {
   junctionLegs,
   mayStartCrossing,
   redSecondsLeft,
-} from '../src/game/crosswalks';
-import { isSignalized, SIGNAL_CYCLE_SEC, signalLight, STOP_LINE_M } from '../src/game/trafficRules';
-import { getVehicleArchetype } from '../src/game/vehicles';
+} from '@metro/sim/game/crosswalks';
+import { isSignalized, SIGNAL_CYCLE_SEC, signalLight, STOP_LINE_M } from '@metro/sim/game/trafficRules';
+import { getVehicleArchetype } from '@metro/sim/game/vehicles';
 
 const DT = 1 / 60;
 

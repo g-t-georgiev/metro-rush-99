@@ -1,4 +1,4 @@
-import { Vec3 } from './math';
+import { Vec3 } from '@metro/sim/engine/math';
 
 export interface MeshData {
   positions: Float32Array;

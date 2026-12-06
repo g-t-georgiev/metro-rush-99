@@ -1,6 +1,6 @@
 import { ContentFormat, Level } from '@metro/content';
-import { bakeLevel, CityRoadNode, levelRoadNodes } from '../src/game/cityBake';
-import { GAME_CONTENT } from '../src/game/content/catalog';
+import { bakeLevel, CityRoadNode, levelRoadNodes } from '@metro/sim/game/cityBake';
+import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 
 /** The original hand-made Midtown (kept hidden as `midtown-classic`), for tests that need a fixed city layout. */
 export const MIDTOWN_LEVEL: Level = GAME_CONTENT.get(ContentFormat.Level, 'midtown-classic')!;

@@ -2,8 +2,8 @@ import { ContentCatalog, Material, Theme } from '@metro/content';
 import type { ThemeAtmosphere } from '../../engine/environment';
 import { ColorGrade, NEUTRAL_GRADE } from '../../engine/postProcess';
 import type { TextureLook, ThemedTextureLooks, ThemedTextureSlot } from '../../engine/textures';
-import { GAME_CONTENT } from './catalog';
-import { DEFAULT_GENERATOR, hexToRgb, MATERIAL_LIST, materialLooks } from './themes';
+import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
+import { DEFAULT_GENERATOR, hexToRgb, MATERIAL_LIST, materialLooks } from '@metro/sim/game/content/themes';
 
 /*
  * How a theme looks on screen: its texture painters, sky, fog and colour

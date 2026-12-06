@@ -1,16 +1,16 @@
 import { describe, expect, test } from 'bun:test';
 import { ContentFormat, parseContent, Theme } from '@metro/content';
-import { GAME_CONTENT } from '../src/game/content/catalog';
-import { resolvePopulation } from '../src/game/content/population';
+import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
+import { resolvePopulation } from '@metro/sim/game/content/population';
 import {
   getTheme,
   listThemes,
   materialLooks,
   resolveColorRef,
   themeMapColors,
-} from '../src/game/content/themes';
+} from '@metro/sim/game/content/themes';
 import { themeTextureLooks } from '../src/game/content/themeLooks';
-import { bakeLevel } from '../src/game/cityBake';
+import { bakeLevel } from '@metro/sim/game/cityBake';
 import { CITY_STORAGE_KEY, CityPreference, defaultCity, validCity } from '../src/game/services/CityPreference';
 import { MIDTOWN_LEVEL } from './midtown';
 

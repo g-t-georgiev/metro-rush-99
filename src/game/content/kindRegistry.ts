@@ -6,7 +6,7 @@ import {
   PedestrianBrainComponent,
   SteeringComponent,
   TrafficBrainComponent,
-} from '../../ecs/components';
+} from '@metro/sim/ecs/components';
 import { RenderableComponent, ShadowCasterComponent } from '../../ecs/presentationComponents';
 
 /** Any component class, used only as a key here (never constructed by the registry). */

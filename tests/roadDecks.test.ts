@@ -1,15 +1,15 @@
 import { describe, expect, test } from 'bun:test';
 import type { Level } from '@metro/content';
-import { ActiveComponent, KinematicBodyComponent, RouteFollowerComponent, TrafficBrainComponent } from '../src/ecs/components';
-import { restRideHeight, RaycastVehicle, SpatialHashGrid, vehicleConfigFromSpec } from '../src/engine/physics';
-import { PropGrid } from '../src/engine/propGrid';
-import { bakeLevel, CityRoadNode, groundHeightAt, surfaceAt } from '../src/game/cityBake';
-import { GAME_CONTENT } from '../src/game/content/catalog';
-import { bakeRoadDecks } from '../src/game/roadDecks';
-import { addRoadPaths, CityRoadEdge, expandPath, nodeY } from '../src/game/roadNetwork';
-import { isSignalized } from '../src/game/trafficRules';
-import { getVehicleArchetype } from '../src/game/vehicles';
-import { Simulation } from '../src/sim/Simulation';
+import { ActiveComponent, KinematicBodyComponent, RouteFollowerComponent, TrafficBrainComponent } from '@metro/sim/ecs/components';
+import { restRideHeight, RaycastVehicle, SpatialHashGrid, vehicleConfigFromSpec } from '@metro/sim/engine/physics';
+import { PropGrid } from '@metro/sim/engine/propGrid';
+import { bakeLevel, CityRoadNode, groundHeightAt, surfaceAt } from '@metro/sim/game/cityBake';
+import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
+import { bakeRoadDecks } from '@metro/sim/game/roadDecks';
+import { addRoadPaths, CityRoadEdge, expandPath, nodeY } from '@metro/sim/game/roadNetwork';
+import { isSignalized } from '@metro/sim/game/trafficRules';
+import { getVehicleArchetype } from '@metro/sim/game/vehicles';
+import { Simulation } from '@metro/sim/sim/Simulation';
 import { MIDTOWN_LEVEL } from './midtown';
 
 /*

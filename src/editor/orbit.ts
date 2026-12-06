@@ -1,4 +1,4 @@
-import type { Mat4 } from '../engine/math';
+import type { Mat4 } from '@metro/sim/engine/math';
 
 /**
  * The 3D preview's camera: it orbits a point on the ground. `yaw` 0 looks

@@ -8,17 +8,17 @@ import {
   RivalBrainComponent,
   RouteFollowerComponent,
   TrafficBrainComponent,
-} from '../src/ecs/components';
+} from '@metro/sim/ecs/components';
 import { RenderableComponent, ShadowCasterComponent } from '../src/ecs/presentationComponents';
 import type { GPUMesh } from '../src/engine/renderer';
 import type { CityRoadGraph } from '../src/game/cityBuilder';
 import { midtownRoadNodes } from './midtown';
-import { GAME_CONTENT } from '../src/game/content/catalog';
-import { loadDefaultPopulation, populationShirts, populationVehicles } from '../src/game/content/population';
+import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
+import { loadDefaultPopulation, populationShirts, populationVehicles } from '@metro/sim/game/content/population';
 import { createAgentDresser } from '../src/game/agentVisuals';
-import { EntityFactory } from '../src/game/prefabs';
-import { isSignalized } from '../src/game/trafficRules';
-import type { VehicleArchetypeId } from '../src/game/vehicles';
+import { EntityFactory } from '@metro/sim/game/prefabs';
+import { isSignalized } from '@metro/sim/game/trafficRules';
+import type { VehicleArchetypeId } from '@metro/sim/game/vehicles';
 
 const fakeMesh = (): GPUMesh => ({}) as GPUMesh;
 

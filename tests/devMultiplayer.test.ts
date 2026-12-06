@@ -5,7 +5,7 @@ import { createRng } from '@metro/content';
 import type { WsServerMessage } from '@metro/shared';
 import { LinkConditioner, NET_PROFILES } from '../apps/server/src/linkConditioner';
 import { RealtimeHub } from '../apps/server/src/RealtimeHub';
-import { boxLocalPoint } from '../src/engine/physics';
+import { boxLocalPoint } from '@metro/sim/engine/physics';
 import { clientUrl, parseDevMpArgs } from '../scripts/mp/args';
 import { steerTowards } from '../scripts/mp/autopilot';
 import { HeadlessBot } from '../scripts/mp/headlessBot';

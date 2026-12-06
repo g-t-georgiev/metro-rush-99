@@ -1,6 +1,6 @@
-import type { DriveInputs } from '../../src/engine/input/types';
-import type { CityRoadGraph } from '../../src/game/cityBake';
-import { planRoadRoute, RoutePoint } from '../../src/game/roadRoute';
+import type { DriveInputs } from '@metro/sim/engine/input/types';
+import type { CityRoadGraph } from '@metro/sim/game/cityBake';
+import { planRoadRoute, RoutePoint } from '@metro/sim/game/roadRoute';
 
 /** Within this many metres a corner counts as reached. */
 const WAYPOINT_RADIUS_M = 11;

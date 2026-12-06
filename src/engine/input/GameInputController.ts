@@ -1,4 +1,4 @@
-import { clamp } from '../math';
+import { clamp } from '@metro/sim/engine/math';
 import { GamepadInputAdapter } from './GamepadInputAdapter';
 import { rebindKey, sanitizeBindings } from './bindings';
 import { KeyboardInputAdapter } from './KeyboardInputAdapter';
@@ -10,7 +10,7 @@ import {
   IGameInputAdapter,
   InputFrameBuffer,
   KeyBindingMap,
-} from './types';
+} from '@metro/sim/engine/input/types';
 
 const STORAGE_KEY = 'metro_rush_99_key_bindings_v1';
 
@@ -159,7 +159,7 @@ export class GameInputController {
   }
 }
 
-export * from './types';
+export * from '@metro/sim/engine/input/types';
 export * from './KeyboardInputAdapter';
 export * from './GamepadInputAdapter';
 export * from './TouchInputAdapter';

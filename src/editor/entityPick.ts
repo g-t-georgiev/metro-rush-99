@@ -1,5 +1,5 @@
 import { ContentCatalog, ContentFormat } from '@metro/content';
-import { channelPolygons, insidePolygon, Polygon } from '../game/areas';
+import { channelPolygons, insidePolygon, Polygon } from '@metro/sim/game/areas';
 import type { LevelDoc } from './levelEdits';
 
 /** An entity's outline on the ground plan, in world metres. */

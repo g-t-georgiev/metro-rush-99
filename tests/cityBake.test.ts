@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { buildCatalog, Level, parseContent } from '@metro/content';
-import { bakeLevel, surfaceAt } from '../src/game/cityBake';
-import { GAME_CONTENT } from '../src/game/content/catalog';
-import { CONTENT_FILES } from '../src/game/content/contentFiles.generated';
+import { bakeLevel, surfaceAt } from '@metro/sim/game/cityBake';
+import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
+import { CONTENT_FILES } from '@metro/sim/game/content/contentFiles.generated';
 import { bakeMidtown, MIDTOWN_LEVEL } from './midtown';
 
 function tinyLevel(entities: unknown[]): Level {
@@ -97,7 +97,7 @@ describe('city bake', () => {
 describe('ground under AI cars', () => {
   test('a fixed bridge deck stands above the street; elsewhere the ground is the street', async () => {
     const { bakeMidtown } = await import('./midtown');
-    const { groundHeightAt } = await import('../src/game/cityBake');
+    const { groundHeightAt } = await import('@metro/sim/game/cityBake');
     const bake = bakeMidtown();
     expect(bake.bridges.length).toBeGreaterThan(0);
     const b = bake.bridges[0];

@@ -1,9 +1,9 @@
 import type { StorageHealthMetrics } from '@metro/storage';
 import type { NetworkStatusSnapshot } from '../../network/RealtimeClient';
-import type { CityMapLayout } from '../cityBake';
+import type { CityMapLayout } from '@metro/sim/game/cityBake';
 import type { CitySelection } from '../services/CityPreference';
 import type { TelemetrySnapshot } from '../gameWorld';
-import type { MissionKind } from '../missions';
+import type { MissionKind } from '@metro/sim/game/missions';
 import { GameEventBus } from './GameEventBus';
 
 export type HostStatus = 'detached' | 'running' | 'context-lost' | 'error';

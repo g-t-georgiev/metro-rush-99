@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { ContentFormat } from '@metro/content';
-import { GAME_CONTENT } from '../src/game/content/catalog';
+import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import {
   addRoad,
   blockAt,

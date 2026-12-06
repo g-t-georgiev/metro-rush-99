@@ -1,6 +1,6 @@
 import type { Level, Material } from '@metro/content';
-import { CityBake } from '../game/cityBake';
-import { DEFAULT_CHECKPOINT_RADIUS_M } from '../game/missions';
+import { CityBake } from '@metro/sim/game/cityBake';
+import { DEFAULT_CHECKPOINT_RADIUS_M } from '@metro/sim/game/missions';
 import { gridStep, PlanView, visibleBounds, worldToScreen } from './viewport';
 
 /** Which layers the plan shows. */

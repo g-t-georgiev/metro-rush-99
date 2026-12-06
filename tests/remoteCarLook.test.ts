@@ -4,7 +4,7 @@ import { RemoteVehicleComponent } from '../src/ecs/presentationComponents';
 import { dressRemoteCar, spawnRemoteCar } from '../src/ecs/systems';
 import type { GPUMesh } from '../src/engine/renderer';
 import { wheelLayoutOf } from '../src/game/agentVisuals';
-import { findVehicleSpec } from '../src/game/vehicles';
+import { findVehicleSpec } from '@metro/sim/game/vehicles';
 
 const mesh = (name: string) => ({ name }) as unknown as GPUMesh;
 

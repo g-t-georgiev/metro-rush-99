@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'bun:test';
-import { Camera } from '../src/engine/scene';
+import { Camera } from '@metro/sim/engine/scene';
 import { EntityOutline, entityOutlines, pickEntity3D } from '../src/editor/entityPick';
 import { arrowEnd, dragTarget, gizmoLayout, hitGizmo, ringPoints } from '../src/editor/gizmo';
 import { fitOrbit, MAX_PITCH, MIN_PITCH, orbitBy, orbitEye, OrbitView, panOrbit, projectPoint, rayGround, viewRay, zoomOrbit } from '../src/editor/orbit';
-import { GAME_CONTENT } from '../src/game/content/catalog';
-import { CONTENT_FILES } from '../src/game/content/contentFiles.generated';
+import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
+import { CONTENT_FILES } from '@metro/sim/game/content/contentFiles.generated';
 import type { LevelDoc } from '../src/editor/levelEdits';
 
 const FOV = 55;

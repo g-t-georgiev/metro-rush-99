@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { ECSWorld } from '@metro/shared';
-import { AgentLocomotionSystem } from '../src/ecs/agentSystems';
-import { TrafficAISystem } from '../src/ecs/aiSystems';
+import { AgentLocomotionSystem } from '@metro/sim/ecs/agentSystems';
+import { TrafficAISystem } from '@metro/sim/ecs/aiSystems';
 import {
   ActiveComponent,
   KinematicBodyComponent,
@@ -9,9 +9,9 @@ import {
   RouteFollowerComponent,
   SteeringComponent,
   TrafficBrainComponent,
-} from '../src/ecs/components';
-import { CityResource } from '../src/ecs/resources';
-import { vec3 } from '../src/engine/math';
+} from '@metro/sim/ecs/components';
+import { CityResource } from '@metro/sim/ecs/resources';
+import { vec3 } from '@metro/sim/engine/math';
 import type { CityRoadNode, CityWorld } from '../src/game/cityBuilder';
 import {
   AGENT_STEP_HEIGHT,
@@ -20,7 +20,7 @@ import {
   RaycastVehicle,
   SpatialHashGrid,
   StaticCollider,
-} from '../src/engine/physics';
+} from '@metro/sim/engine/physics';
 import {
   createDrawbridgeWalls,
   DRAWBRIDGE_BLOCKING_RATIO,
@@ -31,10 +31,10 @@ import {
   drawbridgeOpenRatio,
   isDrawbridgeBlocking,
   poseDrawbridgeColliders,
-} from '../src/game/drawbridge';
-import { quayWalls, riverRespawn, RiverLayout } from '../src/game/river';
-import { barrierSpeedLimit } from '../src/game/trafficRules';
-import { getVehicleArchetype } from '../src/game/vehicles';
+} from '@metro/sim/game/drawbridge';
+import { quayWalls, riverRespawn, RiverLayout } from '@metro/sim/game/river';
+import { barrierSpeedLimit } from '@metro/sim/game/trafficRules';
+import { getVehicleArchetype } from '@metro/sim/game/vehicles';
 
 const DT = 1 / 60;
 const RIVER_X = 0;

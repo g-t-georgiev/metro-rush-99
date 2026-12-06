@@ -1,16 +1,16 @@
 import { describe, expect, test } from 'bun:test';
 import type { Level } from '@metro/content';
-import { ActiveComponent, KinematicBodyComponent, TrafficBrainComponent } from '../src/ecs/components';
-import { restRideHeight, RaycastVehicle, SpatialHashGrid, StaticCollider, vehicleConfigFromSpec } from '../src/engine/physics';
-import { PropGrid } from '../src/engine/propGrid';
+import { ActiveComponent, KinematicBodyComponent, TrafficBrainComponent } from '@metro/sim/ecs/components';
+import { restRideHeight, RaycastVehicle, SpatialHashGrid, StaticCollider, vehicleConfigFromSpec } from '@metro/sim/engine/physics';
+import { PropGrid } from '@metro/sim/engine/propGrid';
 import { createFlatMesh } from '../src/engine/mesh';
 import { entityOutlines, pickEntity } from '../src/editor/entityPick';
 import { moveEntityTo } from '../src/editor/levelEdits';
-import { AreaIndex, areaPolygon, channelPolygons, insidePolygon, triangulate } from '../src/game/areas';
-import { bakeLevel, surfaceAt, waterRespawn } from '../src/game/cityBake';
-import { GAME_CONTENT } from '../src/game/content/catalog';
-import { getVehicleArchetype } from '../src/game/vehicles';
-import { Simulation } from '../src/sim/Simulation';
+import { AreaIndex, areaPolygon, channelPolygons, insidePolygon, triangulate } from '@metro/sim/game/areas';
+import { bakeLevel, surfaceAt, waterRespawn } from '@metro/sim/game/cityBake';
+import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
+import { getVehicleArchetype } from '@metro/sim/game/vehicles';
+import { Simulation } from '@metro/sim/sim/Simulation';
 import { MIDTOWN_LEVEL } from './midtown';
 
 /*

@@ -8,11 +8,11 @@ import {
   RunVerdictDTO,
 } from '@metro/shared';
 import type { StorageController } from '@metro/storage';
-import { bakeLevel } from '../../../../src/game/cityBake';
-import { GAME_CONTENT } from '../../../../src/game/content/catalog';
-import { timeTrialTrack } from '../../../../src/game/content/levels';
-import { missionsFromLevel } from '../../../../src/game/missions';
-import { replayRun, ReplayLevel } from '../../../../src/sim/ghostReplay';
+import { bakeLevel } from '@metro/sim/game/cityBake';
+import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
+import { timeTrialTrack } from '@metro/sim/game/content/levels';
+import { missionsFromLevel } from '@metro/sim/game/missions';
+import { replayRun, ReplayLevel } from '@metro/sim/sim/ghostReplay';
 import { rateLimitWrites } from '../StorageRoutes';
 
 export type ReplayLevelLookup = (levelId: string) => ReplayLevel | null;

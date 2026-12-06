@@ -1,7 +1,7 @@
 import { ContentCatalog } from '@metro/content';
-import { CityBake, ROAD_HALF_WIDTH_M, surfaceAt } from '../game/cityBake';
-import { DECK_THICKNESS_M } from '../game/roadDecks';
-import { DECK_MIN_Y_M, edgesFromNodes } from '../game/roadNetwork';
+import { CityBake, ROAD_HALF_WIDTH_M, surfaceAt } from '@metro/sim/game/cityBake';
+import { DECK_THICKNESS_M } from '@metro/sim/game/roadDecks';
+import { DECK_MIN_Y_M, edgesFromNodes } from '@metro/sim/game/roadNetwork';
 import { entityAnchor, LevelDoc } from './levelEdits';
 import { entityOutlines, EntityShape, pickEntity } from './entityPick';
 

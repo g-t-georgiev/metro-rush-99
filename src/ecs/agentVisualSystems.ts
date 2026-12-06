@@ -1,6 +1,6 @@
 import { ECSWorld, System, SystemContext } from '@metro/shared';
-import { lerp, mat4, quat, vec3, Vec3 } from '../engine/math';
-import { ActiveComponent, KinematicBodyComponent, PedestrianBrainComponent, PoliceBrainComponent } from './components';
+import { lerp, mat4, quat, vec3, Vec3 } from '@metro/sim/engine/math';
+import { ActiveComponent, KinematicBodyComponent, PedestrianBrainComponent, PoliceBrainComponent } from '@metro/sim/ecs/components';
 import { RenderableComponent, ShadowCasterComponent } from './presentationComponents';
 
 /*

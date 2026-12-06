@@ -1,7 +1,7 @@
 import { buildCatalog, ContentCatalog, ContentFile, ContentFormat, Level } from '@metro/content';
-import { bakeLevel, CityBake } from '../game/cityBake';
-import { GAME_CONTENT } from '../game/content/catalog';
-import { CONTENT_FILES } from '../game/content/contentFiles.generated';
+import { bakeLevel, CityBake } from '@metro/sim/game/cityBake';
+import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
+import { CONTENT_FILES } from '@metro/sim/game/content/contentFiles.generated';
 
 /**
  * A level opened in the editor: the parsed level and its bake when it is

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { X } from 'lucide-react';
 import { Minimap2D } from '../../components/Minimap2D';
-import type { CityMapLayout } from '../../game/cityBake';
+import type { CityMapLayout } from '@metro/sim/game/cityBake';
 import { useGameEvent, useGameEventListener } from '../../hooks';
 import { useTelemetry } from '../useTelemetry';
 

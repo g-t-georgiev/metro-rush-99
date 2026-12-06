@@ -1,5 +1,5 @@
 import { MUSIC_SCALES, StationDefinition, StationInstrument, StationTrack } from '@metro/content';
-import { clamp } from './math';
+import { clamp } from '@metro/sim/engine/math';
 import { SILENT_GAIN } from './soundPlayer';
 
 /**

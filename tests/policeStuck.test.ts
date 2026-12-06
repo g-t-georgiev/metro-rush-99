@@ -1,19 +1,19 @@
 import { describe, expect, test } from 'bun:test';
 import { ECSWorld } from '@metro/shared';
-import { AgentLocomotionSystem, AgentStaticCollisionSystem } from '../src/ecs/agentSystems';
+import { AgentLocomotionSystem, AgentStaticCollisionSystem } from '@metro/sim/ecs/agentSystems';
 import {
   ActiveComponent,
   KinematicBodyComponent,
   PoliceBrainComponent,
   SteeringComponent,
-} from '../src/ecs/components';
-import { CityResource } from '../src/ecs/resources';
-import { vec3 } from '../src/engine/math';
-import { AgentPhysicsBody, SpatialHashGrid, StaticBoxCollider } from '../src/engine/physics';
+} from '@metro/sim/ecs/components';
+import { CityResource } from '@metro/sim/ecs/resources';
+import { vec3 } from '@metro/sim/engine/math';
+import { AgentPhysicsBody, SpatialHashGrid, StaticBoxCollider } from '@metro/sim/engine/physics';
 import type { CityWorld } from '../src/game/cityBuilder';
-import { GAME_CONTENT } from '../src/game/content/catalog';
-import { lineOfSightClear } from '../src/game/roadRoute';
-import { Simulation } from '../src/sim/Simulation';
+import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
+import { lineOfSightClear } from '@metro/sim/game/roadRoute';
+import { Simulation } from '@metro/sim/sim/Simulation';
 import { MIDTOWN_LEVEL } from './midtown';
 
 /* Bug report: "The police cars tend to get stuck into buildings." */

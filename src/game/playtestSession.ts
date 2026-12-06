@@ -1,6 +1,6 @@
 import { ContentCatalog, ContentFile, ContentFormat } from '@metro/content';
-import { GAME_CONTENT } from './content/catalog';
-import { CONTENT_FILES } from './content/contentFiles.generated';
+import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
+import { CONTENT_FILES } from '@metro/sim/game/content/contentFiles.generated';
 import { applyPlaytest, PLAYTEST_STORAGE_KEY, PlaytestLevel, readPlaytest } from './content/playtest';
 import { GameHost } from './GameHost';
 import { CitySelection, CityPreference, defaultCity } from './services/CityPreference';

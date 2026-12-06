@@ -4,8 +4,8 @@ import {
   AgentLocomotionSystem,
   AgentPlayerCollisionSystem,
   AgentStaticCollisionSystem,
-} from '../src/ecs/agentSystems';
-import { PolicePursuitSystem } from '../src/ecs/aiSystems';
+} from '@metro/sim/ecs/agentSystems';
+import { PolicePursuitSystem } from '@metro/sim/ecs/aiSystems';
 import {
   ActiveComponent,
   KinematicBodyComponent,
@@ -13,19 +13,19 @@ import {
   PoliceBrainComponent,
   RouteFollowerComponent,
   SteeringComponent,
-} from '../src/ecs/components';
-import { AgentImpactEvent } from '../src/ecs/events';
-import { CityResource } from '../src/ecs/resources';
-import { vec3 } from '../src/engine/math';
+} from '@metro/sim/ecs/components';
+import { AgentImpactEvent } from '@metro/sim/ecs/events';
+import { CityResource } from '@metro/sim/ecs/resources';
+import { vec3 } from '@metro/sim/engine/math';
 import {
   AgentPhysicsBody,
   RaycastVehicle,
   resolveAgentStaticCollision,
   SpatialHashGrid,
   StaticBoxCollider,
-} from '../src/engine/physics';
+} from '@metro/sim/engine/physics';
 import type { CityWorld } from '../src/game/cityBuilder';
-import { getVehicleArchetype } from '../src/game/vehicles';
+import { getVehicleArchetype } from '@metro/sim/game/vehicles';
 
 const DT = 1 / 60;
 

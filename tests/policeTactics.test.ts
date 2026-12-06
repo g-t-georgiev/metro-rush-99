@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { ECSWorld } from '@metro/shared';
-import { PolicePursuitSystem } from '../src/ecs/aiSystems';
+import { PolicePursuitSystem } from '@metro/sim/ecs/aiSystems';
 import {
   ActiveComponent,
   KinematicBodyComponent,
@@ -8,15 +8,15 @@ import {
   PoliceBrainComponent,
   RouteFollowerComponent,
   SteeringComponent,
-} from '../src/ecs/components';
-import { AgentImpactEvent } from '../src/ecs/events';
-import { CityResource } from '../src/ecs/resources';
-import { vec3 } from '../src/engine/math';
-import { AgentPhysicsBody, RaycastVehicle, SpatialHashGrid } from '../src/engine/physics';
+} from '@metro/sim/ecs/components';
+import { AgentImpactEvent } from '@metro/sim/ecs/events';
+import { CityResource } from '@metro/sim/ecs/resources';
+import { vec3 } from '@metro/sim/engine/math';
+import { AgentPhysicsBody, RaycastVehicle, SpatialHashGrid } from '@metro/sim/engine/physics';
 import type { CityWorld } from '../src/game/cityBuilder';
 import { midtownRoadNodes } from './midtown';
-import { distancePastRoadblock, pickRoadblockSite, roadblockSlots } from '../src/game/policeTactics';
-import { getVehicleArchetype } from '../src/game/vehicles';
+import { distancePastRoadblock, pickRoadblockSite, roadblockSlots } from '@metro/sim/game/policeTactics';
+import { getVehicleArchetype } from '@metro/sim/game/vehicles';
 
 const DT = 1 / 60;
 const nodes = midtownRoadNodes();

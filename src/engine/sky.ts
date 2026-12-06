@@ -1,4 +1,4 @@
-import { Mat4 } from './math';
+import { Mat4 } from '@metro/sim/engine/math';
 
 const SKY_VS = `#version 300 es
 precision highp float;

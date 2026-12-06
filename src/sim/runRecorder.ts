@@ -1,7 +1,7 @@
 import { CarNetStateDTO, KEYFRAME_STEPS, MAX_RUN_STEPS, pushRunInputs, RunDifficulty, RunRecordingDTO } from '@metro/shared';
-import { GhostSampler } from './ghostReplay';
-import { quantizeInputs, saveCarState } from './netCar';
-import type { Simulation } from './Simulation';
+import { GhostSampler } from '@metro/sim/sim/ghostReplay';
+import { quantizeInputs, saveCarState } from '@metro/sim/sim/netCar';
+import type { Simulation } from '@metro/sim/sim/Simulation';
 
 export type RecorderState = 'recording' | 'finished' | 'aborted';
 

@@ -1,12 +1,12 @@
 import { ECSWorld, EntityId } from '@metro/shared';
-import type { PedestrianBrainComponent } from '../ecs/components';
+import type { PedestrianBrainComponent } from '@metro/sim/ecs/components';
 import { EngineSoundComponent, RenderableComponent, ShadowCasterComponent } from '../ecs/presentationComponents';
-import { mat4, vec3 } from '../engine/math';
+import { mat4, vec3 } from '@metro/sim/engine/math';
 import { createVehicleBodyMesh, createWheelMesh, MeshData, mergeMeshes, WheelLayout } from '../engine/mesh';
-import { AgentPhysicsBody, restRideHeight } from '../engine/physics';
+import { AgentPhysicsBody, restRideHeight } from '@metro/sim/engine/physics';
 import type { GPUMesh, RenderItem } from '../engine/renderer';
-import type { AgentDresser, AgentVehicleLook } from './prefabs';
-import type { VehicleArchetypeId, VehicleArchetypeSpec } from './vehicles';
+import type { AgentDresser, AgentVehicleLook } from '@metro/sim/game/prefabs';
+import type { VehicleArchetypeId, VehicleArchetypeSpec } from '@metro/sim/game/vehicles';
 
 /*
  * How AI cars and pedestrians are drawn and heard: their meshes, and the

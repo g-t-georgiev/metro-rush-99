@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { mat4, quat } from '../engine/math';
+import { mat4, quat } from '@metro/sim/engine/math';
 import { createBoxMesh } from '../engine/mesh';
 import { GPUMesh, RenderItem, WebGL2Renderer } from '../engine/renderer';
-import { Camera } from '../engine/scene';
+import { Camera } from '@metro/sim/engine/scene';
 import { createProceduralTextures } from '../engine/textures';
-import type { CityBake } from '../game/cityBake';
+import type { CityBake } from '@metro/sim/game/cityBake';
 import { CityWorld, createCitySim, createCityWorld } from '../game/cityBuilder';
 import { themeAtmosphere, themeGrade, themeTextureLooks } from '../game/content/themeLooks';
-import { getTheme, themeMapColors } from '../game/content/themes';
+import { getTheme, themeMapColors } from '@metro/sim/game/content/themes';
 import { EntityOutline, pickEntity3D } from './entityPick';
 import { arrowEnd, dragTarget, gizmoLayout, GizmoLayout, GizmoPart, hitGizmo, ringPoints } from './gizmo';
 import {

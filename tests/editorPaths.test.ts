@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { bakeLevel, surfaceAt } from '../src/game/cityBake';
-import { GAME_CONTENT } from '../src/game/content/catalog';
+import { bakeLevel, surfaceAt } from '@metro/sim/game/cityBake';
+import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { bundledLevelFile, openLevelData } from '../src/editor/levelSource';
 import type { LevelDoc } from '../src/editor/levelEdits';
 import {

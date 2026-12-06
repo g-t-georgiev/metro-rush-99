@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'bun:test';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
-import { KinematicBodyComponent, TrafficBrainComponent } from '../src/ecs/components';
+import { KinematicBodyComponent, TrafficBrainComponent } from '@metro/sim/ecs/components';
 import { RenderableComponent } from '../src/ecs/presentationComponents';
-import { GAME_CONTENT } from '../src/game/content/catalog';
-import { Simulation } from '../src/sim/Simulation';
+import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
+import { Simulation } from '@metro/sim/sim/Simulation';
 import { MIDTOWN_LEVEL } from './midtown';
 
 const DT = 1 / 60;
@@ -90,90 +90,54 @@ describe('Simulation (headless)', () => {
 });
 
 /**
- * The sim must run where there is no browser (game server, Bun). Walks every
- * import reachable from the sim's entry points, type-only ones included, so
- * the sim code doesn't even name a renderer, mesh, camera or audio type and
- * could live in a package of its own.
+ * The sim must run where there is no browser (game server, Bun), so
+ * packages/sim imports only itself, the shared and content packages and the
+ * content JSON: never the client in src/ (renderer, meshes, input devices,
+ * particles, audio, network, UI), not even for a type.
  */
 describe('Simulation import boundary', () => {
   const root = resolve(import.meta.dir, '..');
-  const FORBIDDEN = [
-    'src/engine/renderer',
-    'src/engine/textures',
-    'src/engine/particles',
-    'src/engine/audio',
-    'src/engine/time',
-    'src/engine/input/GameInputController',
-    'src/engine/input/KeyboardInputAdapter',
-    'src/engine/input/GamepadInputAdapter',
-    'src/engine/input/TouchInputAdapter',
-    'src/engine/input/index',
-    'src/network',
-    'src/ui',
-    'src/ecs/systems.ts',
-    'src/game/gameWorld.ts',
-    'src/game/cityBuilder.ts',
-    'src/game/chaseCamera.ts',
-    'src/game/agentVisuals.ts',
-    'src/game/content/themeLooks.ts',
-    'src/ecs/presentationComponents.ts',
-    'src/ecs/agentVisualSystems.ts',
-    'src/engine/mesh',
-    'src/engine/vehicleMesh',
-    'src/engine/postProcess',
-    'src/engine/snapshotBuffer',
-    'src/engine/environment',
-    'src/engine/sky',
-    'src/engine/lights',
-    'src/engine/shadowMap',
-  ];
+  const simRoot = resolve(root, 'packages/sim/src');
+  const ALLOWED_PACKAGES = ['@metro/shared', '@metro/content', '@metro/sim/'];
 
-  /** What the game server, bots and scripts import from the sim. */
-  const ENTRIES = [
-    'src/sim/Simulation.ts',
-    'src/sim/aiDriver.ts',
-    'src/sim/ghostReplay.ts',
-    'src/sim/netCar.ts',
-    'src/sim/playerCar.ts',
-    'src/sim/predictedCar.ts',
-    'src/ecs/aiSystems.ts',
-    'src/game/cityBake.ts',
-    'src/game/citySim.ts',
-    'src/game/content/levels.ts',
-    'src/game/missions.ts',
-  ];
-
-  function resolveImport(from: string, spec: string): string | null {
-    if (!spec.startsWith('.')) return null;
-    const base = resolve(dirname(from), spec);
-    for (const c of [`${base}.ts`, `${base}.tsx`, `${base}/index.ts`, base]) {
-      if (existsSync(c) && statSync(c).isFile()) return c;
-    }
-    return null;
+  function simFiles(dir: string): string[] {
+    return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+      const full = resolve(dir, e.name);
+      if (e.isDirectory()) return simFiles(full);
+      return /\.tsx?$/.test(e.name) ? [full] : [];
+    });
   }
 
-  function reachable(entries: string[]): string[] {
-    const seen = new Set<string>();
-    const visit = (file: string): void => {
-      if (seen.has(file)) return;
-      seen.add(file);
-      if (!/\.tsx?$/.test(file)) return;
-      const src = readFileSync(file, 'utf8');
-      const re = /^(?:import|export)\s+(?:type\s+)?(?:[^'";]*?\sfrom\s+)?['"]([^'"]+)['"]/gms;
-      for (const m of src.matchAll(re)) {
-        const next = resolveImport(file, m[1]);
-        if (next) visit(next);
+  test('packages/sim imports nothing from the client', () => {
+    const offenders: string[] = [];
+    const re = /^(?:import|export)\s+(?:type\s+)?(?:[^'";]*?\sfrom\s+)?['"]([^'"]+)['"]/gms;
+    const files = simFiles(simRoot);
+    expect(files.length).toBeGreaterThan(30);
+    for (const file of files) {
+      for (const m of readFileSync(file, 'utf8').matchAll(re)) {
+        const spec = m[1];
+        const where = relative(root, file).replaceAll('\\', '/');
+        if (spec.startsWith('.')) {
+          const target = relative(root, resolve(dirname(file), spec)).replaceAll('\\', '/');
+          const ok = target.startsWith('packages/sim/src/') || (target.startsWith('content/') && target.endsWith('.json'));
+          if (!ok) offenders.push(`${where} -> ${target}`);
+        } else if (!ALLOWED_PACKAGES.some((p) => spec === p || (p.endsWith('/') && spec.startsWith(p)))) {
+          offenders.push(`${where} -> ${spec}`);
+        }
       }
-    };
-    for (const e of entries) visit(e);
-    return [...seen].map((f) => relative(root, f).replaceAll('\\', '/'));
-  }
+    }
+    expect(offenders).toEqual([]);
+  });
 
-  test('reaches no renderer, mesh, input device, particles, audio or network code', () => {
-    const files = reachable(ENTRIES.map((e) => resolve(root, e)));
-    expect(files).toContain('src/ecs/simSystems.ts');
-    expect(files).toContain('src/game/citySim.ts');
-    const offenders = files.filter((f) => FORBIDDEN.some((bad) => f.startsWith(bad)));
+  test('the client reaches the sim only through @metro/sim', () => {
+    // A relative path into packages/sim from outside would bypass the package.
+    const offenders: string[] = [];
+    const re = /(?:from\s+|import\(\s*)['"]((?:\.\.?\/)+(?:\.\.\/)*packages\/sim\/[^'"]*)['"]/g;
+    for (const dir of ['src', 'apps', 'scripts', 'tests']) {
+      for (const file of simFiles(resolve(root, dir)).filter((f) => !f.includes('node_modules'))) {
+        for (const m of readFileSync(file, 'utf8').matchAll(re)) offenders.push(`${relative(root, file)} -> ${m[1]}`);
+      }
+    }
     expect(offenders).toEqual([]);
   });
 });

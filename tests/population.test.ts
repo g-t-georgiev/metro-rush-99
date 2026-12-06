@@ -8,10 +8,10 @@ import {
   pickWeighted,
   sampleRange,
 } from '@metro/content';
-import { GAME_CONTENT } from '../src/game/content/catalog';
-import { CONTENT_FILES } from '../src/game/content/contentFiles.generated';
-import { DEFAULT_LEVEL_ID, loadDefaultPopulation, resolvePopulation } from '../src/game/content/population';
-import { findVehicleSpec, VEHICLE_ROSTER } from '../src/game/vehicles';
+import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
+import { CONTENT_FILES } from '@metro/sim/game/content/contentFiles.generated';
+import { DEFAULT_LEVEL_ID, loadDefaultPopulation, resolvePopulation } from '@metro/sim/game/content/population';
+import { findVehicleSpec, VEHICLE_ROSTER } from '@metro/sim/game/vehicles';
 
 const midtown = (): Level => GAME_CONTENT.get(ContentFormat.Level, DEFAULT_LEVEL_ID)!;
 

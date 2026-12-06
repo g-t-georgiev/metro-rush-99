@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'bun:test';
-import { KinematicBodyComponent, TrafficBrainComponent } from '../src/ecs/components';
-import { bakeLevel } from '../src/game/cityBake';
+import { KinematicBodyComponent, TrafficBrainComponent } from '@metro/sim/ecs/components';
+import { bakeLevel } from '@metro/sim/game/cityBake';
 import { wallRuns } from '../src/game/cityBuilder';
-import { GAME_CONTENT } from '../src/game/content/catalog';
-import { getLevel } from '../src/game/content/levels';
-import { EDGE_EXIT_MARGIN_M, findEdgeExits, reentryExit } from '../src/game/edgeExits';
-import type { CityRoadNode } from '../src/game/cityBake';
-import { Simulation } from '../src/sim/Simulation';
+import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
+import { getLevel } from '@metro/sim/game/content/levels';
+import { EDGE_EXIT_MARGIN_M, findEdgeExits, reentryExit } from '@metro/sim/game/edgeExits';
+import type { CityRoadNode } from '@metro/sim/game/cityBake';
+import { Simulation } from '@metro/sim/sim/Simulation';
 
 const node = (id: number, x: number, z: number, neighbors: number[], y?: number): CityRoadNode => ({ id, x, z, neighbors, ...(y !== undefined ? { y } : {}) });
 

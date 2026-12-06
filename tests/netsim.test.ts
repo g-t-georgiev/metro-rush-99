@@ -15,13 +15,13 @@ import {
 import { RealtimeHub } from '../apps/server/src/RealtimeHub';
 import { allowedPoses, AuthorityLevel, AuthorityRoom, MAX_REPEAT } from '../apps/server/src/authority/AuthorityRoom';
 import { createRng } from '@metro/content';
-import { vec3 } from '../src/engine/math';
-import { bakeLevel } from '../src/game/cityBake';
-import { GAME_CONTENT } from '../src/game/content/catalog';
-import { missionsFromLevel } from '../src/game/missions';
-import { carStateError, saveCarState } from '../src/sim/netCar';
-import { CORRECTION_THRESHOLD, PredictedCar } from '../src/sim/predictedCar';
-import { Simulation } from '../src/sim/Simulation';
+import { vec3 } from '@metro/sim/engine/math';
+import { bakeLevel } from '@metro/sim/game/cityBake';
+import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
+import { missionsFromLevel } from '@metro/sim/game/missions';
+import { carStateError, saveCarState } from '@metro/sim/sim/netCar';
+import { CORRECTION_THRESHOLD, PredictedCar } from '@metro/sim/sim/predictedCar';
+import { Simulation } from '@metro/sim/sim/Simulation';
 import { MIDTOWN_LEVEL } from './midtown';
 
 const LEVEL: AuthorityLevel = {
