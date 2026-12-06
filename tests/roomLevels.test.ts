@@ -135,7 +135,9 @@ describe('rooms per city (client)', () => {
     realtime: FakeRealtime;
   }
 
-  function hostWithFakeWorlds(): { host: GameHost; worlds: FakeWorld[]; restore: () => void } {
+  function hostWithFakeWorlds(
+    ensureLevel: (id: string) => Promise<boolean> = async () => false,
+  ): { host: GameHost; worlds: FakeWorld[]; restore: () => void } {
     const g = globalThis as { window?: unknown };
     const hadWindow = 'window' in g;
     const previous = g.window;
@@ -165,7 +167,7 @@ describe('rooms per city (client)', () => {
       };
       worlds.push(world);
       return world as unknown as GameWorld;
-    }, new CityPreference(store));
+    }, new CityPreference(store), ensureLevel);
     const canvas = { addEventListener() {}, removeEventListener() {} } as unknown as HTMLCanvasElement;
     host.attach(canvas);
     return {
@@ -204,6 +206,60 @@ describe('rooms per city (client)', () => {
       expect(worlds).toHaveLength(4);
     } finally {
       restore();
+    }
+  });
+});
+
+describe('rooms on a downloadable city', () => {
+  test('joining a room on a city this device lacks downloads it first', async () => {
+    const { ContentFormat } = await import('@metro/content');
+    const { GAME_CONTENT } = await import('@metro/sim/game/content/catalog');
+    const fs = await import('node:fs');
+    const pathMod = await import('node:path');
+    const raw = JSON.parse(fs.readFileSync(pathMod.resolve(import.meta.dir, '../content/packs/old-midtown/level.json'), 'utf8'));
+    const asked: string[] = [];
+    const g = globalThis as { window?: unknown };
+    const hadWindow = 'window' in g;
+    g.window = { addEventListener() {}, removeEventListener() {} };
+    const cities: string[] = [];
+    const rooms: Array<string | null> = [];
+    const host = new GameHost(
+      (_c, _e, city) => {
+        cities.push(city.levelId);
+        const world = {
+          roomOnStart: null as string | null,
+          realtime: { joinedRoom: () => null, subscribe: () => () => {}, onRoomOnOtherLevel: null as null | ((r: string, l: string) => void) },
+          storage: { subscribe: () => () => {} },
+          getMapLayout: () => null,
+          start() {
+            rooms.push(world.roomOnStart);
+          },
+          stop() {},
+          setPaused() {},
+          captureSessionState: () => ({}),
+          restoreSessionState() {},
+          restorePreferences() {},
+        };
+        return world as unknown as GameWorld;
+      },
+      new CityPreference({ getItem: () => null, setItem: () => undefined }),
+      async (id) => {
+        asked.push(id);
+        GAME_CONTENT.add(ContentFormat.Level, id, { ...raw, missions: raw.missions } as never);
+        return true;
+      },
+    );
+    try {
+      host.attach({ addEventListener() {}, removeEventListener() {} } as unknown as HTMLCanvasElement);
+      (host.getWorld() as unknown as { realtime: { onRoomOnOtherLevel: (r: string, l: string) => void } }).realtime.onRoomOnOtherLevel('retro', 'old-midtown');
+      await new Promise((r) => setTimeout(r, 0));
+      expect(asked).toEqual(['old-midtown']);
+      expect(cities).toEqual(['midtown', 'old-midtown']);
+      expect(rooms[1]).toBe('retro');
+    } finally {
+      host.detach();
+      GAME_CONTENT.remove(ContentFormat.Level, 'old-midtown');
+      if (!hadWindow) delete g.window;
     }
   });
 });

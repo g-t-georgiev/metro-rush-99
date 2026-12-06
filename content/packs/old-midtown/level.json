@@ -1,0 +1,348 @@
+{
+  "$schema": "../../schema/level.schema.json",
+  "format": "metro-rush/level",
+  "version": 1,
+  "id": "old-midtown",
+  "name": "Old Midtown",
+  "theme": "metro-1999",
+  "seed": 1999,
+  "bounds": {
+    "halfExtent": 320
+  },
+  "roads": {
+    "grid": {"avenuesX": [-210, -120, -30, 60, 148, 260], "streetsZ": [-210, -120, -30, 60, 150, 240]}
+  },
+  "entities": [
+    {"kind": "river", "id": "harbor-river", "x": 192, "widthM": 52},
+    {"kind": "ground", "surface": "sidewalk", "rect": [-197, -197, -133, -133]},
+    {"kind": "building", "prefab": "glass_tower", "at": [-181, 0, -175], "size": [24, 22, 36]},
+    {"kind": "building", "prefab": "limestone_tower", "at": [-149, 0, -155], "size": [24, 16, 36]},
+    {"kind": "ground", "surface": "sidewalk", "rect": [-107, -197, -43, -133]},
+    {"kind": "building", "prefab": "limestone_tower", "at": [-85, 0, -181], "size": [36, 35, 24]},
+    {"kind": "building", "prefab": "brick_block", "at": [-65, 0, -149], "size": [36, 35, 24]},
+    {"kind": "ground", "surface": "sidewalk", "rect": [-197, -107, -133, -43]},
+    {"kind": "building", "prefab": "brick_block", "at": [-181, 0, -85], "size": [24, 48, 36]},
+    {"kind": "building", "prefab": "glass_tower", "at": [-149, 0, -65], "size": [24, 26, 36]},
+    {"kind": "ground", "surface": "sidewalk", "rect": [-107, -107, -43, -43]},
+    {"kind": "building", "prefab": "glass_tower", "at": [-85, 0, -91], "size": [36, 27, 24]},
+    {"kind": "building", "prefab": "limestone_tower", "at": [-65, 0, -59], "size": [36, 17, 24]},
+    {"kind": "ground", "surface": "sidewalk", "rect": [-17, -197, 47, -133]},
+    {"kind": "building", "prefab": "limestone_tower", "at": [-1, 0, -175], "size": [24, 40, 36]},
+    {"kind": "building", "prefab": "brick_block", "at": [31, 0, -155], "size": [24, 36, 36]},
+    {"kind": "ground", "surface": "sidewalk", "rect": [73, -197, 137, -133]},
+    {"kind": "building", "prefab": "brick_block", "at": [95, 0, -181], "size": [36, 53, 24]},
+    {"kind": "building", "prefab": "glass_tower", "at": [115, 0, -149], "size": [36, 27, 24]},
+    {"kind": "ground", "surface": "sidewalk", "rect": [-17, -107, 47, -43]},
+    {"kind": "building", "prefab": "glass_tower", "at": [-1, 0, -85], "size": [24, 32, 36]},
+    {"kind": "building", "prefab": "limestone_tower", "at": [31, 0, -65], "size": [24, 18, 36]},
+    {"kind": "ground", "surface": "sidewalk", "rect": [73, -107, 137, -43]},
+    {"kind": "building", "prefab": "limestone_tower", "at": [95, 0, -91], "size": [36, 45, 24]},
+    {"kind": "building", "prefab": "brick_block", "at": [115, 0, -59], "size": [36, 37, 24]},
+    {"kind": "ground", "surface": "sidewalk", "rect": [-292, -197, -228, -133]},
+    {"kind": "building", "prefab": "brick_block", "at": [-276, 0, -175], "size": [24, 24, 36]},
+    {"kind": "building", "prefab": "glass_tower", "at": [-244, 0, -155], "size": [24, 28, 36]},
+    {"kind": "ground", "surface": "sidewalk", "rect": [-292, -107, -228, -43]},
+    {"kind": "building", "prefab": "glass_tower", "at": [-270, 0, -91], "size": [36, 37, 24]},
+    {"kind": "building", "prefab": "limestone_tower", "at": [-250, 0, -59], "size": [36, 19, 24]},
+    {"kind": "ground", "surface": "sidewalk", "rect": [-292, -17, -228, 47]},
+    {"kind": "building", "prefab": "limestone_tower", "at": [-276, 0, 5], "size": [24, 50, 36]},
+    {"kind": "building", "prefab": "brick_block", "at": [-244, 0, 25], "size": [24, 38, 36]},
+    {"kind": "ground", "surface": "sidewalk", "rect": [-197, -17, -133, 47]},
+    {"kind": "building", "prefab": "brick_block", "at": [-175, 0, -1], "size": [36, 29, 24]},
+    {"kind": "building", "prefab": "glass_tower", "at": [-155, 0, 31], "size": [36, 29, 24]},
+    {"kind": "ground", "surface": "sidewalk", "rect": [-107, -17, -43, 47]},
+    {"kind": "building", "prefab": "glass_tower", "at": [-91, 0, 5], "size": [24, 42, 36]},
+    {"kind": "building", "prefab": "limestone_tower", "at": [-59, 0, 25], "size": [24, 20, 36]},
+    {"kind": "ground", "id": "central-park", "surface": "grass", "rect": [-10, -8, 126, 128]},
+    {"kind": "landmark", "prefab": "park_fountain", "id": "park-fountain", "at": [98, 0, 99]},
+    {"kind": "ramp", "prefab": "hazard_ramp", "at": [34, 0, 82]},
+    {"kind": "ramp", "prefab": "hazard_ramp", "at": [82, 0, 38], "yawRad": 3.141592653589793},
+    {"kind": "ground", "id": "civic-plaza", "surface": "plaza", "rect": [-185, 95, -55, 205]},
+    {"kind": "building", "prefab": "limestone_tower", "at": [-165, 0, 195], "size": [36, 18, 28]},
+    {"kind": "building", "prefab": "limestone_tower", "at": [-75, 0, 195], "size": [36, 18, 28]},
+    {"kind": "landmark", "prefab": "stunt_deck", "id": "stunt-deck", "at": [-120, 0, 150]},
+    {"kind": "ramp", "prefab": "hazard_ramp", "at": [-120, 0, 172], "size": [12, 3, 16]},
+    {"kind": "ramp", "prefab": "hazard_ramp", "at": [-120, 0, 128], "size": [12, 3, 16], "yawRad": 3.141592653589793},
+    {"kind": "ground", "surface": "sidewalk", "rect": [-17, 166, 47, 224]},
+    {"kind": "building", "prefab": "brick_block", "at": [15, 0, 195], "size": [44, 19, 38]},
+    {"kind": "ground", "surface": "sidewalk", "rect": [73, 166, 137, 224]},
+    {"kind": "building", "prefab": "glass_tower", "at": [105, 0, 195], "size": [44, 24, 38]},
+    {"kind": "ground", "surface": "sidewalk", "rect": [259, -211, 307, -159]},
+    {"kind": "building", "prefab": "brick_block", "at": [287, 0, -185], "size": [34, 14, 38]},
+    {"kind": "ground", "surface": "sidewalk", "rect": [259, -91, 307, -39]},
+    {"kind": "building", "prefab": "limestone_tower", "at": [287, 0, -65], "size": [34, 12, 38]},
+    {"kind": "ground", "surface": "sidewalk", "rect": [259, 109, 307, 161]},
+    {"kind": "building", "prefab": "brick_block", "at": [287, 0, 135], "size": [34, 16, 38]},
+    {"kind": "ground", "surface": "sidewalk", "rect": [259, 194, 307, 246]},
+    {"kind": "building", "prefab": "glass_tower", "at": [287, 0, 220], "size": [34, 22, 38]},
+    {"kind": "bridge", "id": "south-bridge", "at": [192, -120], "lengthM": 58, "widthM": 20},
+    {"kind": "drawbridge", "id": "harbor-drawbridge", "at": [192, 60], "leafLengthM": 26, "widthM": 20},
+    {
+      "kind": "transit",
+      "id": "el-loop",
+      "rect": [-134, -134, 136, 44],
+      "heightM": 7.4,
+      "pillars": [
+        [-44, -134],
+        [46, -134],
+        [-44, 44],
+        [46, 44],
+        [-134, -45],
+        [136, -45]
+      ],
+      "train": {"cars": 3, "speedMs": 22, "carSpacingM": 15.2}
+    },
+    {"kind": "prop", "prefab": "circuit_barrier", "at": [-232, 0, -120], "size": [4, 1.5, 22], "onlyIn": "circuit"},
+    {"kind": "prop", "prefab": "circuit_barrier", "at": [-232, 0, 60], "size": [4, 1.5, 22], "onlyIn": "circuit"},
+    {"kind": "prop", "prefab": "circuit_barrier", "at": [-120, 0, -144], "size": [22, 1.5, 4], "onlyIn": "circuit"},
+    {"kind": "prop", "prefab": "circuit_barrier", "at": [-30, 0, -144], "size": [22, 1.5, 4], "onlyIn": "circuit"},
+    {"kind": "prop", "prefab": "circuit_barrier", "at": [-210, 0, -144], "size": [22, 1.5, 4], "onlyIn": "circuit"},
+    {"kind": "prop", "prefab": "circuit_barrier", "at": [-8, 0, -120], "size": [4, 1.5, 22], "onlyIn": "circuit"},
+    {"kind": "prop", "prefab": "circuit_barrier", "at": [-8, 0, -30], "size": [4, 1.5, 22], "onlyIn": "circuit"},
+    {"kind": "prop", "prefab": "circuit_barrier", "at": [-8, 0, 60], "size": [4, 1.5, 22], "onlyIn": "circuit"},
+    {"kind": "prop", "prefab": "circuit_barrier", "at": [-210, 0, 82], "size": [22, 1.5, 4], "onlyIn": "circuit"},
+    {"kind": "prop", "prefab": "circuit_barrier", "at": [-120, 0, 82], "size": [22, 1.5, 4], "onlyIn": "circuit"},
+    {"kind": "prop", "prefab": "circuit_barrier", "at": [-30, 0, 82], "size": [22, 1.5, 4], "onlyIn": "circuit"},
+    {"kind": "prop", "prefab": "hydrant", "at": [-107.5, 0, -107.5]},
+    {"kind": "prop", "prefab": "hydrant", "at": [-107.5, 0, -17.5]},
+    {"kind": "prop", "prefab": "hydrant", "at": [-107.5, 0, 72.5]},
+    {"kind": "prop", "prefab": "hydrant", "at": [-107.5, 0, 162.5]},
+    {"kind": "prop", "prefab": "hydrant", "at": [-17.5, 0, -107.5]},
+    {"kind": "prop", "prefab": "hydrant", "at": [-17.5, 0, -17.5]},
+    {"kind": "prop", "prefab": "hydrant", "at": [-17.5, 0, 72.5]},
+    {"kind": "prop", "prefab": "hydrant", "at": [-17.5, 0, 162.5]},
+    {"kind": "prop", "prefab": "hydrant", "at": [72.5, 0, -107.5]},
+    {"kind": "prop", "prefab": "hydrant", "at": [72.5, 0, -17.5]},
+    {"kind": "prop", "prefab": "hydrant", "at": [72.5, 0, 72.5]},
+    {"kind": "prop", "prefab": "hydrant", "at": [72.5, 0, 162.5]},
+    {"kind": "prop", "prefab": "hydrant", "at": [160.5, 0, -107.5]},
+    {"kind": "prop", "prefab": "hydrant", "at": [160.5, 0, -17.5]},
+    {"kind": "prop", "prefab": "hydrant", "at": [160.5, 0, 72.5]},
+    {"kind": "prop", "prefab": "hydrant", "at": [160.5, 0, 162.5]},
+    {"kind": "prop", "prefab": "hydrant", "at": [272.5, 0, -107.5]},
+    {"kind": "prop", "prefab": "hydrant", "at": [272.5, 0, -17.5]},
+    {"kind": "prop", "prefab": "hydrant", "at": [272.5, 0, 72.5]},
+    {"kind": "prop", "prefab": "hydrant", "at": [272.5, 0, 162.5]},
+    {
+      "kind": "prop",
+      "prefab": "street_pole",
+      "at": [-42, 0, -220],
+      "repeat": {"count": 10, "step": [0, 0, 45]}
+    },
+    {
+      "kind": "prop",
+      "prefab": "street_pole",
+      "at": [-18, 0, -220],
+      "repeat": {"count": 10, "step": [0, 0, 45]}
+    },
+    {
+      "kind": "prop",
+      "prefab": "street_pole",
+      "at": [160, 0, -220],
+      "repeat": {"count": 10, "step": [0, 0, 45]}
+    },
+    {
+      "kind": "prop",
+      "prefab": "street_pole",
+      "at": [248, 0, -220],
+      "repeat": {"count": 10, "step": [0, 0, 45]}
+    },
+    {
+      "kind": "prop",
+      "prefab": "crate",
+      "at": [-122.175, 0, 185],
+      "repeat": {"count": 4, "step": [1.45, 0, 0]}
+    },
+    {
+      "kind": "prop",
+      "prefab": "crate",
+      "at": [-121.45, 1.32, 185],
+      "repeat": {"count": 3, "step": [1.45, 0, 0]}
+    },
+    {
+      "kind": "prop",
+      "prefab": "crate",
+      "at": [-120.725, 2.64, 185],
+      "repeat": {"count": 2, "step": [1.45, 0, 0]}
+    },
+    {
+      "kind": "prop",
+      "prefab": "crate",
+      "at": [242.825, 0, 60],
+      "repeat": {"count": 4, "step": [1.45, 0, 0]}
+    },
+    {
+      "kind": "prop",
+      "prefab": "crate",
+      "at": [243.55, 1.32, 60],
+      "repeat": {"count": 3, "step": [1.45, 0, 0]}
+    },
+    {
+      "kind": "prop",
+      "prefab": "crate",
+      "at": [244.275, 2.64, 60],
+      "repeat": {"count": 2, "step": [1.45, 0, 0]}
+    },
+    {
+      "kind": "prop",
+      "prefab": "barrel",
+      "at": [158, 0, 48],
+      "repeat": {"count": 6, "step": [0, 0, 4.8]}
+    },
+    {
+      "kind": "prop",
+      "prefab": "barrel",
+      "at": [226, 0, 48],
+      "repeat": {"count": 6, "step": [0, 0, 4.8]}
+    },
+    {
+      "kind": "prop",
+      "prefab": "barrel",
+      "at": [28.5, 0, 92],
+      "repeat": {"count": 6, "step": [2.2, 0, 0]}
+    },
+    {
+      "kind": "marker",
+      "id": "start-central-plaza",
+      "at": [-30, 0, 60],
+      "yawRad": -1.5707963267948966,
+      "label": "Central Plaza"
+    },
+    {"kind": "marker", "id": "start-downtown", "at": [-30, 0, -30], "label": "Downtown"},
+    {
+      "kind": "marker",
+      "id": "start-civic-west",
+      "at": [-120, 0, 60],
+      "yawRad": 1.5707963267948966,
+      "label": "Civic West"
+    },
+    {
+      "kind": "marker",
+      "id": "start-civic-plaza",
+      "at": [-120, 0, 105],
+      "yawRad": 3.141592653589793,
+      "label": "Civic Plaza"
+    },
+    {"kind": "marker", "id": "cp-drawbridge-approach", "at": [148, 0, 60], "radius": 13, "label": "Drawbridge Approach"},
+    {"kind": "marker", "id": "cp-harbor-pier-finish", "at": [260, 0, 60], "radius": 15, "label": "Harbor Pier Finish"},
+    {"kind": "marker", "id": "cp-financial-plaza", "at": [-120, 0, -120], "radius": 14, "label": "Financial Plaza"},
+    {"kind": "marker", "id": "cp-north-bridge-entry", "at": [60, 0, -120], "radius": 14, "label": "North Bridge Entry"},
+    {"kind": "marker", "id": "cp-harbor-boulevard", "at": [260, 0, -30], "radius": 15, "label": "Harbor Boulevard"},
+    {
+      "kind": "marker",
+      "id": "cp-central-park-crossing",
+      "at": [58, 0, 60],
+      "radius": 17,
+      "label": "Central Park Crossing"
+    },
+    {"kind": "marker", "id": "cp-west-loop-turn", "at": [-210, 0, 60], "radius": 14, "label": "West Loop Turn"},
+    {"kind": "marker", "id": "cp-north-west-corner", "at": [-210, 0, -120], "radius": 14, "label": "North-West Corner"},
+    {
+      "kind": "marker",
+      "id": "cp-downtown-north-straight",
+      "at": [-30, 0, -120],
+      "radius": 14,
+      "label": "Downtown North Straight"
+    },
+    {
+      "kind": "marker",
+      "id": "cp-central-plaza-hairpin",
+      "at": [-30, 0, 60],
+      "radius": 14,
+      "label": "Central Plaza Hairpin"
+    },
+    {"kind": "marker", "id": "cp-civic-crate-stack", "at": [-120, 0, 185], "radius": 18, "label": "Civic Crate Stack"}
+  ],
+  "population": {
+    "traffic": {
+      "count": 18,
+      "pool": [
+        {"prefab": "traffic_buggy_teal", "weight": 1},
+        {"prefab": "traffic_kestrel_silver", "weight": 1},
+        {"prefab": "traffic_buggy_rust", "weight": 1},
+        {"prefab": "traffic_marquis_plum", "weight": 1},
+        {"prefab": "traffic_bison_tan", "weight": 1},
+        {"prefab": "traffic_bus_green", "weight": 1},
+        {"prefab": "traffic_hauler_maroon", "weight": 1}
+      ]
+    },
+    "police": {"count": 4, "prefab": "interceptor_gt"},
+    "rivals": [
+      {"name": "Viper Blue", "prefab": "rival_viper_blue", "speedMs": 41},
+      {"name": "Solaris Gold", "prefab": "rival_solaris_gold", "speedMs": 39},
+      {"name": "Volt Green", "prefab": "rival_volt_green", "speedMs": 37}
+    ],
+    "pedestrians": {
+      "count": 26,
+      "crossers": 8,
+      "pool": [
+        {"prefab": "commuter", "weight": 1}
+      ],
+      "paths": [
+        [-140, -140, -140, -100],
+        [-100, -140, -60, -140],
+        [-50, -100, -50, -50],
+        [-190, -100, -190, -50],
+        [-140, 40, -100, 40],
+        [12, 20, 102, 20],
+        [12, 100, 102, 100],
+        [25, 15, 25, 105],
+        [92, 15, 92, 105],
+        [42, 42, 74, 78],
+        [-145, 130, -95, 130],
+        [-145, 175, -95, 175],
+        [238, 25, 238, 95],
+        [238, -100, 238, -50]
+      ]
+    }
+  },
+  "missions": [
+    {
+      "id": "old-midtown-blitz-harbor-dash",
+      "title": "Harbor Drawbridge Blitz",
+      "subtitle": "Beat the clock from Downtown across the Harbor Drawbridge to Pier Gate.",
+      "kind": "blitz",
+      "start": "start-central-plaza",
+      "checkpoints": ["cp-drawbridge-approach", "cp-harbor-pier-finish"],
+      "timeLimitSec": 45
+    },
+    {
+      "id": "old-midtown-checkpoint-midtown-loop",
+      "title": "Midtown Checkpoint Race",
+      "subtitle": "Open-city street sprint vs 3 Rival Drivers through Downtown, Harbor, and Park.",
+      "kind": "checkpoint",
+      "start": "start-downtown",
+      "checkpoints": ["cp-financial-plaza", "cp-north-bridge-entry", "cp-harbor-boulevard", "cp-central-park-crossing"],
+      "timeLimitSec": 105,
+      "rivals": true
+    },
+    {
+      "id": "old-midtown-circuit-downtown-gp",
+      "title": "Downtown L-Loop Circuit",
+      "subtitle": "2-lap closed-avenue circuit underneath the Elevated L track vs 3 Rival Drivers.",
+      "kind": "circuit",
+      "start": "start-civic-west",
+      "checkpoints": ["cp-west-loop-turn", "cp-north-west-corner", "cp-downtown-north-straight", "cp-central-plaza-hairpin"],
+      "timeLimitSec": 120,
+      "laps": 2,
+      "rivals": true
+    },
+    {
+      "id": "old-midtown-rampage-street-sweep",
+      "title": "Street Sweep Rampage",
+      "subtitle": "Smash 15 hydrants, streetlamps, crates, or barrels in 60 seconds.",
+      "kind": "rampage",
+      "start": "start-civic-plaza",
+      "checkpoints": ["cp-civic-crate-stack"],
+      "timeLimitSec": 60,
+      "targetSmashCount": 15
+    },
+    {
+      "id": "old-midtown-cruise-free-roam",
+      "title": "Midtown Free Cruise",
+      "subtitle": "Explore downtown alleys, Elevated L tracks, Central Park jumps, and harbor bridges.",
+      "kind": "cruise",
+      "start": "start-central-plaza"
+    }
+  ]
+}

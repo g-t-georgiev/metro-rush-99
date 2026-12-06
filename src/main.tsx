@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
+import { levelPacks } from './game/content/levelPacks';
 import { isPlaytestUrl } from './game/content/playtest';
 import { PlaytestSession } from './game/playtestSession';
 import { GameHostProvider } from './hooks';
@@ -24,11 +25,15 @@ function startPlaytest(): PlaytestSession | null {
 }
 
 startServiceWorker();
-const playtest = startPlaytest();
 
-createRoot(document.getElementById('root')!).render(
-  <GameHostProvider host={playtest?.host}>
-    <App />
-    {playtest && <PlaytestBadge session={playtest} />}
-  </GameHostProvider>,
-);
+// Downloaded cities join the catalog before the first world is built (and the saved city is checked against it).
+void levelPacks.loadInstalled().finally(() => {
+  const playtest = startPlaytest();
+  createRoot(document.getElementById('root')!).render(
+    <GameHostProvider host={playtest?.host}>
+      <App />
+      {playtest && <PlaytestBadge session={playtest} />}
+    </GameHostProvider>,
+  );
+  void levelPacks.refresh();
+});

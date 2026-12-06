@@ -2,7 +2,7 @@
  * Generates files derived from content/:
  * - content/schema/*.schema.json from the zod schemas in packages/content;
  * - packages/sim/src/game/content/contentFiles.generated.ts, which imports every JSON file
- *   under content/ (except schema/) so Vite, Bun and the server bundle them.
+ *   under content/ (except schema/ and packs/) so Vite, Bun and the server bundle them.
  *
  * With --check, writes nothing and exits non-zero if any output is stale.
  *
@@ -35,7 +35,8 @@ export function listContentJson(dir = contentDir): string[] {
   const walk = (d: string): string[] =>
     fs.readdirSync(d, { withFileTypes: true }).flatMap((entry) => {
       const full = path.join(d, entry.name);
-      if (entry.isDirectory()) return entry.name === 'schema' && d === contentDir ? [] : walk(full);
+      // schema/ is generated; packs/ are levels the server hands out, not bundled (roadmap 6.4).
+      if (entry.isDirectory()) return (entry.name === 'schema' || entry.name === 'packs') && d === dir ? [] : walk(full);
       return entry.name.endsWith('.json') ? [path.relative(dir, full).split(path.sep).join('/')] : [];
     });
   return fs.existsSync(dir) ? walk(dir).sort() : [];

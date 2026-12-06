@@ -157,6 +157,26 @@ skill:
   when the tab comes back, and `UpdateNotice` says "works offline" after the
   first install or offers Restart when a new build waits (the worker takes
   over on `SKIP_WAITING`, then the page reloads once).
+- Level packs (roadmap 6.4): `content/packs/<id>/level.json` are levels
+  the server hands out but the app does not bundle (`gen-content` skips
+  `packs/`; the content test still validates them; `old-midtown`, the
+  original hand-made city with its own mission ids, is the first).
+  `apps/server/src/content/levelPacks.ts` reads `content/levels` and
+  `content/packs`, checks each with `checkLevelPack` (`@metro/content`: the
+  level schema, and every car, prefab, structure and theme it names must be
+  in the app's catalog), adds packs to the server's `GAME_CONTENT` (rooms,
+  races, time trials) and serves `GET /api/levels` (`LevelPackInfo`, hidden
+  levels left out) and `GET /api/levels/:id` (ETag = `levelVersion`, a
+  16-hex fingerprint of the parsed level, the same in browser and server);
+  the dev server re-reads them per request. On the client
+  `src/game/content/levelPacks.ts` (`levelPacks`) keeps downloads in IndexedDB
+  `metro_rush_99_packs` and adds them to `GAME_CONTENT` in `main.tsx` before
+  the first render; the World tab's `LevelPacksPanel` downloads, updates (a
+  bundled city whose server layout differs, same or newer revision) and
+  removes them (a removed update brings back the bundled layout). Joining a
+  room on a city this device lacks downloads it first (`GameHost` takes an
+  `ensureLevel`). City lists and `ProgressionService`'s win cap read the
+  catalog when used, never once at import, so a download shows at once.
 - `tests/` — `bun test` unit tests (`bun run test`); CI runs them.
 - `packages/shared/` — Shared ECS runtime (`ECSWorld`, `Component`, `System`)
   and network/storage DTOs (`@metro/shared`).

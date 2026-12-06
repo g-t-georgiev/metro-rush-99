@@ -42,6 +42,12 @@ export class ContentCatalog {
     this.sources.set(`${format}#${id}`, source);
   }
 
+  /** Takes an entry out (a level pack the player removed); true when there was one. */
+  public remove(format: ContentFormat, id: string): boolean {
+    this.sources.delete(`${format}#${id}`);
+    return this.byFormat.get(format)?.delete(id) ?? false;
+  }
+
   /** The file an entry came from, for error messages. */
   public sourceOf(format: ContentFormat, id: string): string {
     return this.sources.get(`${format}#${id}`) ?? `${format}#${id}`;
