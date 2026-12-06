@@ -4,6 +4,7 @@ import { StorageDriverType } from '@metro/storage';
 import { Database, Network, Trash2, Wifi } from 'lucide-react';
 import { BACKEND_ENABLED } from '../../config/runtime';
 import { GameWorld } from '../../game/gameWorld';
+import { openRoomId } from '../../network/sessionParams';
 import { useGameEvent, useGameEventListener, useGameWorld } from '../../hooks';
 import { INITIAL_NETWORK, INITIAL_STORAGE } from '../initialState';
 
@@ -20,7 +21,8 @@ export function NetworkTab() {
   const storage = useGameEvent('STORAGE_STATUS', INITIAL_STORAGE);
 
   // Start the form from the live session so reopening the panel keeps the current room.
-  const [roomInput, setRoomInput] = useState(network.roomId || 'midtown-open');
+  const cityRoom = openRoomId(world?.citySelection.levelId ?? 'midtown');
+  const [roomInput, setRoomInput] = useState(network.roomId || cityRoom);
   const [callsignInput, setCallsignInput] = useState(network.callsign || 'Kestrel-01');
   const [runs, setRuns] = useState<RunRecordDTO[]>([]);
   const [busy, setBusy] = useState(false);
@@ -61,7 +63,7 @@ export function NetworkTab() {
   const handleJoinRoom = (e: React.FormEvent) => {
     e.preventDefault();
     if (!world) return;
-    const cleanRoom = roomInput.trim() || 'midtown-open';
+    const cleanRoom = roomInput.trim() || cityRoom;
     const cleanCallsign = callsignInput.trim() || 'Kestrel-01';
     world.realtime.joinRoom(cleanRoom, cleanCallsign, [0.92, 0.22, 0.14]);
   };
@@ -106,6 +108,9 @@ export function NetworkTab() {
           >
             Join / Sync Room
           </button>
+          <p className="text-xs text-slate-500">
+            A room plays one city, set by its first driver. Joining a room on another city loads that city.
+          </p>
         </form>
 
         <div className="border-t border-white/10 pt-2 space-y-1.5">
@@ -114,7 +119,7 @@ export function NetworkTab() {
             <span className="text-slate-400">{network.localPeerId ?? 'connecting'}</span>
           </div>
           {network.peers.length === 0 ? (
-            <p className="text-xs text-slate-500">Open a second tab to see live WebRTC P2P multiplayer cars in Midtown.</p>
+            <p className="text-xs text-slate-500">Open a second tab to see live WebRTC P2P multiplayer cars in this city.</p>
           ) : (
             network.peers.map((peer) => (
               <div

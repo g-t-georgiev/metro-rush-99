@@ -123,12 +123,24 @@ export interface RealtimeHubOptions {
 
 interface RoomState {
   roomId: string;
+  /** The level the room plays, set by the first player who names one; null until then. */
+  levelId: string | null;
   peers: Map<string, ClientSession>;
   race: RaceRoom;
   /** The race changed since it was last sent to the room. */
   raceDirty: boolean;
   /** The room's cars, when the server runs them. */
   sim: AuthorityRoom | null;
+}
+
+/** A level id as content names them; null for anything else. */
+function sanitizeLevelId(value: unknown): string | null {
+  return typeof value === 'string' && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(value) ? value : null;
+}
+
+/** A room plays one level: picks and cars for any other are turned away. */
+function onRoomLevel(room: RoomState, levelId: string): boolean {
+  return room.levelId === null || room.levelId === levelId;
 }
 
 function isValidVec3(v: unknown): v is { x: number; y: number; z: number } {
@@ -232,14 +244,14 @@ export class RealtimeHub {
     for (const socket of this.sessions.keys()) socket.close(1001, 'Server restarting');
   }
 
-  public getRoomSummaries(): Array<{ roomId: string; peerCount: number; peers: string[] }> {
-    const out: Array<{ roomId: string; peerCount: number; peers: string[] }> = [];
+  public getRoomSummaries(): Array<{ roomId: string; levelId: string | null; peerCount: number; peers: string[] }> {
+    const out: Array<{ roomId: string; levelId: string | null; peerCount: number; peers: string[] }> = [];
     for (const room of this.rooms.values()) {
       const peers: string[] = [];
       for (const sess of room.peers.values()) {
         if (sess.info) peers.push(sess.info.name);
       }
-      out.push({ roomId: room.roomId, peerCount: room.peers.size, peers });
+      out.push({ roomId: room.roomId, levelId: room.levelId, peerCount: room.peers.size, peers });
     }
     return out;
   }
@@ -352,7 +364,14 @@ export class RealtimeHub {
           ? msg.color
           : [0.18, 0.62, 0.94];
 
+        const levelId = sanitizeLevelId(msg.levelId);
         let room = this.rooms.get(roomId);
+        // A player alone in the room may take it to another level; anyone else joins the room's level.
+        const othersInRoom = room ? room.peers.size - (room.peers.has(session.peerId) ? 1 : 0) : 0;
+        if (room?.levelId && levelId && room.levelId !== levelId && othersInRoom > 0) {
+          this.send(session, { type: 'room:refused', roomId, reason: 'other_level', levelId: room.levelId });
+          return;
+        }
         const already = room?.peers.has(session.peerId) ?? false;
         if (!already && room && room.peers.size >= this.limits.maxPeersPerRoom) {
           this.send(session, { type: 'room:refused', roomId, reason: 'full' });
@@ -370,6 +389,7 @@ export class RealtimeHub {
           room = this.createRoom(roomId);
           this.rooms.set(roomId, room);
         }
+        if (levelId && (!room.levelId || room.peers.size === 0)) room.levelId = levelId;
 
         const peerInfo: RoomPeerInfo = {
           peerId: session.peerId,
@@ -402,6 +422,7 @@ export class RealtimeHub {
           serverTime: Date.now(),
           ...(isConditioned(this.netConditions) ? { netConditions: this.netConditions } : {}),
           ...(this.authority === 'server' ? { authority: 'server' as const } : {}),
+          ...(room.levelId ? { levelId: room.levelId } : {}),
         });
 
         this.broadcastRoom(
@@ -425,7 +446,7 @@ export class RealtimeHub {
         if (!session.roomId || !session.info) return;
         const room = this.rooms.get(session.roomId);
         const batch = parseInputBatch(msg.batch);
-        if (room?.sim && batch) room.sim.receive(session.peerId, batch);
+        if (room?.sim && batch && onRoomLevel(room, batch.cfg.levelId)) room.sim.receive(session.peerId, batch);
         if (isFiniteNumber(msg.simAck)) session.simEncoder.ack(msg.simAck);
         return;
       }
@@ -471,7 +492,7 @@ export class RealtimeHub {
 
       case 'race:select': {
         const room = session.roomId ? this.rooms.get(session.roomId) : undefined;
-        if (room && typeof msg.levelId === 'string' && typeof msg.missionId === 'string') {
+        if (room && typeof msg.levelId === 'string' && typeof msg.missionId === 'string' && onRoomLevel(room, msg.levelId)) {
           room.race.select(msg.levelId, msg.missionId, msg.mode === 'pursuit' ? 'pursuit' : 'race');
         }
         return;
@@ -575,6 +596,7 @@ export class RealtimeHub {
   private createRoom(roomId: string): RoomState {
     const room: RoomState = {
       roomId,
+      levelId: null,
       peers: new Map(),
       raceDirty: false,
       sim: this.authority === 'server' ? new AuthorityRoom(this.options.authorityLevels ?? contentAuthorityLevel) : null,

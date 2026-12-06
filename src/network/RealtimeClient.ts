@@ -56,6 +56,8 @@ export interface RealtimeClientOptions {
    * network, so every car state goes through the server and its conditions.
    */
   rtc?: boolean;
+  /** The level this client drives: rooms play one level and refuse joins from another. */
+  levelId?: string;
 }
 
 interface ManagedPeer {
@@ -81,6 +83,7 @@ export class RealtimeClient {
   private callsign = 'Kestrel-01';
   private color: [number, number, number] = [0.92, 0.22, 0.14];
   private localPeerId: string | null = null;
+  private joinedRoomId: string | null = null;
   private netConditions: NetConditions | null = null;
   private race: RaceStateDTO | null = null;
   private raceReceivedAt = 0;
@@ -88,6 +91,7 @@ export class RealtimeClient {
   private readonly simDecoder = new SimStateDecoder();
   private readonly enabled: boolean;
   private readonly rtcEnabled: boolean;
+  private readonly levelId: string | undefined;
 
   private readonly peers = new Map<string, ManagedPeer>();
   private readonly statusListeners = new Set<(status: NetworkStatusSnapshot) => void>();
@@ -101,6 +105,11 @@ export class RealtimeClient {
   public onOwnCarState: ((car: SimCarDTO) => void) | null = null;
   /** The room switched to or from server-run cars (on joining). */
   public onAuthorityChanged: ((authority: NetAuthority) => void) | null = null;
+  /**
+   * The room plays another level. Load that level and join the room again
+   * from a client on it; with no handler the refusal is only shown.
+   */
+  public onRoomOnOtherLevel: ((roomId: string, levelId: string) => void) | null = null;
 
   private readonly rtcConfig: RTCConfiguration = {
     iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
@@ -109,6 +118,7 @@ export class RealtimeClient {
   constructor(options: RealtimeClientOptions = {}) {
     this.enabled = options.enabled ?? true;
     this.rtcEnabled = options.rtc ?? true;
+    this.levelId = options.levelId;
     this.wsState = this.enabled ? 'disconnected' : 'offline';
   }
 
@@ -176,12 +186,18 @@ export class RealtimeClient {
           roomId: this.roomId,
           name: this.callsign,
           color: this.color,
+          ...this.levelField(),
         });
       }
       return;
     }
 
     this.openSocket();
+  }
+
+  /** The room the server last welcomed this client into; null before any. */
+  public joinedRoom(): string | null {
+    return this.joinedRoomId;
   }
 
   public joinRoom(roomId: string, callsign: string, color?: [number, number, number]): void {
@@ -195,10 +211,15 @@ export class RealtimeClient {
         roomId: this.roomId,
         name: this.callsign,
         color: this.color,
+        ...this.levelField(),
       });
     } else {
       this.connect(roomId, callsign, color);
     }
+  }
+
+  private levelField(): { levelId?: string } {
+    return this.levelId ? { levelId: this.levelId } : {};
   }
 
   private openSocket(): void {
@@ -225,6 +246,7 @@ export class RealtimeClient {
         roomId: this.roomId,
         name: this.callsign,
         color: this.color,
+        ...this.levelField(),
       });
 
       if (this.pingTimer !== null) window.clearInterval(this.pingTimer);
@@ -278,6 +300,14 @@ export class RealtimeClient {
       }
 
       case 'room:refused': {
+        // The server keeps the client where it was: a reconnect goes back there, not to the refused room.
+        if (this.joinedRoomId) this.roomId = this.joinedRoomId;
+        if (msg.reason === 'other_level' && msg.levelId) {
+          this.refused = `Room ${msg.roomId} plays ${msg.levelId}`;
+          this.emitStatus();
+          this.onRoomOnOtherLevel?.(msg.roomId, msg.levelId);
+          return;
+        }
         this.refused = msg.reason === 'full' ? `Room ${msg.roomId} is full` : 'The server has no room for a new game right now';
         this.emitStatus();
         return;
@@ -288,6 +318,7 @@ export class RealtimeClient {
         this.failedConnects = 0;
         this.localPeerId = msg.peerId;
         this.roomId = msg.roomId;
+        this.joinedRoomId = msg.roomId;
         this.netConditions = msg.netConditions ?? null;
         this.setAuthority(msg.authority ?? 'client');
         this.simDecoder.reset();

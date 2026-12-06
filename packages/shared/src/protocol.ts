@@ -80,6 +80,11 @@ export type WsClientMessage =
       roomId: string;
       name: string;
       color: [number, number, number];
+      /**
+       * The level the client drives. The first player to bring one sets the
+       * room's level; a join on another level is refused with 'other_level'.
+       */
+      levelId?: string;
     }
   | {
       type: 'room:leave';
@@ -149,6 +154,8 @@ export type WsServerMessage =
       netConditions?: NetConditions;
       /** 'server' when the server runs every car: send `input:frames`, not `ws:state`. Absent means 'client'. */
       authority?: NetAuthority;
+      /** The room's level; absent until a player who names one has joined. */
+      levelId?: string;
     }
   | {
       /** Every car the server runs in the room, after its latest step (decode with `SimStateDecoder`). */
@@ -204,10 +211,15 @@ export type WsServerMessage =
       message: string;
     }
   | {
-      /** A join turned away: the room has a full grid, or the server has all the rooms it takes. */
+      /**
+       * A join turned away: the room has a full grid, the server has all the
+       * rooms it takes, or the room plays another level ('other_level', with
+       * that level in `levelId` so the client can load it and join again).
+       */
       type: 'room:refused';
       roomId: string;
-      reason: 'full' | 'server_busy';
+      reason: 'full' | 'server_busy' | 'other_level';
+      levelId?: string;
     };
 
 export interface WebRTCDataPacket {
