@@ -12,6 +12,7 @@ import { RearViewMirrorFrame } from './ui/hud/RearViewMirrorFrame';
 import { SplashNotice } from './ui/hud/SplashNotice';
 import { ClassRaceNotice } from './ui/hud/ClassRaceNotice';
 import { RadioNotice } from './ui/hud/RadioNotice';
+import { UpdateNotice } from './ui/hud/UpdateNotice';
 import { RacePanel } from './ui/hud/RacePanel';
 import { useTelemetry } from './ui/useTelemetry';
 
@@ -56,6 +57,7 @@ export default function App() {
       <SplashNotice />
       <RadioNotice />
       <ClassRaceNotice />
+      <UpdateNotice />
 
       {/* WebGL2 Fallback / Context Loss Overlay */}
       {(webglError || contextLost) && (

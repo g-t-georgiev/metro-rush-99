@@ -5,6 +5,7 @@ import { PlaytestSession } from './game/playtestSession';
 import { GameHostProvider } from './hooks';
 // Listen for the browser's install offer from the start: it can fire before React renders.
 import './pwa/installPrompt';
+import { startServiceWorker } from './pwa/registerServiceWorker';
 import { PlaytestBadge } from './ui/PlaytestBadge';
 import './index.css';
 
@@ -22,6 +23,7 @@ function startPlaytest(): PlaytestSession | null {
   return session;
 }
 
+startServiceWorker();
 const playtest = startPlaytest();
 
 createRoot(document.getElementById('root')!).render(

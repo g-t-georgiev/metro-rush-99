@@ -142,6 +142,21 @@ skill:
   `useInstallState` shows the HUD's Install button while one is open.
   Safari has no offer: Share → Add to Home Screen uses the
   `apple-touch-icon` and meta tags in `index.html`.
+  Offline (roadmap 6.2): `src/pwa/sw.ts` is a third build input, written
+  as `sw.js` with no imports (`vite.config.ts` `entryFileNames`; never import
+  `swRoutes.ts` from page code or it splits into a shared chunk, and the
+  build fails). `scripts/pwaServiceWorker.ts` fills its
+  `__PRECACHE_MANIFEST__` with every built and `public/` file (no `.md`,
+  maps or server bundle) and a version hashed from their contents. Rules in
+  `swRoutes.ts`: page loads get the cached game or editor page whatever the
+  query, the game's files are cache-first, `/api/` and `/ws` always go to
+  the network, Google Fonts are cached as used. Cache names carry the scope
+  (`metro-rush:<path>:<version>`), so Pages previews on one origin keep
+  their own. `registerServiceWorker.ts` registers it in production builds
+  only (dev unregisters any left over), checks for a new build hourly and
+  when the tab comes back, and `UpdateNotice` says "works offline" after the
+  first install or offers Restart when a new build waits (the worker takes
+  over on `SKIP_WAITING`, then the page reloads once).
 - `tests/` — `bun test` unit tests (`bun run test`); CI runs them.
 - `packages/shared/` — Shared ECS runtime (`ECSWorld`, `Component`, `System`)
   and network/storage DTOs (`@metro/shared`).
