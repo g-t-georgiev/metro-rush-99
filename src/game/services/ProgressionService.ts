@@ -7,10 +7,12 @@ const DEFAULT_VEHICLE: VehicleArchetypeId = DEFAULT_VEHICLE_ID;
 
 /** Only races count toward unlocks: a Rampage or a cruise has no one to beat. */
 const WIN_KINDS: ReadonlySet<MissionKind> = new Set<MissionKind>(['blitz', 'checkpoint', 'circuit', 'delivery', 'escape', 'stunt', 'tail']);
-/** The most wins anyone can earn: one per winnable mission in every city. */
-const MAX_WINS = listLevels()
-  .flatMap((l) => missionsFromLevel(getLevel(l.id)))
-  .filter((m) => WIN_KINDS.has(m.kind)).length;
+/** The most wins anyone can earn: one per winnable mission in every city, downloaded ones included. */
+function maxWins(): number {
+  return listLevels()
+    .flatMap((l) => missionsFromLevel(getLevel(l.id)))
+    .filter((m) => WIN_KINDS.has(m.kind)).length;
+}
 
 /** The subset of the Web Storage API this service needs (localStorage in the browser). */
 export type KeyValueStore = Pick<Storage, 'getItem' | 'setItem'>;
@@ -132,5 +134,5 @@ export class ProgressionService {
 
 function toWinCount(value: unknown): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) return 0;
-  return Math.min(MAX_WINS, Math.max(0, Math.floor(value)));
+  return Math.min(maxWins(), Math.max(0, Math.floor(value)));
 }

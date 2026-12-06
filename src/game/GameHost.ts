@@ -9,6 +9,7 @@ import { GameSessionState, GameWorld } from './gameWorld';
 import { ContentFormat } from '@metro/content';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { openRoomId } from '../network/sessionParams';
+import { levelPacks } from './content/levelPacks';
 import { CityPreference, CitySelection, validCity } from './services/CityPreference';
 
 type WorldFactory = (canvas: HTMLCanvasElement, events: GameEvents, city: CitySelection) => GameWorld;
@@ -44,6 +45,8 @@ export class GameHost {
   constructor(
     createWorld: WorldFactory = (canvas, events, city) => new GameWorld(canvas, events, city),
     private readonly cityPreference: CityPreference = new CityPreference(),
+    /** Gets a level this device lacks (a downloadable city a room plays); true once it is in the catalog. */
+    private readonly ensureLevel: (levelId: string) => Promise<boolean> = (id) => levelPacks.ensureLevel(id),
   ) {
     this.createWorld = createWorld;
     this.city = cityPreference.load();
@@ -97,15 +100,26 @@ export class GameHost {
 
   /**
    * A room the player tried to join plays another level: load that level
-   * (in its own theme) and join the room from it. A level this build does not
-   * have leaves the player where they are, with the refusal shown.
+   * (in its own theme) and join the room from it, downloading it first when
+   * the server has it as a level pack. A level neither has leaves the player
+   * where they are, with the refusal shown.
    */
   private followRoom(roomId: string, levelId: string): void {
-    const level = GAME_CONTENT.get(ContentFormat.Level, levelId);
-    if (!level || levelId === this.city.levelId) return;
-    const next = validCity({ levelId, themeId: level.theme });
-    if (next.levelId !== levelId) return;
-    this.selectCity(next, roomId);
+    if (levelId === this.city.levelId) return;
+    const go = () => {
+      const level = GAME_CONTENT.get(ContentFormat.Level, levelId);
+      if (!level) return;
+      const next = validCity({ levelId, themeId: level.theme });
+      if (next.levelId === levelId) this.selectCity(next, roomId);
+    };
+    if (GAME_CONTENT.get(ContentFormat.Level, levelId)) {
+      go();
+      return;
+    }
+    // A city this device lacks: download it from the server's level packs, then follow.
+    void this.ensureLevel(levelId).then((ok) => {
+      if (ok) go();
+    });
   }
 
   /**

@@ -6,9 +6,9 @@ import { GRAPHICS_QUALITIES, TimeOfDay } from '../../engine/renderer';
 import { useTelemetry } from '../useTelemetry';
 import { MIXER_CHANNELS, MixerChannel } from '../../engine/audio';
 import { radioStations, RADIO_OFF, stationLabel } from '../../game/content/stations';
+import { LevelPacksPanel, useLevelPacksRevision } from './LevelPacksPanel';
 
 const TIMES: TimeOfDay[] = ['morning', 'noon', 'evening', 'night'];
-const LEVELS = listLevels();
 const THEMES = listThemes();
 const WEATHERS: WeatherMode[] = ['clear', 'cloudy', 'rain', 'snow'];
 
@@ -28,12 +28,15 @@ function toggleClass(on: boolean): string {
 function CityPicker() {
   const host = useGameHost();
   const city = useGameEvent('WORLD_READY')?.city ?? host.getCity();
+  // A downloaded city joins the list as soon as it arrives.
+  useLevelPacksRevision();
+  const levels = listLevels();
   return (
     <div className="space-y-3">
       <div>
         <div className="text-xs font-semibold text-amber-400 mb-1.5">City</div>
         <div className="grid grid-cols-2 gap-1.5">
-          {LEVELS.map((l) => (
+          {levels.map((l) => (
             <button
               key={l.id}
               type="button"
@@ -61,6 +64,7 @@ function CityPicker() {
           ))}
         </div>
       </div>
+      <LevelPacksPanel />
       <a
         href={`${import.meta.env.BASE_URL}editor/`}
         target="_blank"

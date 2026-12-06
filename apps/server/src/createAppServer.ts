@@ -6,6 +6,7 @@ import { ServerSQLiteAdapter } from '@metro/storage/server';
 import { RealtimeHub, RealtimeHubOptions } from './RealtimeHub';
 import { createStorageRouter } from './StorageRoutes';
 import { createTimeTrialRouter, TimeTrialRouterOptions } from './leaderboard/timeTrialRoutes';
+import { createLevelPackRouter, LevelPackLibrary, loadLevelPacks } from './content/levelPacks';
 
 export interface AppServerHandle {
   server: http.Server;
@@ -24,6 +25,8 @@ export interface AppServerOptions {
   dbPath?: string;
   /** Behind a host's proxy: rate limits key on the forwarded client address. */
   trustProxy?: boolean;
+  /** Where the level packs are read from; `content/` under the working directory by default. */
+  contentDir?: string;
 }
 
 export async function startAppServer(port?: number, options: AppServerOptions = {}): Promise<AppServerHandle> {
@@ -41,6 +44,19 @@ export async function startAppServer(port?: number, options: AppServerOptions = 
     .registerAdapter(new MemoryAdapter());
 
   await storage.connect('sqlite', ['memory']);
+
+  // Level packs (roadmap 6.4). Read before anything plays, so rooms and time trials know the pack levels;
+  // the dev server reads them again on each request, so a level saved from the editor is served at once.
+  const contentDir = options.contentDir ?? path.resolve(process.cwd(), 'content');
+  let levelPacks: LevelPackLibrary = loadLevelPacks(contentDir);
+  for (const err of levelPacks.errors) console.warn(`[levels] skipped: ${err}`);
+  app.use(
+    '/api',
+    createLevelPackRouter(() => {
+      if (!isProd) levelPacks = loadLevelPacks(contentDir);
+      return levelPacks;
+    }),
+  );
 
   // Before the JSON parser below: a time trial's recording is bigger than it allows.
   app.use('/api', createTimeTrialRouter(storage, options.timeTrials));
