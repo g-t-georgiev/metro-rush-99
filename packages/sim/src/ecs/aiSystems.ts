@@ -790,6 +790,8 @@ export class RivalRaceSystem extends System {
       manager.setRaceStandings(1, 1);
       return;
     }
+    // Only the rivals of the race's class (or the open-race rivals) take part.
+    let racing = 0;
 
     const totalCps = mission.checkpoints.length;
     const totalLaps = mission.laps ?? 1;
@@ -801,8 +803,14 @@ export class RivalRaceSystem extends System {
     for (let i = 0; i < rivals.length; i++) {
       const id = rivals[i];
       const r = world.requireComponent(id, RivalBrainComponent);
-      const { body } = world.requireComponent(id, KinematicBodyComponent);
       const steer = world.requireComponent(id, SteeringComponent);
+      if (!r.racesIn(mission.carClass)) {
+        world.requireComponent(id, ActiveComponent).active = false;
+        steer.stop();
+        continue;
+      }
+      racing++;
+      const { body } = world.requireComponent(id, KinematicBodyComponent);
       world.requireComponent(id, ActiveComponent).active = true;
       steer.stop();
 
@@ -844,7 +852,7 @@ export class RivalRaceSystem extends System {
       }
     }
 
-    manager.setRaceStandings(1 + aheadCount, 1 + rivals.length);
+    manager.setRaceStandings(1 + aheadCount, 1 + racing);
   }
 
   /**

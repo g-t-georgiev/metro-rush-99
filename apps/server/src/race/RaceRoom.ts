@@ -16,6 +16,7 @@ import {
   RacerRole,
   RaceStateDTO,
 } from '@metro/shared';
+import { vehicleFitsClass } from '@metro/sim/game/vehicles';
 import type { RaceTrack, RaceTrackLookup } from './raceTrack';
 
 /** No car goes faster than this (400 km/h); a jump between two states that needs more is not driving. */
@@ -144,11 +145,15 @@ export class RaceRoom {
     return true;
   }
 
-  /** A racer on another level than the race cannot be ready: they would drive a different city. */
-  public setReady(peerId: string, ready: boolean, levelId: string, now: number): boolean {
+  /**
+   * A racer on another level than the race cannot be ready: they would drive
+   * a different city. Nor can one in a car of another class, in a class race.
+   */
+  public setReady(peerId: string, ready: boolean, levelId: string, now: number, vehicleId?: string): boolean {
     const r = this.racers.get(peerId);
     if (!r || this.phase !== 'lobby' || !this.track) return false;
     if (ready && levelId !== this.track.levelId) return false;
+    if (ready && this.mode === 'race' && !vehicleFitsClass(vehicleId ?? '', this.track.carClass)) return false;
     r.ready = ready;
     this.changed();
     this.tick(now);

@@ -6,6 +6,7 @@
   "name": "Apex Roadster",
   "tagline": "Featherweight RWD trackster. Blistering speed, fragile bodywork.",
   "order": 50,
+  "class": "sport",
   "physics": {
     "drivetrain": "RWD",
     "mass": 950,
@@ -38,7 +39,9 @@
     "primary": "#1f9ef2",
     "accent": "#38bdf8"
   },
-  "audio": {"engine": "engine.sport"},
+  "audio": {
+    "engine": "engine.sport"
+  },
   "unlock": {
     "winsRequired": 0
   }

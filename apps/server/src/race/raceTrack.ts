@@ -1,5 +1,6 @@
 import { ContentFormat } from '@metro/content';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
+import type { CarClass } from '@metro/content';
 import { MissionKind, missionsFromLevel } from '@metro/sim/game/missions';
 
 /** What the server needs of a mission to referee a race on it. */
@@ -9,6 +10,8 @@ export interface RaceTrack {
   title: string;
   kind: MissionKind;
   laps: number;
+  /** A class race: only cars of this class may be ready. */
+  carClass?: CarClass;
   checkpoints: ReadonlyArray<{ x: number; z: number; radius: number }>;
   spawn: { x: number; y: number; z: number; yawRad: number };
 }
@@ -31,6 +34,7 @@ export const contentRaceTrack: RaceTrackLookup = (levelId, missionId) => {
     title: m.title,
     kind: m.kind,
     laps: Math.max(1, m.laps ?? 1),
+    ...(m.carClass ? { carClass: m.carClass } : {}),
     checkpoints: m.checkpoints.map(({ x, z, radius }) => ({ x, z, radius })),
     spawn: { ...m.spawn },
   };

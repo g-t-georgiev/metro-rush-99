@@ -1,0 +1,14 @@
+{
+  "$schema": "../../../schema/vehicle.schema.json",
+  "format": "metro-rush/vehicle",
+  "version": 1,
+  "id": "rival_pip_red",
+  "extends": "pip_600",
+  "name": "Pip Rosso",
+  "roles": [
+    "rival"
+  ],
+  "visual": {
+    "primary": "#d61f2c"
+  }
+}

@@ -54,6 +54,15 @@
         ]
       }
     },
+    "class": {
+      "type": "string",
+      "enum": [
+        "compact",
+        "sport",
+        "heavy",
+        "special"
+      ]
+    },
     "ai": {
       "type": "object",
       "properties": {
@@ -124,6 +133,11 @@
         },
         "policeImmune": {
           "type": "boolean"
+        },
+        "offroadGrip": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
         }
       },
       "required": [
@@ -224,7 +238,11 @@
             "cruiser",
             "semi",
             "fastback",
-            "racer"
+            "racer",
+            "wagon",
+            "rally",
+            "van",
+            "dune"
           ]
         },
         "primary": {

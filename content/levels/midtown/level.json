@@ -4931,6 +4931,52 @@
       "subtitle": "Explore downtown: the park square, the raised freeway ramps and the long avenues.",
       "kind": "cruise",
       "start": "start-civic-center"
+    },
+    {
+      "id": "class-compact-cup",
+      "title": "Compact Cup",
+      "subtitle": "Compact cars only: West Side past Park Square to the South Finish vs 3 compact rivals.",
+      "kind": "checkpoint",
+      "start": "start-west-side",
+      "checkpoints": ["cp-race-park", "cp-race-north-east", "cp-race-east", "cp-race-south"],
+      "timeLimitSec": 165,
+      "rivals": true,
+      "carClass": "compact"
+    },
+    {
+      "id": "class-sport-circuit",
+      "title": "Sport Circuit Trophy",
+      "subtitle": "Sport cars only: 3 laps round Park Square vs 3 sport rivals.",
+      "kind": "circuit",
+      "start": "start-circuit-grid",
+      "checkpoints": ["cp-circuit-north", "cp-circuit-east", "cp-circuit-south", "cp-circuit-finish"],
+      "timeLimitSec": 330,
+      "laps": 3,
+      "rivals": true,
+      "carClass": "sport"
+    },
+    {
+      "id": "class-heavy-haul",
+      "title": "Heavy Haul Derby",
+      "subtitle": "Heavy vehicles only: 2 laps round Park Square vs a pickup, a van and a bus.",
+      "kind": "circuit",
+      "start": "start-circuit-grid",
+      "checkpoints": ["cp-circuit-north", "cp-circuit-east", "cp-circuit-south", "cp-circuit-finish"],
+      "timeLimitSec": 280,
+      "laps": 2,
+      "rivals": true,
+      "carClass": "heavy"
+    },
+    {
+      "id": "class-special-sprint",
+      "title": "Oddball Sprint",
+      "subtitle": "Special cars only: the Midtown street sprint vs a buggy, an electric car and a luxury coupe.",
+      "kind": "checkpoint",
+      "start": "start-west-side",
+      "checkpoints": ["cp-race-park", "cp-race-north-east", "cp-race-east", "cp-race-south"],
+      "timeLimitSec": 150,
+      "rivals": true,
+      "carClass": "special"
     }
   ],
   "population": {
@@ -4950,7 +4996,19 @@
     "rivals": [
       {"name": "Viper Blue", "prefab": "rival_viper_blue", "speedMs": 41},
       {"name": "Solaris Gold", "prefab": "rival_solaris_gold", "speedMs": 39},
-      {"name": "Volt Green", "prefab": "rival_volt_green", "speedMs": 37}
+      {"name": "Volt Green", "prefab": "rival_volt_green", "speedMs": 37},
+      {"name": "Pip Rosso", "prefab": "rival_pip_red", "speedMs": 33, "class": "compact"},
+      {"name": "Lumen Tide", "prefab": "rival_lumen_teal", "speedMs": 31, "class": "compact"},
+      {"name": "Buggy Violet", "prefab": "rival_buggy_violet", "speedMs": 32, "class": "compact"},
+      {"name": "Strata Noir", "prefab": "rival_strata_black", "speedMs": 43, "class": "sport"},
+      {"name": "Rumbler Blaze", "prefab": "rival_rumbler_orange", "speedMs": 42, "class": "sport"},
+      {"name": "Vortex Frost", "prefab": "rival_vortex_white", "speedMs": 45, "class": "sport"},
+      {"name": "Bison Coal", "prefab": "rival_bison_black", "speedMs": 31, "class": "heavy"},
+      {"name": "Courier Yellow", "prefab": "rival_van_yellow", "speedMs": 29, "class": "heavy"},
+      {"name": "Night Line", "prefab": "rival_bus_blue", "speedMs": 27, "class": "heavy"},
+      {"name": "Dune Lime", "prefab": "rival_dune_lime", "speedMs": 37, "class": "special"},
+      {"name": "Comet Rose", "prefab": "rival_comet_pink", "speedMs": 40, "class": "special"},
+      {"name": "Marquis Gilt", "prefab": "rival_marquis_gold", "speedMs": 36, "class": "special"}
     ],
     "pedestrians": {
       "count": 36,

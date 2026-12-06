@@ -5,6 +5,8 @@ import { ContentFormat } from '@metro/content';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import {
   buildVehicleRoster,
+  CAR_CLASS_ORDER,
+  rosterOfClass,
   DEFAULT_VEHICLE_ID,
   getVehicleArchetype,
   isKnownVehicleId,
@@ -28,14 +30,23 @@ describe('the full roster', () => {
   const starters = VEHICLE_ROSTER.filter((v) => v.unlockWinsRequired === 0);
   const unlockables = VEHICLE_ROSTER.filter((v) => v.unlockWinsRequired > 0);
 
-  test('ten cars: five to start with and five to unlock', () => {
-    expect(VEHICLE_ROSTER).toHaveLength(10);
-    expect(new Set(VEHICLE_ROSTER.map((v) => v.id)).size).toBe(10);
-    expect(starters).toHaveLength(5);
-    expect(unlockables).toHaveLength(5);
+  test('sixteen cars: seven to start with and nine to unlock', () => {
+    expect(VEHICLE_ROSTER).toHaveLength(16);
+    expect(new Set(VEHICLE_ROSTER.map((v) => v.id)).size).toBe(16);
+    expect(starters).toHaveLength(7);
+    expect(unlockables).toHaveLength(9);
   });
 
-  test('every unlock is reachable with the three races', () => {
+  test('four classes, each with a car to start with', () => {
+    for (const c of CAR_CLASS_ORDER) {
+      const cars = rosterOfClass(c);
+      expect(cars.length).toBeGreaterThanOrEqual(3);
+      expect(cars.some((v) => v.unlockWinsRequired === 0)).toBe(true);
+    }
+    expect(CAR_CLASS_ORDER.flatMap((c) => rosterOfClass(c))).toHaveLength(VEHICLE_ROSTER.length);
+  });
+
+  test('every unlock is reachable with the races', () => {
     const races = CITY_MISSIONS.filter((m) => ['blitz', 'checkpoint', 'circuit'].includes(m.kind)).length;
     for (const v of VEHICLE_ROSTER) expect(v.unlockWinsRequired).toBeLessThanOrEqual(races);
   });

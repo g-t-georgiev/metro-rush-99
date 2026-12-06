@@ -1,4 +1,4 @@
-import { BodyStyle, ContentFormat, VehiclePrefab, VehicleRole } from '@metro/content';
+import { BodyStyle, CAR_CLASSES, CarClass, ContentFormat, VehiclePrefab, VehicleRole } from '@metro/content';
 import { GAME_CONTENT } from './content/catalog';
 
 /** A vehicle catalog id, e.g. `kestrel_gt`; valid ids come from `content/catalog/vehicles/`. */
@@ -15,6 +15,8 @@ export interface VehicleArchetypeSpec {
   name: string;
   tagline: string;
   bodyStyle: BodyStyle;
+  /** Car class for class races; AI-only cars without one count as sport. */
+  carClass: CarClass;
   /** Who may drive it: the garage lists `player` cars; the level population picks AI cars by role. */
   roles: readonly VehicleRole[];
   /** Cruising speed on an open road, m/s, for AI drivers. */
@@ -44,6 +46,8 @@ export interface VehicleArchetypeSpec {
   primaryColor: [number, number, number];
   accentColor: string;
   policeImmune?: boolean;
+  /** 0..1: how much of grass's lost grip and extra drag this car shrugs off. */
+  offroadGrip: number;
   /** Sound id (or cue) of its engine: the vehicle file's `audio.engine`, else the theme's car or heavy engine. */
   engineSound: string;
 }
@@ -61,10 +65,12 @@ export function vehicleSpecFromPrefab(prefab: VehiclePrefab): VehicleArchetypeSp
     name: prefab.name,
     tagline: prefab.tagline ?? '',
     bodyStyle: visual.bodyStyle,
+    carClass: prefab.class ?? 'sport',
     roles: prefab.roles,
     cruiseSpeedMs: prefab.ai?.cruiseSpeedMs,
     ...physics,
     policeImmune: physics.policeImmune ?? false,
+    offroadGrip: physics.offroadGrip ?? 0,
     unlockWinsRequired: prefab.unlock?.winsRequired ?? 0,
     ...dimensions,
     suspensionRestLength: suspension.restLength,
@@ -103,4 +109,26 @@ export function getVehicleArchetype(id: VehicleArchetypeId): VehicleArchetypeSpe
 
 export function isKnownVehicleId(id: string): id is VehicleArchetypeId {
   return VEHICLE_ROSTER.some((v) => v.id === id);
+}
+
+/** What each class is called in menus. */
+export const CAR_CLASS_LABELS: Readonly<Record<CarClass, string>> = {
+  compact: 'Compact',
+  sport: 'Sport',
+  heavy: 'Heavy',
+  special: 'Special',
+};
+
+/** Classes in garage order. */
+export const CAR_CLASS_ORDER: readonly CarClass[] = CAR_CLASSES;
+
+/** The garage cars of one class, in garage order. */
+export function rosterOfClass(carClass: CarClass): VehicleArchetypeSpec[] {
+  return VEHICLE_ROSTER.filter((v) => v.carClass === carClass);
+}
+
+/** Whether `vehicleId` may enter a race for `carClass` (any car may enter an open race). */
+export function vehicleFitsClass(vehicleId: string, carClass: CarClass | undefined): boolean {
+  if (!carClass) return true;
+  return findVehicleSpec(vehicleId)?.carClass === carClass;
 }

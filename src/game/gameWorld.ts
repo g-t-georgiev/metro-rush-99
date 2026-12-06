@@ -56,8 +56,11 @@ import { findStation } from './content/stations';
 import { AudioPreference } from './services/AudioPreference';
 import { DifficultyTier, MissionManager, MissionProgressSnapshot } from '@metro/sim/game/missions';
 import {
+  CAR_CLASS_LABELS,
   findVehicleSpec,
   getVehicleArchetype,
+  rosterOfClass,
+  vehicleFitsClass,
   isKnownVehicleId,
   hexToRgb,
   VEHICLE_ROSTER,
@@ -413,6 +416,7 @@ export class GameWorld {
       levelId: city.levelId,
       startMission: (id) => {
         this.timeTrial.stop();
+        this.fitCarToMission(id);
         return this.sim.startMission(id);
       },
       holdAt: (pose) => this.sim.holdAt(pose),
@@ -432,7 +436,10 @@ export class GameWorld {
   public setRaceReady(ready: boolean): void {
     const race = this.realtime.getStatus().race;
     if (ready && !race?.missionId) this.selectRace(this.missions.getCurrentMission().id);
-    this.realtime.setRaceReady(ready, this.citySelection.levelId);
+    // A class race: take a car of the class to the grid (the server checks it).
+    const missionId = race?.missionId ?? this.missions.getCurrentMission().id;
+    if (ready && race?.mode !== 'pursuit') this.fitCarToMission(missionId);
+    this.realtime.setRaceReady(ready, this.citySelection.levelId, this.activeVehicleId);
   }
 
   /** Proposes a mission of this level as the room's next online race. */
@@ -778,8 +785,25 @@ export class GameWorld {
 
   public startMission(id: string): void {
     this.timeTrial.stop();
+    this.fitCarToMission(id);
     this.sim.startMission(id);
     this.snapCamera();
+  }
+
+  /**
+   * A class race only takes cars of its class: if the current car isn't one,
+   * switch to the first unlocked car of the class (every class has a starter)
+   * and say so. Returns false when no car of the class is unlocked.
+   */
+  private fitCarToMission(missionId: string): boolean {
+    const mission = this.missions.list().find((m) => m.id === missionId);
+    const carClass = mission?.carClass;
+    if (!carClass || vehicleFitsClass(this.activeVehicleId, carClass)) return true;
+    const car = rosterOfClass(carClass).find((v) => this.isVehicleUnlocked(v.id));
+    if (!car) return false;
+    this.selectVehicle(car.id);
+    this.events.emit('CAR_SWAPPED', { vehicleId: car.id, carName: car.name, classLabel: CAR_CLASS_LABELS[carClass], missionTitle: mission.title });
+    return true;
   }
 
   public restartMission(): void {
@@ -795,7 +819,9 @@ export class GameWorld {
 
   public cycleMission(): void {
     this.timeTrial.stop();
-    this.sim.cycleMission();
+    const m = this.sim.cycleMission();
+    // Swapping cars keeps the car where it is: start again on the grid in the new one.
+    if (m.carClass && !vehicleFitsClass(this.activeVehicleId, m.carClass) && this.fitCarToMission(m.id)) this.sim.restartMission();
     this.snapCamera();
   }
 
@@ -806,6 +832,7 @@ export class GameWorld {
    */
   public startTimeTrial(missionId: string, ghost: GhostChoice = { kind: 'personal' }): boolean {
     if (this.prediction || this.onlineRace.racing) return false;
+    this.fitCarToMission(missionId);
     this.lastGhostChoice = ghost;
     return this.timeTrial.start(missionId, ghost);
   }

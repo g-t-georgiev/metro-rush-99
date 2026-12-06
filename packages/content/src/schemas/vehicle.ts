@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { BODY_STYLES, ContentFormat, DRIVETRAINS, VEHICLE_ROLES } from '../kinds';
+import { BODY_STYLES, CAR_CLASSES, ContentFormat, DRIVETRAINS, VEHICLE_ROLES } from '../kinds';
 import { Finite, header, HexColor, Id, NonNegative, Positive, prefabBase } from './common';
 
 /** Handling and collision numbers, in SI units, as the physics step consumes them. */
@@ -15,6 +15,8 @@ export const VehiclePhysics = z.strictObject({
   lateralGrip: Positive,
   driftGrip: Positive,
   policeImmune: z.boolean().optional(),
+  /** 0..1: how much of the grip and speed grass takes from other cars this one keeps (off-road tyres). */
+  offroadGrip: z.number().min(0).max(1).optional(),
 });
 
 /** Body box and wheel placement, in metres. */
@@ -55,6 +57,8 @@ export const VehiclePrefab = z.strictObject({
   order: z.number().int().default(100),
   /** Who may drive it: `player` puts it in the garage; the others let a level's population use it. */
   roles: z.array(z.enum(VEHICLE_ROLES)).min(1).default(['player']),
+  /** Car class, for class races; every `player` car needs one (the content check says so). */
+  class: z.enum(CAR_CLASSES).optional(),
   /** Tuning for AI drivers of this car. */
   ai: z.strictObject({ cruiseSpeedMs: Positive.describe('m/s on an open road') }).optional(),
   physics: VehiclePhysics,

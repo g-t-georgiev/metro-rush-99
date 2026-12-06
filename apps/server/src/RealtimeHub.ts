@@ -480,7 +480,7 @@ export class RealtimeHub {
       case 'race:ready': {
         const room = session.roomId ? this.rooms.get(session.roomId) : undefined;
         if (room && typeof msg.levelId === 'string') {
-          room.race.setReady(session.peerId, msg.ready === true, msg.levelId, this.now());
+          room.race.setReady(session.peerId, msg.ready === true, msg.levelId, this.now(), typeof msg.vehicleId === 'string' ? msg.vehicleId : undefined);
         }
         return;
       }

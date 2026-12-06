@@ -16,7 +16,7 @@ import { RaycastVehicle, stepDynamicProps } from '../engine/physics';
 import type { CityBake } from '../game/cityBake';
 import { createCitySim } from '../game/citySim';
 import { MissionDefinition, MissionManager, playerStartedDriving } from '../game/missions';
-import { getVehicleArchetype, isKnownVehicleId } from '../game/vehicles';
+import { getVehicleArchetype, isKnownVehicleId, vehicleFitsClass } from '../game/vehicles';
 import { carStateError, loadCarState, saveCarState } from './netCar';
 import { PlayerCar } from './playerCar';
 
@@ -69,6 +69,7 @@ export function replayRun(rec: RunRecordingDTO, level: ReplayLevel): ReplayResul
   const mission = level.missions.find((m) => m.id === rec.missionId);
   if (!mission || !isRaceMission(mission)) return fail('Not a race on this level');
   if (!isKnownVehicleId(rec.vehicleId)) return fail('Unknown car');
+  if (!vehicleFitsClass(rec.vehicleId, mission.carClass)) return fail(`Not a ${mission.carClass} car`);
   const total = runStepCount(rec.inputs);
   if (rec.keyframes.length !== Math.floor(total / KEYFRAME_STEPS)) return fail('Keyframes do not match the inputs');
 

@@ -1,0 +1,14 @@
+{
+  "$schema": "../../../schema/vehicle.schema.json",
+  "format": "metro-rush/vehicle",
+  "version": 1,
+  "id": "rival_buggy_violet",
+  "extends": "buggy98",
+  "name": "Buggy Violet",
+  "roles": [
+    "rival"
+  ],
+  "visual": {
+    "primary": "#7b3fd6"
+  }
+}

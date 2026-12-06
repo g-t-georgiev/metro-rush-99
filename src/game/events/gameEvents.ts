@@ -32,6 +32,8 @@ export interface GameEventMap {
   MINIMAP_TOGGLE_REQUESTED: undefined;
   CHECKPOINT_CLEARED: { missionId: string };
   MISSION_COMPLETED: { missionId: string; kind: MissionKind; elapsedSec: number; wonRace: boolean };
+  /** A class race put the player in another car (theirs was of another class). */
+  CAR_SWAPPED: { vehicleId: string; carName: string; classLabel: string; missionTitle: string };
 }
 
 export type GameEventName = keyof GameEventMap;

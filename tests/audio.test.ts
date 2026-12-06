@@ -149,7 +149,7 @@ function sound(id: string): SoundDefinition {
 
 describe('sound content', () => {
   test('every bundled sound parses and every theme cue resolves', () => {
-    expect(GAME_CONTENT.all(ContentFormat.Sound).length).toBe(22);
+    expect(GAME_CONTENT.all(ContentFormat.Sound).length).toBe(23);
     for (const cue of Object.values(SoundCue)) {
       expect(themeSoundResolver(getTheme('metro-1999'))(cue)).toBeDefined();
       expect(themeSoundResolver(getTheme('harbor-dusk'))(cue)).toBeDefined();

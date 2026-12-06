@@ -148,7 +148,14 @@ skill:
   file and fail on stale generated files. Vehicles live in
   `content/catalog/vehicles/*.json`; `packages/sim/src/game/vehicles.ts` flattens them into
   `VEHICLE_CATALOG` (all) and `VEHICLE_ROSTER` (the `player` role, for the
-  garage), and `visual.bodyStyle` picks the mesh builder. Traffic, police,
+  garage), and `visual.bodyStyle` picks the mesh builder. Every player car
+  has a `class` (compact, sport, heavy, special; the content check enforces
+  it). A mission with `carClass` is a class race: `GameWorld` swaps the
+  player into the first unlocked car of the class (`CAR_SWAPPED` event,
+  `ClassRaceNotice`), only population rivals with that `class` race (rivals
+  without one race the open races), and the server refuses other cars
+  (`RaceRoom.setReady` takes the client's `vehicleId`; `replayRun` for time
+  trials). `physics.offroadGrip` (0..1) keeps grip and pace on grass. Traffic, police,
   rival and pedestrian spawns come from `population` in
   `content/levels/midtown/level.json`; `packages/sim/src/game/content/population.ts`
   resolves it with the level's seeded RNG (`createRng` in `@metro/content`).

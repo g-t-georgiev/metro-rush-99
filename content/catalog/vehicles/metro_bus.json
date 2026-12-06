@@ -6,6 +6,7 @@
   "name": "Metro Titan Bus",
   "tagline": "Heavy transit coach. Plows sedans aside without losing momentum.",
   "order": 60,
+  "class": "heavy",
   "physics": {
     "drivetrain": "RWD",
     "mass": 7800,
@@ -38,7 +39,9 @@
     "primary": "#2e8a6b",
     "accent": "#10b981"
   },
-  "audio": {"engine": "engine.heavy"},
+  "audio": {
+    "engine": "engine.heavy"
+  },
   "unlock": {
     "winsRequired": 1
   }

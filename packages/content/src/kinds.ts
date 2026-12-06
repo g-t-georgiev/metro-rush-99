@@ -59,9 +59,23 @@ export const BodyStyle = {
   Semi: 'semi',
   Fastback: 'fastback',
   Racer: 'racer',
+  Wagon: 'wagon',
+  Rally: 'rally',
+  Van: 'van',
+  Dune: 'dune',
 } as const;
 export type BodyStyle = ValueOf<typeof BodyStyle>;
 export const BODY_STYLES = valuesOf(BodyStyle);
+
+/** Car class: who a class race is open to. */
+export const CarClass = {
+  Compact: 'compact',
+  Sport: 'sport',
+  Heavy: 'heavy',
+  Special: 'special',
+} as const;
+export type CarClass = ValueOf<typeof CarClass>;
+export const CAR_CLASSES = valuesOf(CarClass);
 
 export const Drivetrain = {
   FWD: 'FWD',

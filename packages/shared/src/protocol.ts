@@ -125,6 +125,8 @@ export type WsClientMessage =
       type: 'race:ready';
       ready: boolean;
       levelId: string;
+      /** The car the client races in; a class race refuses a car of another class. */
+      vehicleId?: string;
     }
   | {
       /** The player's newest inputs, when the server runs the cars (see `netsim.ts`). */

@@ -1,0 +1,14 @@
+{
+  "$schema": "../../../schema/vehicle.schema.json",
+  "format": "metro-rush/vehicle",
+  "version": 1,
+  "id": "rival_bison_black",
+  "extends": "bison_hd",
+  "name": "Bison Coal",
+  "roles": [
+    "rival"
+  ],
+  "visual": {
+    "primary": "#25272b"
+  }
+}
