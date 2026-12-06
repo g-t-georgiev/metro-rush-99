@@ -1,3 +1,4 @@
+import type { OutboxReport } from '../services/RunOutbox';
 import type { StorageHealthMetrics } from '@metro/storage';
 import type { NetworkStatusSnapshot } from '../../network/RealtimeClient';
 import type { CityMapLayout } from '@metro/sim/game/cityBake';
@@ -34,6 +35,8 @@ export interface GameEventMap {
   MISSION_COMPLETED: { missionId: string; kind: MissionKind; elapsedSec: number; wonRace: boolean };
   /** A class race put the player in another car (theirs was of another class). */
   CAR_SWAPPED: { vehicleId: string; carName: string; classLabel: string; missionTitle: string };
+  /** Time trial runs kept while offline were sent, and this is what the server made of them. */
+  RUNS_SYNCED: { reports: OutboxReport[] };
 }
 
 export type GameEventName = keyof GameEventMap;

@@ -8,6 +8,8 @@ import {
 } from '@metro/shared';
 import type { StorageController } from '@metro/storage';
 import { RunRecorder } from '../sim/runRecorder';
+import type { KeyValueStore } from './services/ProgressionService';
+import { RunOutbox } from './services/RunOutbox';
 import type { Simulation } from '@metro/sim/sim/Simulation';
 
 /** Which ghost a time trial races: your own best here, a leaderboard row's, or none. */
@@ -18,6 +20,8 @@ export type TimeTrialResult =
   | { phase: 'checking'; timeMs: number }
   | { phase: 'saved'; timeMs: number; rank: number; personalBest: boolean }
   | { phase: 'local'; timeMs: number; personalBest: boolean }
+  /** The server could not be reached: kept here and sent when it can be. */
+  | { phase: 'queued'; timeMs: number; personalBest: boolean }
   | { phase: 'refused'; timeMs: number; reason: string }
   | { phase: 'aborted'; reason: string };
 
@@ -47,6 +51,10 @@ export interface TimeTrialHooks {
   showGhost(ghost: { name: string; vehicleId?: string; track: GhostTrackDTO } | null): void;
   snapCamera(): void;
   fetch?: (input: string, init?: RequestInit) => Promise<Response>;
+  /** false while the browser knows it has no network (`navigator.onLine`); assumed online when left out. */
+  online?: () => boolean;
+  /** Where runs waiting for the server are kept; local storage when left out. */
+  outboxStore?: KeyValueStore | null;
 }
 
 const personalBestId = (levelId: string, missionId: string): string => `pb.${levelId}.${missionId}`;
@@ -66,7 +74,12 @@ export class TimeTrialSession {
   /** The run is won and being saved and checked. */
   private finishing = false;
 
-  constructor(private readonly hooks: TimeTrialHooks) {}
+  /** Runs won while the server was out of reach, sent when it is back (null on a static build). */
+  public readonly outbox: RunOutbox | null;
+
+  constructor(private readonly hooks: TimeTrialHooks) {
+    this.outbox = hooks.backend ? new RunOutbox((name, run) => this.sendRun(name, run), hooks.outboxStore) : null;
+  }
 
   public get active(): boolean {
     return this.recorder?.state === 'recording';
@@ -178,8 +191,17 @@ export class TimeTrialSession {
       hud.result = { phase: 'local', timeMs: run.timeMs, personalBest };
       return;
     }
-    hud.result = { phase: 'checking', timeMs: run.timeMs };
-    const verdict = await this.submit(name, run);
+    const online = this.hooks.online?.() ?? true;
+    if (online) hud.result = { phase: 'checking', timeMs: run.timeMs };
+    const verdict = online ? await this.sendRun(name, run) : null;
+    if (!verdict) {
+      // No server to check it now: keep it for when there is.
+      this.outbox?.queue(name, run);
+      if (generation === this.generation) hud.result = { phase: 'queued', timeMs: run.timeMs, personalBest };
+      return;
+    }
+    // The server answers again: anything still waiting can go too.
+    if (this.outbox && this.outbox.pending > 0) void this.outbox.flush();
     if (generation !== this.generation) return;
     hud.result = verdict.ok
       ? { phase: 'saved', timeMs: verdict.timeMs, rank: verdict.rank, personalBest: verdict.personalBest }
@@ -203,17 +225,28 @@ export class TimeTrialSession {
     return this.hooks.fetch ?? ((input, init) => fetch(input, init));
   }
 
-  private async submit(name: string, run: RunRecordingDTO): Promise<RunVerdictDTO> {
+  /**
+   * Sends a run for checking. Null when the server could not be reached
+   * (no network, or a gateway with no server behind it), so it can be tried
+   * again; any answer from the server itself is a verdict.
+   */
+  public async sendRun(name: string, run: RunRecordingDTO): Promise<RunVerdictDTO | null> {
+    let res: Response;
     try {
-      const res = await this.http('/api/time-trials', {
+      res = await this.http('/api/time-trials', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ name, run }),
       });
+    } catch {
+      return null;
+    }
+    if (res.status === 502 || res.status === 503 || res.status === 504) return null;
+    try {
       const body = (await res.json()) as RunVerdictDTO;
       return body && typeof body.ok === 'boolean' ? body : { ok: false, reason: `Server said ${res.status}` };
     } catch {
-      return { ok: false, reason: 'The server could not be reached' };
+      return { ok: false, reason: `Server said ${res.status}` };
     }
   }
 
