@@ -94,6 +94,8 @@ export interface SimCarDTO {
   s: CarNetStateDTO;
   kmh: number;
   drift: boolean;
+  /** The car the player drives, so others draw and hear it. */
+  vehicleId?: string;
 }
 
 function isTuple(v: unknown, n: number): v is number[] {

@@ -71,6 +71,23 @@ describe('sim:state encoding', () => {
     expect(JSON.stringify(second).length).toBeLessThan(JSON.stringify(first).length / 3);
   });
 
+  test('the vehicle id goes with full rows and changes, and stays known between them', () => {
+    const enc = new SimStateEncoder();
+    const dec = new SimStateDecoder();
+    const withCar = (x: number, vehicleId: string) => ({ ...car('a', x), vehicleId });
+    const first = enc.encode([withCar(1, 'rumbler_68')], 0);
+    expect(first.cars[0].v).toBe('rumbler_68');
+    expect(dec.decode(first)![0].vehicleId).toBe('rumbler_68');
+    enc.ack(dec.latest);
+    const same = enc.encode([withCar(2, 'rumbler_68')], 0.05);
+    expect(same.cars[0].v).toBeUndefined();
+    expect(dec.decode(same)![0].vehicleId).toBe('rumbler_68');
+    enc.ack(dec.latest);
+    const swapped = enc.encode([withCar(3, 'metro_bus')], 0.1);
+    expect(swapped.cars[0].v).toBe('metro_bus');
+    expect(dec.decode(swapped)![0].vehicleId).toBe('metro_bus');
+  });
+
   test('a car that joined since the base comes as a full row', () => {
     const enc = new SimStateEncoder();
     const dec = new SimStateDecoder();

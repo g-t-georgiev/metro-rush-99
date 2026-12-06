@@ -10,6 +10,8 @@ import {
 import { GameInputController } from '../engine/input';
 import { clamp, mat4, quat, vec3, Vec3 } from '../engine/math';
 import { ParticleSystem } from '../engine/particles';
+import { restRideHeight } from '../engine/physics';
+import type { WheelLayout } from '../engine/vehicleMesh';
 import { GPUMesh, InstancedMeshBatch, RenderItem, WebGL2Renderer } from '../engine/renderer';
 import { Camera, TransformNode } from '../engine/scene';
 import { SnapshotBuffer } from '../engine/snapshotBuffer';
@@ -18,7 +20,9 @@ import { RealtimeClient } from '../network/RealtimeClient';
 import {
   ActiveComponent,
   CameraRigComponent,
+  KinematicBodyComponent,
   MissionBeaconComponent,
+  PoliceBrainComponent,
   PlayerVehicleComponent,
   PlayerVisualComponent,
   RemoteVehicleComponent,
@@ -47,6 +51,7 @@ export class InputSystem extends System {
     onToggleWideFov: () => void;
     onToggleMinimap: () => void;
     onToggleHeadlights: () => void;
+    onCycleRadio: () => void;
     onHorn: () => void;
   };
 
@@ -65,6 +70,7 @@ export class InputSystem extends System {
       onToggleWideFov: () => void;
       onToggleMinimap: () => void;
       onToggleHeadlights: () => void;
+      onCycleRadio: () => void;
       onHorn: () => void;
     },
   ) {
@@ -87,6 +93,7 @@ export class InputSystem extends System {
     if (this.controller.wasPressed('toggleWideFov')) this.actions.onToggleWideFov();
     if (this.controller.wasPressed('toggleMinimap')) this.actions.onToggleMinimap();
     if (this.controller.wasPressed('toggleHeadlights')) this.actions.onToggleHeadlights();
+    if (this.controller.wasPressed('cycleRadio')) this.actions.onCycleRadio();
     if (this.controller.wasPressed('horn')) this.actions.onHorn();
 
     const drive = this.controller.getDriveInputs();
@@ -102,6 +109,36 @@ export interface RemoteCarMeshes {
   body: GPUMesh;
   wheel: GPUMesh;
   texture: WebGLTexture;
+}
+
+/**
+ * What a remote car or ghost looks like when its car is known: a white body
+ * of that car's style (tinted by the player's colour), its wheels and where
+ * they sit.
+ */
+export interface RemoteCarLook {
+  body: GPUMesh;
+  wheel: GPUMesh;
+  wheels: WheelLayout;
+}
+
+/** Finds the look of a vehicle id; null keeps the default car. */
+export type RemoteCarLookup = (vehicleId: string) => RemoteCarLook | null;
+
+/** Puts a remote car (or ghost) in its own car: body and wheel meshes, wheel positions. */
+export function dressRemoteCar(remote: RemoteVehicleComponent, look: RemoteCarLook): void {
+  const w = look.wheels;
+  remote.renderItems[0].mesh = look.body;
+  const at: Array<[number, number]> = [
+    [-w.trackX, w.frontZ],
+    [w.trackX, w.frontZ],
+    [-w.trackX, w.rearZ],
+    [w.trackX, w.rearZ],
+  ];
+  for (let i = 0; i < 4; i++) {
+    remote.renderItems[i + 1].mesh = look.wheel;
+    vec3.set(remote.wheelNodes[i].position, at[i][0], w.centerY, at[i][1]);
+  }
 }
 
 /** Another car drawn in the world without physics: a remote player's, or a time trial's ghost. */
@@ -145,6 +182,8 @@ export function spawnRemoteCar(
       boundingCenter: vec3.clone(tf.position),
       boundingScale: 2.8,
       reflectStrength: 0.35,
+      // A ghost is only a guide: it throws no shadow.
+      castShadow: !car.ghost,
     },
   ];
   for (let i = 0; i < 4; i++) {
@@ -152,9 +191,10 @@ export function spawnRemoteCar(
       mesh: meshes.wheel,
       texture: meshes.texture,
       worldMatrix: wheelNodes[i].worldMatrix,
-      tint: [1, 1, 1, 1],
+      tint: [1, 1, 1, car.tint[3]],
       boundingCenter: vec3.clone(tf.position),
       boundingScale: 2.2,
+      castShadow: !car.ghost,
     });
   }
 
@@ -180,12 +220,15 @@ export class GhostPlaybackSystem extends System {
   private entity: EntityId | null = null;
   private t = 0;
 
-  constructor(private readonly meshes: RemoteCarMeshes) {
+  constructor(
+    private readonly meshes: RemoteCarMeshes,
+    private readonly lookOf: RemoteCarLookup = () => null,
+  ) {
     super();
   }
 
-  /** Shows `samples` as the ghost named `name`, or removes the ghost with null. */
-  public show(world: ECSWorld, ghost: { name: string; samples: readonly GhostSampleDTO[] } | null): void {
+  /** Shows `samples` as the ghost named `name` (in its car when `vehicleId` is known), or removes the ghost with null. */
+  public show(world: ECSWorld, ghost: { name: string; vehicleId?: string; samples: readonly GhostSampleDTO[] } | null): void {
     if (this.entity !== null) world.destroyEntity(this.entity);
     this.entity = null;
     this.buffer.clear();
@@ -203,9 +246,12 @@ export class GhostPlaybackSystem extends System {
       peerId: 'ghost',
       name: `Ghost · ${ghost.name}`,
       color: GHOST_TINT_RGB,
-      tint: [...GHOST_TINT_RGB, 1],
+      // See-through: a guide to race, not a car to hit.
+      tint: [...GHOST_TINT_RGB, 0.5],
       ghost: true,
     });
+    const look = ghost.vehicleId ? this.lookOf(ghost.vehicleId) : null;
+    if (look) dressRemoteCar(world.requireComponent(this.entity, RemoteVehicleComponent), look);
     const tf = world.requireComponent(this.entity, TransformComponent);
     this.buffer.sample(0, tf.position, tf.rotation);
     vec3.copy(tf.prevPosition, tf.position);
@@ -255,6 +301,9 @@ export class NetworkSyncSystem extends System {
     remoteBodyMesh: GPUMesh,
     remoteWheelMesh: GPUMesh,
     whiteTexture: WebGLTexture,
+    /** The player's car id, sent with each state so others see and hear its car. */
+    private readonly vehicleId: () => string = () => 'kestrel_gt',
+    private readonly lookOf: RemoteCarLookup = () => null,
   ) {
     super();
     this.realtime = realtime;
@@ -331,6 +380,11 @@ export class NetworkSyncSystem extends System {
     });
     remote.speedKmh = snap.speedKmh;
     remote.isDrifting = snap.isDrifting;
+    if (typeof snap.vehicleId === 'string' && snap.vehicleId !== remote.vehicleId) {
+      remote.vehicleId = snap.vehicleId;
+      const look = this.lookOf(snap.vehicleId);
+      if (look) dressRemoteCar(remote, look);
+    }
     remote.transport = snap.transport;
   }
 
@@ -355,6 +409,7 @@ export class NetworkSyncSystem extends System {
           velocity: { x: vehicle.velocity.x, y: vehicle.velocity.y, z: vehicle.velocity.z },
           speedKmh: Math.round(Math.abs(vehicle.forwardSpeedMs) * 3.6),
           isDrifting: vehicle.isDrifting,
+          vehicleId: this.vehicleId(),
           propsSmashed: vehicle.propsSmashed,
           seq: ++this.seq,
           timestamp: Date.now(),
@@ -471,7 +526,9 @@ export class WebGLRenderSystem extends System {
       if (city.circuitActive) {
         pushAll(items, city.circuitRenderItems);
       }
-      batches.push(city.crateBatch, city.barrelBatch, city.poleBatch, city.hydrantBatch, city.signalBatch, city.crosswalkBatch);
+      // Lamp heads glow once the street lights come on.
+      city.lampHeadBatch.emissive = this.renderer.environment.streetLights * 0.9;
+      pushAll(batches, city.batches);
     }
 
     this.poseMissionMarkers(world, ctx.elapsedTime);
@@ -483,6 +540,9 @@ export class WebGLRenderSystem extends System {
       }
     }
 
+    // Blob shadows only where the sun's shadow map is off (low quality).
+    const blobShadows = !this.renderer.shadowsMapped;
+
     // AI agents: every renderable entity that isn't switched off by a density slider.
     const renderables = world.query(RenderableComponent);
     for (let i = 0; i < renderables.length; i++) {
@@ -490,7 +550,7 @@ export class WebGLRenderSystem extends System {
       if (world.getComponent(id, ActiveComponent)?.active === false) continue;
       pushAll(items, world.requireComponent(id, RenderableComponent).items);
       const shadow = world.getComponent(id, ShadowCasterComponent);
-      if (shadow) items.push(shadow.item);
+      if (shadow && blobShadows) items.push(shadow.item);
     }
 
     const players = world.query(PlayerVisualComponent, TransformComponent);
@@ -552,14 +612,17 @@ export class WebGLRenderSystem extends System {
       hd[1] = fwd.y - 0.06;
       hd[2] = fwd.z;
 
-      // Ground projected shadow blob
-      const yaw = Math.atan2(-fwd.x, -fwd.z);
-      quat.fromEulerYXZ(flatQ, yaw, 0, 0);
-      vec3.set(shadowPos, interpPos.x, 0.048, interpPos.z);
-      vec3.set(shadowScale, car.vehicle.config.halfWidth * 2.3, 1, car.vehicle.config.halfLength * 2.15);
-      mat4.fromPositionQuatScale(car.shadowRenderItem.worldMatrix, shadowPos, flatQ, shadowScale);
-      vec3.set(car.shadowRenderItem.boundingCenter, interpPos.x, 0.05, interpPos.z);
-      items.push(car.shadowRenderItem);
+      if (blobShadows) {
+        // Ground projected shadow blob, on whatever the wheels stand on (a deck stands above the street).
+        const yaw = Math.atan2(-fwd.x, -fwd.z);
+        quat.fromEulerYXZ(flatQ, yaw, 0, 0);
+        const groundY = Math.max(0, interpPos.y - restRideHeight(car.vehicle.config));
+        vec3.set(shadowPos, interpPos.x, groundY + 0.048, interpPos.z);
+        vec3.set(shadowScale, car.vehicle.config.halfWidth * 2.3, 1, car.vehicle.config.halfLength * 2.15);
+        mat4.fromPositionQuatScale(car.shadowRenderItem.worldMatrix, shadowPos, flatQ, shadowScale);
+        vec3.set(car.shadowRenderItem.boundingCenter, interpPos.x, groundY + 0.05, interpPos.z);
+        items.push(car.shadowRenderItem);
+      }
 
       const camRig = world.getComponent(id, CameraRigComponent);
       if (camRig) {
@@ -578,7 +641,12 @@ export class WebGLRenderSystem extends System {
           );
           vec3.copy(car.cockpitRenderItem.boundingCenter, interpPos);
           items.push(car.cockpitRenderItem);
+          // Unseen from inside, but the car still throws its shadow on the road.
+          car.bodyRenderItem.shadowOnly = true;
+          vec3.copy(car.bodyRenderItem.boundingCenter, interpPos);
+          items.push(car.bodyRenderItem);
         } else {
+          car.bodyRenderItem.shadowOnly = false;
           vec3.copy(car.bodyRenderItem.boundingCenter, interpPos);
           items.push(car.bodyRenderItem);
           for (let wIdx = 0; wIdx < 4; wIdx++) {
@@ -631,11 +699,78 @@ export class WebGLRenderSystem extends System {
       }
     }
 
+    this.collectLights(world, ctx.elapsedTime, players.length > 0);
     this.renderer.renderFrame(this.camera, items, batches);
 
     if (this.mirrorEnabled && players.length > 0) {
       const car = world.requireComponent(players[0], PlayerVehicleComponent).vehicle;
       this.drawRearViewMirror(items, batches, car.config.halfLength);
+    }
+    this.renderer.present();
+  }
+
+  /**
+   * The night's lights for this frame (roadmap 4.2): the player's headlights
+   * always, then the nearest street lamps, other cars' headlights and police
+   * beacons, as many as the quality allows.
+   */
+  private collectLights(world: ECSWorld, elapsedTime: number, hasPlayer: boolean): void {
+    const r = this.renderer;
+    const env = r.environment;
+    const lights = r.lights;
+    const cam = this.camera.position;
+    lights.begin(cam.x, cam.y, cam.z);
+
+    if (hasPlayer && r.headlightPower > 0.01) {
+      const p = r.headlightPos;
+      const d = r.headlightDir;
+      const k = r.headlightPower * 2.1;
+      lights.reserve(p[0], p[1], p[2], 56, 1.0 * k, 0.94 * k, 0.75 * k, d[0], d[1] - 0.1, d[2], 0.76);
+    }
+
+    // Police beacons flash red and blue while chasing, day or night.
+    const police = world.query(PoliceBrainComponent, RenderableComponent);
+    const flash = Math.floor(elapsedTime * 6) % 2 === 0;
+    for (let i = 0; i < police.length; i++) {
+      const id = police[i];
+      if (world.getComponent(id, ActiveComponent)?.active === false) continue;
+      if (!world.requireComponent(id, PoliceBrainComponent).chasing) continue;
+      const m = world.requireComponent(id, RenderableComponent).items[0].worldMatrix;
+      if (flash) lights.offer(m[12], m[13] + 1.9, m[14], 16, 2.2, 0.15, 0.12);
+      else lights.offer(m[12], m[13] + 1.9, m[14], 16, 0.2, 0.4, 2.4);
+    }
+
+    const carK = env.carLights;
+    if (carK > 0.01) {
+      // Other cars' headlights: a spot ahead of each body (render items face -z).
+      const cars = world.query(KinematicBodyComponent, RenderableComponent);
+      for (let i = 0; i < cars.length; i++) {
+        const id = cars[i];
+        const kin = world.requireComponent(id, KinematicBodyComponent);
+        if (!kin.vehicle || world.getComponent(id, ActiveComponent)?.active === false) continue;
+        const m = world.requireComponent(id, RenderableComponent).items[0].worldMatrix;
+        const fx = -m[8];
+        const fz = -m[10];
+        const reach = kin.vehicle.config.halfLength + 1.2;
+        lights.offer(m[12] + fx * reach, m[13] + 0.7, m[14] + fz * reach, 30, 0.95 * carK, 0.88 * carK, 0.7 * carK, fx, -0.12, fz, 0.78);
+      }
+      const remotes = world.query(RemoteVehicleComponent);
+      for (let i = 0; i < remotes.length; i++) {
+        const remote = world.requireComponent(remotes[i], RemoteVehicleComponent);
+        if (remote.ghost) continue;
+        const m = remote.bodyNode.worldMatrix;
+        lights.offer(m[12] - m[8] * 2.6, m[13] + 0.5, m[14] - m[10] * 2.6, 30, 0.95 * carK, 0.88 * carK, 0.7 * carK, -m[8], -0.12, -m[10], 0.78);
+      }
+    }
+
+    const lampK = env.streetLights;
+    if (lampK > 0.01) {
+      const lamps = this.city.streetLamps;
+      const k = lampK * 1.35;
+      for (let i = 0; i < lamps.length; i++) {
+        const l = lamps[i];
+        lights.offer(l.headX, l.headY - 0.2, l.headZ, 24, 1.0 * k, 0.8 * k, 0.52 * k, 0, -1, 0, 0.2);
+      }
     }
   }
 

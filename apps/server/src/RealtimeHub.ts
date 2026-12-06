@@ -449,6 +449,7 @@ export class RealtimeHub {
           velocity: s.velocity,
           speedKmh: isFiniteNumber(s.speedKmh) ? Math.max(0, Math.min(400, s.speedKmh)) : 0,
           isDrifting: Boolean(s.isDrifting),
+          ...(typeof s.vehicleId === 'string' && /^[a-z0-9][a-z0-9_.-]{0,63}$/.test(s.vehicleId) ? { vehicleId: s.vehicleId } : {}),
           propsSmashed: isFiniteNumber(s.propsSmashed) ? Math.max(0, Math.floor(s.propsSmashed)) : 0,
           seq: isFiniteNumber(s.seq) ? Math.floor(s.seq) : 0,
           timestamp: Date.now(),

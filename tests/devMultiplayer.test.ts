@@ -220,7 +220,7 @@ describe('RealtimeHub with a simulated network', () => {
         roomId: 'lab',
         snapshot: {
           name: 'A', color: [1, 0, 0], position: { x: 1, y: 2, z: 3 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
-          velocity: { x: 0, y: 0, z: 0 }, speedKmh: 10, isDrifting: false, propsSmashed: 0, seq: 1, timestamp: Date.now(),
+          velocity: { x: 0, y: 0, z: 0 }, speedKmh: 10, isDrifting: false, vehicleId: 'rumbler_68', propsSmashed: 0, seq: 1, timestamp: Date.now(),
         },
       }),
     );
@@ -235,6 +235,8 @@ describe('RealtimeHub with a simulated network', () => {
     });
     const took = performance.now() - sentAt;
     expect(state.snapshot.position).toEqual({ x: 1, y: 2, z: 3 });
+    // The car passes through, so B hears A's own engine.
+    expect(state.snapshot.vehicleId).toBe('rumbler_68');
     // 60 ms in to the server, 60 ms out to B.
     expect(took).toBeGreaterThanOrEqual(110);
     a.ws.close();

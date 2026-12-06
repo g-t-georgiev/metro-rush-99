@@ -94,6 +94,8 @@ export class RemoteVehicleComponent extends Component {
   public readonly clock = new PlaybackClock();
   public speedKmh = 0;
   public isDrifting = false;
+  /** The car the peer says it drives; picks its engine sound. */
+  public vehicleId: string | null = null;
   public transport: TransportKind = 'websocket';
   public readonly bodyNode: TransformNode;
   public readonly wheelNodes: [TransformNode, TransformNode, TransformNode, TransformNode];
@@ -378,5 +380,20 @@ export class MissionBeaconComponent extends Component {
   constructor(beaconItem: RenderItem) {
     super();
     this.beaconItem = beaconItem;
+  }
+}
+
+/**
+ * What an AI car sounds like (presentation only: added with its render
+ * parts, so a headless sim has none). `src/game/worldSounds.ts` plays it,
+ * placed at the car, while the car is near the camera.
+ */
+export class EngineSoundComponent extends Component {
+  public static override readonly typeName = 'EngineSoundComponent';
+  constructor(
+    /** Sound id (or cue) of the engine. */
+    public readonly sound: string,
+  ) {
+    super();
   }
 }

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { buildCatalog, ContentFormat, parseContent, SoundDefinition } from '@metro/content';
-import { AudioEngine, SoundCue } from '../src/engine/audio';
+import { AudioEngine, idleDrive, SoundCue, tyreLevels } from '../src/engine/audio';
 import { envelopeLength, mapBinding, SILENT_GAIN, SoundPlayer } from '../src/engine/soundPlayer';
 import { GAME_CONTENT } from '../src/game/content/catalog';
 import { CONTENT_FILES } from '../src/game/content/contentFiles.generated';
@@ -70,7 +70,23 @@ class FakeFilter extends FakeNode {
 class FakePanner extends FakeNode {
   pan = new FakeParam(0);
 }
+class FakeSpatial extends FakeNode {
+  positionX = new FakeParam(0);
+  positionY = new FakeParam(0);
+  positionZ = new FakeParam(0);
+  panningModel = '';
+  distanceModel = '';
+  refDistance = 1;
+  maxDistance = 1;
+  rolloffFactor = 1;
+}
 class FakeContext {
+  panners: FakeSpatial[] = [];
+  createPanner() {
+    const p = new FakeSpatial();
+    this.panners.push(p);
+    return p;
+  }
   currentTime = 10;
   sampleRate = 100;
   state = 'running';
@@ -133,7 +149,7 @@ function sound(id: string): SoundDefinition {
 
 describe('sound content', () => {
   test('every bundled sound parses and every theme cue resolves', () => {
-    expect(GAME_CONTENT.all(ContentFormat.Sound).length).toBe(9);
+    expect(GAME_CONTENT.all(ContentFormat.Sound).length).toBe(22);
     for (const cue of Object.values(SoundCue)) {
       expect(themeSoundResolver(getTheme('metro-1999'))(cue)).toBeDefined();
       expect(themeSoundResolver(getTheme('harbor-dusk'))(cue)).toBeDefined();
@@ -226,8 +242,8 @@ describe('sound player', () => {
 describe('audio engine plays the old sounds from data', () => {
   test('car engine follows rpm and throttle like the old synth', () => {
     const { ctx, audio } = engineWith('metro-1999');
-    audio.update(0.5, 0.25, false, false, false, 0);
-    audio.update(0.7, 0.4, false, false, false, 0.1);
+    audio.update({ ...idleDrive('engine'), rpm: 0.5, throttle: 0.25 });
+    audio.update({ ...idleDrive('engine'), rpm: 0.7, throttle: 0.4 });
     const [saw, tri] = ctx.oscs.filter((o) => o.type !== 'square');
     const rpm = 0.7, throttle = 0.4;
     near(latest(saw.frequency), 52 + rpm * 175);
@@ -246,40 +262,54 @@ describe('audio engine plays the old sounds from data', () => {
 
   test('a heavy vehicle swaps to the heavy engine', () => {
     const { ctx, audio } = engineWith('metro-1999');
-    audio.update(0.5, 0, false, false, false, 0);
+    audio.update({ ...idleDrive('engine'), rpm: 0.5 });
     const car = ctx.oscs.find((o) => o.type === 'sawtooth')!;
-    audio.update(0.5, 0, false, true, false, 0);
+    audio.update({ ...idleDrive('engine.heavy'), rpm: 0.5 });
     expect(car.stopped).not.toBeNull();
     const heavy = ctx.oscs.filter((o) => o.type === 'sawtooth')[1];
     near(heavy.frequency.value, 34 + 0.5 * 95);
   });
 
-  test('screech and siren follow drifting and chases', () => {
+  test('screech follows skidding on hard ground; grass scrubs instead', () => {
     const { ctx, audio } = engineWith('metro-1999');
-    const siren = ctx.oscs.find((o) => o.type === 'square')!;
-    const noise = ctx.buffers[0];
-    expect(noise.loop).toBe(true);
     const bandpass = ctx.filters.find((f) => f.type === 'bandpass')!;
     expect(bandpass.frequency.value).toBe(1350);
-    audio.update(0.2, 0, true, false, true, 1.3);
-    near(latest(siren.frequency), 660 + Math.sin(1.3 * 5.2) * 230);
     const gainOf = (src: FakeNode) => {
       // source → filter → envelope → voice gain → sound gain
       let n = src;
       for (let i = 0; i < 4; i++) n = n.outputs[0];
       return (n as FakeGain).gain;
     };
-    near(latest(gainOf(noise)), 0.11);
-    near(latest(gainOf(siren)), 0.055);
-    audio.update(0.2, 0, false, false, false, 1.4);
-    near(latest(gainOf(noise)), 0);
-    near(latest(gainOf(siren)), 0);
+    const screech = ctx.buffers.find((b) => b.outputs[0] === bandpass)!;
+    audio.update({ ...idleDrive('engine'), speedMs: 20, skidding: true });
+    near(latest(gainOf(screech)), 0.11);
+    audio.update({ ...idleDrive('engine'), speedMs: 20, skidding: true, surface: 'grass' });
+    near(latest(gainOf(screech)), 0);
+    expect(tyreLevels({ ...idleDrive('engine'), speedMs: 20, skidding: true, surface: 'grass' }).dirt).toBe(1);
+    const paving = tyreLevels({ ...idleDrive('engine'), speedMs: 20, skidding: true, surface: 'sidewalk' });
+    expect([paving.screech, paving.scuff]).toEqual([0, 1]);
+    expect(tyreLevels({ ...idleDrive('engine'), speedMs: 20, grounded: false })).toEqual({ screech: 0, scuff: 0, roll: 0, dirt: 0, wade: 0 });
   });
 
-  test('impact: clamped loudness, pitch variant, glide and decay', () => {
+  test('world emitters start, move and stop by key; sirens are placed', () => {
+    const { ctx, audio } = engineWith('metro-1999');
+    const panners: FakeSpatial[] = (ctx as unknown as { panners: FakeSpatial[] }).panners;
+    audio.updateEmitters([{ key: 'siren:1', sound: 'siren', x: 10, y: 1, z: 0, params: { wail: 0, level: 1 } }]);
+    expect(audio.emitterCount).toBe(1);
+    expect(panners.length).toBe(1);
+    expect(panners[0].positionX.value).toBe(10);
+    audio.updateEmitters([{ key: 'siren:1', sound: 'siren', x: 20, y: 1, z: 5 }]);
+    expect(panners.length).toBe(1);
+    expect(panners[0].positionX.value).toBe(20);
+    expect(panners[0].positionZ.value).toBe(5);
+    audio.updateEmitters([]);
+    expect(audio.emitterCount).toBe(0);
+  });
+
+  test('impact: a bump thuds (clamped loudness, pitch variant, glide and decay)', () => {
     const { ctx, audio } = engineWith('metro-1999', () => 0.25);
     const before = ctx.oscs.length;
-    audio.playImpact(2);
+    audio.playImpact(0.3);
     const osc = ctx.oscs[before];
     expect(osc.type).toBe('triangle');
     near(osc.frequency.value, 140 * (1 + 0.28 * 0.25));
@@ -289,14 +319,14 @@ describe('audio engine plays the old sounds from data', () => {
     near(env.events[1][1], SILENT_GAIN);
     near(env.events[1][2], 10.18);
     const play = ((osc.outputs[0] as FakeGain).outputs[0].outputs[0].outputs[0] as FakeGain).gain;
-    expect(play.value).toBe(0.55);
+    near(play.value, 0.42);
     near(osc.stopped!, 10.19);
   });
 
   test('horn: per-theme notes, transposed with pitch, panned', () => {
     const metro = engineWith('metro-1999');
     const n = metro.ctx.oscs.length;
-    metro.audio.playHorn(0.5, 1.12, 0.3);
+    metro.audio.playHorn(0.5, 1.12);
     const notes = metro.ctx.oscs.slice(n).map((o) => o.frequency.value);
     near(notes[0], 392 * 1.12);
     near(notes[1], 494 * 1.12);

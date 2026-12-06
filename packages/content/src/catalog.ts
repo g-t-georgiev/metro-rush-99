@@ -176,5 +176,11 @@ export function checkCatalogReferences(catalog: ContentCatalog): string[] {
       if (!catalog.get(ContentFormat.Sound, id)) errors.push(`${source}: ${formatPath(['sounds', cue])}: no sound "${id}"`);
     }
   }
+  for (const vehicle of catalog.all(ContentFormat.Vehicle)) {
+    const source = catalog.sourceOf(ContentFormat.Vehicle, vehicle.id);
+    for (const [slot, id] of Object.entries(vehicle.audio ?? {})) {
+      if (id && !catalog.get(ContentFormat.Sound, id)) errors.push(`${source}: ${formatPath(['audio', slot])}: no sound "${id}"`);
+    }
+  }
   return errors;
 }

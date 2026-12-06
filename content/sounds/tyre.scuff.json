@@ -1,0 +1,29 @@
+{
+  "$schema": "../schema/sound.schema.json",
+  "format": "metro-rush/sound",
+  "version": 1,
+  "id": "tyre.scuff",
+  "bus": "sfx",
+  "loop": true,
+  "gain": 0,
+  "voices": [
+    {
+      "source": {"type": "noise", "color": "white"},
+      "filter": {"type": "bandpass", "freqHz": 2300, "q": 7}
+    },
+    {
+      "source": {"type": "noise", "color": "pink"},
+      "filter": {"type": "bandpass", "freqHz": 520, "q": 2},
+      "gain": 0.6
+    }
+  ],
+  "params": {
+    "level": {
+      "range": [0, 1],
+      "smoothMs": 40,
+      "drives": [
+        {"target": "master.gain", "map": [0, 0.1]}
+      ]
+    }
+  }
+}

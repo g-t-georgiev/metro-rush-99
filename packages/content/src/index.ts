@@ -3,6 +3,7 @@ export * from './schemas/common';
 export * from './schemas/level';
 export * from './schemas/pedestrian';
 export * from './schemas/sound';
+export * from './schemas/station';
 export * from './schemas/structure';
 export * from './schemas/theme';
 export * from './schemas/vehicle';

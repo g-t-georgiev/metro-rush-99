@@ -1,0 +1,92 @@
+{
+  "$schema": "../schema/sound.schema.json",
+  "format": "metro-rush/sound",
+  "version": 1,
+  "id": "impact.crunch",
+  "bus": "sfx",
+  "gain": 0.85,
+  "voices": [
+    {
+      "source": {
+        "type": "noise",
+        "color": "white"
+      },
+      "filter": {
+        "type": "bandpass",
+        "freqHz": 1800,
+        "q": 0.8
+      },
+      "envelope": {
+        "attackMs": 0,
+        "decayMs": 260,
+        "sustain": 0,
+        "releaseMs": 0
+      },
+      "gain": 0.8
+    },
+    {
+      "source": {
+        "type": "oscillator",
+        "wave": "triangle",
+        "freqHz": 120,
+        "glide": {
+          "toHz": 30,
+          "ms": 220
+        }
+      },
+      "envelope": {
+        "attackMs": 0,
+        "decayMs": 240,
+        "sustain": 0,
+        "releaseMs": 0
+      }
+    },
+    {
+      "source": {
+        "type": "oscillator",
+        "wave": "square",
+        "freqHz": 1310
+      },
+      "filter": {
+        "type": "bandpass",
+        "freqHz": 1310,
+        "q": 9
+      },
+      "envelope": {
+        "attackMs": 0,
+        "decayMs": 420,
+        "sustain": 0,
+        "releaseMs": 0
+      },
+      "gain": 0.25
+    },
+    {
+      "source": {
+        "type": "noise",
+        "color": "pink"
+      },
+      "filter": {
+        "type": "highpass",
+        "freqHz": 3200,
+        "q": 0.7
+      },
+      "envelope": {
+        "attackMs": 0,
+        "decayMs": 160,
+        "sustain": 0,
+        "releaseMs": 0
+      },
+      "gain": 0.35
+    }
+  ],
+  "variants": {
+    "pitch": [
+      0.85,
+      1.2
+    ],
+    "gain": [
+      0.85,
+      1
+    ]
+  }
+}

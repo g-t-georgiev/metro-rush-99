@@ -15,8 +15,8 @@ import {
   RivalBrainComponent,
   TransformComponent,
 } from '../ecs/components';
-import { GhostPlaybackSystem, InputSystem, NetworkSyncSystem, WebGLRenderSystem } from '../ecs/systems';
-import { AudioEngine } from '../engine/audio';
+import { GhostPlaybackSystem, InputSystem, NetworkSyncSystem, RemoteCarLookup, WebGLRenderSystem } from '../ecs/systems';
+import { AudioEngine, idleDrive, MixerChannel } from '../engine/audio';
 import { GameInputController } from '../engine/input';
 import { mat4, quat, vec3 } from '../engine/math';
 import {
@@ -30,7 +30,7 @@ import {
 } from '../engine/mesh';
 import { ParticleSystem, WeatherMode } from '../engine/particles';
 import { RaycastVehicle, VehicleStateSnapshot } from '../engine/physics';
-import { GPUMesh, RenderItem, TimeOfDay, WebGL2Renderer } from '../engine/renderer';
+import { GPUMesh, GraphicsQuality, RenderItem, TimeOfDay, WebGL2Renderer } from '../engine/renderer';
 import { Camera, TransformNode } from '../engine/scene';
 import { createProceduralTextures, ProceduralTextureSet } from '../engine/textures';
 import { FixedTimestepLoop } from '../engine/time';
@@ -42,22 +42,26 @@ import { GhostChoice, TimeTrialSession } from './timeTrial';
 import { PredictedCar } from '../sim/predictedCar';
 import { Simulation } from '../sim/Simulation';
 import { ProgressionService } from './services/ProgressionService';
-import { SettingsService, WorldSettings } from './services/SettingsService';
+import { DEFAULT_SETTINGS, SettingsService, WorldSettings } from './services/SettingsService';
 import { buildTelemetry, computeGearAndRpm, GearReadout } from './telemetry';
-import { createAgentVehicleMesh } from './prefabs';
+import { createAgentVehicleMesh, wheelLayoutOf } from './prefabs';
 import { GAME_CONTENT } from './content/catalog';
 import { populationShirts, populationVehicles } from './content/population';
 import { ChaseCameraController } from './chaseCamera';
 import { BACKEND_ENABLED } from '../config/runtime';
 import { CityMapLayout, CityWorld, createCityWorld } from './cityBuilder';
 import { getLevel, timeTrialTrack } from './content/levels';
-import { themeMapColors, themeTextureLooks, getTheme } from './content/themes';
+import { themeAtmosphere, themeGrade, themeMapColors, themeTextureLooks, getTheme } from './content/themes';
 import { themeSoundResolver } from './content/sounds';
 import { CitySelection, defaultCity } from './services/CityPreference';
-import { HonkEvent } from '../ecs/events';
-import { honkPan, honkVolume } from './honkRules';
+import { AgentCrashEvent, AgentPropSmashEvent, HonkEvent } from '../ecs/events';
+import { honkVolume } from './honkRules';
+import { collectWorldSounds, musicIntensity } from './worldSounds';
+import { findStation } from './content/stations';
+import { AudioPreference } from './services/AudioPreference';
 import { DifficultyTier, MissionManager, MissionProgressSnapshot } from './missions';
 import {
+  findVehicleSpec,
   getVehicleArchetype,
   isKnownVehicleId,
   hexToRgb,
@@ -88,6 +92,9 @@ export interface GameSessionState {
   }>;
   settings: WorldSettings;
 }
+
+/** Crashes between AI cars are heard within this many metres of the camera. */
+const AGENT_CRASH_HEARING_M = 90;
 
 /**
  * The browser client: the headless `Simulation` plus everything a player sees,
@@ -175,6 +182,9 @@ export class GameWorld {
     const theme = getTheme(city.themeId);
 
     this.renderer = new WebGL2Renderer(canvas);
+    // The theme's sky, fog and colour grade (applied with the time of day by the settings).
+    this.renderer.atmosphere = themeAtmosphere(theme);
+    this.renderer.grade = themeGrade(theme);
     this.textures = createProceduralTextures(this.renderer.gl, themeTextureLooks(theme));
     this.renderer.adoptTextures(Object.values(this.textures));
     this.shadowMesh = this.renderer.uploadMesh(createShadowBlobMesh());
@@ -217,7 +227,7 @@ export class GameWorld {
 
     // Pre-build GPU meshes for every vehicle in the catalog
     for (const spec of VEHICLE_ROSTER) {
-      this.bodyMeshes.set(spec.id, this.renderer.uploadMesh(createVehicleBodyMesh(spec.bodyStyle, spec.primaryColor)));
+      this.bodyMeshes.set(spec.id, this.renderer.uploadMesh(createVehicleBodyMesh(spec.bodyStyle, spec.primaryColor, wheelLayoutOf(spec))));
       this.wheelMeshes.set(spec.id, this.renderer.uploadMesh(createWheelMesh(spec.wheelRadius, spec.wheelWidth)));
       this.cockpitMeshes.set(spec.id, this.renderer.uploadMesh(createCockpitDashMesh(spec.primaryColor)));
     }
@@ -236,6 +246,7 @@ export class GameWorld {
       tint: [1, 0.85, 0.2, 1],
       boundingCenter: vec3.create(),
       boundingScale: 1.5,
+      castShadow: false,
     };
     this.ecs.addComponent(this.ecs.createEntity(), MissionBeaconComponent, new MissionBeaconComponent(beaconItem));
 
@@ -298,6 +309,7 @@ export class GameWorld {
       tint: [0.25, 0.25, 0.3, 0.55],
       boundingCenter: vec3.clone(this.vehicle.position),
       boundingScale: 3.0,
+      castShadow: false,
     };
     const arrowRenderItem: RenderItem = {
       mesh: this.arrowMesh,
@@ -306,6 +318,7 @@ export class GameWorld {
       tint: [1, 0.9, 0.2, 1],
       boundingCenter: vec3.clone(this.vehicle.position),
       boundingScale: 1.8,
+      castShadow: false,
     };
     const cockpitRenderItem: RenderItem = {
       mesh: this.cockpitMeshes.get(this.activeVehicleId)!,
@@ -315,6 +328,7 @@ export class GameWorld {
       boundingCenter: vec3.clone(this.vehicle.position),
       boundingScale: 2.2,
       reflectStrength: 0.15,
+      castShadow: false,
     };
 
     this.playerVisual = new PlayerVisualComponent(
@@ -333,11 +347,14 @@ export class GameWorld {
 
     // Client systems around the sim's: input first, networking after the mission, then drawing.
     this.renderSystem = new WebGLRenderSystem(this.renderer, this.camera, this.particles, this.city);
-    this.ghostPlayback = new GhostPlaybackSystem({
-      body: remoteBodyMesh,
-      wheel: this.wheelMeshes.get('kestrel_gt')!,
-      texture: this.textures.white,
-    });
+    this.ghostPlayback = new GhostPlaybackSystem(
+      {
+        body: remoteBodyMesh,
+        wheel: this.wheelMeshes.get('kestrel_gt')!,
+        texture: this.textures.white,
+      },
+      this.remoteCarLook,
+    );
     this.timeTrial = new TimeTrialSession({
       sim: this.sim,
       storage: this.storage,
@@ -346,7 +363,10 @@ export class GameWorld {
       callsign: () => this.realtime.getStatus().callsign,
       backend: BACKEND_ENABLED,
       showGhost: (ghost) =>
-        this.ghostPlayback.show(this.ecs, ghost ? { name: ghost.name, samples: ghostSamples(ghost.track) } : null),
+        this.ghostPlayback.show(
+          this.ecs,
+          ghost ? { name: ghost.name, vehicleId: ghost.vehicleId, samples: ghostSamples(ghost.track) } : null,
+        ),
       snapCamera: () => this.snapCamera(),
     });
     this.ecs
@@ -359,16 +379,17 @@ export class GameWorld {
           onToggleFog: () => this.toggleFog(),
           onNextMission: () => this.cycleMission(),
           onShiftUp: () => this.shiftUp(),
-          onHorn: () => this.audio.playHorn(0.9, 1.12, 0),
+          onHorn: () => this.audio.playHorn(0.9, 1.12),
           onShiftDown: () => this.shiftDown(),
           onToggleTransmission: () => this.toggleTransmission(),
           onToggleWideFov: () => this.toggleWideFov(),
           onToggleMinimap: () => this.events.emit('MINIMAP_TOGGLE_REQUESTED'),
           onToggleHeadlights: () => this.cycleHeadlights(),
+          onCycleRadio: () => this.cycleRadio(),
         }),
       )
       .addFixedSystem(
-        new NetworkSyncSystem(this.realtime, remoteBodyMesh, this.wheelMeshes.get('kestrel_gt')!, this.textures.white),
+        new NetworkSyncSystem(this.realtime, remoteBodyMesh, this.wheelMeshes.get('kestrel_gt')!, this.textures.white, () => this.activeVehicleId, this.remoteCarLook),
       )
       .addFixedSystem(this.ghostPlayback)
       .addRenderSystem(new AgentVisualSyncSystem())
@@ -382,9 +403,15 @@ export class GameWorld {
       police: this.sim.police,
       camera: this.chaseCam,
       mirror: this.renderSystem,
-      audio: this.audio,
+      audio: {
+        setMuted: (muted) => this.audio.setMuted(muted),
+        unlock: () => this.audio.unlock(),
+        setVolume: (channel, volume) => this.audio.setVolume(channel, volume),
+        tuneRadio: (id) => this.audio.setStation(findStation(id)),
+      },
+      onAudioChanged: (s) => this.audioPreference.save(s),
       onResolutionChanged: () => this.handleResize(),
-    });
+    }, { ...DEFAULT_SETTINGS, ...this.audioPreference.load() });
 
     this.onlineRace = new OnlineRaceSync({
       levelId: city.levelId,
@@ -517,9 +544,43 @@ export class GameWorld {
     this.settings.toggleRearViewMirror();
   }
 
+  public setGraphicsQuality(quality: GraphicsQuality): void {
+    this.settings.setGraphicsQuality(quality);
+  }
+
   public toggleMuteAudio(): void {
     this.settings.toggleMute();
   }
+
+  public setVolume(channel: MixerChannel, volume: number): void {
+    this.settings.setVolume(channel, volume);
+  }
+
+  public setRadioStation(stationId: string): void {
+    this.settings.setRadioStation(stationId);
+  }
+
+  public cycleRadio(): void {
+    this.settings.cycleRadio();
+  }
+
+  private readonly audioPreference = new AudioPreference();
+
+  /** White bodies per car for other players and ghosts (tinted by their colour), made on first use. */
+  private readonly remoteBodyMeshes = new Map<string, GPUMesh>();
+  private readonly remoteCarLook: RemoteCarLookup = (vehicleId) => {
+    const spec = findVehicleSpec(vehicleId);
+    const wheel = spec && this.wheelMeshes.get(spec.id);
+    if (!spec || !wheel) return null;
+    const wheels = wheelLayoutOf(spec);
+    let body = this.remoteBodyMeshes.get(spec.id);
+    if (!body) {
+      body = this.renderer.uploadMesh(createVehicleBodyMesh(spec.bodyStyle, [1, 1, 1], wheels));
+      this.remoteBodyMeshes.set(spec.id, body);
+    }
+    return { body, wheel, wheels };
+  };
+  private lastPropsSmashed = 0;
 
   public getMapLayout(): CityMapLayout {
     return this.city.mapLayout;
@@ -631,7 +692,10 @@ export class GameWorld {
 
   public setPaused(paused: boolean): void {
     this.loop.setPaused(paused);
-    if (paused) this.audio.update(0.14, 0, false, false, false, this.elapsedTime);
+    if (paused) {
+      this.audio.update(idleDrive(getVehicleArchetype(this.activeVehicleId).engineSound));
+      this.audio.updateEmitters([]);
+    }
   }
 
   public isPaused(): boolean {
@@ -665,15 +729,30 @@ export class GameWorld {
   private playHorns(): void {
     const honks = this.ecs.events.read(HonkEvent);
     if (honks.length === 0) return;
-    const v = this.vehicle;
-    quat.getForward(this.hornForward, v.rotation);
     let played = 0;
     for (const h of [...honks].sort((a, b) => this.distanceTo(a) - this.distanceTo(b))) {
       const volume = honkVolume(this.distanceTo(h));
       if (volume <= 0 || played === 2) break;
-      const pan = honkPan(v.position.x, v.position.z, this.hornForward.x, this.hornForward.z, h.x, h.z);
-      this.audio.playHorn(volume, h.pitch, pan);
+      this.audio.playHorn(volume, h.pitch, { x: h.x, y: 1.2, z: h.z });
       played++;
+    }
+  }
+
+  /** AI cars crashing into each other or knocking props over, nearest few to the camera, where they happen. */
+  private playAgentCrashes(): void {
+    const cam = this.camera.position;
+    const near = <T extends { x: number; z: number }>(events: readonly T[], rangeM: number, max: number): T[] =>
+      events
+        .map((e) => ({ e, d: Math.hypot(e.x - cam.x, e.z - cam.z) }))
+        .filter((c) => c.d <= rangeM)
+        .sort((a, b) => a.d - b.d)
+        .slice(0, max)
+        .map((c) => c.e);
+    for (const c of near(this.ecs.events.read(AgentCrashEvent), AGENT_CRASH_HEARING_M, 2)) {
+      this.audio.playImpact(c.impactSpeed / 22, { x: c.x, y: c.y, z: c.z });
+    }
+    for (const p of near(this.ecs.events.read(AgentPropSmashEvent), AGENT_CRASH_HEARING_M * 0.7, 2)) {
+      this.audio.playSmash({ x: p.x, y: p.y, z: p.z });
     }
   }
 
@@ -681,7 +760,6 @@ export class GameWorld {
     return Math.hypot(h.x - this.vehicle.position.x, h.z - this.vehicle.position.z);
   }
 
-  private readonly hornForward = vec3.create();
 
   private splash(): void {
     const { x, z } = this.vehicle.position;
@@ -689,7 +767,7 @@ export class GameWorld {
       const a = (i / 24) * Math.PI * 2;
       this.particles.spawn(x, 0.3, z, Math.cos(a) * 4, 6 + (i % 4), Math.sin(a) * 4, 0.5, 0.5, 0.5, SPLASH_TINT, 0.9, -14);
     }
-    this.audio.playImpact(0.6);
+    this.audio.playSplash({ x, y: 0.3, z });
   }
 
   private snapCamera(): void {
@@ -798,6 +876,7 @@ export class GameWorld {
       if (batch) this.realtime.sendInputs(batch);
     }
     this.playHorns();
+    this.playAgentCrashes();
     if (stepEvents.splashed) this.splash();
     if (stepEvents.backOnBank) this.snapCamera();
 
@@ -841,7 +920,8 @@ export class GameWorld {
         Math.min(12, Math.round(this.vehicle.lastImpactDeltaV * 0.8)),
       );
       if (this.impactSoundCooldown <= 0) {
-        this.audio.playImpact(this.vehicle.lastImpactDeltaV / 22);
+        const at = this.vehicle.lastImpactPoint;
+        this.audio.playImpact(this.vehicle.lastImpactDeltaV / 22, at.x || at.y || at.z ? { x: at.x, y: at.y, z: at.z } : undefined);
         this.impactSoundCooldown = 0.14;
       }
     }
@@ -855,18 +935,27 @@ export class GameWorld {
     this.particles.update(dt);
     this.particles.upload(this.renderer);
 
-    // 2. Update Web Audio Engine, Screech & Police Siren
+    // 2. Audio: the player's car, props knocked over, the world around the camera, the radio.
     const drive = this.input.getDriveInputs();
-    const isHeavy =
-      this.activeVehicleId === 'metro_bus' || this.activeVehicleId === 'hauler_c120';
-    this.audio.update(
-      rpmNorm,
-      drive.throttle,
-      this.vehicle.isDrifting,
-      isHeavy,
-      this.sim.anyPoliceChasing,
-      this.elapsedTime,
+    const v = this.vehicle;
+    if (v.propsSmashed > this.lastPropsSmashed) this.audio.playSmash({ x: v.position.x, y: v.position.y, z: v.position.z });
+    this.lastPropsSmashed = v.propsSmashed;
+    this.audio.update({
+      engine: getVehicleArchetype(this.activeVehicleId).engineSound,
+      rpm: rpmNorm,
+      throttle: drive.throttle,
+      speedMs,
+      skidding: v.isDrifting,
+      surface: v.currentSurface,
+      grounded: v.groundedCount > 0,
+    });
+    const cam = this.camera;
+    this.audio.setListener(
+      cam.position.x, cam.position.y, cam.position.z,
+      cam.target.x - cam.position.x, cam.target.y - cam.position.y, cam.target.z - cam.position.z,
     );
+    this.audio.updateEmitters(collectWorldSounds(this.ecs, cam.position.x, cam.position.y, cam.position.z, this.elapsedTime));
+    this.audio.setMusicIntensity(musicIntensity(this.sim.anyPoliceChasing, speedMs));
   };
 
   private readonly render = (alpha: number, fps: number, frameDt: number): void => {

@@ -1,0 +1,205 @@
+{
+  "$schema": "../schema/station.schema.json",
+  "format": "metro-rush/station",
+  "version": 1,
+  "id": "low-tide-88-4",
+  "name": "Low Tide",
+  "frequency": "88.4",
+  "tagline": "Slow beats for slow traffic",
+  "order": 2,
+  "bpm": 80,
+  "swing": 0.22,
+  "rootMidi": 50,
+  "scale": "dorian",
+  "progression": [
+    0,
+    3,
+    0,
+    4
+  ],
+  "gain": 0.55,
+  "instruments": {
+    "kick": {
+      "source": {
+        "type": "oscillator",
+        "wave": "sine"
+      },
+      "freqHz": 48,
+      "drop": {
+        "ratio": 2.5,
+        "ms": 60
+      },
+      "envelope": {
+        "attackMs": 0,
+        "decayMs": 320,
+        "sustain": 0,
+        "releaseMs": 0
+      },
+      "gain": 0.8
+    },
+    "snare": {
+      "source": {
+        "type": "noise",
+        "color": "pink"
+      },
+      "filter": {
+        "type": "bandpass",
+        "freqHz": 1500,
+        "q": 0.9
+      },
+      "envelope": {
+        "attackMs": 2,
+        "decayMs": 200,
+        "sustain": 0,
+        "releaseMs": 0
+      },
+      "gain": 0.5
+    },
+    "hat": {
+      "source": {
+        "type": "noise",
+        "color": "white"
+      },
+      "filter": {
+        "type": "highpass",
+        "freqHz": 6000,
+        "q": 0.7
+      },
+      "envelope": {
+        "attackMs": 0,
+        "decayMs": 35,
+        "sustain": 0,
+        "releaseMs": 0
+      },
+      "gain": 0.12,
+      "pan": -0.2
+    },
+    "crackle": {
+      "source": {
+        "type": "noise",
+        "color": "pink"
+      },
+      "filter": {
+        "type": "highpass",
+        "freqHz": 2500,
+        "q": 0.5
+      },
+      "envelope": {
+        "attackMs": 0,
+        "decayMs": 25,
+        "sustain": 0,
+        "releaseMs": 0
+      },
+      "gain": 0.03
+    },
+    "keys": {
+      "source": {
+        "type": "oscillator",
+        "wave": "triangle"
+      },
+      "filter": {
+        "type": "lowpass",
+        "freqHz": 1300,
+        "q": 0.8
+      },
+      "envelope": {
+        "attackMs": 8,
+        "decayMs": 700,
+        "sustain": 0.35,
+        "releaseMs": 450
+      },
+      "gain": 0.2
+    },
+    "bass": {
+      "source": {
+        "type": "oscillator",
+        "wave": "sine"
+      },
+      "envelope": {
+        "attackMs": 6,
+        "decayMs": 300,
+        "sustain": 0.6,
+        "releaseMs": 120
+      },
+      "gain": 0.55
+    },
+    "lead": {
+      "source": {
+        "type": "oscillator",
+        "wave": "triangle"
+      },
+      "filter": {
+        "type": "lowpass",
+        "freqHz": 1800,
+        "q": 1
+      },
+      "envelope": {
+        "attackMs": 15,
+        "decayMs": 260,
+        "sustain": 0.4,
+        "releaseMs": 300
+      },
+      "gain": 0.14,
+      "pan": 0.25
+    }
+  },
+  "tracks": [
+    {
+      "instrument": "crackle",
+      "pattern": "x.x.xx.x.x.xx..x"
+    },
+    {
+      "instrument": "kick",
+      "pattern": "x......x..x.....",
+      "minIntensity": 0.1
+    },
+    {
+      "instrument": "snare",
+      "pattern": "....x.......x...",
+      "minIntensity": 0.1
+    },
+    {
+      "instrument": "hat",
+      "pattern": "x.x.x.x.x.x.x.x.",
+      "minIntensity": 0.2
+    },
+    {
+      "instrument": "keys",
+      "pattern": "x-----x---x-----",
+      "play": "chord",
+      "degrees": [
+        0,
+        2,
+        4,
+        6
+      ],
+      "octave": 1
+    },
+    {
+      "instrument": "bass",
+      "pattern": "x......x..x.....",
+      "play": "note",
+      "degrees": [
+        0,
+        0,
+        4
+      ],
+      "octave": -1
+    },
+    {
+      "instrument": "lead",
+      "pattern": "....x..x......x.",
+      "play": "note",
+      "degrees": [
+        4,
+        2,
+        6,
+        4,
+        2,
+        0
+      ],
+      "octave": 2,
+      "minIntensity": 0.35
+    }
+  ]
+}

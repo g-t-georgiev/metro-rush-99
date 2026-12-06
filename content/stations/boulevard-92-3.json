@@ -1,0 +1,219 @@
+{
+  "$schema": "../schema/station.schema.json",
+  "format": "metro-rush/station",
+  "version": 1,
+  "id": "boulevard-92-3",
+  "name": "Boulevard",
+  "frequency": "92.3",
+  "tagline": "Funk for cruising the strip",
+  "order": 4,
+  "bpm": 108,
+  "rootMidi": 43,
+  "scale": "mixolydian",
+  "progression": [
+    0,
+    0,
+    3,
+    3
+  ],
+  "gain": 0.55,
+  "instruments": {
+    "kick": {
+      "source": {
+        "type": "oscillator",
+        "wave": "sine"
+      },
+      "freqHz": 52,
+      "drop": {
+        "ratio": 3.2,
+        "ms": 70
+      },
+      "envelope": {
+        "attackMs": 0,
+        "decayMs": 280,
+        "sustain": 0,
+        "releaseMs": 0
+      },
+      "gain": 0.8
+    },
+    "snare": {
+      "source": {
+        "type": "noise",
+        "color": "white"
+      },
+      "filter": {
+        "type": "bandpass",
+        "freqHz": 1800,
+        "q": 0.8
+      },
+      "envelope": {
+        "attackMs": 0,
+        "decayMs": 170,
+        "sustain": 0,
+        "releaseMs": 0
+      },
+      "gain": 0.45
+    },
+    "clap": {
+      "source": {
+        "type": "noise",
+        "color": "white"
+      },
+      "filter": {
+        "type": "bandpass",
+        "freqHz": 1200,
+        "q": 1.2
+      },
+      "envelope": {
+        "attackMs": 0,
+        "decayMs": 110,
+        "sustain": 0,
+        "releaseMs": 0
+      },
+      "gain": 0.3,
+      "pan": -0.1
+    },
+    "hat": {
+      "source": {
+        "type": "noise",
+        "color": "white"
+      },
+      "filter": {
+        "type": "highpass",
+        "freqHz": 7000,
+        "q": 0.7
+      },
+      "envelope": {
+        "attackMs": 0,
+        "decayMs": 45,
+        "sustain": 0,
+        "releaseMs": 0
+      },
+      "gain": 0.14,
+      "pan": 0.25
+    },
+    "bass": {
+      "source": {
+        "type": "oscillator",
+        "wave": "square"
+      },
+      "filter": {
+        "type": "lowpass",
+        "freqHz": 900,
+        "q": 4
+      },
+      "envelope": {
+        "attackMs": 2,
+        "decayMs": 110,
+        "sustain": 0.3,
+        "releaseMs": 40
+      },
+      "gain": 0.3
+    },
+    "guitar": {
+      "source": {
+        "type": "oscillator",
+        "wave": "square"
+      },
+      "filter": {
+        "type": "bandpass",
+        "freqHz": 1500,
+        "q": 2.5
+      },
+      "envelope": {
+        "attackMs": 1,
+        "decayMs": 70,
+        "sustain": 0,
+        "releaseMs": 0
+      },
+      "gain": 0.14,
+      "pan": 0.35
+    },
+    "brass": {
+      "source": {
+        "type": "oscillator",
+        "wave": "sawtooth"
+      },
+      "unison": {
+        "voices": 2,
+        "detuneCents": 9
+      },
+      "filter": {
+        "type": "lowpass",
+        "freqHz": 2000,
+        "q": 1.2
+      },
+      "envelope": {
+        "attackMs": 25,
+        "decayMs": 150,
+        "sustain": 0.7,
+        "releaseMs": 160
+      },
+      "gain": 0.13
+    }
+  },
+  "tracks": [
+    {
+      "instrument": "kick",
+      "pattern": "x.....x...x.....",
+      "minIntensity": 0
+    },
+    {
+      "instrument": "snare",
+      "pattern": "....x.......x...",
+      "minIntensity": 0.1
+    },
+    {
+      "instrument": "clap",
+      "pattern": "....x.......x...",
+      "minIntensity": 0.5
+    },
+    {
+      "instrument": "hat",
+      "pattern": "x.xxx.xxx.xxx.xx",
+      "minIntensity": 0.1
+    },
+    {
+      "instrument": "bass",
+      "pattern": "x..x..x.x.x..x..",
+      "play": "note",
+      "degrees": [
+        0,
+        0,
+        7,
+        6,
+        4,
+        0,
+        2
+      ]
+    },
+    {
+      "instrument": "guitar",
+      "pattern": "..x...x...x...x.",
+      "play": "chord",
+      "degrees": [
+        0,
+        2,
+        4,
+        6
+      ],
+      "octave": 1,
+      "minIntensity": 0.15
+    },
+    {
+      "instrument": "brass",
+      "pattern": "x--.x-..x---........x.x.x--.....",
+      "play": "note",
+      "degrees": [
+        4,
+        6,
+        7,
+        4,
+        2,
+        4
+      ],
+      "octave": 2,
+      "minIntensity": 0.3
+    }
+  ]
+}

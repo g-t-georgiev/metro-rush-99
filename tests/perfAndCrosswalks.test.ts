@@ -10,6 +10,7 @@ import {
   RenderableComponent,
   SteeringComponent,
 } from '../src/ecs/components';
+import { AgentCrashEvent, AgentPropSmashEvent } from '../src/ecs/events';
 import { CityResource } from '../src/ecs/resources';
 import { mat4, vec3 } from '../src/engine/math';
 import {
@@ -162,6 +163,29 @@ describe('AI vehicles hitting each other and props', () => {
     world.stepFixed(DT, 0);
     expect(Math.hypot(b.position.x - a.position.x, b.position.z - a.position.z)).toBeGreaterThanOrEqual(3.39);
     expect(crate.velocity.y).toBeGreaterThan(0);
+    // Heard by the game world: the smashed crate, but no crash for two cars at rest.
+    expect(world.events.read(AgentPropSmashEvent).length).toBe(1);
+    expect(world.events.read(AgentCrashEvent).length).toBe(0);
+  });
+
+  test('two AI cars meeting fast send a crash event where they met', () => {
+    const world = new ECSWorld();
+    world.addFixedSystem(new AgentTrafficCollisionSystem());
+    const a = body(0, 0);
+    const b = body(2, 0);
+    a.velocity.x = 8;
+    b.velocity.x = -8;
+    for (const bb of [a, b]) {
+      const id = world.createEntity();
+      world
+        .addComponent(id, KinematicBodyComponent, new KinematicBodyComponent(bb))
+        .addComponent(id, ActiveComponent, new ActiveComponent(true));
+    }
+    world.stepFixed(DT, 0);
+    const crashes = world.events.read(AgentCrashEvent);
+    expect(crashes.length).toBe(1);
+    expect(crashes[0].impactSpeed).toBeCloseTo(16, 5);
+    expect(crashes[0].x).toBeCloseTo((a.position.x + b.position.x) / 2, 5);
   });
 });
 

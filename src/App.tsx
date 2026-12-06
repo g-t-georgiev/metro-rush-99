@@ -10,6 +10,7 @@ import { MissionBanner } from './ui/hud/MissionBanner';
 import { StatusLine } from './ui/hud/StatusLine';
 import { RearViewMirrorFrame } from './ui/hud/RearViewMirrorFrame';
 import { SplashNotice } from './ui/hud/SplashNotice';
+import { RadioNotice } from './ui/hud/RadioNotice';
 import { RacePanel } from './ui/hud/RacePanel';
 import { useTelemetry } from './ui/useTelemetry';
 
@@ -52,6 +53,7 @@ export default function App() {
       <canvas ref={canvasRef} className={`w-full h-full block touch-none ${retroMode ? 'pixelated-canvas' : ''}`} />
       <RearViewMirrorFrame />
       <SplashNotice />
+      <RadioNotice />
 
       {/* WebGL2 Fallback / Context Loss Overlay */}
       {(webglError || contextLost) && (

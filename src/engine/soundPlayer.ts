@@ -31,13 +31,43 @@ export interface PlayOptions {
   pan?: number;
   /** Starting values for the sound's params. */
   params?: Record<string, number>;
+  /**
+   * Where the sound is in the world. A placed sound goes through a PannerNode,
+   * so it fades with distance and comes from its side of the listener
+   * (`AudioEngine.setListener`). `pan` is ignored then.
+   */
+  position?: SoundPosition;
+  /** How a placed sound fades with distance; defaults suit a car-sized source. */
+  spatial?: SpatialOptions;
 }
+
+export interface SoundPosition {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface SpatialOptions {
+  /** Metres at which the sound plays at full level. */
+  refDistance?: number;
+  /** Beyond this the sound gets no quieter. */
+  maxDistance?: number;
+  /** How quickly it fades past `refDistance` (inverse distance model). */
+  rolloff?: number;
+}
+
+/** Defaults for placed sounds: full level within 7 m, inverse fade after. */
+export const DEFAULT_SPATIAL: Required<SpatialOptions> = { refDistance: 7, maxDistance: 400, rolloff: 1.15 };
 
 /** A playing sound. One-shots end on their own; loops run until `stop`. */
 export interface SoundHandle {
   readonly id: string;
   /** Sets a game value the definition binds (rpm, level…); unknown names are ignored. */
   setParam(name: string, value: number): void;
+  /** Moves a placed sound; does nothing for one played without a position. */
+  setPosition(x: number, y: number, z: number): void;
+  /** Sets the play level (what `PlayOptions.gain` started), gliding briefly. */
+  setGain(gain: number): void;
   /** Releases the voices (their envelope release, else a short fade). */
   stop(): void;
 }
@@ -114,7 +144,19 @@ export class SoundPlayer {
     playGain.gain.value = level;
     soundGain.connect(playGain);
     let out: AudioNode = playGain;
-    if (options.pan !== undefined && options.pan !== 0 && typeof ctx.createStereoPanner === 'function') {
+    let panner: PannerNode | null = null;
+    if (options.position && typeof ctx.createPanner === 'function') {
+      const sp = { ...DEFAULT_SPATIAL, ...options.spatial };
+      panner = ctx.createPanner();
+      panner.panningModel = 'equalpower';
+      panner.distanceModel = 'inverse';
+      panner.refDistance = sp.refDistance;
+      panner.maxDistance = sp.maxDistance;
+      panner.rolloffFactor = sp.rolloff;
+      placeNode(panner, options.position.x, options.position.y, options.position.z);
+      playGain.connect(panner);
+      out = panner;
+    } else if (options.pan !== undefined && options.pan !== 0 && typeof ctx.createStereoPanner === 'function') {
       const panner = ctx.createStereoPanner();
       panner.pan.value = Math.max(-1, Math.min(1, options.pan));
       playGain.connect(panner);
@@ -169,6 +211,13 @@ export class SoundPlayer {
     let stopped = false;
     return {
       id: sound.id,
+      setPosition: (x, y, z) => {
+        if (panner && !stopped) placeNode(panner, x, y, z);
+      },
+      setGain: (gain) => {
+        if (stopped || !Number.isFinite(gain)) return;
+        playGain.gain.setTargetAtTime(Math.max(0, gain), ctx.currentTime, 0.05);
+      },
       setParam: (name, value) => {
         if (stopped || !sound.params?.[name] || !Number.isFinite(value) || values[name] === value) return;
         values[name] = value;
@@ -308,6 +357,17 @@ export class SoundPlayer {
     fillNoise(buf.getChannelData(0), color, this.random);
     this.noise.set(color, buf);
     return buf;
+  }
+}
+
+/** Puts a panner (or the listener) at a point, through AudioParams where the browser has them. */
+export function placeNode(node: PannerNode, x: number, y: number, z: number): void {
+  if (node.positionX) {
+    node.positionX.value = x;
+    node.positionY.value = y;
+    node.positionZ.value = z;
+  } else {
+    (node as unknown as { setPosition(x: number, y: number, z: number): void }).setPosition(x, y, z);
   }
 }
 

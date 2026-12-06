@@ -1,0 +1,351 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "format": {
+      "type": "string",
+      "const": "metro-rush/station"
+    },
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40
+    },
+    "frequency": {
+      "type": "string",
+      "pattern": "^\\d{2,3}\\.\\d$"
+    },
+    "tagline": {
+      "type": "string",
+      "maxLength": 80
+    },
+    "order": {
+      "default": 100,
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    },
+    "bpm": {
+      "type": "number",
+      "minimum": 50,
+      "maximum": 200
+    },
+    "swing": {
+      "default": 0,
+      "type": "number",
+      "minimum": 0,
+      "maximum": 0.5
+    },
+    "stepsPerBar": {
+      "default": 16,
+      "type": "integer",
+      "minimum": 4,
+      "maximum": 32
+    },
+    "rootMidi": {
+      "type": "integer",
+      "minimum": 24,
+      "maximum": 84
+    },
+    "scale": {
+      "type": "string",
+      "enum": [
+        "major",
+        "minor",
+        "dorian",
+        "mixolydian",
+        "phrygian",
+        "pentatonic-minor",
+        "pentatonic-major"
+      ]
+    },
+    "progression": {
+      "minItems": 1,
+      "maxItems": 64,
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": -7,
+        "maximum": 14
+      }
+    },
+    "gain": {
+      "default": 0.6,
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "instruments": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z][a-zA-Z0-9]*$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "oscillator"
+                  },
+                  "wave": {
+                    "type": "string",
+                    "enum": [
+                      "sine",
+                      "square",
+                      "sawtooth",
+                      "triangle"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "wave"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "noise"
+                  },
+                  "color": {
+                    "type": "string",
+                    "enum": [
+                      "white",
+                      "pink",
+                      "brown"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "color"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "freqHz": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "filter": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "lowpass",
+                  "highpass",
+                  "bandpass",
+                  "notch",
+                  "peaking"
+                ]
+              },
+              "freqHz": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "q": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "gainDb": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "type",
+              "freqHz"
+            ],
+            "additionalProperties": false
+          },
+          "envelope": {
+            "type": "object",
+            "properties": {
+              "attackMs": {
+                "type": "number",
+                "minimum": 0
+              },
+              "decayMs": {
+                "type": "number",
+                "minimum": 0
+              },
+              "sustain": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "releaseMs": {
+                "type": "number",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "attackMs",
+              "releaseMs"
+            ],
+            "additionalProperties": false
+          },
+          "gain": {
+            "default": 0.5,
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "drop": {
+            "type": "object",
+            "properties": {
+              "ratio": {
+                "type": "number",
+                "minimum": 1,
+                "maximum": 16
+              },
+              "ms": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            },
+            "required": [
+              "ratio",
+              "ms"
+            ],
+            "additionalProperties": false
+          },
+          "unison": {
+            "type": "object",
+            "properties": {
+              "voices": {
+                "type": "integer",
+                "minimum": 2,
+                "maximum": 4
+              },
+              "detuneCents": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 50
+              }
+            },
+            "required": [
+              "voices",
+              "detuneCents"
+            ],
+            "additionalProperties": false
+          },
+          "pan": {
+            "default": 0,
+            "type": "number",
+            "minimum": -1,
+            "maximum": 1
+          }
+        },
+        "required": [
+          "source",
+          "envelope"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "tracks": {
+      "minItems": 1,
+      "maxItems": 16,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "instrument": {
+            "type": "string",
+            "minLength": 1
+          },
+          "pattern": {
+            "type": "string",
+            "maxLength": 256,
+            "pattern": "^[xX.-]+$"
+          },
+          "play": {
+            "default": "hit",
+            "type": "string",
+            "enum": [
+              "hit",
+              "note",
+              "chord"
+            ]
+          },
+          "degrees": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": -14,
+              "maximum": 21
+            }
+          },
+          "octave": {
+            "default": 0,
+            "type": "integer",
+            "minimum": -3,
+            "maximum": 3
+          },
+          "gain": {
+            "default": 1,
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "minIntensity": {
+            "default": 0,
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "maxIntensity": {
+            "default": 1,
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          }
+        },
+        "required": [
+          "instrument",
+          "pattern"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "id",
+    "name",
+    "frequency",
+    "bpm",
+    "rootMidi",
+    "scale",
+    "progression",
+    "instruments",
+    "tracks"
+  ],
+  "additionalProperties": false,
+  "title": "metro-rush/station"
+}

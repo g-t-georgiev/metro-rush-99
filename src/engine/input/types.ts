@@ -16,7 +16,8 @@ export type GameAction =
   | 'toggleHeadlights'
   | 'toggleRetro'
   | 'toggleFog'
-  | 'nextMission';
+  | 'nextMission'
+  | 'cycleRadio';
 
 export const GAME_ACTION_LABELS: Record<GameAction, string> = {
   throttle: 'Accelerate',
@@ -37,6 +38,7 @@ export const GAME_ACTION_LABELS: Record<GameAction, string> = {
   toggleRetro: '1999 Low-Res Mode',
   toggleFog: 'Toggle Distance Fog',
   nextMission: 'Cycle Mission',
+  cycleRadio: 'Next Radio Station',
 };
 
 export type KeyBindingMap = Record<GameAction, string[]>;
@@ -60,6 +62,7 @@ export const DEFAULT_KEY_BINDINGS: KeyBindingMap = {
   toggleRetro: ['KeyV'],
   toggleFog: ['KeyF'],
   nextMission: ['KeyM'],
+  cycleRadio: ['KeyN'],
 };
 
 export interface DriveInputs {

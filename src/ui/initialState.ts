@@ -1,5 +1,7 @@
 import { StorageHealthMetrics } from '@metro/storage';
 import { TelemetrySnapshot } from '../game/gameWorld';
+import { DEFAULT_STATION_ID } from '../game/content/stations';
+import { DEFAULT_VOLUMES } from '../game/services/SettingsService';
 import { CITY_MISSIONS } from '../game/missions';
 import { NetworkStatusSnapshot } from '../network/RealtimeClient';
 
@@ -26,6 +28,9 @@ export const INITIAL_TELEMETRY: TelemetrySnapshot = {
   rearViewMirror: true,
   retroMode: false,
   fogEnabled: true,
+  graphicsQuality: 'high',
+  volumes: DEFAULT_VOLUMES,
+  radioStation: DEFAULT_STATION_ID,
   headlightsMode: 'auto',
   timeOfDay: 'noon',
   weather: 'clear',

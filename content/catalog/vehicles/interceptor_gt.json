@@ -43,6 +43,7 @@
     "primary": "#242938",
     "accent": "#60a5fa"
   },
+  "audio": {"engine": "engine.v8"},
   "unlock": {
     "winsRequired": 2
   }

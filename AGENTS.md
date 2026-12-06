@@ -18,11 +18,34 @@ skill:
 ## Repository Structure
 
 - `src/engine/` — Custom vanilla WebGL2 renderer (`renderer.ts`), math library
-  (`math.ts`), procedural 3D meshes (`mesh.ts`), fixed-timestep loop (`time.ts`),
+  (`math.ts`), procedural 3D meshes (`mesh.ts`; cars in `vehicleMesh.ts`, one
+  shaped body per `bodyStyle` plus wheels, arches, mirrors and lights),
+  fixed-timestep loop (`time.ts`),
   raycast vehicle physics & spatial hash grid (`physics.ts`), audio engine
   (`audio.ts`: buses and game cues; `soundPlayer.ts` plays JSON sound
   definitions and audio files), instanced particles (`particles.ts`), and plugin-based
   `GameInputController` (`input/`).
+  Graphics (roadmap phase 4): `renderFrame()` draws a sun shadow map
+  (`shadowMap.ts`: a box that follows the camera, 3x3 PCF), the sky
+  (`sky.ts`) and the scene into the post target, then `present()` runs
+  `postProcess.ts` (bloom, colour grade per theme, vignette, FXAA). The
+  scene shader is `sceneShader.ts` (per-pixel shadows, up to 16 point or
+  spot lights from `lights.ts`, lit windows from the facade alpha, wet
+  roads, snow, fog). `environment.ts` turns time of day + weather into
+  every lighting number (`environmentFor`), tinted by the theme's sky and
+  fog. `GraphicsQuality` low is the 1999 look (blob shadows, no post),
+  medium and high set map size, light count and effects
+  (`QUALITY_SETTINGS`). Items opt out of the shadow pass with
+  `castShadow: false`; see-through items are drawn after the opaque ones.
+  Audio (roadmap 4.5-4.7): the mixer is master plus one bus per
+  `SoundBus` (`AudioEngine.setVolume`). A sound played with a `position`
+  goes through a PannerNode; the listener is the camera (`setListener`).
+  `updateEmitters` keeps keyed world loops (other cars' engines, sirens)
+  from step to step. The player's tyres play `tyre-roll`, `tyre-dirt`,
+  `tyre-wade` or `screech` by surface (`tyreLevels`). `music.ts`
+  (`MusicPlayer`) plays a radio station definition live, scheduling notes
+  ahead of the audio clock, with an intensity (speed, police chase) that
+  switches tracks and opens a filter.
 - `src/ecs/` — data-only ECS: components (`components.ts`), world resources
   (`resources.ts`), per-step ECS events (`events.ts`), the sim's own fixed
   systems (`simSystems.ts`: vehicle physics, props, mission), the client's
@@ -99,7 +122,7 @@ skill:
   and network/storage DTOs (`@metro/shared`).
 - `packages/content/` — Content formats (`@metro/content`): entity kinds and
   other closed sets as `as const` enums (`kinds.ts`), zod schemas per format
-  (vehicle, pedestrian, structure, level, theme, sound), `parseContent` with
+  (vehicle, pedestrian, structure, level, theme, sound, station), `parseContent` with
   file + field-path errors and level cross-reference checks, and JSON Schema
   generation.
 - `content/` — Game data as JSON (catalog, themes, sounds, levels) plus the
@@ -132,6 +155,18 @@ skill:
   theme, and `services/CityPreference.ts` remembers it.
   `src/game/content/kindRegistry.ts` maps each entity kind to its components
   and systems.
+  Sounds (`content/sounds/`) are Web Audio voices as data; a theme maps
+  game cues to them, and anything that is not a cue is taken as a sound
+  id, so a vehicle's `audio.engine` names its own engine voice. Radio
+  stations (`content/stations/`, format `metro-rush/station`) are tempo,
+  key, a chord progression and step patterns per instrument, all original;
+  `src/game/content/stations.ts` is the dial (N cycles it), and the mixer
+  and station are remembered by `services/AudioPreference.ts`.
+  `src/game/worldSounds.ts` picks the nearest AI and remote engines and
+  chasing sirens each step (AI cars carry `EngineSoundComponent`, added
+  only with their render parts, so the headless sim has none).
+  `src/game/streetLights.ts` places street lamps along the kerbs from the
+  bake (visual only).
 - `packages/storage/` — Pluggable `StorageController` with IndexedDB, HTTP
   SQLite API, Memory, and Server SQLite adapters (`@metro/storage`).
 - `apps/server/` & `server.ts` — Express + WebSocket (`/ws`) signaling hub and
@@ -189,6 +224,11 @@ skill:
   in both modes are drawn a little in the past between received states
   (`src/engine/snapshotBuffer.ts`: Hermite on position and velocity, short
   extrapolation, a per-car `PlaybackClock` whose delay grows with jitter).
+  Each car state names the sender's car (`vehicleId` on `ws:state`; in
+  `sim:state` a row's `v`, sent only with a full row or a change), so
+  remote cars and ghosts are drawn in their own car (`dressRemoteCar`:
+  that car's body in white, tinted by the player's colour, its wheels
+  where they sit) and heard with its engine.
 - Time trials, leaderboards and ghosts (roadmap 3.7): a race mission driven
   alone (`src/game/timeTrial.ts`: no traffic bumps, police or AI rivals,
   props put back) is recorded by `src/sim/runRecorder.ts` as each step's

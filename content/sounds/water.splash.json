@@ -1,0 +1,69 @@
+{
+  "$schema": "../schema/sound.schema.json",
+  "format": "metro-rush/sound",
+  "version": 1,
+  "id": "water.splash",
+  "bus": "sfx",
+  "gain": 0.8,
+  "voices": [
+    {
+      "source": {
+        "type": "oscillator",
+        "wave": "sine",
+        "freqHz": 90,
+        "glide": {
+          "toHz": 35,
+          "ms": 300
+        }
+      },
+      "envelope": {
+        "attackMs": 0,
+        "decayMs": 320,
+        "sustain": 0,
+        "releaseMs": 0
+      }
+    },
+    {
+      "source": {
+        "type": "noise",
+        "color": "pink"
+      },
+      "filter": {
+        "type": "lowpass",
+        "freqHz": 1500,
+        "q": 0.7
+      },
+      "envelope": {
+        "attackMs": 10,
+        "decayMs": 900,
+        "sustain": 0,
+        "releaseMs": 0
+      },
+      "gain": 0.9
+    },
+    {
+      "source": {
+        "type": "noise",
+        "color": "white"
+      },
+      "filter": {
+        "type": "bandpass",
+        "freqHz": 3500,
+        "q": 1
+      },
+      "envelope": {
+        "attackMs": 0,
+        "decayMs": 500,
+        "sustain": 0,
+        "releaseMs": 0
+      },
+      "gain": 0.3
+    }
+  ],
+  "variants": {
+    "pitch": [
+      0.9,
+      1.1
+    ]
+  }
+}

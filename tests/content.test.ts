@@ -204,7 +204,7 @@ describe('content folder', () => {
 });
 
 describe('catalog building', () => {
-  const base = { ...vehicle, id: 'sedan_base' };
+  const base = { ...vehicle, id: 'sedan_base', audio: undefined };
 
   test('extends deep-merges the parent and validates the result', () => {
     const child = { format: 'metro-rush/vehicle', version: 1, id: 'taxi', extends: 'sedan_base', name: 'Taxi', visual: { primary: '#f5c518' } };

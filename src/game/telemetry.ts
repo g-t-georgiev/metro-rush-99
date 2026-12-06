@@ -1,4 +1,5 @@
 import { ECSWorld } from '@metro/shared';
+import type { MixerVolumes } from './services/SettingsService';
 import {
   ActiveComponent,
   KinematicBodyComponent,
@@ -11,7 +12,7 @@ import {
 import { clamp, quat, vec3, Vec3 } from '../engine/math';
 import type { WeatherMode } from '../engine/particles';
 import type { RaycastVehicle, SurfaceType, TransmissionMode } from '../engine/physics';
-import type { TimeOfDay } from '../engine/renderer';
+import type { GraphicsQuality, TimeOfDay } from '../engine/renderer';
 import type { CameraMode } from './chaseCamera';
 import type { DifficultyTier, MissionHudState, MissionManager } from './missions';
 import type { TimeTrialHud } from './timeTrial';
@@ -60,6 +61,11 @@ export interface TelemetrySnapshot {
   rearViewMirror: boolean;
   retroMode: boolean;
   fogEnabled: boolean;
+  graphicsQuality: GraphicsQuality;
+  /** Mixer volumes, 0..1 per channel. */
+  volumes: MixerVolumes;
+  /** Radio station id, or `off`. */
+  radioStation: string;
   headlightsMode: 'auto' | 'on' | 'off';
   timeOfDay: TimeOfDay;
   weather: WeatherMode;
@@ -232,6 +238,9 @@ export function buildTelemetry(src: TelemetrySources): TelemetrySnapshot {
     rearViewMirror: settings.rearViewMirror,
     retroMode: settings.retroMode,
     fogEnabled: settings.fogEnabled,
+    graphicsQuality: settings.graphicsQuality,
+    volumes: settings.volumes,
+    radioStation: settings.radioStation,
     headlightsMode: settings.headlightsMode,
     timeOfDay: settings.timeOfDay,
     weather: settings.weather,

@@ -356,6 +356,7 @@ export class RealtimeClient {
             velocity: { x: vx, y: vy, z: vz },
             speedKmh: car.kmh,
             isDrifting: car.drift,
+            ...(car.vehicleId ? { vehicleId: car.vehicleId } : {}),
             propsSmashed: 0,
             seq: car.ack,
             // Server world time: remote cars are drawn on the server's clock (see `SnapshotBuffer`).

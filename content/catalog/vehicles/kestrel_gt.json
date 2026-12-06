@@ -38,6 +38,7 @@
     "primary": "#eb3824",
     "accent": "#ef4444"
   },
+  "audio": {"engine": "engine.car"},
   "unlock": {
     "winsRequired": 0
   }

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { WeatherMode } from '../src/engine/particles';
-import type { TimeOfDay } from '../src/engine/renderer';
+import type { GraphicsQuality, TimeOfDay } from '../src/engine/renderer';
 import type { CameraMode } from '../src/game/chaseCamera';
 import { DEFAULT_SETTINGS, SettingsService, SettingsTargets, WEATHER_GRIP } from '../src/game/services/SettingsService';
 
@@ -12,6 +12,10 @@ function fakeTargets() {
     headlightPower: -1,
     retroResolutionScale: 1,
     env: null as [TimeOfDay, WeatherMode] | null,
+    quality: 'medium' as GraphicsQuality,
+    setGraphicsQuality(q: GraphicsQuality) {
+      this.quality = q;
+    },
     applyEnvironment(t: TimeOfDay, w: WeatherMode) {
       this.env = [t, w];
       // Mimic the renderer: time of day picks its own headlight level.
@@ -26,6 +30,14 @@ function fakeTargets() {
     },
     unlock() {
       calls.push('unlock');
+    },
+    volumes: {} as Record<string, number>,
+    station: '',
+    setVolume(channel: string, v: number) {
+      this.volumes[channel] = v;
+    },
+    tuneRadio(id: string) {
+      this.station = id;
     },
   };
   const targets = {
@@ -51,6 +63,22 @@ describe('SettingsService', () => {
     expect(targets.traffic.density).toBe(0.75);
     expect(targets.camera).toEqual({ mode: 'chase', wideFov: false });
     expect(targets.audio.muted).toBe(false);
+    expect(targets.renderer.quality).toBe('high');
+  });
+
+  test('graphics quality reaches the renderer and survives a restore', () => {
+    const { targets } = fakeTargets();
+    const s = new SettingsService(targets);
+    s.setGraphicsQuality('low');
+    expect(targets.renderer.quality).toBe('low');
+    const saved = s.snapshot();
+    s.setGraphicsQuality('medium');
+    s.restore(saved);
+    expect(targets.renderer.quality).toBe('low');
+    // Saves from before the setting existed fall back to the default.
+    const { graphicsQuality: _drop, ...old } = saved;
+    s.restore(old as typeof saved);
+    expect(targets.renderer.quality).toBe('high');
   });
 
   test('weather changes grip and lighting together', () => {

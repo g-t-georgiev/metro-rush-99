@@ -20,12 +20,23 @@
     "grass": {"base": "#2c7a34", "map": "#2e7d32"},
     "water": {"base": "#1d4ed8", "accent": "#38bdf8", "detail": "#1e40af"}
   },
+  "sky": {"zenith": "#3d7fd9", "horizon": "#9cc6ee"},
+  "fog": {"color": "#a9c7e6", "density": 0.5},
+  "grade": {"contrast": 1.05, "saturation": 1.08, "tint": "#fffaf2", "lift": "#05070d", "vignette": 0.2},
   "sounds": {
     "engine": "engine.car",
     "engine-heavy": "engine.heavy",
     "screech": "tyre.screech",
+    "scuff": "tyre.scuff",
     "siren": "siren.police",
     "impact": "impact.thud",
+    "impact-heavy": "impact.crunch",
+    "smash": "impact.prop",
+    "splash": "water.splash",
+    "tyre-roll": "tyre.roll",
+    "tyre-dirt": "tyre.dirt",
+    "tyre-wade": "tyre.wade",
+    "radio-tune": "radio.tune",
     "horn": "horn.car",
     "checkpoint": "ui.checkpoint",
     "finish": "ui.finish"

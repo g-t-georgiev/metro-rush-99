@@ -1,0 +1,69 @@
+{
+  "$schema": "../schema/sound.schema.json",
+  "format": "metro-rush/sound",
+  "version": 1,
+  "id": "tyre.dirt",
+  "bus": "sfx",
+  "loop": true,
+  "gain": 0,
+  "voices": [
+    {
+      "source": {
+        "type": "noise",
+        "color": "pink"
+      },
+      "filter": {
+        "type": "bandpass",
+        "freqHz": 700,
+        "q": 1.4
+      }
+    },
+    {
+      "source": {
+        "type": "noise",
+        "color": "white"
+      },
+      "filter": {
+        "type": "highpass",
+        "freqHz": 3000,
+        "q": 0.7
+      },
+      "gain": 0.25
+    }
+  ],
+  "params": {
+    "speed": {
+      "range": [
+        0,
+        35
+      ],
+      "smoothMs": 100,
+      "drives": [
+        {
+          "target": "voices[0].filter.freqHz",
+          "map": [
+            400,
+            1300
+          ],
+          "curve": "exp"
+        }
+      ]
+    },
+    "level": {
+      "range": [
+        0,
+        1
+      ],
+      "smoothMs": 80,
+      "drives": [
+        {
+          "target": "master.gain",
+          "map": [
+            0,
+            0.16
+          ]
+        }
+      ]
+    }
+  }
+}

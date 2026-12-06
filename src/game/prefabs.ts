@@ -1,6 +1,7 @@
 import { ECSWorld, EntityId } from '@metro/shared';
 import {
   ActiveComponent,
+  EngineSoundComponent,
   KinematicBodyComponent,
   PedestrianBrainComponent,
   PoliceBrainComponent,
@@ -12,7 +13,7 @@ import {
   TrafficBrainComponent,
 } from '../ecs/components';
 import { mat4, vec3 } from '../engine/math';
-import { createVehicleBodyMesh, createWheelMesh, MeshData, mergeMeshes } from '../engine/mesh';
+import { createVehicleBodyMesh, createWheelMesh, MeshData, mergeMeshes, WheelLayout } from '../engine/mesh';
 import { AgentPhysicsBody, RaycastVehicle, restRideHeight, vehicleConfigFromSpec } from '../engine/physics';
 import type { GPUMesh, RenderItem } from '../engine/renderer';
 import { CityRoadGraph } from './cityBake';
@@ -51,12 +52,23 @@ const RIVAL_RADIUS = 1.7;
  * car carries them at rest (AI cars ride at `restRideHeight`, wheels touching
  * the ground). The wheels don't spin or steer; AI cars are seen from a distance.
  */
+/** Where a car's wheels sit under its body, for the body mesh's arches. */
+export function wheelLayoutOf(spec: VehicleArchetypeSpec): WheelLayout {
+  return {
+    trackX: spec.wheelTrackX,
+    frontZ: spec.wheelBaseFrontZ,
+    rearZ: spec.wheelBaseRearZ,
+    radius: spec.wheelRadius,
+    centerY: spec.wheelRadius - restRideHeight(spec),
+  };
+}
+
 export function createAgentVehicleMesh(spec: VehicleArchetypeSpec): MeshData {
   const wheel = createWheelMesh(spec.wheelRadius, spec.wheelWidth);
   const y = spec.wheelRadius - restRideHeight(spec);
   const wheelAt = (x: number, z: number) => ({ mesh: wheel, offset: { x, y, z }, flipY: x < 0 });
   return mergeMeshes([
-    { mesh: createVehicleBodyMesh(spec.bodyStyle, spec.primaryColor), offset: { x: 0, y: 0, z: 0 } },
+    { mesh: createVehicleBodyMesh(spec.bodyStyle, spec.primaryColor, wheelLayoutOf(spec)), offset: { x: 0, y: 0, z: 0 } },
     wheelAt(-spec.wheelTrackX, spec.wheelBaseFrontZ),
     wheelAt(spec.wheelTrackX, spec.wheelBaseFrontZ),
     wheelAt(-spec.wheelTrackX, spec.wheelBaseRearZ),
@@ -252,10 +264,12 @@ export class EntityFactory {
       tint: [0.25, 0.25, 0.3, parts.shadowAlpha],
       boundingCenter: vec3.create(body.position.x, 0.05, body.position.z),
       boundingScale: 3.0,
+      castShadow: false,
     };
     this.ecs
       .addComponent(eid, RenderableComponent, new RenderableComponent([item]))
-      .addComponent(eid, ShadowCasterComponent, new ShadowCasterComponent(shadowItem, parts.shadow.width, parts.shadow.length));
+      .addComponent(eid, ShadowCasterComponent, new ShadowCasterComponent(shadowItem, parts.shadow.width, parts.shadow.length))
+      .addComponent(eid, EngineSoundComponent, new EngineSoundComponent(parts.spec.engineSound));
   }
 }
 
