@@ -1,4 +1,5 @@
-import { CITY_MISSIONS, MissionKind } from '@metro/sim/game/missions';
+import { getLevel, listLevels } from '@metro/sim/game/content/levels';
+import { MissionKind, missionsFromLevel } from '@metro/sim/game/missions';
 import { DEFAULT_VEHICLE_ID, getVehicleArchetype, isKnownVehicleId, VehicleArchetypeId } from '@metro/sim/game/vehicles';
 
 export const PROGRESS_STORAGE_KEY = 'metro_rush_99_progression_v1';
@@ -6,8 +7,10 @@ const DEFAULT_VEHICLE: VehicleArchetypeId = DEFAULT_VEHICLE_ID;
 
 /** Only races count toward unlocks: a Rampage or a cruise has no one to beat. */
 const WIN_KINDS: ReadonlySet<MissionKind> = new Set<MissionKind>(['blitz', 'checkpoint', 'circuit', 'delivery', 'escape', 'stunt', 'tail']);
-/** The most wins anyone can earn: one per race. */
-const MAX_WINS = CITY_MISSIONS.filter((m) => WIN_KINDS.has(m.kind)).length;
+/** The most wins anyone can earn: one per winnable mission in every city. */
+const MAX_WINS = listLevels()
+  .flatMap((l) => missionsFromLevel(getLevel(l.id)))
+  .filter((m) => WIN_KINDS.has(m.kind)).length;
 
 /** The subset of the Web Storage API this service needs (localStorage in the browser). */
 export type KeyValueStore = Pick<Storage, 'getItem' | 'setItem'>;

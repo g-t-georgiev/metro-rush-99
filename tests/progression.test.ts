@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { CITY_MISSIONS } from '@metro/sim/game/missions';
+import { getLevel, listLevels } from '@metro/sim/game/content/levels';
+import { missionsFromLevel } from '@metro/sim/game/missions';
 import { shallowEqual } from '../src/hooks/shallowEqual';
 import { KeyValueStore, PROGRESS_STORAGE_KEY, ProgressionService } from '../src/game/services/ProgressionService';
 import { VEHICLE_ROSTER } from '@metro/sim/game/vehicles';
@@ -17,7 +18,10 @@ function memoryStore(initial?: object): KeyValueStore & { data: Map<string, stri
 const lockedCar = VEHICLE_ROSTER.find((v) => v.unlockWinsRequired > 0)!;
 /** Every mission that counts as a win: the races and the new kinds with a clear finish. */
 const WIN_KINDS = new Set(['blitz', 'checkpoint', 'circuit', 'delivery', 'escape', 'stunt', 'tail']);
-const RACES = CITY_MISSIONS.filter((m) => WIN_KINDS.has(m.kind));
+/** Every winnable mission in every city, the default city's first. */
+const RACES = listLevels()
+  .flatMap((l) => missionsFromLevel(getLevel(l.id)))
+  .filter((m) => WIN_KINDS.has(m.kind));
 
 describe('ProgressionService', () => {
   test('starts with defaults when nothing is saved', () => {
@@ -96,7 +100,7 @@ describe('shallowEqual', () => {
     const [race] = RACES;
     expect(p.recordWin(race.id, race.kind)).toBe(true);
     for (let i = 0; i < 10; i++) expect(p.recordWin(race.id, race.kind)).toBe(false);
-    for (const m of CITY_MISSIONS.filter((m) => m.kind === 'rampage' || m.kind === 'cruise')) {
+    for (const m of missionsFromLevel(getLevel('midtown')).filter((m) => m.kind === 'rampage' || m.kind === 'cruise')) {
       for (let i = 0; i < 10; i++) expect(p.recordWin(m.id, m.kind)).toBe(false);
     }
     expect(p.missionWins).toBe(1);
