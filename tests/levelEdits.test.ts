@@ -15,7 +15,7 @@ import {
 } from '../src/editor/levelEdits';
 import { bundledLevelFile, openLevelData } from '../src/editor/levelSource';
 
-const midtown = () => bundledLevelFile('midtown')!.data as LevelDoc;
+const midtown = () => bundledLevelFile('midtown-classic')!.data as LevelDoc;
 const ok = <T extends { ok: boolean }>(r: T) => {
   if (!r.ok) throw new Error((r as unknown as { error: string }).error);
   return (r as unknown as { doc: LevelDoc }).doc;

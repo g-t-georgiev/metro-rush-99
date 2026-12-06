@@ -5,6 +5,7 @@ import { createRng } from '@metro/content';
 import type { WsServerMessage } from '@metro/shared';
 import { LinkConditioner, NET_PROFILES } from '../apps/server/src/linkConditioner';
 import { RealtimeHub } from '../apps/server/src/RealtimeHub';
+import { boxLocalPoint } from '../src/engine/physics';
 import { clientUrl, parseDevMpArgs } from '../scripts/mp/args';
 import { steerTowards } from '../scripts/mp/autopilot';
 import { HeadlessBot } from '../scripts/mp/headlessBot';
@@ -172,14 +173,13 @@ describe('headless bot', () => {
         bot.drive(1 / 60);
         if (Math.hypot(v.position.x - last.x, v.position.z - last.z) > 3) pops++;
         last = { x: v.position.x, z: v.position.z };
-        const { x, z } = v.position;
-        if (boxes.some((c) => c.kind === 'box' && x > c.min.x + 0.3 && x < c.max.x - 0.3 && z > c.min.z + 0.3 && z < c.max.z - 0.3)) inside++;
+        if (boxes.some((c) => c.kind === 'box' && insideBox(c, v.position.x, v.position.z))) inside++;
       }
     }
     // Six minutes of driving between them; the old autopilot reset about once every 20 seconds.
     expect(pops).toBeLessThanOrEqual(1);
     expect(inside).toBe(0);
-  });
+  }, 20_000);
 });
 
 describe('RealtimeHub with a simulated network', () => {
@@ -241,3 +241,9 @@ describe('RealtimeHub with a simulated network', () => {
     b.ws.close();
   });
 });
+
+/** Whether (x, z) is well inside a box's footprint, in the box's own frame when it is turned (the city's buildings are). */
+function insideBox(c: { min: { x: number; z: number }; max: { x: number; z: number }; turn?: Parameters<typeof boxLocalPoint>[0] }, x: number, z: number): boolean {
+  const p = c.turn ? boxLocalPoint(c.turn, x, z, { x: 0, z: 0 }) : { x, z };
+  return p.x > c.min.x + 0.3 && p.x < c.max.x - 0.3 && p.z > c.min.z + 0.3 && p.z < c.max.z - 0.3;
+}

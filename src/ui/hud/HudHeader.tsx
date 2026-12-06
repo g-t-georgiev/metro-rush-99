@@ -18,6 +18,7 @@ export function HudHeader({ touchEnabled, drawerOpen, onToggleTouch, onOpenContr
     drivetrain: s.drivetrain,
     fps: s.fps,
     drawbridgeLifted: s.drawbridgeOpenRatio > 0.15,
+    hasDrawbridge: s.hasDrawbridge,
     cameraMode: s.cameraMode,
     audioMuted: s.audioMuted,
   }));
@@ -29,7 +30,7 @@ export function HudHeader({ touchEnabled, drawerOpen, onToggleTouch, onOpenContr
           Metro Rush 99
         </span>
         <span className="hidden lg:inline text-xs text-slate-300 whitespace-nowrap font-mono-tabular">
-          {t.vehicleName} ({t.drivetrain}) · {t.fps} FPS · Drawbridge {t.drawbridgeLifted ? 'LIFTED' : 'FLAT'}
+          {t.vehicleName} ({t.drivetrain}) · {t.fps} FPS{t.hasDrawbridge ? ` · Drawbridge ${t.drawbridgeLifted ? 'LIFTED' : 'FLAT'}` : ''}
         </span>
       </div>
 

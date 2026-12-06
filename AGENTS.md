@@ -117,6 +117,15 @@ skill:
   The city layout is that level's `entities`, placing structure prefabs from
   `content/catalog/structures/`; its `missions` name `marker` entities for
   their start and checkpoints. `src/game/content/levels.ts` loads the level.
+  Midtown is real downtown Los Angeles imported from OpenStreetMap (streets,
+  freeway ramps, parks and building footprints; keep its `attribution`),
+  with the missions, circuit barriers, props and walker paths laid on by
+  hand; its mission ids are the original ones so saved wins carry over.
+  The original hand-made city is `content/levels/midtown-classic/`, kept
+  with `hidden: true` (out of level select, still in the editor): tests that
+  need a fixed layout use it through `tests/midtown.ts`. Streets drawn as
+  paths get a sidewalk `SIDEWALK_M` wide either side (`bake.sidewalkEdges`:
+  surface, 3D and the editor plan); freeways do not.
   Themes (`content/themes/*.json`) recolour materials through the texture
   generators in `src/engine/textures.ts` (`src/game/content/themes.ts` maps
   them); `GameHost.selectCity` rebuilds the world for a chosen level and

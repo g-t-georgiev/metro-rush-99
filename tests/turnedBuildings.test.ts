@@ -95,7 +95,7 @@ describe('a car against a turned building', () => {
 });
 
 describe('editor warnings at any angle', () => {
-  const midtown = () => bundledLevelFile('midtown')!.data as LevelDoc;
+  const midtown = () => bundledLevelFile('midtown-classic')!.data as LevelDoc;
   const warnings = (d: LevelDoc) => levelWarnings(d, GAME_CONTENT, openLevelData(d, 'edited.json').bake!);
 
   test('a turned building across a slanted road is flagged; one beside it is not', () => {
@@ -114,7 +114,7 @@ describe('editor warnings at any angle', () => {
 
 describe('baking a turned building', () => {
   test('its collider and its minimap footprint turn with it', () => {
-    const doc = bundledLevelFile('midtown')!.data as LevelDoc;
+    const doc = bundledLevelFile('midtown-classic')!.data as LevelDoc;
     const level = {
       ...doc,
       entities: [...(doc.entities ?? []), { kind: 'building', prefab: 'glass_tower', id: 'leaning', at: [-75, 0, -75], size: [20, 40, 10], yawRad: 0.4 }],

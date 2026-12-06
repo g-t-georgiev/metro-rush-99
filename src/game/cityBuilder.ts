@@ -31,6 +31,9 @@ const WATER_BRIDGE_Y = 0.045;
 const ROAD_TILE_M = 160;
 /** Roads at any angle lie over sidewalks and lawns (0.035 and 0.03), so a block's paving can run under them. */
 const PATH_ROAD_Y = 0.04;
+/** Sidewalks beside path streets: over parks and plazas (0.006, 0.011), under water (0.016) and the road. */
+const SIDEWALK_Y = 0.014;
+const SIDEWALK_TILE_M = 6;
 
 export type {
   CityBake,
@@ -164,13 +167,13 @@ export function createCityWorld(
   // Roads at any angle and raised roads, merged into one mesh per tile and texture (a
   // city has hundreds of stretches): ground strips with round caps at the joins, then
   // deck slabs with crash barriers, round pads over raised joins, and pillars.
-  const tiles = new Map<string, { x: number; z: number; road: PlacedMesh[]; concrete: PlacedMesh[] }>();
+  const tiles = new Map<string, { x: number; z: number; road: PlacedMesh[]; concrete: PlacedMesh[]; walk: PlacedMesh[] }>();
   const tileOf = (x: number, z: number) => {
     const tx = Math.floor(x / ROAD_TILE_M);
     const tz = Math.floor(z / ROAD_TILE_M);
     const key = `${tx},${tz}`;
     let t = tiles.get(key);
-    if (!t) tiles.set(key, (t = { x: (tx + 0.5) * ROAD_TILE_M, z: (tz + 0.5) * ROAD_TILE_M, road: [], concrete: [] }));
+    if (!t) tiles.set(key, (t = { x: (tx + 0.5) * ROAD_TILE_M, z: (tz + 0.5) * ROAD_TILE_M, road: [], concrete: [], walk: [] }));
     return t;
   };
   const { nodes: roadNodes } = bake.roadGraph;
@@ -196,6 +199,25 @@ export function createCityWorld(
       if (capped.has(key)) continue;
       capped.add(key);
       tileOf(n.x, n.z).road.push({ mesh: capMesh(e.halfWidth, 0.02), x: n.x, y: PATH_ROAD_Y - 0.012, z: n.z });
+    }
+  }
+  // Sidewalks along the streets drawn as paths (one mesh per tile, like the roads).
+  const kerbed = new Set<string>();
+  for (const e of bake.sidewalkEdges) {
+    const A = roadNodes[e.a];
+    const B = roadNodes[e.b];
+    const dx = B.x - A.x;
+    const dz = B.z - A.z;
+    const len = Math.hypot(dx, dz);
+    if (len < 0.5) continue;
+    const w = e.halfWidth * 2;
+    const strip = createPlaneMesh(w, len, Math.max(1, Math.round(w / SIDEWALK_TILE_M)), Math.max(1, Math.round(len / SIDEWALK_TILE_M)), [1, 1, 1]);
+    tileOf((A.x + B.x) * 0.5, (A.z + B.z) * 0.5).walk.push({ mesh: strip, x: (A.x + B.x) * 0.5, y: SIDEWALK_Y, z: (A.z + B.z) * 0.5, yaw: Math.atan2(dx, dz) });
+    for (const n of [A, B]) {
+      const key = `${n.id}:${e.halfWidth}`;
+      if (kerbed.has(key)) continue;
+      kerbed.add(key);
+      tileOf(n.x, n.z).walk.push({ mesh: capMesh(e.halfWidth, 0.01), x: n.x, y: SIDEWALK_Y - 0.002, z: n.z });
     }
   }
   const padded = new Set<number>();
@@ -236,7 +258,7 @@ export function createCityWorld(
     tileOf(p.x, p.z).concrete.push({ mesh: pillar, x: p.x, y: p.top * 0.5, z: p.z });
   }
   for (const t of tiles.values()) {
-    for (const [parts, texture] of [[t.road, textures.asphaltRoad], [t.concrete, textures.concreteWall]] as const) {
+    for (const [parts, texture] of [[t.walk, textures.sidewalkTile], [t.road, textures.asphaltRoad], [t.concrete, textures.concreteWall]] as const) {
       if (parts.length === 0) continue;
       pushItem(staticRenderItems, renderer.uploadMesh(mergePlacedMeshes(parts, t.x, t.z)), texture, t.x, 0, t.z, { boundingY: 4, boundingScale: 1.05 });
     }

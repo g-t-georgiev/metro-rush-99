@@ -13,10 +13,11 @@ export function getLevel(id: string, catalog: ContentCatalog = GAME_CONTENT): Le
 
 export const DEFAULT_LEVEL: Level = getLevel(DEFAULT_LEVEL_ID);
 
-/** Every bundled level, by name, for level select. */
-export function listLevels(catalog: ContentCatalog = GAME_CONTENT): Array<{ id: string; name: string; theme: string }> {
+/** Every bundled level, by name, for level select; `includeHidden` adds the ones kept only for tests (the editor lists them). */
+export function listLevels(catalog: ContentCatalog = GAME_CONTENT, includeHidden = false): Array<{ id: string; name: string; theme: string }> {
   return catalog
     .all(ContentFormat.Level)
+    .filter((l) => includeHidden || !l.hidden)
     .map((l) => ({ id: l.id, name: l.name, theme: l.theme }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }

@@ -80,7 +80,7 @@ describe('city bake', () => {
   });
 
   test('a structure placed as the wrong kind is reported', () => {
-    const base = CONTENT_FILES.find((f) => f.source.endsWith('levels/midtown/level.json'))!;
+    const base = CONTENT_FILES.find((f) => f.source.endsWith('levels/midtown-classic/level.json'))!;
     const n = MIDTOWN_LEVEL.entities.length;
     const bad = [
       { kind: 'building', prefab: 'hazard_ramp', at: [0, 0, 0] },

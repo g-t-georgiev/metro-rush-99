@@ -120,6 +120,19 @@ export function drawPlan(ctx: CanvasRenderingContext2D, view: PlanView, scene: P
     }
     // Areas of any shape: parks and plazas, then water over them (a lake in a park).
     for (const kind of ['park', 'plaza', 'water'] as const) {
+      if (kind === 'water') {
+        // Sidewalks beside the path streets: over parks and plazas, under water, as in 3D.
+        ctx.strokeStyle = C.paved;
+        ctx.lineCap = 'round';
+        const nodes = bake.roadGraph.nodes;
+        for (const e of bake.sidewalkEdges) {
+          ctx.lineWidth = e.halfWidth * 2;
+          ctx.beginPath();
+          ctx.moveTo(nodes[e.a].x, nodes[e.a].z);
+          ctx.lineTo(nodes[e.b].x, nodes[e.b].z);
+          ctx.stroke();
+        }
+      }
       for (const a of bake.mapLayout.areas) {
         if (a.kind !== kind) continue;
         ctx.fillStyle = scene.mapColors[a.material] ?? a.color;
