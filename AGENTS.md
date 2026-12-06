@@ -284,6 +284,11 @@ skill:
   mount a volume there. `docker build -t metro-rush-99 .` then
   `docker run -p 3000:3000 -v metro-data:/data metro-rush-99`. Behind a
   TLS-intercepting proxy, pass its CA with `--secret id=ca,src=<file>`.
+- The image installs production dependencies only, and the server needs
+  just `express`, `ws`, `zod` and `dotenv` at runtime. Everything for the
+  client build (React, Vite and its plugins, Tailwind, icons) is a
+  devDependency: put new client-only packages there too, or the image
+  grows by hundreds of MB.
 - Settings are environment variables, read and checked by
   `apps/server/src/config.ts` (a bad value stops the server at start):
   `PORT`, `DATA_DIR`, `NET_AUTHORITY` (`client`|`server`), `TRUST_PROXY`
