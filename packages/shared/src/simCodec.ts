@@ -17,6 +17,8 @@ export interface SimCarWire {
   p: string;
   f?: number[];
   d?: number[];
+  /** The car's vehicle id: sent only when the base the row is encoded against has another (or none). */
+  v?: string;
 }
 
 export interface SimStateWire {
@@ -112,6 +114,7 @@ export class SimStateEncoder {
   private nextId = 1;
   private acked = -1;
   private readonly sent = new Map<number, Map<string, number[]>>();
+  private readonly sentVehicles = new Map<number, Map<string, string>>();
 
   /** The client says it has state `id`. */
   public ack(id: number): void {
@@ -121,16 +124,29 @@ export class SimStateEncoder {
   public encode(cars: readonly SimCarDTO[], timeSec: number): SimStateWire {
     const id = this.nextId++;
     const baseRows = this.sent.get(this.acked) ?? null;
+    const baseVehicles = baseRows ? this.sentVehicles.get(this.acked) : undefined;
     const rows = new Map<string, number[]>();
+    const vehicles = new Map<string, string>();
     const wire: SimCarWire[] = [];
     for (const car of cars) {
       const row = encodeSimCar(car);
       rows.set(car.peerId, row);
       const prev = baseRows?.get(car.peerId);
-      wire.push(prev ? { p: car.peerId, d: diffRow(prev, row) } : { p: car.peerId, f: row });
+      const entry: SimCarWire = prev ? { p: car.peerId, d: diffRow(prev, row) } : { p: car.peerId, f: row };
+      if (car.vehicleId) {
+        vehicles.set(car.peerId, car.vehicleId);
+        if (!prev || baseVehicles?.get(car.peerId) !== car.vehicleId) entry.v = car.vehicleId;
+      }
+      wire.push(entry);
     }
     this.sent.set(id, rows);
-    for (const old of this.sent.keys()) if (old <= id - SIM_HISTORY) this.sent.delete(old);
+    this.sentVehicles.set(id, vehicles);
+    for (const old of this.sent.keys()) {
+      if (old <= id - SIM_HISTORY) {
+        this.sent.delete(old);
+        this.sentVehicles.delete(old);
+      }
+    }
     if (!this.sent.has(this.acked)) this.acked = -1;
     return { id, base: baseRows ? this.acked : -1, time: Math.round(timeSec * 1000), cars: wire };
   }
@@ -141,12 +157,15 @@ export class SimStateDecoder {
   /** The newest state decoded: send it back as the acknowledgement. */
   public latest = -1;
   private readonly got = new Map<number, Map<string, number[]>>();
+  private readonly gotVehicles = new Map<number, Map<string, string>>();
 
   /** The cars of a state, or null when its base is gone (lost or too old); the server then falls back to full rows. */
   public decode(msg: SimStateWire): SimCarDTO[] | null {
     const base = msg.base >= 0 ? this.got.get(msg.base) : undefined;
     if (msg.base >= 0 && !base) return null;
+    const baseVehicles = msg.base >= 0 ? this.gotVehicles.get(msg.base) : undefined;
     const rows = new Map<string, number[]>();
+    const vehicles = new Map<string, string>();
     const cars: SimCarDTO[] = [];
     for (const c of msg.cars) {
       let row: number[] | null = null;
@@ -154,11 +173,23 @@ export class SimStateDecoder {
       else if (Array.isArray(c.d) && base?.has(c.p)) row = applyDiff(base.get(c.p)!, c.d);
       if (!row) continue;
       rows.set(c.p, row);
-      cars.push(decodeSimCar(c.p, row));
+      const car = decodeSimCar(c.p, row);
+      const vehicleId = typeof c.v === 'string' ? c.v.slice(0, 64) : baseVehicles?.get(c.p);
+      if (vehicleId) {
+        vehicles.set(c.p, vehicleId);
+        car.vehicleId = vehicleId;
+      }
+      cars.push(car);
     }
     this.got.set(msg.id, rows);
+    this.gotVehicles.set(msg.id, vehicles);
     if (msg.id > this.latest) this.latest = msg.id;
-    for (const old of this.got.keys()) if (old <= this.latest - SIM_HISTORY) this.got.delete(old);
+    for (const old of this.got.keys()) {
+      if (old <= this.latest - SIM_HISTORY) {
+        this.got.delete(old);
+        this.gotVehicles.delete(old);
+      }
+    }
     return cars;
   }
 
@@ -166,5 +197,6 @@ export class SimStateDecoder {
   public reset(): void {
     this.latest = -1;
     this.got.clear();
+    this.gotVehicles.clear();
   }
 }

@@ -11,6 +11,7 @@ import { GameInputController } from '../engine/input';
 import { clamp, mat4, quat, vec3, Vec3 } from '../engine/math';
 import { ParticleSystem } from '../engine/particles';
 import { restRideHeight } from '../engine/physics';
+import type { WheelLayout } from '../engine/vehicleMesh';
 import { GPUMesh, InstancedMeshBatch, RenderItem, WebGL2Renderer } from '../engine/renderer';
 import { Camera, TransformNode } from '../engine/scene';
 import { SnapshotBuffer } from '../engine/snapshotBuffer';
@@ -110,6 +111,36 @@ export interface RemoteCarMeshes {
   texture: WebGLTexture;
 }
 
+/**
+ * What a remote car or ghost looks like when its car is known: a white body
+ * of that car's style (tinted by the player's colour), its wheels and where
+ * they sit.
+ */
+export interface RemoteCarLook {
+  body: GPUMesh;
+  wheel: GPUMesh;
+  wheels: WheelLayout;
+}
+
+/** Finds the look of a vehicle id; null keeps the default car. */
+export type RemoteCarLookup = (vehicleId: string) => RemoteCarLook | null;
+
+/** Puts a remote car (or ghost) in its own car: body and wheel meshes, wheel positions. */
+export function dressRemoteCar(remote: RemoteVehicleComponent, look: RemoteCarLook): void {
+  const w = look.wheels;
+  remote.renderItems[0].mesh = look.body;
+  const at: Array<[number, number]> = [
+    [-w.trackX, w.frontZ],
+    [w.trackX, w.frontZ],
+    [-w.trackX, w.rearZ],
+    [w.trackX, w.rearZ],
+  ];
+  for (let i = 0; i < 4; i++) {
+    remote.renderItems[i + 1].mesh = look.wheel;
+    vec3.set(remote.wheelNodes[i].position, at[i][0], w.centerY, at[i][1]);
+  }
+}
+
 /** Another car drawn in the world without physics: a remote player's, or a time trial's ghost. */
 export function spawnRemoteCar(
   world: ECSWorld,
@@ -189,12 +220,15 @@ export class GhostPlaybackSystem extends System {
   private entity: EntityId | null = null;
   private t = 0;
 
-  constructor(private readonly meshes: RemoteCarMeshes) {
+  constructor(
+    private readonly meshes: RemoteCarMeshes,
+    private readonly lookOf: RemoteCarLookup = () => null,
+  ) {
     super();
   }
 
-  /** Shows `samples` as the ghost named `name`, or removes the ghost with null. */
-  public show(world: ECSWorld, ghost: { name: string; samples: readonly GhostSampleDTO[] } | null): void {
+  /** Shows `samples` as the ghost named `name` (in its car when `vehicleId` is known), or removes the ghost with null. */
+  public show(world: ECSWorld, ghost: { name: string; vehicleId?: string; samples: readonly GhostSampleDTO[] } | null): void {
     if (this.entity !== null) world.destroyEntity(this.entity);
     this.entity = null;
     this.buffer.clear();
@@ -216,6 +250,8 @@ export class GhostPlaybackSystem extends System {
       tint: [...GHOST_TINT_RGB, 0.5],
       ghost: true,
     });
+    const look = ghost.vehicleId ? this.lookOf(ghost.vehicleId) : null;
+    if (look) dressRemoteCar(world.requireComponent(this.entity, RemoteVehicleComponent), look);
     const tf = world.requireComponent(this.entity, TransformComponent);
     this.buffer.sample(0, tf.position, tf.rotation);
     vec3.copy(tf.prevPosition, tf.position);
@@ -265,8 +301,9 @@ export class NetworkSyncSystem extends System {
     remoteBodyMesh: GPUMesh,
     remoteWheelMesh: GPUMesh,
     whiteTexture: WebGLTexture,
-    /** The player's car id, sent with each state so others hear its engine. */
+    /** The player's car id, sent with each state so others see and hear its car. */
     private readonly vehicleId: () => string = () => 'kestrel_gt',
+    private readonly lookOf: RemoteCarLookup = () => null,
   ) {
     super();
     this.realtime = realtime;
@@ -343,7 +380,11 @@ export class NetworkSyncSystem extends System {
     });
     remote.speedKmh = snap.speedKmh;
     remote.isDrifting = snap.isDrifting;
-    if (typeof snap.vehicleId === 'string') remote.vehicleId = snap.vehicleId;
+    if (typeof snap.vehicleId === 'string' && snap.vehicleId !== remote.vehicleId) {
+      remote.vehicleId = snap.vehicleId;
+      const look = this.lookOf(snap.vehicleId);
+      if (look) dressRemoteCar(remote, look);
+    }
     remote.transport = snap.transport;
   }
 

@@ -44,7 +44,7 @@ export interface TimeTrialHooks {
   /** A server checks runs and keeps the leaderboards (false on a static build). */
   backend: boolean;
   /** Draws the ghost, or removes it with null. */
-  showGhost(ghost: { name: string; track: GhostTrackDTO } | null): void;
+  showGhost(ghost: { name: string; vehicleId?: string; track: GhostTrackDTO } | null): void;
   snapCamera(): void;
   fetch?: (input: string, init?: RequestInit) => Promise<Response>;
 }
@@ -151,7 +151,7 @@ export class TimeTrialSession {
     else if (choice.kind === 'board') ghost = await this.fetchGhost(choice.ghostId);
     if (generation !== this.generation || !this.hud || !ghost) return;
     this.hud.ghost = { name: ghost.name, timeMs: ghost.timeMs };
-    this.hooks.showGhost({ name: ghost.name, track: ghost.track });
+    this.hooks.showGhost({ name: ghost.name, vehicleId: ghost.vehicleId, track: ghost.track });
   }
 
   private async finish(generation: number, run: RunRecordingDTO, track: GhostTrackDTO): Promise<void> {

@@ -224,6 +224,11 @@ skill:
   in both modes are drawn a little in the past between received states
   (`src/engine/snapshotBuffer.ts`: Hermite on position and velocity, short
   extrapolation, a per-car `PlaybackClock` whose delay grows with jitter).
+  Each car state names the sender's car (`vehicleId` on `ws:state`; in
+  `sim:state` a row's `v`, sent only with a full row or a change), so
+  remote cars and ghosts are drawn in their own car (`dressRemoteCar`:
+  that car's body in white, tinted by the player's colour, its wheels
+  where they sit) and heard with its engine.
 - Time trials, leaderboards and ghosts (roadmap 3.7): a race mission driven
   alone (`src/game/timeTrial.ts`: no traffic bumps, police or AI rivals,
   props put back) is recorded by `src/sim/runRecorder.ts` as each step's

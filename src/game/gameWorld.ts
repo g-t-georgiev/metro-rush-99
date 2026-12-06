@@ -15,7 +15,7 @@ import {
   RivalBrainComponent,
   TransformComponent,
 } from '../ecs/components';
-import { GhostPlaybackSystem, InputSystem, NetworkSyncSystem, WebGLRenderSystem } from '../ecs/systems';
+import { GhostPlaybackSystem, InputSystem, NetworkSyncSystem, RemoteCarLookup, WebGLRenderSystem } from '../ecs/systems';
 import { AudioEngine, idleDrive, MixerChannel } from '../engine/audio';
 import { GameInputController } from '../engine/input';
 import { mat4, quat, vec3 } from '../engine/math';
@@ -61,6 +61,7 @@ import { findStation } from './content/stations';
 import { AudioPreference } from './services/AudioPreference';
 import { DifficultyTier, MissionManager, MissionProgressSnapshot } from './missions';
 import {
+  findVehicleSpec,
   getVehicleArchetype,
   isKnownVehicleId,
   hexToRgb,
@@ -346,11 +347,14 @@ export class GameWorld {
 
     // Client systems around the sim's: input first, networking after the mission, then drawing.
     this.renderSystem = new WebGLRenderSystem(this.renderer, this.camera, this.particles, this.city);
-    this.ghostPlayback = new GhostPlaybackSystem({
-      body: remoteBodyMesh,
-      wheel: this.wheelMeshes.get('kestrel_gt')!,
-      texture: this.textures.white,
-    });
+    this.ghostPlayback = new GhostPlaybackSystem(
+      {
+        body: remoteBodyMesh,
+        wheel: this.wheelMeshes.get('kestrel_gt')!,
+        texture: this.textures.white,
+      },
+      this.remoteCarLook,
+    );
     this.timeTrial = new TimeTrialSession({
       sim: this.sim,
       storage: this.storage,
@@ -359,7 +363,10 @@ export class GameWorld {
       callsign: () => this.realtime.getStatus().callsign,
       backend: BACKEND_ENABLED,
       showGhost: (ghost) =>
-        this.ghostPlayback.show(this.ecs, ghost ? { name: ghost.name, samples: ghostSamples(ghost.track) } : null),
+        this.ghostPlayback.show(
+          this.ecs,
+          ghost ? { name: ghost.name, vehicleId: ghost.vehicleId, samples: ghostSamples(ghost.track) } : null,
+        ),
       snapCamera: () => this.snapCamera(),
     });
     this.ecs
@@ -382,7 +389,7 @@ export class GameWorld {
         }),
       )
       .addFixedSystem(
-        new NetworkSyncSystem(this.realtime, remoteBodyMesh, this.wheelMeshes.get('kestrel_gt')!, this.textures.white, () => this.activeVehicleId),
+        new NetworkSyncSystem(this.realtime, remoteBodyMesh, this.wheelMeshes.get('kestrel_gt')!, this.textures.white, () => this.activeVehicleId, this.remoteCarLook),
       )
       .addFixedSystem(this.ghostPlayback)
       .addRenderSystem(new AgentVisualSyncSystem())
@@ -558,6 +565,21 @@ export class GameWorld {
   }
 
   private readonly audioPreference = new AudioPreference();
+
+  /** White bodies per car for other players and ghosts (tinted by their colour), made on first use. */
+  private readonly remoteBodyMeshes = new Map<string, GPUMesh>();
+  private readonly remoteCarLook: RemoteCarLookup = (vehicleId) => {
+    const spec = findVehicleSpec(vehicleId);
+    const wheel = spec && this.wheelMeshes.get(spec.id);
+    if (!spec || !wheel) return null;
+    const wheels = wheelLayoutOf(spec);
+    let body = this.remoteBodyMeshes.get(spec.id);
+    if (!body) {
+      body = this.renderer.uploadMesh(createVehicleBodyMesh(spec.bodyStyle, [1, 1, 1], wheels));
+      this.remoteBodyMeshes.set(spec.id, body);
+    }
+    return { body, wheel, wheels };
+  };
   private lastPropsSmashed = 0;
 
   public getMapLayout(): CityMapLayout {

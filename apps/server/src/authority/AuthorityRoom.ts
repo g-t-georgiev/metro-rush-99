@@ -58,7 +58,8 @@ class ServerCar {
   public readonly city: CitySim;
   public readonly vehicle: RaycastVehicle;
   public readonly car: PlayerCar;
-  private vehicleId = '';
+  /** The car this player drives (empty until its config names a known one). */
+  public vehicleId = '';
   private readonly queue = new Map<number, InputFrameDTO>();
   private readonly teleports = new Map<number, PoseDTO>();
   private holdPose: PoseDTO | null = null;
@@ -220,6 +221,7 @@ export class AuthorityRoom {
         s: saveCarState(sc.car),
         kmh: Math.round(Math.abs(sc.vehicle.forwardSpeedMs) * 3.6),
         drift: sc.vehicle.isDrifting,
+        ...(sc.vehicleId ? { vehicleId: sc.vehicleId } : {}),
       });
     }
     return out;
