@@ -1,0 +1,14 @@
+{
+  "$schema": "../../../schema/vehicle.schema.json",
+  "format": "metro-rush/vehicle",
+  "version": 1,
+  "id": "rival_strata_black",
+  "extends": "strata_rs",
+  "name": "Strata Noir",
+  "roles": [
+    "rival"
+  ],
+  "visual": {
+    "primary": "#1c1c22"
+  }
+}

@@ -6,6 +6,7 @@
   "name": "Vortex GT1",
   "tagline": "Endurance race car. The fastest thing in town, and the most fragile.",
   "order": 100,
+  "class": "sport",
   "physics": {
     "drivetrain": "RWD",
     "mass": 1050,
@@ -38,7 +39,9 @@
     "primary": "#fa8014",
     "accent": "#fb923c"
   },
-  "audio": {"engine": "engine.racer"},
+  "audio": {
+    "engine": "engine.racer"
+  },
   "unlock": {
     "winsRequired": 3
   }

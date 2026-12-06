@@ -1,4 +1,5 @@
 import {
+  CarClass,
   ContentCatalog,
   ContentFormat,
   createRng,
@@ -27,6 +28,8 @@ export interface RivalSpawn {
   name: string;
   spec: VehicleArchetypeSpec;
   speedMs: number;
+  /** Races only in class races of this class; null for the open races. */
+  carClass: CarClass | null;
 }
 
 export interface PedestrianLook {
@@ -86,7 +89,7 @@ export function resolvePopulation(level: Level, catalog: ContentCatalog, theme?:
   const police: VehicleArchetypeSpec[] = [];
   if (pop.police) for (let i = 0; i < pop.police.count; i++) police.push(vehicle(pop.police.prefab));
 
-  const rivals: RivalSpawn[] = (pop.rivals ?? []).map((r) => ({ name: r.name, spec: vehicle(r.prefab), speedMs: r.speedMs }));
+  const rivals: RivalSpawn[] = (pop.rivals ?? []).map((r) => ({ name: r.name, spec: vehicle(r.prefab), speedMs: r.speedMs, carClass: r.class ?? null }));
 
   const walkers: WalkerSpawn[] = [];
   const crossers: PedestrianLook[] = [];

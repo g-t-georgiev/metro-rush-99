@@ -271,8 +271,10 @@ export class Simulation {
     const rightX = Math.cos(m.spawn.yawRad);
     const rightZ = -Math.sin(m.spawn.yawRad);
 
+    let slot = 0;
     for (let i = 0; i < rivals.length; i++) {
       const r = this.ecs.requireComponent(rivals[i], RivalBrainComponent);
+      if (!r.racesIn(m.carClass)) continue;
       const body = this.ecs.requireComponent(rivals[i], KinematicBodyComponent).body;
       r.checkpointIndex = 0;
       r.lap = 1;
@@ -280,8 +282,9 @@ export class Simulation {
       r.clearRoute();
       body.stunTimer = 0;
       vec3.set(body.velocity, 0, 0, 0);
-      const side = (i % 2 === 0 ? -1 : 1) * 3.8;
-      const back = (Math.floor(i / 2) + 1) * 6.5;
+      const side = (slot % 2 === 0 ? -1 : 1) * 3.8;
+      const back = (Math.floor(slot / 2) + 1) * 6.5;
+      slot++;
       vec3.set(body.position, m.spawn.x + rightX * side - fwdX * back, 0.65, m.spawn.z + rightZ * side - fwdZ * back);
       body.headingRad = m.spawn.yawRad;
     }

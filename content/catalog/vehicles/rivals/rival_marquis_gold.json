@@ -1,0 +1,14 @@
+{
+  "$schema": "../../../schema/vehicle.schema.json",
+  "format": "metro-rush/vehicle",
+  "version": 1,
+  "id": "rival_marquis_gold",
+  "extends": "marquis_coupe",
+  "name": "Marquis Gilt",
+  "roles": [
+    "rival"
+  ],
+  "visual": {
+    "primary": "#c9a13a"
+  }
+}

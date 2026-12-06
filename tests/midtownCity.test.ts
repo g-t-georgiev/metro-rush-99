@@ -52,8 +52,10 @@ describe('Midtown from real map data', () => {
   });
 
   test('keeps the mission ids, so saved wins and unlocks carry over', () => {
-    expect(level.missions.map((m) => m.id)).toEqual(MIDTOWN_LEVEL.missions.map((m) => m.id));
-    expect(level.missions.map((m) => m.kind)).toEqual(MIDTOWN_LEVEL.missions.map((m) => m.kind));
+    // The old missions first, as they were; the class races came later.
+    const old = level.missions.slice(0, MIDTOWN_LEVEL.missions.length);
+    expect(old.map((m) => m.id)).toEqual(MIDTOWN_LEVEL.missions.map((m) => m.id));
+    expect(old.map((m) => m.kind)).toEqual(MIDTOWN_LEVEL.missions.map((m) => m.kind));
   });
 
   test('every start and checkpoint is on the street, clear of buildings', () => {

@@ -15,15 +15,33 @@ import c_catalog_structures_stunt_deck from '../../../../../content/catalog/stru
 import c_catalog_vehicles_apex_roadster from '../../../../../content/catalog/vehicles/apex_roadster.json';
 import c_catalog_vehicles_bison_hd from '../../../../../content/catalog/vehicles/bison_hd.json';
 import c_catalog_vehicles_buggy98 from '../../../../../content/catalog/vehicles/buggy98.json';
+import c_catalog_vehicles_comet_ev from '../../../../../content/catalog/vehicles/comet_ev.json';
+import c_catalog_vehicles_dune_runner from '../../../../../content/catalog/vehicles/dune_runner.json';
 import c_catalog_vehicles_hauler_c120 from '../../../../../content/catalog/vehicles/hauler_c120.json';
 import c_catalog_vehicles_interceptor_gt from '../../../../../content/catalog/vehicles/interceptor_gt.json';
 import c_catalog_vehicles_kestrel_gt from '../../../../../content/catalog/vehicles/kestrel_gt.json';
+import c_catalog_vehicles_lumen_estate from '../../../../../content/catalog/vehicles/lumen_estate.json';
 import c_catalog_vehicles_marquis_coupe from '../../../../../content/catalog/vehicles/marquis_coupe.json';
 import c_catalog_vehicles_metro_bus from '../../../../../content/catalog/vehicles/metro_bus.json';
+import c_catalog_vehicles_parcel_van from '../../../../../content/catalog/vehicles/parcel_van.json';
+import c_catalog_vehicles_pip_600 from '../../../../../content/catalog/vehicles/pip_600.json';
+import c_catalog_vehicles_rivals_rival_bison_black from '../../../../../content/catalog/vehicles/rivals/rival_bison_black.json';
+import c_catalog_vehicles_rivals_rival_buggy_violet from '../../../../../content/catalog/vehicles/rivals/rival_buggy_violet.json';
+import c_catalog_vehicles_rivals_rival_bus_blue from '../../../../../content/catalog/vehicles/rivals/rival_bus_blue.json';
+import c_catalog_vehicles_rivals_rival_comet_pink from '../../../../../content/catalog/vehicles/rivals/rival_comet_pink.json';
+import c_catalog_vehicles_rivals_rival_dune_lime from '../../../../../content/catalog/vehicles/rivals/rival_dune_lime.json';
+import c_catalog_vehicles_rivals_rival_lumen_teal from '../../../../../content/catalog/vehicles/rivals/rival_lumen_teal.json';
+import c_catalog_vehicles_rivals_rival_marquis_gold from '../../../../../content/catalog/vehicles/rivals/rival_marquis_gold.json';
+import c_catalog_vehicles_rivals_rival_pip_red from '../../../../../content/catalog/vehicles/rivals/rival_pip_red.json';
+import c_catalog_vehicles_rivals_rival_rumbler_orange from '../../../../../content/catalog/vehicles/rivals/rival_rumbler_orange.json';
 import c_catalog_vehicles_rivals_rival_solaris_gold from '../../../../../content/catalog/vehicles/rivals/rival_solaris_gold.json';
+import c_catalog_vehicles_rivals_rival_strata_black from '../../../../../content/catalog/vehicles/rivals/rival_strata_black.json';
+import c_catalog_vehicles_rivals_rival_van_yellow from '../../../../../content/catalog/vehicles/rivals/rival_van_yellow.json';
 import c_catalog_vehicles_rivals_rival_viper_blue from '../../../../../content/catalog/vehicles/rivals/rival_viper_blue.json';
 import c_catalog_vehicles_rivals_rival_volt_green from '../../../../../content/catalog/vehicles/rivals/rival_volt_green.json';
+import c_catalog_vehicles_rivals_rival_vortex_white from '../../../../../content/catalog/vehicles/rivals/rival_vortex_white.json';
 import c_catalog_vehicles_rumbler_68 from '../../../../../content/catalog/vehicles/rumbler_68.json';
+import c_catalog_vehicles_strata_rs from '../../../../../content/catalog/vehicles/strata_rs.json';
 import c_catalog_vehicles_traffic_traffic_bison_tan from '../../../../../content/catalog/vehicles/traffic/traffic_bison_tan.json';
 import c_catalog_vehicles_traffic_traffic_buggy_rust from '../../../../../content/catalog/vehicles/traffic/traffic_buggy_rust.json';
 import c_catalog_vehicles_traffic_traffic_buggy_teal from '../../../../../content/catalog/vehicles/traffic/traffic_buggy_teal.json';
@@ -35,6 +53,7 @@ import c_catalog_vehicles_vortex_gt1 from '../../../../../content/catalog/vehicl
 import c_levels_midtown_classic_level from '../../../../../content/levels/midtown-classic/level.json';
 import c_levels_midtown_level from '../../../../../content/levels/midtown/level.json';
 import c_sounds_engine_car from '../../../../../content/sounds/engine.car.json';
+import c_sounds_engine_electric from '../../../../../content/sounds/engine.electric.json';
 import c_sounds_engine_heavy from '../../../../../content/sounds/engine.heavy.json';
 import c_sounds_engine_racer from '../../../../../content/sounds/engine.racer.json';
 import c_sounds_engine_small from '../../../../../content/sounds/engine.small.json';
@@ -79,15 +98,33 @@ export const CONTENT_FILES: readonly ContentFile[] = [
   { source: 'catalog/vehicles/apex_roadster.json', data: c_catalog_vehicles_apex_roadster },
   { source: 'catalog/vehicles/bison_hd.json', data: c_catalog_vehicles_bison_hd },
   { source: 'catalog/vehicles/buggy98.json', data: c_catalog_vehicles_buggy98 },
+  { source: 'catalog/vehicles/comet_ev.json', data: c_catalog_vehicles_comet_ev },
+  { source: 'catalog/vehicles/dune_runner.json', data: c_catalog_vehicles_dune_runner },
   { source: 'catalog/vehicles/hauler_c120.json', data: c_catalog_vehicles_hauler_c120 },
   { source: 'catalog/vehicles/interceptor_gt.json', data: c_catalog_vehicles_interceptor_gt },
   { source: 'catalog/vehicles/kestrel_gt.json', data: c_catalog_vehicles_kestrel_gt },
+  { source: 'catalog/vehicles/lumen_estate.json', data: c_catalog_vehicles_lumen_estate },
   { source: 'catalog/vehicles/marquis_coupe.json', data: c_catalog_vehicles_marquis_coupe },
   { source: 'catalog/vehicles/metro_bus.json', data: c_catalog_vehicles_metro_bus },
+  { source: 'catalog/vehicles/parcel_van.json', data: c_catalog_vehicles_parcel_van },
+  { source: 'catalog/vehicles/pip_600.json', data: c_catalog_vehicles_pip_600 },
+  { source: 'catalog/vehicles/rivals/rival_bison_black.json', data: c_catalog_vehicles_rivals_rival_bison_black },
+  { source: 'catalog/vehicles/rivals/rival_buggy_violet.json', data: c_catalog_vehicles_rivals_rival_buggy_violet },
+  { source: 'catalog/vehicles/rivals/rival_bus_blue.json', data: c_catalog_vehicles_rivals_rival_bus_blue },
+  { source: 'catalog/vehicles/rivals/rival_comet_pink.json', data: c_catalog_vehicles_rivals_rival_comet_pink },
+  { source: 'catalog/vehicles/rivals/rival_dune_lime.json', data: c_catalog_vehicles_rivals_rival_dune_lime },
+  { source: 'catalog/vehicles/rivals/rival_lumen_teal.json', data: c_catalog_vehicles_rivals_rival_lumen_teal },
+  { source: 'catalog/vehicles/rivals/rival_marquis_gold.json', data: c_catalog_vehicles_rivals_rival_marquis_gold },
+  { source: 'catalog/vehicles/rivals/rival_pip_red.json', data: c_catalog_vehicles_rivals_rival_pip_red },
+  { source: 'catalog/vehicles/rivals/rival_rumbler_orange.json', data: c_catalog_vehicles_rivals_rival_rumbler_orange },
   { source: 'catalog/vehicles/rivals/rival_solaris_gold.json', data: c_catalog_vehicles_rivals_rival_solaris_gold },
+  { source: 'catalog/vehicles/rivals/rival_strata_black.json', data: c_catalog_vehicles_rivals_rival_strata_black },
+  { source: 'catalog/vehicles/rivals/rival_van_yellow.json', data: c_catalog_vehicles_rivals_rival_van_yellow },
   { source: 'catalog/vehicles/rivals/rival_viper_blue.json', data: c_catalog_vehicles_rivals_rival_viper_blue },
   { source: 'catalog/vehicles/rivals/rival_volt_green.json', data: c_catalog_vehicles_rivals_rival_volt_green },
+  { source: 'catalog/vehicles/rivals/rival_vortex_white.json', data: c_catalog_vehicles_rivals_rival_vortex_white },
   { source: 'catalog/vehicles/rumbler_68.json', data: c_catalog_vehicles_rumbler_68 },
+  { source: 'catalog/vehicles/strata_rs.json', data: c_catalog_vehicles_strata_rs },
   { source: 'catalog/vehicles/traffic/traffic_bison_tan.json', data: c_catalog_vehicles_traffic_traffic_bison_tan },
   { source: 'catalog/vehicles/traffic/traffic_buggy_rust.json', data: c_catalog_vehicles_traffic_traffic_buggy_rust },
   { source: 'catalog/vehicles/traffic/traffic_buggy_teal.json', data: c_catalog_vehicles_traffic_traffic_buggy_teal },
@@ -99,6 +136,7 @@ export const CONTENT_FILES: readonly ContentFile[] = [
   { source: 'levels/midtown-classic/level.json', data: c_levels_midtown_classic_level },
   { source: 'levels/midtown/level.json', data: c_levels_midtown_level },
   { source: 'sounds/engine.car.json', data: c_sounds_engine_car },
+  { source: 'sounds/engine.electric.json', data: c_sounds_engine_electric },
   { source: 'sounds/engine.heavy.json', data: c_sounds_engine_heavy },
   { source: 'sounds/engine.racer.json', data: c_sounds_engine_racer },
   { source: 'sounds/engine.small.json', data: c_sounds_engine_small },

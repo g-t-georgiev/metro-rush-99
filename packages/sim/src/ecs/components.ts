@@ -1,3 +1,4 @@
+import type { CarClass } from '@metro/content';
 import { Component } from '@metro/shared';
 import type { DriveInputs } from '../engine/input/types';
 import { quat, Quat, vec3, Vec3 } from '../engine/math';
@@ -210,8 +211,15 @@ export class RivalBrainComponent extends Component {
   constructor(
     public readonly name: string,
     public baseSpeed: number,
+    /** Races only in class races of this class; null for the open races. */
+    public readonly carClass: CarClass | null = null,
   ) {
     super();
+  }
+
+  /** Whether this rival races in a mission open to `carClass` (undefined: an open race). */
+  public racesIn(carClass: CarClass | undefined): boolean {
+    return this.carClass === (carClass ?? null);
   }
 
   /** Drop the current route so the next update plans a fresh one. */

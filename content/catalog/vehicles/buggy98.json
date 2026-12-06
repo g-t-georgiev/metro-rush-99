@@ -6,6 +6,7 @@
   "name": "Buggy '98",
   "tagline": "Nimble FWD compact hatch. Tight alley turning & forgiving bounce.",
   "order": 10,
+  "class": "compact",
   "physics": {
     "drivetrain": "FWD",
     "mass": 1080,
@@ -38,7 +39,9 @@
     "primary": "#f2c21f",
     "accent": "#facc15"
   },
-  "audio": {"engine": "engine.small"},
+  "audio": {
+    "engine": "engine.small"
+  },
   "unlock": {
     "winsRequired": 0
   }

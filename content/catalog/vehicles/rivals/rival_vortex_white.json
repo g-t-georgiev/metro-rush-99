@@ -1,0 +1,14 @@
+{
+  "$schema": "../../../schema/vehicle.schema.json",
+  "format": "metro-rush/vehicle",
+  "version": 1,
+  "id": "rival_vortex_white",
+  "extends": "vortex_gt1",
+  "name": "Vortex Frost",
+  "roles": [
+    "rival"
+  ],
+  "visual": {
+    "primary": "#e9eef2"
+  }
+}

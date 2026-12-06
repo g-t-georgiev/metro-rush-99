@@ -853,6 +853,15 @@
                 "type": "number",
                 "exclusiveMinimum": 0,
                 "description": "top racing speed, m/s"
+              },
+              "class": {
+                "type": "string",
+                "enum": [
+                  "compact",
+                  "sport",
+                  "heavy",
+                  "special"
+                ]
               }
             },
             "required": [
@@ -1008,6 +1017,15 @@
           },
           "rivals": {
             "type": "boolean"
+          },
+          "carClass": {
+            "type": "string",
+            "enum": [
+              "compact",
+              "sport",
+              "heavy",
+              "special"
+            ]
           },
           "targetSmashCount": {
             "type": "integer",

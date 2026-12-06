@@ -154,7 +154,20 @@ export function checkCatalogReferences(catalog: ContentCatalog): string[] {
     const pop = level.population;
     pop.traffic?.pool.forEach((e, i) => vehicle(['population', 'traffic', 'pool', i, 'prefab'], e.prefab, 'traffic'));
     if (pop.police) vehicle(['population', 'police', 'prefab'], pop.police.prefab, 'police');
-    pop.rivals?.forEach((r, i) => vehicle(['population', 'rivals', i, 'prefab'], r.prefab, 'rival'));
+    pop.rivals?.forEach((r, i) => {
+      vehicle(['population', 'rivals', i, 'prefab'], r.prefab, 'rival');
+      const car = catalog.get(ContentFormat.Vehicle, r.prefab);
+      if (car && r.class && car.class !== r.class) {
+        errors.push(`${source}: ${formatPath(['population', 'rivals', i, 'class'])}: "${r.prefab}" is a ${car.class ?? 'classless'} car, not ${r.class}`);
+      }
+    });
+    level.missions.forEach((m, i) => {
+      if (!m.carClass) return;
+      if (!m.rivals) return;
+      if (!pop.rivals?.some((r) => r.class === m.carClass)) {
+        errors.push(`${source}: ${formatPath(['missions', i, 'carClass'])}: no ${m.carClass} rivals in the population to race`);
+      }
+    });
     level.entities.forEach((entity, i) => {
       if (!('prefab' in entity)) return;
       const prefab = catalog.get(ContentFormat.Structure, entity.prefab);
@@ -178,6 +191,7 @@ export function checkCatalogReferences(catalog: ContentCatalog): string[] {
   }
   for (const vehicle of catalog.all(ContentFormat.Vehicle)) {
     const source = catalog.sourceOf(ContentFormat.Vehicle, vehicle.id);
+    if (vehicle.roles.includes('player') && !vehicle.class) errors.push(`${source}: class: a player car needs a class`);
     for (const [slot, id] of Object.entries(vehicle.audio ?? {})) {
       if (id && !catalog.get(ContentFormat.Sound, id)) errors.push(`${source}: ${formatPath(['audio', slot])}: no sound "${id}"`);
     }

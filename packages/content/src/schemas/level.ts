@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ContentFormat, DIFFICULTY_TIERS, GROUND_SURFACES, MISSION_KINDS, ZONE_KINDS } from '../kinds';
+import { CAR_CLASSES, ContentFormat, DIFFICULTY_TIERS, GROUND_SURFACES, MISSION_KINDS, ZONE_KINDS } from '../kinds';
 import { Finite, header, Id, NonNegative, Positive, Vec3 } from './common';
 import { STRUCTURE_KINDS } from './structure';
 
@@ -144,6 +144,8 @@ const Mission = z.strictObject({
   timeLimitSec: z.union([NonNegative, z.partialRecord(z.enum(DIFFICULTY_TIERS), NonNegative)]).default(0),
   laps: Positive.int().optional(),
   rivals: z.boolean().optional(),
+  /** A class race: only cars of this class may enter, and the rivals of this class race. */
+  carClass: z.enum(CAR_CLASSES).optional(),
   targetSmashCount: Positive.int().optional(),
 });
 
@@ -203,7 +205,15 @@ export const Level = z.strictObject({
       police: z.strictObject({ count: NonNegative.int(), prefab: Id }).optional(),
       /** Race opponents, in grid order. Prefabs need the `rival` role. */
       rivals: z
-        .array(z.strictObject({ name: z.string().min(1).max(30), prefab: Id, speedMs: Positive.describe('top racing speed, m/s') }))
+        .array(
+          z.strictObject({
+            name: z.string().min(1).max(30),
+            prefab: Id,
+            speedMs: Positive.describe('top racing speed, m/s'),
+            /** Races only in class races of this class; without one, in the open races. */
+            class: z.enum(CAR_CLASSES).optional(),
+          }),
+        )
         .optional(),
       pedestrians: z
         .strictObject({

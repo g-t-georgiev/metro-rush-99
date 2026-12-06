@@ -6,6 +6,7 @@
   "name": "Interceptor GT",
   "tagline": "AWD city patrol cruiser. High grip \u2014 traffic & cruisers give way.",
   "order": 70,
+  "class": "special",
   "roles": [
     "player",
     "police"
@@ -43,7 +44,9 @@
     "primary": "#242938",
     "accent": "#60a5fa"
   },
-  "audio": {"engine": "engine.v8"},
+  "audio": {
+    "engine": "engine.v8"
+  },
   "unlock": {
     "winsRequired": 2
   }

@@ -1,0 +1,14 @@
+{
+  "$schema": "../../../schema/vehicle.schema.json",
+  "format": "metro-rush/vehicle",
+  "version": 1,
+  "id": "rival_dune_lime",
+  "extends": "dune_runner",
+  "name": "Dune Lime",
+  "roles": [
+    "rival"
+  ],
+  "visual": {
+    "primary": "#9bd32a"
+  }
+}

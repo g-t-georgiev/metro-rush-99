@@ -48,7 +48,8 @@ describe('level population', () => {
     const level = midtown();
     expect(pop.traffic).toHaveLength(level.population.traffic!.count);
     expect(pop.police).toHaveLength(level.population.police!.count);
-    expect(pop.rivals.map((r) => r.name)).toEqual(['Viper Blue', 'Solaris Gold', 'Volt Green']);
+    expect(pop.rivals.filter((r) => r.carClass === null).map((r) => r.name)).toEqual(['Viper Blue', 'Solaris Gold', 'Volt Green']);
+    for (const r of pop.rivals) if (r.carClass) expect(r.spec.carClass).toBe(r.carClass);
     expect(pop.walkers).toHaveLength(level.population.pedestrians!.count);
     expect(pop.crossers).toHaveLength(level.population.pedestrians!.crossers);
     for (const t of pop.traffic) expect(t.spec.roles).toContain('traffic');
@@ -80,7 +81,8 @@ describe('level population', () => {
 describe('catalog references', () => {
   const withLevel = (population: Record<string, unknown>) => {
     const base = CONTENT_FILES.find((f) => f.source.endsWith('levels/midtown/level.json'))!;
-    const data = { ...(base.data as Record<string, unknown>), population };
+    const keep = (base.data as { population: { rivals: unknown } }).population.rivals;
+    const data = { ...(base.data as Record<string, unknown>), population: { rivals: keep, ...population } };
     return buildCatalog([...CONTENT_FILES.filter((f) => f !== base), { source: base.source, data }]).errors;
   };
 

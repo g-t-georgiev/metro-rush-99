@@ -594,8 +594,8 @@ export class RealtimeClient {
   }
 
   /** Ready (or not) for the room's race; `levelId` is the city this client is driving. */
-  public setRaceReady(ready: boolean, levelId: string): void {
-    this.sendWs({ type: 'race:ready', ready, levelId });
+  public setRaceReady(ready: boolean, levelId: string, vehicleId?: string): void {
+    this.sendWs({ type: 'race:ready', ready, levelId, ...(vehicleId ? { vehicleId } : {}) });
   }
 
   private sendWs(msg: WsClientMessage): void {

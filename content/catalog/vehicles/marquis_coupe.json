@@ -6,6 +6,7 @@
   "name": "Marquis Coupe",
   "tagline": "Heavy FWD luxury coupe. Pulls hard off the line, leans hard in the bends.",
   "order": 30,
+  "class": "special",
   "physics": {
     "drivetrain": "FWD",
     "mass": 1820,
@@ -38,7 +39,9 @@
     "primary": "#5c296b",
     "accent": "#c084fc"
   },
-  "audio": {"engine": "engine.smooth"},
+  "audio": {
+    "engine": "engine.smooth"
+  },
   "unlock": {
     "winsRequired": 0
   }

@@ -514,6 +514,8 @@ export interface VehicleConfig {
   maxSteerRad: number;
   lateralGrip: number;
   driftGrip: number;
+  /** 0..1: how much of grass's lost grip and extra drag the car keeps (off-road tyres). */
+  offroadGrip?: number;
 }
 
 export const DEFAULT_ARCADE_CAR_CONFIG: VehicleConfig = {
@@ -565,6 +567,7 @@ export function vehicleConfigFromSpec(spec: VehicleArchetypeSpec): VehicleConfig
     maxSteerRad: spec.maxSteerRad,
     lateralGrip: spec.lateralGrip,
     driftGrip: spec.driftGrip,
+    offroadGrip: spec.offroadGrip,
   };
 }
 
@@ -884,16 +887,19 @@ export class RaycastVehicle {
 
     this.currentSurface = surfaceAt ? surfaceAt(this.position.x, this.position.z, this.position.y) : 'asphalt';
     const awdBonus = this.config.drivetrain === 'AWD' ? 0.12 : 0;
+    const offroad = this.config.offroadGrip ?? 0;
+    // Off-road tyres win back part of what grass takes: grip toward 1, drag toward none.
+    const grassGrip = Math.min(1, 0.68 + awdBonus + (1 - 0.68 - awdBonus) * offroad);
     const surfaceGrip =
       this.currentSurface === 'water'
         ? 0.42 + awdBonus
         : this.currentSurface === 'grass'
-          ? 0.68 + awdBonus
+          ? grassGrip
           : this.currentSurface === 'sidewalk'
             ? 0.94
             : 1.0;
     const surfaceDrag =
-      this.currentSurface === 'water' ? 2.8 : this.currentSurface === 'grass' ? 1.38 : 1.0;
+      this.currentSurface === 'water' ? 2.8 : this.currentSurface === 'grass' ? 1 + 0.38 * (1 - offroad) : 1.0;
 
     const cfg = this.config;
     const gravity = VEHICLE_GRAVITY;

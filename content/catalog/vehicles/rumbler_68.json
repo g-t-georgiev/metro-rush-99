@@ -6,6 +6,7 @@
   "name": "Rumbler '68",
   "tagline": "Late-60s RWD fastback. Big power, old brakes and a tail that wants to step out.",
   "order": 90,
+  "class": "sport",
   "physics": {
     "drivetrain": "RWD",
     "mass": 1500,
@@ -38,7 +39,9 @@
     "primary": "#1f2e61",
     "accent": "#818cf8"
   },
-  "audio": {"engine": "engine.v8"},
+  "audio": {
+    "engine": "engine.v8"
+  },
   "unlock": {
     "winsRequired": 2
   }

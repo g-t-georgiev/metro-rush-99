@@ -1,0 +1,14 @@
+{
+  "$schema": "../../../schema/vehicle.schema.json",
+  "format": "metro-rush/vehicle",
+  "version": 1,
+  "id": "rival_bus_blue",
+  "extends": "metro_bus",
+  "name": "Night Line",
+  "roles": [
+    "rival"
+  ],
+  "visual": {
+    "primary": "#203f8a"
+  }
+}

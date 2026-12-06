@@ -32,6 +32,7 @@ const vehicle = {
   version: 1,
   id: 'kestrel_gt',
   name: 'Kestrel GT',
+  class: 'sport',
   physics: {
     drivetrain: 'RWD',
     mass: 1420,

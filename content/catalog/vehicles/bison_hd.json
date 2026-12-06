@@ -6,6 +6,7 @@
   "name": "Bison HD",
   "tagline": "AWD heavy-duty pickup. Slow to wind up, steady in a corner, shrugs off hits.",
   "order": 40,
+  "class": "heavy",
   "physics": {
     "drivetrain": "AWD",
     "mass": 2600,
@@ -38,7 +39,9 @@
     "primary": "#c79e5c",
     "accent": "#d4a35a"
   },
-  "audio": {"engine": "engine.v8"},
+  "audio": {
+    "engine": "engine.v8"
+  },
   "unlock": {
     "winsRequired": 0
   }

@@ -6,6 +6,7 @@
   "name": "Hauler C120",
   "tagline": "9.2-ton heavy semi tractor. Unstoppable momentum & armor.",
   "order": 80,
+  "class": "heavy",
   "physics": {
     "drivetrain": "RWD",
     "mass": 9200,
@@ -38,7 +39,9 @@
     "primary": "#c22938",
     "accent": "#fb7185"
   },
-  "audio": {"engine": "engine.heavy"},
+  "audio": {
+    "engine": "engine.heavy"
+  },
   "unlock": {
     "winsRequired": 3
   }

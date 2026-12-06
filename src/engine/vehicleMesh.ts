@@ -108,6 +108,10 @@ const BODY_DIMS: Record<BodyStyle, BodyDims> = {
   pickup: { halfW: 1.03, frontZ: -2.75, rearZ: 2.85, sillY: 0.2, beltY: 0.95, mirrorZ: -0.78, mirrorY: 1.2, plateY: 0.32, doorSeamsZ: [0.38], exhaustX: [0.65] },
   fastback: { halfW: 0.94, frontZ: -2.3, rearZ: 2.3, sillY: 0.05, beltY: 0.48, mirrorZ: -0.56, mirrorY: 0.62, plateY: 0.14, doorSeamsZ: [0.42], exhaustX: [-0.45, 0.45] },
   racer: { halfW: 1.0, frontZ: -2.3, rearZ: 2.3, sillY: 0.04, beltY: 0.37, mirrorZ: -0.62, mirrorY: 0.5, plateY: 0.16, doorSeamsZ: [], exhaustX: [-0.12, 0.12] },
+  wagon: { halfW: 0.92, frontZ: -2.3, rearZ: 2.3, sillY: 0.06, beltY: 0.47, mirrorZ: -0.66, mirrorY: 0.62, plateY: 0.15, doorSeamsZ: [-0.4, 0.65], exhaustX: [-0.5] },
+  rally: { halfW: 0.89, frontZ: -1.95, rearZ: 1.95, sillY: 0.07, beltY: 0.47, mirrorZ: -0.62, mirrorY: 0.62, plateY: 0.16, doorSeamsZ: [-0.35, 0.6], exhaustX: [0.48] },
+  van: { halfW: 1.0, frontZ: -2.6, rearZ: 2.6, sillY: 0.12, beltY: 0.95, mirrorZ: -1.55, mirrorY: 1.3, plateY: 0.26, doorSeamsZ: [-0.95, 0.05], exhaustX: [0.6], tallMirrors: true },
+  dune: { halfW: 0.95, frontZ: -1.85, rearZ: 1.85, sillY: 0.12, beltY: 0.3, mirrorZ: -0.35, mirrorY: 0.95, plateY: 0.3, doorSeamsZ: [], exhaustX: [-0.3, 0.3] },
 };
 
 /**
@@ -503,6 +507,96 @@ function addStyleBody(b: MeshBuilder, bodyStyle: BodyStyle, primaryColor: RGB): 
     b.addSubBox(-0.6, 0.62, 2.05, 0.06, 0.4, 0.14, carbon, carbon); // wing uprights
     b.addSubBox(0.6, 0.62, 2.05, 0.06, 0.4, 0.14, carbon, carbon);
     b.addSubBox(0, 0.84, 2.1, 2.0, 0.05, 0.42, primaryColor, carbon); // rear wing
+    return;
+  }
+
+  if (bodyStyle === 'wagon') {
+    // Five-door estate: long roof running to an upright tailgate, roof rails
+    addShapedBody(b, 0.25, 0.46, 1.84, 4.6, primaryColor, bodyDark);
+    b.addSubBox(0, 0.09, -2.33, 1.88, 0.2, 0.14, bumper, bumper);
+    b.addSubBox(0, 0.1, 2.33, 1.88, 0.22, 0.14, bumper, bumper);
+    b.addSubBox(0, 0.3, -2.31, 0.8, 0.14, 0.05, bumper, bumper, bumper); // grille
+    b.addSubBox(-0.62, 0.3, -2.31, 0.36, 0.16, 0.05, headlight, headlight, headlight, headlight);
+    b.addSubBox(0.62, 0.3, -2.31, 0.36, 0.16, 0.05, headlight, headlight, headlight, headlight);
+    b.addSubBox(-0.72, 0.62, 2.31, 0.16, 0.42, 0.05, taillight, taillight, taillight, taillight); // tall tail lamps
+    b.addSubBox(0.72, 0.62, 2.31, 0.16, 0.42, 0.05, taillight, taillight, taillight, taillight);
+    addTaperedCabin(b, 0.48, 1.08, 0.84, 0.74, -0.75, -0.2, 2.2, 2.06, primaryColor, glass);
+    b.addSubBox(-0.6, 1.12, 0.75, 0.05, 0.06, 2.4, chrome, chrome); // roof rails
+    b.addSubBox(0.6, 1.12, 0.75, 0.05, 0.06, 2.4, chrome, chrome);
+    return;
+  }
+
+  if (bodyStyle === 'rally') {
+    // Homologation rally hatch: wide arches, roof scoop, light pod, big rear wing, mud flaps
+    const pod: RGB = [0.1, 0.1, 0.12];
+    const flap: RGB = [0.08, 0.08, 0.09];
+    addShapedBody(b, 0.27, 0.46, 1.78, 3.9, primaryColor, bodyDark);
+    b.addSubBox(-0.9, 0.24, -1.15, 0.12, 0.28, 0.95, bodyDark, bodyDark); // flared arches
+    b.addSubBox(0.9, 0.24, -1.15, 0.12, 0.28, 0.95, bodyDark, bodyDark);
+    b.addSubBox(-0.9, 0.24, 1.12, 0.12, 0.28, 0.95, bodyDark, bodyDark);
+    b.addSubBox(0.9, 0.24, 1.12, 0.12, 0.28, 0.95, bodyDark, bodyDark);
+    b.addSubBox(0, 0.1, -1.98, 1.84, 0.22, 0.14, bumper, bumper);
+    b.addSubBox(0, 0.11, 1.98, 1.84, 0.22, 0.14, bumper, bumper);
+    b.addSubBox(-0.6, 0.31, -1.96, 0.32, 0.16, 0.05, headlight, headlight, headlight, headlight);
+    b.addSubBox(0.6, 0.31, -1.96, 0.32, 0.16, 0.05, headlight, headlight, headlight, headlight);
+    b.addSubBox(0, 0.56, -1.97, 1.3, 0.22, 0.08, pod, pod, pod, pod); // light pod across the bonnet front
+    for (const x of [-0.48, -0.16, 0.16, 0.48]) b.addSubBox(x, 0.56, -2.02, 0.24, 0.16, 0.04, headlight, headlight, headlight, headlight);
+    b.addSubBox(-0.6, 0.32, 1.96, 0.3, 0.16, 0.05, taillight, taillight, taillight, taillight);
+    b.addSubBox(0.6, 0.32, 1.96, 0.3, 0.16, 0.05, taillight, taillight, taillight, taillight);
+    addTaperedCabin(b, 0.5, 1.08, 0.8, 0.62, -0.7, -0.2, 1.62, 1.2, primaryColor, glass);
+    b.addSubBox(0, 1.14, -0.05, 0.36, 0.1, 0.5, bodyDark, bodyDark); // roof scoop
+    b.addSubBox(0, 1.06, 1.5, 1.6, 0.06, 0.34, primaryColor, bodyDark); // rear wing
+    b.addSubBox(-0.66, 0.02, 1.62, 0.32, 0.26, 0.03, flap, flap, flap, flap); // mud flaps
+    b.addSubBox(0.66, 0.02, 1.62, 0.32, 0.26, 0.03, flap, flap, flap, flap);
+    return;
+  }
+
+  if (bodyStyle === 'van') {
+    // Panel van: tall box body, short sloping nose, sliding side door and a roof rack
+    const panel: RGB = [primaryColor[0] * 0.95, primaryColor[1] * 0.95, primaryColor[2] * 0.95];
+    b.addSubBox(0, 0.42, 0, 2.0, 0.66, 5.2, bodyDark, primaryColor); // lower body
+    b.addSubBox(0, 1.3, 0.38, 2.0, 1.1, 4.44, primaryColor, panel); // tall load box
+    addTaperedCabin(b, 0.75, 1.85, 0.98, 0.98, -2.55, -1.85, -1.82, -1.82, primaryColor, glass); // sloped windscreen
+    b.addSubBox(0, 0.5, -2.58, 1.6, 0.3, 0.06, bumper, bumper, bumper); // grille
+    b.addSubBox(0, 0.16, -2.63, 2.04, 0.26, 0.16, bumper, bumper);
+    b.addSubBox(0, 0.18, 2.63, 2.04, 0.26, 0.16, bumper, bumper);
+    b.addSubBox(-0.72, 0.58, -2.6, 0.34, 0.2, 0.05, headlight, headlight, headlight, headlight);
+    b.addSubBox(0.72, 0.58, -2.6, 0.34, 0.2, 0.05, headlight, headlight, headlight, headlight);
+    b.addSubBox(-0.9, 0.9, 2.61, 0.14, 0.5, 0.05, taillight, taillight, taillight, taillight);
+    b.addSubBox(0.9, 0.9, 2.61, 0.14, 0.5, 0.05, taillight, taillight, taillight, taillight);
+    b.addSubBox(0, 1.25, 2.6, 0.02, 1.3, 0.03, bumper, bumper, bumper, bumper); // rear door split
+    b.addSubBox(-1.005, 1.1, 0.1, 0.02, 0.05, 1.5, bumper, bumper); // sliding door rails
+    b.addSubBox(1.005, 1.1, 0.1, 0.02, 0.05, 1.5, bumper, bumper);
+    for (const z of [-0.6, 0.5, 1.6]) b.addSubBox(0, 1.92, z, 1.7, 0.05, 0.06, chrome, chrome); // roof rack bars
+    return;
+  }
+
+  if (bodyStyle === 'dune') {
+    // Open dune buggy: flat floor pan, tube roll cage, rear engine, spare wheel
+    const tube: RGB = [0.2, 0.2, 0.22];
+    const seat: RGB = [0.1, 0.1, 0.11];
+    const engine: RGB = [0.45, 0.46, 0.48];
+    b.addSubBox(0, 0.2, 0, 1.4, 0.16, 3.4, bodyDark, bodyDark); // floor pan
+    b.addSubBox(0, 0.36, -1.35, 1.5, 0.26, 0.95, primaryColor, bodyDark); // nose tub
+    b.addSubBox(-0.72, 0.38, 0.1, 0.1, 0.3, 1.9, primaryColor, bodyDark); // side pods
+    b.addSubBox(0.72, 0.38, 0.1, 0.1, 0.3, 1.9, primaryColor, bodyDark);
+    b.addSubBox(-0.3, 0.48, 0.15, 0.48, 0.5, 0.5, seat, seat); // seats
+    b.addSubBox(0.3, 0.48, 0.15, 0.48, 0.5, 0.5, seat, seat);
+    b.addSubBox(0, 0.5, 1.35, 0.9, 0.46, 0.8, engine, engine); // rear engine
+    b.addSubBox(0, 0.62, 1.82, 0.62, 0.62, 0.22, tube, tube, tube, tube); // spare wheel
+    // Roll cage: four uprights, a roof frame and a diagonal brace
+    for (const x of [-0.62, 0.62]) {
+      b.addSubBox(x, 0.82, -0.45, 0.07, 1.0, 0.07, tube, tube);
+      b.addSubBox(x, 0.82, 0.62, 0.07, 1.0, 0.07, tube, tube);
+      b.addSubBox(x, 1.32, 0.08, 0.07, 0.07, 1.14, tube, tube);
+    }
+    b.addSubBox(0, 1.32, -0.45, 1.3, 0.07, 0.07, tube, tube);
+    b.addSubBox(0, 1.32, 0.62, 1.3, 0.07, 0.07, tube, tube);
+    b.addSubBox(0, 0.5, -1.86, 1.2, 0.14, 0.1, tube, tube); // front bar
+    b.addSubBox(-0.44, 0.46, -1.84, 0.26, 0.16, 0.05, headlight, headlight, headlight, headlight);
+    b.addSubBox(0.44, 0.46, -1.84, 0.26, 0.16, 0.05, headlight, headlight, headlight, headlight);
+    b.addSubBox(-0.52, 0.42, 1.76, 0.16, 0.12, 0.05, taillight, taillight, taillight, taillight);
+    b.addSubBox(0.52, 0.42, 1.76, 0.16, 0.12, 0.05, taillight, taillight, taillight, taillight);
     return;
   }
 

@@ -1,4 +1,4 @@
-import type { DifficultyTier, Level, LevelEntity, MissionKind } from '@metro/content';
+import type { CarClass, DifficultyTier, Level, LevelEntity, MissionKind } from '@metro/content';
 import { Vec3 } from '../engine/math';
 import { DEFAULT_LEVEL } from './content/levels';
 
@@ -22,6 +22,8 @@ export interface MissionDefinition {
   timeLimitByTier?: Partial<Record<DifficultyTier, number>>;
   laps?: number;
   hasRivals?: boolean;
+  /** A class race: only cars of this class may enter, against rivals of the class. */
+  carClass?: CarClass;
   targetSmashCount?: number;
   spawn: { x: number; y: number; z: number; yawRad: number };
   checkpoints: MissionCheckpoint[];
@@ -111,6 +113,7 @@ export function missionsFromLevel(level: Level): MissionDefinition[] {
       timeLimitByTier: typeof limit === 'number' ? undefined : limit,
       laps: m.laps,
       hasRivals: m.rivals,
+      carClass: m.carClass,
       targetSmashCount: m.targetSmashCount,
       spawn: { x: start.at[0], y: start.at[1] + SPAWN_HEIGHT_M, z: start.at[2], yawRad: start.yawRad },
       checkpoints: m.checkpoints.map((id) => {
