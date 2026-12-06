@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
-import { KinematicBodyComponent, RenderableComponent, TrafficBrainComponent } from '../src/ecs/components';
+import { KinematicBodyComponent, TrafficBrainComponent } from '../src/ecs/components';
+import { RenderableComponent } from '../src/ecs/presentationComponents';
 import { GAME_CONTENT } from '../src/game/content/catalog';
 import { Simulation } from '../src/sim/Simulation';
 import { MIDTOWN_LEVEL } from './midtown';
@@ -90,8 +91,9 @@ describe('Simulation (headless)', () => {
 
 /**
  * The sim must run where there is no browser (game server, Bun). Walks every
- * value import reachable from `Simulation.ts`; type-only imports are erased
- * and do not count.
+ * import reachable from the sim's entry points, type-only ones included, so
+ * the sim code doesn't even name a renderer, mesh, camera or audio type and
+ * could live in a package of its own.
  */
 describe('Simulation import boundary', () => {
   const root = resolve(import.meta.dir, '..');
@@ -112,6 +114,33 @@ describe('Simulation import boundary', () => {
     'src/game/gameWorld.ts',
     'src/game/cityBuilder.ts',
     'src/game/chaseCamera.ts',
+    'src/game/agentVisuals.ts',
+    'src/game/content/themeLooks.ts',
+    'src/ecs/presentationComponents.ts',
+    'src/ecs/agentVisualSystems.ts',
+    'src/engine/mesh',
+    'src/engine/vehicleMesh',
+    'src/engine/postProcess',
+    'src/engine/snapshotBuffer',
+    'src/engine/environment',
+    'src/engine/sky',
+    'src/engine/lights',
+    'src/engine/shadowMap',
+  ];
+
+  /** What the game server, bots and scripts import from the sim. */
+  const ENTRIES = [
+    'src/sim/Simulation.ts',
+    'src/sim/aiDriver.ts',
+    'src/sim/ghostReplay.ts',
+    'src/sim/netCar.ts',
+    'src/sim/playerCar.ts',
+    'src/sim/predictedCar.ts',
+    'src/ecs/aiSystems.ts',
+    'src/game/cityBake.ts',
+    'src/game/citySim.ts',
+    'src/game/content/levels.ts',
+    'src/game/missions.ts',
   ];
 
   function resolveImport(from: string, spec: string): string | null {
@@ -123,25 +152,25 @@ describe('Simulation import boundary', () => {
     return null;
   }
 
-  function reachable(entry: string): string[] {
+  function reachable(entries: string[]): string[] {
     const seen = new Set<string>();
     const visit = (file: string): void => {
       if (seen.has(file)) return;
       seen.add(file);
       if (!/\.tsx?$/.test(file)) return;
       const src = readFileSync(file, 'utf8');
-      const re = /^(?:import|export)\s+(?!type\s)(?:[^'";]*?\sfrom\s+)?['"]([^'"]+)['"]/gms;
+      const re = /^(?:import|export)\s+(?:type\s+)?(?:[^'";]*?\sfrom\s+)?['"]([^'"]+)['"]/gms;
       for (const m of src.matchAll(re)) {
         const next = resolveImport(file, m[1]);
         if (next) visit(next);
       }
     };
-    visit(entry);
+    for (const e of entries) visit(e);
     return [...seen].map((f) => relative(root, f).replaceAll('\\', '/'));
   }
 
-  test('reaches no renderer, input device, particles, audio or network code', () => {
-    const files = reachable(resolve(root, 'src/sim/Simulation.ts'));
+  test('reaches no renderer, mesh, input device, particles, audio or network code', () => {
+    const files = reachable(ENTRIES.map((e) => resolve(root, e)));
     expect(files).toContain('src/ecs/simSystems.ts');
     expect(files).toContain('src/game/citySim.ts');
     const offenders = files.filter((f) => FORBIDDEN.some((bad) => f.startsWith(bad)));

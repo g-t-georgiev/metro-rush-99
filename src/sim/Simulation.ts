@@ -23,7 +23,7 @@ import { bakeLevel } from '../game/cityBake';
 import { CitySim, createCitySim } from '../game/citySim';
 import { resolvePopulation, ResolvedPopulation } from '../game/content/population';
 import { DifficultyTier, MissionDefinition, MissionManager, missionsFromLevel } from '../game/missions';
-import { EntityFactory, EntityFactoryAssets } from '../game/prefabs';
+import { AgentDresser, EntityFactory } from '../game/prefabs';
 import { getVehicleArchetype, VehicleArchetypeId } from '../game/vehicles';
 import { CarPose, PlayerCar } from './playerCar';
 
@@ -37,10 +37,10 @@ export interface SimulationOptions {
   theme?: Theme;
   vehicleId: VehicleArchetypeId;
   /**
-   * Meshes for the AI entities, made from the resolved population. The client
-   * passes it so its entities can be drawn; a headless sim leaves it out.
+   * Gives the AI entities their looks, made for the resolved population. The
+   * client passes it so its entities can be drawn; a headless sim leaves it out.
    */
-  assets?: (population: ResolvedPopulation) => EntityFactoryAssets;
+  dresser?: (population: ResolvedPopulation) => AgentDresser;
 }
 
 /** What happened in a step that presentation (sound, particles, camera) may want to show. */
@@ -109,7 +109,7 @@ export class Simulation {
 
     // AI traffic, police, rivals and pedestrians.
     this.population = resolvePopulation(level, catalog, options.theme);
-    new EntityFactory(this.ecs, options.assets?.(this.population) ?? null, this.population).spawnAll(this.city.roadGraph);
+    new EntityFactory(this.ecs, options.dresser?.(this.population) ?? null, this.population).spawnAll(this.city.roadGraph);
 
     this.traffic = new TrafficAISystem();
     this.police = new PolicePursuitSystem();

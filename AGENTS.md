@@ -46,12 +46,14 @@ skill:
   (`MusicPlayer`) plays a radio station definition live, scheduling notes
   ahead of the audio clock, with an intensity (speed, police chase) that
   switches tracks and opens a filter.
-- `src/ecs/` — data-only ECS: components (`components.ts`), world resources
+- `src/ecs/` — data-only ECS: sim components (`components.ts`), client-only
+  ones for drawing, the camera and engine voices (`presentationComponents.ts`), world resources
   (`resources.ts`), per-step ECS events (`events.ts`), the sim's own fixed
   systems (`simSystems.ts`: vehicle physics, props, mission), the client's
   input, network and render systems (`systems.ts`), AI brains that only write `SteeringComponent`
-  (`aiSystems.ts`), and shared single-job agent systems for locomotion,
-  collision and visual sync (`agentSystems.ts`). Fixed systems run in phases:
+  (`aiSystems.ts`), shared single-job agent systems for locomotion and
+  collision (`agentSystems.ts`), and the client's agent pose sync and police
+  lights (`agentVisualSystems.ts`). Fixed systems run in phases:
   `input` → `simulation` → `collision` → `gameplay` → `presentation`.
 - `src/editor/` — The level editor (roadmap phase 2), its own page at
   `/editor/` (`editor/index.html`, a second Vite input). `levelSource.ts`
@@ -99,7 +101,9 @@ skill:
   (`cityBuilder.ts`, `createCityWorld`),
   missions (`missions.ts`: `MissionManager` and `missionsFromLevel`, which
   resolves a level's missions and marker ids), camera controller (`chaseCamera.ts`),
-  `EntityFactory` (`prefabs.ts`, spawns a resolved level population), services
+  `EntityFactory` (`prefabs.ts`, spawns a resolved level population; the
+  client passes an `AgentDresser` from `agentVisuals.ts` that adds meshes,
+  shadows and engine voices), services
   (`services/SettingsService.ts` for world/presentation settings,
   `services/ProgressionService.ts` for garage unlocks), the HUD snapshot
   builder (`telemetry.ts`), the browser client (`gameWorld.ts`: wraps a
@@ -109,9 +113,10 @@ skill:
 - `src/sim/` — `Simulation.ts`, the game with no presentation: city, player
   car, AI and mission, stepped from player inputs. It runs in Bun as is (see
   `tests/simulation.test.ts`; the game server builds on it); that test fails if any
-  renderer, input-device, particle, audio or network module becomes
-  reachable from it. Keep GPU and DOM code out of everything it imports
-  (type-only imports are fine).
+  renderer, mesh, input-device, particle, audio or network module becomes
+  reachable from the sim's entry points, type-only imports included. Keep
+  GPU, DOM and presentation code (even its types) out of everything it
+  imports; a theme's look is `content/themeLooks.ts`, its data `themes.ts`.
 - `src/hooks/` — the only bridge from React to the game: `useGameCanvas`,
   `useGameEvent`, `useGameSelector`, `useGameWorld`, `usePauseWhile`, etc.
   They subscribe to `GameHost.events`; nothing in the game loop calls React.
@@ -167,7 +172,7 @@ skill:
   and station are remembered by `services/AudioPreference.ts`.
   `src/game/worldSounds.ts` picks the nearest AI and remote engines and
   chasing sirens each step (AI cars carry `EngineSoundComponent`, added
-  only with their render parts, so the headless sim has none).
+  only by the client's `AgentDresser`, so the headless sim has none).
   `src/game/streetLights.ts` places street lamps along the kerbs from the
   bake (visual only).
 - `packages/storage/` — Pluggable `StorageController` with IndexedDB, HTTP

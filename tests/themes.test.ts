@@ -8,8 +8,8 @@ import {
   materialLooks,
   resolveColorRef,
   themeMapColors,
-  themeTextureLooks,
 } from '../src/game/content/themes';
+import { themeTextureLooks } from '../src/game/content/themeLooks';
 import { bakeLevel } from '../src/game/cityBake';
 import { CITY_STORAGE_KEY, CityPreference, defaultCity, validCity } from '../src/game/services/CityPreference';
 import { MIDTOWN_LEVEL } from './midtown';

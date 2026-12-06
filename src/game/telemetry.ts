@@ -4,11 +4,11 @@ import {
   ActiveComponent,
   KinematicBodyComponent,
   PoliceBrainComponent,
-  RemoteVehicleComponent,
   RivalBrainComponent,
   TrafficBrainComponent,
   TransformComponent,
 } from '../ecs/components';
+import { RemoteVehicleComponent } from '../ecs/presentationComponents';
 import { clamp, quat, vec3, Vec3 } from '../engine/math';
 import type { WeatherMode } from '../engine/particles';
 import type { RaycastVehicle, SurfaceType, TransmissionMode } from '../engine/physics';

@@ -1,5 +1,5 @@
 import { ECSWorld, System, SystemContext } from '@metro/shared';
-import { clamp, lerp, mat4, quat, vec3, Vec3 } from '../engine/math';
+import { clamp, lerp, vec3, Vec3 } from '../engine/math';
 import {
   AgentPhysicsBody,
   DynamicPropBody,
@@ -16,10 +16,7 @@ import { AiDriveInputs, AiDriveTarget, AiLookAhead, backOutInputs, coastInputs, 
 import {
   ActiveComponent,
   KinematicBodyComponent,
-  PedestrianBrainComponent,
   PlayerVehicleComponent,
-  RenderableComponent,
-  ShadowCasterComponent,
   SteeringComponent,
 } from './components';
 import { AgentCrashEvent, AgentImpactEvent, AgentPropSmashEvent } from './events';
@@ -31,7 +28,8 @@ export const AUDIBLE_CRASH_MS = 3;
 /*
  * Single-job systems shared by every AI body. Brains (aiSystems.ts) only fill
  * in SteeringComponent; these move the bodies, keep them out of buildings,
- * resolve hits with the player and copy poses into render items.
+ * and resolve hits with the player. Drawing them is
+ * agentVisualSystems.ts.
  */
 
 function isActive(world: ECSWorld, id: number): boolean {
@@ -380,78 +378,6 @@ export class AgentPlayerCollisionSystem extends System {
       if (Math.abs(player.position.y - body.position.y) > LEVEL_APART_M) continue;
       const hit = resolveVehicleAgentCollision(player, body);
       if (hit.collided) world.events.send(AgentImpactEvent, new AgentImpactEvent(id, hit.deltaV));
-    }
-  }
-}
-
-const tmpAgentQuat = quat.identity();
-
-/** Past this, a jump between steps is a teleport (reset, roadblock call-in): snap, don't glide. */
-const SNAP_DISTANCE_M = 20;
-const UNIT_SCALE: Readonly<Vec3> = { x: 1, y: 1, z: 1 };
-const tmpPos = vec3.create();
-const tmpShadowPos = vec3.create();
-const tmpShadowScale = vec3.create();
-
-/** Blend two headings the short way round. */
-function lerpAngle(from: number, to: number, t: number): number {
-  return from + angleDiff(from, to) * t;
-}
-
-/**
- * Render system: places each AI body's render item and blob shadow between its
- * last two fixed-step poses (ctx.alpha), so traffic moves smoothly on displays
- * faster than the 60 Hz simulation.
- */
-export class AgentVisualSyncSystem extends System {
-  public readonly name = 'AgentVisualSyncSystem';
-  public override readonly phase = 'presentation';
-
-  public update(world: ECSWorld, ctx: SystemContext): void {
-    const agents = world.query(KinematicBodyComponent, RenderableComponent);
-    for (let i = 0; i < agents.length; i++) {
-      const id = agents[i];
-      if (!isActive(world, id)) continue;
-      const kin = world.requireComponent(id, KinematicBodyComponent);
-      const { body } = kin;
-      const item = world.requireComponent(id, RenderableComponent).items[0];
-
-      const jump = Math.hypot(body.position.x - kin.prevX, body.position.z - kin.prevZ);
-      const t = jump > SNAP_DISTANCE_M ? 1 : ctx.alpha;
-      vec3.set(tmpPos, lerp(kin.prevX, body.position.x, t), body.position.y, lerp(kin.prevZ, body.position.z, t));
-      const car = kin.vehicle;
-      if (car && t < 1) {
-        // The car's own pose: it pitches under braking and leans in corners like the player's.
-        quat.slerp(tmpAgentQuat, car.prevRotation, car.rotation, t);
-        tmpPos.y = lerp(car.prevPosition.y, car.position.y, t);
-      } else if (car) {
-        quat.copy(tmpAgentQuat, car.rotation);
-      } else {
-        quat.fromEulerYXZ(tmpAgentQuat, lerpAngle(kin.prevHeadingRad, body.headingRad, t), 0, 0);
-      }
-      mat4.fromPositionQuatScale(item.worldMatrix, tmpPos, tmpAgentQuat, UNIT_SCALE);
-      vec3.copy(item.boundingCenter, tmpPos);
-
-      const shadow = world.getComponent(id, ShadowCasterComponent);
-      if (!shadow) continue;
-      // On the ground under the car (a bridge deck stands above the street).
-      const groundY = car && body.rideHeight !== undefined ? Math.max(0, tmpPos.y - body.rideHeight) : 0;
-      vec3.set(tmpShadowPos, tmpPos.x, groundY + 0.048, tmpPos.z);
-      vec3.set(tmpShadowScale, shadow.scaleX, 1, shadow.scaleZ);
-      if (car) quat.fromEulerYXZ(tmpAgentQuat, lerpAngle(kin.prevHeadingRad, body.headingRad, t), 0, 0);
-      mat4.fromPositionQuatScale(shadow.item.worldMatrix, tmpShadowPos, tmpAgentQuat, tmpShadowScale);
-      vec3.set(shadow.item.boundingCenter, tmpPos.x, 0.05, tmpPos.z);
-    }
-
-    // Pedestrians: same blend between their last two steps.
-    const peds = world.query(PedestrianBrainComponent, RenderableComponent);
-    for (let i = 0; i < peds.length; i++) {
-      const ped = world.requireComponent(peds[i], PedestrianBrainComponent);
-      const item = world.requireComponent(peds[i], RenderableComponent).items[0];
-      vec3.lerp(tmpPos, ped.prevPosition, ped.position, ctx.alpha);
-      quat.fromEulerYXZ(tmpAgentQuat, lerpAngle(ped.prevHeadingRad, ped.headingRad, ctx.alpha), 0, 0);
-      mat4.fromPositionQuatScale(item.worldMatrix, tmpPos, tmpAgentQuat, UNIT_SCALE);
-      vec3.copy(item.boundingCenter, tmpPos);
     }
   }
 }

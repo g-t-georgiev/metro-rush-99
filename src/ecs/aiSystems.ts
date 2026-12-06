@@ -33,7 +33,6 @@ import {
   PedestrianBrainComponent,
   PlayerVehicleComponent,
   PoliceBrainComponent,
-  RenderableComponent,
   RivalBrainComponent,
   RouteFollowerComponent,
   SteeringComponent,
@@ -382,7 +381,6 @@ export class PolicePursuitSystem extends System {
       const route = world.requireComponent(id, RouteFollowerComponent);
       const { body } = world.requireComponent(id, KinematicBodyComponent);
       const steer = world.requireComponent(id, SteeringComponent);
-      const renderable = world.getComponent(id, RenderableComponent);
 
       const distToPlayer = Math.hypot(player.position.x - body.position.x, player.position.z - body.position.z);
       const hitPlayer = hasImpact(impacts, id);
@@ -416,7 +414,6 @@ export class PolicePursuitSystem extends System {
       if (p.roadblock) {
         // Parked across the street with the lights going: hold position.
         steer.stop();
-        if (renderable) renderable.items[0].tint = flashTint(ctx.elapsedTime);
       } else if (p.chasing) {
         chasingNow = true;
         const chaseSpeed = pro ? 43 : 34;
@@ -444,10 +441,8 @@ export class PolicePursuitSystem extends System {
           const after = p.route.length > 0 ? p.route[p.routeIndex + 1] : undefined;
           if (after) steer.then(after.x, after.z);
         }
-        if (renderable) renderable.items[0].tint = flashTint(ctx.elapsedTime);
       } else {
         if (wasChasing) resumePatrol(city.roadGraph, route, body.position.x, body.position.z);
-        if (renderable) renderable.items[0].tint = TINT_PLAIN;
         this.patrol(id, city, route, body.position.x, body.position.z, i, ctx.elapsedTime, steer);
       }
     }
@@ -768,15 +763,6 @@ function waypointRadius(base: number, speed: number): number {
 function hasImpact(impacts: readonly AgentImpactEvent[], entity: number): boolean {
   for (let i = 0; i < impacts.length; i++) if (impacts[i].entity === entity) return true;
   return false;
-}
-
-// Shared, never mutated: assigning one of these allocates nothing.
-const TINT_PLAIN: [number, number, number, number] = [1, 1, 1, 1];
-const TINT_FLASH_RED: [number, number, number, number] = [1.0, 0.86, 0.86, 1];
-const TINT_FLASH_BLUE: [number, number, number, number] = [0.86, 0.92, 1.0, 1];
-
-function flashTint(elapsedTime: number): [number, number, number, number] {
-  return Math.floor(elapsedTime * 8) % 2 === 0 ? TINT_FLASH_RED : TINT_FLASH_BLUE;
 }
 
 export class RivalRaceSystem extends System {
