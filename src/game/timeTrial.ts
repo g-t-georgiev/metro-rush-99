@@ -38,6 +38,8 @@ export interface TimeTrialHooks {
   sim: Simulation;
   storage: StorageController;
   levelId(): string;
+  /** Where a level's records are kept (`timeTrialTrack`); the level id when left out. */
+  track?(levelId: string): string;
   callsign(): string;
   /** A server checks runs and keeps the leaderboards (false on a static build). */
   backend: boolean;
@@ -159,7 +161,7 @@ export class TimeTrialSession {
     const personalBest = !previous || run.timeMs < previous.timeMs;
     if (personalBest) {
       const record: PersonalBestRecord = {
-        id: personalBestId(run.levelId, run.missionId),
+        id: personalBestId(this.trackOf(run.levelId), run.missionId),
         levelId: run.levelId,
         missionId: run.missionId,
         name,
@@ -186,10 +188,14 @@ export class TimeTrialSession {
 
   private async personalBest(levelId: string, missionId: string): Promise<PersonalBestRecord | null> {
     try {
-      return await this.hooks.storage.getRaw<PersonalBestRecord>('replays', personalBestId(levelId, missionId));
+      return await this.hooks.storage.getRaw<PersonalBestRecord>('replays', personalBestId(this.trackOf(levelId), missionId));
     } catch {
       return null;
     }
+  }
+
+  private trackOf(levelId: string): string {
+    return this.hooks.track?.(levelId) ?? levelId;
   }
 
   /** The hooks' fetch, or the browser's: called bare, as `fetch` must be (not as a method of this). */

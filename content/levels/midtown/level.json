@@ -6,6 +6,7 @@
   "name": "Midtown",
   "theme": "metro-1999",
   "attribution": "Map data © OpenStreetMap contributors, ODbL (openstreetmap.org/copyright)",
+  "revision": 2,
   "bounds": {
     "halfExtent": 600
   },

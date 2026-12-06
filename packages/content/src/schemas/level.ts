@@ -156,6 +156,11 @@ export const Level = z.strictObject({
   attribution: z.string().min(1).max(200).optional(),
   /** Left out of the game's level select (still bundled, still opens in the editor): kept for tests and reference. */
   hidden: z.boolean().optional(),
+  /**
+   * Bump when the layout changes enough that old best times no longer compare
+   * (new streets, moved checkpoints): time trials then keep fresh records.
+   */
+  revision: z.number().int().min(1).optional(),
   bounds: z.strictObject({ halfExtent: Positive }),
   roads: z.strictObject({
     /** Straight north-south avenues and east-west streets, each running the width of the map. */

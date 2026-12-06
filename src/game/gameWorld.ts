@@ -50,7 +50,7 @@ import { populationShirts, populationVehicles } from './content/population';
 import { ChaseCameraController } from './chaseCamera';
 import { BACKEND_ENABLED } from '../config/runtime';
 import { CityMapLayout, CityWorld, createCityWorld } from './cityBuilder';
-import { getLevel } from './content/levels';
+import { getLevel, timeTrialTrack } from './content/levels';
 import { themeMapColors, themeTextureLooks, getTheme } from './content/themes';
 import { themeSoundResolver } from './content/sounds';
 import { CitySelection, defaultCity } from './services/CityPreference';
@@ -342,6 +342,7 @@ export class GameWorld {
       sim: this.sim,
       storage: this.storage,
       levelId: () => this.citySelection.levelId,
+      track: (levelId) => timeTrialTrack(getLevel(levelId)),
       callsign: () => this.realtime.getStatus().callsign,
       backend: BACKEND_ENABLED,
       showGhost: (ghost) =>

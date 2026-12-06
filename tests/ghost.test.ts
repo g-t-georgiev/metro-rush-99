@@ -11,6 +11,7 @@ import {
 import type { Level } from '@metro/content';
 import { bakeLevel } from '../src/game/cityBake';
 import { GAME_CONTENT } from '../src/game/content/catalog';
+import { getLevel, timeTrialTrack } from '../src/game/content/levels';
 import { missionsFromLevel } from '../src/game/missions';
 import { replayRun, ReplayLevel } from '../src/sim/ghostReplay';
 import { RunRecorder } from '../src/sim/runRecorder';
@@ -130,7 +131,7 @@ describe('time trial recordings', () => {
 });
 
 describe('time trial leaderboard routes', () => {
-  async function startServer() {
+  async function startServer(levels: (id: string) => ReplayLevel | null = (id) => (id === 'midtown' ? REPLAY_LEVEL : null)) {
     const { MemoryAdapter, StorageController } = await import('@metro/storage');
     const express = (await import('express')).default;
     const { createTimeTrialRouter } = await import('../apps/server/src/leaderboard/timeTrialRoutes');
@@ -138,13 +139,13 @@ describe('time trial leaderboard routes', () => {
     await storage.connect('memory', []);
     const app = express();
     let clock = 1000;
-    app.use('/api', createTimeTrialRouter(storage, { levels: (id) => (id === 'midtown' ? REPLAY_LEVEL : null), now: () => clock++ }));
+    app.use('/api', createTimeTrialRouter(storage, { levels, now: () => clock++ }));
     const server = await new Promise<import('node:http').Server>((resolve) => {
       const s = app.listen(0, '127.0.0.1', () => resolve(s));
     });
     const addr = server.address();
     const url = `http://127.0.0.1:${typeof addr === 'object' && addr ? addr.port : 0}/api`;
-    return { url, server };
+    return { url, server, storage };
   }
   const submit = (url: string, name: string, run: unknown) =>
     fetch(`${url}/time-trials`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, run }) });
@@ -185,8 +186,53 @@ describe('time trial leaderboard routes', () => {
   });
 });
 
+describe('a rebuilt layout starts fresh records', () => {
+  test('records are kept per level revision', () => {
+    expect(timeTrialTrack({ id: 'uptown' })).toBe('uptown');
+    expect(timeTrialTrack({ id: 'uptown', revision: 1 })).toBe('uptown');
+    expect(timeTrialTrack({ id: 'midtown', revision: 2 })).toBe('midtown.r2');
+    // Midtown was rebuilt from real map data: its old best times do not carry over.
+    expect(timeTrialTrack(getLevel('midtown'))).toBe('midtown.r2');
+  });
+
+  test('the server files a run under the layout, and lists that layout\'s board', async () => {
+    const { url, server, storage } = await (async () => {
+      const { MemoryAdapter, StorageController } = await import('@metro/storage');
+      const express = (await import('express')).default;
+      const { createTimeTrialRouter } = await import('../apps/server/src/leaderboard/timeTrialRoutes');
+      const store = new StorageController().registerAdapter(new MemoryAdapter());
+      await store.connect('memory', []);
+      // An old-layout row, left from before the rebuild.
+      await store.saveTimeTrial(
+        { id: 'midtown.test-sprint.old-1', levelId: 'midtown', missionId: 'test-sprint', name: 'Old', vehicleId: 'kestrel_gt', difficulty: 'amateur', timeMs: 1, ghostId: 'ghost.old', createdAt: 1 },
+        { id: 'ghost.old', name: 'Old', vehicleId: 'kestrel_gt', timeMs: 1, track: { hz: 10, samples: [] } as never, createdAt: 1 },
+      );
+      const app = express();
+      app.use('/api', createTimeTrialRouter(store, { levels: (id) => (id === 'midtown' ? { ...REPLAY_LEVEL, track: 'midtown.r2' } : null) }));
+      const srv = await new Promise<import('node:http').Server>((resolve) => {
+        const s2 = app.listen(0, '127.0.0.1', () => resolve(s2));
+      });
+      const addr = srv.address();
+      return { url: `http://127.0.0.1:${typeof addr === 'object' && addr ? addr.port : 0}/api`, server: srv, storage: store };
+    })();
+    try {
+      const rec = recordSprint();
+      const res = await (
+        await fetch(`${url}/time-trials`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Georgi', run: rec }) })
+      ).json();
+      // The old 1 ms row does not outrank the new layout's first run.
+      expect(res).toMatchObject({ ok: true, rank: 1, personalBest: true, entry: { levelId: 'midtown.r2' } });
+      const board = await (await fetch(`${url}/leaderboard/midtown/test-sprint`)).json();
+      expect(board.entries.map((e: { name: string }) => e.name)).toEqual(['Georgi']);
+      expect((await storage.listLeaderboard('midtown', 'test-sprint')).map((e) => e.name)).toEqual(['Old']);
+    } finally {
+      server.close();
+    }
+  });
+});
+
 describe('time trial session', () => {
-  async function session(backend: boolean) {
+  async function session(backend: boolean, track?: (levelId: string) => string) {
     const { MemoryAdapter, StorageController } = await import('@metro/storage');
     const { TimeTrialSession } = await import('../src/game/timeTrial');
     const storage = new StorageController().registerAdapter(new MemoryAdapter());
@@ -198,6 +244,7 @@ describe('time trial session', () => {
       sim,
       storage,
       levelId: () => 'midtown',
+      track,
       callsign: () => 'Tester',
       backend,
       showGhost: (g) => shown.push(g ? g.name : null),
@@ -245,6 +292,18 @@ describe('time trial session', () => {
     for (let i = 0; i < 10 && shown[shown.length - 1] !== 'Tester'; i++) await new Promise((r) => setTimeout(r, 5));
     expect(shown[shown.length - 1]).toBe('Tester');
     expect(trial.state?.ghost).toEqual({ name: 'Tester', timeMs: best });
+  });
+
+  test('a personal best is kept per layout: after a rebuild the old one is not raced', async () => {
+    const { trial, storage, drive } = await session(false, (id) => `${id}.r2`);
+    trial.start('test-sprint');
+    await drive();
+    const best = trial.state!.personalBestMs!;
+    expect(await storage.getRaw('replays', 'pb.midtown.r2.test-sprint')).toMatchObject({ timeMs: best });
+    expect(await storage.getRaw('replays', 'pb.midtown.test-sprint')).toBeNull();
+    // A session that still reads the old key finds nothing of the new layout's.
+    const old = await session(false);
+    expect(await old.trial.personalBestMs('test-sprint')).toBeNull();
   });
 
   test('with a server, the finished run is posted for checking', async () => {

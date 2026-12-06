@@ -24,6 +24,8 @@ import { PlayerCar } from './playerCar';
 export interface ReplayLevel {
   bake: CityBake;
   missions: readonly MissionDefinition[];
+  /** Where its records are kept (`timeTrialTrack`); the level id when left out. */
+  track?: string;
 }
 
 export type ReplayResult =
