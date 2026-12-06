@@ -40,7 +40,7 @@ import { DEFAULT_SETTINGS, SettingsService, WorldSettings } from './services/Set
 import { buildTelemetry, computeGearAndRpm, GearReadout } from './telemetry';
 import { createAgentDresser, createAgentVehicleMesh, wheelLayoutOf } from './agentVisuals';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
-import { populationShirts, populationVehicles } from '@metro/sim/game/content/population';
+import { pedestrianMeshKey, populationPedestrianLooks, populationVehicles } from '@metro/sim/game/content/population';
 import { ChaseCameraController } from './chaseCamera';
 import { BACKEND_ENABLED } from '../config/runtime';
 import { CityMapLayout, CityWorld, createCityWorld } from './cityBuilder';
@@ -198,8 +198,9 @@ export class GameWorld {
           vehicleMeshes.set(spec.id, this.renderer.uploadMesh(createAgentVehicleMesh(spec)));
         }
         const pedestrianMeshes = new Map<string, GPUMesh>();
-        for (const shirt of populationShirts(population)) {
-          pedestrianMeshes.set(shirt, this.renderer.uploadMesh(createPedestrianMesh(hexToRgb(shirt))));
+        for (const look of populationPedestrianLooks(population)) {
+          const mesh = createPedestrianMesh(hexToRgb(look.shirt), { pants: hexToRgb(look.pants), skin: hexToRgb(look.skin), build: look.build });
+          pedestrianMeshes.set(pedestrianMeshKey(look), this.renderer.uploadMesh(mesh));
         }
         return createAgentDresser({ vehicleMeshes, shadowMesh: this.shadowMesh, pedestrianMeshes, whiteTexture: this.textures.white });
       },

@@ -13,7 +13,7 @@ import { vec3 } from '../engine/math';
 import { AgentPhysicsBody, RaycastVehicle, restRideHeight, vehicleConfigFromSpec } from '../engine/physics';
 import { CityRoadGraph } from './cityBake';
 import { cityCrosswalks, CROSSING_SPEED } from './crosswalks';
-import type { ResolvedPopulation } from './content/population';
+import type { PedestrianLook, ResolvedPopulation } from './content/population';
 import type { VehicleArchetypeSpec } from './vehicles';
 
 type RGBA = [number, number, number, number];
@@ -61,7 +61,7 @@ export interface AgentVehicleLook {
  */
 export interface AgentDresser {
   dressVehicle(ecs: ECSWorld, eid: EntityId, body: AgentPhysicsBody, look: AgentVehicleLook): void;
-  dressPedestrian(ecs: ECSWorld, eid: EntityId, shirt: string, brain: PedestrianBrainComponent): void;
+  dressPedestrian(ecs: ECSWorld, eid: EntityId, look: PedestrianLook, brain: PedestrianBrainComponent): void;
 }
 
 /**
@@ -158,9 +158,10 @@ export class EntityFactory {
   }
 
   public spawnPedestrians(): EntityId[] {
-    return this.population.walkers.map(({ path: [ax, az, bx, bz], shirt, speedMs }) =>
-      this.addPedestrian(shirt, new PedestrianBrainComponent({ x: ax, y: 0, z: az }, { x: bx, y: 0, z: bz }, speedMs)),
-    );
+    return this.population.walkers.map((walker) => {
+      const [ax, az, bx, bz] = walker.path;
+      return this.addPedestrian(walker, new PedestrianBrainComponent({ x: ax, y: 0, z: az }, { x: bx, y: 0, z: bz }, walker.speedMs));
+    });
   }
 
   /** Spreads crossers over the city's crosswalks, one crosswalk each. */
@@ -178,15 +179,15 @@ export class EntityFactory {
         CROSSING_SPEED,
       );
       brain.crossing = { node, span };
-      ids.push(this.addPedestrian(crossers[i].shirt, brain));
+      ids.push(this.addPedestrian(crossers[i], brain));
     }
     return ids;
   }
 
-  private addPedestrian(shirt: string, brain: PedestrianBrainComponent): EntityId {
+  private addPedestrian(look: PedestrianLook, brain: PedestrianBrainComponent): EntityId {
     const eid = this.ecs.createEntity();
     this.ecs.addComponent(eid, PedestrianBrainComponent, brain);
-    this.dresser?.dressPedestrian(this.ecs, eid, shirt, brain);
+    this.dresser?.dressPedestrian(this.ecs, eid, look, brain);
     return eid;
   }
 

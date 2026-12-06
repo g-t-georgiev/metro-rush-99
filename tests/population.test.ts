@@ -10,7 +10,7 @@ import {
 } from '@metro/content';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { CONTENT_FILES } from '@metro/sim/game/content/contentFiles.generated';
-import { DEFAULT_LEVEL_ID, loadDefaultPopulation, resolvePopulation } from '@metro/sim/game/content/population';
+import { DEFAULT_LEVEL_ID, loadDefaultPopulation, pedestrianMeshKey, populationPedestrianLooks, resolvePopulation } from '@metro/sim/game/content/population';
 import { findVehicleSpec, VEHICLE_ROSTER } from '@metro/sim/game/vehicles';
 
 const midtown = (): Level => GAME_CONTENT.get(ContentFormat.Level, DEFAULT_LEVEL_ID)!;
@@ -55,7 +55,10 @@ describe('level population', () => {
     for (const t of pop.traffic) expect(t.spec.roles).toContain('traffic');
     for (const w of pop.walkers) {
       expect(w.shirt).toMatch(/^#[0-9a-f]{6}$/);
-      expect(w.speedMs >= 1.4 && w.speedMs <= 2.15).toBe(true);
+      // From the slowest elder to the fastest jogger.
+      expect(w.speedMs >= 0.8 && w.speedMs <= 3.4).toBe(true);
+      expect(w.heightScale).toBeGreaterThan(0.85);
+      expect(w.heightScale).toBeLessThan(1.1);
     }
   });
 
@@ -100,5 +103,17 @@ describe('catalog references', () => {
     expect(errors[0]).toContain('population.traffic.pool[0].prefab: no vehicle "no_such_car"');
     expect(errors[1]).toContain('vehicle "buggy98" lacks the "police" role');
     expect(errors[2]).toContain('no pedestrian "ghost"');
+  });
+});
+
+describe('pedestrian variety', () => {
+  test('Midtown walkers come in several builds, heights and outfits', () => {
+    const pop = loadDefaultPopulation(GAME_CONTENT);
+    const all = [...pop.walkers, ...pop.crossers];
+    expect(new Set(all.map((p) => p.build)).size).toBe(3);
+    expect(new Set(all.map((p) => p.heightScale)).size).toBeGreaterThan(10);
+    expect(new Set(all.map((p) => p.skin)).size).toBeGreaterThan(2);
+    expect(populationPedestrianLooks(pop).length).toBeGreaterThan(10);
+    for (const look of populationPedestrianLooks(pop)) expect(pedestrianMeshKey(look)).toMatch(/^(slim|average|broad)\|#/);
   });
 });

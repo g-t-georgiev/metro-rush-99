@@ -587,20 +587,38 @@ export function createElevatedTrainCarMesh(): MeshData {
 /**
  * Low-poly 1999 Pedestrian silhouette (ESRB E-rated agile jumper)
  */
-export function createPedestrianMesh(shirtColor: RGB = [0.22, 0.56, 0.88]): MeshData {
+export interface PedestrianMeshLook {
+  pants?: RGB;
+  skin?: RGB;
+  build?: 'slim' | 'average' | 'broad';
+}
+
+/** Torso width and depth, and limb thickness, per build. */
+const PEDESTRIAN_BUILD = {
+  slim: { torso: 0.4, depth: 0.22, limb: 0.15 },
+  average: { torso: 0.48, depth: 0.26, limb: 0.18 },
+  broad: { torso: 0.6, depth: 0.34, limb: 0.21 },
+} as const;
+
+export function createPedestrianMesh(shirtColor: RGB = [0.22, 0.56, 0.88], look: PedestrianMeshLook = {}): MeshData {
   const b = createBuilder();
-  const skin: RGB = [0.88, 0.72, 0.58];
-  const pants: RGB = [0.2, 0.24, 0.34];
+  const skin: RGB = look.skin ?? [0.88, 0.72, 0.58];
+  const pants: RGB = look.pants ?? [0.2, 0.24, 0.34];
   const hair: RGB = [0.24, 0.17, 0.12];
+  const body = PEDESTRIAN_BUILD[look.build ?? 'average'];
+  const hip = body.torso / 4;
+  const shoulder = body.torso / 2 + body.limb * 0.45;
 
   // Legs
-  b.addSubBox(-0.12, 0.4, 0, 0.18, 0.8, 0.22, pants, pants);
-  b.addSubBox(0.12, 0.4, 0, 0.18, 0.8, 0.22, pants, pants);
+  b.addSubBox(-hip, 0.4, 0, body.limb, 0.8, body.depth * 0.85, pants, pants);
+  b.addSubBox(hip, 0.4, 0, body.limb, 0.8, body.depth * 0.85, pants, pants);
   // Torso
-  b.addSubBox(0, 1.08, 0, 0.48, 0.58, 0.26, shirtColor, shirtColor);
-  // Arms
-  b.addSubBox(-0.32, 1.06, 0, 0.14, 0.52, 0.16, shirtColor, shirtColor);
-  b.addSubBox(0.32, 1.06, 0, 0.14, 0.52, 0.16, shirtColor, shirtColor);
+  b.addSubBox(0, 1.08, 0, body.torso, 0.58, body.depth, shirtColor, shirtColor);
+  // Arms (bare hands at the ends)
+  b.addSubBox(-shoulder, 1.1, 0, body.limb * 0.8, 0.44, body.limb * 0.9, shirtColor, shirtColor);
+  b.addSubBox(shoulder, 1.1, 0, body.limb * 0.8, 0.44, body.limb * 0.9, shirtColor, shirtColor);
+  b.addSubBox(-shoulder, 0.83, 0, body.limb * 0.7, 0.1, body.limb * 0.8, skin, skin);
+  b.addSubBox(shoulder, 0.83, 0, body.limb * 0.7, 0.1, body.limb * 0.8, skin, skin);
   // Head
   b.addSubBox(0, 1.54, 0, 0.28, 0.3, 0.28, hair, skin, skin, hair);
   return b.build();

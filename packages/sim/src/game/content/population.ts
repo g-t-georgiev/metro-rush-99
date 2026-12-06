@@ -1,5 +1,6 @@
 import {
   CarClass,
+  PedestrianBuild,
   ContentCatalog,
   ContentFormat,
   createRng,
@@ -18,6 +19,9 @@ export { DEFAULT_LEVEL_ID };
 
 /** Shirt colour for a `palette:` ref the theme has no palette for. */
 const FALLBACK_SHIRT = '#8a8f99';
+/** Trousers and skin for a prefab that names none. */
+const DEFAULT_PANTS = ['#333d57', '#2b2b2b', '#4a3f35', '#1f3a5f'];
+const DEFAULT_SKIN = ['#f1c9a5', '#e0ac85', '#c68863', '#8d5a3b', '#5c3a24'];
 
 export interface TrafficSpawn {
   spec: VehicleArchetypeSpec;
@@ -33,10 +37,18 @@ export interface RivalSpawn {
 }
 
 export interface PedestrianLook {
-  /** `#rrggbb`; one mesh is built per distinct shirt. */
+  /** `#rrggbb` colours; one mesh is built per distinct body and colours (`pedestrianMeshKey`). */
   shirt: string;
+  pants: string;
+  skin: string;
+  build: PedestrianBuild;
+  /** Height over the 1.75 m the mesh is modelled at. */
+  heightScale: number;
   speedMs: number;
 }
+
+/** Height the pedestrian mesh is modelled at, m. */
+export const PEDESTRIAN_MODEL_HEIGHT_M = 1.75;
 
 export interface WalkerSpawn extends PedestrianLook {
   /** Sidewalk segment to pace: `[ax, az, bx, bz]`. */
@@ -116,16 +128,28 @@ export function resolvePopulation(level: Level, catalog: ContentCatalog, theme?:
 }
 
 function pedestrianLook(rng: () => number, prefab: PedestrianPrefab, theme: Theme): PedestrianLook {
-  const shirt = resolveColorRef(theme, pickOne(rng, prefab.outfit.shirt), (n) => Math.floor(rng() * n), FALLBACK_SHIRT);
+  const index = (n: number) => Math.floor(rng() * n);
+  const color = (refs: string | readonly string[], fallback: string) => resolveColorRef(theme, pickOne(rng, refs), index, fallback);
   return {
-    shirt,
+    shirt: color(prefab.outfit.shirt, FALLBACK_SHIRT),
+    pants: color(prefab.outfit.pants ?? DEFAULT_PANTS, DEFAULT_PANTS[0]),
+    skin: color(prefab.body.skin ?? DEFAULT_SKIN, DEFAULT_SKIN[0]),
+    build: pickOne(rng, prefab.body.build),
+    heightScale: Math.round((sampleRange(rng, prefab.body.heightM) / PEDESTRIAN_MODEL_HEIGHT_M) * 100) / 100,
     speedMs: sampleRange(rng, prefab.speedMs),
   };
 }
 
-/** Every distinct shirt colour in a population, for mesh upload. */
-export function populationShirts(pop: ResolvedPopulation): string[] {
-  return [...new Set([...pop.walkers, ...pop.crossers].map((p) => p.shirt))];
+/** Which mesh a look is drawn with: one per distinct build and colours (height is a scale). */
+export function pedestrianMeshKey(look: Pick<PedestrianLook, 'build' | 'shirt' | 'pants' | 'skin'>): string {
+  return `${look.build}|${look.shirt}|${look.pants}|${look.skin}`;
+}
+
+/** One look per distinct mesh in a population, for mesh upload. */
+export function populationPedestrianLooks(pop: ResolvedPopulation): PedestrianLook[] {
+  const byKey = new Map<string, PedestrianLook>();
+  for (const p of [...pop.walkers, ...pop.crossers]) byKey.set(pedestrianMeshKey(p), p);
+  return [...byKey.values()];
 }
 
 /** Every distinct vehicle in a population, for mesh upload. */

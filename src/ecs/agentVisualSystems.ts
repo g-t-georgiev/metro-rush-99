@@ -1,7 +1,7 @@
 import { ECSWorld, System, SystemContext } from '@metro/shared';
 import { lerp, mat4, quat, vec3, Vec3 } from '@metro/sim/engine/math';
 import { ActiveComponent, KinematicBodyComponent, PedestrianBrainComponent, PoliceBrainComponent } from '@metro/sim/ecs/components';
-import { RenderableComponent, ShadowCasterComponent } from './presentationComponents';
+import { PedestrianBodyComponent, RenderableComponent, ShadowCasterComponent } from './presentationComponents';
 
 /*
  * Presentation systems for AI bodies: they copy the simulated poses into
@@ -86,7 +86,8 @@ export class AgentVisualSyncSystem extends System {
       const item = world.requireComponent(peds[i], RenderableComponent).items[0];
       vec3.lerp(tmpPos, ped.prevPosition, ped.position, ctx.alpha);
       quat.fromEulerYXZ(tmpAgentQuat, lerpAngle(ped.prevHeadingRad, ped.headingRad, ctx.alpha), 0, 0);
-      mat4.fromPositionQuatScale(item.worldMatrix, tmpPos, tmpAgentQuat, UNIT_SCALE);
+      const scale = world.getComponent(peds[i], PedestrianBodyComponent)?.scale ?? UNIT_SCALE;
+      mat4.fromPositionQuatScale(item.worldMatrix, tmpPos, tmpAgentQuat, scale);
       vec3.copy(item.boundingCenter, tmpPos);
     }
   }
