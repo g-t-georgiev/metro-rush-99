@@ -4,11 +4,10 @@ import {
   ActiveComponent,
   KinematicBodyComponent,
   PedestrianBrainComponent,
-  RenderableComponent,
-  ShadowCasterComponent,
   SteeringComponent,
   TrafficBrainComponent,
 } from '../../ecs/components';
+import { RenderableComponent, ShadowCasterComponent } from '../../ecs/presentationComponents';
 
 /** Any component class, used only as a key here (never constructed by the registry). */
 type ComponentClass = abstract new (...args: never[]) => Component;

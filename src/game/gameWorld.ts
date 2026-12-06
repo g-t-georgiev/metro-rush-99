@@ -6,15 +6,9 @@ import {
   StorageController,
   StorageDriverType,
 } from '@metro/storage';
-import { AgentVisualSyncSystem } from '../ecs/agentSystems';
-import {
-  CameraRigComponent,
-  KinematicBodyComponent,
-  MissionBeaconComponent,
-  PlayerVisualComponent,
-  RivalBrainComponent,
-  TransformComponent,
-} from '../ecs/components';
+import { AgentVisualSyncSystem, PoliceLightsSystem } from '../ecs/agentVisualSystems';
+import { KinematicBodyComponent, RivalBrainComponent, TransformComponent } from '../ecs/components';
+import { CameraRigComponent, MissionBeaconComponent, PlayerVisualComponent } from '../ecs/presentationComponents';
 import { GhostPlaybackSystem, InputSystem, NetworkSyncSystem, RemoteCarLookup, WebGLRenderSystem } from '../ecs/systems';
 import { AudioEngine, idleDrive, MixerChannel } from '../engine/audio';
 import { GameInputController } from '../engine/input';
@@ -44,14 +38,15 @@ import { Simulation } from '../sim/Simulation';
 import { ProgressionService } from './services/ProgressionService';
 import { DEFAULT_SETTINGS, SettingsService, WorldSettings } from './services/SettingsService';
 import { buildTelemetry, computeGearAndRpm, GearReadout } from './telemetry';
-import { createAgentVehicleMesh, wheelLayoutOf } from './prefabs';
+import { createAgentDresser, createAgentVehicleMesh, wheelLayoutOf } from './agentVisuals';
 import { GAME_CONTENT } from './content/catalog';
 import { populationShirts, populationVehicles } from './content/population';
 import { ChaseCameraController } from './chaseCamera';
 import { BACKEND_ENABLED } from '../config/runtime';
 import { CityMapLayout, CityWorld, createCityWorld } from './cityBuilder';
 import { getLevel, timeTrialTrack } from './content/levels';
-import { themeAtmosphere, themeGrade, themeMapColors, themeTextureLooks, getTheme } from './content/themes';
+import { themeAtmosphere, themeGrade, themeTextureLooks } from './content/themeLooks';
+import { getTheme, themeMapColors } from './content/themes';
 import { themeSoundResolver } from './content/sounds';
 import { CitySelection, defaultCity } from './services/CityPreference';
 import { AgentCrashEvent, AgentPropSmashEvent, HonkEvent } from '../ecs/events';
@@ -194,7 +189,7 @@ export class GameWorld {
       catalog: GAME_CONTENT,
       theme,
       vehicleId: this.activeVehicleId,
-      assets: (population) => {
+      dresser: (population) => {
         const vehicleMeshes = new Map<VehicleArchetypeId, GPUMesh>();
         for (const spec of populationVehicles(population)) {
           vehicleMeshes.set(spec.id, this.renderer.uploadMesh(createAgentVehicleMesh(spec)));
@@ -203,7 +198,7 @@ export class GameWorld {
         for (const shirt of populationShirts(population)) {
           pedestrianMeshes.set(shirt, this.renderer.uploadMesh(createPedestrianMesh(hexToRgb(shirt))));
         }
-        return { vehicleMeshes, shadowMesh: this.shadowMesh, pedestrianMeshes, whiteTexture: this.textures.white };
+        return createAgentDresser({ vehicleMeshes, shadowMesh: this.shadowMesh, pedestrianMeshes, whiteTexture: this.textures.white });
       },
     });
 
@@ -393,6 +388,7 @@ export class GameWorld {
       )
       .addFixedSystem(this.ghostPlayback)
       .addRenderSystem(new AgentVisualSyncSystem())
+      .addRenderSystem(new PoliceLightsSystem())
       .addRenderSystem(this.renderSystem);
 
     this.chaseCam.snapToVehicle(this.camera, this.vehicle);

@@ -5,17 +5,17 @@ import {
   KinematicBodyComponent,
   PedestrianBrainComponent,
   PoliceBrainComponent,
-  RenderableComponent,
   RivalBrainComponent,
   RouteFollowerComponent,
-  ShadowCasterComponent,
   TrafficBrainComponent,
 } from '../src/ecs/components';
+import { RenderableComponent, ShadowCasterComponent } from '../src/ecs/presentationComponents';
 import type { GPUMesh } from '../src/engine/renderer';
 import type { CityRoadGraph } from '../src/game/cityBuilder';
 import { midtownRoadNodes } from './midtown';
 import { GAME_CONTENT } from '../src/game/content/catalog';
 import { loadDefaultPopulation, populationShirts, populationVehicles } from '../src/game/content/population';
+import { createAgentDresser } from '../src/game/agentVisuals';
 import { EntityFactory } from '../src/game/prefabs';
 import { isSignalized } from '../src/game/trafficRules';
 import type { VehicleArchetypeId } from '../src/game/vehicles';
@@ -35,7 +35,7 @@ function makeFactory(ecs: ECSWorld): EntityFactory {
   for (const shirt of populationShirts(population)) pedestrianMeshes.set(shirt, fakeMesh());
   return new EntityFactory(
     ecs,
-    { vehicleMeshes, shadowMesh: fakeMesh(), pedestrianMeshes, whiteTexture: {} as WebGLTexture },
+    createAgentDresser({ vehicleMeshes, shadowMesh: fakeMesh(), pedestrianMeshes, whiteTexture: {} as WebGLTexture }),
     population,
   );
 }

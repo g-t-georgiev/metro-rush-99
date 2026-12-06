@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import { ECSWorld } from '@metro/shared';
-import { RemoteVehicleComponent } from '../src/ecs/components';
+import { RemoteVehicleComponent } from '../src/ecs/presentationComponents';
 import { dressRemoteCar, spawnRemoteCar } from '../src/ecs/systems';
 import type { GPUMesh } from '../src/engine/renderer';
-import { wheelLayoutOf } from '../src/game/prefabs';
+import { wheelLayoutOf } from '../src/game/agentVisuals';
 import { findVehicleSpec } from '../src/game/vehicles';
 
 const mesh = (name: string) => ({ name }) as unknown as GPUMesh;

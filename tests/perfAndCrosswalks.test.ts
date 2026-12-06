@@ -1,15 +1,16 @@
 import { describe, expect, test } from 'bun:test';
 import { ECSWorld } from '@metro/shared';
-import { AgentLocomotionSystem, AgentTrafficCollisionSystem, AgentVisualSyncSystem } from '../src/ecs/agentSystems';
+import { AgentLocomotionSystem, AgentTrafficCollisionSystem } from '../src/ecs/agentSystems';
+import { AgentVisualSyncSystem } from '../src/ecs/agentVisualSystems';
 import { PedestrianAISystem } from '../src/ecs/aiSystems';
 import {
   ActiveComponent,
   KinematicBodyComponent,
   PedestrianBrainComponent,
   PlayerVehicleComponent,
-  RenderableComponent,
   SteeringComponent,
 } from '../src/ecs/components';
+import { RenderableComponent } from '../src/ecs/presentationComponents';
 import { AgentCrashEvent, AgentPropSmashEvent } from '../src/ecs/events';
 import { CityResource } from '../src/ecs/resources';
 import { mat4, vec3 } from '../src/engine/math';

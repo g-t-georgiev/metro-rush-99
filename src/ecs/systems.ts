@@ -19,18 +19,20 @@ import { MIRROR_MIN_CSS_WIDTH, MIRROR_RECT } from '../game/mirrorLayout';
 import { RealtimeClient } from '../network/RealtimeClient';
 import {
   ActiveComponent,
-  CameraRigComponent,
   KinematicBodyComponent,
-  MissionBeaconComponent,
   PoliceBrainComponent,
   PlayerVehicleComponent,
+  TransformComponent,
+  VehicleInputComponent,
+} from './components';
+import {
+  CameraRigComponent,
+  MissionBeaconComponent,
   PlayerVisualComponent,
   RemoteVehicleComponent,
   RenderableComponent,
   ShadowCasterComponent,
-  TransformComponent,
-  VehicleInputComponent,
-} from './components';
+} from './presentationComponents';
 import { MissionResource } from './resources';
 import type { CityWorld } from '../game/cityBuilder';
 

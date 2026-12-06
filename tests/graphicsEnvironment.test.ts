@@ -7,7 +7,8 @@ import { NEUTRAL_GRADE } from '../src/engine/postProcess';
 import { bakeLevel } from '../src/game/cityBake';
 import { createCitySim } from '../src/game/citySim';
 import { GAME_CONTENT } from '../src/game/content/catalog';
-import { getTheme, themeAtmosphere, themeGrade } from '../src/game/content/themes';
+import { themeAtmosphere, themeGrade } from '../src/game/content/themeLooks';
+import { getTheme } from '../src/game/content/themes';
 import { LAMP_SPACING_M, placeStreetLamps } from '../src/game/streetLights';
 import { bakeMidtown } from './midtown';
 

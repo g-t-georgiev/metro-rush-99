@@ -6,7 +6,8 @@ import { Camera } from '../engine/scene';
 import { createProceduralTextures } from '../engine/textures';
 import type { CityBake } from '../game/cityBake';
 import { CityWorld, createCitySim, createCityWorld } from '../game/cityBuilder';
-import { getTheme, themeAtmosphere, themeGrade, themeMapColors, themeTextureLooks } from '../game/content/themes';
+import { themeAtmosphere, themeGrade, themeTextureLooks } from '../game/content/themeLooks';
+import { getTheme, themeMapColors } from '../game/content/themes';
 import { EntityOutline, pickEntity3D } from './entityPick';
 import { arrowEnd, dragTarget, gizmoLayout, GizmoLayout, GizmoPart, hitGizmo, ringPoints } from './gizmo';
 import {

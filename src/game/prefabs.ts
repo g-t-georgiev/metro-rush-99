@@ -1,25 +1,20 @@
 import { ECSWorld, EntityId } from '@metro/shared';
 import {
   ActiveComponent,
-  EngineSoundComponent,
   KinematicBodyComponent,
   PedestrianBrainComponent,
   PoliceBrainComponent,
-  RenderableComponent,
   RivalBrainComponent,
   RouteFollowerComponent,
-  ShadowCasterComponent,
   SteeringComponent,
   TrafficBrainComponent,
 } from '../ecs/components';
-import { mat4, vec3 } from '../engine/math';
-import { createVehicleBodyMesh, createWheelMesh, MeshData, mergeMeshes, WheelLayout } from '../engine/mesh';
+import { vec3 } from '../engine/math';
 import { AgentPhysicsBody, RaycastVehicle, restRideHeight, vehicleConfigFromSpec } from '../engine/physics';
-import type { GPUMesh, RenderItem } from '../engine/renderer';
 import { CityRoadGraph } from './cityBake';
 import { cityCrosswalks, CROSSING_SPEED } from './crosswalks';
 import type { ResolvedPopulation } from './content/population';
-import { VehicleArchetypeId, VehicleArchetypeSpec } from './vehicles';
+import type { VehicleArchetypeSpec } from './vehicles';
 
 type RGBA = [number, number, number, number];
 
@@ -47,46 +42,26 @@ function hornPitch(spec: VehicleArchetypeSpec): number {
 const POLICE_RADIUS = 1.75;
 const RIVAL_RADIUS = 1.7;
 
-/**
- * One-draw mesh for an AI car: its body plus four wheels where the player's
- * car carries them at rest (AI cars ride at `restRideHeight`, wheels touching
- * the ground). The wheels don't spin or steer; AI cars are seen from a distance.
- */
-/** Where a car's wheels sit under its body, for the body mesh's arches. */
-export function wheelLayoutOf(spec: VehicleArchetypeSpec): WheelLayout {
-  return {
-    trackX: spec.wheelTrackX,
-    frontZ: spec.wheelBaseFrontZ,
-    rearZ: spec.wheelBaseRearZ,
-    radius: spec.wheelRadius,
-    centerY: spec.wheelRadius - restRideHeight(spec),
-  };
-}
-
-export function createAgentVehicleMesh(spec: VehicleArchetypeSpec): MeshData {
-  const wheel = createWheelMesh(spec.wheelRadius, spec.wheelWidth);
-  const y = spec.wheelRadius - restRideHeight(spec);
-  const wheelAt = (x: number, z: number) => ({ mesh: wheel, offset: { x, y, z }, flipY: x < 0 });
-  return mergeMeshes([
-    { mesh: createVehicleBodyMesh(spec.bodyStyle, spec.primaryColor, wheelLayoutOf(spec)), offset: { x: 0, y: 0, z: 0 } },
-    wheelAt(-spec.wheelTrackX, spec.wheelBaseFrontZ),
-    wheelAt(spec.wheelTrackX, spec.wheelBaseFrontZ),
-    wheelAt(-spec.wheelTrackX, spec.wheelBaseRearZ),
-    wheelAt(spec.wheelTrackX, spec.wheelBaseRearZ),
-  ]);
-}
-
 /* ------------------------------------------------------------------ */
 /* Assembly                                                            */
 /* ------------------------------------------------------------------ */
 
-export interface EntityFactoryAssets {
-  /** AI car meshes: body with its four wheels baked in (`createAgentVehicleMesh`). */
-  vehicleMeshes: ReadonlyMap<VehicleArchetypeId, GPUMesh>;
-  shadowMesh: GPUMesh;
-  /** One pedestrian mesh per shirt colour (`#rrggbb`), see `populationShirts`. */
-  pedestrianMeshes: ReadonlyMap<string, GPUMesh>;
-  whiteTexture: WebGLTexture;
+/** How an AI car looks: the client turns it into render items (see agentVisuals.ts). */
+export interface AgentVehicleLook {
+  spec: VehicleArchetypeSpec;
+  tint: RGBA;
+  reflectStrength: number;
+  shadowAlpha: number;
+  shadow: { width: number; length: number };
+}
+
+/**
+ * Adds what the client needs to draw and hear AI entities. The simulation
+ * passes none when headless (the game server, tests, bots).
+ */
+export interface AgentDresser {
+  dressVehicle(ecs: ECSWorld, eid: EntityId, body: AgentPhysicsBody, look: AgentVehicleLook): void;
+  dressPedestrian(ecs: ECSWorld, eid: EntityId, shirt: string, brain: PedestrianBrainComponent): void;
 }
 
 /**
@@ -97,8 +72,8 @@ export interface EntityFactoryAssets {
 export class EntityFactory {
   constructor(
     private readonly ecs: ECSWorld,
-    /** Meshes to draw the entities with; null for a headless simulation (the game server, tests). */
-    private readonly assets: EntityFactoryAssets | null,
+    /** Adds the entities' looks; null for a headless simulation (the game server, tests). */
+    private readonly dresser: AgentDresser | null,
     private readonly population: ResolvedPopulation,
   ) {}
 
@@ -211,18 +186,7 @@ export class EntityFactory {
   private addPedestrian(shirt: string, brain: PedestrianBrainComponent): EntityId {
     const eid = this.ecs.createEntity();
     this.ecs.addComponent(eid, PedestrianBrainComponent, brain);
-    if (!this.assets) return eid;
-    const mesh = this.assets.pedestrianMeshes.get(shirt);
-    if (!mesh) throw new Error(`No pedestrian mesh uploaded for shirt ${shirt}`);
-    const item: RenderItem = {
-      mesh,
-      texture: this.assets.whiteTexture,
-      worldMatrix: mat4.create(),
-      tint: [1, 1, 1, 1],
-      boundingCenter: vec3.create(brain.position.x, 0.8, brain.position.z),
-      boundingScale: 1.5,
-    };
-    this.ecs.addComponent(eid, RenderableComponent, new RenderableComponent([item]));
+    this.dresser?.dressPedestrian(this.ecs, eid, shirt, brain);
     return eid;
   }
 
@@ -245,31 +209,7 @@ export class EntityFactory {
       .addComponent(eid, KinematicBodyComponent, new KinematicBodyComponent(body, vehicle))
       .addComponent(eid, SteeringComponent, new SteeringComponent())
       .addComponent(eid, ActiveComponent, new ActiveComponent(parts.active));
-    if (!this.assets) return;
-    const mesh = this.assets.vehicleMeshes.get(parts.spec.id);
-    if (!mesh) throw new Error(`No vehicle mesh uploaded for ${parts.spec.id}`);
-    const item: RenderItem = {
-      mesh,
-      texture: this.assets.whiteTexture,
-      worldMatrix: mat4.create(),
-      tint: parts.tint,
-      boundingCenter: vec3.clone(body.position),
-      boundingScale: 2.8,
-      reflectStrength: parts.reflectStrength,
-    };
-    const shadowItem: RenderItem = {
-      mesh: this.assets.shadowMesh,
-      texture: this.assets.whiteTexture,
-      worldMatrix: mat4.create(),
-      tint: [0.25, 0.25, 0.3, parts.shadowAlpha],
-      boundingCenter: vec3.create(body.position.x, 0.05, body.position.z),
-      boundingScale: 3.0,
-      castShadow: false,
-    };
-    this.ecs
-      .addComponent(eid, RenderableComponent, new RenderableComponent([item]))
-      .addComponent(eid, ShadowCasterComponent, new ShadowCasterComponent(shadowItem, parts.shadow.width, parts.shadow.length))
-      .addComponent(eid, EngineSoundComponent, new EngineSoundComponent(parts.spec.engineSound));
+    this.dresser?.dressVehicle(this.ecs, eid, body, parts);
   }
 }
 

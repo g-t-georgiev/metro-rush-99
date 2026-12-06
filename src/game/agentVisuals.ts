@@ -1,0 +1,98 @@
+import { ECSWorld, EntityId } from '@metro/shared';
+import type { PedestrianBrainComponent } from '../ecs/components';
+import { EngineSoundComponent, RenderableComponent, ShadowCasterComponent } from '../ecs/presentationComponents';
+import { mat4, vec3 } from '../engine/math';
+import { createVehicleBodyMesh, createWheelMesh, MeshData, mergeMeshes, WheelLayout } from '../engine/mesh';
+import { AgentPhysicsBody, restRideHeight } from '../engine/physics';
+import type { GPUMesh, RenderItem } from '../engine/renderer';
+import type { AgentDresser, AgentVehicleLook } from './prefabs';
+import type { VehicleArchetypeId, VehicleArchetypeSpec } from './vehicles';
+
+/*
+ * How AI cars and pedestrians are drawn and heard: their meshes, and the
+ * dresser that gives each entity the EntityFactory spawns its render items,
+ * blob shadow and engine voice. Client-only.
+ */
+
+/**
+ * One-draw mesh for an AI car: its body plus four wheels where the player's
+ * car carries them at rest (AI cars ride at `restRideHeight`, wheels touching
+ * the ground). The wheels don't spin or steer; AI cars are seen from a distance.
+ */
+/** Where a car's wheels sit under its body, for the body mesh's arches. */
+export function wheelLayoutOf(spec: VehicleArchetypeSpec): WheelLayout {
+  return {
+    trackX: spec.wheelTrackX,
+    frontZ: spec.wheelBaseFrontZ,
+    rearZ: spec.wheelBaseRearZ,
+    radius: spec.wheelRadius,
+    centerY: spec.wheelRadius - restRideHeight(spec),
+  };
+}
+
+export function createAgentVehicleMesh(spec: VehicleArchetypeSpec): MeshData {
+  const wheel = createWheelMesh(spec.wheelRadius, spec.wheelWidth);
+  const y = spec.wheelRadius - restRideHeight(spec);
+  const wheelAt = (x: number, z: number) => ({ mesh: wheel, offset: { x, y, z }, flipY: x < 0 });
+  return mergeMeshes([
+    { mesh: createVehicleBodyMesh(spec.bodyStyle, spec.primaryColor, wheelLayoutOf(spec)), offset: { x: 0, y: 0, z: 0 } },
+    wheelAt(-spec.wheelTrackX, spec.wheelBaseFrontZ),
+    wheelAt(spec.wheelTrackX, spec.wheelBaseFrontZ),
+    wheelAt(-spec.wheelTrackX, spec.wheelBaseRearZ),
+    wheelAt(spec.wheelTrackX, spec.wheelBaseRearZ),
+  ]);
+}
+
+export interface AgentLookAssets {
+  /** AI car meshes: body with its four wheels baked in (`createAgentVehicleMesh`). */
+  vehicleMeshes: ReadonlyMap<VehicleArchetypeId, GPUMesh>;
+  shadowMesh: GPUMesh;
+  /** One pedestrian mesh per shirt colour (`#rrggbb`), see `populationShirts`. */
+  pedestrianMeshes: ReadonlyMap<string, GPUMesh>;
+  whiteTexture: WebGLTexture;
+}
+
+/** Draws the spawned AI entities with uploaded meshes. */
+export function createAgentDresser(assets: AgentLookAssets): AgentDresser {
+  return {
+    dressVehicle(ecs: ECSWorld, eid: EntityId, body: AgentPhysicsBody, look: AgentVehicleLook): void {
+      const mesh = assets.vehicleMeshes.get(look.spec.id);
+      if (!mesh) throw new Error(`No vehicle mesh uploaded for ${look.spec.id}`);
+      const item: RenderItem = {
+        mesh,
+        texture: assets.whiteTexture,
+        worldMatrix: mat4.create(),
+        tint: look.tint,
+        boundingCenter: vec3.clone(body.position),
+        boundingScale: 2.8,
+        reflectStrength: look.reflectStrength,
+      };
+      const shadowItem: RenderItem = {
+        mesh: assets.shadowMesh,
+        texture: assets.whiteTexture,
+        worldMatrix: mat4.create(),
+        tint: [0.25, 0.25, 0.3, look.shadowAlpha],
+        boundingCenter: vec3.create(body.position.x, 0.05, body.position.z),
+        boundingScale: 3.0,
+        castShadow: false,
+      };
+      ecs
+        .addComponent(eid, RenderableComponent, new RenderableComponent([item]))
+        .addComponent(eid, ShadowCasterComponent, new ShadowCasterComponent(shadowItem, look.shadow.width, look.shadow.length))
+        .addComponent(eid, EngineSoundComponent, new EngineSoundComponent(look.spec.engineSound));
+    },
+    dressPedestrian(ecs: ECSWorld, eid: EntityId, shirt: string, brain: PedestrianBrainComponent): void {
+      const mesh = assets.pedestrianMeshes.get(shirt);
+      if (!mesh) throw new Error(`No pedestrian mesh uploaded for shirt ${shirt}`);
+      const item: RenderItem = {
+        mesh,
+        texture: assets.whiteTexture,
+        worldMatrix: mat4.create(),
+        tint: [1, 1, 1, 1],
+        boundingCenter: vec3.create(brain.position.x, 0.8, brain.position.z),
+        boundingScale: 1.5,
+      };
+      ecs.addComponent(eid, RenderableComponent, new RenderableComponent([item]));
+    },
+  };
+}

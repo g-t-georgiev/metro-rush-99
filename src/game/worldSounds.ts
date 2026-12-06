@@ -1,11 +1,6 @@
 import { ECSWorld } from '@metro/shared';
-import {
-  ActiveComponent,
-  EngineSoundComponent,
-  KinematicBodyComponent,
-  PoliceBrainComponent,
-  RemoteVehicleComponent,
-} from '../ecs/components';
+import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent } from '../ecs/components';
+import { EngineSoundComponent, RemoteVehicleComponent } from '../ecs/presentationComponents';
 import { SoundCue, SoundEmitter } from '../engine/audio';
 import { clamp } from '../engine/math';
 import { findVehicleSpec } from './vehicles';

@@ -3,7 +3,7 @@ import { createWheelMesh, mergeMeshes } from '../src/engine/mesh';
 import { RaycastVehicle, restRideHeight, REVERSE_DELAY_SEC, StaticCollider } from '../src/engine/physics';
 import { splitAroundRoads } from '../src/game/cityBake';
 import { MIDTOWN_AVENUES_X, MIDTOWN_STREETS_Z, midtownRoadNodes } from './midtown';
-import { createAgentVehicleMesh } from '../src/game/prefabs';
+import { createAgentVehicleMesh } from '../src/game/agentVisuals';
 import { closeBlockedRoadNodes, findRoadPath, nearestRoadNode } from '../src/game/roadRoute';
 import { getVehicleArchetype, VEHICLE_ROSTER } from '../src/game/vehicles';
 
