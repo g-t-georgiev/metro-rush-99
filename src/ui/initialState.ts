@@ -26,6 +26,7 @@ export const INITIAL_TELEMETRY: TelemetrySnapshot = {
   rearViewMirror: true,
   retroMode: false,
   fogEnabled: true,
+  graphicsQuality: 'high',
   headlightsMode: 'auto',
   timeOfDay: 'noon',
   weather: 'clear',

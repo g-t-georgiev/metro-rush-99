@@ -1,6 +1,6 @@
 import { clamp } from '../../engine/math';
 import type { WeatherMode } from '../../engine/particles';
-import type { TimeOfDay } from '../../engine/renderer';
+import type { GraphicsQuality, TimeOfDay } from '../../engine/renderer';
 import { CAMERA_MODES, CameraMode } from '../chaseCamera';
 
 export type HeadlightsMode = 'auto' | 'on' | 'off';
@@ -18,6 +18,8 @@ export interface WorldSettings {
   wideFov: boolean;
   rearViewMirror: boolean;
   audioMuted: boolean;
+  /** Shadows and post-processing: low is the 1999 look (blob shadows), high the full set. */
+  graphicsQuality: GraphicsQuality;
 }
 
 export const DEFAULT_SETTINGS: Readonly<WorldSettings> = {
@@ -32,6 +34,7 @@ export const DEFAULT_SETTINGS: Readonly<WorldSettings> = {
   wideFov: false,
   rearViewMirror: true,
   audioMuted: false,
+  graphicsQuality: 'high',
 };
 
 /** Tyre grip per weather, applied to the player's car. */
@@ -56,6 +59,7 @@ export interface SettingsTargets {
     fogEnabled: boolean;
     headlightPower: number;
     retroResolutionScale: number;
+    setGraphicsQuality(quality: GraphicsQuality): void;
   };
   vehicle: { weatherGripMultiplier: number };
   traffic: { density: number };
@@ -151,6 +155,11 @@ export class SettingsService {
     this.targets.mirror.mirrorEnabled = this.state.rearViewMirror;
   }
 
+  public setGraphicsQuality(quality: GraphicsQuality): void {
+    this.state.graphicsQuality = quality;
+    this.targets.renderer.setGraphicsQuality(quality);
+  }
+
   public toggleMute(): void {
     // A click is a user gesture: the browser lets the audio context start now.
     this.targets.audio.unlock();
@@ -167,6 +176,7 @@ export class SettingsService {
     targets.camera.wideFov = state.wideFov;
     targets.mirror.mirrorEnabled = state.rearViewMirror;
     targets.audio.setMuted(state.audioMuted);
+    targets.renderer.setGraphicsQuality(state.graphicsQuality);
     this.applyLighting();
     this.applyRetro();
   }

@@ -11,7 +11,7 @@ import {
 import { clamp, quat, vec3, Vec3 } from '../engine/math';
 import type { WeatherMode } from '../engine/particles';
 import type { RaycastVehicle, SurfaceType, TransmissionMode } from '../engine/physics';
-import type { TimeOfDay } from '../engine/renderer';
+import type { GraphicsQuality, TimeOfDay } from '../engine/renderer';
 import type { CameraMode } from './chaseCamera';
 import type { DifficultyTier, MissionHudState, MissionManager } from './missions';
 import type { TimeTrialHud } from './timeTrial';
@@ -60,6 +60,7 @@ export interface TelemetrySnapshot {
   rearViewMirror: boolean;
   retroMode: boolean;
   fogEnabled: boolean;
+  graphicsQuality: GraphicsQuality;
   headlightsMode: 'auto' | 'on' | 'off';
   timeOfDay: TimeOfDay;
   weather: WeatherMode;
@@ -232,6 +233,7 @@ export function buildTelemetry(src: TelemetrySources): TelemetrySnapshot {
     rearViewMirror: settings.rearViewMirror,
     retroMode: settings.retroMode,
     fogEnabled: settings.fogEnabled,
+    graphicsQuality: settings.graphicsQuality,
     headlightsMode: settings.headlightsMode,
     timeOfDay: settings.timeOfDay,
     weather: settings.weather,

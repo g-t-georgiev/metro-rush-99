@@ -252,6 +252,7 @@ export class EntityFactory {
       tint: [0.25, 0.25, 0.3, parts.shadowAlpha],
       boundingCenter: vec3.create(body.position.x, 0.05, body.position.z),
       boundingScale: 3.0,
+      castShadow: false,
     };
     this.ecs
       .addComponent(eid, RenderableComponent, new RenderableComponent([item]))

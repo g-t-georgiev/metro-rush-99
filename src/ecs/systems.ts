@@ -10,6 +10,7 @@ import {
 import { GameInputController } from '../engine/input';
 import { clamp, mat4, quat, vec3, Vec3 } from '../engine/math';
 import { ParticleSystem } from '../engine/particles';
+import { restRideHeight } from '../engine/physics';
 import { GPUMesh, InstancedMeshBatch, RenderItem, WebGL2Renderer } from '../engine/renderer';
 import { Camera, TransformNode } from '../engine/scene';
 import { SnapshotBuffer } from '../engine/snapshotBuffer';
@@ -145,6 +146,8 @@ export function spawnRemoteCar(
       boundingCenter: vec3.clone(tf.position),
       boundingScale: 2.8,
       reflectStrength: 0.35,
+      // A ghost is only a guide: it throws no shadow.
+      castShadow: !car.ghost,
     },
   ];
   for (let i = 0; i < 4; i++) {
@@ -155,6 +158,7 @@ export function spawnRemoteCar(
       tint: [1, 1, 1, 1],
       boundingCenter: vec3.clone(tf.position),
       boundingScale: 2.2,
+      castShadow: !car.ghost,
     });
   }
 
@@ -483,6 +487,9 @@ export class WebGLRenderSystem extends System {
       }
     }
 
+    // Blob shadows only where the sun's shadow map is off (low quality).
+    const blobShadows = !this.renderer.shadowsMapped;
+
     // AI agents: every renderable entity that isn't switched off by a density slider.
     const renderables = world.query(RenderableComponent);
     for (let i = 0; i < renderables.length; i++) {
@@ -490,7 +497,7 @@ export class WebGLRenderSystem extends System {
       if (world.getComponent(id, ActiveComponent)?.active === false) continue;
       pushAll(items, world.requireComponent(id, RenderableComponent).items);
       const shadow = world.getComponent(id, ShadowCasterComponent);
-      if (shadow) items.push(shadow.item);
+      if (shadow && blobShadows) items.push(shadow.item);
     }
 
     const players = world.query(PlayerVisualComponent, TransformComponent);
@@ -552,14 +559,17 @@ export class WebGLRenderSystem extends System {
       hd[1] = fwd.y - 0.06;
       hd[2] = fwd.z;
 
-      // Ground projected shadow blob
-      const yaw = Math.atan2(-fwd.x, -fwd.z);
-      quat.fromEulerYXZ(flatQ, yaw, 0, 0);
-      vec3.set(shadowPos, interpPos.x, 0.048, interpPos.z);
-      vec3.set(shadowScale, car.vehicle.config.halfWidth * 2.3, 1, car.vehicle.config.halfLength * 2.15);
-      mat4.fromPositionQuatScale(car.shadowRenderItem.worldMatrix, shadowPos, flatQ, shadowScale);
-      vec3.set(car.shadowRenderItem.boundingCenter, interpPos.x, 0.05, interpPos.z);
-      items.push(car.shadowRenderItem);
+      if (blobShadows) {
+        // Ground projected shadow blob, on whatever the wheels stand on (a deck stands above the street).
+        const yaw = Math.atan2(-fwd.x, -fwd.z);
+        quat.fromEulerYXZ(flatQ, yaw, 0, 0);
+        const groundY = Math.max(0, interpPos.y - restRideHeight(car.vehicle.config));
+        vec3.set(shadowPos, interpPos.x, groundY + 0.048, interpPos.z);
+        vec3.set(shadowScale, car.vehicle.config.halfWidth * 2.3, 1, car.vehicle.config.halfLength * 2.15);
+        mat4.fromPositionQuatScale(car.shadowRenderItem.worldMatrix, shadowPos, flatQ, shadowScale);
+        vec3.set(car.shadowRenderItem.boundingCenter, interpPos.x, groundY + 0.05, interpPos.z);
+        items.push(car.shadowRenderItem);
+      }
 
       const camRig = world.getComponent(id, CameraRigComponent);
       if (camRig) {
@@ -578,7 +588,12 @@ export class WebGLRenderSystem extends System {
           );
           vec3.copy(car.cockpitRenderItem.boundingCenter, interpPos);
           items.push(car.cockpitRenderItem);
+          // Unseen from inside, but the car still throws its shadow on the road.
+          car.bodyRenderItem.shadowOnly = true;
+          vec3.copy(car.bodyRenderItem.boundingCenter, interpPos);
+          items.push(car.bodyRenderItem);
         } else {
+          car.bodyRenderItem.shadowOnly = false;
           vec3.copy(car.bodyRenderItem.boundingCenter, interpPos);
           items.push(car.bodyRenderItem);
           for (let wIdx = 0; wIdx < 4; wIdx++) {

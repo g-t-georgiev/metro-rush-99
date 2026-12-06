@@ -414,6 +414,22 @@ export const mat4 = {
     return out;
   },
 
+  /** Orthographic projection (GL clip space, z in -1..1), like glOrtho. */
+  ortho(out: Mat4, left: number, right: number, bottom: number, top: number, near: number, far: number): Mat4 {
+    const lr = 1 / (left - right);
+    const bt = 1 / (bottom - top);
+    const nf = 1 / (near - far);
+    out.fill(0);
+    out[0] = -2 * lr;
+    out[5] = -2 * bt;
+    out[10] = 2 * nf;
+    out[12] = (left + right) * lr;
+    out[13] = (top + bottom) * bt;
+    out[14] = (far + near) * nf;
+    out[15] = 1;
+    return out;
+  },
+
   lookAt(out: Mat4, eye: Readonly<Vec3>, target: Readonly<Vec3>, up: Readonly<Vec3>): Mat4 {
     let zx = eye.x - target.x;
     let zy = eye.y - target.y;

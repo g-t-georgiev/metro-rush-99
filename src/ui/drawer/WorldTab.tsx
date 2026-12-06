@@ -2,7 +2,7 @@ import { listLevels } from '../../game/content/levels';
 import { listThemes } from '../../game/content/themes';
 import { useGameEvent, useGameHost, useGameWorld } from '../../hooks';
 import { WeatherMode } from '../../engine/particles';
-import { TimeOfDay } from '../../engine/renderer';
+import { GRAPHICS_QUALITIES, TimeOfDay } from '../../engine/renderer';
 import { useTelemetry } from '../useTelemetry';
 
 const TIMES: TimeOfDay[] = ['morning', 'noon', 'evening', 'night'];
@@ -83,6 +83,7 @@ export function WorldTab() {
     rearViewMirror: s.rearViewMirror,
     retroMode: s.retroMode,
     headlightsMode: s.headlightsMode,
+    graphicsQuality: s.graphicsQuality,
   }));
 
   return (
@@ -95,6 +96,19 @@ export function WorldTab() {
           {TIMES.map((tod) => (
             <button key={tod} type="button" onClick={() => world?.setTimeOfDay(tod)} className={choiceClass(t.timeOfDay === tod)}>
               {tod}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div>
+        <div className="text-xs font-semibold text-amber-400 mb-1.5" title="Low: 1999 blob shadows, no effects. Medium and high: sun shadows and the post-processing pass.">
+          Graphics Quality
+        </div>
+        <div className="grid grid-cols-3 gap-1.5">
+          {GRAPHICS_QUALITIES.map((q) => (
+            <button key={q} type="button" onClick={() => world?.setGraphicsQuality(q)} className={choiceClass(t.graphicsQuality === q)}>
+              {q}
             </button>
           ))}
         </div>

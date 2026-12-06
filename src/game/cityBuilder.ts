@@ -141,7 +141,7 @@ export function createCityWorld(
     x: number,
     y: number,
     z: number,
-    opts: { yawRad?: number; tint?: RGBA; boundingY?: number; boundingScale?: number } = {},
+    opts: { yawRad?: number; tint?: RGBA; boundingY?: number; boundingScale?: number; castShadow?: boolean } = {},
   ): RenderItem => {
     const item: RenderItem = {
       mesh,
@@ -151,6 +151,7 @@ export function createCityWorld(
       boundingCenter: { x, y: opts.boundingY ?? y, z },
       boundingScale: opts.boundingScale ?? 1.2,
     };
+    if (opts.castShadow === false) item.castShadow = false;
     list.push(item);
     return item;
   };
@@ -158,11 +159,12 @@ export function createCityWorld(
   // 1. Ground plane, and the avenues and streets over it.
   pushItem(staticRenderItems, renderer.uploadMesh(createPlaneMesh(mapSize, mapSize, 64, 64, [0.92, 0.94, 0.96])), textures.asphaltGrid, 0, 0, 0, {
     boundingScale: 2.0,
+    castShadow: false,
   });
   const roadMesh = renderer.uploadMesh(createPlaneMesh(20, mapSize - 20, 1, 32, [1, 1, 1]));
-  for (const ax of avenuesX) pushItem(staticRenderItems, roadMesh, textures.asphaltRoad, ax, 0.02, 0, { boundingY: 0, boundingScale: 1.5 });
+  for (const ax of avenuesX) pushItem(staticRenderItems, roadMesh, textures.asphaltRoad, ax, 0.02, 0, { boundingY: 0, boundingScale: 1.5, castShadow: false });
   for (const sz of streetsZ) {
-    pushItem(staticRenderItems, roadMesh, textures.asphaltRoad, 0, 0.025, sz, { yawRad: Math.PI * 0.5, boundingY: 0, boundingScale: 1.5 });
+    pushItem(staticRenderItems, roadMesh, textures.asphaltRoad, 0, 0.025, sz, { yawRad: Math.PI * 0.5, boundingY: 0, boundingScale: 1.5, castShadow: false });
   }
   // Roads at any angle and raised roads, merged into one mesh per tile and texture (a
   // city has hundreds of stretches): ground strips with round caps at the joins, then
@@ -260,7 +262,12 @@ export function createCityWorld(
   for (const t of tiles.values()) {
     for (const [parts, texture] of [[t.walk, textures.sidewalkTile], [t.road, textures.asphaltRoad], [t.concrete, textures.concreteWall]] as const) {
       if (parts.length === 0) continue;
-      pushItem(staticRenderItems, renderer.uploadMesh(mergePlacedMeshes(parts, t.x, t.z)), texture, t.x, 0, t.z, { boundingY: 4, boundingScale: 1.05 });
+      // Sidewalks lie flat; road tiles hold raised decks, which do cast.
+      pushItem(staticRenderItems, renderer.uploadMesh(mergePlacedMeshes(parts, t.x, t.z)), texture, t.x, 0, t.z, {
+        boundingY: 4,
+        boundingScale: 1.05,
+        castShadow: parts !== t.walk,
+      });
     }
   }
 
@@ -270,6 +277,7 @@ export function createCityWorld(
     pushItem(staticRenderItems, renderer.uploadMesh(createPlaneMesh(river.width, mapSize, 4, 48, [1, 1, 1])), textures.waterRiver, river.x, 0.04, 0, {
       boundingY: 0,
       boundingScale: 1.6,
+      castShadow: false,
     });
     for (const wall of quayWalls(river)) {
       const w = wall.max.x - wall.min.x;
@@ -302,13 +310,13 @@ export function createCityWorld(
     const w = r.x1 - r.x0;
     const d = r.z1 - r.z0;
     const mesh = renderer.uploadMesh(createPlaneMesh(w, d, Math.round(w / 6), Math.round(d / 6), [1, 1, 1]));
-    pushItem(staticRenderItems, mesh, textures.sidewalkTile, (r.x0 + r.x1) * 0.5, 0.035, (r.z0 + r.z1) * 0.5, { boundingY: 0 });
+    pushItem(staticRenderItems, mesh, textures.sidewalkTile, (r.x0 + r.x1) * 0.5, 0.035, (r.z0 + r.z1) * 0.5, { boundingY: 0, castShadow: false });
   }
   for (const l of bake.lawns) {
     const w = l.x1 - l.x0;
     const d = l.z1 - l.z0;
     const mesh = renderer.uploadMesh(createPlaneMesh(w, d, w / GRASS_TILE_M, d / GRASS_TILE_M, [1, 1, 1]));
-    pushItem(staticRenderItems, mesh, textures.grassPark, (l.x0 + l.x1) * 0.5, 0.03, (l.z0 + l.z1) * 0.5, { boundingY: 0, boundingScale: 1.4 });
+    pushItem(staticRenderItems, mesh, textures.grassPark, (l.x0 + l.x1) * 0.5, 0.03, (l.z0 + l.z1) * 0.5, { boundingY: 0, boundingScale: 1.4, castShadow: false });
   }
 
   // Ground and water of any shape, under the roads: parks, then paving, then water (a lake in a park).
@@ -318,7 +326,7 @@ export function createCityWorld(
       const cz = (a.minZ + a.maxZ) * 0.5;
       const local = a.points.map(([x, z]): [number, number] => [x - cx, z - cz]);
       const mesh = renderer.uploadMesh(createFlatMesh(local, triangulate(a.points), tileM, [cx, cz]));
-      pushItem(staticRenderItems, mesh, texture, cx, y, cz, { boundingY: 0, boundingScale: 1.1 });
+      pushItem(staticRenderItems, mesh, texture, cx, y, cz, { boundingY: 0, boundingScale: 1.1, castShadow: false });
     }
   };
   flat(bake.grassPolys.areas, textures.grassPark, GRASS_TILE_M, 0.006);
@@ -486,6 +494,7 @@ export function createCityWorld(
     textures.white,
     Math.max(1, stripeCenters.length),
   );
+  crosswalkBatch.castShadow = false;
   stripeCenters.forEach((st, i) => {
     vec3.set(signalPos, st.x, 0.046, st.z);
     vec3.set(signalScale, ZEBRA_STRIPE_WIDTH_M, 0.01, CROSSWALK_WIDTH_M);

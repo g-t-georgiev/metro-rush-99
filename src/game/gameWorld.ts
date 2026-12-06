@@ -30,7 +30,7 @@ import {
 } from '../engine/mesh';
 import { ParticleSystem, WeatherMode } from '../engine/particles';
 import { RaycastVehicle, VehicleStateSnapshot } from '../engine/physics';
-import { GPUMesh, RenderItem, TimeOfDay, WebGL2Renderer } from '../engine/renderer';
+import { GPUMesh, GraphicsQuality, RenderItem, TimeOfDay, WebGL2Renderer } from '../engine/renderer';
 import { Camera, TransformNode } from '../engine/scene';
 import { createProceduralTextures, ProceduralTextureSet } from '../engine/textures';
 import { FixedTimestepLoop } from '../engine/time';
@@ -236,6 +236,7 @@ export class GameWorld {
       tint: [1, 0.85, 0.2, 1],
       boundingCenter: vec3.create(),
       boundingScale: 1.5,
+      castShadow: false,
     };
     this.ecs.addComponent(this.ecs.createEntity(), MissionBeaconComponent, new MissionBeaconComponent(beaconItem));
 
@@ -298,6 +299,7 @@ export class GameWorld {
       tint: [0.25, 0.25, 0.3, 0.55],
       boundingCenter: vec3.clone(this.vehicle.position),
       boundingScale: 3.0,
+      castShadow: false,
     };
     const arrowRenderItem: RenderItem = {
       mesh: this.arrowMesh,
@@ -306,6 +308,7 @@ export class GameWorld {
       tint: [1, 0.9, 0.2, 1],
       boundingCenter: vec3.clone(this.vehicle.position),
       boundingScale: 1.8,
+      castShadow: false,
     };
     const cockpitRenderItem: RenderItem = {
       mesh: this.cockpitMeshes.get(this.activeVehicleId)!,
@@ -315,6 +318,7 @@ export class GameWorld {
       boundingCenter: vec3.clone(this.vehicle.position),
       boundingScale: 2.2,
       reflectStrength: 0.15,
+      castShadow: false,
     };
 
     this.playerVisual = new PlayerVisualComponent(
@@ -515,6 +519,10 @@ export class GameWorld {
 
   public toggleRearViewMirror(): void {
     this.settings.toggleRearViewMirror();
+  }
+
+  public setGraphicsQuality(quality: GraphicsQuality): void {
+    this.settings.setGraphicsQuality(quality);
   }
 
   public toggleMuteAudio(): void {
