@@ -1,6 +1,6 @@
-import { boxLocalPoint, SpatialHashGrid, StaticCollider } from '../engine/physics';
-import type { SurfaceType } from '../engine/physics';
-import type { CityBake } from './cityBake';
+import { boxLocalPoint, SpatialHashGrid, StaticCollider } from '@metro/sim/engine/physics';
+import type { SurfaceType } from '@metro/sim/engine/physics';
+import type { CityBake } from '@metro/sim/game/cityBake';
 
 /** A street lamp: a post at the kerb with an arm reaching over the road (roadmap 4.2). */
 export interface StreetLamp {

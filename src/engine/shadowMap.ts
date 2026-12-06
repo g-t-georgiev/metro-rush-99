@@ -1,4 +1,4 @@
-import { createFrustum, extractFrustumPlanes, Frustum, mat4, Mat4, Vec3, vec3 } from './math';
+import { createFrustum, extractFrustumPlanes, Frustum, mat4, Mat4, Vec3, vec3 } from '@metro/sim/engine/math';
 
 /**
  * Sun shadows (roadmap 4.1): one shadow map from the sun, an orthographic box

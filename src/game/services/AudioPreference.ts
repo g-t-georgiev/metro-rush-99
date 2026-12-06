@@ -1,5 +1,5 @@
 import { MIXER_CHANNELS } from '../../engine/audio';
-import { clamp } from '../../engine/math';
+import { clamp } from '@metro/sim/engine/math';
 import { findStation, RADIO_OFF } from '../content/stations';
 import type { KeyValueStore } from './ProgressionService';
 import { DEFAULT_SETTINGS, DEFAULT_VOLUMES, MixerVolumes, WorldSettings } from './SettingsService';

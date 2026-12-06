@@ -1,5 +1,5 @@
-import type { CityBake } from '../game/cityBake';
-import { channelPolygons } from '../game/areas';
+import type { CityBake } from '@metro/sim/game/cityBake';
+import { channelPolygons } from '@metro/sim/game/areas';
 import { EditResult, freeId, LevelDoc } from './levelEdits';
 
 /*

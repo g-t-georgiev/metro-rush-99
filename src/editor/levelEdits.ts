@@ -1,6 +1,6 @@
 import { ContentCatalog, ContentFormat, createRng, Level } from '@metro/content';
 import type { z } from 'zod';
-import { levelGrid, ROAD_HALF_WIDTH_M } from '../game/cityBake';
+import { levelGrid, ROAD_HALF_WIDTH_M } from '@metro/sim/game/cityBake';
 
 /**
  * Edits on a level as it is written in its file (defaults left out), so an

@@ -2,7 +2,7 @@ import { StorageHealthMetrics } from '@metro/storage';
 import { TelemetrySnapshot } from '../game/gameWorld';
 import { DEFAULT_STATION_ID } from '../game/content/stations';
 import { DEFAULT_VOLUMES } from '../game/services/SettingsService';
-import { CITY_MISSIONS } from '../game/missions';
+import { CITY_MISSIONS } from '@metro/sim/game/missions';
 import { NetworkStatusSnapshot } from '../network/RealtimeClient';
 
 /** What the HUD shows before the first event of each kind arrives. */

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
-import { quat, vec3 } from '../src/engine/math';
-import { RaycastVehicle } from '../src/engine/physics';
-import { getVehicleArchetype } from '../src/game/vehicles';
+import { quat, vec3 } from '@metro/sim/engine/math';
+import { RaycastVehicle } from '@metro/sim/engine/physics';
+import { getVehicleArchetype } from '@metro/sim/game/vehicles';
 
 const DT = 1 / 60;
 const NO_INPUT = { throttle: 0, brake: 0, steer: 0, handbrake: false };

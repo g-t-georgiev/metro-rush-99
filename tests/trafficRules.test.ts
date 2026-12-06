@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { ECSWorld } from '@metro/shared';
-import { AgentLocomotionSystem } from '../src/ecs/agentSystems';
-import { TrafficAISystem } from '../src/ecs/aiSystems';
+import { AgentLocomotionSystem } from '@metro/sim/ecs/agentSystems';
+import { TrafficAISystem } from '@metro/sim/ecs/aiSystems';
 import {
   ActiveComponent,
   KinematicBodyComponent,
@@ -9,11 +9,11 @@ import {
   RouteFollowerComponent,
   SteeringComponent,
   TrafficBrainComponent,
-} from '../src/ecs/components';
-import { CityResource } from '../src/ecs/resources';
-import { vec3 } from '../src/engine/math';
-import { AgentPhysicsBody, RaycastVehicle, SpatialHashGrid } from '../src/engine/physics';
-import { getVehicleArchetype } from '../src/game/vehicles';
+} from '@metro/sim/ecs/components';
+import { CityResource } from '@metro/sim/ecs/resources';
+import { vec3 } from '@metro/sim/engine/math';
+import { AgentPhysicsBody, RaycastVehicle, SpatialHashGrid } from '@metro/sim/engine/physics';
+import { getVehicleArchetype } from '@metro/sim/game/vehicles';
 import type { CityRoadNode, CityWorld } from '../src/game/cityBuilder';
 import {
   followSpeedLimit,
@@ -22,7 +22,7 @@ import {
   signalSpeedLimit,
   STOP_LINE_M,
   travelAxis,
-} from '../src/game/trafficRules';
+} from '@metro/sim/game/trafficRules';
 
 const junction: CityRoadNode = { id: 7, x: 0, z: 0, neighbors: [1, 2, 3, 4] };
 const bend: CityRoadNode = { id: 0, x: 0, z: 0, neighbors: [1, 2] };

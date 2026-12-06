@@ -7,18 +7,18 @@ import {
   RivalBrainComponent,
   TrafficBrainComponent,
   TransformComponent,
-} from '../ecs/components';
+} from '@metro/sim/ecs/components';
 import { RemoteVehicleComponent } from '../ecs/presentationComponents';
-import { clamp, quat, vec3, Vec3 } from '../engine/math';
+import { clamp, quat, vec3, Vec3 } from '@metro/sim/engine/math';
 import type { WeatherMode } from '../engine/particles';
-import type { RaycastVehicle, SurfaceType, TransmissionMode } from '../engine/physics';
+import type { RaycastVehicle, SurfaceType, TransmissionMode } from '@metro/sim/engine/physics';
 import type { GraphicsQuality, TimeOfDay } from '../engine/renderer';
 import type { CameraMode } from './chaseCamera';
-import type { DifficultyTier, MissionHudState, MissionManager } from './missions';
+import type { DifficultyTier, MissionHudState, MissionManager } from '@metro/sim/game/missions';
 import type { TimeTrialHud } from './timeTrial';
-import { SPLASH_MESSAGE } from './river';
+import { SPLASH_MESSAGE } from '@metro/sim/game/river';
 import type { WorldSettings } from './services/SettingsService';
-import type { DrivetrainType, VehicleArchetypeId, VehicleArchetypeSpec } from './vehicles';
+import type { DrivetrainType, VehicleArchetypeId, VehicleArchetypeSpec } from '@metro/sim/game/vehicles';
 
 /*
  * Builds the HUD snapshot the UI receives on the TELEMETRY event. Pure reads:

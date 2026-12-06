@@ -4,11 +4,11 @@ import { applyThemeAtmosphere, environmentFor, TimeOfDay } from '../src/engine/e
 import type { WeatherMode } from '../src/engine/particles';
 import { OMNI_LIGHT, SceneLightSet } from '../src/engine/lights';
 import { NEUTRAL_GRADE } from '../src/engine/postProcess';
-import { bakeLevel } from '../src/game/cityBake';
-import { createCitySim } from '../src/game/citySim';
-import { GAME_CONTENT } from '../src/game/content/catalog';
+import { bakeLevel } from '@metro/sim/game/cityBake';
+import { createCitySim } from '@metro/sim/game/citySim';
+import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { themeAtmosphere, themeGrade } from '../src/game/content/themeLooks';
-import { getTheme } from '../src/game/content/themes';
+import { getTheme } from '@metro/sim/game/content/themes';
 import { LAMP_SPACING_M, placeStreetLamps } from '../src/game/streetLights';
 import { bakeMidtown } from './midtown';
 

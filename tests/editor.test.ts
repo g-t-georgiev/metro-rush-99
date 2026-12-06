@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { CONTENT_FILES } from '../src/game/content/contentFiles.generated';
+import { CONTENT_FILES } from '@metro/sim/game/content/contentFiles.generated';
 import { openBundledLevel, openLevelData, openLevelText } from '../src/editor/levelSource';
 import { missionRoute } from '../src/editor/planDraw';
 import { fitView, gridStep, MAX_PX_PER_M, panBy, screenToWorld, visibleBounds, worldToScreen, zoomAt } from '../src/editor/viewport';

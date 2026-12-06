@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { rebindKey, sanitizeBindings } from '../src/engine/input/bindings';
-import { DEFAULT_KEY_BINDINGS, GameAction, KeyBindingMap } from '../src/engine/input/types';
+import { DEFAULT_KEY_BINDINGS, GameAction, KeyBindingMap } from '@metro/sim/engine/input/types';
 
 /** Every key code with the actions it drives, for spotting duplicates. */
 function owners(b: KeyBindingMap): Map<string, GameAction[]> {

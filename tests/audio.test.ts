@@ -2,10 +2,10 @@ import { describe, expect, test } from 'bun:test';
 import { buildCatalog, ContentFormat, parseContent, SoundDefinition } from '@metro/content';
 import { AudioEngine, idleDrive, SoundCue, tyreLevels } from '../src/engine/audio';
 import { envelopeLength, mapBinding, SILENT_GAIN, SoundPlayer } from '../src/engine/soundPlayer';
-import { GAME_CONTENT } from '../src/game/content/catalog';
-import { CONTENT_FILES } from '../src/game/content/contentFiles.generated';
+import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
+import { CONTENT_FILES } from '@metro/sim/game/content/contentFiles.generated';
 import { themeSoundId, themeSoundResolver } from '../src/game/content/sounds';
-import { getTheme } from '../src/game/content/themes';
+import { getTheme } from '@metro/sim/game/content/themes';
 
 // --- A fake Web Audio graph that records what is built and scheduled ---
 

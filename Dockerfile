@@ -18,6 +18,7 @@ COPY apps/server/package.json apps/server/
 COPY apps/web/package.json apps/web/
 COPY packages/content/package.json packages/content/
 COPY packages/shared/package.json packages/shared/
+COPY packages/sim/package.json packages/sim/
 COPY packages/storage/package.json packages/storage/
 # An optional CA for a TLS-intercepting proxy: docker build --secret id=ca,src=proxy-ca.crt .
 RUN --mount=type=secret,id=ca \
@@ -40,6 +41,7 @@ COPY apps/server/package.json apps/server/
 COPY apps/web/package.json apps/web/
 COPY packages/content/package.json packages/content/
 COPY packages/shared/package.json packages/shared/
+COPY packages/sim/package.json packages/sim/
 COPY packages/storage/package.json packages/storage/
 RUN --mount=type=secret,id=ca \
     if [ -f /run/secrets/ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/ca; fi; \

@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
-import { CITY_MISSIONS } from '../src/game/missions';
+import { CITY_MISSIONS } from '@metro/sim/game/missions';
 import { shallowEqual } from '../src/hooks/shallowEqual';
 import { KeyValueStore, PROGRESS_STORAGE_KEY, ProgressionService } from '../src/game/services/ProgressionService';
-import { VEHICLE_ROSTER } from '../src/game/vehicles';
+import { VEHICLE_ROSTER } from '@metro/sim/game/vehicles';
 
 function memoryStore(initial?: object): KeyValueStore & { data: Map<string, string> } {
   const data = new Map<string, string>();

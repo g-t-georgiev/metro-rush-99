@@ -1,5 +1,5 @@
 import type { MixerChannel } from '../../engine/audio';
-import { clamp } from '../../engine/math';
+import { clamp } from '@metro/sim/engine/math';
 import type { WeatherMode } from '../../engine/particles';
 import type { GraphicsQuality, TimeOfDay } from '../../engine/renderer';
 import { CAMERA_MODES, CameraMode } from '../chaseCamera';

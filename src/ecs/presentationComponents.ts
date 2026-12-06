@@ -1,7 +1,7 @@
 import { Component, TransportKind } from '@metro/shared';
-import { RaycastVehicle } from '../engine/physics';
+import { RaycastVehicle } from '@metro/sim/engine/physics';
 import type { RenderItem } from '../engine/renderer';
-import { TransformNode } from '../engine/scene';
+import { TransformNode } from '@metro/sim/engine/scene';
 import { PlaybackClock, SnapshotBuffer } from '../engine/snapshotBuffer';
 import type { ChaseCameraController } from '../game/chaseCamera';
 

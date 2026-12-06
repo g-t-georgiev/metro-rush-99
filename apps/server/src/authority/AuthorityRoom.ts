@@ -9,14 +9,14 @@ import {
   SIM_DT,
   SimCarDTO,
 } from '@metro/shared';
-import { RaycastVehicle, stepDynamicProps } from '../../../../src/engine/physics';
-import { bakeLevel, CityBake } from '../../../../src/game/cityBake';
-import { CitySim, createCitySim } from '../../../../src/game/citySim';
-import { GAME_CONTENT } from '../../../../src/game/content/catalog';
-import { missionsFromLevel } from '../../../../src/game/missions';
-import { getVehicleArchetype, isKnownVehicleId } from '../../../../src/game/vehicles';
-import { frameInputs, samePose, saveCarState } from '../../../../src/sim/netCar';
-import { PlayerCar } from '../../../../src/sim/playerCar';
+import { RaycastVehicle, stepDynamicProps } from '@metro/sim/engine/physics';
+import { bakeLevel, CityBake } from '@metro/sim/game/cityBake';
+import { CitySim, createCitySim } from '@metro/sim/game/citySim';
+import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
+import { missionsFromLevel } from '@metro/sim/game/missions';
+import { getVehicleArchetype, isKnownVehicleId } from '@metro/sim/game/vehicles';
+import { frameInputs, samePose, saveCarState } from '@metro/sim/sim/netCar';
+import { PlayerCar } from '@metro/sim/sim/playerCar';
 
 /** Missing inputs are covered by repeating the last one this many steps; then the car waits for its client. */
 export const MAX_REPEAT = 6;

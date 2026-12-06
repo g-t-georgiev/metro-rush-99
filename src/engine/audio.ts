@@ -1,5 +1,5 @@
 import type { SoundBus, SoundDefinition, StationDefinition } from '@metro/content';
-import { clamp } from './math';
+import { clamp } from '@metro/sim/engine/math';
 import { MusicPlayer } from './music';
 import { placeNode, PlayOptions, SoundHandle, SoundPlayer, SoundPlayerOptions, SoundPosition, SpatialOptions } from './soundPlayer';
 

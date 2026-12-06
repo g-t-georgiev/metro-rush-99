@@ -1,6 +1,6 @@
 import { Lock, Unlock } from 'lucide-react';
 import { useGameWorld } from '../../hooks';
-import { VEHICLE_ROSTER } from '../../game/vehicles';
+import { VEHICLE_ROSTER } from '@metro/sim/game/vehicles';
 import { useTelemetry } from '../useTelemetry';
 
 export function GarageTab() {

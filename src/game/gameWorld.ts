@@ -7,12 +7,12 @@ import {
   StorageDriverType,
 } from '@metro/storage';
 import { AgentVisualSyncSystem, PoliceLightsSystem } from '../ecs/agentVisualSystems';
-import { KinematicBodyComponent, RivalBrainComponent, TransformComponent } from '../ecs/components';
+import { KinematicBodyComponent, RivalBrainComponent, TransformComponent } from '@metro/sim/ecs/components';
 import { CameraRigComponent, MissionBeaconComponent, PlayerVisualComponent } from '../ecs/presentationComponents';
 import { GhostPlaybackSystem, InputSystem, NetworkSyncSystem, RemoteCarLookup, WebGLRenderSystem } from '../ecs/systems';
 import { AudioEngine, idleDrive, MixerChannel } from '../engine/audio';
 import { GameInputController } from '../engine/input';
-import { mat4, quat, vec3 } from '../engine/math';
+import { mat4, quat, vec3 } from '@metro/sim/engine/math';
 import {
   createArrowMesh,
   createCockpitDashMesh,
@@ -23,9 +23,9 @@ import {
   createWheelMesh,
 } from '../engine/mesh';
 import { ParticleSystem, WeatherMode } from '../engine/particles';
-import { RaycastVehicle, VehicleStateSnapshot } from '../engine/physics';
+import { RaycastVehicle, VehicleStateSnapshot } from '@metro/sim/engine/physics';
 import { GPUMesh, GraphicsQuality, RenderItem, TimeOfDay, WebGL2Renderer } from '../engine/renderer';
-import { Camera, TransformNode } from '../engine/scene';
+import { Camera, TransformNode } from '@metro/sim/engine/scene';
 import { createProceduralTextures, ProceduralTextureSet } from '../engine/textures';
 import { FixedTimestepLoop } from '../engine/time';
 import type { GameEvents } from './events/gameEvents';
@@ -33,28 +33,28 @@ import { RealtimeClient } from '../network/RealtimeClient';
 import { DEFAULT_ROOM_ID, NetSessionParams, readNetSessionParams } from '../network/sessionParams';
 import { OnlineRaceSync } from './onlineRace';
 import { GhostChoice, TimeTrialSession } from './timeTrial';
-import { PredictedCar } from '../sim/predictedCar';
-import { Simulation } from '../sim/Simulation';
+import { PredictedCar } from '@metro/sim/sim/predictedCar';
+import { Simulation } from '@metro/sim/sim/Simulation';
 import { ProgressionService } from './services/ProgressionService';
 import { DEFAULT_SETTINGS, SettingsService, WorldSettings } from './services/SettingsService';
 import { buildTelemetry, computeGearAndRpm, GearReadout } from './telemetry';
 import { createAgentDresser, createAgentVehicleMesh, wheelLayoutOf } from './agentVisuals';
-import { GAME_CONTENT } from './content/catalog';
-import { populationShirts, populationVehicles } from './content/population';
+import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
+import { populationShirts, populationVehicles } from '@metro/sim/game/content/population';
 import { ChaseCameraController } from './chaseCamera';
 import { BACKEND_ENABLED } from '../config/runtime';
 import { CityMapLayout, CityWorld, createCityWorld } from './cityBuilder';
-import { getLevel, timeTrialTrack } from './content/levels';
+import { getLevel, timeTrialTrack } from '@metro/sim/game/content/levels';
 import { themeAtmosphere, themeGrade, themeTextureLooks } from './content/themeLooks';
-import { getTheme, themeMapColors } from './content/themes';
+import { getTheme, themeMapColors } from '@metro/sim/game/content/themes';
 import { themeSoundResolver } from './content/sounds';
 import { CitySelection, defaultCity } from './services/CityPreference';
-import { AgentCrashEvent, AgentPropSmashEvent, HonkEvent } from '../ecs/events';
-import { honkVolume } from './honkRules';
+import { AgentCrashEvent, AgentPropSmashEvent, HonkEvent } from '@metro/sim/ecs/events';
+import { honkVolume } from '@metro/sim/game/honkRules';
 import { collectWorldSounds, musicIntensity } from './worldSounds';
 import { findStation } from './content/stations';
 import { AudioPreference } from './services/AudioPreference';
-import { DifficultyTier, MissionManager, MissionProgressSnapshot } from './missions';
+import { DifficultyTier, MissionManager, MissionProgressSnapshot } from '@metro/sim/game/missions';
 import {
   findVehicleSpec,
   getVehicleArchetype,
@@ -62,7 +62,7 @@ import {
   hexToRgb,
   VEHICLE_ROSTER,
   VehicleArchetypeId,
-} from './vehicles';
+} from '@metro/sim/game/vehicles';
 
 const SPLASH_TINT: [number, number, number, number] = [0.78, 0.9, 1.0, 0.85];
 export type { MinimapAgentMarker, MinimapPeerPose, TelemetrySnapshot } from './telemetry';

@@ -1,5 +1,5 @@
-import { listLevels } from '../../game/content/levels';
-import { listThemes } from '../../game/content/themes';
+import { listLevels } from '@metro/sim/game/content/levels';
+import { listThemes } from '@metro/sim/game/content/themes';
 import { useGameEvent, useGameHost, useGameWorld } from '../../hooks';
 import { WeatherMode } from '../../engine/particles';
 import { GRAPHICS_QUALITIES, TimeOfDay } from '../../engine/renderer';

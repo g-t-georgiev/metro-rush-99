@@ -1,7 +1,7 @@
 import { ContentCatalog, ContentFormat, SoundDefinition, Theme } from '@metro/content';
 import type { SoundResolver } from '../../engine/audio';
-import { GAME_CONTENT } from './catalog';
-import { DEFAULT_THEME_ID, getTheme } from './themes';
+import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
+import { DEFAULT_THEME_ID, getTheme } from '@metro/sim/game/content/themes';
 
 /** The sound id a theme plays for a cue: its own mapping, else the default theme's. */
 export function themeSoundId(theme: Theme, cue: string, catalog: ContentCatalog = GAME_CONTENT): string | undefined {

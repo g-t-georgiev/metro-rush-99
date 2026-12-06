@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import { createWheelMesh, mergeMeshes } from '../src/engine/mesh';
-import { RaycastVehicle, restRideHeight, REVERSE_DELAY_SEC, StaticCollider } from '../src/engine/physics';
-import { splitAroundRoads } from '../src/game/cityBake';
+import { RaycastVehicle, restRideHeight, REVERSE_DELAY_SEC, StaticCollider } from '@metro/sim/engine/physics';
+import { splitAroundRoads } from '@metro/sim/game/cityBake';
 import { MIDTOWN_AVENUES_X, MIDTOWN_STREETS_Z, midtownRoadNodes } from './midtown';
 import { createAgentVehicleMesh } from '../src/game/agentVisuals';
-import { closeBlockedRoadNodes, findRoadPath, nearestRoadNode } from '../src/game/roadRoute';
-import { getVehicleArchetype, VEHICLE_ROSTER } from '../src/game/vehicles';
+import { closeBlockedRoadNodes, findRoadPath, nearestRoadNode } from '@metro/sim/game/roadRoute';
+import { getVehicleArchetype, VEHICLE_ROSTER } from '@metro/sim/game/vehicles';
 
 const DT = 1 / 60;
 const NONE = { throttle: 0, brake: 0, steer: 0, handbrake: false };

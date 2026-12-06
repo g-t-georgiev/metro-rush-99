@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { createArcadeCarBodyMesh, createVehicleBodyMesh } from '../src/engine/mesh';
-import { CITY_MISSIONS } from '../src/game/missions';
+import { CITY_MISSIONS } from '@metro/sim/game/missions';
 import { ContentFormat } from '@metro/content';
-import { GAME_CONTENT } from '../src/game/content/catalog';
+import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import {
   buildVehicleRoster,
   DEFAULT_VEHICLE_ID,
@@ -10,7 +10,7 @@ import {
   isKnownVehicleId,
   vehicleSpecFromPrefab,
   VEHICLE_ROSTER,
-} from '../src/game/vehicles';
+} from '@metro/sim/game/vehicles';
 
 describe('vehicle roster', () => {
   test('known ids pass and stale ids are rejected (bug 5)', () => {

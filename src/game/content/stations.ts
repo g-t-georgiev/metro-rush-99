@@ -1,5 +1,5 @@
 import { ContentCatalog, ContentFormat, StationDefinition } from '@metro/content';
-import { GAME_CONTENT } from './catalog';
+import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 
 /** The radio switched off. */
 export const RADIO_OFF = 'off';

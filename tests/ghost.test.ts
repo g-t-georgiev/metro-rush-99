@@ -9,13 +9,13 @@ import {
   runStepCount,
 } from '@metro/shared';
 import type { Level } from '@metro/content';
-import { bakeLevel } from '../src/game/cityBake';
-import { GAME_CONTENT } from '../src/game/content/catalog';
-import { getLevel, timeTrialTrack } from '../src/game/content/levels';
-import { missionsFromLevel } from '../src/game/missions';
-import { replayRun, ReplayLevel } from '../src/sim/ghostReplay';
+import { bakeLevel } from '@metro/sim/game/cityBake';
+import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
+import { getLevel, timeTrialTrack } from '@metro/sim/game/content/levels';
+import { missionsFromLevel } from '@metro/sim/game/missions';
+import { replayRun, ReplayLevel } from '@metro/sim/sim/ghostReplay';
 import { RunRecorder } from '../src/sim/runRecorder';
-import { Simulation } from '../src/sim/Simulation';
+import { Simulation } from '@metro/sim/sim/Simulation';
 import { MIDTOWN_LEVEL } from './midtown';
 
 /** Midtown plus a short sprint: one checkpoint 60 m up the road from the downtown start. */

@@ -1,4 +1,4 @@
-import { Quat, quat, Vec3, vec3 } from './math';
+import { Quat, quat, Vec3, vec3 } from '@metro/sim/engine/math';
 
 /*
  * Other players' cars are drawn a little in the past, between two states

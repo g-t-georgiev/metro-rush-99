@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { LevelDoc } from '../src/editor/levelEdits';
 import { bundledLevelFile, openLevelData } from '../src/editor/levelSource';
 import { levelWarnings } from '../src/editor/levelWarnings';
-import { vec3 } from '../src/engine/math';
+import { vec3 } from '@metro/sim/engine/math';
 import {
   AgentPhysicsBody,
   createBoxCollider,
@@ -13,12 +13,12 @@ import {
   SpatialHashGrid,
   StaticCollider,
   vehicleConfigFromSpec,
-} from '../src/engine/physics';
-import { PropGrid } from '../src/engine/propGrid';
-import { CityRoadNode } from '../src/game/cityBake';
-import { GAME_CONTENT } from '../src/game/content/catalog';
-import { closeBlockedRoadNodes, lineOfSightClear } from '../src/game/roadRoute';
-import { getVehicleArchetype } from '../src/game/vehicles';
+} from '@metro/sim/engine/physics';
+import { PropGrid } from '@metro/sim/engine/propGrid';
+import { CityRoadNode } from '@metro/sim/game/cityBake';
+import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
+import { closeBlockedRoadNodes, lineOfSightClear } from '@metro/sim/game/roadRoute';
+import { getVehicleArchetype } from '@metro/sim/game/vehicles';
 
 /*
  * Buildings at any angle (real-city support, step 1): a building turned with

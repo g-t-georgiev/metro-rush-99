@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { ECSWorld } from '@metro/shared';
-import { AgentLocomotionSystem, AgentStaticCollisionSystem } from '../src/ecs/agentSystems';
-import { crossesWater } from '../src/ecs/aiSystems';
+import { AgentLocomotionSystem, AgentStaticCollisionSystem } from '@metro/sim/ecs/agentSystems';
+import { crossesWater } from '@metro/sim/ecs/aiSystems';
 import {
   ActiveComponent,
   KinematicBodyComponent,
@@ -9,9 +9,9 @@ import {
   RivalBrainComponent,
   SteeringComponent,
   TrafficBrainComponent,
-} from '../src/ecs/components';
-import { CityResource } from '../src/ecs/resources';
-import { vec3 } from '../src/engine/math';
+} from '@metro/sim/ecs/components';
+import { CityResource } from '@metro/sim/ecs/resources';
+import { vec3 } from '@metro/sim/engine/math';
 import {
   AgentPhysicsBody,
   RaycastVehicle,
@@ -19,13 +19,13 @@ import {
   SpatialHashGrid,
   StaticBoxCollider,
   vehicleConfigFromSpec,
-} from '../src/engine/physics';
-import { PropGrid } from '../src/engine/propGrid';
+} from '@metro/sim/engine/physics';
+import { PropGrid } from '@metro/sim/engine/propGrid';
 import type { CityWorld } from '../src/game/cityBuilder';
-import { GAME_CONTENT } from '../src/game/content/catalog';
-import { getVehicleArchetype } from '../src/game/vehicles';
-import { angleDiff, cornerSpeed, vehicleHeading } from '../src/sim/aiDriver';
-import { Simulation } from '../src/sim/Simulation';
+import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
+import { getVehicleArchetype } from '@metro/sim/game/vehicles';
+import { angleDiff, cornerSpeed, vehicleHeading } from '@metro/sim/sim/aiDriver';
+import { Simulation } from '@metro/sim/sim/Simulation';
 import { MIDTOWN_LEVEL } from './midtown';
 
 /*

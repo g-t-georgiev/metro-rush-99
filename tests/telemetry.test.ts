@@ -6,8 +6,8 @@ import {
   PoliceBrainComponent,
   RivalBrainComponent,
   TrafficBrainComponent,
-} from '../src/ecs/components';
-import { vec3 } from '../src/engine/math';
+} from '@metro/sim/ecs/components';
+import { vec3 } from '@metro/sim/engine/math';
 import { collectMinimapMarkers, computeGearAndRpm, GearboxView } from '../src/game/telemetry';
 
 const TOP = 60; // m/s -> 216 km/h

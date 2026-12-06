@@ -8,12 +8,12 @@ import {
   SystemContext,
 } from '@metro/shared';
 import { GameInputController } from '../engine/input';
-import { clamp, mat4, quat, vec3, Vec3 } from '../engine/math';
+import { clamp, mat4, quat, vec3, Vec3 } from '@metro/sim/engine/math';
 import { ParticleSystem } from '../engine/particles';
-import { restRideHeight } from '../engine/physics';
+import { restRideHeight } from '@metro/sim/engine/physics';
 import type { WheelLayout } from '../engine/vehicleMesh';
 import { GPUMesh, InstancedMeshBatch, RenderItem, WebGL2Renderer } from '../engine/renderer';
-import { Camera, TransformNode } from '../engine/scene';
+import { Camera, TransformNode } from '@metro/sim/engine/scene';
 import { SnapshotBuffer } from '../engine/snapshotBuffer';
 import { MIRROR_MIN_CSS_WIDTH, MIRROR_RECT } from '../game/mirrorLayout';
 import { RealtimeClient } from '../network/RealtimeClient';
@@ -24,7 +24,7 @@ import {
   PlayerVehicleComponent,
   TransformComponent,
   VehicleInputComponent,
-} from './components';
+} from '@metro/sim/ecs/components';
 import {
   CameraRigComponent,
   MissionBeaconComponent,
@@ -33,7 +33,7 @@ import {
   RenderableComponent,
   ShadowCasterComponent,
 } from './presentationComponents';
-import { MissionResource } from './resources';
+import { MissionResource } from '@metro/sim/ecs/resources';
 import type { CityWorld } from '../game/cityBuilder';
 
 export class InputSystem extends System {

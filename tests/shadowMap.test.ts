@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { mat4, Mat4, Vec3 } from '../src/engine/math';
+import { mat4, Mat4, Vec3 } from '@metro/sim/engine/math';
 import { createShadowFrustum, fitShadowFrustum, shadowFocus } from '../src/engine/shadowMap';
 
 function project(m: Mat4, p: Readonly<Vec3>): [number, number, number] {

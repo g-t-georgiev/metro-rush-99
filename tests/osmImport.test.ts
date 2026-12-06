@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { surfaceAt } from '../src/game/cityBake';
+import { surfaceAt } from '@metro/sim/game/cityBake';
 import { openLevelData } from '../src/editor/levelSource';
 import { clipPolygon, clipPolyline, fitBox, simplify } from '../src/editor/osm/geometry';
 import { overpassQuery, parseOsm } from '../src/editor/osm/osmData';

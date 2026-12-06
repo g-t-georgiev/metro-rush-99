@@ -8,7 +8,7 @@ import {
 } from '@metro/shared';
 import type { StorageController } from '@metro/storage';
 import { RunRecorder } from '../sim/runRecorder';
-import type { Simulation } from '../sim/Simulation';
+import type { Simulation } from '@metro/sim/sim/Simulation';
 
 /** Which ghost a time trial races: your own best here, a leaderboard row's, or none. */
 export type GhostChoice = { kind: 'personal' } | { kind: 'board'; ghostId: string } | { kind: 'none' };

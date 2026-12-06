@@ -13,7 +13,7 @@ import {
   schemaFileName,
 } from '@metro/content';
 import { KIND_REGISTRY } from '../src/game/content/kindRegistry';
-import { CONTENT_FILES } from '../src/game/content/contentFiles.generated';
+import { CONTENT_FILES } from '@metro/sim/game/content/contentFiles.generated';
 import { listContentJson, renderContentIndex } from '../scripts/gen-content';
 
 const CONTENT_DIR = path.resolve(import.meta.dir, '../content');
@@ -198,7 +198,7 @@ describe('content folder', () => {
   test('the bundled content index lists every file (run bun run content:build if not)', () => {
     const files = listContentJson(CONTENT_DIR);
     expect(CONTENT_FILES.map((f) => f.source)).toEqual(files);
-    const onDisk = fs.readFileSync(path.resolve(import.meta.dir, '../src/game/content/contentFiles.generated.ts'), 'utf8');
+    const onDisk = fs.readFileSync(path.resolve(import.meta.dir, '../packages/sim/src/game/content/contentFiles.generated.ts'), 'utf8');
     expect(onDisk).toBe(renderContentIndex(files));
   });
 });

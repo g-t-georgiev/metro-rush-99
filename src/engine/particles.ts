@@ -1,4 +1,4 @@
-import { mat4, quat, vec3, Vec3 } from './math';
+import { mat4, quat, vec3, Vec3 } from '@metro/sim/engine/math';
 import { createBoxMesh } from './mesh';
 import { GPUMesh, InstancedMeshBatch, WebGL2Renderer } from './renderer';
 

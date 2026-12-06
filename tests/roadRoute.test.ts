@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import type { CityRoadGraph } from '../src/game/cityBuilder';
 import { bakeMidtown, MIDTOWN_AVENUES_X, MIDTOWN_STREETS_Z, midtownRoadNodes } from './midtown';
-import { CITY_MISSIONS } from '../src/game/missions';
-import { findRoadPath, nearestRoadNode, planRoadRoute } from '../src/game/roadRoute';
+import { CITY_MISSIONS } from '@metro/sim/game/missions';
+import { findRoadPath, nearestRoadNode, planRoadRoute } from '@metro/sim/game/roadRoute';
 
 /** A cols x rows grid of intersections 100 m apart, with optional missing links. */
 function grid(cols: number, rows: number, cut: Array<[number, number]> = []): CityRoadGraph {

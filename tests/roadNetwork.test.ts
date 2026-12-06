@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 import type { Level } from '@metro/content';
-import { ActiveComponent, KinematicBodyComponent, RouteFollowerComponent, TrafficBrainComponent } from '../src/ecs/components';
-import { bakeLevel, CityRoadNode, surfaceAt } from '../src/game/cityBake';
-import { GAME_CONTENT } from '../src/game/content/catalog';
-import { CROSSWALK_OFFSET_M, crosswalkSpan, junctionLegs } from '../src/game/crosswalks';
-import { addRoadPaths, CityRoadEdge, edgesFromNodes, junctionAxis } from '../src/game/roadNetwork';
-import { travelAxis } from '../src/game/trafficRules';
-import { Simulation } from '../src/sim/Simulation';
+import { ActiveComponent, KinematicBodyComponent, RouteFollowerComponent, TrafficBrainComponent } from '@metro/sim/ecs/components';
+import { bakeLevel, CityRoadNode, surfaceAt } from '@metro/sim/game/cityBake';
+import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
+import { CROSSWALK_OFFSET_M, crosswalkSpan, junctionLegs } from '@metro/sim/game/crosswalks';
+import { addRoadPaths, CityRoadEdge, edgesFromNodes, junctionAxis } from '@metro/sim/game/roadNetwork';
+import { travelAxis } from '@metro/sim/game/trafficRules';
+import { Simulation } from '@metro/sim/sim/Simulation';
 import { MIDTOWN_LEVEL } from './midtown';
 
 /*
@@ -151,8 +151,8 @@ describe('a level with slanted roads', () => {
 
 describe('side streets and fast lookups', () => {
   test('a side street crossing an arterial gives way (no lights); two arterials crossing get them', async () => {
-    const { markFreewayJunctions, addRoadPaths: lay } = await import('../src/game/roadNetwork');
-    const { isSignalized } = await import('../src/game/trafficRules');
+    const { markFreewayJunctions, addRoadPaths: lay } = await import('@metro/sim/game/roadNetwork');
+    const { isSignalized } = await import('@metro/sim/game/trafficRules');
     const nodes: CityRoadNode[] = [];
     const edges: CityRoadEdge[] = [];
     lay(nodes, edges, [
@@ -167,7 +167,7 @@ describe('side streets and fast lookups', () => {
   });
 
   test('the road lookup grid finds exactly the stretches that cover a point', async () => {
-    const { edgesNear, distanceToEdge } = await import('../src/game/roadNetwork');
+    const { edgesNear, distanceToEdge } = await import('@metro/sim/game/roadNetwork');
     const { nodes, edges } = square();
     addRoadPaths(nodes, edges, [{ points: [[-20, 37], [130, 81]], widthM: 16 }]);
     for (let x = -30; x <= 130; x += 3.7) {

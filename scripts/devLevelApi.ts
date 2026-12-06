@@ -65,7 +65,7 @@ export function saveLevel(root: string, id: string, doc: unknown): SaveResult {
     written.push(file);
   }
   if (created) {
-    const index = 'src/game/content/contentFiles.generated.ts';
+    const index = 'packages/sim/src/game/content/contentFiles.generated.ts';
     fs.writeFileSync(path.join(root, index), renderContentIndex(listContentJson(path.join(root, 'content'))));
     written.push(index);
   }

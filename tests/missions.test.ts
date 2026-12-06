@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { Level } from '@metro/content';
-import { CITY_MISSIONS, MissionManager, missionsFromLevel } from '../src/game/missions';
+import { CITY_MISSIONS, MissionManager, missionsFromLevel } from '@metro/sim/game/missions';
 import { MIDTOWN_LEVEL } from './midtown';
 
 const FWD = { x: 0, y: 0, z: -1 };
