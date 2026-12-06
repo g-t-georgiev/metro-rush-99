@@ -47,6 +47,13 @@ export interface PedestrianLook {
   speedMs: number;
 }
 
+/** Someone in a crowd at a landmark: where they stand and the point they face. */
+export interface CrowdSpawn extends PedestrianLook {
+  at: { x: number; z: number };
+  /** The crowd's middle, which they turn to face while standing. */
+  facing: { x: number; z: number };
+}
+
 /** Height the pedestrian mesh is modelled at, m. */
 export const PEDESTRIAN_MODEL_HEIGHT_M = 1.75;
 
@@ -65,6 +72,8 @@ export interface ResolvedPopulation {
   police: VehicleArchetypeSpec[];
   rivals: RivalSpawn[];
   walkers: WalkerSpawn[];
+  /** People standing about at landmarks. */
+  crowd: CrowdSpawn[];
   crossers: PedestrianLook[];
 }
 
@@ -105,10 +114,11 @@ export function resolvePopulation(level: Level, catalog: ContentCatalog, theme?:
 
   const walkers: WalkerSpawn[] = [];
   const crossers: PedestrianLook[] = [];
+  const crowd: CrowdSpawn[] = [];
   const peds = pop.pedestrians;
   if (peds) {
-    const look = (): PedestrianLook => {
-      const id = pickWeighted(rng, peds.pool).prefab;
+    const look = (pool = peds.pool): PedestrianLook => {
+      const id = pickWeighted(rng, pool).prefab;
       const prefab = catalog.get(ContentFormat.Pedestrian, id);
       if (!prefab) throw new Error(`Level "${level.id}" names unknown pedestrian "${id}"`);
       return pedestrianLook(rng, prefab, skin);
@@ -122,9 +132,18 @@ export function resolvePopulation(level: Level, catalog: ContentCatalog, theme?:
       }
     }
     for (let i = 0; i < peds.crossers; i++) crossers.push(look());
+    for (const c of peds.crowds ?? []) {
+      const [cx, cz] = c.at;
+      for (let i = 0; i < c.count; i++) {
+        // Spread round the middle, a little ragged, never on top of it.
+        const angle = (i / c.count) * Math.PI * 2 + (rng() - 0.5) * 0.6;
+        const r = c.radius * (0.45 + rng() * 0.55);
+        crowd.push({ ...look(c.pool), at: { x: cx + Math.cos(angle) * r, z: cz + Math.sin(angle) * r }, facing: { x: cx, z: cz } });
+      }
+    }
   }
 
-  return { traffic, police, rivals, walkers, crossers };
+  return { traffic, police, rivals, walkers, crowd, crossers };
 }
 
 function pedestrianLook(rng: () => number, prefab: PedestrianPrefab, theme: Theme): PedestrianLook {
@@ -148,7 +167,7 @@ export function pedestrianMeshKey(look: Pick<PedestrianLook, 'build' | 'shirt' |
 /** One look per distinct mesh in a population, for mesh upload. */
 export function populationPedestrianLooks(pop: ResolvedPopulation): PedestrianLook[] {
   const byKey = new Map<string, PedestrianLook>();
-  for (const p of [...pop.walkers, ...pop.crossers]) byKey.set(pedestrianMeshKey(p), p);
+  for (const p of [...pop.walkers, ...pop.crowd, ...pop.crossers]) byKey.set(pedestrianMeshKey(p), p);
   return [...byKey.values()];
 }
 

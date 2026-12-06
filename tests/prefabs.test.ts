@@ -26,7 +26,7 @@ const population = loadDefaultPopulation(GAME_CONTENT);
 const TRAFFIC_COUNT = population.traffic.length;
 const POLICE_COUNT = population.police.length;
 const RIVAL_COUNT = population.rivals.length;
-const WALKER_COUNT = population.walkers.length;
+const WALKER_COUNT = population.walkers.length + population.crowd.length;
 
 function makeFactory(ecs: ECSWorld): EntityFactory {
   const vehicleMeshes = new Map<VehicleArchetypeId, GPUMesh>();

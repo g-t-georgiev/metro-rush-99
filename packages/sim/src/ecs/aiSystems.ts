@@ -884,6 +884,13 @@ export class RivalRaceSystem extends System {
   }
 }
 
+/** A pedestrian who stands at the ends of their walk (a crowd) stops for a while there. */
+function startPause(ped: PedestrianBrainComponent): void {
+  if (ped.pauseMaxSec <= 0) return;
+  ped.pauseSeed = (ped.pauseSeed * 1103515245 + 12345) % 2147483648;
+  ped.pauseSec = ped.pauseMaxSec * (0.3 + 0.7 * (ped.pauseSeed / 2147483648));
+}
+
 export class PedestrianAISystem extends System {
   public readonly name = 'PedestrianAISystem';
   /** Pooled: a step reuses these objects, so it allocates nothing once warm. */
@@ -963,6 +970,17 @@ export class PedestrianAISystem extends System {
         ped.position.y = Math.sin(progress * Math.PI) * 1.45;
       } else {
         ped.position.y = 0;
+        if (ped.pauseSec > 0) {
+          // Standing about: turn to face what the crowd is looking at.
+          ped.pauseSec = Math.max(0, ped.pauseSec - ctx.dt);
+          if (ped.facing) {
+            const want = Math.atan2(-(ped.facing.x - ped.position.x), -(ped.facing.z - ped.position.z));
+            let diff = want - ped.headingRad;
+            diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+            ped.headingRad += diff * Math.min(1, 3 * ctx.dt);
+          }
+          continue;
+        }
         const segLen = Math.hypot(ped.homeB.x - ped.homeA.x, ped.homeB.z - ped.homeA.z) || 1;
         // A crosser at the curb waits for the traffic they cross to have a long enough red.
         const atCurb = (ped.walkT <= 0 && ped.walkDir > 0) || (ped.walkT >= 1 && ped.walkDir < 0);
@@ -972,9 +990,11 @@ export class PedestrianAISystem extends System {
         if (ped.walkT >= 1) {
           ped.walkT = 1;
           ped.walkDir = -1;
+          startPause(ped);
         } else if (ped.walkT <= 0) {
           ped.walkT = 0;
           ped.walkDir = 1;
+          startPause(ped);
         }
         const targetX = lerp(ped.homeA.x, ped.homeB.x, ped.walkT);
         const targetZ = lerp(ped.homeA.z, ped.homeB.z, ped.walkT);

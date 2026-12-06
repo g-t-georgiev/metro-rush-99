@@ -224,6 +224,19 @@ export const Level = z.strictObject({
           pool: z.array(Weighted).min(1),
           /** Sidewalk segments walkers pace back and forth on: `[ax, az, bx, bz]`. */
           paths: z.array(z.tuple([Finite, Finite, Finite, Finite])).default([]),
+          /** People gathered at a landmark: they stand about, shuffle a step or two and face its middle. */
+          crowds: z
+            .array(
+              z.strictObject({
+                /** The middle of the crowd, `[x, z]`. */
+                at: z.tuple([Finite, Finite]),
+                radius: Positive.default(6),
+                count: z.number().int().min(1).max(24),
+                /** Who gathers here; the walkers' pool when left out. */
+                pool: z.array(Weighted).min(1).optional(),
+              }),
+            )
+            .default([]),
         })
         .optional(),
     })

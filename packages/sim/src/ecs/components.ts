@@ -251,6 +251,14 @@ export class PedestrianBrainComponent extends Component {
    * they wait at each curb until the crossed traffic has a long enough red.
    */
   public crossing: { node: CityRoadNode; span: CrosswalkSpan } | null = null;
+  /** Seconds left standing still before the next few steps (crowds). */
+  public pauseSec = 0;
+  /** Longest stand at each end of the walk; 0 = never stops (walkers, crossers). */
+  public pauseMaxSec = 0;
+  /** Seeds the length of each stand, so the crowd doesn't move in step. */
+  public pauseSeed = 1;
+  /** The point a standing pedestrian turns to face (a crowd's middle). */
+  public facing: { x: number; z: number } | null = null;
 
   constructor(homeA: Vec3, homeB: Vec3, walkSpeed: number) {
     super();

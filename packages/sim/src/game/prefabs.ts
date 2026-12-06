@@ -41,6 +41,10 @@ function hornPitch(spec: VehicleArchetypeSpec): number {
 /** Collision radius for a police car: a touch wider than traffic, so roadblocks seal the street. */
 const POLICE_RADIUS = 1.75;
 const RIVAL_RADIUS = 1.7;
+/** A crowd member's shuffle: this far, this slowly, then a stand of up to this long. */
+const CROWD_STEP_M = 1.2;
+const CROWD_SHUFFLE_SPEED = 0.6;
+const CROWD_PAUSE_MAX_SEC = 7;
 
 /* ------------------------------------------------------------------ */
 /* Assembly                                                            */
@@ -82,6 +86,7 @@ export class EntityFactory {
     this.spawnPolice(roadGraph);
     this.spawnRivals();
     this.spawnPedestrians();
+    this.spawnCrowds();
     this.spawnCrosswalkPedestrians(roadGraph);
   }
 
@@ -161,6 +166,28 @@ export class EntityFactory {
     return this.population.walkers.map((walker) => {
       const [ax, az, bx, bz] = walker.path;
       return this.addPedestrian(walker, new PedestrianBrainComponent({ x: ax, y: 0, z: az }, { x: bx, y: 0, z: bz }, walker.speedMs));
+    });
+  }
+
+  /** Crowds at landmarks: each person shuffles a step to the side and back, standing a while at each end. */
+  public spawnCrowds(): EntityId[] {
+    return this.population.crowd.map((p, i) => {
+      const dx = p.at.x - p.facing.x;
+      const dz = p.at.z - p.facing.z;
+      const len = Math.hypot(dx, dz) || 1;
+      const step = CROWD_STEP_M * (i % 2 === 0 ? 1 : -1);
+      const brain = new PedestrianBrainComponent(
+        { x: p.at.x, y: 0, z: p.at.z },
+        { x: p.at.x - (dz / len) * step, y: 0, z: p.at.z + (dx / len) * step },
+        CROWD_SHUFFLE_SPEED,
+      );
+      brain.pauseMaxSec = CROWD_PAUSE_MAX_SEC;
+      brain.pauseSeed = i * 7919 + 17;
+      brain.pauseSec = 1 + (i % 5);
+      brain.facing = p.facing;
+      brain.headingRad = Math.atan2(dx, dz);
+      brain.prevHeadingRad = brain.headingRad;
+      return this.addPedestrian(p, brain);
     });
   }
 

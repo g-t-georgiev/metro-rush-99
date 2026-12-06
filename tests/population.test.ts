@@ -1,4 +1,10 @@
 import { describe, expect, test } from 'bun:test';
+import { ECSWorld } from '@metro/shared';
+import { PedestrianAISystem } from '@metro/sim/ecs/aiSystems';
+import { PedestrianBrainComponent, PlayerVehicleComponent } from '@metro/sim/ecs/components';
+import { RaycastVehicle } from '@metro/sim/engine/physics';
+import { EntityFactory } from '@metro/sim/game/prefabs';
+import { getLevel } from '@metro/sim/game/content/levels';
 import {
   buildCatalog,
   ContentFormat,
@@ -115,5 +121,44 @@ describe('pedestrian variety', () => {
     expect(new Set(all.map((p) => p.skin)).size).toBeGreaterThan(2);
     expect(populationPedestrianLooks(pop).length).toBeGreaterThan(10);
     for (const look of populationPedestrianLooks(pop)) expect(pedestrianMeshKey(look)).toMatch(/^(slim|average|broad)\|#/);
+  });
+});
+
+describe('crowds at landmarks', () => {
+  test('Midtown gathers people round its plazas and Park Square, facing the middle', () => {
+    const pop = loadDefaultPopulation(GAME_CONTENT);
+    const crowds = getLevel('midtown').population.pedestrians!.crowds;
+    expect(crowds.length).toBeGreaterThanOrEqual(4);
+    expect(pop.crowd).toHaveLength(crowds.reduce((n, c) => n + c.count, 0));
+    for (const p of pop.crowd) {
+      const c = crowds.find((k) => k.at[0] === p.facing.x && k.at[1] === p.facing.z)!;
+      expect(Math.hypot(p.at.x - c.at[0], p.at.z - c.at[1])).toBeLessThanOrEqual(c.radius + 0.01);
+    }
+  });
+
+  test('a crowd member stands a while, facing the middle, then shuffles a step', () => {
+    const ecs = new ECSWorld();
+    const pop = loadDefaultPopulation(GAME_CONTENT);
+    new EntityFactory(ecs, null, { ...pop, walkers: [], crossers: [], crowd: pop.crowd.slice(0, 1) }).spawnAll({ nodes: [] } as never);
+    const [id] = ecs.query(PedestrianBrainComponent);
+    const ped = ecs.requireComponent(id, PedestrianBrainComponent);
+    const start = { ...ped.position };
+    expect(ped.pauseSec).toBeGreaterThan(0);
+    const sys = new PedestrianAISystem();
+    const player = ecs.createEntity();
+    ecs.addComponent(player, PlayerVehicleComponent, new PlayerVehicleComponent(new RaycastVehicle(1000, 0.6, 1000, 0)));
+    let moved = false;
+    let stood = 0;
+    for (let i = 0; i < 60 * 20; i++) {
+      sys.update(ecs, { dt: 1 / 60, alpha: 1, elapsedTime: i / 60 });
+      if (Math.hypot(ped.position.x - start.x, ped.position.z - start.z) > 0.5) moved = true;
+      if (ped.pauseSec > 0) stood++;
+    }
+    expect(moved).toBe(true);
+    expect(stood / (60 * 20)).toBeGreaterThan(0.4);
+    // Standing, they face the crowd's middle.
+    const f = ped.facing!;
+    const want = Math.atan2(-(f.x - ped.position.x), -(f.z - ped.position.z));
+    if (ped.pauseSec > 0.5) expect(Math.abs(Math.atan2(Math.sin(want - ped.headingRad), Math.cos(want - ped.headingRad)))).toBeLessThan(0.3);
   });
 });
