@@ -91,9 +91,12 @@ export class HeadlessBot {
     this.sim.rivals.enabled = false;
     const rng = createRng(options.seed);
     this.wanderer = new RoadWanderer(this.sim.city.roadGraph, rng);
-    // Spread bots over the city's missions so they do not all start on one spot.
-    const missions = this.sim.missions.list();
-    this.sim.startMission(missions[options.seed % missions.length].id);
+    // Spread bots over the city's mission starts so they do not all start on one spot.
+    // Not a circuit's: its barriers would close streets that nobody else in the room sees closed.
+    const all = this.sim.missions.list();
+    const missions = all.filter((m) => m.kind !== 'circuit');
+    const pick = missions.length > 0 ? missions : all;
+    this.sim.startMission(pick[options.seed % pick.length].id);
   }
 
   public start(): void {

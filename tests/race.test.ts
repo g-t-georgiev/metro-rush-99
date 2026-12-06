@@ -181,9 +181,9 @@ describe('RaceRoom', () => {
   });
 
   test('the bundled levels provide races, but cruise and rampage missions only host cops and robbers', () => {
-    const blitz = contentRaceTrack('midtown', 'blitz-harbor-dash');
+    const blitz = contentRaceTrack('midtown-classic', 'blitz-harbor-dash');
     expect(blitz?.checkpoints.length).toBeGreaterThan(0);
-    expect(contentRaceTrack('midtown', 'circuit-downtown-gp')?.laps).toBe(2);
+    expect(contentRaceTrack('midtown-classic', 'circuit-downtown-gp')?.laps).toBe(2);
     expect(contentRaceTrack('nowhere', 'blitz-harbor-dash')).toBeNull();
     const real = new RaceRoom('lab', contentRaceTrack);
     expect(real.select('midtown', 'cruise-free-roam')).toBe(false);

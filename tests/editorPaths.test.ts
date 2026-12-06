@@ -29,7 +29,7 @@ import type { Level } from '@metro/content';
  */
 
 function midtown(): LevelDoc {
-  return structuredClone(bundledLevelFile('midtown')!.data) as LevelDoc;
+  return structuredClone(bundledLevelFile('midtown-classic')!.data) as LevelDoc;
 }
 
 function ok(r: { ok: true; doc: LevelDoc } | { ok: false; error: string }): LevelDoc {

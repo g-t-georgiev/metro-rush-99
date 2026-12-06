@@ -129,7 +129,7 @@ describe('wrecks (bug 14)', () => {
 
 describe('missions from the level file', () => {
   test('marker ids resolve to the spawn pose and checkpoint circles', () => {
-    const blitz = CITY_MISSIONS.find((m) => m.id === 'blitz-harbor-dash')!;
+    const blitz = missionsFromLevel(MIDTOWN_LEVEL).find((m) => m.id === 'blitz-harbor-dash')!;
     expect(blitz.spawn).toEqual({ x: -30, y: 0.85, z: 60, yawRad: -Math.PI * 0.5 });
     expect(blitz.checkpoints).toEqual([
       { x: 148, z: 60, radius: 13, label: 'Drawbridge Approach' },

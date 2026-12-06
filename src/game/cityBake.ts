@@ -207,6 +207,11 @@ export interface CityBake {
   waterBridges: WaterBridge[];
   /** Every road on the ground, grid and paths alike: what a bridge or a road through a park is. */
   groundEdges: CityRoadEdge[];
+  /**
+   * The sidewalk either side of each street drawn as a path (not freeways): the
+   * same stretches, `SIDEWALK_M` wider. Grid roads have their blocks' paving instead.
+   */
+  sidewalkEdges: CityRoadEdge[];
   pieces: StaticPiece[];
   river: RiverLayout | null;
   bridges: BridgeDeck[];
@@ -547,6 +552,7 @@ export function bakeLevel(level: Level, catalog: ContentCatalog): CityBake {
   const deckEdges = edges.filter((e) => isDeckEdge(nodes, e));
   const pathEdges = edges.filter((e) => e.path && !isDeckEdge(nodes, e));
   const groundEdges = edges.filter((e) => !isDeckEdge(nodes, e));
+  const sidewalkEdges = pathEdges.filter((e) => !e.freeway).map((e) => ({ ...e, halfWidth: e.halfWidth + SIDEWALK_M }));
   const decks = bakeRoadDecks(nodes, edges);
   baseColliders.push(...decks.colliders);
   const water = new AreaIndex(waterPolys);
@@ -608,6 +614,7 @@ export function bakeLevel(level: Level, catalog: ContentCatalog): CityBake {
     water,
     waterBridges,
     groundEdges,
+    sidewalkEdges,
     pieces,
     river: finalRiver,
     bridges,
@@ -675,11 +682,19 @@ export function surfaceAt(bake: CityBake, x: number, z: number, drawbridgeOpenRa
   for (const e of edgesNear(bake.roadGraph.nodes, bake.pathEdges, x, z)) if (distanceToEdge(bake.roadGraph.nodes, e, x, z) <= e.halfWidth) return 'asphalt';
   // Water of any shape, except where a road crosses it on a bridge.
   if (bake.water.areas.length > 0 && bake.water.covers(x, z)) return onGroundRoad(bake, x, z) ? 'asphalt' : 'water';
+  if (onSidewalk(bake, x, z) && !onGroundRoad(bake, x, z)) return 'sidewalk';
   for (const l of bake.lawns) if (inRect(l, x, z)) return 'grass';
   if (bake.grassPolys.areas.length > 0 && bake.grassPolys.covers(x, z) && !onGroundRoad(bake, x, z)) return 'grass';
   for (const r of bake.pavedRects) if (inRect(r, x, z)) return 'sidewalk';
   if (bake.pavedPolys.areas.length > 0 && bake.pavedPolys.covers(x, z) && !onGroundRoad(bake, x, z)) return 'sidewalk';
   return 'asphalt';
+}
+
+/** Whether (x, z) is on the sidewalk beside a path street (a grid road crossing it wins). */
+function onSidewalk(bake: CityBake, x: number, z: number): boolean {
+  const nodes = bake.roadGraph.nodes;
+  for (const e of edgesNear(nodes, bake.sidewalkEdges, x, z)) if (distanceToEdge(nodes, e, x, z) <= e.halfWidth) return true;
+  return false;
 }
 
 /** Whether (x, z) is on a road at street level (a grid road or a path). */
@@ -688,6 +703,9 @@ function onGroundRoad(bake: CityBake, x: number, z: number): boolean {
   for (const e of edgesNear(nodes, bake.groundEdges, x, z)) if (distanceToEdge(nodes, e, x, z) <= e.halfWidth) return true;
   return false;
 }
+
+/** How wide the sidewalk is either side of a street drawn as a path, metres. */
+export const SIDEWALK_M = 4;
 
 /** A bridge runs this far onto the bank at each end, so a car is on it before the water starts. */
 const BRIDGE_LANDING_M = 4;

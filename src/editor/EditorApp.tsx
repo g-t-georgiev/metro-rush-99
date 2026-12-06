@@ -74,7 +74,7 @@ import { probeDevSave, saveToRepo } from './devSave';
 import { Preview3D, PreviewSelection } from './Preview3D';
 import { OsmImportDialog } from './OsmImportDialog';
 
-const LEVELS = listLevels();
+const LEVELS = listLevels(undefined, true);
 const PREFABS = GAME_CONTENT.all(ContentFormat.Structure)
   .map((s) => ({ id: s.id, name: s.name ?? s.id, kind: s.kind }))
   .sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name));

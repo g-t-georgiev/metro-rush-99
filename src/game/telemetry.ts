@@ -74,6 +74,8 @@ export interface TelemetrySnapshot {
   drawCalls: number;
   ecsEntityCount: number;
   drawbridgeOpenRatio: number;
+  /** The level has a drawbridge (the header only reports one that exists). */
+  hasDrawbridge: boolean;
   /** Shown big on screen while the car is sinking in the river; null otherwise. */
   splashMessage: string | null;
   playerX: number;
@@ -187,6 +189,7 @@ export interface TelemetrySources {
   city: {
     props: { length: number };
     drawbridgeOpenRatio: number;
+    drawbridge?: unknown;
     trainPose: { x: number; z: number };
   };
   progression: { missionWins: number; unlockAll: boolean };
@@ -243,6 +246,7 @@ export function buildTelemetry(src: TelemetrySources): TelemetrySnapshot {
     drawCalls: src.drawCalls,
     ecsEntityCount: src.ecs.getEntityCount(),
     drawbridgeOpenRatio: src.city.drawbridgeOpenRatio,
+    hasDrawbridge: src.city.drawbridge !== undefined,
     splashMessage: src.sinking ? SPLASH_MESSAGE : null,
     playerX: vehicle.position.x,
     playerZ: vehicle.position.z,

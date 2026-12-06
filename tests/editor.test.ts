@@ -52,7 +52,7 @@ describe('editor viewport', () => {
 
 describe('editor level loading', () => {
   test('a bundled level opens clean and bakes as the game does', () => {
-    const opened = openBundledLevel('midtown');
+    const opened = openBundledLevel('midtown-classic');
     expect(opened.errors).toEqual([]);
     expect(opened.level?.id).toBe(MIDTOWN_LEVEL.id);
     expect(opened.bake?.pieces.length).toBe(bakeMidtown().pieces.length);

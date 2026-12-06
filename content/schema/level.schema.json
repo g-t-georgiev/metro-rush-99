@@ -39,6 +39,9 @@
       "minLength": 1,
       "maxLength": 200
     },
+    "hidden": {
+      "type": "boolean"
+    },
     "bounds": {
       "type": "object",
       "properties": {

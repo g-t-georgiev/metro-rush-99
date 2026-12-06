@@ -320,15 +320,52 @@ function buildingHeight(t: Tags, area: number): number {
 
 /** Whether the box stands on a ground road as we draw it (wider than OSM's centre lines suggest). */
 function overRoad(bx: { x: number; z: number; w: number; d: number; angle: number }, roads: ReadonlyArray<{ a: readonly number[]; b: readonly number[]; half: number; raised: boolean }>): boolean {
+  // In the box's own frame (its width along x): the whole footprint must stay off the road, as the editor checks it.
   const c = Math.cos(bx.angle);
   const s = Math.sin(bx.angle);
-  const probes: P2[] = [[bx.x, bx.z]];
-  for (const [i, k] of [[-1, -1], [1, -1], [1, 1], [-1, 1], [0, -1], [0, 1], [-1, 0], [1, 0]]) {
-    const lx = (i * bx.w) / 2 * 0.9;
-    const lz = (k * bx.d) / 2 * 0.9;
-    probes.push([bx.x + lx * c - lz * s, bx.z + lx * s + lz * c]);
+  const toLocal = (p: readonly number[]): P2 => {
+    const dx = p[0] - bx.x;
+    const dz = p[1] - bx.z;
+    return [dx * c + dz * s, -dx * s + dz * c];
+  };
+  const hw = bx.w / 2;
+  const hd = bx.d / 2;
+  return roads.some((r) => !r.raised && segmentToRect(toLocal(r.a), toLocal(r.b), hw, hd) < r.half);
+}
+
+/** Distance from segment a-b to the rectangle |x| ≤ hw, |z| ≤ hd (0 when they touch). */
+function segmentToRect(a: P2, b: P2, hw: number, hd: number): number {
+  // Clip the segment to the rectangle (Liang–Barsky): any part inside means they overlap.
+  let lo = 0;
+  let hi = 1;
+  const dx = b[0] - a[0];
+  const dz = b[1] - a[1];
+  for (const [p, q] of [
+    [-dx, a[0] + hw],
+    [dx, hw - a[0]],
+    [-dz, a[1] + hd],
+    [dz, hd - a[1]],
+  ]) {
+    if (p === 0) {
+      if (q < 0) {
+        hi = -1;
+        break;
+      }
+      continue;
+    }
+    const r = q / p;
+    if (p < 0) lo = Math.max(lo, r);
+    else hi = Math.min(hi, r);
   }
-  return roads.some((r) => !r.raised && probes.some(([x, z]) => distanceToSegment(x, z, r.a, r.b) < r.half));
+  if (lo <= hi) return 0;
+  const toRect = ([x, z]: P2) => Math.hypot(Math.max(Math.abs(x) - hw, 0), Math.max(Math.abs(z) - hd, 0));
+  const corners: P2[] = [
+    [-hw, -hd],
+    [hw, -hd],
+    [hw, hd],
+    [-hw, hd],
+  ];
+  return Math.min(toRect(a), toRect(b), ...corners.map(([x, z]) => distanceToSegment(x, z, a, b)));
 }
 
 /** The point on a street-level road nearest the middle, facing along it. */
