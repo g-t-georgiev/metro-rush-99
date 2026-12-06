@@ -232,7 +232,11 @@ describe('a rebuilt layout starts fresh records', () => {
 });
 
 describe('time trial session', () => {
-  async function session(backend: boolean, track?: (levelId: string) => string) {
+  async function session(
+    backend: boolean,
+    track?: (levelId: string) => string,
+    extra: Partial<import('../src/game/timeTrial').TimeTrialHooks> = {},
+  ) {
     const { MemoryAdapter, StorageController } = await import('@metro/storage');
     const { TimeTrialSession } = await import('../src/game/timeTrial');
     const storage = new StorageController().registerAdapter(new MemoryAdapter());
@@ -253,6 +257,7 @@ describe('time trial session', () => {
         posted.push(JSON.parse(String(init?.body)));
         return new Response(JSON.stringify({ ok: true, timeMs: 4000, rank: 3, personalBest: true, entry: {} }));
       }),
+      ...extra,
     });
     const drive = async () => {
       for (let step = 0; step < 60 * 30 && trial.state?.result == null; step++) {
@@ -260,7 +265,7 @@ describe('time trial session', () => {
         sim.step(1 / 60);
         trial.afterStep();
       }
-      for (let i = 0; i < 20 && !['saved', 'local', 'refused'].includes(trial.state?.result?.phase ?? ''); i++) {
+      for (let i = 0; i < 20 && !['saved', 'local', 'refused', 'queued'].includes(trial.state?.result?.phase ?? ''); i++) {
         await new Promise((r) => setTimeout(r, 5));
       }
     };
@@ -313,6 +318,53 @@ describe('time trial session', () => {
     expect(posted.length).toBe(1);
     expect(posted[0]).toMatchObject({ name: 'Tester', run: { missionId: 'test-sprint', levelId: 'midtown' } });
     expect(trial.state?.result).toEqual({ phase: 'saved', timeMs: 4000, rank: 3, personalBest: true });
+  });
+
+  test('offline, a won run is kept and sent once the server answers again', async () => {
+    const data = new Map<string, string>();
+    const outboxStore = { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) };
+    let reachable = false;
+    const sent: unknown[] = [];
+    const { trial, drive } = await session(true, undefined, {
+      outboxStore,
+      fetch: async (_url: string, init?: RequestInit) => {
+        if (!reachable) throw new TypeError('Failed to fetch');
+        sent.push(JSON.parse(String(init?.body)));
+        return new Response(JSON.stringify({ ok: true, timeMs: 4100, rank: 2, personalBest: true, entry: {} }));
+      },
+    });
+    trial.start('test-sprint');
+    await drive();
+    expect(trial.state?.result).toMatchObject({ phase: 'queued', personalBest: true });
+    expect(trial.outbox?.pending).toBe(1);
+    expect(data.size).toBe(1); // kept across a reload
+
+    reachable = true;
+    const reports = await trial.outbox!.flush();
+    expect(sent).toEqual([expect.objectContaining({ name: 'Tester', run: expect.objectContaining({ missionId: 'test-sprint' }) })]);
+    expect(reports).toMatchObject([{ levelId: 'midtown', missionId: 'test-sprint', verdict: { ok: true, rank: 2 } }]);
+    expect(trial.outbox?.pending).toBe(0);
+  });
+
+  test('the browser knows it is offline: the run is queued without trying', async () => {
+    let calls = 0;
+    const { trial, drive } = await session(true, undefined, {
+      online: () => false,
+      outboxStore: null,
+      fetch: async () => {
+        calls++;
+        return new Response('{}');
+      },
+    });
+    trial.start('test-sprint');
+    await drive();
+    expect(trial.state?.result?.phase).toBe('queued');
+    expect(calls).toBe(0);
+  });
+
+  test('a static build has no outbox: runs stay local', async () => {
+    const { trial } = await session(false);
+    expect(trial.outbox).toBeNull();
   });
 
   test('a reset during the run voids it', async () => {

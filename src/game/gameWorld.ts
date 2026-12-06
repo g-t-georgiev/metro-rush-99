@@ -367,7 +367,9 @@ export class GameWorld {
           ghost ? { name: ghost.name, vehicleId: ghost.vehicleId, samples: ghostSamples(ghost.track) } : null,
         ),
       snapCamera: () => this.snapCamera(),
+      online: () => navigator.onLine,
     });
+    this.unsubscribeOutbox = this.timeTrial.outbox?.onReports((reports) => this.events.emit('RUNS_SYNCED', { reports })) ?? null;
     this.ecs
       .addFixedSystem(
         new InputSystem(this.input, {
@@ -601,6 +603,11 @@ export class GameWorld {
    * the URL's `room`, else this city's open room.
    */
   public roomOnStart: string | null = null;
+  private unsubscribeOutbox: (() => void) | null = null;
+  private readonly flushOutbox = (): void => {
+    const outbox = this.timeTrial.outbox;
+    if (outbox && outbox.pending > 0 && navigator.onLine) void outbox.flush();
+  };
 
   public start(): void {
     this.stopped = false;
@@ -625,6 +632,9 @@ export class GameWorld {
       }
       // The world may have been torn down while storage was connecting.
       if (this.stopped) return;
+      // Time trials won offline: send them now, and again whenever the network comes back.
+      window.addEventListener('online', this.flushOutbox);
+      this.flushOutbox();
       const { roomId, callsign: urlCallsign, color } = this.netParams;
       const room = this.roomOnStart ?? roomId ?? openRoomId(this.citySelection.levelId);
       this.realtime.connect(room, urlCallsign ?? callsign, color ?? [0.92, 0.22, 0.14]);
@@ -715,6 +725,9 @@ export class GameWorld {
 
   public stop(): void {
     this.stopped = true;
+    window.removeEventListener('online', this.flushOutbox);
+    this.unsubscribeOutbox?.();
+    this.unsubscribeOutbox = null;
     this.unsubscribeRace?.();
     this.unsubscribeRace = null;
     this.loop.stop();

@@ -326,7 +326,14 @@ skill:
   `ghosts` (a pose every 6 steps on the mission clock);
   `GET /api/leaderboard/:levelId/:missionId` and `GET /api/ghosts/:id` read
   them. Your own best is also kept in the browser (`replays`, `pb.<level>.<mission>`),
-  which is all a static build has. The ghost is a `RemoteVehicleComponent`
+  which is all a static build has. A run won while the server cannot be
+  reached (`navigator.onLine` false, a network error or a 502-504) is kept by
+  `src/game/services/RunOutbox.ts` in local storage (at most 20) and the
+  result says so (`queued`); it is sent at start-up, on the browser's
+  `online` event and after any run that got through, in order, stopping at
+  the first that still cannot be reached. Any verdict, refusals included,
+  takes a run out of the queue, and `RUNS_SYNCED` (`SyncNotice`) shows what
+  the server made of them (roadmap 6.3). The ghost is a `RemoteVehicleComponent`
   with `ghost: true`, moved by `GhostPlaybackSystem`. Records are kept per
   layout: a level's `revision` past 1 files them under `<level>.r<revision>`
   (`timeTrialTrack`), so bump it when a rebuild makes old times meaningless.

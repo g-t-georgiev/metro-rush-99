@@ -168,7 +168,7 @@ function ObjectiveLine({ objective }: { objective: MissionObjectiveHud }) {
   );
 }
 
-/** Where a finished time trial stands: being checked, on the board, kept here only, refused or given up. */
+/** Where a finished time trial stands: being checked, on the board, kept here only, waiting for the server, refused or given up. */
 function TrialResultLine({ result }: { result: TimeTrialResult }) {
   switch (result.phase) {
     case 'checking':
@@ -184,6 +184,13 @@ function TrialResultLine({ result }: { result: TimeTrialResult }) {
         <span className="text-emerald-400">
           {formatRaceTime(result.timeMs)}
           {result.personalBest ? ': new personal best' : ''} (no leaderboard offline)
+        </span>
+      );
+    case 'queued':
+      return (
+        <span className="text-amber-300">
+          {formatRaceTime(result.timeMs)}
+          {result.personalBest ? ': new personal best' : ''}. Offline: posted to the leaderboard when you're back online
         </span>
       );
     case 'refused':
