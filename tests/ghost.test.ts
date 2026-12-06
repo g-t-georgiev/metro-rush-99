@@ -191,8 +191,8 @@ describe('a rebuilt layout starts fresh records', () => {
     expect(timeTrialTrack({ id: 'uptown' })).toBe('uptown');
     expect(timeTrialTrack({ id: 'uptown', revision: 1 })).toBe('uptown');
     expect(timeTrialTrack({ id: 'midtown', revision: 2 })).toBe('midtown.r2');
-    // Midtown was rebuilt from real map data: its old best times do not carry over.
-    expect(timeTrialTrack(getLevel('midtown'))).toBe('midtown.r2');
+    // Midtown was rebuilt from real map data (r2), then got the Park Square stunt ramps (r3).
+    expect(timeTrialTrack(getLevel('midtown'))).toBe('midtown.r3');
   });
 
   test('the server files a run under the layout, and lists that layout\'s board', async () => {
