@@ -244,6 +244,9 @@ function drawRadar(
     } else if (marker.kind === 'rival') {
       ctx.fillStyle = '#22d3ee';
       dot(ctx, m.x, m.y, 3);
+    } else if (marker.kind === 'tail') {
+      ctx.fillStyle = '#f472b6';
+      dot(ctx, m.x, m.y, 3.6);
     }
   }
 

@@ -25,15 +25,73 @@ export interface MissionDefinition {
   /** A class race: only cars of this class may enter, against rivals of the class. */
   carClass?: CarClass;
   targetSmashCount?: number;
+  /** Delivery: cargo condition lost per point of car damage. */
+  fragility?: number;
+  /** Escape: cops on your tail at the start, and seconds unchased that count as away. */
+  copCount?: number;
+  escapeSec?: number;
+  /** Stunt: points to reach. */
+  targetScore?: number;
+  /** Tail: the car to follow, from its own start along the checkpoints. */
+  tail?: { prefab: string; start: { x: number; z: number; yawRad: number }; speedMs: number; maxDistanceM: number; minDistanceM: number };
   spawn: { x: number; y: number; z: number; yawRad: number };
   checkpoints: MissionCheckpoint[];
 }
 
-/** Why a mission failed: the clock ran out, or the car was wrecked in a race that allows no repairs. */
-export type MissionFailReason = 'time' | 'wrecked';
+/**
+ * Why a mission failed: the clock ran out, the car was wrecked in a race that
+ * allows no repairs, the cargo was ruined, the police made the arrest, or
+ * the tailed car got away or spotted you.
+ */
+export type MissionFailReason = 'time' | 'wrecked' | 'cargo' | 'busted' | 'lost' | 'spotted';
 
-/** Mission kinds where a wreck ends the run at once; circuit and cruise tow and repair instead. */
-const WRECK_FAILS: ReadonlySet<MissionKind> = new Set<MissionKind>(['blitz', 'checkpoint']);
+/** Mission kinds where a wreck ends the run at once; circuit, stunt and cruise tow and repair instead. */
+const WRECK_FAILS: ReadonlySet<MissionKind> = new Set<MissionKind>(['blitz', 'checkpoint', 'delivery', 'escape', 'tail']);
+/** What a wreck counts as, where it isn't plain 'wrecked'. */
+const WRECK_REASON: Partial<Record<MissionKind, MissionFailReason>> = { delivery: 'cargo', escape: 'busted', tail: 'lost' };
+
+/** Escape: seconds a cop in range of a slow player takes to make the arrest. */
+export const ESCAPE_BUST_SEC = 3;
+/** Escape: the chase counts from this long after the start, so the cops have time to get going. */
+const ESCAPE_GRACE_SEC = 3;
+/** Tail: seconds too far away before the car is lost, and too close before you are spotted. */
+export const TAIL_LOST_SEC = 6;
+export const TAIL_SPOTTED_SEC = 3;
+const DEFAULT_FRAGILITY = 1.5;
+export const DEFAULT_ESCAPE_SEC = 10;
+/** Cops sent after the player in an escape mission whose file gives no count. */
+export const DEFAULT_ESCAPE_COPS = 3;
+
+/**
+ * What the rest of the world did this step, for the mission kinds that judge
+ * more than where the player is: damage (delivery), the police (escape),
+ * stunts (stunt) and the tailed car (tail). The sim fills it each step.
+ */
+export interface MissionWorldState {
+  /** Health the player's car lost this step. */
+  damageTaken: number;
+  /** Stunt points earned this step. */
+  stuntPoints: number;
+  /** Cops chasing the player now. */
+  copsChasing: number;
+  /** A chasing cop is within arrest range while the player is slow. */
+  copClose: boolean;
+  /** Where the tailed car is, which stop it is driving to, and whether it has arrived. */
+  tailTarget: { x: number; z: number; stopIndex: number; arrived: boolean } | null;
+}
+
+export function emptyWorldState(): MissionWorldState {
+  return { damageTaken: 0, stuntPoints: 0, copsChasing: 0, copClose: false, tailTarget: null };
+}
+
+/** A mission kind's own progress line on the HUD: a label, a value and an optional meter (0..1). */
+export interface MissionObjectiveHud {
+  label: string;
+  value: string;
+  meter: number | null;
+  /** The meter is a danger (arrest, losing the target), not progress. */
+  danger: boolean;
+}
 
 export interface MissionHudState {
   missionId: string;
@@ -56,6 +114,8 @@ export interface MissionHudState {
   bearingRad: number;
   smashGoal: number;
   smashProgress: number;
+  /** The new mission kinds' progress (cargo, heat, score, distance); null for the others. */
+  objective: MissionObjectiveHud | null;
 }
 
 /** Plain-data copy of a MissionManager's progress (used to survive a world rebuild). */
@@ -71,6 +131,12 @@ export interface MissionProgressSnapshot {
   racePosition: number;
   totalRacers: number;
   difficulty: DifficultyTier;
+  cargo?: number;
+  stuntScore?: number;
+  escapeClearSec?: number;
+  bustSec?: number;
+  tailFarSec?: number;
+  tailCloseSec?: number;
 }
 
 /** The mission clock starts the first step the player drives: on the throttle, or already rolling. */
@@ -104,6 +170,7 @@ export function missionsFromLevel(level: Level): MissionDefinition[] {
   return level.missions.map((m) => {
     const start = marker(m.id, m.start);
     const limit = m.timeLimitSec;
+    const tailStart = m.tail ? marker(m.id, m.tail.start) : null;
     return {
       id: m.id,
       title: m.title,
@@ -115,6 +182,20 @@ export function missionsFromLevel(level: Level): MissionDefinition[] {
       hasRivals: m.rivals,
       carClass: m.carClass,
       targetSmashCount: m.targetSmashCount,
+      fragility: m.fragility,
+      copCount: m.copCount,
+      escapeSec: m.escapeSec,
+      targetScore: m.targetScore,
+      tail:
+        m.tail && tailStart
+          ? {
+              prefab: m.tail.prefab,
+              start: { x: tailStart.at[0], z: tailStart.at[2], yawRad: tailStart.yawRad },
+              speedMs: m.tail.speedMs,
+              maxDistanceM: m.tail.maxDistanceM,
+              minDistanceM: m.tail.minDistanceM,
+            }
+          : undefined,
       spawn: { x: start.at[0], y: start.at[1] + SPAWN_HEIGHT_M, z: start.at[2], yawRad: start.yawRad },
       checkpoints: m.checkpoints.map((id) => {
         const cp = marker(m.id, id);
@@ -126,6 +207,8 @@ export function missionsFromLevel(level: Level): MissionDefinition[] {
 
 /** Missions of the level the game loads (`content/levels/<id>/level.json`). */
 export const CITY_MISSIONS: readonly MissionDefinition[] = missionsFromLevel(DEFAULT_LEVEL);
+
+const NO_WORLD: MissionWorldState = emptyWorldState();
 
 export class MissionManager {
   constructor(private readonly missions: readonly MissionDefinition[] = CITY_MISSIONS) {
@@ -147,6 +230,17 @@ export class MissionManager {
   private lastSmashCount = 0;
   private racePosition = 1;
   private totalRacers = 1;
+  /** Delivery: cargo condition, 100 = mint. */
+  private cargo = 100;
+  private stuntScore = 0;
+  /** Escape: seconds in a row with no cop chasing; seconds a cop has been close. */
+  private escapeClearSec = 0;
+  private bustSec = 0;
+  /** Tail: seconds too far from / too close to the target. */
+  private tailFarSec = 0;
+  private tailCloseSec = 0;
+  /** Tail: where the target was last step (for the HUD and the distance checks). */
+  private tailPos: { x: number; z: number } | null = null;
   public difficulty: DifficultyTier = 'amateur';
 
   public onMissionCompleted: ((mission: MissionDefinition, elapsedSec: number, smashed: number, wonRace: boolean) => void) | null = null;
@@ -200,6 +294,13 @@ export class MissionManager {
     this.failReason = null;
     this.racePosition = 1;
     this.totalRacers = mission.hasRivals ? 4 : 1;
+    this.cargo = 100;
+    this.stuntScore = 0;
+    this.escapeClearSec = 0;
+    this.bustSec = 0;
+    this.tailFarSec = 0;
+    this.tailCloseSec = 0;
+    this.tailPos = mission.tail ? { x: mission.tail.start.x, z: mission.tail.start.z } : null;
     return mission;
   }
 
@@ -216,6 +317,12 @@ export class MissionManager {
       racePosition: this.racePosition,
       totalRacers: this.totalRacers,
       difficulty: this.difficulty,
+      cargo: this.cargo,
+      stuntScore: this.stuntScore,
+      escapeClearSec: this.escapeClearSec,
+      bustSec: this.bustSec,
+      tailFarSec: this.tailFarSec,
+      tailCloseSec: this.tailCloseSec,
     };
   }
 
@@ -234,6 +341,12 @@ export class MissionManager {
     this.racePosition = s.racePosition;
     this.totalRacers = s.totalRacers;
     this.difficulty = s.difficulty;
+    this.cargo = s.cargo ?? 100;
+    this.stuntScore = s.stuntScore ?? 0;
+    this.escapeClearSec = s.escapeClearSec ?? 0;
+    this.bustSec = s.bustSec ?? 0;
+    this.tailFarSec = s.tailFarSec ?? 0;
+    this.tailCloseSec = s.tailCloseSec ?? 0;
   }
 
   public setRaceStandings(position: number, total: number): void {
@@ -260,6 +373,7 @@ export class MissionManager {
     dt: number,
     playerStarted = true,
     playerWrecked = false,
+    world: MissionWorldState = NO_WORLD,
   ): void {
     const mission = this.getCurrentMission();
     this.lastSmashCount = currentPropsSmashed;
@@ -274,7 +388,7 @@ export class MissionManager {
 
     // Spec: in Blitz and Checkpoint a disabled car loses the race on the spot.
     if (playerWrecked && WRECK_FAILS.has(mission.kind)) {
-      this.fail('wrecked');
+      this.fail(WRECK_REASON[mission.kind] ?? 'wrecked');
       return;
     }
 
@@ -284,6 +398,47 @@ export class MissionManager {
     if (effectiveLimit > 0 && this.elapsedSec >= effectiveLimit) {
       this.fail('time');
       return;
+    }
+
+    if (mission.kind === 'stunt') {
+      this.stuntScore += world.stuntPoints;
+      if (this.stuntScore >= (mission.targetScore ?? 1)) this.complete(mission, currentPropsSmashed);
+      return;
+    }
+
+    if (mission.kind === 'escape') {
+      if (world.copClose) this.bustSec += dt;
+      else this.bustSec = Math.max(0, this.bustSec - dt);
+      if (this.bustSec >= ESCAPE_BUST_SEC) {
+        this.fail('busted');
+        return;
+      }
+      this.escapeClearSec = world.copsChasing > 0 || this.elapsedSec < ESCAPE_GRACE_SEC ? 0 : this.escapeClearSec + dt;
+      if (this.escapeClearSec >= (mission.escapeSec ?? DEFAULT_ESCAPE_SEC)) this.complete(mission, currentPropsSmashed);
+      return;
+    }
+
+    if (mission.kind === 'tail') {
+      const t = world.tailTarget;
+      const tail = mission.tail;
+      if (!t || !tail) return;
+      this.tailPos = { x: t.x, z: t.z };
+      this.checkpointIndex = Math.min(t.stopIndex, mission.checkpoints.length);
+      const dist = Math.hypot(playerPos.x - t.x, playerPos.z - t.z);
+      this.tailFarSec = dist > tail.maxDistanceM ? this.tailFarSec + dt : Math.max(0, this.tailFarSec - dt * 2);
+      this.tailCloseSec = dist < tail.minDistanceM ? this.tailCloseSec + dt : Math.max(0, this.tailCloseSec - dt);
+      if (this.tailFarSec >= TAIL_LOST_SEC) this.fail('lost');
+      else if (this.tailCloseSec >= TAIL_SPOTTED_SEC) this.fail('spotted');
+      else if (t.arrived && dist <= tail.maxDistanceM) this.complete(mission, currentPropsSmashed);
+      return;
+    }
+
+    if (mission.kind === 'delivery') {
+      this.cargo = Math.max(0, this.cargo - world.damageTaken * (mission.fragility ?? DEFAULT_FRAGILITY));
+      if (this.cargo <= 0) {
+        this.fail('cargo');
+        return;
+      }
     }
 
     if (mission.kind === 'rampage') {
@@ -323,6 +478,11 @@ export class MissionManager {
     void playerForward;
   }
 
+  private complete(mission: MissionDefinition, currentPropsSmashed: number): void {
+    this.status = 'completed';
+    this.onMissionCompleted?.(mission, this.elapsedSec, currentPropsSmashed - this.baselineSmashed, true);
+  }
+
   private fail(reason: MissionFailReason): void {
     this.status = 'failed';
     this.failReason = reason;
@@ -330,7 +490,13 @@ export class MissionManager {
 
   public getHudState(playerPos: Readonly<Vec3>, playerForward: Readonly<Vec3>): MissionHudState {
     const mission = this.getCurrentMission();
-    const cp = mission.checkpoints[this.checkpointIndex] ?? null;
+    // Escape and stunt have no place to drive to; a tail follows the car, not its stops.
+    const noTarget = mission.kind === 'escape' || mission.kind === 'stunt';
+    const stop = noTarget ? null : (mission.checkpoints[this.checkpointIndex] ?? null);
+    const cp =
+      mission.kind === 'tail' && this.tailPos && stop
+        ? { ...this.tailPos, radius: 6, label: `Tail them to ${stop.label}` }
+        : stop;
     const targetPosition = cp ? { x: cp.x, y: 0, z: cp.z } : null;
 
     let distanceMeters = 0;
@@ -369,6 +535,34 @@ export class MissionManager {
       bearingRad,
       smashGoal: mission.targetSmashCount ?? 0,
       smashProgress: Math.max(0, this.lastSmashCount - this.baselineSmashed),
+      objective: this.objective(mission, distanceMeters),
     };
+  }
+
+  /** The progress line of the kinds that have one. */
+  private objective(mission: MissionDefinition, distanceMeters: number): MissionObjectiveHud | null {
+    switch (mission.kind) {
+      case 'delivery':
+        return { label: 'Cargo', value: `${Math.ceil(this.cargo)}%`, meter: this.cargo / 100, danger: this.cargo < 35 };
+      case 'stunt': {
+        const goal = mission.targetScore ?? 1;
+        return { label: 'Stunt score', value: `${Math.floor(this.stuntScore)} / ${goal}`, meter: Math.min(1, this.stuntScore / goal), danger: false };
+      }
+      case 'escape': {
+        const need = mission.escapeSec ?? DEFAULT_ESCAPE_SEC;
+        if (this.bustSec > 0) return { label: 'Busted in', value: `${(ESCAPE_BUST_SEC - this.bustSec).toFixed(1)}s`, meter: this.bustSec / ESCAPE_BUST_SEC, danger: true };
+        if (this.escapeClearSec > 0) return { label: 'Lying low', value: `${this.escapeClearSec.toFixed(1)} / ${need}s`, meter: this.escapeClearSec / need, danger: false };
+        return { label: 'Wanted', value: 'Lose the police', meter: null, danger: true };
+      }
+      case 'tail': {
+        const tail = mission.tail;
+        if (!tail) return null;
+        if (this.tailCloseSec > 0) return { label: 'Too close', value: `${distanceMeters} m`, meter: this.tailCloseSec / TAIL_SPOTTED_SEC, danger: true };
+        if (this.tailFarSec > 0) return { label: 'Losing them', value: `${distanceMeters} m`, meter: this.tailFarSec / TAIL_LOST_SEC, danger: true };
+        return { label: 'Distance', value: `${distanceMeters} m (${Math.round(tail.minDistanceM)}-${Math.round(tail.maxDistanceM)})`, meter: null, danger: false };
+      }
+      default:
+        return null;
+    }
   }
 }

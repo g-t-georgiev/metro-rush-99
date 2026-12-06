@@ -20,7 +20,7 @@ export interface LevelWarning {
 /** Kinds that must keep off the roads. Ramps, props, landmarks (the stunt deck) and markers may stand on them. */
 const OFF_ROAD_KINDS = new Set(['building']);
 /** Missions that drive to checkpoints. */
-const NEEDS_CHECKPOINTS = new Set(['checkpoint', 'circuit', 'blitz']);
+const NEEDS_CHECKPOINTS = new Set(['checkpoint', 'circuit', 'blitz', 'delivery', 'tail']);
 /** Overlaps smaller than this (metres) are ignored: footprints may touch the curb. */
 const OVERLAP_SLACK_M = 0.5;
 

@@ -32,6 +32,12 @@ export interface RivalSpawn {
   carClass: CarClass | null;
 }
 
+/** The car to follow in a `tail` mission. */
+export interface TailTargetSpawn {
+  missionId: string;
+  spec: VehicleArchetypeSpec;
+}
+
 export interface PedestrianLook {
   /** `#rrggbb`; one mesh is built per distinct shirt. */
   shirt: string;
@@ -52,6 +58,8 @@ export interface ResolvedPopulation {
   traffic: TrafficSpawn[];
   police: VehicleArchetypeSpec[];
   rivals: RivalSpawn[];
+  /** One car per `tail` mission. */
+  tailTargets: TailTargetSpawn[];
   walkers: WalkerSpawn[];
   crossers: PedestrianLook[];
 }
@@ -91,6 +99,9 @@ export function resolvePopulation(level: Level, catalog: ContentCatalog, theme?:
 
   const rivals: RivalSpawn[] = (pop.rivals ?? []).map((r) => ({ name: r.name, spec: vehicle(r.prefab), speedMs: r.speedMs, carClass: r.class ?? null }));
 
+  const tailTargets: TailTargetSpawn[] = [];
+  for (const m of level.missions) if (m.tail) tailTargets.push({ missionId: m.id, spec: vehicle(m.tail.prefab) });
+
   const walkers: WalkerSpawn[] = [];
   const crossers: PedestrianLook[] = [];
   const peds = pop.pedestrians;
@@ -112,7 +123,7 @@ export function resolvePopulation(level: Level, catalog: ContentCatalog, theme?:
     for (let i = 0; i < peds.crossers; i++) crossers.push(look());
   }
 
-  return { traffic, police, rivals, walkers, crossers };
+  return { traffic, police, rivals, tailTargets, walkers, crossers };
 }
 
 function pedestrianLook(rng: () => number, prefab: PedestrianPrefab, theme: Theme): PedestrianLook {
@@ -131,7 +142,7 @@ export function populationShirts(pop: ResolvedPopulation): string[] {
 /** Every distinct vehicle in a population, for mesh upload. */
 export function populationVehicles(pop: ResolvedPopulation): VehicleArchetypeSpec[] {
   const byId = new Map<string, VehicleArchetypeSpec>();
-  for (const s of [...pop.traffic.map((t) => t.spec), ...pop.police, ...pop.rivals.map((r) => r.spec)]) byId.set(s.id, s);
+  for (const s of [...pop.traffic.map((t) => t.spec), ...pop.police, ...pop.rivals.map((r) => r.spec), ...pop.tailTargets.map((t) => t.spec)]) byId.set(s.id, s);
   return [...byId.values()];
 }
 

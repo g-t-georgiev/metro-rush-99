@@ -15,7 +15,9 @@ function memoryStore(initial?: object): KeyValueStore & { data: Map<string, stri
 }
 
 const lockedCar = VEHICLE_ROSTER.find((v) => v.unlockWinsRequired > 0)!;
-const RACES = CITY_MISSIONS.filter((m) => m.kind === 'blitz' || m.kind === 'checkpoint' || m.kind === 'circuit');
+/** Every mission that counts as a win: the races and the new kinds with a clear finish. */
+const WIN_KINDS = new Set(['blitz', 'checkpoint', 'circuit', 'delivery', 'escape', 'stunt', 'tail']);
+const RACES = CITY_MISSIONS.filter((m) => WIN_KINDS.has(m.kind));
 
 describe('ProgressionService', () => {
   test('starts with defaults when nothing is saved', () => {

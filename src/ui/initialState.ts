@@ -75,6 +75,7 @@ export const INITIAL_TELEMETRY: TelemetrySnapshot = {
     bearingRad: 0,
     smashGoal: 0,
     smashProgress: 0,
+    objective: null,
   },
   timeTrial: null,
 };

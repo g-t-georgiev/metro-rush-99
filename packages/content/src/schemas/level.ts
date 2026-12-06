@@ -147,6 +147,27 @@ const Mission = z.strictObject({
   /** A class race: only cars of this class may enter, and the rivals of this class race. */
   carClass: z.enum(CAR_CLASSES).optional(),
   targetSmashCount: Positive.int().optional(),
+  /** Delivery: cargo condition (of 100) lost per point of damage the car takes. */
+  fragility: Positive.optional(),
+  /** Escape: police cars on your tail at the start. */
+  copCount: Positive.int().max(8).optional(),
+  /** Escape: seconds with no cop chasing that count as getting away. */
+  escapeSec: Positive.optional(),
+  /** Stunt: points to reach. */
+  targetScore: Positive.int().optional(),
+  /** Tail: the car to follow; it drives the mission's checkpoints in order from its own start marker. */
+  tail: z
+    .strictObject({
+      prefab: Id,
+      /** Marker it sets off from, ahead of the player. */
+      start: Id,
+      speedMs: Positive.default(15).describe('cruising speed, m/s'),
+      /** Further than this for too long and it is lost. */
+      maxDistanceM: Positive.default(90),
+      /** Closer than this for too long and the driver spots you. */
+      minDistanceM: Positive.default(14),
+    })
+    .optional(),
 });
 
 export const Level = z.strictObject({
@@ -273,6 +294,16 @@ export function checkLevelReferences(level: Level): LevelReferenceIssue[] {
     }
     if (mission.kind === 'rampage' && !mission.targetSmashCount) {
       issues.push({ path: ['missions', i, 'targetSmashCount'], message: 'rampage missions need "targetSmashCount"' });
+    }
+    if (mission.kind === 'stunt' && !mission.targetScore) {
+      issues.push({ path: ['missions', i, 'targetScore'], message: 'stunt missions need "targetScore"' });
+    }
+    if ((mission.kind === 'delivery' || mission.kind === 'tail') && mission.checkpoints.length === 0) {
+      issues.push({ path: ['missions', i, 'checkpoints'], message: `${mission.kind} missions need checkpoints` });
+    }
+    if (mission.kind === 'tail') {
+      if (!mission.tail) issues.push({ path: ['missions', i, 'tail'], message: 'tail missions need "tail"' });
+      else if (!markers.has(mission.tail.start)) issues.push({ path: ['missions', i, 'tail', 'start'], message: `no marker "${mission.tail.start}"` });
     }
   });
   return issues;
