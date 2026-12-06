@@ -179,7 +179,7 @@ export class MusicPlayer {
     this.lastUpdate = now;
     this.intensity += (this.intensityTarget - this.intensity) * (1 - Math.exp(-dt / INTENSITY_SMOOTH_S));
     const cutoff = CALM_CUTOFF_HZ * Math.pow(CHASE_CUTOFF_HZ / CALM_CUTOFF_HZ, this.intensity);
-    this.filter.frequency.setTargetAtTime(cutoff, now, 0.1);
+    this.filter.frequency.setTargetAtTime(Math.min(cutoff, this.ctx.sampleRate * 0.45), now, 0.1);
 
     const p = this.playing;
     if (!p) return;

@@ -5,7 +5,7 @@
   "id": "engine.sport",
   "bus": "engines",
   "loop": true,
-  "gain": 0.14,
+  "gain": 0.2,
   "voices": [
     {
       "source": {

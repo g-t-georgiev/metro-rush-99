@@ -5,7 +5,7 @@
   "id": "engine.smooth",
   "bus": "engines",
   "loop": true,
-  "gain": 0.14,
+  "gain": 0.16,
   "voices": [
     {
       "source": {
