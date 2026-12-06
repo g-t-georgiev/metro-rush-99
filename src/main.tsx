@@ -3,6 +3,8 @@ import App from './App.tsx';
 import { isPlaytestUrl } from './game/content/playtest';
 import { PlaytestSession } from './game/playtestSession';
 import { GameHostProvider } from './hooks';
+// Listen for the browser's install offer from the start: it can fire before React renders.
+import './pwa/installPrompt';
 import { PlaytestBadge } from './ui/PlaytestBadge';
 import './index.css';
 
