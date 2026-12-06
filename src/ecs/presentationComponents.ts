@@ -1,4 +1,5 @@
 import { Component, TransportKind } from '@metro/shared';
+import type { Vec3 } from '@metro/sim/engine/math';
 import { RaycastVehicle } from '@metro/sim/engine/physics';
 import type { RenderItem } from '../engine/renderer';
 import { TransformNode } from '@metro/sim/engine/scene';
@@ -98,6 +99,16 @@ export class RenderableComponent extends Component {
   public static override readonly typeName = 'RenderableComponent';
   constructor(public readonly items: RenderItem[]) {
     super();
+  }
+}
+
+/** A pedestrian's height, drawn as a scale on the shared body mesh. */
+export class PedestrianBodyComponent extends Component {
+  public static override readonly typeName = 'PedestrianBodyComponent';
+  public readonly scale: Vec3;
+  constructor(heightScale: number) {
+    super();
+    this.scale = { x: heightScale, y: heightScale, z: heightScale };
   }
 }
 

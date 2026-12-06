@@ -1,0 +1,20 @@
+{
+  "$schema": "../../schema/pedestrian.schema.json",
+  "format": "metro-rush/pedestrian",
+  "version": 1,
+  "id": "elder",
+  "name": "Elder",
+  "body": {
+    "heightM": [1.55, 1.72],
+    "build": ["average", "broad"]
+  },
+  "outfit": {
+    "shirt": ["#8a7f6a", "#6d7f8a", "#9b6a6a", "#c2b59b"],
+    "pants": ["#5b5b5b", "#4a3f35"]
+  },
+  "behavior": "walker",
+  "speedMs": [
+    0.8,
+    1.2
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "$schema": "../../schema/pedestrian.schema.json",
+  "format": "metro-rush/pedestrian",
+  "version": 1,
+  "id": "office_worker",
+  "name": "Office worker",
+  "body": {
+    "heightM": [1.65, 1.9],
+    "build": ["slim", "average"]
+  },
+  "outfit": {
+    "shirt": ["#f4f4f0", "#cfe0f2", "#e9dcc6"],
+    "pants": ["#1d2433", "#2b2b2b", "#3c3f46"]
+  },
+  "behavior": "walker",
+  "speedMs": [
+    1.5,
+    2.1
+  ]
+}

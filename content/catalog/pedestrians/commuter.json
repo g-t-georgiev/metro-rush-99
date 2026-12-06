@@ -6,9 +6,7 @@
   "name": "Commuter",
   "body": {
     "heightM": 1.75,
-    "build": [
-      "average"
-    ]
+    "build": ["average"]
   },
   "outfit": {
     "shirt": "palette:shirts"

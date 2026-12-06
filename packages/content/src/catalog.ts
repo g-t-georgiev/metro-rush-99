@@ -183,6 +183,13 @@ export function checkCatalogReferences(catalog: ContentCatalog): string[] {
         errors.push(`${source}: ${formatPath(['population', 'pedestrians', 'pool', i, 'prefab'])}: no pedestrian "${e.prefab}"`);
       }
     });
+    pop.pedestrians?.crowds.forEach((c, ci) =>
+      c.pool?.forEach((e, i) => {
+        if (!catalog.get(ContentFormat.Pedestrian, e.prefab)) {
+          errors.push(`${source}: ${formatPath(['population', 'pedestrians', 'crowds', ci, 'pool', i, 'prefab'])}: no pedestrian "${e.prefab}"`);
+        }
+      }),
+    );
   }
   for (const theme of catalog.all(ContentFormat.Theme)) {
     const source = catalog.sourceOf(ContentFormat.Theme, theme.id);

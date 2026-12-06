@@ -172,6 +172,13 @@ skill:
   checkpoints; stay between `minDistanceM` and `maxDistanceM`). `MissionSystem`
   fills a `MissionWorldState` (damage, stunt points, cops, the tailed car)
   that `MissionManager.step` judges them by.
+  Pedestrian prefabs (`content/catalog/pedestrians/`) give a build, height
+  range, shirt, trousers and skin; `population.ts` picks each person's look,
+  and the client builds one mesh per `pedestrianMeshKey` (height is a scale,
+  `PedestrianBodyComponent`). `population.pedestrians.crowds` gathers people
+  round a point: they stand facing it (`pauseSec`, `facing` on the brain) and
+  shuffle a step now and then. `AgentVisualSyncSystem` adds the walk bob and
+  the standing sway.
   Midtown is real downtown Los Angeles imported from OpenStreetMap (streets,
   freeway ramps, parks and building footprints; keep its `attribution`),
   with the missions, circuit barriers, props and walker paths laid on by

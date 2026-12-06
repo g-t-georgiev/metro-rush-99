@@ -5065,7 +5065,11 @@
       "count": 36,
       "crossers": 10,
       "pool": [
-        {"prefab": "commuter", "weight": 1}
+        {"prefab": "commuter", "weight": 3},
+        {"prefab": "office_worker", "weight": 2},
+        {"prefab": "shopper", "weight": 2},
+        {"prefab": "jogger", "weight": 1},
+        {"prefab": "elder", "weight": 1}
       ],
       "paths": [
         [-63.2, -372.1, -104.2, -318.6],
@@ -5121,6 +5125,30 @@
         [-116.2, -125.3, -141.1, -93.7],
         [23.1, 38.5, 54.2, 63],
         [12.6, 51.9, 43.7, 76.4]
+      ],
+      "crowds": [
+        {"at": [59.3, 5.9], "radius": 6, "count": 8},
+        {"at": [-25.1, -80.8], "radius": 5, "count": 6},
+        {
+          "at": [60.8, -73],
+          "radius": 5,
+          "count": 6,
+          "pool": [
+            {"prefab": "shopper", "weight": 2},
+            {"prefab": "commuter", "weight": 1}
+          ]
+        },
+        {"at": [16.2, 193.1], "radius": 6, "count": 7},
+        {
+          "at": [148.9, -191.8],
+          "radius": 7,
+          "count": 8,
+          "pool": [
+            {"prefab": "jogger", "weight": 1},
+            {"prefab": "elder", "weight": 2},
+            {"prefab": "shopper", "weight": 1}
+          ]
+        }
       ]
     }
   },

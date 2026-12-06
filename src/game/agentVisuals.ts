@@ -1,6 +1,7 @@
 import { ECSWorld, EntityId } from '@metro/shared';
 import type { PedestrianBrainComponent } from '@metro/sim/ecs/components';
-import { EngineSoundComponent, RenderableComponent, ShadowCasterComponent } from '../ecs/presentationComponents';
+import { EngineSoundComponent, PedestrianBodyComponent, RenderableComponent, ShadowCasterComponent } from '../ecs/presentationComponents';
+import { pedestrianMeshKey, PedestrianLook } from '@metro/sim/game/content/population';
 import { mat4, vec3 } from '@metro/sim/engine/math';
 import { createVehicleBodyMesh, createWheelMesh, MeshData, mergeMeshes, WheelLayout } from '../engine/mesh';
 import { AgentPhysicsBody, restRideHeight } from '@metro/sim/engine/physics';
@@ -47,7 +48,7 @@ export interface AgentLookAssets {
   /** AI car meshes: body with its four wheels baked in (`createAgentVehicleMesh`). */
   vehicleMeshes: ReadonlyMap<VehicleArchetypeId, GPUMesh>;
   shadowMesh: GPUMesh;
-  /** One pedestrian mesh per shirt colour (`#rrggbb`), see `populationShirts`. */
+  /** One pedestrian mesh per build and colours, keyed by `pedestrianMeshKey` (see `populationPedestrianLooks`). */
   pedestrianMeshes: ReadonlyMap<string, GPUMesh>;
   whiteTexture: WebGLTexture;
 }
@@ -81,9 +82,10 @@ export function createAgentDresser(assets: AgentLookAssets): AgentDresser {
         .addComponent(eid, ShadowCasterComponent, new ShadowCasterComponent(shadowItem, look.shadow.width, look.shadow.length))
         .addComponent(eid, EngineSoundComponent, new EngineSoundComponent(look.spec.engineSound));
     },
-    dressPedestrian(ecs: ECSWorld, eid: EntityId, shirt: string, brain: PedestrianBrainComponent): void {
-      const mesh = assets.pedestrianMeshes.get(shirt);
-      if (!mesh) throw new Error(`No pedestrian mesh uploaded for shirt ${shirt}`);
+    dressPedestrian(ecs: ECSWorld, eid: EntityId, look: PedestrianLook, brain: PedestrianBrainComponent): void {
+      const key = pedestrianMeshKey(look);
+      const mesh = assets.pedestrianMeshes.get(key);
+      if (!mesh) throw new Error(`No pedestrian mesh uploaded for ${key}`);
       const item: RenderItem = {
         mesh,
         texture: assets.whiteTexture,
@@ -92,7 +94,9 @@ export function createAgentDresser(assets: AgentLookAssets): AgentDresser {
         boundingCenter: vec3.create(brain.position.x, 0.8, brain.position.z),
         boundingScale: 1.5,
       };
-      ecs.addComponent(eid, RenderableComponent, new RenderableComponent([item]));
+      ecs
+        .addComponent(eid, RenderableComponent, new RenderableComponent([item]))
+        .addComponent(eid, PedestrianBodyComponent, new PedestrianBodyComponent(look.heightScale));
     },
   };
 }

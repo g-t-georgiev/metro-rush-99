@@ -1,7 +1,7 @@
 import { ECSWorld, System, SystemContext } from '@metro/shared';
 import { lerp, mat4, quat, vec3, Vec3 } from '@metro/sim/engine/math';
 import { ActiveComponent, KinematicBodyComponent, PedestrianBrainComponent, PoliceBrainComponent } from '@metro/sim/ecs/components';
-import { RenderableComponent, ShadowCasterComponent } from './presentationComponents';
+import { PedestrianBodyComponent, RenderableComponent, ShadowCasterComponent } from './presentationComponents';
 
 /*
  * Presentation systems for AI bodies: they copy the simulated poses into
@@ -26,6 +26,10 @@ const tmpAgentQuat = quat.identity();
 const SNAP_DISTANCE_M = 20;
 const UNIT_SCALE: Readonly<Vec3> = { x: 1, y: 1, z: 1 };
 const tmpPos = vec3.create();
+/** Pedestrian animation: bob of a walking step, and a standing person's sway and breathing. */
+const WALK_BOB_M = 0.05;
+const IDLE_SWAY_RAD = 0.14;
+const IDLE_BREATH_M = 0.012;
 const tmpShadowPos = vec3.create();
 const tmpShadowScale = vec3.create();
 
@@ -85,8 +89,21 @@ export class AgentVisualSyncSystem extends System {
       const ped = world.requireComponent(peds[i], PedestrianBrainComponent);
       const item = world.requireComponent(peds[i], RenderableComponent).items[0];
       vec3.lerp(tmpPos, ped.prevPosition, ped.position, ctx.alpha);
-      quat.fromEulerYXZ(tmpAgentQuat, lerpAngle(ped.prevHeadingRad, ped.headingRad, ctx.alpha), 0, 0);
-      mat4.fromPositionQuatScale(item.worldMatrix, tmpPos, tmpAgentQuat, UNIT_SCALE);
+      let heading = lerpAngle(ped.prevHeadingRad, ped.headingRad, ctx.alpha);
+      if (ped.diveTimer <= 0) {
+        // Idle and walk animation: a bob in step while walking, a slow weight shift while standing.
+        const phase = peds[i] * 1.7;
+        const stepped = Math.hypot(ped.position.x - ped.prevPosition.x, ped.position.z - ped.prevPosition.z);
+        if (stepped > 0.002) {
+          tmpPos.y += Math.abs(Math.sin(ctx.elapsedTime * 2 * ped.walkSpeed + phase)) * WALK_BOB_M;
+        } else {
+          heading += Math.sin(ctx.elapsedTime * 0.9 + phase) * IDLE_SWAY_RAD;
+          tmpPos.y += Math.sin(ctx.elapsedTime * 1.6 + phase) * IDLE_BREATH_M;
+        }
+      }
+      quat.fromEulerYXZ(tmpAgentQuat, heading, 0, 0);
+      const scale = world.getComponent(peds[i], PedestrianBodyComponent)?.scale ?? UNIT_SCALE;
+      mat4.fromPositionQuatScale(item.worldMatrix, tmpPos, tmpAgentQuat, scale);
       vec3.copy(item.boundingCenter, tmpPos);
     }
   }

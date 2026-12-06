@@ -936,6 +936,67 @@
                 "minItems": 4,
                 "maxItems": 4
               }
+            },
+            "crowds": {
+              "default": [],
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "at": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "items": false,
+                    "minItems": 2,
+                    "maxItems": 2
+                  },
+                  "radius": {
+                    "default": 6,
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "count": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 24
+                  },
+                  "pool": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "prefab": {
+                          "type": "string",
+                          "maxLength": 64,
+                          "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+                        },
+                        "weight": {
+                          "default": 1,
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        }
+                      },
+                      "required": [
+                        "prefab"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "at",
+                  "count"
+                ],
+                "additionalProperties": false
+              }
             }
           },
           "required": [
