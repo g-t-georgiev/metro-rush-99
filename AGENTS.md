@@ -132,6 +132,16 @@ skill:
   `App.tsx` is just layout and menu state.
 - `src/components/` — React UI overlays (`Minimap2D.tsx`, `TouchControls.tsx`,
   `ControlsMapperModal.tsx`).
+- `src/pwa/` — install as an app (roadmap 6.1): `public/manifest.webmanifest`
+  (relative URLs, so it works at the root and under a Pages preview path;
+  fullscreen, landscape, an editor shortcut) and its icons in
+  `public/icons/` (`icon.svg` and `icon-maskable.svg` are the sources of the
+  PNGs; re-render them at the sizes the manifest names if the mark
+  changes). `installPrompt.ts` keeps Chromium's `beforeinstallprompt`
+  offer (imported in `main.tsx` so an early offer is not missed) and
+  `useInstallState` shows the HUD's Install button while one is open.
+  Safari has no offer: Share → Add to Home Screen uses the
+  `apple-touch-icon` and meta tags in `index.html`.
 - `tests/` — `bun test` unit tests (`bun run test`); CI runs them.
 - `packages/shared/` — Shared ECS runtime (`ECSWorld`, `Component`, `System`)
   and network/storage DTOs (`@metro/shared`).
