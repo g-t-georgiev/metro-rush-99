@@ -90,7 +90,10 @@ skill:
   level JSON to road graph, colliders, surfaces, props and minimap, no GPU;
   roads at any angle and raised decks come from `roadNetwork.ts` and
   `roadDecks.ts`, water and ground of any shape from `areas.ts`, with a
-  railed bridge wherever a ground road crosses water)
+  railed bridge wherever a ground road crosses water; ground roads that end
+  within 20 m of the map edge are exits from `edgeExits.ts`: the visuals run
+  them on past a striped barrier gap in the wall, and traffic that drives
+  into one unseen re-enters at another exit away from the player)
   the simulated city over it (`citySim.ts`: colliders, props, drawbridge and
   train as plain data) and the city's visuals drawn over that same object
   (`cityBuilder.ts`, `createCityWorld`),
