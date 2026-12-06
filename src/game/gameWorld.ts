@@ -44,7 +44,7 @@ import { Simulation } from '../sim/Simulation';
 import { ProgressionService } from './services/ProgressionService';
 import { SettingsService, WorldSettings } from './services/SettingsService';
 import { buildTelemetry, computeGearAndRpm, GearReadout } from './telemetry';
-import { createAgentVehicleMesh } from './prefabs';
+import { createAgentVehicleMesh, wheelLayoutOf } from './prefabs';
 import { GAME_CONTENT } from './content/catalog';
 import { populationShirts, populationVehicles } from './content/population';
 import { ChaseCameraController } from './chaseCamera';
@@ -220,7 +220,7 @@ export class GameWorld {
 
     // Pre-build GPU meshes for every vehicle in the catalog
     for (const spec of VEHICLE_ROSTER) {
-      this.bodyMeshes.set(spec.id, this.renderer.uploadMesh(createVehicleBodyMesh(spec.bodyStyle, spec.primaryColor)));
+      this.bodyMeshes.set(spec.id, this.renderer.uploadMesh(createVehicleBodyMesh(spec.bodyStyle, spec.primaryColor, wheelLayoutOf(spec))));
       this.wheelMeshes.set(spec.id, this.renderer.uploadMesh(createWheelMesh(spec.wheelRadius, spec.wheelWidth)));
       this.cockpitMeshes.set(spec.id, this.renderer.uploadMesh(createCockpitDashMesh(spec.primaryColor)));
     }
