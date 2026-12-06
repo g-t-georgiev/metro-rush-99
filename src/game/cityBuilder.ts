@@ -21,6 +21,7 @@ import { quayWalls } from './river';
 import { AreaPolygon, triangulate } from './areas';
 import { SignalLight, signalLight } from './trafficRules';
 import { DECK_THICKNESS_M, PILLAR_HALF_M } from './roadDecks';
+import { SIDEWALK_M } from './cityBake';
 import { LAMP_ARM_M, LAMP_HEIGHT_M, placeStreetLamps, StreetLamp } from './streetLights';
 
 /** Crash barriers along raised roads. */
@@ -109,6 +110,10 @@ const GRASS_TILE_M = 136 / 14;
 const FACADE_MATERIALS: ReadonlySet<Material> = new Set(['glass', 'brick', 'limestone']);
 const BOUNDARY_WALL_HEIGHT_M = 6.5;
 const BOUNDARY_WALL_THICKNESS_M = 4;
+/** The road-closed barrier where a road leaves town. */
+const EXIT_BARRIER_HEIGHT_M = 1.1;
+/** How far the ground and the roads out of town reach past the map edge (into the fog). */
+const OUTSKIRTS_M = 700;
 
 function materialTexture(textures: ProceduralTextureSet, material: Material): WebGLTexture {
   const table: Record<Material, WebGLTexture> = {
@@ -267,6 +272,20 @@ export function createCityWorld(
     const pillar = createBoxMesh(PILLAR_HALF_M * 2, p.top, PILLAR_HALF_M * 2, [1, 1, 1], Math.max(1, Math.round(p.top / 4)));
     tileOf(p.x, p.z).concrete.push({ mesh: pillar, x: p.x, y: p.top * 0.5, z: p.z });
   }
+  // The roads out of town run on past the map edge into the fog.
+  for (const x of bake.edgeExits) {
+    const len = Math.hypot(x.edgeX - x.x, x.edgeZ - x.z) + OUTSKIRTS_M;
+    const steps = Math.ceil(len / ROAD_TILE_M);
+    // One strip per road tile, so each stays in the tile that draws it.
+    for (let i = 0; i < steps; i++) {
+      const s0 = (i * len) / steps;
+      const s1 = ((i + 1) * len) / steps;
+      const mx = x.x + x.dirX * (s0 + s1) * 0.5;
+      const mz = x.z + x.dirZ * (s0 + s1) * 0.5;
+      const strip = createPlaneMesh(x.halfWidth * 2, s1 - s0, 1, Math.max(1, Math.round((s1 - s0) / 20)), [1, 1, 1]);
+      tileOf(mx, mz).road.push({ mesh: strip, x: mx, y: PATH_ROAD_Y, z: mz, yaw: Math.atan2(x.dirX, x.dirZ) });
+    }
+  }
   for (const t of tiles.values()) {
     for (const [parts, texture] of [[t.walk, textures.sidewalkTile], [t.road, textures.asphaltRoad], [t.concrete, textures.concreteWall]] as const) {
       if (parts.length === 0) continue;
@@ -298,20 +317,55 @@ export function createCityWorld(
     }
   }
 
-  // 3. Perimeter walls (visual only: the bounds clamp keeps cars in).
+  // 3. Perimeter walls (visual only: the bounds clamp keeps cars in), open where a road
+  // leaves town: there a low road-closed barrier, and the road runs on to the horizon.
   const wallH = BOUNDARY_WALL_HEIGHT_M;
   const wallT = BOUNDARY_WALL_THICKNESS_M;
-  const wallNS = renderer.uploadMesh(createBoxMesh(mapSize + wallT, wallH, wallT, [0.9, 0.92, 0.95], 36));
-  const wallEW = renderer.uploadMesh(createBoxMesh(wallT, wallH, mapSize + wallT, [0.9, 0.92, 0.95], 36));
   const edge = halfExtent + wallT * 0.5;
-  for (const [mesh, x, z] of [
-    [wallNS, 0, -edge],
-    [wallNS, 0, edge],
-    [wallEW, -edge, 0],
-    [wallEW, edge, 0],
-  ] as const) {
-    pushItem(staticRenderItems, mesh, textures.concreteWall, x, wallH * 0.5, z, { boundingScale: 1.5 });
+  for (const side of ['north', 'south', 'west', 'east'] as const) {
+    const alongX = side === 'north' || side === 'south';
+    const fixed = side === 'north' || side === 'west' ? -edge : edge;
+    const gaps = bake.edgeExits
+      .filter((x) => x.side === side)
+      .map((x) => {
+        // The road crosses the wall at a slant: the gap is wider by 1 / cos of the angle.
+        const across = Math.max(Math.abs(alongX ? x.dirZ : x.dirX), 0.35);
+        const half = (x.halfWidth + (x.freeway ? 1 : SIDEWALK_M + 1)) / across;
+        const at = alongX ? x.edgeX : x.edgeZ;
+        return [at - half, at + half] as [number, number];
+      });
+    for (const [a, b] of wallRuns(-halfExtent - wallT, halfExtent + wallT, gaps)) {
+      const len = b - a;
+      if (len < 0.5) continue;
+      const mesh = renderer.uploadMesh(
+        // The texture repeats as often per metre as it did on a whole side.
+        alongX
+          ? createBoxMesh(len, wallH, wallT, [0.9, 0.92, 0.95], (36 * len) / (mapSize + wallT))
+          : createBoxMesh(wallT, wallH, len, [0.9, 0.92, 0.95], (36 * len) / (mapSize + wallT)),
+      );
+      const mid = (a + b) * 0.5;
+      pushItem(staticRenderItems, mesh, textures.concreteWall, alongX ? mid : fixed, wallH * 0.5, alongX ? fixed : mid, { boundingScale: 1.5 });
+    }
+    for (const [a, b] of mergeRuns(gaps)) {
+      const len = Math.min(b, halfExtent + wallT) - Math.max(a, -halfExtent - wallT);
+      if (len < 0.5) continue;
+      const mesh = renderer.uploadMesh(
+        alongX
+          ? createBoxMesh(len, EXIT_BARRIER_HEIGHT_M, 0.6, [1, 1, 1], Math.max(1, len / 2.5))
+          : createBoxMesh(0.6, EXIT_BARRIER_HEIGHT_M, len, [1, 1, 1], Math.max(1, len / 2.5)),
+      );
+      const mid = (Math.max(a, -halfExtent - wallT) + Math.min(b, halfExtent + wallT)) * 0.5;
+      const line = side === 'north' || side === 'west' ? -halfExtent - 0.3 : halfExtent + 0.3;
+      pushItem(staticRenderItems, mesh, textures.rampHazard, alongX ? mid : line, EXIT_BARRIER_HEIGHT_M * 0.5, alongX ? line : mid, { boundingScale: 1.3 });
+    }
   }
+  // Open ground to the horizon, under the roads out of town.
+  pushItem(staticRenderItems, renderer.uploadMesh(createPlaneMesh(mapSize + OUTSKIRTS_M * 2, mapSize + OUTSKIRTS_M * 2, 24, 24, [0.86, 0.9, 0.8])), textures.grassPark, 0, -0.06, 0, {
+    boundingY: 0,
+    boundingScale: 2.0,
+    castShadow: false,
+  });
+
 
   // 4. Sidewalks, plazas and lawns.
   for (const r of bake.pavedRects) {
@@ -638,4 +692,29 @@ function addPiece(renderer: WebGL2Renderer, textures: ProceduralTextureSet, piec
     boundingScale: 1.2,
     litWindows: FACADE_MATERIALS.has(piece.material),
   });
+}
+
+/** Merges overlapping [a, b] runs. */
+export function mergeRuns(runs: ReadonlyArray<readonly [number, number]>): Array<[number, number]> {
+  const sorted = [...runs].sort((p, q) => p[0] - q[0]);
+  const out: Array<[number, number]> = [];
+  for (const [a, b] of sorted) {
+    const last = out[out.length - 1];
+    if (last && a <= last[1]) last[1] = Math.max(last[1], b);
+    else out.push([a, b]);
+  }
+  return out;
+}
+
+/** The parts of [from, to] the gaps leave: where a perimeter wall stands. */
+export function wallRuns(from: number, to: number, gaps: ReadonlyArray<readonly [number, number]>): Array<[number, number]> {
+  const out: Array<[number, number]> = [];
+  let at = from;
+  for (const [a, b] of mergeRuns(gaps)) {
+    if (b <= at || a >= to) continue;
+    if (a > at) out.push([at, a]);
+    at = Math.max(at, b);
+  }
+  if (at < to) out.push([at, to]);
+  return out;
 }

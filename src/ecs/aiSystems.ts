@@ -40,6 +40,7 @@ import {
   TrafficBrainComponent,
 } from './components';
 import { AgentImpactEvent, HonkEvent } from './events';
+import { EdgeExit, reentryExit } from '../game/edgeExits';
 import { CityResource, MissionResource } from './resources';
 
 /** A chasing cop this close lunges straight at the player instead of leading them. */
@@ -78,6 +79,10 @@ const RIVAL_CORNER_ACCEL = 9;
 const RIVAL_WAYPOINT_RADIUS = 9;
 /** Pushed this far from its next waypoint, a rival plans a new route. */
 const RIVAL_REPLAN_DISTANCE = 70;
+/** Traffic drives out of town only where the player is at least this far away... */
+const LEAVE_UNSEEN_M = 90;
+/** ...and comes back in where the player is at least this far away. */
+const REENTER_UNSEEN_M = 160;
 
 /*
  * Brains: each one decides where its agents want to go and writes that into
@@ -91,6 +96,51 @@ export class TrafficAISystem extends System {
   private readonly obstacles: TrafficObstacle[] = [];
   private readonly obstacleOf = new Map<number, TrafficObstacle>();
   private readonly obstaclePool: TrafficObstacle[] = [];
+
+  /** The city's roads out of town by dead-end node, for the bake they were read from. */
+  private exitsFor: CitySim['bake'] | null = null;
+  private readonly exitByNode = new Map<number, EdgeExit>();
+
+  /**
+   * A car about to reach a road out of town while the player is far from it
+   * leaves: it is put on another road out of town, out of the player's sight,
+   * heading back in. False (turn round as usual) when either end could be seen.
+   */
+  private driveOutOfTown(
+    city: CitySim,
+    route: RouteFollowerComponent,
+    brain: TrafficBrainComponent,
+    kin: KinematicBodyComponent,
+    player: { x: number; z: number },
+    seed: number,
+  ): boolean {
+    const exits = city.bake?.edgeExits; // absent in bare test cities
+    if (!exits || exits.length < 2) return false;
+    if (this.exitsFor !== city.bake) {
+      this.exitsFor = city.bake;
+      this.exitByNode.clear();
+      for (const e of exits) this.exitByNode.set(e.node, e);
+    }
+    const out = this.exitByNode.get(route.targetNodeId);
+    if (!out || Math.hypot(out.x - player.x, out.z - player.z) < LEAVE_UNSEEN_M) return false;
+    const back = reentryExit(exits, out.node, player.x, player.z, REENTER_UNSEEN_M, seed);
+    if (!back) return false;
+    // In the right-hand lane at the edge, facing into town.
+    const inX = -back.dirX;
+    const inZ = -back.dirZ;
+    const body = kin.body;
+    body.position.x = back.x - inZ * route.laneOffset;
+    body.position.z = back.z + inX * route.laneOffset;
+    body.headingRad = Math.atan2(-inX, -inZ);
+    vec3.set(body.velocity, 0, 0, 0);
+    kin.capturePrev();
+    route.currentNodeId = back.node;
+    route.targetNodeId = back.inner;
+    route.nextNodeId = -1;
+    brain.stuckSec = 0;
+    brain.swerveTimer = 0;
+    return true;
+  }
 
   public update(world: ECSWorld, ctx: SystemContext): void {
     const cityRes = world.getResource(CityResource);
@@ -142,6 +192,10 @@ export class TrafficAISystem extends System {
 
       const distToNode = Math.hypot(laneTgtX - body.position.x, laneTgtZ - body.position.z);
       const turnSeed = i + Math.floor(ctx.elapsedTime * 3 + route.targetNodeId);
+      // A road out of town: drive out (unseen) and come back in at another, instead of turning round.
+      if (distToNode < 10.5 && tgtNode.neighbors.length === 1 && this.driveOutOfTown(city, route, brain, world.requireComponent(id, KinematicBodyComponent), player.position, turnSeed)) {
+        continue;
+      }
       if (distToNode < 10.5 && tgtNode.neighbors.length > 0) advanceRoute(route, nodes, turnSeed);
 
       // Red lights at the junction ahead, then the cars in front.

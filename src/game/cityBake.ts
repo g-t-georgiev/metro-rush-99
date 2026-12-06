@@ -7,6 +7,7 @@ import {
   Material,
   StructurePrefab,
 } from '@metro/content';
+import { EdgeExit, findEdgeExits } from './edgeExits';
 import {
   createBoxCollider,
   createRampCollider,
@@ -212,6 +213,8 @@ export interface CityBake {
    * same stretches, `SIDEWALK_M` wider. Grid roads have their blocks' paving instead.
    */
   sidewalkEdges: CityRoadEdge[];
+  /** Dead ends at the map edge: roads that go on out of town (`edgeExits.ts`). */
+  edgeExits: EdgeExit[];
   pieces: StaticPiece[];
   river: RiverLayout | null;
   bridges: BridgeDeck[];
@@ -615,6 +618,7 @@ export function bakeLevel(level: Level, catalog: ContentCatalog): CityBake {
     waterBridges,
     groundEdges,
     sidewalkEdges,
+    edgeExits: findEdgeExits(nodes, edges, halfExtent),
     pieces,
     river: finalRiver,
     bridges,
