@@ -265,6 +265,8 @@ export class NetworkSyncSystem extends System {
     remoteBodyMesh: GPUMesh,
     remoteWheelMesh: GPUMesh,
     whiteTexture: WebGLTexture,
+    /** The player's car id, sent with each state so others hear its engine. */
+    private readonly vehicleId: () => string = () => 'kestrel_gt',
   ) {
     super();
     this.realtime = realtime;
@@ -341,6 +343,7 @@ export class NetworkSyncSystem extends System {
     });
     remote.speedKmh = snap.speedKmh;
     remote.isDrifting = snap.isDrifting;
+    if (typeof snap.vehicleId === 'string') remote.vehicleId = snap.vehicleId;
     remote.transport = snap.transport;
   }
 
@@ -365,6 +368,7 @@ export class NetworkSyncSystem extends System {
           velocity: { x: vehicle.velocity.x, y: vehicle.velocity.y, z: vehicle.velocity.z },
           speedKmh: Math.round(Math.abs(vehicle.forwardSpeedMs) * 3.6),
           isDrifting: vehicle.isDrifting,
+          vehicleId: this.vehicleId(),
           propsSmashed: vehicle.propsSmashed,
           seq: ++this.seq,
           timestamp: Date.now(),

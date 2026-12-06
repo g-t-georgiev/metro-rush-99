@@ -149,7 +149,7 @@ function sound(id: string): SoundDefinition {
 
 describe('sound content', () => {
   test('every bundled sound parses and every theme cue resolves', () => {
-    expect(GAME_CONTENT.all(ContentFormat.Sound).length).toBe(21);
+    expect(GAME_CONTENT.all(ContentFormat.Sound).length).toBe(22);
     for (const cue of Object.values(SoundCue)) {
       expect(themeSoundResolver(getTheme('metro-1999'))(cue)).toBeDefined();
       expect(themeSoundResolver(getTheme('harbor-dusk'))(cue)).toBeDefined();
@@ -286,7 +286,9 @@ describe('audio engine plays the old sounds from data', () => {
     audio.update({ ...idleDrive('engine'), speedMs: 20, skidding: true, surface: 'grass' });
     near(latest(gainOf(screech)), 0);
     expect(tyreLevels({ ...idleDrive('engine'), speedMs: 20, skidding: true, surface: 'grass' }).dirt).toBe(1);
-    expect(tyreLevels({ ...idleDrive('engine'), speedMs: 20, grounded: false })).toEqual({ screech: 0, roll: 0, dirt: 0, wade: 0 });
+    const paving = tyreLevels({ ...idleDrive('engine'), speedMs: 20, skidding: true, surface: 'sidewalk' });
+    expect([paving.screech, paving.scuff]).toEqual([0, 1]);
+    expect(tyreLevels({ ...idleDrive('engine'), speedMs: 20, grounded: false })).toEqual({ screech: 0, scuff: 0, roll: 0, dirt: 0, wade: 0 });
   });
 
   test('world emitters start, move and stop by key; sirens are placed', () => {

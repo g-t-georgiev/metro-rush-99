@@ -26,6 +26,8 @@ export interface PeerVehicleSnapshot {
   velocity: Vec3DTO;
   speedKmh: number;
   isDrifting: boolean;
+  /** The car the peer drives (a vehicle id), so others hear its engine; absent from older clients. */
+  vehicleId?: string;
   propsSmashed: number;
   seq: number;
   timestamp: number;

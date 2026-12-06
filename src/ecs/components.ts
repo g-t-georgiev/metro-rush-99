@@ -94,6 +94,8 @@ export class RemoteVehicleComponent extends Component {
   public readonly clock = new PlaybackClock();
   public speedKmh = 0;
   public isDrifting = false;
+  /** The car the peer says it drives; picks its engine sound. */
+  public vehicleId: string | null = null;
   public transport: TransportKind = 'websocket';
   public readonly bodyNode: TransformNode;
   public readonly wheelNodes: [TransformNode, TransformNode, TransformNode, TransformNode];

@@ -51,6 +51,7 @@ import c_sounds_siren_police from '../../../content/sounds/siren.police.json';
 import c_sounds_tyre_dirt from '../../../content/sounds/tyre.dirt.json';
 import c_sounds_tyre_roll from '../../../content/sounds/tyre.roll.json';
 import c_sounds_tyre_screech from '../../../content/sounds/tyre.screech.json';
+import c_sounds_tyre_scuff from '../../../content/sounds/tyre.scuff.json';
 import c_sounds_tyre_wade from '../../../content/sounds/tyre.wade.json';
 import c_sounds_ui_checkpoint from '../../../content/sounds/ui.checkpoint.json';
 import c_sounds_ui_finish from '../../../content/sounds/ui.finish.json';
@@ -114,6 +115,7 @@ export const CONTENT_FILES: readonly ContentFile[] = [
   { source: 'sounds/tyre.dirt.json', data: c_sounds_tyre_dirt },
   { source: 'sounds/tyre.roll.json', data: c_sounds_tyre_roll },
   { source: 'sounds/tyre.screech.json', data: c_sounds_tyre_screech },
+  { source: 'sounds/tyre.scuff.json', data: c_sounds_tyre_scuff },
   { source: 'sounds/tyre.wade.json', data: c_sounds_tyre_wade },
   { source: 'sounds/ui.checkpoint.json', data: c_sounds_ui_checkpoint },
   { source: 'sounds/ui.finish.json', data: c_sounds_ui_finish },

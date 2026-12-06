@@ -8,6 +8,7 @@ import {
 } from '../ecs/components';
 import { SoundCue, SoundEmitter } from '../engine/audio';
 import { clamp } from '../engine/math';
+import { findVehicleSpec } from './vehicles';
 
 /** AI and remote engines are heard within this many metres... */
 export const ENGINE_HEARING_M = 48;
@@ -104,7 +105,7 @@ export function collectWorldSounds(world: ECSWorld, lx: number, ly: number, lz: 
       d2,
       emitter: {
         key: `remote:${remote.peerId}`,
-        sound: SoundCue.Engine,
+        sound: (remote.vehicleId && findVehicleSpec(remote.vehicleId)?.engineSound) || SoundCue.Engine,
         x: m[12],
         y: m[13] + 0.6,
         z: m[14],

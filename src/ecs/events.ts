@@ -27,3 +27,25 @@ export class AgentImpactEvent {
     public readonly impactSpeed: number,
   ) {}
 }
+
+/** Two AI cars hit each other this step hard enough to hear. Played by the game world where it happened. */
+export class AgentCrashEvent {
+  public static readonly typeName = 'AgentCrashEvent';
+  constructor(
+    public readonly x: number,
+    public readonly y: number,
+    public readonly z: number,
+    /** Closing speed along the contact normal, m/s. */
+    public readonly impactSpeed: number,
+  ) {}
+}
+
+/** An AI car knocked a street prop flying this step. */
+export class AgentPropSmashEvent {
+  public static readonly typeName = 'AgentPropSmashEvent';
+  constructor(
+    public readonly x: number,
+    public readonly y: number,
+    public readonly z: number,
+  ) {}
+}

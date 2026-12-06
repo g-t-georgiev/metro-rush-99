@@ -54,7 +54,7 @@ import { getLevel, timeTrialTrack } from './content/levels';
 import { themeAtmosphere, themeGrade, themeMapColors, themeTextureLooks, getTheme } from './content/themes';
 import { themeSoundResolver } from './content/sounds';
 import { CitySelection, defaultCity } from './services/CityPreference';
-import { HonkEvent } from '../ecs/events';
+import { AgentCrashEvent, AgentPropSmashEvent, HonkEvent } from '../ecs/events';
 import { honkVolume } from './honkRules';
 import { collectWorldSounds, musicIntensity } from './worldSounds';
 import { findStation } from './content/stations';
@@ -91,6 +91,9 @@ export interface GameSessionState {
   }>;
   settings: WorldSettings;
 }
+
+/** Crashes between AI cars are heard within this many metres of the camera. */
+const AGENT_CRASH_HEARING_M = 90;
 
 /**
  * The browser client: the headless `Simulation` plus everything a player sees,
@@ -379,7 +382,7 @@ export class GameWorld {
         }),
       )
       .addFixedSystem(
-        new NetworkSyncSystem(this.realtime, remoteBodyMesh, this.wheelMeshes.get('kestrel_gt')!, this.textures.white),
+        new NetworkSyncSystem(this.realtime, remoteBodyMesh, this.wheelMeshes.get('kestrel_gt')!, this.textures.white, () => this.activeVehicleId),
       )
       .addFixedSystem(this.ghostPlayback)
       .addRenderSystem(new AgentVisualSyncSystem())
@@ -713,6 +716,24 @@ export class GameWorld {
     }
   }
 
+  /** AI cars crashing into each other or knocking props over, nearest few to the camera, where they happen. */
+  private playAgentCrashes(): void {
+    const cam = this.camera.position;
+    const near = <T extends { x: number; z: number }>(events: readonly T[], rangeM: number, max: number): T[] =>
+      events
+        .map((e) => ({ e, d: Math.hypot(e.x - cam.x, e.z - cam.z) }))
+        .filter((c) => c.d <= rangeM)
+        .sort((a, b) => a.d - b.d)
+        .slice(0, max)
+        .map((c) => c.e);
+    for (const c of near(this.ecs.events.read(AgentCrashEvent), AGENT_CRASH_HEARING_M, 2)) {
+      this.audio.playImpact(c.impactSpeed / 22, { x: c.x, y: c.y, z: c.z });
+    }
+    for (const p of near(this.ecs.events.read(AgentPropSmashEvent), AGENT_CRASH_HEARING_M * 0.7, 2)) {
+      this.audio.playSmash({ x: p.x, y: p.y, z: p.z });
+    }
+  }
+
   private distanceTo(h: HonkEvent): number {
     return Math.hypot(h.x - this.vehicle.position.x, h.z - this.vehicle.position.z);
   }
@@ -833,6 +854,7 @@ export class GameWorld {
       if (batch) this.realtime.sendInputs(batch);
     }
     this.playHorns();
+    this.playAgentCrashes();
     if (stepEvents.splashed) this.splash();
     if (stepEvents.backOnBank) this.snapCamera();
 

@@ -27,6 +27,7 @@
     "engine": "engine.car",
     "engine-heavy": "engine.heavy",
     "screech": "tyre.screech",
+    "scuff": "tyre.scuff",
     "siren": "siren.police",
     "impact": "impact.thud",
     "impact-heavy": "impact.crunch",

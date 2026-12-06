@@ -12,6 +12,7 @@ export const SoundCue = {
   Engine: 'engine',
   EngineHeavy: 'engine-heavy',
   Screech: 'screech',
+  Scuff: 'scuff',
   Siren: 'siren',
   Impact: 'impact',
   ImpactHeavy: 'impact-heavy',
@@ -110,6 +111,7 @@ export class AudioEngine {
   private engine: SoundHandle | null = null;
   private engineSound: string | null = null;
   private screech: SoundHandle | null = null;
+  private scuff: SoundHandle | null = null;
   private roll: SoundHandle | null = null;
   private dirt: SoundHandle | null = null;
   private wade: SoundHandle | null = null;
@@ -154,6 +156,7 @@ export class AudioEngine {
       void this.player.preload(sounds);
 
       this.screech = this.startLoop(SoundCue.Screech, { params: { level: 0 } });
+      this.scuff = this.startLoop(SoundCue.Scuff, { params: { level: 0 } });
       this.roll = this.startLoop(SoundCue.TyreRoll, { params: { speed: 0, level: 0 } });
       this.dirt = this.startLoop(SoundCue.TyreDirt, { params: { speed: 0, level: 0 } });
       this.wade = this.startLoop(SoundCue.TyreWade, { params: { speed: 0, level: 0 } });
@@ -240,6 +243,7 @@ export class AudioEngine {
     const levels = tyreLevels(drive);
     const speed = drive.speedMs;
     this.screech?.setParam('level', levels.screech);
+    this.scuff?.setParam('level', levels.scuff);
     this.roll?.setParam('speed', speed);
     this.roll?.setParam('level', levels.roll);
     this.dirt?.setParam('speed', speed);
@@ -350,7 +354,7 @@ export class AudioEngine {
       this.ctx = null;
     }
     this.player = null;
-    this.engine = this.screech = this.roll = this.dirt = this.wade = null;
+    this.engine = this.screech = this.scuff = this.roll = this.dirt = this.wade = null;
     this.engineSound = null;
     this.emitters.clear();
     this.buses.clear();
@@ -370,15 +374,16 @@ export class AudioEngine {
 
 /**
  * How loud each tyre loop is for a drive state, 0..1: a screech when sliding
- * on hard ground, a scrub on grass (louder when sliding), a wash through
- * water, and the hum of rolling on a hard surface.
+ * on the road, a dry scuff when sliding on paving, a scrub on grass (louder
+ * when sliding), a wash through water, and the hum of rolling on a hard surface.
  */
-export function tyreLevels(drive: DriveSound): { screech: number; roll: number; dirt: number; wade: number } {
-  if (!drive.grounded) return { screech: 0, roll: 0, dirt: 0, wade: 0 };
+export function tyreLevels(drive: DriveSound): { screech: number; scuff: number; roll: number; dirt: number; wade: number } {
+  if (!drive.grounded) return { screech: 0, scuff: 0, roll: 0, dirt: 0, wade: 0 };
   const moving = clamp(drive.speedMs / 6, 0, 1);
   const hard = drive.surface === 'asphalt' || drive.surface === 'sidewalk';
   return {
-    screech: hard && drive.skidding ? 1 : 0,
+    screech: drive.surface === 'asphalt' && drive.skidding ? 1 : 0,
+    scuff: drive.surface === 'sidewalk' && drive.skidding ? 1 : 0,
     roll: hard ? moving * (drive.surface === 'sidewalk' ? 1 : 0.7) : 0,
     dirt: drive.surface === 'grass' ? moving * (drive.skidding ? 1 : 0.6) : 0,
     wade: drive.surface === 'water' ? moving : 0,

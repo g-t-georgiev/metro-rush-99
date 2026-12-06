@@ -22,8 +22,11 @@ import {
   ShadowCasterComponent,
   SteeringComponent,
 } from './components';
-import { AgentImpactEvent } from './events';
+import { AgentCrashEvent, AgentImpactEvent, AgentPropSmashEvent } from './events';
 import { CityResource } from './resources';
+
+/** Two AI cars closing faster than this, m/s, make a crash sound. */
+export const AUDIBLE_CRASH_MS = 3;
 
 /*
  * Single-job systems shared by every AI body. Brains (aiSystems.ts) only fill
@@ -299,7 +302,13 @@ export class AgentTrafficCollisionSystem extends System {
         if (Math.abs(a.position.x - b.position.x) >= reach || Math.abs(a.position.z - b.position.z) >= reach) continue;
         // One on a freeway, the other on the street under it.
         if (Math.abs(a.position.y - b.position.y) > LEVEL_APART_M) continue;
-        resolveAgentAgentCollision(a, b);
+        const closing = resolveAgentAgentCollision(a, b);
+        if (closing >= AUDIBLE_CRASH_MS) {
+          world.events.send(
+            AgentCrashEvent,
+            new AgentCrashEvent((a.position.x + b.position.x) / 2, (a.position.y + b.position.y) / 2 + 0.6, (a.position.z + b.position.z) / 2, closing),
+          );
+        }
       }
     }
 
@@ -310,7 +319,11 @@ export class AgentTrafficCollisionSystem extends System {
       if (onWheels[i]) continue;
       const a = bodies[i];
       const near = grid.query(a.position.x, a.position.z, a.radius + 1.5, this.nearbyProps);
-      for (let k = 0; k < near.length; k++) resolveAgentPropCollision(a, near[k]);
+      for (let k = 0; k < near.length; k++) {
+        if (resolveAgentPropCollision(a, near[k])) {
+          world.events.send(AgentPropSmashEvent, new AgentPropSmashEvent(near[k].position.x, near[k].position.y, near[k].position.z));
+        }
+      }
     }
   }
 }
