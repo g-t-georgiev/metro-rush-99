@@ -1,0 +1,85 @@
+import { z } from 'zod';
+import { ContentFormat, CONTENT_FORMATS } from './kinds';
+import { checkLevelReferences, Level } from './schemas/level';
+import { PedestrianPrefab } from './schemas/pedestrian';
+import { SoundDefinition } from './schemas/sound';
+import { StationDefinition } from './schemas/station';
+import { StructurePrefab } from './schemas/structure';
+import { Theme } from './schemas/theme';
+import { VehiclePrefab } from './schemas/vehicle';
+
+/** The schema for each content format. */
+export const CONTENT_SCHEMAS = {
+  [ContentFormat.Vehicle]: VehiclePrefab,
+  [ContentFormat.Pedestrian]: PedestrianPrefab,
+  [ContentFormat.Structure]: StructurePrefab,
+  [ContentFormat.Level]: Level,
+  [ContentFormat.Theme]: Theme,
+  [ContentFormat.Sound]: SoundDefinition,
+  [ContentFormat.Station]: StationDefinition,
+} as const satisfies Record<ContentFormat, z.ZodType>;
+
+/** Parsed value for each format, with defaults filled in. */
+export type ContentOf<F extends ContentFormat> = z.output<(typeof CONTENT_SCHEMAS)[F]>;
+
+export type AnyContent = { [F in ContentFormat]: ContentOf<F> }[ContentFormat];
+
+export type ContentResult<T> = { ok: true; value: T } | { ok: false; errors: string[] };
+
+/** `entities[3].at` style path, matching what an editor shows. */
+export function formatPath(path: readonly PropertyKey[]): string {
+  let out = '';
+  for (const part of path) {
+    if (typeof part === 'number') out += `[${part}]`;
+    else out += out ? `.${String(part)}` : String(part);
+  }
+  return out || '(root)';
+}
+
+function issuesToErrors(source: string, issues: ReadonlyArray<{ path: readonly PropertyKey[]; message: string }>): string[] {
+  return issues.map((issue) => `${source}: ${formatPath(issue.path)}: ${issue.message}`);
+}
+
+function isContentFormat(value: unknown): value is ContentFormat {
+  return typeof value === 'string' && (CONTENT_FORMATS as readonly string[]).includes(value);
+}
+
+/**
+ * Validates one content file. The `format` field picks the schema; when
+ * `expected` is given, any other format is rejected. Every error names the
+ * source and the field path, e.g. `levels/midtown.json: missions[0].start: no marker "spawn-x"`.
+ */
+export function parseContent<F extends ContentFormat>(raw: unknown, source: string, expected: F): ContentResult<ContentOf<F>>;
+export function parseContent(raw: unknown, source: string): ContentResult<AnyContent>;
+export function parseContent(raw: unknown, source: string, expected?: ContentFormat): ContentResult<AnyContent> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ok: false, errors: [`${source}: (root): expected a JSON object`] };
+  }
+  const format = (raw as { format?: unknown }).format;
+  if (!isContentFormat(format)) {
+    return { ok: false, errors: [`${source}: format: expected one of ${CONTENT_FORMATS.join(', ')}`] };
+  }
+  if (expected && format !== expected) {
+    return { ok: false, errors: [`${source}: format: expected "${expected}", found "${format}"`] };
+  }
+
+  const parsed = CONTENT_SCHEMAS[format].safeParse(raw);
+  if (!parsed.success) return { ok: false, errors: issuesToErrors(source, parsed.error.issues) };
+
+  if (format === ContentFormat.Level) {
+    const refIssues = checkLevelReferences(parsed.data as Level);
+    if (refIssues.length > 0) return { ok: false, errors: issuesToErrors(source, refIssues) };
+  }
+  return { ok: true, value: parsed.data as AnyContent };
+}
+
+/** Parses JSON text first, so a syntax error is reported the same way as a schema error. */
+export function parseContentText(text: string, source: string): ContentResult<AnyContent> {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch (err) {
+    return { ok: false, errors: [`${source}: (root): invalid JSON: ${(err as Error).message}`] };
+  }
+  return parseContent(raw, source);
+}

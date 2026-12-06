@@ -1,0 +1,48 @@
+{
+  "$schema": "../../schema/vehicle.schema.json",
+  "format": "metro-rush/vehicle",
+  "version": 1,
+  "id": "rumbler_68",
+  "name": "Rumbler '68",
+  "tagline": "Late-60s RWD fastback. Big power, old brakes and a tail that wants to step out.",
+  "order": 90,
+  "class": "sport",
+  "physics": {
+    "drivetrain": "RWD",
+    "mass": 1500,
+    "durability": 1.05,
+    "engineForce": 21500,
+    "reverseForce": 10500,
+    "brakeForce": 22000,
+    "topSpeedMs": 59,
+    "maxSteerRad": 0.55,
+    "lateralGrip": 10.6,
+    "driftGrip": 2.5
+  },
+  "dimensions": {
+    "halfWidth": 0.94,
+    "halfHeight": 0.45,
+    "halfLength": 2.3,
+    "wheelRadius": 0.36,
+    "wheelWidth": 0.3,
+    "wheelTrackX": 0.85,
+    "wheelBaseFrontZ": -1.4,
+    "wheelBaseRearZ": 1.38
+  },
+  "suspension": {
+    "restLength": 0.44,
+    "springStiffness": 40000,
+    "damperStiffness": 4700
+  },
+  "visual": {
+    "bodyStyle": "fastback",
+    "primary": "#1f2e61",
+    "accent": "#818cf8"
+  },
+  "audio": {
+    "engine": "engine.v8"
+  },
+  "unlock": {
+    "winsRequired": 2
+  }
+}

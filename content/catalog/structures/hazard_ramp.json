@@ -1,0 +1,14 @@
+{
+  "$schema": "../../schema/structure.schema.json",
+  "format": "metro-rush/structure",
+  "version": 1,
+  "id": "hazard_ramp",
+  "name": "Hazard ramp",
+  "kind": "ramp",
+  "mesh": {
+    "type": "procedural",
+    "builder": "ramp"
+  },
+  "material": "hazard",
+  "size": [11, 2.8, 13]
+}

@@ -1,3 +1,7 @@
+import type { InputBatchDTO, NetAuthority } from './netsim';
+import type { SimStateWire } from './simCodec';
+import type { RaceMode, RaceStateDTO } from './race';
+
 export type TransportKind = 'webrtc' | 'websocket';
 
 export interface Vec3DTO {
@@ -22,6 +26,8 @@ export interface PeerVehicleSnapshot {
   velocity: Vec3DTO;
   speedKmh: number;
   isDrifting: boolean;
+  /** The car the peer drives (a vehicle id), so others hear its engine; absent from older clients. */
+  vehicleId?: string;
   propsSmashed: number;
   seq: number;
   timestamp: number;
@@ -33,6 +39,20 @@ export interface RoomPeerInfo {
   name: string;
   color: [number, number, number];
   joinedAt: number;
+}
+
+/**
+ * Network conditions the server adds to every link, for testing on one
+ * machine (`bun run dev:mp`). `latencyMs` is added round trip, half each way;
+ * `jitterMs` spreads each one-way delay by up to half of it either side;
+ * `loss` (0..1) drops that share of unreliable messages (car states) on each
+ * leg, client to server and server to client, as UDP would. All zero in
+ * production.
+ */
+export interface NetConditions {
+  latencyMs: number;
+  jitterMs: number;
+  loss: number;
 }
 
 export interface RunRecordDTO {
@@ -60,6 +80,11 @@ export type WsClientMessage =
       roomId: string;
       name: string;
       color: [number, number, number];
+      /**
+       * The level the client drives. The first player to bring one sets the
+       * room's level; a join on another level is refused with 'other_level'.
+       */
+      levelId?: string;
     }
   | {
       type: 'room:leave';
@@ -91,6 +116,30 @@ export type WsClientMessage =
   | {
       type: 'ping';
       sentAt: number;
+    }
+  | {
+      /** Pick the race for the next start (lobby only). */
+      type: 'race:select';
+      levelId: string;
+      missionId: string;
+      /** 'race' when absent. In cops and robbers any mission will do: only its start is used. */
+      mode?: RaceMode;
+    }
+  | {
+      /** Ready or not for the selected race. A client on another level cannot be ready. */
+      type: 'race:ready';
+      ready: boolean;
+      levelId: string;
+      /** The car the client races in; a class race refuses a car of another class. */
+      vehicleId?: string;
+    }
+  | {
+      /** The player's newest inputs, when the server runs the cars (see `netsim.ts`). */
+      type: 'input:frames';
+      roomId: string;
+      batch: InputBatchDTO;
+      /** The newest `sim:state` received, so the server can send the next as changes from it. */
+      simAck?: number;
     };
 
 export type WsServerMessage =
@@ -101,6 +150,23 @@ export type WsServerMessage =
       peers: RoomPeerInfo[];
       snapshots: PeerVehicleSnapshot[];
       serverTime: number;
+      /** Present when the server simulates a poor network. */
+      netConditions?: NetConditions;
+      /** 'server' when the server runs every car: send `input:frames`, not `ws:state`. Absent means 'client'. */
+      authority?: NetAuthority;
+      /** The room's level; absent until a player who names one has joined. */
+      levelId?: string;
+    }
+  | {
+      /** Every car the server runs in the room, after its latest step (decode with `SimStateDecoder`). */
+      type: 'sim:state';
+      roomId: string;
+      state: SimStateWire;
+    }
+  | {
+      type: 'race:state';
+      roomId: string;
+      race: RaceStateDTO;
     }
   | {
       type: 'room:peer_joined';
@@ -143,6 +209,17 @@ export type WsServerMessage =
   | {
       type: 'error';
       message: string;
+    }
+  | {
+      /**
+       * A join turned away: the room has a full grid, the server has all the
+       * rooms it takes, or the room plays another level ('other_level', with
+       * that level in `levelId` so the client can load it and join again).
+       */
+      type: 'room:refused';
+      roomId: string;
+      reason: 'full' | 'server_busy' | 'other_level';
+      levelId?: string;
     };
 
 export interface WebRTCDataPacket {

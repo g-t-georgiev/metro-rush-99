@@ -1,0 +1,14 @@
+{
+  "$schema": "../../../schema/vehicle.schema.json",
+  "format": "metro-rush/vehicle",
+  "version": 1,
+  "id": "rival_volt_green",
+  "extends": "buggy98",
+  "name": "Volt Green",
+  "roles": [
+    "rival"
+  ],
+  "visual": {
+    "primary": "#3cb20e"
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "$schema": "../schema/sound.schema.json",
+  "format": "metro-rush/sound",
+  "version": 1,
+  "id": "siren.police",
+  "bus": "sirens",
+  "loop": true,
+  "gain": 0,
+  "voices": [
+    {
+      "source": {"type": "oscillator", "wave": "square", "freqHz": 650},
+      "filter": {"type": "lowpass", "freqHz": 1400}
+    }
+  ],
+  "params": {
+    "wail": {
+      "range": [-1, 1],
+      "smoothMs": 30,
+      "drives": [
+        {"target": "voices[0].source.freqHz", "map": [430, 890]}
+      ]
+    },
+    "level": {
+      "range": [0, 1],
+      "smoothMs": 80,
+      "drives": [
+        {"target": "master.gain", "map": [0, 0.055]}
+      ]
+    }
+  }
+}

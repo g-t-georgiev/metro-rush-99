@@ -11,38 +11,41 @@
     "dev": "tsx server.ts",
     "dev:bun": "bun run server.ts",
     "dev:web": "vite --port 3000",
+    "dev:mp": "bun run scripts/devMultiplayer.ts",
     "build": "vite build && esbuild apps/server/src/index.ts --bundle --platform=node --format=esm --packages=external --external:bun:* --external:node:* --outfile=dist/server.mjs",
     "preview": "vite preview",
     "start": "node server.ts",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit && tsc --noEmit -p tests",
-    "test": "bun test tests"
+    "test": "bun test tests",
+    "content:build": "bun run scripts/gen-content.ts",
+    "content:check": "bun run scripts/gen-content.ts --check",
+    "osm:import": "bun run scripts/osmImport.ts"
   },
   "dependencies": {
-    "@google/genai": "^2.4.0",
-    "@tailwindcss/vite": "^4.3.3",
-    "@types/ws": "^8.18.2",
-    "@vitejs/plugin-react": "^6.1.1",
     "dotenv": "^17.2.3",
     "express": "^4.21.2",
-    "lucide-react": "^0.546.0",
-    "motion": "^12.23.24",
-    "react": "^19.0.1",
-    "react-dom": "^19.0.1",
-    "vite": "^8.3.0",
-    "vite-plus": "^1.8.0",
-    "ws": "^8.23.1"
+    "ws": "^8.23.1",
+    "zod": "4.6.7"
   },
   "devDependencies": {
+    "@tailwindcss/vite": "^4.3.3",
     "@types/bun": "1.4.5",
     "@types/express": "^4.17.21",
     "@types/node": "^22.14.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "@types/ws": "^8.18.2",
+    "@vitejs/plugin-react": "^6.1.1",
     "autoprefixer": "^10.4.21",
     "esbuild": "^0.25.0",
+    "lucide-react": "^0.546.0",
+    "react": "^19.0.1",
+    "react-dom": "^19.0.1",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "vite": "^8.3.0",
+    "vite-plus": "^1.8.0"
   }
 }

@@ -1,0 +1,19 @@
+{
+  "$schema": "../../schema/structure.schema.json",
+  "format": "metro-rush/structure",
+  "version": 1,
+  "id": "street_pole",
+  "name": "Street pole",
+  "kind": "prop",
+  "mesh": {
+    "type": "procedural",
+    "builder": "pole"
+  },
+  "size": [0.44, 4.4, 0.44],
+  "collider": "none",
+  "breakable": {
+    "mass": 55,
+    "breakImpulse": 0,
+    "radius": 0.4
+  }
+}

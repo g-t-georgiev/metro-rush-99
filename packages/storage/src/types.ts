@@ -1,4 +1,6 @@
-export const STORAGE_STORES = ['profiles', 'runs', 'peers', 'replays'] as const;
+export const STORAGE_STORES = ['profiles', 'runs', 'peers', 'replays', 'races', 'leaderboard', 'ghosts'] as const;
+/** Stores only the server writes (race results it refereed, time trials it checked); the HTTP API refuses writes to them. */
+export const SERVER_ONLY_STORES: readonly StorageStoreName[] = ['races', 'leaderboard', 'ghosts'];
 export type StorageStoreName = (typeof STORAGE_STORES)[number];
 
 export type StorageDriverType = 'indexeddb' | 'remote-http' | 'sqlite' | 'memory';

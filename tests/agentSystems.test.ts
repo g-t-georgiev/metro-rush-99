@@ -4,8 +4,8 @@ import {
   AgentLocomotionSystem,
   AgentPlayerCollisionSystem,
   AgentStaticCollisionSystem,
-} from '../src/ecs/agentSystems';
-import { PolicePursuitSystem } from '../src/ecs/aiSystems';
+} from '@metro/sim/ecs/agentSystems';
+import { PolicePursuitSystem } from '@metro/sim/ecs/aiSystems';
 import {
   ActiveComponent,
   KinematicBodyComponent,
@@ -13,19 +13,19 @@ import {
   PoliceBrainComponent,
   RouteFollowerComponent,
   SteeringComponent,
-} from '../src/ecs/components';
-import { AgentImpactEvent } from '../src/ecs/events';
-import { CityResource } from '../src/ecs/resources';
-import { vec3 } from '../src/engine/math';
+} from '@metro/sim/ecs/components';
+import { AgentImpactEvent } from '@metro/sim/ecs/events';
+import { CityResource } from '@metro/sim/ecs/resources';
+import { vec3 } from '@metro/sim/engine/math';
 import {
   AgentPhysicsBody,
   RaycastVehicle,
   resolveAgentStaticCollision,
   SpatialHashGrid,
   StaticBoxCollider,
-} from '../src/engine/physics';
+} from '@metro/sim/engine/physics';
 import type { CityWorld } from '../src/game/cityBuilder';
-import { getVehicleArchetype } from '../src/game/vehicles';
+import { getVehicleArchetype } from '@metro/sim/game/vehicles';
 
 const DT = 1 / 60;
 
@@ -40,18 +40,17 @@ function box(minX: number, minZ: number, maxX: number, maxZ: number, height = 20
 function fakeCity(colliders: StaticBoxCollider[]): CityWorld {
   const spatialGrid = new SpatialHashGrid(36);
   spatialGrid.build(colliders);
-  return { spatialGrid, halfExtent: 400, roadGraph: { nodes: [], loopWaypoints: [] } } as unknown as CityWorld;
+  return { spatialGrid, halfExtent: 400, roadGraph: { nodes: [] } } as unknown as CityWorld;
 }
 
 function addPlayer(world: ECSWorld, x: number, z: number): RaycastVehicle {
   const car = new RaycastVehicle(x, 0.85, z, 0);
   car.applyArchetype(getVehicleArchetype('kestrel_gt'));
-  const stub = {} as never;
   const id = world.createEntity();
   world.addComponent(
     id,
     PlayerVehicleComponent,
-    new PlayerVehicleComponent(car, stub, [stub, stub, stub, stub], stub, [stub, stub, stub, stub], stub, stub, stub),
+    new PlayerVehicleComponent(car),
   );
   return car;
 }

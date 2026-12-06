@@ -1,0 +1,17 @@
+{
+  "$schema": "../../../schema/vehicle.schema.json",
+  "format": "metro-rush/vehicle",
+  "version": 1,
+  "id": "traffic_bus_green",
+  "extends": "metro_bus",
+  "name": "Green Line Bus",
+  "roles": [
+    "traffic"
+  ],
+  "ai": {
+    "cruiseSpeedMs": 12
+  },
+  "visual": {
+    "primary": "#0a5a33"
+  }
+}

@@ -1,4 +1,4 @@
-import { GameAction, IGameInputAdapter, InputFrameBuffer, KeyBindingMap } from './types';
+import { GameAction, IGameInputAdapter, InputFrameBuffer, KeyBindingMap } from '@metro/sim/engine/input/types';
 
 export class KeyboardInputAdapter implements IGameInputAdapter {
   public readonly id = 'keyboard';

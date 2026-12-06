@@ -1,0 +1,172 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "format": {
+      "type": "string",
+      "const": "metro-rush/structure"
+    },
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 60
+    },
+    "extends": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "building",
+        "landmark",
+        "prop",
+        "ramp"
+      ]
+    },
+    "mesh": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "procedural"
+            },
+            "builder": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+            }
+          },
+          "required": [
+            "type",
+            "builder"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "mesh"
+            },
+            "url": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "type",
+            "url"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "material": {
+      "type": "string",
+      "enum": [
+        "limestone",
+        "brick",
+        "glass",
+        "concrete",
+        "steel",
+        "asphalt",
+        "grass",
+        "water",
+        "paving",
+        "hazard"
+      ]
+    },
+    "tint": {
+      "type": "string",
+      "pattern": "^#[0-9a-fA-F]{6}$"
+    },
+    "size": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      ],
+      "items": false,
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "collider": {
+      "default": "box",
+      "type": "string",
+      "enum": [
+        "box",
+        "none"
+      ]
+    },
+    "breakable": {
+      "type": "object",
+      "properties": {
+        "mass": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "kg"
+        },
+        "breakImpulse": {
+          "type": "number",
+          "minimum": 0
+        },
+        "scoreValue": {
+          "default": 1,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "radius": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      },
+      "required": [
+        "mass",
+        "breakImpulse"
+      ],
+      "additionalProperties": false
+    },
+    "mapLabel": {
+      "type": "string",
+      "maxLength": 40
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "id",
+    "name",
+    "kind",
+    "mesh"
+  ],
+  "additionalProperties": false,
+  "title": "metro-rush/structure"
+}

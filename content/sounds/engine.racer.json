@@ -1,0 +1,113 @@
+{
+  "$schema": "../schema/sound.schema.json",
+  "format": "metro-rush/sound",
+  "version": 1,
+  "id": "engine.racer",
+  "bus": "engines",
+  "loop": true,
+  "gain": 0.2,
+  "voices": [
+    {
+      "source": {
+        "type": "oscillator",
+        "wave": "sawtooth",
+        "freqHz": 90
+      },
+      "filter": {
+        "type": "lowpass",
+        "freqHz": 700,
+        "q": 5
+      }
+    },
+    {
+      "source": {
+        "type": "oscillator",
+        "wave": "sawtooth",
+        "freqHz": 180,
+        "detuneCents": -8
+      },
+      "filter": {
+        "type": "bandpass",
+        "freqHz": 1400,
+        "q": 3
+      },
+      "gain": 0.4
+    }
+  ],
+  "params": {
+    "rpm": {
+      "range": [
+        0,
+        1
+      ],
+      "smoothMs": 40,
+      "drives": [
+        {
+          "target": "voices[0].source.freqHz",
+          "map": [
+            80,
+            380
+          ]
+        },
+        {
+          "target": "voices[1].source.freqHz",
+          "map": [
+            160,
+            760
+          ]
+        },
+        {
+          "target": "voices[0].filter.freqHz",
+          "map": [
+            500,
+            2400
+          ]
+        },
+        {
+          "target": "voices[1].filter.freqHz",
+          "map": [
+            500,
+            2400
+          ]
+        },
+        {
+          "target": "master.gain",
+          "map": [
+            0.09,
+            0.16
+          ]
+        }
+      ]
+    },
+    "throttle": {
+      "range": [
+        0,
+        1
+      ],
+      "smoothMs": 50,
+      "drives": [
+        {
+          "target": "voices[0].filter.freqHz",
+          "map": [
+            0,
+            600
+          ]
+        },
+        {
+          "target": "voices[1].filter.freqHz",
+          "map": [
+            0,
+            600
+          ]
+        },
+        {
+          "target": "master.gain",
+          "map": [
+            0,
+            0.1
+          ]
+        }
+      ]
+    }
+  }
+}

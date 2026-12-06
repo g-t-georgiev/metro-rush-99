@@ -1,0 +1,29 @@
+{
+  "$schema": "../schema/theme.schema.json",
+  "format": "metro-rush/theme",
+  "version": 1,
+  "id": "harbor-dusk",
+  "name": "Harbor Dusk",
+  "description": "Sandstone, plum brick and teal glass in warm evening tones, with orange road paint.",
+  "palettes": {
+    "shirts": ["#e76f51", "#2a9d8f", "#e9c46a", "#8e5572"]
+  },
+  "materials": {
+    "limestone": {"base": "#c4a484", "accent": "#8a6a4f", "detail": "#3b2f2f", "highlight": "#ffb86b", "seed": 11, "map": "#a8896b"},
+    "brick": {"base": "#6e2f3a", "accent": "#3d1820", "detail": "#1f1a2e", "highlight": "#ff9f68", "seed": 23, "map": "#5e2a33"},
+    "glass": {"base": "#2f6f73", "accent": "#173b40", "detail": "#0e4f5c", "highlight": "#ffd9a0", "seed": 31, "map": "#2f5d61"},
+    "asphalt": {"base": "#34302e", "accent": "#f97316", "highlight": "#e7d8c9"},
+    "paving": {"base": "#b08f74", "accent": "#7a5c48", "map": "#8c6f5a"},
+    "hazard": {"base": "#e05d2f", "accent": "#2b1d16", "highlight": "#ffc46b"},
+    "concrete": {"base": "#7a6f66", "accent": "#e05d2f", "highlight": "#f3e6d8"},
+    "steel": {"base": "#5a4e46", "accent": "#3c332d", "highlight": "#f97316"},
+    "grass": {"base": "#5b7a2e", "map": "#55732b"},
+    "water": {"base": "#155e75", "accent": "#5eead4", "detail": "#0f3d4d"}
+  },
+  "sky": {"zenith": "#4a3f7a", "horizon": "#e8a07a"},
+  "fog": {"color": "#d99a7e", "density": 0.55},
+  "grade": {"exposure": 1.02, "contrast": 1.08, "saturation": 1.12, "tint": "#ffe6cc", "lift": "#140a1e", "bloom": 1.35, "vignette": 0.3},
+  "sounds": {
+    "horn": "horn.harbor"
+  }
+}

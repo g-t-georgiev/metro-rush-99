@@ -1,5 +1,7 @@
-import { Camera, Keyboard, RotateCcw, SlidersHorizontal, Smartphone, Volume2, VolumeX } from 'lucide-react';
+import { Camera, Download, Keyboard, RotateCcw, SlidersHorizontal, Smartphone, Volume2, VolumeX } from 'lucide-react';
 import { useGameWorld } from '../../hooks';
+import { installPrompt } from '../../pwa/installPrompt';
+import { useInstallState } from '../../pwa/useInstallPrompt';
 import { useTelemetry } from '../useTelemetry';
 
 interface HudHeaderProps {
@@ -13,11 +15,13 @@ interface HudHeaderProps {
 /** Title strip (car, FPS, drawbridge) and the action toolbar. */
 export function HudHeader({ touchEnabled, drawerOpen, onToggleTouch, onOpenControls, onToggleDrawer }: HudHeaderProps) {
   const world = useGameWorld();
+  const installState = useInstallState();
   const t = useTelemetry((s) => ({
     vehicleName: s.vehicleName,
     drivetrain: s.drivetrain,
     fps: s.fps,
     drawbridgeLifted: s.drawbridgeOpenRatio > 0.15,
+    hasDrawbridge: s.hasDrawbridge,
     cameraMode: s.cameraMode,
     audioMuted: s.audioMuted,
   }));
@@ -29,7 +33,7 @@ export function HudHeader({ touchEnabled, drawerOpen, onToggleTouch, onOpenContr
           Metro Rush 99
         </span>
         <span className="hidden lg:inline text-xs text-slate-300 whitespace-nowrap font-mono-tabular">
-          {t.vehicleName} ({t.drivetrain}) · {t.fps} FPS · Drawbridge {t.drawbridgeLifted ? 'LIFTED' : 'FLAT'}
+          {t.vehicleName} ({t.drivetrain}) · {t.fps} FPS{t.hasDrawbridge ? ` · Drawbridge ${t.drawbridgeLifted ? 'LIFTED' : 'FLAT'}` : ''}
         </span>
       </div>
 
@@ -66,6 +70,18 @@ export function HudHeader({ touchEnabled, drawerOpen, onToggleTouch, onOpenContr
             <Volume2 className="w-3.5 h-3.5 text-amber-400" />
           )}
         </button>
+
+        {installState === 'available' && (
+          <button
+            type="button"
+            onClick={() => void installPrompt.promptInstall()}
+            className="flex items-center gap-1 px-2 py-1.5 sm:px-2.5 text-xs font-medium text-slate-200 hover:bg-white/10 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            title="Install Metro Rush 99 as an app"
+          >
+            <Download className="w-3.5 h-3.5 text-amber-400" />
+            <span className="hidden md:inline">Install</span>
+          </button>
+        )}
 
         <button
           type="button"

@@ -1,0 +1,48 @@
+{
+  "$schema": "../../schema/vehicle.schema.json",
+  "format": "metro-rush/vehicle",
+  "version": 1,
+  "id": "comet_ev",
+  "name": "Comet EV",
+  "tagline": "1999 electric concept. Silent, instant torque, all four wheels driven.",
+  "order": 110,
+  "class": "special",
+  "physics": {
+    "drivetrain": "AWD",
+    "mass": 1260,
+    "durability": 0.95,
+    "engineForce": 22800,
+    "reverseForce": 14000,
+    "brakeForce": 26000,
+    "topSpeedMs": 60,
+    "maxSteerRad": 0.55,
+    "lateralGrip": 12.9,
+    "driftGrip": 3.2
+  },
+  "dimensions": {
+    "halfWidth": 0.95,
+    "halfHeight": 0.38,
+    "halfLength": 2.05,
+    "wheelRadius": 0.35,
+    "wheelWidth": 0.31,
+    "wheelTrackX": 0.86,
+    "wheelBaseFrontZ": -1.26,
+    "wheelBaseRearZ": 1.24
+  },
+  "suspension": {
+    "restLength": 0.4,
+    "springStiffness": 42000,
+    "damperStiffness": 5200
+  },
+  "visual": {
+    "bodyStyle": "roadster",
+    "primary": "#9fd8e8",
+    "accent": "#e8f4f8"
+  },
+  "audio": {
+    "engine": "engine.electric"
+  },
+  "unlock": {
+    "winsRequired": 4
+  }
+}

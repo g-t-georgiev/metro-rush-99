@@ -1,0 +1,314 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "format": {
+      "type": "string",
+      "const": "metro-rush/vehicle"
+    },
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 60
+    },
+    "extends": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+    },
+    "tagline": {
+      "type": "string",
+      "maxLength": 120
+    },
+    "order": {
+      "default": 100,
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    },
+    "roles": {
+      "default": [
+        "player"
+      ],
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "player",
+          "traffic",
+          "rival",
+          "police"
+        ]
+      }
+    },
+    "class": {
+      "type": "string",
+      "enum": [
+        "compact",
+        "sport",
+        "heavy",
+        "special"
+      ]
+    },
+    "ai": {
+      "type": "object",
+      "properties": {
+        "cruiseSpeedMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "m/s on an open road"
+        }
+      },
+      "required": [
+        "cruiseSpeedMs"
+      ],
+      "additionalProperties": false
+    },
+    "physics": {
+      "type": "object",
+      "properties": {
+        "drivetrain": {
+          "type": "string",
+          "enum": [
+            "FWD",
+            "RWD",
+            "AWD"
+          ]
+        },
+        "mass": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "kg"
+        },
+        "durability": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "damage multiplier; 1 = baseline"
+        },
+        "engineForce": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "N"
+        },
+        "reverseForce": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "N"
+        },
+        "brakeForce": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "N"
+        },
+        "topSpeedMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "m/s"
+        },
+        "maxSteerRad": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1.2
+        },
+        "lateralGrip": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "driftGrip": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "policeImmune": {
+          "type": "boolean"
+        },
+        "offroadGrip": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "required": [
+        "drivetrain",
+        "mass",
+        "durability",
+        "engineForce",
+        "reverseForce",
+        "brakeForce",
+        "topSpeedMs",
+        "maxSteerRad",
+        "lateralGrip",
+        "driftGrip"
+      ],
+      "additionalProperties": false
+    },
+    "dimensions": {
+      "type": "object",
+      "properties": {
+        "halfWidth": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "halfHeight": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "halfLength": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "wheelRadius": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "wheelWidth": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "wheelTrackX": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "wheelBaseFrontZ": {
+          "type": "number"
+        },
+        "wheelBaseRearZ": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "halfWidth",
+        "halfHeight",
+        "halfLength",
+        "wheelRadius",
+        "wheelWidth",
+        "wheelTrackX",
+        "wheelBaseFrontZ",
+        "wheelBaseRearZ"
+      ],
+      "additionalProperties": false
+    },
+    "suspension": {
+      "type": "object",
+      "properties": {
+        "restLength": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "springStiffness": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "damperStiffness": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      },
+      "required": [
+        "restLength",
+        "springStiffness",
+        "damperStiffness"
+      ],
+      "additionalProperties": false
+    },
+    "visual": {
+      "type": "object",
+      "properties": {
+        "bodyStyle": {
+          "type": "string",
+          "enum": [
+            "hatch",
+            "coupe",
+            "luxury",
+            "pickup",
+            "roadster",
+            "bus",
+            "cruiser",
+            "semi",
+            "fastback",
+            "racer",
+            "wagon",
+            "rally",
+            "van",
+            "dune"
+          ]
+        },
+        "primary": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "accent": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "livery": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+        }
+      },
+      "required": [
+        "bodyStyle",
+        "primary",
+        "accent"
+      ],
+      "additionalProperties": false
+    },
+    "audio": {
+      "type": "object",
+      "properties": {
+        "engine": {
+          "description": "sound id",
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+        },
+        "horn": {
+          "description": "sound id",
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "unlock": {
+      "type": "object",
+      "properties": {
+        "winsRequired": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "winsRequired"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "id",
+    "name",
+    "physics",
+    "dimensions",
+    "suspension",
+    "visual"
+  ],
+  "additionalProperties": false,
+  "title": "metro-rush/vehicle"
+}

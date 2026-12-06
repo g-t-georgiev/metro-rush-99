@@ -1,0 +1,1756 @@
+import { DrivetrainType, VehicleArchetypeId, VehicleArchetypeSpec } from '../game/vehicles';
+import { clamp, EPSILON, lerp, quat, Quat, vec3, Vec3 } from './math';
+import { PropGrid } from './propGrid';
+
+export type SurfaceType = 'asphalt' | 'sidewalk' | 'grass' | 'water';
+export type TransmissionMode = 'auto' | 'manual';
+
+export interface StaticBoxCollider {
+  kind: 'box';
+  /** Corners of the box in its own frame (as if unturned, centred where it stands). */
+  min: Vec3;
+  max: Vec3;
+  /** A box turned about the vertical through (cx, cz) by `yaw`; missing for one lined up with the axes. */
+  turn?: BoxTurn;
+}
+
+/** How a turned box is turned: about (cx, cz), with the yaw's cosine and sine kept. */
+export interface BoxTurn {
+  cx: number;
+  cz: number;
+  yaw: number;
+  cos: number;
+  sin: number;
+}
+
+/**
+ * A box `w` x `h` x `d` standing at (cx, baseY, cz), turned `yawRad` about the
+ * vertical as a render transform turns its mesh. Unturned (yaw a whole number
+ * of half-turns) it is a plain axis-aligned box; a quarter-turn swaps w and d.
+ */
+export function createBoxCollider(cx: number, baseY: number, cz: number, w: number, h: number, d: number, yawRad = 0): StaticBoxCollider {
+  const quarter = Math.round(yawRad / (Math.PI / 2));
+  const aligned = Math.abs(yawRad - quarter * (Math.PI / 2)) < 1e-6;
+  const [hw, hd] = aligned && quarter % 2 !== 0 ? [d * 0.5, w * 0.5] : [w * 0.5, d * 0.5];
+  const box: StaticBoxCollider = {
+    kind: 'box',
+    min: { x: cx - hw, y: baseY, z: cz - hd },
+    max: { x: cx + hw, y: baseY + h, z: cz + hd },
+  };
+  if (!aligned) box.turn = { cx, cz, yaw: yawRad, cos: Math.cos(yawRad), sin: Math.sin(yawRad) };
+  return box;
+}
+
+/** A world point (x, z) in a turned box's own frame, written to `out`. */
+export function boxLocalPoint(t: Readonly<BoxTurn>, x: number, z: number, out: { x: number; z: number }): { x: number; z: number } {
+  const dx = x - t.cx;
+  const dz = z - t.cz;
+  out.x = dx * t.cos - dz * t.sin + t.cx;
+  out.z = dx * t.sin + dz * t.cos + t.cz;
+  return out;
+}
+
+/** A direction (x, z) in a turned box's frame, back in world terms, written to `out`. */
+export function boxWorldDir(t: Readonly<BoxTurn>, x: number, z: number, out: { x: number; z: number }): { x: number; z: number } {
+  out.x = x * t.cos + z * t.sin;
+  out.z = -x * t.sin + z * t.cos;
+  return out;
+}
+
+const scratchLocal = { x: 0, z: 0 };
+const scratchLocal2 = { x: 0, z: 0 };
+
+export interface StaticRampCollider {
+  kind: 'ramp';
+  center: Vec3;
+  width: number;
+  height: number;
+  length: number;
+  yaw: number;
+  cosYaw: number;
+  sinYaw: number;
+  /** A road deck with crash barriers down its long sides: a car on it can't drive off them. */
+  rails?: boolean;
+}
+
+export type StaticCollider = StaticBoxCollider | StaticRampCollider;
+
+export function createRampCollider(
+  cx: number,
+  baseY: number,
+  cz: number,
+  width: number,
+  height: number,
+  length: number,
+  yawRad = 0,
+  rails = false,
+): StaticRampCollider {
+  const ramp: StaticRampCollider = {
+    kind: 'ramp',
+    center: { x: cx, y: baseY, z: cz },
+    width,
+    height,
+    length,
+    yaw: yawRad,
+    cosYaw: Math.cos(yawRad),
+    sinYaw: Math.sin(yawRad),
+  };
+  if (rails) ramp.rails = true;
+  return ramp;
+}
+
+/**
+ * Broadphase 2D XZ Spatial Hash Grid for fast O(1) collision queries across
+ * hundreds of city skyscrapers, sidewalk curbs, and ramps.
+ */
+export class SpatialHashGrid {
+  private readonly cellSize: number;
+  private readonly cells = new Map<string, StaticCollider[]>();
+  private readonly queryDedupe = new Set<StaticCollider>();
+
+  constructor(cellSize = 32) {
+    this.cellSize = cellSize;
+  }
+
+  public clear(): void {
+    this.cells.clear();
+  }
+
+  private getBoundsXZ(col: StaticCollider): { minX: number; maxX: number; minZ: number; maxZ: number } {
+    if (col.kind === 'box') {
+      const t = col.turn;
+      if (!t) return { minX: col.min.x, maxX: col.max.x, minZ: col.min.z, maxZ: col.max.z };
+      const hw = (col.max.x - col.min.x) * 0.5;
+      const hd = (col.max.z - col.min.z) * 0.5;
+      const ex = Math.abs(t.cos) * hw + Math.abs(t.sin) * hd;
+      const ez = Math.abs(t.sin) * hw + Math.abs(t.cos) * hd;
+      return { minX: t.cx - ex, maxX: t.cx + ex, minZ: t.cz - ez, maxZ: t.cz + ez };
+    }
+    const r = Math.hypot(col.width * 0.5, col.length * 0.5);
+    return {
+      minX: col.center.x - r,
+      maxX: col.center.x + r,
+      minZ: col.center.z - r,
+      maxZ: col.center.z + r,
+    };
+  }
+
+  public insert(col: StaticCollider): void {
+    const b = this.getBoundsXZ(col);
+    const ix0 = Math.floor(b.minX / this.cellSize);
+    const ix1 = Math.floor(b.maxX / this.cellSize);
+    const iz0 = Math.floor(b.minZ / this.cellSize);
+    const iz1 = Math.floor(b.maxZ / this.cellSize);
+
+    for (let ix = ix0; ix <= ix1; ix++) {
+      for (let iz = iz0; iz <= iz1; iz++) {
+        const key = `${ix},${iz}`;
+        let bucket = this.cells.get(key);
+        if (!bucket) {
+          bucket = [];
+          this.cells.set(key, bucket);
+        }
+        bucket.push(col);
+      }
+    }
+  }
+
+  public build(colliders: readonly StaticCollider[]): void {
+    this.clear();
+    for (let i = 0; i < colliders.length; i++) {
+      this.insert(colliders[i]);
+    }
+  }
+
+  public queryRadius(x: number, z: number, radius: number, out: StaticCollider[]): StaticCollider[] {
+    out.length = 0;
+    this.queryDedupe.clear();
+
+    const ix0 = Math.floor((x - radius) / this.cellSize);
+    const ix1 = Math.floor((x + radius) / this.cellSize);
+    const iz0 = Math.floor((z - radius) / this.cellSize);
+    const iz1 = Math.floor((z + radius) / this.cellSize);
+
+    for (let ix = ix0; ix <= ix1; ix++) {
+      for (let iz = iz0; iz <= iz1; iz++) {
+        const bucket = this.cells.get(`${ix},${iz}`);
+        if (!bucket) continue;
+        for (let i = 0; i < bucket.length; i++) {
+          const c = bucket[i];
+          if (!this.queryDedupe.has(c)) {
+            this.queryDedupe.add(c);
+            out.push(c);
+          }
+        }
+      }
+    }
+    return out;
+  }
+}
+
+export interface RayHit {
+  distance: number;
+  point: Vec3;
+  normal: Vec3;
+}
+
+function worldToRampLocal(ramp: StaticRampCollider, wx: number, wz: number): { lx: number; lz: number } {
+  const dx = wx - ramp.center.x;
+  const dz = wz - ramp.center.z;
+  const lx = dx * ramp.cosYaw - dz * ramp.sinYaw;
+  const lz = dx * ramp.sinYaw + dz * ramp.cosYaw;
+  return { lx, lz };
+}
+
+function rampLocalNormalToWorld(ramp: StaticRampCollider, ly: number, lz: number): Vec3 {
+  return { x: lz * ramp.sinYaw, y: ly, z: lz * ramp.cosYaw };
+}
+
+export function getRampSurfaceAt(
+  ramp: StaticRampCollider,
+  wx: number,
+  wz: number,
+): { y: number; normal: Vec3 } | null {
+  const { lx, lz } = worldToRampLocal(ramp, wx, wz);
+  const hw = ramp.width * 0.5;
+  const hl = ramp.length * 0.5;
+  if (lx < -hw || lx > hw || lz < -hl || lz > hl) {
+    return null;
+  }
+  const t = clamp((hl - lz) / ramp.length, 0, 1);
+  const y = ramp.center.y + ramp.height * t;
+  const slopeLen = Math.hypot(ramp.height, ramp.length);
+  const ly = ramp.length / slopeLen;
+  const lnz = ramp.height / slopeLen;
+  return { y, normal: rampLocalNormalToWorld(ramp, ly, lnz) };
+}
+
+export function raycastWorld(
+  origin: Readonly<Vec3>,
+  dir: Readonly<Vec3>,
+  maxDist: number,
+  colliders: readonly StaticCollider[],
+): RayHit | null {
+  let bestDist = maxDist + 1;
+  let bestPoint: Vec3 | null = null;
+  let bestNormal: Vec3 | null = null;
+
+  if (dir.y < -EPSILON) {
+    const t = -origin.y / dir.y;
+    if (t >= 0 && t <= maxDist && t < bestDist) {
+      bestDist = t;
+      bestPoint = { x: origin.x + dir.x * t, y: 0, z: origin.z + dir.z * t };
+      bestNormal = { x: 0, y: 1, z: 0 };
+    }
+  }
+
+  for (let i = 0; i < colliders.length; i++) {
+    const col = colliders[i];
+    if (col.kind === 'box') {
+      // A turned box: the ray in the box's own frame (distances along it are the same).
+      let ox = origin.x;
+      let oz = origin.z;
+      let ddx = dir.x;
+      let ddz = dir.z;
+      if (col.turn) {
+        boxLocalPoint(col.turn, origin.x, origin.z, scratchLocal);
+        ox = scratchLocal.x;
+        oz = scratchLocal.z;
+        ddx = dir.x * col.turn.cos - dir.z * col.turn.sin;
+        ddz = dir.x * col.turn.sin + dir.z * col.turn.cos;
+      }
+      let tmin = 0;
+      let tmax = maxDist;
+      let hitNx = 0;
+      let hitNy = 0;
+      let hitNz = 0;
+
+      if (Math.abs(ddx) < EPSILON) {
+        if (ox < col.min.x || ox > col.max.x) continue;
+      } else {
+        const inv = 1 / ddx;
+        let t1 = (col.min.x - ox) * inv;
+        let t2 = (col.max.x - ox) * inv;
+        let nx = -1;
+        if (t1 > t2) {
+          const tmp = t1;
+          t1 = t2;
+          t2 = tmp;
+          nx = 1;
+        }
+        if (t1 > tmin) {
+          tmin = t1;
+          hitNx = nx;
+          hitNy = 0;
+          hitNz = 0;
+        }
+        if (t2 < tmax) tmax = t2;
+        if (tmin > tmax) continue;
+      }
+
+      if (Math.abs(dir.y) < EPSILON) {
+        if (origin.y < col.min.y || origin.y > col.max.y) continue;
+      } else {
+        const inv = 1 / dir.y;
+        let t1 = (col.min.y - origin.y) * inv;
+        let t2 = (col.max.y - origin.y) * inv;
+        let ny = -1;
+        if (t1 > t2) {
+          const tmp = t1;
+          t1 = t2;
+          t2 = tmp;
+          ny = 1;
+        }
+        if (t1 > tmin) {
+          tmin = t1;
+          hitNx = 0;
+          hitNy = ny;
+          hitNz = 0;
+        }
+        if (t2 < tmax) tmax = t2;
+        if (tmin > tmax) continue;
+      }
+
+      if (Math.abs(ddz) < EPSILON) {
+        if (oz < col.min.z || oz > col.max.z) continue;
+      } else {
+        const inv = 1 / ddz;
+        let t1 = (col.min.z - oz) * inv;
+        let t2 = (col.max.z - oz) * inv;
+        let nz = -1;
+        if (t1 > t2) {
+          const tmp = t1;
+          t1 = t2;
+          t2 = tmp;
+          nz = 1;
+        }
+        if (t1 > tmin) {
+          tmin = t1;
+          hitNx = 0;
+          hitNy = 0;
+          hitNz = nz;
+        }
+        if (t2 < tmax) tmax = t2;
+        if (tmin > tmax) continue;
+      }
+
+      if (tmin >= 0 && tmin < bestDist) {
+        bestDist = tmin;
+        bestPoint = {
+          x: origin.x + dir.x * tmin,
+          y: origin.y + dir.y * tmin,
+          z: origin.z + dir.z * tmin,
+        };
+        bestNormal = { x: hitNx, y: hitNy, z: hitNz };
+        if (col.turn) {
+          boxWorldDir(col.turn, hitNx, hitNz, scratchLocal2);
+          bestNormal.x = scratchLocal2.x;
+          bestNormal.z = scratchLocal2.z;
+        }
+      }
+    } else {
+      if (dir.y >= -EPSILON) continue;
+      let t = (col.center.y + col.height * 0.5 - origin.y) / dir.y;
+      t = clamp(t, 0, maxDist);
+      for (let iter = 0; iter < 3; iter++) {
+        const px = origin.x + dir.x * t;
+        const pz = origin.z + dir.z * t;
+        const surf = getRampSurfaceAt(col, px, pz);
+        if (!surf) {
+          t = -1;
+          break;
+        }
+        t = (surf.y - origin.y) / dir.y;
+      }
+      if (t >= 0 && t <= maxDist && t < bestDist) {
+        const px = origin.x + dir.x * t;
+        const py = origin.y + dir.y * t;
+        const pz = origin.z + dir.z * t;
+        const surf = getRampSurfaceAt(col, px, pz);
+        if (surf && Math.abs(py - surf.y) < 0.45) {
+          bestDist = t;
+          bestPoint = { x: px, y: surf.y, z: pz };
+          bestNormal = surf.normal;
+        }
+      }
+    }
+  }
+
+  if (bestPoint && bestNormal) {
+    return { distance: bestDist, point: bestPoint, normal: bestNormal };
+  }
+  return null;
+}
+
+export type PropKind = 'crate' | 'barrel' | 'pole' | 'hydrant';
+
+export interface DynamicPropBody {
+  id: number;
+  kind: PropKind;
+  position: Vec3;
+  prevPosition: Vec3;
+  rotation: Quat;
+  prevRotation: Quat;
+  velocity: Vec3;
+  angularVelocity: Vec3;
+  halfExtents: Vec3;
+  radius: number;
+  mass: number;
+  hitOnce: boolean;
+  tint: [number, number, number, number];
+}
+
+// Scratch values for stepDynamicProps, so the per-prop spin allocates nothing.
+const propSpinAxis = vec3.create();
+const propSpinQ: Quat = { x: 0, y: 0, z: 0, w: 1 };
+const propNextQ: Quat = { x: 0, y: 0, z: 0, w: 1 };
+
+export function stepDynamicProps(
+  props: DynamicPropBody[],
+  arenaHalfExtent: number,
+  dt: number,
+): void {
+  const gravity = -24;
+  for (let i = 0; i < props.length; i++) {
+    const p = props[i];
+    vec3.copy(p.prevPosition, p.position);
+    quat.copy(p.prevRotation, p.rotation);
+
+    const speedSq = vec3.lenSq(p.velocity) + vec3.lenSq(p.angularVelocity);
+    const restingY = p.halfExtents.y;
+    if (p.position.y <= restingY + 0.01 && speedSq < 0.002) {
+      vec3.set(p.velocity, 0, 0, 0);
+      vec3.set(p.angularVelocity, 0, 0, 0);
+      p.position.y = restingY;
+      continue;
+    }
+
+    p.velocity.y += gravity * dt;
+    p.position.x += p.velocity.x * dt;
+    p.position.y += p.velocity.y * dt;
+    p.position.z += p.velocity.z * dt;
+
+    const wx = p.angularVelocity.x;
+    const wy = p.angularVelocity.y;
+    const wz = p.angularVelocity.z;
+    const wMag = Math.hypot(wx, wy, wz);
+    if (wMag > EPSILON) {
+      vec3.set(propSpinAxis, wx / wMag, wy / wMag, wz / wMag);
+      quat.fromAxisAngle(propSpinQ, propSpinAxis, wMag * dt);
+      quat.multiply(propNextQ, propSpinQ, p.rotation);
+      quat.normalize(p.rotation, propNextQ);
+    }
+
+    const minCenterY = p.halfExtents.y * 0.85;
+    if (p.position.y < minCenterY) {
+      p.position.y = minCenterY;
+      if (p.velocity.y < -1.5) {
+        p.velocity.y = -p.velocity.y * 0.38;
+      } else {
+        p.velocity.y = 0;
+      }
+      p.velocity.x *= Math.pow(0.08, dt);
+      p.velocity.z *= Math.pow(0.08, dt);
+      p.angularVelocity.x *= Math.pow(0.06, dt);
+      p.angularVelocity.y *= Math.pow(0.12, dt);
+      p.angularVelocity.z *= Math.pow(0.06, dt);
+    } else {
+      p.velocity.x *= Math.pow(0.75, dt);
+      p.velocity.z *= Math.pow(0.75, dt);
+      p.angularVelocity.x *= Math.pow(0.65, dt);
+      p.angularVelocity.y *= Math.pow(0.65, dt);
+      p.angularVelocity.z *= Math.pow(0.65, dt);
+    }
+
+    const bound = arenaHalfExtent - p.radius;
+    if (p.position.x < -bound) {
+      p.position.x = -bound;
+      p.velocity.x = Math.abs(p.velocity.x) * 0.5;
+    } else if (p.position.x > bound) {
+      p.position.x = bound;
+      p.velocity.x = -Math.abs(p.velocity.x) * 0.5;
+    }
+    if (p.position.z < -bound) {
+      p.position.z = -bound;
+      p.velocity.z = Math.abs(p.velocity.z) * 0.5;
+    } else if (p.position.z > bound) {
+      p.position.z = bound;
+      p.velocity.z = -Math.abs(p.velocity.z) * 0.5;
+    }
+  }
+}
+
+export interface WheelState {
+  localOffset: Vec3;
+  isFront: boolean;
+  worldHitPoint: Vec3;
+  suspensionCompression: number;
+  grounded: boolean;
+  steerAngle: number;
+  spinAngle: number;
+  visualYOffset: number;
+}
+
+export interface VehicleConfig {
+  archetypeId: VehicleArchetypeId;
+  drivetrain: DrivetrainType;
+  durability: number;
+  mass: number;
+  halfWidth: number;
+  halfHeight: number;
+  halfLength: number;
+  wheelRadius: number;
+  wheelWidth: number;
+  wheelTrackX: number;
+  wheelBaseFrontZ: number;
+  wheelBaseRearZ: number;
+  suspensionRestLength: number;
+  springStiffness: number;
+  damperStiffness: number;
+  engineForce: number;
+  reverseForce: number;
+  brakeForce: number;
+  topSpeedMs: number;
+  maxSteerRad: number;
+  lateralGrip: number;
+  driftGrip: number;
+  /** 0..1: how much of grass's lost grip and extra drag the car keeps (off-road tyres). */
+  offroadGrip?: number;
+}
+
+export const DEFAULT_ARCADE_CAR_CONFIG: VehicleConfig = {
+  archetypeId: 'kestrel_gt',
+  drivetrain: 'RWD',
+  durability: 1.15,
+  mass: 1420,
+  halfWidth: 0.96,
+  halfHeight: 0.44,
+  halfLength: 2.15,
+  wheelRadius: 0.36,
+  wheelWidth: 0.3,
+  wheelTrackX: 0.87,
+  wheelBaseFrontZ: -1.32,
+  wheelBaseRearZ: 1.32,
+  suspensionRestLength: 0.44,
+  springStiffness: 43000,
+  damperStiffness: 5300,
+  engineForce: 18600,
+  reverseForce: 10200,
+  brakeForce: 24500,
+  topSpeedMs: 55,
+  maxSteerRad: 0.56,
+  lateralGrip: 11.2,
+  driftGrip: 3.1,
+};
+
+export function vehicleConfigFromSpec(spec: VehicleArchetypeSpec): VehicleConfig {
+  return {
+    archetypeId: spec.id,
+    drivetrain: spec.drivetrain,
+    durability: spec.durability,
+    mass: spec.mass,
+    halfWidth: spec.halfWidth,
+    halfHeight: spec.halfHeight,
+    halfLength: spec.halfLength,
+    wheelRadius: spec.wheelRadius,
+    wheelWidth: spec.wheelWidth,
+    wheelTrackX: spec.wheelTrackX,
+    wheelBaseFrontZ: spec.wheelBaseFrontZ,
+    wheelBaseRearZ: spec.wheelBaseRearZ,
+    suspensionRestLength: spec.suspensionRestLength,
+    springStiffness: spec.springStiffness,
+    damperStiffness: spec.damperStiffness,
+    engineForce: spec.engineForce,
+    reverseForce: spec.reverseForce,
+    brakeForce: spec.brakeForce,
+    topSpeedMs: spec.topSpeedMs,
+    maxSteerRad: spec.maxSteerRad,
+    lateralGrip: spec.lateralGrip,
+    driftGrip: spec.driftGrip,
+    offroadGrip: spec.offroadGrip,
+  };
+}
+
+export interface AgentPhysicsBody {
+  position: Vec3;
+  velocity: Vec3;
+  mass: number;
+  radius: number;
+  stunTimer: number;
+  headingRad: number;
+  /** Height of the body's origin above the ground it drives on; `position.y` follows the ground (a bridge deck). */
+  rideHeight?: number;
+}
+
+/** Plain-data copy of a vehicle's dynamic state (used to survive a world rebuild). */
+export interface VehicleStateSnapshot {
+  position: Vec3;
+  rotation: Quat;
+  velocity: Vec3;
+  angularVelocity: Vec3;
+  health: number;
+  disabledTimer: number;
+  propsSmashed: number;
+  deformLevels: [number, number, number, number];
+  transmissionMode: TransmissionMode;
+  manualGear: number;
+  weatherGripMultiplier: number;
+  difficultyDamageScale: number;
+}
+
+/** The car's full dynamic state (see `RaycastVehicle.saveDynamics`), as plain numbers for the wire. */
+export interface VehicleDynamics {
+  position: [number, number, number];
+  rotation: [number, number, number, number];
+  velocity: [number, number, number];
+  angularVelocity: [number, number, number];
+  steer: number;
+  suspension: [number, number, number, number];
+  health: number;
+  disabledTimer: number;
+  deformLevels: [number, number, number, number];
+  transmissionMode: TransmissionMode;
+  manualGear: number;
+  reverseArmed: boolean;
+  stoppedSec: number;
+}
+
+export class RaycastVehicle {
+  public config: VehicleConfig;
+
+  public readonly position: Vec3 = vec3.create(0, 1.0, 0);
+  public readonly prevPosition: Vec3 = vec3.create(0, 1.0, 0);
+  public readonly rotation: Quat = quat.identity();
+  public readonly prevRotation: Quat = quat.identity();
+
+  public readonly velocity: Vec3 = vec3.create(0, 0, 0);
+  public readonly angularVelocity: Vec3 = vec3.create(0, 0, 0);
+
+  public readonly wheels: [WheelState, WheelState, WheelState, WheelState];
+
+  public visualPitch = 0;
+  public visualRoll = 0;
+  public steerInputSmoothed = 0;
+  public forwardSpeedMs = 0;
+  public isDrifting = false;
+  /** Automatic box: false after braking from speed, until the car has sat still for `REVERSE_DELAY_SEC`. */
+  private reverseArmed = true;
+  private stoppedSec = 0;
+  public groundedCount = 0;
+  public propsSmashed = 0;
+
+  // Expanded Simulation State
+  public transmissionMode: TransmissionMode = 'auto';
+  public manualGear = 1; // -1 = R, 0 = N, 1..5 = Forward
+  public health = 100;
+  public maxHealth = 100;
+  public disabledTimer = 0;
+  public difficultyDamageScale = 1.0;
+  public currentSurface: SurfaceType = 'asphalt';
+  public weatherGripMultiplier = 1.0;
+  public lastImpactDeltaV = 0;
+  public readonly lastImpactPoint: Vec3 = vec3.create();
+  public deformLevels: [number, number, number, number] = [0, 0, 0, 0]; // Front, Rear, Left, Right
+
+  private readonly spawnPos: Vec3 = vec3.create(0, 1.0, 0);
+  private readonly spawnYaw: number;
+
+  private readonly tmpForward = vec3.create();
+  private readonly tmpRight = vec3.create();
+  private readonly tmpUp = vec3.create();
+  private readonly tmpDown = vec3.create();
+  private readonly tmpForce = vec3.create();
+  private readonly tmpTorque = vec3.create();
+  private readonly nearbyScratch: StaticCollider[] = [];
+
+  constructor(
+    spawnX = 0,
+    spawnY = 0.85,
+    spawnZ = 32,
+    spawnYawRad = 0,
+    config: VehicleConfig = DEFAULT_ARCADE_CAR_CONFIG,
+  ) {
+    this.config = { ...config };
+    this.spawnYaw = spawnYawRad;
+    vec3.set(this.spawnPos, spawnX, spawnY, spawnZ);
+
+    const makeWheel = (x: number, y: number, z: number, isFront: boolean): WheelState => ({
+      localOffset: { x, y, z },
+      isFront,
+      worldHitPoint: vec3.create(),
+      suspensionCompression: 0.4,
+      grounded: false,
+      steerAngle: 0,
+      spinAngle: 0,
+      visualYOffset: -0.22,
+    });
+
+    this.wheels = [
+      makeWheel(-config.wheelTrackX, 0.08, config.wheelBaseFrontZ, true),
+      makeWheel(config.wheelTrackX, 0.08, config.wheelBaseFrontZ, true),
+      makeWheel(-config.wheelTrackX, 0.08, config.wheelBaseRearZ, false),
+      makeWheel(config.wheelTrackX, 0.08, config.wheelBaseRearZ, false),
+    ];
+
+    this.reset();
+  }
+
+  public applyArchetype(spec: VehicleArchetypeSpec): void {
+    this.config = vehicleConfigFromSpec(spec);
+    this.wheels[0].localOffset = { x: -spec.wheelTrackX, y: WHEEL_ANCHOR_Y, z: spec.wheelBaseFrontZ };
+    this.wheels[1].localOffset = { x: spec.wheelTrackX, y: WHEEL_ANCHOR_Y, z: spec.wheelBaseFrontZ };
+    this.wheels[2].localOffset = { x: -spec.wheelTrackX, y: WHEEL_ANCHOR_Y, z: spec.wheelBaseRearZ };
+    this.wheels[3].localOffset = { x: spec.wheelTrackX, y: WHEEL_ANCHOR_Y, z: spec.wheelBaseRearZ };
+    this.health = 100;
+    this.disabledTimer = 0;
+    this.deformLevels = [0, 0, 0, 0];
+  }
+
+  public snapshot(): VehicleStateSnapshot {
+    return {
+      position: vec3.clone(this.position),
+      rotation: { ...this.rotation },
+      velocity: vec3.clone(this.velocity),
+      angularVelocity: vec3.clone(this.angularVelocity),
+      health: this.health,
+      disabledTimer: this.disabledTimer,
+      propsSmashed: this.propsSmashed,
+      deformLevels: [...this.deformLevels],
+      transmissionMode: this.transmissionMode,
+      manualGear: this.manualGear,
+      weatherGripMultiplier: this.weatherGripMultiplier,
+      difficultyDamageScale: this.difficultyDamageScale,
+    };
+  }
+
+  /** Restore dynamic state captured by snapshot(); call after applyArchetype. */
+  public restore(s: VehicleStateSnapshot): void {
+    vec3.copy(this.position, s.position);
+    vec3.copy(this.prevPosition, s.position);
+    quat.copy(this.rotation, s.rotation);
+    quat.copy(this.prevRotation, s.rotation);
+    vec3.copy(this.velocity, s.velocity);
+    vec3.copy(this.angularVelocity, s.angularVelocity);
+    this.health = s.health;
+    this.disabledTimer = s.disabledTimer;
+    this.propsSmashed = s.propsSmashed;
+    this.deformLevels = [...s.deformLevels];
+    this.transmissionMode = s.transmissionMode;
+    this.manualGear = s.manualGear;
+    this.weatherGripMultiplier = s.weatherGripMultiplier;
+    this.difficultyDamageScale = s.difficultyDamageScale;
+  }
+
+  /**
+   * Everything a step reads from the car besides its inputs and the world, so
+   * that loading it and replaying the same inputs gives the same result: the
+   * server's correction and the client's replay of unacknowledged inputs.
+   */
+  public saveDynamics(): VehicleDynamics {
+    const v3 = (v: Vec3): [number, number, number] => [v.x, v.y, v.z];
+    return {
+      position: v3(this.position),
+      rotation: [this.rotation.x, this.rotation.y, this.rotation.z, this.rotation.w],
+      velocity: v3(this.velocity),
+      angularVelocity: v3(this.angularVelocity),
+      steer: this.steerInputSmoothed,
+      suspension: [
+        this.wheels[0].suspensionCompression,
+        this.wheels[1].suspensionCompression,
+        this.wheels[2].suspensionCompression,
+        this.wheels[3].suspensionCompression,
+      ],
+      health: this.health,
+      disabledTimer: this.disabledTimer,
+      deformLevels: [...this.deformLevels],
+      transmissionMode: this.transmissionMode,
+      manualGear: this.manualGear,
+      reverseArmed: this.reverseArmed,
+      stoppedSec: this.stoppedSec,
+    };
+  }
+
+  public loadDynamics(d: VehicleDynamics): void {
+    vec3.set(this.position, d.position[0], d.position[1], d.position[2]);
+    vec3.copy(this.prevPosition, this.position);
+    this.rotation.x = d.rotation[0];
+    this.rotation.y = d.rotation[1];
+    this.rotation.z = d.rotation[2];
+    this.rotation.w = d.rotation[3];
+    quat.copy(this.prevRotation, this.rotation);
+    vec3.set(this.velocity, d.velocity[0], d.velocity[1], d.velocity[2]);
+    vec3.set(this.angularVelocity, d.angularVelocity[0], d.angularVelocity[1], d.angularVelocity[2]);
+    quat.getForward(this.tmpForward, this.rotation);
+    this.forwardSpeedMs = vec3.dot(this.velocity, this.tmpForward);
+    this.steerInputSmoothed = d.steer;
+    for (let i = 0; i < 4; i++) this.wheels[i].suspensionCompression = d.suspension[i];
+    this.health = d.health;
+    this.disabledTimer = d.disabledTimer;
+    this.deformLevels = [...d.deformLevels];
+    this.transmissionMode = d.transmissionMode;
+    this.manualGear = d.manualGear;
+    this.reverseArmed = d.reverseArmed;
+    this.stoppedSec = d.stoppedSec;
+  }
+
+  public shiftUp(): void {
+    if (this.transmissionMode !== 'manual') return;
+    if (this.manualGear < 5) {
+      this.manualGear++;
+    }
+  }
+
+  public shiftDown(): void {
+    if (this.transmissionMode !== 'manual') return;
+    if (this.manualGear > -1) {
+      this.manualGear--;
+    }
+  }
+
+  public reset(x = this.spawnPos.x, y = this.spawnPos.y, z = this.spawnPos.z, yaw = this.spawnYaw): void {
+    vec3.set(this.position, x, y, z);
+    vec3.set(this.prevPosition, x, y, z);
+    quat.fromEulerYXZ(this.rotation, yaw, 0, 0);
+    quat.copy(this.prevRotation, this.rotation);
+    vec3.set(this.velocity, 0, 0, 0);
+    vec3.set(this.angularVelocity, 0, 0, 0);
+    this.visualPitch = 0;
+    this.visualRoll = 0;
+    this.reverseArmed = true;
+    this.stoppedSec = 0;
+    this.steerInputSmoothed = 0;
+    this.forwardSpeedMs = 0;
+    this.isDrifting = false;
+    this.health = 100;
+    this.disabledTimer = 0;
+    this.manualGear = 1;
+    this.lastImpactDeltaV = 0;
+    this.deformLevels = [0, 0, 0, 0];
+  }
+
+  public applyDamageImpulse(deltaV: number, contactNormalX = 0, contactNormalZ = 0): void {
+    this.lastImpactDeltaV = Math.max(this.lastImpactDeltaV, deltaV);
+    if (deltaV <= 5.0) return;
+
+    const rawDamage = ((deltaV - 5.0) * 1.9 * this.difficultyDamageScale) / Math.max(0.5, this.config.durability);
+    this.health = Math.max(0, this.health - rawDamage);
+
+    // Local quadrant deformation tracking (Front=0, Rear=1, Left=2, Right=3)
+    quat.getForward(this.tmpForward, this.rotation);
+    quat.getRight(this.tmpRight, this.rotation);
+    // contactNormal points from the car toward what it hit, so a positive dot
+    // with forward means the nose took the hit.
+    const fDot = contactNormalX * this.tmpForward.x + contactNormalZ * this.tmpForward.z;
+    const rDot = contactNormalX * this.tmpRight.x + contactNormalZ * this.tmpRight.z;
+    const mag = clamp(rawDamage / 35, 0.08, 0.45);
+    if (fDot > 0.35) this.deformLevels[0] = clamp(this.deformLevels[0] + mag, 0, 1);
+    else if (fDot < -0.35) this.deformLevels[1] = clamp(this.deformLevels[1] + mag, 0, 1);
+    if (rDot < -0.35) this.deformLevels[2] = clamp(this.deformLevels[2] + mag, 0, 1);
+    else if (rDot > 0.35) this.deformLevels[3] = clamp(this.deformLevels[3] + mag, 0, 1);
+
+    if (this.health <= 0 && this.disabledTimer <= 0) {
+      this.disabledTimer = 2.6;
+    }
+  }
+
+  public step(
+    inputs: { throttle: number; brake: number; steer: number; handbrake: boolean },
+    collidersOrGrid: readonly StaticCollider[] | SpatialHashGrid,
+    props: DynamicPropBody[] | PropGrid,
+    arenaHalfExtent: number,
+    dt: number,
+    surfaceAt?: (x: number, z: number, y?: number) => SurfaceType,
+  ): void {
+    this.lastImpactDeltaV = 0;
+    vec3.copy(this.prevPosition, this.position);
+    quat.copy(this.prevRotation, this.rotation);
+
+    if (this.disabledTimer > 0) {
+      this.disabledTimer -= dt;
+      if (this.disabledTimer <= 0) {
+        this.disabledTimer = 0;
+        this.health = 50; // Roadside tow repair
+      }
+    }
+
+    // A wrecked (disabled) vehicle ignores driver input and is dragged to a halt
+    // by the tow drag below. It must never fall into the automatic reverse branch.
+    const disabled = this.disabledTimer > 0;
+    const effThrottle = disabled ? 0 : inputs.throttle;
+    const effBrake = disabled ? 0 : inputs.brake;
+    const effHandbrake = disabled ? false : inputs.handbrake;
+
+    const colliders =
+      collidersOrGrid instanceof SpatialHashGrid
+        ? collidersOrGrid.queryRadius(this.position.x, this.position.z, 22, this.nearbyScratch)
+        : collidersOrGrid;
+
+    this.currentSurface = surfaceAt ? surfaceAt(this.position.x, this.position.z, this.position.y) : 'asphalt';
+    const awdBonus = this.config.drivetrain === 'AWD' ? 0.12 : 0;
+    const offroad = this.config.offroadGrip ?? 0;
+    // Off-road tyres win back part of what grass takes: grip toward 1, drag toward none.
+    const grassGrip = Math.min(1, 0.68 + awdBonus + (1 - 0.68 - awdBonus) * offroad);
+    const surfaceGrip =
+      this.currentSurface === 'water'
+        ? 0.42 + awdBonus
+        : this.currentSurface === 'grass'
+          ? grassGrip
+          : this.currentSurface === 'sidewalk'
+            ? 0.94
+            : 1.0;
+    const surfaceDrag =
+      this.currentSurface === 'water' ? 2.8 : this.currentSurface === 'grass' ? 1 + 0.38 * (1 - offroad) : 1.0;
+
+    const cfg = this.config;
+    const gravity = VEHICLE_GRAVITY;
+
+    quat.getForward(this.tmpForward, this.rotation);
+    quat.getRight(this.tmpRight, this.rotation);
+    quat.getUp(this.tmpUp, this.rotation);
+
+    vec3.set(
+      this.tmpDown,
+      -this.tmpUp.x * 0.55,
+      lerp(-1, -this.tmpUp.y, 0.55),
+      -this.tmpUp.z * 0.55,
+    );
+    vec3.normalize(this.tmpDown, this.tmpDown);
+
+    vec3.set(this.tmpForce, 0, cfg.mass * gravity, 0);
+    vec3.set(this.tmpTorque, 0, 0, 0);
+
+    const rayMax = cfg.suspensionRestLength + cfg.wheelRadius;
+    this.groundedCount = 0;
+
+    const steerRate = Math.abs(inputs.steer) > 0.05 ? 9.5 : 13.0;
+    this.steerInputSmoothed = lerp(this.steerInputSmoothed, inputs.steer, 1 - Math.exp(-steerRate * dt));
+
+    const speedAbs = vec3.len(this.velocity);
+    const speedNorm = clamp(speedAbs / cfg.topSpeedMs, 0, 1);
+    const maxSteerAngle = lerp(cfg.maxSteerRad, cfg.maxSteerRad * 0.44, Math.pow(speedNorm, 0.75));
+    const frontSteerAngle = this.steerInputSmoothed * maxSteerAngle;
+
+    this.forwardSpeedMs = vec3.dot(this.velocity, this.tmpForward);
+    const lateralSpeed = vec3.dot(this.velocity, this.tmpRight);
+
+    for (let i = 0; i < 4; i++) {
+      const w = this.wheels[i];
+      const worldAnchor = vec3.create();
+      quat.rotateVec3(worldAnchor, this.rotation, w.localOffset);
+      const rVec = vec3.clone(worldAnchor);
+      vec3.add(worldAnchor, worldAnchor, this.position);
+
+      const hit = raycastWorld(worldAnchor, this.tmpDown, rayMax, colliders);
+      if (hit) {
+        this.groundedCount++;
+        w.grounded = true;
+        vec3.copy(w.worldHitPoint, hit.point);
+
+        const currentLength = clamp(hit.distance - cfg.wheelRadius, 0, cfg.suspensionRestLength);
+        const compression = clamp(
+          (cfg.suspensionRestLength - currentLength) / cfg.suspensionRestLength,
+          0,
+          1,
+        );
+        const compressionVel = (compression - w.suspensionCompression) / dt;
+        w.suspensionCompression = compression;
+
+        const springForce = compression * cfg.springStiffness;
+        const damperForce = compressionVel * cfg.damperStiffness * cfg.suspensionRestLength;
+        const normalForce = clamp(springForce + damperForce, 0, cfg.mass * 44);
+
+        const fDirX = lerp(hit.normal.x, 0, 0.25);
+        const fDirY = lerp(hit.normal.y, 1, 0.25);
+        const fDirZ = lerp(hit.normal.z, 0, 0.25);
+        const fx = fDirX * normalForce;
+        const fy = fDirY * normalForce;
+        const fz = fDirZ * normalForce;
+
+        this.tmpForce.x += fx;
+        this.tmpForce.y += fy;
+        this.tmpForce.z += fz;
+
+        this.tmpTorque.x += (rVec.y * fz - rVec.z * fy) * 0.65;
+        this.tmpTorque.z += (rVec.x * fy - rVec.y * fx) * 0.65;
+
+        w.visualYOffset = -currentLength + w.localOffset.y;
+      } else {
+        w.grounded = false;
+        w.suspensionCompression = lerp(w.suspensionCompression, 0, 10 * dt);
+        w.visualYOffset = -cfg.suspensionRestLength + w.localOffset.y;
+      }
+
+      w.steerAngle = w.isFront ? frontSteerAngle : 0;
+      w.spinAngle -= (this.forwardSpeedMs / cfg.wheelRadius) * dt;
+    }
+
+    const totalGripScale = clamp(surfaceGrip * this.weatherGripMultiplier, 0.35, 1.15);
+
+    if (this.groundedCount > 0) {
+      const tractionScale = (0.4 + 0.6 * (this.groundedCount / 4)) * Math.min(1.05, totalGripScale + 0.15);
+
+      let longForce = 0;
+      if (this.transmissionMode === 'manual') {
+        // Manual Gear Curve (-1=R, 0=N, 1..5=Forward)
+        const gearTopFractions = [0, 0.25, 0.45, 0.66, 0.85, 1.0];
+        if (this.manualGear === -1) {
+          if (effThrottle > 0.01 && this.forwardSpeedMs > -22) {
+            longForce -= cfg.reverseForce * effThrottle;
+          }
+          if (effBrake > 0.01) {
+            longForce += Math.sign(-this.forwardSpeedMs) * cfg.brakeForce * effBrake;
+          }
+        } else if (this.manualGear === 0) {
+          if (effBrake > 0.01 && Math.abs(this.forwardSpeedMs) > 0.4) {
+            longForce -= Math.sign(this.forwardSpeedMs) * cfg.brakeForce * effBrake;
+          }
+        } else {
+          const gearMaxSpeed = cfg.topSpeedMs * (gearTopFractions[this.manualGear] ?? 1.0);
+          const gearPowerBoost = 1.25 - this.manualGear * 0.08;
+          if (effThrottle > 0.01) {
+            if (this.forwardSpeedMs < gearMaxSpeed) {
+              const ratio = clamp(this.forwardSpeedMs / gearMaxSpeed, 0, 1);
+              longForce += cfg.engineForce * gearPowerBoost * effThrottle * (1 - Math.pow(ratio, 2.5));
+            } else {
+              // Rev limiter drag above current gear ceiling
+              longForce -= (this.forwardSpeedMs - gearMaxSpeed) * cfg.mass * 1.8;
+            }
+          }
+          if (effBrake > 0.01 && this.forwardSpeedMs > 0.5) {
+            longForce -= cfg.brakeForce * effBrake;
+          }
+        }
+      } else {
+        // Automatic Arcade Mode
+        if (effThrottle > 0.01) {
+          if (this.forwardSpeedMs < -2.0) {
+            longForce += cfg.brakeForce * effThrottle;
+          } else {
+            const topRatio = clamp(this.forwardSpeedMs / cfg.topSpeedMs, 0, 1);
+            const accelCurve = 1.0 - Math.pow(topRatio, 2.2);
+            longForce += cfg.engineForce * effThrottle * accelCurve;
+          }
+        }
+
+        if (effBrake > 0.01) {
+          if (this.forwardSpeedMs > 1.8) {
+            longForce -= cfg.brakeForce * effBrake;
+            this.reverseArmed = false;
+            this.stoppedSec = 0;
+          } else if (!this.reverseArmed) {
+            // Braked down from speed: come to a full stop and pause before reverse
+            // engages, instead of rolling straight on into reverse.
+            longForce -= this.forwardSpeedMs * cfg.mass * COAST_HOLD_RATE * 2;
+            this.stoppedSec = Math.abs(this.forwardSpeedMs) < 0.3 ? this.stoppedSec + dt : 0;
+            if (this.stoppedSec >= REVERSE_DELAY_SEC) this.reverseArmed = true;
+          } else if (this.forwardSpeedMs > -22) {
+            longForce -= cfg.reverseForce * effBrake;
+          }
+        } else {
+          this.reverseArmed = true;
+          this.stoppedSec = 0;
+        }
+      }
+
+      if (effHandbrake && Math.abs(this.forwardSpeedMs) > 1.0) {
+        longForce -= Math.sign(this.forwardSpeedMs) * cfg.brakeForce * 0.42;
+      }
+
+      // Surface drag + rolling resistance (wrecked cars get a heavy tow drag instead)
+      if (disabled) {
+        longForce -= this.forwardSpeedMs * cfg.mass * 1.6;
+      } else if (effThrottle < 0.01 && effBrake < 0.01) {
+        // Light rolling drag at speed; near a standstill the brakes hold, so a car
+        // that just stopped (or backed up) settles instead of creeping on.
+        const hold = Math.abs(this.forwardSpeedMs) < COAST_HOLD_SPEED_MS ? COAST_HOLD_RATE : 0.09 * surfaceDrag;
+        longForce -= this.forwardSpeedMs * cfg.mass * hold;
+      } else if (surfaceDrag > 1.05) {
+        longForce -= this.forwardSpeedMs * cfg.mass * 0.25 * (surfaceDrag - 1);
+      }
+
+      this.tmpForce.x += this.tmpForward.x * longForce * tractionScale;
+      this.tmpForce.y += this.tmpForward.y * longForce * tractionScale;
+      this.tmpForce.z += this.tmpForward.z * longForce * tractionScale;
+
+      const driftActive =
+        (effHandbrake && Math.abs(this.forwardSpeedMs) > 6.0) ||
+        (Math.abs(lateralSpeed) > 5.5 && Math.abs(this.forwardSpeedMs) > 9.0);
+      this.isDrifting = driftActive;
+
+      const baseLateralGrip = effHandbrake ? cfg.driftGrip : cfg.lateralGrip;
+      const latKillAccel = -lateralSpeed * baseLateralGrip * totalGripScale * (0.4 + 0.6 * (this.groundedCount / 4));
+      this.tmpForce.x += this.tmpRight.x * latKillAccel * cfg.mass;
+      this.tmpForce.z += this.tmpRight.z * latKillAccel * cfg.mass;
+
+      const forwardSign = this.forwardSpeedMs >= -0.5 ? 1 : -1;
+      const steerSpeedFactor = clamp(Math.abs(this.forwardSpeedMs) / 7.5, 0, 1);
+      const drivetrainYawFactor = cfg.drivetrain === 'FWD' ? 0.92 : cfg.drivetrain === 'RWD' ? 1.06 : 1.0;
+      const driftTurnBoost = effHandbrake ? 1.38 : 1.0;
+      const targetYawRate =
+        this.steerInputSmoothed *
+        2.95 *
+        steerSpeedFactor *
+        forwardSign *
+        driftTurnBoost *
+        drivetrainYawFactor *
+        clamp(totalGripScale, 0.62, 1.05) *
+        lerp(1.0, 0.65, speedNorm);
+
+      const currentYaw = vec3.dot(this.angularVelocity, this.tmpUp);
+      const yawAccel = (targetYawRate - currentYaw) * (effHandbrake ? 10.0 : 14.5);
+      const yawTorqueScale = cfg.mass * 0.64;
+      this.tmpTorque.x += this.tmpUp.x * yawAccel * yawTorqueScale;
+      this.tmpTorque.y += this.tmpUp.y * yawAccel * yawTorqueScale;
+      this.tmpTorque.z += this.tmpUp.z * yawAccel * yawTorqueScale;
+    } else {
+      this.isDrifting = false;
+      const pitchErr = this.tmpForward.y;
+      const rollErr = -this.tmpRight.y;
+      this.angularVelocity.x = lerp(this.angularVelocity.x, -pitchErr * 1.4, 2.2 * dt);
+      this.angularVelocity.z = lerp(this.angularVelocity.z, -rollErr * 1.4, 2.2 * dt);
+    }
+
+    const invMass = 1 / cfg.mass;
+    this.velocity.x += this.tmpForce.x * invMass * dt;
+    this.velocity.y += this.tmpForce.y * invMass * dt;
+    this.velocity.z += this.tmpForce.z * invMass * dt;
+
+    // Inertia tensor scaled by mass/dimensions
+    const massRatio = cfg.mass / 1420;
+    const ixInv = 1 / (1900 * massRatio);
+    const iyInv = 1 / (2500 * massRatio);
+    const izInv = 1 / (1200 * massRatio);
+
+    const localTx = vec3.dot(this.tmpTorque, this.tmpRight);
+    const localTy = vec3.dot(this.tmpTorque, this.tmpUp);
+    const localTz = vec3.dot(this.tmpTorque, this.tmpForward);
+
+    this.angularVelocity.x +=
+      (this.tmpRight.x * localTx * ixInv + this.tmpUp.x * localTy * iyInv + this.tmpForward.x * localTz * izInv) * dt;
+    this.angularVelocity.y +=
+      (this.tmpRight.y * localTx * ixInv + this.tmpUp.y * localTy * iyInv + this.tmpForward.y * localTz * izInv) * dt;
+    this.angularVelocity.z +=
+      (this.tmpRight.z * localTx * ixInv + this.tmpUp.z * localTy * iyInv + this.tmpForward.z * localTz * izInv) * dt;
+
+    const angDamp = this.groundedCount > 0 ? Math.pow(0.015, dt) : Math.pow(0.35, dt);
+    const yawDamp = Math.pow(0.08, dt);
+    this.angularVelocity.x *= angDamp;
+    this.angularVelocity.z *= angDamp;
+    this.angularVelocity.y *= yawDamp;
+
+    this.position.x += this.velocity.x * dt;
+    this.position.y += this.velocity.y * dt;
+    this.position.z += this.velocity.z * dt;
+
+    const wMag = vec3.len(this.angularVelocity);
+    if (wMag > EPSILON) {
+      const dq: Quat = { x: 0, y: 0, z: 0, w: 1 };
+      quat.fromAxisAngle(
+        dq,
+        {
+          x: this.angularVelocity.x / wMag,
+          y: this.angularVelocity.y / wMag,
+          z: this.angularVelocity.z / wMag,
+        },
+        wMag * dt,
+      );
+      const nextQ: Quat = { x: 0, y: 0, z: 0, w: 1 };
+      quat.multiply(nextQ, dq, this.rotation);
+      quat.normalize(this.rotation, nextQ);
+    }
+
+    this.resolveStaticCollisions(colliders, arenaHalfExtent);
+    this.resolvePropCollisions(props);
+
+    quat.getUp(this.tmpUp, this.rotation);
+    if (this.tmpUp.y < 0.25 && speedAbs < 2.2) {
+      const upright: Quat = { x: 0, y: this.rotation.y, z: 0, w: this.rotation.w };
+      quat.normalize(upright, upright);
+      quat.slerp(this.rotation, this.rotation, upright, 6 * dt);
+      this.position.y = Math.max(this.position.y, 0.85);
+    }
+
+    const accelSign = effThrottle - effBrake;
+    const targetPitch =
+      this.groundedCount > 0
+        ? clamp(accelSign * 0.045 - this.velocity.y * 0.008, -0.09, 0.09)
+        : clamp(this.velocity.y * 0.012, -0.15, 0.15);
+    const targetRoll =
+      this.groundedCount > 0
+        ? clamp(-lateralSpeed * 0.013 - this.steerInputSmoothed * (speedNorm * 0.055), -0.13, 0.13)
+        : 0;
+
+    this.visualPitch = lerp(this.visualPitch, targetPitch, 10 * dt);
+    this.visualRoll = lerp(this.visualRoll, targetRoll, 11 * dt);
+  }
+
+  private resolveStaticCollisions(colliders: readonly StaticCollider[], arenaHalfExtent: number): void {
+    const cfg = this.config;
+    const bodyRadius = Math.max(0.95, cfg.halfWidth * 1.05);
+    const minChassisY = cfg.halfHeight;
+    if (this.position.y < minChassisY) {
+      this.position.y = minChassisY;
+      if (this.velocity.y < 0) this.velocity.y = 0;
+    }
+
+    quat.getForward(this.tmpForward, this.rotation);
+    const span = Math.max(1.0, cfg.halfLength - 0.85);
+    const sampleOffsets = [-span, 0, span];
+    const wallLimit = arenaHalfExtent - bodyRadius;
+
+    for (let s = 0; s < sampleOffsets.length; s++) {
+      const off = sampleOffsets[s];
+      const sx = this.position.x + this.tmpForward.x * off;
+      const sz = this.position.z + this.tmpForward.z * off;
+
+      if (sx < -wallLimit) {
+        this.position.x += -wallLimit - sx;
+        if (this.velocity.x < 0) {
+          const dv = Math.abs(this.velocity.x) * 1.18;
+          this.applyDamageImpulse(dv, -1, 0);
+          vec3.set(this.lastImpactPoint, sx, this.position.y, sz);
+          this.velocity.x = -this.velocity.x * 0.18;
+          this.velocity.z *= 0.94;
+        }
+      } else if (sx > wallLimit) {
+        this.position.x -= sx - wallLimit;
+        if (this.velocity.x > 0) {
+          const dv = Math.abs(this.velocity.x) * 1.18;
+          this.applyDamageImpulse(dv, 1, 0);
+          vec3.set(this.lastImpactPoint, sx, this.position.y, sz);
+          this.velocity.x = -this.velocity.x * 0.18;
+          this.velocity.z *= 0.94;
+        }
+      }
+
+      if (sz < -wallLimit) {
+        this.position.z += -wallLimit - sz;
+        if (this.velocity.z < 0) {
+          const dv = Math.abs(this.velocity.z) * 1.18;
+          this.applyDamageImpulse(dv, 0, -1);
+          vec3.set(this.lastImpactPoint, sx, this.position.y, sz);
+          this.velocity.z = -this.velocity.z * 0.18;
+          this.velocity.x *= 0.94;
+        }
+      } else if (sz > wallLimit) {
+        this.position.z -= sz - wallLimit;
+        if (this.velocity.z > 0) {
+          const dv = Math.abs(this.velocity.z) * 1.18;
+          this.applyDamageImpulse(dv, 0, 1);
+          vec3.set(this.lastImpactPoint, sx, this.position.y, sz);
+          this.velocity.z = -this.velocity.z * 0.18;
+          this.velocity.x *= 0.94;
+        }
+      }
+    }
+
+    for (let i = 0; i < colliders.length; i++) {
+      const col = colliders[i];
+      if (col.kind === 'box') {
+        this.collideStaticBox(col, sampleOffsets, bodyRadius);
+      } else {
+        const surf = getRampSurfaceAt(col, this.position.x, this.position.z);
+        if (surf) {
+          const minBodyY = surf.y + cfg.halfHeight + 0.08;
+          if (this.position.y < minBodyY && this.position.y > surf.y - 1.2) {
+            this.position.y = minBodyY;
+            const vn = vec3.dot(this.velocity, surf.normal);
+            if (vn < 0) {
+              this.velocity.x -= surf.normal.x * vn;
+              this.velocity.y -= surf.normal.y * vn;
+              this.velocity.z -= surf.normal.z * vn;
+            }
+          }
+        }
+        if (col.rails) this.keepOnDeck(col, colliders, bodyRadius);
+      }
+    }
+  }
+
+  /**
+   * The car against one static box: stepping up onto a low one (a curb, a
+   * bridge deck), or pushed out of its sides losing the speed it had into
+   * it. Worked in the box's own frame, so a turned building is solid too.
+   */
+  private collideStaticBox(col: StaticBoxCollider, sampleOffsets: readonly number[], bodyRadius: number): void {
+    const cfg = this.config;
+    const t = col.turn;
+    let px = this.position.x;
+    let pz = this.position.z;
+    let fx = this.tmpForward.x;
+    let fz = this.tmpForward.z;
+    let vx = this.velocity.x;
+    let vz = this.velocity.z;
+    if (t) {
+      boxLocalPoint(t, px, pz, scratchLocal);
+      px = scratchLocal.x;
+      pz = scratchLocal.z;
+      [fx, fz] = [fx * t.cos - fz * t.sin, fx * t.sin + fz * t.cos];
+      [vx, vz] = [vx * t.cos - vz * t.sin, vx * t.sin + vz * t.cos];
+    }
+    // A hit's direction toward the box, in world terms, for the damage model.
+    const damage = (dv: number, nx: number, nz: number): void => {
+      if (t) {
+        boxWorldDir(t, nx, nz, scratchLocal2);
+        this.applyDamageImpulse(dv, scratchLocal2.x, scratchLocal2.z);
+      } else {
+        this.applyDamageImpulse(dv, nx, nz);
+      }
+    };
+    const impactAt = (x: number, z: number): void => {
+      if (t) {
+        boxWorldDir(t, x - t.cx, z - t.cz, scratchLocal2);
+        vec3.set(this.lastImpactPoint, scratchLocal2.x + t.cx, this.position.y, scratchLocal2.z + t.cz);
+      } else {
+        vec3.set(this.lastImpactPoint, x, this.position.y, z);
+      }
+    };
+    const fy = this.tmpForward.y;
+    const effR = bodyRadius;
+    const vertR = cfg.halfHeight + 0.18;
+    for (let s = 0; s < sampleOffsets.length; s++) {
+      const off = sampleOffsets[s];
+      const sx = px + fx * off;
+      const sy = this.position.y + fy * off;
+      const sz = pz + fz * off;
+
+      const closestX = clamp(sx, col.min.x, col.max.x);
+      const closestY = clamp(sy, col.min.y, col.max.y);
+      const closestZ = clamp(sz, col.min.z, col.max.z);
+
+      const dx = sx - closestX;
+      const dy = sy - closestY;
+      const dz = sz - closestZ;
+      const distSq = dx * dx + dy * dy + dz * dz;
+      if (distSq >= effR * effR) continue;
+
+      if (sy >= col.max.y - 0.15 && Math.abs(dy) < vertR) {
+        const pushY = col.max.y + vertR - sy;
+        if (pushY > 0 && pushY < 0.7) {
+          this.position.y += pushY;
+          if (this.velocity.y < 0) this.velocity.y = 0;
+          continue;
+        }
+      }
+      if (!(sy + vertR > col.min.y + 0.1 && sy - vertR < col.max.y - 0.15)) continue;
+
+      const hDist = Math.hypot(dx, dz);
+      if (hDist > EPSILON) {
+        const nx = dx / hDist;
+        const nz = dz / hDist;
+        const pen = effR - hDist;
+        if (pen > 0) {
+          px += nx * pen;
+          pz += nz * pen;
+          const vn = vx * nx + vz * nz;
+          if (vn < 0) {
+            damage(Math.abs(vn) * 1.18, -nx, -nz);
+            impactAt(closestX, closestZ);
+            vx -= nx * vn * 1.18;
+            vz -= nz * vn * 1.18;
+            vx *= 0.95;
+            vz *= 0.95;
+          }
+        }
+      } else {
+        const penLeft = sx - col.min.x;
+        const penRight = col.max.x - sx;
+        const penFront = sz - col.min.z;
+        const penBack = col.max.z - sz;
+        const minPen = Math.min(penLeft, penRight, penFront, penBack);
+        if (minPen === penLeft) {
+          px -= penLeft + effR;
+          if (vx > 0) {
+            damage(Math.abs(vx) * 1.2, 1, 0);
+            vx *= -0.2;
+          }
+        } else if (minPen === penRight) {
+          px += penRight + effR;
+          if (vx < 0) {
+            damage(Math.abs(vx) * 1.2, -1, 0);
+            vx *= -0.2;
+          }
+        } else if (minPen === penFront) {
+          pz -= penFront + effR;
+          if (vz > 0) {
+            damage(Math.abs(vz) * 1.2, 0, 1);
+            vz *= -0.2;
+          }
+        } else {
+          pz += penBack + effR;
+          if (vz < 0) {
+            damage(Math.abs(vz) * 1.2, 0, -1);
+            vz *= -0.2;
+          }
+        }
+      }
+    }
+    if (t) {
+      boxWorldDir(t, px - t.cx, pz - t.cz, scratchLocal2);
+      px = scratchLocal2.x + t.cx;
+      pz = scratchLocal2.z + t.cz;
+      boxWorldDir(t, vx, vz, scratchLocal2);
+      vx = scratchLocal2.x;
+      vz = scratchLocal2.z;
+    }
+    this.position.x = px;
+    this.position.z = pz;
+    this.velocity.x = vx;
+    this.velocity.z = vz;
+  }
+
+  /**
+   * The crash barriers along a road deck: a car reaching one is held on the
+   * deck and loses the speed it had into it, as against a wall. Where the car
+   * is also on the next stretch of deck (a bend, a merge) that one carries it.
+   */
+  private keepOnDeck(deck: StaticRampCollider, colliders: readonly StaticCollider[], radius: number): void {
+    const dx = this.position.x - deck.center.x;
+    const dz = this.position.z - deck.center.z;
+    const lx = dx * deck.cosYaw - dz * deck.sinYaw;
+    const lz = dx * deck.sinYaw + dz * deck.cosYaw;
+    const hw = deck.width * 0.5;
+    const hl = deck.length * 0.5;
+    const inner = hw - radius;
+    if (Math.abs(lz) > hl || Math.abs(lx) <= inner || Math.abs(lx) > hw + 1.5) return;
+    const deckY = deck.center.y + deck.height * clamp((hl - lz) / deck.length, 0, 1);
+    if (this.position.y < deckY - 0.3 || this.position.y > deckY + 3) return;
+    for (let i = 0; i < colliders.length; i++) {
+      const other = colliders[i];
+      if (other === deck || other.kind !== 'ramp' || !other.rails) continue;
+      const surf = getRampSurfaceAt(other, this.position.x, this.position.z);
+      if (surf && Math.abs(surf.y - deckY) < 1.5) {
+        const ox = (this.position.x - other.center.x) * other.cosYaw - (this.position.z - other.center.z) * other.sinYaw;
+        if (Math.abs(ox) <= other.width * 0.5 - radius) return;
+      }
+    }
+    const side = Math.sign(lx);
+    // Outward across the deck, in world terms (the inverse of the turn into deck space).
+    const nx = side * deck.cosYaw;
+    const nz = -side * deck.sinYaw;
+    const push = Math.abs(lx) - inner;
+    this.position.x -= nx * push;
+    this.position.z -= nz * push;
+    const vn = this.velocity.x * nx + this.velocity.z * nz;
+    if (vn > 0) {
+      this.applyDamageImpulse(vn * 1.18, nx, nz);
+      vec3.set(this.lastImpactPoint, this.position.x + nx * radius, this.position.y, this.position.z + nz * radius);
+      this.velocity.x -= nx * vn * 1.18;
+      this.velocity.z -= nz * vn * 1.18;
+      this.velocity.x *= 0.95;
+      this.velocity.z *= 0.95;
+    }
+  }
+
+  private readonly nearbyProps: DynamicPropBody[] = [];
+
+  private resolvePropCollisions(propsOrGrid: DynamicPropBody[] | PropGrid): void {
+    quat.getForward(this.tmpForward, this.rotation);
+    const carRadius = Math.max(1.2, this.config.halfWidth * 1.25);
+    const span = Math.max(0.95, this.config.halfLength - 0.9);
+    const props =
+      propsOrGrid instanceof PropGrid
+        ? propsOrGrid.query(this.position.x, this.position.z, span + carRadius + 3, this.nearbyProps)
+        : propsOrGrid;
+
+    for (let i = 0; i < props.length; i++) {
+      const prop = props[i];
+      for (let s = 0; s < 3; s++) {
+        const off = s === 0 ? -span : s === 1 ? 0 : span;
+        const cx = this.position.x + this.tmpForward.x * off;
+        const cy = this.position.y;
+        const cz = this.position.z + this.tmpForward.z * off;
+
+        const dx = prop.position.x - cx;
+        const dy = prop.position.y - cy;
+        const dz = prop.position.z - cz;
+        const minDist = carRadius + prop.radius;
+        const distSq = dx * dx + dz * dz;
+
+        if (distSq < minDist * minDist && Math.abs(dy) < 2.4) {
+          const dist = Math.sqrt(distSq) || 0.01;
+          const nx = dx / dist;
+          const nz = dz / dist;
+          const pen = minDist - dist;
+
+          prop.position.x += nx * pen * 1.05;
+          prop.position.z += nz * pen * 1.05;
+
+          const carSpeed = vec3.len(this.velocity);
+          const launchScale = Math.max(carSpeed * 1.35, 8.5);
+          const massFactor = clamp(this.config.mass / (prop.mass * 12), 0.7, 2.2);
+
+          prop.velocity.x = this.velocity.x * 1.15 + nx * launchScale * 0.45 * massFactor;
+          prop.velocity.z = this.velocity.z * 1.15 + nz * launchScale * 0.45 * massFactor;
+          prop.velocity.y = Math.max(prop.velocity.y, clamp(carSpeed * 0.36 + 3.8, 3.5, 16) * massFactor);
+
+          prop.angularVelocity.x = (nz * 11 + (prop.id % 5) - 2) * massFactor;
+          prop.angularVelocity.y = ((prop.id % 7) - 3) * 2.5;
+          prop.angularVelocity.z = (-nx * 11 + (prop.id % 3) - 1) * massFactor;
+
+          if (!prop.hitOnce && carSpeed > 3.5) {
+            prop.hitOnce = true;
+            this.propsSmashed++;
+          }
+
+          // Heavy vehicles barely feel street props
+          const propDrag = clamp(prop.mass / this.config.mass, 0.004, 0.03);
+          this.velocity.x *= 1 - propDrag;
+          this.velocity.z *= 1 - propDrag;
+          break;
+        }
+      }
+    }
+  }
+}
+
+export interface VehicleAgentHit {
+  collided: boolean;
+  deltaV: number;
+  contactPoint: Vec3;
+}
+
+/** Reused result of resolveVehicleAgentCollision: read it before the next call. */
+const agentHit: VehicleAgentHit = { collided: false, deltaV: 0, contactPoint: vec3.create() };
+
+/**
+ * Mass-ratio elastic/momentum collision resolution between the Player RaycastVehicle
+ * and an AI/Traffic/Police/Rival vehicle body.
+ * Ensures heavy Bus/Semi plows sedans while lightweight Roadsters suffer heavy deflection & damage.
+ */
+export function resolveVehicleAgentCollision(
+  player: RaycastVehicle,
+  agent: AgentPhysicsBody,
+): Readonly<VehicleAgentHit> {
+  const playerRadius = Math.max(1.25, (player.config.halfLength + player.config.halfWidth) * 0.56);
+  const dx = agent.position.x - player.position.x;
+  const dz = agent.position.z - player.position.z;
+  const minDist = playerRadius + agent.radius;
+  const distSq = dx * dx + dz * dz;
+
+  if (distSq >= minDist * minDist || Math.abs(player.position.y - agent.position.y) > 2.6) {
+    agentHit.collided = false;
+    agentHit.deltaV = 0;
+    return agentHit;
+  }
+
+  const dist = Math.sqrt(distSq) || 0.01;
+  const nx = dx / dist;
+  const nz = dz / dist;
+  const pen = minDist - dist;
+
+  const invMassP = 1 / player.config.mass;
+  const invMassA = 1 / agent.mass;
+  const invSum = invMassP + invMassA;
+
+  // Positional separation weighted by inverse mass
+  player.position.x -= nx * pen * (invMassP / invSum);
+  player.position.z -= nz * pen * (invMassP / invSum);
+  agent.position.x += nx * pen * (invMassA / invSum);
+  agent.position.z += nz * pen * (invMassA / invSum);
+
+  const rvx = agent.velocity.x - player.velocity.x;
+  const rvz = agent.velocity.z - player.velocity.z;
+  const velAlongNormal = rvx * nx + rvz * nz;
+
+  const contactPoint = vec3.set(
+    agentHit.contactPoint,
+    player.position.x + nx * playerRadius,
+    Math.max(player.position.y, agent.position.y) + 0.4,
+    player.position.z + nz * playerRadius,
+  );
+
+  if (velAlongNormal > 0) {
+    agentHit.collided = false;
+    agentHit.deltaV = 0;
+    return agentHit;
+  }
+
+  const restitution = 0.42;
+  const j = (-(1 + restitution) * velAlongNormal) / invSum;
+
+  const pDeltaVx = -j * invMassP * nx;
+  const pDeltaVz = -j * invMassP * nz;
+  player.velocity.x += pDeltaVx;
+  player.velocity.z += pDeltaVz;
+
+  const aDeltaVx = j * invMassA * nx;
+  const aDeltaVz = j * invMassA * nz;
+  agent.velocity.x += aDeltaVx;
+  agent.velocity.z += aDeltaVz;
+  agent.stunTimer = Math.max(agent.stunTimer, 1.4);
+
+  const playerDeltaV = Math.hypot(pDeltaVx, pDeltaVz);
+  const totalImpactSpeed = Math.abs(velAlongNormal);
+  if (playerDeltaV > 3.5) {
+    player.applyDamageImpulse(playerDeltaV, nx, nz);
+    vec3.copy(player.lastImpactPoint, contactPoint);
+  } else if (totalImpactSpeed > 4.0) {
+    player.lastImpactDeltaV = Math.max(player.lastImpactDeltaV, totalImpactSpeed * 0.5);
+    vec3.copy(player.lastImpactPoint, contactPoint);
+  }
+
+  agentHit.collided = true;
+  agentHit.deltaV = totalImpactSpeed;
+  return agentHit;
+}
+
+/**
+ * Two AI vehicles bumping: push them apart by inverse mass and exchange
+ * momentum along the contact normal. A hard enough knock stuns both briefly
+ * so they skid instead of instantly steering back. Returns the closing speed
+ * (0 when they don't touch or are already separating).
+ */
+export function resolveAgentAgentCollision(a: AgentPhysicsBody, b: AgentPhysicsBody): number {
+  const dx = b.position.x - a.position.x;
+  const dz = b.position.z - a.position.z;
+  const minDist = a.radius + b.radius;
+  const distSq = dx * dx + dz * dz;
+  if (distSq >= minDist * minDist) return 0;
+  const dist = Math.sqrt(distSq) || 0.01;
+  const nx = distSq > 1e-8 ? dx / dist : 1;
+  const nz = distSq > 1e-8 ? dz / dist : 0;
+  const pen = minDist - dist;
+  const invA = 1 / a.mass;
+  const invB = 1 / b.mass;
+  const invSum = invA + invB;
+  a.position.x -= nx * pen * (invA / invSum);
+  a.position.z -= nz * pen * (invA / invSum);
+  b.position.x += nx * pen * (invB / invSum);
+  b.position.z += nz * pen * (invB / invSum);
+
+  const closing = (b.velocity.x - a.velocity.x) * nx + (b.velocity.z - a.velocity.z) * nz;
+  if (closing >= 0) return 0;
+  const j = (-(1 + 0.35) * closing) / invSum;
+  a.velocity.x -= j * invA * nx;
+  a.velocity.z -= j * invA * nz;
+  b.velocity.x += j * invB * nx;
+  b.velocity.z += j * invB * nz;
+  if (-closing > 4) {
+    a.stunTimer = Math.max(a.stunTimer, 0.8);
+    b.stunTimer = Math.max(b.stunTimer, 0.8);
+  }
+  return -closing;
+}
+
+/** An AI vehicle hitting a street prop sends it flying, the same way the player's car does (minus the score). */
+export function resolveAgentPropCollision(agent: AgentPhysicsBody, prop: DynamicPropBody): boolean {
+  const dx = prop.position.x - agent.position.x;
+  const dz = prop.position.z - agent.position.z;
+  const minDist = agent.radius + prop.radius;
+  const distSq = dx * dx + dz * dz;
+  if (distSq >= minDist * minDist || Math.abs(prop.position.y - agent.position.y) > 2.4) return false;
+  const dist = Math.sqrt(distSq) || 0.01;
+  const nx = dx / dist;
+  const nz = dz / dist;
+  prop.position.x += nx * (minDist - dist) * 1.05;
+  prop.position.z += nz * (minDist - dist) * 1.05;
+  const speed = Math.hypot(agent.velocity.x, agent.velocity.z);
+  if (speed < 1) return true; // a parked or queuing car just nudges it
+  const launch = Math.max(speed * 1.2, 6);
+  prop.velocity.x = agent.velocity.x * 1.05 + nx * launch * 0.4;
+  prop.velocity.z = agent.velocity.z * 1.05 + nz * launch * 0.4;
+  prop.velocity.y = Math.max(prop.velocity.y, clamp(speed * 0.3 + 3, 3, 13));
+  prop.angularVelocity.x = nz * 9 + (prop.id % 5) - 2;
+  prop.angularVelocity.y = ((prop.id % 7) - 3) * 2;
+  prop.angularVelocity.z = -nx * 9 + (prop.id % 3) - 1;
+  const drag = clamp(prop.mass / agent.mass, 0.004, 0.03);
+  agent.velocity.x *= 1 - drag;
+  agent.velocity.z *= 1 - drag;
+  return true;
+}
+
+/** Downward acceleration on player cars (m/s², arcade-heavy). */
+export const VEHICLE_GRAVITY = -24.5;
+/** Wheel anchors sit this far above the body origin (`localOffset.y`). */
+const WHEEL_ANCHOR_Y = 0.08;
+
+/**
+ * Height of a car's body origin above flat ground once its suspension has
+ * settled: wheel radius plus the spring length left after carrying the car's
+ * weight on four wheels, less the anchor offset. AI cars ride at this height so
+ * they sit on their wheels exactly like the player's car.
+ */
+export function restRideHeight(spec: Pick<VehicleArchetypeSpec, 'mass' | 'wheelRadius' | 'suspensionRestLength' | 'springStiffness'>): number {
+  const compression = clamp((spec.mass * -VEHICLE_GRAVITY) / (4 * spec.springStiffness), 0, 1);
+  return spec.wheelRadius + spec.suspensionRestLength * (1 - compression) - WHEEL_ANCHOR_Y;
+}
+
+/** Below this speed (m/s) with no pedal pressed, a car is held to a stop. */
+export const COAST_HOLD_SPEED_MS = 1.5;
+/** How hard that hold pulls the speed to zero (1/s): about 0.3 s to settle. */
+const COAST_HOLD_RATE = 3.5;
+/** Seconds a car braked to a stop waits, brake still held, before reverse engages. */
+export const REVERSE_DELAY_SEC = 0.5;
+
+/** AI bodies drive over anything lower than this (curbs, bridge decks); taller boxes block them. */
+export const AGENT_STEP_HEIGHT = 0.9;
+
+/**
+ * Push an AI body (a circle in XZ) out of every tall static box it overlaps
+ * and remove the velocity component driving into it. Returns true on contact.
+ */
+export function resolveAgentStaticCollision(agent: AgentPhysicsBody, colliders: readonly StaticCollider[]): boolean {
+  let touched = false;
+  const r = agent.radius;
+  for (let i = 0; i < colliders.length; i++) {
+    const c = colliders[i];
+    if (c.kind !== 'box' || c.max.y <= AGENT_STEP_HEIGHT) continue;
+    // A turned box: work in its frame, then turn the push and velocity back.
+    const t = c.turn;
+    let px = agent.position.x;
+    let pz = agent.position.z;
+    if (t) {
+      boxLocalPoint(t, px, pz, scratchLocal);
+      px = scratchLocal.x;
+      pz = scratchLocal.z;
+    }
+    const cx = clamp(px, c.min.x, c.max.x);
+    const cz = clamp(pz, c.min.z, c.max.z);
+    let dx = px - cx;
+    let dz = pz - cz;
+    const distSq = dx * dx + dz * dz;
+    if (distSq >= r * r) continue;
+
+    let nx: number;
+    let nz: number;
+    let pen: number;
+    if (distSq > EPSILON) {
+      const dist = Math.sqrt(distSq);
+      nx = dx / dist;
+      nz = dz / dist;
+      pen = r - dist;
+    } else {
+      // Centre is inside the box: leave through the nearest face.
+      const toMinX = px - c.min.x;
+      const toMaxX = c.max.x - px;
+      const toMinZ = pz - c.min.z;
+      const toMaxZ = c.max.z - pz;
+      const m = Math.min(toMinX, toMaxX, toMinZ, toMaxZ);
+      dx = 0;
+      dz = 0;
+      if (m === toMinX) dx = -1;
+      else if (m === toMaxX) dx = 1;
+      else if (m === toMinZ) dz = -1;
+      else dz = 1;
+      nx = dx;
+      nz = dz;
+      pen = m + r;
+    }
+    if (t) {
+      boxWorldDir(t, nx, nz, scratchLocal2);
+      nx = scratchLocal2.x;
+      nz = scratchLocal2.z;
+    }
+
+    agent.position.x += nx * pen;
+    agent.position.z += nz * pen;
+    const into = agent.velocity.x * nx + agent.velocity.z * nz;
+    if (into < 0) {
+      agent.velocity.x -= into * nx;
+      agent.velocity.z -= into * nz;
+    }
+    touched = true;
+  }
+  return touched;
+}

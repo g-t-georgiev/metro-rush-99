@@ -1,6 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import express, { NextFunction, Request, Response, Router } from 'express';
 import {
+  SERVER_ONLY_STORES,
   STORAGE_STORES,
   StorageController,
   StorageRecordBase,
@@ -139,6 +140,10 @@ export function createStorageRouter(
     const store = parseStoreName(req.params.store);
     if (!store) {
       res.status(400).json({ error: 'Invalid store name' });
+      return;
+    }
+    if (SERVER_ONLY_STORES.includes(store)) {
+      res.status(403).json({ error: `Only the server writes to ${store}` });
       return;
     }
     const body = req.body as Partial<StorageRecordBase> | undefined;

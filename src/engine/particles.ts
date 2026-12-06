@@ -1,4 +1,4 @@
-import { mat4, quat, vec3, Vec3 } from './math';
+import { mat4, quat, vec3, Vec3 } from '@metro/sim/engine/math';
 import { createBoxMesh } from './mesh';
 import { GPUMesh, InstancedMeshBatch, WebGL2Renderer } from './renderer';
 
@@ -27,6 +27,8 @@ export class ParticleSystem {
     this.maxParticles = maxParticles;
     const unitCube: GPUMesh = renderer.uploadMesh(createBoxMesh(1, 1, 1, [1, 1, 1], 1));
     this.batch = renderer.createInstancedBatch(unitCube, whiteTexture, maxParticles);
+    // Smoke, sparks and rain: too small and short-lived to be worth a shadow.
+    this.batch.castShadow = false;
 
     for (let i = 0; i < maxParticles; i++) {
       this.particles.push({

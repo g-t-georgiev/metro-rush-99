@@ -29,6 +29,37 @@ export function StatusLine() {
         <span>
           Room: {network.roomId} ({network.peers.length + 1} online)
         </span>
+        {network.refused && (
+          <>
+            <span aria-hidden="true">·</span>
+            <span className="text-red-300" role="status">
+              {network.refused}
+            </span>
+          </>
+        )}
+        {network.netConditions && (
+          <>
+            <span aria-hidden="true">·</span>
+            <span className="text-amber-300" title="The dev server is simulating a slower network">
+              Sim net: {network.netConditions.latencyMs}±{Math.round(network.netConditions.jitterMs / 2)}ms,{' '}
+              {Math.round(network.netConditions.loss * 100)}% loss
+            </span>
+          </>
+        )}
+        {network.authority === 'server' && (
+          <>
+            <span aria-hidden="true">·</span>
+            <span
+              className="text-sky-300"
+              title="The server runs the cars; yours is predicted here and corrected when the server disagrees"
+            >
+              Server physics
+              {network.prediction
+                ? ` (${network.prediction.corrections} fixes, ${network.prediction.pending} unacked)`
+                : ''}
+            </span>
+          </>
+        )}
         <span aria-hidden="true">·</span>
         <span>DB: {storage.label}</span>
       </div>

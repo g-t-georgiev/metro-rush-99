@@ -1,0 +1,195 @@
+import {
+  CarClass,
+  PedestrianBuild,
+  ContentCatalog,
+  ContentFormat,
+  createRng,
+  Level,
+  pickOne,
+  pickWeighted,
+  PedestrianPrefab,
+  sampleRange,
+  Theme,
+} from '@metro/content';
+import { buildVehicleRoster, VehicleArchetypeSpec } from '../vehicles';
+import { DEFAULT_LEVEL_ID, getLevel } from './levels';
+import { DEFAULT_THEME_ID, getTheme, resolveColorRef } from './themes';
+
+export { DEFAULT_LEVEL_ID };
+
+/** Shirt colour for a `palette:` ref the theme has no palette for. */
+const FALLBACK_SHIRT = '#8a8f99';
+/** Trousers and skin for a prefab that names none. */
+const DEFAULT_PANTS = ['#333d57', '#2b2b2b', '#4a3f35', '#1f3a5f'];
+const DEFAULT_SKIN = ['#f1c9a5', '#e0ac85', '#c68863', '#8d5a3b', '#5c3a24'];
+
+export interface TrafficSpawn {
+  spec: VehicleArchetypeSpec;
+  cruiseSpeedMs: number;
+}
+
+export interface RivalSpawn {
+  name: string;
+  spec: VehicleArchetypeSpec;
+  speedMs: number;
+  /** Races only in class races of this class; null for the open races. */
+  carClass: CarClass | null;
+}
+
+/** The car to follow in a `tail` mission. */
+export interface TailTargetSpawn {
+  missionId: string;
+  spec: VehicleArchetypeSpec;
+}
+
+export interface PedestrianLook {
+  /** `#rrggbb` colours; one mesh is built per distinct body and colours (`pedestrianMeshKey`). */
+  shirt: string;
+  pants: string;
+  skin: string;
+  build: PedestrianBuild;
+  /** Height over the 1.75 m the mesh is modelled at. */
+  heightScale: number;
+  speedMs: number;
+}
+
+/** Someone in a crowd at a landmark: where they stand and the point they face. */
+export interface CrowdSpawn extends PedestrianLook {
+  at: { x: number; z: number };
+  /** The crowd's middle, which they turn to face while standing. */
+  facing: { x: number; z: number };
+}
+
+/** Height the pedestrian mesh is modelled at, m. */
+export const PEDESTRIAN_MODEL_HEIGHT_M = 1.75;
+
+export interface WalkerSpawn extends PedestrianLook {
+  /** Sidewalk segment to pace: `[ax, az, bx, bz]`. */
+  path: readonly [number, number, number, number];
+}
+
+/**
+ * A level's population with every random choice made: which variant each
+ * traffic car is, each walker's shirt and pace. The level's `seed` drives the
+ * choices, so the same level file always fills the city the same way.
+ */
+export interface ResolvedPopulation {
+  traffic: TrafficSpawn[];
+  police: VehicleArchetypeSpec[];
+  rivals: RivalSpawn[];
+  /** One car per `tail` mission. */
+  tailTargets: TailTargetSpawn[];
+  walkers: WalkerSpawn[];
+  /** People standing about at landmarks. */
+  crowd: CrowdSpawn[];
+  crossers: PedestrianLook[];
+}
+
+/** Default cruise speed for a traffic car whose file gives none, m/s. */
+const DEFAULT_CRUISE_MS = 14;
+/** Walkers past the first lap of paths step this far off the line, so two don't overlap. */
+const SECOND_LAP_OFFSET_M = 3.5;
+
+/**
+ * `theme` resolves `palette:` colour refs (pedestrian shirts); it defaults to
+ * the level's own theme.
+ */
+export function resolvePopulation(level: Level, catalog: ContentCatalog, theme?: Theme): ResolvedPopulation {
+  const skin = theme ?? catalog.get(ContentFormat.Theme, level.theme) ?? getTheme(DEFAULT_THEME_ID, catalog);
+  const rng = createRng(level.seed);
+  const specs = new Map(buildVehicleRoster(catalog.all(ContentFormat.Vehicle)).map((s) => [s.id, s]));
+  const vehicle = (id: string): VehicleArchetypeSpec => {
+    const spec = specs.get(id);
+    // The catalog's reference check reports this at load time; a level that
+    // still names a missing car is a content bug worth failing loudly on.
+    if (!spec) throw new Error(`Level "${level.id}" names unknown vehicle "${id}"`);
+    return spec;
+  };
+  const pop = level.population;
+
+  const traffic: TrafficSpawn[] = [];
+  if (pop.traffic) {
+    for (let i = 0; i < pop.traffic.count; i++) {
+      const spec = vehicle(pickWeighted(rng, pop.traffic.pool).prefab);
+      traffic.push({ spec, cruiseSpeedMs: spec.cruiseSpeedMs ?? DEFAULT_CRUISE_MS });
+    }
+  }
+
+  const police: VehicleArchetypeSpec[] = [];
+  if (pop.police) for (let i = 0; i < pop.police.count; i++) police.push(vehicle(pop.police.prefab));
+
+  const rivals: RivalSpawn[] = (pop.rivals ?? []).map((r) => ({ name: r.name, spec: vehicle(r.prefab), speedMs: r.speedMs, carClass: r.class ?? null }));
+
+  const tailTargets: TailTargetSpawn[] = [];
+  for (const m of level.missions) if (m.tail) tailTargets.push({ missionId: m.id, spec: vehicle(m.tail.prefab) });
+
+  const walkers: WalkerSpawn[] = [];
+  const crossers: PedestrianLook[] = [];
+  const crowd: CrowdSpawn[] = [];
+  const peds = pop.pedestrians;
+  if (peds) {
+    const look = (pool = peds.pool): PedestrianLook => {
+      const id = pickWeighted(rng, pool).prefab;
+      const prefab = catalog.get(ContentFormat.Pedestrian, id);
+      if (!prefab) throw new Error(`Level "${level.id}" names unknown pedestrian "${id}"`);
+      return pedestrianLook(rng, prefab, skin);
+    };
+    const { paths } = peds;
+    if (paths.length > 0) {
+      for (let i = 0; i < peds.count; i++) {
+        const [ax, az, bx, bz] = paths[i % paths.length];
+        const o = i >= paths.length ? SECOND_LAP_OFFSET_M : 0;
+        walkers.push({ ...look(), path: [ax + o, az + o, bx + o, bz + o] });
+      }
+    }
+    for (let i = 0; i < peds.crossers; i++) crossers.push(look());
+    for (const c of peds.crowds ?? []) {
+      const [cx, cz] = c.at;
+      for (let i = 0; i < c.count; i++) {
+        // Spread round the middle, a little ragged, never on top of it.
+        const angle = (i / c.count) * Math.PI * 2 + (rng() - 0.5) * 0.6;
+        const r = c.radius * (0.45 + rng() * 0.55);
+        crowd.push({ ...look(c.pool), at: { x: cx + Math.cos(angle) * r, z: cz + Math.sin(angle) * r }, facing: { x: cx, z: cz } });
+      }
+    }
+  }
+
+  return { traffic, police, rivals, tailTargets, walkers, crowd, crossers };
+}
+
+function pedestrianLook(rng: () => number, prefab: PedestrianPrefab, theme: Theme): PedestrianLook {
+  const index = (n: number) => Math.floor(rng() * n);
+  const color = (refs: string | readonly string[], fallback: string) => resolveColorRef(theme, pickOne(rng, refs), index, fallback);
+  return {
+    shirt: color(prefab.outfit.shirt, FALLBACK_SHIRT),
+    pants: color(prefab.outfit.pants ?? DEFAULT_PANTS, DEFAULT_PANTS[0]),
+    skin: color(prefab.body.skin ?? DEFAULT_SKIN, DEFAULT_SKIN[0]),
+    build: pickOne(rng, prefab.body.build),
+    heightScale: Math.round((sampleRange(rng, prefab.body.heightM) / PEDESTRIAN_MODEL_HEIGHT_M) * 100) / 100,
+    speedMs: sampleRange(rng, prefab.speedMs),
+  };
+}
+
+/** Which mesh a look is drawn with: one per distinct build and colours (height is a scale). */
+export function pedestrianMeshKey(look: Pick<PedestrianLook, 'build' | 'shirt' | 'pants' | 'skin'>): string {
+  return `${look.build}|${look.shirt}|${look.pants}|${look.skin}`;
+}
+
+/** One look per distinct mesh in a population, for mesh upload. */
+export function populationPedestrianLooks(pop: ResolvedPopulation): PedestrianLook[] {
+  const byKey = new Map<string, PedestrianLook>();
+  for (const p of [...pop.walkers, ...pop.crowd, ...pop.crossers]) byKey.set(pedestrianMeshKey(p), p);
+  return [...byKey.values()];
+}
+
+/** Every distinct vehicle in a population, for mesh upload. */
+export function populationVehicles(pop: ResolvedPopulation): VehicleArchetypeSpec[] {
+  const byId = new Map<string, VehicleArchetypeSpec>();
+  for (const s of [...pop.traffic.map((t) => t.spec), ...pop.police, ...pop.rivals.map((r) => r.spec), ...pop.tailTargets.map((t) => t.spec)]) byId.set(s.id, s);
+  return [...byId.values()];
+}
+
+/** The game's default level, resolved against the bundled content. */
+export function loadDefaultPopulation(catalog: ContentCatalog, theme?: Theme): ResolvedPopulation {
+  return resolvePopulation(getLevel(DEFAULT_LEVEL_ID, catalog), catalog, theme);
+}

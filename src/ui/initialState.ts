@@ -1,6 +1,8 @@
 import { StorageHealthMetrics } from '@metro/storage';
 import { TelemetrySnapshot } from '../game/gameWorld';
-import { CITY_MISSIONS } from '../game/missions';
+import { DEFAULT_STATION_ID } from '../game/content/stations';
+import { DEFAULT_VOLUMES } from '../game/services/SettingsService';
+import { CITY_MISSIONS } from '@metro/sim/game/missions';
 import { NetworkStatusSnapshot } from '../network/RealtimeClient';
 
 /** What the HUD shows before the first event of each kind arrives. */
@@ -26,6 +28,9 @@ export const INITIAL_TELEMETRY: TelemetrySnapshot = {
   rearViewMirror: true,
   retroMode: false,
   fogEnabled: true,
+  graphicsQuality: 'high',
+  volumes: DEFAULT_VOLUMES,
+  radioStation: DEFAULT_STATION_ID,
   headlightsMode: 'auto',
   timeOfDay: 'noon',
   weather: 'clear',
@@ -40,10 +45,11 @@ export const INITIAL_TELEMETRY: TelemetrySnapshot = {
   drawCalls: 0,
   ecsEntityCount: 0,
   drawbridgeOpenRatio: 0,
+  hasDrawbridge: false,
   splashMessage: null,
-  playerX: -30,
-  playerZ: 60,
-  playerHeadingRad: -Math.PI * 0.5,
+  playerX: CITY_MISSIONS[0].spawn.x,
+  playerZ: CITY_MISSIONS[0].spawn.z,
+  playerHeadingRad: -CITY_MISSIONS[0].spawn.yawRad,
   remotePeers: [],
   aiMarkers: [],
   mission: {
@@ -69,7 +75,9 @@ export const INITIAL_TELEMETRY: TelemetrySnapshot = {
     bearingRad: 0,
     smashGoal: 0,
     smashProgress: 0,
+    objective: null,
   },
+  timeTrial: null,
 };
 
 export const INITIAL_NETWORK: NetworkStatusSnapshot = {
@@ -79,6 +87,12 @@ export const INITIAL_NETWORK: NetworkStatusSnapshot = {
   localPeerId: null,
   callsign: 'Kestrel-01',
   peers: [],
+  netConditions: null,
+  race: null,
+  raceReceivedAt: 0,
+  authority: 'client',
+  prediction: null,
+  refused: null,
 };
 
 export const INITIAL_STORAGE: StorageHealthMetrics = {
@@ -86,7 +100,7 @@ export const INITIAL_STORAGE: StorageHealthMetrics = {
   label: 'Browser IndexedDB',
   state: 'disconnected',
   latencyMs: 0,
-  recordCounts: { profiles: 0, runs: 0, peers: 0, replays: 0 },
+  recordCounts: { profiles: 0, runs: 0, peers: 0, replays: 0, races: 0, leaderboard: 0, ghosts: 0 },
   lastOperationAt: null,
   errorMessage: null,
 };

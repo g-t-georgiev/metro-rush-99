@@ -1,0 +1,48 @@
+{
+  "$schema": "../../schema/vehicle.schema.json",
+  "format": "metro-rush/vehicle",
+  "version": 1,
+  "id": "lumen_estate",
+  "name": "Lumen Estate",
+  "tagline": "Family FWD estate. Long roof, soft springs, steady at any speed.",
+  "order": 15,
+  "class": "compact",
+  "physics": {
+    "drivetrain": "FWD",
+    "mass": 1380,
+    "durability": 1.1,
+    "engineForce": 15600,
+    "reverseForce": 9400,
+    "brakeForce": 22000,
+    "topSpeedMs": 47,
+    "maxSteerRad": 0.56,
+    "lateralGrip": 11.8,
+    "driftGrip": 4.0
+  },
+  "dimensions": {
+    "halfWidth": 0.92,
+    "halfHeight": 0.46,
+    "halfLength": 2.3,
+    "wheelRadius": 0.34,
+    "wheelWidth": 0.27,
+    "wheelTrackX": 0.82,
+    "wheelBaseFrontZ": -1.42,
+    "wheelBaseRearZ": 1.38
+  },
+  "suspension": {
+    "restLength": 0.45,
+    "springStiffness": 38000,
+    "damperStiffness": 4700
+  },
+  "visual": {
+    "bodyStyle": "wagon",
+    "primary": "#2f6f8f",
+    "accent": "#c8d4da"
+  },
+  "audio": {
+    "engine": "engine.smooth"
+  },
+  "unlock": {
+    "winsRequired": 0
+  }
+}

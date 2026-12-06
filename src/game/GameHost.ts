@@ -6,8 +6,13 @@ import type {
   HostState,
 } from './events/gameEvents';
 import { GameSessionState, GameWorld } from './gameWorld';
+import { ContentFormat } from '@metro/content';
+import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
+import { openRoomId } from '../network/sessionParams';
+import { levelPacks } from './content/levelPacks';
+import { CityPreference, CitySelection, validCity } from './services/CityPreference';
 
-type WorldFactory = (canvas: HTMLCanvasElement, events: GameEvents) => GameWorld;
+type WorldFactory = (canvas: HTMLCanvasElement, events: GameEvents, city: CitySelection) => GameWorld;
 
 const DETACHED: HostState = { status: 'detached', paused: false, errorMessage: null };
 
@@ -30,10 +35,21 @@ export class GameHost {
   private teardownWorldBindings: (() => void) | null = null;
   /** Captured when the WebGL context is lost, replayed into the rebuilt world. */
   private pendingRestore: GameSessionState | null = null;
+  /** Like `pendingRestore`, but for a new level: only the car, difficulty and settings carry over. */
+  private pendingPreferences: GameSessionState | null = null;
   private readonly createWorld: WorldFactory;
+  private city: CitySelection;
+  /** The online room the next world joins; null lets the world pick (URL, else the city's open room). */
+  private nextRoom: string | null = null;
 
-  constructor(createWorld: WorldFactory = (canvas, events) => new GameWorld(canvas, events)) {
+  constructor(
+    createWorld: WorldFactory = (canvas, events, city) => new GameWorld(canvas, events, city),
+    private readonly cityPreference: CityPreference = new CityPreference(),
+    /** Gets a level this device lacks (a downloadable city a room plays); true once it is in the catalog. */
+    private readonly ensureLevel: (levelId: string) => Promise<boolean> = (id) => levelPacks.ensureLevel(id),
+  ) {
     this.createWorld = createWorld;
+    this.city = cityPreference.load();
     this.latest.set('HOST_STATE', DETACHED);
     // Cache every state event so late subscribers (and useSyncExternalStore) see the latest value.
     const stateKeys: GameStateEventKey[] = ['HOST_STATE', 'WORLD_READY', 'TELEMETRY', 'NETWORK_STATUS', 'STORAGE_STATUS'];
@@ -51,6 +67,71 @@ export class GameHost {
 
   public getState(): HostState {
     return this.getLatest('HOST_STATE') ?? DETACHED;
+  }
+
+  /** The level and theme the world is (or will be) built from. */
+  public getCity(): CitySelection {
+    return this.city;
+  }
+
+  /**
+   * Switch level or theme. The world is rebuilt; with the same level the run
+   * carries on where it was (car, mission, rivals), on a new level only the
+   * car, difficulty and settings carry over. The choice is remembered.
+   *
+   * Online rooms play one level, so a new level also moves the player to a
+   * room on it: `roomId` when given, else that city's open room. The same
+   * level keeps the room the player is in.
+   */
+  public selectCity(selection: CitySelection, roomId?: string): void {
+    const next = validCity(selection);
+    if (next.levelId === this.city.levelId && next.themeId === this.city.themeId) return;
+    const sameLevel = next.levelId === this.city.levelId;
+    this.city = next;
+    this.cityPreference.save(next);
+    if (!sameLevel) this.nextRoom = roomId ?? openRoomId(next.levelId);
+    if (!this.world) return;
+    const state = this.world.captureSessionState();
+    if (sameLevel) this.pendingRestore = state;
+    else this.pendingPreferences = state;
+    this.stopWorld();
+    this.startWorld();
+  }
+
+  /**
+   * A room the player tried to join plays another level: load that level
+   * (in its own theme) and join the room from it, downloading it first when
+   * the server has it as a level pack. A level neither has leaves the player
+   * where they are, with the refusal shown.
+   */
+  private followRoom(roomId: string, levelId: string): void {
+    if (levelId === this.city.levelId) return;
+    const go = () => {
+      const level = GAME_CONTENT.get(ContentFormat.Level, levelId);
+      if (!level) return;
+      const next = validCity({ levelId, themeId: level.theme });
+      if (next.levelId === levelId) this.selectCity(next, roomId);
+    };
+    if (GAME_CONTENT.get(ContentFormat.Level, levelId)) {
+      go();
+      return;
+    }
+    // A city this device lacks: download it from the server's level packs, then follow.
+    void this.ensureLevel(levelId).then((ok) => {
+      if (ok) go();
+    });
+  }
+
+  /**
+   * Rebuild the world from the current level's content, keeping the run where
+   * it was. The level editor's play-test calls this after changing the level
+   * in the catalog.
+   */
+  public reloadLevel(): void {
+    if (!this.world) return;
+    this.pendingRestore = this.world.captureSessionState();
+    this.stopWorld();
+    this.startWorld();
   }
 
   /** The running world, for issuing commands. Replaced after a context restore. */
@@ -79,6 +160,7 @@ export class GameHost {
     const canvas = this.canvas;
     if (!canvas) return;
     this.pendingRestore = null;
+    this.pendingPreferences = null;
     canvas.removeEventListener('webglcontextlost', this.onContextLost);
     canvas.removeEventListener('webglcontextrestored', this.onContextRestored);
     window.removeEventListener('resize', this.onResize);
@@ -110,7 +192,7 @@ export class GameHost {
     if (!canvas) return;
     let world: GameWorld;
     try {
-      world = this.createWorld(canvas, this.events);
+      world = this.createWorld(canvas, this.events, this.city);
     } catch (err) {
       this.setState({
         status: 'error',
@@ -127,7 +209,18 @@ export class GameHost {
       }
       this.pendingRestore = null;
     }
+    if (this.pendingPreferences) {
+      try {
+        world.restorePreferences(this.pendingPreferences);
+      } catch (err) {
+        console.error('[GameHost] could not carry settings over to the new level', err);
+      }
+      this.pendingPreferences = null;
+    }
 
+    world.roomOnStart = this.nextRoom;
+    this.nextRoom = null;
+    world.realtime.onRoomOnOtherLevel = (roomId, levelId) => this.followRoom(roomId, levelId);
     this.world = world;
     const unsubNet = world.realtime.subscribe((snap) => this.events.emit('NETWORK_STATUS', snap));
     const unsubStorage = world.storage.subscribe((snap) => this.events.emit('STORAGE_STATUS', snap));
@@ -136,7 +229,7 @@ export class GameHost {
       unsubStorage();
     };
 
-    this.events.emit('WORLD_READY', { mapLayout: world.getMapLayout() });
+    this.events.emit('WORLD_READY', { mapLayout: world.getMapLayout(), city: this.city });
     world.start();
     this.applyPause();
     this.setState({ status: 'running', errorMessage: null });
@@ -147,6 +240,8 @@ export class GameHost {
     this.teardownWorldBindings?.();
     this.teardownWorldBindings = null;
     if (this.world) {
+      // A rebuild on the same level (theme, editor reload, lost context) stays in the room.
+      this.nextRoom ??= this.world.realtime.joinedRoom();
       this.world.stop();
       this.world = null;
       this.notifyWorld();

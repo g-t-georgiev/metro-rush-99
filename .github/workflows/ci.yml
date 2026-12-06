@@ -43,3 +43,35 @@ jobs:
           name: dist
           path: dist
           retention-days: 7
+
+  image:
+    name: Docker image builds and starts
+    # On PRs and the long-lived branches only: a feature branch push gets the job above.
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        run: docker build -t metro-rush-99:ci .
+
+      - name: Start and wait until ready
+        run: |
+          docker run -d --name mr99 -p 3000:3000 metro-rush-99:ci
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:3000/api/readyz; then echo; break; fi
+            sleep 1
+          done
+          curl -fsS http://localhost:3000/api/healthz
+          curl -fsS -o /dev/null http://localhost:3000/
+
+      - name: Stops gracefully
+        run: |
+          docker stop mr99
+          docker logs mr99 | tee server.log
+          grep -q 'draining players' server.log
+
+      - name: Server log on failure
+        if: failure()
+        run: docker logs mr99 || true

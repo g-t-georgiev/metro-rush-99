@@ -1,0 +1,167 @@
+import { boxLocalPoint, SpatialHashGrid, StaticCollider } from '@metro/sim/engine/physics';
+import type { SurfaceType } from '@metro/sim/engine/physics';
+import type { CityBake } from '@metro/sim/game/cityBake';
+
+/** A street lamp: a post at the kerb with an arm reaching over the road (roadmap 4.2). */
+export interface StreetLamp {
+  /** Foot of the post. */
+  x: number;
+  y: number;
+  z: number;
+  /** The lamp head, out over the road. */
+  headX: number;
+  headY: number;
+  headZ: number;
+  /** Turn of the post so its arm points at the road (radians, like a render yaw). */
+  yawRad: number;
+}
+
+/** Lamps stand this far apart along a street (staggered from side to side). */
+export const LAMP_SPACING_M = 30;
+/** On freeway decks, further apart. */
+const DECK_LAMP_SPACING_M = 42;
+/** Height of the lamp head above the post's foot. */
+export const LAMP_HEIGHT_M = 7.2;
+/** How far the arm reaches out over the road. */
+export const LAMP_ARM_M = 1.8;
+/** From the road's edge to the post, on the sidewalk. */
+const KERB_SETBACK_M = 0.9;
+/** Candidates are tried this often along each road, before spacing thins them out. */
+const STEP_M = 3;
+
+/** What lamp placement reads from the simulated city. */
+export interface LampSite {
+  getSurfaceAt(x: number, z: number, y?: number): SurfaceType;
+  spatialGrid: SpatialHashGrid;
+}
+
+const scratch: StaticCollider[] = [];
+const local = { x: 0, z: 0 };
+
+function insideSolid(site: LampSite, x: number, z: number): boolean {
+  scratch.length = 0;
+  site.spatialGrid.queryRadius(x, z, 0.6, scratch);
+  for (const c of scratch) {
+    if (c.kind !== 'box' || c.max.y < 0.8) continue;
+    let px = x;
+    let pz = z;
+    if (c.turn) {
+      boxLocalPoint(c.turn, x, z, local);
+      px = local.x;
+      pz = local.z;
+    }
+    if (px > c.min.x - 0.4 && px < c.max.x + 0.4 && pz > c.min.z - 0.4 && pz < c.max.z + 0.4) return true;
+  }
+  return false;
+}
+
+/**
+ * Lamps along every street of the bake: posts at the kerb,
+ * staggered from side to side, never on a road, in water or in a building,
+ * and none at a junction (a post there would stand in the crossing road).
+ * Freeway decks get lamps on their barriers. Visual only: nothing collides
+ * with them, so the simulation and the server never see them.
+ */
+export function placeStreetLamps(bake: CityBake, site: LampSite): StreetLamp[] {
+  const lamps: StreetLamp[] = [];
+  const nodes = bake.roadGraph.nodes;
+  const cells = new Map<string, StreetLamp[]>();
+  const CELL = LAMP_SPACING_M;
+  const tooClose = (x: number, z: number, spacing: number): boolean => {
+    const cx = Math.floor(x / CELL);
+    const cz = Math.floor(z / CELL);
+    for (let ix = cx - 1; ix <= cx + 1; ix++) {
+      for (let iz = cz - 1; iz <= cz + 1; iz++) {
+        const bucket = cells.get(`${ix},${iz}`);
+        if (!bucket) continue;
+        for (const l of bucket) if (Math.hypot(l.x - x, l.z - z) < spacing) return true;
+      }
+    }
+    return false;
+  };
+  const add = (lamp: StreetLamp): void => {
+    lamps.push(lamp);
+    const key = `${Math.floor(lamp.x / CELL)},${Math.floor(lamp.z / CELL)}`;
+    let bucket = cells.get(key);
+    if (!bucket) cells.set(key, (bucket = []));
+    bucket.push(lamp);
+  };
+  const limit = bake.halfExtent - 2;
+
+  // Every ground road, bucketed, to keep posts out of any roadway (a crossing street's too).
+  const ROAD_CELL = 40;
+  const roadCells = new Map<string, CityBake['groundEdges']>();
+  for (const e of bake.groundEdges) {
+    const A = nodes[e.a];
+    const B = nodes[e.b];
+    const pad = e.halfWidth + 1;
+    for (let ix = Math.floor((Math.min(A.x, B.x) - pad) / ROAD_CELL); ix <= Math.floor((Math.max(A.x, B.x) + pad) / ROAD_CELL); ix++) {
+      for (let iz = Math.floor((Math.min(A.z, B.z) - pad) / ROAD_CELL); iz <= Math.floor((Math.max(A.z, B.z) + pad) / ROAD_CELL); iz++) {
+        const key = `${ix},${iz}`;
+        let bucket = roadCells.get(key);
+        if (!bucket) roadCells.set(key, (bucket = []));
+        bucket.push(e);
+      }
+    }
+  }
+  const onRoad = (x: number, z: number): boolean => {
+    const bucket = roadCells.get(`${Math.floor(x / ROAD_CELL)},${Math.floor(z / ROAD_CELL)}`);
+    if (!bucket) return false;
+    for (const e of bucket) {
+      const A = nodes[e.a];
+      const B = nodes[e.b];
+      const dx = B.x - A.x;
+      const dz = B.z - A.z;
+      const len2 = dx * dx + dz * dz || 1;
+      const t = Math.max(0, Math.min(1, ((x - A.x) * dx + (z - A.z) * dz) / len2));
+      if (Math.hypot(A.x + dx * t - x, A.z + dz * t - z) < e.halfWidth + 0.4) return true;
+    }
+    return false;
+  };
+
+  const lay = (edges: CityBake['groundEdges'], deck: boolean): void => {
+    for (const e of edges) {
+      const A = nodes[e.a];
+      const B = nodes[e.b];
+      const dx = B.x - A.x;
+      const dz = B.z - A.z;
+      const len = Math.hypot(dx, dz);
+      if (len < STEP_M) continue;
+      const ux = dx / len;
+      const uz = dz / len;
+      const ya = A.y ?? 0;
+      const yb = B.y ?? 0;
+      const setback = deck ? e.halfWidth + 0.15 : e.halfWidth + KERB_SETBACK_M;
+      const spacing = deck ? DECK_LAMP_SPACING_M : LAMP_SPACING_M;
+      for (let t = STEP_M * 0.5; t < len; t += STEP_M) {
+        for (const side of [1, -1]) {
+          // Normal to the left of A->B for side 1.
+          const nx = -uz * side;
+          const nz = ux * side;
+          const x = A.x + ux * t + nx * setback;
+          const z = A.z + uz * t + nz * setback;
+          if (Math.abs(x) > limit || Math.abs(z) > limit) continue;
+          if (tooClose(x, z, spacing)) continue;
+          const y = deck ? ya + (yb - ya) * (t / len) : 0;
+          if (!deck) {
+            if (site.getSurfaceAt(x, z) === 'water' || onRoad(x, z)) continue;
+            if (insideSolid(site, x, z)) continue;
+          }
+          add({
+            x,
+            y,
+            z,
+            headX: x - nx * LAMP_ARM_M,
+            headY: y + LAMP_HEIGHT_M,
+            headZ: z - nz * LAMP_ARM_M,
+            // The post's arm is built along local -z; turn it towards the road (-n).
+            yawRad: Math.atan2(nx, nz),
+          });
+        }
+      }
+    }
+  };
+  lay(bake.groundEdges, false);
+  lay(bake.deckEdges, true);
+  return lamps;
+}

@@ -1,0 +1,17 @@
+{
+  "$schema": "../../../schema/vehicle.schema.json",
+  "format": "metro-rush/vehicle",
+  "version": 1,
+  "id": "traffic_buggy_rust",
+  "extends": "buggy98",
+  "name": "Rust Buggy",
+  "roles": [
+    "traffic"
+  ],
+  "ai": {
+    "cruiseSpeedMs": 14
+  },
+  "visual": {
+    "primary": "#df5708"
+  }
+}

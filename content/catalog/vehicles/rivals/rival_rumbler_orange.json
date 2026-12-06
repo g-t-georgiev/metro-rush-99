@@ -1,0 +1,14 @@
+{
+  "$schema": "../../../schema/vehicle.schema.json",
+  "format": "metro-rush/vehicle",
+  "version": 1,
+  "id": "rival_rumbler_orange",
+  "extends": "rumbler_68",
+  "name": "Rumbler Blaze",
+  "roles": [
+    "rival"
+  ],
+  "visual": {
+    "primary": "#f07a12"
+  }
+}

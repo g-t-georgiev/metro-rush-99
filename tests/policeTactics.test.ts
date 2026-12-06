@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { ECSWorld } from '@metro/shared';
-import { PolicePursuitSystem } from '../src/ecs/aiSystems';
+import { PolicePursuitSystem } from '@metro/sim/ecs/aiSystems';
 import {
   ActiveComponent,
   KinematicBodyComponent,
@@ -8,22 +8,18 @@ import {
   PoliceBrainComponent,
   RouteFollowerComponent,
   SteeringComponent,
-} from '../src/ecs/components';
-import { AgentImpactEvent } from '../src/ecs/events';
-import { CityResource } from '../src/ecs/resources';
-import { vec3 } from '../src/engine/math';
-import { AgentPhysicsBody, RaycastVehicle, SpatialHashGrid } from '../src/engine/physics';
-import {
-  buildRoadNodes,
-  CityWorld,
-  MIDTOWN_AVENUES_X,
-  MIDTOWN_STREETS_Z,
-} from '../src/game/cityBuilder';
-import { distancePastRoadblock, pickRoadblockSite, roadblockSlots } from '../src/game/policeTactics';
-import { getVehicleArchetype } from '../src/game/vehicles';
+} from '@metro/sim/ecs/components';
+import { AgentImpactEvent } from '@metro/sim/ecs/events';
+import { CityResource } from '@metro/sim/ecs/resources';
+import { vec3 } from '@metro/sim/engine/math';
+import { AgentPhysicsBody, RaycastVehicle, SpatialHashGrid } from '@metro/sim/engine/physics';
+import type { CityWorld } from '../src/game/cityBuilder';
+import { midtownRoadNodes } from './midtown';
+import { distancePastRoadblock, pickRoadblockSite, roadblockSlots } from '@metro/sim/game/policeTactics';
+import { getVehicleArchetype } from '@metro/sim/game/vehicles';
 
 const DT = 1 / 60;
-const nodes = buildRoadNodes(MIDTOWN_AVENUES_X, MIDTOWN_STREETS_Z);
+const nodes = midtownRoadNodes();
 
 describe('roadblock placement', () => {
   test('goes up just short of the next junction ahead on the same street', () => {
@@ -64,15 +60,14 @@ function setup() {
   spatialGrid.build([]);
   world.setResource(
     CityResource,
-    new CityResource({ spatialGrid, roadGraph: { nodes, loopWaypoints: [] } } as unknown as CityWorld),
+    new CityResource({ spatialGrid, roadGraph: { nodes } } as unknown as CityWorld),
   );
   const player = new RaycastVehicle(-200, 0.85, -120, 0);
   player.applyArchetype(getVehicleArchetype('kestrel_gt'));
-  const stub = {} as never;
   world.addComponent(
     world.createEntity(),
     PlayerVehicleComponent,
-    new PlayerVehicleComponent(player, stub, [stub, stub, stub, stub], stub, [stub, stub, stub, stub], stub, stub, stub),
+    new PlayerVehicleComponent(player),
   );
   const police = new PolicePursuitSystem();
   police.density = 1;

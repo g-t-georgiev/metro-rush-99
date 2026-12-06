@@ -1,0 +1,48 @@
+{
+  "$schema": "../../schema/vehicle.schema.json",
+  "format": "metro-rush/vehicle",
+  "version": 1,
+  "id": "hauler_c120",
+  "name": "Hauler C120",
+  "tagline": "9.2-ton heavy semi tractor. Unstoppable momentum & armor.",
+  "order": 80,
+  "class": "heavy",
+  "physics": {
+    "drivetrain": "RWD",
+    "mass": 9200,
+    "durability": 3,
+    "engineForce": 78000,
+    "reverseForce": 38000,
+    "brakeForce": 96000,
+    "topSpeedMs": 40,
+    "maxSteerRad": 0.48,
+    "lateralGrip": 9.8,
+    "driftGrip": 4.1
+  },
+  "dimensions": {
+    "halfWidth": 1.32,
+    "halfHeight": 0.85,
+    "halfLength": 3.45,
+    "wheelRadius": 0.54,
+    "wheelWidth": 0.42,
+    "wheelTrackX": 1.18,
+    "wheelBaseFrontZ": -2.15,
+    "wheelBaseRearZ": 2.05
+  },
+  "suspension": {
+    "restLength": 0.55,
+    "springStiffness": 235000,
+    "damperStiffness": 29000
+  },
+  "visual": {
+    "bodyStyle": "semi",
+    "primary": "#c22938",
+    "accent": "#fb7185"
+  },
+  "audio": {
+    "engine": "engine.heavy"
+  },
+  "unlock": {
+    "winsRequired": 3
+  }
+}

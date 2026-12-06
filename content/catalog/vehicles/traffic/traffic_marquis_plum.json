@@ -1,0 +1,17 @@
+{
+  "$schema": "../../../schema/vehicle.schema.json",
+  "format": "metro-rush/vehicle",
+  "version": 1,
+  "id": "traffic_marquis_plum",
+  "extends": "marquis_coupe",
+  "name": "Plum Marquis",
+  "roles": [
+    "traffic"
+  ],
+  "ai": {
+    "cruiseSpeedMs": 15
+  },
+  "visual": {
+    "primary": "#2a0827"
+  }
+}

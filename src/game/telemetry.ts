@@ -1,22 +1,25 @@
 import { ECSWorld } from '@metro/shared';
+import type { MixerVolumes } from './services/SettingsService';
 import {
   ActiveComponent,
   KinematicBodyComponent,
   PoliceBrainComponent,
-  RemoteVehicleComponent,
   RivalBrainComponent,
+  TailTargetComponent,
   TrafficBrainComponent,
   TransformComponent,
-} from '../ecs/components';
-import { clamp, quat, vec3, Vec3 } from '../engine/math';
+} from '@metro/sim/ecs/components';
+import { RemoteVehicleComponent } from '../ecs/presentationComponents';
+import { clamp, quat, vec3, Vec3 } from '@metro/sim/engine/math';
 import type { WeatherMode } from '../engine/particles';
-import type { RaycastVehicle, SurfaceType, TransmissionMode } from '../engine/physics';
-import type { TimeOfDay } from '../engine/renderer';
+import type { RaycastVehicle, SurfaceType, TransmissionMode } from '@metro/sim/engine/physics';
+import type { GraphicsQuality, TimeOfDay } from '../engine/renderer';
 import type { CameraMode } from './chaseCamera';
-import type { DifficultyTier, MissionHudState, MissionManager } from './missions';
-import { SPLASH_MESSAGE } from './river';
+import type { DifficultyTier, MissionHudState, MissionManager } from '@metro/sim/game/missions';
+import type { TimeTrialHud } from './timeTrial';
+import { SPLASH_MESSAGE } from '@metro/sim/game/river';
 import type { WorldSettings } from './services/SettingsService';
-import type { DrivetrainType, VehicleArchetypeId, VehicleArchetypeSpec } from './vehicles';
+import type { DrivetrainType, VehicleArchetypeId, VehicleArchetypeSpec } from '@metro/sim/game/vehicles';
 
 /*
  * Builds the HUD snapshot the UI receives on the TELEMETRY event. Pure reads:
@@ -33,7 +36,7 @@ export interface MinimapPeerPose {
 export interface MinimapAgentMarker {
   x: number;
   z: number;
-  kind: 'traffic' | 'police' | 'rival' | 'train';
+  kind: 'traffic' | 'police' | 'rival' | 'train' | 'tail';
   chasing?: boolean;
 }
 
@@ -59,6 +62,11 @@ export interface TelemetrySnapshot {
   rearViewMirror: boolean;
   retroMode: boolean;
   fogEnabled: boolean;
+  graphicsQuality: GraphicsQuality;
+  /** Mixer volumes, 0..1 per channel. */
+  volumes: MixerVolumes;
+  /** Radio station id, or `off`. */
+  radioStation: string;
   headlightsMode: 'auto' | 'on' | 'off';
   timeOfDay: TimeOfDay;
   weather: WeatherMode;
@@ -73,6 +81,8 @@ export interface TelemetrySnapshot {
   drawCalls: number;
   ecsEntityCount: number;
   drawbridgeOpenRatio: number;
+  /** The level has a drawbridge (the header only reports one that exists). */
+  hasDrawbridge: boolean;
   /** Shown big on screen while the car is sinking in the river; null otherwise. */
   splashMessage: string | null;
   playerX: number;
@@ -81,6 +91,8 @@ export interface TelemetrySnapshot {
   remotePeers: MinimapPeerPose[];
   aiMarkers: MinimapAgentMarker[];
   mission: MissionHudState;
+  /** The time trial being driven, if any. */
+  timeTrial: TimeTrialHud | null;
 }
 
 /** What the gearbox shows: gear label (R, N, 1-5, M1-M5) and needle position 0..1. */
@@ -166,6 +178,8 @@ export function collectMinimapMarkers(
       aiMarkers.push({ x: position.x, z: position.z, kind: 'police', chasing: cop.chasing });
     } else if (ecs.hasComponent(id, RivalBrainComponent)) {
       aiMarkers.push({ x: position.x, z: position.z, kind: 'rival' });
+    } else if (ecs.hasComponent(id, TailTargetComponent)) {
+      aiMarkers.push({ x: position.x, z: position.z, kind: 'tail' });
     } else if (ecs.hasComponent(id, TrafficBrainComponent)) {
       aiMarkers.push({ x: position.x, z: position.z, kind: 'traffic' });
     }
@@ -184,6 +198,7 @@ export interface TelemetrySources {
   city: {
     props: { length: number };
     drawbridgeOpenRatio: number;
+    drawbridge?: unknown;
     trainPose: { x: number; z: number };
   };
   progression: { missionWins: number; unlockAll: boolean };
@@ -193,6 +208,7 @@ export interface TelemetrySources {
   topSpeedKmh: number;
   fps: number;
   drawCalls: number;
+  timeTrial?: TimeTrialHud | null;
 }
 
 const tmpForward: Vec3 = vec3.create();
@@ -225,6 +241,9 @@ export function buildTelemetry(src: TelemetrySources): TelemetrySnapshot {
     rearViewMirror: settings.rearViewMirror,
     retroMode: settings.retroMode,
     fogEnabled: settings.fogEnabled,
+    graphicsQuality: settings.graphicsQuality,
+    volumes: settings.volumes,
+    radioStation: settings.radioStation,
     headlightsMode: settings.headlightsMode,
     timeOfDay: settings.timeOfDay,
     weather: settings.weather,
@@ -239,6 +258,7 @@ export function buildTelemetry(src: TelemetrySources): TelemetrySnapshot {
     drawCalls: src.drawCalls,
     ecsEntityCount: src.ecs.getEntityCount(),
     drawbridgeOpenRatio: src.city.drawbridgeOpenRatio,
+    hasDrawbridge: src.city.drawbridge !== undefined,
     splashMessage: src.sinking ? SPLASH_MESSAGE : null,
     playerX: vehicle.position.x,
     playerZ: vehicle.position.z,
@@ -246,5 +266,13 @@ export function buildTelemetry(src: TelemetrySources): TelemetrySnapshot {
     remotePeers,
     aiMarkers,
     mission: src.missions.getHudState(vehicle.position, tmpForward),
+    // A copy: the session changes its own as the run goes on.
+    timeTrial: src.timeTrial
+      ? {
+          ...src.timeTrial,
+          ghost: src.timeTrial.ghost && { ...src.timeTrial.ghost },
+          result: src.timeTrial.result && { ...src.timeTrial.result },
+        }
+      : null,
   };
 }

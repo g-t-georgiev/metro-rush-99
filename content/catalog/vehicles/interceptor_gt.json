@@ -1,0 +1,53 @@
+{
+  "$schema": "../../schema/vehicle.schema.json",
+  "format": "metro-rush/vehicle",
+  "version": 1,
+  "id": "interceptor_gt",
+  "name": "Interceptor GT",
+  "tagline": "AWD city patrol cruiser. High grip \u2014 traffic & cruisers give way.",
+  "order": 70,
+  "class": "special",
+  "roles": [
+    "player",
+    "police"
+  ],
+  "physics": {
+    "drivetrain": "AWD",
+    "mass": 1680,
+    "durability": 1.45,
+    "engineForce": 23500,
+    "reverseForce": 12000,
+    "brakeForce": 29000,
+    "topSpeedMs": 58,
+    "maxSteerRad": 0.57,
+    "lateralGrip": 13,
+    "driftGrip": 3.8,
+    "policeImmune": true
+  },
+  "dimensions": {
+    "halfWidth": 0.98,
+    "halfHeight": 0.46,
+    "halfLength": 2.22,
+    "wheelRadius": 0.37,
+    "wheelWidth": 0.31,
+    "wheelTrackX": 0.89,
+    "wheelBaseFrontZ": -1.36,
+    "wheelBaseRearZ": 1.36
+  },
+  "suspension": {
+    "restLength": 0.45,
+    "springStiffness": 51000,
+    "damperStiffness": 6200
+  },
+  "visual": {
+    "bodyStyle": "cruiser",
+    "primary": "#242938",
+    "accent": "#60a5fa"
+  },
+  "audio": {
+    "engine": "engine.v8"
+  },
+  "unlock": {
+    "winsRequired": 2
+  }
+}

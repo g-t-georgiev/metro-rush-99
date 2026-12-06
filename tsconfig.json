@@ -27,6 +27,12 @@
       "@metro/shared": [
         "./packages/shared/src/index.ts"
       ],
+      "@metro/content": [
+        "./packages/content/src/index.ts"
+      ],
+      "@metro/sim/*": [
+        "./packages/sim/src/*"
+      ],
       "@metro/storage": [
         "./packages/storage/src/index.ts"
       ],
@@ -35,6 +41,7 @@
       ]
     },
     "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
     "noEmit": true
   },
   "exclude": ["dist", "tests"]

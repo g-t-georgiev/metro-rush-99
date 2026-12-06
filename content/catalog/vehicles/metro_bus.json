@@ -1,0 +1,48 @@
+{
+  "$schema": "../../schema/vehicle.schema.json",
+  "format": "metro-rush/vehicle",
+  "version": 1,
+  "id": "metro_bus",
+  "name": "Metro Titan Bus",
+  "tagline": "Heavy transit coach. Plows sedans aside without losing momentum.",
+  "order": 60,
+  "class": "heavy",
+  "physics": {
+    "drivetrain": "RWD",
+    "mass": 7800,
+    "durability": 2.5,
+    "engineForce": 62000,
+    "reverseForce": 32000,
+    "brakeForce": 85000,
+    "topSpeedMs": 36,
+    "maxSteerRad": 0.46,
+    "lateralGrip": 9.4,
+    "driftGrip": 4.5
+  },
+  "dimensions": {
+    "halfWidth": 1.3,
+    "halfHeight": 0.85,
+    "halfLength": 4.55,
+    "wheelRadius": 0.52,
+    "wheelWidth": 0.38,
+    "wheelTrackX": 1.16,
+    "wheelBaseFrontZ": -2.75,
+    "wheelBaseRearZ": 2.75
+  },
+  "suspension": {
+    "restLength": 0.54,
+    "springStiffness": 195000,
+    "damperStiffness": 24000
+  },
+  "visual": {
+    "bodyStyle": "bus",
+    "primary": "#2e8a6b",
+    "accent": "#10b981"
+  },
+  "audio": {
+    "engine": "engine.heavy"
+  },
+  "unlock": {
+    "winsRequired": 1
+  }
+}

@@ -1,11 +1,19 @@
 import {
+  InputBatchDTO,
+  NetAuthority,
+  NetConditions,
   PeerVehicleSnapshot,
+  RaceMode,
+  RaceStateDTO,
   RoomPeerInfo,
+  SimCarDTO,
+  SimStateDecoder,
   TransportKind,
   WebRTCDataPacket,
   WsClientMessage,
   WsServerMessage,
 } from '@metro/shared';
+import { openRoomId } from './sessionParams';
 
 /** `offline` means this build has no realtime backend, so no socket is opened. */
 export type WsConnectionState = 'offline' | 'disconnected' | 'connecting' | 'connected';
@@ -27,6 +35,30 @@ export interface NetworkStatusSnapshot {
   localPeerId: string | null;
   callsign: string;
   peers: PeerLinkStatus[];
+  /** The network the server simulates, when it does (`bun run dev:mp`). */
+  netConditions: NetConditions | null;
+  /** The room's race as the server last sent it; null until it has. */
+  race: RaceStateDTO | null;
+  /** `performance.now()` when `race` arrived, to count its timers down locally. */
+  raceReceivedAt: number;
+  /** Who runs the cars' physics in this room. */
+  authority: NetAuthority;
+  /** How the prediction of the player's car is doing, when the server runs the cars. */
+  prediction: { corrections: number; lastError: number; pending: number } | null;
+  /** Why the server turned this client away (a full room or server); null once in a room. */
+  refused: string | null;
+}
+
+export interface RealtimeClientOptions {
+  /** false when the build has no `/ws` backend (static previews). */
+  enabled?: boolean;
+  /**
+   * Direct WebRTC links between peers. Off for `dev:mp` with a simulated
+   * network, so every car state goes through the server and its conditions.
+   */
+  rtc?: boolean;
+  /** The level this client drives: rooms play one level and refuse joins from another. */
+  levelId?: string;
 }
 
 interface ManagedPeer {
@@ -42,6 +74,9 @@ export class RealtimeClient {
   private wsState: WsConnectionState;
   private wsRttMs = 0;
   private reconnectTimer: number | null = null;
+  private refused: string | null = null;
+  /** Closes in a row without getting into a room: the reconnect waits longer each time, up to half a minute. */
+  private failedConnects = 0;
   private pingTimer: number | null = null;
   private disposed = false;
 
@@ -49,6 +84,15 @@ export class RealtimeClient {
   private callsign = 'Kestrel-01';
   private color: [number, number, number] = [0.92, 0.22, 0.14];
   private localPeerId: string | null = null;
+  private joinedRoomId: string | null = null;
+  private netConditions: NetConditions | null = null;
+  private race: RaceStateDTO | null = null;
+  private raceReceivedAt = 0;
+  private authority: NetAuthority = 'client';
+  private readonly simDecoder = new SimStateDecoder();
+  private readonly enabled: boolean;
+  private readonly rtcEnabled: boolean;
+  private readonly levelId: string | undefined;
 
   private readonly peers = new Map<string, ManagedPeer>();
   private readonly statusListeners = new Set<(status: NetworkStatusSnapshot) => void>();
@@ -56,14 +100,28 @@ export class RealtimeClient {
   public onPeerSnapshot: ((snapshot: PeerVehicleSnapshot) => void) | null = null;
   public onPeerJoined: ((peer: RoomPeerInfo) => void) | null = null;
   public onPeerLeft: ((peerId: string) => void) | null = null;
+  /** Shown in the status (`PredictedCar.stats`); set by whoever predicts the player's car. */
+  public predictionStats: { corrections: number; lastError: number; pending: number } | null = null;
+  /** The server's state of this client's own car, when the server runs the cars. */
+  public onOwnCarState: ((car: SimCarDTO) => void) | null = null;
+  /** The room switched to or from server-run cars (on joining). */
+  public onAuthorityChanged: ((authority: NetAuthority) => void) | null = null;
+  /**
+   * The room plays another level. Load that level and join the room again
+   * from a client on it; with no handler the refusal is only shown.
+   */
+  public onRoomOnOtherLevel: ((roomId: string, levelId: string) => void) | null = null;
 
   private readonly rtcConfig: RTCConfiguration = {
     iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
   };
 
-  /** @param enabled false when the build has no `/ws` backend (static previews). */
-  constructor(private readonly enabled = true) {
-    this.wsState = enabled ? 'disconnected' : 'offline';
+  constructor(options: RealtimeClientOptions = {}) {
+    this.enabled = options.enabled ?? true;
+    this.rtcEnabled = options.rtc ?? true;
+    this.levelId = options.levelId;
+    if (options.levelId) this.roomId = openRoomId(options.levelId);
+    this.wsState = this.enabled ? 'disconnected' : 'offline';
   }
 
   public subscribe(listener: (status: NetworkStatusSnapshot) => void): () => void {
@@ -94,6 +152,18 @@ export class RealtimeClient {
       localPeerId: this.localPeerId,
       callsign: this.callsign,
       peers,
+      netConditions: this.netConditions,
+      race: this.race,
+      raceReceivedAt: this.raceReceivedAt,
+      authority: this.authority,
+      refused: this.refused,
+      prediction: this.predictionStats
+        ? {
+            corrections: this.predictionStats.corrections,
+            lastError: this.predictionStats.lastError,
+            pending: this.predictionStats.pending,
+          }
+        : null,
     };
   }
 
@@ -118,12 +188,18 @@ export class RealtimeClient {
           roomId: this.roomId,
           name: this.callsign,
           color: this.color,
+          ...this.levelField(),
         });
       }
       return;
     }
 
     this.openSocket();
+  }
+
+  /** The room the server last welcomed this client into; null before any. */
+  public joinedRoom(): string | null {
+    return this.joinedRoomId;
   }
 
   public joinRoom(roomId: string, callsign: string, color?: [number, number, number]): void {
@@ -137,10 +213,15 @@ export class RealtimeClient {
         roomId: this.roomId,
         name: this.callsign,
         color: this.color,
+        ...this.levelField(),
       });
     } else {
       this.connect(roomId, callsign, color);
     }
+  }
+
+  private levelField(): { levelId?: string } {
+    return this.levelId ? { levelId: this.levelId } : {};
   }
 
   private openSocket(): void {
@@ -167,6 +248,7 @@ export class RealtimeClient {
         roomId: this.roomId,
         name: this.callsign,
         color: this.color,
+        ...this.levelField(),
       });
 
       if (this.pingTimer !== null) window.clearInterval(this.pingTimer);
@@ -184,9 +266,14 @@ export class RealtimeClient {
       }
     };
 
-    ws.onclose = () => {
+    ws.onclose = (event) => {
       this.wsState = 'disconnected';
+      // 1013: the server is full (try again later); 1001: it is restarting.
+      if (event.code === 1013) this.refused = event.reason || 'Server full';
+      this.failedConnects++;
       this.localPeerId = null;
+      this.race = null;
+      this.setAuthority('client');
       this.clearPeers();
       if (this.pingTimer !== null) {
         window.clearInterval(this.pingTimer);
@@ -196,7 +283,8 @@ export class RealtimeClient {
 
       if (!this.disposed) {
         if (this.reconnectTimer !== null) window.clearTimeout(this.reconnectTimer);
-        this.reconnectTimer = window.setTimeout(() => this.openSocket(), 2500);
+        const wait = Math.min(30_000, 2500 * 2 ** Math.max(0, this.failedConnects - 1));
+        this.reconnectTimer = window.setTimeout(() => this.openSocket(), wait);
       }
     };
 
@@ -213,9 +301,30 @@ export class RealtimeClient {
         return;
       }
 
+      case 'room:refused': {
+        // The server keeps the client where it was: a reconnect goes back there, not to the refused room.
+        if (this.joinedRoomId) this.roomId = this.joinedRoomId;
+        if (msg.reason === 'other_level' && msg.levelId) {
+          this.refused = `Room ${msg.roomId} plays ${msg.levelId}`;
+          this.emitStatus();
+          this.onRoomOnOtherLevel?.(msg.roomId, msg.levelId);
+          return;
+        }
+        this.refused = msg.reason === 'full' ? `Room ${msg.roomId} is full` : 'The server has no room for a new game right now';
+        this.emitStatus();
+        return;
+      }
+
       case 'room:welcome': {
+        this.refused = null;
+        this.failedConnects = 0;
         this.localPeerId = msg.peerId;
         this.roomId = msg.roomId;
+        this.joinedRoomId = msg.roomId;
+        this.netConditions = msg.netConditions ?? null;
+        this.setAuthority(msg.authority ?? 'client');
+        this.simDecoder.reset();
+        this.race = null;
         this.clearPeers();
 
         for (const peer of msg.peers) {
@@ -257,6 +366,49 @@ export class RealtimeClient {
         return;
       }
 
+      case 'sim:state': {
+        const cars = this.simDecoder.decode(msg.state);
+        if (!cars) return;
+        const serverTimeMs = msg.state.time;
+        for (const car of cars) {
+          if (car.peerId === this.localPeerId) {
+            this.onOwnCarState?.(car);
+            continue;
+          }
+          const peer = this.peers.get(car.peerId);
+          if (!peer) continue;
+          const [x, y, z] = car.s.position;
+          const [qx, qy, qz, qw] = car.s.rotation;
+          const [vx, vy, vz] = car.s.velocity;
+          const snap: PeerVehicleSnapshot = {
+            peerId: car.peerId,
+            name: peer.info.name,
+            color: peer.info.color,
+            position: { x, y, z },
+            rotation: { x: qx, y: qy, z: qz, w: qw },
+            velocity: { x: vx, y: vy, z: vz },
+            speedKmh: car.kmh,
+            isDrifting: car.drift,
+            ...(car.vehicleId ? { vehicleId: car.vehicleId } : {}),
+            propsSmashed: 0,
+            seq: car.ack,
+            // Server world time: remote cars are drawn on the server's clock (see `SnapshotBuffer`).
+            timestamp: serverTimeMs,
+            transport: 'websocket',
+          };
+          peer.lastSnapshot = snap;
+          this.onPeerSnapshot?.(snap);
+        }
+        return;
+      }
+
+      case 'race:state': {
+        this.race = msg.race;
+        this.raceReceivedAt = performance.now();
+        this.emitStatus();
+        return;
+      }
+
       case 'rtc:offer': {
         void this.handleRtcOffer(msg.fromPeerId, msg.sdp);
         return;
@@ -288,13 +440,14 @@ export class RealtimeClient {
     this.onPeerJoined?.(info);
 
     // Deterministic tie-breaker: larger peerId initiates WebRTC offer
-    if (this.localPeerId && this.localPeerId > info.peerId) {
+    // With the server running the cars there is nothing for peers to send each other.
+    if (this.authority !== 'server' && this.localPeerId && this.localPeerId > info.peerId) {
       void this.initiatePeerConnection(managed);
     }
   }
 
   private createPeerConnection(managed: ManagedPeer): RTCPeerConnection | null {
-    if (typeof RTCPeerConnection === 'undefined') return null;
+    if (!this.rtcEnabled || typeof RTCPeerConnection === 'undefined') return null;
 
     const pc = new RTCPeerConnection(this.rtcConfig);
     managed.pc = pc;
@@ -421,7 +574,8 @@ export class RealtimeClient {
   }
 
   public broadcastTelemetry(snapshot: Omit<PeerVehicleSnapshot, 'peerId' | 'transport'>): void {
-    if (!this.localPeerId) return;
+    // The server runs the cars and sends everyone their states.
+    if (!this.localPeerId || this.authority === 'server') return;
 
     let needWsFallback = false;
     const rtcPacket: WebRTCDataPacket = {
@@ -453,6 +607,28 @@ export class RealtimeClient {
         snapshot,
       });
     }
+  }
+
+  /** The player's newest inputs, when the server runs the cars. */
+  public sendInputs(batch: InputBatchDTO): void {
+    if (!this.localPeerId || this.authority !== 'server') return;
+    this.sendWs({ type: 'input:frames', roomId: this.roomId, batch, simAck: this.simDecoder.latest });
+  }
+
+  private setAuthority(authority: NetAuthority): void {
+    if (authority === this.authority) return;
+    this.authority = authority;
+    this.onAuthorityChanged?.(authority);
+  }
+
+  /** Ask the server to run this mission as the room's next race. */
+  public selectRace(levelId: string, missionId: string, mode: RaceMode = 'race'): void {
+    this.sendWs({ type: 'race:select', levelId, missionId, mode });
+  }
+
+  /** Ready (or not) for the room's race; `levelId` is the city this client is driving. */
+  public setRaceReady(ready: boolean, levelId: string, vehicleId?: string): void {
+    this.sendWs({ type: 'race:ready', ready, levelId, ...(vehicleId ? { vehicleId } : {}) });
   }
 
   private sendWs(msg: WsClientMessage): void {

@@ -1,0 +1,20 @@
+{
+  "$schema": "../../schema/pedestrian.schema.json",
+  "format": "metro-rush/pedestrian",
+  "version": 1,
+  "id": "jogger",
+  "name": "Jogger",
+  "body": {
+    "heightM": [1.68, 1.88],
+    "build": ["slim"]
+  },
+  "outfit": {
+    "shirt": ["#ff5d73", "#3ddc97", "#ffd23f", "#4cc9f0"],
+    "pants": ["#1b1b1b", "#2d3047"]
+  },
+  "behavior": "walker",
+  "speedMs": [
+    2.6,
+    3.4
+  ]
+}

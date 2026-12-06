@@ -1,0 +1,49 @@
+{
+  "$schema": "../../schema/vehicle.schema.json",
+  "format": "metro-rush/vehicle",
+  "version": 1,
+  "id": "strata_rs",
+  "name": "Strata RS",
+  "tagline": "AWD rally hatch with a light pod. Grips on grass, loves a handbrake turn.",
+  "order": 55,
+  "class": "sport",
+  "physics": {
+    "drivetrain": "AWD",
+    "mass": 1240,
+    "durability": 1.05,
+    "engineForce": 19800,
+    "reverseForce": 10400,
+    "brakeForce": 25000,
+    "topSpeedMs": 56,
+    "maxSteerRad": 0.6,
+    "lateralGrip": 12.6,
+    "driftGrip": 4.4,
+    "offroadGrip": 0.5
+  },
+  "dimensions": {
+    "halfWidth": 0.89,
+    "halfHeight": 0.46,
+    "halfLength": 1.95,
+    "wheelRadius": 0.35,
+    "wheelWidth": 0.29,
+    "wheelTrackX": 0.82,
+    "wheelBaseFrontZ": -1.2,
+    "wheelBaseRearZ": 1.17
+  },
+  "suspension": {
+    "restLength": 0.48,
+    "springStiffness": 40000,
+    "damperStiffness": 5200
+  },
+  "visual": {
+    "bodyStyle": "rally",
+    "primary": "#f4f4f0",
+    "accent": "#1f5fd1"
+  },
+  "audio": {
+    "engine": "engine.sport"
+  },
+  "unlock": {
+    "winsRequired": 2
+  }
+}

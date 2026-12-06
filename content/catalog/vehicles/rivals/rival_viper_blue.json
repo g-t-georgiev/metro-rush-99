@@ -1,0 +1,14 @@
+{
+  "$schema": "../../../schema/vehicle.schema.json",
+  "format": "metro-rush/vehicle",
+  "version": 1,
+  "id": "rival_viper_blue",
+  "extends": "apex_roadster",
+  "name": "Viper Blue",
+  "roles": [
+    "rival"
+  ],
+  "visual": {
+    "primary": "#0676f2"
+  }
+}

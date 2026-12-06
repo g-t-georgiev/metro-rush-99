@@ -1,0 +1,14 @@
+{
+  "$schema": "../../schema/structure.schema.json",
+  "format": "metro-rush/structure",
+  "version": 1,
+  "id": "park_fountain",
+  "name": "Park fountain",
+  "kind": "landmark",
+  "mesh": {
+    "type": "procedural",
+    "builder": "fountain"
+  },
+  "material": "paving",
+  "size": [13.6, 1.4, 13.6]
+}

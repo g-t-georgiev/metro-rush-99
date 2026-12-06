@@ -1,0 +1,45 @@
+{
+  "$schema": "../schema/sound.schema.json",
+  "format": "metro-rush/sound",
+  "version": 1,
+  "id": "radio.tune",
+  "bus": "ui",
+  "gain": 0.22,
+  "voices": [
+    {
+      "source": {
+        "type": "noise",
+        "color": "white"
+      },
+      "filter": {
+        "type": "bandpass",
+        "freqHz": 2200,
+        "q": 0.9
+      },
+      "envelope": {
+        "attackMs": 5,
+        "decayMs": 320,
+        "sustain": 0,
+        "releaseMs": 0
+      }
+    },
+    {
+      "source": {
+        "type": "oscillator",
+        "wave": "sine",
+        "freqHz": 1900,
+        "glide": {
+          "toHz": 420,
+          "ms": 280
+        }
+      },
+      "envelope": {
+        "attackMs": 5,
+        "decayMs": 300,
+        "sustain": 0,
+        "releaseMs": 0
+      },
+      "gain": 0.25
+    }
+  ]
+}

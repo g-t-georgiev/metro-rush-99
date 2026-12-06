@@ -1,0 +1,20 @@
+{
+  "$schema": "../schema/sound.schema.json",
+  "format": "metro-rush/sound",
+  "version": 1,
+  "id": "horn.car",
+  "bus": "sfx",
+  "gain": 0.07,
+  "voices": [
+    {
+      "source": {"type": "oscillator", "wave": "square", "freqHz": 392, "jitterCents": 7},
+      "filter": {"type": "lowpass", "freqHz": 2200, "q": 1.1},
+      "envelope": {"attackMs": 15, "decayMs": 320, "sustain": 1, "releaseMs": 70}
+    },
+    {
+      "source": {"type": "oscillator", "wave": "square", "freqHz": 494, "jitterCents": 7},
+      "filter": {"type": "lowpass", "freqHz": 2200, "q": 1.1},
+      "envelope": {"attackMs": 15, "decayMs": 320, "sustain": 1, "releaseMs": 70}
+    }
+  ]
+}

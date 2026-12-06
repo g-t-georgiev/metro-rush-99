@@ -1,9 +1,15 @@
-import { useGameWorld } from '../../hooks';
+import { listLevels } from '@metro/sim/game/content/levels';
+import { listThemes } from '@metro/sim/game/content/themes';
+import { useGameEvent, useGameHost, useGameWorld } from '../../hooks';
 import { WeatherMode } from '../../engine/particles';
-import { TimeOfDay } from '../../engine/renderer';
+import { GRAPHICS_QUALITIES, TimeOfDay } from '../../engine/renderer';
 import { useTelemetry } from '../useTelemetry';
+import { MIXER_CHANNELS, MixerChannel } from '../../engine/audio';
+import { radioStations, RADIO_OFF, stationLabel } from '../../game/content/stations';
+import { LevelPacksPanel, useLevelPacksRevision } from './LevelPacksPanel';
 
 const TIMES: TimeOfDay[] = ['morning', 'noon', 'evening', 'night'];
+const THEMES = listThemes();
 const WEATHERS: WeatherMode[] = ['clear', 'cloudy', 'rain', 'snow'];
 
 function choiceClass(selected: boolean): string {
@@ -18,6 +24,59 @@ function toggleClass(on: boolean): string {
   }`;
 }
 
+/** Level select and theme picker: either one rebuilds the world. */
+function CityPicker() {
+  const host = useGameHost();
+  const city = useGameEvent('WORLD_READY')?.city ?? host.getCity();
+  // A downloaded city joins the list as soon as it arrives.
+  useLevelPacksRevision();
+  const levels = listLevels();
+  return (
+    <div className="space-y-3">
+      <div>
+        <div className="text-xs font-semibold text-amber-400 mb-1.5">City</div>
+        <div className="grid grid-cols-2 gap-1.5">
+          {levels.map((l) => (
+            <button
+              key={l.id}
+              type="button"
+              onClick={() => host.selectCity({ levelId: l.id, themeId: city.themeId })}
+              className={choiceClass(city.levelId === l.id)}
+            >
+              {l.name}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div>
+        <div className="text-xs font-semibold text-amber-400 mb-1.5">Theme</div>
+        <div className="grid grid-cols-2 gap-1.5">
+          {THEMES.map((th) => (
+            <button
+              key={th.id}
+              type="button"
+              title={th.description}
+              onClick={() => host.selectCity({ levelId: city.levelId, themeId: th.id })}
+              className={choiceClass(city.themeId === th.id)}
+            >
+              {th.name}
+            </button>
+          ))}
+        </div>
+      </div>
+      <LevelPacksPanel />
+      <a
+        href={`${import.meta.env.BASE_URL}editor/`}
+        target="_blank"
+        rel="noopener"
+        className="block text-center py-1.5 text-xs border border-slate-700 bg-slate-900 text-slate-300 hover:border-amber-400 hover:text-amber-300"
+      >
+        Open the level editor
+      </a>
+    </div>
+  );
+}
+
 export function WorldTab() {
   const world = useGameWorld();
   const t = useTelemetry((s) => ({
@@ -30,11 +89,14 @@ export function WorldTab() {
     rearViewMirror: s.rearViewMirror,
     retroMode: s.retroMode,
     headlightsMode: s.headlightsMode,
+    graphicsQuality: s.graphicsQuality,
   }));
 
   return (
     <section className="space-y-4">
-      <div>
+      <CityPicker />
+
+      <div className="border-t border-white/10 pt-3">
         <div className="text-xs font-semibold text-amber-400 mb-1.5">Time of Day</div>
         <div className="grid grid-cols-4 gap-1.5">
           {TIMES.map((tod) => (
@@ -44,6 +106,21 @@ export function WorldTab() {
           ))}
         </div>
       </div>
+
+      <div>
+        <div className="text-xs font-semibold text-amber-400 mb-1.5" title="Low: 1999 blob shadows, no effects. Medium and high: sun shadows and the post-processing pass.">
+          Graphics Quality
+        </div>
+        <div className="grid grid-cols-3 gap-1.5">
+          {GRAPHICS_QUALITIES.map((q) => (
+            <button key={q} type="button" onClick={() => world?.setGraphicsQuality(q)} className={choiceClass(t.graphicsQuality === q)}>
+              {q}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <AudioMixer />
 
       <div>
         <div className="text-xs font-semibold text-amber-400 mb-1.5">Weather &amp; Surface Grip</div>
@@ -118,5 +195,58 @@ export function WorldTab() {
         </button>
       </div>
     </section>
+  );
+}
+
+const MIXER_LABELS: Record<MixerChannel, string> = {
+  master: 'Master',
+  engines: 'Engines',
+  sfx: 'Effects',
+  sirens: 'Sirens',
+  ui: 'Interface',
+  music: 'Radio',
+};
+
+/** The audio mixer (roadmap 4.5) and the radio dial; remembered between sessions. */
+function AudioMixer() {
+  const world = useGameWorld();
+  const t = useTelemetry((s) => ({
+    master: Math.round(s.volumes.master * 100),
+    engines: Math.round(s.volumes.engines * 100),
+    sfx: Math.round(s.volumes.sfx * 100),
+    sirens: Math.round(s.volumes.sirens * 100),
+    ui: Math.round(s.volumes.ui * 100),
+    music: Math.round(s.volumes.music * 100),
+    radioStation: s.radioStation,
+  }));
+  const stations = [...radioStations().map((st) => st.id), RADIO_OFF];
+  return (
+    <div className="border-t border-white/10 pt-3 space-y-2">
+      <div className="text-xs font-semibold text-amber-400">Audio Mixer</div>
+      {MIXER_CHANNELS.map((channel) => (
+        <label key={channel} className="block text-xs">
+          <div className="flex justify-between mb-0.5">
+            <span>{MIXER_LABELS[channel]}</span>
+            <span>{t[channel]}%</span>
+          </div>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            value={t[channel]}
+            onChange={(e) => world?.setVolume(channel, Number(e.target.value) / 100)}
+            className="w-full accent-amber-400"
+          />
+        </label>
+      ))}
+      <div className="text-xs font-semibold text-amber-400 pt-1" title="N cycles stations while driving">Radio</div>
+      <div className="grid grid-cols-2 gap-1.5">
+        {stations.map((id) => (
+          <button key={id} type="button" onClick={() => world?.setRadioStation(id)} className={choiceClass(t.radioStation === id)}>
+            {stationLabel(id)}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }

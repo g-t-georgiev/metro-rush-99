@@ -1,0 +1,48 @@
+{
+  "$schema": "../../schema/vehicle.schema.json",
+  "format": "metro-rush/vehicle",
+  "version": 1,
+  "id": "buggy98",
+  "name": "Buggy '98",
+  "tagline": "Nimble FWD compact hatch. Tight alley turning & forgiving bounce.",
+  "order": 10,
+  "class": "compact",
+  "physics": {
+    "drivetrain": "FWD",
+    "mass": 1080,
+    "durability": 1,
+    "engineForce": 15200,
+    "reverseForce": 9200,
+    "brakeForce": 21000,
+    "topSpeedMs": 44,
+    "maxSteerRad": 0.62,
+    "lateralGrip": 12.4,
+    "driftGrip": 4.2
+  },
+  "dimensions": {
+    "halfWidth": 0.86,
+    "halfHeight": 0.44,
+    "halfLength": 1.75,
+    "wheelRadius": 0.34,
+    "wheelWidth": 0.27,
+    "wheelTrackX": 0.78,
+    "wheelBaseFrontZ": -1.08,
+    "wheelBaseRearZ": 1.08
+  },
+  "suspension": {
+    "restLength": 0.44,
+    "springStiffness": 36000,
+    "damperStiffness": 4600
+  },
+  "visual": {
+    "bodyStyle": "hatch",
+    "primary": "#f2c21f",
+    "accent": "#facc15"
+  },
+  "audio": {
+    "engine": "engine.small"
+  },
+  "unlock": {
+    "winsRequired": 0
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "$schema": "../../../schema/vehicle.schema.json",
+  "format": "metro-rush/vehicle",
+  "version": 1,
+  "id": "rival_lumen_teal",
+  "extends": "lumen_estate",
+  "name": "Lumen Tide",
+  "roles": [
+    "rival"
+  ],
+  "visual": {
+    "primary": "#1aa39a"
+  }
+}

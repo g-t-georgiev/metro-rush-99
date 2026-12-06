@@ -1,8 +1,10 @@
+import type { OutboxReport } from '../services/RunOutbox';
 import type { StorageHealthMetrics } from '@metro/storage';
 import type { NetworkStatusSnapshot } from '../../network/RealtimeClient';
-import type { CityMapLayout } from '../cityBuilder';
+import type { CityMapLayout } from '@metro/sim/game/cityBake';
+import type { CitySelection } from '../services/CityPreference';
 import type { TelemetrySnapshot } from '../gameWorld';
-import type { MissionKind } from '../missions';
+import type { MissionKind } from '@metro/sim/game/missions';
 import { GameEventBus } from './GameEventBus';
 
 export type HostStatus = 'detached' | 'running' | 'context-lost' | 'error';
@@ -22,7 +24,7 @@ export interface GameEventMap {
   /** Host lifecycle: running, paused, WebGL context lost, init error. */
   HOST_STATE: HostState;
   /** A (re)built world is up; carries the static minimap layout. */
-  WORLD_READY: { mapLayout: CityMapLayout };
+  WORLD_READY: { mapLayout: CityMapLayout; city: CitySelection };
   /** HUD snapshot, published at a fixed rate (GameWorld.TELEMETRY_HZ), not every frame. */
   TELEMETRY: TelemetrySnapshot;
   NETWORK_STATUS: NetworkStatusSnapshot;
@@ -31,6 +33,10 @@ export interface GameEventMap {
   MINIMAP_TOGGLE_REQUESTED: undefined;
   CHECKPOINT_CLEARED: { missionId: string };
   MISSION_COMPLETED: { missionId: string; kind: MissionKind; elapsedSec: number; wonRace: boolean };
+  /** A class race put the player in another car (theirs was of another class). */
+  CAR_SWAPPED: { vehicleId: string; carName: string; classLabel: string; missionTitle: string };
+  /** Time trial runs kept while offline were sent, and this is what the server made of them. */
+  RUNS_SYNCED: { reports: OutboxReport[] };
 }
 
 export type GameEventName = keyof GameEventMap;

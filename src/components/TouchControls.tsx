@@ -1,6 +1,6 @@
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronDown, ChevronUp, Disc, Megaphone } from 'lucide-react';
 import { GameAction, TouchInputAdapter } from '../engine/input';
-import { TransmissionMode } from '../engine/physics';
+import { TransmissionMode } from '@metro/sim/engine/physics';
 
 interface TouchControlsProps {
   touchAdapter: TouchInputAdapter | null;

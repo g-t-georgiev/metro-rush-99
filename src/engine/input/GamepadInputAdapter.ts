@@ -1,5 +1,5 @@
-import { clamp } from '../math';
-import { GameAction, IGameInputAdapter, InputFrameBuffer, KeyBindingMap } from './types';
+import { clamp } from '@metro/sim/engine/math';
+import { GameAction, IGameInputAdapter, InputFrameBuffer, KeyBindingMap } from '@metro/sim/engine/input/types';
 
 export class GamepadInputAdapter implements IGameInputAdapter {
   public readonly id = 'gamepad';

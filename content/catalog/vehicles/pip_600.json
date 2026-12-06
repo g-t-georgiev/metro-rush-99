@@ -1,0 +1,48 @@
+{
+  "$schema": "../../schema/vehicle.schema.json",
+  "format": "metro-rush/vehicle",
+  "version": 1,
+  "id": "pip_600",
+  "name": "Pip 600",
+  "tagline": "Tiny FWD city car. Slow on the straights, darts through any gap.",
+  "order": 5,
+  "class": "compact",
+  "physics": {
+    "drivetrain": "FWD",
+    "mass": 780,
+    "durability": 0.8,
+    "engineForce": 10400,
+    "reverseForce": 7200,
+    "brakeForce": 17000,
+    "topSpeedMs": 40,
+    "maxSteerRad": 0.66,
+    "lateralGrip": 12.8,
+    "driftGrip": 4.6
+  },
+  "dimensions": {
+    "halfWidth": 0.76,
+    "halfHeight": 0.44,
+    "halfLength": 1.55,
+    "wheelRadius": 0.3,
+    "wheelWidth": 0.24,
+    "wheelTrackX": 0.68,
+    "wheelBaseFrontZ": -0.98,
+    "wheelBaseRearZ": 0.98
+  },
+  "suspension": {
+    "restLength": 0.42,
+    "springStiffness": 29000,
+    "damperStiffness": 3800
+  },
+  "visual": {
+    "bodyStyle": "hatch",
+    "primary": "#f2c21b",
+    "accent": "#1d1d1f"
+  },
+  "audio": {
+    "engine": "engine.small"
+  },
+  "unlock": {
+    "winsRequired": 0
+  }
+}

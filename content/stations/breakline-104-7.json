@@ -1,0 +1,209 @@
+{
+  "$schema": "../schema/station.schema.json",
+  "format": "metro-rush/station",
+  "version": 1,
+  "id": "breakline-104-7",
+  "name": "Breakline",
+  "frequency": "104.7",
+  "tagline": "Breakbeats at full throttle",
+  "order": 3,
+  "bpm": 170,
+  "rootMidi": 40,
+  "scale": "phrygian",
+  "progression": [
+    0,
+    0,
+    5,
+    1
+  ],
+  "gain": 0.5,
+  "instruments": {
+    "kick": {
+      "source": {
+        "type": "oscillator",
+        "wave": "sine"
+      },
+      "freqHz": 52,
+      "drop": {
+        "ratio": 3.2,
+        "ms": 70
+      },
+      "envelope": {
+        "attackMs": 0,
+        "decayMs": 280,
+        "sustain": 0,
+        "releaseMs": 0
+      },
+      "gain": 0.9
+    },
+    "snare": {
+      "source": {
+        "type": "noise",
+        "color": "white"
+      },
+      "filter": {
+        "type": "bandpass",
+        "freqHz": 1800,
+        "q": 0.8
+      },
+      "envelope": {
+        "attackMs": 0,
+        "decayMs": 170,
+        "sustain": 0,
+        "releaseMs": 0
+      },
+      "gain": 0.5
+    },
+    "ghost": {
+      "source": {
+        "type": "noise",
+        "color": "white"
+      },
+      "filter": {
+        "type": "bandpass",
+        "freqHz": 2200,
+        "q": 1
+      },
+      "envelope": {
+        "attackMs": 0,
+        "decayMs": 70,
+        "sustain": 0,
+        "releaseMs": 0
+      },
+      "gain": 0.15
+    },
+    "hat": {
+      "source": {
+        "type": "noise",
+        "color": "white"
+      },
+      "filter": {
+        "type": "highpass",
+        "freqHz": 7000,
+        "q": 0.7
+      },
+      "envelope": {
+        "attackMs": 0,
+        "decayMs": 45,
+        "sustain": 0,
+        "releaseMs": 0
+      },
+      "gain": 0.12,
+      "pan": 0.25
+    },
+    "reese": {
+      "source": {
+        "type": "oscillator",
+        "wave": "sawtooth"
+      },
+      "unison": {
+        "voices": 3,
+        "detuneCents": 18
+      },
+      "filter": {
+        "type": "lowpass",
+        "freqHz": 450,
+        "q": 2
+      },
+      "envelope": {
+        "attackMs": 10,
+        "decayMs": 0,
+        "sustain": 1,
+        "releaseMs": 80
+      },
+      "gain": 0.32
+    },
+    "stab": {
+      "source": {
+        "type": "oscillator",
+        "wave": "square"
+      },
+      "filter": {
+        "type": "lowpass",
+        "freqHz": 1800,
+        "q": 3
+      },
+      "envelope": {
+        "attackMs": 1,
+        "decayMs": 120,
+        "sustain": 0,
+        "releaseMs": 0
+      },
+      "gain": 0.1,
+      "pan": 0.2
+    },
+    "pad": {
+      "source": {
+        "type": "oscillator",
+        "wave": "sine"
+      },
+      "envelope": {
+        "attackMs": 600,
+        "decayMs": 0,
+        "sustain": 1,
+        "releaseMs": 900
+      },
+      "gain": 0.1
+    }
+  },
+  "tracks": [
+    {
+      "instrument": "kick",
+      "pattern": "x.........x.....",
+      "maxIntensity": 0.69
+    },
+    {
+      "instrument": "kick",
+      "pattern": "x.........x..x..",
+      "minIntensity": 0.7
+    },
+    {
+      "instrument": "snare",
+      "pattern": "....x.......x...",
+      "minIntensity": 0.1
+    },
+    {
+      "instrument": "ghost",
+      "pattern": "..x....x.x....x.",
+      "minIntensity": 0.3
+    },
+    {
+      "instrument": "hat",
+      "pattern": "x.x.x.x.x.x.x.x.",
+      "minIntensity": 0.1
+    },
+    {
+      "instrument": "reese",
+      "pattern": "x-------x---x---",
+      "play": "note",
+      "degrees": [
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "instrument": "stab",
+      "pattern": "......x.......x.",
+      "play": "chord",
+      "degrees": [
+        0,
+        2,
+        4
+      ],
+      "octave": 1,
+      "minIntensity": 0.4
+    },
+    {
+      "instrument": "pad",
+      "pattern": "x---------------",
+      "play": "chord",
+      "degrees": [
+        0,
+        4
+      ],
+      "octave": 2,
+      "maxIntensity": 0.5
+    }
+  ]
+}

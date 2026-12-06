@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { X } from 'lucide-react';
 import { Minimap2D } from '../../components/Minimap2D';
-import type { CityMapLayout } from '../../game/cityBuilder';
+import type { CityMapLayout } from '@metro/sim/game/cityBake';
 import { useGameEvent, useGameEventListener } from '../../hooks';
 import { useTelemetry } from '../useTelemetry';
 
@@ -17,6 +17,11 @@ export function MinimapPanel() {
       {visible ? (
         <div className="relative group">
           <LiveMinimap layout={mapLayout} />
+          {mapLayout?.attribution && (
+            <p className="max-w-[11rem] mt-0.5 text-[9px] leading-tight text-slate-300/80 bg-slate-950/60 px-1" data-testid="map-attribution">
+              {mapLayout.attribution}
+            </p>
+          )}
           <button
             type="button"
             onClick={() => setVisible(false)}

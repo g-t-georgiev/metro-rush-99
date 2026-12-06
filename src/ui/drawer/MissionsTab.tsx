@@ -1,5 +1,8 @@
 import { useGameWorld } from '../../hooks';
-import { CITY_MISSIONS, DifficultyTier } from '../../game/missions';
+import { isRaceMission } from '@metro/shared';
+import { CITY_MISSIONS, DifficultyTier } from '@metro/sim/game/missions';
+import { CAR_CLASS_LABELS } from '@metro/sim/game/vehicles';
+import { LeaderboardPanel } from './LeaderboardPanel';
 import { useTelemetry } from '../useTelemetry';
 
 const TIERS: DifficultyTier[] = ['amateur', 'professional'];
@@ -7,6 +10,8 @@ const TIERS: DifficultyTier[] = ['amateur', 'professional'];
 export function MissionsTab({ onMissionStarted }: { onMissionStarted: () => void }) {
   const world = useGameWorld();
   const t = useTelemetry((s) => ({ difficulty: s.difficulty, missionId: s.mission.missionId }));
+  const missions = world?.missions.list() ?? CITY_MISSIONS;
+  const current = missions.find((m) => m.id === t.missionId);
 
   return (
     <section className="space-y-4">
@@ -32,7 +37,7 @@ export function MissionsTab({ onMissionStarted }: { onMissionStarted: () => void
 
       <div className="space-y-1.5">
         <div className="text-xs font-semibold text-amber-400">Events &amp; Modes</div>
-        {CITY_MISSIONS.map((m) => {
+        {missions.map((m) => {
           const active = m.id === t.missionId;
           return (
             <button
@@ -49,7 +54,12 @@ export function MissionsTab({ onMissionStarted }: { onMissionStarted: () => void
               }`}
             >
               <div className="flex items-center justify-between text-xs font-semibold">
-                <span>{m.title}</span>
+                <span className="flex items-center gap-1.5">
+                  <span>{m.title}</span>
+                  {m.carClass && (
+                    <span className="px-1 border border-sky-400/50 text-sky-300 text-[10px] font-medium">{CAR_CLASS_LABELS[m.carClass]} only</span>
+                  )}
+                </span>
                 <span className="font-mono-tabular text-amber-400">
                   {m.laps ? `${m.laps} Laps` : m.timeLimitSec > 0 ? `${m.timeLimitSec}s` : 'Free'}
                 </span>
@@ -59,6 +69,8 @@ export function MissionsTab({ onMissionStarted }: { onMissionStarted: () => void
           );
         })}
       </div>
+
+      {current && isRaceMission(current) && <LeaderboardPanel missionId={current.id} onStarted={onMissionStarted} />}
     </section>
   );
 }

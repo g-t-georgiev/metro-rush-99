@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { isDiveThreat } from '../src/game/pedestrianRules';
+import { isDiveThreat } from '@metro/sim/game/pedestrianRules';
 
 // Pedestrian at the origin throughout.
 describe('pedestrian dive threats (bug: diving next to stopped cars)', () => {

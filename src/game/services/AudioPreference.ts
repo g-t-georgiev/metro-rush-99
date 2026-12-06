@@ -1,0 +1,57 @@
+import { MIXER_CHANNELS } from '../../engine/audio';
+import { clamp } from '@metro/sim/engine/math';
+import { findStation, RADIO_OFF } from '../content/stations';
+import type { KeyValueStore } from './ProgressionService';
+import { DEFAULT_SETTINGS, DEFAULT_VOLUMES, MixerVolumes, WorldSettings } from './SettingsService';
+
+export const AUDIO_STORAGE_KEY = 'metro_rush_99_audio_v1';
+
+/** The audio settings remembered between sessions: the mixer and the radio. */
+export type AudioSettings = Pick<WorldSettings, 'volumes' | 'radioStation'>;
+
+/** Keeps known channels as numbers in 0..1 and a station that exists (or off). */
+export function validAudioSettings(value: unknown): AudioSettings {
+  const v = (value ?? {}) as Partial<{ volumes: Record<string, unknown>; radioStation: unknown }>;
+  const volumes: MixerVolumes = { ...DEFAULT_VOLUMES };
+  for (const channel of MIXER_CHANNELS) {
+    const n = v.volumes?.[channel];
+    if (typeof n === 'number' && Number.isFinite(n)) volumes[channel] = clamp(n, 0, 1);
+  }
+  const station = v.radioStation;
+  const radioStation =
+    typeof station === 'string' && (station === RADIO_OFF || findStation(station)) ? station : DEFAULT_SETTINGS.radioStation;
+  return { volumes, radioStation };
+}
+
+function browserStore(): KeyValueStore | null {
+  try {
+    return typeof window !== 'undefined' ? window.localStorage : null;
+  } catch {
+    return null; // storage disabled (private mode, sandboxed iframe)
+  }
+}
+
+/** The player's mixer volumes and radio station, remembered between sessions. */
+export class AudioPreference {
+  constructor(private readonly store: KeyValueStore | null = browserStore()) {}
+
+  public load(): AudioSettings {
+    try {
+      const raw = this.store?.getItem(AUDIO_STORAGE_KEY);
+      return validAudioSettings(raw ? JSON.parse(raw) : null);
+    } catch {
+      return validAudioSettings(null);
+    }
+  }
+
+  public save(settings: AudioSettings): void {
+    try {
+      this.store?.setItem(
+        AUDIO_STORAGE_KEY,
+        JSON.stringify(validAudioSettings({ volumes: settings.volumes, radioStation: settings.radioStation })),
+      );
+    } catch {
+      // Storage full or disabled: the choice lasts for this session only.
+    }
+  }
+}

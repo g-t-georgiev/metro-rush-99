@@ -1,0 +1,14 @@
+{
+  "$schema": "../../../schema/vehicle.schema.json",
+  "format": "metro-rush/vehicle",
+  "version": 1,
+  "id": "rival_comet_pink",
+  "extends": "comet_ev",
+  "name": "Comet Rose",
+  "roles": [
+    "rival"
+  ],
+  "visual": {
+    "primary": "#f07fb2"
+  }
+}

@@ -1,6 +1,7 @@
 import { describe, expect, mock, test } from 'bun:test';
 import { GameEventBus } from '../src/game/events/GameEventBus';
 import { GameHost } from '../src/game/GameHost';
+import { CityPreference } from '../src/game/services/CityPreference';
 
 interface TestEvents {
   PING: number;
@@ -55,6 +56,12 @@ describe('GameHost', () => {
       localPeerId: null,
       callsign: 'c',
       peers: [],
+      netConditions: null,
+      race: null,
+      raceReceivedAt: 0,
+      authority: 'client',
+      prediction: null,
+      refused: null,
     });
     expect(host.getLatest('NETWORK_STATUS')?.wsState).toBe('offline');
     expect(host.getState().status).toBe('detached');
@@ -68,5 +75,21 @@ describe('GameHost', () => {
     expect(host.getState().paused).toBe(true);
     host.setPauseReason('controls', false);
     expect(host.getState().paused).toBe(false);
+  });
+
+  test('selecting a city is remembered, and a repeat of the current one is a no-op', () => {
+    const data = new Map<string, string>();
+    const store = { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) };
+    const factory = mock(() => {
+      throw new Error('no world is built while detached');
+    });
+    const host = new GameHost(factory, new CityPreference(store));
+    expect(host.getCity()).toEqual({ levelId: 'midtown', themeId: 'metro-1999' });
+    host.selectCity({ levelId: 'midtown', themeId: 'harbor-dusk' });
+    expect(host.getCity().themeId).toBe('harbor-dusk');
+    expect(new GameHost(factory, new CityPreference(store)).getCity().themeId).toBe('harbor-dusk');
+    host.selectCity({ levelId: 'midtown', themeId: 'no-such-theme' });
+    expect(host.getCity().themeId).toBe('metro-1999'); // unknown ids fall back to the default city
+    expect(factory).not.toHaveBeenCalled();
   });
 });

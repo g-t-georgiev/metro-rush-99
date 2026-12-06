@@ -1,0 +1,48 @@
+{
+  "$schema": "../../schema/vehicle.schema.json",
+  "format": "metro-rush/vehicle",
+  "version": 1,
+  "id": "apex_roadster",
+  "name": "Apex Roadster",
+  "tagline": "Featherweight RWD trackster. Blistering speed, fragile bodywork.",
+  "order": 50,
+  "class": "sport",
+  "physics": {
+    "drivetrain": "RWD",
+    "mass": 950,
+    "durability": 0.72,
+    "engineForce": 17800,
+    "reverseForce": 9600,
+    "brakeForce": 24000,
+    "topSpeedMs": 63,
+    "maxSteerRad": 0.54,
+    "lateralGrip": 12,
+    "driftGrip": 2.8
+  },
+  "dimensions": {
+    "halfWidth": 0.95,
+    "halfHeight": 0.38,
+    "halfLength": 2.05,
+    "wheelRadius": 0.35,
+    "wheelWidth": 0.32,
+    "wheelTrackX": 0.86,
+    "wheelBaseFrontZ": -1.26,
+    "wheelBaseRearZ": 1.24
+  },
+  "suspension": {
+    "restLength": 0.38,
+    "springStiffness": 38000,
+    "damperStiffness": 4900
+  },
+  "visual": {
+    "bodyStyle": "roadster",
+    "primary": "#1f9ef2",
+    "accent": "#38bdf8"
+  },
+  "audio": {
+    "engine": "engine.sport"
+  },
+  "unlock": {
+    "winsRequired": 0
+  }
+}

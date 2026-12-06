@@ -1,28 +1,31 @@
 import { describe, expect, test } from 'bun:test';
 import { ECSWorld } from '@metro/shared';
-import { AgentLocomotionSystem, AgentTrafficCollisionSystem, AgentVisualSyncSystem } from '../src/ecs/agentSystems';
-import { PedestrianAISystem } from '../src/ecs/aiSystems';
+import { AgentLocomotionSystem, AgentTrafficCollisionSystem } from '@metro/sim/ecs/agentSystems';
+import { AgentVisualSyncSystem } from '../src/ecs/agentVisualSystems';
+import { PedestrianAISystem } from '@metro/sim/ecs/aiSystems';
 import {
   ActiveComponent,
   KinematicBodyComponent,
   PedestrianBrainComponent,
   PlayerVehicleComponent,
-  RenderableComponent,
   SteeringComponent,
-} from '../src/ecs/components';
-import { CityResource } from '../src/ecs/resources';
-import { mat4, vec3 } from '../src/engine/math';
+} from '@metro/sim/ecs/components';
+import { RenderableComponent } from '../src/ecs/presentationComponents';
+import { AgentCrashEvent, AgentPropSmashEvent } from '@metro/sim/ecs/events';
+import { CityResource } from '@metro/sim/ecs/resources';
+import { mat4, vec3 } from '@metro/sim/engine/math';
 import {
   AgentPhysicsBody,
   DynamicPropBody,
   RaycastVehicle,
   resolveAgentAgentCollision,
   resolveAgentPropCollision,
-} from '../src/engine/physics';
-import { PropGrid } from '../src/engine/propGrid';
+} from '@metro/sim/engine/physics';
+import { PropGrid } from '@metro/sim/engine/propGrid';
 import type { RenderItem } from '../src/engine/renderer';
-import { Camera } from '../src/engine/scene';
-import { buildRoadNodes, CityRoadNode, CityWorld, MIDTOWN_AVENUES_X, MIDTOWN_STREETS_Z } from '../src/game/cityBuilder';
+import { Camera } from '@metro/sim/engine/scene';
+import type { CityRoadNode, CityWorld } from '../src/game/cityBuilder';
+import { midtownRoadNodes } from './midtown';
 import {
   cityCrosswalks,
   CROSSING_SPEED,
@@ -32,9 +35,9 @@ import {
   junctionLegs,
   mayStartCrossing,
   redSecondsLeft,
-} from '../src/game/crosswalks';
-import { isSignalized, SIGNAL_CYCLE_SEC, signalLight, STOP_LINE_M } from '../src/game/trafficRules';
-import { getVehicleArchetype } from '../src/game/vehicles';
+} from '@metro/sim/game/crosswalks';
+import { isSignalized, SIGNAL_CYCLE_SEC, signalLight, STOP_LINE_M } from '@metro/sim/game/trafficRules';
+import { getVehicleArchetype } from '@metro/sim/game/vehicles';
 
 const DT = 1 / 60;
 
@@ -161,6 +164,29 @@ describe('AI vehicles hitting each other and props', () => {
     world.stepFixed(DT, 0);
     expect(Math.hypot(b.position.x - a.position.x, b.position.z - a.position.z)).toBeGreaterThanOrEqual(3.39);
     expect(crate.velocity.y).toBeGreaterThan(0);
+    // Heard by the game world: the smashed crate, but no crash for two cars at rest.
+    expect(world.events.read(AgentPropSmashEvent).length).toBe(1);
+    expect(world.events.read(AgentCrashEvent).length).toBe(0);
+  });
+
+  test('two AI cars meeting fast send a crash event where they met', () => {
+    const world = new ECSWorld();
+    world.addFixedSystem(new AgentTrafficCollisionSystem());
+    const a = body(0, 0);
+    const b = body(2, 0);
+    a.velocity.x = 8;
+    b.velocity.x = -8;
+    for (const bb of [a, b]) {
+      const id = world.createEntity();
+      world
+        .addComponent(id, KinematicBodyComponent, new KinematicBodyComponent(bb))
+        .addComponent(id, ActiveComponent, new ActiveComponent(true));
+    }
+    world.stepFixed(DT, 0);
+    const crashes = world.events.read(AgentCrashEvent);
+    expect(crashes.length).toBe(1);
+    expect(crashes[0].impactSpeed).toBeCloseTo(16, 5);
+    expect(crashes[0].x).toBeCloseTo((a.position.x + b.position.x) / 2, 5);
   });
 });
 
@@ -211,11 +237,10 @@ describe('smoothing above 60 Hz', () => {
     const world = new ECSWorld();
     const car = new RaycastVehicle(500, 0.85, 500, 0);
     car.applyArchetype(getVehicleArchetype('kestrel_gt'));
-    const stub = {} as never;
     world.addComponent(
       world.createEntity(),
       PlayerVehicleComponent,
-      new PlayerVehicleComponent(car, stub, [stub, stub, stub, stub], stub, [stub, stub, stub, stub], stub, stub, stub),
+      new PlayerVehicleComponent(car),
     );
     world.addFixedSystem(new PedestrianAISystem());
     world.addRenderSystem(new AgentVisualSyncSystem());
@@ -249,7 +274,7 @@ describe('rear-view mirror camera', () => {
 });
 
 describe('crosswalks', () => {
-  const nodes = buildRoadNodes(MIDTOWN_AVENUES_X, MIDTOWN_STREETS_Z);
+  const nodes = midtownRoadNodes();
   const junction = nodes.find((n) => isSignalized(n) && n.neighbors.length === 4)!;
   const tee = nodes.find((n) => isSignalized(n) && n.neighbors.length === 3)!;
 
@@ -310,11 +335,10 @@ describe('crosswalks', () => {
     const world = new ECSWorld();
     const car = new RaycastVehicle(900, 0.85, 900, 0);
     car.applyArchetype(getVehicleArchetype('kestrel_gt'));
-    const stub = {} as never;
     world.addComponent(
       world.createEntity(),
       PlayerVehicleComponent,
-      new PlayerVehicleComponent(car, stub, [stub, stub, stub, stub], stub, [stub, stub, stub, stub], stub, stub, stub),
+      new PlayerVehicleComponent(car),
     );
     world.addFixedSystem(new PedestrianAISystem());
     const span = crosswalkSpan(junction, 'n');

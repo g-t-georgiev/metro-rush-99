@@ -1,0 +1,70 @@
+{
+  "$schema": "../schema/sound.schema.json",
+  "format": "metro-rush/sound",
+  "version": 1,
+  "id": "impact.prop",
+  "bus": "sfx",
+  "gain": 0.7,
+  "voices": [
+    {
+      "source": {
+        "type": "oscillator",
+        "wave": "triangle",
+        "freqHz": 260,
+        "glide": {
+          "toHz": 110,
+          "ms": 90
+        }
+      },
+      "envelope": {
+        "attackMs": 0,
+        "decayMs": 120,
+        "sustain": 0,
+        "releaseMs": 0
+      }
+    },
+    {
+      "source": {
+        "type": "noise",
+        "color": "white"
+      },
+      "filter": {
+        "type": "highpass",
+        "freqHz": 2400,
+        "q": 1.2
+      },
+      "envelope": {
+        "attackMs": 0,
+        "decayMs": 90,
+        "sustain": 0,
+        "releaseMs": 0
+      },
+      "gain": 0.45
+    },
+    {
+      "source": {
+        "type": "oscillator",
+        "wave": "square",
+        "freqHz": 690
+      },
+      "filter": {
+        "type": "bandpass",
+        "freqHz": 690,
+        "q": 6
+      },
+      "envelope": {
+        "attackMs": 0,
+        "decayMs": 200,
+        "sustain": 0,
+        "releaseMs": 0
+      },
+      "gain": 0.18
+    }
+  ],
+  "variants": {
+    "pitch": [
+      0.8,
+      1.3
+    ]
+  }
+}

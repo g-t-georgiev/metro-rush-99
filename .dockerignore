@@ -1,0 +1,11 @@
+# Built inside the image, or not needed there.
+**/node_modules
+dist
+data
+.git
+.github
+coverage
+_site
+*.log
+.env*
+!.env.example

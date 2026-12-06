@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { ECSWorld } from '@metro/shared';
-import { AgentLocomotionSystem } from '../src/ecs/agentSystems';
-import { TrafficAISystem } from '../src/ecs/aiSystems';
+import { AgentLocomotionSystem } from '@metro/sim/ecs/agentSystems';
+import { TrafficAISystem } from '@metro/sim/ecs/aiSystems';
 import {
   ActiveComponent,
   KinematicBodyComponent,
@@ -9,11 +9,11 @@ import {
   RouteFollowerComponent,
   SteeringComponent,
   TrafficBrainComponent,
-} from '../src/ecs/components';
-import { AgentImpactEvent, HonkEvent } from '../src/ecs/events';
-import { CityResource } from '../src/ecs/resources';
-import { vec3 } from '../src/engine/math';
-import { AgentPhysicsBody, RaycastVehicle, SpatialHashGrid } from '../src/engine/physics';
+} from '@metro/sim/ecs/components';
+import { AgentImpactEvent, HonkEvent } from '@metro/sim/ecs/events';
+import { CityResource } from '@metro/sim/ecs/resources';
+import { vec3 } from '@metro/sim/engine/math';
+import { AgentPhysicsBody, RaycastVehicle, SpatialHashGrid } from '@metro/sim/engine/physics';
 import type { CityRoadNode, CityWorld } from '../src/game/cityBuilder';
 import {
   createHonkState,
@@ -23,8 +23,8 @@ import {
   honkPan,
   honkVolume,
   stepHonk,
-} from '../src/game/honkRules';
-import { getVehicleArchetype } from '../src/game/vehicles';
+} from '@metro/sim/game/honkRules';
+import { getVehicleArchetype } from '@metro/sim/game/vehicles';
 
 const DT = 1 / 60;
 
@@ -80,24 +80,14 @@ function drive(opts: { playerX: number; seconds: number; ram?: boolean; oncoming
   spatialGrid.build([]);
   world.setResource(
     CityResource,
-    new CityResource({ spatialGrid, roadGraph: { nodes, loopWaypoints: [] } } as unknown as CityWorld),
+    new CityResource({ spatialGrid, roadGraph: { nodes } } as unknown as CityWorld),
   );
   const player = new RaycastVehicle(opts.playerX, 0.85, 4.2, 0);
   player.applyArchetype(getVehicleArchetype('kestrel_gt'));
-  const stub = {} as never;
   world.addComponent(
     world.createEntity(),
     PlayerVehicleComponent,
-    new PlayerVehicleComponent(
-      player,
-      stub,
-      [stub, stub, stub, stub],
-      stub,
-      [stub, stub, stub, stub],
-      stub,
-      stub,
-      stub,
-    ),
+    new PlayerVehicleComponent(player),
   );
   const traffic = new TrafficAISystem();
   traffic.density = 1;
@@ -172,7 +162,7 @@ describe('traffic swerving', () => {
 
 describe('player horn', () => {
   test('has a default key that no other action uses', async () => {
-    const { DEFAULT_KEY_BINDINGS } = await import('../src/engine/input/types');
+    const { DEFAULT_KEY_BINDINGS } = await import('@metro/sim/engine/input/types');
     const key = DEFAULT_KEY_BINDINGS.horn[0];
     expect(key).toBe('KeyB');
     const users = Object.values(DEFAULT_KEY_BINDINGS).filter((keys) => keys.includes(key));

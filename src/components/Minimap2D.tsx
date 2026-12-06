@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
-import { CityMapLayout } from '../game/cityBuilder';
-import { MissionHudState } from '../game/missions';
+import { CityMapLayout } from '@metro/sim/game/cityBake';
+import { MissionHudState } from '@metro/sim/game/missions';
 import { MinimapAgentMarker, MinimapPeerPose } from '../game/telemetry';
 import {
   angleDelta,
@@ -134,8 +134,18 @@ function drawRadar(
   ctx.fillStyle = '#181c23';
   ctx.fillRect(-h, -h, h * 2, h * 2);
 
-  const rect = (x: number, z: number, w: number, d: number) =>
-    ctx.fillRect(x - w * 0.5, z - d * 0.5, Math.max(minWorld, w), Math.max(minWorld, d));
+  const rect = (x: number, z: number, w: number, d: number, yawRad = 0) => {
+    if (!yawRad) {
+      ctx.fillRect(x - w * 0.5, z - d * 0.5, Math.max(minWorld, w), Math.max(minWorld, d));
+      return;
+    }
+    // Turned as its mesh is: a yaw turns local x toward -z, the canvas's rotate the other way.
+    ctx.save();
+    ctx.translate(x, z);
+    ctx.rotate(-yawRad);
+    ctx.fillRect(-w * 0.5, -d * 0.5, Math.max(minWorld, w), Math.max(minWorld, d));
+    ctx.restore();
+  };
 
   for (const block of layout.blocks) {
     if (block.kind === 'building' || block.kind === 'bridge') continue;
@@ -143,11 +153,45 @@ function drawRadar(
     rect(block.x, block.z, block.w, block.d);
   }
 
+  // Parks, plazas and water of any shape (water last: a lake in a park).
+  for (const kind of ['park', 'plaza', 'water'] as const) {
+    for (const a of layout.areas ?? []) {
+      if (a.kind !== kind) continue;
+      ctx.fillStyle = a.color;
+      ctx.beginPath();
+      a.points.forEach(([x, z], i) => (i === 0 ? ctx.moveTo(x, z) : ctx.lineTo(x, z)));
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
   ctx.fillStyle = '#333944';
   const roadW = 20;
   for (const ax of layout.avenuesX) ctx.fillRect(ax - roadW * 0.5, -h, roadW, h * 2);
   for (const sz of layout.streetsZ) ctx.fillRect(-h, sz - roadW * 0.5, h * 2, roadW);
+  if (layout.pathRoads?.length) {
+    ctx.strokeStyle = '#333944';
+    ctx.lineCap = 'round';
+    for (const [ax, az, bx, bz, w] of layout.pathRoads) {
+      ctx.lineWidth = w;
+      ctx.beginPath();
+      ctx.moveTo(ax, az);
+      ctx.lineTo(bx, bz);
+      ctx.stroke();
+    }
+  }
 
+  if (layout.bridgeRoads?.length) {
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineCap = 'butt';
+    for (const [ax, az, bx, bz, w] of layout.bridgeRoads) {
+      ctx.lineWidth = w;
+      ctx.beginPath();
+      ctx.moveTo(ax, az);
+      ctx.lineTo(bx, bz);
+      ctx.stroke();
+    }
+  }
   for (const block of layout.blocks) {
     if (block.kind !== 'bridge') continue;
     ctx.fillStyle = block.z === 60 && p.drawbridgeOpenRatio > 0.15 ? '#f59e0b' : '#cbd5e1';
@@ -157,13 +201,30 @@ function drawRadar(
   for (const block of layout.blocks) {
     if (block.kind !== 'building') continue;
     ctx.fillStyle = block.color;
-    rect(block.x, block.z, block.w, block.d);
+    rect(block.x, block.z, block.w, block.d, block.yawRad);
+  }
+
+  // Raised roads over everything under them, with a darker edge for the barriers.
+  if (layout.deckRoads?.length) {
+    ctx.lineCap = 'round';
+    for (const [colour, extra] of [['#1f2937', 3], ['#4b5563', 0]] as const) {
+      ctx.strokeStyle = colour;
+      for (const [ax, az, bx, bz, w] of layout.deckRoads) {
+        ctx.lineWidth = w + extra;
+        ctx.beginPath();
+        ctx.moveTo(ax, az);
+        ctx.lineTo(bx, bz);
+        ctx.stroke();
+      }
+    }
   }
 
   const el = layout.elLoopRect;
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.7)';
-  ctx.lineWidth = 1.2 / view.pxPerMeter;
-  ctx.strokeRect(el.minX, el.minZ, el.maxX - el.minX, el.maxZ - el.minZ);
+  if (el) {
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.7)';
+    ctx.lineWidth = 1.2 / view.pxPerMeter;
+    ctx.strokeRect(el.minX, el.minZ, el.maxX - el.minX, el.maxZ - el.minZ);
+  }
   ctx.restore();
 
   // --- Markers, in screen pixels so they keep their size at any zoom ---
@@ -183,6 +244,9 @@ function drawRadar(
     } else if (marker.kind === 'rival') {
       ctx.fillStyle = '#22d3ee';
       dot(ctx, m.x, m.y, 3);
+    } else if (marker.kind === 'tail') {
+      ctx.fillStyle = '#f472b6';
+      dot(ctx, m.x, m.y, 3.6);
     }
   }
 

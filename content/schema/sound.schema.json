@@ -1,0 +1,350 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "format": {
+      "type": "string",
+      "const": "metro-rush/sound"
+    },
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+    },
+    "bus": {
+      "type": "string",
+      "enum": [
+        "engines",
+        "sfx",
+        "sirens",
+        "ui",
+        "music"
+      ]
+    },
+    "loop": {
+      "default": false,
+      "type": "boolean"
+    },
+    "gain": {
+      "default": 1,
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "voices": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "oscillator"
+                  },
+                  "wave": {
+                    "type": "string",
+                    "enum": [
+                      "sine",
+                      "square",
+                      "sawtooth",
+                      "triangle"
+                    ]
+                  },
+                  "freqHz": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "detuneCents": {
+                    "type": "number"
+                  },
+                  "jitterCents": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "glide": {
+                    "type": "object",
+                    "properties": {
+                      "toHz": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      },
+                      "ms": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      }
+                    },
+                    "required": [
+                      "toHz",
+                      "ms"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "type",
+                  "wave",
+                  "freqHz"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "noise"
+                  },
+                  "color": {
+                    "type": "string",
+                    "enum": [
+                      "white",
+                      "pink",
+                      "brown"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "color"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "sample"
+                  },
+                  "url": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "playbackRate": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  }
+                },
+                "required": [
+                  "type",
+                  "url"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "filter": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "lowpass",
+                  "highpass",
+                  "bandpass",
+                  "notch",
+                  "peaking"
+                ]
+              },
+              "freqHz": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "q": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "gainDb": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "type",
+              "freqHz"
+            ],
+            "additionalProperties": false
+          },
+          "envelope": {
+            "type": "object",
+            "properties": {
+              "attackMs": {
+                "type": "number",
+                "minimum": 0
+              },
+              "decayMs": {
+                "type": "number",
+                "minimum": 0
+              },
+              "sustain": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "releaseMs": {
+                "type": "number",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "attackMs",
+              "releaseMs"
+            ],
+            "additionalProperties": false
+          },
+          "gain": {
+            "default": 1,
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "delayMs": {
+            "default": 0,
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "params": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z][a-zA-Z0-9]*$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "range": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "items": false,
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "smoothMs": {
+            "default": 40,
+            "type": "number",
+            "minimum": 0
+          },
+          "drives": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "target": {
+                  "type": "string",
+                  "pattern": "^(master\\.gain|voices\\[\\d+\\]\\.(source\\.freqHz|source\\.playbackRate|filter\\.freqHz|filter\\.q|gain))$"
+                },
+                "map": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "items": false,
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "curve": {
+                  "default": "linear",
+                  "type": "string",
+                  "enum": [
+                    "linear",
+                    "exp"
+                  ]
+                }
+              },
+              "required": [
+                "target",
+                "map"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "range",
+          "drives"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "variants": {
+      "type": "object",
+      "properties": {
+        "pitch": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          ],
+          "items": false,
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "gain": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          ],
+          "items": false,
+          "minItems": 2,
+          "maxItems": 2
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "id",
+    "bus",
+    "voices"
+  ],
+  "additionalProperties": false,
+  "title": "metro-rush/sound"
+}

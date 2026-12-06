@@ -1,0 +1,30 @@
+{
+  "$schema": "../schema/sound.schema.json",
+  "format": "metro-rush/sound",
+  "version": 1,
+  "id": "ui.finish",
+  "bus": "ui",
+  "gain": 0.09,
+  "voices": [
+    {
+      "source": {"type": "oscillator", "wave": "square", "freqHz": 523.25},
+      "envelope": {"attackMs": 0, "decayMs": 160, "sustain": 0, "releaseMs": 0},
+      "delayMs": 0
+    },
+    {
+      "source": {"type": "oscillator", "wave": "square", "freqHz": 659.25},
+      "envelope": {"attackMs": 0, "decayMs": 160, "sustain": 0, "releaseMs": 0},
+      "delayMs": 75
+    },
+    {
+      "source": {"type": "oscillator", "wave": "square", "freqHz": 783.99},
+      "envelope": {"attackMs": 0, "decayMs": 160, "sustain": 0, "releaseMs": 0},
+      "delayMs": 150
+    },
+    {
+      "source": {"type": "oscillator", "wave": "square", "freqHz": 1046.5},
+      "envelope": {"attackMs": 0, "decayMs": 160, "sustain": 0, "releaseMs": 0},
+      "delayMs": 225
+    }
+  ]
+}

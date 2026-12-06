@@ -1,0 +1,48 @@
+{
+  "$schema": "../../schema/vehicle.schema.json",
+  "format": "metro-rush/vehicle",
+  "version": 1,
+  "id": "parcel_van",
+  "name": "Parcel Van 35",
+  "tagline": "RWD delivery van. Tall and roomy, leans hard in a corner.",
+  "order": 65,
+  "class": "heavy",
+  "physics": {
+    "drivetrain": "RWD",
+    "mass": 2900,
+    "durability": 1.7,
+    "engineForce": 26000,
+    "reverseForce": 13000,
+    "brakeForce": 33000,
+    "topSpeedMs": 42,
+    "maxSteerRad": 0.52,
+    "lateralGrip": 10.8,
+    "driftGrip": 4.2
+  },
+  "dimensions": {
+    "halfWidth": 1.0,
+    "halfHeight": 0.66,
+    "halfLength": 2.6,
+    "wheelRadius": 0.38,
+    "wheelWidth": 0.3,
+    "wheelTrackX": 0.9,
+    "wheelBaseFrontZ": -1.68,
+    "wheelBaseRearZ": 1.62
+  },
+  "suspension": {
+    "restLength": 0.5,
+    "springStiffness": 82000,
+    "damperStiffness": 9800
+  },
+  "visual": {
+    "bodyStyle": "van",
+    "primary": "#d9d4c4",
+    "accent": "#c43a1f"
+  },
+  "audio": {
+    "engine": "engine.heavy"
+  },
+  "unlock": {
+    "winsRequired": 1
+  }
+}

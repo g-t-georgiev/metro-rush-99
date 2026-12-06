@@ -1,0 +1,49 @@
+{
+  "$schema": "../../schema/vehicle.schema.json",
+  "format": "metro-rush/vehicle",
+  "version": 1,
+  "id": "dune_runner",
+  "name": "Dune Runner",
+  "tagline": "AWD dune buggy. Light and bouncy, as quick on grass as on tarmac.",
+  "order": 75,
+  "class": "special",
+  "physics": {
+    "drivetrain": "AWD",
+    "mass": 880,
+    "durability": 0.85,
+    "engineForce": 14800,
+    "reverseForce": 9000,
+    "brakeForce": 20000,
+    "topSpeedMs": 48,
+    "maxSteerRad": 0.62,
+    "lateralGrip": 11.6,
+    "driftGrip": 4.8,
+    "offroadGrip": 0.95
+  },
+  "dimensions": {
+    "halfWidth": 0.95,
+    "halfHeight": 0.5,
+    "halfLength": 1.85,
+    "wheelRadius": 0.42,
+    "wheelWidth": 0.36,
+    "wheelTrackX": 0.9,
+    "wheelBaseFrontZ": -1.18,
+    "wheelBaseRearZ": 1.16
+  },
+  "suspension": {
+    "restLength": 0.58,
+    "springStiffness": 26000,
+    "damperStiffness": 3600
+  },
+  "visual": {
+    "bodyStyle": "dune",
+    "primary": "#f06a12",
+    "accent": "#2b2b2b"
+  },
+  "audio": {
+    "engine": "engine.small"
+  },
+  "unlock": {
+    "winsRequired": 2
+  }
+}

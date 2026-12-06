@@ -1,0 +1,17 @@
+{
+  "$schema": "../../../schema/vehicle.schema.json",
+  "format": "metro-rush/vehicle",
+  "version": 1,
+  "id": "traffic_kestrel_silver",
+  "extends": "kestrel_gt",
+  "name": "Silver Kestrel",
+  "roles": [
+    "traffic"
+  ],
+  "ai": {
+    "cruiseSpeedMs": 17
+  },
+  "visual": {
+    "primary": "#c83020"
+  }
+}

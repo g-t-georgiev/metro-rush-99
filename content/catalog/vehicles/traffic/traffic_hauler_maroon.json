@@ -1,0 +1,17 @@
+{
+  "$schema": "../../../schema/vehicle.schema.json",
+  "format": "metro-rush/vehicle",
+  "version": 1,
+  "id": "traffic_hauler_maroon",
+  "extends": "hauler_c120",
+  "name": "Maroon Hauler",
+  "roles": [
+    "traffic"
+  ],
+  "ai": {
+    "cruiseSpeedMs": 13
+  },
+  "visual": {
+    "primary": "#840a11"
+  }
+}
