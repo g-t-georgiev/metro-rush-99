@@ -1,6 +1,6 @@
 import type { ContentCatalog, Level, Theme } from '@metro/content';
 import { ECSWorld, EntityId } from '@metro/shared';
-import { PedestrianAISystem, PolicePursuitSystem, RivalRaceSystem, TrafficAISystem } from '../ecs/aiSystems';
+import { PedestrianAISystem, PolicePursuitSystem, RivalRaceSystem, TailTargetSystem, TrafficAISystem } from '../ecs/aiSystems';
 import {
   AgentLocomotionSystem,
   AgentPlayerCollisionSystem,
@@ -8,9 +8,14 @@ import {
   AgentTrafficCollisionSystem,
 } from '../ecs/agentSystems';
 import {
+  ActiveComponent,
   KinematicBodyComponent,
   PlayerVehicleComponent,
+  PoliceBrainComponent,
   RivalBrainComponent,
+  RouteFollowerComponent,
+  SteeringComponent,
+  TailTargetComponent,
   TransformComponent,
   VehicleInputComponent,
 } from '../ecs/components';
@@ -22,7 +27,8 @@ import { RaycastVehicle } from '../engine/physics';
 import { bakeLevel } from '../game/cityBake';
 import { CitySim, createCitySim } from '../game/citySim';
 import { resolvePopulation, ResolvedPopulation } from '../game/content/population';
-import { DifficultyTier, MissionDefinition, MissionManager, missionsFromLevel } from '../game/missions';
+import { DEFAULT_ESCAPE_COPS, DifficultyTier, MissionDefinition, MissionManager, missionsFromLevel } from '../game/missions';
+import { nearestRoadNode } from '../game/roadRoute';
 import { AgentDresser, EntityFactory } from '../game/prefabs';
 import { getVehicleArchetype, VehicleArchetypeId } from '../game/vehicles';
 import { CarPose, PlayerCar } from './playerCar';
@@ -121,6 +127,7 @@ export class Simulation {
       .addFixedSystem(this.traffic)
       .addFixedSystem(this.police)
       .addFixedSystem(this.rivals)
+      .addFixedSystem(new TailTargetSystem())
       .addFixedSystem(this.pedestrians)
       .addFixedSystem(new AgentLocomotionSystem())
       .addFixedSystem(new AgentTrafficCollisionSystem())
@@ -246,7 +253,70 @@ export class Simulation {
     this.city.setCircuitMode(m.kind === 'circuit');
     this.car.teleport(m.spawn);
     this.resetRivalsForMission();
+    this.resetTailTargets(m);
+    this.setUpEscape(m);
     return m;
+  }
+
+  /** Puts the tail mission's car on its start, ready to drive its stops. */
+  private resetTailTargets(m: MissionDefinition): void {
+    const targets = this.ecs.query(TailTargetComponent, KinematicBodyComponent);
+    for (let i = 0; i < targets.length; i++) {
+      const t = this.ecs.requireComponent(targets[i], TailTargetComponent);
+      t.reset();
+      const mine = t.missionId === m.id && m.tail !== undefined;
+      this.ecs.requireComponent(targets[i], ActiveComponent).active = mine;
+      if (!mine || !m.tail) continue;
+      const body = this.ecs.requireComponent(targets[i], KinematicBodyComponent).body;
+      body.stunTimer = 0;
+      vec3.set(body.velocity, 0, 0, 0);
+      vec3.set(body.position, m.tail.start.x, body.rideHeight ?? 0.65, m.tail.start.z);
+      body.headingRad = m.tail.start.yawRad;
+    }
+  }
+
+  /**
+   * An escape mission parks its cops behind the start line, lights on, and
+   * sends them after the player the moment the mission runs. Any other
+   * mission calls off every chase.
+   */
+  private setUpEscape(m: MissionDefinition): void {
+    const cops = this.ecs.query(PoliceBrainComponent, RouteFollowerComponent, KinematicBodyComponent, SteeringComponent);
+    for (let i = 0; i < cops.length; i++) {
+      const p = this.ecs.requireComponent(cops[i], PoliceBrainComponent);
+      p.chasing = false;
+      p.heatTimer = 0;
+      p.roadblock = false;
+      p.route.length = 0;
+    }
+    this.police.roadblock = null;
+    if (m.kind !== 'escape') {
+      this.police.escape = null;
+      return;
+    }
+    const copCount = Math.min(cops.length, m.copCount ?? DEFAULT_ESCAPE_COPS);
+    this.police.escape = { copCount, started: false };
+    const fwdX = -Math.sin(m.spawn.yawRad);
+    const fwdZ = -Math.cos(m.spawn.yawRad);
+    const rightX = Math.cos(m.spawn.yawRad);
+    const rightZ = -Math.sin(m.spawn.yawRad);
+    for (let i = 0; i < copCount; i++) {
+      const body = this.ecs.requireComponent(cops[i], KinematicBodyComponent).body;
+      const side = (i % 2 === 0 ? -1 : 1) * 3.6;
+      const back = 16 + Math.floor(i / 2) * 8;
+      body.stunTimer = 0;
+      vec3.set(body.velocity, 0, 0, 0);
+      vec3.set(body.position, m.spawn.x + rightX * side - fwdX * back, body.rideHeight ?? 0.65, m.spawn.z + rightZ * side - fwdZ * back);
+      body.headingRad = m.spawn.yawRad;
+      // Patrol picks up from the nearest junction once the chase is over.
+      const route = this.ecs.requireComponent(cops[i], RouteFollowerComponent);
+      const node = nearestRoadNode(this.city.roadGraph, body.position.x, body.position.z);
+      if (node >= 0) {
+        route.currentNodeId = node;
+        route.targetNodeId = node;
+        route.nextNodeId = -1;
+      }
+    }
   }
 
   public resetArenaProps(): void {

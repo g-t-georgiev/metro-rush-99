@@ -162,6 +162,16 @@ skill:
   The city layout is that level's `entities`, placing structure prefabs from
   `content/catalog/structures/`; its `missions` name `marker` entities for
   their start and checkpoints. `packages/sim/src/game/content/levels.ts` loads the level.
+  Mission kinds beyond the races: `delivery` (checkpoints; damage times
+  `fragility` cracks the cargo), `escape` (`copCount` cops start behind the
+  line and chase at once, interceptor or not; slow with a cop within 8 m for
+  3 s is a bust; win after `escapeSec` with no cop chasing), `stunt` (air time
+  and drifts score with a chain multiplier, `packages/sim/src/game/stuntScore.ts`,
+  up to `targetScore`) and `tail` (a `tail.prefab` car spawned per mission,
+  driven by `TailTargetSystem` from its `tail.start` marker through the
+  checkpoints; stay between `minDistanceM` and `maxDistanceM`). `MissionSystem`
+  fills a `MissionWorldState` (damage, stunt points, cops, the tailed car)
+  that `MissionManager.step` judges them by.
   Midtown is real downtown Los Angeles imported from OpenStreetMap (streets,
   freeway ramps, parks and building footprints; keep its `attribution`),
   with the missions, circuit barriers, props and walker paths laid on by

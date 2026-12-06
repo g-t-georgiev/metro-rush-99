@@ -4882,7 +4882,17 @@
     {"kind": "marker", "id": "cp-blitz-west", "at": [-140.7, 0, -78.1], "radius": 14, "label": "West Avenue"},
     {"kind": "marker", "id": "cp-blitz-freeway", "at": [-315.7, 0, -469], "radius": 16, "label": "Freeway Ramps"},
     {"kind": "marker", "id": "start-rampage", "at": [-59.1, 0, -18.2], "yawRad": 0.9073, "label": "Market Street"},
-    {"kind": "marker", "id": "cp-rampage-crates", "at": [-176.6, 0, -105.3], "radius": 18, "label": "Crate Pile"}
+    {"kind": "marker", "id": "cp-rampage-crates", "at": [-176.6, 0, -105.3], "radius": 18, "label": "Crate Pile"},
+    {"kind": "marker", "id": "start-tail-target", "at": [-6.1, 0, -38.8], "yawRad": -0.6648, "label": "Courier Pickup"},
+    {
+      "kind": "marker",
+      "id": "start-stunt-park",
+      "at": [91.3, 0, -149.7],
+      "yawRad": -1.767,
+      "label": "Park Square Stunt Run"
+    },
+    {"kind": "ramp", "prefab": "hazard_ramp", "at": [160, 0, -136], "size": [12, 4, 14], "yawRad": -1.767},
+    {"kind": "ramp", "prefab": "hazard_ramp", "at": [232, 0, -236], "size": [12, 4, 14], "yawRad": 0}
   ],
   "missions": [
     {
@@ -4977,6 +4987,47 @@
       "timeLimitSec": 150,
       "rivals": true,
       "carClass": "special"
+    },
+    {
+      "id": "delivery-fragile-freight",
+      "title": "Fragile Freight",
+      "subtitle": "Drop a load of glass at East Avenue, then the South Finish. Every knock cracks some of it.",
+      "kind": "delivery",
+      "start": "start-south-side",
+      "checkpoints": ["cp-race-east", "cp-race-south"],
+      "timeLimitSec": 120,
+      "fragility": 2
+    },
+    {
+      "id": "escape-market-heat",
+      "title": "Market Street Heat",
+      "subtitle": "Three squad cars are on you from the start. Shake them all and lie low for 10 seconds.",
+      "kind": "escape",
+      "start": "start-rampage",
+      "checkpoints": [],
+      "timeLimitSec": 150,
+      "copCount": 3,
+      "escapeSec": 10
+    },
+    {
+      "id": "stunt-park-square",
+      "title": "Park Square Stunt Show",
+      "subtitle": "Jumps and drifts for 2000 points: two ramps across Park Square, a combo for every stunt in a row.",
+      "kind": "stunt",
+      "start": "start-stunt-park",
+      "checkpoints": [],
+      "timeLimitSec": 120,
+      "targetScore": 2000
+    },
+    {
+      "id": "tail-courier",
+      "title": "Shadow the Courier",
+      "subtitle": "Follow the plum Marquis to its drop-offs. Stay within 90 m, but never closer than 14 m.",
+      "kind": "tail",
+      "start": "start-civic-center",
+      "checkpoints": ["cp-race-park", "cp-race-east"],
+      "timeLimitSec": 200,
+      "tail": {"prefab": "traffic_marquis_plum", "start": "start-tail-target", "speedMs": 14}
     }
   ],
   "population": {

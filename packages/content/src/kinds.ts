@@ -126,6 +126,14 @@ export const MissionKind = {
   Checkpoint: 'checkpoint',
   Circuit: 'circuit',
   Rampage: 'rampage',
+  /** Drive the cargo through every stop before it is shaken to pieces. */
+  Delivery: 'delivery',
+  /** Start with the police on your tail; lose them and lie low. */
+  Escape: 'escape',
+  /** Jumps and drifts score points; reach the target score. */
+  Stunt: 'stunt',
+  /** Follow a car to where it is going, close enough not to lose it, far enough not to be seen. */
+  Tail: 'tail',
 } as const;
 export type MissionKind = ValueOf<typeof MissionKind>;
 export const MISSION_KINDS = valuesOf(MissionKind);
