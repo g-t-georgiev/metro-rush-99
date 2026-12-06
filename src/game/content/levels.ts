@@ -13,6 +13,15 @@ export function getLevel(id: string, catalog: ContentCatalog = GAME_CONTENT): Le
 
 export const DEFAULT_LEVEL: Level = getLevel(DEFAULT_LEVEL_ID);
 
+/**
+ * The key time-trial records are kept under: the level's id, plus its
+ * `revision` once that is past 1, so a rebuilt layout starts fresh records
+ * (old ones stay stored, under the old key).
+ */
+export function timeTrialTrack(level: Pick<Level, 'id' | 'revision'>): string {
+  return level.revision && level.revision > 1 ? `${level.id}.r${level.revision}` : level.id;
+}
+
 /** Every bundled level, by name, for level select; `includeHidden` adds the ones kept only for tests (the editor lists them). */
 export function listLevels(catalog: ContentCatalog = GAME_CONTENT, includeHidden = false): Array<{ id: string; name: string; theme: string }> {
   return catalog

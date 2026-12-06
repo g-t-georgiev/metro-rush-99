@@ -205,7 +205,9 @@ skill:
   `GET /api/leaderboard/:levelId/:missionId` and `GET /api/ghosts/:id` read
   them. Your own best is also kept in the browser (`replays`, `pb.<level>.<mission>`),
   which is all a static build has. The ghost is a `RemoteVehicleComponent`
-  with `ghost: true`, moved by `GhostPlaybackSystem`.
+  with `ghost: true`, moved by `GhostPlaybackSystem`. Records are kept per
+  layout: a level's `revision` past 1 files them under `<level>.r<revision>`
+  (`timeTrialTrack`), so bump it when a rebuild makes old times meaningless.
 - `scripts/devMultiplayer.ts` — `bun run dev:mp`: the server plus N browser
   clients in one room (`--clients`, each opened as
   `/?room=&name=&color=&rtc=0`, read by `src/network/sessionParams.ts`),

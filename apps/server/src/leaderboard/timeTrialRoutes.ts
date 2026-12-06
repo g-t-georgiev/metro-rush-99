@@ -10,6 +10,7 @@ import {
 import type { StorageController } from '@metro/storage';
 import { bakeLevel } from '../../../../src/game/cityBake';
 import { GAME_CONTENT } from '../../../../src/game/content/catalog';
+import { timeTrialTrack } from '../../../../src/game/content/levels';
 import { missionsFromLevel } from '../../../../src/game/missions';
 import { replayRun, ReplayLevel } from '../../../../src/sim/ghostReplay';
 import { rateLimitWrites } from '../StorageRoutes';
@@ -22,7 +23,7 @@ const levelCache = new Map<string, ReplayLevel | null>();
 export const contentReplayLevel: ReplayLevelLookup = (levelId) => {
   if (levelCache.has(levelId)) return levelCache.get(levelId)!;
   const level = GAME_CONTENT.get(ContentFormat.Level, levelId);
-  const out = level ? { bake: bakeLevel(level, GAME_CONTENT), missions: missionsFromLevel(level) } : null;
+  const out = level ? { bake: bakeLevel(level, GAME_CONTENT), missions: missionsFromLevel(level), track: timeTrialTrack(level) } : null;
   levelCache.set(levelId, out);
   return out;
 };
@@ -79,8 +80,10 @@ export function createTimeTrialRouter(storage: StorageController, options: TimeT
       res.status(422).json({ ok: false, reason: result.reason } satisfies RunVerdictDTO);
       return;
     }
+    // A rebuilt layout keeps its records apart from the old one's.
+    const track = level.track ?? run.levelId;
     try {
-      const id = leaderboardEntryId(run.levelId, run.missionId, name);
+      const id = leaderboardEntryId(track, run.missionId, name);
       const previous = await storage.getLeaderboardEntry(id);
       const personalBest = !previous || result.timeMs < previous.timeMs;
       let entry = previous!;
@@ -88,7 +91,7 @@ export function createTimeTrialRouter(storage: StorageController, options: TimeT
         const createdAt = now();
         entry = {
           id,
-          levelId: run.levelId,
+          levelId: track,
           missionId: run.missionId,
           name,
           vehicleId: run.vehicleId,
@@ -107,7 +110,7 @@ export function createTimeTrialRouter(storage: StorageController, options: TimeT
         };
         await storage.saveTimeTrial(entry, ghost);
       }
-      const board = await storage.listLeaderboard(run.levelId, run.missionId, Number.MAX_SAFE_INTEGER);
+      const board = await storage.listLeaderboard(track, run.missionId, Number.MAX_SAFE_INTEGER);
       const rank = board.findIndex((r) => r.id === id) + 1;
       res.json({ ok: true, timeMs: result.timeMs, rank, personalBest, entry } satisfies RunVerdictDTO);
     } catch (err) {
@@ -122,7 +125,7 @@ export function createTimeTrialRouter(storage: StorageController, options: TimeT
       return;
     }
     try {
-      res.json({ entries: await storage.listLeaderboard(levelId, missionId) });
+      res.json({ entries: await storage.listLeaderboard(levels(levelId)?.track ?? levelId, missionId) });
     } catch (err) {
       res.status(500).json({ error: err instanceof Error ? err.message : 'Could not list the leaderboard' });
     }
