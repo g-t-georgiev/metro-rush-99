@@ -147,6 +147,45 @@
       ],
       "additionalProperties": false
     },
+    "grade": {
+      "type": "object",
+      "properties": {
+        "exposure": {
+          "type": "number",
+          "minimum": 0.25,
+          "maximum": 4
+        },
+        "contrast": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 2
+        },
+        "saturation": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2
+        },
+        "tint": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "lift": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "bloom": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 3
+        },
+        "vignette": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "additionalProperties": false
+    },
     "sounds": {
       "default": {},
       "type": "object",

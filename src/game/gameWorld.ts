@@ -51,7 +51,7 @@ import { ChaseCameraController } from './chaseCamera';
 import { BACKEND_ENABLED } from '../config/runtime';
 import { CityMapLayout, CityWorld, createCityWorld } from './cityBuilder';
 import { getLevel, timeTrialTrack } from './content/levels';
-import { themeMapColors, themeTextureLooks, getTheme } from './content/themes';
+import { themeAtmosphere, themeGrade, themeMapColors, themeTextureLooks, getTheme } from './content/themes';
 import { themeSoundResolver } from './content/sounds';
 import { CitySelection, defaultCity } from './services/CityPreference';
 import { HonkEvent } from '../ecs/events';
@@ -175,6 +175,9 @@ export class GameWorld {
     const theme = getTheme(city.themeId);
 
     this.renderer = new WebGL2Renderer(canvas);
+    // The theme's sky, fog and colour grade (applied with the time of day by the settings).
+    this.renderer.atmosphere = themeAtmosphere(theme);
+    this.renderer.grade = themeGrade(theme);
     this.textures = createProceduralTextures(this.renderer.gl, themeTextureLooks(theme));
     this.renderer.adoptTextures(Object.values(this.textures));
     this.shadowMesh = this.renderer.uploadMesh(createShadowBlobMesh());

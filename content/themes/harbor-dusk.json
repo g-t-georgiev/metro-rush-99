@@ -20,6 +20,9 @@
     "grass": {"base": "#5b7a2e", "map": "#55732b"},
     "water": {"base": "#155e75", "accent": "#5eead4", "detail": "#0f3d4d"}
   },
+  "sky": {"zenith": "#4a3f7a", "horizon": "#e8a07a"},
+  "fog": {"color": "#d99a7e", "density": 0.55},
+  "grade": {"exposure": 1.02, "contrast": 1.08, "saturation": 1.12, "tint": "#ffe6cc", "lift": "#140a1e", "bloom": 1.35, "vignette": 0.3},
   "sounds": {
     "horn": "horn.harbor"
   }

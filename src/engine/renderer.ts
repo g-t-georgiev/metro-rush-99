@@ -4,22 +4,29 @@ import { WeatherMode } from './particles';
 import { GpuResourceTracker } from './gpuResources';
 import { Camera } from './scene';
 import { createShadowFrustum, fitShadowFrustum, ShadowMap, shadowFocus } from './shadowMap';
+import { applyThemeAtmosphere, Environment, environmentFor, ThemeAtmosphere, TimeOfDay } from './environment';
+import { buildSceneVertexShader, getSceneUniforms, SCENE_FRAGMENT_SHADER, SceneUniforms } from './sceneShader';
+import { SceneLightSet } from './lights';
+import { SkyPass } from './sky';
+import { ColorGrade, NEUTRAL_GRADE, PostProcessor } from './postProcess';
 
-export type TimeOfDay = 'morning' | 'noon' | 'evening' | 'night';
+export type { TimeOfDay } from './environment';
 
 /**
  * One switch for the costly effects. Low keeps the 1999 look and cost (blob
- * shadows under cars, no post-processing); medium and high add sun shadow
- * maps and the post-processing pass at two sizes.
+ * shadows under cars, a few lights, no post-processing); medium and high add
+ * sun shadow maps, more lights and the post-processing pass.
  */
 export type GraphicsQuality = 'low' | 'medium' | 'high';
 export const GRAPHICS_QUALITIES: readonly GraphicsQuality[] = ['low', 'medium', 'high'];
 
-/** Shadow map size and the half-width of the sun's box per quality (0 = blob shadows). */
-export const SHADOW_SETTINGS: Readonly<Record<GraphicsQuality, { mapSize: number; radiusM: number }>> = {
-  low: { mapSize: 0, radiusM: 0 },
-  medium: { mapSize: 1024, radiusM: 70 },
-  high: { mapSize: 2048, radiusM: 95 },
+/** What each quality turns on. Shadow map size 0 means blob shadows. */
+export const QUALITY_SETTINGS: Readonly<
+  Record<GraphicsQuality, { shadowMapSize: number; shadowRadiusM: number; lights: number; post: 'off' | 'medium' | 'high' }>
+> = {
+  low: { shadowMapSize: 0, shadowRadiusM: 0, lights: 6, post: 'off' },
+  medium: { shadowMapSize: 1024, shadowRadiusM: 70, lights: 10, post: 'medium' },
+  high: { shadowMapSize: 2048, shadowRadiusM: 95, lights: 16, post: 'high' },
 };
 /** How far the sun's box reaches towards the sun: tall towers up-sun still cast into it. */
 const SHADOW_DEPTH_M = 600;
@@ -47,6 +54,8 @@ export interface InstancedMeshBatch {
   data: Float32Array;
   /** Drawn into the sun's shadow map (crates, poles, signals); false for stripes and particles. */
   castShadow: boolean;
+  /** 0..1: glows at its own colour (lamp heads at night). */
+  emissive: number;
 }
 
 export interface RenderItem {
@@ -61,6 +70,10 @@ export interface RenderItem {
   castShadow?: boolean;
   /** Only drawn into the shadow map, not seen (the car's body while in the cockpit view). */
   shadowOnly?: boolean;
+  /** Office facades: their texture marks windows that light up after dark. */
+  litWindows?: boolean;
+  /** 0..1: glows at its own colour. */
+  emissive?: number;
 }
 
 export interface FogSettings {
@@ -69,187 +82,6 @@ export interface FogSettings {
   far: number;
   density: number;
   useExpFog: boolean;
-}
-
-function buildVertexShader(instanced: boolean): string {
-  const instanceAttribs = instanced
-    ? `
-layout(location = 4) in vec4 aInstanceM0;
-layout(location = 5) in vec4 aInstanceM1;
-layout(location = 6) in vec4 aInstanceM2;
-layout(location = 7) in vec4 aInstanceM3;
-layout(location = 8) in vec4 aInstanceTint;
-`
-    : `
-uniform mat4 uModel;
-uniform vec4 uTint;
-`;
-
-  const modelExpr = instanced
-    ? `mat4 model = mat4(aInstanceM0, aInstanceM1, aInstanceM2, aInstanceM3);
-  vec4 tint = aInstanceTint;`
-    : `mat4 model = uModel;
-  vec4 tint = uTint;`;
-
-  return `#version 300 es
-precision highp float;
-
-layout(location = 0) in vec3 aPosition;
-layout(location = 1) in vec3 aNormal;
-layout(location = 2) in vec2 aUv;
-layout(location = 3) in vec3 aColor;
-
-${instanceAttribs}
-
-uniform mat4 uViewProj;
-uniform mat4 uView;
-uniform vec3 uCameraPos;
-uniform vec3 uSunDir;
-uniform vec3 uSunColor;
-uniform vec3 uSkyColor;
-uniform vec3 uGroundColor;
-uniform float uReflectStrength;
-uniform vec3 uHeadlightPos;
-uniform vec3 uHeadlightDir;
-uniform float uHeadlightPower;
-uniform mat4 uLightViewProj;
-uniform float uShadowNormalOffset;
-
-out vec2 vUv;
-out vec3 vLightingColor;
-out vec3 vSunLight;
-out vec3 vShadowPos;
-out vec3 vEnvGloss;
-out float vViewDist;
-out float vAlpha;
-
-void main() {
-  ${modelExpr}
-  vec4 worldPos = model * vec4(aPosition, 1.0);
-  vec3 worldNormal = normalize(mat3(model) * aNormal);
-
-  // Classic 1999 per-vertex Gouraud directional + hemisphere ambient lighting
-  float ndotl = max(dot(worldNormal, uSunDir), 0.0);
-  float hemi = worldNormal.y * 0.5 + 0.5;
-  vec3 ambient = mix(uGroundColor, uSkyColor, hemi);
-  vec3 lit = ambient;
-
-  // Dynamic nighttime vehicle headlight vertex cone
-  if (uHeadlightPower > 0.01) {
-    vec3 toFrag = worldPos.xyz - uHeadlightPos;
-    float dist = length(toFrag);
-    if (dist < 46.0 && dist > 0.1) {
-      vec3 dirToFrag = toFrag / dist;
-      float cone = clamp((dot(dirToFrag, uHeadlightDir) - 0.72) / 0.28, 0.0, 1.0);
-      float atten = 1.0 - (dist / 46.0);
-      lit += vec3(1.0, 0.94, 0.75) * cone * atten * uHeadlightPower;
-    }
-  }
-
-  // Fake spherical chrome/gloss environment reflection (1999 vehicle body sheen)
-  vec3 viewNormal = normalize(mat3(uView) * worldNormal);
-  float specBand = pow(clamp(viewNormal.y * 0.5 + 0.5, 0.0, 1.0), 3.0) * 0.65 +
-                   pow(clamp(1.0 - abs(viewNormal.x), 0.0, 1.0), 4.0) * 0.35;
-  vEnvGloss = uSkyColor * (specBand * uReflectStrength);
-
-  vLightingColor = aColor * tint.rgb * lit;
-  // The sun's share is kept apart so the fragment shader can shadow it.
-  vSunLight = aColor * tint.rgb * uSunColor * ndotl;
-  // Pushed out along the normal by about a texel, so lit faces never shadow themselves.
-  vec4 shadowClip = uLightViewProj * vec4(worldPos.xyz + worldNormal * uShadowNormalOffset, 1.0);
-  vShadowPos = shadowClip.xyz * 0.5 + 0.5;
-  vAlpha = tint.a;
-  vUv = aUv;
-  vViewDist = length(uCameraPos - worldPos.xyz);
-
-  gl_Position = uViewProj * worldPos;
-}
-`;
-}
-
-const FRAGMENT_SHADER = `#version 300 es
-precision highp float;
-
-uniform sampler2D uTexture;
-uniform highp sampler2DShadow uShadowMap;
-uniform float uShadowStrength;
-uniform float uShadowTexel;
-uniform vec3 uFogColor;
-uniform float uFogNear;
-uniform float uFogFar;
-uniform float uFogDensity;
-uniform int uUseExpFog;
-
-in vec2 vUv;
-in vec3 vLightingColor;
-in vec3 vSunLight;
-in vec3 vShadowPos;
-in vec3 vEnvGloss;
-in float vViewDist;
-in float vAlpha;
-
-out vec4 fragColor;
-
-// 3x3 hardware-filtered taps: soft edges a little wider than a texel.
-float sunVisibility() {
-  if (uShadowStrength <= 0.0) return 1.0;
-  vec3 p = vShadowPos;
-  vec2 edge = abs(p.xy * 2.0 - 1.0);
-  float reach = max(edge.x, edge.y);
-  if (reach >= 1.0 || p.z >= 1.0) return 1.0;
-  float sum = 0.0;
-  for (int y = -1; y <= 1; y++) {
-    for (int x = -1; x <= 1; x++) {
-      sum += texture(uShadowMap, vec3(p.xy + vec2(float(x), float(y)) * uShadowTexel, p.z));
-    }
-  }
-  float lit = sum / 9.0;
-  // Fade out towards the edge of the sun's box instead of a hard line.
-  float fade = smoothstep(0.82, 1.0, reach);
-  return mix(1.0 - (1.0 - lit) * uShadowStrength, 1.0, fade);
-}
-
-void main() {
-  vec4 texel = texture(uTexture, vUv);
-  vec3 shaded = texel.rgb * (vLightingColor + vSunLight * sunVisibility()) + vEnvGloss;
-
-  float fogFactor;
-  if (uUseExpFog == 1) {
-    fogFactor = 1.0 - exp(-uFogDensity * vViewDist);
-  } else {
-    fogFactor = clamp((vViewDist - uFogNear) / max(uFogFar - uFogNear, 0.001), 0.0, 1.0);
-  }
-
-  vec3 finalRgb = mix(shaded, uFogColor, clamp(fogFactor, 0.0, 1.0));
-  fragColor = vec4(finalRgb, texel.a * vAlpha);
-}
-`;
-
-interface ProgramUniforms {
-  uViewProj: WebGLUniformLocation | null;
-  uView: WebGLUniformLocation | null;
-  uCameraPos: WebGLUniformLocation | null;
-  uSunDir: WebGLUniformLocation | null;
-  uSunColor: WebGLUniformLocation | null;
-  uSkyColor: WebGLUniformLocation | null;
-  uGroundColor: WebGLUniformLocation | null;
-  uReflectStrength: WebGLUniformLocation | null;
-  uHeadlightPos: WebGLUniformLocation | null;
-  uHeadlightDir: WebGLUniformLocation | null;
-  uHeadlightPower: WebGLUniformLocation | null;
-  uTexture: WebGLUniformLocation | null;
-  uFogColor: WebGLUniformLocation | null;
-  uFogNear: WebGLUniformLocation | null;
-  uFogFar: WebGLUniformLocation | null;
-  uFogDensity: WebGLUniformLocation | null;
-  uUseExpFog: WebGLUniformLocation | null;
-  uModel: WebGLUniformLocation | null;
-  uTint: WebGLUniformLocation | null;
-  uLightViewProj: WebGLUniformLocation | null;
-  uShadowNormalOffset: WebGLUniformLocation | null;
-  uShadowMap: WebGLUniformLocation | null;
-  uShadowStrength: WebGLUniformLocation | null;
-  uShadowTexel: WebGLUniformLocation | null;
 }
 
 function compileShader(gl: WebGL2RenderingContext, type: number, source: string): WebGLShader {
@@ -283,44 +115,15 @@ function linkProgram(gl: WebGL2RenderingContext, vsSrc: string, fsSrc: string): 
   return prog;
 }
 
-function getUniforms(gl: WebGL2RenderingContext, prog: WebGLProgram): ProgramUniforms {
-  return {
-    uViewProj: gl.getUniformLocation(prog, 'uViewProj'),
-    uView: gl.getUniformLocation(prog, 'uView'),
-    uCameraPos: gl.getUniformLocation(prog, 'uCameraPos'),
-    uSunDir: gl.getUniformLocation(prog, 'uSunDir'),
-    uSunColor: gl.getUniformLocation(prog, 'uSunColor'),
-    uSkyColor: gl.getUniformLocation(prog, 'uSkyColor'),
-    uGroundColor: gl.getUniformLocation(prog, 'uGroundColor'),
-    uReflectStrength: gl.getUniformLocation(prog, 'uReflectStrength'),
-    uHeadlightPos: gl.getUniformLocation(prog, 'uHeadlightPos'),
-    uHeadlightDir: gl.getUniformLocation(prog, 'uHeadlightDir'),
-    uHeadlightPower: gl.getUniformLocation(prog, 'uHeadlightPower'),
-    uTexture: gl.getUniformLocation(prog, 'uTexture'),
-    uFogColor: gl.getUniformLocation(prog, 'uFogColor'),
-    uFogNear: gl.getUniformLocation(prog, 'uFogNear'),
-    uFogFar: gl.getUniformLocation(prog, 'uFogFar'),
-    uFogDensity: gl.getUniformLocation(prog, 'uFogDensity'),
-    uUseExpFog: gl.getUniformLocation(prog, 'uUseExpFog'),
-    uModel: gl.getUniformLocation(prog, 'uModel'),
-    uTint: gl.getUniformLocation(prog, 'uTint'),
-    uLightViewProj: gl.getUniformLocation(prog, 'uLightViewProj'),
-    uShadowNormalOffset: gl.getUniformLocation(prog, 'uShadowNormalOffset'),
-    uShadowMap: gl.getUniformLocation(prog, 'uShadowMap'),
-    uShadowStrength: gl.getUniformLocation(prog, 'uShadowStrength'),
-    uShadowTexel: gl.getUniformLocation(prog, 'uShadowTexel'),
-  };
-}
-
 export class WebGL2Renderer {
   public readonly gl: WebGL2RenderingContext;
   private readonly gpu: GpuResourceTracker;
   private readonly canvas: HTMLCanvasElement;
 
-  private standardProgram: WebGLProgram;
-  private instancedProgram: WebGLProgram;
-  private stdUniforms: ProgramUniforms;
-  private instUniforms: ProgramUniforms;
+  private readonly standardProgram: WebGLProgram;
+  private readonly instancedProgram: WebGLProgram;
+  private readonly stdUniforms: SceneUniforms;
+  private readonly instUniforms: SceneUniforms;
 
   public retroResolutionScale = 1.0;
   public fogEnabled = true;
@@ -341,6 +144,17 @@ export class WebGL2Renderer {
   public headlightDir: [number, number, number] = [0, 0, -1];
   public headlightPower = 0;
 
+  /** The current time of day and weather, worked out by `applyEnvironment`. */
+  public environment: Environment = environmentFor('noon', 'clear');
+  /** The night's lights for this frame: filled by the render system before `renderFrame`. */
+  public readonly lights = new SceneLightSet();
+  /** The level's theme grade (post-processing). */
+  public grade: ColorGrade = { ...NEUTRAL_GRADE, tint: [...NEUTRAL_GRADE.tint], lift: [...NEUTRAL_GRADE.lift] };
+  /** The level's theme: its sky and fog tint the time of day's (set before `applyEnvironment`). */
+  public atmosphere: ThemeAtmosphere | null = null;
+  /** Draw the sky gradient behind the city (the editor's plan-like 3D view may turn it off). */
+  public skyEnabled = true;
+
   public lastDrawCalls = 0;
   public lastCulledCount = 0;
 
@@ -352,6 +166,11 @@ export class WebGL2Renderer {
   public shadowStrength = 0.72;
   /** Whether a shadow map was drawn this frame (false on low quality or with no sun). */
   private shadowsLive = false;
+  private readonly sky: SkyPass;
+  private readonly post: PostProcessor;
+  /** The frame is being drawn into the post-processing target (shown by `present`). */
+  private postActive = false;
+  private readonly invViewProj = mat4.create();
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -367,11 +186,15 @@ export class WebGL2Renderer {
     this.gl = gl;
     this.gpu = new GpuResourceTracker(gl);
 
-    this.standardProgram = linkProgram(gl, buildVertexShader(false), FRAGMENT_SHADER);
-    this.instancedProgram = linkProgram(gl, buildVertexShader(true), FRAGMENT_SHADER);
-    this.stdUniforms = getUniforms(gl, this.standardProgram);
-    this.instUniforms = getUniforms(gl, this.instancedProgram);
-    this.shadowMap = new ShadowMap(gl, (vs, fs) => linkProgram(gl, vs, fs), SHADOW_SETTINGS[this.quality].mapSize || 1);
+    const link = (vs: string, fs: string) => linkProgram(gl, vs, fs);
+    this.standardProgram = link(buildSceneVertexShader(false), SCENE_FRAGMENT_SHADER);
+    this.instancedProgram = link(buildSceneVertexShader(true), SCENE_FRAGMENT_SHADER);
+    this.stdUniforms = getSceneUniforms(gl, this.standardProgram);
+    this.instUniforms = getSceneUniforms(gl, this.instancedProgram);
+    this.shadowMap = new ShadowMap(gl, link, QUALITY_SETTINGS[this.quality].shadowMapSize || 1);
+    this.sky = new SkyPass(gl, link);
+    this.post = new PostProcessor(gl, link);
+    this.lights.limit = QUALITY_SETTINGS[this.quality].lights;
 
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);
@@ -385,89 +208,28 @@ export class WebGL2Renderer {
 
   /** Shadows come from a shadow map (medium/high) rather than blobs under the cars (low). */
   public get shadowsMapped(): boolean {
-    return SHADOW_SETTINGS[this.quality].mapSize > 0;
+    return QUALITY_SETTINGS[this.quality].shadowMapSize > 0;
   }
 
   public setGraphicsQuality(quality: GraphicsQuality): void {
     this.quality = quality;
-    this.shadowMap.resize(SHADOW_SETTINGS[quality].mapSize || 1);
+    const q = QUALITY_SETTINGS[quality];
+    this.shadowMap.resize(q.shadowMapSize || 1);
+    this.lights.limit = q.lights;
   }
 
   public applyEnvironment(timeOfDay: TimeOfDay, weather: WeatherMode): void {
-    // 1. Base lighting by Time of Day
-    if (timeOfDay === 'morning') {
-      this.sunDirection = [0.72, 0.48, 0.45];
-      this.sunColor = [1.1, 0.86, 0.68];
-      this.skyAmbient = [0.52, 0.56, 0.72];
-      this.groundAmbient = [0.26, 0.24, 0.26];
-      this.fog.color = [0.84, 0.72, 0.68];
-      this.headlightPower = 0.2;
-      this.shadowStrength = 0.68;
-    } else if (timeOfDay === 'noon') {
-      this.sunDirection = [0.52, 0.76, 0.39];
-      this.sunColor = [1.05, 0.99, 0.88];
-      this.skyAmbient = [0.48, 0.58, 0.74];
-      this.groundAmbient = [0.24, 0.25, 0.28];
-      this.fog.color = [0.56, 0.75, 0.94];
-      this.headlightPower = 0;
-      this.shadowStrength = 0.72;
-    } else if (timeOfDay === 'evening') {
-      this.sunDirection = [-0.75, 0.32, -0.45];
-      this.sunColor = [1.15, 0.62, 0.38];
-      this.skyAmbient = [0.44, 0.38, 0.56];
-      this.groundAmbient = [0.22, 0.18, 0.22];
-      this.fog.color = [0.76, 0.48, 0.42];
-      this.headlightPower = 0.55;
-      this.shadowStrength = 0.7;
-    } else {
-      // Nighttime vertex-lit Midtown
-      this.sunDirection = [0.2, 0.85, 0.3];
-      this.sunColor = [0.24, 0.28, 0.42];
-      this.skyAmbient = [0.18, 0.22, 0.35];
-      this.groundAmbient = [0.1, 0.11, 0.15];
-      this.fog.color = [0.07, 0.1, 0.18];
-      this.headlightPower = 1.45;
-      // Moonlight: faint shadows.
-      this.shadowStrength = 0.4;
-    }
-
-    // 2. Weather modulation
-    let fogNear = 85;
-    let fogFar = 310;
-    if (weather === 'cloudy') {
-      this.sunColor = [this.sunColor[0] * 0.65, this.sunColor[1] * 0.68, this.sunColor[2] * 0.72];
-      this.fog.color = [
-        this.fog.color[0] * 0.72 + 0.16,
-        this.fog.color[1] * 0.72 + 0.17,
-        this.fog.color[2] * 0.72 + 0.19,
-      ];
-      fogNear = 65;
-      fogFar = 250;
-      this.shadowStrength *= 0.45;
-    } else if (weather === 'rain') {
-      this.sunColor = [this.sunColor[0] * 0.52, this.sunColor[1] * 0.58, this.sunColor[2] * 0.68];
-      this.fog.color = [
-        this.fog.color[0] * 0.55 + 0.14,
-        this.fog.color[1] * 0.58 + 0.16,
-        this.fog.color[2] * 0.65 + 0.19,
-      ];
-      fogNear = 45;
-      fogFar = 205;
-      this.shadowStrength *= 0.3;
-    } else if (weather === 'snow') {
-      this.sunColor = [this.sunColor[0] * 0.72, this.sunColor[1] * 0.76, this.sunColor[2] * 0.84];
-      this.fog.color = [
-        Math.min(0.92, this.fog.color[0] * 0.5 + 0.38),
-        Math.min(0.94, this.fog.color[1] * 0.5 + 0.4),
-        Math.min(0.97, this.fog.color[2] * 0.5 + 0.42),
-      ];
-      fogNear = 36;
-      fogFar = 185;
-      this.shadowStrength *= 0.5;
-    }
-
-    this.fog.near = this.fogEnabled ? fogNear : 900;
-    this.fog.far = this.fogEnabled ? fogFar : 1400;
+    const env = applyThemeAtmosphere(environmentFor(timeOfDay, weather, this.fogEnabled), this.atmosphere);
+    this.environment = env;
+    this.sunDirection = [...env.sunDirection];
+    this.sunColor = [...env.sunColor];
+    this.skyAmbient = [...env.skyAmbient];
+    this.groundAmbient = [...env.groundAmbient];
+    this.fog.color = [...env.fogColor];
+    this.fog.near = env.fogNear;
+    this.fog.far = env.fogFar;
+    this.headlightPower = env.headlightPower;
+    this.shadowStrength = env.shadowStrength;
   }
 
   public resize(widthCss: number, heightCss: number): void {
@@ -577,6 +339,7 @@ export class WebGL2Renderer {
       instanceCount: 0,
       data,
       castShadow: true,
+      emissive: 0,
     };
   }
 
@@ -602,7 +365,7 @@ export class WebGL2Renderer {
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, batch.data.subarray(0, batch.instanceCount * 20));
   }
 
-  private applySharedUniforms(u: ProgramUniforms, camera: Camera): void {
+  private applySharedUniforms(u: SceneUniforms, camera: Camera): void {
     const gl = this.gl;
     gl.uniformMatrix4fv(u.uViewProj, false, camera.viewProjMatrix);
     gl.uniformMatrix4fv(u.uView, false, camera.viewMatrix);
@@ -618,10 +381,6 @@ export class WebGL2Renderer {
     gl.uniform3fv(u.uSkyColor, this.skyAmbient);
     gl.uniform3fv(u.uGroundColor, this.groundAmbient);
     gl.uniform1f(u.uReflectStrength, 0);
-
-    gl.uniform3fv(u.uHeadlightPos, this.headlightPos);
-    gl.uniform3fv(u.uHeadlightDir, this.headlightDir);
-    gl.uniform1f(u.uHeadlightPower, this.headlightPower);
 
     gl.uniform3fv(u.uFogColor, this.fog.color);
     gl.uniform1f(u.uFogNear, this.fog.near);
@@ -639,6 +398,20 @@ export class WebGL2Renderer {
     gl.activeTexture(gl.TEXTURE0 + SHADOW_TEXTURE_UNIT);
     gl.bindTexture(gl.TEXTURE_2D, this.shadowMap.texture);
     gl.activeTexture(gl.TEXTURE0);
+
+    const lights = this.lights;
+    gl.uniform1i(u.uLightCount, lights.count);
+    if (lights.count > 0) {
+      gl.uniform4fv(u.uLightPos, lights.positions);
+      gl.uniform4fv(u.uLightColor, lights.colors);
+      gl.uniform4fv(u.uLightDir, lights.directions);
+    }
+    const env = this.environment;
+    gl.uniform1f(u.uWetness, env.wetness);
+    gl.uniform1f(u.uSnowCover, env.snowCover);
+    gl.uniform3f(u.uSkyReflect, env.zenithColor[0] * 0.5 + env.fogColor[0] * 0.5, env.zenithColor[1] * 0.5 + env.fogColor[1] * 0.5, env.zenithColor[2] * 0.5 + env.fogColor[2] * 0.5);
+    gl.uniform1f(u.uEmissive, 0);
+    gl.uniform1f(u.uWindowGlow, 0);
   }
 
   /**
@@ -648,12 +421,12 @@ export class WebGL2Renderer {
   private renderShadowMap(camera: Camera, items: readonly RenderItem[], batches: readonly InstancedMeshBatch[]): void {
     const gl = this.gl;
     const sun = this.sunDirection;
-    const settings = SHADOW_SETTINGS[this.quality];
+    const settings = QUALITY_SETTINGS[this.quality];
     // No map on low quality, with the sun at the horizon, or when shadows would not show.
-    this.shadowsLive = settings.mapSize > 0 && sun[1] > 0.08 && this.shadowStrength > 0.02;
+    this.shadowsLive = settings.shadowMapSize > 0 && sun[1] > 0.08 && this.shadowStrength > 0.02;
     if (!this.shadowsLive) return;
 
-    const radius = shadowFocus(this.shadowCenter, camera.position, camera.target, settings.radiusM, SHADOW_MAX_RADIUS_M);
+    const radius = shadowFocus(this.shadowCenter, camera.position, camera.target, settings.shadowRadiusM, SHADOW_MAX_RADIUS_M);
     const sunDir = { x: sun[0], y: sun[1], z: sun[2] };
     const fr = fitShadowFrustum(this.shadowFrustum, sunDir, this.shadowCenter, radius, this.shadowMap.size, SHADOW_DEPTH_M);
     const sm = this.shadowMap;
@@ -684,10 +457,31 @@ export class WebGL2Renderer {
 
     gl.bindVertexArray(null);
     sm.end();
-    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     this.lastDrawCalls += drawCalls;
   }
 
+  /** Sky gradient, sun and stars behind everything in the current viewport. */
+  private drawSky(camera: Camera): void {
+    if (!this.skyEnabled) return;
+    if (!mat4.invert(this.invViewProj, camera.viewProjMatrix)) return;
+    const env = this.environment;
+    this.sky.draw(
+      this.invViewProj,
+      camera.position,
+      this.fog.color,
+      env.zenithColor,
+      this.sunDirection,
+      env.sunColor,
+      env.sunDisc,
+      env.stars,
+    );
+  }
+
+  /**
+   * Draw the world: the sun's shadow map, then sky and scene into the
+   * post-processing target (or straight onto the canvas on low quality).
+   * Call `present()` once everything for the frame is drawn (mirror, overlays).
+   */
   public renderFrame(
     camera: Camera,
     items: readonly RenderItem[],
@@ -697,10 +491,26 @@ export class WebGL2Renderer {
     this.lastDrawCalls = 0;
     this.lastCulledCount = 0;
     this.renderShadowMap(camera, items, batches);
+    this.postActive = QUALITY_SETTINGS[this.quality].post !== 'off';
+    if (this.postActive) {
+      this.post.begin(this.canvas.width, this.canvas.height);
+    } else {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    }
     const fc = this.fog.color;
     gl.clearColor(fc[0], fc[1], fc[2], 1.0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    this.drawSky(camera);
     this.drawScene(camera, items, batches);
+  }
+
+  /** Put the frame on the canvas: bloom, the theme's grade and anti-aliasing (nothing on low quality). */
+  public present(): void {
+    if (!this.postActive) return;
+    this.postActive = false;
+    const env = this.environment;
+    this.post.present(QUALITY_SETTINGS[this.quality].post, this.grade, env.bloom, env.bloomThreshold);
   }
 
   /** Draw items over what is already on the canvas, never hidden by it (editor gizmos). */
@@ -735,6 +545,7 @@ export class WebGL2Renderer {
     const fc = this.fog.color;
     gl.clearColor(fc[0], fc[1], fc[2], 1.0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    this.drawSky(camera);
     // Flipping x reverses triangle winding, so the front faces flip too.
     if (mirrored) gl.frontFace(gl.CW);
     this.drawScene(camera, items, batches);
@@ -751,38 +562,64 @@ export class WebGL2Renderer {
     const gl = this.gl;
     let drawCalls = 0;
     let culled = 0;
+    const u = this.stdUniforms;
+    const windowGlow = this.environment.windowGlow;
 
     gl.useProgram(this.standardProgram);
-    this.applySharedUniforms(this.stdUniforms, camera);
+    this.applySharedUniforms(u, camera);
     gl.activeTexture(gl.TEXTURE0);
 
     let activeTex: WebGLTexture | null = null;
-    for (let i = 0; i < items.length; i++) {
-      const item = items[i];
-      if (item.shadowOnly) continue;
-      const radius = item.mesh.boundingRadius * item.boundingScale;
-      if (!isSphereInFrustum(camera.frustum, item.boundingCenter, radius)) {
-        culled++;
-        continue;
+    let glow = 0;
+    let emissive = 0;
+    // Opaque items first, then see-through ones (blob shadows, ghosts) blended over them.
+    let seeThroughSeen = false;
+    for (let pass = 0; pass < 2; pass++) {
+      if (pass === 1) {
+        if (!seeThroughSeen) break;
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        gl.depthMask(false);
       }
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        if (item.shadowOnly) continue;
+        const seeThrough = item.tint[3] < 0.99;
+        seeThroughSeen ||= seeThrough;
+        if (seeThrough !== (pass === 1)) continue;
+        const radius = item.mesh.boundingRadius * item.boundingScale;
+        if (!isSphereInFrustum(camera.frustum, item.boundingCenter, radius)) {
+          culled++;
+          continue;
+        }
 
-      if (item.texture !== activeTex) {
-        gl.bindTexture(gl.TEXTURE_2D, item.texture);
-        activeTex = item.texture;
+        if (item.texture !== activeTex) {
+          gl.bindTexture(gl.TEXTURE_2D, item.texture);
+          activeTex = item.texture;
+        }
+
+        gl.uniformMatrix4fv(u.uModel, false, item.worldMatrix);
+        gl.uniform4fv(u.uTint, item.tint);
+        gl.uniform1f(u.uReflectStrength, item.reflectStrength ?? 0);
+        const itemGlow = item.litWindows ? windowGlow : 0;
+        if (itemGlow !== glow) gl.uniform1f(u.uWindowGlow, (glow = itemGlow));
+        const itemEmissive = item.emissive ?? 0;
+        if (itemEmissive !== emissive) gl.uniform1f(u.uEmissive, (emissive = itemEmissive));
+
+        gl.bindVertexArray(item.mesh.vao);
+        gl.drawElements(gl.TRIANGLES, item.mesh.indexCount, gl.UNSIGNED_SHORT, 0);
+        drawCalls++;
       }
-
-      gl.uniformMatrix4fv(this.stdUniforms.uModel, false, item.worldMatrix);
-      gl.uniform4fv(this.stdUniforms.uTint, item.tint);
-      gl.uniform1f(this.stdUniforms.uReflectStrength, item.reflectStrength ?? 0);
-
-      gl.bindVertexArray(item.mesh.vao);
-      gl.drawElements(gl.TRIANGLES, item.mesh.indexCount, gl.UNSIGNED_SHORT, 0);
-      drawCalls++;
+    }
+    if (seeThroughSeen) {
+      gl.disable(gl.BLEND);
+      gl.depthMask(true);
     }
 
     if (batches.length > 0) {
+      const iu = this.instUniforms;
       gl.useProgram(this.instancedProgram);
-      this.applySharedUniforms(this.instUniforms, camera);
+      this.applySharedUniforms(iu, camera);
       gl.activeTexture(gl.TEXTURE0);
 
       for (let i = 0; i < batches.length; i++) {
@@ -793,6 +630,7 @@ export class WebGL2Renderer {
           gl.bindTexture(gl.TEXTURE_2D, batch.texture);
           activeTex = batch.texture;
         }
+        gl.uniform1f(iu.uEmissive, batch.emissive);
 
         gl.bindVertexArray(batch.vao);
         gl.drawElementsInstanced(
@@ -825,6 +663,8 @@ export class WebGL2Renderer {
     const gl = this.gl;
     this.gpu.disposeAll();
     this.shadowMap.dispose();
+    this.sky.dispose();
+    this.post.dispose();
     gl.deleteProgram(this.standardProgram);
     gl.deleteProgram(this.instancedProgram);
   }

@@ -21,6 +21,7 @@ import { quayWalls } from './river';
 import { AreaPolygon, triangulate } from './areas';
 import { SignalLight, signalLight } from './trafficRules';
 import { DECK_THICKNESS_M, PILLAR_HALF_M } from './roadDecks';
+import { LAMP_ARM_M, LAMP_HEIGHT_M, placeStreetLamps, StreetLamp } from './streetLights';
 
 /** Crash barriers along raised roads. */
 const DECK_RAIL_HEIGHT_M = 0.9;
@@ -64,6 +65,13 @@ export interface CityWorld extends CitySim {
   signalBatch: InstancedMeshBatch;
   /** Zebra stripes of every crosswalk (static). */
   crosswalkBatch: InstancedMeshBatch;
+  /** Street lamps (visual only): where they stand and where their light comes from. */
+  streetLamps: StreetLamp[];
+  /** Their posts and arms, and their heads (which glow after dark). */
+  lampPostBatch: InstancedMeshBatch;
+  lampHeadBatch: InstancedMeshBatch;
+  /** Every instanced batch of the city, in draw order. */
+  batches: InstancedMeshBatch[];
   /** The minimap's blocks, recoloured by the theme. */
   mapLayout: CityMapLayout;
   /** Poses the signals, drawbridge leaves and train cars from the sim's state at `elapsedTime`. */
@@ -504,6 +512,36 @@ export function createCityWorld(
   });
   renderer.uploadInstancedBatch(crosswalkBatch, stripeCenters.length);
 
+  // Street lamps (roadmap 4.2): a post with an arm, and a head that glows after dark.
+  const streetLamps = placeStreetLamps(bake, sim);
+  const lampPostMesh = renderer.uploadMesh(
+    mergePlacedMeshes([
+      { mesh: createBoxMesh(0.24, LAMP_HEIGHT_M, 0.24, [0.32, 0.34, 0.38]), x: 0, y: LAMP_HEIGHT_M * 0.5, z: 0 },
+      { mesh: createBoxMesh(0.14, 0.14, LAMP_ARM_M + 0.2, [0.32, 0.34, 0.38]), x: 0, y: LAMP_HEIGHT_M + 0.15, z: -(LAMP_ARM_M * 0.5) },
+    ]),
+  );
+  const lampHeadMesh = renderer.uploadMesh(createBoxMesh(0.5, 0.16, 0.8, [1, 0.86, 0.6]));
+  const lampPostBatch = renderer.createInstancedBatch(lampPostMesh, textures.white, Math.max(1, streetLamps.length));
+  const lampHeadBatch = renderer.createInstancedBatch(lampHeadMesh, textures.white, Math.max(1, streetLamps.length));
+  lampHeadBatch.castShadow = false;
+  {
+    const q = quat.identity();
+    const p = vec3.create();
+    const one = vec3.create(1, 1, 1);
+    const LAMP_TINT: RGBA = [1, 1, 1, 1];
+    streetLamps.forEach((l, i) => {
+      quat.fromEulerYXZ(q, l.yawRad, 0, 0);
+      vec3.set(p, l.x, l.y, l.z);
+      mat4.fromPositionQuatScale(tmpMat, p, q, one);
+      renderer.setInstanceTransform(lampPostBatch, i, tmpMat, LAMP_TINT);
+      vec3.set(p, l.headX, l.headY + 0.05, l.headZ);
+      mat4.fromPositionQuatScale(tmpMat, p, q, one);
+      renderer.setInstanceTransform(lampHeadBatch, i, tmpMat, LAMP_TINT);
+    });
+    renderer.uploadInstancedBatch(lampPostBatch, streetLamps.length);
+    renderer.uploadInstancedBatch(lampHeadBatch, streetLamps.length);
+  }
+
   const carQ = quat.identity();
   const carPos = vec3.create();
 
@@ -552,6 +590,10 @@ export function createCityWorld(
     hydrantBatch,
     signalBatch,
     crosswalkBatch,
+    streetLamps,
+    lampPostBatch,
+    lampHeadBatch,
+    batches: [crateBatch, barrelBatch, poleBatch, hydrantBatch, signalBatch, crosswalkBatch, lampPostBatch, lampHeadBatch],
     mapLayout: mapColors
       ? {
           ...bake.mapLayout,
@@ -594,5 +636,6 @@ function addPiece(renderer: WebGL2Renderer, textures: ProceduralTextureSet, piec
     tint: piece.tint,
     boundingCenter: { x: piece.x, y: piece.y + h * 0.5, z: piece.z },
     boundingScale: 1.2,
+    litWindows: FACADE_MATERIALS.has(piece.material),
   });
 }

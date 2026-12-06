@@ -19,7 +19,9 @@ import { RealtimeClient } from '../network/RealtimeClient';
 import {
   ActiveComponent,
   CameraRigComponent,
+  KinematicBodyComponent,
   MissionBeaconComponent,
+  PoliceBrainComponent,
   PlayerVehicleComponent,
   PlayerVisualComponent,
   RemoteVehicleComponent,
@@ -155,7 +157,7 @@ export function spawnRemoteCar(
       mesh: meshes.wheel,
       texture: meshes.texture,
       worldMatrix: wheelNodes[i].worldMatrix,
-      tint: [1, 1, 1, 1],
+      tint: [1, 1, 1, car.tint[3]],
       boundingCenter: vec3.clone(tf.position),
       boundingScale: 2.2,
       castShadow: !car.ghost,
@@ -207,7 +209,8 @@ export class GhostPlaybackSystem extends System {
       peerId: 'ghost',
       name: `Ghost · ${ghost.name}`,
       color: GHOST_TINT_RGB,
-      tint: [...GHOST_TINT_RGB, 1],
+      // See-through: a guide to race, not a car to hit.
+      tint: [...GHOST_TINT_RGB, 0.5],
       ghost: true,
     });
     const tf = world.requireComponent(this.entity, TransformComponent);
@@ -475,7 +478,9 @@ export class WebGLRenderSystem extends System {
       if (city.circuitActive) {
         pushAll(items, city.circuitRenderItems);
       }
-      batches.push(city.crateBatch, city.barrelBatch, city.poleBatch, city.hydrantBatch, city.signalBatch, city.crosswalkBatch);
+      // Lamp heads glow once the street lights come on.
+      city.lampHeadBatch.emissive = this.renderer.environment.streetLights * 0.9;
+      pushAll(batches, city.batches);
     }
 
     this.poseMissionMarkers(world, ctx.elapsedTime);
@@ -646,11 +651,78 @@ export class WebGLRenderSystem extends System {
       }
     }
 
+    this.collectLights(world, ctx.elapsedTime, players.length > 0);
     this.renderer.renderFrame(this.camera, items, batches);
 
     if (this.mirrorEnabled && players.length > 0) {
       const car = world.requireComponent(players[0], PlayerVehicleComponent).vehicle;
       this.drawRearViewMirror(items, batches, car.config.halfLength);
+    }
+    this.renderer.present();
+  }
+
+  /**
+   * The night's lights for this frame (roadmap 4.2): the player's headlights
+   * always, then the nearest street lamps, other cars' headlights and police
+   * beacons, as many as the quality allows.
+   */
+  private collectLights(world: ECSWorld, elapsedTime: number, hasPlayer: boolean): void {
+    const r = this.renderer;
+    const env = r.environment;
+    const lights = r.lights;
+    const cam = this.camera.position;
+    lights.begin(cam.x, cam.y, cam.z);
+
+    if (hasPlayer && r.headlightPower > 0.01) {
+      const p = r.headlightPos;
+      const d = r.headlightDir;
+      const k = r.headlightPower * 2.1;
+      lights.reserve(p[0], p[1], p[2], 56, 1.0 * k, 0.94 * k, 0.75 * k, d[0], d[1] - 0.1, d[2], 0.76);
+    }
+
+    // Police beacons flash red and blue while chasing, day or night.
+    const police = world.query(PoliceBrainComponent, RenderableComponent);
+    const flash = Math.floor(elapsedTime * 6) % 2 === 0;
+    for (let i = 0; i < police.length; i++) {
+      const id = police[i];
+      if (world.getComponent(id, ActiveComponent)?.active === false) continue;
+      if (!world.requireComponent(id, PoliceBrainComponent).chasing) continue;
+      const m = world.requireComponent(id, RenderableComponent).items[0].worldMatrix;
+      if (flash) lights.offer(m[12], m[13] + 1.9, m[14], 16, 2.2, 0.15, 0.12);
+      else lights.offer(m[12], m[13] + 1.9, m[14], 16, 0.2, 0.4, 2.4);
+    }
+
+    const carK = env.carLights;
+    if (carK > 0.01) {
+      // Other cars' headlights: a spot ahead of each body (render items face -z).
+      const cars = world.query(KinematicBodyComponent, RenderableComponent);
+      for (let i = 0; i < cars.length; i++) {
+        const id = cars[i];
+        const kin = world.requireComponent(id, KinematicBodyComponent);
+        if (!kin.vehicle || world.getComponent(id, ActiveComponent)?.active === false) continue;
+        const m = world.requireComponent(id, RenderableComponent).items[0].worldMatrix;
+        const fx = -m[8];
+        const fz = -m[10];
+        const reach = kin.vehicle.config.halfLength + 1.2;
+        lights.offer(m[12] + fx * reach, m[13] + 0.7, m[14] + fz * reach, 30, 0.95 * carK, 0.88 * carK, 0.7 * carK, fx, -0.12, fz, 0.78);
+      }
+      const remotes = world.query(RemoteVehicleComponent);
+      for (let i = 0; i < remotes.length; i++) {
+        const remote = world.requireComponent(remotes[i], RemoteVehicleComponent);
+        if (remote.ghost) continue;
+        const m = remote.bodyNode.worldMatrix;
+        lights.offer(m[12] - m[8] * 2.6, m[13] + 0.5, m[14] - m[10] * 2.6, 30, 0.95 * carK, 0.88 * carK, 0.7 * carK, -m[8], -0.12, -m[10], 0.78);
+      }
+    }
+
+    const lampK = env.streetLights;
+    if (lampK > 0.01) {
+      const lamps = this.city.streetLamps;
+      const k = lampK * 1.35;
+      for (let i = 0; i < lamps.length; i++) {
+        const l = lamps[i];
+        lights.offer(l.headX, l.headY - 0.2, l.headZ, 24, 1.0 * k, 0.8 * k, 0.52 * k, 0, -1, 0, 0.2);
+      }
     }
   }
 

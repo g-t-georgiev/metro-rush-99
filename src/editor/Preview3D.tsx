@@ -6,7 +6,7 @@ import { Camera } from '../engine/scene';
 import { createProceduralTextures } from '../engine/textures';
 import type { CityBake } from '../game/cityBake';
 import { CityWorld, createCitySim, createCityWorld } from '../game/cityBuilder';
-import { getTheme, themeMapColors, themeTextureLooks } from '../game/content/themes';
+import { getTheme, themeAtmosphere, themeGrade, themeMapColors, themeTextureLooks } from '../game/content/themes';
 import { EntityOutline, pickEntity3D } from './entityPick';
 import { arrowEnd, dragTarget, gizmoLayout, GizmoLayout, GizmoPart, hitGizmo, ringPoints } from './gizmo';
 import {
@@ -123,6 +123,8 @@ export function Preview3D({ bake, themeId, outlines, selection, fitKey, onSelect
         const theme = getTheme(themeId);
         const renderer = new WebGL2Renderer(canvas);
         renderer.fogEnabled = false;
+        renderer.atmosphere = themeAtmosphere(theme);
+        renderer.grade = themeGrade(theme);
         renderer.applyEnvironment('noon', 'clear');
         renderer.fog = { ...renderer.fog, near: 4000, far: 6000 };
         const textures = createProceduralTextures(renderer.gl, themeTextureLooks(theme));
@@ -176,8 +178,9 @@ export function Preview3D({ bake, themeId, outlines, selection, fitKey, onSelect
       s.renderer.resize(size.w, size.h);
       const c = s.city;
       const items = c.circuitActive ? [...c.staticRenderItems, ...c.circuitRenderItems] : c.staticRenderItems;
-      s.renderer.renderFrame(cam, items, [c.crateBatch, c.barrelBatch, c.poleBatch, c.hydrantBatch, c.signalBatch, c.crosswalkBatch]);
+      s.renderer.renderFrame(cam, items, c.batches);
       if (gizmo) s.renderer.renderOverlay(cam, gizmoItems(s, gizmo, activePart));
+      s.renderer.present();
       // Where the gizmo's handles are on screen, for browser tests.
       const canvas = canvasRef.current;
       if (canvas) {

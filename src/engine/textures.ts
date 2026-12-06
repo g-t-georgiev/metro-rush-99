@@ -113,13 +113,21 @@ function createWindowFacade(
     ctx.fillRect(0, y, 64, 2);
   }
 
-  // 4x4 window grid per tile
+  // 4x4 window grid per tile. Alpha marks the windows whose lights come on after
+  // dark (the scene shader reads 1 - alpha): the ones lit by day fully, and about
+  // a third of the dark ones a little less.
+  const lit = rgbOf(winLit);
+  const dark = rgbOf(winDark);
   for (let row = 0; row < 4; row++) {
     for (let col = 0; col < 4; col++) {
       const h = ((row * 31 + col * 17 + seed) * 1103515245) & 255;
+      const night = ((row * 13 + col * 7 + seed * 3 + 5) * 2654435761) & 255;
       ctx.fillStyle = frame;
       ctx.fillRect(col * 16 + 2, row * 16 + 3, 12, 11);
-      ctx.fillStyle = h > 195 ? winLit : winDark;
+      ctx.clearRect(col * 16 + 3, row * 16 + 4, 10, 9);
+      if (h > 195) ctx.fillStyle = `rgba(${lit[0]}, ${lit[1]}, ${lit[2]}, 0.8)`;
+      else if (night > 175) ctx.fillStyle = `rgba(${dark[0]}, ${dark[1]}, ${dark[2]}, 0.86)`;
+      else ctx.fillStyle = winDark;
       ctx.fillRect(col * 16 + 3, row * 16 + 4, 10, 9);
     }
   }
