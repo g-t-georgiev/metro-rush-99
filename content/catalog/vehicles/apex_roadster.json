@@ -38,6 +38,7 @@
     "primary": "#1f9ef2",
     "accent": "#38bdf8"
   },
+  "audio": {"engine": "engine.sport"},
   "unlock": {
     "winsRequired": 0
   }

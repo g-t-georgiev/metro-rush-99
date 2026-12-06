@@ -4,6 +4,8 @@ import { useGameEvent, useGameHost, useGameWorld } from '../../hooks';
 import { WeatherMode } from '../../engine/particles';
 import { GRAPHICS_QUALITIES, TimeOfDay } from '../../engine/renderer';
 import { useTelemetry } from '../useTelemetry';
+import { MIXER_CHANNELS, MixerChannel } from '../../engine/audio';
+import { radioStations, RADIO_OFF, stationLabel } from '../../game/content/stations';
 
 const TIMES: TimeOfDay[] = ['morning', 'noon', 'evening', 'night'];
 const LEVELS = listLevels();
@@ -114,6 +116,8 @@ export function WorldTab() {
         </div>
       </div>
 
+      <AudioMixer />
+
       <div>
         <div className="text-xs font-semibold text-amber-400 mb-1.5">Weather &amp; Surface Grip</div>
         <div className="grid grid-cols-4 gap-1.5">
@@ -187,5 +191,58 @@ export function WorldTab() {
         </button>
       </div>
     </section>
+  );
+}
+
+const MIXER_LABELS: Record<MixerChannel, string> = {
+  master: 'Master',
+  engines: 'Engines',
+  sfx: 'Effects',
+  sirens: 'Sirens',
+  ui: 'Interface',
+  music: 'Radio',
+};
+
+/** The audio mixer (roadmap 4.5) and the radio dial; remembered between sessions. */
+function AudioMixer() {
+  const world = useGameWorld();
+  const t = useTelemetry((s) => ({
+    master: Math.round(s.volumes.master * 100),
+    engines: Math.round(s.volumes.engines * 100),
+    sfx: Math.round(s.volumes.sfx * 100),
+    sirens: Math.round(s.volumes.sirens * 100),
+    ui: Math.round(s.volumes.ui * 100),
+    music: Math.round(s.volumes.music * 100),
+    radioStation: s.radioStation,
+  }));
+  const stations = [...radioStations().map((st) => st.id), RADIO_OFF];
+  return (
+    <div className="border-t border-white/10 pt-3 space-y-2">
+      <div className="text-xs font-semibold text-amber-400">Audio Mixer</div>
+      {MIXER_CHANNELS.map((channel) => (
+        <label key={channel} className="block text-xs">
+          <div className="flex justify-between mb-0.5">
+            <span>{MIXER_LABELS[channel]}</span>
+            <span>{t[channel]}%</span>
+          </div>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            value={t[channel]}
+            onChange={(e) => world?.setVolume(channel, Number(e.target.value) / 100)}
+            className="w-full accent-amber-400"
+          />
+        </label>
+      ))}
+      <div className="text-xs font-semibold text-amber-400 pt-1" title="N cycles stations while driving">Radio</div>
+      <div className="grid grid-cols-2 gap-1.5">
+        {stations.map((id) => (
+          <button key={id} type="button" onClick={() => world?.setRadioStation(id)} className={choiceClass(t.radioStation === id)}>
+            {stationLabel(id)}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }

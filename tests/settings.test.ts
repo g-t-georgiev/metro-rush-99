@@ -31,6 +31,14 @@ function fakeTargets() {
     unlock() {
       calls.push('unlock');
     },
+    volumes: {} as Record<string, number>,
+    station: '',
+    setVolume(channel: string, v: number) {
+      this.volumes[channel] = v;
+    },
+    tuneRadio(id: string) {
+      this.station = id;
+    },
   };
   const targets = {
     renderer,

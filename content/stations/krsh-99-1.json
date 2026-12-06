@@ -1,0 +1,236 @@
+{
+  "$schema": "../schema/station.schema.json",
+  "format": "metro-rush/station",
+  "version": 1,
+  "id": "krsh-99-1",
+  "name": "KRSH",
+  "frequency": "99.1",
+  "tagline": "Night-drive synth, all night long",
+  "order": 1,
+  "bpm": 100,
+  "rootMidi": 45,
+  "scale": "minor",
+  "progression": [
+    0,
+    5,
+    2,
+    6
+  ],
+  "gain": 0.6,
+  "instruments": {
+    "kick": {
+      "source": {
+        "type": "oscillator",
+        "wave": "sine"
+      },
+      "freqHz": 52,
+      "drop": {
+        "ratio": 3.2,
+        "ms": 70
+      },
+      "envelope": {
+        "attackMs": 0,
+        "decayMs": 280,
+        "sustain": 0,
+        "releaseMs": 0
+      },
+      "gain": 0.9
+    },
+    "snare": {
+      "source": {
+        "type": "noise",
+        "color": "white"
+      },
+      "filter": {
+        "type": "bandpass",
+        "freqHz": 1800,
+        "q": 0.8
+      },
+      "envelope": {
+        "attackMs": 0,
+        "decayMs": 170,
+        "sustain": 0,
+        "releaseMs": 0
+      },
+      "gain": 0.45
+    },
+    "hat": {
+      "source": {
+        "type": "noise",
+        "color": "white"
+      },
+      "filter": {
+        "type": "highpass",
+        "freqHz": 7000,
+        "q": 0.7
+      },
+      "envelope": {
+        "attackMs": 0,
+        "decayMs": 45,
+        "sustain": 0,
+        "releaseMs": 0
+      },
+      "gain": 0.16,
+      "pan": 0.25
+    },
+    "bass": {
+      "source": {
+        "type": "oscillator",
+        "wave": "sawtooth"
+      },
+      "filter": {
+        "type": "lowpass",
+        "freqHz": 620,
+        "q": 3
+      },
+      "envelope": {
+        "attackMs": 4,
+        "decayMs": 140,
+        "sustain": 0.5,
+        "releaseMs": 60
+      },
+      "gain": 0.42
+    },
+    "pad": {
+      "source": {
+        "type": "oscillator",
+        "wave": "sawtooth"
+      },
+      "unison": {
+        "voices": 3,
+        "detuneCents": 12
+      },
+      "filter": {
+        "type": "lowpass",
+        "freqHz": 1300,
+        "q": 0.8
+      },
+      "envelope": {
+        "attackMs": 320,
+        "decayMs": 0,
+        "sustain": 1,
+        "releaseMs": 700
+      },
+      "gain": 0.16,
+      "pan": -0.15
+    },
+    "arp": {
+      "source": {
+        "type": "oscillator",
+        "wave": "square"
+      },
+      "filter": {
+        "type": "lowpass",
+        "freqHz": 2600,
+        "q": 2
+      },
+      "envelope": {
+        "attackMs": 2,
+        "decayMs": 90,
+        "sustain": 0.25,
+        "releaseMs": 80
+      },
+      "gain": 0.1,
+      "pan": 0.3
+    },
+    "lead": {
+      "source": {
+        "type": "oscillator",
+        "wave": "sawtooth"
+      },
+      "filter": {
+        "type": "lowpass",
+        "freqHz": 3000,
+        "q": 1.5
+      },
+      "envelope": {
+        "attackMs": 30,
+        "decayMs": 200,
+        "sustain": 0.7,
+        "releaseMs": 240
+      },
+      "gain": 0.12,
+      "unison": {
+        "voices": 2,
+        "detuneCents": 7
+      }
+    }
+  },
+  "tracks": [
+    {
+      "instrument": "kick",
+      "pattern": "x...x...x...x...",
+      "maxIntensity": 0.79
+    },
+    {
+      "instrument": "kick",
+      "pattern": "x...x...x...x.x.",
+      "minIntensity": 0.8
+    },
+    {
+      "instrument": "snare",
+      "pattern": "....x.......x...",
+      "minIntensity": 0.15
+    },
+    {
+      "instrument": "hat",
+      "pattern": "..x...x...x...x.",
+      "minIntensity": 0.15,
+      "maxIntensity": 0.59
+    },
+    {
+      "instrument": "hat",
+      "pattern": "xxXxxxXxxxXxxxXx",
+      "minIntensity": 0.6
+    },
+    {
+      "instrument": "bass",
+      "pattern": "x.x.x.x.x.x.x.x.",
+      "play": "note",
+      "degrees": [
+        0,
+        7
+      ]
+    },
+    {
+      "instrument": "pad",
+      "pattern": "x---------------",
+      "play": "chord",
+      "octave": 1
+    },
+    {
+      "instrument": "arp",
+      "pattern": "x.x.x.x.x.x.x.x.",
+      "play": "note",
+      "degrees": [
+        0,
+        2,
+        4,
+        7,
+        4,
+        2,
+        0,
+        2
+      ],
+      "octave": 2,
+      "minIntensity": 0.3
+    },
+    {
+      "instrument": "lead",
+      "pattern": "x-----x-x---x---x-------x---x---",
+      "play": "note",
+      "degrees": [
+        4,
+        2,
+        0,
+        2,
+        4,
+        7,
+        6,
+        4
+      ],
+      "octave": 2,
+      "minIntensity": 0.75
+    }
+  ]
+}

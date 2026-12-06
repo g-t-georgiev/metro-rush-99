@@ -1,4 +1,5 @@
 import { ECSWorld } from '@metro/shared';
+import type { MixerVolumes } from './services/SettingsService';
 import {
   ActiveComponent,
   KinematicBodyComponent,
@@ -61,6 +62,10 @@ export interface TelemetrySnapshot {
   retroMode: boolean;
   fogEnabled: boolean;
   graphicsQuality: GraphicsQuality;
+  /** Mixer volumes, 0..1 per channel. */
+  volumes: MixerVolumes;
+  /** Radio station id, or `off`. */
+  radioStation: string;
   headlightsMode: 'auto' | 'on' | 'off';
   timeOfDay: TimeOfDay;
   weather: WeatherMode;
@@ -234,6 +239,8 @@ export function buildTelemetry(src: TelemetrySources): TelemetrySnapshot {
     retroMode: settings.retroMode,
     fogEnabled: settings.fogEnabled,
     graphicsQuality: settings.graphicsQuality,
+    volumes: settings.volumes,
+    radioStation: settings.radioStation,
     headlightsMode: settings.headlightsMode,
     timeOfDay: settings.timeOfDay,
     weather: settings.weather,

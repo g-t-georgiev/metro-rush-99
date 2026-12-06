@@ -32,6 +32,7 @@ function createEmptyBuffer(): InputFrameBuffer {
       toggleWideFov: 0,
       toggleMinimap: 0,
       toggleHeadlights: 0,
+      cycleRadio: 0,
       toggleRetro: 0,
       toggleFog: 0,
       nextMission: 0,

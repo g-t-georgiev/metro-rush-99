@@ -38,6 +38,7 @@
     "primary": "#fa8014",
     "accent": "#fb923c"
   },
+  "audio": {"engine": "engine.racer"},
   "unlock": {
     "winsRequired": 3
   }

@@ -380,3 +380,18 @@ export class MissionBeaconComponent extends Component {
     this.beaconItem = beaconItem;
   }
 }
+
+/**
+ * What an AI car sounds like (presentation only: added with its render
+ * parts, so a headless sim has none). `src/game/worldSounds.ts` plays it,
+ * placed at the car, while the car is near the camera.
+ */
+export class EngineSoundComponent extends Component {
+  public static override readonly typeName = 'EngineSoundComponent';
+  constructor(
+    /** Sound id (or cue) of the engine. */
+    public readonly sound: string,
+  ) {
+    super();
+  }
+}

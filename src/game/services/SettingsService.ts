@@ -1,9 +1,23 @@
+import type { MixerChannel } from '../../engine/audio';
 import { clamp } from '../../engine/math';
 import type { WeatherMode } from '../../engine/particles';
 import type { GraphicsQuality, TimeOfDay } from '../../engine/renderer';
 import { CAMERA_MODES, CameraMode } from '../chaseCamera';
+import { DEFAULT_STATION_ID, nextStationId } from '../content/stations';
 
 export type HeadlightsMode = 'auto' | 'on' | 'off';
+
+/** Mixer volumes, 0..1 per channel. */
+export type MixerVolumes = Record<MixerChannel, number>;
+
+export const DEFAULT_VOLUMES: Readonly<MixerVolumes> = {
+  master: 1,
+  engines: 1,
+  sfx: 1,
+  sirens: 1,
+  ui: 1,
+  music: 0.6,
+};
 
 /** Player-facing world and presentation settings. Plain data, safe to snapshot. */
 export interface WorldSettings {
@@ -20,6 +34,10 @@ export interface WorldSettings {
   audioMuted: boolean;
   /** Shadows and post-processing: low is the 1999 look (blob shadows), high the full set. */
   graphicsQuality: GraphicsQuality;
+  /** The audio mixer (roadmap 4.5). */
+  volumes: MixerVolumes;
+  /** The in-car radio: a station id, or `off`. */
+  radioStation: string;
 }
 
 export const DEFAULT_SETTINGS: Readonly<WorldSettings> = {
@@ -35,6 +53,8 @@ export const DEFAULT_SETTINGS: Readonly<WorldSettings> = {
   rearViewMirror: true,
   audioMuted: false,
   graphicsQuality: 'high',
+  volumes: DEFAULT_VOLUMES,
+  radioStation: DEFAULT_STATION_ID,
 };
 
 /** Tyre grip per weather, applied to the player's car. */
@@ -67,7 +87,15 @@ export interface SettingsTargets {
   camera: { mode: CameraMode; wideFov: boolean };
   /** The render pass that draws the rear-view mirror. */
   mirror: { mirrorEnabled: boolean };
-  audio: { setMuted(muted: boolean): void; unlock(): void };
+  audio: {
+    setMuted(muted: boolean): void;
+    unlock(): void;
+    setVolume(channel: MixerChannel, volume: number): void;
+    /** A station id, or `off`. */
+    tuneRadio(stationId: string): void;
+  };
+  /** Called after a mixer volume or the radio station changes (to remember them). */
+  onAudioChanged?: (settings: Readonly<WorldSettings>) => void;
   /** Called after the render resolution scale changes (the canvas must be resized). */
   onResolutionChanged?: () => void;
 }
@@ -84,7 +112,7 @@ export class SettingsService {
     private readonly targets: SettingsTargets,
     initial: Readonly<WorldSettings> = DEFAULT_SETTINGS,
   ) {
-    this.state = { ...initial };
+    this.state = withDefaults(initial);
     this.applyAll();
   }
 
@@ -94,12 +122,12 @@ export class SettingsService {
 
   /** A copy for snapshots (session restore, saving). */
   public snapshot(): WorldSettings {
-    return { ...this.state };
+    return { ...this.state, volumes: { ...this.state.volumes } };
   }
 
   /** Replace every setting at once (e.g. after a WebGL context restore). */
   public restore(settings: Readonly<WorldSettings>): void {
-    this.state = { ...DEFAULT_SETTINGS, ...settings };
+    this.state = withDefaults(settings);
     this.applyAll();
   }
 
@@ -167,6 +195,27 @@ export class SettingsService {
     this.targets.audio.setMuted(this.state.audioMuted);
   }
 
+  public setVolume(channel: MixerChannel, volume: number): void {
+    if (!Number.isFinite(volume)) return;
+    this.state.volumes = { ...this.state.volumes, [channel]: clamp(volume, 0, 1) };
+    this.targets.audio.setVolume(channel, this.state.volumes[channel]);
+    this.targets.onAudioChanged?.(this.state);
+  }
+
+  /** Tunes the radio to a station id, or `off`. */
+  public setRadioStation(stationId: string): void {
+    // A click or key press is a user gesture: the browser lets the audio context start now.
+    this.targets.audio.unlock();
+    this.state.radioStation = stationId;
+    this.targets.audio.tuneRadio(stationId);
+    this.targets.onAudioChanged?.(this.state);
+  }
+
+  /** The next station on the dial (then off, then the first again). */
+  public cycleRadio(): void {
+    this.setRadioStation(nextStationId(this.state.radioStation));
+  }
+
   private applyAll(): void {
     const { targets, state } = this;
     targets.vehicle.weatherGripMultiplier = WEATHER_GRIP[state.weather];
@@ -176,6 +225,8 @@ export class SettingsService {
     targets.camera.wideFov = state.wideFov;
     targets.mirror.mirrorEnabled = state.rearViewMirror;
     targets.audio.setMuted(state.audioMuted);
+    for (const channel of Object.keys(state.volumes) as MixerChannel[]) targets.audio.setVolume(channel, state.volumes[channel]);
+    targets.audio.tuneRadio(state.radioStation);
     targets.renderer.setGraphicsQuality(state.graphicsQuality);
     this.applyLighting();
     this.applyRetro();
@@ -197,4 +248,13 @@ export class SettingsService {
     this.targets.renderer.retroResolutionScale = scale;
     this.targets.onResolutionChanged?.();
   }
+}
+
+/** Fills anything a saved or older snapshot lacks (new settings, new mixer channels). */
+function withDefaults(settings: Readonly<Partial<WorldSettings>>): WorldSettings {
+  return {
+    ...DEFAULT_SETTINGS,
+    ...settings,
+    volumes: { ...DEFAULT_VOLUMES, ...settings.volumes },
+  };
 }

@@ -174,6 +174,19 @@ export const SoundBus = {
 export type SoundBus = ValueOf<typeof SoundBus>;
 export const SOUND_BUSES = valuesOf(SoundBus);
 
+/** Musical scales a radio station can be in, as semitones above the root. */
+export const MUSIC_SCALES = {
+  major: [0, 2, 4, 5, 7, 9, 11],
+  minor: [0, 2, 3, 5, 7, 8, 10],
+  dorian: [0, 2, 3, 5, 7, 9, 10],
+  mixolydian: [0, 2, 4, 5, 7, 9, 10],
+  phrygian: [0, 1, 3, 5, 7, 8, 10],
+  'pentatonic-minor': [0, 3, 5, 7, 10],
+  'pentatonic-major': [0, 2, 4, 7, 9],
+} as const satisfies Record<string, readonly number[]>;
+export type MusicScale = keyof typeof MUSIC_SCALES;
+export const MUSIC_SCALE_NAMES = Object.keys(MUSIC_SCALES) as MusicScale[];
+
 /** The `format` tag every content file starts with; it selects the schema. */
 export const ContentFormat = {
   Vehicle: 'metro-rush/vehicle',
@@ -182,6 +195,7 @@ export const ContentFormat = {
   Level: 'metro-rush/level',
   Theme: 'metro-rush/theme',
   Sound: 'metro-rush/sound',
+  Station: 'metro-rush/station',
 } as const;
 export type ContentFormat = ValueOf<typeof ContentFormat>;
 export const CONTENT_FORMATS = valuesOf(ContentFormat);

@@ -44,6 +44,8 @@ export interface VehicleArchetypeSpec {
   primaryColor: [number, number, number];
   accentColor: string;
   policeImmune?: boolean;
+  /** Sound id (or cue) of its engine: the vehicle file's `audio.engine`, else the theme's car or heavy engine. */
+  engineSound: string;
 }
 
 /** `#rrggbb` to linear-ish 0..1 RGB, as the mesh builders take it. */
@@ -70,6 +72,7 @@ export function vehicleSpecFromPrefab(prefab: VehiclePrefab): VehicleArchetypeSp
     damperStiffness: suspension.damperStiffness,
     primaryColor: hexToRgb(visual.primary),
     accentColor: visual.accent,
+    engineSound: prefab.audio?.engine ?? (visual.bodyStyle === 'bus' || visual.bodyStyle === 'semi' ? 'engine-heavy' : 'engine'),
   };
 }
 

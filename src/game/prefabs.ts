@@ -1,6 +1,7 @@
 import { ECSWorld, EntityId } from '@metro/shared';
 import {
   ActiveComponent,
+  EngineSoundComponent,
   KinematicBodyComponent,
   PedestrianBrainComponent,
   PoliceBrainComponent,
@@ -267,7 +268,8 @@ export class EntityFactory {
     };
     this.ecs
       .addComponent(eid, RenderableComponent, new RenderableComponent([item]))
-      .addComponent(eid, ShadowCasterComponent, new ShadowCasterComponent(shadowItem, parts.shadow.width, parts.shadow.length));
+      .addComponent(eid, ShadowCasterComponent, new ShadowCasterComponent(shadowItem, parts.shadow.width, parts.shadow.length))
+      .addComponent(eid, EngineSoundComponent, new EngineSoundComponent(parts.spec.engineSound));
   }
 }
 

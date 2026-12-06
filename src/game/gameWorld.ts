@@ -16,7 +16,7 @@ import {
   TransformComponent,
 } from '../ecs/components';
 import { GhostPlaybackSystem, InputSystem, NetworkSyncSystem, WebGLRenderSystem } from '../ecs/systems';
-import { AudioEngine } from '../engine/audio';
+import { AudioEngine, idleDrive, MixerChannel } from '../engine/audio';
 import { GameInputController } from '../engine/input';
 import { mat4, quat, vec3 } from '../engine/math';
 import {
@@ -42,7 +42,7 @@ import { GhostChoice, TimeTrialSession } from './timeTrial';
 import { PredictedCar } from '../sim/predictedCar';
 import { Simulation } from '../sim/Simulation';
 import { ProgressionService } from './services/ProgressionService';
-import { SettingsService, WorldSettings } from './services/SettingsService';
+import { DEFAULT_SETTINGS, SettingsService, WorldSettings } from './services/SettingsService';
 import { buildTelemetry, computeGearAndRpm, GearReadout } from './telemetry';
 import { createAgentVehicleMesh, wheelLayoutOf } from './prefabs';
 import { GAME_CONTENT } from './content/catalog';
@@ -55,7 +55,10 @@ import { themeAtmosphere, themeGrade, themeMapColors, themeTextureLooks, getThem
 import { themeSoundResolver } from './content/sounds';
 import { CitySelection, defaultCity } from './services/CityPreference';
 import { HonkEvent } from '../ecs/events';
-import { honkPan, honkVolume } from './honkRules';
+import { honkVolume } from './honkRules';
+import { collectWorldSounds, musicIntensity } from './worldSounds';
+import { findStation } from './content/stations';
+import { AudioPreference } from './services/AudioPreference';
 import { DifficultyTier, MissionManager, MissionProgressSnapshot } from './missions';
 import {
   getVehicleArchetype,
@@ -366,12 +369,13 @@ export class GameWorld {
           onToggleFog: () => this.toggleFog(),
           onNextMission: () => this.cycleMission(),
           onShiftUp: () => this.shiftUp(),
-          onHorn: () => this.audio.playHorn(0.9, 1.12, 0),
+          onHorn: () => this.audio.playHorn(0.9, 1.12),
           onShiftDown: () => this.shiftDown(),
           onToggleTransmission: () => this.toggleTransmission(),
           onToggleWideFov: () => this.toggleWideFov(),
           onToggleMinimap: () => this.events.emit('MINIMAP_TOGGLE_REQUESTED'),
           onToggleHeadlights: () => this.cycleHeadlights(),
+          onCycleRadio: () => this.cycleRadio(),
         }),
       )
       .addFixedSystem(
@@ -389,9 +393,15 @@ export class GameWorld {
       police: this.sim.police,
       camera: this.chaseCam,
       mirror: this.renderSystem,
-      audio: this.audio,
+      audio: {
+        setMuted: (muted) => this.audio.setMuted(muted),
+        unlock: () => this.audio.unlock(),
+        setVolume: (channel, volume) => this.audio.setVolume(channel, volume),
+        tuneRadio: (id) => this.audio.setStation(findStation(id)),
+      },
+      onAudioChanged: (s) => this.audioPreference.save(s),
       onResolutionChanged: () => this.handleResize(),
-    });
+    }, { ...DEFAULT_SETTINGS, ...this.audioPreference.load() });
 
     this.onlineRace = new OnlineRaceSync({
       levelId: city.levelId,
@@ -532,6 +542,21 @@ export class GameWorld {
     this.settings.toggleMute();
   }
 
+  public setVolume(channel: MixerChannel, volume: number): void {
+    this.settings.setVolume(channel, volume);
+  }
+
+  public setRadioStation(stationId: string): void {
+    this.settings.setRadioStation(stationId);
+  }
+
+  public cycleRadio(): void {
+    this.settings.cycleRadio();
+  }
+
+  private readonly audioPreference = new AudioPreference();
+  private lastPropsSmashed = 0;
+
   public getMapLayout(): CityMapLayout {
     return this.city.mapLayout;
   }
@@ -642,7 +667,10 @@ export class GameWorld {
 
   public setPaused(paused: boolean): void {
     this.loop.setPaused(paused);
-    if (paused) this.audio.update(0.14, 0, false, false, false, this.elapsedTime);
+    if (paused) {
+      this.audio.update(idleDrive(getVehicleArchetype(this.activeVehicleId).engineSound));
+      this.audio.updateEmitters([]);
+    }
   }
 
   public isPaused(): boolean {
@@ -676,14 +704,11 @@ export class GameWorld {
   private playHorns(): void {
     const honks = this.ecs.events.read(HonkEvent);
     if (honks.length === 0) return;
-    const v = this.vehicle;
-    quat.getForward(this.hornForward, v.rotation);
     let played = 0;
     for (const h of [...honks].sort((a, b) => this.distanceTo(a) - this.distanceTo(b))) {
       const volume = honkVolume(this.distanceTo(h));
       if (volume <= 0 || played === 2) break;
-      const pan = honkPan(v.position.x, v.position.z, this.hornForward.x, this.hornForward.z, h.x, h.z);
-      this.audio.playHorn(volume, h.pitch, pan);
+      this.audio.playHorn(volume, h.pitch, { x: h.x, y: 1.2, z: h.z });
       played++;
     }
   }
@@ -692,7 +717,6 @@ export class GameWorld {
     return Math.hypot(h.x - this.vehicle.position.x, h.z - this.vehicle.position.z);
   }
 
-  private readonly hornForward = vec3.create();
 
   private splash(): void {
     const { x, z } = this.vehicle.position;
@@ -700,7 +724,7 @@ export class GameWorld {
       const a = (i / 24) * Math.PI * 2;
       this.particles.spawn(x, 0.3, z, Math.cos(a) * 4, 6 + (i % 4), Math.sin(a) * 4, 0.5, 0.5, 0.5, SPLASH_TINT, 0.9, -14);
     }
-    this.audio.playImpact(0.6);
+    this.audio.playSplash({ x, y: 0.3, z });
   }
 
   private snapCamera(): void {
@@ -852,7 +876,8 @@ export class GameWorld {
         Math.min(12, Math.round(this.vehicle.lastImpactDeltaV * 0.8)),
       );
       if (this.impactSoundCooldown <= 0) {
-        this.audio.playImpact(this.vehicle.lastImpactDeltaV / 22);
+        const at = this.vehicle.lastImpactPoint;
+        this.audio.playImpact(this.vehicle.lastImpactDeltaV / 22, at.x || at.y || at.z ? { x: at.x, y: at.y, z: at.z } : undefined);
         this.impactSoundCooldown = 0.14;
       }
     }
@@ -866,18 +891,27 @@ export class GameWorld {
     this.particles.update(dt);
     this.particles.upload(this.renderer);
 
-    // 2. Update Web Audio Engine, Screech & Police Siren
+    // 2. Audio: the player's car, props knocked over, the world around the camera, the radio.
     const drive = this.input.getDriveInputs();
-    const isHeavy =
-      this.activeVehicleId === 'metro_bus' || this.activeVehicleId === 'hauler_c120';
-    this.audio.update(
-      rpmNorm,
-      drive.throttle,
-      this.vehicle.isDrifting,
-      isHeavy,
-      this.sim.anyPoliceChasing,
-      this.elapsedTime,
+    const v = this.vehicle;
+    if (v.propsSmashed > this.lastPropsSmashed) this.audio.playSmash({ x: v.position.x, y: v.position.y, z: v.position.z });
+    this.lastPropsSmashed = v.propsSmashed;
+    this.audio.update({
+      engine: getVehicleArchetype(this.activeVehicleId).engineSound,
+      rpm: rpmNorm,
+      throttle: drive.throttle,
+      speedMs,
+      skidding: v.isDrifting,
+      surface: v.currentSurface,
+      grounded: v.groundedCount > 0,
+    });
+    const cam = this.camera;
+    this.audio.setListener(
+      cam.position.x, cam.position.y, cam.position.z,
+      cam.target.x - cam.position.x, cam.target.y - cam.position.y, cam.target.z - cam.position.z,
     );
+    this.audio.updateEmitters(collectWorldSounds(this.ecs, cam.position.x, cam.position.y, cam.position.z, this.elapsedTime));
+    this.audio.setMusicIntensity(musicIntensity(this.sim.anyPoliceChasing, speedMs));
   };
 
   private readonly render = (alpha: number, fps: number, frameDt: number): void => {

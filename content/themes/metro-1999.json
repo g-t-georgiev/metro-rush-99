@@ -29,6 +29,13 @@
     "screech": "tyre.screech",
     "siren": "siren.police",
     "impact": "impact.thud",
+    "impact-heavy": "impact.crunch",
+    "smash": "impact.prop",
+    "splash": "water.splash",
+    "tyre-roll": "tyre.roll",
+    "tyre-dirt": "tyre.dirt",
+    "tyre-wade": "tyre.wade",
+    "radio-tune": "radio.tune",
     "horn": "horn.car",
     "checkpoint": "ui.checkpoint",
     "finish": "ui.finish"

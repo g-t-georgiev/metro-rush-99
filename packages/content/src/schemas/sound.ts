@@ -17,7 +17,7 @@ const SoundSource = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('sample'), url: z.string().min(1), playbackRate: Positive.optional() }),
 ]);
 
-const SoundFilter = z.strictObject({
+export const SoundFilter = z.strictObject({
   type: z.enum(['lowpass', 'highpass', 'bandpass', 'notch', 'peaking']),
   freqHz: Positive,
   q: Positive.optional(),
@@ -29,7 +29,7 @@ const SoundFilter = z.strictObject({
  * `decayMs`, then fades out over `releaseMs`; a held sustain of 1 with a long
  * decay is a hold. Ramps are exponential, as the ear hears them.
  */
-const Envelope = z.strictObject({
+export const Envelope = z.strictObject({
   attackMs: NonNegative,
   decayMs: NonNegative.optional(),
   sustain: Unit.optional(),

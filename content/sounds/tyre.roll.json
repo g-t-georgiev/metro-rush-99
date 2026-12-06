@@ -1,0 +1,57 @@
+{
+  "$schema": "../schema/sound.schema.json",
+  "format": "metro-rush/sound",
+  "version": 1,
+  "id": "tyre.roll",
+  "bus": "sfx",
+  "loop": true,
+  "gain": 0,
+  "voices": [
+    {
+      "source": {
+        "type": "noise",
+        "color": "brown"
+      },
+      "filter": {
+        "type": "lowpass",
+        "freqHz": 200,
+        "q": 0.8
+      }
+    }
+  ],
+  "params": {
+    "speed": {
+      "range": [
+        0,
+        45
+      ],
+      "smoothMs": 120,
+      "drives": [
+        {
+          "target": "voices[0].filter.freqHz",
+          "map": [
+            160,
+            900
+          ],
+          "curve": "exp"
+        }
+      ]
+    },
+    "level": {
+      "range": [
+        0,
+        1
+      ],
+      "smoothMs": 120,
+      "drives": [
+        {
+          "target": "master.gain",
+          "map": [
+            0,
+            0.16
+          ]
+        }
+      ]
+    }
+  }
+}
