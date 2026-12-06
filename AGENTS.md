@@ -218,6 +218,18 @@ skill:
   SQLite REST API, serving Vite middleware in dev and `dist/` in production.
   `linkConditioner.ts` can add latency, jitter and loss to every hub link
   (`RealtimeHubOptions.netConditions`); off unless `dev:mp` asks for it.
+  Rooms play one level: the first player whose `room:join` names a
+  `levelId` sets it (`getRoomSummaries` and `/api/rooms` show it), a join
+  from another level gets `room:refused` with `reason: 'other_level'` and
+  the room's `levelId`, and race picks and `input:frames` for other levels
+  are dropped (a player alone in a room may take it to another level). The
+  client follows: `RealtimeClient.onRoomOnOtherLevel` makes `GameHost`
+  load that level in its own theme and join the room from it. Each city
+  has an open room, `openRoomId(levelId)` (`midtown-open`,
+  `chicago-open`), joined when the URL names no `room`; picking another
+  city moves the player to its open room, and a rebuild on the same level
+  (theme, editor reload, lost context) stays in the room
+  (`GameWorld.roomOnStart`).
   Online races are server-owned (`apps/server/src/race/`): `RaceRoom` is the
   pure state machine per room (lobby → countdown → racing → results → lobby)
   that judges checkpoints from the car states the hub relays, refuses

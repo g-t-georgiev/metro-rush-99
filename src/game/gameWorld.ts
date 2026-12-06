@@ -30,7 +30,7 @@ import { createProceduralTextures, ProceduralTextureSet } from '../engine/textur
 import { FixedTimestepLoop } from '../engine/time';
 import type { GameEvents } from './events/gameEvents';
 import { RealtimeClient } from '../network/RealtimeClient';
-import { DEFAULT_ROOM_ID, NetSessionParams, readNetSessionParams } from '../network/sessionParams';
+import { NetSessionParams, openRoomId, readNetSessionParams } from '../network/sessionParams';
 import { OnlineRaceSync } from './onlineRace';
 import { GhostChoice, TimeTrialSession } from './timeTrial';
 import { PredictedCar } from '@metro/sim/sim/predictedCar';
@@ -215,7 +215,7 @@ export class GameWorld {
     this.city = createCityWorld(this.renderer, this.textures, this.sim.city, themeMapColors(theme));
 
     this.netParams = readNetSessionParams(window.location.search);
-    this.realtime = new RealtimeClient({ enabled: BACKEND_ENABLED, rtc: this.netParams.rtc });
+    this.realtime = new RealtimeClient({ enabled: BACKEND_ENABLED, rtc: this.netParams.rtc, levelId: city.levelId });
     this.realtime.onAuthorityChanged = (authority) => this.setServerAuthority(authority === 'server');
     this.realtime.onOwnCarState = (car) => this.prediction?.onServerState(car);
     this.storage = new StorageController().registerAdapter(new IndexedDBAdapter('metro_rush_99_db', 3));
@@ -595,6 +595,12 @@ export class GameWorld {
   };
 
   private stopped = false;
+  /**
+   * The room to join once started, set by `GameHost` before `start()`: the
+   * room a rebuilt world was in, or the one a city change leads to. Null uses
+   * the URL's `room`, else this city's open room.
+   */
+  public roomOnStart: string | null = null;
 
   public start(): void {
     this.stopped = false;
@@ -620,7 +626,8 @@ export class GameWorld {
       // The world may have been torn down while storage was connecting.
       if (this.stopped) return;
       const { roomId, callsign: urlCallsign, color } = this.netParams;
-      this.realtime.connect(roomId ?? DEFAULT_ROOM_ID, urlCallsign ?? callsign, color ?? [0.92, 0.22, 0.14]);
+      const room = this.roomOnStart ?? roomId ?? openRoomId(this.citySelection.levelId);
+      this.realtime.connect(room, urlCallsign ?? callsign, color ?? [0.92, 0.22, 0.14]);
     });
   }
 

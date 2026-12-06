@@ -12,7 +12,10 @@ export interface NetSessionParams {
   rtc: boolean;
 }
 
-export const DEFAULT_ROOM_ID = 'midtown-open';
+/** Each city has one open room everyone on it joins by default, e.g. `chicago-open`. */
+export function openRoomId(levelId: string): string {
+  return `${levelId}-open`;
+}
 
 export function readNetSessionParams(search: string): NetSessionParams {
   const q = new URLSearchParams(search);
