@@ -5,6 +5,7 @@ import {
   KinematicBodyComponent,
   PoliceBrainComponent,
   RivalBrainComponent,
+  TailTargetComponent,
   TrafficBrainComponent,
   TransformComponent,
 } from '@metro/sim/ecs/components';
@@ -35,7 +36,7 @@ export interface MinimapPeerPose {
 export interface MinimapAgentMarker {
   x: number;
   z: number;
-  kind: 'traffic' | 'police' | 'rival' | 'train';
+  kind: 'traffic' | 'police' | 'rival' | 'train' | 'tail';
   chasing?: boolean;
 }
 
@@ -177,6 +178,8 @@ export function collectMinimapMarkers(
       aiMarkers.push({ x: position.x, z: position.z, kind: 'police', chasing: cop.chasing });
     } else if (ecs.hasComponent(id, RivalBrainComponent)) {
       aiMarkers.push({ x: position.x, z: position.z, kind: 'rival' });
+    } else if (ecs.hasComponent(id, TailTargetComponent)) {
+      aiMarkers.push({ x: position.x, z: position.z, kind: 'tail' });
     } else if (ecs.hasComponent(id, TrafficBrainComponent)) {
       aiMarkers.push({ x: position.x, z: position.z, kind: 'traffic' });
     }

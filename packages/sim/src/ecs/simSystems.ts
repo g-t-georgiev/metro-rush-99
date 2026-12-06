@@ -1,8 +1,18 @@
 import { ECSWorld, System, SystemContext } from '@metro/shared';
 import { quat, vec3 } from '../engine/math';
 import { stepDynamicProps } from '../engine/physics';
-import { PlayerVehicleComponent, TransformComponent, VehicleInputComponent } from './components';
-import { playerStartedDriving } from '../game/missions';
+import {
+  ActiveComponent,
+  KinematicBodyComponent,
+  PlayerVehicleComponent,
+  PoliceBrainComponent,
+  TailTargetComponent,
+  TransformComponent,
+  VehicleInputComponent,
+} from './components';
+import { emptyWorldState, MissionWorldState, playerStartedDriving } from '../game/missions';
+import { StuntMeter } from '../game/stuntScore';
+import { PURSUIT_BUST_RANGE_M, PURSUIT_BUST_SPEED_MS } from '@metro/shared';
 import { CityResource, MissionResource } from './resources';
 
 /*
@@ -82,6 +92,11 @@ export class MissionSystem extends System {
   public readonly name = 'MissionSystem';
   public override readonly phase = 'gameplay' as const;
   private readonly forwardTmp = vec3.create();
+  private readonly worldState: MissionWorldState = emptyWorldState();
+  private readonly tailTmp = { x: 0, z: 0, stopIndex: 0, arrived: false };
+  private readonly stunts = new StuntMeter();
+  private lastHealth = 100;
+  private lastMissionKey = '';
 
   public update(world: ECSWorld, ctx: SystemContext): void {
     const players = world.query(PlayerVehicleComponent);
@@ -92,13 +107,67 @@ export class MissionSystem extends System {
     quat.getForward(this.forwardTmp, vehicle.rotation);
     const input = world.getComponent(players[0], VehicleInputComponent);
     const playerStarted = playerStartedDriving(input?.inputs.throttle ?? 0, vehicle.forwardSpeedMs);
-    missions.manager.step(
-      vehicle.position,
-      this.forwardTmp,
-      vehicle.propsSmashed,
-      ctx.dt,
-      playerStarted,
-      vehicle.disabledTimer > 0,
-    );
+    const { manager } = missions;
+    const mission = manager.getCurrentMission();
+
+    // A new or restarted mission starts its stunt chain and damage count afresh.
+    const key = `${mission.id}:${manager.state === 'idle' ? 'idle' : 'run'}`;
+    if (key !== this.lastMissionKey) {
+      this.lastMissionKey = key;
+      this.stunts.reset();
+      this.lastHealth = vehicle.health;
+    }
+
+    const w = this.worldState;
+    w.damageTaken = Math.max(0, this.lastHealth - vehicle.health);
+    this.lastHealth = vehicle.health;
+    const speedMs = Math.hypot(vehicle.velocity.x, vehicle.velocity.z);
+    w.stuntPoints =
+      mission.kind === 'stunt'
+        ? this.stunts.step(
+            { airborne: vehicle.groundedCount === 0, drifting: vehicle.isDrifting, speedMs, impactDeltaV: vehicle.lastImpactDeltaV },
+            ctx.dt,
+          )
+        : 0;
+    this.countCops(world, vehicle.position, speedMs);
+    w.tailTarget = mission.kind === 'tail' ? this.tailTarget(world, mission.id) : null;
+
+    manager.step(vehicle.position, this.forwardTmp, vehicle.propsSmashed, ctx.dt, playerStarted, vehicle.disabledTimer > 0, w);
+  }
+
+  /** The stunt chain multiplier now, for the HUD. */
+  public get stuntMultiplier(): number {
+    return this.stunts.multiplier;
+  }
+
+  private countCops(world: ECSWorld, pos: { x: number; z: number }, speedMs: number): void {
+    const w = this.worldState;
+    w.copsChasing = 0;
+    w.copClose = false;
+    const cops = world.query(PoliceBrainComponent, KinematicBodyComponent);
+    for (let i = 0; i < cops.length; i++) {
+      if (!world.requireComponent(cops[i], PoliceBrainComponent).chasing) continue;
+      w.copsChasing++;
+      const { body } = world.requireComponent(cops[i], KinematicBodyComponent);
+      if (speedMs < PURSUIT_BUST_SPEED_MS && Math.hypot(body.position.x - pos.x, body.position.z - pos.z) < PURSUIT_BUST_RANGE_M) {
+        w.copClose = true;
+      }
+    }
+  }
+
+  private tailTarget(world: ECSWorld, missionId: string): MissionWorldState['tailTarget'] {
+    const targets = world.query(TailTargetComponent, KinematicBodyComponent, ActiveComponent);
+    for (let i = 0; i < targets.length; i++) {
+      const t = world.requireComponent(targets[i], TailTargetComponent);
+      if (t.missionId !== missionId) continue;
+      const { body } = world.requireComponent(targets[i], KinematicBodyComponent);
+      const out = this.tailTmp;
+      out.x = body.position.x;
+      out.z = body.position.z;
+      out.stopIndex = t.stopIndex;
+      out.arrived = t.arrived;
+      return out;
+    }
+    return null;
   }
 }

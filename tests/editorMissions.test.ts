@@ -113,7 +113,7 @@ describe('warnings', () => {
 
 describe('schema forms', () => {
   test('missions, population and level fields come from the schema', () => {
-    expect(missionFields().map((f) => f.key)).toEqual(['id', 'title', 'subtitle', 'kind', 'start', 'checkpoints', 'timeLimitSec', 'laps', 'rivals', 'carClass', 'targetSmashCount']);
+    expect(missionFields().map((f) => f.key)).toEqual(['id', 'title', 'subtitle', 'kind', 'start', 'checkpoints', 'timeLimitSec', 'laps', 'rivals', 'carClass', 'targetSmashCount', 'fragility', 'copCount', 'escapeSec', 'targetScore', 'tail']);
     expect(missionFields().find((f) => f.key === 'timeLimitSec')).toMatchObject({ type: 'union', variants: ['number', 'record'] });
     const pop = populationFields();
     expect(pop.map((f) => f.key)).toEqual(['traffic', 'police', 'rivals', 'pedestrians']);

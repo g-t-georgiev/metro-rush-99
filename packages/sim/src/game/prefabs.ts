@@ -7,6 +7,7 @@ import {
   RivalBrainComponent,
   RouteFollowerComponent,
   SteeringComponent,
+  TailTargetComponent,
   TrafficBrainComponent,
 } from '../ecs/components';
 import { vec3 } from '../engine/math';
@@ -85,6 +86,7 @@ export class EntityFactory {
     this.spawnTraffic(roadGraph);
     this.spawnPolice(roadGraph);
     this.spawnRivals();
+    this.spawnTailTargets();
     this.spawnPedestrians();
     this.spawnCrowds();
     this.spawnCrosswalkPedestrians(roadGraph);
@@ -158,6 +160,24 @@ export class EntityFactory {
         active: false,
       });
       this.ecs.addComponent(eid, RivalBrainComponent, new RivalBrainComponent(name, speedMs, carClass));
+      return eid;
+    });
+  }
+
+  /** Tail targets wait out of sight and inactive; their tail mission puts them on its start. */
+  public spawnTailTargets(): EntityId[] {
+    return this.population.tailTargets.map(({ missionId, spec }) => {
+      const eid = this.ecs.createEntity();
+      this.addVehicleParts(eid, {
+        body: makeBody(-30, restRideHeight(spec), 60, spec.mass, RIVAL_RADIUS),
+        spec,
+        tint: [1, 1, 1, 1],
+        reflectStrength: 0.3,
+        shadowAlpha: 0.55,
+        shadow: vehicleShadow(spec),
+        active: false,
+      });
+      this.ecs.addComponent(eid, TailTargetComponent, new TailTargetComponent(missionId));
       return eid;
     });
   }

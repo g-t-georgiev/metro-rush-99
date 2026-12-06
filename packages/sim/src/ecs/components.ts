@@ -197,6 +197,39 @@ export class PoliceBrainComponent extends Component {
   public playerInSight = true;
 }
 
+/**
+ * The car the player tails in a `tail` mission: parked at the mission's start
+ * until it runs, then driving its stops in order (TailTargetSystem).
+ */
+export class TailTargetComponent extends Component {
+  public static override readonly typeName = 'TailTargetComponent';
+  /** The stop it drives to next; equal to the stop count once it has arrived. */
+  public stopIndex = 0;
+  public arrived = false;
+  /** Seconds left waiting at the stop it just reached. */
+  public waitSec = 0;
+  /** Road waypoints toward the next stop (see planRoadRoute). */
+  public route: Array<{ x: number; z: number }> = [];
+  public routeIndex = 0;
+  /** Which stop `route` was planned for; -1 forces a replan. */
+  public routeKey = -1;
+  constructor(
+    /** The tail mission this car belongs to. */
+    public readonly missionId: string,
+  ) {
+    super();
+  }
+
+  public reset(): void {
+    this.stopIndex = 0;
+    this.arrived = false;
+    this.waitSec = 0;
+    this.route = [];
+    this.routeIndex = 0;
+    this.routeKey = -1;
+  }
+}
+
 /** Rival racer progress through the current mission. */
 export class RivalBrainComponent extends Component {
   public static override readonly typeName = 'RivalBrainComponent';

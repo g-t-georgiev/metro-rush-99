@@ -36,6 +36,7 @@ import {
   RivalBrainComponent,
   RouteFollowerComponent,
   SteeringComponent,
+  TailTargetComponent,
   TrafficBrainComponent,
 } from './components';
 import { AgentImpactEvent, HonkEvent } from './events';
@@ -78,6 +79,15 @@ const RIVAL_CORNER_ACCEL = 9;
 const RIVAL_WAYPOINT_RADIUS = 9;
 /** Pushed this far from its next waypoint, a rival plans a new route. */
 const RIVAL_REPLAN_DISTANCE = 70;
+/** Escape missions: seconds of heat a cop keeps after losing sight of the player. */
+export const ESCAPE_HEAT_SEC = 8;
+/** Escape missions: a chasing cop this close keeps its heat topped up. */
+export const ESCAPE_SIGHT_M = 60;
+/** Tail missions: seconds the target waits at each stop on its way. */
+export const TAIL_STOP_WAIT_SEC = 2.5;
+/** Tail missions: the target eases to this share of its speed while the player trails far behind. */
+const TAIL_WAIT_FOR_PLAYER = 0.7;
+const TAIL_CORNER_ACCEL = 6.5;
 /** Traffic drives out of town only where the player is at least this far away... */
 const LEAVE_UNSEEN_M = 90;
 /** ...and comes back in where the player is at least this far away. */
@@ -333,6 +343,11 @@ export class PolicePursuitSystem extends System {
   public anyChasing = false;
   /** The roadblock currently set up ahead of the player, if any. */
   public roadblock: ActiveRoadblock | null = null;
+  /**
+   * Set while an escape mission is current: this many cops hunt the player
+   * from the moment the mission starts, interceptor or not.
+   */
+  public escape: { copCount: number; started: boolean } | null = null;
   /** Seconds until the next roadblock may be set up. */
   private roadblockCooldown = 4;
   private readonly nearby: StaticCollider[] = [];
@@ -350,7 +365,9 @@ export class PolicePursuitSystem extends System {
 
     const { city } = cityRes;
     const { vehicle: player } = world.requireComponent(players[0], PlayerVehicleComponent);
-    const policeImmune = player.config.archetypeId === 'interceptor_gt';
+    const escape = this.escape;
+    const missionState = world.getResource(MissionResource)?.manager.state ?? 'active';
+    const policeImmune = player.config.archetypeId === 'interceptor_gt' && !escape;
     const playerSpeed = Math.hypot(player.velocity.x, player.velocity.z);
     const pro = this.difficulty === 'professional';
 
@@ -363,7 +380,19 @@ export class PolicePursuitSystem extends System {
     );
     // Being rammed (last step) puts a cop on the player's tail.
     const impacts = world.events.read(AgentImpactEvent);
-    const activeQuota = Math.round(cops.length * clamp(this.density, 0, 1));
+    const escapeCops = escape ? Math.min(cops.length, escape.copCount) : 0;
+    const activeQuota = Math.max(escapeCops, Math.round(cops.length * clamp(this.density, 0, 1)));
+    // The escape's cops wait behind the start line, then all set off at once.
+    const escapeWaiting = escape !== null && missionState === 'idle';
+    if (escape && !escape.started && missionState === 'active') {
+      escape.started = true;
+      for (let i = 0; i < escapeCops; i++) {
+        const p = world.requireComponent(cops[i], PoliceBrainComponent);
+        p.chasing = true;
+        p.roadblock = false;
+        p.heatTimer = ESCAPE_HEAT_SEC;
+      }
+    }
     let chasingNow = false;
 
     this.updateRoadblock(world, cops, player, ctx.dt);
@@ -386,6 +415,15 @@ export class PolicePursuitSystem extends System {
       const hitPlayer = hasImpact(impacts, id);
       const wasChasing = p.chasing;
       p.ramCooldown = Math.max(0, p.ramCooldown - ctx.dt);
+
+      if (escapeWaiting && i < escapeCops) {
+        steer.stop();
+        continue;
+      }
+      // In an escape, a cop close on the player's tail does not cool off.
+      if (escape && p.chasing && distToPlayer < ESCAPE_SIGHT_M && p.playerInSight) {
+        p.heatTimer = Math.max(p.heatTimer, ESCAPE_HEAT_SEC);
+      }
 
       if (policeImmune) {
         p.chasing = false;
@@ -879,6 +917,80 @@ export class RivalRaceSystem extends System {
     // Advance past reached corners; the last point is the checkpoint itself.
     while (r.routeIndex < r.route.length - 1 && Math.hypot(wp.x - x, wp.z - z) < waypointRadius(RIVAL_WAYPOINT_RADIUS, speed)) {
       wp = r.route[++r.routeIndex];
+    }
+    return wp ?? target;
+  }
+}
+
+/**
+ * Drives the car of the current `tail` mission: still on its start until the
+ * mission runs, then along the roads to each stop in turn, waiting a moment
+ * at each, and easing off while the player trails far behind.
+ */
+export class TailTargetSystem extends System {
+  public readonly name = 'TailTargetSystem';
+
+  public update(world: ECSWorld, ctx: SystemContext): void {
+    const missionRes = world.getResource(MissionResource);
+    const graph = world.getResource(CityResource)?.city.roadGraph;
+    const players = world.query(PlayerVehicleComponent);
+    if (!missionRes || players.length === 0) return;
+    const { manager } = missionRes;
+    const mission = manager.getCurrentMission();
+    const { vehicle: player } = world.requireComponent(players[0], PlayerVehicleComponent);
+    const targets = world.query(TailTargetComponent, KinematicBodyComponent, SteeringComponent, ActiveComponent);
+
+    for (let i = 0; i < targets.length; i++) {
+      const id = targets[i];
+      const t = world.requireComponent(id, TailTargetComponent);
+      const steer = world.requireComponent(id, SteeringComponent);
+      const mine = t.missionId === mission.id && mission.tail !== undefined;
+      world.requireComponent(id, ActiveComponent).active = mine;
+      steer.stop();
+      if (!mine || !mission.tail || manager.state !== 'active' || t.arrived) continue;
+
+      const { body } = world.requireComponent(id, KinematicBodyComponent);
+      if (t.waitSec > 0) {
+        t.waitSec = Math.max(0, t.waitSec - ctx.dt);
+        continue;
+      }
+      const stop = mission.checkpoints[t.stopIndex];
+      if (!stop) {
+        t.arrived = true;
+        continue;
+      }
+      if (Math.hypot(stop.x - body.position.x, stop.z - body.position.z) <= stop.radius) {
+        t.stopIndex++;
+        if (t.stopIndex >= mission.checkpoints.length) t.arrived = true;
+        else t.waitSec = TAIL_STOP_WAIT_SEC;
+        continue;
+      }
+      const wp = this.nextWaypoint(t, body.position.x, body.position.z, Math.hypot(body.velocity.x, body.velocity.z), stop, graph);
+      const trailing = Math.hypot(player.position.x - body.position.x, player.position.z - body.position.z) > mission.tail.maxDistanceM * 0.75;
+      steer.seek(wp.x, wp.z, mission.tail.speedMs * (trailing ? TAIL_WAIT_FOR_PLAYER : 1), 3.2, TAIL_CORNER_ACCEL);
+      const after = t.route[t.routeIndex + 1];
+      if (after) steer.then(after.x, after.z);
+    }
+  }
+
+  private nextWaypoint(
+    t: TailTargetComponent,
+    x: number,
+    z: number,
+    speed: number,
+    target: { x: number; z: number },
+    graph: CityResource['city']['roadGraph'] | undefined,
+  ): { x: number; z: number } {
+    if (!graph) return target;
+    let wp = t.route[t.routeIndex];
+    if (t.routeKey !== t.stopIndex || !wp || Math.hypot(wp.x - x, wp.z - z) > RIVAL_REPLAN_DISTANCE) {
+      t.route = planRoadRoute(graph, x, z, target.x, target.z);
+      t.routeIndex = 0;
+      t.routeKey = t.stopIndex;
+      wp = t.route[0];
+    }
+    while (t.routeIndex < t.route.length - 1 && Math.hypot(wp.x - x, wp.z - z) < waypointRadius(RIVAL_WAYPOINT_RADIUS, speed)) {
+      wp = t.route[++t.routeIndex];
     }
     return wp ?? target;
   }

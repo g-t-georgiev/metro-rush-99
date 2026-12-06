@@ -26,6 +26,7 @@ const population = loadDefaultPopulation(GAME_CONTENT);
 const TRAFFIC_COUNT = population.traffic.length;
 const POLICE_COUNT = population.police.length;
 const RIVAL_COUNT = population.rivals.length;
+const TAIL_COUNT = population.tailTargets.length;
 const WALKER_COUNT = population.walkers.length + population.crowd.length;
 
 function makeFactory(ecs: ECSWorld): EntityFactory {
@@ -60,7 +61,7 @@ describe('EntityFactory', () => {
 
     // Vehicles cast shadows, pedestrians don't.
     const casters = ecs.query(ShadowCasterComponent);
-    expect(casters).toHaveLength(TRAFFIC_COUNT + POLICE_COUNT + RIVAL_COUNT);
+    expect(casters).toHaveLength(TRAFFIC_COUNT + POLICE_COUNT + RIVAL_COUNT + TAIL_COUNT);
   });
 
   test('crosswalk pedestrians stand on the curbs of signalised junctions', () => {

@@ -162,6 +162,7 @@ export function checkCatalogReferences(catalog: ContentCatalog): string[] {
       }
     });
     level.missions.forEach((m, i) => {
+      if (m.tail) vehicle(['missions', i, 'tail', 'prefab'], m.tail.prefab, 'traffic');
       if (!m.carClass) return;
       if (!m.rivals) return;
       if (!pop.rivals?.some((r) => r.class === m.carClass)) {
