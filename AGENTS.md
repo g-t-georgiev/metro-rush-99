@@ -183,6 +183,12 @@ skill:
   freeway ramps, parks and building footprints; keep its `attribution`),
   with the missions, circuit barriers, props and walker paths laid on by
   hand; its mission ids are the original ones so saved wins carry over.
+  The second city is the Chicago Loop (`content/levels/chicago/`), also from
+  OpenStreetMap: `scripts/levels/chicagoDesign.ts` lays its missions (ids
+  start `chicago-`), Grant Park ramps, prop pile, walker paths, crowds and
+  population onto the `osm:import` output (steps in the script's header; the
+  extract in `data/osm/` is git-ignored). Garage unlocks count wins from
+  every listed city.
   The original hand-made city is `content/levels/midtown-classic/`, kept
   with `hidden: true` (out of level select, still in the editor): tests that
   need a fixed layout use it through `tests/midtown.ts`. Streets drawn as
