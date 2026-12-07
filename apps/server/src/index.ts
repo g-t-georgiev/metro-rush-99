@@ -7,12 +7,13 @@ const SHUTDOWN_GRACE_MS = 10_000;
 async function main(): Promise<void> {
   const config = readServerConfig(process.env);
   const handle = await startAppServer(config.port, {
+    host: config.host,
     dbPath: config.dbPath,
     trustProxy: config.trustProxy,
     realtime: { authority: config.authority, limits: config.limits, trustProxy: config.trustProxy },
   });
   console.log(
-    `Metro Rush 99 server on port ${config.port} (${config.authority} authority, up to ${config.limits.maxConnections} players)`,
+    `Metro Rush 99 server on ${config.host}:${config.port} (${config.authority} authority, up to ${config.limits.maxConnections} players)`,
   );
 
   let stopping = false;

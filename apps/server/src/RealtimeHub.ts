@@ -209,8 +209,11 @@ export class RealtimeHub {
 
   private clientIp(req: IncomingMessage): string {
     if (this.options.trustProxy) {
-      const fly = req.headers['fly-client-ip'];
-      if (typeof fly === 'string' && fly) return fly.trim();
+      // A host's own client header first: Fly.io's, or Cloudflare's (a tunnel or its proxy).
+      for (const name of ['fly-client-ip', 'cf-connecting-ip']) {
+        const direct = req.headers[name];
+        if (typeof direct === 'string' && direct.trim()) return direct.trim();
+      }
       const xff = req.headers['x-forwarded-for'];
       const first = (Array.isArray(xff) ? xff[0] : xff)?.split(',')[0]?.trim();
       if (first) return first;
