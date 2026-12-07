@@ -1,6 +1,7 @@
 import path from 'node:path';
 import type { NetAuthority } from '@metro/shared';
 import { DEFAULT_HUB_LIMITS, HubLimits } from './RealtimeHub';
+import { IceConfig, readIceConfig } from './iceServers';
 
 /** Everything a deployed server reads from its environment (roadmap 3.8). */
 export interface ServerConfig {
@@ -12,6 +13,8 @@ export interface ServerConfig {
   limits: HubLimits;
   /** Behind a host's proxy: client addresses come from its forwarding headers. */
   trustProxy: boolean;
+  /** STUN/TURN for players' opt-in direct WebRTC links (`iceServers.ts`). */
+  ice: IceConfig;
 }
 
 function int(raw: string | undefined, fallback: number, min: number, max: number): number {
@@ -33,7 +36,8 @@ function flag(raw: string | undefined): boolean {
  * misconfigured deploy fails at start rather than running half right.
  *
  * PORT, DATA_DIR, NET_AUTHORITY (client|server), TRUST_PROXY,
- * MAX_CONNECTIONS, MAX_CONNECTIONS_PER_IP, MAX_ROOMS, MAX_ROOM_PEERS.
+ * MAX_CONNECTIONS, MAX_CONNECTIONS_PER_IP, MAX_ROOMS, MAX_ROOM_PEERS,
+ * ICE_SERVERS, CLOUDFLARE_TURN_KEY_ID, CLOUDFLARE_TURN_KEY_TOKEN.
  */
 export function readServerConfig(env: Record<string, string | undefined>, cwd = process.cwd()): ServerConfig {
   const authority = env.NET_AUTHORITY?.trim() || 'client';
@@ -47,6 +51,7 @@ export function readServerConfig(env: Record<string, string | undefined>, cwd = 
     dbPath: path.join(dataDir, 'metro_rush.sqlite'),
     authority,
     trustProxy: flag(env.TRUST_PROXY),
+    ice: readIceConfig(env),
     limits: {
       ...d,
       maxConnections: int(env.MAX_CONNECTIONS, d.maxConnections, 1, 100_000),

@@ -14,6 +14,7 @@ describe('server config from the environment', () => {
       authority: 'client',
       trustProxy: false,
       limits: DEFAULT_HUB_LIMITS,
+      ice: { servers: null, cloudflare: null },
     });
   });
 

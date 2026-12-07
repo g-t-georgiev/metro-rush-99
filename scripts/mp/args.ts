@@ -135,6 +135,6 @@ export function clientUrl(opts: Pick<DevMpOptions, 'port' | 'roomId' | 'rtc'>, i
     name: `Driver-${index + 1}`,
     color: CLIENT_COLORS[index % CLIENT_COLORS.length],
   });
-  if (!opts.rtc) q.set('rtc', '0');
+  q.set('rtc', opts.rtc ? '1' : '0');
   return `http://localhost:${opts.port}/?${q.toString()}`;
 }

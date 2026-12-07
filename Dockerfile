@@ -6,7 +6,8 @@
 #
 # Settings are environment variables (apps/server/src/config.ts): PORT,
 # DATA_DIR, NET_AUTHORITY, TRUST_PROXY, MAX_CONNECTIONS,
-# MAX_CONNECTIONS_PER_IP, MAX_ROOMS, MAX_ROOM_PEERS.
+# MAX_CONNECTIONS_PER_IP, MAX_ROOMS, MAX_ROOM_PEERS, and for players' opt-in
+# direct WebRTC links ICE_SERVERS or CLOUDFLARE_TURN_KEY_ID/_TOKEN.
 
 ARG BUN_VERSION=1.4.4
 

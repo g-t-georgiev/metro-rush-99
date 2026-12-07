@@ -1,5 +1,6 @@
 import { readServerConfig } from './config';
 import { startAppServer } from './createAppServer';
+import { IceServerProvider } from './iceServers';
 
 /** How long a shutdown waits for sockets and requests to finish before it exits anyway. */
 const SHUTDOWN_GRACE_MS = 10_000;
@@ -9,6 +10,7 @@ async function main(): Promise<void> {
   const handle = await startAppServer(config.port, {
     dbPath: config.dbPath,
     trustProxy: config.trustProxy,
+    iceServers: new IceServerProvider(config.ice),
     realtime: { authority: config.authority, limits: config.limits, trustProxy: config.trustProxy },
   });
   console.log(

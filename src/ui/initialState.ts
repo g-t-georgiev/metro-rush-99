@@ -93,6 +93,7 @@ export const INITIAL_NETWORK: NetworkStatusSnapshot = {
   authority: 'client',
   prediction: null,
   refused: null,
+  directLinks: false,
 };
 
 export const INITIAL_STORAGE: StorageHealthMetrics = {

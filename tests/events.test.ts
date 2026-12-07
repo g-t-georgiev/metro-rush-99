@@ -62,6 +62,7 @@ describe('GameHost', () => {
       authority: 'client',
       prediction: null,
       refused: null,
+      directLinks: false,
     });
     expect(host.getLatest('NETWORK_STATUS')?.wsState).toBe('offline');
     expect(host.getState().status).toBe('detached');

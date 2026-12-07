@@ -47,16 +47,20 @@ export interface NetworkStatusSnapshot {
   prediction: { corrections: number; lastError: number; pending: number } | null;
   /** Why the server turned this client away (a full room or server); null once in a room. */
   refused: string | null;
+  /** The player allows direct WebRTC links (off by default; they share IP addresses). */
+  directLinks: boolean;
 }
 
 export interface RealtimeClientOptions {
   /** false when the build has no `/ws` backend (static previews). */
   enabled?: boolean;
   /**
-   * Direct WebRTC links between peers. Off for `dev:mp` with a simulated
-   * network, so every car state goes through the server and its conditions.
+   * Direct WebRTC links between peers, off by default. They only make other
+   * cars look smoother: the server still gets every car state and decides
+   * races. Both players must have them on; a link shows each one's IP address
+   * to the other (or the TURN relay's, when the server configures one).
    */
-  rtc?: boolean;
+  directLinks?: boolean;
   /** The level this client drives: rooms play one level and refuse joins from another. */
   levelId?: string;
 }
@@ -67,7 +71,30 @@ interface ManagedPeer {
   dc: RTCDataChannel | null;
   rtcState: RtcPeerState;
   lastSnapshot: PeerVehicleSnapshot | null;
+  /** `performance.now()` of the last car state that came over the direct link. */
+  rtcReceivedAt: number;
+  /** Link attempts this client started (it starts them when its id is the larger). */
+  rtcAttempts: number;
+  /** `performance.now()` when this client may start the next attempt. */
+  rtcNextAttemptAt: number;
 }
+
+/** Fallback when the server has no `/api/ice-servers` (or it fails): public STUN only. */
+const DEFAULT_ICE_SERVERS: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }];
+/** A direct link's car states count as live this long; older, the server's states are drawn again. */
+const RTC_FRESH_MS = 300;
+/** How often a link that is down or stuck is looked at again. */
+const RTC_RETRY_CHECK_MS = 5000;
+
+const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
+const vec3 = (v: unknown): v is { x: number; y: number; z: number } => {
+  const o = v as { x?: unknown; y?: unknown; z?: unknown } | null;
+  return !!o && finite(o.x) && finite(o.y) && finite(o.z) && Math.abs(o.x) < 1e6 && Math.abs(o.y) < 1e6 && Math.abs(o.z) < 1e6;
+};
+const quat = (v: unknown): v is { x: number; y: number; z: number; w: number } => {
+  const o = v as { x?: unknown; y?: unknown; z?: unknown; w?: unknown } | null;
+  return !!o && finite(o.x) && finite(o.y) && finite(o.z) && finite(o.w);
+};
 
 export class RealtimeClient {
   private ws: WebSocket | null = null;
@@ -91,7 +118,9 @@ export class RealtimeClient {
   private authority: NetAuthority = 'client';
   private readonly simDecoder = new SimStateDecoder();
   private readonly enabled: boolean;
-  private readonly rtcEnabled: boolean;
+  private directLinks: boolean;
+  private iceServersLoad: Promise<void> | null = null;
+  private rtcRetryTimer: number | null = null;
   private readonly levelId: string | undefined;
 
   private readonly peers = new Map<string, ManagedPeer>();
@@ -112,16 +141,103 @@ export class RealtimeClient {
    */
   public onRoomOnOtherLevel: ((roomId: string, levelId: string) => void) | null = null;
 
-  private readonly rtcConfig: RTCConfiguration = {
-    iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
-  };
+  /** STUN, plus TURN when the server configures a relay (`GET /api/ice-servers`). */
+  private rtcConfig: RTCConfiguration = { iceServers: DEFAULT_ICE_SERVERS };
 
   constructor(options: RealtimeClientOptions = {}) {
     this.enabled = options.enabled ?? true;
-    this.rtcEnabled = options.rtc ?? true;
+    this.directLinks = options.directLinks ?? false;
     this.levelId = options.levelId;
     if (options.levelId) this.roomId = openRoomId(options.levelId);
     this.wsState = this.enabled ? 'disconnected' : 'offline';
+    if (this.directLinks) this.startDirectLinks();
+  }
+
+  /** Whether direct WebRTC links are on. */
+  public get directLinksEnabled(): boolean {
+    return this.directLinks;
+  }
+
+  /**
+   * Turns direct WebRTC links on or off for this session. Off closes every
+   * link at once; car states keep coming through the server either way.
+   */
+  public setDirectLinks(on: boolean): void {
+    if (on === this.directLinks) return;
+    this.directLinks = on;
+    if (on) {
+      this.startDirectLinks();
+      for (const peer of this.peers.values()) this.maybeInitiate(peer);
+    } else {
+      if (this.rtcRetryTimer !== null) window.clearInterval(this.rtcRetryTimer);
+      this.rtcRetryTimer = null;
+      for (const peer of this.peers.values()) this.closePeerLink(peer, 'new');
+    }
+    this.emitStatus();
+  }
+
+  private startDirectLinks(): void {
+    void this.loadIceServers();
+    if (this.rtcRetryTimer === null && typeof window !== 'undefined') {
+      this.rtcRetryTimer = window.setInterval(() => this.retryLinks(), RTC_RETRY_CHECK_MS);
+    }
+  }
+
+  /** Fetches the ICE servers once; on any failure the public STUN server stays. */
+  private loadIceServers(): Promise<void> {
+    if (!this.enabled || typeof fetch === 'undefined') return Promise.resolve();
+    this.iceServersLoad ??= fetch('/api/ice-servers')
+      .then((res) => (res.ok ? (res.json() as Promise<{ iceServers?: RTCIceServer[] }>) : null))
+      .then((body) => {
+        if (Array.isArray(body?.iceServers) && body.iceServers.length > 0) {
+          this.rtcConfig = { iceServers: body.iceServers };
+        }
+      })
+      .catch(() => {
+        this.iceServersLoad = null; // try again on the next link
+      });
+    return this.iceServersLoad ?? Promise.resolve();
+  }
+
+  /** The larger peer id starts each link, so two clients never both offer. */
+  private isInitiator(peer: ManagedPeer): boolean {
+    return this.localPeerId !== null && this.localPeerId > peer.info.peerId;
+  }
+
+  private maybeInitiate(peer: ManagedPeer): void {
+    // With the server running the cars there is nothing for peers to send each other.
+    if (!this.directLinks || this.authority === 'server' || !this.isInitiator(peer) || peer.pc) return;
+    peer.rtcAttempts++;
+    // 10 s, 20 s, 40 s, then every minute: covers a friend who turns direct links on later.
+    peer.rtcNextAttemptAt = performance.now() + Math.min(60_000, 10_000 * 2 ** (peer.rtcAttempts - 1));
+    void this.initiatePeerConnection(peer);
+  }
+
+  /** Starts a link again where it failed, closed, or never got past signaling. */
+  private retryLinks(): void {
+    if (!this.directLinks) return;
+    const now = performance.now();
+    for (const peer of this.peers.values()) {
+      if (!this.isInitiator(peer) || peer.dc?.readyState === 'open' || now < peer.rtcNextAttemptAt) continue;
+      this.closePeerLink(peer, 'new');
+      this.maybeInitiate(peer);
+    }
+  }
+
+  private closePeerLink(peer: ManagedPeer, state: RtcPeerState): void {
+    const { pc, dc } = peer;
+    peer.pc = null;
+    peer.dc = null;
+    peer.rtcState = state;
+    peer.rtcReceivedAt = 0;
+    if (dc) {
+      dc.onopen = dc.onclose = dc.onmessage = null;
+      dc.close();
+    }
+    if (pc) {
+      pc.onicecandidate = pc.onconnectionstatechange = pc.ondatachannel = null;
+      pc.close();
+    }
   }
 
   public subscribe(listener: (status: NetworkStatusSnapshot) => void): () => void {
@@ -157,6 +273,7 @@ export class RealtimeClient {
       raceReceivedAt: this.raceReceivedAt,
       authority: this.authority,
       refused: this.refused,
+      directLinks: this.directLinks,
       prediction: this.predictionStats
         ? {
             corrections: this.predictionStats.corrections,
@@ -357,8 +474,10 @@ export class RealtimeClient {
       case 'ws:state': {
         const peer = this.peers.get(msg.snapshot.peerId);
         if (peer) {
-          // Prefer live WebRTC stream when open; fall back to WebSocket otherwise
-          if (peer.dc?.readyState !== 'open') {
+          // The server's copy is the one races and the room go by. A live direct
+          // link only draws the car sooner; when it goes quiet the server's states show again.
+          const rtcLive = peer.dc?.readyState === 'open' && performance.now() - peer.rtcReceivedAt < RTC_FRESH_MS;
+          if (!rtcLive) {
             peer.lastSnapshot = msg.snapshot;
             this.onPeerSnapshot?.(msg.snapshot);
           }
@@ -435,19 +554,17 @@ export class RealtimeClient {
       dc: null,
       rtcState: 'new',
       lastSnapshot: null,
+      rtcReceivedAt: 0,
+      rtcAttempts: 0,
+      rtcNextAttemptAt: 0,
     };
     this.peers.set(info.peerId, managed);
     this.onPeerJoined?.(info);
-
-    // Deterministic tie-breaker: larger peerId initiates WebRTC offer
-    // With the server running the cars there is nothing for peers to send each other.
-    if (this.authority !== 'server' && this.localPeerId && this.localPeerId > info.peerId) {
-      void this.initiatePeerConnection(managed);
-    }
+    this.maybeInitiate(managed);
   }
 
   private createPeerConnection(managed: ManagedPeer): RTCPeerConnection | null {
-    if (!this.rtcEnabled || typeof RTCPeerConnection === 'undefined') return null;
+    if (!this.directLinks || this.authority === 'server' || typeof RTCPeerConnection === 'undefined') return null;
 
     const pc = new RTCPeerConnection(this.rtcConfig);
     managed.pc = pc;
@@ -497,15 +614,27 @@ export class RealtimeClient {
     dc.onmessage = (ev) => {
       try {
         const pkt = JSON.parse(String(ev.data)) as WebRTCDataPacket;
-        if (pkt.type === 'rtc:telemetry' && pkt.snapshot) {
-          const fullSnap: PeerVehicleSnapshot = {
-            ...pkt.snapshot,
-            peerId: managed.info.peerId,
-            transport: 'webrtc',
-          };
-          managed.lastSnapshot = fullSnap;
-          this.onPeerSnapshot?.(fullSnap);
-        }
+        const s = pkt.type === 'rtc:telemetry' ? pkt.snapshot : null;
+        // Only for drawing the car: checked like the server checks a car state, and named by the server.
+        if (!s || !vec3(s.position) || !quat(s.rotation) || !vec3(s.velocity)) return;
+        const fullSnap: PeerVehicleSnapshot = {
+          peerId: managed.info.peerId,
+          name: managed.info.name,
+          color: managed.info.color,
+          position: s.position,
+          rotation: s.rotation,
+          velocity: s.velocity,
+          speedKmh: finite(s.speedKmh) ? Math.max(0, Math.min(400, s.speedKmh)) : 0,
+          isDrifting: Boolean(s.isDrifting),
+          ...(typeof s.vehicleId === 'string' && /^[a-z0-9][a-z0-9_.-]{0,63}$/.test(s.vehicleId) ? { vehicleId: s.vehicleId } : {}),
+          propsSmashed: finite(s.propsSmashed) ? Math.max(0, Math.floor(s.propsSmashed)) : 0,
+          seq: finite(s.seq) ? Math.floor(s.seq) : 0,
+          timestamp: finite(s.timestamp) ? s.timestamp : Date.now(),
+          transport: 'webrtc',
+        };
+        managed.rtcReceivedAt = performance.now();
+        managed.lastSnapshot = fullSnap;
+        this.onPeerSnapshot?.(fullSnap);
       } catch {
         // Ignore malformed RTC frame
       }
@@ -513,6 +642,9 @@ export class RealtimeClient {
   }
 
   private async initiatePeerConnection(managed: ManagedPeer): Promise<void> {
+    // The answering side has no wait: it builds its link when the offer comes, with what it has loaded.
+    await this.loadIceServers();
+    if (managed.pc || this.peers.get(managed.info.peerId) !== managed) return;
     const pc = this.createPeerConnection(managed);
     if (!pc) return;
     try {
@@ -534,8 +666,10 @@ export class RealtimeClient {
 
   private async handleRtcOffer(fromPeerId: string, sdp: RTCSessionDescriptionInit): Promise<void> {
     const managed = this.peers.get(fromPeerId);
-    if (!managed) return;
-    const pc = managed.pc ?? this.createPeerConnection(managed);
+    if (!managed || this.isInitiator(managed)) return;
+    // Each offer is a fresh attempt by the other side: drop any link left from an earlier one.
+    this.closePeerLink(managed, 'new');
+    const pc = this.createPeerConnection(managed);
     if (!pc) return;
     try {
       await pc.setRemoteDescription(new RTCSessionDescription(sdp));
@@ -577,7 +711,6 @@ export class RealtimeClient {
     // The server runs the cars and sends everyone their states.
     if (!this.localPeerId || this.authority === 'server') return;
 
-    let needWsFallback = false;
     const rtcPacket: WebRTCDataPacket = {
       type: 'rtc:telemetry',
       snapshot: {
@@ -592,15 +725,13 @@ export class RealtimeClient {
         try {
           peer.dc.send(encodedRtc);
         } catch {
-          needWsFallback = true;
+          // The server's copy below still reaches this peer.
         }
-      } else {
-        needWsFallback = true;
       }
     }
 
-    // Send over WebSocket when any peer lacks an open WebRTC DataChannel (or to update room snapshot)
-    if (needWsFallback && this.ws?.readyState === WebSocket.OPEN) {
+    // Always to the server: it checks every car state, runs the race from them and relays them.
+    if (this.ws?.readyState === WebSocket.OPEN) {
       this.sendWs({
         type: 'ws:state',
         roomId: this.roomId,
@@ -618,6 +749,8 @@ export class RealtimeClient {
   private setAuthority(authority: NetAuthority): void {
     if (authority === this.authority) return;
     this.authority = authority;
+    // The server runs the cars: peers have nothing to send each other directly.
+    if (authority === 'server') for (const peer of this.peers.values()) this.closePeerLink(peer, 'new');
     this.onAuthorityChanged?.(authority);
   }
 
@@ -640,8 +773,7 @@ export class RealtimeClient {
   private removePeer(peerId: string): void {
     const peer = this.peers.get(peerId);
     if (!peer) return;
-    peer.dc?.close();
-    peer.pc?.close();
+    this.closePeerLink(peer, 'closed');
     this.peers.delete(peerId);
     this.onPeerLeft?.(peerId);
   }
@@ -656,6 +788,7 @@ export class RealtimeClient {
     this.disposed = true;
     if (this.reconnectTimer !== null) window.clearTimeout(this.reconnectTimer);
     if (this.pingTimer !== null) window.clearInterval(this.pingTimer);
+    if (this.rtcRetryTimer !== null) window.clearInterval(this.rtcRetryTimer);
     this.clearPeers();
     this.ws?.close();
     this.ws = null;
