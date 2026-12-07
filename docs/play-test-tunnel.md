@@ -66,6 +66,17 @@ Options (`bun run tunnel --help`):
 Races, leaderboards and ghosts are saved in `data\metro_rush.sqlite` as
 usual, so they carry over between play-tests.
 
+### Direct browser-to-browser links (WebRTC)
+
+Clients also try a direct WebRTC link to each other for car states. Its
+signaling (`rtc:offer`/`answer`/`ice`) goes over the same WebSocket, so it
+works through the tunnel unchanged. The direct link itself is peer to peer
+and never touches your PC or the tunnel. It only uses a public STUN server
+(`iceServers` in `src/network/RealtimeClient.ts`), so two friends behind
+strict NATs may not connect directly: the game then keeps sending through
+the WebSocket, as it does anyway when WebRTC fails. A TURN server would go
+in that same `iceServers` list if it is ever needed.
+
 ## Limits of a quick tunnel
 
 - The address is **new every time** you start it.
