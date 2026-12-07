@@ -10,6 +10,7 @@ describe('server config from the environment', () => {
     const c = readServerConfig({}, '/srv/app');
     expect(c).toEqual({
       port: 3000,
+      host: '0.0.0.0',
       dbPath: '/srv/app/data/metro_rush.sqlite',
       authority: 'client',
       trustProxy: false,
@@ -21,6 +22,7 @@ describe('server config from the environment', () => {
   test('a deploy sets port, volume, authority, proxy and limits', () => {
     const c = readServerConfig({
       PORT: '8080',
+      HOST: '127.0.0.1',
       DATA_DIR: '/data',
       NET_AUTHORITY: 'server',
       TRUST_PROXY: 'true',
@@ -30,6 +32,7 @@ describe('server config from the environment', () => {
       MAX_ROOM_PEERS: '6',
     });
     expect(c.port).toBe(8080);
+    expect(c.host).toBe('127.0.0.1');
     expect(c.dbPath).toBe('/data/metro_rush.sqlite');
     expect(c.authority).toBe('server');
     expect(c.trustProxy).toBe(true);
@@ -141,6 +144,9 @@ describe('hub limits', () => {
     expect(other.ws.readyState).toBe(WebSocket.OPEN);
     const same = await connect(url, { 'fly-client-ip': '203.0.113.7' });
     expect((await same.closed).code).toBe(1013);
+    // A Cloudflare tunnel names the player in cf-connecting-ip.
+    const viaTunnel = await connect(url, { 'cf-connecting-ip': '198.51.100.2' });
+    expect((await viaTunnel.closed).code).toBe(1013);
   });
 
   test('a socket flooding messages has them dropped, then is closed with 1008', async () => {

@@ -6,6 +6,11 @@ import { IceConfig, readIceConfig } from './iceServers';
 /** Everything a deployed server reads from its environment (roadmap 3.8). */
 export interface ServerConfig {
   port: number;
+  /**
+   * The address to listen on: every interface by default (a container or
+   * host), or `127.0.0.1` when only a local tunnel should reach the server.
+   */
+  host: string;
   /** The SQLite file: races, leaderboards, ghosts. Put it on a persistent volume. */
   dbPath: string;
   /** Who runs the cars' physics: each client its own (the default), or the server. */
@@ -35,7 +40,7 @@ function flag(raw: string | undefined): boolean {
  * defaults when unset. A value that is set but makes no sense throws, so a
  * misconfigured deploy fails at start rather than running half right.
  *
- * PORT, DATA_DIR, NET_AUTHORITY (client|server), TRUST_PROXY,
+ * PORT, HOST, DATA_DIR, NET_AUTHORITY (client|server), TRUST_PROXY,
  * MAX_CONNECTIONS, MAX_CONNECTIONS_PER_IP, MAX_ROOMS, MAX_ROOM_PEERS,
  * ICE_SERVERS, CLOUDFLARE_TURN_KEY_ID, CLOUDFLARE_TURN_KEY_TOKEN.
  */
@@ -48,6 +53,7 @@ export function readServerConfig(env: Record<string, string | undefined>, cwd = 
   const d = DEFAULT_HUB_LIMITS;
   return {
     port: int(env.PORT, 3000, 1, 65535),
+    host: env.HOST?.trim() || '0.0.0.0',
     dbPath: path.join(dataDir, 'metro_rush.sqlite'),
     authority,
     trustProxy: flag(env.TRUST_PROXY),

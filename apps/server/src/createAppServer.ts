@@ -26,6 +26,8 @@ export interface AppServerOptions {
   dbPath?: string;
   /** Behind a host's proxy: rate limits key on the forwarded client address. */
   trustProxy?: boolean;
+  /** The address to listen on; every interface (`0.0.0.0`) by default. */
+  host?: string;
   /** STUN/TURN for direct WebRTC links; the public STUN server only by default. */
   iceServers?: IceServerProvider;
   /** Where the level packs are read from; `content/` under the working directory by default. */
@@ -142,7 +144,7 @@ export async function startAppServer(port?: number, options: AppServerOptions = 
   }
 
   await new Promise<void>((resolve) => {
-    server.listen(listenPort, '0.0.0.0', () => {
+    server.listen(listenPort, options.host ?? '0.0.0.0', () => {
       resolve();
     });
   });

@@ -4,7 +4,7 @@
 #   docker build -t metro-rush-99 .
 #   docker run -p 3000:3000 -v metro-data:/data metro-rush-99
 #
-# Settings are environment variables (apps/server/src/config.ts): PORT,
+# Settings are environment variables (apps/server/src/config.ts): PORT, HOST,
 # DATA_DIR, NET_AUTHORITY, TRUST_PROXY, MAX_CONNECTIONS,
 # MAX_CONNECTIONS_PER_IP, MAX_ROOMS, MAX_ROOM_PEERS, and for players' opt-in
 # direct WebRTC links ICE_SERVERS or CLOUDFLARE_TURN_KEY_ID/_TOKEN.

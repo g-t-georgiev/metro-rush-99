@@ -12,6 +12,7 @@
     "dev:bun": "bun run server.ts",
     "dev:web": "vite --port 3000",
     "dev:mp": "bun run scripts/devMultiplayer.ts",
+    "tunnel": "bun run scripts/tunnel.ts",
     "build": "vite build && esbuild apps/server/src/index.ts --bundle --platform=node --format=esm --packages=external --external:bun:* --external:node:* --outfile=dist/server.mjs",
     "preview": "vite preview",
     "start": "node server.ts",
