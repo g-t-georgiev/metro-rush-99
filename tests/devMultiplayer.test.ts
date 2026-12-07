@@ -125,8 +125,11 @@ describe('dev:mp options', () => {
     expect(a.rtc).toBe(false);
   });
 
-  test('a plain game URL keeps the usual room, callsign and WebRTC', () => {
-    expect(readNetSessionParams('')).toEqual({ roomId: null, callsign: null, color: null, rtc: true });
+  test('a plain game URL keeps the usual room, callsign and the saved WebRTC setting', () => {
+    expect(readNetSessionParams('')).toEqual({ roomId: null, callsign: null, color: null, rtc: null });
+    expect(readNetSessionParams('?rtc=1').rtc).toBe(true);
+    expect(readNetSessionParams('?rtc=off').rtc).toBe(false);
+    expect(readNetSessionParams(new URL(clientUrl({ port: 3000, roomId: 'r', rtc: true }, 0)).search).rtc).toBe(true);
     expect(parseHexColor('#ff0000')).toEqual([1, 0, 0]);
     expect(parseHexColor('red')).toBeNull();
   });

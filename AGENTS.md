@@ -414,6 +414,19 @@ skill:
   only behind a proxy that sets them), `MAX_CONNECTIONS`,
   `MAX_CONNECTIONS_PER_IP`, `MAX_ROOMS`, `MAX_ROOM_PEERS` (at most 8, a race
   grid). Defaults: `DEFAULT_HUB_LIMITS` in `RealtimeHub.ts`.
+- Direct WebRTC links between players are **opt-in** (Network tab, saved
+  by `NetPreference`; `?rtc=1`/`?rtc=0` overrides per tab, as `dev:mp`
+  does) because a link shows each player's IP to the other. They only
+  draw other cars sooner: the client always sends its car state to the
+  server too, which checks it, runs the race from it and relays it, and
+  when a link goes quiet (300 ms) the server's copy is drawn again.
+  Peer packets are checked and renamed from the server's peer list. The
+  larger peer id offers, retrying 10 s, 20 s, 40 s, then every minute.
+  `GET /api/ice-servers` (`apps/server/src/iceServers.ts`) gives STUN,
+  plus TURN from `ICE_SERVERS` (JSON array of RTCIceServer, e.g. Metered's
+  static credentials) or `CLOUDFLARE_TURN_KEY_ID` +
+  `CLOUDFLARE_TURN_KEY_TOKEN` (credentials minted for 24 h, renewed at
+  12 h; Cloudflare TURN's first 1,000 GB a month are free).
 - `GET /api/healthz` is liveness (the image's `HEALTHCHECK`);
   `GET /api/readyz` answers 503 once the database is down or the server is
   draining. On SIGTERM the server drains: new sockets are turned away,

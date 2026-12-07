@@ -5,6 +5,7 @@ import { StorageController, MemoryAdapter } from '@metro/storage';
 import { ServerSQLiteAdapter } from '@metro/storage/server';
 import { RealtimeHub, RealtimeHubOptions } from './RealtimeHub';
 import { createStorageRouter } from './StorageRoutes';
+import { IceServerProvider } from './iceServers';
 import { createTimeTrialRouter, TimeTrialRouterOptions } from './leaderboard/timeTrialRoutes';
 import { createLevelPackRouter, LevelPackLibrary, loadLevelPacks } from './content/levelPacks';
 
@@ -27,6 +28,8 @@ export interface AppServerOptions {
   trustProxy?: boolean;
   /** The address to listen on; every interface (`0.0.0.0`) by default. */
   host?: string;
+  /** STUN/TURN for direct WebRTC links; the public STUN server only by default. */
+  iceServers?: IceServerProvider;
   /** Where the level packs are read from; `content/` under the working directory by default. */
   contentDir?: string;
 }
@@ -76,6 +79,13 @@ export async function startAppServer(port?: number, options: AppServerOptions = 
 
   const startedAt = Date.now();
   let closing = false;
+
+  // STUN/TURN for players who turn on direct links. TURN credentials can be short-lived: never cache.
+  const iceServers = options.iceServers ?? new IceServerProvider({ servers: null, cloudflare: null });
+  app.get('/api/ice-servers', async (_req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.json({ iceServers: await iceServers.get() });
+  });
 
   // Liveness: the process answers. A host restarts the machine when this fails.
   app.get('/api/healthz', (_req, res) => {

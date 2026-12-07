@@ -8,8 +8,11 @@ export interface NetSessionParams {
   roomId: string | null;
   callsign: string | null;
   color: [number, number, number] | null;
-  /** false turns off direct WebRTC links: every car state goes through the server. */
-  rtc: boolean;
+  /**
+   * Direct WebRTC links from the URL: `rtc=1` turns them on, `rtc=0` off for
+   * this tab; null (no parameter) uses the player's saved setting, off by default.
+   */
+  rtc: boolean | null;
 }
 
 /** Each city has one open room everyone on it joins by default, e.g. `chicago-open`. */
@@ -28,7 +31,7 @@ export function readNetSessionParams(search: string): NetSessionParams {
     roomId: text('room', 48),
     callsign: text('name', 24),
     color: parseHexColor(q.get('color')),
-    rtc: !(rtc === '0' || rtc === 'off' || rtc === 'false'),
+    rtc: rtc === '1' || rtc === 'on' || rtc === 'true' ? true : rtc === '0' || rtc === 'off' || rtc === 'false' ? false : null,
   };
 }
 

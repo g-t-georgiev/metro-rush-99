@@ -68,14 +68,15 @@ usual, so they carry over between play-tests.
 
 ### Direct browser-to-browser links (WebRTC)
 
-Clients also try a direct WebRTC link to each other for car states. Its
-signaling (`rtc:offer`/`answer`/`ice`) goes over the same WebSocket, so it
-works through the tunnel unchanged. The direct link itself is peer to peer
-and never touches your PC or the tunnel. It only uses a public STUN server
-(`iceServers` in `src/network/RealtimeClient.ts`), so two friends behind
-strict NATs may not connect directly: the game then keeps sending through
-the WebSocket, as it does anyway when WebRTC fails. A TURN server would go
-in that same `iceServers` list if it is ever needed.
+Direct links between players are **off by default**. Each player can turn
+them on in the Net/DB tab ("Direct connections"); a link only forms between
+two players who both have it on, and it shows each one's IP address to the
+other. Their signaling goes over the same WebSocket, so it works through the
+tunnel unchanged, and the link itself never touches your PC. The server still
+gets every car state and decides the race; the link only draws other cars
+sooner. With no TURN relay configured (`ICE_SERVERS` or
+`CLOUDFLARE_TURN_KEY_ID`/`_TOKEN`, see `apps/server/src/iceServers.ts`), two
+players behind strict NATs simply stay on the WebSocket.
 
 ## Limits of a quick tunnel
 

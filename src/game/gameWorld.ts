@@ -54,6 +54,7 @@ import { honkVolume } from '@metro/sim/game/honkRules';
 import { collectWorldSounds, musicIntensity } from './worldSounds';
 import { findStation } from './content/stations';
 import { AudioPreference } from './services/AudioPreference';
+import { NetPreference } from './services/NetPreference';
 import { DifficultyTier, MissionManager, MissionProgressSnapshot } from '@metro/sim/game/missions';
 import {
   CAR_CLASS_LABELS,
@@ -215,7 +216,12 @@ export class GameWorld {
     this.city = createCityWorld(this.renderer, this.textures, this.sim.city, themeMapColors(theme));
 
     this.netParams = readNetSessionParams(window.location.search);
-    this.realtime = new RealtimeClient({ enabled: BACKEND_ENABLED, rtc: this.netParams.rtc, levelId: city.levelId });
+    this.realtime = new RealtimeClient({
+      enabled: BACKEND_ENABLED,
+      // A URL's rtc=0/1 (dev:mp) wins for that tab; otherwise the player's setting, off by default.
+      directLinks: this.netParams.rtc ?? this.netPreference.load().directLinks,
+      levelId: city.levelId,
+    });
     this.realtime.onAuthorityChanged = (authority) => this.setServerAuthority(authority === 'server');
     this.realtime.onOwnCarState = (car) => this.prediction?.onServerState(car);
     this.storage = new StorageController().registerAdapter(new IndexedDBAdapter('metro_rush_99_db', 3));
@@ -570,7 +576,17 @@ export class GameWorld {
     this.settings.cycleRadio();
   }
 
+  /**
+   * The player's choice of direct WebRTC links to other players (Network tab),
+   * remembered between sessions and applied at once.
+   */
+  public setDirectLinks(on: boolean): void {
+    this.netPreference.save({ directLinks: on });
+    this.realtime.setDirectLinks(on);
+  }
+
   private readonly audioPreference = new AudioPreference();
+  private readonly netPreference = new NetPreference();
 
   /** White bodies per car for other players and ghosts (tinted by their colour), made on first use. */
   private readonly remoteBodyMeshes = new Map<string, GPUMesh>();

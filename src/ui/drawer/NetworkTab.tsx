@@ -113,13 +113,31 @@ export function NetworkTab() {
           </p>
         </form>
 
+        <label className="flex items-start gap-2 text-xs text-slate-300 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={network.directLinks}
+            disabled={!world || network.authority === 'server'}
+            onChange={(e) => world?.setDirectLinks(e.target.checked)}
+            className="mt-0.5 accent-amber-400"
+          />
+          <span>
+            Direct connections (WebRTC)
+            <span className="block text-slate-500">
+              Can make other cars move more smoothly. Shares your IP address with the other players in the room
+              who also turn it on. The server still decides positions, collisions and results.
+              {network.authority === 'server' ? ' Not used while the server runs the cars.' : ''}
+            </span>
+          </span>
+        </label>
+
         <div className="border-t border-white/10 pt-2 space-y-1.5">
           <div className="flex items-center justify-between text-xs text-slate-300 font-mono-tabular">
             <span>{network.callsign} (You)</span>
             <span className="text-slate-400">{network.localPeerId ?? 'connecting'}</span>
           </div>
           {network.peers.length === 0 ? (
-            <p className="text-xs text-slate-500">Open a second tab to see live WebRTC P2P multiplayer cars in this city.</p>
+            <p className="text-xs text-slate-500">Open a second tab to see other players' cars in this city.</p>
           ) : (
             network.peers.map((peer) => (
               <div
