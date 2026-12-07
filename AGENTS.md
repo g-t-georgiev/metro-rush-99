@@ -384,6 +384,14 @@ skill:
    - Production (`npm run build && npm start` via `node server.ts`) executes the
      bundled `./dist/server.mjs` and serves static assets from `./dist/`.
 
+## Play-tests from your own PC (Cloudflare Tunnel)
+
+- `bun run tunnel` (`scripts/tunnel.ts`, options in `scripts/tunnel/args.ts`)
+  builds the client, starts the server with `NODE_ENV=production`,
+  `HOST=127.0.0.1` and `TRUST_PROXY=1`, then runs `cloudflared` (a quick
+  trycloudflare.com tunnel, or `--name` for a named one) and prints the
+  public https address. Setup and limits: `docs/play-test-tunnel.md`.
+
 ## Running the server in Docker
 
 - `Dockerfile` builds the game server image (roadmap 3.8): Bun, production
@@ -400,9 +408,10 @@ skill:
   grows by hundreds of MB.
 - Settings are environment variables, read and checked by
   `apps/server/src/config.ts` (a bad value stops the server at start):
-  `PORT`, `DATA_DIR`, `NET_AUTHORITY` (`client`|`server`), `TRUST_PROXY`
-  (take client addresses from `Fly-Client-IP`/`X-Forwarded-For`; only
-  behind a proxy that sets them), `MAX_CONNECTIONS`,
+  `PORT`, `HOST` (listen address, `0.0.0.0` by default), `DATA_DIR`,
+  `NET_AUTHORITY` (`client`|`server`), `TRUST_PROXY` (take client
+  addresses from `Fly-Client-IP`, `CF-Connecting-IP` or `X-Forwarded-For`;
+  only behind a proxy that sets them), `MAX_CONNECTIONS`,
   `MAX_CONNECTIONS_PER_IP`, `MAX_ROOMS`, `MAX_ROOM_PEERS` (at most 8, a race
   grid). Defaults: `DEFAULT_HUB_LIMITS` in `RealtimeHub.ts`.
 - `GET /api/healthz` is liveness (the image's `HEALTHCHECK`);
