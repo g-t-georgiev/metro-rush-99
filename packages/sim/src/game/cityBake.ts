@@ -26,6 +26,7 @@ import {
 import { cityCrosswalks, Crosswalk } from './crosswalks';
 import { createDrawbridgeWalls, DrawbridgeColliders, isDrawbridgeBlocking } from './drawbridge';
 import { quayWalls, RespawnPose, RiverLayout, riverRespawn } from './river';
+import { BoxGrid } from './boxGrid';
 import { closeBlockedRoadNodes } from './roadRoute';
 import { isSignalized, SignalAxis, travelAxis } from './trafficRules';
 import { markTrafficDirections } from './oneWay';
@@ -680,9 +681,11 @@ export function bakeLevel(level: Level, catalog: ContentCatalog): CityBake {
   // avoids placing poles inside roadways, parks/grass, water, or building footprints).
   const grassIndex = new AreaIndex(grassPolys);
   const buildingBoxes = baseColliders.filter((c): c is StaticBoxCollider => c.kind === 'box' && c.max.y > 2.5);
-  const pointInTallBox = (x: number, z: number, pad: number): boolean => {
-    for (let i = 0; i < buildingBoxes.length; i++) {
-      const b = buildingBoxes[i];
+  const SIGNAL_PAD_M = 0.5;
+  const buildingGrid = new BoxGrid(buildingBoxes, SIGNAL_PAD_M);
+  const inTallBox = (x: number, z: number): boolean => {
+    const pad = SIGNAL_PAD_M;
+    for (const b of buildingGrid.near(x, z)) {
       let px = x;
       let pz = z;
       if (b.turn) {
@@ -775,7 +778,7 @@ export function bakeLevel(level: Level, catalog: ContentCatalog): CityBake {
           break;
         }
       }
-      if (onRoad || pointInTallBox(x, z, 0.5)) continue;
+      if (onRoad || inTallBox(x, z)) continue;
 
       signalHeads.push({
         node,

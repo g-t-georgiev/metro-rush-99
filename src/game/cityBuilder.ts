@@ -21,6 +21,8 @@ import { CROSSWALK_WIDTH_M } from '@metro/sim/game/crosswalks';
 import { quayWalls } from '@metro/sim/game/river';
 import { AreaPolygon, triangulate } from '@metro/sim/game/areas';
 import { SignalLight, signalLight } from '@metro/sim/game/trafficRules';
+import type { StaticBoxCollider } from '@metro/sim/engine/physics';
+import { BoxGrid } from '@metro/sim/game/boxGrid';
 import { computeUnifiedJunctionPadPolygon, DECK_THICKNESS_M, needsDeckJunctionPad, PILLAR_HALF_M, RAIL_VIS_W, resolveDeckRailSpans } from '@metro/sim/game/roadDecks';
 import { SIDEWALK_M } from '@metro/sim/game/cityBake';
 import { LAMP_ARM_M, LAMP_HEIGHT_M, placeStreetLamps, StreetLamp } from './streetLights';
@@ -919,11 +921,11 @@ export function createCityWorld(
 
   // 12. By-district street dressing: palms / canopy trees, sidewalk benches & downtown kerb grates.
   const isLA = bake.levelId === 'midtown';
-  const buildingBoxes = bake.baseColliders.filter((c) => c.kind === 'box' && c.max.y > 2.5);
+  /** Trees keep the furthest off a wall. */
+  const MAX_WALL_PAD_M = 1.3;
+  const buildingGrid = new BoxGrid(bake.baseColliders.filter((c): c is StaticBoxCollider => c.kind === 'box' && c.max.y > 2.5), MAX_WALL_PAD_M);
   const inBuildingBox = (x: number, z: number, pad: number): boolean => {
-    for (let i = 0; i < buildingBoxes.length; i++) {
-      const b = buildingBoxes[i];
-      if (b.kind !== 'box') continue;
+    for (const b of buildingGrid.near(x, z)) {
       let px = x;
       let pz = z;
       if (b.turn) {
@@ -964,7 +966,7 @@ export function createCityWorld(
       const tz = A.z + uz * s + nz;
       if (Math.abs(tx) > halfExtent - 8 || Math.abs(tz) > halfExtent - 8) continue;
       if (sim.getSurfaceAt(tx, tz) === 'asphalt' || sim.getSurfaceAt(tx, tz) === 'water') continue;
-      if (inBuildingBox(tx, tz, 1.3)) continue;
+      if (inBuildingBox(tx, tz, MAX_WALL_PAD_M)) continue;
       const seed = Math.abs(Math.round(tx * 3.1 + tz * 5.7));
       const usePalm = isLA && seed % 5 !== 0;
       const tint: RGBA = usePalm
