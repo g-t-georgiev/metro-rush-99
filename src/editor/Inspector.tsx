@@ -33,8 +33,8 @@ export function Inspector({ entity, index, catalog, errors, onSet, onDelete, onD
         <span className="text-xs uppercase tracking-wide text-slate-400">{entity.kind}</span>
         <span className="text-xs text-slate-500 font-mono">entities[{index}]</span>
         <span className="ml-auto flex gap-1">
-          <button type="button" onClick={onDuplicate} className="text-xs px-2 py-0.5 border border-slate-700 hover:border-amber-400" title="Duplicate (Ctrl+D)">
-            Duplicate
+          <button type="button" onClick={onDuplicate} className="text-xs px-2 py-0.5 border border-slate-700 hover:border-amber-400" title="Make a copy, then click where it should go (Ctrl+D)">
+            Copy
           </button>
           <button type="button" onClick={onDelete} className="text-xs px-2 py-0.5 border border-rose-800 text-rose-300 hover:border-rose-400" title="Delete (Del)">
             Delete

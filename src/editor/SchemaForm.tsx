@@ -200,7 +200,7 @@ export function SchemaForm({ fields, value: record, onSet, choicesFor, starter, 
   };
 
   return (
-    <div className="grid grid-cols-[5.5rem_1fr_auto] gap-x-2 gap-y-1.5 items-center">
+    <div className="grid grid-cols-[5.5rem_minmax(0,1fr)_auto] gap-x-2 gap-y-1.5 items-center">
       {fields.map((f) => {
         const value = record[f.key];
         const present = value !== undefined;

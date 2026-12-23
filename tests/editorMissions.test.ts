@@ -147,8 +147,8 @@ describe('map route checkpoint tool helpers', () => {
     const cpMarker = doc.entities!.find((e) => e.kind === 'marker' && e.id === cpId) as { at: number[]; yawRad?: number; radius?: number };
     expect(cpMarker.at).toEqual([sx + 60, 7, sz]);
     expect(cpMarker.radius).toBe(22);
-    // Forward +x is yaw = atan2(60, 0) = PI/2
-    expect(cpMarker.yawRad).toBeCloseTo(Math.PI / 2, 3);
+    // A car at yaw h drives toward (-sin h, -cos h), so +x is -PI/2
+    expect(cpMarker.yawRad).toBeCloseTo(-Math.PI / 2, 3);
     const route = missionRoute(opened(doc).level!, doc.missions![i].id);
     expect(route.checkpoints[0]).toMatchObject({ id: cpId, x: sx + 60, z: sz, y: 7, radius: 22 });
     // Right-click remove by marker id, and clearCheckpoints

@@ -319,9 +319,9 @@ function roundYaw(yawRad: number): number {
   return Object.is(yaw, -0) ? 0 : yaw;
 }
 
-/** Heading yaw (radians) pointing from (ax, az) toward (bx, bz) in the game's marker frame (sin yaw, -cos yaw). */
+/** Heading yaw (radians) pointing from (ax, az) toward (bx, bz), as a car or marker faces: (-sin yaw, -cos yaw). */
 export function waypointYawFromTo(ax: number, az: number, bx: number, bz: number): number {
-  return roundYaw(Math.atan2(bx - ax, -(bz - az)));
+  return roundYaw(Math.atan2(-(bx - ax), -(bz - az)));
 }
 
 /** Sets an entity's facing, wrapped to (-π, π] and rounded to a hundredth of a degree's worth. */
