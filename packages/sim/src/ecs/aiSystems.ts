@@ -108,7 +108,7 @@ import {
 } from './components';
 import { AgentImpactEvent, HonkEvent } from './events';
 import { EdgeExit, reentryExit } from '../game/edgeExits';
-import { isTrafficNode, patrolWays, trafficWays } from '../game/oneWay';
+import { isPatrolNode, isTrafficNode, patrolWays, trafficWays } from '../game/oneWay';
 import { CityResource, MissionResource } from './resources';
 
 /** A chasing cop this close lunges straight at the player instead of leading them. */
@@ -1294,7 +1294,7 @@ export class PolicePursuitSystem extends System {
           if (nodes.length > 0) {
             const seed = i * 19 + Math.floor(ctx.elapsedTime * 3);
             const cand = pickSpacedPatrolNode(nodes, player.position.x, player.position.z, 190, 380, this.otherCopCoords, 120, seed);
-            if (cand && !isSpotVisibleToPlayer(city, this.frustum, player.position.x, player.position.z, cand.x, cand.z, this.sightScratch)) {
+            if (cand && isPatrolNode(cand) && !isSpotVisibleToPlayer(city, this.frustum, player.position.x, player.position.z, cand.x, cand.z, this.sightScratch)) {
               const ways = patrolWays(cand);
               const nextId = ways[Math.abs(seed) % ways.length];
               const nextNode = nodes[nextId];
@@ -2311,6 +2311,9 @@ function startPause(ped: PedestrianBrainComponent): void {
   ped.pauseSec = ped.pauseMaxSec * (0.3 + 0.7 * (ped.pauseSeed / 2147483648));
 }
 
+/** A walker takes a few centimetres a step, so these needn't be checked on every one. */
+const WALL_CHECK_EVERY_STEPS = 4;
+const STREAM_EVERY_STEPS = 12;
 /** A next leg starting further away than this gets a leg of its own to walk there. */
 const LINK_MIN_M = 0.8;
 /** A walker further than this from where they should be stops and walks back to their line. */
@@ -2464,6 +2467,8 @@ export class PedestrianAISystem extends System {
   private readonly nearbyProps: DynamicPropBody[] = [];
   private readonly crosswalkQueueCounts = new Map<string, number>();
   private settledFor: SidewalkNetwork | null = null;
+  /** Counts steps, to share the slower checks out between walkers. */
+  private tick = 0;
   /** The player's camera, so nobody is moved into or out of view. */
   public frustum: VelocityCameraFrustum | null = null;
   private readonly pedBody: AgentPhysicsBody = {
@@ -2497,6 +2502,7 @@ export class PedestrianAISystem extends System {
     const city = world.getResource(CityResource)?.city;
 
     this.crosswalkQueueCounts.clear();
+    this.tick++;
 
     // Gather every moving vehicle (including elevation Y so overpass traffic never scares street walkers).
     const hazards = this.hazards;
@@ -2529,6 +2535,7 @@ export class PedestrianAISystem extends System {
       // Stream distant sidewalk walkers back into a 160-380 m ring around the player.
       if (
         canStream &&
+        (this.tick + i) % STREAM_EVERY_STEPS === 0 &&
         ped.crossing === null &&
         ped.pauseMaxSec === 0 &&
         ped.diveTimer <= 0 &&
@@ -2733,8 +2740,8 @@ export class PedestrianAISystem extends System {
         }
       }
 
-      // Keep pedestrians out of solid buildings and walls on every movement/dive step.
-      if (city?.spatialGrid) {
+      // Keep pedestrians out of solid buildings and walls: every step of a dive, now and then at a walk.
+      if (city?.spatialGrid && (ped.diveTimer > 0 || (this.tick + i) % WALL_CHECK_EVERY_STEPS === 0)) {
         keepPedestrianOutOfWalls(ped, this.pedBody, city, this.nearbyColliders);
       }
     }

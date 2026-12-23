@@ -321,3 +321,19 @@ describe('the osm:import command', () => {
     expect(atBoundary[2] ?? 0).toBeGreaterThanOrEqual(6);
   });
 });
+
+describe('one-way streets', () => {
+  const importWay = (tags: Record<string, string>) =>
+    osmToLevel(parseOsm(osmXml([{ pts: [[-300, 0], [300, 0]], tags: { highway: 'primary', ...tags } }])), { id: 'one-way', name: 'One way', halfExtent: 400 }).level.roads.paths![0];
+
+  test('run the way OSM says, whichever way they were drawn', () => {
+    const forward = importWay({ oneway: 'yes' });
+    expect(forward.oneWay).toBe(true);
+    expect(forward.points[0][0]).toBeLessThan(forward.points[1][0]);
+    const against = importWay({ oneway: '-1' });
+    expect(against.oneWay).toBe(true);
+    expect(against.points[0][0]).toBeGreaterThan(against.points[1][0]);
+    expect(importWay({}).oneWay).toBeUndefined();
+    expect(importWay({ oneway: 'no' }).oneWay).toBeUndefined();
+  });
+});

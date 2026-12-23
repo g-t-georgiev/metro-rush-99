@@ -1,4 +1,4 @@
-import { isTrafficNode, patrolWays, trafficWays } from './oneWay';
+import { isPatrolNode, isTrafficNode, patrolWays, trafficWays } from './oneWay';
 import { ECSWorld, EntityId } from '@metro/shared';
 import {
   ActiveComponent,
@@ -136,7 +136,7 @@ export class EntityFactory {
   }
 
   public spawnPolice(roadGraph: CityRoadGraph): EntityId[] {
-    const nodes = openNodes(roadGraph);
+    const nodes = openNodes(roadGraph).filter(isPatrolNode);
     const ids: EntityId[] = [];
     if (nodes.length === 0) return ids;
     this.population.police.forEach((spec, i) => {

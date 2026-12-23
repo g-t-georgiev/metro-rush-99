@@ -224,6 +224,14 @@ skill:
   round a point: they stand facing it (`pauseSec`, `facing` on the brain) and
   shuffle a step now and then. `AgentVisualSyncSystem` adds the walk bob and
   the standing sway.
+  A road path can be `oneWay` (first point to last; `osm:import` reads it from
+  OSM's tags). `packages/sim/src/game/oneWay.ts` works out where traffic and
+  patrolling cops may go from each junction (`trafficWays`, `patrolWays`):
+  they never drive against a one-way road or into one they can't leave.
+  Players, racers and cops in pursuit go any way. Walkers keep to sidewalk
+  strips cut clear of every road (`pedestrianRules.ts`) and cross only on
+  crosswalks. Nothing may be moved into or out of the player's view, mirror
+  included: ask `isSpotVisibleToPlayer` (`trafficBubble.ts`) first.
   Midtown is real downtown Los Angeles imported from OpenStreetMap (streets,
   freeway ramps, parks and building footprints; keep its `attribution`),
   with the missions, circuit barriers, props and walker paths laid on by

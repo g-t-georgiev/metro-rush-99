@@ -434,14 +434,16 @@ export function computePedestrianAvoidance(
 
   for (let i = 0; i < hazardCount; i++) {
     const h = hazards[i];
+    const radius = 3.8;
+    const dx = px - h.x;
+    const dz = pz - h.z;
+    // Nearly every vehicle is streets away: this check runs for each of them and each walker.
+    if (dx > radius || dx < -radius || dz > radius || dz < -radius) continue;
     if (h.y !== undefined && Math.abs(h.y - 0.8) > MAX_THREAT_DY_M) continue;
     const speed = Math.hypot(h.vx, h.vz);
     // Only steer smoothly around stopped/slow cars (fast cars trigger dive/hop instead).
     if (speed > 3.8) continue;
-    const dx = px - h.x;
-    const dz = pz - h.z;
     const dist = Math.hypot(dx, dz);
-    const radius = 3.8;
     if (dist > 0.05 && dist < radius) {
       const push = (1 - dist / radius) * 2.2;
       sx += (dx / dist) * push;

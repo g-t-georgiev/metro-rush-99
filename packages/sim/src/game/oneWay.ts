@@ -24,6 +24,11 @@ export function isTrafficNode(node: Readonly<CityRoadNode>): boolean {
   return node.trafficOut ? node.trafficOut.length > 0 : node.neighbors.length > 0;
 }
 
+/** The same for cops on patrol. */
+export function isPatrolNode(node: Readonly<CityRoadNode>): boolean {
+  return node.patrolOut ? node.patrolOut.length > 0 : node.neighbors.length > 0;
+}
+
 /**
  * Fills in `trafficOut` and `patrolOut` on every node of a network with
  * one-way roads (others are left alone: every neighbour is fine there).

@@ -158,6 +158,9 @@
                   "freeway"
                 ]
               },
+              "oneWay": {
+                "type": "boolean"
+              },
               "bankDeg": {
                 "type": "number"
               },

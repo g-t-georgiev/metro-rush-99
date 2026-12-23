@@ -3,7 +3,7 @@ import { bakeLevel } from '@metro/sim/game/cityBake';
 import { createCitySim } from '@metro/sim/game/citySim';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { ContentFormat, Level } from '@metro/content';
-import { buildSidewalkNetwork, isDiveThreat, isHopThreat, isPointOnGroundRoad } from '@metro/sim/game/pedestrianRules';
+import { buildSidewalkNetwork, isDiveThreat, isHopThreat, isPointOnGroundRoad, isWalkClear, pickNextSidewalkSegment } from '@metro/sim/game/pedestrianRules';
 import { intersectionClearanceSpeedLimit, rightOfWaySpeedLimit, STOP_LINE_M } from '@metro/sim/game/trafficRules';
 import { RAIL_VIS_W, resolveDeckRailSpans } from '@metro/sim/game/roadDecks';
 import { nodeY } from '@metro/sim/game/roadNetwork';
@@ -143,6 +143,38 @@ describe('pedestrian elevation filtering & road keep-out', () => {
       const mx = (seg.ax + seg.bx) * 0.5;
       const mz = (seg.az + seg.bz) * 0.5;
       expect(isPointOnGroundRoad(nodes, [groundEdges[1]], mx, mz, -0.5)).toBe(false);
+    }
+  });
+
+  test('sidewalks stop at a crossing road, and walkers never step over it but on a crosswalk', () => {
+    const nodes: CityRoadNode[] = [
+      { id: 0, x: -60, z: 0, neighbors: [2] },
+      { id: 1, x: 60, z: 0, neighbors: [2] },
+      { id: 2, x: 0, z: 0, neighbors: [0, 1, 3, 4] },
+      { id: 3, x: 0, z: -60, neighbors: [2] },
+      { id: 4, x: 0, z: 60, neighbors: [2] },
+    ];
+    const roads = [
+      { a: 0, b: 2, halfWidth: 7 },
+      { a: 2, b: 1, halfWidth: 7 },
+      { a: 3, b: 2, halfWidth: 7 },
+      { a: 2, b: 4, halfWidth: 7 },
+    ];
+    const walks = roads.map((e) => ({ ...e, halfWidth: e.halfWidth + 4 }));
+    const span = { a: { x: 12, z: -9 }, b: { x: 12, z: 9 }, trafficAxis: 'ew' as const };
+    const net = buildSidewalkNetwork(nodes, walks, [{ node: nodes[2], span }], roads);
+    // Both sides of each of the four streets, cut back to the corners.
+    expect(net.segments.filter((s) => !s.crossing).length).toBe(8);
+    for (const s of net.segments) {
+      if (s.crossing) continue;
+      expect(isWalkClear(net, s.ax, s.az, s.bx, s.bz)).toBe(true);
+    }
+    // From every corner, whatever comes next is reached without stepping onto a road.
+    for (const s of net.segments) {
+      for (let seed = 0; seed < 6; seed++) {
+        const next = pickNextSidewalkSegment(net, s.bx, s.bz, s.key, seed);
+        if (next) expect(isWalkClear(net, s.bx, s.bz, next.ax, next.az)).toBe(true);
+      }
     }
   });
 });
