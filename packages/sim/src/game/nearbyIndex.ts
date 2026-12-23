@@ -1,6 +1,7 @@
+import { cellKey } from '../engine/cellKey';
+
 const CELL_M = 24;
 const NONE: readonly never[] = [];
-const keyOf = (i: number, j: number) => (i + 32768) * 65536 + (j + 32768);
 
 /**
  * Moving things, filed again every step, for many askers who each care only
@@ -24,7 +25,7 @@ export class NearbyIndex<T> {
     // Filed in the cells around it too, so asking is one lookup.
     for (let i = ci - 1; i <= ci + 1; i++) {
       for (let j = cj - 1; j <= cj + 1; j++) {
-        const k = keyOf(i, j);
+        const k = cellKey(i, j);
         let cell = this.cells.get(k);
         if (!cell) this.cells.set(k, (cell = []));
         if (cell.length === 0) this.used.push(cell);
@@ -34,6 +35,6 @@ export class NearbyIndex<T> {
   }
 
   public near(x: number, z: number): readonly T[] {
-    return this.cells.get(keyOf(Math.floor(x / CELL_M), Math.floor(z / CELL_M))) ?? NONE;
+    return this.cells.get(cellKey(Math.floor(x / CELL_M), Math.floor(z / CELL_M))) ?? NONE;
   }
 }

@@ -1,3 +1,4 @@
+import { cellKey } from '../engine/cellKey';
 import { clamp } from '../engine/math';
 import { RaycastVehicle, StaticBoxCollider, StaticCollider } from '../engine/physics';
 import type { CitySim } from './citySim';
@@ -165,17 +166,37 @@ export function timeOfDayTrafficMultiplier(tod: BubbleTimeOfDay): number {
   }
 }
 
+/** Junctions near each square of the map, in their own order; asked for every step. */
+const zoneNodes = new WeakMap<object, Map<number, readonly number[]>>();
+const ZONE_CELL_M = 64;
+const ZONE_RADIUS_M = 280;
+
+/** Every node that can be within `radiusM` of a point in the square (`ix`, `iz`), by its place in `nodes`. */
+function nodesNearCell(nodes: ReadonlyArray<{ x: number; z: number }>, ix: number, iz: number, radiusM: number): readonly number[] {
+  let cells = zoneNodes.get(nodes);
+  if (!cells) zoneNodes.set(nodes, (cells = new Map()));
+  const key = cellKey(ix, iz);
+  let near = cells.get(key);
+  if (!near) {
+    const reach = radiusM + ZONE_CELL_M * 0.5 + 1;
+    const [cx, cz] = [(ix + 0.5) * ZONE_CELL_M, (iz + 0.5) * ZONE_CELL_M];
+    near = nodes.flatMap((n, i) => (Math.abs(n.x - cx) <= reach && Math.abs(n.z - cz) <= reach ? [i] : []));
+    cells.set(key, near);
+  }
+  return near;
+}
+
 /** Estimates zone traffic density (dense downtown intersections vs outer roads) around bubble center. */
 export function computeZoneDensityFactor(
   nodes: ReadonlyArray<{ x: number; z: number; neighbors: readonly number[] }>,
   centerX: number,
   centerZ: number,
-  radiusM = 280,
 ): number {
-  const r2 = radiusM * radiusM;
+  const r2 = ZONE_RADIUS_M * ZONE_RADIUS_M;
   let arterialCount = 0;
-  for (let i = 0; i < nodes.length; i++) {
-    const n = nodes[i];
+  const near = nodesNearCell(nodes, Math.floor(centerX / ZONE_CELL_M), Math.floor(centerZ / ZONE_CELL_M), ZONE_RADIUS_M);
+  for (let i = 0; i < near.length; i++) {
+    const n = nodes[near[i]];
     if (n.neighbors.length === 0) continue;
     const dx = n.x - centerX;
     const dz = n.z - centerZ;

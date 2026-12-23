@@ -1,3 +1,4 @@
+import { cellKey } from '../engine/cellKey';
 import type { StaticBoxCollider } from '../engine/physics';
 
 const CELL_M = 48;
@@ -20,7 +21,7 @@ export class BoxGrid {
       const pad = padM * Math.SQRT2 + 0.01;
       for (let i = Math.floor((minX - pad) / CELL_M); i <= Math.floor((maxX + pad) / CELL_M); i++) {
         for (let j = Math.floor((minZ - pad) / CELL_M); j <= Math.floor((maxZ + pad) / CELL_M); j++) {
-          const k = keyOf(i, j);
+          const k = cellKey(i, j);
           const cell = this.cells.get(k);
           if (cell) cell.push(b);
           else this.cells.set(k, [b]);
@@ -30,9 +31,8 @@ export class BoxGrid {
   }
 
   public near(x: number, z: number): readonly StaticBoxCollider[] {
-    return this.cells.get(keyOf(Math.floor(x / CELL_M), Math.floor(z / CELL_M))) ?? NONE;
+    return this.cells.get(cellKey(Math.floor(x / CELL_M), Math.floor(z / CELL_M))) ?? NONE;
   }
 }
 
 const NONE: readonly StaticBoxCollider[] = [];
-const keyOf = (i: number, j: number) => (i + 32768) * 65536 + (j + 32768);
