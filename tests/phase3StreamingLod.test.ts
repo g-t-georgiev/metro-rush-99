@@ -254,6 +254,24 @@ describe('Phase 3: Worker Decode, GPU Budgets, HLODs & Horizon Vistas', () => {
     expect(hlodTris).toBeLessThan(detailedTris * 0.65);
   });
 
+  test('a far cluster has no walls that stand where no building does', () => {
+    const buildings = bake.pieces.filter((p) => !p.circuitOnly && p.builder === 'box' && p.size[1] >= 5).slice(0, 80);
+    const { positions, indices } = buildHlodClusterMesh(buildings, 0, 0)!;
+    let stray = 0;
+    for (let t = 0; t < indices.length; t += 3) {
+      const mid = [0, 1, 2].map((axis) => (positions[indices[t] * 3 + axis] + positions[indices[t + 1] * 3 + axis] + positions[indices[t + 2] * 3 + axis]) / 3);
+      const onBuilding = buildings.some((p) => {
+        const c = Math.cos(p.yawRad);
+        const n = Math.sin(p.yawRad);
+        const dx = mid[0] - p.x;
+        const dz = mid[2] - p.z;
+        return Math.abs(dx * c - dz * n) <= p.size[0] / 2 + 0.1 && Math.abs(dx * n + dz * c) <= p.size[2] / 2 + 0.1 && mid[1] <= p.y + p.size[1] + 0.1;
+      });
+      if (!onBuilding) stray++;
+    }
+    expect(stray).toBe(0);
+  });
+
   test('Clipmap terrain tiers, horizon skyline ring, mip tiers, and Bayer dither crossfades work cleanly', () => {
     const clip = buildClipmapGroundMeshes(bake.halfExtent, 280);
     expect(clip.inner.indices.length).toBeGreaterThan(clip.mid.indices.length);

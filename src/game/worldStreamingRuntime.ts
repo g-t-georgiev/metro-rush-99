@@ -12,7 +12,6 @@ import {
   WorldStreamingStateMachine,
 } from '@metro/sim/game/worldStreaming';
 import { GpuBudgetFrameStats, GpuUploadBudget } from '../engine/gpuUploadBudget';
-import { simplifyMeshForLod } from '../engine/lodGenerator';
 import { createBoxMesh, createBuilder, createCylinderMesh, createRampMesh, mergePlacedMeshes, MeshData, PlacedMesh } from '../engine/mesh';
 import { TextureMipStreamer } from '../engine/mipStreamer';
 import { GPUMesh, meshByteSize, RenderItem, WebGL2Renderer } from '../engine/renderer';
@@ -147,8 +146,9 @@ export function buildHlodClusterMesh(
     });
   }
   if (placed.length === 0) return null;
-  const merged = mergePlacedMeshes(placed, centerX, centerZ);
-  return simplifyMeshForLod(merged, 0.25);
+  // Boxes are as simple as it gets: merging their corners any further joins one building to the
+  // next with walls that aren't there.
+  return mergePlacedMeshes(placed, centerX, centerZ);
 }
 
 function createSubdividedPlaneMesh(
@@ -513,7 +513,7 @@ export class CityStreamingDirector {
 
     const token = this.nextToken++;
     this.inflightTokens.set(key, token);
-    void this.worker.decodeMeshAsync(clusterCpu, 0.3).then((res) => {
+    void this.worker.decodeMeshAsync(clusterCpu).then((res) => {
       if (this.disposed || this.inflightTokens.get(key) !== token || !entry.desiredActive) {
         return;
       }
