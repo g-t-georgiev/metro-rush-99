@@ -314,7 +314,8 @@ export class AgentLocomotionSystem extends System {
     const gripYawLimit = speedNow > 0.5 ? steer.cornerAccel / speedNow : kinematicYawLimit;
     const maxYawRate = Math.min(steer.turnRate, kinematicYawLimit, gripYawLimit);
     const turn = maxYawRate * dt;
-    body.headingRad += clamp(aiAngleDiff(body.headingRad, desiredHeading), -turn, turn);
+    const towardTarget = clamp(aiAngleDiff(body.headingRad, desiredHeading), -turn, turn);
+    body.headingRad += towardTarget;
 
     const fx = -Math.sin(body.headingRad);
     const fz = -Math.cos(body.headingRad);
@@ -345,8 +346,13 @@ export class AgentLocomotionSystem extends System {
       if (hit && hit.distance < 7.2) {
         const cross = fx * hit.normal.z - fz * hit.normal.x;
         const side = angleDiff(body.headingRad, desiredHeading);
-        const away = cross > 0.05 ? -1 : cross < -0.05 ? 1 : side >= 0 ? 1 : -1;
-        body.headingRad += away * Math.min(maxYawRate * 1.15, steer.turnRate * 1.4) * dt;
+        // cross is -d(forward·normal)/dheading, so turning against its sign swings the
+        // nose off the wall. Head-on, turn toward the side the target is on. The turn
+        // toward the target is taken back first: the two would cancel out.
+        const normalSide = cross > 0.05 ? -1 : cross < -0.05 ? 1 : 0;
+        // In a tight turn already, keep turning: the wall is on the way round.
+        const away = normalSide === 0 || Math.abs(side) > 0.7 ? (side >= 0 ? 1 : -1) : normalSide;
+        body.headingRad += away * Math.min(kinematicYawLimit, steer.turnRate * 1.4) * dt - towardTarget;
         speedMul = hit.distance < 3.5 ? 0.25 : 0.6;
       }
     }

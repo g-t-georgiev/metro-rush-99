@@ -1,3 +1,4 @@
+import { isTrafficNode, patrolWays, trafficWays } from './oneWay';
 import { ECSWorld, EntityId } from '@metro/shared';
 import {
   ActiveComponent,
@@ -23,7 +24,7 @@ type RGBA = [number, number, number, number];
 /** Junctions cars can spawn at: closed ones (no links) are skipped. */
 /** Where cars start: open junctions on the street (a car put down on a freeway would drop to the street below). */
 function openNodes(roadGraph: CityRoadGraph): CityRoadGraph['nodes'] {
-  return roadGraph.nodes.filter((n) => n.neighbors.length > 0 && (n.y ?? 0) < 0.3);
+  return roadGraph.nodes.filter((n) => isTrafficNode(n) && (n.y ?? 0) < 0.3);
 }
 
 /**
@@ -127,7 +128,7 @@ export class EntityFactory {
       brain.paintTint = tint;
       brain.plateCode = generateTrafficPlateCode(i + 17);
       this.ecs
-        .addComponent(eid, RouteFollowerComponent, new RouteFollowerComponent(node.id, node.neighbors[0] ?? 0))
+        .addComponent(eid, RouteFollowerComponent, new RouteFollowerComponent(node.id, trafficWays(node)[0] ?? 0))
         .addComponent(eid, TrafficBrainComponent, brain);
       ids.push(eid);
     });
@@ -151,7 +152,7 @@ export class EntityFactory {
         active: true,
       });
       this.ecs
-        .addComponent(eid, RouteFollowerComponent, new RouteFollowerComponent(node.id, node.neighbors[0] ?? 0))
+        .addComponent(eid, RouteFollowerComponent, new RouteFollowerComponent(node.id, patrolWays(node)[0] ?? 0))
         .addComponent(eid, PoliceBrainComponent, new PoliceBrainComponent());
       ids.push(eid);
     });

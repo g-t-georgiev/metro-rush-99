@@ -16,7 +16,8 @@
           [-958.2, 557.8],
           [-755.8, 715]
         ],
-        "widthM": 9
+        "widthM": 9,
+        "oneWay": true
       },
       {
         "points": [
@@ -39,7 +40,8 @@
           [-832.8, 1088],
           [-788.7, 1024.9]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
@@ -56,7 +58,8 @@
           [-768.6, 1000.9],
           [-726, 937.8]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
@@ -86,7 +89,8 @@
           [-875.9, 904.4],
           [-974.6, 1088]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
@@ -100,7 +104,8 @@
           [-958.2, 557.8],
           [-1087.3, 722.5]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
@@ -156,7 +161,8 @@
           [-764.2, 949.4],
           [-754.9, 918.9]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
@@ -184,7 +190,8 @@
           [-822.4, 800.8],
           [-839.7, 826.8],
           [-850.7, 851.8]
-        ]
+        ],
+        "oneWay": true
       },
       {
         "points": [
@@ -198,63 +205,72 @@
           [-754.9, 918.9],
           [-656.5, 792.2]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [-656.5, 792.2],
           [-557, 869.4]
         ],
-        "widthM": 9
+        "widthM": 9,
+        "oneWay": true
       },
       {
         "points": [
           [-656.5, 792.2],
           [-551.2, 657.1]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [-705.4, 754.2],
           [-656.5, 792.2]
         ],
-        "widthM": 9
+        "widthM": 9,
+        "oneWay": true
       },
       {
         "points": [
           [-755.8, 715],
           [-822.4, 800.8]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [-755.8, 715],
           [-705.4, 754.2]
         ],
-        "widthM": 9
+        "widthM": 9,
+        "oneWay": true
       },
       {
         "points": [
           [-736.5, 690.2],
           [-755.8, 715]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
           [-634.1, 558.2],
           [-736.5, 690.2]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [-774.4, 985.6],
           [-764.2, 949.4]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
@@ -275,7 +291,8 @@
           [-788.7, 1024.9],
           [-774.4, 985.6]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
@@ -291,14 +308,16 @@
           [50.4, 1088],
           [-187.1, 903.3]
         ],
-        "widthM": 9
+        "widthM": 9,
+        "oneWay": true
       },
       {
         "points": [
           [-393.2, 996.7],
           [-275.5, 1088]
         ],
-        "widthM": 9
+        "widthM": 9,
+        "oneWay": true
       },
       {
         "points": [
@@ -334,21 +353,24 @@
           [-533.5, 634.2],
           [-583.8, 595.8]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
           [-504.1, 1088],
           [-522.2, 1076.7]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
           [-187.1, 903.3],
           [-280.3, 830.5]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
@@ -374,7 +396,8 @@
           [-280.3, 830.5],
           [-334.7, 789.4]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
@@ -515,7 +538,8 @@
           [-533.5, 634.2],
           [-439.5, 512.9]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
@@ -591,35 +615,40 @@
           [-406, 735.6],
           [-435.3, 712.8]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [-514.6, 648.8],
           [-533.5, 634.2]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
           [-359.2, 771],
           [-406, 735.6]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
           [-435.3, 712.8],
           [-484.3, 672.2]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
           [-448.5, 953.7],
           [-393.2, 996.7]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
@@ -646,7 +675,8 @@
           [-557, 869.4],
           [-448.5, 953.7]
         ],
-        "widthM": 9
+        "widthM": 9,
+        "oneWay": true
       },
       {
         "points": [
@@ -668,28 +698,32 @@
           [-484.3, 672.2],
           [-514.6, 648.8]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
           [-334.7, 789.4],
           [-359.2, 771]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [-542.4, 645.6],
           [-533.5, 634.2]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
           [-551.2, 657.1],
           [-542.4, 645.6]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
@@ -719,7 +753,8 @@
           [159.6, 724.6],
           [314, 581.8]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
@@ -727,7 +762,8 @@
           [263.1, 1071.3]
         ],
         "widthM": 9,
-        "kind": "local"
+        "kind": "local",
+        "oneWay": true
       },
       {
         "points": [
@@ -794,7 +830,8 @@
           [538.6, 829.5],
           [530, 824.5]
         ],
-        "widthM": 6
+        "widthM": 6,
+        "oneWay": true
       },
       {
         "points": [
@@ -808,7 +845,8 @@
           [250.4, 1088]
         ],
         "widthM": 9,
-        "kind": "local"
+        "kind": "local",
+        "oneWay": true
       },
       {
         "points": [
@@ -904,7 +942,8 @@
           [91.8, 648.5],
           [129.7, 689]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
@@ -912,13 +951,15 @@
           [134.4, 697.7],
           [159.6, 724.6]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [72.9, 625.9],
           [91.8, 648.5]
-        ]
+        ],
+        "oneWay": true
       },
       {
         "points": [
@@ -1032,14 +1073,16 @@
           [165.9, 714.8],
           [179.7, 705.7]
         ],
-        "widthM": 6
+        "widthM": 6,
+        "oneWay": true
       },
       {
         "points": [
           [56.6, 606.3],
           [72.9, 625.9]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
@@ -1158,7 +1201,8 @@
           [990.3, 539.5],
           [1088, 614.1]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
@@ -1180,7 +1224,8 @@
           [-968.2, 548.9],
           [-958.2, 557.8]
         ],
-        "widthM": 9
+        "widthM": 9,
+        "oneWay": true
       },
       {
         "points": [
@@ -1188,7 +1233,8 @@
           [-789.4, 141.2],
           [-751.7, 92.3]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
@@ -1209,14 +1255,16 @@
           [-836.4, 403.7],
           [-862.8, 438.7]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [-463.4, -72.4],
           [-667.9, 190.9]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
@@ -1285,14 +1333,16 @@
           [-862.8, 438.7],
           [-958.2, 557.8]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
           [-508.6, 396.7],
           [-634.1, 558.2]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
@@ -1308,7 +1358,8 @@
           [-1035.4, 537.1],
           [-1018.8, 536.9]
         ],
-        "widthM": 8
+        "widthM": 8,
+        "oneWay": true
       },
       {
         "points": [
@@ -1321,7 +1372,8 @@
           [-765.2, 18.1],
           [-725.6, 39.6],
           [-711.4, 41.6]
-        ]
+        ],
+        "oneWay": true
       },
       {
         "points": [
@@ -1390,21 +1442,24 @@
         "points": [
           [-667.9, 190.9],
           [-710.1, 244.9]
-        ]
+        ],
+        "oneWay": true
       },
       {
         "points": [
           [-710.1, 244.9],
           [-802, 364]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [-683.7, 7.1],
           [-606.9, -95]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
@@ -1425,20 +1480,23 @@
           [-700.9, 30.2],
           [-683.7, 7.1]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [-835.7, -19.7],
           [-765.2, 18.1]
-        ]
+        ],
+        "oneWay": true
       },
       {
         "points": [
           [-667.9, 531.8],
           [-800.2, 430.8]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
@@ -1454,7 +1512,8 @@
           [-751.7, 92.3],
           [-711.4, 41.6]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
@@ -1471,13 +1530,15 @@
           [-638.7, 47.8],
           [-626.2, 56.2]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
           [-626.2, 56.2],
           [-587, 87.1]
-        ]
+        ],
+        "oneWay": true
       },
       {
         "points": [
@@ -1485,28 +1546,32 @@
           [-828.4, 392.8],
           [-836.4, 403.7]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [-609.6, 576.5],
           [-634.1, 558.2]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
           [-800.2, 430.8],
           [-836.4, 403.7]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
           [-634.1, 558.2],
           [-667.9, 531.8]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
@@ -1527,14 +1592,16 @@
           [-164.1, 159.2],
           [-41.3, -0.4]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
           [-587, 87.1],
           [-420.2, 215.3]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
@@ -1548,21 +1615,24 @@
           [-263.5, 82.5],
           [-343.7, 19.3]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [-387.3, 240.5],
           [-217.4, 373]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [-140.7, -78.1],
           [-263.5, 82.5]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
@@ -1642,7 +1712,8 @@
           [-90.5, 471.9],
           [1.7, 544]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
@@ -1680,7 +1751,8 @@
         "points": [
           [-478.5, 358],
           [-508.6, 396.7]
-        ]
+        ],
+        "oneWay": true
       },
       {
         "points": [
@@ -1727,7 +1799,8 @@
           [-420.2, 215.3],
           [-387.3, 240.5]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
@@ -1741,7 +1814,8 @@
           [-42.5, 253.6],
           [-65.1, 236.3]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
@@ -1755,14 +1829,16 @@
           [-188.6, 395.5],
           [-116.2, 451.9]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [-217.4, 373],
           [-188.6, 395.5]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
@@ -1776,35 +1852,40 @@
           [-287.7, 318.2],
           [-198.9, 204.1]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [-65.1, 236.3],
           [-164.1, 159.2]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [35.4, 313.6],
           [-42.5, 253.6]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
           [-363.6, 3.7],
           [-463.4, -72.4]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
           [-408.9, 474],
           [-287.7, 318.2]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
@@ -1818,91 +1899,104 @@
           [-387.3, 240.5],
           [-456.8, 330]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [-364.7, 211.6],
           [-387.3, 240.5]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
           [-456.8, 330],
           [-472.9, 350.8]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
           [-472.9, 350.8],
           [-478.5, 358]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
           [-439.5, 512.9],
           [-408.9, 474]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
           [-164.1, 159.2],
           [-231.4, 107]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [-231.4, 107],
           [-263.5, 82.5]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
           [-263.5, 82.5],
           [-364.7, 211.6]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [-343.7, 19.3],
           [-363.6, 3.7]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
           [-116.2, 451.9],
           [-90.5, 471.9]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
           [-193.3, 197],
           [-164.1, 159.2]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
           [-198.9, 204.1],
           [-193.3, 197]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [-583.8, 595.8],
           [-609.6, 576.5]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
@@ -1929,7 +2023,8 @@
           [70.5, 505.7],
           [177.6, 425.2]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
@@ -1945,42 +2040,48 @@
           [222, 480.7],
           [177.6, 425.2]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
           [255.5, 229],
           [232, 258]
         ],
-        "widthM": 11
+        "widthM": 11,
+        "oneWay": true
       },
       {
         "points": [
           [342.4, 295.3],
           [435.9, 191.9]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [132.1, 388],
           [35.4, 313.6]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
           [9.1, 552.2],
           [56.6, 606.3]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [476.9, 146.6],
           [560.9, 221.4]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
@@ -2022,14 +2123,16 @@
           [282.1, -6.1],
           [379.3, 71.3]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [379.3, 71.3],
           [429.9, 109.7]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
@@ -2053,7 +2156,8 @@
           [59.6, 506.8],
           [70.5, 505.7]
         ],
-        "widthM": 6
+        "widthM": 6,
+        "oneWay": true
       },
       {
         "points": [
@@ -2086,21 +2190,24 @@
           [54.2, 487.8],
           [39.1, 511.8]
         ],
-        "widthM": 11
+        "widthM": 11,
+        "oneWay": true
       },
       {
         "points": [
           [33.5, 519.2],
           [9.1, 552.2]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [314, 581.8],
           [277.3, 541.8]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
@@ -2149,7 +2256,8 @@
           [435.9, 191.9],
           [476.9, 146.6]
         ],
-        "widthM": 11
+        "widthM": 11,
+        "oneWay": true
       },
       {
         "points": [
@@ -2170,7 +2278,8 @@
           [501.3, -89],
           [411.6, 28]
         ],
-        "widthM": 11
+        "widthM": 11,
+        "oneWay": true
       },
       {
         "points": [
@@ -2185,7 +2294,8 @@
           [429.9, 109.7],
           [476.9, 146.6]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
@@ -2199,28 +2309,32 @@
           [579, 23.4],
           [603.9, -9.1]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [476.9, 146.6],
           [568.1, 36.7]
         ],
-        "widthM": 11
+        "widthM": 11,
+        "oneWay": true
       },
       {
         "points": [
           [177.6, 425.2],
           [342.4, 295.3]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [1.7, 544],
           [9.1, 552.2]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
@@ -2236,42 +2350,48 @@
           [560.9, 221.4],
           [660.2, 293.9]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [379.3, 71.3],
           [300.7, 169.2]
         ],
-        "widthM": 11
+        "widthM": 11,
+        "oneWay": true
       },
       {
         "points": [
           [177.6, 425.2],
           [132.1, 388]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
           [132.1, 388],
           [64.7, 475.5]
         ],
-        "widthM": 11
+        "widthM": 11,
+        "oneWay": true
       },
       {
         "points": [
           [60.5, 480.3],
           [54.2, 487.8]
         ],
-        "widthM": 11
+        "widthM": 11,
+        "oneWay": true
       },
       {
         "points": [
           [9.1, 552.2],
           [70.5, 505.7]
         ],
-        "widthM": 11
+        "widthM": 11,
+        "oneWay": true
       },
       {
         "points": [
@@ -2292,27 +2412,31 @@
           [411.6, 28],
           [379.3, 71.3]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [277.1, 199.8],
           [255.5, 229]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [39.1, 511.8],
           [33.5, 519.2]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [277.3, 541.8],
           [256.4, 519]
-        ]
+        ],
+        "oneWay": true
       },
       {
         "points": [
@@ -2326,14 +2450,16 @@
           [568.1, 36.7],
           [579, 23.4]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [64.7, 475.5],
           [60.5, 480.3]
         ],
-        "widthM": 11
+        "widthM": 11,
+        "oneWay": true
       },
       {
         "points": [
@@ -2347,7 +2473,8 @@
           [232, 258],
           [132.1, 388]
         ],
-        "widthM": 11
+        "widthM": 11,
+        "oneWay": true
       },
       {
         "points": [
@@ -2361,14 +2488,16 @@
           [286.3, 187.5],
           [277.1, 199.8]
         ],
-        "widthM": 11
+        "widthM": 11,
+        "oneWay": true
       },
       {
         "points": [
           [300.7, 169.2],
           [286.3, 187.5]
         ],
-        "widthM": 11
+        "widthM": 11,
+        "oneWay": true
       },
       {
         "points": [
@@ -2402,7 +2531,8 @@
           [1088, 304.5],
           [1050.7, 276.4]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
@@ -2412,7 +2542,8 @@
           [966.9, 21.5],
           [1088, 72.4]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
@@ -2434,14 +2565,16 @@
           [692.1, 59.7],
           [603.9, -9.1]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [660.2, 293.9],
           [734, 345.8]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
@@ -2450,7 +2583,8 @@
           [1072.5, 181.7]
         ],
         "widthM": 10,
-        "kind": "local"
+        "kind": "local",
+        "oneWay": true
       },
       {
         "points": [
@@ -2464,7 +2598,8 @@
           [911.4, 116]
         ],
         "widthM": 6,
-        "kind": "local"
+        "kind": "local",
+        "oneWay": true
       },
       {
         "points": [
@@ -2472,7 +2607,8 @@
           [876.6, 200.9],
           [854.1, 188.4]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
@@ -2549,14 +2685,16 @@
           [854.1, 188.4],
           [818, 160.1]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [720.6, 82.8],
           [692.1, 59.7]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
@@ -2569,14 +2707,16 @@
           [782.7, 132.5],
           [720.6, 82.8]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [818, 160.1],
           [782.7, 132.5]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
@@ -2590,7 +2730,8 @@
           [907.3, 480.3],
           [946.7, 508.1]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
@@ -2611,7 +2752,8 @@
           [734, 345.8],
           [821.5, 416.4]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
@@ -2626,7 +2768,8 @@
           [1050.7, 276.4],
           [1031.7, 265.1]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
@@ -2647,7 +2790,8 @@
           [821.5, 416.4],
           [907.3, 480.3]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
@@ -2695,7 +2839,8 @@
           [-878.7, -301.1, 7]
         ],
         "widthM": 9,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -2703,7 +2848,8 @@
           [-965.3, -272, 7]
         ],
         "widthM": 9,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -2716,8 +2862,9 @@
           [-1074.5, -206.1],
           [-1078, -183.3]
         ],
-        "widthM": 6,
-        "kind": "freeway"
+        "widthM": 8.5,
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -2729,8 +2876,9 @@
           [-1060.5, -293.4],
           [-1088, -308.3]
         ],
-        "widthM": 6,
-        "kind": "freeway"
+        "widthM": 8.5,
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -2738,7 +2886,8 @@
           [-1018.1, -146.9, 7]
         ],
         "widthM": 9,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -2747,7 +2896,8 @@
           [-859.2, -32.8]
         ],
         "widthM": 13,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -2756,7 +2906,8 @@
           [-930, -277.3, 7]
         ],
         "widthM": 9,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -2764,14 +2915,16 @@
           [-842.6, -313.8, 7]
         ],
         "widthM": 23,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
           [-858.9, -302.1, 7],
           [-964.7, -225.7]
         ],
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -2798,7 +2951,8 @@
           [-839.5, -295.1, 7]
         ],
         "widthM": 16,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -2806,7 +2960,8 @@
           [-1082.5, -102, 7]
         ],
         "widthM": 9,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -2814,7 +2969,8 @@
           [-813.4, -314.5, 7]
         ],
         "widthM": 13,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -2822,7 +2978,8 @@
           [-1031.8, -153.1, 7]
         ],
         "widthM": 16,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -2836,15 +2993,17 @@
           [-947.3, -114.8, 7]
         ],
         "widthM": 6,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
           [-1059.8, -168.4, 7],
           [-1088, -137.1, 7]
         ],
-        "widthM": 6,
-        "kind": "freeway"
+        "widthM": 8.5,
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -2852,7 +3011,8 @@
           [-684.6, -385.2, 1.9]
         ],
         "widthM": 13,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -2861,7 +3021,8 @@
           [-828.1, -280.7, 7]
         ],
         "widthM": 9,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -2869,21 +3030,24 @@
           [-735.6, -347.2, 7]
         ],
         "widthM": 13,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
           [-487.7, -572.9],
           [-679.1, -432.9]
         ],
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
           [-1041.1, -170.1, 7],
           [-1088, -136.3, 7]
         ],
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -2893,7 +3057,8 @@
           [-559.4, -499.3]
         ],
         "widthM": 13,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -2902,8 +3067,9 @@
           [-761.1, -296.2],
           [-762.1, -315.9]
         ],
-        "widthM": 8,
-        "kind": "freeway"
+        "widthM": 8.5,
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -2911,7 +3077,8 @@
           [-1079.9, -99.5, 7]
         ],
         "widthM": 6,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -2920,7 +3087,8 @@
           [-972.8, -249.9]
         ],
         "widthM": 9,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -2931,8 +3099,9 @@
           [-867.2, -246.2, 2.8],
           [-828.1, -280.7, 7]
         ],
-        "widthM": 8,
-        "kind": "freeway"
+        "widthM": 8.5,
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -2948,7 +3117,8 @@
           [-1079.1, -202.6],
           [-1078, -183.3]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
@@ -2963,14 +3133,16 @@
           [-1088, -151.4],
           [-1032.4, -120]
         ],
-        "widthM": 8
+        "widthM": 8,
+        "oneWay": true
       },
       {
         "points": [
           [-983.3, -98.2],
           [-969.5, -90.7]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
@@ -3014,7 +3186,8 @@
         "points": [
           [-859.2, -32.8],
           [-835.7, -19.7]
-        ]
+        ],
+        "oneWay": true
       },
       {
         "points": [
@@ -3023,7 +3196,8 @@
           [-1056.3, -146.3],
           [-1023.9, -125.3]
         ],
-        "widthM": 11
+        "widthM": 11,
+        "oneWay": true
       },
       {
         "points": [
@@ -3033,14 +3207,16 @@
           [-1031.2, -346.1],
           [-1088, -337.4]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
           [-566.5, -148.9],
           [-704.3, -236.6]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
@@ -3048,7 +3224,8 @@
           [-836.5, -309.1],
           [-880, -321.7]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
@@ -3080,14 +3257,16 @@
           [-886.3, -45.2],
           [-859.2, -32.8]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [-873, -419.6],
           [-898.4, -366.3]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
@@ -3096,14 +3275,16 @@
           [-856.1, -429.1],
           [-858, -437.2]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
           [-745.5, -265],
           [-772.5, -279.9]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
@@ -3189,7 +3370,8 @@
           [-904.5, -74.7, 2.3]
         ],
         "widthM": 9,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -3239,7 +3421,8 @@
           [-907.2, -345.7],
           [-909.6, -328.7]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
@@ -3247,15 +3430,17 @@
           [-866.5, -432.9],
           [-873, -419.6]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
           [-972.8, -249.9],
           [-1007.1, -215.1, 1.4]
         ],
-        "widthM": 6,
-        "kind": "freeway"
+        "widthM": 8.5,
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -3264,7 +3449,8 @@
           [-1059.8, -168.4, 7]
         ],
         "widthM": 6,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -3279,7 +3465,8 @@
           [-964.7, -225.7],
           [-1041.1, -170.1, 7]
         ],
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -3293,37 +3480,42 @@
           [-1023.9, -125.3],
           [-983.3, -98.2]
         ],
-        "widthM": 11
+        "widthM": 11,
+        "oneWay": true
       },
       {
         "points": [
           [-1078, -183.3],
           [-1073.7, -169.4]
         ],
-        "widthM": 11
+        "widthM": 11,
+        "oneWay": true
       },
       {
         "points": [
           [-969.6, -121.5],
           [-960.6, -137.2]
         ],
-        "widthM": 8,
-        "kind": "freeway"
+        "widthM": 8.5,
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
           [-983.3, -98.2],
           [-969.6, -121.5]
         ],
-        "widthM": 8,
-        "kind": "freeway"
+        "widthM": 8.5,
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
           [-1032.4, -120],
           [-983.3, -98.2]
         ],
-        "widthM": 8
+        "widthM": 8,
+        "oneWay": true
       },
       {
         "points": [
@@ -3331,7 +3523,8 @@
           [-566.6, -473.5]
         ],
         "widthM": 13,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -3339,7 +3532,8 @@
           [-656.4, -406.2]
         ],
         "widthM": 13,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -3347,7 +3541,8 @@
           [-559.4, -499.3]
         ],
         "widthM": 8,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -3355,7 +3550,8 @@
           [-665.5, -410.4]
         ],
         "widthM": 8,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -3364,8 +3560,9 @@
           [-757.3, -333.8],
           [-747.2, -348.2]
         ],
-        "widthM": 8,
-        "kind": "freeway"
+        "widthM": 8.5,
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -3374,7 +3571,8 @@
           [-698.1, -386.3]
         ],
         "widthM": 8,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -3399,7 +3597,8 @@
           [-831.9, -321.7, 7]
         ],
         "widthM": 23,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -3407,7 +3606,8 @@
           [-739.7, -389.1]
         ],
         "widthM": 23,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -3421,48 +3621,55 @@
           [-957.3, -84],
           [-886.3, -45.2]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [-969.5, -90.7],
           [-957.3, -84]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [-880, -321.7],
           [-909.6, -328.7]
-        ]
+        ],
+        "oneWay": true
       },
       {
         "points": [
           [-772.5, -279.9],
           [-803.5, -295.1]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [-704.3, -236.6],
           [-719.2, -246.3]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [-842.6, -313.8, 7],
           [-858.9, -302.1, 7]
         ],
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
           [-719.2, -246.3],
           [-745.5, -265]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
@@ -3471,7 +3678,8 @@
           [-478.5, -624.4],
           [-515.9, -593.5]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
@@ -3499,7 +3707,8 @@
           [-375.7, -533.2, 1.3],
           [-366.2, -520.6]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
@@ -3508,7 +3717,8 @@
           [-348.4, -486.9]
         ],
         "widthM": 6,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -3522,7 +3732,8 @@
           [-384.1, -510.2]
         ],
         "widthM": 6,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -3543,7 +3754,8 @@
           [-399.9, -629.2]
         ],
         "widthM": 13,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -3553,14 +3765,16 @@
           [-487.7, -572.9]
         ],
         "widthM": 16,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
           [-515.9, -593.5],
           [-541.9, -575.1, 1.3]
         ],
-        "widthM": 11
+        "widthM": 11,
+        "oneWay": true
       },
       {
         "points": [
@@ -3570,8 +3784,9 @@
           [-432.3, -588, 7],
           [-426, -575.7, 7]
         ],
-        "widthM": 6,
-        "kind": "freeway"
+        "widthM": 8.5,
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -3585,7 +3800,8 @@
           [-515.9, -593.5]
         ],
         "widthM": 8,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -3605,7 +3821,8 @@
           [-216.1, -390.7],
           [-148.3, -337.5]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
@@ -3623,13 +3840,15 @@
           [-362.2, -562.9, 2.4]
         ],
         "widthM": 10,
-        "kind": "local"
+        "kind": "local",
+        "oneWay": true
       },
       {
         "points": [
           [-315.7, -469],
           [-266.2, -429.7]
-        ]
+        ],
+        "oneWay": true
       },
       {
         "points": [
@@ -3640,27 +3859,31 @@
           [-366.2, -520.6]
         ],
         "widthM": 10,
-        "kind": "local"
+        "kind": "local",
+        "oneWay": true
       },
       {
         "points": [
           [-253.6, -545.7],
           [-188.8, -625.9]
         ],
-        "widthM": 27
+        "widthM": 27,
+        "oneWay": true
       },
       {
         "points": [
           [-606.9, -95],
           [-566.5, -148.9]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
           [-141.7, -486.9],
           [-196.5, -416]
-        ]
+        ],
+        "oneWay": true
       },
       {
         "points": [
@@ -3668,14 +3891,16 @@
           [-65.4, -582.4],
           [-90.5, -552]
         ],
-        "widthM": 23
+        "widthM": 23,
+        "oneWay": true
       },
       {
         "points": [
           [-282.6, -303.9],
           [-340.9, -230.3]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
@@ -3689,20 +3914,23 @@
           [-119.1, -573.6],
           [-188.8, -625.9]
         ],
-        "widthM": 27
+        "widthM": 27,
+        "oneWay": true
       },
       {
         "points": [
           [-463.4, -72.4],
           [-566.5, -148.9]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
           [-383.1, -382.7],
           [-346.9, -429.3]
-        ]
+        ],
+        "oneWay": true
       },
       {
         "points": [
@@ -3743,7 +3971,8 @@
         "points": [
           [-250.5, -417.5],
           [-216.1, -390.7]
-        ]
+        ],
+        "oneWay": true
       },
       {
         "points": [
@@ -3752,7 +3981,8 @@
           [-325.1, -481.2],
           [-315.7, -469]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
@@ -3823,7 +4053,8 @@
           [-348.4, -486.9]
         ],
         "widthM": 9,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -3832,67 +4063,77 @@
           [-315.7, -469]
         ],
         "widthM": 13,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
           [-394.6, -648.4, 7],
           [-389.7, -601.7, 7]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [-474.8, -267.2],
           [-442.6, -308.3]
-        ]
+        ],
+        "oneWay": true
       },
       {
         "points": [
           [-541.9, -575.1, 1.3],
           [-590.2, -540.9, 6]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [-425.8, -120],
           [-463.4, -72.4]
-        ]
+        ],
+        "oneWay": true
       },
       {
         "points": [
           [-340.9, -230.3],
           [-425.8, -120]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
           [-346.9, -429.3],
           [-338, -441.1]
         ],
-        "widthM": 23
+        "widthM": 23,
+        "oneWay": true
       },
       {
         "points": [
           [-566.5, -148.9],
           [-474.8, -267.2]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
           [-338, -441.1],
           [-315.7, -469]
         ],
-        "widthM": 27
+        "widthM": 27,
+        "oneWay": true
       },
       {
         "points": [
           [-148.3, -337.5],
           [-116.7, -313]
-        ]
+        ],
+        "oneWay": true
       },
       {
         "points": [
@@ -3920,7 +4161,8 @@
           [-41.3, -0.4],
           [84.2, -160.5]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
@@ -3934,7 +4176,8 @@
           [-216.1, -390.7],
           [-263.9, -328.6]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
@@ -3948,14 +4191,16 @@
           [-17.1, -236],
           [-82.8, -151.9]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [-82.8, -151.9],
           [-100.9, -128.5]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
@@ -3969,40 +4214,46 @@
           [13, -274.8],
           [-17.1, -236]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
           [-116.7, -313],
           [-17.1, -236]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
           [-442.6, -308.3],
           [-409.7, -349.6]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
           [107.2, -397.6],
           [-55, -523.8]
-        ]
+        ],
+        "oneWay": true
       },
       {
         "points": [
           [-90.5, -552],
           [-125, -508.5]
-        ]
+        ],
+        "oneWay": true
       },
       {
         "points": [
           [-90.5, -552],
           [-119.1, -573.6]
         ],
-        "widthM": 27
+        "widthM": 27,
+        "oneWay": true
       },
       {
         "points": [
@@ -4010,7 +4261,8 @@
           [-379.8, -629.5]
         ],
         "widthM": 9,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -4018,7 +4270,8 @@
           [-399.1, -611.2]
         ],
         "widthM": 9,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -4026,7 +4279,8 @@
           [-422.1, -590.8]
         ],
         "widthM": 9,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -4035,7 +4289,8 @@
           [-436.7, -578.2]
         ],
         "widthM": 9,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -4043,7 +4298,8 @@
           [-425.9, -604.4]
         ],
         "widthM": 13,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -4051,7 +4307,8 @@
           [-441.3, -591.4]
         ],
         "widthM": 13,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -4059,7 +4316,8 @@
           [-517.1, -512.4]
         ],
         "widthM": 9,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -4068,7 +4326,8 @@
           [-516.3, -507.7]
         ],
         "widthM": 6,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -4096,57 +4355,66 @@
           [-55, -523.8],
           [-90.5, -552]
         ],
-        "widthM": 23
+        "widthM": 23,
+        "oneWay": true
       },
       {
         "points": [
           [-286.5, -505],
           [-253.6, -545.7]
         ],
-        "widthM": 23
+        "widthM": 23,
+        "oneWay": true
       },
       {
         "points": [
           [-315.7, -469],
           [-286.5, -505]
-        ]
+        ],
+        "oneWay": true
       },
       {
         "points": [
           [-266.2, -429.7],
           [-250.5, -417.5]
-        ]
+        ],
+        "oneWay": true
       },
       {
         "points": [
           [-125, -508.5],
           [-141.7, -486.9]
-        ]
+        ],
+        "oneWay": true
       },
       {
         "points": [
           [-196.5, -416],
           [-216.1, -390.7]
-        ]
+        ],
+        "oneWay": true
       },
       {
         "points": [
           [-263.9, -328.6],
           [-282.6, -303.9]
-        ]
+        ],
+        "oneWay": true
       },
       {
         "points": [
           [-17.1, -236],
           [7.9, -216.9]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
           [-409.7, -349.6],
           [-383.1, -382.7]
-        ]
+        ],
+        "oneWay": true
       },
       {
         "points": [
@@ -4173,14 +4441,16 @@
           [-100.9, -128.5],
           [-140.7, -78.1]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
           [-389.7, -601.7, 7],
           [-388.1, -580.7, 5.3]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
@@ -4190,7 +4460,8 @@
           [-487.7, -572.9]
         ],
         "widthM": 6,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -4208,7 +4479,8 @@
           [186.9, -604.6, 2.4],
           [191.8, -600.5, 1.9]
         ],
-        "widthM": 6
+        "widthM": 8.5,
+        "oneWay": true
       },
       {
         "points": [
@@ -4216,14 +4488,16 @@
           [117.7, -604.1, 12.8],
           [119.1, -608.8, 13.2]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
           [107.2, -397.6],
           [13, -274.8]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
@@ -4231,21 +4505,24 @@
           [508.1, -511.3],
           [503.1, -504.4]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
           [84.2, -160.5],
           [145.3, -113.6]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [7.9, -216.9],
           [84.2, -160.5]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
@@ -4268,7 +4545,8 @@
           [209.7, -569.2, 9.9],
           [333.4, -565.9]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
@@ -4281,7 +4559,8 @@
           [65.3, -679.6, 14],
           [145.4, -618.3, 5.9]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
@@ -4305,14 +4584,16 @@
           [110.5, -624.4, 14],
           [121.7, -618, 14]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [191.8, -600.5, 1.9],
           [226.6, -573.9]
         ],
-        "widthM": 9
+        "widthM": 9,
+        "oneWay": true
       },
       {
         "points": [
@@ -4320,34 +4601,39 @@
           [132.8, -611.6, 14],
           [163.5, -587.7, 14]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
           [602.6, -521.9],
           [552.7, -560.9]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
           [206, -318.1],
           [153.5, -361.2]
-        ]
+        ],
+        "oneWay": true
       },
       {
         "points": [
           [603.9, -9.1],
           [712.4, -148.3]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [501.3, -89],
           [304.3, -240]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
@@ -4379,7 +4665,8 @@
           [230.4, -562.4],
           [220.2, -539.7]
         ],
-        "widthM": 11
+        "widthM": 11,
+        "oneWay": true
       },
       {
         "points": [
@@ -4392,14 +4679,16 @@
           [429.1, -401.1],
           [449.7, -385.8]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
           [331.1, -476.7],
           [429.1, -401.1]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
@@ -4412,14 +4701,16 @@
           [304.3, -240],
           [299.9, -243]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
           [299.9, -243],
           [218.7, -306.9]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
@@ -4438,14 +4729,16 @@
           [578.1, -284.5],
           [625.7, -247.8]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
           [528.7, -323.8],
           [570.7, -290.8]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
@@ -4465,7 +4758,8 @@
           [121.7, -618, 14],
           [113.2, -612.8, 14]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
@@ -4485,13 +4779,15 @@
           [254.6, -534.8],
           [331.1, -476.7]
         ],
-        "widthM": 23
+        "widthM": 23,
+        "oneWay": true
       },
       {
         "points": [
           [144.8, -238.8],
           [206, -318.1]
-        ]
+        ],
+        "oneWay": true
       },
       {
         "points": [
@@ -4499,7 +4795,8 @@
           [239.2, -552.5],
           [315.2, -648.9]
         ],
-        "widthM": 11
+        "widthM": 11,
+        "oneWay": true
       },
       {
         "points": [
@@ -4525,21 +4822,24 @@
           [580.8, -27.2],
           [501.3, -89]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [182.8, -84.4],
           [282.1, -6.1]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [244.5, -542.6],
           [254.6, -534.8]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
@@ -4548,41 +4848,47 @@
           [515.8, -505],
           [516.5, -514.8]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
           [603.9, -9.1],
           [580.8, -27.2]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
           [84.2, -160.5],
           [144.8, -238.8]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
           [218.7, -306.9],
           [206, -318.1]
-        ]
+        ],
+        "oneWay": true
       },
       {
         "points": [
           [625.7, -247.8],
           [521.8, -114.5]
         ],
-        "widthM": 11
+        "widthM": 11,
+        "oneWay": true
       },
       {
         "points": [
           [552.7, -560.9],
           [529.1, -579.1]
         ],
-        "widthM": 11
+        "widthM": 11,
+        "oneWay": true
       },
       {
         "points": [
@@ -4602,7 +4908,8 @@
           [570.7, -290.8],
           [578.1, -284.5]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
@@ -4640,7 +4947,8 @@
           [449.7, -385.8],
           [528.7, -323.8]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
@@ -4652,28 +4960,32 @@
         "points": [
           [153.5, -361.2],
           [107.2, -397.6]
-        ]
+        ],
+        "oneWay": true
       },
       {
         "points": [
           [652.3, -483],
           [602.6, -521.9]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [521.8, -114.5],
           [501.3, -89]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [145.3, -113.6],
           [182.8, -84.4]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
@@ -4687,7 +4999,8 @@
           [490, -487.3],
           [486.8, -475.3]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
@@ -4696,14 +5009,16 @@
           [218.3, -562.4, 9],
           [306.5, -492.6]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
           [119.1, -608.8, 13.2],
           [121.7, -618, 14]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
@@ -4711,7 +5026,8 @@
           [109.3, -610.7, 13.6],
           [101.2, -592.4, 12]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
@@ -4749,14 +5065,16 @@
           [874.7, -273.4],
           [867.6, -292]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [980.2, -702.8],
           [895.1, -591.5]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
@@ -4771,14 +5089,16 @@
           [762.2, -394],
           [748.5, -406.4]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [1088, -121.5],
           [1042.1, -150.3]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
@@ -4799,7 +5119,8 @@
           [860.3, -312.7],
           [850.3, -326.5]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
@@ -4818,7 +5139,8 @@
           [895.1, -591.5],
           [874.1, -564.5]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
@@ -4865,42 +5187,48 @@
           [712.4, -148.3],
           [728.2, -168.4]
         ],
-        "widthM": 11
+        "widthM": 11,
+        "oneWay": true
       },
       {
         "points": [
           [850.3, -326.5],
           [1079.6, -621.2]
         ],
-        "widthM": 11
+        "widthM": 11,
+        "oneWay": true
       },
       {
         "points": [
           [697.7, -447.5],
           [652.3, -483]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
           [748.5, -406.4],
           [697.7, -447.5]
         ],
-        "widthM": 11
+        "widthM": 11,
+        "oneWay": true
       },
       {
         "points": [
           [850.3, -326.5],
           [810.4, -357.6]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [1079.6, -621.2],
           [1088, -631.5]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
@@ -4913,7 +5241,8 @@
           [874.1, -564.5],
           [788.7, -455.5]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
@@ -4933,35 +5262,40 @@
           [748.5, -406.4],
           [653.9, -284.1]
         ],
-        "widthM": 11
+        "widthM": 11,
+        "oneWay": true
       },
       {
         "points": [
           [663.9, -218.1],
           [728.2, -168.4]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [1042.1, -150.3],
           [955, -211.7]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
           [653.9, -284.1],
           [625.7, -247.8]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [625.7, -247.8],
           [663.9, -218.1]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
@@ -4976,14 +5310,16 @@
           [788.7, -455.5],
           [748.5, -406.4]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
           [728.2, -168.4],
           [850.3, -326.5]
         ],
-        "widthM": 11
+        "widthM": 11,
+        "oneWay": true
       },
       {
         "points": [
@@ -5251,7 +5587,8 @@
           [-62.6, -1038, 7],
           [-109.3, -1072.1, 7]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
@@ -5268,22 +5605,25 @@
           [-185.4, -934, 14],
           [-181.6, -915.7, 14]
         ],
-        "widthM": 8,
-        "kind": "freeway"
+        "widthM": 8.5,
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
           [-203.1, -957.8, 14],
           [-181.6, -915.7, 14]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
           [-212.4, -945.1, 7],
           [-161.9, -847.2, 7]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
@@ -5292,7 +5632,8 @@
           [-506.8, -747.5],
           [-464.7, -725.1, 2.2]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
@@ -5301,7 +5642,8 @@
           [-397.8, -696.4, 7],
           [-408.2, -701.7, 7]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
@@ -5310,7 +5652,8 @@
           [71.1, -660.6, 14],
           [85.2, -645, 14]
         ],
-        "widthM": 6
+        "widthM": 6.5,
+        "oneWay": true
       },
       {
         "points": [
@@ -5320,7 +5663,8 @@
           [1, -694.5],
           [12.2, -684.7]
         ],
-        "widthM": 9
+        "widthM": 9,
+        "oneWay": true
       },
       {
         "points": [
@@ -5335,8 +5679,9 @@
           [-79.4, -1036.5, 7],
           [-109.3, -1072.1, 7]
         ],
-        "widthM": 8,
-        "kind": "freeway"
+        "widthM": 8.5,
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -5347,8 +5692,9 @@
           [-41.6, -999.4],
           [-29.7, -992.6]
         ],
-        "widthM": 6,
-        "kind": "freeway"
+        "widthM": 8.5,
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -5357,7 +5703,8 @@
           [64, -656.2, 14],
           [85.2, -645, 14]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
@@ -5366,7 +5713,8 @@
           [-127.1, -829.2, 10.6],
           [-100.6, -807.7, 7.8]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
@@ -5374,7 +5722,8 @@
           [-88.1, -798.6, 7],
           [-79.7, -792.3, 7.9]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
@@ -5383,7 +5732,8 @@
           [-87.5, -1030.3]
         ],
         "widthM": 16,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -5391,7 +5741,8 @@
           [-52.6, -1076.5],
           [-42.8, -1088]
         ],
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -5402,7 +5753,8 @@
           [0, -1088]
         ],
         "widthM": 8,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -5411,7 +5763,8 @@
           [-204.7, -906.2]
         ],
         "widthM": 13,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -5419,7 +5772,8 @@
           [-288.2, -717.7]
         ],
         "widthM": 9,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -5431,7 +5785,8 @@
           [-428.6, -641.2, 7]
         ],
         "widthM": 9,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -5443,8 +5798,9 @@
           [-108, -854.1, 3.4],
           [-92.6, -812.3, 7]
         ],
-        "widthM": 6,
-        "kind": "freeway"
+        "widthM": 6.5,
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -5452,8 +5808,9 @@
           [-189.5, -888.4],
           [-182.3, -906.8]
         ],
-        "widthM": 8,
-        "kind": "freeway"
+        "widthM": 8.5,
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -5462,7 +5819,8 @@
           [-79.7, -792.3, 7.9]
         ],
         "widthM": 8,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -5470,7 +5828,8 @@
           [-368.5, -712.1, 3.5]
         ],
         "widthM": 6,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -5478,7 +5837,8 @@
           [-161.7, -903.3]
         ],
         "widthM": 6,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -5488,8 +5848,9 @@
           [-75.7, -1009.5, 5.9],
           [-74.7, -1022.6, 7]
         ],
-        "widthM": 6,
-        "kind": "freeway"
+        "widthM": 8.5,
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -5497,7 +5858,8 @@
           [-9, -1013.3, 1]
         ],
         "widthM": 9,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -5506,8 +5868,9 @@
           [-144.2, -1006.5],
           [-204.7, -906.2]
         ],
-        "widthM": 8,
-        "kind": "freeway"
+        "widthM": 8.5,
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -5517,7 +5880,8 @@
           [-368.5, -712.1, 3.5]
         ],
         "widthM": 6,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -5527,8 +5891,9 @@
           [-259.2, -769.1, 7],
           [-244.2, -798.1, 7]
         ],
-        "widthM": 6,
-        "kind": "freeway"
+        "widthM": 8.5,
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -5539,8 +5904,9 @@
           [-183.9, -992.7, 13.1],
           [-185.6, -981.8, 14]
         ],
-        "widthM": 8,
-        "kind": "freeway"
+        "widthM": 8.5,
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -5553,15 +5919,17 @@
           [-332.9, -741.6, 7],
           [-343.4, -734.9, 7]
         ],
-        "widthM": 6,
-        "kind": "freeway"
+        "widthM": 8.5,
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
           [-408.2, -701.7, 7],
           [-435.4, -719.1, 4.4]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
@@ -5591,7 +5959,8 @@
           [-121, -802.5, 4.3],
           [-81.3, -766.9, 4.9]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
@@ -5599,7 +5968,8 @@
           [-58.4, -795.3, 2.7],
           [-112.5, -837.7]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
@@ -5607,21 +5977,24 @@
           [-404.6, -671.7, 7],
           [-394.6, -648.4, 7]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
           [-188.8, -625.9],
           [-161.3, -662]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
           [-161.3, -662],
           [-138.3, -692.1],
           [-130.8, -701.9, 1.2]
-        ]
+        ],
+        "oneWay": true
       },
       {
         "points": [
@@ -5630,21 +6003,24 @@
           [-37.8, -826.2, 1.4],
           [-11.5, -859.3]
         ],
-        "widthM": 23
+        "widthM": 23,
+        "oneWay": true
       },
       {
         "points": [
           [-81.3, -766.9, 4.9],
           [-18.3, -720.7, 14]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
           [-181.6, -915.7, 14],
           [-153.9, -862.6, 14]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
@@ -5652,14 +6028,16 @@
           [-234.2, -1007.4, 7.9],
           [-230.3, -992, 9.2]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
           [-19, -745.1, 14],
           [65.3, -679.6, 14]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
@@ -5668,7 +6046,8 @@
           [-264.8, -722.7, 7]
         ],
         "widthM": 9,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -5678,7 +6057,8 @@
           [-276.6, -711.9, 7]
         ],
         "widthM": 9,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -5686,21 +6066,24 @@
           [-5.9, -991.4, 1.1],
           [-62.6, -1038, 7]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
           [-232, -656.5, 1.3],
           [-267.8, -673.9, 4.5]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
           [-223, -1001.9, 10.1],
           [-203.1, -957.8, 14]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
@@ -5717,7 +6100,8 @@
           [-222.3, -967.5, 7.1],
           [-212.4, -945.1, 7]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
@@ -5735,7 +6119,8 @@
           [-521.5, -764.4],
           [-533.9, -765.1]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
@@ -5743,7 +6128,8 @@
           [-204, -636.7],
           [-232, -656.5, 1.3]
         ],
-        "widthM": 23
+        "widthM": 23,
+        "oneWay": true
       },
       {
         "points": [
@@ -5757,20 +6143,23 @@
           [-464.7, -725.1, 2.2],
           [-442.6, -709.1, 4.4]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
           [-442.6, -709.1, 4.4],
           [-417.8, -688.2, 7]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
           [-109.3, -1072.1, 7],
           [-128.8, -1088, 7]
-        ]
+        ],
+        "oneWay": true
       },
       {
         "points": [
@@ -5779,7 +6168,8 @@
           [45, -932.8]
         ],
         "widthM": 9,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -5787,21 +6177,24 @@
           [27.8, -912.6],
           [45, -932.8]
         ],
-        "widthM": 23
+        "widthM": 23,
+        "oneWay": true
       },
       {
         "points": [
           [-120.7, -715.2, 2.5],
           [-81.3, -766.9, 4.9]
         ],
-        "widthM": 27
+        "widthM": 27,
+        "oneWay": true
       },
       {
         "points": [
           [-130.8, -701.9, 1.2],
           [-120.7, -715.2, 2.5]
         ],
-        "widthM": 23
+        "widthM": 23,
+        "oneWay": true
       },
       {
         "points": [
@@ -5809,7 +6202,8 @@
           [-217.6, -818.9]
         ],
         "widthM": 9,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -5817,8 +6211,9 @@
           [-90.9, -1017.3],
           [-87.5, -1030.3]
         ],
-        "widthM": 6,
-        "kind": "freeway"
+        "widthM": 8,
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -5826,7 +6221,8 @@
           [-276.2, -844]
         ],
         "widthM": 9,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -5835,7 +6231,8 @@
           [-238.8, -889.4]
         ],
         "widthM": 9,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -5843,7 +6240,8 @@
           [-1.7, -1003.1]
         ],
         "widthM": 13,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -5864,7 +6262,8 @@
           [-79.7, -792.3, 7.9],
           [-19, -745.1, 14]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
@@ -5872,8 +6271,9 @@
           [-166.1, -867.9],
           [-147.8, -875.8]
         ],
-        "widthM": 6,
-        "kind": "freeway"
+        "widthM": 8.5,
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -5882,8 +6282,9 @@
           [-188.9, -844.9],
           [-179.2, -856]
         ],
-        "widthM": 6,
-        "kind": "freeway"
+        "widthM": 8.5,
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -5891,7 +6292,8 @@
           [-165.6, -909.3]
         ],
         "widthM": 6,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -5900,7 +6302,8 @@
           [-188.5, -872.6]
         ],
         "widthM": 6,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -5908,7 +6311,8 @@
           [-136.1, -931.4]
         ],
         "widthM": 6,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -5916,7 +6320,8 @@
           [-185.2, -869.3]
         ],
         "widthM": 6,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -5924,7 +6329,8 @@
           [-249.8, -767.1]
         ],
         "widthM": 9,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -5932,7 +6338,8 @@
           [-256.9, -757]
         ],
         "widthM": 9,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -5940,7 +6347,8 @@
           [-273.9, -734.3]
         ],
         "widthM": 9,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -5948,7 +6356,8 @@
           [-310.1, -695]
         ],
         "widthM": 9,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -5956,7 +6365,8 @@
           [-332, -674.1]
         ],
         "widthM": 9,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -5964,7 +6374,8 @@
           [-294.7, -751.4]
         ],
         "widthM": 13,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -5972,7 +6383,8 @@
           [-305.3, -736.8]
         ],
         "widthM": 13,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -5980,7 +6392,8 @@
           [-335.8, -698.3]
         ],
         "widthM": 13,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -5988,7 +6401,8 @@
           [-353.2, -678.4]
         ],
         "widthM": 13,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -5997,7 +6411,8 @@
           [-182.3, -906.8]
         ],
         "widthM": 13,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -6005,7 +6420,8 @@
           [-382.2, -647.1]
         ],
         "widthM": 13,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -6016,7 +6432,8 @@
           [-13.9, -1086.9, 4.6]
         ],
         "widthM": 6,
-        "kind": "freeway"
+        "kind": "freeway",
+        "oneWay": true
       },
       {
         "points": [
@@ -6038,13 +6455,15 @@
           [-161.9, -847.2, 7],
           [-141.9, -824.7, 4.6]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
           [12.2, -684.7],
           [-32.4, -626.7]
-        ]
+        ],
+        "oneWay": true
       },
       {
         "points": [
@@ -6068,14 +6487,16 @@
           [-483.2, -740.8]
         ],
         "widthM": 10,
-        "kind": "local"
+        "kind": "local",
+        "oneWay": true
       },
       {
         "points": [
           [-267.8, -673.9, 4.5],
           [-298.2, -680.8, 7]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
@@ -6083,21 +6504,24 @@
           [-422.8, -692.6],
           [-456.4, -648.9]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
           [-266.4, -1088, 2.4],
           [-241.2, -1032.3, 7.3]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
           [-241.2, -1032.3, 7.3],
           [-223, -1001.9, 10.1]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
@@ -6118,28 +6542,32 @@
           [226.1, -814.3],
           [208.7, -827.1]
         ],
-        "widthM": 11
+        "widthM": 11,
+        "oneWay": true
       },
       {
         "points": [
           [141.5, -642.3, 14],
           [25.4, -730.2, 14]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
           [45, -932.8],
           [92.9, -894.6]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
           [386.5, -943.4],
           [429.2, -1002.1]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
@@ -6173,7 +6601,8 @@
           [321, -955.8],
           [294.8, -952.1]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
@@ -6198,7 +6627,8 @@
           [663.8, -745.2],
           [616.8, -782.2, 2.4]
         ],
-        "widthM": 8
+        "widthM": 8.5,
+        "oneWay": true
       },
       {
         "points": [
@@ -6219,7 +6649,8 @@
           [441, -811.7],
           [450.5, -833.2]
         ],
-        "widthM": 11
+        "widthM": 11,
+        "oneWay": true
       },
       {
         "points": [
@@ -6234,14 +6665,16 @@
           [478.5, -1068.4],
           [482.9, -1083.5]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
           [25.4, -730.2, 14],
           [2.9, -747.3, 11.7]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
@@ -6259,14 +6692,16 @@
           [137.6, -895.4],
           [116, -896.2]
         ],
-        "widthM": 6
+        "widthM": 6,
+        "oneWay": true
       },
       {
         "points": [
           [616.8, -782.2, 2.4],
           [586.6, -805.5, 5.4]
         ],
-        "widthM": 9
+        "widthM": 9,
+        "oneWay": true
       },
       {
         "points": [
@@ -6288,14 +6723,16 @@
           [133.6, -853.7],
           [132.2, -843.8]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
           [102.6, -906.6],
           [54.8, -943.4]
         ],
-        "widthM": 23
+        "widthM": 23,
+        "oneWay": true
       },
       {
         "points": [
@@ -6315,7 +6752,8 @@
         "points": [
           [54.8, -943.4],
           [15, -976.4]
-        ]
+        ],
+        "oneWay": true
       },
       {
         "points": [
@@ -6344,7 +6782,8 @@
           [349.6, -961.1],
           [321, -955.8]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
@@ -6387,7 +6826,8 @@
           [391.7, -981.6],
           [378, -972.7]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
@@ -6427,7 +6867,8 @@
           [315.2, -648.9],
           [358.5, -704.2]
         ],
-        "widthM": 11
+        "widthM": 11,
+        "oneWay": true
       },
       {
         "points": [
@@ -6511,7 +6952,8 @@
         "points": [
           [208.7, -827.1],
           [152, -869.6]
-        ]
+        ],
+        "oneWay": true
       },
       {
         "points": [
@@ -6526,7 +6968,8 @@
           [423.7, -810.9],
           [348.1, -713.8]
         ],
-        "widthM": 11
+        "widthM": 11,
+        "oneWay": true
       },
       {
         "points": [
@@ -6554,13 +6997,15 @@
           [152, -869.6],
           [116, -896.2]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
           [116, -896.2],
           [102.6, -906.6]
-        ]
+        ],
+        "oneWay": true
       },
       {
         "points": [
@@ -6586,7 +7031,8 @@
           [250.2, -931.4],
           [298, -939.8]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
@@ -6605,7 +7051,8 @@
           [156.9, -881.2],
           [157.7, -875]
         ],
-        "widthM": 10
+        "widthM": 10,
+        "oneWay": true
       },
       {
         "points": [
@@ -6624,7 +7071,8 @@
           [392.6, -967.5],
           [421.4, -991]
         ],
-        "widthM": 16
+        "widthM": 16,
+        "oneWay": true
       },
       {
         "points": [
@@ -6663,7 +7111,8 @@
           [1036.7, -775],
           [990.6, -714.3],
           [980.2, -702.8]
-        ]
+        ],
+        "oneWay": true
       },
       {
         "points": [
@@ -6835,7 +7284,8 @@
           [1088, -839.9],
           [1079.3, -829.5]
         ],
-        "widthM": 13
+        "widthM": 13,
+        "oneWay": true
       },
       {
         "points": [
@@ -6878,7 +7328,8 @@
         "points": [
           [1079.3, -829.5],
           [1036.7, -775]
-        ]
+        ],
+        "oneWay": true
       },
       {
         "points": [

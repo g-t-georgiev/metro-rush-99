@@ -55,9 +55,10 @@ export function nearestRoadNode(graph: CityRoadGraph, x: number, z: number): num
 /**
  * Shortest road path between two nodes (A* over intersections, straight-line
  * heuristic). Returns node ids from `fromId` to `toId` inclusive, or [] when
- * the two are not connected.
+ * the two are not connected. `wrongWayCost` over 1 makes going against a
+ * one-way road count as that many times its length.
  */
-export function findRoadPath(graph: CityRoadGraph, fromId: number, toId: number): number[] {
+export function findRoadPath(graph: CityRoadGraph, fromId: number, toId: number, wrongWayCost = 1): number[] {
   const { nodes } = graph;
   const goal = nodes[toId];
   if (!nodes[fromId] || !goal) return [];
@@ -93,7 +94,8 @@ export function findRoadPath(graph: CityRoadGraph, fromId: number, toId: number)
     for (const next of node.neighbors) {
       const n = nodes[next];
       if (!n) continue;
-      const g = (gScore.get(current) ?? Infinity) + Math.hypot(n.x - node.x, n.z - node.z);
+      const cost = wrongWayCost > 1 && node.trafficOut && !node.trafficOut.includes(next) ? wrongWayCost : 1;
+      const g = (gScore.get(current) ?? Infinity) + Math.hypot(n.x - node.x, n.z - node.z) * cost;
       if (g < (gScore.get(next) ?? Infinity)) {
         cameFrom.set(next, current);
         gScore.set(next, g);
@@ -117,12 +119,13 @@ export function planRoadRoute(
   fromZ: number,
   toX: number,
   toZ: number,
+  wrongWayCost = 1,
 ): RoutePoint[] {
   const target = { x: toX, z: toZ };
   const startId = nearestRoadNode(graph, fromX, fromZ);
   const endId = nearestRoadNode(graph, toX, toZ);
   if (startId < 0 || endId < 0) return [target];
-  const ids = findRoadPath(graph, startId, endId);
+  const ids = findRoadPath(graph, startId, endId, wrongWayCost);
   if (ids.length === 0) return [target];
 
   const points: RoutePoint[] = ids.map((id) => ({ x: graph.nodes[id].x, z: graph.nodes[id].z }));

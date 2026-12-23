@@ -190,6 +190,8 @@ export class RouteFollowerComponent extends Component {
 
   /** The junction after the target, picked ahead so the car can slow for that turn; -1 until picked. */
   public nextNodeId = -1;
+  /** The junction before the current one, so the turn just begun is finished smoothly; -1 when there is none. */
+  public prevNodeId = -1;
 }
 
 /** Civilian traffic decision state. */

@@ -25,6 +25,8 @@ export interface RoadPathSpec {
   curveRadiusM?: number;
   /** Arterial `street` (the default), side-street `local`, or `freeway`: only arterials get traffic lights. */
   kind?: 'street' | 'local' | 'freeway';
+  /** Traffic drives only from the first point to the last. */
+  oneWay?: boolean;
 }
 
 /** One stretch of road between two junctions or bends. */
@@ -38,9 +40,11 @@ export interface CityRoadEdge {
   freeway?: boolean;
   /** A side street: junctions it makes with an arterial have no lights. */
   local?: boolean;
-  /** Number of travel lanes per direction derived from width and road class. */
+  /** Traffic drives only from `a` to `b`. */
+  oneWay?: boolean;
+  /** Number of travel lanes per direction (all of them on a one-way road), derived from width and road class. */
   lanesPerSide?: number;
-  /** Canonical right-hand travel lane offset from road centerline (m). */
+  /** Canonical right-hand travel lane offset from road centerline (m); one-way traffic also uses the left-hand mirror of it. */
   laneOffsetM?: number;
   /** Posted cruise speed limit along this edge (m/s). */
   speedLimitMs?: number;
@@ -269,6 +273,7 @@ export function addRoadPaths(nodes: CityRoadNode[], edges: CityRoadEdge[], paths
     const halfWidth = path.widthM * 0.5;
     const freeway = path.kind === 'freeway';
     const local = path.kind === 'local';
+    const oneWay = path.oneWay ? { oneWay: true } : {};
     const pts = expandPath(path.points, path.curveRadiusM ?? 0);
     for (let k = 0; k + 1 < pts.length; k++) {
       const [px, pz, py] = pts[k];
@@ -334,7 +339,7 @@ export function addRoadPaths(nodes: CityRoadNode[], edges: CityRoadEdge[], paths
       for (const c of cuts) {
         if (prev >= 0 && c.node !== prev && !nodes[prev].neighbors.includes(c.node)) {
           link(nodes, prev, c.node);
-          edges.push({ a: prev, b: c.node, halfWidth, path: true, freeway, local });
+          edges.push({ a: prev, b: c.node, halfWidth, path: true, freeway, local, ...oneWay });
         }
         prev = c.node;
       }
@@ -361,6 +366,8 @@ export function markFreewayJunctions(nodes: CityRoadNode[], edges: readonly City
 
 /** From a lane's centre to the road's edge at least this much: half a car plus the rail. */
 const LANE_EDGE_CLEAR_M = 1.6;
+/** A one-way road at least this wide each side of its centre has two lanes. */
+const TWO_LANE_HALF_M = 4.6;
 
 /** Canonical symmetric key for an undirected road edge `(a, b)`. */
 export function roadEdgeKey(a: number, b: number): string {
@@ -394,14 +401,18 @@ export function annotateRoadGraphEdges(nodes: readonly CityRoadNode[], edges: Ci
   }
 
   for (const e of edges) {
-    const lanes = e.freeway
+    const lanes = e.oneWay
+      ? Math.max(1, Math.round((e.halfWidth * 2 - 2) / 3.6))
+      : e.freeway
       ? Math.max(2, Math.min(3, Math.round(e.halfWidth / 3.8)))
       : e.local
         ? 1
         : Math.max(1, Math.min(2, Math.round(e.halfWidth / 4.5)));
     e.lanesPerSide = lanes;
     // On a narrow ramp the lane moves in, so a car keeps clear of the rail.
-    e.laneOffsetM = Math.min(Math.max(2.4, Math.min(4.8, e.halfWidth * 0.44)), Math.max(1, e.halfWidth - LANE_EDGE_CLEAR_M));
+    // One-way with room for a single car: down the middle. Wider, either lane (the driver picks a side).
+    if (e.oneWay) e.laneOffsetM = e.halfWidth < TWO_LANE_HALF_M ? 0 : e.halfWidth * 0.45;
+    else e.laneOffsetM = Math.min(Math.max(2.4, Math.min(4.8, e.halfWidth * 0.44)), Math.max(1, e.halfWidth - LANE_EDGE_CLEAR_M));
     e.speedLimitMs = e.freeway ? 26 : e.local ? 11.5 : e.halfWidth >= 9 ? 16 : 14;
 
     const aNoSignal = Boolean(nodes[e.a]?.noSignal);

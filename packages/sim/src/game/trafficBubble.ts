@@ -1,5 +1,5 @@
 import { clamp } from '../engine/math';
-import { RaycastVehicle, StaticCollider } from '../engine/physics';
+import { RaycastVehicle, StaticBoxCollider, StaticCollider } from '../engine/physics';
 import type { CitySim } from './citySim';
 import { lineOfSightClear } from './roadRoute';
 import type { VehicleArchetypeSpec } from './vehicles';
@@ -40,6 +40,13 @@ export const DEFAULT_BUBBLE_RING_CONFIG: BubbleRingConfig = {
   outerDespawnRadiusM: 440,
   velocityBiasMaxM: 90,
 };
+
+/** How far behind the camera a car still shows in the rear-view mirror. */
+const MIRROR_RANGE_M = 220;
+/** With no camera (the server, tests), anything this near and in line of sight counts as seen. */
+const HEADLESS_RANGE_M = 340;
+/** Only things taller than this hide a car behind them. */
+const SIGHT_BLOCK_M = 4;
 
 /** Minimum hysteresis gap between spawn & despawn radii to prevent edge thrashing. */
 export const BUBBLE_HYSTERESIS_MIN_M = 50;
@@ -126,21 +133,19 @@ export function isSpotVisibleToPlayer(
   const distToPlayer = Math.hypot(x - playerX, z - playerZ);
   if (distToPlayer < 45) return true;
 
-  if (!frustum) {
-    // Headless fallback: check building LOS from player car; beyond 340 m counts occluded.
-    if (distToPlayer > 340) return false;
-    scratch.length = 0;
-    const cols = city.spatialGrid.queryRadius((playerX + x) * 0.5, (playerZ + z) * 0.5, distToPlayer * 0.5 + 4, scratch);
-    return lineOfSightClear(cols, playerX, playerZ, x, z);
-  }
-
-  const distToCam = Math.hypot(x - frustum.camX, z - frustum.camZ);
-  if (distToCam > frustum.fogRangeM) return false;
-  if (!isInCameraFrustum(frustum, x, z)) return false;
-
+  // Ahead of the camera as far as the fog lets it see; behind it, what the mirror shows.
+  const eyeX = frustum ? frustum.camX : playerX;
+  const eyeZ = frustum ? frustum.camZ : playerZ;
+  const dist = Math.hypot(x - eyeX, z - eyeZ);
+  const range = frustum ? (isInCameraFrustum(frustum, x, z) ? frustum.fogRangeM : MIRROR_RANGE_M) : HEADLESS_RANGE_M;
+  if (dist > range) return false;
   scratch.length = 0;
-  const cols = city.spatialGrid.queryRadius((frustum.camX + x) * 0.5, (frustum.camZ + z) * 0.5, distToCam * 0.5 + 4, scratch);
-  return lineOfSightClear(cols, frustum.camX, frustum.camZ, x, z);
+  const cols = city.spatialGrid.queryRadius((eyeX + x) * 0.5, (eyeZ + z) * 0.5, dist * 0.5 + 4, scratch);
+  // Only something taller than a car hides one: barriers and low walls don't.
+  let tall = 0;
+  for (let i = 0; i < cols.length; i++) if (cols[i].kind === 'box' && (cols[i] as StaticBoxCollider).max.y > SIGHT_BLOCK_M) cols[tall++] = cols[i];
+  cols.length = tall;
+  return lineOfSightClear(cols, eyeX, eyeZ, x, z);
 }
 
 export type BubbleTimeOfDay = 'morning' | 'noon' | 'evening' | 'night';

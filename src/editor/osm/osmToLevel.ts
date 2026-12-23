@@ -1,7 +1,7 @@
 import { smoothVerticalTransitions } from '@metro/sim/game/roadNetwork';
 import type { LevelDoc } from '../levelEdits';
 import { chainLines, clipPolygon, clipPolyline, distanceToSegment, fitBox, P2, P3, polygonArea, simplify } from './geometry';
-import { LatLon, OsmData, Tags } from './osmData';
+import { LatLon, OsmData, OsmWay, Tags } from './osmData';
 
 /*
  * OpenStreetMap to a level: the roads (raised where OSM says bridge, with
@@ -98,6 +98,27 @@ const STOREY_M = 3.5;
 const GRASS = new Set(['park', 'garden', 'pitch', 'golf_course', 'recreation_ground', 'grass', 'meadow', 'village_green', 'cemetery', 'dog_park', 'playground']);
 const WATER_LANDUSE = new Set(['reservoir', 'basin']);
 
+/** Which way traffic runs along a road: 1 as its points go, -1 against them, 0 both ways. */
+function oneWayDirection(tags: Tags): 1 | -1 | 0 {
+  const v = tags.oneway;
+  if (v === 'yes' || v === '1' || v === 'true') return 1;
+  if (v === '-1' || v === 'reverse') return -1;
+  if (v !== undefined) return 0;
+  // Motorways, their ramps and roundabouts are one-way unless tagged otherwise.
+  const implied = tags.highway === 'motorway' || tags.highway === 'motorway_link' || tags.junction === 'roundabout' || tags.junction === 'circular';
+  return implied ? 1 : 0;
+}
+
+/** The same road with its points in the opposite order. */
+function reversedWay(w: OsmWay): OsmWay {
+  return {
+    ...w,
+    coords: [...w.coords].reverse(),
+    ...(w.nodeIds ? { nodeIds: [...w.nodeIds].reverse() } : {}),
+    ...(w.nodeEles ? { nodeEles: [...w.nodeEles].reverse() } : {}),
+  };
+}
+
 export function osmToLevel(data: OsmData, opts: OsmImportOptions): { level: LevelDoc; report: OsmImportReport } {
   const h = opts.halfExtent;
   const b = data.bounds;
@@ -125,6 +146,7 @@ export function osmToLevel(data: OsmData, opts: OsmImportOptions): { level: Leve
     pts: P2[];
     widthM: number;
     kind: 'street' | 'local' | 'freeway';
+    oneWay: boolean;
     layer: number;
     deck: number;
     nodeIds?: number[];
@@ -133,8 +155,10 @@ export function osmToLevel(data: OsmData, opts: OsmImportOptions): { level: Leve
   }
   const roadWays: RoadWay[] = [];
   const groundEles: number[] = [];
-  for (const w of data.ways) {
-    const cls = ROAD_CLASSES[w.tags.highway ?? ''];
+  for (const way of data.ways) {
+    const cls = ROAD_CLASSES[way.tags.highway ?? ''];
+    const oneWay = oneWayDirection(way.tags);
+    const w = oneWay < 0 ? reversedWay(way) : way;
     if (!cls || w.coords.length < 2 || w.tags.area === 'yes' || isTunnel(w.tags)) continue;
     const lanes = Number.parseFloat(w.tags.lanes ?? '');
     const widthM = Number.isFinite(lanes) && lanes > 0 ? Math.max(cls.widthM * 0.6, Math.min(32, lanes * LANE_M + 2)) : cls.widthM;
@@ -158,6 +182,7 @@ export function osmToLevel(data: OsmData, opts: OsmImportOptions): { level: Leve
       pts: projected,
       widthM: Math.round(widthM),
       kind: cls.kind,
+      oneWay: oneWay !== 0,
       layer,
       deck,
       nodeIds: w.nodeIds,
@@ -336,6 +361,7 @@ export function osmToLevel(data: OsmData, opts: OsmImportOptions): { level: Leve
       const path: (typeof paths)[number] = { points: clean };
       if (r.widthM !== 20) path.widthM = r.widthM;
       if (r.kind !== 'street') path.kind = r.kind;
+      if (r.oneWay) path.oneWay = true;
       paths.push(path);
       report.roads++;
       if (clean.some((p) => (p[2] ?? 0) > 0)) report.raisedRoads++;

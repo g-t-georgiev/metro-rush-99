@@ -24,7 +24,7 @@ async function fetchTile(s: number, w: number, n: number, e: number): Promise<Os
   const url = `https://api.openstreetmap.org/api/0.6/map?bbox=${w.toFixed(6)},${s.toFixed(6)},${e.toFixed(6)},${n.toFixed(6)}`;
   for (let attempt = 1; attempt <= 3; attempt++) {
     const res = await fetch(url, {
-      headers: { 'User-Agent': 'MetroRush99LevelBuilder/1.0' },
+      headers: { 'User-Agent': 'osm-level-importer/1.0' },
     });
     if (res.ok) {
       const xml = await res.text();

@@ -28,6 +28,7 @@ import { createDrawbridgeWalls, DrawbridgeColliders, isDrawbridgeBlocking } from
 import { quayWalls, RespawnPose, RiverLayout, riverRespawn } from './river';
 import { closeBlockedRoadNodes } from './roadRoute';
 import { isSignalized, SignalAxis, travelAxis } from './trafficRules';
+import { markTrafficDirections } from './oneWay';
 import { hexToRgb } from './vehicles';
 import { bakeRoadDecks, DeckPadRail, DeckPillar, deckHeightAt } from './roadDecks';
 import { AreaIndex, areaPolygon, AreaPolygon, channelPolygons, Polygon } from './areas';
@@ -69,6 +70,9 @@ export interface CityRoadNode {
   x: number;
   z: number;
   neighbors: number[];
+  /** On a network with one-way roads: the neighbours traffic may drive on to, and cops on patrol (`oneWay.ts`). */
+  trafficOut?: number[];
+  patrolOut?: number[];
   /**
    * How the junction is turned, radians (0: its roads run north-south and
    * east-west). Signals, crosswalks and which way counts as "along" use it.
@@ -694,6 +698,9 @@ export function bakeLevel(level: Level, catalog: ContentCatalog): CityBake {
   const findGroundEdge = (a: number, b: number): CityRoadEdge | undefined =>
     groundEdges.find((e) => (e.a === a && e.b === b) || (e.b === a && e.a === b));
 
+  const edgeExits = findEdgeExits(nodes, edges, halfExtent);
+  markTrafficDirections(nodes, edges, [...edgeExits, ...elevatedEdgeExits].map((e) => e.node));
+
   const signalHeads: SignalHead[] = [];
   for (const node of nodes) {
     if (!isSignalized(node)) continue;
@@ -814,7 +821,7 @@ export function bakeLevel(level: Level, catalog: ContentCatalog): CityBake {
     waterBridges,
     groundEdges,
     sidewalkEdges,
-    edgeExits: findEdgeExits(nodes, edges, halfExtent),
+    edgeExits,
     groundBoundaryStubs,
     elevatedEdgeExits,
     pieces,

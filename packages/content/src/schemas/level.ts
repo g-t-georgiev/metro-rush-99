@@ -219,6 +219,8 @@ export const Level = z.strictObject({
            * street, no lights of its own. `freeway`: merges and ramps without lights.
            */
           kind: z.enum(['street', 'local', 'freeway']).default('street'),
+          /** Traffic drives only from the first point to the last. Players may go either way. */
+          oneWay: z.boolean().optional(),
           /** Cross-section banking angle in degrees (positive tilts inward/right). */
           bankDeg: Finite.optional(),
           /** Crown camber angle in degrees along road centerline. */
