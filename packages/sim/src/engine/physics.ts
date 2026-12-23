@@ -2711,14 +2711,30 @@ export const REVERSE_DELAY_SEC = 0.5;
 
 /** AI bodies drive over anything lower than this (curbs, bridge decks); taller boxes block them. */
 export const AGENT_STEP_HEIGHT = 0.9;
+/** The widest circle an AI body meets walls with: fits a one-lane ramp (5.2 m between its rails). */
+const AGENT_MAX_CIRCLE_M = 1.9;
 
 /**
- * Push an AI body (a circle in XZ) out of every tall static box it overlaps
- * and remove the velocity component driving into it. Returns true on contact.
+ * Push an AI body out of every tall static box it overlaps and remove the
+ * velocity component driving into it. The body is a circle; for a truck or bus
+ * that one would be wider than a one-lane ramp, so it is a row of smaller ones
+ * along it, inside the big one. Returns true on contact.
  */
 export function resolveAgentStaticCollision(agent: AgentPhysicsBody, colliders: readonly StaticCollider[]): boolean {
+  const r = Math.min(agent.radius, AGENT_MAX_CIRCLE_M);
+  const reach = agent.radius - r;
+  if (reach <= 0) return pushOutOfBoxes(agent, colliders, 0, r);
+  const gaps = Math.ceil((2 * reach) / (r * 1.5));
   let touched = false;
-  const r = agent.radius;
+  for (let k = 0; k <= gaps; k++) touched = pushOutOfBoxes(agent, colliders, reach * ((2 * k) / gaps - 1), r) || touched;
+  return touched;
+}
+
+/** One circle of a body, `ahead` metres in front of its middle: pushes the whole body out. */
+function pushOutOfBoxes(agent: AgentPhysicsBody, colliders: readonly StaticCollider[], ahead: number, r: number): boolean {
+  let touched = false;
+  const aheadX = -Math.sin(agent.headingRad) * ahead;
+  const aheadZ = -Math.cos(agent.headingRad) * ahead;
   for (let i = 0; i < colliders.length; i++) {
     const c = colliders[i];
     if (c.kind !== 'box') continue;
@@ -2727,8 +2743,8 @@ export function resolveAgentStaticCollision(agent: AgentPhysicsBody, colliders: 
     if (c.max.y <= agent.position.y - 0.5) continue;
     // A turned box: work in its frame, then turn the push and velocity back.
     const t = c.turn;
-    let px = agent.position.x;
-    let pz = agent.position.z;
+    let px = agent.position.x + aheadX;
+    let pz = agent.position.z + aheadZ;
     if (t) {
       boxLocalPoint(t, px, pz, scratchLocal);
       px = scratchLocal.x;

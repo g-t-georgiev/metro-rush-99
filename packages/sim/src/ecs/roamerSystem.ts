@@ -43,6 +43,11 @@ export const MAX_ACTIVE_ROAMERS = 12;
 export const ROAMER_CHALLENGE_TRIGGER_M = 58;
 const ROAMER_FINISH_RADIUS_M = 24;
 const ROAMER_WAYPOINT_RADIUS_M = 11;
+/** Against a one-way road only where there is no other way (each metre counts as this many): a car cannot turn from one ramp down the next. */
+export const ROAMER_WRONG_WAY_COST = 40;
+/** A roamer that stays within this of one spot for this long is stuck. */
+const STUCK_REACH_M = 15;
+const STUCK_GIVE_UP_SEC = 15;
 
 const ROAMER_CALLSIGNS: readonly string[] = [
   'Viper',
@@ -537,8 +542,16 @@ export class RoamerDirectorSystem extends System {
       const distToBubble = Math.hypot(kin.body.position.x - this.bubbleCenter.x, kin.body.position.z - this.bubbleCenter.z);
       const distToPlayer = Math.hypot(kin.body.position.x - player.position.x, kin.body.position.z - player.position.z);
 
-      // Recycle far roamers back onto outer-ring patrol routes out of camera view.
-      if (!brain.challenged && distToBubble > ring.outerDespawnRadiusM) {
+      // One that gets nowhere (wedged between the rails of a ramp, say) would hold up everyone behind it.
+      brain.stuckSec += ctx.dt;
+      if (Math.hypot(kin.body.position.x - brain.stuckX, kin.body.position.z - brain.stuckZ) > STUCK_REACH_M) {
+        brain.stuckX = kin.body.position.x;
+        brain.stuckZ = kin.body.position.z;
+        brain.stuckSec = 0;
+      }
+
+      // Recycle far and stuck roamers back onto outer-ring patrol routes out of camera view.
+      if (!brain.challenged && (distToBubble > ring.outerDespawnRadiusM || brain.stuckSec > STUCK_GIVE_UP_SEC)) {
         if (!isSpotVisibleToPlayer(city, this.frustum, player.position.x, player.position.z, kin.body.position.x, kin.body.position.z, this.losScratch) || distToBubble > ring.outerDespawnRadiusM * 1.15) {
           const spawnId = this.pickRouteNode(
             city,
@@ -562,6 +575,7 @@ export class RoamerDirectorSystem extends System {
             brain.route.length = 0;
             brain.routeIndex = 0;
             brain.destNodeId = -1;
+            brain.stuckSec = 0;
           }
         }
       }
@@ -597,7 +611,7 @@ export class RoamerDirectorSystem extends System {
           if (nextDest >= 0) {
             brain.destNodeId = nextDest;
             const startId = nearestRoadNode(city.roadGraph, kin.body.position.x, kin.body.position.z);
-            const pathIds = startId >= 0 ? findRoadPath(city.roadGraph, startId, nextDest) : [];
+            const pathIds = startId >= 0 ? findRoadPath(city.roadGraph, startId, nextDest, ROAMER_WRONG_WAY_COST) : [];
             brain.route = pathIds.map((pid) => ({ x: nodes[pid].x, z: nodes[pid].z }));
             brain.routeIndex = 0;
           }
