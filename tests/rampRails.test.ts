@@ -14,7 +14,7 @@ const DT = 1 / 60;
 const kestrel = () => new RaycastVehicle(0, 0.65, 0, 0, vehicleConfigFromSpec(getVehicleArchetype('kestrel_gt')));
 
 /** Metres of raised road edge that may lack a rail. */
-const BARE_EDGE_M: Record<string, number> = { midtown: 5, chicago: 12.5 };
+const BARE_EDGE_M: Record<string, number> = { midtown: 0, chicago: 0 };
 
 for (const id of ['midtown', 'chicago']) {
   describe(`the rails of ${id}'s raised roads`, () => {
@@ -390,6 +390,56 @@ describe('a crash barrier', () => {
   test('stops a car in a hop, where a kerb of the same height would lift it over', () => {
     expect(drive(createBoxCollider(0, 0, -5, 20, 1.6, 0.62))).toBeLessThan(-5);
     expect(drive(createRailCollider(0, 1, 0, 0, -5, 20, 1.6, 0.62))).toBeGreaterThan(-5);
+  });
+
+  test('leads a car round the tip where two raised roads part, to the side it is on', () => {
+    const ground = createRampCollider(0, 0, 0, 80, 0, 80, 0);
+    const rail = createRailCollider(0, 1, 0, 0, -8, 1.3, 1.6, 0.62);
+    const run = (tip: typeof rail, x: number) => {
+      const v = kestrel();
+      v.reset(x, 0.62, 0, 0);
+      v.velocity.z = -14;
+      for (let i = 0; i < 90; i++) v.step({ throttle: 0.5, brake: 0, steer: 0, handbrake: false }, [ground, tip], [], 500, DT);
+      return v.position;
+    };
+    const tip = { ...rail, barrier: { x: 0, z: 1, nose: true as const } };
+    for (const x of [-0.8, 0.8]) {
+      const end = run(tip, x);
+      expect(end.z).toBeLessThan(-14);
+      expect(Math.sign(end.x)).toBe(Math.sign(x));
+    }
+    // Met dead centre, or without being a tip, it still holds the car.
+    expect(run(tip, 0).z).toBeGreaterThan(-8);
+    expect(run(rail, 0.8).z).toBeGreaterThan(-8);
+  });
+
+  test('beside another raised road does not lead a car down onto it (near (-261, 1731) in Chicago)', () => {
+    const v = kestrel();
+    const car = new PlayerCar(v, createCitySim(bakeLevel(getLevel('chicago'), GAME_CONTENT)));
+    v.reset(-285, 7.62, 1734.7, -Math.PI / 2);
+    v.velocity.x = 14;
+    for (let i = 0; i < 180; i++) car.step({ throttle: 0.4, brake: 0, steer: 0, handbrake: false }, DT);
+    expect(v.position.x).toBeGreaterThan(-250);
+    expect(v.position.y).toBeGreaterThan(7);
+  });
+
+  test.each([
+    ['midtown', -372, -539.6, -4, 0.5],
+    ['chicago', -1470.9, -1360.5, 2, 9],
+  ] as const)('is not needed where two ramps lie side by side: %s, crossing over never puts a car inside one', (id, x, z, dirX, dirZ) => {
+    const bake = bakeLevel(getLevel(id), GAME_CONTENT);
+    const { nodes, edges = [] } = bake.roadGraph;
+    const v = kestrel();
+    const car = new PlayerCar(v, createCitySim(bake));
+    const len = Math.hypot(dirX, dirZ);
+    const top = (px: number, pz: number) => Math.max(0, ...edgesNear(nodes, edges, px, pz).filter((e) => distanceToEdge(nodes, e, px, pz) < e.halfWidth - 1).map((e) => edgeHeightAt(nodes, e, px, pz)));
+    v.reset(x, top(x, z) + 0.7, z, Math.atan2(-dirX, -dirZ));
+    v.velocity.x = (dirX / len) * 12;
+    v.velocity.z = (dirZ / len) * 12;
+    for (let i = 0; i < 60; i++) {
+      car.step({ throttle: 0.5, brake: 0, steer: 0, handbrake: false }, DT);
+      expect(v.position.y).toBeGreaterThan(top(v.position.x, v.position.z) - 0.2);
+    }
   });
 
   test('goes round a dead end, leaving room to turn, but not where the road goes on out of town', () => {
