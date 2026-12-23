@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { boxLocalPoint, createBoxCollider, createRampCollider, RaycastVehicle, StaticBoxCollider, vehicleConfigFromSpec } from '@metro/sim/engine/physics';
+import { boxLocalPoint, createBoxCollider, createRampCollider, getRampSurfaceAt, RaycastVehicle, StaticBoxCollider, vehicleConfigFromSpec } from '@metro/sim/engine/physics';
 import { BoxGrid } from '@metro/sim/game/boxGrid';
 import { bakeLevel, CityRoadNode } from '@metro/sim/game/cityBake';
 import { createCitySim } from '@metro/sim/game/citySim';
@@ -12,9 +12,6 @@ import { PlayerCar } from '@metro/sim/sim/playerCar';
 
 const DT = 1 / 60;
 const kestrel = () => new RaycastVehicle(0, 0.65, 0, 0, vehicleConfigFromSpec(getVehicleArchetype('kestrel_gt')));
-
-/** Where a rail would close the hole but stand in a lane, so the road stays open. */
-const LEFT_OPEN: Record<string, string[]> = { midtown: [], chicago: ['node 1095 from 1088'] };
 
 for (const id of ['midtown', 'chicago']) {
   describe(`the rails of ${id}'s raised roads`, () => {
@@ -99,10 +96,182 @@ for (const id of ['midtown', 'chicago']) {
           }
         }
       }
-      expect(lost).toEqual(LEFT_OPEN[id]);
+      expect(lost).toEqual([]);
+    }, 20_000);
+
+    test('neither a small car nor a bus gets off the side of a raised road, wherever along it', () => {
+      const city = createCitySim(bake);
+      const onRoad = (x: number, z: number, y: number) =>
+        edgesNear(nodes, edges, x, z).some((e) => distanceToEdge(nodes, e, x, z) <= e.halfWidth + 1 && Math.abs(edgeHeightAt(nodes, e, x, z) - y) < 1.7);
+      const raised = edges.flatMap((e, i) => {
+        const [a, b] = [nodes[e.a], nodes[e.b]];
+        const len = Math.hypot(b.x - a.x, b.z - a.z);
+        return len > 6 && Math.min(nodeY(a), nodeY(b)) > 2 ? [{ e, a, b, len, at: ((i * 0.37) % 0.9) + 0.05 }] : [];
+      });
+      const lost: string[] = [];
+      let pushes = 0;
+      raised.forEach(({ e, a, b, len, at }, i) => {
+        if (i % 3 !== 0) return;
+        const [ux, uz] = [(b.x - a.x) / len, (b.z - a.z) / len];
+        for (const side of [-1, 1]) {
+          const spec = vehicleConfigFromSpec(getVehicleArchetype(pushes % 2 === 0 ? 'metro_bus' : 'pip_600'));
+          const [speed, angle] = [[22, 0.3], [32, 0.6], [22, 1.1], [3, 0.8]][pushes % 4];
+          const across = spec.halfLength * Math.sin(angle) + spec.halfWidth * Math.cos(angle);
+          pushes++;
+          if (across > e.halfWidth - 0.5) continue;
+          const off = Math.max(0, e.halfWidth - across - 0.6) * side;
+          const [x, z] = [a.x + ux * len * at + uz * off, a.z + uz * len * at - ux * off];
+          const [hx, hz] = [ux * Math.cos(angle) + uz * side * Math.sin(angle), uz * Math.cos(angle) - ux * side * Math.sin(angle)];
+          const vehicle = new RaycastVehicle(0, 0.65, 0, 0, spec);
+          const car = new PlayerCar(vehicle, city);
+          const level = nodeY(a) + (nodeY(b) - nodeY(a)) * at;
+          vehicle.reset(x, level + 0.7, z, Math.atan2(-hx, -hz));
+          vehicle.velocity.x = hx * speed;
+          vehicle.velocity.z = hz * speed;
+          let up = level;
+          for (let k = 0; k < (speed < 5 ? 75 : 50); k++) {
+            car.step({ throttle: 0.7, brake: 0, steer: 0, handbrake: false }, DT);
+            const wheels = vehicle.position.y - spec.halfHeight - 0.15;
+            if (onRoad(vehicle.position.x, vehicle.position.z, wheels)) up = wheels;
+            else if (wheels < up - 1.2) {
+              lost.push(`${e.a}-${e.b} at ${Math.round(x)}, ${Math.round(z)}`);
+              break;
+            }
+          }
+        }
+      });
+      expect(pushes).toBeGreaterThan(300);
+      expect(lost).toEqual([]);
+    }, 30_000);
+
+    test('is solid only where a road or a junction is drawn, and every rail stands on its edge', () => {
+      /** How far (x, z) is from the nearest raised or ground road drawn near that height. */
+      const offDrawn = (x: number, z: number, y: number, step: number) => {
+        let off = Infinity;
+        for (const e of edgesNear(nodes, edges, x, z)) {
+          const [a, b] = [nodes[e.a], nodes[e.b]];
+          const len = Math.hypot(b.x - a.x, b.z - a.z);
+          if (len < 0.1) continue;
+          const [ux, uz] = [(b.x - a.x) / len, (b.z - a.z) / len];
+          const along = (x - a.x) * ux + (z - a.z) * uz;
+          const across = Math.abs((x - a.x) * uz - (z - a.z) * ux);
+          if (Math.abs(edgeHeightAt(nodes, e, x, z) - y) < step) off = Math.min(off, Math.hypot(Math.max(0, -along, along - len), Math.max(0, across - e.halfWidth)));
+          for (const n of [a, b]) {
+            const pad = bake.deckPads.get(n.id);
+            if (pad && Math.abs(nodeY(n) - y) < step) off = Math.min(off, distanceToOutline(pad, x - n.x, z - n.z));
+          }
+        }
+        return off;
+      };
+      const slabs = bake.baseColliders.filter((c) => c.kind === 'ramp');
+      const openEnds = bake.elevatedEdgeExits.map((x) => nodes[x.node]);
+      const inTheAir: string[] = [];
+      let points = 0;
+      for (const n of nodes) {
+        if (nodeY(n) < 2 || openEnds.some((o) => Math.hypot(o.x - n.x, o.z - n.z) < 45)) continue;
+        const near = slabs.filter((c) => Math.hypot(c.center.x - n.x, c.center.z - n.z) < Math.hypot(c.width, c.length) / 2 + 20);
+        for (let x = n.x - 16.5; x < n.x + 17; x += 2.2) {
+          for (let z = n.z - 16.5; z < n.z + 17; z += 2.2) {
+            for (const slab of near) {
+              const at = getRampSurfaceAt(slab, x, z);
+              if (!at || at.y < 1.5) continue;
+              points++;
+              if (offDrawn(x, z, at.y, 1.2) > 0.7) inTheAir.push(`node ${n.id} at ${Math.round(x)}, ${Math.round(z)}`);
+            }
+          }
+        }
+      }
+      expect(points).toBeGreaterThan(50_000);
+      expect(inTheAir).toEqual([]);
+
+      const loose = bake.deckPadRails.filter((r) => {
+        const [outX, outZ] = [Math.sin(r.yaw), Math.cos(r.yaw)];
+        return [-0.4, 0, 0.4].some((t) => {
+          const [x, z] = [r.x + outZ * r.width * t - outX * 0.35, r.z - outX * r.width * t - outZ * 0.35];
+          return offDrawn(x, z, r.y, 2) > 0.5;
+        });
+      });
+      expect(loose.map((r) => `${Math.round(r.x)}, ${Math.round(r.z)}`)).toEqual([]);
+    }, 20_000);
+
+    test('a car on the street below a raised road drives on as if it were not there', () => {
+      const city = createCitySim(bake);
+      const decks = edges.filter((e) => Math.min(nodeY(nodes[e.a]), nodeY(nodes[e.b])) > 5);
+      const ramps = edges.filter((e) => !decks.includes(e) && Math.max(nodeY(nodes[e.a]), nodeY(nodes[e.b])) > 0.3);
+      const streets = edges.filter((e) => nodeY(nodes[e.a]) < 0.1 && nodeY(nodes[e.b]) < 0.1);
+      const held: string[] = [];
+      let under = 0;
+      for (const e of streets) {
+        const [a, b] = [nodes[e.a], nodes[e.b]];
+        const len = Math.hypot(b.x - a.x, b.z - a.z);
+        const mid = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 };
+        if (len < 40 || !edgesNear(nodes, decks, mid.x, mid.z).some((d) => distanceToEdge(nodes, d, mid.x, mid.z) < d.halfWidth + 1)) continue;
+        const [ux, uz] = [(b.x - a.x) / len, (b.z - a.z) / len];
+        // Not where the foot of a ramp comes down on the street itself.
+        if ([-16, -8, 0, 8, 16].some((d) => edgesNear(nodes, ramps, mid.x + ux * d, mid.z + uz * d).some((r) => distanceToEdge(nodes, r, mid.x + ux * d, mid.z + uz * d) < r.halfWidth + 2))) continue;
+        under++;
+        const vehicle = kestrel();
+        const car = new PlayerCar(vehicle, city);
+        vehicle.reset(mid.x - ux * 16, 0.65, mid.z - uz * 16, Math.atan2(-ux, -uz));
+        vehicle.velocity.x = ux * 20;
+        vehicle.velocity.z = uz * 20;
+        let highest = 0;
+        for (let k = 0; k < 90; k++) {
+          car.step({ throttle: 0.5, brake: 0, steer: 0, handbrake: false }, DT);
+          highest = Math.max(highest, vehicle.position.y);
+        }
+        const gone = (vehicle.position.x - mid.x) * ux + (vehicle.position.z - mid.z) * uz;
+        if (highest > 1.2 || gone < 5) held.push(`${e.a}-${e.b}`);
+      }
+      expect(under).toBeGreaterThan(5);
+      expect(held).toEqual([]);
     }, 20_000);
   });
 }
+
+function distanceToOutline(outline: ReadonlyArray<{ x: number; z: number }>, x: number, z: number): number {
+  let inside = true;
+  let nearest = Infinity;
+  outline.forEach((p, i) => {
+    const q = outline[(i + 1) % outline.length];
+    const [ex, ez] = [q.x - p.x, q.z - p.z];
+    if (ex * (z - p.z) - ez * (x - p.x) < 0) inside = false;
+    const t = Math.max(0, Math.min(1, ((x - p.x) * ex + (z - p.z) * ez) / (ex * ex + ez * ez || 1)));
+    nearest = Math.min(nearest, Math.hypot(p.x + ex * t - x, p.z + ez * t - z));
+  });
+  return inside ? 0 : nearest;
+}
+
+test('the barriers of the bridges over water in Chicago keep cars out of it', () => {
+  const bake = bakeLevel(getLevel('chicago'), GAME_CONTENT);
+  const city = createCitySim(bake);
+  expect(bake.waterBridges.length).toBeGreaterThan(0);
+  for (const b of bake.waterBridges) {
+    const [ux, uz] = [Math.sin(b.yawRad), Math.cos(b.yawRad)];
+    for (const side of [-1, 1]) {
+      for (const angle of [0.3, 0.9]) {
+        const [hx, hz] = [ux * Math.cos(angle) + uz * side * Math.sin(angle), uz * Math.cos(angle) - ux * side * Math.sin(angle)];
+        const vehicle = kestrel();
+        const car = new PlayerCar(vehicle, city);
+        vehicle.reset(b.x - ux * 3, 0.65, b.z - uz * 3, Math.atan2(-hx, -hz));
+        vehicle.velocity.x = hx * 25;
+        vehicle.velocity.z = hz * 25;
+        for (let k = 0; k < 40; k++) {
+          car.step({ throttle: 0.5, brake: 0, steer: 0, handbrake: false }, DT);
+          const [dx, dz] = [vehicle.position.x - b.x, vehicle.position.z - b.z];
+          if (Math.abs(dx * ux + dz * uz) > b.lengthM / 2 - 1) break;
+          expect(Math.abs(dx * uz - dz * ux)).toBeLessThan(b.widthM / 2);
+        }
+      }
+    }
+  }
+});
+
+test('a junction slab holds a car up as far as it is drawn, not out past it on the corners of its box', () => {
+  const slab = { ...createRampCollider(0, 5, 0, 20, 0, 20, 0), padOutline: [{ x: -9, z: -9 }, { x: 9, z: -9 }, { x: 9, z: 0 }, { x: -9, z: 9 }] };
+  expect(getRampSurfaceAt(slab, 8, -3)?.y).toBe(5);
+  expect(getRampSurfaceAt(slab, 6, 6)).toBeNull();
+});
 
 describe('a crash barrier', () => {
   test('that ends in the way leads a car round it on the side of its road', () => {

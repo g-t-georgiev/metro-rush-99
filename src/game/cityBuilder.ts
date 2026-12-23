@@ -23,7 +23,7 @@ import { AreaPolygon, triangulate } from '@metro/sim/game/areas';
 import { SignalLight, signalLight } from '@metro/sim/game/trafficRules';
 import type { StaticBoxCollider } from '@metro/sim/engine/physics';
 import { BoxGrid } from '@metro/sim/game/boxGrid';
-import { computeUnifiedJunctionPadPolygon, DECK_THICKNESS_M, needsDeckJunctionPad, PILLAR_HALF_M, RAIL_VIS_W, resolveDeckRailSpans } from '@metro/sim/game/roadDecks';
+import { DECK_THICKNESS_M, PILLAR_HALF_M, RAIL_VIS_W } from '@metro/sim/game/roadDecks';
 import { SIDEWALK_M } from '@metro/sim/game/cityBake';
 import { LAMP_ARM_M, LAMP_HEIGHT_M, placeStreetLamps, StreetLamp } from './streetLights';
 import { buildSweptRoadMeshes } from '../engine/trackSweepMesh';
@@ -290,7 +290,6 @@ export function createCityWorld(
       tileOf(n.x, n.z).walk.push({ mesh: capMesh(e.halfWidth, 0.01), x: n.x, y: SIDEWALK_Y - 0.003, z: n.z });
     }
   }
-  const padMaxWidth = new Map<number, number>();
   for (let di = 0; di < bake.deckEdges.length; di++) {
     const e = bake.deckEdges[di];
     const A = roadNodes[e.a];
@@ -301,7 +300,7 @@ export function createCityWorld(
     const dz = B.z - A.z;
     const len = Math.hypot(dx, dz);
     if (len < 0.5) continue;
-    const railSpans = resolveDeckRailSpans(roadNodes, bake.groundEdges, bake.deckEdges, e, e.a, e.b, RAIL_VIS_W);
+    const railSpans = bake.deckSideRails.get(e) ?? [];
     const { top, body } = createDeckMeshes(len, e.halfWidth, yb - ya, DECK_THICKNESS_M, DECK_RAIL_HEIGHT_M, RAIL_VIS_W, railSpans);
     const mx = (A.x + B.x) * 0.5;
     // Separate highway/ramp tiers cleanly so overlapping/merging decks never Z-fight at distance.
@@ -312,21 +311,13 @@ export function createCityWorld(
     const yaw = Math.atan2(dx, dz);
     (e.oneWay ? tile.roadOneWay : tile.road).push({ mesh: top, x: mx, y: my, z: mz, yaw });
     tile.concrete.push({ mesh: body, x: mx, y: my, z: mz, yaw });
-    for (const n of [A, B]) {
-      if ((n.y ?? 0) > 0.3) {
-        const cur = padMaxWidth.get(n.id) ?? 0;
-        if (e.halfWidth > cur) padMaxWidth.set(n.id, e.halfWidth);
-      }
-    }
   }
-  for (const [id, hw] of padMaxWidth) {
+  for (const [id, outline] of bake.deckPads) {
     if (boundaryStubNodes.has(id)) continue;
     const n = roadNodes[id];
     const y = n.y ?? 0;
-    if (!needsDeckJunctionPad(roadNodes, n)) continue;
-    // Unified swept polygon apron recessed cleanly beneath primary decks (no protruding circles at forks/bends).
-    const poly = computeUnifiedJunctionPadPolygon(roadNodes, bake.deckEdges, id, hw).map((p) => ({ x: p.x - n.x, z: p.z - n.z }));
-    const { top, body } = createJunctionPadMesh(poly, DECK_THICKNESS_M);
+    // Recessed cleanly beneath the decks it joins.
+    const { top, body } = createJunctionPadMesh(outline, DECK_THICKNESS_M);
     const tile = tileOf(n.x, n.z);
     tile.roadPlain.push({ mesh: top, x: n.x, y: y + 0.008, z: n.z });
     tile.concrete.push({ mesh: body, x: n.x, y: y + 0.006, z: n.z });

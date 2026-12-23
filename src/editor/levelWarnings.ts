@@ -1,6 +1,6 @@
 import { ContentCatalog } from '@metro/content';
 import { CityBake, ROAD_HALF_WIDTH_M, surfaceAt } from '@metro/sim/game/cityBake';
-import { DECK_THICKNESS_M, RAIL_VIS_W, resolveDeckRailSpans } from '@metro/sim/game/roadDecks';
+import { DECK_THICKNESS_M, RAIL_VIS_W } from '@metro/sim/game/roadDecks';
 import { DECK_MIN_Y_M, edgesFromNodes, nodeY } from '@metro/sim/game/roadNetwork';
 import { entityAnchor, LevelDoc } from './levelEdits';
 import { findRoadOverlaps, RoadLine } from './roadOverlaps';
@@ -219,7 +219,7 @@ export interface LevelGeometryAudit {
  * - Steep ramps (> 12 %)
  * - Insufficient vertical clearance (< 4.5 m) at crossing roads
  * - Non-parallel overlapping coplanar deck segments
- * - Missing physical rail colliders relative to `resolveDeckRailSpans`
+ * - Missing physical rail colliders for the drawn side rails (`bake.deckSideRails`)
  * - Interior dead-end streets (excluding perimeter exits/stubs)
  */
 export function auditLevelGeometry(bake: CityBake, halfExtent: number): LevelGeometryAudit {
@@ -332,22 +332,20 @@ export function auditLevelGeometry(bake: CityBake, halfExtent: number): LevelGeo
   );
   let missingRailColliders = 0;
   for (const e of decks) {
-    const ya = nodeY(gNodes[e.a]);
-    const yb = nodeY(gNodes[e.b]);
-    const [lo, hi] = ya <= yb ? [gNodes[e.a], gNodes[e.b]] : [gNodes[e.b], gNodes[e.a]];
-    const dx = hi.x - lo.x;
-    const dz = hi.z - lo.z;
+    const [a, b] = [gNodes[e.a], gNodes[e.b]];
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
     const len = Math.hypot(dx, dz);
     if (len < 0.5) continue;
     const rx = dz / len;
     const rz = -dx / len;
     const lat = Math.max(0.5, e.halfWidth - RAIL_VIS_W * 0.5);
-    const spans = resolveDeckRailSpans(gNodes, bake.groundEdges, decks, e, lo.id, hi.id, RAIL_VIS_W);
+    const spans = bake.deckSideRails.get(e) ?? [];
     for (const s of spans) {
       if (!s.left && !s.right) continue;
       const tMid = (s.t0 + s.t1) * 0.5;
-      const mx = lo.x + dx * tMid;
-      const mz = lo.z + dz * tMid;
+      const mx = a.x + dx * tMid;
+      const mz = a.z + dz * tMid;
       const my = s.baseY + 0.4;
       const hasAt = (x: number, z: number) =>
         boxes.near(lineBounds(x, z, x, z, RAIL_MATCH_M)).some((c) => {

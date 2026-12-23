@@ -115,8 +115,13 @@ skill says something else, these rules win:
   roads at any angle and raised decks come from `roadNetwork.ts` and
   `roadDecks.ts`, water and ground of any shape from `areas.ts`, with a
   railed bridge wherever a ground road crosses water; the rails at raised
-  junctions come from `openCorners`, keep off every lane (`onWayThrough`), and
-  are `barrier` colliders, which cars are never lifted onto; ground roads that end
+  junctions come from `openCorners`, each junction's slab is one outline
+  (`bake.deckPads`) for drawing, physics and rails, side rails are drawn from
+  `bake.deckSideRails`; rails keep off every lane (`onWayThrough`), and
+  are `barrier` colliders, which cars are never lifted onto; `bareOutline`
+  then rails whatever edge of all the raised roads together is still bare, and
+  `keepOnRaisedRoads` in `physics.ts` holds a car inside that same outline, so
+  change both together; ground roads that end
   within 20 m of the map edge are exits from `edgeExits.ts`: the visuals run
   them on past a striped barrier gap in the wall, and traffic that drives
   into one unseen re-enters at another exit away from the player)
