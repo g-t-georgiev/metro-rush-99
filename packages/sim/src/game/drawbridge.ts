@@ -52,9 +52,58 @@ export interface DrawbridgeColliders {
   /** Tall boxes over each leaf's footprint; sunk below ground while the leaves are low. */
   westWall: StaticBoxCollider;
   eastWall: StaticBoxCollider;
+  /** Side rails of the leaves in short pieces, each a stretch of the crossing: they rise with the leaf under them. */
+  rails: DrawbridgeRail[];
+}
+
+export interface DrawbridgeRail {
+  box: StaticBoxCollider;
+  /** Where the piece starts and ends, in metres from its leaf's hinge along the ground. */
+  from: number;
+  to: number;
+  /** 1 when its leaf points towards +x (the west one), else -1. */
+  dir: 1 | -1;
 }
 
 const SUNK_Y = -20;
+/** Top of a leaf lying flat, as its ramp collider has it. */
+const LEAF_DECK_Y = 0.5;
+export const BRIDGE_RAIL_HEIGHT_M = 1.05;
+/** How far a side rail stands in from the edge of its bridge. */
+export const BRIDGE_RAIL_IN_M = 0.42;
+/** The collider goes on past the edge, so a fast car is pushed back onto the bridge and not off it. */
+const RAIL_OUT_M = 0.6;
+const RAIL_PIECE_M = 2;
+
+/** The side rails of a flat bridge lying along x, from `x0` to `x1`. */
+export function bridgeRails(x0: number, x1: number, z: number, width: number, deckY: number): StaticBoxCollider[] {
+  return [-1, 1].map((side) => {
+    const inner = z + side * (width * 0.5 - BRIDGE_RAIL_IN_M);
+    const outer = z + side * (width * 0.5 + RAIL_OUT_M);
+    return {
+      kind: 'box',
+      min: { x: x0, y: deckY - 0.3, z: Math.min(inner, outer) },
+      max: { x: x1, y: deckY + BRIDGE_RAIL_HEIGHT_M, z: Math.max(inner, outer) },
+      barrier: { x: 0, z: -side },
+    };
+  });
+}
+
+/** The leaves' side rails, posed by `poseDrawbridgeColliders`. */
+export function createDrawbridgeRails(riverX: number, leafLength: number, bridgeZ: number, width: number): DrawbridgeRail[] {
+  const pieces = Math.ceil(leafLength / RAIL_PIECE_M);
+  const rails: DrawbridgeRail[] = [];
+  for (const dir of [1, -1] as const) {
+    const hinge = riverX - dir * leafLength;
+    for (let i = 0; i < pieces; i++) {
+      const from = (i / pieces) * leafLength;
+      const to = ((i + 1) / pieces) * leafLength;
+      const [xa, xb] = [hinge + dir * from, hinge + dir * to];
+      for (const box of bridgeRails(Math.min(xa, xb), Math.max(xa, xb), bridgeZ, width, LEAF_DECK_Y)) rails.push({ box, from, to, dir });
+    }
+  }
+  return rails;
+}
 
 /**
  * Pose the colliders for `openRatio`. The river runs north-south at `riverX`;
@@ -88,6 +137,23 @@ export function poseDrawbridgeColliders(
   for (const wall of [cols.westWall, cols.eastWall]) {
     wall.min.y = blocking ? 0 : SUNK_Y;
     wall.max.y = blocking ? lift + 0.25 : SUNK_Y + 0.1;
+  }
+
+  // The rails keep to their stretch of ground (the spatial grid files them by it) and follow the leaf's slope.
+  const reach = leafLength * cosA;
+  const slope = Math.tan(angle);
+  for (const { box, from, to, dir } of cols.rails) {
+    const end = Math.min(to, reach);
+    if (blocking || end - from < 0.1) {
+      box.min.y = SUNK_Y;
+      box.max.y = SUNK_Y + 0.1;
+      continue;
+    }
+    const hinge = riverX - dir * leafLength;
+    if (dir > 0) box.max.x = hinge + end;
+    else box.min.x = hinge - end;
+    box.min.y = LEAF_DECK_Y - 0.3 + from * slope;
+    box.max.y = LEAF_DECK_Y + BRIDGE_RAIL_HEIGHT_M + end * slope;
   }
 }
 
