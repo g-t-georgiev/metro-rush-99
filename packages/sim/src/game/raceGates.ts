@@ -85,6 +85,8 @@ const MIN_FORWARD_DOT = 0.1;
 const STILL_M = 1e-3;
 /** The road and this much of each sidewalk are inside a gate. */
 const SIDEWALK_M = 2;
+/** How far down the road from the start to look for the way the race goes. */
+const START_LOOK_M = 150;
 /** Going the wrong way: against the course by this much, for this far, this near its road. */
 const WRONG_WAY_DOT = -0.5;
 const WRONG_WAY_M = 15;
@@ -136,7 +138,7 @@ export function raceCourse(mission: CourseMission, graph?: CityRoadGraph | null)
 function buildCourse(mission: CourseMission, graph: CityRoadGraph | null): RaceCourse {
   const stops = mission.checkpoints;
   const laps = Math.max(1, mission.laps ?? 1);
-  const legs = stops.map((s, i) => buildLeg(graph, i === 0 ? mission.spawn : stops[i - 1], s));
+  const legs = stops.map((s, i) => (i === 0 ? firstLeg(graph, mission.spawn, s) : buildLeg(graph, stops[i - 1], s)));
   const wrap = laps > 1 && stops.length > 0 ? buildLeg(graph, stops[stops.length - 1], stops[0]) : null;
 
   const gates = stops.map((s, i): RaceGate => {
@@ -166,9 +168,31 @@ function buildLeg(graph: CityRoadGraph | null, from: Way, to: Way): Leg {
     const last = points[points.length - 1];
     if (Math.hypot(p.x - last.x, p.z - last.z) > 0.5) points.push({ x: p.x, z: p.z });
   }
+  return measure(points);
+}
+
+function measure(points: readonly Way[]): Leg {
   const at = [0];
   for (let i = 1; i < points.length; i++) at.push(at[i - 1] + Math.hypot(points[i].x - points[i - 1].x, points[i].z - points[i - 1].z));
   return { points, at, lengthM: at[at.length - 1] };
+}
+
+/**
+ * The road from the start. A route begins at the nearest junction, which may
+ * be behind the grid; the race goes the way the cars face, so look further on
+ * until it does too.
+ */
+function firstLeg(graph: CityRoadGraph | null, spawn: CourseMission['spawn'], to: Way): Leg {
+  const fx = -Math.sin(spawn.yawRad);
+  const fz = -Math.cos(spawn.yawRad);
+  const plain = buildLeg(graph, spawn, to);
+  for (let ahead = 0; ahead <= START_LOOK_M; ahead += 15) {
+    const leg = ahead === 0 ? plain : buildLeg(graph, { x: spawn.x + fx * ahead, z: spawn.z + fz * ahead }, to);
+    const [a, b] = leg.points;
+    if (!b || (b.x - a.x) * fx + (b.z - a.z) * fz <= 0) continue;
+    return ahead === 0 ? leg : measure([{ x: spawn.x, z: spawn.z }, ...leg.points]);
+  }
+  return plain;
 }
 
 /** The point `m` metres along a leg. */

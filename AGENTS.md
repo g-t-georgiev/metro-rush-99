@@ -227,6 +227,16 @@ skill says something else, these rules win:
   The city layout is that level's `entities`, placing structure prefabs from
   `content/catalog/structures/`; its `missions` name `marker` entities for
   their start and checkpoints. `packages/sim/src/game/content/levels.ts` loads the level.
+  Checkpoints are race gates (`packages/sim/src/game/raceGates.ts`), one set of
+  pure rules for the player's mission, the AI rivals and the server's referee:
+  never test a checkpoint's distance yourself. `raceCourse(mission, roadGraph)`
+  gives the fixed part (each gate's direction and width from the road route,
+  the road between them), `advanceGates` moves one racer's `GateProgress` along
+  a segment (nothing is jumped over, the crossing time is interpolated, laps
+  need every gate in order) and `courseDistance` ranks racers. Only circuits
+  mind which way a gate is passed; a marker's optional `gate` (`yawRad`,
+  `widthM`, `anyWay`) overrides. Split times compare with the ghost in a time
+  trial, else with the session's best run.
   Mission kinds beyond the races: `delivery` (checkpoints; damage times
   `fragility` cracks the cargo), `escape` (`copCount` cops start behind the
   line and chase at once, interceptor or not; slow with a cop within 8 m for

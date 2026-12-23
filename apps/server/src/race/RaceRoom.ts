@@ -197,7 +197,7 @@ export class RaceRoom {
     if (passed === 0) return;
     if (r.gates.finished) {
       r.finishMs = Math.round(r.gates.lastGateTime);
-      this.firstFinishAt ??= now;
+      this.firstFinishAt = Math.min(this.firstFinishAt ?? Infinity, this.startAt + r.finishMs);
       this.placeFinishers();
     }
     this.changed();
