@@ -32,6 +32,7 @@ import type { TextureMipStreamer } from '../engine/mipStreamer';
 import {
   buildClipmapGroundMeshes,
   buildHorizonSkylineMesh,
+  OUTSKIRTS_M,
   CityStreamingDirector,
 } from './worldStreamingRuntime';
 
@@ -135,8 +136,6 @@ const BOUNDARY_WALL_HEIGHT_M = 6.5;
 const BOUNDARY_WALL_THICKNESS_M = 4;
 /** The road-closed barrier where a road leaves town. */
 const EXIT_BARRIER_HEIGHT_M = 1.1;
-/** How far the ground and the roads out of town reach past the map edge (into the fog). */
-const OUTSKIRTS_M = 280;
 
 function materialTexture(textures: ProceduralTextureSet, material: Material): WebGLTexture {
   const table: Record<Material, WebGLTexture> = {
