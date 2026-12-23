@@ -49,6 +49,14 @@ describe('HUD layout', () => {
     });
   }
 
+  test('every touch button is big enough for a finger', () => {
+    for (const [name, s] of SCREENS) {
+      const l = hudLayout(s);
+      if (!l.buttons) continue;
+      for (const [b, r] of Object.entries({ menu: l.menu, ...l.buttons })) expect([name, b, Math.min(r.w, r.h) >= 44]).toEqual([name, b, true]);
+    }
+  });
+
   test('matches the drawn design at its own two sizes', () => {
     const d = hudLayout(screen(1280, 720));
     expect([d.stats.x, d.stats.y]).toEqual([36, 30]);

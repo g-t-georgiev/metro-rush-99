@@ -16,7 +16,7 @@ import { clamp } from '@metro/sim/engine/math';
 import type { CityMapLayout } from '@metro/sim/game/cityBake';
 import { useGameEvent, useGameWorld } from '../hooks';
 import { useTelemetry } from '../ui/useTelemetry';
-import { getStage, rectOnStage, toStage } from '../ui/stage';
+import { getStage, rectOnStage, toStage, useStage } from '../ui/stage';
 
 interface WorldMapModalProps {
   open: boolean;
@@ -37,6 +37,8 @@ const MIN_ZOOM = 1;
 const MAX_ZOOM = 6;
 const ZOOM_STEP = 1.28;
 const PAN_BUTTON_FRACTION = 0.22;
+/** A stage lower than this is a phone's: the map takes its whole height, with the buttons beside it. */
+const PHONE_STAGE_PX = 520;
 
 function nearestPointOnSegment(
   px: number,
@@ -145,6 +147,11 @@ export function WorldMapModal({ open, onClose }: WorldMapModalProps) {
   const world = useGameWorld();
   const mapLayout = useGameEvent('WORLD_READY')?.mapLayout ?? null;
   const network = useGameEvent('NETWORK_STATUS');
+  const stage = useStage();
+  const phone = stage.height < PHONE_STAGE_PX;
+  // Fingers need 44 px to hit a button.
+  const touch = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+  const big = phone || touch;
   const t = useTelemetry((s) => ({
     playerX: s.playerX,
     playerZ: s.playerZ,
@@ -596,15 +603,142 @@ export function WorldMapModal({ open, onClose }: WorldMapModalProps) {
 
   const panAmount = (halfExtent / zoom) * PAN_BUTTON_FRACTION;
 
+  const zoomBtn = `flex items-center justify-center ${big ? 'w-11 h-11' : 'p-1.5'} hover:bg-white/20 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer`;
+
+  const dropButton = (
+    <button
+      type="button"
+      disabled={!canFastTravel}
+      onClick={() => setDropMode((v) => !v)}
+      className={`flex items-center gap-1.5 ${big ? 'h-11 px-2.5 text-sm' : 'px-2.5 py-1.5 text-[11px]'} font-mono-tabular font-semibold border backdrop-blur-sm transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
+        dropMode
+          ? 'bg-sky-400/35 border-sky-300/80 text-white shadow-[0_0_12px_rgba(56,189,248,0.45)]'
+          : 'bg-white/15 hover:bg-white/25 border-white/25 text-white'
+      }`}
+      title={dropMode ? 'Cancel Drop Mode' : 'Enable Fast-Travel Drop Mode'}
+    >
+      <Crosshair className="w-3.5 h-3.5" />
+      <span>{dropMode ? 'Drop On' : 'Drop'}</span>
+    </button>
+  );
+  const closeButton = (
+    <button
+      type="button"
+      onClick={onClose}
+      aria-label="Close"
+      className={`flex items-center justify-center gap-1.5 ${phone ? 'w-11 h-11' : big ? 'px-3 h-11 text-sm' : 'px-3 py-1.5 text-xs'} font-medium bg-white/10 hover:bg-white/20 text-slate-100 transition-colors whitespace-nowrap shrink-0 cursor-pointer`}
+    >
+      <X className={phone ? 'w-5 h-5' : 'w-3.5 h-3.5'} />
+      {!phone && <span>Close</span>}
+    </button>
+  );
+  const hintLine = (
+    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300 font-mono-tabular px-1">
+      <span>
+        {hoverTarget
+          ? `${hoverTarget.label} (${hoverTarget.x}m, ${hoverTarget.z}m)`
+          : dropMode
+            ? touch
+              ? 'Tap a street to drop in'
+              : 'Click on any street or district to drop in'
+            : touch
+              ? 'Drag to move · Pinch to zoom · Drop, then tap a street'
+              : 'Drag or use arrows to pan · Scroll / +/- to zoom · Toggle Drop to fast travel'}
+      </span>
+      {(!phone || !readiness.ready) && (
+        <span className={readiness.ready ? 'text-sky-300' : 'text-amber-300'}>
+          Road cache {Math.round(readiness.progress * 100)}% {readiness.ready ? '· Ready' : '· Priming'}
+        </span>
+      )}
+    </div>
+  );
+  const zoomButtons = (
+    <div className="flex items-center border border-white/25 bg-white/10 backdrop-blur-sm text-white">
+      <button
+        type="button"
+        disabled={zoom >= MAX_ZOOM - 0.01}
+        onClick={() => zoomBy(ZOOM_STEP)}
+        className={zoomBtn}
+        aria-label="Zoom in"
+        title="Zoom in (+)"
+      >
+        <Plus className="w-4 h-4" />
+      </button>
+      <span className="px-2 text-xs font-mono-tabular border-x border-white/20 select-none">
+        {Math.round(zoom * 100)}%
+      </span>
+      <button
+        type="button"
+        disabled={zoom <= MIN_ZOOM + 0.01}
+        onClick={() => zoomBy(1 / ZOOM_STEP)}
+        className={zoomBtn}
+        aria-label="Zoom out"
+        title="Zoom out (-)"
+      >
+        <Minus className="w-4 h-4" />
+      </button>
+    </div>
+  );
+  const panButtons = (
+    <div className={`grid grid-cols-3 gap-0.5 ${big ? 'w-[138px]' : 'w-[76px]'}`}>
+      <span />
+      <button
+        type="button"
+        disabled={zoom <= MIN_ZOOM + 0.01}
+        onClick={() => panByMeters(0, -panAmount)}
+        className={`${floatBtn} ${big ? 'h-11' : 'h-6'}`}
+        aria-label="Pan north"
+        title="Pan North (↑)"
+      >
+        <ChevronUp className="w-3.5 h-3.5" />
+      </button>
+      <span />
+      <button
+        type="button"
+        disabled={zoom <= MIN_ZOOM + 0.01}
+        onClick={() => panByMeters(-panAmount, 0)}
+        className={`${floatBtn} ${big ? 'h-11' : 'h-6'}`}
+        aria-label="Pan west"
+        title="Pan West (←)"
+      >
+        <ChevronLeft className="w-3.5 h-3.5" />
+      </button>
+      <span className="bg-white/10 border border-white/15 backdrop-blur-sm" aria-hidden="true" />
+      <button
+        type="button"
+        disabled={zoom <= MIN_ZOOM + 0.01}
+        onClick={() => panByMeters(panAmount, 0)}
+        className={`${floatBtn} ${big ? 'h-11' : 'h-6'}`}
+        aria-label="Pan east"
+        title="Pan East (→)"
+      >
+        <ChevronRight className="w-3.5 h-3.5" />
+      </button>
+      <span />
+      <button
+        type="button"
+        disabled={zoom <= MIN_ZOOM + 0.01}
+        onClick={() => panByMeters(0, panAmount)}
+        className={`${floatBtn} ${big ? 'h-11' : 'h-6'}`}
+        aria-label="Pan south"
+        title="Pan South (↓)"
+      >
+        <ChevronDown className="w-3.5 h-3.5" />
+      </button>
+      <span />
+    </div>
+  );
+
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/92 backdrop-blur-md p-2 stage-sm:p-4"
+      className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/92 backdrop-blur-md"
+      style={phone ? { paddingLeft: stage.safe.left, paddingRight: stage.safe.right, paddingBottom: stage.safe.bottom, paddingTop: stage.safe.top } : { padding: stage.width < 640 ? 8 : 16 }}
       role="dialog"
       aria-modal="true"
       aria-label="World Map and Fast Travel"
     >
-      <div className="w-full max-w-5xl border border-sky-400/30 bg-[#0c131d] text-slate-100 shadow-[0_0_40px_rgba(14,165,233,0.18)] flex flex-col max-h-full">
-        <div className="flex items-center justify-between gap-4 px-4 py-2 stage-sm:px-5 stage-sm:py-3 border-b border-sky-400/20 bg-[#0f1927]">
+      <div className={`bg-[#0c131d] text-slate-100 flex flex-col ${phone ? 'w-full h-full' : 'w-full max-w-5xl max-h-full border border-sky-400/30 shadow-[0_0_40px_rgba(14,165,233,0.18)]'}`}>
+        {!phone && <div className="flex items-center justify-between gap-4 px-4 py-2 stage-sm:px-5 stage-sm:py-3 border-b border-sky-400/20 bg-[#0f1927]">
           <div className="flex items-center gap-2.5 min-w-0">
             <Compass className="w-4 h-4 text-sky-400 shrink-0" />
             <h2 className="font-display text-lg font-bold tracking-tight text-white whitespace-nowrap">
@@ -616,19 +750,15 @@ export function WorldMapModal({ open, onClose }: WorldMapModalProps) {
               </span>
             )}
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-white/10 hover:bg-white/20 text-slate-100 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <X className="w-3.5 h-3.5" />
-            <span>Close</span>
-          </button>
-        </div>
+          {closeButton}
+        </div>}
 
-        <div className="grid grid-cols-1 stage-wide:grid-cols-[auto_minmax(0,1fr)] stage-md:grid-cols-[auto_minmax(0,1fr)] gap-4 p-3 stage-sm:p-5 overflow-y-auto">
-          <div className="flex flex-col gap-2.5 min-w-0 stage-wide:w-min stage-md:w-min">
-            <div className="relative border border-sky-400/40 bg-[#0c131d] shadow-[inset_0_0_24px_rgba(14,165,233,0.12)] aspect-square w-[min(calc(100cqw-3rem),calc(100cqh-11rem),680px)] stage-wide:max-w-[58cqw] stage-md:max-w-[58cqw] mx-auto overflow-hidden select-none touch-none">
+        <div className={phone ? 'flex flex-1 min-h-0 gap-2' : 'grid grid-cols-1 stage-wide:grid-cols-[auto_minmax(0,1fr)] stage-md:grid-cols-[auto_minmax(0,1fr)] gap-4 p-3 stage-sm:p-5 overflow-y-auto'}>
+          <div className={phone ? 'shrink-0' : 'flex flex-col gap-2.5 min-w-0 stage-wide:w-min stage-md:w-min'}>
+            <div
+              className={`relative bg-[#0c131d] aspect-square overflow-hidden select-none touch-none ${phone ? '' : 'border border-sky-400/40 shadow-[inset_0_0_24px_rgba(14,165,233,0.12)] w-[min(calc(100cqw-3rem),calc(100cqh-11rem),680px)] stage-wide:max-w-[58cqw] stage-md:max-w-[58cqw] mx-auto'}`}
+              style={phone ? { width: Math.min(stage.height - stage.safe.top - stage.safe.bottom, stage.width * 0.62) } : undefined}
+            >
               <canvas
                 ref={canvasRef}
                 onPointerDown={(e) => {
@@ -697,116 +827,29 @@ export function WorldMapModal({ open, onClose }: WorldMapModalProps) {
                 }`}
               />
 
-              {/* Top-left floating Drop Mode toggle button */}
-              <div className="pointer-events-auto absolute top-2.5 left-2.5">
-                <button
-                  type="button"
-                  disabled={!canFastTravel}
-                  onClick={() => setDropMode((v) => !v)}
-                  className={`flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-mono-tabular font-semibold border backdrop-blur-sm transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
-                    dropMode
-                      ? 'bg-sky-400/35 border-sky-300/80 text-white shadow-[0_0_12px_rgba(56,189,248,0.45)]'
-                      : 'bg-white/15 hover:bg-white/25 border-white/25 text-white'
-                  }`}
-                  title={dropMode ? 'Cancel Drop Mode' : 'Enable Fast-Travel Drop Mode'}
-                >
-                  <Crosshair className="w-3.5 h-3.5" />
-                  <span>{dropMode ? 'Drop On' : 'Drop'}</span>
-                </button>
-              </div>
-
-              {/* Top-right floating zoom controls: [+] [zoom] [-] */}
-              <div className="pointer-events-auto absolute top-2.5 right-2.5 flex items-center border border-white/25 bg-white/10 backdrop-blur-sm text-white">
-                <button
-                  type="button"
-                  disabled={zoom >= MAX_ZOOM - 0.01}
-                  onClick={() => zoomBy(ZOOM_STEP)}
-                  className="p-1.5 hover:bg-white/20 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
-                  aria-label="Zoom in"
-                  title="Zoom in (+)"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                </button>
-                <span className="px-2 text-[11px] font-mono-tabular border-x border-white/20 select-none">
-                  {Math.round(zoom * 100)}%
-                </span>
-                <button
-                  type="button"
-                  disabled={zoom <= MIN_ZOOM + 0.01}
-                  onClick={() => zoomBy(1 / ZOOM_STEP)}
-                  className="p-1.5 hover:bg-white/20 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
-                  aria-label="Zoom out"
-                  title="Zoom out (-)"
-                >
-                  <Minus className="w-3.5 h-3.5" />
-                </button>
-              </div>
-
-              {/* Bottom-right floating directional pan arrows */}
-              <div className="pointer-events-auto absolute bottom-2.5 right-2.5 grid grid-cols-3 gap-0.5 w-[76px]">
-                <span />
-                <button
-                  type="button"
-                  disabled={zoom <= MIN_ZOOM + 0.01}
-                  onClick={() => panByMeters(0, -panAmount)}
-                  className={`${floatBtn} h-6`}
-                  aria-label="Pan north"
-                  title="Pan North (↑)"
-                >
-                  <ChevronUp className="w-3.5 h-3.5" />
-                </button>
-                <span />
-                <button
-                  type="button"
-                  disabled={zoom <= MIN_ZOOM + 0.01}
-                  onClick={() => panByMeters(-panAmount, 0)}
-                  className={`${floatBtn} h-6`}
-                  aria-label="Pan west"
-                  title="Pan West (←)"
-                >
-                  <ChevronLeft className="w-3.5 h-3.5" />
-                </button>
-                <span className="h-6 bg-white/10 border border-white/15 backdrop-blur-sm" aria-hidden="true" />
-                <button
-                  type="button"
-                  disabled={zoom <= MIN_ZOOM + 0.01}
-                  onClick={() => panByMeters(panAmount, 0)}
-                  className={`${floatBtn} h-6`}
-                  aria-label="Pan east"
-                  title="Pan East (→)"
-                >
-                  <ChevronRight className="w-3.5 h-3.5" />
-                </button>
-                <span />
-                <button
-                  type="button"
-                  disabled={zoom <= MIN_ZOOM + 0.01}
-                  onClick={() => panByMeters(0, panAmount)}
-                  className={`${floatBtn} h-6`}
-                  aria-label="Pan south"
-                  title="Pan South (↓)"
-                >
-                  <ChevronDown className="w-3.5 h-3.5" />
-                </button>
-                <span />
-              </div>
+              {!phone && (
+                <>
+                  <div className="absolute top-2.5 left-2.5">{dropButton}</div>
+                  <div className="absolute top-2.5 right-2.5">{zoomButtons}</div>
+                  <div className="absolute bottom-2.5 right-2.5">{panButtons}</div>
+                </>
+              )}
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300 font-mono-tabular px-1">
-              <span>
-                {hoverTarget
-                  ? `${hoverTarget.label} (${hoverTarget.x}m, ${hoverTarget.z}m)`
-                  : dropMode
-                    ? 'Click on any street or district to drop in'
-                    : 'Drag or use arrows to pan · Scroll / +/- to zoom · Toggle Drop to fast travel'}
-              </span>
-              <span className={readiness.ready ? 'text-sky-300' : 'text-amber-300'}>
-                Road cache {Math.round(readiness.progress * 100)}% {readiness.ready ? '· Ready' : '· Priming'}
-              </span>
-            </div>
+            {!phone && hintLine}
           </div>
 
-          <div className="flex flex-col gap-3 min-w-0">
+          <div className={`flex flex-col min-w-0 ${phone ? 'flex-1 gap-2 py-2 pr-2' : 'gap-3'}`}>
+            {phone && (
+              <>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {dropButton}
+                  {zoomButtons}
+                  <div className="ml-auto">{closeButton}</div>
+                </div>
+                {hintLine}
+              </>
+            )}
             {onlineBusy && (
               <div className="border border-amber-400/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
                 Fast Travel is disabled during an active online race or server-authority session.
@@ -817,7 +860,7 @@ export function WorldMapModal({ open, onClose }: WorldMapModalProps) {
               Quick Drop Destinations
             </div>
 
-            <div className="flex-1 overflow-y-auto space-y-1.5 pr-1 max-h-[380px]">
+            <div className={`flex-1 overflow-y-auto space-y-1.5 pr-1 ${phone ? 'min-h-0' : 'max-h-[380px]'}`}>
               {quickSpots.map((spot) => (
                 <button
                   key={spot.id}
@@ -849,6 +892,7 @@ export function WorldMapModal({ open, onClose }: WorldMapModalProps) {
                 </button>
               ))}
             </div>
+            {phone && mapLayout?.attribution && <div className="text-[10px] text-slate-400">{mapLayout.attribution}</div>}
           </div>
         </div>
       </div>

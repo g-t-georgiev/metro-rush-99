@@ -106,10 +106,15 @@ function desktop(screen: Readonly<HudScreen>): HudLayout {
 /** A square measured from the usable area's right (or left) and bottom (or top) edges. */
 type Corner = { size: number; left?: number; right?: number; top?: number; bottom?: number };
 
+/** The smallest square a finger hits without looking. */
+export const MIN_TOUCH_PX = 44;
+
+/** A touch button: never smaller than a finger needs, growing away from its edge and evenly to both sides. */
 function place(a: ReturnType<typeof area>, s: number, c: Corner): Rect {
-  const w = c.size * s;
+  const w = Math.max(MIN_TOUCH_PX, c.size * s);
+  const more = (w - c.size * s) / 2;
   return {
-    x: c.left !== undefined ? a.l + c.left * s : a.r - c.right! * s - w,
+    x: c.left !== undefined ? a.l + c.left * s - more : a.r - c.right! * s - w + more,
     y: c.top !== undefined ? a.t + c.top * s : a.b - c.bottom! * s - w,
     w,
     h: w,
@@ -155,6 +160,7 @@ function landscapeTouch(screen: Readonly<HudScreen>): HudLayout {
   const notices: Rect = { x: nx, y: ny, w: Math.min(buttons.horn.x, bars.x) - 12 * s - nx, h: a.b - 22 * s - ny };
   const credit: Rect = { x: x0, y: a.b - 17 * s, w: buttons.horn.x - x0, h: 14 * s };
   const menu = place(a, s, { size: 44, right: 20, top: 16 });
+  buttons.rewind.y = Math.max(buttons.rewind.y, bottom(menu) + 4);
   return { touch: true, scale: s, stats, target, time, map, credit, mirror, drive, bars, menu, events: null, notices, buttons, font: touchFont(s) };
 }
 
@@ -166,16 +172,19 @@ function uprightTouch(screen: Readonly<HudScreen>): HudLayout {
   const x0 = a.l + 16 * s;
   const x1 = a.r - 16 * s;
   const map: Rect = { x: x0, y: a.t + 14 * s, w: 96 * s, h: 96 * s };
-  const menu: Rect = { x: x1 - 44 * s, y: a.t + 14 * s, w: 44 * s, h: 44 * s };
+  const small = Math.max(MIN_TOUCH_PX, 44 * s);
+  const menu: Rect = { x: x1 - small, y: a.t + 14 * s, w: small, h: small };
   const drive: Rect = { x: menu.x - 12 * s - 152 * s, y: a.t + 14 * s, w: 152 * s, h: 98 * s };
-  const row = a.t + 122 * s;
+  // Under the map, and under the menu and rewind buttons.
+  const row = Math.max(a.t + 122 * s, bottom(menu) + 8 * s + small + 4);
   const time: Rect = { x: x1 - 110 * s, y: row, w: 110 * s, h: 48 * s };
   const stats: Rect = { x: x0, y: row, w: time.x - 12 * s - x0, h: 48 * s };
   const target: Rect = { x: x0, y: bottom(stats) + 4 * s, w: x1 - x0, h: 38 * s };
   const mirror = mirrorFrame({ width: W, height: H, top: bottom(target) - 4, left: x0, right: x1 });
   const bars: Rect = { x: x1 - 152 * s, y: (mirror ? bottom(mirror) : bottom(target)) + 8 * s, w: 152 * s, h: 58 * s };
   const buttons = touchButtons(a, s, { ...PEDALS, steerLeft: { size: 72, left: 16, bottom: 24 }, steerRight: { size: 72, left: 96, bottom: 24 }, horn: { size: 44, right: 176, bottom: 116 } });
-  buttons.rewind = { x: menu.x, y: bottom(menu) + 8 * s, w: 44 * s, h: 44 * s };
+  buttons.horn.x = Math.min(buttons.horn.x, buttons.slide.x - buttons.horn.w - 4);
+  buttons.rewind = { x: menu.x, y: bottom(menu) + 8 * s, w: small, h: small };
   const ny = bottom(bars) + 8 * s;
   const notices: Rect = { x: x0, y: ny, w: x1 - x0, h: Math.min(buttons.nitro.y, buttons.shiftUp.y) - 8 * s - ny };
   const credit: Rect = { x: x0, y: a.b - 17 * s, w: x1 - x0, h: 14 * s };
