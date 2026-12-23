@@ -42,6 +42,7 @@ import { computeAdaptivePacing } from '../sim/adaptivePacing';
 import { DynamicObstacle, evaluateRibbonOvertake } from '../sim/overtakeAvoidance';
 import {
   advanceRibbonIndex,
+  sightedRibbonIndex,
   corridorFractionToOffset,
   projectOntoRibbon,
   sampleCorridorPoint,
@@ -1870,6 +1871,8 @@ function surfaceFrictionFromCity(city: CitySim, x: number, z: number): number {
 /** Rivals aim a little wide of a gate's middle; and further than this in a step is a reset, not driving. */
 const RIVAL_GATES = { slackM: 3.5, anyWay: true };
 const RIVAL_JUMP_M = 6;
+/** However tight the corner, a rival aims at least this far ahead. */
+const RIVAL_AIM_MIN_M = 9;
 
 /** The line's sample nearest each gate, looking on from the gate before, as the line may come by a place twice. */
 function samplesAtGates(ribbon: TrackRibbon, course: RaceCourse): number[] {
@@ -2123,7 +2126,7 @@ export class RivalRaceSystem extends System {
                 if (!existingProf) this.speedProfiles.set(id, prof);
 
                 const lookAheadM = clamp(24 + speedNow * 0.85, 22, 46);
-                const lookIdx = advanceRibbonIndex(ribbon, proj.sampleIndex, lookAheadM);
+                const lookIdx = sightedRibbonIndex(ribbon, proj.sampleIndex, body.position.x, body.position.z, r.currentLateralOffsetM, RIVAL_AIM_MIN_M, lookAheadM);
                 const afterIdx = advanceRibbonIndex(ribbon, lookIdx, 24);
                 const thirdIdx = advanceRibbonIndex(ribbon, afterIdx, 28);
                 const curSample = ribbon.samples[proj.sampleIndex];

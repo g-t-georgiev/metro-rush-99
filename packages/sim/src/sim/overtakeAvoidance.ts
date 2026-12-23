@@ -60,6 +60,9 @@ const CORRIDOR_CLEARANCE_HALF_M = 2.65;
 const LEVEL_HEIGHT_DIFF_M = 2.5;
 const MIN_GAP_M = 7.5;
 const DRAFT_MIN_SPEED_MS = 11.5;
+/** A car ahead slower than this is parked, and is passed at walking pace or a little more. */
+const PARKED_MS = 1;
+const SQUEEZE_PAST_MS = 5;
 
 export function evaluateRibbonOvertake(input: OvertakeEvalInput): OvertakeDecision {
   const { sample, obstacles, selfId } = input;
@@ -197,7 +200,9 @@ export function evaluateRibbonOvertake(input: OvertakeEvalInput): OvertakeDecisi
       const along = checkOffset.minAlong;
       if (along < MIN_GAP_M + 12) {
         const gapFrac = clamp((along - MIN_GAP_M) / 14, 0, 1);
-        targetSpeedMs = Math.min(targetSpeedMs, lerpSafe(checkOffset.blockerSpeed * 0.9, checkOffset.blockerSpeed + 1.5, gapFrac));
+        const follow = lerpSafe(checkOffset.blockerSpeed * 0.9, checkOffset.blockerSpeed + 1.5, gapFrac);
+        // Behind a parked car (a racer who has finished, say) waiting would last for ever: edge past it.
+        targetSpeedMs = Math.min(targetSpeedMs, checkOffset.blockerSpeed < PARKED_MS ? Math.max(follow, SQUEEZE_PAST_MS) : follow);
       }
       if (checkOffset.blockerSpeed >= DRAFT_MIN_SPEED_MS && along >= 4 && along <= 30) {
         drafting = true;
