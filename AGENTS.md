@@ -15,6 +15,22 @@ skill:
   mass-ratio physics, ESRB "E" pedestrian evasion, open-city routing, and retro
   rendering authenticity.
 
+## Git Conventions
+
+The skills `conventional-branch`, `conventional-commits` and
+`conventional-comments` (`.agents/skills/`, and `.claude/skills/` for Claude
+Code) describe how to name branches, write commits and word reviews. Where a
+skill says something else, these rules win:
+
+- Branch from `dev` and open the pull request into `dev`; `dev` goes to `main`
+  as a release. Never push straight to either or rewrite their history.
+- Name branches `type/short-desc` (`feat/world-map`, `fix/police-stuck`), never
+  with an agent prefix (`claude/`, `ai/`) or a generated name.
+- Commits and pull request titles follow Conventional Commits; the title is
+  the squash merge's commit message. Agents commit on their own branch
+  without asking first.
+- Review comments follow Conventional Comments (`issue (blocking): ...`).
+
 ## Repository Structure
 
 - `src/engine/` — Custom vanilla WebGL2 renderer (`renderer.ts`), math library
