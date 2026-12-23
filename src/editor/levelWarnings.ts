@@ -5,6 +5,7 @@ import { DECK_MIN_Y_M, edgesFromNodes, nodeY } from '@metro/sim/game/roadNetwork
 import { entityAnchor, LevelDoc } from './levelEdits';
 import { findRoadOverlaps, RoadLine } from './roadOverlaps';
 import { entityOutlines, EntityShape, pickEntity } from './entityPick';
+import { lineBounds, PlaceIndex, PlanBounds } from './placeIndex';
 
 /**
  * Things that are valid but probably wrong, which the schema can't see: a
@@ -112,6 +113,12 @@ function shapeToRoad(s: EntityShape, r: RoadBand): number {
   return best;
 }
 
+/** Room for the shape however it is turned. */
+function shapeBounds(s: EntityShape): PlanBounds {
+  const reach = s.type === 'circle' ? s.r : s.type === 'box' ? Math.hypot(s.w, s.d) / 2 : 0;
+  return lineBounds(s.x, s.z, s.x, s.z, reach);
+}
+
 /** A drawn road by its place in the file and where it runs. */
 function pathLabel(p: RoadLine, index: number): string {
   const at = (q: readonly number[]) => `(${Math.round(q[0])}, ${Math.round(q[1])})`;
@@ -121,7 +128,7 @@ function pathLabel(p: RoadLine, index: number): string {
 export function levelWarnings(doc: LevelDoc, catalog: ContentCatalog, bake: CityBake): LevelWarning[] {
   const out: LevelWarning[] = [];
   const h = doc.bounds.halfExtent;
-  const roads = roadBands(bake);
+  const roads = new PlaceIndex(roadBands(bake), (r) => lineBounds(r.ax, r.az, r.bx, r.bz, r.halfWidth));
 
   const entities = doc.entities ?? [];
   const outlines = entityOutlines(doc, catalog);
@@ -145,7 +152,7 @@ export function levelWarnings(doc: LevelDoc, catalog: ContentCatalog, bake: City
     }
     for (const s of o.shapes) {
       // Under a raised road is fine for something low enough to fit beneath it.
-      const road = roads.find((r) => (r.clearance === 0 || o.height > r.clearance) && shapeToRoad(s, r) < r.halfWidth - OVERLAP_SLACK_M);
+      const road = roads.near(shapeBounds(s)).find((r) => (r.clearance === 0 || o.height > r.clearance) && shapeToRoad(s, r) < r.halfWidth - OVERLAP_SLACK_M);
       if (road) {
         out.push({ message: `${name(o.index)} stands on ${road.label}`, entity: o.index });
         return;
@@ -195,6 +202,8 @@ export function levelWarnings(doc: LevelDoc, catalog: ContentCatalog, bake: City
 
 export const MAX_ROAD_GRADE_PCT = 12;
 export const MIN_CROSSING_CLEARANCE_M = 4.5;
+/** A rail's collider stands within this of where the rail is drawn. */
+const RAIL_MATCH_M = 1.2;
 
 export interface LevelGeometryAudit {
   maxGradePct: number;
@@ -237,14 +246,15 @@ export function auditLevelGeometry(bake: CityBake, halfExtent: number): LevelGeo
     }
   }
 
+  const boundsOf = (e: (typeof gEdges)[number]) => lineBounds(gNodes[e.a].x, gNodes[e.a].z, gNodes[e.b].x, gNodes[e.b].z);
+  const edgeIndex = new PlaceIndex(gEdges, boundsOf);
   const clearanceConflicts: LevelGeometryAudit['clearanceConflicts'] = [];
   for (let i = 0; i < gEdges.length; i++) {
     const e1 = gEdges[i];
     const a1 = gNodes[e1.a];
     const b1 = gNodes[e1.b];
     if (nodeY(a1) === 0 && nodeY(b1) === 0) continue;
-    for (let j = i + 1; j < gEdges.length; j++) {
-      const e2 = gEdges[j];
+    for (const e2 of edgeIndex.near(boundsOf(e1), i)) {
       if (e1.a === e2.a || e1.a === e2.b || e1.b === e2.a || e1.b === e2.b) continue;
       const a2 = gNodes[e2.a];
       const b2 = gNodes[e2.b];
@@ -275,6 +285,13 @@ export function auditLevelGeometry(bake: CityBake, halfExtent: number): LevelGeo
   // Overlapping non-adjacent, non-parallel coplanar decks (excludes side-by-side dual carriageways).
   const overlappingDecks: LevelGeometryAudit['overlappingDecks'] = [];
   const decks = bake.deckEdges;
+  // Only decks whose middles are less than a half width apart are of interest.
+  const middleOf = (e: (typeof decks)[number], pad = 0) => {
+    const x = (gNodes[e.a].x + gNodes[e.b].x) * 0.5;
+    const z = (gNodes[e.a].z + gNodes[e.b].z) * 0.5;
+    return lineBounds(x, z, x, z, pad);
+  };
+  const deckIndex = new PlaceIndex(decks, (e) => middleOf(e));
   for (let i = 0; i < decks.length; i++) {
     const e1 = decks[i];
     const a1 = gNodes[e1.a];
@@ -285,8 +302,7 @@ export function auditLevelGeometry(bake: CityBake, halfExtent: number): LevelGeo
     const m1x = (a1.x + b1.x) * 0.5;
     const m1z = (a1.z + b1.z) * 0.5;
     const m1y = (nodeY(a1) + nodeY(b1)) * 0.5;
-    for (let j = i + 1; j < decks.length; j++) {
-      const e2 = decks[j];
+    for (const e2 of deckIndex.near(middleOf(e1, e1.halfWidth), i)) {
       if (e1.a === e2.a || e1.a === e2.b || e1.b === e2.a || e1.b === e2.b) continue;
       const a2 = gNodes[e2.a];
       const b2 = gNodes[e2.b];
@@ -306,7 +322,11 @@ export function auditLevelGeometry(bake: CityBake, halfExtent: number): LevelGeo
   }
 
   // Rail parity check against solid box colliders in `bake.baseColliders`.
-  const boxColliders = bake.baseColliders.filter((c) => c.kind === 'box');
+  const centreOf = (c: { min: { x: number; z: number }; max: { x: number; z: number } }) => ({ x: (c.min.x + c.max.x) * 0.5, z: (c.min.z + c.max.z) * 0.5 });
+  const boxes = new PlaceIndex(
+    bake.baseColliders.filter((c) => c.kind === 'box'),
+    (c) => lineBounds(centreOf(c).x, centreOf(c).z, centreOf(c).x, centreOf(c).z),
+  );
   let missingRailColliders = 0;
   for (const e of decks) {
     const ya = nodeY(gNodes[e.a]);
@@ -327,10 +347,9 @@ export function auditLevelGeometry(bake: CityBake, halfExtent: number): LevelGeo
       const mz = lo.z + dz * tMid;
       const my = s.baseY + 0.4;
       const hasAt = (x: number, z: number) =>
-        boxColliders.some((c) => {
-          const cx = (c.min.x + c.max.x) * 0.5;
-          const cz = (c.min.z + c.max.z) * 0.5;
-          return Math.hypot(cx - x, cz - z) < 1.2 && c.max.y >= my && c.min.y <= s.baseY + 0.5;
+        boxes.near(lineBounds(x, z, x, z, RAIL_MATCH_M)).some((c) => {
+          const at = centreOf(c);
+          return Math.hypot(at.x - x, at.z - z) < RAIL_MATCH_M && c.max.y >= my && c.min.y <= s.baseY + 0.5;
         });
       if (s.left && !hasAt(mx - rx * lat, mz - rz * lat)) missingRailColliders++;
       if (s.right && !hasAt(mx + rx * lat, mz + rz * lat)) missingRailColliders++;

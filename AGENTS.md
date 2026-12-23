@@ -81,7 +81,9 @@ skill says something else, these rules win:
   plan's Roads (P) and Areas (A) tools; `entityPick.ts` outlines and picks
   entities; `schemaFields.ts` reads field specs from the zod level schema
   and `SchemaForm.tsx` renders them (the inspector, mission, population and
-  level forms); `levelWarnings.ts` finds valid-but-wrong layouts;
+  level forms); `levelWarnings.ts` finds valid-but-wrong layouts (it runs on
+  every step of a drag: look things up in a `PlaceIndex`, never pass over the
+  whole city per item);
   `roadOverlaps.ts` finds roads drawn over each other (forks and merges are
   fine) and narrows them, for the warnings and for OSM imports;
   `viewport.ts` is the 2D plan camera; `Preview3D.tsx` is the 3D view
