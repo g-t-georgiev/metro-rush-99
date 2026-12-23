@@ -24,7 +24,7 @@ import {
   SurfaceType,
 } from '../engine/physics';
 import { cityCrosswalks, Crosswalk } from './crosswalks';
-import { createDrawbridgeWalls, DrawbridgeColliders, isDrawbridgeBlocking } from './drawbridge';
+import { bridgeRails, createDrawbridgeRails, createDrawbridgeWalls, DrawbridgeColliders, isDrawbridgeBlocking } from './drawbridge';
 import { quayWalls, RespawnPose, RiverLayout, riverRespawn } from './river';
 import { BoxGrid } from './boxGrid';
 import { closeBlockedRoadNodes } from './roadRoute';
@@ -480,6 +480,7 @@ export function bakeLevel(level: Level, catalog: ContentCatalog): CityBake {
           min: { x: x - e.lengthM * 0.5, y: -0.2, z: z - e.widthM * 0.5 },
           max: { x: x + e.lengthM * 0.5, y: BRIDGE_DECK_TOP_M, z: z + e.widthM * 0.5 },
         });
+        baseColliders.push(...bridgeRails(x - e.lengthM * 0.5, x + e.lengthM * 0.5, z, e.widthM, BRIDGE_DECK_TOP_M));
         blocks.push({ x, z, w: e.lengthM, d: e.widthM, h: 0, kind: 'bridge', color: '#cbd5e1' });
         break;
       }
@@ -491,12 +492,14 @@ export function bakeLevel(level: Level, catalog: ContentCatalog): CityBake {
           westRamp: createRampCollider(x - leaf * 0.5, DRAWBRIDGE_DECK_Y, z, e.widthM, 0.25, leaf, -Math.PI * 0.5),
           eastRamp: createRampCollider(x + leaf * 0.5, DRAWBRIDGE_DECK_Y, z, e.widthM, 0.25, leaf, Math.PI * 0.5),
           ...createDrawbridgeWalls(x, leaf, z, e.widthM),
+          rails: createDrawbridgeRails(x, leaf, z, e.widthM),
         };
         baseColliders.push(
           drawbridgeColliders.westRamp,
           drawbridgeColliders.eastRamp,
           drawbridgeColliders.westWall,
           drawbridgeColliders.eastWall,
+          ...drawbridgeColliders.rails.map((r) => r.box),
         );
         // The deck plus a few metres of approach on each bank.
         blocks.push({ x, z, w: leaf * 2 + 6, d: e.widthM, h: 0, kind: 'bridge', color: '#f59e0b' });

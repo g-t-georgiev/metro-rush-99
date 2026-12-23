@@ -18,6 +18,7 @@ import { ProceduralTextureSet } from '../engine/textures';
 import { CityMapLayout, RGBA, StaticPiece } from '@metro/sim/game/cityBake';
 import { CitySim, trainLoopPoint } from '@metro/sim/game/citySim';
 import { CROSSWALK_WIDTH_M } from '@metro/sim/game/crosswalks';
+import { BRIDGE_RAIL_HEIGHT_M, BRIDGE_RAIL_IN_M } from '@metro/sim/game/drawbridge';
 import { quayWalls } from '@metro/sim/game/river';
 import { AreaPolygon, triangulate } from '@metro/sim/game/areas';
 import { SignalLight, signalLight } from '@metro/sim/game/trafficRules';
@@ -643,21 +644,30 @@ export function createCityWorld(
   }
 
   // 6. Fixed bridge decks.
+  /** Both side rails of a bridge lying along x, seen from its middle: `y` is their foot. */
+  const sideRails = (lengthM: number, widthM: number, y: number) => {
+    const rail = createBoxMesh(lengthM, BRIDGE_RAIL_HEIGHT_M, BRIDGE_RAIL_IN_M, [1, 1, 1], Math.max(1, Math.round(lengthM / 4)));
+    const off = (widthM - BRIDGE_RAIL_IN_M) * 0.5;
+    return renderer.uploadMesh(mergePlacedMeshes([-off, off].map((z) => ({ mesh: rail, x: 0, y: y + BRIDGE_RAIL_HEIGHT_M * 0.5, z }))));
+  };
   for (const b of bake.bridges) {
     const mesh = renderer.uploadMesh(createBoxMesh(b.lengthM, 0.6, b.widthM, [1, 1, 1], 4));
     pushItem(staticRenderItems, mesh, textures.bridgeDeck, b.x, 0.3, b.z);
+    pushItem(staticRenderItems, sideRails(b.lengthM, b.widthM, 0.3), textures.concreteWall, b.x, 0.3, b.z);
   }
 
   // 7. Drawbridge leaves (posed every frame in updateDynamicWorld).
-  const leaves: { west: RenderItem; east: RenderItem } | null = bake.drawbridge
+  const leaves: { west: RenderItem[]; east: RenderItem[] } | null = bake.drawbridge
     ? (() => {
         const { x, z, halfSpan, width } = bake.drawbridge;
         const leafMesh = renderer.uploadMesh(createBoxMesh(halfSpan, 0.65, width, [1, 1, 1], 3));
+        const railMesh = sideRails(halfSpan, width, 0.325);
         const opts = { boundingY: 2, boundingScale: 1.4 };
-        return {
-          west: pushItem(staticRenderItems, leafMesh, textures.bridgeDeck, x - halfSpan * 0.5, 0.35, z, opts),
-          east: pushItem(staticRenderItems, leafMesh, textures.bridgeDeck, x + halfSpan * 0.5, 0.35, z, opts),
-        };
+        const leafAt = (cx: number) => [
+          pushItem(staticRenderItems, leafMesh, textures.bridgeDeck, cx, 0.35, z, opts),
+          pushItem(staticRenderItems, railMesh, textures.concreteWall, cx, 0.35, z, opts),
+        ];
+        return { west: leafAt(x - halfSpan * 0.5), east: leafAt(x + halfSpan * 0.5) };
       })()
     : null;
   const leafQ = quat.identity();
@@ -1093,14 +1103,18 @@ export function createCityWorld(
       const wCx = x - leafLength + halfLeaf * cosA;
       quat.fromAxisAngle(leafQ, LEAF_AXIS, angle);
       vec3.set(leafPos, wCx, cy, z);
-      mat4.fromPositionQuatScale(leaves.west.worldMatrix, leafPos, leafQ, LEAF_SCALE);
-      vec3.set(leaves.west.boundingCenter, wCx, cy, z);
+      for (const item of leaves.west) {
+        mat4.fromPositionQuatScale(item.worldMatrix, leafPos, leafQ, LEAF_SCALE);
+        vec3.set(item.boundingCenter, wCx, cy, z);
+      }
 
       const eCx = x + leafLength - halfLeaf * cosA;
       quat.fromAxisAngle(leafQ, LEAF_AXIS, -angle);
       vec3.set(leafPos, eCx, cy, z);
-      mat4.fromPositionQuatScale(leaves.east.worldMatrix, leafPos, leafQ, LEAF_SCALE);
-      vec3.set(leaves.east.boundingCenter, eCx, cy, z);
+      for (const item of leaves.east) {
+        mat4.fromPositionQuatScale(item.worldMatrix, leafPos, leafQ, LEAF_SCALE);
+        vec3.set(item.boundingCenter, eCx, cy, z);
+      }
     }
 
     // 2. Elevated train.

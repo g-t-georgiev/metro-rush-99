@@ -22,9 +22,11 @@ import {
   StaticCollider,
 } from '@metro/sim/engine/physics';
 import {
+  createDrawbridgeRails,
   createDrawbridgeWalls,
   DRAWBRIDGE_BLOCKING_RATIO,
   DRAWBRIDGE_CYCLE_SEC,
+  DRAWBRIDGE_MAX_ANGLE_RAD,
   DRAWBRIDGE_WARNING_SEC,
   DrawbridgeColliders,
   drawbridgeGateClosed,
@@ -35,6 +37,7 @@ import {
 import { quayWalls, riverRespawn, RiverLayout } from '@metro/sim/game/river';
 import { barrierSpeedLimit } from '@metro/sim/game/trafficRules';
 import { getVehicleArchetype } from '@metro/sim/game/vehicles';
+import { bakeMidtown } from './midtown';
 
 const DT = 1 / 60;
 const RIVER_X = 0;
@@ -46,6 +49,7 @@ function bridge(): DrawbridgeColliders {
     westRamp: createRampCollider(RIVER_X - 13, 0.25, 0, WIDTH, 0.25, LEAF, -Math.PI * 0.5),
     eastRamp: createRampCollider(RIVER_X + 13, 0.25, 0, WIDTH, 0.25, LEAF, Math.PI * 0.5),
     ...createDrawbridgeWalls(RIVER_X, LEAF, 0, WIDTH),
+    rails: createDrawbridgeRails(RIVER_X, LEAF, 0, WIDTH),
   };
 }
 
@@ -53,7 +57,7 @@ function bridge(): DrawbridgeColliders {
 function driveAt(openRatio: number): number {
   const cols = bridge();
   poseDrawbridgeColliders(cols, openRatio, RIVER_X, LEAF);
-  const list: StaticCollider[] = [cols.westRamp, cols.eastRamp, cols.westWall, cols.eastWall];
+  const list: StaticCollider[] = [cols.westRamp, cols.eastRamp, cols.westWall, cols.eastWall, ...cols.rails.map((r) => r.box)];
   const car = new RaycastVehicle(RIVER_X - LEAF - 60, 0.85, 0, -Math.PI * 0.5);
   car.applyArchetype(getVehicleArchetype('kestrel_gt'));
   const input = { throttle: 1, brake: 0, steer: 0, handbrake: false };
@@ -106,6 +110,64 @@ describe('crossing the drawbridge', () => {
     poseDrawbridgeColliders(cols, 1, RIVER_X, LEAF);
     expect(cols.westWall.max.y).toBeGreaterThan(10);
     expect(cols.westRamp.center.y).toBeLessThan(0);
+  });
+});
+
+describe('the side rails of the bridges', () => {
+  const push = (z: number, y: number, side: number, angle: number, speed: number, list: StaticCollider[], tipX: number) => {
+    const car = new RaycastVehicle(RIVER_X - 14, y, z, 0);
+    car.applyArchetype(getVehicleArchetype('kestrel_gt'));
+    const [hx, hz] = [Math.cos(angle), side * Math.sin(angle)];
+    car.reset(RIVER_X - 14, y, z, Math.atan2(-hx, -hz));
+    car.velocity.x = hx * speed;
+    car.velocity.z = hz * speed;
+    let off = 0;
+    for (let i = 0; i < 60; i++) {
+      car.step({ throttle: 0.6, brake: 0, steer: 0, handbrake: false }, list, [], 400, DT);
+      // Past the tip it is a jump, and may land anywhere.
+      if (car.position.x > tipX) break;
+      if (car.position.x > RIVER_X - LEAF + 1) off = Math.max(off, Math.abs(car.position.z));
+    }
+    return off;
+  };
+
+  test('a car stays on the leaves, flat or partly up, whichever side it is driven at', () => {
+    for (const ratio of [0, 0.15, 0.3]) {
+      const cols = bridge();
+      poseDrawbridgeColliders(cols, ratio, RIVER_X, LEAF);
+      const list: StaticCollider[] = [cols.westRamp, cols.eastRamp, cols.westWall, cols.eastWall, ...cols.rails.map((r) => r.box)];
+      const y = 1.2 + 12 * Math.tan(ratio * DRAWBRIDGE_MAX_ANGLE_RAD);
+      const tipX = RIVER_X - LEAF + LEAF * Math.cos(ratio * DRAWBRIDGE_MAX_ANGLE_RAD);
+      for (const side of [-1, 1]) {
+        for (const [speed, angle] of [[3, 1.3], [22, 0.3], [22, 1.1], [32, 0.6], [44, 0.3]]) {
+          expect(push(side * 5, y, side, angle, speed, list, tipX)).toBeLessThan(WIDTH / 2);
+        }
+      }
+    }
+  });
+
+  test('they rise with the leaf and stop at its tip, so the gap between the leaves stays open', () => {
+    const cols = bridge();
+    const ratio = 0.4;
+    poseDrawbridgeColliders(cols, ratio, RIVER_X, LEAF);
+    const reach = LEAF * Math.cos(ratio * DRAWBRIDGE_MAX_ANGLE_RAD);
+    const up = cols.rails.filter((r) => r.box.max.y > 0);
+    expect(up.length).toBeGreaterThan(40);
+    for (const { box, from, dir } of up) {
+      const tip = RIVER_X - dir * (LEAF - reach);
+      expect(dir > 0 ? box.max.x : -box.min.x).toBeLessThanOrEqual(dir * tip + 1e-9);
+      expect(box.min.y).toBeCloseTo(0.2 + from * Math.tan(ratio * DRAWBRIDGE_MAX_ANGLE_RAD), 6);
+    }
+    poseDrawbridgeColliders(cols, 1, RIVER_X, LEAF);
+    expect(cols.rails.every((r) => r.box.max.y < 0)).toBe(true);
+    poseDrawbridgeColliders(cols, 0, RIVER_X, LEAF);
+    expect(Math.max(...cols.rails.map((r) => (r.dir > 0 ? r.box.max.x : -Infinity)))).toBeCloseTo(RIVER_X, 6);
+  });
+
+  test('the fixed bridge of the old city has them too', () => {
+    const { baseColliders, bridges } = bakeMidtown();
+    const list = baseColliders.filter((c) => c.kind === 'box' && c.barrier && Math.abs((c.min.z + c.max.z) / 2 - bridges[0].z) < bridges[0].widthM);
+    expect(list.length).toBe(2);
   });
 });
 
