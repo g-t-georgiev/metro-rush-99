@@ -25,6 +25,7 @@ import { getVehicleArchetype } from '@metro/sim/game/vehicles';
 import {
   detectCrossroadYield,
   detectPlayerYieldTrigger,
+  headOnThreat,
   GRIDLOCK_TIMEOUT_SEC,
   sampleTurnSpline,
   SIGNAL_CYCLE_SEC,
@@ -220,6 +221,53 @@ describe('Step 4 — TrafficAISystem give-way, ESRB E pedestrian safety & anti-g
 
     expect(car.brain.yieldTimer).toBeGreaterThan(0);
     expect(car.brain.yieldOffset).toBe(0);
+  });
+
+  test('headOnThreat sees a car coming down its lane in time, and leaves cars that keep to theirs alone', () => {
+    const self = { x: 3.5, y: 0.7, z: 0, headingRad: 0, speedMs: 14 };
+    const fwd = { x: 0, z: 1 };
+    const at = (x: number, z: number, speed = 14, y = 0.7) => headOnThreat(self, { x, y, z }, { x: 0, z: speed }, fwd);
+    expect(at(3.5, -80)).not.toBeNull();
+    expect(at(3.5, -40)).not.toBeNull();
+    // Its own lane, wide road and narrow; too far; crawling; on the deck above; already past.
+    expect(at(-3.5, -40)).toBeNull();
+    expect(at(-1.3, -40)).toBeNull();
+    expect(at(3.5, -140)).toBeNull();
+    expect(at(3.5, -40, 3)).toBeNull();
+    expect(at(3.5, -40, 14, 7.5)).toBeNull();
+    expect(at(3.5, 10)).toBeNull();
+    // Turned away to dodge, it still minds the car coming down its old lane.
+    const turned = { ...self, x: 5.5, headingRad: -0.35 };
+    expect(headOnThreat(turned, { x: 3.5, y: 0.7, z: -50 }, { x: 0, z: 14 }, fwd, true)).not.toBeNull();
+  });
+
+  /** The player `ahead` metres in front of a car at (4.2, 10) and driving at it: how far right it means to go. */
+  function headOnShift(pedAt: number | null, colliders: StaticCollider[] = []): number {
+    const { world, player } = createBaseWorld(groundNodes, colliders);
+    const car = addTrafficCar(world, 0, 1, 4.2, 0.7, 10, 0, 4.2);
+    if (pedAt !== null) addPedestrian(world, pedAt, 0, -5);
+    player.position.x = 4.2;
+    player.position.z = -40;
+    player.velocity.z = 14;
+    // Facing +z, at the car.
+    player.rotation.x = 0;
+    player.rotation.y = 1;
+    player.rotation.z = 0;
+    player.rotation.w = 0;
+    world.stepFixed(1 / 60, 0);
+    expect(car.brain.dodging).toBe(true);
+    return car.brain.yieldOffset;
+  }
+
+  test('a car met head on gets over to the right, but not where someone stands or a wall is', () => {
+    expect(headOnShift(null)).toBeCloseTo(3.8, 4);
+    // Someone further along, on the pavement: less far, so it passes clear of them.
+    const past = headOnShift(9.4);
+    expect(past).toBeGreaterThan(0);
+    expect(past).toBeLessThan(3.8);
+    // Someone on the road beside its lane, or a barrier there: brake in the lane.
+    expect(headOnShift(6.2)).toBe(0);
+    expect(headOnShift(null, [createBoxCollider(6.8, 0, 0, 1.4, 1.2, 40)])).toBe(0);
   });
 
   test('elevated deck cars never pull onto curb aprons on honk', () => {

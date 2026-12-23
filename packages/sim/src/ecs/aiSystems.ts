@@ -76,6 +76,7 @@ import {
   detectCrossroadYield,
   detectOncomingThreat,
   detectPlayerYieldTrigger,
+  headOnThreat,
   edgeSpeedLimit,
   followSpeedLimit,
   blockedAhead,
@@ -166,6 +167,20 @@ const LOST_GIVE_UP_SEC = 10;
 const PASSED_REACH_M = 15;
 /** A car going round something is back in its lane this far before the junction. */
 const SWERVE_END_M = 12;
+/** Dodging a car head on: how close ahead the driver steers for (closer is sharper), at which part of cruise, and for how long after. */
+const DODGE_AIM_M = 6;
+const DODGE_AIM_SEC = 0.6;
+const DODGE_SPEED_FRACTION = 0.3;
+/** Until it is over there it keeps rolling at this part of cruise: a car that stops can't steer clear. */
+const DODGE_ROLL_FRACTION = 0.6;
+const DODGE_THERE_M = 0.5;
+const DODGE_HOLD_SEC = 0.8;
+/** A car this far to the right already: going right would meet it. */
+const DODGE_RIGHT_M = 1.2;
+/** How far ahead the way out must be clear, and the room kept beside people and other cars. */
+const DODGE_CLEAR_M = 24;
+const DODGE_PEOPLE_M = 1.4;
+const DODGE_CARS_M = 1.4;
 /** Right turns sharper than this are driven at no more than this speed (m/s). */
 const TIGHT_TURN_RAD = 1.2;
 const TIGHT_TURN_SPEED = 5;
@@ -351,6 +366,7 @@ export class TrafficAISystem extends System {
     brain.yieldTimer = 0;
     brain.yieldCooldown = 0;
     brain.yieldOffset = 0;
+    brain.dodging = false;
     brain.gridlockSec = 0;
     brain.gridlockClearTimer = 0;
     brain.signalDir = 0;
@@ -465,11 +481,57 @@ export class TrafficAISystem extends System {
     brain.yieldTimer = 0;
     brain.yieldCooldown = 0;
     brain.yieldOffset = 0;
+    brain.dodging = false;
     brain.gridlockSec = 0;
     brain.gridlockClearTimer = 0;
     brain.signalDir = 0;
     brain.physicsCooldownSec = 0;
     return true;
+  }
+
+  /**
+   * How far right of its lane a car can get out of the way of one coming head
+   * on: the widest shift whose way there is clear of people, cars and
+   * anything solid, or 0 to brake in the lane.
+   */
+  private dodgeShift(
+    city: CitySim,
+    self: Readonly<TrafficObstacle>,
+    halfCar: number,
+    dirX: number,
+    dirZ: number,
+    from: number,
+    laneOffset: number,
+    halfWidth: number,
+    toEndM: number,
+  ): number {
+    const rightX = -dirZ;
+    const rightZ = dirX;
+    const half = halfCar;
+    const reach = Math.min(DODGE_CLEAR_M, toEndM);
+    // Beside the lane at `side`, `ahead` metres on: is it in the band from here to the new line?
+    const inBand = (x: number, z: number, to: number, room: number, back: number): boolean => {
+      const dx = x - self.x;
+      const dz = z - self.z;
+      const ahead = dx * dirX + dz * dirZ;
+      if (ahead < -back || ahead > reach + 4) return false;
+      const side = dx * rightX + dz * rightZ + from;
+      return side > from + half * 0.5 && side < to + half + room;
+    };
+    for (const part of DODGE_SHIFTS) {
+      const shift = Math.min(YIELD_MAX_SHIFT_M * part, halfWidth + YIELD_CURB_EXTRA_M - laneOffset);
+      const to = laneOffset + shift;
+      if (shift <= 0.25) return 0;
+      if (this.pedPositions.some((p) => Math.abs(p.y - (self.y ?? 0)) < 2.5 && inBand(p.x, p.z, to, DODGE_PEOPLE_M, 4))) continue;
+      if (this.obstacles.some((o) => o !== self && Math.abs((o.y ?? 0) - (self.y ?? 0)) < 2.5 && inBand(o.x, o.z, to, DODGE_CARS_M, 8))) continue;
+      let clear = true;
+      for (let ahead = 6; clear && ahead <= reach; ahead += 3) {
+        const side = to - from;
+        clear = isYieldPointClear(city, self.x + dirX * ahead + rightX * side, self.y ?? 0, self.z + dirZ * ahead + rightZ * side, half + 0.3, this.losScratch);
+      }
+      if (clear) return shift;
+    }
+    return 0;
   }
 
   public update(world: ECSWorld, ctx: SystemContext): void {
@@ -859,7 +921,8 @@ export class TrafficAISystem extends System {
           14,
         );
         if (alongP !== null) {
-          desiredSpeed = Math.min(desiredSpeed, alongP < 6.5 ? 0 : postedCruise * 0.35);
+          // One that is getting out of the way must keep rolling to do it.
+          if (!brain.dodging || brain.yieldOffset <= 0) desiredSpeed = Math.min(desiredSpeed, alongP < 6.5 ? 0 : postedCruise * 0.35);
           playerBlocking = true;
           if (alongP < 10 && blockedBy !== 'oncoming') blockedBy = 'player';
         }
@@ -891,8 +954,31 @@ export class TrafficAISystem extends System {
         playerHonk !== null &&
         Math.abs(playerHonk.y - body.position.y) < 3.0 &&
         Math.hypot(body.position.x - playerHonk.x, body.position.z - playerHonk.z) <= YIELD_HONK_RANGE_M;
+      // Someone coming head on: brake and get over to the right at once, where nobody stands and nothing is in the way.
+      let gettingOver = false;
+      let wayClosed = false;
+      const headOn = waitingForBridge ? null : headOnThreat(selfObs, player.position, player.velocity, playerFwd, brain.dodging);
+      if (headOn) {
+        if (!brain.dodging || brain.yieldOffset > 0) {
+          const from = (body.position.x - curNode.x) * rightX + (body.position.z - curNode.z) * rightZ;
+          // Already on this car's right: getting over would meet it, so only brake.
+          const canGoRight = !onElevated && (brain.dodging || headOn.rightM < DODGE_RIGHT_M);
+          const shift = canGoRight ? this.dodgeShift(city, selfObs, body.halfWidth ?? body.radius * 0.56, segUx, segUz, from, route.laneOffset, edge?.halfWidth ?? 8, distToCentre) : 0;
+          // Something further on closes the line it has taken: stop on it, never go back in front of the other car.
+          const over = brain.dodging ? clamp(from - route.laneOffset, 0, brain.yieldOffset) : 0;
+          wayClosed = shift < over - 0.1;
+          brain.yieldOffset = Math.max(shift, over);
+          gettingOver = route.laneOffset + brain.yieldOffset - from > DODGE_THERE_M;
+        }
+        brain.dodging = true;
+        brain.swerveTimer = 0;
+        brain.yieldTimer = DODGE_HOLD_SEC;
+      }
       const chargeTrigger = detectPlayerYieldTrigger(selfObs, player.position, player.velocity, playerFwd);
-      if (onElevated) {
+      if (headOn) {
+        // Dodging, above.
+      } else if (onElevated) {
+        brain.dodging = false;
         brain.yieldTimer = 0;
         brain.yieldOffset = 0;
       } else if (!waitingForBridge && brain.swerveTimer <= 0 && brain.yieldCooldown <= 0 && (honkTrigger || chargeTrigger !== null)) {
@@ -915,7 +1001,9 @@ export class TrafficAISystem extends System {
       if (brain.yieldTimer > 0) {
         brain.yieldTimer = Math.max(0, brain.yieldTimer - ctx.dt);
         if (brain.yieldTimer === 0) brain.yieldCooldown = YIELD_COOLDOWN_SEC;
-        desiredSpeed = Math.min(desiredSpeed, postedCruise * 0.42);
+        desiredSpeed = Math.min(desiredSpeed, postedCruise * (!brain.dodging ? 0.42 : gettingOver ? DODGE_ROLL_FRACTION : DODGE_SPEED_FRACTION));
+        if (brain.yieldTimer === 0) brain.dodging = false;
+        if (wayClosed) desiredSpeed = 0;
       } else if (brain.yieldOffset > 0.01) {
         brain.yieldOffset = Math.max(0, brain.yieldOffset - ctx.dt * 2.2);
       } else {
@@ -947,7 +1035,7 @@ export class TrafficAISystem extends System {
       // Back in lane for the junction.
       if (distToCentre < SWERVE_END_M) brain.swerveTimer = 0;
       const isPullingOut = brain.swerveTimer > 0 || brain.yieldOffset > 0.05;
-      const carrotDist = isPullingOut ? Math.max(baseCarrot, Math.min(14, segLen - along)) : baseCarrot;
+      const carrotDist = brain.dodging ? Math.max(DODGE_AIM_M, speedNow * DODGE_AIM_SEC) : isPullingOut ? Math.max(baseCarrot, Math.min(14, segLen - along)) : baseCarrot;
       const aheadT = clamp(along + Math.max(carrotDist, 2), 2, segLen);
       let steered = false;
       if (brain.swerveTimer > 0) {
@@ -1063,6 +1151,9 @@ function isYieldPointClear(
   }
   return true;
 }
+
+/** Fractions of `YIELD_MAX_SHIFT_M` a dodging driver tries, widest first. */
+const DODGE_SHIFTS = [1, 0.8, 0.6, 0.45] as const;
 
 /**
  * Picks a safe right-hand lateral yield shift for a civilian car yielding to the player.

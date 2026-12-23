@@ -539,6 +539,45 @@ export function sampleTurnSpline(
   };
 }
 
+/** A driver sees a head-on crash coming this long before it, and no further off than `HEAD_ON_RANGE_M`. */
+const HEAD_ON_SEC = 4.5;
+const HEAD_ON_RANGE_M = 100;
+/** The two cars' lines this close together means a crash; cars that keep to their lanes pass wider than that. */
+const HEAD_ON_LATERAL_M = 2.8;
+/** Once out of the way, a driver stays there until the other car is past, this much wider. */
+const HEAD_ON_HOLD_M = 3.6;
+
+/**
+ * Is `other` coming head on at this car? Gives how far to this car's right the
+ * other one is (negative is left), or null when there is nothing to dodge.
+ */
+export function headOnThreat(
+  self: Readonly<TrafficObstacle>,
+  otherPos: { x: number; y: number; z: number },
+  otherVel: { x: number; z: number },
+  otherFwd: { x: number; z: number },
+  dodging = false,
+): { rightM: number } | null {
+  if (Math.abs(otherPos.y - (self.y ?? 0)) > 2.5) return null;
+  const speed = Math.hypot(otherVel.x, otherVel.z);
+  if (speed < 6.5) return null;
+  const fx = -Math.sin(self.headingRad);
+  const fz = -Math.cos(self.headingRad);
+  const ux = otherVel.x / speed;
+  const uz = otherVel.z / speed;
+  // Nose to nose, and driving that way rather than sliding or reversing.
+  if (otherFwd.x * fx + otherFwd.z * fz > -0.55 || ux * otherFwd.x + uz * otherFwd.z < 0.7) return null;
+  const dx = otherPos.x - self.x;
+  const dz = otherPos.z - self.z;
+  const along = dx * fx + dz * fz;
+  if (along < (dodging ? -2 : 1) || along > Math.min(HEAD_ON_RANGE_M, (speed + (self.speedMs ?? 0)) * HEAD_ON_SEC)) return null;
+  const rightM = -dx * fz + dz * fx;
+  // Where its line passes this car. Only that counts once dodging: the car has turned, so what comes at it is no longer straight ahead.
+  const passes = Math.abs(dx * uz - dz * ux);
+  if (dodging) return passes <= HEAD_ON_LATERAL_M + HEAD_ON_HOLD_M ? { rightM } : null;
+  return Math.abs(rightM) <= HEAD_ON_LATERAL_M && passes <= HEAD_ON_LATERAL_M ? { rightM } : null;
+}
+
 /**
  * Returns `'ahead'` or `'oncoming'` when the player car is charging rapidly
  * toward a civilian car in its corridor (so it pulls onto the shoulder/apron).
