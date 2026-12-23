@@ -98,7 +98,7 @@ skill says something else, these rules win:
   `mergeOsmLevel` carries cut-off roads on from the old edge and, with
   `keepInside`, leaves the area already mapped as it is) and by `bun run osm:import <file>
   --id <id>`; an imported level carries the ODbL credit in its
-  `attribution` field, shown under the minimap. Keep that credit on any
+  `attribution` field, shown at the bottom left (`HudLayout.credit`). Keep that credit on any
   level built from OSM data;
   `planDraw.ts` draws the bake; `devSave.ts` talks to the dev-only save
   endpoint (`scripts/devLevelApi.ts`, a Vite plugin: `PUT
@@ -150,6 +150,23 @@ skill says something else, these rules win:
 - `src/ui/` — HUD panels (`hud/`) and the control drawer tabs (`drawer/`).
   Each panel reads only the telemetry fields it shows via `useTelemetry`, so
   `App.tsx` is just layout and menu state.
+  The driving HUD is bare numbers straight on the picture (Georgi's choice,
+  Dec 2026): no panels, boxes, dials or glow. Its rules:
+  - `hud/hudLayout.ts` (`hudLayout(screen)`, pure) places everything: read-outs,
+    map, mirror, touch buttons, messages. Never give a HUD part its own screen
+    position; add a rect there, and `tests/hud.test.ts` checks that nothing
+    overlaps or leaves the safe area on 17 screens.
+  - `hudReadouts.ts` decides what is shown (only what applies: no damage bar on
+    an undamaged car, no clock in cruise), `hudPainter.ts` draws it on one
+    canvas and repaints a region only when its value changes. `DriveHud` feeds
+    it from TELEMETRY without React.
+  - Text is Archivo Narrow, white (amber for a warning) with a dark outline
+    and a soft shadow: `HudPainter` on the canvas, the `hud-text`,
+    `hud-accent` and `hud-button` classes in the DOM. It has to read on snow
+    and at noon, so check there.
+  - Short messages go in the one centred notices stack in `App.tsx`, never in
+    a box of their own. Actions that are not for driving go in the pause menu
+    (`drawer/QuickActions.tsx`).
 - `src/components/` — React UI overlays (`Minimap2D.tsx`, `TouchControls.tsx`,
   `ControlsMapperModal.tsx`).
 - `src/pwa/` — install as an app (roadmap 6.1): `public/manifest.webmanifest`
@@ -159,7 +176,7 @@ skill says something else, these rules win:
   PNGs; re-render them at the sizes the manifest names if the mark
   changes). `installPrompt.ts` keeps Chromium's `beforeinstallprompt`
   offer (imported in `main.tsx` so an early offer is not missed) and
-  `useInstallState` shows the HUD's Install button while one is open.
+  `useInstallState` shows the pause menu's Install button while one is open.
   Safari has no offer: Share → Add to Home Screen uses the
   `apple-touch-icon` and meta tags in `index.html`.
   Offline (roadmap 6.2): `src/pwa/sw.ts` is a third build input, written

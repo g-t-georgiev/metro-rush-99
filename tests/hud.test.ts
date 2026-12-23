@@ -1,0 +1,201 @@
+import { describe, expect, test } from 'bun:test';
+import type { RaceStateDTO } from '@metro/shared';
+import { INITIAL_TELEMETRY } from '../src/ui/initialState';
+import type { TelemetrySnapshot } from '../src/game/telemetry';
+import { type HudLayout, hudLayout, type HudScreen } from '../src/ui/hud/hudLayout';
+import { HUD_COLORS, HudPainter, outlinePx, overlaps } from '../src/ui/hud/hudPainter';
+import { formatClock, hudReadouts, hudText, onlinePlace } from '../src/ui/hud/hudReadouts';
+
+const NO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
+const screen = (width: number, height: number, touch = false, safe = NO_INSETS): HudScreen => ({ width, height, touch, safe });
+/** A phone with a notch on the left and a home bar. */
+const NOTCH = { top: 0, right: 47, bottom: 21, left: 47 };
+
+const SCREENS: Array<[string, HudScreen]> = [
+  ['desktop 1280x720', screen(1280, 720)],
+  ['desktop 1920x1080', screen(1920, 1080)],
+  ['ultrawide 2560x1080', screen(2560, 1080)],
+  ['ultrawide 3440x1440', screen(3440, 1440)],
+  ['desktop 1024x768', screen(1024, 768)],
+  ['desktop window 800x600', screen(800, 600)],
+  ['tall desktop window 600x900', screen(600, 900)],
+  ['phone 844x390', screen(844, 390, true)],
+  ['phone with a notch 844x390', screen(844, 390, true, NOTCH)],
+  ['phone 667x375', screen(667, 375, true)],
+  ['small phone 568x320', screen(568, 320, true)],
+  ['long phone 932x430', screen(932, 430, true, NOTCH)],
+  ['tablet 1024x768', screen(1024, 768, true)],
+  ['tablet 1180x820', screen(1180, 820, true)],
+  ['upright phone 390x844', screen(390, 844, true, { top: 47, right: 0, bottom: 34, left: 0 })],
+  ['upright phone 360x640', screen(360, 640, true)],
+  ['upright tablet 768x1024', screen(768, 1024, true)],
+];
+
+function parts(l: HudLayout) {
+  const { stats, target, time, map, credit, mirror, drive, bars, menu, events, notices, buttons } = l;
+  return Object.entries({ stats, target, time, map, credit, mirror, drive, bars, menu, events, notices, ...buttons }).filter((e): e is [string, NonNullable<(typeof e)[1]>] => e[1] !== null);
+}
+
+describe('HUD layout', () => {
+  for (const [name, s] of SCREENS) {
+    test(`${name}: nothing overlaps or leaves the screen`, () => {
+      const all = parts(hudLayout(s));
+      for (const [a, r] of all) {
+        expect([a, r.w > 0 && r.h > 0]).toEqual([a, true]);
+        const inside = r.x >= s.safe.left && r.y >= s.safe.top && r.x + r.w <= s.width - s.safe.right + 0.01 && r.y + r.h <= s.height - s.safe.bottom + 0.01;
+        expect([a, inside]).toEqual([a, true]);
+        for (const [b, q] of all) if (a < b) expect([a, b, overlaps(r, q)]).toEqual([a, b, false]);
+      }
+    });
+  }
+
+  test('matches the drawn design at its own two sizes', () => {
+    const d = hudLayout(screen(1280, 720));
+    expect([d.stats.x, d.stats.y]).toEqual([36, 30]);
+    expect(d.map).toEqual({ x: 36, y: 488, w: 200, h: 200 });
+    expect([1280 - d.drive.x - d.drive.w, 720 - d.drive.y - d.drive.h, d.drive.w]).toEqual([36, 32, 300]);
+    expect([1280 - d.bars.x - d.bars.w, 720 - d.bars.y - d.bars.h, d.bars.w]).toEqual([372, 34, 110]);
+    expect(d.font).toMatchObject({ label: 20, value: 52, gear: 44, speed: 116, unit: 24 });
+
+    const p = hudLayout(screen(844, 390, true));
+    const at = (r: { x: number; y: number; w: number }) => [r.x, r.y, r.w];
+    expect(at(p.map)).toEqual([24, 14, 96]);
+    expect([p.stats.x, p.stats.y, p.time.x]).toEqual([136, 18, 392]);
+    expect(at(p.drive)).toEqual([610, 14, 152]);
+    const b = p.buttons!;
+    expect([at(b.steerLeft), at(b.steerRight), at(b.brake), at(b.gas), at(b.slide)]).toEqual([[24, 298, 72], [108, 298, 72], [664, 306, 64], [740, 286, 84], [676, 236, 52]]);
+    expect(at(p.menu)).toEqual([780, 16, 44]);
+  });
+
+  test('grows smoothly, with no jump from one width to the next', () => {
+    let last = hudLayout(screen(900, 700)).scale;
+    for (let w = 901; w <= 2600; w++) {
+      const { scale } = hudLayout(screen(w, Math.round(w * 0.6)));
+      expect(Math.abs(scale - last)).toBeLessThan(0.02);
+      last = scale;
+    }
+  });
+});
+
+describe('HUD read-outs', () => {
+  const t = (over: Partial<TelemetrySnapshot>, mission: Partial<TelemetrySnapshot['mission']> = {}): TelemetrySnapshot => ({
+    ...INITIAL_TELEMETRY,
+    ...over,
+    mission: { ...INITIAL_TELEMETRY.mission, status: 'active', ...mission },
+  });
+  const labels = (s: TelemetrySnapshot) => hudReadouts(s).stats.map((x) => `${x.label} ${x.value}`);
+
+  test('a race shows place, lap and checkpoint; cruising shows none of them, nor a clock', () => {
+    expect(labels(t({}, { kind: 'circuit', totalRacers: 6, racePosition: 2, totalLaps: 3, lap: 2, totalCheckpoints: 7, checkpointIndex: 2 }))).toEqual(['Place 2/6', 'Lap 2/3', 'Checkpoint 3/7']);
+    const cruise = hudReadouts(t({}, { kind: 'cruise', totalCheckpoints: 0 }));
+    expect([cruise.stats, cruise.time, cruise.target]).toEqual([[], null, null]);
+  });
+
+  test('in an online race the place is the room\'s, not the local mission\'s', () => {
+    const racer = (peerId: string, slot: number) => ({ peerId, name: peerId, color: [1, 1, 1] as [number, number, number], slot, ready: true, lap: 1, checkpointIndex: 0, place: null, finishMs: null, dnf: false, flags: 0, role: null });
+    const race = { phase: 'racing', mode: 'race', racers: [racer('b', 1), racer('me', 0), racer('watching', -1)] } as unknown as RaceStateDTO;
+    expect(onlinePlace(race, 'me')).toEqual({ place: 2, of: 2 });
+    expect(onlinePlace(race, 'watching')).toBeNull();
+    expect(onlinePlace({ ...race, mode: 'pursuit' }, 'me')).toBeNull();
+    expect(onlinePlace({ ...race, phase: 'lobby' }, 'me')).toBeNull();
+    const alone = t({}, { kind: 'circuit', totalRacers: 1, totalCheckpoints: 4 });
+    expect(hudReadouts(alone, onlinePlace(race, 'me')).stats[0]).toEqual({ label: 'Place', value: '2/2' });
+    expect(labels(alone)).toEqual(['Checkpoint 1/4']);
+  });
+
+  test('each other mission shows its own numbers', () => {
+    const objective = { label: 'Cargo', value: '34%', meter: 0.34, danger: true };
+    expect(labels(t({}, { kind: 'delivery', totalCheckpoints: 2, checkpointIndex: 1, objective }))).toEqual(['Drop 2/2', 'Cargo 34%']);
+    expect(hudReadouts(t({}, { kind: 'delivery', totalCheckpoints: 2, objective })).stats[1].warn).toBe(true);
+    expect(labels(t({}, { kind: 'rampage', smashGoal: 20, smashProgress: 7 }))).toEqual(['Smashed 7/20']);
+    expect(labels(t({}, { kind: 'stunt', objective: { label: 'Stunt score', value: '900 / 5000', meter: 0.2, danger: false } }))).toEqual(['Stunt score 900 / 5000']);
+    expect(labels(t({}, { kind: 'escape', objective: { label: 'Busted in', value: '1.2s', meter: 0.6, danger: true } }))).toEqual(['Busted in 1.2s']);
+    expect(labels(t({}, { kind: 'tail', totalCheckpoints: 2, objective: { label: 'Distance', value: '42 m (20-60)', meter: null, danger: false } }))).toEqual(['Stop 1/2', 'Distance 42 m (20-60)']);
+  });
+
+  test('the clock counts down where there is a limit and up where there is none', () => {
+    expect(hudReadouts(t({}, { kind: 'blitz', timeRemainingSec: 84.63 })).time).toEqual({ label: 'Time left', value: '1:24.6', warn: false });
+    expect(hudReadouts(t({}, { kind: 'blitz', timeRemainingSec: 9.2 })).time?.warn).toBe(true);
+    expect(hudReadouts(t({}, { kind: 'circuit', timeRemainingSec: 0, elapsedSec: 61 })).time).toEqual({ label: 'Time', value: '1:01.0' });
+    expect([formatClock(0), formatClock(59.99), formatClock(600)]).toEqual(['0:00.0', '0:59.9', '10:00.0']);
+  });
+
+  test('damage, N2O and engine trouble appear only when there is something to say', () => {
+    const fine = hudReadouts(t({ health: 100, engineHealth: 100, nitro: 1 }));
+    expect([fine.damage, fine.nitro, fine.trouble, fine.warning]).toEqual([null, null, null, null]);
+    const hurt = hudReadouts(t({ health: 70, engineHealth: 40, nitro: 0.5, policeChasing: true }));
+    expect(hurt.damage).toBeCloseTo(0.6);
+    expect([hurt.nitro, hurt.trouble, hurt.warning]).toEqual([0.5, 'Engine failing', 'Police chasing you']);
+    expect(hudReadouts(t({ engineTempC: 120 })).trouble).toBe('Overheating');
+  });
+
+  test('a manual gearbox says when to change up, an automatic does not', () => {
+    expect(hudReadouts(t({ transmissionMode: 'manual', rpmNorm: 0.95 })).shift).toBe(true);
+    expect(hudReadouts(t({ transmissionMode: 'auto', rpmNorm: 0.95 })).shift).toBe(false);
+  });
+
+  test('screen readers get the same in words', () => {
+    const text = hudText(hudReadouts(t({ speedKmh: 88, gear: '3' }, { kind: 'circuit', totalRacers: 6, racePosition: 2, totalCheckpoints: 7, checkpointIndex: 2 })));
+    expect(text).toContain('Place 2 of 6. Checkpoint 3 of 7');
+    expect(text).toContain('88 km/h, gear 3');
+  });
+});
+
+describe('HUD painter', () => {
+  /** A canvas that only counts. */
+  const fakeContext = () => {
+    const drawn: string[] = [];
+    const ctx = new Proxy({ canvas: { width: 100, height: 100 } } as Record<string, unknown>, {
+      get: (o, k: string) =>
+        k in o ? o[k] : k === 'measureText' ? (s: string) => ({ width: s.length * 10 }) : (...args: unknown[]) => void (k === 'fillText' && drawn.push(String(args[0]))),
+      set: (o, k: string, v) => ((o[k] = v), true),
+    });
+    return { ctx: ctx as unknown as CanvasRenderingContext2D, drawn };
+  };
+
+  test('draws again only what changed', () => {
+    const { ctx, drawn } = fakeContext();
+    const painter = new HudPainter(ctx, hudLayout(screen(1280, 720)), 1);
+    const r = hudReadouts({ ...INITIAL_TELEMETRY, speedKmh: 50 });
+    expect(painter.paint(r, 0.5)).toBe(true);
+    drawn.length = 0;
+    expect(painter.paint(r, 0.5)).toBe(false);
+    expect(drawn).toEqual([]);
+    painter.paint({ ...r, speed: 51 }, 0.5);
+    expect(drawn).toEqual([r.gear, '51', 'km/h']);
+  });
+
+  test('a region that touches the one redrawn is redrawn with it, so neither loses its edge', () => {
+    const { ctx, drawn } = fakeContext();
+    const painter = new HudPainter(ctx, hudLayout(screen(844, 390, true)), 2);
+    const r = { ...hudReadouts({ ...INITIAL_TELEMETRY }), damage: 0.4 };
+    painter.paint(r, 0.5);
+    drawn.length = 0;
+    painter.paint({ ...r, speed: 51 }, 0.5);
+    expect(drawn).toContain('Damage');
+  });
+});
+
+describe('HUD on light backgrounds', () => {
+  const luminance = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => {
+      const c = Number.parseInt(hex.slice(i, i + 2), 16) / 255;
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contrast = (a: string, b: string) => {
+    const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  };
+
+  test('text stands out from its outline, and the outline from snow', () => {
+    expect(contrast(HUD_COLORS.text, HUD_COLORS.dark)).toBeGreaterThan(4.5);
+    expect(contrast(HUD_COLORS.accent, HUD_COLORS.dark)).toBeGreaterThan(4.5);
+    expect(contrast('#FFFFFF', HUD_COLORS.dark)).toBeGreaterThan(4.5);
+  });
+
+  test('every text size has an outline a pixel or more thick outside the letters', () => {
+    for (const s of SCREENS) for (const px of Object.values(hudLayout(s[1]).font)) expect(outlinePx(px) / 2).toBeGreaterThanOrEqual(1);
+  });
+});

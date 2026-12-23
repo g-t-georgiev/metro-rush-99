@@ -10,7 +10,7 @@ Welcome to **Metro Rush 99**, a WebGL2 open-world arcade city racer inspired by 
 2. **Switch camera & cockpit:** Press `C` to cycle between **Near Chase**, **Far Chase**, **Hood / Bumper**, and the functional **3D Cockpit** view (complete with animated steering wheel, dials, and wipers in rain). Press `Z` for wide-angle FOV and `U` to toggle the rear-view mirror.
 3. **Open the Pause & Control Drawer (`Esc`):** Switch cars and tune setups in **Garage**, launch events or time trials in **Events**, adjust weather, time of day, traffic density, graphics, and audio in **World**, race live or cops-and-robbers in **Online**, or consult this **Manual**.
 4. **World Map & Fast Travel (`Y`):** Open the full city overview, click any street corner, landmark, or event marker, and warp directly onto the road without a loading screen.
-5. **Rewind Time (`X`):** Hold `X` (or the HUD Rewind button) to scrub backward through up to 30 seconds of physics snapshots and resume cleanly from any moment.
+5. **Rewind Time (`X`):** Hold `X` (or the Rewind button on a touch screen) to scrub backward through up to 30 seconds of physics snapshots and resume cleanly from any moment.
 
 ---
 

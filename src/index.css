@@ -3,7 +3,7 @@
 @layer base {
   :root {
     --font-display: 'Chakra Petch', sans-serif;
-    --font-gauge: 'Archivo', 'Plus Jakarta Sans', sans-serif;
+    --font-hud: 'Archivo Narrow', 'Archivo', 'Arial Narrow', Arial, sans-serif;
     --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
     --font-mono: 'JetBrains Mono', monospace;
   }
@@ -26,9 +26,74 @@
   font-family: var(--font-display);
 }
 
-.font-gauge {
-  font-family: var(--font-gauge);
+/* Bare words and numbers on the picture: white, with a crisp dark outline and a
+   soft shadow, so they read on snow and bright sky as well as at night. The
+   canvas read-outs (hudPainter.ts) are drawn the same way. */
+.hud-text {
+  font-family: var(--font-hud);
   font-variant-numeric: tabular-nums;
+  color: #fff;
+  text-shadow:
+    1.5px 0 0 #0b0e11,
+    -1.5px 0 0 #0b0e11,
+    0 1.5px 0 #0b0e11,
+    0 -1.5px 0 #0b0e11,
+    1.1px 1.1px 0 #0b0e11,
+    -1.1px 1.1px 0 #0b0e11,
+    1.1px -1.1px 0 #0b0e11,
+    -1.1px -1.1px 0 #0b0e11,
+    0 0 3px #0b0e11,
+    0 2px 8px rgba(11, 14, 17, 0.85);
+}
+
+.hud-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 4px 0;
+  justify-content: center;
+}
+
+[data-hud='events'] .hud-actions {
+  justify-content: flex-end;
+}
+
+.hud-accent {
+  color: #ffc02e;
+}
+
+/* A button on the picture: an outline, not a panel. */
+.hud-button {
+  pointer-events: auto;
+  cursor: pointer;
+  border: 2px solid #fff;
+  background: rgba(11, 14, 17, 0.35);
+  box-shadow:
+    0 0 0 1.5px #0b0e11,
+    inset 0 0 0 1.5px #0b0e11,
+    0 2px 8px rgba(11, 14, 17, 0.6);
+}
+
+.hud-button svg {
+  filter: drop-shadow(0 0 1px #0b0e11) drop-shadow(0 0 1px #0b0e11) drop-shadow(0 0 1.5px #0b0e11);
+}
+
+.hud-button:hover {
+  background: rgba(11, 14, 17, 0.6);
+}
+
+.hud-button:active {
+  background: #ffc02e;
+}
+
+.hud-button:focus-visible {
+  outline: 3px solid #ffc02e;
+  outline-offset: 2px;
+}
+
+.hud-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .font-mono-tabular {
