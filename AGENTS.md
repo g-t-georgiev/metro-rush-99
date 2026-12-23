@@ -316,6 +316,11 @@ skill says something else, these rules win:
   a lost car joins; traffic and patrolling cops share the corner speeds, turn
   curves and braking for people on crossings (`turnSpeedLimit`, `turnCurveAim`,
   `crossersSpeedLimit` in `aiSystems.ts`), so change them for both.
+  `game/junctions.ts` lays out each junction from its roads' real widths and
+  angles: where a road's mouth is, its crossing (`roadCrosswalks`) and where
+  cars stop (`approachOf`). The paint, the walkers, traffic and patrols all
+  read it, so never use a fixed distance from a junction's middle. A junction
+  is only signalled when every road into it can see a light.
   Players, racers and cops in pursuit go any way. Walkers keep to sidewalk
   strips cut clear of every road (`pedestrianRules.ts`) and cross only on
   crosswalks. Nothing may be moved into or out of the player's view, mirror

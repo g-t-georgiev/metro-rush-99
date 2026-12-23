@@ -852,16 +852,23 @@ export function createCityWorld(
 
   // 11. Continental crosswalks (zebra stripes + approaching lane stop bars) over every paved road leg.
   const markings: Array<{ x: number; z: number; sx: number; sz: number; yaw: number }> = [];
-  for (const { node, span } of bake.roadGraph.crosswalks ?? []) {
+  for (const { node, span, halfWidth, stopBar } of bake.roadGraph.crosswalks ?? []) {
     const len = Math.hypot(span.b.x - span.a.x, span.b.z - span.a.z) || 1;
     const ux = (span.b.x - span.a.x) / len;
     const uz = (span.b.z - span.a.z) / len;
     const yaw = Math.atan2(-uz, ux);
     const cx = (span.a.x + span.b.x) * 0.5;
     const cz = (span.a.z + span.b.z) * 0.5;
-    for (let k = -ZEBRA_STRIPES_HALF; k <= ZEBRA_STRIPES_HALF; k++) {
+    const stripes = halfWidth === undefined ? ZEBRA_STRIPES_HALF : Math.floor((halfWidth - ZEBRA_STRIPE_WIDTH_M * 0.5) / ZEBRA_STRIPE_PITCH_M);
+    for (let k = -stripes; k <= stripes; k++) {
       const off = k * ZEBRA_STRIPE_PITCH_M;
       markings.push({ x: cx + ux * off, z: cz + uz * off, sx: ZEBRA_STRIPE_WIDTH_M, sz: CROSSWALK_WIDTH_M, yaw });
+    }
+    if (halfWidth !== undefined) {
+      if (!stopBar) continue;
+      const { a, b } = stopBar;
+      markings.push({ x: (a.x + b.x) * 0.5, z: (a.z + b.z) * 0.5, sx: Math.hypot(b.x - a.x, b.z - a.z), sz: 0.58, yaw: Math.atan2(a.z - b.z, b.x - a.x) });
+      continue;
     }
     // White stop bar 3.2m ahead of the crosswalk across the approaching right-hand lane.
     const awayX = cx - node.x;
