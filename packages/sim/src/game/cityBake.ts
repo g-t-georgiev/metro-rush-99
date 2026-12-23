@@ -625,7 +625,7 @@ export function bakeLevel(level: Level, catalog: ContentCatalog): CityBake {
       for (const side of [-1, 1]) {
         const at = (t: number) => ({ x: ex.x + (ex.edgeX - ex.x) * t + ex.dirZ * off * side, z: ex.z + (ex.edgeZ - ex.z) * t - ex.dirX * off * side });
         const inRoad = [0, 0.25, 0.5, 0.75, 1].some((t) => [deckEdges, groundEdges].some((roads) => barrierInRoad(nodes, roads, null, at(t).x, at(t).z, ex.y, ex.node)));
-        if (!inRoad) baseColliders.push(createRailCollider(at(0.5).x, ex.y - 0.35, at(0.5).z, RAIL_COL_W, 1.6, segLen + 0.3, yaw));
+        if (!inRoad) baseColliders.push(createRailCollider(-ex.dirZ * side, ex.dirX * side, at(0.5).x, ex.y - 0.35, at(0.5).z, RAIL_COL_W, 1.6, segLen + 0.3, yaw));
       }
     }
   }

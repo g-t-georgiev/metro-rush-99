@@ -21,6 +21,14 @@ export const MAX_VEHICLE_SUBSTEPS = 6; // 360 Hz
 
 export type DetachablePartKey = 'frontBumper' | 'rearBumper' | 'spoiler' | 'hood';
 
+/** The end of a crash barrier acts like one laid at this angle to it (22 degrees), leading a car back to the road. */
+const BARRIER_END_SIN = Math.sin(0.38);
+const BARRIER_END_COS = Math.cos(0.38);
+/** A hit this square onto the end counts as one; less is a brush along the side. */
+const BARRIER_END_SQUARE = 0.35;
+/** At most this far aside in one step. */
+const BARRIER_END_PUSH_M = 0.12;
+
 export interface StaticBoxCollider {
   kind: 'box';
   /** Corners of the box in its own frame (as if unturned, centred where it stands). */
@@ -28,8 +36,12 @@ export interface StaticBoxCollider {
   max: Vec3;
   /** A box turned about the vertical through (cx, cz) by `yaw`; missing for one lined up with the axes. */
   turn?: BoxTurn;
-  /** A crash barrier: a car is held off it, never lifted onto it as onto a kerb. */
-  barrier?: boolean;
+  /**
+   * A crash barrier, with the way from it to its road (a unit vector): a car
+   * is held off it, never lifted onto it as onto a kerb, and one that runs
+   * into its end is led along it on the road's side instead of stopped.
+   */
+  barrier?: { x: number; z: number };
 }
 
 /** How a turned box is turned: about (cx, cz), with the yaw's cosine and sine kept. */
@@ -1886,6 +1898,13 @@ export class RaycastVehicle {
     };
     const fy = this.tmpForward.y;
     const effR = bodyRadius;
+    let guard: { alongX: boolean; inX: number; inZ: number } | null = null;
+    if (col.barrier) {
+      const { x, z } = col.barrier;
+      const alongX = col.max.x - col.min.x > col.max.z - col.min.z;
+      const across = t ? (alongX ? x * t.sin + z * t.cos : x * t.cos - z * t.sin) : alongX ? z : x;
+      guard = { alongX, inX: alongX ? 0 : Math.sign(across), inZ: alongX ? Math.sign(across) : 0 };
+    }
     const vertR = cfg.halfHeight + 0.18;
     for (let s = 0; s < sampleOffsets.length; s++) {
       const off = sampleOffsets[s];
@@ -1915,9 +1934,20 @@ export class RaycastVehicle {
 
       const hDist = Math.hypot(dx, dz);
       if (hDist > EPSILON) {
-        const nx = dx / hDist;
-        const nz = dz / hDist;
-        const pen = effR - hDist;
+        let nx = dx / hDist;
+        let nz = dz / hDist;
+        let pen = effR - hDist;
+        if (guard) {
+          // How squarely the car meets the barrier's end, along its length.
+          const square = guard.alongX ? nx : nz;
+          const speedInto = guard.alongX ? vx * nx : vz * nz;
+          if (Math.abs(square) > BARRIER_END_SQUARE && speedInto < 0) {
+            nx = guard.alongX ? Math.sign(nx) * BARRIER_END_SIN : guard.inX * BARRIER_END_COS;
+            nz = guard.alongX ? guard.inZ * BARRIER_END_COS : Math.sign(nz) * BARRIER_END_SIN;
+            // Far enough along the new direction to be clear of the end.
+            pen = Math.min(pen / BARRIER_END_SIN, BARRIER_END_PUSH_M);
+          }
+        }
         if (pen > 0) {
           px += nx * pen;
           pz += nz * pen;
