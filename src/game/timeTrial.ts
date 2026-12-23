@@ -1,11 +1,13 @@
 import {
   GhostRecordDTO,
+  ghostSamples,
   GhostTrackDTO,
   isRaceMission,
   LeaderboardEntryDTO,
   RunRecordingDTO,
   RunVerdictDTO,
 } from '@metro/shared';
+import { splitsAlong } from '@metro/sim/game/raceGates';
 import type { StorageController } from '@metro/storage';
 import { RunRecorder } from '../sim/runRecorder';
 import type { KeyValueStore } from './services/ProgressionService';
@@ -55,6 +57,19 @@ export interface TimeTrialHooks {
   online?: () => boolean;
   /** Where runs waiting for the server are kept; local storage when left out. */
   outboxStore?: KeyValueStore | null;
+}
+
+/** Where a ghost was and when on the mission clock, up to its own finish. */
+function ghostPath(ghost: Pick<GhostRecordDTO, 'track' | 'timeMs'>): Array<{ t: number; x: number; z: number }> {
+  const path = ghostSamples(ghost.track).map((s) => ({ t: s.t, x: s.position[0], z: s.position[2] }));
+  // Poses are a tenth of a second apart, so the last is short of the line: carry on at the speed it had.
+  const [a, b] = path.slice(-2);
+  const end = ghost.timeMs / 1000;
+  if (a && b && b.t > a.t && end > b.t) {
+    const k = (end - b.t) / (b.t - a.t);
+    path.push({ t: end, x: b.x + (b.x - a.x) * k, z: b.z + (b.z - a.z) * k });
+  }
+  return path;
 }
 
 const personalBestId = (levelId: string, missionId: string): string => `pb.${levelId}.${missionId}`;
@@ -124,6 +139,7 @@ export class TimeTrialSession {
       this.setSolo(false);
     }
     this.hud = null;
+    this.hooks.sim.missions.setReferenceSplits(null);
     this.hooks.showGhost(null);
   }
 
@@ -166,6 +182,8 @@ export class TimeTrialSession {
     else if (choice.kind === 'board') ghost = await this.fetchGhost(choice.ghostId);
     if (generation !== this.generation || !this.hud || !ghost) return;
     this.hud.ghost = { name: ghost.name, timeMs: ghost.timeMs };
+    const { missions } = this.hooks.sim;
+    missions.setReferenceSplits(splitsAlong(missions.course, ghostPath(ghost)));
     this.hooks.showGhost({ name: ghost.name, vehicleId: ghost.vehicleId, track: ghost.track });
   }
 

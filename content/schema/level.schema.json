@@ -515,6 +515,25 @@
                 "type": "number",
                 "exclusiveMinimum": 0
               },
+              "gate": {
+                "type": "object",
+                "properties": {
+                  "yawRad": {
+                    "description": "the way through; from the road when left out",
+                    "type": "number"
+                  },
+                  "widthM": {
+                    "description": "full width across; the road's when left out",
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "anyWay": {
+                    "description": "counts whichever way it is passed; only circuits mind when left out",
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              },
               "label": {
                 "type": "string",
                 "maxLength": 60

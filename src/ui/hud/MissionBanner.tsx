@@ -1,6 +1,6 @@
 import { formatRaceTime } from '@metro/shared';
 import { Flag, Ghost, Navigation, Radio } from 'lucide-react';
-import type { MissionFailReason, MissionObjectiveHud } from '@metro/sim/game/missions';
+import type { GateSplitHud, MissionFailReason, MissionObjectiveHud } from '@metro/sim/game/missions';
 import type { TimeTrialResult } from '../../game/timeTrial';
 import { stationLabel } from '../../game/content/stations';
 import { useGameWorld } from '../../hooks';
@@ -81,6 +81,12 @@ export function MissionBanner() {
           On the line. Hit the throttle to start the clock.
         </div>
       )}
+      {mission.wrongWay && (
+        <div role="alert" className="mt-1 text-xs font-bold text-red-400 font-mono-tabular">
+          Wrong way. Turn around
+        </div>
+      )}
+      {mission.split && <SplitLine split={mission.split} />}
       {mission.objective && mission.status !== 'completed' && <ObjectiveLine objective={mission.objective} />}
       {mission.status === 'active' || mission.status === 'idle' ? (
         <div className="mt-1 flex items-center justify-between gap-2 text-xs text-slate-300 font-mono-tabular">
@@ -232,6 +238,25 @@ const FAIL_TEXT: Record<MissionFailReason, string> = {
   lost: 'Lost them',
   spotted: 'Spotted. They made you',
 };
+
+/** The time at the gate just passed, and how it compares with the best run (or the ghost). */
+function SplitLine({ split }: { split: GateSplitHud }) {
+  const { deltaSec } = split;
+  return (
+    <div className="mt-1 flex items-center justify-between gap-2 text-xs font-mono-tabular">
+      <span className="text-slate-300 truncate">{split.label}</span>
+      <span className="shrink-0 text-slate-200">
+        {formatRaceTime(split.timeSec * 1000)}
+        {deltaSec !== null && (
+          <span className={`ml-1.5 font-semibold ${deltaSec <= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
+            {deltaSec <= 0 ? '-' : '+'}
+            {Math.abs(deltaSec).toFixed(2)}
+          </span>
+        )}
+      </span>
+    </div>
+  );
+}
 
 /** A mission kind's own progress: cargo, stunt score, the bust meter, the tail distance. */
 function ObjectiveLine({ objective }: { objective: MissionObjectiveHud }) {

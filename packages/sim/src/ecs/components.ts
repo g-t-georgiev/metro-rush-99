@@ -7,6 +7,7 @@ import { TransformNode } from '../engine/scene';
 import type { CityRoadNode } from '../game/cityBake';
 import type { CrosswalkSpan } from '../game/crosswalks';
 import { createHonkState, HonkState } from '../game/honkRules';
+import type { GateProgress } from '../game/raceGates';
 import { VehicleArchetypeId } from '../game/vehicles';
 
 export class TransformComponent extends Component {
@@ -328,11 +329,18 @@ export class TailTargetComponent extends Component {
 }
 
 /** Rival racer progress through the current mission. */
-export class RivalBrainComponent extends Component {
+export class RivalBrainComponent extends Component implements GateProgress {
   public static override readonly typeName = 'RivalBrainComponent';
   public checkpointIndex = 0;
   public lap = 1;
   public finished = false;
+  public lastGateTime = 0;
+  public blocked = false;
+  public mustLeave = false;
+  public wrongWay = false;
+  public backM = 0;
+  /** Where it was last step, to see which gates it drove through; null after being put somewhere. */
+  public lastAt: { x: number; z: number } | null = null;
   /** Road waypoints toward the next checkpoint (see planRoadRoute). */
   public route: Array<{ x: number; z: number }> = [];
   public routeIndex = 0;
@@ -366,6 +374,7 @@ export class RivalBrainComponent extends Component {
 
   /** Drop the current route so the next update plans a fresh one. */
   public clearRoute(): void {
+    this.lastAt = null;
     this.route = [];
     this.routeIndex = 0;
     this.routeKey = -1;

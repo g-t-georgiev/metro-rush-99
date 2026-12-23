@@ -10,7 +10,8 @@ import {
   SimCarDTO,
 } from '@metro/shared';
 import { RaycastVehicle, stepDynamicProps } from '@metro/sim/engine/physics';
-import { bakeLevel, CityBake } from '@metro/sim/game/cityBake';
+import { bakedLevel } from '../content/bakedLevels';
+import type { CityBake } from '@metro/sim/game/cityBake';
 import { CitySim, createCitySim } from '@metro/sim/game/citySim';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { missionsFromLevel } from '@metro/sim/game/missions';
@@ -40,7 +41,7 @@ const levelCache = new Map<string, AuthorityLevel | null>();
 export const contentAuthorityLevel: AuthorityLevelLookup = (levelId) => {
   if (levelCache.has(levelId)) return levelCache.get(levelId)!;
   const level = GAME_CONTENT.get(ContentFormat.Level, levelId);
-  const out = level ? { bake: bakeLevel(level, GAME_CONTENT), poses: allowedPoses(missionsFromLevel(level)) } : null;
+  const out = level ? { bake: bakedLevel(level), poses: allowedPoses(missionsFromLevel(level)) } : null;
   levelCache.set(levelId, out);
   return out;
 };

@@ -94,6 +94,8 @@ export const INITIAL_TELEMETRY: TelemetrySnapshot = {
     smashGoal: 0,
     smashProgress: 0,
     objective: null,
+    wrongWay: false,
+    split: null,
   },
   gpsPath: [],
   timeTrial: null,
