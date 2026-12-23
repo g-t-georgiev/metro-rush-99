@@ -101,8 +101,8 @@ export interface StaticRampCollider {
   sinYaw: number;
   /** A road deck with crash barriers down its long sides: a car on it can't drive off them. */
   rails?: boolean;
-  /** The round slab where raised roads meet: its radius. The square corners of the box round it carry nothing. */
-  padRadius?: number;
+  /** The flat slab where raised roads meet: its outline as drawn, convex, round the centre. The rest of the box round it carries nothing. */
+  padOutline?: ReadonlyArray<{ x: number; z: number }>;
 }
 
 export type StaticCollider = StaticBoxCollider | StaticRampCollider;
@@ -248,8 +248,39 @@ function rampLocalNormalToWorld(ramp: StaticRampCollider, ly: number, lz: number
   return { x: lz * ramp.sinYaw, y: ly, z: lz * ramp.cosYaw };
 }
 
-/** A round slab carries wheels this far past its radius, under the rails round it. */
-const PAD_RIM_M = 0.6;
+/** A junction's slab carries wheels this far past its outline, under the rails round it. */
+export const PAD_RIM_M = 0.6;
+
+/** The shortest way (written to `out`, its length returned) from (x, z) onto a convex outline: 0 when inside it. */
+function wayIntoOutline(outline: ReadonlyArray<{ x: number; z: number }>, x: number, z: number, out: { x: number; z: number }): number {
+  let left = false;
+  let right = false;
+  let best = Infinity;
+  for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) {
+    const a = outline[j];
+    const ex = outline[i].x - a.x;
+    const ez = outline[i].z - a.z;
+    const px = x - a.x;
+    const pz = z - a.z;
+    if (ex * pz - ez * px >= 0) left = true;
+    else right = true;
+    const t = clamp((px * ex + pz * ez) / (ex * ex + ez * ez || 1), 0, 1);
+    const dx = ex * t - px;
+    const dz = ez * t - pz;
+    const d = dx * dx + dz * dz;
+    if (d < best) {
+      best = d;
+      out.x = dx;
+      out.z = dz;
+    }
+  }
+  if (left !== right) {
+    out.x = 0;
+    out.z = 0;
+    return 0;
+  }
+  return Math.sqrt(best);
+}
 
 export function getRampSurfaceAt(
   ramp: StaticRampCollider,
@@ -262,7 +293,7 @@ export function getRampSurfaceAt(
   if (lx < -hw || lx > hw || lz < -hl || lz > hl) {
     return null;
   }
-  if (ramp.padRadius !== undefined && lx * lx + lz * lz > (ramp.padRadius + PAD_RIM_M) ** 2) return null;
+  if (ramp.padOutline && wayIntoOutline(ramp.padOutline, wx - ramp.center.x, wz - ramp.center.z, slabWay) > PAD_RIM_M) return null;
   const t = clamp((hl - lz) / ramp.length, 0, 1);
   const y = ramp.center.y + ramp.height * t;
   const slopeLen = Math.hypot(ramp.height, ramp.length);
@@ -276,8 +307,6 @@ const SLAB_LIFT_M = 1.2;
 /** One that stands on the road below, or on the ground, only from this near: further down it is beside or under the slab.
  * Not at junctions: their flat slab starts a little above the end of a steep road. */
 const STANDING_LIFT_M = 0.3;
-/** Road slabs run this far past the junctions they join. */
-const SLAB_OVERLAP_M = 1;
 /** One fixed simulation step. */
 const STEP_S = 1 / 60;
 /** Wheels hang about this far below the body. */
@@ -295,6 +324,9 @@ const SLAB_REACH_M = 2.5;
 const SHOVE_REACH_M = 8;
 /** Another slab this much higher or lower beside the car's own is a step it may take; more is a drop. */
 const SLAB_STEP_M = 1.7;
+/** A car that clips a narrowing with a corner keeps this much of its speed, if its middle is still over road this many seconds on. */
+const CLIP_KEEPS = 0.7;
+const CLIP_AHEAD_S = 0.2;
 const slabWay = { x: 0, y: 0, z: 0 };
 const slabPush = { x: 0, z: 0 };
 
@@ -308,7 +340,7 @@ function roadLevelUnder(colliders: readonly StaticCollider[], x: number, z: numb
   let above = Infinity;
   for (let i = 0; i < colliders.length; i++) {
     const c = colliders[i];
-    if (c.kind !== 'ramp' || !(c.rails === true || c.padRadius !== undefined)) continue;
+    if (c.kind !== 'ramp' || !(c.rails === true || c.padOutline !== undefined)) continue;
     if (wayOntoSlab(c, x, z, base - SLAB_BELOW_M, base + SLAB_ABOVE_M, slabWay) !== 0) continue;
     if (slabWay.y <= base + WHEELS_IN_M) level = Math.max(level, slabWay.y);
     else above = Math.min(above, slabWay.y);
@@ -316,25 +348,21 @@ function roadLevelUnder(colliders: readonly StaticCollider[], x: number, z: numb
   return level === -Infinity && above < Infinity ? above : level;
 }
 
+/** Whether there is raised road at (x, z), at most a step off `level`. */
+function onSlab(colliders: readonly StaticCollider[], x: number, z: number, level: number): boolean {
+  return colliders.some((c) => c.kind === 'ramp' && wayOntoSlab(c, x, z, level - SLAB_STEP_M, level + SLAB_STEP_M, slabWay) === 0);
+}
+
 /** The shortest way (written to `out`, its length returned) from (x, z) onto a slab whose surface there is between the two heights: 0 when on it, Infinity at another height. */
 function wayOntoSlab(c: Readonly<StaticRampCollider>, x: number, z: number, minY: number, maxY: number, out: { x: number; y: number; z: number }): number {
-  const { lx, lz } = worldToRampLocal(c, x, z);
-  let ix = clamp(lx, -c.width * 0.5, c.width * 0.5);
-  let iz = clamp(lz, -c.length * 0.5, c.length * 0.5);
-  if (c.padRadius !== undefined) {
-    const r = Math.hypot(lx, lz);
-    const k = r > c.padRadius ? c.padRadius / r : 1;
-    ix = lx * k;
-    iz = lz * k;
-  } else if (c.rails && Math.abs(lz) > c.length * 0.5) {
-    // Roads end round, so that the outside of a slight bend between two of them is still road.
-    const r = c.width * 0.5;
-    const endZ = Math.max(0, c.length * 0.5 - SLAB_OVERLAP_M) * Math.sign(lz);
-    const d = Math.hypot(lx, lz - endZ);
-    const k = d > r ? r / d : 1;
-    const [rx, rz] = [lx * k, endZ + (lz - endZ) * k];
-    if (Math.hypot(rx - lx, rz - lz) < Math.hypot(ix - lx, iz - lz)) [ix, iz] = [rx, rz];
+  if (c.padOutline) {
+    if (c.center.y > maxY || c.center.y < minY) return Infinity;
+    out.y = c.center.y;
+    return wayIntoOutline(c.padOutline, x - c.center.x, z - c.center.z, out);
   }
+  const { lx, lz } = worldToRampLocal(c, x, z);
+  const ix = clamp(lx, -c.width * 0.5, c.width * 0.5);
+  const iz = clamp(lz, -c.length * 0.5, c.length * 0.5);
   const y = c.center.y + c.height * clamp((c.length * 0.5 - iz) / c.length, 0, 1);
   if (y > maxY || y < minY) return Infinity;
   const dx = ix - lx;
@@ -2150,8 +2178,18 @@ export class RaycastVehicle {
       this.lastWallMaterial = 'metal_guardrail';
       this.lastScrapeIntensity = Math.max(this.lastScrapeIntensity, clamp(vec3.len(this.velocity) / 25, 0.25, 1));
       vec3.set(this.lastImpactPoint, x, this.position.y, z);
+      const speed = Math.hypot(this.velocity.x, this.velocity.z);
+      const aheadX = this.position.x + this.velocity.x * CLIP_AHEAD_S;
+      const aheadZ = this.position.z + this.velocity.z * CLIP_AHEAD_S;
       this.velocity.x -= nx * vn * 1.18;
       this.velocity.z -= nz * vn * 1.18;
+      // Only a corner clips the edge where the road gets narrower and the lane goes on: led along the edge, as round a barrier's end.
+      const left = Math.hypot(this.velocity.x, this.velocity.z);
+      if (s >= 0 && left > speed * 0.2 && left < speed * CLIP_KEEPS && onSlab(colliders, aheadX, aheadZ, level)) {
+        const k = (speed * CLIP_KEEPS) / left;
+        this.velocity.x *= k;
+        this.velocity.z *= k;
+      }
     }
   }
 

@@ -144,6 +144,56 @@ for (const id of ['midtown', 'chicago']) {
       expect(lost).toEqual([]);
     }, 30_000);
 
+    test('is solid only where a road or a junction is drawn, and every rail stands on its edge', () => {
+      /** How far (x, z) is from the nearest raised or ground road drawn near that height. */
+      const offDrawn = (x: number, z: number, y: number, step: number) => {
+        let off = Infinity;
+        for (const e of edgesNear(nodes, edges, x, z)) {
+          const [a, b] = [nodes[e.a], nodes[e.b]];
+          const len = Math.hypot(b.x - a.x, b.z - a.z);
+          if (len < 0.1) continue;
+          const [ux, uz] = [(b.x - a.x) / len, (b.z - a.z) / len];
+          const along = (x - a.x) * ux + (z - a.z) * uz;
+          const across = Math.abs((x - a.x) * uz - (z - a.z) * ux);
+          if (Math.abs(edgeHeightAt(nodes, e, x, z) - y) < step) off = Math.min(off, Math.hypot(Math.max(0, -along, along - len), Math.max(0, across - e.halfWidth)));
+          for (const n of [a, b]) {
+            const pad = bake.deckPads.get(n.id);
+            if (pad && Math.abs(nodeY(n) - y) < step) off = Math.min(off, distanceToOutline(pad, x - n.x, z - n.z));
+          }
+        }
+        return off;
+      };
+      const slabs = bake.baseColliders.filter((c) => c.kind === 'ramp');
+      const openEnds = bake.elevatedEdgeExits.map((x) => nodes[x.node]);
+      const inTheAir: string[] = [];
+      let points = 0;
+      for (const n of nodes) {
+        if (nodeY(n) < 2 || openEnds.some((o) => Math.hypot(o.x - n.x, o.z - n.z) < 45)) continue;
+        const near = slabs.filter((c) => Math.hypot(c.center.x - n.x, c.center.z - n.z) < Math.hypot(c.width, c.length) / 2 + 20);
+        for (let x = n.x - 16.5; x < n.x + 17; x += 2.2) {
+          for (let z = n.z - 16.5; z < n.z + 17; z += 2.2) {
+            for (const slab of near) {
+              const at = getRampSurfaceAt(slab, x, z);
+              if (!at || at.y < 1.5) continue;
+              points++;
+              if (offDrawn(x, z, at.y, 1.2) > 0.7) inTheAir.push(`node ${n.id} at ${Math.round(x)}, ${Math.round(z)}`);
+            }
+          }
+        }
+      }
+      expect(points).toBeGreaterThan(50_000);
+      expect(inTheAir).toEqual([]);
+
+      const loose = bake.deckPadRails.filter((r) => {
+        const [outX, outZ] = [Math.sin(r.yaw), Math.cos(r.yaw)];
+        return [-0.4, 0, 0.4].some((t) => {
+          const [x, z] = [r.x + outZ * r.width * t - outX * 0.35, r.z - outX * r.width * t - outZ * 0.35];
+          return offDrawn(x, z, r.y, 2) > 0.5;
+        });
+      });
+      expect(loose.map((r) => `${Math.round(r.x)}, ${Math.round(r.z)}`)).toEqual([]);
+    }, 20_000);
+
     test('a car on the street below a raised road drives on as if it were not there', () => {
       const city = createCitySim(bake);
       const decks = edges.filter((e) => Math.min(nodeY(nodes[e.a]), nodeY(nodes[e.b])) > 5);
@@ -179,6 +229,19 @@ for (const id of ['midtown', 'chicago']) {
   });
 }
 
+function distanceToOutline(outline: ReadonlyArray<{ x: number; z: number }>, x: number, z: number): number {
+  let inside = true;
+  let nearest = Infinity;
+  outline.forEach((p, i) => {
+    const q = outline[(i + 1) % outline.length];
+    const [ex, ez] = [q.x - p.x, q.z - p.z];
+    if (ex * (z - p.z) - ez * (x - p.x) < 0) inside = false;
+    const t = Math.max(0, Math.min(1, ((x - p.x) * ex + (z - p.z) * ez) / (ex * ex + ez * ez || 1)));
+    nearest = Math.min(nearest, Math.hypot(p.x + ex * t - x, p.z + ez * t - z));
+  });
+  return inside ? 0 : nearest;
+}
+
 test('the barriers of the bridges over water in Chicago keep cars out of it', () => {
   const bake = bakeLevel(getLevel('chicago'), GAME_CONTENT);
   const city = createCitySim(bake);
@@ -204,10 +267,10 @@ test('the barriers of the bridges over water in Chicago keep cars out of it', ()
   }
 });
 
-test('a round junction slab holds a car up on the slab, not out past it on the corners of its box', () => {
-  const slab = { ...createRampCollider(0, 5, 0, 20, 0, 20, 0), padRadius: 9.4 };
-  expect(getRampSurfaceAt(slab, 9, 0)?.y).toBe(5);
-  expect(getRampSurfaceAt(slab, 9, 9)).toBeNull();
+test('a junction slab holds a car up as far as it is drawn, not out past it on the corners of its box', () => {
+  const slab = { ...createRampCollider(0, 5, 0, 20, 0, 20, 0), padOutline: [{ x: -9, z: -9 }, { x: 9, z: -9 }, { x: 9, z: 0 }, { x: -9, z: 9 }] };
+  expect(getRampSurfaceAt(slab, 8, -3)?.y).toBe(5);
+  expect(getRampSurfaceAt(slab, 6, 6)).toBeNull();
 });
 
 describe('a crash barrier', () => {

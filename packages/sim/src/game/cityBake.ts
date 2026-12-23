@@ -31,7 +31,7 @@ import { closeBlockedRoadNodes } from './roadRoute';
 import { isSignalized, SignalAxis, travelAxis } from './trafficRules';
 import { markTrafficDirections } from './oneWay';
 import { hexToRgb } from './vehicles';
-import { bakeRoadDecks, barrierInRoad, DeckPadRail, DeckPillar, createRailCollider, deckHeightAt, waterBridgeRails, RAIL_COL_W, RAIL_VIS_W } from './roadDecks';
+import { bakeRoadDecks, barrierInRoad, DeckPadRail, DeckPillar, DeckRailSpan, PadOutline, createRailCollider, deckHeightAt, waterBridgeRails, RAIL_COL_W, RAIL_VIS_W } from './roadDecks';
 import { AreaIndex, areaPolygon, AreaPolygon, channelPolygons, Polygon } from './areas';
 import { addRoadPaths, annotateRoadGraphEdges, CityRoadEdge, distanceToEdge, edgeHeightAt, edgesFromNodes, DECK_MIN_Y_M, edgesNear, isDeckEdge, markFreewayJunctions } from './roadNetwork';
 import {
@@ -214,6 +214,10 @@ export interface CityBake {
   deckPillars: DeckPillar[];
   /** Exposed raised bend/junction perimeter barriers matching box colliders 1:1. */
   deckPadRails: DeckPadRail[];
+  /** The slab at each raised junction and bend, as corners round its node. */
+  deckPads: ReadonlyMap<number, PadOutline>;
+  /** The raised roads' own side rails. */
+  deckSideRails: ReadonlyMap<CityRoadEdge, readonly DeckRailSpan[]>;
   signalHeads: SignalHead[];
   /** Paved ground (sidewalks and plazas). */
   pavedRects: GroundRect[];
@@ -824,6 +828,8 @@ export function bakeLevel(level: Level, catalog: ContentCatalog): CityBake {
     deckEdges,
     deckPillars: decks.pillars,
     deckPadRails: decks.padRails,
+    deckPads: decks.pads,
+    deckSideRails: decks.sideRails,
     signalHeads,
     pavedRects,
     grassAreas,

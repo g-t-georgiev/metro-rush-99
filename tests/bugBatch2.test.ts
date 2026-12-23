@@ -5,7 +5,7 @@ import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { ContentFormat, Level } from '@metro/content';
 import { buildSidewalkNetwork, isDiveThreat, isHopThreat, isPointOnGroundRoad, isWalkClear, pickNextSidewalkSegment } from '@metro/sim/game/pedestrianRules';
 import { intersectionClearanceSpeedLimit, rightOfWaySpeedLimit, STOP_LINE_M } from '@metro/sim/game/trafficRules';
-import { RAIL_VIS_W, resolveDeckRailSpans } from '@metro/sim/game/roadDecks';
+import { RAIL_VIS_W } from '@metro/sim/game/roadDecks';
 import { nodeY } from '@metro/sim/game/roadNetwork';
 import { placeStreetLamps } from '../src/game/streetLights';
 import { createAgentVehicleMesh } from '../src/game/agentVisuals';
@@ -57,7 +57,7 @@ describe('overpass guardrails, clearance & street lights', () => {
         const rx = uz;
         const rz = -ux;
         const lateralOff = Math.max(0.5, e.halfWidth - RAIL_VIS_W * 0.5);
-        const spans = resolveDeckRailSpans(nodes, bake.groundEdges, bake.deckEdges, e, e.a, e.b, RAIL_VIS_W);
+        const spans = bake.deckSideRails.get(e)!;
         for (const sp of spans) {
           const tMid = (sp.t0 + sp.t1) * 0.5;
           const yMid = ya + (yb - ya) * tMid;
