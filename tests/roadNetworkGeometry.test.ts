@@ -85,4 +85,27 @@ describe('Step 3: complex road network geometry & audits', () => {
     expect(audit.steepEdges.length).toBeGreaterThan(0);
     expect(audit.clearanceConflicts.length).toBeGreaterThan(0);
   });
+
+  test('a bridge too low over a street is found once, whichever of the two is listed first', () => {
+    const street = { points: [[-40, -60], [-40, 60]], widthM: 12, kind: 'street' };
+    const bridge = { points: [[-90, 0, 3], [40, 0, 3]], widthM: 12, kind: 'freeway' };
+    for (const paths of [[street, bridge], [bridge, street]]) {
+      const opened = openLevelData(
+        {
+          format: 'metro-rush/level',
+          version: 1,
+          id: 'low-bridge',
+          name: 'Low Bridge',
+          theme: 'metro-1999',
+          bounds: { halfExtent: 200 },
+          roads: { paths },
+          entities: [{ kind: 'marker', id: 'start', at: [0, 0, 40], label: 'Start' }],
+          missions: [{ id: 'cruise', title: 'Cruise', subtitle: 'Test', kind: 'cruise', start: 'start' }],
+        },
+        'levels/low-bridge/level.json',
+      );
+      expect(opened.errors).toEqual([]);
+      expect(auditLevelGeometry(opened.bake!, 200).clearanceConflicts).toEqual([{ x: -40, z: 0, gapM: 3 }]);
+    }
+  });
 });
