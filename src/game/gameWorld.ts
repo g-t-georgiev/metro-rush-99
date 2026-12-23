@@ -27,7 +27,7 @@ import {
 import { buildModularVehicleRig } from '../engine/modularVehicleRig';
 import { FastTravelController } from './fastTravel';
 import { ModularGpuRig, releaseModularGpuRig, VehicleRigPool } from './vehicleRigPool';
-import type { RimFinish, RimSpokeCount } from '../engine/vehicleMesh';
+import { wheelLayoutOf, type RimFinish, type RimSpokeCount } from '../engine/vehicleMesh';
 import { ParticleSystem, WeatherMode } from '../engine/particles';
 import { DecalRingBuffer } from '../engine/decalRingBuffer';
 import { TextureMipStreamer } from '../engine/mipStreamer';
@@ -49,7 +49,7 @@ import { GarageCustomization, GarageSettingsService } from './services/GarageSet
 import { ProgressionService } from './services/ProgressionService';
 import { DEFAULT_SETTINGS, SettingsService, WorldSettings } from './services/SettingsService';
 import { buildTelemetry, computeGearAndRpm, GearReadout, ReplayCarSummary } from './telemetry';
-import { createAgentDresser, createAgentVehicleMesh, neutralTrafficPaintColor, wheelLayoutOf } from './agentVisuals';
+import { createAgentDresser, createAgentVehicleMesh, neutralTrafficPaintColor } from './agentVisuals';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { pedestrianMeshKey, populationPedestrianLooks, populationVehicles } from '@metro/sim/game/content/population';
 import { ChaseCameraController } from './chaseCamera';
@@ -779,6 +779,7 @@ export class GameWorld {
     this.vehicle.applyTuning(spec, custom.tuning);
 
     const gpuRig = this.getOrBuildPlayerRig(spec, custom);
+    this.playerVisual.wheelLayout = wheelLayoutOf(spec);
     this.playerVisual.bodyRenderItem.mesh = gpuRig.body;
     this.playerVisual.cockpitRenderItem.mesh = gpuRig.cockpit;
     if (this.playerVisual.glassRenderItem && gpuRig.glass) {

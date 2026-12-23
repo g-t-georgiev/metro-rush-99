@@ -1,6 +1,5 @@
 import { BodyStyle, ModularKitVariant, VehicleRigSpec } from '@metro/content';
 import { Vec3 } from '@metro/sim/engine/math';
-import { restRideHeight } from '@metro/sim/engine/physics';
 import { VehicleArchetypeSpec } from '@metro/sim/game/vehicles';
 import { generateLodChain, generateSimplifiedCollider, LodChain, SimplifiedColliderHull } from './lodGenerator';
 import { createBuilder, MeshData, mergeMeshes, RGB } from './mesh';
@@ -10,8 +9,10 @@ import {
   createVehicleBodyMeshes,
   RimFinish,
   RimSpokeCount,
-  WheelLayout,
+  wheelHousingsOf,
+  wheelLayoutOf,
 } from './vehicleMesh';
+import { cutWheelHousings } from './wheelArches';
 
 export interface ModularWheelAssembly {
   /** Rim + tire (rotates with wheel spin AND turns with steering angle). */
@@ -343,6 +344,7 @@ function buildKitPart(
       b.addSubBox(0, hoodY + 0.01, hoodZ, w * 0.64, 0.02, spec.halfLength * 0.6, mat, trim);
     }
   }
+  cutWheelHousings(b, wheelHousingsOf(spec.bodyStyle, wheelLayoutOf(spec)));
   return b.build();
 }
 
@@ -366,13 +368,7 @@ export function buildModularVehicleRig(
     hood: options.kitOverrides?.hood ?? rigSpec?.kits?.hood ?? 'stock',
   };
 
-  const wheelLayout: WheelLayout = {
-    trackX: spec.wheelTrackX,
-    frontZ: spec.wheelBaseFrontZ,
-    rearZ: spec.wheelBaseRearZ,
-    radius: spec.wheelRadius,
-    centerY: spec.wheelRadius - restRideHeight(spec),
-  };
+  const wheelLayout = wheelLayoutOf(spec);
 
   let chassisBody: MeshData;
   let windowGlass: MeshData | undefined;
@@ -402,10 +398,10 @@ export function buildModularVehicleRig(
   const rearToe = ((rigSpec?.toeDeg?.rear ?? 0.2) * Math.PI) / 180;
 
   const corners: Array<{ x: number; z: number; isFront: boolean; sideSign: -1 | 1 }> = [
-    { x: -spec.wheelTrackX, z: spec.wheelBaseFrontZ, isFront: true, sideSign: -1 },
-    { x: spec.wheelTrackX, z: spec.wheelBaseFrontZ, isFront: true, sideSign: 1 },
-    { x: -spec.wheelTrackX, z: spec.wheelBaseRearZ, isFront: false, sideSign: -1 },
-    { x: spec.wheelTrackX, z: spec.wheelBaseRearZ, isFront: false, sideSign: 1 },
+    { x: -wheelLayout.trackX, z: spec.wheelBaseFrontZ, isFront: true, sideSign: -1 },
+    { x: wheelLayout.trackX, z: spec.wheelBaseFrontZ, isFront: true, sideSign: 1 },
+    { x: -wheelLayout.trackX, z: spec.wheelBaseRearZ, isFront: false, sideSign: -1 },
+    { x: wheelLayout.trackX, z: spec.wheelBaseRearZ, isFront: false, sideSign: 1 },
   ];
 
   const wheels = corners.map((c): ModularWheelAssembly => ({

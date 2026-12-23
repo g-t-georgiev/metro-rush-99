@@ -810,3 +810,4 @@ export {
   createWheelMesh,
 } from './vehicleMesh';
 export type { RimFinish, RimSpokeCount, WheelLayout } from './vehicleMesh';
+export { wheelLayoutOf } from './vehicleMesh';
