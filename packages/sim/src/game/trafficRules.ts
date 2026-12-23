@@ -91,6 +91,42 @@ export interface TrafficObstacle {
   speedMs?: number;
 }
 
+/** A car as the box it fills, for telling whether it is in another's way. */
+export interface CarFootprint {
+  x: number;
+  y: number;
+  z: number;
+  headingRad: number;
+  halfWidth: number;
+  halfLength: number;
+}
+
+/** Room a driver wants between the two cars' sides to drive past. */
+const PASS_CLEAR_M = 0.9;
+/** Height difference at which a car is on the same road, right in front of the bumper. */
+const SAME_ROAD_M = 0.9;
+/** The road ahead may climb this much per metre (the steepest ramps). */
+const MAX_CLIMB = 0.12;
+
+/**
+ * How far ahead `other` is when it stands in the way of `self` driving on,
+ * or null when it does not: to the side with room to pass, behind, or on a
+ * road above or below. Measured by the two cars' own sizes, so on a narrow
+ * ramp a car beside or underneath it holds nobody up.
+ */
+export function blockedAhead(self: Readonly<CarFootprint>, other: Readonly<CarFootprint>, lookAheadM: number): number | null {
+  const fx = -Math.sin(self.headingRad);
+  const fz = -Math.cos(self.headingRad);
+  const dx = other.x - self.x;
+  const dz = other.z - self.z;
+  const along = dx * fx + dz * fz;
+  if (along <= 0 || along >= lookAheadM) return null;
+  if (Math.abs(other.y - self.y) > SAME_ROAD_M + along * MAX_CLIMB) return null;
+  const turn = other.headingRad - self.headingRad;
+  const reach = Math.abs(Math.cos(turn)) * other.halfWidth + Math.abs(Math.sin(turn)) * other.halfLength;
+  return Math.abs(dz * fx - dx * fz) < self.halfWidth + reach + PASS_CLEAR_M ? along : null;
+}
+
 /** How far ahead a car looks for other vehicles. */
 const LOOK_AHEAD_M = 22;
 /** Centre-to-centre gap kept to the car in front (fits a bus behind a car). */

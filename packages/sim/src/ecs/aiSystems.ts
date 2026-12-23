@@ -71,6 +71,8 @@ import {
   detectPlayerYieldTrigger,
   edgeSpeedLimit,
   followSpeedLimit,
+  blockedAhead,
+  CarFootprint,
   GRIDLOCK_CLEAR_SEC,
   GRIDLOCK_TIMEOUT_SEC,
   intersectionClearanceSpeedLimit,
@@ -529,6 +531,14 @@ export class TrafficAISystem extends System {
       this.pedPositions.push({ x: pPos.x, y: pPos.y, z: pPos.z });
     }
     const playerFwd = quat.getForward(vec3.create(), player.rotation);
+    const playerFootprint: CarFootprint = {
+      x: player.position.x,
+      y: player.position.y,
+      z: player.position.z,
+      headingRad: Math.atan2(-playerFwd.x, -playerFwd.z),
+      halfWidth: player.config.halfWidth,
+      halfLength: player.config.halfLength,
+    };
 
     for (let i = 0; i < agents.length; i++) {
       const id = agents[i];
@@ -753,15 +763,22 @@ export class TrafficAISystem extends System {
       // Yield only if the player is actually inside this car's forward lane corridor (not parked/passing beside it).
       const pdx = player.position.x - body.position.x;
       const pdz = player.position.z - body.position.z;
-      const pDist = Math.hypot(pdx, pdz);
       const speedNow = Math.hypot(body.velocity.x, body.velocity.z);
       let playerBlocking = false;
-      if (pDist < 15 && Math.abs(player.position.y - body.position.y) < 3.0) {
-        const fx = -Math.sin(body.headingRad);
-        const fz = -Math.cos(body.headingRad);
-        const alongP = pdx * fx + pdz * fz;
-        const latP = Math.abs(pdx * -fz + pdz * fx);
-        if (alongP > 0 && alongP < 14 && latP < 3.4) {
+      if (Math.hypot(pdx, pdz) < 15) {
+        const alongP = blockedAhead(
+          {
+            x: body.position.x,
+            y: body.position.y,
+            z: body.position.z,
+            headingRad: body.headingRad,
+            halfWidth: body.halfWidth ?? body.radius * 0.56,
+            halfLength: body.halfLength ?? body.radius * 1.15,
+          },
+          playerFootprint,
+          14,
+        );
+        if (alongP !== null) {
           desiredSpeed = Math.min(desiredSpeed, alongP < 6.5 ? 0 : postedCruise * 0.35);
           playerBlocking = true;
           if (alongP < 10 && blockedBy !== 'oncoming') blockedBy = 'player';
