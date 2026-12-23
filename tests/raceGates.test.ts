@@ -316,9 +316,6 @@ describe('the server’s referee', () => {
   }, 20_000);
 });
 
-/** This one starts facing away from its first gate: every road there turns back past the grid. */
-const TURN_BACK = ['chicago-loop-race'];
-
 describe('the cities’ own races', () => {
   for (const id of ['midtown', 'chicago', 'midtown-classic']) {
     test(`every race of ${id} can be driven to the finish along its roads`, () => {
@@ -338,8 +335,20 @@ describe('the cities’ own races', () => {
         const f = { x: -Math.sin(m.spawn.yawRad), z: -Math.cos(m.spawn.yawRad) };
         const back = courseDistance(course, newGateProgress(), m.spawn.x - f.x * 6.5, m.spawn.z - f.z * 6.5);
         const front = courseDistance(course, newGateProgress(), m.spawn.x + f.x * 6.5, m.spawn.z + f.z * 6.5);
-        const ahead = !TURN_BACK.includes(m.id);
-        expect([m.id, back < 0, front > 0]).toEqual([m.id, ahead, ahead]);
+        expect([m.id, back < 0, front > 0]).toEqual([m.id, true, true]);
+      }
+    });
+
+    test(`every start of ${id} faces along its route`, () => {
+      const level = getLevel(id);
+      const { roadGraph } = bakeLevel(level, GAME_CONTENT);
+      for (const m of missionsFromLevel(level)) {
+        const { x, z, yawRad } = m.spawn;
+        const f = { x: -Math.sin(yawRad), z: -Math.cos(yawRad) };
+        if (m.checkpoints.length === 0) continue;
+        const road = raceCourse(m, roadGraph).legs[0].points;
+        const on = road.find((q) => Math.hypot(q.x - x, q.z - z) > 10)!;
+        expect([m.id, (f.x * (on.x - x) + f.z * (on.z - z)) / Math.hypot(on.x - x, on.z - z) > 0.8]).toEqual([m.id, true]);
       }
     });
   }

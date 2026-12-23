@@ -51027,7 +51027,7 @@
     {"kind": "marker", "id": "start-loop-south", "at": [63.9, 0, 793], "yawRad": 0.017, "label": "South Loop"},
     {"kind": "marker", "id": "cp-blitz-mid", "at": [47.1, 0, -26], "radius": 15, "label": "State and Madison"},
     {"kind": "marker", "id": "cp-blitz-river", "at": [164.9, 0, -625], "radius": 15, "label": "River North"},
-    {"kind": "marker", "id": "start-loop-west", "at": [-802.9, 0, 279.6], "yawRad": -3.1074, "label": "West Loop"},
+    {"kind": "marker", "id": "start-loop-west", "at": [-802.9, 0, 279.6], "yawRad": 0.0342, "label": "West Loop"},
     {"kind": "marker", "id": "cp-race-a", "at": [-197.8, 0, -303.2], "radius": 15, "label": "River North West"},
     {"kind": "marker", "id": "cp-race-b", "at": [444.3, 0, -421.5], "radius": 15, "label": "Michigan and Illinois"},
     {"kind": "marker", "id": "cp-race-c", "at": [458.2, 0, 239.4], "radius": 15, "label": "Michigan Avenue"},
