@@ -28,6 +28,8 @@ export interface StaticBoxCollider {
   max: Vec3;
   /** A box turned about the vertical through (cx, cz) by `yaw`; missing for one lined up with the axes. */
   turn?: BoxTurn;
+  /** A crash barrier: a car is held off it, never lifted onto it as onto a kerb. */
+  barrier?: boolean;
 }
 
 /** How a turned box is turned: about (cx, cz), with the yaw's cosine and sine kept. */
@@ -1901,7 +1903,7 @@ export class RaycastVehicle {
       const distSq = dx * dx + dy * dy + dz * dz;
       if (distSq >= effR * effR) continue;
 
-      if (sy >= col.max.y - 0.15 && Math.abs(dy) < vertR) {
+      if (!col.barrier && sy >= col.max.y - 0.15 && Math.abs(dy) < vertR) {
         const pushY = col.max.y + vertR - sy;
         if (pushY > 0 && pushY < 0.7) {
           this.position.y += pushY;
