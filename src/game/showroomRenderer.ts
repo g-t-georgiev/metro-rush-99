@@ -4,7 +4,7 @@ import { restRideHeight } from '@metro/sim/engine/physics';
 import { hexToRgb, VehicleArchetypeSpec } from '@metro/sim/game/vehicles';
 import { buildModularVehicleRig, mergeChassisAndKits } from '../engine/modularVehicleRig';
 import { createBuilder, createCylinderMesh, MeshData, RGB } from '../engine/mesh';
-import { RimFinish, RimSpokeCount } from '../engine/vehicleMesh';
+import { RimFinish, RimSpokeCount, wheelLayoutOf } from '../engine/vehicleMesh';
 
 interface ShowroomGPUMesh {
   vao: WebGLVertexArrayObject;
@@ -412,11 +412,12 @@ export class ShowroomRenderer {
     const carTint: [number, number, number] = locked ? [0.4, 0.44, 0.5] : [1, 1, 1];
     const bodyY = restRideHeight(this.spec) + this.rideHeightOffset + this.bounceY;
     const wheelY = this.spec.wheelRadius;
+    const { trackX } = wheelLayoutOf(this.spec);
     const wheels: ReadonlyArray<[number, number]> = [
-      [-this.spec.wheelTrackX, this.spec.wheelBaseFrontZ],
-      [this.spec.wheelTrackX, this.spec.wheelBaseFrontZ],
-      [-this.spec.wheelTrackX, this.spec.wheelBaseRearZ],
-      [this.spec.wheelTrackX, this.spec.wheelBaseRearZ],
+      [-trackX, this.spec.wheelBaseFrontZ],
+      [trackX, this.spec.wheelBaseFrontZ],
+      [-trackX, this.spec.wheelBaseRearZ],
+      [trackX, this.spec.wheelBaseRearZ],
     ];
     const plinthScale = Math.max(1, this.spec.halfLength / 2.2);
 

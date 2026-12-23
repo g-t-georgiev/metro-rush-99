@@ -12,6 +12,7 @@ import type { ChaseCameraController } from '../game/chaseCamera';
  */
 
 import type { DetachablePartKey } from '@metro/sim/engine/physics';
+import type { WheelLayout } from '../engine/vehicleMesh';
 
 export interface PlayerModularVisualParts {
   glassRenderItem?: RenderItem | null;
@@ -45,6 +46,8 @@ export class PlayerVisualComponent extends Component {
   public arrowRenderItem: RenderItem;
   public cockpitRenderItem: RenderItem;
   public arrowVisible = false;
+  /** Where this car's wheels are drawn; null draws them where the physics has them. */
+  public wheelLayout: WheelLayout | null = null;
 
   constructor(
     vehicle: RaycastVehicle,
