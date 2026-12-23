@@ -167,6 +167,15 @@ skill says something else, these rules win:
   - Short messages go in the one centred notices stack in `App.tsx`, never in
     a box of their own. Actions that are not for driving go in the pause menu
     (`drawer/QuickActions.tsx`).
+  The game sits in a stage (`GameStage.tsx`, `stage.ts`): the window, or on a
+  phone held upright the window turned a quarter, so phones always play in
+  landscape (tablets, touch laptops and tall desktop windows are never
+  turned). The first tap also asks Android for full screen and a landscape
+  lock (`landscapeLock.ts`). Inside the stage never ask the window: use `cqw`
+  and `cqh` for `vw` and `vh`, `stage-sm:`, `stage-md:`, `stage-lg:` and
+  `stage-wide:` for `sm:`, `md:`, `lg:` and `landscape:`, `useStage()` for the
+  size, and pass every `clientX`/`clientY` through `toStage` (rects through
+  `rectOnStage`). Never render UI outside `GameStage`.
 - `src/components/` — React UI overlays (`Minimap2D.tsx`, `TouchControls.tsx`,
   `ControlsMapperModal.tsx`).
 - `src/pwa/` — install as an app (roadmap 6.1): `public/manifest.webmanifest`

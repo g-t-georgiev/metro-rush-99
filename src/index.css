@@ -1,5 +1,28 @@
 @import "tailwindcss";
 
+/* The game's breakpoints ask its stage (`GameStage.tsx`), not the window: on a
+   phone held upright the stage is turned and the two differ. */
+@custom-variant stage-sm {
+  @container (min-width: 40rem) {
+    @slot;
+  }
+}
+@custom-variant stage-md {
+  @container (min-width: 48rem) {
+    @slot;
+  }
+}
+@custom-variant stage-lg {
+  @container (min-width: 64rem) {
+    @slot;
+  }
+}
+@custom-variant stage-wide {
+  @container (orientation: landscape) {
+    @slot;
+  }
+}
+
 @layer base {
   :root {
     --font-display: 'Chakra Petch', sans-serif;
@@ -20,6 +43,25 @@
     font-family: var(--font-sans);
     background-color: #090c10;
   }
+}
+
+.game-stage {
+  position: relative;
+  width: 100vw;
+  height: 100dvh;
+  overflow: hidden;
+  container-type: size;
+}
+
+/* A quarter turn to the right about the top left corner, moved back into view: the stage's top edge lies along the window's right. */
+.game-stage-turned {
+  position: absolute;
+  top: 0;
+  left: 100vw;
+  width: 100dvh;
+  height: 100vw;
+  transform: rotate(90deg);
+  transform-origin: 0 0;
 }
 
 .font-display {

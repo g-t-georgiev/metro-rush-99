@@ -48,7 +48,7 @@ export function ReplayTheatreOverlay() {
   const curSec = Math.min(t.replayTimeSec, maxSec);
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-3 sm:p-5">
+    <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-3 stage-sm:p-5">
       {/* Top Broadcast Slate */}
       <div className="flex items-start justify-between gap-3">
         <div className="pointer-events-auto bg-slate-950/85 backdrop-blur-sm border border-white/15 px-3.5 py-2 shadow-[0_8px_24px_rgba(0,0,0,0.55)]">

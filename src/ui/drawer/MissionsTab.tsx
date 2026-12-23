@@ -176,7 +176,7 @@ export function MissionsTab({ onMissionStarted }: { onMissionStarted: () => void
   return (
     <section className="space-y-3">
       {/* City Switcher & Difficulty Row */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+      <div className="grid grid-cols-1 stage-sm:grid-cols-2 gap-2.5">
         <div>
           <div className="text-[11px] font-semibold text-amber-400 mb-1 flex items-center gap-1">
             <MapPin className="w-3 h-3" /> City Hub

@@ -42,8 +42,8 @@ export function ControlDrawer({
     <aside
       className={`absolute z-30 bg-slate-950/95 backdrop-blur-md border border-white/15 text-slate-100 flex flex-col overflow-hidden shadow-2xl shadow-black/80 transition-all duration-150 ${
         fullGarage
-          ? 'inset-2 sm:inset-4 max-w-[1440px] mx-auto'
-          : `top-3 right-2.5 sm:right-5 bottom-3 ${wide ? 'w-[480px] sm:w-[580px]' : 'w-[390px]'} max-w-[calc(100vw-1.25rem)]`
+          ? 'inset-2 stage-sm:inset-4 max-w-[1440px] mx-auto'
+          : `top-3 right-2.5 stage-sm:right-5 bottom-3 ${wide ? 'w-[480px] stage-sm:w-[580px]' : 'w-[390px]'} max-w-[calc(100cqw-1.25rem)]`
       }`}
     >
       <div className="flex items-center justify-between px-4 py-3 border-b border-white/10">
@@ -101,7 +101,7 @@ export function ControlDrawer({
         ))}
       </div>
 
-      <div className="flex-1 overflow-y-auto">
+      <div key={tab} className="flex-1 overflow-y-auto">
         {tab === 'world' && <QuickActions onClose={onClose} onOpenWorldMap={onOpenWorldMap} />}
         <div className="p-4 space-y-5">
         {tab === 'garage' && <GarageTab />}

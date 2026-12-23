@@ -13,6 +13,7 @@ import { useGameWorld } from '../../hooks';
 import { DEFAULT_GARAGE_KITS, PAINT_SWATCHES, RIM_FINISHES, RIM_SPOKE_OPTIONS } from '../../game/services/GarageSettings';
 import { ShowroomRenderer } from '../../game/showroomRenderer';
 import { useTelemetry } from '../useTelemetry';
+import { getStage, toStage } from '../stage';
 
 type ClassFilter = 'all' | CarClass;
 type GarageSubTab = 'style' | 'tuning' | 'damage';
@@ -178,9 +179,9 @@ export function GarageTab() {
   };
 
   return (
-    <section className="grid grid-cols-1 lg:grid-cols-[1.38fr_1fr] gap-4 lg:h-full">
+    <section className="grid grid-cols-1 stage-lg:grid-cols-[1.38fr_1fr] gap-4 stage-lg:h-full">
       {/* Left/Main Warehouse Stage & Vehicle Selector */}
-      <div className="flex flex-col gap-3 min-w-0 lg:h-full">
+      <div className="flex flex-col gap-3 min-w-0 stage-lg:h-full">
         {/* Top Status, Class Filter & Unlock All */}
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-1.5 flex-wrap">
@@ -234,21 +235,23 @@ export function GarageTab() {
         </div>
 
         {/* Full Warehouse 3D WebGL2 Turntable Showroom */}
-        <div className="relative border border-cyan-500/25 bg-slate-950 overflow-hidden select-none flex flex-col lg:flex-1 lg:min-h-[340px]">
+        <div className="relative border border-cyan-500/25 bg-slate-950 overflow-hidden select-none flex flex-col stage-lg:flex-1 stage-lg:min-h-[340px]">
           <canvas
             ref={canvasRef}
-            className="block w-full h-[260px] sm:h-[330px] lg:flex-1 lg:min-h-[280px] cursor-grab active:cursor-grabbing touch-none"
+            className="block w-full h-[260px] stage-sm:h-[330px] stage-lg:flex-1 stage-lg:min-h-[280px] cursor-grab active:cursor-grabbing touch-none"
             onPointerDown={(e) => {
               e.currentTarget.setPointerCapture(e.pointerId);
-              dragRef.current = { active: true, lastX: e.clientX, lastY: e.clientY };
+              const at = toStage(getStage(), e.clientX, e.clientY);
+              dragRef.current = { active: true, lastX: at.x, lastY: at.y };
               if (rendererRef.current) rendererRef.current.autoSpin = false;
             }}
             onPointerMove={(e) => {
               if (!dragRef.current.active || !rendererRef.current) return;
-              const dx = e.clientX - dragRef.current.lastX;
-              const dy = e.clientY - dragRef.current.lastY;
-              dragRef.current.lastX = e.clientX;
-              dragRef.current.lastY = e.clientY;
+              const at = toStage(getStage(), e.clientX, e.clientY);
+              const dx = at.x - dragRef.current.lastX;
+              const dy = at.y - dragRef.current.lastY;
+              dragRef.current.lastX = at.x;
+              dragRef.current.lastY = at.y;
               rendererRef.current.yawRad -= dx * 0.012;
               rendererRef.current.pitchRad = clamp(rendererRef.current.pitchRad + dy * 0.008, 0.06, 0.85);
             }}
@@ -274,7 +277,7 @@ export function GarageTab() {
                   </span>
                 )}
               </div>
-              <h3 className="mt-1 text-lg sm:text-xl font-display font-bold text-white drop-shadow">{previewSpec.name}</h3>
+              <h3 className="mt-1 text-lg stage-sm:text-xl font-display font-bold text-white drop-shadow">{previewSpec.name}</h3>
             </div>
             <span className="font-mono-tabular text-[11px] text-slate-300 bg-slate-900/85 px-2 py-0.5 border border-white/15">
               {previewIndex + 1} / {filteredCars.length}
@@ -360,7 +363,7 @@ export function GarageTab() {
             })}
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-2.5 bg-slate-900/75 border border-white/10 text-[11px]">
+          <div className="grid grid-cols-2 stage-sm:grid-cols-4 gap-3 p-2.5 bg-slate-900/75 border border-white/10 text-[11px]">
             {[
               { label: 'TOP SPEED', value: stats.topSpeed, color: 'bg-amber-400' },
               { label: 'ACCEL', value: stats.accel, color: 'bg-cyan-400' },
@@ -412,7 +415,7 @@ export function GarageTab() {
               <div className="text-[11px] font-semibold uppercase tracking-wider text-cyan-400 mb-2">
                 Body Paint Finish
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 gap-1.5">
+              <div className="grid grid-cols-2 stage-sm:grid-cols-4 stage-lg:grid-cols-2 gap-1.5">
                 {PAINT_SWATCHES.map((sw) => {
                   const chosen = custom.paintHex === sw.hex;
                   return (
@@ -503,7 +506,7 @@ export function GarageTab() {
               <div className="text-[11px] font-semibold uppercase tracking-wider text-cyan-400 mb-2">
                 Rim &amp; Caliper Finish
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 gap-1.5">
+              <div className="grid grid-cols-2 stage-sm:grid-cols-4 stage-lg:grid-cols-2 gap-1.5">
                 {RIM_FINISHES.map((rim) => {
                   const chosen = custom.rimFinish === rim.id;
                   return (

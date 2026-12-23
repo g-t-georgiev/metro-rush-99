@@ -1,10 +1,12 @@
-import { Camera, Download, Eye, EyeOff, Film, Map as MapIcon, Radio, RotateCcw, SkipForward, Volume2, VolumeX } from 'lucide-react';
+import { Camera, Download, Eye, EyeOff, Film, Map as MapIcon, Maximize, Radio, RotateCcw, SkipForward, Volume2, VolumeX } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { stationLabel } from '../../game/content/stations';
 import { useGameEvent, useGameWorld } from '../../hooks';
 import { installPrompt } from '../../pwa/installPrompt';
 import { useInstallState } from '../../pwa/useInstallPrompt';
+import { isPhone } from '../GameStage';
 import { INITIAL_NETWORK } from '../initialState';
+import { browserLockHost, lockLandscape } from '../landscapeLock';
 import { useTelemetry } from '../useTelemetry';
 
 /** What used to sit in the header while driving: the car's name and the one-press actions, with their keys. */
@@ -25,6 +27,8 @@ export function QuickActions({ onClose, onOpenWorldMap }: { onClose: () => void;
     totalProps: s.totalProps,
     replayAvailable: s.replayAvailable,
   }));
+  // Landscape on Android comes with full screen, so whoever left it can go back in.
+  const canFullScreen = installState !== 'installed' && isPhone() && document.fullscreenEnabled && !document.fullscreenElement;
   const thenClose = (act: () => void) => () => {
     act();
     onClose();
@@ -71,6 +75,9 @@ export function QuickActions({ onClose, onOpenWorldMap }: { onClose: () => void;
               if (world?.enterReplayTheatre()) onClose();
             }}
           />
+        )}
+        {canFullScreen && (
+          <Action icon={<Maximize className="h-3.5 w-3.5" />} label="Full screen" onClick={thenClose(() => void lockLandscape(browserLockHost(false)))} />
         )}
         {installState === 'available' && <Action icon={<Download className="h-3.5 w-3.5" />} label="Install" onClick={() => void installPrompt.promptInstall()} />}
       </div>

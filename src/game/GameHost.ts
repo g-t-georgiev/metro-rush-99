@@ -29,6 +29,7 @@ export class GameHost {
 
   private world: GameWorld | null = null;
   private canvas: HTMLCanvasElement | null = null;
+  private canvasSize: ResizeObserver | null = null;
   private readonly latest = new Map<GameStateEventKey, unknown>();
   private readonly pauseReasons = new Set<string>();
   private readonly worldListeners = new Set<() => void>();
@@ -152,7 +153,10 @@ export class GameHost {
     this.canvas = canvas;
     canvas.addEventListener('webglcontextlost', this.onContextLost);
     canvas.addEventListener('webglcontextrestored', this.onContextRestored);
-    window.addEventListener('resize', this.onResize);
+    window.addEventListener('resize', this.onWindowResize);
+    // The canvas can also change size on its own: a phone turned upright turns the stage it is in.
+    this.canvasSize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(this.onResize);
+    this.canvasSize?.observe(canvas);
     this.startWorld();
   }
 
@@ -163,7 +167,9 @@ export class GameHost {
     this.pendingPreferences = null;
     canvas.removeEventListener('webglcontextlost', this.onContextLost);
     canvas.removeEventListener('webglcontextrestored', this.onContextRestored);
-    window.removeEventListener('resize', this.onResize);
+    window.removeEventListener('resize', this.onWindowResize);
+    this.canvasSize?.disconnect();
+    this.canvasSize = null;
     this.stopWorld();
     this.canvas = null;
     this.setState({ status: 'detached', errorMessage: null });
@@ -255,6 +261,11 @@ export class GameHost {
   private notifyWorld(): void {
     for (const listener of Array.from(this.worldListeners)) listener();
   }
+
+  /** Measured on the next frame: a turned phone's stage takes its new shape only after this event. */
+  private readonly onWindowResize = (): void => {
+    requestAnimationFrame(this.onResize);
+  };
 
   private readonly onResize = (): void => {
     this.world?.handleResize();

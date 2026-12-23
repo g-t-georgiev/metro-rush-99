@@ -96,7 +96,7 @@ export function ManualTab() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-white/10 pb-3">
+      <div className="flex flex-col stage-sm:flex-row stage-sm:items-center justify-between gap-2 border-b border-white/10 pb-3">
         <div>
           <h3 className="font-display text-sm font-bold text-white">Driver&apos;s Field Manual</h3>
           <p className="text-[11px] text-slate-400">Metro Rush 99 · Midtown &amp; Chicago Loop · Reference Guide</p>
@@ -108,7 +108,7 @@ export function ManualTab() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Filter cars, keys, modes…"
-            className="w-full sm:w-52 bg-slate-900/90 border border-white/15 pl-8 pr-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+            className="w-full stage-sm:w-52 bg-slate-900/90 border border-white/15 pl-8 pr-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
           />
         </label>
       </div>
@@ -164,7 +164,7 @@ export function ManualTab() {
               camera rigs with <KeyCap label="C" /> including the live <strong>3D Cockpit</strong> with working steering wheel,
               speedometer, and rain wipers.
             </p>
-            <div className="grid sm:grid-cols-2 gap-2 pt-1 text-[11px]">
+            <div className="grid stage-sm:grid-cols-2 gap-2 pt-1 text-[11px]">
               <div className="border border-white/10 bg-slate-950/60 p-2.5">
                 <div className="font-semibold text-amber-300">Fast Travel · Y</div>
                 <p className="text-slate-400 mt-0.5">Open the World Map and click any street, event, or district to warp instantaneously.</p>
@@ -232,7 +232,7 @@ export function ManualTab() {
       {(section === 'modes' || (q && filteredModes.length > 0)) && (
         <section className="space-y-2">
           <h4 className="text-[11px] font-semibold uppercase tracking-wider text-amber-400">Events &amp; Game Modes</h4>
-          <div className="grid sm:grid-cols-2 gap-2">
+          <div className="grid stage-sm:grid-cols-2 gap-2">
             {filteredModes.map((m) => (
               <div key={m.name} className="border border-white/10 bg-slate-900/60 p-2.5 text-xs">
                 <div className="flex items-baseline justify-between gap-2">

@@ -16,6 +16,7 @@ import { clamp } from '@metro/sim/engine/math';
 import type { CityMapLayout } from '@metro/sim/game/cityBake';
 import { useGameEvent, useGameWorld } from '../hooks';
 import { useTelemetry } from '../ui/useTelemetry';
+import { getStage, rectOnStage, toStage } from '../ui/stage';
 
 interface WorldMapModalProps {
   open: boolean;
@@ -574,9 +575,10 @@ export function WorldMapModal({ open, onClose }: WorldMapModalProps) {
   const mapPointerToWorld = (clientX: number, clientY: number) => {
     const canvas = canvasRef.current;
     if (!canvas || !mapLayout) return null;
-    const rect = canvas.getBoundingClientRect();
-    const nx = (clientX - rect.left) / Math.max(1, rect.width);
-    const ny = (clientY - rect.top) / Math.max(1, rect.height);
+    const rect = rectOnStage(getStage(), canvas.getBoundingClientRect());
+    const at = toStage(getStage(), clientX, clientY);
+    const nx = (at.x - rect.x) / Math.max(1, rect.w);
+    const ny = (at.y - rect.y) / Math.max(1, rect.h);
     const px = nx * CANVAS_PX - CANVAS_PX * 0.5;
     const py = ny * CANVAS_PX - CANVAS_PX * 0.5;
     return snapWorldCoordinate(pan.x + px / pxPerMeter, pan.z + py / pxPerMeter, mapLayout, t.playerHeadingRad);
@@ -596,20 +598,20 @@ export function WorldMapModal({ open, onClose }: WorldMapModalProps) {
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/92 backdrop-blur-md p-2 sm:p-4"
+      className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/92 backdrop-blur-md p-2 stage-sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label="World Map and Fast Travel"
     >
       <div className="w-full max-w-5xl border border-sky-400/30 bg-[#0c131d] text-slate-100 shadow-[0_0_40px_rgba(14,165,233,0.18)] flex flex-col max-h-full">
-        <div className="flex items-center justify-between gap-4 px-4 py-2 sm:px-5 sm:py-3 border-b border-sky-400/20 bg-[#0f1927]">
+        <div className="flex items-center justify-between gap-4 px-4 py-2 stage-sm:px-5 stage-sm:py-3 border-b border-sky-400/20 bg-[#0f1927]">
           <div className="flex items-center gap-2.5 min-w-0">
             <Compass className="w-4 h-4 text-sky-400 shrink-0" />
             <h2 className="font-display text-lg font-bold tracking-tight text-white whitespace-nowrap">
               City Map &amp; Fast Travel
             </h2>
             {mapLayout?.attribution && (
-              <span className="hidden sm:inline text-xs text-slate-400 truncate">
+              <span className="hidden stage-sm:inline text-xs text-slate-400 truncate">
                 {mapLayout.attribution}
               </span>
             )}
@@ -624,32 +626,34 @@ export function WorldMapModal({ open, onClose }: WorldMapModalProps) {
           </button>
         </div>
 
-        <div className="grid grid-cols-1 landscape:grid-cols-[auto_minmax(0,1fr)] md:grid-cols-[auto_minmax(0,1fr)] gap-4 p-3 sm:p-5 overflow-y-auto">
-          <div className="flex flex-col gap-2.5 min-w-0 landscape:w-min md:w-min">
-            <div className="relative border border-sky-400/40 bg-[#0c131d] shadow-[inset_0_0_24px_rgba(14,165,233,0.12)] aspect-square w-[min(calc(100vw-3rem),calc(100dvh-11rem),680px)] landscape:max-w-[58vw] md:max-w-[58vw] mx-auto overflow-hidden select-none touch-none">
+        <div className="grid grid-cols-1 stage-wide:grid-cols-[auto_minmax(0,1fr)] stage-md:grid-cols-[auto_minmax(0,1fr)] gap-4 p-3 stage-sm:p-5 overflow-y-auto">
+          <div className="flex flex-col gap-2.5 min-w-0 stage-wide:w-min stage-md:w-min">
+            <div className="relative border border-sky-400/40 bg-[#0c131d] shadow-[inset_0_0_24px_rgba(14,165,233,0.12)] aspect-square w-[min(calc(100cqw-3rem),calc(100cqh-11rem),680px)] stage-wide:max-w-[58cqw] stage-md:max-w-[58cqw] mx-auto overflow-hidden select-none touch-none">
               <canvas
                 ref={canvasRef}
                 onPointerDown={(e) => {
                   if (e.button !== 0 && e.pointerType === 'mouse') return;
                   if (pinchRef.current.active) return;
+                  const at = toStage(getStage(), e.clientX, e.clientY);
                   dragRef.current = {
                     active: true,
                     pointerId: e.pointerId,
-                    lastX: e.clientX,
-                    lastY: e.clientY,
+                    lastX: at.x,
+                    lastY: at.y,
                     moved: false,
                   };
                   e.currentTarget.setPointerCapture(e.pointerId);
                 }}
                 onPointerMove={(e) => {
                   if (dragRef.current.active && dragRef.current.pointerId === e.pointerId && !pinchRef.current.active) {
-                    const dxPx = e.clientX - dragRef.current.lastX;
-                    const dyPx = e.clientY - dragRef.current.lastY;
+                    const at = toStage(getStage(), e.clientX, e.clientY);
+                    const dxPx = at.x - dragRef.current.lastX;
+                    const dyPx = at.y - dragRef.current.lastY;
                     if (Math.abs(dxPx) > 2 || Math.abs(dyPx) > 2) {
                       dragRef.current.moved = true;
                     }
-                    dragRef.current.lastX = e.clientX;
-                    dragRef.current.lastY = e.clientY;
+                    dragRef.current.lastX = at.x;
+                    dragRef.current.lastY = at.y;
                     const rect = e.currentTarget.getBoundingClientRect();
                     const scaleToCanvas = CANVAS_PX / Math.max(1, rect.width);
                     const dxM = -(dxPx * scaleToCanvas) / pxPerMeter;

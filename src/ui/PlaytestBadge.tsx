@@ -9,7 +9,7 @@ export function PlaytestBadge({ session }: { session: PlaytestSession }) {
   );
   return (
     <div
-      className="fixed top-2 left-1/2 -translate-x-1/2 z-50 max-w-[90vw] pointer-events-none bg-slate-950/85 border border-amber-400/70 px-3 py-1 text-xs text-amber-200 font-mono"
+      className="fixed top-2 left-1/2 -translate-x-1/2 z-50 max-w-[90cqw] pointer-events-none bg-slate-950/85 border border-amber-400/70 px-3 py-1 text-xs text-amber-200 font-mono"
       data-testid="playtest-badge"
     >
       <div>

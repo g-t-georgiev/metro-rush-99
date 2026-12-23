@@ -20,6 +20,7 @@ import { TransitionNotice, TransitionOverlays } from './ui/hud/TransitionOverlay
 import { UpdateNotice } from './ui/hud/UpdateNotice';
 import { RaceCountdown, RacePanel } from './ui/hud/RacePanel';
 import { ReplayTheatreOverlay } from './ui/hud/ReplayTheatreOverlay';
+import { useStage } from './ui/stage';
 import { useTelemetry } from './ui/useTelemetry';
 
 const boxStyle = (r: Rect) => ({ left: r.x, top: r.y, width: r.w, height: r.h });
@@ -57,7 +58,8 @@ export default function App() {
   const [worldMapOpen, setWorldMapOpen] = useState(false);
   const [touchEnabled, setTouchEnabled] = useState<boolean>(() => detectTouchDevice());
 
-  const layout = useHudLayout(touchEnabled);
+  const stage = useStage();
+  const layout = useHudLayout(touchEnabled, stage);
 
   // Freeze the simulation (and the mission clock) while a menu covers the road.
   usePauseWhile('drawer', drawerOpen);
@@ -108,7 +110,7 @@ export default function App() {
   };
 
   return (
-    <div className="relative w-screen h-[100dvh] overflow-hidden bg-slate-950 select-none touch-none">
+    <div className="relative h-full w-full overflow-hidden bg-slate-950 select-none touch-none">
       {/* Full-Viewport WebGL2 City Canvas */}
       <canvas ref={canvasRef} className={`w-full h-full block touch-none ${retroMode ? 'pixelated-canvas' : ''}`} />
       <TransitionOverlays />
@@ -131,7 +133,7 @@ export default function App() {
       {!replayActive && (
         <>
           <DriveHud layout={layout} />
-          <RearViewMirrorFrame frame={layout.mirror} />
+          <RearViewMirrorFrame frame={layout.mirror} stage={stage} />
           <div className="pointer-events-none absolute inset-0 z-10">
             <MinimapPanel layout={layout} onOpenWorldMap={openWorldMap} />
             <button
