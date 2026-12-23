@@ -1882,7 +1882,7 @@ export class GameWorld {
       }
     }
 
-    if (v.lastWallMaterial === 'metal_guardrail' && v.lastScrapeIntensity > 0.08) {
+    if (v.lastWallMaterial !== null && v.lastScrapeIntensity > 0.08) {
       this.particles.spawnSparks(
         v.lastImpactPoint.x || v.position.x,
         v.lastImpactPoint.y || v.position.y,

@@ -307,6 +307,39 @@ const SLAB_LIFT_M = 1.2;
 /** One that stands on the road below, or on the ground, only from this near: further down it is beside or under the slab.
  * Not at junctions: their flat slab starts a little above the end of a steep road. */
 const STANDING_LIFT_M = 0.3;
+/**
+ * Meeting a wall. Only the speed into it is lost, with a bounce that grows from
+ * nothing (a brush) to `WALL_BOUNCE` (a crash) between these two speeds.
+ */
+const WALL_BOUNCE = 0.18;
+const WALL_BOUNCE_FROM_MS = 3;
+const WALL_BOUNCE_FULL_MS = 14;
+/** Speed along the wall lost per speed into it, in full from this hard a hit: the tyres' steady push against the wall hardly rubs. */
+const WALL_FRICTION = 0.42;
+const WALL_FRICTION_FULL_MS = 5;
+/** And the share of it lost each second while the car slides along: it settles at a pace and does not stop. */
+const WALL_DRAG = 0.5;
+/**
+ * A car this near a wall touches it. One that slides along sits exactly at the
+ * contact distance, where rounding would decide each step anew whether it
+ * touches, and a replay on another machine would drift away from the run. The
+ * wall's rub fades out over this distance.
+ */
+const WALL_SKIN_M = 0.001;
+/** Slower than this along a wall is getting nowhere. */
+const WALL_GRIND_MS = 3.5;
+/** What is left of a scrape's strength a step after the last touch. */
+const SCRAPE_HOLD = 0.8;
+/**
+ * A hit turns the touching end along the wall at this many rad/s for each radian
+ * it points into it. The tyres stop that turn again just as the car is parallel:
+ * a slower one leaves them gripping towards the wall, which grinds the car down.
+ */
+const WALL_ALIGN = 8;
+const WALL_ALIGN_MAX = 4.5;
+const WALL_ALIGN_GAIN = 100;
+/** Slower than this along the wall it turns less: a car standing at a wall is not turned at all. */
+const WALL_ALIGN_FROM_MS = 1.5;
 /** One fixed simulation step. */
 const STEP_S = 1 / 60;
 /** Wheels hang about this far below the body. */
@@ -324,11 +357,11 @@ const SLAB_REACH_M = 2.5;
 const SHOVE_REACH_M = 8;
 /** Another slab this much higher or lower beside the car's own is a step it may take; more is a drop. */
 const SLAB_STEP_M = 1.7;
-/** A car that clips a narrowing with a corner keeps this much of its speed, if its middle is still over road this many seconds on. */
-const CLIP_KEEPS = 0.7;
+/** A car clips a narrowing with a corner, and is not at the edge for good, if its middle is still over road this many seconds on. */
 const CLIP_AHEAD_S = 0.2;
 const slabWay = { x: 0, y: 0, z: 0 };
 const slabPush = { x: 0, z: 0 };
+const scratchWall = { x: 0, z: 0 };
 
 /**
  * The height of the raised road the car is over at (x, z), -Infinity when
@@ -885,6 +918,8 @@ export class RaycastVehicle {
   public lastWallMaterial: SurfaceMaterialID | null = null;
   public lastScrapeIntensity = 0;
   private subStepsValue = DEFAULT_VEHICLE_SUBSTEPS;
+  /** Whether this substep's drag along walls has been taken: once, however many pieces the car touches. */
+  private wallDragDone = 0;
   private bumpTravelM = 0;
 
   private readonly spawnPos: Vec3 = vec3.create(0, 1.0, 0);
@@ -1334,8 +1369,9 @@ export class RaycastVehicle {
   ): void {
     this.lastImpactDeltaV = 0;
     this.lastPartDetachments.length = 0;
-    this.lastWallMaterial = null;
-    this.lastScrapeIntensity = 0;
+    // A scrape along a wall touches it on and off: it sparks and sounds on over the gaps.
+    this.lastScrapeIntensity = this.lastScrapeIntensity > 0.12 ? this.lastScrapeIntensity * SCRAPE_HOLD : 0;
+    if (this.lastScrapeIntensity === 0) this.lastWallMaterial = null;
     // Capture start-of-tick transforms once so frame `alpha` interpolates cleanly across all sub-steps.
     vec3.copy(this.prevPosition, this.position);
     quat.copy(this.prevRotation, this.rotation);
@@ -1807,7 +1843,7 @@ export class RaycastVehicle {
       quat.normalize(this.rotation, nextQ);
     }
 
-    this.resolveStaticCollisions(colliders, arenaHalfExtent);
+    this.resolveStaticCollisions(colliders, arenaHalfExtent, dt);
 
     quat.getUp(this.tmpUp, this.rotation);
     if (this.tmpUp.y < 0.25 && speedAbs < 2.2) {
@@ -1867,7 +1903,8 @@ export class RaycastVehicle {
     return this.hullScratch;
   }
 
-  private resolveStaticCollisions(colliders: readonly StaticCollider[], arenaHalfExtent: number): void {
+  private resolveStaticCollisions(colliders: readonly StaticCollider[], arenaHalfExtent: number, dt: number): void {
+    this.wallDragDone = 0;
     const cfg = this.config;
     const bodyRadius = Math.max(0.95, cfg.halfWidth * 1.02);
     const minChassisY = cfg.halfHeight;
@@ -1884,61 +1921,18 @@ export class RaycastVehicle {
       const sx = hullPts[s].x;
       const sz = hullPts[s].z;
 
-      if (sx < -wallLimit) {
-        const push = -wallLimit - sx;
-        this.position.x += push;
-        for (let k = 0; k < hullPts.length; k++) hullPts[k].x += push;
-        if (this.velocity.x < 0) {
-          const dv = Math.abs(this.velocity.x) * 1.18;
-          this.applyDamageImpulse(dv, -1, 0);
-          this.lastWallMaterial = 'metal_guardrail';
-          this.lastScrapeIntensity = Math.max(this.lastScrapeIntensity, clamp(Math.abs(this.velocity.z) / 25, 0.2, 1));
-          vec3.set(this.lastImpactPoint, sx, this.position.y, sz);
-          this.velocity.x = -this.velocity.x * 0.18;
-          this.velocity.z *= 0.94;
-        }
-      } else if (sx > wallLimit) {
-        const push = sx - wallLimit;
-        this.position.x -= push;
-        for (let k = 0; k < hullPts.length; k++) hullPts[k].x -= push;
-        if (this.velocity.x > 0) {
-          const dv = Math.abs(this.velocity.x) * 1.18;
-          this.applyDamageImpulse(dv, 1, 0);
-          this.lastWallMaterial = 'metal_guardrail';
-          this.lastScrapeIntensity = Math.max(this.lastScrapeIntensity, clamp(Math.abs(this.velocity.z) / 25, 0.2, 1));
-          vec3.set(this.lastImpactPoint, sx, this.position.y, sz);
-          this.velocity.x = -this.velocity.x * 0.18;
-          this.velocity.z *= 0.94;
-        }
+      const pushX = sx < -wallLimit ? -wallLimit - sx : sx > wallLimit ? wallLimit - sx : 0;
+      const pushZ = sz < -wallLimit ? -wallLimit - sz : sz > wallLimit ? wallLimit - sz : 0;
+      if (pushX === 0 && pushZ === 0) continue;
+      const lead = (sx - this.position.x) * this.tmpForward.x + (sz - this.position.z) * this.tmpForward.z;
+      this.position.x += pushX;
+      this.position.z += pushZ;
+      for (let k = 0; k < hullPts.length; k++) {
+        hullPts[k].x += pushX;
+        hullPts[k].z += pushZ;
       }
-
-      if (sz < -wallLimit) {
-        const push = -wallLimit - sz;
-        this.position.z += push;
-        for (let k = 0; k < hullPts.length; k++) hullPts[k].z += push;
-        if (this.velocity.z < 0) {
-          const dv = Math.abs(this.velocity.z) * 1.18;
-          this.applyDamageImpulse(dv, 0, -1);
-          this.lastWallMaterial = 'metal_guardrail';
-          this.lastScrapeIntensity = Math.max(this.lastScrapeIntensity, clamp(Math.abs(this.velocity.x) / 25, 0.2, 1));
-          vec3.set(this.lastImpactPoint, sx, this.position.y, sz);
-          this.velocity.z = -this.velocity.z * 0.18;
-          this.velocity.x *= 0.94;
-        }
-      } else if (sz > wallLimit) {
-        const push = sz - wallLimit;
-        this.position.z -= push;
-        for (let k = 0; k < hullPts.length; k++) hullPts[k].z -= push;
-        if (this.velocity.z > 0) {
-          const dv = Math.abs(this.velocity.z) * 1.18;
-          this.applyDamageImpulse(dv, 0, 1);
-          this.lastWallMaterial = 'metal_guardrail';
-          this.lastScrapeIntensity = Math.max(this.lastScrapeIntensity, clamp(Math.abs(this.velocity.x) / 25, 0.2, 1));
-          vec3.set(this.lastImpactPoint, sx, this.position.y, sz);
-          this.velocity.z = -this.velocity.z * 0.18;
-          this.velocity.x *= 0.94;
-        }
-      }
+      if (pushX !== 0) this.meetWorldWall(Math.sign(pushX), 0, lead, sx, sz, dt);
+      if (pushZ !== 0) this.meetWorldWall(0, Math.sign(pushZ), lead, sx, sz, dt);
     }
 
     const span = Math.max(1.0, cfg.halfLength - 0.85 - (this.detachedParts.frontBumper || this.detachedParts.rearBumper ? 0.1 : 0));
@@ -1946,10 +1940,12 @@ export class RaycastVehicle {
 
     const fromX = this.position.x - this.velocity.x * STEP_S;
     const fromZ = this.position.z - this.velocity.z * STEP_S;
+    // Flat sides first: a car sliding along a row of rail pieces would otherwise catch on the corner of the next one.
+    let cornered = false;
     for (let i = 0; i < colliders.length; i++) {
       const col = colliders[i];
       if (col.kind === 'box') {
-        this.collideStaticBox(col, sampleOffsets, bodyRadius);
+        if (this.collideStaticBox(col, sampleOffsets, bodyRadius, dt, false)) cornered = true;
       } else {
         const surf = getRampSurfaceAt(col, this.position.x, this.position.z);
         if (surf) {
@@ -1966,7 +1962,71 @@ export class RaycastVehicle {
         }
       }
     }
-    this.keepOnRaisedRoads(colliders, fromX, fromZ);
+    for (let i = 0; cornered && i < colliders.length; i++) {
+      const col = colliders[i];
+      if (col.kind === 'box') this.collideStaticBox(col, sampleOffsets, bodyRadius, dt, true);
+    }
+    this.keepOnRaisedRoads(colliders, fromX, fromZ, dt);
+  }
+
+  /** Whether the car only creeps along with its side or nose on a wall: walls do not stop a car dead, so a driver who wants to get on should back out. */
+  public get grindsOnWall(): boolean {
+    return this.lastWallMaterial !== null && Math.hypot(this.velocity.x, this.velocity.z) < WALL_GRIND_MS;
+  }
+
+  /**
+   * The car against a wall, whatever kind: `v` is its velocity, (nx, nz) points
+   * out of the wall, (fx, fz) is where the car faces, all in one frame turned
+   * only about the vertical. `lead` says which end touches (above 0: the nose).
+   * Everything grows with the angle, from a brush to a crash, and counts what
+   * the hit takes, so it does not matter how many samples, pieces of wall or
+   * substeps see the same contact. Gives the change of speed for the damage.
+   */
+  private meetWall(v: { x: number; z: number }, nx: number, nz: number, fx: number, fz: number, lead: number, metal: boolean, dt: number, friction = WALL_FRICTION, touch = 1): number {
+    const into = Math.max(0, -(v.x * nx + v.z * nz));
+    const tx = -nz;
+    const tz = nx;
+    let along = v.x * tx + v.z * tz;
+    const out = into * WALL_BOUNCE * clamp((into - WALL_BOUNCE_FROM_MS) / (WALL_BOUNCE_FULL_MS - WALL_BOUNCE_FROM_MS), 0, 1);
+    const rub = friction * into * Math.min(1, into / WALL_FRICTION_FULL_MS) + Math.abs(along) * WALL_DRAG * dt * Math.max(0, touch - this.wallDragDone);
+    this.wallDragDone = Math.max(this.wallDragDone, touch);
+    along = Math.sign(along) * Math.max(0, Math.abs(along) - rub);
+    if (into > 0) {
+      v.x = tx * along + nx * out;
+      v.z = tz * along + nz * out;
+    } else {
+      const off = v.x * nx + v.z * nz;
+      v.x = tx * along + nx * off;
+      v.z = tz * along + nz * off;
+    }
+
+    // The end that leads the way turns along the wall and never further into it; the other end just slides.
+    const ahead = this.forwardSpeedMs >= 0 ? 1 : -1;
+    const dx = fx * ahead;
+    const dz = fz * ahead;
+    const pointsIn = -(dx * nx + dz * nz);
+    if (lead * ahead > 0) {
+      // How a turn about the vertical moves that end off the wall; nothing when it stands square to it.
+      const turn = dz * nx - dx * nz;
+      const side = Math.sign(turn);
+      const share = Math.abs(turn);
+      let spin = this.angularVelocity.y * side;
+      if (spin < 0) spin *= 1 - share;
+      const want = Math.min(WALL_ALIGN_MAX, WALL_ALIGN * Math.max(0, pointsIn)) * share * clamp(Math.abs(along) / WALL_ALIGN_FROM_MS, 0, 1);
+      if (spin < want) spin += (want - spin) * (1 - Math.exp(-WALL_ALIGN_GAIN * dt)) * touch;
+      if (side !== 0) this.angularVelocity.y = spin * side;
+    }
+
+    this.lastWallMaterial = metal ? 'metal_guardrail' : 'concrete';
+    this.lastScrapeIntensity = Math.max(this.lastScrapeIntensity, Math.abs(along) > 1.5 ? clamp(Math.abs(along) / 25, 0.2, 1) : 0);
+    return into + out;
+  }
+
+  /** `meetWall` for a wall given in world terms. (`x`, `z`) is where they touch. */
+  private meetWorldWall(nx: number, nz: number, lead: number, x: number, z: number, dt: number, friction = WALL_FRICTION): void {
+    const dv = this.meetWall(this.velocity, nx, nz, this.tmpForward.x, this.tmpForward.z, lead, true, dt, friction);
+    this.applyDamageImpulse(dv, -nx, -nz);
+    vec3.set(this.lastImpactPoint, x, this.position.y, z);
   }
 
   /**
@@ -1974,7 +2034,7 @@ export class RaycastVehicle {
    * bridge deck), or pushed out of its sides losing the speed it had into
    * it. Worked in the box's own frame, so a turned building is solid too.
    */
-  private collideStaticBox(col: StaticBoxCollider, sampleOffsets: readonly number[], bodyRadius: number): void {
+  private collideStaticBox(col: StaticBoxCollider, sampleOffsets: readonly number[], bodyRadius: number, dt: number, corners: boolean): boolean {
     const cfg = this.config;
     const t = col.turn;
     let px = this.position.x;
@@ -1990,25 +2050,25 @@ export class RaycastVehicle {
       [fx, fz] = [fx * t.cos - fz * t.sin, fx * t.sin + fz * t.cos];
       [vx, vz] = [vx * t.cos - vz * t.sin, vx * t.sin + vz * t.cos];
     }
-    // A hit's direction toward the box, in world terms, for the damage model.
-    const damage = (dv: number, nx: number, nz: number): void => {
+    /** The car's `lead` end meets the box at (x, z), whose side there faces (nx, nz). */
+    const meet = (nx: number, nz: number, lead: number, x: number, z: number, friction = WALL_FRICTION, touch = 1): void => {
+      [scratchWall.x, scratchWall.z] = [vx, vz];
+      const dv = this.meetWall(scratchWall, nx, nz, fx, fz, lead, col.barrier !== undefined, dt, friction, touch);
+      [vx, vz] = [scratchWall.x, scratchWall.z];
       if (t) {
-        boxWorldDir(t, nx, nz, scratchLocal2);
+        boxWorldDir(t, -nx, -nz, scratchLocal2);
         this.applyDamageImpulse(dv, scratchLocal2.x, scratchLocal2.z);
-      } else {
-        this.applyDamageImpulse(dv, nx, nz);
-      }
-    };
-    const impactAt = (x: number, z: number): void => {
-      if (t) {
+
         boxWorldDir(t, x - t.cx, z - t.cz, scratchLocal2);
         vec3.set(this.lastImpactPoint, scratchLocal2.x + t.cx, this.position.y, scratchLocal2.z + t.cz);
       } else {
+        this.applyDamageImpulse(dv, -nx, -nz);
         vec3.set(this.lastImpactPoint, x, this.position.y, z);
       }
     };
     const fy = this.tmpForward.y;
     const effR = bodyRadius;
+    let skipped = false;
     let guard: { alongX: boolean; inX: number; inZ: number } | null = null;
     if (col.barrier) {
       const { x, z } = col.barrier;
@@ -2031,7 +2091,7 @@ export class RaycastVehicle {
       const dy = sy - closestY;
       const dz = sz - closestZ;
       const distSq = dx * dx + dy * dy + dz * dz;
-      if (distSq >= effR * effR) continue;
+      if (distSq >= (effR + WALL_SKIN_M) ** 2) continue;
 
       if (!col.barrier && sy >= col.max.y - 0.15 && Math.abs(dy) < vertR) {
         const pushY = col.max.y + vertR - sy;
@@ -2044,10 +2104,16 @@ export class RaycastVehicle {
       if (!(sy + vertR > col.min.y + 0.1 && sy - vertR < col.max.y - 0.15)) continue;
 
       const hDist = Math.hypot(dx, dz);
+      const corner = dx !== 0 && dz !== 0;
+      if (corner !== corners) {
+        skipped = true;
+        continue;
+      }
       if (hDist > EPSILON) {
         let nx = dx / hDist;
         let nz = dz / hDist;
         let pen = effR - hDist;
+        let friction = WALL_FRICTION;
         if (guard) {
           // How squarely the car meets the barrier's end, along its length.
           const square = guard.alongX ? nx : nz;
@@ -2057,20 +2123,14 @@ export class RaycastVehicle {
             nz = guard.alongX ? guard.inZ * BARRIER_END_COS : Math.sign(nz) * BARRIER_END_SIN;
             // Far enough along the new direction to be clear of the end.
             pen = Math.min(pen / BARRIER_END_SIN, BARRIER_END_PUSH_M);
+            // It leads the car round, it does not hold it.
+            friction = 0;
           }
         }
-        if (pen > 0) {
-          px += nx * pen;
-          pz += nz * pen;
-          const vn = vx * nx + vz * nz;
-          if (vn < 0) {
-            damage(Math.abs(vn) * 1.18, -nx, -nz);
-            impactAt(closestX, closestZ);
-            vx -= nx * vn * 1.18;
-            vz -= nz * vn * 1.18;
-            vx *= 0.95;
-            vz *= 0.95;
-          }
+        if (pen > (corner ? 0 : -WALL_SKIN_M)) {
+          px += nx * Math.max(0, pen);
+          pz += nz * Math.max(0, pen);
+          meet(nx, nz, off, closestX, closestZ, friction, Math.min(1, 1 + pen / WALL_SKIN_M));
         }
       } else {
         const penLeft = sx - col.min.x;
@@ -2087,28 +2147,16 @@ export class RaycastVehicle {
         }
         if (minPen === penLeft) {
           px -= penLeft + effR;
-          if (vx > 0) {
-            damage(Math.abs(vx) * 1.2, 1, 0);
-            vx *= -0.2;
-          }
+          meet(-1, 0, off, sx, sz);
         } else if (minPen === penRight) {
           px += penRight + effR;
-          if (vx < 0) {
-            damage(Math.abs(vx) * 1.2, -1, 0);
-            vx *= -0.2;
-          }
+          meet(1, 0, off, sx, sz);
         } else if (minPen === penFront) {
           pz -= penFront + effR;
-          if (vz > 0) {
-            damage(Math.abs(vz) * 1.2, 0, 1);
-            vz *= -0.2;
-          }
+          meet(0, -1, off, sx, sz);
         } else {
           pz += penBack + effR;
-          if (vz < 0) {
-            damage(Math.abs(vz) * 1.2, 0, -1);
-            vz *= -0.2;
-          }
+          meet(0, 1, off, sx, sz);
         }
       }
     }
@@ -2124,6 +2172,7 @@ export class RaycastVehicle {
     this.position.z = pz;
     this.velocity.x = vx;
     this.velocity.z = vz;
+    return skipped;
   }
 
   /** Whether the wheels are at the surface of a slab other than `slab`, or on the ground. */
@@ -2140,7 +2189,7 @@ export class RaycastVehicle {
    * (`fromX`, `fromZ`) is where the car was a step ago: the road there is the
    * one it must stay on, as a hard shove can put all of it past the edge.
    */
-  private keepOnRaisedRoads(colliders: readonly StaticCollider[], fromX: number, fromZ: number): void {
+  private keepOnRaisedRoads(colliders: readonly StaticCollider[], fromX: number, fromZ: number, dt: number): void {
     const base = this.position.y - this.config.halfHeight - WHEEL_DROP_M;
     if (base < RAISED_ROAD_M) return;
     let level = roadLevelUnder(colliders, fromX, fromZ, base);
@@ -2172,24 +2221,9 @@ export class RaycastVehicle {
       this.position.z += slabPush.z;
       const nx = -slabPush.x / nearest;
       const nz = -slabPush.z / nearest;
-      const vn = this.velocity.x * nx + this.velocity.z * nz;
-      if (vn <= 0) continue;
-      this.applyDamageImpulse(vn * 1.18, nx, nz);
-      this.lastWallMaterial = 'metal_guardrail';
-      this.lastScrapeIntensity = Math.max(this.lastScrapeIntensity, clamp(vec3.len(this.velocity) / 25, 0.25, 1));
-      vec3.set(this.lastImpactPoint, x, this.position.y, z);
-      const speed = Math.hypot(this.velocity.x, this.velocity.z);
-      const aheadX = this.position.x + this.velocity.x * CLIP_AHEAD_S;
-      const aheadZ = this.position.z + this.velocity.z * CLIP_AHEAD_S;
-      this.velocity.x -= nx * vn * 1.18;
-      this.velocity.z -= nz * vn * 1.18;
       // Only a corner clips the edge where the road gets narrower and the lane goes on: led along the edge, as round a barrier's end.
-      const left = Math.hypot(this.velocity.x, this.velocity.z);
-      if (s >= 0 && left > speed * 0.2 && left < speed * CLIP_KEEPS && onSlab(colliders, aheadX, aheadZ, level)) {
-        const k = (speed * CLIP_KEEPS) / left;
-        this.velocity.x *= k;
-        this.velocity.z *= k;
-      }
+      const clips = s >= 0 && onSlab(colliders, this.position.x + this.velocity.x * CLIP_AHEAD_S, this.position.z + this.velocity.z * CLIP_AHEAD_S, level);
+      this.meetWorldWall(-nx, -nz, s < 0 ? 0 : along, x, z, dt, clips ? 0 : WALL_FRICTION);
     }
   }
 

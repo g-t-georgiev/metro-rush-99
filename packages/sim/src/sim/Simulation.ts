@@ -636,7 +636,7 @@ export class Simulation {
       this.replayCollisionCooldown = 0.16;
     }
     if (
-      ((v.lastWallMaterial === 'metal_guardrail' && v.lastScrapeIntensity > 0.12) || v.lastImpactDeltaV > 6.5) &&
+      ((v.lastWallMaterial !== null && v.lastScrapeIntensity > 0.12) || v.lastImpactDeltaV > 6.5) &&
       this.replaySparkCooldown <= 0
     ) {
       this.raceReplay.recordEvent(
