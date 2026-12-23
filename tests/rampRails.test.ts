@@ -105,6 +105,42 @@ for (const id of ['midtown', 'chicago']) {
 }
 
 describe('a crash barrier', () => {
+  test('that ends in the way leads a car round it on the side of its road', () => {
+    for (const [side, x] of [[1, 0], [1, -0.4], [-1, 0], [-1, 0.4]]) {
+      const v = kestrel();
+      v.reset(x, 0.62, 0, 0);
+      v.velocity.z = -22;
+      // A rail along the way the car goes, its end 6 m ahead; its road lies to `side`.
+      const rail = createRailCollider(side, 0, 0, 0, -16, 0.62, 1.6, 20);
+      const ground = createRampCollider(0, 0, 0, 80, 0, 80, 0);
+      let slowest = Infinity;
+      for (let i = 0; i < 60; i++) {
+        v.step({ throttle: 0.5, brake: 0, steer: 0, handbrake: false }, [ground, rail], [], 500, DT);
+        slowest = Math.min(slowest, Math.hypot(v.velocity.x, v.velocity.z));
+      }
+      expect(slowest).toBeGreaterThan(10);
+      expect(v.position.z).toBeLessThan(-14);
+      expect(v.position.x * side).toBeGreaterThan(0.5);
+    }
+  });
+
+  test('ending in the ramp near (-831, -675) in Chicago does not stop a car', () => {
+    const bake = bakeLevel(getLevel('chicago'), GAME_CONTENT);
+    const v = kestrel();
+    const car = new PlayerCar(v, createCitySim(bake));
+    // Coming down past the junction, slanting towards the edge.
+    v.reset(-810.5, 7.62, -672.3, Math.atan2(22, 3.0));
+    v.velocity.x = -21.8;
+    v.velocity.z = -3;
+    let slowest = Infinity;
+    for (let i = 0; i < 80; i++) {
+      car.step({ throttle: 0.8, brake: 0, steer: 0, handbrake: false }, DT);
+      if (v.position.x < -826) slowest = Math.min(slowest, Math.hypot(v.velocity.x, v.velocity.z));
+    }
+    expect(v.position.x).toBeLessThan(-834);
+    expect(slowest).toBeGreaterThan(5);
+  });
+
   const drive = (wall: ReturnType<typeof createRailCollider>) => {
     const v = kestrel();
     // Off the ground a little, as after a crest, level with the top of the rail.
@@ -116,7 +152,7 @@ describe('a crash barrier', () => {
 
   test('stops a car in a hop, where a kerb of the same height would lift it over', () => {
     expect(drive(createBoxCollider(0, 0, -5, 20, 1.6, 0.62))).toBeLessThan(-5);
-    expect(drive(createRailCollider(0, 0, -5, 20, 1.6, 0.62))).toBeGreaterThan(-5);
+    expect(drive(createRailCollider(0, 1, 0, 0, -5, 20, 1.6, 0.62))).toBeGreaterThan(-5);
   });
 
   test('goes round a dead end, leaving room to turn, but not where the road goes on out of town', () => {

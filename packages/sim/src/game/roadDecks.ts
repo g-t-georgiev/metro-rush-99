@@ -466,9 +466,9 @@ function clearStretches({ from, to }: Corner, inRoad: (x: number, z: number) => 
   return out;
 }
 
-/** A rail's collider: a box that a car can't climb. */
-export function createRailCollider(...box: Parameters<typeof createBoxCollider>): StaticCollider {
-  return { ...createBoxCollider(...box), barrier: true };
+/** A rail's collider: a box that a car can't climb. (inX, inZ) points from it to the road it guards. */
+export function createRailCollider(inX: number, inZ: number, ...box: Parameters<typeof createBoxCollider>): StaticCollider {
+  return { ...createBoxCollider(...box), barrier: { x: inX, z: inZ } };
 }
 
 /** `openEnds` are raised dead ends whose road goes on (out of town), so they get no rail across. */
@@ -533,6 +533,8 @@ export function bakeRoadDecks(nodes: readonly CityRoadNode[], edges: readonly Ci
       if (span.left) {
         colliders.push(
           createRailCollider(
+            rx,
+            rz,
             mx - rx * lateralColOff,
             railBase,
             mz - rz * lateralColOff,
@@ -546,6 +548,8 @@ export function bakeRoadDecks(nodes: readonly CityRoadNode[], edges: readonly Ci
       if (span.right) {
         colliders.push(
           createRailCollider(
+            -rx,
+            -rz,
             mx + rx * lateralColOff,
             railBase,
             mz + rz * lateralColOff,
@@ -620,7 +624,7 @@ export function bakeRoadDecks(nodes: readonly CityRoadNode[], edges: readonly Ci
         };
         const outShift = (RAIL_COL_W - RAIL_VIS_W) * 0.5;
         padRails.push(padRail);
-        colliders.push(createRailCollider(cx + outX * outShift, padRail.y, cz + outZ * outShift, padRail.width, padRail.colHeight, padRail.colDepth, padRail.yaw));
+        colliders.push(createRailCollider(-outX, -outZ, cx + outX * outShift, padRail.y, cz + outZ * outShift, padRail.width, padRail.colHeight, padRail.colDepth, padRail.yaw));
       }
     }
   }
