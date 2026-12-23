@@ -212,26 +212,36 @@ export function buildClipmapGroundMeshes(
   };
 }
 
+/** How far the ground and the roads out of town reach past the map edge (into the fog). */
+export const OUTSKIRTS_M = 280;
+/** From the ground past the map walls (where the roads that leave the map end) to the skyline. */
+const SKYLINE_GAP_M = 120;
+/** How deep a piece of the skyline is; less than twice the gap, so it never reaches that ground. */
+const SKYLINE_DEPTH_M = 65;
+
 /**
- * Generates an encircling distant Horizon Skyline & Ridge Vista mesh beyond
- * city boundaries so long straightaways look out onto realistic distant horizons
- * without loading full-detail props miles away.
+ * The distant skyline beyond the map walls, so long straights look out onto a
+ * horizon without loading props miles away. The map is a square, so this is
+ * one too: a ring would cut across its corners.
  */
 export function buildHorizonSkylineMesh(halfExtent: number, outskirtsM: number, segments = 48): MeshData {
   const b = createBuilder();
-  const baseRadius = halfExtent + outskirtsM + 120;
-  const depth = 65;
+  const reach = halfExtent + outskirtsM + SKYLINE_GAP_M;
+  const depth = SKYLINE_DEPTH_M;
+  const perSide = Math.ceil(segments / 4);
 
-  for (let i = 0; i < segments; i++) {
-    const a = (i / segments) * Math.PI * 2;
-    const nx = Math.cos(a);
-    const nz = Math.sin(a);
-    const rx = baseRadius * nx;
-    const rz = baseRadius * nz;
+  for (let i = 0; i < perSide * 4; i++) {
+    const side = Math.floor(i / perSide);
+    // Outwards: east, south, west, north; the pieces of a side run across that.
+    const nx = [1, 0, -1, 0][side];
+    const nz = [0, 1, 0, -1][side];
+    const along = (((i % perSide) + 0.5) / perSide) * 2 * reach - reach;
+    const rx = reach * nx - along * nz;
+    const rz = reach * nz + along * nx;
     // Deterministic layered ridge + distant skyscraper cluster silhouette
     const hHash = Math.abs(Math.sin(i * 12.9898 + 0.5) * 43758.5453) % 1;
     const clusterPeak = i % 6 === 0 || i % 7 === 0 ? 55 + hHash * 72 : 16 + hHash * 32;
-    const width = ((Math.PI * 2 * baseRadius) / segments) * 1.12;
+    const width = ((2 * reach) / perSide) * 1.12;
     const yaw = Math.atan2(-nx, -nz);
     const cy = Math.cos(yaw);
     const sy = Math.sin(yaw);
