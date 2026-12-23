@@ -8,11 +8,11 @@ import {
   RunVerdictDTO,
 } from '@metro/shared';
 import type { StorageController } from '@metro/storage';
-import { bakeLevel } from '@metro/sim/game/cityBake';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { timeTrialTrack } from '@metro/sim/game/content/levels';
 import { missionsFromLevel } from '@metro/sim/game/missions';
 import { replayRun, ReplayLevel } from '@metro/sim/sim/ghostReplay';
+import { bakedLevel } from '../content/bakedLevels';
 import { rateLimitWrites } from '../StorageRoutes';
 
 export type ReplayLevelLookup = (levelId: string) => ReplayLevel | null;
@@ -23,7 +23,7 @@ const levelCache = new Map<string, ReplayLevel | null>();
 export const contentReplayLevel: ReplayLevelLookup = (levelId) => {
   if (levelCache.has(levelId)) return levelCache.get(levelId)!;
   const level = GAME_CONTENT.get(ContentFormat.Level, levelId);
-  const out = level ? { bake: bakeLevel(level, GAME_CONTENT), missions: missionsFromLevel(level), track: timeTrialTrack(level) } : null;
+  const out = level ? { bake: bakedLevel(level), missions: missionsFromLevel(level), track: timeTrialTrack(level) } : null;
   levelCache.set(levelId, out);
   return out;
 };

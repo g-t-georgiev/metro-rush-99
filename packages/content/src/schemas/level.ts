@@ -113,6 +113,14 @@ const MarkerPlacement = z.strictObject({
   at: Vec3,
   yawRad: Finite.default(0),
   radius: Positive.optional().describe('trigger radius in metres, for checkpoints'),
+  /** Checkpoints: how the race gate here works, where the road does not already say it right. */
+  gate: z
+    .strictObject({
+      yawRad: Finite.optional().describe('the way through; from the road when left out'),
+      widthM: Positive.optional().describe("full width across; the road's when left out"),
+      anyWay: z.boolean().optional().describe('counts whichever way it is passed; only circuits mind when left out'),
+    })
+    .optional(),
   label: z.string().max(60).optional(),
 });
 

@@ -44,7 +44,9 @@ import {
   corridorFractionToOffset,
   projectOntoRibbon,
   sampleCorridorPoint,
+  buildTrackRibbon,
   solveMissionRibbon,
+  TrackRibbonOptions,
   solveSpeedProfileInto,
   TrackRibbon,
   TrackSpeedProfile,
@@ -112,6 +114,7 @@ import {
 } from './components';
 import { AgentImpactEvent, HonkEvent } from './events';
 import { EdgeExit, reentryExit } from '../game/edgeExits';
+import { advanceGates, courseDistance, RaceCourse } from '../game/raceGates';
 import { isPatrolNode, isTrafficNode, patrolWays, trafficWays } from '../game/oneWay';
 import { CityResource, MissionResource } from './resources';
 
@@ -1863,6 +1866,29 @@ function surfaceFrictionFromCity(city: CitySim, x: number, z: number): number {
   return 1.0;
 }
 
+/** Rivals aim a little wide of a gate's middle; and further than this in a step is a reset, not driving. */
+const RIVAL_GATES = { slackM: 3.5, anyWay: true };
+const RIVAL_JUMP_M = 6;
+
+/** The line's sample nearest each gate, looking on from the gate before, as the line may come by a place twice. */
+function samplesAtGates(ribbon: TrackRibbon, course: RaceCourse): number[] {
+  const { samples } = ribbon;
+  let from = 0;
+  return course.gates.map((g) => {
+    let best = -1;
+    let bestDist = Infinity;
+    for (let i = from; i < samples.length; i++) {
+      const d = Math.hypot(samples[i].cx - g.x, samples[i].cz - g.z);
+      if (d < bestDist && d < g.radius + g.reachM + 10) {
+        best = i;
+        bestDist = d;
+      } else if (best >= 0 && d > bestDist + 20) break;
+    }
+    if (best >= 0) from = best;
+    return from;
+  });
+}
+
 export class RivalRaceSystem extends System {
   public readonly name = 'RivalRaceSystem';
   public difficulty: DifficultyTier = 'amateur';
@@ -1873,14 +1899,15 @@ export class RivalRaceSystem extends System {
   private ribbonMissionId = '';
   private ribbonCircuitActive = false;
   private cachedRibbon: TrackRibbon | null = null;
-  private playerRibbonHint = -1;
+  /** On an open race, the line's sample at each gate; empty on a circuit. */
+  private gateSamples: number[] = [];
 
   private readonly losScratch: StaticCollider[] = [];
   private readonly raceObstacles: DynamicObstacle[] = [];
   private readonly raceObstaclePool: DynamicObstacle[] = [];
   private readonly speedProfiles = new Map<number, TrackSpeedProfile>();
 
-  private getOrBuildRibbon(city: CitySim, mission: ReturnType<MissionResource['manager']['getCurrentMission']>): TrackRibbon | null {
+  private getOrBuildRibbon(city: CitySim, mission: ReturnType<MissionResource['manager']['getCurrentMission']>, course: RaceCourse): TrackRibbon | null {
     const circuitActive = Boolean(city.circuitActive);
     if (
       this.cachedRibbon &&
@@ -1893,18 +1920,23 @@ export class RivalRaceSystem extends System {
     this.ribbonCity = city;
     this.ribbonMissionId = mission.id;
     this.ribbonCircuitActive = circuitActive;
-    this.playerRibbonHint = -1;
     if (!city.roadGraph || city.roadGraph.nodes.length === 0 || mission.checkpoints.length === 0) {
       this.cachedRibbon = null;
       return null;
     }
-    this.cachedRibbon = solveMissionRibbon(city.roadGraph, mission.spawn, mission.checkpoints, {
-      closed: mission.kind === 'circuit',
+    const closed = mission.kind === 'circuit';
+    const options: TrackRibbonOptions = {
+      closed,
       roadGraph: city.roadGraph,
       spatialGrid: city.spatialGrid,
       stepM: 10,
       getSurfaceGrip: (x, z) => surfaceFrictionFromCity(city, x, z),
-    });
+    };
+    // An open race's line starts at the grid, like the course: one that began at the first junction could be too far off to follow.
+    this.cachedRibbon = closed
+      ? solveMissionRibbon(city.roadGraph, mission.spawn, mission.checkpoints, options)
+      : buildTrackRibbon(course.legs.flatMap((leg, i) => (i === 0 ? leg.points : leg.points.slice(1))), options);
+    this.gateSamples = closed ? [] : samplesAtGates(this.cachedRibbon, course);
     return this.cachedRibbon;
   }
 
@@ -2001,22 +2033,12 @@ export class RivalRaceSystem extends System {
       return;
     }
 
-    const totalCps = mission.checkpoints.length;
-    const totalLaps = mission.laps ?? 1;
+    const { course } = manager;
     const hud = manager.getHudState(player.position, { x: 0, y: 0, z: -1 });
-    const playerProg = manager.getPlayerRaceProgress();
-    const playerScore = playerProg * 10000 - (hud.targetPosition ? hud.distanceMeters : 0);
+    const playerDist = manager.playerCourseDistance(player.position.x, player.position.z);
 
-    const ribbon = city ? this.getOrBuildRibbon(city, mission) : null;
+    const ribbon = city ? this.getOrBuildRibbon(city, mission, course) : null;
     const useRibbon = Boolean(ribbon && ribbon.samples.length >= 4 && ribbon.totalLengthM > 15);
-    let playerTotalDist = 0;
-    if (useRibbon && ribbon) {
-      const pProj = projectOntoRibbon(ribbon, player.position.x, player.position.z, this.playerRibbonHint);
-      this.playerRibbonHint = pProj.sampleIndex;
-      const playerLapsDone = Math.floor(playerProg / Math.max(1, totalCps));
-      const pEffS = playerProg === 0 && pProj.s > ribbon.totalLengthM * 0.85 ? pProj.s - ribbon.totalLengthM : pProj.s;
-      playerTotalDist = playerLapsDone * ribbon.totalLengthM + pEffS;
-    }
 
     if (useRibbon) {
       this.collectDynamicObstacles(world, player);
@@ -2045,21 +2067,12 @@ export class RivalRaceSystem extends System {
       steer.stop();
 
       if (!r.finished && hud.status === 'active') {
-        const cp = mission.checkpoints[r.checkpointIndex];
-        if (cp) {
-          const dist = Math.hypot(cp.x - body.position.x, cp.z - body.position.z);
-          if (dist <= cp.radius + 3.5) {
-            r.checkpointIndex++;
-            if (r.checkpointIndex >= totalCps) {
-              if (r.lap < totalLaps) {
-                r.lap++;
-                r.checkpointIndex = 0;
-              } else {
-                r.finished = true;
-              }
-            }
-          }
-
+        const at = { x: body.position.x, z: body.position.z };
+        const from = r.lastAt && Math.hypot(at.x - r.lastAt.x, at.z - r.lastAt.z) < RIVAL_JUMP_M ? r.lastAt : at;
+        r.lastAt = at;
+        // Pushed past a gate they turn back for it, so rivals may take one from either side.
+        advanceGates(course, r, from.x, from.z, at.x, at.z, hud.elapsedSec, hud.elapsedSec + dt, RIVAL_GATES);
+        if (!r.finished) {
           const target = mission.checkpoints[r.checkpointIndex];
           if (target) {
             const speedNow = Math.hypot(body.velocity.x, body.velocity.z);
@@ -2070,15 +2083,13 @@ export class RivalRaceSystem extends System {
 
             if (city && useRibbon && ribbon) {
               const proj = projectOntoRibbon(ribbon, body.position.x, body.position.z, r.ribbonSampleHint);
+              // Where the road turns back at a gate, the way in is as near as the way out: a passed gate settles which.
+              const passedAt = r.checkpointIndex > 0 ? (this.gateSamples[r.checkpointIndex - 1] ?? 0) : 0;
+              if (proj.sampleIndex < passedAt) proj.sampleIndex = passedAt;
               r.ribbonSampleHint = proj.sampleIndex;
 
               if (proj.distSq <= 75 * 75) {
-                const rEffS =
-                  r.checkpointIndex === 0 && r.lap === 1 && proj.s > ribbon.totalLengthM * 0.85
-                    ? proj.s - ribbon.totalLengthM
-                    : proj.s;
-                const rivalTotalDist = (r.lap - 1) * ribbon.totalLengthM + rEffS;
-                const gapMeters = playerTotalDist - rivalTotalDist;
+                const gapMeters = playerDist - courseDistance(course, r, body.position.x, body.position.z);
                 const visible = this.isVisibleToPlayer(
                   city,
                   player.position.x,
@@ -2189,15 +2200,7 @@ export class RivalRaceSystem extends System {
         }
       }
 
-      const nextCp = mission.checkpoints[r.checkpointIndex];
-      const distToNext = nextCp ? Math.hypot(nextCp.x - body.position.x, nextCp.z - body.position.z) : 0;
-      const rivalScore = r.finished
-        ? (totalLaps * totalCps + 1) * 10000
-        : ((r.lap - 1) * totalCps + r.checkpointIndex) * 10000 - distToNext;
-
-      if (rivalScore > playerScore) {
-        aheadCount++;
-      }
+      if (r.finished || courseDistance(course, r, body.position.x, body.position.z) > playerDist) aheadCount++;
     }
 
     manager.setRaceStandings(1 + aheadCount, 1 + racing);

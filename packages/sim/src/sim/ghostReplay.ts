@@ -81,7 +81,7 @@ export function replayRun(rec: RunRecordingDTO, level: ReplayLevel): ReplayResul
   vehicle.weatherGripMultiplier = cfg.grip;
   vehicle.difficultyDamageScale = cfg.damageScale;
   const car = new PlayerCar(vehicle, city);
-  const missions = new MissionManager(level.missions);
+  const missions = new MissionManager(level.missions, level.bake.roadGraph);
   missions.difficulty = rec.difficulty;
   missions.startMissionById(mission.id, 0);
   car.teleport(mission.spawn);

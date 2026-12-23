@@ -32,6 +32,7 @@ import { bakeLevel } from '../game/cityBake';
 import { CitySim, createCitySim } from '../game/citySim';
 import { resolvePopulation, ResolvedPopulation } from '../game/content/population';
 import { DEFAULT_ESCAPE_COPS, DifficultyTier, MissionDefinition, MissionManager, missionsFromLevel } from '../game/missions';
+import { resetGateProgress } from '../game/raceGates';
 import { nearestRoadNode } from '../game/roadRoute';
 import { AgentDresser, EntityFactory } from '../game/prefabs';
 import type { BubbleTimeOfDay, VelocityCameraFrustum } from '../game/trafficBubble';
@@ -163,7 +164,7 @@ export class Simulation {
     const { level, catalog } = options;
     this.levelId = level.id;
     this.city = createCitySim(bakeLevel(level, catalog));
-    this.missions = new MissionManager(missionsFromLevel(level));
+    this.missions = new MissionManager(missionsFromLevel(level), this.city.roadGraph);
     const first = this.missions.getCurrentMission();
     this.city.setCircuitMode(first.kind === 'circuit');
 
@@ -950,9 +951,7 @@ export class Simulation {
       const r = this.ecs.requireComponent(rivals[i], RivalBrainComponent);
       if (!r.racesIn(m.carClass)) continue;
       const body = this.ecs.requireComponent(rivals[i], KinematicBodyComponent).body;
-      r.checkpointIndex = 0;
-      r.lap = 1;
-      r.finished = false;
+      resetGateProgress(r);
       r.laneSlotFraction = packLanes[slot % packLanes.length];
       r.clearRoute();
       body.stunTimer = 0;

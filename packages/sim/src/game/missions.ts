@@ -1,6 +1,8 @@
 import type { CarClass, DifficultyTier, Level, LevelEntity, MissionKind } from '@metro/content';
 import { Vec3 } from '../engine/math';
+import type { CityRoadGraph } from './cityBake';
 import { DEFAULT_LEVEL } from './content/levels';
+import { advanceGates, courseDistance, forgetApproach, GateProgress, GateRules, gatesPassed, newGateProgress, RaceCourse, raceCourse, resetGateProgress, watchWrongWay } from './raceGates';
 
 export type { DifficultyTier, MissionKind };
 
@@ -9,6 +11,8 @@ export interface MissionCheckpoint {
   z: number;
   radius: number;
   label: string;
+  /** The level's own rules for its race gate. */
+  gate?: GateRules;
 }
 
 export interface MissionDefinition {
@@ -93,6 +97,16 @@ export interface MissionObjectiveHud {
   danger: boolean;
 }
 
+/** The time at the gate just passed, against the best run so far. */
+export interface GateSplitHud {
+  /** Gates passed so far, over all laps. */
+  gate: number;
+  label: string;
+  timeSec: number;
+  /** Seconds ahead of (negative) or behind the best run at this gate; null without one. */
+  deltaSec: number | null;
+}
+
 export interface MissionHudState {
   missionId: string;
   title: string;
@@ -116,6 +130,10 @@ export interface MissionHudState {
   smashProgress: number;
   /** The new mission kinds' progress (cargo, heat, score, distance); null for the others. */
   objective: MissionObjectiveHud | null;
+  /** Driving a circuit backwards. */
+  wrongWay: boolean;
+  /** Shown for a few seconds after a gate. */
+  split: GateSplitHud | null;
 }
 
 /** Plain-data copy of a MissionManager's progress (used to survive a world rebuild). */
@@ -137,6 +155,8 @@ export interface MissionProgressSnapshot {
   bustSec?: number;
   tailFarSec?: number;
   tailCloseSec?: number;
+  /** When each gate was passed; left out of the rewind buffer, whose manager still has them. */
+  splits?: number[];
 }
 
 /** The mission clock starts the first step the player drives: on the throttle, or already rolling. */
@@ -199,7 +219,13 @@ export function missionsFromLevel(level: Level): MissionDefinition[] {
       spawn: { x: start.at[0], y: start.at[1] + SPAWN_HEIGHT_M, z: start.at[2], yawRad: start.yawRad },
       checkpoints: m.checkpoints.map((id) => {
         const cp = marker(m.id, id);
-        return { x: cp.at[0], z: cp.at[2], radius: cp.radius ?? DEFAULT_CHECKPOINT_RADIUS_M, label: cp.label ?? id };
+        return {
+          x: cp.at[0],
+          z: cp.at[2],
+          radius: cp.radius ?? DEFAULT_CHECKPOINT_RADIUS_M,
+          label: cp.label ?? id,
+          ...(cp.gate ? { gate: cp.gate } : {}),
+        };
       }),
     };
   });
@@ -208,10 +234,22 @@ export function missionsFromLevel(level: Level): MissionDefinition[] {
 /** Missions of the level the game loads (`content/levels/<id>/level.json`). */
 export const CITY_MISSIONS: readonly MissionDefinition[] = missionsFromLevel(DEFAULT_LEVEL);
 
+/** Raced to the last gate; the rest have their own ends, or none. */
+const isGateRace = (kind: MissionKind): boolean => kind === 'blitz' || kind === 'checkpoint' || kind === 'circuit';
+
 const NO_WORLD: MissionWorldState = emptyWorldState();
 
+/** The player moving further than this in a step was put there (a reset, a rewind), not driving. */
+const JUMP_M = 6;
+/** A gate's split stays on the HUD this long. */
+const SPLIT_SHOWN_SEC = 4;
+
 export class MissionManager {
-  constructor(private readonly missions: readonly MissionDefinition[] = CITY_MISSIONS) {
+  /** `graph` is the level's roads, which give each gate its direction and width. */
+  constructor(
+    private readonly missions: readonly MissionDefinition[] = CITY_MISSIONS,
+    private readonly graph: CityRoadGraph | null = null,
+  ) {
     if (missions.length === 0) throw new Error('MissionManager needs at least one mission');
   }
 
@@ -223,8 +261,16 @@ export class MissionManager {
    */
   private status: 'idle' | 'active' | 'completed' | 'failed' = 'idle';
   private failReason: MissionFailReason | null = null;
-  private checkpointIndex = 0;
-  private currentLap = 1;
+  private readonly progress: GateProgress = newGateProgress();
+  /** Where the player was last step; null before the first and after a restore. */
+  private last: { x: number; z: number } | null = null;
+  /** Mission time at each gate passed, over all laps. */
+  private splits: number[] = [];
+  /** This session's fastest finished run of each mission, by its gates. */
+  private readonly bestRuns = new Map<string, { timeSec: number; splits: readonly number[] }>();
+  /** A new best, kept back until the next start so the finish still compares with the old one. */
+  private finishedRun: { id: string; timeSec: number; splits: readonly number[] } | null = null;
+  private reference: readonly number[] | null = null;
   private elapsedSec = 0;
   private baselineSmashed = 0;
   private lastSmashCount = 0;
@@ -256,6 +302,28 @@ export class MissionManager {
     return this.elapsedSec;
   }
 
+  /** The current mission's gates and the road between them. */
+  public get course(): RaceCourse {
+    const mission = this.getCurrentMission();
+    if (this.courseOf !== mission) {
+      this.courseOf = mission;
+      this.currentCourse = raceCourse(mission, this.graph);
+    }
+    return this.currentCourse!;
+  }
+  private courseOf: MissionDefinition | null = null;
+  private currentCourse: RaceCourse | null = null;
+
+  /** Gate times to compare with instead of this session's best run (a time trial's ghost); null for that best. */
+  public setReferenceSplits(splits: readonly number[] | null): void {
+    this.reference = splits;
+  }
+
+  /** Metres of the course the player has done, for the standings. */
+  public playerCourseDistance(x: number, z: number): number {
+    return courseDistance(this.course, this.progress, x, z);
+  }
+
   /** Every mission of the level, in its order. */
   public list(): readonly MissionDefinition[] {
     return this.missions;
@@ -285,8 +353,11 @@ export class MissionManager {
 
   public restartCurrentMission(currentPropsSmashed: number): MissionDefinition {
     const mission = this.getCurrentMission();
-    this.checkpointIndex = 0;
-    this.currentLap = 1;
+    resetGateProgress(this.progress);
+    if (this.finishedRun) this.bestRuns.set(this.finishedRun.id, this.finishedRun);
+    this.finishedRun = null;
+    this.last = null;
+    this.splits = [];
     this.elapsedSec = 0;
     this.baselineSmashed = currentPropsSmashed;
     this.lastSmashCount = currentPropsSmashed;
@@ -319,6 +390,7 @@ export class MissionManager {
       difficulty: this.difficulty,
     } as MissionProgressSnapshot;
     this.snapshotInto(out);
+    out.splits = [...this.splits];
     return out;
   }
 
@@ -326,8 +398,8 @@ export class MissionManager {
     out.missionId = this.getCurrentMission().id;
     out.status = this.status;
     out.failReason = this.failReason;
-    out.checkpointIndex = this.checkpointIndex;
-    out.currentLap = this.currentLap;
+    out.checkpointIndex = this.progress.checkpointIndex;
+    out.currentLap = this.progress.lap;
     out.elapsedSec = this.elapsedSec;
     out.baselineSmashed = this.baselineSmashed;
     out.lastSmashCount = this.lastSmashCount;
@@ -349,8 +421,14 @@ export class MissionManager {
     this.status = s.status;
     this.failReason = s.failReason ?? (s.status === 'failed' ? 'time' : null);
     // A level reloaded from the editor may have fewer checkpoints than when the snapshot was taken.
-    this.checkpointIndex = Math.min(s.checkpointIndex, this.missions[idx].checkpoints.length);
-    this.currentLap = s.currentLap;
+    const p = this.progress;
+    p.checkpointIndex = Math.min(s.checkpointIndex, this.missions[idx].checkpoints.length);
+    p.lap = s.currentLap;
+    p.finished = s.status === 'completed';
+    forgetApproach(p);
+    this.last = null;
+    // A rewind goes back over gates already timed: the later ones are to be passed again.
+    this.splits = (s.splits ?? this.splits).slice(0, gatesPassed(this.course, p));
     this.elapsedSec = s.elapsedSec;
     this.baselineSmashed = s.baselineSmashed;
     this.lastSmashCount = s.lastSmashCount;
@@ -377,9 +455,7 @@ export class MissionManager {
   }
 
   public getPlayerRaceProgress(): number {
-    const mission = this.getCurrentMission();
-    const totalPerLap = Math.max(1, mission.checkpoints.length);
-    return (this.currentLap - 1) * totalPerLap + this.checkpointIndex;
+    return gatesPassed(this.course, this.progress);
   }
 
   public step(
@@ -408,10 +484,28 @@ export class MissionManager {
       return;
     }
 
+    const from = this.elapsedSec;
     this.elapsedSec += dt;
 
     const effectiveLimit = this.getDifficultyTimeLimit(mission);
-    if (effectiveLimit > 0 && this.elapsedSec >= effectiveLimit) {
+    const late = effectiveLimit > 0 && this.elapsedSec >= effectiveLimit;
+    if (this.throughGates(mission)) {
+      if (mission.kind === 'delivery') {
+        this.cargo = Math.max(0, this.cargo - world.damageTaken * (mission.fragility ?? DEFAULT_FRAGILITY));
+        if (this.cargo <= 0) {
+          this.fail('cargo');
+          return;
+        }
+      }
+      this.passGates(playerPos, from);
+      // Over the line in the same step the clock ran out in: what counts is which came first.
+      if (this.progress.finished && !(late && this.progress.lastGateTime >= effectiveLimit)) {
+        this.elapsedSec = this.progress.lastGateTime;
+        this.finishRun(mission, currentPropsSmashed);
+        return;
+      }
+    }
+    if (late) {
       this.fail('time');
       return;
     }
@@ -439,7 +533,7 @@ export class MissionManager {
       const tail = mission.tail;
       if (!t || !tail) return;
       this.tailPos = { x: t.x, z: t.z };
-      this.checkpointIndex = Math.min(t.stopIndex, mission.checkpoints.length);
+      this.progress.checkpointIndex = Math.min(t.stopIndex, mission.checkpoints.length);
       const dist = Math.hypot(playerPos.x - t.x, playerPos.z - t.z);
       this.tailFarSec = dist > tail.maxDistanceM ? this.tailFarSec + dt : Math.max(0, this.tailFarSec - dt * 2);
       this.tailCloseSec = dist < tail.minDistanceM ? this.tailCloseSec + dt : Math.max(0, this.tailCloseSec - dt);
@@ -447,14 +541,6 @@ export class MissionManager {
       else if (this.tailCloseSec >= TAIL_SPOTTED_SEC) this.fail('spotted');
       else if (t.arrived && dist <= tail.maxDistanceM) this.complete(mission, currentPropsSmashed);
       return;
-    }
-
-    if (mission.kind === 'delivery') {
-      this.cargo = Math.max(0, this.cargo - world.damageTaken * (mission.fragility ?? DEFAULT_FRAGILITY));
-      if (this.cargo <= 0) {
-        this.fail('cargo');
-        return;
-      }
     }
 
     if (mission.kind === 'rampage') {
@@ -465,33 +551,36 @@ export class MissionManager {
       }
       return;
     }
-
-    const cp = mission.checkpoints[this.checkpointIndex];
-    if (cp) {
-      const dist = Math.hypot(playerPos.x - cp.x, playerPos.z - cp.z);
-      if (dist <= cp.radius) {
-        this.checkpointIndex++;
-        this.onCheckpointCleared?.();
-
-        if (this.checkpointIndex >= mission.checkpoints.length) {
-          const totalLaps = mission.laps ?? 1;
-          if (this.currentLap < totalLaps) {
-            this.currentLap++;
-            this.checkpointIndex = 0;
-          } else {
-            this.status = 'completed';
-            const wonRace = !mission.hasRivals || this.racePosition === 1;
-            this.onMissionCompleted?.(
-              mission,
-              this.elapsedSec,
-              currentPropsSmashed - this.baselineSmashed,
-              wonRace,
-            );
-          }
-        }
-      }
-    }
     void playerForward;
+  }
+
+  /** The kinds driven gate to gate. */
+  private throughGates(mission: MissionDefinition): boolean {
+    return mission.checkpoints.length > 0 && (mission.kind === 'delivery' || isGateRace(mission.kind));
+  }
+
+  /** The player's drive over this step, from `from` on the clock, through whatever gates it met. */
+  private passGates(pos: Readonly<Vec3>, from: number): void {
+    const jumped = !this.last || Math.hypot(pos.x - this.last.x, pos.z - this.last.z) > JUMP_M;
+    const a = jumped ? pos : this.last!;
+    if (jumped) forgetApproach(this.progress);
+    const passed = advanceGates(this.course, this.progress, a.x, a.z, pos.x, pos.z, from, this.elapsedSec, {
+      onPass: (_gate, _lap, time) => this.splits.push(time),
+    });
+    watchWrongWay(this.course, this.progress, a.x, a.z, pos.x, pos.z);
+    this.last = { x: pos.x, z: pos.z };
+    for (let i = 0; i < passed; i++) this.onCheckpointCleared?.();
+  }
+
+  /** The last gate is passed: won, unless rivals got there first. */
+  private finishRun(mission: MissionDefinition, currentPropsSmashed: number): void {
+    this.status = 'completed';
+    const best = this.bestRuns.get(mission.id);
+    if (this.splits.length === mission.checkpoints.length * this.course.laps && (!best || this.elapsedSec < best.timeSec)) {
+      this.finishedRun = { id: mission.id, timeSec: this.elapsedSec, splits: [...this.splits] };
+    }
+    const wonRace = !mission.hasRivals || this.racePosition === 1;
+    this.onMissionCompleted?.(mission, this.elapsedSec, currentPropsSmashed - this.baselineSmashed, wonRace);
   }
 
   private complete(mission: MissionDefinition, currentPropsSmashed: number): void {
@@ -508,7 +597,7 @@ export class MissionManager {
     const mission = this.getCurrentMission();
     // Escape and stunt have no place to drive to; a tail follows the car, not its stops.
     const noTarget = mission.kind === 'escape' || mission.kind === 'stunt';
-    const stop = noTarget ? null : (mission.checkpoints[this.checkpointIndex] ?? null);
+    const stop = noTarget ? null : (mission.checkpoints[this.progress.checkpointIndex] ?? null);
     const cp =
       mission.kind === 'tail' && this.tailPos && stop
         ? { ...this.tailPos, radius: 6, label: `Tail them to ${stop.label}` }
@@ -536,9 +625,9 @@ export class MissionManager {
       kind: mission.kind,
       status: this.status,
       failReason: this.failReason,
-      checkpointIndex: this.checkpointIndex,
+      checkpointIndex: this.progress.checkpointIndex,
       totalCheckpoints: mission.checkpoints.length,
-      lap: this.currentLap,
+      lap: this.progress.lap,
       totalLaps: mission.laps ?? 1,
       racePosition: this.racePosition,
       totalRacers: this.totalRacers,
@@ -552,7 +641,18 @@ export class MissionManager {
       smashGoal: mission.targetSmashCount ?? 0,
       smashProgress: Math.max(0, this.lastSmashCount - this.baselineSmashed),
       objective: this.objective(mission, distanceMeters),
+      wrongWay: this.status === 'active' && this.progress.wrongWay,
+      split: this.split(mission),
     };
+  }
+
+  /** The last gate's time, while it is news. */
+  private split(mission: MissionDefinition): GateSplitHud | null {
+    const gate = this.splits.length;
+    if (gate === 0 || (this.status === 'active' && this.elapsedSec - this.splits[gate - 1] > SPLIT_SHOWN_SEC)) return null;
+    const timeSec = this.splits[gate - 1];
+    const best = (this.reference ?? this.bestRuns.get(mission.id)?.splits)?.[gate - 1];
+    return { gate, label: mission.checkpoints[(gate - 1) % mission.checkpoints.length].label, timeSec, deltaSec: best === undefined ? null : timeSec - best };
   }
 
   /** The progress line of the kinds that have one. */
