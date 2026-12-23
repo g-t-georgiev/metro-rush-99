@@ -10,6 +10,8 @@ import { clientUrl, parseDevMpArgs } from '../scripts/mp/args';
 import { steerTowards } from '../scripts/mp/autopilot';
 import { HeadlessBot } from '../scripts/mp/headlessBot';
 import { parseHexColor, readNetSessionParams } from '../src/network/sessionParams';
+import type { StaticBoxCollider } from '@metro/sim/engine/physics';
+import { BoxGrid } from '@metro/sim/game/boxGrid';
 
 /** A fake clock and timer queue for the conditioner. */
 function fakeTimers() {
@@ -169,14 +171,14 @@ describe('headless bot', () => {
       const bot = new HeadlessBot({ url: 'ws://unused', roomId: 'r', name: 'Bot', color: [1, 0, 0], levelId: 'midtown', seed });
       // Its own AI traffic is invisible to everyone else, so it must not shove the bot about.
       expect(bot.sim.agentCollisions).toBe(false);
-      const boxes = bot.sim.city.staticColliders.filter((c) => c.kind === 'box' && c.max.y > 1.5);
+      const boxes = new BoxGrid(bot.sim.city.staticColliders.filter((c): c is StaticBoxCollider => c.kind === 'box' && c.max.y > 1.5));
       const v = bot.sim.vehicle;
       let last = { x: v.position.x, z: v.position.z };
       for (let i = 0; i < 60 * 120; i++) {
         bot.drive(1 / 60);
         if (Math.hypot(v.position.x - last.x, v.position.z - last.z) > 3) pops++;
         last = { x: v.position.x, z: v.position.z };
-        if (boxes.some((c) => c.kind === 'box' && insideBox(c, v.position.x, v.position.y, v.position.z))) inside++;
+        if (boxes.near(v.position.x, v.position.z).some((c) => insideBox(c, v.position.x, v.position.y, v.position.z))) inside++;
       }
     }
     // Six minutes of driving between them; the old autopilot reset about once every 20 seconds.

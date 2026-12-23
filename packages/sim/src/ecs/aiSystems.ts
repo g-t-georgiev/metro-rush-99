@@ -20,6 +20,7 @@ import {
   RoadblockSite,
   roadblockSlots,
 } from '../game/policeTactics';
+import { NearbyIndex } from '../game/nearbyIndex';
 import {
   buildSidewalkNetwork,
   computePedestrianAvoidance,
@@ -2486,6 +2487,8 @@ export class PedestrianAISystem extends System {
   /** Pooled: a step reuses these objects, so it allocates nothing once warm. */
   private readonly hazards: Array<{ x: number; z: number; vx: number; vz: number; y: number; turnRate: number; halfWidth: number; halfLength: number }> = [];
   private hazardCount = 0;
+  /** The same, by place: a walker looks only at the vehicles near them. */
+  private readonly hazardsNear = new NearbyIndex<(typeof this.hazards)[number]>();
   private readonly nearbyColliders: StaticCollider[] = [];
   private readonly checkColliders: StaticCollider[] = [];
   private readonly walls: StaticCollider[] = [];
@@ -2519,6 +2522,7 @@ export class PedestrianAISystem extends System {
     h.turnRate = turnRate;
     h.halfWidth = halfWidth;
     h.halfLength = halfLength;
+    this.hazardsNear.add(x, z, h);
     this.hazardCount++;
   }
 
@@ -2543,7 +2547,7 @@ export class PedestrianAISystem extends System {
     this.tick++;
 
     // Gather every moving vehicle (including elevation Y so overpass traffic never scares street walkers).
-    const hazards = this.hazards;
+    this.hazardsNear.clear();
     this.hazardCount = 0;
     this.addHazard(player.position.x, player.position.z, player.velocity.x, player.velocity.z, player.position.y, player.angularVelocity.y, player.config.halfWidth, player.config.halfLength);
     const agents = world.query(KinematicBodyComponent, ActiveComponent);
@@ -2599,11 +2603,14 @@ export class PedestrianAISystem extends System {
         }
       }
 
+      // Every reaction to a vehicle below is within `NearbyIndex.REACH_M`.
+      const hazards = this.hazardsNear.near(ped.position.x, ped.position.z);
+
       // Tier 2: vehicle bearing down on them -> sideways leap out of its path.
       // Tier 1: vehicle approaching nearby or horn honked -> startled hop & look.
       if (ped.diveTimer <= 0) {
         let hopped = false;
-        for (let h = 0; h < this.hazardCount; h++) {
+        for (let h = 0; h < hazards.length; h++) {
           const hz = hazards[h];
           const dx = ped.position.x - hz.x;
           const dz = ped.position.z - hz.z;
@@ -2752,7 +2759,7 @@ export class PedestrianAISystem extends System {
             const props = city?.propGrid
               ? city.propGrid.query(ped.position.x, ped.position.z, 3.0, this.nearbyProps)
               : undefined;
-            const avoid = computePedestrianAvoidance(ped.position.x, ped.position.z, hazards, this.hazardCount, props);
+            const avoid = computePedestrianAvoidance(ped.position.x, ped.position.z, hazards, hazards.length, props);
             targetX += avoid.sx * 0.85;
             targetZ += avoid.sz * 0.85;
           }
