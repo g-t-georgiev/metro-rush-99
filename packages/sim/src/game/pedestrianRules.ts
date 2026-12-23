@@ -10,58 +10,161 @@ export interface PedestrianHazard {
   vz: number;
   /** Vehicle elevation (m). Elevated overpass traffic (> 2.8m above street level) is not a threat to street walkers. */
   y?: number;
+  /** How fast its heading is turning (rad/s); missing is straight on. */
+  turnRate?: number;
+  /** Half its width and length; an ordinary car's when missing. */
+  halfWidth?: number;
+  halfLength?: number;
 }
 
 /** Below this a vehicle is parked, queuing or creeping: walk round it, don't leap. */
 const MIN_THREAT_SPEED = 2.2;
-/** Only react to a vehicle that will reach its closest point within this many seconds. */
-const LOOK_AHEAD_SEC = 1.4;
-/** ...and whose path passes within this of the pedestrian. */
-const MISS_DISTANCE_M = 3.2;
-/** Never react to anything further away than this, however fast. */
-const MAX_REACT_DIST_M = 14;
 /** Max vertical gap between a ground walker (y≈0.8) and a threatening vehicle (ignores overpass traffic). */
 const MAX_THREAT_DY_M = 2.8;
+/** People dive from a vehicle that will reach them within this many seconds... */
+const DIVE_AHEAD_SEC = 1.4;
+/** ...its side passing this close: half a person and little room to spare. */
+const DIVE_MISS_M = 1.3;
+/** Never dive for anything further away than this, however fast. */
+const DIVE_RANGE_M = 16;
+/** They are startled a little earlier, by one on much the same course. */
+const HOP_AHEAD_SEC = 2.2;
+const HOP_MISS_M = 1.7;
+const HOP_RANGE_M = 22;
+/** A hazard without a size is a car. */
+const CAR_HALF_WIDTH_M = 0.9;
+const CAR_HALF_LENGTH_M = 2;
+/** This close to being hit they dive whether the vehicle is turning away or not. */
+const LAST_MOMENT_SEC = 0.6;
+/** A path is followed in steps this long. */
+const PATH_STEP_SEC = 0.1;
+/** Turning slower than this (rad/s) is driving straight on. */
+const STRAIGHT_TURN = 0.02;
 
-/**
- * Should a pedestrian at (px, pz) dive out of the way of `h`? Only when the
- * vehicle is moving, heading toward them, and will pass close soon. A stopped
- * car at a red light, one on an overpass, or one driving away or along a parallel lane, is no threat.
- */
-export function isDiveThreat(px: number, pz: number, h: Readonly<PedestrianHazard>): boolean {
-  if (h.y !== undefined && Math.abs(h.y - 0.8) > MAX_THREAT_DY_M) return false;
-  const dx = px - h.x;
-  const dz = pz - h.z;
-  const dist = Math.hypot(dx, dz);
-  if (dist > MAX_REACT_DIST_M) return false;
-  const speed = Math.hypot(h.vx, h.vz);
-  if (speed < MIN_THREAT_SPEED) return false;
-  // Time until the vehicle is closest to the pedestrian; negative means it's moving away.
-  const tClosest = (dx * h.vx + dz * h.vz) / (speed * speed);
-  if (tClosest <= 0 || tClosest > LOOK_AHEAD_SEC) return dist < 1.5 && tClosest > -0.2;
-  const missX = dx - h.vx * tClosest;
-  const missZ = dz - h.vz * tClosest;
-  return Math.hypot(missX, missZ) < MISS_DISTANCE_M;
+/** Where a vehicle turning at `turn` rad/s all the way has got to after `t` seconds, and which way it then moves. */
+function pathAt(h: Readonly<PedestrianHazard>, turn: number, t: number): { x: number; z: number; vx: number; vz: number } {
+  if (Math.abs(turn) <= STRAIGHT_TURN) return { x: h.x + h.vx * t, z: h.z + h.vz * t, vx: h.vx, vz: h.vz };
+  const sin = Math.sin(turn * t);
+  const cos = Math.cos(turn * t);
+  const along = sin / turn;
+  const across = (1 - cos) / turn;
+  return {
+    x: h.x + h.vx * along + h.vz * across,
+    z: h.z + h.vz * along - h.vx * across,
+    vx: h.vx * cos + h.vz * sin,
+    vz: h.vz * cos - h.vx * sin,
+  };
 }
 
-const HOP_LOOK_AHEAD_SEC = 2.2;
-const HOP_MISS_DISTANCE_M = 5.2;
-const MAX_HOP_REACT_DIST_M = 20;
+/** Gap between (px, pz) and the sides of `h` when it is at `at`; `ahead` is how far the point is in front of its middle. */
+function gapTo(px: number, pz: number, h: Readonly<PedestrianHazard>, at: { x: number; z: number; vx: number; vz: number }): { gap: number; ahead: number } {
+  const speed = Math.hypot(at.vx, at.vz) || 1;
+  const dx = px - at.x;
+  const dz = pz - at.z;
+  const ahead = (dx * at.vx + dz * at.vz) / speed;
+  const side = Math.abs(dx * at.vz - dz * at.vx) / speed;
+  const past = Math.max(0, Math.abs(ahead) - (h.halfLength ?? CAR_HALF_LENGTH_M));
+  return { gap: Math.hypot(past, Math.max(0, side - (h.halfWidth ?? CAR_HALF_WIDTH_M))), ahead };
+}
 
-/** Tier 1 alertness: vehicle approaching nearby triggers a startled hop before dive range. */
-export function isHopThreat(px: number, pz: number, h: Readonly<PedestrianHazard>): boolean {
+/** Seconds until `h`, turning at `turn` rad/s all the way, comes within `missM` of (px, pz); Infinity when it won't by `aheadSec`. */
+function timeToPass(px: number, pz: number, h: Readonly<PedestrianHazard>, turn: number, aheadSec: number, missM: number): number {
+  for (let t = 0; t <= aheadSec + 1e-6; t += PATH_STEP_SEC) {
+    const { gap, ahead } = gapTo(px, pz, h, pathAt(h, turn, t));
+    // Level with them or past them at the start: what counts is a vehicle still coming.
+    if (gap < missM && (t > 0 || ahead > 0)) return t;
+    if (t === 0 && ahead <= 0) return Infinity;
+  }
+  return Infinity;
+}
+
+/**
+ * Whether `h` is really coming at (px, pz). A car in its lane passes by, and
+ * one in a bend points at the sidewalk for a moment without going there, so
+ * both the way it points and the way it is turning must lead to them.
+ */
+function isComingAt(px: number, pz: number, h: Readonly<PedestrianHazard>, rangeM: number, aheadSec: number, missM: number): boolean {
   if (h.y !== undefined && Math.abs(h.y - 0.8) > MAX_THREAT_DY_M) return false;
+  if (Math.hypot(px - h.x, pz - h.z) > rangeM || Math.hypot(h.vx, h.vz) < MIN_THREAT_SPEED) return false;
+  const straight = timeToPass(px, pz, h, 0, aheadSec, missM);
+  const turn = h.turnRate ?? 0;
+  if (Math.abs(turn) <= STRAIGHT_TURN) return straight < Infinity;
+  const turning = timeToPass(px, pz, h, turn, aheadSec, missM);
+  return Math.min(straight, turning) <= LAST_MOMENT_SEC || Math.max(straight, turning) < Infinity;
+}
+
+/**
+ * Should a pedestrian at (px, pz) dive out of the way of `h`? Only when it
+ * is about to hit them. A stopped car at a red light, one on an overpass,
+ * one driving away or one passing in its lane is no threat.
+ */
+export function isDiveThreat(px: number, pz: number, h: Readonly<PedestrianHazard>): boolean {
+  return isComingAt(px, pz, h, DIVE_RANGE_M, DIVE_AHEAD_SEC, DIVE_MISS_M);
+}
+
+/** Tier 1 alertness: a vehicle on course for them triggers a startled hop before dive range. */
+export function isHopThreat(px: number, pz: number, h: Readonly<PedestrianHazard>): boolean {
+  return isComingAt(px, pz, h, HOP_RANGE_M, HOP_AHEAD_SEC, HOP_MISS_M);
+}
+
+/** How fast and for how long people leap. */
+export const DIVE_SPEED_MS = 9.5;
+export const DIVE_SEC = 0.68;
+/** A leap that leaves this much room to the vehicle is safe. */
+const DIVE_CLEAR_M = 1;
+/** Leaps tried either side of straight away from its path. */
+const DIVE_TURNS = [0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.6, -1.6, 2.2, -2.2, Math.PI];
+
+/**
+ * Which way (and how fast) to leap out of the way of `h`: sideways off its
+ * path, turned as far as it takes to land off the road when `onRoad` tells
+ * where that is. Being clear of the vehicle always comes first.
+ */
+export function pickDive(px: number, pz: number, h: Readonly<PedestrianHazard>, onRoad?: (x: number, z: number) => boolean): { x: number; z: number } {
   const dx = px - h.x;
   const dz = pz - h.z;
   const dist = Math.hypot(dx, dz);
-  if (dist > MAX_HOP_REACT_DIST_M) return false;
-  const speed = Math.hypot(h.vx, h.vz);
-  if (speed < MIN_THREAT_SPEED) return false;
-  const tClosest = (dx * h.vx + dz * h.vz) / (speed * speed);
-  if (tClosest <= 0 || tClosest > HOP_LOOK_AHEAD_SEC) return false;
-  const missX = dx - h.vx * tClosest;
-  const missZ = dz - h.vz * tClosest;
-  return Math.hypot(missX, missZ) < HOP_MISS_DISTANCE_M;
+  const speed = Math.hypot(h.vx, h.vz) || 1;
+  const nx = dist > 0.01 ? dx / dist : 1;
+  const nz = dist > 0.01 ? dz / dist : 0;
+  // Off to the side of its path they are already on, and away from it.
+  const side = -h.vz * nx + h.vx * nz >= 0 ? 1 : -1;
+  const awayX = (-h.vz / speed) * side * 0.7 + nx * 0.65;
+  const awayZ = (h.vx / speed) * side * 0.7 + nz * 0.65;
+  const away = Math.atan2(awayX, awayZ);
+  const turn = h.turnRate ?? 0;
+  let best = { x: Math.sin(away) * DIVE_SPEED_MS, z: Math.cos(away) * DIVE_SPEED_MS };
+  let bestScore = -Infinity;
+  for (const off of DIVE_TURNS) {
+    const x = Math.sin(away + off) * DIVE_SPEED_MS;
+    const z = Math.cos(away + off) * DIVE_SPEED_MS;
+    let room = Infinity;
+    for (let t = PATH_STEP_SEC; t <= DIVE_AHEAD_SEC; t += PATH_STEP_SEC) {
+      const leapt = Math.min(t, DIVE_SEC);
+      for (const w of [0, turn]) room = Math.min(room, gapTo(px + x * leapt, pz + z * leapt, h, pathAt(h, w, t)).gap);
+    }
+    const lands = onRoad?.(px + x * DIVE_SEC, pz + z * DIVE_SEC) ? 1 : 0;
+    const score = Math.min(room, DIVE_CLEAR_M) * 100 - lands * 10 - Math.abs(off);
+    if (score > bestScore) {
+      bestScore = score;
+      best = { x, z };
+    }
+  }
+  return best;
+}
+
+const HONK_RANGE_M = 16;
+/** Cosine of the angle either side of a car's nose that its horn is meant for. */
+const HONK_CONE_COS = 0.85;
+
+/** Is a horn sounded at (x, z) by a car facing `headingRad` meant for someone at (px, pz)? */
+export function isHonkedAt(px: number, pz: number, honk: { x: number; z: number; headingRad?: number }): boolean {
+  const dx = px - honk.x;
+  const dz = pz - honk.z;
+  const dist = Math.hypot(dx, dz);
+  if (dist >= HONK_RANGE_M) return false;
+  if (honk.headingRad === undefined || dist < 1) return true;
+  return (-Math.sin(honk.headingRad) * dx - Math.cos(honk.headingRad) * dz) / dist > HONK_CONE_COS;
 }
 
 export interface SidewalkSegment {

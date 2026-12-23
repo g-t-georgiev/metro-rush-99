@@ -25,7 +25,9 @@ import {
   computePedestrianAvoidance,
   crosswalkQueueOffset,
   isDiveThreat,
+  isHonkedAt,
   isHopThreat,
+  pickDive,
   isWalkClear,
   pickNextSidewalkSegment,
   planSidewalkErrand,
@@ -888,7 +890,7 @@ export class TrafficAISystem extends System {
       const queuePos = blockedBy === 'traffic' ? countQueueAhead(selfObs, this.obstacles) : 0;
       if (stepHonk(brain.honk, blockedBy, hitByPlayer, ctx.dt, queuePos, id + 1)) {
         const pitch = brain.hornPitch * (1 + ((id % 3) - 1) * 0.06);
-        world.events.send(HonkEvent, new HonkEvent(id, body.position.x, body.position.z, pitch, body.position.y));
+        world.events.send(HonkEvent, new HonkEvent(id, body.position.x, body.position.z, pitch, body.position.y, body.headingRad));
       }
 
       if (!steered) {
@@ -2333,6 +2335,8 @@ const WALL_CHECK_EVERY_STEPS = 4;
 const STREAM_EVERY_STEPS = 12;
 /** A next leg starting further away than this gets a leg of its own to walk there. */
 const LINK_MIN_M = 0.8;
+/** Walls lower than this can be seen over. */
+const EYE_HEIGHT_M = 1.7;
 /** A walker further than this from where they should be stops and walks back to their line. */
 const OFF_LINE_M = 2;
 
@@ -2477,10 +2481,11 @@ export function keepPedestriansOutOfWalls(ecs: ECSWorld, city: CitySim): void {
 export class PedestrianAISystem extends System {
   public readonly name = 'PedestrianAISystem';
   /** Pooled: a step reuses these objects, so it allocates nothing once warm. */
-  private readonly hazards: Array<{ x: number; z: number; vx: number; vz: number; y: number }> = [];
+  private readonly hazards: Array<{ x: number; z: number; vx: number; vz: number; y: number; turnRate: number; halfWidth: number; halfLength: number }> = [];
   private hazardCount = 0;
   private readonly nearbyColliders: StaticCollider[] = [];
   private readonly checkColliders: StaticCollider[] = [];
+  private readonly walls: StaticCollider[] = [];
   private readonly nearbyProps: DynamicPropBody[] = [];
   private readonly crosswalkQueueCounts = new Map<string, number>();
   private settledFor: SidewalkNetwork | null = null;
@@ -2497,10 +2502,10 @@ export class PedestrianAISystem extends System {
     headingRad: 0,
   };
 
-  private addHazard(x: number, z: number, vx: number, vz: number, y: number): void {
+  private addHazard(x: number, z: number, vx: number, vz: number, y: number, turnRate: number, halfWidth: number, halfLength: number): void {
     let h = this.hazards[this.hazardCount];
     if (!h) {
-      h = { x: 0, z: 0, vx: 0, vz: 0, y: 0 };
+      h = { x: 0, z: 0, vx: 0, vz: 0, y: 0, turnRate: 0, halfWidth: 0, halfLength: 0 };
       this.hazards.push(h);
     }
     h.x = x;
@@ -2508,7 +2513,20 @@ export class PedestrianAISystem extends System {
     h.vx = vx;
     h.vz = vz;
     h.y = y;
+    h.turnRate = turnRate;
+    h.halfWidth = halfWidth;
+    h.halfLength = halfLength;
     this.hazardCount++;
+  }
+
+  /** Whether someone standing at (px, pz) sees what is at (x, z): people look over rails and cars, not through buildings. */
+  private canSee(city: CitySim | undefined, px: number, pz: number, x: number, z: number): boolean {
+    if (!city?.spatialGrid) return true;
+    this.checkColliders.length = 0;
+    const near = city.spatialGrid.queryRadius(px, pz, Math.hypot(x - px, z - pz), this.checkColliders);
+    this.walls.length = 0;
+    for (const c of near) if (c.kind === 'box' && c.max.y > EYE_HEIGHT_M) this.walls.push(c);
+    return lineOfSightClear(this.walls, px, pz, x, z);
   }
 
   public update(world: ECSWorld, ctx: SystemContext): void {
@@ -2524,12 +2542,14 @@ export class PedestrianAISystem extends System {
     // Gather every moving vehicle (including elevation Y so overpass traffic never scares street walkers).
     const hazards = this.hazards;
     this.hazardCount = 0;
-    this.addHazard(player.position.x, player.position.z, player.velocity.x, player.velocity.z, player.position.y);
+    this.addHazard(player.position.x, player.position.z, player.velocity.x, player.velocity.z, player.position.y, player.angularVelocity.y, player.config.halfWidth, player.config.halfLength);
     const agents = world.query(KinematicBodyComponent, ActiveComponent);
     for (let i = 0; i < agents.length; i++) {
       if (!world.requireComponent(agents[i], ActiveComponent).active) continue;
-      const { body } = world.requireComponent(agents[i], KinematicBodyComponent);
-      this.addHazard(body.position.x, body.position.z, body.velocity.x, body.velocity.z, body.position.y);
+      const { body, prevHeadingRad } = world.requireComponent(agents[i], KinematicBodyComponent);
+      const turned = body.headingRad - prevHeadingRad;
+      const turnRate = Math.atan2(Math.sin(turned), Math.cos(turned)) / ctx.dt;
+      this.addHazard(body.position.x, body.position.z, body.velocity.x, body.velocity.z, body.position.y, turnRate, body.halfWidth ?? body.radius * 0.56, body.halfLength ?? body.radius * 1.15);
     }
 
     const honks = world.events.read(HonkEvent);
@@ -2584,27 +2604,17 @@ export class PedestrianAISystem extends System {
           const hz = hazards[h];
           const dx = ped.position.x - hz.x;
           const dz = ped.position.z - hz.z;
-          if (dx > 20 || dx < -20 || dz > 20 || dz < -20) continue;
-          const dist = Math.hypot(dx, dz);
-          if (isDiveThreat(ped.position.x, ped.position.z, hz)) {
+          if (dx > 22 || dx < -22 || dz > 22 || dz < -22) continue;
+          if (isDiveThreat(ped.position.x, ped.position.z, hz) && this.canSee(city, ped.position.x, ped.position.z, hz.x, hz.z)) {
             ped.diveTimer = ped.diveDuration;
             ped.hopTimer = 0;
-            // Choose vector perpendicular + away from vehicle velocity
-            const nx = dist > 0.01 ? dx / dist : 1;
-            const nz = dist > 0.01 ? dz / dist : 0;
-            const px = -hz.vz;
-            const pz = hz.vx;
-            const pLen = Math.hypot(px, pz) || 1;
-            const sideSign = px * nx + pz * nz >= 0 ? 1 : -1;
-            const leapX = (px / pLen) * sideSign * 0.7 + nx * 0.65;
-            const leapZ = (pz / pLen) * sideSign * 0.7 + nz * 0.65;
-            const lMag = Math.hypot(leapX, leapZ) || 1;
-            ped.diveVel.x = (leapX / lMag) * 9.5;
-            ped.diveVel.z = (leapZ / lMag) * 9.5;
+            const leap = pickDive(ped.position.x, ped.position.z, hz, sidewalkNet?.onRoad);
+            ped.diveVel.x = leap.x;
+            ped.diveVel.z = leap.z;
             ped.headingRad = Math.atan2(-ped.diveVel.x, -ped.diveVel.z);
             break;
           }
-          if (!hopped && ped.hopTimer <= 0 && ped.hopCooldown <= 0 && isHopThreat(ped.position.x, ped.position.z, hz)) {
+          if (!hopped && ped.hopTimer <= 0 && ped.hopCooldown <= 0 && isHopThreat(ped.position.x, ped.position.z, hz) && this.canSee(city, ped.position.x, ped.position.z, hz.x, hz.z)) {
             ped.hopTimer = ped.hopDuration;
             ped.hopCooldown = 1.6;
             ped.headingRad = Math.atan2(dx, dz);
@@ -2617,7 +2627,7 @@ export class PedestrianAISystem extends System {
             if (Math.abs((h.y ?? 0) - ped.position.y) > 2.8) continue;
             const dx = ped.position.x - h.x;
             const dz = ped.position.z - h.z;
-            if (dx * dx + dz * dz < 16 * 16) {
+            if (isHonkedAt(ped.position.x, ped.position.z, h) && this.canSee(city, ped.position.x, ped.position.z, h.x, h.z)) {
               ped.hopTimer = ped.hopDuration;
               ped.hopCooldown = 1.8;
               ped.headingRad = Math.atan2(dx, dz);
@@ -2662,7 +2672,9 @@ export class PedestrianAISystem extends System {
             lerp(ped.homeA.z, ped.homeB.z, ped.walkT) - ped.position.z,
           );
           if (!waiting && offLine < OFF_LINE_M) ped.walkT += (ped.walkSpeed / segLen) * ped.walkDir * ctx.dt;
-          if (!waiting && (ped.walkT >= 1 || ped.walkT <= 0)) {
+          // At the end they walk to: one knocked off the start of a leg still has it all to walk.
+          const arrived = ped.walkDir > 0 ? ped.walkT >= 1 : ped.walkT <= 0;
+          if (!waiting && arrived) {
             const endPt = ped.walkT >= 1 ? ped.homeB : ped.homeA;
             if (ped.pauseMaxSec === 0 && sidewalkNet) {
               ped.pauseSeed = (ped.pauseSeed * 1103515245 + 12345) % 2147483648;

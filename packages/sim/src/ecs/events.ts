@@ -16,6 +16,8 @@ export class HonkEvent {
     /** 1 for a car; lower for a bus. */
     public readonly pitch: number,
     public readonly y = 0,
+    /** Which way the car faces, so who it is honking at; missing is everyone near. */
+    public readonly headingRad?: number,
   ) {}
 }
 
