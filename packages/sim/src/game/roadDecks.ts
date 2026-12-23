@@ -1043,16 +1043,23 @@ export function bakeRoadDecks(nodes: readonly CityRoadNode[], edges: readonly Ci
   return { colliders, pillars, padRails, pads, sideRails };
 }
 
-/** The highest road deck under (x, z) that is no more than a step above `y`, or null when there is none. */
+/**
+ * The highest road deck under (x, z) that is no more than a step above `y`, or
+ * null when there is none. Past the end of a road that only runs on into the
+ * next one, it is the next one's height that counts: the slab there is short.
+ */
 export function deckHeightAt(nodes: readonly CityRoadNode[], decks: readonly CityRoadEdge[], x: number, z: number, y: number): number | null {
   let best: number | null = null;
+  let beyond: number | null = null;
   for (const e of edgesNear(nodes, decks, x, z)) {
     const pad = y > 1.2 ? 0.55 : 0;
     if (distanceToEdge(nodes, e, x, z) > e.halfWidth + pad) continue;
     const h = deckSurfaceY(nodes, e, x, z);
-    if (h <= y + 1.5 && (best === null || h > best)) best = h;
+    if (h > y + 1.5) continue;
+    if ([e.a, e.b].some((id) => nodes[id].neighbors.length === 2 && pastEnd(nodes, e, id, x, z))) beyond = Math.max(beyond ?? h, h);
+    else best = Math.max(best ?? h, h);
   }
-  return best;
+  return best ?? beyond;
 }
 
 function deckSurfaceY(nodes: readonly CityRoadNode[], e: CityRoadEdge, x: number, z: number): number {

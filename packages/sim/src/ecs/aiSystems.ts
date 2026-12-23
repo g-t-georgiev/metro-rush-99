@@ -156,6 +156,8 @@ const TRAFFIC_CORNER_ACCEL = 5.5;
 const TRAFFIC_BRAKE = 3;
 /** Traffic avoids turns sharper than this where it can, radians. */
 const HAIRPIN_RAD = 2.4;
+/** ... and that far down the road it is judged. */
+const HAIRPIN_LOOK_M = 20;
 /** A car this far off the side of its road, or this far above or below it, has lost it. */
 const LOST_ASIDE_M = 1.5;
 const LOST_LEVEL_M = 1.6;
@@ -188,6 +190,8 @@ const TIGHT_TURN_SPEED = 5;
 const SIDE_STREET_LINKS = 6;
 /** A turn is over this far past its junction. */
 const TURN_EXIT_M = 10;
+/** A car is through its turn once it faces within this of along the road. */
+const TURN_DONE_RAD = 0.2;
 const PATROL_CORNER_ACCEL = 6.5;
 /** What a side road without lights does where it meets the road running through. */
 const GIVES_WAY = { yieldsToArterial: true } as const;
@@ -878,7 +882,7 @@ export class TrafficAISystem extends System {
       const halfRoad = edge?.halfWidth ?? 8;
       desiredSpeed = Math.min(
         desiredSpeed,
-        turnSpeedLimit(nodes, route, curNode, tgtNode, distToCentre, halfRoad),
+        turnSpeedLimit(nodes, route, curNode, tgtNode, distToCentre, halfRoad, body.headingRad),
         crossersSpeedLimit(nodes, route, curNode, tgtNode, distToCentre, selfObs, body, steer, this.crossers, postedCruise),
       );
       // Hold short of the drawbridge while it is up or about to go up.
@@ -1564,7 +1568,7 @@ export class PolicePursuitSystem extends System {
     if (bridgeLimit !== null) speed = Math.min(speed, bridgeLimit);
     // Queue behind the cars ahead, as traffic does.
     if (self) speed = Math.min(speed, followSpeedLimit(self, this.obstacles, PATROL_SPEED_MS));
-    speed = Math.min(speed, turnSpeedLimit(nodes, route, from, tgt, distToCentre, halfRoad));
+    speed = Math.min(speed, turnSpeedLimit(nodes, route, from, tgt, distToCentre, halfRoad, body.headingRad));
     if (self) speed = Math.min(speed, crossersSpeedLimit(nodes, route, from, tgt, distToCentre, self, body, steer, this.crossers, PATROL_SPEED_MS));
     const along = (x - from.x) * ux + (z - from.z) * uz;
     const carrot = clamp(8 + Math.hypot(body.velocity.x, body.velocity.z) * 0.4, 8, 16);
@@ -1818,9 +1822,29 @@ function gentleWays(
 ): readonly number[] {
   const from = nodes[cameFrom];
   if (!from || ways.length < 2) return ways;
-  const gentle = ways.filter((n) => n !== cameFrom && nodes[n] && turnAngle(from, tgt, nodes[n]) < HAIRPIN_RAD);
+  const gentle = ways.filter((n) => n !== cameFrom && nodes[n] && turnAngle(from, tgt, nodes[n]) < HAIRPIN_RAD && !turnsBack(nodes, tgt, from, nodes[n]));
   const through = gentle.filter((n) => leadsOn(nodes, nodes[n], tgt.id));
   return through.length > 0 ? through : gentle.length > 0 ? gentle : ways;
+}
+
+/** Whether the way from `from` over `at` to `to` is a hairpin drawn as several short pieces: it heads back where it came from within `HAIRPIN_LOOK_M`. */
+function turnsBack(nodes: readonly RoadNode[], at: RoadNode, from: RoadNode, to: RoadNode): boolean {
+  const back = lastPiece(nodes, at, from);
+  const on = lastPiece(nodes, at, to);
+  return back.x * on.x + back.z * on.z > Math.cos(Math.PI - HAIRPIN_RAD);
+}
+
+/** Which way (unit vector, away from `at`) the road from `at` through `first` runs `HAIRPIN_LOOK_M` along, or where it forks before that. */
+function lastPiece(nodes: readonly RoadNode[], at: RoadNode, first: RoadNode): { x: number; z: number } {
+  let [from, node] = [at, first];
+  let len = Math.hypot(node.x - from.x, node.z - from.z);
+  for (let m = len; m < HAIRPIN_LOOK_M && node.neighbors.length === 2; m += len) {
+    const next = nodes[node.neighbors[0] === from.id ? node.neighbors[1] : node.neighbors[0]];
+    if (!next || next === at) break;
+    [from, node] = [node, next];
+    len = Math.hypot(node.x - from.x, node.z - from.z);
+  }
+  return { x: (node.x - from.x) / (len || 1), z: (node.z - from.z) / (len || 1) };
 }
 
 /** Whether a driver who comes to `node` from `cameFrom` can go on without turning round, a few junctions of a side street ahead. A way out of town counts: cars leave by it. */
@@ -1848,7 +1872,7 @@ function collectCrossers(world: ECSWorld, dt: number, out: PersonOnRoad[]): void
 type RoadNode = CitySim['roadGraph']['nodes'][number];
 
 /** The speed that takes the turn ahead, and the rest of the one just begun, on the road. */
-function turnSpeedLimit(nodes: readonly RoadNode[], route: RouteFollowerComponent, cur: RoadNode, tgt: RoadNode, distToCentre: number, halfRoad: number): number {
+function turnSpeedLimit(nodes: readonly RoadNode[], route: RouteFollowerComponent, cur: RoadNode, tgt: RoadNode, distToCentre: number, halfRoad: number, headingRad: number): number {
   let limit = Infinity;
   const turnTo = nodes[route.nextNodeId];
   if (turnTo) {
@@ -1858,6 +1882,10 @@ function turnSpeedLimit(nodes: readonly RoadNode[], route: RouteFollowerComponen
   }
   const cameFrom = nodes[route.prevNodeId];
   if (cameFrom && Math.hypot(tgt.x - cur.x, tgt.z - cur.z) - distToCentre < TURN_EXIT_M) limit = Math.min(limit, trafficCornerSpeed(cameFrom, cur, tgt));
+  // A turn can run over several short pieces of road: it is not done until the car faces along its road.
+  const facing = { x: cur.x - Math.sin(headingRad), z: cur.z - Math.cos(headingRad) };
+  const off = Math.hypot(tgt.x - cur.x, tgt.z - cur.z) > 0 ? turnAngle({ x: 2 * cur.x - facing.x, z: 2 * cur.z - facing.z }, cur, tgt) : 0;
+  if (off > TURN_DONE_RAD) limit = Math.min(limit, cornerSpeed(Math.min(off * 2, Math.PI / 2), TRAFFIC_CORNER_ACCEL));
   return limit;
 }
 

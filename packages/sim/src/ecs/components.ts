@@ -261,6 +261,10 @@ export class RoamerBrainComponent extends Component {
   public currentLateralOffsetM = 0;
   public overtaking = false;
   public drafting = false;
+  /** Where it last got anywhere, and how long ago (s): one that is wedged is put back on the road out of sight. */
+  public stuckX = 0;
+  public stuckZ = 0;
+  public stuckSec = 0;
   constructor(
     public readonly roamerId: string,
     public readonly name: string,

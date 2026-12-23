@@ -147,7 +147,8 @@ export function placeStreetLamps(bake: CityBake, site: LampSite): StreetLamp[] {
       const ey = (A.y ?? 0) + ((B.y ?? 0) - (A.y ?? 0)) * t;
       const d = Math.hypot(A.x + dx * t - x, A.z + dz * t - z);
       if (selfEdge) {
-        if (Math.abs(ey - y) <= 4.2 && d < e.halfWidth + 0.9) return true;
+        // Not out of the road below it, nor up through one above.
+        if (ey > y - 4.2 && ey < y + LAMP_HEIGHT_M + 1.5 && d < e.halfWidth + 0.9) return true;
       } else {
         // Ground lamp: stay clear of low ramps and overpass footings (< lamp height + margin).
         if (ey < LAMP_HEIGHT_M + 1.5 && d < e.halfWidth + 1.1) return true;
@@ -202,7 +203,7 @@ export function placeStreetLamps(bake: CityBake, site: LampSite): StreetLamp[] {
             if (site.getSurfaceAt(x, z) === 'water' || onRoad(x, z) || hitsDeck(x, z, 0)) continue;
             if (insideSolid(site, x, z)) continue;
           } else {
-            if (hitsDeck(x, z, y, e)) continue;
+            if (hitsDeck(x, z, y, e) || (y < 4.2 && onRoad(x, z))) continue;
           }
           add({
             x,
