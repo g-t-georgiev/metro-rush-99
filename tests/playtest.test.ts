@@ -25,7 +25,7 @@ function memoryStore() {
 describe('formatContentJson', () => {
   test('writes every bundled level exactly as it is in the repository', () => {
     for (const id of listLevelIds(ROOT)) {
-      const text = fs.readFileSync(path.join(ROOT, `content/levels/${id}/level.json`), 'utf8');
+      const text = fs.readFileSync(path.join(ROOT, `content/levels/${id}/level.json`), 'utf8').replaceAll('\r\n', '\n');
       expect(formatContentJson(JSON.parse(text))).toBe(text);
     }
   });

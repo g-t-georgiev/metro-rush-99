@@ -1,0 +1,2 @@
+# Text is LF in every checkout, as the editor and the content build write it.
+* text=auto eol=lf
