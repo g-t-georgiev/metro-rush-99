@@ -301,6 +301,10 @@ skill says something else, these rules win:
   OSM's tags). `packages/sim/src/game/oneWay.ts` works out where traffic and
   patrolling cops may go from each junction (`trafficWays`, `patrolWays`):
   they never drive against a one-way road or into one they can't leave.
+  `game/lanes.ts` holds a driver's lane, where cars start in it and which road
+  a lost car joins; traffic and patrolling cops share the corner speeds, turn
+  curves and braking for people on crossings (`turnSpeedLimit`, `turnCurveAim`,
+  `crossersSpeedLimit` in `aiSystems.ts`), so change them for both.
   Players, racers and cops in pursuit go any way. Walkers keep to sidewalk
   strips cut clear of every road (`pedestrianRules.ts`) and cross only on
   crosswalks. Nothing may be moved into or out of the player's view, mirror
