@@ -13,6 +13,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import type { Plugin } from 'vite';
 import { ContentFormat, formatContentJson, parseContent } from '../packages/content/src/index';
+import { overpassFailure } from '../src/editor/osm/osmData';
 import { listContentJson, renderContentIndex } from './gen-content';
 
 export const DEV_LEVELS_PATH = '/api/dev/levels';
@@ -101,7 +102,8 @@ const UPSTREAM_OVERPASS_MIRRORS = [
   { id: 'mailru', label: 'maps.mail.ru', url: 'https://maps.mail.ru/osm/tools/overpass/api/interpreter' },
 ] as const;
 
-const OSM_USER_AGENT = 'MetroRush99-LevelEditor/1.0 (+https://openstreetmap.org/copyright)';
+/** OpenStreetMap's servers ask clients to say what they are; it names no project and nobody. */
+const OSM_USER_AGENT = 'level-editor/1.0 (+https://openstreetmap.org/copyright)';
 
 async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: number): Promise<Response> {
   const controller = new AbortController();
@@ -113,12 +115,18 @@ async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: numbe
   }
 }
 
+let lastGoodMirror = '';
+/** A busy server takes its time over a city tile. */
+const OVERPASS_TIMEOUT_MS = 45_000;
+
 async function proxyLiveOsmQuery(
   query: string,
   bounds?: { south?: number; west?: number; north?: number; east?: number },
 ): Promise<{ status: number; contentType: string; body: string; mirror: string }> {
   const errors: string[] = [];
-  for (const m of UPSTREAM_OVERPASS_MIRRORS) {
+  // The one that answered last goes first: a map is many tiles, and a dead server costs its wait each time.
+  const mirrors = [...UPSTREAM_OVERPASS_MIRRORS].sort((a, b) => Number(b.id === lastGoodMirror) - Number(a.id === lastGoodMirror));
+  for (const m of mirrors) {
     try {
       const res = await fetchWithTimeout(
         m.url,
@@ -130,14 +138,20 @@ async function proxyLiveOsmQuery(
           },
           body: new URLSearchParams({ data: query }).toString(),
         },
-        18_000,
+        OVERPASS_TIMEOUT_MS,
       );
       if (!res.ok) {
         errors.push(`${m.label} HTTP ${res.status}`);
         continue;
       }
       const text = await res.text();
+      const failure = overpassFailure(text);
+      if (failure) {
+        errors.push(`${m.label}: ${failure}`);
+        continue;
+      }
       if (text.trimStart().startsWith('{')) {
+        lastGoodMirror = m.id;
         return { status: 200, contentType: 'application/json', body: text, mirror: m.label };
       }
       errors.push(`${m.label} returned non-JSON`);

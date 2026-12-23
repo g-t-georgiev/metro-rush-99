@@ -36,6 +36,34 @@ export function clipPolyline<T extends number[]>(pts: readonly T[], h: number): 
   return out;
 }
 
+/** The parts of a polyline outside that square, each starting or ending where it crosses the edge. */
+export function clipPolylineOutside<T extends number[]>(pts: readonly T[], h: number): T[][] {
+  const out: T[][] = [];
+  let cur: T[] = [];
+  const end = () => {
+    if (cur.length >= 2) out.push(cur);
+    cur = [];
+  };
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1];
+    const b = pts[i];
+    const [t0, t1] = clipSegment(a[0], a[1], b[0], b[1], h);
+    if (t0 >= t1) {
+      if (cur.length === 0) cur.push(a);
+      cur.push(b);
+      continue;
+    }
+    if (t0 > 0) {
+      if (cur.length === 0) cur.push(a);
+      cur.push(lerpPoint(a, b, t0) as T);
+    }
+    end();
+    if (t1 < 1) cur = [lerpPoint(a, b, t1) as T, b];
+  }
+  end();
+  return out;
+}
+
 function lerpPoint(a: readonly number[], b: readonly number[], t: number): number[] {
   return a.map((v, i) => v + (b[i] - v) * t);
 }
@@ -65,12 +93,27 @@ function clipSegment(ax: number, az: number, bx: number, bz: number, h: number):
 
 /** Sutherland–Hodgman: a polygon cut to the square |x|, |z| ≤ h (empty when it lies outside). */
 export function clipPolygon(poly: readonly P2[], h: number): P2[] {
+  return clipPolygonToBox(poly, -h, h, -h, h);
+}
+
+/** The parts of a polygon outside that square: up to four, one per side. */
+export function clipPolygonOutside(poly: readonly P2[], h: number): P2[][] {
+  const far = 1e6;
+  return [
+    clipPolygonToBox(poly, -far, -h, -far, far),
+    clipPolygonToBox(poly, h, far, -far, far),
+    clipPolygonToBox(poly, -h, h, -far, -h),
+    clipPolygonToBox(poly, -h, h, h, far),
+  ].filter((p) => p.length >= 3 && Math.abs(polygonArea(p)) > 4);
+}
+
+function clipPolygonToBox(poly: readonly P2[], minX: number, maxX: number, minZ: number, maxZ: number): P2[] {
   let out: P2[] = [...poly];
   const edges: Array<[(p: P2) => boolean, (a: P2, b: P2) => P2]> = [
-    [(p) => p[0] >= -h, (a, b) => at(a, b, (-h - a[0]) / (b[0] - a[0]))],
-    [(p) => p[0] <= h, (a, b) => at(a, b, (h - a[0]) / (b[0] - a[0]))],
-    [(p) => p[1] >= -h, (a, b) => at(a, b, (-h - a[1]) / (b[1] - a[1]))],
-    [(p) => p[1] <= h, (a, b) => at(a, b, (h - a[1]) / (b[1] - a[1]))],
+    [(p) => p[0] >= minX, (a, b) => at(a, b, (minX - a[0]) / (b[0] - a[0]))],
+    [(p) => p[0] <= maxX, (a, b) => at(a, b, (maxX - a[0]) / (b[0] - a[0]))],
+    [(p) => p[1] >= minZ, (a, b) => at(a, b, (minZ - a[1]) / (b[1] - a[1]))],
+    [(p) => p[1] <= maxZ, (a, b) => at(a, b, (maxZ - a[1]) / (b[1] - a[1]))],
   ];
   for (const [inside, cross] of edges) {
     const src = out;

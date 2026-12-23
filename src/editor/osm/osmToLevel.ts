@@ -1,6 +1,6 @@
 import { smoothVerticalTransitions } from '@metro/sim/game/roadNetwork';
 import type { LevelDoc } from '../levelEdits';
-import { chainLines, clipPolygon, clipPolyline, distanceToSegment, fitBox, P2, P3, polygonArea, simplify } from './geometry';
+import { chainLines, clipPolygon, clipPolygonOutside, clipPolyline, clipPolylineOutside, distanceToSegment, fitBox, P2, P3, polygonArea, simplify } from './geometry';
 import { separateRoads } from '../roadOverlaps';
 import { LatLon, OsmData, OsmWay, Tags } from './osmData';
 
@@ -26,6 +26,8 @@ export interface OsmImportOptions {
   halfExtent: number;
   /** At most this many buildings, the largest first (each is a draw and a collider). */
   maxBuildings?: number;
+  /** Leave out buildings wholly inside this half extent: they are on the map being expanded and would use up `maxBuildings`. */
+  mappedHalfExtent?: number;
 }
 
 export interface OsmDiagnostics {
@@ -569,9 +571,10 @@ export function osmToLevel(data: OsmData, opts: OsmImportOptions): { level: Leve
     if (!r.tags.building) continue;
     for (const ring of chainLines(r.ways.filter((m) => m.role === 'outer').map((m) => m.coords.map(project)))) if (ring.length >= 4) footprints.push({ ring, tags: r.tags });
   }
+  const mapped = opts.mappedHalfExtent ?? 0;
   const boxes = footprints
     .map(({ ring, tags }) => ({ box: fitBox(openRing(ring)), tags, area: Math.abs(polygonArea(openRing(ring))) }))
-    .filter((f) => f.box !== null)
+    .filter((f) => f.box !== null && reaches(f.box, mapped))
     .sort((a2, b2) => b2.area - a2.area);
   const max = opts.maxBuildings ?? 1500;
   for (const { box, tags, area } of boxes) {
@@ -637,16 +640,35 @@ export function osmToLevel(data: OsmData, opts: OsmImportOptions): { level: Leve
   return { level, report };
 }
 
+/** Whether a box reaches past the square |x|, |z| <= h. */
+function reaches(b: { x: number; z: number; w: number; d: number } | null, h: number): boolean {
+  if (!b) return false;
+  const half = Math.hypot(b.w, b.d) / 2;
+  return Math.max(Math.abs(b.x), Math.abs(b.z)) + half > h;
+}
+
+export interface OsmMergeOptions {
+  /**
+   * Leave the area the level already covers as it is and only add what lies
+   * outside it, so roads moved or taken out by hand do not come back. Has no
+   * effect when the map does not grow.
+   */
+  keepInside?: boolean;
+}
+
 /**
  * Non-destructively merges newly fetched OSM geometry into an existing level:
  * - Strictly preserves all existing missions, markers, hand-placed props/ramps/barriers,
  *   population, theme, id, name, and existing entities.
- * - Appends only non-duplicate roads, water/park/plaza areas, and buildings.
+ * - Appends only new roads, water/park/plaza areas, and buildings. A road the
+ *   old edge cut off goes on from there; a lake or park it cut becomes whole.
  * - Expands bounds.halfExtent if needed and keeps ODbL attribution intact.
  */
-export function mergeOsmLevel(base: LevelDoc, incoming: LevelDoc): { level: LevelDoc; diff: OsmMergeDiff } {
+export function mergeOsmLevel(base: LevelDoc, incoming: LevelDoc, opts: OsmMergeOptions = {}): { level: LevelDoc; diff: OsmMergeDiff } {
   const oldHalfExtent = base.bounds.halfExtent;
   const newHalfExtent = Math.max(oldHalfExtent, incoming.bounds.halfExtent);
+  const grows = newHalfExtent > oldHalfExtent;
+  const keepInside = grows && (opts.keepInside ?? false);
   const diff: OsmMergeDiff = {
     addedRoads: 0,
     skippedRoads: 0,
@@ -661,38 +683,64 @@ export function mergeOsmLevel(base: LevelDoc, incoming: LevelDoc): { level: Leve
   };
 
   const basePaths = base.roads.paths ?? [];
-  const nextPaths = [...basePaths];
+  const added: RoadPath[] = [];
+  const pieceOf: number[][][] = [];
+  const pins = new Map<string, number>();
   for (const p of incoming.roads.paths ?? []) {
-    if (basePaths.some((e) => sameRoadPath(e.points, p.points)) || nextPaths.slice(basePaths.length).some((e) => sameRoadPath(e.points, p.points))) {
+    if (basePaths.some((e) => sameRoadPath(e.points, p.points)) || added.some((e) => sameRoadPath(e.points, p.points))) {
       diff.skippedRoads++;
       continue;
     }
-    nextPaths.push(p);
-    diff.addedRoads++;
+    const pieces = keepInside ? clipPolylineOutside<number[]>(p.points, oldHalfExtent - EDGE_MARGIN_M) : uncoveredParts(p.points, basePaths);
+    let any = false;
+    for (const piece of pieces) {
+      if (length(piece) < MIN_PIECE_M) continue;
+      const joined = joinRoadEnds(piece, basePaths, pins);
+      pieceOf.push(joined);
+      added.push({ ...p, points: roadPoints(joined) });
+      any = true;
+    }
+    if (any) diff.addedRoads++;
+    else diff.skippedRoads++;
   }
+  easeFromPins(pieceOf, pins);
+  added.forEach((p, i) => (p.points = roadPoints(pieceOf[i])));
+  // Widths are only ever taken from the new roads.
+  const separated = separateRoads([...basePaths, ...added]);
+  const nextPaths = [...basePaths, ...separated.slice(basePaths.length)];
 
-  const baseEntities = base.entities ?? [];
-  const nextEntities = [...baseEntities];
-  const existingAreas = baseEntities.filter((e) => e.kind === 'water' || e.kind === 'ground');
-  const existingBuildings = baseEntities.filter((e) => e.kind === 'building');
-  const handPlaced = baseEntities.filter((e) => e.kind !== 'water' && e.kind !== 'ground' && e.kind !== 'building');
+  const nextEntities = [...(base.entities ?? [])];
+  const existingBuildings = nextEntities.filter((e) => e.kind === 'building');
+  const handPlaced = nextEntities.filter((e) => e.kind !== 'water' && e.kind !== 'ground' && e.kind !== 'building');
+  const oldBands = basePaths.flatMap((p) =>
+    p.points.slice(1).map((q, i) => ({ a: p.points[i], b: q, half: (p.widthM ?? 20) / 2, raised: Math.min(p.points[i][2] ?? 0, q[2] ?? 0) > 4 })),
+  );
 
   for (const e of incoming.entities ?? []) {
     if (e.kind === 'marker') continue;
     if (e.kind === 'water' || e.kind === 'ground') {
-      if (existingAreas.some((a) => sameAreaEntity(a, e))) {
+      if (nextEntities.some((a) => sameAreaEntity(a, e))) {
         diff.skippedAreas++;
         continue;
       }
-      nextEntities.push(e);
-      existingAreas.push(e);
+      const cut = grows ? nextEntities.findIndex((a) => isCutOff(a, e, oldHalfExtent)) : -1;
+      if (cut >= 0) nextEntities[cut] = e;
+      else {
+        const parts = keepInside ? areaOutside(e, oldHalfExtent) : [e];
+        if (parts.length === 0) {
+          diff.skippedAreas++;
+          continue;
+        }
+        nextEntities.push(...parts);
+      }
       if (e.kind === 'water') diff.addedWater++;
       else if ('surface' in e && e.surface === 'grass') diff.addedParks++;
       else diff.addedPlazas++;
       continue;
     }
     if (e.kind === 'building') {
-      if (overlapsExistingBuildingOrEntity(e, existingBuildings, handPlaced)) {
+      const box = buildingBox(e);
+      if ((keepInside && !reaches(box, oldHalfExtent)) || overlapsExistingBuildingOrEntity(e, existingBuildings, handPlaced) || (box !== null && overRoad(box, oldBands))) {
         diff.skippedBuildings++;
         continue;
       }
@@ -716,6 +764,197 @@ export function mergeOsmLevel(base: LevelDoc, incoming: LevelDoc): { level: Leve
     entities: nextEntities,
   };
   return { level, diff };
+}
+
+type RoadPath = NonNullable<LevelDoc['roads']['paths']>[number];
+
+/** Shorter bits of new road than this are left out. */
+const MIN_PIECE_M = 8;
+/** A new road this near the end of an old one, at nearly its height, goes on from it. */
+const REJOIN_M = 6;
+const REJOIN_HEIGHT_M = 4;
+/** This near, it is the same road cut at the same place, whatever its height is now. */
+const SAME_CUT_M = 1.5;
+/** Incoming road this close along an old one is that road. */
+const COVERED_M = 3;
+
+/** Points as the level file has them: rounded, no height at street level, none twice. */
+function roadPoints(pts: ReadonlyArray<readonly number[]>): RoadPath['points'] {
+  const r1 = (v: number) => Math.round(v * 10) / 10;
+  const out = pts.map((p): [number, number] | [number, number, number] => ((p[2] ?? 0) >= 0.3 ? [r1(p[0]), r1(p[1]), r1(p[2])] : [r1(p[0]), r1(p[1])]));
+  return out.filter((p, i) => i === 0 || p[0] !== out[i - 1][0] || p[1] !== out[i - 1][1]);
+}
+
+/** The stretches of an incoming road that no old road already runs along. */
+function uncoveredParts(pts: ReadonlyArray<readonly number[]>, old: readonly RoadPath[]): number[][][] {
+  const out: number[][][] = [];
+  let cur: number[][] = [];
+  const xs = pts.map((p) => p[0]);
+  const zs = pts.map((p) => p[1]);
+  const box = [Math.min(...xs) - COVERED_M, Math.min(...zs) - COVERED_M, Math.max(...xs) + COVERED_M, Math.max(...zs) + COVERED_M];
+  const near = old.filter((o) => o.points.some((_, i) => i > 0 && overlapsBox(o.points[i - 1], o.points[i], box)));
+  if (near.length === 0) return [pts.map((p) => [...p])];
+  const end = () => {
+    if (cur.length >= 2) out.push(cur);
+    cur = [];
+  };
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1];
+    const b = pts[i];
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const steps = Math.max(1, Math.ceil(len / 6));
+    const at = (t: number) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, (a[2] ?? 0) + ((b[2] ?? 0) - (a[2] ?? 0)) * t];
+    for (let k = 0; k < steps; k++) {
+      const m = at((k + 0.5) / steps);
+      const covered = near.some((o) =>
+        o.points.some((v, j) => {
+          if (j === 0) return false;
+          const u = o.points[j - 1];
+          const dx = v[0] - u[0];
+          const dz = v[1] - u[1];
+          const l = Math.hypot(dx, dz);
+          if (l < 1e-3 || Math.abs((dx * (b[0] - a[0]) + dz * (b[1] - a[1])) / (l * (len || 1))) < 0.95) return false;
+          const t = Math.max(0, Math.min(1, ((m[0] - u[0]) * dx + (m[1] - u[1]) * dz) / (l * l)));
+          return Math.hypot(u[0] + dx * t - m[0], u[1] + dz * t - m[1]) <= COVERED_M && Math.abs((u[2] ?? 0) + ((v[2] ?? 0) - (u[2] ?? 0)) * t - m[2]) <= 2.5;
+        }),
+      );
+      if (covered) end();
+      else {
+        if (cur.length === 0) cur.push(at(k / steps));
+        if (k === steps - 1) cur.push([b[0], b[1], b[2] ?? 0]);
+        else if (cur.length === 1) cur.push(at((k + 1) / steps));
+        else if (cur[cur.length - 1][0] !== b[0]) cur[cur.length - 1] = at((k + 1) / steps);
+      }
+    }
+  }
+  end();
+  return out;
+}
+
+const overlapsBox = (a: readonly number[], b: readonly number[], box: readonly number[]) =>
+  Math.max(a[0], b[0]) >= box[0] && Math.min(a[0], b[0]) <= box[2] && Math.max(a[1], b[1]) >= box[1] && Math.min(a[1], b[1]) <= box[3];
+
+/** Puts each end of a new road that stops by the end of an old one onto it, and notes the height it has to meet there. */
+function joinRoadEnds(pts: ReadonlyArray<readonly number[]>, old: readonly RoadPath[], pins: Map<string, number>): number[][] {
+  const out = pts.map((p) => [p[0], p[1], p[2] ?? 0]);
+  for (const i of [0, out.length - 1]) {
+    const e = out[i];
+    let best: readonly number[] | null = null;
+    let bestD = REJOIN_M;
+    for (const o of old) {
+      for (const q of [o.points[0], o.points[o.points.length - 1]]) {
+        const d = Math.hypot(q[0] - e[0], q[1] - e[1]);
+        if (d < bestD && (d < SAME_CUT_M || Math.abs((q[2] ?? 0) - e[2]) <= REJOIN_HEIGHT_M)) {
+          best = q;
+          bestD = d;
+        }
+      }
+    }
+    if (!best) continue;
+    out[i] = [best[0], best[1], e[2]];
+    pins.set(pointKey(out[i]), best[2] ?? 0);
+  }
+  return out;
+}
+
+const pointKey = (p: readonly number[]) => `${Math.round(p[0] * 10)},${Math.round(p[1] * 10)},${Math.round((p[2] ?? 0) * 2)}`;
+
+/**
+ * Brings the new roads to the heights they have to meet at the old edge
+ * (`pins`) and lets them climb or fall to their own from there, no steeper
+ * than `RAMP_SLOPE`, through as many joined roads as that takes. The old edge
+ * often brought a bridge down to the ground.
+ */
+function easeFromPins(roads: number[][][], pins: Map<string, number>): void {
+  const eased = new Map<string, number>();
+  // Roads that end part way along another one: they follow its height.
+  const raised = roads.filter((r) => r.some((p) => p[2] > 0));
+  const rests: Array<{ end: string; a: number[]; b: number[]; t: number }> = [];
+  for (const r of raised) {
+    for (const e of [r[0], r[r.length - 1]]) {
+      for (const o of raised) {
+        if (o === r) continue;
+        for (let i = 1; i < o.length; i++) {
+          const [a, b] = [o[i - 1], o[i]];
+          if (!overlapsBox(a, b, [e[0] - 1.5, e[1] - 1.5, e[0] + 1.5, e[1] + 1.5])) continue;
+          const dx = b[0] - a[0];
+          const dz = b[1] - a[1];
+          const t = ((e[0] - a[0]) * dx + (e[1] - a[1]) * dz) / (dx * dx + dz * dz || 1);
+          if (t <= 0.001 || t >= 0.999 || Math.hypot(a[0] + dx * t - e[0], a[1] + dz * t - e[1]) > 1.5 || Math.abs(a[2] + (b[2] - a[2]) * t - e[2]) > 1.5) continue;
+          rests.push({ end: pointKey(e), a, b, t });
+        }
+      }
+    }
+  }
+  const links = new Map<string, Array<{ to: string; d: number }>>();
+  const own = new Map<string, number>();
+  for (const r of roads) {
+    r.forEach((p, i) => {
+      const k = pointKey(p);
+      own.set(k, p[2]);
+      if (i === 0) return;
+      const j = pointKey(r[i - 1]);
+      const d = Math.hypot(p[0] - r[i - 1][0], p[1] - r[i - 1][1]);
+      (links.get(k) ?? links.set(k, []).get(k)!).push({ to: j, d });
+      (links.get(j) ?? links.set(j, []).get(j)!).push({ to: k, d });
+    });
+  }
+  const heightOf = (k: string) => eased.get(k) ?? own.get(k) ?? 0;
+  let sources = [...pins];
+  for (let round = 0; round < 4 && sources.length; round++) {
+    const queue = sources.filter(([k, y]) => own.has(k) && (round === 0 || Math.abs(heightOf(k) - y) > 0.3));
+    for (const [k, y] of queue) eased.set(k, y);
+    while (queue.length) {
+      const [k] = queue.shift()!;
+      const y = heightOf(k);
+      for (const { to, d } of links.get(k) ?? []) {
+        if (pins.has(to)) continue;
+        const now = heightOf(to);
+        const next = Math.max(y - d * RAMP_SLOPE, Math.min(y + d * RAMP_SLOPE, now));
+        // Roads steep on their own stay so: only what easing made steeper moves on.
+        if (Math.abs(next - now) < 0.05 || (!eased.has(k) && !eased.has(to))) continue;
+        eased.set(to, next);
+        if (Math.abs(next - (own.get(to) ?? 0)) > 0.05) queue.push([to, next]);
+      }
+    }
+    sources = rests.flatMap(({ end, a, b, t }): Array<[string, number]> => {
+      const y = heightOf(pointKey(a)) + (heightOf(pointKey(b)) - heightOf(pointKey(a))) * t;
+      return pins.has(end) || Math.abs(heightOf(end) - y) <= 0.3 ? [] : [[end, y]];
+    });
+  }
+  const done = roads.map((r) => r.map((p) => heightOf(pointKey(p))));
+  roads.forEach((r, i) => r.forEach((p, k) => (p[2] = done[i][k])));
+}
+
+function buildingBox(e: LevelEntity): { x: number; z: number; w: number; d: number; angle: number } | null {
+  if (!('at' in e) || !('size' in e) || !Array.isArray(e.size)) return null;
+  return { x: e.at[0], z: e.at[2], w: e.size[0], d: e.size[2], angle: -(('yawRad' in e && e.yawRad) || 0) };
+}
+
+/** Whether `old` is the part of `whole` that the old map edge left. */
+function isCutOff(old: LevelEntity, whole: LevelEntity, h: number): boolean {
+  if (old.kind !== whole.kind) return false;
+  if ('points' in whole && whole.points) {
+    const inside = clipPolygon(whole.points as P2[], h);
+    return inside.length >= 3 && whole.points.some((p) => Math.max(Math.abs(p[0]), Math.abs(p[1])) > h + 1) && sameAreaEntity(old, { ...whole, points: inside } as LevelEntity);
+  }
+  if ('line' in whole && whole.line) {
+    const parts = clipPolyline(whole.line as P2[], h);
+    return parts.length === 1 && whole.line.some((p) => Math.max(Math.abs(p[0]), Math.abs(p[1])) > h + 1) && sameAreaEntity(old, { ...whole, line: parts[0] } as LevelEntity);
+  }
+  return false;
+}
+
+/** The parts of a water or ground area outside the old map. */
+function areaOutside(e: LevelEntity, h: number): LevelEntity[] {
+  const r1 = (p: readonly number[]): [number, number] => [Math.round(p[0] * 10) / 10, Math.round(p[1] * 10) / 10];
+  if ('points' in e && e.points) {
+    if (e.points.every((p) => Math.max(Math.abs(p[0]), Math.abs(p[1])) <= h)) return [];
+    if (clipPolygon(e.points as P2[], h).length < 3) return [e];
+    return clipPolygonOutside(e.points as P2[], h).map((points) => ({ ...e, points: points.map(r1) }) as LevelEntity);
+  }
+  if ('line' in e && e.line) return clipPolylineOutside(e.line as P2[], h).map((line) => ({ ...e, line: line.map(r1) }) as LevelEntity);
+  return 'at' in e && e.at && Math.max(Math.abs(e.at[0]), Math.abs(e.at[2] ?? 0)) > h ? [e] : [];
 }
 
 function sameRoadPath(a: ReadonlyArray<readonly number[]>, b: ReadonlyArray<readonly number[]>): boolean {

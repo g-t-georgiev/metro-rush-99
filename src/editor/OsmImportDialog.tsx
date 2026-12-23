@@ -85,6 +85,7 @@ export function OsmImportDialog({ currentLevel, onImport, onMerge, onClose }: Os
   );
   const [maxBuildings, setMaxBuildings] = useState<string>(initialPreset.maxBuildings);
   const [useCache, setUseCache] = useState(true);
+  const [keepInside, setKeepInside] = useState(true);
   const [cacheNotice, setCacheNotice] = useState<string | null>(null);
 
   const [mirrors, setMirrors] = useState<OsmMirrorHealth[] | null>(null);
@@ -147,10 +148,11 @@ export function OsmImportDialog({ currentLevel, onImport, onMerge, onClose }: Os
       centerLat: center ? Number(cfg.lat) : undefined,
       centerLon: center ? Number(cfg.lon) : undefined,
       maxBuildings: Number(cfg.maxBuildings) || undefined,
+      mappedHalfExtent: targetMode === 'merge' && currentLevel && keepInside && half > currentLevel.bounds.halfExtent ? currentLevel.bounds.halfExtent : undefined,
     });
     if (report.roads === 0) throw new Error('No drivable roads found in that area.');
     if (targetMode === 'merge' && currentLevel) {
-      const { level: merged, diff } = mergeOsmLevel(currentLevel, incoming);
+      const { level: merged, diff } = mergeOsmLevel(currentLevel, incoming, { keepInside });
       return { mode: 'merge', level: merged, report, diff, ...meta };
     }
     return { mode: 'replace', level: incoming, report, ...meta };
@@ -434,6 +436,21 @@ export function OsmImportDialog({ currentLevel, onImport, onMerge, onClose }: Os
             </div>
           </div>
         </div>
+
+        {mode === 'merge' && (
+          <label className="flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={keepInside}
+              onChange={(e) => {
+                setKeepInside(e.target.checked);
+                setPreview(null);
+              }}
+              className="accent-emerald-400"
+            />
+            Leave the area already mapped as it is
+          </label>
+        )}
 
         {/* Cache toggle & actions */}
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
