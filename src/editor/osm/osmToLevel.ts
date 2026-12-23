@@ -1,6 +1,7 @@
 import { smoothVerticalTransitions } from '@metro/sim/game/roadNetwork';
 import type { LevelDoc } from '../levelEdits';
 import { chainLines, clipPolygon, clipPolyline, distanceToSegment, fitBox, P2, P3, polygonArea, simplify } from './geometry';
+import { separateRoads } from '../roadOverlaps';
 import { LatLon, OsmData, OsmWay, Tags } from './osmData';
 
 /*
@@ -347,7 +348,7 @@ export function osmToLevel(data: OsmData, opts: OsmImportOptions): { level: Leve
     if (!changed) break;
   }
 
-  const paths: NonNullable<LevelDoc['roads']['paths']> = [];
+  let paths: NonNullable<LevelDoc['roads']['paths']> = [];
   for (const r of roadWays) {
     const pts3: P3[] = r.pts.map((p, i) => {
       const y = height.get(keyFor(r, i)) ?? 0;
@@ -455,6 +456,9 @@ export function osmToLevel(data: OsmData, opts: OsmImportOptions): { level: Leve
       fixEnd(pts.length - 1, pts.length - 2, false);
     }
   }
+
+  // A width guessed from the lane count can reach over the carriageway next to it: narrow both to fit.
+  paths = separateRoads(paths);
 
   // Final path diagnostics: steep segments, max grade, and remaining clearance conflicts.
   let steepSegments = 0;

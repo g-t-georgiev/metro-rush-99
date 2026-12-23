@@ -82,6 +82,8 @@ skill says something else, these rules win:
   entities; `schemaFields.ts` reads field specs from the zod level schema
   and `SchemaForm.tsx` renders them (the inspector, mission, population and
   level forms); `levelWarnings.ts` finds valid-but-wrong layouts;
+  `roadOverlaps.ts` finds roads drawn over each other (forks and merges are
+  fine) and narrows them, for the warnings and for OSM imports;
   `viewport.ts` is the 2D plan camera; `Preview3D.tsx` is the 3D view
   (Plan / Split / 3D in the toolbar), built with the game's own
   `createCityWorld` and `WebGL2Renderer` from the editor's bake and rebuilt

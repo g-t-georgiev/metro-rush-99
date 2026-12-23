@@ -35,6 +35,14 @@ const SAME_LEVEL_M = 2.5;
 const PARALLEL_COS = 0.9;
 /** Roads that meet run into each other near the place they meet: not an overlap. */
 const JOIN_CLEAR_M = 40;
+/**
+ * A slip road leaves (or joins) at a shallow angle, so the two lie on each
+ * other for longer than that. It is a fork while the gap grows at least this
+ * much per metre from where they meet, up to `FORK_MAX_M` away; two roads that
+ * meet and then run on side by side are not.
+ */
+const FORK_SPREAD = 0.04;
+const FORK_MAX_M = 120;
 /** Closer than this, an end of one road is on the other (the bake snaps it there). */
 const JOIN_M = 4;
 /** Shorter stretches and shallower overlaps are kerbs touching. */
@@ -101,7 +109,7 @@ function nearestOn(path: RoadLine, s: Sample): Near | null {
   return best;
 }
 
-/** Where two roads meet: the ends of either that lie on the other. */
+/** Where two roads meet: the ends of either that lie on the other, and where they cross at one height. */
 function joins(a: RoadLine, b: RoadLine): Array<{ x: number; z: number }> {
   const out: Array<{ x: number; z: number }> = [];
   for (const [p, q] of [
@@ -121,6 +129,23 @@ function joins(a: RoadLine, b: RoadLine): Array<{ x: number; z: number }> {
           break;
         }
       }
+    }
+  }
+  for (let i = 1; i < a.points.length; i++) {
+    for (let k = 1; k < b.points.length; k++) {
+      const [p, q, u, v] = [a.points[i - 1], a.points[i], b.points[k - 1], b.points[k]];
+      const rx = q[0] - p[0];
+      const rz = q[1] - p[1];
+      const sx = v[0] - u[0];
+      const sz = v[1] - u[1];
+      const den = rx * sz - rz * sx;
+      if (Math.abs(den) < 1e-9) continue;
+      const t = ((u[0] - p[0]) * sz - (u[1] - p[1]) * sx) / den;
+      const w = ((u[0] - p[0]) * rz - (u[1] - p[1]) * rx) / den;
+      if (t < 0 || t > 1 || w < 0 || w > 1) continue;
+      const ya = (p[2] ?? 0) + ((q[2] ?? 0) - (p[2] ?? 0)) * t;
+      const yb = (u[2] ?? 0) + ((v[2] ?? 0) - (u[2] ?? 0)) * w;
+      if (Math.abs(ya - yb) < SAME_LEVEL_M) out.push({ x: p[0] + rx * t, z: p[1] + rz * t });
     }
   }
   return out;
@@ -149,7 +174,11 @@ export function findRoadOverlaps(paths: readonly RoadLine[]): RoadOverlap[] {
       for (const s of sampled[a]) {
         const near = nearestOn(paths[b], s);
         if (!near || near.cos < PARALLEL_COS || near.distance > reach - MIN_DEPTH_M || Math.abs(near.y - s.y) > SAME_LEVEL_M) continue;
-        if (meet.some((j) => Math.hypot(j.x - s.x, j.z - s.z) < JOIN_CLEAR_M)) continue;
+        const forks = meet.some((j) => {
+          const d = Math.hypot(j.x - s.x, j.z - s.z);
+          return d < JOIN_CLEAR_M || (d < FORK_MAX_M && near.distance >= d * FORK_SPREAD);
+        });
+        if (forks) continue;
         hits.push(s);
         depthM = Math.max(depthM, reach - near.distance);
       }

@@ -3,6 +3,7 @@ import { CityBake, ROAD_HALF_WIDTH_M, surfaceAt } from '@metro/sim/game/cityBake
 import { DECK_THICKNESS_M, RAIL_VIS_W, resolveDeckRailSpans } from '@metro/sim/game/roadDecks';
 import { DECK_MIN_Y_M, edgesFromNodes, nodeY } from '@metro/sim/game/roadNetwork';
 import { entityAnchor, LevelDoc } from './levelEdits';
+import { findRoadOverlaps, RoadLine } from './roadOverlaps';
 import { entityOutlines, EntityShape, pickEntity } from './entityPick';
 
 /**
@@ -111,6 +112,12 @@ function shapeToRoad(s: EntityShape, r: RoadBand): number {
   return best;
 }
 
+/** A drawn road by its place in the file and where it runs. */
+function pathLabel(p: RoadLine, index: number): string {
+  const at = (q: readonly number[]) => `(${Math.round(q[0])}, ${Math.round(q[1])})`;
+  return `road ${index} from ${at(p.points[0])} to ${at(p.points[p.points.length - 1])}`;
+}
+
 export function levelWarnings(doc: LevelDoc, catalog: ContentCatalog, bake: CityBake): LevelWarning[] {
   const out: LevelWarning[] = [];
   const h = doc.bounds.halfExtent;
@@ -162,6 +169,13 @@ export function levelWarnings(doc: LevelDoc, catalog: ContentCatalog, bake: City
       out.push({ message: `${m.kind} mission "${m.id}" has no checkpoints`, mission: i });
     }
   });
+
+  const paths = doc.roads.paths ?? [];
+  for (const o of findRoadOverlaps(paths)) {
+    out.push({
+      message: `${pathLabel(paths[o.a], o.a)} and ${pathLabel(paths[o.b], o.b)} overlap by ${o.depthM.toFixed(1)} m for ${o.lengthM} m near (${Math.round(o.x)}, ${Math.round(o.z)}): narrow them or move one aside`,
+    });
+  }
 
   const audit = auditLevelGeometry(bake, h);
   for (const c of audit.clearanceConflicts) {
