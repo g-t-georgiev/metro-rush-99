@@ -26,9 +26,10 @@ import {
   crosswalkQueueOffset,
   isDiveThreat,
   isHopThreat,
-  isPointOnGroundRoad,
+  isWalkClear,
   pickNextSidewalkSegment,
   planSidewalkErrand,
+  type SidewalkSegment,
   SidewalkNetwork,
 } from '../game/pedestrianRules';
 import { lineOfSightClear, nearestRoadNode, planRoadRoute } from '../game/roadRoute';
@@ -1058,6 +1059,9 @@ export class PolicePursuitSystem extends System {
   public escape: { copCount: number; started: boolean } | null = null;
   /** Seconds until the next roadblock may be set up. */
   private roadblockCooldown = 4;
+  /** The player's camera, so no cop is moved into or out of view. */
+  public frustum: VelocityCameraFrustum | null = null;
+  private readonly sightScratch: StaticCollider[] = [];
   private chaseAgeSec = 0;
   private recentImpactTimer = 0;
   private readonly nearby: StaticCollider[] = [];
@@ -1290,14 +1294,14 @@ export class PolicePursuitSystem extends System {
           if (nodes.length > 0) {
             const seed = i * 19 + Math.floor(ctx.elapsedTime * 3);
             const cand = pickSpacedPatrolNode(nodes, player.position.x, player.position.z, 190, 380, this.otherCopCoords, 120, seed);
-            if (cand && !lineOfSightClear(city.staticColliders, player.position.x, player.position.z, cand.x, cand.z)) {
+            if (cand && !isSpotVisibleToPlayer(city, this.frustum, player.position.x, player.position.z, cand.x, cand.z, this.sightScratch)) {
               const ways = patrolWays(cand);
               const nextId = ways[Math.abs(seed) % ways.length];
               const nextNode = nodes[nextId];
               if (nextNode) {
                 body.position.x = cand.x;
                 body.position.z = cand.z;
-                body.position.y = (body.rideHeight ?? 0.65) + (city.groundHeightAt ? city.groundHeightAt(cand.x, cand.z, 0) : 0);
+                body.position.y = (body.rideHeight ?? 0.65) + (city.groundHeightAt ? city.groundHeightAt(cand.x, cand.z, (cand.y ?? 0) + 0.5) : 0);
                 body.headingRad = Math.atan2(-(nextNode.x - cand.x), -(nextNode.z - cand.z));
                 vec3.set(body.velocity, 0, 0, 0);
                 route.currentNodeId = cand.id;
@@ -1520,7 +1524,11 @@ export class PolicePursuitSystem extends System {
     player: { position: { x: number; z: number }; velocity: { x: number; z: number } },
     dt: number,
   ): void {
-    const nodes = world.requireResource(CityResource).city.roadGraph.nodes;
+    const { city } = world.requireResource(CityResource);
+    const nodes = city.roadGraph.nodes;
+    // Without a camera (a server, a test) nobody is watching.
+    const inView = (x: number, z: number): boolean =>
+      this.frustum !== null && isSpotVisibleToPlayer(city, this.frustum, player.position.x, player.position.z, x, z, this.sightScratch);
     this.roadblockCooldown = Math.max(0, this.roadblockCooldown - dt);
 
     const block = this.roadblock;
@@ -1545,7 +1553,7 @@ export class PolicePursuitSystem extends System {
     const speed = Math.hypot(player.velocity.x, player.velocity.z);
     if (speed < 8) return;
     const site = pickRoadblockSite(nodes, player.position.x, player.position.z, player.velocity.x, player.velocity.z);
-    if (!site) return;
+    if (!site || inView(site.x, site.z)) return;
 
     // Prefer dedicated blocker-role units first, then out-of-sight idle patrol cars.
     const available: number[] = [];
@@ -1559,6 +1567,7 @@ export class PolicePursuitSystem extends System {
         if (pass === 'blocker' ? brain.role !== 'blocker' : brain.chasing) continue;
         const { position } = world.requireComponent(id, KinematicBodyComponent).body;
         if (Math.hypot(position.x - player.position.x, position.z - player.position.z) < ROADBLOCK_CALL_IN_MIN_M) continue;
+        if (inView(position.x, position.z)) continue;
         available.push(id);
       }
     }
@@ -2302,9 +2311,17 @@ function startPause(ped: PedestrianBrainComponent): void {
   ped.pauseSec = ped.pauseMaxSec * (0.3 + 0.7 * (ped.pauseSeed / 2147483648));
 }
 
+/** A next leg starting further away than this gets a leg of its own to walk there. */
+const LINK_MIN_M = 0.8;
+/** A walker further than this from where they should be stops and walks back to their line. */
+const OFF_LINE_M = 2;
+
 const sidewalkNetworkCache = new WeakMap<CityBake, SidewalkNetwork>();
 
-function getSidewalkNetwork(bake: CityBake | undefined): SidewalkNetwork | null {
+function getSidewalkNetwork(
+  bake: CityBake | undefined,
+  isBlocked: ((x: number, z: number) => boolean) | undefined,
+): SidewalkNetwork | null {
   if (!bake || !bake.sidewalkEdges || bake.sidewalkEdges.length === 0) return null;
   let net = sidewalkNetworkCache.get(bake);
   if (!net) {
@@ -2313,10 +2330,49 @@ function getSidewalkNetwork(bake: CityBake | undefined): SidewalkNetwork | null 
       bake.sidewalkEdges,
       bake.roadGraph.crosswalks ?? [],
       bake.groundEdges,
+      isBlocked,
     );
     sidewalkNetworkCache.set(bake, net);
   }
   return net;
+}
+
+/** Puts a walker down on a sidewalk strip, part of the way along it. */
+function placeOnStrip(ped: PedestrianBrainComponent, seg: SidewalkSegment, walkT: number, walkDir: number): void {
+  vec3.set(ped.homeA, seg.ax, 0, seg.az);
+  vec3.set(ped.homeB, seg.bx, 0, seg.bz);
+  ped.walkT = walkT;
+  ped.walkDir = walkDir;
+  ped.routeSegKey = seg.key;
+  ped.errandQueue.length = 0;
+  ped.crossing = null;
+  ped.walkSpeed = ped.baseWalkSpeed;
+  vec3.set(ped.position, lerp(seg.ax, seg.bx, walkT), 0, lerp(seg.az, seg.bz, walkT));
+  ped.headingRad = Math.atan2(-(seg.bx - seg.ax) * walkDir, -(seg.bz - seg.az) * walkDir);
+  vec3.copy(ped.prevPosition, ped.position);
+  ped.prevHeadingRad = ped.headingRad;
+}
+
+/** Walkers whose laid-out walk leads over a road start on the nearest sidewalk instead. */
+function settleWalkers(world: ECSWorld, net: SidewalkNetwork): void {
+  const peds = world.query(PedestrianBrainComponent);
+  for (let i = 0; i < peds.length; i++) {
+    const ped = world.requireComponent(peds[i], PedestrianBrainComponent);
+    if (ped.pauseMaxSec > 0) continue;
+    const { homeA: a, homeB: b } = ped;
+    if (ped.crossing ? !net.onRoad(a.x, a.z) && !net.onRoad(b.x, b.z) : isWalkClear(net, a.x, a.z, b.x, b.z)) continue;
+    let best: SidewalkSegment | null = null;
+    let bestDist = Infinity;
+    for (const seg of net.segments) {
+      if (seg.crossing) continue;
+      const d = Math.hypot((seg.ax + seg.bx) * 0.5 - ped.position.x, (seg.az + seg.bz) * 0.5 - ped.position.z);
+      if (d < bestDist) {
+        best = seg;
+        bestDist = d;
+      }
+    }
+    if (best) placeOnStrip(ped, best, 0.1 + ((i * 17) % 80) * 0.01, i % 2 === 0 ? 1 : -1);
+  }
 }
 
 function pointInsideWallOrWater(
@@ -2407,6 +2463,9 @@ export class PedestrianAISystem extends System {
   private readonly checkColliders: StaticCollider[] = [];
   private readonly nearbyProps: DynamicPropBody[] = [];
   private readonly crosswalkQueueCounts = new Map<string, number>();
+  private settledFor: SidewalkNetwork | null = null;
+  /** The player's camera, so nobody is moved into or out of view. */
+  public frustum: VelocityCameraFrustum | null = null;
   private readonly pedBody: AgentPhysicsBody = {
     position: vec3.create(),
     velocity: vec3.create(),
@@ -2452,11 +2511,13 @@ export class PedestrianAISystem extends System {
 
     const honks = world.events.read(HonkEvent);
     const peds = world.query(PedestrianBrainComponent);
-    const sidewalkEdges = city?.bake?.sidewalkEdges;
-    const roadNodes = city?.roadGraph.nodes;
-    const canStream = Boolean(city && city.halfExtent >= 700 && sidewalkEdges && sidewalkEdges.length > 0 && roadNodes);
-    const sidewalkNet = getSidewalkNetwork(city?.bake);
     const isBlocked = city ? (px: number, pz: number) => pointInsideWallOrWater(city, px, pz, this.checkColliders) : undefined;
+    const sidewalkNet = getSidewalkNetwork(city?.bake, isBlocked);
+    if (sidewalkNet && this.settledFor !== sidewalkNet) {
+      this.settledFor = sidewalkNet;
+      settleWalkers(world, sidewalkNet);
+    }
+    const canStream = city !== undefined && city.halfExtent >= 700 && sidewalkNet !== null && sidewalkNet.segments.length > 0;
 
     for (let i = 0; i < peds.length; i++) {
       const ped = world.requireComponent(peds[i], PedestrianBrainComponent);
@@ -2474,51 +2535,20 @@ export class PedestrianAISystem extends System {
         ped.hopTimer <= 0 &&
         Math.hypot(ped.position.x - player.position.x, ped.position.z - player.position.z) > 440
       ) {
-        const edges = sidewalkEdges!;
-        const nodes = roadNodes!;
-        const step = Math.max(1, Math.floor(edges.length / 24));
-        const start = (i * 13 + Math.floor(ctx.elapsedTime * 5)) % edges.length;
+        const { segments } = sidewalkNet!;
+        const step = Math.max(1, Math.floor(segments.length / 24));
+        const start = (i * 13 + Math.floor(ctx.elapsedTime * 5)) % segments.length;
         for (let k = 0; k < 24; k++) {
-          const e = edges[(start + k * step) % edges.length];
-          const na = nodes[e.a];
-          const nb = nodes[e.b];
-          if (!na || !nb) continue;
-          const dx = nb.x - na.x;
-          const dz = nb.z - na.z;
-          const len = Math.hypot(dx, dz);
-          if (len < 10) continue;
-          const mx = (na.x + nb.x) * 0.5;
-          const mz = (na.z + nb.z) * 0.5;
-          const d = Math.hypot(mx - player.position.x, mz - player.position.z);
-          if (d >= 160 && d <= 380) {
-            const side = i % 2 === 0 ? 1 : -1;
-            const offset = Math.max(2, e.halfWidth - 1.5) * side;
-            const nx = (-dz / len) * offset;
-            const nz = (dx / len) * offset;
-            const ax = na.x + nx;
-            const az = na.z + nz;
-            const bx = nb.x + nx;
-            const bz = nb.z + nz;
-            const walkT = 0.25 + ((i * 17) % 50) * 0.01;
-            const px = lerp(ax, bx, walkT);
-            const pz = lerp(az, bz, walkT);
-            if (isBlocked && isBlocked(px, pz)) continue;
-            if (city?.bake?.groundEdges && isPointOnGroundRoad(nodes, city.bake.groundEdges, px, pz, 0.25)) continue;
-            vec3.set(ped.homeA, ax, 0, az);
-            vec3.set(ped.homeB, bx, 0, bz);
-            ped.walkT = walkT;
-            ped.walkDir = i % 2 === 0 ? 1 : -1;
-            ped.routeSegKey = -1;
-            ped.errandQueue.length = 0;
-            ped.walkSpeed = ped.baseWalkSpeed;
-            ped.position.x = px;
-            ped.position.z = pz;
-            ped.position.y = 0;
-            ped.headingRad = Math.atan2(-dx * ped.walkDir, -dz * ped.walkDir);
-            vec3.copy(ped.prevPosition, ped.position);
-            ped.prevHeadingRad = ped.headingRad;
-            break;
-          }
+          const seg = segments[(start + k * step) % segments.length];
+          if (seg.crossing) continue;
+          const walkT = 0.25 + ((i * 17) % 50) * 0.01;
+          const px = lerp(seg.ax, seg.bx, walkT);
+          const pz = lerp(seg.az, seg.bz, walkT);
+          const d = Math.hypot(px - player.position.x, pz - player.position.z);
+          if (d < 160 || d > 380) continue;
+          if (isSpotVisibleToPlayer(city!, this.frustum, player.position.x, player.position.z, px, pz, this.checkColliders)) continue;
+          placeOnStrip(ped, seg, walkT, i % 2 === 0 ? 1 : -1);
+          break;
         }
       }
 
@@ -2602,7 +2632,12 @@ export class PedestrianAISystem extends System {
           const atCurb = (ped.walkT <= 0 && ped.walkDir > 0) || (ped.walkT >= 1 && ped.walkDir < 0);
           const waiting =
             ped.crossing !== null && atCurb && !mayStartCrossing(ped.crossing.node, ped.crossing.span, ctx.elapsedTime);
-          if (!waiting) ped.walkT += (ped.walkSpeed / segLen) * ped.walkDir * ctx.dt;
+          // Knocked off their line (a dive, a parked car): they walk back to it before going on.
+          const offLine = Math.hypot(
+            lerp(ped.homeA.x, ped.homeB.x, ped.walkT) - ped.position.x,
+            lerp(ped.homeA.z, ped.homeB.z, ped.walkT) - ped.position.z,
+          );
+          if (!waiting && offLine < OFF_LINE_M) ped.walkT += (ped.walkSpeed / segLen) * ped.walkDir * ctx.dt;
           if (!waiting && (ped.walkT >= 1 || ped.walkT <= 0)) {
             const endPt = ped.walkT >= 1 ? ped.homeB : ped.homeA;
             if (ped.pauseMaxSec === 0 && sidewalkNet) {
@@ -2623,7 +2658,16 @@ export class PedestrianAISystem extends System {
                   next = pickNextSidewalkSegment(sidewalkNet, endPt.x, endPt.z, ped.routeSegKey, ped.pauseSeed, isBlocked) ?? undefined;
                 }
               }
-              if (next) {
+              if (next && Math.hypot(next.ax - endPt.x, next.az - endPt.z) > LINK_MIN_M) {
+                // Walk over to where the next leg starts first, rather than cutting the corner through the road.
+                ped.errandQueue.unshift(next);
+                vec3.copy(ped.homeA, endPt);
+                vec3.set(ped.homeB, next.ax, 0, next.az);
+                ped.walkT = 0;
+                ped.walkDir = 1;
+                ped.crossing = null;
+                ped.walkSpeed = ped.baseWalkSpeed;
+              } else if (next) {
                 vec3.set(ped.homeA, next.ax, 0, next.az);
                 vec3.set(ped.homeB, next.bx, 0, next.bz);
                 ped.walkT = 0;

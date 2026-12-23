@@ -444,7 +444,10 @@ export function edgeHeightAt(nodes: readonly CityRoadNode[], e: CityRoadEdge, x:
 }
 
 /** The shortest distance from (x, z) to the centre line of `e`. */
-export function distanceToEdge(nodes: readonly CityRoadNode[], e: CityRoadEdge, x: number, z: number): number {
+/** The part of a road edge the plan lookups need. */
+export type EdgeBand = Readonly<Pick<CityRoadEdge, 'a' | 'b' | 'halfWidth'>>;
+
+export function distanceToEdge(nodes: readonly CityRoadNode[], e: EdgeBand, x: number, z: number): number {
   const A = nodes[e.a];
   const B = nodes[e.b];
   const lx = B.x - A.x;
@@ -470,8 +473,8 @@ export function fromJunctionFrame(axisRad: number, lx: number, lz: number): { x:
 
 /** Size of an `EdgeIndex` cell, metres. */
 const INDEX_CELL_M = 32;
-const indexes = new WeakMap<readonly CityRoadEdge[], Map<number, CityRoadEdge[]>>();
-const NONE: readonly CityRoadEdge[] = [];
+const indexes = new WeakMap<readonly EdgeBand[], Map<number, EdgeBand[]>>();
+const NONE: readonly never[] = [];
 
 function cellKey(ix: number, iz: number): number {
   return (ix + 4096) * 8192 + (iz + 4096);
@@ -481,8 +484,8 @@ function cellKey(ix: number, iz: number): number {
  * The edges of `edges` whose road could cover (x, z): a grid of buckets built
  * once per list (a city has hundreds of stretches, and every wheel asks).
  */
-export function edgesNear(nodes: readonly CityRoadNode[], edges: readonly CityRoadEdge[], x: number, z: number): readonly CityRoadEdge[] {
-  let index = indexes.get(edges);
+export function edgesNear<E extends EdgeBand>(nodes: readonly CityRoadNode[], edges: readonly E[], x: number, z: number): readonly E[] {
+  let index = indexes.get(edges) as Map<number, E[]> | undefined;
   if (!index) {
     index = new Map();
     for (const e of edges) {

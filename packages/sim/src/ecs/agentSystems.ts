@@ -103,6 +103,9 @@ function backOut(body: AgentPhysicsBody, steer: SteeringComponent, dt: number): 
 }
 
 /** Turns toward the steering target, eases speed, feels ahead for walls, and integrates. */
+/** How fast a kinematic car may come down onto the ground below it (m/s). */
+const MAX_SETTLE_MS = 5;
+
 export class AgentLocomotionSystem extends System {
   public readonly name = 'AgentLocomotionSystem';
   public override readonly phase = 'simulation';
@@ -163,7 +166,8 @@ export class AgentLocomotionSystem extends System {
           // Stay gently airborne/supported briefly while steering back inside the guardrails instead of snapping down through the deck.
           body.position.y = Math.max(ride + nextGround, body.position.y - 2.2 * dt);
         } else {
-          body.position.y = ride + nextGround;
+          // Up at once, down no faster than a car settles: a ramp's lip is a dip, not a jolt.
+          body.position.y = Math.max(ride + nextGround, body.position.y - MAX_SETTLE_MS * dt);
         }
       }
     }

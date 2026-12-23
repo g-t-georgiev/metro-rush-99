@@ -225,6 +225,8 @@ export class Simulation {
     this.traffic.timeOfDay = timeOfDay;
     this.traffic.frameBudgetScale = frameBudgetScale;
     this.roamers.frustum = frustum;
+    this.police.frustum = frustum;
+    this.pedestrians.frustum = frustum;
     this.roamers.frameBudgetScale = frameBudgetScale;
   }
 
