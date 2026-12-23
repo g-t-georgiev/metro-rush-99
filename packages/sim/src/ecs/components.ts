@@ -212,6 +212,8 @@ export class TrafficBrainComponent extends Component {
   public yieldCooldown = 0;
   /** Current extra right-hand lateral offset beyond `route.laneOffset` (m). */
   public yieldOffset = 0;
+  /** Getting out of the way of a car coming head on (see headOnThreat). */
+  public dodging = false;
   /** Seconds spent stopped at a green light / box mouth (triggers anti-gridlock drain). */
   public gridlockSec = 0;
   /** Temporary bypass of downstream box-clearance hold so jammed junctions always clear. */
