@@ -17,7 +17,8 @@ const HALF_CYCLE = SIGNAL_GREEN_SEC + SIGNAL_AMBER_SEC + SIGNAL_ALL_RED_SEC;
 export const SIGNAL_CYCLE_SEC = HALF_CYCLE * 2;
 
 /**
- * Cars stop this far before an intersection's centre (roads are 20 m wide).
+ * Cars stop this far before the centre of an intersection of 20 m roads; where
+ * a city's own roads meet, `junctions.ts` works it out from their widths.
  * Far enough that a stopped car's nose stays behind the crosswalk (crosswalks.ts).
  */
 export const STOP_LINE_M = 18;
@@ -61,9 +62,9 @@ export function travelAxis(dx: number, dz: number, axisRad = 0): SignalAxis {
  * of a junction showing `light`. Green, or a car already past the stop line,
  * drives on; amber stops only when there is room; red brakes to the stop line.
  */
-export function signalSpeedLimit(light: SignalLight, distToCentre: number, cruise: number): number {
+export function signalSpeedLimit(light: SignalLight, distToCentre: number, cruise: number, stopM = STOP_LINE_M): number {
   if (light === 'green') return cruise;
-  const toStopLine = distToCentre - STOP_LINE_M;
+  const toStopLine = distToCentre - stopM;
   if (toStopLine < -1) return cruise; // already in the box: clear it
   if (light === 'amber' && toStopLine < AMBER_COMMIT_M) return cruise;
   return cruise * clamp(toStopLine / BRAKE_RAMP_M, 0, 1);
@@ -89,6 +90,8 @@ export interface TrafficObstacle {
   y?: number;
   /** Current ground speed (m/s) if known; used by intersection clearance checks. */
   speedMs?: number;
+  /** Half its length, if known: a car stopped in its turn still has its tail in the lane it left. */
+  halfLength?: number;
 }
 
 /** A car as the box it fills, for telling whether it is in another's way. */
@@ -135,6 +138,12 @@ const MIN_GAP_M = 9;
 const LANE_HALF_WIDTH_M = 2.6;
 /** Everything within `LOOK_AHEAD_M` in the lane is inside a square this far each way. */
 const LOOK_BOX_M = LOOK_AHEAD_M + LANE_HALF_WIDTH_M;
+/** Below this speed (m/s) a car across the lane is standing there, not driving through. */
+const STANDING_MS = 2;
+/** Room left to the tail of such a car. */
+const TAIL_GAP_M = 1.5;
+/** How hard a car brakes for it (m/s²). */
+const TAIL_BRAKE = 4;
 /** Never fully stop for crossing traffic in followSpeedLimit so two mid-junction cars can clear. */
 const CROSSING_MIN_FRACTION = 0.25;
 
@@ -158,6 +167,14 @@ export function followSpeedLimit(
     if (dx > LOOK_BOX_M || dx < -LOOK_BOX_M || dz > LOOK_BOX_M || dz < -LOOK_BOX_M || o === self) continue;
     // A car on the deck above, or the street below, is not in the way.
     if (Math.abs((o.y ?? 0) - (self.y ?? 0)) > 2.5) continue;
+    if (o.halfLength !== undefined && o.speedMs !== undefined && o.speedMs < STANDING_MS) {
+      const tx = dx + Math.sin(o.headingRad) * o.halfLength;
+      const tz = dz + Math.cos(o.headingRad) * o.halfLength;
+      const toTail = tx * fx + tz * fz;
+      if (toTail > 0 && toTail < LOOK_AHEAD_M && Math.abs(tx * fz - tz * fx) < LANE_HALF_WIDTH_M && Math.sin(o.headingRad - self.headingRad) ** 2 > 0.1) {
+        limit = Math.min(limit, Math.sqrt(2 * TAIL_BRAKE * Math.max(0, toTail - (self.halfLength ?? 2.2) - TAIL_GAP_M)));
+      }
+    }
     const along = dx * fx + dz * fz;
     if (along <= 0 || along > LOOK_AHEAD_M) continue;
     if (Math.abs(dx * fz - dz * fx) > LANE_HALF_WIDTH_M) continue;
@@ -185,6 +202,8 @@ export interface PersonOnRoad {
 const PEOPLE_AHEAD_M = 32;
 /** They stop this far short of them. */
 const PEOPLE_GAP_M = 3;
+/** A car does not set off with someone this close to its nose. */
+const PEOPLE_NOSE_M = 0.5;
 /** They leave this much room beside the car. */
 const PEOPLE_SIDE_M = 1.1;
 /** Where the person will be this much later counts too. */
@@ -210,9 +229,14 @@ export function peopleSpeedLimit(
   const inX = viaLen > 0.1 ? (via.x - self.x) / viaLen : -Math.sin(self.headingRad);
   const inZ = viaLen > 0.1 ? (via.z - self.z) / viaLen : -Math.cos(self.headingRad);
   const room = halfWidth + PEOPLE_SIDE_M;
+  const fx = -Math.sin(self.headingRad);
+  const fz = -Math.cos(self.headingRad);
   let limit = cruise;
   for (const p of people) {
     if (Math.abs(p.x - self.x) > PEOPLE_AHEAD_M || Math.abs(p.z - self.z) > PEOPLE_AHEAD_M) continue;
+    // Right at the nose: the car's front sweeps over them before it has turned onto its path.
+    const nose = (p.x - self.x) * fx + (p.z - self.z) * fz;
+    if (nose > 0 && nose < halfLength + PEOPLE_NOSE_M && Math.abs((p.x - self.x) * fz - (p.z - self.z) * fx) < halfWidth + PEOPLE_NOSE_M) return 0;
     for (const t of PEOPLE_AHEAD_SEC) {
       const x = p.x + p.vx * t;
       const z = p.z + p.vz * t;
@@ -242,9 +266,10 @@ export function intersectionClearanceSpeedLimit(
   others: readonly Readonly<TrafficObstacle>[],
   cruise: number,
   laneOffset = 4.2,
+  stopM = STOP_LINE_M,
 ): number {
   if (!isSignalized(targetNode)) return cruise;
-  const toStopLine = distToCentre - STOP_LINE_M;
+  const toStopLine = distToCentre - stopM;
   if (toStopLine < -1 || toStopLine > 26) return cruise;
 
   const sLen = Math.hypot(segDx, segDz);
@@ -253,7 +278,7 @@ export function intersectionClearanceSpeedLimit(
   const uz = segDz / sLen;
   const rx = -uz;
   const rz = ux;
-  const boxRadius = Math.max(6.0, STOP_LINE_M - 4.0);
+  const boxRadius = Math.max(6.0, stopM - 4.0);
   const boxRadiusSq = boxRadius * boxRadius;
   const exitCenterX = targetNode.x + rx * laneOffset;
   const exitCenterZ = targetNode.z + rz * laneOffset;
@@ -393,6 +418,9 @@ export function edgeSpeedLimit(
   return Math.min(cruise, edge.speedLimitMs);
 }
 
+/** This far past the middle of a junction, a crossing car is out of the way. */
+const PASSED_JUNCTION_M = 9;
+
 /**
  * Enforces intersection right-of-way (local side streets yielding to unsignalized
  * arterials) and freeway merge yields when fast cross-traffic approaches the junction.
@@ -404,9 +432,10 @@ export function rightOfWaySpeedLimit(
   distToCentre: number,
   others: readonly Readonly<TrafficObstacle>[],
   cruise: number,
+  stopM = STOP_LINE_M,
 ): number {
   if (!edge || (!edge.yieldsToArterial && !edge.isMerge)) return cruise;
-  const toYieldLine = distToCentre - STOP_LINE_M;
+  const toYieldLine = distToCentre - stopM;
   if (toYieldLine < -1 || toYieldLine > 28) return cruise;
   const fx = -Math.sin(self.headingRad);
   const fz = -Math.cos(self.headingRad);
@@ -424,8 +453,10 @@ export function rightOfWaySpeedLimit(
     // Another vehicle heading through the junction on a crossing/merging path (never yield to stopped cars ahead in the same lane).
     const lateralFromSelf = Math.abs((o.x - self.x) * fz - (o.z - self.z) * fx);
     const isMovingEnough = o.speedMs === undefined || o.speedMs > 2.5;
+    // One that waits, or has driven through and away, holds nobody up.
+    if (!isMovingEnough || (dx * ofx + dz * ofz > 0 && dx * dx + dz * dz > PASSED_JUNCTION_M * PASSED_JUNCTION_M)) continue;
     const isConflictingMerge =
-      isMovingEnough && headingDot > 0.1 && (headingDot < 0.92 || lateralFromSelf > 2.0);
+      headingDot > 0.1 && (headingDot < 0.92 || lateralFromSelf > 2.0);
     if (edge.isMerge ? isConflictingMerge : Math.abs(headingDot) < 0.55) {
       return cruise * clamp(toYieldLine / BRAKE_RAMP_M, 0, 0.55);
     }
@@ -557,6 +588,7 @@ export function detectCrossroadYield(
   distToCentre: number,
   playerPos: { x: number; y: number; z: number },
   playerVel: { x: number; z: number },
+  stopM = STOP_LINE_M,
 ): 'brake' | 'clear' | null {
   if (Math.abs(playerPos.y - (self.y ?? 0)) > 2.8) return null;
   if (distToCentre < 0 || distToCentre > 36) return null;
@@ -577,7 +609,7 @@ export function detectCrossroadYield(
   const align = Math.abs((playerVel.x * sfx + playerVel.z * sfz) / pSpeed);
   if (align > 0.65) return null;
 
-  return distToCentre > STOP_LINE_M - 1 ? 'brake' : 'clear';
+  return distToCentre > stopM - 1 ? 'brake' : 'clear';
 }
 
 /** Default reservation TTL (s) before a stale junction ticket expires to prevent deadlocks. */

@@ -1,5 +1,6 @@
 import type { CityRoadNode } from './cityBake';
-import { fromJunctionFrame, toJunctionFrame } from './roadNetwork';
+import { JunctionLegRoad, MOUTH_TO_CROSSING_M, MOUTH_TO_STOP_M } from './junctions';
+import { CityRoadEdge, distanceToEdge, edgesNear, fromJunctionFrame, toJunctionFrame } from './roadNetwork';
 import {
   signalLight,
   SignalAxis,
@@ -124,6 +125,66 @@ export interface Crosswalk {
   node: CityRoadNode;
   leg: JunctionLeg;
   span: CrosswalkSpan;
+  /** Half the width of the road it crosses (missing on a grid of 20 m roads). */
+  halfWidth?: number;
+  /** The line cars wait behind, across the lanes that come in; missing where cars only leave. */
+  stopBar?: { a: { x: number; z: number }; b: { x: number; z: number } };
+}
+
+/** The sidewalk starts here, past the road's edge: where people wait to cross. */
+const KERB_M = 2.5;
+/** From a road's mouth to the middle of the painted stop line. */
+const MOUTH_TO_BAR_M = MOUTH_TO_CROSSING_M + 3.2;
+
+/**
+ * The crossings of a city whose roads have widths of their own: one straight
+ * over each road of every signalised junction, as wide as that road, just
+ * outside the roads it meets. A road too short for one gets none, nor does one
+ * where another road runs over the place.
+ */
+export function roadCrosswalks(
+  nodes: readonly CityRoadNode[],
+  edges: readonly CityRoadEdge[],
+  roads: ReadonlyMap<number, JunctionLegRoad[]>,
+  isOffRoad: (x: number, z: number) => boolean = () => false,
+): Crosswalk[] {
+  const out: Crosswalk[] = [];
+  for (const node of nodes) {
+    if (!isSignalized(node)) continue;
+    for (const road of roads.get(node.id) ?? []) {
+      const mid = road.at(road.mouthM + MOUTH_TO_CROSSING_M);
+      if (!mid || road.lengthM < road.mouthM + MOUTH_TO_STOP_M || road.edge.freeway || (nodes[road.to].y ?? 0) > 0.3) continue;
+      if (isOffRoad(mid.x, mid.z)) continue;
+      const half = mid.edge.halfWidth;
+      const clear = [-1, -0.5, 0, 0.5, 1].every((t) => {
+        const x = mid.x - mid.uz * half * t;
+        const z = mid.z + mid.ux * half * t;
+        return edgesNear(nodes, edges, x, z).every((e) => e === mid.edge || e.a === mid.edge.a || e.a === mid.edge.b || e.b === mid.edge.a || e.b === mid.edge.b || distanceToEdge(nodes, e, x, z) >= e.halfWidth);
+      });
+      if (!clear) continue;
+      const f = toJunctionFrame(node.axisRad ?? 0, road.ux, road.uz);
+      const ns = Math.abs(f.z) >= Math.abs(f.x);
+      // From the west kerb to the east one, or north to south.
+      const side = (ns ? -f.z : f.x) >= 0 ? 1 : -1;
+      const point = (s: number, m: number) => ({ x: mid.x - mid.uz * s * m, z: mid.z + mid.ux * s * m });
+      const crossing: Crosswalk = {
+        node,
+        leg: ns ? (f.z < 0 ? 'n' : 's') : f.x > 0 ? 'e' : 'w',
+        span: { a: point(-side, half + KERB_M), b: point(side, half + KERB_M), trafficAxis: ns ? 'ns' : 'ew' },
+        halfWidth: half,
+      };
+      const bar = road.at(road.mouthM + MOUTH_TO_BAR_M);
+      const leaves = road.edge.oneWay && road.edge.a === node.id;
+      if (bar && !leaves) {
+        // Cars come in on the left of someone looking out from the junction; on a one-way road, all across.
+        const w = bar.edge.halfWidth - 0.4;
+        const at = (m: number) => ({ x: bar.x + bar.uz * m, z: bar.z - bar.ux * m });
+        crossing.stopBar = { a: at(road.edge.oneWay ? -w : 0.3), b: at(w) };
+      }
+      out.push(crossing);
+    }
+  }
+  return out;
 }
 
 /**

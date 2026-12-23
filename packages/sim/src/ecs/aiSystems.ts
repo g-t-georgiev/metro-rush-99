@@ -35,6 +35,7 @@ import {
   type SidewalkSegment,
   SidewalkNetwork,
 } from '../game/pedestrianRules';
+import { approachOf, DEFAULT_STOP_M } from '../game/junctions';
 import { lineOfSightClear, nearestRoadNode, planRoadRoute } from '../game/roadRoute';
 import { buildEdgeLookup, CityRoadEdge, DECK_MIN_Y_M, distanceToEdge, edgeHeightAt, roadEdgeKey } from '../game/roadNetwork';
 import { cornerSpeed, vehicleHeading } from '../sim/aiDriver';
@@ -90,6 +91,7 @@ import {
   SWERVE_DURATION_SEC,
   SWERVE_OFFSET_M,
   SWERVE_SPEED_FRACTION,
+  isSignalized,
   signalLight,
   signalSpeedLimit,
   TrafficObstacle,
@@ -172,6 +174,8 @@ const SIDE_STREET_LINKS = 6;
 /** A turn is over this far past its junction. */
 const TURN_EXIT_M = 10;
 const PATROL_CORNER_ACCEL = 6.5;
+/** What a side road without lights does where it meets the road running through. */
+const GIVES_WAY = { yieldsToArterial: true } as const;
 /** A cop on patrol cruises at about 58 km/h. */
 const PATROL_SPEED_MS = 16;
 const CHASE_CORNER_ACCEL = 10;
@@ -763,12 +767,15 @@ export class TrafficAISystem extends System {
       }
 
       // Red lights, intersection box-clearance guard, right-of-way yields, edge speed limit, then cars ahead.
-      const segNode = tgtNode;
-      const sx = segDx;
-      const sz = segDz;
-      const sLen = segLen;
-      const distToCentre = ((segNode.x - body.position.x) * sx + (segNode.z - body.position.z) * sz) / sLen;
-      const axis = travelAxis(sx, sz, segNode.axisRad);
+      const distToCentre = (tgtNode.x - body.position.x) * segUx + (tgtNode.z - body.position.z) * segUz;
+      // The junction this road leads up to, maybe past a bend or two.
+      const approach = approachOf(city.roadGraph, curNode.id, tgtNode.id);
+      const segNode = approach?.node ?? tgtNode;
+      const sx = approach?.dirX ?? segUx;
+      const sz = approach?.dirZ ?? segUz;
+      const stopM = approach?.stopM ?? DEFAULT_STOP_M;
+      const toJunction = distToCentre + (approach?.beyondM ?? 0);
+      const axis = approach?.axis ?? travelAxis(sx, sz, segNode.axisRad);
       const light = signalLight(segNode, axis, ctx.elapsedTime);
       const selfObs = this.obstacleOf.get(id)!;
       const postedCruise = edgeSpeedLimit(edge, brain.cruiseSpeed);
@@ -782,36 +789,38 @@ export class TrafficAISystem extends System {
               segNode,
               sx,
               sz,
-              distToCentre,
+              toJunction,
               this.obstacles,
               postedCruise,
               route.laneOffset,
+              stopM,
             );
       // Per-lane intersection occupancy reservation ticket (TTL-bounded so deadlocks never persist).
       let reservationHold = false;
       if (segNode.neighbors.length >= 3) {
-        if (distToCentre > 26 || distToCentre < -6) {
+        if (toJunction > 26 || toJunction < -6) {
           this.reservations.release(id, segNode.id);
         } else if (light !== 'red' && brain.gridlockClearTimer <= 0) {
           const laneKey = Math.round(route.laneOffset * 10);
           const ok = this.reservations.reserve(segNode.id, id, axis, laneKey, ctx.elapsedTime);
-          if (!ok && distToCentre > 8) reservationHold = true;
+          if (!ok && toJunction > 8) reservationHold = true;
         }
       }
-      const yieldLimit = rightOfWaySpeedLimit(selfObs, segNode, edge, distToCentre, this.obstacles, postedCruise);
-      let desiredSpeed = Math.min(signalSpeedLimit(light, distToCentre, postedCruise), trafficLimit, clearLimit, yieldLimit);
+      const giving = approach?.givesWay && !isSignalized(segNode) ? GIVES_WAY : edge;
+      const yieldLimit = rightOfWaySpeedLimit(selfObs, segNode, giving, toJunction, this.obstacles, postedCruise, stopM);
+      let desiredSpeed = Math.min(signalSpeedLimit(light, toJunction, postedCruise, stopM), trafficLimit, clearLimit, yieldLimit);
       if (reservationHold) {
-        desiredSpeed = Math.min(desiredSpeed, signalSpeedLimit('red', distToCentre, postedCruise));
+        desiredSpeed = Math.min(desiredSpeed, signalSpeedLimit('red', toJunction, postedCruise, stopM));
       }
       // Brake in time for the turn ahead, and for people crossing.
       const halfRoad = edge?.halfWidth ?? 8;
       desiredSpeed = Math.min(
         desiredSpeed,
-        turnSpeedLimit(nodes, route, curNode, segNode, distToCentre, halfRoad),
-        crossersSpeedLimit(nodes, route, curNode, segNode, distToCentre, selfObs, body, steer, this.crossers, postedCruise),
+        turnSpeedLimit(nodes, route, curNode, tgtNode, distToCentre, halfRoad),
+        crossersSpeedLimit(nodes, route, curNode, tgtNode, distToCentre, selfObs, body, steer, this.crossers, postedCruise),
       );
       // Hold short of the drawbridge while it is up or about to go up.
-      const bridgeLimit = drawbridgeSpeedLimit(city, curNode, segNode, body.position.x, postedCruise, ctx.elapsedTime);
+      const bridgeLimit = drawbridgeSpeedLimit(city, curNode, tgtNode, body.position.x, postedCruise, ctx.elapsedTime);
       const waitingForBridge = bridgeLimit !== null;
       if (bridgeLimit !== null) desiredSpeed = Math.min(desiredSpeed, bridgeLimit);
 
@@ -868,9 +877,9 @@ export class TrafficAISystem extends System {
       }
 
       // Crossroad fast-approach yield: brake short before the stop line or clear briskly if already committed.
-      const crossYield = detectCrossroadYield(selfObs, segNode, distToCentre, player.position, player.velocity);
+      const crossYield = detectCrossroadYield(selfObs, segNode, toJunction, player.position, player.velocity, stopM);
       if (crossYield === 'brake') {
-        desiredSpeed = Math.min(desiredSpeed, signalSpeedLimit('red', distToCentre, postedCruise));
+        desiredSpeed = Math.min(desiredSpeed, signalSpeedLimit('red', toJunction, postedCruise, stopM));
       } else if (crossYield === 'clear' && light !== 'red') {
         desiredSpeed = Math.max(desiredSpeed, Math.min(trafficLimit, postedCruise * 1.15));
       }
@@ -946,7 +955,7 @@ export class TrafficAISystem extends System {
         // Aim a little ahead along the road, one lane to the left of the car's own.
         const lateral = route.laneOffset - SWERVE_OFFSET_M;
         const pass = Math.min(
-          signalSpeedLimit(light, distToCentre, postedCruise),
+          signalSpeedLimit(light, toJunction, postedCruise, stopM),
           postedCruise * SWERVE_SPEED_FRACTION,
         );
         steer.seek(
@@ -1020,6 +1029,7 @@ function collectObstacles(
     o.y = body.position.y;
     o.headingRad = body.headingRad;
     o.speedMs = Math.hypot(body.velocity.x, body.velocity.z);
+    o.halfLength = body.halfLength ?? 2.2;
     obstacles.push(o);
     obstacleOf.set(id, o);
   }
@@ -1455,8 +1465,10 @@ export class PolicePursuitSystem extends System {
       return;
     }
     const distToCentre = ((tgt.x - x) * sx + (tgt.z - z) * sz) / sLen;
-    const light = signalLight(tgt, travelAxis(sx, sz, tgt.axisRad), elapsedTime);
-    let speed = signalSpeedLimit(light, distToCentre, PATROL_SPEED_MS);
+    const approach = approachOf(city.roadGraph, from.id, tgt.id);
+    const junction = approach?.node ?? tgt;
+    const light = signalLight(junction, approach?.axis ?? travelAxis(sx, sz, tgt.axisRad), elapsedTime);
+    let speed = signalSpeedLimit(light, distToCentre + (approach?.beyondM ?? 0), PATROL_SPEED_MS, approach?.stopM);
     const bridgeLimit = drawbridgeSpeedLimit(city, from, tgt, x, PATROL_SPEED_MS, elapsedTime);
     if (bridgeLimit !== null) speed = Math.min(speed, bridgeLimit);
     // Queue behind the cars ahead, as traffic does.
