@@ -1,24 +1,30 @@
+import { Pause } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { ControlsMapperModal } from './components/ControlsMapperModal';
 import { TouchControls } from './components/TouchControls';
 import { WorldMapModal } from './components/WorldMapModal';
 import { useGameCanvas, useGameEventListener, useGameWorld, useHostState, usePauseWhile } from './hooks';
 import { ControlDrawer, DrawerTab } from './ui/drawer/ControlDrawer';
-import { CompactSpeedo, Dashboard, DisabledNotice } from './ui/hud/Dashboard';
-import { HudHeader } from './ui/hud/HudHeader';
 import { MinimapPanel } from './ui/hud/MinimapPanel';
-import { MissionBanner } from './ui/hud/MissionBanner';
-import { StatusLine } from './ui/hud/StatusLine';
+import { DisabledNotice, RoomNotice } from './ui/hud/CarNotices';
+import { DriveHud } from './ui/hud/DriveHud';
+import { MissionNotes } from './ui/hud/MissionNotes';
+import { useHudLayout } from './ui/hud/useHudLayout';
+import type { Rect } from './game/mirrorLayout';
 import { RearViewMirrorFrame } from './ui/hud/RearViewMirrorFrame';
 import { SplashNotice } from './ui/hud/SplashNotice';
 import { ClassRaceNotice } from './ui/hud/ClassRaceNotice';
 import { RadioNotice } from './ui/hud/RadioNotice';
 import { SyncNotice } from './ui/hud/SyncNotice';
-import { TransitionOverlays } from './ui/hud/TransitionOverlays';
+import { TransitionNotice, TransitionOverlays } from './ui/hud/TransitionOverlays';
 import { UpdateNotice } from './ui/hud/UpdateNotice';
-import { RacePanel } from './ui/hud/RacePanel';
+import { RaceCountdown, RacePanel } from './ui/hud/RacePanel';
 import { ReplayTheatreOverlay } from './ui/hud/ReplayTheatreOverlay';
 import { useTelemetry } from './ui/useTelemetry';
+
+const boxStyle = (r: Rect) => ({ left: r.x, top: r.y, width: r.w, height: r.h });
+/** Messages are sized in `em`, so they grow with the read-outs. */
+const messagePx = (scale: number) => Math.max(14, Math.min(30, 16 * scale));
 
 function detectTouchDevice(): boolean {
   if (typeof window === 'undefined') return false;
@@ -50,6 +56,8 @@ export default function App() {
   const [controlsOpen, setControlsOpen] = useState(false);
   const [worldMapOpen, setWorldMapOpen] = useState(false);
   const [touchEnabled, setTouchEnabled] = useState<boolean>(() => detectTouchDevice());
+
+  const layout = useHudLayout(touchEnabled);
 
   // Freeze the simulation (and the mission clock) while a menu covers the road.
   usePauseWhile('drawer', drawerOpen);
@@ -103,11 +111,6 @@ export default function App() {
     <div className="relative w-screen h-[100dvh] overflow-hidden bg-slate-950 select-none touch-none">
       {/* Full-Viewport WebGL2 City Canvas */}
       <canvas ref={canvasRef} className={`w-full h-full block touch-none ${retroMode ? 'pixelated-canvas' : ''}`} />
-      <SplashNotice />
-      <RadioNotice />
-      <ClassRaceNotice />
-      <UpdateNotice />
-      <SyncNotice />
       <TransitionOverlays />
       {replayActive && <ReplayTheatreOverlay />}
 
@@ -125,43 +128,52 @@ export default function App() {
         </div>
       )}
 
-      {/* Semantic HUD Overlay */}
-      {!replayActive && <RearViewMirrorFrame />}
       {!replayActive && (
-        <div className="pointer-events-none absolute inset-0 z-10 flex flex-col justify-between p-2.5 sm:p-4 md:p-5">
-          <div className="flex flex-col gap-2">
-            <HudHeader
-              drawerOpen={drawerOpen}
-              onOpenGarage={() => openDrawerTo('garage')}
-              onOpenEvents={() => openDrawerTo('missions')}
-              onOpenManual={() => openDrawerTo('manual')}
-              onOpenWorldMap={openWorldMap}
-              onTogglePauseMenu={() => openDrawerTo('world')}
-            />
-
-            <div className="flex items-start justify-between gap-2">
-              <MinimapPanel onOpenWorldMap={openWorldMap} />
-              <div data-hud="mission" className="flex min-w-0 flex-col items-end gap-2">
-                <MissionBanner />
-                {touchEnabled && <CompactSpeedo />}
+        <>
+          <DriveHud layout={layout} />
+          <RearViewMirrorFrame frame={layout.mirror} />
+          <div className="pointer-events-none absolute inset-0 z-10">
+            <MinimapPanel layout={layout} onOpenWorldMap={openWorldMap} />
+            <button
+              type="button"
+              onClick={() => openDrawerTo('world')}
+              className="hud-button hud-text absolute flex items-center justify-center rounded-full"
+              style={boxStyle(layout.menu)}
+              title="Pause & menu (Esc)"
+              aria-label="Pause and menu"
+            >
+              <Pause style={{ width: '50%', height: '50%' }} />
+            </button>
+            {layout.events && (
+              <div data-hud="events" className="absolute flex flex-col items-end gap-3 overflow-y-auto text-right" style={{ ...boxStyle(layout.events), fontSize: messagePx(layout.scale) }}>
+                <MissionNotes />
+                <RacePanel />
               </div>
-            </div>
-            <div className="flex justify-end">
-              <RacePanel />
-            </div>
+            )}
           </div>
-
-          <DisabledNotice />
-
-          <div className={`flex items-end justify-between gap-4 ${touchEnabled ? 'hidden sm:flex sm:mb-24 [@media(max-height:560px)]:hidden' : 'flex'}`}>
-            <StatusLine />
-            <Dashboard />
-          </div>
-        </div>
+        </>
       )}
+      <div data-hud="notices" className="pointer-events-none absolute z-20 flex flex-col items-center gap-2 overflow-y-auto text-center" style={{ ...boxStyle(layout.notices), fontSize: messagePx(layout.scale) }}>
+        <RaceCountdown />
+        <SplashNotice />
+        <DisabledNotice />
+        <TransitionNotice />
+        <ClassRaceNotice />
+        {!layout.events && !replayActive && <MissionNotes />}
+        {!layout.events && !replayActive && <RacePanel compact />}
+        <RadioNotice />
+        <RoomNotice />
+        <SyncNotice />
+        <UpdateNotice />
+      </div>
 
       {touchEnabled && !replayActive && !drawerOpen && !controlsOpen && !worldMapOpen && (
-        <TouchControls touchAdapter={world?.input.touch ?? null} transmissionMode={transmissionMode} />
+        <TouchControls
+          layout={layout}
+          touchAdapter={world?.input.touch ?? null}
+          transmissionMode={transmissionMode}
+          onRewindHeld={(held) => world?.setHudRewindHeld(held)}
+        />
       )}
 
       {drawerOpen && (
@@ -170,6 +182,7 @@ export default function App() {
           onTabChange={setDrawerTab}
           onClose={() => setDrawerOpen(false)}
           onOpenControls={() => setControlsOpen(true)}
+          onOpenWorldMap={openWorldMap}
           touchEnabled={touchEnabled}
           onToggleTouch={() => setTouchEnabled((v) => !v)}
         />

@@ -1,73 +1,46 @@
 import { useState } from 'react';
-import { X } from 'lucide-react';
 import { Minimap2D } from '../../components/Minimap2D';
 import type { CityMapLayout } from '@metro/sim/game/cityBake';
 import { useGameEvent, useGameEventListener } from '../../hooks';
 import { useTelemetry } from '../useTelemetry';
+import type { HudLayout } from './hudLayout';
 
-/** Top-left city minimap (Tab toggles it) and the police pursuit badge. */
-export function MinimapPanel({ onOpenWorldMap }: { onOpenWorldMap?: () => void }) {
+/** The round map (Tab hides it, a click opens the world map) and the map data credit, which stays up either way. */
+export function MinimapPanel({ layout, onOpenWorldMap }: { layout: HudLayout; onOpenWorldMap: () => void }) {
   const [visible, setVisible] = useState(true);
   useGameEventListener('MINIMAP_TOGGLE_REQUESTED', () => setVisible((v) => !v));
   const mapLayout = useGameEvent('WORLD_READY')?.mapLayout ?? null;
-  const policeChasing = useTelemetry((s) => s.policeChasing);
+  const { map, credit, scale } = layout;
 
   return (
-    <div data-hud="minimap" className="pointer-events-auto flex flex-col items-start gap-1">
-      {visible ? (
-        <div className="relative group">
-          <div
-            role={onOpenWorldMap ? 'button' : undefined}
-            tabIndex={onOpenWorldMap ? 0 : undefined}
-            onClick={onOpenWorldMap}
-            onKeyDown={(e) => {
-              if (onOpenWorldMap && (e.key === 'Enter' || e.key === ' ')) {
-                e.preventDefault();
-                onOpenWorldMap();
-              }
-            }}
-            className={onOpenWorldMap ? 'cursor-pointer rounded-full focus-visible:outline-2 focus-visible:outline-cyan-400' : undefined}
-            title={onOpenWorldMap ? 'Open World Map & Fast Travel (Y)' : undefined}
-          >
-            <LiveMinimap layout={mapLayout} />
-          </div>
-          {mapLayout?.attribution && (
-            <p className="max-w-[11rem] mt-0.5 text-[9px] leading-tight text-slate-300/80 bg-slate-950/60 px-1" data-testid="map-attribution">
-              {mapLayout.attribution}
-            </p>
-          )}
-          <button
-            type="button"
-            onClick={() => setVisible(false)}
-            className="absolute top-0 right-0 rounded-full opacity-80 sm:opacity-0 sm:group-hover:opacity-100 bg-slate-950/80 p-0.5 text-slate-300 hover:text-white cursor-pointer"
-            aria-label="Minimize map"
-            title="Toggle Minimap (Tab)"
-          >
-            <X className="w-3 h-3" />
-          </button>
-        </div>
-      ) : (
+    <>
+      {visible && (
         <button
           type="button"
-          onClick={() => setVisible(true)}
-          className="bg-slate-950/80 border border-white/15 px-2.5 py-1 text-xs text-amber-400 font-medium cursor-pointer"
+          data-hud="minimap"
+          onClick={onOpenWorldMap}
+          className="pointer-events-auto absolute cursor-pointer rounded-full focus-visible:outline-3 focus-visible:outline-[#ffc02e]"
+          style={{ left: map.x, top: map.y, width: map.w, height: map.h }}
+          title="Open World Map & Fast Travel (Y)"
         >
-          Show Map (Tab)
+          <LiveMinimap layout={mapLayout} sizePx={map.w} />
         </button>
       )}
-
-      {policeChasing && (
-        <div className="mt-1 flex items-center gap-1.5 bg-red-950/90 border border-red-400/70 px-2.5 py-1 text-[11px] font-mono-tabular font-bold tracking-wider text-red-200 shadow-lg shadow-red-950/60">
-          <span className="w-2 h-2 rounded-full bg-red-400 animate-ping" aria-hidden="true" />
-          <span>POLICE PURSUIT</span>
-        </div>
+      {mapLayout?.attribution && (
+        <p
+          className="hud-text absolute overflow-hidden"
+          style={{ left: credit.x, top: credit.y, maxWidth: credit.w, maxHeight: credit.h, fontSize: Math.max(8, Math.min(12, 10 * scale)), lineHeight: 1.1 }}
+          data-testid="map-attribution"
+        >
+          {mapLayout.attribution}
+        </p>
       )}
-    </div>
+    </>
   );
 }
 
 /** Only mounted while the map is shown, so a hidden map costs no re-renders. */
-function LiveMinimap({ layout }: { layout: CityMapLayout | null }) {
+function LiveMinimap({ layout, sizePx }: { layout: CityMapLayout | null; sizePx: number }) {
   const t = useTelemetry((s) => ({
     playerX: s.playerX,
     playerZ: s.playerZ,
@@ -80,19 +53,5 @@ function LiveMinimap({ layout }: { layout: CityMapLayout | null }) {
     aiMarkers: s.aiMarkers,
     roamerChallenge: s.roamers.challenge,
   }));
-  return (
-    <Minimap2D
-      layout={layout}
-      playerX={t.playerX}
-      playerZ={t.playerZ}
-      playerHeadingRad={t.playerHeadingRad}
-      speedKmh={t.speedKmh}
-      drawbridgeOpenRatio={t.drawbridgeOpenRatio}
-      mission={t.mission}
-      gpsPath={t.gpsPath}
-      remotePeers={t.remotePeers}
-      aiMarkers={t.aiMarkers}
-      roamerChallenge={t.roamerChallenge}
-    />
-  );
+  return <Minimap2D layout={layout} sizePx={sizePx} {...t} />;
 }

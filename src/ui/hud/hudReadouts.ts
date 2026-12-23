@@ -1,0 +1,115 @@
+import { ENGINE_REDLINE_NORM } from '@metro/sim/engine/physics';
+import type { RaceStateDTO } from '@metro/shared';
+import type { TelemetrySnapshot } from '../../game/telemetry';
+
+/** One number on the picture, under its name. */
+export interface Readout {
+  label: string;
+  value: string;
+  /** Drawn in the accent colour: running out, or going wrong. */
+  warn?: boolean;
+}
+
+/** What the driving screen shows now, in words and shares; how it looks is `hudPainter.ts`. */
+export interface HudReadouts {
+  stats: Readout[];
+  time: Readout | null;
+  /** The next stop: its name and distance, and which way it lies from the car's nose. */
+  target: { text: string; bearingRad: number } | null;
+  warning: string | null;
+  /** Shares 0..1; null while there is nothing to say. */
+  damage: number | null;
+  nitro: number | null;
+  trouble: string | null;
+  gear: string;
+  /** Past the redline in a manual box: change up. */
+  shift: boolean;
+  speed: number;
+}
+
+export interface Place {
+  place: number;
+  of: number;
+}
+
+/** The engine is worth a word from here. */
+const HOT_ENGINE_C = 116;
+const HOT_ENGINE_HEAT = 0.72;
+
+/** 84.63 -> "1:24.6" */
+export function formatClock(sec: number): string {
+  const tenths = Math.floor(Math.max(0, sec) * 10 + 1e-6);
+  const m = Math.floor(tenths / 600);
+  const rest = tenths - m * 600;
+  return `${m}:${String(Math.floor(rest / 10)).padStart(2, '0')}.${rest % 10}`;
+}
+
+type Source = Pick<
+  TelemetrySnapshot,
+  'mission' | 'policeChasing' | 'health' | 'engineHealth' | 'engineHeat' | 'engineTempC' | 'nitro' | 'nitroActive' | 'gear' | 'transmissionMode' | 'overRevving' | 'rpmNorm' | 'speedKmh'
+>;
+
+/** Your standing in the room's online race, which the local mission (alone on the road) does not know. */
+export function onlinePlace(race: Readonly<RaceStateDTO> | null, localPeerId: string | null): Place | null {
+  if (!race || race.mode === 'pursuit' || race.phase === 'lobby') return null;
+  const grid = race.racers.filter((r) => r.slot >= 0);
+  const at = grid.findIndex((r) => r.peerId === localPeerId);
+  return at < 0 || grid.length < 2 ? null : { place: at + 1, of: grid.length };
+}
+
+export function hudReadouts(t: Readonly<Source>, online: Place | null = null): HudReadouts {
+  const m = t.mission;
+  const place = online ?? (m.totalRacers > 1 ? { place: m.racePosition, of: m.totalRacers } : null);
+  const driving = m.status === 'idle' || m.status === 'active';
+  const stats: Readout[] = [];
+  let stop: string | null = null;
+
+  if (place) stats.push({ label: 'Place', value: `${place.place}/${place.of}` });
+  if (m.totalLaps > 1) stats.push({ label: 'Lap', value: `${m.lap}/${m.totalLaps}` });
+  if (m.totalCheckpoints > 0 && m.kind !== 'cruise' && m.kind !== 'rampage' && m.kind !== 'escape' && m.kind !== 'stunt') {
+    stop = m.kind === 'delivery' ? 'Drop' : m.kind === 'tail' ? 'Stop' : 'Checkpoint';
+    stats.push({ label: stop, value: `${Math.min(m.checkpointIndex + 1, m.totalCheckpoints)}/${m.totalCheckpoints}` });
+  }
+  if (m.kind === 'rampage') stats.push({ label: 'Smashed', value: `${m.smashProgress}/${m.smashGoal}` });
+  if (m.objective && m.status !== 'completed') stats.push({ label: m.objective.label, value: m.objective.value, warn: m.objective.danger });
+
+  const timed = m.timeRemainingSec > 0 || m.failReason === 'time';
+  const integrity = Math.min(t.health, t.engineHealth);
+  return {
+    stats,
+    time:
+      m.kind === 'cruise'
+        ? null
+        : timed
+          ? { label: 'Time left', value: formatClock(m.timeRemainingSec), warn: m.status === 'active' && m.timeRemainingSec < 10 }
+          : { label: 'Time', value: formatClock(m.elapsedSec) },
+    target: stop && driving && m.targetPosition ? { text: `${m.targetLabel} ${m.distanceMeters} m`.trim(), bearingRad: m.bearingRad } : null,
+    warning: m.wrongWay ? 'Wrong way. Turn around' : t.policeChasing ? 'Police chasing you' : null,
+    damage: integrity < 100 ? 1 - integrity / 100 : null,
+    nitro: t.nitroActive || t.nitro < 0.995 ? t.nitro : null,
+    trouble:
+      t.engineHeat >= HOT_ENGINE_HEAT || t.engineTempC >= HOT_ENGINE_C
+        ? 'Overheating'
+        : t.engineHealth <= 45
+          ? 'Engine failing'
+          : t.engineHealth < 85
+            ? 'Low power'
+            : null,
+    gear: t.gear,
+    shift: t.transmissionMode === 'manual' && (t.overRevving || t.rpmNorm >= ENGINE_REDLINE_NORM),
+    speed: t.speedKmh,
+  };
+}
+
+/** The same in one sentence each, for screen readers. */
+export function hudText(r: Readonly<HudReadouts>): string {
+  const bits = r.stats.map((s) => `${s.label} ${s.value.replace('/', ' of ')}`);
+  if (r.time) bits.push(`${r.time.label} ${r.time.value}`);
+  if (r.target) bits.push(`Next: ${r.target.text}`);
+  if (r.warning) bits.push(r.warning);
+  bits.push(`${r.speed} km/h, gear ${r.gear}`);
+  if (r.damage !== null) bits.push(`Damage ${Math.round(r.damage * 100)}%`);
+  if (r.nitro !== null) bits.push(`N2O ${Math.round(r.nitro * 100)}%`);
+  if (r.trouble) bits.push(r.trouble);
+  return bits.join('. ');
+}
