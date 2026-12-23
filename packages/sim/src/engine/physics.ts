@@ -337,11 +337,13 @@ const WALL_DRAG = 0.5;
  * A car this near a wall touches it. One that slides along sits exactly at the
  * contact distance, where rounding would decide each step anew whether it
  * touches, and a replay on another machine would drift away from the run. The
- * wall's rub fades out over this distance.
+ * wall's hold fades out over this distance.
  */
 const WALL_SKIN_M = 0.001;
 /** Slower than this along a wall is getting nowhere. */
 const WALL_GRIND_MS = 3.5;
+/** Faster than this, forward or back, the leading end of the car turns fully with the wall. */
+const WALL_LEAD_FROM_MS = 2;
 /** What is left of a scrape's strength a step after the last touch. */
 const SCRAPE_HOLD = 0.8;
 /**
@@ -2020,7 +2022,9 @@ export class RaycastVehicle {
    * substeps see the same contact. Gives the change of speed for the damage.
    */
   private meetWall(v: { x: number; z: number }, nx: number, nz: number, fx: number, fz: number, lead: number, metal: boolean, dt: number, friction = WALL_FRICTION, touch = 1): number {
-    const into = Math.max(0, -(v.x * nx + v.z * nz));
+    const speedIn = Math.max(0, -(v.x * nx + v.z * nz));
+    const into = speedIn * touch;
+    const left = speedIn - into;
     const tx = -nz;
     const tz = nx;
     let along = v.x * tx + v.z * tz;
@@ -2029,8 +2033,8 @@ export class RaycastVehicle {
     this.wallDragDone = Math.max(this.wallDragDone, touch);
     along = Math.sign(along) * Math.max(0, Math.abs(along) - rub);
     if (into > 0) {
-      v.x = tx * along + nx * out;
-      v.z = tz * along + nz * out;
+      v.x = tx * along + nx * (out - left);
+      v.z = tz * along + nz * (out - left);
     } else {
       const off = v.x * nx + v.z * nz;
       v.x = tx * along + nx * off;
@@ -2047,10 +2051,12 @@ export class RaycastVehicle {
       const turn = dz * nx - dx * nz;
       const side = Math.sign(turn);
       const share = Math.abs(turn);
+      // Which end leads is a toss-up at a standstill, so there neither does.
+      const hold = touch * Math.min(1, Math.abs(this.forwardSpeedMs) / WALL_LEAD_FROM_MS);
       let spin = this.angularVelocity.y * side;
-      if (spin < 0) spin *= 1 - share;
+      if (spin < 0) spin *= 1 - share * hold;
       const want = Math.min(WALL_ALIGN_MAX, WALL_ALIGN * Math.max(0, pointsIn)) * share * clamp(Math.abs(along) / WALL_ALIGN_FROM_MS, 0, 1);
-      if (spin < want) spin += (want - spin) * (1 - Math.exp(-WALL_ALIGN_GAIN * dt)) * touch;
+      if (spin < want) spin += (want - spin) * (1 - Math.exp(-WALL_ALIGN_GAIN * dt)) * hold;
       if (side !== 0) this.angularVelocity.y = spin * side;
     }
 

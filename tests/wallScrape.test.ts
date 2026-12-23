@@ -96,24 +96,40 @@ test('a car that stands at a wall is not turned by it', () => {
   expect(2 * Math.atan2(car.rotation.y, car.rotation.w)).toBeCloseTo(-0.5, 1);
 });
 
-test('a car put back from its saved state in mid-scrape goes on as it did', () => {
-  // Server replays of time trials and predicted online cars depend on this.
+describe('a second driven again from a saved state', () => {
+  // The server checks time trials this way, and online cars are corrected this way. The browser's
+  // Math differs from the server's in the last digit, so the copy starts a hair off.
   const cfg = vehicleConfigFromSpec(getVehicleArchetype('kestrel_gt'));
-  const step = (car: RaycastVehicle) => car.step({ throttle: 1, brake: 0, steer: -0.6, handbrake: false }, railPieces, [], 5000, DT);
-  const first = new RaycastVehicle(0, 0.65, 0, 0, cfg);
-  first.reset(-2, 0.65, 300, -0.2);
-  first.velocity.x = 6;
-  first.velocity.z = -30;
-  for (let i = 0; i < 40; i++) step(first);
-  expect(first.lastScrapeIntensity).toBeGreaterThan(0.2);
-  const second = new RaycastVehicle(0, 0.65, 0, 0, cfg);
-  second.loadDynamics(first.saveDynamics());
-  for (let i = 0; i < 60; i++) {
-    step(first);
-    step(second);
-  }
-  expect(Math.hypot(second.position.x - first.position.x, second.position.z - first.position.z)).toBeLessThan(0.01);
-  expect(Math.hypot(second.velocity.x - first.velocity.x, second.velocity.z - first.velocity.z)).toBeLessThan(0.05);
+  const drift = (deg: number, kmh: number, steer: number): number => {
+    const step = (car: RaycastVehicle) => car.step({ throttle: 1, brake: 0, steer, handbrake: false }, railPieces, [], 5000, DT);
+    const a = (deg * Math.PI) / 180;
+    const first = new RaycastVehicle(0, 0.65, 0, 0, cfg);
+    first.reset(-cfg.halfLength * Math.sin(a) - cfg.halfWidth * Math.cos(a) - 0.4, 0.65, 300, -a);
+    first.velocity.x = (Math.sin(a) * kmh) / 3.6;
+    first.velocity.z = (-Math.cos(a) * kmh) / 3.6;
+    let worst = 0;
+    for (let sec = 0; sec < 4; sec++) {
+      const second = new RaycastVehicle(0, 0.65, 0, 0, cfg);
+      second.loadDynamics(first.saveDynamics());
+      second.detachedParts = { ...first.detachedParts }; // the server's car lost its bumpers on the way, too
+      second.position.x += 1e-13;
+      second.velocity.x += 1e-14;
+      for (let i = 0; i < 60; i++) {
+        step(first);
+        step(second);
+      }
+      worst = Math.max(worst, Math.hypot(second.position.x - first.position.x, second.position.z - first.position.z));
+    }
+    return worst;
+  };
+
+  test('scraping along a rail comes out the same', () => {
+    for (const deg of [3, 8, 15, 25]) for (const steer of [0, -0.6]) expect(drift(deg, 120, steer), `${deg} degrees, steer ${steer}`).toBeLessThan(0.1);
+  });
+
+  test('so does going on after a crash that tore the bumper off', () => {
+    for (const deg of [50, 70, 90]) expect(drift(deg, 140, 0), `${deg} degrees`).toBeLessThan(0.1);
+  });
 });
 
 test('a car that creeps along a wall it wants to cross says so, one that scrapes along at speed does not', () => {

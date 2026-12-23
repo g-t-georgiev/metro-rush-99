@@ -62,6 +62,11 @@ skill says something else, these rules win:
   (`MusicPlayer`) plays a radio station definition live, scheduling notes
   ahead of the audio clock, with an intensity (speed, police chase) that
   switches tracks and opens a filter.
+  Walls (`meetWall` in `physics.ts`, for buildings, rails, map edge and
+  raised edges) take only the speed into them, rub gently along and turn the
+  nose to run beside them. Keep every part of a contact smooth (fade it,
+  never switch it): the server drives each run again and refuses one that
+  drifts 0.25 m within a second.
 - `src/ecs/` — data-only ECS: sim components (`components.ts`), client-only
   ones for drawing, the camera and engine voices (`presentationComponents.ts`), world resources
   (`resources.ts`), per-step ECS events (`events.ts`), the sim's own fixed
