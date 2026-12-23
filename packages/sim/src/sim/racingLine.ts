@@ -1,7 +1,7 @@
 import { clamp } from '../engine/math';
 import { raycastWorld, SpatialHashGrid, StaticCollider } from '../engine/physics';
 import type { CityRoadGraph } from '../game/cityBake';
-import { edgesNear } from '../game/roadNetwork';
+import { distanceToEdge, edgesNear } from '../game/roadNetwork';
 import { planRoadRoute, RoutePoint } from '../game/roadRoute';
 
 /** Standard gravitational acceleration for lateral grip curve v = sqrt(mu * g * R). */
@@ -267,11 +267,15 @@ export function buildTrackRibbon(
     if (options.roadGraph?.edges && options.roadGraph.nodes.length > 0) {
       const nearEdges = edgesNear(options.roadGraph.nodes, options.roadGraph.edges, curr.x, curr.z);
       if (nearEdges.length > 0) {
-        let bestHw = 0;
-        for (let k = 0; k < nearEdges.length; k++) {
-          if (nearEdges[k].halfWidth > bestHw) bestHw = nearEdges[k].halfWidth;
+        // The road the line runs on, not a wider one beside it.
+        let bestDist = Infinity;
+        for (const e of nearEdges) {
+          const d = distanceToEdge(options.roadGraph.nodes, e, curr.x, curr.z);
+          if (d < bestDist - 0.1 || (d < bestDist + 0.1 && e.halfWidth < roadHalfWidth)) {
+            bestDist = Math.min(d, bestDist);
+            roadHalfWidth = e.halfWidth;
+          }
         }
-        if (bestHw > 0) roadHalfWidth = bestHw;
       }
     }
 
@@ -529,6 +533,40 @@ export function advanceRibbonIndex(ribbon: TrackRibbon, fromIndex: number, forwa
     steps++;
   }
   return idx;
+}
+
+/** How far past the usable width a straight line to the aim point may cut a corner. */
+const CUT_SLACK_M = 0.4;
+
+/**
+ * The sample to aim at from (x, z): up to `forwardM` on, but no further than
+ * a straight line there, `lateralOffsetM` off the centre, stays on the road.
+ * Never nearer than `minM`, so a car that is off the line can still join it.
+ */
+export function sightedRibbonIndex(ribbon: TrackRibbon, fromIndex: number, x: number, z: number, lateralOffsetM: number, minM: number, forwardM: number): number {
+  const { samples } = ribbon;
+  const last = advanceRibbonIndex(ribbon, fromIndex, forwardM);
+  let best = advanceRibbonIndex(ribbon, fromIndex, minM);
+  for (let i = best; i !== last; ) {
+    i = (i + 1) % samples.length;
+    const aim = sampleCorridorPoint(samples[i], lateralOffsetM);
+    const [dx, dz] = [aim.x - x, aim.z - z];
+    let clear = true;
+    for (let k = (fromIndex + 1) % samples.length; k !== i && clear; k = (k + 1) % samples.length) {
+      const s = samples[k];
+      // Where the straight line passes this sample, how far to its side.
+      const along = dx * s.tx + dz * s.tz;
+      const t = ((s.cx - x) * s.tx + (s.cz - z) * s.tz) / along;
+      if (Math.abs(along) < 1e-3) clear = false;
+      else if (t > 0 && t < 1) {
+        const side = (x + dx * t - s.cx) * s.nx + (z + dz * t - s.cz) * s.nz;
+        clear = side > -(s.leftBoundM - DEFAULT_MARGIN_M + CUT_SLACK_M) && side < s.rightBoundM - DEFAULT_MARGIN_M + CUT_SLACK_M;
+      }
+    }
+    if (!clear) break;
+    best = i;
+  }
+  return best;
 }
 
 /**
