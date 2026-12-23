@@ -23,9 +23,18 @@ export const RAIL_VIS_W = 0.42;
 export const RAIL_COL_W = 0.62;
 /** Below this elevation above ground, a ramp is a flush touchdown apron (no rail drawn or collided). */
 export const RAIL_MIN_ACTIVE_Y = 0.45;
-/** Below this elevation, ground cross-streets open the touching ramp side (visual + collider together). */
-export const RAIL_GROUND_CLEAR_Y = 2.6;
+/** Longest single rail; openings are cut to the nearest `RAIL_PIECE_M`. */
 const RAIL_SEG_M = 8;
+const RAIL_PIECE_M = 2;
+/** Rail colliders overlap by this much, so no gap opens at a joint. */
+const RAIL_JOINT_M = 0.3;
+/** Collider height of a rail above the deck, and how far below the surface it starts. */
+const RAIL_COL_H = 1.25;
+const RAIL_ANCHOR_M = 0.35;
+/** A rail may stand this far into another road's edge strip, where no car drives. */
+const RAIL_KEEP_OUT_M = 0.6;
+/** Height a car needs over its road. */
+const CAR_CLEAR_M = 1.4;
 
 export interface DeckPillar {
   x: number;
@@ -181,68 +190,66 @@ export function resolveDeckRailSpans(
   // In mergePlacedMeshes(yaw = atan2(dx, dz)), local +x is (uz, -ux), local -x is (-uz, ux).
   const rx = uz;
   const rz = -ux;
-  const segs = Math.max(1, Math.ceil(len / RAIL_SEG_M));
+  const pieces = Math.max(1, Math.ceil(len / RAIL_PIECE_M));
   const lateralOff = Math.max(0.5, e.halfWidth - railWidth * 0.5);
+  const isGround = !decks.includes(e);
   const spans: DeckRailSpan[] = [];
 
-  for (let s = 0; s < segs; s++) {
-    const t0 = s / segs;
-    const t1 = (s + 1) / segs;
-    const tMid = (t0 + t1) * 0.5;
-    const y0 = ya + rise * t0;
-    const y1 = ya + rise * t1;
-    const baseY = ya + rise * tMid;
-    if (Math.max(y0, y1) < RAIL_MIN_ACTIVE_Y) {
-      spans.push({ t0, t1, left: false, right: false, baseY });
-      continue;
-    }
-
-    const sideOpen = (sideSign: -1 | 1): boolean => {
-      for (const frac of [0.22, 0.5, 0.78]) {
-        const ts = t0 + (t1 - t0) * frac;
-        const yHere = ya + rise * ts;
-        const px = A.x + dx * ts + rx * lateralOff * sideSign;
-        const pz = A.z + dz * ts + rz * lateralOff * sideSign;
-        const ox = A.x + dx * ts + rx * e.halfWidth * sideSign;
-        const oz = A.z + dz * ts + rz * e.halfWidth * sideSign;
-        for (const other of decks) {
-          if (other === e) continue;
-          const dCenter = distanceToEdge(nodes, other, px, pz);
-          const dOuter = distanceToEdge(nodes, other, ox, oz);
-          const reach = other.halfWidth + railWidth * 0.35;
-          if (dCenter < other.halfWidth - 0.1 || dOuter < reach) {
-            const oy = deckSurfaceY(nodes, other, px, pz);
-            if (Math.abs(oy - yHere) <= ROAD_LEVEL_M + 0.3) return true;
-          }
-        }
-        if (yHere < RAIL_GROUND_CLEAR_Y && groundEdges.length > 0) {
-          for (const g of groundEdges) {
-            const ga = nodes[g.a];
-            const gb = nodes[g.b];
-            const gdx = gb.x - ga.x;
-            const gdz = gb.z - ga.z;
-            const gLen = Math.hypot(gdx, gdz) || 1;
-            // Only open sides where a crossing/merging ground street meets the ramp flank (not a collinear continuation).
-            const align = Math.abs((gdx * ux + gdz * uz) / gLen);
-            if (align >= 0.85) continue;
-            const dCenter = distanceToEdge(nodes, g, px, pz);
-            const dOuter = distanceToEdge(nodes, g, ox, oz);
-            if (dCenter < g.halfWidth + 0.35 || dOuter < g.halfWidth + 0.65) return true;
-          }
-        }
+  const sideOpen = (sideSign: -1 | 1, t0: number, t1: number): boolean => {
+    for (const ts of [t0, (t0 + t1) * 0.5, t1]) {
+      const yHere = ya + rise * ts;
+      const px = A.x + dx * ts + rx * lateralOff * sideSign;
+      const pz = A.z + dz * ts + rz * lateralOff * sideSign;
+      if (barrierInRoad(nodes, groundEdges, e, px, pz, yHere) || barrierInRoad(nodes, decks, e, px, pz, yHere)) return true;
+      // Another deck at this height running along the edge: a merge, so the way across stays open.
+      const ox = A.x + dx * ts + rx * e.halfWidth * sideSign;
+      const oz = A.z + dz * ts + rz * e.halfWidth * sideSign;
+      for (const other of edgesNear(nodes, decks, ox, oz)) {
+        if (other === e || e.a === other.a || e.a === other.b || e.b === other.a || e.b === other.b) continue;
+        if (distanceToEdge(nodes, other, ox, oz) < other.halfWidth && Math.abs(deckSurfaceY(nodes, other, ox, oz) - yHere) <= ROAD_LEVEL_M * 0.5) return true;
       }
-      return false;
-    };
+    }
+    return false;
+  };
 
-    spans.push({
-      t0,
-      t1,
-      left: !sideOpen(-1),
-      right: !sideOpen(1),
-      baseY,
-    });
+  for (let s = 0; s < pieces; s++) {
+    const t0 = s / pieces;
+    const t1 = (s + 1) / pieces;
+    const low = isGround || Math.max(ya + rise * t0, ya + rise * t1) < RAIL_MIN_ACTIVE_Y;
+    const left = !low && !sideOpen(-1, t0, t1);
+    const right = !low && !sideOpen(1, t0, t1);
+    // Join pieces alike into one rail, up to its longest length.
+    const last = spans[spans.length - 1];
+    if (last && last.left === left && last.right === right && (t1 - last.t0) * len <= RAIL_SEG_M + 1e-6) {
+      last.t1 = t1;
+      last.baseY = ya + rise * (last.t0 + t1) * 0.5;
+    } else {
+      spans.push({ t0, t1, left, right, baseY: ya + rise * (t0 + t1) * 0.5 });
+    }
   }
   return spans;
+}
+
+/**
+ * Whether a barrier standing at (x, z) on a deck at height `y` would be in
+ * the way of cars on another road: inside its carriageway, at a height a car
+ * there would hit. Rails keep off every such road, whichever way it runs.
+ */
+export function barrierInRoad(
+  nodes: readonly CityRoadNode[],
+  edges: readonly CityRoadEdge[],
+  self: CityRoadEdge | null,
+  x: number,
+  z: number,
+  y: number,
+): boolean {
+  for (const other of edgesNear(nodes, edges, x, z)) {
+    if (other === self) continue;
+    if (distanceToEdge(nodes, other, x, z) >= other.halfWidth - RAIL_KEEP_OUT_M) continue;
+    const roadY = deckSurfaceY(nodes, other, x, z);
+    if (roadY < y + RAIL_COL_H && roadY + CAR_CLEAR_M > y - RAIL_ANCHOR_M) return true;
+  }
+  return false;
 }
 
 /** Backwards-compatible wrapper for callers that only check adjacent decks. */
@@ -264,7 +271,6 @@ export function bakeRoadDecks(nodes: readonly CityRoadNode[], edges: readonly Ci
   const decks = edges.filter((e) => isDeckEdge(nodes, e));
   const groundRoads = edges.filter((other) => !isDeckEdge(nodes, other));
   const padWidth = new Map<number, { halfWidth: number; yaw: number }>();
-  const RAIL_COL_H = 1.25;
   const RAIL_VIS_H = 1.05;
 
   for (const e of decks) {
@@ -310,8 +316,8 @@ export function bakeRoadDecks(nodes: readonly CityRoadNode[], edges: readonly Ci
       const segLen = len * (span.t1 - span.t0);
       const mx = lo.x + dx * tMid;
       const mz = lo.z + dz * tMid;
-      const railBase = Math.max(0, minY - 0.35);
-      const railHeight = RAIL_COL_H + (maxY - minY) + 0.35;
+      const railBase = Math.max(0, minY - RAIL_ANCHOR_M);
+      const railHeight = RAIL_COL_H + (maxY - minY) + RAIL_ANCHOR_M;
       if (span.left) {
         colliders.push(
           createBoxCollider(
@@ -320,7 +326,7 @@ export function bakeRoadDecks(nodes: readonly CityRoadNode[], edges: readonly Ci
             mz - rz * lateralColOff,
             RAIL_COL_W,
             railHeight,
-            segLen + 0.55,
+            segLen + RAIL_JOINT_M,
             yaw,
           ),
         );
@@ -333,7 +339,7 @@ export function bakeRoadDecks(nodes: readonly CityRoadNode[], edges: readonly Ci
             mz + rz * lateralColOff,
             RAIL_COL_W,
             railHeight,
-            segLen + 0.55,
+            segLen + RAIL_JOINT_M,
             yaw,
           ),
         );
@@ -394,16 +400,14 @@ export function bakeRoadDecks(nodes: readonly CityRoadNode[], edges: readonly Ci
         const oz = Math.cos(mid);
         const cx = n.x + ox * (halfWidth - RAIL_VIS_W * 0.5);
         const cz = n.z + oz * (halfWidth - RAIL_VIS_W * 0.5);
-        const insideDeck = decks.some(
-          (d) =>
-            distanceToEdge(nodes, d, cx, cz) < d.halfWidth - 0.35 &&
-            Math.abs(deckSurfaceY(nodes, d, cx, cz) - ny) <= ROAD_LEVEL_M + 0.35,
-        );
-        if (insideDeck) continue;
-        if (ny < RAIL_GROUND_CLEAR_Y && groundRoads.some((g) => distanceToEdge(nodes, g, cx, cz) < g.halfWidth + 0.5)) {
-          continue;
-        }
         const chordLen = Math.max(2.8, Math.min(Math.min(8.5, halfWidth * 1.4), 2 * halfWidth * Math.sin(Math.min(gap, 2.2) * 0.5) * 0.55));
+        // Keep it out of every road's lanes, its ends included.
+        const inRoad = [-0.5, 0, 0.5].some((f) => {
+          const ex = cx + oz * chordLen * f;
+          const ez = cz - ox * chordLen * f;
+          return barrierInRoad(nodes, decks, null, ex, ez, ny) || barrierInRoad(nodes, groundRoads, null, ex, ez, ny);
+        });
+        if (inRoad) continue;
         const baseY = Math.max(0, ny - 0.25);
         const padRail: DeckPadRail = {
           x: cx,

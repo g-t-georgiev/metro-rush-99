@@ -359,6 +359,9 @@ export function markFreewayJunctions(nodes: CityRoadNode[], edges: readonly City
   }
 }
 
+/** From a lane's centre to the road's edge at least this much: half a car plus the rail. */
+const LANE_EDGE_CLEAR_M = 1.6;
+
 /** Canonical symmetric key for an undirected road edge `(a, b)`. */
 export function roadEdgeKey(a: number, b: number): string {
   return a < b ? `${a}:${b}` : `${b}:${a}`;
@@ -397,7 +400,8 @@ export function annotateRoadGraphEdges(nodes: readonly CityRoadNode[], edges: Ci
         ? 1
         : Math.max(1, Math.min(2, Math.round(e.halfWidth / 4.5)));
     e.lanesPerSide = lanes;
-    e.laneOffsetM = Math.max(2.4, Math.min(4.8, e.halfWidth * 0.44));
+    // On a narrow ramp the lane moves in, so a car keeps clear of the rail.
+    e.laneOffsetM = Math.min(Math.max(2.4, Math.min(4.8, e.halfWidth * 0.44)), Math.max(1, e.halfWidth - LANE_EDGE_CLEAR_M));
     e.speedLimitMs = e.freeway ? 26 : e.local ? 11.5 : e.halfWidth >= 9 ? 16 : 14;
 
     const aNoSignal = Boolean(nodes[e.a]?.noSignal);
