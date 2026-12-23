@@ -262,6 +262,13 @@ skill says something else, these rules win:
   population onto the `osm:import` output (steps in the script's header; the
   extract in `data/osm/` is git-ignored). Garage unlocks count wins from
   every listed city.
+  Both cities are 3.6 km a side. `scripts/levels/expandCity.ts <id> <OSM
+  folder>` grew them from the 2.2 km the design scripts made (old streets and
+  missions stay as they were, so `revision` did too): it merges map data round
+  them, repairs ramp heights (`roadHeights.ts`), drops roads nothing leads to
+  and lays the outer missions, walkers and crowds. Anything in the bake or the
+  visuals that asks "what is near here" must use an index (`boxGrid.ts`,
+  `NetworkIndex` in `roadNetwork.ts`), never a pass over the whole city.
   The original hand-made city is `content/levels/midtown-classic/`, kept
   with `hidden: true` (out of level select, still in the editor): tests that
   need a fixed layout use it through `tests/midtown.ts`. Streets drawn as

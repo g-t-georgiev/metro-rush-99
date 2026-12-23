@@ -9,6 +9,10 @@ import { CityRoadEdge, DECK_MIN_Y_M, distanceToEdge, edgeHeightAt, edgesNear, is
  * concrete pillars hold the decks up wherever they don't stand on a road.
  */
 
+/** Whether (x, z) can be within `reach` of the road a-b at all: a cheap look before measuring. */
+const withinReach = (a: { x: number; z: number }, b: { x: number; z: number }, x: number, z: number, reach: number): boolean =>
+  x > Math.min(a.x, b.x) - reach && x < Math.max(a.x, b.x) + reach && z > Math.min(a.z, b.z) - reach && z < Math.max(a.z, b.z) + reach;
+
 /** Deck slab, from the road surface down. */
 export const DECK_THICKNESS_M = 1.2;
 /** About this far apart along a deck. */
@@ -364,6 +368,7 @@ export function bakeRoadDecks(nodes: readonly CityRoadNode[], edges: readonly Ci
         edges.some(
           (other) =>
             other !== e &&
+            withinReach(nodes[other.a], nodes[other.b], x, z, other.halfWidth + PILLAR_HALF_M + 1) &&
             edgeHeightAt(nodes, other, x, z) < top + 0.1 &&
             distanceToEdge(nodes, other, x, z) < other.halfWidth + PILLAR_HALF_M + 1,
         )

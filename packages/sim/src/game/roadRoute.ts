@@ -1,4 +1,5 @@
-import { AGENT_STEP_HEIGHT, boxLocalPoint, StaticCollider } from '../engine/physics';
+import { AGENT_STEP_HEIGHT, boxLocalPoint, StaticBoxCollider, StaticCollider } from '../engine/physics';
+import { BoxGrid } from './boxGrid';
 import type { CityRoadGraph, CityRoadNode } from './cityBake';
 
 export interface RoutePoint {
@@ -15,14 +16,15 @@ export interface RoutePoint {
  */
 export function closeBlockedRoadNodes(nodes: CityRoadNode[], colliders: readonly StaticCollider[]): number[] {
   const closed = new Set<number>();
+  // Thin parapet guardrails along raised road edges must never close adjacent forks/junctions.
+  const boxes = new BoxGrid(
+    colliders.filter((c): c is StaticBoxCollider => c.kind === 'box' && c.max.y > AGENT_STEP_HEIGHT && Math.min(c.max.x - c.min.x, c.max.z - c.min.z) > 0.65),
+  );
   for (const node of nodes) {
-    for (const c of colliders) {
-      if (c.kind !== 'box' || c.max.y <= AGENT_STEP_HEIGHT) continue;
+    for (const c of boxes.near(node.x, node.z)) {
       // Something under a raised junction (a pillar) doesn't block it, nor something high overhead (an overpass or its rail).
       const ny = node.y ?? 0;
       if (ny >= c.max.y || c.min.y > ny + AGENT_STEP_HEIGHT) continue;
-      // Thin parapet guardrails along raised road edges must never close adjacent forks/junctions.
-      if (Math.min(c.max.x - c.min.x, c.max.z - c.min.z) <= 0.65) continue;
       const { x, z } = c.turn ? boxLocalPoint(c.turn, node.x, node.z, { x: 0, z: 0 }) : node;
       if (x >= c.min.x && x <= c.max.x && z >= c.min.z && z <= c.max.z) {
         closed.add(node.id);
