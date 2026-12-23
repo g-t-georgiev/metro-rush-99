@@ -14,7 +14,7 @@ const DT = 1 / 60;
 const kestrel = () => new RaycastVehicle(0, 0.65, 0, 0, vehicleConfigFromSpec(getVehicleArchetype('kestrel_gt')));
 
 /** Metres of raised road edge that may lack a rail. */
-const BARE_EDGE_M: Record<string, number> = { midtown: 5, chicago: 12.5 };
+const BARE_EDGE_M: Record<string, number> = { midtown: 0, chicago: 0 };
 
 for (const id of ['midtown', 'chicago']) {
   describe(`the rails of ${id}'s raised roads`, () => {
