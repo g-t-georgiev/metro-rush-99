@@ -31,9 +31,9 @@ import { closeBlockedRoadNodes } from './roadRoute';
 import { isSignalized, SignalAxis, travelAxis } from './trafficRules';
 import { markTrafficDirections } from './oneWay';
 import { hexToRgb } from './vehicles';
-import { bakeRoadDecks, DeckPadRail, DeckPillar, deckHeightAt } from './roadDecks';
+import { bakeRoadDecks, barrierInRoad, DeckPadRail, DeckPillar, createRailCollider, deckHeightAt, RAIL_COL_W, RAIL_VIS_W } from './roadDecks';
 import { AreaIndex, areaPolygon, AreaPolygon, channelPolygons, Polygon } from './areas';
-import { addRoadPaths, annotateRoadGraphEdges, CityRoadEdge, distanceToEdge, edgesFromNodes, DECK_MIN_Y_M, edgesNear, isDeckEdge, markFreewayJunctions } from './roadNetwork';
+import { addRoadPaths, annotateRoadGraphEdges, CityRoadEdge, distanceToEdge, edgeHeightAt, edgesFromNodes, DECK_MIN_Y_M, edgesNear, isDeckEdge, markFreewayJunctions } from './roadNetwork';
 import {
   ElevationGrid,
   generateTrackSweep,
@@ -589,10 +589,10 @@ export function bakeLevel(level: Level, catalog: ContentCatalog): CityBake {
   const pathEdges = edges.filter((e) => e.path && !isDeckEdge(nodes, e));
   const groundEdges = edges.filter((e) => !isDeckEdge(nodes, e));
   const sidewalkEdges = pathEdges.filter((e) => !e.freeway).map((e) => ({ ...e, halfWidth: e.halfWidth + SIDEWALK_M }));
-  const decks = bakeRoadDecks(nodes, edges);
+  const elevatedEdgeExits = findElevatedEdgeExits(nodes, edges, halfExtent);
+  const decks = bakeRoadDecks(nodes, edges, new Set(elevatedEdgeExits.map((x) => x.node)));
   baseColliders.push(...decks.colliders);
   const groundBoundaryStubs = findGroundBoundaryStubs(nodes, edges, halfExtent);
-  const elevatedEdgeExits = findElevatedEdgeExits(nodes, edges, halfExtent);
   for (const ex of elevatedEdgeExits) {
     const segLen = Math.hypot(ex.edgeX - ex.x, ex.edgeZ - ex.z);
     if (segLen >= 0.5) {
@@ -620,6 +620,13 @@ export function bakeLevel(level: Level, catalog: ContentCatalog): CityBake {
           yaw,
         ),
       );
+      // The rails drawn along it (`createDeckMeshes` in cityBuilder.ts), except where another road runs.
+      const off = ex.halfWidth - RAIL_VIS_W + RAIL_COL_W * 0.5;
+      for (const side of [-1, 1]) {
+        const at = (t: number) => ({ x: ex.x + (ex.edgeX - ex.x) * t + ex.dirZ * off * side, z: ex.z + (ex.edgeZ - ex.z) * t - ex.dirX * off * side });
+        const inRoad = [0, 0.25, 0.5, 0.75, 1].some((t) => [deckEdges, groundEdges].some((roads) => barrierInRoad(nodes, roads, null, at(t).x, at(t).z, ex.y, ex.node)));
+        if (!inRoad) baseColliders.push(createRailCollider(at(0.5).x, ex.y - 0.35, at(0.5).z, RAIL_COL_W, 1.6, segLen + 0.3, yaw));
+      }
     }
   }
   const trackSweeps: TrackSweepResult[] = [];
@@ -778,6 +785,8 @@ export function bakeLevel(level: Level, catalog: ContentCatalog): CityBake {
           break;
         }
       }
+      // Nor on a ramp, or up through a deck lower than its top.
+      onRoad ||= edgesNear(nodes, deckEdges, x, z).some((d) => distanceToEdge(nodes, d, x, z) < d.halfWidth + 0.6 && edgeHeightAt(nodes, d, x, z) < SIGNAL_POST_HEIGHT_M);
       if (onRoad || inTallBox(x, z)) continue;
 
       signalHeads.push({
