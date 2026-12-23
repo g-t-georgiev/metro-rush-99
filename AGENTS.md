@@ -126,7 +126,10 @@ skill says something else, these rules win:
   are `barrier` colliders, which cars are never lifted onto; `bareOutline`
   then rails whatever edge of all the raised roads together is still bare, and
   `keepOnRaisedRoads` in `physics.ts` holds a car inside that same outline, so
-  change both together; ground roads that end
+  change both together; no raised edge that holds a car may be left without a
+  rail (`tests/rampRails.test.ts` allows 0 m in both cities), and the short
+  joint where two raised roads part is a `nose`, which leads a car round;
+  ground roads that end
   within 20 m of the map edge are exits from `edgeExits.ts`: the visuals run
   them on past a striped barrier gap in the wall, and traffic that drives
   into one unseen re-enters at another exit away from the player)
