@@ -249,12 +249,15 @@ export function auditLevelGeometry(bake: CityBake, halfExtent: number): LevelGeo
   const boundsOf = (e: (typeof gEdges)[number]) => lineBounds(gNodes[e.a].x, gNodes[e.a].z, gNodes[e.b].x, gNodes[e.b].z);
   const edgeIndex = new PlaceIndex(gEdges, boundsOf);
   const clearanceConflicts: LevelGeometryAudit['clearanceConflicts'] = [];
-  for (let i = 0; i < gEdges.length; i++) {
-    const e1 = gEdges[i];
+  // Every raised road against every road it may cross, on the ground or not, wherever each stands in the list.
+  const compared = new Set<(typeof gEdges)[number]>();
+  for (const e1 of gEdges) {
     const a1 = gNodes[e1.a];
     const b1 = gNodes[e1.b];
     if (nodeY(a1) === 0 && nodeY(b1) === 0) continue;
-    for (const e2 of edgeIndex.near(boundsOf(e1), i)) {
+    compared.add(e1);
+    for (const e2 of edgeIndex.near(boundsOf(e1))) {
+      if (compared.has(e2)) continue;
       if (e1.a === e2.a || e1.a === e2.b || e1.b === e2.a || e1.b === e2.b) continue;
       const a2 = gNodes[e2.a];
       const b2 = gNodes[e2.b];
