@@ -85,11 +85,19 @@ function timeToPass(px: number, pz: number, h: Readonly<PedestrianHazard>, turn:
  */
 function isComingAt(px: number, pz: number, h: Readonly<PedestrianHazard>, rangeM: number, aheadSec: number, missM: number): boolean {
   if (h.y !== undefined && Math.abs(h.y - 0.8) > MAX_THREAT_DY_M) return false;
-  if (Math.hypot(px - h.x, pz - h.z) > rangeM || Math.hypot(h.vx, h.vz) < MIN_THREAT_SPEED) return false;
+  const dist = Math.hypot(px - h.x, pz - h.z);
+  const speed = Math.hypot(h.vx, h.vz);
+  if (dist > rangeM || speed < MIN_THREAT_SPEED) return false;
+  // Level with them or past them already, or too far off to get here in time whichever way it goes.
+  if ((px - h.x) * h.vx + (pz - h.z) * h.vz <= 0) return false;
+  const size = (h.halfLength ?? CAR_HALF_LENGTH_M) + (h.halfWidth ?? CAR_HALF_WIDTH_M);
+  if (dist - size - missM > speed * aheadSec + 0.01) return false;
   const straight = timeToPass(px, pz, h, 0, aheadSec, missM);
   const turn = h.turnRate ?? 0;
   if (Math.abs(turn) <= STRAIGHT_TURN) return straight < Infinity;
-  const turning = timeToPass(px, pz, h, turn, aheadSec, missM);
+  // Both ways must lead here, unless one does at the last moment.
+  if (straight <= LAST_MOMENT_SEC) return true;
+  const turning = timeToPass(px, pz, h, turn, straight === Infinity ? LAST_MOMENT_SEC : aheadSec, missM);
   return Math.min(straight, turning) <= LAST_MOMENT_SEC || Math.max(straight, turning) < Infinity;
 }
 

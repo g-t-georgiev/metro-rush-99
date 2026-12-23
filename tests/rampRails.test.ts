@@ -13,6 +13,9 @@ import { PlayerCar } from '@metro/sim/sim/playerCar';
 const DT = 1 / 60;
 const kestrel = () => new RaycastVehicle(0, 0.65, 0, 0, vehicleConfigFromSpec(getVehicleArchetype('kestrel_gt')));
 
+/** Metres of raised road edge that may lack a rail. */
+const BARE_EDGE_M: Record<string, number> = { midtown: 5, chicago: 12.5 };
+
 for (const id of ['midtown', 'chicago']) {
   describe(`the rails of ${id}'s raised roads`, () => {
     const bake = bakeLevel(getLevel(id), GAME_CONTENT);
@@ -143,6 +146,71 @@ for (const id of ['midtown', 'chicago']) {
       expect(pushes).toBeGreaterThan(300);
       expect(lost).toEqual([]);
     }, 30_000);
+
+    test('a rail stands nearly everywhere a car is held at the edge, so that it shows why', () => {
+      const boxes = new BoxGrid(bake.baseColliders.filter((c): c is StaticBoxCollider => c.kind === 'box'), 1);
+      const at = { x: 0, z: 0 };
+      const rail = (x: number, z: number, y: number) =>
+        boxes.near(x, z).some((c) => {
+          if (c.max.y < y + 0.5 || c.min.y > y + 1) return false;
+          if (c.turn) boxLocalPoint(c.turn, x, z, at);
+          else [at.x, at.z] = [x, z];
+          return Math.hypot(Math.max(c.min.x - at.x, 0, at.x - c.max.x), Math.max(c.min.z - at.z, 0, at.z - c.max.z)) < 0.6;
+        });
+      const within = (e: CityRoadEdge, x: number, z: number) => {
+        const [a, b] = [nodes[e.a], nodes[e.b]];
+        return (x - a.x) * (b.x - a.x) + (z - a.z) * (b.z - a.z) >= 0 && (x - b.x) * (a.x - b.x) + (z - b.z) * (a.z - b.z) >= 0;
+      };
+      /** Whether some road or junction a car can get onto is at (x, z). */
+      const goesOn = (x: number, z: number, y: number) =>
+        edgesNear(nodes, edges, x, z).some((e) => {
+          const street = Math.max(nodeY(nodes[e.a]), nodeY(nodes[e.b])) < 0.31;
+          if (Math.abs(edgeHeightAt(nodes, e, x, z) - y) < 1.75 && distanceToEdge(nodes, e, x, z) < e.halfWidth && (street || within(e, x, z))) return true;
+          return [e.a, e.b].some((id) => {
+            const pad = bake.deckPads.get(id);
+            return pad !== undefined && Math.abs(nodeY(nodes[id]) - y) < 1.75 && distanceToOutline(pad, x - nodes[id].x, z - nodes[id].z) === 0;
+          });
+        });
+      const openEnds = bake.elevatedEdgeExits.map((x) => nodes[x.node]);
+      let edgeM = 0;
+      const bare: string[] = [];
+      /** Along an edge from one point to another, looking for a rail before it from the middle of the road, or from the junction `n`. */
+      const walk = (x0: number, z0: number, y0: number, x1: number, z1: number, y1: number, outX: number, outZ: number, inM: number, n?: CityRoadNode) => {
+        const len = Math.hypot(x1 - x0, z1 - z0);
+        for (let d = 0.25; d < len; d += 0.5) {
+          const [x, z, y] = [x0 + ((x1 - x0) * d) / len, z0 + ((z1 - z0) * d) / len, y0 + ((y1 - y0) * d) / len];
+          if (y < 0.75 || Math.max(Math.abs(x), Math.abs(z)) > bake.halfExtent - 2 || goesOn(x + outX * 0.3, z + outZ * 0.3, y)) continue;
+          if (openEnds.some((o) => Math.hypot(o.x - x, o.z - z) < 12)) continue;
+          edgeM += 0.5;
+          const [inX, inZ] = n ? [n.x - x, n.z - z] : [-outX * inM, -outZ * inM];
+          const reach = Math.hypot(inX, inZ);
+          let guarded = rail(x - outX * 0.2, z - outZ * 0.2, y);
+          for (let k = 0.6; k < reach && !guarded; k += 0.4) guarded = rail(x + (inX * k) / reach, z + (inZ * k) / reach, y);
+          if (!guarded) bare.push(`${Math.round(x)}, ${Math.round(z)}`);
+        }
+      };
+      for (const e of edges) {
+        const [a, b] = [nodes[e.a], nodes[e.b]];
+        const len = Math.hypot(b.x - a.x, b.z - a.z);
+        if (len < 0.5 || Math.max(nodeY(a), nodeY(b)) < 0.75) continue;
+        for (const side of [-1, 1]) {
+          const [outX, outZ] = [((b.z - a.z) / len) * side, ((a.x - b.x) / len) * side];
+          walk(a.x + outX * e.halfWidth, a.z + outZ * e.halfWidth, nodeY(a), b.x + outX * e.halfWidth, b.z + outZ * e.halfWidth, nodeY(b), outX, outZ, e.halfWidth);
+        }
+      }
+      for (const [id, pad] of bake.deckPads) {
+        const n = nodes[id];
+        pad.forEach((p, i) => {
+          const q = pad[(i + 1) % pad.length];
+          const len = Math.hypot(q.x - p.x, q.z - p.z) || 1;
+          const [outX, outZ] = [(q.z - p.z) / len, (p.x - q.x) / len];
+          walk(n.x + p.x, n.z + p.z, nodeY(n), n.x + q.x, n.z + q.z, nodeY(n), outX, outZ, 0, n);
+        });
+      }
+      expect(edgeM).toBeGreaterThan(50_000);
+      // Left bare on purpose: a lane swings over the cut corner of a junction there, and would meet the rail.
+      expect(bare.length * 0.5, bare.join(' | ')).toBeLessThanOrEqual(BARE_EDGE_M[id]);
+    }, 20_000);
 
     test('is solid only where a road or a junction is drawn, and every rail stands on its edge', () => {
       /** How far (x, z) is from the nearest raised or ground road drawn near that height. */

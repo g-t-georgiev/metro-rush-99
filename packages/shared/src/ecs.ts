@@ -81,6 +81,11 @@ export abstract class System {
   public abstract update(world: ECSWorld, ctx: SystemContext): void;
 }
 
+interface QueryNode {
+  result: EntityId[] | null;
+  readonly next: Map<string, QueryNode>;
+}
+
 export class ECSWorld {
   private nextEntityId = 1;
   private readonly activeEntities = new Set<EntityId>();
@@ -88,7 +93,8 @@ export class ECSWorld {
   private readonly systems: System[] = [];
   private readonly renderSystems: System[] = [];
   private readonly resources = new Map<string, object>();
-  private readonly queryCache = new Map<string, EntityId[]>();
+  /** Query results by the listed components, one level per component. */
+  private queryCache: QueryNode = { result: null, next: new Map() };
   /** Bumped on every structural change (entity or component added/removed). */
   private structureVersion = 0;
   private cachedAtVersion = 0;
@@ -195,16 +201,16 @@ export class ECSWorld {
    */
   public query(...ctors: readonly ComponentConstructor<object>[]): readonly EntityId[] {
     if (this.cachedAtVersion !== this.structureVersion) {
-      this.queryCache.clear();
+      this.queryCache = { result: null, next: new Map() };
       this.cachedAtVersion = this.structureVersion;
     }
-    let key = '';
-    for (let i = 0; i < ctors.length; i++) key += ctors[i].typeName + '|';
-    const cached = this.queryCache.get(key);
-    if (cached) return cached;
-    const result = this.runQuery(ctors);
-    this.queryCache.set(key, result);
-    return result;
+    let node = this.queryCache;
+    for (let i = 0; i < ctors.length; i++) {
+      let next = node.next.get(ctors[i].typeName);
+      if (!next) node.next.set(ctors[i].typeName, (next = { result: null, next: new Map() }));
+      node = next;
+    }
+    return (node.result ??= this.runQuery(ctors));
   }
 
   private runQuery(ctors: readonly ComponentConstructor<object>[]): EntityId[] {
@@ -291,7 +297,7 @@ export class ECSWorld {
     this.componentStores.clear();
     this.activeEntities.clear();
     this.resources.clear();
-    this.queryCache.clear();
+    this.queryCache = { result: null, next: new Map() };
     this.events.clear();
     this.touchStructure();
   }

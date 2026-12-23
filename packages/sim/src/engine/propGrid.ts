@@ -1,3 +1,4 @@
+import { cellKey } from './cellKey';
 import type { DynamicPropBody } from './physics';
 
 /**
@@ -17,17 +18,12 @@ export class PropGrid {
     this.rebuild();
   }
 
-  private key(cx: number, cz: number): number {
-    // Cells span about ±32k per axis; plenty for a city a few hundred metres wide.
-    return (cx + 32768) * 65536 + (cz + 32768);
-  }
-
   public rebuild(): void {
     for (let i = 0; i < this.used.length; i++) this.used[i].length = 0;
     this.used.length = 0;
     for (let i = 0; i < this.props.length; i++) {
       const p = this.props[i];
-      const k = this.key(Math.floor(p.position.x / this.cellSize), Math.floor(p.position.z / this.cellSize));
+      const k = cellKey(Math.floor(p.position.x / this.cellSize), Math.floor(p.position.z / this.cellSize));
       let cell = this.cells.get(k);
       if (!cell) {
         cell = [];
@@ -48,7 +44,7 @@ export class PropGrid {
     const maxZ = Math.floor((z + radius) / s);
     for (let cx = minX; cx <= maxX; cx++) {
       for (let cz = minZ; cz <= maxZ; cz++) {
-        const cell = this.cells.get(this.key(cx, cz));
+        const cell = this.cells.get(cellKey(cx, cz));
         if (!cell) continue;
         for (let i = 0; i < cell.length; i++) out.push(cell[i]);
       }

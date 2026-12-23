@@ -44,6 +44,9 @@ export const AUDIBLE_CRASH_MS = 3;
  * agentVisualSystems.ts.
  */
 
+/** How far ahead a driver feels for walls. */
+const WHISKER_M = 7.5;
+
 function isActive(world: ECSWorld, id: number): boolean {
   return world.getComponent(id, ActiveComponent)?.active !== false;
 }
@@ -344,10 +347,10 @@ export class AgentLocomotionSystem extends System {
     let speedMul = 1.0;
     if (grid) {
       this.nearby.length = 0;
-      const cols = grid.queryRadius(body.position.x, body.position.z, 16, this.nearby);
+      const cols = grid.queryRadius(body.position.x + fx * WHISKER_M * 0.5, body.position.z + fz * WHISKER_M * 0.5, WHISKER_M * 0.5 + 0.1, this.nearby);
       vec3.set(this.probeOrigin, body.position.x, Math.max(0.7, body.position.y), body.position.z);
       vec3.set(this.probeDir, fx, 0, fz);
-      const hit = raycastWorld(this.probeOrigin, this.probeDir, 7.5, cols);
+      const hit = raycastWorld(this.probeOrigin, this.probeDir, WHISKER_M, cols);
       if (hit && hit.distance < 7.2) {
         const cross = fx * hit.normal.z - fz * hit.normal.x;
         const side = angleDiff(body.headingRad, desiredHeading);
@@ -387,6 +390,8 @@ export class AgentTrafficCollisionSystem extends System {
   public override readonly phase = 'collision';
   private readonly bodies: AgentPhysicsBody[] = [];
   private readonly onWheels: boolean[] = [];
+  /** How far each body reaches from its middle. */
+  private readonly spans: number[] = [];
   private readonly nearbyProps: DynamicPropBody[] = [];
 
   public update(world: ECSWorld): void {
@@ -394,11 +399,15 @@ export class AgentTrafficCollisionSystem extends System {
     const onWheels = this.onWheels;
     bodies.length = 0;
     onWheels.length = 0;
+    const spans = this.spans;
+    spans.length = 0;
     const agents = world.query(KinematicBodyComponent);
     for (let i = 0; i < agents.length; i++) {
       if (!isActive(world, agents[i])) continue;
       const kin = world.requireComponent(agents[i], KinematicBodyComponent);
-      bodies.push(kin.body);
+      const { body } = kin;
+      bodies.push(body);
+      spans.push(body.halfLength !== undefined && body.halfWidth !== undefined ? Math.hypot(body.halfLength, body.halfWidth) : body.radius);
       onWheels.push(kin.vehicle !== null);
     }
 
@@ -406,11 +415,10 @@ export class AgentTrafficCollisionSystem extends System {
     // bounding check costs less than keeping a broadphase up to date.
     for (let i = 0; i < bodies.length; i++) {
       const a = bodies[i];
-      const aSpan = a.halfLength !== undefined && a.halfWidth !== undefined ? Math.hypot(a.halfLength, a.halfWidth) : a.radius;
+      const aSpan = spans[i];
       for (let j = i + 1; j < bodies.length; j++) {
         const b = bodies[j];
-        const bSpan = b.halfLength !== undefined && b.halfWidth !== undefined ? Math.hypot(b.halfLength, b.halfWidth) : b.radius;
-        const reach = aSpan + bSpan;
+        const reach = aSpan + spans[j];
         if (Math.abs(a.position.x - b.position.x) >= reach || Math.abs(a.position.z - b.position.z) >= reach) continue;
         // One on a freeway, the other on the street under it.
         if (Math.abs(a.position.y - b.position.y) > LEVEL_APART_M) continue;

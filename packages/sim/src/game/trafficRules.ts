@@ -133,6 +133,8 @@ const LOOK_AHEAD_M = 22;
 const MIN_GAP_M = 9;
 /** Half-width of the lane a car checks: wider than a car, narrower than the gap to the oncoming lane. */
 const LANE_HALF_WIDTH_M = 2.6;
+/** Everything within `LOOK_AHEAD_M` in the lane is inside a square this far each way. */
+const LOOK_BOX_M = LOOK_AHEAD_M + LANE_HALF_WIDTH_M;
 /** Never fully stop for crossing traffic in followSpeedLimit so two mid-junction cars can clear. */
 const CROSSING_MIN_FRACTION = 0.25;
 
@@ -148,12 +150,14 @@ export function followSpeedLimit(
   const fx = -Math.sin(self.headingRad);
   const fz = -Math.cos(self.headingRad);
   let limit = cruise;
-  for (const o of others) {
-    if (o === self) continue;
-    // A car on the deck above, or the street below, is not in the way.
-    if (Math.abs((o.y ?? 0) - (self.y ?? 0)) > 2.5) continue;
+  for (let i = 0; i < others.length; i++) {
+    const o = others[i];
     const dx = o.x - self.x;
     const dz = o.z - self.z;
+    // Most cars are nowhere near.
+    if (dx > LOOK_BOX_M || dx < -LOOK_BOX_M || dz > LOOK_BOX_M || dz < -LOOK_BOX_M || o === self) continue;
+    // A car on the deck above, or the street below, is not in the way.
+    if (Math.abs((o.y ?? 0) - (self.y ?? 0)) > 2.5) continue;
     const along = dx * fx + dz * fz;
     if (along <= 0 || along > LOOK_AHEAD_M) continue;
     if (Math.abs(dx * fz - dz * fx) > LANE_HALF_WIDTH_M) continue;
@@ -199,9 +203,11 @@ export function intersectionClearanceSpeedLimit(
   const exitCenterX = targetNode.x + rx * laneOffset;
   const exitCenterZ = targetNode.z + rz * laneOffset;
 
+  // Nothing further from the junction than this is in its box or its exit lane (21 m past the lane's middle).
+  const reach = Math.max(boxRadius, 24 + Math.abs(laneOffset) + LANE_HALF_WIDTH_M);
   for (let i = 0; i < others.length; i++) {
     const o = others[i];
-    if (o === self) continue;
+    if (Math.abs(o.x - targetNode.x) > reach || Math.abs(o.z - targetNode.z) > reach || o === self) continue;
     if (Math.abs((o.y ?? 0) - (self.y ?? 0)) > 2.5) continue;
 
     const ofx = -Math.sin(o.headingRad);

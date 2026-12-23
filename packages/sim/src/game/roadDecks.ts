@@ -472,6 +472,43 @@ export function onWayThrough(
   );
 }
 
+/**
+ * Whether a car really sweeps over (x, z) on its way through node `n`: in line
+ * with one of the two roads, or round the node from one to the other. Narrower
+ * than `onWayThrough`, which keeps a full circle clear round the node.
+ */
+function sweptThrough(
+  nodes: readonly CityRoadNode[],
+  edgeLists: ReadonlyArray<readonly CityRoadEdge[]>,
+  n: Readonly<CityRoadNode>,
+  x: number,
+  z: number,
+  laneEdgeM: number,
+  counts: (e: CityRoadEdge) => boolean,
+): boolean {
+  const px = x - n.x;
+  const pz = z - n.z;
+  const away = Math.hypot(px, pz);
+  const roads = edgeLists
+    .flatMap((edges) => edgesNear(nodes, edges, n.x, n.z).filter((e) => (e.a === n.id || e.b === n.id) && counts(e)))
+    .map((e) => {
+      const other = nodes[e.a === n.id ? e.b : e.a];
+      const len = Math.hypot(other.x - n.x, other.z - n.z) || 1;
+      const [ux, uz] = [(other.x - n.x) / len, (other.z - n.z) / len];
+      const along = px * ux + pz * uz;
+      return { ux, uz, halfWidth: e.halfWidth, beside: along >= 0 && along <= len * 0.5 ? Math.abs(px * uz - pz * ux) : Infinity };
+    });
+  return roads.some((a, i) =>
+    roads.some((b, k) => {
+      if (k <= i || a.ux * b.ux + a.uz * b.uz >= Math.cos(Math.PI - U_TURN_FROM)) return false;
+      const reach = Math.min(a.halfWidth, b.halfWidth) - laneEdgeM;
+      if (Math.min(a.beside, b.beside) < reach) return true;
+      // Round the node a car's side points from square to the one road to square to the other: off the end of both, or of neither.
+      return away < reach && (px * a.ux + pz * a.uz) * (px * b.ux + pz * b.uz) >= 0;
+    }),
+  );
+}
+
 /** The parts of a corner where a rail stands in nobody's way. */
 function clearStretches({ from, to }: Pick<Corner, 'from' | 'to'>, inRoad: (x: number, z: number) => boolean): Array<[Corner['from'], Corner['to']]> {
   const pieces = Math.max(1, Math.ceil(Math.hypot(to.x - from.x, to.z - from.z) / RAIL_PIECE_M));
@@ -487,6 +524,16 @@ function clearStretches({ from, to }: Pick<Corner, 'from' | 'to'>, inRoad: (x: n
     }
   }
   return out;
+}
+
+/** A rail's end at `p`, moved towards `to` until it no longer reaches into a road, by at most a third of the rail. */
+function cutBack(p: Corner['from'], to: Corner['from'], pokesOut: (p: Corner['from']) => boolean): Corner['from'] {
+  const len = Math.hypot(to.x - p.x, to.z - p.z);
+  for (let d = 0; d <= len / 3; d += 0.1) {
+    const q = d === 0 ? p : { x: p.x + ((to.x - p.x) * d) / len, z: p.z + ((to.z - p.z) * d) / len };
+    if (!pokesOut(q)) return q;
+  }
+  return p;
 }
 
 /** A rail's collider: a box that a car can't climb. (inX, inZ) points from it to the road it guards. */
@@ -529,12 +576,18 @@ const OUTLINE_GUARDED_M = 0.45;
 const OUTLINE_LEVEL_M = 1.4;
 /** The outline is the last chance for a rail, so it may stand nearer to a lane than others: still half a car's width clear of it. */
 const OUTLINE_LANE_EDGE_M = 1.1;
+/** Where a car is held at the edge anyway, only the lanes themselves are kept clear, this far in from the narrower road's edge. */
+const OUTLINE_SWEPT_EDGE_M = 1.55;
 /** A rail along the outline is laid in stretches up to this long (a rail is level, the road may not be). */
 const OUTLINE_RAIL_M = 4;
 const OUTLINE_FOOT_SLACK_M = 0.12;
 /** The step down between two roads of a fork that cars may take (as `SLAB_STEP_M` in physics.ts). */
 const FORK_STEP_M = 1.75;
-/** Pieces shorter than this are laid only between two rails, whose ends may be this far off. */
+/** The end of a junction's rail reaches at most this far into a road (its own rails do, too). */
+const TIP_KEEP_OUT_M = 0.3;
+/** Beside a step this high no car gets down: the way along the edge to a lower one ends before it. */
+const HELD_STEP_M = 2.1;
+/** Pieces shorter than this are laid only where a car is held anyway, or between two rails, whose ends may be this far off. */
 const OUTLINE_SHORT_M = 1.2;
 const OUTLINE_LINK_M = 0.6;
 /** Short ones, for the same reason, where it stands on the slab. */
@@ -569,6 +622,8 @@ interface OutlineRail {
   y0: number;
   y1: number;
   foot: RailFoot;
+  /** A car is held here whether a rail stands or not. */
+  held: boolean;
 }
 
 /** Where the outline of all the raised roads together has no rail yet: along their sides, and round their nodes. */
@@ -604,14 +659,20 @@ function bareOutline(
     }
     return false;
   };
-  const carriesOn = (x: number, z: number, y: number, self: CityRoadEdge | null) =>
+  const carriesOn = (x: number, z: number, y: number, self: CityRoadEdge | null, levelM = OUTLINE_LEVEL_M) =>
     [decks, groundRoads].some((roads) =>
       edgesNear(nodes, roads, x, z).some(
         (e) =>
-          (e !== self && Math.abs(edgeHeightAt(nodes, e, x, z) - y) < OUTLINE_LEVEL_M && distanceToEdge(nodes, e, x, z) < e.halfWidth && (roads === groundRoads || !pastEnds(nodes, e, x, z))) ||
-          [e.a, e.b].some((id) => Math.abs(nodeY(nodes[id]) - y) < OUTLINE_LEVEL_M && insideOutline(pads.get(id), x - nodes[id].x, z - nodes[id].z)),
+          (e !== self && Math.abs(edgeHeightAt(nodes, e, x, z) - y) < levelM && distanceToEdge(nodes, e, x, z) < e.halfWidth && (roads === groundRoads || !pastEnds(nodes, e, x, z))) ||
+          [e.a, e.b].some((id) => Math.abs(nodeY(nodes[id]) - y) < levelM && insideOutline(pads.get(id), x - nodes[id].x, z - nodes[id].z)),
       ),
     );
+  /**
+   * Whether nothing a car could step onto goes on past the edge. `keepOnRaisedRoads`
+   * holds it here then, with or without a rail: no lane loses room to one, and it shows why the car stops.
+   */
+  const holds = (x: number, z: number, outX: number, outZ: number, y: number, self: CityRoadEdge | null) =>
+    !carriesOn(x + outX * 0.3, z + outZ * 0.3, y, self, HELD_STEP_M);
   /** The kind of rail a bare place takes: none, one let into the slab as usual, or one that stands on it with a lane passing below. */
   const bare = (x: number, z: number, outX: number, outZ: number, y: number, self: CityRoadEdge | null, ends: readonly CityRoadNode[]): RailFoot | null => {
     if (y < OUTLINE_MIN_Y || carriesOn(x + outX * 0.3, z + outZ * 0.3, y, self)) return null;
@@ -624,8 +685,8 @@ function bareOutline(
     const junctions = [...new Set([...ends, ...[decks, groundRoads].flatMap((roads) => edgesNear(nodes, roads, rx, rz).flatMap((e) => [nodes[e.a], nodes[e.b]]))])].filter((n) => Math.hypot(n.x - x, n.z - z) < 24);
     const forks = (n: CityRoadNode) => ends.includes(n) || ends.some((m) => m.neighbors.includes(n.id) || n.neighbors.includes(m.id));
     /** Whether a lane through one of them passes here with a road surface that a car on would meet a rail whose foot is at `footY`. */
-    const onWay = (footY: number) =>
-      junctions.some((n) => onWayThrough(nodes, [decks, groundRoads], n, rx, rz, OUTLINE_LANE_EDGE_M, (e) => {
+    const onWay = (footY: number, through: typeof sweptThrough = onWayThrough, laneEdgeM = OUTLINE_LANE_EDGE_M) =>
+      junctions.some((n) => through(nodes, [decks, groundRoads], n, rx, rz, laneEdgeM, (e) => {
         const roadY = edgeHeightAt(nodes, e, rx, rz);
         // Where this road itself forks, here or a junction on, a car may still be up on it and step down onto the other one.
         const clear = forks(n) ? Math.max(CAR_CLEAR_M, footY - y + FORK_STEP_M) : CAR_CLEAR_M;
@@ -635,6 +696,7 @@ function bareOutline(
     // A road that has already dropped away by this much passes below a rail that stands on the slab.
     // It is level from its lower end, so on a slope its foot is a little under the road here.
     const footY = y - OUTLINE_FOOT_SLACK_M + RAIL_RAISED_M;
+    if (holds(x, z, outX, outZ, y, self)) return onWay(footY, sweptThrough, OUTLINE_SWEPT_EDGE_M) ? null : 'on-top';
     return inRoad(footY) || onWay(footY) ? null : 'on-top';
   };
   const out: OutlineRail[] = [];
@@ -652,7 +714,9 @@ function bareOutline(
       const mid = on((i + 0.5) / steps);
       const next = i >= steps ? null : bare(mid.x, mid.z, outX, outZ, y((i + 0.5) / steps), self, ends);
       if (start >= 0 && (next !== foot || ((i - start) * len) / steps >= (foot === 'on-top' ? OUTLINE_ON_TOP_M : OUTLINE_RAIL_M))) {
-        out.push({ from: inner(start / steps), to: inner(i / steps), outX, outZ, y0: y(start / steps), y1: y(i / steps), foot: foot! });
+        const mid = on((start + i) / 2 / steps);
+        const held = holds(mid.x, mid.z, outX, outZ, y((start + i) / 2 / steps), self);
+        out.push({ from: inner(start / steps), to: inner(i / steps), outX, outZ, y0: y(start / steps), y1: y(i / steps), foot: foot!, held });
         start = -1;
       }
       if (next && start < 0) [start, foot] = [i, next];
@@ -693,11 +757,11 @@ function bareOutline(
       for (const side of [-1, 1]) walk({ x: n.x, z: n.z }, { x: n.x + uz * e.halfWidth * side, z: n.z - ux * e.halfWidth * side }, -ux, -uz, y, y, e, [n]);
     }
   }
-  // A piece shorter than a car is wide closes nothing by itself, and at the tip of a fork it stands in the way: only as a link between two rails.
+  // A piece shorter than a car is wide closes nothing by itself, and at the tip of a fork it stands in the way: only where a car is held anyway, or as a link between two rails.
   const ends = [...out.flatMap((r) => [r.from, r.to])];
   const linked = (r: OutlineRail, p: { x: number; z: number }) =>
     ends.some((q) => q !== r.from && q !== r.to && Math.hypot(q.x - p.x, q.z - p.z) < OUTLINE_LINK_M) || guarded(p.x, p.z, r.y0, OUTLINE_LINK_M);
-  return out.filter((r) => Math.hypot(r.to.x - r.from.x, r.to.z - r.from.z) >= OUTLINE_SHORT_M || (linked(r, r.from) && linked(r, r.to)));
+  return out.filter((r) => r.held || Math.hypot(r.to.x - r.from.x, r.to.z - r.from.z) >= OUTLINE_SHORT_M || (linked(r, r.from) && linked(r, r.to)));
 }
 
 /**
@@ -844,8 +908,11 @@ export function bakeRoadDecks(nodes: readonly CityRoadNode[], edges: readonly Ci
       const inRoad = (x: number, z: number) => barrierInRoad(nodes, decks, null, x, z, ny, id, gap.over) || barrierInRoad(nodes, groundRoads, null, x, z, ny, id, gap.over) || onWayThrough(nodes, [decks, groundRoads], n, x, z);
       // A stub cut off out in the road is worse than the hole: cars would meet its end head-on.
       const endsInRoad = (p: { x: number; z: number }) => p !== gap.from && p !== gap.to && gap.over.some((e) => distanceToEdge(nodes, e, p.x, p.z) < e.halfWidth - LOOSE_END_M);
-      for (const [from, to] of clearStretches(gap, inRoad)) {
-        if (endsInRoad(from) || endsInRoad(to) || !roadBehind(from, to, gap.outX, gap.outZ, n)) continue;
+      const pokesOut = (p: { x: number; z: number }) => edgesNear(nodes, decks, p.x, p.z).some((e) => Math.abs(edgeHeightAt(nodes, e, p.x, p.z) - ny) < OUTLINE_LEVEL_M && distanceToEdge(nodes, e, p.x, p.z) < e.halfWidth - TIP_KEEP_OUT_M && !pastEnds(nodes, e, p.x, p.z));
+      for (const [start, end] of clearStretches(gap, inRoad)) {
+        if (endsInRoad(start) || endsInRoad(end)) continue;
+        const [from, to] = gap.replaces ? [start, end] : [cutBack(start, end, pokesOut), cutBack(end, start, pokesOut)];
+        if (!roadBehind(from, to, gap.outX, gap.outZ, n)) continue;
         // A narrowing's rail runs a good way down the wide road, which may slope.
         const wide = gap.replaces?.e;
         const height = (p: { x: number; z: number }) => (wide ? edgeHeightAt(nodes, wide, p.x, p.z) : ny);
