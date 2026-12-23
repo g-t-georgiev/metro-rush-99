@@ -36,7 +36,7 @@ import {
   SidewalkNetwork,
 } from '../game/pedestrianRules';
 import { lineOfSightClear, nearestRoadNode, planRoadRoute } from '../game/roadRoute';
-import { buildEdgeLookup, CityRoadEdge, DECK_MIN_Y_M, roadEdgeKey } from '../game/roadNetwork';
+import { buildEdgeLookup, CityRoadEdge, DECK_MIN_Y_M, distanceToEdge, edgeHeightAt, roadEdgeKey } from '../game/roadNetwork';
 import { cornerSpeed, vehicleHeading } from '../sim/aiDriver';
 import { computeAdaptivePacing } from '../sim/adaptivePacing';
 import { DynamicObstacle, evaluateRibbonOvertake } from '../sim/overtakeAvoidance';
@@ -118,6 +118,7 @@ import { AgentImpactEvent, HonkEvent } from './events';
 import { EdgeExit, reentryExit } from '../game/edgeExits';
 import { advanceGates, courseDistance, RaceCourse } from '../game/raceGates';
 import { isPatrolNode, isTrafficNode, patrolWays, trafficWays } from '../game/oneWay';
+import { laneFor, laneToJoin } from '../game/lanes';
 import { CityResource, MissionResource } from './resources';
 
 /** A chasing cop this close lunges straight at the player instead of leading them. */
@@ -150,6 +151,13 @@ const TRAFFIC_CORNER_ACCEL = 5.5;
 const TRAFFIC_BRAKE = 3;
 /** Traffic avoids turns sharper than this where it can, radians. */
 const HAIRPIN_RAD = 2.4;
+/** A car this far off the side of its road, or this far above or below it, has lost it. */
+const LOST_ASIDE_M = 1.5;
+const LOST_LEVEL_M = 1.6;
+/** It then looks for a road from where it is, this often. */
+const LOST_REROUTE_SEC = 1.5;
+/** One that cannot find back in this long is put on another road, when nobody can see either place. */
+const LOST_GIVE_UP_SEC = 10;
 /** A turn is over this far past its junction. */
 const TURN_EXIT_M = 10;
 const PATROL_CORNER_ACCEL = 6.5;
@@ -318,6 +326,7 @@ export class TrafficAISystem extends System {
     route.nextNodeId = -1;
     route.prevNodeId = -1;
     brain.stuckSec = 0;
+    brain.lostSec = 0;
     brain.swerveTimer = 0;
     brain.yieldTimer = 0;
     brain.yieldCooldown = 0;
@@ -352,6 +361,31 @@ export class TrafficAISystem extends System {
   private spotFree(x: number, z: number): boolean {
     const near = (p: { x: number; z: number }) => (p.x - x) ** 2 + (p.z - z) ** 2 < SPAWN_CLEAR_M * SPAWN_CLEAR_M;
     return !this.obstacles.some(near) && !this.placed.some(near);
+  }
+
+  /** Sends a car that has lost its road (pushed off, or down beside a ramp) along one it can reach. Gives how long it has been lost. */
+  private findBack(city: CitySim, route: RouteFollowerComponent, brain: TrafficBrainComponent, kin: KinematicBodyComponent, dt: number): number {
+    const graph = city.roadGraph;
+    const edge = this.getEdge(graph, route.currentNodeId, route.targetNodeId);
+    if (!edge) return 0;
+    const { position, rideHeight = 0.65, headingRad } = kin.body;
+    const y = position.y - rideHeight;
+    const lost =
+      distanceToEdge(graph.nodes, edge, position.x, position.z) > edge.halfWidth + LOST_ASIDE_M ||
+      Math.abs(edgeHeightAt(graph.nodes, edge, position.x, position.z) - y) > LOST_LEVEL_M;
+    // It counts down rather than starting over: a car that keeps losing its road is lost.
+    const before = brain.lostSec;
+    brain.lostSec = Math.max(0, before + (lost ? dt : -dt));
+    if (lost && Math.floor(before / LOST_REROUTE_SEC) !== Math.floor(brain.lostSec / LOST_REROUTE_SEC)) {
+      const way = laneToJoin(graph, position.x, y, position.z, headingRad);
+      if (way && (way.from !== route.currentNodeId || way.to !== route.targetNodeId)) {
+        route.currentNodeId = way.from;
+        route.targetNodeId = way.to;
+        route.nextNodeId = -1;
+        route.prevNodeId = -1;
+      }
+    }
+    return brain.lostSec;
   }
 
   /**
@@ -626,6 +660,13 @@ export class TrafficAISystem extends System {
             continue;
           }
         }
+      }
+
+      if (this.findBack(city, route, brain, kin, ctx.dt) >= LOST_GIVE_UP_SEC) {
+        const { x, z } = body.position;
+        const seen = isSpotVisibleToPlayer(city, this.frustum, player.position.x, player.position.z, x, z, this.losScratch);
+        const seed = i * 41 + Math.floor(ctx.elapsedTime * 13);
+        if (!seen && this.respawnInOuterRing(city, route, brain, kin, id, player.position.x, player.position.z, ring.innerRadiusM * 0.85, ring.outerSpawnRadiusM, seed)) continue;
       }
 
       let curNode = nodes[route.currentNodeId];
@@ -1669,15 +1710,6 @@ function turnAngle(a: { x: number; z: number }, b: { x: number; z: number }, c: 
   const outX = c.x - b.x;
   const outZ = c.z - b.z;
   return Math.atan2(Math.abs(inX * outZ - inZ * outX), inX * outX + inZ * outZ);
-}
-
-/**
- * How far right of a road's centre line this driver keeps: its right-hand
- * lane, or on a wide one-way road either lane (each driver has a side).
- */
-function laneFor(edge: CityRoadEdge | undefined, id: number, current: number): number {
-  if (edge?.laneOffsetM === undefined) return current;
-  return edge.oneWay && id % 2 === 1 ? -edge.laneOffsetM : edge.laneOffsetM;
 }
 
 /**

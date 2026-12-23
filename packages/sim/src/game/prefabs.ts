@@ -16,15 +16,43 @@ import { AgentPhysicsBody, RaycastVehicle, restRideHeight, vehicleConfigFromSpec
 import { CityRoadGraph } from './cityBake';
 import { cityCrosswalks, CROSSING_SPEED } from './crosswalks';
 import type { PedestrianLook, ResolvedPopulation } from './content/population';
+import { DEFAULT_LANE_M, laneFor, lanePose } from './lanes';
+import { buildEdgeLookup, roadEdgeKey } from './roadNetwork';
 import { generateTrafficPlateCode, pickTrafficPaintTint } from './trafficBubble';
 import type { VehicleArchetypeSpec } from './vehicles';
 
 type RGBA = [number, number, number, number];
 
-/** Junctions cars can spawn at: closed ones (no links) are skipped. */
+/** How far down its street a car starts, and how far from the next one. */
+const START_ALONG_M = 14;
+const START_CLEAR_M = 14;
+
 /** Where cars start: open junctions on the street (a car put down on a freeway would drop to the street below). */
 function openNodes(roadGraph: CityRoadGraph): CityRoadGraph['nodes'] {
   return roadGraph.nodes.filter((n) => isTrafficNode(n) && (n.y ?? 0) < 0.3);
+}
+
+/**
+ * Where cars start: each in the lane of the longest street its junction leads
+ * to, facing down it, past the junction, and clear of the cars before it.
+ */
+function laneStarts(roadGraph: CityRoadGraph, open: CityRoadGraph['nodes'], ways: (n: CityRoadGraph['nodes'][number]) => readonly number[]) {
+  const { nodes, edges = [] } = roadGraph;
+  const placed: Array<{ x: number; z: number }> = [];
+  const lookup = buildEdgeLookup(edges);
+  const inLane = (n: CityRoadGraph['nodes'][number], id: number) => {
+    const length = (to: number) => Math.hypot(nodes[to].x - n.x, nodes[to].z - n.z);
+    const street = ways(n).filter((to) => (nodes[to].y ?? 0) < 0.3);
+    const to = [...(street.length > 0 ? street : ways(n))].sort((a, b) => length(b) - length(a))[0];
+    const lane = laneFor(lookup.get(roadEdgeKey(n.id, to)), id, DEFAULT_LANE_M);
+    return { from: n.id, to, ...lanePose(nodes, n.id, to, lane, Math.min(START_ALONG_M, length(to) * 0.5)) };
+  };
+  return (id: number, first: number) => {
+    let start = inLane(open[first % open.length], id);
+    for (let k = 1; k < open.length && placed.some((p) => Math.hypot(p.x - start.x, p.z - start.z) < START_CLEAR_M); k++) start = inLane(open[(first + k) % open.length], id);
+    placed.push(start);
+    return start;
+  };
 }
 
 /**
@@ -98,8 +126,9 @@ export class EntityFactory {
     const nodes = openNodes(roadGraph);
     const ids: EntityId[] = [];
     if (nodes.length === 0) return ids;
+    const starts = laneStarts(roadGraph, nodes, trafficWays);
     this.population.traffic.forEach(({ spec, cruiseSpeedMs }, i) => {
-      const node = nodes[(i * 2 + 1) % nodes.length];
+      const start = starts(i, i * 2 + 1);
       const eid = this.ecs.createEntity();
       const tint =
         spec.id === 'taxi'
@@ -109,12 +138,13 @@ export class EntityFactory {
             : pickTrafficPaintTint(i * 13 + spec.id.length);
       this.addVehicleParts(eid, {
         body: makeBody(
-          node.x + 4.2,
+          start.x,
           restRideHeight(spec),
-          node.z + 4.2,
+          start.z,
           spec.mass,
           Math.max(1.4, (spec.halfLength + spec.halfWidth) * 0.52),
           spec,
+          start.headingRad,
         ),
         spec,
         tint,
@@ -128,7 +158,7 @@ export class EntityFactory {
       brain.paintTint = tint;
       brain.plateCode = generateTrafficPlateCode(i + 17);
       this.ecs
-        .addComponent(eid, RouteFollowerComponent, new RouteFollowerComponent(node.id, trafficWays(node)[0] ?? 0))
+        .addComponent(eid, RouteFollowerComponent, new RouteFollowerComponent(start.from, start.to))
         .addComponent(eid, TrafficBrainComponent, brain);
       ids.push(eid);
     });
@@ -139,11 +169,12 @@ export class EntityFactory {
     const nodes = openNodes(roadGraph).filter(isPatrolNode);
     const ids: EntityId[] = [];
     if (nodes.length === 0) return ids;
+    const starts = laneStarts(roadGraph, nodes, patrolWays);
     this.population.police.forEach((spec, i) => {
-      const node = nodes[(i * 7 + 3) % nodes.length];
+      const start = starts(i, i * 7 + 3);
       const eid = this.ecs.createEntity();
       this.addVehicleParts(eid, {
-        body: makeBody(node.x - 4, restRideHeight(spec), node.z - 4, spec.mass, POLICE_RADIUS, spec),
+        body: makeBody(start.x, restRideHeight(spec), start.z, spec.mass, POLICE_RADIUS, spec, start.headingRad),
         spec,
         tint: [1, 1, 1, 1],
         reflectStrength: 0.35,
@@ -152,7 +183,7 @@ export class EntityFactory {
         active: true,
       });
       this.ecs
-        .addComponent(eid, RouteFollowerComponent, new RouteFollowerComponent(node.id, patrolWays(node)[0] ?? 0))
+        .addComponent(eid, RouteFollowerComponent, new RouteFollowerComponent(start.from, start.to))
         .addComponent(eid, PoliceBrainComponent, new PoliceBrainComponent());
       ids.push(eid);
     });
@@ -284,6 +315,7 @@ function makeBody(
   mass: number,
   radius: number,
   spec: Pick<VehicleArchetypeSpec, 'halfWidth' | 'halfLength'>,
+  headingRad = 0,
 ): AgentPhysicsBody {
   return {
     position: vec3.create(x, y, z),
@@ -293,7 +325,7 @@ function makeBody(
     halfWidth: spec.halfWidth * 0.95,
     halfLength: spec.halfLength * 0.95,
     stunTimer: 0,
-    headingRad: 0,
+    headingRad,
     rideHeight: y,
   };
 }
