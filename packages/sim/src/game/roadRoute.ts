@@ -1,6 +1,7 @@
 import { AGENT_STEP_HEIGHT, boxLocalPoint, StaticBoxCollider, StaticCollider } from '../engine/physics';
 import { BoxGrid } from './boxGrid';
 import type { CityRoadGraph, CityRoadNode } from './cityBake';
+import { type CityRoadEdge, distanceToEdge, edgeHeightAt } from './roadNetwork';
 
 export interface RoutePoint {
   x: number;
@@ -142,6 +143,85 @@ export function planRoadRoute(
 
   points.push(target);
   return points;
+}
+
+/** A driver to guide: where the car is, and which way it faces on the plan (need not be a unit vector). */
+export interface GuidedCar {
+  readonly x: number;
+  /** The height of the road surface under the car, near enough. */
+  readonly y: number;
+  readonly z: number;
+  readonly facingX: number;
+  readonly facingZ: number;
+}
+
+/** Turning round costs a driver about as much as this many metres of road. */
+const TURN_ROUND_M = 40;
+/** A road this much higher or lower counts as one that much further to the side, times this. */
+const OTHER_LEVEL_WEIGHT = 4;
+/** A road square to the way the car faces counts as one this much further off, so crossing a junction keeps to the road driven. */
+const CROSSWISE_M = 4;
+
+/** The road the car is on: the nearest at its own height, along the way it faces where several meet. */
+function roadUnder(graph: CityRoadGraph, car: GuidedCar): CityRoadEdge | null {
+  const { nodes } = graph;
+  const facing = Math.hypot(car.facingX, car.facingZ) || 1;
+  let best: CityRoadEdge | null = null;
+  let bestScore = Infinity;
+  for (const e of graph.edges ?? []) {
+    const beside = Math.max(0, distanceToEdge(nodes, e, car.x, car.z) - e.halfWidth);
+    if (beside >= bestScore) continue;
+    const [a, b] = [nodes[e.a], nodes[e.b]];
+    if (a.neighbors.length === 0 && b.neighbors.length === 0) continue; // closed at both ends
+    const along = Math.abs((b.x - a.x) * car.facingX + (b.z - a.z) * car.facingZ) / ((Math.hypot(b.x - a.x, b.z - a.z) || 1) * facing);
+    const score = beside + Math.abs(edgeHeightAt(nodes, e, car.x, car.z) - car.y) * OTHER_LEVEL_WEIGHT + (1 - along) * CROSSWISE_M;
+    if (score < bestScore) {
+      bestScore = score;
+      best = e;
+    }
+  }
+  return best;
+}
+
+/**
+ * The route line on the player's map: waypoints from the road the car is on to
+ * the target. `planRoadRoute` starts at the nearest junction, which can be
+ * behind the car, on the next street or on the bridge overhead; this goes to
+ * whichever end of the car's own road is the shorter way, counting a turn round.
+ */
+export function planGuideRoute(graph: CityRoadGraph, car: GuidedCar, toX: number, toZ: number): RoutePoint[] {
+  const { nodes } = graph;
+  const road = roadUnder(graph, car);
+  const endId = nearestRoadNode(graph, toX, toZ);
+  if (!road || endId < 0) return planRoadRoute(graph, car.x, car.z, toX, toZ);
+  const target = { x: toX, z: toZ };
+  const turn = (to: RoutePoint) => ((to.x - car.x) * car.facingX + (to.z - car.z) * car.facingZ < 0 ? TURN_ROUND_M : 0);
+
+  let best: RoutePoint[] | null = null;
+  let bestCost = Infinity;
+  const offer = (points: RoutePoint[]) => {
+    let cost = turn(points[0]);
+    let at: RoutePoint = car;
+    for (const p of points) {
+      cost += Math.hypot(p.x - at.x, p.z - at.z);
+      at = p;
+    }
+    if (cost < bestCost) {
+      bestCost = cost;
+      best = points;
+    }
+  };
+  // The target is on this very road.
+  if ((endId === road.a || endId === road.b) && distanceToEdge(nodes, road, toX, toZ) < road.halfWidth) offer([target]);
+  for (const id of [road.a, road.b]) {
+    const points: RoutePoint[] = findRoadPath(graph, id, endId).map((n) => ({ x: nodes[n].x, z: nodes[n].z }));
+    if (points.length === 0) continue;
+    // The target sits between the last two corners: stop at it rather than overshoot.
+    const [before, last] = points.slice(-2);
+    if (last && Math.hypot(before.x - toX, before.z - toZ) < Math.hypot(before.x - last.x, before.z - last.z)) points.pop();
+    offer([...points, target]);
+  }
+  return best ?? [target];
 }
 
 /**
