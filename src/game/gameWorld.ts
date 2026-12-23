@@ -550,7 +550,9 @@ export class GameWorld {
           onShiftUp: () => this.shiftUp(),
           onHorn: () => {
             this.audio.playHorn(0.9, 1.12);
-            this.ecs.events.send(HonkEvent, new HonkEvent(-1, this.vehicle.position.x, this.vehicle.position.z, 1.12, this.vehicle.position.y));
+            const { position, rotation } = this.vehicle;
+            const facing = quat.getForward(vec3.create(), rotation);
+            this.ecs.events.send(HonkEvent, new HonkEvent(-1, position.x, position.z, 1.12, position.y, Math.atan2(-facing.x, -facing.z)));
             if (this.sim.getRoamerChallengeCandidate()) {
               this.sim.triggerNearestRoamerChallenge();
               this.emitTelemetry();
