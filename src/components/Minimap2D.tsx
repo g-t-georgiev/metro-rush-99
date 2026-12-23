@@ -3,6 +3,7 @@ import { CityMapLayout } from '@metro/sim/game/cityBake';
 import { MissionHudState } from '@metro/sim/game/missions';
 import type { RoutePoint } from '@metro/sim/game/roadRoute';
 import { MinimapAgentMarker, MinimapPeerPose } from '../game/telemetry';
+import { HUD_COLORS } from '../ui/hud/hudPainter';
 import {
   angleDelta,
   isInsideRadar,
@@ -16,6 +17,8 @@ import {
 import type { RoamerChallengeState } from '@metro/sim/ecs/roamerSystem';
 
 interface Minimap2DProps {
+  /** Drawn this wide, CSS pixels. */
+  sizePx: number;
   layout: CityMapLayout | null;
   playerX: number;
   playerZ: number;
@@ -29,31 +32,31 @@ interface Minimap2DProps {
   roamerChallenge?: RoamerChallengeState | null;
 }
 
+/** The map is drawn in this many units across, whatever its size on screen. */
 const SIZE_PX = 180;
 const CENTER = SIZE_PX / 2;
-const RADIUS = SIZE_PX / 2 - 4;
+const RADIUS = SIZE_PX / 2 - 7;
+/** The see-through ground and what lies on it. */
+const MAP = { ground: 'rgba(11, 14, 17, 0.55)', park: 'rgba(120, 150, 120, 0.22)', water: 'rgba(120, 150, 180, 0.3)', road: '#C9CED2', bridge: '#E4E7E9' } as const;
 /** How fast the drawn pose catches up with telemetry (per second). */
 const FOLLOW_RATE = 12;
 
-/**
- * Simplified Street GPS (Cyan & Blue) heading-up radar:
- *  - Sleek thin glowing cyan/blue border (no thick gray bezel, no compass text/ticks)
- *  - Glowing magenta street-network GPS route to active target
- *  - Bright lime-green player chevron centered
- *  - Styled circular ringed markers + pulsing target ring
- *  - Yellow triangle/arrow north indicator rotating on the rim
- */
+/** See-through heading-up map: light grey roads on dark glass, an amber route and checkpoint, the player always in the middle. */
 export function Minimap2D(props: Minimap2DProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const latest = useRef(props);
   latest.current = props;
-  const { layout } = props;
+  const { layout, sizePx } = props;
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !layout) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
+    const pixels = Math.round(sizePx * (window.devicePixelRatio || 1));
+    canvas.width = pixels;
+    canvas.height = pixels;
+    const zoom = pixels / SIZE_PX;
 
     const first = latest.current;
     const pose = {
@@ -83,30 +86,14 @@ export function Minimap2D(props: Minimap2DProps) {
         cy: CENTER,
         radiusPx: RADIUS,
         pxPerMeter: RADIUS / pose.range,
-      }, now);
+      }, now, zoom);
       frame = requestAnimationFrame(draw);
     };
     frame = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(frame);
-  }, [layout]);
+  }, [layout, sizePx]);
 
-  const { mission } = props;
-  return (
-    <div className="relative w-fit h-fit shrink-0 rounded-full bg-slate-950/90 shadow-[0_8px_24px_rgba(0,0,0,0.7),0_0_14px_rgba(14,165,233,0.28)]">
-      <canvas
-        ref={canvasRef}
-        width={SIZE_PX}
-        height={SIZE_PX}
-        className="w-[132px] h-[132px] sm:w-[172px] sm:h-[172px] block rounded-full"
-        aria-label="Minimap"
-      />
-      {mission.targetPosition && mission.status === 'active' && (
-        <span className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 bg-slate-950/95 border border-sky-400/50 px-1.5 text-[10px] font-mono-tabular font-semibold text-sky-300 pointer-events-none">
-          {mission.distanceMeters}m
-        </span>
-      )}
-    </div>
-  );
+  return <canvas ref={canvasRef} style={{ width: sizePx, height: sizePx }} className="block rounded-full" role="img" aria-label="Minimap" />;
 }
 
 function drawRadar(
@@ -115,9 +102,10 @@ function drawRadar(
   p: Minimap2DProps,
   view: RadarView,
   now: number,
+  zoom: number,
 ): void {
   const { cx, cy, radiusPx } = view;
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.setTransform(zoom, 0, 0, zoom, 0, 0);
   ctx.clearRect(0, 0, SIZE_PX, SIZE_PX);
 
   ctx.save();
@@ -125,8 +113,7 @@ function drawRadar(
   ctx.arc(cx, cy, radiusPx, 0, Math.PI * 2);
   ctx.clip();
 
-  // Outer void beyond city borders.
-  ctx.fillStyle = '#0c131d';
+  ctx.fillStyle = MAP.ground;
   ctx.fillRect(0, 0, SIZE_PX, SIZE_PX);
 
   // --- Map layers, drawn in world metres under the radar transform ---
@@ -137,10 +124,6 @@ function drawRadar(
   ctx.translate(-view.centerX, -view.centerZ);
   const h = layout.halfExtent;
   const minWorld = 1.5 / view.pxPerMeter;
-
-  // Dark urban base matching Simplified Street GPS palette
-  ctx.fillStyle = '#18202c';
-  ctx.fillRect(-h, -h, h * 2, h * 2);
 
   const rect = (x: number, z: number, w: number, d: number, yawRad = 0) => {
     if (!yawRad) {
@@ -156,30 +139,24 @@ function drawRadar(
 
   for (const block of layout.blocks) {
     if (block.kind === 'building' || block.kind === 'bridge') continue;
-    ctx.fillStyle = block.kind === 'park' ? '#173327' : block.kind === 'water' ? '#132844' : '#212b3a';
+    if (block.kind !== 'park' && block.kind !== 'water') continue;
+    ctx.fillStyle = MAP[block.kind];
     rect(block.x, block.z, block.w, block.d);
   }
 
-  // Parks, plazas and water polygons
-  for (const kind of ['park', 'plaza', 'water'] as const) {
+  for (const kind of ['park', 'water'] as const) {
     for (const a of layout.areas ?? []) {
       if (a.kind !== kind) continue;
-      ctx.fillStyle = kind === 'park' ? '#173327' : kind === 'water' ? '#132844' : '#222d3c';
+      ctx.fillStyle = MAP[kind];
       ctx.beginPath();
       a.points.forEach(([x, z], i) => (i === 0 ? ctx.moveTo(x, z) : ctx.lineTo(x, z)));
       ctx.closePath();
       ctx.fill();
-      if (kind === 'water') {
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.25)';
-        ctx.lineWidth = 1.2 / view.pxPerMeter;
-        ctx.stroke();
-      }
     }
   }
 
-  // Cased ground streets (dark outline then cool slate fill)
   const roadW = 20;
-  for (const [colour, extra] of [['#0d131d', 3], ['#475569', 0]] as const) {
+  for (const [colour, extra] of [[HUD_COLORS.dark, 5], [MAP.road, 0]] as const) {
     ctx.fillStyle = colour;
     ctx.strokeStyle = colour;
     ctx.lineCap = 'round';
@@ -198,7 +175,7 @@ function drawRadar(
   }
 
   if (layout.bridgeRoads?.length) {
-    ctx.strokeStyle = '#94a3b8';
+    ctx.strokeStyle = MAP.bridge;
     ctx.lineCap = 'butt';
     for (const [ax, az, bx, bz, w] of layout.bridgeRoads) {
       ctx.lineWidth = w;
@@ -210,22 +187,15 @@ function drawRadar(
   }
   for (const block of layout.blocks) {
     if (block.kind !== 'bridge') continue;
-    ctx.fillStyle = block.z === 60 && p.drawbridgeOpenRatio > 0.15 ? '#f59e0b' : '#94a3b8';
+    ctx.fillStyle = block.z === 60 && p.drawbridgeOpenRatio > 0.15 ? HUD_COLORS.redline : MAP.bridge;
     rect(block.x, block.z, block.w, block.d);
-  }
-
-  // Subtle dark building blocks so streets and GPS route stay crisp
-  for (const block of layout.blocks) {
-    if (block.kind !== 'building') continue;
-    ctx.fillStyle = '#242e3d';
-    rect(block.x, block.z, block.w, block.d, block.yawRad);
   }
 
   // Raised overpasses cleanly layered above ground streets
   if (layout.deckRoads?.length) {
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    for (const [colour, extra] of [['#0a1019', 3.4], ['#5b6a80', 0]] as const) {
+    for (const [colour, extra] of [[HUD_COLORS.dark, 7], [MAP.bridge, 0]] as const) {
       ctx.strokeStyle = colour;
       for (const [ax, az, bx, bz, w] of layout.deckRoads) {
         ctx.lineWidth = w + extra;
@@ -245,7 +215,7 @@ function drawRadar(
   }
   ctx.restore();
 
-  // --- Glowing Magenta GPS Street Route Line ---
+  // The route: amber with a dark edge.
   const { mission, gpsPath } = p;
   const activeGoal =
     mission.targetPosition && mission.status === 'active'
@@ -268,13 +238,11 @@ function drawRadar(
       const goalPt = projectToRadar(view, activeGoal.x, activeGoal.z);
       ctx.lineTo(goalPt.x, goalPt.y);
     }
-    // Outer soft magenta glow
-    ctx.strokeStyle = 'rgba(217, 70, 239, 0.38)';
-    ctx.lineWidth = 6.5;
+    ctx.strokeStyle = HUD_COLORS.dark;
+    ctx.lineWidth = 7;
     ctx.stroke();
-    // Bright neon magenta core
-    ctx.strokeStyle = '#e845ff';
-    ctx.lineWidth = 2.8;
+    ctx.strokeStyle = HUD_COLORS.accent;
+    ctx.lineWidth = 4;
     ctx.stroke();
     ctx.restore();
   } else if (activeGoal) {
@@ -282,7 +250,7 @@ function drawRadar(
     const pin = pinToRim(view, raw, 9);
     ctx.save();
     ctx.setLineDash([5, 3]);
-    ctx.strokeStyle = 'rgba(232, 69, 255, 0.8)';
+    ctx.strokeStyle = HUD_COLORS.accent;
     ctx.lineWidth = 2.4;
     ctx.beginPath();
     ctx.moveTo(cx, cy);
@@ -291,39 +259,41 @@ function drawRadar(
     ctx.restore();
   }
 
-  // --- Styled Circular Ringed Map Markers ---
+  // Other cars are blue; the ones that matter are bigger, and a cop on the chase blinks.
   const flash = Math.floor(now / 180) % 2 === 0;
   for (const marker of p.aiMarkers) {
     const m = projectToRadar(view, marker.x, marker.z);
     if (!isInsideRadar(view, m, -4)) continue;
     if (marker.kind === 'traffic') {
-      ctx.fillStyle = '#94a3b8';
-      ctx.fillRect(m.x - 1.4, m.y - 1.4, 2.8, 2.8);
+      ctx.fillStyle = HUD_COLORS.dark;
+      dot(ctx, m.x, m.y, 2.5);
+      ctx.fillStyle = HUD_COLORS.others;
+      dot(ctx, m.x, m.y, 1.6);
     } else if (marker.kind === 'train') {
-      ctx.fillStyle = '#e2e8f0';
+      ctx.fillStyle = HUD_COLORS.text;
       ctx.fillRect(m.x - 3, m.y - 2, 6, 4);
     } else if (marker.kind === 'police') {
       ringedMarker(
         ctx,
         m.x,
         m.y,
-        marker.chasing ? 3.8 : 2.9,
-        marker.chasing ? (flash ? '#ef4444' : '#38bdf8') : '#3b82f6',
-        '#e0f2fe',
+        marker.chasing ? 5 : 3.4,
+        marker.chasing && flash ? HUD_COLORS.redline : HUD_COLORS.others,
+        HUD_COLORS.text,
       );
     } else if (marker.kind === 'rival') {
-      ringedMarker(ctx, m.x, m.y, 3.6, '#22d3ee', '#ecfeff');
+      ringedMarker(ctx, m.x, m.y, 4.4, HUD_COLORS.others, HUD_COLORS.others);
     } else if (marker.kind === 'roamer') {
-      ringedMarker(ctx, m.x, m.y, 3.8, '#fb923c', '#ffedd5');
+      ringedMarker(ctx, m.x, m.y, 4.4, HUD_COLORS.others, HUD_COLORS.others);
     } else if (marker.kind === 'tail') {
-      ringedMarker(ctx, m.x, m.y, 4.1, '#e879f9', '#fae8ff');
+      ringedMarker(ctx, m.x, m.y, 5, HUD_COLORS.accent, HUD_COLORS.dark);
     }
   }
 
   for (const peer of p.remotePeers) {
     const m = projectToRadar(view, peer.x, peer.z);
     if (isInsideRadar(view, m, -4)) {
-      ringedMarker(ctx, m.x, m.y, 3.6, '#a855f7', '#f3e8ff');
+      ringedMarker(ctx, m.x, m.y, 4.4, HUD_COLORS.others, HUD_COLORS.others);
     }
   }
 
@@ -331,10 +301,10 @@ function drawRadar(
   if (p.roamerChallenge?.status === 'active') {
     const raw = projectToRadar(view, p.roamerChallenge.finishX, p.roamerChallenge.finishZ);
     const pin = pinToRim(view, raw, 9);
-    ringedMarker(ctx, pin.x, pin.y, 4.2, '#fb923c', '#fef3c7');
+    ringedMarker(ctx, pin.x, pin.y, 6, HUD_COLORS.accent, HUD_COLORS.accent);
   }
 
-  // Active Mission target pin / pulsing ring
+  // The next checkpoint, or on the rim the way to it.
   if (mission.targetPosition && mission.status === 'active') {
     const raw = projectToRadar(view, mission.targetPosition.x, mission.targetPosition.z);
     const pin = pinToRim(view, raw, 9);
@@ -343,8 +313,8 @@ function drawRadar(
       ctx.save();
       ctx.translate(pin.x, pin.y);
       ctx.rotate(pin.angleRad);
-      ctx.fillStyle = '#e879f9';
-      ctx.strokeStyle = '#090f19';
+      ctx.fillStyle = HUD_COLORS.accent;
+      ctx.strokeStyle = HUD_COLORS.dark;
       ctx.lineWidth = 1.6;
       ctx.beginPath();
       ctx.moveTo(6.5, 0);
@@ -355,77 +325,50 @@ function drawRadar(
       ctx.stroke();
       ctx.restore();
     } else {
-      const pulse = 5.5 + Math.sin(now * 0.008) * 1.8;
-      ctx.strokeStyle = '#4ade80';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(pin.x, pin.y, pulse, 0, Math.PI * 2);
-      ctx.stroke();
-      ringedMarker(ctx, pin.x, pin.y, 3.8, '#22c55e', '#facc15');
+      ringedMarker(ctx, pin.x, pin.y, 6, HUD_COLORS.accent, HUD_COLORS.accent);
     }
   }
 
-  // Player chevron: bright lime green, fixed in centre pointing up.
-  ctx.save();
-  ctx.fillStyle = '#22c55e';
-  ctx.strokeStyle = '#052e16';
-  ctx.lineWidth = 1.4;
+  // The player, in the middle and pointing up.
+  ctx.fillStyle = HUD_COLORS.player;
+  ctx.strokeStyle = HUD_COLORS.text;
+  ctx.lineWidth = 1.8;
+  ctx.lineJoin = 'round';
   ctx.beginPath();
-  ctx.moveTo(cx, cy - 8);
-  ctx.lineTo(cx + 5.5, cy + 5.5);
-  ctx.lineTo(cx, cy + 2.4);
-  ctx.lineTo(cx - 5.5, cy + 5.5);
+  ctx.moveTo(cx, cy - 10);
+  ctx.lineTo(cx + 7, cy + 7);
+  ctx.lineTo(cx, cy + 3);
+  ctx.lineTo(cx - 7, cy + 7);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
-  // Crisp inner highlight facet
-  ctx.fillStyle = '#86efac';
-  ctx.beginPath();
-  ctx.moveTo(cx, cy - 6.2);
-  ctx.lineTo(cx, cy + 1.8);
-  ctx.lineTo(cx - 3.6, cy + 3.8);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
 
   ctx.restore(); // drop clip
 
-  // --- Clean Thin Glowing Cyan & Blue Rim (no gray riveted bezel, no compass ticks/letters) ---
-  const rimGrad = ctx.createLinearGradient(0, 0, SIZE_PX, SIZE_PX);
-  rimGrad.addColorStop(0, '#38bdf8');
-  rimGrad.addColorStop(0.5, '#0ea5e9');
-  rimGrad.addColorStop(1, '#2563eb');
-
-  ctx.save();
-  ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
-  ctx.lineWidth = 4;
+  ctx.strokeStyle = HUD_COLORS.dark;
+  ctx.lineWidth = 5;
   ctx.beginPath();
   ctx.arc(cx, cy, radiusPx, 0, Math.PI * 2);
   ctx.stroke();
-
-  ctx.strokeStyle = rimGrad;
+  ctx.strokeStyle = HUD_COLORS.text;
   ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.arc(cx, cy, radiusPx, 0, Math.PI * 2);
   ctx.stroke();
-  ctx.restore();
 
-  // --- Yellow Arrow/Triangle North Marker riding the rim (no 'N' letter or compass) ---
-  const n = northOnRim(view, 5.5);
-  const northAngle = Math.atan2(n.y - cy, n.x - cx);
+  // North, riding the rim.
+  const n = northOnRim(view, 1);
   ctx.save();
   ctx.translate(n.x, n.y);
-  ctx.rotate(northAngle);
-  ctx.fillStyle = '#facc15';
-  ctx.strokeStyle = '#090f19';
-  ctx.lineWidth = 1.4;
+  ctx.rotate(Math.atan2(n.y - cy, n.x - cx));
+  ctx.fillStyle = HUD_COLORS.text;
+  ctx.strokeStyle = HUD_COLORS.dark;
+  ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(6.2, 0);
-  ctx.lineTo(-4.2, -4.6);
-  ctx.lineTo(-4.2, 4.6);
+  ctx.moveTo(6, 0);
+  ctx.lineTo(-4, -5);
+  ctx.lineTo(-4, 5);
   ctx.closePath();
-  ctx.fill();
   ctx.stroke();
+  ctx.fill();
   ctx.restore();
 }
 
@@ -438,8 +381,8 @@ function ringedMarker(
   coreColor: string,
 ): void {
   ctx.save();
-  ctx.fillStyle = '#090f19';
-  dot(ctx, x, y, r + 1.3);
+  ctx.fillStyle = HUD_COLORS.dark;
+  dot(ctx, x, y, r + 1.6);
   ctx.fillStyle = ringColor;
   dot(ctx, x, y, r);
   ctx.fillStyle = coreColor;

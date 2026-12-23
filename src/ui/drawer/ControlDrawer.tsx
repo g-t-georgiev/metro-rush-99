@@ -3,6 +3,7 @@ import { GarageTab } from './GarageTab';
 import { ManualTab } from './ManualTab';
 import { MissionsTab } from './MissionsTab';
 import { NetworkTab } from './NetworkTab';
+import { QuickActions } from './QuickActions';
 import { WorldTab } from './WorldTab';
 
 export type DrawerTab = 'garage' | 'missions' | 'world' | 'network' | 'manual';
@@ -20,6 +21,7 @@ interface ControlDrawerProps {
   onTabChange: (tab: DrawerTab) => void;
   onClose: () => void;
   onOpenControls: () => void;
+  onOpenWorldMap: () => void;
   touchEnabled: boolean;
   onToggleTouch: () => void;
 }
@@ -30,6 +32,7 @@ export function ControlDrawer({
   onTabChange,
   onClose,
   onOpenControls,
+  onOpenWorldMap,
   touchEnabled,
   onToggleTouch,
 }: ControlDrawerProps) {
@@ -40,7 +43,7 @@ export function ControlDrawer({
       className={`absolute z-30 bg-slate-950/95 backdrop-blur-md border border-white/15 text-slate-100 flex flex-col overflow-hidden shadow-2xl shadow-black/80 transition-all duration-150 ${
         fullGarage
           ? 'inset-2 sm:inset-4 max-w-[1440px] mx-auto'
-          : `top-14 right-2.5 sm:right-5 bottom-4 ${wide ? 'w-[480px] sm:w-[580px]' : 'w-[390px]'} max-w-[calc(100vw-1.25rem)]`
+          : `top-3 right-2.5 sm:right-5 bottom-3 ${wide ? 'w-[480px] sm:w-[580px]' : 'w-[390px]'} max-w-[calc(100vw-1.25rem)]`
       }`}
     >
       <div className="flex items-center justify-between px-4 py-3 border-b border-white/10">
@@ -98,12 +101,15 @@ export function ControlDrawer({
         ))}
       </div>
 
-      <div className="flex-1 overflow-y-auto p-4 space-y-5">
+      <div className="flex-1 overflow-y-auto">
+        {tab === 'world' && <QuickActions onClose={onClose} onOpenWorldMap={onOpenWorldMap} />}
+        <div className="p-4 space-y-5">
         {tab === 'garage' && <GarageTab />}
         {tab === 'missions' && <MissionsTab onMissionStarted={onClose} />}
         {tab === 'world' && <WorldTab onReplayStarted={onClose} />}
         {tab === 'network' && <NetworkTab />}
         {tab === 'manual' && <ManualTab />}
+        </div>
       </div>
     </aside>
   );

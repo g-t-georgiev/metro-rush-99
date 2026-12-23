@@ -1,0 +1,156 @@
+import { formatRaceTime } from '@metro/shared';
+import type { ReactNode } from 'react';
+import type { GateSplitHud, MissionFailReason, MissionKind } from '@metro/sim/game/missions';
+import type { TimeTrialResult } from '../../game/timeTrial';
+import { useGameWorld } from '../../hooks';
+import { formatOrdinal } from '../format';
+import { useTelemetry } from '../useTelemetry';
+import { formatClock } from './hudReadouts';
+
+/** What a mission has to say in words, and its buttons: the start, how it ended, the time trial, a street challenge. The numbers are on the canvas (`DriveHud`). */
+export function MissionNotes() {
+  const world = useGameWorld();
+  const { mission, trial, stickShiftMode, cleanShifts, overRevEvents, engineHealth, roamers, replayAvailable } = useTelemetry((s) => ({
+    mission: s.mission,
+    trial: s.timeTrial,
+    stickShiftMode: s.stickShiftMode,
+    cleanShifts: s.cleanShifts,
+    overRevEvents: s.overRevEvents,
+    engineHealth: s.engineHealth,
+    roamers: s.roamers,
+    replayAvailable: s.replayAvailable,
+  }));
+  const over = mission.status === 'completed' || mission.status === 'failed';
+  const { challenge, candidate } = roamers;
+
+  return (
+    <div data-hud="mission" className="hud-text flex w-full flex-col gap-1 text-[1em] leading-tight">
+      {mission.status === 'idle' && mission.kind !== 'cruise' && (
+        <>
+          <div className="text-[1.25em] font-bold">{mission.title}</div>
+          <div>{START_TEXT[mission.kind] ?? 'Hit the throttle to start the clock.'}</div>
+        </>
+      )}
+      {over && (
+        <>
+          <div className="text-[1.5em] font-bold">
+            {mission.status === 'completed'
+              ? mission.totalRacers > 1
+                ? `Finished ${formatOrdinal(mission.racePosition)} in ${formatClock(mission.elapsedSec)}`
+                : `Finished in ${formatClock(mission.elapsedSec)}`
+              : FAIL_TEXT[mission.failReason ?? 'time']}
+          </div>
+          {stickShiftMode && mission.status === 'completed' && engineHealth >= 80 && overRevEvents <= 2 && <div className="hud-accent">Clean shift bonus</div>}
+          <div className="hud-actions">
+            <NoteButton onClick={() => world?.restartMission()}>Retry</NoteButton>
+            <NoteButton onClick={() => world?.cycleMission()}>Next event</NoteButton>
+            {replayAvailable && <NoteButton onClick={() => world?.enterReplayTheatre()}>Replay</NoteButton>}
+          </div>
+        </>
+      )}
+      {mission.split && <SplitLine split={mission.split} />}
+      {trial && (
+        <div className="text-[0.875em]">
+          {trial.ghost ? `Against ${trial.ghost.name}, ${formatRaceTime(trial.ghost.timeMs)}` : 'Time trial, no ghost'}
+          {trial.personalBestMs !== null && `. Your best ${formatRaceTime(trial.personalBestMs)}`}
+        </div>
+      )}
+      {trial?.result && <TrialResultLine result={trial.result} />}
+      {trial && (over || mission.status === 'idle') && (
+        <div className="hud-actions">
+          <NoteButton onClick={() => world?.stopTimeTrial()}>Leave time trial</NoteButton>
+        </div>
+      )}
+      {mission.kind === 'cruise' && challenge && (
+        <div>
+          {challenge.status === 'active'
+            ? `Racing ${challenge.roamerName}: ${Math.round(challenge.distanceRemainingM)} m to go`
+            : `${challenge.status === 'won' ? 'You beat' : 'You lost to'} ${challenge.roamerName}`}
+        </div>
+      )}
+      {mission.kind === 'cruise' && !challenge && candidate && (
+        <>
+          <div>
+            {candidate.roamerName} in a {candidate.vehicleName}, {Math.round(candidate.distanceM)} m away
+          </div>
+          <div className="hud-actions">
+            <NoteButton onClick={() => world?.triggerRoamerChallenge()}>Race them (B)</NoteButton>
+          </div>
+        </>
+      )}
+      {stickShiftMode && !over && <div className="text-[0.875em]">{cleanShifts} clean shifts</div>}
+    </div>
+  );
+}
+
+function NoteButton({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+  return (
+    <button type="button" onClick={onClick} className="hud-button hud-text rounded-full px-3.5 py-1 text-[1em] font-semibold">
+      {children}
+    </button>
+  );
+}
+
+/** How the kinds that are not a race against the clock begin. */
+const START_TEXT: Partial<Record<MissionKind, string>> = {
+  escape: 'Lose every cop on your tail.',
+  stunt: 'Jump and drift for points.',
+};
+
+/** Why a mission was lost, as the banner says it. */
+const FAIL_TEXT: Record<MissionFailReason, string> = {
+  time: 'Out of time',
+  wrecked: 'Wrecked. Race lost',
+  cargo: 'Cargo destroyed',
+  busted: 'Busted',
+  lost: 'Lost them',
+  spotted: 'Spotted. They made you',
+};
+
+/** The time at the gate just passed, and how it compares with the best run (or the ghost). */
+function SplitLine({ split }: { split: GateSplitHud }) {
+  const { deltaSec } = split;
+  return (
+    <div>
+      {split.label} {formatRaceTime(split.timeSec * 1000)}
+      {deltaSec !== null && (
+        <span className={`font-bold ${deltaSec > 0 ? 'hud-accent' : ''}`}>
+          {deltaSec <= 0 ? ' -' : ' +'}
+          {Math.abs(deltaSec).toFixed(2)}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** Where a finished time trial stands: being checked, on the board, kept here only, waiting for the server, refused or given up. */
+function TrialResultLine({ result }: { result: TimeTrialResult }) {
+  switch (result.phase) {
+    case 'checking':
+      return <span>{formatRaceTime(result.timeMs)}: checking with the server…</span>;
+    case 'saved':
+      return (
+        <span>
+          {formatRaceTime(result.timeMs)}: {result.personalBest ? 'new best, ' : ''}#{result.rank} on the leaderboard
+        </span>
+      );
+    case 'local':
+      return (
+        <span>
+          {formatRaceTime(result.timeMs)}
+          {result.personalBest ? ': new personal best' : ''} (no leaderboard offline)
+        </span>
+      );
+    case 'queued':
+      return (
+        <span className="hud-accent">
+          {formatRaceTime(result.timeMs)}
+          {result.personalBest ? ': new personal best' : ''}. Offline: posted to the leaderboard when you're back online
+        </span>
+      );
+    case 'refused':
+      return <span className="hud-accent">{formatRaceTime(result.timeMs)} not posted: {result.reason}</span>;
+    case 'aborted':
+      return <span className="hud-accent">Run void: {result.reason}. Retry to go again.</span>;
+  }
+}

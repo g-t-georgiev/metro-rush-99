@@ -18,10 +18,10 @@ export function ClassRaceNotice() {
 
   if (!swap) return null;
   return (
-    <div role="status" className="pointer-events-none absolute inset-x-0 top-[32%] z-20 flex justify-center px-4">
-      <div className="bg-slate-950/80 backdrop-blur-sm border border-sky-300/40 px-4 py-2 text-center shadow-lg shadow-black/50">
-        <div className="font-display text-base sm:text-xl font-bold text-sky-200">{swap.classLabel} class race</div>
-        <div className="text-xs text-sky-100/70">
+    <div role="status" className="hud-text text-center text-[1em]">
+      <div>
+        <div className="text-[1.25em] font-bold hud-accent">{swap.classLabel} class race</div>
+        <div className="text-[0.875em]">
           {swap.missionTitle} is for {swap.classLabel.toLowerCase()} cars: you're in the {swap.carName}.
         </div>
       </div>
