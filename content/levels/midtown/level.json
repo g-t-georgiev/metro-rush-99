@@ -26467,6 +26467,7 @@
     {"kind": "building", "prefab": "brick_block", "at": [-919, 0, 1025], "size": [16.4, 8, 11.3], "yawRad": -0.5948},
     {"kind": "building", "prefab": "brick_block", "at": [154.8, 0, -8.1], "size": [20.2, 7, 8.9], "yawRad": -0.6458},
     {"kind": "marker", "id": "start-south-side", "at": [121, 0, 379.5], "yawRad": 0.915, "label": "South Park"},
+    {"kind": "marker", "id": "start-fragile-freight", "at": [121, 0, 379.5], "yawRad": -2.2266, "label": "South Park"},
     {"kind": "marker", "id": "cp-blitz-west", "at": [-240.7, 0, -153.8], "radius": 15, "label": "Figueroa Corridor"},
     {
       "kind": "marker",
@@ -35703,7 +35704,7 @@
       "title": "Fragile Freight",
       "subtitle": "Drop a load of glass at Historic Core East, then South Finish. Every knock cracks some of it.",
       "kind": "delivery",
-      "start": "start-south-side",
+      "start": "start-fragile-freight",
       "checkpoints": ["cp-race-east", "cp-race-south"],
       "timeLimitSec": 150,
       "fragility": 2
