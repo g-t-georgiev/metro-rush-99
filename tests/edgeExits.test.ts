@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { KinematicBodyComponent, TrafficBrainComponent } from '@metro/sim/ecs/components';
+import { KinematicBodyComponent, RouteFollowerComponent, TrafficBrainComponent } from '@metro/sim/ecs/components';
 import { bakeLevel } from '@metro/sim/game/cityBake';
 import { wallRuns } from '../src/game/cityBuilder';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
@@ -58,6 +58,20 @@ describe('roads out of town', () => {
 
     const sim = new Simulation({ level, catalog: GAME_CONTENT, vehicleId: 'kestrel_gt' });
     const ids = sim.ecs.query(TrafficBrainComponent, KinematicBodyComponent);
+    // The edge is minutes away from where traffic starts, so each car starts on its own road out, heading out.
+    const nodes = bake.roadGraph.nodes;
+    const waysOut = bake.edgeExits.filter((e) => {
+      const from = nodes[e.inner];
+      return (from.trafficOut ?? from.neighbors).includes(e.node) && Math.hypot(e.x - from.x, e.z - from.z) > 12;
+    });
+    expect(waysOut.length).toBeGreaterThan(20);
+    waysOut.slice(0, ids.length).forEach((e, i) => {
+      const from = nodes[e.inner];
+      const { body } = sim.ecs.requireComponent(ids[i], KinematicBodyComponent);
+      Object.assign(body.position, { x: from.x, y: (from.y ?? 0) + 0.65, z: from.z });
+      body.headingRad = Math.atan2(-e.dirX, -e.dirZ);
+      Object.assign(sim.ecs.requireComponent(ids[i], RouteFollowerComponent), { currentNodeId: e.inner, targetNodeId: e.node, nextNodeId: -1, prevNodeId: -1 });
+    });
     const last = new Map(ids.map((id) => [id, { ...sim.ecs.requireComponent(id, KinematicBodyComponent).body.position }]));
     const p = sim.vehicle.position;
     let reentries = 0;

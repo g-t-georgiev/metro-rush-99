@@ -106,11 +106,70 @@ export function nodeY(n: Readonly<CityRoadNode>): number {
   return n.y ?? 0;
 }
 
+/** Where the junctions and roads laid so far are, so a new road looks only at those near it. */
+class NetworkIndex {
+  private static readonly CELL_M = 64;
+  private readonly nodeCells = new Map<number, CityRoadNode[]>();
+  private readonly edgeCells = new Map<number, CityRoadEdge[]>();
+  /** The order roads were laid in, for those still whole (a split one is gone). */
+  private readonly order = new Map<CityRoadEdge, number>();
+  private laid = 0;
+
+  constructor(private readonly nodes: readonly CityRoadNode[], edges: readonly CityRoadEdge[]) {
+    for (const n of nodes) this.addNode(n);
+    for (const e of edges) this.addEdge(e);
+  }
+
+  public addNode(n: CityRoadNode): void {
+    this.eachCell(n.x, n.x, n.z, n.z, (k) => put(this.nodeCells, k, n));
+  }
+
+  public addEdge(e: CityRoadEdge): void {
+    const A = this.nodes[e.a];
+    const B = this.nodes[e.b];
+    this.order.set(e, this.laid++);
+    this.eachCell(Math.min(A.x, B.x), Math.max(A.x, B.x), Math.min(A.z, B.z), Math.max(A.z, B.z), (k) => put(this.edgeCells, k, e));
+  }
+
+  public removeEdge(e: CityRoadEdge): void {
+    this.order.delete(e);
+  }
+
+  /** Junctions inside a box, oldest first. */
+  public nodesIn(minX: number, maxX: number, minZ: number, maxZ: number): CityRoadNode[] {
+    const out: CityRoadNode[] = [];
+    this.eachCell(minX, maxX, minZ, maxZ, (k) => {
+      for (const n of this.nodeCells.get(k) ?? []) if (n.x >= minX && n.x <= maxX && n.z >= minZ && n.z <= maxZ) out.push(n);
+    });
+    return out.sort((a, b) => a.id - b.id);
+  }
+
+  /** Roads that may reach into a box, oldest first. */
+  public edgesIn(minX: number, maxX: number, minZ: number, maxZ: number): CityRoadEdge[] {
+    const out = new Set<CityRoadEdge>();
+    this.eachCell(minX, maxX, minZ, maxZ, (k) => {
+      for (const e of this.edgeCells.get(k) ?? []) if (this.order.has(e)) out.add(e);
+    });
+    return [...out].sort((a, b) => this.order.get(a)! - this.order.get(b)!);
+  }
+
+  private eachCell(minX: number, maxX: number, minZ: number, maxZ: number, visit: (key: number) => void): void {
+    const c = NetworkIndex.CELL_M;
+    for (let i = Math.floor(minX / c); i <= Math.floor(maxX / c); i++) for (let j = Math.floor(minZ / c); j <= Math.floor(maxZ / c); j++) visit((i + 32768) * 65536 + (j + 32768));
+  }
+}
+
+function put<T>(cells: Map<number, T[]>, key: number, value: T): void {
+  const cell = cells.get(key);
+  if (cell) cell.push(value);
+  else cells.set(key, [value]);
+}
+
 /** The node within ROAD_SNAP_M of (x, z) at about height y, nearest first; -1 when there is none. */
-function nodeNear(nodes: readonly CityRoadNode[], x: number, z: number, y: number): number {
+function nodeNear(index: NetworkIndex, x: number, z: number, y: number): number {
   let best = -1;
   let bestD = ROAD_SNAP_M;
-  for (const n of nodes) {
+  for (const n of index.nodesIn(x - ROAD_SNAP_M, x + ROAD_SNAP_M, z - ROAD_SNAP_M, z + ROAD_SNAP_M)) {
     if (Math.abs(nodeY(n) - y) > ROAD_LEVEL_M) continue;
     const d = Math.hypot(n.x - x, n.z - z);
     if (d < bestD) {
@@ -269,6 +328,16 @@ export function smoothVerticalTransitions(
  * their own edges.
  */
 export function addRoadPaths(nodes: CityRoadNode[], edges: CityRoadEdge[], paths: readonly RoadPathSpec[]): void {
+  const index = new NetworkIndex(nodes, edges);
+  const newNode = (x: number, z: number, y: number, axisRad: number): number => {
+    const id = addNode(nodes, x, z, y, axisRad);
+    index.addNode(nodes[id]);
+    return id;
+  };
+  const newEdge = (e: CityRoadEdge): void => {
+    edges.push(e);
+    index.addEdge(e);
+  };
   for (const path of paths) {
     const halfWidth = path.widthM * 0.5;
     const freeway = path.kind === 'freeway';
@@ -286,14 +355,15 @@ export function addRoadPaths(nodes: CityRoadNode[], edges: CityRoadEdge[], paths
       // Every point along this piece where it meets the network, by distance along it.
       const cuts: Array<{ t: number; node: number }> = [];
       const at = (t: number, x: number, z: number, y: number): void => {
-        const near = nodeNear(nodes, x, z, y);
-        cuts.push({ t, node: near >= 0 ? near : addNode(nodes, x, z, y, axis) });
+        const near = nodeNear(index, x, z, y);
+        cuts.push({ t, node: near >= 0 ? near : newNode(x, z, y, axis) });
       };
       at(0, px, pz, py);
       at(1, qx, qz, qy);
 
       // Junctions it passes over or close by, at its own height.
-      for (const n of nodes) {
+      const [minX, maxX, minZ, maxZ] = [Math.min(px, qx) - ROAD_SNAP_M, Math.max(px, qx) + ROAD_SNAP_M, Math.min(pz, qz) - ROAD_SNAP_M, Math.max(pz, qz) + ROAD_SNAP_M];
+      for (const n of index.nodesIn(minX, maxX, minZ, maxZ)) {
         const t = ((n.x - px) * (qx - px) + (n.z - pz) * (qz - pz)) / (len * len);
         if (t <= 0 || t >= 1) continue;
         if (Math.abs(nodeY(n) - yAt(t)) > ROAD_LEVEL_M) continue;
@@ -303,7 +373,7 @@ export function addRoadPaths(nodes: CityRoadNode[], edges: CityRoadEdge[], paths
 
       // Roads it crosses at the same height: split each at the crossing with a new junction there.
       const crossings: Array<{ edge: CityRoadEdge; t: number; x: number; z: number; y: number }> = [];
-      for (const e of edges) {
+      for (const e of index.edgesIn(minX, maxX, minZ, maxZ)) {
         const A = nodes[e.a];
         const B = nodes[e.b];
         const hit = crossing(px, pz, qx, qz, A.x, A.z, B.x, B.z);
@@ -317,18 +387,20 @@ export function addRoadPaths(nodes: CityRoadNode[], edges: CityRoadEdge[], paths
         crossings.push({ edge: e, t: hit.t, x: px + (qx - px) * hit.t, z: pz + (qz - pz) * hit.t, y: ey });
       }
       for (const c of crossings) {
-        const near = nodeNear(nodes, c.x, c.z, c.y);
+        const near = nodeNear(index, c.x, c.z, c.y);
         const e = edgeHolding(nodes, edges, c.edge, c.x, c.z);
         let id = near;
         if (id < 0 || (id !== e.a && id !== e.b)) {
           const A = nodes[e.a];
           const B = nodes[e.b];
-          id = near >= 0 ? near : addNode(nodes, c.x, c.z, c.y, junctionAxis(B.x - A.x, B.z - A.z));
+          id = near >= 0 ? near : newNode(c.x, c.z, c.y, junctionAxis(B.x - A.x, B.z - A.z));
           unlink(nodes, e.a, e.b);
           edges.splice(edges.indexOf(e), 1);
+          index.removeEdge(e);
           link(nodes, e.a, id);
           link(nodes, id, e.b);
-          edges.push({ ...e, a: e.a, b: id }, { ...e, a: id, b: e.b });
+          newEdge({ ...e, a: e.a, b: id });
+          newEdge({ ...e, a: id, b: e.b });
         }
         cuts.push({ t: c.t, node: id });
       }
@@ -339,7 +411,7 @@ export function addRoadPaths(nodes: CityRoadNode[], edges: CityRoadEdge[], paths
       for (const c of cuts) {
         if (prev >= 0 && c.node !== prev && !nodes[prev].neighbors.includes(c.node)) {
           link(nodes, prev, c.node);
-          edges.push({ a: prev, b: c.node, halfWidth, path: true, freeway, local, ...oneWay });
+          newEdge({ a: prev, b: c.node, halfWidth, path: true, freeway, local, ...oneWay });
         }
         prev = c.node;
       }
