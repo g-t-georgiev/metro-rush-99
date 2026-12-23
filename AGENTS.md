@@ -91,6 +91,14 @@ skill says something else, these rules win:
   whole city per item);
   `roadOverlaps.ts` finds roads drawn over each other (forks and merges are
   fine) and narrows them, for the warnings and for OSM imports;
+  the page opens in Select: a click selects (Shift adds, Shift-drag boxes),
+  only what is selected can be dragged, and any other drag pans;
+  `SelectionBar.tsx` is the Move/Turn/Copy/Delete buttons by the selection,
+  `groupEdits.ts` the edits on all of it as one undo step, `editNames.ts` what
+  the Undo button says (by comparing the two levels). A drag only changes
+  `pending` (the outlines are drawn from it) and becomes the open level, checked
+  and baked, on the drop: never commit an edit per pointer move. Cars, markers
+  and structures all face (-sin yaw, -cos yaw);
   `viewport.ts` is the 2D plan camera; `Preview3D.tsx` is the 3D view
   (Plan / Split / 3D in the toolbar), built with the game's own
   `createCityWorld` and `WebGL2Renderer` from the editor's bake and rebuilt

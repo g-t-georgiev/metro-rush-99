@@ -406,10 +406,10 @@ export function drawPlan(ctx: CanvasRenderingContext2D, view: PlanView, scene: P
       ctx.fill();
       ctx.stroke();
 
-      const fx = Math.sin(c.yawRad);
+      const fx = -Math.sin(c.yawRad);
       const fz = -Math.cos(c.yawRad);
       const rx = Math.cos(c.yawRad);
-      const rz = Math.sin(c.yawRad);
+      const rz = -Math.sin(c.yawRad);
       ctx.lineWidth = 3 * px;
       ctx.beginPath();
       ctx.moveTo(c.x - rx * c.radius, c.z - rz * c.radius);
@@ -501,12 +501,12 @@ export function drawPlan(ctx: CanvasRenderingContext2D, view: PlanView, scene: P
       ctx.arc(p.x, p.y, 5, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      // Facing: a car at yaw h drives toward (sin h, -cos h).
+      // Facing: a car at yaw h drives toward (-sin h, -cos h).
       ctx.strokeStyle = color;
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(p.x, p.y);
-      ctx.lineTo(p.x + Math.sin(e.yawRad) * 14, p.y - Math.cos(e.yawRad) * 14);
+      ctx.lineTo(p.x - Math.sin(e.yawRad) * 14, p.y - Math.cos(e.yawRad) * 14);
       ctx.stroke();
       // All labels once zoomed in; before that only the shown mission's, so they don't pile up.
       const onRoute = !!route && (route.checkpoints.some((c) => c.id === e.id) || scene.level.missions.find((m) => m.id === scene.missionId)?.start === e.id);

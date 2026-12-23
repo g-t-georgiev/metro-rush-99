@@ -1,5 +1,5 @@
 import { ContentFormat, formatContentJson, SURFACE_MATERIAL_IDS } from '@metro/content';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { groundHeightAt, ROAD_HALF_WIDTH_M } from '@metro/sim/game/cityBake';
 import { DEFAULT_CHECKPOINT_RADIUS_M } from '@metro/sim/game/missions';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
@@ -7,8 +7,12 @@ import { DEFAULT_LEVEL_ID, listLevels } from '@metro/sim/game/content/levels';
 import { writePlaytest } from '../game/content/playtest';
 import { DEFAULT_THEME_ID, listThemes, themeMapColors } from '@metro/sim/game/content/themes';
 import { ALL_LAYERS, PlanLayers, PlanScene } from './planDraw';
-import { PlanCanvas, PlanTool } from './PlanCanvas';
-import { entityOutlines, EntityShape, pickEntity } from './entityPick';
+import { CLICK_SLOP_PX, PlanCanvas, PlanTool } from './PlanCanvas';
+import { entityOutline, entityOutlines, EntityShape, pickEntity } from './entityPick';
+import { describeEdit, entityName, namesOf } from './editNames';
+import { canTurn, duplicateEntities, entitiesInBox, groupCentre, moveEntities, removeEntities, turnEntities } from './groupEdits';
+import { outlineBounds, placeBar, SelectionBar } from './SelectionBar';
+import { ShortcutList } from './ShortcutList';
 import { Inspector } from './Inspector';
 import { SchemaForm } from './SchemaForm';
 import { levelFields, missionFields, populationFields } from './schemaFields';
@@ -18,7 +22,6 @@ import {
   addRoad,
   appendRouteCheckpoint,
   clearCheckpoints,
-  duplicateEntity,
   missionLastWaypoint,
   removeCheckpoint,
   removeCheckpointByMarker,
@@ -28,11 +31,8 @@ import {
   setPopulationField,
   shiftCheckpoint,
   shiftMission,
-  entityAnchor,
   hasYaw,
-  moveEntityTo,
   placeEntity,
-  removeEntity,
   rotateEntityTo,
   setEntityField,
   waypointYawFromTo,
@@ -120,13 +120,30 @@ export function EditorApp() {
   const [fitKey, setFitKey] = useState(0);
   const [cursor, setCursor] = useState<{ x: number; z: number } | null>(null);
   const [zoom, setZoom] = useState(1);
-  const [toolName, setToolName] = useState<ToolName>('pan');
+  const [toolName, setToolName] = useState<ToolName>('select');
   const [axis, setAxis] = useState<RoadAxis>('avenue');
   const [fill, setFill] = useState<BlockFill>('buildings');
   const [dragRoad, setDragRoad] = useState<{ index: number; pos: number } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [showOsm, setShowOsm] = useState(false);
-  const [selected, setSelected] = useState<number | null>(null);
+  const [picks, setPicked] = useState<readonly number[]>([]);
+  const setSelected = (index: number | null) => setPicked(index === null ? [] : [index]);
+  /**
+   * The level as it would be if the drag in progress ended here. Only what is
+   * being moved is drawn from it; it is checked and the city rebuilt once, when
+   * the drag ends and it becomes the open level.
+   */
+  const [pending, setPendingState] = useState<{ doc: LevelDoc; indices: readonly number[] } | null>(null);
+  const pendingNow = useRef<{ doc: LevelDoc; indices: readonly number[] } | null>(null);
+  const setPending = (next: { doc: LevelDoc; indices: readonly number[] } | null) => {
+    pendingNow.current = next;
+    setPendingState(next);
+  };
+  /** The selection picked up with Move or Copy: it follows the pointer until a click puts it down. */
+  const [carry, setCarry] = useState<{ base: LevelDoc; indices: readonly number[]; label?: string; before: readonly number[] } | null>(null);
+  /** Two corners of the box being drawn to select what is in it. */
+  const [box, setBox] = useState<{ a: { x: number; z: number }; b: { x: number; z: number } } | null>(null);
+  const [showKeys, setShowKeys] = useState(false);
   /** The road at any angle picked with the roads-at-any-angle tool. */
   const [selectedPath, setSelectedPath] = useState<number | null>(null);
   /** Points of a road or outline being drawn, in order, with the tool drawing them (another tool drops them). */
@@ -141,7 +158,7 @@ export function EditorApp() {
   const [checkpointRadius, setCheckpointRadius] = useState(DEFAULT_CHECKPOINT_RADIUS_M);
   const [checkpointAutoOrient, setCheckpointAutoOrient] = useState(true);
   /** A point handle being dragged: of a road (`path`) or of an entity's outline. */
-  const pointDrag = useRef<{ target: 'path' | 'outline'; index: number; k: number; pushed: boolean } | null>(null);
+  const pointDrag = useRef<{ target: 'path' | 'outline'; base: LevelDoc; index: number; k: number } | null>(null);
   /** When and where the last draft point went down, to finish a draft on a double click. */
   const lastDraftClick = useRef<{ t: number; x: number; z: number } | null>(null);
   const [tab, setTab] = useState<SideTab>('edit');
@@ -150,19 +167,25 @@ export function EditorApp() {
   const [showStreamingCells, setShowStreamingCells] = useState(false);
   const [showRacingLine, setShowRacingLine] = useState(false);
   const [flyingPathIndex, setFlyingPathIndex] = useState<number | null>(null);
-  /** The drag in progress with the select tool: moving (grab offset) or turning a selected entity. */
-  const grab = useRef<{ mode: 'move' | 'rotate'; index: number; dx: number; dz: number; pushed: boolean } | null>(null);
+  /** The drag in progress with the select tool: moving the selection (from where), or turning it. */
+  const grab = useRef<{ mode: 'move' | 'rotate'; x: number; z: number; moved: boolean } | null>(null);
   const painted = useRef(new Set<string>());
   const fileRef = useRef<HTMLInputElement>(null);
 
   // The level as written in its file, while it is valid enough to edit.
   const doc = opened.level ? (current.data as LevelDoc) : null;
   const dirty = history.index !== history.savedIndex;
+  /** The open level, or during a drag what it would become. */
+  const live = pending?.doc ?? doc;
+  const picked = useMemo(() => picks.filter((i) => live?.entities?.[i]), [picks, live]);
+  const selected = picked.length === 1 ? picked[0] : null;
 
   const open = (next: DocState) => {
     setHistory(fresh(next));
     setDragRoad(null);
     setSelected(null);
+    setPending(null);
+    setCarry(null);
     setSelectedPath(null);
     setDraft(null);
     const level = next.parseErrors ? null : openLevelData(next.data, next.source).level;
@@ -176,8 +199,10 @@ export function EditorApp() {
     if (dirty && !window.confirm('Discard your unsaved changes?')) return;
     open(parseDoc(await file.text(), file.name));
   };
-  /** Applies an edit; `replace` folds it into the last step (one undo step per drag). */
-  const commit = (r: EditResult, replace = false) => {
+  /** Makes an edit the open level, as one step to undo; `label` names it when comparing the two would not. */
+  const commit = (r: EditResult, label?: string) => {
+    setPending(null);
+    setCarry(null);
     if (!r.ok) {
       setNotice(r.error);
       return;
@@ -185,18 +210,87 @@ export function EditorApp() {
     if (r.doc === current.data) return;
     setNotice(null);
     setHistory((h) => {
-      if (replace && h.index > 0) {
-        const stack = [...h.stack.slice(0, h.index), { source: h.stack[h.index].source, data: r.doc }];
-        return { stack, index: h.index, savedIndex: h.savedIndex === h.index ? -1 : h.savedIndex };
-      }
-      const stack = [...h.stack.slice(0, h.index + 1), { source: h.stack[h.index].source, data: r.doc }].slice(-MAX_UNDO);
+      const from = h.stack[h.index];
+      const edit = label ?? describeEdit(from.data as LevelDoc, r.doc, opened.catalog);
+      const stack = [...h.stack.slice(0, h.index + 1), { source: from.source, data: r.doc, edit }].slice(-MAX_UNDO);
       // A saved version past the undo point is gone once a new edit branches off.
       const saved = h.savedIndex > h.index ? -1 : h.savedIndex - (h.index + 2 - stack.length);
       return { stack, index: stack.length - 1, savedIndex: saved };
     });
   };
-  const undo = () => setHistory((h) => (h.index > 0 ? { ...h, index: h.index - 1 } : h));
-  const redo = () => setHistory((h) => (h.index < h.stack.length - 1 ? { ...h, index: h.index + 1 } : h));
+  const step = (by: -1 | 1) => {
+    // While something is held, undo only puts it back.
+    if (pendingNow.current || carry) {
+      letGo();
+      return;
+    }
+    const to = history.stack[history.index + by];
+    if (!to) return;
+    // Entities are known by their place in the list: once that shifts, the selection would mean others.
+    const count = (d: unknown) => (d as LevelDoc | null)?.entities?.length ?? 0;
+    if (count(to.data) !== count(current.data)) setPicked([]);
+    setHistory({ ...history, index: history.index + by });
+  };
+  const undo = () => step(-1);
+  const redo = () => step(1);
+
+  /** Shows an edit without making it the open level yet. */
+  const preview = (r: EditResult, indices: readonly number[]) => {
+    if (!r.ok) setNotice(r.error);
+    else setPending({ doc: r.doc, indices });
+  };
+  /** Ends a drag: what it shows becomes the open level. */
+  const drop = () => {
+    const p = pendingNow.current;
+    if (p) commit({ ok: true, doc: p.doc }, carry?.label);
+    else setCarry(null);
+  };
+  /** Puts back whatever is being dragged or carried. */
+  const letGo = () => {
+    grab.current = null;
+    pointDrag.current = null;
+    setPending(null);
+    setBox(null);
+    if (carry) setPicked(carry.before);
+    setCarry(null);
+  };
+  /** Brings the middle of the selection (or of what is carried) to a spot. */
+  const bringTo = (x: number, z: number) => {
+    const base = carry?.base ?? doc;
+    const indices = carry?.indices ?? picked;
+    if (!base || indices.length === 0) return;
+    const c = groupCentre(base, indices);
+    preview(moveEntities(base, indices, x - c.x, z - c.z), indices);
+  };
+  const moveSelection = () => {
+    if (!doc || picked.length === 0) return;
+    setToolName('select');
+    setPending(null);
+    setCarry({ base: doc, indices: picked, before: picked });
+  };
+  const copySelection = () => {
+    if (!doc || picked.length === 0) return;
+    const r = duplicateEntities(doc, picked);
+    if (!r.ok) {
+      setNotice(r.error);
+      return;
+    }
+    const n = r.doc.entities!.length;
+    const copies = picked.map((_, i) => n - picked.length + i);
+    setToolName('select');
+    setCarry({ base: r.doc, indices: copies, before: picked, label: `copy ${namesOf(picked.map((i) => doc.entities![i]), opened.catalog)}` });
+    setPicked(copies);
+    setPending({ doc: r.doc, indices: copies });
+  };
+  const turnSelection = (way: 1 | -1) => {
+    if (doc && picked.length > 0) commit(turnEntities(doc, picked, (way * Math.PI) / 12));
+  };
+  const deleteSelection = () => {
+    if (!doc || picked.length === 0) return;
+    const r = removeEntities(doc, picked);
+    commit(r);
+    if (r.ok) setPicked([]);
+  };
   const download = () => {
     if (!doc) return;
     const blob = new Blob([formatContentJson(doc)], { type: 'application/json' });
@@ -285,6 +379,10 @@ export function EditorApp() {
     }
   };
 
+  const endNudge = useRef(() => {});
+  endNudge.current = () => {
+    if (pendingNow.current && !carry && !grab.current && !pointDrag.current) drop();
+  };
   const keyHandler = useRef<(e: KeyboardEvent) => void>(() => {});
   keyHandler.current = (e: KeyboardEvent) => {
     const mod = e.ctrlKey || e.metaKey;
@@ -296,6 +394,12 @@ export function EditorApp() {
     }
     const target = e.target as HTMLElement | null;
     if (target && /^(INPUT|SELECT|TEXTAREA)$/.test(target.tagName)) return;
+    // Nothing else while something is held, but Esc and undo put it back.
+    const held = carry || grab.current || pointDrag.current || box;
+    if (held && !mod) {
+      if (e.key === 'Escape') letGo();
+      return;
+    }
     if (draft) {
       if (e.key === 'Enter') {
         e.preventDefault();
@@ -325,61 +429,78 @@ export function EditorApp() {
         return;
       }
     }
-    const sel = doc && selected !== null && doc.entities?.[selected] ? selected : null;
-    if (sel !== null && doc) {
-      const e0 = doc.entities![sel];
-      const a = entityAnchor(e0);
-      const step = e.shiftKey ? 10 : 1;
-      const nudge: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
+    if (e.key === '?') {
+      setShowKeys((v) => !v);
+      return;
+    }
+    if (doc && picked.length > 0 && !held) {
+      const by = e.shiftKey ? 10 : 1;
+      const nudge: Record<string, [number, number]> = { ArrowLeft: [-by, 0], ArrowRight: [by, 0], ArrowUp: [0, -by], ArrowDown: [0, by] };
       if (e.key === 'Delete' || e.key === 'Backspace') {
         e.preventDefault();
-        const r = removeEntity(doc, sel);
-        commit(r);
-        if (r.ok) setSelected(null);
+        deleteSelection();
         return;
       }
       if (mod && e.key.toLowerCase() === 'd') {
         e.preventDefault();
-        const r = duplicateEntity(doc, sel);
-        commit(r);
-        if (r.ok) setSelected(r.doc.entities!.length - 1);
+        copySelection();
         return;
       }
       if (!mod && nudge[e.key]) {
+        // A held key keeps nudging; letting go of it ends the move.
         e.preventDefault();
-        commit(moveEntityTo(doc, sel, a.x + nudge[e.key][0], a.z + nudge[e.key][1]));
+        preview(moveEntities(pendingNow.current?.doc ?? doc, picked, ...nudge[e.key]), picked);
         return;
       }
-      if (!mod && (e.key === 'q' || e.key === 'e') && hasYaw(e0)) {
-        const yaw = (e0 as { yawRad?: number }).yawRad ?? 0;
-        commit(rotateEntityTo(doc, sel, yaw + ((e.key === 'e' ? 1 : -1) * Math.PI) / 12));
+      const key = e.key.toLowerCase();
+      if (!mod && key === 'm') {
+        moveSelection();
+        return;
+      }
+      if (!mod && (key === 'q' || key === 'e') && canTurn(doc, picked)) {
+        turnSelection(key === 'q' ? 1 : -1);
         return;
       }
     }
     if (e.key === 'Escape') {
-      setSelected(null);
-      setPlacing(null);
+      if (showKeys) setShowKeys(false);
+      else {
+        setSelected(null);
+        setPlacing(null);
+        if (toolName === 'place') setToolName('select');
+      }
     }
     window.dispatchEvent(new CustomEvent('editor-key', { detail: e }));
   };
 
   useEffect(() => {
     const onRaw = (e: KeyboardEvent) => keyHandler.current(e);
+    // Nudging with the arrows ends when the key is let go, or the window left with it down.
+    const onUp = (e: KeyboardEvent) => e.key.startsWith('Arrow') && endNudge.current();
+    const onBlur = () => endNudge.current();
     window.addEventListener('keydown', onRaw);
-    return () => window.removeEventListener('keydown', onRaw);
+    window.addEventListener('keyup', onUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onRaw);
+      window.removeEventListener('keyup', onUp);
+      window.removeEventListener('blur', onBlur);
+    };
   }, []);
 
+  const steps = useRef({ undo, redo });
+  steps.current = { undo, redo };
   useEffect(() => {
     const onKey = (ev: Event) => {
       const e = (ev as CustomEvent<KeyboardEvent>).detail;
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.key.toLowerCase() === 'z') {
         e.preventDefault();
-        if (e.shiftKey) redo();
-        else undo();
+        if (e.shiftKey) steps.current.redo();
+        else steps.current.undo();
       } else if (mod && e.key.toLowerCase() === 'y') {
         e.preventDefault();
-        redo();
+        steps.current.redo();
       } else if (!mod && !e.altKey) {
         const next = TOOL_KEYS[e.key.toLowerCase()];
         if (next) setToolName(next);
@@ -400,19 +521,21 @@ export function EditorApp() {
   const along = (w: { x: number; z: number }) => (axis === 'avenue' ? w.x : w.z);
 
   const outlines = useMemo(() => (doc ? entityOutlines(doc, opened.catalog) : []), [doc, opened.catalog]);
+  /** Outlines of the selection, where a drag has it now. */
+  const pickedOutlines = useMemo(() => (live ? picked.map((i) => entityOutline(live, opened.catalog, i)) : []), [live, picked, opened.catalog]);
   const previewSelection = useMemo<PreviewSelection | null>(() => {
-    const e0 = doc && selected !== null ? doc.entities?.[selected] : undefined;
-    if (!e0 || selected === null) return null;
-    const a = entityAnchor(e0);
-    return { index: selected, x: a.x, z: a.z, canRotate: hasYaw(e0) };
-  }, [doc, selected]);
-  /** A gizmo drag in the 3D preview: one undo step from its first change to its last. */
-  const dragged3d = useRef(false);
-  const drag3d = (first: boolean, r: EditResult) => {
-    if (first) dragged3d.current = false;
-    if (r.ok && r.doc === doc) return;
-    commit(r, dragged3d.current);
-    dragged3d.current = dragged3d.current || r.ok;
+    if (!live || picked.length === 0) return null;
+    return { indices: picked, ...groupCentre(live, picked), canRotate: picked.length === 1 && hasYaw(live.entities![picked[0]]) };
+  }, [live, picked]);
+  /** Turns the one thing selected to face (dx, dz) from its middle. */
+  const turnTo = (dx: number, dz: number) => {
+    if (!doc || selected === null) return;
+    preview(rotateEntityTo(doc, selected, Math.round(facingYaw(dx, dz) / ROTATE_SNAP) * ROTATE_SNAP), picked);
+  };
+  const select = (hit: number | null, add: boolean) => {
+    if (!add) setSelected(hit);
+    else if (hit !== null) setPicked(picked.includes(hit) ? picked.filter((i) => i !== hit) : [...picked, hit]);
+    if (hit !== null) setTab('edit');
   };
   const warnings = useMemo(() => (doc && opened.bake ? levelWarnings(doc, opened.catalog, opened.bake) : []), [doc, opened]);
   const missionIndex = doc?.missions?.findIndex((m) => m.id === missionId) ?? -1;
@@ -431,85 +554,122 @@ export function EditorApp() {
     }
   };
 
+  const overPicked = toolName === 'select' && !!cursor && pickEntity(pickedOutlines, cursor.x, cursor.z, zoom) !== null;
   const tool = useMemo<PlanTool | null>(() => {
     if (!doc || toolName === 'pan') return null;
     if (toolName === 'select') {
-      const sel = selected !== null && doc.entities?.[selected] ? selected : null;
-      const handle = (pxPerM: number) => (sel !== null ? rotateHandle(doc.entities![sel], outlines[sel].shapes[0], pxPerM) : null);
-      const selPoints = sel !== null ? outlinePoints(doc.entities![sel]) : null;
-      const selHandles = sel !== null && selPoints ? pointHandles(selPoints, isClosedOutline(doc.entities![sel])) : null;
+      const sel = selected;
+      const handle = (pxPerM: number) => (sel !== null && !carry ? rotateHandle(live!.entities![sel], pickedOutlines[0].shapes[0], pxPerM) : null);
+      const selPoints = sel !== null ? outlinePoints(live!.entities![sel]) : null;
+      const selHandles = sel !== null && selPoints && !carry ? pointHandles(selPoints, isClosedOutline(live!.entities![sel])) : null;
       return {
-        cursor: 'cursor-default',
-        down: (w, button, pxPerM) => {
+        cursor: carry ? 'cursor-crosshair' : overPicked ? 'cursor-move' : 'cursor-default',
+        down: (w, button, pxPerM, shift) => {
+          if (carry) {
+            if (button === 1) return false;
+            if (button !== 0) letGo();
+            else {
+              bringTo(w.x, w.z);
+              drop();
+            }
+            return true;
+          }
           // An outline's points: drag one, right-click to take it out, drag a side's middle to add one.
           if (sel !== null && selHandles) {
             const hit = handleAt(selHandles, w, pxPerM);
             if (hit) {
               if (hit.mid && button === 0) {
                 const r = insertOutlinePoint(doc, sel, hit.k, w.x, w.z);
-                commit(r);
-                pointDrag.current = { target: 'outline', index: sel, k: hit.k + 1, pushed: r.ok };
+                preview(r, picked);
+                if (r.ok) pointDrag.current = { target: 'outline', base: r.doc, index: sel, k: hit.k + 1 };
               } else if (!hit.mid && button === 2) commit(removeOutlinePoint(doc, sel, hit.k));
-              else if (!hit.mid && button === 0) pointDrag.current = { target: 'outline', index: sel, k: hit.k, pushed: false };
+              else if (!hit.mid && button === 0) pointDrag.current = { target: 'outline', base: doc, index: sel, k: hit.k };
               return true;
             }
           }
           if (button !== 0) return false;
-          const hnd = handle(pxPerM);
-          if (sel !== null && hnd && Math.hypot(w.x - hnd.x, w.z - hnd.z) <= HANDLE_PX / pxPerM) {
-            grab.current = { mode: 'rotate', index: sel, dx: 0, dz: 0, pushed: false };
+          if (shift) {
+            setBox({ a: w, b: w });
             return true;
           }
-          const hit = pickEntity(outlines, w.x, w.z, pxPerM);
-          setSelected(hit);
-          if (hit === null) return false; // empty ground: pan
-          const a = entityAnchor(doc.entities![hit]);
-          grab.current = { mode: 'move', index: hit, dx: a.x - w.x, dz: a.z - w.z, pushed: false };
+          const hnd = handle(pxPerM);
+          if (hnd && Math.hypot(w.x - hnd.x, w.z - hnd.z) <= HANDLE_PX / pxPerM) {
+            grab.current = { mode: 'rotate', x: w.x, z: w.z, moved: true };
+            return true;
+          }
+          // Only what is selected is dragged; anywhere else a drag pans and a click selects.
+          if (pickEntity(pickedOutlines, w.x, w.z, pxPerM) === null) return false;
+          grab.current = { mode: 'move', x: w.x, z: w.z, moved: false };
           return true;
         },
-        move: (w) => {
+        tap: (w, pxPerM) => select(pickEntity(outlines, w.x, w.z, pxPerM), false),
+        hover: (w) => {
+          if (carry) bringTo(w.x, w.z);
+        },
+        move: (w, pxPerM) => {
+          if (box) {
+            setBox({ a: box.a, b: w });
+            return;
+          }
           const pd = pointDrag.current;
           if (pd) {
-            const r = moveOutlinePoint(doc, pd.index, pd.k, w.x, w.z);
-            if (r.ok && r.doc === doc) return;
-            commit(r, pd.pushed);
-            pd.pushed = pd.pushed || r.ok;
+            preview(moveOutlinePoint(pd.base, pd.index, pd.k, w.x, w.z), picked);
             return;
           }
           const g = grab.current;
           if (!g) return;
-          const e0 = doc.entities?.[g.index];
-          if (!e0) return;
-          let r: EditResult;
-          if (g.mode === 'move') r = moveEntityTo(doc, g.index, w.x + g.dx, w.z + g.dz);
-          else {
-            const c = outlines[g.index].shapes[0];
-            const raw = facingYaw(e0, w.x - c.x, w.z - c.z);
-            r = rotateEntityTo(doc, g.index, Math.round(raw / ROTATE_SNAP) * ROTATE_SNAP);
+          if (g.mode === 'rotate') {
+            const c = pickedOutlines[0].shapes[0];
+            turnTo(w.x - c.x, w.z - c.z);
+            return;
           }
-          if (r.ok && r.doc === doc) return;
-          commit(r, g.pushed);
-          g.pushed = g.pushed || r.ok;
+          if (!g.moved && Math.hypot(w.x - g.x, w.z - g.z) * pxPerM < CLICK_SLOP_PX) return;
+          g.moved = true;
+          preview(moveEntities(doc, picked, w.x - g.x, w.z - g.z), picked);
         },
-        up: () => {
+        up: (w, pxPerM) => {
+          if (box) {
+            setBox(null);
+            const drawn = Math.hypot(w.x - box.a.x, w.z - box.a.z) * pxPerM >= CLICK_SLOP_PX;
+            if (!drawn) select(pickEntity(outlines, w.x, w.z, pxPerM), true);
+            else setPicked([...new Set([...picked, ...entitiesInBox(outlines, box.a, w)])]);
+            return;
+          }
+          const g = grab.current;
           grab.current = null;
           pointDrag.current = null;
+          if (g && !g.moved) select(pickEntity(outlines, w.x, w.z, pxPerM), false);
+          else if (!carry) drop();
         },
+        cancel: letGo,
         overlay: (ctx, view) => {
-          if (selHandles) drawHandles(ctx, view, selHandles);
-          const hover = cursor ? pickEntity(outlines, cursor.x, cursor.z, view.pxPerM) : null;
-          if (hover !== null && hover !== sel) {
-            ctx.strokeStyle = 'rgba(226,232,240,0.7)';
-            ctx.lineWidth = 1.5;
-            for (const sh of outlines[hover].shapes) strokeShape(ctx, view, sh);
+          const hover = cursor && !carry && !pending && !box ? pickEntity(outlines, cursor.x, cursor.z, view.pxPerM) : null;
+          if (hover !== null && !picked.includes(hover)) {
+            ctx.strokeStyle = '#f8fafc';
+            ctx.fillStyle = 'rgba(248,250,252,0.18)';
+            ctx.lineWidth = 2;
+            for (const sh of outlines[hover].shapes) strokeShape(ctx, view, sh, true);
           }
-          if (sel === null) return;
           ctx.strokeStyle = '#f59e0b';
-          ctx.lineWidth = 2;
-          for (const sh of outlines[sel].shapes) strokeShape(ctx, view, sh);
+          ctx.fillStyle = 'rgba(245,158,11,0.3)';
+          ctx.lineWidth = 3;
+          for (const o of pickedOutlines) for (const sh of o.shapes) strokeShape(ctx, view, sh, true);
+          if (box) {
+            const a = worldToScreen(view, box.a.x, box.a.z);
+            const b = worldToScreen(view, box.b.x, box.b.z);
+            ctx.fillStyle = 'rgba(245,158,11,0.12)';
+            ctx.lineWidth = 1.5;
+            ctx.setLineDash([6, 4]);
+            ctx.fillRect(a.x, a.y, b.x - a.x, b.y - a.y);
+            ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
+            ctx.setLineDash([]);
+          }
+          if (selHandles) drawHandles(ctx, view, selHandles);
           const hnd = handle(view.pxPerM);
           if (hnd) {
-            const c = worldToScreen(view, outlines[sel].shapes[0].x, outlines[sel].shapes[0].z);
+            ctx.strokeStyle = '#f59e0b';
+            ctx.lineWidth = 2;
+            const c = worldToScreen(view, pickedOutlines[0].shapes[0].x, pickedOutlines[0].shapes[0].z);
             const h = worldToScreen(view, hnd.x, hnd.z);
             ctx.beginPath();
             ctx.moveTo(c.x, c.y);
@@ -630,10 +790,10 @@ export function EditorApp() {
           ctx.stroke();
           if (checkpointAutoOrient && prev && Math.hypot(sx - prev.x, sz - prev.z) >= 1) {
             const yaw = waypointYawFromTo(prev.x, prev.z, sx, sz);
-            const fx = Math.sin(yaw);
+            const fx = -Math.sin(yaw);
             const fz = -Math.cos(yaw);
             const rx = Math.cos(yaw);
-            const rz = Math.sin(yaw);
+            const rz = -Math.sin(yaw);
             ctx.lineWidth = 3;
             ctx.beginPath();
             ctx.moveTo(c.x - rx * rPx, c.y - rz * rPx);
@@ -682,7 +842,8 @@ export function EditorApp() {
     if (toolName === 'path' || toolName === 'area') {
       const isPath = toolName === 'path';
       const sp = isPath && selectedPath !== null && pathList(doc)[selectedPath] ? selectedPath : null;
-      const spHandles = sp !== null ? pointHandles(pathList(doc)[sp].points, false) : null;
+      const shown = pathList(live!);
+      const spHandles = sp !== null ? pointHandles(shown[sp].points, false) : null;
       const landing = (w: { x: number; z: number }, pxPerM: number) =>
         isPath ? snapPathPoint(doc, opened.bake, w.x, w.z, Math.max(PATH_SNAP_M, 8 / pxPerM), pathHeight) : { x: Math.round(w.x), z: Math.round(w.z), snapped: false };
       return {
@@ -712,10 +873,10 @@ export function EditorApp() {
             if (hit) {
               if (hit.mid && button === 0) {
                 const r = insertPathPoint(doc, sp, hit.k, w.x, w.z);
-                commit(r);
-                pointDrag.current = { target: 'path', index: sp, k: hit.k + 1, pushed: r.ok };
+                preview(r, []);
+                if (r.ok) pointDrag.current = { target: 'path', base: r.doc, index: sp, k: hit.k + 1 };
               } else if (!hit.mid && button === 2) commit(removePathPoint(doc, sp, hit.k));
-              else if (!hit.mid && button === 0) pointDrag.current = { target: 'path', index: sp, k: hit.k, pushed: false };
+              else if (!hit.mid && button === 0) pointDrag.current = { target: 'path', base: doc, index: sp, k: hit.k };
               return true;
             }
           }
@@ -737,22 +898,21 @@ export function EditorApp() {
         move: (w) => {
           const pd = pointDrag.current;
           if (!pd) return;
-          const r = movePathPoint(doc, pd.index, pd.k, w.x, w.z);
-          if (r.ok && r.doc === doc) return;
-          commit(r, pd.pushed);
-          pd.pushed = pd.pushed || r.ok;
+          preview(movePathPoint(pd.base, pd.index, pd.k, w.x, w.z), []);
         },
         up: () => {
           pointDrag.current = null;
+          drop();
         },
+        cancel: letGo,
         overlay: (ctx, view) => {
           if (isPath && draft === null && cursor && sp === null) {
             const hover = pathAt(doc, cursor.x, cursor.z);
             if (hover !== null) strokePath(ctx, view, pathList(doc)[hover], 'rgba(226,232,240,0.7)');
           }
           if (sp !== null && spHandles) {
-            strokePath(ctx, view, pathList(doc)[sp], '#f59e0b');
-            drawHandles(ctx, view, spHandles, pathList(doc)[sp].points.map((q) => q[2] ?? 0));
+            strokePath(ctx, view, shown[sp], '#f59e0b');
+            drawHandles(ctx, view, spHandles, shown[sp].points.map((q) => q[2] ?? 0));
           }
           const at = cursor ? landing(cursor, view.pxPerM) : null;
           const pts: Array<[number, number]> = [...(draft ?? []), ...(at ? [[at.x, at.z] as [number, number]] : [])];
@@ -836,7 +996,7 @@ export function EditorApp() {
         }
       },
     };
-  }, [doc, toolName, axis, fill, dragRoad, cursor, cells, opened.catalog, opened.bake, outlines, selected, placing, missionIndex, draft, selectedPath, pathStyle, pathHeight, areaKind, channelWidth, checkpointRadius, checkpointAutoOrient]);
+  }, [doc, live, pending, carry, box, picked, pickedOutlines, overPicked, toolName, axis, fill, dragRoad, cursor, cells, opened.catalog, opened.bake, outlines, selected, placing, missionIndex, draft, selectedPath, pathStyle, pathHeight, areaKind, channelWidth, checkpointRadius, checkpointAutoOrient]);
 
 
   const scene = useMemo<PlanScene | null>(() => {
@@ -853,6 +1013,36 @@ export function EditorApp() {
       showRacingLine,
     };
   }, [opened, themeId, layers, missionId, showStreamingCells, showRacingLine]);
+
+  const undoes = history.index > 0 ? (current.edit ?? 'the last change') : null;
+  const redoes = history.stack[history.index + 1] ? (history.stack[history.index + 1].edit ?? 'the next change') : null;
+  /** The buttons by the selection; out of the way while it is moving. */
+  const bar: ReactNode =
+    live && picked.length > 0 && !pending && !carry && !box ? (
+      <SelectionBar
+        name={picked.length === 1 ? entityName(live.entities![picked[0]], opened.catalog) : `${picked.length} selected`}
+        canTurn={canTurn(live, picked)}
+        onMove={moveSelection}
+        onTurn={turnSelection}
+        onCopy={copySelection}
+        onDelete={deleteSelection}
+      />
+    ) : null;
+  const barOverPlan = (view: PlanView): ReactNode => {
+    const b = toolName === 'select' && bar ? outlineBounds(pickedOutlines) : null;
+    if (!b) return null;
+    const p = worldToScreen(view, b.x0, b.z0);
+    const q = worldToScreen(view, b.x1, b.z1);
+    // On the side its turning handle does not point to.
+    const one = selected !== null ? live!.entities![selected] : null;
+    const down = !!one && hasYaw(one) && Math.cos((one as { yawRad?: number }).yawRad ?? 0) < 0;
+    const at = placeBar({ x0: p.x, y0: p.y, x1: q.x, y1: q.y }, view.width, view.height, down);
+    return at && (
+      <div className="absolute left-0 top-0" style={{ transform: `translate(${at.x}px, ${at.y}px)` }}>
+        {bar}
+      </div>
+    );
+  };
 
   const level = opened.level;
   const counts = useMemo(() => {
@@ -935,15 +1125,15 @@ export function EditorApp() {
           ))}
         </div>
         <span className="w-px h-6 bg-slate-700 mx-1" aria-hidden />
-        <button type="button" className={buttonClass} onClick={undo} disabled={history.index === 0} title="Undo (Ctrl+Z)">
-          Undo
+        <button type="button" className={buttonClass} onClick={undo} disabled={!undoes} title={undoes ? `Undo ${undoes} (Ctrl+Z)` : 'Nothing to undo'} data-testid="undo">
+          <span className="block w-40 truncate text-left">Undo{undoes && ` ${undoes}`}</span>
         </button>
         <button
           type="button"
           className={buttonClass}
           onClick={redo}
-          disabled={history.index >= history.stack.length - 1}
-          title="Redo (Ctrl+Shift+Z)"
+          disabled={!redoes}
+          title={redoes ? `Redo ${redoes} (Ctrl+Shift+Z)` : 'Nothing to redo'}
         >
           Redo
         </button>
@@ -987,9 +1177,10 @@ export function EditorApp() {
                 setCursor(w);
                 setZoom(pxPerM);
               }}
+              over={barOverPlan}
             />
-            <div className="absolute left-2 top-2 flex flex-col gap-1.5 items-start" role="toolbar" aria-label="Tools">
-              <div className="flex bg-slate-950/90 border border-slate-700">
+            <div className="absolute left-2 right-2 top-2 flex flex-col gap-1.5 items-start pointer-events-none [&>*]:pointer-events-auto" role="toolbar" aria-label="Tools">
+              <div className="flex flex-wrap bg-slate-950/90 border border-slate-700">
                 {TOOLS.map(([name, label, key]) => (
                   <button
                     key={name}
@@ -1005,6 +1196,15 @@ export function EditorApp() {
                   </button>
                 ))}
               </div>
+              {toolName === 'select' && (
+                <p className="bg-slate-950/90 border border-slate-700 px-2 py-1 text-xs text-slate-300" data-testid="select-hint">
+                  {carry
+                    ? 'Click where it should go · Esc puts it back'
+                    : picked.length > 0
+                      ? 'Drag it to move it · Shift-click to select more'
+                      : 'Click a building, prop or marker to change it · drag to look around'}
+                </p>
+              )}
               {toolName === 'road' && (
                 <div className="flex items-center gap-2 bg-slate-950/90 border border-slate-700 px-2 py-1 text-xs text-slate-300">
                   {(['avenue', 'street'] as const).map((a) => (
@@ -1168,7 +1368,7 @@ export function EditorApp() {
                 Fix the problems listed to see the plan.
               </div>
             )}
-            <div className="absolute left-2 bottom-2 bg-slate-950/85 border border-slate-800 px-2 py-1 font-mono text-xs text-slate-300">
+            <div className="absolute left-2 bottom-2 pointer-events-none bg-slate-950/85 border border-slate-800 px-2 py-1 font-mono text-xs text-slate-300">
               {cursor ? `x ${cursor.x.toFixed(1)}  z ${cursor.z.toFixed(1)}` : 'x –  z –'} · {zoom.toFixed(2)} px/m
             </div>
           </div>
@@ -1186,23 +1386,30 @@ export function EditorApp() {
                     : null
                 }
                 onStopFlyThrough={() => setFlyingPathIndex(null)}
-                onSelect={(i) => {
-                  setSelected(i);
-                  if (i !== null) {
-                    setTab('edit');
-                    setToolName('select');
-                  }
+                picked={pickedOutlines}
+                bar={bar}
+                carrying={!!carry}
+                onSelect={(i, add) => {
+                  select(i, add);
+                  if (i !== null) setToolName('select');
                 }}
-                onMove={(i, x, z, first) => {
-                  if (doc) drag3d(first, moveEntityTo(doc, i, x, z));
-                }}
-                onTurn={(i, dx, dz, first) => {
-                  const e0 = doc?.entities?.[i];
-                  if (doc && e0) drag3d(first, rotateEntityTo(doc, i, Math.round(facingYaw(e0, dx, dz) / ROTATE_SNAP) * ROTATE_SNAP));
-                }}
+                onMove={bringTo}
+                onTurn={turnTo}
+                onDrop={(keep) => (keep ? drop() : letGo())}
               />
             </div>
           )}
+          <button
+            type="button"
+            aria-label="Shortcuts"
+            aria-expanded={showKeys}
+            title="Shortcuts (?)"
+            onClick={() => setShowKeys((v) => !v)}
+            className={`absolute right-2 bottom-2 z-10 w-9 h-9 border text-lg font-bold cursor-pointer ${showKeys ? 'bg-amber-500 border-amber-400 text-slate-950' : 'bg-slate-950/95 border-slate-500 text-amber-300 hover:border-amber-400'}`}
+          >
+            ?
+          </button>
+          {showKeys && <ShortcutList onClose={() => setShowKeys(false)} />}
           {notice && (
             <div
               role="status"
@@ -1244,7 +1451,7 @@ export function EditorApp() {
             )}
           </section>
 
-          <div role="tablist" aria-label="Panels" className="flex border-b border-slate-800 text-xs">
+          <div role="tablist" aria-label="Panels" className="grid grid-cols-4 border-b border-slate-800 text-xs">
             {SIDE_TABS.map(([t, label]) => (
               <button
                 key={t}
@@ -1252,7 +1459,7 @@ export function EditorApp() {
                 role="tab"
                 aria-selected={tab === t}
                 onClick={() => setTab(t)}
-                className={`flex-1 py-2 cursor-pointer ${tab === t ? 'text-amber-300 border-b-2 border-amber-400' : 'text-slate-400 hover:text-slate-200'}`}
+                className={`py-2 cursor-pointer ${tab === t ? 'text-amber-300 border-b-2 border-amber-400' : 'text-slate-400 hover:text-slate-200'}`}
               >
                 {label}
               </button>
@@ -1353,27 +1560,36 @@ export function EditorApp() {
             );
           })()}
 
-          {tab === 'edit' && doc && selected !== null && doc.entities?.[selected] && (
+          {tab === 'edit' && live && picked.length > 1 && (
+            <section className="p-3 border-b border-slate-800" aria-labelledby="group-h" data-testid="group">
+              <h2 id="group-h" className="text-xs font-semibold text-amber-400 mb-1.5">
+                {picked.length} selected
+              </h2>
+              <ul className="max-h-40 overflow-y-auto text-xs text-slate-300">
+                {picked.map((i) => (
+                  <li key={i}>
+                    <button type="button" className="w-full text-left truncate hover:text-amber-300 cursor-pointer" title="Select only this" onClick={() => setSelected(i)}>
+                      {entityName(live.entities![i], opened.catalog)}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {tab === 'edit' && doc && live && selected !== null && live.entities?.[selected] && (
             <section className="p-3 border-b border-slate-800" aria-labelledby="inspector-h">
               <h2 id="inspector-h" className="text-xs font-semibold text-amber-400 mb-1.5">
                 Selected
               </h2>
               <Inspector
-                entity={doc.entities[selected]}
+                entity={live.entities[selected]}
                 index={selected}
                 catalog={opened.catalog}
                 errors={opened.errors.filter((e) => new RegExp(`: entities\\[${selected}\\][.:]`).test(e))}
                 onSet={(key, value) => commit(setEntityField(doc, selected, key, value))}
-                onDelete={() => {
-                  const r = removeEntity(doc, selected);
-                  commit(r);
-                  if (r.ok) setSelected(null);
-                }}
-                onDuplicate={() => {
-                  const r = duplicateEntity(doc, selected);
-                  commit(r);
-                  if (r.ok) setSelected(r.doc.entities!.length - 1);
-                }}
+                onDelete={deleteSelection}
+                onDuplicate={copySelection}
               />
             </section>
           )}
@@ -1613,9 +1829,6 @@ export function EditorApp() {
                 </label>
               ))}
             </div>
-            <p className="mt-3 text-xs text-slate-500">
-              Drag to pan (middle-drag while a tool is on), scroll or pinch to zoom. Keys: V pan, S select, R grid roads, P roads at any angle, A water and ground areas, B blocks, C checkpoints, Ctrl+Z undo. With a selection: drag to move, the handle or Q/E to turn, arrows to nudge, Del to delete, Ctrl+D to duplicate. Drop a level file on the plan to open it.
-            </p>
           </section>
         </aside>
       </div>
@@ -1700,12 +1913,11 @@ const HANDLE_GAP_PX = 22;
 const ROTATE_SNAP = Math.PI / 36;
 
 /**
- * Yaw that points an entity's front along (dx, dz). A marker faces
- * (sin y, -cos y), as a car's heading does; a structure's front, drawn
- * rotated by -yaw, is (-sin y, -cos y).
+ * Yaw that points an entity's front along (dx, dz): cars, markers and
+ * structures all face (-sin y, -cos y).
  */
-function facingYaw(e: { kind: string }, dx: number, dz: number): number {
-  return e.kind === 'marker' ? Math.atan2(dx, -dz) : Math.atan2(-dx, -dz);
+function facingYaw(dx: number, dz: number): number {
+  return Math.atan2(-dx, -dz);
 }
 
 /** Where the rotate handle sits for an entity that turns, in world metres. */
@@ -1713,8 +1925,7 @@ function rotateHandle(e: NonNullable<LevelDoc['entities']>[number], shape: Entit
   if (!hasYaw(e)) return null;
   const yaw = (e as { yawRad?: number }).yawRad ?? 0;
   const reach = (shape.type === 'box' ? Math.max(shape.w, shape.d) / 2 : 0) + HANDLE_GAP_PX / pxPerM;
-  const fx = e.kind === 'marker' ? Math.sin(yaw) : -Math.sin(yaw);
-  return { x: shape.x + fx * reach, z: shape.z - Math.cos(yaw) * reach };
+  return { x: shape.x - Math.sin(yaw) * reach, z: shape.z - Math.cos(yaw) * reach };
 }
 
 function strokeShape(ctx: CanvasRenderingContext2D, view: PlanView, sh: EntityShape, fill = false): void {
@@ -1753,6 +1964,8 @@ interface DocState {
   source: string;
   data: unknown;
   parseErrors?: string[];
+  /** What the edit that made it did, for the Undo button. */
+  edit?: string;
 }
 interface History {
   stack: DocState[];
