@@ -7,6 +7,7 @@ import { GameHostProvider } from './hooks';
 // Listen for the browser's install offer from the start: it can fire before React renders.
 import './pwa/installPrompt';
 import { startServiceWorker } from './pwa/registerServiceWorker';
+import { GameStage } from './ui/GameStage';
 import { PlaytestBadge } from './ui/PlaytestBadge';
 import './index.css';
 
@@ -31,8 +32,10 @@ void levelPacks.loadInstalled().finally(() => {
   const playtest = startPlaytest();
   createRoot(document.getElementById('root')!).render(
     <GameHostProvider host={playtest?.host}>
-      <App />
-      {playtest && <PlaytestBadge session={playtest} />}
+      <GameStage>
+        <App />
+        {playtest && <PlaytestBadge session={playtest} />}
+      </GameStage>
     </GameHostProvider>,
   );
   void levelPacks.refresh();

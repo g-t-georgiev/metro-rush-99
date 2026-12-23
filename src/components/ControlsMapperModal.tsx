@@ -85,7 +85,7 @@ export function ControlsMapperModal({
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
-      <div className="w-full max-w-lg max-h-[90vh] flex flex-col bg-slate-950 border border-white/15 text-slate-100 overflow-hidden">
+      <div className="w-full max-w-lg max-h-[90cqh] flex flex-col bg-slate-950 border border-white/15 text-slate-100 overflow-hidden">
         <div className="flex items-center justify-between px-4 py-3 border-b border-white/10">
           <h2 className="font-display text-base font-bold text-white">
             Input Adapters &amp; Key Bindings
@@ -106,7 +106,7 @@ export function ControlsMapperModal({
             <div className="text-xs font-semibold text-amber-400">
               GameInputController Plugins
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 stage-sm:grid-cols-3 gap-2">
               {adapterStates.map((ad) => (
                 <button
                   key={ad.id}

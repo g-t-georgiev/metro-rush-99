@@ -51,6 +51,8 @@ All controls can be rebound in **Pause & Control → Key Bindings** (`Keyboard` 
 
 ### Mobile & Touch Mode
 
+On a phone the game is always in landscape: hold it sideways. Where the browser allows it, your first tap also goes to full screen.
+
 Toggle Touch Controls in the Pause header (`Smartphone` icon). Provides left/right steering pads, progressive throttle/brake pedals, handbrake, manual up/down paddles (when in Manual transmission), rewind, and horn.
 
 ---
