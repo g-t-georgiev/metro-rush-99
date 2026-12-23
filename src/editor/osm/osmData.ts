@@ -13,6 +13,10 @@ export interface OsmWay {
   tags: Tags;
   /** Its points, in order; a closed way repeats its first point last. */
   coords: LatLon[];
+  /** OSM node IDs corresponding to `coords`, when present in the source data. */
+  nodeIds?: number[];
+  /** Elevation (m) per point from OSM node `ele` tags, when present. */
+  nodeEles?: Array<number | undefined>;
 }
 
 export interface OsmRelation {
@@ -36,6 +40,14 @@ export function parseOsm(text: string): OsmData {
   throw new Error('not OpenStreetMap data: expected OSM XML or Overpass JSON');
 }
 
+function parseEle(raw: string | undefined): number | undefined {
+  if (!raw) return undefined;
+  const m = /^\s*([+-]?\d+(?:\.\d+)?)/.exec(raw);
+  if (!m) return undefined;
+  const v = Number.parseFloat(m[1]);
+  return Number.isFinite(v) ? v : undefined;
+}
+
 interface OverpassElement {
   type: 'node' | 'way' | 'relation';
   id: number;
@@ -54,19 +66,57 @@ interface OverpassJson {
 export function parseOverpassJson(json: OverpassJson): OsmData {
   const els = json.elements ?? [];
   const nodes = new Map<number, LatLon>();
-  for (const e of els) if (e.type === 'node' && e.lat !== undefined && e.lon !== undefined) nodes.set(e.id, [e.lat, e.lon]);
+  const nodeEleMap = new Map<number, number>();
+  for (const e of els) {
+    if (e.type === 'node' && e.lat !== undefined && e.lon !== undefined) {
+      nodes.set(e.id, [e.lat, e.lon]);
+      const ele = parseEle(e.tags?.ele);
+      if (ele !== undefined) nodeEleMap.set(e.id, ele);
+    }
+  }
   const wayCoords = new Map<number, LatLon[]>();
   const ways: OsmWay[] = [];
   for (const e of els) {
     if (e.type !== 'way') continue;
-    const coords = e.geometry
-      ? e.geometry.flatMap((g): LatLon[] => (g ? [[g.lat, g.lon]] : []))
-      : (e.nodes ?? []).flatMap((id): LatLon[] => {
-          const n = nodes.get(id);
-          return n ? [n] : [];
-        });
+    const coords: LatLon[] = [];
+    const nodeIds: number[] = [];
+    const nodeEles: Array<number | undefined> = [];
+    let hasNodeIds = true;
+    let hasEles = false;
+    if (e.geometry) {
+      const nids = e.nodes && e.nodes.length === e.geometry.length ? e.nodes : null;
+      if (!nids) hasNodeIds = false;
+      e.geometry.forEach((g, idx) => {
+        if (!g) return;
+        coords.push([g.lat, g.lon]);
+        const nid = nids?.[idx];
+        if (nid !== undefined) {
+          nodeIds.push(nid);
+          const ele = nodeEleMap.get(nid);
+          if (ele !== undefined) hasEles = true;
+          nodeEles.push(ele);
+        } else {
+          hasNodeIds = false;
+          nodeEles.push(undefined);
+        }
+      });
+    } else {
+      for (const id of e.nodes ?? []) {
+        const n = nodes.get(id);
+        if (!n) continue;
+        coords.push(n);
+        nodeIds.push(id);
+        const ele = nodeEleMap.get(id);
+        if (ele !== undefined) hasEles = true;
+        nodeEles.push(ele);
+      }
+      if (!e.nodes || coords.length !== e.nodes.length) hasNodeIds = false;
+    }
     wayCoords.set(e.id, coords);
-    ways.push({ id: e.id, tags: e.tags ?? {}, coords });
+    const way: OsmWay = { id: e.id, tags: e.tags ?? {}, coords };
+    if (hasNodeIds && nodeIds.length === coords.length && coords.length > 0) way.nodeIds = nodeIds;
+    if (hasEles && nodeEles.length === coords.length) way.nodeEles = nodeEles;
+    ways.push(way);
   }
   const relations: OsmRelation[] = [];
   for (const e of els) {
@@ -99,15 +149,12 @@ function unescapeXml(s: string): string {
 
 export function parseOsmXml(xml: string): OsmData {
   const nodes = new Map<number, LatLon>();
+  const nodeEleMap = new Map<number, number>();
   let bounds: OsmData['bounds'] = null;
   const b = /<bounds\b[^>]*>/.exec(xml);
   if (b) {
     const a = attrs(b[0]);
     bounds = { minLat: Number(a.minlat), minLon: Number(a.minlon), maxLat: Number(a.maxlat), maxLon: Number(a.maxlon) };
-  }
-  for (const m of xml.matchAll(/<node\b([^>]*?)(\/>|>)/g)) {
-    const a = attrs(m[1]);
-    if (a.id && a.lat && a.lon) nodes.set(Number(a.id), [Number(a.lat), Number(a.lon)]);
   }
   const tagsOf = (body: string): Record<string, string> => {
     const t: Record<string, string> = {};
@@ -117,18 +164,48 @@ export function parseOsmXml(xml: string): OsmData {
     }
     return t;
   };
+  for (const m of xml.matchAll(/<node\b([^>]*?)(?:\/>|>([\s\S]*?)<\/node>)/g)) {
+    const a = attrs(m[1]);
+    if (a.id && a.lat && a.lon) {
+      const id = Number(a.id);
+      nodes.set(id, [Number(a.lat), Number(a.lon)]);
+      const ele = parseEle(a.ele ?? (m[2] ? tagsOf(m[2]).ele : undefined));
+      if (ele !== undefined) nodeEleMap.set(id, ele);
+    }
+  }
   const ways: OsmWay[] = [];
   const wayCoords = new Map<number, LatLon[]>();
   for (const m of xml.matchAll(/<way\b([^>]*)>([\s\S]*?)<\/way>/g)) {
     const id = Number(attrs(m[1]).id);
-    const coords = [...m[2].matchAll(/<nd\b([^>]*)\/?>/g)].flatMap((nd): LatLon[] => {
+    const coords: LatLon[] = [];
+    const nodeIds: number[] = [];
+    const nodeEles: Array<number | undefined> = [];
+    let hasNodeIds = true;
+    let hasEles = false;
+    for (const nd of m[2].matchAll(/<nd\b([^>]*)\/?>/g)) {
       const a = attrs(nd[1]);
-      if (a.lat && a.lon) return [[Number(a.lat), Number(a.lon)]];
-      const n = nodes.get(Number(a.ref));
-      return n ? [n] : [];
-    });
+      const ref = a.ref ? Number(a.ref) : NaN;
+      const ele = a.ele !== undefined ? parseEle(a.ele) : Number.isFinite(ref) ? nodeEleMap.get(ref) : undefined;
+      if (ele !== undefined) hasEles = true;
+      if (a.lat && a.lon) {
+        coords.push([Number(a.lat), Number(a.lon)]);
+        if (Number.isFinite(ref)) nodeIds.push(ref);
+        else hasNodeIds = false;
+        nodeEles.push(ele);
+      } else if (Number.isFinite(ref)) {
+        const n = nodes.get(ref);
+        if (n) {
+          coords.push(n);
+          nodeIds.push(ref);
+          nodeEles.push(ele);
+        }
+      }
+    }
     wayCoords.set(id, coords);
-    ways.push({ id, tags: tagsOf(m[2]), coords });
+    const way: OsmWay = { id, tags: tagsOf(m[2]), coords };
+    if (hasNodeIds && nodeIds.length === coords.length && coords.length > 0) way.nodeIds = nodeIds;
+    if (hasEles && nodeEles.length === coords.length) way.nodeEles = nodeEles;
+    ways.push(way);
   }
   const relations: OsmRelation[] = [];
   for (const m of xml.matchAll(/<relation\b([^>]*)>([\s\S]*?)<\/relation>/g)) {

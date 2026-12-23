@@ -58,14 +58,17 @@ function prop(id: number, x: number, z: number): DynamicPropBody {
     kind: 'crate',
     position: vec3.create(x, 0.65, z),
     prevPosition: vec3.create(x, 0.65, z),
+    homePosition: vec3.create(x, 0.65, z),
     rotation: { x: 0, y: 0, z: 0, w: 1 },
     prevRotation: { x: 0, y: 0, z: 0, w: 1 },
+    homeRotation: { x: 0, y: 0, z: 0, w: 1 },
     velocity: vec3.create(),
     angularVelocity: vec3.create(),
     halfExtents: vec3.create(0.65, 0.65, 0.65),
     radius: 0.9,
     mass: 30,
     hitOnce: false,
+    jointBroken: false,
     tint: [1, 1, 1, 1],
   };
 }

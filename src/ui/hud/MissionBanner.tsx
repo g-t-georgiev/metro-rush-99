@@ -1,23 +1,32 @@
 import { formatRaceTime } from '@metro/shared';
-import { Flag, Ghost, Navigation } from 'lucide-react';
+import { Flag, Ghost, Navigation, Radio } from 'lucide-react';
 import type { MissionFailReason, MissionObjectiveHud } from '@metro/sim/game/missions';
 import type { TimeTrialResult } from '../../game/timeTrial';
+import { stationLabel } from '../../game/content/stations';
 import { useGameWorld } from '../../hooks';
 import { formatOrdinal } from '../format';
 import { useTelemetry } from '../useTelemetry';
 
-/** Active objective, race standing, clock and bearing to the next checkpoint. */
+/** Active objective, race standing, clock, checkpoint bearing, and live radio station ticker. */
 export function MissionBanner() {
   const world = useGameWorld();
-  const { mission, timeOfDay, weather, trial } = useTelemetry((s) => ({
-    mission: s.mission,
-    timeOfDay: s.timeOfDay,
-    weather: s.weather,
-    trial: s.timeTrial,
-  }));
+  const { mission, timeOfDay, weather, trial, radioStation, stickShiftMode, cleanShifts, overRevEvents, engineHealth, roamers, replayAvailable } =
+    useTelemetry((s) => ({
+      mission: s.mission,
+      timeOfDay: s.timeOfDay,
+      weather: s.weather,
+      trial: s.timeTrial,
+      radioStation: s.radioStation,
+      stickShiftMode: s.stickShiftMode,
+      cleanShifts: s.cleanShifts,
+      overRevEvents: s.overRevEvents,
+      engineHealth: s.engineHealth,
+      roamers: s.roamers,
+      replayAvailable: s.replayAvailable,
+    }));
 
   return (
-    <div className="pointer-events-auto flex-1 max-w-sm bg-slate-950/80 backdrop-blur-sm border border-white/10 px-3 py-2">
+    <div className="pointer-events-auto w-full max-w-xs sm:max-w-sm bg-slate-950/82 backdrop-blur-sm border border-white/15 px-3 py-2 shadow-[0_8px_24px_rgba(0,0,0,0.5)]">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0">
           <Flag className="w-3.5 h-3.5 text-amber-400 shrink-0" />
@@ -76,7 +85,7 @@ export function MissionBanner() {
       {mission.status === 'active' || mission.status === 'idle' ? (
         <div className="mt-1 flex items-center justify-between gap-2 text-xs text-slate-300 font-mono-tabular">
           {mission.kind === 'cruise' ? (
-            <span className="text-slate-400">
+            <span className="text-slate-400 capitalize">
               Free Roam · {timeOfDay} · {weather}
             </span>
           ) : mission.kind === 'escape' || mission.kind === 'stunt' ? (
@@ -88,7 +97,7 @@ export function MissionBanner() {
           ) : (
             <span className="flex items-center gap-1.5 truncate">
               <Navigation
-                className="w-3.5 h-3.5 text-amber-400 shrink-0"
+                className="w-3.5 h-3.5 text-cyan-400 shrink-0"
                 style={{ transform: `rotate(${mission.bearingRad}rad)` }}
               />
               <span className="truncate">
@@ -98,13 +107,25 @@ export function MissionBanner() {
             </span>
           )}
 
-          <button
-            type="button"
-            onClick={() => world?.cycleMission()}
-            className="text-[11px] text-amber-400 hover:underline shrink-0 cursor-pointer"
-          >
-            Next
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {replayAvailable && (
+              <button
+                type="button"
+                onClick={() => world?.enterReplayTheatre()}
+                className="text-[11px] text-cyan-300 hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+                title="Watch Recorded Run in Replay Theatre"
+              >
+                Replay
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => world?.cycleMission()}
+              className="text-[11px] text-amber-400 hover:underline shrink-0 cursor-pointer"
+            >
+              Next
+            </button>
+          </div>
         </div>
       ) : (
         <div className="mt-1.5 flex items-center justify-between gap-2 text-xs">
@@ -116,6 +137,15 @@ export function MissionBanner() {
               : FAIL_TEXT[mission.failReason ?? 'time']}
           </span>
           <div className="flex items-center gap-2">
+            {replayAvailable && (
+              <button
+                type="button"
+                onClick={() => world?.enterReplayTheatre()}
+                className="px-2 py-0.5 bg-cyan-500 text-slate-950 font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                Replay
+              </button>
+            )}
             <button
               type="button"
               onClick={() => world?.restartMission()}
@@ -133,6 +163,62 @@ export function MissionBanner() {
           </div>
         </div>
       )}
+      {mission.kind === 'cruise' && roamers.challenge && (
+        <div className="mt-1.5 border border-orange-400/35 bg-orange-950/30 px-2 py-1 text-[11px] font-mono-tabular flex items-center justify-between gap-2">
+          {roamers.challenge.status === 'active' ? (
+            <>
+              <span className="text-orange-300 font-semibold truncate">
+                H2H vs {roamers.challenge.roamerName} ({roamers.challenge.vehicleName})
+              </span>
+              <span className="text-white font-bold shrink-0">{Math.round(roamers.challenge.distanceRemainingM)}m</span>
+            </>
+          ) : (
+            <span className={`font-bold ${roamers.challenge.status === 'won' ? 'text-emerald-300' : 'text-red-300'}`}>
+              H2H {roamers.challenge.status === 'won' ? 'VICTORY' : 'DEFEAT'} vs {roamers.challenge.roamerName}
+            </span>
+          )}
+        </div>
+      )}
+      {mission.kind === 'cruise' && !roamers.challenge && roamers.candidate && (
+        <div className="mt-1.5 border border-amber-400/30 bg-slate-900/70 px-2 py-1 text-[11px] font-mono-tabular flex items-center justify-between gap-2">
+          <span className="text-amber-300 truncate">
+            {roamers.candidate.roamerName} · {roamers.candidate.vehicleName} ({Math.round(roamers.candidate.distanceM)}m)
+          </span>
+          <button
+            type="button"
+            onClick={() => world?.triggerRoamerChallenge()}
+            className="text-amber-200 hover:text-white font-bold shrink-0 cursor-pointer"
+          >
+            [B] Race
+          </button>
+        </div>
+      )}
+      {stickShiftMode && (
+        <div className="mt-1 flex items-center justify-between text-[10px] font-mono-tabular text-cyan-300">
+          <span>
+            STICK SHIFT (Q/E) · {cleanShifts} clean shifts
+          </span>
+          {mission.status === 'completed' && engineHealth >= 80 && overRevEvents <= 2 && (
+            <span className="font-bold text-emerald-300">+CLEAN SHIFT BONUS</span>
+          )}
+        </div>
+      )}
+
+      {/* Unified Live Radio Ticker */}
+      <div className="mt-1.5 pt-1.5 border-t border-white/10 flex items-center justify-between gap-2 text-[11px] font-mono-tabular">
+        <span className="flex items-center gap-1.5 text-slate-300 truncate">
+          <Radio className="w-3 h-3 text-cyan-400 shrink-0" />
+          <span className="truncate">{stationLabel(radioStation)}</span>
+        </span>
+        <button
+          type="button"
+          onClick={() => world?.cycleRadio()}
+          className="text-[10px] text-cyan-300 hover:text-amber-300 whitespace-nowrap shrink-0 cursor-pointer"
+          title="Cycle Radio Station (N)"
+        >
+          Tune (N)
+        </button>
+      </div>
     </div>
   );
 }

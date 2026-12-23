@@ -18,8 +18,11 @@ export function closeBlockedRoadNodes(nodes: CityRoadNode[], colliders: readonly
   for (const node of nodes) {
     for (const c of colliders) {
       if (c.kind !== 'box' || c.max.y <= AGENT_STEP_HEIGHT) continue;
-      // Something under a raised junction (a pillar) doesn't block it.
-      if ((node.y ?? 0) >= c.max.y) continue;
+      // Something under a raised junction (a pillar) doesn't block it, nor something high overhead (an overpass or its rail).
+      const ny = node.y ?? 0;
+      if (ny >= c.max.y || c.min.y > ny + AGENT_STEP_HEIGHT) continue;
+      // Thin parapet guardrails along raised road edges must never close adjacent forks/junctions.
+      if (Math.min(c.max.x - c.min.x, c.max.z - c.min.z) <= 0.65) continue;
       const { x, z } = c.turn ? boxLocalPoint(c.turn, node.x, node.z, { x: 0, z: 0 }) : node;
       if (x >= c.min.x && x <= c.max.x && z >= c.min.z && z <= c.max.z) {
         closed.add(node.id);
@@ -154,7 +157,7 @@ export function lineOfSightClear(
   const adz = z1 - az;
   for (let i = 0; i < colliders.length; i++) {
     const c = colliders[i];
-    if (c.kind !== 'box' || c.max.y <= AGENT_STEP_HEIGHT) continue;
+    if (c.kind !== 'box' || c.max.y <= AGENT_STEP_HEIGHT || c.min.y > 2.2) continue;
     // A turned box: test the line in the box's own frame.
     let x0 = ax;
     let z0 = az;

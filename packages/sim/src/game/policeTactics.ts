@@ -89,3 +89,122 @@ export function roadblockSlots(site: Readonly<RoadblockSite>, count: number): Ro
 export function distancePastRoadblock(site: Readonly<RoadblockSite>, playerX: number, playerZ: number): number {
   return (playerX - site.x) * site.dirX + (playerZ - site.z) * site.dirZ;
 }
+
+export type PoliceRole = 'patrol' | 'primary' | 'flanker' | 'blocker';
+export type PoliceHeatLevel = 0 | 1 | 2 | 3;
+
+export interface ChaseRoleCandidate {
+  id: number;
+  dist: number;
+  inSight: boolean;
+}
+
+/**
+ * Escalates heat level (0 patrol → 1 pursuit → 2 flanking/PIT → 3 full roadblocks)
+ * from active pursuit count, chase duration, player speed, and recent contact.
+ */
+export function computeHeatLevel(
+  chasingCount: number,
+  chaseAgeSec: number,
+  playerSpeedMs: number,
+  recentImpact: boolean,
+): PoliceHeatLevel {
+  if (chasingCount <= 0) return 0;
+  if (chaseAgeSec >= 18 || chasingCount >= 3 || (chaseAgeSec >= 10 && recentImpact)) return 3;
+  if (chaseAgeSec >= 8 || chasingCount >= 2 || playerSpeedMs >= 34 || recentImpact) return 2;
+  return 1;
+}
+
+/**
+ * Dynamically assigns tactical pursuit roles to active chasing cops:
+ * - Closest cop → `'primary'` (direct chase & PIT/ram lunge)
+ * - Next 1–2 cops → `'flanker'` (lateral intercept / boxing maneuver)
+ * - Remaining farther cops → `'blocker'` (roadblock / cutoff duty)
+ */
+export function assignPursuitRoles(candidates: readonly ChaseRoleCandidate[]): Map<number, PoliceRole> {
+  const roles = new Map<number, PoliceRole>();
+  if (candidates.length === 0) return roles;
+  const sorted = [...candidates].sort((a, b) => a.dist - b.dist);
+  roles.set(sorted[0].id, 'primary');
+  for (let i = 1; i < sorted.length; i++) {
+    if (i <= 2 && sorted[i].dist < 190) {
+      roles.set(sorted[i].id, 'flanker');
+    } else {
+      roles.set(sorted[i].id, 'blocker');
+    }
+  }
+  return roles;
+}
+
+/**
+ * Computes a flanking intercept point ahead and slightly beside the player so
+ * flanking cruisers box the player instead of trailing single-file.
+ */
+export function flankInterceptPoint(
+  playerX: number,
+  playerZ: number,
+  playerVx: number,
+  playerVz: number,
+  sideSign: 1 | -1,
+  heatLevel: PoliceHeatLevel,
+): { x: number; z: number } {
+  const spd = Math.hypot(playerVx, playerVz);
+  const leadSec = heatLevel >= 3 ? 0.95 : 0.72;
+  const lx = playerX + playerVx * leadSec;
+  const lz = playerZ + playerVz * leadSec;
+  if (spd < 4) {
+    return { x: lx, z: lz };
+  }
+  const ux = playerVx / spd;
+  const uz = playerVz / spd;
+  const rx = -uz;
+  const rz = ux;
+  const lateral = heatLevel >= 3 ? 5.5 : 7.0;
+  return {
+    x: lx + rx * lateral * sideSign,
+    z: lz + rz * lateral * sideSign,
+  };
+}
+
+/**
+ * Picks a ground road node inside `[minR, maxR]` around the player that stays at
+ * least `minSpacingM` from other patrolling/active cops so units spread evenly.
+ */
+export function pickSpacedPatrolNode(
+  nodes: readonly CityRoadNode[],
+  playerX: number,
+  playerZ: number,
+  minR: number,
+  maxR: number,
+  otherCops: ReadonlyArray<{ x: number; z: number }>,
+  minSpacingM: number,
+  seed: number,
+): CityRoadNode | null {
+  if (nodes.length === 0) return null;
+  const minSpSq = minSpacingM * minSpacingM;
+  const start = Math.abs(seed) % nodes.length;
+  const step = Math.max(1, Math.floor(nodes.length / 36));
+  let fallback: CityRoadNode | null = null;
+  let bestSpaceSq = -1;
+
+  for (let k = 0; k < Math.min(36, nodes.length); k++) {
+    const cand = nodes[(start + k * step) % nodes.length];
+    if (!cand || cand.neighbors.length === 0 || (cand.y ?? 0) >= 0.3) continue;
+    const d = Math.hypot(cand.x - playerX, cand.z - playerZ);
+    if (d < minR || d > maxR) continue;
+    let nearestSq = Infinity;
+    for (let j = 0; j < otherCops.length; j++) {
+      const dx = cand.x - otherCops[j].x;
+      const dz = cand.z - otherCops[j].z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < nearestSq) nearestSq = d2;
+    }
+    if (nearestSq >= minSpSq) return cand;
+    if (nearestSq > bestSpaceSq) {
+      bestSpaceSq = nearestSq;
+      fallback = cand;
+    }
+  }
+  return fallback;
+}
+

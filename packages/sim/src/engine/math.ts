@@ -168,6 +168,14 @@ export const quat = {
     return out;
   },
 
+  set(out: Quat, x: number, y: number, z: number, w: number): Quat {
+    out.x = x;
+    out.y = y;
+    out.z = z;
+    out.w = w;
+    return out;
+  },
+
   setIdentity(out: Quat): Quat {
     out.x = 0;
     out.y = 0;

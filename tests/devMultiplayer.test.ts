@@ -176,7 +176,7 @@ describe('headless bot', () => {
         bot.drive(1 / 60);
         if (Math.hypot(v.position.x - last.x, v.position.z - last.z) > 3) pops++;
         last = { x: v.position.x, z: v.position.z };
-        if (boxes.some((c) => c.kind === 'box' && insideBox(c, v.position.x, v.position.z))) inside++;
+        if (boxes.some((c) => c.kind === 'box' && insideBox(c, v.position.x, v.position.y, v.position.z))) inside++;
       }
     }
     // Six minutes of driving between them; the old autopilot reset about once every 20 seconds.
@@ -247,8 +247,14 @@ describe('RealtimeHub with a simulated network', () => {
   });
 });
 
-/** Whether (x, z) is well inside a box's footprint, in the box's own frame when it is turned (the city's buildings are). */
-function insideBox(c: { min: { x: number; z: number }; max: { x: number; z: number }; turn?: Parameters<typeof boxLocalPoint>[0] }, x: number, z: number): boolean {
+/** Whether (x, y, z) is well inside a box's footprint and below its roof (so driving on a deck above a pillar doesn't count). */
+function insideBox(
+  c: { min: { x: number; y: number; z: number }; max: { x: number; y: number; z: number }; turn?: Parameters<typeof boxLocalPoint>[0] },
+  x: number,
+  y: number,
+  z: number,
+): boolean {
+  if (y >= c.max.y || y <= c.min.y - 0.5) return false;
   const p = c.turn ? boxLocalPoint(c.turn, x, z, { x: 0, z: 0 }) : { x, z };
   return p.x > c.min.x + 0.3 && p.x < c.max.x - 0.3 && p.z > c.min.z + 0.3 && p.z < c.max.z - 0.3;
 }

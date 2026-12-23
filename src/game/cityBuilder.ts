@@ -5,6 +5,7 @@ import {
   createCylinderMesh,
   createDeckMeshes,
   createFlatMesh,
+  createJunctionPadMesh,
   mergePlacedMeshes,
   MeshData,
   PlacedMesh,
@@ -20,19 +21,26 @@ import { CROSSWALK_WIDTH_M } from '@metro/sim/game/crosswalks';
 import { quayWalls } from '@metro/sim/game/river';
 import { AreaPolygon, triangulate } from '@metro/sim/game/areas';
 import { SignalLight, signalLight } from '@metro/sim/game/trafficRules';
-import { DECK_THICKNESS_M, PILLAR_HALF_M } from '@metro/sim/game/roadDecks';
+import { computeUnifiedJunctionPadPolygon, DECK_THICKNESS_M, needsDeckJunctionPad, PILLAR_HALF_M, RAIL_VIS_W, resolveDeckRailSpans } from '@metro/sim/game/roadDecks';
 import { SIDEWALK_M } from '@metro/sim/game/cityBake';
 import { LAMP_ARM_M, LAMP_HEIGHT_M, placeStreetLamps, StreetLamp } from './streetLights';
+import { buildSweptRoadMeshes } from '../engine/trackSweepMesh';
+import type { TextureMipStreamer } from '../engine/mipStreamer';
+import {
+  buildClipmapGroundMeshes,
+  buildHorizonSkylineMesh,
+  CityStreamingDirector,
+} from './worldStreamingRuntime';
 
 /** Crash barriers along raised roads. */
-const DECK_RAIL_HEIGHT_M = 0.9;
+const DECK_RAIL_HEIGHT_M = 1.05;
 /** A bridge over water of any shape: its slab, and its road just above the roads that lead onto it. */
 const WATER_BRIDGE_THICKNESS_M = 0.8;
-const WATER_BRIDGE_Y = 0.045;
+const WATER_BRIDGE_Y = 0.055;
 /** Road pieces are merged into one mesh per tile this size (drawn and culled together). */
 const ROAD_TILE_M = 160;
-/** Roads at any angle lie over sidewalks and lawns (0.035 and 0.03), so a block's paving can run under them. */
-const PATH_ROAD_Y = 0.04;
+/** Roads at any angle lie over sidewalks and lawns (0.035 and 0.03), with clear layer separation by road class. */
+const PATH_ROAD_Y = 0.042;
 /** Sidewalks beside path streets: over parks and plazas (0.006, 0.011), under water (0.016) and the road. */
 const SIDEWALK_Y = 0.014;
 const SIDEWALK_TILE_M = 6;
@@ -57,6 +65,7 @@ export { createCitySim } from '@metro/sim/game/citySim';
 /** A city with its visuals: the same object as its `CitySim`, with meshes and batches added. */
 export interface CityWorld extends CitySim {
   staticRenderItems: RenderItem[];
+  streamedRenderItems: RenderItem[];
   circuitRenderItems: RenderItem[];
   crateBatch: InstancedMeshBatch;
   barrelBatch: InstancedMeshBatch;
@@ -75,6 +84,18 @@ export interface CityWorld extends CitySim {
   batches: InstancedMeshBatch[];
   /** The minimap's blocks, recoloured by the theme. */
   mapLayout: CityMapLayout;
+  /** Optional Phase 3 open-world streaming & HLOD director. */
+  streamingDirector?: CityStreamingDirector;
+  /** Advances lookahead streaming, GPU upload budgets, and dithered LOD crossfades. */
+  updateStreaming?: (
+    playerPos: Readonly<Vec3>,
+    playerVel: Readonly<Vec3>,
+    playerFwd: Readonly<Vec3>,
+    cameraPos: Readonly<Vec3>,
+    useDither: boolean,
+  ) => void;
+  /** Disposes streaming workers and pools when the world unmounts. */
+  disposeVisuals?: () => void;
   /** Poses the signals, drawbridge leaves and train cars from the sim's state at `elapsedTime`. */
   updateVisuals: (elapsedTime: number) => void;
   updatePropInstances: (alpha: number) => void;
@@ -95,15 +116,14 @@ const ZEBRA_STRIPES_HALF = 4;
 const ZEBRA_STRIPE_PITCH_M = 2;
 const ZEBRA_STRIPE_WIDTH_M = 1;
 const ZEBRA_TINT: RGBA = [0.9, 0.9, 0.86, 1];
-const SIGNAL_POST_TINT: RGBA = [0.22, 0.23, 0.25, 1];
-const SIGNAL_HOUSING_TINT: RGBA = [0.1, 0.1, 0.11, 1];
 /** Tints above 1 keep the lit lamp bright under dim lighting. */
 const SIGNAL_LAMP_TINT: Record<SignalLight, RGBA> = {
-  red: [3.2, 0.35, 0.3, 1],
-  amber: [3.0, 1.9, 0.25, 1],
-  green: [0.35, 2.8, 0.9, 1],
+  red: [3.6, 0.32, 0.25, 1],
+  amber: [3.4, 2.1, 0.22, 1],
+  green: [0.3, 3.2, 0.95, 1],
 };
-const SIGNAL_LAMP_Y: Record<SignalLight, number> = { red: 6.45, amber: 5.9, green: 5.35 };
+const SIGNAL_CANTILEVER_LAMP_Y: Record<SignalLight, number> = { red: 5.78, amber: 5.35, green: 4.92 };
+const SIGNAL_POST_LAMP_Y: Record<SignalLight, number> = { red: 4.0, amber: 3.65, green: 3.3 };
 /** Grass texture repeats every this many metres. */
 const GRASS_TILE_M = 136 / 14;
 /** Facade textures repeat about every 10 m; other materials four times across. */
@@ -113,7 +133,7 @@ const BOUNDARY_WALL_THICKNESS_M = 4;
 /** The road-closed barrier where a road leaves town. */
 const EXIT_BARRIER_HEIGHT_M = 1.1;
 /** How far the ground and the roads out of town reach past the map edge (into the fog). */
-const OUTSKIRTS_M = 700;
+const OUTSKIRTS_M = 280;
 
 function materialTexture(textures: ProceduralTextureSet, material: Material): WebGLTexture {
   const table: Record<Material, WebGLTexture> = {
@@ -135,15 +155,24 @@ function materialTexture(textures: ProceduralTextureSet, material: Material): We
  * Builds a city's visuals over its bake. `mapColors` recolours minimap blocks
  * by material (the theme's map colours); without it the bake's own colours stay.
  */
+export interface CityWorldOptions {
+  /** Enables dynamic sector streaming, background worker decoding, HLOD clusters, and GPU upload budgets. */
+  streaming?: boolean;
+  mipStreamer?: TextureMipStreamer;
+  initialFocus?: Vec3;
+}
+
 export function createCityWorld(
   renderer: WebGL2Renderer,
   textures: ProceduralTextureSet,
   sim: CitySim,
   mapColors?: Partial<Record<Material, string>>,
+  options: CityWorldOptions = {},
 ): CityWorld {
   const { bake } = sim;
   const { halfExtent, avenuesX, streetsZ } = bake;
   const staticRenderItems: RenderItem[] = [];
+  const streamedRenderItems: RenderItem[] = [];
   const circuitRenderItems: RenderItem[] = [];
   const mapSize = halfExtent * 2;
 
@@ -154,7 +183,7 @@ export function createCityWorld(
     x: number,
     y: number,
     z: number,
-    opts: { yawRad?: number; tint?: RGBA; boundingY?: number; boundingScale?: number; castShadow?: boolean } = {},
+    opts: { yawRad?: number; tint?: RGBA; boundingY?: number; boundingScale?: number; castShadow?: boolean; noDistanceCull?: boolean } = {},
   ): RenderItem => {
     const item: RenderItem = {
       mesh,
@@ -165,16 +194,18 @@ export function createCityWorld(
       boundingScale: opts.boundingScale ?? 1.2,
     };
     if (opts.castShadow === false) item.castShadow = false;
+    if (opts.noDistanceCull) item.noDistanceCull = true;
     list.push(item);
     return item;
   };
 
-  // 1. Ground plane, and the avenues and streets over it.
-  pushItem(staticRenderItems, renderer.uploadMesh(createPlaneMesh(mapSize, mapSize, 64, 64, [0.92, 0.94, 0.96])), textures.asphaltGrid, 0, 0, 0, {
+  // 1. Clipmap ground tiers (inner dense grid + mid suburban ring + outer coarse horizon terrain).
+  const clipmaps = buildClipmapGroundMeshes(halfExtent, OUTSKIRTS_M);
+  pushItem(staticRenderItems, renderer.uploadMesh(clipmaps.inner), textures.asphaltGrid, 0, 0, 0, {
     boundingScale: 2.0,
     castShadow: false,
   });
-  const roadMesh = renderer.uploadMesh(createPlaneMesh(20, mapSize - 20, 1, 32, [1, 1, 1]));
+  const roadMesh = renderer.uploadMesh(createPlaneMesh(20, mapSize, 1, 32, [1, 1, 1]));
   for (const ax of avenuesX) pushItem(staticRenderItems, roadMesh, textures.asphaltRoad, ax, 0.02, 0, { boundingY: 0, boundingScale: 1.5, castShadow: false });
   for (const sz of streetsZ) {
     pushItem(staticRenderItems, roadMesh, textures.asphaltRoad, 0, 0.025, sz, { yawRad: Math.PI * 0.5, boundingY: 0, boundingScale: 1.5, castShadow: false });
@@ -182,13 +213,13 @@ export function createCityWorld(
   // Roads at any angle and raised roads, merged into one mesh per tile and texture (a
   // city has hundreds of stretches): ground strips with round caps at the joins, then
   // deck slabs with crash barriers, round pads over raised joins, and pillars.
-  const tiles = new Map<string, { x: number; z: number; road: PlacedMesh[]; concrete: PlacedMesh[]; walk: PlacedMesh[] }>();
+  const tiles = new Map<string, { x: number; z: number; road: PlacedMesh[]; roadPlain: PlacedMesh[]; concrete: PlacedMesh[]; walk: PlacedMesh[] }>();
   const tileOf = (x: number, z: number) => {
     const tx = Math.floor(x / ROAD_TILE_M);
     const tz = Math.floor(z / ROAD_TILE_M);
     const key = `${tx},${tz}`;
     let t = tiles.get(key);
-    if (!t) tiles.set(key, (t = { x: (tx + 0.5) * ROAD_TILE_M, z: (tz + 0.5) * ROAD_TILE_M, road: [], concrete: [], walk: [] }));
+    if (!t) tiles.set(key, (t = { x: (tx + 0.5) * ROAD_TILE_M, z: (tz + 0.5) * ROAD_TILE_M, road: [], roadPlain: [], concrete: [], walk: [] }));
     return t;
   };
   const { nodes: roadNodes } = bake.roadGraph;
@@ -199,26 +230,40 @@ export function createCityWorld(
     if (!m) capMeshes.set(key, (m = createCylinderMesh(r, r, h, 20, [1, 1, 1])));
     return m;
   };
+  const boundaryStubNodes = new Set<number>();
+  for (const s of bake.groundBoundaryStubs) boundaryStubNodes.add(s.node);
+  for (const s of bake.elevatedEdgeExits) boundaryStubNodes.add(s.node);
+
   const capped = new Set<string>();
-  for (const e of bake.pathEdges) {
+  for (let ei = 0; ei < bake.pathEdges.length; ei++) {
+    const e = bake.pathEdges[ei];
     const A = roadNodes[e.a];
     const B = roadNodes[e.b];
     const dx = B.x - A.x;
     const dz = B.z - A.z;
     const len = Math.hypot(dx, dz);
     if (len < 0.5) continue;
+    // Micro-layer road classes & crossings so overlapping quads never Z-fight.
+    const roadY = e.freeway
+      ? PATH_ROAD_Y + 0.006 + (ei % 4) * 0.00035
+      : e.local
+        ? PATH_ROAD_Y - 0.006 + (ei % 6) * 0.00035
+        : PATH_ROAD_Y + (ei % 8) * 0.00045;
     const strip = createPlaneMesh(e.halfWidth * 2, len, 1, Math.max(1, Math.round(len / 20)), [1, 1, 1]);
-    tileOf((A.x + B.x) * 0.5, (A.z + B.z) * 0.5).road.push({ mesh: strip, x: (A.x + B.x) * 0.5, y: PATH_ROAD_Y, z: (A.z + B.z) * 0.5, yaw: Math.atan2(dx, dz) });
+    const roadBucket = e.local || len < 14 ? tileOf((A.x + B.x) * 0.5, (A.z + B.z) * 0.5).roadPlain : tileOf((A.x + B.x) * 0.5, (A.z + B.z) * 0.5).road;
+    roadBucket.push({ mesh: strip, x: (A.x + B.x) * 0.5, y: roadY, z: (A.z + B.z) * 0.5, yaw: Math.atan2(dx, dz) });
     for (const n of [A, B]) {
+      if (boundaryStubNodes.has(n.id)) continue;
       const key = `${n.id}:${e.halfWidth}`;
       if (capped.has(key)) continue;
       capped.add(key);
-      tileOf(n.x, n.z).road.push({ mesh: capMesh(e.halfWidth, 0.02), x: n.x, y: PATH_ROAD_Y - 0.012, z: n.z });
+      tileOf(n.x, n.z).roadPlain.push({ mesh: capMesh(e.halfWidth, 0.02), x: n.x, y: (e.local ? 0.025 : 0.0305), z: n.z });
     }
   }
   // Sidewalks along the streets drawn as paths (one mesh per tile, like the roads).
   const kerbed = new Set<string>();
-  for (const e of bake.sidewalkEdges) {
+  for (let si = 0; si < bake.sidewalkEdges.length; si++) {
+    const e = bake.sidewalkEdges[si];
     const A = roadNodes[e.a];
     const B = roadNodes[e.b];
     const dx = B.x - A.x;
@@ -226,17 +271,20 @@ export function createCityWorld(
     const len = Math.hypot(dx, dz);
     if (len < 0.5) continue;
     const w = e.halfWidth * 2;
+    const walkY = SIDEWALK_Y + (si % 4) * 0.0003;
     const strip = createPlaneMesh(w, len, Math.max(1, Math.round(w / SIDEWALK_TILE_M)), Math.max(1, Math.round(len / SIDEWALK_TILE_M)), [1, 1, 1]);
-    tileOf((A.x + B.x) * 0.5, (A.z + B.z) * 0.5).walk.push({ mesh: strip, x: (A.x + B.x) * 0.5, y: SIDEWALK_Y, z: (A.z + B.z) * 0.5, yaw: Math.atan2(dx, dz) });
+    tileOf((A.x + B.x) * 0.5, (A.z + B.z) * 0.5).walk.push({ mesh: strip, x: (A.x + B.x) * 0.5, y: walkY, z: (A.z + B.z) * 0.5, yaw: Math.atan2(dx, dz) });
     for (const n of [A, B]) {
+      if (boundaryStubNodes.has(n.id)) continue;
       const key = `${n.id}:${e.halfWidth}`;
       if (kerbed.has(key)) continue;
       kerbed.add(key);
-      tileOf(n.x, n.z).walk.push({ mesh: capMesh(e.halfWidth, 0.01), x: n.x, y: SIDEWALK_Y - 0.002, z: n.z });
+      tileOf(n.x, n.z).walk.push({ mesh: capMesh(e.halfWidth, 0.01), x: n.x, y: SIDEWALK_Y - 0.003, z: n.z });
     }
   }
-  const padded = new Set<number>();
-  for (const e of bake.deckEdges) {
+  const padMaxWidth = new Map<number, number>();
+  for (let di = 0; di < bake.deckEdges.length; di++) {
+    const e = bake.deckEdges[di];
     const A = roadNodes[e.a];
     const B = roadNodes[e.b];
     const ya = A.y ?? 0;
@@ -245,20 +293,39 @@ export function createCityWorld(
     const dz = B.z - A.z;
     const len = Math.hypot(dx, dz);
     if (len < 0.5) continue;
-    const { top, body } = createDeckMeshes(len, e.halfWidth, yb - ya, DECK_THICKNESS_M, DECK_RAIL_HEIGHT_M);
+    const railSpans = resolveDeckRailSpans(roadNodes, bake.groundEdges, bake.deckEdges, e, e.a, e.b, RAIL_VIS_W);
+    const { top, body } = createDeckMeshes(len, e.halfWidth, yb - ya, DECK_THICKNESS_M, DECK_RAIL_HEIGHT_M, RAIL_VIS_W, railSpans);
     const mx = (A.x + B.x) * 0.5;
-    const my = (ya + yb) * 0.5 + 0.01;
+    // Separate highway/ramp tiers cleanly so overlapping/merging decks never Z-fight at distance.
+    const tierOffset = (e.halfWidth >= 9 ? 0.042 : e.halfWidth >= 6 ? 0.026 : 0.012) + (di % 5) * 0.0018;
+    const my = (ya + yb) * 0.5 + tierOffset;
     const mz = (A.z + B.z) * 0.5;
     const tile = tileOf(mx, mz);
     const yaw = Math.atan2(dx, dz);
     tile.road.push({ mesh: top, x: mx, y: my, z: mz, yaw });
     tile.concrete.push({ mesh: body, x: mx, y: my, z: mz, yaw });
     for (const n of [A, B]) {
-      const y = n.y ?? 0;
-      if (y <= 0.3 || padded.has(n.id)) continue;
-      padded.add(n.id);
-      tileOf(n.x, n.z).road.push({ mesh: capMesh(e.halfWidth, DECK_THICKNESS_M), x: n.x, y: y + 0.005 - DECK_THICKNESS_M * 0.5, z: n.z });
+      if ((n.y ?? 0) > 0.3) {
+        const cur = padMaxWidth.get(n.id) ?? 0;
+        if (e.halfWidth > cur) padMaxWidth.set(n.id, e.halfWidth);
+      }
     }
+  }
+  for (const [id, hw] of padMaxWidth) {
+    if (boundaryStubNodes.has(id)) continue;
+    const n = roadNodes[id];
+    const y = n.y ?? 0;
+    if (!needsDeckJunctionPad(roadNodes, n)) continue;
+    // Unified swept polygon apron recessed cleanly beneath primary decks (no protruding circles at forks/bends).
+    const poly = computeUnifiedJunctionPadPolygon(roadNodes, bake.deckEdges, id, hw).map((p) => ({ x: p.x - n.x, z: p.z - n.z }));
+    const { top, body } = createJunctionPadMesh(poly, DECK_THICKNESS_M);
+    const tile = tileOf(n.x, n.z);
+    tile.roadPlain.push({ mesh: top, x: n.x, y: y + 0.008, z: n.z });
+    tile.concrete.push({ mesh: body, x: n.x, y: y + 0.006, z: n.z });
+  }
+  for (const r of bake.deckPadRails) {
+    const rail = createBoxMesh(r.width, r.visHeight, r.visDepth, [1, 1, 1], Math.max(1, Math.round(r.width / 4)));
+    tileOf(r.x, r.z).concrete.push({ mesh: rail, x: r.x, y: r.y + r.visHeight * 0.5, z: r.z, yaw: r.yaw });
   }
   // Bridges over water of any shape: a flat deck with barriers, the road's own surface on top.
   for (const b of bake.waterBridges) {
@@ -272,28 +339,126 @@ export function createCityWorld(
     const pillar = createBoxMesh(PILLAR_HALF_M * 2, p.top, PILLAR_HALF_M * 2, [1, 1, 1], Math.max(1, Math.round(p.top / 4)));
     tileOf(p.x, p.z).concrete.push({ mesh: pillar, x: p.x, y: p.top * 0.5, z: p.z });
   }
-  // The roads out of town run on past the map edge into the fog.
-  for (const x of bake.edgeExits) {
-    const len = Math.hypot(x.edgeX - x.x, x.edgeZ - x.z) + OUTSKIRTS_M;
+  // Close every clamped interior border stub up to the map wall so no road ends 12 m short of the border.
+  for (let si = 0; si < bake.groundBoundaryStubs.length; si++) {
+    const s = bake.groundBoundaryStubs[si];
+    const gapLen = Math.hypot(s.edgeX - s.x, s.edgeZ - s.z);
+    if (gapLen < 0.25) continue;
+    const mx = (s.x + s.edgeX) * 0.5;
+    const mz = (s.z + s.edgeZ) * 0.5;
+    const yaw = Math.atan2(s.dirX, s.dirZ);
+    const roadY = s.freeway ? PATH_ROAD_Y + 0.005 : PATH_ROAD_Y - 0.001;
+    tileOf(mx, mz).road.push({
+      mesh: createPlaneMesh(s.halfWidth * 2, gapLen + 0.4, 1, Math.max(1, Math.round(gapLen / 12)), [1, 1, 1]),
+      x: mx,
+      y: roadY,
+      z: mz,
+      yaw,
+    });
+    if (!s.freeway) {
+      const w = (s.halfWidth + SIDEWALK_M) * 2;
+      tileOf(mx, mz).walk.push({
+        mesh: createPlaneMesh(w, gapLen + 0.4, Math.max(1, Math.round(w / SIDEWALK_TILE_M)), Math.max(1, Math.round(gapLen / SIDEWALK_TILE_M)), [1, 1, 1]),
+        x: mx,
+        y: SIDEWALK_Y - 0.0005,
+        z: mz,
+        yaw,
+      });
+    }
+  }
+  // Elevated highways clipped near the border continue smoothly to a border viaduct barrier and out toward the horizon.
+  for (const ex of bake.elevatedEdgeExits) {
+    const gapLen = Math.hypot(ex.edgeX - ex.x, ex.edgeZ - ex.z);
+    const yaw = Math.atan2(ex.dirX, ex.dirZ);
+    const tierOffset = ex.halfWidth >= 9 ? 0.016 : ex.halfWidth >= 6 ? 0.012 : 0.008;
+    if (gapLen >= 0.25) {
+      const mx = (ex.x + ex.edgeX) * 0.5;
+      const mz = (ex.z + ex.edgeZ) * 0.5;
+      const { top, body } = createDeckMeshes(gapLen + 0.4, ex.halfWidth, 0, DECK_THICKNESS_M, DECK_RAIL_HEIGHT_M);
+      const tile = tileOf(mx, mz);
+      tile.road.push({ mesh: top, x: mx, y: ex.y + tierOffset, z: mz, yaw });
+      tile.concrete.push({ mesh: body, x: mx, y: ex.y + tierOffset, z: mz, yaw });
+    }
+    const extLen = Math.min(OUTSKIRTS_M, 200);
+    const ox = ex.edgeX + ex.dirX * (extLen * 0.5);
+    const oz = ex.edgeZ + ex.dirZ * (extLen * 0.5);
+    const { top: outTop, body: outBody } = createDeckMeshes(extLen, ex.halfWidth, 0, DECK_THICKNESS_M, DECK_RAIL_HEIGHT_M);
+    const outTile = tileOf(ox, oz);
+    outTile.road.push({ mesh: outTop, x: ox, y: ex.y + tierOffset, z: oz, yaw });
+    outTile.concrete.push({ mesh: outBody, x: ox, y: ex.y + tierOffset, z: oz, yaw });
+    pushItem(
+      staticRenderItems,
+      renderer.uploadMesh(createBoxMesh(ex.halfWidth * 2 - 0.6, EXIT_BARRIER_HEIGHT_M, 0.7, [1, 1, 1], Math.max(1, ex.halfWidth / 1.5))),
+      textures.rampHazard,
+      ex.edgeX,
+      ex.y + EXIT_BARRIER_HEIGHT_M * 0.5,
+      ex.edgeZ,
+      { yawRad: yaw, boundingScale: 1.3 },
+    );
+  }
+  // The roads out of town run on from the wall gap into the fog (deduped near close exits).
+  const drawnExits: Array<{ side: string; at: number }> = [];
+  for (let xi = 0; xi < bake.edgeExits.length; xi++) {
+    const x = bake.edgeExits[xi];
+    const at = x.side === 'north' || x.side === 'south' ? x.edgeX : x.edgeZ;
+    if (drawnExits.some((d) => d.side === x.side && Math.abs(d.at - at) < 16)) continue;
+    drawnExits.push({ side: x.side, at });
+    const len = OUTSKIRTS_M;
     const steps = Math.ceil(len / ROAD_TILE_M);
-    // One strip per road tile, so each stays in the tile that draws it.
+    const exitY = PATH_ROAD_Y - 0.001 + (xi % 3) * 0.0003;
+    // Start outside the interior node (from edgeX/edgeZ outward) so it never overlaps town streets.
     for (let i = 0; i < steps; i++) {
       const s0 = (i * len) / steps;
       const s1 = ((i + 1) * len) / steps;
-      const mx = x.x + x.dirX * (s0 + s1) * 0.5;
-      const mz = x.z + x.dirZ * (s0 + s1) * 0.5;
+      const mx = x.edgeX + x.dirX * (s0 + s1) * 0.5;
+      const mz = x.edgeZ + x.dirZ * (s0 + s1) * 0.5;
       const strip = createPlaneMesh(x.halfWidth * 2, s1 - s0, 1, Math.max(1, Math.round((s1 - s0) / 20)), [1, 1, 1]);
-      tileOf(mx, mz).road.push({ mesh: strip, x: mx, y: PATH_ROAD_Y, z: mz, yaw: Math.atan2(x.dirX, x.dirZ) });
+      tileOf(mx, mz).road.push({ mesh: strip, x: mx, y: exitY, z: mz, yaw: Math.atan2(x.dirX, x.dirZ) });
     }
   }
   for (const t of tiles.values()) {
-    for (const [parts, texture] of [[t.walk, textures.sidewalkTile], [t.road, textures.asphaltRoad], [t.concrete, textures.concreteWall]] as const) {
+    for (const [parts, texture] of [
+      [t.walk, textures.sidewalkTile],
+      [t.roadPlain, textures.asphaltPlain],
+      [t.road, textures.asphaltRoad],
+      [t.concrete, textures.concreteWall],
+    ] as const) {
       if (parts.length === 0) continue;
       // Sidewalks lie flat; road tiles hold raised decks, which do cast.
       pushItem(staticRenderItems, renderer.uploadMesh(mergePlacedMeshes(parts, t.x, t.z)), texture, t.x, 0, t.z, {
         boundingY: 4,
         boundingScale: 1.05,
         castShadow: parts !== t.walk,
+      });
+    }
+  }
+  for (const sweep of bake.trackSweeps ?? []) {
+    const swept = buildSweptRoadMeshes(sweep);
+    const hasCustomProfile =
+      sweep.surfaceId !== 'dry_asphalt' ||
+      sweep.sections.some((s) => Math.abs(s.bankRad) > 1e-4 || Math.abs(s.crownCenter.y - s.center.y) > 1e-4);
+    if (hasCustomProfile && swept.roadSurface.indices.length > 0) {
+      const roadTex = sweep.surfaceId === 'grass' ? textures.grassPark : sweep.surfaceId === 'concrete' ? textures.sidewalkTile : textures.asphaltRoad;
+      pushItem(staticRenderItems, renderer.uploadMesh(swept.roadSurface), roadTex, 0, 0.055, 0, {
+        boundingScale: 1.8,
+        castShadow: false,
+      });
+    }
+    if (swept.kerbs) {
+      pushItem(staticRenderItems, renderer.uploadMesh(swept.kerbs), textures.white, 0, 0.06, 0, {
+        boundingScale: 1.8,
+        castShadow: false,
+      });
+    }
+    if (swept.guardrails) {
+      pushItem(staticRenderItems, renderer.uploadMesh(swept.guardrails), textures.concreteWall, 0, 0.05, 0, {
+        boundingScale: 1.8,
+      });
+    }
+    if (swept.terrainSkirts) {
+      pushItem(staticRenderItems, renderer.uploadMesh(swept.terrainSkirts), textures.grassPark, 0, 0.01, 0, {
+        boundingScale: 1.8,
+        castShadow: false,
       });
     }
   }
@@ -325,7 +490,7 @@ export function createCityWorld(
   for (const side of ['north', 'south', 'west', 'east'] as const) {
     const alongX = side === 'north' || side === 'south';
     const fixed = side === 'north' || side === 'west' ? -edge : edge;
-    const gaps = bake.edgeExits
+    const gaps = bake.groundBoundaryStubs
       .filter((x) => x.side === side)
       .map((x) => {
         // The road crosses the wall at a slant: the gap is wider by 1 / cos of the angle.
@@ -359,11 +524,24 @@ export function createCityWorld(
       pushItem(staticRenderItems, mesh, textures.rampHazard, alongX ? mid : line, EXIT_BARRIER_HEIGHT_M * 0.5, alongX ? line : mid, { boundingScale: 1.3 });
     }
   }
-  // Open ground to the horizon, under the roads out of town.
-  pushItem(staticRenderItems, renderer.uploadMesh(createPlaneMesh(mapSize + OUTSKIRTS_M * 2, mapSize + OUTSKIRTS_M * 2, 24, 24, [0.86, 0.9, 0.8])), textures.grassPark, 0, -0.06, 0, {
+  // Open clipmap terrain rings & distant horizon skyline vista fading into fog.
+  pushItem(staticRenderItems, renderer.uploadMesh(clipmaps.mid), textures.grassPark, 0, -0.06, 0, {
     boundingY: 0,
     boundingScale: 2.0,
     castShadow: false,
+  });
+  pushItem(staticRenderItems, renderer.uploadMesh(clipmaps.outer), textures.grassPark, 0, -0.18, 0, {
+    boundingY: 0,
+    boundingScale: 2.0,
+    castShadow: false,
+    noDistanceCull: true,
+  });
+  pushItem(staticRenderItems, renderer.uploadMesh(buildHorizonSkylineMesh(halfExtent, OUTSKIRTS_M)), textures.concreteWall, 0, 0, 0, {
+    boundingY: 20,
+    boundingScale: 1.5,
+    castShadow: false,
+    noDistanceCull: true,
+    tint: [0.76, 0.8, 0.88, 1],
   });
 
 
@@ -395,9 +573,71 @@ export function createCityWorld(
   flat(bake.pavedPolys.areas, textures.sidewalkTile, 6, 0.011);
   flat(bake.water.areas, textures.waterRiver, 24, 0.016);
 
-  // 5. Buildings, landmarks, ramps and circuit barriers.
-  for (const piece of bake.pieces) {
-    addPiece(renderer, textures, piece, piece.circuitOnly ? circuitRenderItems : staticRenderItems);
+  // 5. Buildings, landmarks, ramps, circuit barriers, storefront awnings and neon signs.
+  const neonSigns: Array<{ x: number; y: number; z: number; sx: number; sy: number; sz: number; yaw: number; tint: RGBA }> = [];
+  const awnings: Array<{ x: number; y: number; z: number; sx: number; sy: number; sz: number; yaw: number; tint: RGBA }> = [];
+  let streamingDirector: CityStreamingDirector | undefined;
+  if (options.streaming) {
+    streamingDirector = new CityStreamingDirector(renderer, textures, bake, options.mipStreamer);
+    streamingDirector.warmRadiusImmediate(options.initialFocus ?? { x: 0, y: 0, z: 0 }, 360);
+    for (const piece of bake.pieces) {
+      if (piece.circuitOnly) {
+        addPiece(renderer, textures, piece, circuitRenderItems, neonSigns, awnings);
+      } else {
+        collectBuildingDecor(piece, neonSigns, awnings);
+      }
+    }
+  } else {
+    for (const piece of bake.pieces) {
+      addPiece(renderer, textures, piece, piece.circuitOnly ? circuitRenderItems : staticRenderItems, neonSigns, awnings);
+    }
+  }
+  const neonSignBatch = renderer.createInstancedBatch(
+    renderer.uploadMesh(createBoxMesh(1, 1, 1, [1, 1, 1])),
+    textures.white,
+    Math.max(1, neonSigns.length),
+  );
+  neonSignBatch.castShadow = false;
+  neonSignBatch.emissive = 0.85;
+  {
+    const q = quat.identity();
+    const p = vec3.create();
+    const s = vec3.create();
+    const signMat = mat4.create();
+    for (let i = 0; i < neonSigns.length; i++) {
+      const ns = neonSigns[i];
+      quat.fromEulerYXZ(q, ns.yaw, 0, 0);
+      vec3.set(p, ns.x, ns.y, ns.z);
+      vec3.set(s, ns.sx, ns.sy, ns.sz);
+      mat4.fromPositionQuatScale(signMat, p, q, s);
+      renderer.setInstanceTransform(neonSignBatch, i, signMat, ns.tint);
+    }
+    renderer.uploadInstancedBatch(neonSignBatch, neonSigns.length);
+  }
+
+  // Street-level storefront awnings along commercial & mid-rise buildings.
+  const awningBatch = renderer.createInstancedBatch(
+    renderer.uploadMesh(createBoxMesh(1, 1, 1, [1, 1, 1])),
+    textures.white,
+    Math.max(1, awnings.length),
+  );
+  {
+    const q = quat.identity();
+    const p = vec3.create();
+    const s = vec3.create();
+    const m = mat4.create();
+    let ai = 0;
+    for (let i = 0; i < awnings.length; i++) {
+      const aw = awnings[i];
+      // Skip if the awning would overhang into a roadway.
+      if (sim.getSurfaceAt(aw.x, aw.z) === 'asphalt') continue;
+      quat.fromEulerYXZ(q, aw.yaw, 0.14, 0);
+      vec3.set(p, aw.x, aw.y, aw.z);
+      vec3.set(s, aw.sx, aw.sy, aw.sz);
+      mat4.fromPositionQuatScale(m, p, q, s);
+      renderer.setInstanceTransform(awningBatch, ai++, m, aw.tint);
+    }
+    renderer.uploadInstancedBatch(awningBatch, ai);
   }
 
   // 6. Fixed bridge decks.
@@ -495,24 +735,63 @@ export function createCityWorld(
   };
   updatePropInstances(1);
 
-  // 10. Traffic signals: post, housing and one lit lamp per head. The lamp
-  // sits in the red, amber or green slot, so the state reads without colour.
+  // 10. Traffic signals: cantilever mast pole + dark visored housing (static batch),
+  // plus active glowing lenses on the cantilever, pole head, and pedestrian walk/don't-walk box.
   const { signalHeads } = bake;
+  const signalPostMesh = renderer.uploadMesh(
+    mergePlacedMeshes([
+      // Cast base flange
+      { mesh: createBoxMesh(0.42, 0.18, 0.42, [0.22, 0.24, 0.27]), x: 0, y: 0.09, z: 0 },
+      // Upright pole
+      { mesh: createCylinderMesh(0.11, 0.14, 6.1, 8, [0.22, 0.24, 0.27]), x: 0, y: 3.1, z: 0 },
+      // Pedestrian crosswalk call box
+      { mesh: createBoxMesh(0.24, 0.48, 0.22, [0.85, 0.72, 0.15]), x: 0, y: 1.45, z: 0.16 },
+      // Pedestrian WALK / DON'T WALK head housing
+      { mesh: createBoxMesh(0.28, 0.34, 0.22, [0.09, 0.1, 0.12]), x: 0, y: 2.38, z: 0.18 },
+      // Overhead cantilever mast arm reaching out over the roadway along local -x
+      { mesh: createBoxMesh(4.2, 0.15, 0.15, [0.24, 0.26, 0.3]), x: -2.0, y: 6.05, z: 0 },
+      // Diagonal truss gusset
+      { mesh: createBoxMesh(0.9, 0.12, 0.12, [0.22, 0.24, 0.27]), x: -0.45, y: 5.75, z: 0 },
+      // Primary cantilever signal housing & visors
+      { mesh: createBoxMesh(0.54, 1.42, 0.42, [0.09, 0.09, 0.11]), x: -3.15, y: 5.35, z: 0.04 },
+      { mesh: createBoxMesh(0.52, 0.12, 0.26, [0.06, 0.06, 0.08]), x: -3.15, y: 5.98, z: 0.28 },
+      { mesh: createBoxMesh(0.52, 0.12, 0.26, [0.06, 0.06, 0.08]), x: -3.15, y: 5.55, z: 0.28 },
+      { mesh: createBoxMesh(0.52, 0.12, 0.26, [0.06, 0.06, 0.08]), x: -3.15, y: 5.12, z: 0.28 },
+      // Secondary pole-mounted signal housing & visors
+      { mesh: createBoxMesh(0.46, 1.16, 0.34, [0.09, 0.09, 0.11]), x: 0, y: 3.65, z: 0.22 },
+      { mesh: createBoxMesh(0.44, 0.1, 0.22, [0.06, 0.06, 0.08]), x: 0, y: 4.18, z: 0.42 },
+      { mesh: createBoxMesh(0.44, 0.1, 0.22, [0.06, 0.06, 0.08]), x: 0, y: 3.83, z: 0.42 },
+      { mesh: createBoxMesh(0.44, 0.1, 0.22, [0.06, 0.06, 0.08]), x: 0, y: 3.48, z: 0.42 },
+    ]),
+  );
+  const signalPostBatch = renderer.createInstancedBatch(signalPostMesh, textures.white, Math.max(1, signalHeads.length));
+  {
+    const q = quat.identity();
+    const p = vec3.create();
+    const one = vec3.create(1, 1, 1);
+    const whiteTint: RGBA = [1, 1, 1, 1];
+    for (let i = 0; i < signalHeads.length; i++) {
+      const sh = signalHeads[i];
+      quat.fromEulerYXZ(q, sh.yawRad ?? 0, 0, 0);
+      vec3.set(p, sh.x, 0, sh.z);
+      mat4.fromPositionQuatScale(tmpMat, p, q, one);
+      renderer.setInstanceTransform(signalPostBatch, i, tmpMat, whiteTint);
+    }
+    renderer.uploadInstancedBatch(signalPostBatch, signalHeads.length);
+  }
   const signalBatch = renderer.createInstancedBatch(
     renderer.uploadMesh(createBoxMesh(1, 1, 1, [1, 1, 1])),
     textures.white,
     Math.max(1, signalHeads.length * 3),
   );
+  signalBatch.castShadow = false;
+  signalBatch.emissive = 0.9;
+  const WALK_TINT: RGBA = [2.4, 2.8, 3.0, 1];
+  const DONT_WALK_TINT: RGBA = [3.1, 0.88, 0.14, 1];
   const signalShown: Array<SignalLight | null> = signalHeads.map(() => null);
   const signalRot = quat.identity();
   const signalPos = vec3.create();
   const signalScale = vec3.create();
-  const placeSignalPart = (index: number, x: number, y: number, z: number, w: number, h: number, tint: RGBA) => {
-    vec3.set(signalPos, x, y, z);
-    vec3.set(signalScale, w, h, w);
-    mat4.fromPositionQuatScale(tmpMat, signalPos, signalRot, signalScale);
-    renderer.setInstanceTransform(signalBatch, index, tmpMat, tint);
-  };
   const updateSignals = (elapsedTime: number): void => {
     let changed = false;
     for (let i = 0; i < signalHeads.length; i++) {
@@ -525,20 +804,43 @@ export function createCityWorld(
     if (!changed) return;
     let k = 0;
     for (let i = 0; i < signalHeads.length; i++) {
-      const { x, z } = signalHeads[i];
+      const sh = signalHeads[i];
+      const yaw = sh.yawRad ?? 0;
+      const cy = Math.cos(yaw);
+      const sy = Math.sin(yaw);
       const light = signalShown[i] ?? 'red';
-      placeSignalPart(k++, x, 2.6, z, 0.22, 5.2, SIGNAL_POST_TINT);
-      placeSignalPart(k++, x, 5.9, z, 0.7, 1.8, SIGNAL_HOUSING_TINT);
-      placeSignalPart(k++, x, SIGNAL_LAMP_Y[light], z, 0.78, 0.5, SIGNAL_LAMP_TINT[light]);
+      const tint = SIGNAL_LAMP_TINT[light];
+      quat.fromEulerYXZ(signalRot, yaw, 0, 0);
+
+      // Overhead cantilever lit lens at local (-3.15, slotY, +0.26)
+      const lx1 = -3.15;
+      const lz1 = 0.26;
+      vec3.set(signalPos, sh.x + lx1 * cy + lz1 * sy, SIGNAL_CANTILEVER_LAMP_Y[light], sh.z - lx1 * sy + lz1 * cy);
+      vec3.set(signalScale, 0.34, 0.32, 0.14);
+      mat4.fromPositionQuatScale(tmpMat, signalPos, signalRot, signalScale);
+      renderer.setInstanceTransform(signalBatch, k++, tmpMat, tint);
+
+      // Post-mounted lit lens at local (0, slotY, +0.40)
+      const lz2 = 0.4;
+      vec3.set(signalPos, sh.x + lz2 * sy, SIGNAL_POST_LAMP_Y[light], sh.z + lz2 * cy);
+      vec3.set(signalScale, 0.28, 0.26, 0.12);
+      mat4.fromPositionQuatScale(tmpMat, signalPos, signalRot, signalScale);
+      renderer.setInstanceTransform(signalBatch, k++, tmpMat, tint);
+
+      // Pedestrian WALK (white/cyan when traffic stopped) / DON'T WALK (amber-orange) indicator
+      const lz3 = 0.295;
+      vec3.set(signalPos, sh.x + lz3 * sy, 2.38, sh.z + lz3 * cy);
+      vec3.set(signalScale, 0.2, 0.24, 0.06);
+      mat4.fromPositionQuatScale(tmpMat, signalPos, signalRot, signalScale);
+      renderer.setInstanceTransform(signalBatch, k++, tmpMat, light === 'red' ? WALK_TINT : DONT_WALK_TINT);
     }
     renderer.uploadInstancedBatch(signalBatch, k);
   };
   updateSignals(0);
 
-  // 11. Zebra crosswalks over every paved road leg of every signalised junction.
-  // Stripes are laid along the crossing (its yaw turns a stripe's narrow side that way).
-  const stripeCenters: Array<{ x: number; z: number; yaw: number }> = [];
-  for (const { span } of bake.roadGraph.crosswalks ?? []) {
+  // 11. Continental crosswalks (zebra stripes + approaching lane stop bars) over every paved road leg.
+  const markings: Array<{ x: number; z: number; sx: number; sz: number; yaw: number }> = [];
+  for (const { node, span } of bake.roadGraph.crosswalks ?? []) {
     const len = Math.hypot(span.b.x - span.a.x, span.b.z - span.a.z) || 1;
     const ux = (span.b.x - span.a.x) / len;
     const uz = (span.b.z - span.a.z) / len;
@@ -547,24 +849,34 @@ export function createCityWorld(
     const cz = (span.a.z + span.b.z) * 0.5;
     for (let k = -ZEBRA_STRIPES_HALF; k <= ZEBRA_STRIPES_HALF; k++) {
       const off = k * ZEBRA_STRIPE_PITCH_M;
-      stripeCenters.push({ x: cx + ux * off, z: cz + uz * off, yaw });
+      markings.push({ x: cx + ux * off, z: cz + uz * off, sx: ZEBRA_STRIPE_WIDTH_M, sz: CROSSWALK_WIDTH_M, yaw });
     }
+    // White stop bar 3.2m ahead of the crosswalk across the approaching right-hand lane.
+    const awayX = cx - node.x;
+    const awayZ = cz - node.z;
+    const awayLen = Math.hypot(awayX, awayZ) || 1;
+    const ax = awayX / awayLen;
+    const az = awayZ / awayLen;
+    // Right-hand side for traffic heading (-ax, -az) toward the junction is (+az, -ax).
+    const barX = cx + ax * 3.2 + az * 4.6;
+    const barZ = cz + az * 3.2 - ax * 4.6;
+    markings.push({ x: barX, z: barZ, sx: 8.6, sz: 0.58, yaw: Math.atan2(-ax, az) });
   }
   const stripeRot = quat.identity();
   const crosswalkBatch = renderer.createInstancedBatch(
     renderer.uploadMesh(createBoxMesh(1, 1, 1, [1, 1, 1])),
     textures.white,
-    Math.max(1, stripeCenters.length),
+    Math.max(1, markings.length),
   );
   crosswalkBatch.castShadow = false;
-  stripeCenters.forEach((st, i) => {
-    vec3.set(signalPos, st.x, 0.046, st.z);
-    vec3.set(signalScale, ZEBRA_STRIPE_WIDTH_M, 0.01, CROSSWALK_WIDTH_M);
+  markings.forEach((st, i) => {
+    vec3.set(signalPos, st.x, 0.056, st.z);
+    vec3.set(signalScale, st.sx, 0.012, st.sz);
     quat.fromEulerYXZ(stripeRot, st.yaw, 0, 0);
     mat4.fromPositionQuatScale(tmpMat, signalPos, stripeRot, signalScale);
     renderer.setInstanceTransform(crosswalkBatch, i, tmpMat, ZEBRA_TINT);
   });
-  renderer.uploadInstancedBatch(crosswalkBatch, stripeCenters.length);
+  renderer.uploadInstancedBatch(crosswalkBatch, markings.length);
 
   // Street lamps (roadmap 4.2): a post with an arm, and a head that glows after dark.
   const streetLamps = placeStreetLamps(bake, sim);
@@ -593,7 +905,174 @@ export function createCityWorld(
       renderer.setInstanceTransform(lampHeadBatch, i, tmpMat, LAMP_TINT);
     });
     renderer.uploadInstancedBatch(lampPostBatch, streetLamps.length);
-    renderer.uploadInstancedBatch(lampHeadBatch, streetLamps.length);
+      renderer.uploadInstancedBatch(lampHeadBatch, streetLamps.length);
+  }
+
+  // 12. By-district street dressing: palms / canopy trees, sidewalk benches & downtown kerb grates.
+  const isLA = bake.levelId === 'midtown';
+  const buildingBoxes = bake.baseColliders.filter((c) => c.kind === 'box' && c.max.y > 2.5);
+  const inBuildingBox = (x: number, z: number, pad: number): boolean => {
+    for (let i = 0; i < buildingBoxes.length; i++) {
+      const b = buildingBoxes[i];
+      if (b.kind !== 'box') continue;
+      let px = x;
+      let pz = z;
+      if (b.turn) {
+        const dx = x - b.turn.cx;
+        const dz = z - b.turn.cz;
+        px = dx * b.turn.cos - dz * b.turn.sin + b.turn.cx;
+        pz = dx * b.turn.sin + dz * b.turn.cos + b.turn.cz;
+      }
+      if (px >= b.min.x - pad && px <= b.max.x + pad && pz >= b.min.z - pad && pz <= b.max.z + pad) return true;
+    }
+    return false;
+  };
+  const treeSpots: Array<{ x: number; z: number; yaw: number; scale: number; palm: boolean; tint: RGBA }> = [];
+  const benchSpots: Array<{ x: number; z: number; yaw: number }> = [];
+  const grateSpots: Array<{ x: number; z: number; yaw: number }> = [];
+
+  for (let si = 0; si < bake.sidewalkEdges.length; si++) {
+    const e = bake.sidewalkEdges[si];
+    const A = roadNodes[e.a];
+    const B = roadNodes[e.b];
+    if (!A || !B || (A.y ?? 0) > 0.3 || (B.y ?? 0) > 0.3) continue;
+    const dx = B.x - A.x;
+    const dz = B.z - A.z;
+    const len = Math.hypot(dx, dz);
+    if (len < 34) continue;
+    const ux = dx / len;
+    const uz = dz / len;
+    const yaw = Math.atan2(dx, dz);
+    const curbOff = Math.max(2.5, e.halfWidth - 1.1);
+    const side = si % 2 === 0 ? 1 : -1;
+    const nx = -uz * curbOff * side;
+    const nz = ux * curbOff * side;
+
+    // Trees / Palms along boulevards & sunlit blocks
+    const treeStep = isLA ? 44 : 48;
+    for (let s = 18; s < len - 18; s += treeStep) {
+      const tx = A.x + ux * s + nx;
+      const tz = A.z + uz * s + nz;
+      if (Math.abs(tx) > halfExtent - 8 || Math.abs(tz) > halfExtent - 8) continue;
+      if (sim.getSurfaceAt(tx, tz) === 'asphalt' || sim.getSurfaceAt(tx, tz) === 'water') continue;
+      if (inBuildingBox(tx, tz, 1.3)) continue;
+      const seed = Math.abs(Math.round(tx * 3.1 + tz * 5.7));
+      const usePalm = isLA && seed % 5 !== 0;
+      const tint: RGBA = usePalm
+        ? [0.95 + (seed % 3) * 0.04, 0.98, 0.9, 1]
+        : isLA
+          ? [0.92, 0.98, 0.88, 1]
+          : seed % 4 === 0
+            ? [1.05, 0.82, 0.45, 1]
+            : [0.85, 0.95, 0.85, 1];
+      treeSpots.push({ x: tx, z: tz, yaw: (seed % 6) * 1.05, scale: 0.88 + (seed % 5) * 0.07, palm: usePalm, tint });
+    }
+
+    // Sidewalk benches on wide streets & commercial blocks
+    if (e.halfWidth >= 8.5 && si % 2 === 0 && len >= 44) {
+      const bx = A.x + ux * (len * 0.5) - nx * 0.9;
+      const bz = A.z + uz * (len * 0.5) - nz * 0.9;
+      if (sim.getSurfaceAt(bx, bz) === 'sidewalk' && !inBuildingBox(bx, bz, 0.9)) {
+        benchSpots.push({ x: bx, z: bz, yaw: yaw + (side > 0 ? Math.PI * 0.5 : -Math.PI * 0.5) });
+      }
+    }
+
+    // Subtle damp kerb grates in dense blocks
+    if (si % 3 === 0 && len >= 38) {
+      const gx = A.x + ux * (len * 0.35) + (-uz) * (e.halfWidth - SIDEWALK_M - 0.8) * side;
+      const gz = A.z + uz * (len * 0.35) + ux * (e.halfWidth - SIDEWALK_M - 0.8) * side;
+      if (sim.getSurfaceAt(gx, gz) === 'asphalt') {
+        grateSpots.push({ x: gx, z: gz, yaw });
+      }
+    }
+  }
+
+  const palmMesh = renderer.uploadMesh(
+    mergePlacedMeshes([
+      { mesh: createCylinderMesh(0.18, 0.3, 8.2, 6, [0.46, 0.36, 0.25]), x: 0, y: 4.1, z: 0 },
+      { mesh: createBoxMesh(4.8, 0.22, 0.72, [0.3, 0.55, 0.22]), x: 0, y: 8.1, z: 0, yaw: 0.2 },
+      { mesh: createBoxMesh(4.8, 0.22, 0.72, [0.32, 0.58, 0.24]), x: 0, y: 8.2, z: 0, yaw: 1.25 },
+      { mesh: createBoxMesh(4.6, 0.22, 0.72, [0.28, 0.52, 0.2]), x: 0, y: 8.15, z: 0, yaw: 2.3 },
+      { mesh: createBoxMesh(3.4, 0.35, 3.4, [0.34, 0.6, 0.25]), x: 0, y: 8.35, z: 0, yaw: 0.7 },
+    ]),
+  );
+  const canopyMesh = renderer.uploadMesh(
+    mergePlacedMeshes([
+      { mesh: createCylinderMesh(0.22, 0.32, 3.6, 6, [0.42, 0.32, 0.22]), x: 0, y: 1.8, z: 0 },
+      { mesh: createCylinderMesh(1.4, 2.2, 2.8, 7, [0.24, 0.48, 0.22]), x: 0, y: 4.4, z: 0 },
+      { mesh: createCylinderMesh(0.8, 1.6, 1.9, 7, [0.28, 0.54, 0.24]), x: 0, y: 6.1, z: 0 },
+    ]),
+  );
+  const palms = treeSpots.filter((t) => t.palm);
+  const canopies = treeSpots.filter((t) => !t.palm);
+  const palmBatch = renderer.createInstancedBatch(palmMesh, textures.white, Math.max(1, palms.length));
+  const canopyBatch = renderer.createInstancedBatch(canopyMesh, textures.white, Math.max(1, canopies.length));
+  {
+    const q = quat.identity();
+    const p = vec3.create();
+    const s = vec3.create();
+    const m = mat4.create();
+    palms.forEach((t, i) => {
+      quat.fromEulerYXZ(q, t.yaw, 0, 0);
+      vec3.set(p, t.x, 0, t.z);
+      vec3.set(s, t.scale, t.scale, t.scale);
+      mat4.fromPositionQuatScale(m, p, q, s);
+      renderer.setInstanceTransform(palmBatch, i, m, t.tint);
+    });
+    renderer.uploadInstancedBatch(palmBatch, palms.length);
+    canopies.forEach((t, i) => {
+      quat.fromEulerYXZ(q, t.yaw, 0, 0);
+      vec3.set(p, t.x, 0, t.z);
+      vec3.set(s, t.scale, t.scale, t.scale);
+      mat4.fromPositionQuatScale(m, p, q, s);
+      renderer.setInstanceTransform(canopyBatch, i, m, t.tint);
+    });
+    renderer.uploadInstancedBatch(canopyBatch, canopies.length);
+  }
+
+  const benchMesh = renderer.uploadMesh(
+    mergePlacedMeshes([
+      { mesh: createBoxMesh(1.8, 0.08, 0.52, [0.56, 0.36, 0.2]), x: 0, y: 0.44, z: 0 },
+      { mesh: createBoxMesh(1.8, 0.42, 0.08, [0.52, 0.33, 0.18]), x: 0, y: 0.72, z: -0.22 },
+      { mesh: createBoxMesh(0.1, 0.44, 0.5, [0.16, 0.18, 0.2]), x: -0.78, y: 0.22, z: 0 },
+      { mesh: createBoxMesh(0.1, 0.44, 0.5, [0.16, 0.18, 0.2]), x: 0.78, y: 0.22, z: 0 },
+    ]),
+  );
+  const benchBatch = renderer.createInstancedBatch(benchMesh, textures.white, Math.max(1, benchSpots.length));
+  {
+    const q = quat.identity();
+    const p = vec3.create();
+    const one = vec3.create(1, 1, 1);
+    const m = mat4.create();
+    const bTint: RGBA = [1, 1, 1, 1];
+    benchSpots.forEach((b, i) => {
+      quat.fromEulerYXZ(q, b.yaw, 0, 0);
+      vec3.set(p, b.x, 0, b.z);
+      mat4.fromPositionQuatScale(m, p, q, one);
+      renderer.setInstanceTransform(benchBatch, i, m, bTint);
+    });
+    renderer.uploadInstancedBatch(benchBatch, benchSpots.length);
+  }
+
+  const grateBatch = renderer.createInstancedBatch(
+    renderer.uploadMesh(createBoxMesh(1.25, 0.015, 0.85, [1, 1, 1])),
+    textures.white,
+    Math.max(1, grateSpots.length),
+  );
+  grateBatch.castShadow = false;
+  {
+    const q = quat.identity();
+    const p = vec3.create();
+    const one = vec3.create(1, 1, 1);
+    const m = mat4.create();
+    const gTint: RGBA = [0.42, 0.48, 0.56, 0.6];
+    grateSpots.forEach((g, i) => {
+      quat.fromEulerYXZ(q, g.yaw, 0, 0);
+      vec3.set(p, g.x, 0.052, g.z);
+      mat4.fromPositionQuatScale(m, p, q, one);
+      renderer.setInstanceTransform(grateBatch, i, m, gTint);
+    });
+    renderer.uploadInstancedBatch(grateBatch, grateSpots.length);
   }
 
   const carQ = quat.identity();
@@ -637,6 +1116,7 @@ export function createCityWorld(
 
   const visuals = {
     staticRenderItems,
+    streamedRenderItems,
     circuitRenderItems,
     crateBatch,
     barrelBatch,
@@ -647,7 +1127,23 @@ export function createCityWorld(
     streetLamps,
     lampPostBatch,
     lampHeadBatch,
-    batches: [crateBatch, barrelBatch, poleBatch, hydrantBatch, signalBatch, crosswalkBatch, lampPostBatch, lampHeadBatch],
+    batches: [
+      crateBatch,
+      barrelBatch,
+      poleBatch,
+      hydrantBatch,
+      signalPostBatch,
+      signalBatch,
+      crosswalkBatch,
+      lampPostBatch,
+      lampHeadBatch,
+      neonSignBatch,
+      awningBatch,
+      palmBatch,
+      canopyBatch,
+      benchBatch,
+      grateBatch,
+    ],
     mapLayout: mapColors
       ? {
           ...bake.mapLayout,
@@ -655,20 +1151,162 @@ export function createCityWorld(
           areas: bake.mapLayout.areas.map((a) => ({ ...a, color: mapColors[a.material] || a.color })),
         }
       : bake.mapLayout,
+    ...(streamingDirector
+      ? {
+          streamingDirector,
+          updateStreaming: (
+            playerPos: Readonly<Vec3>,
+            playerVel: Readonly<Vec3>,
+            playerFwd: Readonly<Vec3>,
+            cameraPos: Readonly<Vec3>,
+            useDither: boolean,
+          ): void => {
+            streamingDirector!.step(
+              playerPos,
+              playerVel,
+              playerFwd,
+              cameraPos,
+              bake.roadGraph,
+              useDither,
+              streamedRenderItems,
+            );
+          },
+          disposeVisuals: (): void => {
+            streamingDirector!.dispose();
+          },
+        }
+      : {}),
     updateVisuals,
     updatePropInstances,
   };
   // The same object as the sim, so systems holding either see one city.
   const cityWorld: CityWorld = Object.assign(sim, visuals);
   updateVisuals(0);
+  if (streamingDirector) {
+    const focus = options.initialFocus ?? { x: 0, y: 0, z: 0 };
+    streamingDirector.step(focus, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: -1 }, focus, bake.roadGraph, true, streamedRenderItems);
+  }
   return cityWorld;
 }
 
-function addPiece(renderer: WebGL2Renderer, textures: ProceduralTextureSet, piece: StaticPiece, list: RenderItem[]): void {
+const NEON_PALETTE: readonly RGBA[] = [
+  [0.2, 1.85, 2.25, 1],  // Electric Cyan
+  [2.1, 0.3, 1.25, 1],   // Hot Magenta
+  [2.25, 1.18, 0.18, 1], // Warm Amber
+  [0.32, 2.0, 0.9, 1],   // Neon Mint
+  [2.15, 0.42, 0.38, 1], // Diner Coral
+];
+
+const AWNING_PALETTE: readonly RGBA[] = [
+  [0.58, 0.16, 0.22, 1], // Burgundy
+  [0.16, 0.38, 0.28, 1], // Forest Green
+  [0.16, 0.3, 0.5, 1],   // Navy
+  [0.72, 0.48, 0.16, 1], // Ochre
+  [0.26, 0.3, 0.38, 1],  // Charcoal Slate
+];
+
+function createBuildingMesh(w: number, h: number, d: number, uvScale: number, seed: number): MeshData {
+  const parts: PlacedMesh[] = [];
+  const trimCol: [number, number, number] = [0.3, 0.32, 0.36];
+  const steelCol: [number, number, number] = [0.44, 0.48, 0.54];
+  const darkCol: [number, number, number] = [0.22, 0.24, 0.28];
+
+  const hasSetback = h >= 28 && w >= 12 && d >= 12;
+  let topW = w;
+  let topD = d;
+  if (hasSetback) {
+    const lowH = h * 0.68;
+    const crownH = h - lowH;
+    topW = w * 0.72;
+    topD = d * 0.72;
+    parts.push({ mesh: createBoxMesh(w, lowH, d, [1, 1, 1], uvScale), x: 0, y: lowH * 0.5, z: 0 });
+    // Mid setback cornice ledge (uvScale 0 keeps alpha=1 so trim never lights like a window)
+    parts.push({ mesh: createBoxMesh(w + 0.35, 0.55, d + 0.35, trimCol, 0), x: 0, y: lowH, z: 0 });
+    parts.push({ mesh: createBoxMesh(topW, crownH, topD, [1, 1, 1], Math.max(2, Math.round(uvScale * 0.7))), x: 0, y: lowH + crownH * 0.5, z: 0 });
+  } else {
+    parts.push({ mesh: createBoxMesh(w, h, d, [1, 1, 1], uvScale), x: 0, y: h * 0.5, z: 0 });
+  }
+
+  // Lower podium retail cornice on taller mid-rise/towers
+  if (h >= 12) {
+    parts.push({ mesh: createBoxMesh(w + 0.35, 0.48, d + 0.35, trimCol, 0), x: 0, y: 3.9, z: 0 });
+  }
+  // Roof parapet rim
+  parts.push({ mesh: createBoxMesh(topW + 0.35, 0.65, topD + 0.35, darkCol, 0), x: 0, y: h + 0.15, z: 0 });
+
+  // Mechanical HVAC penthouse + spire on large rooftops
+  if (topW >= 8 && topD >= 8) {
+    const ox = ((seed % 3) - 1) * topW * 0.15;
+    const oz = (((seed >> 2) % 3) - 1) * topD * 0.15;
+    parts.push({
+      mesh: createBoxMesh(Math.min(7, topW * 0.3), 2.1, Math.min(7, topD * 0.3), trimCol, 0),
+      x: ox,
+      y: h + 1.1,
+      z: oz,
+    });
+    if (h >= 36 && seed % 3 === 0) {
+      parts.push({ mesh: createBoxMesh(0.32, 6.2, 0.32, steelCol, 0), x: 0, y: h + 4.1, z: 0 });
+    }
+  }
+  return mergePlacedMeshes(parts, 0, 0);
+}
+
+function collectBuildingDecor(
+  piece: StaticPiece,
+  neonSigns: Array<{ x: number; y: number; z: number; sx: number; sy: number; sz: number; yaw: number; tint: RGBA }>,
+  awnings: Array<{ x: number; y: number; z: number; sx: number; sy: number; sz: number; yaw: number; tint: RGBA }>,
+): void {
+  const [w, h, d] = piece.size;
+  const isFacade = FACADE_MATERIALS.has(piece.material);
+  const isBuilding = isFacade && piece.builder === 'box' && h >= 7;
+  if (!isBuilding || piece.circuitOnly || w < 6 || d < 6) return;
+  const seed = Math.abs(Math.round(piece.x * 7.3 + piece.z * 13.7));
+  const cy = Math.cos(piece.yawRad);
+  const sy = Math.sin(piece.yawRad);
+  const side = seed % 2 === 0 ? 1 : -1;
+  const lz = side * (d * 0.5 + 0.25);
+  if (seed % 2 === 0 || h >= 22) {
+    const vertical = (seed >> 3) % 2 === 0;
+    neonSigns.push({
+      x: piece.x + lz * sy,
+      y: piece.y + (vertical ? Math.min(8.5, h * 0.45) : 4.5),
+      z: piece.z + lz * cy,
+      sx: vertical ? 0.34 : Math.min(w * 0.48, 7.2),
+      sy: vertical ? 3.8 : 0.85,
+      sz: vertical ? 0.95 : 0.28,
+      yaw: piece.yawRad,
+      tint: NEON_PALETTE[seed % NEON_PALETTE.length],
+    });
+  }
+  if (h <= 42 && seed % 3 !== 1) {
+    const awLz = side * (d * 0.5 + 0.72);
+    awnings.push({
+      x: piece.x + awLz * sy,
+      y: piece.y + 3.25,
+      z: piece.z + awLz * cy,
+      sx: Math.min(w * 0.56, 6.8),
+      sy: 0.32,
+      sz: 1.45,
+      yaw: piece.yawRad,
+      tint: AWNING_PALETTE[seed % AWNING_PALETTE.length],
+    });
+  }
+}
+
+function addPiece(
+  renderer: WebGL2Renderer,
+  textures: ProceduralTextureSet,
+  piece: StaticPiece,
+  list: RenderItem[],
+  neonSigns: Array<{ x: number; y: number; z: number; sx: number; sy: number; sz: number; yaw: number; tint: RGBA }>,
+  awnings: Array<{ x: number; y: number; z: number; sx: number; sy: number; sz: number; yaw: number; tint: RGBA }>,
+): void {
   const [w, h, d] = piece.size;
   const texture = materialTexture(textures, piece.material);
   let mesh: GPUMesh;
   let y = piece.y;
+  const isFacade = FACADE_MATERIALS.has(piece.material);
+  const isBuilding = isFacade && piece.builder === 'box' && h >= 7;
   switch (piece.builder) {
     case 'ramp':
       mesh = renderer.uploadMesh(createRampMesh(w, h, d, [1, 1, 1]));
@@ -678,9 +1316,16 @@ function addPiece(renderer: WebGL2Renderer, textures: ProceduralTextureSet, piec
       y += h * 0.5;
       break;
     default: {
-      const uvScale = FACADE_MATERIALS.has(piece.material) ? Math.max(2, Math.round(Math.max(w, h) / 10)) : 4;
-      mesh = renderer.uploadMesh(createBoxMesh(w, h, d, [1, 1, 1], uvScale));
-      y += h * 0.5;
+      if (isBuilding) {
+        const uvScale = Math.max(2, Math.round(Math.max(w, h) / 10));
+        const seed = Math.abs(Math.round(piece.x * 7.3 + piece.z * 13.7));
+        mesh = renderer.uploadMesh(createBuildingMesh(w, h, d, uvScale, seed));
+        collectBuildingDecor(piece, neonSigns, awnings);
+      } else {
+        const uvScale = isFacade ? Math.max(2, Math.round(Math.max(w, h) / 10)) : 4;
+        mesh = renderer.uploadMesh(createBoxMesh(w, h, d, [1, 1, 1], uvScale));
+        y += h * 0.5;
+      }
     }
   }
   list.push({
@@ -690,7 +1335,7 @@ function addPiece(renderer: WebGL2Renderer, textures: ProceduralTextureSet, piec
     tint: piece.tint,
     boundingCenter: { x: piece.x, y: piece.y + h * 0.5, z: piece.z },
     boundingScale: 1.2,
-    litWindows: FACADE_MATERIALS.has(piece.material),
+    litWindows: isFacade,
   });
 }
 

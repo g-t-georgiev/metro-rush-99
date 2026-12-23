@@ -55,6 +55,7 @@ export class VehiclePhysicsSystem extends System {
         city.halfExtent,
         ctx.dt,
         city.getSurfaceAt,
+        city.getSurfaceMaterialAt,
       );
 
       // Drawn where it is, plus what is left of a correction's offset (see PlayerVehicleComponent).

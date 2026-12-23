@@ -80,6 +80,14 @@ export function TouchControls({ touchAdapter, transmissionMode }: TouchControlsP
         <div className="flex items-end gap-2">
           <button
             type="button"
+            aria-label="N2O Nitro Boost"
+            {...bindHold('nitro')}
+            className="w-11 h-11 flex flex-col items-center justify-center bg-sky-950/80 active:bg-sky-400 active:text-slate-950 text-sky-300 border border-sky-400/45 backdrop-blur-sm text-[10px] font-bold touch-none"
+          >
+            <span>N2O</span>
+          </button>
+          <button
+            type="button"
             aria-label="Horn"
             onPointerDown={(e) => {
               e.preventDefault();

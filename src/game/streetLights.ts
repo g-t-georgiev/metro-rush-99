@@ -119,6 +119,60 @@ export function placeStreetLamps(bake: CityBake, site: LampSite): StreetLamp[] {
     return false;
   };
 
+  const deckCells = new Map<string, CityBake['deckEdges']>();
+  for (const e of bake.deckEdges) {
+    const A = nodes[e.a];
+    const B = nodes[e.b];
+    const pad = e.halfWidth + 1.5;
+    for (let ix = Math.floor((Math.min(A.x, B.x) - pad) / ROAD_CELL); ix <= Math.floor((Math.max(A.x, B.x) + pad) / ROAD_CELL); ix++) {
+      for (let iz = Math.floor((Math.min(A.z, B.z) - pad) / ROAD_CELL); iz <= Math.floor((Math.max(A.z, B.z) + pad) / ROAD_CELL); iz++) {
+        const key = `${ix},${iz}`;
+        let bucket = deckCells.get(key);
+        if (!bucket) deckCells.set(key, (bucket = []));
+        bucket.push(e);
+      }
+    }
+  }
+  const hitsDeck = (x: number, z: number, y: number, selfEdge?: CityBake['deckEdges'][number]): boolean => {
+    const bucket = deckCells.get(`${Math.floor(x / ROAD_CELL)},${Math.floor(z / ROAD_CELL)}`);
+    if (!bucket) return false;
+    for (const e of bucket) {
+      if (e === selfEdge) continue;
+      const A = nodes[e.a];
+      const B = nodes[e.b];
+      const dx = B.x - A.x;
+      const dz = B.z - A.z;
+      const len2 = dx * dx + dz * dz || 1;
+      const t = Math.max(0, Math.min(1, ((x - A.x) * dx + (z - A.z) * dz) / len2));
+      const ey = (A.y ?? 0) + ((B.y ?? 0) - (A.y ?? 0)) * t;
+      const d = Math.hypot(A.x + dx * t - x, A.z + dz * t - z);
+      if (selfEdge) {
+        if (Math.abs(ey - y) <= 4.2 && d < e.halfWidth + 0.9) return true;
+      } else {
+        // Ground lamp: stay clear of low ramps and overpass footings (< lamp height + margin).
+        if (ey < LAMP_HEIGHT_M + 1.5 && d < e.halfWidth + 1.1) return true;
+      }
+    }
+    return false;
+  };
+  const onBoundaryStub = (x: number, z: number): boolean => {
+    for (const s of bake.groundBoundaryStubs) {
+      const dx = s.edgeX - s.x;
+      const dz = s.edgeZ - s.z;
+      const len2 = dx * dx + dz * dz || 1;
+      const t = Math.max(0, Math.min(1, ((x - s.x) * dx + (z - s.z) * dz) / len2));
+      if (Math.hypot(s.x + dx * t - x, s.z + dz * t - z) < s.halfWidth + 0.8) return true;
+    }
+    for (const ex of bake.elevatedEdgeExits) {
+      const dx = ex.edgeX - ex.x;
+      const dz = ex.edgeZ - ex.z;
+      const len2 = dx * dx + dz * dz || 1;
+      const t = Math.max(0, Math.min(1, ((x - ex.x) * dx + (z - ex.z) * dz) / len2));
+      if (Math.hypot(ex.x + dx * t - x, ex.z + dz * t - z) < ex.halfWidth + 1.0) return true;
+    }
+    return false;
+  };
+
   const lay = (edges: CityBake['groundEdges'], deck: boolean): void => {
     for (const e of edges) {
       const A = nodes[e.a];
@@ -143,9 +197,12 @@ export function placeStreetLamps(bake: CityBake, site: LampSite): StreetLamp[] {
           if (Math.abs(x) > limit || Math.abs(z) > limit) continue;
           if (tooClose(x, z, spacing)) continue;
           const y = deck ? ya + (yb - ya) * (t / len) : 0;
+          if (onBoundaryStub(x, z)) continue;
           if (!deck) {
-            if (site.getSurfaceAt(x, z) === 'water' || onRoad(x, z)) continue;
+            if (site.getSurfaceAt(x, z) === 'water' || onRoad(x, z) || hitsDeck(x, z, 0)) continue;
             if (insideSolid(site, x, z)) continue;
+          } else {
+            if (hitsDeck(x, z, y, e)) continue;
           }
           add({
             x,

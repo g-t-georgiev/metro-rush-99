@@ -31,12 +31,22 @@ export function wheelLayoutOf(spec: VehicleArchetypeSpec): WheelLayout {
   };
 }
 
-export function createAgentVehicleMesh(spec: VehicleArchetypeSpec): MeshData {
+export function neutralTrafficPaintColor(spec: VehicleArchetypeSpec): [number, number, number] {
+  if (spec.roles.includes('traffic') && spec.id !== 'taxi' && spec.bodyStyle !== 'bus') {
+    return [0.94, 0.94, 0.94];
+  }
+  return spec.primaryColor;
+}
+
+export function createAgentVehicleMesh(
+  spec: VehicleArchetypeSpec,
+  primaryColor: [number, number, number] = spec.primaryColor,
+): MeshData {
   const wheel = createWheelMesh(spec.wheelRadius, spec.wheelWidth);
   const y = spec.wheelRadius - restRideHeight(spec);
   const wheelAt = (x: number, z: number) => ({ mesh: wheel, offset: { x, y, z }, flipY: x < 0 });
   return mergeMeshes([
-    { mesh: createVehicleBodyMesh(spec.bodyStyle, spec.primaryColor, wheelLayoutOf(spec)), offset: { x: 0, y: 0, z: 0 } },
+    { mesh: createVehicleBodyMesh(spec.bodyStyle, primaryColor, wheelLayoutOf(spec)), offset: { x: 0, y: 0, z: 0 } },
     wheelAt(-spec.wheelTrackX, spec.wheelBaseFrontZ),
     wheelAt(spec.wheelTrackX, spec.wheelBaseFrontZ),
     wheelAt(-spec.wheelTrackX, spec.wheelBaseRearZ),
@@ -47,6 +57,8 @@ export function createAgentVehicleMesh(spec: VehicleArchetypeSpec): MeshData {
 export interface AgentLookAssets {
   /** AI car meshes: body with its four wheels baked in (`createAgentVehicleMesh`). */
   vehicleMeshes: ReadonlyMap<VehicleArchetypeId, GPUMesh>;
+  /** Optional lazy mesh builder/uploader when streamed roamers spawn outside initial population specs. */
+  resolveVehicleMesh?: (spec: VehicleArchetypeSpec) => GPUMesh;
   shadowMesh: GPUMesh;
   /** One pedestrian mesh per build and colours, keyed by `pedestrianMeshKey` (see `populationPedestrianLooks`). */
   pedestrianMeshes: ReadonlyMap<string, GPUMesh>;
@@ -57,16 +69,17 @@ export interface AgentLookAssets {
 export function createAgentDresser(assets: AgentLookAssets): AgentDresser {
   return {
     dressVehicle(ecs: ECSWorld, eid: EntityId, body: AgentPhysicsBody, look: AgentVehicleLook): void {
-      const mesh = assets.vehicleMeshes.get(look.spec.id);
+      const mesh = assets.vehicleMeshes.get(look.spec.id) ?? assets.resolveVehicleMesh?.(look.spec);
       if (!mesh) throw new Error(`No vehicle mesh uploaded for ${look.spec.id}`);
       const item: RenderItem = {
         mesh,
         texture: assets.whiteTexture,
         worldMatrix: mat4.create(),
-        tint: look.tint,
+        tint: [look.tint[0], look.tint[1], look.tint[2], look.tint[3]],
         boundingCenter: vec3.clone(body.position),
         boundingScale: 2.8,
         reflectStrength: look.reflectStrength,
+        materialKind: 'car_paint',
       };
       const shadowItem: RenderItem = {
         mesh: assets.shadowMesh,

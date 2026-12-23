@@ -1,5 +1,13 @@
 import { z } from 'zod';
-import { CAR_CLASSES, ContentFormat, DIFFICULTY_TIERS, GROUND_SURFACES, MISSION_KINDS, ZONE_KINDS } from '../kinds';
+import {
+  CAR_CLASSES,
+  ContentFormat,
+  DIFFICULTY_TIERS,
+  GROUND_SURFACES,
+  MISSION_KINDS,
+  SURFACE_MATERIAL_IDS,
+  ZONE_KINDS,
+} from '../kinds';
 import { Finite, header, Id, NonNegative, Positive, Vec3 } from './common';
 import { STRUCTURE_KINDS } from './structure';
 
@@ -211,12 +219,49 @@ export const Level = z.strictObject({
            * street, no lights of its own. `freeway`: merges and ramps without lights.
            */
           kind: z.enum(['street', 'local', 'freeway']).default('street'),
+          /** Cross-section banking angle in degrees (positive tilts inward/right). */
+          bankDeg: Finite.optional(),
+          /** Crown camber angle in degrees along road centerline. */
+          camberDeg: Finite.optional(),
+          /** Surface material tag for this road spline (defaults to `dry_asphalt`). */
+          surfaceId: z.enum(SURFACE_MATERIAL_IDS).optional(),
+          /** Procedural kerbs / rumble strips along spline edges (`none`, `inner`, `both`). */
+          kerbs: z.enum(['none', 'inner', 'both']).optional(),
+          /** Continuous procedural guardrails (`none`, `outer`, `both`). */
+          guardrails: z.enum(['none', 'outer', 'both']).optional(),
+          /** Extrude terrain blending skirts from road edges down to terrain heightfield. */
+          terrainSkirt: z.boolean().optional(),
+          /** Optional spline-scattered roadside prop prefab id & spacing in metres. */
+          scatter: z.strictObject({ prefab: Id, spacingM: Positive }).optional(),
         }),
       )
       .default([]),
     laneWidthM: Positive.optional(),
     speedLimitKmh: Positive.optional(),
   }),
+  /** Painted surface friction/grip zones for track & off-road authoring (PDF 01). */
+  surfaceZones: z
+    .array(
+      z.strictObject({
+        id: Id.optional(),
+        surfaceId: z.enum(SURFACE_MATERIAL_IDS),
+        frictionMul: Positive.optional(),
+        rollingResistance: NonNegative.optional(),
+        rect: Rect.optional(),
+        points: z.array(Point2).min(3).optional(),
+      }),
+    )
+    .optional(),
+  /** Real-world LiDAR / DEM elevation heightfield grid (`rows x cols` metres sampled from `-halfExtent`). */
+  elevation: z
+    .strictObject({
+      source: z.enum(['flat', 'dem-grid', 'lidar-samples']).default('flat'),
+      cellSizeM: Positive.default(40),
+      cols: Positive.int(),
+      rows: Positive.int(),
+      heightsM: z.array(Finite),
+    })
+    .optional(),
   entities: z.array(LevelEntity).default([]),
   population: z
     .strictObject({

@@ -204,3 +204,35 @@ describe('traffic on a freeway', () => {
     expect(fell / deckSamples).toBeLessThan(0.01);
   });
 });
+
+describe('multi-level decks and continuous ramps', () => {
+  test('pillars above a lower deck are suppressed and continuous straight ramps need no junction pads', async () => {
+    const { needsDeckJunctionPad } = await import('@metro/sim/game/roadDecks');
+    const nodes: CityRoadNode[] = [
+      // Lower 7m deck along X
+      { id: 0, x: -120, z: 0, y: 7, neighbors: [1] },
+      { id: 1, x: 120, z: 0, y: 7, neighbors: [0] },
+      // Upper 14m deck along Z crossing directly over the lower deck at (0, 0)
+      { id: 2, x: 0, z: -120, y: 14, neighbors: [3] },
+      { id: 3, x: 0, z: 120, y: 14, neighbors: [2] },
+      // Straight ramp 0 -> 4 -> 8
+      { id: 4, x: 50, z: -100, y: 0, neighbors: [5] },
+      { id: 5, x: 50, z: 0, y: 4, neighbors: [4, 6] },
+      { id: 6, x: 50, z: 100, y: 8, neighbors: [5] },
+    ];
+    const edges: CityRoadEdge[] = [
+      { a: 0, b: 1, halfWidth: 10, path: true, freeway: true },
+      { a: 2, b: 3, halfWidth: 10, path: true, freeway: true },
+      { a: 4, b: 5, halfWidth: 8, path: true, freeway: true },
+      { a: 5, b: 6, halfWidth: 8, path: true, freeway: true },
+    ];
+    const { pillars } = bakeRoadDecks(nodes, edges);
+    // Upper deck pillars (~14m) must not drop onto the 7m deck band (|z| <= 12)
+    const collidingPillars = pillars.filter((p) => p.top > 9 && Math.abs(p.z) < 12 && Math.abs(p.x) < 12);
+    expect(collidingPillars).toEqual([]);
+    // Node 5 is straight & constant slope, so it needs no horizontal pad/cap
+    expect(needsDeckJunctionPad(nodes, nodes[5])).toBe(false);
+    // Dead-end elevated node 6 needs a cap
+    expect(needsDeckJunctionPad(nodes, nodes[6])).toBe(true);
+  });
+});

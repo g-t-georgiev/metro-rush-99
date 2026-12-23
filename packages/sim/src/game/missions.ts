@@ -305,25 +305,41 @@ export class MissionManager {
   }
 
   public snapshot(): MissionProgressSnapshot {
-    return {
-      missionId: this.getCurrentMission().id,
-      status: this.status,
-      failReason: this.failReason,
-      checkpointIndex: this.checkpointIndex,
-      currentLap: this.currentLap,
-      elapsedSec: this.elapsedSec,
-      baselineSmashed: this.baselineSmashed,
-      lastSmashCount: this.lastSmashCount,
-      racePosition: this.racePosition,
-      totalRacers: this.totalRacers,
+    const out = {
+      missionId: '',
+      status: 'idle' as MissionProgressSnapshot['status'],
+      failReason: null as MissionProgressSnapshot['failReason'],
+      checkpointIndex: 0,
+      currentLap: 1,
+      elapsedSec: 0,
+      baselineSmashed: 0,
+      lastSmashCount: 0,
+      racePosition: 1,
+      totalRacers: 1,
       difficulty: this.difficulty,
-      cargo: this.cargo,
-      stuntScore: this.stuntScore,
-      escapeClearSec: this.escapeClearSec,
-      bustSec: this.bustSec,
-      tailFarSec: this.tailFarSec,
-      tailCloseSec: this.tailCloseSec,
-    };
+    } as MissionProgressSnapshot;
+    this.snapshotInto(out);
+    return out;
+  }
+
+  public snapshotInto(out: MissionProgressSnapshot): void {
+    out.missionId = this.getCurrentMission().id;
+    out.status = this.status;
+    out.failReason = this.failReason;
+    out.checkpointIndex = this.checkpointIndex;
+    out.currentLap = this.currentLap;
+    out.elapsedSec = this.elapsedSec;
+    out.baselineSmashed = this.baselineSmashed;
+    out.lastSmashCount = this.lastSmashCount;
+    out.racePosition = this.racePosition;
+    out.totalRacers = this.totalRacers;
+    out.difficulty = this.difficulty;
+    out.cargo = this.cargo;
+    out.stuntScore = this.stuntScore;
+    out.escapeClearSec = this.escapeClearSec;
+    out.bustSec = this.bustSec;
+    out.tailFarSec = this.tailFarSec;
+    out.tailCloseSec = this.tailCloseSec;
   }
 
   public restore(s: MissionProgressSnapshot): void {

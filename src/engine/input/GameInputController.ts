@@ -36,6 +36,10 @@ function createEmptyBuffer(): InputFrameBuffer {
       toggleRetro: 0,
       toggleFog: 0,
       nextMission: 0,
+      toggleRearViewMirror: 0,
+      rewind: 0,
+      nitro: 0,
+      openWorldMap: 0,
     },
     pressed: new Set<GameAction>(),
   };
@@ -155,7 +159,8 @@ export class GameInputController {
     const brake = clamp(this.buffer.analog.brake, 0, 1);
     const steer = clamp(this.buffer.analog.steerLeft - this.buffer.analog.steerRight, -1, 1);
     const handbrake = this.buffer.analog.handbrake > 0.5;
-    return { throttle, brake, steer, handbrake };
+    const nitro = this.buffer.analog.nitro > 0.5;
+    return { throttle, brake, steer, handbrake, nitro };
   }
 }
 

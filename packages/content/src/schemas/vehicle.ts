@@ -1,6 +1,13 @@
 import { z } from 'zod';
-import { BODY_STYLES, CAR_CLASSES, ContentFormat, DRIVETRAINS, VEHICLE_ROLES } from '../kinds';
-import { Finite, header, HexColor, Id, NonNegative, Positive, prefabBase } from './common';
+import {
+  BODY_STYLES,
+  CAR_CLASSES,
+  ContentFormat,
+  DRIVETRAINS,
+  MODULAR_KIT_VARIANTS,
+  VEHICLE_ROLES,
+} from '../kinds';
+import { Finite, header, HexColor, Id, NonNegative, Positive, prefabBase, Unit, Vec3 } from './common';
 
 /** Handling and collision numbers, in SI units, as the physics step consumes them. */
 export const VehiclePhysics = z.strictObject({
@@ -49,6 +56,49 @@ export const VehicleAudio = z.strictObject({
   horn: Id.optional().describe('sound id'),
 });
 
+/** Modular vehicle rig & DCC assembly specification (PDF 01). */
+export const VehicleRigSpec = z.strictObject({
+  sourceModel: z
+    .strictObject({
+      format: z.enum(['procedural', 'gltf', 'glb']).default('procedural'),
+      uri: z.string().max(240).optional(),
+      scale: Positive.default(1),
+    })
+    .optional(),
+  camberDeg: z.strictObject({ front: Finite.default(-1.2), rear: Finite.default(-0.8) }).optional(),
+  toeDeg: z.strictObject({ front: Finite.default(0.1), rear: Finite.default(0.2) }).optional(),
+  kits: z
+    .strictObject({
+      frontBumper: z.enum(MODULAR_KIT_VARIANTS).default('stock'),
+      rearBumper: z.enum(MODULAR_KIT_VARIANTS).default('stock'),
+      spoiler: z.enum(MODULAR_KIT_VARIANTS).default('stock'),
+      hood: z.enum(MODULAR_KIT_VARIANTS).default('stock'),
+    })
+    .optional(),
+  lightEmitters: z
+    .strictObject({
+      headlightOffset: Vec3.optional(),
+      taillightOffset: Vec3.optional(),
+      sirenMountOffset: Vec3.optional(),
+    })
+    .optional(),
+  detachableImpulse: z
+    .strictObject({
+      frontBumperN: Positive.default(22000),
+      rearBumperN: Positive.default(22000),
+      spoilerN: Positive.default(16000),
+      hoodN: Positive.default(28000),
+    })
+    .optional(),
+  liveryProjection: z
+    .strictObject({
+      uvScale: Positive.default(1),
+      windowTint: Unit.default(0.35),
+    })
+    .optional(),
+});
+export type VehicleRigSpec = z.infer<typeof VehicleRigSpec>;
+
 export const VehiclePrefab = z.strictObject({
   ...header(ContentFormat.Vehicle),
   ...prefabBase,
@@ -66,6 +116,7 @@ export const VehiclePrefab = z.strictObject({
   suspension: VehicleSuspension,
   visual: VehicleVisual,
   audio: VehicleAudio.optional(),
+  rig: VehicleRigSpec.optional(),
   unlock: z.strictObject({ winsRequired: NonNegative.int() }).optional(),
 });
 export type VehiclePrefab = z.infer<typeof VehiclePrefab>;

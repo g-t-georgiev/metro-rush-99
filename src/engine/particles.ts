@@ -23,7 +23,7 @@ export class ParticleSystem {
   private readonly tmpQuat = quat.identity();
   private writeCursor = 0;
 
-  constructor(renderer: WebGL2Renderer, whiteTexture: WebGLTexture, maxParticles = 240) {
+  constructor(renderer: WebGL2Renderer, whiteTexture: WebGLTexture, maxParticles = 380) {
     this.maxParticles = maxParticles;
     const unitCube: GPUMesh = renderer.uploadMesh(createBoxMesh(1, 1, 1, [1, 1, 1], 1));
     this.batch = renderer.createInstancedBatch(unitCube, whiteTexture, maxParticles);
@@ -125,17 +125,85 @@ export class ParticleSystem {
     }
   }
 
+  public spawnWaterSpray(x: number, y: number, z: number, vx: number, vz: number): void {
+    this.spawn(
+      x + (Math.random() - 0.5) * 0.35,
+      y + 0.12,
+      z + (Math.random() - 0.5) * 0.35,
+      vx * 0.15 + (Math.random() - 0.5) * 2.4,
+      1.6 + Math.random() * 1.8,
+      vz * 0.15 + (Math.random() - 0.5) * 2.4,
+      0.38,
+      0.34,
+      0.38,
+      [0.72, 0.82, 0.94, 0.55],
+      0.42,
+      -5.5,
+    );
+  }
+
+  public spawnDirtPlume(x: number, y: number, z: number, vx: number, vz: number): void {
+    this.spawn(
+      x + (Math.random() - 0.5) * 0.4,
+      y + 0.14,
+      z + (Math.random() - 0.5) * 0.4,
+      vx * 0.12 + (Math.random() - 0.5) * 3.0,
+      1.5 + Math.random() * 1.9,
+      vz * 0.12 + (Math.random() - 0.5) * 3.0,
+      0.46,
+      0.38,
+      0.46,
+      [0.58, 0.49, 0.36, 0.82],
+      0.56,
+      -4.2,
+    );
+  }
+
+  public spawnSandPlume(x: number, y: number, z: number, vx: number, vz: number): void {
+    this.spawn(
+      x + (Math.random() - 0.5) * 0.45,
+      y + 0.12,
+      z + (Math.random() - 0.5) * 0.45,
+      vx * 0.14 + (Math.random() - 0.5) * 3.4,
+      1.3 + Math.random() * 1.7,
+      vz * 0.14 + (Math.random() - 0.5) * 3.4,
+      0.52,
+      0.4,
+      0.52,
+      [0.84, 0.72, 0.48, 0.76],
+      0.6,
+      -3.4,
+    );
+  }
+
+  public spawnGrassClods(x: number, y: number, z: number, vx: number, vz: number): void {
+    this.spawn(
+      x + (Math.random() - 0.5) * 0.36,
+      y + 0.14,
+      z + (Math.random() - 0.5) * 0.36,
+      vx * 0.16 + (Math.random() - 0.5) * 3.2,
+      2.2 + Math.random() * 2.2,
+      vz * 0.16 + (Math.random() - 0.5) * 3.2,
+      0.24,
+      0.2,
+      0.24,
+      [0.32, 0.54, 0.24, 0.88],
+      0.48,
+      -12.0,
+    );
+  }
+
   public spawnWeatherAround(camX: number, camY: number, camZ: number, weather: WeatherMode): void {
     if (weather === 'clear' || weather === 'cloudy') return;
 
-    const count = weather === 'rain' ? 5 : 3;
+    const count = weather === 'rain' ? 11 : 4;
     for (let i = 0; i < count; i++) {
-      const rx = camX + (Math.random() - 0.5) * 58;
-      const rz = camZ + (Math.random() - 0.5) * 58;
-      const ry = camY + 12 + Math.random() * 10;
+      const rx = camX + (Math.random() - 0.5) * 62;
+      const rz = camZ + (Math.random() - 0.5) * 62;
+      const ry = camY + 12 + Math.random() * 11;
 
       if (weather === 'rain') {
-        this.spawn(rx, ry, rz, -2.5, -28, 0, 0.05, 1.15, 0.05, [0.72, 0.86, 1.0, 0.8], 0.65, 0);
+        this.spawn(rx, ry, rz, -3.2, -34, -1.2, 0.04, 1.85, 0.04, [0.76, 0.88, 1.0, 0.72], 0.55, 0);
       } else {
         this.spawn(
           rx,
@@ -150,6 +218,34 @@ export class ParticleSystem {
           [0.96, 0.98, 1.0, 0.9],
           2.2,
           0,
+        );
+      }
+    }
+  }
+
+  public spawnSwapBurst(x: number, y: number, z: number, halfWidth: number, halfLength: number): void {
+    const corners: readonly [number, number][] = [
+      [-halfWidth, -halfLength * 0.7],
+      [halfWidth, -halfLength * 0.7],
+      [-halfWidth, halfLength * 0.7],
+      [halfWidth, halfLength * 0.7],
+    ];
+    for (let c = 0; c < corners.length; c++) {
+      const [ox, oz] = corners[c];
+      for (let k = 0; k < 4; k++) {
+        this.spawn(
+          x + ox + (Math.random() - 0.5) * 0.45,
+          y + 0.12 + Math.random() * 0.2,
+          z + oz + (Math.random() - 0.5) * 0.45,
+          ox * 1.4 + (Math.random() - 0.5) * 2.2,
+          0.9 + Math.random() * 1.4,
+          oz * 0.9 + (Math.random() - 0.5) * 2.2,
+          0.42,
+          0.35,
+          0.42,
+          [0.86, 0.92, 0.98, 0.78],
+          0.52,
+          0.3,
         );
       }
     }
@@ -173,6 +269,47 @@ export class ParticleSystem {
       p.pos.z += p.vel.z * dt;
 
       const fade = 1 - p.age / p.life;
+      const grow = p.gravity >= 0 && p.scale.x > 0.3 ? 1 + (p.age / p.life) * 0.8 : 1;
+      mat4.fromPositionQuatScale(this.tmpMat, p.pos, this.tmpQuat, {
+        x: p.scale.x * grow * fade,
+        y: p.scale.y * grow * fade,
+        z: p.scale.z * grow * fade,
+      });
+      this.batch.data.set(this.tmpMat, count * 20);
+      this.batch.data[count * 20 + 16] = p.tint[0];
+      this.batch.data[count * 20 + 17] = p.tint[1];
+      this.batch.data[count * 20 + 18] = p.tint[2];
+      this.batch.data[count * 20 + 19] = p.tint[3];
+      count++;
+    }
+
+    const rendererBatch = this.batch;
+    rendererBatch.instanceCount = count;
+    return rendererBatch;
+  }
+
+  /**
+   * Rewinds active smoke/spark/spray particles backward cleanly during Time Rewind
+   * without allocating new particle entries.
+   */
+  public stepReverse(dt: number): InstancedMeshBatch {
+    let count = 0;
+    for (let i = 0; i < this.maxParticles; i++) {
+      const p = this.particles[i];
+      if (!p.active) continue;
+
+      p.age -= dt;
+      if (p.age <= 0) {
+        p.active = false;
+        continue;
+      }
+
+      p.pos.x -= p.vel.x * dt;
+      p.pos.y -= p.vel.y * dt;
+      p.pos.z -= p.vel.z * dt;
+      p.vel.y -= p.gravity * dt;
+
+      const fade = Math.max(0.05, 1 - p.age / p.life);
       const grow = p.gravity >= 0 && p.scale.x > 0.3 ? 1 + (p.age / p.life) * 0.8 : 1;
       mat4.fromPositionQuatScale(this.tmpMat, p.pos, this.tmpQuat, {
         x: p.scale.x * grow * fade,

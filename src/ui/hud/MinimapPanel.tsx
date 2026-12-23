@@ -6,7 +6,7 @@ import { useGameEvent, useGameEventListener } from '../../hooks';
 import { useTelemetry } from '../useTelemetry';
 
 /** Top-left city minimap (Tab toggles it) and the police pursuit badge. */
-export function MinimapPanel() {
+export function MinimapPanel({ onOpenWorldMap }: { onOpenWorldMap?: () => void }) {
   const [visible, setVisible] = useState(true);
   useGameEventListener('MINIMAP_TOGGLE_REQUESTED', () => setVisible((v) => !v));
   const mapLayout = useGameEvent('WORLD_READY')?.mapLayout ?? null;
@@ -16,7 +16,21 @@ export function MinimapPanel() {
     <div className="pointer-events-auto flex flex-col items-start gap-1">
       {visible ? (
         <div className="relative group">
-          <LiveMinimap layout={mapLayout} />
+          <div
+            role={onOpenWorldMap ? 'button' : undefined}
+            tabIndex={onOpenWorldMap ? 0 : undefined}
+            onClick={onOpenWorldMap}
+            onKeyDown={(e) => {
+              if (onOpenWorldMap && (e.key === 'Enter' || e.key === ' ')) {
+                e.preventDefault();
+                onOpenWorldMap();
+              }
+            }}
+            className={onOpenWorldMap ? 'cursor-pointer rounded-full focus-visible:outline-2 focus-visible:outline-cyan-400' : undefined}
+            title={onOpenWorldMap ? 'Open World Map & Fast Travel (Y)' : undefined}
+          >
+            <LiveMinimap layout={mapLayout} />
+          </div>
           {mapLayout?.attribution && (
             <p className="max-w-[11rem] mt-0.5 text-[9px] leading-tight text-slate-300/80 bg-slate-950/60 px-1" data-testid="map-attribution">
               {mapLayout.attribution}
@@ -43,8 +57,9 @@ export function MinimapPanel() {
       )}
 
       {policeChasing && (
-        <div className="bg-red-950/90 border border-red-400/60 px-2.5 py-1 text-[11px] font-bold tracking-wide text-red-200">
-          POLICE PURSUIT
+        <div className="mt-1 flex items-center gap-1.5 bg-red-950/90 border border-red-400/70 px-2.5 py-1 text-[11px] font-mono-tabular font-bold tracking-wider text-red-200 shadow-lg shadow-red-950/60">
+          <span className="w-2 h-2 rounded-full bg-red-400 animate-ping" aria-hidden="true" />
+          <span>POLICE PURSUIT</span>
         </div>
       )}
     </div>
@@ -60,8 +75,10 @@ function LiveMinimap({ layout }: { layout: CityMapLayout | null }) {
     speedKmh: s.speedKmh,
     drawbridgeOpenRatio: s.drawbridgeOpenRatio,
     mission: s.mission,
+    gpsPath: s.gpsPath,
     remotePeers: s.remotePeers,
     aiMarkers: s.aiMarkers,
+    roamerChallenge: s.roamers.challenge,
   }));
   return (
     <Minimap2D
@@ -72,8 +89,10 @@ function LiveMinimap({ layout }: { layout: CityMapLayout | null }) {
       speedKmh={t.speedKmh}
       drawbridgeOpenRatio={t.drawbridgeOpenRatio}
       mission={t.mission}
+      gpsPath={t.gpsPath}
       remotePeers={t.remotePeers}
       aiMarkers={t.aiMarkers}
+      roamerChallenge={t.roamerChallenge}
     />
   );
 }

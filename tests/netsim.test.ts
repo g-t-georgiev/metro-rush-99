@@ -332,4 +332,50 @@ describe('RealtimeHub with server-run cars', () => {
     expect(decoder.decode(next.state)![0].ack).toBe(9);
     ws.close();
   });
+
+  test('server-authoritative batches and sim:state propagate ghosting reason and headlights', () => {
+    const sim = new Simulation({ level: MIDTOWN_LEVEL, catalog: GAME_CONTENT, vehicleId: 'kestrel_gt' });
+    let ghostCode: 0 | 1 | 2 = 1;
+    let headlightsOn: 0 | 1 = 1;
+    const car = new PredictedCar(
+      sim,
+      (): CarConfigDTO => ({
+        levelId: 'midtown',
+        vehicleId: sim.vehicle.config.archetypeId,
+        grip: sim.vehicle.weatherGripMultiplier,
+        damageScale: sim.vehicle.difficultyDamageScale,
+        circuit: sim.city.circuitActive,
+      }),
+      () => ({ ghost: ghostCode, hl: headlightsOn }),
+    );
+    const room = new AuthorityRoom(lookup);
+    const enc = new SimStateEncoder();
+    const dec = new SimStateDecoder();
+
+    sim.setPlayerInput({ throttle: 0.5, brake: 0, steer: 0, handbrake: false });
+    car.step(SIM_DT);
+    const batch1 = parseInputBatch(car.takeBatch()!)!;
+    expect(batch1.ghost).toBe(1);
+    expect(batch1.hl).toBe(1);
+    room.receive('p1', batch1);
+    room.tick();
+
+    const wire1 = enc.encode(room.states(), room.worldTime);
+    const cars1 = dec.decode(wire1)!;
+    expect(cars1[0].ghost).toBe(1);
+    expect(cars1[0].hl).toBe(true);
+
+    // Transition to speedzone ghost + headlights off and verify delta update preserves exact flags.
+    enc.ack(dec.latest);
+    ghostCode = 2;
+    headlightsOn = 0;
+    car.step(SIM_DT);
+    room.receive('p1', parseInputBatch(car.takeBatch()!)!);
+    room.tick();
+
+    const wire2 = enc.encode(room.states(), room.worldTime);
+    const cars2 = dec.decode(wire2)!;
+    expect(cars2[0].ghost).toBe(2);
+    expect(cars2[0].hl).toBe(false);
+  });
 });

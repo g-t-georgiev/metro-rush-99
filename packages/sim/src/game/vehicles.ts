@@ -1,4 +1,4 @@
-import { BodyStyle, CAR_CLASSES, CarClass, ContentFormat, VehiclePrefab, VehicleRole } from '@metro/content';
+import { BodyStyle, CAR_CLASSES, CarClass, ContentFormat, VehiclePrefab, VehicleRigSpec, VehicleRole } from '@metro/content';
 import { GAME_CONTENT } from './content/catalog';
 
 /** A vehicle catalog id, e.g. `kestrel_gt`; valid ids come from `content/catalog/vehicles/`. */
@@ -50,6 +50,8 @@ export interface VehicleArchetypeSpec {
   offroadGrip: number;
   /** Sound id (or cue) of its engine: the vehicle file's `audio.engine`, else the theme's car or heavy engine. */
   engineSound: string;
+  /** Optional modular rig, camber/toe, upgrade kit defaults, and detachable zone thresholds. */
+  rig?: VehicleRigSpec;
 }
 
 /** `#rrggbb` to linear-ish 0..1 RGB, as the mesh builders take it. */
@@ -79,6 +81,7 @@ export function vehicleSpecFromPrefab(prefab: VehiclePrefab): VehicleArchetypeSp
     primaryColor: hexToRgb(visual.primary),
     accentColor: visual.accent,
     engineSound: prefab.audio?.engine ?? (visual.bodyStyle === 'bus' || visual.bodyStyle === 'semi' ? 'engine-heavy' : 'engine'),
+    rig: prefab.rig,
   };
 }
 

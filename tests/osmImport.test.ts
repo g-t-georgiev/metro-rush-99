@@ -251,4 +251,73 @@ describe('the osm:import command', () => {
     // It won't overwrite without --force.
     expect(Bun.spawnSync(['bun', 'scripts/osmImport.ts', join(dir, 'map.osm'), '--id', 'osm-cli', '--out', out]).exitCode).toBe(1);
   });
+
+  test('node ele tags, viaduct/embankment layers, non-leaking crossings, anti-sag, and boundary retention', () => {
+    const [nLat, wLon] = ll(-400, -400);
+    const [sLat, eLon] = ll(400, 400);
+    const pt = (id: number, x: number, z: number, ele?: number) => {
+      const [lat, lon] = ll(x, z);
+      return ele === undefined
+        ? `  <node id="${id}" lat="${lat.toFixed(8)}" lon="${lon.toFixed(8)}"/>`
+        : `  <node id="${id}" lat="${lat.toFixed(8)}" lon="${lon.toFixed(8)}">\n    <tag k="ele" v="${ele}"/>\n  </node>`;
+    };
+    const xml = `<?xml version="1.0"?>
+<osm version="0.6">
+  <bounds minlat="${sLat}" minlon="${wLon}" maxlat="${nLat}" maxlon="${eLon}"/>
+  ${pt(1, -200, 0, 10)}
+  ${pt(2, 0, 0, 10)}
+  ${pt(3, 200, 0, 10)}
+  ${pt(4, 0, -200, 10)}
+  ${pt(5, 0, 200, 10)}
+  ${pt(6, -150, -300, 10)}
+  ${pt(7, -150, -90, 10)}
+  ${pt(8, -150, 0, 21)}
+  ${pt(9, -150, 90, 21)}
+  ${pt(10, -150, 190, 10)}
+  ${pt(11, -150, 300, 10)}
+  ${pt(12, -300, -200)}
+  ${pt(13, -380, -200)}
+  ${pt(14, -440, -200)}
+  <way id="201">
+    <nd ref="1"/><nd ref="2"/><nd ref="3"/>
+    <tag k="highway" v="primary"/>
+  </way>
+  <way id="202">
+    <nd ref="4"/><nd ref="2"/><nd ref="5"/>
+    <tag k="highway" v="secondary"/>
+  </way>
+  <way id="203">
+    <nd ref="6"/><nd ref="7"/>
+    <tag k="highway" v="motorway"/>
+  </way>
+  <way id="204">
+    <nd ref="7"/><nd ref="8"/><nd ref="9"/>
+    <tag k="highway" v="motorway"/><tag k="embankment" v="yes"/>
+  </way>
+  <way id="205">
+    <nd ref="9"/><nd ref="10"/><nd ref="11"/>
+    <tag k="highway" v="motorway"/>
+  </way>
+  <way id="206">
+    <nd ref="12"/><nd ref="13"/><nd ref="14"/>
+    <tag k="highway" v="motorway"/><tag k="layer" v="1"/><tag k="bridge" v="viaduct"/>
+  </way>
+</osm>`;
+    const parsed = parseOsm(xml);
+    expect(parsed.ways.find((w) => w.id === 204)?.nodeEles).toEqual([10, 21, 21]);
+    const { level: elv } = osmToLevel(parsed, { id: 'osm-ele', name: 'Ele', halfExtent: 380 });
+    const paths = elv.roads.paths!;
+    // Ground cross-street (ways 201 & 202 at median ground ele = 10m) stays at y = 0.
+    const flatStreet = paths.find((p) => (p.kind ?? 'street') === 'street' && p.points.some((q) => Math.abs(q[0] - 200) < 2));
+    expect(flatStreet).toBeDefined();
+    expect(flatStreet!.points.every((q) => (q[2] ?? 0) === 0)).toBe(true);
+    // Way 204 embankment/ele=21m lifts ~11m above ground and ramps smoothly to 0 without leaking to ground cross-street.
+    const raised = paths.filter((p) => p.kind === 'freeway' && p.points.some((q) => (q[2] ?? 0) >= 10));
+    expect(raised.length).toBeGreaterThan(0);
+    // Map-boundary clipped viaduct (way 206 at x <= -380) stays elevated at the boundary instead of plunging to 0.
+    const clippedViaduct = paths.find((p) => p.points.some((q) => q[0] <= -360 && Math.abs(q[1] + 200) < 2));
+    expect(clippedViaduct).toBeDefined();
+    const atBoundary = clippedViaduct!.points.find((q) => q[0] <= -360)!;
+    expect(atBoundary[2] ?? 0).toBeGreaterThanOrEqual(6);
+  });
 });

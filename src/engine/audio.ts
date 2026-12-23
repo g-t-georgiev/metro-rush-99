@@ -1,5 +1,21 @@
-import type { SoundBus, SoundDefinition, StationDefinition } from '@metro/content';
+import { SoundBus, SoundDefinition, StationDefinition, SURFACE_MATERIAL_SPECS, SurfaceMaterialID } from '@metro/content';
 import { clamp } from '@metro/sim/engine/math';
+import type { AcousticEnvironmentState } from '@metro/sim/game/acousticQuery';
+import {
+  AudioCameraPerspective,
+  CameraPerspectiveEq,
+  computeMultiRpmMix,
+  computePerspectiveEq,
+  computePerWheelAcoustics,
+  createEmptyWheelMix,
+  DynamicAudioGraph,
+  engineProfileForSound,
+  hasFullWebAudioDsp,
+  MultiRpmMix,
+  OverrunAndShiftController,
+  PerWheelAcousticMix,
+  WheelAudioSample,
+} from './dynamicAudioDsp';
 import { MusicPlayer } from './music';
 import { placeNode, PlayOptions, SoundHandle, SoundPlayer, SoundPlayerOptions, SoundPosition, SpatialOptions } from './soundPlayer';
 
@@ -58,6 +74,32 @@ export interface DriveSound {
   surface: TyreSurface;
   /** Any wheel on the ground. */
   grounded: boolean;
+  /** Peak longitudinal wheelspin/lockup ratio (0..1) across grounded wheels. */
+  slipRatio?: number;
+  /** Peak lateral cornering slip angle (rad) across grounded wheels. */
+  slipAngleRad?: number;
+  /** Dominant surface material ID under driven/loaded wheels. */
+  wheelSurfaceId?: SurfaceMaterialID;
+  /** Rumble-strip / kerb excitation intensity (0..1). */
+  kerbIntensity?: number;
+  /** Guardrail / metal barrier scrape intensity (0..1). */
+  scrapeIntensity?: number;
+  /** Step delta in seconds for overrun/transient scheduling. */
+  dt?: number;
+  /** Active gear label ('R', 'N', '1'..'5', 'M1'..'M5') for shift clunk & backfire detection. */
+  gear?: string;
+  /** Camera perspective driving interior muffling, gear whine boost & stereo wheel width. */
+  cameraMode?: AudioCameraPerspective;
+  /** Optional garage upgrade tier (0..3) affecting boost & exhaust presence. */
+  upgradeLevel?: number;
+  /** Drivetrain layout shaping transmission/differential whine character. */
+  drivetrain?: 'FWD' | 'RWD' | 'AWD';
+  /** Tunnel, bridge, or skyscraper canyon spatial reflection state. */
+  acoustics?: AcousticEnvironmentState;
+  /** Per-wheel slip/load/surface samples for stereo L/R tire acoustics. */
+  wheelTelemetry?: readonly WheelAudioSample[];
+  /** Callback invoked when combustion backfire fires so VFX can emit synchronized exhaust flames. */
+  onExhaustFlame?: (intensity: number) => void;
 }
 
 /** The player's car parked or the game paused: idle engine, no tyres. */
@@ -86,7 +128,24 @@ export interface SoundEmitter {
 export interface AudioEngineOptions extends SoundPlayerOptions {
   /** Makes the context; defaults to the browser's AudioContext. */
   createContext?: () => AudioContext | null;
+  /** Enables or forces the Phase 8 Web Audio DSP graph when supported (default: auto-detect context nodes). */
+  enableDynamicDsp?: boolean;
 }
+
+export interface AudioDspSnapshot {
+  mix: MultiRpmMix;
+  perspective: CameraPerspectiveEq;
+  acoustics: AcousticEnvironmentState;
+  wheelMix: PerWheelAcousticMix;
+}
+
+const DEFAULT_ACOUSTICS: AcousticEnvironmentState = {
+  kind: 'open',
+  reverbWet: 0.04,
+  earlyDelayMs: 48,
+  dampingHz: 4600,
+  wallDensity: 0,
+};
 
 interface LiveEmitter {
   sound: string;
@@ -123,11 +182,32 @@ export class AudioEngine {
   private station: StationDefinition | null = null;
   private musicIntensity = 0;
   private initialized = false;
+  private kerbCooldown = 0;
+  private kerbLeftCooldown = 0;
+  private kerbRightCooldown = 0;
+  private pebbleCooldown = 0;
+  private scrapeCooldown = 0;
+  private rewindActive = false;
+  private prevRpmForLoad = 0.14;
+  private readonly overrunController: OverrunAndShiftController;
+  private dynamicGraph: DynamicAudioGraph | null = null;
+  private readonly wheelMixScratch: PerWheelAcousticMix = createEmptyWheelMix();
+  private lastDspSnapshot: AudioDspSnapshot | null = null;
 
   constructor(
     private readonly resolve: SoundResolver = () => undefined,
     private readonly options: AudioEngineOptions = {},
-  ) {}
+  ) {
+    this.overrunController = new OverrunAndShiftController(options.random);
+  }
+
+  public getDspSnapshot(): AudioDspSnapshot | null {
+    return this.lastDspSnapshot;
+  }
+
+  public get dynamicSourceCount(): number {
+    return this.dynamicGraph?.activeSourceCount ?? 0;
+  }
 
   public unlock(): void {
     if (this.initialized) {
@@ -163,6 +243,14 @@ export class AudioEngine {
       this.music = new MusicPlayer(ctx, this.buses.get('music') ?? master, this.options.random);
       this.music.setStation(this.station);
       this.music.setIntensity(this.musicIntensity);
+      if (this.options.enableDynamicDsp === true || (this.options.enableDynamicDsp !== false && hasFullWebAudioDsp(ctx))) {
+        this.dynamicGraph = new DynamicAudioGraph(
+          ctx,
+          this.buses.get('engines') ?? master,
+          this.buses.get('sfx') ?? master,
+          this.options.random,
+        );
+      }
       this.initialized = true;
     } catch {
       // Ignore browser audio errors
@@ -240,16 +328,121 @@ export class AudioEngine {
     this.engine?.setParam('rpm', drive.rpm);
     this.engine?.setParam('throttle', drive.throttle);
 
-    const levels = tyreLevels(drive);
+    const levels = surfaceAudioMix(drive);
     const speed = drive.speedMs;
     this.screech?.setParam('level', levels.screech);
     this.scuff?.setParam('level', levels.scuff);
     this.roll?.setParam('speed', speed);
-    this.roll?.setParam('level', levels.roll);
+    this.roll?.setParam('level', Math.max(levels.roll, levels.kerbThump * 0.9));
     this.dirt?.setParam('speed', speed);
     this.dirt?.setParam('level', levels.dirt);
     this.wade?.setParam('speed', speed);
     this.wade?.setParam('level', levels.wade);
+
+    const now = this.ctx?.currentTime ?? 0;
+    const dt = drive.dt ?? 1 / 60;
+    const perspective = computePerspectiveEq(drive.cameraMode ?? 'chase');
+    const acoustics = drive.acoustics ?? DEFAULT_ACOUSTICS;
+    const profile = engineProfileForSound(drive.engine);
+    const loadDelta = dt > 1e-4 ? clamp((drive.rpm - this.prevRpmForLoad) / Math.max(dt * 4, 0.05), -1, 1) : 0;
+    this.prevRpmForLoad = drive.rpm;
+
+    const mix = computeMultiRpmMix({
+      rpmNorm: drive.rpm,
+      throttle: drive.throttle,
+      loadDelta,
+      speedMs: speed,
+      upgradeLevel: drive.upgradeLevel,
+      drivetrain: drive.drivetrain,
+      profile,
+      perspective,
+    });
+
+    let wheelMix = this.wheelMixScratch;
+    if (drive.wheelTelemetry && drive.wheelTelemetry.length > 0) {
+      wheelMix = computePerWheelAcoustics(drive.wheelTelemetry, speed, drive.cameraMode ?? 'chase', this.wheelMixScratch);
+    } else {
+      wheelMix.screechLeft = levels.screech;
+      wheelMix.screechRight = levels.screech;
+      wheelMix.scrubLevel = levels.scuff;
+      wheelMix.gravelLeft = levels.dirt;
+      wheelMix.gravelRight = levels.dirt;
+      wheelMix.wetLeft = levels.wade;
+      wheelMix.wetRight = levels.wade;
+      wheelMix.grassLevel = 0;
+      wheelMix.kerbLeft = levels.kerbThump;
+      wheelMix.kerbRight = levels.kerbThump;
+      wheelMix.rollLevel = levels.roll;
+      wheelMix.panBias = 0;
+    }
+
+    this.dynamicGraph?.update(mix, perspective, acoustics, wheelMix);
+    this.lastDspSnapshot = {
+      mix,
+      perspective,
+      acoustics,
+      wheelMix: { ...wheelMix },
+    };
+
+    // Trigger overrun pops, crackles, exhaust backfires (with flame VFX), shift clunks, and wastegate flutter.
+    const transients = this.overrunController.step({
+      dt,
+      rpmNorm: drive.rpm,
+      throttle: drive.throttle,
+      gear: drive.gear ?? 'N',
+      speedMs: speed,
+      boostPressure: mix.boostPressure,
+      profile,
+    });
+    for (let i = 0; i < transients.length; i++) {
+      const ev = transients[i];
+      if (ev.kind === 'backfire') {
+        this.playCue(SoundCue.ImpactHeavy, { gain: clamp(0.18 * ev.intensity, 0.08, 0.34), pitch: ev.pitch });
+        drive.onExhaustFlame?.(ev.intensity);
+      } else if (ev.kind === 'crackle' || ev.kind === 'overrunPop') {
+        this.playCue(SoundCue.Impact, { gain: clamp(0.09 * ev.intensity, 0.03, 0.16), pitch: ev.pitch });
+      } else if (ev.kind === 'shiftClunk') {
+        this.playCue(SoundCue.Impact, { gain: clamp(0.11 * ev.intensity, 0.04, 0.18), pitch: ev.pitch * perspective.gearWhineBoost });
+      } else if (ev.kind === 'wastegateFlutter') {
+        this.playCue(SoundCue.RadioTune, { gain: clamp(0.08 * ev.intensity, 0.03, 0.14), pitch: 1.65 * ev.pitch });
+      }
+    }
+
+    if (drive.wheelTelemetry && drive.wheelTelemetry.length > 0) {
+      if (wheelMix.kerbLeft > 0.15 && now >= this.kerbLeftCooldown) {
+        this.kerbLeftCooldown = now + 0.085;
+        this.playCue(SoundCue.Impact, {
+          gain: clamp(wheelMix.kerbLeft * 0.13, 0.03, 0.12),
+          pitch: 0.5,
+          pan: -0.78 * perspective.stereoWidth,
+        });
+      }
+      if (wheelMix.kerbRight > 0.15 && now >= this.kerbRightCooldown) {
+        this.kerbRightCooldown = now + 0.085;
+        this.playCue(SoundCue.Impact, {
+          gain: clamp(wheelMix.kerbRight * 0.13, 0.03, 0.12),
+          pitch: 0.54,
+          pan: 0.78 * perspective.stereoWidth,
+        });
+      }
+      const gravelMax = Math.max(wheelMix.gravelLeft, wheelMix.gravelRight);
+      if (gravelMax > 0.2 && now >= this.pebbleCooldown) {
+        const pan = wheelMix.gravelRight > wheelMix.gravelLeft ? 0.65 : -0.65;
+        this.pebbleCooldown = now + clamp(0.14 - gravelMax * 0.07, 0.05, 0.14);
+        this.playCue(SoundCue.Smash, {
+          gain: clamp(gravelMax * 0.08, 0.02, 0.09),
+          pitch: 1.85,
+          pan: pan * perspective.stereoWidth,
+        });
+      }
+    } else if (levels.kerbThump > 0.15 && now >= this.kerbCooldown) {
+      this.kerbCooldown = now + 0.085;
+      this.playCue(SoundCue.Impact, { gain: clamp(levels.kerbThump * 0.14, 0.03, 0.12), pitch: 0.52 });
+    }
+    if (levels.scrape > 0.15 && now >= this.scrapeCooldown) {
+      this.scrapeCooldown = now + 0.14;
+      this.playCue(SoundCue.Smash, { gain: clamp(levels.scrape * 0.25, 0.06, 0.24), pitch: 1.48 });
+    }
 
     this.music?.update();
   }
@@ -326,6 +519,59 @@ export class AudioEngine {
     this.playCue(isFinish ? SoundCue.Finish : SoundCue.Checkpoint);
   }
 
+  /** Preloads audio assets for a sound id or cue (used during garage vehicle hover). */
+  public preloadSound(cueOrId: string): void {
+    if (!this.player) return;
+    const sound = this.resolve(cueOrId);
+    if (sound) void this.player.preload([sound]);
+  }
+
+  /** Ducks & detunes driving audio cleanly while scrubbing backward through Rewind. */
+  public setRewindMode(active: boolean): void {
+    if (this.rewindActive === active) return;
+    this.rewindActive = active;
+    if (active) {
+      this.playCue(SoundCue.RadioTune, { gain: 0.4, pitch: 0.68 });
+      this.screech?.setParam('level', 0);
+      this.scuff?.setParam('level', 0);
+      this.roll?.setParam('level', 0);
+      this.dirt?.setParam('level', 0);
+      this.wade?.setParam('level', 0);
+      this.engine?.setParam('rpm', 0.18);
+      this.engine?.setParam('throttle', 0.15);
+    }
+    if (!this.ctx) return;
+    const scale = active ? 0.35 : 1;
+    for (const bus of ['engines', 'sfx', 'sirens'] as const) {
+      const g = this.buses.get(bus);
+      if (g) g.gain.setTargetAtTime((this.busVolumes.get(bus) ?? 1) * scale, this.ctx.currentTime, 0.05);
+    }
+  }
+
+  public playSwapEffect(): void {
+    this.playCue(SoundCue.RadioTune, { gain: 0.32, pitch: 1.25 });
+  }
+
+  public playFastTravelWhoosh(): void {
+    this.playCue(SoundCue.RadioTune, { gain: 0.38, pitch: 0.85 });
+  }
+
+  public playGearShift(upshift = true, at?: SoundPosition): void {
+    this.playCue(SoundCue.Impact, {
+      gain: upshift ? 0.16 : 0.12,
+      pitch: upshift ? 1.55 : 0.94,
+      position: at,
+      spatial: { refDistance: 10 },
+    });
+  }
+
+  public playExhaustBackfire(at?: SoundPosition, intensity = 1): void {
+    const gain = clamp(0.28 * intensity, 0.12, 0.45);
+    if (!this.playCue(SoundCue.ImpactHeavy, { gain, pitch: 0.78, position: at, spatial: { refDistance: 12 } })) {
+      this.playCue(SoundCue.Impact, { gain, pitch: 0.78, position: at, spatial: { refDistance: 12 } });
+    }
+  }
+
   /** Tunes the radio (null turns it off), with a burst of static between stations. */
   public setStation(station: StationDefinition | null): void {
     const changed = (this.station?.id ?? null) !== (station?.id ?? null);
@@ -349,6 +595,9 @@ export class AudioEngine {
   public dispose(): void {
     this.music?.dispose();
     this.music = null;
+    this.dynamicGraph?.dispose();
+    this.dynamicGraph = null;
+    this.overrunController.reset();
     if (this.ctx) {
       void this.ctx.close();
       this.ctx = null;
@@ -388,6 +637,50 @@ export function tyreLevels(drive: DriveSound): { screech: number; scuff: number;
     dirt: drive.surface === 'grass' ? moving * (drive.skidding ? 1 : 0.6) : 0,
     wade: drive.surface === 'water' ? moving : 0,
   };
+}
+
+/**
+ * Continuous Phase 2 audio mix driven by per-wheel `SurfaceMaterialID`, slip ratio,
+ * slip angle, kerb rumble excitation, and barrier scrape intensity. Falls back cleanly
+ * to `tyreLevels(drive)` when extended slip telemetry is omitted.
+ */
+export function surfaceAudioMix(drive: DriveSound): {
+  screech: number;
+  scuff: number;
+  roll: number;
+  dirt: number;
+  wade: number;
+  kerbThump: number;
+  scrape: number;
+} {
+  const base = tyreLevels(drive);
+  if (!drive.grounded) {
+    return { ...base, kerbThump: 0, scrape: clamp(drive.scrapeIntensity ?? 0, 0, 1) };
+  }
+  const hasSlipData = drive.wheelSurfaceId !== undefined || drive.slipRatio !== undefined || drive.slipAngleRad !== undefined;
+  if (!hasSlipData) {
+    return {
+      ...base,
+      kerbThump: clamp(drive.kerbIntensity ?? 0, 0, 1),
+      scrape: clamp(drive.scrapeIntensity ?? 0, 0, 1),
+    };
+  }
+  const moving = clamp(drive.speedMs / 6, 0, 1);
+  const slipRatioMag = clamp(Math.abs(drive.slipRatio ?? 0), 0, 1);
+  const slipAngleMag = clamp(Math.abs(drive.slipAngleRad ?? 0) / 0.42, 0, 1);
+  const slipEnergy = clamp(Math.max(slipRatioMag * 1.15, slipAngleMag, drive.skidding ? 0.85 : 0), 0, 1);
+  const surfId = drive.wheelSurfaceId ?? (drive.surface === 'water' ? 'water' : drive.surface === 'grass' ? 'grass' : drive.surface === 'sidewalk' ? 'concrete' : 'dry_asphalt');
+  const layer = SURFACE_MATERIAL_SPECS[surfId].audioLayer;
+
+  const screech = (layer === 'asphalt' || layer === 'kerb') ? clamp(slipEnergy * (drive.speedMs > 2.5 ? 1 : 0.4), base.screech, 1) : 0;
+  const scuff = layer === 'asphalt' && drive.surface === 'sidewalk' ? clamp(Math.max(base.scuff, slipEnergy), 0, 1) : base.scuff;
+  const roll = (layer === 'asphalt' || layer === 'wet' || layer === 'kerb') ? clamp(Math.max(base.roll, moving * (layer === 'kerb' ? 1 : 0.72)), 0, 1) : base.roll;
+  const dirt = (layer === 'gravel' || layer === 'sand' || layer === 'grass') ? clamp(moving * Math.max(0.6, slipEnergy), 0, 1) : base.dirt;
+  const wade = (layer === 'water' || layer === 'wet') ? clamp(moving * (layer === 'water' ? 1 : 0.55), 0, 1) : base.wade;
+  const kerbThump = layer === 'kerb' ? clamp(Math.max(moving * 0.85, drive.kerbIntensity ?? 0), 0, 1) : clamp(drive.kerbIntensity ?? 0, 0, 1);
+  const scrape = clamp(drive.scrapeIntensity ?? 0, 0, 1);
+
+  return { screech, scuff, roll, dirt, wade, kerbThump, scrape };
 }
 
 function defaultContext(): AudioContext | null {

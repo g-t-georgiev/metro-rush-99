@@ -142,13 +142,21 @@ vec3 sceneColor(vec2 uv) {
   return (lB < lMin || lB > lMax) ? a : b;
 }
 
+vec3 acesFilmic(vec3 x) {
+  float a = 2.51;
+  float b = 0.03;
+  float c = 2.43;
+  float d = 0.59;
+  float e = 0.14;
+  return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+}
+
 void main() {
   vec3 c = sceneColor(vUv);
   vec3 bloom = texture(uBloom1, vUv).rgb + texture(uBloom2, vUv).rgb * uBloom2Weight;
   c += bloom * uBloomStrength;
   c *= uExposure;
-  // Soft shoulder: values past white roll off instead of clipping flat.
-  c = mix(c, 1.0 - exp(-c * 1.15) * 0.98, smoothstep(0.7, 1.6, max(c.r, max(c.g, c.b))));
+  c = acesFilmic(c);
   c = c * uTint + uLift * (1.0 - c);
   c = (c - 0.5) * uContrast + 0.5;
   c = mix(vec3(luma(c)), c, uSaturation);

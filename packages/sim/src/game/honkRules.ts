@@ -7,10 +7,14 @@ import { clamp } from '../engine/math';
  */
 
 /** Why a car is held up this step, if it is. */
-export type BlockReason = 'player' | 'traffic' | null;
+export type BlockReason = 'oncoming' | 'player' | 'traffic' | null;
 
-/** Seconds of being held up before honking: the player in the way gets honked at quickly. */
-export const HONK_DELAY_SEC: Record<Exclude<BlockReason, null>, number> = { player: 0.8, traffic: 4 };
+/** Seconds of being held up before honking: oncoming danger reacts near-instantly, player gets quick notice, traffic waits. */
+export const HONK_DELAY_SEC: Record<Exclude<BlockReason, null>, number> = {
+  oncoming: 0.14,
+  player: 0.8,
+  traffic: 4,
+};
 /** A driver who just honked waits this long before honking again. */
 export const HONK_COOLDOWN_SEC = 4;
 /** Horns further than this from the player are not played. */
@@ -21,26 +25,72 @@ export interface HonkState {
   blockedSec: number;
   blockedBy: BlockReason;
   cooldown: number;
+  /** Per-car PRNG state so stopped cars never honk in lockstep. */
+  jitter: number;
 }
 
 export function createHonkState(): HonkState {
-  return { blockedSec: 0, blockedBy: null, cooldown: 0 };
+  return { blockedSec: 0, blockedBy: null, cooldown: 0, jitter: 0 };
+}
+
+function nextHonkRand(state: HonkState, entitySeed: number): number {
+  const base = state.jitter !== 0 ? state.jitter : ((entitySeed * 2654435761) >>> 0) || 1;
+  const next = (Math.imul(base, 1664525) + 1013904223) >>> 0;
+  state.jitter = next;
+  return (next >>> 8) / 16777216;
 }
 
 /**
  * Advance one step. Returns true when the driver honks now: held up long
  * enough for the reason, or `rammed` this step, and not honked recently.
+ * `queuePos` (0 = front car at light, 1+ = further back in line) makes cars
+ * further back in a green-light jam honk sooner and more erratically.
  */
-export function stepHonk(state: HonkState, blockedBy: BlockReason, rammed: boolean, dt: number): boolean {
+export function stepHonk(
+  state: HonkState,
+  blockedBy: BlockReason,
+  rammed: boolean,
+  dt: number,
+  queuePos = 0,
+  entitySeed = 0,
+): boolean {
   state.cooldown = Math.max(0, state.cooldown - dt);
   if (blockedBy !== state.blockedBy) {
     state.blockedBy = blockedBy;
     state.blockedSec = 0;
   }
   if (blockedBy) state.blockedSec += dt;
-  const fedUp = blockedBy !== null && state.blockedSec >= HONK_DELAY_SEC[blockedBy];
+
+  const hasVariance = entitySeed !== 0 || queuePos > 0;
+  let threshold = blockedBy ? HONK_DELAY_SEC[blockedBy] : 0;
+  if (blockedBy === 'traffic' && hasVariance) {
+    const unit = ((Math.imul((state.jitter || entitySeed || 1) + queuePos * 97, 2654435761) >>> 8) & 0xffff) / 65536;
+    // Lead car waits ~6.5-8.5s; 2nd+ cars in line grow impatient sooner (~1.8-4.5s).
+    const baseDelay = Math.max(1.8, 6.4 - queuePos * 1.45);
+    threshold = baseDelay + unit * 2.4;
+  } else if (blockedBy === 'oncoming' && hasVariance) {
+    const unit = ((Math.imul(state.jitter || entitySeed || 1, 2654435761) >>> 8) & 0xffff) / 65536;
+    threshold = 0.1 + unit * 0.1;
+  } else if (blockedBy === 'player' && hasVariance) {
+    const unit = ((Math.imul(state.jitter || entitySeed || 1, 2654435761) >>> 8) & 0xffff) / 65536;
+    threshold = HONK_DELAY_SEC.player + unit * 0.45;
+  }
+
+  const fedUp = blockedBy !== null && state.blockedSec >= threshold;
   if ((fedUp || rammed) && state.cooldown === 0) {
-    state.cooldown = HONK_COOLDOWN_SEC;
+    if (hasVariance) {
+      const r = nextHonkRand(state, entitySeed);
+      if (blockedBy === 'oncoming') {
+        state.cooldown = 1.4 + r * 0.9;
+      } else if (blockedBy === 'traffic') {
+        const rearFactor = clamp(1 - queuePos * 0.16, 0.45, 1.15);
+        state.cooldown = (3.4 + r * 4.2) * rearFactor;
+      } else {
+        state.cooldown = HONK_COOLDOWN_SEC * (0.75 + r * 0.6);
+      }
+    } else {
+      state.cooldown = HONK_COOLDOWN_SEC;
+    }
     state.blockedSec = 0;
     return true;
   }

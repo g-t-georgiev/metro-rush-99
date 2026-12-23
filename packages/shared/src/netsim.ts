@@ -62,6 +62,10 @@ export interface InputBatchDTO {
   teleports: Array<{ seq: number; pose: PoseDTO }>;
   /** Where the car is held while frames say `h: 1`. */
   hold: PoseDTO | null;
+  /** Non-solid ghosting state: 0 = solid, 1 = menu/paused, 2 = speedzone/fast-travel/swap. */
+  ghost?: 0 | 1 | 2;
+  /** 1 when the driver's headlights are lit. */
+  hl?: 0 | 1;
 }
 
 /** A car's full state after a step: physics (see `RaycastVehicle.saveDynamics`) and river sinking. */
@@ -94,6 +98,10 @@ export interface SimCarDTO {
   s: CarNetStateDTO;
   kmh: number;
   drift: boolean;
+  /** Non-solid ghosting state: 0 = solid, 1 = menu/paused, 2 = speedzone/transition. */
+  ghost?: 0 | 1 | 2;
+  /** True when the player's headlights are lit. */
+  hl?: boolean;
   /** The car the player drives, so others draw and hear it. */
   vehicleId?: string;
 }
@@ -152,5 +160,7 @@ export function parseInputBatch(raw: unknown): InputBatchDTO | null {
     frames,
     teleports,
     hold: parsePose(b.hold),
+    ghost: b.ghost === 1 ? 1 : b.ghost === 2 ? 2 : 0,
+    hl: b.hl ? 1 : 0,
   };
 }

@@ -1,4 +1,5 @@
 export * from './kinds';
+export * from './taxonomy';
 export * from './schemas/common';
 export * from './schemas/level';
 export * from './schemas/pedestrian';

@@ -103,7 +103,17 @@ export function populationFields(): FieldSpec[] {
   return objectFields(levelShape().population);
 }
 
-/** The level's own top-level fields that the editor's forms cover (not roads, entities, missions or population). */
+/** The level's own top-level fields that the editor's forms cover (not roads, surfaceZones, elevation, entities, missions or population). */
 export function levelFields(): FieldSpec[] {
-  return objectFields(Level as unknown as Schema, ['format', 'version', '$schema', 'roads', 'entities', 'missions', 'population']);
+  return objectFields(Level as unknown as Schema, [
+    'format',
+    'version',
+    '$schema',
+    'roads',
+    'surfaceZones',
+    'elevation',
+    'entities',
+    'missions',
+    'population',
+  ]);
 }

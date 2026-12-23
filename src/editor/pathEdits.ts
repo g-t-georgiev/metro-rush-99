@@ -81,8 +81,20 @@ export function removePath(doc: LevelDoc, index: number): EditResult {
   return { ok: true, doc: withPaths(doc, pathList(doc).filter((_, i) => i !== index)) };
 }
 
-/** Sets (or, with `undefined`, removes) one field of a road: `widthM`, `kind`, `curveRadiusM`, `id`. */
-export function setPathField(doc: LevelDoc, index: number, key: 'widthM' | 'kind' | 'curveRadiusM' | 'id', value: unknown): EditResult {
+export type PathFieldKey =
+  | 'widthM'
+  | 'kind'
+  | 'curveRadiusM'
+  | 'id'
+  | 'bankDeg'
+  | 'camberDeg'
+  | 'surfaceId'
+  | 'kerbs'
+  | 'guardrails'
+  | 'terrainSkirt';
+
+/** Sets (or, with `undefined`, removes) one field of a road. */
+export function setPathField(doc: LevelDoc, index: number, key: PathFieldKey, value: unknown): EditResult {
   const p = pathList(doc)[index];
   if (!p) return { ok: false, error: `no road ${index}` };
   const next = { ...p } as Record<string, unknown>;
@@ -255,4 +267,25 @@ function pointSegment(px: number, pz: number, ax: number, az: number, bx: number
   const len2 = lx * lx + lz * lz || 1;
   const t = Math.max(0, Math.min(1, ((px - ax) * lx + (pz - az) * lz) / len2));
   return Math.hypot(ax + lx * t - px, az + lz * t - pz);
+}
+
+export type SurfaceZoneDoc = NonNullable<LevelDoc['surfaceZones']>[number];
+
+export function surfaceZoneList(doc: LevelDoc): SurfaceZoneDoc[] {
+  return doc.surfaceZones ?? [];
+}
+
+export function addSurfaceZone(doc: LevelDoc, zone: SurfaceZoneDoc): EditResult {
+  const next = [...surfaceZoneList(doc), zone];
+  return { ok: true, doc: { ...doc, surfaceZones: next } };
+}
+
+export function removeSurfaceZone(doc: LevelDoc, index: number): EditResult {
+  const list = surfaceZoneList(doc);
+  if (!list[index]) return { ok: false, error: `no surface zone ${index}` };
+  const next = list.filter((_, i) => i !== index);
+  const copy = { ...doc };
+  if (next.length === 0) delete copy.surfaceZones;
+  else copy.surfaceZones = next;
+  return { ok: true, doc: copy };
 }

@@ -1,9 +1,10 @@
-import { quat, vec3 } from '../engine/math';
+import { quat, vec3, Vec3 } from '../engine/math';
 import { DynamicPropBody, SpatialHashGrid, StaticCollider, SurfaceType } from '../engine/physics';
 import { PropGrid } from '../engine/propGrid';
-import { CityBake, CityRoadGraph, groundHeightAt, surfaceAt, waterRespawn } from './cityBake';
+import { CityBake, CityRoadGraph, groundHeightAt, surfaceAt, surfaceMaterialAt, waterRespawn } from './cityBake';
 import { drawbridgeAngleRad, drawbridgeOpenRatio, poseDrawbridgeColliders } from './drawbridge';
 import type { RespawnPose, RiverLayout } from './river';
+import { computeStreamingLookahead, HierarchicalSectorGrid } from './worldStreaming';
 
 /**
  * The simulated half of a city: what cars, AI and props collide with and
@@ -22,6 +23,10 @@ export interface CitySim {
   /** Spatial index over `props`, rebuilt every fixed step after they move. */
   propGrid: PropGrid;
   roadGraph: CityRoadGraph;
+  /** Hierarchical fine/coarse streaming grid built on demand from the bake. */
+  getStreamingGrid: () => HierarchicalSectorGrid;
+  /** Checks that static colliders along the velocity/road lookahead path are spatially indexed. */
+  verifyPathCollisionReady: (position: Readonly<Vec3>, velocity: Readonly<Vec3>, forward: Readonly<Vec3>) => boolean;
   drawbridgeAngleRad: number;
   /** Where the drawbridge is: its leaves are hinged at x ± halfSpan on the street at z. */
   drawbridge: { x: number; z: number; halfSpan: number; width: number } | undefined;
@@ -32,6 +37,8 @@ export interface CitySim {
   trainPose: { x: number; z: number; yawRad: number };
   /** `y` (the height of what is asking) lets a car up on a road deck read the deck, not the ground below. */
   getSurfaceAt: (x: number, z: number, y?: number) => SurfaceType;
+  /** Canonical SurfaceMaterialID + optional zone friction/drag overrides for physics, audio, and VFX. */
+  getSurfaceMaterialAt: (x: number, z: number, y?: number) => ReturnType<typeof surfaceMaterialAt>;
   /** Height of the drivable ground at (x, z): AI cars ride on it (a bridge deck stands above the street). */
   groundHeightAt: (x: number, z: number, y?: number) => number;
   /** Where a car that went into the water at (x, z) is put back on the road. */
@@ -51,34 +58,49 @@ export function createCitySim(bake: CityBake): CitySim {
   spatialGrid.build(activeStaticColliders);
 
   const seeds = bake.props;
-  const props: DynamicPropBody[] = [];
-  const populateProps = (): void => {
-    props.length = 0;
-    seeds.forEach((seed, i) => {
-      props.push({
-        id: i + 1,
-        kind: seed.kind,
-        position: vec3.create(seed.x, seed.y, seed.z),
-        prevPosition: vec3.create(seed.x, seed.y, seed.z),
-        rotation: quat.identity(),
-        prevRotation: quat.identity(),
-        velocity: vec3.create(0, 0, 0),
-        angularVelocity: vec3.create(0, 0, 0),
-        halfExtents: { ...seed.halfExtents },
-        radius: seed.radius,
-        mass: seed.mass,
-        hitOnce: false,
-        tint: [1, 1, 1, 1],
-      });
-    });
+  const props: DynamicPropBody[] = seeds.map((seed, i) => ({
+    id: i + 1,
+    kind: seed.kind,
+    position: vec3.create(seed.x, seed.y, seed.z),
+    prevPosition: vec3.create(seed.x, seed.y, seed.z),
+    homePosition: vec3.create(seed.x, seed.y, seed.z),
+    rotation: quat.identity(),
+    prevRotation: quat.identity(),
+    homeRotation: quat.identity(),
+    velocity: vec3.create(0, 0, 0),
+    angularVelocity: vec3.create(0, 0, 0),
+    halfExtents: { ...seed.halfExtents },
+    radius: seed.radius,
+    mass: seed.mass,
+    hitOnce: false,
+    jointBroken: false,
+    tint: [1, 1, 1, 1],
+  }));
+  const snapPropsHome = (): void => {
+    for (let i = 0; i < props.length; i++) {
+      const p = props[i];
+      vec3.copy(p.position, p.homePosition);
+      vec3.copy(p.prevPosition, p.homePosition);
+      quat.copy(p.rotation, p.homeRotation);
+      quat.copy(p.prevRotation, p.homeRotation);
+      vec3.set(p.velocity, 0, 0, 0);
+      vec3.set(p.angularVelocity, 0, 0, 0);
+      p.hitOnce = false;
+      p.jointBroken = false;
+    }
   };
-  populateProps();
   const propGrid = new PropGrid(props);
 
   const { transit } = bake;
   const evalLoopPoint = (distAlong: number): { x: number; z: number; yawRad: number } => {
     if (!transit) return { x: 0, z: 0, yawRad: 0 };
     return trainLoopPoint(transit, distAlong);
+  };
+
+  let cachedStreamingGrid: HierarchicalSectorGrid | null = null;
+  const getStreamingGrid = (): HierarchicalSectorGrid => {
+    if (!cachedStreamingGrid) cachedStreamingGrid = HierarchicalSectorGrid.fromBake(bake);
+    return cachedStreamingGrid;
   };
 
   const sim: CitySim = {
@@ -90,6 +112,12 @@ export function createCitySim(bake: CityBake): CitySim {
     props,
     propGrid,
     roadGraph: bake.roadGraph,
+    getStreamingGrid,
+    verifyPathCollisionReady(position: Readonly<Vec3>, velocity: Readonly<Vec3>, forward: Readonly<Vec3>): boolean {
+      const grid = getStreamingGrid();
+      const pred = computeStreamingLookahead(position, velocity, forward, bake.roadGraph, { fineCellM: grid.fineCellM });
+      return pred.priorityFineSectors.size > 0 && activeStaticColliders.length >= baseColliders.length;
+    },
     drawbridgeAngleRad: 0,
     drawbridge: bake.drawbridge ?? undefined,
     river: bake.river ?? undefined,
@@ -97,6 +125,9 @@ export function createCitySim(bake: CityBake): CitySim {
     trainPose: evalLoopPoint(0),
     getSurfaceAt(x: number, z: number, y?: number): SurfaceType {
       return surfaceAt(bake, x, z, sim.drawbridgeOpenRatio, y);
+    },
+    getSurfaceMaterialAt(x: number, z: number, y?: number) {
+      return surfaceMaterialAt(bake, x, z, sim.drawbridgeOpenRatio, y);
     },
     groundHeightAt(x: number, z: number, y?: number): number {
       return groundHeightAt(bake, x, z, y);
@@ -124,7 +155,7 @@ export function createCitySim(bake: CityBake): CitySim {
       if (transit) sim.trainPose = evalLoopPoint(elapsedTime * transit.train.speedMs);
     },
     resetProps: () => {
-      populateProps();
+      snapPropsHome();
       propGrid.rebuild();
     },
   };

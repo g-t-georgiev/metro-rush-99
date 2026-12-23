@@ -91,7 +91,7 @@ export function collectWorldSounds(world: ECSWorld, lx: number, ly: number, lz: 
   const remotes = world.query(RemoteVehicleComponent);
   for (let i = 0; i < remotes.length; i++) {
     const remote = world.requireComponent(remotes[i], RemoteVehicleComponent);
-    if (remote.ghost) continue;
+    if (remote.ghost || remote.outOfBubble || remote.ghostAlpha <= 0.03) continue;
     const m = remote.bodyNode.worldMatrix;
     const d2 = (m[12] - lx) ** 2 + (m[13] - ly) ** 2 + (m[14] - lz) ** 2;
     if (d2 > engineR2) continue;

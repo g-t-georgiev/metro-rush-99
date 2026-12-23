@@ -284,6 +284,210 @@
       },
       "additionalProperties": false
     },
+    "rig": {
+      "type": "object",
+      "properties": {
+        "sourceModel": {
+          "type": "object",
+          "properties": {
+            "format": {
+              "default": "procedural",
+              "type": "string",
+              "enum": [
+                "procedural",
+                "gltf",
+                "glb"
+              ]
+            },
+            "uri": {
+              "type": "string",
+              "maxLength": 240
+            },
+            "scale": {
+              "default": 1,
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          },
+          "additionalProperties": false
+        },
+        "camberDeg": {
+          "type": "object",
+          "properties": {
+            "front": {
+              "default": -1.2,
+              "type": "number"
+            },
+            "rear": {
+              "default": -0.8,
+              "type": "number"
+            }
+          },
+          "additionalProperties": false
+        },
+        "toeDeg": {
+          "type": "object",
+          "properties": {
+            "front": {
+              "default": 0.1,
+              "type": "number"
+            },
+            "rear": {
+              "default": 0.2,
+              "type": "number"
+            }
+          },
+          "additionalProperties": false
+        },
+        "kits": {
+          "type": "object",
+          "properties": {
+            "frontBumper": {
+              "default": "stock",
+              "type": "string",
+              "enum": [
+                "stock",
+                "aero",
+                "rally",
+                "carbon"
+              ]
+            },
+            "rearBumper": {
+              "default": "stock",
+              "type": "string",
+              "enum": [
+                "stock",
+                "aero",
+                "rally",
+                "carbon"
+              ]
+            },
+            "spoiler": {
+              "default": "stock",
+              "type": "string",
+              "enum": [
+                "stock",
+                "aero",
+                "rally",
+                "carbon"
+              ]
+            },
+            "hood": {
+              "default": "stock",
+              "type": "string",
+              "enum": [
+                "stock",
+                "aero",
+                "rally",
+                "carbon"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "lightEmitters": {
+          "type": "object",
+          "properties": {
+            "headlightOffset": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "items": false,
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "taillightOffset": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "items": false,
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "sirenMountOffset": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "items": false,
+              "minItems": 3,
+              "maxItems": 3
+            }
+          },
+          "additionalProperties": false
+        },
+        "detachableImpulse": {
+          "type": "object",
+          "properties": {
+            "frontBumperN": {
+              "default": 22000,
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "rearBumperN": {
+              "default": 22000,
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "spoilerN": {
+              "default": 16000,
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "hoodN": {
+              "default": 28000,
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          },
+          "additionalProperties": false
+        },
+        "liveryProjection": {
+          "type": "object",
+          "properties": {
+            "uvScale": {
+              "default": 1,
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "windowTint": {
+              "default": 0.35,
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
     "unlock": {
       "type": "object",
       "properties": {

@@ -31,6 +31,8 @@ export interface GameEventMap {
   STORAGE_STATUS: StorageHealthMetrics;
   /** The minimap key was pressed in game. */
   MINIMAP_TOGGLE_REQUESTED: undefined;
+  /** The world map / fast travel key was pressed in game. */
+  WORLD_MAP_TOGGLE_REQUESTED: undefined;
   CHECKPOINT_CLEARED: { missionId: string };
   MISSION_COMPLETED: { missionId: string; kind: MissionKind; elapsedSec: number; wonRace: boolean };
   /** A class race put the player in another car (theirs was of another class). */

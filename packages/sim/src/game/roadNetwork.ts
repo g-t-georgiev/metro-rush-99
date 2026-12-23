@@ -38,6 +38,16 @@ export interface CityRoadEdge {
   freeway?: boolean;
   /** A side street: junctions it makes with an arterial have no lights. */
   local?: boolean;
+  /** Number of travel lanes per direction derived from width and road class. */
+  lanesPerSide?: number;
+  /** Canonical right-hand travel lane offset from road centerline (m). */
+  laneOffsetM?: number;
+  /** Posted cruise speed limit along this edge (m/s). */
+  speedLimitMs?: number;
+  /** True when entering an arterial junction without signals (yield right-of-way). */
+  yieldsToArterial?: boolean;
+  /** True when this segment forms a freeway/ramp merge approach. */
+  isMerge?: boolean;
 }
 
 /** A path ending this close to a junction (or a point of road) joins it rather than stopping short. */
@@ -201,6 +211,55 @@ export function expandPath(points: ReadonlyArray<RoadPathPoint>, radius = 0): Ar
 }
 
 /**
+ * Inserts gentle ease-in / ease-out vertical transition samples around sharp
+ * grade breaks (crests and sags) while preserving exact start/end anchors and
+ * XZ centerline geometry. Safe on flat paths (returns them unchanged).
+ */
+export function smoothVerticalTransitions(
+  points: ReadonlyArray<RoadPathPoint>,
+  transitionM = 14,
+): Array<[number, number, number]> {
+  const pts = points.map((p): [number, number, number] => [p[0], p[1], p[2] ?? 0]);
+  if (pts.length < 3 || transitionM <= 0) return pts;
+  const hasElevation = pts.some((p) => p[2] > 0.05);
+  if (!hasElevation) return pts;
+
+  const out: Array<[number, number, number]> = [pts[0]];
+  for (let i = 1; i + 1 < pts.length; i++) {
+    const a = pts[i - 1];
+    const p = pts[i];
+    const b = pts[i + 1];
+    const lenIn = Math.hypot(p[0] - a[0], p[1] - a[1]);
+    const lenOut = Math.hypot(b[0] - p[0], b[1] - p[1]);
+    if (lenIn < 2 || lenOut < 2) {
+      out.push(p);
+      continue;
+    }
+    const gIn = (p[2] - a[2]) / lenIn;
+    const gOut = (b[2] - p[2]) / lenOut;
+    if (Math.abs(gOut - gIn) < 0.03) {
+      out.push(p);
+      continue;
+    }
+    const dIn = Math.min(transitionM, lenIn * 0.35);
+    const dOut = Math.min(transitionM, lenOut * 0.35);
+    const fIn = dIn / lenIn;
+    const fOut = dOut / lenOut;
+    const p0: [number, number, number] = [p[0] + (a[0] - p[0]) * fIn, p[1] + (a[1] - p[1]) * fIn, p[2] + (a[2] - p[2]) * fIn];
+    const p2: [number, number, number] = [p[0] + (b[0] - p[0]) * fOut, p[1] + (b[1] - p[1]) * fOut, p[2] + (b[2] - p[2]) * fOut];
+    // Quadratic Bézier midpoint for smooth crest/sag arc (keeps XZ nearly identical).
+    const pm: [number, number, number] = [
+      0.25 * p0[0] + 0.5 * p[0] + 0.25 * p2[0],
+      0.25 * p0[1] + 0.5 * p[1] + 0.25 * p2[1],
+      Math.max(0, 0.25 * p0[2] + 0.5 * p[2] + 0.25 * p2[2]),
+    ];
+    out.push(p0, pm, p2);
+  }
+  out.push(pts[pts.length - 1]);
+  return out;
+}
+
+/**
  * Lays `paths` into the road network in place: splits the roads they cross
  * at their height, joins the junctions they end at or pass through, and adds
  * their own edges.
@@ -297,6 +356,59 @@ export function markFreewayJunctions(nodes: CityRoadNode[], edges: readonly City
   }
   for (const n of nodes) {
     if (nodeY(n) > DECK_MIN_Y_M || (n.neighbors.length > 0 && (arterialLegs.get(n.id) ?? 0) < 3)) n.noSignal = true;
+  }
+}
+
+/** Canonical symmetric key for an undirected road edge `(a, b)`. */
+export function roadEdgeKey(a: number, b: number): string {
+  return a < b ? `${a}:${b}` : `${b}:${a}`;
+}
+
+/** Builds a fast O(1) lookup map from undirected edge key to `CityRoadEdge`. */
+export function buildEdgeLookup(edges: readonly CityRoadEdge[] | undefined): Map<string, CityRoadEdge> {
+  const map = new Map<string, CityRoadEdge>();
+  if (!edges) return map;
+  for (const e of edges) map.set(roadEdgeKey(e.a, e.b), e);
+  return map;
+}
+
+/**
+ * Annotates every road edge with spline-graph traffic parameters: lanes per side,
+ * right-hand lane offset, speed limit, arterial yield flags, and merge detection.
+ */
+export function annotateRoadGraphEdges(nodes: readonly CityRoadNode[], edges: CityRoadEdge[]): void {
+  const nodeHasArterial = new Set<number>();
+  const nodeHasFreeway = new Set<number>();
+  for (const e of edges) {
+    if (!e.local && !e.freeway) {
+      nodeHasArterial.add(e.a);
+      nodeHasArterial.add(e.b);
+    }
+    if (e.freeway) {
+      nodeHasFreeway.add(e.a);
+      nodeHasFreeway.add(e.b);
+    }
+  }
+
+  for (const e of edges) {
+    const lanes = e.freeway
+      ? Math.max(2, Math.min(3, Math.round(e.halfWidth / 3.8)))
+      : e.local
+        ? 1
+        : Math.max(1, Math.min(2, Math.round(e.halfWidth / 4.5)));
+    e.lanesPerSide = lanes;
+    e.laneOffsetM = Math.max(2.4, Math.min(4.8, e.halfWidth * 0.44));
+    e.speedLimitMs = e.freeway ? 26 : e.local ? 11.5 : e.halfWidth >= 9 ? 16 : 14;
+
+    const aNoSignal = Boolean(nodes[e.a]?.noSignal);
+    const bNoSignal = Boolean(nodes[e.b]?.noSignal);
+    e.yieldsToArterial = Boolean(
+      e.local &&
+        ((nodeHasArterial.has(e.a) && aNoSignal) || (nodeHasArterial.has(e.b) && bNoSignal)),
+    );
+    const aRamp = Boolean(nodes[e.a] && nodeY(nodes[e.a]) <= DECK_MIN_Y_M && nodeHasFreeway.has(e.a));
+    const bRamp = Boolean(nodes[e.b] && nodeY(nodes[e.b]) <= DECK_MIN_Y_M && nodeHasFreeway.has(e.b));
+    e.isMerge = Boolean(!e.freeway && (aRamp || bRamp));
   }
 }
 

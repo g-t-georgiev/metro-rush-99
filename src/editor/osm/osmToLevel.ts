@@ -1,3 +1,4 @@
+import { smoothVerticalTransitions } from '@metro/sim/game/roadNetwork';
 import type { LevelDoc } from '../levelEdits';
 import { chainLines, clipPolygon, clipPolyline, distanceToSegment, fitBox, P2, P3, polygonArea, simplify } from './geometry';
 import { LatLon, OsmData, Tags } from './osmData';
@@ -26,6 +27,19 @@ export interface OsmImportOptions {
   maxBuildings?: number;
 }
 
+export interface OsmDiagnostics {
+  /** Final road segments steeper than MAX_RAMP_SLOPE (12 %). */
+  steepSegments: number;
+  /** Steepest final road grade (%). */
+  maxSlopePct: number;
+  /** Remaining 2D crossings with vertical gap between 0.3 m and 4.5 m where the upper road is >= 4.5 m. */
+  clearanceConflicts: number;
+  /** Unlocked ramp/approach nodes adjusted to smooth grades into neighbouring anchors. */
+  clampedNodes: number;
+  /** Buildings skipped due to size, map bounds, road overlap, or maxBuildings cap. */
+  droppedBuildings: number;
+}
+
 export interface OsmImportReport {
   roads: number;
   raisedRoads: number;
@@ -35,6 +49,20 @@ export interface OsmImportReport {
   buildings: number;
   /** Buildings left out: too small, over a road as we draw it, or past `maxBuildings`. */
   buildingsSkipped: number;
+  diagnostics: OsmDiagnostics;
+}
+
+export interface OsmMergeDiff {
+  addedRoads: number;
+  skippedRoads: number;
+  addedWater: number;
+  addedParks: number;
+  addedPlazas: number;
+  skippedAreas: number;
+  addedBuildings: number;
+  skippedBuildings: number;
+  oldHalfExtent: number;
+  newHalfExtent: number;
 }
 
 /** Highways we drive on, with their width (m) and kind. Footways, cycleways, tracks and the like are left out. */
@@ -58,6 +86,10 @@ const ROAD_CLASSES: Record<string, { widthM: number; kind: 'street' | 'local' | 
 const LAYER_HEIGHT_M = 7;
 /** Ramps onto a bridge climb at most this (8 %). */
 const RAMP_SLOPE = 0.08;
+/** Maximum allowed grade during slope clamping & diagnostics (12 %). */
+export const MAX_RAMP_SLOPE = 0.12;
+/** Minimum vertical clearance expected between crossing decks (m). */
+const MIN_DECK_CLEARANCE_M = 4.5;
 /** Roads stay this far inside the map edge. */
 const EDGE_MARGIN_M = 12;
 const LANE_M = 3.5;
@@ -77,61 +109,228 @@ export function osmToLevel(data: OsmData, opts: OsmImportOptions): { level: Leve
   const mPerLat = 110_574;
   const project = ([lat, lon]: LatLon): P2 => [(lon - lon0) * mPerLon, -(lat - lat0) * mPerLat];
   const r1 = (v: number) => Math.round(v * 10) / 10;
-  const report: OsmImportReport = { roads: 0, raisedRoads: 0, water: 0, parks: 0, plazas: 0, buildings: 0, buildingsSkipped: 0 };
+  const report: OsmImportReport = {
+    roads: 0,
+    raisedRoads: 0,
+    water: 0,
+    parks: 0,
+    plazas: 0,
+    buildings: 0,
+    buildingsSkipped: 0,
+    diagnostics: { steepSegments: 0, maxSlopePct: 0, clearanceConflicts: 0, clampedNodes: 0, droppedBuildings: 0 },
+  };
 
   // --- Roads ---
   interface RoadWay {
     pts: P2[];
     widthM: number;
     kind: 'street' | 'local' | 'freeway';
+    layer: number;
     deck: number;
+    nodeIds?: number[];
+    nodeEles?: Array<number | undefined>;
+    wayEle?: number;
   }
   const roadWays: RoadWay[] = [];
+  const groundEles: number[] = [];
   for (const w of data.ways) {
     const cls = ROAD_CLASSES[w.tags.highway ?? ''];
     if (!cls || w.coords.length < 2 || w.tags.area === 'yes' || isTunnel(w.tags)) continue;
     const lanes = Number.parseFloat(w.tags.lanes ?? '');
     const widthM = Number.isFinite(lanes) && lanes > 0 ? Math.max(cls.widthM * 0.6, Math.min(32, lanes * LANE_M + 2)) : cls.widthM;
-    const deck = isBridge(w.tags) ? LAYER_HEIGHT_M * Math.max(1, Math.min(3, Number.parseInt(w.tags.layer ?? '1', 10) || 1)) : 0;
-    roadWays.push({ pts: w.coords.map(project), widthM: Math.round(widthM), kind: cls.kind, deck });
+    const rawLayer = Number.parseInt(w.tags.layer ?? '', 10);
+    const hasPosLayer = Number.isFinite(rawLayer) && rawLayer > 0;
+    const bridge = isBridge(w.tags) || w.tags.man_made === 'bridge' || w.tags.bridge === 'viaduct';
+    const embankment = w.tags.embankment !== undefined && w.tags.embankment !== 'no';
+    const layer = hasPosLayer ? Math.min(3, rawLayer) : bridge ? 1 : 0;
+    const deck = layer > 0 ? LAYER_HEIGHT_M * layer : embankment ? LAYER_HEIGHT_M * 0.5 : 0;
+    const wayEle = parseEleNum(w.tags.ele);
+    if (layer === 0 && !bridge && !embankment) {
+      if (w.nodeEles) {
+        for (const el of w.nodeEles) if (el !== undefined) groundEles.push(el);
+      } else if (wayEle !== undefined) {
+        groundEles.push(wayEle);
+      }
+    }
+    const projected = w.coords.map(project);
+    const interpolatedEles = w.nodeEles ? interpolateNodeEles(projected, w.nodeEles) : undefined;
+    roadWays.push({
+      pts: projected,
+      widthM: Math.round(widthM),
+      kind: cls.kind,
+      layer,
+      deck,
+      nodeIds: w.nodeIds,
+      nodeEles: interpolatedEles,
+      wayEle,
+    });
   }
-  // Heights: each bridge point at its deck, and from there down every road joined to it at RAMP_SLOPE.
-  const key = (p: P2) => `${Math.round(p[0] * 2)},${Math.round(p[1] * 2)}`;
-  const height = new Map<string, number>();
-  const links = new Map<string, Array<{ to: string; d: number }>>();
+  const hasGroundEle = groundEles.length > 0;
+  groundEles.sort((a, b2) => a - b2);
+  const baseEle = hasGroundEle ? groundEles[Math.floor(groundEles.length / 2)] : 0;
+
+  // Real OSM exports share nodeIds across connected ways (so overpasses never collide with cross-streets below).
+  // Synthetic/Overpass `out geom` data may lack shared nodeIds; keep interior layer=0 vertices isolated from elevated layers.
+  const nodeRefCounts = new Map<number, number>();
   for (const r of roadWays) {
-    for (let i = 0; i < r.pts.length; i++) {
-      const k = key(r.pts[i]);
-      if (r.deck > 0) height.set(k, Math.max(height.get(k) ?? 0, r.deck));
-      if (i > 0) {
-        const j = key(r.pts[i - 1]);
-        const d = Math.hypot(r.pts[i][0] - r.pts[i - 1][0], r.pts[i][1] - r.pts[i - 1][1]);
-        (links.get(k) ?? links.set(k, []).get(k)!).push({ to: j, d });
-        (links.get(j) ?? links.set(j, []).get(j)!).push({ to: k, d });
+    if (!r.nodeIds) continue;
+    for (const id of new Set(r.nodeIds)) nodeRefCounts.set(id, (nodeRefCounts.get(id) ?? 0) + 1);
+  }
+  let sharedNodeIds = 0;
+  for (const c of nodeRefCounts.values()) if (c > 1) sharedNodeIds++;
+  const useSharedNodeIds = sharedNodeIds > 0;
+
+  const coordKey = (p: P2) => `${Math.round(p[0] * 10)},${Math.round(p[1] * 10)}`;
+  const elevatedEnds = new Set<string>();
+  if (!useSharedNodeIds) {
+    for (const r of roadWays) {
+      if (r.layer > 0 && r.pts.length >= 2) {
+        elevatedEnds.add(coordKey(r.pts[0]));
+        elevatedEnds.add(coordKey(r.pts[r.pts.length - 1]));
       }
     }
   }
-  // Highest first: a point takes the most any bridge asks of it.
+  const keyFor = (r: RoadWay, i: number): string => {
+    if (useSharedNodeIds && r.nodeIds?.[i] !== undefined) return `id:${r.nodeIds[i]}`;
+    const ck = coordKey(r.pts[i]);
+    const isEnd = i === 0 || i === r.pts.length - 1;
+    if (r.layer > 0) return isEnd ? ck : `L${r.layer}:${ck}`;
+    return isEnd && elevatedEnds.has(ck) ? ck : `L0:${ck}`;
+  };
+
+  // Heights: deck height from OSM layer / bridge / embankment / ele, then smooth ramps down at RAMP_SLOPE.
+  const height = new Map<string, number>();
+  const locked = new Map<string, number>();
+  const links = new Map<string, Array<{ to: string; d: number }>>();
+  const keyPos = new Map<string, P2>();
+  const elevatedSpans: Array<{ a: P2; b: P2; y: number }> = [];
+
+  for (const r of roadWays) {
+    if (r.deck >= 5) {
+      for (let i = 1; i < r.pts.length; i++) elevatedSpans.push({ a: r.pts[i - 1], b: r.pts[i], y: r.deck });
+    }
+    for (let i = 0; i < r.pts.length; i++) {
+      const k = keyFor(r, i);
+      keyPos.set(k, r.pts[i]);
+      const rawEle = r.nodeEles?.[i] ?? r.wayEle;
+      let hNode = r.deck;
+      if (rawEle !== undefined) {
+        if (hasGroundEle) {
+          const rel = rawEle - baseEle;
+          if (rel >= 1.5) hNode = Math.min(28, rel);
+        } else if (rawEle >= 1.5 && rawEle <= 28) {
+          hNode = rawEle;
+        }
+      }
+      if (hNode > 0) {
+        height.set(k, Math.max(height.get(k) ?? 0, hNode));
+        if (r.layer > 0 || hNode >= 1.5) locked.set(k, Math.max(locked.get(k) ?? 0, hNode));
+      }
+      if (i > 0) {
+        const j = keyFor(r, i - 1);
+        const d = Math.hypot(r.pts[i][0] - r.pts[i - 1][0], r.pts[i][1] - r.pts[i - 1][1]);
+        if (k !== j) {
+          (links.get(k) ?? links.set(k, []).get(k)!).push({ to: j, d });
+          (links.get(j) ?? links.set(j, []).get(j)!).push({ to: k, d });
+        }
+      }
+    }
+  }
+
+  const wouldClipUnderDeck = (fromK: string, toK: string, yFrom: number, yTo: number): boolean => {
+    if (yTo <= 0.3 || elevatedSpans.length === 0) return false;
+    const pA = keyPos.get(fromK);
+    const pB = keyPos.get(toK);
+    if (!pA || !pB) return false;
+    for (const sp of elevatedSpans) {
+      if (Math.min(pA[0], pB[0]) > Math.max(sp.a[0], sp.b[0]) + 4 || Math.max(pA[0], pB[0]) < Math.min(sp.a[0], sp.b[0]) - 4) continue;
+      if (Math.min(pA[1], pB[1]) > Math.max(sp.a[1], sp.b[1]) + 4 || Math.max(pA[1], pB[1]) < Math.min(sp.a[1], sp.b[1]) - 4) continue;
+      const t = segmentCross2D(pA, pB, sp.a, sp.b);
+      if (t !== null) {
+        const yAtCross = yFrom + (yTo - yFrom) * t;
+        if (Math.abs(sp.y - yAtCross) < 4.8) return true;
+      }
+    }
+    return false;
+  };
+
+  // Highest first: propagate ramps while keeping clear of crossing overpasses.
   const queue = [...height.entries()].sort((a, b2) => b2[1] - a[1]);
   while (queue.length) {
     const [k, y] = queue.shift()!;
     if ((height.get(k) ?? 0) > y) continue;
     for (const { to, d } of links.get(k) ?? []) {
       const next = y - d * RAMP_SLOPE;
-      if (next > (height.get(to) ?? 0) + 0.05) {
+      if (next > (height.get(to) ?? 0) + 0.05 && next >= 0.3) {
+        if (!locked.has(to) && wouldClipUnderDeck(k, to, y, next)) continue;
         height.set(to, next);
         insertSorted(queue, [to, next]);
       }
     }
   }
+
+  // Anti-sag pass: prevent degree-2 spans between two raised bridge anchors from dipping into cross-streets below.
+  for (const r of roadWays) {
+    const ks = r.pts.map((_, i) => keyFor(r, i));
+    let start = 0;
+    while (start < ks.length - 1) {
+      const hs = height.get(ks[start]) ?? 0;
+      if (hs < 3) {
+        start++;
+        continue;
+      }
+      let end = start + 1;
+      let dist = Math.hypot(r.pts[end][0] - r.pts[start][0], r.pts[end][1] - r.pts[start][1]);
+      while (end < ks.length - 1 && (links.get(ks[end])?.length ?? 0) <= 2 && (height.get(ks[end]) ?? 0) < Math.min(hs, 6.5) && dist < 280) {
+        end++;
+        dist += Math.hypot(r.pts[end][0] - r.pts[end - 1][0], r.pts[end][1] - r.pts[end - 1][1]);
+      }
+      const he = height.get(ks[end]) ?? 0;
+      if (end > start + 1 && he >= 3 && dist <= 280) {
+        let acc = 0;
+        for (let i = start + 1; i < end; i++) {
+          acc += Math.hypot(r.pts[i][0] - r.pts[i - 1][0], r.pts[i][1] - r.pts[i - 1][1]);
+          const targetY = hs + ((he - hs) * acc) / (dist || 1);
+          if (targetY > (height.get(ks[i]) ?? 0)) height.set(ks[i], targetY);
+        }
+      }
+      start = end;
+    }
+  }
+
+  // Slope-clamping pass: soften unlocked intermediate ramp vertices that drop faster than MAX_RAMP_SLOPE (12 %).
+  let clampedNodes = 0;
+  for (let pass = 0; pass < 4; pass++) {
+    let changed = false;
+    for (const [k, adj] of links) {
+      if (locked.has(k)) continue;
+      const cur = height.get(k) ?? 0;
+      if (cur <= 0.3) continue;
+      let maxAllowed = cur;
+      for (const { to, d } of adj) {
+        if (d < 0.5) continue;
+        const ny = height.get(to) ?? 0;
+        const cap = ny + d * MAX_RAMP_SLOPE;
+        if (cap < maxAllowed) maxAllowed = cap;
+      }
+      if (maxAllowed < cur - 0.05) {
+        height.set(k, maxAllowed < 0.3 ? 0 : maxAllowed);
+        clampedNodes++;
+        changed = true;
+      }
+    }
+    if (!changed) break;
+  }
+
   const paths: NonNullable<LevelDoc['roads']['paths']> = [];
   for (const r of roadWays) {
-    const pts3: P3[] = r.pts.map((p) => {
-      const y = height.get(key(p)) ?? 0;
+    const pts3: P3[] = r.pts.map((p, i) => {
+      const y = height.get(keyFor(r, i)) ?? 0;
       return [p[0], p[1], y < 0.3 ? 0 : y];
     });
     for (const piece of clipPolyline(pts3, h - EDGE_MARGIN_M)) {
-      const pts = simplify(piece, 1).map((p): [number, number] | [number, number, number] => (p[2] > 0 ? [r1(p[0]), r1(p[1]), r1(p[2])] : [r1(p[0]), r1(p[1])]));
+      const eased = smoothVerticalTransitions(simplify(piece, 1), 12);
+      const pts = eased.map((p): [number, number] | [number, number, number] => (p[2] > 0 ? [r1(p[0]), r1(p[1]), r1(p[2])] : [r1(p[0]), r1(p[1])]));
       const clean = pts.filter((p, i) => i === 0 || p[0] !== pts[i - 1][0] || p[1] !== pts[i - 1][1]);
       if (clean.length < 2 || length(clean) < 4) continue;
       const path: (typeof paths)[number] = { points: clean };
@@ -142,6 +341,139 @@ export function osmToLevel(data: OsmData, opts: OsmImportOptions): { level: Leve
       if (clean.some((p) => (p[2] ?? 0) > 0)) report.raisedRoads++;
     }
   }
+
+  // Cross-overpass clearance cleanup: if a ramp tail crosses under a higher deck with < 4.8 m clearance, keep the underpass at street level.
+  for (let i = 0; i < paths.length; i++) {
+    const pi = paths[i].points;
+    for (let k = 1; k < pi.length; k++) {
+      const a = pi[k - 1];
+      const b = pi[k];
+      for (let j = i + 1; j < paths.length; j++) {
+        const pj = paths[j].points;
+        for (let m = 1; m < pj.length; m++) {
+          const c = pj[m - 1];
+          const d = pj[m];
+          if (Math.min(a[0], b[0]) > Math.max(c[0], d[0]) + 1 || Math.max(a[0], b[0]) < Math.min(c[0], d[0]) - 1) continue;
+          if (Math.min(a[1], b[1]) > Math.max(c[1], d[1]) + 1 || Math.max(a[1], b[1]) < Math.min(c[1], d[1]) - 1) continue;
+          const hit = segmentCrossFraction(a, b, c, d);
+          if (!hit) continue;
+          const ya = (a[2] ?? 0) + ((b[2] ?? 0) - (a[2] ?? 0)) * hit.t;
+          const yc = (c[2] ?? 0) + ((d[2] ?? 0) - (c[2] ?? 0)) * hit.u;
+          const gap = Math.abs(ya - yc);
+          if (gap > 0.3 && gap < 4.8 && Math.max(ya, yc) >= 4.8) {
+            if (ya < yc) {
+              pi[k - 1] = [a[0], a[1]];
+              pi[k] = [b[0], b[1]];
+            } else {
+              pj[m - 1] = [c[0], c[1]];
+              pj[m] = [d[0], d[1]];
+            }
+            clampedNodes++;
+          }
+        }
+      }
+    }
+  }
+
+  // Any raised endpoint left dangling (e.g. clipped at the boundary or missing an OSM ramp)
+  // slopes smoothly back to street level instead of ending in a sudden cliff.
+  const endCounts = new Map<string, number>();
+  const endKey = (p: readonly number[]) => `${Math.round(p[0] / 3)},${Math.round(p[1] / 3)},${Math.round((p[2] ?? 0) / 2)}`;
+  for (const p of paths) {
+    const pts = p.points;
+    endCounts.set(endKey(pts[0]), (endCounts.get(endKey(pts[0])) ?? 0) + 1);
+    endCounts.set(endKey(pts[pts.length - 1]), (endCounts.get(endKey(pts[pts.length - 1])) ?? 0) + 1);
+  }
+  const bound = h - EDGE_MARGIN_M;
+  for (const p of paths) {
+    const pts = p.points as Array<[number, number] | [number, number, number]>;
+    const fixEnd = (idx: number, prevIdx: number, prepend: boolean) => {
+      const end = pts[idx];
+      const ey = end[2] ?? 0;
+      if (ey <= 0.3 || (endCounts.get(endKey(end)) ?? 0) > 1) return;
+      const prev = pts[prevIdx];
+      const dx = end[0] - prev[0];
+      const dz = end[1] - prev[1];
+      const d = Math.hypot(dx, dz) || 1;
+      const ux = dx / d;
+      const uz = dz / d;
+      const rampNeed = ey / RAMP_SLOPE;
+      const tx = end[0] + ux * rampNeed;
+      const tz = end[1] + uz * rampNeed;
+      if (Math.abs(tx) <= bound && Math.abs(tz) <= bound) {
+        if (prepend) pts.unshift([r1(tx), r1(tz)]);
+        else pts.push([r1(tx), r1(tz)]);
+      } else {
+        const maxDistX = ux > 1e-6 ? (bound - end[0]) / ux : ux < -1e-6 ? (-bound - end[0]) / ux : Infinity;
+        const maxDistZ = uz > 1e-6 ? (bound - end[1]) / uz : uz < -1e-6 ? (-bound - end[1]) / uz : Infinity;
+        const maxDist = Math.min(maxDistX, maxDistZ);
+        if (Number.isFinite(maxDist) && maxDist >= ey / 0.11) {
+          const bx = r1(end[0] + ux * maxDist);
+          const bz = r1(end[1] + uz * maxDist);
+          if (prepend) pts.unshift([bx, bz]);
+          else pts.push([bx, bz]);
+        } else if (ey <= 3.0 && d >= 30 && (prev[2] ?? 0) <= ey) {
+          // Gentle existing tail segment (<10%): safe to settle to ground.
+          pts[idx] = [end[0], end[1]];
+        } else if (Number.isFinite(maxDist) && maxDist > 2 && maxDist <= EDGE_MARGIN_M * 1.5 && ey > 3.0) {
+          // Extend high viaduct flat to the clamped boundary so elevated edge exits bridge seamlessly to the perimeter wall.
+          const bx = r1(end[0] + ux * maxDist);
+          const bz = r1(end[1] + uz * maxDist);
+          if (prepend) pts.unshift([bx, bz, r1(ey)]);
+          else pts.push([bx, bz, r1(ey)]);
+        }
+      }
+    };
+    if (pts.length >= 2) {
+      fixEnd(0, 1, true);
+      fixEnd(pts.length - 1, pts.length - 2, false);
+    }
+  }
+
+  // Final path diagnostics: steep segments, max grade, and remaining clearance conflicts.
+  let steepSegments = 0;
+  let maxSlope = 0;
+  for (const p of paths) {
+    const pts = p.points;
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1];
+      const b = pts[i];
+      const d = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (d < 1) continue;
+      const slope = Math.abs((b[2] ?? 0) - (a[2] ?? 0)) / d;
+      if (slope > maxSlope) maxSlope = slope;
+      if (slope > MAX_RAMP_SLOPE + 1e-4) steepSegments++;
+    }
+  }
+  let clearanceConflicts = 0;
+  for (let i = 0; i < paths.length; i++) {
+    const pi = paths[i].points;
+    for (let k = 1; k < pi.length; k++) {
+      const a = pi[k - 1];
+      const b = pi[k];
+      for (let j = i + 1; j < paths.length; j++) {
+        const pj = paths[j].points;
+        for (let m = 1; m < pj.length; m++) {
+          const c = pj[m - 1];
+          const d = pj[m];
+          if (Math.min(a[0], b[0]) > Math.max(c[0], d[0]) + 1 || Math.max(a[0], b[0]) < Math.min(c[0], d[0]) - 1) continue;
+          if (Math.min(a[1], b[1]) > Math.max(c[1], d[1]) + 1 || Math.max(a[1], b[1]) < Math.min(c[1], d[1]) - 1) continue;
+          const hit = segmentCrossFraction(a, b, c, d);
+          if (!hit) continue;
+          const ya = (a[2] ?? 0) + ((b[2] ?? 0) - (a[2] ?? 0)) * hit.t;
+          const yc = (c[2] ?? 0) + ((d[2] ?? 0) - (c[2] ?? 0)) * hit.u;
+          const gap = Math.abs(ya - yc);
+          if (gap > 0.3 && gap < MIN_DECK_CLEARANCE_M && Math.max(ya, yc) >= MIN_DECK_CLEARANCE_M) {
+            clearanceConflicts++;
+          }
+        }
+      }
+    }
+  }
+  report.diagnostics.steepSegments = steepSegments;
+  report.diagnostics.maxSlopePct = Math.round(maxSlope * 1000) / 10;
+  report.diagnostics.clearanceConflicts = clearanceConflicts;
+  report.diagnostics.clampedNodes = clampedNodes;
 
   const entities: NonNullable<LevelDoc['entities']> = [];
   const outline = (ring: readonly P2[], tol: number): Array<[number, number]> | null => {
@@ -268,10 +600,212 @@ export function osmToLevel(data: OsmData, opts: OsmImportOptions): { level: Leve
         count: Math.max(6, Math.min(40, Math.round(streetKm * 3))),
         pool: ['traffic_buggy_teal', 'traffic_kestrel_silver', 'traffic_buggy_rust', 'traffic_marquis_plum', 'traffic_bison_tan', 'traffic_bus_green', 'traffic_hauler_maroon'].map((prefab) => ({ prefab, weight: 1 })),
       },
-      police: { count: 3, prefab: 'interceptor_gt' },
+      police: { count: 8, prefab: 'interceptor_gt' },
     },
   };
+  report.diagnostics.droppedBuildings = report.buildingsSkipped;
   return { level, report };
+}
+
+/**
+ * Non-destructively merges newly fetched OSM geometry into an existing level:
+ * - Strictly preserves all existing missions, markers, hand-placed props/ramps/barriers,
+ *   population, theme, id, name, and existing entities.
+ * - Appends only non-duplicate roads, water/park/plaza areas, and buildings.
+ * - Expands bounds.halfExtent if needed and keeps ODbL attribution intact.
+ */
+export function mergeOsmLevel(base: LevelDoc, incoming: LevelDoc): { level: LevelDoc; diff: OsmMergeDiff } {
+  const oldHalfExtent = base.bounds.halfExtent;
+  const newHalfExtent = Math.max(oldHalfExtent, incoming.bounds.halfExtent);
+  const diff: OsmMergeDiff = {
+    addedRoads: 0,
+    skippedRoads: 0,
+    addedWater: 0,
+    addedParks: 0,
+    addedPlazas: 0,
+    skippedAreas: 0,
+    addedBuildings: 0,
+    skippedBuildings: 0,
+    oldHalfExtent,
+    newHalfExtent,
+  };
+
+  const basePaths = base.roads.paths ?? [];
+  const nextPaths = [...basePaths];
+  for (const p of incoming.roads.paths ?? []) {
+    if (basePaths.some((e) => sameRoadPath(e.points, p.points)) || nextPaths.slice(basePaths.length).some((e) => sameRoadPath(e.points, p.points))) {
+      diff.skippedRoads++;
+      continue;
+    }
+    nextPaths.push(p);
+    diff.addedRoads++;
+  }
+
+  const baseEntities = base.entities ?? [];
+  const nextEntities = [...baseEntities];
+  const existingAreas = baseEntities.filter((e) => e.kind === 'water' || e.kind === 'ground');
+  const existingBuildings = baseEntities.filter((e) => e.kind === 'building');
+  const handPlaced = baseEntities.filter((e) => e.kind !== 'water' && e.kind !== 'ground' && e.kind !== 'building');
+
+  for (const e of incoming.entities ?? []) {
+    if (e.kind === 'marker') continue;
+    if (e.kind === 'water' || e.kind === 'ground') {
+      if (existingAreas.some((a) => sameAreaEntity(a, e))) {
+        diff.skippedAreas++;
+        continue;
+      }
+      nextEntities.push(e);
+      existingAreas.push(e);
+      if (e.kind === 'water') diff.addedWater++;
+      else if ('surface' in e && e.surface === 'grass') diff.addedParks++;
+      else diff.addedPlazas++;
+      continue;
+    }
+    if (e.kind === 'building') {
+      if (overlapsExistingBuildingOrEntity(e, existingBuildings, handPlaced)) {
+        diff.skippedBuildings++;
+        continue;
+      }
+      nextEntities.push(e);
+      existingBuildings.push(e);
+      diff.addedBuildings++;
+    }
+  }
+
+  const attribution = !base.attribution
+    ? OSM_ATTRIBUTION
+    : base.attribution.includes('OpenStreetMap')
+      ? base.attribution
+      : `${base.attribution} | ${OSM_ATTRIBUTION}`;
+
+  const level: LevelDoc = {
+    ...base,
+    attribution,
+    bounds: { ...base.bounds, halfExtent: newHalfExtent },
+    roads: { ...base.roads, paths: nextPaths },
+    entities: nextEntities,
+  };
+  return { level, diff };
+}
+
+function sameRoadPath(a: ReadonlyArray<readonly number[]>, b: ReadonlyArray<readonly number[]>): boolean {
+  if (a.length < 2 || b.length < 2) return false;
+  const close = (p: readonly number[], q: readonly number[]) =>
+    Math.hypot(p[0] - q[0], p[1] - q[1]) <= 3 && Math.abs((p[2] ?? 0) - (q[2] ?? 0)) <= 2.5;
+  const aMid = a[Math.floor(a.length / 2)];
+  const bMid = b[Math.floor(b.length / 2)];
+  const fwd = close(a[0], b[0]) && close(a[a.length - 1], b[b.length - 1]) && close(aMid, bMid);
+  if (fwd) return true;
+  return close(a[0], b[b.length - 1]) && close(a[a.length - 1], b[0]) && close(aMid, bMid);
+}
+
+type LevelEntity = NonNullable<LevelDoc['entities']>[number];
+
+function sameAreaEntity(a: LevelEntity, b: LevelEntity): boolean {
+  if (a.kind !== b.kind) return false;
+  if (a.kind === 'ground' && b.kind === 'ground' && a.surface !== b.surface) return false;
+  if ('line' in a && 'line' in b && a.line && b.line) {
+    return sameRoadPath(a.line, b.line);
+  }
+  if ('points' in a && 'points' in b && a.points && b.points) {
+    const ca = ringCentroid(a.points);
+    const cb = ringCentroid(b.points);
+    const aa = Math.abs(polygonArea(a.points));
+    const ab = Math.abs(polygonArea(b.points));
+    if (Math.hypot(ca[0] - cb[0], ca[1] - cb[1]) > 8) return false;
+    const ratio = aa > 0 && ab > 0 ? aa / ab : 0;
+    return ratio >= 0.65 && ratio <= 1.55;
+  }
+  return false;
+}
+
+function ringCentroid(pts: ReadonlyArray<readonly number[]>): P2 {
+  if (!pts.length) return [0, 0];
+  let sx = 0;
+  let sz = 0;
+  for (const p of pts) {
+    sx += p[0];
+    sz += p[1];
+  }
+  return [sx / pts.length, sz / pts.length];
+}
+
+function overlapsExistingBuildingOrEntity(
+  candidate: LevelEntity,
+  buildings: readonly LevelEntity[],
+  handPlaced: readonly LevelEntity[],
+): boolean {
+  if (!('at' in candidate) || !Array.isArray(candidate.at)) return false;
+  const cx = candidate.at[0] ?? 0;
+  const cz = candidate.at[2] ?? 0;
+  const cSize = 'size' in candidate && Array.isArray(candidate.size) ? candidate.size : [8, 8, 8];
+  const cRad = Math.hypot(cSize[0] ?? 8, cSize[2] ?? 8) * 0.5;
+  for (const b of buildings) {
+    if (!('at' in b) || !Array.isArray(b.at)) continue;
+    if (Math.hypot(cx - (b.at[0] ?? 0), cz - (b.at[2] ?? 0)) <= 4) return true;
+  }
+  for (const e of handPlaced) {
+    if (!('at' in e) || !Array.isArray(e.at)) continue;
+    const eSize = 'size' in e && Array.isArray(e.size) ? e.size : [2, 2, 2];
+    const eRad = Math.hypot(eSize[0] ?? 2, eSize[2] ?? 2) * 0.5;
+    if (Math.hypot(cx - (e.at[0] ?? 0), cz - (e.at[2] ?? 0)) < cRad + eRad + 3) return true;
+  }
+  return false;
+}
+
+function interpolateNodeEles(pts: readonly P2[], raw: ReadonlyArray<number | undefined>): Array<number | undefined> {
+  const out = [...raw];
+  const known: number[] = [];
+  for (let i = 0; i < out.length; i++) if (out[i] !== undefined) known.push(i);
+  if (known.length < 2) return out;
+  for (let k = 1; k < known.length; k++) {
+    const i0 = known[k - 1];
+    const i1 = known[k];
+    if (i1 - i0 <= 1) continue;
+    let total = 0;
+    const cum: number[] = [0];
+    for (let i = i0 + 1; i <= i1; i++) {
+      total += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+      cum.push(total);
+    }
+    const e0 = out[i0]!;
+    const e1 = out[i1]!;
+    for (let i = i0 + 1; i < i1; i++) {
+      const t = total > 0 ? cum[i - i0] / total : (i - i0) / (i1 - i0);
+      out[i] = e0 + (e1 - e0) * t;
+    }
+  }
+  return out;
+}
+
+function parseEleNum(raw: string | undefined): number | undefined {
+  if (!raw) return undefined;
+  const m = /^\s*([+-]?\d+(?:\.\d+)?)/.exec(raw);
+  if (!m) return undefined;
+  const v = Number.parseFloat(m[1]);
+  return Number.isFinite(v) ? v : undefined;
+}
+
+function segmentCrossFraction(
+  p0: readonly number[],
+  p1: readonly number[],
+  q0: readonly number[],
+  q1: readonly number[],
+): { t: number; u: number } | null {
+  const rx = p1[0] - p0[0];
+  const rz = p1[1] - p0[1];
+  const sx = q1[0] - q0[0];
+  const sz = q1[1] - q0[1];
+  const den = rx * sz - rz * sx;
+  if (Math.abs(den) < 1e-6) return null;
+  const t = ((q0[0] - p0[0]) * sz - (q0[1] - p0[1]) * sx) / den;
+  const u = ((q0[0] - p0[0]) * rz - (q0[1] - p0[1]) * rx) / den;
+  if (t <= 0.02 || t >= 0.98 || u <= 0.02 || u >= 0.98) return null;
+  return { t, u };
+}
+
+function segmentCross2D(p0: P2, p1: P2, q0: P2, q1: P2): number | null {
+  return segmentCrossFraction(p0, p1, q0, q1)?.t ?? null;
 }
 
 function mean(v: number[]): number {

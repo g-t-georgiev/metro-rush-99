@@ -17,7 +17,11 @@ export type GameAction =
   | 'toggleRetro'
   | 'toggleFog'
   | 'nextMission'
-  | 'cycleRadio';
+  | 'cycleRadio'
+  | 'toggleRearViewMirror'
+  | 'rewind'
+  | 'nitro'
+  | 'openWorldMap';
 
 export const GAME_ACTION_LABELS: Record<GameAction, string> = {
   throttle: 'Accelerate',
@@ -39,6 +43,10 @@ export const GAME_ACTION_LABELS: Record<GameAction, string> = {
   toggleFog: 'Toggle Distance Fog',
   nextMission: 'Cycle Mission',
   cycleRadio: 'Next Radio Station',
+  toggleRearViewMirror: 'Toggle Rear-View Mirror',
+  rewind: 'Rewind Time (Hold)',
+  nitro: 'N2O Nitro Boost (Hold)',
+  openWorldMap: 'World Map / Fast Travel',
 };
 
 export type KeyBindingMap = Record<GameAction, string[]>;
@@ -63,6 +71,10 @@ export const DEFAULT_KEY_BINDINGS: KeyBindingMap = {
   toggleFog: ['KeyF'],
   nextMission: ['KeyM'],
   cycleRadio: ['KeyN'],
+  toggleRearViewMirror: ['KeyU'],
+  rewind: ['KeyX'],
+  nitro: ['ShiftLeft', 'ShiftRight'],
+  openWorldMap: ['KeyY'],
 };
 
 export interface DriveInputs {
@@ -70,6 +82,7 @@ export interface DriveInputs {
   brake: number;    // 0..1
   steer: number;    // -1 (right) .. +1 (left)
   handbrake: boolean;
+  nitro?: boolean;
 }
 
 export interface InputFrameBuffer {

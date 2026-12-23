@@ -1,6 +1,7 @@
 import { ContentCatalog, ContentFormat, createRng, Level } from '@metro/content';
 import type { z } from 'zod';
 import { levelGrid, ROAD_HALF_WIDTH_M } from '@metro/sim/game/cityBake';
+import { DEFAULT_CHECKPOINT_RADIUS_M } from '@metro/sim/game/missions';
 
 /**
  * Edits on a level as it is written in its file (defaults left out), so an
@@ -312,13 +313,22 @@ export function hasYaw(e: EntityDoc): boolean {
   return 'at' in e && Array.isArray(e.at) && e.at.length === 3;
 }
 
+function roundYaw(yawRad: number): number {
+  let yaw = Math.atan2(Math.sin(yawRad), Math.cos(yawRad));
+  yaw = Math.round(yaw * 10000) / 10000;
+  return Object.is(yaw, -0) ? 0 : yaw;
+}
+
+/** Heading yaw (radians) pointing from (ax, az) toward (bx, bz) in the game's marker frame (sin yaw, -cos yaw). */
+export function waypointYawFromTo(ax: number, az: number, bx: number, bz: number): number {
+  return roundYaw(Math.atan2(bx - ax, -(bz - az)));
+}
+
 /** Sets an entity's facing, wrapped to (-π, π] and rounded to a hundredth of a degree's worth. */
 export function rotateEntityTo(doc: LevelDoc, index: number, yawRad: number): EditResult {
   const e = entityAt(doc, index);
   if (!e || !hasYaw(e)) return { ok: false, error: 'only structures and markers turn' };
-  let yaw = Math.atan2(Math.sin(yawRad), Math.cos(yawRad));
-  yaw = Math.round(yaw * 10000) / 10000;
-  if (Object.is(yaw, -0)) yaw = 0;
+  const yaw = roundYaw(yawRad);
   if (((e as { yawRad?: number }).yawRad ?? 0) === yaw) return { ok: true, doc };
   return { ok: true, doc: withEntity(doc, index, { ...e, yawRad: yaw } as EntityDoc) };
 }
@@ -357,16 +367,33 @@ export function duplicateEntity(doc: LevelDoc, index: number): EditResult {
   return moveEntityTo(placed, entities.length - 1, a.x + 10, a.z + 10);
 }
 
+export interface PlaceEntityOptions {
+  y?: number;
+  yawRad?: number;
+  radius?: number;
+}
+
 /** Places a structure prefab, or a marker when `prefab` is null, at (`x`, `z`), snapped. */
-export function placeEntity(doc: LevelDoc, catalog: ContentCatalog, prefab: string | null, x: number, z: number): EditResult {
-  const at: [number, number, number] = [snap(x), 0, snap(z)];
+export function placeEntity(
+  doc: LevelDoc,
+  catalog: ContentCatalog,
+  prefab: string | null,
+  x: number,
+  z: number,
+  opts?: PlaceEntityOptions,
+): EditResult {
+  const y = opts?.y ? Math.round(opts.y * 10) / 10 : 0;
+  const at: [number, number, number] = [snap(x), y, snap(z)];
   let entity: EntityDoc;
   if (prefab === null) {
-    entity = { kind: 'marker', id: freeId(doc, 'marker'), at };
+    const marker: Extract<EntityDoc, { kind: 'marker' }> = { kind: 'marker', id: freeId(doc, 'marker'), at };
+    if (opts?.yawRad !== undefined) marker.yawRad = roundYaw(opts.yawRad);
+    if (opts?.radius !== undefined && opts.radius > 0) marker.radius = opts.radius;
+    entity = marker;
   } else {
     const p = catalog.get(ContentFormat.Structure, prefab);
     if (!p) return { ok: false, error: `no structure "${prefab}"` };
-    entity = { kind: p.kind, prefab, at };
+    entity = opts?.yawRad !== undefined ? { kind: p.kind, prefab, at, yawRad: roundYaw(opts.yawRad) } : { kind: p.kind, prefab, at };
   }
   return { ok: true, doc: { ...doc, entities: [...(doc.entities ?? []), entity] } };
 }
@@ -471,6 +498,71 @@ export function shiftCheckpoint(doc: LevelDoc, index: number, at: number, by: -1
   if (!m || !list[at] || to < 0 || to >= list.length) return { ok: true, doc };
   [list[at], list[to]] = [list[to], list[at]];
   return { ok: true, doc: withMission(doc, index, { ...m, checkpoints: list }) };
+}
+
+/** Coordinates of a mission's last waypoint (its last checkpoint, or its start marker). */
+export function missionLastWaypoint(doc: LevelDoc, index: number): { id: string; x: number; y: number; z: number } | null {
+  const m = missionAt(doc, index);
+  if (!m) return null;
+  const targetId = m.checkpoints && m.checkpoints.length > 0 ? m.checkpoints[m.checkpoints.length - 1] : m.start;
+  const marker = (doc.entities ?? []).find((e) => e.kind === 'marker' && e.id === targetId);
+  if (!marker || marker.kind !== 'marker') return null;
+  return { id: marker.id, x: marker.at[0], y: marker.at[1], z: marker.at[2] };
+}
+
+export interface RouteCheckpointInput {
+  x: number;
+  z: number;
+  y?: number;
+  radius?: number;
+  autoOrient?: boolean;
+  existingMarkerId?: string;
+}
+
+/**
+ * Adds a checkpoint stop along a mission route on the map. Attaches `existingMarkerId`
+ * when supplied, or drops a new marker at (`x`, `y ?? 0`, `z`) oriented forward from
+ * the previous waypoint along the route.
+ */
+export function appendRouteCheckpoint(
+  doc: LevelDoc,
+  catalog: ContentCatalog,
+  index: number,
+  input: RouteCheckpointInput,
+): EditResult {
+  const m = missionAt(doc, index);
+  if (!m) return { ok: false, error: `no mission ${index}` };
+  if (input.existingMarkerId) return addCheckpoint(doc, index, input.existingMarkerId);
+  const sx = snap(input.x);
+  const sz = snap(input.z);
+  const prev = missionLastWaypoint(doc, index);
+  let yawRad: number | undefined;
+  if (input.autoOrient !== false && prev && Math.hypot(sx - prev.x, sz - prev.z) >= 1) {
+    yawRad = waypointYawFromTo(prev.x, prev.z, sx, sz);
+  }
+  const radius =
+    input.radius !== undefined && Math.abs(input.radius - DEFAULT_CHECKPOINT_RADIUS_M) > 1e-6 ? input.radius : undefined;
+  const placed = placeEntity(doc, catalog, null, sx, sz, { y: input.y, yawRad, radius });
+  if (!placed.ok) return placed;
+  const id = placed.doc.entities!.at(-1)!.id!;
+  return addCheckpoint(placed.doc, index, id);
+}
+
+/** Removes the last occurrence of `markerId` from a mission's checkpoints. */
+export function removeCheckpointByMarker(doc: LevelDoc, index: number, markerId: string): EditResult {
+  const m = missionAt(doc, index);
+  if (!m) return { ok: false, error: `no mission ${index}` };
+  const list = m.checkpoints ?? [];
+  const at = list.lastIndexOf(markerId);
+  if (at < 0) return { ok: false, error: `"${markerId}" is not in this mission's route` };
+  return removeCheckpoint(doc, index, at);
+}
+
+export function clearCheckpoints(doc: LevelDoc, index: number): EditResult {
+  const m = missionAt(doc, index);
+  if (!m) return { ok: false, error: `no mission ${index}` };
+  if ((m.checkpoints ?? []).length === 0) return { ok: true, doc };
+  return { ok: true, doc: withMission(doc, index, { ...m, checkpoints: [] }) };
 }
 
 /** Sets (or removes) one field of the level's population. */

@@ -1,4 +1,20 @@
+import type { TextureMipStreamer } from './mipStreamer';
+
 export type TextureHandle = WebGLTexture;
+
+function downsampleForInitialMip(src: HTMLCanvasElement, factor = 4): HTMLCanvasElement {
+  const w = Math.max(4, Math.floor(src.width / factor));
+  const h = Math.max(4, Math.floor(src.height / factor));
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(src, 0, 0, w, h);
+  }
+  return c;
+}
 
 function uploadCanvasTexture(
   gl: WebGL2RenderingContext,
@@ -43,6 +59,7 @@ export interface ProceduralTextureSet {
   white: WebGLTexture;
   asphaltGrid: WebGLTexture;
   asphaltRoad: WebGLTexture;
+  asphaltPlain: WebGLTexture;
   sidewalkTile: WebGLTexture;
   rampHazard: WebGLTexture;
   crateWood: WebGLTexture;
@@ -107,15 +124,16 @@ function createWindowFacade(
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, 64, 64);
 
-  // Subtle horizontal floor bands
+  // Horizontal architectural floor spandrels + shadow under-bevel
   ctx.fillStyle = frame;
   for (let y = 0; y < 64; y += 16) {
-    ctx.fillRect(0, y, 64, 2);
+    ctx.fillRect(0, y, 64, 3);
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    ctx.fillRect(0, y + 3, 64, 1);
+    ctx.fillStyle = frame;
   }
 
-  // 4x4 window grid per tile. Alpha marks the windows whose lights come on after
-  // dark (the scene shader reads 1 - alpha): the ones lit by day fully, and about
-  // a third of the dark ones a little less.
+  // 4x4 window grid per tile. Alpha < 1 marks windows that light up after dark.
   const lit = rgbOf(winLit);
   const dark = rgbOf(winDark);
   for (let row = 0; row < 4; row++) {
@@ -125,10 +143,13 @@ function createWindowFacade(
       ctx.fillStyle = frame;
       ctx.fillRect(col * 16 + 2, row * 16 + 3, 12, 11);
       ctx.clearRect(col * 16 + 3, row * 16 + 4, 10, 9);
-      if (h > 195) ctx.fillStyle = `rgba(${lit[0]}, ${lit[1]}, ${lit[2]}, 0.8)`;
-      else if (night > 175) ctx.fillStyle = `rgba(${dark[0]}, ${dark[1]}, ${dark[2]}, 0.86)`;
+      if (h > 195) ctx.fillStyle = `rgba(${lit[0]}, ${lit[1]}, ${lit[2]}, 0.78)`;
+      else if (night > 165) ctx.fillStyle = `rgba(${dark[0]}, ${dark[1]}, ${dark[2]}, 0.84)`;
       else ctx.fillStyle = winDark;
       ctx.fillRect(col * 16 + 3, row * 16 + 4, 10, 9);
+      // Subtle top glass reflection band (opaque so unlit windows keep sky sheen)
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+      ctx.fillRect(col * 16 + 3, row * 16 + 4, 10, 2);
     }
   }
   return c;
@@ -142,18 +163,29 @@ export function paintTexture(look: TextureLook): HTMLCanvasElement {
       return createWindowFacade(look.base, look.accent ?? '#1e293b', look.detail ?? '#334155', look.highlight ?? '#fde68a', look.seed ?? 0);
 
     case 'road': {
-      // Asphalt with crisp 1999 lane markings: a double centre stripe and shoulder lines.
+      // Asphalt with subtle wheel-track wear, double yellow centreline, dashed lane lines and shoulder lines.
       const [c, ctx] = makeCanvas(128);
       for (let y = 0; y < 128; y += 2) {
         for (let x = 0; x < 128; x += 2) {
           const hash = ((x * 49979687) ^ (y * 67867967)) & 255;
-          ctx.fillStyle = shade(base, (hash % 14) - 7);
+          // Polished tire tracks down left & right lanes
+          const wearL = Math.exp(-Math.pow((x - 32) / 14, 2)) * 5;
+          const wearR = Math.exp(-Math.pow((x - 96) / 14, 2)) * 5;
+          ctx.fillStyle = shade(base, (hash % 14) - 7 - (wearL + wearR));
           ctx.fillRect(x, y, 2, 2);
         }
       }
+      // Double yellow centerline
       ctx.fillStyle = look.accent ?? '#eab308';
       ctx.fillRect(61, 0, 2, 128);
       ctx.fillRect(65, 0, 2, 128);
+      // Dashed white multi-lane dividers
+      ctx.fillStyle = 'rgba(226, 232, 240, 0.72)';
+      for (let y = 8; y < 128; y += 32) {
+        ctx.fillRect(31, y, 2, 14);
+        ctx.fillRect(95, y, 2, 14);
+      }
+      // Crisp shoulder lines
       ctx.fillStyle = look.highlight ?? '#cbd5e1';
       ctx.fillRect(4, 0, 2, 128);
       ctx.fillRect(122, 0, 2, 128);
@@ -266,8 +298,21 @@ export function paintTexture(look: TextureLook): HTMLCanvasElement {
  * Builds the texture set: fixed textures for props, tyres and the proving
  * ground, and one painted texture per themed slot from `looks`.
  */
-export function createProceduralTextures(gl: WebGL2RenderingContext, looks: ThemedTextureLooks): ProceduralTextureSet {
-  const themed = (slot: ThemedTextureSlot) => uploadCanvasTexture(gl, paintTexture(looks[slot]), true, true);
+export function createProceduralTextures(
+  gl: WebGL2RenderingContext,
+  looks: ThemedTextureLooks,
+  mipStreamer?: TextureMipStreamer,
+): ProceduralTextureSet {
+  const themed = (slot: ThemedTextureSlot) => {
+    const fullCanvas = paintTexture(looks[slot]);
+    if (mipStreamer) {
+      const coarse = downsampleForInitialMip(fullCanvas, 4);
+      const tex = uploadCanvasTexture(gl, coarse, true, true);
+      mipStreamer.register(slot, tex, fullCanvas, 0);
+      return tex;
+    }
+    return uploadCanvasTexture(gl, fullCanvas, true, true);
+  };
 
   // White 2x2 fallback
   const [wCanvas, wCtx] = makeCanvas(2);
@@ -342,10 +387,23 @@ export function createProceduralTextures(gl: WebGL2RenderingContext, looks: Them
   hCtx.fillRect(0, 22, 32, 4);
   const hydrantRed = uploadCanvasTexture(gl, hCanvas, true, true);
 
+  // Plain weathered asphalt (no crossing yellow/white lane markings) for junction caps, pads, and local streets.
+  const plainBase = rgbOf(looks.asphaltRoad.base);
+  const [pCanvas, pCtx] = makeCanvas(128);
+  for (let y = 0; y < 128; y += 2) {
+    for (let x = 0; x < 128; x += 2) {
+      const hash = ((x * 49979687) ^ (y * 67867967)) & 255;
+      pCtx.fillStyle = shade(plainBase, (hash % 12) - 6);
+      pCtx.fillRect(x, y, 2, 2);
+    }
+  }
+  const asphaltPlain = uploadCanvasTexture(gl, pCanvas, true, true);
+
   return {
     white,
     asphaltGrid,
     asphaltRoad: themed('asphaltRoad'),
+    asphaltPlain,
     sidewalkTile: themed('sidewalkTile'),
     rampHazard: themed('rampHazard'),
     crateWood,

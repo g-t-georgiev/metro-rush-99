@@ -15,6 +15,7 @@ import { AgentPhysicsBody, RaycastVehicle, restRideHeight, vehicleConfigFromSpec
 import { CityRoadGraph } from './cityBake';
 import { cityCrosswalks, CROSSING_SPEED } from './crosswalks';
 import type { PedestrianLook, ResolvedPopulation } from './content/population';
+import { generateTrafficPlateCode, pickTrafficPaintTint } from './trafficBubble';
 import type { VehicleArchetypeSpec } from './vehicles';
 
 type RGBA = [number, number, number, number];
@@ -99,6 +100,12 @@ export class EntityFactory {
     this.population.traffic.forEach(({ spec, cruiseSpeedMs }, i) => {
       const node = nodes[(i * 2 + 1) % nodes.length];
       const eid = this.ecs.createEntity();
+      const tint =
+        spec.id === 'taxi'
+          ? ([1, 0.88, 0.25, 1] as RGBA)
+          : spec.bodyStyle === 'bus'
+            ? ([1, 1, 1, 1] as RGBA)
+            : pickTrafficPaintTint(i * 13 + spec.id.length);
       this.addVehicleParts(eid, {
         body: makeBody(
           node.x + 4.2,
@@ -106,17 +113,22 @@ export class EntityFactory {
           node.z + 4.2,
           spec.mass,
           Math.max(1.4, (spec.halfLength + spec.halfWidth) * 0.52),
+          spec,
         ),
         spec,
-        tint: [1, 1, 1, 1],
+        tint,
         reflectStrength: 0.25,
         shadowAlpha: 0.5,
         shadow: vehicleShadow(spec),
         active: true,
+        kinematicOnly: true,
       });
+      const brain = new TrafficBrainComponent(spec.id, cruiseSpeedMs, hornPitch(spec));
+      brain.paintTint = tint;
+      brain.plateCode = generateTrafficPlateCode(i + 17);
       this.ecs
         .addComponent(eid, RouteFollowerComponent, new RouteFollowerComponent(node.id, node.neighbors[0] ?? 0))
-        .addComponent(eid, TrafficBrainComponent, new TrafficBrainComponent(spec.id, cruiseSpeedMs, hornPitch(spec)));
+        .addComponent(eid, TrafficBrainComponent, brain);
       ids.push(eid);
     });
     return ids;
@@ -130,7 +142,7 @@ export class EntityFactory {
       const node = nodes[(i * 7 + 3) % nodes.length];
       const eid = this.ecs.createEntity();
       this.addVehicleParts(eid, {
-        body: makeBody(node.x - 4, restRideHeight(spec), node.z - 4, spec.mass, POLICE_RADIUS),
+        body: makeBody(node.x - 4, restRideHeight(spec), node.z - 4, spec.mass, POLICE_RADIUS, spec),
         spec,
         tint: [1, 1, 1, 1],
         reflectStrength: 0.35,
@@ -151,7 +163,7 @@ export class EntityFactory {
     return this.population.rivals.map(({ name, spec, speedMs, carClass }) => {
       const eid = this.ecs.createEntity();
       this.addVehicleParts(eid, {
-        body: makeBody(-30, restRideHeight(spec), 60, spec.mass, RIVAL_RADIUS),
+        body: makeBody(-30, restRideHeight(spec), 60, spec.mass, RIVAL_RADIUS, spec),
         spec,
         tint: [1, 1, 1, 1],
         reflectStrength: 0.4,
@@ -169,7 +181,7 @@ export class EntityFactory {
     return this.population.tailTargets.map(({ missionId, spec }) => {
       const eid = this.ecs.createEntity();
       this.addVehicleParts(eid, {
-        body: makeBody(-30, restRideHeight(spec), 60, spec.mass, RIVAL_RADIUS),
+        body: makeBody(-30, restRideHeight(spec), 60, spec.mass, RIVAL_RADIUS, spec),
         spec,
         tint: [1, 1, 1, 1],
         reflectStrength: 0.3,
@@ -248,11 +260,14 @@ export class EntityFactory {
       shadowAlpha: number;
       shadow: { width: number; length: number };
       active: boolean;
+      kinematicOnly?: boolean;
     },
   ): void {
     const { body } = parts;
-    // The same car physics as the player's: the AI drives it with inputs (aiDriver.ts).
-    const vehicle = new RaycastVehicle(body.position.x, body.position.y, body.position.z, body.headingRad, vehicleConfigFromSpec(parts.spec));
+    // Civilian traffic starts in lightweight kinematic mode and borrows a RaycastVehicle on collision.
+    const vehicle = parts.kinematicOnly
+      ? null
+      : new RaycastVehicle(body.position.x, body.position.y, body.position.z, body.headingRad, vehicleConfigFromSpec(parts.spec));
     this.ecs
       .addComponent(eid, KinematicBodyComponent, new KinematicBodyComponent(body, vehicle))
       .addComponent(eid, SteeringComponent, new SteeringComponent())
@@ -261,12 +276,21 @@ export class EntityFactory {
   }
 }
 
-function makeBody(x: number, y: number, z: number, mass: number, radius: number): AgentPhysicsBody {
+function makeBody(
+  x: number,
+  y: number,
+  z: number,
+  mass: number,
+  radius: number,
+  spec: Pick<VehicleArchetypeSpec, 'halfWidth' | 'halfLength'>,
+): AgentPhysicsBody {
   return {
     position: vec3.create(x, y, z),
     velocity: vec3.create(),
     mass,
     radius,
+    halfWidth: spec.halfWidth * 0.95,
+    halfLength: spec.halfLength * 0.95,
     stunTimer: 0,
     headingRad: 0,
     rideHeight: y,
