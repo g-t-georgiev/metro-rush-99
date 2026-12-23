@@ -202,6 +202,8 @@ export class TrafficBrainComponent extends Component {
   public readonly honk: HonkState = createHonkState();
   /** Seconds held up by something that is not moving. */
   public stuckSec = 0;
+  /** Seconds off its road, counted back down while on it. */
+  public lostSec = 0;
   /** Seconds left of pulling out into the next lane to get around it. */
   public swerveTimer = 0;
   /** Seconds left of pulling onto the shoulder/curb apron to give way to the player. */

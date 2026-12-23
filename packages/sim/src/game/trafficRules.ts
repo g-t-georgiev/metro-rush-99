@@ -173,6 +173,61 @@ export function followSpeedLimit(
   return limit;
 }
 
+/** Someone on foot in the road, and how they move (m/s). */
+export interface PersonOnRoad {
+  x: number;
+  z: number;
+  vx: number;
+  vz: number;
+}
+
+/** Drivers look this far down their path for people in the road. */
+const PEOPLE_AHEAD_M = 32;
+/** They stop this far short of them. */
+const PEOPLE_GAP_M = 3;
+/** They leave this much room beside the car. */
+const PEOPLE_SIDE_M = 1.1;
+/** Where the person will be this much later counts too. */
+const PEOPLE_AHEAD_SEC = [0, 0.7, 1.4];
+/** How hard a driver brakes for people (m/s²). */
+const PEOPLE_BRAKE = 4;
+
+/**
+ * Highest speed that still stops short of the people in the car's way. Its
+ * path runs from the car through `via` (where it steers) and on along (dirX, dirZ).
+ */
+export function peopleSpeedLimit(
+  self: Readonly<TrafficObstacle>,
+  via: { x: number; z: number },
+  dirX: number,
+  dirZ: number,
+  people: readonly Readonly<PersonOnRoad>[],
+  cruise: number,
+  halfWidth: number,
+  halfLength: number,
+): number {
+  const viaLen = Math.hypot(via.x - self.x, via.z - self.z);
+  const inX = viaLen > 0.1 ? (via.x - self.x) / viaLen : -Math.sin(self.headingRad);
+  const inZ = viaLen > 0.1 ? (via.z - self.z) / viaLen : -Math.cos(self.headingRad);
+  const room = halfWidth + PEOPLE_SIDE_M;
+  let limit = cruise;
+  for (const p of people) {
+    if (Math.abs(p.x - self.x) > PEOPLE_AHEAD_M || Math.abs(p.z - self.z) > PEOPLE_AHEAD_M) continue;
+    for (const t of PEOPLE_AHEAD_SEC) {
+      const x = p.x + p.vx * t;
+      const z = p.z + p.vz * t;
+      const near = (x - self.x) * inX + (z - self.z) * inZ;
+      const past = (x - via.x) * dirX + (z - via.z) * dirZ;
+      let along = Infinity;
+      if (near > 0 && near <= viaLen && Math.abs((x - self.x) * inZ - (z - self.z) * inX) < room) along = near;
+      else if (past > 0 && Math.abs((x - via.x) * dirZ - (z - via.z) * dirX) < room) along = viaLen + past;
+      if (along > PEOPLE_AHEAD_M) continue;
+      limit = Math.min(limit, Math.sqrt(2 * PEOPLE_BRAKE * Math.max(0, along - halfLength - PEOPLE_GAP_M)));
+    }
+  }
+  return limit;
+}
+
 /**
  * Prevents "blocking the box" at dense signalized crossroads: even on a green
  * light, hold behind the stop line if cross-traffic is still clearing the box

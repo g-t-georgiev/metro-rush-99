@@ -1,6 +1,6 @@
 import { cellKey } from '../engine/cellKey';
 import { clamp } from '../engine/math';
-import { RaycastVehicle, StaticBoxCollider, StaticCollider } from '../engine/physics';
+import { RaycastVehicle, StaticCollider } from '../engine/physics';
 import type { CitySim } from './citySim';
 import { lineOfSightClear } from './roadRoute';
 import type { VehicleArchetypeSpec } from './vehicles';
@@ -48,6 +48,10 @@ const MIRROR_RANGE_M = 220;
 const HEADLESS_RANGE_M = 340;
 /** Only things taller than this hide a car behind them. */
 const SIGHT_BLOCK_M = 4;
+/** Something that starts higher than this can be seen under. */
+const SIGHT_UNDER_M = 1.5;
+/** Half the room a car takes up seen from the side, and a little more. */
+const SIGHT_SIDE_M = 3;
 
 /** Minimum hysteresis gap between spawn & despawn radii to prevent edge thrashing. */
 export const BUBBLE_HYSTERESIS_MIN_M = 50;
@@ -142,11 +146,18 @@ export function isSpotVisibleToPlayer(
   if (dist > range) return false;
   scratch.length = 0;
   const cols = city.spatialGrid.queryRadius((eyeX + x) * 0.5, (eyeZ + z) * 0.5, dist * 0.5 + 4, scratch);
-  // Only something taller than a car hides one: barriers and low walls don't.
+  // Only something taller than a car that stands on the ground hides one: barriers, low walls and raised roads don't.
   let tall = 0;
-  for (let i = 0; i < cols.length; i++) if (cols[i].kind === 'box' && (cols[i] as StaticBoxCollider).max.y > SIGHT_BLOCK_M) cols[tall++] = cols[i];
+  for (let i = 0; i < cols.length; i++) {
+    const c = cols[i];
+    if (c.kind === 'box' && c.max.y > SIGHT_BLOCK_M && c.min.y < SIGHT_UNDER_M) cols[tall++] = c;
+  }
   cols.length = tall;
-  return lineOfSightClear(cols, eyeX, eyeZ, x, z);
+  if (lineOfSightClear(cols, eyeX, eyeZ, x, z)) return true;
+  // Behind a corner with its middle, a car can still stick out on either side.
+  const sideX = (-(z - eyeZ) / dist) * SIGHT_SIDE_M;
+  const sideZ = ((x - eyeX) / dist) * SIGHT_SIDE_M;
+  return lineOfSightClear(cols, eyeX, eyeZ, x + sideX, z + sideZ) || lineOfSightClear(cols, eyeX, eyeZ, x - sideX, z - sideZ);
 }
 
 export type BubbleTimeOfDay = 'morning' | 'noon' | 'evening' | 'night';
