@@ -13,6 +13,7 @@ import { ParticleSystem } from '../engine/particles';
 import { DetachablePartKey, intersectObb2D, ObbHit2D, restRideHeight } from '@metro/sim/engine/physics';
 import { findVehicleSpec } from '@metro/sim/game/vehicles';
 import type { WheelLayout } from '../engine/vehicleMesh';
+import { WHEEL_RISE_M } from '../engine/wheelArches';
 import { GPUMesh, InstancedMeshBatch, RenderItem, WebGL2Renderer } from '../engine/renderer';
 import type { DecalRingBuffer } from '../engine/decalRingBuffer';
 import { Camera, TransformNode } from '@metro/sim/engine/scene';
@@ -879,12 +880,15 @@ export class WebGLRenderSystem extends System {
       bodyTint[2] = tintShade * (1 - dmgRatio * 0.15);
       bodyTint[3] = 1;
 
+      // Drawn inside the arches the body has for them (the physics keeps its own track and travel).
+      const drawnWheelX = (x: number) => (car.wheelLayout ? Math.sign(x) * car.wheelLayout.trackX : x);
+      const maxWheelY = car.wheelLayout ? car.wheelLayout.centerY + WHEEL_RISE_M : Infinity;
       if (car.knuckleNodes && car.suspensionArmNodes) {
         // Articulated steering knuckles (calipers + wheel+rotor child) & suspension wishbones.
         for (let wIdx = 0; wIdx < 4; wIdx++) {
           const w = car.vehicle.wheels[wIdx];
           const kNode = car.knuckleNodes[wIdx];
-          vec3.set(kNode.position, w.localOffset.x, w.visualYOffset, w.localOffset.z);
+          vec3.set(kNode.position, drawnWheelX(w.localOffset.x), Math.min(w.visualYOffset, maxWheelY), w.localOffset.z);
           quat.fromEulerYXZ(
             knuckleRot,
             w.toeRad + (w.sideSign < 0 ? Math.PI : 0),
@@ -898,7 +902,7 @@ export class WebGLRenderSystem extends System {
           quat.fromAxisAngle(wNode.rotation, AXIS_X, w.sideSign < 0 ? -w.spinAngle : w.spinAngle);
 
           const armNode = car.suspensionArmNodes[wIdx];
-          vec3.set(armNode.position, w.localOffset.x * 0.96, w.visualYOffset, w.localOffset.z);
+          vec3.set(armNode.position, drawnWheelX(w.localOffset.x) * 0.96, Math.min(w.visualYOffset, maxWheelY), w.localOffset.z);
           quat.fromEulerYXZ(
             armRot,
             w.sideSign < 0 ? Math.PI : 0,
@@ -911,7 +915,7 @@ export class WebGLRenderSystem extends System {
         for (let wIdx = 0; wIdx < 4; wIdx++) {
           const w = car.vehicle.wheels[wIdx];
           const wNode = car.wheelNodes[wIdx];
-          vec3.set(wNode.position, w.localOffset.x, w.visualYOffset, w.localOffset.z);
+          vec3.set(wNode.position, drawnWheelX(w.localOffset.x), Math.min(w.visualYOffset, maxWheelY), w.localOffset.z);
           quat.fromEulerYXZ(steerQ, w.steerAngle, 0, 0);
           if (w.localOffset.x < 0) {
             quat.fromEulerYXZ(flipQ, Math.PI, 0, 0);

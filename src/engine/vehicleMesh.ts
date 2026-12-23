@@ -1,4 +1,7 @@
 import type { BodyStyle } from '@metro/content';
+import { restRideHeight } from '@metro/sim/engine/physics';
+import type { VehicleArchetypeSpec } from '@metro/sim/game/vehicles';
+import { addWheelHousings, cutWheelHousings, drawnTrackX, wheelHousing, WheelHousing } from './wheelArches';
 import { createBuilder, MeshBuilder, MeshData, RGB } from './mesh';
 
 /**
@@ -189,7 +192,7 @@ export function createWheelMesh(
   return b.build();
 }
 
-/** Where a car's wheels are, relative to its body origin (from its spec). */
+/** Where a car's wheels are drawn, relative to its body origin (`wheelLayoutOf`). */
 export interface WheelLayout {
   trackX: number;
   frontZ: number;
@@ -197,6 +200,9 @@ export interface WheelLayout {
   radius: number;
   /** Height of the wheel centres (negative: below the body origin). */
   centerY: number;
+  /** Width of a tyre and how far the front ones turn. */
+  width: number;
+  lockRad: number;
 }
 
 /** The measurements of each body style that its shared details hang on. */
@@ -215,6 +221,8 @@ interface BodyDims {
   exhaustX: readonly number[];
   /** Bigger mirrors on stalks (bus, truck). */
   tallMirrors?: boolean;
+  /** The wheels stand clear of the body, under mudguards. */
+  openWheels?: boolean;
 }
 
 const BODY_DIMS: Record<BodyStyle, BodyDims> = {
@@ -231,8 +239,32 @@ const BODY_DIMS: Record<BodyStyle, BodyDims> = {
   wagon: { halfW: 0.92, frontZ: -2.3, rearZ: 2.3, sillY: 0.06, beltY: 0.47, mirrorZ: -0.66, mirrorY: 0.62, plateY: 0.15, doorSeamsZ: [-0.4, 0.65], exhaustX: [-0.5] },
   rally: { halfW: 0.89, frontZ: -1.95, rearZ: 1.95, sillY: 0.07, beltY: 0.47, mirrorZ: -0.62, mirrorY: 0.62, plateY: 0.16, doorSeamsZ: [-0.35, 0.6], exhaustX: [0.48] },
   van: { halfW: 1.0, frontZ: -2.6, rearZ: 2.6, sillY: 0.12, beltY: 0.95, mirrorZ: -1.55, mirrorY: 1.3, plateY: 0.26, doorSeamsZ: [-0.95, 0.05], exhaustX: [0.6], tallMirrors: true },
-  dune: { halfW: 0.95, frontZ: -1.85, rearZ: 1.85, sillY: 0.12, beltY: 0.3, mirrorZ: -0.35, mirrorY: 0.95, plateY: 0.3, doorSeamsZ: [], exhaustX: [-0.3, 0.3] },
+  dune: { halfW: 0.95, frontZ: -1.85, rearZ: 1.85, sillY: 0.12, beltY: 0.3, mirrorZ: -0.35, mirrorY: 0.95, plateY: 0.3, doorSeamsZ: [], exhaustX: [-0.3, 0.3], openWheels: true },
 };
+
+/**
+ * Where a car's wheels are drawn. Its physics keeps the spec's own track; the
+ * picture moves the wheels in where the body would be narrower than they are.
+ */
+export function wheelLayoutOf(spec: VehicleArchetypeSpec): WheelLayout {
+  const d = BODY_DIMS[spec.bodyStyle] ?? BODY_DIMS.coupe;
+  return {
+    trackX: d.openWheels ? spec.wheelTrackX : drawnTrackX(spec.wheelTrackX, spec.wheelWidth, d.halfW),
+    frontZ: spec.wheelBaseFrontZ,
+    rearZ: spec.wheelBaseRearZ,
+    radius: spec.wheelRadius,
+    centerY: spec.wheelRadius - restRideHeight(spec),
+    width: spec.wheelWidth,
+    lockRad: spec.maxSteerRad,
+  };
+}
+
+/** The space each axle's wheels need in a body of these measurements. */
+export function wheelHousingsOf(bodyStyle: BodyStyle, w: WheelLayout): WheelHousing[] {
+  const d = BODY_DIMS[bodyStyle] ?? BODY_DIMS.coupe;
+  const bottomY = d.sillY - bodyDropOffset(bodyStyle, d, w) - 0.02;
+  return [true, false].map((front) => wheelHousing(w, front, d.halfW, Math.min(bottomY, w.centerY + 0.05)));
+}
 
 /**
  * A box that narrows to its top: `bw` x `bl` at `yb`, `tw` x `tl` at `yt`,
@@ -295,21 +327,8 @@ function addBodyDetails(b: MeshBuilder, d: BodyDims, primary: RGB, wheels?: Whee
 
   for (const side of [1, -1]) {
     const x = side * d.halfW;
-    // Wheel wells strictly recessed inside body sides (never poking below sill or through fender paint) plus crisp fender arch flares.
-    const archX = side * Math.max(d.halfW + 0.02, w.trackX + 0.11);
-    const wellCenterX = side * Math.max(0.25, Math.min(d.halfW - 0.12, w.trackX - 0.06));
-    const wellBottom = Math.max(d.sillY - 0.02, w.centerY - w.radius * 0.15);
-    const wellTop = Math.min(d.beltY - 0.01, w.centerY + w.radius * 1.02);
-    const wellH = Math.max(0.14, wellTop - wellBottom);
-    const wellY = (wellBottom + wellTop) * 0.5;
-    const archTopY = Math.min(d.beltY + 0.02, w.centerY + w.radius * 1.07);
-    for (const z of [w.frontZ, w.rearZ]) {
-      b.addSubBox(wellCenterX, wellY, z, 0.18, wellH, w.radius * 2.18, well, well, well, well);
-      b.addSubBox(archX, archTopY, z, 0.07, 0.07, w.radius * 2.38, primary, dark, dark, dark);
-      b.addSubBox(archX + side * 0.012, archTopY - 0.032, z, 0.04, 0.034, w.radius * 2.44, trim, trim);
-    }
     // Sill between the wheels with aero skirt lip.
-    const sillLen = Math.max(0.2, w.rearZ - w.frontZ - w.radius * 2.55);
+    const sillLen = Math.max(0.2, w.rearZ - w.frontZ - w.radius * 2.75);
     b.addSubBox(x + side * 0.018, d.sillY + 0.04, (w.frontZ + w.rearZ) * 0.5, 0.07, 0.11, sillLen, trim, trim);
     // Door seams & flush door handles.
     for (const z of d.doorSeamsZ) {
@@ -558,11 +577,15 @@ function bodyDropOffset(bodyStyle: BodyStyle, d: BodyDims, wheels?: WheelLayout)
   return Math.min(0.36, desiredDrop, maxDropForFender);
 }
 
-function shiftMeshY(mesh: MeshData, dy: number): MeshData {
-  if (Math.abs(dy) < 1e-5) return mesh;
-  const pos = mesh.positions;
-  for (let i = 1; i < pos.length; i += 3) pos[i] += dy;
-  return mesh;
+/** Lowers a finished body (or its glass, without a `primary` colour) onto its wheels and opens the arches they turn in. */
+function finishBody(b: MeshBuilder, bodyStyle: BodyStyle, primary: RGB | null, drop: number, wheels?: WheelLayout): MeshData {
+  for (let i = 1; i < b.pos.length; i += 3) b.pos[i] -= drop;
+  if (wheels) {
+    const housings = wheelHousingsOf(bodyStyle, wheels);
+    cutWheelHousings(b, housings);
+    if (primary) addWheelHousings(b, housings, [primary[0] * 0.8, primary[1] * 0.8, primary[2] * 0.8], [0.04, 0.04, 0.05]);
+  }
+  return b.build();
 }
 
 /**
@@ -585,7 +608,7 @@ export function createVehicleBodyMesh(
   addStyleBody(b, bodyStyle, primaryColor);
   if (hasStripes) addRacingStripes(b, bodyStyle, primaryColor);
   addBodyDetails(b, d, primaryColor, adjustedWheels);
-  return shiftMeshY(b.build(), -drop);
+  return finishBody(b, bodyStyle, primaryColor, drop, wheels);
 }
 
 /**
@@ -608,8 +631,8 @@ export function createVehicleBodyMeshes(
   if (hasStripes) addRacingStripes(b, bodyStyle, primaryColor);
   addBodyDetails(b, d, primaryColor, adjustedWheels);
   return {
-    body: shiftMeshY(b.build(), -drop),
-    glass: shiftMeshY(g.build(), -drop),
+    body: finishBody(b, bodyStyle, primaryColor, drop, wheels),
+    glass: finishBody(g, bodyStyle, null, drop, wheels),
   };
 }
 

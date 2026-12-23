@@ -35,7 +35,9 @@ skill says something else, these rules win:
 
 - `src/engine/` — Custom vanilla WebGL2 renderer (`renderer.ts`), math library
   (`math.ts`), procedural 3D meshes (`mesh.ts`; cars in `vehicleMesh.ts`, one
-  shaped body per `bodyStyle` plus wheels, arches, mirrors and lights),
+  shaped body per `bodyStyle` plus wheels, mirrors and lights; `wheelArches.ts`
+  cuts the wheel openings into any body for full lock and spring travel, so
+  place wheels from `wheelLayoutOf`, never from the spec's own track),
   fixed-timestep loop (`time.ts`),
   raycast vehicle physics & spatial hash grid (`physics.ts`), audio engine
   (`audio.ts`: buses and game cues; `soundPlayer.ts` plays JSON sound
