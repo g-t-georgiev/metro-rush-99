@@ -1,20 +1,64 @@
 import { Eye, EyeOff } from 'lucide-react';
-import { MIRROR_RECT } from '../../game/mirrorLayout';
+import { useLayoutEffect, useState } from 'react';
+import { mirrorFrame, mirrorGlass, mirrorView, type Rect } from '../../game/mirrorLayout';
 import { useGameWorld } from '../../hooks';
 import { useTelemetry } from '../useTelemetry';
 
+/** The HUD parts the mirror fits between, marked with `data-hud`. */
+const NEIGHBOURS = ['header', 'minimap', 'mission'] as const;
+
+/** Measures the room between the HUD's top panels and keeps up as they resize. */
+function useMirrorFrame(): Rect | null {
+  const [frame, setFrame] = useState<Rect | null>(null);
+  useLayoutEffect(() => {
+    const find = (name: string) => document.querySelector(`[data-hud="${name}"]`);
+    const measure = () => {
+      const [header, minimap, mission] = NEIGHBOURS.map((n) => find(n)?.getBoundingClientRect());
+      const next = mirrorFrame({
+        width: window.innerWidth,
+        height: window.innerHeight,
+        top: header?.bottom ?? 0,
+        left: minimap?.right ?? 0,
+        right: mission?.left ?? window.innerWidth,
+      });
+      setFrame((cur) => (cur && next && cur.x === next.x && cur.y === next.y && cur.w === next.w ? cur : next));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    for (const n of NEIGHBOURS) {
+      const el = find(n);
+      if (el) observer.observe(el);
+    }
+    window.addEventListener('resize', measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, []);
+  return frame;
+}
+
 /**
- * Option A tapered, beveled automotive rear-view mirror frame aligned to
- * `MIRROR_RECT` (where WebGLRenderSystem renders the mirror inset). Toggleable
- * with `KeyU` or the corner button.
+ * Tapered, beveled rear-view mirror housing round the view the renderer draws
+ * (`mirrorView`). It takes the room the HUD leaves and goes away when there is
+ * too little. Toggled with `KeyU` or the corner button.
  */
 export function RearViewMirrorFrame() {
   const world = useGameWorld();
   const enabled = useTelemetry((s) => s.rearViewMirror);
+  const frame = useMirrorFrame();
 
+  useLayoutEffect(() => {
+    mirrorView.glass = enabled && frame ? mirrorGlass(frame, window.innerWidth, window.innerHeight) : null;
+    return () => {
+      mirrorView.glass = null;
+    };
+  }, [enabled, frame]);
+
+  if (!frame) return null;
   if (!enabled) {
     return (
-      <div className="pointer-events-auto hidden sm:flex absolute top-[8.8%] left-1/2 -translate-x-1/2 z-10">
+      <div className="pointer-events-auto flex absolute left-1/2 -translate-x-1/2 z-10" style={{ top: frame.y }}>
         <button
           type="button"
           onClick={() => world?.toggleRearViewMirror()}
@@ -30,13 +74,8 @@ export function RearViewMirrorFrame() {
 
   return (
     <div
-      className="pointer-events-none absolute z-10 hidden sm:block group"
-      style={{
-        left: `${MIRROR_RECT.x * 100}%`,
-        top: `${MIRROR_RECT.y * 100}%`,
-        width: `${MIRROR_RECT.w * 100}%`,
-        height: `${MIRROR_RECT.h * 100}%`,
-      }}
+      className="pointer-events-none absolute z-10 group"
+      style={{ left: frame.x, top: frame.y, width: frame.w, height: frame.h }}
     >
       {/* Tapered beveled housing border overlay */}
       <svg

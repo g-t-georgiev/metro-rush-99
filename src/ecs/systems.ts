@@ -17,7 +17,7 @@ import { GPUMesh, InstancedMeshBatch, RenderItem, WebGL2Renderer } from '../engi
 import type { DecalRingBuffer } from '../engine/decalRingBuffer';
 import { Camera, TransformNode } from '@metro/sim/engine/scene';
 import { SnapshotBuffer } from '../engine/snapshotBuffer';
-import { MIRROR_INNER_RECT, MIRROR_MIN_CSS_WIDTH, MIRROR_RECT } from '../game/mirrorLayout';
+import { mirrorView } from '../game/mirrorLayout';
 import { RealtimeClient } from '../network/RealtimeClient';
 import {
   ActiveComponent,
@@ -1170,8 +1170,6 @@ export class WebGLRenderSystem extends System {
     }
   }
 
-  /** Where the rear-view mirror sits on screen, in fractions of the canvas (top centre). */
-  public static readonly MIRROR_RECT = MIRROR_RECT;
   public mirrorEnabled = true;
   private readonly mirrorCamera = (() => {
     const cam = new Camera();
@@ -1187,6 +1185,9 @@ export class WebGLRenderSystem extends System {
     batches: readonly InstancedMeshBatch[],
     halfLength: number,
   ): void {
+    // The HUD says where the glass is, and leaves it out where it has no room for one.
+    const r = mirrorView.glass;
+    if (!r) return;
     const { mirrorPos: interpPos, mirrorFwd: fwd } = this.scratch;
     const cam = this.mirrorCamera;
     // Just behind the rear bumper at roof height, looking back along the road.
@@ -1197,10 +1198,7 @@ export class WebGLRenderSystem extends System {
     const bz = fz / len;
     vec3.set(cam.position, interpPos.x - bx * (halfLength + 0.4), interpPos.y + 1.35, interpPos.z - bz * (halfLength + 0.4));
     vec3.set(cam.target, cam.position.x - bx * 30, interpPos.y + 0.9, cam.position.z - bz * 30);
-    const r = MIRROR_INNER_RECT;
     const canvas = this.renderer.gl.canvas as HTMLCanvasElement;
-    // Phones have no room for it next to the HUD (the frame is hidden there too).
-    if (canvas.clientWidth < MIRROR_MIN_CSS_WIDTH) return;
     cam.aspect = (r.w * canvas.width) / Math.max(1, r.h * canvas.height);
     cam.updateMatrices();
     this.renderer.renderInset(cam, items, batches, r, true);

@@ -25,9 +25,9 @@ export function TouchControls({ touchAdapter, transmissionMode }: TouchControlsP
   });
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-3 z-20 flex items-end justify-between px-3 sm:px-6 touch-none select-none">
+    <div className="pointer-events-none fixed inset-x-0 bottom-3 z-20 flex items-end justify-between gap-3 px-3 sm:px-6 touch-none select-none">
       {/* Left Hand: Steering Pad */}
-      <div className="pointer-events-auto flex items-center gap-2.5">
+      <div className="pointer-events-auto flex shrink-0 items-center gap-2.5">
         <button
           type="button"
           aria-label="Steer Left"
@@ -77,7 +77,7 @@ export function TouchControls({ touchAdapter, transmissionMode }: TouchControlsP
           </div>
         )}
 
-        <div className="flex items-end gap-2">
+        <div className="flex flex-wrap-reverse items-end justify-end gap-2">
           <button
             type="button"
             aria-label="N2O Nitro Boost"

@@ -103,7 +103,6 @@ export default function App() {
     <div className="relative w-screen h-[100dvh] overflow-hidden bg-slate-950 select-none touch-none">
       {/* Full-Viewport WebGL2 City Canvas */}
       <canvas ref={canvasRef} className={`w-full h-full block touch-none ${retroMode ? 'pixelated-canvas' : ''}`} />
-      {!replayActive && <RearViewMirrorFrame />}
       <SplashNotice />
       <RadioNotice />
       <ClassRaceNotice />
@@ -127,6 +126,7 @@ export default function App() {
       )}
 
       {/* Semantic HUD Overlay */}
+      {!replayActive && <RearViewMirrorFrame />}
       {!replayActive && (
         <div className="pointer-events-none absolute inset-0 z-10 flex flex-col justify-between p-2.5 sm:p-4 md:p-5">
           <div className="flex flex-col gap-2">
@@ -141,7 +141,7 @@ export default function App() {
 
             <div className="flex items-start justify-between gap-2">
               <MinimapPanel onOpenWorldMap={openWorldMap} />
-              <div className="flex flex-col items-end gap-2">
+              <div data-hud="mission" className="flex min-w-0 flex-col items-end gap-2">
                 <MissionBanner />
                 {touchEnabled && <CompactSpeedo />}
               </div>
@@ -153,7 +153,7 @@ export default function App() {
 
           <DisabledNotice />
 
-          <div className={`flex items-end justify-between gap-4 ${touchEnabled ? 'hidden sm:flex sm:mb-24' : 'flex'}`}>
+          <div className={`flex items-end justify-between gap-4 ${touchEnabled ? 'hidden sm:flex sm:mb-24 [@media(max-height:560px)]:hidden' : 'flex'}`}>
             <StatusLine />
             <Dashboard />
           </div>

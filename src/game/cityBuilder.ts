@@ -213,13 +213,13 @@ export function createCityWorld(
   // Roads at any angle and raised roads, merged into one mesh per tile and texture (a
   // city has hundreds of stretches): ground strips with round caps at the joins, then
   // deck slabs with crash barriers, round pads over raised joins, and pillars.
-  const tiles = new Map<string, { x: number; z: number; road: PlacedMesh[]; roadPlain: PlacedMesh[]; concrete: PlacedMesh[]; walk: PlacedMesh[] }>();
+  const tiles = new Map<string, { x: number; z: number; road: PlacedMesh[]; roadPlain: PlacedMesh[]; roadOneWay: PlacedMesh[]; concrete: PlacedMesh[]; walk: PlacedMesh[] }>();
   const tileOf = (x: number, z: number) => {
     const tx = Math.floor(x / ROAD_TILE_M);
     const tz = Math.floor(z / ROAD_TILE_M);
     const key = `${tx},${tz}`;
     let t = tiles.get(key);
-    if (!t) tiles.set(key, (t = { x: (tx + 0.5) * ROAD_TILE_M, z: (tz + 0.5) * ROAD_TILE_M, road: [], roadPlain: [], concrete: [], walk: [] }));
+    if (!t) tiles.set(key, (t = { x: (tx + 0.5) * ROAD_TILE_M, z: (tz + 0.5) * ROAD_TILE_M, road: [], roadPlain: [], roadOneWay: [], concrete: [], walk: [] }));
     return t;
   };
   const { nodes: roadNodes } = bake.roadGraph;
@@ -233,6 +233,11 @@ export function createCityWorld(
   const boundaryStubNodes = new Set<number>();
   for (const s of bake.groundBoundaryStubs) boundaryStubNodes.add(s.node);
   for (const s of bake.elevatedEdgeExits) boundaryStubNodes.add(s.node);
+
+  /** Dead ends at the map edge whose road is one-way: the bit drawn on past them is marked the same. */
+  const oneWayEnds = new Set<number>();
+  for (const e of bake.roadGraph.edges ?? []) if (e.oneWay) for (const id of [e.a, e.b]) if (boundaryStubNodes.has(id)) oneWayEnds.add(id);
+  for (const x of bake.edgeExits) if (bake.pathEdges.some((e) => e.oneWay && (e.a === x.node || e.b === x.node))) oneWayEnds.add(x.node);
 
   const capped = new Set<string>();
   for (let ei = 0; ei < bake.pathEdges.length; ei++) {
@@ -250,7 +255,8 @@ export function createCityWorld(
         ? PATH_ROAD_Y - 0.006 + (ei % 6) * 0.00035
         : PATH_ROAD_Y + (ei % 8) * 0.00045;
     const strip = createPlaneMesh(e.halfWidth * 2, len, 1, Math.max(1, Math.round(len / 20)), [1, 1, 1]);
-    const roadBucket = e.local || len < 14 ? tileOf((A.x + B.x) * 0.5, (A.z + B.z) * 0.5).roadPlain : tileOf((A.x + B.x) * 0.5, (A.z + B.z) * 0.5).road;
+    const roadTile = tileOf((A.x + B.x) * 0.5, (A.z + B.z) * 0.5);
+    const roadBucket = e.local || len < 14 ? roadTile.roadPlain : e.oneWay ? roadTile.roadOneWay : roadTile.road;
     roadBucket.push({ mesh: strip, x: (A.x + B.x) * 0.5, y: roadY, z: (A.z + B.z) * 0.5, yaw: Math.atan2(dx, dz) });
     for (const n of [A, B]) {
       if (boundaryStubNodes.has(n.id)) continue;
@@ -302,7 +308,7 @@ export function createCityWorld(
     const mz = (A.z + B.z) * 0.5;
     const tile = tileOf(mx, mz);
     const yaw = Math.atan2(dx, dz);
-    tile.road.push({ mesh: top, x: mx, y: my, z: mz, yaw });
+    (e.oneWay ? tile.roadOneWay : tile.road).push({ mesh: top, x: mx, y: my, z: mz, yaw });
     tile.concrete.push({ mesh: body, x: mx, y: my, z: mz, yaw });
     for (const n of [A, B]) {
       if ((n.y ?? 0) > 0.3) {
@@ -348,7 +354,8 @@ export function createCityWorld(
     const mz = (s.z + s.edgeZ) * 0.5;
     const yaw = Math.atan2(s.dirX, s.dirZ);
     const roadY = s.freeway ? PATH_ROAD_Y + 0.005 : PATH_ROAD_Y - 0.001;
-    tileOf(mx, mz).road.push({
+    const stubTile = tileOf(mx, mz);
+    (oneWayEnds.has(s.node) ? stubTile.roadOneWay : stubTile.road).push({
       mesh: createPlaneMesh(s.halfWidth * 2, gapLen + 0.4, 1, Math.max(1, Math.round(gapLen / 12)), [1, 1, 1]),
       x: mx,
       y: roadY,
@@ -376,7 +383,7 @@ export function createCityWorld(
       const mz = (ex.z + ex.edgeZ) * 0.5;
       const { top, body } = createDeckMeshes(gapLen + 0.4, ex.halfWidth, 0, DECK_THICKNESS_M, DECK_RAIL_HEIGHT_M);
       const tile = tileOf(mx, mz);
-      tile.road.push({ mesh: top, x: mx, y: ex.y + tierOffset, z: mz, yaw });
+      (oneWayEnds.has(ex.node) ? tile.roadOneWay : tile.road).push({ mesh: top, x: mx, y: ex.y + tierOffset, z: mz, yaw });
       tile.concrete.push({ mesh: body, x: mx, y: ex.y + tierOffset, z: mz, yaw });
     }
     const extLen = Math.min(OUTSKIRTS_M, 200);
@@ -384,7 +391,7 @@ export function createCityWorld(
     const oz = ex.edgeZ + ex.dirZ * (extLen * 0.5);
     const { top: outTop, body: outBody } = createDeckMeshes(extLen, ex.halfWidth, 0, DECK_THICKNESS_M, DECK_RAIL_HEIGHT_M);
     const outTile = tileOf(ox, oz);
-    outTile.road.push({ mesh: outTop, x: ox, y: ex.y + tierOffset, z: oz, yaw });
+    (oneWayEnds.has(ex.node) ? outTile.roadOneWay : outTile.road).push({ mesh: outTop, x: ox, y: ex.y + tierOffset, z: oz, yaw });
     outTile.concrete.push({ mesh: outBody, x: ox, y: ex.y + tierOffset, z: oz, yaw });
     pushItem(
       staticRenderItems,
@@ -413,7 +420,8 @@ export function createCityWorld(
       const mx = x.edgeX + x.dirX * (s0 + s1) * 0.5;
       const mz = x.edgeZ + x.dirZ * (s0 + s1) * 0.5;
       const strip = createPlaneMesh(x.halfWidth * 2, s1 - s0, 1, Math.max(1, Math.round((s1 - s0) / 20)), [1, 1, 1]);
-      tileOf(mx, mz).road.push({ mesh: strip, x: mx, y: exitY, z: mz, yaw: Math.atan2(x.dirX, x.dirZ) });
+      const outTile = tileOf(mx, mz);
+      (oneWayEnds.has(x.node) ? outTile.roadOneWay : outTile.road).push({ mesh: strip, x: mx, y: exitY, z: mz, yaw: Math.atan2(x.dirX, x.dirZ) });
     }
   }
   for (const t of tiles.values()) {
@@ -421,6 +429,7 @@ export function createCityWorld(
       [t.walk, textures.sidewalkTile],
       [t.roadPlain, textures.asphaltPlain],
       [t.road, textures.asphaltRoad],
+      [t.roadOneWay, textures.asphaltOneWay],
       [t.concrete, textures.concreteWall],
     ] as const) {
       if (parts.length === 0) continue;

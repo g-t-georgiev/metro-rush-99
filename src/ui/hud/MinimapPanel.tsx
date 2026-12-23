@@ -13,7 +13,7 @@ export function MinimapPanel({ onOpenWorldMap }: { onOpenWorldMap?: () => void }
   const policeChasing = useTelemetry((s) => s.policeChasing);
 
   return (
-    <div className="pointer-events-auto flex flex-col items-start gap-1">
+    <div data-hud="minimap" className="pointer-events-auto flex flex-col items-start gap-1">
       {visible ? (
         <div className="relative group">
           <div

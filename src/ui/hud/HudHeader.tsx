@@ -27,7 +27,7 @@ export function HudHeader({ drawerOpen, onOpenGarage, onOpenEvents, onOpenManual
   }));
 
   return (
-    <header className="flex items-center justify-between gap-2">
+    <header data-hud="header" className="flex flex-wrap items-center justify-between gap-2">
       <div className="pointer-events-auto flex items-center gap-2.5 bg-slate-950/80 backdrop-blur-sm border border-white/15 px-3 py-1.5">
         <span className="font-display text-sm sm:text-base font-bold tracking-wide text-amber-400 whitespace-nowrap shrink-0">
           Metro Rush 99

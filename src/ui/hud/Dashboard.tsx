@@ -705,7 +705,7 @@ export function CompactSpeedo() {
   const endDeg = START_DEG + rpm * SWEEP_DEG;
 
   return (
-    <div className="sm:hidden relative w-[104px] h-[104px] shrink-0">
+    <div className="sm:hidden [@media(max-height:560px)]:block relative w-[104px] h-[104px] shrink-0">
       <svg viewBox="0 0 104 104" className="w-full h-full drop-shadow-[0_4px_12px_rgba(0,0,0,0.75)]">
         <circle cx={52} cy={52} r={47} fill="#071222" />
         <path d={arcPath(52, 52, 39, START_DEG, START_DEG + SWEEP_DEG)} fill="none" stroke="rgba(30,41,59,0.9)" strokeWidth="5.5" />

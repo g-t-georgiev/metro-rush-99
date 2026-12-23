@@ -30,6 +30,7 @@ interface SnapTarget {
   label: string;
 }
 
+/** The map is laid out in units of 1/560 of its side, whatever size it is shown at. */
 const CANVAS_PX = 560;
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 6;
@@ -169,6 +170,8 @@ export function WorldMapModal({ open, onClose }: WorldMapModalProps) {
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState<{ x: number; z: number }>({ x: 0, z: 0 });
   const [dropMode, setDropMode] = useState(false);
+  /** Side of the map on screen, CSS px. */
+  const [viewPx, setViewPx] = useState(CANVAS_PX);
 
   const onlineBusy = Boolean(world?.onlineRace.racing) || network?.authority === 'server';
   const canFastTravel = Boolean(world && !onlineBusy && !t.fastTravelActive);
@@ -187,6 +190,14 @@ export function WorldMapModal({ open, onClose }: WorldMapModalProps) {
     setPan({ x: 0, z: 0 });
     setDropMode(false);
   }, [open, world]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!open || !canvas) return;
+    const observer = new ResizeObserver(() => setViewPx(Math.max(1, canvas.clientWidth)));
+    observer.observe(canvas);
+    return () => observer.disconnect();
+  }, [open]);
 
   const halfExtent = mapLayout?.halfExtent ?? 500;
   const basePxPerMeter = (CANVAS_PX - 24) / Math.max(1, halfExtent * 2);
@@ -335,7 +346,11 @@ export function WorldMapModal({ open, onClose }: WorldMapModalProps) {
     const h = mapLayout.halfExtent;
     const minWorld = 1.1 / pxPerMeter;
 
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    // One canvas pixel per screen pixel, so roads stay sharp at any size.
+    const side = Math.round(viewPx * Math.min(2, window.devicePixelRatio || 1));
+    if (canvas.width !== side) canvas.width = canvas.height = side;
+    const res = side / CANVAS_PX;
+    ctx.setTransform(res, 0, 0, res, 0, 0);
     ctx.fillStyle = '#0c131d';
     ctx.fillRect(0, 0, CANVAS_PX, CANVAS_PX);
 
@@ -552,7 +567,7 @@ export function WorldMapModal({ open, onClose }: WorldMapModalProps) {
     ctx.lineTo(CANVAS_PX * 0.5 + 5, 14);
     ctx.closePath();
     ctx.fill();
-  }, [open, mapLayout, quickSpots, hoverTarget, dropMode, t, pxPerMeter, pan]);
+  }, [open, mapLayout, quickSpots, hoverTarget, dropMode, t, pxPerMeter, pan, viewPx]);
 
   if (!open) return null;
 
@@ -581,13 +596,13 @@ export function WorldMapModal({ open, onClose }: WorldMapModalProps) {
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/92 backdrop-blur-md p-3 sm:p-6"
+      className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/92 backdrop-blur-md p-2 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label="World Map and Fast Travel"
     >
-      <div className="w-full max-w-4xl border border-sky-400/30 bg-[#0c131d] text-slate-100 shadow-[0_0_40px_rgba(14,165,233,0.18)] flex flex-col max-h-[92dvh]">
-        <div className="flex items-center justify-between gap-4 px-5 py-3 border-b border-sky-400/20 bg-[#0f1927]">
+      <div className="w-full max-w-5xl border border-sky-400/30 bg-[#0c131d] text-slate-100 shadow-[0_0_40px_rgba(14,165,233,0.18)] flex flex-col max-h-full">
+        <div className="flex items-center justify-between gap-4 px-4 py-2 sm:px-5 sm:py-3 border-b border-sky-400/20 bg-[#0f1927]">
           <div className="flex items-center gap-2.5 min-w-0">
             <Compass className="w-4 h-4 text-sky-400 shrink-0" />
             <h2 className="font-display text-lg font-bold tracking-tight text-white whitespace-nowrap">
@@ -609,13 +624,11 @@ export function WorldMapModal({ open, onClose }: WorldMapModalProps) {
           </button>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-[1.35fr_1fr] gap-4 p-4 sm:p-5 overflow-y-auto">
-          <div className="flex flex-col gap-2.5 min-w-0">
-            <div className="relative border border-sky-400/40 bg-[#0c131d] shadow-[inset_0_0_24px_rgba(14,165,233,0.12)] aspect-square w-full max-w-[560px] mx-auto overflow-hidden select-none touch-none">
+        <div className="grid grid-cols-1 landscape:grid-cols-[auto_minmax(0,1fr)] md:grid-cols-[auto_minmax(0,1fr)] gap-4 p-3 sm:p-5 overflow-y-auto">
+          <div className="flex flex-col gap-2.5 min-w-0 landscape:w-min md:w-min">
+            <div className="relative border border-sky-400/40 bg-[#0c131d] shadow-[inset_0_0_24px_rgba(14,165,233,0.12)] aspect-square w-[min(calc(100vw-3rem),calc(100dvh-11rem),680px)] landscape:max-w-[58vw] md:max-w-[58vw] mx-auto overflow-hidden select-none touch-none">
               <canvas
                 ref={canvasRef}
-                width={CANVAS_PX}
-                height={CANVAS_PX}
                 onPointerDown={(e) => {
                   if (e.button !== 0 && e.pointerType === 'mouse') return;
                   if (pinchRef.current.active) return;

@@ -60,6 +60,8 @@ export interface ProceduralTextureSet {
   asphaltGrid: WebGLTexture;
   asphaltRoad: WebGLTexture;
   asphaltPlain: WebGLTexture;
+  /** The road texture without a centreline, for one-way roads. */
+  asphaltOneWay: WebGLTexture;
   sidewalkTile: WebGLTexture;
   rampHazard: WebGLTexture;
   crateWood: WebGLTexture;
@@ -155,8 +157,11 @@ function createWindowFacade(
   return c;
 }
 
-/** Paints one themed texture. Noise generators vary each cell a few steps around `base`. */
-export function paintTexture(look: TextureLook): HTMLCanvasElement {
+/**
+ * Paints one themed texture. Noise generators vary each cell a few steps around
+ * `base`. `oneWay` paints a road whose lanes all run the same way.
+ */
+export function paintTexture(look: TextureLook, oneWay = false): HTMLCanvasElement {
   const base = rgbOf(look.base);
   switch (look.generator) {
     case 'facade':
@@ -164,6 +169,7 @@ export function paintTexture(look: TextureLook): HTMLCanvasElement {
 
     case 'road': {
       // Asphalt with subtle wheel-track wear, double yellow centreline, dashed lane lines and shoulder lines.
+      // A one-way road has no yellow: one dashed line between its two lanes.
       const [c, ctx] = makeCanvas(128);
       for (let y = 0; y < 128; y += 2) {
         for (let x = 0; x < 128; x += 2) {
@@ -175,13 +181,19 @@ export function paintTexture(look: TextureLook): HTMLCanvasElement {
           ctx.fillRect(x, y, 2, 2);
         }
       }
-      // Double yellow centerline
-      ctx.fillStyle = look.accent ?? '#eab308';
-      ctx.fillRect(61, 0, 2, 128);
-      ctx.fillRect(65, 0, 2, 128);
+      if (!oneWay) {
+        // Double yellow centerline
+        ctx.fillStyle = look.accent ?? '#eab308';
+        ctx.fillRect(61, 0, 2, 128);
+        ctx.fillRect(65, 0, 2, 128);
+      }
       // Dashed white multi-lane dividers
       ctx.fillStyle = 'rgba(226, 232, 240, 0.72)';
       for (let y = 8; y < 128; y += 32) {
+        if (oneWay) {
+          ctx.fillRect(63, y, 2, 14);
+          continue;
+        }
         ctx.fillRect(31, y, 2, 14);
         ctx.fillRect(95, y, 2, 14);
       }
@@ -404,6 +416,7 @@ export function createProceduralTextures(
     asphaltGrid,
     asphaltRoad: themed('asphaltRoad'),
     asphaltPlain,
+    asphaltOneWay: uploadCanvasTexture(gl, paintTexture(looks.asphaltRoad, true), true, true),
     sidewalkTile: themed('sidewalkTile'),
     rampHazard: themed('rampHazard'),
     crateWood,
