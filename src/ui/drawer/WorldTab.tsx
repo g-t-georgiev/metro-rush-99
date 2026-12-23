@@ -77,7 +77,7 @@ function CityPicker() {
   );
 }
 
-export function WorldTab() {
+export function WorldTab({ onReplayStarted }: { onReplayStarted?: () => void } = {}) {
   const world = useGameWorld();
   const t = useTelemetry((s) => ({
     timeOfDay: s.timeOfDay,
@@ -90,10 +90,39 @@ export function WorldTab() {
     retroMode: s.retroMode,
     headlightsMode: s.headlightsMode,
     graphicsQuality: s.graphicsQuality,
+    replayAvailable: s.replayAvailable,
+    replayDurationSec: s.replayDurationSec,
+    replayMemoryKb: s.replayMemoryKb,
+    replayCarCount: s.replayCarCount,
   }));
 
   return (
     <section className="space-y-4">
+      <div className="border border-white/15 bg-slate-900/70 p-3 space-y-2">
+        <div className="flex items-center justify-between text-xs">
+          <span className="font-semibold text-amber-400">Replay Theatre</span>
+          <span className="font-mono-tabular text-[11px] text-slate-400">
+            {t.replayAvailable ? `${t.replayDurationSec.toFixed(1)}s · ${t.replayCarCount} cars · ${t.replayMemoryKb} KB` : 'Drive to record'}
+          </span>
+        </div>
+        <button
+          type="button"
+          disabled={!t.replayAvailable}
+          onClick={() => {
+            if (world?.enterReplayTheatre()) {
+              onReplayStarted?.();
+            }
+          }}
+          className={`w-full py-2 px-3 text-xs font-semibold border transition-colors whitespace-nowrap ${
+            t.replayAvailable
+              ? 'bg-cyan-500 border-cyan-400 text-slate-950 hover:bg-cyan-400 cursor-pointer'
+              : 'bg-slate-900 border-slate-800 text-slate-500 cursor-not-allowed'
+          }`}
+        >
+          Open Replay Theatre
+        </button>
+      </div>
+
       <CityPicker />
 
       <div className="border-t border-white/10 pt-3">

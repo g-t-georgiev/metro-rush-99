@@ -1,5 +1,5 @@
 import { Component, TransportKind } from '@metro/shared';
-import type { Vec3 } from '@metro/sim/engine/math';
+import { vec3, type Vec3 } from '@metro/sim/engine/math';
 import { RaycastVehicle } from '@metro/sim/engine/physics';
 import type { RenderItem } from '../engine/renderer';
 import { TransformNode } from '@metro/sim/engine/scene';
@@ -11,17 +11,36 @@ import type { ChaseCameraController } from '../game/chaseCamera';
  * voices. The simulation never adds or reads these (see components.ts).
  */
 
+import type { DetachablePartKey } from '@metro/sim/engine/physics';
+
+export interface PlayerModularVisualParts {
+  glassRenderItem?: RenderItem | null;
+  knuckleNodes: [TransformNode, TransformNode, TransformNode, TransformNode];
+  rotorRenderItems: [RenderItem, RenderItem, RenderItem, RenderItem];
+  caliperRenderItems: [RenderItem, RenderItem, RenderItem, RenderItem];
+  suspensionArmNodes: [TransformNode, TransformNode, TransformNode, TransformNode];
+  suspensionArmRenderItems: [RenderItem, RenderItem, RenderItem, RenderItem];
+  kitRenderItems: Record<DetachablePartKey, RenderItem>;
+}
+
 /** How the player's car is drawn: scene nodes and mesh items, posed by the render system. */
 export class PlayerVisualComponent extends Component {
   public static override readonly typeName = 'PlayerVisualComponent';
   public readonly vehicle: RaycastVehicle;
   public readonly bodyNode: TransformNode;
   public readonly wheelNodes: [TransformNode, TransformNode, TransformNode, TransformNode];
+  public readonly knuckleNodes: [TransformNode, TransformNode, TransformNode, TransformNode] | null;
+  public readonly suspensionArmNodes: [TransformNode, TransformNode, TransformNode, TransformNode] | null;
   public readonly shadowNode: TransformNode = new TransformNode();
   public readonly arrowNode: TransformNode = new TransformNode();
   public readonly cockpitNode: TransformNode = new TransformNode();
   public bodyRenderItem: RenderItem;
+  public glassRenderItem: RenderItem | null;
   public wheelRenderItems: [RenderItem, RenderItem, RenderItem, RenderItem];
+  public rotorRenderItems: [RenderItem, RenderItem, RenderItem, RenderItem] | null;
+  public caliperRenderItems: [RenderItem, RenderItem, RenderItem, RenderItem] | null;
+  public suspensionArmRenderItems: [RenderItem, RenderItem, RenderItem, RenderItem] | null;
+  public kitRenderItems: Record<DetachablePartKey, RenderItem> | null;
   public shadowRenderItem: RenderItem;
   public arrowRenderItem: RenderItem;
   public cockpitRenderItem: RenderItem;
@@ -36,6 +55,7 @@ export class PlayerVisualComponent extends Component {
     shadowRenderItem: RenderItem,
     arrowRenderItem: RenderItem,
     cockpitRenderItem: RenderItem,
+    modular?: PlayerModularVisualParts,
   ) {
     super();
     this.vehicle = vehicle;
@@ -46,6 +66,13 @@ export class PlayerVisualComponent extends Component {
     this.shadowRenderItem = shadowRenderItem;
     this.arrowRenderItem = arrowRenderItem;
     this.cockpitRenderItem = cockpitRenderItem;
+    this.glassRenderItem = modular?.glassRenderItem ?? null;
+    this.knuckleNodes = modular?.knuckleNodes ?? null;
+    this.rotorRenderItems = modular?.rotorRenderItems ?? null;
+    this.caliperRenderItems = modular?.caliperRenderItems ?? null;
+    this.suspensionArmNodes = modular?.suspensionArmNodes ?? null;
+    this.suspensionArmRenderItems = modular?.suspensionArmRenderItems ?? null;
+    this.kitRenderItems = modular?.kitRenderItems ?? null;
   }
 }
 
@@ -60,6 +87,20 @@ export class RemoteVehicleComponent extends Component {
   public readonly clock = new PlaybackClock();
   public speedKmh = 0;
   public isDrifting = false;
+  public readonly angularVelocity = vec3.create();
+  public steerRad = 0;
+  public wheelSpinRad = 0;
+  public hasWheelSpin = false;
+  public throttle = 0;
+  public brake = 0;
+  public headlightsOn = false;
+  public headlightsKnown = false;
+  public remoteGhosted = false;
+  public ghostReason: 'menu' | 'speedzone' | 'phase' | null = null;
+  public phaseAgeSec = 0;
+  public ghostAlpha = 0.38;
+  public outOfBubble = false;
+  public lastPacketAt = 0;
   /** The car the peer says it drives; picks its engine sound. */
   public vehicleId: string | null = null;
   public transport: TransportKind = 'websocket';
@@ -91,6 +132,7 @@ export class RemoteVehicleComponent extends Component {
     this.bodyNode = bodyNode;
     this.wheelNodes = wheelNodes;
     this.renderItems = renderItems;
+    this.ghostAlpha = ghost ? 0.5 : 0.38;
   }
 }
 

@@ -1,6 +1,12 @@
 import type { Level, Material } from '@metro/content';
 import { CityBake } from '@metro/sim/game/cityBake';
 import { DEFAULT_CHECKPOINT_RADIUS_M } from '@metro/sim/game/missions';
+import {
+  solveMissionRibbon,
+  solveSpeedProfile,
+  TrackRibbon,
+  TrackSpeedProfile,
+} from '@metro/sim/sim/racingLine';
 import { gridStep, PlanView, visibleBounds, worldToScreen } from './viewport';
 
 /** Which layers the plan shows. */
@@ -36,12 +42,50 @@ export interface PlanScene {
   layers: PlanLayers;
   /** The mission whose route is drawn, if any. */
   missionId?: string | null;
+  /** Draws 160 m streaming grid cells for world-partition budget inspection. */
+  showStreamingCells?: boolean;
+  /** Draws the solved Outside-Apex-Outside TrackRibbon and braking zones for the selected mission. */
+  showRacingLine?: boolean;
+}
+
+const racingLineCache = new WeakMap<CityBake, Map<string, { ribbon: TrackRibbon; profile: TrackSpeedProfile }>>();
+
+function getEditorRacingLine(
+  bake: CityBake,
+  missionId: string,
+  closed: boolean,
+  start: { x: number; z: number },
+  checkpoints: ReadonlyArray<{ x: number; z: number }>,
+): { ribbon: TrackRibbon; profile: TrackSpeedProfile } | null {
+  if (checkpoints.length === 0 || bake.roadGraph.nodes.length === 0) return null;
+  let perBake = racingLineCache.get(bake);
+  if (!perBake) {
+    perBake = new Map();
+    racingLineCache.set(bake, perBake);
+  }
+  const key = `${missionId}:${closed ? 'c' : 'o'}`;
+  const hit = perBake.get(key);
+  if (hit) return hit;
+
+  const ribbon = solveMissionRibbon(bake.roadGraph, start, checkpoints, {
+    closed,
+    roadGraph: bake.roadGraph,
+    stepM: 10,
+  });
+  const profile = solveSpeedProfile(ribbon, {
+    topSpeedMs: 48,
+    mu: 1.05,
+    brakeDecelMs2: 11.5,
+  });
+  const entry = { ribbon, profile };
+  perBake.set(key, entry);
+  return entry;
 }
 
 /** A mission's route: the start marker, then each checkpoint, in world metres. */
 export interface MissionRoute {
-  start: { x: number; z: number; yawRad: number } | null;
-  checkpoints: Array<{ id: string; x: number; z: number; radius: number }>;
+  start: { x: number; z: number; y: number; yawRad: number } | null;
+  checkpoints: Array<{ id: string; x: number; z: number; y: number; yawRad: number; radius: number }>;
 }
 
 
@@ -78,10 +122,10 @@ export function missionRoute(level: Level, missionId: string): MissionRoute {
   if (!mission) return { start: null, checkpoints: [] };
   const s = markers.get(mission.start);
   return {
-    start: s ? { x: s.at[0], z: s.at[2], yawRad: s.yawRad } : null,
+    start: s ? { x: s.at[0], z: s.at[2], y: s.at[1], yawRad: s.yawRad } : null,
     checkpoints: mission.checkpoints.flatMap((id) => {
       const m = markers.get(id);
-      return m ? [{ id, x: m.at[0], z: m.at[2], radius: m.radius ?? DEFAULT_CHECKPOINT_RADIUS_M }] : [];
+      return m ? [{ id, x: m.at[0], z: m.at[2], y: m.at[1], yawRad: m.yawRad, radius: m.radius ?? DEFAULT_CHECKPOINT_RADIUS_M }] : [];
     }),
   };
 }
@@ -264,6 +308,39 @@ export function drawPlan(ctx: CanvasRenderingContext2D, view: PlanView, scene: P
       const [x0, z0, x1, z1] = e.rect;
       ctx.strokeRect(x0, z0, x1 - x0, z1 - z0);
     }
+    for (const sz of level.surfaceZones ?? []) {
+      ctx.fillStyle = 'rgba(245, 158, 11, 0.16)';
+      ctx.strokeStyle = 'rgba(245, 158, 11, 0.85)';
+      if (sz.rect) {
+        const [x0, z0, x1, z1] = sz.rect;
+        ctx.fillRect(x0, z0, x1 - x0, z1 - z0);
+        ctx.strokeRect(x0, z0, x1 - x0, z1 - z0);
+      } else if (sz.points && sz.points.length >= 3) {
+        tracePolygon(ctx, sz.points);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+    ctx.setLineDash([]);
+  }
+
+  if (scene.showStreamingCells) {
+    const cellM = 160;
+    const minC = Math.floor(-h / cellM) * cellM;
+    const maxC = Math.ceil(h / cellM) * cellM;
+    ctx.strokeStyle = 'rgba(34, 211, 238, 0.42)';
+    ctx.lineWidth = 1.5 * px;
+    ctx.setLineDash([8 * px, 6 * px]);
+    ctx.beginPath();
+    for (let x = minC; x <= maxC; x += cellM) {
+      ctx.moveTo(x, -h);
+      ctx.lineTo(x, h);
+    }
+    for (let z = minC; z <= maxC; z += cellM) {
+      ctx.moveTo(-h, z);
+      ctx.lineTo(h, z);
+    }
+    ctx.stroke();
     ctx.setLineDash([]);
   }
 
@@ -281,6 +358,8 @@ export function drawPlan(ctx: CanvasRenderingContext2D, view: PlanView, scene: P
   }
 
   const route = scene.missionId ? missionRoute(level, scene.missionId) : null;
+  const routeMission = scene.missionId ? level.missions.find((m) => m.id === scene.missionId) : undefined;
+  const isCircuit = routeMission?.kind === 'circuit';
   if (route && route.start) {
     ctx.strokeStyle = C.checkpoint;
     ctx.lineWidth = 2.5 * px;
@@ -288,14 +367,108 @@ export function drawPlan(ctx: CanvasRenderingContext2D, view: PlanView, scene: P
     ctx.beginPath();
     ctx.moveTo(route.start.x, route.start.z);
     for (const c of route.checkpoints) ctx.lineTo(c.x, c.z);
+    if (isCircuit && route.checkpoints.length > 0) ctx.lineTo(route.start.x, route.start.z);
     ctx.stroke();
     ctx.setLineDash([]);
+
+    // Directional chevrons along each route leg.
+    const legs: Array<[number, number, number, number]> = [];
+    let prevPt = { x: route.start.x, z: route.start.z };
     for (const c of route.checkpoints) {
-      ctx.fillStyle = 'rgba(244,114,182,0.18)';
+      legs.push([prevPt.x, prevPt.z, c.x, c.z]);
+      prevPt = c;
+    }
+    if (isCircuit && route.checkpoints.length > 0) legs.push([prevPt.x, prevPt.z, route.start.x, route.start.z]);
+    ctx.strokeStyle = C.checkpoint;
+    ctx.lineWidth = 2 * px;
+    for (const [ax, az, bx, bz] of legs) {
+      const len = Math.hypot(bx - ax, bz - az);
+      if (len < 12 * px) continue;
+      const ux = (bx - ax) / len;
+      const uz = (bz - az) / len;
+      const mx = (ax + bx) * 0.5;
+      const mz = (az + bz) * 0.5;
+      const sz = Math.min(len * 0.2, Math.max(4, 7 * px));
+      ctx.beginPath();
+      ctx.moveTo(mx - ux * sz - uz * sz * 0.65, mz - uz * sz + ux * sz * 0.65);
+      ctx.lineTo(mx + ux * sz * 0.4, mz + uz * sz * 0.4);
+      ctx.lineTo(mx - ux * sz + uz * sz * 0.65, mz - uz * sz - ux * sz * 0.65);
+      ctx.stroke();
+    }
+
+    // Gate footprint ring + perpendicular swept gate bar + forward direction tick.
+    for (const c of route.checkpoints) {
+      ctx.fillStyle = 'rgba(244,114,182,0.16)';
+      ctx.strokeStyle = C.checkpoint;
+      ctx.lineWidth = 2 * px;
       ctx.beginPath();
       ctx.arc(c.x, c.z, c.radius, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
+
+      const fx = Math.sin(c.yawRad);
+      const fz = -Math.cos(c.yawRad);
+      const rx = Math.cos(c.yawRad);
+      const rz = Math.sin(c.yawRad);
+      ctx.lineWidth = 3 * px;
+      ctx.beginPath();
+      ctx.moveTo(c.x - rx * c.radius, c.z - rz * c.radius);
+      ctx.lineTo(c.x + rx * c.radius, c.z + rz * c.radius);
+      ctx.stroke();
+      ctx.lineWidth = 2 * px;
+      ctx.beginPath();
+      ctx.moveTo(c.x, c.z);
+      ctx.lineTo(c.x + fx * Math.max(c.radius * 0.85, 8 * px), c.z + fz * Math.max(c.radius * 0.85, 8 * px));
+      ctx.stroke();
+    }
+
+    if (scene.showRacingLine && scene.missionId) {
+      const mDef = routeMission;
+      const solved = getEditorRacingLine(
+        bake,
+        scene.missionId,
+        mDef?.kind === 'circuit',
+        route.start,
+        route.checkpoints,
+      );
+      if (solved && solved.ribbon.samples.length >= 2) {
+        const { ribbon, profile } = solved;
+        const samples = ribbon.samples;
+        // Corridor boundaries
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+        ctx.lineWidth = Math.max(1.2 * px, 0.55);
+        ctx.setLineDash([4 * px, 4 * px]);
+        for (const sign of [-1, 1] as const) {
+          ctx.beginPath();
+          for (let i = 0; i < samples.length; i++) {
+            const sp = samples[i];
+            const dist = sign < 0 ? -Math.max(0.5, sp.leftBoundM - 1.65) : Math.max(0.5, sp.rightBoundM - 1.65);
+            const wx = sp.cx + sp.nx * dist;
+            const wz = sp.cz + sp.nz * dist;
+            if (i === 0) ctx.moveTo(wx, wz);
+            else ctx.lineTo(wx, wz);
+          }
+          if (ribbon.closed) ctx.closePath();
+          ctx.stroke();
+        }
+        ctx.setLineDash([]);
+
+        // Optimal Outside -> Apex -> Outside racing line colored by braking zones vs. full throttle
+        ctx.lineWidth = Math.max(2.6 * px, 1.4);
+        ctx.lineCap = 'round';
+        for (let i = 0; i < samples.length; i++) {
+          if (!ribbon.closed && i === samples.length - 1) break;
+          const a = samples[i];
+          const b = samples[(i + 1) % samples.length];
+          const braking = profile.brakingZone[i] === 1;
+          const slowApex = profile.curvatureSpeeds[i] < 24;
+          ctx.strokeStyle = braking ? '#f43f5e' : slowApex ? '#f59e0b' : '#22c55e';
+          ctx.beginPath();
+          ctx.moveTo(a.rx, a.rz);
+          ctx.lineTo(b.rx, b.rz);
+          ctx.stroke();
+        }
+      }
     }
   }
   ctx.restore();
@@ -347,6 +520,15 @@ export function drawPlan(ctx: CanvasRenderingContext2D, view: PlanView, scene: P
   if (route) {
     ctx.font = '700 11px "JetBrains Mono", monospace';
     ctx.textAlign = 'center';
+    if (route.start) {
+      const ps = worldToScreen(view, route.start.x, route.start.z);
+      ctx.fillStyle = C.start;
+      ctx.beginPath();
+      ctx.arc(ps.x, ps.y - 16, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#0f172a';
+      ctx.fillText('S', ps.x, ps.y - 16);
+    }
     route.checkpoints.forEach((c, i) => {
       const p = worldToScreen(view, c.x, c.z);
       ctx.fillStyle = C.checkpoint;
@@ -355,6 +537,10 @@ export function drawPlan(ctx: CanvasRenderingContext2D, view: PlanView, scene: P
       ctx.fill();
       ctx.fillStyle = '#0f172a';
       ctx.fillText(String(i + 1), p.x, p.y - 16);
+      if (Math.abs(c.y) >= 0.5) {
+        ctx.fillStyle = '#fcd34d';
+        ctx.fillText(`+${c.y.toFixed(0)}m`, p.x, p.y + 15);
+      }
     });
     ctx.textAlign = 'start';
   }

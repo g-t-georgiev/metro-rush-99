@@ -15,6 +15,7 @@ export class HonkEvent {
     public readonly z: number,
     /** 1 for a car; lower for a bus. */
     public readonly pitch: number,
+    public readonly y = 0,
   ) {}
 }
 

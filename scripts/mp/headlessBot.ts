@@ -87,6 +87,7 @@ export class HeadlessBot {
     // The bot's own traffic, cops and rivals exist only in its head: nobody else sees them,
     // so they must not shove it about (the others saw it jink and stop for no reason).
     this.sim.agentCollisions = false;
+    this.sim.traffic.density = 0;
     this.sim.police.enabled = false;
     this.sim.rivals.enabled = false;
     const rng = createRng(options.seed);

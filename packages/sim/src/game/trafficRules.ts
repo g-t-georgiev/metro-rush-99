@@ -22,7 +22,7 @@ export const SIGNAL_CYCLE_SEC = HALF_CYCLE * 2;
  */
 export const STOP_LINE_M = 18;
 /** On amber, a car closer than this past the stop line keeps going rather than slam the brakes. */
-const AMBER_COMMIT_M = 9;
+const AMBER_COMMIT_M = 4.5;
 /** Distance over which a car brakes from cruise to a stop. */
 const BRAKE_RAMP_M = 26;
 
@@ -31,9 +31,13 @@ export function isSignalized(node: Readonly<CityRoadNode>): boolean {
   return node.neighbors.length >= 3 && !node.noSignal;
 }
 
-/** Each junction runs its cycle from its own offset so the city doesn't flip all at once. */
+/**
+ * Green-wave avenue timing: offsets scale smoothly with spatial coordinates at
+ * ~15 m/s (~54 km/h) so cars cruising along an avenue catch successive greens.
+ */
 export function signalOffsetSec(node: Readonly<CityRoadNode>): number {
-  return (node.id * 5.3) % SIGNAL_CYCLE_SEC;
+  const wave = (node.x + node.z) / 15;
+  return ((wave % SIGNAL_CYCLE_SEC) + SIGNAL_CYCLE_SEC) % SIGNAL_CYCLE_SEC;
 }
 
 /** The light that traffic travelling along `axis` sees at `node` at time `t` (seconds). */
@@ -83,6 +87,8 @@ export interface TrafficObstacle {
   headingRad: number;
   /** Height (a car up on a freeway deck); missing is the street. */
   y?: number;
+  /** Current ground speed (m/s) if known; used by intersection clearance checks. */
+  speedMs?: number;
 }
 
 /** How far ahead a car looks for other vehicles. */
@@ -90,8 +96,8 @@ const LOOK_AHEAD_M = 22;
 /** Centre-to-centre gap kept to the car in front (fits a bus behind a car). */
 const MIN_GAP_M = 9;
 /** Half-width of the lane a car checks: wider than a car, narrower than the gap to the oncoming lane. */
-const LANE_HALF_WIDTH_M = 2.8;
-/** Never fully stop for crossing traffic, so two cars nosing into a junction can't block each other forever. */
+const LANE_HALF_WIDTH_M = 2.6;
+/** Never fully stop for crossing traffic in followSpeedLimit so two mid-junction cars can clear. */
 const CROSSING_MIN_FRACTION = 0.25;
 
 /**
@@ -116,12 +122,129 @@ export function followSpeedLimit(
     if (along <= 0 || along > LOOK_AHEAD_M) continue;
     if (Math.abs(dx * fz - dz * fx) > LANE_HALF_WIDTH_M) continue;
 
-    const sameWay = -Math.sin(o.headingRad) * fx + -Math.cos(o.headingRad) * fz > 0.7;
+    const headingDot = -Math.sin(o.headingRad) * fx + -Math.cos(o.headingRad) * fz;
+    // Oncoming lane traffic moving straight opposite isn't our lane follower queue unless practically colliding.
+    if (headingDot < -0.7 && Math.abs(dx * fz - dz * fx) > 1.8) continue;
+    const sameWay = headingDot > 0.7;
     const ramp = clamp((along - MIN_GAP_M) / (LOOK_AHEAD_M - MIN_GAP_M), 0, 1);
     const floor = sameWay ? 0 : CROSSING_MIN_FRACTION;
     limit = Math.min(limit, cruise * Math.max(floor, ramp));
   }
   return limit;
+}
+
+/**
+ * Prevents "blocking the box" at dense signalized crossroads: even on a green
+ * light, hold behind the stop line if cross-traffic is still clearing the box
+ * or if slow/stopped traffic backs up the exit lane right beyond the junction.
+ */
+export function intersectionClearanceSpeedLimit(
+  self: Readonly<TrafficObstacle>,
+  targetNode: Readonly<CityRoadNode>,
+  segDx: number,
+  segDz: number,
+  distToCentre: number,
+  others: readonly Readonly<TrafficObstacle>[],
+  cruise: number,
+  laneOffset = 4.2,
+): number {
+  if (!isSignalized(targetNode)) return cruise;
+  const toStopLine = distToCentre - STOP_LINE_M;
+  if (toStopLine < -1 || toStopLine > 26) return cruise;
+
+  const sLen = Math.hypot(segDx, segDz);
+  if (sLen < 1e-4) return cruise;
+  const ux = segDx / sLen;
+  const uz = segDz / sLen;
+  const rx = -uz;
+  const rz = ux;
+  const boxRadius = Math.max(6.0, STOP_LINE_M - 4.0);
+  const boxRadiusSq = boxRadius * boxRadius;
+  const exitCenterX = targetNode.x + rx * laneOffset;
+  const exitCenterZ = targetNode.z + rz * laneOffset;
+
+  for (let i = 0; i < others.length; i++) {
+    const o = others[i];
+    if (o === self) continue;
+    if (Math.abs((o.y ?? 0) - (self.y ?? 0)) > 2.5) continue;
+
+    const ofx = -Math.sin(o.headingRad);
+    const ofz = -Math.cos(o.headingRad);
+    const headingDot = ofx * ux + ofz * uz;
+
+    // 1. Cross-traffic still physically inside the inner junction box (and not already clearing fast).
+    const cx = o.x - targetNode.x;
+    const cz = o.z - targetNode.z;
+    if (cx * cx + cz * cz < boxRadiusSq && Math.abs(headingDot) < 0.6 && (o.speedMs ?? 0) <= 10.5) {
+      return cruise * clamp(toStopLine / BRAKE_RAMP_M, 0, 1);
+    }
+
+    // 2. Downstream exit lane backed up right inside/beyond the junction mouth (never stall for moving cars far past).
+    const ex = o.x - exitCenterX;
+    const ez = o.z - exitCenterZ;
+    const pastAlong = ex * ux + ez * uz;
+    const pastLat = Math.abs(ex * rx + ez * rz);
+    const backedUpNear = pastAlong >= -4 && pastAlong <= 11 && (o.speedMs ?? 0) < 1.6;
+    const backedUpStopped = pastAlong > 11 && pastAlong <= 21 && (o.speedMs ?? 0) < 1.0;
+    if (headingDot > 0.65 && pastLat <= LANE_HALF_WIDTH_M + 0.3 && (backedUpNear || backedUpStopped)) {
+      return cruise * clamp(toStopLine / BRAKE_RAMP_M, 0, 1);
+    }
+  }
+  return cruise;
+}
+
+/** Counts how many same-direction vehicles are queued ahead of `self` up to `STOP_LINE_M + 38` m. */
+export function countQueueAhead(
+  self: Readonly<TrafficObstacle>,
+  others: readonly Readonly<TrafficObstacle>[],
+): number {
+  const fx = -Math.sin(self.headingRad);
+  const fz = -Math.cos(self.headingRad);
+  let count = 0;
+  for (let i = 0; i < others.length; i++) {
+    const o = others[i];
+    if (o === self) continue;
+    if (Math.abs((o.y ?? 0) - (self.y ?? 0)) > 2.5) continue;
+    const dx = o.x - self.x;
+    const dz = o.z - self.z;
+    const along = dx * fx + dz * fz;
+    if (along <= 1 || along > 56) continue;
+    if (Math.abs(dx * fz - dz * fx) > LANE_HALF_WIDTH_M + 0.6) continue;
+    const headingDot = -Math.sin(o.headingRad) * fx + -Math.cos(o.headingRad) * fz;
+    if (headingDot > 0.65 && (o.speedMs ?? 0) < 4.0) count++;
+  }
+  return count;
+}
+
+/**
+ * True when the player car is barrelling directly toward an oncoming AI car in
+ * its lane corridor (triggers an immediate startled real-life warning honk).
+ */
+export function detectOncomingThreat(
+  self: Readonly<TrafficObstacle>,
+  playerPos: { x: number; y: number; z: number },
+  playerVel: { x: number; z: number },
+  playerFwd: { x: number; z: number },
+): boolean {
+  if (Math.abs(playerPos.y - (self.y ?? 0)) > 2.5) return false;
+  const pSpeed = Math.hypot(playerVel.x, playerVel.z);
+  if (pSpeed < 6.5) return false;
+
+  const fx = -Math.sin(self.headingRad);
+  const fz = -Math.cos(self.headingRad);
+  const dx = playerPos.x - self.x;
+  const dz = playerPos.z - self.z;
+  const along = dx * fx + dz * fz;
+  if (along < 4 || along > 42) return false;
+
+  const lateral = Math.abs(dx * fz - dz * fx);
+  if (lateral > 3.8) return false;
+
+  // Player velocity & forward pointing directly toward this AI car (opposite to self heading).
+  const dist = Math.hypot(dx, dz) || 1;
+  const towardAiDot = (playerVel.x / pSpeed) * (-dx / dist) + (playerVel.z / pSpeed) * (-dz / dist);
+  const headOnDot = playerFwd.x * fx + playerFwd.z * fz;
+  return towardAiDot > 0.78 && headOnDot < -0.55;
 }
 
 /** How far left of its own lane a car pulls out to get around something parked in it (one lane over). */
@@ -160,4 +283,329 @@ export function laneClear(
     if (Math.abs(left - offsetLeft) < LANE_HALF_WIDTH_M) return false;
   }
   return true;
+}
+
+/** Caps cruise speed to the road edge's posted spline speed limit when authored. */
+export function edgeSpeedLimit(
+  edge: { speedLimitMs?: number } | undefined,
+  cruise: number,
+): number {
+  if (!edge?.speedLimitMs) return cruise;
+  // Freeway edges allow brisker cruising while local side streets stay calmer.
+  if (edge.speedLimitMs > cruise) return Math.min(edge.speedLimitMs, cruise * 1.45);
+  return Math.min(cruise, edge.speedLimitMs);
+}
+
+/**
+ * Enforces intersection right-of-way (local side streets yielding to unsignalized
+ * arterials) and freeway merge yields when fast cross-traffic approaches the junction.
+ */
+export function rightOfWaySpeedLimit(
+  self: Readonly<TrafficObstacle>,
+  targetNode: Readonly<CityRoadNode>,
+  edge: { yieldsToArterial?: boolean; isMerge?: boolean } | undefined,
+  distToCentre: number,
+  others: readonly Readonly<TrafficObstacle>[],
+  cruise: number,
+): number {
+  if (!edge || (!edge.yieldsToArterial && !edge.isMerge)) return cruise;
+  const toYieldLine = distToCentre - STOP_LINE_M;
+  if (toYieldLine < -1 || toYieldLine > 28) return cruise;
+  const fx = -Math.sin(self.headingRad);
+  const fz = -Math.cos(self.headingRad);
+  const checkRadiusSq = 32 * 32;
+  for (let i = 0; i < others.length; i++) {
+    const o = others[i];
+    if (o === self) continue;
+    if (Math.abs((o.y ?? 0) - (self.y ?? 0)) > 2.5) continue;
+    const dx = o.x - targetNode.x;
+    const dz = o.z - targetNode.z;
+    if (dx * dx + dz * dz > checkRadiusSq) continue;
+    const ofx = -Math.sin(o.headingRad);
+    const ofz = -Math.cos(o.headingRad);
+    const headingDot = ofx * fx + ofz * fz;
+    // Another vehicle heading through the junction on a crossing/merging path (never yield to stopped cars ahead in the same lane).
+    const lateralFromSelf = Math.abs((o.x - self.x) * fz - (o.z - self.z) * fx);
+    const isMovingEnough = o.speedMs === undefined || o.speedMs > 2.5;
+    const isConflictingMerge =
+      isMovingEnough && headingDot > 0.1 && (headingDot < 0.92 || lateralFromSelf > 2.0);
+    if (edge.isMerge ? isConflictingMerge : Math.abs(headingDot) < 0.55) {
+      return cruise * clamp(toYieldLine / BRAKE_RAMP_M, 0, 0.55);
+    }
+  }
+  return cruise;
+}
+
+/** Yield/pull-aside & anti-gridlock tuning constants. */
+export const YIELD_DURATION_SEC = 2.6;
+export const YIELD_COOLDOWN_SEC = 2.4;
+export const YIELD_CURB_EXTRA_M = 1.6;
+export const YIELD_MAX_SHIFT_M = 3.8;
+export const YIELD_PED_CLEAR_M = 6.5;
+export const YIELD_HONK_RANGE_M = 42;
+export const GRIDLOCK_TIMEOUT_SEC = 7.5;
+export const GRIDLOCK_CLEAR_SEC = 2.6;
+
+/**
+ * Computes a smooth cubic Bézier lane-center point around a junction turn from
+ * the incoming right-hand lane (`cur -> tgt`) to the outgoing right-hand lane
+ * (`tgt -> nxt`). Returns null when straight ahead (< ~22°) or outside lead range.
+ */
+export function sampleTurnSpline(
+  cur: { x: number; z: number },
+  tgt: { x: number; z: number },
+  nxt: { x: number; z: number },
+  laneOffset: number,
+  halfWidth: number,
+  distAlongIncoming: number,
+  lookAheadM: number,
+): { x: number; z: number } | null {
+  const inDx = tgt.x - cur.x;
+  const inDz = tgt.z - cur.z;
+  const inLen = Math.hypot(inDx, inDz);
+  const outDx = nxt.x - tgt.x;
+  const outDz = nxt.z - tgt.z;
+  const outLen = Math.hypot(outDx, outDz);
+  if (inLen < 12 || outLen < 10) return null;
+
+  const uix = inDx / inLen;
+  const uiz = inDz / inLen;
+  const uox = outDx / outLen;
+  const uoz = outDz / outLen;
+  const dot = uix * uox + uiz * uoz;
+  // Straight / gentle bend (< ~22 deg): ordinary pure-pursuit lane tracking is cleaner.
+  if (dot > 0.927) return null;
+
+  const lead = Math.min(18, inLen * 0.45, Math.max(8.5, halfWidth * 1.15));
+  const exit = Math.min(18, outLen * 0.45, Math.max(8.5, halfWidth * 1.15));
+  const remToJunc = inLen - distAlongIncoming;
+  if (remToJunc > lead + lookAheadM * 0.6) return null;
+
+  // Incoming & outgoing right-hand perpendicular vectors.
+  const rix = -uiz;
+  const riz = uix;
+  const rox = -uoz;
+  const roz = uox;
+
+  const p0x = tgt.x - uix * lead + rix * laneOffset;
+  const p0z = tgt.z - uiz * lead + riz * laneOffset;
+  const p3x = tgt.x + uox * exit + rox * laneOffset;
+  const p3z = tgt.z + uoz * exit + roz * laneOffset;
+
+  const handle = Math.min(lead, exit) * 0.62;
+  const p1x = p0x + uix * handle;
+  const p1z = p0z + uiz * handle;
+  const p2x = p3x - uox * handle;
+  const p2z = p3z - uoz * handle;
+
+  // Progress t along the curve based on remaining distance to junction + carrot lookahead.
+  const span = lead + exit;
+  const s = clamp(lead - remToJunc + lookAheadM * 0.55, 0, span);
+  const t = clamp(s / Math.max(1, span), 0, 1);
+  const u = 1 - t;
+  const u2 = u * u;
+  const t2 = t * t;
+  return {
+    x: u2 * u * p0x + 3 * u2 * t * p1x + 3 * u * t2 * p2x + t2 * t * p3x,
+    z: u2 * u * p0z + 3 * u2 * t * p1z + 3 * u * t2 * p2z + t2 * t * p3z,
+  };
+}
+
+/**
+ * Returns `'ahead'` or `'oncoming'` when the player car is charging rapidly
+ * toward a civilian car in its corridor (so it pulls onto the shoulder/apron).
+ */
+export function detectPlayerYieldTrigger(
+  self: Readonly<TrafficObstacle>,
+  playerPos: { x: number; y: number; z: number },
+  playerVel: { x: number; z: number },
+  playerFwd: { x: number; z: number },
+): 'ahead' | 'oncoming' | null {
+  if (Math.abs(playerPos.y - (self.y ?? 0)) > 2.8) return null;
+  const pSpeed = Math.hypot(playerVel.x, playerVel.z);
+  if (pSpeed < 8.5) return null;
+
+  const dx = self.x - playerPos.x;
+  const dz = self.z - playerPos.z;
+  const dist = Math.hypot(dx, dz);
+  if (dist < 2.5 || dist > 36) return null;
+
+  // Player must actually be driving toward this car.
+  const pvDot = (playerVel.x * dx + playerVel.z * dz) / (pSpeed * dist);
+  if (pvDot < 0.82) return null;
+
+  const pfx = playerFwd.x;
+  const pfz = playerFwd.z;
+  const prx = -pfz;
+  const prz = pfx;
+  const lat = Math.abs(dx * prx + dz * prz);
+  if (lat > 4.2) return null;
+
+  const sfx = -Math.sin(self.headingRad);
+  const sfz = -Math.cos(self.headingRad);
+  const headDot = sfx * pfx + sfz * pfz;
+  if (headDot > 0.55) return 'ahead';
+  if (headDot < -0.55) return 'oncoming';
+  return null;
+}
+
+/**
+ * When the player charges fast into an upcoming junction, crossing AI cars
+ * either brake short behind the stop line or accelerate cleanly through if
+ * already past the point of no return.
+ */
+export function detectCrossroadYield(
+  self: Readonly<TrafficObstacle>,
+  targetNode: Readonly<CityRoadNode>,
+  distToCentre: number,
+  playerPos: { x: number; y: number; z: number },
+  playerVel: { x: number; z: number },
+): 'brake' | 'clear' | null {
+  if (Math.abs(playerPos.y - (self.y ?? 0)) > 2.8) return null;
+  if (distToCentre < 0 || distToCentre > 36) return null;
+  const pSpeed = Math.hypot(playerVel.x, playerVel.z);
+  if (pSpeed < 10.5) return null;
+
+  const pdx = targetNode.x - playerPos.x;
+  const pdz = targetNode.z - playerPos.z;
+  const pDist = Math.hypot(pdx, pdz);
+  if (pDist < 3 || pDist > 42) return null;
+  // Player heading toward the same junction.
+  const towardJunc = (playerVel.x * pdx + playerVel.z * pdz) / (pSpeed * pDist);
+  if (towardJunc < 0.82) return null;
+
+  // Must actually be crossing paths (not travelling the same road).
+  const sfx = -Math.sin(self.headingRad);
+  const sfz = -Math.cos(self.headingRad);
+  const align = Math.abs((playerVel.x * sfx + playerVel.z * sfz) / pSpeed);
+  if (align > 0.65) return null;
+
+  return distToCentre > STOP_LINE_M - 1 ? 'brake' : 'clear';
+}
+
+/** Default reservation TTL (s) before a stale junction ticket expires to prevent deadlocks. */
+export const RESERVATION_TTL_SEC = 2.5;
+
+export interface LaneReservation {
+  ownerId: number;
+  axis: SignalAxis;
+  laneKey: number;
+  expiresAt: number;
+}
+
+/**
+ * Pure per-lane intersection occupancy reservation table. Vehicles entering or
+ * about to cross a junction hold a short-lived ticket keyed to their travel axis
+ * and lane so conflicting perpendicular approaches wait behind the stop line.
+ * Tickets expire automatically after `RESERVATION_TTL_SEC` so deadlocks cannot persist.
+ */
+export class IntersectionReservationTable {
+  private readonly byNode = new Map<number, LaneReservation[]>();
+
+  public clear(): void {
+    this.byNode.clear();
+  }
+
+  public prune(now: number): void {
+    for (const [nodeId, list] of this.byNode) {
+      let write = 0;
+      for (let i = 0; i < list.length; i++) {
+        if (list[i].expiresAt > now) {
+          list[write++] = list[i];
+        }
+      }
+      list.length = write;
+      if (write === 0) this.byNode.delete(nodeId);
+    }
+  }
+
+  /** Returns true when no active ticket from another vehicle conflicts on a perpendicular axis. */
+  public canEnter(nodeId: number, ownerId: number, axis: SignalAxis, now: number): boolean {
+    const list = this.byNode.get(nodeId);
+    if (!list) return true;
+    for (let i = 0; i < list.length; i++) {
+      const r = list[i];
+      if (r.expiresAt <= now) continue;
+      if (r.ownerId !== ownerId && r.axis !== axis) return false;
+    }
+    return true;
+  }
+
+  /** Attempts to reserve or refresh a lane ticket for `ownerId`. Returns false if blocked by a conflicting axis. */
+  public reserve(
+    nodeId: number,
+    ownerId: number,
+    axis: SignalAxis,
+    laneKey: number,
+    now: number,
+    ttlSec = RESERVATION_TTL_SEC,
+  ): boolean {
+    if (!this.canEnter(nodeId, ownerId, axis, now)) return false;
+    let list = this.byNode.get(nodeId);
+    if (!list) {
+      list = [];
+      this.byNode.set(nodeId, list);
+    }
+    for (let i = 0; i < list.length; i++) {
+      const r = list[i];
+      if (r.ownerId === ownerId) {
+        r.axis = axis;
+        r.laneKey = laneKey;
+        r.expiresAt = now + ttlSec;
+        return true;
+      }
+    }
+    list.push({ ownerId, axis, laneKey, expiresAt: now + ttlSec });
+    return true;
+  }
+
+  public release(ownerId: number, nodeId?: number): void {
+    if (nodeId !== undefined) {
+      const list = this.byNode.get(nodeId);
+      if (!list) return;
+      for (let i = list.length - 1; i >= 0; i--) {
+        if (list[i].ownerId === ownerId) list.splice(i, 1);
+      }
+      if (list.length === 0) this.byNode.delete(nodeId);
+      return;
+    }
+    for (const [nid, list] of this.byNode) {
+      for (let i = list.length - 1; i >= 0; i--) {
+        if (list[i].ownerId === ownerId) list.splice(i, 1);
+      }
+      if (list.length === 0) this.byNode.delete(nid);
+    }
+  }
+
+  public activeCount(nodeId: number, now: number): number {
+    const list = this.byNode.get(nodeId);
+    if (!list) return 0;
+    let n = 0;
+    for (let i = 0; i < list.length; i++) if (list[i].expiresAt > now) n++;
+    return n;
+  }
+}
+
+/** Returns `-1` (left), `1` (right), or `0` (straight) for the upcoming junction turn. */
+export function turnSignalForAngle(
+  cur: { x: number; z: number },
+  tgt: { x: number; z: number },
+  nxt: { x: number; z: number },
+): -1 | 0 | 1 {
+  const ix = tgt.x - cur.x;
+  const iz = tgt.z - cur.z;
+  const ox = nxt.x - tgt.x;
+  const oz = nxt.z - tgt.z;
+  const il = Math.hypot(ix, iz);
+  const ol = Math.hypot(ox, oz);
+  if (il < 4 || ol < 4) return 0;
+  const uix = ix / il;
+  const uiz = iz / il;
+  const uox = ox / ol;
+  const uoz = oz / ol;
+  const dot = uix * uox + uiz * uoz;
+  if (dot > 0.88) return 0; // straight (< ~28°)
+  // Incoming right-hand vector is (-uiz, uix); positive dot with outgoing vector means a right turn.
+  const rightDot = -uiz * uox + uix * uoz;
+  return rightDot >= 0 ? 1 : -1;
 }

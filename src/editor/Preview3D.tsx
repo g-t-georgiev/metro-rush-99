@@ -52,6 +52,9 @@ export interface Preview3DProps {
   onMove: (index: number, x: number, z: number, first: boolean) => void;
   /** Turns the entity to face (dx, dz) from its anchor. */
   onTurn: (index: number, dx: number, dz: number, first: boolean) => void;
+  /** Optional spline points `[x, z, y?]` to fly along at 200 mph (~89.4 m/s). */
+  flyThroughPath?: ReadonlyArray<readonly number[]> | null;
+  onStopFlyThrough?: () => void;
 }
 
 interface Scene {
@@ -80,7 +83,18 @@ const COLORS: Record<GizmoPart, [number, number, number]> = {
  * to zoom; click to select; the gizmo moves along x or z, drags freely, or
  * turns the selection.
  */
-export function Preview3D({ bake, themeId, outlines, selection, fitKey, onSelect, onMove, onTurn }: Preview3DProps) {
+export function Preview3D({
+  bake,
+  themeId,
+  outlines,
+  selection,
+  fitKey,
+  onSelect,
+  onMove,
+  onTurn,
+  flyThroughPath,
+  onStopFlyThrough,
+}: Preview3DProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const scene = useRef<Scene | null>(null);
   const camera = useRef(new Camera());
@@ -157,8 +171,65 @@ export function Preview3D({ bake, themeId, outlines, selection, fitKey, onSelect
   const gizmo: GizmoLayout | null = selection ? gizmoLayout(selection.x, selection.z, view.distance, selection.canRotate) : null;
   const activePart = drag.current && drag.current.mode !== 'orbit' && drag.current.mode !== 'pan' ? drag.current.mode : hover;
 
-  // Draw whenever anything visible changes.
+  // Draw whenever anything visible changes, or run 200 mph spline sightline fly-through.
   useEffect(() => {
+    if (flyThroughPath && flyThroughPath.length >= 2) {
+      const segLens: number[] = [0];
+      let totalLen = 0;
+      for (let i = 1; i < flyThroughPath.length; i++) {
+        totalLen += Math.hypot(
+          flyThroughPath[i][0] - flyThroughPath[i - 1][0],
+          flyThroughPath[i][1] - flyThroughPath[i - 1][1],
+        );
+        segLens.push(totalLen);
+      }
+      if (totalLen < 1) return;
+      const sampleAtDist = (d: number) => {
+        const clamped = ((d % totalLen) + totalLen) % totalLen;
+        let idx = 0;
+        while (idx + 1 < segLens.length && segLens[idx + 1] < clamped) idx++;
+        const a = flyThroughPath[idx];
+        const b = flyThroughPath[Math.min(flyThroughPath.length - 1, idx + 1)];
+        const span = Math.max(0.01, segLens[idx + 1] - segLens[idx]);
+        const t = Math.max(0, Math.min(1, (clamped - segLens[idx]) / span));
+        return {
+          x: a[0] + (b[0] - a[0]) * t,
+          z: a[1] + (b[1] - a[1]) * t,
+          y: (a[2] ?? 0) + ((b[2] ?? 0) - (a[2] ?? 0)) * t,
+        };
+      };
+      const startMs = performance.now();
+      const SPEED_200MPH_MS = 89.4;
+      const stepFly = (now: number) => {
+        const s = scene.current;
+        if (s) {
+          const dist = ((now - startMs) / 1000) * SPEED_200MPH_MS;
+          const p = sampleAtDist(dist);
+          const ahead = sampleAtDist(dist + Math.min(32, totalLen * 0.25));
+          const cam = camera.current;
+          cam.position.x = p.x;
+          cam.position.y = p.y + 2.4;
+          cam.position.z = p.z;
+          cam.target.x = ahead.x;
+          cam.target.y = ahead.y + 1.4;
+          cam.target.z = ahead.z;
+          cam.fovDeg = 68;
+          cam.near = 0.5;
+          cam.far = 4000;
+          cam.aspect = size.w / size.h;
+          cam.updateMatrices();
+          s.renderer.resize(size.w, size.h);
+          const c = s.city;
+          const items = c.circuitActive ? [...c.staticRenderItems, ...c.circuitRenderItems] : c.staticRenderItems;
+          s.renderer.renderFrame(cam, items, c.batches);
+          s.renderer.present();
+        }
+        frame.current = requestAnimationFrame(stepFly);
+      };
+      frame.current = requestAnimationFrame(stepFly);
+      return () => cancelAnimationFrame(frame.current);
+    }
+
     cancelAnimationFrame(frame.current);
     frame.current = requestAnimationFrame(() => {
       const s = scene.current;
@@ -191,7 +262,7 @@ export function Preview3D({ bake, themeId, outlines, selection, fitKey, onSelect
           : '';
       }
     });
-  }, [view, size, built, gizmo?.center.x, gizmo?.center.z, gizmo?.size, gizmo?.canRotate, activePart]);
+  }, [view, size, built, gizmo?.center.x, gizmo?.center.z, gizmo?.size, gizmo?.canRotate, activePart, flyThroughPath]);
 
   /** Pointer position as a ray, and in viewport pixels. */
   const pointer = (e: { clientX: number; clientY: number }) => {
@@ -308,6 +379,20 @@ export function Preview3D({ bake, themeId, outlines, selection, fitKey, onSelect
       {failed && (
         <div className="absolute inset-0 flex items-center justify-center text-sm text-rose-300 bg-slate-950/80 p-4 text-center">
           The 3D preview needs WebGL2: {failed}
+        </div>
+      )}
+      {flyThroughPath && flyThroughPath.length >= 2 && (
+        <div className="absolute right-2 top-2 flex items-center gap-2 bg-slate-950/90 border border-emerald-400 px-2.5 py-1 text-xs text-emerald-200">
+          <span>200 mph Sightline Fly-Through</span>
+          {onStopFlyThrough && (
+            <button
+              type="button"
+              onClick={onStopFlyThrough}
+              className="px-1.5 py-0.5 border border-emerald-500/70 hover:bg-emerald-500/20 cursor-pointer"
+            >
+              Stop
+            </button>
+          )}
         </div>
       )}
       <div className="absolute left-2 bottom-2 text-[11px] text-slate-300 bg-slate-950/70 px-2 py-1 pointer-events-none">

@@ -74,7 +74,7 @@ export class PlayerCar {
    */
   public step(inputs: DriveInputs, dt: number): CarStepEvents {
     const c = this.city;
-    this.vehicle.step(inputs, c.spatialGrid, c.propGrid, c.halfExtent, dt, c.getSurfaceAt);
+    this.vehicle.step(inputs, c.spatialGrid, c.propGrid, c.halfExtent, dt, c.getSurfaceAt, c.getSurfaceMaterialAt);
     return this.afterPhysics(dt);
   }
 

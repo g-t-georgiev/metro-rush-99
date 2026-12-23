@@ -1,6 +1,6 @@
 import { ECSWorld, System, SystemContext } from '@metro/shared';
-import { lerp, mat4, quat, vec3, Vec3 } from '@metro/sim/engine/math';
-import { ActiveComponent, KinematicBodyComponent, PedestrianBrainComponent, PoliceBrainComponent } from '@metro/sim/ecs/components';
+import { clamp, lerp, mat4, quat, vec3, Vec3 } from '@metro/sim/engine/math';
+import { ActiveComponent, KinematicBodyComponent, PedestrianBrainComponent, PoliceBrainComponent, SteeringComponent, TrafficBrainComponent } from '@metro/sim/ecs/components';
 import { PedestrianBodyComponent, RenderableComponent, ShadowCasterComponent } from './presentationComponents';
 
 /*
@@ -72,6 +72,30 @@ export class AgentVisualSyncSystem extends System {
       mat4.fromPositionQuatScale(item.worldMatrix, tmpPos, tmpAgentQuat, UNIT_SCALE);
       vec3.copy(item.boundingCenter, tmpPos);
 
+      const traffic = world.getComponent(id, TrafficBrainComponent);
+      if (traffic) {
+        item.tint[0] = traffic.paintTint[0];
+        item.tint[1] = traffic.paintTint[1];
+        item.tint[2] = traffic.paintTint[2];
+        item.tint[3] = traffic.paintTint[3];
+        const blinkOn = Math.floor(ctx.elapsedTime * 5) % 2 === 0;
+        item.signalState = blinkOn ? traffic.signalDir : 0;
+      } else {
+        item.signalState = 0;
+      }
+
+      const steer = world.getComponent(id, SteeringComponent);
+      const speedNow = Math.hypot(body.velocity.x, body.velocity.z);
+      if (body.stunTimer > 0 || kin.reverseSec > 0) {
+        item.braking = 0.85;
+      } else if (steer && (!steer.hasTarget || steer.targetSpeed < 0.8)) {
+        item.braking = speedNow < 1.2 ? 0.85 : 1.0;
+      } else if (steer && speedNow > steer.targetSpeed + 1.8) {
+        item.braking = clamp((speedNow - steer.targetSpeed) / 5.0, 0.3, 1.0);
+      } else {
+        item.braking = 0;
+      }
+
       const shadow = world.getComponent(id, ShadowCasterComponent);
       if (!shadow) continue;
       // On the ground under the car (a bridge deck stands above the street).
@@ -90,7 +114,17 @@ export class AgentVisualSyncSystem extends System {
       const item = world.requireComponent(peds[i], RenderableComponent).items[0];
       vec3.lerp(tmpPos, ped.prevPosition, ped.position, ctx.alpha);
       let heading = lerpAngle(ped.prevHeadingRad, ped.headingRad, ctx.alpha);
-      if (ped.diveTimer <= 0) {
+      let pitch = 0;
+      let roll = 0;
+      if (ped.diveTimer > 0) {
+        const p = 1 - ped.diveTimer / ped.diveDuration;
+        const arc = Math.sin(p * Math.PI);
+        pitch = 0.85 * arc;
+        roll = 0.35 * arc;
+      } else if (ped.hopTimer > 0) {
+        const p = 1 - ped.hopTimer / ped.hopDuration;
+        pitch = -0.18 * Math.sin(p * Math.PI);
+      } else {
         // Idle and walk animation: a bob in step while walking, a slow weight shift while standing.
         const phase = peds[i] * 1.7;
         const stepped = Math.hypot(ped.position.x - ped.prevPosition.x, ped.position.z - ped.prevPosition.z);
@@ -101,7 +135,7 @@ export class AgentVisualSyncSystem extends System {
           tmpPos.y += Math.sin(ctx.elapsedTime * 1.6 + phase) * IDLE_BREATH_M;
         }
       }
-      quat.fromEulerYXZ(tmpAgentQuat, heading, 0, 0);
+      quat.fromEulerYXZ(tmpAgentQuat, heading, pitch, roll);
       const scale = world.getComponent(peds[i], PedestrianBodyComponent)?.scale ?? UNIT_SCALE;
       mat4.fromPositionQuatScale(item.worldMatrix, tmpPos, tmpAgentQuat, scale);
       vec3.copy(item.boundingCenter, tmpPos);

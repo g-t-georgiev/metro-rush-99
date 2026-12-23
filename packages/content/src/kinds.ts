@@ -221,3 +221,74 @@ export const ContentFormat = {
 } as const;
 export type ContentFormat = ValueOf<typeof ContentFormat>;
 export const CONTENT_FORMATS = valuesOf(ContentFormat);
+
+/**
+ * Runtime-behavior asset taxonomy (PDF 01): assets grouped by how they behave
+ * at runtime (streaming speed, physics interactions, and customization slots).
+ */
+export const AssetDomain = {
+  VehiclesModular: 'vehicles-modular',
+  TracksSplines: 'tracks-splines',
+  EnvironmentProps: 'environment-props',
+  MaterialsPbr: 'materials-pbr',
+  PhysicsCollisionAi: 'physics-collision-ai',
+  AudioVfxUi: 'audio-vfx-ui',
+} as const;
+export type AssetDomain = ValueOf<typeof AssetDomain>;
+export const ASSET_DOMAINS = valuesOf(AssetDomain);
+
+/**
+ * Surface material tags carried by road triangles, kerbs, barriers, and terrain
+ * patches; routed simultaneously into physics grip, Web Audio layers, and VFX.
+ */
+export const SurfaceMaterialID = {
+  DryAsphalt: 'dry_asphalt',
+  WetTarmac: 'wet_tarmac',
+  Gravel: 'gravel',
+  Sand: 'sand',
+  Grass: 'grass',
+  RumbleStrip: 'rumble_strip',
+  MetalGuardrail: 'metal_guardrail',
+  Concrete: 'concrete',
+  Water: 'water',
+} as const;
+export type SurfaceMaterialID = ValueOf<typeof SurfaceMaterialID>;
+export const SURFACE_MATERIAL_IDS = valuesOf(SurfaceMaterialID);
+
+/** Modular vehicle rig mesh slots that rotate, flex, steer, detach, or swap independently. */
+export const ModularPartSlot = {
+  ChassisBody: 'chassis_body',
+  InteriorCockpit: 'interior_cockpit',
+  WheelRim: 'wheel_rim',
+  Tire: 'tire',
+  BrakeRotor: 'brake_rotor',
+  BrakeCaliper: 'brake_caliper',
+  SuspensionArm: 'suspension_arm',
+  FrontBumper: 'front_bumper',
+  RearBumper: 'rear_bumper',
+  Spoiler: 'spoiler',
+  Hood: 'hood',
+} as const;
+export type ModularPartSlot = ValueOf<typeof ModularPartSlot>;
+export const MODULAR_PART_SLOTS = valuesOf(ModularPartSlot);
+
+/** Upgrade/customization variants supported by procedural & glTF modular vehicle kits. */
+export const ModularKitVariant = {
+  Stock: 'stock',
+  Aero: 'aero',
+  Rally: 'rally',
+  Carbon: 'carbon',
+} as const;
+export type ModularKitVariant = ValueOf<typeof ModularKitVariant>;
+export const MODULAR_KIT_VARIANTS = valuesOf(ModularKitVariant);
+
+/** Standard 4-tier Level-of-Detail mesh chain produced by the cook pipeline. */
+export const LodTier = {
+  Lod0: 'lod0',
+  Lod1: 'lod1',
+  Lod2: 'lod2',
+  Lod3: 'lod3',
+} as const;
+export type LodTier = ValueOf<typeof LodTier>;
+export const LOD_TIERS = valuesOf(LodTier);
+

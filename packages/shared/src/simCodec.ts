@@ -32,7 +32,7 @@ export interface SimStateWire {
 }
 
 /** Scale of each entry in a row, in row order. */
-const LAYOUT: ReadonlyArray<[keyof CarNetStateDTO | 'ack' | 'at' | 'tp' | 'kmh' | 'drift', number, number]> = [
+const LAYOUT: ReadonlyArray<[keyof CarNetStateDTO | 'ack' | 'at' | 'tp' | 'kmh' | 'drift' | 'ghost' | 'hl', number, number]> = [
   // [field, entries, scale]
   ['position', 3, 1000],
   ['rotation', 4, 10000],
@@ -54,6 +54,8 @@ const LAYOUT: ReadonlyArray<[keyof CarNetStateDTO | 'ack' | 'at' | 'tp' | 'kmh' 
   ['tp', 1, 1],
   ['kmh', 1, 1],
   ['drift', 1, 1],
+  ['ghost', 1, 1],
+  ['hl', 1, 1],
 ];
 
 export const SIM_ROW_LENGTH = LAYOUT.reduce((n, [, len]) => n + len, 0);
@@ -61,7 +63,16 @@ export const SIM_ROW_LENGTH = LAYOUT.reduce((n, [, len]) => n + len, 0);
 /** A car's state as a row of whole numbers. */
 export function encodeSimCar(car: SimCarDTO): number[] {
   const row: number[] = [];
-  const src: Record<string, unknown> = { ...car.s, ack: car.ack, at: car.at, tp: car.tp, kmh: car.kmh, drift: car.drift };
+  const src: Record<string, unknown> = {
+    ...car.s,
+    ack: car.ack,
+    at: car.at,
+    tp: car.tp,
+    kmh: car.kmh,
+    drift: car.drift,
+    ghost: car.ghost ?? 0,
+    hl: Boolean(car.hl),
+  };
   for (const [field, len, scale] of LAYOUT) {
     const v = src[field];
     if (field === 'transmissionMode') row.push(v === 'manual' ? 1 : 0);
@@ -77,7 +88,7 @@ export function decodeSimCar(peerId: string, row: readonly number[]): SimCarDTO 
   let k = 0;
   for (const [field, len, scale] of LAYOUT) {
     if (field === 'transmissionMode') out[field] = row[k++] === 1 ? 'manual' : 'auto';
-    else if (field === 'reverseArmed' || field === 'drift') out[field] = row[k++] === 1;
+    else if (field === 'reverseArmed' || field === 'drift' || field === 'hl') out[field] = row[k++] === 1;
     else if (len === 1) out[field] = row[k++] / scale;
     else {
       const a: number[] = [];
@@ -89,8 +100,18 @@ export function decodeSimCar(peerId: string, row: readonly number[]): SimCarDTO 
   const q = out.rotation as number[];
   const n = Math.hypot(q[0], q[1], q[2], q[3]) || 1;
   out.rotation = q.map((c) => c / n);
-  const { ack, at, tp, kmh, drift, ...s } = out;
-  return { peerId, ack: ack as number, at: at as number, tp: tp as number, kmh: kmh as number, drift: drift as boolean, s: s as unknown as CarNetStateDTO };
+  const { ack, at, tp, kmh, drift, ghost, hl, ...s } = out;
+  return {
+    peerId,
+    ack: ack as number,
+    at: at as number,
+    tp: tp as number,
+    kmh: kmh as number,
+    drift: drift as boolean,
+    ghost: (ghost === 1 ? 1 : ghost === 2 ? 2 : 0) as 0 | 1 | 2,
+    hl: hl as boolean,
+    s: s as unknown as CarNetStateDTO,
+  };
 }
 
 /** The entries of `row` that differ from `base`, as index, value pairs. */

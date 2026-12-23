@@ -11,8 +11,20 @@ import {
   RaycastVehicle,
   StaticCollider,
 } from '../engine/physics';
+import { PropGrid } from '../engine/propGrid';
 import type { CitySim } from '../game/citySim';
-import { AiDriveInputs, AiDriveTarget, AiLookAhead, backOutInputs, coastInputs, driveToward, vehicleHeading } from '../sim/aiDriver';
+import {
+  AiDriveInputs,
+  AiDriveTarget,
+  AiLookAhead,
+  angleDiff as aiAngleDiff,
+  applyAssistedStabilization,
+  backOutInputs,
+  coastInputs,
+  cornerSpeed,
+  driveToward,
+  vehicleHeading,
+} from '../sim/aiDriver';
 import {
   ActiveComponent,
   KinematicBodyComponent,
@@ -72,10 +84,16 @@ function watchForWedge(kin: KinematicBodyComponent, steer: SteeringComponent, dt
   }
 }
 
-/** Reverse away from whatever pinned the body, turning so it faces the target when done. */
+/** Minimum turning radius (m) for Ackermann/bicycle kinematics; scales slightly with vehicle length. */
+function minTurnRadiusFor(body: Readonly<AgentPhysicsBody>): number {
+  return Math.max(4.0, (body.halfLength ?? 2.2) * 2.0);
+}
+
+/** Reverse away from whatever pinned the body, turning proportionally to reverse speed so it never pivots in place. */
 function backOut(body: AgentPhysicsBody, steer: SteeringComponent, dt: number): void {
+  const speedNow = Math.hypot(body.velocity.x, body.velocity.z);
   const desiredHeading = Math.atan2(-(steer.targetX - body.position.x), -(steer.targetZ - body.position.z));
-  const turn = steer.turnRate * dt;
+  const turn = Math.min(steer.turnRate, speedNow / minTurnRadiusFor(body)) * dt;
   body.headingRad += clamp(angleDiff(body.headingRad, desiredHeading), -turn, turn);
   const vx = Math.sin(body.headingRad) * REVERSE_SPEED;
   const vz = Math.cos(body.headingRad) * REVERSE_SPEED;
@@ -85,6 +103,9 @@ function backOut(body: AgentPhysicsBody, steer: SteeringComponent, dt: number): 
 }
 
 /** Turns toward the steering target, eases speed, feels ahead for walls, and integrates. */
+/** How fast a kinematic car may come down onto the ground below it (m/s). */
+const MAX_SETTLE_MS = 5;
+
 export class AgentLocomotionSystem extends System {
   public readonly name = 'AgentLocomotionSystem';
   public override readonly phase = 'simulation';
@@ -94,11 +115,14 @@ export class AgentLocomotionSystem extends System {
   private readonly inputs: AiDriveInputs = { throttle: 0, brake: 0, steer: 0, handbrake: false };
   private readonly nextPoint = { x: 0, z: 0 };
   private readonly eyes = new AiLookAhead();
+  private readonly emptyProps = new PropGrid([]);
   private readonly target: AiDriveTarget = { x: 0, z: 0, speed: 0, next: null, cornerAccel: 6.5 };
 
   public update(world: ECSWorld, ctx: SystemContext): void {
     const city = world.getResource(CityResource)?.city;
     const agents = world.query(KinematicBodyComponent, SteeringComponent);
+    const players = world.query(PlayerVehicleComponent);
+    const playerPos = players.length > 0 ? world.requireComponent(players[0], PlayerVehicleComponent).vehicle.position : null;
     const dt = ctx.dt;
 
     for (let i = 0; i < agents.length; i++) {
@@ -111,7 +135,7 @@ export class AgentLocomotionSystem extends System {
       const steer = world.requireComponent(id, SteeringComponent);
 
       if (kin.vehicle && city) {
-        this.driveCar(kin, kin.vehicle, steer, city, dt);
+        this.driveCar(kin, kin.vehicle, steer, city, dt, playerPos);
         continue;
       }
 
@@ -133,8 +157,19 @@ export class AgentLocomotionSystem extends System {
 
       body.position.x += body.velocity.x * dt;
       body.position.z += body.velocity.z * dt;
-      // On the ground under it: a bridge deck stands above the street.
-      if (city && body.rideHeight !== undefined) body.position.y = body.rideHeight + city.groundHeightAt(body.position.x, body.position.z);
+      // Ground-clamp kinematic agents onto bridge decks, freeway ramps, and hills (passing current Y so decks resolve cleanly).
+      if (city?.groundHeightAt) {
+        const ride = body.rideHeight ?? 0.65;
+        const prevGround = body.position.y - ride;
+        const nextGround = city.groundHeightAt(body.position.x, body.position.z, body.position.y + 0.5);
+        if (prevGround > 2.0 && nextGround < prevGround - 2.0) {
+          // Stay gently airborne/supported briefly while steering back inside the guardrails instead of snapping down through the deck.
+          body.position.y = Math.max(ride + nextGround, body.position.y - 2.2 * dt);
+        } else {
+          // Up at once, down no faster than a car settles: a ramp's lip is a dip, not a jolt.
+          body.position.y = Math.max(ride + nextGround, body.position.y - MAX_SETTLE_MS * dt);
+        }
+      }
     }
   }
 
@@ -143,13 +178,21 @@ export class AgentLocomotionSystem extends System {
    * to the body since the last step, work out the driver's inputs, step the car
    * and hand its pose back to the body.
    */
-  private driveCar(kin: KinematicBodyComponent, v: RaycastVehicle, steer: SteeringComponent, city: CitySim, dt: number): void {
+  private driveCar(
+    kin: KinematicBodyComponent,
+    v: RaycastVehicle,
+    steer: SteeringComponent,
+    city: CitySim,
+    dt: number,
+    playerPos: Readonly<Vec3> | null,
+  ): void {
     const { body } = kin;
     const moved = Math.hypot(body.position.x - kin.syncedX, body.position.z - kin.syncedZ);
     if (moved > TELEPORT_M || body.headingRad !== kin.syncedHeadingRad) {
       // Put somewhere on purpose (respawn, roadblock, race grid): the car goes there, at rest.
       const { health, deformLevels } = v;
-      v.reset(body.position.x, city.groundHeightAt(body.position.x, body.position.z) + (body.rideHeight ?? 0.6), body.position.z, body.headingRad);
+      const gY = city.groundHeightAt ? city.groundHeightAt(body.position.x, body.position.z, body.position.y) : 0;
+      v.reset(body.position.x, gY + (body.rideHeight ?? 0.6), body.position.z, body.headingRad);
       v.health = health;
       v.deformLevels = deformLevels;
       kin.prevX = body.position.x;
@@ -194,12 +237,57 @@ export class AgentLocomotionSystem extends System {
       }
       driveToward(v, t, inputs);
       this.eyes.apply(v, city.spatialGrid, steer.targetX, steer.targetZ, inputs);
+      if (steer.throttleScale !== 1 && inputs.throttle > 0) {
+        inputs.throttle = clamp(inputs.throttle * steer.throttleScale, 0, 1);
+      }
     }
 
-    v.step(inputs, city.spatialGrid, city.propGrid, city.halfExtent, dt, city.getSurfaceAt);
+    // Hero-bubble LOD physics: full 180 Hz sub-stepping near player, 60 Hz for distant AI.
+    let aiSubSteps = 1;
+    if (playerPos) {
+      const dx = body.position.x - playerPos.x;
+      const dz = body.position.z - playerPos.z;
+      if (dx * dx + dz * dz < 80 * 80) aiSubSteps = 3;
+    }
+
+    const aeroDraftBonus = steer.throttleScale > 1.001 ? 1 + (steer.throttleScale - 1) * 0.6 : 1;
+    const origForce = v.config.engineForce;
+    const origGrip = v.config.lateralGrip;
+    v.config.engineForce = origForce * clamp(steer.engineBoost * aeroDraftBonus, 0.8, 1.35);
+    v.config.lateralGrip = origGrip * clamp(steer.gripBoost, 0.85, 1.25);
+    try {
+      v.step(
+        inputs,
+        city.spatialGrid,
+        city.propGrid ?? this.emptyProps,
+        city.halfExtent ?? 400,
+        dt,
+        city.getSurfaceAt,
+        undefined,
+        aiSubSteps,
+      );
+    } finally {
+      v.config.engineForce = origForce;
+      v.config.lateralGrip = origGrip;
+    }
+
+    if (
+      steer.steeringMode === 'assisted' &&
+      steer.hasTarget &&
+      body.stunTimer <= 0 &&
+      kin.reverseSec <= 0
+    ) {
+      applyAssistedStabilization(
+        v,
+        steer.targetX,
+        steer.targetZ,
+        dt,
+        0.5,
+      );
+    }
 
     // Drove into the water: fished out onto the nearest road, as the player's car is.
-    if (v.currentSurface === 'water' && v.groundedCount > 0) {
+    if (v.currentSurface === 'water' && v.groundedCount > 0 && city.respawnFromWater) {
       const pose = city.respawnFromWater(v.position.x, v.position.z);
       v.reset(pose.x, body.rideHeight ?? 0.6, pose.z, pose.yawRad);
     }
@@ -224,34 +312,57 @@ export class AgentLocomotionSystem extends System {
     const dx = steer.targetX - body.position.x;
     const dz = steer.targetZ - body.position.z;
     const desiredHeading = Math.atan2(-dx, -dz);
-    const turn = steer.turnRate * dt;
-    body.headingRad += clamp(angleDiff(body.headingRad, desiredHeading), -turn, turn);
+    const speedNow = Math.hypot(body.velocity.x, body.velocity.z);
+    // Ackermann/bicycle kinematics + lateral-G tire grip ceiling: a stopped car cannot rotate in place.
+    const kinematicYawLimit = speedNow / minTurnRadiusFor(body);
+    const gripYawLimit = speedNow > 0.5 ? steer.cornerAccel / speedNow : kinematicYawLimit;
+    const maxYawRate = Math.min(steer.turnRate, kinematicYawLimit, gripYawLimit);
+    const turn = maxYawRate * dt;
+    const towardTarget = clamp(aiAngleDiff(body.headingRad, desiredHeading), -turn, turn);
+    body.headingRad += towardTarget;
 
     const fx = -Math.sin(body.headingRad);
     const fz = -Math.cos(body.headingRad);
 
-    // Forward whisker: steer away from walls before touching them.
+    // Slow ahead of sharp corners just like full-physics drivers when next waypoint is known.
+    let targetSpd = steer.targetSpeed;
+    const headingErr = Math.abs(aiAngleDiff(body.headingRad, desiredHeading));
+    if (headingErr > 0.25) {
+      targetSpd = Math.min(targetSpd, Math.max(4.5, cornerSpeed(headingErr, steer.cornerAccel)));
+    }
+    if (steer.hasNext) {
+      const distTgt = Math.hypot(dx, dz);
+      const turnAngle = Math.abs(aiAngleDiff(desiredHeading, Math.atan2(-(steer.nextX - steer.targetX), -(steer.nextZ - steer.targetZ))));
+      const cap = cornerSpeed(turnAngle, steer.cornerAccel);
+      if (Number.isFinite(cap) && distTgt < 42) {
+        targetSpd = Math.min(targetSpd, lerp(cap, steer.targetSpeed, clamp((distTgt - 10) / 32, 0, 1)));
+      }
+    }
+
+    // Forward whisker: steer away from walls before touching them, only as the car actually rolls.
     let speedMul = 1.0;
     if (grid) {
       this.nearby.length = 0;
       const cols = grid.queryRadius(body.position.x, body.position.z, 16, this.nearby);
-      vec3.set(this.probeOrigin, body.position.x, 0.7, body.position.z);
+      vec3.set(this.probeOrigin, body.position.x, Math.max(0.7, body.position.y), body.position.z);
       vec3.set(this.probeDir, fx, 0, fz);
       const hit = raycastWorld(this.probeOrigin, this.probeDir, 7.5, cols);
       if (hit && hit.distance < 7.2) {
-        // cross is -d(forward·normal)/dheading, so turning against its sign swings the
-        // nose off the wall. (Turning with it steered cars square into walls, where
-        // they stayed pinned.) Head-on, turn toward the side the target is on.
         const cross = fx * hit.normal.z - fz * hit.normal.x;
         const side = angleDiff(body.headingRad, desiredHeading);
-        const away = cross > 0.05 ? -1 : cross < -0.05 ? 1 : side >= 0 ? 1 : -1;
-        body.headingRad += away * steer.turnRate * 1.4 * dt;
+        // cross is -d(forward·normal)/dheading, so turning against its sign swings the
+        // nose off the wall. Head-on, turn toward the side the target is on. The turn
+        // toward the target is taken back first: the two would cancel out.
+        const normalSide = cross > 0.05 ? -1 : cross < -0.05 ? 1 : 0;
+        // In a tight turn already, keep turning: the wall is on the way round.
+        const away = normalSide === 0 || Math.abs(side) > 0.7 ? (side >= 0 ? 1 : -1) : normalSide;
+        body.headingRad += away * Math.min(kinematicYawLimit, steer.turnRate * 1.4) * dt - towardTarget;
         speedMul = hit.distance < 3.5 ? 0.25 : 0.6;
       }
     }
 
-    const vx = -Math.sin(body.headingRad) * steer.targetSpeed * speedMul;
-    const vz = -Math.cos(body.headingRad) * steer.targetSpeed * speedMul;
+    const vx = -Math.sin(body.headingRad) * targetSpd * speedMul;
+    const vz = -Math.cos(body.headingRad) * targetSpd * speedMul;
     const k = 1 - Math.exp(-6 * dt);
     body.velocity.x = lerp(body.velocity.x, vx, k);
     body.velocity.z = lerp(body.velocity.z, vz, k);
@@ -294,9 +405,11 @@ export class AgentTrafficCollisionSystem extends System {
     // bounding check costs less than keeping a broadphase up to date.
     for (let i = 0; i < bodies.length; i++) {
       const a = bodies[i];
+      const aSpan = a.halfLength !== undefined && a.halfWidth !== undefined ? Math.hypot(a.halfLength, a.halfWidth) : a.radius;
       for (let j = i + 1; j < bodies.length; j++) {
         const b = bodies[j];
-        const reach = a.radius + b.radius;
+        const bSpan = b.halfLength !== undefined && b.halfWidth !== undefined ? Math.hypot(b.halfLength, b.halfWidth) : b.radius;
+        const reach = aSpan + bSpan;
         if (Math.abs(a.position.x - b.position.x) >= reach || Math.abs(a.position.z - b.position.z) >= reach) continue;
         // One on a freeway, the other on the street under it.
         if (Math.abs(a.position.y - b.position.y) > LEVEL_APART_M) continue;

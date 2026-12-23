@@ -1,6 +1,8 @@
 import { StorageHealthMetrics } from '@metro/storage';
+import { DEFAULT_VEHICLE_TUNING } from '@metro/sim/engine/physics';
 import { TelemetrySnapshot } from '../game/gameWorld';
 import { DEFAULT_STATION_ID } from '../game/content/stations';
+import { DEFAULT_GARAGE_KITS } from '../game/services/GarageSettings';
 import { DEFAULT_VOLUMES } from '../game/services/SettingsService';
 import { CITY_MISSIONS } from '@metro/sim/game/missions';
 import { NetworkStatusSnapshot } from '../network/RealtimeClient';
@@ -13,6 +15,22 @@ export const INITIAL_TELEMETRY: TelemetrySnapshot = {
   gear: 'N',
   transmissionMode: 'auto',
   health: 100,
+  engineHealth: 100,
+  engineHeat: 0,
+  engineTempC: 86,
+  nitro: 1,
+  nitroActive: false,
+  overRevving: false,
+  stickShiftMode: false,
+  cleanShifts: 0,
+  overRevEvents: 0,
+  deformLevels: [0, 0, 0, 0],
+  garagePaintHex: null,
+  garageRimFinish: 'alloy',
+  garageRimSpokes: 5,
+  garageHasStripes: false,
+  garageKits: { ...DEFAULT_GARAGE_KITS },
+  garageTuning: { ...DEFAULT_VEHICLE_TUNING },
   disabledTimer: 0,
   surface: 'asphalt',
   vehicleId: 'kestrel_gt',
@@ -77,7 +95,41 @@ export const INITIAL_TELEMETRY: TelemetrySnapshot = {
     smashProgress: 0,
     objective: null,
   },
+  gpsPath: [],
   timeTrial: null,
+  rewinding: false,
+  rewindAvailableSec: 0,
+  rewindCursorSec: 0,
+  rewindDurationSec: 30,
+  fastTravelActive: false,
+  fastTravelFade: 0,
+  fastTravelLabel: null,
+  fastTravelProgress: 0,
+  carSwapping: false,
+  bubbleTrafficCount: 0,
+  roamers: {
+    activeCount: 0,
+    promotedCount: 0,
+    assetBudgetUsed: 0,
+    assetBudgetMax: 8,
+    candidate: null,
+    challenge: null,
+  },
+  replayAvailable: false,
+  replayActive: false,
+  replayPlaying: false,
+  replayTimeSec: 0,
+  replayDurationSec: 0,
+  replaySpeed: 1,
+  replayCameraMode: 'auto',
+  replayDirectorShot: 'trackside',
+  replayDirectorCaption: 'Broadcast Follow',
+  replayFocusSlot: 0,
+  replayFocusName: 'Kestrel GT',
+  replayCarCount: 0,
+  replayEventCount: 0,
+  replayMemoryKb: 1,
+  replayCars: [],
 };
 
 export const INITIAL_NETWORK: NetworkStatusSnapshot = {

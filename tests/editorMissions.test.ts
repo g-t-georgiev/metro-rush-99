@@ -1,12 +1,16 @@
 import { describe, expect, test } from 'bun:test';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
+import { readFileSync } from 'node:fs';
 import {
   addCheckpoint,
   addMission,
+  appendRouteCheckpoint,
+  clearCheckpoints,
   LevelDoc,
   moveEntityTo,
   moveRoad,
   removeCheckpoint,
+  removeCheckpointByMarker,
   removeMission,
   setLevelField,
   setMissionField,
@@ -14,7 +18,8 @@ import {
   shiftCheckpoint,
   shiftMission,
 } from '../src/editor/levelEdits';
-import { bundledLevelFile, openLevelData } from '../src/editor/levelSource';
+import { bundledLevelFile, openLevelData, openLevelText } from '../src/editor/levelSource';
+import { missionRoute } from '../src/editor/planDraw';
 import { errorTarget, levelWarnings } from '../src/editor/levelWarnings';
 import { levelFields, missionFields, populationFields } from '../src/editor/schemaFields';
 import { starterValue } from '../src/editor/SchemaForm';
@@ -125,4 +130,47 @@ describe('schema forms', () => {
     const police = populationFields().find((f) => f.key === 'police')!;
     expect(starterValue(police)).toEqual({ count: 0, prefab: '' });
   });
+});
+
+describe('map route checkpoint tool helpers', () => {
+  test('appendRouteCheckpoint snaps elevation, auto-orients along the route, stores custom radius, and removes cleanly', () => {
+    let doc = ok(addMission(midtown()));
+    const i = doc.missions!.length - 1;
+    // Start marker position
+    const startId = doc.missions![i].start;
+    const startE = doc.entities!.find((e) => e.kind === 'marker' && e.id === startId) as { at: number[] };
+    const sx = startE.at[0];
+    const sz = startE.at[2];
+    // Place checkpoint 60 m due east (+x) at y = 7 m (overpass height) with 22 m gate radius
+    doc = ok(appendRouteCheckpoint(doc, GAME_CONTENT, i, { x: sx + 60, z: sz, y: 7, radius: 22, autoOrient: true }));
+    const cpId = doc.missions![i].checkpoints![0];
+    const cpMarker = doc.entities!.find((e) => e.kind === 'marker' && e.id === cpId) as { at: number[]; yawRad?: number; radius?: number };
+    expect(cpMarker.at).toEqual([sx + 60, 7, sz]);
+    expect(cpMarker.radius).toBe(22);
+    // Forward +x is yaw = atan2(60, 0) = PI/2
+    expect(cpMarker.yawRad).toBeCloseTo(Math.PI / 2, 3);
+    const route = missionRoute(opened(doc).level!, doc.missions![i].id);
+    expect(route.checkpoints[0]).toMatchObject({ id: cpId, x: sx + 60, z: sz, y: 7, radius: 22 });
+    // Right-click remove by marker id, and clearCheckpoints
+    doc = ok(removeCheckpointByMarker(doc, i, cpId));
+    expect(doc.missions![i].checkpoints).toEqual([]);
+    doc = ok(appendRouteCheckpoint(doc, GAME_CONTENT, i, { x: sx + 30, z: sz - 40 }));
+    expect(doc.missions![i].checkpoints!.length).toBe(1);
+    doc = ok(clearCheckpoints(doc, i));
+    expect(doc.missions![i].checkpoints).toEqual([]);
+  });
+
+  test('shipped cities have zero road-crossing clearance warnings (< 4.5 m)', () => {
+    for (const id of ['midtown', 'chicago', 'midtown-classic']) {
+      const f = bundledLevelFile(id)!;
+      const o = openLevelData(f.data, f.source);
+      expect(o.errors).toEqual([]);
+      const crossings = levelWarnings(f.data as LevelDoc, o.catalog, o.bake!).filter((w) => w.message.includes('road crossing'));
+      expect(crossings).toEqual([]);
+    }
+    const oldPack = openLevelText(readFileSync('content/packs/old-midtown/level.json', 'utf8'), 'packs/old-midtown/level.json');
+    expect(oldPack.errors).toEqual([]);
+    const packCrossings = levelWarnings(oldPack.level as unknown as LevelDoc, oldPack.catalog, oldPack.bake!).filter((w) => w.message.includes('road crossing'));
+    expect(packCrossings).toEqual([]);
+  }, 20000);
 });

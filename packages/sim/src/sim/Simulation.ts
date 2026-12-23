@@ -1,28 +1,32 @@
 import type { ContentCatalog, Level, Theme } from '@metro/content';
 import { ECSWorld, EntityId } from '@metro/shared';
-import { PedestrianAISystem, PolicePursuitSystem, RivalRaceSystem, TailTargetSystem, TrafficAISystem } from '../ecs/aiSystems';
+import { keepPedestriansOutOfWalls, PedestrianAISystem, PolicePursuitSystem, RivalRaceSystem, TailTargetSystem, TrafficAISystem } from '../ecs/aiSystems';
 import {
   AgentLocomotionSystem,
   AgentPlayerCollisionSystem,
   AgentStaticCollisionSystem,
   AgentTrafficCollisionSystem,
 } from '../ecs/agentSystems';
+import { RoamerChallengeCandidate, RoamerChallengeState, RoamerDirectorSystem, RoamerTelemetrySummary } from '../ecs/roamerSystem';
 import {
   ActiveComponent,
   KinematicBodyComponent,
   PlayerVehicleComponent,
   PoliceBrainComponent,
   RivalBrainComponent,
+  RoamerBrainComponent,
   RouteFollowerComponent,
   SteeringComponent,
   TailTargetComponent,
+  TrafficBrainComponent,
   TransformComponent,
   VehicleInputComponent,
 } from '../ecs/components';
+import { AgentCrashEvent } from '../ecs/events';
 import { CityResource, MissionResource } from '../ecs/resources';
 import { MissionSystem, PropSimulationSystem, VehiclePhysicsSystem } from '../ecs/simSystems';
 import type { DriveInputs } from '../engine/input/types';
-import { quat, Quat, vec3, Vec3 } from '../engine/math';
+import { clamp, quat, Quat, vec3, Vec3 } from '../engine/math';
 import { RaycastVehicle } from '../engine/physics';
 import { bakeLevel } from '../game/cityBake';
 import { CitySim, createCitySim } from '../game/citySim';
@@ -30,8 +34,17 @@ import { resolvePopulation, ResolvedPopulation } from '../game/content/populatio
 import { DEFAULT_ESCAPE_COPS, DifficultyTier, MissionDefinition, MissionManager, missionsFromLevel } from '../game/missions';
 import { nearestRoadNode } from '../game/roadRoute';
 import { AgentDresser, EntityFactory } from '../game/prefabs';
-import { getVehicleArchetype, VehicleArchetypeId } from '../game/vehicles';
+import type { BubbleTimeOfDay, VelocityCameraFrustum } from '../game/trafficBubble';
+import { findVehicleSpec, getVehicleArchetype, VehicleArchetypeId, VehicleArchetypeSpec } from '../game/vehicles';
 import { CarPose, PlayerCar } from './playerCar';
+import {
+  DEFAULT_REPLAY_HZ,
+  MAX_REPLAY_CARS,
+  RaceReplayRecorder,
+  ReplayCarRosterEntry,
+  ReplayCarSampleInput,
+} from './raceReplay';
+import { DEFAULT_REWIND_DURATION_SEC, RewindRingBuffer } from './rewindBuffer';
 
 /** A correction moving the car further than this is shown as the jump it is. */
 const MAX_SMOOTHED_CORRECTION_M = 6;
@@ -47,6 +60,8 @@ export interface SimulationOptions {
    * client passes it so its entities can be drawn; a headless sim leaves it out.
    */
   dresser?: (population: ResolvedPopulation) => AgentDresser;
+  /** Called by RoamerDirectorSystem ahead of outer-ring activation to stream/upload roster vehicle meshes. */
+  onPrefetchVehicle?: (spec: VehicleArchetypeSpec) => void;
 }
 
 /** What happened in a step that presentation (sound, particles, camera) may want to show. */
@@ -75,20 +90,78 @@ export class Simulation {
   public readonly traffic: TrafficAISystem;
   public readonly police: PolicePursuitSystem;
   public readonly rivals: RivalRaceSystem;
+  public readonly roamers: RoamerDirectorSystem;
   public readonly pedestrians: PedestrianAISystem;
 
   /** Seconds simulated so far. */
   public elapsedTime = 0;
   public topSpeedKmh = 0;
+  /** When enabled, missions lock the gearbox into Manual (Stick Shift challenge). */
+  public stickShiftMode = false;
 
   /** The player's car with its grid hold and river rules (shared with the server's sim). */
   public readonly car: PlayerCar;
+  /** Pre-allocated circular rewind ring buffer (15-60s of snapshots, zero runtime allocs). */
+  public readonly rewind: RewindRingBuffer;
+  /** Bit-packed hybrid keyframe + input + discrete event race replay recorder (up to 20 cars / 10 min). */
+  public readonly raceReplay = new RaceReplayRecorder(DEFAULT_REPLAY_HZ);
+  public replayHeadlightsOn = false;
+  public replayRecordingSuspended = false;
+
+  private readonly levelId: string;
   private readonly input: VehicleInputComponent;
   private readonly agentPlayerCollisions = new AgentPlayerCollisionSystem();
   private readonly vehiclePhysics = new VehiclePhysicsSystem();
 
+  private readonly replaySlotEntities: Array<EntityId | null> = [];
+  private readonly replayEntityToSlot = new Map<EntityId, number>();
+  private readonly replaySamplesScratch: Array<
+    Omit<ReplayCarSampleInput, 'suspension' | 'deformLevels'> & {
+      suspension: [number, number, number, number];
+      deformLevels: [number, number, number, number];
+    }
+  > = Array.from({ length: MAX_REPLAY_CARS }, (_, slot) => ({
+    slot,
+    x: 0,
+    y: 0,
+    z: 0,
+    qx: 0,
+    qy: 0,
+    qz: 0,
+    qw: 1,
+    vx: 0,
+    vy: 0,
+    vz: 0,
+    avx: 0,
+    avy: 0,
+    avz: 0,
+    steerRad: 0,
+    wheelSpinRad: 0,
+    suspension: [0.35, 0.35, 0.35, 0.35],
+    deformLevels: [0, 0, 0, 0],
+    braking: false,
+    drifting: false,
+    airborne: false,
+    detachedFrontBumper: false,
+    detachedRearBumper: false,
+    detachedSpoiler: false,
+    detachedHood: false,
+    headlightsOn: false,
+  }));
+  private readonly replaySamplesActive: ReplayCarSampleInput[] = [];
+  private readonly replayQuatScratch = quat.identity();
+  private readonly replayUpAxis = { x: 0, y: 1, z: 0 };
+  private prevReplayGear: number | null = null;
+  private prevReplayThrottle = 0;
+  private prevReplayDrifting = false;
+  private replayCollisionCooldown = 0;
+  private replaySparkCooldown = 0;
+  private replaySmokeCooldown = 0;
+  private replayBackfireCooldown = 0;
+
   constructor(options: SimulationOptions) {
     const { level, catalog } = options;
+    this.levelId = level.id;
     this.city = createCitySim(bakeLevel(level, catalog));
     this.missions = new MissionManager(missionsFromLevel(level));
     const first = this.missions.getCurrentMission();
@@ -115,11 +188,16 @@ export class Simulation {
 
     // AI traffic, police, rivals and pedestrians.
     this.population = resolvePopulation(level, catalog, options.theme);
-    new EntityFactory(this.ecs, options.dresser?.(this.population) ?? null, this.population).spawnAll(this.city.roadGraph);
+    const agentDresser = options.dresser?.(this.population) ?? null;
+    new EntityFactory(this.ecs, agentDresser, this.population).spawnAll(this.city.roadGraph);
+    keepPedestriansOutOfWalls(this.ecs, this.city);
 
     this.traffic = new TrafficAISystem();
     this.police = new PolicePursuitSystem();
     this.rivals = new RivalRaceSystem();
+    this.roamers = new RoamerDirectorSystem();
+    this.roamers.dresser = agentDresser;
+    this.roamers.onPrefetchVehicle = options.onPrefetchVehicle ?? null;
     this.pedestrians = new PedestrianAISystem();
     this.ecs
       .addFixedSystem(this.vehiclePhysics)
@@ -127,6 +205,7 @@ export class Simulation {
       .addFixedSystem(this.traffic)
       .addFixedSystem(this.police)
       .addFixedSystem(this.rivals)
+      .addFixedSystem(this.roamers)
       .addFixedSystem(new TailTargetSystem())
       .addFixedSystem(this.pedestrians)
       .addFixedSystem(new AgentLocomotionSystem())
@@ -134,6 +213,37 @@ export class Simulation {
       .addFixedSystem(new AgentStaticCollisionSystem())
       .addFixedSystem(this.agentPlayerCollisions)
       .addFixedSystem(new MissionSystem());
+
+    this.rewind = new RewindRingBuffer(DEFAULT_REWIND_DURATION_SEC, Math.max(256, this.city.props.length), first.id);
+    this.rewind.recordIfDue(this, true);
+    this.restartReplaySession();
+  }
+
+  /** Syncs camera frustum, time of day, and performance budget into the traffic & roamer bubble directors. */
+  public setBubbleView(frustum: VelocityCameraFrustum | null, timeOfDay: BubbleTimeOfDay, frameBudgetScale: number): void {
+    this.traffic.frustum = frustum;
+    this.traffic.timeOfDay = timeOfDay;
+    this.traffic.frameBudgetScale = frameBudgetScale;
+    this.roamers.frustum = frustum;
+    this.police.frustum = frustum;
+    this.pedestrians.frustum = frustum;
+    this.roamers.frameBudgetScale = frameBudgetScale;
+  }
+
+  public getRoamerSummary(): RoamerTelemetrySummary {
+    return this.roamers.getSummary(this.ecs);
+  }
+
+  public getRoamerChallengeCandidate(): RoamerChallengeCandidate | null {
+    return this.roamers.getChallengeCandidate(this.ecs);
+  }
+
+  public getRoamerChallenge(): RoamerChallengeState | null {
+    return this.roamers.getChallenge();
+  }
+
+  public triggerNearestRoamerChallenge(): boolean {
+    return this.roamers.triggerChallenge(this.ecs);
   }
 
   /** The player's controls for the next steps. */
@@ -228,11 +338,46 @@ export class Simulation {
 
     const speedKmh = Math.round(Math.abs(this.vehicle.forwardSpeedMs) * 3.6);
     if (speedKmh > this.topSpeedKmh) this.topSpeedKmh = speedKmh;
+    this.rewind.recordIfDue(this);
+    if (!this.replayRecordingSuspended && !this.rewind.isRewinding) {
+      this.recordReplayStep(dt);
+    }
     return events;
+  }
+
+  public beginRewind(): boolean {
+    return this.rewind.beginRewind(this);
+  }
+
+  public stepRewind(dt: number, speedMultiplier = 2.5): boolean {
+    return this.rewind.stepRewind(this, dt, speedMultiplier);
+  }
+
+  public resumeRewind(): void {
+    this.rewind.resumeFromRewind(this);
+  }
+
+  /**
+   * Drops and settles the player vehicle onto drivable ground at `(x, z)` in a
+   * single step (for Fast Travel and staged live swaps).
+   */
+  public settleAtPose(x: number, z: number, yawRad: number, hintY?: number, repair = false): void {
+    this.car.loadState({ sinkTimer: 0, sinkAt: { x: 0, y: 0, z: 0 } });
+    if (repair) this.vehicle.repairAll();
+    this.vehicle.settleToGroundHeight(x, z, yawRad, this.city.groundHeightAt, hintY);
+    const tf = this.ecs.getComponent(this.playerEntity, TransformComponent);
+    if (tf) {
+      vec3.copy(tf.position, this.vehicle.position);
+      vec3.copy(tf.prevPosition, this.vehicle.position);
+      quat.copy(tf.rotation, this.vehicle.rotation);
+      quat.copy(tf.prevRotation, this.vehicle.rotation);
+    }
+    this.prevReplayGear = null;
   }
 
   public resetVehicle(): void {
     this.car.teleport(this.missions.getCurrentMission().spawn);
+    this.prevReplayGear = null;
   }
 
   public startMission(id: string): MissionDefinition {
@@ -247,15 +392,473 @@ export class Simulation {
     return this.applyMissionStart(this.missions.cycleMission(this.vehicle.propsSmashed));
   }
 
+  public setStickShiftMode(on: boolean): void {
+    this.stickShiftMode = on;
+    if (on) {
+      this.vehicle.transmissionMode = 'manual';
+      if (this.vehicle.manualGear === 0) this.vehicle.manualGear = 1;
+    } else {
+      this.vehicle.transmissionMode = 'auto';
+    }
+  }
+
   private applyMissionStart(m: MissionDefinition): MissionDefinition {
     // Rampage needs a fresh set of props: already-smashed props never count twice.
     if (m.kind === 'rampage') this.resetArenaProps();
     this.city.setCircuitMode(m.kind === 'circuit');
     this.car.teleport(m.spawn);
+    this.vehicle.cleanShifts = 0;
+    this.vehicle.overRevEvents = 0;
+    if (this.stickShiftMode) {
+      this.vehicle.transmissionMode = 'manual';
+      this.vehicle.manualGear = 1;
+    }
     this.resetRivalsForMission();
     this.resetTailTargets(m);
     this.setUpEscape(m);
+    this.rewind.clear();
+    this.rewind.recordIfDue(this, true);
+    this.restartReplaySession();
     return m;
+  }
+
+  /** Starts a fresh bit-packed race replay session anchored to the active player + nearby AI cars. */
+  public restartReplaySession(): void {
+    const m = this.missions.getCurrentMission();
+    const roster: ReplayCarRosterEntry[] = [];
+    this.replaySlotEntities.length = 0;
+    this.replayEntityToSlot.clear();
+
+    const playerSpec = getVehicleArchetype(this.vehicle.config.archetypeId);
+    roster.push({
+      slot: 0,
+      vehicleId: playerSpec.id,
+      name: playerSpec.name,
+      color: [...playerSpec.primaryColor],
+      role: 'player',
+    });
+    this.replaySlotEntities.push(this.playerEntity);
+    this.replayEntityToSlot.set(this.playerEntity, 0);
+
+    const addEntitySlot = (
+      eid: EntityId,
+      vehicleId: string,
+      name: string,
+      color: [number, number, number],
+      role: ReplayCarRosterEntry['role'],
+    ): void => {
+      if (roster.length >= MAX_REPLAY_CARS || this.replayEntityToSlot.has(eid)) return;
+      const slot = roster.length;
+      roster.push({ slot, vehicleId, name, color, role });
+      this.replaySlotEntities.push(eid);
+      this.replayEntityToSlot.set(eid, slot);
+    };
+
+    const rivals = this.ecs.query(RivalBrainComponent, KinematicBodyComponent);
+    for (let i = 0; i < rivals.length && roster.length < MAX_REPLAY_CARS; i++) {
+      const id = rivals[i];
+      const r = this.ecs.requireComponent(id, RivalBrainComponent);
+      if (!r.racesIn(m.carClass)) continue;
+      const kin = this.ecs.requireComponent(id, KinematicBodyComponent);
+      const vId = kin.vehicle?.config.archetypeId ?? 'kestrel_gt';
+      const spec = findVehicleSpec(vId) ?? playerSpec;
+      addEntitySlot(id, vId, r.name, [...spec.primaryColor], 'rival');
+    }
+
+    const tails = this.ecs.query(TailTargetComponent, KinematicBodyComponent);
+    for (let i = 0; i < tails.length && roster.length < MAX_REPLAY_CARS; i++) {
+      const id = tails[i];
+      if (this.ecs.getComponent(id, ActiveComponent)?.active === false) continue;
+      const kin = this.ecs.requireComponent(id, KinematicBodyComponent);
+      const vId = kin.vehicle?.config.archetypeId ?? 'kestrel_gt';
+      const spec = findVehicleSpec(vId) ?? playerSpec;
+      addEntitySlot(id, vId, 'Target', [...spec.primaryColor], 'rival');
+    }
+
+    const roamers = this.ecs.query(RoamerBrainComponent, KinematicBodyComponent);
+    for (let i = 0; i < roamers.length && roster.length < MAX_REPLAY_CARS; i++) {
+      const id = roamers[i];
+      const rb = this.ecs.requireComponent(id, RoamerBrainComponent);
+      const spec = findVehicleSpec(rb.specId) ?? playerSpec;
+      addEntitySlot(id, rb.specId, rb.name, [...spec.primaryColor], 'roamer');
+    }
+
+    const police = this.ecs.query(PoliceBrainComponent, KinematicBodyComponent);
+    for (let i = 0; i < police.length && roster.length < MAX_REPLAY_CARS; i++) {
+      const id = police[i];
+      const kin = this.ecs.requireComponent(id, KinematicBodyComponent);
+      const vId = kin.vehicle?.config.archetypeId ?? 'police_cruiser';
+      addEntitySlot(id, vId, `Unit ${i + 1}`, [0.16, 0.24, 0.44], 'police');
+    }
+
+    const traffic = this.ecs.query(TrafficBrainComponent, KinematicBodyComponent);
+    for (let i = 0; i < traffic.length && roster.length < MAX_REPLAY_CARS; i++) {
+      const id = traffic[i];
+      const tb = this.ecs.requireComponent(id, TrafficBrainComponent);
+      const spec = findVehicleSpec(tb.archetypeId);
+      addEntitySlot(
+        id,
+        tb.archetypeId,
+        spec?.name ?? 'Traffic',
+        [tb.paintTint[0], tb.paintTint[1], tb.paintTint[2]],
+        'traffic',
+      );
+    }
+
+    this.prevReplayGear = null;
+    this.prevReplayThrottle = 0;
+    this.prevReplayDrifting = false;
+    this.replayCollisionCooldown = 0;
+    this.replaySparkCooldown = 0;
+    this.replaySmokeCooldown = 0;
+    this.replayBackfireCooldown = 0;
+
+    this.raceReplay.startSession(this.levelId, m.id, this.elapsedTime, roster);
+    if (this.raceReplay.shouldCapture(this.elapsedTime, true)) {
+      this.captureReplayFrame();
+    }
+  }
+
+  private recordReplayStep(dt: number): void {
+    this.replayCollisionCooldown = Math.max(0, this.replayCollisionCooldown - dt);
+    this.replaySparkCooldown = Math.max(0, this.replaySparkCooldown - dt);
+    this.replaySmokeCooldown = Math.max(0, this.replaySmokeCooldown - dt);
+    this.replayBackfireCooldown = Math.max(0, this.replayBackfireCooldown - dt);
+
+    // Attach newly spawned roamers dynamically while open replay slots remain.
+    if (this.replaySlotEntities.length < MAX_REPLAY_CARS) {
+      const roamers = this.ecs.query(RoamerBrainComponent, KinematicBodyComponent);
+      for (let i = 0; i < roamers.length && this.replaySlotEntities.length < MAX_REPLAY_CARS; i++) {
+        const id = roamers[i];
+        if (this.replayEntityToSlot.has(id)) continue;
+        if (this.ecs.getComponent(id, ActiveComponent)?.active === false) continue;
+        const rb = this.ecs.requireComponent(id, RoamerBrainComponent);
+        const spec = findVehicleSpec(rb.specId);
+        const slot = this.raceReplay.addRosterCar({
+          vehicleId: rb.specId,
+          name: rb.name,
+          color: spec ? [...spec.primaryColor] : [0.75, 0.78, 0.85],
+          role: 'roamer',
+        });
+        if (slot >= 0) {
+          this.replaySlotEntities.push(id);
+          this.replayEntityToSlot.set(id, slot);
+        }
+      }
+    }
+
+    const v = this.vehicle;
+    const inp = this.input.inputs;
+    this.raceReplay.recordInputStep(inp, v.transmissionMode === 'manual', v.manualGear);
+
+    const speedMs = Math.abs(v.forwardSpeedMs);
+    const speedKmh = Math.round(speedMs * 3.6);
+    const maxKmh = Math.max(10, Math.round(v.config.topSpeedMs * 3.6));
+
+    // Gear shift + exhaust backfire detection.
+    let curGear = 0;
+    if (v.transmissionMode === 'manual') {
+      curGear = v.manualGear;
+    } else if (v.forwardSpeedMs < -0.6) {
+      curGear = -1;
+    } else if (speedKmh <= 1) {
+      curGear = 0;
+    } else {
+      const thresholds = [0, maxKmh * 0.2, maxKmh * 0.4, maxKmh * 0.62, maxKmh * 0.84, maxKmh];
+      curGear = 1;
+      for (let i = 1; i < thresholds.length; i++) {
+        if (speedKmh >= thresholds[i]) curGear = Math.min(5, i + 1);
+      }
+    }
+    if (this.prevReplayGear !== null && curGear !== this.prevReplayGear) {
+      const upshift = curGear > this.prevReplayGear;
+      this.raceReplay.recordEvent(
+        this.elapsedTime,
+        'gearShift',
+        0,
+        v.position.x,
+        v.position.y,
+        v.position.z,
+        upshift ? 1.0 : 0.65,
+        curGear,
+      );
+      if (upshift && curGear >= 2 && speedMs > v.config.topSpeedMs * 0.35 && this.replayBackfireCooldown <= 0) {
+        this.raceReplay.recordEvent(
+          this.elapsedTime,
+          'exhaustBackfire',
+          0,
+          v.position.x,
+          v.position.y,
+          v.position.z,
+          1.0,
+          curGear,
+        );
+        this.replayBackfireCooldown = 0.28;
+      }
+    }
+    if (
+      this.prevReplayThrottle > 0.65 &&
+      inp.throttle < 0.18 &&
+      speedMs > v.config.topSpeedMs * 0.42 &&
+      this.replayBackfireCooldown <= 0
+    ) {
+      this.raceReplay.recordEvent(
+        this.elapsedTime,
+        'exhaustBackfire',
+        0,
+        v.position.x,
+        v.position.y,
+        v.position.z,
+        0.9,
+        curGear,
+      );
+      this.replayBackfireCooldown = 0.35;
+    }
+    this.prevReplayGear = curGear;
+    this.prevReplayThrottle = inp.throttle;
+
+    // Collisions & guardrail sparks.
+    const impX = v.lastImpactPoint.x || v.position.x;
+    const impY = v.lastImpactPoint.y || v.position.y;
+    const impZ = v.lastImpactPoint.z || v.position.z;
+    if (v.lastImpactDeltaV > 3.5 && this.replayCollisionCooldown <= 0) {
+      this.raceReplay.recordEvent(
+        this.elapsedTime,
+        'collision',
+        0,
+        impX,
+        impY,
+        impZ,
+        clamp(v.lastImpactDeltaV / 18, 0.25, 1.8),
+        0,
+      );
+      this.replayCollisionCooldown = 0.16;
+    }
+    if (
+      ((v.lastWallMaterial === 'metal_guardrail' && v.lastScrapeIntensity > 0.12) || v.lastImpactDeltaV > 6.5) &&
+      this.replaySparkCooldown <= 0
+    ) {
+      this.raceReplay.recordEvent(
+        this.elapsedTime,
+        'sparks',
+        0,
+        impX,
+        impY,
+        impZ,
+        clamp(Math.max(v.lastScrapeIntensity, v.lastImpactDeltaV / 16), 0.3, 1.5),
+        0,
+      );
+      this.replaySparkCooldown = 0.14;
+    }
+
+    // Tire smoke bursts on drift entry / heavy wheel slip.
+    let heavySlip = v.isDrifting;
+    for (let w = 0; w < 4 && !heavySlip; w++) {
+      const wh = v.wheels[w];
+      if (wh.grounded && (Math.abs(wh.slipRatio) > 0.34 || Math.abs(wh.slipAngleRad) > 0.3)) {
+        heavySlip = true;
+      }
+    }
+    if (heavySlip && speedMs > 5.5 && (!this.prevReplayDrifting || this.replaySmokeCooldown <= 0)) {
+      this.raceReplay.recordEvent(
+        this.elapsedTime,
+        'tireSmokeBurst',
+        0,
+        v.position.x,
+        v.position.y,
+        v.position.z,
+        clamp(speedMs / 35, 0.5, 1.4),
+        0,
+      );
+      this.replaySmokeCooldown = 0.42;
+    }
+    this.prevReplayDrifting = heavySlip;
+
+    // Detachable kit part pop-offs.
+    if (v.lastPartDetachments.length > 0) {
+      for (let i = 0; i < v.lastPartDetachments.length; i++) {
+        const part = v.lastPartDetachments[i];
+        const variant = part === 'frontBumper' ? 0 : part === 'rearBumper' ? 1 : part === 'spoiler' ? 2 : 3;
+        this.raceReplay.recordEvent(
+          this.elapsedTime,
+          'partDetach',
+          0,
+          v.position.x,
+          v.position.y,
+          v.position.z,
+          1.2,
+          variant,
+        );
+      }
+    }
+
+    // AI car collisions within tracked replay slots.
+    const agentCrashes = this.ecs.events.read(AgentCrashEvent);
+    for (let i = 0; i < agentCrashes.length; i++) {
+      const c = agentCrashes[i];
+      if (c.impactSpeed < 4.5) continue;
+      let bestSlot = -1;
+      let bestDistSq = 64; // within 8m of collision midpoint
+      for (let s = 1; s < this.replaySlotEntities.length; s++) {
+        const eid = this.replaySlotEntities[s];
+        if (eid === null || !this.ecs.hasEntity(eid)) continue;
+        const kin = this.ecs.getComponent(eid, KinematicBodyComponent);
+        if (!kin) continue;
+        const dx = kin.body.position.x - c.x;
+        const dz = kin.body.position.z - c.z;
+        const dSq = dx * dx + dz * dz;
+        if (dSq < bestDistSq) {
+          bestDistSq = dSq;
+          bestSlot = s;
+        }
+      }
+      if (bestSlot >= 0) {
+        this.raceReplay.recordEvent(
+          this.elapsedTime,
+          'collision',
+          bestSlot,
+          c.x,
+          c.y,
+          c.z,
+          clamp(c.impactSpeed / 22, 0.25, 1.4),
+          0,
+        );
+      }
+    }
+
+    if (this.raceReplay.shouldCapture(this.elapsedTime)) {
+      this.captureReplayFrame();
+    }
+  }
+
+  private captureReplayFrame(): void {
+    this.replaySamplesActive.length = 0;
+    const inp = this.input.inputs;
+    const v = this.vehicle;
+    const playerBraking =
+      (inp.brake > 0.05 && v.forwardSpeedMs >= -0.4) || inp.handbrake || v.forwardSpeedMs < -0.5;
+
+    for (let i = 0; i < this.replaySlotEntities.length; i++) {
+      const eid = this.replaySlotEntities[i];
+      if (eid === null) continue;
+      const sample = this.replaySamplesScratch[i];
+      sample.slot = i;
+
+      if (i === 0) {
+        sample.x = v.position.x;
+        sample.y = v.position.y;
+        sample.z = v.position.z;
+        sample.qx = v.rotation.x;
+        sample.qy = v.rotation.y;
+        sample.qz = v.rotation.z;
+        sample.qw = v.rotation.w;
+        sample.vx = v.velocity.x;
+        sample.vy = v.velocity.y;
+        sample.vz = v.velocity.z;
+        sample.avx = v.angularVelocity.x;
+        sample.avy = v.angularVelocity.y;
+        sample.avz = v.angularVelocity.z;
+        sample.steerRad = (v.wheels[0].steerAngle + v.wheels[1].steerAngle) * 0.5;
+        sample.wheelSpinRad = v.wheels[2].spinAngle;
+        sample.suspension[0] = v.wheels[0].suspensionCompression;
+        sample.suspension[1] = v.wheels[1].suspensionCompression;
+        sample.suspension[2] = v.wheels[2].suspensionCompression;
+        sample.suspension[3] = v.wheels[3].suspensionCompression;
+        sample.deformLevels[0] = v.deformLevels[0];
+        sample.deformLevels[1] = v.deformLevels[1];
+        sample.deformLevels[2] = v.deformLevels[2];
+        sample.deformLevels[3] = v.deformLevels[3];
+        sample.braking = playerBraking;
+        sample.drifting = v.isDrifting;
+        sample.airborne = v.groundedCount === 0;
+        sample.detachedFrontBumper = v.detachedParts.frontBumper;
+        sample.detachedRearBumper = v.detachedParts.rearBumper;
+        sample.detachedSpoiler = v.detachedParts.spoiler;
+        sample.detachedHood = v.detachedParts.hood;
+        sample.headlightsOn = this.replayHeadlightsOn;
+        this.replaySamplesActive.push(sample);
+        continue;
+      }
+
+      if (this.ecs.getComponent(eid, ActiveComponent)?.active === false) continue;
+      const kin = this.ecs.getComponent(eid, KinematicBodyComponent);
+      if (!kin) continue;
+
+      if (kin.vehicle) {
+        const kv = kin.vehicle;
+        sample.x = kv.position.x;
+        sample.y = kv.position.y;
+        sample.z = kv.position.z;
+        sample.qx = kv.rotation.x;
+        sample.qy = kv.rotation.y;
+        sample.qz = kv.rotation.z;
+        sample.qw = kv.rotation.w;
+        sample.vx = kv.velocity.x;
+        sample.vy = kv.velocity.y;
+        sample.vz = kv.velocity.z;
+        sample.avx = kv.angularVelocity.x;
+        sample.avy = kv.angularVelocity.y;
+        sample.avz = kv.angularVelocity.z;
+        sample.steerRad = (kv.wheels[0].steerAngle + kv.wheels[1].steerAngle) * 0.5;
+        sample.wheelSpinRad = kv.wheels[2].spinAngle;
+        sample.suspension[0] = kv.wheels[0].suspensionCompression;
+        sample.suspension[1] = kv.wheels[1].suspensionCompression;
+        sample.suspension[2] = kv.wheels[2].suspensionCompression;
+        sample.suspension[3] = kv.wheels[3].suspensionCompression;
+        sample.deformLevels[0] = kv.deformLevels[0];
+        sample.deformLevels[1] = kv.deformLevels[1];
+        sample.deformLevels[2] = kv.deformLevels[2];
+        sample.deformLevels[3] = kv.deformLevels[3];
+        sample.braking = kv.forwardSpeedMs < -0.4;
+        sample.drifting = kv.isDrifting;
+        sample.airborne = kv.groundedCount === 0;
+        sample.detachedFrontBumper = kv.detachedParts.frontBumper;
+        sample.detachedRearBumper = kv.detachedParts.rearBumper;
+        sample.detachedSpoiler = kv.detachedParts.spoiler;
+        sample.detachedHood = kv.detachedParts.hood;
+        sample.headlightsOn = this.replayHeadlightsOn;
+      } else {
+        const b = kin.body;
+        quat.fromAxisAngle(this.replayQuatScratch, this.replayUpAxis, b.headingRad);
+        sample.x = b.position.x;
+        sample.y = b.position.y;
+        sample.z = b.position.z;
+        sample.qx = this.replayQuatScratch.x;
+        sample.qy = this.replayQuatScratch.y;
+        sample.qz = this.replayQuatScratch.z;
+        sample.qw = this.replayQuatScratch.w;
+        sample.vx = b.velocity.x;
+        sample.vy = b.velocity.y;
+        sample.vz = b.velocity.z;
+        sample.avx = 0;
+        sample.avy = 0;
+        sample.avz = 0;
+        const speed = Math.hypot(b.velocity.x, b.velocity.z);
+        sample.steerRad = 0;
+        sample.wheelSpinRad = (this.elapsedTime * speed) / 0.36;
+        sample.suspension[0] = 0.35;
+        sample.suspension[1] = 0.35;
+        sample.suspension[2] = 0.35;
+        sample.suspension[3] = 0.35;
+        sample.deformLevels[0] = 0;
+        sample.deformLevels[1] = 0;
+        sample.deformLevels[2] = 0;
+        sample.deformLevels[3] = 0;
+        sample.braking = speed < 0.6;
+        sample.drifting = false;
+        sample.airborne = false;
+        sample.detachedFrontBumper = false;
+        sample.detachedRearBumper = false;
+        sample.detachedSpoiler = false;
+        sample.detachedHood = false;
+        sample.headlightsOn = this.replayHeadlightsOn;
+      }
+      this.replaySamplesActive.push(sample);
+    }
+
+    if (this.replaySamplesActive.length > 0) {
+      this.raceReplay.captureKeyFrame(this.elapsedTime, this.replaySamplesActive);
+    }
   }
 
   /** Puts the tail mission's car on its start, ready to drive its stops. */
@@ -341,6 +944,7 @@ export class Simulation {
     const rightX = Math.cos(m.spawn.yawRad);
     const rightZ = -Math.sin(m.spawn.yawRad);
 
+    const packLanes = [-0.36, 0.36, -0.65, 0.65, 0] as const;
     let slot = 0;
     for (let i = 0; i < rivals.length; i++) {
       const r = this.ecs.requireComponent(rivals[i], RivalBrainComponent);
@@ -349,11 +953,13 @@ export class Simulation {
       r.checkpointIndex = 0;
       r.lap = 1;
       r.finished = false;
+      r.laneSlotFraction = packLanes[slot % packLanes.length];
       r.clearRoute();
       body.stunTimer = 0;
       vec3.set(body.velocity, 0, 0, 0);
       const side = (slot % 2 === 0 ? -1 : 1) * 3.8;
       const back = (Math.floor(slot / 2) + 1) * 6.5;
+      r.currentLateralOffsetM = side;
       slot++;
       vec3.set(body.position, m.spawn.x + rightX * side - fwdX * back, 0.65, m.spawn.z + rightZ * side - fwdZ * back);
       body.headingRad = m.spawn.yawRad;

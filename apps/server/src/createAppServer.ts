@@ -63,9 +63,10 @@ export async function startAppServer(port?: number, options: AppServerOptions = 
     }),
   );
 
-  // Before the JSON parser below: a time trial's recording is bigger than it allows.
+  // Before the JSON parser below: a time trial's recording or an OSM city level save is bigger than 256kb.
   app.use('/api', createTimeTrialRouter(storage, options.timeTrials));
-  app.use(express.json({ limit: '256kb' }));
+  const json256k = express.json({ limit: '256kb' });
+  app.use((req, res, next) => (req.path.startsWith('/api/dev/') ? next() : json256k(req, res, next)));
 
   // Create HTTP server so WebSocket upgrade shares the listening port
   const server = http.createServer(app);

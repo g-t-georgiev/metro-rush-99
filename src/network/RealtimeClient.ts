@@ -499,6 +499,9 @@ export class RealtimeClient {
           const [x, y, z] = car.s.position;
           const [qx, qy, qz, qw] = car.s.rotation;
           const [vx, vy, vz] = car.s.velocity;
+          const [avx, avy, avz] = car.s.angularVelocity;
+          const ghostReason: PeerVehicleSnapshot['ghostReason'] =
+            car.ghost === 1 ? 'menu' : car.ghost === 2 ? 'speedzone' : undefined;
           const snap: PeerVehicleSnapshot = {
             peerId: car.peerId,
             name: peer.info.name,
@@ -506,8 +509,13 @@ export class RealtimeClient {
             position: { x, y, z },
             rotation: { x: qx, y: qy, z: qz, w: qw },
             velocity: { x: vx, y: vy, z: vz },
+            angularVelocity: { x: avx, y: avy, z: avz },
+            steerRad: car.s.steer,
             speedKmh: car.kmh,
             isDrifting: car.drift,
+            headlights: Boolean(car.hl),
+            ghosted: ghostReason !== undefined,
+            ...(ghostReason ? { ghostReason } : {}),
             ...(car.vehicleId ? { vehicleId: car.vehicleId } : {}),
             propsSmashed: 0,
             seq: car.ack,

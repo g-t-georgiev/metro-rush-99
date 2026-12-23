@@ -31,43 +31,119 @@ export interface EdgeExit {
   freeway: boolean;
 }
 
+export interface ElevatedEdgeExit {
+  node: number;
+  inner: number;
+  x: number;
+  z: number;
+  y: number;
+  dirX: number;
+  dirZ: number;
+  edgeX: number;
+  edgeZ: number;
+  side: 'north' | 'south' | 'east' | 'west';
+  halfWidth: number;
+  freeway: boolean;
+}
+
+function buildBoundaryStub(
+  nodes: readonly CityRoadNode[],
+  edges: readonly CityRoadEdge[],
+  n: CityRoadNode,
+  halfExtent: number,
+): EdgeExit | null {
+  if (n.neighbors.length !== 1) return null;
+  if (Math.max(Math.abs(n.x), Math.abs(n.z)) < halfExtent - EDGE_EXIT_MARGIN_M) return null;
+  const inner = nodes[n.neighbors[0]];
+  const len = Math.hypot(n.x - inner.x, n.z - inner.z);
+  if (len < 1) return null;
+  const dirX = (n.x - inner.x) / len;
+  const dirZ = (n.z - inner.z) / len;
+  const tx = dirX > 1e-3 ? (halfExtent - n.x) / dirX : dirX < -1e-3 ? (-halfExtent - n.x) / dirX : Infinity;
+  const tz = dirZ > 1e-3 ? (halfExtent - n.z) / dirZ : dirZ < -1e-3 ? (-halfExtent - n.z) / dirZ : Infinity;
+  const t = Math.min(tx, tz);
+  if (!Number.isFinite(t) || t < 0 || t > EDGE_EXIT_MARGIN_M * 3) return null;
+  const edge = edges.find((e) => (e.a === n.id && e.b === inner.id) || (e.b === n.id && e.a === inner.id));
+  const side = tx <= tz ? (dirX > 0 ? 'east' : 'west') : dirZ > 0 ? 'south' : 'north';
+  return {
+    node: n.id,
+    inner: inner.id,
+    x: n.x,
+    z: n.z,
+    dirX,
+    dirZ,
+    edgeX: n.x + dirX * t,
+    edgeZ: n.z + dirZ * t,
+    side,
+    halfWidth: edge?.halfWidth ?? 6,
+    freeway: edge?.freeway ?? false,
+  };
+}
+
+/**
+ * All ground-level dead ends heading out across the map border (before exit deduplication),
+ * used by rendering to close interior gaps between clamped OSM endpoints and the border wall.
+ */
+export function findGroundBoundaryStubs(
+  nodes: readonly CityRoadNode[],
+  edges: readonly CityRoadEdge[],
+  halfExtent: number,
+): EdgeExit[] {
+  const stubs: EdgeExit[] = [];
+  for (const n of nodes) {
+    if ((n.y ?? 0) > 0.5) continue;
+    const stub = buildBoundaryStub(nodes, edges, n, halfExtent);
+    if (stub) stubs.push(stub);
+  }
+  return stubs;
+}
+
+/**
+ * Elevated dead ends near the map edge pointing outward, so freeways continue cleanly to a
+ * border viaduct barrier instead of ending in mid-air inside the wall.
+ */
+export function findElevatedEdgeExits(
+  nodes: readonly CityRoadNode[],
+  edges: readonly CityRoadEdge[],
+  halfExtent: number,
+): ElevatedEdgeExit[] {
+  const exits: ElevatedEdgeExit[] = [];
+  for (const n of nodes) {
+    const ny = n.y ?? 0;
+    if (ny <= 0.5) continue;
+    const stub = buildBoundaryStub(nodes, edges, n, halfExtent);
+    if (!stub) continue;
+    exits.push({ ...stub, y: ny });
+  }
+  return exits;
+}
+
 /**
  * The ways out of town: ground-level dead ends near the map edge whose road
  * points outwards. North is -z, as on the minimap.
  */
 export function findEdgeExits(nodes: readonly CityRoadNode[], edges: readonly CityRoadEdge[], halfExtent: number): EdgeExit[] {
-  const exits: EdgeExit[] = [];
-  for (const n of nodes) {
-    if (n.neighbors.length !== 1 || (n.y ?? 0) > 0.5) continue;
-    if (Math.max(Math.abs(n.x), Math.abs(n.z)) < halfExtent - EDGE_EXIT_MARGIN_M) continue;
-    const inner = nodes[n.neighbors[0]];
-    const len = Math.hypot(n.x - inner.x, n.z - inner.z);
-    if (len < 1) continue;
-    const dirX = (n.x - inner.x) / len;
-    const dirZ = (n.z - inner.z) / len;
-    // Distance along the road to each edge it is heading for; the nearest is where it leaves.
-    const tx = dirX > 1e-3 ? (halfExtent - n.x) / dirX : dirX < -1e-3 ? (-halfExtent - n.x) / dirX : Infinity;
-    const tz = dirZ > 1e-3 ? (halfExtent - n.z) / dirZ : dirZ < -1e-3 ? (-halfExtent - n.z) / dirZ : Infinity;
-    const t = Math.min(tx, tz);
-    // Pointing back into town, or running along the edge a long way before it gets there.
-    if (!Number.isFinite(t) || t < 0 || t > EDGE_EXIT_MARGIN_M * 3) continue;
-    const edge = edges.find((e) => (e.a === n.id && e.b === inner.id) || (e.b === n.id && e.a === inner.id));
-    const side = tx <= tz ? (dirX > 0 ? 'east' : 'west') : dirZ > 0 ? 'south' : 'north';
-    exits.push({
-      node: n.id,
-      inner: inner.id,
-      x: n.x,
-      z: n.z,
-      dirX,
-      dirZ,
-      edgeX: n.x + dirX * t,
-      edgeZ: n.z + dirZ * t,
-      side,
-      halfWidth: edge?.halfWidth ?? 6,
-      freeway: edge?.freeway ?? false,
+  const exits = findGroundBoundaryStubs(nodes, edges, halfExtent);
+  if (exits.length <= 1) return exits;
+  // Deduplicate overlapping exits on the same map border (e.g. parallel lanes or split ramps meeting the edge).
+  const ranked = [...exits].sort((a, b) => {
+    if (b.halfWidth !== a.halfWidth) return b.halfWidth - a.halfWidth;
+    const normA = a.side === 'north' || a.side === 'south' ? Math.abs(a.dirZ) : Math.abs(a.dirX);
+    const normB = b.side === 'north' || b.side === 'south' ? Math.abs(b.dirZ) : Math.abs(b.dirX);
+    return normB - normA;
+  });
+  const kept: EdgeExit[] = [];
+  for (const e of ranked) {
+    const posE = e.side === 'north' || e.side === 'south' ? e.edgeX : e.edgeZ;
+    const overlaps = kept.some((k) => {
+      if (k.side !== e.side) return false;
+      const posK = k.side === 'north' || k.side === 'south' ? k.edgeX : k.edgeZ;
+      return Math.abs(posK - posE) < Math.max(12, k.halfWidth + e.halfWidth + 4);
     });
+    if (!overlaps) kept.push(e);
   }
-  return exits;
+  kept.sort((a, b) => a.node - b.node);
+  return kept;
 }
 
 /**

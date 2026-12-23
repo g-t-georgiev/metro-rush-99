@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ControlsMapperModal } from './components/ControlsMapperModal';
 import { TouchControls } from './components/TouchControls';
-import { useGameCanvas, useGameWorld, useHostState, usePauseWhile } from './hooks';
+import { WorldMapModal } from './components/WorldMapModal';
+import { useGameCanvas, useGameEventListener, useGameWorld, useHostState, usePauseWhile } from './hooks';
 import { ControlDrawer, DrawerTab } from './ui/drawer/ControlDrawer';
 import { CompactSpeedo, Dashboard, DisabledNotice } from './ui/hud/Dashboard';
 import { HudHeader } from './ui/hud/HudHeader';
@@ -13,8 +14,10 @@ import { SplashNotice } from './ui/hud/SplashNotice';
 import { ClassRaceNotice } from './ui/hud/ClassRaceNotice';
 import { RadioNotice } from './ui/hud/RadioNotice';
 import { SyncNotice } from './ui/hud/SyncNotice';
+import { TransitionOverlays } from './ui/hud/TransitionOverlays';
 import { UpdateNotice } from './ui/hud/UpdateNotice';
 import { RacePanel } from './ui/hud/RacePanel';
+import { ReplayTheatreOverlay } from './ui/hud/ReplayTheatreOverlay';
 import { useTelemetry } from './ui/useTelemetry';
 
 function detectTouchDevice(): boolean {
@@ -37,6 +40,7 @@ export default function App() {
   const host = useHostState();
   const retroMode = useTelemetry((s) => s.retroMode);
   const transmissionMode = useTelemetry((s) => s.transmissionMode);
+  const replayActive = useTelemetry((s) => s.replayActive);
 
   const webglError = host.status === 'error' ? host.errorMessage : null;
   const contextLost = host.status === 'context-lost';
@@ -44,22 +48,68 @@ export default function App() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerTab, setDrawerTab] = useState<DrawerTab>('garage');
   const [controlsOpen, setControlsOpen] = useState(false);
+  const [worldMapOpen, setWorldMapOpen] = useState(false);
   const [touchEnabled, setTouchEnabled] = useState<boolean>(() => detectTouchDevice());
 
   // Freeze the simulation (and the mission clock) while a menu covers the road.
   usePauseWhile('drawer', drawerOpen);
   usePauseWhile('controls', controlsOpen);
+  usePauseWhile('worldmap', worldMapOpen);
+
+  useGameEventListener('WORLD_MAP_TOGGLE_REQUESTED', () => {
+    setControlsOpen(false);
+    setDrawerOpen(false);
+    setWorldMapOpen((v) => !v);
+  });
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (controlsOpen) {
+        setControlsOpen(false);
+        return;
+      }
+      if (worldMapOpen) {
+        setWorldMapOpen(false);
+        return;
+      }
+      if (replayActive) {
+        world?.exitReplayTheatre();
+        return;
+      }
+      setDrawerOpen((v) => !v);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [controlsOpen, worldMapOpen, replayActive, world]);
+
+  const openDrawerTo = (targetTab: DrawerTab) => {
+    setWorldMapOpen(false);
+    if (drawerOpen && drawerTab === targetTab) {
+      setDrawerOpen(false);
+    } else {
+      setDrawerTab(targetTab);
+      setDrawerOpen(true);
+    }
+  };
+
+  const openWorldMap = () => {
+    setControlsOpen(false);
+    setDrawerOpen(false);
+    setWorldMapOpen(true);
+  };
 
   return (
     <div className="relative w-screen h-[100dvh] overflow-hidden bg-slate-950 select-none touch-none">
-      {/* Full-Viewport WebGL2 Midtown City Canvas */}
+      {/* Full-Viewport WebGL2 City Canvas */}
       <canvas ref={canvasRef} className={`w-full h-full block touch-none ${retroMode ? 'pixelated-canvas' : ''}`} />
-      <RearViewMirrorFrame />
       <SplashNotice />
       <RadioNotice />
       <ClassRaceNotice />
       <UpdateNotice />
       <SyncNotice />
+      <TransitionOverlays />
+      {replayActive && <ReplayTheatreOverlay />}
 
       {/* WebGL2 Fallback / Context Loss Overlay */}
       {(webglError || contextLost) && (
@@ -76,42 +126,56 @@ export default function App() {
       )}
 
       {/* Semantic HUD Overlay */}
-      <div className="pointer-events-none absolute inset-0 z-10 flex flex-col justify-between p-2.5 sm:p-4 md:p-5">
-        <div className="flex flex-col gap-2">
-          <HudHeader
-            touchEnabled={touchEnabled}
-            drawerOpen={drawerOpen}
-            onToggleTouch={() => setTouchEnabled((v) => !v)}
-            onOpenControls={() => setControlsOpen(true)}
-            onToggleDrawer={() => {
-              setDrawerTab('garage');
-              setDrawerOpen((v) => !v);
-            }}
-          />
+      {!replayActive && <RearViewMirrorFrame />}
+      {!replayActive && (
+        <div className="pointer-events-none absolute inset-0 z-10 flex flex-col justify-between p-2.5 sm:p-4 md:p-5">
+          <div className="flex flex-col gap-2">
+            <HudHeader
+              drawerOpen={drawerOpen}
+              onOpenGarage={() => openDrawerTo('garage')}
+              onOpenEvents={() => openDrawerTo('missions')}
+              onOpenManual={() => openDrawerTo('manual')}
+              onOpenWorldMap={openWorldMap}
+              onTogglePauseMenu={() => openDrawerTo('world')}
+            />
 
-          <div className="flex items-start justify-between gap-2">
-            <MinimapPanel />
-            <MissionBanner />
-            {touchEnabled && <CompactSpeedo />}
+            <div className="flex items-start justify-between gap-2">
+              <MinimapPanel onOpenWorldMap={openWorldMap} />
+              <div data-hud="mission" className="flex min-w-0 flex-col items-end gap-2">
+                <MissionBanner />
+                {touchEnabled && <CompactSpeedo />}
+              </div>
+            </div>
+            <div className="flex justify-end">
+              <RacePanel />
+            </div>
           </div>
-          <div className="flex justify-end">
-            <RacePanel />
+
+          <DisabledNotice />
+
+          <div className={`flex items-end justify-between gap-4 ${touchEnabled ? 'hidden sm:flex sm:mb-24 [@media(max-height:560px)]:hidden' : 'flex'}`}>
+            <StatusLine />
+            <Dashboard />
           </div>
         </div>
+      )}
 
-        <DisabledNotice />
-
-        <div className={`flex items-end justify-between gap-4 ${touchEnabled ? 'hidden sm:flex sm:mb-24' : 'flex'}`}>
-          <StatusLine />
-          <Dashboard />
-        </div>
-      </div>
-
-      {touchEnabled && !drawerOpen && !controlsOpen && (
+      {touchEnabled && !replayActive && !drawerOpen && !controlsOpen && !worldMapOpen && (
         <TouchControls touchAdapter={world?.input.touch ?? null} transmissionMode={transmissionMode} />
       )}
 
-      {drawerOpen && <ControlDrawer tab={drawerTab} onTabChange={setDrawerTab} onClose={() => setDrawerOpen(false)} />}
+      {drawerOpen && (
+        <ControlDrawer
+          tab={drawerTab}
+          onTabChange={setDrawerTab}
+          onClose={() => setDrawerOpen(false)}
+          onOpenControls={() => setControlsOpen(true)}
+          touchEnabled={touchEnabled}
+          onToggleTouch={() => setTouchEnabled((v) => !v)}
+        />
+      )}
+
+      <WorldMapModal open={worldMapOpen} onClose={() => setWorldMapOpen(false)} />
 
       <ControlsMapperModal
         open={controlsOpen}

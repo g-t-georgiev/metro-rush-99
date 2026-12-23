@@ -52,6 +52,12 @@ export interface HubLimits {
   messageBurst: number;
   /** Seconds between keep-alive pings; a socket that has not answered the last one is dropped. */
   heartbeatSec: number;
+  /** Server-side spatial relevancy bubble radius in metres. */
+  relevancyRadiusM: number;
+  /** Despawn hysteresis added beyond relevancyRadiusM for peers already in the bubble. */
+  relevancyHysteresisM: number;
+  /** Maximum remote peers streamed per recipient inside the local bubble (8–12). */
+  relevancyLimit: number;
 }
 
 export const DEFAULT_HUB_LIMITS: HubLimits = {
@@ -62,10 +68,63 @@ export const DEFAULT_HUB_LIMITS: HubLimits = {
   messagesPerSecond: 90,
   messageBurst: 180,
   heartbeatSec: 30,
+  relevancyRadiusM: 480,
+  relevancyHysteresisM: 65,
+  relevancyLimit: 10,
 };
 
 /** A socket over its message budget this many times in a row is closed (1008). */
 const MAX_OVER_BUDGET = 200;
+
+export interface RelevancyCandidate {
+  peerId: string;
+  x: number;
+  z: number;
+  vx: number;
+  vz: number;
+  /** Always keep active race/pursuit participants and peers without a snapshot yet. */
+  pinned: boolean;
+}
+
+/**
+ * Picks up to `limit` (typically 8–12) nearest remote peers within the
+ * spatial relevancy bubble (`radiusM`, expanded by `hysteresisM` if already visible).
+ * Pinned peers (active racers/pursuit players or fresh joins) are always retained.
+ */
+export function selectRelevantPeersFor(
+  recipient: { x: number; z: number; vx: number; vz: number } | null,
+  candidates: readonly RelevancyCandidate[],
+  previous: ReadonlySet<string>,
+  options: { radiusM: number; hysteresisM: number; limit: number },
+): Set<string> {
+  const out = new Set<string>();
+  if (candidates.length === 0 || options.limit <= 0) return out;
+  const rx = recipient ? recipient.x + recipient.vx * 0.25 : 0;
+  const rz = recipient ? recipient.z + recipient.vz * 0.25 : 0;
+
+  const scored: Array<{ peerId: string; distSq: number; pinned: boolean }> = [];
+  for (let i = 0; i < candidates.length; i++) {
+    const c = candidates[i];
+    if (c.pinned || !recipient) {
+      out.add(c.peerId);
+      continue;
+    }
+    const cx = c.x + c.vx * 0.25;
+    const cz = c.z + c.vz * 0.25;
+    const dx = cx - rx;
+    const dz = cz - rz;
+    const distSq = dx * dx + dz * dz;
+    const maxR = options.radiusM + (previous.has(c.peerId) ? options.hysteresisM : 0);
+    if (distSq <= maxR * maxR) {
+      scored.push({ peerId: c.peerId, distSq, pinned: false });
+    }
+  }
+  scored.sort((a, b) => a.distSq - b.distSq);
+  for (let i = 0; i < scored.length && out.size < options.limit; i++) {
+    out.add(scored[i].peerId);
+  }
+  return out;
+}
 
 interface ClientSession {
   peerId: string;
@@ -73,6 +132,8 @@ interface ClientSession {
   roomId: string | null;
   info: RoomPeerInfo | null;
   lastSnapshot: PeerVehicleSnapshot | null;
+  /** Current set of remote peer IDs inside this recipient's relevancy bubble. */
+  relevantPeers: Set<string>;
   /** Client to server, and server to client. */
   inbound: LinkConditioner;
   outbound: LinkConditioner;
@@ -281,6 +342,7 @@ export class RealtimeHub {
       roomId: null,
       info: null,
       lastSnapshot: null,
+      relevantPeers: new Set(),
       inbound: new LinkConditioner(this.netConditions, this.conditionerDeps),
       outbound: new LinkConditioner(this.netConditions, this.conditionerDeps),
       closed: false,
@@ -404,13 +466,17 @@ export class RealtimeHub {
         session.simEncoder = new SimStateEncoder();
         session.info = peerInfo;
         session.lastSnapshot = null;
+        session.relevantPeers.clear();
 
-        // Collect existing peers + latest snapshots before inserting self
+        // Collect existing peers + up to relevancyLimit nearest initial snapshots
         const existingPeers: RoomPeerInfo[] = [];
         const existingSnapshots: PeerVehicleSnapshot[] = [];
         for (const other of room.peers.values()) {
           if (other.info) existingPeers.push(other.info);
-          if (other.lastSnapshot) existingSnapshots.push(other.lastSnapshot);
+          if (other.lastSnapshot && existingSnapshots.length < this.limits.relevancyLimit) {
+            existingSnapshots.push(other.lastSnapshot);
+            session.relevantPeers.add(other.peerId);
+          }
         }
 
         room.peers.set(session.peerId, session);
@@ -471,6 +537,16 @@ export class RealtimeHub {
           position: s.position,
           rotation: s.rotation,
           velocity: s.velocity,
+          ...(isValidVec3(s.angularVelocity) ? { angularVelocity: s.angularVelocity } : {}),
+          ...(isFiniteNumber(s.steerRad) ? { steerRad: Math.max(-1.2, Math.min(1.2, s.steerRad)) } : {}),
+          ...(isFiniteNumber(s.wheelSpinRad) ? { wheelSpinRad: s.wheelSpinRad } : {}),
+          ...(isFiniteNumber(s.throttle) ? { throttle: Math.max(0, Math.min(1, s.throttle)) } : {}),
+          ...(isFiniteNumber(s.brake) ? { brake: Math.max(0, Math.min(1, s.brake)) } : {}),
+          ...(typeof s.headlights === 'boolean' ? { headlights: s.headlights } : {}),
+          ...(typeof s.ghosted === 'boolean' ? { ghosted: s.ghosted } : {}),
+          ...(s.ghostReason === 'menu' || s.ghostReason === 'speedzone' || s.ghostReason === 'phase'
+            ? { ghostReason: s.ghostReason }
+            : {}),
           speedKmh: isFiniteNumber(s.speedKmh) ? Math.max(0, Math.min(400, s.speedKmh)) : 0,
           isDrifting: Boolean(s.isDrifting),
           ...(typeof s.vehicleId === 'string' && /^[a-z0-9][a-z0-9_.-]{0,63}$/.test(s.vehicleId) ? { vehicleId: s.vehicleId } : {}),
@@ -481,15 +557,7 @@ export class RealtimeHub {
         };
         session.lastSnapshot = verifiedSnapshot;
         room.race.carState(session.peerId, s.position.x, s.position.z, this.now());
-        this.broadcastRoom(
-          room,
-          {
-            type: 'ws:state',
-            roomId: session.roomId,
-            snapshot: verifiedSnapshot,
-          },
-          session.peerId,
-        );
+        this.broadcastRelevantState(room, session, verifiedSnapshot);
         return;
       }
 
@@ -561,9 +629,11 @@ export class RealtimeHub {
     session.roomId = null;
     session.info = null;
     session.lastSnapshot = null;
+    session.relevantPeers.clear();
 
     if (!room) return;
     room.peers.delete(session.peerId);
+    for (const peer of room.peers.values()) peer.relevantPeers.delete(session.peerId);
     room.race.leave(session.peerId, this.now());
     room.sim?.remove(session.peerId);
     if (room.peers.size === 0) {
@@ -574,6 +644,59 @@ export class RealtimeHub {
         roomId,
         peerId: session.peerId,
       });
+    }
+  }
+
+  /** Broadcasts `ws:state` only to recipients whose spatial relevancy bubble covers `sender`. */
+  private broadcastRelevantState(room: RoomState, sender: ClientSession, snapshot: PeerVehicleSnapshot): void {
+    const raceActive = room.race.snapshot(this.now()).phase !== 'lobby';
+    const encoded = JSON.stringify({
+      type: 'ws:state',
+      roomId: room.roomId,
+      snapshot,
+    } satisfies WsServerMessage);
+
+    for (const recipient of room.peers.values()) {
+      if (recipient.peerId === sender.peerId) continue;
+      if (raceActive || !recipient.lastSnapshot) {
+        recipient.relevantPeers.add(sender.peerId);
+        this.sendEncoded(recipient, 'ws:state', encoded);
+        continue;
+      }
+
+      const candidates: RelevancyCandidate[] = [];
+      for (const other of room.peers.values()) {
+        if (other.peerId === recipient.peerId) continue;
+        const snap = other.lastSnapshot;
+        candidates.push(
+          snap
+            ? {
+                peerId: other.peerId,
+                x: snap.position.x,
+                z: snap.position.z,
+                vx: snap.velocity.x,
+                vz: snap.velocity.z,
+                pinned: false,
+              }
+            : { peerId: other.peerId, x: 0, z: 0, vx: 0, vz: 0, pinned: true },
+        );
+      }
+
+      const rp = recipient.lastSnapshot;
+      recipient.relevantPeers = selectRelevantPeersFor(
+        { x: rp.position.x, z: rp.position.z, vx: rp.velocity.x, vz: rp.velocity.z },
+        candidates,
+        recipient.relevantPeers,
+        {
+          radiusM: this.limits.relevancyRadiusM,
+          hysteresisM: this.limits.relevancyHysteresisM,
+          limit: this.limits.relevancyLimit,
+        },
+      );
+
+      if (recipient.relevantPeers.has(sender.peerId)) {
+        this.sendEncoded(recipient, 'ws:state', encoded);
+      }
     }
   }
 
@@ -657,8 +780,38 @@ export class RealtimeHub {
       if (!send || room.sim.carCount === 0) continue;
       const cars = room.sim.states();
       if (cars.length === 0) continue;
+      const raceActive = room.race.snapshot(now).phase !== 'lobby';
+      const byPeer = new Map(cars.map((c) => [c.peerId, c]));
       for (const peer of room.peers.values()) {
-        this.send(peer, { type: 'sim:state', roomId: room.roomId, state: peer.simEncoder.encode(cars, room.sim.worldTime) });
+        const own = byPeer.get(peer.peerId);
+        if (raceActive || !own) {
+          this.send(peer, { type: 'sim:state', roomId: room.roomId, state: peer.simEncoder.encode(cars, room.sim.worldTime) });
+          continue;
+        }
+        const candidates: RelevancyCandidate[] = [];
+        for (const c of cars) {
+          if (c.peerId === peer.peerId) continue;
+          candidates.push({
+            peerId: c.peerId,
+            x: c.s.position[0],
+            z: c.s.position[2],
+            vx: c.s.velocity[0],
+            vz: c.s.velocity[2],
+            pinned: false,
+          });
+        }
+        peer.relevantPeers = selectRelevantPeersFor(
+          { x: own.s.position[0], z: own.s.position[2], vx: own.s.velocity[0], vz: own.s.velocity[2] },
+          candidates,
+          peer.relevantPeers,
+          {
+            radiusM: this.limits.relevancyRadiusM,
+            hysteresisM: this.limits.relevancyHysteresisM,
+            limit: this.limits.relevancyLimit,
+          },
+        );
+        const visible = cars.filter((c) => c.peerId === peer.peerId || peer.relevantPeers.has(c.peerId));
+        this.send(peer, { type: 'sim:state', roomId: room.roomId, state: peer.simEncoder.encode(visible, room.sim.worldTime) });
       }
       for (const car of cars) room.race.carState(car.peerId, car.s.position[0], car.s.position[2], now);
     }

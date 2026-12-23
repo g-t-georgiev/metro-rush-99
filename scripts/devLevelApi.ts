@@ -86,6 +86,111 @@ async function readJson(req: IncomingMessage & { body?: unknown }): Promise<unkn
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
+export const DEV_OSM_PATH = '/api/dev/osm';
+export const DEV_OSM_LIVE_PATH = '/api/dev/osm/live';
+export const DEV_OSM_STATUS_PATH = '/api/dev/osm/status';
+
+const CACHED_OSM_FILES: Record<string, string> = {
+  'los-angeles': 'data/osm/los-angeles-full.json',
+  chicago: 'data/osm/chicago-full.json',
+};
+
+const UPSTREAM_OVERPASS_MIRRORS = [
+  { id: 'overpass-de', label: 'overpass-api.de', url: 'https://overpass-api.de/api/interpreter' },
+  { id: 'kumi', label: 'overpass.kumi.systems', url: 'https://overpass.kumi.systems/api/interpreter' },
+  { id: 'mailru', label: 'maps.mail.ru', url: 'https://maps.mail.ru/osm/tools/overpass/api/interpreter' },
+] as const;
+
+const OSM_USER_AGENT = 'MetroRush99-LevelEditor/1.0 (+https://openstreetmap.org/copyright)';
+
+async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: number): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function proxyLiveOsmQuery(
+  query: string,
+  bounds?: { south?: number; west?: number; north?: number; east?: number },
+): Promise<{ status: number; contentType: string; body: string; mirror: string }> {
+  const errors: string[] = [];
+  for (const m of UPSTREAM_OVERPASS_MIRRORS) {
+    try {
+      const res = await fetchWithTimeout(
+        m.url,
+        {
+          method: 'POST',
+          headers: {
+            'User-Agent': OSM_USER_AGENT,
+            'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+          },
+          body: new URLSearchParams({ data: query }).toString(),
+        },
+        18_000,
+      );
+      if (!res.ok) {
+        errors.push(`${m.label} HTTP ${res.status}`);
+        continue;
+      }
+      const text = await res.text();
+      if (text.trimStart().startsWith('{')) {
+        return { status: 200, contentType: 'application/json', body: text, mirror: m.label };
+      }
+      errors.push(`${m.label} returned non-JSON`);
+    } catch (err) {
+      errors.push(`${m.label}: ${(err as Error).message}`);
+    }
+  }
+
+  // Small-tile fallback to the official OpenStreetMap 0.6 XML map API.
+  const { south, west, north, east } = bounds ?? {};
+  if (
+    typeof south === 'number' &&
+    typeof west === 'number' &&
+    typeof north === 'number' &&
+    typeof east === 'number' &&
+    Number.isFinite(south) &&
+    Number.isFinite(west) &&
+    Number.isFinite(north) &&
+    Number.isFinite(east) &&
+    Math.abs(south) <= 90 &&
+    Math.abs(north) <= 90 &&
+    Math.abs(west) <= 180 &&
+    Math.abs(east) <= 180 &&
+    north > south &&
+    east > west
+  ) {
+    const span = Math.max(Math.abs(north - south), Math.abs(east - west));
+    if (span <= 0.018) {
+      try {
+        const bbox = `${west.toFixed(6)},${south.toFixed(6)},${east.toFixed(6)},${north.toFixed(6)}`;
+        const res = await fetchWithTimeout(
+          `https://api.openstreetmap.org/api/0.6/map?bbox=${bbox}`,
+          { method: 'GET', headers: { 'User-Agent': OSM_USER_AGENT } },
+          18_000,
+        );
+        if (res.ok) {
+          return { status: 200, contentType: 'application/xml', body: await res.text(), mirror: 'OSM 0.6 API' };
+        }
+        errors.push(`OSM 0.6 API HTTP ${res.status}`);
+      } catch (err) {
+        errors.push(`OSM 0.6 API: ${(err as Error).message}`);
+      }
+    }
+  }
+
+  return {
+    status: 502,
+    contentType: 'application/json',
+    body: JSON.stringify({ ok: false, error: `All OSM mirrors failed: ${errors.join('; ')}` }),
+    mirror: 'none',
+  };
+}
+
 /**
  * Serves the endpoint on the dev server. Files it writes skip hot reload, so
  * the editor that saved keeps its state (the game play-tests through the
@@ -97,6 +202,70 @@ export function devLevelApi(root: string): Plugin {
     name: 'metro-dev-level-api',
     apply: 'serve',
     configureServer(server) {
+      server.middlewares.use(DEV_OSM_STATUS_PATH, (req, res, next) => {
+        if (req.method !== 'GET') {
+          next();
+          return;
+        }
+        Promise.all(
+          UPSTREAM_OVERPASS_MIRRORS.map(async (m) => {
+            const t0 = Date.now();
+            const statusUrl = m.url.replace(/\/interpreter$/, '/status');
+            try {
+              const r = await fetchWithTimeout(statusUrl, { headers: { 'User-Agent': OSM_USER_AGENT } }, 5000);
+              return { id: m.id, label: m.label, ok: r.ok, latencyMs: Date.now() - t0, status: r.status };
+            } catch (err) {
+              return { id: m.id, label: m.label, ok: false, latencyMs: Date.now() - t0, error: (err as Error).message };
+            }
+          }),
+        )
+          .then((mirrors) => send(res, 200, { ok: true, mirrors }))
+          .catch((err: Error) => send(res, 502, { ok: false, error: err.message }));
+      });
+
+      server.middlewares.use(DEV_OSM_LIVE_PATH, (req, res, next) => {
+        if (req.method !== 'POST') {
+          next();
+          return;
+        }
+        readJson(req)
+          .then(async (raw) => {
+            const payload = raw as { query?: unknown; bounds?: { south?: number; west?: number; north?: number; east?: number } };
+            if (typeof payload?.query !== 'string' || payload.query.length === 0 || payload.query.length > 32_768) {
+              send(res, 400, { ok: false, error: 'Invalid Overpass query' });
+              return;
+            }
+            const result = await proxyLiveOsmQuery(payload.query, payload.bounds);
+            res.statusCode = result.status;
+            res.setHeader('Content-Type', result.contentType);
+            res.setHeader('X-OSM-Mirror', result.mirror);
+            res.end(result.body);
+          })
+          .catch((err: Error) => send(res, 400, { ok: false, error: `Invalid request body: ${err.message}` }));
+      });
+
+      server.middlewares.use(DEV_OSM_PATH, (req, res, next) => {
+        if (req.method !== 'GET') {
+          next();
+          return;
+        }
+        const url = new URL(req.url ?? '/', 'http://localhost');
+        const city = url.searchParams.get('city') ?? '';
+        const rel = CACHED_OSM_FILES[city];
+        if (!rel) {
+          send(res, 404, { ok: false, error: 'unknown city OSM extract' });
+          return;
+        }
+        const full = path.join(root, rel);
+        if (!fs.existsSync(full)) {
+          send(res, 404, { ok: false, error: `missing cached extract ${rel}` });
+          return;
+        }
+        res.statusCode = 200;
+        res.setHeader('Content-Type', 'application/json');
+        fs.createReadStream(full).pipe(res);
+      });
+
       server.middlewares.use(DEV_LEVELS_PATH, (req, res, next) => {
         const id = decodeURIComponent((req.url ?? '/').split('?')[0].replace(/^\/+|\/+$/g, ''));
         if (req.method === 'GET' && id === '') {

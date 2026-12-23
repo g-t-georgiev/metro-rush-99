@@ -1,7 +1,7 @@
 import { ContentCatalog } from '@metro/content';
 import { CityBake, ROAD_HALF_WIDTH_M, surfaceAt } from '@metro/sim/game/cityBake';
-import { DECK_THICKNESS_M } from '@metro/sim/game/roadDecks';
-import { DECK_MIN_Y_M, edgesFromNodes } from '@metro/sim/game/roadNetwork';
+import { DECK_THICKNESS_M, RAIL_VIS_W, resolveDeckRailSpans } from '@metro/sim/game/roadDecks';
+import { DECK_MIN_Y_M, edgesFromNodes, nodeY } from '@metro/sim/game/roadNetwork';
 import { entityAnchor, LevelDoc } from './levelEdits';
 import { entityOutlines, EntityShape, pickEntity } from './entityPick';
 
@@ -162,7 +162,183 @@ export function levelWarnings(doc: LevelDoc, catalog: ContentCatalog, bake: City
       out.push({ message: `${m.kind} mission "${m.id}" has no checkpoints`, mission: i });
     }
   });
+
+  const audit = auditLevelGeometry(bake, h);
+  for (const c of audit.clearanceConflicts) {
+    out.push({ message: `road crossing near (${c.x}, ${c.z}) has only ${c.gapM.toFixed(1)} m clearance (need >= ${MIN_CROSSING_CLEARANCE_M} m)` });
+  }
+  for (const s of audit.steepEdges) {
+    out.push({ message: `ramp from (${s.ax}, ${s.az}) to (${s.bx}, ${s.bz}) has ${s.gradePct.toFixed(1)}% grade (target <= ${MAX_ROAD_GRADE_PCT}%)` });
+  }
+  for (const d of audit.overlappingDecks) {
+    out.push({ message: `overlapping raised decks near (${d.x}, ${d.z}) (${d.distanceM.toFixed(1)} m apart)` });
+  }
+  if (audit.missingRailColliders > 0) {
+    out.push({ message: `${audit.missingRailColliders} raised deck rail segment(s) are missing matching colliders` });
+  }
   return out;
+}
+
+export const MAX_ROAD_GRADE_PCT = 12;
+export const MIN_CROSSING_CLEARANCE_M = 4.5;
+
+export interface LevelGeometryAudit {
+  maxGradePct: number;
+  steepEdges: Array<{ ax: number; az: number; bx: number; bz: number; gradePct: number }>;
+  clearanceConflicts: Array<{ x: number; z: number; gapM: number }>;
+  overlappingDecks: Array<{ x: number; z: number; distanceM: number }>;
+  missingRailColliders: number;
+  interiorDeadEnds: Array<{ x: number; z: number; y: number }>;
+}
+
+/**
+ * Comprehensive geometric audit of a baked city:
+ * - Steep ramps (> 12 %)
+ * - Insufficient vertical clearance (< 4.5 m) at crossing roads
+ * - Non-parallel overlapping coplanar deck segments
+ * - Missing physical rail colliders relative to `resolveDeckRailSpans`
+ * - Interior dead-end streets (excluding perimeter exits/stubs)
+ */
+export function auditLevelGeometry(bake: CityBake, halfExtent: number): LevelGeometryAudit {
+  const gNodes = bake.roadGraph.nodes;
+  const gEdges = bake.roadGraph.edges ?? [];
+  const steepEdges: LevelGeometryAudit['steepEdges'] = [];
+  let maxGradePct = 0;
+
+  for (const e of gEdges) {
+    const a = gNodes[e.a];
+    const b = gNodes[e.b];
+    const d = Math.hypot(b.x - a.x, b.z - a.z);
+    if (d < 0.5) continue;
+    const pct = (Math.abs(nodeY(b) - nodeY(a)) / d) * 100;
+    if (pct > maxGradePct) maxGradePct = pct;
+    if (pct > MAX_ROAD_GRADE_PCT + 0.05) {
+      steepEdges.push({
+        ax: Math.round(a.x),
+        az: Math.round(a.z),
+        bx: Math.round(b.x),
+        bz: Math.round(b.z),
+        gradePct: Math.round(pct * 10) / 10,
+      });
+    }
+  }
+
+  const clearanceConflicts: LevelGeometryAudit['clearanceConflicts'] = [];
+  for (let i = 0; i < gEdges.length; i++) {
+    const e1 = gEdges[i];
+    const a1 = gNodes[e1.a];
+    const b1 = gNodes[e1.b];
+    if (nodeY(a1) === 0 && nodeY(b1) === 0) continue;
+    for (let j = i + 1; j < gEdges.length; j++) {
+      const e2 = gEdges[j];
+      if (e1.a === e2.a || e1.a === e2.b || e1.b === e2.a || e1.b === e2.b) continue;
+      const a2 = gNodes[e2.a];
+      const b2 = gNodes[e2.b];
+      if (Math.min(a1.x, b1.x) > Math.max(a2.x, b2.x) || Math.max(a1.x, b1.x) < Math.min(a2.x, b2.x)) continue;
+      if (Math.min(a1.z, b1.z) > Math.max(a2.z, b2.z) || Math.max(a1.z, b1.z) < Math.min(a2.z, b2.z)) continue;
+      const rx = b1.x - a1.x;
+      const rz = b1.z - a1.z;
+      const sx = b2.x - a2.x;
+      const sz = b2.z - a2.z;
+      const den = rx * sz - rz * sx;
+      if (Math.abs(den) < 1e-6) continue;
+      const t = ((a2.x - a1.x) * sz - (a2.z - a1.z) * sx) / den;
+      const u = ((a2.x - a1.x) * rz - (a2.z - a1.z) * rx) / den;
+      if (t <= 0.02 || t >= 0.98 || u <= 0.02 || u >= 0.98) continue;
+      const y1 = nodeY(a1) + (nodeY(b1) - nodeY(a1)) * t;
+      const y2 = nodeY(a2) + (nodeY(b2) - nodeY(a2)) * u;
+      const gap = Math.abs(y1 - y2);
+      if (gap < MIN_CROSSING_CLEARANCE_M) {
+        clearanceConflicts.push({
+          x: Math.round(a1.x + rx * t),
+          z: Math.round(a1.z + rz * t),
+          gapM: Math.round(gap * 10) / 10,
+        });
+      }
+    }
+  }
+
+  // Overlapping non-adjacent, non-parallel coplanar decks (excludes side-by-side dual carriageways).
+  const overlappingDecks: LevelGeometryAudit['overlappingDecks'] = [];
+  const decks = bake.deckEdges;
+  for (let i = 0; i < decks.length; i++) {
+    const e1 = decks[i];
+    const a1 = gNodes[e1.a];
+    const b1 = gNodes[e1.b];
+    const dx1 = b1.x - a1.x;
+    const dz1 = b1.z - a1.z;
+    const len1 = Math.hypot(dx1, dz1) || 1;
+    const m1x = (a1.x + b1.x) * 0.5;
+    const m1z = (a1.z + b1.z) * 0.5;
+    const m1y = (nodeY(a1) + nodeY(b1)) * 0.5;
+    for (let j = i + 1; j < decks.length; j++) {
+      const e2 = decks[j];
+      if (e1.a === e2.a || e1.a === e2.b || e1.b === e2.a || e1.b === e2.b) continue;
+      const a2 = gNodes[e2.a];
+      const b2 = gNodes[e2.b];
+      const m2y = (nodeY(a2) + nodeY(b2)) * 0.5;
+      if (Math.abs(m1y - m2y) > 0.6) continue;
+      const dx2 = b2.x - a2.x;
+      const dz2 = b2.z - a2.z;
+      const len2 = Math.hypot(dx2, dz2) || 1;
+      const align = Math.abs((dx1 * dx2 + dz1 * dz2) / (len1 * len2));
+      const d = Math.hypot(m1x - (a2.x + b2.x) * 0.5, m1z - (a2.z + b2.z) * 0.5);
+      // Parallel dual carriageways separated by >= 0.45 * min(halfWidth) are intentional.
+      if (align > 0.9 && d >= Math.min(e1.halfWidth, e2.halfWidth) * 0.45) continue;
+      if (d < Math.min(e1.halfWidth, e2.halfWidth) * 0.45) {
+        overlappingDecks.push({ x: Math.round(m1x), z: Math.round(m1z), distanceM: Math.round(d * 10) / 10 });
+      }
+    }
+  }
+
+  // Rail parity check against solid box colliders in `bake.baseColliders`.
+  const boxColliders = bake.baseColliders.filter((c) => c.kind === 'box');
+  let missingRailColliders = 0;
+  for (const e of decks) {
+    const ya = nodeY(gNodes[e.a]);
+    const yb = nodeY(gNodes[e.b]);
+    const [lo, hi] = ya <= yb ? [gNodes[e.a], gNodes[e.b]] : [gNodes[e.b], gNodes[e.a]];
+    const dx = hi.x - lo.x;
+    const dz = hi.z - lo.z;
+    const len = Math.hypot(dx, dz);
+    if (len < 0.5) continue;
+    const rx = dz / len;
+    const rz = -dx / len;
+    const lat = Math.max(0.5, e.halfWidth - RAIL_VIS_W * 0.5);
+    const spans = resolveDeckRailSpans(gNodes, bake.groundEdges, decks, e, lo.id, hi.id, RAIL_VIS_W);
+    for (const s of spans) {
+      if (!s.left && !s.right) continue;
+      const tMid = (s.t0 + s.t1) * 0.5;
+      const mx = lo.x + dx * tMid;
+      const mz = lo.z + dz * tMid;
+      const my = s.baseY + 0.4;
+      const hasAt = (x: number, z: number) =>
+        boxColliders.some((c) => {
+          const cx = (c.min.x + c.max.x) * 0.5;
+          const cz = (c.min.z + c.max.z) * 0.5;
+          return Math.hypot(cx - x, cz - z) < 1.2 && c.max.y >= my && c.min.y <= s.baseY + 0.5;
+        });
+      if (s.left && !hasAt(mx - rx * lat, mz - rz * lat)) missingRailColliders++;
+      if (s.right && !hasAt(mx + rx * lat, mz + rz * lat)) missingRailColliders++;
+    }
+  }
+
+  const stubSet = new Set([
+    ...bake.groundBoundaryStubs.map((s) => s.node),
+    ...bake.elevatedEdgeExits.map((s) => s.node),
+  ]);
+  const interiorDeadEnds = gNodes
+    .filter((n) => n.neighbors.length === 1 && !stubSet.has(n.id) && Math.max(Math.abs(n.x), Math.abs(n.z)) < halfExtent - 30)
+    .map((n) => ({ x: Math.round(n.x), z: Math.round(n.z), y: Math.round(nodeY(n) * 10) / 10 }));
+
+  return {
+    maxGradePct: Math.round(maxGradePct * 10) / 10,
+    steepEdges,
+    clearanceConflicts,
+    overlappingDecks,
+    missingRailColliders,
+    interiorDeadEnds,
+  };
 }
 
 /** What a validation error points at: `…: entities[4].prefab: …` → entity 4. */

@@ -3,6 +3,7 @@
 @layer base {
   :root {
     --font-display: 'Chakra Petch', sans-serif;
+    --font-gauge: 'Archivo', 'Plus Jakarta Sans', sans-serif;
     --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
     --font-mono: 'JetBrains Mono', monospace;
   }
@@ -23,6 +24,11 @@
 
 .font-display {
   font-family: var(--font-display);
+}
+
+.font-gauge {
+  font-family: var(--font-gauge);
+  font-variant-numeric: tabular-nums;
 }
 
 .font-mono-tabular {

@@ -1,6 +1,7 @@
-import { ContentFormat, formatContentJson } from '@metro/content';
+import { ContentFormat, formatContentJson, SURFACE_MATERIAL_IDS } from '@metro/content';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ROAD_HALF_WIDTH_M } from '@metro/sim/game/cityBake';
+import { groundHeightAt, ROAD_HALF_WIDTH_M } from '@metro/sim/game/cityBake';
+import { DEFAULT_CHECKPOINT_RADIUS_M } from '@metro/sim/game/missions';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { DEFAULT_LEVEL_ID, listLevels } from '@metro/sim/game/content/levels';
 import { writePlaytest } from '../game/content/playtest';
@@ -13,11 +14,14 @@ import { SchemaForm } from './SchemaForm';
 import { levelFields, missionFields, populationFields } from './schemaFields';
 import { errorTarget, levelWarnings } from './levelWarnings';
 import {
-  addCheckpoint,
   addMission,
   addRoad,
+  appendRouteCheckpoint,
+  clearCheckpoints,
   duplicateEntity,
+  missionLastWaypoint,
   removeCheckpoint,
+  removeCheckpointByMarker,
   removeMission,
   setLevelField,
   setMissionField,
@@ -31,6 +35,7 @@ import {
   removeEntity,
   rotateEntityTo,
   setEntityField,
+  waypointYawFromTo,
   blockAt,
   blockCells,
   BlockFill,
@@ -73,6 +78,9 @@ import { PlanView, worldToScreen } from './viewport';
 import { probeDevSave, saveToRepo } from './devSave';
 import { Preview3D, PreviewSelection } from './Preview3D';
 import { OsmImportDialog } from './OsmImportDialog';
+import { VehicleAssemblyPanel } from './VehicleAssemblyPanel';
+import { TrackSurfacePanel } from './TrackSurfacePanel';
+import { StreamingProfilerPanel } from './StreamingProfilerPanel';
 
 const LEVELS = listLevels(undefined, true);
 const PREFABS = GAME_CONTENT.all(ContentFormat.Structure)
@@ -130,6 +138,8 @@ export function EditorApp() {
   const [pathHeight, setPathHeight] = useState(0);
   const [areaKind, setAreaKind] = useState<AreaKind>('water');
   const [channelWidth, setChannelWidth] = useState(30);
+  const [checkpointRadius, setCheckpointRadius] = useState(DEFAULT_CHECKPOINT_RADIUS_M);
+  const [checkpointAutoOrient, setCheckpointAutoOrient] = useState(true);
   /** A point handle being dragged: of a road (`path`) or of an entity's outline. */
   const pointDrag = useRef<{ target: 'path' | 'outline'; index: number; k: number; pushed: boolean } | null>(null);
   /** When and where the last draft point went down, to finish a draft on a double click. */
@@ -137,6 +147,9 @@ export function EditorApp() {
   const [tab, setTab] = useState<SideTab>('edit');
   const [placing, setPlacing] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>(() => readViewMode());
+  const [showStreamingCells, setShowStreamingCells] = useState(false);
+  const [showRacingLine, setShowRacingLine] = useState(false);
+  const [flyingPathIndex, setFlyingPathIndex] = useState<number | null>(null);
   /** The drag in progress with the select tool: moving (grab offset) or turning a selected entity. */
   const grab = useRef<{ mode: 'move' | 'rotate'; index: number; dx: number; dz: number; pushed: boolean } | null>(null);
   const painted = useRef(new Set<string>());
@@ -512,27 +525,70 @@ export function EditorApp() {
     }
     if (toolName === 'checkpoint') {
       const markersOnly = new Set(['marker']);
+      const snapElevation = (wx: number, wz: number) =>
+        opened.bake ? Math.round(groundHeightAt(opened.bake, wx, wz, 100) * 10) / 10 : 0;
       return {
         cursor: 'cursor-crosshair',
         down: (w, button, pxPerM) => {
-          if (button !== 0) return false;
-          if (missionIndex < 0) {
-            setNotice('pick a mission first');
-            return true;
-          }
           const hit = pickEntity(outlines, w.x, w.z, pxPerM, markersOnly);
+          if (button === 2) {
+            if (missionIndex < 0) return false;
+            if (hit !== null) {
+              const id = doc.entities![hit].id!;
+              const r = removeCheckpointByMarker(doc, missionIndex, id);
+              if (r.ok) {
+                commit(r);
+                return true;
+              }
+            }
+            const list = doc.missions![missionIndex]?.checkpoints ?? [];
+            if (list.length > 0) {
+              commit(removeCheckpoint(doc, missionIndex, list.length - 1));
+              return true;
+            }
+            return false;
+          }
+          if (button !== 0) return false;
+          let targetDoc = doc;
+          let targetIdx = missionIndex;
+          if (targetIdx < 0) {
+            const firstRaceIdx = (doc.missions ?? []).findIndex((m) => m.kind !== 'cruise');
+            if (firstRaceIdx >= 0) {
+              targetIdx = firstRaceIdx;
+              setMissionId(doc.missions![firstRaceIdx].id);
+            } else {
+              const created = addMission(doc);
+              if (!created.ok) {
+                commit(created);
+                return true;
+              }
+              targetDoc = created.doc;
+              targetIdx = targetDoc.missions!.length - 1;
+              setMissionId(targetDoc.missions![targetIdx].id);
+            }
+          }
           if (hit !== null) {
-            commit(addCheckpoint(doc, missionIndex, doc.entities![hit].id!));
+            commit(
+              appendRouteCheckpoint(targetDoc, opened.catalog, targetIdx, {
+                x: w.x,
+                z: w.z,
+                existingMarkerId: doc.entities![hit].id!,
+              }),
+            );
             return true;
           }
-          // Empty ground: a new marker there becomes the next checkpoint.
-          const placed = placeEntity(doc, opened.catalog, null, w.x, w.z);
-          if (!placed.ok) {
-            commit(placed);
-            return true;
-          }
-          const id = placed.doc.entities!.at(-1)!.id!;
-          commit(addCheckpoint(placed.doc, missionIndex, id));
+          const sx = Math.round(w.x);
+          const sz = Math.round(w.z);
+          const y = snapElevation(sx, sz);
+          commit(
+            appendRouteCheckpoint(targetDoc, opened.catalog, targetIdx, {
+              x: sx,
+              z: sz,
+              y,
+              radius: checkpointRadius,
+              autoOrient: checkpointAutoOrient,
+            }),
+          );
           return true;
         },
         overlay: (ctx, view) => {
@@ -540,8 +596,61 @@ export function EditorApp() {
           ctx.strokeStyle = '#f472b6';
           ctx.fillStyle = 'rgba(244,114,182,0.2)';
           ctx.lineWidth = 2;
-          if (hover !== null) strokeShape(ctx, view, outlines[hover].shapes[0], true);
-          else if (cursor) strokeShape(ctx, view, { type: 'circle', x: Math.round(cursor.x), z: Math.round(cursor.z), r: 0 }, false);
+          if (hover !== null) {
+            strokeShape(ctx, view, outlines[hover].shapes[0], true);
+            return;
+          }
+          if (!cursor) return;
+          const sx = Math.round(cursor.x);
+          const sz = Math.round(cursor.z);
+          const prev = missionIndex >= 0 ? missionLastWaypoint(doc, missionIndex) : null;
+          const c = worldToScreen(view, sx, sz);
+          if (prev) {
+            const p0 = worldToScreen(view, prev.x, prev.z);
+            ctx.save();
+            ctx.setLineDash([6, 4]);
+            ctx.beginPath();
+            ctx.moveTo(p0.x, p0.y);
+            ctx.lineTo(c.x, c.y);
+            const activeM = doc.missions![missionIndex];
+            if (activeM?.kind === 'circuit') {
+              const startE = (doc.entities ?? []).find((e) => e.kind === 'marker' && e.id === activeM.start);
+              if (startE && startE.kind === 'marker') {
+                const ps = worldToScreen(view, startE.at[0], startE.at[2]);
+                ctx.lineTo(ps.x, ps.y);
+              }
+            }
+            ctx.stroke();
+            ctx.restore();
+          }
+          const rPx = Math.max(checkpointRadius * view.pxPerM, 8);
+          ctx.beginPath();
+          ctx.arc(c.x, c.y, rPx, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          if (checkpointAutoOrient && prev && Math.hypot(sx - prev.x, sz - prev.z) >= 1) {
+            const yaw = waypointYawFromTo(prev.x, prev.z, sx, sz);
+            const fx = Math.sin(yaw);
+            const fz = -Math.cos(yaw);
+            const rx = Math.cos(yaw);
+            const rz = Math.sin(yaw);
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(c.x - rx * rPx, c.y - rz * rPx);
+            ctx.lineTo(c.x + rx * rPx, c.y + rz * rPx);
+            ctx.stroke();
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(c.x, c.y);
+            ctx.lineTo(c.x + fx * Math.max(rPx * 0.85, 14), c.y + fz * Math.max(rPx * 0.85, 14));
+            ctx.stroke();
+          }
+          const sy = snapElevation(sx, sz);
+          if (sy >= 0.5) {
+            ctx.font = '700 11px "JetBrains Mono", monospace';
+            ctx.fillStyle = '#fcd34d';
+            ctx.fillText(`+${sy.toFixed(1)}m deck`, c.x + rPx + 6, c.y);
+          }
         },
       };
     }
@@ -727,15 +836,23 @@ export function EditorApp() {
         }
       },
     };
-  }, [doc, toolName, axis, fill, dragRoad, cursor, cells, opened.catalog, opened.bake, outlines, selected, placing, missionIndex, draft, selectedPath, pathStyle, pathHeight, areaKind, channelWidth]);
+  }, [doc, toolName, axis, fill, dragRoad, cursor, cells, opened.catalog, opened.bake, outlines, selected, placing, missionIndex, draft, selectedPath, pathStyle, pathHeight, areaKind, channelWidth, checkpointRadius, checkpointAutoOrient]);
 
 
   const scene = useMemo<PlanScene | null>(() => {
     if (!opened.level || !opened.bake) return null;
     const theme = opened.catalog.get(ContentFormat.Theme, themeId);
     if (!theme) return null;
-    return { level: opened.level, bake: opened.bake, mapColors: themeMapColors(theme, opened.catalog), layers, missionId };
-  }, [opened, themeId, layers, missionId]);
+    return {
+      level: opened.level,
+      bake: opened.bake,
+      mapColors: themeMapColors(theme, opened.catalog),
+      layers,
+      missionId,
+      showStreamingCells,
+      showRacingLine,
+    };
+  }, [opened, themeId, layers, missionId, showStreamingCells, showRacingLine]);
 
   const level = opened.level;
   const counts = useMemo(() => {
@@ -774,14 +891,8 @@ export function EditorApp() {
         <button type="button" className={buttonClass} onClick={() => fileRef.current?.click()}>
           Open JSON…
         </button>
-        <button
-          type="button"
-          className={buttonClass}
-          onClick={() => {
-            if (!dirty || window.confirm('Discard your unsaved changes?')) setShowOsm(true);
-          }}
-        >
-          Import OSM…
+        <button type="button" className={buttonClass} onClick={() => setShowOsm(true)}>
+          Import / Expand OSM…
         </button>
         <input
           ref={fileRef}
@@ -963,6 +1074,82 @@ export function EditorApp() {
                   </span>
                 </div>
               )}
+              {toolName === 'checkpoint' && doc && (
+                <div className="flex flex-wrap items-center gap-2 bg-slate-950/90 border border-slate-700 px-2 py-1 text-xs text-slate-300 max-w-[44rem]" data-testid="checkpoint-options">
+                  <label className="flex items-center gap-1">
+                    Mission
+                    <select
+                      className="bg-slate-900 border border-slate-700 px-1 max-w-44"
+                      value={missionId ?? ''}
+                      onChange={(e) => setMissionId(e.target.value || null)}
+                    >
+                      <option value="">(pick or click to start)</option>
+                      {(doc.missions ?? []).map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.title} ({m.kind}, {(m.checkpoints ?? []).length})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <button
+                    type="button"
+                    className="px-1.5 py-0.5 border border-slate-700 hover:border-pink-400 text-pink-200 cursor-pointer"
+                    onClick={() => {
+                      const r = addMission(doc);
+                      commit(r);
+                      if (r.ok) setMissionId(r.doc.missions!.at(-1)!.id);
+                    }}
+                  >
+                    + New race
+                  </button>
+                  <label className="flex items-center gap-1" title="Gate trigger half-width / radius in metres">
+                    Radius
+                    <input
+                      type="number"
+                      min={4}
+                      max={60}
+                      step={2}
+                      className="w-12 bg-slate-900 border border-slate-700 px-1"
+                      value={checkpointRadius}
+                      onChange={(e) => setCheckpointRadius(Math.max(4, Math.min(60, Number(e.target.value) || DEFAULT_CHECKPOINT_RADIUS_M)))}
+                    />
+                    m
+                  </label>
+                  <label className="flex items-center gap-1 cursor-pointer" title="Align gate direction along the route vector">
+                    <input
+                      type="checkbox"
+                      checked={checkpointAutoOrient}
+                      onChange={(e) => setCheckpointAutoOrient(e.target.checked)}
+                      className="accent-pink-500"
+                    />
+                    Auto-orient
+                  </label>
+                  <button
+                    type="button"
+                    disabled={missionIndex < 0 || (doc.missions?.[missionIndex]?.checkpoints?.length ?? 0) === 0}
+                    className="px-1.5 py-0.5 border border-slate-700 hover:border-amber-400 disabled:opacity-40 cursor-pointer"
+                    onClick={() => {
+                      const list = doc.missions?.[missionIndex]?.checkpoints ?? [];
+                      if (missionIndex >= 0 && list.length > 0) commit(removeCheckpoint(doc, missionIndex, list.length - 1));
+                    }}
+                  >
+                    Undo last
+                  </button>
+                  <button
+                    type="button"
+                    disabled={missionIndex < 0 || (doc.missions?.[missionIndex]?.checkpoints?.length ?? 0) === 0}
+                    className="px-1.5 py-0.5 border border-rose-800 text-rose-300 hover:border-rose-400 disabled:opacity-40 cursor-pointer"
+                    onClick={() => {
+                      if (missionIndex >= 0) commit(clearCheckpoints(doc, missionIndex));
+                    }}
+                  >
+                    Clear
+                  </button>
+                  <span className="text-slate-500 w-full">
+                    Click road or ground to add checkpoint (snaps to bridges/decks); click existing marker to attach; right-click checkpoint to remove.
+                  </span>
+                </div>
+              )}
               {toolName === 'paint' && (
                 <div className="flex items-center gap-2 bg-slate-950/90 border border-slate-700 px-2 py-1 text-xs text-slate-300">
                   {FILLS.map(([f, label]) => (
@@ -993,6 +1180,12 @@ export function EditorApp() {
                 outlines={outlines}
                 selection={previewSelection}
                 fitKey={fitKey}
+                flyThroughPath={
+                  doc && flyingPathIndex !== null && pathList(doc)[flyingPathIndex]
+                    ? pathList(doc)[flyingPathIndex].points
+                    : null
+                }
+                onStopFlyThrough={() => setFlyingPathIndex(null)}
                 onSelect={(i) => {
                   setSelected(i);
                   if (i !== null) {
@@ -1087,6 +1280,32 @@ export function EditorApp() {
                   </select>
                   <label htmlFor="road-curve" className="text-slate-400">Curve radius (m)</label>
                   <input id="road-curve" type="number" min={0} step={5} className="bg-slate-900 border border-slate-700 px-1" value={p.curveRadiusM ?? 0} onChange={(e) => commit(setPathField(doc, sp, 'curveRadiusM', Number(e.target.value) > 0 ? Number(e.target.value) : undefined))} />
+                  <label htmlFor="road-bank" className="text-slate-400">Bank (°)</label>
+                  <input id="road-bank" type="number" min={-25} max={25} step={1} className="bg-slate-900 border border-slate-700 px-1" value={p.bankDeg ?? 0} onChange={(e) => commit(setPathField(doc, sp, 'bankDeg', Number(e.target.value) === 0 ? undefined : Number(e.target.value)))} />
+                  <label htmlFor="road-camber" className="text-slate-400">Camber (°)</label>
+                  <input id="road-camber" type="number" min={-10} max={10} step={0.5} className="bg-slate-900 border border-slate-700 px-1" value={p.camberDeg ?? 0} onChange={(e) => commit(setPathField(doc, sp, 'camberDeg', Number(e.target.value) === 0 ? undefined : Number(e.target.value)))} />
+                  <label htmlFor="road-surface" className="text-slate-400">Surface</label>
+                  <select id="road-surface" className="bg-slate-900 border border-slate-700 px-1" value={p.surfaceId ?? 'dry_asphalt'} onChange={(e) => commit(setPathField(doc, sp, 'surfaceId', e.target.value === 'dry_asphalt' ? undefined : e.target.value))}>
+                    {SURFACE_MATERIAL_IDS.map((sid) => (
+                      <option key={sid} value={sid}>
+                        {sid}
+                      </option>
+                    ))}
+                  </select>
+                  <label htmlFor="road-kerbs" className="text-slate-400">Kerbs</label>
+                  <select id="road-kerbs" className="bg-slate-900 border border-slate-700 px-1" value={p.kerbs ?? 'none'} onChange={(e) => commit(setPathField(doc, sp, 'kerbs', e.target.value === 'none' ? undefined : e.target.value))}>
+                    <option value="none">none</option>
+                    <option value="inner">inner</option>
+                    <option value="both">both</option>
+                  </select>
+                  <label htmlFor="road-guardrails" className="text-slate-400">Guardrails</label>
+                  <select id="road-guardrails" className="bg-slate-900 border border-slate-700 px-1" value={p.guardrails ?? 'none'} onChange={(e) => commit(setPathField(doc, sp, 'guardrails', e.target.value === 'none' ? undefined : e.target.value))}>
+                    <option value="none">none</option>
+                    <option value="outer">outer</option>
+                    <option value="both">both</option>
+                  </select>
+                  <label htmlFor="road-skirt" className="text-slate-400">Terrain skirt</label>
+                  <input id="road-skirt" type="checkbox" className="justify-self-start accent-amber-500" checked={Boolean(p.terrainSkirt)} onChange={(e) => commit(setPathField(doc, sp, 'terrainSkirt', e.target.checked ? true : undefined))} />
                 </div>
                 <table className="w-full text-xs">
                   <thead>
@@ -1344,6 +1563,39 @@ export function EditorApp() {
             </section>
           )}
 
+          {tab === 'rig' && <VehicleAssemblyPanel />}
+
+          {tab === 'surface' && doc && (
+            <TrackSurfacePanel
+              doc={doc}
+              cursor={cursor}
+              selectedPath={selectedPath}
+              flyingPathIndex={flyingPathIndex}
+              showRacingLine={showRacingLine}
+              onToggleRacingLine={setShowRacingLine}
+              onCommit={commit}
+              onSelectPath={(idx) => {
+                setSelectedPath(idx);
+                setToolName('path');
+              }}
+              onFlyPath={(idx) => {
+                setFlyingPathIndex(idx);
+                if (idx !== null && viewMode === 'plan') {
+                  setViewMode('split');
+                  saveViewMode('split');
+                }
+              }}
+            />
+          )}
+
+          {tab === 'profile' && (
+            <StreamingProfilerPanel
+              bake={opened.bake}
+              showCells={showStreamingCells}
+              onToggleCells={setShowStreamingCells}
+            />
+          )}
+
           <section className="p-3" aria-labelledby="layers-h">
             <h2 id="layers-h" className="text-xs font-semibold text-amber-400 mb-1.5">
               Layers
@@ -1362,14 +1614,26 @@ export function EditorApp() {
               ))}
             </div>
             <p className="mt-3 text-xs text-slate-500">
-              Drag to pan (middle-drag while a tool is on), scroll or pinch to zoom. Keys: V pan, S select, R grid roads, P roads at any angle, A water and ground areas, B blocks, Ctrl+Z undo. With a selection: drag to move, the handle or Q/E to turn, arrows to nudge, Del to delete, Ctrl+D to duplicate. Drop a level file on the plan to open it.
+              Drag to pan (middle-drag while a tool is on), scroll or pinch to zoom. Keys: V pan, S select, R grid roads, P roads at any angle, A water and ground areas, B blocks, C checkpoints, Ctrl+Z undo. With a selection: drag to move, the handle or Q/E to turn, arrows to nudge, Del to delete, Ctrl+D to duplicate. Drop a level file on the plan to open it.
             </p>
           </section>
         </aside>
       </div>
       {showOsm && (
         <OsmImportDialog
+          currentLevel={doc}
           onClose={() => setShowOsm(false)}
+          onMerge={(merged, diff, report) => {
+            commit({ ok: true, doc: merged });
+            if (merged.bounds.halfExtent > (doc?.bounds.halfExtent ?? 0)) {
+              setFitKey((k) => k + 1);
+            }
+            setShowOsm(false);
+            setNotice(
+              `Expanded level: +${diff.addedRoads} roads (${diff.skippedRoads} dup), +${diff.addedWater} water, +${diff.addedParks} parks, +${diff.addedPlazas} plazas, +${diff.addedBuildings} buildings` +
+                (report.diagnostics.clearanceConflicts ? ` · ${report.diagnostics.clearanceConflicts} clearance warnings` : ''),
+            );
+          }}
           onImport={(level, report) => {
             open({ source: `levels/${level.id}/level.json`, data: level });
             // A new level from map data: nothing on disk matches it yet.
@@ -1377,7 +1641,8 @@ export function EditorApp() {
             setShowOsm(false);
             setNotice(
               `Imported ${report.roads} roads (${report.raisedRoads} raised), ${report.water} water, ${report.parks} parks, ${report.plazas} plazas, ${report.buildings} buildings` +
-                (report.buildingsSkipped ? ` (${report.buildingsSkipped} skipped)` : ''),
+                (report.buildingsSkipped ? ` (${report.buildingsSkipped} skipped)` : '') +
+                (report.diagnostics.clearanceConflicts ? ` · ${report.diagnostics.clearanceConflicts} clearance warnings` : ''),
             );
           }}
         />
@@ -1387,12 +1652,15 @@ export function EditorApp() {
 }
 
 type ToolName = 'pan' | 'select' | 'place' | 'road' | 'path' | 'area' | 'paint' | 'checkpoint';
-type SideTab = 'edit' | 'missions' | 'population' | 'level';
+type SideTab = 'edit' | 'missions' | 'population' | 'level' | 'rig' | 'surface' | 'profile';
 const SIDE_TABS: Array<[SideTab, string]> = [
   ['edit', 'Entities'],
   ['missions', 'Missions'],
   ['population', 'Population'],
   ['level', 'Level'],
+  ['rig', 'Rig'],
+  ['surface', 'Surface'],
+  ['profile', 'Profile'],
 ];
 const POLICE_CARS = GAME_CONTENT.all(ContentFormat.Vehicle)
   .filter((v) => v.roles.includes('police'))
@@ -1405,8 +1673,9 @@ const TOOLS: Array<[ToolName, string, string]> = [
   ['path', 'Roads', 'p'],
   ['area', 'Areas', 'a'],
   ['paint', 'Blocks', 'b'],
+  ['checkpoint', 'Checkpoints', 'c'],
 ];
-const TOOL_KEYS: Record<string, ToolName> = { v: 'pan', escape: 'select', s: 'select', r: 'road', p: 'path', a: 'area', b: 'paint' };
+const TOOL_KEYS: Record<string, ToolName> = { v: 'pan', escape: 'select', s: 'select', r: 'road', p: 'path', a: 'area', b: 'paint', c: 'checkpoint' };
 /** Two clicks on one spot within this long finish a road or outline. */
 const DOUBLE_CLICK_MS = 400;
 const AREA_KINDS: Array<[AreaKind, string]> = [

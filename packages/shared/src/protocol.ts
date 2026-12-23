@@ -24,6 +24,14 @@ export interface PeerVehicleSnapshot {
   position: Vec3DTO;
   rotation: QuatDTO;
   velocity: Vec3DTO;
+  angularVelocity?: Vec3DTO;
+  steerRad?: number;
+  wheelSpinRad?: number;
+  throttle?: number;
+  brake?: number;
+  headlights?: boolean;
+  ghosted?: boolean;
+  ghostReason?: 'menu' | 'speedzone' | 'phase';
   speedKmh: number;
   isDrifting: boolean;
   /** The car the peer drives (a vehicle id), so others hear its engine; absent from older clients. */

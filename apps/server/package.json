@@ -4,11 +4,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "bun --hot src/index.ts",
-    "start": "bun run src/index.ts"
+    "dev": "tsx watch src/index.ts",
+    "start": "tsx src/index.ts"
   },
   "dependencies": {
-    "@metro/shared": "workspace:*",
-    "@metro/storage": "workspace:*"
+    "@metro/shared": "*",
+    "@metro/storage": "*"
   }
 }

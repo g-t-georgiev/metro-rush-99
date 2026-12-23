@@ -10,12 +10,14 @@ import {
 import { GameInputController } from '../engine/input';
 import { clamp, mat4, quat, vec3, Vec3 } from '@metro/sim/engine/math';
 import { ParticleSystem } from '../engine/particles';
-import { restRideHeight } from '@metro/sim/engine/physics';
+import { DetachablePartKey, intersectObb2D, ObbHit2D, restRideHeight } from '@metro/sim/engine/physics';
+import { findVehicleSpec } from '@metro/sim/game/vehicles';
 import type { WheelLayout } from '../engine/vehicleMesh';
 import { GPUMesh, InstancedMeshBatch, RenderItem, WebGL2Renderer } from '../engine/renderer';
+import type { DecalRingBuffer } from '../engine/decalRingBuffer';
 import { Camera, TransformNode } from '@metro/sim/engine/scene';
 import { SnapshotBuffer } from '../engine/snapshotBuffer';
-import { MIRROR_MIN_CSS_WIDTH, MIRROR_RECT } from '../game/mirrorLayout';
+import { mirrorView } from '../game/mirrorLayout';
 import { RealtimeClient } from '../network/RealtimeClient';
 import {
   ActiveComponent,
@@ -55,6 +57,8 @@ export class InputSystem extends System {
     onToggleHeadlights: () => void;
     onCycleRadio: () => void;
     onHorn: () => void;
+    onToggleRearViewMirror?: () => void;
+    onOpenWorldMap?: () => void;
   };
 
   constructor(
@@ -74,6 +78,8 @@ export class InputSystem extends System {
       onToggleHeadlights: () => void;
       onCycleRadio: () => void;
       onHorn: () => void;
+      onToggleRearViewMirror?: () => void;
+      onOpenWorldMap?: () => void;
     },
   ) {
     super();
@@ -97,6 +103,8 @@ export class InputSystem extends System {
     if (this.controller.wasPressed('toggleHeadlights')) this.actions.onToggleHeadlights();
     if (this.controller.wasPressed('cycleRadio')) this.actions.onCycleRadio();
     if (this.controller.wasPressed('horn')) this.actions.onHorn();
+    if (this.controller.wasPressed('toggleRearViewMirror')) this.actions.onToggleRearViewMirror?.();
+    if (this.controller.wasPressed('openWorldMap')) this.actions.onOpenWorldMap?.();
 
     const drive = this.controller.getDriveInputs();
     const entities = world.query(VehicleInputComponent);
@@ -184,6 +192,7 @@ export function spawnRemoteCar(
       boundingCenter: vec3.clone(tf.position),
       boundingScale: 2.8,
       reflectStrength: 0.35,
+      materialKind: 'car_paint',
       // A ghost is only a guide: it throws no shadow.
       castShadow: !car.ghost,
     },
@@ -196,6 +205,7 @@ export function spawnRemoteCar(
       tint: [1, 1, 1, car.tint[3]],
       boundingCenter: vec3.clone(tf.position),
       boundingScale: 2.2,
+      materialKind: 'car_paint',
       castShadow: !car.ghost,
     });
   }
@@ -215,6 +225,10 @@ export function spawnRemoteCar(
  * mission clock: on the start line until the clock starts, then where the
  * ghost was at that time, and on past the finish at the same pace.
  */
+const ghostFwdPrev = vec3.create();
+const ghostFwdCurr = vec3.create();
+const netObbHit: ObbHit2D = { nx: 1, nz: 0, pen: 0, cx: 0, cz: 0 };
+
 export class GhostPlaybackSystem extends System {
   public readonly name = 'GhostPlaybackSystem';
   public override readonly phase = 'gameplay' as const;
@@ -273,9 +287,22 @@ export class GhostPlaybackSystem extends System {
     vec3.copy(tf.prevPosition, tf.position);
     quat.copy(tf.prevRotation, tf.rotation);
     this.buffer.sample(this.t, tf.position, tf.rotation);
-    const speed = vec3.distance(tf.position, tf.prevPosition) / Math.max(ctx.dt, 1e-6);
+    const dx = tf.position.x - tf.prevPosition.x;
+    const dz = tf.position.z - tf.prevPosition.z;
+    const speed = Math.hypot(dx, tf.position.y - tf.prevPosition.y, dz) / Math.max(ctx.dt, 1e-6);
     remote.speedKmh = speed * 3.6;
-    remote.wheelSpinAngle -= (speed / 0.36) * ctx.dt;
+    quat.getForward(ghostFwdPrev, tf.prevRotation);
+    quat.getForward(ghostFwdCurr, tf.rotation);
+    const forwardSign = dx * ghostFwdCurr.x + dz * ghostFwdCurr.z >= -0.02 ? 1 : -1;
+    remote.wheelSpinAngle -= forwardSign * (speed / 0.36) * ctx.dt;
+    const prevYaw = Math.atan2(-ghostFwdPrev.x, -ghostFwdPrev.z);
+    const currYaw = Math.atan2(-ghostFwdCurr.x, -ghostFwdCurr.z);
+    let dYaw = currYaw - prevYaw;
+    if (dYaw > Math.PI) dYaw -= Math.PI * 2;
+    else if (dYaw < -Math.PI) dYaw += Math.PI * 2;
+    const yawRate = dYaw / Math.max(ctx.dt, 1e-4);
+    const targetSteer = speed > 0.6 ? clamp((yawRate / Math.max(speed * 0.45, 2.5)) * 0.9, -0.46, 0.46) : 0;
+    remote.steerRad += (targetSteer - remote.steerRad) * Math.min(1, ctx.dt * 12);
   }
 }
 
@@ -306,6 +333,8 @@ export class NetworkSyncSystem extends System {
     /** The player's car id, sent with each state so others see and hear its car. */
     private readonly vehicleId: () => string = () => 'kestrel_gt',
     private readonly lookOf: RemoteCarLookup = () => null,
+    private readonly localGhostReason: () => 'menu' | 'speedzone' | null = () => null,
+    private readonly headlightsEnabled: () => boolean = () => false,
   ) {
     super();
     this.realtime = realtime;
@@ -336,7 +365,7 @@ export class NetworkSyncSystem extends System {
       clamp(peer.color[0] * 1.05, 0.2, 1),
       clamp(peer.color[1] * 1.05, 0.2, 1),
       clamp(peer.color[2] * 1.05, 0.2, 1),
-      1,
+      0.38,
     ];
     const eid = spawnRemoteCar(world, { body: this.remoteBodyMesh, wheel: this.remoteWheelMesh, texture: this.whiteTexture }, {
       peerId: peer.peerId,
@@ -344,6 +373,12 @@ export class NetworkSyncSystem extends System {
       color: peer.color,
       tint,
     });
+    const remote = world.getComponent(eid, RemoteVehicleComponent);
+    if (remote) {
+      remote.outOfBubble = true;
+      remote.ghostAlpha = 0;
+      remote.lastPacketAt = 0;
+    }
     this.peerEntityMap.set(peer.peerId, eid);
   }
 
@@ -372,8 +407,34 @@ export class NetworkSyncSystem extends System {
     const remote = world.getComponent(eid, RemoteVehicleComponent);
     if (!remote) return;
 
+    const firstPacket = remote.lastPacketAt === 0;
+    const nowSec = this.now();
+    if (remote.outOfBubble) {
+      remote.phaseAgeSec = 0;
+      remote.outOfBubble = false;
+    }
+    remote.lastPacketAt = nowSec;
+    if (firstPacket) {
+      const tf = world.getComponent(eid, TransformComponent);
+      if (tf) {
+        vec3.set(tf.position, snap.position.x, snap.position.y, snap.position.z);
+        vec3.copy(tf.prevPosition, tf.position);
+        tf.rotation.x = snap.rotation.x;
+        tf.rotation.y = snap.rotation.y;
+        tf.rotation.z = snap.rotation.z;
+        tf.rotation.w = snap.rotation.w;
+        quat.copy(tf.prevRotation, tf.rotation);
+        vec3.copy(tf.node.position, tf.position);
+        quat.copy(tf.node.rotation, tf.rotation);
+        tf.node.updateWorldMatrix();
+        for (let r = 0; r < remote.renderItems.length; r++) {
+          vec3.copy(remote.renderItems[r].boundingCenter, tf.position);
+        }
+      }
+    }
+
     const t = snap.timestamp / 1000;
-    remote.clock.observe(t, this.now());
+    remote.clock.observe(t, nowSec);
     remote.buffer.push({
       t,
       position: vec3.create(snap.position.x, snap.position.y, snap.position.z),
@@ -382,6 +443,23 @@ export class NetworkSyncSystem extends System {
     });
     remote.speedKmh = snap.speedKmh;
     remote.isDrifting = snap.isDrifting;
+    if (snap.angularVelocity) {
+      vec3.set(remote.angularVelocity, snap.angularVelocity.x, snap.angularVelocity.y, snap.angularVelocity.z);
+    }
+    if (typeof snap.steerRad === 'number') remote.steerRad = snap.steerRad;
+    if (typeof snap.wheelSpinRad === 'number') {
+      remote.wheelSpinRad = snap.wheelSpinRad;
+      remote.hasWheelSpin = true;
+    }
+    if (typeof snap.throttle === 'number') remote.throttle = snap.throttle;
+    if (typeof snap.brake === 'number') remote.brake = snap.brake;
+    if (typeof snap.headlights === 'boolean') {
+      remote.headlightsOn = snap.headlights;
+      remote.headlightsKnown = true;
+    }
+    remote.remoteGhosted = Boolean(snap.ghosted);
+    remote.ghostReason = snap.ghostReason ?? (snap.ghosted ? 'phase' : null);
+
     if (typeof snap.vehicleId === 'string' && snap.vehicleId !== remote.vehicleId) {
       remote.vehicleId = snap.vehicleId;
       const look = this.lookOf(snap.vehicleId);
@@ -391,52 +469,149 @@ export class NetworkSyncSystem extends System {
   }
 
   public update(world: ECSWorld, ctx: SystemContext): void {
+    const players = world.query(PlayerVehicleComponent);
+    const localPlayer = players.length > 0 ? world.requireComponent(players[0], PlayerVehicleComponent).vehicle : null;
+    const localGhostReason = this.localGhostReason();
+    const localGhosted = localGhostReason !== null;
+
     this.sendTimer += ctx.dt;
     if (this.sendTimer >= this.sendInterval) {
       this.sendTimer = 0;
-      const players = world.query(PlayerVehicleComponent);
-      if (players.length > 0) {
-        const { vehicle } = world.requireComponent(players[0], PlayerVehicleComponent);
+      if (localPlayer) {
+        const inp = world.getComponent(players[0], VehicleInputComponent)?.inputs;
         const status = this.realtime.getStatus();
+        const steerRad = (localPlayer.wheels[0].steerAngle + localPlayer.wheels[1].steerAngle) * 0.5;
         this.realtime.broadcastTelemetry({
           name: status.callsign,
           color: [0.92, 0.22, 0.14],
-          position: { x: vehicle.position.x, y: vehicle.position.y, z: vehicle.position.z },
+          position: { x: localPlayer.position.x, y: localPlayer.position.y, z: localPlayer.position.z },
           rotation: {
-            x: vehicle.rotation.x,
-            y: vehicle.rotation.y,
-            z: vehicle.rotation.z,
-            w: vehicle.rotation.w,
+            x: localPlayer.rotation.x,
+            y: localPlayer.rotation.y,
+            z: localPlayer.rotation.z,
+            w: localPlayer.rotation.w,
           },
-          velocity: { x: vehicle.velocity.x, y: vehicle.velocity.y, z: vehicle.velocity.z },
-          speedKmh: Math.round(Math.abs(vehicle.forwardSpeedMs) * 3.6),
-          isDrifting: vehicle.isDrifting,
+          velocity: { x: localPlayer.velocity.x, y: localPlayer.velocity.y, z: localPlayer.velocity.z },
+          angularVelocity: {
+            x: localPlayer.angularVelocity.x,
+            y: localPlayer.angularVelocity.y,
+            z: localPlayer.angularVelocity.z,
+          },
+          steerRad,
+          wheelSpinRad: localPlayer.wheels[2].spinAngle,
+          throttle: inp?.throttle ?? 0,
+          brake: inp?.brake ?? 0,
+          headlights: this.headlightsEnabled(),
+          ghosted: localGhosted,
+          ...(localGhostReason ? { ghostReason: localGhostReason } : {}),
+          speedKmh: Math.round(Math.abs(localPlayer.forwardSpeedMs) * 3.6),
+          isDrifting: localPlayer.isDrifting,
           vehicleId: this.vehicleId(),
-          propsSmashed: vehicle.propsSmashed,
+          propsSmashed: localPlayer.propsSmashed,
           seq: ++this.seq,
           timestamp: Date.now(),
         });
       }
     }
 
+    const nowSec = this.now();
     const remotes = world.query(RemoteVehicleComponent, TransformComponent);
     for (let i = 0; i < remotes.length; i++) {
       const id = remotes[i];
       const remote = world.requireComponent(id, RemoteVehicleComponent);
-      if (remote.ghost) continue;
+      if (remote.ghost) {
+        remote.ghostAlpha = 0.5;
+        continue;
+      }
       const tf = world.requireComponent(id, TransformComponent);
 
       vec3.copy(tf.prevPosition, tf.position);
       quat.copy(tf.prevRotation, tf.rotation);
       // Drawn a little in the past, between states already here (see snapshotBuffer.ts).
-      remote.buffer.sample(remote.clock.renderTime(this.now()), tf.position, tf.rotation);
+      remote.buffer.sample(remote.clock.renderTime(nowSec), tf.position, tf.rotation);
 
-      remote.wheelSpinAngle -= (remote.speedKmh / 3.6 / 0.36) * ctx.dt;
+      remote.phaseAgeSec += ctx.dt;
+      const staleSec = remote.lastPacketAt > 0 ? nowSec - remote.lastPacketAt : 0;
+      if (remote.lastPacketAt > 0 && staleSec > 1.8) {
+        remote.outOfBubble = true;
+      }
+      const targetAlpha = remote.outOfBubble
+        ? 0.0
+        : remote.remoteGhosted
+          ? 0.38
+          : remote.phaseAgeSec < 0.95
+            ? 0.42
+            : 1.0;
+      remote.ghostAlpha += (targetAlpha - remote.ghostAlpha) * Math.min(1, ctx.dt * 7.5);
+
+      if (remote.hasWheelSpin) {
+        remote.wheelSpinAngle = remote.wheelSpinRad;
+      } else {
+        remote.wheelSpinAngle -= (remote.speedKmh / 3.6 / 0.36) * ctx.dt;
+      }
+
+      // Non-solid ghosting: skip collision impulses if either peer is ghosted or fading through a bubble boundary.
+      // Tight 2D OBB SAT collision matching each vehicle's visual dimensions.
+      if (
+        localPlayer &&
+        !localGhosted &&
+        !remote.remoteGhosted &&
+        !remote.outOfBubble &&
+        remote.ghostAlpha >= 0.92
+      ) {
+        const dy = localPlayer.position.y - tf.position.y;
+        if (Math.abs(dy) < 2.2) {
+          quat.getForward(ghostFwdCurr, localPlayer.rotation);
+          const pLen = Math.hypot(ghostFwdCurr.x, ghostFwdCurr.z) || 1;
+          const pFx = ghostFwdCurr.x / pLen;
+          const pFz = ghostFwdCurr.z / pLen;
+          quat.getForward(ghostFwdPrev, tf.rotation);
+          const rLen = Math.hypot(ghostFwdPrev.x, ghostFwdPrev.z) || 1;
+          const rFx = ghostFwdPrev.x / rLen;
+          const rFz = ghostFwdPrev.z / rLen;
+          const remoteSpec = findVehicleSpec(remote.vehicleId ?? 'kestrel_gt');
+          const rHalfW = (remoteSpec?.halfWidth ?? 0.94) * 0.95;
+          const rHalfL = (remoteSpec?.halfLength ?? 2.15) * 0.95;
+          if (
+            intersectObb2D(
+              localPlayer.position.x,
+              localPlayer.position.z,
+              pFx,
+              pFz,
+              localPlayer.config.halfWidth * 0.95,
+              localPlayer.config.halfLength * 0.95,
+              tf.position.x,
+              tf.position.z,
+              rFx,
+              rFz,
+              rHalfW,
+              rHalfL,
+              netObbHit,
+            )
+          ) {
+            // nx, nz point from localPlayer toward remote; push localPlayer out along -n.
+            const { nx, nz, pen, cx, cz } = netObbHit;
+            localPlayer.position.x -= nx * pen * 0.52;
+            localPlayer.position.z -= nz * pen * 0.52;
+            const velIntoRemote = localPlayer.velocity.x * nx + localPlayer.velocity.z * nz;
+            if (velIntoRemote > 0) {
+              const impulse = velIntoRemote * 1.25;
+              localPlayer.velocity.x -= nx * impulse;
+              localPlayer.velocity.z -= nz * impulse;
+              const rx = cx - localPlayer.position.x;
+              const rz = cz - localPlayer.position.z;
+              const leverYaw = rx * (-nz * impulse) - rz * (-nx * impulse);
+              localPlayer.angularVelocity.y += clamp(leverYaw * 0.08, -2.5, 2.5);
+            }
+          }
+        }
+      }
     }
   }
 }
 
 const AXIS_X: Readonly<Vec3> = { x: 1, y: 0, z: 0 };
+const KIT_KEYS: readonly DetachablePartKey[] = ['frontBumper', 'rearBumper', 'spoiler', 'hood'];
 
 function pushAll<T>(out: T[], from: readonly T[]): void {
   for (let i = 0; i < from.length; i++) out.push(from[i]);
@@ -453,6 +628,8 @@ export class WebGLRenderSystem extends System {
     spinQ: quat.identity(),
     flipQ: quat.identity(),
     steeredFlip: quat.identity(),
+    knuckleRot: quat.identity(),
+    armRot: quat.identity(),
     fwd: vec3.create(),
     /** The player's drawn pose, kept for the mirror: interpPos/fwd are reused for every other car after the player. */
     mirrorPos: vec3.create(),
@@ -465,17 +642,29 @@ export class WebGLRenderSystem extends System {
   private readonly camera: Camera;
   private readonly particles: ParticleSystem;
   private readonly city: CityWorld;
+  private readonly decals?: DecalRingBuffer;
+  private readonly roamerChallenge?: () => { status: string; finishX: number; finishZ: number } | null;
   private readonly forwardTmp = vec3.create();
+  private readonly streamForwardTmp = vec3.create();
 
-  constructor(renderer: WebGL2Renderer, camera: Camera, particles: ParticleSystem, city: CityWorld) {
+  constructor(
+    renderer: WebGL2Renderer,
+    camera: Camera,
+    particles: ParticleSystem,
+    city: CityWorld,
+    decals?: DecalRingBuffer,
+    roamerChallenge?: () => { status: string; finishX: number; finishZ: number } | null,
+  ) {
     super();
     this.renderer = renderer;
     this.camera = camera;
     this.particles = particles;
     this.city = city;
+    this.decals = decals;
+    this.roamerChallenge = roamerChallenge;
   }
 
-  /** The beacon over the mission's next target and the arrow over the player's roof. */
+  /** The beacon over the mission's next target (or active H2H finish) and the arrow over the player's roof. */
   private poseMissionMarkers(world: ECSWorld, elapsedTime: number): void {
     const players = world.query(PlayerVisualComponent);
     const beacons = world.query(MissionBeaconComponent);
@@ -486,17 +675,30 @@ export class WebGLRenderSystem extends System {
     const beacon = world.requireComponent(beacons[0], MissionBeaconComponent);
     quat.getForward(this.forwardTmp, vehicle.rotation);
     const hud = missions.manager.getHudState(vehicle.position, this.forwardTmp);
-    if (hud.targetPosition && (hud.status === 'active' || hud.status === 'idle')) {
+    const challenge = this.roamerChallenge?.() ?? null;
+    const camRig = world.getComponent(players[0], CameraRigComponent);
+    if (camRig?.controller.isOverridden) {
+      beacon.visible = false;
+      pComp.arrowVisible = false;
+      return;
+    }
+    const targetPos =
+      hud.targetPosition && (hud.status === 'active' || hud.status === 'idle')
+        ? hud.targetPosition
+        : challenge && challenge.status === 'active'
+          ? { x: challenge.finishX, z: challenge.finishZ }
+          : null;
+    if (targetPos) {
       beacon.visible = true;
       const bob = Math.sin(elapsedTime * 4) * 0.7;
-      vec3.set(beacon.beaconNode.position, hud.targetPosition.x, 7.5 + bob, hud.targetPosition.z);
+      vec3.set(beacon.beaconNode.position, targetPos.x, 7.5 + bob, targetPos.z);
       quat.fromEulerYXZ(beacon.beaconNode.rotation, elapsedTime * 1.8, 0, 0);
       mat4.fromPositionQuatScale(beacon.beaconItem.worldMatrix, beacon.beaconNode.position, beacon.beaconNode.rotation, { x: 1, y: 1, z: 1 });
       vec3.copy(beacon.beaconItem.boundingCenter, beacon.beaconNode.position);
 
-      // The floating arrow above the player's roof points at the checkpoint.
+      // The floating arrow above the player's roof points at the checkpoint or H2H finish.
       pComp.arrowVisible = true;
-      const targetYaw = Math.atan2(vehicle.position.x - hud.targetPosition.x, vehicle.position.z - hud.targetPosition.z);
+      const targetYaw = Math.atan2(vehicle.position.x - targetPos.x, vehicle.position.z - targetPos.z);
       vec3.set(
         pComp.arrowNode.position,
         vehicle.position.x,
@@ -513,6 +715,9 @@ export class WebGLRenderSystem extends System {
   }
 
   public update(world: ECSWorld, ctx: SystemContext): void {
+    // 4-Stage Frame Pipeline (PDF 02):
+    //   Stage 1 (Sample Inputs & World Data) & Stage 2 (Step Physics & Collisions) run in fixedUpdate (`stepFixed`).
+    //   Stage 3 (Update Scene Transforms & State) and Stage 4 (Cull, Select LODs & Render) execute here.
     // Reused every frame: clearing keeps the capacity, so a frame allocates nothing here.
     const items = this.items;
     items.length = 0;
@@ -520,11 +725,50 @@ export class WebGLRenderSystem extends System {
     batches.length = 0;
     batches.push(this.particles.batch);
 
+    if (this.decals) {
+      batches.push(this.decals.batch);
+    }
+
+    // --- Stage 3: Update Scene Transforms, Streaming & Shader State ---
     {
       const { city } = this;
       city.updateVisuals(ctx.elapsedTime);
       city.updatePropInstances(ctx.alpha);
+      if (city.updateStreaming) {
+        const players = world.query(PlayerVehicleComponent);
+        const camRig = players.length > 0 ? world.getComponent(players[0], CameraRigComponent) : undefined;
+        if (players.length > 0 && !camRig?.controller.isOverridden) {
+          const v = world.requireComponent(players[0], PlayerVehicleComponent).vehicle;
+          quat.getForward(this.streamForwardTmp, v.rotation);
+          city.updateStreaming(
+            v.position,
+            v.velocity,
+            this.streamForwardTmp,
+            this.camera.position,
+            this.renderer.graphicsQuality !== 'low',
+          );
+        } else {
+          vec3.set(
+            this.streamForwardTmp,
+            this.camera.target.x - this.camera.position.x,
+            this.camera.target.y - this.camera.position.y,
+            this.camera.target.z - this.camera.position.z,
+          );
+          const fwdLen = Math.hypot(this.streamForwardTmp.x, this.streamForwardTmp.z) || 1;
+          this.streamForwardTmp.x /= fwdLen;
+          this.streamForwardTmp.y = 0;
+          this.streamForwardTmp.z /= fwdLen;
+          city.updateStreaming(
+            this.camera.position,
+            { x: 0, y: 0, z: 0 },
+            this.streamForwardTmp,
+            this.camera.position,
+            this.renderer.graphicsQuality !== 'low',
+          );
+        }
+      }
       pushAll(items, city.staticRenderItems);
+      pushAll(items, city.streamedRenderItems);
       if (city.circuitActive) {
         pushAll(items, city.circuitRenderItems);
       }
@@ -546,22 +790,54 @@ export class WebGLRenderSystem extends System {
     const blobShadows = !this.renderer.shadowsMapped;
 
     // AI agents: every renderable entity that isn't switched off by a density slider.
+    const aiHeadlights = this.renderer.environment.carLights > 0.01 ? 1 : 0;
     const renderables = world.query(RenderableComponent);
     for (let i = 0; i < renderables.length; i++) {
       const id = renderables[i];
       if (world.getComponent(id, ActiveComponent)?.active === false) continue;
-      pushAll(items, world.requireComponent(id, RenderableComponent).items);
+      const rItems = world.requireComponent(id, RenderableComponent).items;
+      if (world.hasComponent(id, KinematicBodyComponent)) {
+        const chasingCop = world.getComponent(id, PoliceBrainComponent)?.chasing === true;
+        const hl = chasingCop ? 1 : aiHeadlights;
+        for (let k = 0; k < rItems.length; k++) rItems[k].headlightsOn = hl;
+      }
+      pushAll(items, rItems);
       const shadow = world.getComponent(id, ShadowCasterComponent);
       if (shadow && blobShadows) items.push(shadow.item);
     }
 
     const players = world.query(PlayerVisualComponent, TransformComponent);
-    const { interpPos, interpRot, steerQ, spinQ, flipQ, steeredFlip, fwd, flatQ, shadowPos, shadowScale } = this.scratch;
+    const {
+      interpPos,
+      interpRot,
+      steerQ,
+      spinQ,
+      flipQ,
+      steeredFlip,
+      knuckleRot,
+      armRot,
+      fwd,
+      flatQ,
+      shadowPos,
+      shadowScale,
+    } = this.scratch;
 
+    let brakeGlow = 0;
     for (let i = 0; i < players.length; i++) {
       const id = players[i];
       const car = world.requireComponent(id, PlayerVisualComponent);
       const tf = world.requireComponent(id, TransformComponent);
+      const vInput = world.getComponent(id, VehicleInputComponent);
+      if (vInput) {
+        const inp = vInput.inputs;
+        const revOrStop = inp.brake > 0.05 && car.vehicle.forwardSpeedMs >= -0.4;
+        const reversing = car.vehicle.forwardSpeedMs < -0.5;
+        brakeGlow = clamp(
+          Math.max(revOrStop ? inp.brake : 0, inp.handbrake ? 0.9 : 0, reversing ? 0.55 : 0),
+          0,
+          1,
+        );
+      }
 
       vec3.lerp(interpPos, tf.prevPosition, tf.position, ctx.alpha);
       quat.slerp(interpRot, tf.prevRotation, tf.rotation, ctx.alpha);
@@ -569,12 +845,32 @@ export class WebGLRenderSystem extends System {
       vec3.copy(tf.node.position, interpPos);
       quat.copy(tf.node.rotation, interpRot);
 
-      // Visual deformation squash/scorch tint based on health
+      // Push localized 4-quadrant deformation into shader uniforms + subtle chassis crush.
+      const dl = car.vehicle.deformLevels;
       const dmgRatio = 1 - car.vehicle.health / car.vehicle.maxHealth;
-      const squashZ = 1 - (car.vehicle.deformLevels[0] + car.vehicle.deformLevels[1]) * 0.08;
-      const squashX = 1 - (car.vehicle.deformLevels[2] + car.vehicle.deformLevels[3]) * 0.07;
+      const squashZ = 1 - (dl[0] + dl[1]) * 0.04;
+      const squashX = 1 - (dl[2] + dl[3]) * 0.035;
       vec3.set(car.bodyNode.scale, squashX, 1, squashZ);
       quat.fromEulerYXZ(car.bodyNode.rotation, 0, car.vehicle.visualPitch, car.vehicle.visualRoll);
+
+      const syncDeform = (item: RenderItem): void => {
+        if (!item.deform) item.deform = [dl[0], dl[1], dl[2], dl[3]];
+        else {
+          item.deform[0] = dl[0];
+          item.deform[1] = dl[1];
+          item.deform[2] = dl[2];
+          item.deform[3] = dl[3];
+        }
+      };
+      syncDeform(car.bodyRenderItem);
+      if (car.glassRenderItem) syncDeform(car.glassRenderItem);
+      if (car.kitRenderItems) {
+        for (let k = 0; k < KIT_KEYS.length; k++) {
+          const kItem = car.kitRenderItems[KIT_KEYS[k]];
+          syncDeform(kItem);
+          kItem.mudGrime = car.bodyRenderItem.mudGrime ?? 0;
+        }
+      }
 
       const tintShade = 1 - dmgRatio * 0.35;
       const bodyTint = car.bodyRenderItem.tint;
@@ -583,19 +879,49 @@ export class WebGLRenderSystem extends System {
       bodyTint[2] = tintShade * (1 - dmgRatio * 0.15);
       bodyTint[3] = 1;
 
-      for (let wIdx = 0; wIdx < 4; wIdx++) {
-        const w = car.vehicle.wheels[wIdx];
-        const wNode = car.wheelNodes[wIdx];
-        vec3.set(wNode.position, w.localOffset.x, w.visualYOffset, w.localOffset.z);
-        quat.fromEulerYXZ(steerQ, w.steerAngle, 0, 0);
-        if (w.localOffset.x < 0) {
-          quat.fromEulerYXZ(flipQ, Math.PI, 0, 0);
-          quat.multiply(steeredFlip, steerQ, flipQ);
-          quat.fromAxisAngle(spinQ, AXIS_X, -w.spinAngle);
-          quat.multiply(wNode.rotation, steeredFlip, spinQ);
-        } else {
-          quat.fromAxisAngle(spinQ, AXIS_X, w.spinAngle);
-          quat.multiply(wNode.rotation, steerQ, spinQ);
+      if (car.knuckleNodes && car.suspensionArmNodes) {
+        // Articulated steering knuckles (calipers + wheel+rotor child) & suspension wishbones.
+        for (let wIdx = 0; wIdx < 4; wIdx++) {
+          const w = car.vehicle.wheels[wIdx];
+          const kNode = car.knuckleNodes[wIdx];
+          vec3.set(kNode.position, w.localOffset.x, w.visualYOffset, w.localOffset.z);
+          quat.fromEulerYXZ(
+            knuckleRot,
+            w.toeRad + (w.sideSign < 0 ? Math.PI : 0),
+            0,
+            -w.camberRad * w.sideSign,
+          );
+          quat.copy(kNode.rotation, knuckleRot);
+
+          const wNode = car.wheelNodes[wIdx];
+          vec3.set(wNode.position, 0, 0, 0);
+          quat.fromAxisAngle(wNode.rotation, AXIS_X, w.sideSign < 0 ? -w.spinAngle : w.spinAngle);
+
+          const armNode = car.suspensionArmNodes[wIdx];
+          vec3.set(armNode.position, w.localOffset.x * 0.96, w.visualYOffset, w.localOffset.z);
+          quat.fromEulerYXZ(
+            armRot,
+            w.sideSign < 0 ? Math.PI : 0,
+            0,
+            (w.suspensionCompression - 0.35) * 0.45,
+          );
+          quat.copy(armNode.rotation, armRot);
+        }
+      } else {
+        for (let wIdx = 0; wIdx < 4; wIdx++) {
+          const w = car.vehicle.wheels[wIdx];
+          const wNode = car.wheelNodes[wIdx];
+          vec3.set(wNode.position, w.localOffset.x, w.visualYOffset, w.localOffset.z);
+          quat.fromEulerYXZ(steerQ, w.steerAngle, 0, 0);
+          if (w.localOffset.x < 0) {
+            quat.fromEulerYXZ(flipQ, Math.PI, 0, 0);
+            quat.multiply(steeredFlip, steerQ, flipQ);
+            quat.fromAxisAngle(spinQ, AXIS_X, -w.spinAngle);
+            quat.multiply(wNode.rotation, steeredFlip, spinQ);
+          } else {
+            quat.fromAxisAngle(spinQ, AXIS_X, w.spinAngle);
+            quat.multiply(wNode.rotation, steerQ, spinQ);
+          }
         }
       }
 
@@ -626,6 +952,47 @@ export class WebGLRenderSystem extends System {
         items.push(car.shadowRenderItem);
       }
 
+      const pushExteriorAssemblies = (): void => {
+        if (car.kitRenderItems) {
+          for (let k = 0; k < KIT_KEYS.length; k++) {
+            const key = KIT_KEYS[k];
+            if (car.vehicle.detachedParts[key]) continue;
+            const kItem = car.kitRenderItems[key];
+            kItem.shadowOnly = false;
+            vec3.copy(kItem.boundingCenter, interpPos);
+            items.push(kItem);
+          }
+        }
+        for (let wIdx = 0; wIdx < 4; wIdx++) {
+          const wm = car.wheelNodes[wIdx].worldMatrix;
+          vec3.set(car.wheelRenderItems[wIdx].boundingCenter, wm[12], wm[13], wm[14]);
+          items.push(car.wheelRenderItems[wIdx]);
+
+          if (car.rotorRenderItems) {
+            const rItem = car.rotorRenderItems[wIdx];
+            rItem.brakeHeat = car.vehicle.wheels[wIdx].brakeHeat;
+            vec3.set(rItem.boundingCenter, wm[12], wm[13], wm[14]);
+            items.push(rItem);
+          }
+          if (car.caliperRenderItems && car.knuckleNodes) {
+            const km = car.knuckleNodes[wIdx].worldMatrix;
+            const cItem = car.caliperRenderItems[wIdx];
+            vec3.set(cItem.boundingCenter, km[12], km[13], km[14]);
+            items.push(cItem);
+          }
+          if (car.suspensionArmRenderItems && car.suspensionArmNodes) {
+            const am = car.suspensionArmNodes[wIdx].worldMatrix;
+            const aItem = car.suspensionArmRenderItems[wIdx];
+            vec3.set(aItem.boundingCenter, am[12], am[13], am[14]);
+            items.push(aItem);
+          }
+        }
+        if (car.glassRenderItem) {
+          vec3.copy(car.glassRenderItem.boundingCenter, interpPos);
+          items.push(car.glassRenderItem);
+        }
+      };
+
       const camRig = world.getComponent(id, CameraRigComponent);
       if (camRig) {
         camRig.controller.update(this.camera, car.vehicle, interpPos, ctx.dt);
@@ -647,35 +1014,40 @@ export class WebGLRenderSystem extends System {
           car.bodyRenderItem.shadowOnly = true;
           vec3.copy(car.bodyRenderItem.boundingCenter, interpPos);
           items.push(car.bodyRenderItem);
+          if (car.kitRenderItems) {
+            for (let k = 0; k < KIT_KEYS.length; k++) {
+              const key = KIT_KEYS[k];
+              if (car.vehicle.detachedParts[key]) continue;
+              const kItem = car.kitRenderItems[key];
+              kItem.shadowOnly = true;
+              vec3.copy(kItem.boundingCenter, interpPos);
+              items.push(kItem);
+            }
+          }
         } else {
           car.bodyRenderItem.shadowOnly = false;
           vec3.copy(car.bodyRenderItem.boundingCenter, interpPos);
           items.push(car.bodyRenderItem);
-          for (let wIdx = 0; wIdx < 4; wIdx++) {
-            const wm = car.wheelNodes[wIdx].worldMatrix;
-            vec3.set(car.wheelRenderItems[wIdx].boundingCenter, wm[12], wm[13], wm[14]);
-            items.push(car.wheelRenderItems[wIdx]);
-          }
+          pushExteriorAssemblies();
         }
       } else {
+        car.bodyRenderItem.shadowOnly = false;
         vec3.copy(car.bodyRenderItem.boundingCenter, interpPos);
         items.push(car.bodyRenderItem);
-        for (let wIdx = 0; wIdx < 4; wIdx++) {
-          const wm = car.wheelNodes[wIdx].worldMatrix;
-          vec3.set(car.wheelRenderItems[wIdx].boundingCenter, wm[12], wm[13], wm[14]);
-          items.push(car.wheelRenderItems[wIdx]);
-        }
+        pushExteriorAssemblies();
       }
 
       if (car.arrowVisible) {
         items.push(car.arrowRenderItem);
       }
     }
+    this.renderer.brakingIntensity = brakeGlow;
 
     const remotes = world.query(RemoteVehicleComponent, TransformComponent);
     for (let i = 0; i < remotes.length; i++) {
       const id = remotes[i];
       const remote = world.requireComponent(id, RemoteVehicleComponent);
+      if (!remote.ghost && (remote.outOfBubble || remote.ghostAlpha <= 0.03)) continue;
       const tf = world.requireComponent(id, TransformComponent);
 
       vec3.lerp(interpPos, tf.prevPosition, tf.position, ctx.alpha);
@@ -685,22 +1057,42 @@ export class WebGLRenderSystem extends System {
 
       for (let wIdx = 0; wIdx < 4; wIdx++) {
         const wNode = remote.wheelNodes[wIdx];
+        const steer = wIdx < 2 ? remote.steerRad : 0;
+        quat.fromEulerYXZ(steerQ, steer, 0, 0);
         if (wIdx === 0 || wIdx === 2) {
           quat.fromEulerYXZ(flipQ, Math.PI, 0, 0);
+          quat.multiply(steeredFlip, steerQ, flipQ);
           quat.fromAxisAngle(spinQ, AXIS_X, -remote.wheelSpinAngle);
-          quat.multiply(wNode.rotation, flipQ, spinQ);
+          quat.multiply(wNode.rotation, steeredFlip, spinQ);
         } else {
-          quat.fromAxisAngle(wNode.rotation, AXIS_X, remote.wheelSpinAngle);
+          quat.fromAxisAngle(spinQ, AXIS_X, remote.wheelSpinAngle);
+          quat.multiply(wNode.rotation, steerQ, spinQ);
         }
       }
 
       tf.node.updateWorldMatrix();
+      const alpha = remote.ghost ? 0.5 : clamp(remote.ghostAlpha, 0, 1);
+      const castShadow = !remote.ghost && alpha >= 0.95;
+      const remoteBrake = clamp(remote.brake, 0, 1);
+      const remoteHeadlights = remote.headlightsKnown
+        ? remote.headlightsOn
+          ? 1
+          : 0
+        : this.renderer.environment.carLights > 0.01
+          ? 1
+          : 0;
       for (let r = 0; r < remote.renderItems.length; r++) {
-        vec3.copy(remote.renderItems[r].boundingCenter, interpPos);
-        items.push(remote.renderItems[r]);
+        const rItem = remote.renderItems[r];
+        rItem.tint[3] = alpha;
+        rItem.castShadow = castShadow;
+        rItem.braking = remoteBrake;
+        rItem.headlightsOn = remoteHeadlights;
+        vec3.copy(rItem.boundingCenter, interpPos);
+        items.push(rItem);
       }
     }
 
+    // --- Stage 4: Cull, Select LODs & Render ---
     this.collectLights(world, ctx.elapsedTime, players.length > 0);
     this.renderer.renderFrame(this.camera, items, batches);
 
@@ -756,13 +1148,15 @@ export class WebGLRenderSystem extends System {
         const reach = kin.vehicle.config.halfLength + 1.2;
         lights.offer(m[12] + fx * reach, m[13] + 0.7, m[14] + fz * reach, 30, 0.95 * carK, 0.88 * carK, 0.7 * carK, fx, -0.12, fz, 0.78);
       }
-      const remotes = world.query(RemoteVehicleComponent);
-      for (let i = 0; i < remotes.length; i++) {
-        const remote = world.requireComponent(remotes[i], RemoteVehicleComponent);
-        if (remote.ghost) continue;
-        const m = remote.bodyNode.worldMatrix;
-        lights.offer(m[12] - m[8] * 2.6, m[13] + 0.5, m[14] - m[10] * 2.6, 30, 0.95 * carK, 0.88 * carK, 0.7 * carK, -m[8], -0.12, -m[10], 0.78);
-      }
+    }
+    const remotes = world.query(RemoteVehicleComponent);
+    for (let i = 0; i < remotes.length; i++) {
+      const remote = world.requireComponent(remotes[i], RemoteVehicleComponent);
+      if (remote.ghost || remote.outOfBubble || remote.ghostAlpha <= 0.03) continue;
+      const remoteK = remote.headlightsKnown ? (remote.headlightsOn ? Math.max(carK, 0.75) : 0) : carK;
+      if (remoteK <= 0.01) continue;
+      const m = remote.bodyNode.worldMatrix;
+      lights.offer(m[12] - m[8] * 2.6, m[13] + 0.5, m[14] - m[10] * 2.6, 30, 0.95 * remoteK, 0.88 * remoteK, 0.7 * remoteK, -m[8], -0.12, -m[10], 0.78);
     }
 
     const lampK = env.streetLights;
@@ -776,8 +1170,6 @@ export class WebGLRenderSystem extends System {
     }
   }
 
-  /** Where the rear-view mirror sits on screen, in fractions of the canvas (top centre). */
-  public static readonly MIRROR_RECT = MIRROR_RECT;
   public mirrorEnabled = true;
   private readonly mirrorCamera = (() => {
     const cam = new Camera();
@@ -793,6 +1185,9 @@ export class WebGLRenderSystem extends System {
     batches: readonly InstancedMeshBatch[],
     halfLength: number,
   ): void {
+    // The HUD says where the glass is, and leaves it out where it has no room for one.
+    const r = mirrorView.glass;
+    if (!r) return;
     const { mirrorPos: interpPos, mirrorFwd: fwd } = this.scratch;
     const cam = this.mirrorCamera;
     // Just behind the rear bumper at roof height, looking back along the road.
@@ -803,10 +1198,7 @@ export class WebGLRenderSystem extends System {
     const bz = fz / len;
     vec3.set(cam.position, interpPos.x - bx * (halfLength + 0.4), interpPos.y + 1.35, interpPos.z - bz * (halfLength + 0.4));
     vec3.set(cam.target, cam.position.x - bx * 30, interpPos.y + 0.9, cam.position.z - bz * 30);
-    const r = MIRROR_RECT;
     const canvas = this.renderer.gl.canvas as HTMLCanvasElement;
-    // Phones have no room for it next to the HUD (the frame is hidden there too).
-    if (canvas.clientWidth < MIRROR_MIN_CSS_WIDTH) return;
     cam.aspect = (r.w * canvas.width) / Math.max(1, r.h * canvas.height);
     cam.updateMatrices();
     this.renderer.renderInset(cam, items, batches, r, true);

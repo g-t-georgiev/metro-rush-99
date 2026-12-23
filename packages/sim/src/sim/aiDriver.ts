@@ -160,8 +160,8 @@ export function avoidObstacle(out: AiDriveInputs, distance: number, speed: numbe
   }
 }
 
-/** Probes across the nose: left corner, middle, right corner. */
-const PROBE_SIDES = [-1, 0, 1] as const;
+/** Probes across the nose: corners, mid-quarters, and center so narrow poles cannot slip between rays. */
+const PROBE_SIDES = [-1, -0.5, 0, 0.5, 1] as const;
 
 /**
  * The driver's eyes: three probes ahead (the middle of the nose and both
@@ -217,4 +217,51 @@ export function coastInputs(out: AiDriveInputs): AiDriveInputs {
   out.steer = 0;
   out.handbrake = false;
   return out;
+}
+
+/**
+ * Assisted Steering / Lateral Stabilization (PDF 06 Part 1.2):
+ * For lower difficulties or distant LODs, gently damps excessive lateral slide and
+ * off-road excursions after bumps while keeping chassis momentum smooth.
+ */
+export function applyAssistedStabilization(
+  v: RaycastVehicle,
+  targetX: number,
+  targetZ: number,
+  dt: number,
+  assistStrength = 0.45,
+): void {
+  if (assistStrength <= 0 || v.groundedCount === 0) return;
+  const speed = Math.hypot(v.velocity.x, v.velocity.z);
+  if (speed < 3) return;
+  const offRoad = v.currentSurface !== 'asphalt';
+  const weight = clamp(assistStrength * (offRoad ? 1.45 : 1.0), 0, 0.85);
+  const h = vehicleHeading(v);
+  const fx = -Math.sin(h);
+  const fz = -Math.cos(h);
+  const rx = -fz;
+  const rz = fx;
+  const latVel = v.velocity.x * rx + v.velocity.z * rz;
+  if (Math.abs(latVel) > 1.8) {
+    const damp = 1 - Math.exp(-3.2 * weight * dt);
+    v.velocity.x -= rx * latVel * damp;
+    v.velocity.z -= rz * latVel * damp;
+  }
+  // Only damp excessive post-collision spinouts, never normal steering yaw.
+  if (Math.abs(v.angularVelocity.y) > 2.4) {
+    v.angularVelocity.y *= 1 - Math.exp(-5.0 * weight * dt);
+  }
+
+  if (offRoad) {
+    const dx = targetX - v.position.x;
+    const dz = targetZ - v.position.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist > 3) {
+      const err = angleDiff(h, Math.atan2(-dx, -dz));
+      if (Math.abs(err) > 0.35) {
+        const pull = clamp(err * 1.1 * weight * dt, -0.06, 0.06);
+        v.angularVelocity.y += pull * 8;
+      }
+    }
+  }
 }
