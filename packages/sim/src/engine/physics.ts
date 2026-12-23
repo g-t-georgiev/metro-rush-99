@@ -29,6 +29,8 @@ const BARRIER_END_COS = Math.cos(0.38);
 const BARRIER_END_SQUARE = 0.35;
 /** At most this far aside in one step. */
 const BARRIER_END_PUSH_M = 0.12;
+/** This near its middle a barrier's nose leads less and less to a side: met dead centre it stops a car. */
+const NOSE_MIDDLE_M = 0.3;
 
 export interface StaticBoxCollider {
   kind: 'box';
@@ -40,9 +42,11 @@ export interface StaticBoxCollider {
   /**
    * A crash barrier, with the way from it to its road (a unit vector): a car
    * is held off it, never lifted onto it as onto a kerb, and one that runs
-   * into its end is led along it on the road's side instead of stopped.
+   * into its end is led along it on the road's side instead of stopped. The
+   * short `nose` where the barriers of two roads that part meet leads it round
+   * to whichever side it is on.
    */
-  barrier?: { x: number; z: number };
+  barrier?: { x: number; z: number; nose?: true };
 }
 
 /** How a turned box is turned: about (cx, cz), with the yaw's cosine and sine kept. */
@@ -2117,12 +2121,12 @@ export class RaycastVehicle {
     const fy = this.tmpForward.y;
     const effR = bodyRadius;
     let skipped = false;
-    let guard: { alongX: boolean; inX: number; inZ: number } | null = null;
+    let guard: { alongX: boolean; inX: number; inZ: number; nose: boolean } | null = null;
     if (col.barrier) {
       const { x, z } = col.barrier;
       const alongX = col.max.x - col.min.x > col.max.z - col.min.z;
       const across = t ? (alongX ? x * t.sin + z * t.cos : x * t.cos - z * t.sin) : alongX ? z : x;
-      guard = { alongX, inX: alongX ? 0 : Math.sign(across), inZ: alongX ? Math.sign(across) : 0 };
+      guard = { alongX, inX: alongX ? 0 : Math.sign(across), inZ: alongX ? Math.sign(across) : 0, nose: col.barrier.nose === true };
     }
     const vertR = cfg.halfHeight + 0.18;
     for (let s = 0; s < sampleOffsets.length; s++) {
@@ -2162,7 +2166,18 @@ export class RaycastVehicle {
         let nz = dz / hDist;
         let pen = effR - hDist;
         let friction = WALL_FRICTION;
-        if (guard) {
+        if (guard?.nose) {
+          const face = guard.alongX ? nz : nx;
+          const speedInto = guard.alongX ? vz * nz : vx * nx;
+          if (Math.abs(face) > BARRIER_END_SQUARE && speedInto < 0) {
+            const aside = guard.alongX ? sx - (col.min.x + col.max.x) * 0.5 : sz - (col.min.z + col.max.z) * 0.5;
+            const round = BARRIER_END_COS * clamp(aside / NOSE_MIDDLE_M, -1, 1);
+            const back = Math.sign(face) * Math.sqrt(1 - round * round);
+            [nx, nz] = guard.alongX ? [round, back] : [back, round];
+            pen = Math.min(pen / Math.abs(back), BARRIER_END_PUSH_M);
+            friction = 0;
+          }
+        } else if (guard) {
           // How squarely the car meets the barrier's end, along its length.
           const square = guard.alongX ? nx : nz;
           const speedInto = guard.alongX ? vx * nx : vz * nz;

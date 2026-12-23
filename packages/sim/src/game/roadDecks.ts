@@ -384,6 +384,8 @@ export interface RailStart {
 
 /** Rail ends further apart than this, where two roads part, belong to an opening that is meant. */
 const FORK_JOIN_M = 8;
+/** Where two roads part, a joint this short between their rails is a nose: it leads a car round, to its side of it. */
+const NOSE_M = 1.6;
 /** A road's rail that starts this close to a corner's end is joined to it. */
 const RAIL_GAP_M = 4;
 /** Roads that leave a node within this angle of each other run side by side at first. */
@@ -584,9 +586,9 @@ function clearStretches({ from, to }: Pick<Corner, 'from' | 'to'>, inRoad: (x: n
 }
 
 /** A rail's end at `p`, moved towards `to` until it no longer reaches into a road, by at most a third of the rail. */
-function cutBack(p: Corner['from'], to: Corner['from'], pokesOut: (p: Corner['from']) => boolean): Corner['from'] {
+function cutBack(p: Corner['from'], to: Corner['from'], pokesOut: (p: Corner['from']) => boolean, most = 1 / 3): Corner['from'] {
   const len = Math.hypot(to.x - p.x, to.z - p.z);
-  for (let d = 0; d <= len / 3; d += 0.1) {
+  for (let d = 0; d <= len * most; d += 0.1) {
     const q = d === 0 ? p : { x: p.x + ((to.x - p.x) * d) / len, z: p.z + ((to.z - p.z) * d) / len };
     if (!pokesOut(q)) return q;
   }
@@ -594,7 +596,7 @@ function cutBack(p: Corner['from'], to: Corner['from'], pokesOut: (p: Corner['fr
 }
 
 /** A rail's collider: a box that a car can't climb. (inX, inZ) points from it to the road it guards. */
-export function createRailCollider(inX: number, inZ: number, ...box: Parameters<typeof createBoxCollider>): StaticCollider {
+export function createRailCollider(inX: number, inZ: number, ...box: Parameters<typeof createBoxCollider>): StaticBoxCollider {
   return { ...createBoxCollider(...box), barrier: { x: inX, z: inZ } };
 }
 
@@ -905,7 +907,7 @@ export function bakeRoadDecks(nodes: readonly CityRoadNode[], edges: readonly Ci
   }
 
   // Flat pads over raised junctions and bends, with rails wherever the roads' own leave a hole round them.
-  const addPadRail = (from: { x: number; z: number }, to: { x: number; z: number }, outX: number, outZ: number, y0: number, y1: number, letIn = 0.25): void => {
+  const addPadRail = (from: { x: number; z: number }, to: { x: number; z: number }, outX: number, outZ: number, y0: number, y1: number, letIn = 0.25, nose = false): void => {
     const baseY = Math.max(0, Math.min(y0, y1) - letIn);
     const top = Math.max(y0, y1) - baseY;
     const cx = (from.x + to.x) * 0.5;
@@ -924,7 +926,8 @@ export function bakeRoadDecks(nodes: readonly CityRoadNode[], edges: readonly Ci
     const outShift = (RAIL_COL_W - RAIL_VIS_W) * 0.5;
     padRails.push(rail);
     const footY = letIn === 0 ? baseY + RAIL_RAISED_M : railFootY(baseY, Math.min(y0, y1));
-    colliders.push(createRailCollider(-outX, -outZ, cx + outX * outShift, footY, cz + outZ * outShift, rail.width, rail.colHeight - (footY - baseY), rail.colDepth, rail.yaw));
+    const box = createRailCollider(-outX, -outZ, cx + outX * outShift, footY, cz + outZ * outShift, rail.width, rail.colHeight - (footY - baseY), rail.colDepth, rail.yaw);
+    colliders.push(nose ? { ...box, barrier: { x: -outX, z: -outZ, nose: true } } : box);
   };
   const dropRail = ({ e, side, along }: NonNullable<Corner['replaces']>[number], id: number): void => {
     const len = Math.hypot(nodes[e.b].x - nodes[e.a].x, nodes[e.b].z - nodes[e.a].z);
@@ -967,15 +970,16 @@ export function bakeRoadDecks(nodes: readonly CityRoadNode[], edges: readonly Ci
       const inRoad = (x: number, z: number) => laneAt(x, z, gap.over);
       // A stub cut off out in the road is worse than the hole: cars would meet its end head-on.
       const endsInRoad = (p: { x: number; z: number }) => p !== gap.from && p !== gap.to && gap.over.some((e) => distanceToEdge(nodes, e, p.x, p.z) < e.halfWidth - LOOSE_END_M);
-      const pokesOut = (p: { x: number; z: number }) => edgesNear(nodes, decks, p.x, p.z).some((e) => Math.abs(edgeHeightAt(nodes, e, p.x, p.z) - ny) < OUTLINE_LEVEL_M && distanceToEdge(nodes, e, p.x, p.z) < e.halfWidth - TIP_KEEP_OUT_M && !pastEnds(nodes, e, p.x, p.z));
+      const pokesOut = (p: { x: number; z: number }) => edgesNear(nodes, decks, p.x, p.z).some((e) => !(gap.replaces && gap.over.includes(e)) && Math.abs(edgeHeightAt(nodes, e, p.x, p.z) - ny) < OUTLINE_LEVEL_M && distanceToEdge(nodes, e, p.x, p.z) < e.halfWidth - TIP_KEEP_OUT_M && !pastEnds(nodes, e, p.x, p.z));
       for (const [start, end] of clearStretches(gap, inRoad)) {
         if (endsInRoad(start) || endsInRoad(end)) continue;
-        const [from, to] = gap.replaces ? [start, end] : [cutBack(start, end, pokesOut), cutBack(end, start, pokesOut)];
+        const [from, to] = [cutBack(start, end, pokesOut, gap.replaces && 0.5), cutBack(end, start, pokesOut, gap.replaces && 0.5)];
         if (!roadBehind(from, to, gap.outX, gap.outZ, n)) continue;
         // It may run a good way down roads that slope.
         const height = (p: { x: number; z: number }) => gap.y0 + ((gap.y1 - gap.y0) * Math.hypot(p.x - gap.from.x, p.z - gap.from.z)) / Math.hypot(gap.to.x - gap.from.x, gap.to.z - gap.from.z);
-        addPadRail(from, to, gap.outX, gap.outZ, height(from), height(to));
-        if (gap.replaces && from === gap.from && to === gap.to) gap.replaces.forEach((r) => dropRail(r, id));
+        const nose = gap.over.length === 0 && Math.hypot(to.x - from.x, to.z - from.z) < NOSE_M;
+        addPadRail(from, to, gap.outX, gap.outZ, height(from), height(to), 0.25, nose);
+        if (gap.replaces && start === gap.from && end === gap.to) gap.replaces.forEach((r) => dropRail(r, id));
       }
     }
   }
