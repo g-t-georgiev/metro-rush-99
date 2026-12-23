@@ -36,7 +36,8 @@ export interface OsmData {
 export function parseOsm(text: string): OsmData {
   const head = text.trimStart();
   if (head.startsWith('{')) return parseOverpassJson(JSON.parse(text) as OverpassJson);
-  if (head.startsWith('<')) return parseOsmXml(text);
+  // A broken server answers with a web page: that is an error, not an empty area.
+  if (head.startsWith('<') && /<osm[\s>]/.test(head.slice(0, 2000))) return parseOsmXml(text);
   throw new Error('not OpenStreetMap data: expected OSM XML or Overpass JSON');
 }
 
@@ -130,6 +131,12 @@ export function parseOverpassJson(json: OverpassJson): OsmData {
   }
   const b = json.bounds;
   return { bounds: b ? { minLat: b.minlat, minLon: b.minlon, maxLat: b.maxlat, maxLon: b.maxlon } : null, ways, relations };
+}
+
+/** Why Overpass gave up part way ("runtime error: Query timed out ..."), or null: what it sent then has holes. */
+export function overpassFailure(text: string): string | null {
+  const m = /"remark"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(text);
+  return m && /error|timed out|out of memory/i.test(m[1]) ? m[1] : null;
 }
 
 /** Attribute values of one XML start tag. */

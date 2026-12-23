@@ -94,7 +94,9 @@ skill says something else, these rules win:
   into a level (`osmToLevel.ts`: roads with bridge heights, water and
   coastline, parks, plazas, buildings as our own prefabs, no OSM names),
   used by the editor's "Import OSM…" dialog (`OsmImportDialog.tsx`, which
-  can also fetch an area from Overpass) and by `bun run osm:import <file>
+  can also fetch an area from Overpass, and expand the open level with it:
+  `mergeOsmLevel` carries cut-off roads on from the old edge and, with
+  `keepInside`, leaves the area already mapped as it is) and by `bun run osm:import <file>
   --id <id>`; an imported level carries the ODbL credit in its
   `attribution` field, shown under the minimap. Keep that credit on any
   level built from OSM data;

@@ -1,4 +1,4 @@
-import { OsmData, OsmRelation, OsmWay, overpassQuery, parseOsm } from './osmData';
+import { OsmData, OsmRelation, OsmWay, overpassFailure, overpassQuery, parseOsm } from './osmData';
 
 /*
  * Resilient live OpenStreetMap / Overpass client for the Level Editor:
@@ -327,19 +327,9 @@ async function fetchTileFromMirror(
     throw err;
   }
   const text = await res.text();
+  const failure = overpassFailure(text);
+  if (failure) throw new Error(`${spec.label}: ${failure}`);
   const data = parseOsm(text);
-  if (data.ways.length === 0 && data.relations.length === 0) {
-    // Valid JSON error body from Overpass can come back with HTTP 200 and a remark field.
-    const trimmed = text.trimStart();
-    if (trimmed.startsWith('{')) {
-      try {
-        const raw = JSON.parse(trimmed) as { remark?: string };
-        if (raw.remark) throw new Error(`${spec.label}: ${raw.remark}`);
-      } catch (e) {
-        if ((e as Error).message.startsWith(spec.label)) throw e;
-      }
-    }
-  }
   return { text, data };
 }
 
