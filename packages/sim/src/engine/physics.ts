@@ -101,6 +101,8 @@ export interface StaticRampCollider {
   sinYaw: number;
   /** A road deck with crash barriers down its long sides: a car on it can't drive off them. */
   rails?: boolean;
+  /** The round slab where raised roads meet: its radius. The square corners of the box round it carry nothing. */
+  padRadius?: number;
 }
 
 export type StaticCollider = StaticBoxCollider | StaticRampCollider;
@@ -246,6 +248,9 @@ function rampLocalNormalToWorld(ramp: StaticRampCollider, ly: number, lz: number
   return { x: lz * ramp.sinYaw, y: ly, z: lz * ramp.cosYaw };
 }
 
+/** A round slab carries wheels this far past its radius, under the rails round it. */
+const PAD_RIM_M = 0.6;
+
 export function getRampSurfaceAt(
   ramp: StaticRampCollider,
   wx: number,
@@ -257,12 +262,88 @@ export function getRampSurfaceAt(
   if (lx < -hw || lx > hw || lz < -hl || lz > hl) {
     return null;
   }
+  if (ramp.padRadius !== undefined && lx * lx + lz * lz > (ramp.padRadius + PAD_RIM_M) ** 2) return null;
   const t = clamp((hl - lz) / ramp.length, 0, 1);
   const y = ramp.center.y + ramp.height * t;
   const slopeLen = Math.hypot(ramp.height, ramp.length);
   const ly = ramp.length / slopeLen;
   const lnz = ramp.height / slopeLen;
   return { y, normal: rampLocalNormalToWorld(ramp, ly, lnz) };
+}
+
+/** A car whose middle is at most this far below a slab's surface has sunk into it and is put back on top. */
+const SLAB_LIFT_M = 1.2;
+/** One that stands on the road below, or on the ground, only from this near: further down it is beside or under the slab.
+ * Not at junctions: their flat slab starts a little above the end of a steep road. */
+const STANDING_LIFT_M = 0.3;
+/** Road slabs run this far past the junctions they join. */
+const SLAB_OVERLAP_M = 1;
+/** One fixed simulation step. */
+const STEP_S = 1 / 60;
+/** Wheels hang about this far below the body. */
+const WHEEL_DROP_M = 0.15;
+/** A road this high or higher is one a car must not fall off. */
+const RAISED_ROAD_M = 0.7;
+/** A slab counts as the car's own from this far above its wheels to this far below (over a crest, in a hop). */
+const SLAB_ABOVE_M = 1.35;
+const SLAB_BELOW_M = 3;
+/** Hard landings and steep slopes put the wheels this far into the car's own slab. */
+const WHEELS_IN_M = 0.5;
+/** A corner further out than this is not over the edge but somewhere else. */
+const SLAB_REACH_M = 2.5;
+/** As far as walls push a car in one step. */
+const SHOVE_REACH_M = 8;
+/** Another slab this much higher or lower beside the car's own is a step it may take; more is a drop. */
+const SLAB_STEP_M = 1.7;
+const slabWay = { x: 0, y: 0, z: 0 };
+const slabPush = { x: 0, z: 0 };
+
+/**
+ * The height of the raised road the car is over at (x, z), -Infinity when
+ * there is none at its height: the highest slab under its wheels, before one
+ * that is a little over them (a steep crest, or the next road up beside it).
+ */
+function roadLevelUnder(colliders: readonly StaticCollider[], x: number, z: number, base: number): number {
+  let level = -Infinity;
+  let above = Infinity;
+  for (let i = 0; i < colliders.length; i++) {
+    const c = colliders[i];
+    if (c.kind !== 'ramp' || !(c.rails === true || c.padRadius !== undefined)) continue;
+    if (wayOntoSlab(c, x, z, base - SLAB_BELOW_M, base + SLAB_ABOVE_M, slabWay) !== 0) continue;
+    if (slabWay.y <= base + WHEELS_IN_M) level = Math.max(level, slabWay.y);
+    else above = Math.min(above, slabWay.y);
+  }
+  return level === -Infinity && above < Infinity ? above : level;
+}
+
+/** The shortest way (written to `out`, its length returned) from (x, z) onto a slab whose surface there is between the two heights: 0 when on it, Infinity at another height. */
+function wayOntoSlab(c: Readonly<StaticRampCollider>, x: number, z: number, minY: number, maxY: number, out: { x: number; y: number; z: number }): number {
+  const { lx, lz } = worldToRampLocal(c, x, z);
+  let ix = clamp(lx, -c.width * 0.5, c.width * 0.5);
+  let iz = clamp(lz, -c.length * 0.5, c.length * 0.5);
+  if (c.padRadius !== undefined) {
+    const r = Math.hypot(lx, lz);
+    const k = r > c.padRadius ? c.padRadius / r : 1;
+    ix = lx * k;
+    iz = lz * k;
+  } else if (c.rails && Math.abs(lz) > c.length * 0.5) {
+    // Roads end round, so that the outside of a slight bend between two of them is still road.
+    const r = c.width * 0.5;
+    const endZ = Math.max(0, c.length * 0.5 - SLAB_OVERLAP_M) * Math.sign(lz);
+    const d = Math.hypot(lx, lz - endZ);
+    const k = d > r ? r / d : 1;
+    const [rx, rz] = [lx * k, endZ + (lz - endZ) * k];
+    if (Math.hypot(rx - lx, rz - lz) < Math.hypot(ix - lx, iz - lz)) [ix, iz] = [rx, rz];
+  }
+  const y = c.center.y + c.height * clamp((c.length * 0.5 - iz) / c.length, 0, 1);
+  if (y > maxY || y < minY) return Infinity;
+  const dx = ix - lx;
+  const dz = iz - lz;
+  // From the slab's frame back to the world.
+  out.y = y;
+  out.x = dx * c.cosYaw + dz * c.sinYaw;
+  out.z = -dx * c.sinYaw + dz * c.cosYaw;
+  return Math.hypot(dx, dz);
 }
 
 export function raycastWorld(
@@ -1835,6 +1916,8 @@ export class RaycastVehicle {
     const span = Math.max(1.0, cfg.halfLength - 0.85 - (this.detachedParts.frontBumper || this.detachedParts.rearBumper ? 0.1 : 0));
     const sampleOffsets = [-span, 0, span];
 
+    const fromX = this.position.x - this.velocity.x * STEP_S;
+    const fromZ = this.position.z - this.velocity.z * STEP_S;
     for (let i = 0; i < colliders.length; i++) {
       const col = colliders[i];
       if (col.kind === 'box') {
@@ -1843,7 +1926,7 @@ export class RaycastVehicle {
         const surf = getRampSurfaceAt(col, this.position.x, this.position.z);
         if (surf) {
           const minBodyY = surf.y + cfg.halfHeight + 0.08;
-          if (this.position.y < minBodyY && this.position.y > surf.y - 1.2) {
+          if (this.position.y < minBodyY && this.position.y > surf.y - SLAB_LIFT_M && !(col.rails && this.position.y < surf.y - STANDING_LIFT_M && this.standsOnAnotherSlab(colliders, col))) {
             this.position.y = minBodyY;
             const vn = vec3.dot(this.velocity, surf.normal);
             if (vn < 0) {
@@ -1853,9 +1936,9 @@ export class RaycastVehicle {
             }
           }
         }
-        if (col.rails) this.keepOnDeck(col, colliders, bodyRadius);
       }
     }
+    this.keepOnRaisedRoads(colliders, fromX, fromZ);
   }
 
   /**
@@ -1966,7 +2049,14 @@ export class RaycastVehicle {
         const penRight = col.max.x - sx;
         const penFront = sz - col.min.z;
         const penBack = col.max.z - sz;
-        const minPen = Math.min(penLeft, penRight, penFront, penBack);
+        let minPen = Math.min(penLeft, penRight, penFront, penBack);
+        if (guard) {
+          // A rail is thinner than a fast car's step: back out on the side it came in by, not the nearer one.
+          const fromX = sx - vx * STEP_S;
+          const fromZ = sz - vz * STEP_S;
+          if (guard.alongX && fromX > col.min.x && fromX < col.max.x) minPen = fromZ < (col.min.z + col.max.z) * 0.5 ? penFront : penBack;
+          else if (!guard.alongX && fromZ > col.min.z && fromZ < col.max.z) minPen = fromX < (col.min.x + col.max.x) * 0.5 ? penLeft : penRight;
+        }
         if (minPen === penLeft) {
           px -= penLeft + effR;
           if (vx > 0) {
@@ -2008,92 +2098,60 @@ export class RaycastVehicle {
     this.velocity.z = vz;
   }
 
+  /** Whether the wheels are at the surface of a slab other than `slab`, or on the ground. */
+  private standsOnAnotherSlab(colliders: readonly StaticCollider[], slab: StaticCollider): boolean {
+    const base = this.position.y - this.config.halfHeight - WHEEL_DROP_M;
+    if (base < WHEELS_IN_M) return true;
+    return colliders.some((c) => c !== slab && c.kind === 'ramp' && wayOntoSlab(c, this.position.x, this.position.z, base - WHEELS_IN_M, base + WHEELS_IN_M, slabWay) === 0);
+  }
+
   /**
-   * The crash barriers along a road deck: a car reaching one is held on the
-   * deck and loses the speed it had into it, as against a wall. Where the car
-   * is also on the next stretch of deck (a bend, a merge) that one carries it.
+   * The last word on staying up: a car on a raised road never gets a corner
+   * past the edge of all the raised roads together, whatever the rails there
+   * do. That edge crosses no lane, so this holds nobody who stays on the road.
+   * (`fromX`, `fromZ`) is where the car was a step ago: the road there is the
+   * one it must stay on, as a hard shove can put all of it past the edge.
    */
-  private keepOnDeck(deck: StaticRampCollider, colliders: readonly StaticCollider[], radius: number): void {
-    const hw = deck.width * 0.5;
-    const hl = deck.length * 0.5;
-    const cfg = this.config;
+  private keepOnRaisedRoads(colliders: readonly StaticCollider[], fromX: number, fromZ: number): void {
+    const base = this.position.y - this.config.halfHeight - WHEEL_DROP_M;
+    if (base < RAISED_ROAD_M) return;
+    let level = roadLevelUnder(colliders, fromX, fromZ, base);
+    if (level === -Infinity) level = roadLevelUnder(colliders, this.position.x, this.position.z, base);
+    if (level < RAISED_ROAD_M) return;
     quat.getForward(this.tmpForward, this.rotation);
     quat.getRight(this.tmpRight, this.rotation);
-    const fx = this.tmpForward.x;
-    const fz = this.tmpForward.z;
-    const rx = this.tmpRight.x;
-    const rz = this.tmpRight.z;
-    const halfW = cfg.halfWidth * 0.92;
-    const halfL = Math.max(0.8, cfg.halfLength * 0.9 - (this.detachedParts.frontBumper ? 0.1 : 0));
-
-    const onOtherDeck = (wx: number, wz: number, deckY: number): boolean => {
-      for (let i = 0; i < colliders.length; i++) {
-        const other = colliders[i];
-        if (other === deck || other.kind !== 'ramp') continue;
-        const surf = getRampSurfaceAt(other, wx, wz);
-        if (surf && Math.abs(surf.y - deckY) < 1.35) {
-          const ox = (wx - other.center.x) * other.cosYaw - (wz - other.center.z) * other.sinYaw;
-          if (Math.abs(ox) <= other.width * 0.5 - 0.35) return true;
+    const halfW = this.config.halfWidth * 0.92;
+    const halfL = this.config.halfLength * 0.9;
+    // Its middle, then its corners.
+    for (let s = -1; s < 4; s++) {
+      const across = s < 0 ? 0 : s < 2 ? halfW : -halfW;
+      const along = s < 0 ? 0 : s % 2 === 0 ? halfL : -halfL;
+      const x = this.position.x + this.tmpRight.x * across + this.tmpForward.x * along;
+      const z = this.position.z + this.tmpRight.z * across + this.tmpForward.z * along;
+      let nearest = Infinity;
+      for (let i = 0; i < colliders.length && nearest > 0; i++) {
+        const c = colliders[i];
+        if (c.kind !== 'ramp') continue;
+        const d = wayOntoSlab(c, x, z, level - SLAB_STEP_M, level + SLAB_STEP_M, slabWay);
+        if (d < nearest) {
+          nearest = d;
+          slabPush.x = slabWay.x;
+          slabPush.z = slabWay.z;
         }
       }
-      return false;
-    };
-
-    let worstPush = 0;
-    let pushSide = 0;
-    let hitX = this.position.x;
-    let hitZ = this.position.z;
-
-    // Sample center (radius margin) and the 4 chassis corners (0.28m rail clearance) so nose/tail never overhang rails.
-    for (let s = 0; s < 5; s++) {
-      let sx = this.position.x;
-      let sz = this.position.z;
-      let margin = radius;
-      if (s > 0) {
-        const sxSign = s === 1 || s === 2 ? 1 : -1;
-        const szSign = s === 1 || s === 3 ? 1 : -1;
-        sx += rx * halfW * sxSign + fx * halfL * szSign;
-        sz += rz * halfW * sxSign + fz * halfL * szSign;
-        margin = 0.28;
-      }
-      const dx = sx - deck.center.x;
-      const dz = sz - deck.center.z;
-      const lx = dx * deck.cosYaw - dz * deck.sinYaw;
-      const lz = dx * deck.sinYaw + dz * deck.cosYaw;
-      const inner = Math.max(0.5, hw - margin);
-      // Skip corner overhang checks near deck ends where adjacent curved ramps/pads meet.
-      const endTrim = s > 0 ? 1.2 : 0;
-      if (Math.abs(lz) > hl - endTrim || Math.abs(lx) <= inner || Math.abs(lx) > hw + 1.4) continue;
-      const deckY = deck.center.y + deck.height * clamp((hl - lz) / deck.length, 0, 1);
-      // Below 1.0m is the flush ramp touchdown apron where ground streets meet the deck; box colliders handle drawn barriers exactly.
-      if (deckY <= 1.0) continue;
-      if (this.position.y < deckY - 0.4 || this.position.y > deckY + 3.0) continue;
-      if (onOtherDeck(sx, sz, deckY)) continue;
-      const push = Math.abs(lx) - inner;
-      if (push > worstPush) {
-        worstPush = push;
-        pushSide = Math.sign(lx);
-        hitX = sx;
-        hitZ = sz;
-      }
-    }
-
-    if (worstPush <= 0 || pushSide === 0) return;
-    // Outward across the deck, in world terms (the inverse of the turn into deck space).
-    const nx = pushSide * deck.cosYaw;
-    const nz = -pushSide * deck.sinYaw;
-    this.position.x -= nx * worstPush;
-    this.position.z -= nz * worstPush;
-    const vn = this.velocity.x * nx + this.velocity.z * nz;
-    if (vn > 0) {
+      if (nearest < 1e-4 || nearest > (s < 0 ? SHOVE_REACH_M : SLAB_REACH_M)) continue;
+      this.position.x += slabPush.x;
+      this.position.z += slabPush.z;
+      const nx = -slabPush.x / nearest;
+      const nz = -slabPush.z / nearest;
+      const vn = this.velocity.x * nx + this.velocity.z * nz;
+      if (vn <= 0) continue;
       this.applyDamageImpulse(vn * 1.18, nx, nz);
       this.lastWallMaterial = 'metal_guardrail';
       this.lastScrapeIntensity = Math.max(this.lastScrapeIntensity, clamp(vec3.len(this.velocity) / 25, 0.25, 1));
-      vec3.set(this.lastImpactPoint, hitX, this.position.y, hitZ);
+      vec3.set(this.lastImpactPoint, x, this.position.y, z);
       this.velocity.x -= nx * vn * 1.18;
       this.velocity.z -= nz * vn * 1.18;
-      this.velocity.x *= 0.95;
-      this.velocity.z *= 0.95;
     }
   }
 

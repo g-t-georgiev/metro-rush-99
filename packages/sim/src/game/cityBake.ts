@@ -31,7 +31,7 @@ import { closeBlockedRoadNodes } from './roadRoute';
 import { isSignalized, SignalAxis, travelAxis } from './trafficRules';
 import { markTrafficDirections } from './oneWay';
 import { hexToRgb } from './vehicles';
-import { bakeRoadDecks, barrierInRoad, DeckPadRail, DeckPillar, createRailCollider, deckHeightAt, RAIL_COL_W, RAIL_VIS_W } from './roadDecks';
+import { bakeRoadDecks, barrierInRoad, DeckPadRail, DeckPillar, createRailCollider, deckHeightAt, waterBridgeRails, RAIL_COL_W, RAIL_VIS_W } from './roadDecks';
 import { AreaIndex, areaPolygon, AreaPolygon, channelPolygons, Polygon } from './areas';
 import { addRoadPaths, annotateRoadGraphEdges, CityRoadEdge, distanceToEdge, edgeHeightAt, edgesFromNodes, DECK_MIN_Y_M, edgesNear, isDeckEdge, markFreewayJunctions } from './roadNetwork';
 import {
@@ -677,9 +677,10 @@ export function bakeLevel(level: Level, catalog: ContentCatalog): CityBake {
   const water = new AreaIndex(waterPolys);
   const waterBridges = bakeWaterBridges(nodes, groundEdges, water);
   for (const b of waterBridges) {
-    // A flat deck at street level with barriers down its sides: cars keep to it over the water.
-    baseColliders.push(createRampCollider(b.x, 0, b.z, b.widthM, 0, b.lengthM, b.yawRad, true));
+    // A flat deck at street level; the barriers down its sides keep cars on it over the water.
+    baseColliders.push(createRampCollider(b.x, 0, b.z, b.widthM, 0, b.lengthM, b.yawRad));
   }
+  baseColliders.push(...waterBridgeRails(nodes, groundEdges, waterBridges));
   // Junctions under something cars can't drive over (the stunt deck) close: AI routes around them.
   closeBlockedRoadNodes(nodes, baseColliders);
 
