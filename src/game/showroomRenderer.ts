@@ -152,6 +152,19 @@ function buildWarehouseFloorMesh(): MeshData {
   return b.build();
 }
 
+/** The turntable's lit edge: a flat band with nothing inside it, so the floor and the car's reflection stay visible. */
+export function buildTurntableRing(innerR: number, outerR: number, color: RGB, segments = 64): MeshData {
+  const b = createBuilder();
+  const at = (r: number, i: number) => {
+    const a = (i / segments) * Math.PI * 2;
+    return { x: Math.cos(a) * r, y: 0, z: Math.sin(a) * r };
+  };
+  for (let i = 0; i < segments; i++) {
+    b.addQuad(at(innerR, i), at(innerR, i + 1), at(outerR, i + 1), at(outerR, i), { x: 0, y: 1, z: 0 }, color);
+  }
+  return b.build();
+}
+
 /** Industrial warehouse bays: perimeter columns, concrete dado walls, overhead steel trusses, and lamp housings. */
 function buildWarehouseBayMesh(): MeshData {
   const b = createBuilder();
@@ -279,7 +292,7 @@ export class ShowroomRenderer {
     this.bayMesh = uploadMesh(gl, buildWarehouseBayMesh());
     this.coneMesh = uploadMesh(gl, createCylinderMesh(0.2, 2.35, 5.1, 18, [0.5, 0.86, 1.0], [0.16, 0.52, 0.85]));
     this.plinthMesh = uploadMesh(gl, createCylinderMesh(3.48, 3.66, 0.2, 48, [0.1, 0.13, 0.17], [0.06, 0.08, 0.11]));
-    this.ringMesh = uploadMesh(gl, createCylinderMesh(3.73, 3.76, 0.045, 48, [0.06, 0.86, 0.98], [0.04, 0.72, 0.92]));
+    this.ringMesh = uploadMesh(gl, buildTurntableRing(3.62, 3.74, [0.06, 0.86, 0.98]));
 
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.CULL_FACE);
