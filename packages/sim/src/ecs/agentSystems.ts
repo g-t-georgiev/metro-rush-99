@@ -73,13 +73,14 @@ const CAR_REVERSE_SEC = 2;
  * moving: nose against a wall, or caught mid U-turn between the wall the
  * whisker avoids and the target behind it. Brains that mean to wait (red
  * lights, queues, roadblocks) ask for no speed, so they never count.
- * Reads the velocity left by last step's collisions.
+ * Reads the velocity left by last step's collisions. A car `grinding` along a
+ * wall it can't get past counts, too.
  */
-function watchForWedge(kin: KinematicBodyComponent, steer: SteeringComponent, dt: number, reverseFor = REVERSE_SEC): void {
+function watchForWedge(kin: KinematicBodyComponent, steer: SteeringComponent, dt: number, reverseFor = REVERSE_SEC, grinding = false): void {
   const { body } = kin;
   const speed = Math.hypot(body.velocity.x, body.velocity.z);
   const toTarget = Math.hypot(steer.targetX - body.position.x, steer.targetZ - body.position.z);
-  const pinned = steer.targetSpeed > 4 && toTarget > 6 && speed < Math.max(1.5, steer.targetSpeed * 0.12);
+  const pinned = steer.targetSpeed > 4 && toTarget > 6 && (grinding || speed < Math.max(1.5, steer.targetSpeed * 0.12));
   kin.wedgedSec = pinned ? kin.wedgedSec + dt : 0;
   if (kin.wedgedSec >= WEDGED_AFTER_SEC) {
     kin.wedgedSec = 0;
@@ -225,7 +226,7 @@ export class AgentLocomotionSystem extends System {
       backOutInputs(v, steer.targetX, steer.targetZ, inputs);
     } else {
       // A car needs its stop and the pause before reverse engages, then room to swing round.
-      watchForWedge(kin, steer, dt, CAR_REVERSE_SEC);
+      watchForWedge(kin, steer, dt, CAR_REVERSE_SEC, v.grindsOnWall);
       const t = this.target;
       t.x = steer.targetX;
       t.z = steer.targetZ;

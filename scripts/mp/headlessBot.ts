@@ -201,7 +201,7 @@ export class HeadlessBot {
       v.position.z,
       this.forward.x,
       this.forward.z,
-      v.forwardSpeedMs,
+      v.grindsOnWall ? 0 : v.forwardSpeedMs,
       dt,
       target ? { x: target.x, z: target.z } : null,
     );
