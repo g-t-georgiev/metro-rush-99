@@ -317,12 +317,19 @@ missions.push(
 );
 
 // 10. delivery-fragile-freight
+{
+  // The same spot as the Freeway Blitz, facing the other way: its road leads back east.
+  const [x, z] = Object.values(markerPos('start-south-side'));
+  const { yawRad } = entities.find((e) => (e as { id?: string }).id === 'start-south-side') as { yawRad: number };
+  entities.push({ kind: 'marker', id: 'start-fragile-freight', at: [x, 0, z], yawRad: r4(yawRad - Math.PI), label: 'South Park' });
+  used.add('start-fragile-freight');
+}
 missions.push({
   id: 'delivery-fragile-freight',
   title: 'Fragile Freight',
   subtitle: 'Drop a load of glass at Historic Core East, then South Finish. Every knock cracks some of it.',
   kind: 'delivery',
-  start: 'start-south-side',
+  start: 'start-fragile-freight',
   checkpoints: ['cp-race-east', 'cp-race-south'],
   timeLimitSec: 150,
   fragility: 2,

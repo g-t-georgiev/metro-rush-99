@@ -316,8 +316,8 @@ describe('the server’s referee', () => {
   });
 });
 
-/** These start facing away from their first gate: every road there turns back past the grid. */
-const TURN_BACK = ['delivery-fragile-freight', 'chicago-loop-race'];
+/** This one starts facing away from its first gate: every road there turns back past the grid. */
+const TURN_BACK = ['chicago-loop-race'];
 
 describe('the cities’ own races', () => {
   for (const id of ['midtown', 'chicago', 'midtown-classic']) {
