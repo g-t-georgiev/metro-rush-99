@@ -2838,7 +2838,7 @@
           [-842.6, -313.8, 7],
           [-878.7, -301.1, 7]
         ],
-        "widthM": 9,
+        "widthM": 6,
         "kind": "freeway",
         "oneWay": true
       },
@@ -2885,7 +2885,7 @@
           [-1082.5, -102, 7],
           [-1018.1, -146.9, 7]
         ],
-        "widthM": 9,
+        "widthM": 8,
         "kind": "freeway",
         "oneWay": true
       },
@@ -2905,7 +2905,7 @@
           [-902.9, -288.4, 7],
           [-930, -277.3, 7]
         ],
-        "widthM": 9,
+        "widthM": 7.5,
         "kind": "freeway",
         "oneWay": true
       },
@@ -2924,7 +2924,8 @@
           [-964.7, -225.7]
         ],
         "kind": "freeway",
-        "oneWay": true
+        "oneWay": true,
+        "widthM": 6
       },
       {
         "points": [
@@ -2977,7 +2978,7 @@
           [-1088, -111.5, 7],
           [-1031.8, -153.1, 7]
         ],
-        "widthM": 16,
+        "widthM": 13.5,
         "kind": "freeway",
         "oneWay": true
       },
@@ -3039,7 +3040,8 @@
           [-679.1, -432.9]
         ],
         "kind": "freeway",
-        "oneWay": true
+        "oneWay": true,
+        "widthM": 16.5
       },
       {
         "points": [
@@ -3056,7 +3058,7 @@
           [-671.7, -415.6],
           [-559.4, -499.3]
         ],
-        "widthM": 13,
+        "widthM": 6,
         "kind": "freeway",
         "oneWay": true
       },
@@ -3466,7 +3468,8 @@
           [-1041.1, -170.1, 7]
         ],
         "kind": "freeway",
-        "oneWay": true
+        "oneWay": true,
+        "widthM": 15
       },
       {
         "points": [
@@ -3531,7 +3534,7 @@
           [-684.6, -385.2, 1.9],
           [-656.4, -406.2]
         ],
-        "widthM": 13,
+        "widthM": 10,
         "kind": "freeway",
         "oneWay": true
       },
@@ -3540,7 +3543,7 @@
           [-665.5, -410.4],
           [-559.4, -499.3]
         ],
-        "widthM": 8,
+        "widthM": 6,
         "kind": "freeway",
         "oneWay": true
       },
@@ -3549,7 +3552,7 @@
           [-698.1, -386.3],
           [-665.5, -410.4]
         ],
-        "widthM": 8,
+        "widthM": 6.5,
         "kind": "freeway",
         "oneWay": true
       },
@@ -3596,7 +3599,7 @@
           [-739.7, -389.1],
           [-831.9, -321.7, 7]
         ],
-        "widthM": 23,
+        "widthM": 20.5,
         "kind": "freeway",
         "oneWay": true
       },
@@ -3753,7 +3756,7 @@
           [-425.9, -604.4],
           [-399.9, -629.2]
         ],
-        "widthM": 13,
+        "widthM": 11.5,
         "kind": "freeway",
         "oneWay": true
       },
@@ -3764,7 +3767,7 @@
           [-413.9, -633.4],
           [-487.7, -572.9]
         ],
-        "widthM": 16,
+        "widthM": 6,
         "kind": "freeway",
         "oneWay": true
       },
@@ -3799,7 +3802,7 @@
           [-502.9, -597.4],
           [-515.9, -593.5]
         ],
-        "widthM": 8,
+        "widthM": 6,
         "kind": "freeway",
         "oneWay": true
       },
@@ -4288,7 +4291,7 @@
           [-475.9, -544.7],
           [-436.7, -578.2]
         ],
-        "widthM": 9,
+        "widthM": 6,
         "kind": "freeway",
         "oneWay": true
       },
@@ -4306,7 +4309,7 @@
           [-559.4, -499.3],
           [-441.3, -591.4]
         ],
-        "widthM": 13,
+        "widthM": 11,
         "kind": "freeway",
         "oneWay": true
       },
@@ -4315,7 +4318,7 @@
           [-566.6, -473.5],
           [-517.1, -512.4]
         ],
-        "widthM": 9,
+        "widthM": 6,
         "kind": "freeway",
         "oneWay": true
       },
@@ -5731,7 +5734,7 @@
           [-109.2, -1004.5],
           [-87.5, -1030.3]
         ],
-        "widthM": 16,
+        "widthM": 9.5,
         "kind": "freeway",
         "oneWay": true
       },
@@ -5762,7 +5765,7 @@
           [-108.5, -1034.2],
           [-204.7, -906.2]
         ],
-        "widthM": 13,
+        "widthM": 6,
         "kind": "freeway",
         "oneWay": true
       },
@@ -5784,7 +5787,7 @@
           [-420.7, -656.1, 4.98],
           [-428.6, -641.2, 7]
         ],
-        "widthM": 9,
+        "widthM": 6,
         "kind": "freeway",
         "oneWay": true
       },
@@ -5868,7 +5871,7 @@
           [-144.2, -1006.5],
           [-204.7, -906.2]
         ],
-        "widthM": 8.5,
+        "widthM": 6,
         "kind": "freeway",
         "oneWay": true
       },
@@ -6201,7 +6204,7 @@
           [-249.8, -767.1],
           [-217.6, -818.9]
         ],
-        "widthM": 9,
+        "widthM": 6,
         "kind": "freeway",
         "oneWay": true
       },
@@ -6211,7 +6214,7 @@
           [-90.9, -1017.3],
           [-87.5, -1030.3]
         ],
-        "widthM": 8,
+        "widthM": 6.5,
         "kind": "freeway",
         "oneWay": true
       },
@@ -6220,7 +6223,7 @@
           [-238.8, -889.4],
           [-276.2, -844]
         ],
-        "widthM": 9,
+        "widthM": 6,
         "kind": "freeway",
         "oneWay": true
       },
@@ -6282,7 +6285,7 @@
           [-188.9, -844.9],
           [-179.2, -856]
         ],
-        "widthM": 8.5,
+        "widthM": 6,
         "kind": "freeway",
         "oneWay": true
       },
@@ -6382,7 +6385,7 @@
           [-335.8, -698.3],
           [-305.3, -736.8]
         ],
-        "widthM": 13,
+        "widthM": 11,
         "kind": "freeway",
         "oneWay": true
       },
@@ -6558,7 +6561,7 @@
           [45, -932.8],
           [92.9, -894.6]
         ],
-        "widthM": 10,
+        "widthM": 9,
         "oneWay": true
       },
       {
@@ -6731,7 +6734,7 @@
           [102.6, -906.6],
           [54.8, -943.4]
         ],
-        "widthM": 23,
+        "widthM": 19.5,
         "oneWay": true
       },
       {
@@ -6782,7 +6785,7 @@
           [349.6, -961.1],
           [321, -955.8]
         ],
-        "widthM": 10,
+        "widthM": 9,
         "oneWay": true
       },
       {
@@ -6826,7 +6829,7 @@
           [391.7, -981.6],
           [378, -972.7]
         ],
-        "widthM": 10,
+        "widthM": 9,
         "oneWay": true
       },
       {
@@ -7071,7 +7074,7 @@
           [392.6, -967.5],
           [421.4, -991]
         ],
-        "widthM": 16,
+        "widthM": 13.5,
         "oneWay": true
       },
       {
