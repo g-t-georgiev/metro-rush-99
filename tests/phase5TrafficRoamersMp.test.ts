@@ -80,8 +80,8 @@ describe('Phase 5: Concentric Traffic Bubbles, AI Roamers & Multiplayer Ghosting
       z: (Math.floor(i / 4) - 2) * 60,
       neighbors: [0, 1, 2, 3],
     }));
-    const downtownFactor = computeZoneDensityFactor(denseNodes, 0, 0, 280);
-    const edgeFactor = computeZoneDensityFactor(denseNodes, 700, 700, 280);
+    const downtownFactor = computeZoneDensityFactor(denseNodes, 0, 0);
+    const edgeFactor = computeZoneDensityFactor(denseNodes, 700, 700);
     expect(downtownFactor).toBeGreaterThan(edgeFactor);
 
     expect(timeOfDayTrafficMultiplier('noon')).toBeGreaterThan(timeOfDayTrafficMultiplier('night'));

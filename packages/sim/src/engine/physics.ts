@@ -1,3 +1,4 @@
+import { cellKey } from './cellKey';
 import { SURFACE_MATERIAL_SPECS, SurfaceMaterialID } from '@metro/content';
 import { DrivetrainType, VehicleArchetypeId, VehicleArchetypeSpec } from '../game/vehicles';
 import { clamp, EPSILON, lerp, quat, Quat, vec3, Vec3 } from './math';
@@ -138,7 +139,11 @@ export function createRampCollider(
 export class SpatialHashGrid {
   private readonly cellSize: number;
   private readonly cells = new Map<number, StaticCollider[]>();
-  private readonly queryDedupe = new Set<StaticCollider>();
+  /** Beside each cell: its colliders' numbers, to mark the ones a query has already taken. */
+  private readonly cellIds = new Map<number, number[]>();
+  private readonly ids = new Map<StaticCollider, number>();
+  private takenAt = new Uint32Array(0);
+  private queryNo = 0;
 
   constructor(cellSize = 32) {
     this.cellSize = cellSize;
@@ -146,6 +151,8 @@ export class SpatialHashGrid {
 
   public clear(): void {
     this.cells.clear();
+    this.cellIds.clear();
+    this.ids.clear();
   }
 
   private getBoundsXZ(col: StaticCollider): { minX: number; maxX: number; minZ: number; maxZ: number } {
@@ -173,17 +180,20 @@ export class SpatialHashGrid {
     const ix1 = Math.floor(b.maxX / this.cellSize);
     const iz0 = Math.floor(b.minZ / this.cellSize);
     const iz1 = Math.floor(b.maxZ / this.cellSize);
+    let id = this.ids.get(col);
+    if (id === undefined) this.ids.set(col, (id = this.ids.size));
 
     for (let ix = ix0; ix <= ix1; ix++) {
-      const row = (ix + 32768) * 65536;
       for (let iz = iz0; iz <= iz1; iz++) {
-        const key = row + (iz + 32768);
+        const key = cellKey(ix, iz);
         let bucket = this.cells.get(key);
         if (!bucket) {
           bucket = [];
           this.cells.set(key, bucket);
+          this.cellIds.set(key, []);
         }
         bucket.push(col);
+        this.cellIds.get(key)!.push(id);
       }
     }
   }
@@ -204,25 +214,29 @@ export class SpatialHashGrid {
     const iz1 = Math.floor((z + radius) / this.cellSize);
 
     if (ix0 === ix1 && iz0 === iz1) {
-      const bucket = this.cells.get((ix0 + 32768) * 65536 + (iz0 + 32768));
+      const bucket = this.cells.get(cellKey(ix0, iz0));
       if (bucket) {
         for (let i = 0; i < bucket.length; i++) out.push(bucket[i]);
       }
       return out;
     }
 
-    this.queryDedupe.clear();
+    if (this.takenAt.length < this.ids.size || this.queryNo === 0xffffffff) {
+      this.takenAt = new Uint32Array(this.ids.size);
+      this.queryNo = 0;
+    }
+    const { takenAt } = this;
+    const queryNo = ++this.queryNo;
     for (let ix = ix0; ix <= ix1; ix++) {
-      const row = (ix + 32768) * 65536;
       for (let iz = iz0; iz <= iz1; iz++) {
-        const bucket = this.cells.get(row + (iz + 32768));
+        const key = cellKey(ix, iz);
+        const bucket = this.cells.get(key);
         if (!bucket) continue;
+        const ids = this.cellIds.get(key)!;
         for (let i = 0; i < bucket.length; i++) {
-          const c = bucket[i];
-          if (!this.queryDedupe.has(c)) {
-            this.queryDedupe.add(c);
-            out.push(c);
-          }
+          if (takenAt[ids[i]] === queryNo) continue;
+          takenAt[ids[i]] = queryNo;
+          out.push(bucket[i]);
         }
       }
     }
@@ -374,6 +388,26 @@ function wayOntoSlab(c: Readonly<StaticRampCollider>, x: number, z: number, minY
   return Math.hypot(dx, dz);
 }
 
+/**
+ * Whether a collider is further than (`reachX`, `reachZ`) from (x, z) for
+ * sure: a cheap first look, before any turning into its own frame. Half its
+ * width plus half its length is never less than the way to its corners.
+ */
+function outOfReach(col: StaticCollider, x: number, z: number, reachX: number, reachZ: number): boolean {
+  if (col.kind === 'ramp') {
+    const half = (col.width + col.length) * 0.5 + RAMP_MARGIN_M;
+    return Math.abs(x - col.center.x) > half + reachX || Math.abs(z - col.center.z) > half + reachZ;
+  }
+  const t = col.turn;
+  if (!t) return x + reachX < col.min.x || x - reachX > col.max.x || z + reachZ < col.min.z || z - reachZ > col.max.z;
+  const half = (col.max.x - col.min.x + col.max.z - col.min.z) * 0.5;
+  return Math.abs(x - t.cx) > half + reachX || Math.abs(z - t.cz) > half + reachZ;
+}
+/** A slab reaches a little past its own box (`PAD_RIM_M`). */
+const RAMP_MARGIN_M = 2;
+/** Rounding never makes the first look and the full test disagree. */
+const REACH_MARGIN_M = 0.01;
+
 export function raycastWorld(
   origin: Readonly<Vec3>,
   dir: Readonly<Vec3>,
@@ -393,8 +427,11 @@ export function raycastWorld(
     }
   }
 
+  const reachX = Math.abs(dir.x) * maxDist + REACH_MARGIN_M;
+  const reachZ = Math.abs(dir.z) * maxDist + REACH_MARGIN_M;
   for (let i = 0; i < colliders.length; i++) {
     const col = colliders[i];
+    if (outOfReach(col, origin.x, origin.z, reachX, reachZ)) continue;
     if (col.kind === 'box') {
       // A turned box: the ray in the box's own frame (distances along it are the same).
       let ox = origin.x;
@@ -1975,6 +2012,11 @@ export class RaycastVehicle {
    * it. Worked in the box's own frame, so a turned building is solid too.
    */
   private collideStaticBox(col: StaticBoxCollider, sampleOffsets: readonly number[], bodyRadius: number): void {
+    const reach = sampleOffsets[sampleOffsets.length - 1] + bodyRadius + REACH_MARGIN_M;
+    if (outOfReach(col, this.position.x, this.position.z, reach, reach)) {
+      if (col.turn) this.throughFrameOf(col.turn);
+      return;
+    }
     const cfg = this.config;
     const t = col.turn;
     let px = this.position.x;
@@ -2124,6 +2166,24 @@ export class RaycastVehicle {
     this.position.z = pz;
     this.velocity.x = vx;
     this.velocity.z = vz;
+  }
+
+  /**
+   * Into a turned box's frame and back, as a car that touches it goes. It ends
+   * where it was but for the last digits, and those are kept: replays and the
+   * server's copy of a car must come out the same to the bit.
+   */
+  private throughFrameOf(t: Readonly<BoxTurn>): void {
+    const { position, velocity } = this;
+    boxLocalPoint(t, position.x, position.z, scratchLocal);
+    boxWorldDir(t, scratchLocal.x - t.cx, scratchLocal.z - t.cz, scratchLocal2);
+    position.x = scratchLocal2.x + t.cx;
+    position.z = scratchLocal2.z + t.cz;
+    const vx = velocity.x * t.cos - velocity.z * t.sin;
+    const vz = velocity.x * t.sin + velocity.z * t.cos;
+    boxWorldDir(t, vx, vz, scratchLocal2);
+    velocity.x = scratchLocal2.x;
+    velocity.z = scratchLocal2.z;
   }
 
   /** Whether the wheels are at the surface of a slab other than `slab`, or on the ground. */
