@@ -2344,6 +2344,9 @@ const STREAM_EVERY_STEPS = 12;
 const LINK_MIN_M = 0.8;
 /** Walls lower than this can be seen over. */
 const EYE_HEIGHT_M = 1.7;
+/** Someone behind their line catches up at most this much faster than they walk, or at an easy stroll. */
+const CATCH_UP_PACE = 1.2;
+const CATCH_UP_MIN_MS = 1.1;
 /** A walker further than this from where they should be stops and walks back to their line. */
 const OFF_LINE_M = 2;
 
@@ -2770,7 +2773,7 @@ export class PedestrianAISystem extends System {
           const dpx = targetX - ped.position.x;
           const dpz = targetZ - ped.position.z;
           const dLen = Math.hypot(dpx, dpz);
-          const maxStep = Math.max(ped.walkSpeed * 1.45, 2.2) * ctx.dt;
+          const maxStep = Math.max(ped.walkSpeed * CATCH_UP_PACE, CATCH_UP_MIN_MS) * ctx.dt;
           if (dLen > 0.001) {
             const move = Math.min(dLen, Math.min(maxStep, dLen * Math.min(1, 4 * ctx.dt)));
             ped.position.x += (dpx / dLen) * move;
