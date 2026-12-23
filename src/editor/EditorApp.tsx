@@ -13,6 +13,7 @@ import { describeEdit, entityName, namesOf } from './editNames';
 import { canTurn, duplicateEntities, entitiesInBox, groupCentre, moveEntities, removeEntities, turnEntities } from './groupEdits';
 import { outlineBounds, placeBar, SelectionBar } from './SelectionBar';
 import { ShortcutList } from './ShortcutList';
+import { gateHandles, gateMission, gateWith, missionGates, PlanGate, resetGate, setGateYaw, turnGate, widenGate } from './gateEdits';
 import { Inspector } from './Inspector';
 import { SchemaForm } from './SchemaForm';
 import { levelFields, missionFields, populationFields } from './schemaFields';
@@ -168,7 +169,7 @@ export function EditorApp() {
   const [showRacingLine, setShowRacingLine] = useState(false);
   const [flyingPathIndex, setFlyingPathIndex] = useState<number | null>(null);
   /** The drag in progress with the select tool: moving the selection (from where), or turning it. */
-  const grab = useRef<{ mode: 'move' | 'rotate'; x: number; z: number; moved: boolean } | null>(null);
+  const grab = useRef<{ mode: 'move' | 'rotate' | 'gate-way' | 'gate-width'; x: number; z: number; moved: boolean } | null>(null);
   const painted = useRef(new Set<string>());
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -283,7 +284,10 @@ export function EditorApp() {
     setPending({ doc: r.doc, indices: copies });
   };
   const turnSelection = (way: 1 | -1) => {
-    if (doc && picked.length > 0) commit(turnEntities(doc, picked, (way * Math.PI) / 12));
+    if (!doc || picked.length === 0) return;
+    const by = (way * Math.PI) / 12;
+    if (gate && !turnsItself && selected !== null) commit(setGateYaw(doc, selected, Math.atan2(-gate.nx, -gate.nz) + by));
+    else commit(turnEntities(doc, picked, by));
   };
   const deleteSelection = () => {
     if (!doc || picked.length === 0) return;
@@ -527,10 +531,22 @@ export function EditorApp() {
     if (!live || picked.length === 0) return null;
     return { indices: picked, ...groupCentre(live, picked), canRotate: picked.length === 1 && hasYaw(live.entities![picked[0]]) };
   }, [live, picked]);
+  /** The race gate of the checkpoint selected, as the game has it, and where a drag has it now. */
+  const openGate = useMemo(() => {
+    const e = doc && selected !== null ? doc.entities?.[selected] : undefined;
+    if (!doc || !opened.level || !opened.bake || e?.kind !== 'marker') return null;
+    const mission = gateMission(doc, e.id, missionId);
+    return (mission && missionGates(opened.level, opened.bake, mission).find((g) => g.id === e.id)) || null;
+  }, [doc, opened, selected, missionId]);
+  const gateMarker = live && selected !== null ? live.entities![selected] : null;
+  const gate = openGate && gateMarker?.kind === 'marker' ? gateWith(openGate, gateMarker) : null;
+  /** A checkpoint's own facing means nothing in a race, unless one starts there too. */
+  const turnsItself = !gate || !!doc?.missions?.some((m) => m.start === gate.id);
   /** Turns the one thing selected to face (dx, dz) from its middle. */
   const turnTo = (dx: number, dz: number) => {
     if (!doc || selected === null) return;
-    preview(rotateEntityTo(doc, selected, Math.round(facingYaw(dx, dz) / ROTATE_SNAP) * ROTATE_SNAP), picked);
+    if (gate && !turnsItself) preview(turnGate(doc, selected, gate.x + dx, gate.z + dz), picked);
+    else preview(rotateEntityTo(doc, selected, Math.round(facingYaw(dx, dz) / ROTATE_SNAP) * ROTATE_SNAP), picked);
   };
   const select = (hit: number | null, add: boolean) => {
     if (!add) setSelected(hit);
@@ -559,7 +575,7 @@ export function EditorApp() {
     if (!doc || toolName === 'pan') return null;
     if (toolName === 'select') {
       const sel = selected;
-      const handle = (pxPerM: number) => (sel !== null && !carry ? rotateHandle(live!.entities![sel], pickedOutlines[0].shapes[0], pxPerM) : null);
+      const handle = (pxPerM: number) => (sel !== null && !carry && turnsItself ? rotateHandle(live!.entities![sel], pickedOutlines[0].shapes[0], pxPerM) : null);
       const selPoints = sel !== null ? outlinePoints(live!.entities![sel]) : null;
       const selHandles = sel !== null && selPoints && !carry ? pointHandles(selPoints, isClosedOutline(live!.entities![sel])) : null;
       return {
@@ -592,6 +608,15 @@ export function EditorApp() {
             setBox({ a: w, b: w });
             return true;
           }
+          if (gate && !carry) {
+            const near = (p: { x: number; z: number }) => Math.hypot(w.x - p.x, w.z - p.z) <= HANDLE_PX / pxPerM;
+            const h = gateHandles(gate, GATE_GAP_PX / pxPerM);
+            const mode = near(h.way) ? 'gate-way' : h.ends.some(near) ? 'gate-width' : null;
+            if (mode) {
+              grab.current = { mode, x: w.x, z: w.z, moved: true };
+              return true;
+            }
+          }
           const hnd = handle(pxPerM);
           if (hnd && Math.hypot(w.x - hnd.x, w.z - hnd.z) <= HANDLE_PX / pxPerM) {
             grab.current = { mode: 'rotate', x: w.x, z: w.z, moved: true };
@@ -618,6 +643,10 @@ export function EditorApp() {
           }
           const g = grab.current;
           if (!g) return;
+          if (g.mode === 'gate-way' || g.mode === 'gate-width') {
+            if (sel !== null && gate) preview(g.mode === 'gate-way' ? turnGate(doc, sel, w.x, w.z) : widenGate(doc, sel, gate, w.x, w.z), picked);
+            return;
+          }
           if (g.mode === 'rotate') {
             const c = pickedOutlines[0].shapes[0];
             turnTo(w.x - c.x, w.z - c.z);
@@ -665,6 +694,7 @@ export function EditorApp() {
             ctx.setLineDash([]);
           }
           if (selHandles) drawHandles(ctx, view, selHandles);
+          if (gate && !carry) drawGate(ctx, view, gate);
           const hnd = handle(view.pxPerM);
           if (hnd) {
             ctx.strokeStyle = '#f59e0b';
@@ -996,7 +1026,7 @@ export function EditorApp() {
         }
       },
     };
-  }, [doc, live, pending, carry, box, picked, pickedOutlines, overPicked, toolName, axis, fill, dragRoad, cursor, cells, opened.catalog, opened.bake, outlines, selected, placing, missionIndex, draft, selectedPath, pathStyle, pathHeight, areaKind, channelWidth, checkpointRadius, checkpointAutoOrient]);
+  }, [doc, live, pending, carry, box, picked, pickedOutlines, overPicked, gate, turnsItself, toolName, axis, fill, dragRoad, cursor, cells, opened.catalog, opened.bake, outlines, selected, placing, missionIndex, draft, selectedPath, pathStyle, pathHeight, areaKind, channelWidth, checkpointRadius, checkpointAutoOrient]);
 
 
   const scene = useMemo<PlanScene | null>(() => {
@@ -1009,6 +1039,7 @@ export function EditorApp() {
       mapColors: themeMapColors(theme, opened.catalog),
       layers,
       missionId,
+      gates: missionId ? missionGates(opened.level, opened.bake, missionId) : [],
       showStreamingCells,
       showRacingLine,
     };
@@ -1026,11 +1057,22 @@ export function EditorApp() {
         onTurn={turnSelection}
         onCopy={copySelection}
         onDelete={deleteSelection}
+        gate={gate && doc && selected !== null ? { widthM: gate.halfM * 2, set: gateMarker?.kind === 'marker' && (gateMarker.gate?.yawRad ?? gateMarker.gate?.widthM) !== undefined, onReset: () => commit(resetGate(doc, selected)) } : undefined}
       />
     ) : null;
   const barOverPlan = (view: PlanView): ReactNode => {
     const b = toolName === 'select' && bar ? outlineBounds(pickedOutlines) : null;
     if (!b) return null;
+    if (gate) {
+      // Clear of the gate's handles too.
+      const h = gateHandles(gate, GATE_GAP_PX / view.pxPerM);
+      for (const e of [h.way, ...h.ends]) {
+        b.x0 = Math.min(b.x0, e.x);
+        b.x1 = Math.max(b.x1, e.x);
+        b.z0 = Math.min(b.z0, e.z);
+        b.z1 = Math.max(b.z1, e.z);
+      }
+    }
     const p = worldToScreen(view, b.x0, b.z0);
     const q = worldToScreen(view, b.x1, b.z1);
     // On the side its turning handle does not point to.
@@ -1200,7 +1242,9 @@ export function EditorApp() {
                 <p className="bg-slate-950/90 border border-slate-700 px-2 py-1 text-xs text-slate-300" data-testid="select-hint">
                   {carry
                     ? 'Click where it should go · Esc puts it back'
-                    : picked.length > 0
+                    : gate
+                      ? 'Drag the pink arrow to turn the race gate, its ends to widen it'
+                      : picked.length > 0
                       ? 'Drag it to move it · Shift-click to select more'
                       : 'Click a building, prop or marker to change it · drag to look around'}
                 </p>
@@ -1315,7 +1359,7 @@ export function EditorApp() {
                     />
                     m
                   </label>
-                  <label className="flex items-center gap-1 cursor-pointer" title="Align gate direction along the route vector">
+                  <label className="flex items-center gap-1 cursor-pointer" title="Turn the new marker along the route; its race gate follows the road">
                     <input
                       type="checkbox"
                       checked={checkpointAutoOrient}
@@ -1909,6 +1953,8 @@ const MARKER_ITEM = '__marker';
 /** Rotate handle size and distance beyond the outline, in screen pixels. */
 const HANDLE_PX = 9;
 const HANDLE_GAP_PX = 22;
+/** The gate's arrow reaches this far past its ring. */
+const GATE_GAP_PX = 34;
 /** Dragging the rotate handle turns in 5° steps; Q and E turn 15°. */
 const ROTATE_SNAP = Math.PI / 36;
 
@@ -1926,6 +1972,43 @@ function rotateHandle(e: NonNullable<LevelDoc['entities']>[number], shape: Entit
   const yaw = (e as { yawRad?: number }).yawRad ?? 0;
   const reach = (shape.type === 'box' ? Math.max(shape.w, shape.d) / 2 : 0) + HANDLE_GAP_PX / pxPerM;
   return { x: shape.x - Math.sin(yaw) * reach, z: shape.z - Math.cos(yaw) * reach };
+}
+
+/** The selected checkpoint's race gate with its handles: an arrow to turn it, an end each side to widen it. */
+function drawGate(ctx: CanvasRenderingContext2D, view: PlanView, g: PlanGate): void {
+  const h = gateHandles(g, GATE_GAP_PX / view.pxPerM);
+  const c = worldToScreen(view, g.x, g.z);
+  const tip = worldToScreen(view, h.way.x, h.way.z);
+  const [a, b] = h.ends.map((p) => worldToScreen(view, p.x, p.z));
+  for (const [color, width] of [['#0f172a', 7], ['#f472b6', 4]] as const) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.moveTo(c.x, c.y);
+    ctx.lineTo(tip.x, tip.y);
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#f472b6';
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = 1.5;
+  const s = HANDLE_PX * 0.7;
+  for (const e of [a, b]) {
+    ctx.fillRect(e.x - s, e.y - s, s * 2, s * 2);
+    ctx.strokeRect(e.x - s, e.y - s, s * 2, s * 2);
+  }
+  ctx.save();
+  ctx.translate(tip.x, tip.y);
+  ctx.rotate(Math.atan2(g.nz, g.nx));
+  ctx.beginPath();
+  ctx.moveTo(HANDLE_PX * 1.3, 0);
+  ctx.lineTo(-HANDLE_PX * 0.8, -HANDLE_PX);
+  ctx.lineTo(-HANDLE_PX * 0.8, HANDLE_PX);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
 }
 
 function strokeShape(ctx: CanvasRenderingContext2D, view: PlanView, sh: EntityShape, fill = false): void {

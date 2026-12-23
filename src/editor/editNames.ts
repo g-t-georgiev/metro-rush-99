@@ -34,7 +34,7 @@ export function describeEdit(before: LevelDoc, after: LevelDoc, catalog: Content
     if (a.length !== b.length) return 'fill block';
     const changed = b.flatMap((e, i) => (e === a[i] ? [] : [{ from: a[i] as Record<string, unknown>, to: e }]));
     const keys = new Set(changed.flatMap(({ from, to }) => [...Object.keys(from), ...Object.keys(to)].filter((k) => from[k] !== (to as Record<string, unknown>)[k])));
-    const what = keys.has('yawRad') ? 'turn' : [...keys].every((k) => PLACE_KEYS.includes(k)) ? 'move' : 'change';
+    const what = keys.has('gate') ? 'change gate' : keys.has('yawRad') ? 'turn' : [...keys].every((k) => PLACE_KEYS.includes(k)) ? 'move' : 'change';
     return `${what} ${namesOf(changed.map((c) => c.to), catalog)}`;
   }
   if (before.roads !== after.roads) {

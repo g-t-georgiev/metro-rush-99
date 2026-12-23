@@ -1,5 +1,6 @@
 import type { Level, Material } from '@metro/content';
 import { CityBake } from '@metro/sim/game/cityBake';
+import type { PlanGate } from './gateEdits';
 import { DEFAULT_CHECKPOINT_RADIUS_M } from '@metro/sim/game/missions';
 import {
   solveMissionRibbon,
@@ -42,6 +43,8 @@ export interface PlanScene {
   layers: PlanLayers;
   /** The mission whose route is drawn, if any. */
   missionId?: string | null;
+  /** That mission's race gates, in order, as the game works them out. */
+  gates?: readonly PlanGate[];
   /** Draws 160 m streaming grid cells for world-partition budget inspection. */
   showStreamingCells?: boolean;
   /** Draws the solved Outside-Apex-Outside TrackRibbon and braking zones for the selected mission. */
@@ -396,8 +399,9 @@ export function drawPlan(ctx: CanvasRenderingContext2D, view: PlanView, scene: P
       ctx.stroke();
     }
 
-    // Gate footprint ring + perpendicular swept gate bar + forward direction tick.
-    for (const c of route.checkpoints) {
+    // Gate footprint ring + the gate's line across the road + the way through it.
+    route.checkpoints.forEach((c, i) => {
+      const g = scene.gates?.[i];
       ctx.fillStyle = 'rgba(244,114,182,0.16)';
       ctx.strokeStyle = C.checkpoint;
       ctx.lineWidth = 2 * px;
@@ -406,21 +410,19 @@ export function drawPlan(ctx: CanvasRenderingContext2D, view: PlanView, scene: P
       ctx.fill();
       ctx.stroke();
 
-      const fx = -Math.sin(c.yawRad);
-      const fz = -Math.cos(c.yawRad);
-      const rx = Math.cos(c.yawRad);
-      const rz = -Math.sin(c.yawRad);
+      if (!g) return;
+      const { nx: fx, nz: fz, halfM } = g;
       ctx.lineWidth = 3 * px;
       ctx.beginPath();
-      ctx.moveTo(c.x - rx * c.radius, c.z - rz * c.radius);
-      ctx.lineTo(c.x + rx * c.radius, c.z + rz * c.radius);
+      ctx.moveTo(c.x - fz * halfM, c.z + fx * halfM);
+      ctx.lineTo(c.x + fz * halfM, c.z - fx * halfM);
       ctx.stroke();
       ctx.lineWidth = 2 * px;
       ctx.beginPath();
       ctx.moveTo(c.x, c.z);
       ctx.lineTo(c.x + fx * Math.max(c.radius * 0.85, 8 * px), c.z + fz * Math.max(c.radius * 0.85, 8 * px));
       ctx.stroke();
-    }
+    });
 
     if (scene.showRacingLine && scene.missionId) {
       const mDef = routeMission;
@@ -501,13 +503,15 @@ export function drawPlan(ctx: CanvasRenderingContext2D, view: PlanView, scene: P
       ctx.arc(p.x, p.y, 5, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      // Facing: a car at yaw h drives toward (-sin h, -cos h).
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(p.x, p.y);
-      ctx.lineTo(p.x - Math.sin(e.yawRad) * 14, p.y - Math.cos(e.yawRad) * 14);
-      ctx.stroke();
+      // Facing: a car at yaw h drives toward (-sin h, -cos h). A checkpoint's own facing means nothing: its gate has one.
+      if (starts.has(e.id) || !checkpoints.has(e.id)) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x - Math.sin(e.yawRad) * 14, p.y - Math.cos(e.yawRad) * 14);
+        ctx.stroke();
+      }
       // All labels once zoomed in; before that only the shown mission's, so they don't pile up.
       const onRoute = !!route && (route.checkpoints.some((c) => c.id === e.id) || scene.level.missions.find((m) => m.id === scene.missionId)?.start === e.id);
       if (s > 1.6 || onRoute) {
