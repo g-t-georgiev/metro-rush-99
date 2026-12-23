@@ -31,7 +31,7 @@ import type { ReplayCameraMode, ReplayShotKind } from '@metro/sim/sim/replayDire
 import type { TimeTrialHud } from './timeTrial';
 import { SPLASH_MESSAGE } from '@metro/sim/game/river';
 import type { CityRoadGraph } from '@metro/sim/game/cityBake';
-import { planRoadRoute, RoutePoint } from '@metro/sim/game/roadRoute';
+import { GuidedCar, planGuideRoute, RoutePoint } from '@metro/sim/game/roadRoute';
 import type { WorldSettings } from './services/SettingsService';
 import type { DrivetrainType, VehicleArchetypeId, VehicleArchetypeSpec } from '@metro/sim/game/vehicles';
 
@@ -309,6 +309,8 @@ export interface TelemetrySources {
 }
 
 const tmpForward: Vec3 = vec3.create();
+/** The middle of a car is about this far above the road. */
+const RIDE_HEIGHT_M = 0.6;
 let gpsCacheGraph: CityRoadGraph | undefined;
 let gpsCacheFromX = 0;
 let gpsCacheFromZ = 0;
@@ -318,24 +320,23 @@ let gpsCachePath: RoutePoint[] = [];
 
 function resolveGpsPath(
   graph: CityRoadGraph | undefined,
-  fromX: number,
-  fromZ: number,
+  car: GuidedCar,
   target: { x: number; z: number } | null,
 ): RoutePoint[] {
   if (!graph || !target || graph.nodes.length === 0) return [];
   if (
     gpsCacheGraph === graph &&
-    Math.hypot(fromX - gpsCacheFromX, fromZ - gpsCacheFromZ) < 8 &&
+    Math.hypot(car.x - gpsCacheFromX, car.z - gpsCacheFromZ) < 8 &&
     Math.hypot(target.x - gpsCacheToX, target.z - gpsCacheToZ) < 1.5
   ) {
     return gpsCachePath;
   }
   gpsCacheGraph = graph;
-  gpsCacheFromX = fromX;
-  gpsCacheFromZ = fromZ;
+  gpsCacheFromX = car.x;
+  gpsCacheFromZ = car.z;
   gpsCacheToX = target.x;
   gpsCacheToZ = target.z;
-  gpsCachePath = planRoadRoute(graph, fromX, fromZ, target.x, target.z);
+  gpsCachePath = planGuideRoute(graph, car, target.x, target.z);
   return gpsCachePath;
 }
 
@@ -430,7 +431,11 @@ export function buildTelemetry(src: TelemetrySources): TelemetrySnapshot {
       challenge: null,
     },
     mission: missionHud,
-    gpsPath: resolveGpsPath(src.city.roadGraph, vehicle.position.x, vehicle.position.z, gpsTarget),
+    gpsPath: resolveGpsPath(
+      src.city.roadGraph,
+      { x: vehicle.position.x, y: vehicle.position.y - RIDE_HEIGHT_M, z: vehicle.position.z, facingX: tmpForward.x, facingZ: tmpForward.z },
+      gpsTarget,
+    ),
     // A copy: the session changes its own as the run goes on.
     timeTrial: src.timeTrial
       ? {
