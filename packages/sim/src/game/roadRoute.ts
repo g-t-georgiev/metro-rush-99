@@ -110,6 +110,9 @@ export function findRoadPath(graph: CityRoadGraph, fromId: number, toId: number,
   return [];
 }
 
+/** A car this near the middle of a road, or nearer, is on it (its sidewalk included). */
+const ON_ROAD_M = 14;
+
 /**
  * Waypoints that take a car from (fromX, fromZ) to the target along the roads:
  * the intersections between them, then the target itself. An intersection the
@@ -134,15 +137,22 @@ export function planRoadRoute(
   const points: RoutePoint[] = ids.map((id) => ({ x: graph.nodes[id].x, z: graph.nodes[id].z }));
   const dist = (a: RoutePoint, b: RoutePoint) => Math.hypot(a.x - b.x, a.z - b.z);
 
-  // Already between the first two corners: head straight for the second.
+  // Already on the road between the first two corners: head straight for the second.
+  // From beside it that line could run through a building.
   const from = { x: fromX, z: fromZ };
-  if (points.length >= 2 && dist(from, points[1]) < dist(points[0], points[1])) points.shift();
+  if (points.length >= 2 && dist(from, points[1]) < dist(points[0], points[1]) && distanceToLine(points[0], points[1], from) < ON_ROAD_M) points.shift();
   // The target sits between the last two corners: stop at it rather than overshoot.
   const n = points.length;
   if (n >= 2 && dist(points[n - 2], target) < dist(points[n - 2], points[n - 1])) points.pop();
 
   points.push(target);
   return points;
+}
+
+/** How far `p` is from the straight line between `a` and `b`. */
+function distanceToLine(a: RoutePoint, b: RoutePoint, p: RoutePoint): number {
+  const [dx, dz] = [b.x - a.x, b.z - a.z];
+  return Math.abs((p.x - a.x) * dz - (p.z - a.z) * dx) / (Math.hypot(dx, dz) || 1);
 }
 
 /** A driver to guide: where the car is, and which way it faces on the plan (need not be a unit vector). */

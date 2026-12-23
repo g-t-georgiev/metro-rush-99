@@ -118,7 +118,7 @@ import { AgentImpactEvent, HonkEvent } from './events';
 import { EdgeExit, reentryExit } from '../game/edgeExits';
 import { advanceGates, courseDistance, RaceCourse } from '../game/raceGates';
 import { isPatrolNode, isTrafficNode, patrolWays, trafficWays } from '../game/oneWay';
-import { laneFor, laneToJoin } from '../game/lanes';
+import { laneFor, laneToJoin, START_STREET_M } from '../game/lanes';
 import { CityResource, MissionResource } from './resources';
 
 /** A chasing cop this close lunges straight at the player instead of leading them. */
@@ -158,6 +158,15 @@ const LOST_LEVEL_M = 1.6;
 const LOST_REROUTE_SEC = 1.5;
 /** One that cannot find back in this long is put on another road, when nobody can see either place. */
 const LOST_GIVE_UP_SEC = 10;
+/** A junction counts as reached up to this far past it. */
+const PASSED_REACH_M = 15;
+/** A car going round something is back in its lane this far before the junction. */
+const SWERVE_END_M = 12;
+/** Right turns sharper than this are driven at no more than this speed (m/s). */
+const TIGHT_TURN_RAD = 1.2;
+const TIGHT_TURN_SPEED = 5;
+/** How many links down a side street a driver knows whether it is a dead end. */
+const SIDE_STREET_LINKS = 6;
 /** A turn is over this far past its junction. */
 const TURN_EXIT_M = 10;
 const PATROL_CORNER_ACCEL = 6.5;
@@ -295,7 +304,10 @@ export class TrafficAISystem extends System {
     const nodes = city.roadGraph.nodes;
     const node = nodes[nodeId];
     const ways = trafficWays(node);
-    const nextId = ways[seed % ways.length];
+    // Not onto a short link: the car would start in the middle of a junction.
+    const streets = ways.filter((n) => Math.hypot(nodes[n].x - node.x, nodes[n].z - node.z) >= START_STREET_M);
+    const from = streets.length > 0 ? streets : ways;
+    const nextId = from[seed % from.length];
     const nextNode = nodes[nextId];
     if (!nextNode) return false;
 
@@ -696,7 +708,11 @@ export class TrafficAISystem extends System {
         ? Math.min(7.5, Math.max(5.5, (edge?.halfWidth ?? 8) * 0.65))
         : Math.min(10.5, Math.max(6.5, (edge?.halfWidth ?? 8) * 0.85));
       // A road out of town: drive out (unseen) and come back in at another, instead of turning round.
-      if (distToNode < switchDist && tgtNode.neighbors.length === 1) {
+      // There, or past it on the road's own ground: one that went round something may never come near its lane point.
+      const past = (body.position.x - tgtNode.x) * segUx + (body.position.z - tgtNode.z) * segUz;
+      const aside = Math.abs((body.position.x - tgtNode.x) * rightX + (body.position.z - tgtNode.z) * rightZ);
+      const reached = distToNode < switchDist || (past > 0 && past < PASSED_REACH_M && aside < (edge?.halfWidth ?? 8) + 2);
+      if (reached && tgtNode.neighbors.length === 1) {
         if (this.driveOutOfTown(city, route, brain, kin, id, player.position, turnSeed)) continue;
         if (tgtNode.trafficOut?.length === 0 && this.exitByNode.has(tgtNode.id)) {
           // One-way out of town: it waits at the closed gate until nobody sees it leave.
@@ -704,7 +720,7 @@ export class TrafficAISystem extends System {
           continue;
         }
       }
-      if (distToNode < switchDist && tgtNode.neighbors.length > 0) {
+      if (reached && tgtNode.neighbors.length > 0) {
         advanceRouteStreamed(route, nodes, turnSeed, player.position.x, player.position.z, city.halfExtent);
         curNode = nodes[route.currentNodeId];
         tgtNode = nodes[route.targetNodeId];
@@ -778,14 +794,14 @@ export class TrafficAISystem extends System {
       // Brake in time for the turn ahead, so the car takes it on the road instead of running wide.
       const turnTo = route.nextNodeId >= 0 ? nodes[route.nextNodeId] : undefined;
       if (turnTo) {
-        const corner = cornerSpeed(turnAngle(curNode, segNode, turnTo), TRAFFIC_CORNER_ACCEL);
+        const corner = trafficCornerSpeed(curNode, segNode, turnTo);
         const room = Math.max(0, distToCentre - (edge?.halfWidth ?? 8));
         desiredSpeed = Math.min(desiredSpeed, Math.sqrt(corner * corner + 2 * TRAFFIC_BRAKE * room));
       }
       // Still coming out of the last turn: hold its speed.
       const cameFrom = route.prevNodeId >= 0 ? nodes[route.prevNodeId] : undefined;
       if (cameFrom && sLen - distToCentre < TURN_EXIT_M) {
-        desiredSpeed = Math.min(desiredSpeed, cornerSpeed(turnAngle(cameFrom, curNode, segNode), TRAFFIC_CORNER_ACCEL));
+        desiredSpeed = Math.min(desiredSpeed, trafficCornerSpeed(cameFrom, curNode, segNode));
       }
       // Hold short of the drawbridge while it is up or about to go up.
       const bridgeLimit = drawbridgeSpeedLimit(city, curNode, segNode, body.position.x, postedCruise, ctx.elapsedTime);
@@ -912,6 +928,8 @@ export class TrafficAISystem extends System {
       const along = (body.position.x - curNode.x) * segUx + (body.position.z - curNode.z) * segUz;
       const maxCarrot = Math.min(18, Math.max(7.5, (edge?.halfWidth ?? 10) * 1.4));
       const baseCarrot = clamp(8 + speedNow * 0.4, 8, maxCarrot);
+      // Back in lane for the junction.
+      if (distToCentre < SWERVE_END_M) brain.swerveTimer = 0;
       const isPullingOut = brain.swerveTimer > 0 || brain.yieldOffset > 0.05;
       const carrotDist = isPullingOut ? Math.max(baseCarrot, Math.min(14, segLen - along)) : baseCarrot;
       const aheadT = clamp(along + Math.max(carrotDist, 2), 2, segLen);
@@ -1690,7 +1708,7 @@ function resumePatrol(
   route.targetNodeId = nearest;
 }
 
-/** The roads on from `tgt` a driver from `cameFrom` would take: not one that doubles back, unless that is all there is. */
+/** The roads on from `tgt` a driver from `cameFrom` would take: not one that doubles back or only leads back, unless that is all there is. */
 function gentleWays(
   nodes: CitySim['roadGraph']['nodes'],
   cameFrom: number,
@@ -1700,7 +1718,28 @@ function gentleWays(
   const from = nodes[cameFrom];
   if (!from || ways.length < 2) return ways;
   const gentle = ways.filter((n) => n !== cameFrom && nodes[n] && turnAngle(from, tgt, nodes[n]) < HAIRPIN_RAD);
-  return gentle.length > 0 ? gentle : ways;
+  const through = gentle.filter((n) => leadsOn(nodes, nodes[n], tgt.id));
+  return through.length > 0 ? through : gentle.length > 0 ? gentle : ways;
+}
+
+/** Whether a driver who comes to `node` from `cameFrom` can go on without turning round, a few junctions of a side street ahead. A way out of town counts: cars leave by it. */
+function leadsOn(nodes: CitySim['roadGraph']['nodes'], node: CitySim['roadGraph']['nodes'][number], cameFrom: number): boolean {
+  for (let i = 0; i < SIDE_STREET_LINKS; i++) {
+    if (!node.neighbors.some((n) => n !== cameFrom)) return node.trafficOut?.length === 0;
+    const on = trafficWays(node).filter((n) => n !== cameFrom);
+    if (on.length !== 1) return on.length > 1;
+    cameFrom = node.id;
+    node = nodes[on[0]];
+  }
+  return true;
+}
+
+/** How fast traffic takes the turn at `b`: a right turn hugs the near corner, so it is a tight one. */
+function trafficCornerSpeed(a: { x: number; z: number }, b: { x: number; z: number }, c: { x: number; z: number }): number {
+  const angle = turnAngle(a, b, c);
+  const speed = cornerSpeed(angle, TRAFFIC_CORNER_ACCEL);
+  const right = (b.x - a.x) * (c.z - b.z) - (b.z - a.z) * (c.x - b.x) > 0;
+  return right && angle > TIGHT_TURN_RAD ? Math.min(speed, TIGHT_TURN_SPEED) : speed;
 }
 
 /** How sharply the road turns at `b`, coming from `a` and going on to `c` (0 straight on). */

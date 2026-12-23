@@ -5,6 +5,8 @@ import { type CityRoadEdge, edgeHeightAt, edgesNear } from './roadNetwork';
 
 /** The right-hand lane of a road that does not say where its lanes are, metres from its centre line. */
 export const DEFAULT_LANE_M = 4.2;
+/** Cars start on a street at least this long, where there is one. */
+export const START_STREET_M = 25;
 /** A car joins a road at most this far above or below it. */
 const JOIN_LEVEL_M = 1.2;
 /** Where to look for a road round a lost car. */

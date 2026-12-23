@@ -16,7 +16,7 @@ import { AgentPhysicsBody, RaycastVehicle, restRideHeight, vehicleConfigFromSpec
 import { CityRoadGraph } from './cityBake';
 import { cityCrosswalks, CROSSING_SPEED } from './crosswalks';
 import type { PedestrianLook, ResolvedPopulation } from './content/population';
-import { DEFAULT_LANE_M, laneFor, lanePose } from './lanes';
+import { DEFAULT_LANE_M, laneFor, lanePose, START_STREET_M } from './lanes';
 import { buildEdgeLookup, roadEdgeKey } from './roadNetwork';
 import { generateTrafficPlateCode, pickTrafficPaintTint } from './trafficBubble';
 import type { VehicleArchetypeSpec } from './vehicles';
@@ -47,9 +47,12 @@ function laneStarts(roadGraph: CityRoadGraph, open: CityRoadGraph['nodes'], ways
     const lane = laneFor(lookup.get(roadEdgeKey(n.id, to)), id, DEFAULT_LANE_M);
     return { from: n.id, to, ...lanePose(nodes, n.id, to, lane, Math.min(START_ALONG_M, length(to) * 0.5)) };
   };
+  const good = (s: ReturnType<typeof inLane>) =>
+    Math.hypot(nodes[s.to].x - nodes[s.from].x, nodes[s.to].z - nodes[s.from].z) >= START_STREET_M &&
+    placed.every((p) => Math.hypot(p.x - s.x, p.z - s.z) >= START_CLEAR_M);
   return (id: number, first: number) => {
     let start = inLane(open[first % open.length], id);
-    for (let k = 1; k < open.length && placed.some((p) => Math.hypot(p.x - start.x, p.z - start.z) < START_CLEAR_M); k++) start = inLane(open[(first + k) % open.length], id);
+    for (let k = 1; k < open.length && !good(start); k++) start = inLane(open[(first + k) % open.length], id);
     placed.push(start);
     return start;
   };
