@@ -2740,9 +2740,9 @@ export class PedestrianAISystem extends System {
         }
       }
 
-      // Keep pedestrians out of solid buildings and walls: every step of a dive, now and then at a walk.
-      if (city?.spatialGrid && (ped.diveTimer > 0 || (this.tick + i) % WALL_CHECK_EVERY_STEPS === 0)) {
-        keepPedestrianOutOfWalls(ped, this.pedBody, city, this.nearbyColliders);
+      // Keep pedestrians out of solid buildings and walls: every step of a dive or along a wall, now and then otherwise.
+      if (city?.spatialGrid && (ped.diveTimer > 0 || ped.touchingWall || (this.tick + i) % WALL_CHECK_EVERY_STEPS === 0)) {
+        ped.touchingWall = keepPedestrianOutOfWalls(ped, this.pedBody, city, this.nearbyColliders);
       }
     }
   }

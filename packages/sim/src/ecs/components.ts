@@ -390,6 +390,8 @@ export class PedestrianBrainComponent extends Component {
   public walkSpeed = 1.6;
   public readonly baseWalkSpeed: number;
   public routeSegKey = -1;
+  /** A wall pushed them back at the last check, so they are checked every step. */
+  public touchingWall = false;
   public diveTimer = 0;
   public diveDuration = 0.68;
   public readonly diveVel: Vec3 = vec3.create();
