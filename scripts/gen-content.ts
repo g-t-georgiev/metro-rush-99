@@ -20,7 +20,8 @@ const check = process.argv.includes('--check');
 const stale: string[] = [];
 
 function emit(target: string, text: string): void {
-  const current = fs.existsSync(target) ? fs.readFileSync(target, 'utf8') : null;
+  // Git may check text out with Windows line endings: only the content counts.
+  const current = fs.existsSync(target) ? fs.readFileSync(target, 'utf8').replaceAll('\r\n', '\n') : null;
   if (current === text) return;
   if (check) {
     stale.push(path.relative(root, target));

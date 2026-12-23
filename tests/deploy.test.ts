@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import path from 'node:path';
 import type { WsServerMessage } from '@metro/shared';
 import { readServerConfig } from '../apps/server/src/config';
 import { DEFAULT_HUB_LIMITS, HubLimits, RealtimeHub } from '../apps/server/src/RealtimeHub';
@@ -11,7 +12,7 @@ describe('server config from the environment', () => {
     expect(c).toEqual({
       port: 3000,
       host: '0.0.0.0',
-      dbPath: '/srv/app/data/metro_rush.sqlite',
+      dbPath: path.resolve('/srv/app', 'data', 'metro_rush.sqlite'),
       authority: 'client',
       trustProxy: false,
       limits: DEFAULT_HUB_LIMITS,
@@ -33,7 +34,7 @@ describe('server config from the environment', () => {
     });
     expect(c.port).toBe(8080);
     expect(c.host).toBe('127.0.0.1');
-    expect(c.dbPath).toBe('/data/metro_rush.sqlite');
+    expect(c.dbPath).toBe(path.join('/data', 'metro_rush.sqlite'));
     expect(c.authority).toBe('server');
     expect(c.trustProxy).toBe(true);
     expect(c.limits).toMatchObject({ maxConnections: 64, maxConnectionsPerIp: 4, maxRooms: 10, maxPeersPerRoom: 6 });
