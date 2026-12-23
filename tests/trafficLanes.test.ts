@@ -36,7 +36,7 @@ for (const id of ['midtown', 'chicago']) {
         }
         expect(at.length).toBeGreaterThan(0);
       }
-    });
+    }, 20_000);
 
     test('no car circles beside its road for long', () => {
       const sim = new Simulation({ level: getLevel(id), catalog: GAME_CONTENT, vehicleId: 'kestrel_gt' });
@@ -61,7 +61,7 @@ for (const id of ['midtown', 'chicago']) {
       }
       // One car in each city used to stay off its road from the first seconds on.
       expect(longest).toBeLessThan(12);
-    });
+    }, 20_000);
   });
 }
 

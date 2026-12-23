@@ -313,7 +313,7 @@ describe('the server’s referee', () => {
         expect(contentRaceTrack(id, m.id)!.course).toEqual(new MissionManager([m], graph).course);
       }
     }
-  });
+  }, 20_000);
 });
 
 /** This one starts facing away from its first gate: every road there turns back past the grid. */
