@@ -99,6 +99,9 @@ skill says something else, these rules win:
   `pending` (the outlines are drawn from it) and becomes the open level, checked
   and baked, on the drop: never commit an edit per pointer move. Cars, markers
   and structures all face (-sin yaw, -cos yaw);
+  `gateEdits.ts` gives the plan its race gates from the game's own
+  `raceCourse` and edits a marker's `gate` with handles on the map (a
+  checkpoint's own yaw means nothing in a race);
   `viewport.ts` is the 2D plan camera; `Preview3D.tsx` is the 3D view
   (Plan / Split / 3D in the toolbar), built with the game's own
   `createCityWorld` and `WebGL2Renderer` from the editor's bake and rebuilt
