@@ -98,6 +98,8 @@ import {
   YIELD_COOLDOWN_SEC,
   YIELD_CURB_EXTRA_M,
   YIELD_DURATION_SEC,
+  peopleSpeedLimit,
+  type PersonOnRoad,
   YIELD_HONK_RANGE_M,
   YIELD_MAX_SHIFT_M,
   YIELD_PED_CLEAR_M,
@@ -226,6 +228,8 @@ export class TrafficAISystem extends System {
   private readonly obstaclePool: TrafficObstacle[] = [];
   private readonly losScratch: StaticCollider[] = [];
   private readonly pedPositions: Array<{ x: number; y: number; z: number }> = [];
+  /** Everyone crossing a road right now. */
+  private readonly crossers: PersonOnRoad[] = [];
   private readonly reservations = new IntersectionReservationTable();
   private edgeLookupFor: readonly CityRoadEdge[] | undefined;
   private edgeLookup = new Map<string, CityRoadEdge>();
@@ -578,9 +582,14 @@ export class TrafficAISystem extends System {
       }
     }
     this.pedPositions.length = 0;
+    this.crossers.length = 0;
     const pedIds = world.query(PedestrianBrainComponent);
     for (let k = 0; k < pedIds.length; k++) {
-      const pPos = world.requireComponent(pedIds[k], PedestrianBrainComponent).position;
+      const ped = world.requireComponent(pedIds[k], PedestrianBrainComponent);
+      const pPos = ped.position;
+      if (ped.crossing && ped.walkT > 0 && ped.walkT < 1) {
+        this.crossers.push({ x: pPos.x, z: pPos.z, vx: (pPos.x - ped.prevPosition.x) / ctx.dt, vz: (pPos.z - ped.prevPosition.z) / ctx.dt });
+      }
       this.pedPositions.push({ x: pPos.x, y: pPos.y, z: pPos.z });
     }
     const playerFwd = quat.getForward(vec3.create(), player.rotation);
@@ -802,6 +811,17 @@ export class TrafficAISystem extends System {
       const cameFrom = route.prevNodeId >= 0 ? nodes[route.prevNodeId] : undefined;
       if (cameFrom && sLen - distToCentre < TURN_EXIT_M) {
         desiredSpeed = Math.min(desiredSpeed, trafficCornerSpeed(cameFrom, curNode, segNode));
+      }
+      // People crossing its path, round the turn as well.
+      if (this.crossers.length > 0 && (segNode.y ?? 0) < 0.3) {
+        const turning = turnTo !== undefined && distToCentre < TURN_EXIT_M * 1.5;
+        const [a, b] = turning ? [segNode, turnTo] : [curNode, segNode];
+        const roadLen = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+        const via = steer.hasTarget ? { x: steer.targetX, z: steer.targetZ } : body.position;
+        desiredSpeed = Math.min(
+          desiredSpeed,
+          peopleSpeedLimit(selfObs, via, (b.x - a.x) / roadLen, (b.z - a.z) / roadLen, this.crossers, postedCruise, body.halfWidth ?? 0.9, body.halfLength ?? 2.2),
+        );
       }
       // Hold short of the drawbridge while it is up or about to go up.
       const bridgeLimit = drawbridgeSpeedLimit(city, curNode, segNode, body.position.x, postedCruise, ctx.elapsedTime);
