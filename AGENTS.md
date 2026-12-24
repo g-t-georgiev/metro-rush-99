@@ -638,6 +638,7 @@ skill says something else, these rules win:
   `main` for releases. Never commit directly to `main` or `dev`.
 - `.github/workflows/ci.yml` runs `bun install --frozen-lockfile`,
   `bun run lint`, `bun run test` and `bun run build` on every push and on PRs into `dev`/`main`.
+  A newer push cancels a branch's older run; every commit on `dev` and `main` keeps its own.
   Commit `bun.lock` whenever dependencies or workspaces change.
 - `.github/workflows/pages.yml` rebuilds GitHub Pages after each CI run and on
   branch deletion: every branch is built under `/b/<branch-slug>/` and the site
