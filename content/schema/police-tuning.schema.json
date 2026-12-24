@@ -170,6 +170,11 @@
           "exclusiveMinimum": 0,
           "description": "or this long, if they were just rammed"
         },
+        "fastMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "fleeing at least this fast is heat 2, m/s"
+        },
         "twoCops": {
           "type": "integer",
           "minimum": 2,
@@ -187,6 +192,7 @@
         "twoSec",
         "threeSec",
         "hitThreeSec",
+        "fastMs",
         "twoCops",
         "threeCops"
       ],
@@ -297,13 +303,84 @@
           "type": "number",
           "exclusiveMinimum": 0,
           "description": "or after this long"
+        },
+        "minAheadM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "it goes up at least this far down the road ahead of the player, m"
+        },
+        "maxAheadM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "and no further than this, m"
+        },
+        "gapM": {
+          "type": "number",
+          "minimum": 2.6,
+          "description": "there is always a gap this wide to slip through, m; a car is about 1.9 wide"
+        },
+        "maxCars": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4,
+          "description": "at most this many cars"
+        },
+        "againSec": {
+          "type": "object",
+          "properties": {
+            "amateur": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "professional": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          },
+          "required": [
+            "amateur",
+            "professional"
+          ],
+          "additionalProperties": false,
+          "description": "seconds until the next one, at heat 2"
+        },
+        "againTopSec": {
+          "type": "object",
+          "properties": {
+            "amateur": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "professional": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          },
+          "required": [
+            "amateur",
+            "professional"
+          ],
+          "additionalProperties": false,
+          "description": "and at heat 3"
+        },
+        "noPinSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "after the player breaks through, no cop rams them for this long"
         }
       },
       "required": [
         "minHeat",
         "callInM",
         "clearPastM",
-        "maxSec"
+        "maxSec",
+        "minAheadM",
+        "maxAheadM",
+        "gapM",
+        "maxCars",
+        "againSec",
+        "againTopSec",
+        "noPinSec"
       ],
       "additionalProperties": false
     },

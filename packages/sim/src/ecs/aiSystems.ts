@@ -17,6 +17,7 @@ import {
   flankInterceptPoint,
   pickRoadblockSite,
   pickSpacedPatrolNode,
+  roadblockCars,
   PoliceHeatLevel,
   RoadblockSite,
   roadblockSlots,
@@ -1287,6 +1288,10 @@ export class PolicePursuitSystem extends System {
   public escape: { copCount: number; started: boolean } | null = null;
   /** Seconds until the next roadblock may be set up. */
   private roadblockCooldown = 4;
+  /** How many there have been: each leaves its gap elsewhere. */
+  private roadblocksSet = 0;
+  /** Seconds left in which nobody rams a player who just broke through one. */
+  private noPinSec = 0;
   /** The player's camera, so no cop is moved into or out of view. */
   public frustum: VelocityCameraFrustum | null = null;
   private readonly sightScratch: StaticCollider[] = [];
@@ -1341,6 +1346,7 @@ export class PolicePursuitSystem extends System {
     collectCrossers(world, ctx.dt, this.crossers);
     let chasingNow = false;
     let felt = false;
+    this.noPinSec = Math.max(0, this.noPinSec - ctx.dt);
     const loseAfter = escape ? POLICE.escape.hiddenSec : POLICE.lose.hiddenSec[Math.max(1, this.heatLevel) - 1];
     this.recentImpactTimer = Math.max(0, this.recentImpactTimer - ctx.dt);
 
@@ -1377,6 +1383,7 @@ export class PolicePursuitSystem extends System {
       } else {
         if (hitPlayer) {
           if (p.chasing) p.ramCooldown = POLICE.chase.ramRecoverSec;
+          if (p.roadblock) this.noPinSec = POLICE.roadblock.noPinSec;
           p.chasing = true;
           p.roadblock = false;
           p.heatTimer = loseAfter;
@@ -1489,7 +1496,7 @@ export class PolicePursuitSystem extends System {
         const ramZ = player.position.z + player.velocity.z * 0.12;
         const closeIn = distToPlayer < POLICE.chase.ramRangeM && !crossesWater(city, body.position.x, body.position.z, ramX, ramZ);
 
-        if (closeIn && p.ramCooldown > 0) {
+        if (closeIn && (p.ramCooldown > 0 || this.noPinSec > 0)) {
           // Just rammed: ease off and stay on the player's tail.
           steer.seek(
             player.position.x + player.velocity.x * 0.4,
@@ -1850,11 +1857,10 @@ export class PolicePursuitSystem extends System {
   private updateRoadblock(
     world: ECSWorld,
     cops: readonly number[],
-    player: { position: { x: number; z: number }; velocity: { x: number; z: number } },
+    player: { position: { x: number; y: number; z: number }; velocity: { x: number; z: number } },
     dt: number,
   ): void {
     const { city } = world.requireResource(CityResource);
-    const nodes = city.roadGraph.nodes;
     // Without a camera (a server, a test) nobody is watching.
     const inView = (x: number, z: number): boolean =>
       this.frustum !== null && isSpotVisibleToPlayer(city, this.frustum, player.position.x, player.position.z, x, z, this.sightScratch);
@@ -1881,14 +1887,18 @@ export class PolicePursuitSystem extends System {
     this.roadblockCooldown = 2;
     const speed = Math.hypot(player.velocity.x, player.velocity.z);
     if (speed < 8) return;
-    const site = pickRoadblockSite(nodes, player.position.x, player.position.z, player.velocity.x, player.velocity.z);
+    const site = pickRoadblockSite(city.roadGraph, player.position, player.velocity.x, player.velocity.z);
     if (!site || inView(site.x, site.z)) return;
+    // Not on top of someone driving there.
+    if (this.obstacles.some((o) => Math.hypot(o.x - site.x, o.z - site.z) < (site.halfWidth ?? 10) + 4 && Math.abs((o.y ?? 0) - (site.y ?? 0)) < 3)) return;
+    const carLength = 2 * (cops.length > 0 ? (world.requireComponent(cops[0], KinematicBodyComponent).body.halfLength ?? 2.2) : 2.2);
+    const wanted = roadblockCars(site.halfWidth ?? 10, carLength);
 
     // Prefer dedicated blocker-role units first, then out-of-sight idle patrol cars.
     const available: number[] = [];
     for (const pass of ['blocker', 'patrol'] as const) {
       for (const id of cops) {
-        if (available.length === 2) break;
+        if (available.length === wanted) break;
         if (available.includes(id)) continue;
         if (!world.requireComponent(id, ActiveComponent).active) continue;
         const brain = world.requireComponent(id, PoliceBrainComponent);
@@ -1902,12 +1912,17 @@ export class PolicePursuitSystem extends System {
     }
     if (available.length === 0) return;
 
-    const slots = roadblockSlots(site, available.length);
+    const slots = roadblockSlots(site, available.length, carLength, this.roadblocksSet++);
+    // Each stands on this road, not on another that passes over or under it.
+    const roadY = site.y ?? 0;
+    const heights = slots.map((s) => (city.groundHeightAt ? city.groundHeightAt(s.x, s.z, roadY + 0.5) : roadY));
+    if (heights.some((h) => Math.abs(h - roadY) > 1)) return;
     for (let i = 0; i < available.length; i++) {
       const id = available[i];
       const { body } = world.requireComponent(id, KinematicBodyComponent);
       body.position.x = slots[i].x;
       body.position.z = slots[i].z;
+      body.position.y = (body.rideHeight ?? 0.65) + heights[i];
       body.headingRad = slots[i].headingRad;
       vec3.set(body.velocity, 0, 0, 0);
       body.stunTimer = 0;
@@ -1916,7 +1931,7 @@ export class PolicePursuitSystem extends System {
       brain.role = 'blocker';
     }
     this.roadblock = { site, cops: available, age: 0 };
-    this.roadblockCooldown = this.heatLevel >= 3 ? (this.difficulty === 'professional' ? 9 : 14) : this.difficulty === 'professional' ? 12 : 20;
+    this.roadblockCooldown = (this.heatLevel >= 3 ? POLICE.roadblock.againTopSec : POLICE.roadblock.againSec)[this.difficulty];
   }
 
   /** Send the roadblock's cars back to patrolling from the nearest junction. */
