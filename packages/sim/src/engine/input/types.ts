@@ -41,12 +41,12 @@ export const GAME_ACTION_LABELS: Record<GameAction, string> = {
   toggleHeadlights: 'Toggle Headlights',
   toggleRetro: '1999 Low-Res Mode',
   toggleFog: 'Toggle Distance Fog',
-  nextMission: 'Cycle Mission',
+  nextMission: 'Next Event',
   cycleRadio: 'Next Radio Station',
   toggleRearViewMirror: 'Toggle Rear-View Mirror',
   rewind: 'Rewind Time (Hold)',
   nitro: 'N2O Nitro Boost (Hold)',
-  openWorldMap: 'World Map / Fast Travel',
+  openWorldMap: 'Map / Fast Travel',
 };
 
 export type KeyBindingMap = Record<GameAction, string[]>;
@@ -69,12 +69,12 @@ export const DEFAULT_KEY_BINDINGS: KeyBindingMap = {
   toggleHeadlights: ['KeyH'],
   toggleRetro: ['KeyV'],
   toggleFog: ['KeyF'],
-  nextMission: ['KeyM'],
+  nextMission: ['KeyJ'],
   cycleRadio: ['KeyN'],
   toggleRearViewMirror: ['KeyU'],
   rewind: ['KeyX'],
   nitro: ['ShiftLeft', 'ShiftRight'],
-  openWorldMap: ['KeyY'],
+  openWorldMap: ['KeyM', 'KeyY'],
 };
 
 export interface DriveInputs {

@@ -39,6 +39,20 @@ export function rebindKey(current: Readonly<KeyBindingMap>, action: GameAction, 
 }
 
 /**
+ * Bindings saved before M became the map's key (it was the next event's, and
+ * the map had Y): whoever left those two alone gets the new keys, unless
+ * they gave J to something else. A choice of their own is kept.
+ */
+export function upgradeSavedBindings(saved: unknown): unknown {
+  if (!saved || typeof saved !== 'object') return saved;
+  const parsed = saved as Partial<Record<GameAction, unknown>>;
+  const { nextMission, openWorldMap, ...rest } = parsed;
+  if (String(nextMission) !== 'KeyM' || String(openWorldMap) !== 'KeyY') return saved;
+  const taken = Object.values(rest).some((keys) => Array.isArray(keys) && keys.includes(DEFAULT_KEY_BINDINGS.nextMission[0]));
+  return { ...rest, openWorldMap: DEFAULT_KEY_BINDINGS.openWorldMap, nextMission: taken ? [] : DEFAULT_KEY_BINDINGS.nextMission };
+}
+
+/**
  * Bindings loaded from storage: unknown actions and junk values are ignored,
  * missing actions get their defaults, and a key listed under several actions
  * (saved by older versions) stays only with the first of them.

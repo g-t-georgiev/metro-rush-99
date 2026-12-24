@@ -33,6 +33,8 @@ export interface HudLayout {
   drive: Rect;
   /** Damage, N2O and engine trouble. */
   bars: Rect;
+  /** The buttons for the map and the menu, top right. */
+  mapButton: Rect;
   menu: Rect;
   /** Touch screens: the button for the race standings. */
   rivals: Rect | null;
@@ -77,20 +79,21 @@ function desktop(screen: Readonly<HudScreen>): HudLayout {
   const top = a.t + 30 * s;
   const base = a.b - 32 * s;
 
-  const time: Rect = { x: x1 - 170 * s, y: top, w: 170 * s, h: 78 * s };
+  const menu: Rect = { x: x1 - 116 * s, y: top, w: 116 * s, h: 36 * s };
+  const mapButton: Rect = { x: menu.x - 8 * s - 98 * s, y: top, w: 98 * s, h: 36 * s };
+  const time: Rect = { x: x1 - 170 * s, y: top + 46 * s, w: 170 * s, h: 78 * s };
   // The mirror goes between the read-outs, or under them where that leaves too little room.
-  const beside = mirrorFrame({ width: W, height: H, top: top - 10, left: x0 + 330 * s, right: time.x });
+  const beside = mirrorFrame({ width: W, height: H, top: top - 10, left: x0 + 330 * s, right: mapButton.x });
   const target: Rect = { x: x0, y: top + 84 * s, w: 0, h: 52 * s };
   const mirror = beside ?? mirrorFrame({ width: W, height: H, top: bottom(target), left: x0, right: x1 });
-  const stats: Rect = { x: x0, y: top, w: (beside ? beside.x : time.x) - 12 * s - x0, h: 78 * s };
+  const stats: Rect = { x: x0, y: top, w: (beside ? beside.x : mapButton.x) - 12 * s - x0, h: 78 * s };
   target.w = stats.w;
 
   const map: Rect = { x: x0, y: base - 200 * s, w: 200 * s, h: 200 * s };
   const drive: Rect = { x: x1 - 300 * s, y: base - 176 * s, w: 300 * s, h: 176 * s };
-  const menu: Rect = { x: right(map) + 12 * s, y: base - 40 * s, w: 40 * s, h: 40 * s };
   const barsH = 106 * s;
   const bars: Rect = { x: a.r - 372 * s - 110 * s, y: a.b - 34 * s - barsH, w: 110 * s, h: barsH };
-  if (bars.x < right(menu) + 12 * s) {
+  if (bars.x < right(map) + 12 * s) {
     bars.x = x1 - bars.w;
     bars.y = drive.y - 8 * s - barsH;
   }
@@ -114,7 +117,7 @@ function desktop(screen: Readonly<HudScreen>): HudLayout {
       : { x: right(standings) + 12 * s, y: bottom(events) + 8 * s, w: x1 - right(standings) - 12 * s, h: lowest - bottom(events) - 8 * s };
 
   const font = { label: 20 * s, value: 52 * s, gear: 44 * s, speed: 116 * s, unit: 24 * s, small: 20 * s };
-  return { touch: false, scale: s, stats, target, time, map, credit, mirror, drive, bars, menu, rivals: null, standings, standingsRow, events, notices, buttons: null, font };
+  return { touch: false, scale: s, stats, target, time, map, credit, mirror, drive, bars, mapButton, menu, rivals: null, standings, standingsRow, events, notices, buttons: null, font };
 }
 
 /** A square measured from the usable area's right (or left) and bottom (or top) edges. */
@@ -167,7 +170,8 @@ function landscapeTouch(screen: Readonly<HudScreen>): HudLayout {
   const x0 = a.l + 24 * s;
   const map: Rect = { x: x0, y: a.t + 14 * s, w: 96 * s, h: 96 * s };
   const menu = place(a, s, { size: 44, right: 20, top: 14 });
-  const rivals: Rect = { ...menu, x: menu.x - 8 * s - menu.w };
+  const mapButton: Rect = { ...menu, x: menu.x - 8 * s - menu.w };
+  const rivals: Rect = { ...menu, x: mapButton.x - 8 * s - menu.w };
   const drive: Rect = { x: a.r - 234 * s, y: bottom(menu) + 4 * s, w: 152 * s, h: 98 * s };
   const left = a.l + 136 * s;
   const time: Rect = { x: a.l + 392 * s, y: a.t + 18 * s, w: 0, h: 48 * s };
@@ -183,7 +187,7 @@ function landscapeTouch(screen: Readonly<HudScreen>): HudLayout {
   const notices: Rect = { x: nx, y: ny, w: Math.min(buttons.horn.x, bars.x) - 12 * s - nx, h: a.b - 22 * s - ny };
   const credit: Rect = { x: x0, y: a.b - 17 * s, w: buttons.horn.x - x0, h: 14 * s };
   buttons.rewind.y = Math.max(buttons.rewind.y, bottom(menu) + 4);
-  return { touch: true, scale: s, stats, target, time, map, credit, mirror, drive, bars, menu, rivals, ...touchStandings(a, s, rivals), events: null, notices, buttons, font: touchFont(s) };
+  return { touch: true, scale: s, stats, target, time, map, credit, mirror, drive, bars, mapButton, menu, rivals, ...touchStandings(a, s, rivals), events: null, notices, buttons, font: touchFont(s) };
 }
 
 /** A phone or tablet held upright: the read-outs in rows, the pedals in the corners. */
@@ -196,7 +200,8 @@ function uprightTouch(screen: Readonly<HudScreen>): HudLayout {
   const map: Rect = { x: x0, y: a.t + 14 * s, w: 96 * s, h: 96 * s };
   const small = Math.max(MIN_TOUCH_PX, 44 * s);
   const menu: Rect = { x: x1 - small, y: a.t + 14 * s, w: small, h: small };
-  const rivals: Rect = { ...menu, x: menu.x - 8 * s - small };
+  const mapButton: Rect = { ...menu, x: menu.x - 8 * s - small };
+  const rivals: Rect = { ...menu, x: mapButton.x - 8 * s - small };
   const drive: Rect = { x: x1 - 152 * s, y: bottom(menu) + 8 * s, w: 152 * s, h: 98 * s };
   const row = Math.max(bottom(map), bottom(drive)) + 8 * s;
   const time: Rect = { x: x1 - 110 * s, y: row, w: 110 * s, h: 48 * s };
@@ -210,5 +215,5 @@ function uprightTouch(screen: Readonly<HudScreen>): HudLayout {
   const ny = bottom(bars) + 8 * s;
   const notices: Rect = { x: x0, y: ny, w: x1 - x0, h: Math.min(buttons.nitro.y, buttons.shiftUp.y) - 8 * s - ny };
   const credit: Rect = { x: x0, y: a.b - 17 * s, w: x1 - x0, h: 14 * s };
-  return { touch: true, scale: s, stats, target, time, map, credit, mirror, drive, bars, menu, rivals, ...touchStandings(a, s, rivals), events: null, notices, buttons, font: touchFont(s) };
+  return { touch: true, scale: s, stats, target, time, map, credit, mirror, drive, bars, mapButton, menu, rivals, ...touchStandings(a, s, rivals), events: null, notices, buttons, font: touchFont(s) };
 }

@@ -160,7 +160,7 @@ describe('rooms per city (client)', () => {
         getMapLayout: () => null,
         start() {},
         stop() {},
-        setPaused() {},
+        setPaused() {}, setMenuOpen() {}, canPause: true,
         captureSessionState: () => ({}),
         restoreSessionState() {},
         restorePreferences() {},
@@ -235,7 +235,7 @@ describe('rooms on a downloadable city', () => {
             rooms.push(world.roomOnStart);
           },
           stop() {},
-          setPaused() {},
+          setPaused() {}, setMenuOpen() {}, canPause: true,
           captureSessionState: () => ({}),
           restoreSessionState() {},
           restorePreferences() {},

@@ -64,6 +64,10 @@
   transform-origin: 0 0;
 }
 
+.font-hud {
+  font-family: var(--font-hud);
+}
+
 .font-display {
   font-family: var(--font-display);
 }

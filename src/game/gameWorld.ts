@@ -41,6 +41,7 @@ import { RealtimeClient } from '../network/RealtimeClient';
 import { NetSessionParams, openRoomId, readNetSessionParams } from '../network/sessionParams';
 import { OnlineRaceSync } from './onlineRace';
 import { onlineRacers, type Racer, RaceStandings, type StandingRow } from './raceStandings';
+import { type MenuLock, menuLock } from './menuLock';
 import { courseDistance } from '@metro/sim/game/raceGates';
 import { GhostChoice, TimeTrialSession } from './timeTrial';
 import { PredictedCar } from '@metro/sim/sim/predictedCar';
@@ -568,8 +569,8 @@ export class GameWorld {
           onToggleHeadlights: () => this.cycleHeadlights(),
           onCycleRadio: () => this.cycleRadio(),
           onToggleRearViewMirror: () => this.toggleRearViewMirror(),
-          onOpenWorldMap: () => this.events.emit('WORLD_MAP_TOGGLE_REQUESTED'),
-        }),
+          onOpenWorldMap: () => this.events.emit('WORLD_MAP_REQUESTED'),
+        }, () => this.vehicle.forwardSpeedMs),
       )
       .addFixedSystem(
         new NetworkSyncSystem(
@@ -689,7 +690,12 @@ export class GameWorld {
     return this.progression.isVehicleUnlocked(id);
   }
 
-  public selectVehicle(id: VehicleArchetypeId, options: { skipCut?: boolean } = {}): void {
+  /** The garage's choice; refused while `menuLock` holds. */
+  public selectVehicle(id: VehicleArchetypeId): void {
+    if (!this.menuLock) this.changeVehicle(id);
+  }
+
+  private changeVehicle(id: VehicleArchetypeId, options: { skipCut?: boolean } = {}): void {
     if (this.replayPlayer) this.exitReplayTheatre();
     if (!this.progression.selectVehicle(id)) return;
     const spec = getVehicleArchetype(id);
@@ -862,7 +868,19 @@ export class GameWorld {
     }
   }
 
+  /** Why there is no car change, repair or fast travel just now, or null. */
+  public get menuLock(): MenuLock | null {
+    return menuLock({
+      missionKind: this.missions.getCurrentMission().kind,
+      missionStatus: this.missions.state,
+      onlineRacing: this.onlineRace.racing,
+      streetRacing: this.sim.getRoamerChallenge()?.status === 'active',
+      chased: this.sim.police.anyChasing,
+    });
+  }
+
   public repairVehicle(): void {
+    if (this.menuLock) return;
     this.vehicle.repairAll();
     this.mudGrime = 0;
     this.playerVisual.bodyRenderItem.mudGrime = 0;
@@ -1081,7 +1099,7 @@ export class GameWorld {
     this.sim.topSpeedKmh = state.topSpeedKmh;
 
     if (isKnownVehicleId(state.vehicleId) && this.isVehicleUnlocked(state.vehicleId)) {
-      this.selectVehicle(state.vehicleId, { skipCut: true });
+      this.changeVehicle(state.vehicleId, { skipCut: true });
     }
 
     this.missions.restore(state.mission);
@@ -1114,7 +1132,7 @@ export class GameWorld {
    */
   public restorePreferences(state: GameSessionState): void {
     if (isKnownVehicleId(state.vehicleId) && this.isVehicleUnlocked(state.vehicleId)) {
-      this.selectVehicle(state.vehicleId, { skipCut: true });
+      this.changeVehicle(state.vehicleId, { skipCut: true });
     }
     this.setDifficulty(state.mission.difficulty);
     this.settings.restore(state.settings);
@@ -1180,7 +1198,19 @@ export class GameWorld {
     });
   }
 
+  /** The menu takes the keys and pedals; if the world goes on, the car brakes to a stop by itself. */
+  public setMenuOpen(open: boolean): void {
+    this.input.setSuspended(open);
+    if (open) this.hudRewindHeld = false;
+  }
+
+  /** The world only stops for a menu when nobody else is in it. */
+  public get canPause(): boolean {
+    return this.realtime.alone && !this.onlineRace.racing;
+  }
+
   public setPaused(paused: boolean): void {
+    if (paused === this.loop.isPaused()) return;
     this.loop.setPaused(paused);
     if (paused) {
       this.audio.update(idleDrive(getVehicleArchetype(this.activeVehicleId).engineSound));
@@ -1415,7 +1445,7 @@ export class GameWorld {
   }
 
   public fastTravelTo(x: number, z: number, yawRad = 0, label?: string): boolean {
-    if (this.replayPlayer || this.prediction || this.onlineRace.racing || this.fastTravel.active || this.rewinding || this.sim.busted) {
+    if (this.replayPlayer || this.prediction || this.onlineRace.racing || this.fastTravel.active || this.rewinding || this.sim.busted || this.menuLock) {
       return false;
     }
     this.prefetchFastTravel(x, z, true);
@@ -1546,7 +1576,7 @@ export class GameWorld {
     if (!carClass || vehicleFitsClass(this.activeVehicleId, carClass)) return true;
     const car = rosterOfClass(carClass).find((v) => this.isVehicleUnlocked(v.id));
     if (!car) return false;
-    this.selectVehicle(car.id);
+    this.changeVehicle(car.id);
     this.events.emit('CAR_SWAPPED', { vehicleId: car.id, carName: car.name, classLabel: CAR_CLASS_LABELS[carClass], missionTitle: mission.title });
     return true;
   }
@@ -2320,6 +2350,7 @@ export class GameWorld {
         drawCalls: this.renderer.lastDrawCalls,
         timeTrial: this.timeTrial.state,
         standings: this.raceStandings(),
+        menuLock: this.menuLock,
         rewinding: this.rewinding,
         rewindAvailableSec: this.sim.rewind.availableSeconds,
         rewindCursorSec: this.sim.rewind.rewindCursorSeconds,

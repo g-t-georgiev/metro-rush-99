@@ -1,10 +1,9 @@
-import { Pause } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { ControlsMapperModal } from './components/ControlsMapperModal';
+import { useCallback, useEffect, useState } from 'react';
 import { TouchControls } from './components/TouchControls';
-import { WorldMapModal } from './components/WorldMapModal';
-import { useGameCanvas, useGameEventListener, useGameWorld, useHostState, usePauseWhile } from './hooks';
-import { ControlDrawer, DrawerTab } from './ui/drawer/ControlDrawer';
+import { useGameCanvas, useGameEventListener, useGameWorld, useHostState, useMenuOpen } from './hooks';
+import { GameMenu, type MenuPage } from './ui/menu/GameMenu';
+import { keyName } from './ui/menu/keyName';
+import { MenuButtons } from './ui/hud/MenuButtons';
 import { MinimapPanel } from './ui/hud/MinimapPanel';
 import { DisabledNotice, RoomNotice } from './ui/hud/CarNotices';
 import { DriveHud } from './ui/hud/DriveHud';
@@ -53,62 +52,46 @@ export default function App() {
   const webglError = host.status === 'error' ? host.errorMessage : null;
   const contextLost = host.status === 'context-lost';
 
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [drawerTab, setDrawerTab] = useState<DrawerTab>('garage');
-  const [controlsOpen, setControlsOpen] = useState(false);
-  const [worldMapOpen, setWorldMapOpen] = useState(false);
+  /** The page the menu is on, null while driving. */
+  const [menu, setMenu] = useState<MenuPage | null>(null);
+  const [lastPage, setLastPage] = useState<MenuPage>('map');
   const [touchEnabled, setTouchEnabled] = useState<boolean>(() => detectTouchDevice());
 
   const stage = useStage();
   const layout = useHudLayout(touchEnabled, stage);
 
-  // Freeze the simulation (and the mission clock) while a menu covers the road.
-  usePauseWhile('drawer', drawerOpen);
-  usePauseWhile('controls', controlsOpen);
-  usePauseWhile('worldmap', worldMapOpen);
+  const mapKeys = world?.input.getBindings().openWorldMap ?? [];
 
-  useGameEventListener('WORLD_MAP_TOGGLE_REQUESTED', () => {
-    setControlsOpen(false);
-    setDrawerOpen(false);
-    setWorldMapOpen((v) => !v);
-  });
+  useMenuOpen(menu !== null);
+  const openMenu = useCallback((page: MenuPage) => {
+    setLastPage(page);
+    setMenu(page);
+  }, []);
+  const drive = useCallback(() => setMenu(null), []);
+
+  // From the game's own input (any device), which only listens while the menu is closed.
+  useGameEventListener('WORLD_MAP_REQUESTED', () => openMenu('map'));
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      if (controlsOpen) {
-        setControlsOpen(false);
+      // The key mapper is waiting for a key: it gets this one, Escape too.
+      if (world?.input.keyboard.capturing) return;
+      if (e.key === 'Escape') {
+        if (menu) drive();
+        else if (replayActive) world?.exitReplayTheatre();
+        else openMenu(lastPage);
         return;
       }
-      if (worldMapOpen) {
-        setWorldMapOpen(false);
-        return;
-      }
-      if (replayActive) {
-        world?.exitReplayTheatre();
-        return;
-      }
-      setDrawerOpen((v) => !v);
+      const typing = e.target instanceof HTMLElement && e.target.matches('input:not([type=range]):not([type=checkbox]), textarea');
+      if (!menu || e.repeat || typing || !world?.input.getBindings().openWorldMap.includes(e.code)) return;
+      // Kept from the game, which would open the map again.
+      e.stopPropagation();
+      if (menu === 'map') drive();
+      else openMenu('map');
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [controlsOpen, worldMapOpen, replayActive, world]);
-
-  const openDrawerTo = (targetTab: DrawerTab) => {
-    setWorldMapOpen(false);
-    if (drawerOpen && drawerTab === targetTab) {
-      setDrawerOpen(false);
-    } else {
-      setDrawerTab(targetTab);
-      setDrawerOpen(true);
-    }
-  };
-
-  const openWorldMap = () => {
-    setControlsOpen(false);
-    setDrawerOpen(false);
-    setWorldMapOpen(true);
-  };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [menu, lastPage, replayActive, world, openMenu, drive]);
 
   return (
     <div className="relative h-full w-full overflow-hidden bg-slate-950 select-none touch-none">
@@ -137,17 +120,8 @@ export default function App() {
           <RearViewMirrorFrame frame={layout.mirror} stage={stage} />
           <div className="pointer-events-none absolute inset-0 z-10">
             <RaceStandingsList layout={layout} />
-            <MinimapPanel layout={layout} onOpenWorldMap={openWorldMap} />
-            <button
-              type="button"
-              onClick={() => openDrawerTo('world')}
-              className="hud-button hud-text absolute flex items-center justify-center rounded-full"
-              style={boxStyle(layout.menu)}
-              title="Pause & menu (Esc)"
-              aria-label="Pause and menu"
-            >
-              <Pause style={{ width: '50%', height: '50%' }} />
-            </button>
+            <MinimapPanel layout={layout} onOpenMap={() => openMenu('map')} />
+            <MenuButtons layout={layout} mapKey={mapKeys.length > 0 ? keyName(mapKeys[0]) : null} onMap={() => openMenu('map')} onMenu={() => openMenu(lastPage)} />
             {layout.events && (
               <div data-hud="events" className="absolute flex flex-col items-end gap-3 overflow-y-auto text-right" style={{ ...boxStyle(layout.events), fontSize: messagePx(layout.scale) }}>
                 <MissionNotes />
@@ -171,7 +145,7 @@ export default function App() {
         <UpdateNotice />
       </div>
 
-      {touchEnabled && !replayActive && !drawerOpen && !controlsOpen && !worldMapOpen && (
+      {touchEnabled && !replayActive && !menu && (
         <TouchControls
           layout={layout}
           touchAdapter={world?.input.touch ?? null}
@@ -180,27 +154,7 @@ export default function App() {
         />
       )}
 
-      {drawerOpen && (
-        <ControlDrawer
-          tab={drawerTab}
-          onTabChange={setDrawerTab}
-          onClose={() => setDrawerOpen(false)}
-          onOpenControls={() => setControlsOpen(true)}
-          onOpenWorldMap={openWorldMap}
-          touchEnabled={touchEnabled}
-          onToggleTouch={() => setTouchEnabled((v) => !v)}
-        />
-      )}
-
-      <WorldMapModal open={worldMapOpen} onClose={() => setWorldMapOpen(false)} />
-
-      <ControlsMapperModal
-        open={controlsOpen}
-        onClose={() => setControlsOpen(false)}
-        controller={world?.input ?? null}
-        touchEnabled={touchEnabled}
-        onToggleTouch={() => setTouchEnabled((v) => !v)}
-      />
+      {menu && <GameMenu page={menu} onPage={openMenu} onDrive={drive} touchEnabled={touchEnabled} onToggleTouch={() => setTouchEnabled((v) => !v)} />}
     </div>
   );
 }

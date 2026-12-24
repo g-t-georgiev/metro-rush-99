@@ -32,9 +32,9 @@ const SCREENS: Array<[string, HudScreen]> = [
 ];
 
 function parts(l: HudLayout) {
-  const { stats, target, time, map, credit, mirror, drive, bars, menu, rivals, standings, events, notices, buttons } = l;
+  const { stats, target, time, map, credit, mirror, drive, bars, mapButton, menu, rivals, standings, events, notices, buttons } = l;
   // On touch screens the standings open over the rest for a moment.
-  return Object.entries({ stats, target, time, map, credit, mirror, drive, bars, menu, rivals, standings: rivals ? null : standings, events, notices, ...buttons }).filter((e): e is [string, NonNullable<(typeof e)[1]>] => e[1] !== null);
+  return Object.entries({ stats, target, time, map, credit, mirror, drive, bars, mapButton, menu, rivals, standings: rivals ? null : standings, events, notices, ...buttons }).filter((e): e is [string, NonNullable<(typeof e)[1]>] => e[1] !== null);
 }
 
 describe('HUD layout', () => {
@@ -54,7 +54,7 @@ describe('HUD layout', () => {
     for (const [name, s] of SCREENS) {
       const l = hudLayout(s);
       if (!l.buttons) continue;
-      for (const [b, r] of Object.entries({ menu: l.menu, rivals: l.rivals!, ...l.buttons })) expect([name, b, Math.min(r.w, r.h) >= 44]).toEqual([name, b, true]);
+      for (const [b, r] of Object.entries({ map: l.mapButton, menu: l.menu, rivals: l.rivals!, ...l.buttons })) expect([name, b, Math.min(r.w, r.h) >= 44]).toEqual([name, b, true]);
     }
   });
 
@@ -73,9 +73,10 @@ describe('HUD layout', () => {
     expect(at(p.drive)).toEqual([610, 62, 152]);
     const b = p.buttons!;
     expect([at(b.steerLeft), at(b.steerRight), at(b.brake), at(b.gas), at(b.slide)]).toEqual([[24, 298, 72], [108, 298, 72], [664, 306, 64], [740, 286, 84], [676, 236, 52]]);
-    expect([at(p.menu), at(p.rivals!)]).toEqual([[780, 14, 44], [728, 14, 44]]);
+    expect([at(p.menu), at(p.mapButton), at(p.rivals!)]).toEqual([[780, 14, 44], [728, 14, 44], [676, 14, 44]]);
+    expect([d.menu.x + d.menu.w, d.menu.y, d.time.y]).toEqual([1244, 30, 76]);
     expect([d.standings.x, d.standings.w, d.standingsRow]).toEqual([36, 220, { h: 26, gap: 2, font: 17 }]);
-    expect([p.standings.x + p.standings.w, p.standings.w, p.standingsRow.h]).toEqual([720, 186, 22]);
+    expect([p.standings.x + p.standings.w, p.standings.w, p.standingsRow.h]).toEqual([668, 186, 22]);
   });
 
   test('a full grid fits in the standings, readable, on every screen', () => {

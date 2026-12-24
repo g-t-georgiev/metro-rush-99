@@ -6,3 +6,10 @@
  * that need `/ws` or `/api/storage` stay offline instead of erroring.
  */
 export const BACKEND_ENABLED: boolean = import.meta.env.VITE_BACKEND !== 'none';
+
+/**
+ * The menu's test tools (theme, time of day, weather, traffic, level editor,
+ * every car unlocked): in development, or in a build made with
+ * `VITE_DEV_TOOLS=1`.
+ */
+export const DEV_TOOLS: boolean = !!import.meta.env.DEV || import.meta.env.VITE_DEV_TOOLS === '1';

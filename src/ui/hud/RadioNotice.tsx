@@ -5,7 +5,7 @@ import { useTelemetry } from '../useTelemetry';
 /** How long the dial shows after a station change, ms. */
 const SHOW_MS = 3000;
 
-/** The radio dial: shown for a moment when the station changes (N, or the World tab). */
+/** The radio dial: shown for a moment when the station changes (N, or the menu's Settings). */
 export function RadioNotice() {
   const station = useTelemetry((s) => s.radioStation);
   const [shown, setShown] = useState<string | null>(null);

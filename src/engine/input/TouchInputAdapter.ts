@@ -12,6 +12,10 @@ export class TouchInputAdapter implements IGameInputAdapter {
   public attach(): void {}
 
   public detach(): void {
+    this.releaseAll();
+  }
+
+  public releaseAll(): void {
     this.activeValues.clear();
     this.queuedPresses.clear();
   }

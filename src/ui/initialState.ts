@@ -101,6 +101,7 @@ export const INITIAL_TELEMETRY: TelemetrySnapshot = {
   },
   gpsPath: [],
   standings: null,
+  menuLock: null,
   timeTrial: null,
   rewinding: false,
   rewindAvailableSec: 0,

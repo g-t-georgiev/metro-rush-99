@@ -68,14 +68,48 @@ describe('GameHost', () => {
     expect(host.getState().status).toBe('detached');
   });
 
-  test('pause reasons stack: paused until every reason is released', () => {
+  test('the menu stops the world only while nobody else is in it', () => {
     const host = new GameHost();
-    host.setPauseReason('drawer', true);
-    host.setPauseReason('controls', true);
-    host.setPauseReason('drawer', false);
+    host.setMenuOpen(true);
     expect(host.getState().paused).toBe(true);
-    host.setPauseReason('controls', false);
+    host.setMenuOpen(false);
     expect(host.getState().paused).toBe(false);
+
+    const g = globalThis as { window?: unknown };
+    const before = Object.getOwnPropertyDescriptor(g, 'window');
+    g.window = { addEventListener() {}, removeEventListener() {} };
+    try {
+      const calls: string[] = [];
+      let status: (snap: never) => void = () => {};
+      const world = {
+        canPause: true,
+        realtime: { joinedRoom: () => null, subscribe: (fn: typeof status) => ((status = fn), () => {}) },
+        storage: { subscribe: () => () => {} },
+        getMapLayout: () => null,
+        start() {},
+        stop() {},
+        setPaused: (on: boolean) => void calls.push(`paused ${on}`),
+        setMenuOpen: (on: boolean) => void calls.push(`menu ${on}`),
+      };
+      const online = new GameHost(() => world as never);
+      online.attach({ addEventListener() {}, removeEventListener() {} } as unknown as HTMLCanvasElement);
+      online.setMenuOpen(true);
+      expect(calls.splice(0).slice(-2)).toEqual(['menu true', 'paused true']);
+      // Somebody joins: the world goes on under the open menu, and stops again when they leave.
+      world.canPause = false;
+      status({} as never);
+      expect(calls.splice(0)).toEqual(['menu true', 'paused false']);
+      expect(online.getState().paused).toBe(false);
+      world.canPause = true;
+      status({} as never);
+      expect(online.getState().paused).toBe(true);
+      online.setMenuOpen(false);
+      expect(online.getState().paused).toBe(false);
+      online.detach();
+    } finally {
+      if (before) Object.defineProperty(g, 'window', before);
+      else delete g.window;
+    }
   });
 
   test('selecting a city is remembered, and a repeat of the current one is a no-op', () => {

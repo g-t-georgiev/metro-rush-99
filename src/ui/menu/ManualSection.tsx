@@ -28,11 +28,11 @@ const DRIVING_BINDS: readonly { action: string; keys: readonly string[]; note: s
 const CAMERA_WORLD_BINDS: readonly { action: string; keys: readonly string[]; note: string }[] = [
   { action: 'Cycle Camera View', keys: ['C'], note: 'Near Chase → Far Chase → Hood/Bumper → 3D Cockpit' },
   { action: 'Wide FOV / Mirror', keys: ['Z', 'U'], note: 'Toggles wide chase FOV and top-center rear-view mirror' },
-  { action: 'World Map & Fast Travel', keys: ['Y'], note: 'Opens city overview for click-to-warp teleporting' },
-  { action: 'Minimap / Mission Cycle', keys: ['Tab', 'M'], note: 'Toggles radar overlay or cycles active event' },
+  { action: 'Map & Fast Travel', keys: ['M'], note: 'Opens the menu on the city map, with every event beside it' },
+  { action: 'Minimap / Next Event', keys: ['Tab', 'J'], note: 'Shows or hides the round map · J goes to the next event' },
   { action: 'Headlights / Radio', keys: ['H', 'N'], note: 'Cycles Auto/On/Off lights · N switches radio station' },
   { action: '1999 Mode / Distance Fog', keys: ['V', 'F'], note: 'Toggles retro low-res aesthetic and linear horizon fog' },
-  { action: 'Pause & Control Drawer', keys: ['Esc'], note: 'Opens Garage, Events, World, Online & Field Manual' },
+  { action: 'Menu', keys: ['Esc'], note: 'Map, Events, Garage, Online and Settings. Alone, the city waits; with others it goes on and your car stops' },
 ];
 
 const MODES: readonly { name: string; tag: string; detail: string }[] = [
@@ -58,8 +58,8 @@ function KeyCap({ label }: { label: string }) {
   );
 }
 
-/** Built-in Field Manual rendered inside the Pause & Control Drawer. */
-export function ManualTab() {
+/** The manual, on the menu's Settings page. */
+export function ManualSection() {
   const [section, setSection] = useState<ManualSectionId>('quickstart');
   const [query, setQuery] = useState('');
 
@@ -166,8 +166,8 @@ export function ManualTab() {
             </p>
             <div className="grid stage-sm:grid-cols-2 gap-2 pt-1 text-[11px]">
               <div className="border border-white/10 bg-slate-950/60 p-2.5">
-                <div className="font-semibold text-amber-300">Fast Travel · Y</div>
-                <p className="text-slate-400 mt-0.5">Open the World Map and click any street, event, or district to warp instantaneously.</p>
+                <div className="font-semibold text-amber-300">Fast Travel · M</div>
+                <p className="text-slate-400 mt-0.5">Open the map and go to any street or event. Not during an event or a police chase.</p>
               </div>
               <div className="border border-white/10 bg-slate-950/60 p-2.5">
                 <div className="font-semibold text-cyan-300">Rewind Buffer · Hold X</div>
@@ -353,8 +353,8 @@ export function ManualTab() {
             <h4 className="font-display text-sm font-bold text-white">Spatial Relevancy &amp; Non-Solid Ghosting</h4>
             <p className="text-slate-400">
               The multiplayer hub streams the nearest 8–12 drivers inside your local bubble (plus active race competitors)
-              and smoothly interpolates incoming telemetry at 60+ FPS. Any player opening Pause, Map, or Controls—or phasing
-              into your bubble—fades semi-transparent with collisions disabled to prevent phantom high-speed crashes.
+              and smoothly interpolates incoming telemetry at 60+ FPS. Any player phasing
+              into your bubble fades semi-transparent with collisions disabled to prevent phantom high-speed crashes.
             </p>
           </div>
           <div className="border border-white/10 bg-slate-900/60 p-3 space-y-1.5">

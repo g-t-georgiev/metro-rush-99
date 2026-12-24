@@ -183,9 +183,9 @@ skill says something else, these rules win:
   `src/game/content/themeLooks.ts`, AI meshes `src/game/agentVisuals.ts`.
 - `src/sim/` — client-side recording of runs (`runRecorder.ts`).
 - `src/hooks/` — the only bridge from React to the game: `useGameCanvas`,
-  `useGameEvent`, `useGameSelector`, `useGameWorld`, `usePauseWhile`, etc.
+  `useGameEvent`, `useGameSelector`, `useGameWorld`, `useMenuOpen`, etc.
   They subscribe to `GameHost.events`; nothing in the game loop calls React.
-- `src/ui/` — HUD panels (`hud/`) and the control drawer tabs (`drawer/`).
+- `src/ui/` — HUD panels (`hud/`) and the full-screen menu (`menu/`).
   Each panel reads only the telemetry fields it shows via `useTelemetry`, so
   `App.tsx` is just layout and menu state.
   The driving HUD is bare numbers straight on the picture (Georgi's choice,
@@ -208,8 +208,19 @@ skill says something else, these rules win:
     background; how see-through that is, is `STANDINGS_OPACITY`. On touch
     screens a button opens it, and the next touch anywhere closes it.
   - Short messages go in the one centred notices stack in `App.tsx`, never in
-    a box of their own. Actions that are not for driving go in the pause menu
-    (`drawer/QuickActions.tsx`).
+    a box of their own. Actions that are not for driving go in the menu.
+  The menu (`menu/GameMenu.tsx`, Georgi's choice, Dec 2026) is one full-screen
+  page with Map, Events, Garage, Online and Settings along the top and Drive at
+  the right; Map (M) and Menu (Esc) at the top right of the HUD open it, and
+  there is no Pause button. `GameHost.setMenuOpen` stops the world only while
+  the player is alone (`GameWorld.canPause`); with others in the room it goes
+  on, `GameInputController` keeps the keys from the car and `InputSystem`
+  drives `stoppingInputs`. `game/menuLock.ts` says when there is no car change,
+  repair or fast travel (an event, a police chase); `GameWorld` refuses them
+  then and `LockNote` says why. Test tools (theme, time, weather, traffic,
+  editor link, every car) show only with `DEV_TOOLS` (`config/runtime.ts`):
+  development, or a build made with `VITE_DEV_TOOLS=1`. Without them a city
+  always loads in its own theme.
   The game sits in a stage (`GameStage.tsx`, `stage.ts`): the window, or on a
   phone held upright the window turned a quarter, so phones always play in
   landscape (tablets, touch laptops and tall desktop windows are never
@@ -219,8 +230,7 @@ skill says something else, these rules win:
   `stage-wide:` for `sm:`, `md:`, `lg:` and `landscape:`, `useStage()` for the
   size, and pass every `clientX`/`clientY` through `toStage` (rects through
   `rectOnStage`). Never render UI outside `GameStage`.
-- `src/components/` — React UI overlays (`Minimap2D.tsx`, `TouchControls.tsx`,
-  `ControlsMapperModal.tsx`).
+- `src/components/` — React UI overlays (`Minimap2D.tsx`, `TouchControls.tsx`).
 - `src/pwa/` — install as an app (roadmap 6.1): `public/manifest.webmanifest`
   (relative URLs, so it works at the root and under a Pages preview path;
   fullscreen, landscape, an editor shortcut) and its icons in
@@ -228,7 +238,7 @@ skill says something else, these rules win:
   PNGs; re-render them at the sizes the manifest names if the mark
   changes). `installPrompt.ts` keeps Chromium's `beforeinstallprompt`
   offer (imported in `main.tsx` so an early offer is not missed) and
-  `useInstallState` shows the pause menu's Install button while one is open.
+  `useInstallState` shows the Install button in the menu's Settings while one is open.
   Safari has no offer: Share → Add to Home Screen uses the
   `apple-touch-icon` and meta tags in `index.html`.
   Offline (roadmap 6.2): `src/pwa/sw.ts` is a third build input, written
@@ -260,7 +270,7 @@ skill says something else, these rules win:
   the dev server re-reads them per request. On the client
   `src/game/content/levelPacks.ts` (`levelPacks`) keeps downloads in IndexedDB
   `metro_rush_99_packs` and adds them to `GAME_CONTENT` in `main.tsx` before
-  the first render; the World tab's `LevelPacksPanel` downloads, updates (a
+  the first render; the Events page's `LevelPacksPanel` downloads, updates (a
   bundled city whose server layout differs, same or newer revision) and
   removes them (a removed update brings back the bundled layout). Joining a
   room on a city this device lacks downloads it first (`GameHost` takes an

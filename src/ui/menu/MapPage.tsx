@@ -4,24 +4,21 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
-  Compass,
   Crosshair,
   MapPin,
   Minus,
   Navigation,
+  Play,
   Plus,
-  X,
 } from 'lucide-react';
 import { clamp } from '@metro/sim/engine/math';
 import type { CityMapLayout } from '@metro/sim/game/cityBake';
-import { useGameEvent, useGameWorld } from '../hooks';
-import { useTelemetry } from '../ui/useTelemetry';
-import { getStage, rectOnStage, toStage, useStage } from '../ui/stage';
-
-interface WorldMapModalProps {
-  open: boolean;
-  onClose: () => void;
-}
+import { useGameEvent, useGameWorld } from '../../hooks';
+import { useTelemetry } from '../useTelemetry';
+import { getStage, rectOnStage, toStage, useStage } from '../stage';
+import { LockNote } from './LockNote';
+import { OnlineNote } from './OnlineNote';
+import { isLowScreen, mapPageLayout } from './menuLayout';
 
 interface SnapTarget {
   x: number;
@@ -37,8 +34,6 @@ const MIN_ZOOM = 1;
 const MAX_ZOOM = 6;
 const ZOOM_STEP = 1.28;
 const PAN_BUTTON_FRACTION = 0.22;
-/** A stage lower than this is a phone's: the map takes its whole height, with the buttons beside it. */
-const PHONE_STAGE_PX = 520;
 
 function nearestPointOnSegment(
   px: number,
@@ -143,12 +138,14 @@ function clampPan(panX: number, panZ: number, halfExtent: number, zoom: number):
   };
 }
 
-export function WorldMapModal({ open, onClose }: WorldMapModalProps) {
+/** The menu's map: the whole city with the events beside it, and fast travel to any street. */
+export function MapPage({ onDrive }: { onDrive: () => void }) {
   const world = useGameWorld();
   const mapLayout = useGameEvent('WORLD_READY')?.mapLayout ?? null;
   const network = useGameEvent('NETWORK_STATUS');
   const stage = useStage();
-  const phone = stage.height < PHONE_STAGE_PX;
+  const phone = isLowScreen(stage);
+  const page = mapPageLayout(stage);
   // Fingers need 44 px to hit a button.
   const touch = window.matchMedia?.('(pointer: coarse)').matches ?? false;
   const big = phone || touch;
@@ -160,6 +157,7 @@ export function WorldMapModal({ open, onClose }: WorldMapModalProps) {
     gpsPath: s.gpsPath,
     drawbridgeOpenRatio: s.drawbridgeOpenRatio,
     fastTravelActive: s.fastTravelActive,
+    menuLock: s.menuLock,
   }));
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -181,31 +179,23 @@ export function WorldMapModal({ open, onClose }: WorldMapModalProps) {
   /** Side of the map on screen, CSS px. */
   const [viewPx, setViewPx] = useState(CANVAS_PX);
 
-  const onlineBusy = Boolean(world?.onlineRace.racing) || network?.authority === 'server';
-  const canFastTravel = Boolean(world && !onlineBusy && !t.fastTravelActive);
+  const serverRuns = network?.authority === 'server';
+  const canFastTravel = Boolean(world && !serverRuns && !t.menuLock && !t.fastTravelActive);
 
-  // Reset transient modal interaction state whenever opened/closed.
-  useEffect(() => {
-    if (!open) {
-      setDropMode(false);
-      setHoverTarget(null);
-      dragRef.current.active = false;
-      pinchRef.current.active = false;
+  useEffect(
+    () => () => {
       if (world && !world.fastTravel.active) world.clearFastTravelPrefetch();
-      return;
-    }
-    setZoom(1);
-    setPan({ x: 0, z: 0 });
-    setDropMode(false);
-  }, [open, world]);
+    },
+    [world],
+  );
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!open || !canvas) return;
+    if (!canvas) return;
     const observer = new ResizeObserver(() => setViewPx(Math.max(1, canvas.clientWidth)));
     observer.observe(canvas);
     return () => observer.disconnect();
-  }, [open]);
+  }, []);
 
   const halfExtent = mapLayout?.halfExtent ?? 500;
   const basePxPerMeter = (CANVAS_PX - 24) / Math.max(1, halfExtent * 2);
@@ -229,9 +219,7 @@ export function WorldMapModal({ open, onClose }: WorldMapModalProps) {
     [halfExtent, zoom],
   );
 
-  // Cleanly attach/detach wheel & keyboard listeners strictly while modal is open.
   useEffect(() => {
-    if (!open) return;
     const canvas = canvasRef.current;
 
     const onWheel = (e: WheelEvent) => {
@@ -300,27 +288,9 @@ export function WorldMapModal({ open, onClose }: WorldMapModalProps) {
       canvas?.removeEventListener('touchend', onTouchEnd);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [open, zoomBy, panByMeters, halfExtent, zoom]);
+  }, [zoomBy, panByMeters, halfExtent, zoom]);
 
-  const quickSpots = useMemo(() => {
-    if (!world || !open) return [];
-    const seen = new Set<string>();
-    const spots: Array<{ id: string; title: string; kind: string; x: number; z: number; yawRad: number }> = [];
-    for (const m of world.missions.list()) {
-      const key = `${Math.round(m.spawn.x)}:${Math.round(m.spawn.z)}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      spots.push({
-        id: m.id,
-        title: m.title,
-        kind: m.kind,
-        x: m.spawn.x,
-        z: m.spawn.z,
-        yawRad: m.spawn.yawRad,
-      });
-    }
-    return spots;
-  }, [world, open]);
+  const events = useMemo(() => (world ? world.missions.list().map((m) => ({ id: m.id, title: m.title, kind: m.kind, ...m.spawn })) : []), [world]);
 
   const requestPrefetch = (x: number, z: number) => {
     if (!world || !canFastTravel) return;
@@ -335,17 +305,17 @@ export function WorldMapModal({ open, onClose }: WorldMapModalProps) {
   };
 
   useEffect(() => {
-    if (!open || !world || !hoverTarget) return;
+    if (!world || !hoverTarget) return;
     setReadiness(world.getFastTravelReadiness(hoverTarget.x, hoverTarget.z));
     const timer = window.setInterval(() => {
       setReadiness(world.getFastTravelReadiness(hoverTarget.x, hoverTarget.z));
     }, 120);
     return () => window.clearInterval(timer);
-  }, [open, world, hoverTarget]);
+  }, [world, hoverTarget]);
 
   // Draw map matching Minimap2D Simplified Street GPS (Cyan & Blue) aesthetic.
   useEffect(() => {
-    if (!open || !mapLayout) return;
+    if (!mapLayout) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -501,7 +471,7 @@ export function WorldMapModal({ open, onClose }: WorldMapModalProps) {
     }
 
     // Ringed mission spawn pins matching Minimap2D
-    for (const spot of quickSpots) {
+    for (const spot of events) {
       const p = toPx(spot.x, spot.z);
       ctx.fillStyle = '#0f172a';
       ctx.strokeStyle = '#38bdf8';
@@ -575,9 +545,7 @@ export function WorldMapModal({ open, onClose }: WorldMapModalProps) {
     ctx.lineTo(CANVAS_PX * 0.5 + 5, 14);
     ctx.closePath();
     ctx.fill();
-  }, [open, mapLayout, quickSpots, hoverTarget, dropMode, t, pxPerMeter, pan, viewPx]);
-
-  if (!open) return null;
+  }, [mapLayout, events, hoverTarget, dropMode, t, pxPerMeter, pan, viewPx]);
 
   const mapPointerToWorld = (clientX: number, clientY: number) => {
     const canvas = canvasRef.current;
@@ -594,8 +562,13 @@ export function WorldMapModal({ open, onClose }: WorldMapModalProps) {
   const triggerTravel = (x: number, z: number, yawRad: number, label: string) => {
     if (!world || !canFastTravel) return;
     if (world.fastTravelTo(x, z, yawRad, label)) {
-      onClose();
+      onDrive();
     }
+  };
+
+  const start = (id: string) => {
+    world?.startMission(id);
+    onDrive();
   };
 
   const floatBtn =
@@ -621,19 +594,8 @@ export function WorldMapModal({ open, onClose }: WorldMapModalProps) {
       <span>{dropMode ? 'Drop On' : 'Drop'}</span>
     </button>
   );
-  const closeButton = (
-    <button
-      type="button"
-      onClick={onClose}
-      aria-label="Close"
-      className={`flex items-center justify-center gap-1.5 ${phone ? 'w-11 h-11' : big ? 'px-3 h-11 text-sm' : 'px-3 py-1.5 text-xs'} font-medium bg-white/10 hover:bg-white/20 text-slate-100 transition-colors whitespace-nowrap shrink-0 cursor-pointer`}
-    >
-      <X className={phone ? 'w-5 h-5' : 'w-3.5 h-3.5'} />
-      {!phone && <span>Close</span>}
-    </button>
-  );
   const hintLine = (
-    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300 font-mono-tabular px-1">
+    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300 px-1">
       <span>
         {hoverTarget
           ? `${hoverTarget.label} (${hoverTarget.x}m, ${hoverTarget.z}m)`
@@ -642,14 +604,10 @@ export function WorldMapModal({ open, onClose }: WorldMapModalProps) {
               ? 'Tap a street to drop in'
               : 'Click on any street or district to drop in'
             : touch
-              ? 'Drag to move · Pinch to zoom · Drop, then tap a street'
-              : 'Drag or use arrows to pan · Scroll / +/- to zoom · Toggle Drop to fast travel'}
+              ? 'Drag to move, pinch to zoom. Press Drop and tap a street to go there.'
+              : 'Drag to move, scroll to zoom. Press Drop and click a street to go there.'}
       </span>
-      {(!phone || !readiness.ready) && (
-        <span className={readiness.ready ? 'text-sky-300' : 'text-amber-300'}>
-          Road cache {Math.round(readiness.progress * 100)}% {readiness.ready ? '· Ready' : '· Priming'}
-        </span>
-      )}
+      {!readiness.ready && <span className="text-amber-300">Loading the streets there, {Math.round(readiness.progress * 100)}%</span>}
     </div>
   );
   const zoomButtons = (
@@ -730,171 +688,137 @@ export function WorldMapModal({ open, onClose }: WorldMapModalProps) {
   );
 
   return (
-    <div
-      className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/92 backdrop-blur-md"
-      style={phone ? { paddingLeft: stage.safe.left, paddingRight: stage.safe.right, paddingBottom: stage.safe.bottom, paddingTop: stage.safe.top } : { padding: stage.width < 640 ? 8 : 16 }}
-      role="dialog"
-      aria-modal="true"
-      aria-label="World Map and Fast Travel"
-    >
-      <div className={`bg-[#0c131d] text-slate-100 flex flex-col ${phone ? 'w-full h-full' : 'w-full max-w-5xl max-h-full border border-sky-400/30 shadow-[0_0_40px_rgba(14,165,233,0.18)]'}`}>
-        {!phone && <div className="flex items-center justify-between gap-4 px-4 py-2 stage-sm:px-5 stage-sm:py-3 border-b border-sky-400/20 bg-[#0f1927]">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <Compass className="w-4 h-4 text-sky-400 shrink-0" />
-            <h2 className="font-display text-lg font-bold tracking-tight text-white whitespace-nowrap">
-              City Map &amp; Fast Travel
-            </h2>
-            {mapLayout?.attribution && (
-              <span className="hidden stage-sm:inline text-xs text-slate-400 truncate">
-                {mapLayout.attribution}
-              </span>
-            )}
+    <div className={`flex h-full gap-3 ${page.beside ? '' : 'flex-col'}`} style={{ padding: page.pad }}>
+      <div className="relative shrink-0 touch-none select-none self-center overflow-hidden bg-[#0c131d]" style={{ width: page.mapPx, height: page.mapPx }}>
+        <canvas
+          ref={canvasRef}
+          onPointerDown={(e) => {
+            if (e.button !== 0 && e.pointerType === 'mouse') return;
+            if (pinchRef.current.active) return;
+            const at = toStage(getStage(), e.clientX, e.clientY);
+            dragRef.current = {
+              active: true,
+              pointerId: e.pointerId,
+              lastX: at.x,
+              lastY: at.y,
+              moved: false,
+            };
+            e.currentTarget.setPointerCapture(e.pointerId);
+          }}
+          onPointerMove={(e) => {
+            if (dragRef.current.active && dragRef.current.pointerId === e.pointerId && !pinchRef.current.active) {
+              const at = toStage(getStage(), e.clientX, e.clientY);
+              const dxPx = at.x - dragRef.current.lastX;
+              const dyPx = at.y - dragRef.current.lastY;
+              if (Math.abs(dxPx) > 2 || Math.abs(dyPx) > 2) {
+                dragRef.current.moved = true;
+              }
+              dragRef.current.lastX = at.x;
+              dragRef.current.lastY = at.y;
+              const rect = e.currentTarget.getBoundingClientRect();
+              const scaleToCanvas = CANVAS_PX / Math.max(1, rect.width);
+              const dxM = -(dxPx * scaleToCanvas) / pxPerMeter;
+              const dzM = -(dyPx * scaleToCanvas) / pxPerMeter;
+              if (zoom > 1.01) {
+                setPan((cur) => clampPan(cur.x + dxM, cur.z + dzM, halfExtent, zoom));
+              }
+              if (!dropMode) return;
+            }
+            if (dropMode) {
+              const snap = mapPointerToWorld(e.clientX, e.clientY);
+              if (!snap) return;
+              setHoverTarget(snap);
+              requestPrefetch(snap.x, snap.z);
+            }
+          }}
+          onPointerUp={(e) => {
+            const wasClick = dragRef.current.active && !dragRef.current.moved;
+            dragRef.current.active = false;
+            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+              e.currentTarget.releasePointerCapture(e.pointerId);
+            }
+            if (wasClick && dropMode && canFastTravel) {
+              const snap = mapPointerToWorld(e.clientX, e.clientY);
+              if (snap) triggerTravel(snap.x, snap.z, snap.yawRad, snap.label);
+            }
+          }}
+          onPointerCancel={() => {
+            dragRef.current.active = false;
+          }}
+          onPointerLeave={() => {
+            if (!dragRef.current.active && dropMode) setHoverTarget(null);
+            if (world && !world.fastTravel.active) world.clearFastTravelPrefetch();
+          }}
+          className={`w-full h-full block ${
+            dropMode && canFastTravel
+              ? 'cursor-crosshair'
+              : zoom > 1.01
+                ? 'cursor-grab active:cursor-grabbing'
+                : 'cursor-default'
+          }`}
+        />
+
+        {!phone && (
+          <>
+            <div className="absolute left-2.5 top-2.5">{dropButton}</div>
+            <div className="absolute right-2.5 top-2.5">{zoomButtons}</div>
+            <div className="absolute bottom-2.5 right-2.5">{panButtons}</div>
+          </>
+        )}
+      </div>
+
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
+        {phone && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {dropButton}
+            {zoomButtons}
           </div>
-          {closeButton}
-        </div>}
-
-        <div className={phone ? 'flex flex-1 min-h-0 gap-2' : 'grid grid-cols-1 stage-wide:grid-cols-[auto_minmax(0,1fr)] stage-md:grid-cols-[auto_minmax(0,1fr)] gap-4 p-3 stage-sm:p-5 overflow-y-auto'}>
-          <div className={phone ? 'shrink-0' : 'flex flex-col gap-2.5 min-w-0 stage-wide:w-min stage-md:w-min'}>
-            <div
-              className={`relative bg-[#0c131d] aspect-square overflow-hidden select-none touch-none ${phone ? '' : 'border border-sky-400/40 shadow-[inset_0_0_24px_rgba(14,165,233,0.12)] w-[min(calc(100cqw-3rem),calc(100cqh-11rem),680px)] stage-wide:max-w-[58cqw] stage-md:max-w-[58cqw] mx-auto'}`}
-              style={phone ? { width: Math.min(stage.height - stage.safe.top - stage.safe.bottom, stage.width * 0.62) } : undefined}
-            >
-              <canvas
-                ref={canvasRef}
-                onPointerDown={(e) => {
-                  if (e.button !== 0 && e.pointerType === 'mouse') return;
-                  if (pinchRef.current.active) return;
-                  const at = toStage(getStage(), e.clientX, e.clientY);
-                  dragRef.current = {
-                    active: true,
-                    pointerId: e.pointerId,
-                    lastX: at.x,
-                    lastY: at.y,
-                    moved: false,
-                  };
-                  e.currentTarget.setPointerCapture(e.pointerId);
-                }}
-                onPointerMove={(e) => {
-                  if (dragRef.current.active && dragRef.current.pointerId === e.pointerId && !pinchRef.current.active) {
-                    const at = toStage(getStage(), e.clientX, e.clientY);
-                    const dxPx = at.x - dragRef.current.lastX;
-                    const dyPx = at.y - dragRef.current.lastY;
-                    if (Math.abs(dxPx) > 2 || Math.abs(dyPx) > 2) {
-                      dragRef.current.moved = true;
-                    }
-                    dragRef.current.lastX = at.x;
-                    dragRef.current.lastY = at.y;
-                    const rect = e.currentTarget.getBoundingClientRect();
-                    const scaleToCanvas = CANVAS_PX / Math.max(1, rect.width);
-                    const dxM = -(dxPx * scaleToCanvas) / pxPerMeter;
-                    const dzM = -(dyPx * scaleToCanvas) / pxPerMeter;
-                    if (zoom > 1.01) {
-                      setPan((cur) => clampPan(cur.x + dxM, cur.z + dzM, halfExtent, zoom));
-                    }
-                    if (!dropMode) return;
-                  }
-                  if (dropMode) {
-                    const snap = mapPointerToWorld(e.clientX, e.clientY);
-                    if (!snap) return;
-                    setHoverTarget(snap);
-                    requestPrefetch(snap.x, snap.z);
-                  }
-                }}
-                onPointerUp={(e) => {
-                  const wasClick = dragRef.current.active && !dragRef.current.moved;
-                  dragRef.current.active = false;
-                  if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-                    e.currentTarget.releasePointerCapture(e.pointerId);
-                  }
-                  if (wasClick && dropMode && canFastTravel) {
-                    const snap = mapPointerToWorld(e.clientX, e.clientY);
-                    if (snap) triggerTravel(snap.x, snap.z, snap.yawRad, snap.label);
-                  }
-                }}
-                onPointerCancel={() => {
-                  dragRef.current.active = false;
-                }}
-                onPointerLeave={() => {
-                  if (!dragRef.current.active && dropMode) setHoverTarget(null);
-                  if (world && !world.fastTravel.active) world.clearFastTravelPrefetch();
-                }}
-                className={`w-full h-full block ${
-                  dropMode && canFastTravel
-                    ? 'cursor-crosshair'
-                    : zoom > 1.01
-                      ? 'cursor-grab active:cursor-grabbing'
-                      : 'cursor-default'
-                }`}
-              />
-
-              {!phone && (
-                <>
-                  <div className="absolute top-2.5 left-2.5">{dropButton}</div>
-                  <div className="absolute top-2.5 right-2.5">{zoomButtons}</div>
-                  <div className="absolute bottom-2.5 right-2.5">{panButtons}</div>
-                </>
-              )}
-            </div>
-
-            {!phone && hintLine}
-          </div>
-
-          <div className={`flex flex-col min-w-0 ${phone ? 'flex-1 gap-2 py-2 pr-2' : 'gap-3'}`}>
-            {phone && (
-              <>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {dropButton}
-                  {zoomButtons}
-                  <div className="ml-auto">{closeButton}</div>
+        )}
+        <OnlineNote />
+        {hintLine}
+        <LockNote />
+        {serverRuns && <p className="border border-amber-400/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">No fast travel in this room: the server drives the cars.</p>}
+        <ul className="min-h-0 flex-1 space-y-1.5 overflow-y-auto overscroll-contain pr-1" style={{ touchAction: 'pan-y' }} aria-label="Events">
+          {events.map((spot) => {
+            const show = () => {
+              setHoverTarget({ x: spot.x, z: spot.z, yawRad: spot.yawRad, snappedToRoad: true, label: spot.title });
+              requestPrefetch(spot.x, spot.z);
+            };
+            return (
+              <li key={spot.id} onPointerEnter={show} className="flex items-center gap-2 border border-white/10 bg-[#141a22] py-1 pl-3 pr-1 hover:border-white/30">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 text-sm font-semibold text-white">
+                    <MapPin className="h-3.5 w-3.5 shrink-0 text-[#ffc02e]" />
+                    <span className="truncate">{spot.title}</span>
+                  </div>
+                  <div className="text-xs capitalize text-slate-400">{spot.kind}</div>
                 </div>
-                {hintLine}
-              </>
-            )}
-            {onlineBusy && (
-              <div className="border border-amber-400/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
-                Fast Travel is disabled during an active online race or server-authority session.
-              </div>
-            )}
-
-            <div className="text-xs font-medium text-slate-400">
-              Quick Drop Destinations
-            </div>
-
-            <div className={`flex-1 overflow-y-auto space-y-1.5 pr-1 ${phone ? 'min-h-0' : 'max-h-[380px]'}`}>
-              {quickSpots.map((spot) => (
                 <button
-                  key={spot.id}
                   type="button"
                   disabled={!canFastTravel}
-                  onMouseEnter={() => {
-                    setHoverTarget({
-                      x: spot.x,
-                      z: spot.z,
-                      yawRad: spot.yawRad,
-                      snappedToRoad: true,
-                      label: spot.title,
-                    });
-                    requestPrefetch(spot.x, spot.z);
-                  }}
                   onClick={() => triggerTravel(spot.x, spot.z, spot.yawRad, spot.title)}
-                  className="w-full flex items-center justify-between gap-3 px-3 py-2.5 text-left border border-sky-400/20 bg-[#121c2b] hover:bg-[#1a283d] hover:border-sky-400/60 disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                  className="flex h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center gap-1.5 px-2 text-sm font-semibold text-sky-300 hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-35"
+                  title="Go there"
+                  aria-label={`Go to the start of ${spot.title}`}
                 >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2 text-xs font-semibold text-white truncate">
-                      <MapPin className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                      <span className="truncate">{spot.title}</span>
-                    </div>
-                    <div className="mt-0.5 text-[11px] text-slate-400 font-mono-tabular">
-                      {spot.kind} · {Math.round(spot.x)}m, {Math.round(spot.z)}m
-                    </div>
-                  </div>
-                  <Navigation className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                  <Navigation className="h-5 w-5" />
+                  <span className="hidden stage-lg:inline">Go there</span>
                 </button>
-              ))}
-            </div>
-            {phone && mapLayout?.attribution && <div className="text-[10px] text-slate-400">{mapLayout.attribution}</div>}
-          </div>
-        </div>
+                <button
+                  type="button"
+                  onClick={() => start(spot.id)}
+                  className="flex h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center gap-1.5 px-2 text-sm font-semibold text-[#ffc02e] hover:bg-white/10"
+                  title="Start"
+                  aria-label={`Start ${spot.title}`}
+                >
+                  <Play className="h-5 w-5 fill-current" />
+                  <span className="hidden stage-lg:inline">Start</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+        {mapLayout?.attribution && <p className="text-[10px] text-slate-400">{mapLayout.attribution}</p>}
       </div>
     </div>
   );

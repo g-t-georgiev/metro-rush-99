@@ -1,3 +1,4 @@
+import { DEV_TOOLS } from '../config/runtime';
 import { GameEventBus } from './events/GameEventBus';
 import type {
   GameEventMap,
@@ -31,7 +32,7 @@ export class GameHost {
   private canvas: HTMLCanvasElement | null = null;
   private canvasSize: ResizeObserver | null = null;
   private readonly latest = new Map<GameStateEventKey, unknown>();
-  private readonly pauseReasons = new Set<string>();
+  private menuOpen = false;
   private readonly worldListeners = new Set<() => void>();
   private teardownWorldBindings: (() => void) | null = null;
   /** Captured when the WebGL context is lost, replayed into the rebuilt world. */
@@ -45,7 +46,7 @@ export class GameHost {
 
   constructor(
     createWorld: WorldFactory = (canvas, events, city) => new GameWorld(canvas, events, city),
-    private readonly cityPreference: CityPreference = new CityPreference(),
+    private readonly cityPreference: CityPreference = new CityPreference(undefined, undefined, DEV_TOOLS),
     /** Gets a level this device lacks (a downloadable city a room plays); true once it is in the catalog. */
     private readonly ensureLevel: (levelId: string) => Promise<boolean> = (id) => levelPacks.ensureLevel(id),
   ) {
@@ -176,17 +177,18 @@ export class GameHost {
   }
 
   /**
-   * Pause the simulation while any reason is held (menus, modals, a hidden tab).
-   * Reasons survive a world rebuild.
+   * The menu covers the road. Alone, the world stops for it; with others in
+   * the room it goes on and the car brakes to a stop by itself. Survives a
+   * world rebuild.
    */
-  public setPauseReason(reason: string, active: boolean): void {
-    if (active) this.pauseReasons.add(reason);
-    else this.pauseReasons.delete(reason);
-    this.applyPause();
+  public setMenuOpen(open: boolean): void {
+    this.menuOpen = open;
+    this.applyMenu();
   }
 
-  private applyPause(): void {
-    const paused = this.pauseReasons.size > 0;
+  private applyMenu(): void {
+    this.world?.setMenuOpen(this.menuOpen);
+    const paused = this.menuOpen && (this.world?.canPause ?? true);
     this.world?.setPaused(paused);
     if (this.getState().paused !== paused) {
       this.setState({ paused });
@@ -228,7 +230,11 @@ export class GameHost {
     this.nextRoom = null;
     world.realtime.onRoomOnOtherLevel = (roomId, levelId) => this.followRoom(roomId, levelId);
     this.world = world;
-    const unsubNet = world.realtime.subscribe((snap) => this.events.emit('NETWORK_STATUS', snap));
+    const unsubNet = world.realtime.subscribe((snap) => {
+      this.events.emit('NETWORK_STATUS', snap);
+      // Somebody joined or left while the menu is open.
+      if (this.menuOpen) this.applyMenu();
+    });
     const unsubStorage = world.storage.subscribe((snap) => this.events.emit('STORAGE_STATUS', snap));
     this.teardownWorldBindings = () => {
       unsubNet();
@@ -237,7 +243,7 @@ export class GameHost {
 
     this.events.emit('WORLD_READY', { mapLayout: world.getMapLayout(), city: this.city });
     world.start();
-    this.applyPause();
+    this.applyMenu();
     this.setState({ status: 'running', errorMessage: null });
     this.notifyWorld();
   }

@@ -15,7 +15,7 @@ const DRIVERS = [
 ] as const;
 
 /** Multiplayer room, storage driver and saved runs. */
-export function NetworkTab() {
+export function OnlinePage() {
   const world = useGameWorld();
   const network = useGameEvent('NETWORK_STATUS', INITIAL_NETWORK);
   const storage = useGameEvent('STORAGE_STATUS', INITIAL_STORAGE);
@@ -69,14 +69,18 @@ export function NetworkTab() {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="mx-auto max-w-2xl space-y-5">
       <section className="space-y-3">
         <div className="flex items-center justify-between">
           <h3 className="flex items-center gap-2 text-sm font-semibold text-amber-400">
             <Network className="w-4 h-4" />
-            <span>WebSocket &amp; WebRTC Mesh</span>
+            <span>Room</span>
           </h3>
-          <span className="text-xs font-mono-tabular text-slate-400">{network.wsState}</span>
+          <span className="text-xs text-slate-400">
+            {network.wsState === 'connected'
+              ? `Room ${network.roomId}, ${network.peers.length + 1} online${network.wsRttMs > 0 ? `, ${network.wsRttMs} ms` : ''}`
+              : network.wsState}
+          </span>
         </div>
 
         <form onSubmit={handleJoinRoom} className="space-y-2">
@@ -161,7 +165,7 @@ export function NetworkTab() {
         <div className="flex items-center justify-between">
           <h3 className="flex items-center gap-2 text-sm font-semibold text-amber-400">
             <Database className="w-4 h-4" />
-            <span>StorageController</span>
+            <span>Saved runs</span>
           </h3>
           <span className="text-xs font-mono-tabular text-slate-400">{storage.latencyMs} ms</span>
         </div>

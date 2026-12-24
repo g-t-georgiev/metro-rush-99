@@ -7,7 +7,7 @@ export class KeyboardInputAdapter implements IGameInputAdapter {
 
   private readonly downCodes = new Set<string>();
   private readonly newlyPressedCodes = new Set<string>();
-  private rebindCallback: ((code: string) => void) | null = null;
+  private rebindCallback: ((code: string | null) => void) | null = null;
 
   private readonly onKeyDown = (e: KeyboardEvent): void => {
     // Allow normal typing inside inputs/textareas unless capturing a rebind
@@ -25,7 +25,7 @@ export class KeyboardInputAdapter implements IGameInputAdapter {
       e.stopPropagation();
       const cb = this.rebindCallback;
       this.rebindCallback = null;
-      cb(e.code);
+      cb(e.code === 'Escape' ? null : e.code);
       return;
     }
 
@@ -55,8 +55,13 @@ export class KeyboardInputAdapter implements IGameInputAdapter {
     this.newlyPressedCodes.clear();
   };
 
-  public captureNextKey(cb: (code: string) => void): void {
+  /** Gives `cb` the next key instead of the game; null when that key is Escape, which calls it off. */
+  public captureNextKey(cb: (code: string | null) => void): void {
     this.rebindCallback = cb;
+  }
+
+  public get capturing(): boolean {
+    return this.rebindCallback !== null;
   }
 
   public cancelCapture(): void {
