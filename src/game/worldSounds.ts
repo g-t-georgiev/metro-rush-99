@@ -71,7 +71,7 @@ export function collectWorldSounds(world: ECSWorld, lx: number, ly: number, lz: 
         },
       });
     }
-    if (d2 > engineR2) continue;
+    if (d2 > engineR2 || police?.wrecked) continue;
     const speed = kin.vehicle ? kin.vehicle.forwardSpeedMs : 0;
     engines.push({
       d2,

@@ -108,7 +108,7 @@ export interface RenderItem {
   braking?: number;
   /** Per-item amber turn-signal / hazard blinker (-1 left, 0 off, 1 right, 2 hazards). */
   signalState?: number;
-  /** Per-item headlight/taillight running override (0..1; defaults to renderer headlightPower). */
+  /** Per-item headlight/taillight running override (0..1; defaults to renderer headlightPower); -1 for a wreck, whose lamps and light bar are all dead. */
   headlightsOn?: number;
 }
 
@@ -670,7 +670,7 @@ export class WebGL2Renderer {
       gl.uniform1f(u.uClearcoat, item.clearcoat ?? (kind === MATERIAL_KIND_ID.car_paint ? 0.95 : 0));
       const itemBraking = item.braking !== undefined ? Math.min(1, Math.max(0, item.braking)) : defaultBraking;
       if (itemBraking !== activeBraking) gl.uniform1f(u.uBraking, (activeBraking = itemBraking));
-      const itemHeadlights = item.headlightsOn !== undefined ? Math.min(1, Math.max(0, item.headlightsOn)) : defaultHeadlights;
+      const itemHeadlights = item.headlightsOn !== undefined ? Math.min(1, Math.max(-1, item.headlightsOn)) : defaultHeadlights;
       if (itemHeadlights !== activeHeadlights) gl.uniform1f(u.uHeadlightsOn, (activeHeadlights = itemHeadlights));
       const itemSignal = item.signalState ?? 0;
       if (itemSignal !== activeSignal) gl.uniform1f(u.uSignalState, (activeSignal = itemSignal));

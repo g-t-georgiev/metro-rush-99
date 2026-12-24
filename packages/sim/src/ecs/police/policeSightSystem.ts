@@ -12,6 +12,8 @@ import { endNudge } from './policeTeamSystem';
 
 /** From here a driver looks out, above the middle of the car. */
 const COP_EYE_M = 0.8;
+/** Anything thinner than this both ways, m, is a post: it hides nobody. */
+const POST_M = 1.2;
 /** Slower than this the player stands still, m/s. */
 const STANDS_MS = 1;
 
@@ -21,6 +23,7 @@ export class PoliceSightSystem extends System {
   private readonly eye = vec3.create();
   private readonly gaze = vec3.create();
   private readonly sightScratch: StaticCollider[] = [];
+  private readonly solid: StaticCollider[] = [];
 
   constructor(private readonly state: PoliceState) {
     super();
@@ -54,10 +57,14 @@ export class PoliceSightSystem extends System {
       s.otherCopCoords.push({ x: body.position.x, z: body.position.z });
       const distToPlayer = Math.hypot(player.position.x - body.position.x, player.position.z - body.position.z);
       const impactMs = impactSpeed(impacts, id);
-      // A cop on its round that runs into somebody who stands still has itself to blame.
-      const ownFault = !p.chasing && s.step.wasMs < STANDS_MS && world.requireComponent(id, SteeringComponent).hasTarget;
+      // A cop on its round that runs into somebody who stands still has itself to blame, unless they are after them.
+      const ownFault = !chaseOn && s.step.wasMs < STANDS_MS && world.requireComponent(id, SteeringComponent).hasTarget;
       const hitPlayer = impactMs > 0 && !ownFault;
-      if (impactMs > 0) kin.vehicle?.applyDamageImpulse(impactMs * s.tuning.wreck.hitFactor);
+      if (impactMs > 0) {
+        // From the cop to the player, so the dent is on the side that was hit.
+        const near = Math.max(distToPlayer, 0.01);
+        kin.vehicle?.applyDamageImpulse(impactMs * s.tuning.wreck.hitFactor, (player.position.x - body.position.x) / near, (player.position.z - body.position.z) / near);
+      }
       p.ramCooldown = Math.max(0, p.ramCooldown - ctx.dt);
 
       if (escapeWaiting && i < escapeCops) continue;
@@ -109,6 +116,7 @@ export class PoliceSightSystem extends System {
     if (p.lookSec > 0) return;
     p.lookSec = s.tuning.sight.checkSec;
     vec3.set(this.eye, body.position.x, body.position.y + COP_EYE_M, body.position.z);
+    // From roof to roof, so nothing lower than a car is in the way.
     vec3.set(this.gaze, player.position.x - body.position.x, player.position.y - body.position.y, player.position.z - body.position.z);
     const dist = Math.hypot(this.gaze.x, this.gaze.y, this.gaze.z);
     if (dist < 1) {
@@ -117,6 +125,13 @@ export class PoliceSightSystem extends System {
     }
     vec3.scale(this.gaze, this.gaze, 1 / dist);
     const cols = city.spatialGrid.queryRadius((body.position.x + player.position.x) / 2, (body.position.z + player.position.z) / 2, dist / 2 + 2, this.sightScratch);
-    p.seesPlayer = raycastWorld(this.eye, this.gaze, dist, cols) === null;
+    this.solid.length = 0;
+    for (const c of cols) if (hidesCar(c)) this.solid.push(c);
+    p.seesPlayer = raycastWorld(this.eye, this.gaze, dist, this.solid) === null;
   }
+}
+
+/** A car behind a guard rail or a lamp post is still in plain sight. */
+function hidesCar(c: StaticCollider): boolean {
+  return c.kind !== 'box' || (!c.barrier && Math.max(c.max.x - c.min.x, c.max.z - c.min.z) > POST_M);
 }

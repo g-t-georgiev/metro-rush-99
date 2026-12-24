@@ -61,6 +61,7 @@ import { themeSoundResolver } from './content/sounds';
 import type { CitySelection } from './services/CityPreference';
 import { AgentCrashEvent, AgentPropSmashEvent, HonkEvent } from '@metro/sim/ecs/events';
 import { honkVolume } from '@metro/sim/game/honkRules';
+import { policeSmoke } from './policeSmoke';
 import { collectWorldSounds, musicIntensity } from './worldSounds';
 import { findStation } from './content/stations';
 import { AudioPreference } from './services/AudioPreference';
@@ -1858,6 +1859,8 @@ export class GameWorld {
       );
     }
 
+    policeSmoke(this.ecs, this.camera.position, this.puffDamageSmoke);
+
     if (v.isNitroActive && Math.random() < 0.85) {
       quat.getForward(this.acousticFwdScratch, v.rotation);
       const rx = -this.acousticFwdScratch.z;
@@ -2011,6 +2014,8 @@ export class GameWorld {
     this.audio.updateEmitters(collectWorldSounds(this.ecs, cam.position.x, cam.position.y, cam.position.z, this.elapsedTime));
     this.audio.setMusicIntensity(musicIntensity(this.sim.anyPoliceChasing, speedMs));
   };
+
+  private readonly puffDamageSmoke = (x: number, y: number, z: number, healthRatio: number): void => this.particles.spawnDamageSmoke(x, y, z, healthRatio);
 
   private applyReplayPoses(_timeSec: number): void {
     const rp = this.replayPlayer;

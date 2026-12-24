@@ -253,6 +253,8 @@ export function collectMinimapMarkers(
     const { position } = ecs.requireComponent(id, KinematicBodyComponent).body;
     const cop = ecs.getComponent(id, PoliceBrainComponent);
     if (cop) {
+      // A wreck is no threat, and is off the map until it drives again.
+      if (cop.wrecked) continue;
       aiMarkers.push({ x: position.x, z: position.z, kind: 'police', chasing: cop.chasing });
     } else if (ecs.hasComponent(id, RivalBrainComponent)) {
       aiMarkers.push({ x: position.x, z: position.z, kind: 'rival' });

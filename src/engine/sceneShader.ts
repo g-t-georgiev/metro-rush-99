@@ -468,6 +468,8 @@ void main() {
     bool isChrome = !isHeadlight && maxC > 0.76 && sat < 0.14;
     bool isDarkTrim = maxC < 0.24;
 
+    // A wreck has no power for its lamps, not even the glow of a lens (headlightsOn = -1).
+    float power = step(-0.5, uHeadlightsOn);
     float sigBoost = 0.0;
     if (uSignalState > 1.5) sigBoost = 1.0;
     else if (uSignalState < -0.5 && vLocalPos.x < 0.0) sigBoost = 1.0;
@@ -477,13 +479,13 @@ void main() {
       roughness = 0.08;
       metallic = 0.1;
       clearcoat = 1.0;
-      emissiveHdr += vec3(2.9, 2.7, 2.15) * (0.2 + 0.95 * uHeadlightsOn);
+      emissiveHdr += power * vec3(2.9, 2.7, 2.15) * (0.2 + 0.95 * uHeadlightsOn);
     } else if (isTaillight) {
       roughness = 0.10;
       metallic = 0.05;
       clearcoat = 1.0;
       float rearBlink = (abs(vLocalPos.x) > 0.52) ? sigBoost : 0.0;
-      emissiveHdr += mix(
+      emissiveHdr += power * mix(
         vec3(2.6, 0.16, 0.12) * (0.22 + 0.45 * uHeadlightsOn + 1.05 * uBraking),
         vec3(2.7, 1.25, 0.10) * 1.45,
         rearBlink
@@ -492,12 +494,12 @@ void main() {
       roughness = 0.12;
       metallic = 0.05;
       clearcoat = 0.9;
-      emissiveHdr += vec3(2.4, 1.05, 0.08) * (0.12 + 0.45 * uHeadlightsOn + 1.85 * sigBoost);
+      emissiveHdr += power * vec3(2.4, 1.05, 0.08) * (0.12 + 0.45 * uHeadlightsOn + 1.85 * sigBoost);
     } else if (isSirenBar) {
       roughness = 0.08;
       metallic = 0.1;
       clearcoat = 1.0;
-      emissiveHdr += vVertexColor * 2.1;
+      emissiveHdr += power * vVertexColor * 2.1;
     } else if (isChrome) {
       roughness = 0.12;
       metallic = 0.94;

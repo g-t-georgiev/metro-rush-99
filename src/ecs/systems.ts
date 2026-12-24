@@ -800,8 +800,8 @@ export class WebGLRenderSystem extends System {
       if (world.getComponent(id, ActiveComponent)?.active === false) continue;
       const rItems = world.requireComponent(id, RenderableComponent).items;
       if (world.hasComponent(id, KinematicBodyComponent)) {
-        const chasingCop = world.getComponent(id, PoliceBrainComponent)?.chasing === true;
-        const hl = chasingCop ? 1 : aiHeadlights;
+        const cop = world.getComponent(id, PoliceBrainComponent);
+        const hl = cop?.wrecked ? -1 : cop?.chasing ? 1 : aiHeadlights;
         for (let k = 0; k < rItems.length; k++) rItems[k].headlightsOn = hl;
       }
       pushAll(items, rItems);
@@ -1148,6 +1148,7 @@ export class WebGLRenderSystem extends System {
         const id = cars[i];
         const kin = world.requireComponent(id, KinematicBodyComponent);
         if (!kin.vehicle || world.getComponent(id, ActiveComponent)?.active === false) continue;
+        if (world.getComponent(id, PoliceBrainComponent)?.wrecked) continue;
         const m = world.requireComponent(id, RenderableComponent).items[0].worldMatrix;
         const fx = -m[8];
         const fz = -m[10];
