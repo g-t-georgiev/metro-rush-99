@@ -46,7 +46,7 @@ export function formatClock(sec: number): string {
 
 type Source = Pick<
   TelemetrySnapshot,
-  'mission' | 'policeChasing' | 'policeSearching' | 'health' | 'engineHealth' | 'engineHeat' | 'engineTempC' | 'nitro' | 'nitroActive' | 'gear' | 'transmissionMode' | 'overRevving' | 'rpmNorm' | 'speedKmh'
+  'mission' | 'bustLeftSec' | 'policeChasing' | 'policeSearching' | 'health' | 'engineHealth' | 'engineHeat' | 'engineTempC' | 'nitro' | 'nitroActive' | 'gear' | 'transmissionMode' | 'overRevving' | 'rpmNorm' | 'speedKmh'
 >;
 
 /** Your standing in the room's online race, which the local mission (alone on the road) does not know. */
@@ -72,6 +72,7 @@ export function hudReadouts(t: Readonly<Source>, online: Place | null = null): H
   }
   if (m.kind === 'rampage') stats.push({ label: 'Smashed', value: `${m.smashProgress}/${m.smashGoal}` });
   if (m.objective && m.status !== 'completed') stats.push({ label: m.objective.label, value: m.objective.value, warn: m.objective.danger });
+  if (t.bustLeftSec !== null) stats.push({ label: 'Busted in', value: `${t.bustLeftSec.toFixed(1)}s`, warn: true });
 
   const timed = m.timeRemainingSec > 0 || m.failReason === 'time';
   const integrity = Math.min(t.health, t.engineHealth);

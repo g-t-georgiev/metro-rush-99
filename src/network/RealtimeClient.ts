@@ -248,6 +248,11 @@ export class RealtimeClient {
     };
   }
 
+  /** Nobody else is in the room (or there is no room). */
+  public get alone(): boolean {
+    return this.peers.size === 0;
+  }
+
   public getStatus(): NetworkStatusSnapshot {
     const peers: PeerLinkStatus[] = [];
     for (const p of this.peers.values()) {

@@ -1,4 +1,5 @@
 import { ECSWorld, System, SystemContext } from '@metro/shared';
+import type { DriveInputs } from '../engine/input/types';
 import { quat, vec3 } from '../engine/math';
 import { stepDynamicProps } from '../engine/physics';
 import {
@@ -24,6 +25,7 @@ import { CityResource, MissionResource } from './resources';
 /** A correction's visual offset shrinks by e every this many seconds. */
 const CORRECTION_SMOOTH_S = 0.1;
 const IDENTITY_Q = quat.identity();
+const BRAKED: DriveInputs = { throttle: 0, brake: 0, steer: 0, handbrake: true };
 
 export class VehiclePhysicsSystem extends System {
   public readonly name = 'VehiclePhysicsSystem';
@@ -32,6 +34,8 @@ export class VehiclePhysicsSystem extends System {
    * set this step's controls: the client's prediction records them here.
    */
   public beforeStep: (() => void) | null = null;
+  /** The player's car is held on its brakes, whatever they press. */
+  public braked = false;
 
   public update(world: ECSWorld, ctx: SystemContext): void {
     const cityRes = world.getResource(CityResource);
@@ -49,7 +53,7 @@ export class VehiclePhysicsSystem extends System {
       const tf = world.requireComponent(id, TransformComponent);
 
       car.vehicle.step(
-        input.inputs,
+        this.braked ? BRAKED : input.inputs,
         city.spatialGrid,
         city.propGrid,
         city.halfExtent,

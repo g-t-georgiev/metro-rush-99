@@ -1,8 +1,8 @@
 import { useTelemetry } from '../useTelemetry';
 
-/** Big centred line while the car sinks in the river, before it is put back on the bank. */
-export function SplashNotice() {
-  const message = useTelemetry((s) => s.splashMessage);
+/** Big centred line while the car is out of the player's hands: sinking in the river, or busted. */
+export function BigNotice() {
+  const message = useTelemetry((s) => s.bigMessage);
   if (!message) return null;
   return (
     <div role="status" className="hud-text text-center text-[1.5em] font-bold">

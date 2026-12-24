@@ -1261,6 +1261,10 @@ function computeSafeYieldShift(
   return 0;
 }
 
+/** How a cop slows for a stopped car it is about to catch: never slower than this, braking this hard. */
+const PULL_UP_MIN_MS = 3;
+const PULL_UP_BRAKING_MS2 = 5;
+
 export class PolicePursuitSystem extends System {
   public readonly name = 'PolicePursuitSystem';
   public density = 0.75;
@@ -1292,6 +1296,12 @@ export class PolicePursuitSystem extends System {
   private roadblocksSet = 0;
   /** Seconds left in which nobody rams a player who just broke through one. */
   private noPinSec = 0;
+  /** A cop can catch the player now (see PoliceBustSystem): it pulls up beside a stopped car instead of ramming it. */
+  public mayArrest = false;
+  /** The player is busted: every cop on the chase stands still. */
+  public arresting = false;
+  /** Seconds left in which nobody minds what the player does. */
+  private calmSec = 0;
   /** The player's camera, so no cop is moved into or out of view. */
   public frustum: VelocityCameraFrustum | null = null;
   private readonly sightScratch: StaticCollider[] = [];
@@ -1309,6 +1319,11 @@ export class PolicePursuitSystem extends System {
   /** Reused for the direct-seek waypoint, so a chase step allocates nothing. */
   private readonly leadPoint = { x: 0, z: 0 };
 
+  /** Ends every chase, and starts none for `sec` seconds. */
+  public standDown(sec: number): void {
+    this.calmSec = sec;
+  }
+
   public update(world: ECSWorld, ctx: SystemContext): void {
     const cityRes = world.getResource(CityResource);
     const players = world.query(PlayerVehicleComponent);
@@ -1317,8 +1332,9 @@ export class PolicePursuitSystem extends System {
     const { city } = cityRes;
     const { vehicle: player } = world.requireComponent(players[0], PlayerVehicleComponent);
     const escape = this.escape;
+    this.calmSec = Math.max(0, this.calmSec - ctx.dt);
     const missionState = world.getResource(MissionResource)?.manager.state ?? 'active';
-    const policeImmune = player.config.archetypeId === 'interceptor_gt' && !escape;
+    const policeImmune = (player.config.archetypeId === 'interceptor_gt' || this.calmSec > 0) && !escape;
     const playerSpeed = Math.hypot(player.velocity.x, player.velocity.z);
 
     const cops = world.query(
@@ -1481,6 +1497,17 @@ export class PolicePursuitSystem extends System {
       } else if (p.chasing) {
         chasingNow = true;
         p.role = assignedRoles.get(id) ?? 'primary';
+        const stopped = this.mayArrest && playerSpeed < POLICE.bust.speedMs;
+        if (this.arresting || (stopped && distToPlayer < POLICE.bust.pullUpM)) {
+          steer.stop();
+          continue;
+        }
+        if (stopped && felt && distToPlayer < POLICE.bust.brakeFromM && !crossesWater(city, body.position.x, body.position.z, player.position.x, player.position.z)) {
+          // Up to a stopped car, braking for it: at full tilt the cop would fly past and have to come round again.
+          const left = distToPlayer - POLICE.bust.pullUpM;
+          steer.seek(player.position.x, player.position.z, PULL_UP_MIN_MS + Math.sqrt(2 * PULL_UP_BRAKING_MS2 * left), 3.2, CHASE_CORNER_ACCEL);
+          continue;
+        }
         const baseSpeed = POLICE.chase.speedMs[this.difficulty];
         const chaseSpeed = baseSpeed * POLICE.chase.heatFactor[Math.max(1, this.heatLevel) - 1];
         if (!felt) {

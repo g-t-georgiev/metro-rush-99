@@ -7,6 +7,7 @@ import {
   AgentStaticCollisionSystem,
   AgentTrafficCollisionSystem,
 } from '../ecs/agentSystems';
+import { PoliceBustSystem } from '../ecs/policeBustSystem';
 import { RoamerChallengeCandidate, RoamerChallengeState, RoamerDirectorSystem, RoamerTelemetrySummary } from '../ecs/roamerSystem';
 import {
   ActiveComponent,
@@ -28,8 +29,10 @@ import { MissionSystem, PropSimulationSystem, VehiclePhysicsSystem } from '../ec
 import type { DriveInputs } from '../engine/input/types';
 import { clamp, quat, Quat, vec3, Vec3 } from '../engine/math';
 import { RaycastVehicle } from '../engine/physics';
+import { pickBustSpot } from '../game/bustSpot';
 import { bakeLevel } from '../game/cityBake';
 import { CitySim, createCitySim } from '../game/citySim';
+import { POLICE_TUNING } from '../game/content/policeTuning';
 import { resolvePopulation, ResolvedPopulation } from '../game/content/population';
 import { DEFAULT_ESCAPE_COPS, DifficultyTier, MissionDefinition, MissionManager, missionsFromLevel } from '../game/missions';
 import { resetGateProgress } from '../game/raceGates';
@@ -71,6 +74,10 @@ export interface SimulationStepEvents {
   splashed: boolean;
   /** The player's car was put back on the bank this step. */
   backOnBank: boolean;
+  /** The police caught the player this step. */
+  busted: boolean;
+  /** The player's car was put back on the road after that, this step. */
+  released: boolean;
 }
 
 /**
@@ -90,6 +97,7 @@ export class Simulation {
 
   public readonly traffic: TrafficAISystem;
   public readonly police: PolicePursuitSystem;
+  private readonly bust: PoliceBustSystem;
   public readonly rivals: RivalRaceSystem;
   public readonly roamers: RoamerDirectorSystem;
   public readonly pedestrians: PedestrianAISystem;
@@ -195,6 +203,7 @@ export class Simulation {
 
     this.traffic = new TrafficAISystem();
     this.police = new PolicePursuitSystem();
+    this.bust = new PoliceBustSystem(this.police);
     this.rivals = new RivalRaceSystem();
     this.roamers = new RoamerDirectorSystem();
     this.roamers.dresser = agentDresser;
@@ -213,7 +222,8 @@ export class Simulation {
       .addFixedSystem(new AgentTrafficCollisionSystem())
       .addFixedSystem(new AgentStaticCollisionSystem())
       .addFixedSystem(this.agentPlayerCollisions)
-      .addFixedSystem(new MissionSystem());
+      .addFixedSystem(new MissionSystem())
+      .addFixedSystem(this.bust);
 
     this.rewind = new RewindRingBuffer(DEFAULT_REWIND_DURATION_SEC, Math.max(256, this.city.props.length), first.id);
     this.rewind.recordIfDue(this, true);
@@ -331,6 +341,21 @@ export class Simulation {
     return this.police.searching;
   }
 
+  /** The police have caught the player, who can do nothing until they are let go. */
+  public get busted(): boolean {
+    return this.bust.busted;
+  }
+
+  /** Seconds left before a cop beside the player catches them; null when none is about to. */
+  public get bustLeftSec(): number | null {
+    return this.bust.leftSec;
+  }
+
+  /** Whether the police may catch the player in free roam: only for a player alone. */
+  public set bustAllowed(on: boolean) {
+    this.bust.allowed = on && this.roamers.getChallenge()?.status !== 'active';
+  }
+
   public get anyPoliceChasing(): boolean {
     return this.police.anyChasing;
   }
@@ -338,8 +363,11 @@ export class Simulation {
   /** Advances the world by one fixed step of `dt` seconds. */
   public step(dt: number): SimulationStepEvents {
     this.elapsedTime += dt;
+    const wasBusted = this.busted;
+    this.vehiclePhysics.braked = wasBusted;
     this.ecs.stepFixed(dt, this.elapsedTime);
-    const events: SimulationStepEvents = this.car.afterPhysics(dt);
+    const events: SimulationStepEvents = { ...this.car.afterPhysics(dt), busted: this.busted && !wasBusted, released: this.bust.takeRelease() };
+    if (events.released) this.releasePlayer();
     if (this.car.held) return events;
 
     const speedKmh = Math.round(Math.abs(this.vehicle.forwardSpeedMs) * 3.6);
@@ -349,6 +377,27 @@ export class Simulation {
       this.recordReplayStep(dt);
     }
     return events;
+  }
+
+  /** After "Busted": the car is repaired and stands on a street nearby, and the police have gone back to work. */
+  private releasePlayer(): void {
+    this.police.standDown(POLICE_TUNING.bust.calmSec);
+    const { x, y, z } = this.vehicle.position;
+    const cars: { x: number; z: number }[] = [];
+    for (const id of this.ecs.query(KinematicBodyComponent)) {
+      if (this.ecs.getComponent(id, ActiveComponent)?.active !== false) cars.push(this.ecs.requireComponent(id, KinematicBodyComponent).body.position);
+    }
+    const spot = pickBustSpot(this.city.roadGraph, this.vehicle.position, cars, (px, py, pz) =>
+      this.city.getSurfaceAt(px, pz, py + 0.5) !== 'water' && Math.abs(this.city.groundHeightAt(px, pz, py + 0.5) - py) < 0.6);
+    // With no street in reach (off in the middle of nowhere), where they stand.
+    if (spot) this.settleAtPose(spot.x, spot.z, spot.headingRad, spot.y + 0.5, true);
+    else {
+      const facing = quat.getForward(vec3.create(), this.vehicle.rotation);
+      this.settleAtPose(x, z, Math.atan2(-facing.x, -facing.z), y, true);
+    }
+    // No rewinding out of it.
+    this.rewind.clear();
+    this.rewind.recordIfDue(this, true);
   }
 
   public beginRewind(): boolean {
@@ -409,6 +458,8 @@ export class Simulation {
   }
 
   private applyMissionStart(m: MissionDefinition): MissionDefinition {
+    this.bust.clear();
+    this.police.standDown(0);
     // Rampage needs a fresh set of props: already-smashed props never count twice.
     if (m.kind === 'rampage') this.resetArenaProps();
     this.city.setCircuitMode(m.kind === 'circuit');

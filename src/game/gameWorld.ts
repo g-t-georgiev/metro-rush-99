@@ -1201,7 +1201,7 @@ export class GameWorld {
   }
 
   public get canRewind(): boolean {
-    return !this.replayPlayer && !this.prediction && !this.onlineRace.racing && !this.fastTravel.active && this.sim.rewind.availableSeconds > 0.15;
+    return !this.replayPlayer && !this.prediction && !this.onlineRace.racing && !this.fastTravel.active && !this.sim.busted && this.sim.rewind.availableSeconds > 0.15;
   }
 
   public get canOpenReplayTheatre(): boolean {
@@ -1412,7 +1412,7 @@ export class GameWorld {
   }
 
   public fastTravelTo(x: number, z: number, yawRad = 0, label?: string): boolean {
-    if (this.replayPlayer || this.prediction || this.onlineRace.racing || this.fastTravel.active || this.rewinding) {
+    if (this.replayPlayer || this.prediction || this.onlineRace.racing || this.fastTravel.active || this.rewinding || this.sim.busted) {
       return false;
     }
     this.prefetchFastTravel(x, z, true);
@@ -1519,7 +1519,7 @@ export class GameWorld {
 
   public resetVehicle(): void {
     if (this.replayPlayer) this.exitReplayTheatre();
-    if (this.onlineRace.blocksReset) return;
+    if (this.onlineRace.blocksReset || this.sim.busted) return;
     this.sim.resetVehicle();
     this.snapCamera();
   }
@@ -1722,6 +1722,7 @@ export class GameWorld {
     );
 
     this.sim.replayHeadlightsOn = this.renderer.headlightPower > 0.05;
+    this.sim.bustAllowed = !this.prediction && !this.onlineRace.racing && this.realtime.alone;
     const stepEvents = this.prediction ? this.prediction.step(dt) : this.sim.step(dt);
     const ch = this.sim.getRoamerChallenge();
     const nextChStatus = ch?.status ?? null;
@@ -1749,7 +1750,8 @@ export class GameWorld {
     this.playHorns();
     this.playAgentCrashes();
     if (stepEvents.splashed) this.splash();
-    if (stepEvents.backOnBank) this.snapCamera();
+    if (stepEvents.busted) this.audio.playCheckpoint(false);
+    if (stepEvents.backOnBank || stepEvents.released) this.snapCamera();
 
     const speedMs = Math.abs(this.vehicle.forwardSpeedMs);
     const v = this.vehicle;
@@ -2279,6 +2281,8 @@ export class GameWorld {
         policeChasing: this.sim.anyPoliceChasing,
         policeSearching: this.sim.policeSearching,
         sinking: this.sim.sinking,
+        busted: this.sim.busted,
+        bustLeftSec: this.sim.bustLeftSec,
         topSpeedKmh: this.topSpeedKmh,
         fps: this.lastFps,
         drawCalls: this.renderer.lastDrawCalls,

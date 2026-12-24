@@ -51,6 +51,18 @@
     "againTopSec": {"amateur": 14, "professional": 9},
     "noPinSec": 2.5
   },
+  "bust": {
+    "rangeM": 8,
+    "speedMs": 5,
+    "pullUpM": 6.5,
+    "brakeFromM": 45,
+    "holdSec": 3,
+    "showSec": 2.5,
+    "minAwayM": 80,
+    "maxAwayM": 400,
+    "clearM": 25,
+    "calmSec": 8
+  },
   "escape": {
     "sightM": 60,
     "hiddenSec": 8
