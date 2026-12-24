@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { ECSWorld } from '@metro/shared';
 import { AgentLocomotionSystem } from '@metro/sim/ecs/agentSystems';
-import { PolicePursuitSystem } from '@metro/sim/ecs/aiSystems';
+import { PolicePursuitSystem } from '@metro/sim/ecs/police/policePursuitSystem';
 import {
   ActiveComponent,
   KinematicBodyComponent,
@@ -130,7 +130,7 @@ describe('police teamwork', () => {
     for (const z of [14, 22, 30]) addCop(0, z, true);
     drive(1, TEAM.minSpeedMs - 1);
     expect(police.heatLevel).toBeGreaterThanOrEqual(TEAM.minHeat);
-    expect((police as unknown as { tail: number }).tail).toBe(-1);
+    expect(police.state.tail).toBe(-1);
   });
 
   test('a brush leaves a cop in control, a crash does not', () => {

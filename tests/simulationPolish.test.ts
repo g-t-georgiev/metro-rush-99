@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { ECSWorld } from '@metro/shared';
 import { AgentLocomotionSystem } from '@metro/sim/ecs/agentSystems';
-import { PolicePursuitSystem, TrafficAISystem } from '@metro/sim/ecs/aiSystems';
+import { TrafficAISystem } from '@metro/sim/ecs/aiSystems';
+import { PolicePursuitSystem } from '@metro/sim/ecs/police/policePursuitSystem';
 import {
   ActiveComponent,
   KinematicBodyComponent,

@@ -1,6 +1,7 @@
 import { createRng, type ContentCatalog, type Level, type Theme } from '@metro/content';
 import { ECSWorld, EntityId } from '@metro/shared';
-import { keepPedestriansOutOfWalls, PedestrianAISystem, PolicePursuitSystem, RivalRaceSystem, TailTargetSystem, TrafficAISystem } from '../ecs/aiSystems';
+import { keepPedestriansOutOfWalls, PedestrianAISystem, RivalRaceSystem, TailTargetSystem, TrafficAISystem } from '../ecs/aiSystems';
+import { PolicePursuitSystem } from '../ecs/police/policePursuitSystem';
 import {
   AgentLocomotionSystem,
   AgentPlayerCollisionSystem,

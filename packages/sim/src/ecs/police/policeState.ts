@@ -1,0 +1,124 @@
+import { createRng, PoliceTuning } from '@metro/content';
+import { EntityId } from '@metro/shared';
+import { RaycastVehicle } from '../../engine/physics';
+import { policeTuningFor } from '../../game/content/policeTuning';
+import { DifficultyTier } from '../../game/missions';
+import { ChaseRoleCandidate, PoliceHeatLevel, RoadblockSite, TeamFrame } from '../../game/policeTactics';
+import { VelocityCameraFrustum } from '../../game/trafficBubble';
+import { PersonOnRoad, TrafficObstacle } from '../../game/trafficRules';
+
+/** Middle to middle, cars this far apart in height are on different levels: one on a bridge, the other under it. */
+export const LEVEL_APART_M = 2.5;
+/** A cop on patrol cruises at about 58 km/h. */
+export const PATROL_SPEED_MS = 16;
+/** A cop keeps its place in the team until it is this many times `team.rangeM` away. */
+export const KEEPS_PLACE = 1.3;
+
+/** A roadblock that stands ahead of the player. */
+export interface ActiveRoadblock {
+  site: RoadblockSite;
+  cops: number[];
+  age: number;
+}
+
+
+/** What this step is about, for every police system. */
+export interface PoliceStep {
+  cops: readonly EntityId[];
+  player: RaycastVehicle;
+  playerId: EntityId;
+  speedMs: number;
+  /** The escape that is running, how many cops hunt in it, and whether they still wait at its start line. */
+  escape: { copCount: number; started: boolean } | null;
+  escapeCops: number;
+  waiting: boolean;
+  /** Nobody minds what the player does: in a police car, or just let go. */
+  immune: boolean;
+  /** Seconds unseen until a cop gives up. */
+  loseAfterSec: number;
+  /** A cop on the chase sees the player or was rammed by them (PoliceSightSystem). */
+  felt: boolean;
+  /** The cops round the player have places to keep (PoliceTeamSystem). */
+  teamed: boolean;
+}
+
+/**
+ * What the police systems share: who is after the player, how hot the chase
+ * is, where the player was last seen and who has which place round them. Each
+ * system writes its own part; everyone may read. `step` holds what is worked
+ * out afresh each step.
+ */
+export class PoliceState {
+  public density = 0.75;
+  private level: DifficultyTier = 'amateur';
+  /** The police numbers for this difficulty. */
+  public tuning: Readonly<PoliceTuning> = policeTuningFor(this.level);
+  /** Picks how each roadblock stands; seeded, so runs repeat. */
+  public random: () => number = createRng(1);
+  public anyChasing = false;
+  /** They are after the player, but none of them sees where they are. */
+  public searching = false;
+  /** Seconds since a cop last saw the player, and where that was and which way they went. */
+  public hiddenSec = 0;
+  public seenX = 0;
+  public seenY = 0;
+  public seenZ = 0;
+  public seenVx = 0;
+  public seenVz = 0;
+  /** Escalating pursuit heat level (0 patrol, 1 pursuit, 2 tactical flank/PIT, 3 roadblocks). */
+  public heatLevel: PoliceHeatLevel = 0;
+  /** The roadblock currently set up ahead of the player, if any. */
+  public roadblock: ActiveRoadblock | null = null;
+  /**
+   * Set while an escape mission is current: this many cops hunt the player
+   * from the moment the mission starts, interceptor or not.
+   */
+  public escape: { copCount: number; started: boolean } | null = null;
+  /** Seconds left in which nobody rams a player who just broke through one. */
+  public noPinSec = 0;
+  /** Who follows the player, and who boxes them in from the left and the right; -1 for nobody. */
+  public tail = -1;
+  public readonly boxers: [number, number] = [-1, -1];
+  /** Seconds the two at the sides have been squeezing, and until they may again. */
+  public squeezeSec = 0;
+  public squeezeRestSec = 0;
+  /** The cop trying to nudge the player's rear wheel: since when, and turning in for how long. */
+  public nudge: { cop: number; ageSec: number; turnInSec: number } | null = null;
+  public nudgeRestSec = 0;
+  public readonly frame: TeamFrame = { x: 0, z: 0, dirX: 0, dirZ: 0, speedMs: 0 };
+  /** A cop can catch the player now (see PoliceBustSystem): it pulls up beside a stopped car instead of ramming it. */
+  public mayArrest = false;
+  /** The player is busted: every cop on the chase stands still. */
+  public arresting = false;
+  /** Seconds left in which nobody minds what the player does. */
+  public calmSec = 0;
+  /** The player's camera, so no cop is moved into or out of view. */
+  public frustum: VelocityCameraFrustum | null = null;
+  public recentImpactTimer = 0;
+  /** Every active AI vehicle, for a patrolling cop to queue behind (see followSpeedLimit). */
+  public readonly obstacles: TrafficObstacle[] = [];
+  public readonly obstacleOf = new Map<number, TrafficObstacle>();
+  public readonly obstaclePool: TrafficObstacle[] = [];
+  /** Everyone crossing a road right now. */
+  public readonly crossers: PersonOnRoad[] = [];
+  public readonly chaseCandidates: ChaseRoleCandidate[] = [];
+  public readonly otherCopCoords: Array<{ x: number; z: number }> = [];
+  /** The player has stopped, and has not driven off since; never in an escape. */
+  public playerStands = false;
+  /** Reset by PolicePursuitSystem before the police systems run. */
+  public readonly step: PoliceStep = { cops: [], player: null!, playerId: -1, speedMs: 0, escape: null, escapeCops: 0, waiting: false, immune: false, loseAfterSec: 0, felt: false, teamed: false };
+
+  public get difficulty(): DifficultyTier {
+    return this.level;
+  }
+
+  public set difficulty(tier: DifficultyTier) {
+    this.level = tier;
+    this.tuning = policeTuningFor(tier);
+  }
+
+  /** Ends every chase, and starts none for `sec` seconds. */
+  public standDown(sec: number): void {
+    this.calmSec = sec;
+  }
+}
