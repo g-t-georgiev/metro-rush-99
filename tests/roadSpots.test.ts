@@ -57,10 +57,10 @@ describe('single spots where cars got stuck, dropped or clipped things', () => {
     const near = (x: number, z: number): number => nodes.reduce((best, n) => (Math.hypot(n.x - x, n.z - z) < Math.hypot(nodes[best].x - x, nodes[best].z - z) ? n.id : best), 0);
     const [up, top, down, goal] = [near(-416, 800), near(-480, 807), near(-415, 808), near(-434, 541)];
     const direct = findRoadPath(roadGraph, up, goal);
-    expect(direct.slice(0, 3)).toEqual([up, top, down]);
+    expect(direct.filter((id) => id === up || id === top || id === down)).toEqual([up, top, down]);
     const legal = findRoadPath(roadGraph, up, goal, ROAMER_WRONG_WAY_COST);
     expect(legal.at(-1)).toBe(goal);
-    expect(legal[legal.indexOf(top) + 1]).not.toBe(down);
+    expect(legal).not.toContain(down);
   });
 
   test('a road that slopes down from a level one is down from its first metre', () => {

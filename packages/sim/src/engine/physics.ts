@@ -3,6 +3,7 @@ import { SURFACE_MATERIAL_SPECS, SurfaceMaterialID } from '@metro/content';
 import { DrivetrainType, VehicleArchetypeId, VehicleArchetypeSpec } from '../game/vehicles';
 import { clamp, EPSILON, lerp, quat, Quat, vec3, Vec3 } from './math';
 import { PropGrid } from './propGrid';
+import { slabHeightAt, SlabSurface } from './slabSurface';
 
 export type SurfaceType = 'asphalt' | 'sidewalk' | 'grass' | 'water';
 export type TransmissionMode = 'auto' | 'manual';
@@ -106,8 +107,12 @@ export interface StaticRampCollider {
   sinYaw: number;
   /** A road deck with crash barriers down its long sides: a car on it can't drive off them. */
   rails?: boolean;
-  /** The flat slab where raised roads meet: its outline as drawn, convex, round the centre. The rest of the box round it carries nothing. */
+  /** The slab where raised roads meet: its outline as drawn, convex, round the centre. The rest of the box round it carries nothing. */
   padOutline?: ReadonlyArray<{ x: number; z: number }>;
+  /** The top of that slab, which follows its roads. Without it the slab is flat. */
+  padSurface?: SlabSurface;
+  /** How far past the outline it still carries wheels; `PAD_RIM_M` when left out. */
+  padRimM?: number;
 }
 
 export type StaticCollider = StaticBoxCollider | StaticRampCollider;
@@ -311,7 +316,12 @@ export function getRampSurfaceAt(
   if (lx < -hw || lx > hw || lz < -hl || lz > hl) {
     return null;
   }
-  if (ramp.padOutline && wayIntoOutline(ramp.padOutline, wx - ramp.center.x, wz - ramp.center.z, slabWay) > PAD_RIM_M) return null;
+  if (ramp.padOutline && wayIntoOutline(ramp.padOutline, wx - ramp.center.x, wz - ramp.center.z, slabWay) > (ramp.padRimM ?? PAD_RIM_M)) return null;
+  if (ramp.padSurface) {
+    const y = slabHeightAt(ramp.padSurface, wx, wz, slabClimb);
+    const steep = Math.sqrt(1 + slabClimb.x * slabClimb.x + slabClimb.z * slabClimb.z);
+    return { y, normal: { x: -slabClimb.x / steep, y: 1 / steep, z: -slabClimb.z / steep } };
+  }
   const t = clamp((hl - lz) / ramp.length, 0, 1);
   const y = ramp.center.y + ramp.height * t;
   const slopeLen = Math.hypot(ramp.height, ramp.length);
@@ -323,7 +333,7 @@ export function getRampSurfaceAt(
 /** A car whose middle is at most this far below a slab's surface has sunk into it and is put back on top. */
 const SLAB_LIFT_M = 1.2;
 /** One that stands on the road below, or on the ground, only from this near: further down it is beside or under the slab.
- * Not at junctions: their flat slab starts a little above the end of a steep road. */
+ * Not at junctions: their slab may stand a little above the end of a steep road. */
 const STANDING_LIFT_M = 0.3;
 /**
  * Meeting a wall. Only the speed into it is lost, with a bounce that grows from
@@ -379,7 +389,10 @@ const SHOVE_REACH_M = 8;
 const SLAB_STEP_M = 1.7;
 /** A car clips a narrowing with a corner, and is not at the edge for good, if its middle is still over road this many seconds on. */
 const CLIP_AHEAD_S = 0.2;
+/** No slab's top is further than this above or below its middle: a cheap first look. */
+const SLAB_RELIEF_M = 6;
 const slabWay = { x: 0, y: 0, z: 0 };
+const slabClimb = { x: 0, z: 0 };
 const slabPush = { x: 0, z: 0 };
 const scratchWall = { x: 0, z: 0 };
 
@@ -394,7 +407,7 @@ function roadLevelUnder(colliders: readonly StaticCollider[], x: number, z: numb
   for (let i = 0; i < colliders.length; i++) {
     const c = colliders[i];
     if (c.kind !== 'ramp' || !(c.rails === true || c.padOutline !== undefined)) continue;
-    if (wayOntoSlab(c, x, z, base - SLAB_BELOW_M, base + SLAB_ABOVE_M, slabWay) !== 0) continue;
+    if (wayOntoSlab(c, x, z, base - SLAB_BELOW_M, base + SLAB_ABOVE_M, 0, slabWay) !== 0) continue;
     if (slabWay.y <= base + WHEELS_IN_M) level = Math.max(level, slabWay.y);
     else above = Math.min(above, slabWay.y);
   }
@@ -403,15 +416,17 @@ function roadLevelUnder(colliders: readonly StaticCollider[], x: number, z: numb
 
 /** Whether there is raised road at (x, z), at most a step off `level`. */
 function onSlab(colliders: readonly StaticCollider[], x: number, z: number, level: number): boolean {
-  return colliders.some((c) => c.kind === 'ramp' && wayOntoSlab(c, x, z, level - SLAB_STEP_M, level + SLAB_STEP_M, slabWay) === 0);
+  return colliders.some((c) => c.kind === 'ramp' && wayOntoSlab(c, x, z, level - SLAB_STEP_M, level + SLAB_STEP_M, 0, slabWay) === 0);
 }
 
-/** The shortest way (written to `out`, its length returned) from (x, z) onto a slab whose surface there is between the two heights: 0 when on it, Infinity at another height. */
-function wayOntoSlab(c: Readonly<StaticRampCollider>, x: number, z: number, minY: number, maxY: number, out: { x: number; y: number; z: number }): number {
+/** The shortest way (written to `out`, its length returned) from (x, z) onto a slab whose surface there is between the two heights: 0 when on it, Infinity at another height or surely further than `reach`. */
+function wayOntoSlab(c: Readonly<StaticRampCollider>, x: number, z: number, minY: number, maxY: number, reach: number, out: { x: number; y: number; z: number }): number {
+  if (outOfReach(c, x, z, reach, reach)) return Infinity;
   if (c.padOutline) {
-    if (c.center.y > maxY || c.center.y < minY) return Infinity;
-    out.y = c.center.y;
-    return wayIntoOutline(c.padOutline, x - c.center.x, z - c.center.z, out);
+    if (c.center.y - SLAB_RELIEF_M > maxY || c.center.y + SLAB_RELIEF_M < minY) return Infinity;
+    const way = wayIntoOutline(c.padOutline, x - c.center.x, z - c.center.z, out);
+    out.y = c.padSurface ? slabHeightAt(c.padSurface, x + out.x, z + out.z) : c.center.y;
+    return out.y > maxY || out.y < minY ? Infinity : way;
   }
   const { lx, lz } = worldToRampLocal(c, x, z);
   const ix = clamp(lx, -c.width * 0.5, c.width * 0.5);
@@ -2260,7 +2275,7 @@ export class RaycastVehicle {
   private standsOnAnotherSlab(colliders: readonly StaticCollider[], slab: StaticCollider): boolean {
     const base = this.position.y - this.config.halfHeight - WHEEL_DROP_M;
     if (base < WHEELS_IN_M) return true;
-    return colliders.some((c) => c !== slab && c.kind === 'ramp' && wayOntoSlab(c, this.position.x, this.position.z, base - WHEELS_IN_M, base + WHEELS_IN_M, slabWay) === 0);
+    return colliders.some((c) => c !== slab && c.kind === 'ramp' && wayOntoSlab(c, this.position.x, this.position.z, base - WHEELS_IN_M, base + WHEELS_IN_M, 0, slabWay) === 0);
   }
 
   /**
@@ -2290,7 +2305,7 @@ export class RaycastVehicle {
       for (let i = 0; i < colliders.length && nearest > 0; i++) {
         const c = colliders[i];
         if (c.kind !== 'ramp') continue;
-        const d = wayOntoSlab(c, x, z, level - SLAB_STEP_M, level + SLAB_STEP_M, slabWay);
+        const d = wayOntoSlab(c, x, z, level - SLAB_STEP_M, level + SLAB_STEP_M, SHOVE_REACH_M, slabWay);
         if (d < nearest) {
           nearest = d;
           slabPush.x = slabWay.x;

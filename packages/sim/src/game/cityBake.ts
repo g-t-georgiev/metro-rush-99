@@ -23,6 +23,7 @@ import {
   StaticCollider,
   SurfaceType,
 } from '../engine/physics';
+import type { SlabSurface } from '../engine/slabSurface';
 import { Crosswalk, roadCrosswalks } from './crosswalks';
 import { Approach, approachKey, approachOf, junctionApproaches, junctionRoads } from './junctions';
 import { bridgeRails, createDrawbridgeRails, createDrawbridgeWalls, DrawbridgeColliders, isDrawbridgeBlocking } from './drawbridge';
@@ -32,7 +33,8 @@ import { closeBlockedRoadNodes } from './roadRoute';
 import { isSignalized, SignalAxis, travelAxis } from './trafficRules';
 import { markTrafficDirections } from './oneWay';
 import { hexToRgb } from './vehicles';
-import { bakeRoadDecks, barrierInRoad, DeckPadRail, DeckPillar, DeckRailSpan, PadOutline, createRailCollider, deckHeightAt, waterBridgeRails, RAIL_COL_W, RAIL_VIS_W } from './roadDecks';
+import { DeckWedge, WedgeIndex } from './deckWedges';
+import { bakeRoadDecks, barrierInRoad, DeckJoins, DeckPadRail, DeckPillar, DeckRailSpan, PadOutline, createRailCollider, deckHeightAt, waterBridgeRails, RAIL_COL_W, RAIL_VIS_W } from './roadDecks';
 import { AreaIndex, areaPolygon, AreaPolygon, channelPolygons, Polygon } from './areas';
 import { addRoadPaths, annotateRoadGraphEdges, CityRoadEdge, distanceToEdge, edgeHeightAt, edgesFromNodes, DECK_MIN_Y_M, edgesNear, isDeckEdge, markFreewayJunctions } from './roadNetwork';
 import {
@@ -219,6 +221,11 @@ export interface CityBake {
   deckPadRails: DeckPadRail[];
   /** The slab at each raised junction and bend, as corners round its node. */
   deckPads: ReadonlyMap<number, PadOutline>;
+  /** The top of each of those slabs, which follows its roads. */
+  deckSlabs: ReadonlyMap<number, SlabSurface>;
+  /** Slopes beside the higher of two raised roads that part, drawn and solid. */
+  deckWedges: readonly DeckWedge[];
+  deckWedgeIndex: WedgeIndex;
   /** The raised roads' own side rails. */
   deckSideRails: ReadonlyMap<CityRoadEdge, readonly DeckRailSpan[]>;
   signalHeads: SignalHead[];
@@ -875,6 +882,9 @@ export function bakeLevel(level: Level, catalog: ContentCatalog): CityBake {
     deckPillars: decks.pillars,
     deckPadRails: decks.padRails,
     deckPads: decks.pads,
+    deckSlabs: decks.slabs,
+    deckWedges: decks.wedges,
+    deckWedgeIndex: new WedgeIndex(decks.wedges),
     deckSideRails: decks.sideRails,
     signalHeads,
     pavedRects,
@@ -930,9 +940,9 @@ export function bakeLevel(level: Level, catalog: ContentCatalog): CityBake {
  * street (0). Given the height `y` of what stands there, a road deck no more
  * than a step above it counts too (a car on a freeway, not the street below).
  */
-export function groundHeightAt(bake: Pick<CityBake, 'bridges' | 'deckEdges' | 'roadGraph'>, x: number, z: number, y?: number): number {
+export function groundHeightAt(bake: Pick<CityBake, 'bridges' | 'deckEdges' | 'roadGraph' | keyof DeckJoins>, x: number, z: number, y?: number): number {
   if (y !== undefined && bake.deckEdges.length > 0) {
-    const deck = deckHeightAt(bake.roadGraph.nodes, bake.deckEdges, x, z, y);
+    const deck = deckHeightAt(bake.roadGraph.nodes, bake.deckEdges, x, z, y, bake);
     if (deck !== null) return deck;
   }
   for (const b of bake.bridges) {
@@ -945,7 +955,7 @@ export function surfaceAt(bake: CityBake, x: number, z: number, drawbridgeOpenRa
   const { river, drawbridge } = bake;
   // Up on a road deck (a freeway over the river, say): road, whatever is below.
   if (y !== undefined && y > DECK_MIN_Y_M + 0.6 && bake.deckEdges.length > 0) {
-    const deck = deckHeightAt(bake.roadGraph.nodes, bake.deckEdges, x, z, y);
+    const deck = deckHeightAt(bake.roadGraph.nodes, bake.deckEdges, x, z, y, bake);
     if (deck !== null && deck > DECK_MIN_Y_M && y - deck < 2.5) return 'asphalt';
   }
   if (river && Math.abs(x - river.x) <= river.width * 0.5) {

@@ -5,6 +5,7 @@ import {
   createCylinderMesh,
   createDeckMeshes,
   createFlatMesh,
+  createFacetMesh,
   createJunctionPadMesh,
   mergePlacedMeshes,
   MeshData,
@@ -15,6 +16,7 @@ import {
 } from '../engine/mesh';
 import { GPUMesh, InstancedMeshBatch, RenderItem, WebGL2Renderer } from '../engine/renderer';
 import { ProceduralTextureSet } from '../engine/textures';
+import { slabHeightAt } from '@metro/sim/engine/slabSurface';
 import { CityMapLayout, RGBA, StaticPiece } from '@metro/sim/game/cityBake';
 import { CitySim, trainLoopPoint } from '@metro/sim/game/citySim';
 import { CROSSWALK_WIDTH_M } from '@metro/sim/game/crosswalks';
@@ -317,10 +319,15 @@ export function createCityWorld(
     const n = roadNodes[id];
     const y = n.y ?? 0;
     // Recessed cleanly beneath the decks it joins.
-    const { top, body } = createJunctionPadMesh(outline, DECK_THICKNESS_M);
+    const { top, body } = createJunctionPadMesh(outline, DECK_THICKNESS_M, (x, z) => slabHeightAt(bake.deckSlabs.get(id)!, n.x + x, n.z + z) - y);
     const tile = tileOf(n.x, n.z);
     tile.roadPlain.push({ mesh: top, x: n.x, y: y + 0.008, z: n.z });
     tile.concrete.push({ mesh: body, x: n.x, y: y + 0.006, z: n.z });
+  }
+  // The wedges beside roads that part, a hair over the road they lie on.
+  for (const w of bake.deckWedges) {
+    const { x, z } = w.collider.center;
+    tileOf(x, z).roadPlain.push({ mesh: createFacetMesh([w.corners], { x, z }), x, y: 0.045, z });
   }
   for (const r of bake.deckPadRails) {
     const rail = createBoxMesh(r.width, r.visHeight, r.visDepth, [1, 1, 1], Math.max(1, Math.round(r.width / 4)));

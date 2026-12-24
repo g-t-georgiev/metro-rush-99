@@ -142,6 +142,14 @@ skill says something else, these rules win:
   change both together; no raised edge that holds a car may be left without a
   rail (`tests/rampRails.test.ts` allows 0 m in both cities), and the short
   joint where two raised roads part is a `nose`, which leads a car round;
+  a junction's slab is not flat: `slabHeightAt` (`engine/slabSurface.ts`) is its
+  height for drawing, physics, rails and AI alike, never below a road that
+  meets there; where one raised road lies up to 1.75 m over another's lane,
+  `deckWedges.ts` lays a gentle slope between them (none if there is only room
+  for a steep one); `scripts/levels/levelForks.ts <id>` levels the ramps of a
+  city where they split and join (run it on a freshly imported level, not on its
+  own output, and bump `revision`), and `tests/junctionLedges.test.ts` counts
+  the steps left in the lanes: that number may only go down;
   ground roads that end
   within 20 m of the map edge are exits from `edgeExits.ts`: the visuals run
   them on past a striped barrier gap in the wall, and traffic that drives
