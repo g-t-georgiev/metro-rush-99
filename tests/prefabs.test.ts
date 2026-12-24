@@ -97,7 +97,7 @@ describe('EntityFactory', () => {
       .find((id) => ecs.requireComponent(id, TrafficBrainComponent).archetypeId === 'traffic_bus_green');
     expect(bus).toBeDefined();
     expect(ecs.requireComponent(bus!, ShadowCasterComponent).scaleZ).toBe(9.4);
-    expect(ecs.requireComponent(bus!, TrafficBrainComponent).hornPitch).toBe(0.72);
+    expect(ecs.requireComponent(bus!, TrafficBrainComponent).profile.honk.pitch).toBe(0.72);
   });
 
   test('an empty road graph spawns no route followers', () => {

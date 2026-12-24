@@ -45,6 +45,7 @@ function nextHonkRand(state: HonkState, entitySeed: number): number {
  * enough for the reason, or `rammed` this step, and not honked recently.
  * `queuePos` (0 = front car at light, 1+ = further back in line) makes cars
  * further back in a green-light jam honk sooner and more erratically.
+ * `patience` stretches the wait behind the player or a queue, not a warning.
  */
 export function stepHonk(
   state: HonkState,
@@ -53,6 +54,7 @@ export function stepHonk(
   dt: number,
   queuePos = 0,
   entitySeed = 0,
+  patience = 1,
 ): boolean {
   state.cooldown = Math.max(0, state.cooldown - dt);
   if (blockedBy !== state.blockedBy) {
@@ -75,6 +77,8 @@ export function stepHonk(
     const unit = ((Math.imul(state.jitter || entitySeed || 1, 2654435761) >>> 8) & 0xffff) / 65536;
     threshold = HONK_DELAY_SEC.player + unit * 0.45;
   }
+
+  if (blockedBy !== 'oncoming') threshold *= patience;
 
   const fedUp = blockedBy !== null && state.blockedSec >= threshold;
   if ((fedUp || rammed) && state.cooldown === 0) {

@@ -205,6 +205,8 @@ export function checkCatalogReferences(catalog: ContentCatalog): string[] {
   }
   for (const vehicle of catalog.all(ContentFormat.Vehicle)) {
     const source = catalog.sourceOf(ContentFormat.Vehicle, vehicle.id);
+    const profile = vehicle.ai?.trafficProfile;
+    if (profile && !catalog.get(ContentFormat.TrafficProfile, profile)) errors.push(`${source}: ai.trafficProfile: no traffic profile "${profile}"`);
     if (vehicle.roles.includes('player') && !vehicle.class) errors.push(`${source}: class: a player car needs a class`);
     for (const [slot, id] of Object.entries(vehicle.audio ?? {})) {
       if (id && !catalog.get(ContentFormat.Sound, id)) errors.push(`${source}: ${formatPath(['audio', slot])}: no sound "${id}"`);

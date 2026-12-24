@@ -1,3 +1,4 @@
+import type { TrafficProfile } from '@metro/content';
 import { ECSWorld, System, SystemContext } from '@metro/shared';
 import { clamp, lerp, quat, vec3 } from '../engine/math';
 import { DifficultyTier } from '../game/missions';
@@ -88,10 +89,6 @@ import {
   laneClear,
   rightOfWaySpeedLimit,
   sampleTurnSpline,
-  SWERVE_AFTER_SEC,
-  SWERVE_DURATION_SEC,
-  SWERVE_OFFSET_M,
-  SWERVE_SPEED_FRACTION,
   isSignalized,
   signalLight,
   signalSpeedLimit,
@@ -124,6 +121,9 @@ import { EdgeExit, reentryExit } from '../game/edgeExits';
 import { advanceGates, courseDistance, RaceCourse } from '../game/raceGates';
 import { isPatrolNode, isTrafficNode, patrolWays, trafficWays } from '../game/oneWay';
 import { laneFor, laneToJoin, START_STREET_M } from '../game/lanes';
+import { DEFAULT_TRAFFIC_PROFILE } from '../game/content/trafficProfiles';
+import { pickNextNode, type TurningCar, wayCost } from '../game/trafficRouting';
+import { minTurnRadiusFor } from './agentSystems';
 import { CityResource, MissionResource } from './resources';
 
 /** A chasing cop this close lunges straight at the player instead of leading them. */
@@ -150,10 +150,6 @@ interface ActiveRoadblock {
   age: number;
 }
 
-/** Sideways grip drivers use in corners, m/s² (see aiDriver.ts): traffic is careful, cops and rivals push. */
-const TRAFFIC_CORNER_ACCEL = 5.5;
-/** How hard traffic brakes for a corner, m/s². */
-const TRAFFIC_BRAKE = 3;
 /** Traffic avoids turns sharper than this where it can, radians. */
 const HAIRPIN_RAD = 2.4;
 /** ... and that far down the road it is judged. */
@@ -183,15 +179,19 @@ const DODGE_RIGHT_M = 1.2;
 const DODGE_CLEAR_M = 24;
 const DODGE_PEOPLE_M = 1.4;
 const DODGE_CARS_M = 1.4;
-/** Right turns sharper than this are driven at no more than this speed (m/s). */
+/** Right turns sharper than this are driven at no more than the profile's `tightRightMs`. */
 const TIGHT_TURN_RAD = 1.2;
-const TIGHT_TURN_SPEED = 5;
+/** Swinging out for a turn, a long vehicle goes this far over the middle of the road at most. */
+const SWING_OVER_M = 0.4;
+/** A driver heading back to the player's part of town goes this much further rather than take a way of cost 1, metres. */
+const DEAR_WAY_M = 12;
 /** How many links down a side street a driver knows whether it is a dead end. */
 const SIDE_STREET_LINKS = 6;
 /** A turn is over this far past its junction. */
 const TURN_EXIT_M = 10;
 /** A car is through its turn once it faces within this of along the road. */
 const TURN_DONE_RAD = 0.2;
+/** Sideways grip drivers use in corners, m/s² (see aiDriver.ts): traffic is careful (its profile says how much), cops and rivals push. */
 const PATROL_CORNER_ACCEL = 6.5;
 /** What a side road without lights does where it meets the road running through. */
 const GIVES_WAY = { yieldsToArterial: true } as const;
@@ -381,6 +381,18 @@ export class TrafficAISystem extends System {
     }
     brain.plateCode = generateTrafficPlateCode(seed + entityId * 31);
     return true;
+  }
+
+  /** What each way on from the junction ahead costs this car (see trafficRouting.ts). */
+  private wayCosts(city: CitySim, id: number, route: Readonly<RouteFollowerComponent>, { profile }: TrafficBrainComponent, body: Readonly<AgentPhysicsBody>): WayCosts {
+    const graph = city.roadGraph;
+    const car: TurningCar = {
+      profile,
+      radiusM: minTurnRadiusFor(body),
+      halfWidth: body.halfWidth ?? 0.9,
+      laneOn: (edge) => laneFor(edge, id, route.laneOffset),
+    };
+    return (to) => wayCost(car, graph.nodes, (a, b) => this.getEdge(graph, a, b), trafficWays, route.prevNodeId, route.currentNodeId, route.targetNodeId, to);
   }
 
   /** Reads the city's roads out of town (raised ones too), once per bake. */
@@ -679,6 +691,7 @@ export class TrafficAISystem extends System {
       if (!world.requireComponent(id, ActiveComponent).active) continue;
 
       const brain = world.requireComponent(id, TrafficBrainComponent);
+      const { profile } = brain;
       const route = world.requireComponent(id, RouteFollowerComponent);
       const kin = world.requireComponent(id, KinematicBodyComponent);
       const { body } = kin;
@@ -803,7 +816,7 @@ export class TrafficAISystem extends System {
         }
       }
       if (reached && tgtNode.neighbors.length > 0) {
-        advanceRouteStreamed(route, nodes, turnSeed, player.position.x, player.position.z, city.halfExtent);
+        advanceRouteStreamed(route, nodes, turnSeed, player.position.x, player.position.z, city.halfExtent, this.wayCosts(city, id, route, brain, body));
         curNode = nodes[route.currentNodeId];
         tgtNode = nodes[route.targetNodeId];
         if (!curNode || !tgtNode) continue;
@@ -844,8 +857,8 @@ export class TrafficAISystem extends System {
       const axis = approach?.axis ?? travelAxis(sx, sz, segNode.axisRad);
       const light = signalLight(segNode, axis, ctx.elapsedTime);
       const selfObs = this.obstacleOf.get(id)!;
-      const postedCruise = edgeSpeedLimit(edge, brain.cruiseSpeed);
-      const trafficLimit = followSpeedLimit(selfObs, this.obstacles, postedCruise);
+      const postedCruise = edgeSpeedLimit(edge, brain.cruiseSpeed, profile.speed.fastRoadFactor);
+      const trafficLimit = followSpeedLimit(selfObs, this.obstacles, postedCruise, profile.gap);
       if (brain.gridlockClearTimer > 0) brain.gridlockClearTimer = Math.max(0, brain.gridlockClearTimer - ctx.dt);
       const clearLimit =
         brain.gridlockClearTimer > 0
@@ -882,7 +895,7 @@ export class TrafficAISystem extends System {
       const halfRoad = edge?.halfWidth ?? 8;
       desiredSpeed = Math.min(
         desiredSpeed,
-        turnSpeedLimit(nodes, route, curNode, tgtNode, distToCentre, halfRoad, body.headingRad),
+        turnSpeedLimit(nodes, route, curNode, tgtNode, distToCentre, halfRoad, body.headingRad, profile.turning),
         crossersSpeedLimit(nodes, route, curNode, tgtNode, distToCentre, selfObs, body, steer, this.crossers, postedCruise),
       );
       // Hold short of the drawbridge while it is up or about to go up.
@@ -1024,11 +1037,11 @@ export class TrafficAISystem extends System {
       if (
         !onElevatedOrNarrow &&
         (blockedBy === 'player' || blockedBy === 'traffic') &&
-        brain.stuckSec >= SWERVE_AFTER_SEC[blockedBy] &&
-        laneClear(body.position.x, body.position.z, fwdX, fwdZ, SWERVE_OFFSET_M, this.obstacles) &&
-        laneClear(body.position.x, body.position.z, fwdX, fwdZ, SWERVE_OFFSET_M, [player.position])
+        brain.stuckSec >= (blockedBy === 'player' ? profile.swerve.afterPlayerSec : profile.swerve.afterTrafficSec) &&
+        laneClear(body.position.x, body.position.z, fwdX, fwdZ, profile.swerve.offsetM, this.obstacles) &&
+        laneClear(body.position.x, body.position.z, fwdX, fwdZ, profile.swerve.offsetM, [player.position])
       ) {
-        brain.swerveTimer = SWERVE_DURATION_SEC;
+        brain.swerveTimer = profile.swerve.durationSec;
         brain.stuckSec = 0;
       }
 
@@ -1045,10 +1058,10 @@ export class TrafficAISystem extends System {
       if (brain.swerveTimer > 0) {
         brain.swerveTimer = Math.max(0, brain.swerveTimer - ctx.dt);
         // Aim a little ahead along the road, one lane to the left of the car's own.
-        const lateral = route.laneOffset - SWERVE_OFFSET_M;
+        const lateral = route.laneOffset - profile.swerve.offsetM;
         const pass = Math.min(
           signalSpeedLimit(light, toJunction, postedCruise, stopM),
-          postedCruise * SWERVE_SPEED_FRACTION,
+          postedCruise * profile.swerve.speedFactor,
         );
         steer.seek(
           curNode.x + segUx * aheadT + rightX * lateral,
@@ -1060,15 +1073,16 @@ export class TrafficAISystem extends System {
       }
 
       const queuePos = blockedBy === 'traffic' ? countQueueAhead(selfObs, this.obstacles) : 0;
-      if (stepHonk(brain.honk, blockedBy, hitByPlayer, ctx.dt, queuePos, id + 1)) {
-        const pitch = brain.hornPitch * (1 + ((id % 3) - 1) * 0.06);
+      if (stepHonk(brain.honk, blockedBy, hitByPlayer, ctx.dt, queuePos, id + 1, profile.honk.patience)) {
+        const pitch = profile.honk.pitch * (1 + ((id % 3) - 1) * 0.06);
         world.events.send(HonkEvent, new HonkEvent(id, body.position.x, body.position.z, pitch, body.position.y, body.headingRad));
       }
 
       if (!steered) {
         const effectiveOffset = route.laneOffset + brain.yieldOffset;
         const straight = { x: curNode.x + segUx * aheadT + rightX * effectiveOffset, z: curNode.z + segUz * aheadT + rightZ * effectiveOffset };
-        const curve = brain.yieldOffset < 0.2 ? turnCurveAim(nodes, route, curNode, tgtNode, along, effectiveOffset, halfRoad, carrotDist) : null;
+        const swing = clamp(effectiveOffset - (body.halfWidth ?? 0.9) + SWING_OVER_M, 0, profile.turning.swingM);
+        const curve = brain.yieldOffset < 0.2 ? turnCurveAim(nodes, route, curNode, tgtNode, along, effectiveOffset, halfRoad, carrotDist, swing, profile.turning.swingM > 0 ? minTurnRadiusFor(body) : 0) : null;
         const { x: aimX, z: aimZ } = curve ?? straight;
         const previewNext = route.nextNodeId >= 0 && tgtNode.neighbors.includes(route.nextNodeId) ? nodes[route.nextNodeId] : undefined;
         // Visual amber turn-signal / hazard blinkers.
@@ -1079,8 +1093,8 @@ export class TrafficAISystem extends System {
         } else {
           brain.signalDir = 0;
         }
-        steer.seek(aimX, aimZ, desiredSpeed, 2.8, TRAFFIC_CORNER_ACCEL);
-        laneAfterStreamed(route, nodes, turnSeed, steer, player.position.x, player.position.z, city.halfExtent);
+        steer.seek(aimX, aimZ, desiredSpeed, 2.8, profile.turning.gripAccel);
+        laneAfterStreamed(route, nodes, turnSeed, steer, player.position.x, player.position.z, city.halfExtent, this.wayCosts(city, id, route, brain, body));
       } else {
         // Swerving left around a stalled vehicle.
         brain.signalDir = -1;
@@ -1568,7 +1582,7 @@ export class PolicePursuitSystem extends System {
     if (bridgeLimit !== null) speed = Math.min(speed, bridgeLimit);
     // Queue behind the cars ahead, as traffic does.
     if (self) speed = Math.min(speed, followSpeedLimit(self, this.obstacles, PATROL_SPEED_MS));
-    speed = Math.min(speed, turnSpeedLimit(nodes, route, from, tgt, distToCentre, halfRoad, body.headingRad));
+    speed = Math.min(speed, turnSpeedLimit(nodes, route, from, tgt, distToCentre, halfRoad, body.headingRad, DEFAULT_TRAFFIC_PROFILE.turning));
     if (self) speed = Math.min(speed, crossersSpeedLimit(nodes, route, from, tgt, distToCentre, self, body, steer, this.crossers, PATROL_SPEED_MS));
     const along = (x - from.x) * ux + (z - from.z) * uz;
     const carrot = clamp(8 + Math.hypot(body.velocity.x, body.velocity.z) * 0.4, 8, 16);
@@ -1870,22 +1884,25 @@ function collectCrossers(world: ECSWorld, dt: number, out: PersonOnRoad[]): void
 }
 
 type RoadNode = CitySim['roadGraph']['nodes'][number];
+type Turning = Readonly<TrafficProfile['turning']>;
+/** What going on to a junction costs, 0 for a way as good as any. */
+type WayCosts = (to: number) => number;
 
 /** The speed that takes the turn ahead, and the rest of the one just begun, on the road. */
-function turnSpeedLimit(nodes: readonly RoadNode[], route: RouteFollowerComponent, cur: RoadNode, tgt: RoadNode, distToCentre: number, halfRoad: number, headingRad: number): number {
+function turnSpeedLimit(nodes: readonly RoadNode[], route: RouteFollowerComponent, cur: RoadNode, tgt: RoadNode, distToCentre: number, halfRoad: number, headingRad: number, turning: Turning): number {
   let limit = Infinity;
   const turnTo = nodes[route.nextNodeId];
   if (turnTo) {
-    const corner = trafficCornerSpeed(cur, tgt, turnTo);
+    const corner = trafficCornerSpeed(cur, tgt, turnTo, turning);
     const room = Math.max(0, distToCentre - halfRoad);
-    limit = Math.sqrt(corner * corner + 2 * TRAFFIC_BRAKE * room);
+    limit = Math.sqrt(corner * corner + 2 * turning.brakeAccel * room);
   }
   const cameFrom = nodes[route.prevNodeId];
-  if (cameFrom && Math.hypot(tgt.x - cur.x, tgt.z - cur.z) - distToCentre < TURN_EXIT_M) limit = Math.min(limit, trafficCornerSpeed(cameFrom, cur, tgt));
+  if (cameFrom && Math.hypot(tgt.x - cur.x, tgt.z - cur.z) - distToCentre < TURN_EXIT_M) limit = Math.min(limit, trafficCornerSpeed(cameFrom, cur, tgt, turning));
   // A turn can run over several short pieces of road: it is not done until the car faces along its road.
   const facing = { x: cur.x - Math.sin(headingRad), z: cur.z - Math.cos(headingRad) };
   const off = Math.hypot(tgt.x - cur.x, tgt.z - cur.z) > 0 ? turnAngle({ x: 2 * cur.x - facing.x, z: 2 * cur.z - facing.z }, cur, tgt) : 0;
-  if (off > TURN_DONE_RAD) limit = Math.min(limit, cornerSpeed(Math.min(off * 2, Math.PI / 2), TRAFFIC_CORNER_ACCEL));
+  if (off > TURN_DONE_RAD) limit = Math.min(limit, cornerSpeed(Math.min(off * 2, Math.PI / 2), turning.cornerAccel));
   return limit;
 }
 
@@ -1920,23 +1937,25 @@ function turnCurveAim(
   laneOffset: number,
   halfRoad: number,
   carrot: number,
+  swing = 0,
+  radius = 0,
 ): { x: number; z: number } | null {
   const cameFrom = nodes[route.prevNodeId];
   if (cameFrom && along + carrot * 0.55 < TURN_EXIT_M) {
     const inLen = Math.hypot(cur.x - cameFrom.x, cur.z - cameFrom.z);
-    const rest = sampleTurnSpline(cameFrom, cur, tgt, laneOffset, halfRoad, inLen + along, carrot);
+    const rest = sampleTurnSpline(cameFrom, cur, tgt, laneOffset, halfRoad, inLen + along, carrot, swing, radius);
     if (rest) return rest;
   }
   const next = tgt.neighbors.includes(route.nextNodeId) ? nodes[route.nextNodeId] : undefined;
-  return next ? sampleTurnSpline(cur, tgt, next, laneOffset, halfRoad, along, carrot) : null;
+  return next ? sampleTurnSpline(cur, tgt, next, laneOffset, halfRoad, along, carrot, swing, radius) : null;
 }
 
 /** How fast traffic takes the turn at `b`: a right turn hugs the near corner, so it is a tight one. */
-function trafficCornerSpeed(a: { x: number; z: number }, b: { x: number; z: number }, c: { x: number; z: number }): number {
+function trafficCornerSpeed(a: { x: number; z: number }, b: { x: number; z: number }, c: { x: number; z: number }, turning: Turning): number {
   const angle = turnAngle(a, b, c);
-  const speed = cornerSpeed(angle, TRAFFIC_CORNER_ACCEL);
+  const speed = cornerSpeed(angle, turning.cornerAccel);
   const right = (b.x - a.x) * (c.z - b.z) - (b.z - a.z) * (c.x - b.x) > 0;
-  return right && angle > TIGHT_TURN_RAD ? Math.min(speed, TIGHT_TURN_SPEED) : speed;
+  return right && angle > TIGHT_TURN_RAD ? Math.min(speed, turning.tightRightMs) : speed;
 }
 
 /** How sharply the road turns at `b`, coming from `a` and going on to `c` (0 straight on). */
@@ -1946,22 +1965,6 @@ function turnAngle(a: { x: number; z: number }, b: { x: number; z: number }, c: 
   const outX = c.x - b.x;
   const outZ = c.z - b.z;
   return Math.atan2(Math.abs(inX * outZ - inZ * outX), inX * outX + inZ * outZ);
-}
-
-/**
- * The next junction to head for from `neighbors`: any but the one just left
- * (unless it's a dead end), chosen by `seed`. Allocation-free.
- */
-function pickNextNode(neighbors: readonly number[], cameFrom: number, seed: number): number {
-  let choices = 0;
-  for (const n of neighbors) if (n !== cameFrom) choices++;
-  if (choices === 0) return neighbors[seed % neighbors.length];
-  let k = seed % choices;
-  for (const n of neighbors) {
-    if (n === cameFrom) continue;
-    if (k-- === 0) return n;
-  }
-  return neighbors[0];
 }
 
 /**
@@ -2011,26 +2014,25 @@ function pickStreamedNode(
   playerX: number,
   playerZ: number,
   halfExtent: number,
+  costOf: WayCosts,
 ): number {
   const distToPlayer = Math.hypot(tgt.x - playerX, tgt.z - playerZ);
   if (halfExtent < 700 || distToPlayer <= 460 || (seed & 3) === 0) {
-    return pickNextNode(gentleWays(nodes, cameFrom, tgt, trafficWays(tgt)), cameFrom, seed);
+    return pickNextNode(gentleWays(nodes, cameFrom, tgt, trafficWays(tgt)), cameFrom, seed, costOf);
   }
   let best = -1;
-  let bestDistSq = Infinity;
+  let bestDist = Infinity;
   for (const n of gentleWays(nodes, cameFrom, tgt, trafficWays(tgt))) {
     if (n === cameFrom) continue;
     const node = nodes[n];
     if (!node) continue;
-    const dx = node.x - playerX;
-    const dz = node.z - playerZ;
-    const d2 = dx * dx + dz * dz;
-    if (d2 < bestDistSq) {
-      bestDistSq = d2;
+    const dist = Math.hypot(node.x - playerX, node.z - playerZ) + costOf(n) * DEAR_WAY_M;
+    if (dist < bestDist) {
+      bestDist = dist;
       best = n;
     }
   }
-  return best >= 0 ? best : pickNextNode(gentleWays(nodes, cameFrom, tgt, trafficWays(tgt)), cameFrom, seed);
+  return best >= 0 ? best : pickNextNode(gentleWays(nodes, cameFrom, tgt, trafficWays(tgt)), cameFrom, seed, costOf);
 }
 
 function advanceRouteStreamed(
@@ -2040,11 +2042,12 @@ function advanceRouteStreamed(
   playerX: number,
   playerZ: number,
   halfExtent: number,
+  costOf: WayCosts,
 ): void {
   const tgt = nodes[route.targetNodeId];
   const next = route.nextNodeId >= 0 && trafficWays(tgt).includes(route.nextNodeId)
     ? route.nextNodeId
-    : pickStreamedNode(nodes, tgt, route.currentNodeId, seed, playerX, playerZ, halfExtent);
+    : pickStreamedNode(nodes, tgt, route.currentNodeId, seed, playerX, playerZ, halfExtent, costOf);
   route.prevNodeId = route.currentNodeId;
   route.currentNodeId = route.targetNodeId;
   route.targetNodeId = next;
@@ -2088,11 +2091,12 @@ function laneAfterStreamed(
   playerX: number,
   playerZ: number,
   halfExtent: number,
+  costOf: WayCosts,
 ): void {
   const tgt = nodes[route.targetNodeId];
   if (!tgt || tgt.neighbors.length === 0) return;
   if (route.nextNodeId < 0 || !trafficWays(tgt).includes(route.nextNodeId)) {
-    route.nextNodeId = pickStreamedNode(nodes, tgt, route.currentNodeId, seed, playerX, playerZ, halfExtent);
+    route.nextNodeId = pickStreamedNode(nodes, tgt, route.currentNodeId, seed, playerX, playerZ, halfExtent, costOf);
   }
   const nxt = nodes[route.nextNodeId];
   if (!nxt) return;

@@ -110,7 +110,12 @@ export const VehiclePrefab = z.strictObject({
   /** Car class, for class races; every `player` car needs one (the content check says so). */
   class: z.enum(CAR_CLASSES).optional(),
   /** Tuning for AI drivers of this car. */
-  ai: z.strictObject({ cruiseSpeedMs: Positive.describe('m/s on an open road') }).optional(),
+  ai: z
+    .strictObject({
+      cruiseSpeedMs: Positive.describe('m/s on an open road').optional(),
+      trafficProfile: Id.optional().describe('how it drives in traffic: an id from catalog/traffic, "default" when left out'),
+    })
+    .optional(),
   physics: VehiclePhysics,
   dimensions: VehicleDimensions,
   suspension: VehicleSuspension,

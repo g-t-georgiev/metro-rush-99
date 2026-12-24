@@ -1,0 +1,212 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "format": {
+      "type": "string",
+      "const": "metro-rush/traffic-profile"
+    },
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 60
+    },
+    "extends": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+    },
+    "speed": {
+      "type": "object",
+      "properties": {
+        "cruiseMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "m/s on an open road, for a vehicle whose own file gives none"
+        },
+        "fastRoadFactor": {
+          "type": "number",
+          "minimum": 1,
+          "description": "how far above its cruise it goes where the speed limit allows"
+        }
+      },
+      "required": [
+        "cruiseMs",
+        "fastRoadFactor"
+      ],
+      "additionalProperties": false
+    },
+    "turning": {
+      "type": "object",
+      "properties": {
+        "gripAccel": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "sideways grip it has: how tightly it can steer at speed, m/s²"
+        },
+        "cornerAccel": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "sideways push it plans its corner speed for, m/s²"
+        },
+        "brakeAccel": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "how hard it brakes for a corner, m/s²"
+        },
+        "tightRightMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "fastest it takes a sharp right turn, m/s"
+        },
+        "swingM": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 4,
+          "description": "how far it swings out before a right turn, m; one that swings also turns in early enough for its tightest circle"
+        }
+      },
+      "required": [
+        "gripAccel",
+        "cornerAccel",
+        "brakeAccel",
+        "tightRightMs",
+        "swingM"
+      ],
+      "additionalProperties": false
+    },
+    "gap": {
+      "type": "object",
+      "properties": {
+        "lookAheadM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "how far ahead it looks for other vehicles, m"
+        },
+        "queueM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "kept to the car in front, middle to middle, m"
+        },
+        "tailM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "left to the tail of a car standing across the lane, m"
+        }
+      },
+      "required": [
+        "lookAheadM",
+        "queueM",
+        "tailM"
+      ],
+      "additionalProperties": false
+    },
+    "swerve": {
+      "type": "object",
+      "properties": {
+        "afterPlayerSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "waits this long behind the parked player before pulling out"
+        },
+        "afterTrafficSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "waits this long behind a stuck car before pulling out"
+        },
+        "durationSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "how long a pull-out lasts"
+        },
+        "speedFactor": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "part of its cruise it passes at"
+        },
+        "offsetM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "how far left of its lane it pulls out, m"
+        }
+      },
+      "required": [
+        "afterPlayerSec",
+        "afterTrafficSec",
+        "durationSec",
+        "speedFactor",
+        "offsetM"
+      ],
+      "additionalProperties": false
+    },
+    "honk": {
+      "type": "object",
+      "properties": {
+        "pitch": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 3,
+          "description": "horn pitch; 1 is a car, lower is deeper"
+        },
+        "patience": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 5,
+          "description": "times as long as a car driver before honking at a hold-up"
+        }
+      },
+      "required": [
+        "pitch",
+        "patience"
+      ],
+      "additionalProperties": false
+    },
+    "routing": {
+      "type": "object",
+      "properties": {
+        "overKerbCost": {
+          "type": "number",
+          "minimum": 0,
+          "description": "for each metre its body would cut over the kerb in the turn"
+        },
+        "turnBackCost": {
+          "type": "number",
+          "minimum": 0,
+          "description": "for a short link that leads straight back the way it came"
+        }
+      },
+      "required": [
+        "overKerbCost",
+        "turnBackCost"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "id",
+    "name",
+    "speed",
+    "turning",
+    "gap",
+    "swerve",
+    "honk",
+    "routing"
+  ],
+  "additionalProperties": false,
+  "title": "metro-rush/traffic-profile"
+}

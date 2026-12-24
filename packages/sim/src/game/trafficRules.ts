@@ -1,5 +1,7 @@
 import { clamp } from '../engine/math';
+import type { TrafficProfile } from '@metro/content';
 import type { CityRoadNode } from './cityBake';
+import { DEFAULT_TRAFFIC_PROFILE } from './content/trafficProfiles';
 import { toJunctionFrame } from './roadNetwork';
 
 /*
@@ -130,18 +132,10 @@ export function blockedAhead(self: Readonly<CarFootprint>, other: Readonly<CarFo
   return Math.abs(dz * fx - dx * fz) < self.halfWidth + reach + PASS_CLEAR_M ? along : null;
 }
 
-/** How far ahead a car looks for other vehicles. */
-const LOOK_AHEAD_M = 22;
-/** Centre-to-centre gap kept to the car in front (fits a bus behind a car). */
-const MIN_GAP_M = 9;
 /** Half-width of the lane a car checks: wider than a car, narrower than the gap to the oncoming lane. */
 const LANE_HALF_WIDTH_M = 2.6;
-/** Everything within `LOOK_AHEAD_M` in the lane is inside a square this far each way. */
-const LOOK_BOX_M = LOOK_AHEAD_M + LANE_HALF_WIDTH_M;
 /** Below this speed (m/s) a car across the lane is standing there, not driving through. */
 const STANDING_MS = 2;
-/** Room left to the tail of such a car. */
-const TAIL_GAP_M = 1.5;
 /** How hard a car brakes for it (m/s²). */
 const TAIL_BRAKE = 4;
 /** Never fully stop for crossing traffic in followSpeedLimit so two mid-junction cars can clear. */
@@ -150,12 +144,17 @@ const CROSSING_MIN_FRACTION = 0.25;
 /**
  * Highest speed allowed by the vehicles ahead. A car queues behind traffic
  * going its way and slows (but never stops dead) for traffic crossing its path.
+ * `gap` is how much room its type of driver keeps.
  */
 export function followSpeedLimit(
   self: Readonly<TrafficObstacle>,
   others: readonly Readonly<TrafficObstacle>[],
   cruise: number,
+  gap: Readonly<TrafficProfile['gap']> = DEFAULT_TRAFFIC_PROFILE.gap,
 ): number {
+  const { lookAheadM, queueM, tailM } = gap;
+  // Everything that far down the lane is inside a square this far each way.
+  const box = lookAheadM + LANE_HALF_WIDTH_M;
   const fx = -Math.sin(self.headingRad);
   const fz = -Math.cos(self.headingRad);
   let limit = cruise;
@@ -164,26 +163,26 @@ export function followSpeedLimit(
     const dx = o.x - self.x;
     const dz = o.z - self.z;
     // Most cars are nowhere near.
-    if (dx > LOOK_BOX_M || dx < -LOOK_BOX_M || dz > LOOK_BOX_M || dz < -LOOK_BOX_M || o === self) continue;
+    if (dx > box || dx < -box || dz > box || dz < -box || o === self) continue;
     // A car on the deck above, or the street below, is not in the way.
     if (Math.abs((o.y ?? 0) - (self.y ?? 0)) > 2.5) continue;
     if (o.halfLength !== undefined && o.speedMs !== undefined && o.speedMs < STANDING_MS) {
       const tx = dx + Math.sin(o.headingRad) * o.halfLength;
       const tz = dz + Math.cos(o.headingRad) * o.halfLength;
       const toTail = tx * fx + tz * fz;
-      if (toTail > 0 && toTail < LOOK_AHEAD_M && Math.abs(tx * fz - tz * fx) < LANE_HALF_WIDTH_M && Math.sin(o.headingRad - self.headingRad) ** 2 > 0.1) {
-        limit = Math.min(limit, Math.sqrt(2 * TAIL_BRAKE * Math.max(0, toTail - (self.halfLength ?? 2.2) - TAIL_GAP_M)));
+      if (toTail > 0 && toTail < lookAheadM && Math.abs(tx * fz - tz * fx) < LANE_HALF_WIDTH_M && Math.sin(o.headingRad - self.headingRad) ** 2 > 0.1) {
+        limit = Math.min(limit, Math.sqrt(2 * TAIL_BRAKE * Math.max(0, toTail - (self.halfLength ?? 2.2) - tailM)));
       }
     }
     const along = dx * fx + dz * fz;
-    if (along <= 0 || along > LOOK_AHEAD_M) continue;
+    if (along <= 0 || along > lookAheadM) continue;
     if (Math.abs(dx * fz - dz * fx) > LANE_HALF_WIDTH_M) continue;
 
     const headingDot = -Math.sin(o.headingRad) * fx + -Math.cos(o.headingRad) * fz;
     // Oncoming lane traffic moving straight opposite isn't our lane follower queue unless practically colliding.
     if (headingDot < -0.7 && Math.abs(dx * fz - dz * fx) > 1.8) continue;
     const sameWay = headingDot > 0.7;
-    const ramp = clamp((along - MIN_GAP_M) / (LOOK_AHEAD_M - MIN_GAP_M), 0, 1);
+    const ramp = clamp((along - queueM) / (lookAheadM - queueM), 0, 1);
     const floor = sameWay ? 0 : CROSSING_MIN_FRACTION;
     limit = Math.min(limit, cruise * Math.max(floor, ramp));
   }
@@ -369,15 +368,6 @@ export function detectOncomingThreat(
   return towardAiDot > 0.78 && headOnDot < -0.55;
 }
 
-/** How far left of its own lane a car pulls out to get around something parked in it (one lane over). */
-export const SWERVE_OFFSET_M = 8.4;
-/** Held up this long by something that isn't moving before pulling out: the player quickly, a stuck car later. */
-export const SWERVE_AFTER_SEC = { player: 1.5, traffic: 5 } as const;
-/** A pull-out lasts this long, then the car drifts back into its lane. */
-export const SWERVE_DURATION_SEC = 3.2;
-/** Pulling out happens at this fraction of cruise. */
-export const SWERVE_SPEED_FRACTION = 0.5;
-
 /**
  * Is the lane `offsetLeft` metres to the left of a car at (x, z) heading
  * along (fx, fz) free of `others` from just behind it to `lookAhead` ahead?
@@ -411,10 +401,11 @@ export function laneClear(
 export function edgeSpeedLimit(
   edge: { speedLimitMs?: number } | undefined,
   cruise: number,
+  fastRoadFactor = DEFAULT_TRAFFIC_PROFILE.speed.fastRoadFactor,
 ): number {
   if (!edge?.speedLimitMs) return cruise;
   // Freeway edges allow brisker cruising while local side streets stay calmer.
-  if (edge.speedLimitMs > cruise) return Math.min(edge.speedLimitMs, cruise * 1.45);
+  if (edge.speedLimitMs > cruise) return Math.min(edge.speedLimitMs, cruise * fastRoadFactor);
   return Math.min(cruise, edge.speedLimitMs);
 }
 
@@ -474,10 +465,15 @@ export const YIELD_HONK_RANGE_M = 42;
 export const GRIDLOCK_TIMEOUT_SEC = 7.5;
 export const GRIDLOCK_CLEAR_SEC = 2.6;
 
+/** Turning by more than about 140° is turning round (the cosine of it). */
+const TURN_ROUND_DOT = -0.77;
+
 /**
  * Computes a smooth cubic Bézier lane-center point around a junction turn from
  * the incoming right-hand lane (`cur -> tgt`) to the outgoing right-hand lane
  * (`tgt -> nxt`). Returns null when straight ahead (< ~22°) or outside lead range.
+ * Before a right turn a long vehicle swings out by `swingM`, away from the
+ * corner, and it starts early enough for the tightest circle it drives (`radiusM`).
  */
 export function sampleTurnSpline(
   cur: { x: number; z: number },
@@ -487,6 +483,8 @@ export function sampleTurnSpline(
   halfWidth: number,
   distAlongIncoming: number,
   lookAheadM: number,
+  swingM = 0,
+  radiusM = 0,
 ): { x: number; z: number } | null {
   const inDx = tgt.x - cur.x;
   const inDz = tgt.z - cur.z;
@@ -504,8 +502,10 @@ export function sampleTurnSpline(
   // Straight / gentle bend (< ~22 deg): ordinary pure-pursuit lane tracking is cleaner.
   if (dot > 0.927) return null;
 
-  const lead = Math.min(18, inLen * 0.45, Math.max(8.5, halfWidth * 1.15));
-  const exit = Math.min(18, outLen * 0.45, Math.max(8.5, halfWidth * 1.15));
+  // A circle touching both lanes meets them this far from the corner. Not for turning back: that is done at the end of the road, not before it.
+  const round = dot > TURN_ROUND_DOT ? Math.min(18, radiusM * Math.sqrt((1 - dot) / (1 + dot))) : 0;
+  const lead = Math.min(18, inLen * 0.45, Math.max(8.5, halfWidth * 1.15, round));
+  const exit = Math.min(18, outLen * 0.45, Math.max(8.5, halfWidth * 1.15, round));
   const remToJunc = inLen - distAlongIncoming;
   if (remToJunc > lead + lookAheadM * 0.6) return null;
 
@@ -515,8 +515,9 @@ export function sampleTurnSpline(
   const rox = -uoz;
   const roz = uox;
 
-  const p0x = tgt.x - uix * lead + rix * laneOffset;
-  const p0z = tgt.z - uiz * lead + riz * laneOffset;
+  const swing = uix * uoz - uiz * uox > 0 ? swingM : 0;
+  const p0x = tgt.x - uix * lead + rix * (laneOffset - swing);
+  const p0z = tgt.z - uiz * lead + riz * (laneOffset - swing);
   const p3x = tgt.x + uox * exit + rox * laneOffset;
   const p3z = tgt.z + uoz * exit + roz * laneOffset;
 

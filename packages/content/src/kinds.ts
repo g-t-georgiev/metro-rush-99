@@ -218,6 +218,7 @@ export const ContentFormat = {
   Theme: 'metro-rush/theme',
   Sound: 'metro-rush/sound',
   Station: 'metro-rush/station',
+  TrafficProfile: 'metro-rush/traffic-profile',
 } as const;
 export type ContentFormat = ValueOf<typeof ContentFormat>;
 export const CONTENT_FORMATS = valuesOf(ContentFormat);

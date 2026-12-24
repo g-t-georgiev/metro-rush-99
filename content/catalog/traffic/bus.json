@@ -1,0 +1,28 @@
+{
+  "$schema": "../../schema/traffic-profile.schema.json",
+  "format": "metro-rush/traffic-profile",
+  "version": 1,
+  "id": "bus",
+  "extends": "default",
+  "name": "Bus",
+  "turning": {
+    "cornerAccel": 4,
+    "brakeAccel": 2.4,
+    "tightRightMs": 4,
+    "swingM": 1.6
+  },
+  "gap": {
+    "lookAheadM": 28,
+    "queueM": 12,
+    "tailM": 2
+  },
+  "swerve": {
+    "afterPlayerSec": 3,
+    "afterTrafficSec": 8,
+    "durationSec": 4.4
+  },
+  "honk": {
+    "pitch": 0.72,
+    "patience": 1.5
+  }
+}

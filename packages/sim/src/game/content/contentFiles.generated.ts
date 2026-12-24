@@ -16,6 +16,10 @@ import c_catalog_structures_limestone_tower from '../../../../../content/catalog
 import c_catalog_structures_park_fountain from '../../../../../content/catalog/structures/park_fountain.json';
 import c_catalog_structures_street_pole from '../../../../../content/catalog/structures/street_pole.json';
 import c_catalog_structures_stunt_deck from '../../../../../content/catalog/structures/stunt_deck.json';
+import c_catalog_traffic_bus from '../../../../../content/catalog/traffic/bus.json';
+import c_catalog_traffic_default from '../../../../../content/catalog/traffic/default.json';
+import c_catalog_traffic_pickup from '../../../../../content/catalog/traffic/pickup.json';
+import c_catalog_traffic_truck from '../../../../../content/catalog/traffic/truck.json';
 import c_catalog_vehicles_apex_roadster from '../../../../../content/catalog/vehicles/apex_roadster.json';
 import c_catalog_vehicles_bison_hd from '../../../../../content/catalog/vehicles/bison_hd.json';
 import c_catalog_vehicles_buggy98 from '../../../../../content/catalog/vehicles/buggy98.json';
@@ -104,6 +108,10 @@ export const CONTENT_FILES: readonly ContentFile[] = [
   { source: 'catalog/structures/park_fountain.json', data: c_catalog_structures_park_fountain },
   { source: 'catalog/structures/street_pole.json', data: c_catalog_structures_street_pole },
   { source: 'catalog/structures/stunt_deck.json', data: c_catalog_structures_stunt_deck },
+  { source: 'catalog/traffic/bus.json', data: c_catalog_traffic_bus },
+  { source: 'catalog/traffic/default.json', data: c_catalog_traffic_default },
+  { source: 'catalog/traffic/pickup.json', data: c_catalog_traffic_pickup },
+  { source: 'catalog/traffic/truck.json', data: c_catalog_traffic_truck },
   { source: 'catalog/vehicles/apex_roadster.json', data: c_catalog_vehicles_apex_roadster },
   { source: 'catalog/vehicles/bison_hd.json', data: c_catalog_vehicles_bison_hd },
   { source: 'catalog/vehicles/buggy98.json', data: c_catalog_vehicles_buggy98 },

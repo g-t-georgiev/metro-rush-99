@@ -1,5 +1,6 @@
 import { BodyStyle, CAR_CLASSES, CarClass, ContentFormat, VehiclePrefab, VehicleRigSpec, VehicleRole } from '@metro/content';
 import { GAME_CONTENT } from './content/catalog';
+import { DEFAULT_TRAFFIC_PROFILE_ID } from './content/trafficProfiles';
 
 /** A vehicle catalog id, e.g. `kestrel_gt`; valid ids come from `content/catalog/vehicles/`. */
 export type VehicleArchetypeId = string;
@@ -21,6 +22,8 @@ export interface VehicleArchetypeSpec {
   roles: readonly VehicleRole[];
   /** Cruising speed on an open road, m/s, for AI drivers. */
   cruiseSpeedMs?: number;
+  /** How it drives in traffic: an id from `content/catalog/traffic/`. */
+  trafficProfile: string;
   drivetrain: DrivetrainType;
   mass: number;
   durability: number;
@@ -70,6 +73,7 @@ export function vehicleSpecFromPrefab(prefab: VehiclePrefab): VehicleArchetypeSp
     carClass: prefab.class ?? 'sport',
     roles: prefab.roles,
     cruiseSpeedMs: prefab.ai?.cruiseSpeedMs,
+    trafficProfile: prefab.ai?.trafficProfile ?? DEFAULT_TRAFFIC_PROFILE_ID,
     ...physics,
     policeImmune: physics.policeImmune ?? false,
     offroadGrip: physics.offroadGrip ?? 0,

@@ -322,6 +322,16 @@ skill says something else, these rules win:
   OSM's tags). `packages/sim/src/game/oneWay.ts` works out where traffic and
   patrolling cops may go from each junction (`trafficWays`, `patrolWays`):
   they never drive against a one-way road or into one they can't leave.
+  How each type of traffic drives is content: `content/catalog/traffic/*.json`
+  (format `metro-rush/traffic-profile`; `default` for cars, and `pickup`,
+  `truck` and `bus` extend it) holds its speeds, corners and swing, gaps,
+  swerving, horn and what turns cost it. A vehicle names one in
+  `ai.trafficProfile`; `TrafficAISystem` reads it from the car's
+  `TrafficBrainComponent.profile`, so a new type is a JSON file, never a branch
+  in the system. Cops on patrol corner by the `default` one.
+  `game/trafficRouting.ts` prices each way on at a junction: turns the body
+  would cut the kerb in, and short links that lead straight back. A dear way is
+  picked less often but never ruled out, or there would be dead ends.
   `game/lanes.ts` holds a driver's lane, where cars start in it and which road
   a lost car joins; traffic and patrolling cops share the corner speeds, turn
   curves and braking for people on crossings (`turnSpeedLimit`, `turnCurveAim`,

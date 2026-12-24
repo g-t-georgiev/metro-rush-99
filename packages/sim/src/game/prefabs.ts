@@ -67,11 +67,6 @@ export function vehicleShadow(spec: VehicleArchetypeSpec): { width: number; leng
   return { width: round(spec.halfWidth * 2 + 0.4), length: round(spec.halfLength * 2 + 0.3) };
 }
 
-/** Horn pitch for a traffic car: buses honk low. */
-function hornPitch(spec: VehicleArchetypeSpec): number {
-  return spec.bodyStyle === 'bus' ? 0.72 : 1;
-}
-
 /** Collision radius for a police car: a touch wider than traffic, so roadblocks seal the street. */
 const POLICE_RADIUS = 1.75;
 const RIVAL_RADIUS = 1.7;
@@ -130,7 +125,7 @@ export class EntityFactory {
     const ids: EntityId[] = [];
     if (nodes.length === 0) return ids;
     const starts = laneStarts(roadGraph, nodes, trafficWays);
-    this.population.traffic.forEach(({ spec, cruiseSpeedMs }, i) => {
+    this.population.traffic.forEach(({ spec, cruiseSpeedMs, profile }, i) => {
       const start = starts(i, i * 2 + 1);
       const eid = this.ecs.createEntity();
       const tint =
@@ -157,7 +152,7 @@ export class EntityFactory {
         active: true,
         kinematicOnly: true,
       });
-      const brain = new TrafficBrainComponent(spec.id, cruiseSpeedMs, hornPitch(spec));
+      const brain = new TrafficBrainComponent(spec.id, cruiseSpeedMs, profile);
       brain.paintTint = tint;
       brain.plateCode = generateTrafficPlateCode(i + 17);
       this.ecs

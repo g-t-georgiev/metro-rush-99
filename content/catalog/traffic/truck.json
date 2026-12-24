@@ -1,0 +1,28 @@
+{
+  "$schema": "../../schema/traffic-profile.schema.json",
+  "format": "metro-rush/traffic-profile",
+  "version": 1,
+  "id": "truck",
+  "extends": "default",
+  "name": "Truck",
+  "turning": {
+    "cornerAccel": 4.5,
+    "brakeAccel": 2.6,
+    "tightRightMs": 4.5,
+    "swingM": 1
+  },
+  "gap": {
+    "lookAheadM": 26,
+    "queueM": 10.5,
+    "tailM": 2
+  },
+  "swerve": {
+    "afterPlayerSec": 2.5,
+    "afterTrafficSec": 7,
+    "durationSec": 3.8
+  },
+  "honk": {
+    "pitch": 0.8,
+    "patience": 1.3
+  }
+}

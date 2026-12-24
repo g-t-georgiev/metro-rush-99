@@ -6,6 +6,7 @@ import { SoundDefinition } from './schemas/sound';
 import { StationDefinition } from './schemas/station';
 import { StructurePrefab } from './schemas/structure';
 import { Theme } from './schemas/theme';
+import { TrafficProfile } from './schemas/trafficProfile';
 import { VehiclePrefab } from './schemas/vehicle';
 
 /** The schema for each content format. */
@@ -17,6 +18,7 @@ export const CONTENT_SCHEMAS = {
   [ContentFormat.Theme]: Theme,
   [ContentFormat.Sound]: SoundDefinition,
   [ContentFormat.Station]: StationDefinition,
+  [ContentFormat.TrafficProfile]: TrafficProfile,
 } as const satisfies Record<ContentFormat, z.ZodType>;
 
 /** Parsed value for each format, with defaults filled in. */
