@@ -18,8 +18,6 @@ const OFF_ROAD_M = 2;
 const ALONG_ROAD_DOT = 0.7;
 /** A road that turns more than about 50 degrees at a junction is not the same street any more. */
 const SAME_STREET_DOT = 0.64;
-/** Between two parked cars, or a car and the kerb: nobody fits through. */
-const BLOCK_JOINT_M = 1;
 /** Half of a road's width where the graph does not say (a bare grid). */
 const DEFAULT_HALF_WIDTH_M = 10;
 
@@ -134,37 +132,23 @@ export function pickRoadblockSite(
   return null;
 }
 
-/** How many cars it takes to block a road this wide and still leave the gap. */
-export function roadblockCars(halfWidth: number, carLengthM: number, tuning: Readonly<PoliceTuning['roadblock']> = POLICE_TUNING.roadblock): number {
-  return Math.max(1, Math.min(tuning.maxCars, Math.floor((halfWidth * 2 - tuning.gapM) / (carLengthM + BLOCK_JOINT_M))));
-}
-
-/**
- * Poses for the cars of a roadblock: parked broadside across the street, close
- * enough together that nobody fits between, with one gap left open at the left
- * kerb, the right one or in the middle (`seed` picks).
- */
-export function roadblockSlots(site: Readonly<RoadblockSite>, count: number, carLengthM = 4.4, seed = 0): RoadblockSlot[] {
-  // Perpendicular to travel; a heading h faces (-sin h, -cos h).
-  const px = site.dirZ;
-  const pz = -site.dirX;
-  const headingRad = Math.atan2(-px, -pz);
-  const hw = site.halfWidth ?? DEFAULT_HALF_WIDTH_M;
-  // How many stand against the one kerb; the others stand against the other.
-  const side = Math.abs(seed) % 3;
-  const near = side === 0 ? count : side === 1 ? 0 : Math.ceil(count / 2);
-  const slots: RoadblockSlot[] = [];
-  for (let i = 0; i < count; i++) {
-    const fromKerb = (k: number) => BLOCK_JOINT_M / 2 + carLengthM / 2 + k * (carLengthM + BLOCK_JOINT_M);
-    const off = i < near ? hw - fromKerb(i) : -hw + fromKerb(count - 1 - i);
-    slots.push({ x: site.x + px * off, z: site.z + pz * off, headingRad });
-  }
-  return slots;
-}
-
 /** How far the player has driven past a roadblock (negative while still approaching). */
 export function distancePastRoadblock(site: Readonly<RoadblockSite>, playerX: number, playerZ: number): number {
   return (playerX - site.x) * site.dirX + (playerZ - site.z) * site.dirZ;
+}
+
+/** Whether a cop at the roadblock, who sees the player, has no more reason to wait there: they are past, have turned round or have stopped. */
+export function leavesRoadblock(
+  site: Readonly<RoadblockSite>,
+  player: Readonly<{ x: number; z: number }>,
+  velocity: Readonly<{ x: number; z: number }>,
+  tuning: Readonly<PoliceTuning> = POLICE_TUNING,
+): boolean {
+  const { joinPastM, joinStopM, joinTurnM } = tuning.roadblock;
+  if (distancePastRoadblock(site, player.x, player.z) > joinPastM) return true;
+  const dist = Math.hypot(player.x - site.x, player.z - site.z);
+  if (dist < joinStopM && Math.hypot(velocity.x, velocity.z) < tuning.bust.speedMs) return true;
+  return dist < joinTurnM && velocity.x * site.dirX + velocity.z * site.dirZ < -tuning.bust.speedMs;
 }
 
 export type PoliceRole = 'patrol' | 'primary' | 'flanker' | 'blocker';
@@ -286,3 +270,134 @@ export function pickSpacedPatrolNode(
   return fallback;
 }
 
+/** What a cop close to the player is doing as part of the team. */
+export type TeamMove = 'follow' | 'box' | 'squeeze' | 'rest' | 'lineUp' | 'turnIn' | 'reserve';
+
+/** Where the player is and which way (unit vector) and how fast they go. */
+export interface TeamFrame {
+  x: number;
+  z: number;
+  dirX: number;
+  dirZ: number;
+  speedMs: number;
+}
+
+/** Nearer the player's own line than this, a cop coming from behind would hit their bumper. */
+const PASS_SIDE_M = 2;
+/** Middle to middle, two cars in line touch from about this near. */
+const BUMPER_M = 6;
+/** A cop steers for a point this many seconds of its own driving ahead, and never nearer than this: any closer and it brakes for the bend. */
+const AIM_AHEAD_SEC = 1;
+const AIM_AHEAD_MIN_M = 10;
+/** Turning in, it swings round much quicker. */
+const TURN_IN_AHEAD_SEC = 0.4;
+
+/** A place in the player's frame: metres ahead of them, and to their right. */
+export function inTeamFrame(f: Readonly<TeamFrame>, x: number, z: number): { alongM: number; rightM: number } {
+  const dx = x - f.x;
+  const dz = z - f.z;
+  return { alongM: dx * f.dirX + dz * f.dirZ, rightM: -dx * f.dirZ + dz * f.dirX };
+}
+
+/** Where a cop making this move belongs, in the player's frame. */
+export function teamPlace(move: TeamMove, side: -1 | 1, tuning: Readonly<Pick<PoliceTuning, 'team' | 'nudge'>> = POLICE_TUNING): { alongM: number; rightM: number } {
+  const { team, nudge } = tuning;
+  switch (move) {
+    case 'follow':
+      return { alongM: -team.followM, rightM: 0 };
+    case 'box':
+      return { alongM: team.aheadM, rightM: side * team.sideM };
+    case 'squeeze':
+      return { alongM: team.squeezeAheadM, rightM: side * team.squeezeSideM };
+    case 'rest':
+      return { alongM: -team.restBehindM, rightM: side * team.sideM };
+    case 'reserve':
+      return { alongM: -team.reserveM, rightM: 0 };
+    case 'lineUp':
+      return { alongM: -nudge.behindM, rightM: side * nudge.sideM };
+    case 'turnIn':
+      return { alongM: -nudge.behindM, rightM: 0 };
+  }
+}
+
+/** The point a cop at (`x`, `z`) going `ownMs` steers for to make this move, and how fast it goes. */
+export function teamAim(
+  f: Readonly<TeamFrame>,
+  x: number,
+  z: number,
+  ownMs: number,
+  move: TeamMove,
+  side: -1 | 1,
+  tuning: Readonly<Pick<PoliceTuning, 'team' | 'nudge'>> = POLICE_TUNING,
+): { x: number; z: number; speedMs: number } {
+  const place = teamPlace(move, side, tuning);
+  const at = inTeamFrame(f, x, z);
+  let speedMs = f.speedMs + tuning.team.closePerSec * (place.alongM - at.alongM);
+  if (move === 'turnIn') speedMs = f.speedMs + tuning.nudge.turnInMs;
+  // Out to the side first, then forward.
+  else if (at.alongM < 0 && at.alongM > -BUMPER_M - 2 && Math.abs(at.rightM) < PASS_SIDE_M) speedMs = Math.min(speedMs, f.speedMs - (at.alongM > -BUMPER_M ? 2 : 0));
+  const ahead = at.alongM + Math.max(AIM_AHEAD_MIN_M, ownMs * (move === 'turnIn' ? TURN_IN_AHEAD_SEC : AIM_AHEAD_SEC));
+  return {
+    x: f.x + f.dirX * ahead - f.dirZ * place.rightM,
+    z: f.z + f.dirZ * ahead + f.dirX * place.rightM,
+    speedMs: Math.max(0, speedMs),
+  };
+}
+
+/** A car put on a street, facing along it. `y` is the road's height. */
+export interface PatrolPose {
+  x: number;
+  y: number;
+  z: number;
+  headingRad: number;
+}
+
+/** No more junctions than this are looked at closely in one go. */
+const SPOTS_TRIED = 12;
+/** A spot counts as ahead of the player within about 75 degrees of their way. */
+const AHEAD_DOT = 0.25;
+
+/**
+ * A street junction between `minM` and `maxM` from the player, not ahead of
+ * them, that `free` allows (out of sight, no car on it), facing the road that
+ * leads their way. `seed` varies where the search starts.
+ */
+export function pickCatchUpSpot(
+  nodes: readonly CityRoadNode[],
+  player: Readonly<{ x: number; z: number }>,
+  velocity: Readonly<{ x: number; z: number }>,
+  minM: number,
+  maxM: number,
+  seed: number,
+  free: (x: number, z: number) => boolean,
+): PatrolPose | null {
+  const speed = Math.hypot(velocity.x, velocity.z);
+  let tried = 0;
+  for (let k = 0; k < nodes.length && tried < SPOTS_TRIED; k++) {
+    // A step that shares no factor with most lengths: neighbours in the list are neighbours in the city.
+    const n = nodes[(seed * 97 + k * 31) % nodes.length];
+    if ((n.y ?? 0) >= 0.3 || n.neighbors.length < 2) continue;
+    const dx = n.x - player.x;
+    const dz = n.z - player.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist < minM || dist > maxM) continue;
+    if (speed > 3 && (dx * velocity.x + dz * velocity.z) / (dist * speed) > AHEAD_DOT) continue;
+    tried++;
+    if (!free(n.x, n.z)) continue;
+    let headingRad = 0;
+    let best = -Infinity;
+    for (const id of n.neighbors) {
+      const to = nodes[id];
+      if (!to) continue;
+      const lx = to.x - n.x;
+      const lz = to.z - n.z;
+      const dot = -(lx * dx + lz * dz) / ((Math.hypot(lx, lz) || 1) * dist);
+      if (dot > best) {
+        best = dot;
+        headingRad = Math.atan2(-lx, -lz);
+      }
+    }
+    return { x: n.x, y: n.y ?? 0, z: n.z, headingRad };
+  }
+  return null;
+}

@@ -2,17 +2,15 @@ import { z } from 'zod';
 import { ContentFormat } from '../kinds';
 import { header, NonNegative, Positive } from './common';
 
-/** One number per difficulty. */
-const PerTier = z.strictObject({ amateur: Positive, professional: Positive });
 /** One number for each heat step of a chase, 1 to 3. */
 const PerHeat = z.tuple([Positive, Positive, Positive]);
 
-/** How the police notice, chase, lose and look for the player. The game reads the one with id `default`. */
-export const PoliceTuning = z.strictObject({
-  ...header(ContentFormat.PoliceTuning),
+const Count = z.number().int().min(1).max(6);
+
+const sections = {
   notice: z.strictObject({
     rangeM: Positive.describe('a cop on patrol minds how the player drives this near, if it can see them'),
-    speedMs: PerTier.describe('driving faster than this starts a chase, m/s'),
+    speedMs: Positive.describe('driving faster than this starts a chase, m/s'),
     bumpMs: Positive.describe('so does hitting something this hard, m/s'),
   }),
   sight: z.strictObject({
@@ -39,23 +37,82 @@ export const PoliceTuning = z.strictObject({
     threeCops: z.number().int().min(2).describe('and this many heat 3'),
   }),
   chase: z.strictObject({
-    speedMs: PerTier.describe('how fast a cop chases, m/s'),
-    lungeFactor: PerTier.describe('times as fast when it goes for a ram'),
+    speedMs: Positive.describe('how fast a cop chases, m/s'),
+    lungeFactor: Positive.describe('times as fast when it goes for a ram'),
     heatFactor: PerHeat.describe('times as fast by heat'),
     ramRangeM: Positive.describe('this close, a cop goes straight for the player, m'),
     ramRecoverSec: NonNegative.describe('after a ram it backs off this long'),
+    ramMs: Positive.describe('a touch at least this hard counts as a ram, m/s'),
   }),
+  team: z
+    .strictObject({
+      minHeat: z.number().int().min(1).max(3).describe('they work together from this heat on; before that they just ram'),
+      cars: z.tuple([Count, Count, Count]).describe('with fewer cars than this on the chase, by heat, a patrol car is called in from out of sight; see catchUp'),
+      rangeM: Positive.describe('a cop this near the player takes its place in the team, m'),
+      minSpeedMs: Positive.describe('only round a player going at least this fast, m/s'),
+      closePerSec: Positive.describe('how eagerly they close up: m/s faster than the player for each metre still missing'),
+      followM: Positive.describe('one follows this far behind, m, middle to middle'),
+      reserveM: Positive.describe('any more of them wait their turn this far behind, m'),
+      sideM: Positive.describe('two drive this far to the left and right, m, middle to middle; a car is about 1.9 wide'),
+      aheadM: NonNegative.describe('with their noses this far ahead of the player\'s, m'),
+      squeezeSideM: Positive.describe('boxing in, they come this close, m'),
+      squeezeAheadM: NonNegative.describe('this far ahead of the player, so their tails close in on the front wheels, m'),
+      squeezeSec: Positive.describe('for this long at most'),
+      squeezeAgainSec: Positive.describe('then drop back for this long'),
+      restBehindM: Positive.describe('to this far behind the player, m'),
+    })
+    .describe('one cop behind, two boxing the player in'),
+  nudge: z
+    .strictObject({
+      againSec: Positive.describe('seconds between two tries'),
+      behindM: Positive.describe('it comes up beside the rear wheel: this far behind the player, m, middle to middle'),
+      sideM: Positive.describe('and this far to the side, m'),
+      turnInMs: NonNegative.describe('then turns in, this much faster than the player, m/s'),
+      turnInSec: Positive.describe('for this long at most'),
+      maxSec: Positive.describe('one that takes longer than this in all is called off'),
+    })
+    .describe('the cop behind pushes the player\'s rear wheel to turn the car round'),
+  catchUp: z
+    .strictObject({
+      fromM: Positive.describe('a cop this far behind, m,'),
+      afterSec: NonNegative.describe('for this long'),
+      minM: Positive.describe('joins the chase again, if fewer than team.cars are nearer, at least this far from the player, m, never where they can see it'),
+      maxM: Positive.describe('and no further than this, m'),
+      speedMs: NonNegative.describe('already going this fast, m/s'),
+      againSec: NonNegative.describe('and the next one not for this long'),
+      clearM: Positive.describe('with no other car this near, m'),
+    })
+    .describe('cops left behind, out of the player\'s sight; not in escape missions'),
+  wreck: z
+    .strictObject({
+      hitFactor: NonNegative.describe('how much a cop car suffers from hitting the player, times the speed of the hit'),
+      staySec: Positive.describe('a wrecked one stays where it is at least this long, and until nobody sees it'),
+      minM: Positive.describe('then it is back on patrol at least this far from the player, m'),
+      maxM: Positive.describe('and no further than this, m'),
+    })
+    .describe('wrecked police cars'),
   roadblock: z.strictObject({
     minHeat: z.number().int().min(1).max(3).describe('none before this heat'),
     callInM: Positive.describe('only cops this far from the player, and out of sight, are called in, m'),
-    clearPastM: Positive.describe('lifted once the player is this far past it, m'),
+    clearPastM: Positive.describe('taken away, if its cops saw nothing, once the player is this far past it, m'),
     maxSec: Positive.describe('or after this long'),
     minAheadM: Positive.describe('it goes up at least this far down the road ahead of the player, m'),
     maxAheadM: Positive.describe('and no further than this, m'),
-    gapM: Positive.min(2.6).describe('there is always a gap this wide to slip through, m; a car is about 1.9 wide'),
-    maxCars: z.number().int().min(1).max(4).describe('at most this many cars'),
-    againSec: PerTier.describe('seconds until the next one, at heat 2'),
-    againTopSec: PerTier.describe('and at heat 3'),
+    openMarginM: z.tuple([Positive, Positive]).refine(([lo, hi]) => lo <= hi, 'from the least to the most').describe('there is one way through, this much wider than the player\'s car, m, from the least to the most'),
+    kerbShare: NonNegative.max(1).describe('how often that way is at the kerb (0..1), where the pavement makes it easier; a car alone always leaves it there'),
+    maxGapM: Positive.max(1.5).describe('no other gap between the cars, or a car and the kerb, is wider than this, m; the narrowest car is 1.52 wide'),
+    maxCars: z.number().int().min(1).max(6).describe('a road that needs more cars than this is not blocked'),
+    maxTurnDeg: NonNegative.max(40).describe('its cars stand turned up to this far off straight across'),
+    maxStaggerM: NonNegative.max(4).describe('and up to this far ahead of each other, m'),
+    shapes: z
+      .strictObject({ vee: NonNegative, slant: NonNegative, stagger: NonNegative })
+      .refine((w) => w.vee + w.slant + w.stagger > 0, 'at least one shape needs a weight')
+      .describe('how often two or more cars stand in a V, all turned one way, or one ahead of the next'),
+    joinPastM: NonNegative.describe('its cops join the chase once they see the player this far past it, m,'),
+    joinStopM: Positive.describe('or stopped this near it, m,'),
+    joinTurnM: Positive.describe('or turned round and driving away this near it, m'),
+    againSec: Positive.describe('seconds until the next one, at heat 2'),
+    againTopSec: Positive.describe('and at heat 3'),
     noPinSec: NonNegative.describe('after the player breaks through, no cop rams them for this long'),
   }),
   bust: z
@@ -64,6 +121,8 @@ export const PoliceTuning = z.strictObject({
       speedMs: Positive.describe('if they go no faster than this, m/s'),
       pullUpM: Positive.describe('it stops beside them from this near, m; less than rangeM'),
       brakeFromM: Positive.describe('and slows down for them from this far, m'),
+      brakeMs2: Positive.describe('this hard, m/s²'),
+      creepMs: Positive.describe('but never slower than this until it is there, m/s'),
       holdSec: Positive.describe('for this long in all; the time runs back when they get clear'),
       showSec: Positive.describe('then everyone stands still for this long'),
       minAwayM: Positive.describe('and the player starts again on a street at least this far off, m'),
@@ -76,5 +135,29 @@ export const PoliceTuning = z.strictObject({
     sightM: Positive.describe('escape missions: how far a cop sees the player, m'),
     hiddenSec: Positive.describe('and how long out of sight loses it'),
   }),
+};
+
+/** Any of the numbers above, section by section. */
+const TierNumbers = z.strictObject({
+  notice: sections.notice.partial().optional(),
+  sight: sections.sight.partial().optional(),
+  lose: sections.lose.partial().optional(),
+  search: sections.search.partial().optional(),
+  heat: sections.heat.partial().optional(),
+  chase: sections.chase.partial().optional(),
+  team: sections.team.partial().optional(),
+  nudge: sections.nudge.partial().optional(),
+  catchUp: sections.catchUp.partial().optional(),
+  wreck: sections.wreck.partial().optional(),
+  roadblock: sections.roadblock.partial().optional(),
+  bust: sections.bust.partial().optional(),
+  escape: sections.escape.partial().optional(),
+});
+
+/** How the police notice, chase, lose and look for the player. The game reads the one with id `default`. */
+export const PoliceTuning = z.strictObject({
+  ...header(ContentFormat.PoliceTuning),
+  ...sections,
+  tiers: z.record(z.string(), TierNumbers).describe('by difficulty: numbers that take the place of those above; a difficulty that is not here plays by those above'),
 });
 export type PoliceTuning = z.infer<typeof PoliceTuning>;

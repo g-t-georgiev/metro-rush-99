@@ -1,10 +1,8 @@
 import { ECSWorld, System, SystemContext } from '@metro/shared';
-import { POLICE_TUNING } from '../game/content/policeTuning';
 import type { PolicePursuitSystem } from './aiSystems';
 import { ActiveComponent, KinematicBodyComponent, PlayerVehicleComponent, PoliceBrainComponent } from './components';
 import { MissionResource } from './resources';
 
-const BUST = POLICE_TUNING.bust;
 /** A cop on a bridge above, or below one, catches nobody. */
 const SAME_LEVEL_M = 2.5;
 
@@ -34,7 +32,7 @@ export class PoliceBustSystem extends System {
 
   /** Seconds left to get away from the cop beside the player; null when no one is close to catching them. */
   public get leftSec(): number | null {
-    return this.pressedSec > 0 && !this.busted ? BUST.holdSec - this.pressedSec : null;
+    return this.pressedSec > 0 && !this.busted ? this.police.tuning.bust.holdSec - this.pressedSec : null;
   }
 
   /** True once, when the time held is up. */
@@ -66,9 +64,9 @@ export class PoliceBustSystem extends System {
       return;
     }
     this.pressedSec = Math.max(0, this.pressedSec + (this.copBeside(world) ? ctx.dt : -ctx.dt));
-    if (this.pressedSec < BUST.holdSec) return;
+    if (this.pressedSec < this.police.tuning.bust.holdSec) return;
     this.pressedSec = 0;
-    this.heldSec = BUST.showSec;
+    this.heldSec = this.police.tuning.bust.showSec;
     this.police.arresting = true;
   }
 
@@ -76,13 +74,13 @@ export class PoliceBustSystem extends System {
     const players = world.query(PlayerVehicleComponent);
     if (players.length === 0) return false;
     const { position, velocity } = world.requireComponent(players[0], PlayerVehicleComponent).vehicle;
-    if (Math.hypot(velocity.x, velocity.z) > BUST.speedMs) return false;
+    if (Math.hypot(velocity.x, velocity.z) > this.police.tuning.bust.speedMs) return false;
     const cops = world.query(PoliceBrainComponent, KinematicBodyComponent, ActiveComponent);
     return cops.some((id) => {
       const brain = world.requireComponent(id, PoliceBrainComponent);
       if (!brain.chasing || !brain.seesPlayer || !world.requireComponent(id, ActiveComponent).active) return false;
       const at = world.requireComponent(id, KinematicBodyComponent).body.position;
-      return Math.abs(at.y - position.y) < SAME_LEVEL_M && Math.hypot(at.x - position.x, at.z - position.z) < BUST.rangeM;
+      return Math.abs(at.y - position.y) < SAME_LEVEL_M && Math.hypot(at.x - position.x, at.z - position.z) < this.police.tuning.bust.rangeM;
     });
   }
 }

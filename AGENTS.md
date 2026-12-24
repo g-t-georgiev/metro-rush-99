@@ -353,9 +353,20 @@ skill says something else, these rules win:
   read as `POLICE_TUNING`): put their numbers there. A chase lasts as long as
   any cop sees the player (`PolicePursuitSystem.look`: range and walls);
   unseen, they search ever further round the last place (`searchPlace`) and
-  give up after `lose.hiddenSec` for the heat. Roadblocks (`policeTactics.ts`)
-  follow the street the player is on along the road graph, stand square across
-  it at its real width and always leave one gap (`roadblock.gapM`).
+  give up after `lose.hiddenSec` for the heat. The file's `tiers`
+  hold what differs per difficulty; systems read `police.tuning`
+  (`policeTuningFor(tier)`), never `POLICE_TUNING` or a tier's name, so another
+  difficulty is only data. From `team.minHeat` cops work together
+  (`updateTeam`): one behind, one either side, the rest in reserve; they
+  squeeze in from the sides or nudge a rear wheel, with pauses between.
+  `PoliceRecoverySystem` puts cops left behind back on a street out of sight
+  (or drops them when enough others are near) and wrecked ones back on patrol;
+  it never moves a car in view. Roadblocks (`policeTactics.ts` picks the site,
+  `roadblockShape.ts` how the cars stand) follow the street the player is on
+  along the road graph and span its real width, seeded and different each
+  time, with one way through `openMarginM` wider than the player's car. When
+  there are too few cars for that there is no block. Its cops join the chase
+  once they see the player pass, stop or turn round (`leavesRoadblock`).
   "Busted" (`policeBustSystem.ts`, `bustSpot.ts`) is for free roam only, and
   only for a player alone in the room: a cop beside a car that hardly moves
   fills the meter, then the car is repaired and put on a street nearby.

@@ -1,4 +1,4 @@
-import type { ContentCatalog, Level, Theme } from '@metro/content';
+import { createRng, type ContentCatalog, type Level, type Theme } from '@metro/content';
 import { ECSWorld, EntityId } from '@metro/shared';
 import { keepPedestriansOutOfWalls, PedestrianAISystem, PolicePursuitSystem, RivalRaceSystem, TailTargetSystem, TrafficAISystem } from '../ecs/aiSystems';
 import {
@@ -8,6 +8,7 @@ import {
   AgentTrafficCollisionSystem,
 } from '../ecs/agentSystems';
 import { PoliceBustSystem } from '../ecs/policeBustSystem';
+import { PoliceRecoverySystem } from '../ecs/policeRecoverySystem';
 import { RoamerChallengeCandidate, RoamerChallengeState, RoamerDirectorSystem, RoamerTelemetrySummary } from '../ecs/roamerSystem';
 import {
   ActiveComponent,
@@ -32,7 +33,6 @@ import { RaycastVehicle } from '../engine/physics';
 import { pickBustSpot } from '../game/bustSpot';
 import { bakeLevel } from '../game/cityBake';
 import { CitySim, createCitySim } from '../game/citySim';
-import { POLICE_TUNING } from '../game/content/policeTuning';
 import { resolvePopulation, ResolvedPopulation } from '../game/content/population';
 import { DEFAULT_ESCAPE_COPS, DifficultyTier, MissionDefinition, MissionManager, missionsFromLevel } from '../game/missions';
 import { resetGateProgress } from '../game/raceGates';
@@ -203,6 +203,7 @@ export class Simulation {
 
     this.traffic = new TrafficAISystem();
     this.police = new PolicePursuitSystem();
+    this.police.random = createRng(options.level.seed);
     this.bust = new PoliceBustSystem(this.police);
     this.rivals = new RivalRaceSystem();
     this.roamers = new RoamerDirectorSystem();
@@ -213,6 +214,7 @@ export class Simulation {
       .addFixedSystem(this.vehiclePhysics)
       .addFixedSystem(new PropSimulationSystem())
       .addFixedSystem(this.traffic)
+      .addFixedSystem(new PoliceRecoverySystem(this.police))
       .addFixedSystem(this.police)
       .addFixedSystem(this.rivals)
       .addFixedSystem(this.roamers)
@@ -381,7 +383,7 @@ export class Simulation {
 
   /** After "Busted": the car is repaired and stands on a street nearby, and the police have gone back to work. */
   private releasePlayer(): void {
-    this.police.standDown(POLICE_TUNING.bust.calmSec);
+    this.police.standDown(this.police.tuning.bust.calmSec);
     const { x, y, z } = this.vehicle.position;
     const cars: { x: number; z: number }[] = [];
     for (const id of this.ecs.query(KinematicBodyComponent)) {
@@ -950,6 +952,10 @@ export class Simulation {
       p.offRoute = true;
       p.roadblock = false;
       p.route.length = 0;
+      if (p.wrecked) {
+        p.wrecked = false;
+        this.ecs.requireComponent(cops[i], KinematicBodyComponent).vehicle?.repairAll();
+      }
     }
     this.police.roadblock = null;
     if (m.kind !== 'escape') {

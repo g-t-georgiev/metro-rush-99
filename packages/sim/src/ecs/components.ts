@@ -310,6 +310,16 @@ export class PoliceBrainComponent extends Component {
   public searchLeg = 0;
   /** After giving up, seconds left driving on to the last place. */
   public searchTimer = 0;
+  /** Which side of the player it boxes in or nudges from: -1 left, 1 right. */
+  public side: -1 | 1 = 1;
+  /** Whether nothing stands between it and its place in the team, and seconds until it looks again. */
+  public placeClear = true;
+  public placeCheckSec = 0;
+  /** Seconds it has been far behind the chase. */
+  public behindSec = 0;
+  /** Out of action until it is repaired out of sight (PoliceRecoverySystem), and for how long already. */
+  public wrecked = false;
+  public wreckedSec = 0;
   /** Off its patrol route: it goes to the nearest junction before patrolling again. */
   public offRoute = false;
 }

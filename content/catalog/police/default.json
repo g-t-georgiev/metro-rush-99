@@ -4,8 +4,8 @@
   "version": 1,
   "id": "default",
   "notice": {
-    "rangeM": 48,
-    "speedMs": {"amateur": 34, "professional": 27},
+    "rangeM": 42,
+    "speedMs": 34,
     "bumpMs": 6.5
   },
   "sight": {
@@ -29,14 +29,54 @@
     "hitThreeSec": 45,
     "fastMs": 34,
     "twoCops": 3,
-    "threeCops": 4
+    "threeCops": 6
   },
   "chase": {
-    "speedMs": {"amateur": 34, "professional": 43},
-    "lungeFactor": {"amateur": 1.15, "professional": 1.3},
+    "speedMs": 34,
+    "lungeFactor": 1.15,
     "heatFactor": [1, 1.05, 1.12],
     "ramRangeM": 18,
-    "ramRecoverSec": 1.1
+    "ramRecoverSec": 1.1,
+    "ramMs": 3
+  },
+  "team": {
+    "minHeat": 2,
+    "cars": [1, 3, 3],
+    "rangeM": 45,
+    "minSpeedMs": 8,
+    "closePerSec": 1,
+    "followM": 9,
+    "reserveM": 24,
+    "sideM": 2.8,
+    "aheadM": 1.5,
+    "squeezeSideM": 1.6,
+    "squeezeAheadM": 3,
+    "squeezeSec": 5,
+    "squeezeAgainSec": 8,
+    "restBehindM": 8
+  },
+  "nudge": {
+    "againSec": 10,
+    "behindM": 3.4,
+    "sideM": 2.4,
+    "turnInMs": 2,
+    "turnInSec": 1,
+    "maxSec": 6
+  },
+  "catchUp": {
+    "fromM": 130,
+    "afterSec": 4,
+    "minM": 145,
+    "maxM": 220,
+    "speedMs": 18,
+    "againSec": 10,
+    "clearM": 14
+  },
+  "wreck": {
+    "hitFactor": 1,
+    "staySec": 6,
+    "minM": 190,
+    "maxM": 380
   },
   "roadblock": {
     "minHeat": 2,
@@ -45,10 +85,18 @@
     "maxSec": 30,
     "minAheadM": 90,
     "maxAheadM": 210,
-    "gapM": 3.8,
-    "maxCars": 3,
-    "againSec": {"amateur": 20, "professional": 12},
-    "againTopSec": {"amateur": 14, "professional": 9},
+    "openMarginM": [0.8, 1.3],
+    "kerbShare": 0.5,
+    "maxGapM": 1.4,
+    "maxCars": 4,
+    "maxTurnDeg": 24,
+    "maxStaggerM": 2.4,
+    "shapes": {"vee": 3, "slant": 2, "stagger": 2},
+    "joinPastM": 4,
+    "joinStopM": 60,
+    "joinTurnM": 120,
+    "againSec": 30,
+    "againTopSec": 22,
     "noPinSec": 2.5
   },
   "bust": {
@@ -56,6 +104,8 @@
     "speedMs": 5,
     "pullUpM": 6.5,
     "brakeFromM": 45,
+    "brakeMs2": 5,
+    "creepMs": 3,
     "holdSec": 3,
     "showSec": 2.5,
     "minAwayM": 80,
@@ -66,5 +116,18 @@
   "escape": {
     "sightM": 60,
     "hiddenSec": 8
+  },
+  "tiers": {
+    "amateur": {},
+    "professional": {
+      "notice": {"rangeM": 48, "speedMs": 27},
+      "lose": {"hiddenSec": [13, 21, 30]},
+      "heat": {"threeCops": 4},
+      "chase": {"speedMs": 43, "lungeFactor": 1.3},
+      "team": {"cars": [1, 3, 4], "squeezeAgainSec": 5},
+      "nudge": {"againSec": 6},
+      "roadblock": {"againSec": 20, "againTopSec": 14, "openMarginM": [0.3, 0.5], "kerbShare": 0},
+      "catchUp": {"againSec": 6}
+    }
   }
 }
