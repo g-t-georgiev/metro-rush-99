@@ -2,7 +2,8 @@ import type { Steps } from '../engine/steps';
 import { StaticRampCollider } from '../engine/physics';
 import { slabHeightAt, SlabSurface } from '../engine/slabSurface';
 import type { CityRoadNode } from './cityBake';
-import { CityRoadEdge, distanceToEdge, edgeHeightAt, edgesNear } from './roadNetwork';
+import { insideOutline } from './padOutline';
+import { CityRoadEdge, distanceToEdge, edgeHeightAt, edgesNear, isWithin } from './roadNetwork';
 
 /*
  * Where two raised roads part, the edge of the higher one lies in the lane of
@@ -77,20 +78,13 @@ export function* bakeDeckWedges({ nodes, decks, groundRoads, pads, slabs }: Deck
     return (x - a.x) * (b.x - a.x) + (z - a.z) * (b.z - a.z) >= 0 && (x - b.x) * (a.x - b.x) + (z - b.z) * (a.z - b.z) >= 0;
   };
   /** Whether a slab (or the ground it carries under its rails) is at (x, z). */
-  const onPad = (id: number, x: number, z: number) => {
-    const pad = pads.get(id);
-    if (!pad) return false;
-    return pad.every((p, i) => {
-      const q = pad[(i + 1) % pad.length];
-      return (q.x - p.x) * (z - nodes[id].z - p.z) - (q.z - p.z) * (x - nodes[id].x - p.x) >= 0;
-    });
-  };
+  const onPad = (id: number, x: number, z: number) => insideOutline(pads.get(id), x - nodes[id].x, z - nodes[id].z);
   /** The highest road at (x, z) that is at most a step under `y`, or null. */
   const roadBelow = (x: number, z: number, y: number): number | null => {
     let best: number | null = null;
     for (const roads of [decks, groundRoads]) {
       for (const e of edgesNear(nodes, roads, x, z)) {
-        if (distanceToEdge(nodes, e, x, z) >= e.halfWidth || !beside(e, x, z)) continue;
+        if (!isWithin(nodes, e, x, z, e.halfWidth) || !beside(e, x, z)) continue;
         const at = edgeHeightAt(nodes, e, x, z);
         if (at < y && at > y - MAX_STEP_M - 0.5 && (best === null || at > best)) best = at;
       }
@@ -117,8 +111,8 @@ export function* bakeDeckWedges({ nodes, decks, groundRoads, pads, slabs }: Deck
         // A slab as high as this edge goes on here, or a road does.
         for (const id of [other.a, other.b]) if (id !== line.pad && onPad(id, px, pz) && Math.abs(slabHeightAt(slabs.get(id)!, px, pz) - y) < least) return null;
         if (other === line.road || !beside(other, px, pz)) continue;
-        if (distanceToEdge(nodes, other, px, pz) < other.halfWidth && Math.abs(edgeHeightAt(nodes, other, px, pz) - y) < least) return null;
-        if (distanceToEdge(nodes, other, x, z) >= other.halfWidth) continue;
+        if (isWithin(nodes, other, px, pz, other.halfWidth) && Math.abs(edgeHeightAt(nodes, other, px, pz) - y) < least) return null;
+        if (!isWithin(nodes, other, x, z, other.halfWidth)) continue;
         const down = y - edgeHeightAt(nodes, other, x, z);
         if (down < least || down >= MAX_STEP_M) continue;
         if (down < step) [low, step] = [other, down];

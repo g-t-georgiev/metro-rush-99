@@ -1,11 +1,13 @@
+import { cellKey } from '../engine/cellKey';
 import { runSteps, type Steps } from '../engine/steps';
 import { boxLocalPoint, createBoxCollider, createRampCollider, PAD_RIM_M, StaticBoxCollider, StaticCollider } from '../engine/physics';
 import { slabHeightAt, SlabRoad, SlabSurface } from '../engine/slabSurface';
 import { BoxGrid } from './boxGrid';
 import { bakeDeckWalls, DECK_OPEN_FROM_M, DECK_THICKNESS_M, DeckWall } from './deckWalls';
 import { bakeDeckWedges, DeckWedge, WedgeIndex } from './deckWedges';
+import { insideOutline, type PadOutline } from './padOutline';
 import type { CityRoadNode } from './cityBake';
-import { CityRoadEdge, DECK_MIN_Y_M, distanceToEdge, edgeHeightAt, edgesNear, isDeckEdge, nodeY, ROAD_LEVEL_M } from './roadNetwork';
+import { CityRoadEdge, DECK_MIN_Y_M, distanceToEdge, edgeHeightAt, edgesNear, isDeckEdge, isWithin, nodeY, ROAD_LEVEL_M } from './roadNetwork';
 
 /*
  * Raised roads: freeways and their ramps. Each stretch of road up on a deck
@@ -15,13 +17,11 @@ import { CityRoadEdge, DECK_MIN_Y_M, distanceToEdge, edgeHeightAt, edgesNear, is
  * concrete pillars hold the decks up wherever they don't stand on a road.
  */
 
-/** Whether (x, z) can be within `reach` of the road a-b at all: a cheap look before measuring. */
-const withinReach = (a: { x: number; z: number }, b: { x: number; z: number }, x: number, z: number, reach: number): boolean =>
-  x > Math.min(a.x, b.x) - reach && x < Math.max(a.x, b.x) + reach && z > Math.min(a.z, b.z) - reach && z < Math.max(a.z, b.z) + reach;
-
 /** About this far apart along a deck. */
 const PILLAR_SPACING_M = 36;
 export const PILLAR_HALF_M = 0.9;
+/** A pillar's middle keeps this far off the edge of any road below. */
+const PILLAR_REACH_M = PILLAR_HALF_M + 1;
 /** A deck stretch's collider runs this far past each end, so the next one overlaps it. */
 const DECK_OVERLAP_M = 0.6;
 
@@ -297,7 +297,7 @@ export function resolveDeckRailSpans(
       const oz = A.z + dz * ts + rz * e.halfWidth * sideSign;
       for (const other of edgesNear(nodes, decks, ox, oz)) {
         if (other === e || e.a === other.a || e.a === other.b || e.b === other.a || e.b === other.b) continue;
-        if (distanceToEdge(nodes, other, ox, oz) < other.halfWidth && Math.abs(deckSurfaceY(nodes, other, ox, oz) - yHere) <= ROAD_LEVEL_M * 0.5) return true;
+        if (isWithin(nodes, other, ox, oz, other.halfWidth) && Math.abs(deckSurfaceY(nodes, other, ox, oz) - yHere) <= ROAD_LEVEL_M * 0.5) return true;
       }
     }
     return false;
@@ -340,7 +340,7 @@ export function barrierInRoad(
 ): boolean {
   for (const other of edgesNear(nodes, edges, x, z)) {
     if (other === self || skip.includes(other)) continue;
-    if (distanceToEdge(nodes, other, x, z) >= other.halfWidth - RAIL_KEEP_OUT_M) continue;
+    if (!isWithin(nodes, other, x, z, other.halfWidth - RAIL_KEEP_OUT_M)) continue;
     const ends = [other.a, other.b].filter((id) => id === atNode || (self && (id === self.a || id === self.b)));
     if (ends.some((id) => pastEnd(nodes, other, id, x, z))) continue;
     const roadY = deckSurfaceY(nodes, other, x, z);
@@ -554,6 +554,55 @@ const LOOSE_END_M = 1.2;
 /** Turning sharper than this from one road into another is a U-turn, not a lane. */
 const U_TURN_FROM = 2.2;
 
+/** Two roads that part at a smaller angle than this make a U-turn (as a cosine). */
+const U_TURN_COS = Math.cos(Math.PI - U_TURN_FROM);
+
+/** A road as it leaves a junction. */
+interface RoadAt {
+  e: CityRoadEdge;
+  ux: number;
+  uz: number;
+  len: number;
+}
+const roadsAtNodes = new WeakMap<readonly CityRoadEdge[], Map<number, readonly RoadAt[]>>();
+
+/** The roads of a list that meet at node `n`, worked out once: the rails ask at every half metre. */
+function roadsAt(nodes: readonly CityRoadNode[], edges: readonly CityRoadEdge[], n: Readonly<CityRoadNode>): readonly RoadAt[] {
+  let byNode = roadsAtNodes.get(edges);
+  if (!byNode) roadsAtNodes.set(edges, (byNode = new Map()));
+  let roads = byNode.get(n.id);
+  if (!roads) {
+    roads = edgesNear(nodes, edges, n.x, n.z)
+      .filter((e) => e.a === n.id || e.b === n.id)
+      .map((e) => {
+        const other = nodes[e.a === n.id ? e.b : e.a];
+        const len = Math.hypot(other.x - n.x, other.z - n.z) || 1;
+        return { e, ux: (other.x - n.x) / len, uz: (other.z - n.z) / len, len };
+      });
+    byNode.set(n.id, roads);
+  }
+  return roads;
+}
+
+/** Whether `test` holds for two of the roads at node `n` that a car may drive between without a U-turn. */
+function somePairThrough(
+  nodes: readonly CityRoadNode[],
+  edgeLists: ReadonlyArray<readonly CityRoadEdge[]>,
+  n: Readonly<CityRoadNode>,
+  counts: (e: CityRoadEdge) => boolean,
+  test: (a: RoadAt, b: RoadAt) => boolean,
+): boolean {
+  const roads = edgeLists.flatMap((edges) => roadsAt(nodes, edges, n));
+  for (let i = 0; i < roads.length; i++) {
+    const a = roads[i];
+    for (let k = i + 1; k < roads.length; k++) {
+      const b = roads[k];
+      if (a.ux * b.ux + a.uz * b.uz < U_TURN_COS && test(a, b) && counts(a.e) && counts(b.e)) return true;
+    }
+  }
+  return false;
+}
+
 /** Whether (x, z) lies on the way from one road through node `n` onto another, as wide as the narrower of the two. */
 export function onWayThrough(
   nodes: readonly CityRoadNode[],
@@ -566,24 +615,15 @@ export function onWayThrough(
 ): boolean {
   const px = x - n.x;
   const pz = z - n.z;
-  const roads = edgeLists
-    .flatMap((edges) => edgesNear(nodes, edges, n.x, n.z).filter((e) => (e.a === n.id || e.b === n.id) && counts(e)))
-    .map((e) => {
-      const other = nodes[e.a === n.id ? e.b : e.a];
-      const len = Math.hypot(other.x - n.x, other.z - n.z) || 1;
-      const [ux, uz] = [(other.x - n.x) / len, (other.z - n.z) / len];
-      // Up to the middle of the road: the far half belongs to the junction there.
-      const along = Math.max(0, Math.min(len * 0.5, px * ux + pz * uz));
-      return { ux, uz, halfWidth: e.halfWidth, distance: Math.hypot(px - ux * along, pz - uz * along) };
-    });
-  return roads.some((a, i) =>
-    roads.some(
-      (b, k) =>
-        k > i &&
-        a.ux * b.ux + a.uz * b.uz < Math.cos(Math.PI - U_TURN_FROM) &&
-        Math.min(a.distance, b.distance) < Math.min(a.halfWidth, b.halfWidth) - laneEdgeM,
-    ),
-  );
+  const distance = ({ ux, uz, len }: RoadAt): number => {
+    // Up to the middle of the road: the far half belongs to the junction there.
+    const along = Math.max(0, Math.min(len * 0.5, px * ux + pz * uz));
+    return Math.hypot(px - ux * along, pz - uz * along);
+  };
+  return somePairThrough(nodes, edgeLists, n, counts, (a, b) => {
+    const reach = Math.min(a.e.halfWidth, b.e.halfWidth) - laneEdgeM;
+    return distance(a) < reach || distance(b) < reach;
+  });
 }
 
 /**
@@ -603,24 +643,16 @@ function sweptThrough(
   const px = x - n.x;
   const pz = z - n.z;
   const away = Math.hypot(px, pz);
-  const roads = edgeLists
-    .flatMap((edges) => edgesNear(nodes, edges, n.x, n.z).filter((e) => (e.a === n.id || e.b === n.id) && counts(e)))
-    .map((e) => {
-      const other = nodes[e.a === n.id ? e.b : e.a];
-      const len = Math.hypot(other.x - n.x, other.z - n.z) || 1;
-      const [ux, uz] = [(other.x - n.x) / len, (other.z - n.z) / len];
-      const along = px * ux + pz * uz;
-      return { ux, uz, halfWidth: e.halfWidth, beside: along >= 0 && along <= len * 0.5 ? Math.abs(px * uz - pz * ux) : Infinity };
-    });
-  return roads.some((a, i) =>
-    roads.some((b, k) => {
-      if (k <= i || a.ux * b.ux + a.uz * b.uz >= Math.cos(Math.PI - U_TURN_FROM)) return false;
-      const reach = Math.min(a.halfWidth, b.halfWidth) - laneEdgeM;
-      if (Math.min(a.beside, b.beside) < reach) return true;
-      // Round the node a car's side points from square to the one road to square to the other: off the end of both, or of neither.
-      return away < reach && (px * a.ux + pz * a.uz) * (px * b.ux + pz * b.uz) >= 0;
-    }),
-  );
+  const beside = ({ ux, uz, len }: RoadAt): number => {
+    const along = px * ux + pz * uz;
+    return along >= 0 && along <= len * 0.5 ? Math.abs(px * uz - pz * ux) : Infinity;
+  };
+  return somePairThrough(nodes, edgeLists, n, counts, (a, b) => {
+    const reach = Math.min(a.e.halfWidth, b.e.halfWidth) - laneEdgeM;
+    if (beside(a) < reach || beside(b) < reach) return true;
+    // Round the node a car's side points from square to the one road to square to the other: off the end of both, or of neither.
+    return away < reach && (px * a.ux + pz * a.uz) * (px * b.ux + pz * b.uz) >= 0;
+  });
 }
 
 /** The parts of a corner where a rail stands in nobody's way. */
@@ -707,17 +739,6 @@ const OUTLINE_LINK_M = 0.6;
 /** Short ones, for the same reason, where it stands on the slab. */
 const OUTLINE_ON_TOP_M = 1.5;
 
-/** Corners round the node, in order. */
-export type PadOutline = ReadonlyArray<{ x: number; z: number }>;
-
-function insideOutline(outline: PadOutline | undefined, x: number, z: number): boolean {
-  if (!outline) return false;
-  return outline.every((p, i) => {
-    const q = outline[(i + 1) % outline.length];
-    return (q.x - p.x) * (z - p.z) - (q.z - p.z) * (x - p.x) >= 0;
-  });
-}
-
 /** Whether (x, z) lies off either end of a raised road, which is cut off square there (streets end round). */
 function pastEnds(nodes: readonly CityRoadNode[], e: CityRoadEdge, x: number, z: number): boolean {
   return pastEnd(nodes, e, e.a, x, z) || pastEnd(nodes, e, e.b, x, z);
@@ -740,6 +761,9 @@ interface OutlineRail {
   held: boolean;
 }
 
+/** Rails are short and asked about every few decimetres. */
+const GUARD_CELL_M = 6;
+
 /** Where the outline of all the raised roads together has no rail yet: along their sides, and round their nodes. */
 function* bareOutline(
   nodes: readonly CityRoadNode[],
@@ -750,7 +774,7 @@ function* bareOutline(
   pads: ReadonlyMap<number, PadOutline>,
   slabs: ReadonlyMap<number, SlabSurface>,
 ): Steps<OutlineRail[]> {
-  const grid = new BoxGrid(boxes, 1);
+  const grid = new BoxGrid(boxes, 1, GUARD_CELL_M);
   const local = { x: 0, z: 0 };
   const guarded = (x: number, z: number, y: number, within = OUTLINE_GUARDED_M) =>
     grid.near(x, z).some((c) => {
@@ -774,14 +798,21 @@ function* bareOutline(
     }
     return false;
   };
+  const slabNodes = new Map<readonly CityRoadEdge[], readonly CityRoadNode[]>();
+  /** The nodes with a slab at the ends of these roads, one bucket of `edgesNear`. */
+  const slabNodesOf = (roads: readonly CityRoadEdge[]): readonly CityRoadNode[] => {
+    let found = slabNodes.get(roads);
+    if (!found) slabNodes.set(roads, (found = [...new Set(roads.flatMap((e) => [e.a, e.b]))].filter((id) => pads.has(id)).map((id) => nodes[id])));
+    return found;
+  };
   const carriesOn = (x: number, z: number, y: number, self: CityRoadEdge | null, levelM = OUTLINE_LEVEL_M) =>
-    [decks, groundRoads].some((roads) =>
-      edgesNear(nodes, roads, x, z).some(
-        (e) =>
-          (e !== self && Math.abs(edgeHeightAt(nodes, e, x, z) - y) < levelM && distanceToEdge(nodes, e, x, z) < e.halfWidth && (roads === groundRoads || !pastEnds(nodes, e, x, z))) ||
-          [e.a, e.b].some((id) => insideOutline(pads.get(id), x - nodes[id].x, z - nodes[id].z) && Math.abs(slabHeightAt(slabs.get(id)!, x, z) - y) < levelM),
-      ),
-    );
+    [decks, groundRoads].some((roads) => {
+      const near = edgesNear(nodes, roads, x, z);
+      return (
+        near.some((e) => e !== self && isWithin(nodes, e, x, z, e.halfWidth) && Math.abs(edgeHeightAt(nodes, e, x, z) - y) < levelM && (roads === groundRoads || !pastEnds(nodes, e, x, z))) ||
+        slabNodesOf(near).some((n) => insideOutline(pads.get(n.id), x - n.x, z - n.z) && Math.abs(slabHeightAt(slabs.get(n.id)!, x, z) - y) < levelM)
+      );
+    });
   /**
    * Whether nothing a car could step onto goes on past the edge. `keepOnRaisedRoads`
    * holds it here then, with or without a rail: no lane loses room to one, and it shows why the car stops.
@@ -794,7 +825,7 @@ function* bareOutline(
     const [rx, rz] = [x - outX * RAIL_VIS_W * 0.5, z - outZ * RAIL_VIS_W * 0.5];
     if (guarded(rx, rz, y) || cutOff(x, z, y, self, ends)) return null;
     // Where two roads part at different heights one may still run under or over the other's edge: its lane goes first.
-    const own = self ? [self] : decks.filter((e) => ends.some((n) => e.a === n.id || e.b === n.id));
+    const own = self ? [self] : ends.flatMap((n) => roadsAt(nodes, decks, n).map((r) => r.e));
     const inRoad = (footY: number) => [decks, groundRoads].some((roads) => barrierInRoad(nodes, roads, self, rx, rz, footY + RAIL_ANCHOR_M, ends[0]?.id, own));
     // Also the junctions of any other road that comes by here.
     const junctions = [...new Set([...ends, ...[decks, groundRoads].flatMap((roads) => edgesNear(nodes, roads, rx, rz).flatMap((e) => [nodes[e.a], nodes[e.b]]))])].filter((n) => Math.hypot(n.x - x, n.z - z) < 24);
@@ -896,6 +927,26 @@ export function bakeRoadDecks(nodes: readonly CityRoadNode[], edges: readonly Ci
   return runSteps(roadDeckSteps(nodes, edges, openEnds));
 }
 
+const PILLAR_CELL_M = 48;
+
+/** Finds the roads that may run within `padM` of a point, without a pass over the whole city. */
+function roadsWithin(nodes: readonly CityRoadNode[], edges: readonly CityRoadEdge[], padM: number): (x: number, z: number) => readonly CityRoadEdge[] {
+  const cells = new Map<number, CityRoadEdge[]>();
+  const cell = (v: number) => Math.floor(v / PILLAR_CELL_M);
+  for (const e of edges) {
+    const [a, b, r] = [nodes[e.a], nodes[e.b], e.halfWidth + padM];
+    for (let i = cell(Math.min(a.x, b.x) - r); i <= cell(Math.max(a.x, b.x) + r); i++) {
+      for (let j = cell(Math.min(a.z, b.z) - r); j <= cell(Math.max(a.z, b.z) + r); j++) {
+        const k = cellKey(i, j);
+        const roads = cells.get(k);
+        if (roads) roads.push(e);
+        else cells.set(k, [e]);
+      }
+    }
+  }
+  return (x, z) => cells.get(cellKey(cell(x), cell(z))) ?? [];
+}
+
 /** `bakeRoadDecks`, with places to take a break. */
 export function* roadDeckSteps(nodes: readonly CityRoadNode[], edges: readonly CityRoadEdge[], openEnds: ReadonlySet<number> = new Set()): Steps<RoadDecks> {
   const colliders: StaticCollider[] = [];
@@ -910,6 +961,7 @@ export function* roadDeckSteps(nodes: readonly CityRoadNode[], edges: readonly C
   const sideRails = new Map<CityRoadEdge, DeckRailSpan[]>();
   const RAIL_VIS_H = 1.05;
 
+  const roadsByPillar = roadsWithin(nodes, edges, PILLAR_REACH_M);
   let done = 0;
   for (const e of decks) {
     yield { part: 'roads', done: (done++ / decks.length) * 0.8 };
@@ -959,13 +1011,7 @@ export function* roadDeckSteps(nodes: readonly CityRoadNode[], edges: readonly C
       // Lower down, walls close the space below.
       if (top < DECK_OPEN_FROM_M - DECK_THICKNESS_M) continue;
       if (
-        edges.some(
-          (other) =>
-            other !== e &&
-            withinReach(nodes[other.a], nodes[other.b], x, z, other.halfWidth + PILLAR_HALF_M + 1) &&
-            edgeHeightAt(nodes, other, x, z) < top + 0.1 &&
-            distanceToEdge(nodes, other, x, z) < other.halfWidth + PILLAR_HALF_M + 1,
-        )
+        roadsByPillar(x, z).some((other) => other !== e && isWithin(nodes, other, x, z, other.halfWidth + PILLAR_REACH_M) && edgeHeightAt(nodes, other, x, z) < top + 0.1)
       ) {
         continue;
       }

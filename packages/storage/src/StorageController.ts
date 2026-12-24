@@ -30,6 +30,10 @@ export class StorageController {
   private lastOperationAt: number | null = null;
   private errorMessage: string | null = null;
   private readonly listeners = new Set<StorageListener>();
+  /** Reads and writes under way: an adapter is only closed once they are through. */
+  private readonly running = new Set<Promise<unknown>>();
+  private connecting: Promise<StorageDriverType> | null = null;
+  private closing = false;
   private recordCounts: Record<StorageStoreName, number> = {
     profiles: 0,
     runs: 0,
@@ -79,10 +83,16 @@ export class StorageController {
     }
   }
 
-  public async connect(
-    preferredDriver: StorageDriverType,
-    fallbackOrder: readonly StorageDriverType[] = ['indexeddb', 'memory'],
-  ): Promise<StorageDriverType> {
+  public connect(preferredDriver: StorageDriverType, fallbackOrder: readonly StorageDriverType[] = ['indexeddb', 'memory']): Promise<StorageDriverType> {
+    this.closing = false;
+    const connecting = this.connectFirst(preferredDriver, fallbackOrder).finally(() => {
+      if (this.connecting === connecting) this.connecting = null;
+    });
+    this.connecting = connecting;
+    return connecting;
+  }
+
+  private async connectFirst(preferredDriver: StorageDriverType, fallbackOrder: readonly StorageDriverType[]): Promise<StorageDriverType> {
     const candidates = [preferredDriver, ...fallbackOrder.filter((d) => d !== preferredDriver)];
     let lastErr: unknown = null;
 
@@ -92,6 +102,7 @@ export class StorageController {
 
       try {
         if (this.activeAdapter && this.activeAdapter !== adapter && this.activeAdapter.isConnected()) {
+          await this.settle();
           await this.activeAdapter.disconnect();
         }
 
@@ -104,7 +115,7 @@ export class StorageController {
         this.latencyMs = await adapter.ping();
         this.state = 'connected';
         this.lastOperationAt = Date.now();
-        await this.refreshCounts();
+        this.recordCounts = await this.countRecords(adapter);
         this.emit();
         return driver;
       } catch (err) {
@@ -122,7 +133,13 @@ export class StorageController {
     return this.connect(driver, ['memory']);
   }
 
+  /** Takes no new work, lets what is under way finish (a save made just before is kept), then closes. */
   public async disconnect(): Promise<void> {
+    this.closing = true;
+    await this.connecting?.catch(() => undefined);
+    await this.settle();
+    // Connected again meanwhile.
+    if (!this.closing) return;
     if (this.activeAdapter && this.activeAdapter.isConnected()) {
       await this.activeAdapter.disconnect();
     }
@@ -130,8 +147,15 @@ export class StorageController {
     this.emit();
   }
 
-  public async refreshCounts(): Promise<Record<StorageStoreName, number>> {
-    const adapter = this.requireConnectedAdapter();
+  private async settle(): Promise<void> {
+    while (this.running.size > 0) await Promise.allSettled(this.running);
+  }
+
+  public refreshCounts(): Promise<Record<StorageStoreName, number>> {
+    return this.track(async (adapter) => (this.recordCounts = await this.countRecords(adapter)));
+  }
+
+  private async countRecords(adapter: IDatabaseAdapter): Promise<Record<StorageStoreName, number>> {
     const counts: Record<StorageStoreName, number> = {
       profiles: 0,
       runs: 0,
@@ -144,26 +168,39 @@ export class StorageController {
     for (const store of STORAGE_STORES) {
       counts[store] = await adapter.count(store);
     }
-    this.recordCounts = counts;
     return counts;
   }
 
+  /** Runs work on the open adapter, which stays open until it is through. */
+  private async track<T>(work: (adapter: IDatabaseAdapter) => Promise<T>): Promise<T> {
+    const running = work(this.requireConnectedAdapter());
+    this.running.add(running);
+    try {
+      return await running;
+    } finally {
+      this.running.delete(running);
+    }
+  }
+
   private requireConnectedAdapter(): IDatabaseAdapter {
-    if (!this.activeAdapter || !this.activeAdapter.isConnected()) {
+    if (this.closing || !this.activeAdapter || !this.activeAdapter.isConnected()) {
       throw new Error('StorageController has no active connected adapter');
     }
     return this.activeAdapter;
   }
 
-  private async runOp<T>(fn: (adapter: IDatabaseAdapter) => Promise<T>): Promise<T> {
-    const adapter = this.requireConnectedAdapter();
+  private runOp<T>(fn: (adapter: IDatabaseAdapter) => Promise<T>): Promise<T> {
+    return this.track((adapter) => this.runOn(adapter, fn));
+  }
+
+  private async runOn<T>(adapter: IDatabaseAdapter, fn: (adapter: IDatabaseAdapter) => Promise<T>): Promise<T> {
     const t0 = performance.now();
     try {
       const result = await fn(adapter);
       this.latencyMs = Math.round((performance.now() - t0) * 100) / 100;
       this.lastOperationAt = Date.now();
       this.errorMessage = null;
-      await this.refreshCounts();
+      this.recordCounts = await this.countRecords(adapter);
       this.emit();
       return result;
     } catch (err) {

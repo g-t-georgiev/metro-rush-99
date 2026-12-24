@@ -2,7 +2,8 @@ import type { Steps } from '../engine/steps';
 import { createBoxCollider, StaticBoxCollider } from '../engine/physics';
 import { slabHeightAt, SlabSurface } from '../engine/slabSurface';
 import type { CityRoadNode } from './cityBake';
-import { CityRoadEdge, distanceToEdge, edgeHeightAt, edgesNear, nodeY } from './roadNetwork';
+import { insideOutline } from './padOutline';
+import { CityRoadEdge, edgeHeightAt, edgesNear, isWithin, nodeY } from './roadNetwork';
 
 /*
  * Under a ramp there is less and less room towards its foot. Where that is not
@@ -65,13 +66,6 @@ interface DeckPlan {
   slabs: ReadonlyMap<number, SlabSurface>;
 }
 
-function insideOutline(outline: ReadonlyArray<Point>, x: number, z: number): boolean {
-  return outline.every((p, i) => {
-    const q = outline[(i + 1) % outline.length];
-    return (q.x - p.x) * (z - p.z) - (q.z - p.z) * (x - p.x) >= 0;
-  });
-}
-
 /** Walls round every space under the raised roads that is too low for a vehicle. A street that runs through it stays open. */
 export function* bakeDeckWalls({ nodes, decks, groundRoads, pads, slabs }: DeckPlan): Steps<DeckWall[]> {
   const walls: DeckWall[] = [];
@@ -79,18 +73,18 @@ export function* bakeDeckWalls({ nodes, decks, groundRoads, pads, slabs }: DeckP
   /** Whether the space below (x, z) is closed by a road that a car could cross over to from one at `y`. */
   const closed = (x: number, z: number, y: number): boolean =>
     edgesNear(nodes, decks, x, z).some((e) => {
-      if ([e.a, e.b].some((id) => lowPad(id) && nodeY(nodes[id]) > y - LEVEL_M && insideOutline(pads.get(id)!, x - nodes[id].x, z - nodes[id].z))) return true;
+      if ([e.a, e.b].some((id) => lowPad(id) && nodeY(nodes[id]) > y - LEVEL_M && insideOutline(pads.get(id), x - nodes[id].x, z - nodes[id].z))) return true;
       const roadY = edgeHeightAt(nodes, e, x, z);
       if (roadY >= DECK_OPEN_FROM_M || roadY < y - LEVEL_M) return false;
       const [a, b] = [nodes[e.a], nodes[e.b]];
       const [dx, dz] = [b.x - a.x, b.z - a.z];
       const t = ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1);
-      return t >= 0 && t <= 1 && distanceToEdge(nodes, e, x, z) < e.halfWidth;
+      return t >= 0 && t <= 1 && isWithin(nodes, e, x, z, e.halfWidth);
     });
   /** Whether a wall at (x, z) would stand in a road that passes below one at `y`. */
   const inRoad = (x: number, z: number, y: number): boolean =>
-    edgesNear(nodes, groundRoads, x, z).some((e) => distanceToEdge(nodes, e, x, z) < e.halfWidth + WALL_THICKNESS_M) ||
-    edgesNear(nodes, decks, x, z).some((e) => edgeHeightAt(nodes, e, x, z) < y - LEVEL_M && distanceToEdge(nodes, e, x, z) < e.halfWidth - WALL_THICKNESS_M);
+    edgesNear(nodes, groundRoads, x, z).some((e) => isWithin(nodes, e, x, z, e.halfWidth + WALL_THICKNESS_M)) ||
+    edgesNear(nodes, decks, x, z).some((e) => isWithin(nodes, e, x, z, e.halfWidth - WALL_THICKNESS_M) && edgeHeightAt(nodes, e, x, z) < y - LEVEL_M);
 
   const add = (from: Point, to: Point, outX: number, outZ: number, y0: number, y1: number): void => {
     const len = Math.hypot(to.x - from.x, to.z - from.z);

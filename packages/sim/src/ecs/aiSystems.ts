@@ -294,6 +294,8 @@ export class TrafficAISystem extends System {
   private readonly placed: Array<{ x: number; z: number }> = [];
   /** Which road nodes the player can see, worked out once per step: every car looking for a place asks about the same ones. */
   private readonly nodeSeen = new Map<number, boolean>();
+  /** Which nodes lie in the ring last asked about, for one step. */
+  private readonly ring = { of: null as CitySim['roadGraph']['nodes'] | null, minR: 0, maxR: 0, x: 0, z: 0, nodes: new Uint8Array() };
   private lastStats = { activeTraffic: 0, innerTraffic: 0, promotedPhysics: 0, targetQuota: 0 };
 
   public getBubbleStats() {
@@ -327,15 +329,21 @@ export class TrafficAISystem extends System {
     if (nodes.length === 0) return -1;
     const minSq = minR * minR;
     const maxSq = maxR * maxR;
-    const step = 1;
+    const { x, z } = this.bubbleCenter;
+    const inRing = this.ring;
+    // Every car that waits for a place this step asks about the same ring.
+    if (inRing.of !== nodes || inRing.minR !== minR || inRing.maxR !== maxR || inRing.x !== x || inRing.z !== z) {
+      inRing.nodes = Uint8Array.from(nodes, (n) => {
+        const d2 = (n.x - x) * (n.x - x) + (n.z - z) * (n.z - z);
+        return d2 >= minSq && d2 <= maxSq && isTrafficNode(n) && (n.y ?? 0) < 0.3 ? 1 : 0;
+      });
+      [inRing.of, inRing.minR, inRing.maxR, inRing.x, inRing.z] = [nodes, minR, maxR, x, z];
+    }
     const start = Math.abs(seed) % nodes.length;
-    for (let k = 0; k < nodes.length; k += step) {
-      const n = nodes[(start + k * 7) % nodes.length];
-      if (!n || !isTrafficNode(n) || (n.y ?? 0) >= 0.3) continue;
-      const dx = n.x - this.bubbleCenter.x;
-      const dz = n.z - this.bubbleCenter.z;
-      const d2 = dx * dx + dz * dz;
-      if (d2 < minSq || d2 > maxSq) continue;
+    for (let k = 0; k < nodes.length; k++) {
+      const at = (start + k * 7) % nodes.length;
+      if (inRing.nodes[at] === 0) continue;
+      const n = nodes[at];
       if (!this.spotFree(n.x, n.z)) continue;
       let seen = this.nodeSeen.get(n.id);
       if (seen === undefined) {
@@ -653,6 +661,7 @@ export class TrafficAISystem extends System {
 
     this.placed.length = 0;
     this.nodeSeen.clear();
+    this.ring.of = null;
     const canRecycleOuterBubble = useSpatialBubble && (this.frustum !== null || (city.bake?.edgeExits?.length ?? 0) < 2);
     let innerTraffic = 0;
     for (let i = 0; i < agents.length; i++) {
@@ -3176,7 +3185,10 @@ function pointInsideWallOrWater(
   z: number,
   scratch: StaticCollider[],
 ): boolean {
-  if (city.getSurfaceAt && city.getSurfaceAt(x, z) === 'water') return true;
+  return pointInsideWall(city, x, z, scratch) || (city.isWaterAt ? city.isWaterAt(x, z) : city.getSurfaceAt?.(x, z) === 'water');
+}
+
+function pointInsideWall(city: CitySim, x: number, z: number, scratch: StaticCollider[]): boolean {
   if (!city.spatialGrid) return false;
   scratch.length = 0;
   const cols = city.spatialGrid.queryRadius(x, z, 1.0, scratch);

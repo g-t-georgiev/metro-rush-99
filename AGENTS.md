@@ -183,7 +183,9 @@ skill says something else, these rules win:
   freed in the generators' `finally` (hand anything the renderer does not own to
   `own`). `loading/buildParts.ts` holds each part's share of the bar and its
   line; a new part must be listed there. In a loop that takes over about 20 ms,
-  add a `yield`, never change the order of the work. Shaders are all started
+  add a `yield`, never change the order of the work. A change that only makes
+  the bake quicker must not move anything: `bun run bake:fingerprint` before and
+  after, on one computer, has to print the same lines. Shaders are all started
   first and compiled in parallel (`engine/programs.ts`: a pass lists its own in
   `..._PROGRAMS`), and `engine/warmUp.ts` draws each program and state once
   behind the loading screen: add a new material or blend state to its card.
@@ -312,7 +314,9 @@ skill says something else, these rules win:
   or changing a schema (it also regenerates
   `packages/sim/src/game/content/contentFiles.generated.ts`, the bundled index that
   `GAME_CONTENT` in `packages/sim/src/game/content/catalog.ts` loads); tests validate every
-  file and fail on stale generated files. Vehicles live in
+  file and fail on stale generated files. A built page trusts those files and
+  only fills in their defaults (`fillDefaults`, held to the full check by a
+  test); level packs, play-tests and the editor are always checked in full. Vehicles live in
   `content/catalog/vehicles/*.json`; `packages/sim/src/game/vehicles.ts` flattens them into
   `VEHICLE_CATALOG` (all) and `VEHICLE_ROSTER` (the `player` role, for the
   garage), and `visual.bodyStyle` picks the mesh builder. Every player car
