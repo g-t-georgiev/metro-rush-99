@@ -32,8 +32,8 @@ describe('Chicago from real map data', () => {
     expect(level.attribution).toContain('OpenStreetMap contributors');
     expect(level.roads.paths!.length).toBeGreaterThan(300);
     expect(level.entities.some((e) => e.kind === 'water')).toBe(true);
-    // The larger map of revision 2, its ramps levelled in revision 3 and its faults repaired in 4: times set on the old ones don't compare.
-    expect(timeTrialTrack(level)).toBe('chicago.r4');
+    // The larger map of revision 2, its ramps levelled in revision 3, its faults repaired in 4 and its ramps kept level where they meet in 5: times set on the old ones don't compare.
+    expect(timeTrialTrack(level)).toBe('chicago.r5');
   });
 
   test('has every mission kind, with ids of its own', () => {

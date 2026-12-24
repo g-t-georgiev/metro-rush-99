@@ -15,7 +15,7 @@ import { missionsFromLevel } from '@metro/sim/game/missions';
 import { raceCourse } from '@metro/sim/game/raceGates';
 import { type CityRoadEdge, coversPoint, distanceToEdge, edgeHeightAt, nodeY } from '@metro/sim/game/roadNetwork';
 import { separateRoads } from '../../src/editor/roadOverlaps';
-import { type ForkRoad, levelForks } from './levelForks';
+import { addLandings, type ForkRoad, levelForks } from './levelForks';
 import { cutOffStreets, endsInTheAir, LANE_EDGE_M, type Overlap, roadOverlaps } from './roadFaults';
 
 /** Two roads that part are one slope up to this far apart in height (`deckWedges.ts`); any others are not. */
@@ -355,12 +355,7 @@ function lowerEnds(paths: Road[], { bake }: Network): string[] {
 }
 
 export function repairRoads(level: { id: string; roads: { paths: Road[] } }, log: (line: string) => void): void {
-  const look = () => {
-    const plain = { ...level, roads: { paths: level.roads.paths.map(({ from: _, ...road }) => road) } };
-    const parsed = parseContent(JSON.parse(JSON.stringify(plain)), 'level');
-    if (!parsed.ok) throw new Error(parsed.errors.slice(0, 5).join('\n'));
-    return new Network(bakeLevel(parsed.value as Level, GAME_CONTENT), parsed.value as Level);
-  };
+  const look = () => lookAt(level);
   const { paths } = level.roads;
   let net = look();
   log(`before: ${count(net.bake)}`);
@@ -416,9 +411,60 @@ export function repairRoads(level: { id: string; roads: { paths: Road[] } }, log
   }
   // Side by side at one height, two roads may not share a lane.
   level.roads.paths = separateRoads(level.roads.paths);
+  clearJoins(level, log);
   net = look();
   for (const o of realOverlaps(net.bake)) log(`still ${o.lengthM.toFixed(0)} m inside another road, ${o.worstM.toFixed(1)} m apart, ${spot(o)}`);
   log(`after: ${count(net.bake)}`);
+}
+
+/** The angles between two roads at which they part at a junction, not beside it. */
+const PARTS_FROM_SIN = 0.35;
+/** The edge is clear this far past the other road. */
+const LANDING_M = 0.4;
+
+/**
+ * Where a road climbs from the very middle of a junction, its edge soon lies
+ * over the lanes of the roads it meets there, and they seem to come out from
+ * under it. This keeps it level until it is clear of them.
+ */
+export function clearJoins(level: { id: string; roads: { paths: Road[] } }, log: (line: string) => void): void {
+  for (let go = 0; go < 5; go++) {
+    const { bake, nodes, at } = lookAt(level);
+    const all = roadOverlaps(bake);
+    log(`roads that come out from under another: ${all.length} (${all.reduce((s, o) => s + o.lengthM, 0).toFixed(0)} m)`);
+    if (!all.length) break;
+    const landings = new Map<string, Parameters<typeof addLandings>[1][number]>();
+    for (const { over, under } of all) {
+      const id = [over.a, over.b].find((n) => n === under.a || n === under.b);
+      if (id === undefined) continue;
+      const n = nodes[id];
+      const way = (e: CityRoadEdge) => {
+        const to = nodes[e.a === id ? e.b : e.a];
+        return { ux: (to.x - n.x) / dist(n, to), uz: (to.z - n.z) / dist(n, to) };
+      };
+      for (const e of at.get(id)!) {
+        const u = way(e);
+        for (const other of at.get(id)!) {
+          const v = way(other);
+          const [sin, cos] = [Math.abs(u.ux * v.uz - u.uz * v.ux), u.ux * v.ux + u.uz * v.uz];
+          if (e === other || sin < PARTS_FROM_SIN) continue;
+          const clearM = (other.halfWidth + e.halfWidth * cos) / sin + LANDING_M;
+          const key = `${id}/${e.a}-${e.b}`;
+          if (clearM > (landings.get(key)?.clearM ?? 0)) landings.set(key, { x: n.x, z: n.z, y: nodeY(n), ...u, clearM });
+        }
+      }
+    }
+    const added = addLandings(level.roads.paths, [...landings.values()]);
+    const { moved } = levelForks(level.roads.paths, all, true);
+    log(`  ${added} points added, ${moved} heights changed`);
+  }
+}
+
+function lookAt(level: { id: string; roads: { paths: Road[] } }): Network {
+  const plain = { ...level, roads: { ...level.roads, paths: level.roads.paths.map(({ from: _, ...road }) => road) } };
+  const parsed = parseContent(JSON.parse(JSON.stringify(plain)), 'level');
+  if (!parsed.ok) throw new Error(parsed.errors.slice(0, 5).join('\n'));
+  return new Network(bakeLevel(parsed.value as Level, GAME_CONTENT), parsed.value as Level);
 }
 
 function count(bake: CityBake): string {
@@ -431,6 +477,7 @@ function count(bake: CityBake): string {
 if (import.meta.main) {
   const file = `content/levels/${process.argv[2]}/level.json`;
   const level = JSON.parse(readFileSync(file, 'utf8'));
-  repairRoads(level, (line) => console.log(line));
-  writeFileSync(process.argv[3] ?? file, formatContentJson(level));
+  const [out] = process.argv.slice(3).filter((a) => a !== '--joins');
+  (process.argv.includes('--joins') ? clearJoins : repairRoads)(level, (line) => console.log(line));
+  writeFileSync(out ?? file, formatContentJson(level));
 }

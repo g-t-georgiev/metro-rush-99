@@ -3,7 +3,7 @@ import { bakeLevel } from '@metro/sim/game/cityBake';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { getLevel } from '@metro/sim/game/content/levels';
 import { realOverlaps } from '../scripts/levels/repairRoads';
-import { cutOffStreets, endsInTheAir } from '../scripts/levels/roadFaults';
+import { cutOffStreets, endsInTheAir, roadOverlaps } from '../scripts/levels/roadFaults';
 
 describe('the road layout of the cities', () => {
   for (const id of ['midtown', 'chicago']) {
@@ -11,8 +11,8 @@ describe('the road layout of the cities', () => {
     const { nodes } = bake.roadGraph;
     const at = (n: { x: number; z: number }) => `(${Math.round(n.x)}, ${Math.round(n.z)})`;
 
-    test(`${id}: no road runs inside another, or under one too low to pass`, () => {
-      expect(realOverlaps(bake).map((o) => `${o.lengthM.toFixed(0)} m, ${o.worstM.toFixed(1)} m apart at ${at(o)}`)).toEqual([]);
+    test(`${id}: no road runs inside another, comes out from under one or passes too low under one`, () => {
+      expect(roadOverlaps(bake).map((o) => `${o.lengthM.toFixed(0)} m, ${o.worstM.toFixed(1)} m apart at ${at(o)}`)).toEqual([]);
     });
 
     test(`${id}: no raised road ends in the air`, () => {

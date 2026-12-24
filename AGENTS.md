@@ -169,7 +169,9 @@ skill says something else, these rules win:
   the layout (joins raised ends to the road beside them, levels and narrows
   roads that lie over each other, takes out what nothing leads to and, last,
   ramps that still run inside a road and that nobody needs; never a race route
-  or a road with a marker on it), `roadFaults.ts <id>` lists what is wrong, and
+  or a road with a marker on it) and keeps every road level until its edge is clear
+  of the roads it meets, so none seems to come out from under another
+  (`--joins` does only that), `roadFaults.ts <id>` lists what is wrong, and
   `tests/roadFaults.test.ts` allows none of it in either city;
   `tests/junctionLedges.test.ts` counts
   the steps left in the lanes: that number may only go down;
