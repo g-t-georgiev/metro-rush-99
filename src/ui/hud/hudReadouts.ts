@@ -46,7 +46,7 @@ export function formatClock(sec: number): string {
 
 type Source = Pick<
   TelemetrySnapshot,
-  'mission' | 'policeChasing' | 'health' | 'engineHealth' | 'engineHeat' | 'engineTempC' | 'nitro' | 'nitroActive' | 'gear' | 'transmissionMode' | 'overRevving' | 'rpmNorm' | 'speedKmh'
+  'mission' | 'policeChasing' | 'policeSearching' | 'health' | 'engineHealth' | 'engineHeat' | 'engineTempC' | 'nitro' | 'nitroActive' | 'gear' | 'transmissionMode' | 'overRevving' | 'rpmNorm' | 'speedKmh'
 >;
 
 /** Your standing in the room's online race, which the local mission (alone on the road) does not know. */
@@ -84,7 +84,7 @@ export function hudReadouts(t: Readonly<Source>, online: Place | null = null): H
           ? { label: 'Time left', value: formatClock(m.timeRemainingSec), warn: m.status === 'active' && m.timeRemainingSec < 10 }
           : { label: 'Time', value: formatClock(m.elapsedSec) },
     target: stop && driving && m.targetPosition ? { text: `${m.targetLabel} ${m.distanceMeters} m`.trim(), bearingRad: m.bearingRad } : null,
-    warning: m.wrongWay ? 'Wrong way. Turn around' : t.policeChasing ? 'Police chasing you' : null,
+    warning: m.wrongWay ? 'Wrong way. Turn around' : t.policeSearching ? 'Police lost you. Stay hidden' : t.policeChasing ? 'Police chasing you' : null,
     damage: integrity < 100 ? 1 - integrity / 100 : null,
     nitro: t.nitroActive || t.nitro < 0.995 ? t.nitro : null,
     trouble:

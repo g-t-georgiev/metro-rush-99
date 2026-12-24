@@ -1,13 +1,13 @@
 import type { TrafficProfile } from '@metro/content';
 import { ECSWorld, System, SystemContext } from '@metro/shared';
-import { clamp, lerp, quat, vec3 } from '../engine/math';
+import { clamp, lerp, quat, vec3, Vec3 } from '../engine/math';
 import { DifficultyTier } from '../game/missions';
 import { CROSSING_SPEED, mayStartCrossing } from '../game/crosswalks';
 import { BlockReason, stepHonk } from '../game/honkRules';
 import type { CityBake } from '../game/cityBake';
 import type { CitySim } from '../game/citySim';
 import type { StaticCollider, AgentPhysicsBody, DynamicPropBody } from '../engine/physics';
-import { boxLocalPoint, resolveAgentStaticCollision } from '../engine/physics';
+import { boxLocalPoint, raycastWorld, resolveAgentStaticCollision } from '../engine/physics';
 import { drawbridgeGateClosed } from '../game/drawbridge';
 import {
   assignPursuitRoles,
@@ -123,22 +123,12 @@ import { EdgeExit, reentryExit } from '../game/edgeExits';
 import { advanceGates, courseDistance, RaceCourse } from '../game/raceGates';
 import { isPatrolNode, isTrafficNode, patrolWays, trafficWays } from '../game/oneWay';
 import { laneFor, laneToJoin, START_STREET_M } from '../game/lanes';
+import { POLICE_TUNING as POLICE } from '../game/content/policeTuning';
 import { DEFAULT_TRAFFIC_PROFILE } from '../game/content/trafficProfiles';
 import { pickNextNode, type TurningCar, wayCost } from '../game/trafficRouting';
 import { minTurnRadiusFor } from './agentSystems';
 import { CityResource, MissionResource } from './resources';
 
-/** A chasing cop this close lunges straight at the player instead of leading them. */
-const RAM_RANGE_M = 18;
-/** Seconds a cop backs off after a ram before it lunges again. */
-const RAM_RECOVER_SEC = 1.1;
-/** Only cops this far from the player are called in to a roadblock (out of sight). */
-const ROADBLOCK_CALL_IN_MIN_M = 110;
-/** A roadblock is lifted once the player is this far past it, or after ROADBLOCK_MAX_SEC. */
-const ROADBLOCK_CLEAR_PAST_M = 45;
-const ROADBLOCK_MAX_SEC = 30;
-/** How often a chasing cop checks whether a building stands between it and the player. */
-const SIGHT_CHECK_SEC = 0.25;
 /** Half the width a cop needs to drive straight at the player: the car plus a little room. */
 const CAR_HALF_LANE_M = 1.6;
 /** How often a cop with no line of sight replans its road route to the player. */
@@ -216,10 +206,15 @@ const RIVAL_CORNER_ACCEL = 9;
 const RIVAL_WAYPOINT_RADIUS = 9;
 /** Pushed this far from its next waypoint, a rival plans a new route. */
 const RIVAL_REPLAN_DISTANCE = 70;
-/** Escape missions: seconds of heat a cop keeps after losing sight of the player. */
-export const ESCAPE_HEAT_SEC = 8;
-/** Escape missions: a chasing cop this close keeps its heat topped up. */
-export const ESCAPE_SIGHT_M = 60;
+/** From here a driver looks out, above the middle of the car. */
+const COP_EYE_M = 0.8;
+/** A searching cop is there within this of a place, and spends no longer than this on the way to one. */
+const SEARCH_REACHED_M = 16;
+const SEARCH_LEG_SEC = 7;
+/** Each cop looks a different way round, and each leg yet another (radians; the golden angle never repeats). */
+const SEARCH_TURN_RAD = 2.4;
+/** They guess the player drove on this long the way they were last seen going. */
+const SEARCH_GUESS_SEC = 1.5;
 /** Tail missions: seconds the target waits at each stop on its way. */
 export const TAIL_STOP_WAIT_SEC = 2.5;
 /** Tail missions: the target eases to this share of its speed while the player trails far behind. */
@@ -1270,6 +1265,17 @@ export class PolicePursuitSystem extends System {
   public density = 0.75;
   public difficulty: DifficultyTier = 'amateur';
   public anyChasing = false;
+  /** They are after the player, but none of them sees where they are. */
+  public searching = false;
+  /** Seconds since a cop last saw the player, and where that was and which way they went. */
+  private hiddenSec = 0;
+  private seenX = 0;
+  private seenZ = 0;
+  private seenVx = 0;
+  private seenVz = 0;
+  private readonly eye = vec3.create();
+  private readonly gaze = vec3.create();
+  private readonly place = { x: 0, z: 0 };
   /** Escalating pursuit heat level (0 patrol, 1 pursuit, 2 tactical flank/PIT, 3 roadblocks). */
   public heatLevel: PoliceHeatLevel = 0;
   /** The roadblock currently set up ahead of the player, if any. */
@@ -1309,7 +1315,6 @@ export class PolicePursuitSystem extends System {
     const missionState = world.getResource(MissionResource)?.manager.state ?? 'active';
     const policeImmune = player.config.archetypeId === 'interceptor_gt' && !escape;
     const playerSpeed = Math.hypot(player.velocity.x, player.velocity.z);
-    const pro = this.difficulty === 'professional';
 
     const cops = world.query(
       PoliceBrainComponent,
@@ -1330,11 +1335,13 @@ export class PolicePursuitSystem extends System {
         const p = world.requireComponent(cops[i], PoliceBrainComponent);
         p.chasing = true;
         p.roadblock = false;
-        p.heatTimer = ESCAPE_HEAT_SEC;
+        p.heatTimer = POLICE.escape.hiddenSec;
       }
     }
     collectCrossers(world, ctx.dt, this.crossers);
     let chasingNow = false;
+    let felt = false;
+    const loseAfter = escape ? POLICE.escape.hiddenSec : POLICE.lose.hiddenSec[Math.max(1, this.heatLevel) - 1];
     this.recentImpactTimer = Math.max(0, this.recentImpactTimer - ctx.dt);
 
     // Pre-pass: update chase triggers, heat timers, and dynamically assign tactical roles.
@@ -1359,9 +1366,8 @@ export class PolicePursuitSystem extends System {
 
       if (escapeWaiting && i < escapeCops) continue;
 
-      if (escape && p.chasing && distToPlayer < ESCAPE_SIGHT_M && p.playerInSight) {
-        p.heatTimer = Math.max(p.heatTimer, ESCAPE_HEAT_SEC);
-      }
+      const range = escape ? POLICE.escape.sightM : POLICE.sight.rangeM;
+      this.look(city, p, body, player, distToPlayer < (p.chasing || p.roadblock ? range : POLICE.notice.rangeM), ctx.dt);
 
       if (policeImmune) {
         p.chasing = false;
@@ -1370,21 +1376,56 @@ export class PolicePursuitSystem extends System {
         p.role = 'patrol';
       } else {
         if (hitPlayer) {
-          if (p.chasing) p.ramCooldown = RAM_RECOVER_SEC;
+          if (p.chasing) p.ramCooldown = POLICE.chase.ramRecoverSec;
           p.chasing = true;
           p.roadblock = false;
-          p.heatTimer = 12;
+          p.heatTimer = loseAfter;
+          // It knows who that was, walls or not.
+          felt = true;
           this.recentImpactTimer = 5.0;
         }
-        const triggerSpeed = pro ? 27 : 34;
-        if (!p.roadblock && distToPlayer < 48 && (playerSpeed > triggerSpeed || player.lastImpactDeltaV > 6.5)) {
+        const reckless = playerSpeed > POLICE.notice.speedMs[this.difficulty] || player.lastImpactDeltaV > POLICE.notice.bumpMs;
+        if (!p.chasing && !p.roadblock && p.seesPlayer && reckless && distToPlayer < POLICE.notice.rangeM) {
           p.chasing = true;
-          p.heatTimer = pro ? 14 : 9;
+          p.heatTimer = loseAfter;
         }
-        if (p.heatTimer > 0) {
-          p.heatTimer = Math.max(0, p.heatTimer - ctx.dt);
-          if (p.heatTimer <= 0 || distToPlayer > 175) {
-            p.chasing = false;
+        if ((p.chasing || p.roadblock) && p.seesPlayer) felt = true;
+      }
+    }
+
+    // One cop who sees the player tells the others; with nobody seeing them, the clock runs.
+    // A chase starts from where the player is then, seen or not.
+    if (felt || !this.anyChasing) {
+      this.hiddenSec = 0;
+      this.seenX = player.position.x;
+      this.seenZ = player.position.z;
+      this.seenVx = player.velocity.x;
+      this.seenVz = player.velocity.z;
+    } else {
+      this.hiddenSec += ctx.dt;
+    }
+    for (let i = 0; i < cops.length; i++) {
+      const id = cops[i];
+      const p = world.requireComponent(id, PoliceBrainComponent);
+      if (!world.requireComponent(id, ActiveComponent).active || (escapeWaiting && i < escapeCops)) continue;
+      if (!policeImmune) {
+        const { position } = world.requireComponent(id, KinematicBodyComponent).body;
+        const distToPlayer = Math.hypot(player.position.x - position.x, player.position.z - position.z);
+        if (p.chasing) {
+          p.offRoute = true;
+          if (felt) {
+            p.heatTimer = Math.max(p.heatTimer, loseAfter);
+            p.searchLeg = 0;
+            if (!escape && distToPlayer > POLICE.sight.dropOutM) {
+              p.chasing = false;
+              p.heatTimer = 0;
+            }
+          } else {
+            p.heatTimer = Math.max(0, Math.min(p.heatTimer, loseAfter) - ctx.dt);
+            if (p.heatTimer <= 0) {
+              p.chasing = false;
+              p.searchTimer = POLICE.lose.lingerSec;
+            }
           }
         }
         if (p.chasing && !p.roadblock) {
@@ -1425,7 +1466,6 @@ export class PolicePursuitSystem extends System {
       }
 
       const distToPlayer = Math.hypot(player.position.x - body.position.x, player.position.z - body.position.z);
-      const wasChasing = p.role !== 'patrol' && !p.chasing && p.searchTimer <= 0;
 
       if (p.roadblock) {
         p.role = 'blocker';
@@ -1434,13 +1474,20 @@ export class PolicePursuitSystem extends System {
       } else if (p.chasing) {
         chasingNow = true;
         p.role = assignedRoles.get(id) ?? 'primary';
-        const heatBonus = this.heatLevel >= 3 ? 1.12 : this.heatLevel >= 2 ? 1.05 : 1.0;
-        const baseSpeed = pro ? 43 : 34;
-        const chaseSpeed = baseSpeed * heatBonus;
+        const baseSpeed = POLICE.chase.speedMs[this.difficulty];
+        const chaseSpeed = baseSpeed * POLICE.chase.heatFactor[Math.max(1, this.heatLevel) - 1];
+        if (!felt) {
+          const place = this.searchPlace(city, p, i, body, ctx.dt);
+          const wp = this.chaseWaypoint(city, p, body.position.x, body.position.y, body.position.z, body.headingRad, Math.hypot(body.velocity.x, body.velocity.z), place.x, place.z, ctx.dt);
+          steer.seek(wp.x, wp.z, POLICE.search.speedMs, 3.2, CHASE_CORNER_ACCEL);
+          continue;
+        }
+        p.lastKnownX = player.position.x;
+        p.lastKnownZ = player.position.z;
         // Straight at the player across pavement and grass is fine; across the river is not.
         const ramX = player.position.x + player.velocity.x * 0.12;
         const ramZ = player.position.z + player.velocity.z * 0.12;
-        const closeIn = distToPlayer < RAM_RANGE_M && !crossesWater(city, body.position.x, body.position.z, ramX, ramZ);
+        const closeIn = distToPlayer < POLICE.chase.ramRangeM && !crossesWater(city, body.position.x, body.position.z, ramX, ramZ);
 
         if (closeIn && p.ramCooldown > 0) {
           // Just rammed: ease off and stay on the player's tail.
@@ -1453,17 +1500,11 @@ export class PolicePursuitSystem extends System {
           );
         } else if (closeIn && p.role === 'primary') {
           // Primary pursuer lunges for a PIT / ram.
-          steer.seek(ramX, ramZ, baseSpeed * (pro ? 1.3 : 1.15), 4.6, CHASE_CORNER_ACCEL);
+          steer.seek(ramX, ramZ, baseSpeed * POLICE.chase.lungeFactor[this.difficulty], 4.6, CHASE_CORNER_ACCEL);
         } else {
-          // Keep last known position fresh whenever we have sight.
-          if (p.playerInSight) {
-            p.lastKnownX = player.position.x;
-            p.lastKnownZ = player.position.z;
-            p.searchTimer = 7.5;
-          }
           let goalX = player.position.x + player.velocity.x * 0.4;
           let goalZ = player.position.z + player.velocity.z * 0.4;
-          if (p.role === 'flanker' && this.heatLevel >= 2 && distToPlayer > RAM_RANGE_M * 0.7) {
+          if (p.role === 'flanker' && this.heatLevel >= 2 && distToPlayer > POLICE.chase.ramRangeM * 0.7) {
             const sideSign: 1 | -1 = flankIndex++ % 2 === 0 ? 1 : -1;
             const flank = flankInterceptPoint(player.position.x, player.position.z, player.velocity.x, player.velocity.z, sideSign, this.heatLevel);
             if (!crossesWater(city, body.position.x, body.position.z, flank.x, flank.z)) {
@@ -1488,13 +1529,13 @@ export class PolicePursuitSystem extends System {
           if (after) steer.then(after.x, after.z);
         }
       } else if (!policeImmune && p.searchTimer > 0 && p.heatTimer <= 0) {
-        // Sightline-loss search sweep: investigate last known player position before resuming normal patrol.
+        // Given up, but still driving on to the last place it was looking, before going back on patrol.
         p.searchTimer = Math.max(0, p.searchTimer - ctx.dt);
         p.role = 'primary';
         const dLast = Math.hypot(p.lastKnownX - body.position.x, p.lastKnownZ - body.position.z);
         if (dLast < 14 || p.searchTimer <= 0) {
           p.searchTimer = 0;
-          resumePatrol(city.roadGraph, route, body.position.x, body.position.z);
+          p.offRoute = true;
         } else {
           const wp = this.chaseWaypoint(
             city,
@@ -1512,7 +1553,8 @@ export class PolicePursuitSystem extends System {
           continue;
         }
       } else {
-        if (wasChasing) resumePatrol(city.roadGraph, route, body.position.x, body.position.z);
+        if (p.offRoute) resumePatrol(city.roadGraph, route, body.position.x, body.position.z);
+        p.offRoute = false;
         // Keep idle police evenly spaced around the player's city bubble instead of clumping or wandering far away (off-camera).
         if (city.halfExtent >= 700 && distToPlayer > 480) {
           const nodes = city.roadGraph.nodes;
@@ -1543,6 +1585,58 @@ export class PolicePursuitSystem extends System {
     }
 
     this.anyChasing = chasingNow;
+    this.searching = chasingNow && !felt;
+  }
+
+  /** Whether a cop sees the player, looked at every so often: near enough, and nothing solid between the two cars. */
+  private look(city: CitySim, p: PoliceBrainComponent, body: Readonly<AgentPhysicsBody>, player: { position: Vec3 }, near: boolean, dt: number): void {
+    if (!near) {
+      p.seesPlayer = false;
+      p.lookSec = 0;
+      return;
+    }
+    p.lookSec -= dt;
+    if (p.lookSec > 0) return;
+    p.lookSec = POLICE.sight.checkSec;
+    vec3.set(this.eye, body.position.x, body.position.y + COP_EYE_M, body.position.z);
+    vec3.set(this.gaze, player.position.x - body.position.x, player.position.y - body.position.y, player.position.z - body.position.z);
+    const dist = Math.hypot(this.gaze.x, this.gaze.y, this.gaze.z);
+    if (dist < 1) {
+      p.seesPlayer = true;
+      return;
+    }
+    vec3.scale(this.gaze, this.gaze, 1 / dist);
+    const cols = city.spatialGrid.queryRadius((body.position.x + player.position.x) / 2, (body.position.z + player.position.z) / 2, dist / 2 + 2, this.sightScratch);
+    p.seesPlayer = raycastWorld(this.eye, this.gaze, dist, cols) === null;
+  }
+
+  /** Where a cop looks for a player nobody sees: where they were last seen heading, then junctions ever further round that. */
+  private searchPlace(city: CitySim, p: PoliceBrainComponent, index: number, body: Readonly<AgentPhysicsBody>, dt: number): { x: number; z: number } {
+    const { nodes } = city.roadGraph;
+    p.searchLegSec += dt;
+    const there = Math.hypot(p.lastKnownX - body.position.x, p.lastKnownZ - body.position.z) < SEARCH_REACHED_M;
+    if (p.searchLeg === 0 || there || p.searchLegSec > SEARCH_LEG_SEC) {
+      let x = this.seenX + this.seenVx * SEARCH_GUESS_SEC;
+      let z = this.seenZ + this.seenVz * SEARCH_GUESS_SEC;
+      if (p.searchLeg > 0) {
+        const { startM, growMs, maxM } = POLICE.search;
+        const reach = Math.min(maxM, startM + growMs * this.hiddenSec);
+        const angle = Math.atan2(this.seenVz, this.seenVx) + (index + p.searchLeg) * SEARCH_TURN_RAD;
+        x += Math.cos(angle) * reach;
+        z += Math.sin(angle) * reach;
+        const node = nodes[nearestRoadNode(city.roadGraph, x, z)];
+        if (node) ({ x, z } = node);
+      }
+      p.lastKnownX = x;
+      p.lastKnownZ = z;
+      p.searchLeg++;
+      p.searchLegSec = 0;
+      p.replanSec = 0;
+      p.sightCheckSec = 0;
+    }
+    this.place.x = p.lastKnownX;
+    this.place.z = p.lastKnownZ;
+    return this.place;
   }
 
   private edgesFor: readonly CityRoadEdge[] | undefined;
@@ -1712,7 +1806,7 @@ export class PolicePursuitSystem extends System {
   ): { x: number; z: number } {
     p.sightCheckSec -= dt;
     if (p.sightCheckSec <= 0) {
-      p.sightCheckSec = SIGHT_CHECK_SEC;
+      p.sightCheckSec = POLICE.sight.checkSec;
       const inSight = this.corridorClear(city, x, z, leadX, leadZ);
       if (!inSight && p.playerInSight) p.replanSec = 0;
       p.playerInSight = inSight;
@@ -1774,15 +1868,15 @@ export class PolicePursuitSystem extends System {
       if (
         !this.anyChasing ||
         manned === 0 ||
-        block.age > ROADBLOCK_MAX_SEC ||
-        distancePastRoadblock(block.site, player.position.x, player.position.z) > ROADBLOCK_CLEAR_PAST_M
+        block.age > POLICE.roadblock.maxSec ||
+        distancePastRoadblock(block.site, player.position.x, player.position.z) > POLICE.roadblock.clearPastM
       ) {
         this.liftRoadblock(world);
       }
       return;
     }
 
-    if (!this.anyChasing || this.roadblockCooldown > 0) return;
+    if (!this.anyChasing || this.searching || this.heatLevel < POLICE.roadblock.minHeat || this.roadblockCooldown > 0) return;
     // Try again shortly if there's nowhere to put one right now.
     this.roadblockCooldown = 2;
     const speed = Math.hypot(player.velocity.x, player.velocity.z);
@@ -1801,7 +1895,7 @@ export class PolicePursuitSystem extends System {
         if (brain.roadblock) continue;
         if (pass === 'blocker' ? brain.role !== 'blocker' : brain.chasing) continue;
         const { position } = world.requireComponent(id, KinematicBodyComponent).body;
-        if (Math.hypot(position.x - player.position.x, position.z - player.position.z) < ROADBLOCK_CALL_IN_MIN_M) continue;
+        if (Math.hypot(position.x - player.position.x, position.z - player.position.z) < POLICE.roadblock.callInM) continue;
         if (inView(position.x, position.z)) continue;
         available.push(id);
       }

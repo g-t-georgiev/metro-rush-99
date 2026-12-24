@@ -326,6 +326,11 @@ export class Simulation {
     }
   }
 
+  /** The police are after the player but have lost sight of them. */
+  public get policeSearching(): boolean {
+    return this.police.searching;
+  }
+
   public get anyPoliceChasing(): boolean {
     return this.police.anyChasing;
   }
@@ -890,6 +895,8 @@ export class Simulation {
       const p = this.ecs.requireComponent(cops[i], PoliceBrainComponent);
       p.chasing = false;
       p.heatTimer = 0;
+      p.searchTimer = 0;
+      p.offRoute = true;
       p.roadblock = false;
       p.route.length = 0;
     }

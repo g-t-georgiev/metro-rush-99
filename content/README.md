@@ -24,7 +24,7 @@ Every file starts with a header that picks its schema:
 }
 ```
 
-Formats: `metro-rush/vehicle`, `metro-rush/traffic-profile`, `metro-rush/pedestrian`, `metro-rush/structure`,
+Formats: `metro-rush/vehicle`, `metro-rush/traffic-profile`, `metro-rush/police-tuning`, `metro-rush/pedestrian`, `metro-rush/structure`,
 `metro-rush/level`, `metro-rush/theme`, `metro-rush/sound`.
 
 - `bun run content:build` after adding, removing or renaming a file, or

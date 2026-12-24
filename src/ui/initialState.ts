@@ -56,6 +56,7 @@ export const INITIAL_TELEMETRY: TelemetrySnapshot = {
   trafficDensity: 0.75,
   policeDensity: 0.75,
   policeChasing: false,
+  policeSearching: false,
   audioMuted: false,
   missionWins: 0,
   unlockAll: false,

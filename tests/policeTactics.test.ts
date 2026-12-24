@@ -12,10 +12,11 @@ import {
 import { AgentImpactEvent } from '@metro/sim/ecs/events';
 import { CityResource } from '@metro/sim/ecs/resources';
 import { vec3 } from '@metro/sim/engine/math';
-import { AgentPhysicsBody, RaycastVehicle, SpatialHashGrid } from '@metro/sim/engine/physics';
+import { AgentPhysicsBody, RaycastVehicle, SpatialHashGrid, StaticCollider } from '@metro/sim/engine/physics';
 import type { CityWorld } from '../src/game/cityBuilder';
 import { midtownRoadNodes } from './midtown';
 import { distancePastRoadblock, pickRoadblockSite, roadblockSlots } from '@metro/sim/game/policeTactics';
+import { POLICE_TUNING } from '@metro/sim/game/content/policeTuning';
 import { getVehicleArchetype } from '@metro/sim/game/vehicles';
 
 const DT = 1 / 60;
@@ -54,10 +55,10 @@ describe('roadblock placement', () => {
   });
 });
 
-function setup() {
+function setup(walls: StaticCollider[] = []) {
   const world = new ECSWorld();
   const spatialGrid = new SpatialHashGrid(36);
-  spatialGrid.build([]);
+  spatialGrid.build(walls);
   world.setResource(
     CityResource,
     new CityResource({ spatialGrid, roadGraph: { nodes } } as unknown as CityWorld),
@@ -91,6 +92,93 @@ const chase = (world: ECSWorld, id: number) => {
   brain.chasing = true;
   brain.heatTimer = 10;
 };
+
+describe('losing the police', () => {
+  // The player is at (-200, -120); this wall stands between it and anyone north of it.
+  const wall: StaticCollider = { kind: 'box', min: { x: -260, y: 0, z: -100 }, max: { x: -140, y: 20, z: -96 } };
+  const steps = (world: ECSWorld, from: number, sec: number) => {
+    for (let i = 0; i < sec / DT; i++) world.stepFixed(DT, from + i * DT);
+  };
+
+  test('a cop who sees the player never gives up', () => {
+    const { world, police, addCop } = setup();
+    const id = addCop(-200, -30);
+    chase(world, id);
+    steps(world, 0, 40);
+    expect(world.requireComponent(id, PoliceBrainComponent).chasing).toBe(true);
+    expect(police.searching).toBe(false);
+  });
+
+  test('out of sight they search, then give up after the time for the heat', () => {
+    const { world, police, addCop } = setup([wall]);
+    const id = addCop(-200, -30);
+    chase(world, id);
+    const brain = world.requireComponent(id, PoliceBrainComponent);
+    const [hidden] = POLICE_TUNING.lose.hiddenSec;
+    steps(world, 0, hidden - 1);
+    expect(brain.chasing).toBe(true);
+    expect(police.searching).toBe(true);
+    steps(world, hidden, 2);
+    expect(brain.chasing).toBe(false);
+    expect(police.anyChasing).toBe(false);
+    expect(police.searching).toBe(false);
+  });
+
+  test('they look further and further round where the player was last seen', () => {
+    const { world, player, addCop } = setup();
+    const id = addCop(-200, -60);
+    chase(world, id);
+    steps(world, 0, 0.5);
+    // Gone in an instant, far out of sight.
+    vec3.set(player.position, 900, 0.85, 900);
+    const { body } = world.requireComponent(id, KinematicBodyComponent);
+    const brain = world.requireComponent(id, PoliceBrainComponent);
+    const far: number[] = [];
+    let leg = 0;
+    for (let i = 0; i < 9 / DT; i++) {
+      world.stepFixed(DT, 1 + i * DT);
+      // Put it wherever it wants to look, so it goes on to the next place.
+      if (brain.searchLeg !== leg) {
+        leg = brain.searchLeg;
+        far.push(Math.hypot(brain.lastKnownX + 200, brain.lastKnownZ + 120));
+      } else if (i % 60 === 0) {
+        vec3.set(body.position, brain.lastKnownX, 0.7, brain.lastKnownZ);
+      }
+    }
+    expect(far.length).toBeGreaterThan(3);
+    expect(far[0]).toBeLessThan(10);
+    expect(Math.max(...far.slice(-3))).toBeGreaterThan(50);
+  });
+
+  test('a chase that starts out of sight starts from where the player is', () => {
+    const { world, addCop } = setup([wall]);
+    const id = addCop(-200, -30);
+    chase(world, id);
+    world.stepFixed(DT, 0);
+    const brain = world.requireComponent(id, PoliceBrainComponent);
+    expect([brain.lastKnownX, brain.lastKnownZ]).toEqual([-200, -120]);
+  });
+
+  test('one cop who sees the player keeps the others on it', () => {
+    const { world, addCop } = setup([wall]);
+    const blind = addCop(-200, -30);
+    const sees = addCop(-200, -170);
+    chase(world, blind);
+    chase(world, sees);
+    steps(world, 0, 30);
+    expect(world.requireComponent(blind, PoliceBrainComponent).chasing).toBe(true);
+  });
+
+  test('a cop on patrol minds speeding only where it can see it', () => {
+    for (const [walls, noticed] of [[[wall], false], [[], true]] as const) {
+      const { world, player, addCop } = setup([...walls]);
+      const id = addCop(-200, -85);
+      vec3.set(player.velocity, 40, 0, 0);
+      steps(world, 0, 0.5);
+      expect(world.requireComponent(id, PoliceBrainComponent).chasing).toBe(noticed);
+    }
+  });
+});
 
 describe('ramming', () => {
   test('a chasing cop close behind lunges at the player faster than it chases', () => {
@@ -133,8 +221,11 @@ describe('roadblocks during a chase', () => {
     chase(world, chaser);
     vec3.set(player.velocity, 30, 0, 0); // fleeing east at 108 km/h
 
-    // The first step sees the chase; the roadblock follows once the warm-up cooldown passes.
-    for (let i = 0; i < 60 * 5; i++) world.stepFixed(DT, i * DT);
+    // One cop has to be after the player for a while (heat 2) before others are called in.
+    for (let i = 0; i < 60 * 6; i++) world.stepFixed(DT, i * DT);
+    expect(police.heatLevel).toBe(1);
+    expect(police.roadblock).toBeNull();
+    for (let i = 60 * 6; i < 60 * 24; i++) world.stepFixed(DT, i * DT);
     const block = police.roadblock;
     expect(block).not.toBeNull();
     expect(block!.cops.sort()).toEqual([patrolA, patrolB].sort());
@@ -147,7 +238,7 @@ describe('roadblocks during a chase', () => {
 
     // Player blasts through and keeps going.
     vec3.set(player.position, block!.site.x + 60, 0.85, -120);
-    world.stepFixed(DT, 10);
+    world.stepFixed(DT, 24);
     expect(police.roadblock).toBeNull();
     expect(world.requireComponent(patrolA, PoliceBrainComponent).roadblock).toBe(false);
   });
@@ -159,12 +250,12 @@ describe('roadblocks during a chase', () => {
     addCop(-210, 240);
     chase(world, chaser);
     vec3.set(player.velocity, 30, 0, 0);
-    for (let i = 0; i < 60 * 5; i++) world.stepFixed(DT, i * DT);
+    for (let i = 0; i < 60 * 24; i++) world.stepFixed(DT, i * DT);
     expect(police.roadblock).not.toBeNull();
 
     world.events.send(AgentImpactEvent, new AgentImpactEvent(a, 12));
     world.events.swap();
-    world.stepFixed(DT, 6);
+    world.stepFixed(DT, 24);
     const brain = world.requireComponent(a, PoliceBrainComponent);
     expect(brain.roadblock).toBe(false);
     expect(brain.chasing).toBe(true);

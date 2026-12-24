@@ -134,6 +134,7 @@ describe('HUD read-outs', () => {
     const hurt = hudReadouts(t({ health: 70, engineHealth: 40, nitro: 0.5, policeChasing: true }));
     expect(hurt.damage).toBeCloseTo(0.6);
     expect([hurt.nitro, hurt.trouble, hurt.warning]).toEqual([0.5, 'Engine failing', 'Police chasing you']);
+    expect(hudReadouts(t({ policeChasing: true, policeSearching: true })).warning).toBe('Police lost you. Stay hidden');
     expect(hudReadouts(t({ engineTempC: 120 })).trouble).toBe('Overheating');
   });
 
