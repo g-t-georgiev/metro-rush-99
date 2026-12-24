@@ -1,0 +1,346 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "format": {
+      "type": "string",
+      "const": "metro-rush/police-tuning"
+    },
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+    },
+    "notice": {
+      "type": "object",
+      "properties": {
+        "rangeM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "a cop on patrol minds how the player drives this near, if it can see them"
+        },
+        "speedMs": {
+          "type": "object",
+          "properties": {
+            "amateur": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "professional": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          },
+          "required": [
+            "amateur",
+            "professional"
+          ],
+          "additionalProperties": false,
+          "description": "driving faster than this starts a chase, m/s"
+        },
+        "bumpMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "so does hitting something this hard, m/s"
+        }
+      },
+      "required": [
+        "rangeM",
+        "speedMs",
+        "bumpMs"
+      ],
+      "additionalProperties": false
+    },
+    "sight": {
+      "type": "object",
+      "properties": {
+        "rangeM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "how far a chasing cop sees the player, m; walls block it nearer too"
+        },
+        "checkSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "how often it looks"
+        },
+        "dropOutM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "a cop this far behind leaves the chase to those who still see the player, m"
+        }
+      },
+      "required": [
+        "rangeM",
+        "checkSec",
+        "dropOutM"
+      ],
+      "additionalProperties": false
+    },
+    "lose": {
+      "type": "object",
+      "properties": {
+        "hiddenSec": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          ],
+          "items": false,
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "out of every cop's sight for this long and the chase is over, by heat"
+        },
+        "lingerSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "lights off, a cop still drives on to where it was looking for this long"
+        }
+      },
+      "required": [
+        "hiddenSec",
+        "lingerSec"
+      ],
+      "additionalProperties": false
+    },
+    "search": {
+      "type": "object",
+      "properties": {
+        "speedMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "how fast they look, m/s"
+        },
+        "startM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "they look this far round where the player was last seen at first, m"
+        },
+        "growMs": {
+          "type": "number",
+          "minimum": 0,
+          "description": "and that much further each second, m/s"
+        },
+        "maxM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "but no further than this, m"
+        }
+      },
+      "required": [
+        "speedMs",
+        "startM",
+        "growMs",
+        "maxM"
+      ],
+      "additionalProperties": false
+    },
+    "heat": {
+      "type": "object",
+      "properties": {
+        "twoSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "a chase this long is at heat 2"
+        },
+        "threeSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "and at heat 3 after this long"
+        },
+        "hitThreeSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "or this long, if they were just rammed"
+        },
+        "twoCops": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 9007199254740991,
+          "description": "this many cops after the player are heat 2 at once"
+        },
+        "threeCops": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 9007199254740991,
+          "description": "and this many heat 3"
+        }
+      },
+      "required": [
+        "twoSec",
+        "threeSec",
+        "hitThreeSec",
+        "twoCops",
+        "threeCops"
+      ],
+      "additionalProperties": false
+    },
+    "chase": {
+      "type": "object",
+      "properties": {
+        "speedMs": {
+          "type": "object",
+          "properties": {
+            "amateur": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "professional": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          },
+          "required": [
+            "amateur",
+            "professional"
+          ],
+          "additionalProperties": false,
+          "description": "how fast a cop chases, m/s"
+        },
+        "lungeFactor": {
+          "type": "object",
+          "properties": {
+            "amateur": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "professional": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          },
+          "required": [
+            "amateur",
+            "professional"
+          ],
+          "additionalProperties": false,
+          "description": "times as fast when it goes for a ram"
+        },
+        "heatFactor": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          ],
+          "items": false,
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "times as fast by heat"
+        },
+        "ramRangeM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "this close, a cop goes straight for the player, m"
+        },
+        "ramRecoverSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "after a ram it backs off this long"
+        }
+      },
+      "required": [
+        "speedMs",
+        "lungeFactor",
+        "heatFactor",
+        "ramRangeM",
+        "ramRecoverSec"
+      ],
+      "additionalProperties": false
+    },
+    "roadblock": {
+      "type": "object",
+      "properties": {
+        "minHeat": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3,
+          "description": "none before this heat"
+        },
+        "callInM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "only cops this far from the player, and out of sight, are called in, m"
+        },
+        "clearPastM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "lifted once the player is this far past it, m"
+        },
+        "maxSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "or after this long"
+        }
+      },
+      "required": [
+        "minHeat",
+        "callInM",
+        "clearPastM",
+        "maxSec"
+      ],
+      "additionalProperties": false
+    },
+    "escape": {
+      "type": "object",
+      "properties": {
+        "sightM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "escape missions: how far a cop sees the player, m"
+        },
+        "hiddenSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "and how long out of sight loses it"
+        }
+      },
+      "required": [
+        "sightM",
+        "hiddenSec"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "id",
+    "notice",
+    "sight",
+    "lose",
+    "search",
+    "heat",
+    "chase",
+    "roadblock",
+    "escape"
+  ],
+  "additionalProperties": false,
+  "title": "metro-rush/police-tuning"
+}

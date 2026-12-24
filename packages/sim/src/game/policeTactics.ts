@@ -1,4 +1,6 @@
+import type { PoliceTuning } from '@metro/content';
 import type { CityRoadNode } from './cityBake';
+import { POLICE_TUNING } from './content/policeTuning';
 
 /*
  * Police tactics from the spec: "Uses aggressive ramming and roadblock
@@ -108,10 +110,11 @@ export function computeHeatLevel(
   chaseAgeSec: number,
   playerSpeedMs: number,
   recentImpact: boolean,
+  heat: Readonly<PoliceTuning['heat']> = POLICE_TUNING.heat,
 ): PoliceHeatLevel {
   if (chasingCount <= 0) return 0;
-  if (chaseAgeSec >= 18 || chasingCount >= 3 || (chaseAgeSec >= 10 && recentImpact)) return 3;
-  if (chaseAgeSec >= 8 || chasingCount >= 2 || playerSpeedMs >= 34 || recentImpact) return 2;
+  if (chaseAgeSec >= heat.threeSec || chasingCount >= heat.threeCops || (chaseAgeSec >= heat.hitThreeSec && recentImpact)) return 3;
+  if (chaseAgeSec >= heat.twoSec || chasingCount >= heat.twoCops || playerSpeedMs >= 34 || recentImpact) return 2;
   return 1;
 }
 

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { ContentFormat, CONTENT_FORMATS } from './kinds';
 import { checkLevelReferences, Level } from './schemas/level';
 import { PedestrianPrefab } from './schemas/pedestrian';
+import { PoliceTuning } from './schemas/policeTuning';
 import { SoundDefinition } from './schemas/sound';
 import { StationDefinition } from './schemas/station';
 import { StructurePrefab } from './schemas/structure';
@@ -19,6 +20,7 @@ export const CONTENT_SCHEMAS = {
   [ContentFormat.Sound]: SoundDefinition,
   [ContentFormat.Station]: StationDefinition,
   [ContentFormat.TrafficProfile]: TrafficProfile,
+  [ContentFormat.PoliceTuning]: PoliceTuning,
 } as const satisfies Record<ContentFormat, z.ZodType>;
 
 /** Parsed value for each format, with defaults filled in. */

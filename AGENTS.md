@@ -332,6 +332,12 @@ skill says something else, these rules win:
   player at a light or in a queue just waits (`waitsItsTurn`); it goes round a
   parked one only when `canPass` finds the oncoming lane clear for the whole
   manoeuvre and room to be back in its lane before the stop line.
+  How the police notice, chase, lose and look for the player is
+  `content/catalog/police/default.json` (format `metro-rush/police-tuning`,
+  read as `POLICE_TUNING`): put their numbers there. A chase lasts as long as
+  any cop sees the player (`PolicePursuitSystem.look`: range and walls);
+  unseen, they search ever further round the last place (`searchPlace`) and
+  give up after `lose.hiddenSec` for the heat.
   `game/trafficRouting.ts` prices each way on at a junction: turns the body
   would cut the kerb in, and short links that lead straight back. A dear way is
   picked less often but never ruled out, or there would be dead ends.

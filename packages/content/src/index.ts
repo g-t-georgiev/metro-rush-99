@@ -3,6 +3,7 @@ export * from './taxonomy';
 export * from './schemas/common';
 export * from './schemas/level';
 export * from './schemas/pedestrian';
+export * from './schemas/policeTuning';
 export * from './schemas/sound';
 export * from './schemas/station';
 export * from './schemas/structure';

@@ -281,6 +281,7 @@ export class RoamerBrainComponent extends Component {
 export class PoliceBrainComponent extends Component {
   public static override readonly typeName = 'PoliceBrainComponent';
   public chasing = false;
+  /** Seconds until this cop gives up; full again whenever one of them sees the player. */
   public heatTimer = 0;
   /** Parked broadside across a street as part of a roadblock. */
   public roadblock = false;
@@ -297,11 +298,20 @@ export class PoliceBrainComponent extends Component {
   public playerInSight = true;
   /** Tactical pursuit role assigned dynamically during chases. */
   public role: 'patrol' | 'primary' | 'flanker' | 'blocker' = 'patrol';
-  /** Last known player position recorded when line of sight breaks. */
+  /** Whether it sees the player, near enough and with no wall between (`playerInSight` is whether it could drive straight at them). */
+  public seesPlayer = false;
+  /** Where it is looking: first where the player was last seen, then places further and further round it. */
   public lastKnownX = 0;
   public lastKnownZ = 0;
-  /** Seconds left sweeping the last known position after losing sight of the player. */
+  /** Seconds until it looks for them again, and spent on the way to this place. */
+  public lookSec = 0;
+  public searchLegSec = 0;
+  /** How many such places it has been sent to since the player was last seen. */
+  public searchLeg = 0;
+  /** After giving up, seconds left driving on to the last place. */
   public searchTimer = 0;
+  /** Off its patrol route: it goes to the nearest junction before patrolling again. */
+  public offRoute = false;
 }
 
 /**

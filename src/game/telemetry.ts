@@ -110,6 +110,8 @@ export interface TelemetrySnapshot {
   trafficDensity: number;
   policeDensity: number;
   policeChasing: boolean;
+  /** Still after the player, but none of them sees where they are. */
+  policeSearching: boolean;
   audioMuted: boolean;
   missionWins: number;
   unlockAll: boolean;
@@ -275,6 +277,8 @@ export interface TelemetrySources {
   garage?: GarageCustomization;
   stickShiftMode?: boolean;
   policeChasing: boolean;
+  /** Still after the player, but none of them sees where they are. */
+  policeSearching: boolean;
   /** The car went into the river and is sinking before it is put back on the bank. */
   sinking?: boolean;
   topSpeedKmh: number;
@@ -407,6 +411,7 @@ export function buildTelemetry(src: TelemetrySources): TelemetrySnapshot {
     trafficDensity: settings.trafficDensity,
     policeDensity: settings.policeDensity,
     policeChasing: src.policeChasing,
+    policeSearching: src.policeSearching,
     audioMuted: settings.audioMuted,
     missionWins: src.progression.missionWins,
     unlockAll: src.progression.unlockAll,

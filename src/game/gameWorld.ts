@@ -2277,6 +2277,7 @@ export class GameWorld {
         garage: this.garage.getFor(this.activeVehicleId),
         stickShiftMode: this.sim.stickShiftMode,
         policeChasing: this.sim.anyPoliceChasing,
+        policeSearching: this.sim.policeSearching,
         sinking: this.sim.sinking,
         topSpeedKmh: this.topSpeedKmh,
         fps: this.lastFps,

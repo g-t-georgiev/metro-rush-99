@@ -1,0 +1,50 @@
+{
+  "$schema": "../../schema/police-tuning.schema.json",
+  "format": "metro-rush/police-tuning",
+  "version": 1,
+  "id": "default",
+  "notice": {
+    "rangeM": 48,
+    "speedMs": {"amateur": 34, "professional": 27},
+    "bumpMs": 6.5
+  },
+  "sight": {
+    "rangeM": 140,
+    "checkSec": 0.25,
+    "dropOutM": 320
+  },
+  "lose": {
+    "hiddenSec": [10, 17, 25],
+    "lingerSec": 4
+  },
+  "search": {
+    "speedMs": 23,
+    "startM": 30,
+    "growMs": 8,
+    "maxM": 200
+  },
+  "heat": {
+    "twoSec": 20,
+    "threeSec": 60,
+    "hitThreeSec": 45,
+    "twoCops": 3,
+    "threeCops": 4
+  },
+  "chase": {
+    "speedMs": {"amateur": 34, "professional": 43},
+    "lungeFactor": {"amateur": 1.15, "professional": 1.3},
+    "heatFactor": [1, 1.05, 1.12],
+    "ramRangeM": 18,
+    "ramRecoverSec": 1.1
+  },
+  "roadblock": {
+    "minHeat": 2,
+    "callInM": 110,
+    "clearPastM": 45,
+    "maxSec": 30
+  },
+  "escape": {
+    "sightM": 60,
+    "hiddenSec": 8
+  }
+}
