@@ -1,6 +1,6 @@
 import { formatRaceTime } from '@metro/shared';
 import type { ReactNode } from 'react';
-import type { GateSplitHud, MissionFailReason, MissionKind } from '@metro/sim/game/missions';
+import { type GateSplitHud, isEventRunning, type MissionFailReason, type MissionKind } from '@metro/sim/game/missions';
 import type { TimeTrialResult } from '../../game/timeTrial';
 import { useGameWorld } from '../../hooks';
 import { formatOrdinal } from '../format';
@@ -20,7 +20,8 @@ export function MissionNotes() {
     roamers: s.roamers,
     replayAvailable: s.replayAvailable,
   }));
-  const over = mission.status === 'completed' || mission.status === 'failed';
+  const over = mission.resultShown;
+  const freeRoam = !isEventRunning(mission);
   const { challenge, candidate } = roamers;
 
   return (
@@ -61,14 +62,14 @@ export function MissionNotes() {
           <NoteButton onClick={() => world?.stopTimeTrial()}>Leave time trial</NoteButton>
         </div>
       )}
-      {mission.kind === 'cruise' && challenge && (
+      {freeRoam && challenge && (
         <div>
           {challenge.status === 'active'
             ? `Racing ${challenge.roamerName}: ${Math.round(challenge.distanceRemainingM)} m to go`
             : `${challenge.status === 'won' ? 'You beat' : 'You lost to'} ${challenge.roamerName}`}
         </div>
       )}
-      {mission.kind === 'cruise' && !challenge && candidate && (
+      {freeRoam && !challenge && candidate && (
         <>
           <div>
             {candidate.roamerName} in a {candidate.vehicleName}, {Math.round(candidate.distanceM)} m away

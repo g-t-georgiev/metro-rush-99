@@ -648,6 +648,10 @@
     "bust": {
       "type": "object",
       "properties": {
+        "inFreeRoam": {
+          "type": "boolean",
+          "description": "whether the police arrest the player in free roam; if not, a chase goes on until they are lost"
+        },
         "rangeM": {
           "type": "number",
           "exclusiveMinimum": 0,
@@ -662,6 +666,11 @@
           "type": "number",
           "exclusiveMinimum": 0,
           "description": "it stops beside them from this near, m; less than rangeM"
+        },
+        "backOffM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "nearer than this with its nose to them, it backs off, m; less than pullUpM"
         },
         "brakeFromM": {
           "type": "number",
@@ -710,9 +719,11 @@
         }
       },
       "required": [
+        "inFreeRoam",
         "rangeM",
         "speedMs",
         "pullUpM",
+        "backOffM",
         "brakeFromM",
         "brakeMs2",
         "creepMs",
@@ -724,7 +735,7 @@
         "calmSec"
       ],
       "additionalProperties": false,
-      "description": "getting caught in free roam; missions and races have their own rules"
+      "description": "how cops deal with a player who hardly moves, and getting caught where that rule is on; events have their own rules"
     },
     "escape": {
       "type": "object",
@@ -1284,6 +1295,10 @@
           "bust": {
             "type": "object",
             "properties": {
+              "inFreeRoam": {
+                "type": "boolean",
+                "description": "whether the police arrest the player in free roam; if not, a chase goes on until they are lost"
+              },
               "rangeM": {
                 "type": "number",
                 "exclusiveMinimum": 0,
@@ -1298,6 +1313,11 @@
                 "type": "number",
                 "exclusiveMinimum": 0,
                 "description": "it stops beside them from this near, m; less than rangeM"
+              },
+              "backOffM": {
+                "type": "number",
+                "minimum": 0,
+                "description": "nearer than this with its nose to them, it backs off, m; less than pullUpM"
               },
               "brakeFromM": {
                 "type": "number",

@@ -100,9 +100,11 @@
     "noPinSec": 2.5
   },
   "bust": {
+    "inFreeRoam": false,
     "rangeM": 8,
     "speedMs": 5,
     "pullUpM": 6.5,
+    "backOffM": 5.2,
     "brakeFromM": 45,
     "brakeMs2": 5,
     "creepMs": 3,

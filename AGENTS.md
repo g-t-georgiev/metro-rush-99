@@ -367,9 +367,17 @@ skill says something else, these rules win:
   time, with one way through `openMarginM` wider than the player's car. When
   there are too few cars for that there is no block. Its cops join the chase
   once they see the player pass, stop or turn round (`leavesRoadblock`).
-  "Busted" (`policeBustSystem.ts`, `bustSpot.ts`) is for free roam only, and
+  Free roam means no event is running: ask `MissionManager.eventRunning` (or
+  `isEventRunning` on the HUD's mission), never the mission's kind. An event
+  won or lost ends there and then: `FreeRoamSystem` opens its closed streets
+  and puts its result away once the player has driven off (`eventEndHeld`
+  keeps both for online races and time trials), and its rivals leave unseen.
+  "Busted" (`policeBustSystem.ts`, `bustSpot.ts`) is a rule to switch on
+  (`enabled`), off in free roam (`bust.inFreeRoam` in the police JSON), and
   only for a player alone in the room: a cop beside a car that hardly moves
   fills the meter, then the car is repaired and put on a street nearby.
+  Without it the chase goes on until the police lose the player; round a car
+  that stands still they stop, leave a gap and wait (`holdBeside`).
   `game/trafficRouting.ts` prices each way on at a junction: turns the body
   would cut the kerb in, and short links that lead straight back. A dear way is
   picked less often but never ruled out, or there would be dead ends.

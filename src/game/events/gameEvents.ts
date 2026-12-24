@@ -35,6 +35,8 @@ export interface GameEventMap {
   WORLD_MAP_REQUESTED: undefined;
   CHECKPOINT_CLEARED: { missionId: string };
   MISSION_COMPLETED: { missionId: string; kind: MissionKind; elapsedSec: number; wonRace: boolean };
+  /** A wrecked car was repaired to half at the roadside. */
+  CAR_PATCHED_UP: undefined;
   /** A class race put the player in another car (theirs was of another class). */
   CAR_SWAPPED: { vehicleId: string; carName: string; classLabel: string; missionTitle: string };
   /** Time trial runs kept while offline were sent, and this is what the server made of them. */

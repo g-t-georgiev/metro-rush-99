@@ -117,9 +117,11 @@ const sections = {
   }),
   bust: z
     .strictObject({
+      inFreeRoam: z.boolean().describe('whether the police arrest the player in free roam; if not, a chase goes on until they are lost'),
       rangeM: Positive.describe('a chasing cop this near can catch the player, m'),
       speedMs: Positive.describe('if they go no faster than this, m/s'),
       pullUpM: Positive.describe('it stops beside them from this near, m; less than rangeM'),
+      backOffM: NonNegative.describe('nearer than this with its nose to them, it backs off, m; less than pullUpM'),
       brakeFromM: Positive.describe('and slows down for them from this far, m'),
       brakeMs2: Positive.describe('this hard, m/s²'),
       creepMs: Positive.describe('but never slower than this until it is there, m/s'),
@@ -130,7 +132,7 @@ const sections = {
       clearM: Positive.describe('with no car nearer than this, m'),
       calmSec: NonNegative.describe('the police leave them alone for this long after'),
     })
-    .describe('getting caught in free roam; missions and races have their own rules'),
+    .describe('how cops deal with a player who hardly moves, and getting caught where that rule is on; events have their own rules'),
   escape: z.strictObject({
     sightM: Positive.describe('escape missions: how far a cop sees the player, m'),
     hiddenSec: Positive.describe('and how long out of sight loses it'),

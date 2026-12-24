@@ -169,6 +169,7 @@ export class TimeTrialSession {
     sim.agentCollisions = !on;
     sim.police.enabled = !on;
     sim.rivals.enabled = !on;
+    sim.roamers.enabled = !on;
     sim.vehicle.nitroLocked = on;
     if (on) sim.vehicle.isNitroActive = false;
   }

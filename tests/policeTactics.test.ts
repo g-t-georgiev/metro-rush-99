@@ -201,7 +201,8 @@ describe('losing the police', () => {
 
 describe('ramming', () => {
   test('a chasing cop close behind lunges at the player faster than it chases', () => {
-    const { world, addCop } = setup();
+    const { world, player, addCop } = setup();
+    vec3.set(player.velocity, 0, 0, -6); // driving: round a parked car they wait instead
     const far = addCop(-200, -40); // 80 m away
     const near = addCop(-200, -108); // 12 m away
     chase(world, far);
@@ -214,7 +215,8 @@ describe('ramming', () => {
   });
 
   test('after a ram it backs off for a moment, then comes again', () => {
-    const { world, addCop } = setup();
+    const { world, player, addCop } = setup();
+    vec3.set(player.velocity, 0, 0, -6); // driving: round a parked car they wait instead
     const id = addCop(-200, -108);
     chase(world, id);
     world.stepFixed(DT, 0);

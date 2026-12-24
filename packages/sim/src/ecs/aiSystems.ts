@@ -1,7 +1,7 @@
 import { createRng, type PoliceTuning, type TrafficProfile } from '@metro/content';
-import { ECSWorld, System, SystemContext } from '@metro/shared';
+import { ECSWorld, type EntityId, System, SystemContext } from '@metro/shared';
 import { clamp, lerp, quat, vec3, Vec3 } from '../engine/math';
-import { DifficultyTier } from '../game/missions';
+import type { DifficultyTier, MissionManager } from '../game/missions';
 import { CROSSING_SPEED, mayStartCrossing } from '../game/crosswalks';
 import { BlockReason, stepHonk } from '../game/honkRules';
 import type { CityBake } from '../game/cityBake';
@@ -123,6 +123,7 @@ import {
   SteeringComponent,
   TailTargetComponent,
   TrafficBrainComponent,
+  VehicleInputComponent,
 } from './components';
 import { AgentImpactEvent, HonkEvent } from './events';
 import { EdgeExit, reentryExit } from '../game/edgeExits';
@@ -1270,6 +1271,13 @@ function computeSafeYieldShift(
 const IN_PLACE_M = 2.5;
 /** A cop keeps its place in the team until it is this many times `team.rangeM` away. */
 const KEEPS_PLACE = 1.3;
+/** A cop has the player ahead of its nose from this cosine up. */
+const NOSE_TO_COS = 0.5;
+/** It rolls back no faster than this to leave a gap, m/s. */
+const BACK_OFF_MS = 1.2;
+/** Another cop this near the line to the player is in the way. */
+const COP_QUEUE_WIDTH_M = 2.6;
+
 /** Beside the rear wheel to within this, the cop turns in. */
 const LINED_UP_M = 1.4;
 
@@ -1336,6 +1344,8 @@ export class PolicePursuitSystem extends System {
   private readonly crossers: PersonOnRoad[] = [];
   private readonly chaseCandidates: ChaseRoleCandidate[] = [];
   private readonly otherCopCoords: Array<{ x: number; z: number }> = [];
+  /** The player has stopped, and has not driven off since; never in an escape. */
+  private playerStands = false;
   /** Reused for the direct-seek waypoint, so a chase step allocates nothing. */
   private readonly leadPoint = { x: 0, z: 0 };
 
@@ -1360,9 +1370,11 @@ export class PolicePursuitSystem extends System {
 
     const { city } = cityRes;
     const { vehicle: player } = world.requireComponent(players[0], PlayerVehicleComponent);
-    const escape = this.escape;
+    const missions = world.getResource(MissionResource)?.manager;
+    // Won or lost, an escape's cops go back to the usual rules.
+    const escape = !missions || missions.eventRunning ? this.escape : null;
     this.calmSec = Math.max(0, this.calmSec - ctx.dt);
-    const missionState = world.getResource(MissionResource)?.manager.state ?? 'active';
+    const missionState = missions?.state ?? 'active';
     const policeImmune = (player.config.archetypeId === 'interceptor_gt' || this.calmSec > 0) && !escape;
     const playerSpeed = Math.hypot(player.velocity.x, player.velocity.z);
 
@@ -1495,6 +1507,11 @@ export class PolicePursuitSystem extends System {
       }
     }
 
+    // Shoved along by a cop, a car nobody drives still counts as standing.
+    const pedals = world.getComponent(players[0], VehicleInputComponent)?.inputs;
+    const driving = pedals !== undefined && (pedals.throttle > 0.1 || (pedals.brake > 0.1 && player.forwardSpeedMs < 0));
+    this.playerStands = !escape && (playerSpeed < this.tuning.bust.speedMs || (this.playerStands && !driving));
+
     const assignedRoles = assignPursuitRoles(this.chaseCandidates);
     if (this.chaseCandidates.length > 0 && !policeImmune) {
       this.chaseAgeSec += ctx.dt;
@@ -1543,14 +1560,17 @@ export class PolicePursuitSystem extends System {
         chasingNow = true;
         const inTeam = id === this.tail || id === this.boxers[0] || id === this.boxers[1];
         if (!inTeam) p.role = assignedRoles.get(id) ?? 'primary';
-        const stopped = this.mayArrest && playerSpeed < this.tuning.bust.speedMs;
-        if (this.arresting || (stopped && distToPlayer < this.tuning.bust.pullUpM)) {
-          steer.stop();
+        // Round a car that stands still they stop and wait; in an escape they go for it.
+        const roomM = this.playerStands ? this.roomToPlayer(world, cops, id, body, player.position, distToPlayer) : Infinity;
+        // Once there it stays, until the player drives off or is well clear.
+        p.holding = this.playerStands && roomM < (p.holding ? this.tuning.bust.rangeM - this.tuning.bust.pullUpM : 0);
+        if (this.arresting || p.holding) {
+          this.holdBeside(body, world.requireComponent(id, KinematicBodyComponent), player.position, distToPlayer, steer);
           continue;
         }
-        if (stopped && felt && distToPlayer < this.tuning.bust.brakeFromM && !crossesWater(city, body.position.x, body.position.z, player.position.x, player.position.z)) {
+        if (this.playerStands && felt && distToPlayer < this.tuning.bust.brakeFromM && !crossesWater(city, body.position.x, body.position.z, player.position.x, player.position.z)) {
           // Up to a stopped car, braking for it: at full tilt the cop would fly past and have to come round again.
-          const left = distToPlayer - this.tuning.bust.pullUpM;
+          const left = Math.max(0, roomM);
           steer.seek(player.position.x, player.position.z, this.tuning.bust.creepMs + Math.sqrt(2 * this.tuning.bust.brakeMs2 * left), 3.2, CHASE_CORNER_ACCEL);
           continue;
         }
@@ -1667,6 +1687,35 @@ export class PolicePursuitSystem extends System {
 
     this.anyChasing = chasingNow;
     this.searching = chasingNow && !felt;
+  }
+
+  /** Metres a cop can still drive towards a player who stands still: up to them, or to the cop who got there before it. */
+  private roomToPlayer(world: ECSWorld, cops: readonly EntityId[], me: EntityId, body: Readonly<AgentPhysicsBody>, player: Readonly<Vec3>, dist: number): number {
+    let room = dist - this.tuning.bust.pullUpM;
+    if (dist > this.tuning.bust.brakeFromM) return room;
+    const toX = (player.x - body.position.x) / dist;
+    const toZ = (player.z - body.position.z) / dist;
+    for (const id of cops) {
+      if (id === me || !world.requireComponent(id, ActiveComponent).active) continue;
+      const { position } = world.requireComponent(id, KinematicBodyComponent).body;
+      const dx = position.x - body.position.x;
+      const dz = position.z - body.position.z;
+      const along = dx * toX + dz * toZ;
+      if (along <= 0 || along > dist || Math.abs(dx * toZ - dz * toX) > COP_QUEUE_WIDTH_M) continue;
+      room = Math.min(room, along - this.tuning.bust.pullUpM);
+    }
+    return room;
+  }
+
+  /** Waits beside a player who stands still, with a gap left to drive off through. */
+  private holdBeside(body: Readonly<AgentPhysicsBody>, kin: KinematicBodyComponent, player: Readonly<Vec3>, dist: number, steer: SteeringComponent): void {
+    steer.stop();
+    if (this.arresting || dist >= this.tuning.bust.backOffM || dist < 0.1) return;
+    const ahead = (-Math.sin(body.headingRad) * (player.x - body.position.x) - Math.cos(body.headingRad) * (player.z - body.position.z)) / dist;
+    // Only as fast as it can stop by itself: a car told to wait does not brake while rolling back.
+    if (ahead < NOSE_TO_COS || Math.hypot(body.velocity.x, body.velocity.z) > BACK_OFF_MS) return;
+    steer.seek(player.x, player.z, 1, 3.2);
+    kin.reverseSec = Math.max(kin.reverseSec, 0.1);
   }
 
   /** Has the cops round the player work together, if the chase is hot and fast enough: who boxes in from where, and when to squeeze or nudge. */
@@ -2480,6 +2529,19 @@ const RIVAL_JUMP_M = 6;
 /** However tight the corner, a rival aims at least this far ahead. */
 const RIVAL_AIM_MIN_M = 9;
 
+/**
+ * Once an event's result is put away, its cars (rivals, a tailed car) are off
+ * the streets as soon as the player can't see them. True when `id` is one of
+ * those, gone or still waiting to go.
+ */
+function leavesUnseen(world: ECSWorld, city: CitySim | undefined, manager: MissionManager, id: EntityId, player: Readonly<Vec3>, scratch: StaticCollider[]): boolean {
+  if (manager.eventRunning || manager.resultShown) return false;
+  const active = world.requireComponent(id, ActiveComponent);
+  const { x, z } = world.requireComponent(id, KinematicBodyComponent).body.position;
+  if (active.active && (!city || !isSpotVisibleToPlayer(city, null, player.x, player.z, x, z, scratch))) active.active = false;
+  return true;
+}
+
 /** The line's sample nearest each gate, looking on from the gate before, as the line may come by a place twice. */
 function samplesAtGates(ribbon: TrackRibbon, course: RaceCourse): number[] {
   const { samples } = ribbon;
@@ -2664,6 +2726,10 @@ export class RivalRaceSystem extends System {
       const steer = world.requireComponent(id, SteeringComponent);
       if (!r.racesIn(mission.carClass)) {
         world.requireComponent(id, ActiveComponent).active = false;
+        steer.stop();
+        continue;
+      }
+      if (leavesUnseen(world, city, manager, id, player.position, this.losScratch)) {
         steer.stop();
         continue;
       }
@@ -2869,10 +2935,12 @@ export class RivalRaceSystem extends System {
  */
 export class TailTargetSystem extends System {
   public readonly name = 'TailTargetSystem';
+  private readonly scratch: StaticCollider[] = [];
 
   public update(world: ECSWorld, ctx: SystemContext): void {
     const missionRes = world.getResource(MissionResource);
-    const graph = world.getResource(CityResource)?.city.roadGraph;
+    const city = world.getResource(CityResource)?.city;
+    const graph = city?.roadGraph;
     const players = world.query(PlayerVehicleComponent);
     if (!missionRes || players.length === 0) return;
     const { manager } = missionRes;
@@ -2885,8 +2953,9 @@ export class TailTargetSystem extends System {
       const t = world.requireComponent(id, TailTargetComponent);
       const steer = world.requireComponent(id, SteeringComponent);
       const mine = t.missionId === mission.id && mission.tail !== undefined;
-      world.requireComponent(id, ActiveComponent).active = mine;
       steer.stop();
+      if (mine && leavesUnseen(world, city, manager, id, player.position, this.scratch)) continue;
+      world.requireComponent(id, ActiveComponent).active = mine;
       if (!mine || !mission.tail || manager.state !== 'active' || t.arrived) continue;
 
       const { body } = world.requireComponent(id, KinematicBodyComponent);

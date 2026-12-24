@@ -285,6 +285,8 @@ export class PoliceBrainComponent extends Component {
   public heatTimer = 0;
   /** Parked broadside across a street as part of a roadblock. */
   public roadblock = false;
+  /** Waiting beside a player who stands still. */
+  public holding = false;
   /** After ramming the player, seconds left backing off before the next lunge. */
   public ramCooldown = 0;
   /** Road waypoints toward the player while a building blocks the direct line (see planRoadRoute). */
