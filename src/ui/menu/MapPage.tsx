@@ -18,6 +18,7 @@ import { useTelemetry } from '../useTelemetry';
 import { getStage, rectOnStage, toStage, useStage } from '../stage';
 import { LockNote } from './LockNote';
 import { OnlineNote } from './OnlineNote';
+import { CANVAS_PX, coordinatesAt, coordinateText, mapPxPerMeter, mapToWorld, worldToMap } from './mapView';
 import { isLowScreen, mapPageLayout } from './menuLayout';
 
 interface SnapTarget {
@@ -28,8 +29,6 @@ interface SnapTarget {
   label: string;
 }
 
-/** The map is laid out in units of 1/560 of its side, whatever size it is shown at. */
-const CANVAS_PX = 560;
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 6;
 const ZOOM_STEP = 1.28;
@@ -169,6 +168,9 @@ export function MapPage({ onDrive }: { onDrive: () => void }) {
     lastY: 0,
     moved: false,
   });
+  const coordinatesRef = useRef<HTMLDivElement | null>(null);
+  /** The mouse over the map, as shares of its side; null when it is elsewhere, and for fingers. */
+  const cursorRef = useRef<{ x: number; y: number } | null>(null);
   const pinchRef = useRef<{ active: boolean; lastDist: number }>({ active: false, lastDist: 0 });
 
   const [hoverTarget, setHoverTarget] = useState<SnapTarget | null>(null);
@@ -198,8 +200,8 @@ export function MapPage({ onDrive }: { onDrive: () => void }) {
   }, []);
 
   const halfExtent = mapLayout?.halfExtent ?? 500;
-  const basePxPerMeter = (CANVAS_PX - 24) / Math.max(1, halfExtent * 2);
-  const pxPerMeter = basePxPerMeter * zoom;
+  const view = useMemo(() => ({ panX: pan.x, panZ: pan.z, zoom, halfExtent }), [pan, zoom, halfExtent]);
+  const pxPerMeter = mapPxPerMeter(view);
 
   const zoomBy = useCallback(
     (factor: number) => {
@@ -444,10 +446,7 @@ export function MapPage({ onDrive }: { onDrive: () => void }) {
     }
     ctx.restore();
 
-    const toPx = (wx: number, wz: number) => ({
-      x: CANVAS_PX * 0.5 + (wx - pan.x) * pxPerMeter,
-      y: CANVAS_PX * 0.5 + (wz - pan.z) * pxPerMeter,
-    });
+    const toPx = (wx: number, wz: number) => worldToMap(view, wx, wz);
 
     // Glowing Magenta GPS Street Route Line (if active)
     if (t.gpsPath && t.gpsPath.length >= 2) {
@@ -545,19 +544,37 @@ export function MapPage({ onDrive }: { onDrive: () => void }) {
     ctx.lineTo(CANVAS_PX * 0.5 + 5, 14);
     ctx.closePath();
     ctx.fill();
-  }, [mapLayout, events, hoverTarget, dropMode, t, pxPerMeter, pan, viewPx]);
+  }, [mapLayout, events, hoverTarget, dropMode, t, pxPerMeter, pan, view, viewPx]);
 
-  const mapPointerToWorld = (clientX: number, clientY: number) => {
+  /** Where on the map a pointer is, as shares of its side. */
+  const pointerOnMap = (clientX: number, clientY: number) => {
     const canvas = canvasRef.current;
-    if (!canvas || !mapLayout) return null;
+    if (!canvas) return null;
     const rect = rectOnStage(getStage(), canvas.getBoundingClientRect());
     const at = toStage(getStage(), clientX, clientY);
-    const nx = (at.x - rect.x) / Math.max(1, rect.w);
-    const ny = (at.y - rect.y) / Math.max(1, rect.h);
-    const px = nx * CANVAS_PX - CANVAS_PX * 0.5;
-    const py = ny * CANVAS_PX - CANVAS_PX * 0.5;
-    return snapWorldCoordinate(pan.x + px / pxPerMeter, pan.z + py / pxPerMeter, mapLayout, t.playerHeadingRad);
+    return { x: (at.x - rect.x) / Math.max(1, rect.w), y: (at.y - rect.y) / Math.max(1, rect.h) };
   };
+
+  const mapPointerToWorld = (clientX: number, clientY: number) => {
+    const at = pointerOnMap(clientX, clientY);
+    if (!at || !mapLayout) return null;
+    const place = mapToWorld(view, at.x, at.y);
+    return snapWorldCoordinate(place.x, place.z, mapLayout, t.playerHeadingRad);
+  };
+
+  // Written straight into its element: a move of the cursor renders and draws nothing.
+  const showCoordinates = (at: { x: number; y: number } | null) => {
+    const el = coordinatesRef.current;
+    if (!el) return;
+    const text = at && coordinatesAt(view, at.x, at.y);
+    el.textContent = text;
+    el.hidden = !text;
+  };
+
+  // The city can move under a cursor that stands still: by the wheel, the keys or the buttons.
+  useEffect(() => {
+    if (cursorRef.current) showCoordinates(cursorRef.current);
+  }, [view]);
 
   const triggerTravel = (x: number, z: number, yawRad: number, label: string) => {
     if (!world || !canFastTravel) return;
@@ -598,7 +615,7 @@ export function MapPage({ onDrive }: { onDrive: () => void }) {
     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300 px-1">
       <span>
         {hoverTarget
-          ? `${hoverTarget.label} (${hoverTarget.x}m, ${hoverTarget.z}m)`
+          ? `${hoverTarget.label} (${coordinateText(hoverTarget.x, hoverTarget.z)})`
           : dropMode
             ? touch
               ? 'Tap a street to drop in'
@@ -706,6 +723,10 @@ export function MapPage({ onDrive }: { onDrive: () => void }) {
             e.currentTarget.setPointerCapture(e.pointerId);
           }}
           onPointerMove={(e) => {
+            if (e.pointerType !== 'touch') {
+              cursorRef.current = pointerOnMap(e.clientX, e.clientY);
+              showCoordinates(cursorRef.current);
+            }
             if (dragRef.current.active && dragRef.current.pointerId === e.pointerId && !pinchRef.current.active) {
               const at = toStage(getStage(), e.clientX, e.clientY);
               const dxPx = at.x - dragRef.current.lastX;
@@ -737,6 +758,8 @@ export function MapPage({ onDrive }: { onDrive: () => void }) {
             if (e.currentTarget.hasPointerCapture(e.pointerId)) {
               e.currentTarget.releasePointerCapture(e.pointerId);
             }
+            // A finger has no cursor: the point it tapped stays shown.
+            if (wasClick && e.pointerType === 'touch') showCoordinates(pointerOnMap(e.clientX, e.clientY));
             if (wasClick && dropMode && canFastTravel) {
               const snap = mapPointerToWorld(e.clientX, e.clientY);
               if (snap) triggerTravel(snap.x, snap.z, snap.yawRad, snap.label);
@@ -745,7 +768,11 @@ export function MapPage({ onDrive }: { onDrive: () => void }) {
           onPointerCancel={() => {
             dragRef.current.active = false;
           }}
-          onPointerLeave={() => {
+          onPointerLeave={(e) => {
+            if (e.pointerType !== 'touch') {
+              cursorRef.current = null;
+              showCoordinates(null);
+            }
             if (!dragRef.current.active && dropMode) setHoverTarget(null);
             if (world && !world.fastTravel.active) world.clearFastTravelPrefetch();
           }}
@@ -757,6 +784,8 @@ export function MapPage({ onDrive }: { onDrive: () => void }) {
                 : 'cursor-default'
           }`}
         />
+
+        <div ref={coordinatesRef} hidden data-map="coordinates" className="pointer-events-none absolute bottom-2 left-2 bg-[#0c131d]/80 px-1.5 py-0.5 text-xs tabular-nums text-slate-300" />
 
         {!phone && (
           <>
