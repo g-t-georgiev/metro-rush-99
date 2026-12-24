@@ -1041,6 +1041,8 @@ export class GameWorld {
     window.addEventListener('pointerdown', this.unlockAudioHandler, { passive: true });
     window.addEventListener('keydown', this.unlockAudioHandler, { passive: true });
     this.handleResize();
+    // The first picture comes with its read-outs.
+    this.emitTelemetry();
     this.loop.start();
 
     void this.storage.connect('indexeddb', ['memory']).then(async () => {
@@ -1123,6 +1125,7 @@ export class GameWorld {
     this.settings.restore(state.settings);
     // The restored vehicle state wins over whatever the setters above touched.
     this.vehicle.restore(state.vehicle);
+    this.sim.showPlayerWhereItIs();
     this.chaseCam.snapToVehicle(this.camera, this.vehicle);
   }
 

@@ -191,14 +191,12 @@ export class Simulation {
 
     // The player's car.
     this.playerEntity = this.ecs.createEntity();
-    const tf = new TransformComponent();
-    vec3.copy(tf.position, this.vehicle.position);
-    vec3.copy(tf.prevPosition, this.vehicle.position);
     this.input = new VehicleInputComponent();
     this.ecs
-      .addComponent(this.playerEntity, TransformComponent, tf)
+      .addComponent(this.playerEntity, TransformComponent, new TransformComponent())
       .addComponent(this.playerEntity, VehicleInputComponent, this.input)
       .addComponent(this.playerEntity, PlayerVehicleComponent, new PlayerVehicleComponent(this.vehicle));
+    this.showPlayerWhereItIs();
 
     // AI traffic, police, rivals and pedestrians.
     this.population = resolvePopulation(level, catalog, options.theme);
@@ -434,18 +432,22 @@ export class Simulation {
     this.car.loadState({ sinkTimer: 0, sinkAt: { x: 0, y: 0, z: 0 } });
     if (repair) this.vehicle.repairAll();
     this.vehicle.settleToGroundHeight(x, z, yawRad, this.city.groundHeightAt, hintY);
-    const tf = this.ecs.getComponent(this.playerEntity, TransformComponent);
-    if (tf) {
-      vec3.copy(tf.position, this.vehicle.position);
-      vec3.copy(tf.prevPosition, this.vehicle.position);
-      quat.copy(tf.rotation, this.vehicle.rotation);
-      quat.copy(tf.prevRotation, this.vehicle.rotation);
-    }
+    this.showPlayerWhereItIs();
     this.prevReplayGear = null;
+  }
+
+  /** Draws the player's car at its vehicle's pose from now on, for a car put somewhere: a frame may come before the next step. */
+  public showPlayerWhereItIs(): void {
+    const tf = this.ecs.requireComponent(this.playerEntity, TransformComponent);
+    vec3.copy(tf.position, this.vehicle.position);
+    vec3.copy(tf.prevPosition, this.vehicle.position);
+    quat.copy(tf.rotation, this.vehicle.rotation);
+    quat.copy(tf.prevRotation, this.vehicle.rotation);
   }
 
   public resetVehicle(): void {
     this.car.teleport(this.missions.getCurrentMission().spawn);
+    this.showPlayerWhereItIs();
     this.prevReplayGear = null;
   }
 
@@ -478,6 +480,7 @@ export class Simulation {
     if (m.kind === 'rampage') this.resetArenaProps();
     this.city.setCircuitMode(m.kind === 'circuit');
     this.car.teleport(m.spawn);
+    this.showPlayerWhereItIs();
     this.vehicle.cleanShifts = 0;
     this.vehicle.overRevEvents = 0;
     if (this.stickShiftMode) {
