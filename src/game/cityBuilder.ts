@@ -1,3 +1,4 @@
+import { runSteps, type Steps } from '@metro/sim/engine/steps';
 import { Material } from '@metro/content';
 import { mat4, Mat4, quat, vec3, Vec3 } from '@metro/sim/engine/math';
 import {
@@ -31,7 +32,7 @@ import { SIDEWALK_M } from '@metro/sim/game/cityBake';
 import { RaisedRoadIndex } from './raisedRoads';
 import { signalMastScale } from './signalMasts';
 import { inBox, placeStreetTrees, StreetTree, wallGrid } from './streetTrees';
-import { LAMP_ARM_M, LAMP_HEIGHT_M, placeStreetLamps, StreetLamp } from './streetLights';
+import { LAMP_ARM_M, LAMP_HEIGHT_M, StreetLamp, streetLampSteps } from './streetLights';
 import { buildSweptRoadMeshes } from '../engine/trackSweepMesh';
 import type { TextureMipStreamer } from '../engine/mipStreamer';
 import {
@@ -167,15 +168,24 @@ export interface CityWorldOptions {
   streaming?: boolean;
   mipStreamer?: TextureMipStreamer;
   initialFocus?: Vec3;
+  /** Told how to free what the renderer does not own (the streaming worker), as soon as it exists. */
+  own?: (dispose: () => void) => void;
 }
 
-export function createCityWorld(
+export function createCityWorld(...args: Parameters<typeof cityWorldSteps>): CityWorld {
+  return runSteps(cityWorldSteps(...args));
+}
+
+/** `createCityWorld`, with places to take a break. */
+export function* cityWorldSteps(
   renderer: WebGL2Renderer,
   textures: ProceduralTextureSet,
   sim: CitySim,
   mapColors?: Partial<Record<Material, string>>,
   options: CityWorldOptions = {},
-): CityWorld {
+): Steps<CityWorld> {
+  /** Marks a place for a break; `done` is a rough share of the roads or of the dressing. */
+  const at = (part: 'roadworks' | 'dressing', done: number) => ({ part, done });
   const { bake } = sim;
   const { halfExtent, avenuesX, streetsZ } = bake;
   const staticRenderItems: RenderItem[] = [];
@@ -248,6 +258,7 @@ export function createCityWorld(
 
   const capped = new Set<string>();
   for (let ei = 0; ei < bake.pathEdges.length; ei++) {
+    if (ei % 8 === 0) yield at('roadworks', (ei / bake.pathEdges.length) * 0.15);
     const e = bake.pathEdges[ei];
     const A = roadNodes[e.a];
     const B = roadNodes[e.b];
@@ -276,6 +287,7 @@ export function createCityWorld(
   // Sidewalks along the streets drawn as paths (one mesh per tile, like the roads).
   const kerbed = new Set<string>();
   for (let si = 0; si < bake.sidewalkEdges.length; si++) {
+    if (si % 8 === 0) yield at('roadworks', 0.15 + (si / bake.sidewalkEdges.length) * 0.1);
     const e = bake.sidewalkEdges[si];
     const A = roadNodes[e.a];
     const B = roadNodes[e.b];
@@ -296,6 +308,7 @@ export function createCityWorld(
     }
   }
   for (let di = 0; di < bake.deckEdges.length; di++) {
+    if (di % 8 === 0) yield at('roadworks', 0.25 + (di / bake.deckEdges.length) * 0.2);
     const e = bake.deckEdges[di];
     const A = roadNodes[e.a];
     const B = roadNodes[e.b];
@@ -317,6 +330,7 @@ export function createCityWorld(
     (e.oneWay ? tile.roadOneWay : tile.road).push({ mesh: top, x: mx, y: my, z: mz, yaw });
     tile.concrete.push({ mesh: body, x: mx, y: my, z: mz, yaw });
   }
+  yield at('roadworks', 0.45);
   for (const [id, outline] of bake.deckPads) {
     if (boundaryStubNodes.has(id)) continue;
     const n = roadNodes[id];
@@ -327,6 +341,7 @@ export function createCityWorld(
     tile.roadPlain.push({ mesh: top, x: n.x, y: y + 0.008, z: n.z });
     tile.concrete.push({ mesh: body, x: n.x, y: y + 0.006, z: n.z });
   }
+  yield at('roadworks', 0.47);
   // The wedges beside roads that part, a hair over the road they lie on.
   for (const w of bake.deckWedges) {
     const { x, z } = w.collider.center;
@@ -437,7 +452,9 @@ export function createCityWorld(
       (oneWayEnds.has(x.node) ? outTile.roadOneWay : outTile.road).push({ mesh: strip, x: mx, y: exitY, z: mz, yaw: Math.atan2(x.dirX, x.dirZ) });
     }
   }
+  let tilesDone = 0;
   for (const t of tiles.values()) {
+    yield at('roadworks', 0.5 + (tilesDone++ / tiles.size) * 0.5);
     for (const [parts, texture] of [
       [t.walk, textures.sidewalkTile],
       [t.roadPlain, textures.asphaltPlain],
@@ -485,6 +502,7 @@ export function createCityWorld(
     }
   }
 
+  yield at('dressing', 0);
   // 2. River channel and its quay walls.
   const { river } = bake;
   if (river) {
@@ -567,6 +585,7 @@ export function createCityWorld(
   });
 
 
+  yield at('dressing', 0.05);
   // 4. Sidewalks, plazas and lawns.
   for (const r of bake.pavedRects) {
     const w = r.x1 - r.x0;
@@ -595,13 +614,17 @@ export function createCityWorld(
   flat(bake.pavedPolys.areas, textures.sidewalkTile, 6, 0.011);
   flat(bake.water.areas, textures.waterRiver, 24, 0.016);
 
+  yield at('dressing', 0.1);
   // 5. Buildings, landmarks, ramps, circuit barriers, storefront awnings and neon signs.
   const neonSigns: Array<{ x: number; y: number; z: number; sx: number; sy: number; sz: number; yaw: number; tint: RGBA }> = [];
   const awnings: Array<{ x: number; y: number; z: number; sx: number; sy: number; sz: number; yaw: number; tint: RGBA }> = [];
   let streamingDirector: CityStreamingDirector | undefined;
   if (options.streaming) {
     streamingDirector = new CityStreamingDirector(renderer, textures, bake, options.mipStreamer);
-    streamingDirector.warmRadiusImmediate(options.initialFocus ?? { x: 0, y: 0, z: 0 }, 360);
+    const director = streamingDirector;
+    options.own?.(() => director.dispose());
+    yield* director.warmRadiusSteps(options.initialFocus ?? { x: 0, y: 0, z: 0 }, 360);
+    yield at('dressing', 0.15);
     for (const piece of bake.pieces) {
       if (piece.circuitOnly) {
         addPiece(renderer, textures, piece, circuitRenderItems, neonSigns, awnings);
@@ -614,6 +637,7 @@ export function createCityWorld(
       addPiece(renderer, textures, piece, piece.circuitOnly ? circuitRenderItems : staticRenderItems, neonSigns, awnings);
     }
   }
+  yield at('dressing', 0.2);
   const neonSignBatch = renderer.createInstancedBatch(
     renderer.uploadMesh(createBoxMesh(1, 1, 1, [1, 1, 1])),
     textures.white,
@@ -662,6 +686,7 @@ export function createCityWorld(
     renderer.uploadInstancedBatch(awningBatch, ai);
   }
 
+  yield at('dressing', 0.3);
   // 6. Fixed bridge decks.
   /** Both side rails of a bridge lying along x, seen from its middle: `y` is their foot. */
   const sideRails = (lengthM: number, widthM: number, y: number) => {
@@ -724,6 +749,7 @@ export function createCityWorld(
     }
   }
 
+  yield at('dressing', 0.35);
   // 9. Instanced breakable props.
   const crateMesh = renderer.uploadMesh(createBoxMesh(1.3, 1.3, 1.3, [1, 1, 1], 1));
   const barrelMesh = renderer.uploadMesh(createCylinderMesh(0.52, 0.52, 1.35, 10, [1, 1, 1]));
@@ -779,6 +805,7 @@ export function createCityWorld(
   };
   updatePropInstances(1);
 
+  yield at('dressing', 0.45);
   // 10. Traffic signals: cantilever mast pole + dark visored housing (static batch),
   // plus active glowing lenses on the cantilever, pole head, and pedestrian walk/don't-walk box.
   const raised = new RaisedRoadIndex(bake);
@@ -887,6 +914,7 @@ export function createCityWorld(
   };
   updateSignals(0);
 
+  yield at('dressing', 0.55);
   // 11. Continental crosswalks (zebra stripes + approaching lane stop bars) over every paved road leg.
   const markings: Array<{ x: number; z: number; sx: number; sz: number; yaw: number }> = [];
   for (const { node, span, halfWidth, stopBar } of bake.roadGraph.crosswalks ?? []) {
@@ -935,7 +963,8 @@ export function createCityWorld(
   renderer.uploadInstancedBatch(crosswalkBatch, markings.length);
 
   // Street lamps (roadmap 4.2): a post with an arm, and a head that glows after dark.
-  const streetLamps = placeStreetLamps(bake, sim);
+  yield at('dressing', 0.65);
+  const streetLamps = yield* streetLampSteps(bake, sim);
   const lampPostMesh = renderer.uploadMesh(
     mergePlacedMeshes([
       { mesh: createBoxMesh(0.24, LAMP_HEIGHT_M, 0.24, [0.32, 0.34, 0.38]), x: 0, y: LAMP_HEIGHT_M * 0.5, z: 0 },
@@ -964,10 +993,12 @@ export function createCityWorld(
       renderer.uploadInstancedBatch(lampHeadBatch, streetLamps.length);
   }
 
+  yield at('dressing', 0.7);
   // 12. By-district street dressing: palms / canopy trees, sidewalk benches & downtown kerb grates.
   const isLA = bake.levelId === 'midtown';
   const walls = wallGrid(bake);
   const trees = placeStreetTrees(bake, sim.getSurfaceAt, walls, raised);
+  yield at('dressing', 0.8);
   const benchSpots: Array<{ x: number; z: number; yaw: number }> = [];
   const grateSpots: Array<{ x: number; z: number; yaw: number }> = [];
 
@@ -1007,6 +1038,7 @@ export function createCityWorld(
     }
   }
 
+  yield at('dressing', 0.85);
   const palmMesh = renderer.uploadMesh(
     mergePlacedMeshes([
       { mesh: createCylinderMesh(0.18, 0.3, 8.2, 6, [0.46, 0.36, 0.25]), x: 0, y: 4.1, z: 0 },
@@ -1052,6 +1084,7 @@ export function createCityWorld(
     renderer.uploadInstancedBatch(canopyBatch, canopies.length);
   }
 
+  yield at('dressing', 0.9);
   const benchMesh = renderer.uploadMesh(
     mergePlacedMeshes([
       { mesh: createBoxMesh(1.8, 0.08, 0.52, [0.56, 0.36, 0.2]), x: 0, y: 0.44, z: 0 },
@@ -1208,6 +1241,7 @@ export function createCityWorld(
   };
   // The same object as the sim, so systems holding either see one city.
   const cityWorld: CityWorld = Object.assign(sim, visuals);
+  yield at('dressing', 0.95);
   updateVisuals(0);
   if (streamingDirector) {
     const focus = options.initialFocus ?? { x: 0, y: 0, z: 0 };

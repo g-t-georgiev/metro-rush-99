@@ -43,6 +43,7 @@ const browserClock: BuildClock = {
 export class BuildRunner<T> {
   private state: 'ready' | 'running' | 'over' = 'ready';
   private progress = 0;
+  private part = '';
 
   constructor(
     private readonly steps: Steps<T>,
@@ -68,14 +69,13 @@ export class BuildRunner<T> {
     if (this.state !== 'running') return;
     const until = this.clock.now() + SLICE_MS;
     let wait = false;
+    let result: { value: T } | null = null;
     try {
       do {
         const next = this.steps.next();
         if (next.done) {
-          this.state = 'over';
-          this.callbacks.onProgress?.('', 1);
-          this.callbacks.onDone(next.value);
-          return;
+          result = { value: next.value };
+          break;
         }
         this.progress = Math.max(this.progress, this.share(next.value.part, next.value.done));
         this.part = next.value.part;
@@ -86,11 +86,15 @@ export class BuildRunner<T> {
       this.callbacks.onError(error);
       return;
     }
+    if (result) {
+      this.state = 'over';
+      this.callbacks.onProgress?.(this.part, 1);
+      this.callbacks.onDone(result.value);
+      return;
+    }
     this.callbacks.onProgress?.(this.part, this.progress);
     if (this.state === 'running') this.clock.later(this.slice, wait ? WAIT_MS : 0);
   };
-
-  private part = '';
 
   private share(part: string, done: number): number {
     let before = 0;

@@ -173,6 +173,22 @@ skill says something else, these rules win:
   `Simulation` with renderer, camera, particles, audio, input and network),
   `GameHost.ts` (owns the world and its loop outside React) and the typed game
   event bus (`events/`).
+  A world is built in steps, so the page never stands still: long work is a
+  generator (`Steps`, `packages/sim/src/engine/steps.ts`) that yields the part
+  it is on, and `runSteps` runs the same code in one go for the server, the
+  tests and the editor (`bakeLevel` and `bakeLevelSteps`, `createCityWorld` and
+  `cityWorldSteps`, ...). `loading/BuildRunner.ts` runs `gameWorldSteps` in
+  10 ms slices for every start, city or theme change, play-test reload and
+  restored graphics context; a newer request cancels it, and what was made is
+  freed in the generators' `finally` (hand anything the renderer does not own to
+  `own`). `loading/buildParts.ts` holds each part's share of the bar and its
+  line; a new part must be listed there. In a loop that takes over about 20 ms,
+  add a `yield`, never change the order of the work. Shaders are all started
+  first and compiled in parallel (`engine/programs.ts`: a pass lists its own in
+  `..._PROGRAMS`), and `engine/warmUp.ts` draws each program and state once
+  behind the loading screen: add a new material or blend state to its card.
+  `ui/LoadingScreen.tsx` shows the bar (after 150 ms on a rebuild) and, if a
+  step throws, the error with a Reload button.
 - `packages/sim` (`@metro/sim`) — the game with no presentation:
   `sim/Simulation.ts` (city, player car, AI and mission, stepped from player
   inputs), the city bake and sim, road graph, missions, vehicles, content

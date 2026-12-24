@@ -292,6 +292,8 @@ export class TrafficAISystem extends System {
   private readonly wayIn: EdgeExit[] = [];
   /** Where cars were put this step, so two never land on one spot. */
   private readonly placed: Array<{ x: number; z: number }> = [];
+  /** Which road nodes the player can see, worked out once per step: every car looking for a place asks about the same ones. */
+  private readonly nodeSeen = new Map<number, boolean>();
   private lastStats = { activeTraffic: 0, innerTraffic: 0, promotedPhysics: 0, targetQuota: 0 };
 
   public getBubbleStats() {
@@ -334,9 +336,13 @@ export class TrafficAISystem extends System {
       const dz = n.z - this.bubbleCenter.z;
       const d2 = dx * dx + dz * dz;
       if (d2 < minSq || d2 > maxSq) continue;
-      if (!isSpotVisibleToPlayer(city, this.frustum, playerX, playerZ, n.x, n.z, this.losScratch) && this.spotFree(n.x, n.z)) {
-        return n.id;
+      if (!this.spotFree(n.x, n.z)) continue;
+      let seen = this.nodeSeen.get(n.id);
+      if (seen === undefined) {
+        seen = isSpotVisibleToPlayer(city, this.frustum, playerX, playerZ, n.x, n.z, this.losScratch);
+        this.nodeSeen.set(n.id, seen);
       }
+      if (!seen) return n.id;
     }
     return -1;
   }
@@ -646,6 +652,7 @@ export class TrafficAISystem extends System {
     }
 
     this.placed.length = 0;
+    this.nodeSeen.clear();
     const canRecycleOuterBubble = useSpatialBubble && (this.frustum !== null || (city.bake?.edgeExits?.length ?? 0) < 2);
     let innerTraffic = 0;
     for (let i = 0; i < agents.length; i++) {

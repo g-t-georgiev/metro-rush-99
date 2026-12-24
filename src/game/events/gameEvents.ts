@@ -7,7 +7,7 @@ import type { TelemetrySnapshot } from '../gameWorld';
 import type { MissionKind } from '@metro/sim/game/missions';
 import { GameEventBus } from './GameEventBus';
 
-export type HostStatus = 'detached' | 'running' | 'context-lost' | 'error';
+export type HostStatus = 'detached' | 'loading' | 'running' | 'context-lost' | 'error';
 
 export interface HostState {
   status: HostStatus;
@@ -21,8 +21,10 @@ export interface HostState {
  * subscribers can read the latest value.
  */
 export interface GameEventMap {
-  /** Host lifecycle: running, paused, WebGL context lost, init error. */
+  /** Host lifecycle: loading, running, paused, WebGL context lost, init error. */
   HOST_STATE: HostState;
+  /** While a world is built (`loading`): the part it is on and the share done (0..1). */
+  BUILD_PROGRESS: { city: CitySelection; part: string; progress: number };
   /** A (re)built world is up; carries the static minimap layout. */
   WORLD_READY: { mapLayout: CityMapLayout; city: CitySelection };
   /** HUD snapshot, published at a fixed rate (GameWorld.TELEMETRY_HZ), not every frame. */
@@ -45,6 +47,6 @@ export interface GameEventMap {
 
 export type GameEventName = keyof GameEventMap;
 
-export type GameStateEventKey = 'HOST_STATE' | 'WORLD_READY' | 'TELEMETRY' | 'NETWORK_STATUS' | 'STORAGE_STATUS';
+export type GameStateEventKey = 'HOST_STATE' | 'BUILD_PROGRESS' | 'WORLD_READY' | 'TELEMETRY' | 'NETWORK_STATUS' | 'STORAGE_STATUS';
 
 export type GameEvents = GameEventBus<GameEventMap>;

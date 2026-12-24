@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { TouchControls } from './components/TouchControls';
 import { useGameCanvas, useGameEventListener, useGameWorld, useHostState, useMenuOpen } from './hooks';
+import { HostProblem, LoadingScreen } from './ui/LoadingScreen';
 import { GameMenu, type MenuPage } from './ui/menu/GameMenu';
 import { keyName } from './ui/menu/keyName';
 import { MenuButtons } from './ui/hud/MenuButtons';
@@ -44,13 +45,10 @@ function detectTouchDevice(): boolean {
 export default function App() {
   const canvasRef = useGameCanvas();
   const world = useGameWorld();
-  const host = useHostState();
+  const loading = useHostState().status === 'loading';
   const retroMode = useTelemetry((s) => s.retroMode);
   const transmissionMode = useTelemetry((s) => s.transmissionMode);
   const replayActive = useTelemetry((s) => s.replayActive);
-
-  const webglError = host.status === 'error' ? host.errorMessage : null;
-  const contextLost = host.status === 'context-lost';
 
   /** The page the menu is on, null while driving. */
   const [menu, setMenu] = useState<MenuPage | null>(null);
@@ -74,6 +72,7 @@ export default function App() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (loading) return;
       // The key mapper is waiting for a key: it gets this one, Escape too.
       if (world?.input.keyboard.capturing) return;
       if (e.key === 'Escape') {
@@ -91,7 +90,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [menu, lastPage, replayActive, world, openMenu, drive]);
+  }, [menu, lastPage, replayActive, loading, world, openMenu, drive]);
 
   return (
     <div className="relative h-full w-full overflow-hidden bg-slate-950 select-none touch-none">
@@ -99,20 +98,6 @@ export default function App() {
       <canvas ref={canvasRef} className={`w-full h-full block touch-none ${retroMode ? 'pixelated-canvas' : ''}`} />
       <TransitionOverlays />
       {replayActive && <ReplayTheatreOverlay />}
-
-      {/* WebGL2 Fallback / Context Loss Overlay */}
-      {(webglError || contextLost) && (
-        <div className="absolute inset-0 z-50 flex items-center justify-center bg-slate-950/95 p-6">
-          <div className="max-w-md border border-slate-800 bg-slate-900 p-6 text-slate-100">
-            <h1 className="font-display text-2xl font-bold text-amber-400">
-              {contextLost ? 'WebGL2 Context Paused' : 'WebGL2 Unavailable'}
-            </h1>
-            <p className="mt-2 text-sm text-slate-300">
-              {webglError ?? 'Graphics hardware context was interrupted. Waiting for restoration.'}
-            </p>
-          </div>
-        </div>
-      )}
 
       {!replayActive && (
         <>
@@ -156,6 +141,9 @@ export default function App() {
       )}
 
       {menu && <GameMenu page={menu} onPage={openMenu} onDrive={drive} touchEnabled={touchEnabled} onToggleTouch={() => setTouchEnabled((v) => !v)} />}
+
+      <LoadingScreen />
+      <HostProblem />
     </div>
   );
 }

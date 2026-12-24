@@ -6,14 +6,21 @@ import type {
   GameStateEventKey,
   HostState,
 } from './events/gameEvents';
-import { GameSessionState, GameWorld } from './gameWorld';
+import type { Steps } from '@metro/sim/engine/steps';
+import type { GameSessionState, GameWorld } from './gameWorld';
+import { BUILD_WEIGHTS } from './loading/buildParts';
+import { type BuildClock, BuildRunner } from './loading/BuildRunner';
+import { gameWorldSteps } from './loading/gameWorldSteps';
 import { ContentFormat } from '@metro/content';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { openRoomId } from '../network/sessionParams';
 import { levelPacks } from './content/levelPacks';
 import { CityPreference, CitySelection, validCity } from './services/CityPreference';
 
-type WorldFactory = (canvas: HTMLCanvasElement, events: GameEvents, city: CitySelection) => GameWorld;
+/** Makes a world: at once, or in steps that `BuildRunner` takes while the loading screen shows. */
+type WorldFactory = (canvas: HTMLCanvasElement, events: GameEvents, city: CitySelection) => GameWorld | Steps<GameWorld>;
+
+const inSteps = (made: GameWorld | Steps<GameWorld>): made is Steps<GameWorld> => 'next' in made;
 
 const DETACHED: HostState = { status: 'detached', paused: false, errorMessage: null };
 
@@ -29,6 +36,8 @@ export class GameHost {
   public readonly events: GameEvents = new GameEventBus<GameEventMap>();
 
   private world: GameWorld | null = null;
+  /** The world being built, if any: there is never both a world and a build. */
+  private build: BuildRunner<GameWorld> | null = null;
   private canvas: HTMLCanvasElement | null = null;
   private canvasSize: ResizeObserver | null = null;
   private readonly latest = new Map<GameStateEventKey, unknown>();
@@ -45,16 +54,17 @@ export class GameHost {
   private nextRoom: string | null = null;
 
   constructor(
-    createWorld: WorldFactory = (canvas, events, city) => new GameWorld(canvas, events, city),
+    createWorld: WorldFactory = gameWorldSteps,
     private readonly cityPreference: CityPreference = new CityPreference(undefined, undefined, DEV_TOOLS),
     /** Gets a level this device lacks (a downloadable city a room plays); true once it is in the catalog. */
     private readonly ensureLevel: (levelId: string) => Promise<boolean> = (id) => levelPacks.ensureLevel(id),
+    private readonly buildClock?: BuildClock,
   ) {
     this.createWorld = createWorld;
     this.city = cityPreference.load();
     this.latest.set('HOST_STATE', DETACHED);
     // Cache every state event so late subscribers (and useSyncExternalStore) see the latest value.
-    const stateKeys: GameStateEventKey[] = ['HOST_STATE', 'WORLD_READY', 'TELEMETRY', 'NETWORK_STATUS', 'STORAGE_STATUS'];
+    const stateKeys: GameStateEventKey[] = ['HOST_STATE', 'BUILD_PROGRESS', 'WORLD_READY', 'TELEMETRY', 'NETWORK_STATUS', 'STORAGE_STATUS'];
     for (const key of stateKeys) {
       this.events.on(key, (payload) => {
         this.latest.set(key, payload);
@@ -92,12 +102,12 @@ export class GameHost {
     this.city = next;
     this.cityPreference.save(next);
     if (!sameLevel) this.nextRoom = roomId ?? openRoomId(next.levelId);
-    if (!this.world) return;
-    const state = this.world.captureSessionState();
-    if (sameLevel) this.pendingRestore = state;
-    else this.pendingPreferences = state;
-    this.stopWorld();
-    this.startWorld();
+    this.keepSession();
+    if (!sameLevel) {
+      this.pendingPreferences = this.pendingRestore ?? this.pendingPreferences;
+      this.pendingRestore = null;
+    }
+    this.rebuild();
   }
 
   /**
@@ -130,8 +140,18 @@ export class GameHost {
    * in the catalog.
    */
   public reloadLevel(): void {
-    if (!this.world) return;
-    this.pendingRestore = this.world.captureSessionState();
+    this.keepSession();
+    this.rebuild();
+  }
+
+  /** Keeps the running world's state for the next one. While one is being built, what it was to get stays kept. */
+  private keepSession(): void {
+    if (this.world) this.pendingRestore = this.world.captureSessionState();
+  }
+
+  /** Builds the world again, in place of the running one or the one being built; nothing without either. */
+  private rebuild(): void {
+    if (!this.world && !this.build) return;
     this.stopWorld();
     this.startWorld();
   }
@@ -198,17 +218,54 @@ export class GameHost {
   private startWorld(): void {
     const canvas = this.canvas;
     if (!canvas) return;
-    let world: GameWorld;
+    const { city } = this;
     try {
-      world = this.createWorld(canvas, this.events, this.city);
+      const made = this.createWorld(canvas, this.events, city);
+      if (!inSteps(made)) {
+        this.openWorld(made);
+        return;
+      }
+      this.build = new BuildRunner(
+        made,
+        BUILD_WEIGHTS,
+        {
+          onProgress: (part, progress) => this.events.emit('BUILD_PROGRESS', { city, part, progress }),
+          onDone: (world) => {
+            this.build = null;
+            try {
+              this.openWorld(world);
+            } catch (err) {
+              this.fail(err);
+            }
+          },
+          onError: (err) => {
+            this.build = null;
+            this.fail(err);
+          },
+        },
+        this.buildClock,
+      );
+      this.events.emit('BUILD_PROGRESS', { city, part: '', progress: 0 });
+      this.setState({ status: 'loading', errorMessage: null });
+      this.build.start();
     } catch (err) {
-      this.setState({
-        status: 'error',
-        errorMessage: err instanceof Error ? err.message : 'Unable to initialize WebGL2 context.',
-      });
+      this.fail(err);
+    }
+  }
+
+  private fail(err: unknown): void {
+    this.stopWorld();
+    // The graphics card went away meanwhile: that has its own message, and the world is built again when it is back.
+    if (this.canvas?.getContext?.('webgl2')?.isContextLost()) {
+      this.setState({ status: 'context-lost' });
       return;
     }
+    console.error('[GameHost] could not build the world', err);
+    this.setState({ status: 'error', errorMessage: err instanceof Error ? err.message : String(err) });
+  }
 
+  private openWorld(world: GameWorld): void {
+    this.world = world;
     if (this.pendingRestore) {
       try {
         world.restoreSessionState(this.pendingRestore);
@@ -229,7 +286,6 @@ export class GameHost {
     world.roomOnStart = this.nextRoom;
     this.nextRoom = null;
     world.realtime.onRoomOnOtherLevel = (roomId, levelId) => this.followRoom(roomId, levelId);
-    this.world = world;
     const unsubNet = world.realtime.subscribe((snap) => {
       this.events.emit('NETWORK_STATUS', snap);
       // Somebody joined or left while the menu is open.
@@ -249,6 +305,8 @@ export class GameHost {
   }
 
   private stopWorld(): void {
+    this.build?.cancel();
+    this.build = null;
     this.teardownWorldBindings?.();
     this.teardownWorldBindings = null;
     if (this.world) {
@@ -281,7 +339,7 @@ export class GameHost {
     // preventDefault tells the browser we will handle restoration.
     e.preventDefault();
     // CPU-side state is still intact: keep it so the rebuilt world picks up where this one was.
-    if (this.world) this.pendingRestore = this.world.captureSessionState();
+    this.keepSession();
     this.stopWorld();
     this.setState({ status: 'context-lost' });
   };

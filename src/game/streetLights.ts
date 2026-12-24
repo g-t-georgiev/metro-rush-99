@@ -1,3 +1,4 @@
+import { runSteps, type Steps } from '@metro/sim/engine/steps';
 import { boxLocalPoint, SpatialHashGrid, StaticCollider } from '@metro/sim/engine/physics';
 import type { SurfaceType } from '@metro/sim/engine/physics';
 import type { CityBake } from '@metro/sim/game/cityBake';
@@ -66,6 +67,11 @@ function insideSolid(site: LampSite, x: number, z: number): boolean {
  * with them, so the simulation and the server never see them.
  */
 export function placeStreetLamps(bake: CityBake, site: LampSite): StreetLamp[] {
+  return runSteps(streetLampSteps(bake, site));
+}
+
+/** `placeStreetLamps`, with places to take a break. */
+export function* streetLampSteps(bake: CityBake, site: LampSite): Steps<StreetLamp[]> {
   const lamps: StreetLamp[] = [];
   const nodes = bake.roadGraph.nodes;
   const cells = new Map<string, StreetLamp[]>();
@@ -178,8 +184,11 @@ export function placeStreetLamps(bake: CityBake, site: LampSite): StreetLamp[] {
     return false;
   };
 
-  const lay = (edges: CityBake['groundEdges'], deck: boolean): void => {
+  const total = bake.groundEdges.length + bake.deckEdges.length;
+  let done = 0;
+  const lay = function* (edges: CityBake['groundEdges'], deck: boolean): Steps<void> {
     for (const e of edges) {
+      if (done++ % 8 === 0) yield { part: 'lamps', done: done / total };
       const A = nodes[e.a];
       const B = nodes[e.b];
       const dx = B.x - A.x;
@@ -226,7 +235,7 @@ export function placeStreetLamps(bake: CityBake, site: LampSite): StreetLamp[] {
       }
     }
   };
-  lay(bake.groundEdges, false);
-  lay(bake.deckEdges, true);
+  yield* lay(bake.groundEdges, false);
+  yield* lay(bake.deckEdges, true);
   return lamps;
 }

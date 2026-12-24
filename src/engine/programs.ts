@@ -5,6 +5,9 @@ export interface ProgramSource {
   fs: string;
 }
 
+/** How soon to look again whether a program nobody wants has finished compiling. */
+const DISPOSE_RETRY_MS = 100;
+
 interface Pending extends ProgramSource {
   program: WebGLProgram;
   shaders: WebGLShader[];
@@ -19,25 +22,24 @@ interface Pending extends ProgramSource {
  */
 export class ProgramSet {
   private readonly pending: Pending[];
+  private readonly parallel: { COMPLETION_STATUS_KHR: number } | null;
 
   constructor(
     private readonly gl: WebGL2RenderingContext,
     sources: readonly ProgramSource[],
   ) {
+    this.parallel = gl.getExtension('KHR_parallel_shader_compile') as { COMPLETION_STATUS_KHR: number } | null;
     this.pending = sources.map((s) => this.begin(s));
   }
 
   /** Waits until all are ready, without holding up the page. */
   public *ready(part: string): Steps<void> {
-    const parallel = this.gl.getExtension('KHR_parallel_shader_compile') as { COMPLETION_STATUS_KHR: number } | null;
     const { pending } = this;
-    if (parallel) {
-      for (;;) {
-        const done = pending.filter((p) => this.gl.getProgramParameter(p.program, parallel.COMPLETION_STATUS_KHR) !== false).length;
-        // A lost context never finishes them: the check below says so.
-        if (done === pending.length || this.gl.isContextLost()) break;
-        yield { part, done: done / (pending.length + 1), wait: true };
-      }
+    // A lost context never finishes them: it counts as done, and the check below says so.
+    for (;;) {
+      const busy = pending.filter((p) => this.compiling(p)).length;
+      if (busy === 0) break;
+      yield { part, done: (pending.length - busy) / (pending.length + 1), wait: true };
     }
     for (let i = 0; i < pending.length; i++) {
       this.check(pending[i]);
@@ -53,12 +55,29 @@ export class ProgramSet {
     return program.program;
   }
 
-  /** Deletes the ones nobody took. */
+  /**
+   * Deletes the ones nobody took. One still being compiled goes once it is
+   * done: Chrome keeps asking after it, and each time logs an error if it is gone.
+   */
   public dispose(): void {
+    const { gl } = this;
+    const busy: Pending[] = [];
     for (const p of this.pending.splice(0)) {
-      for (const shader of p.shaders) this.gl.deleteShader(shader);
-      this.gl.deleteProgram(p.program);
+      if (this.compiling(p)) {
+        busy.push(p);
+        continue;
+      }
+      for (const shader of p.shaders) gl.deleteShader(shader);
+      gl.deleteProgram(p.program);
     }
+    if (busy.length === 0) return;
+    this.pending.push(...busy);
+    setTimeout(() => this.dispose(), DISPOSE_RETRY_MS);
+  }
+
+  /** Whether the browser says it is not ready yet; false where it cannot tell. */
+  private compiling(p: Pending): boolean {
+    return this.parallel !== null && !this.gl.isContextLost() && this.gl.getProgramParameter(p.program, this.parallel.COMPLETION_STATUS_KHR) === false;
   }
 
   private begin(source: ProgramSource): Pending {
