@@ -119,7 +119,12 @@
         "afterPlayerSec": {
           "type": "number",
           "exclusiveMinimum": 0,
-          "description": "waits this long behind the parked player before pulling out"
+          "description": "waits this long behind the parked player before pulling out, away from junctions"
+        },
+        "afterGreenSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "and this long near a junction, once the light is green"
         },
         "afterTrafficSec": {
           "type": "number",
@@ -145,6 +150,7 @@
       },
       "required": [
         "afterPlayerSec",
+        "afterGreenSec",
         "afterTrafficSec",
         "durationSec",
         "speedFactor",

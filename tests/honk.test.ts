@@ -24,6 +24,8 @@ import {
   honkVolume,
   stepHonk,
 } from '@metro/sim/game/honkRules';
+import { trafficProfile } from '@metro/sim/game/content/trafficProfiles';
+import { signalLight, waitsItsTurn } from '@metro/sim/game/trafficRules';
 import { getVehicleArchetype } from '@metro/sim/game/vehicles';
 
 const DT = 1 / 60;
@@ -70,11 +72,17 @@ describe('honk rules', () => {
  * player parked at `playerX`; optionally a parked car in the oncoming lane.
  * Runs `seconds` with the clock frozen and reports honks and where the car ended up.
  */
-function drive(opts: { playerX: number; seconds: number; ram?: boolean; oncomingParkedX?: number }) {
+function drive(opts: { playerX: number; seconds: number; ram?: boolean; oncomingParkedX?: number; oncomingFromX?: number; junction?: boolean; light?: 'green' | 'red'; startX?: number; playerYaw?: number; onStep?: (car: AgentPhysicsBody) => void }) {
   const nodes: CityRoadNode[] = [
     { id: 0, x: -150, z: 0, neighbors: [1] },
-    { id: 1, x: 150, z: 0, neighbors: [0] },
+    { id: 1, x: opts.junction ? 0 : 150, z: 0, neighbors: opts.junction ? [0, 2, 3, 4] : [0] },
   ];
+  if (opts.junction) {
+    nodes.push({ id: 2, x: 150, z: 0, neighbors: [1] }, { id: 3, x: 0, z: -150, neighbors: [1] }, { id: 4, x: 0, z: 150, neighbors: [1] });
+  }
+  // The clock stands still, so the light stays as it is.
+  let clock = 0;
+  if (opts.light) while (signalLight(nodes[1], 'ew', clock) !== opts.light) clock += 0.5;
   const world = new ECSWorld();
   const spatialGrid = new SpatialHashGrid(36);
   spatialGrid.build([]);
@@ -82,7 +90,7 @@ function drive(opts: { playerX: number; seconds: number; ram?: boolean; oncoming
     CityResource,
     new CityResource({ spatialGrid, roadGraph: { nodes } } as unknown as CityWorld),
   );
-  const player = new RaycastVehicle(opts.playerX, 0.85, 4.2, 0);
+  const player = new RaycastVehicle(opts.playerX, 0.85, 4.2, opts.playerYaw ?? 0);
   player.applyArchetype(getVehicleArchetype('kestrel_gt'));
   world.addComponent(
     world.createEntity(),
@@ -100,7 +108,7 @@ function drive(opts: { playerX: number; seconds: number; ram?: boolean; oncoming
     stunTimer: 0,
     headingRad: heading,
   });
-  const car = body(-60, 4.2, -Math.PI * 0.5);
+  const car = body(opts.startX ?? -60, 4.2, -Math.PI * 0.5);
   const id = world.createEntity();
   world
     .addComponent(id, KinematicBodyComponent, new KinematicBodyComponent(car))
@@ -120,15 +128,31 @@ function drive(opts: { playerX: number; seconds: number; ram?: boolean; oncoming
       .addComponent(parked, SteeringComponent, new SteeringComponent())
       .addComponent(parked, ActiveComponent, new ActiveComponent(true));
   }
+  // Someone driving up the other lane.
+  const other = opts.oncomingFromX === undefined ? null : body(opts.oncomingFromX, -4.2, Math.PI * 0.5);
+  if (other) {
+    const oid = world.createEntity();
+    world
+      .addComponent(oid, KinematicBodyComponent, new KinematicBodyComponent(other))
+      .addComponent(oid, SteeringComponent, new SteeringComponent())
+      .addComponent(oid, ActiveComponent, new ActiveComponent(true));
+  }
   let honks = 0;
+  let firstHonk = Infinity;
+  let pulledOut = Infinity;
   let maxLeft = 0;
   for (let i = 0; i < Math.round(opts.seconds / DT); i++) {
     if (opts.ram && i === 10) world.events.send(AgentImpactEvent, new AgentImpactEvent(id, 8));
-    world.stepFixed(DT, 0);
+    if (other) other.position.x = opts.oncomingFromX! - 14 * i * DT;
+    world.stepFixed(DT, clock);
+    const brain = world.requireComponent(id, TrafficBrainComponent);
+    if (brain.swerveTimer > 0) pulledOut = Math.min(pulledOut, i * DT);
     honks += world.events.read(HonkEvent).filter((h) => h.entity === id).length;
+    if (honks > 0) firstHonk = Math.min(firstHonk, i * DT);
+    opts.onStep?.(car);
     maxLeft = Math.max(maxLeft, 4.2 - car.position.z);
   }
-  return { honks, car, maxLeft };
+  return { honks, firstHonk, pulledOut, car, maxLeft };
 }
 
 describe('traffic honking', () => {
@@ -153,10 +177,63 @@ describe('traffic swerving', () => {
     expect(Math.abs(car.position.z - 4.2)).toBeLessThan(1.5); // and back in its own lane
   });
 
+  test('it goes round without touching the player', () => {
+    let nearest = Infinity;
+    const player = { x: -40, z: 4.2 };
+    drive({ playerX: player.x, playerYaw: -Math.PI / 2, seconds: 9, onStep: (car) => (nearest = Math.min(nearest, Math.abs(car.position.x - player.x) < 4 ? Math.abs(car.position.z - player.z) : Infinity)) });
+    expect(nearest).toBeGreaterThan(1.9);
+  });
+
+  test('it lets someone coming the other way past first', () => {
+    // At 50 km/h, still out of the old 32 m look ahead when the wait is over, but there before it is back.
+    const { pulledOut } = drive({ playerX: -40, seconds: 12, oncomingFromX: 55 });
+    const passedAt = (55 + 40) / 14;
+    expect(pulledOut).toBeGreaterThan(passedAt);
+    expect(pulledOut).toBeLessThan(Infinity);
+  });
+
   test('it waits behind instead when the oncoming lane is taken', () => {
     const { car, maxLeft } = drive({ playerX: -40, seconds: 12, oncomingParkedX: -30 });
     expect(maxLeft).toBeLessThan(2);
     expect(car.position.x).toBeLessThan(-40);
+  });
+});
+
+describe('behind the player at a junction', () => {
+  // The junction's middle is at x = 0; the player stands some way before it.
+  const atLight = (light: 'green' | 'red', playerX: number, seconds: number) => drive({ playerX, seconds, junction: true, light, startX: playerX - 25 });
+
+  test('on red a car waits behind them, without a honk or pulling out', () => {
+    for (const playerX of [-18, -24]) {
+      const { honks, maxLeft, pulledOut, car } = atLight('red', playerX, 20);
+      expect(honks).toBe(0);
+      expect(pulledOut).toBe(Infinity);
+      expect(maxLeft).toBeLessThan(0.5);
+      expect(car.position.x).toBeLessThan(playerX - 4);
+    }
+  });
+
+  test('on green it honks, but stays behind when it could not be back in its lane before the junction', () => {
+    const { honks, pulledOut, maxLeft } = atLight('green', -20, 20);
+    expect(honks).toBeGreaterThanOrEqual(1);
+    expect(pulledOut).toBe(Infinity);
+    expect(maxLeft).toBeLessThan(0.5);
+  });
+
+  test('on green further back it honks first, and goes round only after a good while', () => {
+    const { firstHonk, pulledOut, car } = atLight('green', -48, 14);
+    expect(firstHonk).toBeLessThan(5);
+    expect(pulledOut).toBeGreaterThan(firstHonk + 3);
+    expect(pulledOut).toBeGreaterThan(trafficProfile('default').swerve.afterGreenSec);
+    expect(car.position.x).toBeGreaterThan(-40);
+  });
+
+  test('a player queueing behind a standing car waits like everyone else, whatever the light', () => {
+    const ahead = [{ x: -26, z: 0, speedMs: 0 }];
+    expect(waitsItsTurn(-33, 0, 0, 1, 0, 25, 'green', ahead)).toBe(true);
+    expect(waitsItsTurn(-33, 0, 0, 1, 0, 25, 'green', [{ ...ahead[0], speedMs: 8 }])).toBe(false);
+    expect(waitsItsTurn(-33, 0, 0, 1, 0, 25, 'red', [])).toBe(false); // parked, well short of the line
+    expect(waitsItsTurn(-15, 0, 0, 1, 0, 5, 'red', [])).toBe(true);
   });
 });
 
