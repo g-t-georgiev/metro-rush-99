@@ -65,6 +65,8 @@ const WEDGED_AFTER_SEC = 0.8;
 /** How long a pinned body reverses, swinging its nose toward the target. */
 const REVERSE_SEC = 1.1;
 const REVERSE_SPEED = 7;
+/** Sideways grip of a car knocked loose: it skids off instead of standing like a wall. */
+const KNOCKED_GRIP = 0.25;
 /** How long an AI car holds the brake to back out: stop, the pause before reverse, then about a second rolling back. */
 const CAR_REVERSE_SEC = 2;
 
@@ -258,7 +260,7 @@ export class AgentLocomotionSystem extends System {
     const origForce = v.config.engineForce;
     const origGrip = v.config.lateralGrip;
     v.config.engineForce = origForce * clamp(steer.engineBoost * aeroDraftBonus, 0.8, 1.35);
-    v.config.lateralGrip = origGrip * clamp(steer.gripBoost, 0.85, 1.25);
+    v.config.lateralGrip = origGrip * (body.stunTimer > 0 ? KNOCKED_GRIP : clamp(steer.gripBoost, 0.85, 1.25));
     try {
       v.step(
         inputs,

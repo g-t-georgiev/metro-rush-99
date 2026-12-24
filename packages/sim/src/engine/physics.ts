@@ -2481,6 +2481,10 @@ export function intersectObb2D(
   return true;
 }
 
+/** A hit at least this hard (m/s) leaves an AI driver without control for this long; a softer one for less. */
+const KNOCK_MS = 4;
+const KNOCKED_SEC = 1.4;
+
 /**
  * Mass-ratio elastic/momentum collision resolution between the Player RaycastVehicle
  * and an AI/Traffic/Police/Rival vehicle body using tight OBB geometry bounds.
@@ -2583,7 +2587,8 @@ export function resolveVehicleAgentCollision(
   const aDeltaVz = j * invMassA * nz;
   agent.velocity.x += aDeltaVx;
   agent.velocity.z += aDeltaVz;
-  agent.stunTimer = Math.max(agent.stunTimer, 1.4);
+  // A knock leaves the other driver without control for a while; brushing past hardly does.
+  agent.stunTimer = Math.max(agent.stunTimer, KNOCKED_SEC * Math.min(1, -velAlongNormal / KNOCK_MS));
 
   const playerDeltaV = Math.hypot(pDeltaVx, pDeltaVz);
   const totalImpactSpeed = Math.abs(velAlongNormal);

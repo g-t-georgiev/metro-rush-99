@@ -1,4 +1,4 @@
-import type { TrafficProfile } from '@metro/content';
+import { createRng, type PoliceTuning, type TrafficProfile } from '@metro/content';
 import { ECSWorld, System, SystemContext } from '@metro/shared';
 import { clamp, lerp, quat, vec3, Vec3 } from '../engine/math';
 import { DifficultyTier } from '../game/missions';
@@ -17,11 +17,16 @@ import {
   flankInterceptPoint,
   pickRoadblockSite,
   pickSpacedPatrolNode,
-  roadblockCars,
   PoliceHeatLevel,
   RoadblockSite,
-  roadblockSlots,
+  inTeamFrame,
+  leavesRoadblock,
+  teamAim,
+  TeamFrame,
+  TeamMove,
+  teamPlace,
 } from '../game/policeTactics';
+import { roadblockSlots } from '../game/roadblockShape';
 import { NearbyIndex } from '../game/nearbyIndex';
 import {
   buildSidewalkNetwork,
@@ -124,7 +129,7 @@ import { EdgeExit, reentryExit } from '../game/edgeExits';
 import { advanceGates, courseDistance, RaceCourse } from '../game/raceGates';
 import { isPatrolNode, isTrafficNode, patrolWays, trafficWays } from '../game/oneWay';
 import { laneFor, laneToJoin, START_STREET_M } from '../game/lanes';
-import { POLICE_TUNING as POLICE } from '../game/content/policeTuning';
+import { policeTuningFor } from '../game/content/policeTuning';
 import { DEFAULT_TRAFFIC_PROFILE } from '../game/content/trafficProfiles';
 import { pickNextNode, type TurningCar, wayCost } from '../game/trafficRouting';
 import { minTurnRadiusFor } from './agentSystems';
@@ -1261,14 +1266,21 @@ function computeSafeYieldShift(
   return 0;
 }
 
-/** How a cop slows for a stopped car it is about to catch: never slower than this, braking this hard. */
-const PULL_UP_MIN_MS = 3;
-const PULL_UP_BRAKING_MS2 = 5;
+/** Boxers this near their places have the player between them. */
+const IN_PLACE_M = 2.5;
+/** A cop keeps its place in the team until it is this many times `team.rangeM` away. */
+const KEEPS_PLACE = 1.3;
+/** Beside the rear wheel to within this, the cop turns in. */
+const LINED_UP_M = 1.4;
 
 export class PolicePursuitSystem extends System {
   public readonly name = 'PolicePursuitSystem';
   public density = 0.75;
-  public difficulty: DifficultyTier = 'amateur';
+  private tier: DifficultyTier = 'amateur';
+  /** The police numbers for this difficulty. */
+  public tuning: Readonly<PoliceTuning> = policeTuningFor(this.tier);
+  /** Picks how each roadblock stands; seeded, so runs repeat. */
+  public random: () => number = createRng(1);
   public anyChasing = false;
   /** They are after the player, but none of them sees where they are. */
   public searching = false;
@@ -1292,10 +1304,18 @@ export class PolicePursuitSystem extends System {
   public escape: { copCount: number; started: boolean } | null = null;
   /** Seconds until the next roadblock may be set up. */
   private roadblockCooldown = 4;
-  /** How many there have been: each leaves its gap elsewhere. */
-  private roadblocksSet = 0;
   /** Seconds left in which nobody rams a player who just broke through one. */
   private noPinSec = 0;
+  /** Who follows the player, and who boxes them in from the left and the right; -1 for nobody. */
+  private tail = -1;
+  private readonly boxers: [number, number] = [-1, -1];
+  /** Seconds the two at the sides have been squeezing, and until they may again. */
+  private squeezeSec = 0;
+  private squeezeRestSec = 0;
+  /** The cop trying to nudge the player's rear wheel: since when, and turning in for how long. */
+  private nudge: { cop: number; ageSec: number; turnInSec: number } | null = null;
+  private nudgeRestSec = 0;
+  private readonly frame: TeamFrame = { x: 0, z: 0, dirX: 0, dirZ: 0, speedMs: 0 };
   /** A cop can catch the player now (see PoliceBustSystem): it pulls up beside a stopped car instead of ramming it. */
   public mayArrest = false;
   /** The player is busted: every cop on the chase stands still. */
@@ -1318,6 +1338,15 @@ export class PolicePursuitSystem extends System {
   private readonly otherCopCoords: Array<{ x: number; z: number }> = [];
   /** Reused for the direct-seek waypoint, so a chase step allocates nothing. */
   private readonly leadPoint = { x: 0, z: 0 };
+
+  public get difficulty(): DifficultyTier {
+    return this.tier;
+  }
+
+  public set difficulty(tier: DifficultyTier) {
+    this.tier = tier;
+    this.tuning = policeTuningFor(tier);
+  }
 
   /** Ends every chase, and starts none for `sec` seconds. */
   public standDown(sec: number): void {
@@ -1356,14 +1385,14 @@ export class PolicePursuitSystem extends System {
         const p = world.requireComponent(cops[i], PoliceBrainComponent);
         p.chasing = true;
         p.roadblock = false;
-        p.heatTimer = POLICE.escape.hiddenSec;
+        p.heatTimer = this.tuning.escape.hiddenSec;
       }
     }
     collectCrossers(world, ctx.dt, this.crossers);
     let chasingNow = false;
     let felt = false;
     this.noPinSec = Math.max(0, this.noPinSec - ctx.dt);
-    const loseAfter = escape ? POLICE.escape.hiddenSec : POLICE.lose.hiddenSec[Math.max(1, this.heatLevel) - 1];
+    const loseAfter = escape ? this.tuning.escape.hiddenSec : this.tuning.lose.hiddenSec[Math.max(1, this.heatLevel) - 1];
     this.recentImpactTimer = Math.max(0, this.recentImpactTimer - ctx.dt);
 
     // Pre-pass: update chase triggers, heat timers, and dynamically assign tactical roles.
@@ -1374,22 +1403,26 @@ export class PolicePursuitSystem extends System {
       const p = world.requireComponent(id, PoliceBrainComponent);
       const state = world.requireComponent(id, ActiveComponent);
       state.active = i < activeQuota;
-      if (!state.active) {
+      if (!state.active || p.wrecked) {
         p.chasing = false;
+        p.roadblock = false;
         p.role = 'patrol';
         p.searchTimer = 0;
         continue;
       }
-      const { body } = world.requireComponent(id, KinematicBodyComponent);
+      const kin = world.requireComponent(id, KinematicBodyComponent);
+      const { body } = kin;
       this.otherCopCoords.push({ x: body.position.x, z: body.position.z });
       const distToPlayer = Math.hypot(player.position.x - body.position.x, player.position.z - body.position.z);
-      const hitPlayer = hasImpact(impacts, id);
+      const impactMs = impactSpeed(impacts, id);
+      const hitPlayer = impactMs > 0;
+      if (hitPlayer) kin.vehicle?.applyDamageImpulse(impactMs * this.tuning.wreck.hitFactor);
       p.ramCooldown = Math.max(0, p.ramCooldown - ctx.dt);
 
       if (escapeWaiting && i < escapeCops) continue;
 
-      const range = escape ? POLICE.escape.sightM : POLICE.sight.rangeM;
-      this.look(city, p, body, player, distToPlayer < (p.chasing || p.roadblock ? range : POLICE.notice.rangeM), ctx.dt);
+      const range = escape ? this.tuning.escape.sightM : this.tuning.sight.rangeM;
+      this.look(city, p, body, player, distToPlayer < (p.chasing || p.roadblock ? range : this.tuning.notice.rangeM), ctx.dt);
 
       if (policeImmune) {
         p.chasing = false;
@@ -1398,8 +1431,9 @@ export class PolicePursuitSystem extends System {
         p.role = 'patrol';
       } else {
         if (hitPlayer) {
-          if (p.chasing) p.ramCooldown = POLICE.chase.ramRecoverSec;
-          if (p.roadblock) this.noPinSec = POLICE.roadblock.noPinSec;
+          if (p.chasing && impactMs > this.tuning.chase.ramMs) p.ramCooldown = this.tuning.chase.ramRecoverSec;
+          if (this.nudge?.cop === id) this.endNudge();
+          if (p.roadblock) this.noPinSec = this.tuning.roadblock.noPinSec;
           p.chasing = true;
           p.roadblock = false;
           p.heatTimer = loseAfter;
@@ -1407,8 +1441,8 @@ export class PolicePursuitSystem extends System {
           felt = true;
           this.recentImpactTimer = 5.0;
         }
-        const reckless = playerSpeed > POLICE.notice.speedMs[this.difficulty] || player.lastImpactDeltaV > POLICE.notice.bumpMs;
-        if (!p.chasing && !p.roadblock && p.seesPlayer && reckless && distToPlayer < POLICE.notice.rangeM) {
+        const reckless = playerSpeed > this.tuning.notice.speedMs || player.lastImpactDeltaV > this.tuning.notice.bumpMs;
+        if (!p.chasing && !p.roadblock && p.seesPlayer && reckless && distToPlayer < this.tuning.notice.rangeM) {
           p.chasing = true;
           p.heatTimer = loseAfter;
         }
@@ -1430,7 +1464,7 @@ export class PolicePursuitSystem extends System {
     for (let i = 0; i < cops.length; i++) {
       const id = cops[i];
       const p = world.requireComponent(id, PoliceBrainComponent);
-      if (!world.requireComponent(id, ActiveComponent).active || (escapeWaiting && i < escapeCops)) continue;
+      if (!world.requireComponent(id, ActiveComponent).active || p.wrecked || (escapeWaiting && i < escapeCops)) continue;
       if (!policeImmune) {
         const { position } = world.requireComponent(id, KinematicBodyComponent).body;
         const distToPlayer = Math.hypot(player.position.x - position.x, player.position.z - position.z);
@@ -1439,7 +1473,7 @@ export class PolicePursuitSystem extends System {
           if (felt) {
             p.heatTimer = Math.max(p.heatTimer, loseAfter);
             p.searchLeg = 0;
-            if (!escape && distToPlayer > POLICE.sight.dropOutM) {
+            if (!escape && distToPlayer > this.tuning.sight.dropOutM) {
               p.chasing = false;
               p.heatTimer = 0;
             }
@@ -1447,7 +1481,7 @@ export class PolicePursuitSystem extends System {
             p.heatTimer = Math.max(0, Math.min(p.heatTimer, loseAfter) - ctx.dt);
             if (p.heatTimer <= 0) {
               p.chasing = false;
-              p.searchTimer = POLICE.lose.lingerSec;
+              p.searchTimer = this.tuning.lose.lingerSec;
             }
           }
         }
@@ -1469,9 +1503,15 @@ export class PolicePursuitSystem extends System {
     }
     this.heatLevel = policeImmune
       ? 0
-      : computeHeatLevel(this.chaseCandidates.length, this.chaseAgeSec, playerSpeed, this.recentImpactTimer > 0);
+      : computeHeatLevel(this.chaseCandidates.length, this.chaseAgeSec, playerSpeed, this.recentImpactTimer > 0, this.tuning.heat);
 
     this.updateRoadblock(world, cops, player, ctx.dt);
+    const teamed = felt && this.updateTeam(world, player, playerSpeed, ctx.dt);
+    if (!teamed) {
+      this.squeezeSec = 0;
+      this.nudge = null;
+      this.tail = this.boxers[0] = this.boxers[1] = -1;
+    }
     collectObstacles(world, this.obstacles, this.obstacleOf, this.obstaclePool);
 
     let flankIndex = 0;
@@ -1488,6 +1528,11 @@ export class PolicePursuitSystem extends System {
         continue;
       }
 
+      if (p.wrecked) {
+        steer.stop();
+        continue;
+      }
+
       const distToPlayer = Math.hypot(player.position.x - body.position.x, player.position.z - body.position.z);
 
       if (p.roadblock) {
@@ -1496,32 +1541,34 @@ export class PolicePursuitSystem extends System {
         steer.stop();
       } else if (p.chasing) {
         chasingNow = true;
-        p.role = assignedRoles.get(id) ?? 'primary';
-        const stopped = this.mayArrest && playerSpeed < POLICE.bust.speedMs;
-        if (this.arresting || (stopped && distToPlayer < POLICE.bust.pullUpM)) {
+        const inTeam = id === this.tail || id === this.boxers[0] || id === this.boxers[1];
+        if (!inTeam) p.role = assignedRoles.get(id) ?? 'primary';
+        const stopped = this.mayArrest && playerSpeed < this.tuning.bust.speedMs;
+        if (this.arresting || (stopped && distToPlayer < this.tuning.bust.pullUpM)) {
           steer.stop();
           continue;
         }
-        if (stopped && felt && distToPlayer < POLICE.bust.brakeFromM && !crossesWater(city, body.position.x, body.position.z, player.position.x, player.position.z)) {
+        if (stopped && felt && distToPlayer < this.tuning.bust.brakeFromM && !crossesWater(city, body.position.x, body.position.z, player.position.x, player.position.z)) {
           // Up to a stopped car, braking for it: at full tilt the cop would fly past and have to come round again.
-          const left = distToPlayer - POLICE.bust.pullUpM;
-          steer.seek(player.position.x, player.position.z, PULL_UP_MIN_MS + Math.sqrt(2 * PULL_UP_BRAKING_MS2 * left), 3.2, CHASE_CORNER_ACCEL);
+          const left = distToPlayer - this.tuning.bust.pullUpM;
+          steer.seek(player.position.x, player.position.z, this.tuning.bust.creepMs + Math.sqrt(2 * this.tuning.bust.brakeMs2 * left), 3.2, CHASE_CORNER_ACCEL);
           continue;
         }
-        const baseSpeed = POLICE.chase.speedMs[this.difficulty];
-        const chaseSpeed = baseSpeed * POLICE.chase.heatFactor[Math.max(1, this.heatLevel) - 1];
+        const baseSpeed = this.tuning.chase.speedMs;
+        const chaseSpeed = baseSpeed * this.tuning.chase.heatFactor[Math.max(1, this.heatLevel) - 1];
         if (!felt) {
           const place = this.searchPlace(city, p, i, body, ctx.dt);
           const wp = this.chaseWaypoint(city, p, body.position.x, body.position.y, body.position.z, body.headingRad, Math.hypot(body.velocity.x, body.velocity.z), place.x, place.z, ctx.dt);
-          steer.seek(wp.x, wp.z, POLICE.search.speedMs, 3.2, CHASE_CORNER_ACCEL);
+          steer.seek(wp.x, wp.z, this.tuning.search.speedMs, 3.2, CHASE_CORNER_ACCEL);
           continue;
         }
         p.lastKnownX = player.position.x;
         p.lastKnownZ = player.position.z;
+        if (teamed && (inTeam || distToPlayer < this.tuning.team.rangeM) && this.driveInTeam(city, id, p, body, chaseSpeed, steer, ctx.dt)) continue;
         // Straight at the player across pavement and grass is fine; across the river is not.
         const ramX = player.position.x + player.velocity.x * 0.12;
         const ramZ = player.position.z + player.velocity.z * 0.12;
-        const closeIn = distToPlayer < POLICE.chase.ramRangeM && !crossesWater(city, body.position.x, body.position.z, ramX, ramZ);
+        const closeIn = distToPlayer < this.tuning.chase.ramRangeM && !crossesWater(city, body.position.x, body.position.z, ramX, ramZ);
 
         if (closeIn && (p.ramCooldown > 0 || this.noPinSec > 0)) {
           // Just rammed: ease off and stay on the player's tail.
@@ -1534,11 +1581,11 @@ export class PolicePursuitSystem extends System {
           );
         } else if (closeIn && p.role === 'primary') {
           // Primary pursuer lunges for a PIT / ram.
-          steer.seek(ramX, ramZ, baseSpeed * POLICE.chase.lungeFactor[this.difficulty], 4.6, CHASE_CORNER_ACCEL);
+          steer.seek(ramX, ramZ, baseSpeed * this.tuning.chase.lungeFactor, 4.6, CHASE_CORNER_ACCEL);
         } else {
           let goalX = player.position.x + player.velocity.x * 0.4;
           let goalZ = player.position.z + player.velocity.z * 0.4;
-          if (p.role === 'flanker' && this.heatLevel >= 2 && distToPlayer > POLICE.chase.ramRangeM * 0.7) {
+          if (p.role === 'flanker' && this.heatLevel >= 2 && distToPlayer > this.tuning.chase.ramRangeM * 0.7) {
             const sideSign: 1 | -1 = flankIndex++ % 2 === 0 ? 1 : -1;
             const flank = flankInterceptPoint(player.position.x, player.position.z, player.velocity.x, player.velocity.z, sideSign, this.heatLevel);
             if (!crossesWater(city, body.position.x, body.position.z, flank.x, flank.z)) {
@@ -1622,6 +1669,102 @@ export class PolicePursuitSystem extends System {
     this.searching = chasingNow && !felt;
   }
 
+  /** Has the cops round the player work together, if the chase is hot and fast enough: who boxes in from where, and when to squeeze or nudge. */
+  private updateTeam(world: ECSWorld, player: { position: Vec3; velocity: Vec3 }, speed: number, dt: number): boolean {
+    this.squeezeRestSec = Math.max(0, this.squeezeRestSec - dt);
+    this.nudgeRestSec = Math.max(0, this.nudgeRestSec - dt);
+    if (this.heatLevel < this.tuning.team.minHeat || speed < this.tuning.team.minSpeedMs || this.arresting) return false;
+    const f = this.frame;
+    f.x = player.position.x;
+    f.z = player.position.z;
+    f.dirX = player.velocity.x / speed;
+    f.dirZ = player.velocity.z / speed;
+    f.speedMs = speed;
+
+    // Everyone keeps their job until they fall away: the nearest cop changes all the time while they jostle for places.
+    const near = this.chaseCandidates.filter((c) => c.dist < this.tuning.team.rangeM).sort((a, b) => a.dist - b.dist);
+    const stays = (id: number): boolean => this.chaseCandidates.some((c) => c.id === id && c.dist < this.tuning.team.rangeM * KEEPS_PLACE);
+    if (!stays(this.tail)) this.tail = near.find((c) => c.id !== this.boxers[0] && c.id !== this.boxers[1])?.id ?? -1;
+    for (const k of [0, 1] as const) if (this.boxers[k] === this.tail || !stays(this.boxers[k])) this.boxers[k] = -1;
+    for (const { id } of near) {
+      if (id === this.tail || id === this.boxers[0] || id === this.boxers[1]) continue;
+      const { position } = world.requireComponent(id, KinematicBodyComponent).body;
+      // The side it is on, if that is free.
+      const side = inTeamFrame(f, position.x, position.z).rightM < 0 ? 0 : 1;
+      if (this.boxers[side] < 0) this.boxers[side] = id;
+      else if (this.boxers[1 - side] < 0) this.boxers[1 - side] = id;
+    }
+    if (this.tail >= 0) world.requireComponent(this.tail, PoliceBrainComponent).role = 'primary';
+    let inPlace = 0;
+    for (const k of [0, 1] as const) {
+      const id = this.boxers[k];
+      if (id < 0) continue;
+      const p = world.requireComponent(id, PoliceBrainComponent);
+      p.role = 'flanker';
+      p.side = k === 0 ? -1 : 1;
+      const { position } = world.requireComponent(id, KinematicBodyComponent).body;
+      const at = inTeamFrame(f, position.x, position.z);
+      const place = teamPlace('box', p.side, this.tuning);
+      if (Math.abs(at.alongM - place.alongM) < IN_PLACE_M && Math.abs(at.rightM - place.rightM) < IN_PLACE_M) inPlace++;
+    }
+    if (this.squeezeSec > 0) {
+      this.squeezeSec += dt;
+      if (inPlace === 0 || this.squeezeSec > this.tuning.team.squeezeSec) {
+        this.squeezeSec = 0;
+        this.squeezeRestSec = this.tuning.team.squeezeAgainSec;
+      }
+    } else if (inPlace === 2 && this.squeezeRestSec <= 0 && this.noPinSec <= 0) {
+      this.squeezeSec = dt;
+    }
+
+    if (this.nudge) {
+      this.nudge.ageSec += dt;
+      if (this.nudge.cop !== this.tail || this.nudge.ageSec > this.tuning.nudge.maxSec || this.nudge.turnInSec > this.tuning.nudge.turnInSec) this.endNudge();
+    } else if (this.tail >= 0 && this.nudgeRestSec <= 0 && this.squeezeSec === 0 && this.noPinSec <= 0) {
+      const { position } = world.requireComponent(this.tail, KinematicBodyComponent).body;
+      const at = inTeamFrame(f, position.x, position.z);
+      if (at.alongM < 0 && at.alongM > -this.tuning.team.followM * 1.6) {
+        world.requireComponent(this.tail, PoliceBrainComponent).side = at.rightM > 0 ? 1 : -1;
+        this.nudge = { cop: this.tail, ageSec: 0, turnInSec: 0 };
+      }
+    }
+    return true;
+  }
+
+  private endNudge(): void {
+    this.nudge = null;
+    this.nudgeRestSec = this.tuning.nudge.againSec;
+  }
+
+  /** Steers a cop near the player to its place in the team. False when something solid is in the way. */
+  private driveInTeam(city: CitySim, id: number, p: PoliceBrainComponent, body: Readonly<AgentPhysicsBody>, topMs: number, steer: SteeringComponent, dt: number): boolean {
+    const f = this.frame;
+    const { x, z } = body.position;
+    const ownMs = Math.hypot(body.velocity.x, body.velocity.z);
+    let move: TeamMove = 'follow';
+    if (id !== this.tail && id !== this.boxers[0] && id !== this.boxers[1]) move = 'reserve';
+    else if (p.role === 'flanker') move = this.squeezeSec > 0 ? 'squeeze' : this.squeezeRestSec > 0 ? 'rest' : 'box';
+    else if (this.nudge?.cop === id) {
+      const at = inTeamFrame(f, x, z);
+      const place = teamPlace('lineUp', p.side, this.tuning);
+      if (this.nudge.turnInSec > 0 || (Math.abs(at.alongM - place.alongM) < LINED_UP_M && Math.abs(at.rightM - place.rightM) < LINED_UP_M)) this.nudge.turnInSec += dt;
+      move = this.nudge.turnInSec > 0 ? 'turnIn' : 'lineUp';
+    }
+    let aim = teamAim(f, x, z, ownMs, move, p.side, this.tuning);
+    p.placeCheckSec -= dt;
+    if (p.placeCheckSec <= 0) {
+      p.placeCheckSec = this.tuning.sight.checkSec;
+      p.placeClear = this.corridorClear(city, x, z, aim.x, aim.z);
+    }
+    if (!p.placeClear) {
+      // No room at the side: in behind the player, who fits through there.
+      aim = teamAim(f, x, z, ownMs, 'follow', p.side, this.tuning);
+      if (move === 'follow' || !this.corridorClear(city, x, z, aim.x, aim.z)) return false;
+    }
+    steer.seek(aim.x, aim.z, Math.min(aim.speedMs, topMs), 3.6, CHASE_CORNER_ACCEL);
+    return true;
+  }
+
   /** Whether a cop sees the player, looked at every so often: near enough, and nothing solid between the two cars. */
   private look(city: CitySim, p: PoliceBrainComponent, body: Readonly<AgentPhysicsBody>, player: { position: Vec3 }, near: boolean, dt: number): void {
     if (!near) {
@@ -1631,7 +1774,7 @@ export class PolicePursuitSystem extends System {
     }
     p.lookSec -= dt;
     if (p.lookSec > 0) return;
-    p.lookSec = POLICE.sight.checkSec;
+    p.lookSec = this.tuning.sight.checkSec;
     vec3.set(this.eye, body.position.x, body.position.y + COP_EYE_M, body.position.z);
     vec3.set(this.gaze, player.position.x - body.position.x, player.position.y - body.position.y, player.position.z - body.position.z);
     const dist = Math.hypot(this.gaze.x, this.gaze.y, this.gaze.z);
@@ -1653,7 +1796,7 @@ export class PolicePursuitSystem extends System {
       let x = this.seenX + this.seenVx * SEARCH_GUESS_SEC;
       let z = this.seenZ + this.seenVz * SEARCH_GUESS_SEC;
       if (p.searchLeg > 0) {
-        const { startM, growMs, maxM } = POLICE.search;
+        const { startM, growMs, maxM } = this.tuning.search;
         const reach = Math.min(maxM, startM + growMs * this.hiddenSec);
         const angle = Math.atan2(this.seenVz, this.seenVx) + (index + p.searchLeg) * SEARCH_TURN_RAD;
         x += Math.cos(angle) * reach;
@@ -1840,7 +1983,7 @@ export class PolicePursuitSystem extends System {
   ): { x: number; z: number } {
     p.sightCheckSec -= dt;
     if (p.sightCheckSec <= 0) {
-      p.sightCheckSec = POLICE.sight.checkSec;
+      p.sightCheckSec = this.tuning.sight.checkSec;
       const inSight = this.corridorClear(city, x, z, leadX, leadZ);
       if (!inSight && p.playerInSight) p.replanSec = 0;
       p.playerInSight = inSight;
@@ -1877,14 +2020,16 @@ export class PolicePursuitSystem extends System {
   }
 
   /**
-   * Roadblocks: while a chase is on, call two out-of-sight patrol cars to park
-   * across the street the player is fleeing down, short of the next junction.
-   * Lifted once the player is past it, the chase ends, or it times out.
+   * Roadblocks: while a chase is on, out-of-sight patrol cars park across the
+   * street the player is fleeing down, short of the next junction, as many as
+   * it takes to span it with one way through. They join the chase once the player has passed, turned
+   * round or stopped in their sight; else it is lifted when the player is long
+   * past, the chase ends, or it times out.
    */
   private updateRoadblock(
     world: ECSWorld,
     cops: readonly number[],
-    player: { position: { x: number; y: number; z: number }; velocity: { x: number; z: number } },
+    player: { position: { x: number; y: number; z: number }; velocity: { x: number; z: number }; config: { halfWidth: number } },
     dt: number,
   ): void {
     const { city } = world.requireResource(CityResource);
@@ -1897,29 +2042,40 @@ export class PolicePursuitSystem extends System {
     if (block) {
       block.age += dt;
       let manned = 0;
-      for (const id of block.cops) if (world.getComponent(id, PoliceBrainComponent)?.roadblock) manned++;
+      const leave = leavesRoadblock(block.site, player.position, player.velocity, this.tuning);
+      for (const id of block.cops) {
+        const brain = world.getComponent(id, PoliceBrainComponent);
+        if (!brain?.roadblock) continue;
+        if (leave && brain.seesPlayer && this.anyChasing) {
+          brain.roadblock = false;
+          brain.chasing = true;
+        } else manned++;
+      }
       if (
         !this.anyChasing ||
         manned === 0 ||
-        block.age > POLICE.roadblock.maxSec ||
-        distancePastRoadblock(block.site, player.position.x, player.position.z) > POLICE.roadblock.clearPastM
+        block.age > this.tuning.roadblock.maxSec ||
+        distancePastRoadblock(block.site, player.position.x, player.position.z) > this.tuning.roadblock.clearPastM
       ) {
         this.liftRoadblock(world);
       }
       return;
     }
 
-    if (!this.anyChasing || this.searching || this.heatLevel < POLICE.roadblock.minHeat || this.roadblockCooldown > 0) return;
+    if (!this.anyChasing || this.searching || this.heatLevel < this.tuning.roadblock.minHeat || this.roadblockCooldown > 0) return;
     // Try again shortly if there's nowhere to put one right now.
     this.roadblockCooldown = 2;
     const speed = Math.hypot(player.velocity.x, player.velocity.z);
     if (speed < 8) return;
-    const site = pickRoadblockSite(city.roadGraph, player.position, player.velocity.x, player.velocity.z);
+    const site = pickRoadblockSite(city.roadGraph, player.position, player.velocity.x, player.velocity.z, this.tuning.roadblock);
     if (!site || inView(site.x, site.z)) return;
     // Not on top of someone driving there.
     if (this.obstacles.some((o) => Math.hypot(o.x - site.x, o.z - site.z) < (site.halfWidth ?? 10) + 4 && Math.abs((o.y ?? 0) - (site.y ?? 0)) < 3)) return;
+    const carWidth = 2 * (cops.length > 0 ? (world.requireComponent(cops[0], KinematicBodyComponent).body.halfWidth ?? 0.98) : 0.98);
     const carLength = 2 * (cops.length > 0 ? (world.requireComponent(cops[0], KinematicBodyComponent).body.halfLength ?? 2.2) : 2.2);
-    const wanted = roadblockCars(site.halfWidth ?? 10, carLength);
+    const slots = roadblockSlots(site, { lengthM: carLength, widthM: carWidth }, 2 * player.config.halfWidth, this.tuning.roadblock, this.random);
+    if (!slots) return;
+    const wanted = slots.length;
 
     // Prefer dedicated blocker-role units first, then out-of-sight idle patrol cars.
     const available: number[] = [];
@@ -1932,14 +2088,14 @@ export class PolicePursuitSystem extends System {
         if (brain.roadblock) continue;
         if (pass === 'blocker' ? brain.role !== 'blocker' : brain.chasing) continue;
         const { position } = world.requireComponent(id, KinematicBodyComponent).body;
-        if (Math.hypot(position.x - player.position.x, position.z - player.position.z) < POLICE.roadblock.callInM) continue;
+        if (Math.hypot(position.x - player.position.x, position.z - player.position.z) < this.tuning.roadblock.callInM) continue;
         if (inView(position.x, position.z)) continue;
         available.push(id);
       }
     }
-    if (available.length === 0) return;
+    // Half a roadblock stops nobody.
+    if (available.length < wanted) return;
 
-    const slots = roadblockSlots(site, available.length, carLength, this.roadblocksSet++);
     // Each stands on this road, not on another that passes over or under it.
     const roadY = site.y ?? 0;
     const heights = slots.map((s) => (city.groundHeightAt ? city.groundHeightAt(s.x, s.z, roadY + 0.5) : roadY));
@@ -1958,7 +2114,7 @@ export class PolicePursuitSystem extends System {
       brain.role = 'blocker';
     }
     this.roadblock = { site, cops: available, age: 0 };
-    this.roadblockCooldown = (this.heatLevel >= 3 ? POLICE.roadblock.againTopSec : POLICE.roadblock.againSec)[this.difficulty];
+    this.roadblockCooldown = this.heatLevel >= 3 ? this.tuning.roadblock.againTopSec : this.tuning.roadblock.againSec;
   }
 
   /** Send the roadblock's cars back to patrolling from the nearest junction. */
@@ -2295,6 +2451,13 @@ export function crossesWater(city: Partial<Pick<CitySim, 'getSurfaceAt'>>, x0: n
 /** A corner counts as reached sooner the faster the car comes at it, so it starts turning in time. */
 function waypointRadius(base: number, speed: number): number {
   return Math.max(base, speed * 0.75);
+}
+
+/** How hard the player and this car hit each other in the last step, m/s; 0 if they did not touch. */
+function impactSpeed(impacts: readonly AgentImpactEvent[], entity: number): number {
+  let most = 0;
+  for (const hit of impacts) if (hit.entity === entity) most = Math.max(most, hit.impactSpeed);
+  return most;
 }
 
 function hasImpact(impacts: readonly AgentImpactEvent[], entity: number): boolean {

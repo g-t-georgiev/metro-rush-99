@@ -16,7 +16,7 @@ import { AgentPhysicsBody, RaycastVehicle, SpatialHashGrid, StaticCollider } fro
 import type { CityWorld } from '../src/game/cityBuilder';
 import { midtownRoadNodes } from './midtown';
 import type { CityRoadNode } from '@metro/sim/game/cityBake';
-import { distancePastRoadblock, pickRoadblockSite, roadblockCars, roadblockSlots } from '@metro/sim/game/policeTactics';
+import { distancePastRoadblock, leavesRoadblock, pickRoadblockSite } from '@metro/sim/game/policeTactics';
 import { POLICE_TUNING } from '@metro/sim/game/content/policeTuning';
 import { getVehicleArchetype } from '@metro/sim/game/vehicles';
 
@@ -58,29 +58,13 @@ describe('roadblock placement', () => {
     expect(Math.hypot(site.x - 140, site.z + 60)).toBeCloseTo(18);
   });
 
-  test('there is always a gap to slip through, and only one', () => {
-    for (const halfWidth of [4.5, 6.5, 8, 10, 11.5]) {
-      for (let seed = 0; seed < 3; seed++) {
-        const site = { x: 5, z: -3, dirX: 0.6, dirZ: 0.8, halfWidth };
-        const n = roadblockCars(halfWidth, 4.4);
-        // Across the road: each car covers 2.2 m either side of its middle.
-        const at = roadblockSlots(site, n, 4.4, seed).map((s) => (s.x - site.x) * site.dirZ - (s.z - site.z) * site.dirX).sort((a, b) => a - b);
-        const gaps = [at[0] - 2.2 + halfWidth, ...at.slice(1).map((v, i) => v - at[i] - 4.4), halfWidth - at[at.length - 1] - 2.2];
-        expect(Math.min(...gaps)).toBeGreaterThan(0.4);
-        expect(gaps.filter((g) => g >= POLICE_TUNING.roadblock.gapM - 1e-6).length).toBe(1);
-        expect(gaps.filter((g) => g > 1.1).length).toBe(1);
-      }
-    }
-  });
-
-  test('two cars park broadside across the road, with the way through at one side', () => {
-    const site = { x: 0, z: 0, dirX: 1, dirZ: 0 };
-    const [a, b] = roadblockSlots(site, 2);
-    expect(a.x).toBeCloseTo(0);
-    expect(b.x).toBeCloseTo(0);
-    expect(Math.abs(a.z - b.z)).toBeCloseTo(5.4);
-    // Facing across the street: forward (-sin h, -cos h) is perpendicular to travel.
-    expect(-Math.sin(a.headingRad) * site.dirX + -Math.cos(a.headingRad) * site.dirZ).toBeCloseTo(0);
+  test('its cops leave it once the player is past, turns round or stops nearby', () => {
+    const site = { x: 100, z: 0, dirX: 1, dirZ: 0, halfWidth: 5 };
+    expect(leavesRoadblock(site, { x: 40, z: 0 }, { x: 25, z: 0 })).toBe(false); // still coming
+    expect(leavesRoadblock(site, { x: 110, z: 0 }, { x: 25, z: 0 })).toBe(true);
+    expect(leavesRoadblock(site, { x: 60, z: 0 }, { x: -20, z: 0 })).toBe(true);
+    expect(leavesRoadblock(site, { x: 60, z: 0 }, { x: 0, z: 0 })).toBe(true);
+    expect(leavesRoadblock(site, { x: -60, z: 0 }, { x: 0, z: 0 })).toBe(false); // too far off to matter
   });
 
   test('distance past a roadblock', () => {
@@ -247,11 +231,13 @@ describe('ramming', () => {
 });
 
 describe('roadblocks during a chase', () => {
-  test('two out-of-sight patrol cars block the street ahead, then stand down once passed', () => {
+  test('out-of-sight patrol cars close the street ahead, then join the chase once passed', () => {
     const { world, player, police, addCop } = setup();
     const chaser = addCop(-215, -120);
     const patrolA = addCop(150, 240); // far away: can be called in
     const patrolB = addCop(-210, 240);
+    // The street is 20 m wide: it takes three or four.
+    const more = [addCop(240, 240), addCop(60, 240)];
     const nearby = addCop(-190, -100); // too close to the player to vanish
     chase(world, chaser);
     vec3.set(player.velocity, 30, 0, 0); // fleeing east at 108 km/h
@@ -263,27 +249,43 @@ describe('roadblocks during a chase', () => {
     for (let i = 60 * 6; i < 60 * 24; i++) world.stepFixed(DT, i * DT);
     const block = police.roadblock;
     expect(block).not.toBeNull();
-    expect(block!.cops.sort()).toEqual([patrolA, patrolB].sort());
+    expect(block!.cops.length).toBeGreaterThanOrEqual(3);
+    for (const id of block!.cops) expect([patrolA, patrolB, ...more]).toContain(id);
     expect(world.requireComponent(nearby, PoliceBrainComponent).roadblock).toBe(false);
     for (const id of block!.cops) {
       const b = world.requireComponent(id, KinematicBodyComponent).body;
       expect(Math.abs(b.position.z + 120)).toBeLessThan(10); // on the street
-      expect(Math.abs(Math.sin(b.headingRad))).toBeCloseTo(0); // broadside to it
+      expect(Math.abs(Math.sin(b.headingRad))).toBeLessThan(Math.sin((POLICE_TUNING.roadblock.maxTurnDeg * Math.PI) / 180) + 1e-6); // more or less broadside to it
       expect(world.requireComponent(id, SteeringComponent).hasTarget).toBe(false);
     }
 
     // Player blasts through and keeps going.
-    vec3.set(player.position, block!.site.x + 60, 0.85, -120);
-    world.stepFixed(DT, 24);
+    vec3.set(player.position, block!.site.x + 20, 0.85, -120);
+    for (let i = 0; i < 30; i++) world.stepFixed(DT, 24 + i * DT);
     expect(police.roadblock).toBeNull();
-    expect(world.requireComponent(patrolA, PoliceBrainComponent).roadblock).toBe(false);
+    for (const id of block!.cops) {
+      expect(world.requireComponent(id, PoliceBrainComponent).roadblock).toBe(false);
+      expect(world.requireComponent(id, PoliceBrainComponent).chasing).toBe(true);
+    }
+  });
+
+  test('with too few cars to close the street there is no roadblock', () => {
+    const { world, player, police, addCop } = setup();
+    chase(world, addCop(-215, -120));
+    addCop(150, 240);
+    addCop(-210, 240);
+    vec3.set(player.velocity, 30, 0, 0);
+    for (let i = 0; i < 60 * 30; i++) {
+      world.stepFixed(DT, i * DT);
+      expect(police.roadblock).toBeNull();
+    }
   });
 
   test('ramming a roadblock car puts it on the chase', () => {
     const { world, player, police, addCop } = setup();
     const chaser = addCop(-215, -120);
     const a = addCop(150, 240);
-    addCop(-210, 240);
+    for (const x of [-210, 60, 240]) addCop(x, 240);
     chase(world, chaser);
     vec3.set(player.velocity, 30, 0, 0);
     for (let i = 0; i < 60 * 24; i++) world.stepFixed(DT, i * DT);
@@ -296,7 +298,8 @@ describe('roadblocks during a chase', () => {
     expect(brain.roadblock).toBe(false);
     expect(brain.chasing).toBe(true);
 
-    // Nobody rams the player for a moment after that; then they do again.
+    // Nobody rams the player for a moment after that; then they do again. (Too slow for the team to form up.)
+    vec3.set(player.velocity, POLICE_TUNING.team.minSpeedMs - 1, 0, 0);
     const other = addCop(player.position.x - 12, player.position.z);
     chase(world, other);
     const speedOf = () => world.requireComponent(other, SteeringComponent).targetSpeed;
