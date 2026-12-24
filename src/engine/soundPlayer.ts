@@ -117,7 +117,10 @@ export class SoundPlayer {
   preload(sounds: Iterable<SoundDefinition>): Promise<void> {
     const loads: Promise<void>[] = [];
     for (const sound of sounds) {
-      for (const v of sound.voices) if (v.source.type === 'sample') loads.push(this.ensureSample(v.source.url));
+      for (const { source } of sound.voices) {
+        if (source.type === 'sample') loads.push(this.ensureSample(source.url));
+        else if (source.type === 'noise') this.noiseBuffer(source.color);
+      }
     }
     return Promise.all(loads).then(() => undefined);
   }

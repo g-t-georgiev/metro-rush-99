@@ -290,7 +290,7 @@ export class RoamerDirectorSystem extends System {
     if (nodes.length < 6 || VEHICLE_ROSTER.length === 0) return;
 
     const poolSize = MAX_ACTIVE_ROAMERS;
-    const budgetSpecs = this.selectBudgetRosterSpecs(this.assetBudget);
+    const budgetSpecs = this.startingSpecs;
 
     for (let i = 0; i < poolSize; i++) {
       const spec = budgetSpecs[i % budgetSpecs.length];
@@ -343,6 +343,11 @@ export class RoamerDirectorSystem extends System {
         });
       }
     }
+  }
+
+  /** The cars it starts with, so their meshes can be made ahead. */
+  public get startingSpecs(): VehicleArchetypeSpec[] {
+    return this.selectBudgetRosterSpecs(this.assetBudget);
   }
 
   private selectBudgetRosterSpecs(budget: number): VehicleArchetypeSpec[] {

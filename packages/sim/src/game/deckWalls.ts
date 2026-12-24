@@ -1,3 +1,4 @@
+import type { Steps } from '../engine/steps';
 import { createBoxCollider, StaticBoxCollider } from '../engine/physics';
 import { slabHeightAt, SlabSurface } from '../engine/slabSurface';
 import type { CityRoadNode } from './cityBake';
@@ -72,7 +73,7 @@ function insideOutline(outline: ReadonlyArray<Point>, x: number, z: number): boo
 }
 
 /** Walls round every space under the raised roads that is too low for a vehicle. A street that runs through it stays open. */
-export function bakeDeckWalls({ nodes, decks, groundRoads, pads, slabs }: DeckPlan): DeckWall[] {
+export function* bakeDeckWalls({ nodes, decks, groundRoads, pads, slabs }: DeckPlan): Steps<DeckWall[]> {
   const walls: DeckWall[] = [];
   const lowPad = (id: number) => pads.has(id) && nodeY(nodes[id]) < DECK_OPEN_FROM_M;
   /** Whether the space below (x, z) is closed by a road that a car could cross over to from one at `y`. */
@@ -125,7 +126,9 @@ export function bakeDeckWalls({ nodes, decks, groundRoads, pads, slabs }: DeckPl
     }
   };
 
+  let done = 0;
   for (const e of decks) {
+    yield { part: 'walls', done: 0.5 + (done++ / decks.length) * 0.4 };
     let [lo, hi] = [nodes[e.a], nodes[e.b]];
     if (nodeY(lo) > nodeY(hi)) [lo, hi] = [hi, lo];
     const len = Math.hypot(hi.x - lo.x, hi.z - lo.z);
@@ -141,6 +144,7 @@ export function bakeDeckWalls({ nodes, decks, groundRoads, pads, slabs }: DeckPl
   }
   for (const [id, outline] of pads) {
     if (!lowPad(id)) continue;
+    yield { part: 'walls', done: 0.9 };
     const n = nodes[id];
     outline.forEach((p, i) => {
       const q = outline[(i + 1) % outline.length];

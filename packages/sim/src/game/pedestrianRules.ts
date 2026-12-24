@@ -1,3 +1,4 @@
+import { runSteps, type Steps } from '../engine/steps';
 import type { CityRoadNode } from './cityBake';
 import type { CrosswalkSpan } from './crosswalks';
 import { distanceToEdge, edgesNear, type EdgeBand } from './roadNetwork';
@@ -241,13 +242,18 @@ export function isWalkClear(net: Pick<SidewalkNetwork, 'onRoad'>, ax: number, az
  * `isBlocked` (a building, water) stands on it, so nobody walks along it into
  * traffic. Crosswalks whose curbs are themselves in a road are left out.
  */
-export function buildSidewalkNetwork(
+export function buildSidewalkNetwork(...args: Parameters<typeof sidewalkNetworkSteps>): SidewalkNetwork {
+  return runSteps(sidewalkNetworkSteps(...args));
+}
+
+/** `buildSidewalkNetwork`, with places to take a break. */
+export function* sidewalkNetworkSteps(
   nodes: readonly CityRoadNode[],
   sidewalkEdges: readonly EdgeBand[],
   crosswalks: readonly { node: CityRoadNode; span: CrosswalkSpan }[],
   groundEdges: readonly EdgeBand[] = [],
   isBlocked: (x: number, z: number) => boolean = () => false,
-): SidewalkNetwork {
+): Steps<SidewalkNetwork> {
   const segments: SidewalkSegment[] = [];
   const buckets = new Map<number, EndpointRef[]>();
   const onRoad = (x: number, z: number): boolean => isPointOnGroundRoad(nodes, groundEdges, x, z, ROAD_CLEAR_M);
@@ -293,6 +299,7 @@ export function buildSidewalkNetwork(
   };
 
   for (let i = 0; i < sidewalkEdges.length; i++) {
+    if (i % 4 === 0) yield { part: 'sidewalks', done: i / sidewalkEdges.length };
     const e = sidewalkEdges[i];
     const na = nodes[e.a];
     const nb = nodes[e.b];

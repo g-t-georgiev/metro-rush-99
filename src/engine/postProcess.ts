@@ -7,6 +7,7 @@
  * Bloom: a bright pass at a quarter of the size, blurred both ways; high
  * quality adds a second, wider level at an eighth.
  */
+import type { ProgramSource } from './programs';
 
 /** A theme's colour grade, applied after the scene is drawn. */
 export interface ColorGrade {
@@ -172,6 +173,9 @@ interface Target {
   w: number;
   h: number;
 }
+
+/** Every program this pass links, to start them early (`ProgramSet`). */
+export const POST_PROGRAMS: readonly ProgramSource[] = [BRIGHT_FS, BLUR_FS, DOWN_FS, COMPOSITE_FS].map((fs) => ({ vs: FULLSCREEN_VS, fs }));
 
 export class PostProcessor {
   private readonly vao: WebGLVertexArrayObject;

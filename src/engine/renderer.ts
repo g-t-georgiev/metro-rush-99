@@ -1,9 +1,10 @@
+import { ProgramSet } from './programs';
 import { isSphereInFrustum, mat4, Mat4, Vec3 } from '@metro/sim/engine/math';
 import { MeshData } from './mesh';
 import { WeatherMode } from './particles';
 import { GpuResourceTracker } from './gpuResources';
 import { Camera } from '@metro/sim/engine/scene';
-import { createShadowFrustum, fitShadowFrustum, ShadowMap, shadowFocus } from './shadowMap';
+import { createShadowFrustum, fitShadowFrustum, ShadowMap, shadowFocus, SHADOW_PROGRAMS } from './shadowMap';
 import { applyThemeAtmosphere, Environment, environmentFor, ThemeAtmosphere, TimeOfDay } from './environment';
 import {
   buildSceneVertexShader,
@@ -14,8 +15,8 @@ import {
   SceneUniforms,
 } from './sceneShader';
 import { SceneLightSet } from './lights';
-import { SkyPass } from './sky';
-import { ColorGrade, NEUTRAL_GRADE, PostProcessor } from './postProcess';
+import { SkyPass, SKY_PROGRAMS } from './sky';
+import { ColorGrade, NEUTRAL_GRADE, PostProcessor, POST_PROGRAMS } from './postProcess';
 
 export type { TimeOfDay } from './environment';
 
@@ -129,35 +130,21 @@ export interface FogSettings {
   useExpFog: boolean;
 }
 
-function compileShader(gl: WebGL2RenderingContext, type: number, source: string): WebGLShader {
-  const shader = gl.createShader(type);
-  if (!shader) throw new Error('Unable to allocate WebGL2 shader');
-  gl.shaderSource(shader, source);
-  gl.compileShader(shader);
-  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-    const log = gl.getShaderInfoLog(shader) ?? 'Unknown shader error';
-    gl.deleteShader(shader);
-    throw new Error(`Shader compile error: ${log}`);
-  }
-  return shader;
+function sceneContext(canvas: HTMLCanvasElement): WebGL2RenderingContext {
+  const gl = canvas.getContext('webgl2', {
+    antialias: false,
+    alpha: false,
+    depth: true,
+    powerPreference: 'high-performance',
+  });
+  if (!gl) throw new Error('WebGL2 is not supported in this browser.');
+  return gl;
 }
 
-function linkProgram(gl: WebGL2RenderingContext, vsSrc: string, fsSrc: string): WebGLProgram {
-  const vs = compileShader(gl, gl.VERTEX_SHADER, vsSrc);
-  const fs = compileShader(gl, gl.FRAGMENT_SHADER, fsSrc);
-  const prog = gl.createProgram();
-  if (!prog) throw new Error('Unable to create WebGL2 program');
-  gl.attachShader(prog, vs);
-  gl.attachShader(prog, fs);
-  gl.linkProgram(prog);
-  gl.deleteShader(vs);
-  gl.deleteShader(fs);
-  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
-    const log = gl.getProgramInfoLog(prog) ?? 'Unknown link error';
-    gl.deleteProgram(prog);
-    throw new Error(`Program link error: ${log}`);
-  }
-  return prog;
+/** Starts every program the renderer needs, all at once; pass the set to its constructor when they are ready. */
+export function startRendererPrograms(canvas: HTMLCanvasElement): ProgramSet {
+  const scene = [false, true].map((instanced) => ({ vs: buildSceneVertexShader(instanced), fs: SCENE_FRAGMENT_SHADER }));
+  return new ProgramSet(sceneContext(canvas), [...scene, ...SHADOW_PROGRAMS, ...SKY_PROGRAMS, ...POST_PROGRAMS]);
 }
 
 export class WebGL2Renderer {
@@ -221,21 +208,13 @@ export class WebGL2Renderer {
   private readonly passVehicle: RenderItem[] = [];
   private readonly passTransparent: Array<{ item: RenderItem; distSq: number }> = [];
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement, programs: ProgramSet = startRendererPrograms(canvas)) {
     this.canvas = canvas;
-    const gl = canvas.getContext('webgl2', {
-      antialias: false,
-      alpha: false,
-      depth: true,
-      powerPreference: 'high-performance',
-    });
-    if (!gl) {
-      throw new Error('WebGL2 is not supported in this browser.');
-    }
+    const gl = sceneContext(canvas);
     this.gl = gl;
     this.gpu = new GpuResourceTracker(gl);
 
-    const link = (vs: string, fs: string) => linkProgram(gl, vs, fs);
+    const link = (vs: string, fs: string) => programs.take(vs, fs);
     this.standardProgram = link(buildSceneVertexShader(false), SCENE_FRAGMENT_SHADER);
     this.instancedProgram = link(buildSceneVertexShader(true), SCENE_FRAGMENT_SHADER);
     this.stdUniforms = getSceneUniforms(gl, this.standardProgram);

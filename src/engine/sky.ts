@@ -1,3 +1,4 @@
+import type { ProgramSource } from './programs';
 import { Mat4 } from '@metro/sim/engine/math';
 
 const SKY_VS = `#version 300 es
@@ -47,6 +48,9 @@ void main() {
   fragColor = vec4(color, 1.0);
 }
 `;
+
+/** Every program this pass links, to start them early (`ProgramSet`). */
+export const SKY_PROGRAMS: readonly ProgramSource[] = [{ vs: SKY_VS, fs: SKY_FS }];
 
 /** Sky behind the city (roadmap 4.2): horizon to zenith, the sun's disc and glow, stars at night. */
 export class SkyPass {

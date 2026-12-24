@@ -1,3 +1,4 @@
+import { runSteps, type Steps } from '../engine/steps';
 import {
   ContentCatalog,
   ContentFormat,
@@ -35,7 +36,7 @@ import { markTrafficDirections } from './oneWay';
 import { hexToRgb } from './vehicles';
 import type { DeckWall } from './deckWalls';
 import { DeckWedge, WedgeIndex } from './deckWedges';
-import { bakeRoadDecks, barrierInRoad, DeckJoins, DeckPadRail, DeckPillar, DeckRailSpan, PadOutline, createRailCollider, deckHeightAt, waterBridgeRails, RAIL_COL_W, RAIL_VIS_W } from './roadDecks';
+import { roadDeckSteps, barrierInRoad, DeckJoins, DeckPadRail, DeckPillar, DeckRailSpan, PadOutline, createRailCollider, deckHeightAt, waterBridgeRails, RAIL_COL_W, RAIL_VIS_W } from './roadDecks';
 import { AreaIndex, areaPolygon, AreaPolygon, channelPolygons, Polygon } from './areas';
 import { addRoadPaths, annotateRoadGraphEdges, CityRoadEdge, distanceToEdge, edgeHeightAt, edgesFromNodes, DECK_MIN_Y_M, edgesNear, isDeckEdge, markFreewayJunctions } from './roadNetwork';
 import {
@@ -419,6 +420,11 @@ function bankRoads(level: Level, riverX: number): { westRoadX: number; eastRoadX
  * Returns fresh objects each call, so two worlds never share mutable colliders.
  */
 export function bakeLevel(level: Level, catalog: ContentCatalog): CityBake {
+  return runSteps(bakeLevelSteps(level, catalog));
+}
+
+/** `bakeLevel`, with places to take a break. */
+export function* bakeLevelSteps(level: Level, catalog: ContentCatalog): Steps<CityBake> {
   const halfExtent = level.bounds.halfExtent;
   const { avenuesX, streetsZ } = levelGrid(level);
   const baseColliders: StaticCollider[] = [];
@@ -608,13 +614,15 @@ export function bakeLevel(level: Level, catalog: ContentCatalog): CityBake {
   const finalRiver = river as RiverLayout | null;
   if (finalRiver) baseColliders.push(...quayWalls(finalRiver));
 
+  yield { part: 'plan', done: 0.3 };
   const { nodes, edges } = levelRoadNetwork(level);
+  yield { part: 'plan', done: 1 };
   const deckEdges = edges.filter((e) => isDeckEdge(nodes, e));
   const pathEdges = edges.filter((e) => e.path && !isDeckEdge(nodes, e));
   const groundEdges = edges.filter((e) => !isDeckEdge(nodes, e));
   const sidewalkEdges = pathEdges.filter((e) => !e.freeway).map((e) => ({ ...e, halfWidth: e.halfWidth + SIDEWALK_M }));
   const elevatedEdgeExits = findElevatedEdgeExits(nodes, edges, halfExtent);
-  const decks = bakeRoadDecks(nodes, edges, new Set(elevatedEdgeExits.map((x) => x.node)));
+  const decks = yield* roadDeckSteps(nodes, edges, new Set(elevatedEdgeExits.map((x) => x.node)));
   baseColliders.push(...decks.colliders);
   const groundBoundaryStubs = findGroundBoundaryStubs(nodes, edges, halfExtent);
   for (const ex of elevatedEdgeExits) {
@@ -698,6 +706,7 @@ export function bakeLevel(level: Level, catalog: ContentCatalog): CityBake {
       }
     }
   }
+  yield { part: 'streets', done: 0 };
   const water = new AreaIndex(waterPolys);
   const waterBridges = bakeWaterBridges(nodes, groundEdges, water);
   for (const b of waterBridges) {
@@ -707,6 +716,7 @@ export function bakeLevel(level: Level, catalog: ContentCatalog): CityBake {
   baseColliders.push(...waterBridgeRails(nodes, groundEdges, waterBridges));
   // Junctions under something cars can't drive over (the stunt deck) close: AI routes around them.
   closeBlockedRoadNodes(nodes, baseColliders);
+  yield { part: 'streets', done: 0.2 };
 
   // Traffic signal heads: placed on the actual curb corners formed by consecutive
   // ground legs at each signalized junction (skips missing T-junction legs and
@@ -738,6 +748,7 @@ export function bakeLevel(level: Level, catalog: ContentCatalog): CityBake {
 
   const legRoads = junctionRoads(nodes, edges);
   const approaches = junctionApproaches(nodes, edges, legRoads);
+  yield { part: 'streets', done: 0.4 };
   const signalHeads: SignalHead[] = [];
   const signalPosts: StaticCollider[] = [];
   const postFits = (x: number, z: number): boolean => {
@@ -765,6 +776,7 @@ export function bakeLevel(level: Level, catalog: ContentCatalog): CityBake {
   };
   for (const node of nodes) {
     if (!isSignalized(node)) continue;
+    yield { part: 'streets', done: 0.4 + (node.id / nodes.length) * 0.4 };
     const legs: Array<{ dirX: number; dirZ: number; angle: number; halfWidth: number; axis: SignalAxis }> = [];
     for (const nbrId of node.neighbors) {
       const nbr = nodes[nbrId];
@@ -863,7 +875,9 @@ export function bakeLevel(level: Level, catalog: ContentCatalog): CityBake {
     if (!seen || !signalHeads.some((h) => h.node === node)) node.noSignal = true;
   }
   dropSignals((h) => h.node.noSignal === true);
+  yield { part: 'streets', done: 0.8 };
   annotateRoadGraphEdges(nodes, edges);
+  yield { part: 'streets', done: 0.9 };
   // No zebra stripes across a road through a park.
   const crosswalks = roadCrosswalks(nodes, edges, legRoads, (x, z) => grassAreas.some((r) => inRect(r, x, z)) || grassIndex.covers(x, z) || water.covers(x, z));
   const lawns = grassAreas.flatMap((r) => splitAroundRoads(r, avenuesX, streetsZ, ROAD_HALF_WIDTH_M));

@@ -1,3 +1,4 @@
+import type { ProgramSource } from './programs';
 import { createFrustum, extractFrustumPlanes, Frustum, mat4, Mat4, Vec3, vec3 } from '@metro/sim/engine/math';
 
 /**
@@ -129,6 +130,9 @@ const DEPTH_FS = `#version 300 es
 precision mediump float;
 void main() {}
 `;
+
+/** Every program this pass links, to start them early (`ProgramSet`). */
+export const SHADOW_PROGRAMS: readonly ProgramSource[] = [false, true].map((instanced) => ({ vs: DEPTH_VS(instanced), fs: DEPTH_FS }));
 
 /** The depth programs and target for one shadow map. */
 export class ShadowMap {

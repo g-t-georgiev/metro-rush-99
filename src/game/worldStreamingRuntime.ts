@@ -1,3 +1,4 @@
+import { runSteps, type Steps } from '@metro/sim/engine/steps';
 import { Material } from '@metro/content';
 import { mat4, Mat4, quat, Vec3 } from '@metro/sim/engine/math';
 import { CityBake, CityRoadGraph, StaticPiece } from '@metro/sim/game/cityBake';
@@ -392,9 +393,16 @@ export class CityStreamingDirector {
     }
   }
 
-  /** Synchronously warms and activates sectors within `radiusM` of `focusPos` (Infinity = full city). */
+  /** Warms and activates sectors within `radiusM` of `focusPos` (Infinity = full city), at once. */
   public warmRadiusImmediate(focusPos: Readonly<Vec3>, radiusM = Infinity): void {
+    runSteps(this.warmRadiusSteps(focusPos, radiusM));
+  }
+
+  /** `warmRadiusImmediate`, with places to take a break. */
+  public *warmRadiusSteps(focusPos: Readonly<Vec3>, radiusM = Infinity): Steps<void> {
+    let seen = 0;
     for (const [key, spec] of this.fineSpecs) {
+      seen++;
       const d = Math.hypot(spec.data.centerX - focusPos.x, spec.data.centerZ - focusPos.z);
       if (d > radiusM) continue;
       if (this.activeSlots.has(key)) continue;
@@ -406,6 +414,7 @@ export class CityStreamingDirector {
         if (entry.stage === 'ramReady') this.stateMachine.advanceStage(key, 'vramBudgeted');
       }
       this.uploadFineSectorImmediate(key, spec);
+      yield { part: 'blocks', done: seen / this.fineSpecs.size };
       if (entry && entry.stage === 'vramBudgeted') this.stateMachine.advanceStage(key, 'active');
     }
   }

@@ -1,3 +1,4 @@
+import { runSteps, type Steps } from '../engine/steps';
 import { boxLocalPoint, createBoxCollider, createRampCollider, PAD_RIM_M, StaticBoxCollider, StaticCollider } from '../engine/physics';
 import { slabHeightAt, SlabRoad, SlabSurface } from '../engine/slabSurface';
 import { BoxGrid } from './boxGrid';
@@ -740,7 +741,7 @@ interface OutlineRail {
 }
 
 /** Where the outline of all the raised roads together has no rail yet: along their sides, and round their nodes. */
-function bareOutline(
+function* bareOutline(
   nodes: readonly CityRoadNode[],
   decks: readonly CityRoadEdge[],
   groundRoads: readonly CityRoadEdge[],
@@ -748,7 +749,7 @@ function bareOutline(
   openEnds: ReadonlySet<number>,
   pads: ReadonlyMap<number, PadOutline>,
   slabs: ReadonlyMap<number, SlabSurface>,
-): OutlineRail[] {
+): Steps<OutlineRail[]> {
   const grid = new BoxGrid(boxes, 1);
   const local = { x: 0, z: 0 };
   const guarded = (x: number, z: number, y: number, within = OUTLINE_GUARDED_M) =>
@@ -837,7 +838,9 @@ function bareOutline(
     }
   };
 
+  let done = 0;
   for (const e of decks) {
+    yield { part: 'rails', done: (done++ / decks.length) * 0.7 };
     const [a, b] = [nodes[e.a], nodes[e.b]];
     const len = Math.hypot(b.x - a.x, b.z - a.z);
     if (len < 0.5) continue;
@@ -851,6 +854,7 @@ function bareOutline(
   for (const n of nodes) {
     const y = nodeY(n);
     if (y < OUTLINE_MIN_Y || openEnds.has(n.id)) continue;
+    yield { part: 'rails', done: 0.7 + (n.id / nodes.length) * 0.3 };
     const pad = pads.get(n.id);
     if (pad) {
       // Round the slab, whose outline runs with its inside on the left.
@@ -888,7 +892,12 @@ const RAIL_RAISED_FROM_M = 1.8;
 const RAIL_RAISED_M = 0.3;
 
 /** `openEnds` are raised dead ends whose road goes on (out of town), so they get no rail across. */
-export function bakeRoadDecks(nodes: readonly CityRoadNode[], edges: readonly CityRoadEdge[], openEnds: ReadonlySet<number> = new Set()): RoadDecks {
+export function bakeRoadDecks(nodes: readonly CityRoadNode[], edges: readonly CityRoadEdge[], openEnds?: ReadonlySet<number>): RoadDecks {
+  return runSteps(roadDeckSteps(nodes, edges, openEnds));
+}
+
+/** `bakeRoadDecks`, with places to take a break. */
+export function* roadDeckSteps(nodes: readonly CityRoadNode[], edges: readonly CityRoadEdge[], openEnds: ReadonlySet<number> = new Set()): Steps<RoadDecks> {
   const colliders: StaticCollider[] = [];
   const pillars: DeckPillar[] = [];
   const padRails: DeckPadRail[] = [];
@@ -901,7 +910,9 @@ export function bakeRoadDecks(nodes: readonly CityRoadNode[], edges: readonly Ci
   const sideRails = new Map<CityRoadEdge, DeckRailSpan[]>();
   const RAIL_VIS_H = 1.05;
 
+  let done = 0;
   for (const e of decks) {
+    yield { part: 'roads', done: (done++ / decks.length) * 0.8 };
     const ya = nodeY(nodes[e.a]);
     const yb = nodeY(nodes[e.b]);
     const [lo, hi] = ya <= yb ? [nodes[e.a], nodes[e.b]] : [nodes[e.b], nodes[e.a]];
@@ -1011,7 +1022,9 @@ export function bakeRoadDecks(nodes: readonly CityRoadNode[], edges: readonly Ci
         edgesNear(nodes, decks, x, z).some((e) => distanceToEdge(nodes, e, x, z) < e.halfWidth && !pastEnds(nodes, e, x, z) && Math.abs(edgeHeightAt(nodes, e, x, z) - nodeY(n)) < OUTLINE_LEVEL_M)
       );
     });
+  done = 0;
   for (const [id, { halfWidth, yaw }] of padWidth) {
+    yield { part: 'roads', done: 0.8 + (done++ / padWidth.size) * 0.2 };
     const n = nodes[id];
     const ny = nodeY(n);
     if (needsDeckJunctionPad(nodes, n)) {
@@ -1099,10 +1112,10 @@ export function bakeRoadDecks(nodes: readonly CityRoadNode[], edges: readonly Ci
   }
   // Whatever is still bare: the outline of all the raised roads together, which no lane crosses.
   const boxes = colliders.filter((c): c is StaticBoxCollider => c.kind === 'box');
-  for (const r of bareOutline(nodes, decks, groundRoads, boxes, openEnds, pads, slabs)) addPadRail(r.from, r.to, r.outX, r.outZ, r.y0, r.y1, r.foot === 'on-top' ? 0 : 0.25);
-  const wedges = bakeDeckWedges({ nodes, decks, groundRoads, pads, slabs });
+  for (const r of yield* bareOutline(nodes, decks, groundRoads, boxes, openEnds, pads, slabs)) addPadRail(r.from, r.to, r.outX, r.outZ, r.y0, r.y1, r.foot === 'on-top' ? 0 : 0.25);
+  const wedges = yield* bakeDeckWedges({ nodes, decks, groundRoads, pads, slabs });
   for (const w of wedges) colliders.push(w.collider);
-  const walls = bakeDeckWalls({ nodes, decks, groundRoads, pads, slabs });
+  const walls = yield* bakeDeckWalls({ nodes, decks, groundRoads, pads, slabs });
   for (const w of walls) colliders.push(w.collider);
   return { colliders, pillars, padRails, pads, slabs, wedges, walls, sideRails };
 }

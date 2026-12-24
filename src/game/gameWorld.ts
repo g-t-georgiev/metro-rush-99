@@ -19,8 +19,6 @@ import { clamp, mat4, quat, vec3 } from '@metro/sim/engine/math';
 import {
   createArrowMesh,
   createCylinderMesh,
-  createPedestrianMesh,
-  createShadowBlobMesh,
   createVehicleBodyMesh,
   createWheelMesh,
 } from '../engine/mesh';
@@ -30,11 +28,11 @@ import { ModularGpuRig, releaseModularGpuRig, VehicleRigPool } from './vehicleRi
 import { wheelLayoutOf, type RimFinish, type RimSpokeCount } from '../engine/vehicleMesh';
 import { ParticleSystem, WeatherMode } from '../engine/particles';
 import { DecalRingBuffer } from '../engine/decalRingBuffer';
-import { TextureMipStreamer } from '../engine/mipStreamer';
+import type { TextureMipStreamer } from '../engine/mipStreamer';
 import { DetachablePartKey, RaycastVehicle, VehicleStateSnapshot, VehicleTuning } from '@metro/sim/engine/physics';
 import { GPUMesh, GraphicsQuality, RenderItem, TimeOfDay, WebGL2Renderer } from '../engine/renderer';
 import { Camera, TransformNode } from '@metro/sim/engine/scene';
-import { createProceduralTextures, ProceduralTextureSet } from '../engine/textures';
+import type { ProceduralTextureSet } from '../engine/textures';
 import { FixedTimestepLoop } from '../engine/time';
 import type { GameEvents } from './events/gameEvents';
 import { RealtimeClient } from '../network/RealtimeClient';
@@ -52,17 +50,15 @@ import { GarageCustomization, GarageSettingsService } from './services/GarageSet
 import { ProgressionService } from './services/ProgressionService';
 import { DEFAULT_SETTINGS, SettingsService, WorldSettings } from './services/SettingsService';
 import { buildTelemetry, computeGearAndRpm, GearReadout, ReplayCarSummary } from './telemetry';
-import { createAgentDresser, createAgentVehicleMesh, neutralTrafficPaintColor } from './agentVisuals';
-import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
-import { pedestrianMeshKey, populationPedestrianLooks, populationVehicles } from '@metro/sim/game/content/population';
+import type { AgentMeshes } from './agentMeshes';
+import type { WorldParts } from './loading/worldParts';
 import { ChaseCameraController } from './chaseCamera';
 import { BACKEND_ENABLED } from '../config/runtime';
-import { CityMapLayout, CityWorld, createCityWorld } from './cityBuilder';
+import { CityMapLayout, CityWorld } from './cityBuilder';
 import { getLevel, timeTrialTrack } from '@metro/sim/game/content/levels';
-import { themeAtmosphere, themeGrade, themeTextureLooks } from './content/themeLooks';
-import { getTheme, themeMapColors } from '@metro/sim/game/content/themes';
+import { getTheme } from '@metro/sim/game/content/themes';
 import { themeSoundResolver } from './content/sounds';
-import { CitySelection, defaultCity } from './services/CityPreference';
+import type { CitySelection } from './services/CityPreference';
 import { AgentCrashEvent, AgentPropSmashEvent, HonkEvent } from '@metro/sim/ecs/events';
 import { honkVolume } from '@metro/sim/game/honkRules';
 import { collectWorldSounds, musicIntensity } from './worldSounds';
@@ -138,8 +134,7 @@ export class GameWorld {
   private readonly renderSystem: WebGLRenderSystem;
 
   private readonly wheelMeshes = new Map<VehicleArchetypeId, GPUMesh>();
-  private readonly agentVehicleMeshes = new Map<VehicleArchetypeId, GPUMesh>();
-  private readonly agentPedestrianMeshes = new Map<string, GPUMesh>();
+  private readonly agentMeshes: AgentMeshes;
   public readonly rigPool: VehicleRigPool<ModularGpuRig>;
   private activeRigKey = '';
   public readonly fastTravel = new FastTravelController();
@@ -227,46 +222,22 @@ export class GameWorld {
     return this.sim.topSpeedKmh;
   }
 
-  constructor(canvas: HTMLCanvasElement, events: GameEvents, city: CitySelection = defaultCity()) {
+  /** `parts` come from `gameWorldSteps`; the world owns them from here on. */
+  constructor(events: GameEvents, city: CitySelection, parts: WorldParts) {
     this.events = events;
-    this.progression = new ProgressionService();
     this.garage = new GarageSettingsService();
     this.citySelection = city;
-    const level = getLevel(city.levelId);
     const theme = getTheme(city.themeId);
-
-    this.renderer = new WebGL2Renderer(canvas);
-    // The theme's sky, fog and colour grade (applied with the time of day by the settings).
-    this.renderer.atmosphere = themeAtmosphere(theme);
-    this.renderer.grade = themeGrade(theme);
-    this.mipStreamer = new TextureMipStreamer(this.renderer.gl);
-    this.textures = createProceduralTextures(this.renderer.gl, themeTextureLooks(theme), this.mipStreamer);
-    this.renderer.adoptTextures(Object.values(this.textures));
-    this.shadowMesh = this.renderer.uploadMesh(createShadowBlobMesh());
-
-    this.sim = new Simulation({
-      level,
-      catalog: GAME_CONTENT,
-      theme,
-      vehicleId: this.activeVehicleId,
-      onPrefetchVehicle: (spec) => this.ensureAgentVehicleMesh(spec),
-      dresser: (population) => {
-        for (const spec of populationVehicles(population)) {
-          this.ensureAgentVehicleMesh(spec, neutralTrafficPaintColor(spec));
-        }
-        for (const look of populationPedestrianLooks(population)) {
-          const mesh = createPedestrianMesh(hexToRgb(look.shirt), { pants: hexToRgb(look.pants), skin: hexToRgb(look.skin), build: look.build });
-          this.agentPedestrianMeshes.set(pedestrianMeshKey(look), this.renderer.uploadMesh(mesh));
-        }
-        return createAgentDresser({
-          vehicleMeshes: this.agentVehicleMeshes,
-          resolveVehicleMesh: (spec) => this.ensureAgentVehicleMesh(spec),
-          shadowMesh: this.shadowMesh,
-          pedestrianMeshes: this.agentPedestrianMeshes,
-          whiteTexture: this.textures.white,
-        });
-      },
-    });
+    ({
+      progression: this.progression,
+      renderer: this.renderer,
+      mipStreamer: this.mipStreamer,
+      textures: this.textures,
+      shadowMesh: this.shadowMesh,
+      agentMeshes: this.agentMeshes,
+      sim: this.sim,
+      city: this.city,
+    } = parts);
 
     this.audio = new AudioEngine(themeSoundResolver(theme));
     this.particles = new ParticleSystem(this.renderer, this.textures.white, 260);
@@ -275,11 +246,6 @@ export class GameWorld {
     this.camera = new Camera();
     this.camera.far = 1800;
     this.chaseCam = new ChaseCameraController();
-    this.city = createCityWorld(this.renderer, this.textures, this.sim.city, themeMapColors(theme), {
-      streaming: true,
-      mipStreamer: this.mipStreamer,
-      initialFocus: this.vehicle.position,
-    });
 
     this.netParams = readNetSessionParams(window.location.search);
     this.realtime = new RealtimeClient({
@@ -1035,6 +1001,12 @@ export class GameWorld {
     if (outbox && outbox.pending > 0 && navigator.onLine) void outbox.flush();
   };
 
+  /** Draws one frame without moving anything: what a first draw costs is paid behind the loading screen. */
+  public drawOnce(): void {
+    this.handleResize();
+    this.ecs.stepRender(1, 0, this.elapsedTime);
+  }
+
   public start(): void {
     this.stopped = false;
     this.input.attach();
@@ -1139,17 +1111,6 @@ export class GameWorld {
     }
     this.setDifficulty(state.mission.difficulty);
     this.settings.restore(state.settings);
-  }
-
-  private ensureAgentVehicleMesh(
-    spec: VehicleArchetypeSpec,
-    primaryColor: [number, number, number] = spec.primaryColor,
-  ): GPUMesh {
-    const existing = this.agentVehicleMeshes.get(spec.id);
-    if (existing) return existing;
-    const uploaded = this.renderer.uploadMesh(createAgentVehicleMesh(spec, primaryColor));
-    this.agentVehicleMeshes.set(spec.id, uploaded);
-    return uploaded;
   }
 
   public triggerRoamerChallenge(): boolean {
@@ -1482,10 +1443,7 @@ export class GameWorld {
     this.rigPool.disposeAll();
     for (const mesh of this.wheelMeshes.values()) this.renderer.releaseMesh(mesh);
     this.wheelMeshes.clear();
-    for (const mesh of this.agentVehicleMeshes.values()) this.renderer.releaseMesh(mesh);
-    this.agentVehicleMeshes.clear();
-    for (const mesh of this.agentPedestrianMeshes.values()) this.renderer.releaseMesh(mesh);
-    this.agentPedestrianMeshes.clear();
+    this.agentMeshes.dispose();
     for (const mesh of this.remoteBodyMeshes.values()) this.renderer.releaseMesh(mesh);
     this.remoteBodyMeshes.clear();
     this.renderer.releaseMesh(this.shadowMesh);

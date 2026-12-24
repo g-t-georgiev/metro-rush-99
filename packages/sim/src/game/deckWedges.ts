@@ -1,3 +1,4 @@
+import type { Steps } from '../engine/steps';
 import { StaticRampCollider } from '../engine/physics';
 import { slabHeightAt, SlabSurface } from '../engine/slabSurface';
 import type { CityRoadNode } from './cityBake';
@@ -68,7 +69,7 @@ interface DeckEdgeLine {
   rimM: number;
 }
 
-export function bakeDeckWedges({ nodes, decks, groundRoads, pads, slabs }: DeckPlan): DeckWedge[] {
+export function* bakeDeckWedges({ nodes, decks, groundRoads, pads, slabs }: DeckPlan): Steps<DeckWedge[]> {
   const out: DeckWedge[] = [];
   /** Whether (x, z) is level with a stretch of road, not off one of its ends. */
   const beside = (e: CityRoadEdge, x: number, z: number) => {
@@ -163,7 +164,9 @@ export function bakeDeckWedges({ nodes, decks, groundRoads, pads, slabs }: DeckP
     }
     return [first, last];
   };
+  let done = 0;
   for (const e of decks) {
+    yield { part: 'walls', done: (done++ / decks.length) * 0.4 };
     const [a, b] = [nodes[e.a], nodes[e.b]];
     const length = Math.hypot(b.x - a.x, b.z - a.z);
     if (length < 0.5) continue;
@@ -180,6 +183,7 @@ export function bakeDeckWedges({ nodes, decks, groundRoads, pads, slabs }: DeckP
     }
   }
   for (const [id, pad] of pads) {
+    yield { part: 'walls', done: 0.4 };
     const n = nodes[id];
     const sides = pad.map((p, i): [Rung | null, Rung | null] => {
       const q = pad[(i + 1) % pad.length];
