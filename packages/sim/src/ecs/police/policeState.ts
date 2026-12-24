@@ -3,6 +3,7 @@ import { EntityId } from '@metro/shared';
 import { RaycastVehicle } from '../../engine/physics';
 import { policeTuningFor } from '../../game/content/policeTuning';
 import { DifficultyTier } from '../../game/missions';
+import type { PoliceBrainComponent } from '../components';
 import { ChaseRoleCandidate, PoliceHeatLevel, RoadblockSite, TeamFrame } from '../../game/policeTactics';
 import { VelocityCameraFrustum } from '../../game/trafficBubble';
 import { PersonOnRoad, TrafficObstacle } from '../../game/trafficRules';
@@ -11,6 +12,8 @@ import { PersonOnRoad, TrafficObstacle } from '../../game/trafficRules';
 export const LEVEL_APART_M = 2.5;
 /** A cop on patrol cruises at about 58 km/h. */
 export const PATROL_SPEED_MS = 16;
+/** Free cops this far from the player are put on a street nearer by, out of sight. */
+export const PATROL_RANGE_M = 480;
 /** A cop keeps its place in the team until it is this many times `team.rangeM` away. */
 export const KEEPS_PLACE = 1.3;
 
@@ -18,6 +21,8 @@ export const KEEPS_PLACE = 1.3;
 export interface ActiveRoadblock {
   site: RoadblockSite;
   cops: number[];
+  /** Where each of them was put. */
+  slots: readonly { x: number; z: number }[];
   age: number;
 }
 
@@ -28,6 +33,8 @@ export interface PoliceStep {
   player: RaycastVehicle;
   playerId: EntityId;
   speedMs: number;
+  /** The player's speed a step ago, before any hit that is news now. */
+  wasMs: number;
   /** The escape that is running, how many cops hunt in it, and whether they still wait at its start line. */
   escape: { copCount: number; started: boolean } | null;
   escapeCops: number;
@@ -67,6 +74,11 @@ export class PoliceState {
   public seenVz = 0;
   /** Escalating pursuit heat level (0 patrol, 1 pursuit, 2 tactical flank/PIT, 3 roadblocks). */
   public heatLevel: PoliceHeatLevel = 0;
+  /** How long the chase has been going on. */
+  public chaseAgeSec = 0;
+  /** How many cars the chase takes now, and whether there is no free one near enough to call (PoliceDispatchSystem). */
+  public wantedCars = 0;
+  public shortOfCars = false;
   /** The roadblock currently set up ahead of the player, if any. */
   public roadblock: ActiveRoadblock | null = null;
   /**
@@ -106,7 +118,7 @@ export class PoliceState {
   /** The player has stopped, and has not driven off since; never in an escape. */
   public playerStands = false;
   /** Reset by PolicePursuitSystem before the police systems run. */
-  public readonly step: PoliceStep = { cops: [], player: null!, playerId: -1, speedMs: 0, escape: null, escapeCops: 0, waiting: false, immune: false, loseAfterSec: 0, felt: false, teamed: false };
+  public readonly step: PoliceStep = { cops: [], player: null!, playerId: -1, speedMs: 0, wasMs: 0, escape: null, escapeCops: 0, waiting: false, immune: false, loseAfterSec: 0, felt: false, teamed: false };
 
   public get difficulty(): DifficultyTier {
     return this.level;
@@ -121,4 +133,19 @@ export class PoliceState {
   public standDown(sec: number): void {
     this.calmSec = sec;
   }
+}
+
+/** Puts a cop on the chase, wherever it stands, to give up `loseAfterSec` after nobody sees the player any more. */
+export function joinChase(p: PoliceBrainComponent, loseAfterSec: number): void {
+  p.chasing = true;
+  p.roadblock = false;
+  p.heatTimer = loseAfterSec;
+  replan(p);
+}
+
+/** Has a cop look and pick its way afresh. */
+export function replan(p: PoliceBrainComponent): void {
+  p.route.length = 0;
+  p.goingX = p.goingZ = p.turnSec = 0;
+  p.replanSec = p.sightCheckSec = p.lookSec = 0;
 }

@@ -15,7 +15,8 @@ const RETRY_SEC = 1;
  * Brings police cars back into play, always out of the player's sight: one
  * that fell far behind in a chase joins it again from a street nearby (or
  * leaves it, if enough others are on the player), a
- * patrol car makes up the numbers when a hot chase is short of cars, and a
+ * patrol car makes up the numbers when a chase is short of cars and none is
+ * near enough to be called (PoliceDispatchSystem), and a
  * wrecked one stays where it stopped until nobody looks, then is back on
  * patrol, repaired. Runs before PolicePursuitSystem.
  */
@@ -36,13 +37,13 @@ export class PoliceRecoverySystem extends System {
     const { position: at, velocity } = world.requireComponent(players[0], PlayerVehicleComponent).vehicle;
     this.waitSec = Math.max(0, this.waitSec - ctx.dt);
     const { police } = this;
-    const { catchUp, team, wreck } = police.tuning;
+    const { catchUp, wreck } = police.tuning;
     // They only catch up with a player one of them sees, and an escape is a matter of outrunning them.
     const mayCatchUp = police.enabled && police.anyChasing && !police.searching && !police.escape && !police.arresting;
 
     const cops = world.query(PoliceBrainComponent, KinematicBodyComponent, ActiveComponent);
     let onIt = 0;
-    const enough = police.heatLevel === 0 ? 0 : team.cars[police.heatLevel - 1];
+    const enough = police.wantedCars;
     const near = cops.filter((id) => {
       if (!world.requireComponent(id, PoliceBrainComponent).chasing) return false;
       const { position } = world.requireComponent(id, KinematicBodyComponent).body;
@@ -89,7 +90,7 @@ export class PoliceRecoverySystem extends System {
       this.join(brain, kin, spot);
     }
 
-    if (!mayCatchUp || police.heatLevel === 0 || onIt >= enough || idle < 0 || this.waitSec > 0) return;
+    if (!mayCatchUp || !police.shortOfCars || onIt >= enough || idle < 0 || this.waitSec > 0) return;
     const spot = this.spot(world, city, at, velocity, catchUp.minM, catchUp.maxM);
     if (spot) this.join(world.requireComponent(idle, PoliceBrainComponent), world.requireComponent(idle, KinematicBodyComponent), spot);
   }

@@ -407,8 +407,16 @@ skill says something else, these rules win:
   difficulty is only data. From `team.minHeat` cops work together
   (`updateTeam`): one behind, one either side, the rest in reserve; they
   squeeze in from the sides or nudge a rear wheel, with pauses between.
+  A chase starts only from what a cop sees itself (`PoliceSightSystem.offends`:
+  `notice.overLimitMs` over the road's own limit, see `speedLimitAt`, or driving
+  into something) or from being hit, wherever it stands; once one is on,
+  every cop who sees the player joins. `PoliceDispatchSystem` calls the nearest
+  free cars, from further off the longer it lasts and more of them while nobody
+  gets near (`dispatch`). Free cops cruise or wait at the kerb, clear of the lane
+  (`PoliceStandbySystem`, `standby`). A rewind puts cars back but not what the
+  police know: chase and heat go on (`PolicePursuitSystem.afterRewind`).
   `src/ecs/police/` in `@metro/sim` has one system per job (sight, heat,
-  roadblock, team, patrol, chase) over one `PoliceState`; `PolicePursuitSystem`
+  dispatch, roadblock, team, standby, patrol, chase) over one `PoliceState`; `PolicePursuitSystem`
   runs them in that order and is what the rest of the game talks to.
   `PoliceRecoverySystem` puts cops left behind back on a street out of sight
   (or drops them when enough others are near) and wrecked ones back on patrol;

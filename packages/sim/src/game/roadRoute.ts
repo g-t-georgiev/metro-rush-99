@@ -6,14 +6,22 @@ import { type CityRoadEdge, distanceToEdge, edgeHeightAt } from './roadNetwork';
 export interface RoutePoint {
   x: number;
   z: number;
-  /** The road's height there, on a route planned with `RouteHeights`. */
+  /** The road's height there, on a route planned with `RouteHeights`, and which junction it is; the target is none. */
   y?: number;
+  node?: number;
 }
 
 /** How high the road is that a car starts from, and the one the target is on. */
 export interface RouteHeights {
   readonly from: number;
   readonly to: number;
+  /**
+   * Which way the car is going, if turning round is to count, as this many
+   * metres: the route then starts at whichever end of its road is the shorter
+   * way in all, or at the junction it is driving to already (`node`), and a
+   * new plan does not send the car back for a little less.
+   */
+  readonly going?: { readonly x: number; readonly z: number; readonly turnRoundM: number; readonly node?: number };
 }
 
 /**
@@ -71,15 +79,37 @@ export function nearestRoadNode(graph: CityRoadGraph, x: number, z: number): num
  */
 export function findRoadPath(graph: CityRoadGraph, fromId: number, toId: number, wrongWayCost = 1): number[] {
   const { nodes } = graph;
-  const goal = nodes[toId];
-  if (!nodes[fromId] || !goal) return [];
+  if (!nodes[fromId] || !nodes[toId]) return [];
   if (fromId === toId) return [fromId];
+  return searchRoads(graph, [{ id: fromId, cost: 0 }], [{ id: toId, cost: 0 }], wrongWayCost);
+}
 
-  const h = (id: number) => Math.hypot(nodes[id].x - goal.x, nodes[id].z - goal.z);
-  const gScore = new Map<number, number>([[fromId, 0]]);
+/** A junction a route may start or end at, and what it costs to get there from the car, or from there to the target. */
+interface RouteEnd {
+  id: number;
+  cost: number;
+}
+
+/** The cheapest way from any of `starts` to any of `goals`; each list holds a few. */
+function searchRoads(graph: CityRoadGraph, starts: readonly RouteEnd[], goals: readonly RouteEnd[], wrongWayCost: number): number[] {
+  const { nodes } = graph;
+  const h = (id: number) => {
+    let least = Infinity;
+    for (const goal of goals) least = Math.min(least, Math.hypot(nodes[id].x - nodes[goal.id].x, nodes[id].z - nodes[goal.id].z) + goal.cost);
+    return least;
+  };
+  const gScore = new Map<number, number>();
   const cameFrom = new Map<number, number>();
-  const open = new Set<number>([fromId]);
-  const fScore = new Map<number, number>([[fromId, h(fromId)]]);
+  const open = new Set<number>();
+  const fScore = new Map<number, number>();
+  for (const { id, cost } of starts) {
+    gScore.set(id, cost);
+    fScore.set(id, cost + h(id));
+    open.add(id);
+  }
+  /** The best goal reached so far, and what the whole way there costs. */
+  let reached = -1;
+  let reachedCost = Infinity;
 
   while (open.size > 0) {
     // The grid has a few dozen nodes, so a linear scan beats a heap here.
@@ -92,13 +122,12 @@ export function findRoadPath(graph: CityRoadGraph, fromId: number, toId: number,
         current = id;
       }
     }
-    if (current === toId) {
-      const path = [current];
-      while (cameFrom.has(current)) {
-        current = cameFrom.get(current)!;
-        path.push(current);
-      }
-      return path.reverse();
+    if (currentF >= reachedCost) break;
+    const goal = goals.find((g) => g.id === current);
+    if (goal && gScore.get(current)! + goal.cost < reachedCost) {
+      reached = current;
+      reachedCost = gScore.get(current)! + goal.cost;
+      if (goals.length === 1) break;
     }
     open.delete(current);
     const node = nodes[current];
@@ -115,7 +144,10 @@ export function findRoadPath(graph: CityRoadGraph, fromId: number, toId: number,
       }
     }
   }
-  return [];
+  if (reached < 0) return [];
+  const path = [reached];
+  for (let at = cameFrom.get(reached); at !== undefined; at = cameFrom.get(at)) path.push(at);
+  return path.reverse();
 }
 
 /** A car this near the middle of a road, or nearer, is on it (its sidewalk included). */
@@ -140,7 +172,7 @@ export function planRoadRoute(
 ): RoutePoint[] {
   const target: RoutePoint = heights ? { x: toX, z: toZ, y: heights.to } : { x: toX, z: toZ };
   // Both on one road: straight on.
-  let startRoad = heights ? roadUnder(graph, { x: fromX, y: heights.from, z: fromZ }) : null;
+  let startRoad = heights ? roadUnder(graph, { x: fromX, y: heights.from, z: fromZ, facingX: heights.going?.x, facingZ: heights.going?.z }) : null;
   let endRoad = heights ? roadUnder(graph, { x: toX, y: heights.to, z: toZ }) : null;
   if (startRoad && startRoad === endRoad) return [target];
   if (heights && startRoad && endRoad) {
@@ -152,15 +184,31 @@ export function planRoadRoute(
       if (startRoad && startRoad === endRoad) return [target];
     }
   }
-  const startId = startRoad ? nearerEnd(graph, startRoad, fromX, fromZ) : nearestRoadNode(graph, fromX, fromZ);
-  const endId = endRoad ? nearerEnd(graph, endRoad, toX, toZ) : nearestRoadNode(graph, toX, toZ);
-  if (startId < 0 || endId < 0) return [target];
-  const ids = findRoadPath(graph, startId, endId, wrongWayCost);
+  let ids: number[];
+  if (heights?.going && startRoad && endRoad) {
+    const { going } = heights;
+    const behind = (n: CityRoadNode) => (n.x - fromX) * going.x + (n.z - fromZ) * going.z < 0;
+    const starts = openEnds(graph, startRoad, fromX, fromZ);
+    for (const end of starts) if (behind(graph.nodes[end.id])) end.cost += going.turnRoundM;
+    const ahead = going.node === undefined ? undefined : graph.nodes[going.node];
+    if (ahead && ahead.neighbors.length > 0) {
+      const cost = Math.hypot(ahead.x - fromX, ahead.z - fromZ);
+      const same = starts.find((end) => end.id === ahead.id);
+      if (same) same.cost = cost;
+      else starts.push({ id: ahead.id, cost });
+    }
+    ids = searchRoads(graph, starts, openEnds(graph, endRoad, toX, toZ), wrongWayCost);
+  } else {
+    const startId = startRoad ? nearerEnd(graph, startRoad, fromX, fromZ) : nearestRoadNode(graph, fromX, fromZ);
+    const endId = endRoad ? nearerEnd(graph, endRoad, toX, toZ) : nearestRoadNode(graph, toX, toZ);
+    if (startId < 0 || endId < 0) return [target];
+    ids = findRoadPath(graph, startId, endId, wrongWayCost);
+  }
   if (ids.length === 0) return [target];
 
   const points: RoutePoint[] = ids.map((id) => {
     const { x, z, y = 0 } = graph.nodes[id];
-    return heights ? { x, z, y } : { x, z };
+    return heights ? { x, z, y, node: id } : { x, z };
   });
   const dist = (a: RoutePoint, b: RoutePoint) => Math.hypot(a.x - b.x, a.z - b.z);
 
@@ -260,6 +308,11 @@ function roadPieces(graph: CityRoadGraph): readonly number[] {
 export function nearestNodeAt(graph: CityRoadGraph, x: number, y: number, z: number): number {
   const road = roadUnder(graph, { x, y, z });
   return road ? nearerEnd(graph, road, x, z) : nearestRoadNode(graph, x, z);
+}
+
+/** The ends of a road that are not closed, and how far each is from (x, z). */
+function openEnds({ nodes }: CityRoadGraph, road: CityRoadEdge, x: number, z: number): RouteEnd[] {
+  return [road.a, road.b].filter((id) => nodes[id].neighbors.length > 0).map((id) => ({ id, cost: Math.hypot(nodes[id].x - x, nodes[id].z - z) }));
 }
 
 /** The end of a road nearer to (x, z) that is not closed. */
