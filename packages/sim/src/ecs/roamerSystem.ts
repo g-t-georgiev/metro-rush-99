@@ -26,7 +26,7 @@ import {
   TrackRibbon,
   TrackSpeedProfile,
 } from '../sim/racingLine';
-import { findVehicleSpec, VEHICLE_ROSTER, VehicleArchetypeId, VehicleArchetypeSpec } from '../game/vehicles';
+import { findVehicleSpec, isPoliceCar, VEHICLE_ROSTER, VehicleArchetypeId, VehicleArchetypeSpec } from '../game/vehicles';
 import {
   ActiveComponent,
   KinematicBodyComponent,
@@ -350,10 +350,12 @@ export class RoamerDirectorSystem extends System {
     return this.selectBudgetRosterSpecs(this.assetBudget);
   }
 
+  /** Street racers drive the player's cars, but never a police car. */
   private selectBudgetRosterSpecs(budget: number): VehicleArchetypeSpec[] {
-    const cap = clamp(Math.round(budget), 2, VEHICLE_ROSTER.length);
-    const eligible = VEHICLE_ROSTER.filter((v) => v.carClass === 'sport' || v.carClass === 'compact' || v.carClass === 'special');
-    const source = eligible.length > 0 ? eligible : VEHICLE_ROSTER;
+    const civilian = VEHICLE_ROSTER.filter((v) => !isPoliceCar(v));
+    const cap = clamp(Math.round(budget), 2, civilian.length);
+    const eligible = civilian.filter((v) => v.carClass === 'sport' || v.carClass === 'compact' || v.carClass === 'special');
+    const source = eligible.length > 0 ? eligible : civilian;
     const picked: VehicleArchetypeSpec[] = [];
     for (let i = 0; i < source.length && picked.length < cap; i++) {
       picked.push(source[i]);
