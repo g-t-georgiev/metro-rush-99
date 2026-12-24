@@ -163,11 +163,13 @@ describe('headless bot', () => {
     expect(travelled).toBeGreaterThan(200);
   });
 
-  test('drives like a player: no pops (resets) and never inside a building', () => {
-    // Play-test (Dec 5): bots "disappear in and out of existence" and "go through solid objects".
-    let pops = 0;
-    let inside = 0;
-    for (const seed of [1, 2, 3]) {
+  // Play-test (Dec 5): bots "disappear in and out of existence" and "go through solid objects".
+  const seeds = [1, 2, 3];
+  const popsBySeed = new Map<number, number>();
+  for (const seed of seeds) {
+    test(`drives like a player: no pops (resets) and never inside a building (seed ${seed})`, () => {
+      let pops = 0;
+      let inside = 0;
       const bot = new HeadlessBot({ url: 'ws://unused', roomId: 'r', name: 'Bot', color: [1, 0, 0], levelId: 'midtown', seed });
       // Its own AI traffic is invisible to everyone else, so it must not shove the bot about.
       expect(bot.sim.agentCollisions).toBe(false);
@@ -180,11 +182,17 @@ describe('headless bot', () => {
         last = { x: v.position.x, z: v.position.z };
         if (boxes.near(v.position.x, v.position.z).some((c) => insideBox(c, v.position.x, v.position.y, v.position.z))) inside++;
       }
-    }
+      popsBySeed.set(seed, pops);
+      expect(pops).toBeLessThanOrEqual(1);
+      expect(inside).toBe(0);
+    }, 20_000);
+  }
+
+  test('pops at most once in all the drives above together', () => {
     // Six minutes of driving between them; the old autopilot reset about once every 20 seconds.
-    expect(pops).toBeLessThanOrEqual(1);
-    expect(inside).toBe(0);
-  }, 20_000);
+    expect([...popsBySeed.keys()]).toEqual(seeds);
+    expect([...popsBySeed.values()].reduce((sum, pops) => sum + pops, 0)).toBeLessThanOrEqual(1);
+  });
 });
 
 describe('RealtimeHub with a simulated network', () => {
