@@ -52,6 +52,13 @@ const PARTING_GAP_M = 6;
 const GIVE_UP_M = [4, 2.5, 1.6, 1, 0.6, 0.35, 0];
 /** Each round a height goes back this share of the way to where it was: only what has to move does. */
 const HOMING = 0.01;
+/** Where roads meet, no part of one may lie further than this over another (`clearJoins`); past that it looks like a road coming out from under it. */
+const CLEAR_M = 0.3;
+/** Pairs further apart than this are not one junction. */
+const CLEAR_UP_TO_M = 2.4;
+/** Heights change up to this far from such a junction, and the grade may change by this much at one point near it: the ramp starts there instead of at its middle. */
+const CLEAR_SPOT_M = 90;
+const CLEAR_BEND = 0.11;
 /** An added point this near to the straight line between its neighbours is not needed. */
 const SPARE_M = 0.06;
 
@@ -72,8 +79,46 @@ interface Pair {
   gap: number;
 }
 
+/**
+ * Gives the roads at `joins` a point where the edge of one is clear of the
+ * other, so that it can run level up to there and climb only then.
+ */
+export function addLandings(roads: ForkRoad[], joins: ReadonlyArray<{ x: number; z: number; y: number; ux: number; uz: number; clearM: number }>): number {
+  let added = 0;
+  for (const { x, z, y, ux, uz, clearM } of joins) {
+    for (const road of roads) {
+      const { points } = road;
+      const start = points.findIndex((p) => Math.hypot(p[0] - x, p[1] - z) < 0.6 && Math.abs((p[2] ?? 0) - y) < LEVEL_M);
+      if (start < 0) continue;
+      const way = [1, -1].find((d) => {
+        const q = points[start + d];
+        const l = q && Math.hypot(q[0] - x, q[1] - z);
+        return l && ((q[0] - x) * ux + (q[1] - z) * uz) / l > 0.98;
+      });
+      if (!way) continue;
+      let left = clearM;
+      for (let i = start; points[i + way]; i += way) {
+        const [p, q] = [points[i], points[i + way]];
+        const l = Math.hypot(q[0] - p[0], q[1] - p[1]);
+        if (left > l) {
+          left -= l;
+          continue;
+        }
+        const to = (k: number, digits: number) => Math.round(((p[k] ?? 0) + ((q[k] ?? 0) - (p[k] ?? 0)) * (left / l)) * digits) / digits;
+        const at: [number, number, number] = [to(0, 10), to(1, 10), to(2, 100)];
+        // Nearer to another point it would become one with it.
+        if (roads.some((r) => r.points.some((o) => Math.hypot(o[0] - at[0], o[1] - at[1]) < SNAP_M && Math.abs((o[2] ?? 0) - at[2]) < LEVEL_M))) break;
+        points.splice(way > 0 ? i + 1 : i, 0, at[2] ? at : [at[0], at[1]]);
+        added++;
+        break;
+      }
+    }
+  }
+  return added;
+}
+
 /** Changes the heights of `roads` in place, only round `spots` if there are any. Returns the worst ledge in a lane before and after. */
-export function levelForks(roads: ForkRoad[], spots?: ReadonlyArray<{ x: number; z: number }>): { before: number; after: number; moved: number; left: number; of: number } {
+export function levelForks(roads: ForkRoad[], spots?: ReadonlyArray<{ x: number; z: number }>, clearJoins = false): { before: number; after: number; moved: number; left: number; of: number } {
   const len = (p: readonly number[], q: readonly number[]) => Math.hypot(q[0] - p[0], q[1] - p[1]);
   const footOn = (x: number, z: number, p: readonly number[], q: readonly number[]) => {
     const [dx, dz] = [q[0] - p[0], q[1] - p[1]];
@@ -82,7 +127,7 @@ export function levelForks(roads: ForkRoad[], spots?: ReadonlyArray<{ x: number;
   };
   const up = (p: readonly number[]) => p[2] ?? 0;
   const rounds = spots ? SPOT_ROUNDS : ROUNDS;
-  const nearSpot = (x: number, z: number) => !spots || spots.some((s) => Math.hypot(s.x - x, s.z - z) < SPOT_M);
+  const nearSpot = (x: number, z: number) => !spots || spots.some((s) => Math.hypot(s.x - x, s.z - z) < (clearJoins ? CLEAR_SPOT_M : SPOT_M));
 
   // 1. Points of their own for long stretches that run beside another road.
   const given = new Set(roads.flatMap((r) => r.points));
@@ -282,6 +327,28 @@ export function levelForks(roads: ForkRoad[], spots?: ReadonlyArray<{ x: number;
       }
     }
   }
+  // Where roads meet, the surface of one all the way across, not only its middle, against the others over or under it.
+  const covers: Pair[] = [];
+  if (clearJoins) {
+    for (const r of segs) {
+      const [p, q] = [at[r.a], at[r.b]];
+      const [ux, uz] = [(q[0] - p[0]) / r.len, (q[1] - p[1]) / r.len];
+      const n = Math.max(1, Math.round(r.len / 1.5));
+      for (let k = 0; k <= n; k++) {
+        for (const side of [-1, -0.5, 0, 0.5, 1]) {
+          const u = k / n;
+          const [x, z] = [p[0] + ux * r.len * u - uz * r.hw * side, p[1] + uz * r.len * u + ux * r.hw * side];
+          if (!nearSpot(x, z)) continue;
+          for (const s of segGrid.get(`${Math.floor(x / cell)},${Math.floor(z / cell)}`) ?? []) {
+            if (s === r || (!raised[s.a] && !raised[s.b] && !raised[r.a] && !raised[r.b])) continue;
+            const f = footOn(x, z, at[s.a], at[s.b]);
+            if (f.d > s.hw || f.u === 0 || f.u === 1) continue;
+            if (Math.abs(height(s, f.u) - height(r, u)) < CLEAR_UP_TO_M) covers.push({ s, t: f.u, r, u, gap: CLEAR_M });
+          }
+        }
+      }
+    }
+  }
   const worst = (y: number[]) => lanes.reduce((w, c) => Math.max(w, Math.abs(height(c.s, c.t, y) - height(c.r, c.u, y))), 0);
   const before = worst(ys);
 
@@ -295,7 +362,7 @@ export function levelForks(roads: ForkRoad[], spots?: ReadonlyArray<{ x: number;
       const s = own[i];
       if (s.b !== t.a) return [];
       const was = Math.abs((ys[t.b] - ys[t.a]) / t.len - (ys[s.b] - ys[s.a]) / s.len);
-      return [{ a: s.a, b: s.b, c: t.b, s: s.len, t: t.len, most: Math.max(MAX_BEND, was) }];
+      return [{ a: s.a, b: s.b, c: t.b, s: s.len, t: t.len, most: Math.max(clearJoins && nearSpot(...at[s.b]) ? CLEAR_BEND : MAX_BEND, was) }];
     });
   });
 
@@ -338,7 +405,7 @@ export function levelForks(roads: ForkRoad[], spots?: ReadonlyArray<{ x: number;
       const gap = height(c.s, c.t) - height(c.r, c.u);
       if (gap < c.gap) pull(c, c.gap - gap);
     }
-    for (const c of joins) {
+    for (const c of clearJoins ? [...joins, ...covers] : joins) {
       const gap = height(c.s, c.t) - height(c.r, c.u);
       if (Math.abs(gap) > c.gap) pull(c, Math.sign(gap) * c.gap - gap);
     }

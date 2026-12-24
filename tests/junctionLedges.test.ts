@@ -12,7 +12,7 @@ const LEDGE_M = 0.1;
 const CLIMB_M = 0.6;
 const CELL_M = 32;
 /** Places where two ramps leave a junction too steeply, one over the other, for their lanes to be level: 137 and 300 before the ramps were levelled. */
-const LEFT: Record<string, number> = { midtown: 19, chicago: 56 };
+const LEFT: Record<string, number> = { midtown: 19, chicago: 44 };
 
 describe('ledges where raised roads meet', () => {
   for (const id of ['midtown', 'chicago']) {
