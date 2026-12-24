@@ -22,6 +22,7 @@
   },
   "swerve": {
     "afterPlayerSec": 1.5,
+    "afterGreenSec": 5.5,
     "afterTrafficSec": 5,
     "durationSec": 3.2,
     "speedFactor": 0.5,

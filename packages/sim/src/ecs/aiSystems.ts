@@ -86,7 +86,9 @@ import {
   GRIDLOCK_TIMEOUT_SEC,
   intersectionClearanceSpeedLimit,
   IntersectionReservationTable,
-  laneClear,
+  canPass,
+  standingAhead,
+  waitsItsTurn,
   rightOfWaySpeedLimit,
   sampleTurnSpline,
   isSignalized,
@@ -163,6 +165,16 @@ const LOST_REROUTE_SEC = 1.5;
 const LOST_GIVE_UP_SEC = 10;
 /** A junction counts as reached up to this far past it. */
 const PASSED_REACH_M = 15;
+/** The player standing this near a stop line may be about to drive off with the light: drivers wait longer. */
+const NEAR_JUNCTION_M = 45;
+/** A car stops this far behind a parked player, to be able to steer round them (bumper to bumper, m). */
+const ROOM_TO_PASS_M = 6.4;
+/** The player is on the car's own road within this height of it, not under a ramp. */
+const SAME_LEVEL_M = 0.9;
+/** Going round, it steers for a point this far ahead: near enough to be clear of the player's corner in time. */
+const PASS_AIM_M = 8;
+/** Slower than this, m/s, the player stands. */
+const STANDING_MS = 1.5;
 /** A car going round something is back in its lane this far before the junction. */
 const SWERVE_END_M = 12;
 /** Dodging a car head on: how close ahead the driver steers for (closer is sharper), at which part of cruise, and for how long after. */
@@ -550,6 +562,21 @@ export class TrafficAISystem extends System {
     return 0;
   }
 
+  /** Whether a driver can go round whatever stands in its lane, the player included, and be back before the junction. */
+  private canGoRound(self: Readonly<TrafficObstacle>, ux: number, uz: number, player: PlayerVehicleComponent['vehicle'], toStop: number, reach: number, swerve: TrafficProfile['swerve']): boolean {
+    const { x, y, z } = player.position;
+    const me = this.passPlayer;
+    Object.assign(me, { x, y, z, speedMs: Math.hypot(player.velocity.x, player.velocity.z), halfLength: player.config.halfLength });
+    this.passOthers.length = 0;
+    for (const o of this.obstacles) if (o !== self) this.passOthers.push(o);
+    this.passOthers.push(me);
+    const blocker = standingAhead(self, ux, uz, reach, this.passOthers);
+    return blocker !== null && canPass({ x: self.x, z: self.z, halfLength: self.halfLength ?? 2.2 }, ux, uz, blocker.along, blocker.halfLength, toStop, swerve, this.passOthers);
+  }
+
+  private readonly passOthers: TrafficObstacle[] = [];
+  private readonly passPlayer: TrafficObstacle = { x: 0, z: 0, headingRad: 0 };
+
   public update(world: ECSWorld, ctx: SystemContext): void {
     const cityRes = world.getResource(CityResource);
     const players = world.query(PlayerVehicleComponent);
@@ -922,9 +949,15 @@ export class TrafficAISystem extends System {
       // Yield only if the player is actually inside this car's forward lane corridor (not parked/passing beside it).
       const pdx = player.position.x - body.position.x;
       const pdz = player.position.z - body.position.z;
+      const pdy = player.position.y - body.position.y;
+      // Not up on a deck, nor where the other lane is too narrow.
+      const onElevated = (curNode.y ?? 0) > 0.3 || (tgtNode.y ?? 0) > 0.3;
+      const mayGoRound = !onElevated && (edge === undefined || edge.halfWidth >= 6.5);
       const speedNow = Math.hypot(body.velocity.x, body.velocity.z);
       let playerBlocking = false;
-      if (Math.hypot(pdx, pdz) < 15) {
+      const roomToPass = ROOM_TO_PASS_M + (body.halfLength ?? body.radius * 1.15) + player.config.halfLength;
+      const lookM = Math.max(14, roomToPass + 3);
+      if (Math.hypot(pdx, pdz) < lookM + 1) {
         const alongP = blockedAhead(
           {
             x: body.position.x,
@@ -935,13 +968,17 @@ export class TrafficAISystem extends System {
             halfLength: body.halfLength ?? body.radius * 1.15,
           },
           playerFootprint,
-          14,
+          lookM,
         );
         if (alongP !== null) {
-          // One that is getting out of the way must keep rolling to do it.
-          if (!brain.dodging || brain.yieldOffset <= 0) desiredSpeed = Math.min(desiredSpeed, alongP < 6.5 ? 0 : postedCruise * 0.35);
           playerBlocking = true;
-          if (alongP < 10 && blockedBy !== 'oncoming') blockedBy = 'player';
+          // One who only waits at the light, or in the queue for it, holds nobody up.
+          const playerToStop = toJunction - stopM - (pdx * sx + pdz * sz);
+          const waits = waitsItsTurn(player.position.x, player.position.z, player.position.y, sx, sz, playerToStop, light, this.obstacles);
+          const parked = !waits && mayGoRound && Math.abs(pdy) < SAME_LEVEL_M && Math.hypot(player.velocity.x, player.velocity.z) < STANDING_MS;
+          if (blockedBy !== 'oncoming') blockedBy = waits ? null : alongP < (parked ? roomToPass + 2 : 10) ? 'player' : blockedBy;
+          // Behind someone who is not about to drive off, it leaves itself the room to steer round them. One that is getting out of the way must keep rolling to do it.
+          if (!brain.dodging || brain.yieldOffset <= 0) desiredSpeed = Math.min(desiredSpeed, alongP < (parked ? roomToPass : 6.5) ? 0 : postedCruise * 0.35);
         }
       }
 
@@ -965,7 +1002,6 @@ export class TrafficAISystem extends System {
       }
 
       // Give-way / Yield-to-Player: honk nearby or charging toward car -> pull gently onto clear shoulder or curb/sidewalk apron.
-      const onElevated = (curNode.y ?? 0) > 0.3 || (tgtNode.y ?? 0) > 0.3;
       if (brain.yieldCooldown > 0) brain.yieldCooldown = Math.max(0, brain.yieldCooldown - ctx.dt);
       const honkTrigger =
         playerHonk !== null &&
@@ -1031,15 +1067,13 @@ export class TrafficAISystem extends System {
       const blockerStill =
         (blockedBy === 'player' && Math.hypot(player.velocity.x, player.velocity.z) < 1.5) || blockedBy === 'traffic';
       brain.stuckSec = blockerStill && brain.swerveTimer === 0 && brain.yieldTimer === 0 ? brain.stuckSec + ctx.dt : 0;
-      const fwdX = -Math.sin(body.headingRad);
-      const fwdZ = -Math.cos(body.headingRad);
-      const onElevatedOrNarrow = onElevated || (edge !== undefined && edge.halfWidth < 6.5);
+      const toStop = toJunction - stopM;
+      const patienceSec = blockedBy === 'traffic' ? profile.swerve.afterTrafficSec : toStop < NEAR_JUNCTION_M ? profile.swerve.afterGreenSec : profile.swerve.afterPlayerSec;
       if (
-        !onElevatedOrNarrow &&
+        mayGoRound &&
         (blockedBy === 'player' || blockedBy === 'traffic') &&
-        brain.stuckSec >= (blockedBy === 'player' ? profile.swerve.afterPlayerSec : profile.swerve.afterTrafficSec) &&
-        laneClear(body.position.x, body.position.z, fwdX, fwdZ, profile.swerve.offsetM, this.obstacles) &&
-        laneClear(body.position.x, body.position.z, fwdX, fwdZ, profile.swerve.offsetM, [player.position])
+        brain.stuckSec >= patienceSec &&
+        this.canGoRound(selfObs, segUx, segUz, player, toStop, lookM, profile.swerve)
       ) {
         brain.swerveTimer = profile.swerve.durationSec;
         brain.stuckSec = 0;
@@ -1052,7 +1086,7 @@ export class TrafficAISystem extends System {
       // Back in lane for the junction.
       if (distToCentre < SWERVE_END_M) brain.swerveTimer = 0;
       const isPullingOut = brain.swerveTimer > 0 || brain.yieldOffset > 0.05;
-      const carrotDist = brain.dodging ? Math.max(DODGE_AIM_M, speedNow * DODGE_AIM_SEC) : isPullingOut ? Math.max(baseCarrot, Math.min(14, segLen - along)) : baseCarrot;
+      const carrotDist = brain.dodging ? Math.max(DODGE_AIM_M, speedNow * DODGE_AIM_SEC) : brain.swerveTimer > 0 ? PASS_AIM_M : isPullingOut ? Math.max(baseCarrot, Math.min(14, segLen - along)) : baseCarrot;
       const aheadT = clamp(along + Math.max(carrotDist, 2), 2, segLen);
       let steered = false;
       if (brain.swerveTimer > 0) {

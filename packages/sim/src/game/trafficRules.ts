@@ -397,6 +397,74 @@ export function laneClear(
   return true;
 }
 
+/** A car standing this near the stop line, or this near behind another that stands there, is in the queue (m, nose to line and middle to middle). */
+const QUEUE_LINE_M = 12;
+const QUEUE_NEXT_M = 12;
+/** Room a driver wants in its own lane past the car it goes round, and how fast it takes someone coming the other way to be. */
+const PASS_BACK_M = 8;
+const PASS_ONCOMING_MS = 14;
+/** Getting back into its lane takes this long on top of the pull-out itself. */
+const PASS_RETURN_SEC = 1.3;
+
+type RoadUser = Readonly<Pick<TrafficObstacle, 'x' | 'z' | 'y' | 'speedMs'>>;
+
+/** The nearest of `others` ahead in the lane of (x, z), driving along the unit direction (ux, uz), at most `reach` on; null if there is none. */
+function nextInLane(x: number, z: number, y: number, ux: number, uz: number, reach: number, others: readonly RoadUser[]): { along: number; o: RoadUser } | null {
+  let best: { along: number; o: RoadUser } | null = null;
+  for (const o of others) {
+    const dx = o.x - x;
+    const dz = o.z - z;
+    const along = dx * ux + dz * uz;
+    if (along <= 1 || along > (best?.along ?? reach) || Math.abs(dx * uz - dz * ux) > LANE_HALF_WIDTH_M || Math.abs((o.y ?? 0) - y) > 2.5) continue;
+    best = { along, o };
+  }
+  return best;
+}
+
+/**
+ * Whether a car standing at (x, z) only waits its turn: at a light that is not
+ * green with nothing but standing cars up to the line, or behind another
+ * standing car. `toStopM` is how far its middle is from the stop line.
+ */
+export function waitsItsTurn(x: number, z: number, y: number, ux: number, uz: number, toStopM: number, light: SignalLight, others: readonly RoadUser[]): boolean {
+  if (light !== 'green' && toStopM > -QUEUE_LINE_M && toStopM < QUEUE_LINE_M) return true;
+  const next = nextInLane(x, z, y, ux, uz, QUEUE_NEXT_M, others);
+  return next !== null && (next.o.speedMs ?? 0) < STANDING_MS;
+}
+
+/**
+ * Whether a car at (x, z) can go round the one `blockerM` ahead of it and be
+ * back in its own lane before the stop line: nobody in the lane to its left, or
+ * who could get there meanwhile, and a free place past the car it goes round.
+ */
+export function canPass(
+  self: Readonly<{ x: number; z: number; halfLength: number }>,
+  ux: number,
+  uz: number,
+  blockerM: number,
+  blockerHalfLengthM: number,
+  toStopM: number,
+  swerve: Readonly<TrafficProfile['swerve']>,
+  others: readonly Readonly<{ x: number; z: number }>[],
+): boolean {
+  const backM = blockerM + blockerHalfLengthM + self.halfLength + PASS_BACK_M;
+  if (backM > toStopM) return false;
+  if (!laneClear(self.x, self.z, ux, uz, swerve.offsetM, others, backM + PASS_ONCOMING_MS * (swerve.durationSec + PASS_RETURN_SEC))) return false;
+  for (const o of others) {
+    const dx = o.x - self.x;
+    const dz = o.z - self.z;
+    const along = dx * ux + dz * uz;
+    if (along > blockerM + 1 && along < backM + self.halfLength && Math.abs(dx * uz - dz * ux) < LANE_HALF_WIDTH_M) return false;
+  }
+  return true;
+}
+
+/** The nearest standing car ahead in a driver's lane, as metres ahead (middle to middle), or null. */
+export function standingAhead(self: Readonly<TrafficObstacle>, ux: number, uz: number, reach: number, others: readonly Readonly<TrafficObstacle>[]): { along: number; halfLength: number } | null {
+  const next = nextInLane(self.x, self.z, self.y ?? 0, ux, uz, reach, others);
+  return next && (next.o.speedMs ?? 0) < STANDING_MS ? { along: next.along, halfLength: (next.o as TrafficObstacle).halfLength ?? 2.2 } : null;
+}
+
 /** Caps cruise speed to the road edge's posted spline speed limit when authored. */
 export function edgeSpeedLimit(
   edge: { speedLimitMs?: number } | undefined,

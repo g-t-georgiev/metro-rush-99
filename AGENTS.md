@@ -328,7 +328,10 @@ skill says something else, these rules win:
   swerving, horn and what turns cost it. A vehicle names one in
   `ai.trafficProfile`; `TrafficAISystem` reads it from the car's
   `TrafficBrainComponent.profile`, so a new type is a JSON file, never a branch
-  in the system. Cops on patrol corner by the `default` one.
+  in the system. Cops on patrol corner by the `default` one. A car behind the
+  player at a light or in a queue just waits (`waitsItsTurn`); it goes round a
+  parked one only when `canPass` finds the oncoming lane clear for the whole
+  manoeuvre and room to be back in its lane before the stop line.
   `game/trafficRouting.ts` prices each way on at a junction: turns the body
   would cut the kerb in, and short links that lead straight back. A dear way is
   picked less often but never ruled out, or there would be dead ends.
