@@ -209,14 +209,20 @@ export interface DeckRailMaskSpan {
   right: boolean;
 }
 
+/** A slab's top is cut finer until its flat pieces are this near to its true height. */
+const PAD_FIT_M = 0.03;
+const PAD_MAX_CUTS = 4;
+
 /**
- * A flat-topped polygonal apron for raised bends and multi-way interchanges
- * (`outline` in world XZ relative to origin `0,0`, top at `y = 0`, thickness down).
+ * A polygonal apron for raised bends and multi-way interchanges (`outline` in
+ * world XZ relative to origin `0,0`, thickness down). Its top is as high as
+ * `heightAt` says, or flat at `y = 0`.
  * Returns separate `top` (asphalt) and `body` (concrete skirt + underside) meshes.
  */
 export function createJunctionPadMesh(
   outline: ReadonlyArray<{ x: number; z: number }>,
   thickness: number,
+  heightAt: (x: number, z: number) => number = () => 0,
 ): { top: MeshData; body: MeshData } {
   const top = createBuilder();
   const body = createBuilder();
@@ -242,32 +248,48 @@ export function createJunctionPadMesh(
   cx /= n;
   cz /= n;
 
-  const up: Vec3 = { x: 0, y: 1, z: 0 };
-  const down: Vec3 = { x: 0, y: -1, z: 0 };
-
-  for (let i = 0; i < n; i++) {
-    const a = ring[i];
-    const b = ring[(i + 1) % n];
-    top.addTri({ x: cx, y: 0, z: cz }, { x: a.x, y: 0, z: a.z }, { x: b.x, y: 0, z: b.z }, up, white);
-    body.addTri({ x: cx, y: -thickness, z: cz }, { x: b.x, y: -thickness, z: b.z }, { x: a.x, y: -thickness, z: a.z }, down, white);
-    const ex = b.x - a.x;
-    const ez = b.z - a.z;
-    const elen = Math.hypot(ex, ez) || 1;
+  const point = (x: number, z: number): Vec3 => ({ x, y: heightAt(x, z), z });
+  const lower = (p: Vec3): Vec3 => ({ x: p.x, y: p.y - thickness, z: p.z });
+  const middle = (p: Vec3, q: Vec3): Vec3 => point((p.x + q.x) * 0.5, (p.z + q.z) * 0.5);
+  const bent = (p: Vec3, q: Vec3, m: Vec3): boolean => Math.abs(m.y - (p.y + q.y) * 0.5) > PAD_FIT_M;
+  /** One piece of the top with the underside below it. The outer edge (a to b) has the skirt. */
+  const addPiece = (a: Vec3, b: Vec3, c: Vec3, cuts: number, skirt: boolean): void => {
+    const [ab, bc, ca] = [middle(a, b), middle(b, c), middle(c, a)];
+    if (cuts > 0 && (bent(a, b, ab) || bent(b, c, bc) || bent(c, a, ca))) {
+      addPiece(a, ab, ca, cuts - 1, skirt);
+      addPiece(ab, b, bc, cuts - 1, skirt);
+      addPiece(ca, bc, c, cuts - 1, false);
+      addPiece(bc, ca, ab, cuts - 1, false);
+      return;
+    }
+    const [ux, uy, uz, vx, vy, vz] = [b.x - a.x, b.y - a.y, b.z - a.z, c.x - a.x, c.y - a.y, c.z - a.z];
+    const [nx, ny, nz] = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+    const size = (Math.hypot(nx, ny, nz) || 1) * (ny < 0 ? -1 : 1);
+    const up: Vec3 = { x: nx / size, y: ny / size, z: nz / size };
+    top.addTri(c, a, b, up, white);
+    body.addTri(lower(c), lower(b), lower(a), { x: -up.x, y: -up.y, z: -up.z }, white);
+    const elen = Math.hypot(ux, uz) || 1;
     // Outward horizontal normal for a CW-in-XZ (top-facing +Y) edge.
-    const nx = -ez / elen;
-    const nz = ex / elen;
-    body.addQuad(
-      { x: a.x, y: -thickness, z: a.z },
-      { x: b.x, y: -thickness, z: b.z },
-      { x: b.x, y: 0, z: b.z },
-      { x: a.x, y: 0, z: a.z },
-      { x: nx, y: 0, z: nz },
-      white,
-      Math.max(0.5, elen / 6),
-      Math.max(0.5, thickness / 2),
-    );
-  }
+    if (skirt) body.addQuad(lower(a), lower(b), b, a, { x: -uz / elen, y: 0, z: ux / elen }, white, Math.max(0.5, elen / 6), Math.max(0.5, thickness / 2));
+  };
+  const centre = point(cx, cz);
+  for (let i = 0; i < n; i++) addPiece(point(ring[i].x, ring[i].z), point(ring[(i + 1) % n].x, ring[(i + 1) % n].z), centre, PAD_MAX_CUTS, true);
   return { top: top.build(), body: body.build() };
+}
+
+/** Sloped facets of asphalt, each three corners in world terms, relative to `origin`. */
+export function createFacetMesh(facets: ReadonlyArray<ReadonlyArray<Vec3>>, origin: Readonly<{ x: number; z: number }>): MeshData {
+  const mesh = createBuilder();
+  for (const facet of facets) {
+    const [p, q, r] = facet.map((c): Vec3 => ({ x: c.x - origin.x, y: c.y, z: c.z - origin.z }));
+    const [ux, uy, uz, vx, vy, vz] = [q.x - p.x, q.y - p.y, q.z - p.z, r.x - p.x, r.y - p.y, r.z - p.z];
+    const [nx, ny, nz] = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+    const size = Math.hypot(nx, ny, nz) || 1;
+    // Seen from above, whichever way round its corners run.
+    if (ny >= 0) mesh.addTri(p, q, r, { x: nx / size, y: ny / size, z: nz / size }, [1, 1, 1]);
+    else mesh.addTri(p, r, q, { x: -nx / size, y: -ny / size, z: -nz / size }, [1, 1, 1]);
+  }
+  return mesh.build();
 }
 
 /**

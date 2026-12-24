@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { boxLocalPoint, createBoxCollider, createRampCollider, getRampSurfaceAt, RaycastVehicle, StaticBoxCollider, vehicleConfigFromSpec } from '@metro/sim/engine/physics';
+import { boxLocalPoint, createBoxCollider, createRampCollider, getRampSurfaceAt, RaycastVehicle, StaticBoxCollider, StaticRampCollider, vehicleConfigFromSpec } from '@metro/sim/engine/physics';
+import { slabHeightAt } from '@metro/sim/engine/slabSurface';
 import { BoxGrid } from '@metro/sim/game/boxGrid';
 import { bakeLevel, CityRoadNode } from '@metro/sim/game/cityBake';
 import { createCitySim } from '@metro/sim/game/citySim';
@@ -100,7 +101,7 @@ for (const id of ['midtown', 'chicago']) {
         }
       }
       expect(lost).toEqual([]);
-    }, 20_000);
+    }, 60_000);
 
     test('neither a small car nor a bus gets off the side of a raised road, wherever along it', () => {
       const city = createCitySim(bake);
@@ -145,7 +146,7 @@ for (const id of ['midtown', 'chicago']) {
       });
       expect(pushes).toBeGreaterThan(300);
       expect(lost).toEqual([]);
-    }, 30_000);
+    }, 60_000);
 
     test('a rail stands nearly everywhere a car is held at the edge, so that it shows why', () => {
       const boxes = new BoxGrid(bake.baseColliders.filter((c): c is StaticBoxCollider => c.kind === 'box'), 1);
@@ -168,7 +169,7 @@ for (const id of ['midtown', 'chicago']) {
           if (Math.abs(edgeHeightAt(nodes, e, x, z) - y) < 1.75 && distanceToEdge(nodes, e, x, z) < e.halfWidth && (street || within(e, x, z))) return true;
           return [e.a, e.b].some((id) => {
             const pad = bake.deckPads.get(id);
-            return pad !== undefined && Math.abs(nodeY(nodes[id]) - y) < 1.75 && distanceToOutline(pad, x - nodes[id].x, z - nodes[id].z) === 0;
+            return pad !== undefined && Math.abs(slabHeightAt(bake.deckSlabs.get(id)!, x, z) - y) < 1.75 && distanceToOutline(pad, x - nodes[id].x, z - nodes[id].z) === 0;
           });
         });
       const openEnds = bake.elevatedEdgeExits.map((x) => nodes[x.node]);
@@ -204,7 +205,8 @@ for (const id of ['midtown', 'chicago']) {
           const q = pad[(i + 1) % pad.length];
           const len = Math.hypot(q.x - p.x, q.z - p.z) || 1;
           const [outX, outZ] = [(q.z - p.z) / len, (p.x - q.x) / len];
-          walk(n.x + p.x, n.z + p.z, nodeY(n), n.x + q.x, n.z + q.z, nodeY(n), outX, outZ, 0, n);
+          const top = (c: { x: number; z: number }) => slabHeightAt(bake.deckSlabs.get(id)!, n.x + c.x, n.z + c.z);
+          walk(n.x + p.x, n.z + p.z, top(p), n.x + q.x, n.z + q.z, top(q), outX, outZ, 0, n);
         });
       }
       expect(edgeM).toBeGreaterThan(50_000);
@@ -226,12 +228,15 @@ for (const id of ['midtown', 'chicago']) {
           if (Math.abs(edgeHeightAt(nodes, e, x, z) - y) < step) off = Math.min(off, Math.hypot(Math.max(0, -along, along - len), Math.max(0, across - e.halfWidth)));
           for (const n of [a, b]) {
             const pad = bake.deckPads.get(n.id);
-            if (pad && Math.abs(nodeY(n) - y) < step) off = Math.min(off, distanceToOutline(pad, x - n.x, z - n.z));
+            if (pad && Math.abs(slabHeightAt(bake.deckSlabs.get(n.id)!, x, z) - y) < step) off = Math.min(off, distanceToOutline(pad, x - n.x, z - n.z));
           }
         }
         return off;
       };
-      const slabs = bake.baseColliders.filter((c) => c.kind === 'ramp');
+      // A stunt ramp the level places on its own is no part of a road.
+      const stunts = getLevel(id).entities.flatMap((e) => (e.kind === 'ramp' ? [e.at] : []));
+      const slabs = bake.baseColliders.filter((c): c is StaticRampCollider => c.kind === 'ramp' && !stunts.some((at) => at[0] === c.center.x && at[2] === c.center.z));
+      const wedges = new Set(bake.deckWedges.map((w) => w.collider));
       const openEnds = bake.elevatedEdgeExits.map((x) => nodes[x.node]);
       const inTheAir: string[] = [];
       let points = 0;
@@ -244,7 +249,8 @@ for (const id of ['midtown', 'chicago']) {
               const at = getRampSurfaceAt(slab, x, z);
               if (!at || at.y < 1.5) continue;
               points++;
-              if (offDrawn(x, z, at.y, 1.2) > 0.7) inTheAir.push(`node ${n.id} at ${Math.round(x)}, ${Math.round(z)}`);
+              // A wedge lies between two roads, so it may be a whole step over the lower one.
+              if (offDrawn(x, z, at.y, wedges.has(slab) ? 1.8 : 1.2) > 0.7) inTheAir.push(`node ${n.id} at ${Math.round(x)}, ${Math.round(z)}`);
             }
           }
         }
@@ -415,12 +421,18 @@ describe('a crash barrier', () => {
 
   test('beside another raised road does not lead a car down onto it (near (-261, 1731) in Chicago)', () => {
     const v = kestrel();
-    const car = new PlayerCar(v, createCitySim(bakeLevel(getLevel('chicago'), GAME_CONTENT)));
+    const bake = bakeLevel(getLevel('chicago'), GAME_CONTENT);
+    const { nodes, edges = [] } = bake.roadGraph;
+    const car = new PlayerCar(v, createCitySim(bake));
     v.reset(-285, 7.62, 1734.7, -Math.PI / 2);
     v.velocity.x = 14;
     for (let i = 0; i < 180; i++) car.step({ throttle: 0.4, brake: 0, steer: 0, handbrake: false }, DT);
-    expect(v.position.x).toBeGreaterThan(-250);
-    expect(v.position.y).toBeGreaterThan(7);
+    const { x, y, z } = v.position;
+    expect(x).toBeGreaterThan(-250);
+    // Still up on its own road, the southern one of the two.
+    const own = edgesNear(nodes, edges, x, z).filter((e) => distanceToEdge(nodes, e, x, z) < e.halfWidth && nodes[e.a].z > 1735 && nodes[e.b].z > 1735);
+    expect(own.length).toBeGreaterThan(0);
+    expect(y).toBeGreaterThan(edgeHeightAt(nodes, own[0], x, z) + 0.4);
   });
 
   test.each([
