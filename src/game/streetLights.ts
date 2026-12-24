@@ -1,6 +1,7 @@
 import { boxLocalPoint, SpatialHashGrid, StaticCollider } from '@metro/sim/engine/physics';
 import type { SurfaceType } from '@metro/sim/engine/physics';
 import type { CityBake } from '@metro/sim/game/cityBake';
+import { RaisedRoadIndex } from './raisedRoads';
 
 /** A street lamp: a post at the kerb with an arm reaching over the road (roadmap 4.2). */
 export interface StreetLamp {
@@ -26,6 +27,8 @@ export const LAMP_HEIGHT_M = 7.2;
 export const LAMP_ARM_M = 1.8;
 /** From the road's edge to the post, on the sidewalk. */
 const KERB_SETBACK_M = 0.9;
+/** A road higher than this over a lamp's foot, its slab included, passes over the lamp. */
+const CLEAR_OF_LAMP_M = LAMP_HEIGHT_M + 1.5;
 /** Candidates are tried this often along each road, before spacing thins them out. */
 const STEP_M = 3;
 
@@ -87,6 +90,7 @@ export function placeStreetLamps(bake: CityBake, site: LampSite): StreetLamp[] {
     bucket.push(lamp);
   };
   const limit = bake.halfExtent - 2;
+  const raised = new RaisedRoadIndex(bake);
 
   // Every ground road, bucketed, to keep posts out of any roadway (a crossing street's too).
   const ROAD_CELL = 40;
@@ -205,6 +209,9 @@ export function placeStreetLamps(bake: CityBake, site: LampSite): StreetLamp[] {
           } else {
             if (hitsDeck(x, z, y, e) || (y < 4.2 && onRoad(x, z))) continue;
           }
+          // Nor may the arm reach into a raised road, or hang low over one.
+          const over = raised.lowestOver(x - nx * LAMP_ARM_M, z - nz * LAMP_ARM_M, 0.5, y + 1);
+          if (over !== null && over < y + CLEAR_OF_LAMP_M) continue;
           add({
             x,
             y,

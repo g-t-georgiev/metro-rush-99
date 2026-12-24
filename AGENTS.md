@@ -442,7 +442,10 @@ skill says something else, these rules win:
   chasing sirens each step (AI cars carry `EngineSoundComponent`, added
   only by the client's `AgentDresser`, so the headless sim has none).
   `src/game/streetLights.ts` places street lamps along the kerbs from the
-  bake (visual only).
+  bake (visual only). `streetTrees.ts` places the trees and `signalMasts.ts` says
+  how tall a traffic light is drawn. Anything put up on the street asks
+  `RaisedRoadIndex` (`raisedRoads.ts`) first: no tree with a leaf under or in a
+  raised road, whatever its height, and no lamp arm or mast up into one.
 - `packages/storage/` — Pluggable `StorageController` with IndexedDB, HTTP
   SQLite API, Memory, and Server SQLite adapters (`@metro/storage`).
 - `apps/server/` & `server.ts` — Express + WebSocket (`/ws`) signaling hub and
