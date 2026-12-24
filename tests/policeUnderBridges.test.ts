@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent } from '@metro/sim/ecs/components';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { getLevel } from '@metro/sim/game/content/levels';
+import { distanceToEdge, edgeHeightAt } from '@metro/sim/game/roadNetwork';
 import { nearestRoadNode, planRoadRoute, type RoutePoint } from '@metro/sim/game/roadRoute';
 import { Simulation } from '@metro/sim/sim/Simulation';
 
@@ -44,6 +45,7 @@ describe('cops and raised roads', () => {
   for (const id of ['midtown', 'chicago']) {
     const { sim, street, raised, below } = open(id);
     const graph = sim.city.roadGraph;
+    const { nodes, edges = [] } = graph;
 
     test(`${id}: the way to a player beside or under a raised road ends on the street, and up to one on it`, () => {
       const plan = (p: Spot, c: Spot): RoutePoint[] => planRoadRoute(graph, c.x, c.z, p.x, p.z, 1, { from: c.y, to: p.y });
@@ -52,10 +54,12 @@ describe('cops and raised roads', () => {
       const wrong = cases.filter(([p, c]) => {
         const last = plan(p, c).at(-2);
         // With no junction between, they are on one road.
-        return last ? Math.abs(last.y! - p.y) > 2.5 : Math.abs(p.y - c.y) > 2.5;
+        if (!last) return Math.abs(p.y - c.y) > 2.5;
+        if (Math.abs(last.y! - p.y) <= 2.5) return false;
+        // That far up or down only as an end of the very ramp the player is on.
+        return !edges.some((e) => [e.a, e.b].some((n) => away(nodes[n], last) < 0.1 && Math.abs((nodes[n].y ?? 0) - last.y!) < 0.1) && distanceToEdge(nodes, e, p.x, p.z) < 0.5 && Math.abs(edgeHeightAt(nodes, e, p.x, p.z) - p.y) < 0.5);
       });
-      // The odd one: a ramp so steep that its nearer end is that far down, or a street no road leads to.
-      expect(wrong.length).toBeLessThanOrEqual(2);
+      expect(wrong.map(([p]) => `${Math.round(p.x)}, ${Math.round(p.z)}`)).toEqual([]);
     }, 20_000);
 
     test(`${id}: a cop on the street gets to a player there without going up`, () => {

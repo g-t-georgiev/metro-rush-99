@@ -147,6 +147,16 @@ skill says something else, these rules win:
   meets there; where one raised road lies up to 1.75 m over another's lane,
   `deckWedges.ts` lays a gentle slope between them (none if there is only room
   for a steep one);
+  a raised road's outline is its ribbon (`deckRibbon.ts`, `bake.deckRibbons`):
+  two that run on into each other share one slanted end line and one width, and
+  a wide road narrows over 4 m per metre before a narrow one. Drawing
+  (`src/engine/deckMesh.ts`), rails, colliders, wedges, walls and lamps all read
+  it, so take an edge from `ribbonPoint` and never from `halfWidth` alone;
+  `deckBends.ts` rounds sharp bends into short pieces when the road graph is
+  built (less where another raised road lies beside), so a graph has more nodes
+  than the level has points; `dropLoneRails` takes out short rails that guard
+  nothing; `tests/deckBends.test.ts` allows no corner that sticks out and no
+  rail piece under 4.1 m on its own;
   `deckWalls.ts` closes the space under a raised road wherever the tallest
   vehicle has no room (`DECK_HEADROOM_M`): walls along its sides and one across,
   the same list drawn and solid, never across a street. A road more than

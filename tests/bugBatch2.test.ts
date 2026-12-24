@@ -5,6 +5,7 @@ import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { ContentFormat, Level } from '@metro/content';
 import { buildSidewalkNetwork, isDiveThreat, isHopThreat, isPointOnGroundRoad, isWalkClear, pickNextSidewalkSegment } from '@metro/sim/game/pedestrianRules';
 import { intersectionClearanceSpeedLimit, rightOfWaySpeedLimit, STOP_LINE_M } from '@metro/sim/game/trafficRules';
+import { ribbonPoint } from '@metro/sim/game/deckRibbon';
 import { RAIL_VIS_W } from '@metro/sim/game/roadDecks';
 import { nodeY } from '@metro/sim/game/roadNetwork';
 import { placeStreetLamps } from '../src/game/streetLights';
@@ -52,25 +53,17 @@ describe('overpass guardrails, clearance & street lights', () => {
         if (len < 0.5) continue;
         const ya = nodeY(A);
         const yb = nodeY(B);
-        const ux = dx / len;
-        const uz = dz / len;
-        const rx = uz;
-        const rz = -ux;
-        const lateralOff = Math.max(0.5, e.halfWidth - RAIL_VIS_W * 0.5);
         const spans = bake.deckSideRails.get(e)!;
         for (const sp of spans) {
           const tMid = (sp.t0 + sp.t1) * 0.5;
           const yMid = ya + (yb - ya) * tMid;
-          const mx = A.x + dx * tMid;
-          const mz = A.z + dz * tMid;
           for (const [active, sign] of [
             [sp.left, -1],
             [sp.right, 1],
           ] as const) {
             if (!active) continue;
             checkedSides++;
-            const px = mx + rx * lateralOff * sign;
-            const pz = mz + rz * lateralOff * sign;
+            const { x: px, z: pz } = ribbonPoint(bake.deckRibbons.get(e)!, sign, tMid, RAIL_VIS_W * 0.5);
             const hit = boxes.some((b) => insideBox(b, px, yMid + 0.5, pz, 0.1));
             if (!hit) missingSides++;
           }

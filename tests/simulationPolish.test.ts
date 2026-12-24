@@ -311,7 +311,7 @@ describe('police shortcuts & elevated deck helpers', () => {
       { a: 0, b: 2, halfWidth: 7, path: true, freeway: true },
       { a: 3, b: 4, halfWidth: 10, path: true, freeway: true },
     ];
-    const spans = computeDeckSideRails(nodes, edges, edges[0], 0, 1);
+    const spans = computeDeckSideRails(nodes, edges, edges[0]);
     expect(spans.some((s) => !s.right || !s.left)).toBe(true);
 
     const elevExits = findElevatedEdgeExits(nodes, edges, 400);

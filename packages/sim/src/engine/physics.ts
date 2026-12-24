@@ -107,9 +107,9 @@ export interface StaticRampCollider {
   sinYaw: number;
   /** A road deck with crash barriers down its long sides: a car on it can't drive off them. */
   rails?: boolean;
-  /** The slab where raised roads meet: its outline as drawn, convex, round the centre. The rest of the box round it carries nothing. */
+  /** The slab where raised roads meet, or a raised road that narrows or ends on a slant: its outline as drawn, convex, round the centre. The rest of the box round it carries nothing. */
   padOutline?: ReadonlyArray<{ x: number; z: number }>;
-  /** The top of that slab, which follows its roads. Without it the slab is flat. */
+  /** The top of a junction's slab, which follows its roads. Without it the slab is as high as the ramp. */
   padSurface?: SlabSurface;
   /** How far past the outline it still carries wheels; `PAD_RIM_M` when left out. */
   padRimM?: number;
@@ -419,19 +419,25 @@ function onSlab(colliders: readonly StaticCollider[], x: number, z: number, leve
   return colliders.some((c) => c.kind === 'ramp' && wayOntoSlab(c, x, z, level - SLAB_STEP_M, level + SLAB_STEP_M, 0, slabWay) === 0);
 }
 
+/** The height of a plain ramp at `lz` along it. */
+function slopeHeightAt(c: Readonly<StaticRampCollider>, lz: number): number {
+  return c.center.y + c.height * clamp((c.length * 0.5 - lz) / c.length, 0, 1);
+}
+
 /** The shortest way (written to `out`, its length returned) from (x, z) onto a slab whose surface there is between the two heights: 0 when on it, Infinity at another height or surely further than `reach`. */
 function wayOntoSlab(c: Readonly<StaticRampCollider>, x: number, z: number, minY: number, maxY: number, reach: number, out: { x: number; y: number; z: number }): number {
   if (outOfReach(c, x, z, reach, reach)) return Infinity;
   if (c.padOutline) {
-    if (c.center.y - SLAB_RELIEF_M > maxY || c.center.y + SLAB_RELIEF_M < minY) return Infinity;
+    const top = Math.max(0, c.height) + SLAB_RELIEF_M;
+    if (c.center.y - SLAB_RELIEF_M > maxY || c.center.y + top < minY) return Infinity;
     const way = wayIntoOutline(c.padOutline, x - c.center.x, z - c.center.z, out);
-    out.y = c.padSurface ? slabHeightAt(c.padSurface, x + out.x, z + out.z) : c.center.y;
+    out.y = c.padSurface ? slabHeightAt(c.padSurface, x + out.x, z + out.z) : slopeHeightAt(c, worldToRampLocal(c, x + out.x, z + out.z).lz);
     return out.y > maxY || out.y < minY ? Infinity : way;
   }
   const { lx, lz } = worldToRampLocal(c, x, z);
   const ix = clamp(lx, -c.width * 0.5, c.width * 0.5);
   const iz = clamp(lz, -c.length * 0.5, c.length * 0.5);
-  const y = c.center.y + c.height * clamp((c.length * 0.5 - iz) / c.length, 0, 1);
+  const y = slopeHeightAt(c, iz);
   if (y > maxY || y < minY) return Infinity;
   const dx = ix - lx;
   const dz = iz - lz;

@@ -1,3 +1,4 @@
+import { ribbonPoint } from '@metro/sim/game/deckRibbon';
 import { cellKey } from '@metro/sim/engine/cellKey';
 import { runSteps, type Steps } from '@metro/sim/engine/steps';
 import { boxLocalPoint, SpatialHashGrid, StaticCollider } from '@metro/sim/engine/physics';
@@ -193,6 +194,7 @@ export function* streetLampSteps(bake: CityBake, site: LampSite): Steps<StreetLa
       const uz = dz / len;
       const ya = A.y ?? 0;
       const yb = B.y ?? 0;
+      const ribbon = deck ? bake.deckRibbons.get(e) : undefined;
       const setback = deck ? e.halfWidth + 0.15 : e.halfWidth + KERB_SETBACK_M;
       const spacing = deck ? DECK_LAMP_SPACING_M : LAMP_SPACING_M;
       for (let t = STEP_M * 0.5; t < len; t += STEP_M) {
@@ -200,8 +202,10 @@ export function* streetLampSteps(bake: CityBake, site: LampSite): Steps<StreetLa
           // Normal to the left of A->B for side 1.
           const nx = -uz * side;
           const nz = ux * side;
-          const x = A.x + ux * t + nx * setback;
-          const z = A.z + uz * t + nz * setback;
+          // On a raised road it stands on the rail, which comes in where the road narrows.
+          const onRail = ribbon && ribbonPoint(ribbon, side === 1 ? -1 : 1, t / len, -0.15);
+          const x = onRail ? onRail.x : A.x + ux * t + nx * setback;
+          const z = onRail ? onRail.z : A.z + uz * t + nz * setback;
           if (Math.abs(x) > limit || Math.abs(z) > limit) continue;
           if (tooClose(x, z, spacing)) continue;
           const y = deck ? ya + (yb - ya) * (t / len) : 0;

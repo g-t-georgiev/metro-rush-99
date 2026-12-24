@@ -36,6 +36,8 @@ import { markTrafficDirections } from './oneWay';
 import { hexToRgb } from './vehicles';
 import type { DeckWall } from './deckWalls';
 import { DeckWedge, WedgeIndex } from './deckWedges';
+import { roundDeckBends } from './deckBends';
+import { type DeckRibbons, easeDeckWidths } from './deckRibbon';
 import type { PadOutline } from './padOutline';
 import { roadDeckSteps, barrierInRoad, DeckJoins, DeckPadRail, DeckPillar, DeckRailSpan, createRailCollider, deckHeightAt, waterBridgeRails, RAIL_COL_W, RAIL_VIS_W } from './roadDecks';
 import { AreaIndex, areaPolygon, AreaPolygon, channelPolygons, Polygon } from './areas';
@@ -233,6 +235,8 @@ export interface CityBake {
   deckWalls: readonly DeckWall[];
   /** The raised roads' own side rails. */
   deckSideRails: ReadonlyMap<CityRoadEdge, readonly DeckRailSpan[]>;
+  /** The shape of each raised road, drawn and solid. */
+  deckRibbons: DeckRibbons;
   signalHeads: SignalHead[];
   /** Paved ground (sidewalks and plazas). */
   pavedRects: GroundRect[];
@@ -393,7 +397,9 @@ export function levelRoadNetwork(level: Level): { nodes: CityRoadNode[]; edges: 
       : [];
   const edges = edgesFromNodes(nodes, ROAD_HALF_WIDTH_M);
   addRoadPaths(nodes, edges, level.roads.paths ?? []);
+  roundDeckBends(nodes, edges);
   markFreewayJunctions(nodes, edges);
+  easeDeckWidths(nodes, edges.filter((e) => isDeckEdge(nodes, e)));
   annotateRoadGraphEdges(nodes, edges);
   return { nodes, edges };
 }
@@ -905,6 +911,7 @@ export function* bakeLevelSteps(level: Level, catalog: ContentCatalog): Steps<Ci
     deckWedgeIndex: new WedgeIndex(decks.wedges),
     deckWalls: decks.walls,
     deckSideRails: decks.sideRails,
+    deckRibbons: decks.ribbons,
     signalHeads,
     pavedRects,
     grassAreas,

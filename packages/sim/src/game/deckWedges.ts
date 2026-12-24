@@ -2,6 +2,7 @@ import type { Steps } from '../engine/steps';
 import { StaticRampCollider } from '../engine/physics';
 import { slabHeightAt, SlabSurface } from '../engine/slabSurface';
 import type { CityRoadNode } from './cityBake';
+import { type DeckRibbons, insideRibbon, ribbonJoinedAt, ribbonPoint } from './deckRibbon';
 import { insideOutline } from './padOutline';
 import { CityRoadEdge, distanceToEdge, edgeHeightAt, edgesNear, isWithin } from './roadNetwork';
 
@@ -56,6 +57,7 @@ interface DeckPlan {
   groundRoads: readonly CityRoadEdge[];
   pads: ReadonlyMap<number, ReadonlyArray<{ x: number; z: number }>>;
   slabs: ReadonlyMap<number, SlabSurface>;
+  ribbons: DeckRibbons;
 }
 
 /** A straight edge of a road or a slab, with nothing of it on the `out` side. */
@@ -70,12 +72,14 @@ interface DeckEdgeLine {
   rimM: number;
 }
 
-export function* bakeDeckWedges({ nodes, decks, groundRoads, pads, slabs }: DeckPlan): Steps<DeckWedge[]> {
+export function* bakeDeckWedges({ nodes, decks, groundRoads, pads, slabs, ribbons }: DeckPlan): Steps<DeckWedge[]> {
   const out: DeckWedge[] = [];
-  /** Whether (x, z) is level with a stretch of road, not off one of its ends. */
-  const beside = (e: CityRoadEdge, x: number, z: number) => {
+  /** Whether (x, z) is on a stretch of road, not off one of its ends. */
+  const onRoad = (e: CityRoadEdge, x: number, z: number) => {
+    const ribbon = ribbons.get(e);
+    if (ribbon) return insideRibbon(ribbon, x, z);
     const [a, b] = [nodes[e.a], nodes[e.b]];
-    return (x - a.x) * (b.x - a.x) + (z - a.z) * (b.z - a.z) >= 0 && (x - b.x) * (a.x - b.x) + (z - b.z) * (a.z - b.z) >= 0;
+    return isWithin(nodes, e, x, z, e.halfWidth) && (x - a.x) * (b.x - a.x) + (z - a.z) * (b.z - a.z) >= 0 && (x - b.x) * (a.x - b.x) + (z - b.z) * (a.z - b.z) >= 0;
   };
   /** Whether a slab (or the ground it carries under its rails) is at (x, z). */
   const onPad = (id: number, x: number, z: number) => insideOutline(pads.get(id), x - nodes[id].x, z - nodes[id].z);
@@ -84,7 +88,7 @@ export function* bakeDeckWedges({ nodes, decks, groundRoads, pads, slabs }: Deck
     let best: number | null = null;
     for (const roads of [decks, groundRoads]) {
       for (const e of edgesNear(nodes, roads, x, z)) {
-        if (!isWithin(nodes, e, x, z, e.halfWidth) || !beside(e, x, z)) continue;
+        if (!onRoad(e, x, z)) continue;
         const at = edgeHeightAt(nodes, e, x, z);
         if (at < y && at > y - MAX_STEP_M - 0.5 && (best === null || at > best)) best = at;
       }
@@ -110,9 +114,9 @@ export function* bakeDeckWedges({ nodes, decks, groundRoads, pads, slabs }: Deck
       for (const other of edgesNear(nodes, roads, x, z)) {
         // A slab as high as this edge goes on here, or a road does.
         for (const id of [other.a, other.b]) if (id !== line.pad && onPad(id, px, pz) && Math.abs(slabHeightAt(slabs.get(id)!, px, pz) - y) < least) return null;
-        if (other === line.road || !beside(other, px, pz)) continue;
-        if (isWithin(nodes, other, px, pz, other.halfWidth) && Math.abs(edgeHeightAt(nodes, other, px, pz) - y) < least) return null;
-        if (!isWithin(nodes, other, x, z, other.halfWidth)) continue;
+        if (other === line.road || !onRoad(other, px, pz)) continue;
+        if (Math.abs(edgeHeightAt(nodes, other, px, pz) - y) < least) return null;
+        if (!onRoad(other, x, z)) continue;
         const down = y - edgeHeightAt(nodes, other, x, z);
         if (down < least || down >= MAX_STEP_M) continue;
         if (down < step) [low, step] = [other, down];
@@ -158,25 +162,42 @@ export function* bakeDeckWedges({ nodes, decks, groundRoads, pads, slabs }: Deck
     }
     return [first, last];
   };
+  const corners = new Map<string, Rung>();
   let done = 0;
   for (const e of decks) {
     yield { part: 'walls', done: (done++ / decks.length) * 0.4 };
     const [a, b] = [nodes[e.a], nodes[e.b]];
     const length = Math.hypot(b.x - a.x, b.z - a.z);
-    if (length < 0.5) continue;
-    for (const side of [-1, 1]) {
-      const [outX, outZ] = [((b.z - a.z) / length) * side, ((a.x - b.x) / length) * side];
-      const edge = (n: CityRoadNode) => ({ x: n.x + outX * e.halfWidth, z: n.z + outZ * e.halfWidth });
-      follow({ from: edge(a), to: edge(b), outX, outZ, height: (x, z) => edgeHeightAt(nodes, e, x, z), road: e, pad: -1, rimM: 0 });
+    const ribbon = ribbons.get(e);
+    if (length < 0.5 || !ribbon) continue;
+    for (const side of [-1, 1] as const) {
+      ribbon.sections.slice(1).forEach((s, i) => {
+        const [from, to] = [ribbonPoint(ribbon, side, ribbon.sections[i].t), ribbonPoint(ribbon, side, s.t)];
+        const long = Math.hypot(to.x - from.x, to.z - from.z);
+        const rungs = follow({ from, to, outX: (side * (to.z - from.z)) / long, outZ: (side * (from.x - to.x)) / long, height: (x, z) => edgeHeightAt(nodes, e, x, z), road: e, pad: -1, rimM: 0 });
+        // Round the corner to the stretch before or after it, whose edge starts at the same point.
+        [from, to].forEach((p, end) => {
+          const rung = rungs[end];
+          if (!rung) return;
+          const key = `${p.x.toFixed(2)},${p.z.toFixed(2)}`;
+          const other = corners.get(key);
+          if (other) add([rung.top, rung.foot, other.foot]);
+          else corners.set(key, rung);
+        });
+      });
     }
     // Its ends, square across.
     for (const [n, end] of [[a, -1], [b, 1]] as const) {
+      if (ribbonJoinedAt(ribbon, n.id)) continue;
       const [outX, outZ] = [((b.x - a.x) / length) * end, ((b.z - a.z) / length) * end];
       const corner = (side: number) => ({ x: n.x + outZ * e.halfWidth * side, z: n.z - outX * e.halfWidth * side });
       follow({ from: corner(-1), to: corner(1), outX, outZ, height: () => n.y ?? 0, road: e, pad: n.id, rimM: RIM_M });
     }
   }
+  const joined = new Set([...ribbons.values()].flatMap((r) => [r.edge.a, r.edge.b].filter((id) => ribbonJoinedAt(r, id))));
   for (const [id, pad] of pads) {
+    // Between two roads that run on into each other the slab has no edge of its own.
+    if (joined.has(id)) continue;
     yield { part: 'walls', done: 0.4 };
     const n = nodes[id];
     const sides = pad.map((p, i): [Rung | null, Rung | null] => {

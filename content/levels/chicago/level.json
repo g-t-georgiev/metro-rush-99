@@ -68260,7 +68260,7 @@
       "kind": "delivery",
       "start": "start-chicago-west-side-freight",
       "checkpoints": ["cp-chicago-west-side-freight-1", "cp-chicago-west-side-freight-2"],
-      "timeLimitSec": 285,
+      "timeLimitSec": 238,
       "fragility": 2
     }
   ],
