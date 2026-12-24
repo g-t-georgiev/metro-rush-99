@@ -17,6 +17,12 @@ const kestrel = () => new RaycastVehicle(0, 0.65, 0, 0, vehicleConfigFromSpec(ge
 
 /** Metres of raised road edge that may lack a rail. */
 const BARE_EDGE_M: Record<string, number> = { midtown: 0, chicago: 0 };
+/** A rail that reaches further in from the edge of a road than this, across it, is no longer beside it. */
+const BESIDE_M = 1.4;
+/** Half a bus, and a little room beside it. */
+const BUS_SIDE_M = 1.55;
+/** Rails across the outermost strip of a road, where no lane is (23 and 29 before wide roads came in for narrow ones): they may only get fewer. */
+const ACROSS_THE_EDGE: Record<string, number> = { midtown: 3, chicago: 0 };
 
 for (const id of ['midtown', 'chicago']) {
   describe(`the rails of ${id}'s raised roads`, () => {
@@ -65,6 +71,34 @@ for (const id of ['midtown', 'chicago']) {
       expect(ways).toBeGreaterThan(5000);
       expect([...blocked]).toEqual([]);
     }, 15_000);
+
+    test('no rail of a junction stands across a lane, and hardly any across the edge of a road', () => {
+      const across: string[] = [];
+      const inLane: string[] = [];
+      for (const w of bake.deckPadRails) {
+        const [alongX, alongZ] = [Math.cos(w.yaw), -Math.sin(w.yaw)];
+        let [edge, lane] = [false, false];
+        for (const [e, r] of bake.deckRibbons) {
+          if (Math.hypot(r.x - w.x, r.z - w.z) > r.length + 20 || Math.abs(alongX * r.ux + alongZ * r.uz) > Math.cos(Math.PI / 6)) continue;
+          for (let k = -1; k <= 1; k += 0.1) {
+            const [x, z] = [w.x + (alongX * w.width * k) / 2, w.z + (alongZ * w.width * k) / 2];
+            const along = (x - r.x) * r.ux + (z - r.z) * r.uz;
+            if (along < -0.5 || along > r.length + 0.5 || Math.abs(edgeHeightAt(nodes, e, x, z) - w.y) > 1) continue;
+            const off = (x - r.x) * r.rx + (z - r.z) * r.rz;
+            const side = off < 0 ? -1 : 1;
+            const t = Math.max(0, Math.min(1, along / r.length));
+            const rim = ribbonPoint(r, side, t);
+            const half = Math.abs((rim.x - r.x) * r.rx + (rim.z - r.z) * r.rz);
+            if (Math.abs(off) < half - BESIDE_M) edge = true;
+            if (Math.abs(off) < Math.min(half - BESIDE_M, (e.laneOffsetM ?? 0) + BUS_SIDE_M)) lane = true;
+          }
+        }
+        if (edge) across.push(`${Math.round(w.x)}, ${Math.round(w.z)}`);
+        if (lane) inLane.push(`${Math.round(w.x)}, ${Math.round(w.z)}`);
+      }
+      expect(inLane).toEqual([]);
+      expect(across.length, across.join(' | ')).toBeLessThanOrEqual(ACROSS_THE_EDGE[id]);
+    });
 
     test('a car driven at them at 80 km/h stays up on the road', () => {
       const city = createCitySim(bake);
