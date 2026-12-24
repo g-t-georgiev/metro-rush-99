@@ -202,6 +202,11 @@ skill says something else, these rules win:
     and a soft shadow: `HudPainter` on the canvas, the `hud-text`,
     `hud-accent` and `hud-button` classes in the DOM. It has to read on snow
     and at noon, so check there.
+  - `RaceStandingsList` is the race standings: `game/raceStandings.ts` (pure)
+    ranks the cars and works out the seconds between them, and telemetry
+    carries the rows only in a race against others. It is the one part with a
+    background; how see-through that is, is `STANDINGS_OPACITY`. On touch
+    screens a button opens it, and the next touch anywhere closes it.
   - Short messages go in the one centred notices stack in `App.tsx`, never in
     a box of their own. Actions that are not for driving go in the pause menu
     (`drawer/QuickActions.tsx`).

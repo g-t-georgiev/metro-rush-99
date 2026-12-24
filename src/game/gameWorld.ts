@@ -40,6 +40,8 @@ import type { GameEvents } from './events/gameEvents';
 import { RealtimeClient } from '../network/RealtimeClient';
 import { NetSessionParams, openRoomId, readNetSessionParams } from '../network/sessionParams';
 import { OnlineRaceSync } from './onlineRace';
+import { onlineRacers, type Racer, RaceStandings, type StandingRow } from './raceStandings';
+import { courseDistance } from '@metro/sim/game/raceGates';
 import { GhostChoice, TimeTrialSession } from './timeTrial';
 import { PredictedCar } from '@metro/sim/sim/predictedCar';
 import { RaceReplayPlayer, ReplayCarPose, ReplayEventRecord } from '@metro/sim/sim/raceReplay';
@@ -161,6 +163,7 @@ export class GameWorld {
   private readonly ghostPlayback: GhostPlaybackSystem;
   /** Time trials against ghosts, for the leaderboards (roadmap 3.7). */
   public readonly timeTrial: TimeTrialSession;
+  private readonly standings = new RaceStandings();
   private lastGhostChoice: GhostChoice | null = null;
   private stepsSinceInputSend = 0;
 
@@ -2261,6 +2264,35 @@ export class GameWorld {
     }
   };
 
+  /** The places in the race being driven, against AI rivals or the room's players; null outside one. */
+  private raceStandings(): StandingRow[] | null {
+    const { missions } = this;
+    const { position } = this.vehicle;
+    const mission = missions.getCurrentMission();
+    const status = this.realtime.getStatus();
+    if (this.onlineRace.racing) {
+      const { race } = status;
+      const peers = status.peers.flatMap((p) => (p.lastSnapshot ? [{ peerId: p.peerId, x: p.lastSnapshot.position.x, z: p.lastSnapshot.position.z }] : []));
+      const racers = onlineRacers(race, status.localPeerId, missions.course, position, peers);
+      const running = race?.phase === 'racing' ? performance.now() - status.raceReceivedAt : 0;
+      return this.standings.update(`online:${mission.id}`, ((race?.elapsedMs ?? 0) + running) / 1000, racers, true);
+    }
+    // Over: the list stays as it was at the line.
+    if (missions.state !== 'idle' && missions.state !== 'active') return this.standings.current;
+    const racers: Racer[] = [];
+    if (mission.hasRivals && this.sim.rivals.enabled) {
+      for (const id of this.ecs.query(RivalBrainComponent, KinematicBodyComponent)) {
+        const r = this.ecs.requireComponent(id, RivalBrainComponent);
+        if (!r.racesIn(mission.carClass)) continue;
+        const at = this.ecs.requireComponent(id, KinematicBodyComponent).body.position;
+        racers.push({ id: String(id), name: r.name, me: false, distanceM: courseDistance(missions.course, r, at.x, at.z), finishSec: r.finished ? r.lastGateTime : null });
+      }
+      const name = getVehicleArchetype(this.activeVehicleId).name;
+      racers.push({ id: 'me', name, me: true, distanceM: missions.playerCourseDistance(position.x, position.z), finishSec: null });
+    }
+    return this.standings.update(mission.id, missions.elapsed, racers);
+  }
+
   private emitTelemetry(): void {
     const rp = this.replayPlayer;
     const fp = this.sim.raceReplay.getMemoryFootprint();
@@ -2287,6 +2319,7 @@ export class GameWorld {
         fps: this.lastFps,
         drawCalls: this.renderer.lastDrawCalls,
         timeTrial: this.timeTrial.state,
+        standings: this.raceStandings(),
         rewinding: this.rewinding,
         rewindAvailableSec: this.sim.rewind.availableSeconds,
         rewindCursorSec: this.sim.rewind.rewindCursorSeconds,

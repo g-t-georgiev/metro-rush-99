@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { RaceStateDTO } from '@metro/shared';
 import { INITIAL_TELEMETRY } from '../src/ui/initialState';
 import type { TelemetrySnapshot } from '../src/game/telemetry';
-import { type HudLayout, hudLayout, type HudScreen } from '../src/ui/hud/hudLayout';
+import { type HudLayout, hudLayout, type HudScreen, MAX_RACERS } from '../src/ui/hud/hudLayout';
 import { HUD_COLORS, HudPainter, outlinePx, overlaps } from '../src/ui/hud/hudPainter';
 import { formatClock, hudReadouts, hudText, onlinePlace } from '../src/ui/hud/hudReadouts';
 
@@ -32,8 +32,9 @@ const SCREENS: Array<[string, HudScreen]> = [
 ];
 
 function parts(l: HudLayout) {
-  const { stats, target, time, map, credit, mirror, drive, bars, menu, events, notices, buttons } = l;
-  return Object.entries({ stats, target, time, map, credit, mirror, drive, bars, menu, events, notices, ...buttons }).filter((e): e is [string, NonNullable<(typeof e)[1]>] => e[1] !== null);
+  const { stats, target, time, map, credit, mirror, drive, bars, menu, rivals, standings, events, notices, buttons } = l;
+  // On touch screens the standings open over the rest for a moment.
+  return Object.entries({ stats, target, time, map, credit, mirror, drive, bars, menu, rivals, standings: rivals ? null : standings, events, notices, ...buttons }).filter((e): e is [string, NonNullable<(typeof e)[1]>] => e[1] !== null);
 }
 
 describe('HUD layout', () => {
@@ -53,7 +54,7 @@ describe('HUD layout', () => {
     for (const [name, s] of SCREENS) {
       const l = hudLayout(s);
       if (!l.buttons) continue;
-      for (const [b, r] of Object.entries({ menu: l.menu, ...l.buttons })) expect([name, b, Math.min(r.w, r.h) >= 44]).toEqual([name, b, true]);
+      for (const [b, r] of Object.entries({ menu: l.menu, rivals: l.rivals!, ...l.buttons })) expect([name, b, Math.min(r.w, r.h) >= 44]).toEqual([name, b, true]);
     }
   });
 
@@ -69,10 +70,20 @@ describe('HUD layout', () => {
     const at = (r: { x: number; y: number; w: number }) => [r.x, r.y, r.w];
     expect(at(p.map)).toEqual([24, 14, 96]);
     expect([p.stats.x, p.stats.y, p.time.x]).toEqual([136, 18, 392]);
-    expect(at(p.drive)).toEqual([610, 14, 152]);
+    expect(at(p.drive)).toEqual([610, 62, 152]);
     const b = p.buttons!;
     expect([at(b.steerLeft), at(b.steerRight), at(b.brake), at(b.gas), at(b.slide)]).toEqual([[24, 298, 72], [108, 298, 72], [664, 306, 64], [740, 286, 84], [676, 236, 52]]);
-    expect(at(p.menu)).toEqual([780, 16, 44]);
+    expect([at(p.menu), at(p.rivals!)]).toEqual([[780, 14, 44], [728, 14, 44]]);
+    expect([d.standings.x, d.standings.w, d.standingsRow]).toEqual([36, 220, { h: 26, gap: 2, font: 17 }]);
+    expect([p.standings.x + p.standings.w, p.standings.w, p.standingsRow.h]).toEqual([720, 186, 22]);
+  });
+
+  test('a full grid fits in the standings, readable, on every screen', () => {
+    for (const [name, s] of SCREENS) {
+      const { standings: box, standingsRow: row } = hudLayout(s);
+      const fits = MAX_RACERS * (row.h + row.gap) <= box.h + 0.01 && box.x >= s.safe.left && box.y >= s.safe.top && box.x + box.w <= s.width - s.safe.right && box.y + box.h <= s.height - s.safe.bottom;
+      expect([name, fits, row.font >= 9, row.font < row.h]).toEqual([name, true, true, true]);
+    }
   });
 
   test('grows smoothly, with no jump from one width to the next', () => {
