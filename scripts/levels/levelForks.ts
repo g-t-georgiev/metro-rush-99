@@ -38,11 +38,18 @@ const FORK_M = 110;
 /** Points at most this far apart in height at one place are one junction (`ROAD_LEVEL_M`). */
 const LEVEL_M = 1.5;
 const ROUNDS = 3000;
+/** With places to work on there is less to settle. */
+const SPOT_ROUNDS = 800;
+/** Heights change up to this far from such a place. */
+const SPOT_M = 130;
+/** Up to this far from the junction where a ramp leaves a road, the two are kept level wherever they overlap, even if one was drawn far below the other. */
+const PARTING_M = 90;
+const PARTING_GAP_M = 6;
 /**
  * Where two roads cannot be level all the way until they part, the last of it
  * is given up (what is still this far off after each go), so the rest can be.
  */
-const GIVE_UP_M = [2.5, 1.6, 1, 0.6, 0.35, 0];
+const GIVE_UP_M = [4, 2.5, 1.6, 1, 0.6, 0.35, 0];
 /** Each round a height goes back this share of the way to where it was: only what has to move does. */
 const HOMING = 0.01;
 /** An added point this near to the straight line between its neighbours is not needed. */
@@ -65,8 +72,8 @@ interface Pair {
   gap: number;
 }
 
-/** Changes the heights of `roads` in place. Returns the worst ledge in a lane before and after. */
-export function levelForks(roads: ForkRoad[]): { before: number; after: number; moved: number; left: number; of: number } {
+/** Changes the heights of `roads` in place, only round `spots` if there are any. Returns the worst ledge in a lane before and after. */
+export function levelForks(roads: ForkRoad[], spots?: ReadonlyArray<{ x: number; z: number }>): { before: number; after: number; moved: number; left: number; of: number } {
   const len = (p: readonly number[], q: readonly number[]) => Math.hypot(q[0] - p[0], q[1] - p[1]);
   const footOn = (x: number, z: number, p: readonly number[], q: readonly number[]) => {
     const [dx, dz] = [q[0] - p[0], q[1] - p[1]];
@@ -74,6 +81,8 @@ export function levelForks(roads: ForkRoad[]): { before: number; after: number; 
     return { u, d: Math.hypot(p[0] + dx * u - x, p[1] + dz * u - z) };
   };
   const up = (p: readonly number[]) => p[2] ?? 0;
+  const rounds = spots ? SPOT_ROUNDS : ROUNDS;
+  const nearSpot = (x: number, z: number) => !spots || spots.some((s) => Math.hypot(s.x - x, s.z - z) < SPOT_M);
 
   // 1. Points of their own for long stretches that run beside another road.
   const given = new Set(roads.flatMap((r) => r.points));
@@ -98,6 +107,7 @@ export function levelForks(roads: ForkRoad[]): { before: number; after: number; 
       for (let k = 1; k < n; k++) {
         const at = (c: number) => (p[c] ?? 0) + ((q[c] ?? 0) - (p[c] ?? 0)) * (k / n);
         const [x, z, y] = [at(0), at(1), at(2)];
+        if (!nearSpot(x, z)) continue;
         let beside = false;
         let clear = true;
         for (const s of near(x, z)) {
@@ -147,6 +157,7 @@ export function levelForks(roads: ForkRoad[]): { before: number; after: number; 
     const foot = list.filter((id, i) => ys[id] <= 0.05 && uses.get(id) === 1 && [i - 2, i - 1, i + 1, i + 2].some((k) => list[k] !== undefined && ys[list[k]] > 0.05));
     for (const id of foot) raised[id] = true;
   }
+  at.forEach(([x, z], i) => (raised[i] &&= nearSpot(x, z)));
   const links = new Map<number, Array<{ to: number; len: number }>>();
   const link = (a: number, b: number, l: number) => {
     (links.get(a) ?? links.set(a, []).get(a)!).push({ to: b, len: l });
@@ -228,6 +239,26 @@ export function levelForks(roads: ForkRoad[]): { before: number; after: number; 
       if (!way) reaches.set(from, (way = reach(from)));
       return (way.get(id) ?? Infinity) < RUNS_ON_M;
     });
+  /** Whether both spots are about equally far from a junction the two roads part at: one is a ramp of the other there. */
+  const parting = (s: Seg, t: number, r: Seg, u: number) => {
+    const way = (g: Seg, v: number) => {
+      const out = new Map<number, number>();
+      for (const [id, l] of [
+        [g.a, v * g.len],
+        [g.b, (1 - v) * g.len],
+      ]) {
+        let w = reaches.get(id);
+        if (!w) reaches.set(id, (w = reach(id)));
+        for (const [to, d] of w) if (d + l < (out.get(to) ?? Infinity)) out.set(to, d + l);
+      }
+      return out;
+    };
+    const [p, q] = [way(s, t), way(r, u)];
+    for (const [id, d] of p) if (d < PARTING_M && Math.abs(d - (q.get(id) ?? Infinity)) < 6) return true;
+    return false;
+  };
+  /** Where something is being put right, a road that passes under another gets all the room it needs. */
+  const clearance = (gap: number) => (spots && gap > OVER_M ? KEEP_CLEAR_M + 0.05 : Math.min(gap, KEEP_CLEAR_M));
   let level: Pair[] = [];
   const over: Pair[] = [];
   const lanes: Pair[] = [];
@@ -242,12 +273,12 @@ export function levelForks(roads: ForkRoad[]): { before: number; after: number; 
         const f = footOn(x, z, at[r.a], at[r.b]);
         if (f.d > s.hw + r.hw - LANE_EDGE_M || ((f.u === 0 || f.u === 1) && f.d > (runsOn(s, f.u === 0 ? r.a : r.b) ? 1 : PAST_END_M))) continue;
         const gap = height(s, t) - height(r, f.u);
-        if (Math.abs(gap) < LEVEL_M || (Math.abs(gap) < OVER_M && joined(s, r))) {
+        if (Math.abs(gap) < LEVEL_M || (Math.abs(gap) < OVER_M && joined(s, r)) || (Math.abs(gap) < PARTING_GAP_M && parting(s, t, r, f.u))) {
           const pair = { s, t, r, u: f.u, gap: 0 };
           level.push(pair);
           lanes.push(pair);
-        } else if (gap > 1) over.push({ s, t, r, u: f.u, gap: Math.min(gap, KEEP_CLEAR_M) });
-        else if (gap < -1) over.push({ s: r, t: f.u, r: s, u: t, gap: Math.min(-gap, KEEP_CLEAR_M) });
+        } else if (gap > 1) over.push({ s, t, r, u: f.u, gap: clearance(gap) });
+        else if (gap < -1) over.push({ s: r, t: f.u, r: s, u: t, gap: clearance(-gap) });
       }
     }
   }
@@ -268,6 +299,14 @@ export function levelForks(roads: ForkRoad[]): { before: number; after: number; 
     });
   });
 
+  const free = (s: Seg) => raised[s.a] || raised[s.b];
+  const keep = (c: Pair) => free(c.s) || free(c.r);
+  level = level.filter(keep);
+  const overs = over.filter(keep);
+  const joins = joints.filter(keep);
+  const slopes = segs.filter(free);
+  const turns = bends.filter((b) => raised[b.a] || raised[b.b] || raised[b.c]);
+
   // 4. Every rule in turn moves the points it is about just as far as it needs, until they all agree.
   const push = (parts: ReadonlyArray<readonly [number, number]>, by: number) => {
     let sum = 0;
@@ -285,25 +324,25 @@ export function levelForks(roads: ForkRoad[]): { before: number; after: number; 
       ],
       by,
     );
-  const grade = segs.map((s) => Math.max(MAX_GRADE, Math.min(0.1195, Math.abs(ys[s.b] - ys[s.a]) / s.len)));
-  for (let round = 0; round < ROUNDS * GIVE_UP_M.length; round++) {
-    if (round > 0 && round % ROUNDS === 0) {
-      const most = GIVE_UP_M[round / ROUNDS - 1];
+  const grade = slopes.map((s) => Math.max(MAX_GRADE, Math.min(0.1195, Math.abs(ys[s.b] - ys[s.a]) / s.len)));
+  for (let round = 0; round < rounds * GIVE_UP_M.length; round++) {
+    if (round > 0 && round % rounds === 0) {
+      const most = GIVE_UP_M[round / rounds - 1];
       level = level.filter((c) => Math.abs(height(c.s, c.t) - height(c.r, c.u)) < most);
     }
     // The last go is for the rules that may not be broken.
-    const soft = round < ROUNDS * (GIVE_UP_M.length - 0.5);
+    const soft = round < rounds * (GIVE_UP_M.length - 0.5);
     if (soft) for (let i = 0; i < ys.length; i++) ys[i] += (old[i] - ys[i]) * HOMING;
     if (soft) for (const c of level) pull(c, (height(c.r, c.u) - height(c.s, c.t)) * 0.5);
-    for (const c of over) {
+    for (const c of overs) {
       const gap = height(c.s, c.t) - height(c.r, c.u);
       if (gap < c.gap) pull(c, c.gap - gap);
     }
-    for (const c of joints) {
+    for (const c of joins) {
       const gap = height(c.s, c.t) - height(c.r, c.u);
       if (Math.abs(gap) > c.gap) pull(c, Math.sign(gap) * c.gap - gap);
     }
-    for (const { a, b, c, s, t, most } of bends) {
+    for (const { a, b, c, s, t, most } of turns) {
       const bend = (ys[c] - ys[b]) / t - (ys[b] - ys[a]) / s;
       if (Math.abs(bend) > most)
         push(
@@ -315,7 +354,7 @@ export function levelForks(roads: ForkRoad[]): { before: number; after: number; 
           Math.sign(bend) * most - bend,
         );
     }
-    segs.forEach((s, i) => {
+    slopes.forEach((s, i) => {
       const rise = ys[s.b] - ys[s.a];
       const most = grade[i] * s.len;
       if (Math.abs(rise) > most)
