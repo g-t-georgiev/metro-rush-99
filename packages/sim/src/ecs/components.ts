@@ -1,3 +1,4 @@
+import type { RoutePoint } from '../game/roadRoute';
 import type { CarClass, TrafficProfile } from '@metro/content';
 import { Component } from '@metro/shared';
 import type { DriveInputs } from '../engine/input/types';
@@ -290,7 +291,7 @@ export class PoliceBrainComponent extends Component {
   /** After ramming the player, seconds left backing off before the next lunge. */
   public ramCooldown = 0;
   /** Road waypoints toward the player while a building blocks the direct line (see planRoadRoute). */
-  public route: Array<{ x: number; z: number }> = [];
+  public route: RoutePoint[] = [];
   public routeIndex = 0;
   /** Seconds until the chase route is planned again. */
   public replanSec = 0;
@@ -304,6 +305,7 @@ export class PoliceBrainComponent extends Component {
   public seesPlayer = false;
   /** Where it is looking: first where the player was last seen, then places further and further round it. */
   public lastKnownX = 0;
+  public lastKnownY = 0;
   public lastKnownZ = 0;
   /** Seconds until it looks for them again, and spent on the way to this place. */
   public lookSec = 0;
@@ -317,6 +319,9 @@ export class PoliceBrainComponent extends Component {
   /** Whether nothing stands between it and its place in the team, and seconds until it looks again. */
   public placeClear = true;
   public placeCheckSec = 0;
+  /** Nothing solid or wet stands on the straight line to the player, and the seconds until that is looked at again. */
+  public straightClear = true;
+  public straightCheckSec = 0;
   /** Seconds it has been far behind the chase. */
   public behindSec = 0;
   /** Out of action until it is repaired out of sight (PoliceRecoverySystem), and for how long already. */
