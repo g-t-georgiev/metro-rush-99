@@ -43,7 +43,7 @@ export interface CitySim {
   /** Canonical SurfaceMaterialID + optional zone friction/drag overrides for physics, audio, and VFX. */
   getSurfaceMaterialAt: (x: number, z: number, y?: number) => ReturnType<typeof surfaceMaterialAt>;
   /** Height of the drivable ground at (x, z): AI cars ride on it (a bridge deck stands above the street). */
-  groundHeightAt: (x: number, z: number, y?: number) => number;
+  groundHeightAt: (x: number, z: number, y?: number, stepM?: number) => number;
   /** Whether (x, z) is on a road at street level. */
   isStreetAt: (x: number, z: number) => boolean;
   /** Where a car that went into the water at (x, z) is put back on the road. */
@@ -138,8 +138,8 @@ export function createCitySim(bake: CityBake): CitySim {
     getSurfaceMaterialAt(x: number, z: number, y?: number) {
       return surfaceMaterialAt(bake, x, z, sim.drawbridgeOpenRatio, y);
     },
-    groundHeightAt(x: number, z: number, y?: number): number {
-      return groundHeightAt(bake, x, z, y);
+    groundHeightAt(x: number, z: number, y?: number, stepM?: number): number {
+      return groundHeightAt(bake, x, z, y, stepM);
     },
     respawnFromWater(x: number, z: number): RespawnPose {
       return waterRespawn(bake, x, z);

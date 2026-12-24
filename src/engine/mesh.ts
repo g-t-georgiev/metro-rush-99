@@ -277,6 +277,15 @@ export function createJunctionPadMesh(
   return { top: top.build(), body: body.build() };
 }
 
+/** A wall `width` wide on the ground, seen from +z, whose top runs from `y0` at its -x end to `y1`. */
+export function createSlopedWallMesh(width: number, y0: number, y1: number): MeshData {
+  const mesh = createBuilder();
+  const hw = width * 0.5;
+  const corners: [Vec3, Vec3, Vec3, Vec3] = [{ x: -hw, y: 0, z: 0 }, { x: hw, y: 0, z: 0 }, { x: hw, y: y1, z: 0 }, { x: -hw, y: y0, z: 0 }];
+  mesh.addQuad(...corners, { x: 0, y: 0, z: 1 }, [1, 1, 1], Math.max(0.5, width / 8), Math.max(0.5, Math.max(y0, y1) / 2.5));
+  return mesh.build();
+}
+
 /** Sloped facets of asphalt, each three corners in world terms, relative to `origin`. */
 export function createFacetMesh(facets: ReadonlyArray<ReadonlyArray<Vec3>>, origin: Readonly<{ x: number; z: number }>): MeshData {
   const mesh = createBuilder();

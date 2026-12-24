@@ -146,7 +146,12 @@ skill says something else, these rules win:
   height for drawing, physics, rails and AI alike, never below a road that
   meets there; where one raised road lies up to 1.75 m over another's lane,
   `deckWedges.ts` lays a gentle slope between them (none if there is only room
-  for a steep one); `scripts/levels/levelForks.ts <id>` levels the ramps of a
+  for a steep one);
+  `deckWalls.ts` closes the space under a raised road wherever the tallest
+  vehicle has no room (`DECK_HEADROOM_M`): walls along its sides and one across,
+  the same list drawn and solid, never across a street. A road more than
+  `CAR_CLIMB_M` above a car's wheels is over it: AI code that asks
+  `groundHeightAt` where a car stands passes the wheels' height and that limit; `scripts/levels/levelForks.ts <id>` levels the ramps of a
   city where they split and join (run it on a freshly imported level, not on its
   own output, and bump `revision`), and `tests/junctionLedges.test.ts` counts
   the steps left in the lanes: that number may only go down;

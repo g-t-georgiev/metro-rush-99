@@ -1,6 +1,7 @@
 import { ContentCatalog } from '@metro/content';
 import { CityBake, ROAD_HALF_WIDTH_M, surfaceAt } from '@metro/sim/game/cityBake';
-import { DECK_THICKNESS_M, RAIL_VIS_W } from '@metro/sim/game/roadDecks';
+import { DECK_THICKNESS_M } from '@metro/sim/game/deckWalls';
+import { RAIL_VIS_W } from '@metro/sim/game/roadDecks';
 import { DECK_MIN_Y_M, edgesFromNodes, nodeY } from '@metro/sim/game/roadNetwork';
 import { entityAnchor, LevelDoc } from './levelEdits';
 import { findRoadOverlaps, RoadLine } from './roadOverlaps';
