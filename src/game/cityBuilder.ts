@@ -25,11 +25,12 @@ import { BRIDGE_RAIL_HEIGHT_M, BRIDGE_RAIL_IN_M } from '@metro/sim/game/drawbrid
 import { quayWalls } from '@metro/sim/game/river';
 import { AreaPolygon, triangulate } from '@metro/sim/game/areas';
 import { SignalLight, signalLight } from '@metro/sim/game/trafficRules';
-import type { StaticBoxCollider } from '@metro/sim/engine/physics';
-import { BoxGrid } from '@metro/sim/game/boxGrid';
 import { DECK_THICKNESS_M } from '@metro/sim/game/deckWalls';
 import { PILLAR_HALF_M, RAIL_VIS_W } from '@metro/sim/game/roadDecks';
 import { SIDEWALK_M } from '@metro/sim/game/cityBake';
+import { RaisedRoadIndex } from './raisedRoads';
+import { signalMastScale } from './signalMasts';
+import { inBox, placeStreetTrees, StreetTree, wallGrid } from './streetTrees';
 import { LAMP_ARM_M, LAMP_HEIGHT_M, placeStreetLamps, StreetLamp } from './streetLights';
 import { buildSweptRoadMeshes } from '../engine/trackSweepMesh';
 import type { TextureMipStreamer } from '../engine/mipStreamer';
@@ -780,6 +781,7 @@ export function createCityWorld(
 
   // 10. Traffic signals: cantilever mast pole + dark visored housing (static batch),
   // plus active glowing lenses on the cantilever, pole head, and pedestrian walk/don't-walk box.
+  const raised = new RaisedRoadIndex(bake);
   const { signalHeads } = bake;
   const signalPostMesh = renderer.uploadMesh(
     mergePlacedMeshes([
@@ -807,17 +809,20 @@ export function createCityWorld(
       { mesh: createBoxMesh(0.44, 0.1, 0.22, [0.06, 0.06, 0.08]), x: 0, y: 3.48, z: 0.42 },
     ]),
   );
+  /** How tall each is drawn, to stay below a road over it. */
+  const mastScales = signalHeads.map((h) => signalMastScale(h, raised));
   const signalPostBatch = renderer.createInstancedBatch(signalPostMesh, textures.white, Math.max(1, signalHeads.length));
   {
     const q = quat.identity();
     const p = vec3.create();
-    const one = vec3.create(1, 1, 1);
+    const size = vec3.create(1, 1, 1);
     const whiteTint: RGBA = [1, 1, 1, 1];
     for (let i = 0; i < signalHeads.length; i++) {
       const sh = signalHeads[i];
       quat.fromEulerYXZ(q, sh.yawRad ?? 0, 0, 0);
       vec3.set(p, sh.x, 0, sh.z);
-      mat4.fromPositionQuatScale(tmpMat, p, q, one);
+      vec3.set(size, 1, mastScales[i], 1);
+      mat4.fromPositionQuatScale(tmpMat, p, q, size);
       renderer.setInstanceTransform(signalPostBatch, i, tmpMat, whiteTint);
     }
     renderer.uploadInstancedBatch(signalPostBatch, signalHeads.length);
@@ -849,6 +854,7 @@ export function createCityWorld(
     for (let i = 0; i < signalHeads.length; i++) {
       const sh = signalHeads[i];
       const yaw = sh.yawRad ?? 0;
+      const tall = mastScales[i];
       const cy = Math.cos(yaw);
       const sy = Math.sin(yaw);
       const light = signalShown[i] ?? 'red';
@@ -858,21 +864,21 @@ export function createCityWorld(
       // Overhead cantilever lit lens at local (-3.15, slotY, +0.26)
       const lx1 = -3.15;
       const lz1 = 0.26;
-      vec3.set(signalPos, sh.x + lx1 * cy + lz1 * sy, SIGNAL_CANTILEVER_LAMP_Y[light], sh.z - lx1 * sy + lz1 * cy);
+      vec3.set(signalPos, sh.x + lx1 * cy + lz1 * sy, SIGNAL_CANTILEVER_LAMP_Y[light] * tall, sh.z - lx1 * sy + lz1 * cy);
       vec3.set(signalScale, 0.34, 0.32, 0.14);
       mat4.fromPositionQuatScale(tmpMat, signalPos, signalRot, signalScale);
       renderer.setInstanceTransform(signalBatch, k++, tmpMat, tint);
 
       // Post-mounted lit lens at local (0, slotY, +0.40)
       const lz2 = 0.4;
-      vec3.set(signalPos, sh.x + lz2 * sy, SIGNAL_POST_LAMP_Y[light], sh.z + lz2 * cy);
+      vec3.set(signalPos, sh.x + lz2 * sy, SIGNAL_POST_LAMP_Y[light] * tall, sh.z + lz2 * cy);
       vec3.set(signalScale, 0.28, 0.26, 0.12);
       mat4.fromPositionQuatScale(tmpMat, signalPos, signalRot, signalScale);
       renderer.setInstanceTransform(signalBatch, k++, tmpMat, tint);
 
       // Pedestrian WALK (white/cyan when traffic stopped) / DON'T WALK (amber-orange) indicator
       const lz3 = 0.295;
-      vec3.set(signalPos, sh.x + lz3 * sy, 2.38, sh.z + lz3 * cy);
+      vec3.set(signalPos, sh.x + lz3 * sy, 2.38 * tall, sh.z + lz3 * cy);
       vec3.set(signalScale, 0.2, 0.24, 0.06);
       mat4.fromPositionQuatScale(tmpMat, signalPos, signalRot, signalScale);
       renderer.setInstanceTransform(signalBatch, k++, tmpMat, light === 'red' ? WALK_TINT : DONT_WALK_TINT);
@@ -960,24 +966,8 @@ export function createCityWorld(
 
   // 12. By-district street dressing: palms / canopy trees, sidewalk benches & downtown kerb grates.
   const isLA = bake.levelId === 'midtown';
-  /** Trees keep the furthest off a wall. */
-  const MAX_WALL_PAD_M = 1.3;
-  const buildingGrid = new BoxGrid(bake.baseColliders.filter((c): c is StaticBoxCollider => c.kind === 'box' && c.max.y > 2.5), MAX_WALL_PAD_M);
-  const inBuildingBox = (x: number, z: number, pad: number): boolean => {
-    for (const b of buildingGrid.near(x, z)) {
-      let px = x;
-      let pz = z;
-      if (b.turn) {
-        const dx = x - b.turn.cx;
-        const dz = z - b.turn.cz;
-        px = dx * b.turn.cos - dz * b.turn.sin + b.turn.cx;
-        pz = dx * b.turn.sin + dz * b.turn.cos + b.turn.cz;
-      }
-      if (px >= b.min.x - pad && px <= b.max.x + pad && pz >= b.min.z - pad && pz <= b.max.z + pad) return true;
-    }
-    return false;
-  };
-  const treeSpots: Array<{ x: number; z: number; yaw: number; scale: number; palm: boolean; tint: RGBA }> = [];
+  const walls = wallGrid(bake);
+  const trees = placeStreetTrees(bake, sim.getSurfaceAt, walls, raised);
   const benchSpots: Array<{ x: number; z: number; yaw: number }> = [];
   const grateSpots: Array<{ x: number; z: number; yaw: number }> = [];
 
@@ -998,31 +988,11 @@ export function createCityWorld(
     const nx = -uz * curbOff * side;
     const nz = ux * curbOff * side;
 
-    // Trees / Palms along boulevards & sunlit blocks
-    const treeStep = isLA ? 44 : 48;
-    for (let s = 18; s < len - 18; s += treeStep) {
-      const tx = A.x + ux * s + nx;
-      const tz = A.z + uz * s + nz;
-      if (Math.abs(tx) > halfExtent - 8 || Math.abs(tz) > halfExtent - 8) continue;
-      if (sim.getSurfaceAt(tx, tz) === 'asphalt' || sim.getSurfaceAt(tx, tz) === 'water') continue;
-      if (inBuildingBox(tx, tz, MAX_WALL_PAD_M)) continue;
-      const seed = Math.abs(Math.round(tx * 3.1 + tz * 5.7));
-      const usePalm = isLA && seed % 5 !== 0;
-      const tint: RGBA = usePalm
-        ? [0.95 + (seed % 3) * 0.04, 0.98, 0.9, 1]
-        : isLA
-          ? [0.92, 0.98, 0.88, 1]
-          : seed % 4 === 0
-            ? [1.05, 0.82, 0.45, 1]
-            : [0.85, 0.95, 0.85, 1];
-      treeSpots.push({ x: tx, z: tz, yaw: (seed % 6) * 1.05, scale: 0.88 + (seed % 5) * 0.07, palm: usePalm, tint });
-    }
-
     // Sidewalk benches on wide streets & commercial blocks
     if (e.halfWidth >= 8.5 && si % 2 === 0 && len >= 44) {
       const bx = A.x + ux * (len * 0.5) - nx * 0.9;
       const bz = A.z + uz * (len * 0.5) - nz * 0.9;
-      if (sim.getSurfaceAt(bx, bz) === 'sidewalk' && !inBuildingBox(bx, bz, 0.9)) {
+      if (sim.getSurfaceAt(bx, bz) === 'sidewalk' && !inBox(walls, bx, bz, 0.9)) {
         benchSpots.push({ x: bx, z: bz, yaw: yaw + (side > 0 ? Math.PI * 0.5 : -Math.PI * 0.5) });
       }
     }
@@ -1053,8 +1023,10 @@ export function createCityWorld(
       { mesh: createCylinderMesh(0.8, 1.6, 1.9, 7, [0.28, 0.54, 0.24]), x: 0, y: 6.1, z: 0 },
     ]),
   );
-  const palms = treeSpots.filter((t) => t.palm);
-  const canopies = treeSpots.filter((t) => !t.palm);
+  const palms = trees.filter((t) => t.palm);
+  const canopies = trees.filter((t) => !t.palm);
+  const tintOf = ({ palm, seed }: StreetTree): RGBA =>
+    palm ? [0.95 + (seed % 3) * 0.04, 0.98, 0.9, 1] : isLA ? [0.92, 0.98, 0.88, 1] : seed % 4 === 0 ? [1.05, 0.82, 0.45, 1] : [0.85, 0.95, 0.85, 1];
   const palmBatch = renderer.createInstancedBatch(palmMesh, textures.white, Math.max(1, palms.length));
   const canopyBatch = renderer.createInstancedBatch(canopyMesh, textures.white, Math.max(1, canopies.length));
   {
@@ -1067,7 +1039,7 @@ export function createCityWorld(
       vec3.set(p, t.x, 0, t.z);
       vec3.set(s, t.scale, t.scale, t.scale);
       mat4.fromPositionQuatScale(m, p, q, s);
-      renderer.setInstanceTransform(palmBatch, i, m, t.tint);
+      renderer.setInstanceTransform(palmBatch, i, m, tintOf(t));
     });
     renderer.uploadInstancedBatch(palmBatch, palms.length);
     canopies.forEach((t, i) => {
@@ -1075,7 +1047,7 @@ export function createCityWorld(
       vec3.set(p, t.x, 0, t.z);
       vec3.set(s, t.scale, t.scale, t.scale);
       mat4.fromPositionQuatScale(m, p, q, s);
-      renderer.setInstanceTransform(canopyBatch, i, m, t.tint);
+      renderer.setInstanceTransform(canopyBatch, i, m, tintOf(t));
     });
     renderer.uploadInstancedBatch(canopyBatch, canopies.length);
   }
