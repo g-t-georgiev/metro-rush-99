@@ -13,7 +13,6 @@ import { inTeam } from './policeTeamSystem';
 
 /** It rolls back no faster than this to leave a gap, m/s. */
 const BACK_OFF_MS = 1.2;
-const CHASE_CORNER_ACCEL = 10;
 /** Another cop this near the line to the player is in the way. */
 const COP_QUEUE_WIDTH_M = 2.6;
 /** Beside the rear wheel to within this, the cop turns in. */
@@ -50,8 +49,10 @@ export class PoliceChaseSystem extends System {
       const id = cops[i];
       if (!world.requireComponent(id, ActiveComponent).active) continue;
       const p = world.requireComponent(id, PoliceBrainComponent);
-      const { body } = world.requireComponent(id, KinematicBodyComponent);
+      const kin = world.requireComponent(id, KinematicBodyComponent);
+      const { body } = kin;
       const steer = world.requireComponent(id, SteeringComponent);
+      const cornerAccel = this.driving.grip(kin.vehicle);
 
       if (escapeWaiting && i < escapeCops) {
         steer.stop();
@@ -87,21 +88,21 @@ export class PoliceChaseSystem extends System {
         if (s.playerStands && straight && felt) {
           // Up to a stopped car, braking for it: at full tilt the cop would fly past and have to come round again.
           const left = Math.max(0, roomM);
-          steer.seek(player.position.x, player.position.z, s.tuning.bust.creepMs + Math.sqrt(2 * s.tuning.bust.brakeMs2 * left), 3.2, CHASE_CORNER_ACCEL);
+          steer.seek(player.position.x, player.position.z, s.tuning.bust.creepMs + Math.sqrt(2 * s.tuning.bust.brakeMs2 * left), 3.2, cornerAccel);
           continue;
         }
         const baseSpeed = s.tuning.chase.speedMs;
         const chaseSpeed = baseSpeed * s.tuning.chase.heatFactor[Math.max(1, s.heatLevel) - 1];
         if (!felt) {
           const place = this.searchPlace(city, p, i, body, ctx.dt);
-          const wp = this.driving.chaseWaypoint(city, p, body.position.x, body.position.y, body.position.z, body.headingRad, Math.hypot(body.velocity.x, body.velocity.z), place.x, place.y, place.z, ctx.dt);
-          steer.seek(wp.x, wp.z, s.tuning.search.speedMs, 3.2, CHASE_CORNER_ACCEL);
+          const wp = this.driving.chaseWaypoint(city, p, kin, place.x, place.y, place.z, ctx.dt);
+          steer.seek(wp.x, wp.z, Math.min(s.tuning.search.speedMs, this.driving.limitMs), 3.2, cornerAccel);
           continue;
         }
         p.lastKnownX = player.position.x;
         p.lastKnownY = player.position.y;
         p.lastKnownZ = player.position.z;
-        if (teamed && sameLevel && (placed || distToPlayer < s.tuning.team.rangeM) && this.driveInTeam(city, id, p, body, chaseSpeed, steer, ctx.dt)) continue;
+        if (teamed && sameLevel && (placed || distToPlayer < s.tuning.team.rangeM) && this.driveInTeam(city, id, p, body, chaseSpeed, cornerAccel, steer, ctx.dt)) continue;
         // Straight at the player across pavement and grass is fine; across the river is not.
         const ramX = player.position.x + player.velocity.x * 0.12;
         const ramZ = player.position.z + player.velocity.z * 0.12;
@@ -114,11 +115,11 @@ export class PoliceChaseSystem extends System {
             player.position.z + player.velocity.z * 0.4,
             chaseSpeed * 0.55,
             3.0,
-            CHASE_CORNER_ACCEL,
+            cornerAccel,
           );
         } else if (closeIn && p.role === 'primary') {
           // Primary pursuer lunges for a PIT / ram.
-          steer.seek(ramX, ramZ, baseSpeed * s.tuning.chase.lungeFactor, 4.6, CHASE_CORNER_ACCEL);
+          steer.seek(ramX, ramZ, baseSpeed * s.tuning.chase.lungeFactor, 4.6, cornerAccel);
         } else {
           let goalX = player.position.x + player.velocity.x * 0.4;
           let goalZ = player.position.z + player.velocity.z * 0.4;
@@ -133,19 +134,13 @@ export class PoliceChaseSystem extends System {
           const wp = this.driving.chaseWaypoint(
             city,
             p,
-            body.position.x,
-            body.position.y,
-            body.position.z,
-            body.headingRad,
-            Math.hypot(body.velocity.x, body.velocity.z),
+            kin,
             goalX,
             player.position.y,
             goalZ,
             ctx.dt,
           );
-          steer.seek(wp.x, wp.z, chaseSpeed, 3.6, CHASE_CORNER_ACCEL);
-          const after = p.route.length > 0 ? p.route[p.routeIndex + 1] : undefined;
-          if (after) steer.then(after.x, after.z);
+          steer.seek(wp.x, wp.z, Math.min(chaseSpeed, this.driving.limitMs), 3.6, cornerAccel);
         }
       } else if (!policeImmune && p.searchTimer > 0 && p.heatTimer <= 0) {
         // Given up, but still driving on to the last place it was looking, before going back on patrol.
@@ -159,17 +154,13 @@ export class PoliceChaseSystem extends System {
           const wp = this.driving.chaseWaypoint(
             city,
             p,
-            body.position.x,
-            body.position.y,
-            body.position.z,
-            body.headingRad,
-            Math.hypot(body.velocity.x, body.velocity.z),
+            kin,
             p.lastKnownX,
             p.lastKnownY,
             p.lastKnownZ,
             ctx.dt,
           );
-          steer.seek(wp.x, wp.z, PATROL_SPEED_MS * 1.45, 3.2, CHASE_CORNER_ACCEL);
+          steer.seek(wp.x, wp.z, Math.min(PATROL_SPEED_MS * 1.45, this.driving.limitMs), 3.2, cornerAccel);
           continue;
         }
       }
@@ -210,7 +201,7 @@ export class PoliceChaseSystem extends System {
   }
 
   /** Steers a cop near the player to its place in the team. False when something solid is in the way. */
-  private driveInTeam(city: CitySim, id: number, p: PoliceBrainComponent, body: Readonly<AgentPhysicsBody>, topMs: number, steer: SteeringComponent, dt: number): boolean {
+  private driveInTeam(city: CitySim, id: number, p: PoliceBrainComponent, body: Readonly<AgentPhysicsBody>, topMs: number, cornerAccel: number, steer: SteeringComponent, dt: number): boolean {
     const { state: s } = this;
     const f = s.frame;
     const { x, y, z } = body.position;
@@ -235,7 +226,11 @@ export class PoliceChaseSystem extends System {
       aim = teamAim(f, x, z, ownMs, 'follow', p.side, s.tuning);
       if (move === 'follow' || !this.driving.corridorClear(city, x, y, z, aim.x, y, aim.z)) return false;
     }
-    steer.seek(aim.x, aim.z, Math.min(aim.speedMs, topMs), 3.6, CHASE_CORNER_ACCEL);
+    // Whoever follows goes round the traffic; one beside the player or turning in for a nudge holds its place.
+    let to: { x: number; z: number } = aim;
+    this.driving.limitMs = Infinity;
+    if (move === 'follow' || move === 'reserve' || move === 'rest') to = this.driving.pass(city, p, body, aim);
+    steer.seek(to.x, to.z, Math.min(aim.speedMs, topMs, this.driving.limitMs), 3.6, cornerAccel);
     return true;
   }
 

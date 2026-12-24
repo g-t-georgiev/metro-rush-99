@@ -57,6 +57,20 @@
     "ramRecoverSec": 1.1,
     "ramMs": 3
   },
+  "corner": {
+    "gripShare": [0.8, 0.95, 1.1],
+    "brakeMs2": 8,
+    "lookM": 110,
+    "misjudgeShare": [0.02, 0.06, 0.12],
+    "misjudgeBy": 1.6
+  },
+  "pass": {
+    "lookSec": 1.6,
+    "lookMinM": 6,
+    "roomM": 0.7,
+    "maxSideM": 7,
+    "brakeMs2": 8
+  },
   "team": {
     "minHeat": 2,
     "rangeM": 45,

@@ -1151,6 +1151,7 @@ export function collectObstacles(
     o.headingRad = body.headingRad;
     o.speedMs = Math.hypot(body.velocity.x, body.velocity.z);
     o.halfLength = body.halfLength ?? 2.2;
+    o.halfWidth = body.halfWidth ?? 1;
     obstacles.push(o);
     obstacleOf.set(id, o);
   }

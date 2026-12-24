@@ -1,9 +1,13 @@
+import { createRng } from '@metro/content';
 import { Vec3 } from '../../engine/math';
-import { StaticCollider } from '../../engine/physics';
+import { AgentPhysicsBody, RaycastVehicle, StaticCollider } from '../../engine/physics';
 import { CitySim } from '../../game/citySim';
+import { planPass } from '../../game/passTraffic';
 import { lineOfSightClear, planRoadRoute, type RoutePoint } from '../../game/roadRoute';
+import type { TrafficObstacle } from '../../game/trafficRules';
 import { crossesWater, DEFAULT_RIDE_M, SAME_ROAD_M, staysOnLevel, waypointRadius } from '../aiSystems';
-import { PoliceBrainComponent } from '../components';
+import { angleDiff, cornerSpeed } from '../../sim/aiDriver';
+import { KinematicBodyComponent, PoliceBrainComponent } from '../components';
 import { PoliceState } from './policeState';
 
 /** Half the width a cop needs to drive straight at the player: the car plus a little room. */
@@ -16,12 +20,31 @@ const CHASE_REPLAN_SEC = 1.0;
 const SHORTCUT_COS = 0.5;
 /** A cop counts a chase waypoint as reached inside this radius (metres). */
 const CHASE_WAYPOINT_RADIUS = 10;
+/** Nothing to pass on the way to something nearer than this, m. */
+const PASS_MIN_M = 6;
+/** Moving over, it aims at least this many seconds ahead: any nearer would be a swerve. */
+const PASS_AIM_SEC = 0.6;
+/** It stays this far behind a car it cannot pass, m, and never goes slower than this for it, m/s: it gives it a push. */
+const PASS_GAP_M = 2;
+const PASS_CREEP_MS = 2;
+/** Posts up to this thick, and this far ahead at most, m: beyond that there is time to see. */
+const POST_HALF_M = 0.6;
+const POST_LOOK_M = 12;
+/** It has to be slow enough this far before the middle of a bend, m. */
+const BEND_BEFORE_M = 9;
+/** Of a cop with no car of its own to ask (tests), m/s². */
+const DEFAULT_GRIP = 13;
 
 /** Finds a chasing cop its way: straight there where it can, by road where it cannot, round stopped cars. */
 export class PoliceDriving {
   private readonly nearby: StaticCollider[] = [];
   /** Reused for the direct-seek waypoint, so a chase step allocates nothing. */
   private readonly leadPoint = { x: 0, z: 0 };
+
+  /** How fast the way it last gave out may be driven, m/s: the bends on it and the cars in front. */
+  public limitMs = Infinity;
+  private readonly random = createRng(11);
+  private readonly inWay: TrafficObstacle[] = [];
 
   constructor(private readonly state: PoliceState) {}
 
@@ -60,50 +83,81 @@ export class PoliceDriving {
     );
   }
 
-  /** Steer cleanly around stopped civilian cars blocking a pursuing cop's path while respecting buildings & water. */
-  private weaveTraffic(city: CitySim, x: number, y: number, z: number, headingRad: number, target: { x: number; z: number }): { x: number; z: number } {
+  /**
+   * Steers a cop past the cars between it and `target`: into the free gap
+   * beside them, or, with none, behind them. `limitMs` is how fast it may go.
+   */
+  public pass(city: CitySim, p: PoliceBrainComponent, body: Readonly<AgentPhysicsBody>, target: { x: number; z: number }): { x: number; z: number } {
     const { state: s } = this;
-    if (y > 2.2) return target;
-    const tx = target.x - x;
-    const tz = target.z - z;
-    const tDist = Math.hypot(tx, tz);
-    if (tDist < 6) return target;
-    const ux = tx / tDist;
-    const uz = tz / tDist;
-    const rx = -uz;
-    const rz = ux;
-
-    let nearestAlong = Infinity;
-    let nearestLat = 0;
-    for (let i = 0; i < s.obstacles.length; i++) {
-      const o = s.obstacles[i];
-      if (Math.abs((o.y ?? 0) - y) > 2.5) continue;
-      if ((o.speedMs ?? 0) > 12) continue;
-      const dx = o.x - x;
-      const dz = o.z - z;
-      if (dx * dx + dz * dz < 1.5) continue; // self
-      const along = dx * ux + dz * uz;
-      if (along <= 1.5 || along >= Math.min(24, tDist - 2)) continue;
-      const lat = dx * rx + dz * rz;
-      if (Math.abs(lat) < 2.6 && along < nearestAlong) {
-        nearestAlong = along;
-        nearestLat = lat;
-      }
+    const { x, y, z } = body.position;
+    const dist = Math.hypot(target.x - x, target.z - z);
+    if (dist < PASS_MIN_M) return target;
+    const ux = (target.x - x) / dist;
+    const uz = (target.z - z) / dist;
+    // The way it goes, not the way it wants to: there is no passing while it still turns.
+    const speedMs = Math.max(0, body.velocity.x * ux + body.velocity.z * uz);
+    const me = { x, y, z, ux, uz, speedMs, halfWidth: body.halfWidth ?? 1, halfLength: body.halfLength ?? 2.2, offsetM: p.passM };
+    const { pass } = s.tuning;
+    const inWay = this.withPosts(city, x + ux * POST_LOOK_M, y, z + uz * POST_LOOK_M);
+    const plan = planPass(me, inWay, pass, (side, at) => this.corridorClear(city, x, y, z, x + ux * at - uz * side, y, z + uz * at + ux * side));
+    p.passM = plan?.offsetM ?? 0;
+    if (!plan) return target;
+    if (plan.behind) {
+      const { gapM, speedMs: theirMs } = plan.behind;
+      // Right up against something that will not move there is nothing to wait for: it pushes, or backs out.
+      if (theirMs < 1 && gapM < PASS_GAP_M) return target;
+      this.limitMs = Math.min(this.limitMs, Math.max(PASS_CREEP_MS, Math.max(0, theirMs) + Math.sqrt(2 * pass.brakeMs2 * Math.max(0, gapM - PASS_GAP_M))));
+      return target;
     }
-    if (!Number.isFinite(nearestAlong)) return target;
+    // Over gently: turned too far off its way, it would have to slow down.
+    const at = Math.max(PASS_MIN_M, plan.atM, speedMs * PASS_AIM_SEC);
+    return { x: x + ux * at - uz * plan.offsetM, z: z + uz * at + ux * plan.offsetM };
+  }
 
-    const preferredSign = nearestLat >= 0 ? -1 : 1;
-    for (const sign of [preferredSign, -preferredSign]) {
-      const probeDist = Math.min(nearestAlong + 6, tDist);
-      const wx = x + ux * probeDist + rx * (3.9 * sign);
-      const wz = z + uz * probeDist + rz * (3.9 * sign);
-      if (Math.cos(headingRad - Math.atan2(-(wx - x), -(wz - z))) > -0.2 && this.corridorClear(city, x, y, z, wx, y, wz)) {
-        this.leadPoint.x = wx;
-        this.leadPoint.z = wz;
-        return this.leadPoint;
-      }
+  /** The cars about, and the lamp posts and poles near (x, z): thin enough to slip between the lines `corridorClear` looks along. */
+  private withPosts(city: CitySim, x: number, y: number, z: number): readonly TrafficObstacle[] {
+    const all = this.inWay;
+    all.length = 0;
+    for (const o of this.state.obstacles) all.push(o);
+    for (const c of city.spatialGrid.queryRadius(x, z, POST_LOOK_M, this.nearby)) {
+      if (c.kind !== 'box' || c.max.y < y || c.min.y > y + 1) continue;
+      const halfX = (c.max.x - c.min.x) / 2;
+      const halfZ = (c.max.z - c.min.z) / 2;
+      if (halfX > POST_HALF_M || halfZ > POST_HALF_M) continue;
+      all.push({ x: c.min.x + halfX, y, z: c.min.z + halfZ, headingRad: 0, speedMs: 0, halfWidth: halfX, halfLength: halfZ });
     }
-    return target;
+    return all;
+  }
+
+  /** How hard a cop corners, m/s²: as much of its car's grip, in this weather, as it dares to use now. */
+  public grip(vehicle: Readonly<RaycastVehicle> | null): number {
+    const holds = vehicle ? vehicle.config.lateralGrip * vehicle.weatherGripMultiplier : DEFAULT_GRIP;
+    return holds * this.state.tuning.corner.gripShare[Math.max(1, this.state.heatLevel) - 1];
+  }
+
+  /** How fast a cop may go to make the bends on its way, braking in time: what the tyres hold in each, and now and then too much. */
+  private bendLimit(p: PoliceBrainComponent, body: Readonly<AgentPhysicsBody>, vehicle: Readonly<RaycastVehicle> | null): number {
+    const { corner } = this.state.tuning;
+    const heat = Math.max(1, this.state.heatLevel) - 1;
+    const grip = this.grip(vehicle);
+    let limit = Infinity;
+    let { x: fromX, z: fromZ } = body.position;
+    let along = 0;
+    for (let i = p.routeIndex; i + 1 < p.route.length; i++) {
+      const at = p.route[i];
+      const next = p.route[i + 1];
+      along += Math.hypot(at.x - fromX, at.z - fromZ);
+      if (along > corner.lookM) break;
+      if (i === p.routeIndex && (at.node ?? -1) !== p.bendNode) {
+        p.bendNode = at.node ?? -1;
+        p.bendFactor = this.random() < corner.misjudgeShare[heat] ? corner.misjudgeBy : 1;
+      }
+      const turn = angleDiff(Math.atan2(-(at.x - fromX), -(at.z - fromZ)), Math.atan2(-(next.x - at.x), -(next.z - at.z)));
+      const bendMs = cornerSpeed(turn, grip) * (i === p.routeIndex ? p.bendFactor : 1);
+      if (Number.isFinite(bendMs)) limit = Math.min(limit, Math.sqrt(bendMs * bendMs + 2 * corner.brakeMs2 * Math.max(0, along - BEND_BEFORE_M)));
+      ({ x: fromX, z: fromZ } = at);
+    }
+    return limit;
   }
 
   /**
@@ -114,16 +168,15 @@ export class PoliceDriving {
   public chaseWaypoint(
     city: CitySim,
     p: PoliceBrainComponent,
-    x: number,
-    y: number,
-    z: number,
-    headingRad: number,
-    speed: number,
+    { body, vehicle }: Readonly<Pick<KinematicBodyComponent, 'body' | 'vehicle'>>,
     leadX: number,
     leadY: number,
     leadZ: number,
     dt: number,
   ): { x: number; z: number } {
+    const { x, y, z } = body.position;
+    const { headingRad } = body;
+    const speed = Math.hypot(body.velocity.x, body.velocity.z);
     let wp = this.nextPoint(city, p, x, y, z, headingRad, speed, leadX, leadY, leadZ, dt);
     // Sight comes and goes behind a corner or a lorry: only one that sees the player turns round for them at once.
     const ahead = Math.hypot(p.goingToX - x, p.goingToZ - z);
@@ -136,7 +189,8 @@ export class PoliceDriving {
     p.goingToZ = p.playerInSight ? z : wp.z;
     p.goingX = wp.x - x;
     p.goingZ = wp.z - z;
-    return this.weaveTraffic(city, x, y, z, headingRad, wp);
+    this.limitMs = p.playerInSight ? Infinity : this.bendLimit(p, body, vehicle);
+    return this.pass(city, p, body, wp);
   }
 
   private nextPoint(city: CitySim, p: PoliceBrainComponent, x: number, y: number, z: number, headingRad: number, speed: number, leadX: number, leadY: number, leadZ: number, dt: number): { x: number; z: number } {

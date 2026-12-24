@@ -94,6 +94,7 @@ export interface TrafficObstacle {
   speedMs?: number;
   /** Half its length, if known: a car stopped in its turn still has its tail in the lane it left. */
   halfLength?: number;
+  halfWidth?: number;
 }
 
 /** A car as the box it fills, for telling whether it is in another's way. */

@@ -69,6 +69,24 @@ const sections = {
     ramRecoverSec: NonNegative.describe('after a ram it backs off this long'),
     ramMs: Positive.describe('a touch at least this hard counts as a ram, m/s'),
   }),
+  corner: z
+    .strictObject({
+      gripShare: PerHeat.describe('how much of its tyres\' grip a cop uses in a bend, by heat; 1 is all they surely hold, more and it slides wide now and then'),
+      brakeMs2: Positive.describe('how hard it brakes ahead of one, m/s²'),
+      lookM: Positive.describe('how far down its way it looks for them, m'),
+      misjudgeShare: z.tuple([NonNegative.max(1), NonNegative.max(1), NonNegative.max(1)]).describe('how many bends it takes too fast, by heat (0..1)'),
+      misjudgeBy: Positive.min(1).describe('those it takes this many times too fast'),
+    })
+    .describe('bends in a chase'),
+  pass: z
+    .strictObject({
+      lookSec: Positive.describe('a cop minds the cars it would reach within this long, s,'),
+      lookMinM: Positive.describe('and all this near ahead, m'),
+      roomM: NonNegative.describe('it leaves this much room to them, m'),
+      maxSideM: Positive.describe('and moves over by this much at most to get past, m; with no gap it brakes'),
+      brakeMs2: Positive.describe('this hard, m/s²'),
+    })
+    .describe('other cars in the way in a chase'),
   team: z
     .strictObject({
       minHeat: z.number().int().min(1).max(3).describe('they work together from this heat on; before that they just ram'),
@@ -174,6 +192,8 @@ const TierNumbers = z.strictObject({
   search: sections.search.partial().optional(),
   heat: sections.heat.partial().optional(),
   chase: sections.chase.partial().optional(),
+  corner: sections.corner.partial().optional(),
+  pass: sections.pass.partial().optional(),
   team: sections.team.partial().optional(),
   nudge: sections.nudge.partial().optional(),
   catchUp: sections.catchUp.partial().optional(),
