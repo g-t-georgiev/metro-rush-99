@@ -13,6 +13,7 @@ export * from './schemas/vehicle';
 export * from './validate';
 export * from './jsonSchema';
 export * from './catalog';
+export * from './fillDefaults';
 export * from './random';
 export * from './format';
 export * from './levelPack';

@@ -2,7 +2,7 @@ import { quat, vec3, Vec3 } from '../engine/math';
 import { DynamicPropBody, SpatialHashGrid, StaticCollider, SurfaceType } from '../engine/physics';
 import { PropGrid } from '../engine/propGrid';
 import { RoadBarriers } from './roadBarriers';
-import { CityBake, CityRoadGraph, groundHeightAt, onGroundRoad, surfaceAt, surfaceMaterialAt, waterRespawn } from './cityBake';
+import { CityBake, CityRoadGraph, groundHeightAt, onGroundRoad, isWaterAt, surfaceAt, surfaceMaterialAt, waterRespawn } from './cityBake';
 import { drawbridgeAngleRad, drawbridgeOpenRatio, poseDrawbridgeColliders } from './drawbridge';
 import type { RespawnPose, RiverLayout } from './river';
 import { computeStreamingLookahead, HierarchicalSectorGrid } from './worldStreaming';
@@ -40,6 +40,8 @@ export interface CitySim {
   trainPose: { x: number; z: number; yawRad: number };
   /** `y` (the height of what is asking) lets a car up on a road deck read the deck, not the ground below. */
   getSurfaceAt: (x: number, z: number, y?: number) => SurfaceType;
+  /** `getSurfaceAt(x, z) === 'water'`, quicker. */
+  isWaterAt: (x: number, z: number) => boolean;
   /** Canonical SurfaceMaterialID + optional zone friction/drag overrides for physics, audio, and VFX. */
   getSurfaceMaterialAt: (x: number, z: number, y?: number) => ReturnType<typeof surfaceMaterialAt>;
   /** Height of the drivable ground at (x, z): AI cars ride on it (a bridge deck stands above the street). */
@@ -133,6 +135,9 @@ export function createCitySim(bake: CityBake): CitySim {
     trainPose: evalLoopPoint(0),
     getSurfaceAt(x: number, z: number, y?: number): SurfaceType {
       return surfaceAt(bake, x, z, sim.drawbridgeOpenRatio, y);
+    },
+    isWaterAt(x: number, z: number): boolean {
+      return isWaterAt(bake, x, z, sim.drawbridgeOpenRatio);
     },
     isStreetAt: (x: number, z: number) => onGroundRoad(bake, x, z),
     getSurfaceMaterialAt(x: number, z: number, y?: number) {

@@ -347,6 +347,7 @@ export function* cityWorldSteps(
     const { x, z } = w.collider.center;
     tileOf(x, z).roadPlain.push({ mesh: createFacetMesh([w.corners], { x, z }), x, y: 0.045, z });
   }
+  yield at('roadworks', 0.475);
   for (const w of bake.deckWalls) {
     // Drawn up to just inside the slab, whose own side shows above that.
     const [y0, y1] = [w.y0, w.y1].map((y) => Math.max(0, y - DECK_THICKNESS_M + 0.1));
@@ -357,10 +358,12 @@ export function* cityWorldSteps(
     const [x, z] = [(w.from.x + w.to.x) * 0.5, (w.from.z + w.to.z) * 0.5];
     tileOf(x, z).concrete.push({ mesh, x, y: 0, z, yaw: Math.atan2(w.outX, w.outZ) });
   }
+  yield at('roadworks', 0.48);
   for (const r of bake.deckPadRails) {
     const rail = createBoxMesh(r.width, r.visHeight, r.visDepth, [1, 1, 1], Math.max(1, Math.round(r.width / 4)));
     tileOf(r.x, r.z).concrete.push({ mesh: rail, x: r.x, y: r.y + r.visHeight * 0.5, z: r.z, yaw: r.yaw });
   }
+  yield at('roadworks', 0.485);
   // Bridges over water of any shape: a flat deck with barriers, the road's own surface on top.
   for (const b of bake.waterBridges) {
     const { top, body } = createDeckMeshes(b.lengthM, b.widthM * 0.5, 0, WATER_BRIDGE_THICKNESS_M, DECK_RAIL_HEIGHT_M);
@@ -401,6 +404,7 @@ export function* cityWorldSteps(
       });
     }
   }
+  yield at('roadworks', 0.49);
   // Elevated highways clipped near the border continue smoothly to a border viaduct barrier and out toward the horizon.
   for (const ex of bake.elevatedEdgeExits) {
     const gapLen = Math.hypot(ex.edgeX - ex.x, ex.edgeZ - ex.z);
@@ -454,7 +458,7 @@ export function* cityWorldSteps(
   }
   let tilesDone = 0;
   for (const t of tiles.values()) {
-    yield at('roadworks', 0.5 + (tilesDone++ / tiles.size) * 0.5);
+    const done = 0.5 + (tilesDone++ / tiles.size) * 0.5;
     for (const [parts, texture] of [
       [t.walk, textures.sidewalkTile],
       [t.roadPlain, textures.asphaltPlain],
@@ -463,6 +467,7 @@ export function* cityWorldSteps(
       [t.concrete, textures.concreteWall],
     ] as const) {
       if (parts.length === 0) continue;
+      yield at('roadworks', done);
       // Sidewalks lie flat; road tiles hold raised decks, which do cast.
       pushItem(staticRenderItems, renderer.uploadMesh(mergePlacedMeshes(parts, t.x, t.z)), texture, t.x, 0, t.z, {
         boundingY: 4,

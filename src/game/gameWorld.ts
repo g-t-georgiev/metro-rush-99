@@ -1018,8 +1018,11 @@ export class GameWorld {
     this.loop.start();
 
     void this.storage.connect('indexeddb', ['memory']).then(async () => {
+      // The world may be torn down during any of this: nothing more to read or save then.
+      if (this.stopped) return;
       const existingProfile = await this.storage.getProfile('local-driver');
       const callsign = existingProfile?.callsign ?? 'Kestrel-01';
+      if (this.stopped) return;
       if (!existingProfile) {
         await this.storage.saveProfile({
           id: 'local-driver',
@@ -1030,7 +1033,6 @@ export class GameWorld {
           updatedAt: Date.now(),
         });
       }
-      // The world may have been torn down while storage was connecting.
       if (this.stopped) return;
       // Time trials won offline: send them now, and again whenever the network comes back.
       window.addEventListener('online', this.flushOutbox);

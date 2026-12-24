@@ -1,5 +1,6 @@
 import { ContentFormat, VehicleRole } from './kinds';
-import { ContentOf, formatPath, parseContent } from './validate';
+import { fillDefaults } from './fillDefaults';
+import { AnyContent, CONTENT_SCHEMAS, ContentOf, formatPath, parseContent } from './validate';
 
 /** One content file as loaded from disk or a bundle, before validation. */
 export interface ContentFile {
@@ -74,8 +75,12 @@ export interface CatalogResult {
  * Builds a catalog from raw files: resolves `extends` (same format, single
  * parent, merged with `mergeContent`), then validates each merged entry.
  * Invalid files are left out and reported; valid ones are still returned.
+ *
+ * `checked` files are the bundled ones, which the tests hold valid: they only
+ * get their defaults (`fillDefaults`). Anything from outside the build (level
+ * packs, play-tests, the editor) is always checked in full.
  */
-export function buildCatalog(files: readonly ContentFile[]): CatalogResult {
+export function buildCatalog(files: readonly ContentFile[], checked = false): CatalogResult {
   const errors: string[] = [];
   const raws = new Map<string, { source: string; data: Raw }>();
   const keyOf = (format: unknown, id: unknown) => `${String(format)}#${String(id)}`;
@@ -129,6 +134,11 @@ export function buildCatalog(files: readonly ContentFile[]): CatalogResult {
   for (const [key, entry] of raws) {
     const merged = resolve(key, [key]);
     if (!merged) continue;
+    if (checked) {
+      const value = fillDefaults(CONTENT_SCHEMAS[merged.format as ContentFormat], merged) as AnyContent;
+      catalog.add(value.format, value.id, value as never, entry.source);
+      continue;
+    }
     const result = parseContent(merged, entry.source);
     if (!result.ok) {
       errors.push(...result.errors);
@@ -137,7 +147,7 @@ export function buildCatalog(files: readonly ContentFile[]): CatalogResult {
     const value = result.value;
     catalog.add(value.format, value.id, value as never, entry.source);
   }
-  errors.push(...checkCatalogReferences(catalog));
+  if (!checked) errors.push(...checkCatalogReferences(catalog));
   return { catalog, errors };
 }
 

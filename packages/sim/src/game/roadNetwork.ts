@@ -543,6 +543,24 @@ export function fromJunctionFrame(axisRad: number, lx: number, lz: number): { x:
   return { x: lx * c + lz * s, z: -lx * s + lz * c };
 }
 
+/** Whether (x, z) is certainly further than `reachM` from a road: a quick look at the box round it. */
+function isBeyond(nodes: readonly CityRoadNode[], e: EdgeBand, x: number, z: number, reachM: number): boolean {
+  const A = nodes[e.a];
+  const B = nodes[e.b];
+  const r = reachM + 1e-6;
+  return (x < A.x - r && x < B.x - r) || (x > A.x + r && x > B.x + r) || (z < A.z - r && z < B.z - r) || (z > A.z + r && z > B.z + r);
+}
+
+/** Whether a road covers (x, z), its edge included. */
+export function coversPoint(nodes: readonly CityRoadNode[], e: EdgeBand, x: number, z: number): boolean {
+  return !isBeyond(nodes, e, x, z, e.halfWidth) && distanceToEdge(nodes, e, x, z) <= e.halfWidth;
+}
+
+/** Whether (x, z) is less than `reachM` from the middle line of a road. */
+export function isWithin(nodes: readonly CityRoadNode[], e: EdgeBand, x: number, z: number, reachM: number): boolean {
+  return !isBeyond(nodes, e, x, z, reachM) && distanceToEdge(nodes, e, x, z) < reachM;
+}
+
 /** Size of an `EdgeIndex` cell, metres. */
 const INDEX_CELL_M = 32;
 const indexes = new WeakMap<readonly EdgeBand[], Map<number, EdgeBand[]>>();

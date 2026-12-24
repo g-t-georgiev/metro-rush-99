@@ -36,9 +36,10 @@ import { markTrafficDirections } from './oneWay';
 import { hexToRgb } from './vehicles';
 import type { DeckWall } from './deckWalls';
 import { DeckWedge, WedgeIndex } from './deckWedges';
-import { roadDeckSteps, barrierInRoad, DeckJoins, DeckPadRail, DeckPillar, DeckRailSpan, PadOutline, createRailCollider, deckHeightAt, waterBridgeRails, RAIL_COL_W, RAIL_VIS_W } from './roadDecks';
+import type { PadOutline } from './padOutline';
+import { roadDeckSteps, barrierInRoad, DeckJoins, DeckPadRail, DeckPillar, DeckRailSpan, createRailCollider, deckHeightAt, waterBridgeRails, RAIL_COL_W, RAIL_VIS_W } from './roadDecks';
 import { AreaIndex, areaPolygon, AreaPolygon, channelPolygons, Polygon } from './areas';
-import { addRoadPaths, annotateRoadGraphEdges, CityRoadEdge, distanceToEdge, edgeHeightAt, edgesFromNodes, DECK_MIN_Y_M, edgesNear, isDeckEdge, markFreewayJunctions } from './roadNetwork';
+import { addRoadPaths, annotateRoadGraphEdges, CityRoadEdge, coversPoint, distanceToEdge, edgeHeightAt, edgesFromNodes, DECK_MIN_Y_M, edgesNear, isDeckEdge, markFreewayJunctions } from './roadNetwork';
 import {
   ElevationGrid,
   generateTrackSweep,
@@ -969,6 +970,13 @@ export function groundHeightAt(bake: Pick<CityBake, 'bridges' | 'deckEdges' | 'r
   return 0;
 }
 
+/** Whether (x, z) is water: `surfaceAt` for the many places that only ask this, most of them nowhere near any. */
+export function isWaterAt(bake: CityBake, x: number, z: number, drawbridgeOpenRatio: number): boolean {
+  const { river } = bake;
+  const near = (river && Math.abs(x - river.x) <= river.width * 0.5) || bake.water.covers(x, z);
+  return Boolean(near) && surfaceAt(bake, x, z, drawbridgeOpenRatio) === 'water';
+}
+
 export function surfaceAt(bake: CityBake, x: number, z: number, drawbridgeOpenRatio: number, y?: number): SurfaceType {
   const { river, drawbridge } = bake;
   // Up on a road deck (a freeway over the river, say): road, whatever is below.
@@ -984,7 +992,7 @@ export function surfaceAt(bake: CityBake, x: number, z: number, drawbridgeOpenRa
     return 'water';
   }
   // A path road runs over whatever ground it crosses.
-  for (const e of edgesNear(bake.roadGraph.nodes, bake.pathEdges, x, z)) if (distanceToEdge(bake.roadGraph.nodes, e, x, z) <= e.halfWidth) return 'asphalt';
+  for (const e of edgesNear(bake.roadGraph.nodes, bake.pathEdges, x, z)) if (coversPoint(bake.roadGraph.nodes, e, x, z)) return 'asphalt';
   // Water of any shape, except where a road crosses it on a bridge.
   if (bake.water.areas.length > 0 && bake.water.covers(x, z)) return onGroundRoad(bake, x, z) ? 'asphalt' : 'water';
   if (onSidewalk(bake, x, z) && !onGroundRoad(bake, x, z)) return 'sidewalk';
@@ -1031,14 +1039,14 @@ export function surfaceMaterialAt(
 /** Whether (x, z) is on the sidewalk beside a path street (a grid road crossing it wins). */
 function onSidewalk(bake: CityBake, x: number, z: number): boolean {
   const nodes = bake.roadGraph.nodes;
-  for (const e of edgesNear(nodes, bake.sidewalkEdges, x, z)) if (distanceToEdge(nodes, e, x, z) <= e.halfWidth) return true;
+  for (const e of edgesNear(nodes, bake.sidewalkEdges, x, z)) if (coversPoint(nodes, e, x, z)) return true;
   return false;
 }
 
 /** Whether (x, z) is on a road at street level (a grid road or a path). */
 export function onGroundRoad(bake: CityBake, x: number, z: number): boolean {
   const nodes = bake.roadGraph.nodes;
-  for (const e of edgesNear(nodes, bake.groundEdges, x, z)) if (distanceToEdge(nodes, e, x, z) <= e.halfWidth) return true;
+  for (const e of edgesNear(nodes, bake.groundEdges, x, z)) if (coversPoint(nodes, e, x, z)) return true;
   return false;
 }
 

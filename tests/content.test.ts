@@ -190,6 +190,17 @@ describe('content folder', () => {
     expect(buildCatalog(files).errors).toEqual([]);
   });
 
+  test('files taken as checked come out just as from the full check', () => {
+    const quick = buildCatalog(CONTENT_FILES, true);
+    const full = buildCatalog(CONTENT_FILES);
+    expect(quick.errors).toEqual([]);
+    for (const format of CONTENT_FORMATS) {
+      expect(full.catalog.all(format).length).toBeGreaterThan(0);
+      // As text: `levelVersion` compares a level here with the server's, field order included.
+      expect(quick.catalog.all(format).map((v) => JSON.stringify(v))).toEqual(full.catalog.all(format).map((v) => JSON.stringify(v)));
+    }
+  });
+
   test('generated JSON Schema files are up to date', () => {
     const schemas = buildJsonSchemas();
     expect(Object.keys(schemas).sort()).toEqual(CONTENT_FORMATS.map(schemaFileName).sort());
