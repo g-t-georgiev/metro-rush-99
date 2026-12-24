@@ -1,0 +1,18 @@
+{
+  "$schema": "../../schema/traffic-profile.schema.json",
+  "format": "metro-rush/traffic-profile",
+  "version": 1,
+  "id": "pickup",
+  "extends": "default",
+  "name": "Pickup",
+  "turning": {
+    "cornerAccel": 5,
+    "swingM": 0.4
+  },
+  "gap": {
+    "queueM": 9.5
+  },
+  "honk": {
+    "pitch": 0.9
+  }
+}

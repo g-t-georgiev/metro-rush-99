@@ -10,10 +10,12 @@ import {
   PedestrianPrefab,
   sampleRange,
   Theme,
+  TrafficProfile,
 } from '@metro/content';
 import { buildVehicleRoster, VehicleArchetypeSpec } from '../vehicles';
 import { DEFAULT_LEVEL_ID, getLevel } from './levels';
 import { DEFAULT_THEME_ID, getTheme, resolveColorRef } from './themes';
+import { trafficProfile } from './trafficProfiles';
 
 export { DEFAULT_LEVEL_ID };
 
@@ -26,6 +28,8 @@ const DEFAULT_SKIN = ['#f1c9a5', '#e0ac85', '#c68863', '#8d5a3b', '#5c3a24'];
 export interface TrafficSpawn {
   spec: VehicleArchetypeSpec;
   cruiseSpeedMs: number;
+  /** How this type of vehicle drives. */
+  profile: TrafficProfile;
 }
 
 export interface RivalSpawn {
@@ -85,8 +89,6 @@ export interface ResolvedPopulation {
   crossers: PedestrianLook[];
 }
 
-/** Default cruise speed for a traffic car whose file gives none, m/s. */
-const DEFAULT_CRUISE_MS = 14;
 /** Walkers past the first lap of paths step this far off the line, so two don't overlap. */
 const SECOND_LAP_OFFSET_M = 3.5;
 
@@ -111,7 +113,8 @@ export function resolvePopulation(level: Level, catalog: ContentCatalog, theme?:
   if (pop.traffic) {
     for (let i = 0; i < pop.traffic.count; i++) {
       const spec = vehicle(pickWeighted(rng, pop.traffic.pool).prefab);
-      traffic.push({ spec, cruiseSpeedMs: spec.cruiseSpeedMs ?? DEFAULT_CRUISE_MS });
+      const profile = trafficProfile(spec.trafficProfile, catalog);
+      traffic.push({ spec, cruiseSpeedMs: spec.cruiseSpeedMs ?? profile.speed.cruiseMs, profile });
     }
   }
 

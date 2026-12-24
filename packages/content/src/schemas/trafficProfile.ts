@@ -1,0 +1,46 @@
+import { z } from 'zod';
+import { ContentFormat } from '../kinds';
+import { header, NonNegative, Positive, prefabBase, Unit } from './common';
+
+/**
+ * How one type of traffic drives. The traffic controller is the same for every
+ * car; what a bus does differently from a hatchback is in here. A vehicle names
+ * its profile in `ai.trafficProfile`, and the others drive by `default`.
+ */
+export const TrafficProfile = z.strictObject({
+  ...header(ContentFormat.TrafficProfile),
+  ...prefabBase,
+  speed: z.strictObject({
+    cruiseMs: Positive.describe('m/s on an open road, for a vehicle whose own file gives none'),
+    fastRoadFactor: Positive.min(1).describe('how far above its cruise it goes where the speed limit allows'),
+  }),
+  turning: z.strictObject({
+    gripAccel: Positive.describe('sideways grip it has: how tightly it can steer at speed, m/s²'),
+    cornerAccel: Positive.describe('sideways push it plans its corner speed for, m/s²'),
+    brakeAccel: Positive.describe('how hard it brakes for a corner, m/s²'),
+    tightRightMs: Positive.describe('fastest it takes a sharp right turn, m/s'),
+    swingM: NonNegative.max(4).describe('how far it swings out before a right turn, m; one that swings also turns in early enough for its tightest circle'),
+  }),
+  gap: z.strictObject({
+    lookAheadM: Positive.describe('how far ahead it looks for other vehicles, m'),
+    queueM: Positive.describe('kept to the car in front, middle to middle, m'),
+    tailM: NonNegative.describe('left to the tail of a car standing across the lane, m'),
+  }),
+  swerve: z.strictObject({
+    afterPlayerSec: Positive.describe('waits this long behind the parked player before pulling out'),
+    afterTrafficSec: Positive.describe('waits this long behind a stuck car before pulling out'),
+    durationSec: Positive.describe('how long a pull-out lasts'),
+    speedFactor: Unit.describe('part of its cruise it passes at'),
+    offsetM: Positive.describe('how far left of its lane it pulls out, m'),
+  }),
+  honk: z.strictObject({
+    pitch: Positive.max(3).describe('horn pitch; 1 is a car, lower is deeper'),
+    patience: Positive.max(5).describe('times as long as a car driver before honking at a hold-up'),
+  }),
+  /** What counts against a way on at a junction. A way with cost c is taken 1 / (1 + c) as often as a free one: never ruled out. */
+  routing: z.strictObject({
+    overKerbCost: NonNegative.describe('for each metre its body would cut over the kerb in the turn'),
+    turnBackCost: NonNegative.describe('for a short link that leads straight back the way it came'),
+  }),
+});
+export type TrafficProfile = z.infer<typeof TrafficProfile>;

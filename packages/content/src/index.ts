@@ -7,6 +7,7 @@ export * from './schemas/sound';
 export * from './schemas/station';
 export * from './schemas/structure';
 export * from './schemas/theme';
+export * from './schemas/trafficProfile';
 export * from './schemas/vehicle';
 export * from './validate';
 export * from './jsonSchema';

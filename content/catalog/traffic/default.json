@@ -1,0 +1,38 @@
+{
+  "$schema": "../../schema/traffic-profile.schema.json",
+  "format": "metro-rush/traffic-profile",
+  "version": 1,
+  "id": "default",
+  "name": "Car",
+  "speed": {
+    "cruiseMs": 14,
+    "fastRoadFactor": 1.45
+  },
+  "turning": {
+    "gripAccel": 5.5,
+    "cornerAccel": 5.5,
+    "brakeAccel": 3,
+    "tightRightMs": 5,
+    "swingM": 0
+  },
+  "gap": {
+    "lookAheadM": 22,
+    "queueM": 9,
+    "tailM": 1.5
+  },
+  "swerve": {
+    "afterPlayerSec": 1.5,
+    "afterTrafficSec": 5,
+    "durationSec": 3.2,
+    "speedFactor": 0.5,
+    "offsetM": 8.4
+  },
+  "honk": {
+    "pitch": 1,
+    "patience": 1
+  },
+  "routing": {
+    "overKerbCost": 4,
+    "turnBackCost": 8
+  }
+}

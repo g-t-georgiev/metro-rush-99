@@ -89,7 +89,7 @@ function watchForWedge(kin: KinematicBodyComponent, steer: SteeringComponent, dt
 }
 
 /** Minimum turning radius (m) for Ackermann/bicycle kinematics; scales slightly with vehicle length. */
-function minTurnRadiusFor(body: Readonly<AgentPhysicsBody>): number {
+export function minTurnRadiusFor(body: Readonly<AgentPhysicsBody>): number {
   return Math.max(4.0, (body.halfLength ?? 2.2) * 2.0);
 }
 

@@ -70,11 +70,14 @@
           "type": "number",
           "exclusiveMinimum": 0,
           "description": "m/s on an open road"
+        },
+        "trafficProfile": {
+          "description": "how it drives in traffic: an id from catalog/traffic, \"default\" when left out",
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-z0-9][a-z0-9_.-]*$"
         }
       },
-      "required": [
-        "cruiseSpeedMs"
-      ],
       "additionalProperties": false
     },
     "physics": {

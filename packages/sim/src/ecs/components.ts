@@ -1,4 +1,4 @@
-import type { CarClass } from '@metro/content';
+import type { CarClass, TrafficProfile } from '@metro/content';
 import { Component } from '@metro/shared';
 import type { DriveInputs } from '../engine/input/types';
 import { quat, Quat, vec3, Vec3 } from '../engine/math';
@@ -6,6 +6,7 @@ import { AgentPhysicsBody, RaycastVehicle } from '../engine/physics';
 import { TransformNode } from '../engine/scene';
 import type { CityRoadNode } from '../game/cityBake';
 import type { CrosswalkSpan } from '../game/crosswalks';
+import { DEFAULT_TRAFFIC_PROFILE } from '../game/content/trafficProfiles';
 import { createHonkState, HonkState } from '../game/honkRules';
 import type { GateProgress } from '../game/raceGates';
 import { VehicleArchetypeId } from '../game/vehicles';
@@ -231,8 +232,8 @@ export class TrafficBrainComponent extends Component {
   constructor(
     public readonly archetypeId: VehicleArchetypeId,
     public cruiseSpeed: number,
-    /** Horn pitch multiplier: buses and trucks honk lower. */
-    public readonly hornPitch = 1,
+    /** How this type of vehicle drives. */
+    public readonly profile: TrafficProfile = DEFAULT_TRAFFIC_PROFILE,
   ) {
     super();
   }

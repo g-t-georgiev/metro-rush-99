@@ -6,7 +6,7 @@ schemas in `packages/content` (`@metro/content`). See the roadmap's
 
 ```
 content/
-  catalog/      prefabs shared by every city (vehicles, buildings, landmarks, props, pedestrians)
+  catalog/      prefabs shared by every city (vehicles, traffic profiles, buildings, landmarks, props, pedestrians)
   themes/       swappable skins: palettes, materials, sky, fog, sound cues
   sounds/       sound definitions (JSON Web Audio graphs) and audio files
   levels/       one folder per city: roads, placed entities, markers, missions, populations
@@ -24,7 +24,7 @@ Every file starts with a header that picks its schema:
 }
 ```
 
-Formats: `metro-rush/vehicle`, `metro-rush/pedestrian`, `metro-rush/structure`,
+Formats: `metro-rush/vehicle`, `metro-rush/traffic-profile`, `metro-rush/pedestrian`, `metro-rush/structure`,
 `metro-rush/level`, `metro-rush/theme`, `metro-rush/sound`.
 
 - `bun run content:build` after adding, removing or renaming a file, or
