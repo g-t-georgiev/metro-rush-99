@@ -7,14 +7,17 @@ import { MissionResource } from './resources';
 const SAME_LEVEL_M = 2.5;
 
 /**
- * Free roam's "Busted": a chasing cop beside a player who hardly moves fills
+ * "Busted": a chasing cop beside a player who hardly moves fills
  * the meter, and moving off or getting clear drains it. Full, everyone stops
  * for a moment, then `takeRelease` says to put the player back on the road
- * nearby. Missions and races have their own rules and never use this.
+ * nearby. A rule to switch on (`enabled`): `bust.inFreeRoam` in the police
+ * tuning says whether free roam has it. Events have rules of their own.
  */
 export class PoliceBustSystem extends System {
   public readonly name = 'PoliceBustSystem';
   public override readonly phase = 'gameplay' as const;
+  /** Whether the police arrest anyone; without it a chase goes on until they lose the player. */
+  public enabled: boolean;
   /** Set by whoever runs the world: the player is alone and in no race. */
   public allowed = false;
   private pressedSec = 0;
@@ -23,6 +26,7 @@ export class PoliceBustSystem extends System {
 
   constructor(private readonly police: PolicePursuitSystem) {
     super();
+    this.enabled = police.tuning.bust.inFreeRoam;
   }
 
   /** The player has been caught and is held where they are. */
@@ -50,7 +54,7 @@ export class PoliceBustSystem extends System {
   }
 
   public update(world: ECSWorld, ctx: SystemContext): void {
-    this.police.mayArrest = this.allowed && world.getResource(MissionResource)?.manager.getCurrentMission().kind === 'cruise';
+    this.police.mayArrest = this.enabled && this.allowed && world.getResource(MissionResource)?.manager.eventRunning === false;
     if (!this.police.mayArrest) {
       if (this.pressedSec > 0 || this.busted) this.clear();
       return;

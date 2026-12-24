@@ -1104,7 +1104,7 @@ export class GameWorld {
 
     this.missions.restore(state.mission);
     this.setDifficulty(state.mission.difficulty);
-    this.city.setCircuitMode(this.missions.getCurrentMission().kind === 'circuit');
+    this.city.setCircuitMode(this.missions.eventRunning && this.missions.getCurrentMission().kind === 'circuit');
     this.vehicle.restore(state.vehicle);
 
     const rivals = this.ecs.query(RivalBrainComponent, KinematicBodyComponent);
@@ -1756,6 +1756,7 @@ export class GameWorld {
 
     this.sim.replayHeadlightsOn = this.renderer.headlightPower > 0.05;
     this.sim.bustAllowed = !this.prediction && !this.onlineRace.racing && this.realtime.alone;
+    this.sim.eventEndHeld = this.prediction !== null || this.onlineRace.racing || this.timeTrial.state !== null;
     const stepEvents = this.prediction ? this.prediction.step(dt) : this.sim.step(dt);
     const ch = this.sim.getRoamerChallenge();
     const nextChStatus = ch?.status ?? null;
@@ -1783,6 +1784,7 @@ export class GameWorld {
     this.playHorns();
     this.playAgentCrashes();
     if (stepEvents.splashed) this.splash();
+    if (stepEvents.repaired) this.events.emit('CAR_PATCHED_UP');
     if (stepEvents.busted) this.audio.playCheckpoint(false);
     if (stepEvents.backOnBank || stepEvents.released) this.snapCamera();
 
@@ -2307,8 +2309,8 @@ export class GameWorld {
       const running = race?.phase === 'racing' ? performance.now() - status.raceReceivedAt : 0;
       return this.standings.update(`online:${mission.id}`, ((race?.elapsedMs ?? 0) + running) / 1000, racers, true);
     }
-    // Over: the list stays as it was at the line.
-    if (missions.state !== 'idle' && missions.state !== 'active') return this.standings.current;
+    // Over: the list stays as it was at the line, as long as the result does.
+    if (missions.state !== 'idle' && missions.state !== 'active') return missions.resultShown ? this.standings.current : null;
     const racers: Racer[] = [];
     if (mission.hasRivals && this.sim.rivals.enabled) {
       for (const id of this.ecs.query(RivalBrainComponent, KinematicBodyComponent)) {

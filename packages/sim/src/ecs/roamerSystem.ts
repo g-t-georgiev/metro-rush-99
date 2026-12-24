@@ -153,8 +153,7 @@ export class RoamerDirectorSystem extends System {
   /** Nearest free-roaming driver close enough to challenge in Cruise. */
   public getChallengeCandidate(world: ECSWorld): RoamerChallengeCandidate | null {
     if (!this.enabled || this.challenge) return null;
-    const mission = world.getResource(MissionResource)?.manager.getCurrentMission();
-    if (mission && mission.kind !== 'cruise') return null;
+    if (world.getResource(MissionResource)?.manager.eventRunning) return null;
 
     const players = world.query(PlayerVehicleComponent);
     if (players.length === 0) return null;
@@ -487,8 +486,7 @@ export class RoamerDirectorSystem extends System {
 
     this.spawnPoolIfNeeded(world, city);
     const player = world.requireComponent(players[0], PlayerVehicleComponent).vehicle;
-    const mission = world.getResource(MissionResource)?.manager.getCurrentMission();
-    const allowRoamers = this.enabled && (!mission || mission.kind === 'cruise');
+    const allowRoamers = this.enabled && !world.getResource(MissionResource)?.manager.eventRunning;
 
     const roamers = world.query(RoamerBrainComponent, KinematicBodyComponent, SteeringComponent, ActiveComponent);
     if (!allowRoamers) {
@@ -526,7 +524,10 @@ export class RoamerDirectorSystem extends System {
       const kin = world.requireComponent(id, KinematicBodyComponent);
       const steer = world.requireComponent(id, SteeringComponent);
 
-      const shouldBeActive = i < activeTarget || brain.challenged;
+      const wanted = i < activeTarget || brain.challenged;
+      // Coming back after an event, none appears before the player's eyes: it waits where it was until they look away.
+      const inView = () => isSpotVisibleToPlayer(city, this.frustum, player.position.x, player.position.z, kin.body.position.x, kin.body.position.z, this.losScratch);
+      const shouldBeActive = wanted && (act.active || brain.challenged || !inView());
       act.active = shouldBeActive;
       if (!shouldBeActive) {
         this.demotePhysics(brain, kin);

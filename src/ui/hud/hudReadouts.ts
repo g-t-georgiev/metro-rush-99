@@ -1,4 +1,5 @@
 import { ENGINE_REDLINE_NORM } from '@metro/sim/engine/physics';
+import { isEventRunning } from '@metro/sim/game/missions';
 import type { RaceStateDTO } from '@metro/shared';
 import type { TelemetrySnapshot } from '../../game/telemetry';
 
@@ -59,19 +60,19 @@ export function onlinePlace(race: Readonly<RaceStateDTO> | null, localPeerId: st
 
 export function hudReadouts(t: Readonly<Source>, online: Place | null = null): HudReadouts {
   const m = t.mission;
-  const place = online ?? (m.totalRacers > 1 ? { place: m.racePosition, of: m.totalRacers } : null);
-  const driving = m.status === 'idle' || m.status === 'active';
+  const running = isEventRunning(m);
+  const place = online ?? (running && m.totalRacers > 1 ? { place: m.racePosition, of: m.totalRacers } : null);
   const stats: Readout[] = [];
   let stop: string | null = null;
 
   if (place) stats.push({ label: 'Place', value: `${place.place}/${place.of}` });
-  if (m.totalLaps > 1) stats.push({ label: 'Lap', value: `${m.lap}/${m.totalLaps}` });
-  if (m.totalCheckpoints > 0 && m.kind !== 'cruise' && m.kind !== 'rampage' && m.kind !== 'escape' && m.kind !== 'stunt') {
+  if (running && m.totalLaps > 1) stats.push({ label: 'Lap', value: `${m.lap}/${m.totalLaps}` });
+  if (running && m.totalCheckpoints > 0 && m.kind !== 'rampage' && m.kind !== 'escape' && m.kind !== 'stunt') {
     stop = m.kind === 'delivery' ? 'Drop' : m.kind === 'tail' ? 'Stop' : 'Checkpoint';
     stats.push({ label: stop, value: `${Math.min(m.checkpointIndex + 1, m.totalCheckpoints)}/${m.totalCheckpoints}` });
   }
-  if (m.kind === 'rampage') stats.push({ label: 'Smashed', value: `${m.smashProgress}/${m.smashGoal}` });
-  if (m.objective && m.status !== 'completed') stats.push({ label: m.objective.label, value: m.objective.value, warn: m.objective.danger });
+  if (running && m.kind === 'rampage') stats.push({ label: 'Smashed', value: `${m.smashProgress}/${m.smashGoal}` });
+  if (running && m.objective) stats.push({ label: m.objective.label, value: m.objective.value, warn: m.objective.danger });
   if (t.bustLeftSec !== null) stats.push({ label: 'Busted in', value: `${t.bustLeftSec.toFixed(1)}s`, warn: true });
 
   const timed = m.timeRemainingSec > 0 || m.failReason === 'time';
@@ -79,13 +80,13 @@ export function hudReadouts(t: Readonly<Source>, online: Place | null = null): H
   return {
     stats,
     time:
-      m.kind === 'cruise'
+      !running
         ? null
         : timed
           ? { label: 'Time left', value: formatClock(m.timeRemainingSec), warn: m.status === 'active' && m.timeRemainingSec < 10 }
           : { label: 'Time', value: formatClock(m.elapsedSec) },
-    target: stop && driving && m.targetPosition ? { text: `${m.targetLabel} ${m.distanceMeters} m`.trim(), bearingRad: m.bearingRad } : null,
-    warning: m.wrongWay ? 'Wrong way. Turn around' : t.policeSearching ? 'Police lost you. Stay hidden' : t.policeChasing ? 'Police chasing you' : null,
+    target: stop && m.targetPosition ? { text: `${m.targetLabel} ${m.distanceMeters} m`.trim(), bearingRad: m.bearingRad } : null,
+    warning: running && m.wrongWay ? 'Wrong way. Turn around' : t.policeSearching ? 'Police lost you. Stay hidden' : t.policeChasing ? 'Police chasing you' : null,
     damage: integrity < 100 ? 1 - integrity / 100 : null,
     nitro: t.nitroActive || t.nitro < 0.995 ? t.nitro : null,
     trouble:

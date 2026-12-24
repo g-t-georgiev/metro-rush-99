@@ -37,11 +37,12 @@ beforeEach(() => {
   sim = new Simulation({ level, catalog: GAME_CONTENT, vehicleId: 'kestrel_gt' });
   sim.startMission(level.missions.find((m) => m.kind === 'cruise')!.id);
   sim.bustAllowed = true;
+  sim.bust.enabled = true;
   // No street racer may knock the parked player off the spot.
   sim.roamers.enabled = false;
 });
 
-describe('busted in free roam', () => {
+describe('busted, where the rule is on', () => {
   test('a cop beside a stopped car counts down, and getting clear winds it back', () => {
     expect(sim.bustLeftSec).toBeNull();
     press(BUST.holdSec / 2);

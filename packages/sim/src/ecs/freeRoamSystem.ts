@@ -1,0 +1,41 @@
+import { ECSWorld, System, SystemContext } from '@metro/shared';
+import { PlayerVehicleComponent } from './components';
+import { CityResource, MissionResource } from './resources';
+
+/** When an event's result leaves the screen: shown this long, and the player this far on. */
+export const RESULT_NOTE = { minSec: 10, driveOffM: 60 } as const;
+
+/**
+ * Takes the player from an event back into free roam. The moment one is won or
+ * lost its closed streets open; its result stays until they have driven off.
+ * What else differs in free roam reads `MissionManager.eventRunning` itself.
+ */
+export class FreeRoamSystem extends System {
+  public readonly name = 'FreeRoamSystem';
+  public override readonly phase = 'gameplay' as const;
+  /** Set by whoever runs the world while the end of the event is not the player's own: an online race or a time trial. */
+  public held = false;
+  private shownSec = 0;
+  private endX = 0;
+  private endZ = 0;
+
+  public update(world: ECSWorld, ctx: SystemContext): void {
+    const manager = world.getResource(MissionResource)?.manager;
+    const city = world.getResource(CityResource)?.city;
+    const players = world.query(PlayerVehicleComponent);
+    if (!manager || !city || players.length === 0 || this.held) return;
+    city.setCircuitMode(manager.eventRunning && manager.getCurrentMission().kind === 'circuit');
+
+    const { position } = world.requireComponent(players[0], PlayerVehicleComponent).vehicle;
+    if (!manager.resultShown) {
+      this.shownSec = 0;
+      return;
+    }
+    if (this.shownSec === 0) {
+      this.endX = position.x;
+      this.endZ = position.z;
+    }
+    this.shownSec += ctx.dt;
+    if (this.shownSec >= RESULT_NOTE.minSec && Math.hypot(position.x - this.endX, position.z - this.endZ) >= RESULT_NOTE.driveOffM) manager.clearResult();
+  }
+}

@@ -8,6 +8,7 @@ import {
   AgentTrafficCollisionSystem,
 } from '../ecs/agentSystems';
 import { PoliceBustSystem } from '../ecs/policeBustSystem';
+import { FreeRoamSystem } from '../ecs/freeRoamSystem';
 import { PoliceRecoverySystem } from '../ecs/policeRecoverySystem';
 import { RoamerChallengeCandidate, RoamerChallengeState, RoamerDirectorSystem, RoamerTelemetrySummary } from '../ecs/roamerSystem';
 import {
@@ -78,6 +79,8 @@ export interface SimulationStepEvents {
   busted: boolean;
   /** The player's car was put back on the road after that, this step. */
   released: boolean;
+  /** A wrecked car was patched up to half its health this step. */
+  repaired: boolean;
 }
 
 /**
@@ -97,7 +100,9 @@ export class Simulation {
 
   public readonly traffic: TrafficAISystem;
   public readonly police: PolicePursuitSystem;
-  private readonly bust: PoliceBustSystem;
+  /** "Busted"; its `enabled` says whether the rule is on at all. */
+  public readonly bust: PoliceBustSystem;
+  private readonly freeRoam = new FreeRoamSystem();
   public readonly rivals: RivalRaceSystem;
   public readonly roamers: RoamerDirectorSystem;
   public readonly pedestrians: PedestrianAISystem;
@@ -225,6 +230,7 @@ export class Simulation {
       .addFixedSystem(new AgentStaticCollisionSystem())
       .addFixedSystem(this.agentPlayerCollisions)
       .addFixedSystem(new MissionSystem())
+      .addFixedSystem(this.freeRoam)
       .addFixedSystem(this.bust);
 
     this.rewind = new RewindRingBuffer(DEFAULT_REWIND_DURATION_SEC, Math.max(256, this.city.props.length), first.id);
@@ -358,6 +364,11 @@ export class Simulation {
     this.bust.allowed = on && this.roamers.getChallenge()?.status !== 'active';
   }
 
+  /** An online race or a time trial decides itself what follows its end: its streets and result stay. */
+  public set eventEndHeld(on: boolean) {
+    this.freeRoam.held = on;
+  }
+
   public get anyPoliceChasing(): boolean {
     return this.police.anyChasing;
   }
@@ -367,8 +378,9 @@ export class Simulation {
     this.elapsedTime += dt;
     const wasBusted = this.busted;
     this.vehiclePhysics.braked = wasBusted;
+    const wasWrecked = this.vehicle.disabledTimer > 0;
     this.ecs.stepFixed(dt, this.elapsedTime);
-    const events: SimulationStepEvents = { ...this.car.afterPhysics(dt), busted: this.busted && !wasBusted, released: this.bust.takeRelease() };
+    const events: SimulationStepEvents = { ...this.car.afterPhysics(dt), busted: this.busted && !wasBusted, released: this.bust.takeRelease(), repaired: wasWrecked && this.vehicle.disabledTimer <= 0 };
     if (events.released) this.releasePlayer();
     if (this.car.held) return events;
 

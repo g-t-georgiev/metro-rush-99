@@ -107,6 +107,14 @@ export interface GateSplitHud {
   deltaSec: number | null;
 }
 
+/**
+ * Whether an event is on: waiting on its line or being driven. When none is,
+ * the player is in free roam, whichever event they last chose.
+ */
+export function isEventRunning(m: { kind: MissionKind; status: MissionProgressSnapshot['status'] }): boolean {
+  return m.kind !== 'cruise' && (m.status === 'idle' || m.status === 'active');
+}
+
 export interface MissionHudState {
   missionId: string;
   title: string;
@@ -134,6 +142,8 @@ export interface MissionHudState {
   wrongWay: boolean;
   /** Shown for a few seconds after a gate. */
   split: GateSplitHud | null;
+  /** The event is over and its result still stands on screen. */
+  resultShown: boolean;
 }
 
 /** Plain-data copy of a MissionManager's progress (used to survive a world rebuild). */
@@ -155,6 +165,8 @@ export interface MissionProgressSnapshot {
   bustSec?: number;
   tailFarSec?: number;
   tailCloseSec?: number;
+  /** The result has been put away. */
+  resultCleared?: boolean;
   /** When each gate was passed; left out of the rewind buffer, whose manager still has them. */
   splits?: number[];
 }
@@ -277,6 +289,7 @@ export class MissionManager {
   private racePosition = 1;
   private totalRacers = 1;
   /** Delivery: cargo condition, 100 = mint. */
+  private cleared = false;
   private cargo = 100;
   private stuntScore = 0;
   /** Escape: seconds in a row with no cop chasing; seconds a cop has been close. */
@@ -295,6 +308,21 @@ export class MissionManager {
   /** Where the current mission is: staged, running, won or lost. */
   public get state(): 'idle' | 'active' | 'completed' | 'failed' {
     return this.status;
+  }
+
+  /** Whether an event is on; if not, the player is in free roam. */
+  public get eventRunning(): boolean {
+    return isEventRunning({ kind: this.getCurrentMission().kind, status: this.status });
+  }
+
+  /** The event is over and its result has not been put away yet. */
+  public get resultShown(): boolean {
+    return (this.status === 'completed' || this.status === 'failed') && !this.cleared;
+  }
+
+  /** Puts the result of the event just driven away; it can still be started again. */
+  public clearResult(): void {
+    this.cleared = true;
   }
 
   /** Seconds on the current mission's clock. */
@@ -363,6 +391,7 @@ export class MissionManager {
     this.lastSmashCount = currentPropsSmashed;
     this.status = 'idle';
     this.failReason = null;
+    this.cleared = false;
     this.racePosition = 1;
     this.totalRacers = mission.hasRivals ? 4 : 1;
     this.cargo = 100;
@@ -412,6 +441,7 @@ export class MissionManager {
     out.bustSec = this.bustSec;
     out.tailFarSec = this.tailFarSec;
     out.tailCloseSec = this.tailCloseSec;
+    out.resultCleared = this.cleared;
   }
 
   public restore(s: MissionProgressSnapshot): void {
@@ -441,6 +471,7 @@ export class MissionManager {
     this.bustSec = s.bustSec ?? 0;
     this.tailFarSec = s.tailFarSec ?? 0;
     this.tailCloseSec = s.tailCloseSec ?? 0;
+    this.cleared = s.resultCleared ?? false;
   }
 
   public setRaceStandings(position: number, total: number): void {
@@ -642,7 +673,8 @@ export class MissionManager {
       smashProgress: Math.max(0, this.lastSmashCount - this.baselineSmashed),
       objective: this.objective(mission, distanceMeters),
       wrongWay: this.status === 'active' && this.progress.wrongWay,
-      split: this.split(mission),
+      split: this.eventRunning || this.resultShown ? this.split(mission) : null,
+      resultShown: this.resultShown,
     };
   }
 

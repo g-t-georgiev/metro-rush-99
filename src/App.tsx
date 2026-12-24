@@ -5,7 +5,7 @@ import { GameMenu, type MenuPage } from './ui/menu/GameMenu';
 import { keyName } from './ui/menu/keyName';
 import { MenuButtons } from './ui/hud/MenuButtons';
 import { MinimapPanel } from './ui/hud/MinimapPanel';
-import { DisabledNotice, RoomNotice } from './ui/hud/CarNotices';
+import { DisabledNotice, RepairedNotice, RoomNotice } from './ui/hud/CarNotices';
 import { DriveHud } from './ui/hud/DriveHud';
 import { MissionNotes } from './ui/hud/MissionNotes';
 import { useHudLayout } from './ui/hud/useHudLayout';
@@ -135,6 +135,7 @@ export default function App() {
         <RaceCountdown />
         <BigNotice />
         <DisabledNotice />
+        <RepairedNotice />
         <TransitionNotice />
         <ClassRaceNotice />
         {!layout.events && !replayActive && <MissionNotes />}
