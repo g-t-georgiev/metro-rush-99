@@ -366,7 +366,10 @@ skill says something else, these rules win:
   `roadblockShape.ts` how the cars stand) follow the street the player is on
   along the road graph and span its real width, seeded and different each
   time, with one way through `openMarginM` wider than the player's car. When
-  there are too few cars for that there is no block. Its cops join the chase
+  there are too few cars for that there is no block. Where `closeBesideM` says so
+  (the harder tier) `roadBarriers.ts` also closes that much ground beside the
+  kerbs with police barriers: breakable props kept in store (`stored`) in
+  `city.props`, which take a car's speed by weight and go back once unseen. Its cops join the chase
   once they see the player pass, stop or turn round (`leavesRoadblock`).
   Free roam means no event is running: ask `MissionManager.eventRunning` (or
   `isEventRunning` on the HUD's mission), never the mission's kind. An event

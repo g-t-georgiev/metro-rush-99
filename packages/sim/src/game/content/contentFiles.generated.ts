@@ -15,6 +15,7 @@ import c_catalog_structures_hazard_ramp from '../../../../../content/catalog/str
 import c_catalog_structures_hydrant from '../../../../../content/catalog/structures/hydrant.json';
 import c_catalog_structures_limestone_tower from '../../../../../content/catalog/structures/limestone_tower.json';
 import c_catalog_structures_park_fountain from '../../../../../content/catalog/structures/park_fountain.json';
+import c_catalog_structures_police_barrier from '../../../../../content/catalog/structures/police_barrier.json';
 import c_catalog_structures_street_pole from '../../../../../content/catalog/structures/street_pole.json';
 import c_catalog_structures_stunt_deck from '../../../../../content/catalog/structures/stunt_deck.json';
 import c_catalog_traffic_bus from '../../../../../content/catalog/traffic/bus.json';
@@ -108,6 +109,7 @@ export const CONTENT_FILES: readonly ContentFile[] = [
   { source: 'catalog/structures/hydrant.json', data: c_catalog_structures_hydrant },
   { source: 'catalog/structures/limestone_tower.json', data: c_catalog_structures_limestone_tower },
   { source: 'catalog/structures/park_fountain.json', data: c_catalog_structures_park_fountain },
+  { source: 'catalog/structures/police_barrier.json', data: c_catalog_structures_police_barrier },
   { source: 'catalog/structures/street_pole.json', data: c_catalog_structures_street_pole },
   { source: 'catalog/structures/stunt_deck.json', data: c_catalog_structures_stunt_deck },
   { source: 'catalog/traffic/bus.json', data: c_catalog_traffic_bus },

@@ -717,6 +717,14 @@ export function createCityWorld(
   const poleMesh = renderer.uploadMesh(createCylinderMesh(0.14, 0.22, 4.4, 8, [0.95, 0.78, 0.16]));
   const hydrantMesh = renderer.uploadMesh(createCylinderMesh(0.28, 0.34, 1.05, 8, [1, 1, 1]));
 
+  // Red and white blocks on a wide foot, 1.6 m across and 0.96 m high like its prefab.
+  const barrierMesh = renderer.uploadMesh(
+    mergePlacedMeshes([
+      { mesh: createBoxMesh(1.6, 0.24, 0.5, [0.86, 0.87, 0.88]), x: 0, y: -0.36, z: 0 },
+      ...[-0.6, -0.2, 0.2, 0.6].map((x, i) => ({ mesh: createBoxMesh(0.4, 0.72, 0.22, i % 2 ? [0.93, 0.94, 0.95] : [0.8, 0.12, 0.1]), x, y: 0.12, z: 0 })),
+    ]),
+  );
+
   const seeds = bake.props;
   const { props } = sim;
 
@@ -725,6 +733,7 @@ export function createCityWorld(
   const barrelBatch = renderer.createInstancedBatch(barrelMesh, textures.barrelStripe, countOf('barrel'));
   const poleBatch = renderer.createInstancedBatch(poleMesh, textures.white, countOf('pole'));
   const hydrantBatch = renderer.createInstancedBatch(hydrantMesh, textures.hydrantRed, countOf('hydrant'));
+  const barrierBatch = renderer.createInstancedBatch(barrierMesh, textures.white, props.filter((p) => p.kind === 'barrier').length);
 
   const tmpPos = vec3.create();
   const tmpRot = quat.identity();
@@ -736,20 +745,24 @@ export function createCityWorld(
     let bi = 0;
     let pi = 0;
     let hi = 0;
+    let ri = 0;
     for (let i = 0; i < props.length; i++) {
       const p = props[i];
+      if (p.stored) continue;
       vec3.lerp(tmpPos, p.prevPosition, p.position, alpha);
       quat.slerp(tmpRot, p.prevRotation, p.rotation, alpha);
       mat4.fromPositionQuatScale(tmpMat, tmpPos, tmpRot, tmpScale);
       if (p.kind === 'crate') renderer.setInstanceTransform(crateBatch, ci++, tmpMat, p.tint);
       else if (p.kind === 'barrel') renderer.setInstanceTransform(barrelBatch, bi++, tmpMat, p.tint);
       else if (p.kind === 'pole') renderer.setInstanceTransform(poleBatch, pi++, tmpMat, p.tint);
-      else renderer.setInstanceTransform(hydrantBatch, hi++, tmpMat, p.tint);
+      else if (p.kind === 'hydrant') renderer.setInstanceTransform(hydrantBatch, hi++, tmpMat, p.tint);
+      else renderer.setInstanceTransform(barrierBatch, ri++, tmpMat, p.tint);
     }
     renderer.uploadInstancedBatch(crateBatch, ci);
     renderer.uploadInstancedBatch(barrelBatch, bi);
     renderer.uploadInstancedBatch(poleBatch, pi);
     renderer.uploadInstancedBatch(hydrantBatch, hi);
+    renderer.uploadInstancedBatch(barrierBatch, ri);
   };
   updatePropInstances(1);
 
@@ -1161,6 +1174,7 @@ export function createCityWorld(
       barrelBatch,
       poleBatch,
       hydrantBatch,
+      barrierBatch,
       signalPostBatch,
       signalBatch,
       crosswalkBatch,

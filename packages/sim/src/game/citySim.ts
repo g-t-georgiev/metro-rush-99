@@ -1,7 +1,8 @@
 import { quat, vec3, Vec3 } from '../engine/math';
 import { DynamicPropBody, SpatialHashGrid, StaticCollider, SurfaceType } from '../engine/physics';
 import { PropGrid } from '../engine/propGrid';
-import { CityBake, CityRoadGraph, groundHeightAt, surfaceAt, surfaceMaterialAt, waterRespawn } from './cityBake';
+import { RoadBarriers } from './roadBarriers';
+import { CityBake, CityRoadGraph, groundHeightAt, onGroundRoad, surfaceAt, surfaceMaterialAt, waterRespawn } from './cityBake';
 import { drawbridgeAngleRad, drawbridgeOpenRatio, poseDrawbridgeColliders } from './drawbridge';
 import type { RespawnPose, RiverLayout } from './river';
 import { computeStreamingLookahead, HierarchicalSectorGrid } from './worldStreaming';
@@ -22,6 +23,8 @@ export interface CitySim {
   props: DynamicPropBody[];
   /** Spatial index over `props`, rebuilt every fixed step after they move. */
   propGrid: PropGrid;
+  /** What the police close the pavement beside a roadblock with; also among `props`. */
+  roadBarriers: RoadBarriers;
   roadGraph: CityRoadGraph;
   /** Hierarchical fine/coarse streaming grid built on demand from the bake. */
   getStreamingGrid: () => HierarchicalSectorGrid;
@@ -41,6 +44,8 @@ export interface CitySim {
   getSurfaceMaterialAt: (x: number, z: number, y?: number) => ReturnType<typeof surfaceMaterialAt>;
   /** Height of the drivable ground at (x, z): AI cars ride on it (a bridge deck stands above the street). */
   groundHeightAt: (x: number, z: number, y?: number) => number;
+  /** Whether (x, z) is on a road at street level. */
+  isStreetAt: (x: number, z: number) => boolean;
   /** Where a car that went into the water at (x, z) is put back on the road. */
   respawnFromWater: (x: number, z: number) => RespawnPose;
   /** Circuit barriers only stand while a circuit race is on. */
@@ -76,6 +81,8 @@ export function createCitySim(bake: CityBake): CitySim {
     jointBroken: false,
     tint: [1, 1, 1, 1],
   }));
+  const roadBarriers = new RoadBarriers(props.length + 1);
+  props.push(...roadBarriers.props);
   const snapPropsHome = (): void => {
     for (let i = 0; i < props.length; i++) {
       const p = props[i];
@@ -111,6 +118,7 @@ export function createCitySim(bake: CityBake): CitySim {
     circuitActive: false,
     props,
     propGrid,
+    roadBarriers,
     roadGraph: bake.roadGraph,
     getStreamingGrid,
     verifyPathCollisionReady(position: Readonly<Vec3>, velocity: Readonly<Vec3>, forward: Readonly<Vec3>): boolean {
@@ -126,6 +134,7 @@ export function createCitySim(bake: CityBake): CitySim {
     getSurfaceAt(x: number, z: number, y?: number): SurfaceType {
       return surfaceAt(bake, x, z, sim.drawbridgeOpenRatio, y);
     },
+    isStreetAt: (x: number, z: number) => onGroundRoad(bake, x, z),
     getSurfaceMaterialAt(x: number, z: number, y?: number) {
       return surfaceMaterialAt(bake, x, z, sim.drawbridgeOpenRatio, y);
     },

@@ -549,6 +549,12 @@
           "maximum": 1.5,
           "description": "no other gap between the cars, or a car and the kerb, is wider than this, m; the narrowest car is 1.52 wide"
         },
+        "closeBesideM": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 8,
+          "description": "barriers close this much of the ground beside the road too, either side, m; 0 leaves it open"
+        },
         "maxCars": {
           "type": "integer",
           "minimum": 1,
@@ -632,6 +638,7 @@
         "openMarginM",
         "kerbShare",
         "maxGapM",
+        "closeBesideM",
         "maxCars",
         "maxTurnDeg",
         "maxStaggerM",
@@ -1216,6 +1223,12 @@
                 "exclusiveMinimum": 0,
                 "maximum": 1.5,
                 "description": "no other gap between the cars, or a car and the kerb, is wider than this, m; the narrowest car is 1.52 wide"
+              },
+              "closeBesideM": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 8,
+                "description": "barriers close this much of the ground beside the road too, either side, m; 0 leaves it open"
               },
               "maxCars": {
                 "type": "integer",

@@ -622,7 +622,7 @@ export function raycastWorld(
   return null;
 }
 
-export type PropKind = 'crate' | 'barrel' | 'pole' | 'hydrant';
+export type PropKind = 'crate' | 'barrel' | 'pole' | 'hydrant' | 'barrier';
 
 export interface DynamicPropBody {
   id: number;
@@ -644,6 +644,8 @@ export interface DynamicPropBody {
   /** True once a rigid joint/anchor constraint has snapped from an impact. */
   jointBroken: boolean;
   tint: [number, number, number, number];
+  /** Not in the city now: neither drawn nor in anyone's way (see roadBarriers.ts). */
+  stored?: boolean;
 }
 
 // Scratch values for stepDynamicProps, so the per-prop spin allocates nothing.
@@ -659,6 +661,7 @@ export function stepDynamicProps(
   const gravity = -24;
   for (let i = 0; i < props.length; i++) {
     const p = props[i];
+    if (p.stored) continue;
     vec3.copy(p.prevPosition, p.position);
     quat.copy(p.prevRotation, p.rotation);
 
@@ -2336,6 +2339,11 @@ export class RaycastVehicle {
 
     for (let i = 0; i < props.length; i++) {
       const prop = props[i];
+      if (prop.stored) continue;
+      if (prop.kind === 'barrier') {
+        this.hitBarrier(prop);
+        continue;
+      }
       for (let s = 0; s < 3; s++) {
         const off = s === 0 ? -span : s === 1 ? 0 : span;
         const cx = this.position.x + this.tmpForward.x * off;
@@ -2357,23 +2365,7 @@ export class RaycastVehicle {
           prop.position.x += nx * pen * 1.05;
           prop.position.z += nz * pen * 1.05;
 
-          const carSpeed = vec3.len(this.velocity);
-          const launchScale = Math.max(carSpeed * 1.35, 8.5);
-          const massFactor = clamp(this.config.mass / (prop.mass * 12), 0.7, 2.2);
-
-          prop.velocity.x = this.velocity.x * 1.15 + nx * launchScale * 0.45 * massFactor;
-          prop.velocity.z = this.velocity.z * 1.15 + nz * launchScale * 0.45 * massFactor;
-          prop.velocity.y = Math.max(prop.velocity.y, clamp(carSpeed * 0.36 + 3.8, 3.5, 16) * massFactor);
-
-          prop.angularVelocity.x = (nz * 11 + (prop.id % 5) - 2) * massFactor;
-          prop.angularVelocity.y = ((prop.id % 7) - 3) * 2.5;
-          prop.angularVelocity.z = (-nx * 11 + (prop.id % 3) - 1) * massFactor;
-
-          prop.jointBroken = true;
-          if (!prop.hitOnce && carSpeed > 3.5) {
-            prop.hitOnce = true;
-            this.propsSmashed++;
-          }
+          this.knockAway(prop, nx, nz);
 
           // Heavy vehicles barely feel street props
           const propDrag = clamp(prop.mass / this.config.mass, 0.004, 0.03);
@@ -2383,6 +2375,59 @@ export class RaycastVehicle {
         }
       }
     }
+  }
+
+  /** Sends a prop flying off along (nx, nz), away from the car; true the first time it is hit hard. */
+  private knockAway(prop: DynamicPropBody, nx: number, nz: number): boolean {
+    const carSpeed = vec3.len(this.velocity);
+    const launchScale = Math.max(carSpeed * 1.35, 8.5);
+    const massFactor = clamp(this.config.mass / (prop.mass * 12), 0.7, 2.2);
+
+    prop.velocity.x = this.velocity.x * 1.15 + nx * launchScale * 0.45 * massFactor;
+    prop.velocity.z = this.velocity.z * 1.15 + nz * launchScale * 0.45 * massFactor;
+    prop.velocity.y = Math.max(prop.velocity.y, clamp(carSpeed * 0.36 + 3.8, 3.5, 16) * massFactor);
+
+    prop.angularVelocity.x = (nz * 11 + (prop.id % 5) - 2) * massFactor;
+    prop.angularVelocity.y = ((prop.id % 7) - 3) * 2.5;
+    prop.angularVelocity.z = (-nx * 11 + (prop.id % 3) - 1) * massFactor;
+
+    prop.jointBroken = true;
+    if (prop.hitOnce || carSpeed <= 3.5) return false;
+    prop.hitOnce = true;
+    this.propsSmashed++;
+    return true;
+  }
+
+  /**
+   * A police barrier: it stands to be driven round, so it is met by its real
+   * outline, and takes its share of the car's speed by weight, with the damage
+   * a knock of that size does.
+   */
+  private hitBarrier(prop: DynamicPropBody): void {
+    if (Math.abs(prop.position.y - this.position.y) > this.config.halfHeight + prop.halfExtents.y) return;
+    quat.getRight(this.tmpRight, prop.rotation);
+    const across = Math.hypot(this.tmpRight.x, this.tmpRight.z);
+    const flat = Math.hypot(this.tmpForward.x, this.tmpForward.z);
+    // On its end or its side it lies about any way round.
+    const [rx, rz] = across > 0.3 ? [this.tmpRight.x / across, this.tmpRight.z / across] : [1, 0];
+    if (flat < 0.1) return;
+    const hit = obbHitScratch;
+    if (
+      !intersectObb2D(
+        this.position.x, this.position.z, this.tmpForward.x / flat, this.tmpForward.z / flat, this.config.halfWidth, this.config.halfLength,
+        prop.position.x, prop.position.z, rz, -rx, prop.halfExtents.x, prop.halfExtents.z,
+        hit,
+      )
+    ) return;
+    const { nx, nz } = hit;
+    prop.position.x += nx * hit.pen * 1.05;
+    prop.position.z += nz * hit.pen * 1.05;
+    const speed = vec3.len(this.velocity);
+    if (!this.knockAway(prop, nx, nz)) return;
+    const share = prop.mass / (prop.mass + this.config.mass);
+    this.velocity.x *= 1 - share;
+    this.velocity.z *= 1 - share;
+    this.applyDamageImpulse(speed * share, nx, nz);
   }
 }
 
