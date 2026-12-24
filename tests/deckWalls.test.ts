@@ -100,6 +100,11 @@ describe('raised roads are solid from below', () => {
       expect(lifted).toEqual([]);
     }, 60_000);
 
+    if (id === 'chicago') test('a ramp just past the end of a street is closed below', () => {
+      // The street from the south ends 5 m short of it.
+      for (const x of [-1454, -1451, -1448]) for (const speed of [6, 12, 20]) expect(drive(x, -436, 0, 1, speed, 14 / speed + 0.8)).toBeLessThan(0.5);
+    });
+
     test(`${id}: an AI car stays on its own road under another`, () => {
       // On every street under a raised road: traffic used to jump up onto the low ones.
       let under = 0;

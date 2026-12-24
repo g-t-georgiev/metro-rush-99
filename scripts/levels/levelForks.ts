@@ -118,7 +118,7 @@ export function addLandings(roads: ForkRoad[], joins: ReadonlyArray<{ x: number;
 }
 
 /** Changes the heights of `roads` in place, only round `spots` if there are any. Returns the worst ledge in a lane before and after. */
-export function levelForks(roads: ForkRoad[], spots?: ReadonlyArray<{ x: number; z: number }>, clearJoins = false): { before: number; after: number; moved: number; left: number; of: number } {
+export function levelForks(roads: ForkRoad[], spots?: ReadonlyArray<{ x: number; z: number }>, clearJoins = false, limits = { grade: MAX_GRADE, bend: MAX_BEND }): { before: number; after: number; moved: number; left: number; of: number } {
   const len = (p: readonly number[], q: readonly number[]) => Math.hypot(q[0] - p[0], q[1] - p[1]);
   const footOn = (x: number, z: number, p: readonly number[], q: readonly number[]) => {
     const [dx, dz] = [q[0] - p[0], q[1] - p[1]];
@@ -362,7 +362,7 @@ export function levelForks(roads: ForkRoad[], spots?: ReadonlyArray<{ x: number;
       const s = own[i];
       if (s.b !== t.a) return [];
       const was = Math.abs((ys[t.b] - ys[t.a]) / t.len - (ys[s.b] - ys[s.a]) / s.len);
-      return [{ a: s.a, b: s.b, c: t.b, s: s.len, t: t.len, most: Math.max(clearJoins && nearSpot(...at[s.b]) ? CLEAR_BEND : MAX_BEND, was) }];
+      return [{ a: s.a, b: s.b, c: t.b, s: s.len, t: t.len, most: Math.max(clearJoins && nearSpot(...at[s.b]) ? CLEAR_BEND : limits.bend, was) }];
     });
   });
 
@@ -391,7 +391,7 @@ export function levelForks(roads: ForkRoad[], spots?: ReadonlyArray<{ x: number;
       ],
       by,
     );
-  const grade = slopes.map((s) => Math.max(MAX_GRADE, Math.min(0.1195, Math.abs(ys[s.b] - ys[s.a]) / s.len)));
+  const grade = slopes.map((s) => Math.max(limits.grade, Math.min(0.1195, Math.abs(ys[s.b] - ys[s.a]) / s.len)));
   for (let round = 0; round < rounds * GIVE_UP_M.length; round++) {
     if (round > 0 && round % rounds === 0) {
       const most = GIVE_UP_M[round / rounds - 1];
