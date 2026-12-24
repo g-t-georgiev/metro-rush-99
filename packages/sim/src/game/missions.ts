@@ -288,8 +288,9 @@ export class MissionManager {
   private lastSmashCount = 0;
   private racePosition = 1;
   private totalRacers = 1;
-  /** Delivery: cargo condition, 100 = mint. */
+  /** The result of the event that ended has been put away. */
   private cleared = false;
+  /** Delivery: cargo condition, 100 = mint. */
   private cargo = 100;
   private stuntScore = 0;
   /** Escape: seconds in a row with no cop chasing; seconds a cop has been close. */

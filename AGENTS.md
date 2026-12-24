@@ -217,7 +217,8 @@ skill says something else, these rules win:
   on, `GameInputController` keeps the keys from the car and `InputSystem`
   drives `stoppingInputs`. `game/menuLock.ts` says when there is no car change,
   repair or fast travel (an event, a police chase); `GameWorld` refuses them
-  then and `LockNote` says why. Test tools (theme, time, weather, traffic,
+  then and `LockNote` says why. `menu/mapView.ts` (pure) turns places into
+  points of the big map and back. Test tools (theme, time, weather, traffic,
   editor link, every car) show only with `DEV_TOOLS` (`config/runtime.ts`):
   development, or a build made with `VITE_DEV_TOOLS=1`, as the Pages previews
   of every branch but `main` are. Without them a city
