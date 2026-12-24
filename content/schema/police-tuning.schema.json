@@ -384,6 +384,75 @@
       ],
       "additionalProperties": false
     },
+    "bust": {
+      "type": "object",
+      "properties": {
+        "rangeM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "a chasing cop this near can catch the player, m"
+        },
+        "speedMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "if they go no faster than this, m/s"
+        },
+        "pullUpM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "it stops beside them from this near, m; less than rangeM"
+        },
+        "brakeFromM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "and slows down for them from this far, m"
+        },
+        "holdSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "for this long in all; the time runs back when they get clear"
+        },
+        "showSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "then everyone stands still for this long"
+        },
+        "minAwayM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "and the player starts again on a street at least this far off, m"
+        },
+        "maxAwayM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "and no further than this, m"
+        },
+        "clearM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "with no car nearer than this, m"
+        },
+        "calmSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "the police leave them alone for this long after"
+        }
+      },
+      "required": [
+        "rangeM",
+        "speedMs",
+        "pullUpM",
+        "brakeFromM",
+        "holdSec",
+        "showSec",
+        "minAwayM",
+        "maxAwayM",
+        "clearM",
+        "calmSec"
+      ],
+      "additionalProperties": false,
+      "description": "getting caught in free roam; missions and races have their own rules"
+    },
     "escape": {
       "type": "object",
       "properties": {
@@ -416,6 +485,7 @@
     "heat",
     "chase",
     "roadblock",
+    "bust",
     "escape"
   ],
   "additionalProperties": false,

@@ -340,6 +340,9 @@ skill says something else, these rules win:
   give up after `lose.hiddenSec` for the heat. Roadblocks (`policeTactics.ts`)
   follow the street the player is on along the road graph, stand square across
   it at its real width and always leave one gap (`roadblock.gapM`).
+  "Busted" (`policeBustSystem.ts`, `bustSpot.ts`) is for free roam only, and
+  only for a player alone in the room: a cop beside a car that hardly moves
+  fills the meter, then the car is repaired and put on a street nearby.
   `game/trafficRouting.ts` prices each way on at a junction: turns the body
   would cut the kerb in, and short links that lead straight back. A dear way is
   picked less often but never ruled out, or there would be dead ends.

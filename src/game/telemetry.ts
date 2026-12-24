@@ -29,6 +29,7 @@ import type { CameraMode } from './chaseCamera';
 import type { DifficultyTier, MissionHudState, MissionManager } from '@metro/sim/game/missions';
 import type { ReplayCameraMode, ReplayShotKind } from '@metro/sim/sim/replayDirector';
 import type { TimeTrialHud } from './timeTrial';
+import { BUSTED_MESSAGE } from '@metro/sim/game/bustSpot';
 import { SPLASH_MESSAGE } from '@metro/sim/game/river';
 import type { CityRoadGraph } from '@metro/sim/game/cityBake';
 import { GuidedCar, planGuideRoute, RoutePoint } from '@metro/sim/game/roadRoute';
@@ -121,8 +122,10 @@ export interface TelemetrySnapshot {
   drawbridgeOpenRatio: number;
   /** The level has a drawbridge (the header only reports one that exists). */
   hasDrawbridge: boolean;
-  /** Shown big on screen while the car is sinking in the river; null otherwise. */
-  splashMessage: string | null;
+  /** Seconds left before a cop beside the player catches them; null when none is about to. */
+  bustLeftSec: number | null;
+  /** Shown big on screen while the car sinks in the river or the player is busted; null otherwise. */
+  bigMessage: string | null;
   playerX: number;
   playerZ: number;
   playerHeadingRad: number;
@@ -281,6 +284,9 @@ export interface TelemetrySources {
   policeSearching: boolean;
   /** The car went into the river and is sinking before it is put back on the bank. */
   sinking?: boolean;
+  /** The police caught the player. */
+  busted?: boolean;
+  bustLeftSec?: number | null;
   topSpeedKmh: number;
   fps: number;
   drawCalls: number;
@@ -420,7 +426,8 @@ export function buildTelemetry(src: TelemetrySources): TelemetrySnapshot {
     ecsEntityCount: src.ecs.getEntityCount(),
     drawbridgeOpenRatio: src.city.drawbridgeOpenRatio,
     hasDrawbridge: src.city.drawbridge !== undefined,
-    splashMessage: src.sinking ? SPLASH_MESSAGE : null,
+    bustLeftSec: src.bustLeftSec ?? null,
+    bigMessage: src.busted ? BUSTED_MESSAGE : src.sinking ? SPLASH_MESSAGE : null,
     playerX: vehicle.position.x,
     playerZ: vehicle.position.z,
     playerHeadingRad: Math.atan2(tmpForward.x, -tmpForward.z),

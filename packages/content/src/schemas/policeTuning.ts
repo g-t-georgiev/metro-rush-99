@@ -58,6 +58,20 @@ export const PoliceTuning = z.strictObject({
     againTopSec: PerTier.describe('and at heat 3'),
     noPinSec: NonNegative.describe('after the player breaks through, no cop rams them for this long'),
   }),
+  bust: z
+    .strictObject({
+      rangeM: Positive.describe('a chasing cop this near can catch the player, m'),
+      speedMs: Positive.describe('if they go no faster than this, m/s'),
+      pullUpM: Positive.describe('it stops beside them from this near, m; less than rangeM'),
+      brakeFromM: Positive.describe('and slows down for them from this far, m'),
+      holdSec: Positive.describe('for this long in all; the time runs back when they get clear'),
+      showSec: Positive.describe('then everyone stands still for this long'),
+      minAwayM: Positive.describe('and the player starts again on a street at least this far off, m'),
+      maxAwayM: Positive.describe('and no further than this, m'),
+      clearM: Positive.describe('with no car nearer than this, m'),
+      calmSec: NonNegative.describe('the police leave them alone for this long after'),
+    })
+    .describe('getting caught in free roam; missions and races have their own rules'),
   escape: z.strictObject({
     sightM: Positive.describe('escape missions: how far a cop sees the player, m'),
     hiddenSec: Positive.describe('and how long out of sight loses it'),

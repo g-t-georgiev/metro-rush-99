@@ -113,8 +113,8 @@ describe('people in the city', () => {
   }, 60_000);
 
   test('nobody reacts to a horn behind a building', () => {
+    const s = sim();
     const react = (behind: boolean) => {
-      const s = sim();
       const ped = s.ecs.requireComponent(s.ecs.query(PedestrianBrainComponent)[0], PedestrianBrainComponent);
       // The walker right of a wall 6 m wide; the car honks through it, or from the open side.
       const box = { kind: 'box' as const, min: { x: -3, y: 0, z: -20 }, max: { x: 3, y: 20, z: 20 } };
@@ -131,7 +131,7 @@ describe('people in the city', () => {
       s.pedestrians.update(s.ecs, { dt: DT, elapsedTime: 0 } as never);
       return ped.hopTimer > 0;
     };
-    expect(react(false)).toBe(true);
     expect(react(true)).toBe(false);
+    expect(react(false)).toBe(true);
   });
 });

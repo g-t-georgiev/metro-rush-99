@@ -12,7 +12,7 @@ import { MissionNotes } from './ui/hud/MissionNotes';
 import { useHudLayout } from './ui/hud/useHudLayout';
 import type { Rect } from './game/mirrorLayout';
 import { RearViewMirrorFrame } from './ui/hud/RearViewMirrorFrame';
-import { SplashNotice } from './ui/hud/SplashNotice';
+import { BigNotice } from './ui/hud/BigNotice';
 import { ClassRaceNotice } from './ui/hud/ClassRaceNotice';
 import { RadioNotice } from './ui/hud/RadioNotice';
 import { SyncNotice } from './ui/hud/SyncNotice';
@@ -157,7 +157,7 @@ export default function App() {
       )}
       <div data-hud="notices" className="pointer-events-none absolute z-20 flex flex-col items-center gap-2 overflow-y-auto text-center" style={{ ...boxStyle(layout.notices), fontSize: messagePx(layout.scale) }}>
         <RaceCountdown />
-        <SplashNotice />
+        <BigNotice />
         <DisabledNotice />
         <TransitionNotice />
         <ClassRaceNotice />
