@@ -15,7 +15,8 @@ import { vec3 } from '@metro/sim/engine/math';
 import { AgentPhysicsBody, RaycastVehicle, SpatialHashGrid, StaticCollider } from '@metro/sim/engine/physics';
 import type { CityWorld } from '../src/game/cityBuilder';
 import { midtownRoadNodes } from './midtown';
-import { distancePastRoadblock, pickRoadblockSite, roadblockSlots } from '@metro/sim/game/policeTactics';
+import type { CityRoadNode } from '@metro/sim/game/cityBake';
+import { distancePastRoadblock, pickRoadblockSite, roadblockCars, roadblockSlots } from '@metro/sim/game/policeTactics';
 import { POLICE_TUNING } from '@metro/sim/game/content/policeTuning';
 import { getVehicleArchetype } from '@metro/sim/game/vehicles';
 
@@ -25,7 +26,7 @@ const nodes = midtownRoadNodes();
 describe('roadblock placement', () => {
   test('goes up just short of the next junction ahead on the same street', () => {
     // Heading east along z=-120 from x=-200: junctions at -120 (80 m, too close) and -30 (170 m).
-    const site = pickRoadblockSite(nodes, -200, -120, 30, 0.5);
+    const site = pickRoadblockSite({ nodes }, { x: -200, z: -120 }, 30, 0.5);
     expect(site).not.toBeNull();
     expect(site!.z).toBe(-120);
     expect(site!.x).toBe(-30 - 18);
@@ -33,17 +34,51 @@ describe('roadblock placement', () => {
   });
 
   test('none when the player is off the street grid or nothing lies ahead', () => {
-    expect(pickRoadblockSite(nodes, -165, -75, 30, 0)).toBeNull(); // mid-block
-    expect(pickRoadblockSite(nodes, 250, -120, 30, 0)).toBeNull(); // heading off the map
-    expect(pickRoadblockSite(nodes, 0, -120, 0, 0)).toBeNull(); // standing still
+    expect(pickRoadblockSite({ nodes }, { x: -165, z: -75 }, 30, 0)).toBeNull(); // mid-block
+    expect(pickRoadblockSite({ nodes }, { x: 250, z: -120 }, 30, 0)).toBeNull(); // heading off the map
+    expect(pickRoadblockSite({ nodes }, { x: 0, z: -120 }, 0, 0)).toBeNull(); // standing still
   });
 
-  test('two cars park broadside across the road, either side of the centre line', () => {
+  test('it follows a street that bends, and stands square across it there', () => {
+    // East for 60 m, then north-east; the junction at the end is 160 m on.
+    const bent: CityRoadNode[] = [
+      { id: 0, x: 0, z: 0, neighbors: [1] },
+      { id: 1, x: 60, z: 0, neighbors: [0, 2] },
+      { id: 2, x: 140, z: -60, neighbors: [1, 3, 4] },
+      { id: 3, x: 200, z: 0, neighbors: [2] },
+      { id: 4, x: 200, z: -120, neighbors: [2] },
+    ];
+    const edges = [
+      { a: 0, b: 1, halfWidth: 6, path: true },
+      { a: 1, b: 2, halfWidth: 6, path: true },
+    ];
+    const site = pickRoadblockSite({ nodes: bent, edges }, { x: 0, y: 0.6, z: 2 }, 20, 0)!;
+    expect([site.dirX, site.dirZ]).toEqual([0.8, -0.6]);
+    expect(site.halfWidth).toBe(6);
+    expect(Math.hypot(site.x - 140, site.z + 60)).toBeCloseTo(18);
+  });
+
+  test('there is always a gap to slip through, and only one', () => {
+    for (const halfWidth of [4.5, 6.5, 8, 10, 11.5]) {
+      for (let seed = 0; seed < 3; seed++) {
+        const site = { x: 5, z: -3, dirX: 0.6, dirZ: 0.8, halfWidth };
+        const n = roadblockCars(halfWidth, 4.4);
+        // Across the road: each car covers 2.2 m either side of its middle.
+        const at = roadblockSlots(site, n, 4.4, seed).map((s) => (s.x - site.x) * site.dirZ - (s.z - site.z) * site.dirX).sort((a, b) => a - b);
+        const gaps = [at[0] - 2.2 + halfWidth, ...at.slice(1).map((v, i) => v - at[i] - 4.4), halfWidth - at[at.length - 1] - 2.2];
+        expect(Math.min(...gaps)).toBeGreaterThan(0.4);
+        expect(gaps.filter((g) => g >= POLICE_TUNING.roadblock.gapM - 1e-6).length).toBe(1);
+        expect(gaps.filter((g) => g > 1.1).length).toBe(1);
+      }
+    }
+  });
+
+  test('two cars park broadside across the road, with the way through at one side', () => {
     const site = { x: 0, z: 0, dirX: 1, dirZ: 0 };
     const [a, b] = roadblockSlots(site, 2);
     expect(a.x).toBeCloseTo(0);
     expect(b.x).toBeCloseTo(0);
-    expect(Math.abs(a.z - b.z)).toBeCloseTo(9.2);
+    expect(Math.abs(a.z - b.z)).toBeCloseTo(5.4);
     // Facing across the street: forward (-sin h, -cos h) is perpendicular to travel.
     expect(-Math.sin(a.headingRad) * site.dirX + -Math.cos(a.headingRad) * site.dirZ).toBeCloseTo(0);
   });
@@ -232,7 +267,8 @@ describe('roadblocks during a chase', () => {
     expect(world.requireComponent(nearby, PoliceBrainComponent).roadblock).toBe(false);
     for (const id of block!.cops) {
       const b = world.requireComponent(id, KinematicBodyComponent).body;
-      expect(b.position.z).toBeCloseTo(-120 + (b.position.z > -120 ? 4.6 : -4.6));
+      expect(Math.abs(b.position.z + 120)).toBeLessThan(10); // on the street
+      expect(Math.abs(Math.sin(b.headingRad))).toBeCloseTo(0); // broadside to it
       expect(world.requireComponent(id, SteeringComponent).hasTarget).toBe(false);
     }
 
@@ -259,5 +295,14 @@ describe('roadblocks during a chase', () => {
     const brain = world.requireComponent(a, PoliceBrainComponent);
     expect(brain.roadblock).toBe(false);
     expect(brain.chasing).toBe(true);
+
+    // Nobody rams the player for a moment after that; then they do again.
+    const other = addCop(player.position.x - 12, player.position.z);
+    chase(world, other);
+    const speedOf = () => world.requireComponent(other, SteeringComponent).targetSpeed;
+    world.stepFixed(DT, 24.1);
+    const easedOff = speedOf();
+    for (let i = 0; i < POLICE_TUNING.roadblock.noPinSec / DT; i++) world.stepFixed(DT, 24.2 + i * DT);
+    expect(speedOf()).toBeGreaterThan(easedOff * 1.5);
   });
 });

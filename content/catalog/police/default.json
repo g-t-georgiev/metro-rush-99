@@ -27,6 +27,7 @@
     "twoSec": 20,
     "threeSec": 60,
     "hitThreeSec": 45,
+    "fastMs": 34,
     "twoCops": 3,
     "threeCops": 4
   },
@@ -41,7 +42,14 @@
     "minHeat": 2,
     "callInM": 110,
     "clearPastM": 45,
-    "maxSec": 30
+    "maxSec": 30,
+    "minAheadM": 90,
+    "maxAheadM": 210,
+    "gapM": 3.8,
+    "maxCars": 3,
+    "againSec": {"amateur": 20, "professional": 12},
+    "againTopSec": {"amateur": 14, "professional": 9},
+    "noPinSec": 2.5
   },
   "escape": {
     "sightM": 60,

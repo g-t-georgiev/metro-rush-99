@@ -1,5 +1,6 @@
 import type { PoliceTuning } from '@metro/content';
 import type { CityRoadNode } from './cityBake';
+import type { CityRoadEdge } from './roadNetwork';
 import { POLICE_TUNING } from './content/policeTuning';
 
 /*
@@ -7,23 +8,31 @@ import { POLICE_TUNING } from './content/policeTuning';
  * tactics." Pure geometry, so PolicePursuitSystem and tests share it.
  */
 
-/** A roadblock goes up at the first junction this far ahead of a fleeing player... */
-export const ROADBLOCK_MIN_AHEAD_M = 90;
-/** ...but no further than this (it should matter soon). */
-export const ROADBLOCK_MAX_AHEAD_M = 210;
-/** The player counts as on a road if within this of its centre line. */
-const ON_ROAD_LATERAL_M = 12;
-/** The block sits this far before the junction centre, in the player's lane approach. */
+/** The block sits at least this far before the middle of the junction it guards. */
 const BLOCK_BEFORE_JUNCTION_M = 18;
-/** Two cars side by side across the 20 m road. */
-const BLOCK_SLOT_OFFSET_M = 4.6;
+/** Away from junctions it keeps this far from either end of the road piece. */
+const BLOCK_FROM_END_M = 9;
+/** Someone this far outside a road is not on it. */
+const OFF_ROAD_M = 2;
+/** The player drives along a road if they go within about 45 degrees of its way. */
+const ALONG_ROAD_DOT = 0.7;
+/** A road that turns more than about 50 degrees at a junction is not the same street any more. */
+const SAME_STREET_DOT = 0.64;
+/** Between two parked cars, or a car and the kerb: nobody fits through. */
+const BLOCK_JOINT_M = 1;
+/** Half of a road's width where the graph does not say (a bare grid). */
+const DEFAULT_HALF_WIDTH_M = 10;
 
 export interface RoadblockSite {
   x: number;
   z: number;
-  /** Unit direction the player is travelling along the road (snapped to the road axis). */
+  /** Height of the road there. */
+  y?: number;
+  /** Unit direction the player is travelling along the road. */
   dirX: number;
   dirZ: number;
+  /** Half the road's width there. */
+  halfWidth?: number;
 }
 
 export interface RoadblockSlot {
@@ -32,57 +41,123 @@ export interface RoadblockSlot {
   headingRad: number;
 }
 
-/**
- * Where to block the road the player is driving down: just short of the first
- * junction 90-210 m ahead on the same street. Null when the player is off the
- * road grid or nothing suitable lies ahead (they are about to leave the map).
- */
-export function pickRoadblockSite(
-  nodes: readonly CityRoadNode[],
-  playerX: number,
-  playerZ: number,
-  moveX: number,
-  moveZ: number,
-): RoadblockSite | null {
-  if (Math.hypot(moveX, moveZ) < 1e-3) return null;
-  // Streets run along x or z: snap the travel direction to the nearer axis.
-  const alongX = Math.abs(moveX) >= Math.abs(moveZ);
-  const dirX = alongX ? Math.sign(moveX) : 0;
-  const dirZ = alongX ? 0 : Math.sign(moveZ);
+type RoadGraph = Readonly<{ nodes: readonly CityRoadNode[]; edges?: readonly CityRoadEdge[] }>;
 
-  let best: CityRoadNode | null = null;
-  let bestAhead = Infinity;
-  for (const node of nodes) {
-    const dx = node.x - playerX;
-    const dz = node.z - playerZ;
-    const ahead = dx * dirX + dz * dirZ;
-    const lateral = Math.abs(dx * dirZ - dz * dirX);
-    if (lateral > ON_ROAD_LATERAL_M) continue;
-    if (ahead < ROADBLOCK_MIN_AHEAD_M || ahead > ROADBLOCK_MAX_AHEAD_M) continue;
-    if (ahead < bestAhead) {
-      bestAhead = ahead;
-      best = node;
-    }
-  }
-  if (!best) return null;
-  return {
-    x: best.x - dirX * BLOCK_BEFORE_JUNCTION_M,
-    z: best.z - dirZ * BLOCK_BEFORE_JUNCTION_M,
-    dirX,
-    dirZ,
+/** The road the player is driving along, as the junction behind and the one ahead. */
+function roadUnder(graph: RoadGraph, x: number, y: number, z: number, ux: number, uz: number): { from: CityRoadNode; to: CityRoadNode } | null {
+  const { nodes, edges } = graph;
+  let best: { from: CityRoadNode; to: CityRoadNode } | null = null;
+  let bestOff = Infinity;
+  const consider = (A: CityRoadNode, B: CityRoadNode, halfWidth: number): void => {
+    const dx = B.x - A.x;
+    const dz = B.z - A.z;
+    const len = Math.hypot(dx, dz) || 1;
+    const dot = (dx * ux + dz * uz) / len;
+    if (Math.abs(dot) < ALONG_ROAD_DOT) return;
+    const along = ((x - A.x) * dx + (z - A.z) * dz) / len;
+    if (along < -halfWidth || along > len + halfWidth) return;
+    const off = Math.abs((x - A.x) * dz - (z - A.z) * dx) / len;
+    if (off > halfWidth + OFF_ROAD_M || off >= bestOff) return;
+    const t = Math.max(0, Math.min(1, along / len));
+    if (Math.abs((A.y ?? 0) + ((B.y ?? 0) - (A.y ?? 0)) * t - y) > 2.5) return;
+    bestOff = off;
+    best = dot > 0 ? { from: A, to: B } : { from: B, to: A };
   };
+  if (edges) for (const e of edges) consider(nodes[e.a], nodes[e.b], e.halfWidth);
+  else for (const n of nodes) for (const k of n.neighbors) if (n.id < k) consider(n, nodes[k], DEFAULT_HALF_WIDTH_M);
+  return best;
 }
 
-/** Poses for the cars of a roadblock: parked broadside across the street. */
-export function roadblockSlots(site: Readonly<RoadblockSite>, count: number): RoadblockSlot[] {
+/**
+ * Where to block the road the player is driving down: it follows that street,
+ * bends included, and stops short of the first junction far enough ahead, or
+ * part way along a long road without one. Null when the player is off the road
+ * or not moving, or the street ends or turns off too soon.
+ */
+export function pickRoadblockSite(
+  graph: RoadGraph,
+  player: Readonly<{ x: number; y?: number; z: number }>,
+  moveX: number,
+  moveZ: number,
+  tuning: Readonly<PoliceTuning['roadblock']> = POLICE_TUNING.roadblock,
+): RoadblockSite | null {
+  const speed = Math.hypot(moveX, moveZ);
+  if (speed < 1e-3) return null;
+  const { nodes, edges } = graph;
+  const road = roadUnder(graph, player.x, player.y ?? 0, player.z, moveX / speed, moveZ / speed);
+  if (!road) return null;
+  let { from, to } = road;
+  const len0 = Math.hypot(to.x - from.x, to.z - from.z) || 1;
+  // Metres of road from the player to the start of this piece (behind them at first).
+  let start = -((player.x - from.x) * (to.x - from.x) + (player.z - from.z) * (to.z - from.z)) / len0;
+  while (start < tuning.maxAheadM) {
+    const dx = to.x - from.x;
+    const dz = to.z - from.z;
+    const len = Math.hypot(dx, dz) || 1;
+    const end = start + len;
+    const junction = to.neighbors.length > 2;
+    // Before a junction in reach, or else as soon as the road piece allows.
+    let at = end - BLOCK_BEFORE_JUNCTION_M;
+    if (!junction || end < tuning.minAheadM || end > tuning.maxAheadM) at = Math.max(tuning.minAheadM, start + BLOCK_BEFORE_JUNCTION_M);
+    const room = junction && at === end - BLOCK_BEFORE_JUNCTION_M ? at >= start + BLOCK_FROM_END_M : at <= end - (junction ? BLOCK_BEFORE_JUNCTION_M : BLOCK_FROM_END_M);
+    if (room && end >= tuning.minAheadM && at <= tuning.maxAheadM) {
+      const t = (at - start) / len;
+      const edge = edges?.find((e) => (e.a === from.id && e.b === to.id) || (e.a === to.id && e.b === from.id));
+      return {
+        x: from.x + dx * t,
+        z: from.z + dz * t,
+        y: (from.y ?? 0) + ((to.y ?? 0) - (from.y ?? 0)) * t,
+        dirX: dx / len,
+        dirZ: dz / len,
+        halfWidth: edge?.halfWidth ?? DEFAULT_HALF_WIDTH_M,
+      };
+    }
+    // On along the same street.
+    let next: CityRoadNode | null = null;
+    let bestDot = SAME_STREET_DOT;
+    for (const k of to.neighbors) {
+      const n = nodes[k];
+      if (!n || k === from.id) continue;
+      const nx = n.x - to.x;
+      const nz = n.z - to.z;
+      const dot = (nx * dx + nz * dz) / ((Math.hypot(nx, nz) || 1) * len);
+      if (dot > bestDot) {
+        bestDot = dot;
+        next = n;
+      }
+    }
+    if (!next) return null;
+    start = end;
+    from = to;
+    to = next;
+  }
+  return null;
+}
+
+/** How many cars it takes to block a road this wide and still leave the gap. */
+export function roadblockCars(halfWidth: number, carLengthM: number, tuning: Readonly<PoliceTuning['roadblock']> = POLICE_TUNING.roadblock): number {
+  return Math.max(1, Math.min(tuning.maxCars, Math.floor((halfWidth * 2 - tuning.gapM) / (carLengthM + BLOCK_JOINT_M))));
+}
+
+/**
+ * Poses for the cars of a roadblock: parked broadside across the street, close
+ * enough together that nobody fits between, with one gap left open at the left
+ * kerb, the right one or in the middle (`seed` picks).
+ */
+export function roadblockSlots(site: Readonly<RoadblockSite>, count: number, carLengthM = 4.4, seed = 0): RoadblockSlot[] {
   // Perpendicular to travel; a heading h faces (-sin h, -cos h).
   const px = site.dirZ;
   const pz = -site.dirX;
   const headingRad = Math.atan2(-px, -pz);
+  const hw = site.halfWidth ?? DEFAULT_HALF_WIDTH_M;
+  // How many stand against the one kerb; the others stand against the other.
+  const side = Math.abs(seed) % 3;
+  const near = side === 0 ? count : side === 1 ? 0 : Math.ceil(count / 2);
   const slots: RoadblockSlot[] = [];
   for (let i = 0; i < count; i++) {
-    const side = count === 1 ? 0 : i === 0 ? -1 : 1;
-    slots.push({ x: site.x + px * BLOCK_SLOT_OFFSET_M * side, z: site.z + pz * BLOCK_SLOT_OFFSET_M * side, headingRad });
+    const fromKerb = (k: number) => BLOCK_JOINT_M / 2 + carLengthM / 2 + k * (carLengthM + BLOCK_JOINT_M);
+    const off = i < near ? hw - fromKerb(i) : -hw + fromKerb(count - 1 - i);
+    slots.push({ x: site.x + px * off, z: site.z + pz * off, headingRad });
   }
   return slots;
 }
@@ -114,7 +189,7 @@ export function computeHeatLevel(
 ): PoliceHeatLevel {
   if (chasingCount <= 0) return 0;
   if (chaseAgeSec >= heat.threeSec || chasingCount >= heat.threeCops || (chaseAgeSec >= heat.hitThreeSec && recentImpact)) return 3;
-  if (chaseAgeSec >= heat.twoSec || chasingCount >= heat.twoCops || playerSpeedMs >= 34 || recentImpact) return 2;
+  if (chaseAgeSec >= heat.twoSec || chasingCount >= heat.twoCops || playerSpeedMs >= heat.fastMs || recentImpact) return 2;
   return 1;
 }
 

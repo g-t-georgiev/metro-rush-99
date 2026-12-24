@@ -337,7 +337,9 @@ skill says something else, these rules win:
   read as `POLICE_TUNING`): put their numbers there. A chase lasts as long as
   any cop sees the player (`PolicePursuitSystem.look`: range and walls);
   unseen, they search ever further round the last place (`searchPlace`) and
-  give up after `lose.hiddenSec` for the heat.
+  give up after `lose.hiddenSec` for the heat. Roadblocks (`policeTactics.ts`)
+  follow the street the player is on along the road graph, stand square across
+  it at its real width and always leave one gap (`roadblock.gapM`).
   `game/trafficRouting.ts` prices each way on at a junction: turns the body
   would cut the kerb in, and short links that lead straight back. A dear way is
   picked less often but never ruled out, or there would be dead ends.
