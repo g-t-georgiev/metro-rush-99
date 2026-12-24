@@ -152,7 +152,11 @@ function flashTint(elapsedTime: number): [number, number, number, number] {
   return Math.floor(elapsedTime * 8) % 2 === 0 ? TINT_FLASH_RED : TINT_FLASH_BLUE;
 }
 
-/** Police lights: a chasing car or a roadblock flashes red and blue. */
+/** A wreck's paint is scorched, and its nose is pushed in at least this far. */
+const TINT_WRECK: [number, number, number, number] = [0.42, 0.4, 0.39, 1];
+const WRECK_NOSE = 0.8;
+
+/** Police lights and damage: a chasing car or a roadblock flashes red and blue, dents show, and a wreck is dark. */
 export class PoliceLightsSystem extends System {
   public readonly name = 'PoliceLightsSystem';
   public override readonly phase = 'presentation';
@@ -162,8 +166,15 @@ export class PoliceLightsSystem extends System {
     for (let i = 0; i < police.length; i++) {
       const id = police[i];
       const p = world.requireComponent(id, PoliceBrainComponent);
-      const lit = isActive(world, id) && (p.roadblock || p.chasing);
-      world.requireComponent(id, RenderableComponent).items[0].tint = lit ? flashTint(ctx.elapsedTime) : TINT_PLAIN;
+      const lit = isActive(world, id) && !p.wrecked && (p.roadblock || p.chasing);
+      const item = world.requireComponent(id, RenderableComponent).items[0];
+      item.tint = p.wrecked ? TINT_WRECK : lit ? flashTint(ctx.elapsedTime) : TINT_PLAIN;
+      if (p.wrecked) item.braking = 0;
+      const dents = world.getComponent(id, KinematicBodyComponent)?.vehicle?.deformLevels;
+      if (!dents) continue;
+      const deform = (item.deform ??= [0, 0, 0, 0]);
+      for (let k = 0; k < 4; k++) deform[k] = dents[k];
+      if (p.wrecked) deform[0] = Math.max(deform[0], WRECK_NOSE);
     }
   }
 }

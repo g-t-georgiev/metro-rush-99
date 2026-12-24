@@ -420,7 +420,11 @@ skill says something else, these rules win:
   runs them in that order and is what the rest of the game talks to.
   `PoliceRecoverySystem` puts cops left behind back on a street out of sight
   (or drops them when enough others are near) and wrecked ones back on patrol;
-  it never moves a car in view. Roadblocks (`policeTactics.ts` picks the site,
+  it never moves a car in view. A wrecked cop (`PoliceBrainComponent.wrecked`)
+  ignores everything until then, so it must look it: smoke (`src/game/policeSmoke.ts`),
+  dents, dark paint and lamps (`headlightsOn` -1), and no dot on the map.
+  A cop that is not wrecked and sees the player or is hit in a running chase joins it
+  within a second (`tests/policeWreck.test.ts`); rails and lamp posts hide nobody. Roadblocks (`policeTactics.ts` picks the site,
   `roadblockShape.ts` how the cars stand) follow the street the player is on
   along the road graph and span its real width, seeded and different each
   time, with one way through `openMarginM` wider than the player's car. When
