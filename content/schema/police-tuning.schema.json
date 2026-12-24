@@ -241,6 +241,27 @@
       ],
       "additionalProperties": false
     },
+    "radio": {
+      "type": "object",
+      "properties": {
+        "lostSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "they say they lost the player after this long out of sight, s"
+        },
+        "againSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "at least this long between two lines about cars being sent, s"
+        }
+      },
+      "required": [
+        "lostSec",
+        "againSec"
+      ],
+      "additionalProperties": false,
+      "description": "what the player hears of the police radio"
+    },
     "search": {
       "type": "object",
       "properties": {
@@ -1198,6 +1219,22 @@
             },
             "additionalProperties": false
           },
+          "radio": {
+            "type": "object",
+            "properties": {
+              "lostSec": {
+                "type": "number",
+                "minimum": 0,
+                "description": "they say they lost the player after this long out of sight, s"
+              },
+              "againSec": {
+                "type": "number",
+                "minimum": 0,
+                "description": "at least this long between two lines about cars being sent, s"
+              }
+            },
+            "additionalProperties": false
+          },
           "search": {
             "type": "object",
             "properties": {
@@ -1846,6 +1883,7 @@
     "standby",
     "dispatch",
     "lose",
+    "radio",
     "search",
     "heat",
     "chase",

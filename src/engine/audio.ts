@@ -38,6 +38,7 @@ export const SoundCue = {
   TyreDirt: 'tyre-dirt',
   TyreWade: 'tyre-wade',
   RadioTune: 'radio-tune',
+  PoliceRadio: 'police-radio',
   Horn: 'horn',
   Checkpoint: 'checkpoint',
   Finish: 'finish',
@@ -517,6 +518,11 @@ export class AudioEngine {
 
   public playCheckpoint(isFinish = false): void {
     this.playCue(isFinish ? SoundCue.Finish : SoundCue.Checkpoint);
+  }
+
+  /** The crackle before a line over the police radio; an urgent one is higher. */
+  public playPoliceRadio(urgent: boolean): void {
+    this.playCue(SoundCue.PoliceRadio, { pitch: urgent ? 1.2 : 1 });
   }
 
   /** Preloads audio assets for a sound id or cue (used during garage vehicle hover). */

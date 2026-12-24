@@ -6,12 +6,12 @@ import { DEFAULT_SETTINGS, DEFAULT_VOLUMES, MixerVolumes, WorldSettings } from '
 
 export const AUDIO_STORAGE_KEY = 'metro_rush_99_audio_v1';
 
-/** The audio settings remembered between sessions: the mixer and the radio. */
-export type AudioSettings = Pick<WorldSettings, 'volumes' | 'radioStation'>;
+/** The audio settings remembered between sessions: the mixer, the radio and the police radio. */
+export type AudioSettings = Pick<WorldSettings, 'volumes' | 'radioStation' | 'policeRadio'>;
 
 /** Keeps known channels as numbers in 0..1 and a station that exists (or off). */
 export function validAudioSettings(value: unknown): AudioSettings {
-  const v = (value ?? {}) as Partial<{ volumes: Record<string, unknown>; radioStation: unknown }>;
+  const v = (value ?? {}) as Partial<{ volumes: Record<string, unknown>; radioStation: unknown; policeRadio: unknown }>;
   const volumes: MixerVolumes = { ...DEFAULT_VOLUMES };
   for (const channel of MIXER_CHANNELS) {
     const n = v.volumes?.[channel];
@@ -20,7 +20,7 @@ export function validAudioSettings(value: unknown): AudioSettings {
   const station = v.radioStation;
   const radioStation =
     typeof station === 'string' && (station === RADIO_OFF || findStation(station)) ? station : DEFAULT_SETTINGS.radioStation;
-  return { volumes, radioStation };
+  return { volumes, radioStation, policeRadio: typeof v.policeRadio === 'boolean' ? v.policeRadio : DEFAULT_SETTINGS.policeRadio };
 }
 
 function browserStore(): KeyValueStore | null {
@@ -48,7 +48,7 @@ export class AudioPreference {
     try {
       this.store?.setItem(
         AUDIO_STORAGE_KEY,
-        JSON.stringify(validAudioSettings({ volumes: settings.volumes, radioStation: settings.radioStation })),
+        JSON.stringify(validAudioSettings({ volumes: settings.volumes, radioStation: settings.radioStation, policeRadio: settings.policeRadio })),
       );
     } catch {
       // Storage full or disabled: the choice lasts for this session only.

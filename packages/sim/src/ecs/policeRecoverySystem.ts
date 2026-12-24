@@ -92,7 +92,9 @@ export class PoliceRecoverySystem extends System {
 
     if (!mayCatchUp || !police.shortOfCars || onIt >= enough || idle < 0 || this.waitSec > 0) return;
     const spot = this.spot(world, city, at, velocity, catchUp.minM, catchUp.maxM);
-    if (spot) this.join(world.requireComponent(idle, PoliceBrainComponent), world.requireComponent(idle, KinematicBodyComponent), spot);
+    if (!spot) return;
+    this.join(world.requireComponent(idle, PoliceBrainComponent), world.requireComponent(idle, KinematicBodyComponent), spot);
+    police.state.calls.push({ kind: 'sent', x: spot.x, z: spot.z });
   }
 
   /** Puts a cop on a street near the chase, already after the player. */

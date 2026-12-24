@@ -53,11 +53,12 @@ describe('world sounds and audio settings', () => {
     expect(validAudioSettings({ volumes: { music: 3, sfx: 'x', bogus: 1 }, radioStation: 'no-such' })).toEqual({
       volumes: { ...DEFAULT_VOLUMES, music: 1 },
       radioStation: 'krsh-99-1',
+      policeRadio: true,
     });
     const data = new Map<string, string>();
     const store = { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) };
     const pref = new AudioPreference(store);
-    pref.save({ volumes: { ...DEFAULT_VOLUMES, engines: 0.3 }, radioStation: RADIO_OFF });
-    expect(pref.load()).toEqual({ volumes: { ...DEFAULT_VOLUMES, engines: 0.3 }, radioStation: RADIO_OFF });
+    pref.save({ volumes: { ...DEFAULT_VOLUMES, engines: 0.3 }, radioStation: RADIO_OFF, policeRadio: false });
+    expect(pref.load()).toEqual({ volumes: { ...DEFAULT_VOLUMES, engines: 0.3 }, radioStation: RADIO_OFF, policeRadio: false });
   });
 });

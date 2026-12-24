@@ -4,6 +4,7 @@ import type { NetworkStatusSnapshot } from '../../network/RealtimeClient';
 import type { CityMapLayout } from '@metro/sim/game/cityBake';
 import type { CitySelection } from '../services/CityPreference';
 import type { TelemetrySnapshot } from '../gameWorld';
+import type { PoliceRadioKind } from '@metro/sim/ecs/events';
 import type { MissionKind } from '@metro/sim/game/missions';
 import { GameEventBus } from './GameEventBus';
 
@@ -39,6 +40,8 @@ export interface GameEventMap {
   MISSION_COMPLETED: { missionId: string; kind: MissionKind; elapsedSec: number; wonRace: boolean };
   /** A wrecked car was repaired to half at the roadside. */
   CAR_PATCHED_UP: undefined;
+  /** A line over the police radio, seen from the player's car. */
+  POLICE_RADIO: { kind: PoliceRadioKind; text: string };
   /** A class race put the player in another car (theirs was of another class). */
   CAR_SWAPPED: { vehicleId: string; carName: string; classLabel: string; missionTitle: string };
   /** Time trial runs kept while offline were sent, and this is what the server made of them. */

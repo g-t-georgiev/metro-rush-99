@@ -37,6 +37,7 @@
     "tyre-dirt": "tyre.dirt",
     "tyre-wade": "tyre.wade",
     "radio-tune": "radio.tune",
+    "police-radio": "radio.police",
     "horn": "horn.car",
     "checkpoint": "ui.checkpoint",
     "finish": "ui.finish"

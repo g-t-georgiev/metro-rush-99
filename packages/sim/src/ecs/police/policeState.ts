@@ -4,6 +4,7 @@ import { RaycastVehicle } from '../../engine/physics';
 import { policeTuningFor } from '../../game/content/policeTuning';
 import { DifficultyTier } from '../../game/missions';
 import type { PoliceBrainComponent } from '../components';
+import type { PoliceRadioKind } from '../events';
 import { ChaseRoleCandidate, PoliceHeatLevel, RoadblockSite, TeamFrame } from '../../game/policeTactics';
 import { VelocityCameraFrustum } from '../../game/trafficBubble';
 import { PersonOnRoad, TrafficObstacle } from '../../game/trafficRules';
@@ -79,6 +80,8 @@ export class PoliceState {
   /** How many cars the chase takes now, and whether there is no free one near enough to call (PoliceDispatchSystem). */
   public wantedCars = 0;
   public shortOfCars = false;
+  /** What there is to say over the radio this step (PoliceRadioSystem). */
+  public readonly calls: { kind: PoliceRadioKind; x: number; z: number }[] = [];
   /** The roadblock currently set up ahead of the player, if any. */
   public roadblock: ActiveRoadblock | null = null;
   /**

@@ -33,6 +33,10 @@
     "hiddenSec": [10, 17, 25],
     "lingerSec": 4
   },
+  "radio": {
+    "lostSec": 1.5,
+    "againSec": 8
+  },
   "search": {
     "speedMs": 23,
     "startM": 30,

@@ -45,6 +45,12 @@ const sections = {
     hiddenSec: PerHeat.describe('out of every cop\'s sight for this long and the chase is over, by heat'),
     lingerSec: NonNegative.describe('lights off, a cop still drives on to where it was looking for this long'),
   }),
+  radio: z
+    .strictObject({
+      lostSec: NonNegative.describe('they say they lost the player after this long out of sight, s'),
+      againSec: NonNegative.describe('at least this long between two lines about cars being sent, s'),
+    })
+    .describe('what the player hears of the police radio'),
   search: z.strictObject({
     speedMs: Positive.describe('how fast they look, m/s'),
     startM: Positive.describe('they look this far round where the player was last seen at first, m'),
@@ -189,6 +195,7 @@ const TierNumbers = z.strictObject({
   standby: sections.standby.partial().optional(),
   dispatch: sections.dispatch.partial().optional(),
   lose: sections.lose.partial().optional(),
+  radio: sections.radio.partial().optional(),
   search: sections.search.partial().optional(),
   heat: sections.heat.partial().optional(),
   chase: sections.chase.partial().optional(),

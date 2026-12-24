@@ -52,6 +52,8 @@ export class PoliceDispatchSystem extends System {
     }
     if (this.waitSec > 0 || nearestM > dispatch.startM + dispatch.growMs * s.chaseAgeSec) return;
     joinChase(world.requireComponent(nearest, PoliceBrainComponent), loseAfterSec);
+    const { position: from } = world.requireComponent(nearest, KinematicBodyComponent).body;
+    s.calls.push({ kind: 'sent', x: from.x, z: from.z });
     this.waitSec = dispatch.againSec;
   }
 }

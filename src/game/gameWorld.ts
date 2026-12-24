@@ -59,8 +59,9 @@ import { getLevel, timeTrialTrack } from '@metro/sim/game/content/levels';
 import { getTheme } from '@metro/sim/game/content/themes';
 import { themeSoundResolver } from './content/sounds';
 import type { CitySelection } from './services/CityPreference';
-import { AgentCrashEvent, AgentPropSmashEvent, HonkEvent } from '@metro/sim/ecs/events';
+import { AgentCrashEvent, AgentPropSmashEvent, HonkEvent, PoliceRadioEvent } from '@metro/sim/ecs/events';
 import { honkVolume } from '@metro/sim/game/honkRules';
+import { policeRadioLine } from './policeRadio';
 import { policeSmoke } from './policeSmoke';
 import { collectWorldSounds, musicIntensity } from './worldSounds';
 import { findStation } from './content/stations';
@@ -949,6 +950,10 @@ export class GameWorld {
     this.settings.setRadioStation(stationId);
   }
 
+  public togglePoliceRadio(): void {
+    this.settings.togglePoliceRadio();
+  }
+
   public cycleRadio(): void {
     this.settings.cycleRadio();
   }
@@ -1496,6 +1501,17 @@ export class GameWorld {
     }
   }
 
+  /** What the police say this step, on screen with a crackle. */
+  private playPoliceRadio(): void {
+    if (!this.settings.get().policeRadio) return;
+    for (const call of this.ecs.events.read(PoliceRadioEvent)) {
+      quat.getForward(this.radioFwd, this.vehicle.rotation);
+      const text = policeRadioLine(call, this.vehicle.position, Math.atan2(-this.radioFwd.x, -this.radioFwd.z));
+      this.audio.playPoliceRadio(call.kind === 'block');
+      this.events.emit('POLICE_RADIO', { kind: call.kind, text });
+    }
+  }
+
   private distanceTo(h: HonkEvent): number {
     return Math.hypot(h.x - this.vehicle.position.x, h.z - this.vehicle.position.z);
   }
@@ -1747,6 +1763,7 @@ export class GameWorld {
     }
     this.playHorns();
     this.playAgentCrashes();
+    this.playPoliceRadio();
     if (stepEvents.splashed) this.splash();
     if (stepEvents.repaired) this.events.emit('CAR_PATCHED_UP');
     if (stepEvents.busted) this.audio.playCheckpoint(false);
@@ -2015,6 +2032,7 @@ export class GameWorld {
     this.audio.setMusicIntensity(musicIntensity(this.sim.anyPoliceChasing, speedMs));
   };
 
+  private readonly radioFwd = vec3.create();
   private readonly puffDamageSmoke = (x: number, y: number, z: number, healthRatio: number): void => this.particles.spawnDamageSmoke(x, y, z, healthRatio);
 
   private applyReplayPoses(_timeSec: number): void {

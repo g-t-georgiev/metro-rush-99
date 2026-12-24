@@ -422,8 +422,11 @@ skill says something else, these rules win:
   and the cars and lamp posts in its way, which `game/passTraffic.ts` steers it round or
   has it brake for (`pass`). Never give a cop more engine or grip than its car has.
   `src/ecs/police/` in `@metro/sim` has one system per job (sight, heat,
-  dispatch, roadblock, team, standby, patrol, chase) over one `PoliceState`; `PolicePursuitSystem`
+  dispatch, roadblock, team, standby, patrol, chase, radio) over one `PoliceState`; `PolicePursuitSystem`
   runs them in that order and is what the rest of the game talks to.
+  What the player hears of the police radio goes through `state.calls`:
+  `PoliceRadioSystem` picks one (`PoliceRadioEvent`), `src/game/policeRadio.ts` words it
+  as seen from the player's car, `PoliceRadioNotice` shows it.
   `PoliceRecoverySystem` puts cops left behind back on a street out of sight
   (or drops them when enough others are near) and wrecked ones back on patrol;
   it never moves a car in view. A wrecked cop (`PoliceBrainComponent.wrecked`)
