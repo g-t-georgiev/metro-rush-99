@@ -149,7 +149,9 @@ skill says something else, these rules win:
   for a steep one);
   a raised road's outline is its ribbon (`deckRibbon.ts`, `bake.deckRibbons`):
   two that run on into each other share one slanted end line and one width, and
-  a wide road narrows over 4 m per metre before a narrow one. Drawing
+  a wide road narrows over 4 m per metre before a narrow one, at a junction only
+  on the side where the narrow one goes on (`endHalves`), so that no junction rail
+  stands across a lane (`tests/rampRails.test.ts` allows none). Drawing
   (`src/engine/deckMesh.ts`), rails, colliders, wedges, walls and lamps all read
   it, so take an edge from `ribbonPoint` and never from `halfWidth` alone;
   `deckBends.ts` rounds sharp bends into short pieces when the road graph is

@@ -5,7 +5,7 @@ import { slabHeightAt, SlabRoad, SlabSurface } from '../engine/slabSurface';
 import { BoxGrid } from './boxGrid';
 import { bakeDeckWalls, DECK_OPEN_FROM_M, DECK_THICKNESS_M, DeckWall } from './deckWalls';
 import { bakeDeckWedges, DeckWedge, WedgeIndex } from './deckWedges';
-import { bakeDeckRibbons, type DeckRibbon, type DeckRibbons, insideRibbon, NARROWING, ribbonEndHalf, ribbonJoinedAt, ribbonPoint } from './deckRibbon';
+import { bakeDeckRibbons, type DeckRibbon, type DeckRibbons, GOES_ON_FROM, halfOn, insideRibbon, NARROWING, ribbonEndHalf, ribbonJoinedAt, ribbonPoint, ROUND_BEND_FROM, SIDE_BY_SIDE, U_TURN_FROM } from './deckRibbon';
 import { insideOutline, type PadOutline } from './padOutline';
 import type { CityRoadNode } from './cityBake';
 import { CityRoadEdge, DECK_MIN_Y_M, distanceToEdge, edgeHeightAt, edgesNear, isDeckEdge, isWithin, nodeY, ROAD_LEVEL_M } from './roadNetwork';
@@ -159,17 +159,19 @@ export function computeUnifiedJunctionPadPolygon(
     const rx = uz;
     const rz = -ux;
     const ribbon = ribbons?.get(e);
-    const halfWidth = ribbon ? ribbonEndHalf(ribbon, nodeId) : e.halfWidth;
-    const hw = Math.max(0.5, halfWidth - inset);
-    roads.push({ e, angle: Math.atan2(dx, dz), reach: hw, ux, uz, halfWidth });
+    const half = (side: 1 | -1) => Math.max(0.5, (ribbon ? ribbonEndHalf(ribbon, nodeId, side) : e.halfWidth) - inset);
+    const [right, left] = [half(1), half(-1)];
+    roads.push({ e, angle: Math.atan2(dx, dz), near: right, far: left, ux, uz, halfWidth: Math.max(right, left) + inset });
     const joined = ribbon !== undefined && ribbonJoinedAt(ribbon, nodeId);
     // Where one road runs on into the next the slab only evens out their heights, out to the mitred corners.
     if (joined) for (const side of [-1, 1] as const) corners.push(ribbonPoint(ribbon, side, e.a === nodeId ? 0 : 1, inset));
     // Slightly pull forward along each outgoing edge so the pad seats cleanly under adjacent slabs.
     // Between two roads nearly in line only the gap outside the bend needs filling: on a slope a longer flat slab would stick out.
     const fwd = slight || joined ? 0.15 : Math.min(len * 0.25, 0.9);
-    corners.push({ x: n.x + ux * fwd + rx * hw, z: n.z + uz * fwd + rz * hw });
-    corners.push({ x: n.x + ux * fwd - rx * hw, z: n.z + uz * fwd - rz * hw });
+    // A road that narrows on from here does so within that little way too.
+    const taper = joined ? fwd / NARROWING : 0;
+    corners.push({ x: n.x + ux * fwd + rx * (right - taper), z: n.z + uz * fwd + rz * (right - taper) });
+    corners.push({ x: n.x + ux * fwd - rx * (left - taper), z: n.z + uz * fwd - rz * (left - taper) });
   }
   // The rounded outside of a bend, which carries a rail.
   roads.sort((a, b) => a.angle - b.angle);
@@ -377,8 +379,6 @@ const joinedAt = (ribbons: DeckRibbons | undefined, e: CityRoadEdge, id: number)
   return ribbon !== undefined && ribbonJoinedAt(ribbon, id);
 };
 
-/** A bend this sharp or sharper, measured round its outside, is rounded, as is a dead end (cars turn there); a gentler one gets a straight rail. */
-const ROUND_BEND_FROM = Math.PI * 1.12;
 
 interface PadRoad {
   e: CityRoadEdge;
@@ -386,8 +386,9 @@ interface PadRoad {
   angle: number;
   ux: number;
   uz: number;
-  /** How far the slab reaches to either side of it. */
-  reach: number;
+  /** How far the slab reaches to its side of increasing angle, and to the other. */
+  near: number;
+  far: number;
   halfWidth: number;
 }
 
@@ -417,11 +418,11 @@ function turnRoom(n: { x: number; z: number }, roads: readonly PadRoad[]): Array
 }
 
 /** The outside of a bend, from one road's outer rail round the node to the next one's: a full lane's width out all the way. */
-function bendArc(n: { x: number; z: number }, road: { angle: number; reach: number }, next: { reach: number }, sweep: number): Array<{ x: number; z: number }> {
+function bendArc(n: { x: number; z: number }, road: { angle: number; near: number }, next: { far: number }, sweep: number): Array<{ x: number; z: number }> {
   const steps = Math.max(1, Math.ceil((sweep - Math.PI) / (Math.PI / 6)));
   return Array.from({ length: steps + 1 }, (_, k) => {
     const angle = road.angle + Math.PI / 2 + ((sweep - Math.PI) * k) / steps;
-    const reach = road.reach + ((next.reach - road.reach) * k) / steps;
+    const reach = road.near + ((next.far - road.near) * k) / steps;
     return { x: n.x + Math.sin(angle) * reach, z: n.z + Math.cos(angle) * reach };
   });
 }
@@ -453,8 +454,6 @@ const FORK_JOIN_M = 8;
 const NOSE_M = 1.6;
 /** A road's rail that starts this close to a corner's end is joined to it. */
 const RAIL_GAP_M = 4;
-/** Roads that leave a node within this angle of each other run side by side at first. */
-const SIDE_BY_SIDE = 0.45;
 
 /**
  * The holes in the rails round a raised node: going round it, from the last
@@ -476,13 +475,14 @@ export function openCorners(
       const other = nodes[e.a === n.id ? e.b : e.a];
       const angle = Math.atan2(other.x - n.x, other.z - n.z);
       const ribbon = ribbons?.get(e);
-      return { e, angle, reach: Math.max(0.5, (ribbon ? ribbonEndHalf(ribbon, n.id) : e.halfWidth) - RAIL_VIS_W * 0.5), length: Math.hypot(other.x - n.x, other.z - n.z), rail: railStart(e) };
+      const half = (side: 1 | -1) => Math.max(0.5, (ribbon ? ribbonEndHalf(ribbon, n.id, side) : e.halfWidth) - RAIL_VIS_W * 0.5);
+      return { e, angle, near: half(1), far: half(-1), length: Math.hypot(other.x - n.x, other.z - n.z), rail: railStart(e) };
     })
     .sort((a, b) => a.angle - b.angle);
   /** A point along a road from the node, on its rail line: side 1 is the one of increasing angle. */
   const railPoint = (road: (typeof roads)[number], side: 1 | -1, along: number) => ({
-    x: n.x + Math.sin(road.angle) * along + Math.cos(road.angle) * road.reach * side,
-    z: n.z + Math.cos(road.angle) * along - Math.sin(road.angle) * road.reach * side,
+    x: n.x + Math.sin(road.angle) * along + Math.cos(road.angle) * (side === 1 ? road.near : -road.far),
+    z: n.z + Math.cos(road.angle) * along - Math.sin(road.angle) * (side === 1 ? road.near : -road.far),
   });
   const corners: Corner[] = [];
   const addCorner = (from: Corner['from'], to: Corner['to'], mid: number, over: CityRoadEdge[], y0 = nodeY(n), y1 = nodeY(n)) => {
@@ -493,19 +493,19 @@ export function openCorners(
     corners.push({ from, to, y0, y1, outX: ax * sign, outZ: az * sign, over });
   };
   /** Where roads leave side by side, the one whose edge is furthest out on that side. */
-  const outermost = (road: (typeof roads)[number]) =>
+  const outermost = (road: (typeof roads)[number], side: 'near' | 'far') =>
     roads.reduce((best, r) => {
       const turn = Math.atan2(Math.sin(r.angle - road.angle), Math.cos(r.angle - road.angle));
-      const out = (q: typeof r) => q.reach * Math.cos(q.angle - road.angle);
+      const out = (q: typeof r) => q[side] * Math.cos(q.angle - road.angle);
       return Math.abs(turn) < SIDE_BY_SIDE && out(r) > out(best) + 0.01 && r.e !== best.e ? r : best;
     }, road);
   roads.forEach((first, i) => {
     const second = roads[(i + 1) % roads.length];
     const sweep = second.angle - first.angle + (i + 1 < roads.length ? 0 : Math.PI * 2);
-    const wide = sweep >= Math.PI * 0.95 && roads.length > 1;
-    const road = wide ? outermost(first) : first;
-    const next = wide ? outermost(second) : second;
-    const fork = sweep < Math.PI * 0.95;
+    const wide = sweep >= GOES_ON_FROM && roads.length > 1;
+    const road = wide ? outermost(first, 'near') : first;
+    const next = wide ? outermost(second, 'far') : second;
+    const fork = sweep < GOES_ON_FROM;
     // A road's own rail starts a little way from the node: carry the corner on to it, so no rail end faces the traffic.
     const joinOwnRails = (fromAlong: number, toAlong: number) => {
       const mid = road.angle + sweep * 0.5;
@@ -527,7 +527,7 @@ export function openCorners(
       toAlong = next.rail.far;
       if (!Number.isFinite(fromAlong + toAlong)) return;
     } else {
-      const narrower = road.reach - next.reach;
+      const narrower = road.near - next.far;
       if (narrower > 0) fromAlong = Math.min(narrower * NARROWING, road.length * 0.5);
       else toAlong = Math.min(-narrower * NARROWING, next.length * 0.5);
       // Cars that turn here swing out over the corner: the narrowing then ends as far down the narrow road as keeps it clear of them.
@@ -551,7 +551,7 @@ export function openCorners(
     if (fromAlong > 0) replaces.push({ e: road.e, side: 'near', along: fromAlong });
     if (toAlong > 0) replaces.push({ e: next.e, side: 'far', along: toAlong });
     // The wide road first.
-    if (road.reach < next.reach) replaces.reverse();
+    if (road.near < next.far) replaces.reverse();
     if (replaces.length > 0) corners[count].replaces = replaces;
   });
   return corners;
@@ -561,8 +561,6 @@ export function openCorners(
 const LANE_EDGE_M = 1.4;
 /** How far from the road's edge a rail that is cut short may end. */
 const LOOSE_END_M = 1.2;
-/** Turning sharper than this from one road into another is a U-turn, not a lane. */
-const U_TURN_FROM = 2.2;
 
 /** Two roads that part at a smaller angle than this make a U-turn (as a cosine). */
 const U_TURN_COS = Math.cos(Math.PI - U_TURN_FROM);
@@ -1046,7 +1044,7 @@ function dropLoneRails(nodes: readonly CityRoadNode[], decks: readonly CityRoadE
 /** The shape of a slab that is no plain box, round the middle of its road: what is drawn, and a little more at an end where it meets a junction. */
 function solidOutline(r: DeckRibbon, centreX: number, centreZ: number): PadOutline | null {
   const { sections, edge } = r;
-  const plain = (s: (typeof sections)[number]) => Math.abs(s.slant) * s.half < PLAIN_BOX_M && edge.halfWidth - s.half < PLAIN_BOX_M;
+  const plain = (s: (typeof sections)[number]) => ([-1, 1] as const).every((side) => Math.abs(s.slant) * halfOn(s, side) < PLAIN_BOX_M && edge.halfWidth - halfOn(s, side) < PLAIN_BOX_M);
   if (sections.every(plain)) return null;
   const [ox, oz] = [r.x - centreX, r.z - centreZ];
   const last = r.outline.length - 1;
@@ -1091,7 +1089,7 @@ export function* roadDeckSteps(nodes: readonly CityRoadNode[], edges: readonly C
     const yaw = Math.atan2(-dx, -dz);
     const [centreX, centreZ] = [(lo.x + hi.x) * 0.5, (lo.z + hi.z) * 0.5];
     const shape = solidOutline(ribbon, centreX, centreZ);
-    const overM = Math.max(DECK_OVERLAP_M, ...ribbon.sections.map((s) => Math.abs(s.slant) * s.half));
+    const overM = Math.max(DECK_OVERLAP_M, ...ribbon.sections.map((s) => Math.abs(s.slant) * Math.max(...s.halves)));
     const slab = createRampCollider(centreX, nodeY(lo) - slope * overM, centreZ, e.halfWidth * 2, rise + slope * overM * 2, len + overM * 2, yaw, true);
     colliders.push(shape ? { ...slab, padOutline: shape, padRimM: SHAPE_RIM_M } : slab);
 

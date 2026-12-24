@@ -151,9 +151,21 @@ describe('one bend', () => {
     easeDeckWidths(nodes, edges);
     expect(edges[0].halfWidth).toBe(5);
     const wide = bakeDeckRibbons(nodes, edges).get(edges[0])!;
-    expect(wide.sections.map((s) => s.half)).toEqual([5, 5, 3]);
+    expect(wide.sections.map((s) => s.halves)).toEqual([[5, 5], [5, 5], [3, 3]]);
     expect(insideRibbon(wide, 4.9, -40)).toBe(true);
     expect(insideRibbon(wide, 4.9, -57)).toBe(false);
+    // Where the narrow road leaves a junction, only the side by it comes in: a wide road goes on along the other.
+    const fork: CityRoadNode[] = [
+      { id: 0, x: 0, z: 0, y: 6, neighbors: [1] },
+      { id: 1, x: 0, z: -60, y: 6, neighbors: [0, 2, 3] },
+      { id: 2, x: -30, z: -120, y: 6, neighbors: [1] },
+      { id: 3, x: 30, z: -120, y: 6, neighbors: [1] },
+    ];
+    const road = (a: number, b: number, halfWidth: number): CityRoadEdge => ({ ...edges[0], a, b, halfWidth });
+    const roads = [road(0, 1, 8), road(1, 2, 8), road(1, 3, 3)];
+    const [left, right] = bakeDeckRibbons(fork, roads).get(roads[0])!.sections.slice(-1)[0].halves;
+    expect(Math.max(left, right)).toBe(8);
+    expect(Math.min(left, right)).toBeLessThan(7);
     // Too short to narrow by so much, it is narrower all along.
     edges[0].halfWidth = 13;
     easeDeckWidths(nodes, edges);

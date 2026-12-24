@@ -23,7 +23,7 @@ const STEP_M = 2;
 /** Lower than this nobody feels it. */
 const MIN_STEP_M = 0.04;
 /** Past a rim a road that simply runs on downhill is already this much lower. */
-const MIN_RIM_STEP_M = 0.12;
+const MIN_RIM_STEP_M = 0.08;
 /** A road further below than this is another level, not a step down (`SLAB_STEP_M` in physics.ts). */
 const MAX_STEP_M = 1.75;
 /** Metres down per metre across. A car may come at it head on, at a junction: any steeper and it is thrown up. */
@@ -190,8 +190,8 @@ export function* bakeDeckWedges({ nodes, decks, groundRoads, pads, slabs, ribbon
     for (const [n, end] of [[a, -1], [b, 1]] as const) {
       if (ribbonJoinedAt(ribbon, n.id)) continue;
       const [outX, outZ] = [((b.x - a.x) / length) * end, ((b.z - a.z) / length) * end];
-      const corner = (side: number) => ({ x: n.x + outZ * e.halfWidth * side, z: n.z - outX * e.halfWidth * side });
-      follow({ from: corner(-1), to: corner(1), outX, outZ, height: () => n.y ?? 0, road: e, pad: n.id, rimM: RIM_M });
+      const corner = (side: -1 | 1) => ribbonPoint(ribbon, side, end < 0 ? 0 : 1);
+      follow({ from: corner(end < 0 ? 1 : -1), to: corner(end), outX, outZ, height: () => n.y ?? 0, road: e, pad: n.id, rimM: RIM_M });
     }
   }
   const joined = new Set([...ribbons.values()].flatMap((r) => [r.edge.a, r.edge.b].filter((id) => ribbonJoinedAt(r, id))));
