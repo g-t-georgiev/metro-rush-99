@@ -1,0 +1,19 @@
+{
+  "$schema": "../../schema/structure.schema.json",
+  "format": "metro-rush/structure",
+  "version": 1,
+  "id": "police_barrier",
+  "name": "Police barrier",
+  "kind": "prop",
+  "mesh": {
+    "type": "procedural",
+    "builder": "barrier"
+  },
+  "size": [1.6, 0.96, 0.5],
+  "collider": "none",
+  "breakable": {
+    "mass": 600,
+    "breakImpulse": 0,
+    "radius": 0.6
+  }
+}

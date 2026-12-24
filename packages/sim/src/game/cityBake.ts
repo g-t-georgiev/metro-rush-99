@@ -299,7 +299,7 @@ const SURFACE_MAP: Partial<Record<GroundSurface, { kind: CityBlockRect['kind']; 
   grass: { kind: 'park', color: '#2e7d32', material: 'grass' },
   plaza: { kind: 'plaza', color: '#64748b', material: 'paving' },
 };
-const PROP_KINDS: Record<string, PropKind> = { crate: 'crate', barrel: 'barrel', pole: 'pole', hydrant: 'hydrant' };
+const PROP_KINDS: Record<string, PropKind> = { crate: 'crate', barrel: 'barrel', pole: 'pole', hydrant: 'hydrant', barrier: 'barrier' };
 
 /**
  * One road node per intersection, linked to its grid neighbours. Where a river
@@ -1018,7 +1018,7 @@ function onSidewalk(bake: CityBake, x: number, z: number): boolean {
 }
 
 /** Whether (x, z) is on a road at street level (a grid road or a path). */
-function onGroundRoad(bake: CityBake, x: number, z: number): boolean {
+export function onGroundRoad(bake: CityBake, x: number, z: number): boolean {
   const nodes = bake.roadGraph.nodes;
   for (const e of edgesNear(nodes, bake.groundEdges, x, z)) if (distanceToEdge(nodes, e, x, z) <= e.halfWidth) return true;
   return false;

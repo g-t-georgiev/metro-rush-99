@@ -973,6 +973,7 @@ export class Simulation {
       }
     }
     this.police.roadblock = null;
+    this.city.roadBarriers.clear();
     if (m.kind !== 'escape') {
       this.police.escape = null;
       return;

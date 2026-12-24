@@ -27,6 +27,7 @@ import {
   teamPlace,
 } from '../game/policeTactics';
 import { roadblockSlots } from '../game/roadblockShape';
+import { barriersBeside, groundBeside } from '../game/roadBarriers';
 import { NearbyIndex } from '../game/nearbyIndex';
 import {
   buildSidewalkNetwork,
@@ -2111,6 +2112,8 @@ export class PolicePursuitSystem extends System {
       return;
     }
 
+    // What is left of the last one goes once nobody sees it.
+    city.roadBarriers?.clearUnseen(inView);
     if (!this.anyChasing || this.searching || this.heatLevel < this.tuning.roadblock.minHeat || this.roadblockCooldown > 0) return;
     // Try again shortly if there's nowhere to put one right now.
     this.roadblockCooldown = 2;
@@ -2161,6 +2164,11 @@ export class PolicePursuitSystem extends System {
       const brain = world.requireComponent(id, PoliceBrainComponent);
       brain.roadblock = true;
       brain.role = 'blocker';
+    }
+    // Raised roads have rails instead.
+    if (city.roadBarriers && Math.abs(roadY) < 0.1) {
+      const poses = barriersBeside(site, slots, { lengthM: carLength, widthM: carWidth }, city.roadBarriers.size, this.tuning.roadblock.closeBesideM, this.tuning.roadblock.maxGapM, groundBeside(city));
+      city.roadBarriers.setOut(poses);
     }
     this.roadblock = { site, cops: available, age: 0 };
     this.roadblockCooldown = this.heatLevel >= 3 ? this.tuning.roadblock.againTopSec : this.tuning.roadblock.againSec;

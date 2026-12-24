@@ -23,6 +23,7 @@ export class PropGrid {
     this.used.length = 0;
     for (let i = 0; i < this.props.length; i++) {
       const p = this.props[i];
+      if (p.stored) continue;
       const k = cellKey(Math.floor(p.position.x / this.cellSize), Math.floor(p.position.z / this.cellSize));
       let cell = this.cells.get(k);
       if (!cell) {

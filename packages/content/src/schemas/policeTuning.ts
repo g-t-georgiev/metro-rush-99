@@ -101,6 +101,7 @@ const sections = {
     openMarginM: z.tuple([Positive, Positive]).refine(([lo, hi]) => lo <= hi, 'from the least to the most').describe('there is one way through, this much wider than the player\'s car, m, from the least to the most'),
     kerbShare: NonNegative.max(1).describe('how often that way is at the kerb (0..1), where the pavement makes it easier; a car alone always leaves it there'),
     maxGapM: Positive.max(1.5).describe('no other gap between the cars, or a car and the kerb, is wider than this, m; the narrowest car is 1.52 wide'),
+    closeBesideM: NonNegative.max(8).describe('barriers close this much of the ground beside the road too, either side, m; 0 leaves it open'),
     maxCars: z.number().int().min(1).max(6).describe('a road that needs more cars than this is not blocked'),
     maxTurnDeg: NonNegative.max(40).describe('its cars stand turned up to this far off straight across'),
     maxStaggerM: NonNegative.max(4).describe('and up to this far ahead of each other, m'),

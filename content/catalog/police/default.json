@@ -88,6 +88,7 @@
     "openMarginM": [0.8, 1.3],
     "kerbShare": 0.5,
     "maxGapM": 1.4,
+    "closeBesideM": 0,
     "maxCars": 4,
     "maxTurnDeg": 24,
     "maxStaggerM": 2.4,
@@ -128,7 +129,7 @@
       "chase": {"speedMs": 43, "lungeFactor": 1.3},
       "team": {"cars": [1, 3, 4], "squeezeAgainSec": 5},
       "nudge": {"againSec": 6},
-      "roadblock": {"againSec": 20, "againTopSec": 14, "openMarginM": [0.3, 0.5], "kerbShare": 0},
+      "roadblock": {"againSec": 20, "againTopSec": 14, "openMarginM": [0.3, 0.5], "kerbShare": 0, "closeBesideM": 4},
       "catchUp": {"againSec": 6}
     }
   }

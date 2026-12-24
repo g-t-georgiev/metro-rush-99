@@ -276,7 +276,8 @@ export interface TelemetrySources {
   settings: Readonly<WorldSettings>;
   missions: MissionManager;
   city: {
-    props: { length: number };
+    /** The level's own breakables, without the police barriers in store. */
+    bake: { props: { length: number } };
     drawbridgeOpenRatio: number;
     drawbridge?: unknown;
     trainPose: { x: number; z: number };
@@ -408,7 +409,7 @@ export function buildTelemetry(src: TelemetrySources): TelemetrySnapshot {
     isDrifting: vehicle.isDrifting,
     airborne: vehicle.groundedCount === 0,
     propsSmashed: vehicle.propsSmashed,
-    totalProps: src.city.props.length,
+    totalProps: src.city.bake.props.length,
     topSpeedKmh: src.topSpeedKmh,
     cameraMode: settings.cameraMode,
     wideFov: settings.wideFov,
