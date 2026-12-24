@@ -124,6 +124,7 @@ export class PoliceRoadblockSystem extends System {
       const poses = barriersBeside(site, slots, { lengthM: carLength, widthM: carWidth }, city.roadBarriers.size, s.tuning.roadblock.closeBesideM, s.tuning.roadblock.maxGapM, groundBeside(city));
       city.roadBarriers.setOut(poses);
     }
+    s.calls.push({ kind: 'block', x: site.x, z: site.z });
     s.roadblock = { site, cops: available, slots, age: 0 };
     this.roadblockCooldown = s.heatLevel >= 3 ? s.tuning.roadblock.againTopSec : s.tuning.roadblock.againSec;
   }

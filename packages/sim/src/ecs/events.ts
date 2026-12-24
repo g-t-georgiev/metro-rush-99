@@ -52,3 +52,17 @@ export class AgentPropSmashEvent {
     public readonly z: number,
   ) {}
 }
+
+/** What the police radio tells: one more car is sent, a roadblock is set up, or they lost sight of the player. */
+export type PoliceRadioKind = 'sent' | 'block' | 'lost';
+
+/** The police said something over the radio this step. */
+export class PoliceRadioEvent {
+  public static readonly typeName = 'PoliceRadioEvent';
+  constructor(
+    public readonly kind: PoliceRadioKind,
+    /** Where the car or the roadblock is, or where the player was last seen. */
+    public readonly x: number,
+    public readonly z: number,
+  ) {}
+}

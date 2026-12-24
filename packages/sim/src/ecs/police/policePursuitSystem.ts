@@ -10,6 +10,7 @@ import { PoliceDispatchSystem } from './policeDispatchSystem';
 import { PoliceDriving } from './policeDriving';
 import { PoliceHeatSystem } from './policeHeatSystem';
 import { PolicePatrolSystem } from './policePatrolSystem';
+import { PoliceRadioSystem } from './policeRadioSystem';
 import { liftRoadblock, PoliceRoadblockSystem } from './policeRoadblockSystem';
 import { PoliceSightSystem } from './policeSightSystem';
 import { PoliceStandbySystem } from './policeStandbySystem';
@@ -42,6 +43,7 @@ export class PolicePursuitSystem extends System {
       new PoliceStandbySystem(state),
       new PolicePatrolSystem(state),
       new PoliceChaseSystem(state, new PoliceDriving(state)),
+      new PoliceRadioSystem(state),
     ];
   }
 

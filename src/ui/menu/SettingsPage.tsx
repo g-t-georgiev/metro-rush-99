@@ -212,6 +212,7 @@ function AudioMixer() {
     ui: Math.round(s.volumes.ui * 100),
     music: Math.round(s.volumes.music * 100),
     radioStation: s.radioStation,
+    policeRadio: s.policeRadio,
     audioMuted: s.audioMuted,
   }));
   const stations = [...radioStations().map((st) => st.id), RADIO_OFF];
@@ -232,6 +233,9 @@ function AudioMixer() {
           </button>
         ))}
       </div>
+      <button type="button" onClick={() => world?.togglePoliceRadio()} aria-pressed={t.policeRadio} className={`${choiceClass(t.policeRadio)} w-full`}>
+        {t.policeRadio ? 'Police radio on' : 'Police radio off'}
+      </button>
     </div>
   );
 }
