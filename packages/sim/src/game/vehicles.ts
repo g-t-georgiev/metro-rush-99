@@ -102,6 +102,11 @@ export const VEHICLE_CATALOG: readonly VehicleArchetypeSpec[] = buildVehicleRost
 /** The cars a player can pick in the garage, in garage order. */
 export const VEHICLE_ROSTER: readonly VehicleArchetypeSpec[] = VEHICLE_CATALOG.filter((v) => v.roles.includes('player'));
 
+/** Whether it is a police car: only cops drive those, and the player if it is unlocked, so whoever hits one knows what comes. */
+export function isPoliceCar(spec: Pick<VehicleArchetypeSpec, 'roles'>): boolean {
+  return spec.roles.includes('police');
+}
+
 /** Any catalog vehicle by id, AI-only variants included; undefined when unknown. */
 export function findVehicleSpec(id: string): VehicleArchetypeSpec | undefined {
   return VEHICLE_CATALOG.find((v) => v.id === id);

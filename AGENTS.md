@@ -337,7 +337,9 @@ skill says something else, these rules win:
   test); level packs, play-tests and the editor are always checked in full. Vehicles live in
   `content/catalog/vehicles/*.json`; `packages/sim/src/game/vehicles.ts` flattens them into
   `VEHICLE_CATALOG` (all) and `VEHICLE_ROSTER` (the `player` role, for the
-  garage), and `visual.bodyStyle` picks the mesh builder. Every player car
+  garage), and `visual.bodyStyle` picks the mesh builder. A car with
+  the `police` role is for cops only (and the player): never put anyone else in
+  one (`isPoliceCar`; `tests/policeCars.test.ts`). Every player car
   has a `class` (compact, sport, heavy, special; the content check enforces
   it). A mission with `carClass` is a class race: `GameWorld` swaps the
   player into the first unlocked car of the class (`CAR_SWAPPED` event,

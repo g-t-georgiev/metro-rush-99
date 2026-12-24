@@ -218,6 +218,11 @@ export function checkCatalogReferences(catalog: ContentCatalog): string[] {
     const profile = vehicle.ai?.trafficProfile;
     if (profile && !catalog.get(ContentFormat.TrafficProfile, profile)) errors.push(`${source}: ai.trafficProfile: no traffic profile "${profile}"`);
     if (vehicle.roles.includes('player') && !vehicle.class) errors.push(`${source}: class: a player car needs a class`);
+    const { roles } = vehicle;
+    // Someone who rams a car with a light bar expects a cop in it.
+    if (roles.includes('police') && (roles.includes('traffic') || roles.includes('rival'))) {
+      errors.push(`${source}: roles: a police car cannot be a traffic or rival car too`);
+    }
     for (const [slot, id] of Object.entries(vehicle.audio ?? {})) {
       if (id && !catalog.get(ContentFormat.Sound, id)) errors.push(`${source}: ${formatPath(['audio', slot])}: no sound "${id}"`);
     }
