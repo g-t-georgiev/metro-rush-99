@@ -1,3 +1,6 @@
+import type { CityBake } from '@metro/sim/game/cityBake';
+import { ribbonJoinedAt } from '@metro/sim/game/deckRibbon';
+import { createRibbonDeckMeshes } from '../engine/deckMesh';
 import { runSteps, type Steps } from '@metro/sim/engine/steps';
 import { Material } from '@metro/content';
 import { mat4, Mat4, quat, vec3, Vec3 } from '@metro/sim/engine/math';
@@ -27,7 +30,7 @@ import { quayWalls } from '@metro/sim/game/river';
 import { AreaPolygon, triangulate } from '@metro/sim/game/areas';
 import { SignalLight, signalLight } from '@metro/sim/game/trafficRules';
 import { DECK_THICKNESS_M } from '@metro/sim/game/deckWalls';
-import { PILLAR_HALF_M, RAIL_VIS_W } from '@metro/sim/game/roadDecks';
+import { PILLAR_HALF_M, RAIL_VIS_W, railGoesOn } from '@metro/sim/game/roadDecks';
 import { SIDEWALK_M } from '@metro/sim/game/cityBake';
 import { RaisedRoadIndex } from './raisedRoads';
 import { signalMastScale } from './signalMasts';
@@ -307,32 +310,38 @@ export function* cityWorldSteps(
       tileOf(n.x, n.z).walk.push({ mesh: capMesh(e.halfWidth, 0.01), x: n.x, y: SIDEWALK_Y - 0.003, z: n.z });
     }
   }
+  const deckAt = new Map<number, Array<CityBake['deckEdges'][number]>>();
+  for (const e of bake.deckEdges) for (const id of [e.a, e.b]) deckAt.set(id, [...(deckAt.get(id) ?? []), e]);
+  const joinedDeck = (e: CityBake['deckEdges'][number], id: number): boolean => {
+    const ribbon = bake.deckRibbons.get(e);
+    return ribbon !== undefined && ribbonJoinedAt(ribbon, id);
+  };
+  const runWidth = new Map<number, number>();
+  for (const { run, edge } of bake.deckRibbons.values()) runWidth.set(run, Math.max(runWidth.get(run) ?? 0, edge.halfWidth));
   for (let di = 0; di < bake.deckEdges.length; di++) {
     if (di % 8 === 0) yield at('roadworks', 0.25 + (di / bake.deckEdges.length) * 0.2);
     const e = bake.deckEdges[di];
-    const A = roadNodes[e.a];
-    const B = roadNodes[e.b];
-    const ya = A.y ?? 0;
-    const yb = B.y ?? 0;
-    const dx = B.x - A.x;
-    const dz = B.z - A.z;
-    const len = Math.hypot(dx, dz);
-    if (len < 0.5) continue;
-    const railSpans = bake.deckSideRails.get(e) ?? [];
-    const { top, body } = createDeckMeshes(len, e.halfWidth, yb - ya, DECK_THICKNESS_M, DECK_RAIL_HEIGHT_M, RAIL_VIS_W, railSpans);
-    const mx = (A.x + B.x) * 0.5;
-    // Separate highway/ramp tiers cleanly so overlapping/merging decks never Z-fight at distance.
-    const tierOffset = (e.halfWidth >= 9 ? 0.042 : e.halfWidth >= 6 ? 0.026 : 0.012) + (di % 5) * 0.0018;
-    const my = (ya + yb) * 0.5 + tierOffset;
-    const mz = (A.z + B.z) * 0.5;
+    const ribbon = bake.deckRibbons.get(e);
+    if (!ribbon) continue;
+    const mx = (roadNodes[e.a].x + roadNodes[e.b].x) * 0.5;
+    const mz = (roadNodes[e.a].z + roadNodes[e.b].z) * 0.5;
+    const { top, body } = createRibbonDeckMeshes(ribbon, bake.deckSideRails.get(e) ?? [], mx, mz, {
+      thicknessM: DECK_THICKNESS_M,
+      railHeightM: DECK_RAIL_HEIGHT_M,
+      railWidthM: RAIL_VIS_W,
+      railGoesOn: (side, end) => railGoesOn(roadNodes, bake.deckEdges, bake.deckSideRails, ribbon, side, end),
+    });
+    // Separate highway/ramp tiers cleanly so overlapping/merging decks never Z-fight at distance; one height for a whole run.
+    const widest = runWidth.get(ribbon.run) ?? e.halfWidth;
+    const y = (widest >= 9 ? 0.042 : widest >= 6 ? 0.026 : 0.012) + (ribbon.run % 5) * 0.0018;
     const tile = tileOf(mx, mz);
-    const yaw = Math.atan2(dx, dz);
-    (e.oneWay ? tile.roadOneWay : tile.road).push({ mesh: top, x: mx, y: my, z: mz, yaw });
-    tile.concrete.push({ mesh: body, x: mx, y: my, z: mz, yaw });
+    (e.oneWay ? tile.roadOneWay : tile.road).push({ mesh: top, x: mx, y, z: mz });
+    tile.concrete.push({ mesh: body, x: mx, y, z: mz });
   }
   yield at('roadworks', 0.45);
   for (const [id, outline] of bake.deckPads) {
-    if (boundaryStubNodes.has(id)) continue;
+    // Where one road runs on into the next there is nothing between them to draw.
+    if (boundaryStubNodes.has(id) || deckAt.get(id)?.some((e) => joinedDeck(e, id))) continue;
     const n = roadNodes[id];
     const y = n.y ?? 0;
     // Recessed cleanly beneath the decks it joins.

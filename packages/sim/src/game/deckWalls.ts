@@ -2,6 +2,7 @@ import type { Steps } from '../engine/steps';
 import { createBoxCollider, StaticBoxCollider } from '../engine/physics';
 import { slabHeightAt, SlabSurface } from '../engine/slabSurface';
 import type { CityRoadNode } from './cityBake';
+import { type DeckRibbons, insideRibbon, ribbonPoint, ribbonShareAt } from './deckRibbon';
 import { insideOutline } from './padOutline';
 import { CityRoadEdge, edgeHeightAt, edgesNear, isWithin, nodeY } from './roadNetwork';
 
@@ -64,10 +65,11 @@ interface DeckPlan {
   groundRoads: readonly CityRoadEdge[];
   pads: ReadonlyMap<number, ReadonlyArray<Point>>;
   slabs: ReadonlyMap<number, SlabSurface>;
+  ribbons: DeckRibbons;
 }
 
 /** Walls round every space under the raised roads that is too low for a vehicle. A street that runs through it stays open. */
-export function* bakeDeckWalls({ nodes, decks, groundRoads, pads, slabs }: DeckPlan): Steps<DeckWall[]> {
+export function* bakeDeckWalls({ nodes, decks, groundRoads, pads, slabs, ribbons }: DeckPlan): Steps<DeckWall[]> {
   const walls: DeckWall[] = [];
   const lowPad = (id: number) => pads.has(id) && nodeY(nodes[id]) < DECK_OPEN_FROM_M;
   /** Whether the space below (x, z) is closed by a road that a car could cross over to from one at `y`. */
@@ -76,10 +78,7 @@ export function* bakeDeckWalls({ nodes, decks, groundRoads, pads, slabs }: DeckP
       if ([e.a, e.b].some((id) => lowPad(id) && nodeY(nodes[id]) > y - LEVEL_M && insideOutline(pads.get(id), x - nodes[id].x, z - nodes[id].z))) return true;
       const roadY = edgeHeightAt(nodes, e, x, z);
       if (roadY >= DECK_OPEN_FROM_M || roadY < y - LEVEL_M) return false;
-      const [a, b] = [nodes[e.a], nodes[e.b]];
-      const [dx, dz] = [b.x - a.x, b.z - a.z];
-      const t = ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1);
-      return t >= 0 && t <= 1 && isWithin(nodes, e, x, z, e.halfWidth);
+      return insideRibbon(ribbons.get(e), x, z);
     });
   /** Whether a wall at (x, z) would stand in a road that passes below one at `y`. */
   const inRoad = (x: number, z: number, y: number): boolean =>
@@ -123,18 +122,29 @@ export function* bakeDeckWalls({ nodes, decks, groundRoads, pads, slabs }: DeckP
   let done = 0;
   for (const e of decks) {
     yield { part: 'walls', done: 0.5 + (done++ / decks.length) * 0.4 };
-    let [lo, hi] = [nodes[e.a], nodes[e.b]];
-    if (nodeY(lo) > nodeY(hi)) [lo, hi] = [hi, lo];
-    const len = Math.hypot(hi.x - lo.x, hi.z - lo.z);
-    if (len < 0.5 || nodeY(lo) >= DECK_OPEN_FROM_M) continue;
+    const ribbon = ribbons.get(e);
+    const [ya, yb] = [nodeY(nodes[e.a]), nodeY(nodes[e.b])];
+    const [lowY, highY] = [Math.min(ya, yb), Math.max(ya, yb)];
+    if (!ribbon || lowY >= DECK_OPEN_FROM_M) continue;
     // Closed from its low end up to where there is room below.
-    const share = nodeY(hi) > DECK_OPEN_FROM_M ? (DECK_OPEN_FROM_M - nodeY(lo)) / (nodeY(hi) - nodeY(lo)) : 1;
-    const [ux, uz] = [(hi.x - lo.x) / len, (hi.z - lo.z) / len];
-    const corner = (along: number, side: number): Point => ({ x: lo.x + ux * along - uz * e.halfWidth * side, z: lo.z + uz * along + ux * e.halfWidth * side });
+    const share = highY > DECK_OPEN_FROM_M ? (DECK_OPEN_FROM_M - lowY) / (highY - lowY) : 1;
+    const [t0, t1] = ya <= yb ? [0, share] : [1 - share, 1];
     const roadY = (x: number, z: number) => edgeHeightAt(nodes, e, x, z);
-    for (const side of [-1, 1]) walk(corner(0, side), corner(len * share, side), -uz * side, ux * side, roadY);
-    walk(corner(len * share, -1), corner(len * share, 1), ux, uz, roadY);
-    walk(corner(0, -1), corner(0, 1), -ux, -uz, roadY);
+    // Where it opens the wall across is square to the road, whichever way its ends slant.
+    const cutAt = (side: -1 | 1, t: number) => (t === 0 || t === 1 ? t : ribbonShareAt(ribbon, side, t * ribbon.length));
+    const cutsOf = (side: -1 | 1) => {
+      const [from, to] = [cutAt(side, t0), cutAt(side, t1)];
+      return [from, ...ribbon.sections.map((s) => s.t).filter((t) => t > from + 1e-6 && t < to - 1e-6), to];
+    };
+    /** Along the shape, facing left of the way from one point to the other. */
+    const face = (from: Point, to: Point) => {
+      const len = Math.hypot(to.x - from.x, to.z - from.z);
+      if (len > 0.05) walk(from, to, (from.z - to.z) / len, (to.x - from.x) / len, roadY);
+    };
+    cutsOf(-1).forEach((t, i, cuts) => i > 0 && face(ribbonPoint(ribbon, -1, cuts[i - 1]), ribbonPoint(ribbon, -1, t)));
+    cutsOf(1).forEach((t, i, cuts) => i > 0 && face(ribbonPoint(ribbon, 1, t), ribbonPoint(ribbon, 1, cuts[i - 1])));
+    face(ribbonPoint(ribbon, -1, cutAt(-1, t1)), ribbonPoint(ribbon, 1, cutAt(1, t1)));
+    face(ribbonPoint(ribbon, 1, cutAt(1, t0)), ribbonPoint(ribbon, -1, cutAt(-1, t0)));
   }
   for (const [id, outline] of pads) {
     if (!lowPad(id)) continue;

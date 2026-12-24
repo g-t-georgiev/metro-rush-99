@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { boxLocalPoint, createBoxCollider, createRampCollider, getRampSurfaceAt, RaycastVehicle, StaticBoxCollider, StaticRampCollider, vehicleConfigFromSpec } from '@metro/sim/engine/physics';
 import { slabHeightAt } from '@metro/sim/engine/slabSurface';
 import { BoxGrid } from '@metro/sim/game/boxGrid';
+import { insideRibbon, ribbonJoinedAt, ribbonPoint } from '@metro/sim/game/deckRibbon';
 import { bakeLevel, CityRoadNode } from '@metro/sim/game/cityBake';
 import { createCitySim } from '@metro/sim/game/citySim';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
@@ -158,15 +159,11 @@ for (const id of ['midtown', 'chicago']) {
           else [at.x, at.z] = [x, z];
           return Math.hypot(Math.max(c.min.x - at.x, 0, at.x - c.max.x), Math.max(c.min.z - at.z, 0, at.z - c.max.z)) < 0.6;
         });
-      const within = (e: CityRoadEdge, x: number, z: number) => {
-        const [a, b] = [nodes[e.a], nodes[e.b]];
-        return (x - a.x) * (b.x - a.x) + (z - a.z) * (b.z - a.z) >= 0 && (x - b.x) * (a.x - b.x) + (z - b.z) * (a.z - b.z) >= 0;
-      };
       /** Whether some road or junction a car can get onto is at (x, z). */
       const goesOn = (x: number, z: number, y: number) =>
         edgesNear(nodes, edges, x, z).some((e) => {
-          const street = Math.max(nodeY(nodes[e.a]), nodeY(nodes[e.b])) < 0.31;
-          if (Math.abs(edgeHeightAt(nodes, e, x, z) - y) < 1.75 && distanceToEdge(nodes, e, x, z) < e.halfWidth && (street || within(e, x, z))) return true;
+          const ribbon = bake.deckRibbons.get(e);
+          if (Math.abs(edgeHeightAt(nodes, e, x, z) - y) < 1.75 && (ribbon ? insideRibbon(ribbon, x, z) : distanceToEdge(nodes, e, x, z) < e.halfWidth)) return true;
           return [e.a, e.b].some((id) => {
             const pad = bake.deckPads.get(id);
             return pad !== undefined && Math.abs(slabHeightAt(bake.deckSlabs.get(id)!, x, z) - y) < 1.75 && distanceToOutline(pad, x - nodes[id].x, z - nodes[id].z) === 0;
@@ -190,17 +187,24 @@ for (const id of ['midtown', 'chicago']) {
           if (!guarded) bare.push(`${Math.round(x)}, ${Math.round(z)}`);
         }
       };
-      for (const e of edges) {
-        const [a, b] = [nodes[e.a], nodes[e.b]];
-        const len = Math.hypot(b.x - a.x, b.z - a.z);
-        if (len < 0.5 || Math.max(nodeY(a), nodeY(b)) < 0.75) continue;
-        for (const side of [-1, 1]) {
-          const [outX, outZ] = [((b.z - a.z) / len) * side, ((a.x - b.x) / len) * side];
-          walk(a.x + outX * e.halfWidth, a.z + outZ * e.halfWidth, nodeY(a), b.x + outX * e.halfWidth, b.z + outZ * e.halfWidth, nodeY(b), outX, outZ, e.halfWidth);
+      for (const [e, ribbon] of bake.deckRibbons) {
+        if (Math.max(nodeY(nodes[e.a]), nodeY(nodes[e.b])) < 0.75) continue;
+        for (const side of [-1, 1] as const) {
+          ribbon.sections.slice(1).forEach((s, i) => {
+            const [p, q] = [ribbonPoint(ribbon, side, ribbon.sections[i].t), ribbonPoint(ribbon, side, s.t)];
+            const len = Math.hypot(q.x - p.x, q.z - p.z);
+            walk(p.x, p.z, p.y, q.x, q.z, q.y, ((q.z - p.z) / len) * side, ((p.x - q.x) / len) * side, e.halfWidth);
+          });
         }
       }
       for (const [id, pad] of bake.deckPads) {
         const n = nodes[id];
+        const joined = [...bake.deckRibbons.values()].filter((r) => (r.edge.a === id || r.edge.b === id) && ribbonJoinedAt(r, id));
+        if (joined.length > 0) {
+          // No edge of its own: it lies inside the two roads it is between.
+          for (const p of pad) expect(joined.some((r) => distanceToOutline(r.outline, n.x + p.x - r.x, n.z + p.z - r.z) < 0.1)).toBe(true);
+          continue;
+        }
         pad.forEach((p, i) => {
           const q = pad[(i + 1) % pad.length];
           const len = Math.hypot(q.x - p.x, q.z - p.z) || 1;
@@ -225,7 +229,9 @@ for (const id of ['midtown', 'chicago']) {
           const [ux, uz] = [(b.x - a.x) / len, (b.z - a.z) / len];
           const along = (x - a.x) * ux + (z - a.z) * uz;
           const across = Math.abs((x - a.x) * uz - (z - a.z) * ux);
-          if (Math.abs(edgeHeightAt(nodes, e, x, z) - y) < step) off = Math.min(off, Math.hypot(Math.max(0, -along, along - len), Math.max(0, across - e.halfWidth)));
+          const ribbon = bake.deckRibbons.get(e);
+          const away = () => (ribbon ? distanceToOutline(ribbon.outline, x - ribbon.x, z - ribbon.z) : Math.hypot(Math.max(0, -along, along - len), Math.max(0, across - e.halfWidth)));
+          if (Math.abs(edgeHeightAt(nodes, e, x, z) - y) < step) off = Math.min(off, away());
           for (const n of [a, b]) {
             const pad = bake.deckPads.get(n.id);
             if (pad && Math.abs(slabHeightAt(bake.deckSlabs.get(n.id)!, x, z) - y) < step) off = Math.min(off, distanceToOutline(pad, x - n.x, z - n.z));

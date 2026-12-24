@@ -1,3 +1,4 @@
+import { ribbonPoint } from '@metro/sim/game/deckRibbon';
 import { ContentCatalog } from '@metro/content';
 import { CityBake, ROAD_HALF_WIDTH_M, surfaceAt } from '@metro/sim/game/cityBake';
 import { DECK_THICKNESS_M } from '@metro/sim/game/deckWalls';
@@ -338,23 +339,22 @@ export function auditLevelGeometry(bake: CityBake, halfExtent: number): LevelGeo
     const dz = b.z - a.z;
     const len = Math.hypot(dx, dz);
     if (len < 0.5) continue;
-    const rx = dz / len;
-    const rz = -dx / len;
-    const lat = Math.max(0.5, e.halfWidth - RAIL_VIS_W * 0.5);
+    const ribbon = bake.deckRibbons.get(e);
+    if (!ribbon) continue;
     const spans = bake.deckSideRails.get(e) ?? [];
     for (const s of spans) {
       if (!s.left && !s.right) continue;
       const tMid = (s.t0 + s.t1) * 0.5;
-      const mx = a.x + dx * tMid;
-      const mz = a.z + dz * tMid;
       const my = s.baseY + 0.4;
       const hasAt = (x: number, z: number) =>
         boxes.near(lineBounds(x, z, x, z, RAIL_MATCH_M)).some((c) => {
           const at = centreOf(c);
           return Math.hypot(at.x - x, at.z - z) < RAIL_MATCH_M && c.max.y >= my && c.min.y <= s.baseY + 0.5;
         });
-      if (s.left && !hasAt(mx - rx * lat, mz - rz * lat)) missingRailColliders++;
-      if (s.right && !hasAt(mx + rx * lat, mz + rz * lat)) missingRailColliders++;
+      for (const side of [-1, 1] as const) {
+        const at = ribbonPoint(ribbon, side, tMid, RAIL_VIS_W * 0.5);
+        if ((side < 0 ? s.left : s.right) && !hasAt(at.x, at.z)) missingRailColliders++;
+      }
     }
   }
 
