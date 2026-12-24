@@ -393,7 +393,7 @@ skill says something else, these rules win:
   How the police notice, chase, lose and look for the player is
   `content/catalog/police/default.json` (format `metro-rush/police-tuning`,
   read as `POLICE_TUNING`): put their numbers there. A chase lasts as long as
-  any cop sees the player (`PolicePursuitSystem.look`: range and walls);
+  any cop sees the player (`PoliceSightSystem.look`: range and walls);
   unseen, they search ever further round the last place (`searchPlace`) and
   give up after `lose.hiddenSec` for the heat. The file's `tiers`
   hold what differs per difficulty; systems read `police.tuning`
@@ -401,6 +401,9 @@ skill says something else, these rules win:
   difficulty is only data. From `team.minHeat` cops work together
   (`updateTeam`): one behind, one either side, the rest in reserve; they
   squeeze in from the sides or nudge a rear wheel, with pauses between.
+  `src/ecs/police/` in `@metro/sim` has one system per job (sight, heat,
+  roadblock, team, patrol, chase) over one `PoliceState`; `PolicePursuitSystem`
+  runs them in that order and is what the rest of the game talks to.
   `PoliceRecoverySystem` puts cops left behind back on a street out of sight
   (or drops them when enough others are near) and wrecked ones back on patrol;
   it never moves a car in view. Roadblocks (`policeTactics.ts` picks the site,

@@ -1,5 +1,5 @@
 import { ECSWorld, System, SystemContext } from '@metro/shared';
-import type { PolicePursuitSystem } from './aiSystems';
+import type { PolicePursuitSystem } from './police/policePursuitSystem';
 import { ActiveComponent, KinematicBodyComponent, PlayerVehicleComponent, PoliceBrainComponent } from './components';
 import { MissionResource } from './resources';
 

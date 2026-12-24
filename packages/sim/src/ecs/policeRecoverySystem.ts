@@ -4,7 +4,7 @@ import type { StaticCollider } from '../engine/physics';
 import type { CitySim } from '../game/citySim';
 import { pickCatchUpSpot, PatrolPose } from '../game/policeTactics';
 import { isSpotVisibleToPlayer } from '../game/trafficBubble';
-import type { PolicePursuitSystem } from './aiSystems';
+import type { PolicePursuitSystem } from './police/policePursuitSystem';
 import { ActiveComponent, KinematicBodyComponent, PlayerVehicleComponent, PoliceBrainComponent } from './components';
 import { CityResource } from './resources';
 
