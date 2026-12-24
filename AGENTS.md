@@ -415,6 +415,10 @@ skill says something else, these rules win:
   gets near (`dispatch`). Free cops cruise or wait at the kerb, clear of the lane
   (`PoliceStandbySystem`, `standby`). A rewind puts cars back but not what the
   police know: chase and heat go on (`PolicePursuitSystem.afterRewind`).
+  A chasing cop goes no faster than `PoliceDriving.limitMs`: what its own tyres hold in
+  the bends ahead (`corner`: `gripShare` and how often it misjudges one, per heat level)
+  and the cars and lamp posts in its way, which `game/passTraffic.ts` steers it round or
+  has it brake for (`pass`). Never give a cop more engine or grip than its car has.
   `src/ecs/police/` in `@metro/sim` has one system per job (sight, heat,
   dispatch, roadblock, team, standby, patrol, chase) over one `PoliceState`; `PolicePursuitSystem`
   runs them in that order and is what the rest of the game talks to.
