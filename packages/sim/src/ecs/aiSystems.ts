@@ -44,7 +44,7 @@ import {
   SidewalkNetwork,
 } from '../game/pedestrianRules';
 import { approachOf, DEFAULT_STOP_M } from '../game/junctions';
-import { lineOfSightClear, nearestRoadNode, planRoadRoute } from '../game/roadRoute';
+import { lineOfSightClear, nearestNodeAt, nearestRoadNode, planRoadRoute } from '../game/roadRoute';
 import { buildEdgeLookup, CityRoadEdge, DECK_MIN_Y_M, distanceToEdge, edgeHeightAt, roadEdgeKey } from '../game/roadNetwork';
 import { cornerSpeed, vehicleHeading } from '../sim/aiDriver';
 import { computeAdaptivePacing } from '../sim/adaptivePacing';
@@ -141,6 +141,14 @@ import { CityResource, MissionResource } from './resources';
 const CAR_HALF_LANE_M = 1.6;
 /** How often a cop with no line of sight replans its road route to the player. */
 const CHASE_REPLAN_SEC = 1.0;
+/** Middle to middle, cars this far apart in height are on different levels: one on a bridge, the other under it. */
+const LEVEL_APART_M = 2.5;
+/** Straight there without the road only where the height differs less than this. */
+const SAME_ROAD_M = 1.5;
+/** How often the ground is looked at along a straight line. */
+const LEVEL_LOOK_M = 4;
+/** How high a car's middle is over the road, near enough. */
+const DEFAULT_RIDE_M = 0.65;
 /** A cop counts a chase waypoint as reached inside this radius (metres). */
 const CHASE_WAYPOINT_RADIUS = 10;
 
@@ -1296,12 +1304,13 @@ export class PolicePursuitSystem extends System {
   /** Seconds since a cop last saw the player, and where that was and which way they went. */
   private hiddenSec = 0;
   private seenX = 0;
+  private seenY = 0;
   private seenZ = 0;
   private seenVx = 0;
   private seenVz = 0;
   private readonly eye = vec3.create();
   private readonly gaze = vec3.create();
-  private readonly place = { x: 0, z: 0 };
+  private readonly place = { x: 0, y: 0, z: 0 };
   /** Escalating pursuit heat level (0 patrol, 1 pursuit, 2 tactical flank/PIT, 3 roadblocks). */
   public heatLevel: PoliceHeatLevel = 0;
   /** The roadblock currently set up ahead of the player, if any. */
@@ -1468,6 +1477,7 @@ export class PolicePursuitSystem extends System {
     if (felt || !this.anyChasing) {
       this.hiddenSec = 0;
       this.seenX = player.position.x;
+      this.seenY = player.position.y;
       this.seenZ = player.position.z;
       this.seenVx = player.velocity.x;
       this.seenVz = player.velocity.z;
@@ -1499,7 +1509,9 @@ export class PolicePursuitSystem extends System {
           }
         }
         if (p.chasing && !p.roadblock) {
-          this.chaseCandidates.push({ id, dist: distToPlayer, inSight: p.playerInSight });
+          // One on another level is out of the team's reach, however near on the map.
+          const reachM = distToPlayer + (Math.abs(player.position.y - position.y) > LEVEL_APART_M ? this.tuning.team.rangeM * KEEPS_PLACE : 0);
+          this.chaseCandidates.push({ id, dist: reachM, inSight: p.playerInSight });
         } else if (p.roadblock) {
           p.role = 'blocker';
         } else {
@@ -1551,6 +1563,8 @@ export class PolicePursuitSystem extends System {
         continue;
       }
 
+      // Above or below the player it has to come round by road first, so it is not near them at all.
+      const sameLevel = Math.abs(player.position.y - body.position.y) <= LEVEL_APART_M;
       const distToPlayer = Math.hypot(player.position.x - body.position.x, player.position.z - body.position.z);
 
       if (p.roadblock) {
@@ -1561,15 +1575,16 @@ export class PolicePursuitSystem extends System {
         chasingNow = true;
         const inTeam = id === this.tail || id === this.boxers[0] || id === this.boxers[1];
         if (!inTeam) p.role = assignedRoles.get(id) ?? 'primary';
+        const straight = sameLevel && distToPlayer < this.tuning.bust.brakeFromM && this.straightThere(city, p, body.position, player.position, ctx.dt);
         // Round a car that stands still they stop and wait; in an escape they go for it.
-        const roomM = this.playerStands ? this.roomToPlayer(world, cops, id, body, player.position, distToPlayer) : Infinity;
+        const roomM = this.playerStands && sameLevel ? this.roomToPlayer(world, cops, id, body, player.position, distToPlayer) : Infinity;
         // Once there it stays, until the player drives off or is well clear.
-        p.holding = this.playerStands && roomM < (p.holding ? this.tuning.bust.rangeM - this.tuning.bust.pullUpM : 0);
+        p.holding = this.playerStands && sameLevel && roomM < (p.holding ? this.tuning.bust.rangeM - this.tuning.bust.pullUpM : 0);
         if (this.arresting || p.holding) {
           this.holdBeside(body, world.requireComponent(id, KinematicBodyComponent), player.position, distToPlayer, steer);
           continue;
         }
-        if (this.playerStands && felt && distToPlayer < this.tuning.bust.brakeFromM && !crossesWater(city, body.position.x, body.position.z, player.position.x, player.position.z)) {
+        if (this.playerStands && straight && felt) {
           // Up to a stopped car, braking for it: at full tilt the cop would fly past and have to come round again.
           const left = Math.max(0, roomM);
           steer.seek(player.position.x, player.position.z, this.tuning.bust.creepMs + Math.sqrt(2 * this.tuning.bust.brakeMs2 * left), 3.2, CHASE_CORNER_ACCEL);
@@ -1579,17 +1594,18 @@ export class PolicePursuitSystem extends System {
         const chaseSpeed = baseSpeed * this.tuning.chase.heatFactor[Math.max(1, this.heatLevel) - 1];
         if (!felt) {
           const place = this.searchPlace(city, p, i, body, ctx.dt);
-          const wp = this.chaseWaypoint(city, p, body.position.x, body.position.y, body.position.z, body.headingRad, Math.hypot(body.velocity.x, body.velocity.z), place.x, place.z, ctx.dt);
+          const wp = this.chaseWaypoint(city, p, body.position.x, body.position.y, body.position.z, body.headingRad, Math.hypot(body.velocity.x, body.velocity.z), place.x, place.y, place.z, ctx.dt);
           steer.seek(wp.x, wp.z, this.tuning.search.speedMs, 3.2, CHASE_CORNER_ACCEL);
           continue;
         }
         p.lastKnownX = player.position.x;
+        p.lastKnownY = player.position.y;
         p.lastKnownZ = player.position.z;
-        if (teamed && (inTeam || distToPlayer < this.tuning.team.rangeM) && this.driveInTeam(city, id, p, body, chaseSpeed, steer, ctx.dt)) continue;
+        if (teamed && sameLevel && (inTeam || distToPlayer < this.tuning.team.rangeM) && this.driveInTeam(city, id, p, body, chaseSpeed, steer, ctx.dt)) continue;
         // Straight at the player across pavement and grass is fine; across the river is not.
         const ramX = player.position.x + player.velocity.x * 0.12;
         const ramZ = player.position.z + player.velocity.z * 0.12;
-        const closeIn = distToPlayer < this.tuning.chase.ramRangeM && !crossesWater(city, body.position.x, body.position.z, ramX, ramZ);
+        const closeIn = straight && distToPlayer < this.tuning.chase.ramRangeM && !crossesWater(city, body.position.x, body.position.z, ramX, ramZ);
 
         if (closeIn && (p.ramCooldown > 0 || this.noPinSec > 0)) {
           // Just rammed: ease off and stay on the player's tail.
@@ -1623,6 +1639,7 @@ export class PolicePursuitSystem extends System {
             body.headingRad,
             Math.hypot(body.velocity.x, body.velocity.z),
             goalX,
+            player.position.y,
             goalZ,
             ctx.dt,
           );
@@ -1648,6 +1665,7 @@ export class PolicePursuitSystem extends System {
             body.headingRad,
             Math.hypot(body.velocity.x, body.velocity.z),
             p.lastKnownX,
+            p.lastKnownY,
             p.lastKnownZ,
             ctx.dt,
           );
@@ -1655,7 +1673,7 @@ export class PolicePursuitSystem extends System {
           continue;
         }
       } else {
-        if (p.offRoute) resumePatrol(city.roadGraph, route, body.position.x, body.position.z);
+        if (p.offRoute) resumePatrol(city.roadGraph, route, body.position);
         p.offRoute = false;
         // Keep idle police evenly spaced around the player's city bubble instead of clumping or wandering far away (off-camera).
         if (city.halfExtent >= 700 && distToPlayer > 480) {
@@ -1688,6 +1706,19 @@ export class PolicePursuitSystem extends System {
 
     this.anyChasing = chasingNow;
     this.searching = chasingNow && !felt;
+  }
+
+  /** Whether nothing solid or wet is between a cop and the player near it, looked at every so often. */
+  private straightThere(city: CitySim, p: PoliceBrainComponent, at: Readonly<Vec3>, player: Readonly<Vec3>, dt: number): boolean {
+    p.straightCheckSec -= dt;
+    if (p.straightCheckSec > 0) return p.straightClear;
+    p.straightCheckSec = this.tuning.sight.checkSec;
+    const low = Math.max(0, Math.min(at.y, player.y) - DEFAULT_RIDE_M);
+    const high = Math.max(0, Math.max(at.y, player.y) - DEFAULT_RIDE_M);
+    const reach = Math.hypot(player.x - at.x, player.z - at.z) / 2 + 2;
+    const cols = city.spatialGrid.queryRadius((at.x + player.x) / 2, (at.z + player.z) / 2, reach, this.nearby);
+    p.straightClear = lineOfSightClear(cols, at.x, at.z, player.x, player.z, low, high) && !crossesWater(city, at.x, at.z, player.x, player.z, high + DEFAULT_RIDE_M) && staysOnLevel(city, at.x, at.y, at.z, player.x, player.y, player.z);
+    return p.straightClear;
   }
 
   /** Metres a cop can still drive towards a player who stands still: up to them, or to the cop who got there before it. */
@@ -1789,7 +1820,7 @@ export class PolicePursuitSystem extends System {
   /** Steers a cop near the player to its place in the team. False when something solid is in the way. */
   private driveInTeam(city: CitySim, id: number, p: PoliceBrainComponent, body: Readonly<AgentPhysicsBody>, topMs: number, steer: SteeringComponent, dt: number): boolean {
     const f = this.frame;
-    const { x, z } = body.position;
+    const { x, y, z } = body.position;
     const ownMs = Math.hypot(body.velocity.x, body.velocity.z);
     let move: TeamMove = 'follow';
     if (id !== this.tail && id !== this.boxers[0] && id !== this.boxers[1]) move = 'reserve';
@@ -1804,12 +1835,12 @@ export class PolicePursuitSystem extends System {
     p.placeCheckSec -= dt;
     if (p.placeCheckSec <= 0) {
       p.placeCheckSec = this.tuning.sight.checkSec;
-      p.placeClear = this.corridorClear(city, x, z, aim.x, aim.z);
+      p.placeClear = this.corridorClear(city, x, y, z, aim.x, y, aim.z);
     }
     if (!p.placeClear) {
       // No room at the side: in behind the player, who fits through there.
       aim = teamAim(f, x, z, ownMs, 'follow', p.side, this.tuning);
-      if (move === 'follow' || !this.corridorClear(city, x, z, aim.x, aim.z)) return false;
+      if (move === 'follow' || !this.corridorClear(city, x, y, z, aim.x, y, aim.z)) return false;
     }
     steer.seek(aim.x, aim.z, Math.min(aim.speedMs, topMs), 3.6, CHASE_CORNER_ACCEL);
     return true;
@@ -1838,12 +1869,13 @@ export class PolicePursuitSystem extends System {
   }
 
   /** Where a cop looks for a player nobody sees: where they were last seen heading, then junctions ever further round that. */
-  private searchPlace(city: CitySim, p: PoliceBrainComponent, index: number, body: Readonly<AgentPhysicsBody>, dt: number): { x: number; z: number } {
+  private searchPlace(city: CitySim, p: PoliceBrainComponent, index: number, body: Readonly<AgentPhysicsBody>, dt: number): Readonly<Vec3> {
     const { nodes } = city.roadGraph;
     p.searchLegSec += dt;
     const there = Math.hypot(p.lastKnownX - body.position.x, p.lastKnownZ - body.position.z) < SEARCH_REACHED_M;
     if (p.searchLeg === 0 || there || p.searchLegSec > SEARCH_LEG_SEC) {
       let x = this.seenX + this.seenVx * SEARCH_GUESS_SEC;
+      let y = this.seenY;
       let z = this.seenZ + this.seenVz * SEARCH_GUESS_SEC;
       if (p.searchLeg > 0) {
         const { startM, growMs, maxM } = this.tuning.search;
@@ -1852,9 +1884,13 @@ export class PolicePursuitSystem extends System {
         x += Math.cos(angle) * reach;
         z += Math.sin(angle) * reach;
         const node = nodes[nearestRoadNode(city.roadGraph, x, z)];
-        if (node) ({ x, z } = node);
+        if (node) {
+          ({ x, z } = node);
+          y = (node.y ?? 0) + DEFAULT_RIDE_M;
+        }
       }
       p.lastKnownX = x;
+      p.lastKnownY = y;
       p.lastKnownZ = z;
       p.searchLeg++;
       p.searchLegSec = 0;
@@ -1862,6 +1898,7 @@ export class PolicePursuitSystem extends System {
       p.sightCheckSec = 0;
     }
     this.place.x = p.lastKnownX;
+    this.place.y = p.lastKnownY;
     this.place.z = p.lastKnownZ;
     return this.place;
   }
@@ -1953,7 +1990,11 @@ export class PolicePursuitSystem extends System {
     laneAfter(route, nodes, seed, steer);
   }
 
-  private corridorClear(city: CitySim, ax: number, az: number, bx: number, bz: number): boolean {
+  /** Whether a car can drive straight from a to b (heights are the cars'): at one level, with nothing solid or wet between. */
+  private corridorClear(city: CitySim, ax: number, ay: number, az: number, bx: number, by: number, bz: number): boolean {
+    if (Math.abs(by - ay) > SAME_ROAD_M) return false;
+    const low = Math.max(0, Math.min(ay, by) - DEFAULT_RIDE_M);
+    const high = Math.max(0, Math.max(ay, by) - DEFAULT_RIDE_M);
     const midX = (ax + bx) * 0.5;
     const midZ = (az + bz) * 0.5;
     const reach = Math.hypot(bx - ax, bz - az) * 0.5 + 4;
@@ -1962,10 +2003,11 @@ export class PolicePursuitSystem extends System {
     const ox = (-(bz - az) / len) * CAR_HALF_LANE_M;
     const oz = ((bx - ax) / len) * CAR_HALF_LANE_M;
     return (
-      lineOfSightClear(cols, ax, az, bx, bz) &&
-      lineOfSightClear(cols, ax + ox, az + oz, bx + ox, bz + oz) &&
-      lineOfSightClear(cols, ax - ox, az - oz, bx - ox, bz - oz) &&
-      !crossesWater(city, ax, az, bx, bz)
+      lineOfSightClear(cols, ax, az, bx, bz, low, high) &&
+      lineOfSightClear(cols, ax + ox, az + oz, bx + ox, bz + oz, low, high) &&
+      lineOfSightClear(cols, ax - ox, az - oz, bx - ox, bz - oz, low, high) &&
+      !crossesWater(city, ax, az, bx, bz, (ay + by) / 2) &&
+      staysOnLevel(city, ax, ay, az, bx, by, bz)
     );
   }
 
@@ -2005,7 +2047,7 @@ export class PolicePursuitSystem extends System {
       const probeDist = Math.min(nearestAlong + 6, tDist);
       const wx = x + ux * probeDist + rx * (3.9 * sign);
       const wz = z + uz * probeDist + rz * (3.9 * sign);
-      if (Math.cos(headingRad - Math.atan2(-(wx - x), -(wz - z))) > -0.2 && this.corridorClear(city, x, z, wx, wz)) {
+      if (Math.cos(headingRad - Math.atan2(-(wx - x), -(wz - z))) > -0.2 && this.corridorClear(city, x, y, z, wx, y, wz)) {
         this.leadPoint.x = wx;
         this.leadPoint.z = wz;
         return this.leadPoint;
@@ -2028,13 +2070,14 @@ export class PolicePursuitSystem extends System {
     headingRad: number,
     speed: number,
     leadX: number,
+    leadY: number,
     leadZ: number,
     dt: number,
   ): { x: number; z: number } {
     p.sightCheckSec -= dt;
     if (p.sightCheckSec <= 0) {
       p.sightCheckSec = this.tuning.sight.checkSec;
-      const inSight = this.corridorClear(city, x, z, leadX, leadZ);
+      const inSight = this.corridorClear(city, x, y, z, leadX, leadY, leadZ);
       if (!inSight && p.playerInSight) p.replanSec = 0;
       p.playerInSight = inSight;
     }
@@ -2047,7 +2090,7 @@ export class PolicePursuitSystem extends System {
     p.replanSec -= dt;
     if (p.replanSec <= 0 || p.routeIndex >= p.route.length) {
       p.replanSec = CHASE_REPLAN_SEC;
-      p.route = planRoadRoute(city.roadGraph, x, z, leadX, leadZ);
+      p.route = planRoadRoute(city.roadGraph, x, z, leadX, leadZ, 1, { from: y - DEFAULT_RIDE_M, to: leadY - DEFAULT_RIDE_M });
       p.routeIndex = 0;
     }
     let wp = p.route[p.routeIndex];
@@ -2059,7 +2102,7 @@ export class PolicePursuitSystem extends System {
       const maxJump = Math.min(p.route.length - 1, p.routeIndex + 3);
       for (let k = maxJump; k > p.routeIndex; k--) {
         const cand = p.route[k];
-        if (Math.hypot(cand.x - x, cand.z - z) <= 130 && this.corridorClear(city, x, z, cand.x, cand.z)) {
+        if (Math.hypot(cand.x - x, cand.z - z) <= 130 && this.corridorClear(city, x, y, z, cand.x, (cand.y ?? 0) + DEFAULT_RIDE_M, cand.z)) {
           p.routeIndex = k;
           wp = cand;
           break;
@@ -2187,7 +2230,7 @@ export class PolicePursuitSystem extends System {
       const route = world.getComponent(id, RouteFollowerComponent);
       const body = world.getComponent(id, KinematicBodyComponent)?.body;
       if (!route || !body) continue;
-      resumePatrol(graph, route, body.position.x, body.position.z);
+      resumePatrol(graph, route, body.position);
     }
   }
 }
@@ -2200,10 +2243,9 @@ export class PolicePursuitSystem extends System {
 function resumePatrol(
   graph: CitySim['roadGraph'],
   route: RouteFollowerComponent,
-  x: number,
-  z: number,
+  at: Readonly<Vec3>,
 ): void {
-  const nearest = nearestRoadNode(graph, x, z);
+  const nearest = nearestNodeAt(graph, at.x, at.y - DEFAULT_RIDE_M, at.z);
   if (nearest < 0) return;
   route.currentNodeId = nearest;
   route.targetNodeId = nearest;
@@ -2494,15 +2536,24 @@ function laneAfterStreamed(
 }
 
 /** True when the straight line between two points runs over open water (the river, away from its bridges). */
-export function crossesWater(city: Partial<Pick<CitySim, 'getSurfaceAt'>>, x0: number, z0: number, x1: number, z1: number): boolean {
+export function crossesWater(city: Partial<Pick<CitySim, 'getSurfaceAt'>>, x0: number, z0: number, x1: number, z1: number, y?: number): boolean {
   if (!city.getSurfaceAt) return false; // bare test cities have no surfaces
   const len = Math.hypot(x1 - x0, z1 - z0);
   const n = Math.max(1, Math.ceil(len / 3));
   for (let k = 0; k <= n; k++) {
     const t = k / n;
-    if (city.getSurfaceAt(x0 + (x1 - x0) * t, z0 + (z1 - z0) * t) === 'water') return true;
+    if (city.getSurfaceAt(x0 + (x1 - x0) * t, z0 + (z1 - z0) * t, y) === 'water') return true;
   }
   return false;
+}
+
+/** Whether a car that drives straight from a to b (heights are the cars') comes out at b's height, not on a ramp it met on the way or below a road it left. */
+function staysOnLevel(city: Partial<Pick<CitySim, 'groundHeightAt'>>, ax: number, ay: number, az: number, bx: number, by: number, bz: number): boolean {
+  if (!city.groundHeightAt) return true; // bare test cities are flat
+  const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / LEVEL_LOOK_M));
+  let y = ay - DEFAULT_RIDE_M;
+  for (let k = 1; k <= n; k++) y = city.groundHeightAt(ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n, y + 0.5);
+  return Math.abs(y - (by - DEFAULT_RIDE_M)) < SAME_ROAD_M;
 }
 
 /** A corner counts as reached sooner the faster the car comes at it, so it starts turning in time. */

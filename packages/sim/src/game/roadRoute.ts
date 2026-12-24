@@ -6,6 +6,14 @@ import { type CityRoadEdge, distanceToEdge, edgeHeightAt } from './roadNetwork';
 export interface RoutePoint {
   x: number;
   z: number;
+  /** The road's height there, on a route planned with `RouteHeights`. */
+  y?: number;
+}
+
+/** How high the road is that a car starts from, and the one the target is on. */
+export interface RouteHeights {
+  readonly from: number;
+  readonly to: number;
 }
 
 /**
@@ -118,6 +126,8 @@ const ON_ROAD_M = 14;
  * the intersections between them, then the target itself. An intersection the
  * car would only have to double back from is dropped at either end, so a car
  * already partway down a street keeps going instead of reversing to its corner.
+ * With `heights` both ends are on the road at that height, not on whatever
+ * passes nearest over or under them, and the points carry theirs.
  */
 export function planRoadRoute(
   graph: CityRoadGraph,
@@ -126,15 +136,32 @@ export function planRoadRoute(
   toX: number,
   toZ: number,
   wrongWayCost = 1,
+  heights?: RouteHeights,
 ): RoutePoint[] {
-  const target = { x: toX, z: toZ };
-  const startId = nearestRoadNode(graph, fromX, fromZ);
-  const endId = nearestRoadNode(graph, toX, toZ);
+  const target: RoutePoint = heights ? { x: toX, z: toZ, y: heights.to } : { x: toX, z: toZ };
+  // Both on one road: straight on.
+  let startRoad = heights ? roadUnder(graph, { x: fromX, y: heights.from, z: fromZ }) : null;
+  let endRoad = heights ? roadUnder(graph, { x: toX, y: heights.to, z: toZ }) : null;
+  if (startRoad && startRoad === endRoad) return [target];
+  if (heights && startRoad && endRoad) {
+    // One of them is on a few streets that nothing else leads to: from the nearest road that does, across the ground.
+    const piece = roadPieces(graph);
+    if (piece[startRoad.a] !== piece[endRoad.a]) {
+      if (piece[startRoad.a] !== 0) startRoad = roadUnder(graph, { x: fromX, y: heights.from, z: fromZ }, piece);
+      if (piece[endRoad.a] !== 0) endRoad = roadUnder(graph, { x: toX, y: heights.to, z: toZ }, piece);
+      if (startRoad && startRoad === endRoad) return [target];
+    }
+  }
+  const startId = startRoad ? nearerEnd(graph, startRoad, fromX, fromZ) : nearestRoadNode(graph, fromX, fromZ);
+  const endId = endRoad ? nearerEnd(graph, endRoad, toX, toZ) : nearestRoadNode(graph, toX, toZ);
   if (startId < 0 || endId < 0) return [target];
   const ids = findRoadPath(graph, startId, endId, wrongWayCost);
   if (ids.length === 0) return [target];
 
-  const points: RoutePoint[] = ids.map((id) => ({ x: graph.nodes[id].x, z: graph.nodes[id].z }));
+  const points: RoutePoint[] = ids.map((id) => {
+    const { x, z, y = 0 } = graph.nodes[id];
+    return heights ? { x, z, y } : { x, z };
+  });
   const dist = (a: RoutePoint, b: RoutePoint) => Math.hypot(a.x - b.x, a.z - b.z);
 
   // Already on the road between the first two corners: head straight for the second.
@@ -169,21 +196,26 @@ export interface GuidedCar {
 const TURN_ROUND_M = 40;
 /** A road this much higher or lower counts as one that much further to the side, times this. */
 const OTHER_LEVEL_WEIGHT = 4;
+/** Without a road between them, two roads differ in height by less than this. */
+const ACROSS_GROUND_M = 1.5;
 /** A road square to the way the car faces counts as one this much further off, so crossing a junction keeps to the road driven. */
 const CROSSWISE_M = 4;
 
-/** The road the car is on: the nearest at its own height, along the way it faces where several meet. */
-function roadUnder(graph: CityRoadGraph, car: GuidedCar): CityRoadEdge | null {
+/** The road the car is on: the nearest at its own height, along the way it faces, if that is known, where several meet. */
+function roadUnder(graph: CityRoadGraph, car: Pick<GuidedCar, 'x' | 'y' | 'z'> & Partial<GuidedCar>, piece?: readonly number[]): CityRoadEdge | null {
   const { nodes } = graph;
-  const facing = Math.hypot(car.facingX, car.facingZ) || 1;
+  const { facingX = 0, facingZ = 0 } = car;
+  const facing = Math.hypot(facingX, facingZ);
   let best: CityRoadEdge | null = null;
   let bestScore = Infinity;
   for (const e of graph.edges ?? []) {
+    // Across the ground there is no way up or down.
+    if (piece && (piece[e.a] !== 0 || Math.abs(edgeHeightAt(nodes, e, car.x, car.z) - car.y) > ACROSS_GROUND_M)) continue;
     const beside = Math.max(0, distanceToEdge(nodes, e, car.x, car.z) - e.halfWidth);
     if (beside >= bestScore) continue;
     const [a, b] = [nodes[e.a], nodes[e.b]];
     if (a.neighbors.length === 0 && b.neighbors.length === 0) continue; // closed at both ends
-    const along = Math.abs((b.x - a.x) * car.facingX + (b.z - a.z) * car.facingZ) / ((Math.hypot(b.x - a.x, b.z - a.z) || 1) * facing);
+    const along = facing > 0 ? Math.abs((b.x - a.x) * facingX + (b.z - a.z) * facingZ) / ((Math.hypot(b.x - a.x, b.z - a.z) || 1) * facing) : 1;
     const score = beside + Math.abs(edgeHeightAt(nodes, e, car.x, car.z) - car.y) * OTHER_LEVEL_WEIGHT + (1 - along) * CROSSWISE_M;
     if (score < bestScore) {
       bestScore = score;
@@ -191,6 +223,51 @@ function roadUnder(graph: CityRoadGraph, car: GuidedCar): CityRoadEdge | null {
     }
   }
   return best;
+}
+
+const piecesOf = new WeakMap<CityRoadGraph, number[]>();
+
+/** Which connected piece of the network each junction is in: 0 for the largest, -1 for a closed one. */
+function roadPieces(graph: CityRoadGraph): readonly number[] {
+  let piece = piecesOf.get(graph);
+  if (piece) return piece;
+  const { nodes } = graph;
+  piece = nodes.map(() => -1);
+  const sizes: number[] = [];
+  for (const start of nodes) {
+    if (piece[start.id] >= 0 || start.neighbors.length === 0) continue;
+    const here = sizes.length;
+    const open = [start.id];
+    piece[start.id] = here;
+    let size = 0;
+    for (let id = open.pop(); id !== undefined; id = open.pop()) {
+      size++;
+      for (const next of nodes[id].neighbors) {
+        if (piece[next] !== -1) continue;
+        piece[next] = here;
+        open.push(next);
+      }
+    }
+    sizes.push(size);
+  }
+  const largest = sizes.indexOf(Math.max(...sizes));
+  piece = piece.map((k) => (k === largest ? 0 : k === 0 ? largest : k));
+  piecesOf.set(graph, piece);
+  return piece;
+}
+
+/** Like `nearestRoadNode`, but of the road at height `y`, not of one over or under it. */
+export function nearestNodeAt(graph: CityRoadGraph, x: number, y: number, z: number): number {
+  const road = roadUnder(graph, { x, y, z });
+  return road ? nearerEnd(graph, road, x, z) : nearestRoadNode(graph, x, z);
+}
+
+/** The end of a road nearer to (x, z) that is not closed. */
+function nearerEnd({ nodes }: CityRoadGraph, road: CityRoadEdge, x: number, z: number): number {
+  const [a, b] = [nodes[road.a], nodes[road.b]];
+  if (a.neighbors.length === 0) return b.id;
+  if (b.neighbors.length === 0) return a.id;
+  return Math.hypot(a.x - x, a.z - z) <= Math.hypot(b.x - x, b.z - z) ? a.id : b.id;
 }
 
 /**
@@ -237,8 +314,10 @@ export function planGuideRoute(graph: CityRoadGraph, car: GuidedCar, toX: number
 /**
  * True when nothing AI cars cannot drive over (a box taller than
  * `AGENT_STEP_HEIGHT`) stands on the straight line from (x0, z0) to (x1, z1).
- * A 2D slab test on the box footprints; allocation-free.
+ * `lowY` and `highY` are the road's height at its lower and higher end. A 2D
+ * slab test on the box footprints; allocation-free.
  */
+const HEAD_ROOM_M = 2.2;
 const losLocal = { x: 0, z: 0 };
 
 export function lineOfSightClear(
@@ -247,12 +326,14 @@ export function lineOfSightClear(
   az: number,
   x1: number,
   z1: number,
+  lowY = 0,
+  highY = lowY,
 ): boolean {
   const adx = x1 - ax;
   const adz = z1 - az;
   for (let i = 0; i < colliders.length; i++) {
     const c = colliders[i];
-    if (c.kind !== 'box' || c.max.y <= AGENT_STEP_HEIGHT || c.min.y > 2.2) continue;
+    if (c.kind !== 'box' || c.max.y <= lowY + AGENT_STEP_HEIGHT || c.min.y > highY + HEAD_ROOM_M) continue;
     // A turned box: test the line in the box's own frame.
     let x0 = ax;
     let z0 = az;
