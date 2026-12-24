@@ -1,0 +1,152 @@
+import { createBoxCollider, StaticBoxCollider } from '../engine/physics';
+import { slabHeightAt, SlabSurface } from '../engine/slabSurface';
+import type { CityRoadNode } from './cityBake';
+import { CityRoadEdge, distanceToEdge, edgeHeightAt, edgesNear, nodeY } from './roadNetwork';
+
+/*
+ * Under a ramp there is less and less room towards its foot. Where that is not
+ * enough for every vehicle the space is closed: a wall from the road down to
+ * the ground all round it, so nobody gets in below and comes up through the
+ * road. One outline is drawn and solid alike.
+ */
+
+/** Deck slab, from the road surface down. */
+export const DECK_THICKNESS_M = 1.2;
+/** Room every vehicle has under a raised road that is open below: the tallest is 3.6 m. */
+export const DECK_HEADROOM_M = 3.8;
+/** A road lower than this is closed below. */
+export const DECK_OPEN_FROM_M = DECK_HEADROOM_M + DECK_THICKNESS_M;
+/** Lower than this a car drives up onto the road's edge as onto a kerb. */
+const WALL_FROM_M = 0.35;
+const HIGH_ENOUGH_M = 1;
+/** The top of a wall is inside the slab, well below the road, but no lower than what stops a car while the road is above that. */
+const wallTop = (roadY: number): number => Math.max(roadY - DECK_THICKNESS_M * 0.5, Math.min(roadY - 0.05, HIGH_ENOUGH_M));
+const WALL_THICKNESS_M = 0.5;
+/** A road higher over a car's wheels than this is over the car, not under it. */
+export const CAR_CLIMB_M = 0.35;
+/** The outline is looked at every `STEP_M`; one wall is at most `WALL_M` long. */
+const STEP_M = 0.5;
+const WALL_M = 8;
+/** Its solid top is level, at its lower end: low down, where that matters, it is only as long as the road rises by this much. */
+const WALL_RISE_M = 0.2;
+/** A road further below than this is another level, not one a car may cross over from (`MAX_STEP_M` in deckWedges.ts). */
+const LEVEL_M = 1.76;
+/** Whether the closed space goes on past an edge is seen from this far beyond it. */
+const PROBE_M = 0.3;
+/** Shorter than this it only fills the corner of a bend, where no car fits. */
+const SHORT_M = 0.45;
+/** Walls overlap a little at their ends. */
+const JOINT_M = 0.2;
+
+interface Point {
+  x: number;
+  z: number;
+}
+
+/** A wall from the ground up, facing (outX, outZ), with a top that follows the road. */
+export interface DeckWall {
+  from: Point;
+  to: Point;
+  outX: number;
+  outZ: number;
+  /** The height of the road over either end. */
+  y0: number;
+  y1: number;
+  collider: StaticBoxCollider;
+}
+
+/** What the walls are baked from: the raised roads, the streets, and the slabs where raised roads meet. */
+interface DeckPlan {
+  nodes: readonly CityRoadNode[];
+  decks: readonly CityRoadEdge[];
+  groundRoads: readonly CityRoadEdge[];
+  pads: ReadonlyMap<number, ReadonlyArray<Point>>;
+  slabs: ReadonlyMap<number, SlabSurface>;
+}
+
+function insideOutline(outline: ReadonlyArray<Point>, x: number, z: number): boolean {
+  return outline.every((p, i) => {
+    const q = outline[(i + 1) % outline.length];
+    return (q.x - p.x) * (z - p.z) - (q.z - p.z) * (x - p.x) >= 0;
+  });
+}
+
+/** Walls round every space under the raised roads that is too low for a vehicle. A street that runs through it stays open. */
+export function bakeDeckWalls({ nodes, decks, groundRoads, pads, slabs }: DeckPlan): DeckWall[] {
+  const walls: DeckWall[] = [];
+  const lowPad = (id: number) => pads.has(id) && nodeY(nodes[id]) < DECK_OPEN_FROM_M;
+  /** Whether the space below (x, z) is closed by a road that a car could cross over to from one at `y`. */
+  const closed = (x: number, z: number, y: number): boolean =>
+    edgesNear(nodes, decks, x, z).some((e) => {
+      if ([e.a, e.b].some((id) => lowPad(id) && nodeY(nodes[id]) > y - LEVEL_M && insideOutline(pads.get(id)!, x - nodes[id].x, z - nodes[id].z))) return true;
+      const roadY = edgeHeightAt(nodes, e, x, z);
+      if (roadY >= DECK_OPEN_FROM_M || roadY < y - LEVEL_M) return false;
+      const [a, b] = [nodes[e.a], nodes[e.b]];
+      const [dx, dz] = [b.x - a.x, b.z - a.z];
+      const t = ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1);
+      return t >= 0 && t <= 1 && distanceToEdge(nodes, e, x, z) < e.halfWidth;
+    });
+  /** Whether a wall at (x, z) would stand in a road that passes below one at `y`. */
+  const inRoad = (x: number, z: number, y: number): boolean =>
+    edgesNear(nodes, groundRoads, x, z).some((e) => distanceToEdge(nodes, e, x, z) < e.halfWidth + WALL_THICKNESS_M) ||
+    edgesNear(nodes, decks, x, z).some((e) => edgeHeightAt(nodes, e, x, z) < y - LEVEL_M && distanceToEdge(nodes, e, x, z) < e.halfWidth - WALL_THICKNESS_M);
+
+  const add = (from: Point, to: Point, outX: number, outZ: number, y0: number, y1: number): void => {
+    const len = Math.hypot(to.x - from.x, to.z - from.z);
+    if (len < SHORT_M) return;
+    const box = createBoxCollider(
+      (from.x + to.x) * 0.5 - outX * WALL_THICKNESS_M * 0.5,
+      0,
+      (from.z + to.z) * 0.5 - outZ * WALL_THICKNESS_M * 0.5,
+      len + JOINT_M,
+      wallTop(Math.min(y0, y1)),
+      WALL_THICKNESS_M,
+      Math.atan2(outX, outZ),
+    );
+    // Like a barrier, it holds cars off and never lifts them.
+    walls.push({ from, to, outX, outZ, y0, y1, collider: { ...box, barrier: { x: outX, z: outZ } } });
+  };
+  /** Walls along one edge of a road or slab, wherever the closed space ends there. */
+  const walk = (from: Point, to: Point, outX: number, outZ: number, roadY: (x: number, z: number) => number): void => {
+    const steps = Math.max(1, Math.round(Math.hypot(to.x - from.x, to.z - from.z) / STEP_M));
+    const on = (i: number): Point => ({ x: from.x + ((to.x - from.x) * i) / steps, z: from.z + ((to.z - from.z) * i) / steps });
+    const top = (i: number) => roadY(on(i).x, on(i).z);
+    const stepM = Math.hypot(to.x - from.x, to.z - from.z) / steps;
+    let start = -1;
+    for (let i = 0; i <= steps; i++) {
+      const { x, z } = on(i + 0.5);
+      const ends = i < steps && roadY(x, z) >= WALL_FROM_M && !closed(x + outX * PROBE_M, z + outZ * PROBE_M, roadY(x, z)) && !inRoad(x, z, roadY(x, z));
+      const full = start >= 0 && ((i - start) * stepM >= WALL_M || (Math.min(top(start), top(i)) < HIGH_ENOUGH_M && Math.abs(top(i) - top(start)) >= WALL_RISE_M));
+      if (start >= 0 && (!ends || full)) {
+        add(on(start), on(i), outX, outZ, top(start), top(i));
+        start = -1;
+      }
+      if (ends && start < 0) start = i;
+    }
+  };
+
+  for (const e of decks) {
+    let [lo, hi] = [nodes[e.a], nodes[e.b]];
+    if (nodeY(lo) > nodeY(hi)) [lo, hi] = [hi, lo];
+    const len = Math.hypot(hi.x - lo.x, hi.z - lo.z);
+    if (len < 0.5 || nodeY(lo) >= DECK_OPEN_FROM_M) continue;
+    // Closed from its low end up to where there is room below.
+    const share = nodeY(hi) > DECK_OPEN_FROM_M ? (DECK_OPEN_FROM_M - nodeY(lo)) / (nodeY(hi) - nodeY(lo)) : 1;
+    const [ux, uz] = [(hi.x - lo.x) / len, (hi.z - lo.z) / len];
+    const corner = (along: number, side: number): Point => ({ x: lo.x + ux * along - uz * e.halfWidth * side, z: lo.z + uz * along + ux * e.halfWidth * side });
+    const roadY = (x: number, z: number) => edgeHeightAt(nodes, e, x, z);
+    for (const side of [-1, 1]) walk(corner(0, side), corner(len * share, side), -uz * side, ux * side, roadY);
+    walk(corner(len * share, -1), corner(len * share, 1), ux, uz, roadY);
+    walk(corner(0, -1), corner(0, 1), -ux, -uz, roadY);
+  }
+  for (const [id, outline] of pads) {
+    if (!lowPad(id)) continue;
+    const n = nodes[id];
+    outline.forEach((p, i) => {
+      const q = outline[(i + 1) % outline.length];
+      const len = Math.hypot(q.x - p.x, q.z - p.z);
+      if (len > 0.05) walk({ x: n.x + p.x, z: n.z + p.z }, { x: n.x + q.x, z: n.z + q.z }, (q.z - p.z) / len, (p.x - q.x) / len, (x, z) => slabHeightAt(slabs.get(id)!, x, z));
+    });
+  }
+  return walls;
+}

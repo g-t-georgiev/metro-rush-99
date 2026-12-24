@@ -6,6 +6,7 @@ import {
   createDeckMeshes,
   createFlatMesh,
   createFacetMesh,
+  createSlopedWallMesh,
   createJunctionPadMesh,
   mergePlacedMeshes,
   MeshData,
@@ -26,7 +27,8 @@ import { AreaPolygon, triangulate } from '@metro/sim/game/areas';
 import { SignalLight, signalLight } from '@metro/sim/game/trafficRules';
 import type { StaticBoxCollider } from '@metro/sim/engine/physics';
 import { BoxGrid } from '@metro/sim/game/boxGrid';
-import { DECK_THICKNESS_M, PILLAR_HALF_M, RAIL_VIS_W } from '@metro/sim/game/roadDecks';
+import { DECK_THICKNESS_M } from '@metro/sim/game/deckWalls';
+import { PILLAR_HALF_M, RAIL_VIS_W } from '@metro/sim/game/roadDecks';
 import { SIDEWALK_M } from '@metro/sim/game/cityBake';
 import { LAMP_ARM_M, LAMP_HEIGHT_M, placeStreetLamps, StreetLamp } from './streetLights';
 import { buildSweptRoadMeshes } from '../engine/trackSweepMesh';
@@ -328,6 +330,16 @@ export function createCityWorld(
   for (const w of bake.deckWedges) {
     const { x, z } = w.collider.center;
     tileOf(x, z).roadPlain.push({ mesh: createFacetMesh([w.corners], { x, z }), x, y: 0.045, z });
+  }
+  for (const w of bake.deckWalls) {
+    // Drawn up to just inside the slab, whose own side shows above that.
+    const [y0, y1] = [w.y0, w.y1].map((y) => Math.max(0, y - DECK_THICKNESS_M + 0.1));
+    if (y0 === 0 && y1 === 0) continue;
+    // Its -x end, as seen from in front: the left one.
+    const [left, right] = (w.to.x - w.from.x) * w.outZ - (w.to.z - w.from.z) * w.outX > 0 ? [y0, y1] : [y1, y0];
+    const mesh = createSlopedWallMesh(Math.hypot(w.to.x - w.from.x, w.to.z - w.from.z), left, right);
+    const [x, z] = [(w.from.x + w.to.x) * 0.5, (w.from.z + w.to.z) * 0.5];
+    tileOf(x, z).concrete.push({ mesh, x, y: 0, z, yaw: Math.atan2(w.outX, w.outZ) });
   }
   for (const r of bake.deckPadRails) {
     const rail = createBoxMesh(r.width, r.visHeight, r.visDepth, [1, 1, 1], Math.max(1, Math.round(r.width / 4)));

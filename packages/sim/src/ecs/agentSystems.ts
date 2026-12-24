@@ -12,6 +12,7 @@ import {
   StaticCollider,
 } from '../engine/physics';
 import { PropGrid } from '../engine/propGrid';
+import { CAR_CLIMB_M } from '../game/deckWalls';
 import type { CitySim } from '../game/citySim';
 import {
   AiDriveInputs,
@@ -167,7 +168,7 @@ export class AgentLocomotionSystem extends System {
       if (city?.groundHeightAt) {
         const ride = body.rideHeight ?? 0.65;
         const prevGround = body.position.y - ride;
-        const nextGround = city.groundHeightAt(body.position.x, body.position.z, body.position.y + 0.5);
+        const nextGround = city.groundHeightAt(body.position.x, body.position.z, prevGround, CAR_CLIMB_M);
         if (prevGround > 2.0 && nextGround < prevGround - 2.0) {
           // Stay gently airborne/supported briefly while steering back inside the guardrails instead of snapping down through the deck.
           body.position.y = Math.max(ride + nextGround, body.position.y - 2.2 * dt);

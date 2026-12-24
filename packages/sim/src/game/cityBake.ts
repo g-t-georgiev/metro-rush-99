@@ -33,6 +33,7 @@ import { closeBlockedRoadNodes } from './roadRoute';
 import { isSignalized, SignalAxis, travelAxis } from './trafficRules';
 import { markTrafficDirections } from './oneWay';
 import { hexToRgb } from './vehicles';
+import type { DeckWall } from './deckWalls';
 import { DeckWedge, WedgeIndex } from './deckWedges';
 import { bakeRoadDecks, barrierInRoad, DeckJoins, DeckPadRail, DeckPillar, DeckRailSpan, PadOutline, createRailCollider, deckHeightAt, waterBridgeRails, RAIL_COL_W, RAIL_VIS_W } from './roadDecks';
 import { AreaIndex, areaPolygon, AreaPolygon, channelPolygons, Polygon } from './areas';
@@ -226,6 +227,8 @@ export interface CityBake {
   /** Slopes beside the higher of two raised roads that part, drawn and solid. */
   deckWedges: readonly DeckWedge[];
   deckWedgeIndex: WedgeIndex;
+  /** Walls round the spaces under raised roads that are too low for a vehicle, drawn and solid. */
+  deckWalls: readonly DeckWall[];
   /** The raised roads' own side rails. */
   deckSideRails: ReadonlyMap<CityRoadEdge, readonly DeckRailSpan[]>;
   signalHeads: SignalHead[];
@@ -885,6 +888,7 @@ export function bakeLevel(level: Level, catalog: ContentCatalog): CityBake {
     deckSlabs: decks.slabs,
     deckWedges: decks.wedges,
     deckWedgeIndex: new WedgeIndex(decks.wedges),
+    deckWalls: decks.walls,
     deckSideRails: decks.sideRails,
     signalHeads,
     pavedRects,
@@ -938,11 +942,11 @@ export function bakeLevel(level: Level, catalog: ContentCatalog): CityBake {
 /**
  * The height of the drivable ground at (x, z): a fixed bridge's deck, or the
  * street (0). Given the height `y` of what stands there, a road deck no more
- * than a step above it counts too (a car on a freeway, not the street below).
+ * than a step (`stepM`) above it counts too (a car on a freeway, not the street below).
  */
-export function groundHeightAt(bake: Pick<CityBake, 'bridges' | 'deckEdges' | 'roadGraph' | keyof DeckJoins>, x: number, z: number, y?: number): number {
+export function groundHeightAt(bake: Pick<CityBake, 'bridges' | 'deckEdges' | 'roadGraph' | keyof DeckJoins>, x: number, z: number, y?: number, stepM?: number): number {
   if (y !== undefined && bake.deckEdges.length > 0) {
-    const deck = deckHeightAt(bake.roadGraph.nodes, bake.deckEdges, x, z, y, bake);
+    const deck = deckHeightAt(bake.roadGraph.nodes, bake.deckEdges, x, z, y, bake, stepM);
     if (deck !== null) return deck;
   }
   for (const b of bake.bridges) {

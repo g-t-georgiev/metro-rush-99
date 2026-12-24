@@ -43,6 +43,7 @@ import {
   type SidewalkSegment,
   SidewalkNetwork,
 } from '../game/pedestrianRules';
+import { CAR_CLIMB_M } from '../game/deckWalls';
 import { approachOf, DEFAULT_STOP_M } from '../game/junctions';
 import { lineOfSightClear, nearestNodeAt, nearestRoadNode, planRoadRoute } from '../game/roadRoute';
 import { buildEdgeLookup, CityRoadEdge, DECK_MIN_Y_M, distanceToEdge, edgeHeightAt, roadEdgeKey } from '../game/roadNetwork';
@@ -147,6 +148,8 @@ const LEVEL_APART_M = 2.5;
 const SAME_ROAD_M = 1.5;
 /** How often the ground is looked at along a straight line. */
 const LEVEL_LOOK_M = 4;
+/** And the most it rises from one look to the next on a road. */
+const LOOK_CLIMB_M = 0.8;
 /** How high a car's middle is over the road, near enough. */
 const DEFAULT_RIDE_M = 0.65;
 /** A cop counts a chase waypoint as reached inside this radius (metres). */
@@ -377,7 +380,7 @@ export class TrafficAISystem extends System {
     const body = kin.body;
     body.position.x = node.x + rx * route.laneOffset;
     body.position.z = node.z + rz * route.laneOffset;
-    body.position.y = (body.rideHeight ?? 0.65) + (city.groundHeightAt ? city.groundHeightAt(body.position.x, body.position.z, body.position.y) : 0);
+    body.position.y = (body.rideHeight ?? 0.65) + (city.groundHeightAt ? city.groundHeightAt(body.position.x, body.position.z, node.y ?? 0, CAR_CLIMB_M) : 0);
     body.headingRad = Math.atan2(-dx, -dz);
     vec3.set(body.velocity, 0, 0, 0);
     body.stunTimer = 0;
@@ -506,7 +509,7 @@ export class TrafficAISystem extends System {
     body.position.x = back.x - inZ * route.laneOffset;
     body.position.z = back.z + inX * route.laneOffset;
     const backY = city.roadGraph.nodes[back.node]?.y ?? 0;
-    body.position.y = (body.rideHeight ?? 0.65) + (city.groundHeightAt ? city.groundHeightAt(body.position.x, body.position.z, backY + 0.5) : 0);
+    body.position.y = (body.rideHeight ?? 0.65) + (city.groundHeightAt ? city.groundHeightAt(body.position.x, body.position.z, backY, CAR_CLIMB_M) : 0);
     body.headingRad = Math.atan2(-inX, -inZ);
     vec3.set(body.velocity, 0, 0, 0);
     kin.capturePrev();
@@ -1688,7 +1691,7 @@ export class PolicePursuitSystem extends System {
               if (nextNode) {
                 body.position.x = cand.x;
                 body.position.z = cand.z;
-                body.position.y = (body.rideHeight ?? 0.65) + (city.groundHeightAt ? city.groundHeightAt(cand.x, cand.z, (cand.y ?? 0) + 0.5) : 0);
+                body.position.y = (body.rideHeight ?? 0.65) + (city.groundHeightAt ? city.groundHeightAt(cand.x, cand.z, cand.y ?? 0, CAR_CLIMB_M) : 0);
                 body.headingRad = Math.atan2(-(nextNode.x - cand.x), -(nextNode.z - cand.z));
                 vec3.set(body.velocity, 0, 0, 0);
                 route.currentNodeId = cand.id;
@@ -2552,7 +2555,7 @@ function staysOnLevel(city: Partial<Pick<CitySim, 'groundHeightAt'>>, ax: number
   if (!city.groundHeightAt) return true; // bare test cities are flat
   const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / LEVEL_LOOK_M));
   let y = ay - DEFAULT_RIDE_M;
-  for (let k = 1; k <= n; k++) y = city.groundHeightAt(ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n, y + 0.5);
+  for (let k = 1; k <= n; k++) y = city.groundHeightAt(ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n, y, LOOK_CLIMB_M);
   return Math.abs(y - (by - DEFAULT_RIDE_M)) < SAME_ROAD_M;
 }
 

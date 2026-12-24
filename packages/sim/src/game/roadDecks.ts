@@ -1,6 +1,7 @@
 import { boxLocalPoint, createBoxCollider, createRampCollider, PAD_RIM_M, StaticBoxCollider, StaticCollider } from '../engine/physics';
 import { slabHeightAt, SlabRoad, SlabSurface } from '../engine/slabSurface';
 import { BoxGrid } from './boxGrid';
+import { bakeDeckWalls, DECK_OPEN_FROM_M, DECK_THICKNESS_M, DeckWall } from './deckWalls';
 import { bakeDeckWedges, DeckWedge, WedgeIndex } from './deckWedges';
 import type { CityRoadNode } from './cityBake';
 import { CityRoadEdge, DECK_MIN_Y_M, distanceToEdge, edgeHeightAt, edgesNear, isDeckEdge, nodeY, ROAD_LEVEL_M } from './roadNetwork';
@@ -17,8 +18,6 @@ import { CityRoadEdge, DECK_MIN_Y_M, distanceToEdge, edgeHeightAt, edgesNear, is
 const withinReach = (a: { x: number; z: number }, b: { x: number; z: number }, x: number, z: number, reach: number): boolean =>
   x > Math.min(a.x, b.x) - reach && x < Math.max(a.x, b.x) + reach && z > Math.min(a.z, b.z) - reach && z < Math.max(a.z, b.z) + reach;
 
-/** Deck slab, from the road surface down. */
-export const DECK_THICKNESS_M = 1.2;
 /** About this far apart along a deck. */
 const PILLAR_SPACING_M = 36;
 export const PILLAR_HALF_M = 0.9;
@@ -78,6 +77,8 @@ export interface RoadDecks {
   slabs: Map<number, SlabSurface>;
   /** Slopes beside the higher of two roads that part. */
   wedges: DeckWedge[];
+  /** Walls round the spaces below that are too low for a vehicle, drawn and solid. */
+  walls: DeckWall[];
   /** Each raised road's own side rails, drawn and solid. */
   sideRails: Map<CityRoadEdge, DeckRailSpan[]>;
 }
@@ -944,7 +945,8 @@ export function bakeRoadDecks(nodes: readonly CityRoadNode[], edges: readonly Ci
       const x = lo.x + dx * t;
       const z = lo.z + dz * t;
       const top = nodeY(lo) + rise * t - DECK_THICKNESS_M;
-      if (top < 0.3) continue;
+      // Lower down, walls close the space below.
+      if (top < DECK_OPEN_FROM_M - DECK_THICKNESS_M) continue;
       if (
         edges.some(
           (other) =>
@@ -1100,7 +1102,9 @@ export function bakeRoadDecks(nodes: readonly CityRoadNode[], edges: readonly Ci
   for (const r of bareOutline(nodes, decks, groundRoads, boxes, openEnds, pads, slabs)) addPadRail(r.from, r.to, r.outX, r.outZ, r.y0, r.y1, r.foot === 'on-top' ? 0 : 0.25);
   const wedges = bakeDeckWedges({ nodes, decks, groundRoads, pads, slabs });
   for (const w of wedges) colliders.push(w.collider);
-  return { colliders, pillars, padRails, pads, slabs, wedges, sideRails };
+  const walls = bakeDeckWalls({ nodes, decks, groundRoads, pads, slabs });
+  for (const w of walls) colliders.push(w.collider);
+  return { colliders, pillars, padRails, pads, slabs, wedges, walls, sideRails };
 }
 
 /** What joins the raised roads of a bake to each other. */
@@ -1111,7 +1115,7 @@ export interface DeckJoins {
 }
 
 /**
- * The highest road deck under (x, z) that is no more than a step above `y`, or
+ * The highest road deck under (x, z) that is no more than `stepM` above `y`, or
  * null when there is none. Past the end of a road that only runs on into the
  * next one, it is the next one's height that counts: the slab there is short.
  * Its slabs and wedges count too, given `joins`.
@@ -1123,8 +1127,9 @@ export function deckHeightAt(
   z: number,
   y: number,
   joins?: Readonly<DeckJoins>,
+  stepM = 1.5,
 ): number | null {
-  let best = joins?.deckWedgeIndex.heightAt(x, z, y + 1.5) ?? null;
+  let best = joins?.deckWedgeIndex.heightAt(x, z, y + stepM) ?? null;
   let beyond: number | null = null;
   for (const e of edgesNear(nodes, decks, x, z)) {
     for (let end = 0; joins && end < 2; end++) {
@@ -1132,12 +1137,12 @@ export function deckHeightAt(
       const surface = joins.deckSlabs.get(id);
       if (!surface || !insideOutline(joins.deckPads.get(id), x - nodes[id].x, z - nodes[id].z)) continue;
       const h = slabHeightAt(surface, x, z);
-      if (h <= y + 1.5) best = Math.max(best ?? h, h);
+      if (h <= y + stepM) best = Math.max(best ?? h, h);
     }
     const pad = y > 1.2 ? 0.55 : 0;
     if (distanceToEdge(nodes, e, x, z) > e.halfWidth + pad) continue;
     const h = deckSurfaceY(nodes, e, x, z);
-    if (h > y + 1.5) continue;
+    if (h > y + stepM) continue;
     if ([e.a, e.b].some((id) => nodes[id].neighbors.length === 2 && pastEnd(nodes, e, id, x, z))) beyond = Math.max(beyond ?? h, h);
     else best = Math.max(best ?? h, h);
   }
