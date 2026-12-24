@@ -425,6 +425,7 @@ export class Simulation {
 
   public resumeRewind(): void {
     this.rewind.resumeFromRewind(this);
+    this.police.afterRewind(this.ecs);
   }
 
   /**

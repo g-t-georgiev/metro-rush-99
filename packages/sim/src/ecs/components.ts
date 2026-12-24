@@ -293,6 +293,13 @@ export class PoliceBrainComponent extends Component {
   /** Road waypoints toward the player while a building blocks the direct line (see planRoadRoute). */
   public route: RoutePoint[] = [];
   public routeIndex = 0;
+  /** The way it was last driving on the chase, from where it was to where it was headed; 0, 0 before that. */
+  public goingX = 0;
+  public goingZ = 0;
+  /** Where that is, and for how long already its way has led back. */
+  public goingToX = 0;
+  public goingToZ = 0;
+  public turnSec = 0;
   /** Seconds until the chase route is planned again. */
   public replanSec = 0;
   /** Seconds until the line of sight to the player is checked again. */
@@ -327,6 +334,12 @@ export class PoliceBrainComponent extends Component {
   /** Out of action until it is repaired out of sight (PoliceRecoverySystem), and for how long already. */
   public wrecked = false;
   public wreckedSec = 0;
+  /** Waiting at the kerb, or on the way to that place: (standbyX, standbyZ). */
+  public standby = false;
+  public standbyX = 0;
+  public standbyZ = 0;
+  /** Seconds until it drives on, or while it drives until it next pulls over; under 0 until that is first decided. */
+  public standbySec = -1;
   /** Off its patrol route: it goes to the nearest junction before patrolling again. */
   public offRoute = false;
 }

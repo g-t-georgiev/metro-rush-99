@@ -147,9 +147,10 @@ describe('police numbers by difficulty', () => {
     const [easy, hard] = [policeTuningFor('amateur'), policeTuningFor('professional')];
     const sum = (n: readonly number[]) => n.reduce((a, b) => a + b, 0);
     expect(easy.notice.rangeM).toBeLessThan(hard.notice.rangeM);
-    expect(easy.notice.speedMs).toBeGreaterThan(hard.notice.speedMs);
+    expect(easy.notice.overLimitMs).toBeGreaterThan(hard.notice.overLimitMs);
+    expect(easy.notice.offRoadMs).toBeGreaterThan(hard.notice.offRoadMs);
     expect(sum(easy.lose.hiddenSec)).toBeLessThan(sum(hard.lose.hiddenSec));
-    expect(sum(easy.team.cars)).toBeLessThan(sum(hard.team.cars));
+    expect(sum(easy.dispatch.cars)).toBeLessThan(sum(hard.dispatch.cars));
     expect(easy.roadblock.againSec).toBeGreaterThan(hard.roadblock.againSec);
     expect(easy.team.squeezeAgainSec).toBeGreaterThan(hard.team.squeezeAgainSec);
     expect(easy.nudge.againSec).toBeGreaterThan(hard.nudge.againSec);

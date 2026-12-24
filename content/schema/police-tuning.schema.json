@@ -26,21 +26,33 @@
           "exclusiveMinimum": 0,
           "description": "a cop on patrol minds how the player drives this near, if it can see them"
         },
-        "speedMs": {
+        "overLimitMs": {
+          "type": "number",
+          "minimum": 0,
+          "description": "driving this much faster than the road allows starts a chase, m/s"
+        },
+        "offRoadMs": {
           "type": "number",
           "exclusiveMinimum": 0,
-          "description": "driving faster than this starts a chase, m/s"
+          "description": "off the road, going faster than this does, m/s"
         },
         "bumpMs": {
           "type": "number",
           "exclusiveMinimum": 0,
-          "description": "so does hitting something this hard, m/s"
+          "description": "so does hitting anything this hard, m/s"
+        },
+        "carBumpMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "or somebody's car this hard, m/s"
         }
       },
       "required": [
         "rangeM",
-        "speedMs",
-        "bumpMs"
+        "overLimitMs",
+        "offRoadMs",
+        "bumpMs",
+        "carBumpMs"
       ],
       "additionalProperties": false
     },
@@ -69,6 +81,129 @@
         "dropOutM"
       ],
       "additionalProperties": false
+    },
+    "standby": {
+      "type": "object",
+      "properties": {
+        "share": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "at most this share of all cops wait at the kerb at a time (0..1)"
+        },
+        "cruiseSec": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          ],
+          "items": false,
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "a cop drives round for this long, s, from the least to the most, then pulls over where there is room"
+        },
+        "staySec": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          ],
+          "items": false,
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "and waits there with the engine running for this long, s"
+        }
+      },
+      "required": [
+        "share",
+        "cruiseSec",
+        "staySec"
+      ],
+      "additionalProperties": false,
+      "description": "free cops who wait at the kerb instead of driving round"
+    },
+    "dispatch": {
+      "type": "object",
+      "properties": {
+        "cars": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 6
+            },
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 6
+            },
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 6
+            }
+          ],
+          "items": false,
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "with fewer cars than this on the chase, by heat, the nearest free one is called"
+        },
+        "aloneSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "each time nobody has been near the player for this long, it takes one more, s"
+        },
+        "extraCars": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 6,
+          "description": "but no more than this many on top"
+        },
+        "startM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "at first only cars this near the player are called, m"
+        },
+        "growMs": {
+          "type": "number",
+          "minimum": 0,
+          "description": "and from this much further for each second of the chase, m/s"
+        },
+        "maxM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "but none further than this, m; when there is none, one is brought near out of sight, see catchUp"
+        },
+        "againSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "seconds between two calls"
+        }
+      },
+      "required": [
+        "cars",
+        "aloneSec",
+        "extraCars",
+        "startM",
+        "growMs",
+        "maxM",
+        "againSec"
+      ],
+      "additionalProperties": false,
+      "description": "how many cars a chase takes and where they come from; not in escape missions"
     },
     "lose": {
       "type": "object",
@@ -218,6 +353,16 @@
           "maxItems": 3,
           "description": "times as fast by heat"
         },
+        "turnRoundM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "turning round counts as this much more road when it picks its way, m: too little, and it keeps changing its mind"
+        },
+        "turnAfterSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "one that does not see the player turns round only when its way has led back for this long"
+        },
         "ramRangeM": {
           "type": "number",
           "exclusiveMinimum": 0,
@@ -238,6 +383,8 @@
         "speedMs",
         "lungeFactor",
         "heatFactor",
+        "turnRoundM",
+        "turnAfterSec",
         "ramRangeM",
         "ramRecoverSec",
         "ramMs"
@@ -252,30 +399,6 @@
           "minimum": 1,
           "maximum": 3,
           "description": "they work together from this heat on; before that they just ram"
-        },
-        "cars": {
-          "type": "array",
-          "prefixItems": [
-            {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 6
-            },
-            {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 6
-            },
-            {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 6
-            }
-          ],
-          "items": false,
-          "minItems": 3,
-          "maxItems": 3,
-          "description": "with fewer cars than this on the chase, by heat, a patrol car is called in from out of sight; see catchUp"
         },
         "rangeM": {
           "type": "number",
@@ -340,7 +463,6 @@
       },
       "required": [
         "minHeat",
-        "cars",
         "rangeM",
         "minSpeedMs",
         "closePerSec",
@@ -418,7 +540,7 @@
         "minM": {
           "type": "number",
           "exclusiveMinimum": 0,
-          "description": "joins the chase again, if fewer than team.cars are nearer, at least this far from the player, m, never where they can see it"
+          "description": "joins the chase again, if fewer than dispatch wants are nearer, at least this far from the player, m, never where they can see it"
         },
         "maxM": {
           "type": "number",
@@ -780,15 +902,25 @@
                 "exclusiveMinimum": 0,
                 "description": "a cop on patrol minds how the player drives this near, if it can see them"
               },
-              "speedMs": {
+              "overLimitMs": {
+                "type": "number",
+                "minimum": 0,
+                "description": "driving this much faster than the road allows starts a chase, m/s"
+              },
+              "offRoadMs": {
                 "type": "number",
                 "exclusiveMinimum": 0,
-                "description": "driving faster than this starts a chase, m/s"
+                "description": "off the road, going faster than this does, m/s"
               },
               "bumpMs": {
                 "type": "number",
                 "exclusiveMinimum": 0,
-                "description": "so does hitting something this hard, m/s"
+                "description": "so does hitting anything this hard, m/s"
+              },
+              "carBumpMs": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "or somebody's car this hard, m/s"
               }
             },
             "additionalProperties": false
@@ -810,6 +942,113 @@
                 "type": "number",
                 "exclusiveMinimum": 0,
                 "description": "a cop this far behind leaves the chase to those who still see the player, m"
+              }
+            },
+            "additionalProperties": false
+          },
+          "standby": {
+            "type": "object",
+            "properties": {
+              "share": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "description": "at most this share of all cops wait at the kerb at a time (0..1)"
+              },
+              "cruiseSec": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  }
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2,
+                "description": "a cop drives round for this long, s, from the least to the most, then pulls over where there is room"
+              },
+              "staySec": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  }
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2,
+                "description": "and waits there with the engine running for this long, s"
+              }
+            },
+            "additionalProperties": false
+          },
+          "dispatch": {
+            "type": "object",
+            "properties": {
+              "cars": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 6
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 6
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 6
+                  }
+                ],
+                "items": false,
+                "minItems": 3,
+                "maxItems": 3,
+                "description": "with fewer cars than this on the chase, by heat, the nearest free one is called"
+              },
+              "aloneSec": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "each time nobody has been near the player for this long, it takes one more, s"
+              },
+              "extraCars": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 6,
+                "description": "but no more than this many on top"
+              },
+              "startM": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "at first only cars this near the player are called, m"
+              },
+              "growMs": {
+                "type": "number",
+                "minimum": 0,
+                "description": "and from this much further for each second of the chase, m/s"
+              },
+              "maxM": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "but none further than this, m; when there is none, one is brought near out of sight, see catchUp"
+              },
+              "againSec": {
+                "type": "number",
+                "minimum": 0,
+                "description": "seconds between two calls"
               }
             },
             "additionalProperties": false
@@ -944,6 +1183,16 @@
                 "maxItems": 3,
                 "description": "times as fast by heat"
               },
+              "turnRoundM": {
+                "type": "number",
+                "minimum": 0,
+                "description": "turning round counts as this much more road when it picks its way, m: too little, and it keeps changing its mind"
+              },
+              "turnAfterSec": {
+                "type": "number",
+                "minimum": 0,
+                "description": "one that does not see the player turns round only when its way has led back for this long"
+              },
               "ramRangeM": {
                 "type": "number",
                 "exclusiveMinimum": 0,
@@ -970,30 +1219,6 @@
                 "minimum": 1,
                 "maximum": 3,
                 "description": "they work together from this heat on; before that they just ram"
-              },
-              "cars": {
-                "type": "array",
-                "prefixItems": [
-                  {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 6
-                  },
-                  {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 6
-                  },
-                  {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 6
-                  }
-                ],
-                "items": false,
-                "minItems": 3,
-                "maxItems": 3,
-                "description": "with fewer cars than this on the chase, by heat, a patrol car is called in from out of sight; see catchUp"
               },
               "rangeM": {
                 "type": "number",
@@ -1110,7 +1335,7 @@
               "minM": {
                 "type": "number",
                 "exclusiveMinimum": 0,
-                "description": "joins the chase again, if fewer than team.cars are nearer, at least this far from the player, m, never where they can see it"
+                "description": "joins the chase again, if fewer than dispatch wants are nearer, at least this far from the player, m, never where they can see it"
               },
               "maxM": {
                 "type": "number",
@@ -1408,6 +1633,8 @@
     "id",
     "notice",
     "sight",
+    "standby",
+    "dispatch",
     "lose",
     "search",
     "heat",

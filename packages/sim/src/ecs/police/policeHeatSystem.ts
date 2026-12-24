@@ -6,7 +6,6 @@ import { KEEPS_PLACE, LEVEL_APART_M, PoliceState } from './policeState';
 /** Keeps a chase going or ends it: what one cop sees the others know, with nobody seeing the player the clock runs, and the heat grows with the chase. */
 export class PoliceHeatSystem extends System {
   public readonly name = 'PoliceHeatSystem';
-  private chaseAgeSec = 0;
 
   constructor(private readonly state: PoliceState) {
     super();
@@ -70,12 +69,14 @@ export class PoliceHeatSystem extends System {
     s.playerStands = !escape && (playerSpeed < s.tuning.bust.speedMs || (s.playerStands && !driving));
 
     if (s.chaseCandidates.length > 0 && !policeImmune) {
-      this.chaseAgeSec += ctx.dt;
+      s.chaseAgeSec += ctx.dt;
     } else {
-      this.chaseAgeSec = Math.max(0, this.chaseAgeSec - ctx.dt * 2.5);
+      s.chaseAgeSec = Math.max(0, s.chaseAgeSec - ctx.dt * 2.5);
     }
-    s.heatLevel = policeImmune
+    // One still on its way from far off does not make the chase hotter.
+    const close = escape ? s.chaseCandidates.length : s.chaseCandidates.filter((c) => c.dist < s.tuning.catchUp.maxM).length;
+    s.heatLevel = policeImmune || s.chaseCandidates.length === 0
       ? 0
-      : computeHeatLevel(s.chaseCandidates.length, this.chaseAgeSec, playerSpeed, s.recentImpactTimer > 0, s.tuning.heat);
+      : computeHeatLevel(Math.max(1, close), s.chaseAgeSec, playerSpeed, s.recentImpactTimer > 0, s.tuning.heat);
   }
 }

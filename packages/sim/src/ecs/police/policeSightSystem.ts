@@ -1,16 +1,19 @@
 import { ECSWorld, System, SystemContext } from '@metro/shared';
 import { clamp, vec3, Vec3 } from '../../engine/math';
-import { AgentPhysicsBody, raycastWorld, StaticCollider } from '../../engine/physics';
+import { AgentPhysicsBody, RaycastVehicle, raycastWorld, StaticCollider } from '../../engine/physics';
 import { CitySim } from '../../game/citySim';
-import { impactSpeed } from '../aiSystems';
-import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent } from '../components';
+import { speedLimitAt } from '../../game/speedLimits';
+import { DEFAULT_RIDE_M, impactSpeed } from '../aiSystems';
+import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent, SteeringComponent } from '../components';
 import { AgentImpactEvent } from '../events';
 import { CityResource } from '../resources';
-import { PoliceState } from './policeState';
+import { joinChase, PoliceState } from './policeState';
 import { endNudge } from './policeTeamSystem';
 
 /** From here a driver looks out, above the middle of the car. */
 const COP_EYE_M = 0.8;
+/** Slower than this the player stands still, m/s. */
+const STANDS_MS = 1;
 
 /** What each cop sees and feels: whether the player is in its sight, whether they rammed it, and whether what they do is worth a chase. */
 export class PoliceSightSystem extends System {
@@ -30,6 +33,8 @@ export class PoliceSightSystem extends System {
     // Being rammed (last step) puts a cop on the player's tail.
     const impacts = world.events.read(AgentImpactEvent);
     const activeQuota = Math.max(escapeCops, Math.round(cops.length * clamp(s.density, 0, 1)));
+    const offends = this.offends(city, player, playerSpeed, impacts);
+    const chaseOn = cops.some((id) => world.requireComponent(id, PoliceBrainComponent).chasing);
     let felt = false;
     s.otherCopCoords.length = 0;
     for (let i = 0; i < cops.length; i++) {
@@ -49,8 +54,10 @@ export class PoliceSightSystem extends System {
       s.otherCopCoords.push({ x: body.position.x, z: body.position.z });
       const distToPlayer = Math.hypot(player.position.x - body.position.x, player.position.z - body.position.z);
       const impactMs = impactSpeed(impacts, id);
-      const hitPlayer = impactMs > 0;
-      if (hitPlayer) kin.vehicle?.applyDamageImpulse(impactMs * s.tuning.wreck.hitFactor);
+      // A cop on its round that runs into somebody who stands still has itself to blame.
+      const ownFault = !p.chasing && s.step.wasMs < STANDS_MS && world.requireComponent(id, SteeringComponent).hasTarget;
+      const hitPlayer = impactMs > 0 && !ownFault;
+      if (impactMs > 0) kin.vehicle?.applyDamageImpulse(impactMs * s.tuning.wreck.hitFactor);
       p.ramCooldown = Math.max(0, p.ramCooldown - ctx.dt);
 
       if (escapeWaiting && i < escapeCops) continue;
@@ -68,22 +75,26 @@ export class PoliceSightSystem extends System {
           if (p.chasing && impactMs > s.tuning.chase.ramMs) p.ramCooldown = s.tuning.chase.ramRecoverSec;
           if (s.nudge?.cop === id) endNudge(s);
           if (p.roadblock) s.noPinSec = s.tuning.roadblock.noPinSec;
-          p.chasing = true;
-          p.roadblock = false;
-          p.heatTimer = loseAfter;
+          joinChase(p, loseAfter);
           // It knows who that was, walls or not.
           felt = true;
           s.recentImpactTimer = 5.0;
         }
-        const reckless = playerSpeed > s.tuning.notice.speedMs || player.lastImpactDeltaV > s.tuning.notice.bumpMs;
-        if (!p.chasing && !p.roadblock && p.seesPlayer && reckless && distToPlayer < s.tuning.notice.rangeM) {
-          p.chasing = true;
-          p.heatTimer = loseAfter;
-        }
+        // It minds what it sees; and once they are after somebody, every cop who sees them joins in.
+        if (!p.chasing && !p.roadblock && p.seesPlayer && (offends || chaseOn) && distToPlayer < s.tuning.notice.rangeM) joinChase(p, loseAfter);
         if ((p.chasing || p.roadblock) && p.seesPlayer) felt = true;
       }
     }
     s.step.felt = felt;
+  }
+
+  /** Whether the player does something this step that any cop who sees it minds: far too fast for the road, or into a wall, a car or anything else. */
+  private offends(city: CitySim, player: Readonly<RaycastVehicle>, speedMs: number, impacts: readonly AgentImpactEvent[]): boolean {
+    const { overLimitMs, offRoadMs, bumpMs, carBumpMs } = this.state.tuning.notice;
+    // One who stood still was hit, and hit nobody.
+    if (this.state.step.wasMs > carBumpMs && (player.lastImpactDeltaV > bumpMs || impacts.some((hit) => hit.impactSpeed > carBumpMs))) return true;
+    const limit = speedLimitAt(city.roadGraph, player.position.x, player.position.y - DEFAULT_RIDE_M, player.position.z);
+    return speedMs > (limit === null ? offRoadMs : limit + overLimitMs);
   }
 
   /** Whether a cop sees the player, looked at every so often: near enough, and nothing solid between the two cars. */

@@ -1,4 +1,4 @@
-import { ECSWorld, System, SystemContext } from '@metro/shared';
+import { ECSWorld, EntityId, System, SystemContext } from '@metro/shared';
 import { vec3 } from '../../engine/math';
 import { StaticCollider } from '../../engine/physics';
 import { distancePastRoadblock, leavesRoadblock, pickRoadblockSite } from '../../game/policeTactics';
@@ -64,7 +64,7 @@ export class PoliceRoadblockSystem extends System {
         block.age > s.tuning.roadblock.maxSec ||
         distancePastRoadblock(block.site, player.position.x, player.position.z) > s.tuning.roadblock.clearPastM
       ) {
-        this.liftRoadblock(world);
+        liftRoadblock(world, s);
       }
       return;
     }
@@ -86,22 +86,19 @@ export class PoliceRoadblockSystem extends System {
     if (!slots) return;
     const wanted = slots.length;
 
-    // Prefer dedicated blocker-role units first, then out-of-sight idle patrol cars.
-    const available: number[] = [];
-    for (const pass of ['blocker', 'patrol'] as const) {
-      for (const id of cops) {
-        if (available.length === wanted) break;
-        if (available.includes(id)) continue;
-        if (!world.requireComponent(id, ActiveComponent).active) continue;
-        const brain = world.requireComponent(id, PoliceBrainComponent);
-        if (brain.roadblock) continue;
-        if (pass === 'blocker' ? brain.role !== 'blocker' : brain.chasing) continue;
-        const { position } = world.requireComponent(id, KinematicBodyComponent).body;
-        if (Math.hypot(position.x - player.position.x, position.z - player.position.z) < s.tuning.roadblock.callInM) continue;
-        if (inView(position.x, position.z)) continue;
-        available.push(id);
-      }
+    // Those of the chase who are furthest behind, then the free ones nearest to it.
+    const callable: { id: EntityId; behind: boolean; dist: number }[] = [];
+    for (const id of cops) {
+      const brain = world.requireComponent(id, PoliceBrainComponent);
+      const behind = brain.role === 'blocker';
+      if (brain.roadblock || (brain.chasing && !behind) || !world.requireComponent(id, ActiveComponent).active) continue;
+      const { position } = world.requireComponent(id, KinematicBodyComponent).body;
+      if (Math.hypot(position.x - player.position.x, position.z - player.position.z) < s.tuning.roadblock.callInM) continue;
+      if (inView(position.x, position.z)) continue;
+      callable.push({ id, behind, dist: Math.hypot(position.x - site.x, position.z - site.z) });
     }
+    callable.sort((a, b) => Number(b.behind) - Number(a.behind) || a.dist - b.dist);
+    const available = callable.slice(0, wanted).map((c) => c.id);
     // Half a roadblock stops nobody.
     if (available.length < wanted) return;
 
@@ -127,25 +124,24 @@ export class PoliceRoadblockSystem extends System {
       const poses = barriersBeside(site, slots, { lengthM: carLength, widthM: carWidth }, city.roadBarriers.size, s.tuning.roadblock.closeBesideM, s.tuning.roadblock.maxGapM, groundBeside(city));
       city.roadBarriers.setOut(poses);
     }
-    s.roadblock = { site, cops: available, age: 0 };
+    s.roadblock = { site, cops: available, slots, age: 0 };
     this.roadblockCooldown = s.heatLevel >= 3 ? s.tuning.roadblock.againTopSec : s.tuning.roadblock.againSec;
   }
+}
 
-  /** Send the roadblock's cars back to patrolling from the nearest junction. */
-  private liftRoadblock(world: ECSWorld): void {
-    const { state: s } = this;
-    const block = s.roadblock;
-    s.roadblock = null;
-    if (!block) return;
-    const graph = world.requireResource(CityResource).city.roadGraph;
-    for (const id of block.cops) {
-      const brain = world.getComponent(id, PoliceBrainComponent);
-      if (!brain?.roadblock) continue;
-      brain.roadblock = false;
-      const route = world.getComponent(id, RouteFollowerComponent);
-      const body = world.getComponent(id, KinematicBodyComponent)?.body;
-      if (!route || !body) continue;
-      resumePatrol(graph, route, body.position);
-    }
+/** Send the roadblock's cars back to patrolling from the nearest junction. */
+export function liftRoadblock(world: ECSWorld, s: PoliceState): void {
+  const block = s.roadblock;
+  s.roadblock = null;
+  if (!block) return;
+  const graph = world.requireResource(CityResource).city.roadGraph;
+  for (const id of block.cops) {
+    const brain = world.getComponent(id, PoliceBrainComponent);
+    if (!brain?.roadblock) continue;
+    brain.roadblock = false;
+    const route = world.getComponent(id, RouteFollowerComponent);
+    const body = world.getComponent(id, KinematicBodyComponent)?.body;
+    if (!route || !body) continue;
+    resumePatrol(graph, route, body.position);
   }
 }

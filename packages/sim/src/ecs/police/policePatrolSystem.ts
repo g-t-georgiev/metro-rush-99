@@ -16,7 +16,7 @@ import { followSpeedLimit, signalLight, signalSpeedLimit, travelAxis } from '../
 import { advanceRoute, collectCrossers, collectObstacles, crossersSpeedLimit, DEFAULT_RIDE_M, drawbridgeSpeedLimit, laneAfter, turnCurveAim, turnSpeedLimit } from '../aiSystems';
 import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent, RouteFollowerComponent, SteeringComponent } from '../components';
 import { CityResource } from '../resources';
-import { PATROL_SPEED_MS, PoliceState } from './policeState';
+import { PATROL_RANGE_M, PATROL_SPEED_MS, PoliceState } from './policeState';
 
 /** Sideways grip drivers use in corners, m/s² (see aiDriver.ts): traffic is careful (its profile says how much), cops and rivals push. */
 const PATROL_CORNER_ACCEL = 6.5;
@@ -40,15 +40,16 @@ export class PolicePatrolSystem extends System {
       const id = cops[i];
       if (!world.requireComponent(id, ActiveComponent).active || (escapeWaiting && i < escapeCops)) continue;
       const p = world.requireComponent(id, PoliceBrainComponent);
-      if (p.wrecked || p.roadblock || p.chasing || (!policeImmune && p.searchTimer > 0 && p.heatTimer <= 0)) continue;
+      if (p.wrecked || p.roadblock || p.chasing || p.standby || (!policeImmune && p.searchTimer > 0 && p.heatTimer <= 0)) continue;
       const route = world.requireComponent(id, RouteFollowerComponent);
       const { body } = world.requireComponent(id, KinematicBodyComponent);
       const steer = world.requireComponent(id, SteeringComponent);
       const distToPlayer = Math.hypot(player.position.x - body.position.x, player.position.z - body.position.z);
       if (p.offRoute) resumePatrol(city.roadGraph, route, body.position);
       p.offRoute = false;
+      p.goingX = p.goingZ = 0;
       // Keep idle police evenly spaced around the player's city bubble instead of clumping or wandering far away (off-camera).
-      if (city.halfExtent >= 700 && distToPlayer > 480) {
+      if (city.halfExtent >= 700 && distToPlayer > PATROL_RANGE_M) {
         const nodes = city.roadGraph.nodes;
         if (nodes.length > 0) {
           const seed = i * 19 + Math.floor(ctx.elapsedTime * 3);

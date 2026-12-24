@@ -6,13 +6,18 @@ import { VelocityCameraFrustum } from '../../game/trafficBubble';
 import { ActiveComponent, KinematicBodyComponent, PlayerVehicleComponent, PoliceBrainComponent, RouteFollowerComponent, SteeringComponent } from '../components';
 import { CityResource, MissionResource } from '../resources';
 import { PoliceChaseSystem } from './policeChaseSystem';
+import { PoliceDispatchSystem } from './policeDispatchSystem';
 import { PoliceDriving } from './policeDriving';
 import { PoliceHeatSystem } from './policeHeatSystem';
 import { PolicePatrolSystem } from './policePatrolSystem';
-import { PoliceRoadblockSystem } from './policeRoadblockSystem';
+import { liftRoadblock, PoliceRoadblockSystem } from './policeRoadblockSystem';
 import { PoliceSightSystem } from './policeSightSystem';
-import { ActiveRoadblock, PoliceState } from './policeState';
+import { PoliceStandbySystem } from './policeStandbySystem';
+import { ActiveRoadblock, PoliceState, replan } from './policeState';
 import { PoliceTeamSystem } from './policeTeamSystem';
+
+/** A car this far from its place in a roadblock no longer stands in it. */
+const BLOCK_MOVED_M = 2;
 
 /**
  * The police: works out what this step is about, then runs one system per job
@@ -31,8 +36,10 @@ export class PolicePursuitSystem extends System {
     this.jobs = [
       new PoliceSightSystem(state),
       new PoliceHeatSystem(state),
+      new PoliceDispatchSystem(state),
       new PoliceRoadblockSystem(state),
       new PoliceTeamSystem(state),
+      new PoliceStandbySystem(state),
       new PolicePatrolSystem(state),
       new PoliceChaseSystem(state, new PoliceDriving(state)),
     ];
@@ -114,6 +121,16 @@ export class PolicePursuitSystem extends System {
     return this.state.searching;
   }
 
+  /** How many cars the chase takes now. */
+  public get wantedCars(): number {
+    return this.state.wantedCars;
+  }
+
+  /** No free car is near enough to call. */
+  public get shortOfCars(): boolean {
+    return this.state.shortOfCars;
+  }
+
   public get heatLevel(): PoliceHeatLevel {
     return this.state.heatLevel;
   }
@@ -121,6 +138,24 @@ export class PolicePursuitSystem extends System {
   /** Ends every chase, and starts none for `sec` seconds. */
   public standDown(sec: number): void {
     this.state.standDown(sec);
+  }
+
+  /**
+   * After a rewind, which puts cars back but not what the police know: the
+   * chase and its heat go on. Everyone picks their way afresh, and a roadblock
+   * whose cars no longer stand where they were put is over.
+   */
+  public afterRewind(world: ECSWorld): void {
+    const { state: s } = this;
+    for (const id of world.query(PoliceBrainComponent)) replan(world.requireComponent(id, PoliceBrainComponent));
+    const block = s.roadblock;
+    if (!block) return;
+    const stands = block.cops.every((id, i) => {
+      if (!world.getComponent(id, PoliceBrainComponent)?.roadblock) return true;
+      const at = world.requireComponent(id, KinematicBodyComponent).body.position;
+      return Math.hypot(at.x - block.slots[i].x, at.z - block.slots[i].z) < BLOCK_MOVED_M;
+    });
+    if (!stands) liftRoadblock(world, s);
   }
 
   public update(world: ECSWorld, ctx: SystemContext): void {
@@ -138,6 +173,7 @@ export class PolicePursuitSystem extends System {
     const missions = world.getResource(MissionResource)?.manager;
     step.playerId = players[0];
     step.player = player;
+    step.wasMs = step.speedMs;
     step.speedMs = Math.hypot(player.velocity.x, player.velocity.z);
     // Won or lost, an escape's cops go back to the usual rules.
     step.escape = !missions || missions.eventRunning ? s.escape : null;

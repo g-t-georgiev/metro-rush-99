@@ -1,15 +1,19 @@
 import { Vec3 } from '../../engine/math';
 import { StaticCollider } from '../../engine/physics';
 import { CitySim } from '../../game/citySim';
-import { lineOfSightClear, planRoadRoute } from '../../game/roadRoute';
+import { lineOfSightClear, planRoadRoute, type RoutePoint } from '../../game/roadRoute';
 import { crossesWater, DEFAULT_RIDE_M, SAME_ROAD_M, staysOnLevel, waypointRadius } from '../aiSystems';
 import { PoliceBrainComponent } from '../components';
 import { PoliceState } from './policeState';
 
 /** Half the width a cop needs to drive straight at the player: the car plus a little room. */
 const CAR_HALF_LANE_M = 1.6;
+/** Slower than this a chasing cop is hardly moving, m/s. */
+const ROLLING_MS = 5;
 /** How often a cop with no line of sight replans its road route to the player. */
 const CHASE_REPLAN_SEC = 1.0;
+/** A shortcut leads no further off the way it is going than this (cosine: 60 degrees). */
+const SHORTCUT_COS = 0.5;
 /** A cop counts a chase waypoint as reached inside this radius (metres). */
 const CHASE_WAYPOINT_RADIUS = 10;
 
@@ -120,6 +124,22 @@ export class PoliceDriving {
     leadZ: number,
     dt: number,
   ): { x: number; z: number } {
+    let wp = this.nextPoint(city, p, x, y, z, headingRad, speed, leadX, leadY, leadZ, dt);
+    // Sight comes and goes behind a corner or a lorry: only one that sees the player turns round for them at once.
+    const ahead = Math.hypot(p.goingToX - x, p.goingToZ - z);
+    const back = (wp.x - x) * p.goingX + (wp.z - z) * p.goingZ < 0;
+    p.turnSec = back && !p.playerInSight ? p.turnSec + dt : 0;
+    // One that hardly moves is stuck, and needs another way now.
+    if (speed > ROLLING_MS && p.turnSec > 0 && p.turnSec < this.state.tuning.chase.turnAfterSec && ahead > CHASE_WAYPOINT_RADIUS) wp = { x: p.goingToX, z: p.goingToZ };
+    // Straight at the player is no place on a road to keep to: with a wall in between, it goes round at once.
+    p.goingToX = p.playerInSight ? x : wp.x;
+    p.goingToZ = p.playerInSight ? z : wp.z;
+    p.goingX = wp.x - x;
+    p.goingZ = wp.z - z;
+    return this.weaveTraffic(city, x, y, z, headingRad, wp);
+  }
+
+  private nextPoint(city: CitySim, p: PoliceBrainComponent, x: number, y: number, z: number, headingRad: number, speed: number, leadX: number, leadY: number, leadZ: number, dt: number): { x: number; z: number } {
     const { state: s } = this;
     p.sightCheckSec -= dt;
     if (p.sightCheckSec <= 0) {
@@ -132,12 +152,20 @@ export class PoliceDriving {
     this.leadPoint.z = leadZ;
     if (p.playerInSight) {
       p.route.length = 0;
-      return this.weaveTraffic(city, x, y, z, headingRad, this.leadPoint);
+      return this.leadPoint;
     }
     p.replanSec -= dt;
     if (p.replanSec <= 0 || p.routeIndex >= p.route.length) {
       p.replanSec = CHASE_REPLAN_SEC;
-      p.route = planRoadRoute(city.roadGraph, x, z, leadX, leadZ, 1, { from: y - DEFAULT_RIDE_M, to: leadY - DEFAULT_RIDE_M });
+      // Fresh on the chase, it goes the way it faces.
+      if (p.goingX === 0 && p.goingZ === 0) [p.goingX, p.goingZ] = [-Math.sin(headingRad), -Math.cos(headingRad)];
+      const next: RoutePoint | undefined = p.route[p.routeIndex];
+      const node = next?.node !== undefined && this.corridorClear(city, x, y, z, next.x, (next.y ?? 0) + DEFAULT_RIDE_M, next.z) ? next.node : undefined;
+      p.route = planRoadRoute(city.roadGraph, x, z, leadX, leadZ, 1, {
+        from: y - DEFAULT_RIDE_M,
+        to: leadY - DEFAULT_RIDE_M,
+        going: { x: p.goingX, z: p.goingZ, turnRoundM: s.tuning.chase.turnRoundM, node },
+      });
       p.routeIndex = 0;
     }
     let wp = p.route[p.routeIndex];
@@ -149,13 +177,16 @@ export class PoliceDriving {
       const maxJump = Math.min(p.route.length - 1, p.routeIndex + 3);
       for (let k = maxJump; k > p.routeIndex; k--) {
         const cand = p.route[k];
-        if (Math.hypot(cand.x - x, cand.z - z) <= 130 && this.corridorClear(city, x, y, z, cand.x, (cand.y ?? 0) + DEFAULT_RIDE_M, cand.z)) {
+        const away = Math.hypot(cand.x - x, cand.z - z);
+        // Only one that leads on: one it turns back for is lost from sight as it turns, and then it turns back again.
+        if ((cand.x - x) * p.goingX + (cand.z - z) * p.goingZ < SHORTCUT_COS * away * Math.hypot(p.goingX, p.goingZ)) continue;
+        if (away <= 130 && this.corridorClear(city, x, y, z, cand.x, (cand.y ?? 0) + DEFAULT_RIDE_M, cand.z)) {
           p.routeIndex = k;
           wp = cand;
           break;
         }
       }
     }
-    return this.weaveTraffic(city, x, y, z, headingRad, wp ?? this.leadPoint);
+    return wp ?? this.leadPoint;
   }
 }
