@@ -580,8 +580,9 @@ skill says something else, these rules win:
   Commit `bun.lock` whenever dependencies or workspaces change.
 - `.github/workflows/pages.yml` rebuilds GitHub Pages after each CI run and on
   branch deletion: every branch is built under `/b/<branch-slug>/` and the site
-  root lists all branches with their last commit. It runs from the default
-  branch's copy of the workflow. Previews are built with `VITE_BACKEND=none`
+  root lists all branches with their last commit. It runs from
+  `dev`'s copy of the workflow (the default branch), and tags `main` "release"
+  and `dev` "integration" by name. Previews are built with `VITE_BACKEND=none`
   (see `src/config/runtime.ts`): with no backend, the realtime client stays
   `offline` and never opens `/ws`, and the SQLite API storage driver is hidden.
   Reference public assets as `/file` in `index.html` so Vite applies the base.
