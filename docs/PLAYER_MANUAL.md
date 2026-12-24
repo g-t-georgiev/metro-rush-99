@@ -8,15 +8,15 @@ Welcome to **Metro Rush 99**, a WebGL2 open-world arcade city racer inspired by 
 
 1. **Drive immediately:** Use `W A S D` or `Arrow Keys` to accelerate, brake/reverse, and steer, plus `Space` for the handbrake.
 2. **Switch camera & cockpit:** Press `C` to cycle between **Near Chase**, **Far Chase**, **Hood / Bumper**, and the functional **3D Cockpit** view (complete with animated steering wheel, dials, and wipers in rain). Press `Z` for wide-angle FOV and `U` to toggle the rear-view mirror.
-3. **Open the Pause & Control Drawer (`Esc`):** Switch cars and tune setups in **Garage**, launch events or time trials in **Events**, adjust weather, time of day, traffic density, graphics, and audio in **World**, race live or cops-and-robbers in **Online**, or consult this **Manual**.
-4. **World Map & Fast Travel (`Y`):** Open the full city overview, click any street corner, landmark, or event marker, and warp directly onto the road without a loading screen.
+3. **Open the menu (`Esc`, or Menu at the top right):** The city **Map** with every event beside it, events and time trials in **Events** (the city is chosen there too), cars and tuning in **Garage**, races and cops-and-robbers in **Online**, and graphics, sound, controls and this manual in **Settings**. The yellow **Drive** button takes you back. Alone, the city waits while you are in the menu; with others in the room it goes on and your car brakes to a stop by itself.
+4. **Map & Fast Travel (`M`):** Open the map, press **Drop** and click any street, or go straight to an event in the list. There is no fast travel, car change or repair during an event or a police chase.
 5. **Rewind Time (`X`):** Hold `X` (or the Rewind button on a touch screen) to scrub backward through up to 30 seconds of physics snapshots and resume cleanly from any moment.
 
 ---
 
 ## 2. Complete Controls Reference
 
-All controls can be rebound in **Pause & Control → Key Bindings** (`Keyboard` icon), and analog gamepads, steering wheels, mouse-steering, or on-screen touch pedals are supported automatically.
+All controls can be rebound in the menu under **Settings → Controls**, and analog gamepads, steering wheels, mouse-steering, or on-screen touch pedals are supported automatically.
 
 ### Driving & Gearbox
 
@@ -42,18 +42,18 @@ All controls can be rebound in **Pause & Control → Key Bindings** (`Keyboard` 
 | Cycle Headlights | `H` | Auto (dusk/night/rain) → Force On → Off |
 | 1999 Retro Mode | `V` | Toggles pixelated low-res 1999 software-style aesthetic |
 | Distance Fog | `F` | Toggles linear atmospheric distance fog |
-| Cycle Mission | `M` | Cycles available events in Cruise / quick switch |
+| Next Event | `J` | Goes to the next event of the city |
 | Next Radio Station | `N` | Cycles Boulevard 92.3, Breakline 104.7, KRSH 99.1, Low Tide 88.4, or Off |
 | Hold to Rewind | `X` | Scrubs backward through the circular physics snapshot buffer |
-| World Map / Fast Travel | `Y` | Opens interactive city map for click-to-warp Fast Travel |
+| Map / Fast Travel | `M` (or `Y`) | Opens the menu on the city map |
 | Reset City Props | `T` | Snaps knocked-over street furniture back to home transforms |
-| Pause & Control Drawer | `Esc` | Opens Garage, Events, World, Online, and Manual |
+| Menu | `Esc` | Map, Events, Garage, Online and Settings |
 
 ### Mobile & Touch Mode
 
 On a phone the game is always in landscape: hold it sideways. Where the browser allows it, your first tap also goes to full screen.
 
-Toggle Touch Controls in the Pause header (`Smartphone` icon). Provides left/right steering pads, progressive throttle/brake pedals, handbrake, manual up/down paddles (when in Manual transmission), rewind, and horn.
+The map and the menu are the two round buttons at the top right; in a race a third one shows the standings. Turn the pedals on the screen on or off in the menu under **Settings → Controls**. They are left/right steering pads, progressive throttle/brake pedals, handbrake, manual up/down paddles (when in Manual transmission), rewind, and horn.
 
 ---
 
@@ -133,7 +133,7 @@ All players start with **7 unlocked cars** across four classes (**Compact**, **S
 ## 8. Multiplayer, Spatial Relevancy & Non-Solid Ghosting
 
 - **Local Bubble Relevancy:** On busy servers, the multiplayer hub filters state broadcasts per driver to the **nearest 8–12 peers** inside your spatial bubble (plus all active race/pursuit competitors), preventing bandwidth congestion while maintaining smooth 60+ FPS interpolation/extrapolation.
-- **Non-Solid Ghost Transitions:** Drivers sitting in the Pause Drawer, World Map, or Key Bindings menu, or entering/exiting a spatial bubble or race transition phase, turn **semi-transparent (`ghosted`)** with collision impulses disabled so high-speed traffic never suffers phantom crashes.
+- **Non-Solid Ghost Transitions:** Drivers entering/exiting a spatial bubble or race transition phase, turn **semi-transparent (`ghosted`)** with collision impulses disabled so high-speed traffic never suffers phantom crashes.
 
 ---
 

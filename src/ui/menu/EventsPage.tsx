@@ -1,13 +1,13 @@
-import { useMemo, useState } from 'react';
+import { type ReactNode, useMemo, useState } from 'react';
 import { isRaceMission } from '@metro/shared';
 import { listLevels } from '@metro/sim/game/content/levels';
 import { CITY_MISSIONS, DifficultyTier, MissionDefinition, MissionKind } from '@metro/sim/game/missions';
 import { CAR_CLASS_LABELS } from '@metro/sim/game/vehicles';
-import { Flag, MapPin, Play } from 'lucide-react';
+import { Film, Flag, MapPin, Play, RotateCcw, SkipForward } from 'lucide-react';
 import { useGameEvent, useGameHost, useGameWorld } from '../../hooks';
 import type { CityMapLayout } from '../../game/cityBuilder';
 import { LeaderboardPanel } from './LeaderboardPanel';
-import { useLevelPacksRevision } from './LevelPacksPanel';
+import { LevelPacksPanel, useLevelPacksRevision } from './LevelPacksPanel';
 import { useTelemetry } from '../useTelemetry';
 
 const TIERS: DifficultyTier[] = ['amateur', 'professional'];
@@ -138,7 +138,8 @@ function CoursePreviewMap({ layout, mission }: { layout: CityMapLayout | undefin
   );
 }
 
-export function MissionsTab({ onMissionStarted }: { onMissionStarted: () => void }) {
+/** Every event of the city, and the city itself. */
+export function EventsPage({ onDrive }: { onDrive: () => void }) {
   const host = useGameHost();
   const world = useGameWorld();
   useLevelPacksRevision();
@@ -150,6 +151,12 @@ export function MissionsTab({ onMissionStarted }: { onMissionStarted: () => void
     difficulty: s.difficulty,
     missionId: s.mission.missionId,
     stickShiftMode: s.stickShiftMode,
+    vehicleName: s.vehicleName,
+    drivetrain: s.drivetrain,
+    topSpeedKmh: s.topSpeedKmh,
+    propsSmashed: s.propsSmashed,
+    totalProps: s.totalProps,
+    replayAvailable: s.replayAvailable,
   }));
   const missions = world?.missions.list() ?? CITY_MISSIONS;
   const levels = listLevels();
@@ -170,23 +177,41 @@ export function MissionsTab({ onMissionStarted }: { onMissionStarted: () => void
 
   const launch = (id: string) => {
     world?.startMission(id);
-    onMissionStarted();
+    onDrive();
   };
 
   return (
     <section className="space-y-3">
+      <div className="flex flex-wrap items-center gap-1.5 text-xs">
+        <RunButton icon={<RotateCcw className="h-3.5 w-3.5" />} label="Reset car" hotkey="R" onClick={() => {
+          world?.resetVehicle();
+          onDrive();
+        }} />
+        <RunButton icon={<SkipForward className="h-3.5 w-3.5" />} label="Next event" hotkey="J" onClick={() => {
+          world?.cycleMission();
+          onDrive();
+        }} />
+        {t.replayAvailable && (
+          <RunButton icon={<Film className="h-3.5 w-3.5" />} label="Watch replay" onClick={() => {
+            if (world?.enterReplayTheatre()) onDrive();
+          }} />
+        )}
+        <span className="ml-auto text-slate-400">
+          {t.vehicleName}, {t.drivetrain}. Best {t.topSpeedKmh} km/h, {t.propsSmashed} of {t.totalProps} props smashed
+        </span>
+      </div>
       {/* City Switcher & Difficulty Row */}
       <div className="grid grid-cols-1 stage-sm:grid-cols-2 gap-2.5">
         <div>
           <div className="text-[11px] font-semibold text-amber-400 mb-1 flex items-center gap-1">
-            <MapPin className="w-3 h-3" /> City Hub
+            <MapPin className="w-3 h-3" /> City
           </div>
           <div className="flex flex-wrap gap-1">
             {levels.map((l) => (
               <button
                 key={l.id}
                 type="button"
-                onClick={() => host.selectCity({ levelId: l.id, themeId: city.themeId })}
+                onClick={() => host.selectCity({ levelId: l.id, themeId: l.theme })}
                 className={`flex-1 py-1.5 px-2 text-[11px] border cursor-pointer truncate ${
                   city.levelId === l.id
                     ? 'bg-amber-500 border-amber-400 text-slate-950 font-bold'
@@ -201,7 +226,7 @@ export function MissionsTab({ onMissionStarted }: { onMissionStarted: () => void
 
         <div>
           <div className="text-[11px] font-semibold text-amber-400 mb-1 flex items-center gap-1">
-            <Flag className="w-3 h-3" /> Difficulty Tier
+            <Flag className="w-3 h-3" /> Difficulty
           </div>
           <div className="grid grid-cols-3 gap-1">
             {TIERS.map((tier) => (
@@ -252,7 +277,9 @@ export function MissionsTab({ onMissionStarted }: { onMissionStarted: () => void
         ))}
       </div>
 
-      {/* Interactive SVG Course Preview + Launch */}
+      <div className="grid items-start gap-3 stage-sm:grid-cols-2">
+      <div className="space-y-3 stage-sm:order-2">
+      {/* Course preview and start */}
       {previewMission && (
         <div className="space-y-2">
           <CoursePreviewMap layout={layout} mission={previewMission} />
@@ -274,14 +301,19 @@ export function MissionsTab({ onMissionStarted }: { onMissionStarted: () => void
               className="shrink-0 flex items-center gap-1.5 px-3 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs cursor-pointer"
             >
               <Play className="w-3.5 h-3.5 fill-current" />
-              <span>LAUNCH</span>
+              <span>Start</span>
             </button>
           </div>
         </div>
       )}
 
-      {/* Event List */}
-      <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+      {/* Time trials and the leaderboard, for races */}
+      {previewMission && isRaceMission(previewMission) && (
+        <LeaderboardPanel missionId={previewMission.id} onStarted={onDrive} />
+      )}
+      </div>
+
+      <div className="space-y-1.5">
         {filtered.map((m) => {
           const isPreview = previewMission?.id === m.id;
           const isRunning = m.id === t.missionId;
@@ -318,10 +350,19 @@ export function MissionsTab({ onMissionStarted }: { onMissionStarted: () => void
         })}
       </div>
 
-      {/* Time Trial & Ghost Leaderboard for Race Missions */}
-      {previewMission && isRaceMission(previewMission) && (
-        <LeaderboardPanel missionId={previewMission.id} onStarted={onMissionStarted} />
-      )}
+      </div>
+
+      <LevelPacksPanel />
     </section>
+  );
+}
+
+function RunButton({ icon, label, hotkey, onClick }: { icon: ReactNode; label: string; hotkey?: string; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="flex min-h-9 cursor-pointer items-center gap-1.5 border border-slate-700 bg-slate-900 px-2.5 text-slate-200 hover:border-amber-400">
+      <span className="text-amber-400">{icon}</span>
+      {label}
+      {hotkey && <span className="text-slate-500">{hotkey}</span>}
+    </button>
   );
 }

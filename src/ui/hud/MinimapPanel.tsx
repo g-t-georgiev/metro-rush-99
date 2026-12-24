@@ -5,8 +5,8 @@ import { useGameEvent, useGameEventListener } from '../../hooks';
 import { useTelemetry } from '../useTelemetry';
 import type { HudLayout } from './hudLayout';
 
-/** The round map (Tab hides it, a click opens the world map) and the map data credit, which stays up either way. */
-export function MinimapPanel({ layout, onOpenWorldMap }: { layout: HudLayout; onOpenWorldMap: () => void }) {
+/** The round map (Tab hides it, a click opens the full one) and the map data credit, which stays up either way. */
+export function MinimapPanel({ layout, onOpenMap }: { layout: HudLayout; onOpenMap: () => void }) {
   const [visible, setVisible] = useState(true);
   useGameEventListener('MINIMAP_TOGGLE_REQUESTED', () => setVisible((v) => !v));
   const mapLayout = useGameEvent('WORLD_READY')?.mapLayout ?? null;
@@ -18,10 +18,10 @@ export function MinimapPanel({ layout, onOpenWorldMap }: { layout: HudLayout; on
         <button
           type="button"
           data-hud="minimap"
-          onClick={onOpenWorldMap}
+          onClick={onOpenMap}
           className="pointer-events-auto absolute cursor-pointer rounded-full focus-visible:outline-3 focus-visible:outline-[#ffc02e]"
           style={{ left: map.x, top: map.y, width: map.w, height: map.h }}
-          title="Open World Map & Fast Travel (Y)"
+          title="Open the map (M)"
         >
           <LiveMinimap layout={mapLayout} sizePx={map.w} />
         </button>

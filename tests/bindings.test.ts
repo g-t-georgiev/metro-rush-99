@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { rebindKey, sanitizeBindings } from '../src/engine/input/bindings';
+import { rebindKey, sanitizeBindings, upgradeSavedBindings } from '../src/engine/input/bindings';
 import { DEFAULT_KEY_BINDINGS, GameAction, KeyBindingMap } from '@metro/sim/engine/input/types';
 
 /** Every key code with the actions it drives, for spotting duplicates. */
@@ -57,5 +57,16 @@ describe('loading saved bindings', () => {
     expect(b.brake).toEqual(DEFAULT_KEY_BINDINGS.brake);
     expect('flyUp' in b).toBe(false);
     expect(sanitizeBindings(null)).toEqual(DEFAULT_KEY_BINDINGS);
+  });
+
+  test('bindings from before M was the map get the new keys, unless the player chose their own', () => {
+    const old = { ...DEFAULT_KEY_BINDINGS, nextMission: ['KeyM'], openWorldMap: ['KeyY'], horn: ['KeyI'] };
+    const b = sanitizeBindings(upgradeSavedBindings(old));
+    expect([b.openWorldMap, b.nextMission, b.horn]).toEqual([['KeyM', 'KeyY'], ['KeyJ'], ['KeyI']]);
+    const own = { ...old, nextMission: ['KeyP'], openWorldMap: ['KeyO'] };
+    expect(upgradeSavedBindings(own)).toEqual(own);
+    const usesJ = sanitizeBindings(upgradeSavedBindings({ ...old, horn: ['KeyJ'] }));
+    expect([usesJ.horn, usesJ.nextMission]).toEqual([['KeyJ'], []]);
+    expect(duplicates(DEFAULT_KEY_BINDINGS)).toEqual([]);
   });
 });

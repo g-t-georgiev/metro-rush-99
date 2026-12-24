@@ -37,6 +37,7 @@ import {
   ShadowCasterComponent,
 } from './presentationComponents';
 import { MissionResource } from '@metro/sim/ecs/resources';
+import { stoppingInputs } from '../game/autoStop';
 import type { CityWorld } from '../game/cityBuilder';
 
 export class InputSystem extends System {
@@ -82,6 +83,7 @@ export class InputSystem extends System {
       onToggleRearViewMirror?: () => void;
       onOpenWorldMap?: () => void;
     },
+    private readonly forwardSpeedMs: () => number = () => 0,
   ) {
     super();
     this.controller = controller;
@@ -107,7 +109,7 @@ export class InputSystem extends System {
     if (this.controller.wasPressed('toggleRearViewMirror')) this.actions.onToggleRearViewMirror?.();
     if (this.controller.wasPressed('openWorldMap')) this.actions.onOpenWorldMap?.();
 
-    const drive = this.controller.getDriveInputs();
+    const drive = this.controller.suspended ? stoppingInputs(this.forwardSpeedMs()) : this.controller.getDriveInputs();
     const entities = world.query(VehicleInputComponent);
     for (let i = 0; i < entities.length; i++) {
       const comp = world.requireComponent(entities[i], VehicleInputComponent);

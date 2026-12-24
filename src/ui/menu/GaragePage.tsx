@@ -9,6 +9,8 @@ import {
   VehicleArchetypeSpec,
 } from '@metro/sim/game/vehicles';
 import { Check, ChevronLeft, ChevronRight, Lock, Paintbrush, RotateCcw, Sliders, Unlock, Wrench } from 'lucide-react';
+import { DEV_TOOLS } from '../../config/runtime';
+import { LockNote } from './LockNote';
 import { useGameWorld } from '../../hooks';
 import { DEFAULT_GARAGE_KITS, PAINT_SWATCHES, RIM_FINISHES, RIM_SPOKE_OPTIONS } from '../../game/services/GarageSettings';
 import { ShowroomRenderer } from '../../game/showroomRenderer';
@@ -52,11 +54,12 @@ function engineZoneColor(engineHealth: number, engineHeat: number): string {
   return '#10b981';
 }
 
-export function GarageTab() {
+export function GaragePage() {
   const world = useGameWorld();
   const t = useTelemetry((s) => ({
     missionWins: s.missionWins,
     unlockAll: s.unlockAll,
+    menuLock: s.menuLock,
     vehicleId: s.vehicleId,
     health: s.health,
     engineHealth: s.engineHealth,
@@ -173,7 +176,7 @@ export function GarageTab() {
   };
 
   const selectPreviewCar = () => {
-    if (!unlocked) return;
+    if (!unlocked || t.menuLock) return;
     world?.selectVehicle(previewSpec.id);
     rendererRef.current?.triggerBounce(-0.78);
   };
@@ -216,23 +219,27 @@ export function GarageTab() {
             <span className="text-slate-400 font-mono-tabular">
               Wins: <strong className="text-white">{t.missionWins}</strong>
             </span>
-            <button
-              type="button"
-              onClick={() => {
-                world?.toggleUnlockAllGarage();
-                setRevision((r) => r + 1);
-              }}
-              className={`flex items-center gap-1 px-2 py-1 border text-[11px] cursor-pointer ${
-                t.unlockAll
-                  ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300'
-                  : 'bg-slate-900 border-slate-700 text-slate-300 hover:border-white/30'
-              }`}
-            >
-              {t.unlockAll ? <Unlock className="w-3 h-3" /> : <Lock className="w-3 h-3" />}
-              <span>{t.unlockAll ? 'All Unlocked' : 'Unlock All'}</span>
-            </button>
+            {DEV_TOOLS && (
+              <button
+                type="button"
+                onClick={() => {
+                  world?.toggleUnlockAllGarage();
+                  setRevision((r) => r + 1);
+                }}
+                className={`flex items-center gap-1 px-2 py-1 border text-[11px] cursor-pointer ${
+                  t.unlockAll
+                    ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300'
+                    : 'bg-slate-900 border-slate-700 text-slate-300 hover:border-white/30'
+                }`}
+              >
+                {t.unlockAll ? <Unlock className="w-3 h-3" /> : <Lock className="w-3 h-3" />}
+                <span>{t.unlockAll ? 'All Unlocked' : 'Unlock All'}</span>
+              </button>
+            )}
           </div>
         </div>
+
+        <LockNote />
 
         {/* Full Warehouse 3D WebGL2 Turntable Showroom */}
         <div className="relative border border-cyan-500/25 bg-slate-950 overflow-hidden select-none flex flex-col stage-lg:flex-1 stage-lg:min-h-[340px]">
@@ -315,7 +322,8 @@ export function GarageTab() {
               <button
                 type="button"
                 onClick={selectPreviewCar}
-                className={`shrink-0 flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold border cursor-pointer transition-colors ${
+                disabled={!isActive && t.menuLock !== null}
+                className={`shrink-0 flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold border cursor-pointer transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
                   isActive
                     ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300'
                     : 'bg-cyan-500 border-cyan-400 text-slate-950 hover:bg-cyan-400'
@@ -762,11 +770,12 @@ export function GarageTab() {
                 ))}
                 <button
                   type="button"
+                  disabled={t.menuLock !== null}
                   onClick={() => {
                     world?.repairVehicle();
                     rendererRef.current?.triggerBounce(-0.85);
                   }}
-                  className="w-full mt-2 py-2.5 px-3 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs cursor-pointer transition-colors"
+                  className="w-full mt-2 py-2.5 px-3 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs cursor-pointer transition-colors disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   REPAIR ALL DAMAGE
                 </button>
