@@ -191,8 +191,8 @@ describe('a rebuilt layout starts fresh records', () => {
     expect(timeTrialTrack({ id: 'uptown' })).toBe('uptown');
     expect(timeTrialTrack({ id: 'uptown', revision: 1 })).toBe('uptown');
     expect(timeTrialTrack({ id: 'midtown', revision: 2 })).toBe('midtown.r2');
-    // Midtown was rebuilt from real map data (r2), got Park Square stunt ramps (r3), then full LA OSM expansion (r4), then level ramps (r5).
-    expect(timeTrialTrack(getLevel('midtown'))).toBe('midtown.r5');
+    // Midtown was rebuilt from real map data (r2), got Park Square stunt ramps (r3), then full LA OSM expansion (r4), then level ramps (r5) and repaired roads (r6).
+    expect(timeTrialTrack(getLevel('midtown'))).toBe('midtown.r6');
   });
 
   test('the server files a run under the layout, and lists that layout\'s board', async () => {

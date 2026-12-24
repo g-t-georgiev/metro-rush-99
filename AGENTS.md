@@ -153,7 +153,13 @@ skill says something else, these rules win:
   `CAR_CLIMB_M` above a car's wheels is over it: AI code that asks
   `groundHeightAt` where a car stands passes the wheels' height and that limit; `scripts/levels/levelForks.ts <id>` levels the ramps of a
   city where they split and join (run it on a freshly imported level, not on its
-  own output, and bump `revision`), and `tests/junctionLedges.test.ts` counts
+  own output, and bump `revision`); `scripts/levels/repairRoads.ts <id>` then mends
+  the layout (joins raised ends to the road beside them, levels and narrows
+  roads that lie over each other, takes out what nothing leads to and, last,
+  ramps that still run inside a road and that nobody needs; never a race route
+  or a road with a marker on it), `roadFaults.ts <id>` lists what is wrong, and
+  `tests/roadFaults.test.ts` allows none of it in either city;
+  `tests/junctionLedges.test.ts` counts
   the steps left in the lanes: that number may only go down;
   ground roads that end
   within 20 m of the map edge are exits from `edgeExits.ts`: the visuals run

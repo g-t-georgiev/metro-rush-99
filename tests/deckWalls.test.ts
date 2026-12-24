@@ -28,23 +28,21 @@ function open(id: string) {
       const reach = c.turn ? Math.hypot(c.max.x - c.min.x, c.max.z - c.min.z) / 2 : 0;
       return c.turn ? Math.hypot(c.turn.cx - x, c.turn.cz - z) < reach + 3 : x > c.min.x - 3 && x < c.max.x + 3 && z > c.min.z - 3 && z < c.max.z + 3;
     });
-  /** Sends the car over the ground from (x, z) along (dx, dz): the most a step lifted it, and whether it came past a street under a low road. */
-  const drive = (x: number, z: number, dx: number, dz: number, speed: number, seconds: number): { lift: number; street: boolean } => {
+  /** Sends the car over the ground from (x, z) along (dx, dz): the most a step lifted it. */
+  const drive = (x: number, z: number, dx: number, dz: number, speed: number, seconds: number): number => {
     const car = sim.vehicle;
     car.reset(x, 0.65, z, Math.atan2(-dx, -dz));
     car.velocity.x = dx * speed;
     car.velocity.z = dz * speed;
     let lift = 0;
-    let street = false;
     for (let t = 0; t < seconds; t += DT) {
       const { x: px, y: py, z: pz } = car.position;
       car.step(COAST, city.spatialGrid, [], city.halfExtent, DT, city.getSurfaceAt, city.getSurfaceMaterialAt);
       const p = car.position;
       // Thrown out of a building it started against, it does not count.
       if (Math.hypot(p.x - px, p.z - pz) < 1.2) lift = Math.max(lift, p.y - py);
-      street ||= covering(bake.groundEdges, p.x, p.z, 1).length > 0 && covering(bake.deckEdges, p.x, p.z, 0.6).some((e) => edgeHeightAt(nodes, e, p.x, p.z) < DECK_OPEN_FROM_M);
     }
-    return { lift, street };
+    return lift;
   };
   return { bake, nodes, free, drive };
 }
@@ -75,15 +73,15 @@ describe('raised roads are solid from below', () => {
       }
     }, 30_000);
 
-    test(`${id}: a car that drives at a low road from below is held off it`, () => {
+    // In parts, or it takes longer than one test may.
+    for (const part of [0, 1, 2, 3]) test(`${id}: a car that drives at a low road from below is held off it (${part + 1} of 4)`, () => {
       let tried = 0;
       const lifted: string[] = [];
       const ramps = bake.deckEdges.filter((e) => {
         const y = ((nodes[e.a].y ?? 0) + (nodes[e.b].y ?? 0)) / 2;
         return y > 0.6 && y < DECK_OPEN_FROM_M && Math.hypot(nodes[e.a].x - nodes[e.b].x, nodes[e.a].z - nodes[e.b].z) > 3;
       });
-      for (let i = 0; i < ramps.length; i += Math.ceil(ramps.length / 90)) {
-        const e = ramps[i];
+      for (const e of ramps.filter((_, i) => i % 4 === part)) {
         const [lo, hi] = (nodes[e.a].y ?? 0) < (nodes[e.b].y ?? 0) ? [nodes[e.a], nodes[e.b]] : [nodes[e.b], nodes[e.a]];
         const len = Math.hypot(hi.x - lo.x, hi.z - lo.z);
         const [ux, uz] = [(hi.x - lo.x) / len, (hi.z - lo.z) / len];
@@ -94,22 +92,28 @@ describe('raised roads are solid from below', () => {
           while (far < 90 && !free(mx + ox * far, mz + oz * far)) far += 4;
           if (far >= 90) continue;
           tried++;
-          const { lift, street } = drive(mx + ox * far, mz + oz * far, -ox, -oz, 12, far / 12 + 0.8);
-          if (lift > 0.5 && !street) lifted.push(`${lift.toFixed(2)} m at road ${e.a}-${e.b} from ${ox.toFixed(1)}, ${oz.toFixed(1)}`);
+          const lift = drive(mx + ox * far, mz + oz * far, -ox, -oz, 12, far / 12 + 0.8);
+          if (lift > 0.5) lifted.push(`${lift.toFixed(2)} m at road ${e.a}-${e.b} from ${ox.toFixed(1)}, ${oz.toFixed(1)}`);
         }
       }
-      expect(tried).toBeGreaterThan(150);
-      // Where one ramp still runs inside another.
-      expect(lifted.length, lifted.join('; ')).toBeLessThanOrEqual(3);
+      expect(tried).toBeGreaterThan(375);
+      expect(lifted).toEqual([]);
     }, 60_000);
 
     test(`${id}: an AI car stays on its own road under another`, () => {
-      // On streets with a ramp low over them, where traffic used to jump up onto it.
-      const under = { midtown: [[1588, -755], [0, -1148], [284, -517]], chicago: [[1040, -439], [-38, 1552], [-1376, 835]] }[id]!;
-      for (const [x, z] of under) {
-        expect(bake.deckEdges.some((e) => distanceToEdge(nodes, e, x, z) < e.halfWidth + 6)).toBe(true);
-        expect(groundHeightAt(bake, x, z, 0, CAR_CLIMB_M)).toBeLessThanOrEqual(CAR_CLIMB_M);
+      // On every street under a raised road: traffic used to jump up onto the low ones.
+      let under = 0;
+      for (const e of bake.groundEdges) {
+        const [a, b] = [nodes[e.a], nodes[e.b]];
+        const steps = Math.max(1, Math.round(Math.hypot(b.x - a.x, b.z - a.z) / 4));
+        for (let i = 0; i <= steps; i++) {
+          const [x, z] = [a.x + ((b.x - a.x) * i) / steps, a.z + ((b.z - a.z) * i) / steps];
+          if (!edgesNear(nodes, bake.deckEdges, x, z).some((d) => distanceToEdge(nodes, d, x, z) < d.halfWidth && edgeHeightAt(nodes, d, x, z) > DECK_HEADROOM_M)) continue;
+          under++;
+          expect(groundHeightAt(bake, x, z, 0, CAR_CLIMB_M)).toBeLessThanOrEqual(CAR_CLIMB_M);
+        }
       }
+      expect(under).toBeGreaterThan(100);
     });
   }
 });
@@ -122,11 +126,11 @@ test('Midtown: the ramp at (-516, -442) cannot be driven up through, along or ac
   const len = away(high, low);
   const [ux, uz] = [(low.x - high.x) / len, (low.z - high.z) / len];
   expect(bake.deckEdges.some((e) => distanceToEdge(nodes, e, -522, -442) < e.halfWidth)).toBe(true);
-  for (const speed of [5, 10, 20]) expect(drive(high.x - ux * 20, high.z - uz * 20, ux, uz, speed, 120 / speed).lift).toBeLessThan(CAR_CLIMB_M);
+  for (const speed of [5, 10, 20]) expect(drive(high.x - ux * 20, high.z - uz * 20, ux, uz, speed, 120 / speed)).toBeLessThan(CAR_CLIMB_M);
   for (const along of [15, 30, 45, 60]) {
     for (const side of [-1, 1]) {
       const [x, z] = [high.x + ux * along - uz * 14 * side, high.z + uz * along + ux * 14 * side];
-      expect(drive(x, z, uz * side, -ux * side, 12, 2.5).lift).toBeLessThan(CAR_CLIMB_M);
+      expect(drive(x, z, uz * side, -ux * side, 12, 2.5)).toBeLessThan(CAR_CLIMB_M);
     }
   }
 });
