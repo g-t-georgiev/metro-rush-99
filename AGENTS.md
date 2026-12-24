@@ -173,6 +173,8 @@ skill says something else, these rules win:
   of the roads it meets, so none seems to come out from under another
   (`--joins` does only that), `roadFaults.ts <id>` lists what is wrong, and
   `tests/roadFaults.test.ts` allows none of it in either city;
+  `scripts/levels/laneSteps.ts <id>` takes out steps left in the lanes, but no
+  go that makes a ramp too steep or a passage too low (bump `revision` after it);
   `tests/junctionLedges.test.ts` counts
   the steps left in the lanes: that number may only go down;
   ground roads that end

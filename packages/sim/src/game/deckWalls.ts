@@ -80,9 +80,15 @@ export function* bakeDeckWalls({ nodes, decks, groundRoads, pads, slabs, ribbons
       if (roadY >= DECK_OPEN_FROM_M || roadY < y - LEVEL_M) return false;
       return insideRibbon(ribbons.get(e), x, z);
     });
+  /** Whether (x, z) is past the end of a street that goes no further. */
+  const pastEnd = (e: CityRoadEdge, x: number, z: number): boolean =>
+    [[e.a, e.b], [e.b, e.a]].some(([end, other]) => {
+      const [n, o] = [nodes[end], nodes[other]];
+      return n.neighbors.length === 1 && (x - n.x) * (n.x - o.x) + (z - n.z) * (n.z - o.z) > 0;
+    });
   /** Whether a wall at (x, z) would stand in a road that passes below one at `y`. */
   const inRoad = (x: number, z: number, y: number): boolean =>
-    edgesNear(nodes, groundRoads, x, z).some((e) => isWithin(nodes, e, x, z, e.halfWidth + WALL_THICKNESS_M)) ||
+    edgesNear(nodes, groundRoads, x, z).some((e) => isWithin(nodes, e, x, z, e.halfWidth + WALL_THICKNESS_M) && !pastEnd(e, x, z)) ||
     edgesNear(nodes, decks, x, z).some((e) => isWithin(nodes, e, x, z, e.halfWidth - WALL_THICKNESS_M) && edgeHeightAt(nodes, e, x, z) < y - LEVEL_M);
 
   const add = (from: Point, to: Point, outX: number, outZ: number, y0: number, y1: number): void => {
