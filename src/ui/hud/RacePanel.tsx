@@ -86,7 +86,8 @@ export function RacePanel({ compact = false }: { compact?: boolean }) {
           </div>
         )}
 
-        <ol className="mt-1.5 space-y-0.5 text-left">
+        {/* In a race the places are in the standings list. */}
+        <ol className="mt-1.5 space-y-0.5 text-left" hidden={racing && !pursuit && me !== null && me.slot >= 0}>
           {(compact && racing ? race.racers.filter((r) => r === me) : race.racers).map((r) => (
             <li key={r.peerId} className={`flex items-center gap-1.5 ${r.peerId === me?.peerId ? 'font-bold' : ''}`}>
               <span className="w-2.5 h-2.5 shrink-0" style={{ background: swatch(r) }} />

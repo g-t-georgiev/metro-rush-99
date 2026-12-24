@@ -13,6 +13,7 @@ import { useHudLayout } from './ui/hud/useHudLayout';
 import type { Rect } from './game/mirrorLayout';
 import { RearViewMirrorFrame } from './ui/hud/RearViewMirrorFrame';
 import { BigNotice } from './ui/hud/BigNotice';
+import { RaceStandingsList } from './ui/hud/RaceStandingsList';
 import { ClassRaceNotice } from './ui/hud/ClassRaceNotice';
 import { RadioNotice } from './ui/hud/RadioNotice';
 import { SyncNotice } from './ui/hud/SyncNotice';
@@ -135,6 +136,7 @@ export default function App() {
           <DriveHud layout={layout} />
           <RearViewMirrorFrame frame={layout.mirror} stage={stage} />
           <div className="pointer-events-none absolute inset-0 z-10">
+            <RaceStandingsList layout={layout} />
             <MinimapPanel layout={layout} onOpenWorldMap={openWorldMap} />
             <button
               type="button"

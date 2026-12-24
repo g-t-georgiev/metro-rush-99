@@ -30,6 +30,7 @@ import type { DifficultyTier, MissionHudState, MissionManager } from '@metro/sim
 import type { ReplayCameraMode, ReplayShotKind } from '@metro/sim/sim/replayDirector';
 import type { TimeTrialHud } from './timeTrial';
 import { BUSTED_MESSAGE } from '@metro/sim/game/bustSpot';
+import type { StandingRow } from './raceStandings';
 import { SPLASH_MESSAGE } from '@metro/sim/game/river';
 import type { CityRoadGraph } from '@metro/sim/game/cityBake';
 import { GuidedCar, planGuideRoute, RoutePoint } from '@metro/sim/game/roadRoute';
@@ -135,6 +136,8 @@ export interface TelemetrySnapshot {
   roamers: RoamerTelemetrySummary;
   mission: MissionHudState;
   gpsPath: RoutePoint[];
+  /** The places in a race against others, first to last; null outside one. */
+  standings: StandingRow[] | null;
   /** The time trial being driven, if any. */
   timeTrial: TimeTrialHud | null;
   rewinding: boolean;
@@ -291,6 +294,7 @@ export interface TelemetrySources {
   fps: number;
   drawCalls: number;
   timeTrial?: TimeTrialHud | null;
+  standings?: StandingRow[] | null;
   rewinding?: boolean;
   rewindAvailableSec?: number;
   rewindCursorSec?: number;
@@ -443,6 +447,7 @@ export function buildTelemetry(src: TelemetrySources): TelemetrySnapshot {
       challenge: null,
     },
     mission: missionHud,
+    standings: src.standings ?? null,
     gpsPath: resolveGpsPath(
       src.city.roadGraph,
       { x: vehicle.position.x, y: vehicle.position.y - RIDE_HEIGHT_M, z: vehicle.position.z, facingX: tmpForward.x, facingZ: tmpForward.z },
