@@ -32,7 +32,7 @@ import type { DriveInputs } from '../engine/input/types';
 import { clamp, quat, Quat, vec3, Vec3 } from '../engine/math';
 import { RaycastVehicle } from '../engine/physics';
 import { pickBustSpot } from '../game/bustSpot';
-import { bakeLevel } from '../game/cityBake';
+import { bakeLevel, type CityBake } from '../game/cityBake';
 import { CitySim, createCitySim } from '../game/citySim';
 import { resolvePopulation, ResolvedPopulation } from '../game/content/population';
 import { DEFAULT_ESCAPE_COPS, DifficultyTier, MissionDefinition, MissionManager, missionsFromLevel } from '../game/missions';
@@ -60,6 +60,8 @@ export interface SimulationOptions {
   /** Picks the pedestrians' shirt colours; the level's own theme by default. Nothing else in the sim depends on it. */
   theme?: Theme;
   vehicleId: VehicleArchetypeId;
+  /** This level's bake, made beforehand (`bakeLevelSteps`) for this world alone. */
+  bake?: CityBake;
   /**
    * Gives the AI entities their looks, made for the resolved population. The
    * client passes it so its entities can be drawn; a headless sim leaves it out.
@@ -176,7 +178,7 @@ export class Simulation {
   constructor(options: SimulationOptions) {
     const { level, catalog } = options;
     this.levelId = level.id;
-    this.city = createCitySim(bakeLevel(level, catalog));
+    this.city = createCitySim(options.bake ?? bakeLevel(level, catalog));
     this.missions = new MissionManager(missionsFromLevel(level), this.city.roadGraph);
     const first = this.missions.getCurrentMission();
     this.city.setCircuitMode(first.kind === 'circuit');
@@ -493,6 +495,7 @@ export class Simulation {
     this.rewind.clear();
     this.rewind.recordIfDue(this, true);
     this.restartReplaySession();
+    this.rivals.prepare(this.city, this.missions);
     return m;
   }
 

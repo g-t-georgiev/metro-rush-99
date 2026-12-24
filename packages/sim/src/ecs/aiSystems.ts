@@ -1,3 +1,4 @@
+import type { Steps } from '../engine/steps';
 import { createRng, type PoliceTuning, type TrafficProfile } from '@metro/content';
 import { ECSWorld, type EntityId, System, SystemContext } from '@metro/shared';
 import { clamp, lerp, quat, vec3, Vec3 } from '../engine/math';
@@ -31,6 +32,7 @@ import { barriersBeside, groundBeside } from '../game/roadBarriers';
 import { NearbyIndex } from '../game/nearbyIndex';
 import {
   buildSidewalkNetwork,
+  sidewalkNetworkSteps,
   computePedestrianAvoidance,
   crosswalkQueueOffset,
   isDiveThreat,
@@ -2745,6 +2747,12 @@ export class RivalRaceSystem extends System {
     return lineOfSightClear(cols, px, pz, ax, az);
   }
 
+  /** Works out the racing line of the mission just chosen, so its first step does not have to. */
+  public prepare(city: CitySim, manager: MissionResource['manager']): void {
+    const mission = manager.getCurrentMission();
+    if (this.enabled && mission.hasRivals && mission.checkpoints.length > 0) this.getOrBuildRibbon(city, mission, manager.course);
+  }
+
   public update(world: ECSWorld, ctx?: SystemContext): void {
     const dt = ctx?.dt ?? 1 / 60;
     const missionRes = world.getResource(MissionResource);
@@ -3088,6 +3096,15 @@ const CATCH_UP_MIN_MS = 1.1;
 const OFF_LINE_M = 2;
 
 const sidewalkNetworkCache = new WeakMap<CityBake, SidewalkNetwork>();
+
+/** Works out where people may walk ahead of the first step, which otherwise does it in one go. */
+export function* prepareSidewalks(city: CitySim): Steps<void> {
+  const { bake } = city;
+  if (bake.sidewalkEdges.length === 0 || sidewalkNetworkCache.has(bake)) return;
+  const near: StaticCollider[] = [];
+  const isBlocked = (x: number, z: number) => pointInsideWallOrWater(city, x, z, near);
+  sidewalkNetworkCache.set(bake, yield* sidewalkNetworkSteps(bake.roadGraph.nodes, bake.sidewalkEdges, bake.roadGraph.crosswalks ?? [], bake.groundEdges, isBlocked));
+}
 
 function getSidewalkNetwork(
   bake: CityBake | undefined,
