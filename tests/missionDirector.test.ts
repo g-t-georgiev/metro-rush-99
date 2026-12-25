@@ -28,10 +28,10 @@ describe('a mission in the game is made of the same blocks as in its file', () =
     test(id, () => {
       const level = getLevel(id);
       missionsFromLevel(level).forEach((def, i) => {
-        const inFile = missionSteps(level.missions[i])?.[0] ?? null;
-        const inGame = stepOf(def);
-        const shape = (s: typeof inFile) => s && { goals: s.goals.map((g) => g.type), limits: s.limits, scene: s.scene, car: s.car };
-        expect(shape(inGame)).toEqual(shape(inFile));
+        const inFile = missionSteps(level.missions[i]) ?? [null];
+        const inGame = (def.stages ?? [def]).map(stepOf);
+        const shape = (s: (typeof inFile)[number]) => s && { goals: s.goals.map((g) => g.type), limits: s.limits, scene: s.scene, car: s.car };
+        expect(inGame.map(shape)).toEqual(inFile.map(shape));
         expect(closesStreets(def)).toBe(def.kind === 'circuit');
       });
     });

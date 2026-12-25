@@ -17,7 +17,7 @@ function memoryStore(initial?: object): KeyValueStore & { data: Map<string, stri
 
 const lockedCar = VEHICLE_ROSTER.find((v) => v.unlockWinsRequired > 0)!;
 /** Every mission that counts as a win: the races and the new kinds with a clear finish. */
-const WIN_KINDS = new Set(['blitz', 'checkpoint', 'circuit', 'delivery', 'escape', 'hide', 'stunt', 'tail']);
+const WIN_KINDS = new Set(['blitz', 'checkpoint', 'circuit', 'delivery', 'escape', 'hide', 'stunt', 'tail', 'steps']);
 /** Every winnable mission in every city, the default city's first. */
 const RACES = listLevels()
   .flatMap((l) => missionsFromLevel(getLevel(l.id)))
