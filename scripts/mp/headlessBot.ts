@@ -113,8 +113,7 @@ export class HeadlessBot {
         this.setServerAuthority(msg.authority === 'server');
         this.simDecoder.reset();
         if (this.options.selectPursuit) {
-          const venue = this.sim.missions.list().find((m) => m.kind === 'cruise') ?? this.sim.missions.list()[0];
-          this.send({ type: 'race:select', levelId: this.options.levelId, missionId: venue.id, mode: 'pursuit' });
+          this.send({ type: 'race:select', levelId: this.options.levelId, missionId: this.sim.missions.freeRoam.id, mode: 'pursuit' });
         } else if (this.options.selectRace) {
           this.send({ type: 'race:select', levelId: this.options.levelId, missionId: this.options.selectRace });
         }

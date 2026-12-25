@@ -38,6 +38,6 @@ export class FreeRoamSystem extends System {
       this.endZ = position.z;
     }
     this.shownSec += ctx.dt;
-    if (this.shownSec >= RESULT_NOTE.minSec && Math.hypot(position.x - this.endX, position.z - this.endZ) >= RESULT_NOTE.driveOffM) manager.clearResult();
+    if (this.shownSec >= RESULT_NOTE.minSec && Math.hypot(position.x - this.endX, position.z - this.endZ) >= RESULT_NOTE.driveOffM) manager.enterFreeRoam();
   }
 }

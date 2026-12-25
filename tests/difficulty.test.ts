@@ -49,7 +49,7 @@ describe('easy, normal and hard', () => {
 
   test('the choice reaches the clock, the damage, the police and the rivals at once', () => {
     const sim = new Simulation({ level: getLevel('midtown-classic'), catalog: GAME_CONTENT, vehicleId: 'kestrel_gt' });
-    const mission = sim.missions.getCurrentMission();
+    const mission = sim.missions.list()[0];
     const limits = DIFFICULTY_LEVELS.map((level, i) => {
       sim.setDifficulty(DIFFICULTY_TIERS[i]);
       expect(sim.vehicle.difficultyDamageScale).toBe(level.damageFactor);

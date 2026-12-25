@@ -60,7 +60,7 @@ describe('nobody is ever run over', () => {
       for (let i = 0; i < 60; i++) sim.step(DT);
       let runs = 0;
       let touched = 0;
-      for (let k = 0; runs < 24; k++) {
+      for (let k = 0; runs < 40; k++) {
         const target = peds[(k * 37) % peds.length];
         const speed = [8, 15, 25, 40, 55][runs % 5];
         const way = runs % 3;
@@ -91,9 +91,12 @@ describe('nobody is ever run over', () => {
           sim.step(DT);
           x += ux * speed * DT;
           z += uz * speed * DT;
+          // Where the car really is: beside a building the physics has pushed it out of the wall.
+          const { x: qx, y: qy, z: qz, w: qw } = v.rotation;
+          const [fx, fz] = [-2 * (qx * qz + qw * qy), 2 * (qx * qx + qy * qy) - 1];
           for (const p of peds) {
-            const [px, pz] = [p.position.x - x, p.position.z - z];
-            if (Math.abs(px * ux + pz * uz) < halfLength && Math.abs(px * uz - pz * ux) < halfWidth) hit.add(p);
+            const [px, pz] = [p.position.x - v.position.x, p.position.z - v.position.z];
+            if (Math.abs(px * fx + pz * fz) < halfLength && Math.abs(px * fz - pz * fx) < halfWidth) hit.add(p);
           }
         }
         touched += hit.size;
@@ -140,7 +143,7 @@ describe('fear', () => {
       Object.assign(p.homeA, { x, y: 0, z: 5000 });
       Object.assign(p.homeB, { x, y: 0, z: 5001 });
       p.pauseSec = 60;
-    });
+    }, 60_000);
     return { sim, three };
   };
   const step = (sim: Simulation, sec: number) => {

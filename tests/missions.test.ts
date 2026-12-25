@@ -10,9 +10,16 @@ function steps(m: MissionManager, n: number, pos = { x: 0, y: 0, z: 0 }, started
   for (let i = 0; i < n; i++) m.step(pos, FWD, smashed, DT, started);
 }
 
+/** A director on the start line of the city's first event (it opens in free roam). */
+function onFirst(): MissionManager {
+  const m = new MissionManager();
+  m.cycleMission(0);
+  return m;
+}
+
 describe('MissionManager', () => {
   test('a mission waits on the start line with its clock stopped (bug 2)', () => {
-    const m = new MissionManager();
+    const m = onFirst();
     steps(m, 60 * 120); // two minutes in a menu
     const hud = m.getHudState({ x: 0, y: 0, z: 0 }, FWD);
     expect(hud.status).toBe('idle');
@@ -20,7 +27,7 @@ describe('MissionManager', () => {
   });
 
   test('the clock starts once the player drives', () => {
-    const m = new MissionManager();
+    const m = onFirst();
     steps(m, 30, undefined, true);
     const hud = m.getHudState({ x: 0, y: 0, z: 0 }, FWD);
     expect(hud.status).toBe('active');
@@ -28,14 +35,14 @@ describe('MissionManager', () => {
   });
 
   test('blitz fails when its time limit runs out', () => {
-    const m = new MissionManager();
+    const m = onFirst();
     const limit = m.getDifficultyTimeLimit(m.getCurrentMission());
     steps(m, Math.ceil(limit / DT) + 2, undefined, true);
     expect(m.getHudState({ x: 0, y: 0, z: 0 }, FWD).status).toBe('failed');
   });
 
   test('clearing every checkpoint completes the mission and reports a win', () => {
-    const m = new MissionManager();
+    const m = onFirst();
     let completed = false;
     m.onMissionCompleted = (_mission, _t, _s, won) => {
       completed = won;
@@ -48,7 +55,7 @@ describe('MissionManager', () => {
   });
 
   test('rampage counts smashes from the baseline and survives a props reset (bug 9)', () => {
-    const m = new MissionManager();
+    const m = onFirst();
     const rampage = CITY_MISSIONS.find((x) => x.kind === 'rampage')!;
     m.startMissionById(rampage.id, 40);
     steps(m, 1, undefined, true, 45);
@@ -65,14 +72,14 @@ describe('MissionManager', () => {
 
 describe('MissionManager snapshots', () => {
   test('restore puts progress back exactly', () => {
-    const a = new MissionManager();
+    const a = onFirst();
     a.cycleMission(0);
     a.difficulty = 'hard';
     const cp = a.getCurrentMission().checkpoints[0];
     a.step({ x: cp.x, y: 0, z: cp.z }, FWD, 3, DT, true);
     steps(a, 90, undefined, true, 3);
 
-    const b = new MissionManager();
+    const b = onFirst();
     b.restore(a.snapshot());
     expect(b.snapshot()).toEqual(a.snapshot());
     expect(b.getCurrentMission().id).toBe(a.getCurrentMission().id);
@@ -82,7 +89,7 @@ describe('MissionManager snapshots', () => {
 describe('wrecks (bug 14)', () => {
   const ORIGIN = { x: 0, y: 0, z: 0 };
   const wreckIn = (id: string): MissionManager => {
-    const m = new MissionManager();
+    const m = onFirst();
     m.startMissionById(id, 0);
     m.step(ORIGIN, FWD, 0, DT, true); // go active
     m.step(ORIGIN, FWD, 0, DT, true, true); // car disabled
@@ -105,13 +112,13 @@ describe('wrecks (bug 14)', () => {
   );
 
   test('a wreck on the start line does not fail the mission', () => {
-    const m = new MissionManager();
+    const m = onFirst();
     m.step(ORIGIN, FWD, 0, DT, false, true);
     expect(m.getHudState(ORIGIN, FWD).status).toBe('idle');
   });
 
   test('running out of time reports the time reason, and a restart clears it', () => {
-    const m = new MissionManager();
+    const m = onFirst();
     const limit = m.getDifficultyTimeLimit(m.getCurrentMission());
     steps(m, Math.ceil(limit / DT) + 2, undefined, true);
     expect(m.getHudState(ORIGIN, FWD).failReason).toBe('time');
@@ -121,7 +128,7 @@ describe('wrecks (bug 14)', () => {
 
   test('the fail reason survives snapshot and restore', () => {
     const a = wreckIn('blitz-harbor-dash');
-    const b = new MissionManager();
+    const b = onFirst();
     b.restore(a.snapshot());
     expect(b.getHudState(ORIGIN, FWD).failReason).toBe('wrecked');
   });

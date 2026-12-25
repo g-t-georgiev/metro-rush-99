@@ -1,5 +1,5 @@
 import { ModularKitVariant, SURFACE_MATERIAL_SPECS, SurfaceMaterialID } from '@metro/content';
-import { ghostSamples, RunRecordDTO } from '@metro/shared';
+import { ghostSamples, isRaceMission, RunRecordDTO } from '@metro/shared';
 import {
   HttpRemoteStorageAdapter,
   IndexedDBAdapter,
@@ -602,13 +602,14 @@ export class GameWorld {
     this.loop = new FixedTimestepLoop(this.fixedUpdate, this.render);
   }
 
-  /** Ready (or not) for the room's online race; picks the current mission first if no race is chosen yet. */
+  /** Ready (or not) for the room's online race; picks the current race, or the city's first, if no race is chosen yet. */
   public setRaceReady(ready: boolean): void {
     const race = this.realtime.getStatus().race;
-    if (ready && !race?.missionId) this.selectRace(this.missions.getCurrentMission().id);
+    const current = this.missions.getCurrentMission();
+    const missionId = race?.missionId ?? (isRaceMission(current) ? current : this.missions.list().find(isRaceMission))?.id;
+    if (ready && !race?.missionId && missionId) this.selectRace(missionId);
     // A class race: take a car of the class to the grid (the server checks it).
-    const missionId = race?.missionId ?? this.missions.getCurrentMission().id;
-    if (ready && race?.mode !== 'pursuit') this.fitCarToMission(missionId);
+    if (ready && missionId && race?.mode !== 'pursuit') this.fitCarToMission(missionId);
     this.realtime.setRaceReady(ready, this.citySelection.levelId, this.activeVehicleId);
   }
 
@@ -618,13 +619,11 @@ export class GameWorld {
   }
 
   /**
-   * Proposes cops and robbers as the room's next game, starting from the
-   * level's free-roam mission (nothing on the HUD but the chase), or the
-   * current mission when the level has none.
+   * Proposes cops and robbers as the room's next game, from where free roam
+   * starts (nothing on the HUD but the chase).
    */
   public selectPursuit(): void {
-    const venue = this.missions.list().find((m) => m.kind === 'cruise') ?? this.missions.getCurrentMission();
-    this.realtime.selectRace(this.citySelection.levelId, venue.id, 'pursuit');
+    this.realtime.selectRace(this.citySelection.levelId, this.missions.freeRoam.id, 'pursuit');
   }
 
   /** Hands the car's physics to the server (predicting it here meanwhile), or takes them back. */
@@ -1591,6 +1590,14 @@ export class GameWorld {
     }
     this.sim.restartMission();
     this.snapCamera();
+  }
+
+  /** Free roam from where the car is; an online race can only be left with its room. */
+  public leaveEvent(): void {
+    if (this.onlineRace.racing) return;
+    if (this.replayPlayer) this.exitReplayTheatre();
+    this.timeTrial.stop();
+    this.sim.leaveEvent();
   }
 
   public cycleMission(): void {

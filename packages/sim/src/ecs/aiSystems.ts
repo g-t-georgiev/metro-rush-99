@@ -1589,7 +1589,7 @@ export class TailTargetSystem extends System {
       const steer = world.requireComponent(id, SteeringComponent);
       const mine = t.missionId === mission.id && mission.tail !== undefined;
       steer.stop();
-      if (mine && leavesUnseen(world, city, manager, id, player.position, this.scratch)) continue;
+      if (leavesUnseen(world, city, manager, id, player.position, this.scratch)) continue;
       world.requireComponent(id, ActiveComponent).active = mine;
       if (!mine || !mission.tail || manager.state !== 'active' || t.arrived) continue;
 

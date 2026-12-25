@@ -272,12 +272,12 @@ export class RivalRaceSystem extends System {
       const id = rivals[i];
       const r = world.requireComponent(id, RivalBrainComponent);
       const steer = world.requireComponent(id, SteeringComponent);
-      if (!r.racesIn(mission.carClass)) {
-        world.requireComponent(id, ActiveComponent).active = false;
+      if (leavesUnseen(world, city, manager, id, player.position, this.losScratch)) {
         steer.stop();
         continue;
       }
-      if (leavesUnseen(world, city, manager, id, player.position, this.losScratch)) {
+      if (!r.racesIn(mission.carClass)) {
+        world.requireComponent(id, ActiveComponent).active = false;
         steer.stop();
         continue;
       }

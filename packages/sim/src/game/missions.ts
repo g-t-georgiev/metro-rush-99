@@ -159,8 +159,6 @@ export interface MissionProgressSnapshot extends Partial<MissionCounters> {
   racePosition: number;
   totalRacers: number;
   difficulty: DifficultyTier;
-  /** The result has been put away. */
-  resultCleared?: boolean;
   /** When each gate was passed; left out of the rewind buffer, whose manager still has them. */
   splits?: number[];
 }
@@ -246,6 +244,13 @@ export function missionsFromLevel(level: Level): MissionDefinition[] {
 /** Missions of the level the game loads (`content/levels/<id>/level.json`). */
 export const CITY_MISSIONS: readonly MissionDefinition[] = missionsFromLevel(DEFAULT_LEVEL);
 
+/** Free roam in a city with these missions: its `cruise`, or, without one, from where the first mission starts. */
+export function freeRoamOf(missions: readonly MissionDefinition[]): MissionDefinition {
+  return (
+    missions.find((m) => m.kind === 'cruise') ?? { id: 'free-roam', title: 'Free Roam', subtitle: '', kind: 'cruise', timeLimitSec: 0, spawn: missions[0].spawn, checkpoints: [] }
+  );
+}
+
 const NO_WORLD: MissionWorldState = emptyWorldState();
 
 /**
@@ -253,17 +258,30 @@ const NO_WORLD: MissionWorldState = emptyWorldState();
  * and limit stands; only this class starts, wins or loses it.
  */
 export class MissionManager {
-  /** `graph` is the level's roads, which give each gate its direction and width. */
+  /**
+   * Opens in free roam. Of a level's missions the `cruise` is no event: it says where free roam starts.
+   * `graph` is the level's roads, which give each gate its direction and width.
+   */
   constructor(
-    private readonly missions: readonly MissionDefinition[] = CITY_MISSIONS,
+    missions: readonly MissionDefinition[] = CITY_MISSIONS,
     graph: CityRoadGraph | null = null,
   ) {
     if (missions.length === 0) throw new Error('MissionManager needs at least one mission');
+    this.freeRoam = freeRoamOf(missions);
+    this.events = missions.filter((m) => m.kind !== 'cruise');
+    this.current = this.freeRoam;
     this.gates = new GateRun(graph);
     this.gates.onPassed = () => this.onCheckpointCleared?.();
   }
 
-  private currentMissionIndex = 0;
+  /** Free roam as the thing being driven: no goals, no limits, only a start. */
+  public readonly freeRoam: MissionDefinition;
+  /** Everything there is to do in the city, in the level's order. */
+  private readonly events: readonly MissionDefinition[];
+  /** The event being driven or just over, else `freeRoam`. */
+  private current: MissionDefinition;
+  /** The one last started, for the next to follow on. */
+  private lastEvent = -1;
   /**
    * 'idle' = staged on the start line, clock stopped. A mission goes 'active'
    * the first time the player drives (see step), so the timer never burns
@@ -277,8 +295,6 @@ export class MissionManager {
   private lastSmashCount = 0;
   private racePosition = 1;
   private totalRacers = 1;
-  /** The result of the event that ended has been put away. */
-  private cleared = false;
   private readonly counters: MissionCounters = freshCounters();
   /** Where the car to follow was last step. */
   private tailPos: { x: number; z: number } | null = null;
@@ -294,17 +310,18 @@ export class MissionManager {
 
   /** Whether an event is on; if not, the player is in free roam. */
   public get eventRunning(): boolean {
-    return isEventRunning({ kind: this.getCurrentMission().kind, status: this.status });
+    return this.current !== this.freeRoam && (this.status === 'idle' || this.status === 'active');
   }
 
   /** The event is over and its result has not been put away yet. */
   public get resultShown(): boolean {
-    return (this.status === 'completed' || this.status === 'failed') && !this.cleared;
+    return this.status === 'completed' || this.status === 'failed';
   }
 
-  /** Puts the result of the event just driven away; it can still be started again. */
-  public clearResult(): void {
-    this.cleared = true;
+  /** Leaves the event, over or not, for free roam; the car stays where it is. */
+  public enterFreeRoam(): void {
+    this.current = this.freeRoam;
+    this.restartCurrentMission(this.lastSmashCount);
   }
 
   /** Seconds on the current mission's clock. */
@@ -327,13 +344,13 @@ export class MissionManager {
     return this.gates.distance(this.getCurrentMission(), x, z);
   }
 
-  /** Every mission of the level, in its order. */
+  /** Every event and mission of the level, in its order; free roam is none. */
   public list(): readonly MissionDefinition[] {
-    return this.missions;
+    return this.events;
   }
 
   public getCurrentMission(): MissionDefinition {
-    return this.missions[this.currentMissionIndex];
+    return this.current;
   }
 
   public getDifficultyTimeLimit(mission: MissionDefinition): number {
@@ -344,14 +361,19 @@ export class MissionManager {
   }
 
   public startMissionById(id: string, currentPropsSmashed: number): MissionDefinition {
-    const idx = this.missions.findIndex((m) => m.id === id);
-    this.currentMissionIndex = idx >= 0 ? idx : 0;
+    this.goTo(this.events.findIndex((m) => m.id === id));
     return this.restartCurrentMission(currentPropsSmashed);
   }
 
   public cycleMission(currentPropsSmashed: number): MissionDefinition {
-    this.currentMissionIndex = (this.currentMissionIndex + 1) % this.missions.length;
+    this.goTo(this.events.length === 0 ? -1 : (this.lastEvent + 1) % this.events.length);
     return this.restartCurrentMission(currentPropsSmashed);
+  }
+
+  /** Makes an event the current one; none is free roam. */
+  private goTo(event: number): void {
+    this.current = this.events[event] ?? this.freeRoam;
+    if (event >= 0) this.lastEvent = event;
   }
 
   public restartCurrentMission(currentPropsSmashed: number): MissionDefinition {
@@ -362,7 +384,6 @@ export class MissionManager {
     this.lastSmashCount = currentPropsSmashed;
     this.status = 'idle';
     this.failReason = null;
-    this.cleared = false;
     this.racePosition = 1;
     this.totalRacers = mission.hasRivals ? 4 : 1;
     Object.assign(this.counters, freshCounters());
@@ -402,16 +423,15 @@ export class MissionManager {
     out.totalRacers = this.totalRacers;
     out.difficulty = this.difficulty;
     Object.assign(out, this.counters);
-    out.resultCleared = this.cleared;
   }
 
   public restore(s: MissionProgressSnapshot): void {
-    const idx = this.missions.findIndex((m) => m.id === s.missionId);
-    if (idx < 0) return;
-    this.currentMissionIndex = idx;
+    const event = this.events.findIndex((m) => m.id === s.missionId);
+    if (event < 0 && s.missionId !== this.freeRoam.id) return;
+    this.goTo(event);
     this.status = s.status;
     this.failReason = s.failReason ?? (s.status === 'failed' ? 'time' : null);
-    this.gates.restore(this.missions[idx], s.checkpointIndex, s.currentLap, s.status === 'completed', s.splits ?? null);
+    this.gates.restore(this.current, s.checkpointIndex, s.currentLap, s.status === 'completed', s.splits ?? null);
     this.elapsedSec = s.elapsedSec;
     this.baselineSmashed = s.baselineSmashed;
     this.lastSmashCount = s.lastSmashCount;
@@ -420,7 +440,6 @@ export class MissionManager {
     this.difficulty = s.difficulty;
     const fresh = freshCounters();
     for (const key of Object.keys(fresh) as (keyof MissionCounters)[]) this.counters[key] = s[key] ?? fresh[key];
-    this.cleared = s.resultCleared ?? false;
   }
 
   public setRaceStandings(position: number, total: number): void {

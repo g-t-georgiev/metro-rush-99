@@ -3,6 +3,7 @@ import { RACE_COUNTDOWN_MS } from '@metro/shared';
 import { bakeLevel } from '@metro/sim/game/cityBake';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { getLevel } from '@metro/sim/game/content/levels';
+import type { CityRoadGraph } from '@metro/sim/game/cityBake';
 import { MissionDefinition, MissionManager, missionsFromLevel } from '@metro/sim/game/missions';
 import { advanceGates, courseDistance, CourseMission, newGateProgress, raceCourse, splitsAlong } from '@metro/sim/game/raceGates';
 import { KinematicBodyComponent, RivalBrainComponent } from '@metro/sim/ecs/components';
@@ -53,6 +54,13 @@ function drive(course: ReturnType<typeof raceCourse>, p: ReturnType<typeof newGa
   return passed;
 }
 const LAP: Array<[number, number]> = [[0, 0], [200, 0], [200, 200], [0, 200]];
+
+/** A director on the start line of this one event. */
+function directing(m: MissionDefinition, graph: CityRoadGraph | null = null): MissionManager {
+  const director = new MissionManager([m], graph);
+  director.startMissionById(m.id, 0);
+  return director;
+}
 
 describe('passing a gate', () => {
   test('counts for a car that jumps right over it between two positions, at the time it got there', () => {
@@ -191,7 +199,7 @@ describe('the player’s mission', () => {
   const HERE = { x: 0, y: 0, z: 0 };
 
   test('the finish time is when the line was crossed, not the end of that step', () => {
-    const m = new MissionManager([mission(straight('blitz'))]);
+    const m = directing(mission(straight('blitz')));
     run(m, [[0, 0], [0, -200]], 50);
     expect(m.state).toBe('completed');
     // The first step only shows where the car is, so the run is measured from there.
@@ -199,16 +207,16 @@ describe('the player’s mission', () => {
   });
 
   test('over the line before the clock ran out in the same step still wins', () => {
-    const inTime = new MissionManager([mission(straight('blitz'), { timeLimitByTier: { normal: 1.802 } })]);
+    const inTime = directing(mission(straight('blitz'), { timeLimitByTier: { normal: 1.802 } }));
     run(inTime, [[0, 0], [0, -200]], 50);
     expect(inTime.state).toBe('completed');
-    const late = new MissionManager([mission(straight('blitz'), { timeLimitByTier: { normal: 1.798 } })]);
+    const late = directing(mission(straight('blitz'), { timeLimitByTier: { normal: 1.798 } }));
     run(late, [[0, 0], [0, -200]], 50);
     expect(late.state).toBe('failed');
   });
 
   test('tells a player driving a circuit backwards, until they turn round', () => {
-    const m = new MissionManager([mission(SQUARE)]);
+    const m = directing(mission(SQUARE));
     run(m, [[0, 100], [0, 0], [60, 0]], 25);
     expect(m.getHudState(HERE, FWD).wrongWay).toBe(false);
     run(m, [[60, 0], [30, 0]], 25);
@@ -218,14 +226,14 @@ describe('the player’s mission', () => {
   });
 
   test('being put on a gate by a reset is not driving through what lies between', () => {
-    const m = new MissionManager([mission({ ...SQUARE, laps: 1 })]);
+    const m = directing(mission({ ...SQUARE, laps: 1 }));
     run(m, [[0, 100], [0, 50]], 25);
     m.step({ x: 0, y: 0, z: -90 }, FWD, 0, DT, true); // over the first gate
     expect(m.snapshot().checkpointIndex).toBe(0);
   });
 
   test('splits compare with the best run of the session, gate by gate', () => {
-    const m = new MissionManager([mission({ ...SQUARE, laps: 1 })]);
+    const m = directing(mission({ ...SQUARE, laps: 1 }));
     const ROUND: Array<[number, number]> = [[0, 100], ...LAP];
     run(m, ROUND, 25);
     expect(m.getHudState(HERE, FWD).split).toMatchObject({ gate: 4, label: 'G4', deltaSec: null });
@@ -237,7 +245,7 @@ describe('the player’s mission', () => {
   });
 
   test('a rewind over a gate takes its split back, and the gate can be passed again', () => {
-    const m = new MissionManager([mission({ ...SQUARE, laps: 1 })]);
+    const m = directing(mission({ ...SQUARE, laps: 1 }));
     run(m, [[0, 100], [0, 30]], 25);
     const before = m.snapshot();
     delete before.splits; // as the rewind buffer keeps it
@@ -310,7 +318,7 @@ describe('the server’s referee', () => {
       const level = getLevel(id);
       const graph = bakeLevel(level, GAME_CONTENT).roadGraph;
       for (const m of missionsFromLevel(level).filter((x) => ['blitz', 'checkpoint', 'circuit'].includes(x.kind))) {
-        expect(contentRaceTrack(id, m.id)!.course).toEqual(new MissionManager([m], graph).course);
+        expect(contentRaceTrack(id, m.id)!.course).toEqual(directing(m, graph).course);
       }
     }
   }, 20_000);
