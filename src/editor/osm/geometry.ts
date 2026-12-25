@@ -272,3 +272,38 @@ export function chainLines(lines: ReadonlyArray<readonly P2[]>, eps = 0.05, dire
   }
   return out;
 }
+
+/** Distance from segment a-b to the rectangle |x| ≤ hw, |z| ≤ hd (0 when they touch). */
+export function segmentToRect(a: P2, b: P2, hw: number, hd: number): number {
+  // Clip the segment to the rectangle (Liang–Barsky): any part inside means they overlap.
+  let lo = 0;
+  let hi = 1;
+  const dx = b[0] - a[0];
+  const dz = b[1] - a[1];
+  for (const [p, q] of [
+    [-dx, a[0] + hw],
+    [dx, hw - a[0]],
+    [-dz, a[1] + hd],
+    [dz, hd - a[1]],
+  ]) {
+    if (p === 0) {
+      if (q < 0) {
+        hi = -1;
+        break;
+      }
+      continue;
+    }
+    const r = q / p;
+    if (p < 0) lo = Math.max(lo, r);
+    else hi = Math.min(hi, r);
+  }
+  if (lo <= hi) return 0;
+  const toRect = ([x, z]: P2) => Math.hypot(Math.max(Math.abs(x) - hw, 0), Math.max(Math.abs(z) - hd, 0));
+  const corners: P2[] = [
+    [-hw, -hd],
+    [hw, -hd],
+    [hw, hd],
+    [-hw, hd],
+  ];
+  return Math.min(toRect(a), toRect(b), ...corners.map(([x, z]) => distanceToSegment(x, z, a, b)));
+}

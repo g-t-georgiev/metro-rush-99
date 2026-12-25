@@ -11,8 +11,8 @@ import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent, RouteFol
 import { CityResource } from '../resources';
 import { PATROL_RANGE_M, PATROL_SPEED_MS, PoliceState } from './policeState';
 
-/** From the middle of a parked car to the edge of the road. */
-const KERB_M = 1.15;
+/** From the middle of a parked car to the edge of the road: it may end up to 0.3 m further over than it aims. */
+const KERB_M = 1.25;
 /** The lane beside a parked car is at least this far from it, middle to middle: drivers queue behind whatever stands nearer. */
 const PASSING_M = 3;
 /** Room between a parked car and the junctions either end, past where cars wait there. */

@@ -110,6 +110,9 @@ skill says something else, these rules win:
   after each edit; `orbit.ts` is its camera and picking rays, `gizmo.ts` its
   move (x, z, free) and turn handles, and `pickEntity3D` in `entityPick.ts`
   picks by each outline raised to its height;
+  `buildingSetback.ts` keeps buildings off the sidewalks (all 4 m free, at least
+  2.5 m on a shallow lot): the OSM import draws their sides back, the warnings
+  find any that is too near, `scripts/levels/clearSidewalks.ts <id>` mends a level;
   `osm/` turns OpenStreetMap data (OSM XML or Overpass JSON, `osmData.ts`)
   into a level (`osmToLevel.ts`: roads with bridge heights, water and
   coastline, parks, plazas, buildings as our own prefabs, no OSM names),

@@ -1,6 +1,7 @@
 import { smoothVerticalTransitions } from '@metro/sim/game/roadNetwork';
 import type { LevelDoc } from '../levelEdits';
-import { chainLines, clipPolygon, clipPolygonOutside, clipPolyline, clipPolylineOutside, distanceToSegment, fitBox, P2, P3, polygonArea, simplify } from './geometry';
+import { chainLines, clipPolygon, clipPolygonOutside, clipPolyline, clipPolylineOutside, fitBox, P2, P3, polygonArea, segmentToRect, simplify } from './geometry';
+import { setBuildingsBack } from '../buildingSetback';
 import { separateRoads } from '../roadOverlaps';
 import { LatLon, OsmData, OsmWay, Tags } from './osmData';
 
@@ -50,7 +51,7 @@ export interface OsmImportReport {
   parks: number;
   plazas: number;
   buildings: number;
-  /** Buildings left out: too small, over a road as we draw it, or past `maxBuildings`. */
+  /** Buildings left out: too small, over a road as we draw it, with no room beside the sidewalk, or past `maxBuildings`. */
   buildingsSkipped: number;
   diagnostics: OsmDiagnostics;
 }
@@ -636,6 +637,9 @@ export function osmToLevel(data: OsmData, opts: OsmImportOptions): { level: Leve
       police: { count: 8, prefab: 'interceptor_gt' },
     },
   };
+  const { dropped } = setBuildingsBack(level);
+  report.buildings -= dropped;
+  report.buildingsSkipped += dropped;
   report.diagnostics.droppedBuildings = report.buildingsSkipped;
   return { level, report };
 }
@@ -711,6 +715,7 @@ export function mergeOsmLevel(base: LevelDoc, incoming: LevelDoc, opts: OsmMerge
 
   const nextEntities = [...(base.entities ?? [])];
   const existingBuildings = nextEntities.filter((e) => e.kind === 'building');
+  const newBuildings = new Set<LevelEntity>();
   const handPlaced = nextEntities.filter((e) => e.kind !== 'water' && e.kind !== 'ground' && e.kind !== 'building');
   const oldBands = basePaths.flatMap((p) =>
     p.points.slice(1).map((q, i) => ({ a: p.points[i], b: q, half: (p.widthM ?? 20) / 2, raised: Math.min(p.points[i][2] ?? 0, q[2] ?? 0) > 4 })),
@@ -746,6 +751,7 @@ export function mergeOsmLevel(base: LevelDoc, incoming: LevelDoc, opts: OsmMerge
       }
       nextEntities.push(e);
       existingBuildings.push(e);
+      newBuildings.add(e);
       diff.addedBuildings++;
     }
   }
@@ -763,6 +769,9 @@ export function mergeOsmLevel(base: LevelDoc, incoming: LevelDoc, opts: OsmMerge
     roads: { ...base.roads, paths: nextPaths },
     entities: nextEntities,
   };
+  const { dropped } = setBuildingsBack(level, (e) => newBuildings.has(e));
+  diff.addedBuildings -= dropped;
+  diff.skippedBuildings += dropped;
   return { level, diff };
 }
 
@@ -1134,41 +1143,6 @@ function overRoad(bx: { x: number; z: number; w: number; d: number; angle: numbe
   const hw = bx.w / 2;
   const hd = bx.d / 2;
   return roads.some((r) => !r.raised && segmentToRect(toLocal(r.a), toLocal(r.b), hw, hd) < r.half);
-}
-
-/** Distance from segment a-b to the rectangle |x| ≤ hw, |z| ≤ hd (0 when they touch). */
-function segmentToRect(a: P2, b: P2, hw: number, hd: number): number {
-  // Clip the segment to the rectangle (Liang–Barsky): any part inside means they overlap.
-  let lo = 0;
-  let hi = 1;
-  const dx = b[0] - a[0];
-  const dz = b[1] - a[1];
-  for (const [p, q] of [
-    [-dx, a[0] + hw],
-    [dx, hw - a[0]],
-    [-dz, a[1] + hd],
-    [dz, hd - a[1]],
-  ]) {
-    if (p === 0) {
-      if (q < 0) {
-        hi = -1;
-        break;
-      }
-      continue;
-    }
-    const r = q / p;
-    if (p < 0) lo = Math.max(lo, r);
-    else hi = Math.min(hi, r);
-  }
-  if (lo <= hi) return 0;
-  const toRect = ([x, z]: P2) => Math.hypot(Math.max(Math.abs(x) - hw, 0), Math.max(Math.abs(z) - hd, 0));
-  const corners: P2[] = [
-    [-hw, -hd],
-    [hw, -hd],
-    [hw, hd],
-    [-hw, hd],
-  ];
-  return Math.min(toRect(a), toRect(b), ...corners.map(([x, z]) => distanceToSegment(x, z, a, b)));
 }
 
 /** The point on a street-level road nearest the middle, facing along it. */
