@@ -1,9 +1,10 @@
 import { ribbonPoint } from '@metro/sim/game/deckRibbon';
 import { ContentCatalog } from '@metro/content';
-import { CityBake, ROAD_HALF_WIDTH_M, surfaceAt } from '@metro/sim/game/cityBake';
+import { CityBake, ROAD_HALF_WIDTH_M, SIDEWALK_M, surfaceAt } from '@metro/sim/game/cityBake';
 import { DECK_THICKNESS_M } from '@metro/sim/game/deckWalls';
 import { RAIL_VIS_W } from '@metro/sim/game/roadDecks';
 import { DECK_MIN_Y_M, edgesFromNodes, nodeY } from '@metro/sim/game/roadNetwork';
+import { CurbIndex, curbsOf, LEAST_WALK_M, WALK_SLACK_M } from './buildingSetback';
 import { entityAnchor, LevelDoc } from './levelEdits';
 import { findRoadOverlaps, RoadLine } from './roadOverlaps';
 import { entityOutlines, EntityShape, pickEntity } from './entityPick';
@@ -131,6 +132,7 @@ export function levelWarnings(doc: LevelDoc, catalog: ContentCatalog, bake: City
   const out: LevelWarning[] = [];
   const h = doc.bounds.halfExtent;
   const roads = new PlaceIndex(roadBands(bake), (r) => lineBounds(r.ax, r.az, r.bx, r.bz, r.halfWidth));
+  const curbs = new CurbIndex(curbsOf(bake.roadGraph.nodes, bake.sidewalkEdges, SIDEWALK_M));
 
   const entities = doc.entities ?? [];
   const outlines = entityOutlines(doc, catalog);
@@ -157,6 +159,11 @@ export function levelWarnings(doc: LevelDoc, catalog: ContentCatalog, bake: City
       const road = roads.near(shapeBounds(s)).find((r) => (r.clearance === 0 || o.height > r.clearance) && shapeToRoad(s, r) < r.halfWidth - OVERLAP_SLACK_M);
       if (road) {
         out.push({ message: `${name(o.index)} stands on ${road.label}`, entity: o.index });
+        return;
+      }
+      const left = s.type === 'box' ? curbs.walkLeft(s) : SIDEWALK_M;
+      if (left < LEAST_WALK_M - WALK_SLACK_M) {
+        out.push({ message: `${name(o.index)} leaves ${Math.max(0, left).toFixed(1)} m of the sidewalk free (at least ${LEAST_WALK_M} m)`, entity: o.index });
         return;
       }
     }
