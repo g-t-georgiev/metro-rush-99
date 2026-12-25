@@ -1,0 +1,38 @@
+import { z } from 'zod';
+import { ContentFormat } from '../kinds';
+import { header, NonNegative, Positive, Unit } from './common';
+
+/**
+ * One difficulty level (`content/catalog/difficulty/<level>.json`): how much
+ * time events give, what a crash costs and how the race rivals drive. What the
+ * police do on it is under `tiers` in `content/catalog/police/default.json`.
+ */
+export const DifficultyLevel = z.strictObject({
+  ...header(ContentFormat.Difficulty),
+  name: z.string().min(1).max(20),
+  description: z.string().min(1).max(160),
+  timeFactor: Positive.describe('times the base time limit of an event that gives one number for every level'),
+  damageFactor: Positive.min(0.65).max(1.35).describe("times the damage a hit does to the player's car; the server takes no more or less than this range"),
+  rivals: z.strictObject({
+    topSpeedFactor: Positive.describe("times the rival car's own race speed"),
+    steadied: z.boolean().describe('their cars are held a little against sliding'),
+    levelM: Positive.describe('within this far of the player they simply race, m'),
+    behindFullM: Positive.describe('this far behind the player they try their hardest, m'),
+    aheadFullM: Positive.describe('this far ahead of the player they ease off the most, m'),
+    aggression: Positive.describe('how readily they pull out to overtake; 1 is plain racing'),
+    cornering: Positive.max(1.05).describe('share of the grip they trust in a bend'),
+    corneringSpread: Unit.describe('and how much that goes up behind the player and down ahead of them'),
+    braking: Positive.describe('how early they brake for a bend: above 1 earlier, below 1 later'),
+    throttle: Unit.describe('share of full throttle they use level with the player'),
+    throttleEase: Unit.describe('and how much less well ahead of them'),
+    hidden: z
+      .strictObject({
+        slowDown: Unit.describe('far ahead, top speed goes down by up to this share'),
+        engine: NonNegative.describe('far behind, engine power goes up by up to this share,'),
+        grip: NonNegative.describe('grip by this,'),
+        topSpeed: NonNegative.describe('and top speed by this'),
+      })
+      .describe('help for rivals the player cannot see, to keep a race close'),
+  }),
+});
+export type DifficultyLevel = z.infer<typeof DifficultyLevel>;

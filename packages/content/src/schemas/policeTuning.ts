@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ContentFormat } from '../kinds';
+import { ContentFormat, DIFFICULTY_TIERS } from '../kinds';
 import { header, NonNegative, Positive } from './common';
 
 /** One number for each heat step of a chase, 1 to 3. */
@@ -214,6 +214,6 @@ const TierNumbers = z.strictObject({
 export const PoliceTuning = z.strictObject({
   ...header(ContentFormat.PoliceTuning),
   ...sections,
-  tiers: z.record(z.string(), TierNumbers).describe('by difficulty: numbers that take the place of those above; a difficulty that is not here plays by those above'),
+  tiers: z.partialRecord(z.enum(DIFFICULTY_TIERS), TierNumbers).describe('by difficulty: numbers that take the place of those above; a difficulty that is not here plays by those above'),
 });
 export type PoliceTuning = z.infer<typeof PoliceTuning>;

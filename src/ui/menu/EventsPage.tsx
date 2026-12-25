@@ -1,6 +1,7 @@
 import { type ReactNode, useMemo, useState } from 'react';
 import { isRaceMission } from '@metro/shared';
 import { listLevels } from '@metro/sim/game/content/levels';
+import { DIFFICULTY_LEVELS } from '@metro/sim/game/content/difficulty';
 import { CITY_MISSIONS, DifficultyTier, MissionDefinition, MissionKind } from '@metro/sim/game/missions';
 import { CAR_CLASS_LABELS } from '@metro/sim/game/vehicles';
 import { Film, Flag, MapPin, Play, RotateCcw, SkipForward } from 'lucide-react';
@@ -9,8 +10,6 @@ import type { CityMapLayout } from '../../game/cityBuilder';
 import { LeaderboardPanel } from './LeaderboardPanel';
 import { LevelPacksPanel, useLevelPacksRevision } from './LevelPacksPanel';
 import { useTelemetry } from '../useTelemetry';
-
-const TIERS: DifficultyTier[] = ['amateur', 'professional'];
 
 const MODE_FILTERS: ReadonlyArray<{ id: 'all' | MissionKind; label: string }> = [
   { id: 'all', label: 'All' },
@@ -228,19 +227,21 @@ export function EventsPage({ onDrive }: { onDrive: () => void }) {
           <div className="text-[11px] font-semibold text-amber-400 mb-1 flex items-center gap-1">
             <Flag className="w-3 h-3" /> Difficulty
           </div>
-          <div className="grid grid-cols-3 gap-1">
-            {TIERS.map((tier) => (
+          <div className="grid grid-cols-4 gap-1">
+            {DIFFICULTY_LEVELS.map(({ id, name, description }) => (
               <button
-                key={tier}
+                key={id}
                 type="button"
-                onClick={() => world?.setDifficulty(tier)}
-                className={`py-1.5 px-2 text-[11px] font-semibold border capitalize cursor-pointer ${
-                  t.difficulty === tier
+                title={description}
+                aria-pressed={t.difficulty === id}
+                onClick={() => world?.setDifficulty(id as DifficultyTier)}
+                className={`py-1.5 px-2 text-[11px] font-semibold border cursor-pointer ${
+                  t.difficulty === id
                     ? 'bg-amber-500 border-amber-400 text-slate-950'
                     : 'bg-slate-900 border-slate-700 text-slate-300 hover:text-white'
                 }`}
               >
-                {tier === 'amateur' ? 'Rookie' : 'Pro'}
+                {name}
               </button>
             ))}
             <button

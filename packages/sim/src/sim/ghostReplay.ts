@@ -15,6 +15,7 @@ import { quat, vec3 } from '../engine/math';
 import { RaycastVehicle, stepDynamicProps } from '../engine/physics';
 import type { CityBake } from '../game/cityBake';
 import { createCitySim } from '../game/citySim';
+import { difficultyLevel } from '../game/content/difficulty';
 import { MissionDefinition, MissionManager, playerStartedDriving } from '../game/missions';
 import { getVehicleArchetype, isKnownVehicleId, vehicleFitsClass } from '../game/vehicles';
 import { carStateError, loadCarState, saveCarState } from './netCar';
@@ -74,7 +75,7 @@ export function replayRun(rec: RunRecordingDTO, level: ReplayLevel): ReplayResul
   if (rec.keyframes.length !== Math.floor(total / KEYFRAME_STEPS)) return fail('Keyframes do not match the inputs');
 
   const city = createCitySim(level.bake);
-  const cfg = runCarConfig(rec, mission.kind === 'circuit');
+  const cfg = runCarConfig(rec, mission.kind === 'circuit', difficultyLevel(rec.difficulty).damageFactor);
   city.setCircuitMode(cfg.circuit);
   const vehicle = new RaycastVehicle();
   vehicle.applyArchetype(getVehicleArchetype(rec.vehicleId));

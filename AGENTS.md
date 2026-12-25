@@ -328,7 +328,7 @@ skill says something else, these rules win:
   and network/storage DTOs (`@metro/shared`).
 - `packages/content/` — Content formats (`@metro/content`): entity kinds and
   other closed sets as `as const` enums (`kinds.ts`), zod schemas per format
-  (vehicle, pedestrian, structure, level, theme, sound, station), `parseContent` with
+  (vehicle, pedestrian, structure, level, theme, sound, station, traffic, police, difficulty), `parseContent` with
   file + field-path errors and level cross-reference checks, and JSON Schema
   generation.
 - `content/` — Game data as JSON (catalog, themes, sounds, levels) plus the
@@ -398,6 +398,13 @@ skill says something else, these rules win:
   player at a light or in a queue just waits (`waitsItsTurn`); it goes round a
   parked one only when `canPass` finds the oncoming lane clear for the whole
   manoeuvre and room to be back in its lane before the stop line.
+  The three difficulties are content: `content/catalog/difficulty/<easy|normal|hard>.json`
+  (format `metro-rush/difficulty`, read with `difficultyLevel(tier)`) holds the time and
+  damage factors and how rivals drive; what the police do on each is under `tiers` in
+  their own file, whose other numbers are normal's. Never compare a tier's name in code.
+  `DifficultyPreference` remembers the choice, normal is the default, and
+  `runDifficulty` reads the names saved runs and records had before (`amateur` is
+  easy, `professional` is hard).
   How the police notice, chase, lose and look for the player is
   `content/catalog/police/default.json` (format `metro-rush/police-tuning`,
   read as `POLICE_TUNING`): put their numbers there. A chase lasts as long as

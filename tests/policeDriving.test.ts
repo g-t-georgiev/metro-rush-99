@@ -106,7 +106,7 @@ describe('braking for bends', () => {
   });
 
   test('that is now and then, and more often the hotter the chase', () => {
-    for (const tier of ['amateur', 'professional']) {
+    for (const tier of ['easy', 'hard']) {
       const { misjudgeShare } = policeTuningFor(tier).corner;
       expect(misjudgeShare[0]).toBeLessThan(misjudgeShare[1]);
       expect(misjudgeShare[1]).toBeLessThan(misjudgeShare[2]);

@@ -236,7 +236,7 @@ describe('Step 5 — Police AI heat, tactical roles, flanking, search sweeps & p
     const police = new PolicePursuitSystem();
     police.density = 1;
     // Four cops are heat 3 at once.
-    police.difficulty = 'professional';
+    police.difficulty = 'hard';
     world.addFixedSystem(police);
 
     const c1 = addCop(world, 0, 30);

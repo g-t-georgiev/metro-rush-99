@@ -21,6 +21,7 @@ import { PropGrid } from '@metro/sim/engine/propGrid';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import type { CitySim } from '@metro/sim/game/citySim';
 import { getVehicleArchetype } from '@metro/sim/game/vehicles';
+import { DIFFICULTY_LEVELS, difficultyLevel } from '@metro/sim/game/content/difficulty';
 import { computeAdaptivePacing } from '@metro/sim/sim/adaptivePacing';
 import { applyAssistedStabilization } from '@metro/sim/sim/aiDriver';
 import { DynamicObstacle, evaluateRibbonOvertake } from '@metro/sim/sim/overtakeAvoidance';
@@ -334,12 +335,12 @@ describe('Phase 6: Multi-line corridor overtaking & slipstream drafting', () => 
 
 describe('Phase 6: Adaptive Pacing & Assisted Steering stabilization', () => {
   test('strictly locks hidden engine/grip boosts to 1.0 while visibleToPlayer === true', () => {
-    for (const difficulty of ['amateur', 'professional'] as const) {
+    for (const { rivals: pace } of DIFFICULTY_LEVELS) {
       for (const gapMeters of [-300, -120, 0, 120, 350]) {
         const p = computeAdaptivePacing({
           gapMeters,
           visibleToPlayer: true,
-          difficulty,
+          pace,
           referenceSpeedMs: 32,
         });
         expect(p.hiddenEngineBoost).toBe(1.0);
@@ -354,7 +355,7 @@ describe('Phase 6: Adaptive Pacing & Assisted Steering stabilization', () => {
     const trailingFar = computeAdaptivePacing({
       gapMeters: 250,
       visibleToPlayer: false,
-      difficulty: 'professional',
+      pace: difficultyLevel('hard').rivals,
       referenceSpeedMs: 28,
     });
     expect(trailingFar.hiddenEngineBoost).toBeGreaterThan(1.1);
@@ -363,7 +364,7 @@ describe('Phase 6: Adaptive Pacing & Assisted Steering stabilization', () => {
     const leadingFar = computeAdaptivePacing({
       gapMeters: -250,
       visibleToPlayer: false,
-      difficulty: 'amateur',
+      pace: difficultyLevel('easy').rivals,
       referenceSpeedMs: 30,
     });
     expect(leadingFar.hiddenEngineBoost).toBe(1.0);

@@ -1,7 +1,8 @@
 import type { Steps } from '../engine/steps';
-import { type TrafficProfile } from '@metro/content';
+import { DEFAULT_DIFFICULTY, type TrafficProfile } from '@metro/content';
 import { ECSWorld, type EntityId, System, SystemContext } from '@metro/shared';
 import { clamp, lerp, quat, vec3, Vec3 } from '../engine/math';
+import { difficultyLevel } from '../game/content/difficulty';
 import type { DifficultyTier, MissionManager } from '../game/missions';
 import { CROSSING_SPEED, mayStartCrossing } from '../game/crosswalks';
 import { BlockReason, stepHonk } from '../game/honkRules';
@@ -1616,7 +1617,7 @@ function samplesAtGates(ribbon: TrackRibbon, course: RaceCourse): number[] {
 
 export class RivalRaceSystem extends System {
   public readonly name = 'RivalRaceSystem';
-  public difficulty: DifficultyTier = 'amateur';
+  public difficulty: DifficultyTier = DEFAULT_DIFFICULTY;
   /** Off during an online race: the other cars are people, not AI. */
   public enabled = true;
 
@@ -1811,9 +1812,8 @@ export class RivalRaceSystem extends System {
           const target = mission.checkpoints[r.checkpointIndex];
           if (target) {
             const speedNow = Math.hypot(body.velocity.x, body.velocity.z);
-            const pro = this.difficulty === 'professional';
-            const diffBoost = pro ? 1.18 : 0.92;
-            const baseTopSpeed = r.baseSpeed * diffBoost;
+            const pace = difficultyLevel(this.difficulty).rivals;
+            const baseTopSpeed = r.baseSpeed * pace.topSpeedFactor;
             let steeredViaRibbon = false;
 
             if (city && useRibbon && ribbon) {
@@ -1837,7 +1837,7 @@ export class RivalRaceSystem extends System {
                 const pacing = computeAdaptivePacing({
                   gapMeters,
                   visibleToPlayer: visible,
-                  difficulty: this.difficulty,
+                  pace,
                   referenceSpeedMs: speedNow,
                 });
                 r.hiddenBoostActive = pacing.hiddenEngineBoost > 1.005 || pacing.hiddenGripBoost > 1.005;
@@ -1912,7 +1912,7 @@ export class RivalRaceSystem extends System {
                 steer.seek(aimPt.x, aimPt.z, decision.targetSpeedMs, 3.6, RIVAL_CORNER_ACCEL * pacing.corneringConfidence);
                 steer.then(nextPt.x, nextPt.z);
                 steer.setRaceModifiers(
-                  pro ? 'physics' : 'assisted',
+                  pace.steadied ? 'assisted' : 'physics',
                   clamp(pacing.shiftThrottleScale * decision.draftBoost, 0.5, 1.08),
                   pacing.hiddenEngineBoost,
                   pacing.hiddenGripBoost,

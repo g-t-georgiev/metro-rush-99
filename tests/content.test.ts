@@ -86,7 +86,7 @@ function level(overrides: Record<string, unknown> = {}) {
         kind: 'blitz',
         start: 'spawn-west',
         checkpoints: ['cp-east'],
-        timeLimitSec: { amateur: 40, professional: 30 },
+        timeLimitSec: { easy: 40, hard: 30 },
       },
     ],
     ...overrides,

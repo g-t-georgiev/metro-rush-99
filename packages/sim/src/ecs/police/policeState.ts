@@ -1,4 +1,4 @@
-import { createRng, PoliceTuning } from '@metro/content';
+import { createRng, DEFAULT_DIFFICULTY, PoliceTuning } from '@metro/content';
 import { EntityId } from '@metro/shared';
 import { RaycastVehicle } from '../../engine/physics';
 import { policeTuningFor } from '../../game/content/policeTuning';
@@ -58,7 +58,7 @@ export interface PoliceStep {
  */
 export class PoliceState {
   public density = 0.75;
-  private level: DifficultyTier = 'amateur';
+  private level: DifficultyTier = DEFAULT_DIFFICULTY;
   /** The police numbers for this difficulty. */
   public tuning: Readonly<PoliceTuning> = policeTuningFor(this.level);
   /** Picks how each roadblock stands; seeded, so runs repeat. */

@@ -137,14 +137,14 @@ describe('the shape of a roadblock', () => {
 
 describe('police numbers by difficulty', () => {
   test('a difficulty changes only the numbers it gives; one the file does not know plays by the rest', () => {
-    const pro = policeTuningFor('professional');
-    expect(pro.chase.speedMs).toBe(POLICE_TUNING.tiers.professional.chase!.speedMs!);
+    const pro = policeTuningFor('hard');
+    expect(pro.chase.speedMs).toBe(POLICE_TUNING.tiers.hard!.chase!.speedMs!);
     expect(pro.chase.ramRangeM).toBe(POLICE_TUNING.chase.ramRangeM);
     expect(policeTuningFor('some-new-one').chase).toEqual(POLICE_TUNING.chase);
   });
 
-  test('amateur forgives more than professional', () => {
-    const [easy, hard] = [policeTuningFor('amateur'), policeTuningFor('professional')];
+  test('easy forgives more than hard', () => {
+    const [easy, hard] = [policeTuningFor('easy'), policeTuningFor('hard')];
     const sum = (n: readonly number[]) => n.reduce((a, b) => a + b, 0);
     expect(easy.notice.rangeM).toBeLessThan(hard.notice.rangeM);
     expect(easy.notice.overLimitMs).toBeGreaterThan(hard.notice.overLimitMs);

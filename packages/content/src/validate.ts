@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ContentFormat, CONTENT_FORMATS } from './kinds';
+import { DifficultyLevel } from './schemas/difficulty';
 import { checkLevelReferences, Level } from './schemas/level';
 import { PedestrianPrefab } from './schemas/pedestrian';
 import { PoliceTuning } from './schemas/policeTuning';
@@ -21,6 +22,7 @@ export const CONTENT_SCHEMAS = {
   [ContentFormat.Station]: StationDefinition,
   [ContentFormat.TrafficProfile]: TrafficProfile,
   [ContentFormat.PoliceTuning]: PoliceTuning,
+  [ContentFormat.Difficulty]: DifficultyLevel,
 } as const satisfies Record<ContentFormat, z.ZodType>;
 
 /** Parsed value for each format, with defaults filled in. */

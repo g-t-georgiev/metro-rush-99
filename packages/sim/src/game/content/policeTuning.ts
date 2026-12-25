@@ -7,7 +7,7 @@ function load(): PoliceTuning {
   return tuning;
 }
 
-/** How the police notice, chase, lose and look for the player (`content/catalog/police/default.json`), before any difficulty changes it. */
+/** How the police notice, chase, lose and look for the player (`content/catalog/police/default.json`), as `normal` plays; the other difficulties change some. */
 export const POLICE_TUNING: PoliceTuning = load();
 
 const byTier = new Map<string, PoliceTuning>();
@@ -17,7 +17,7 @@ export function policeTuningFor(tier: string): PoliceTuning {
   let tuning = byTier.get(tier);
   if (!tuning) {
     const base: Record<string, unknown> = { ...POLICE_TUNING };
-    for (const [section, numbers] of Object.entries(POLICE_TUNING.tiers[tier] ?? {})) {
+    for (const [section, numbers] of Object.entries((POLICE_TUNING.tiers as Record<string, object | undefined>)[tier] ?? {})) {
       base[section] = { ...(base[section] as object), ...numbers };
     }
     tuning = base as PoliceTuning;
