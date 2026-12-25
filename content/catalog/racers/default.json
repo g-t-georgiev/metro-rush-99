@@ -1,0 +1,15 @@
+{
+  "$schema": "../../schema/racer-tuning.schema.json",
+  "format": "metro-rush/racer-tuning",
+  "version": 1,
+  "id": "default",
+  "pass": {
+    "lookSec": 2.4,
+    "lookMinM": 8,
+    "roomM": 0.7,
+    "maxSideM": 7,
+    "brakeMs2": 8,
+    "overBy": 0.6,
+    "sideMs": 3.5
+  }
+}

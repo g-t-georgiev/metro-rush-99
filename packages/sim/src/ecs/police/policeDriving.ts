@@ -2,16 +2,13 @@ import { createRng } from '@metro/content';
 import { Vec3 } from '../../engine/math';
 import { AgentPhysicsBody, RaycastVehicle, StaticCollider } from '../../engine/physics';
 import { CitySim } from '../../game/citySim';
-import { planPass } from '../../game/passTraffic';
 import { lineOfSightClear, planRoadRoute, type RoutePoint } from '../../game/roadRoute';
-import type { TrafficObstacle } from '../../game/trafficRules';
-import { crossesWater, DEFAULT_RIDE_M, SAME_ROAD_M, staysOnLevel, waypointRadius } from '../aiSystems';
+import { crossesWater, DEFAULT_RIDE_M, staysOnLevel, waypointRadius } from '../aiSystems';
 import { angleDiff, cornerSpeed } from '../../sim/aiDriver';
+import { CarPasser } from '../carPasser';
 import { KinematicBodyComponent, PoliceBrainComponent } from '../components';
 import { PoliceState } from './policeState';
 
-/** Half the width a cop needs to drive straight at the player: the car plus a little room. */
-const CAR_HALF_LANE_M = 1.6;
 /** Slower than this a chasing cop is hardly moving, m/s. */
 const ROLLING_MS = 5;
 /** How often a cop with no line of sight replans its road route to the player. */
@@ -20,16 +17,6 @@ const CHASE_REPLAN_SEC = 1.0;
 const SHORTCUT_COS = 0.5;
 /** A cop counts a chase waypoint as reached inside this radius (metres). */
 const CHASE_WAYPOINT_RADIUS = 10;
-/** Nothing to pass on the way to something nearer than this, m. */
-const PASS_MIN_M = 6;
-/** Moving over, it aims at least this many seconds ahead: any nearer would be a swerve. */
-const PASS_AIM_SEC = 0.6;
-/** It stays this far behind a car it cannot pass, m, and never goes slower than this for it, m/s: it gives it a push. */
-const PASS_GAP_M = 2;
-const PASS_CREEP_MS = 2;
-/** Posts up to this thick, and this far ahead at most, m: beyond that there is time to see. */
-const POST_HALF_M = 0.6;
-const POST_LOOK_M = 12;
 /** It has to be slow enough this far before the middle of a bend, m. */
 const BEND_BEFORE_M = 9;
 /** Of a cop with no car of its own to ask (tests), m/s². */
@@ -44,7 +31,7 @@ export class PoliceDriving {
   /** How fast the way it last gave out may be driven, m/s: the bends on it and the cars in front. */
   public limitMs = Infinity;
   private readonly random = createRng(11);
-  private readonly inWay: TrafficObstacle[] = [];
+  private readonly passer = new CarPasser();
 
   constructor(private readonly state: PoliceState) {}
 
@@ -62,71 +49,17 @@ export class PoliceDriving {
     return p.straightClear;
   }
 
-  /** Whether a car can drive straight from a to b (heights are the cars'): at one level, with nothing solid or wet between. */
+  /** Whether a car can drive straight from a to b, see CarPasser. */
   public corridorClear(city: CitySim, ax: number, ay: number, az: number, bx: number, by: number, bz: number): boolean {
-    if (Math.abs(by - ay) > SAME_ROAD_M) return false;
-    const low = Math.max(0, Math.min(ay, by) - DEFAULT_RIDE_M);
-    const high = Math.max(0, Math.max(ay, by) - DEFAULT_RIDE_M);
-    const midX = (ax + bx) * 0.5;
-    const midZ = (az + bz) * 0.5;
-    const reach = Math.hypot(bx - ax, bz - az) * 0.5 + 4;
-    const cols = city.spatialGrid.queryRadius(midX, midZ, reach, this.nearby);
-    const len = Math.hypot(bx - ax, bz - az) || 1;
-    const ox = (-(bz - az) / len) * CAR_HALF_LANE_M;
-    const oz = ((bx - ax) / len) * CAR_HALF_LANE_M;
-    return (
-      lineOfSightClear(cols, ax, az, bx, bz, low, high) &&
-      lineOfSightClear(cols, ax + ox, az + oz, bx + ox, bz + oz, low, high) &&
-      lineOfSightClear(cols, ax - ox, az - oz, bx - ox, bz - oz, low, high) &&
-      !crossesWater(city, ax, az, bx, bz, (ay + by) / 2) &&
-      staysOnLevel(city, ax, ay, az, bx, by, bz)
-    );
+    return this.passer.corridorClear(city, ax, ay, az, bx, by, bz);
   }
 
-  /**
-   * Steers a cop past the cars between it and `target`: into the free gap
-   * beside them, or, with none, behind them. `limitMs` is how fast it may go.
-   */
+  /** Steers a cop past the cars between it and `target`, or has it brake behind them: `limitMs` is how fast it may go. */
   public pass(city: CitySim, p: PoliceBrainComponent, body: Readonly<AgentPhysicsBody>, target: { x: number; z: number }): { x: number; z: number } {
-    const { state: s } = this;
-    const { x, y, z } = body.position;
-    const dist = Math.hypot(target.x - x, target.z - z);
-    if (dist < PASS_MIN_M) return target;
-    const ux = (target.x - x) / dist;
-    const uz = (target.z - z) / dist;
-    // The way it goes, not the way it wants to: there is no passing while it still turns.
-    const speedMs = Math.max(0, body.velocity.x * ux + body.velocity.z * uz);
-    const me = { x, y, z, ux, uz, speedMs, halfWidth: body.halfWidth ?? 1, halfLength: body.halfLength ?? 2.2, offsetM: p.passM };
-    const { pass } = s.tuning;
-    const inWay = this.withPosts(city, x + ux * POST_LOOK_M, y, z + uz * POST_LOOK_M);
-    const plan = planPass(me, inWay, pass, (side, at) => this.corridorClear(city, x, y, z, x + ux * at - uz * side, y, z + uz * at + ux * side));
-    p.passM = plan?.offsetM ?? 0;
-    if (!plan) return target;
-    if (plan.behind) {
-      const { gapM, speedMs: theirMs } = plan.behind;
-      // Right up against something that will not move there is nothing to wait for: it pushes, or backs out.
-      if (theirMs < 1 && gapM < PASS_GAP_M) return target;
-      this.limitMs = Math.min(this.limitMs, Math.max(PASS_CREEP_MS, Math.max(0, theirMs) + Math.sqrt(2 * pass.brakeMs2 * Math.max(0, gapM - PASS_GAP_M))));
-      return target;
-    }
-    // Over gently: turned too far off its way, it would have to slow down.
-    const at = Math.max(PASS_MIN_M, plan.atM, speedMs * PASS_AIM_SEC);
-    return { x: x + ux * at - uz * plan.offsetM, z: z + uz * at + ux * plan.offsetM };
-  }
-
-  /** The cars about, and the lamp posts and poles near (x, z): thin enough to slip between the lines `corridorClear` looks along. */
-  private withPosts(city: CitySim, x: number, y: number, z: number): readonly TrafficObstacle[] {
-    const all = this.inWay;
-    all.length = 0;
-    for (const o of this.state.obstacles) all.push(o);
-    for (const c of city.spatialGrid.queryRadius(x, z, POST_LOOK_M, this.nearby)) {
-      if (c.kind !== 'box' || c.max.y < y || c.min.y > y + 1) continue;
-      const halfX = (c.max.x - c.min.x) / 2;
-      const halfZ = (c.max.z - c.min.z) / 2;
-      if (halfX > POST_HALF_M || halfZ > POST_HALF_M) continue;
-      all.push({ x: c.min.x + halfX, y, z: c.min.z + halfZ, headingRad: 0, speedMs: 0, halfWidth: halfX, halfLength: halfZ });
-    }
-    return all;
+    const way = this.passer.past(city, body, target, this.state.obstacles, this.state.tuning.pass, p.passM);
+    p.passM = way.offsetM;
+    this.limitMs = Math.min(this.limitMs, way.limitMs);
+    return way;
   }
 
   /** How hard a cop corners, m/s²: as much of its car's grip, in this weather, as it dares to use now. */

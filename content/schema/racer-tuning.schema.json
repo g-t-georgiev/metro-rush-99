@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "format": {
+      "type": "string",
+      "const": "metro-rush/racer-tuning"
+    },
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+    },
+    "pass": {
+      "type": "object",
+      "properties": {
+        "lookSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "minds the cars it would reach within this long, s,"
+        },
+        "lookMinM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "and all this near ahead, m"
+        },
+        "roomM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "leaves this much room to them, m"
+        },
+        "maxSideM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "and moves over by this much at most to get past, m; with no gap it brakes"
+        },
+        "brakeMs2": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "this hard, m/s²"
+        },
+        "overBy": {
+          "description": "wants to be over once it has done this part of the way to the car; without it, just as it gets there",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "sideMs": {
+          "description": "counts on moving over this fast, m/s, and slows down where that would be too late",
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      },
+      "required": [
+        "lookSec",
+        "lookMinM",
+        "roomM",
+        "maxSideM",
+        "brakeMs2"
+      ],
+      "additionalProperties": false,
+      "description": "cars in the way"
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "id",
+    "pass"
+  ],
+  "additionalProperties": false,
+  "title": "metro-rush/racer-tuning"
+}
