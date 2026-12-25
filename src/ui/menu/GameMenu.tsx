@@ -1,6 +1,6 @@
-import { Car, Flag, Map as MapIcon, Settings, Users } from 'lucide-react';
+import { Briefcase, Car, Flag, Map as MapIcon, Settings, Users } from 'lucide-react';
 import { useStage } from '../stage';
-import { EventsPage } from './EventsPage';
+import { EventsPage, type EventsPageKind } from './EventsPage';
 import { GaragePage } from './GaragePage';
 import { MapPage } from './MapPage';
 import { OnlineNote } from './OnlineNote';
@@ -8,11 +8,12 @@ import { OnlinePage } from './OnlinePage';
 import { SettingsPage } from './SettingsPage';
 import { menuHeaderPx } from './menuLayout';
 
-export type MenuPage = 'map' | 'events' | 'garage' | 'online' | 'settings';
+export type MenuPage = 'map' | EventsPageKind | 'garage' | 'online' | 'settings';
 
 const PAGES = [
   { id: 'map', label: 'Map', Icon: MapIcon },
   { id: 'events', label: 'Events', Icon: Flag },
+  { id: 'missions', label: 'Missions', Icon: Briefcase },
   { id: 'garage', label: 'Garage', Icon: Car },
   { id: 'online', label: 'Online', Icon: Users },
   { id: 'settings', label: 'Settings', Icon: Settings },
@@ -71,7 +72,7 @@ export function GameMenu({ page, onPage, onDrive, touchEnabled, onToggleTouch }:
         ) : (
           <div className="mx-auto h-full max-w-[1440px] p-3 stage-md:p-5">
             <OnlineNote />
-            {page === 'events' && <EventsPage onDrive={onDrive} />}
+            {(page === 'events' || page === 'missions') && <EventsPage page={page} onDrive={onDrive} />}
             {page === 'garage' && <GaragePage />}
             {page === 'online' && <OnlinePage />}
             {page === 'settings' && <SettingsPage touchEnabled={touchEnabled} onToggleTouch={onToggleTouch} />}

@@ -45,10 +45,17 @@ describe('a mission in the game is made of the same blocks as in its file', () =
   });
 });
 
+/** A director on the start line of this one event. */
+function directing(m: MissionDefinition): MissionManager {
+  const director = new MissionManager([m]);
+  director.startMissionById(m.id, 0);
+  return director;
+}
+
 describe('two results in the same step', () => {
   test('over the line and out of time: whichever came first counts', () => {
     const drive = (limit: number) => {
-      const m = new MissionManager([mission({ timeLimitByTier: { easy: limit, normal: limit, hard: limit }, timeLimitSec: limit })]);
+      const m = directing(mission({ timeLimitByTier: { easy: limit, normal: limit, hard: limit }, timeLimitSec: limit }));
       for (let z = 0; z >= -88; z -= 4) step(m, z, 0.1);
       const before = m.elapsed;
       // One long step, into the gate and past the limit.
@@ -64,23 +71,23 @@ describe('two results in the same step', () => {
   });
 
   test('anything else: failed beats done', () => {
-    const delivery = new MissionManager([mission({ kind: 'delivery', fragility: 1 })]);
+    const delivery = directing(mission({ kind: 'delivery', fragility: 1 }));
     for (let z = 0; z >= -88; z -= 4) step(delivery, z, 0.1);
     step(delivery, -93, 0.1, { damageTaken: 200 });
     expect(result(delivery)).toEqual(['failed', 'cargo']);
 
-    const stunts = new MissionManager([mission({ kind: 'stunt', checkpoints: [], targetScore: 100, timeLimitSec: 10, timeLimitByTier: { easy: 1, normal: 1, hard: 1 } })]);
+    const stunts = directing(mission({ kind: 'stunt', checkpoints: [], targetScore: 100, timeLimitSec: 10, timeLimitByTier: { easy: 1, normal: 1, hard: 1 } }));
     step(stunts, 0, 1, { stuntPoints: 500 });
     expect(result(stunts)).toEqual(['failed', 'time']);
   });
 
   test('a wreck ends a race on the spot, and never a circuit', () => {
-    const blitz = new MissionManager([mission({})]);
+    const blitz = directing(mission({}));
     step(blitz, 0, 0.1);
     step(blitz, -4, 0.1, {}, true);
     expect(result(blitz)).toEqual(['failed', 'wrecked']);
     expect(blitz.elapsed).toBeCloseTo(0.1);
-    const circuit = new MissionManager([mission({ kind: 'circuit', laps: 2 })]);
+    const circuit = directing(mission({ kind: 'circuit', laps: 2 }));
     step(circuit, 0, 0.1, {}, true);
     expect(circuit.state).toBe('active');
   });

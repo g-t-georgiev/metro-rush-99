@@ -463,6 +463,11 @@ export class Simulation {
     return this.applyMissionStart(this.missions.startMissionById(id, this.vehicle.propsSmashed));
   }
 
+  /** Gives up the event being driven, or puts its result away: free roam from where the car is. */
+  public leaveEvent(): void {
+    this.missions.enterFreeRoam();
+  }
+
   public restartMission(): MissionDefinition {
     return this.applyMissionStart(this.missions.restartCurrentMission(this.vehicle.propsSmashed));
   }
@@ -1055,6 +1060,8 @@ export class Simulation {
     let slot = 0;
     for (let i = 0; i < rivals.length; i++) {
       const r = this.ecs.requireComponent(rivals[i], RivalBrainComponent);
+      // In free roam nobody waits on the grid.
+      if (m === this.missions.freeRoam) this.ecs.requireComponent(rivals[i], ActiveComponent).active = false;
       if (!r.racesIn(m.carClass)) continue;
       const body = this.ecs.requireComponent(rivals[i], KinematicBodyComponent).body;
       resetGateProgress(r);

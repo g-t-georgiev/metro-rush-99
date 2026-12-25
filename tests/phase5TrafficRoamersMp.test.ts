@@ -218,9 +218,8 @@ describe('Phase 5: Concentric Traffic Bubbles, AI Roamers & Multiplayer Ghosting
       vehicleId: 'kestrel_gt',
       onPrefetchVehicle: (spec) => prefetched.push(spec.id),
     });
-    const cruise = sim.missions.list().find((m) => m.kind === 'cruise')!;
-    expect(cruise).toBeDefined();
-    sim.startMission(cruise.id);
+    // The city opens in free roam.
+    expect(sim.missions.eventRunning).toBe(false);
 
     sim.roamers.desiredCount = 6;
     sim.roamers.assetBudget = 5;

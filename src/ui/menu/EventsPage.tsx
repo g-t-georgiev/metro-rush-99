@@ -4,26 +4,31 @@ import { listLevels } from '@metro/sim/game/content/levels';
 import { DIFFICULTY_LEVELS } from '@metro/sim/game/content/difficulty';
 import { CITY_MISSIONS, DifficultyTier, MissionDefinition, MissionKind } from '@metro/sim/game/missions';
 import { CAR_CLASS_LABELS } from '@metro/sim/game/vehicles';
-import { Film, Flag, MapPin, Play, RotateCcw, SkipForward } from 'lucide-react';
+import { Film, Flag, LogOut, MapPin, Play, RotateCcw, SkipForward } from 'lucide-react';
 import { useGameEvent, useGameHost, useGameWorld } from '../../hooks';
 import type { CityMapLayout } from '../../game/cityBuilder';
 import { LeaderboardPanel } from './LeaderboardPanel';
 import { LevelPacksPanel, useLevelPacksRevision } from './LevelPacksPanel';
 import { useTelemetry } from '../useTelemetry';
 
-const MODE_FILTERS: ReadonlyArray<{ id: 'all' | MissionKind; label: string }> = [
-  { id: 'all', label: 'All' },
-  { id: 'blitz', label: 'Blitz' },
-  { id: 'checkpoint', label: 'Checkpoint' },
-  { id: 'circuit', label: 'Circuit' },
-  { id: 'rampage', label: 'Rampage' },
-  { id: 'delivery', label: 'Delivery' },
-  { id: 'escape', label: 'Escape' },
-  { id: 'hide', label: 'Hide' },
-  { id: 'stunt', label: 'Stunt' },
-  { id: 'tail', label: 'Tail' },
-  { id: 'cruise', label: 'Cruise' },
-];
+/** The two pages there are of what a city has to do: races and shows, and jobs that tell what to do. */
+export type EventsPageKind = 'events' | 'missions';
+
+const KINDS: Readonly<Record<EventsPageKind, ReadonlyArray<{ id: MissionKind; label: string }>>> = {
+  events: [
+    { id: 'blitz', label: 'Blitz' },
+    { id: 'checkpoint', label: 'Checkpoint' },
+    { id: 'circuit', label: 'Circuit' },
+    { id: 'rampage', label: 'Rampage' },
+    { id: 'stunt', label: 'Stunt' },
+  ],
+  missions: [
+    { id: 'delivery', label: 'Delivery' },
+    { id: 'escape', label: 'Escape' },
+    { id: 'hide', label: 'Hide' },
+    { id: 'tail', label: 'Tail' },
+  ],
+};
 
 const KIND_BADGE: Record<MissionKind, string> = {
   blitz: 'border-amber-400/50 text-amber-300',
@@ -139,8 +144,8 @@ function CoursePreviewMap({ layout, mission }: { layout: CityMapLayout | undefin
   );
 }
 
-/** Every event of the city, and the city itself. */
-export function EventsPage({ onDrive }: { onDrive: () => void }) {
+/** The city's events or its missions, and the city itself. */
+export function EventsPage({ page, onDrive }: { page: EventsPageKind; onDrive: () => void }) {
   const host = useGameHost();
   const world = useGameWorld();
   useLevelPacksRevision();
@@ -151,6 +156,7 @@ export function EventsPage({ onDrive }: { onDrive: () => void }) {
   const t = useTelemetry((s) => ({
     difficulty: s.difficulty,
     missionId: s.mission.missionId,
+    inFreeRoam: s.mission.kind === 'cruise',
     stickShiftMode: s.stickShiftMode,
     vehicleName: s.vehicleName,
     drivetrain: s.drivetrain,
@@ -159,7 +165,9 @@ export function EventsPage({ onDrive }: { onDrive: () => void }) {
     totalProps: s.totalProps,
     replayAvailable: s.replayAvailable,
   }));
-  const missions = world?.missions.list() ?? CITY_MISSIONS;
+  const all = world?.missions.list() ?? CITY_MISSIONS;
+  const kinds = KINDS[page];
+  const missions = useMemo(() => all.filter((m) => kinds.some((k) => k.id === m.kind)), [all, kinds]);
   const levels = listLevels();
 
   const [modeFilter, setModeFilter] = useState<'all' | MissionKind>('all');
@@ -170,11 +178,7 @@ export function EventsPage({ onDrive }: { onDrive: () => void }) {
     [missions, modeFilter],
   );
 
-  const previewMission =
-    filtered.find((m) => m.id === selectedId) ??
-    missions.find((m) => m.id === selectedId) ??
-    filtered[0] ??
-    missions[0];
+  const previewMission = filtered.find((m) => m.id === selectedId) ?? missions.find((m) => m.id === selectedId) ?? filtered[0] ?? missions[0];
 
   const launch = (id: string) => {
     world?.startMission(id);
@@ -192,6 +196,12 @@ export function EventsPage({ onDrive }: { onDrive: () => void }) {
           world?.cycleMission();
           onDrive();
         }} />
+        {!t.inFreeRoam && (
+          <RunButton icon={<LogOut className="h-3.5 w-3.5" />} label="Leave event" onClick={() => {
+            world?.leaveEvent();
+            onDrive();
+          }} />
+        )}
         {t.replayAvailable && (
           <RunButton icon={<Film className="h-3.5 w-3.5" />} label="Watch replay" onClick={() => {
             if (world?.enterReplayTheatre()) onDrive();
@@ -264,7 +274,7 @@ export function EventsPage({ onDrive }: { onDrive: () => void }) {
 
       {/* Mode Filters */}
       <div className="flex gap-1 overflow-x-auto pb-1 text-[11px]">
-        {MODE_FILTERS.map((f) => (
+        {[{ id: 'all' as const, label: 'All' }, ...kinds].map((f) => (
           <button
             key={f.id}
             type="button"
@@ -346,7 +356,7 @@ export function EventsPage({ onDrive }: { onDrive: () => void }) {
                 <p className="mt-0.5 text-[11px] text-slate-400 truncate">{m.subtitle}</p>
               </div>
               <span className="shrink-0 font-mono-tabular text-[11px] text-amber-400">
-                {m.laps ? `${m.laps} Laps` : m.timeLimitSec > 0 ? `${m.timeLimitSec}s` : 'Free'}
+                {m.laps ? `${m.laps} Laps` : m.timeLimitSec > 0 ? `${m.timeLimitSec}s` : 'No limit'}
               </span>
             </div>
           );

@@ -258,7 +258,7 @@ skill says something else, these rules win:
   - Short messages go in the one centred notices stack in `App.tsx`, never in
     a box of their own. Actions that are not for driving go in the menu.
   The menu (`menu/GameMenu.tsx`, Georgi's choice, Dec 2026) is one full-screen
-  page with Map, Events, Garage, Online and Settings along the top and Drive at
+  page with Map, Events, Missions, Garage, Online and Settings along the top and Drive at
   the right; Map (M) and Menu (Esc) at the top right of the HUD open it, and
   there is no Pause button. `GameHost.setMenuOpen` stops the world only while
   the player is alone (`GameWorld.canPause`); with others in the room it goes
@@ -493,6 +493,10 @@ skill says something else, these rules win:
   kerbs with police barriers: breakable props kept in store (`stored`) in
   `city.props`, which take a car's speed by weight and go back once unseen. Its cops join the chase
   once they see the player pass, stop or turn round (`leavesRoadblock`).
+  The game opens in free roam, which is no mission: `MissionManager.freeRoam` is what it is
+  driven as, `list()` leaves it out, and a level's `cruise` mission only says where it starts
+  (cops and robbers too; without one, where the first mission starts). `Simulation.leaveEvent`
+  goes back to it from where the car is.
   Free roam means no event is running: ask `MissionManager.eventRunning` (or
   `isEventRunning` on the HUD's mission), never the mission's kind. An event
   won or lost ends there and then: `FreeRoamSystem` opens its closed streets

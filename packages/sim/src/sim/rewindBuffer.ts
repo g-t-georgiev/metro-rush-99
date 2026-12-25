@@ -120,7 +120,6 @@ function createRewindSlot(defaultMissionId: string): RewindSlot {
       bustSec: 0,
       tailFarSec: 0,
       tailCloseSec: 0,
-      resultCleared: false,
     },
     propDeltaCount: 0,
     propIndices: new Int32Array(MAX_DELTA_PROPS),

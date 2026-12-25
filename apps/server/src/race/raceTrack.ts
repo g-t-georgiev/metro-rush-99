@@ -4,7 +4,7 @@ import type { CarClass } from '@metro/content';
 import { isRaceMission } from '@metro/shared';
 import { GateRules, RaceCourse, raceCourse } from '@metro/sim/game/raceGates';
 import { bakedLevel } from '../content/bakedLevels';
-import { MissionKind, missionsFromLevel } from '@metro/sim/game/missions';
+import { freeRoamOf, MissionKind, missionsFromLevel } from '@metro/sim/game/missions';
 
 /** What the server needs of a mission to referee a race on it. */
 export interface RaceTrack {
@@ -31,7 +31,8 @@ export type RaceTrackLookup = (levelId: string, missionId: string) => RaceTrack 
 export const contentRaceTrack: RaceTrackLookup = (levelId, missionId) => {
   const level = GAME_CONTENT.get(ContentFormat.Level, levelId);
   if (!level) return null;
-  const m = missionsFromLevel(level).find((x) => x.id === missionId);
+  const missions = missionsFromLevel(level);
+  const m = [...missions, freeRoamOf(missions)].find((x) => x.id === missionId);
   if (!m) return null;
   return {
     levelId,
