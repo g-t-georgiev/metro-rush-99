@@ -21,6 +21,10 @@ export const TrafficProfile = z.strictObject({
     tightRightMs: Positive.describe('fastest it takes a sharp right turn, m/s'),
     swingM: NonNegative.max(4).describe('how far it swings out before a right turn, m; one that swings also turns in early enough for its tightest circle'),
   }),
+  lane: z.strictObject({
+    returnMs: Positive.describe('fastest it drives while it is on the wrong side of a two-way road, m/s'),
+    returnAimM: Positive.min(4).describe('how far ahead in its own lane it steers for then, m: nearer is a sharper way back'),
+  }),
   gap: z.strictObject({
     lookAheadM: Positive.describe('how far ahead it looks for other vehicles, m'),
     queueM: Positive.describe('kept to the car in front, middle to middle, m'),
