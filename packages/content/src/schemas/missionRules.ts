@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ContentFormat } from '../kinds';
-import { header, NonNegative, Positive } from './common';
+import { header, NonNegative, Positive, Unit } from './common';
 
 /** What every mission of a kind goes by, unless the mission in the level says otherwise. The game reads the one with id `default`. */
 export const MissionRules = z.strictObject({
@@ -24,6 +24,9 @@ export const MissionRules = z.strictObject({
   tail: z.strictObject({
     lostSec: Positive.describe('too far behind for this long and the car is lost, s'),
     spottedSec: Positive.describe('too close for this long and the player is spotted, s'),
+    stopSec: NonNegative.describe('the car waits at each of its stops this long, s'),
+    waitPace: Unit.describe('and drives at this share of its speed while the player is far behind'),
+    cornerMs2: Positive.describe('it corners this hard, m/s²'),
   }),
   stunt: z
     .strictObject({

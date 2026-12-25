@@ -394,8 +394,13 @@ skill says something else, these rules win:
   (`PedestrianCompanionComponent`) walk beside the first of their group. Fear
   (`PedestrianBrainComponent.fear`, 0..1) spreads to those near, fades, hurries people
   and turns them round. A pedestrian's `voice` is the sound of their shout
-  (`ShoutEvent`, played by `GameWorld`). The numbers of groups, fear and shouts are in
-  `content/catalog/people/default.json` (format `metro-rush/people-tuning`).
+  (`ShoutEvent`, played by `GameWorld`). The numbers of groups, fear, leaps, startles and
+  shouts are in `content/catalog/people/default.json` (format `metro-rush/people-tuning`).
+  Numbers that change how the game feels or how hard it is belong in content, never in
+  code: besides the files named here, `content/catalog/missionRules/default.json` (format
+  `metro-rush/mission-rules`: what each kind of mission goes by unless a mission says
+  otherwise, and stunt points) and `content/catalog/streets/default.json` (format
+  `metro-rush/street-rules`: traffic lights, horns, making way).
   A road path can be `oneWay` (first point to last; `osm:import` reads it from
   OSM's tags). `packages/sim/src/game/oneWay.ts` works out where traffic and
   patrolling cops may go from each junction (`trafficWays`, `patrolWays`):

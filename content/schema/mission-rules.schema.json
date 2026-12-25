@@ -103,11 +103,30 @@
           "type": "number",
           "exclusiveMinimum": 0,
           "description": "too close for this long and the player is spotted, s"
+        },
+        "stopSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "the car waits at each of its stops this long, s"
+        },
+        "waitPace": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "and drives at this share of its speed while the player is far behind"
+        },
+        "cornerMs2": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "it corners this hard, m/s²"
         }
       },
       "required": [
         "lostSec",
-        "spottedSec"
+        "spottedSec",
+        "stopSec",
+        "waitPace",
+        "cornerMs2"
       ],
       "additionalProperties": false
     },

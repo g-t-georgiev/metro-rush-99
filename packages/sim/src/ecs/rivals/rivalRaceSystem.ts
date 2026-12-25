@@ -25,8 +25,9 @@ import {
   type TrackRibbonOptions,
   type TrackSpeedProfile,
 } from '../../sim/racingLine';
-import { crossesWater, leavesUnseen, RIVAL_CORNER_ACCEL, RIVAL_REPLAN_DISTANCE, RIVAL_WAYPOINT_RADIUS, waypointRadius } from '../aiSystems';
+import { crossesWater, leavesUnseen, RIVAL_REPLAN_DISTANCE, RIVAL_WAYPOINT_RADIUS, waypointRadius } from '../aiSystems';
 import { ActiveComponent, KinematicBodyComponent, PedestrianBrainComponent, PlayerVehicleComponent, RivalBrainComponent, SteeringComponent } from '../components';
+import { RACER_TUNING } from '../../game/content/racerTuning';
 import { CityResource, MissionResource } from '../resources';
 import { RivalWayRound } from './wayRound';
 
@@ -36,10 +37,7 @@ type RaceCar = DynamicObstacle & { halfLength: number; halfWidth: number };
 /** Rivals aim a little wide of a gate's middle; and further than this in a step is a reset, not driving. */
 const RIVAL_GATES = { slackM: 3.5, anyWay: true };
 const RIVAL_JUMP_M = 6;
-/** Past the finish: how far the first car goes, how much less each one after it, clear of the road's end, and how fast. */
-const ROLL_OUT = { firstM: 85, gapM: 11, endM: 6, speedMs: 14, brakeMs2: 3 };
-/** No driver trusts more than this share of the grip. */
-const MOST_CORNERING = 1.05;
+const { race: RACE, rollOut: ROLL_OUT } = RACER_TUNING;
 /** However tight the corner, a rival aims at least this far ahead. */
 const RIVAL_AIM_MIN_M = 9;
 
@@ -342,9 +340,9 @@ export class RivalRaceSystem extends System {
                   ribbon,
                   {
                     topSpeedMs: baseTopSpeed * pacing.topSpeedScale,
-                    mu: 1.05,
-                    brakeDecelMs2: 11.5,
-                    corneringConfidence: Math.min(MOST_CORNERING, pacing.corneringConfidence * form),
+                    mu: RACE.grip,
+                    brakeDecelMs2: RACE.brakeMs2,
+                    corneringConfidence: Math.min(RACE.mostCornering, pacing.corneringConfidence * form),
                     brakingMargin: pacing.brakingMargin,
                   },
                   existingProf,
@@ -368,9 +366,9 @@ export class RivalRaceSystem extends System {
                   const d = Math.hypot(ob.position.x - body.position.x, ob.position.z - body.position.z);
                   if (d < nearestRacerDist) nearestRacerDist = d;
                 }
-                const packBlend = clamp(1 - nearestRacerDist / 20, 0, 1);
+                const packBlend = clamp(1 - nearestRacerDist / RACE.packM, 0, 1);
                 const slotOffset = corridorFractionToOffset(lookSample, r.laneSlotFraction);
-                const preferredOffsetM = lerp(lookSample.racingOffsetM, slotOffset, packBlend * 0.72);
+                const preferredOffsetM = lerp(lookSample.racingOffsetM, slotOffset, packBlend * RACE.packShare);
 
                 // Multi-corner brake profiling across three chained lookahead horizons.
                 const ribbonSpeed = Math.min(
@@ -406,7 +404,7 @@ export class RivalRaceSystem extends System {
                 const nextPt = sampleCorridorPoint(afterSample, decision.lateralOffsetM);
                 const round = this.wayRound.past(city, r, kin, aimPt, dt);
                 const { x, z } = round ?? aimPt;
-                steer.seek(x, z, Math.min(decision.targetSpeedMs, round?.limitMs ?? Infinity), 3.6, RIVAL_CORNER_ACCEL * Math.min(MOST_CORNERING, pacing.corneringConfidence * form));
+                steer.seek(x, z, Math.min(decision.targetSpeedMs, round?.limitMs ?? Infinity), 3.6, RACE.cornerMs2 * Math.min(RACE.mostCornering, pacing.corneringConfidence * form));
                 if (!round) steer.then(nextPt.x, nextPt.z);
                 steer.setRaceModifiers(
                   pace.steadied ? 'assisted' : 'physics',
@@ -424,7 +422,7 @@ export class RivalRaceSystem extends System {
               r.defending = false;
               r.hiddenBoostActive = false;
               const wp = this.nextWaypoint(city, r, body.position.x, body.position.y, body.position.z, speedNow, target, graph);
-              steer.seek(wp.x, wp.z, baseTopSpeed, 3.6, RIVAL_CORNER_ACCEL);
+              steer.seek(wp.x, wp.z, baseTopSpeed, 3.6, RACE.cornerMs2);
               const after = r.route[r.routeIndex + 1];
               if (after) steer.then(after.x, after.z);
             }
@@ -472,7 +470,7 @@ export class RivalRaceSystem extends System {
     });
     r.currentLateralOffsetM = decision.lateralOffsetM;
     const at = sampleCorridorPoint(aim, decision.lateralOffsetM);
-    steer.seek(at.x, at.z, decision.targetSpeedMs, 3.6, RIVAL_CORNER_ACCEL);
+    steer.seek(at.x, at.z, decision.targetSpeedMs, 3.6, RACE.cornerMs2);
   }
 
   /**

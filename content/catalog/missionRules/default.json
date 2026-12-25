@@ -7,7 +7,7 @@
   "resultNote": {"minSec": 10, "driveOffM": 60},
   "delivery": {"fragility": 1.5},
   "escape": {"cops": 3, "clearSec": 10, "graceSec": 3, "bustSec": 3},
-  "tail": {"lostSec": 6, "spottedSec": 3},
+  "tail": {"lostSec": 6, "spottedSec": 3, "stopSec": 2.5, "waitPace": 0.7, "cornerMs2": 6.5},
   "stunt": {
     "airPointsPerSec": 150,
     "airMinSec": 0.3,

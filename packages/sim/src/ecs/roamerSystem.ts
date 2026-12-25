@@ -40,10 +40,9 @@ import {
 } from './components';
 import { CityResource, MissionResource } from './resources';
 
-export const MIN_ACTIVE_ROAMERS = 4;
-export const MAX_ACTIVE_ROAMERS = 12;
-export const ROAMER_CHALLENGE_TRIGGER_M = 58;
-const ROAMER_FINISH_RADIUS_M = 24;
+const { street: STREET, duel: DUEL } = RACER_TUNING;
+export const MIN_ACTIVE_ROAMERS = STREET.fewest;
+export const MAX_ACTIVE_ROAMERS = STREET.most;
 const ROAMER_WAYPOINT_RADIUS_M = 11;
 /** Against a one-way road only where there is no other way (each metre counts as this many): a car cannot turn from one ramp down the next. */
 export const ROAMER_WRONG_WAY_COST = 40;
@@ -156,7 +155,7 @@ export class RoamerDirectorSystem extends System {
 
     const roamers = world.query(RoamerBrainComponent, KinematicBodyComponent, ActiveComponent);
     let best: RoamerChallengeCandidate | null = null;
-    let bestDist = ROAMER_CHALLENGE_TRIGGER_M;
+    let bestDist = DUEL.offerM;
 
     for (let i = 0; i < roamers.length; i++) {
       const id = roamers[i];
@@ -193,8 +192,8 @@ export class RoamerDirectorSystem extends System {
     const kin = world.requireComponent(roamerId, KinematicBodyComponent);
 
     const nodes = city.roadGraph.nodes;
-    const minDist = Math.min(480, Math.max(220, city.halfExtent * 0.45));
-    const maxDist = Math.min(920, Math.max(360, city.halfExtent * 0.78));
+    const minDist = clamp(city.halfExtent * DUEL.nearShare, ...DUEL.nearM);
+    const maxDist = clamp(city.halfExtent * DUEL.farShare, ...DUEL.farM);
     const pHeading = vehicleHeading(player);
     const pFwdX = -Math.sin(pHeading);
     const pFwdZ = -Math.cos(pHeading);
@@ -233,10 +232,10 @@ export class RoamerDirectorSystem extends System {
         spatialGrid: city.spatialGrid,
       });
       const profile = solveSpeedProfileInto(ribbon, {
-        topSpeedMs: brain.baseSpeedMs * 1.24,
-        mu: 1.02,
-        brakeDecelMs2: 11.0,
-        corneringConfidence: 0.92 + brain.personality.cornering * 0.12,
+        topSpeedMs: brain.baseSpeedMs * DUEL.topSpeed,
+        mu: DUEL.grip,
+        brakeDecelMs2: DUEL.brakeMs2,
+        corneringConfidence: DUEL.confidence + brain.personality.cornering * DUEL.confidenceSkill,
       });
       this.challengeRibbons.set(roamerId, { ribbon, profile });
     } else {
@@ -662,7 +661,7 @@ export class RoamerDirectorSystem extends System {
             currentOffsetM: brain.currentLateralOffsetM,
             sample: curSample,
             targetSpeedMs: ribbonSpeed,
-            aggression: 0.7 + brain.personality.aggression * 0.5,
+            aggression: DUEL.aggression + brain.personality.aggression * DUEL.aggressionSkill,
             obstacles: this.dynamicObstacles,
             dt: ctx.dt,
           });
@@ -671,7 +670,7 @@ export class RoamerDirectorSystem extends System {
           brain.drafting = decision.drafting;
           const aimPt = sampleCorridorPoint(lookSample, decision.lateralOffsetM);
           const nextPt = sampleCorridorPoint(afterSample, decision.lateralOffsetM);
-          const cornerAccel = 6.8 + brain.personality.cornering * 4.2;
+          const cornerAccel = DUEL.cornerMs2 + brain.personality.cornering * DUEL.cornerSkillMs2;
           const way = this.pastCars(city, brain, kin.body, aimPt);
           steer.seek(way.x, way.z, Math.min(decision.targetSpeedMs, way.limitMs), 3.6, cornerAccel);
           steer.then(nextPt.x, nextPt.z);
@@ -683,8 +682,8 @@ export class RoamerDirectorSystem extends System {
       if (wp) {
         brain.overtaking = false;
         brain.drafting = false;
-        const paceBoost = brain.challenged ? 1.18 : 1.0;
-        const cornerAccel = 6.5 + brain.personality.cornering * 4.5;
+        const paceBoost = brain.challenged ? DUEL.pace : 1;
+        const cornerAccel = STREET.cornerMs2 + brain.personality.cornering * STREET.cornerSkillMs2;
         const way = this.pastCars(city, brain, kin.body, wp);
         steer.seek(way.x, way.z, Math.min(brain.baseSpeedMs * paceBoost, way.limitMs), 3.4, cornerAccel);
         const nextWp = brain.route[brain.routeIndex + 1];
@@ -701,7 +700,7 @@ export class RoamerDirectorSystem extends System {
       const ch = this.challenge;
       if (ch.status !== 'active') {
         ch.outcomeTimerSec += ctx.dt;
-        if (ch.outcomeTimerSec >= 4.0) {
+        if (ch.outcomeTimerSec >= DUEL.resultSec) {
           this.cancelChallenge(world);
         }
       } else {
@@ -711,10 +710,10 @@ export class RoamerDirectorSystem extends System {
         const roamerDist = Math.hypot(ch.finishX - roamerBody.position.x, ch.finishZ - roamerBody.position.z);
         ch.distanceRemainingM = Math.round(playerDist);
         ch.roamerDistanceM = Math.round(roamerDist);
-        if (playerDist <= ROAMER_FINISH_RADIUS_M) {
+        if (playerDist <= DUEL.finishM) {
           ch.status = 'won';
           world.requireComponent(ch.roamerEntity, RoamerBrainComponent).challenged = false;
-        } else if (roamerDist <= ROAMER_FINISH_RADIUS_M || ch.elapsedSec > 90) {
+        } else if (roamerDist <= DUEL.finishM || ch.elapsedSec > DUEL.giveUpSec) {
           ch.status = 'lost';
           world.requireComponent(ch.roamerEntity, RoamerBrainComponent).challenged = false;
         }

@@ -18,5 +18,28 @@
     "noseM": 1,
     "backAfterSec": 0.5,
     "backSec": 2
+  },
+  "race": {"grip": 1.05, "brakeMs2": 11.5, "cornerMs2": 9, "mostCornering": 1.05, "packM": 20, "packShare": 0.72},
+  "rollOut": {"firstM": 85, "gapM": 11, "endM": 6, "speedMs": 14, "brakeMs2": 3},
+  "street": {"fewest": 4, "most": 12, "cornerMs2": 6.5, "cornerSkillMs2": 4.5},
+  "duel": {
+    "offerM": 58,
+    "nearShare": 0.45,
+    "nearM": [220, 480],
+    "farShare": 0.78,
+    "farM": [360, 920],
+    "finishM": 24,
+    "giveUpSec": 90,
+    "resultSec": 4,
+    "pace": 1.18,
+    "topSpeed": 1.24,
+    "grip": 1.02,
+    "brakeMs2": 11,
+    "confidence": 0.92,
+    "confidenceSkill": 0.12,
+    "cornerMs2": 6.8,
+    "cornerSkillMs2": 4.2,
+    "aggression": 0.7,
+    "aggressionSkill": 0.5
   }
 }

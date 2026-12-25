@@ -1,3 +1,4 @@
+import { MISSION_RULES } from '../game/content/missionRules';
 import type { TrafficProfile } from '@metro/content';
 import { ECSWorld, type EntityId, System, SystemContext } from '@metro/shared';
 import { clamp, quat, vec3, Vec3 } from '../engine/math';
@@ -150,17 +151,16 @@ const TURN_EXIT_M = 10;
 const TURN_DONE_RAD = 0.2;
 /** What a side road without lights does where it meets the road running through. */
 const GIVES_WAY = { yieldsToArterial: true } as const;
-export const RIVAL_CORNER_ACCEL = 9;
 
 /** A rival counts a road waypoint as reached inside this radius (metres). */
 export const RIVAL_WAYPOINT_RADIUS = 9;
 /** Pushed this far from its next waypoint, a rival plans a new route. */
 export const RIVAL_REPLAN_DISTANCE = 70;
 /** Tail missions: seconds the target waits at each stop on its way. */
-export const TAIL_STOP_WAIT_SEC = 2.5;
+export const TAIL_STOP_WAIT_SEC = MISSION_RULES.tail.stopSec;
 /** Tail missions: the target eases to this share of its speed while the player trails far behind. */
-const TAIL_WAIT_FOR_PLAYER = 0.7;
-const TAIL_CORNER_ACCEL = 6.5;
+const TAIL_WAIT_FOR_PLAYER = MISSION_RULES.tail.waitPace;
+const TAIL_CORNER_ACCEL = MISSION_RULES.tail.cornerMs2;
 /** Tail missions: the target drives round this many times as far rather than against a one-way road. */
 const TAIL_WRONG_WAY_COST = 6;
 /** Traffic drives out of town only where the player is at least this far away... */

@@ -151,6 +151,267 @@
       ],
       "additionalProperties": false,
       "description": "race rivals and a car that stands on their line, the player's too"
+    },
+    "race": {
+      "type": "object",
+      "properties": {
+        "grip": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "they plan their bends for this much grip; 1 is dry asphalt"
+        },
+        "brakeMs2": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "and to brake this hard, m/s²"
+        },
+        "cornerMs2": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "they corner this hard, m/s², times what the difficulty and their character say"
+        },
+        "mostCornering": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "which together never come to more than this"
+        },
+        "packM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "within this of another car they keep to lanes of their own, m"
+        },
+        "packShare": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "and this much of the way over to it when side by side"
+        }
+      },
+      "required": [
+        "grip",
+        "brakeMs2",
+        "cornerMs2",
+        "mostCornering",
+        "packM",
+        "packShare"
+      ],
+      "additionalProperties": false,
+      "description": "rivals in a race; how good they are is up to the difficulty"
+    },
+    "rollOut": {
+      "type": "object",
+      "properties": {
+        "firstM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "the first one drives this far on, m"
+        },
+        "gapM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "each one after it stops this much sooner, m"
+        },
+        "endM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "and none nearer to the end of the road than this, m"
+        },
+        "speedMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "no faster than this, m/s"
+        },
+        "brakeMs2": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "stopping this gently, m/s²"
+        }
+      },
+      "required": [
+        "firstM",
+        "gapM",
+        "endM",
+        "speedMs",
+        "brakeMs2"
+      ],
+      "additionalProperties": false,
+      "description": "rivals past the finish"
+    },
+    "street": {
+      "type": "object",
+      "properties": {
+        "fewest": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "at least this many drive round,"
+        },
+        "most": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "and at most this many"
+        },
+        "cornerMs2": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "they corner this hard, m/s²,"
+        },
+        "cornerSkillMs2": {
+          "type": "number",
+          "minimum": 0,
+          "description": "and this much harder for each point of cornering their character has"
+        }
+      },
+      "required": [
+        "fewest",
+        "most",
+        "cornerMs2",
+        "cornerSkillMs2"
+      ],
+      "additionalProperties": false,
+      "description": "street racers out in the city"
+    },
+    "duel": {
+      "type": "object",
+      "properties": {
+        "offerM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "one this near can be challenged, m"
+        },
+        "nearShare": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "the finish is at least this share of half the city's width away,"
+        },
+        "nearM": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          ],
+          "items": false,
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "but in this range, m"
+        },
+        "farShare": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "and at most this share"
+        },
+        "farM": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          ],
+          "items": false,
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "but in this range, m"
+        },
+        "finishM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "whoever is first this near it wins, m"
+        },
+        "giveUpSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "after this long the player has lost, s"
+        },
+        "resultSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "the result shows for this long, s"
+        },
+        "pace": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "times its usual speed on ordinary roads"
+        },
+        "topSpeed": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "and at most, on the line it plans"
+        },
+        "grip": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "it plans its bends for this much grip; 1 is dry asphalt,"
+        },
+        "brakeMs2": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "and to brake this hard, m/s²"
+        },
+        "confidence": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "it uses this share of that grip"
+        },
+        "confidenceSkill": {
+          "type": "number",
+          "minimum": 0,
+          "description": "and this much more for each point of cornering"
+        },
+        "cornerMs2": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "it corners this hard, m/s²,"
+        },
+        "cornerSkillMs2": {
+          "type": "number",
+          "minimum": 0,
+          "description": "and this much harder for each point of cornering"
+        },
+        "aggression": {
+          "type": "number",
+          "minimum": 0,
+          "description": "how hard it fights for its place, 1 is as a rival on normal"
+        },
+        "aggressionSkill": {
+          "type": "number",
+          "minimum": 0,
+          "description": "and this much more for each point of aggression"
+        }
+      },
+      "required": [
+        "offerM",
+        "nearShare",
+        "nearM",
+        "farShare",
+        "farM",
+        "finishM",
+        "giveUpSec",
+        "resultSec",
+        "pace",
+        "topSpeed",
+        "grip",
+        "brakeMs2",
+        "confidence",
+        "confidenceSkill",
+        "cornerMs2",
+        "cornerSkillMs2",
+        "aggression",
+        "aggressionSkill"
+      ],
+      "additionalProperties": false,
+      "description": "a race against a street racer"
     }
   },
   "required": [
@@ -158,7 +419,11 @@
     "version",
     "id",
     "pass",
-    "standing"
+    "standing",
+    "race",
+    "rollOut",
+    "street",
+    "duel"
   ],
   "additionalProperties": false,
   "title": "metro-rush/racer-tuning"
