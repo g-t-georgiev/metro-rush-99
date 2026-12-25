@@ -34,6 +34,8 @@ import { PILLAR_HALF_M, RAIL_VIS_W, railGoesOn } from '@metro/sim/game/roadDecks
 import { SIDEWALK_M } from '@metro/sim/game/cityBake';
 import { RaisedRoadIndex } from './raisedRoads';
 import { signalMastScale } from './signalMasts';
+import { ARROW_LENGTH_M, oneWayArrows, oneWaySigns, SIGN_HALF_M, SIGN_HEIGHT_M } from './oneWaySigns';
+import { createArrowMesh, createNoEntrySignMesh, createOneWaySignMesh } from '../engine/oneWayMeshes';
 import { inBox, placeStreetTrees, StreetTree, wallGrid } from './streetTrees';
 import { LAMP_ARM_M, LAMP_HEIGHT_M, StreetLamp, streetLampSteps } from './streetLights';
 import { buildSweptRoadMeshes } from '../engine/trackSweepMesh';
@@ -54,6 +56,8 @@ const WATER_BRIDGE_Y = 0.055;
 const ROAD_TILE_M = 160;
 /** Roads at any angle lie over sidewalks and lawns (0.035 and 0.03), with clear layer separation by road class. */
 const PATH_ROAD_Y = 0.042;
+/** Paint on a one-way road: just over the highest of the road layers. */
+const ARROW_Y = 0.062;
 /** Sidewalks beside path streets: over parks and plazas (0.006, 0.011), under water (0.016) and the road. */
 const SIDEWALK_Y = 0.014;
 const SIDEWALK_TILE_M = 6;
@@ -1052,6 +1056,46 @@ export function* cityWorldSteps(
     }
   }
 
+  // One-way roads: arrows in the lanes, and signs where they meet other roads.
+  yield at('dressing', 0.82);
+  const oneWayBatches: InstancedMeshBatch[] = [];
+  {
+    const batchOf = <T>(mesh: MeshData, items: readonly T[], place: (item: T) => void): void => {
+      const batch = renderer.createInstancedBatch(renderer.uploadMesh(mesh), textures.white, Math.max(1, items.length));
+      batch.castShadow = false;
+      items.forEach((item, i) => {
+        place(item);
+        mat4.fromPositionQuatScale(tmpMat, signPos, signTurn, unit);
+        renderer.setInstanceTransform(batch, i, tmpMat, [1, 1, 1, 1]);
+      });
+      renderer.uploadInstancedBatch(batch, items.length);
+      oneWayBatches.push(batch);
+    };
+    const signTurn = quat.identity();
+    const signPos = vec3.create();
+    const unit = vec3.create(1, 1, 1);
+    batchOf(createArrowMesh(ARROW_LENGTH_M, 1.3), oneWayArrows(bake, sim), (a) => {
+      quat.fromEulerYXZ(signTurn, a.yawRad, a.pitchRad, 0);
+      vec3.set(signPos, a.x, a.y + ARROW_Y, a.z);
+    });
+    yield at('dressing', 0.84);
+    const signs = oneWaySigns(bake, sim, walls, raised, [
+      ...streetLamps.map((l) => ({ x: l.x, z: l.z, clearM: 1.2 })),
+      ...bake.signalHeads.map((h) => ({ x: h.x, z: h.z, clearM: 1.5 })),
+      ...trees.map((t) => ({ x: t.x, z: t.z, clearM: 2 })),
+      ...benchSpots.map((b) => ({ x: b.x, z: b.z, clearM: 1.8 })),
+    ]);
+    for (const [kind, mesh] of [
+      ['oneWay', createOneWaySignMesh(SIGN_HEIGHT_M, SIGN_HALF_M)],
+      ['noEntry', createNoEntrySignMesh(SIGN_HEIGHT_M, SIGN_HALF_M)],
+    ] as const) {
+      batchOf(mesh, signs.filter((s) => s.kind === kind), (s) => {
+        quat.fromEulerYXZ(signTurn, s.yawRad, 0, 0);
+        vec3.set(signPos, s.x, 0, s.z);
+      });
+    }
+  }
+
   yield at('dressing', 0.85);
   const palmMesh = renderer.uploadMesh(
     mergePlacedMeshes([
@@ -1217,6 +1261,7 @@ export function* cityWorldSteps(
       canopyBatch,
       benchBatch,
       grateBatch,
+      ...oneWayBatches,
     ],
     mapLayout: mapColors
       ? {
