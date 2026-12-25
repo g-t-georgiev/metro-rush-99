@@ -76,20 +76,41 @@
           "type": "number",
           "minimum": 0,
           "description": "which counts from this long after the start, s"
-        },
-        "bustSec": {
-          "type": "number",
-          "exclusiveMinimum": 0,
-          "description": "a cop beside a slow player for this long makes the arrest, s"
         }
       },
       "required": [
         "cops",
         "clearSec",
-        "graceSec",
-        "bustSec"
+        "graceSec"
       ],
       "additionalProperties": false
+    },
+    "arrest": {
+      "type": "object",
+      "properties": {
+        "rangeM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "a cop who chases and sees the player from this near, m,"
+        },
+        "speedMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "while they are slower than this, m/s,"
+        },
+        "holdSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "for this long makes the arrest, s"
+        }
+      },
+      "required": [
+        "rangeM",
+        "speedMs",
+        "holdSec"
+      ],
+      "additionalProperties": false,
+      "description": "being caught in a mission that this ends; the police file has the numbers for a restart nearby"
     },
     "tail": {
       "type": "object",
@@ -196,6 +217,7 @@
     "resultNote",
     "delivery",
     "escape",
+    "arrest",
     "tail",
     "stunt"
   ],

@@ -47,6 +47,12 @@ const CONTROLS: Readonly<Record<Goal['type'] | Limit['type'], readonly Control[]
 /** Limits that mean nothing without a goal of this type. */
 const NEEDS_GOAL: Partial<Record<Limit['type'], Goal['type']>> = { 'target-lost': 'follow', 'target-alarmed': 'follow' };
 
+/** Goals that being put on a street nearby, with the police gone, would cheat. */
+const NO_RESTART: Partial<Record<Goal['type'], string>> = {
+  gates: 'it could move the player along the course',
+  'lose-police': 'the police let go of whoever they have caught',
+};
+
 /**
  * Why a step's blocks cannot be put together; empty when they can. Blocks that
  * only watch something never clash, and steps follow each other, so they don't either.
@@ -64,6 +70,9 @@ export function stepClashes(step: MissionStep): string[] {
   for (const { type } of step.limits) {
     const goal = NEEDS_GOAL[type];
     if (goal && !step.goals.some((g) => g.type === goal)) out.push(`limit "${type}" needs the goal "${goal}"`);
+  }
+  if (step.limits.some((l) => l.type === 'arrest' && l.result === 'restart-nearby')) {
+    for (const { type } of step.goals) if (NO_RESTART[type]) out.push(`"${type}" and an arrest that restarts nearby cannot go together: ${NO_RESTART[type]}`);
   }
   const allowed = shortestTime(step);
   for (const g of step.goals) {
@@ -85,7 +94,8 @@ function shortestTime(step: MissionStep): number {
 export function missionSteps(m: Omit<LevelMission, 'id' | 'title' | 'subtitle'>): MissionStep[] | null {
   const blocks = blocksOfKind(m);
   if (!blocks) return null;
-  const { goal, limits, scene } = blocks;
+  const { goal, scene } = blocks;
+  const limits = withArrest(blocks.limits, m.arrest);
   return [
     {
       id: ONLY_STEP,
@@ -97,6 +107,13 @@ export function missionSteps(m: Omit<LevelMission, 'id' | 'title' | 'subtitle'>)
       car: m.carClass ? { class: m.carClass } : {},
     },
   ];
+}
+
+/** A kind's limits with the mission's own rule for an arrest, if it has one. */
+function withArrest(limits: Limit[], arrest: LevelMission['arrest']): Limit[] {
+  if (!arrest) return limits;
+  const rest = limits.filter((l) => l.type !== 'arrest');
+  return arrest === 'off' ? rest : [...rest, { type: 'arrest', result: arrest }];
 }
 
 const hasLimit = (sec: LevelMission['timeLimitSec']): boolean => (typeof sec === 'number' ? sec > 0 : Object.values(sec).some((s) => s > 0));
@@ -124,7 +141,7 @@ function blocksOfKind(m: Parameters<typeof missionSteps>[0]): { goal: Goal; limi
     case 'escape':
       return {
         goal: { type: 'lose-police', ...(m.copCount ? { cops: m.copCount } : {}), ...(m.escapeSec ? { clearSec: m.escapeSec } : {}) },
-        limits: [{ type: 'wreck', result: 'busted' }, { type: 'arrest' }],
+        limits: [{ type: 'wreck', result: 'busted' }, { type: 'arrest', result: 'failed' }],
       };
     case 'tail': {
       if (!m.tail) return null;

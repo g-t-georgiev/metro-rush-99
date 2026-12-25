@@ -86,12 +86,30 @@ describe('blocks that clash', () => {
 
   test('separate counters, and damage beside the police, go together', () => {
     expect(stepClashes(step([SMASH, STUNTS]))).toEqual([]);
-    expect(stepClashes(step([GATES, LOSE], [{ type: 'cargo' }, { type: 'arrest' }, { type: 'time', sec: 200 }]))).toEqual([]);
+    expect(stepClashes(step([GATES, LOSE], [{ type: 'cargo' }, { type: 'arrest', result: 'failed' }, { type: 'time', sec: 200 }]))).toEqual([]);
   });
 
   test('a limit on the car ahead needs a car to follow', () => {
     expect(stepClashes(step([GATES], [{ type: 'target-lost' }]))).toEqual(['limit "target-lost" needs the goal "follow"']);
     expect(stepClashes(step([FOLLOW], [{ type: 'target-lost' }, { type: 'target-alarmed' }]))).toEqual([]);
+  });
+
+  test('a restart nearby must not help the player along', () => {
+    const nearby: Limit = { type: 'arrest', result: 'restart-nearby' };
+    expect(stepClashes(step([GATES], [nearby]))).toEqual(['"gates" and an arrest that restarts nearby cannot go together: it could move the player along the course']);
+    expect(stepClashes(step([LOSE], [nearby]))).toHaveLength(1);
+    expect(stepClashes(step([SMASH, STUNTS], [nearby]))).toEqual([]);
+  });
+
+  test('a mission can say what an arrest leads to; a race that restarts nearby is refused', () => {
+    const arrest = (kind: string, rule?: 'off' | 'failed' | 'restart-nearby') =>
+      missionSteps({ ...getLevel('midtown').missions.find((m) => m.kind === kind)!, arrest: rule })![0].limits.filter((l) => l.type === 'arrest');
+    expect(arrest('escape')).toEqual([{ type: 'arrest', result: 'failed' }]);
+    expect(arrest('escape', 'off')).toEqual([]);
+    expect(arrest('blitz')).toEqual([]);
+    expect(arrest('delivery', 'failed')).toEqual([{ type: 'arrest', result: 'failed' }]);
+    expect(midtown('blitz', { arrest: 'failed' }).checked.ok).toBe(true);
+    expect(midtown('blitz', { arrest: 'restart-nearby' }).checked.ok).toBe(false);
   });
 
   test('there must be time to lie low, on every difficulty', () => {

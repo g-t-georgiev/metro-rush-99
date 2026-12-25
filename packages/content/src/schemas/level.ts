@@ -9,7 +9,7 @@ import {
 } from '../kinds';
 import { missionSteps, stepClashes } from '../missionPlan';
 import { Finite, header, Id, NonNegative, Positive, Vec3 } from './common';
-import { TimeLimit } from './missionBlocks';
+import { ARREST_RESULTS, TimeLimit } from './missionBlocks';
 import { STRUCTURE_KINDS } from './structure';
 
 /** A structure prefab placed in the level. */
@@ -170,6 +170,8 @@ const Mission = z.strictObject({
   copCount: Positive.int().max(8).optional(),
   /** Escape: seconds with no cop chasing that count as getting away. */
   escapeSec: Positive.optional(),
+  /** What being caught by the police leads to; left out, an escape is failed and nothing else has arrests. */
+  arrest: z.enum(['off', ...ARREST_RESULTS]).optional(),
   /** Stunt: points to reach. */
   targetScore: Positive.int().optional(),
   /** Tail: the car to follow; it drives the mission's checkpoints in order from its own start marker. */

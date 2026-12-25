@@ -97,8 +97,6 @@ export class PoliceState {
   public nudge: { cop: number; ageSec: number; turnInSec: number } | null = null;
   public nudgeRestSec = 0;
   public readonly frame: TeamFrame = { x: 0, z: 0, dirX: 0, dirZ: 0, speedMs: 0 };
-  /** A cop can catch the player now (see PoliceBustSystem): it pulls up beside a stopped car instead of ramming it. */
-  public mayArrest = false;
   /** The player is busted: every cop on the chase stands still. */
   public arresting = false;
   /** Seconds left in which nobody minds what the player does. */

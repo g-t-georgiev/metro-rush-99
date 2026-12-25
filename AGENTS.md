@@ -380,6 +380,9 @@ skill says something else, these rules win:
   keeps nothing (counts are plain data in `MissionCounters`) and never ends a mission: only
   `MissionManager` does. Ask for a block (`goalOf`, `limitOf`, `closesStreets`), never for a
   mission's kind.
+  What an arrest leads to is the mission's `arrest` (`off`, `failed`, `restart-nearby`; left
+  out: `failed` in an escape, else none): `arrestResult` in `mission/arrest.ts` says which rule
+  holds now, free roam's included, and `copBeside` is the one test for being caught.
   Mission kinds beyond the races: `delivery` (checkpoints; damage times
   `fragility` cracks the cargo), `escape` (`copCount` cops start behind the
   line and chase at once, interceptor or not; slow with a cop within 8 m for
@@ -487,9 +490,9 @@ skill says something else, these rules win:
   won or lost ends there and then: `FreeRoamSystem` opens its closed streets
   and puts its result away once the player has driven off (`eventEndHeld`
   keeps both for online races and time trials), and its rivals leave unseen.
-  "Busted" (`policeBustSystem.ts`, `bustSpot.ts`) is a rule to switch on
-  (`enabled`), off in free roam (`bust.inFreeRoam` in the police JSON), and
-  only for a player alone in the room: a cop beside a car that hardly moves
+  "Busted" (`policeBustSystem.ts`, `bustSpot.ts`) is what an arrest that restarts
+  nearby does: in an event that says so, off in free roam (`bust.inFreeRoam` in the police
+  JSON), and only for a player alone in the room: a cop beside a car that hardly moves
   fills the meter, then the car is repaired and put on a street nearby.
   Without it the chase goes on until the police lose the player; round a car
   that stands still they stop, leave a gap and wait (`holdBeside`).

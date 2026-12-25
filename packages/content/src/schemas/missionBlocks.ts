@@ -47,6 +47,10 @@ export const Goal = z.discriminatedUnion('type', [
 export type Goal = z.infer<typeof Goal>;
 export type GoalType = Goal['type'];
 
+/** What being caught by the police leads to. */
+export const ARREST_RESULTS = ['failed', 'restart-nearby'] as const;
+export type ArrestResult = (typeof ARREST_RESULTS)[number];
+
 /** What a wreck is called on the result screen. */
 export const WRECK_RESULTS = ['wrecked', 'cargo', 'busted', 'lost'] as const;
 
@@ -61,7 +65,10 @@ export const Limit = z.discriminatedUnion('type', [
     type: z.literal('cargo'),
     fragility: Positive.optional().describe('cargo condition (of 100) lost for each point of damage to the car'),
   }),
-  z.strictObject({ type: z.literal('arrest') }),
+  z.strictObject({
+    type: z.literal('arrest'),
+    result: z.enum(ARREST_RESULTS).default('failed').describe('restart-nearby: held for a moment, then on a street nearby in a repaired car; without this limit nobody is arrested'),
+  }),
   z.strictObject({ type: z.literal('target-lost') }),
   z.strictObject({ type: z.literal('target-alarmed') }),
 ]);

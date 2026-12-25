@@ -24,6 +24,7 @@ export function stepOf(m: MissionDefinition): MissionStep | null {
         fragility: m.fragility,
         copCount: m.copCount,
         escapeSec: m.escapeSec,
+        arrest: m.arrest,
         targetScore: m.targetScore,
         tail: tail && { ...tail, start: 'tail-start' },
       })?.[0] ?? null;

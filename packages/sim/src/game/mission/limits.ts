@@ -1,13 +1,14 @@
 import type { Limit, LimitType } from '@metro/content';
 import { MISSION_RULES } from '../content/missionRules';
 import type { MissionFailReason, MissionObjectiveHud } from '../missions';
+import { arrestMeter } from './arrest';
 import { goalOf } from './blocks';
 import type { LimitJudge, MissionMoment, MissionRun } from './judge';
 
 type Of<T extends LimitType> = Extract<Limit, { type: T }>;
 
 /** Seconds a cop in range of a slow player takes to make the arrest. */
-export const ESCAPE_BUST_SEC = MISSION_RULES.escape.bustSec;
+export const ESCAPE_BUST_SEC = MISSION_RULES.arrest.holdSec;
 /** Seconds too far away before the car ahead is lost, and too close before you are spotted. */
 export const TAIL_LOST_SEC = MISSION_RULES.tail.lostSec;
 export const TAIL_SPOTTED_SEC = MISSION_RULES.tail.spottedSec;
@@ -26,8 +27,10 @@ class CargoLimit implements LimitJudge<Of<'cargo'>> {
 }
 
 class ArrestLimit implements LimitJudge<Of<'arrest'>> {
-  public broken(_limit: Of<'arrest'>, { counters }: MissionRun, { world, dt }: MissionMoment): MissionFailReason | null {
-    counters.bustSec = world.copClose ? counters.bustSec + dt : Math.max(0, counters.bustSec - dt);
+  /** A restart nearby ends nothing: `PoliceBustSystem` sees to it. */
+  public broken({ result }: Of<'arrest'>, { counters }: MissionRun, { world, dt }: MissionMoment): MissionFailReason | null {
+    if (result !== 'failed') return null;
+    counters.bustSec = arrestMeter(counters.bustSec, world.copClose, dt);
     return counters.bustSec >= ESCAPE_BUST_SEC ? 'busted' : null;
   }
 

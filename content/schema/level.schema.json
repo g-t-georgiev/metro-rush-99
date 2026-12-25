@@ -1318,6 +1318,14 @@
             "type": "number",
             "exclusiveMinimum": 0
           },
+          "arrest": {
+            "type": "string",
+            "enum": [
+              "off",
+              "failed",
+              "restart-nearby"
+            ]
+          },
           "targetScore": {
             "type": "integer",
             "exclusiveMinimum": 0,

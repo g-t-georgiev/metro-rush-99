@@ -14,7 +14,8 @@ import {
 import { goalOf } from '../game/mission/blocks';
 import { emptyWorldState, MissionWorldState, playerStartedDriving } from '../game/missions';
 import { StuntMeter } from '../game/stuntScore';
-import { PURSUIT_BUST_RANGE_M, PURSUIT_BUST_SPEED_MS } from '@metro/shared';
+import { MISSION_RULES } from '../game/content/missionRules';
+import { copBeside } from './police/copBeside';
 import { CityResource, MissionResource } from './resources';
 
 /*
@@ -135,7 +136,7 @@ export class MissionSystem extends System {
             ctx.dt,
           )
         : 0;
-    this.countCops(world, vehicle.position, speedMs);
+    this.countCops(world, vehicle);
     w.tailTarget = goalOf(mission, 'follow') ? this.tailTarget(world, mission.id) : null;
 
     manager.step(vehicle.position, this.forwardTmp, vehicle.propsSmashed, ctx.dt, playerStarted, vehicle.disabledTimer > 0, w);
@@ -146,18 +147,14 @@ export class MissionSystem extends System {
     return this.stunts.multiplier;
   }
 
-  private countCops(world: ECSWorld, pos: { x: number; z: number }, speedMs: number): void {
+  private countCops(world: ECSWorld, vehicle: Parameters<typeof copBeside>[1]): void {
     const w = this.worldState;
     w.copsChasing = 0;
-    w.copClose = false;
+    w.copClose = copBeside(world, vehicle, MISSION_RULES.arrest);
     const cops = world.query(PoliceBrainComponent, KinematicBodyComponent);
     for (let i = 0; i < cops.length; i++) {
       if (!world.requireComponent(cops[i], PoliceBrainComponent).chasing) continue;
       w.copsChasing++;
-      const { body } = world.requireComponent(cops[i], KinematicBodyComponent);
-      if (speedMs < PURSUIT_BUST_SPEED_MS && Math.hypot(body.position.x - pos.x, body.position.z - pos.z) < PURSUIT_BUST_RANGE_M) {
-        w.copClose = true;
-      }
     }
   }
 

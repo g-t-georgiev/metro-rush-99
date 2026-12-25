@@ -71,14 +71,6 @@ export class PolicePursuitSystem extends System {
     this.state.random = v;
   }
 
-  public get mayArrest(): boolean {
-    return this.state.mayArrest;
-  }
-
-  public set mayArrest(v: boolean) {
-    this.state.mayArrest = v;
-  }
-
   public get arresting(): boolean {
     return this.state.arresting;
   }
