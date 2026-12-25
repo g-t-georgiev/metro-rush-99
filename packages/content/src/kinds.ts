@@ -136,6 +136,8 @@ export const MissionKind = {
   Stunt: 'stunt',
   /** Follow a car to where it is going, close enough not to lose it, far enough not to be seen. */
   Tail: 'tail',
+  /** Several steps, one after the other, each written as blocks. */
+  Steps: 'steps',
 } as const;
 export type MissionKind = ValueOf<typeof MissionKind>;
 export const MISSION_KINDS = valuesOf(MissionKind);

@@ -1,6 +1,7 @@
 import type { Vec3 } from '../../engine/math';
 import type { CityRoadGraph } from '../cityBake';
 import type { GateSplitHud, MissionDefinition } from '../missions';
+import { runKey } from './stages';
 import { advanceGates, courseDistance, forgetApproach, type GateProgress, gatesPassed, newGateProgress, type RaceCourse, raceCourse, resetGateProgress, watchWrongWay } from '../raceGates';
 
 /** The player moving further than this in a step was put there (a reset, a rewind), not driving. */
@@ -78,9 +79,9 @@ export class GateRun {
 
   /** The mission was completed: kept if every gate was timed and no run was faster. */
   public keepIfBest(mission: MissionDefinition, timeSec: number): void {
-    const best = this.bestRuns.get(mission.id);
+    const best = this.bestRuns.get(runKey(mission));
     const complete = this.splits.length > 0 && this.splits.length === mission.checkpoints.length * this.course(mission).laps;
-    if (complete && (!best || timeSec < best.timeSec)) this.finished = { id: mission.id, timeSec, splits: [...this.splits] };
+    if (complete && (!best || timeSec < best.timeSec)) this.finished = { id: runKey(mission), timeSec, splits: [...this.splits] };
   }
 
   public distance(mission: MissionDefinition, x: number, z: number): number {
@@ -96,7 +97,7 @@ export class GateRun {
     const gate = this.splits.length;
     if (gate === 0 || (driving && elapsedSec - this.splits[gate - 1] > SPLIT_SHOWN_SEC)) return null;
     const timeSec = this.splits[gate - 1];
-    const best = (this.reference ?? this.bestRuns.get(mission.id)?.splits)?.[gate - 1];
+    const best = (this.reference ?? this.bestRuns.get(runKey(mission))?.splits)?.[gate - 1];
     return { gate, label: mission.checkpoints[(gate - 1) % mission.checkpoints.length].label, timeSec, deltaSec: best === undefined ? null : timeSec - best };
   }
 }

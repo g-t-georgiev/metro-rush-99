@@ -17,7 +17,9 @@ export class PoliceHeatSystem extends System {
     s.chaseCandidates.length = 0;
     // One cop who sees the player tells the others; with nobody seeing them, the clock runs.
     // A chase starts from where the player is then, seen or not.
-    if (felt || !s.anyChasing) {
+    if (escape) escape.toldSec = felt ? 0 : Math.max(0, escape.toldSec - ctx.dt);
+    const known = felt || (escape !== null && escape.toldSec > 0);
+    if (known || !s.anyChasing) {
       s.hiddenSec = 0;
       s.seenX = player.position.x;
       s.seenY = player.position.y;
@@ -36,7 +38,7 @@ export class PoliceHeatSystem extends System {
         const distToPlayer = Math.hypot(player.position.x - position.x, player.position.z - position.z);
         if (p.chasing) {
           p.offRoute = true;
-          if (felt) {
+          if (known) {
             p.heatTimer = Math.max(p.heatTimer, loseAfter);
             p.searchLeg = 0;
             if (!escape && distToPlayer > s.tuning.sight.dropOutM) {

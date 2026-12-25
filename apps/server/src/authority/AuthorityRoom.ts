@@ -41,7 +41,7 @@ const levelCache = new Map<string, AuthorityLevel | null>();
 export const contentAuthorityLevel: AuthorityLevelLookup = (levelId) => {
   if (levelCache.has(levelId)) return levelCache.get(levelId)!;
   const level = GAME_CONTENT.get(ContentFormat.Level, levelId);
-  const out = level ? { bake: bakedLevel(level), poses: allowedPoses(missionsFromLevel(level)) } : null;
+  const out = level ? { bake: bakedLevel(level), poses: allowedPoses(missionsFromLevel(level).flatMap((m) => m.stages ?? [m])) } : null;
   levelCache.set(levelId, out);
   return out;
 };

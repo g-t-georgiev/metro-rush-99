@@ -1,5 +1,5 @@
-import { ECSWorld, System, SystemContext } from '@metro/shared';
-import { vec3 } from '../engine/math';
+import { ECSWorld, EntityId, System, SystemContext } from '@metro/shared';
+import { Vec3, vec3 } from '../engine/math';
 import type { StaticCollider } from '../engine/physics';
 import type { CitySim } from '../game/citySim';
 import { pickCatchUpSpot, PatrolPose } from '../game/policeTactics';
@@ -23,11 +23,22 @@ const RETRY_SEC = 1;
 export class PoliceRecoverySystem extends System {
   public readonly name = 'PoliceRecoverySystem';
   private waitSec = 0;
+  /** How many of an escape's cops are still to be put near the player. */
+  private toCome = 0;
   private tries = 0;
   private readonly sightScratch: StaticCollider[] = [];
 
   constructor(private readonly police: PolicePursuitSystem) {
     super();
+  }
+
+  /**
+   * An escape that begins on the road, with no start line to wait behind: its
+   * first `cars` cops come from streets near the player, one soon after the other.
+   */
+  public comeFromAround(cars: number): void {
+    this.toCome = cars;
+    this.waitSec = 0;
   }
 
   public update(world: ECSWorld, ctx: SystemContext): void {
@@ -42,6 +53,8 @@ export class PoliceRecoverySystem extends System {
     const mayCatchUp = police.enabled && police.anyChasing && !police.searching && !police.escape && !police.arresting;
 
     const cops = world.query(PoliceBrainComponent, KinematicBodyComponent, ActiveComponent);
+    if (!police.escape) this.toCome = 0;
+    else if (this.waitSec === 0) this.bringOne(world, city, cops, police.escape, at, velocity);
     let onIt = 0;
     const enough = police.wantedCars;
     const near = cops.filter((id) => {
@@ -97,16 +110,54 @@ export class PoliceRecoverySystem extends System {
     police.state.calls.push({ kind: 'sent', x: spot.x, z: spot.z });
   }
 
+  /**
+   * The next cop of an escape: one near enough or in view comes from where it is,
+   * any other from a street out of sight. Until one of them sees the player,
+   * those left behind are brought again.
+   */
+  private bringOne(world: ECSWorld, city: CitySim, cops: readonly EntityId[], escape: { copCount: number; toldSec: number }, at: Vec3, velocity: Vec3): void {
+    const { hiddenSec, onRoad } = this.police.tuning.escape;
+    const away = (id: EntityId) => {
+      const { position } = world.requireComponent(id, KinematicBodyComponent).body;
+      return Math.hypot(position.x - at.x, position.z - at.z);
+    };
+    const first = this.toCome > 0;
+    const id = first ? cops[this.toCome - 1] : escape.toldSec > 0 ? cops.slice(0, escape.copCount).find((c) => away(c) > onRoad.maxM && !this.seen(city, at, world.requireComponent(c, KinematicBodyComponent).body.position)) : undefined;
+    if (id === undefined) return;
+    const brain = world.requireComponent(id, PoliceBrainComponent);
+    const kin = world.requireComponent(id, KinematicBodyComponent);
+    const { position } = kin.body;
+    const there = world.requireComponent(id, ActiveComponent).active && !brain.wrecked;
+    if (!there || (away(id) > onRoad.maxM && !this.seen(city, at, position))) {
+      // A wreck in view stays one.
+      const spot = brain.wrecked && this.seen(city, at, position) ? null : this.spot(world, city, at, velocity, onRoad.minM, onRoad.maxM);
+      if (!spot) {
+        this.waitSec = RETRY_SEC;
+        return;
+      }
+      if (brain.wrecked) {
+        kin.vehicle?.repairAll();
+        brain.wrecked = false;
+      }
+      world.requireComponent(id, ActiveComponent).active = true;
+      this.join(brain, kin, spot, onRoad.speedMs);
+      this.waitSec = onRoad.nextSec;
+    }
+    brain.chasing = true;
+    brain.roadblock = false;
+    brain.heatTimer = hiddenSec;
+    if (first) this.toCome--;
+  }
+
   /** Puts a cop on a street near the chase, already after the player. */
-  private join(brain: PoliceBrainComponent, kin: KinematicBodyComponent, spot: PatrolPose): void {
+  private join(brain: PoliceBrainComponent, kin: KinematicBodyComponent, spot: PatrolPose, speedMs = this.police.tuning.catchUp.speedMs): void {
     brain.chasing = true;
     brain.behindSec = 0;
     brain.route.length = 0;
     brain.replanSec = 0;
     brain.sightCheckSec = 0;
-    const { speedMs, againSec } = this.police.tuning.catchUp;
     this.place(kin, spot, speedMs);
-    this.waitSec = againSec;
+    this.waitSec = this.police.tuning.catchUp.againSec;
   }
 
   private seen(city: CitySim, player: { x: number; z: number }, at: { x: number; z: number }): boolean {

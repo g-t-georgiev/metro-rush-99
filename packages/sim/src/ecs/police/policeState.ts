@@ -32,8 +32,8 @@ export interface PoliceStep {
   speedMs: number;
   /** The player's speed a step ago, before any hit that is news now. */
   wasMs: number;
-  /** The escape that is running, how many cops hunt in it, and whether they still wait at its start line. */
-  escape: { copCount: number; started: boolean } | null;
+  /** The escape that is running, how many cops hunt in it, and whether they still wait at its start line. For `toldSec` more they are told where the player is. */
+  escape: { copCount: number; started: boolean; toldSec: number } | null;
   escapeCops: number;
   /** They look for the player, whatever they did (PoliceHuntSystem). */
   hunt: boolean;
@@ -86,7 +86,7 @@ export class PoliceState {
    * Set while an escape mission is current: this many cops hunt the player
    * from the moment the mission starts, interceptor or not.
    */
-  public escape: { copCount: number; started: boolean } | null = null;
+  public escape: PoliceState['step']['escape'] = null;
   /** Seconds left in which nobody rams a player who just broke through one. */
   public noPinSec = 0;
   /** Who follows the player, and who boxes them in from the left and the right; -1 for nobody. */

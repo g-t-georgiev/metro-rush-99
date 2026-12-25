@@ -1,4 +1,4 @@
-import type { Level, Material } from '@metro/content';
+import { type Level, type Material, stopsOf } from '@metro/content';
 import { CityBake } from '@metro/sim/game/cityBake';
 import type { PlanGate } from './gateEdits';
 import { DEFAULT_CHECKPOINT_RADIUS_M } from '@metro/sim/game/missions';
@@ -126,7 +126,7 @@ export function missionRoute(level: Level, missionId: string): MissionRoute {
   const s = markers.get(mission.start);
   return {
     start: s ? { x: s.at[0], z: s.at[2], y: s.at[1], yawRad: s.yawRad } : null,
-    checkpoints: mission.checkpoints.flatMap((id) => {
+    checkpoints: [...mission.checkpoints, ...(mission.steps ?? []).flatMap((step) => step.goals.flatMap(stopsOf))].flatMap((id) => {
       const m = markers.get(id);
       return m ? [{ id, x: m.at[0], z: m.at[2], y: m.at[1], yawRad: m.yawRad, radius: m.radius ?? DEFAULT_CHECKPOINT_RADIUS_M }] : [];
     }),
@@ -490,8 +490,8 @@ export function drawPlan(ctx: CanvasRenderingContext2D, view: PlanView, scene: P
   }
 
   if (layers.markers) {
-    const starts = new Set(level.missions.map((m) => m.start));
-    const checkpoints = new Set(level.missions.flatMap((m) => m.checkpoints));
+    const starts = new Set(level.missions.flatMap((m) => [m.start, ...(m.steps ?? []).flatMap((step) => step.start ?? [])]));
+    const checkpoints = new Set(level.missions.flatMap((m) => [...m.checkpoints, ...(m.steps ?? []).flatMap((step) => step.goals.flatMap(stopsOf))]));
     for (const e of level.entities) {
       if (e.kind !== 'marker') continue;
       const p = worldToScreen(view, e.at[0], e.at[2]);

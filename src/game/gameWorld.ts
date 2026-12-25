@@ -299,10 +299,19 @@ export class GameWorld {
       this.audio.playCheckpoint(false);
       this.events.emit('CHECKPOINT_CLEARED', { missionId: this.missions.getCurrentMission().id });
     };
+    this.missions.resumeAt = (mission) => this.progression.nextStep(mission);
+    this.missions.onStepCompleted = (done, next) => {
+      this.audio.playCheckpoint(true);
+      this.progression.recordStep(done.id, done.stage!.id);
+      this.events.emit('STEP_COMPLETED', { missionId: done.id, done: done.stage!.title, next: next.stage!.title });
+    };
     this.missions.onMissionCompleted = (mission, elapsedSec, smashed, wonRace) => {
       this.audio.playCheckpoint(true);
       this.events.emit('MISSION_COMPLETED', { missionId: mission.id, kind: mission.kind, elapsedSec, wonRace });
-      if (wonRace) this.progression.recordWin(mission.id, mission.kind);
+      if (wonRace) {
+        this.progression.recordWin(mission.id, mission.kind);
+        this.progression.forgetSteps(mission.id);
+      }
       void this.storage.saveRunRecord({
         id: `mission_${mission.id}_${Date.now()}`,
         playerName: `${this.realtime.getStatus().callsign} (${mission.title})`,
@@ -606,7 +615,7 @@ export class GameWorld {
   public setRaceReady(ready: boolean): void {
     const race = this.realtime.getStatus().race;
     const current = this.missions.getCurrentMission();
-    const missionId = race?.missionId ?? (isRaceMission(current) ? current : this.missions.list().find(isRaceMission))?.id;
+    const missionId = race?.missionId ?? (isRaceMission(current) && !current.stage ? current : this.missions.list().find(isRaceMission))?.id;
     if (ready && !race?.missionId && missionId) this.selectRace(missionId);
     // A class race: take a car of the class to the grid (the server checks it).
     if (ready && missionId && race?.mode !== 'pursuit') this.fitCarToMission(missionId);
@@ -1556,7 +1565,9 @@ export class GameWorld {
     this.snapCamera();
   }
 
-  public startMission(id: string): void {
+  /** Starts an event or mission; one of several steps where the player left off, unless `over` asks for the first again. */
+  public startMission(id: string, over = false): void {
+    if (over) this.progression.forgetSteps(id);
     if (this.replayPlayer) this.exitReplayTheatre();
     this.timeTrial.stop();
     this.fitCarToMission(id);
@@ -1592,9 +1603,14 @@ export class GameWorld {
     this.snapCamera();
   }
 
-  /** Free roam from where the car is; an online race can only be left with its room. */
+  /** An online race can only be left with its room. */
+  public get canLeaveEvent(): boolean {
+    return !this.onlineRace.racing && this.missions.getCurrentMission() !== this.missions.freeRoam;
+  }
+
+  /** Free roam from where the car is. */
   public leaveEvent(): void {
-    if (this.onlineRace.racing) return;
+    if (!this.canLeaveEvent) return;
     if (this.replayPlayer) this.exitReplayTheatre();
     this.timeTrial.stop();
     this.sim.leaveEvent();

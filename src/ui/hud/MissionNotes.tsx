@@ -21,6 +21,7 @@ export function MissionNotes() {
     replayAvailable: s.replayAvailable,
   }));
   const over = mission.resultShown;
+  const won = mission.status === 'completed' && (mission.totalRacers < 2 || mission.racePosition === 1);
   const freeRoam = !isEventRunning(mission);
   const { challenge, candidate } = roamers;
 
@@ -29,6 +30,11 @@ export function MissionNotes() {
       {mission.status === 'idle' && mission.kind !== 'cruise' && (
         <>
           <div className="text-[1.25em] font-bold">{mission.title}</div>
+          {mission.stage && (
+            <div className="font-bold">
+              Step {mission.stage.index + 1} of {mission.stage.count}: {mission.stage.title}
+            </div>
+          )}
           <div>{START_TEXT[mission.kind] ?? 'Hit the throttle to start the clock.'}</div>
         </>
       )}
@@ -36,7 +42,9 @@ export function MissionNotes() {
         <>
           <div className="text-[1.5em] font-bold">
             {mission.status === 'completed'
-              ? mission.totalRacers > 1
+              ? mission.stage && won
+                ? 'Mission complete'
+                : mission.totalRacers > 1
                 ? `Finished ${formatOrdinal(mission.racePosition)} in ${formatClock(mission.elapsedSec)}`
                 : `${WIN_TEXT[mission.kind] ?? 'Finished'} in ${formatClock(mission.elapsedSec)}`
               : FAIL_TEXT[mission.failReason ?? 'time']}

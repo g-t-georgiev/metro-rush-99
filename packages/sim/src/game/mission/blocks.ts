@@ -12,6 +12,7 @@ export function stepOf(m: MissionDefinition): MissionStep | null {
   if (step === undefined) {
     const { tail } = m;
     step =
+      m.blocks ??
       missionSteps({
         kind: m.kind,
         start: 'start',

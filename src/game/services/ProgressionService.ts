@@ -1,12 +1,12 @@
 import { getLevel, listLevels } from '@metro/sim/game/content/levels';
-import { MissionKind, missionsFromLevel } from '@metro/sim/game/missions';
+import { type MissionDefinition, MissionKind, missionsFromLevel } from '@metro/sim/game/missions';
 import { DEFAULT_VEHICLE_ID, getVehicleArchetype, isKnownVehicleId, VehicleArchetypeId } from '@metro/sim/game/vehicles';
 
 export const PROGRESS_STORAGE_KEY = 'metro_rush_99_progression_v1';
 const DEFAULT_VEHICLE: VehicleArchetypeId = DEFAULT_VEHICLE_ID;
 
 /** Only races count toward unlocks: a Rampage or a cruise has no one to beat. */
-const WIN_KINDS: ReadonlySet<MissionKind> = new Set<MissionKind>(['blitz', 'checkpoint', 'circuit', 'delivery', 'escape', 'hide', 'stunt', 'tail']);
+const WIN_KINDS: ReadonlySet<MissionKind> = new Set<MissionKind>(['blitz', 'checkpoint', 'circuit', 'delivery', 'escape', 'hide', 'stunt', 'tail', 'steps']);
 /** The most wins anyone can earn: one per winnable mission in every city, downloaded ones included. */
 function maxWins(): number {
   return listLevels()
@@ -32,6 +32,8 @@ function browserStore(): KeyValueStore | null {
 export class ProgressionService {
   /** Race missions won at least once. Replaying the same race never counts twice. */
   private readonly wonMissions = new Set<string>();
+  /** Steps finished in missions of several that are not won yet. One record per mission, whatever the difficulty. */
+  private readonly doneSteps = new Map<string, Set<string>>();
   /** Win count from saves made before wins were tracked per mission; kept so no one loses a car. */
   private legacyWins = 0;
   private unlockAllFlag = false;
@@ -79,6 +81,27 @@ export class ProgressionService {
     return this.missionWins > before;
   }
 
+  /** Keeps a finished step, so that the mission goes on from the next one another day. */
+  public recordStep(missionId: string, stepId: string): void {
+    const done = this.doneSteps.get(missionId) ?? new Set<string>();
+    this.doneSteps.set(missionId, done.add(stepId));
+    this.save();
+  }
+
+  public isStepDone(missionId: string, stepId: string): boolean {
+    return this.doneSteps.get(missionId)?.has(stepId) ?? false;
+  }
+
+  /** The first step of a mission that is still to do; null when it has none or all are done. */
+  public nextStep({ id, stages }: Pick<MissionDefinition, 'id' | 'stages'>): string | null {
+    return stages?.find((s) => !this.isStepDone(id, s.stage!.id))?.stage?.id ?? null;
+  }
+
+  /** The mission begins at its first step again: it is won, or the player wants to. */
+  public forgetSteps(missionId: string): void {
+    if (this.doneSteps.delete(missionId)) this.save();
+  }
+
   public toggleUnlockAll(): void {
     this.unlockAllFlag = !this.unlockAllFlag;
     this.save();
@@ -92,6 +115,7 @@ export class ProgressionService {
           missionWins?: unknown;
           legacyWins?: unknown;
           wonMissions?: unknown;
+          steps?: unknown;
           unlockAll?: unknown;
           vehicleId?: unknown;
         };
@@ -101,6 +125,11 @@ export class ProgressionService {
         } else {
           // A save from before per-mission tracking: honour its count, capped at the races there are.
           this.legacyWins = toWinCount(parsed.missionWins);
+        }
+        if (typeof parsed.steps === 'object' && parsed.steps !== null) {
+          for (const [mission, ids] of Object.entries(parsed.steps)) {
+            if (Array.isArray(ids)) this.doneSteps.set(mission, new Set(ids.filter((id) => typeof id === 'string')));
+          }
         }
         if (typeof parsed.unlockAll === 'boolean') this.unlockAllFlag = parsed.unlockAll;
         if (typeof parsed.vehicleId === 'string' && isKnownVehicleId(parsed.vehicleId)) {
@@ -122,6 +151,7 @@ export class ProgressionService {
           missionWins: this.missionWins,
           legacyWins: this.legacyWins,
           wonMissions: [...this.wonMissions],
+          ...(this.doneSteps.size > 0 ? { steps: Object.fromEntries([...this.doneSteps].map(([mission, ids]) => [mission, [...ids]])) } : {}),
           unlockAll: this.unlockAllFlag,
           vehicleId: this.vehicle,
         }),

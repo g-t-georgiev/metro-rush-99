@@ -1,4 +1,4 @@
-import { ContentCatalog, ContentFormat, createRng, Level } from '@metro/content';
+import { ContentCatalog, ContentFormat, createRng, Level, missionMarkers, renameMissionMarkers } from '@metro/content';
 import type { z } from 'zod';
 import { levelGrid, ROAD_HALF_WIDTH_M } from '@metro/sim/game/cityBake';
 import { DEFAULT_CHECKPOINT_RADIUS_M } from '@metro/sim/game/missions';
@@ -342,7 +342,7 @@ export function freeId(doc: LevelDoc, base: string): string {
 
 /** Missions that name this marker id (a marker they use can't be deleted). */
 export function missionsUsing(doc: LevelDoc, markerId: string): string[] {
-  return (doc.missions ?? []).filter((m) => m.start === markerId || (m.checkpoints ?? []).includes(markerId)).map((m) => m.id);
+  return (doc.missions ?? []).filter((m) => missionMarkers(m).includes(markerId)).map((m) => m.id);
 }
 
 export function removeEntity(doc: LevelDoc, index: number): EditResult {
@@ -408,11 +408,7 @@ export function setEntityField(doc: LevelDoc, index: number, key: string, value:
   else next[key] = value;
   // Renaming a marker carries the missions that use it along.
   if (e.kind === 'marker' && key === 'id' && typeof value === 'string' && value !== e.id) {
-    const missions = (doc.missions ?? []).map((m) => ({
-      ...m,
-      start: m.start === e.id ? value : m.start,
-      checkpoints: m.checkpoints?.map((c) => (c === e.id ? value : c)),
-    }));
+    const missions = (doc.missions ?? []).map((m) => renameMissionMarkers(m, (id) => (id === e.id ? value : id)));
     return { ok: true, doc: { ...withEntity(doc, index, next as EntityDoc), missions } };
   }
   return { ok: true, doc: withEntity(doc, index, next as EntityDoc) };

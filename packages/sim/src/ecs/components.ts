@@ -363,8 +363,8 @@ export class TailTargetComponent extends Component {
   /** Which stop `route` was planned for; -1 forces a replan. */
   public routeKey = -1;
   constructor(
-    /** The tail mission this car belongs to. */
-    public readonly missionId: string,
+    /** The mission, or step of one, this car belongs to (`runKey`). */
+    public readonly runKey: string,
   ) {
     super();
   }
