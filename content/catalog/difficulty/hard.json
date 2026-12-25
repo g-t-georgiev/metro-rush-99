@@ -8,16 +8,16 @@
   "timeFactor": 0.88,
   "damageFactor": 1.35,
   "rivals": {
-    "topSpeedFactor": 1.18,
+    "topSpeedFactor": 1.22,
     "steadied": false,
     "levelM": 16,
     "behindFullM": 175,
     "aheadFullM": 190,
     "aggression": 1.05,
-    "cornering": 1.0,
+    "cornering": 1.03,
     "corneringSpread": 0.05,
     "braking": 0.98,
-    "throttle": 0.99,
+    "throttle": 1,
     "throttleEase": 0.07,
     "hidden": {"slowDown": 0.08, "engine": 0.24, "grip": 0.12, "topSpeed": 0.08}
   }

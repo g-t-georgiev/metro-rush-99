@@ -59,6 +59,8 @@ export interface TrackRibbonOptions {
   roadGraph?: CityRoadGraph;
   spatialGrid?: SpatialHashGrid;
   getSurfaceGrip?: (x: number, z: number) => number;
+  /** Half the width there is at a point, where the line has less than the road. */
+  halfWidthAt?: (x: number, z: number) => number;
   iterations?: number;
 }
 
@@ -278,6 +280,8 @@ export function buildTrackRibbon(
         }
       }
     }
+
+    if (options.halfWidthAt) roadHalfWidth = Math.min(roadHalfWidth, options.halfWidthAt(curr.x, curr.z));
 
     const leftBoundM = measureRibbonSideBound(curr.x, curr.z, -nx, -nz, roadHalfWidth, options.spatialGrid);
     const rightBoundM = measureRibbonSideBound(curr.x, curr.z, nx, nz, roadHalfWidth, options.spatialGrid);
@@ -600,12 +604,17 @@ export function corridorFractionToOffset(
   return fraction * Math.max(0.2, sample.rightBoundM - margin);
 }
 
-/** Projects a vehicle world position onto the nearest sample of `ribbon` (local window when `hintIndex` given). */
+/**
+ * Projects a vehicle world position onto the nearest sample of `ribbon` (local window when `hintIndex` given),
+ * from sample `first` to `last`: where a line comes by a place twice, those say which time it is.
+ */
 export function projectOntoRibbon(
   ribbon: TrackRibbon,
   x: number,
   z: number,
   hintIndex = -1,
+  first = 0,
+  last = Infinity,
 ): RibbonProjection {
   const samples = ribbon.samples;
   const n = samples.length;
@@ -619,6 +628,7 @@ export function projectOntoRibbon(
     const window = 14;
     for (let offset = -4; offset <= window; offset++) {
       const idx = ribbon.closed ? ((hintIndex + offset) % n + n) % n : clamp(hintIndex + offset, 0, n - 1);
+      if (idx < first || idx > last) continue;
       const s = samples[idx];
       const dx = x - s.cx;
       const dz = z - s.cz;
@@ -632,7 +642,7 @@ export function projectOntoRibbon(
 
   // Fallback global search when hint is absent or far away (> 45m).
   if (bestDistSq > 45 * 45) {
-    for (let i = 0; i < n; i++) {
+    for (let i = first; i < Math.min(n, last + 1); i++) {
       const s = samples[i];
       const dx = x - s.cx;
       const dz = z - s.cz;

@@ -47,6 +47,7 @@ import {
   TrackRibbon,
   TrackSpeedProfile,
 } from '../sim/racingLine';
+import { raceLine } from '../sim/raceLine';
 import {
   BubbleRingConfig,
   BubbleTimeOfDay,
@@ -1580,6 +1581,8 @@ function surfaceFrictionFromCity(city: CitySim, x: number, z: number): number {
 /** Rivals aim a little wide of a gate's middle; and further than this in a step is a reset, not driving. */
 const RIVAL_GATES = { slackM: 3.5, anyWay: true };
 const RIVAL_JUMP_M = 6;
+/** Past the finish: how far the first car goes, how much less each one after it, clear of the road's end, and how fast. */
+const ROLL_OUT = { firstM: 85, gapM: 11, endM: 6, speedMs: 14, brakeMs2: 3 };
 /** However tight the corner, a rival aims at least this far ahead. */
 const RIVAL_AIM_MIN_M = 9;
 
@@ -1627,6 +1630,10 @@ export class RivalRaceSystem extends System {
   private cachedRibbon: TrackRibbon | null = null;
   /** On an open race, the line's sample at each gate; empty on a circuit. */
   private gateSamples: number[] = [];
+  /** The first sample a car can be at once through each gate: the same, or where the loop round it begins. */
+  private passedSamples: number[] = [];
+  /** How many have finished this race. */
+  private parked = 0;
 
   private readonly losScratch: StaticCollider[] = [];
   private readonly raceObstacles: DynamicObstacle[] = [];
@@ -1658,11 +1665,24 @@ export class RivalRaceSystem extends System {
       stepM: 10,
       getSurfaceGrip: (x, z) => surfaceFrictionFromCity(city, x, z),
     };
-    // An open race's line starts at the grid, like the course: one that began at the first junction could be too far off to follow.
-    this.cachedRibbon = closed
-      ? solveMissionRibbon(city.roadGraph, mission.spawn, mission.checkpoints, options)
-      : buildTrackRibbon(course.legs.flatMap((leg, i) => (i === 0 ? leg.points : leg.points.slice(1))), options);
+    let loops: ReadonlyMap<number, { x: number; z: number }> = new Map();
+    if (closed) this.cachedRibbon = solveMissionRibbon(city.roadGraph, mission.spawn, mission.checkpoints, options);
+    else {
+      // An open race's line starts at the grid, like the course: one that began at the first junction could be too far off to follow.
+      const line = raceLine(city, course);
+      loops = line.loopStarts;
+      this.cachedRibbon = buildTrackRibbon(line.points, { ...options, halfWidthAt: line.halfWidthAt });
+    }
+    const { samples } = this.cachedRibbon;
     this.gateSamples = closed ? [] : samplesAtGates(this.cachedRibbon, course);
+    this.passedSamples = this.gateSamples.map((at, gate) => {
+      const start = loops.get(gate);
+      if (!start) return at;
+      const off = (i: number) => Math.hypot(samples[i].cx - start.x, samples[i].cz - start.z);
+      let best = at;
+      for (let i = at; i >= 0 && at - i < 12; i--) if (off(i) < off(best)) best = i;
+      return best;
+    });
     return this.cachedRibbon;
   }
 
@@ -1779,6 +1799,7 @@ export class RivalRaceSystem extends System {
     const packLanes = [-0.36, 0.36, -0.65, 0.65, 0] as const;
     let racing = 0;
     let aheadCount = 0;
+    this.parked = rivals.filter((id) => world.requireComponent(id, RivalBrainComponent).parkAtM !== null).length;
 
     for (let i = 0; i < rivals.length; i++) {
       const id = rivals[i];
@@ -1817,10 +1838,11 @@ export class RivalRaceSystem extends System {
             let steeredViaRibbon = false;
 
             if (city && useRibbon && ribbon) {
-              const proj = projectOntoRibbon(ribbon, body.position.x, body.position.z, r.ribbonSampleHint);
-              // Where the road turns back at a gate, the way in is as near as the way out: a passed gate settles which.
-              const passedAt = r.checkpointIndex > 0 ? (this.gateSamples[r.checkpointIndex - 1] ?? 0) : 0;
-              if (proj.sampleIndex < passedAt) proj.sampleIndex = passedAt;
+              // Where the road turns back at a gate, the way in is as near as the way out: the gate passed last settles which.
+              const passedAt = r.checkpointIndex > 0 ? (this.passedSamples[r.checkpointIndex - 1] ?? 0) : 0;
+              // And round the loop it goes bit by bit, not across to the way out.
+              const inLoop = r.checkpointIndex > 0 && passedAt < this.gateSamples[r.checkpointIndex - 1] && r.ribbonSampleHint <= this.gateSamples[r.checkpointIndex - 1];
+              const proj = projectOntoRibbon(ribbon, body.position.x, body.position.z, r.ribbonSampleHint, passedAt, inLoop ? Math.max(passedAt, r.ribbonSampleHint) + 2 : this.gateSamples[r.checkpointIndex]);
               r.ribbonSampleHint = proj.sampleIndex;
 
               if (proj.distSq <= 75 * 75) {
@@ -1935,10 +1957,47 @@ export class RivalRaceSystem extends System {
         }
       }
 
+      if (!r.finished) r.parkAtM = null;
+      else if (ribbon && useRibbon) this.rollOut(ribbon, r, body, steer, id, dt);
+
       if (r.finished || courseDistance(course, r, body.position.x, body.position.z) > playerDist) aheadCount++;
     }
 
     manager.setRaceStandings(1 + aheadCount, 1 + racing);
+  }
+
+  /**
+   * Past the finish a rival drives on, off the pace, and pulls up at the kerb:
+   * the first ones furthest on, so that nobody stands where others still race.
+   */
+  private rollOut(ribbon: TrackRibbon, r: RivalBrainComponent, body: AgentPhysicsBody, steer: SteeringComponent, id: number, dt: number): void {
+    const { samples, closed, totalLengthM } = ribbon;
+    const { x, y, z } = body.position;
+    const proj = projectOntoRibbon(ribbon, x, z, r.ribbonSampleHint);
+    r.ribbonSampleHint = proj.sampleIndex;
+    if (r.parkAtM === null) {
+      const place = this.parked++;
+      const room = closed ? Infinity : totalLengthM - proj.s - ROLL_OUT.endM;
+      r.parkAtM = proj.s + Math.max(0, Math.min(ROLL_OUT.firstM, room) - place * ROLL_OUT.gapM);
+    }
+    const left = r.parkAtM - proj.s - (closed && proj.s > r.parkAtM + totalLengthM / 2 ? -totalLengthM : 0);
+    if (left < 1 || proj.distSq > 75 * 75) return;
+    const speedNow = Math.hypot(body.velocity.x, body.velocity.z);
+    const ahead = clamp(speedNow, RIVAL_AIM_MIN_M, 24);
+    const aim = samples[sightedRibbonIndex(ribbon, proj.sampleIndex, x, z, r.currentLateralOffsetM, RIVAL_AIM_MIN_M, ahead)];
+    const decision = evaluateRibbonOvertake({
+      selfId: id, x, y, z, vx: body.velocity.x, vz: body.velocity.z, headingRad: body.headingRad,
+      preferredOffsetM: corridorFractionToOffset(aim, 1),
+      currentOffsetM: r.currentLateralOffsetM,
+      sample: samples[proj.sampleIndex],
+      targetSpeedMs: Math.min(ROLL_OUT.speedMs, Math.sqrt(2 * ROLL_OUT.brakeMs2 * left)),
+      aggression: 1,
+      obstacles: this.raceObstacles,
+      dt,
+    });
+    r.currentLateralOffsetM = decision.lateralOffsetM;
+    const at = sampleCorridorPoint(aim, decision.lateralOffsetM);
+    steer.seek(at.x, at.z, decision.targetSpeedMs, 3.6, RIVAL_CORNER_ACCEL);
   }
 
   /**

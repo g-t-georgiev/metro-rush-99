@@ -406,6 +406,8 @@ export class RivalBrainComponent extends Component implements GateProgress {
   public currentLateralOffsetM = 0;
   /** Cached sample hint index on the active TrackRibbon. */
   public ribbonSampleHint = -1;
+  /** Once finished: how far along the race line it pulls up. */
+  public parkAtM: number | null = null;
   /** Active overtake / drafting / defensive-line telemetry flags. */
   public overtaking = false;
   public drafting = false;
@@ -433,6 +435,7 @@ export class RivalBrainComponent extends Component implements GateProgress {
     this.routeIndex = 0;
     this.routeKey = -1;
     this.ribbonSampleHint = -1;
+    this.parkAtM = null;
     this.overtaking = false;
     this.drafting = false;
   }
