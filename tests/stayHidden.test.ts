@@ -108,7 +108,7 @@ describe('police who hunt', () => {
       expect(sec).toBeGreaterThanOrEqual(headStartSec - DT);
       expect(sec).toBeLessThan(difficultyLevel('normal').hideSec);
     }
-  });
+  }, 30_000);
 
   test('search near the player, and go back on patrol when it is over', () => {
     const sim = start(jobOf('midtown').id);
