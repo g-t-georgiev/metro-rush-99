@@ -11,6 +11,7 @@ import {
   TransformComponent,
   VehicleInputComponent,
 } from './components';
+import { goalOf } from '../game/mission/blocks';
 import { emptyWorldState, MissionWorldState, playerStartedDriving } from '../game/missions';
 import { StuntMeter } from '../game/stuntScore';
 import { PURSUIT_BUST_RANGE_M, PURSUIT_BUST_SPEED_MS } from '@metro/shared';
@@ -128,14 +129,14 @@ export class MissionSystem extends System {
     this.lastHealth = vehicle.health;
     const speedMs = Math.hypot(vehicle.velocity.x, vehicle.velocity.z);
     w.stuntPoints =
-      mission.kind === 'stunt'
+      goalOf(mission, 'stunts')
         ? this.stunts.step(
             { airborne: vehicle.groundedCount === 0, drifting: vehicle.isDrifting, speedMs, impactDeltaV: vehicle.lastImpactDeltaV },
             ctx.dt,
           )
         : 0;
     this.countCops(world, vehicle.position, speedMs);
-    w.tailTarget = mission.kind === 'tail' ? this.tailTarget(world, mission.id) : null;
+    w.tailTarget = goalOf(mission, 'follow') ? this.tailTarget(world, mission.id) : null;
 
     manager.step(vehicle.position, this.forwardTmp, vehicle.propsSmashed, ctx.dt, playerStarted, vehicle.disabledTimer > 0, w);
   }

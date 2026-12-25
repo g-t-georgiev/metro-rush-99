@@ -375,6 +375,11 @@ skill says something else, these rules win:
   which blocks a `kind` is made of; the `kind` form stays readable for good, as downloaded
   cities and saved play-tests use it. A new block goes in `CONTROLS` there with what it
   controls, and `stepClashes` fails the content build when two control the same thing.
+  In the game `stepOf` (`packages/sim/src/game/mission/blocks.ts`) gives a mission's blocks and
+  one judge per goal and limit (`goals.ts`, `limits.ts` beside it) says how it stands. A judge
+  keeps nothing (counts are plain data in `MissionCounters`) and never ends a mission: only
+  `MissionManager` does. Ask for a block (`goalOf`, `limitOf`, `closesStreets`), never for a
+  mission's kind.
   Mission kinds beyond the races: `delivery` (checkpoints; damage times
   `fragility` cracks the cargo), `escape` (`copCount` cops start behind the
   line and chase at once, interceptor or not; slow with a cop within 8 m for

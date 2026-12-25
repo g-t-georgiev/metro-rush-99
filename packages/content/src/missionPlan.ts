@@ -82,7 +82,7 @@ function shortestTime(step: MissionStep): number {
  * The steps of a mission, in order. A mission written by its `kind` is one step
  * made of that kind's blocks; null for free roam, which is no mission.
  */
-export function missionSteps(m: LevelMission): MissionStep[] | null {
+export function missionSteps(m: Omit<LevelMission, 'id' | 'title' | 'subtitle'>): MissionStep[] | null {
   const blocks = blocksOfKind(m);
   if (!blocks) return null;
   const { goal, limits, scene } = blocks;
@@ -102,7 +102,7 @@ export function missionSteps(m: LevelMission): MissionStep[] | null {
 const hasLimit = (sec: LevelMission['timeLimitSec']): boolean => (typeof sec === 'number' ? sec > 0 : Object.values(sec).some((s) => s > 0));
 
 /** What each kind has always been made of. Circuits, rampages and stunt shows tow and repair a wreck; the rest end with it. */
-function blocksOfKind(m: LevelMission): { goal: Goal; limits: Limit[]; scene?: Partial<Scene> } | null {
+function blocksOfKind(m: Parameters<typeof missionSteps>[0]): { goal: Goal; limits: Limit[]; scene?: Partial<Scene> } | null {
   const { checkpoints, laps = 1 } = m;
   switch (m.kind) {
     case 'cruise':
@@ -131,7 +131,7 @@ function blocksOfKind(m: LevelMission): { goal: Goal; limits: Limit[]; scene?: P
       const { prefab, start, speedMs, maxDistanceM, minDistanceM } = m.tail;
       return {
         goal: { type: 'follow', prefab, start, stops: checkpoints, speedMs, maxDistanceM, minDistanceM },
-        limits: [{ type: 'wreck', result: 'lost' }, { type: 'target-lost' }, { type: 'target-alarmed' }],
+        limits: [{ type: 'wreck', result: 'lost' }, { type: 'target-alarmed' }, { type: 'target-lost' }],
       };
     }
   }

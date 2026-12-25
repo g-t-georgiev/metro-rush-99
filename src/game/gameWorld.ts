@@ -70,6 +70,7 @@ import { findStation } from './content/stations';
 import { AudioPreference } from './services/AudioPreference';
 import { DifficultyPreference } from './services/DifficultyPreference';
 import { NetPreference } from './services/NetPreference';
+import { closesStreets } from '@metro/sim/game/mission/blocks';
 import { DifficultyTier, MissionManager, MissionProgressSnapshot } from '@metro/sim/game/missions';
 import {
   CAR_CLASS_LABELS,
@@ -1092,7 +1093,7 @@ export class GameWorld {
 
     this.missions.restore(state.mission);
     this.setDifficulty(state.mission.difficulty);
-    this.city.setCircuitMode(this.missions.eventRunning && this.missions.getCurrentMission().kind === 'circuit');
+    this.city.setCircuitMode(this.missions.eventRunning && closesStreets(this.missions.getCurrentMission()));
     this.vehicle.restore(state.vehicle);
 
     const rivals = this.ecs.query(RivalBrainComponent, KinematicBodyComponent);

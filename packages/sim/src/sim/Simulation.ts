@@ -37,6 +37,7 @@ import { bakeLevel, type CityBake } from '../game/cityBake';
 import { CitySim, createCitySim } from '../game/citySim';
 import { resolvePopulation, ResolvedPopulation } from '../game/content/population';
 import { difficultyLevel } from '../game/content/difficulty';
+import { closesStreets, goalOf, stepOf } from '../game/mission/blocks';
 import { DEFAULT_ESCAPE_COPS, DifficultyTier, MissionDefinition, MissionManager, missionsFromLevel } from '../game/missions';
 import { resetGateProgress } from '../game/raceGates';
 import { nearestRoadNode } from '../game/roadRoute';
@@ -185,7 +186,7 @@ export class Simulation {
     this.city = createCitySim(options.bake ?? bakeLevel(level, catalog));
     this.missions = new MissionManager(missionsFromLevel(level), this.city.roadGraph);
     const first = this.missions.getCurrentMission();
-    this.city.setCircuitMode(first.kind === 'circuit');
+    this.city.setCircuitMode(closesStreets(first));
 
     this.vehicle = new RaycastVehicle(first.spawn.x, first.spawn.y, first.spawn.z, first.spawn.yawRad);
     this.vehicle.applyArchetype(getVehicleArchetype(options.vehicleId));
@@ -483,9 +484,9 @@ export class Simulation {
   private applyMissionStart(m: MissionDefinition): MissionDefinition {
     this.bust.clear();
     this.police.standDown(0);
-    // Rampage needs a fresh set of props: already-smashed props never count twice.
-    if (m.kind === 'rampage') this.resetArenaProps();
-    this.city.setCircuitMode(m.kind === 'circuit');
+    // Things already smashed never count twice.
+    if (stepOf(m)?.scene.freshProps) this.resetArenaProps();
+    this.city.setCircuitMode(closesStreets(m));
     this.car.teleport(m.spawn);
     this.showPlayerWhereItIs();
     this.vehicle.cleanShifts = 0;
@@ -998,11 +999,12 @@ export class Simulation {
     }
     this.police.roadblock = null;
     this.city.roadBarriers.clear();
-    if (m.kind !== 'escape') {
+    const escape = goalOf(m, 'lose-police');
+    if (!escape) {
       this.police.escape = null;
       return;
     }
-    const copCount = Math.min(cops.length, m.copCount ?? DEFAULT_ESCAPE_COPS);
+    const copCount = Math.min(cops.length, escape.cops ?? DEFAULT_ESCAPE_COPS);
     this.police.escape = { copCount, started: false };
     const fwdX = -Math.sin(m.spawn.yawRad);
     const fwdZ = -Math.cos(m.spawn.yawRad);

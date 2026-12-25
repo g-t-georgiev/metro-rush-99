@@ -4,7 +4,14 @@ import { Vec3 } from '../engine/math';
 import type { CityRoadGraph } from './cityBake';
 import { difficultyLevel } from './content/difficulty';
 import { DEFAULT_LEVEL } from './content/levels';
-import { advanceGates, courseDistance, forgetApproach, GateProgress, GateRules, gatesPassed, newGateProgress, RaceCourse, raceCourse, resetGateProgress, watchWrongWay } from './raceGates';
+import { limitOf, stepOf } from './mission/blocks';
+import { GateRun } from './mission/gateRun';
+import { goalJudge } from './mission/goals';
+import { freshCounters, type MissionCounters, type MissionMoment, type MissionRun } from './mission/judge';
+import { limitJudge } from './mission/limits';
+import type { GateRules, RaceCourse } from './raceGates';
+
+export { ESCAPE_BUST_SEC, TAIL_LOST_SEC, TAIL_SPOTTED_SEC } from './mission/limits';
 
 export type { DifficultyTier, MissionKind };
 
@@ -51,20 +58,6 @@ export interface MissionDefinition {
  */
 export type MissionFailReason = 'time' | 'wrecked' | 'cargo' | 'busted' | 'lost' | 'spotted';
 
-/** Mission kinds where a wreck ends the run at once; circuit, stunt and cruise tow and repair instead. */
-const WRECK_FAILS: ReadonlySet<MissionKind> = new Set<MissionKind>(['blitz', 'checkpoint', 'delivery', 'escape', 'tail']);
-/** What a wreck counts as, where it isn't plain 'wrecked'. */
-const WRECK_REASON: Partial<Record<MissionKind, MissionFailReason>> = { delivery: 'cargo', escape: 'busted', tail: 'lost' };
-
-/** Escape: seconds a cop in range of a slow player takes to make the arrest. */
-export const ESCAPE_BUST_SEC = MISSION_RULES.escape.bustSec;
-/** Escape: the chase counts from this long after the start, so the cops have time to get going. */
-const ESCAPE_GRACE_SEC = MISSION_RULES.escape.graceSec;
-/** Tail: seconds too far away before the car is lost, and too close before you are spotted. */
-export const TAIL_LOST_SEC = MISSION_RULES.tail.lostSec;
-export const TAIL_SPOTTED_SEC = MISSION_RULES.tail.spottedSec;
-const DEFAULT_FRAGILITY = MISSION_RULES.delivery.fragility;
-export const DEFAULT_ESCAPE_SEC = MISSION_RULES.escape.clearSec;
 /** Cops sent after the player in an escape mission whose file gives no count. */
 export const DEFAULT_ESCAPE_COPS = MISSION_RULES.escape.cops;
 
@@ -149,7 +142,7 @@ export interface MissionHudState {
 }
 
 /** Plain-data copy of a MissionManager's progress (used to survive a world rebuild). */
-export interface MissionProgressSnapshot {
+export interface MissionProgressSnapshot extends Partial<MissionCounters> {
   missionId: string;
   status: 'idle' | 'active' | 'completed' | 'failed';
   failReason?: MissionFailReason | null;
@@ -161,12 +154,6 @@ export interface MissionProgressSnapshot {
   racePosition: number;
   totalRacers: number;
   difficulty: DifficultyTier;
-  cargo?: number;
-  stuntScore?: number;
-  escapeClearSec?: number;
-  bustSec?: number;
-  tailFarSec?: number;
-  tailCloseSec?: number;
   /** The result has been put away. */
   resultCleared?: boolean;
   /** When each gate was passed; left out of the rewind buffer, whose manager still has them. */
@@ -251,23 +238,21 @@ export function missionsFromLevel(level: Level): MissionDefinition[] {
 /** Missions of the level the game loads (`content/levels/<id>/level.json`). */
 export const CITY_MISSIONS: readonly MissionDefinition[] = missionsFromLevel(DEFAULT_LEVEL);
 
-/** Raced to the last gate; the rest have their own ends, or none. */
-const isGateRace = (kind: MissionKind): boolean => kind === 'blitz' || kind === 'checkpoint' || kind === 'circuit';
-
 const NO_WORLD: MissionWorldState = emptyWorldState();
 
-/** The player moving further than this in a step was put there (a reset, a rewind), not driving. */
-const JUMP_M = 6;
-/** A gate's split stays on the HUD this long. */
-const SPLIT_SHOWN_SEC = 4;
-
+/**
+ * Drives the mission the player is in. Its blocks (`stepOf`) say how each goal
+ * and limit stands; only this class starts, wins or loses it.
+ */
 export class MissionManager {
   /** `graph` is the level's roads, which give each gate its direction and width. */
   constructor(
     private readonly missions: readonly MissionDefinition[] = CITY_MISSIONS,
-    private readonly graph: CityRoadGraph | null = null,
+    graph: CityRoadGraph | null = null,
   ) {
     if (missions.length === 0) throw new Error('MissionManager needs at least one mission');
+    this.gates = new GateRun(graph);
+    this.gates.onPassed = () => this.onCheckpointCleared?.();
   }
 
   private currentMissionIndex = 0;
@@ -278,16 +263,7 @@ export class MissionManager {
    */
   private status: 'idle' | 'active' | 'completed' | 'failed' = 'idle';
   private failReason: MissionFailReason | null = null;
-  private readonly progress: GateProgress = newGateProgress();
-  /** Where the player was last step; null before the first and after a restore. */
-  private last: { x: number; z: number } | null = null;
-  /** Mission time at each gate passed, over all laps. */
-  private splits: number[] = [];
-  /** This session's fastest finished run of each mission, by its gates. */
-  private readonly bestRuns = new Map<string, { timeSec: number; splits: readonly number[] }>();
-  /** A new best, kept back until the next start so the finish still compares with the old one. */
-  private finishedRun: { id: string; timeSec: number; splits: readonly number[] } | null = null;
-  private reference: readonly number[] | null = null;
+  private readonly gates: GateRun;
   private elapsedSec = 0;
   private baselineSmashed = 0;
   private lastSmashCount = 0;
@@ -295,16 +271,8 @@ export class MissionManager {
   private totalRacers = 1;
   /** The result of the event that ended has been put away. */
   private cleared = false;
-  /** Delivery: cargo condition, 100 = mint. */
-  private cargo = 100;
-  private stuntScore = 0;
-  /** Escape: seconds in a row with no cop chasing; seconds a cop has been close. */
-  private escapeClearSec = 0;
-  private bustSec = 0;
-  /** Tail: seconds too far from / too close to the target. */
-  private tailFarSec = 0;
-  private tailCloseSec = 0;
-  /** Tail: where the target was last step (for the HUD and the distance checks). */
+  private readonly counters: MissionCounters = freshCounters();
+  /** Where the car to follow was last step. */
   private tailPos: { x: number; z: number } | null = null;
   public difficulty: DifficultyTier = DEFAULT_DIFFICULTY;
 
@@ -338,24 +306,17 @@ export class MissionManager {
 
   /** The current mission's gates and the road between them. */
   public get course(): RaceCourse {
-    const mission = this.getCurrentMission();
-    if (this.courseOf !== mission) {
-      this.courseOf = mission;
-      this.currentCourse = raceCourse(mission, this.graph);
-    }
-    return this.currentCourse!;
+    return this.gates.course(this.getCurrentMission());
   }
-  private courseOf: MissionDefinition | null = null;
-  private currentCourse: RaceCourse | null = null;
 
   /** Gate times to compare with instead of this session's best run (a time trial's ghost); null for that best. */
   public setReferenceSplits(splits: readonly number[] | null): void {
-    this.reference = splits;
+    this.gates.reference = splits;
   }
 
   /** Metres of the course the player has done, for the standings. */
   public playerCourseDistance(x: number, z: number): number {
-    return courseDistance(this.course, this.progress, x, z);
+    return this.gates.distance(this.getCurrentMission(), x, z);
   }
 
   /** Every mission of the level, in its order. */
@@ -387,11 +348,7 @@ export class MissionManager {
 
   public restartCurrentMission(currentPropsSmashed: number): MissionDefinition {
     const mission = this.getCurrentMission();
-    resetGateProgress(this.progress);
-    if (this.finishedRun) this.bestRuns.set(this.finishedRun.id, this.finishedRun);
-    this.finishedRun = null;
-    this.last = null;
-    this.splits = [];
+    this.gates.reset();
     this.elapsedSec = 0;
     this.baselineSmashed = currentPropsSmashed;
     this.lastSmashCount = currentPropsSmashed;
@@ -400,12 +357,7 @@ export class MissionManager {
     this.cleared = false;
     this.racePosition = 1;
     this.totalRacers = mission.hasRivals ? 4 : 1;
-    this.cargo = 100;
-    this.stuntScore = 0;
-    this.escapeClearSec = 0;
-    this.bustSec = 0;
-    this.tailFarSec = 0;
-    this.tailCloseSec = 0;
+    Object.assign(this.counters, freshCounters());
     this.tailPos = mission.tail ? { x: mission.tail.start.x, z: mission.tail.start.z } : null;
     return mission;
   }
@@ -425,7 +377,7 @@ export class MissionManager {
       difficulty: this.difficulty,
     } as MissionProgressSnapshot;
     this.snapshotInto(out);
-    out.splits = [...this.splits];
+    out.splits = [...this.gates.splits];
     return out;
   }
 
@@ -433,20 +385,15 @@ export class MissionManager {
     out.missionId = this.getCurrentMission().id;
     out.status = this.status;
     out.failReason = this.failReason;
-    out.checkpointIndex = this.progress.checkpointIndex;
-    out.currentLap = this.progress.lap;
+    out.checkpointIndex = this.gates.progress.checkpointIndex;
+    out.currentLap = this.gates.progress.lap;
     out.elapsedSec = this.elapsedSec;
     out.baselineSmashed = this.baselineSmashed;
     out.lastSmashCount = this.lastSmashCount;
     out.racePosition = this.racePosition;
     out.totalRacers = this.totalRacers;
     out.difficulty = this.difficulty;
-    out.cargo = this.cargo;
-    out.stuntScore = this.stuntScore;
-    out.escapeClearSec = this.escapeClearSec;
-    out.bustSec = this.bustSec;
-    out.tailFarSec = this.tailFarSec;
-    out.tailCloseSec = this.tailCloseSec;
+    Object.assign(out, this.counters);
     out.resultCleared = this.cleared;
   }
 
@@ -456,27 +403,15 @@ export class MissionManager {
     this.currentMissionIndex = idx;
     this.status = s.status;
     this.failReason = s.failReason ?? (s.status === 'failed' ? 'time' : null);
-    // A level reloaded from the editor may have fewer checkpoints than when the snapshot was taken.
-    const p = this.progress;
-    p.checkpointIndex = Math.min(s.checkpointIndex, this.missions[idx].checkpoints.length);
-    p.lap = s.currentLap;
-    p.finished = s.status === 'completed';
-    forgetApproach(p);
-    this.last = null;
-    // A rewind goes back over gates already timed: the later ones are to be passed again.
-    this.splits = (s.splits ?? this.splits).slice(0, gatesPassed(this.course, p));
+    this.gates.restore(this.missions[idx], s.checkpointIndex, s.currentLap, s.status === 'completed', s.splits ?? null);
     this.elapsedSec = s.elapsedSec;
     this.baselineSmashed = s.baselineSmashed;
     this.lastSmashCount = s.lastSmashCount;
     this.racePosition = s.racePosition;
     this.totalRacers = s.totalRacers;
     this.difficulty = s.difficulty;
-    this.cargo = s.cargo ?? 100;
-    this.stuntScore = s.stuntScore ?? 0;
-    this.escapeClearSec = s.escapeClearSec ?? 0;
-    this.bustSec = s.bustSec ?? 0;
-    this.tailFarSec = s.tailFarSec ?? 0;
-    this.tailCloseSec = s.tailCloseSec ?? 0;
+    const fresh = freshCounters();
+    for (const key of Object.keys(fresh) as (keyof MissionCounters)[]) this.counters[key] = s[key] ?? fresh[key];
     this.cleared = s.resultCleared ?? false;
   }
 
@@ -492,12 +427,12 @@ export class MissionManager {
   }
 
   public getPlayerRaceProgress(): number {
-    return gatesPassed(this.course, this.progress);
+    return this.gates.passed(this.getCurrentMission());
   }
 
   public step(
     playerPos: Readonly<Vec3>,
-    playerForward: Readonly<Vec3>,
+    _playerForward: Readonly<Vec3>,
     currentPropsSmashed: number,
     dt: number,
     playerStarted = true,
@@ -511,118 +446,61 @@ export class MissionManager {
       this.status = 'active';
     }
 
-    if (this.status !== 'active' || mission.kind === 'cruise') {
+    const step = stepOf(mission);
+    if (this.status !== 'active' || !step) return;
+
+    // Where a wreck ends the mission it does so on the spot; elsewhere the car is repaired and goes on.
+    const wreck = playerWrecked && limitOf(mission, 'wreck');
+    if (wreck) {
+      this.fail(wreck.result);
       return;
     }
 
-    // Spec: in Blitz and Checkpoint a disabled car loses the race on the spot.
-    if (playerWrecked && WRECK_FAILS.has(mission.kind)) {
-      this.fail(WRECK_REASON[mission.kind] ?? 'wrecked');
-      return;
-    }
-
-    const from = this.elapsedSec;
+    const now: MissionMoment = { pos: playerPos, dt, fromSec: this.elapsedSec, world };
     this.elapsedSec += dt;
-
-    const effectiveLimit = this.getDifficultyTimeLimit(mission);
-    const late = effectiveLimit > 0 && this.elapsedSec >= effectiveLimit;
-    if (this.throughGates(mission)) {
-      if (mission.kind === 'delivery') {
-        this.cargo = Math.max(0, this.cargo - world.damageTaken * (mission.fragility ?? DEFAULT_FRAGILITY));
-        if (this.cargo <= 0) {
-          this.fail('cargo');
-          return;
-        }
-      }
-      this.passGates(playerPos, from);
-      // Over the line in the same step the clock ran out in: what counts is which came first.
-      if (this.progress.finished && !(late && this.progress.lastGateTime >= effectiveLimit)) {
-        this.elapsedSec = this.progress.lastGateTime;
-        this.finishRun(mission, currentPropsSmashed);
-        return;
-      }
-    }
-    if (late) {
+    const allowed = this.getDifficultyTimeLimit(mission);
+    const late = allowed > 0 && this.elapsedSec >= allowed;
+    const goals = step.goals.map((goal) => ({ goal, judge: goalJudge(goal) }));
+    // Once the time is up, only a finish line crossed within this very step still counts.
+    if (late && !goals.some(({ judge }) => judge.timed)) {
       this.fail('time');
       return;
     }
 
-    if (mission.kind === 'stunt') {
-      this.stuntScore += world.stuntPoints;
-      if (this.stuntScore >= (mission.targetScore ?? 1)) this.complete(mission, currentPropsSmashed);
+    const run = this.run(mission);
+    for (const { judge } of goals) judge.watch?.(run, now);
+    this.tailPos = run.tailPos;
+    const reasons = step.limits.flatMap((limit) => limitJudge(limit)?.broken(limit, run, now) ?? []);
+    if (reasons.length > 0) {
+      this.fail(reasons[0]);
       return;
     }
 
-    if (mission.kind === 'escape') {
-      if (world.copClose) this.bustSec += dt;
-      else this.bustSec = Math.max(0, this.bustSec - dt);
-      if (this.bustSec >= ESCAPE_BUST_SEC) {
-        this.fail('busted');
-        return;
-      }
-      this.escapeClearSec = world.copsChasing > 0 || this.elapsedSec < ESCAPE_GRACE_SEC ? 0 : this.escapeClearSec + dt;
-      if (this.escapeClearSec >= (mission.escapeSec ?? DEFAULT_ESCAPE_SEC)) this.complete(mission, currentPropsSmashed);
-      return;
-    }
-
-    if (mission.kind === 'tail') {
-      const t = world.tailTarget;
-      const tail = mission.tail;
-      if (!t || !tail) return;
-      this.tailPos = { x: t.x, z: t.z };
-      this.progress.checkpointIndex = Math.min(t.stopIndex, mission.checkpoints.length);
-      const dist = Math.hypot(playerPos.x - t.x, playerPos.z - t.z);
-      this.tailFarSec = dist > tail.maxDistanceM ? this.tailFarSec + dt : Math.max(0, this.tailFarSec - dt * 2);
-      this.tailCloseSec = dist < tail.minDistanceM ? this.tailCloseSec + dt : Math.max(0, this.tailCloseSec - dt);
-      if (this.tailFarSec >= TAIL_LOST_SEC) this.fail('lost');
-      else if (this.tailCloseSec >= TAIL_SPOTTED_SEC) this.fail('spotted');
-      else if (t.arrived && dist <= tail.maxDistanceM) this.complete(mission, currentPropsSmashed);
-      return;
-    }
-
-    if (mission.kind === 'rampage') {
-      const smashedDelta = currentPropsSmashed - this.baselineSmashed;
-      if (smashedDelta >= (mission.targetSmashCount ?? 15)) {
-        this.status = 'completed';
-        this.onMissionCompleted?.(mission, this.elapsedSec, smashedDelta, true);
-      }
-      return;
-    }
-    void playerForward;
+    const times = goals.map(({ goal, judge }) => judge.reached(goal, run, now));
+    const reached = times.filter((time) => time !== null);
+    const doneAt = reached.length === times.length ? Math.max(...reached) : step.need === 'any' && reached.length > 0 ? Math.min(...reached) : null;
+    if (doneAt !== null && !(late && doneAt >= allowed)) {
+      this.elapsedSec = doneAt;
+      this.complete(mission, !mission.hasRivals || this.racePosition === 1 || !goals.some(({ judge }) => judge.raced));
+    } else if (late) this.fail('time');
   }
 
-  /** The kinds driven gate to gate. */
-  private throughGates(mission: MissionDefinition): boolean {
-    return mission.checkpoints.length > 0 && (mission.kind === 'delivery' || isGateRace(mission.kind));
+  /** The current run as its blocks see it. */
+  private run(mission: MissionDefinition): MissionRun {
+    return {
+      mission,
+      gates: this.gates,
+      counters: this.counters,
+      elapsedSec: this.elapsedSec,
+      smashed: this.lastSmashCount - this.baselineSmashed,
+      tailPos: this.tailPos,
+    };
   }
 
-  /** The player's drive over this step, from `from` on the clock, through whatever gates it met. */
-  private passGates(pos: Readonly<Vec3>, from: number): void {
-    const jumped = !this.last || Math.hypot(pos.x - this.last.x, pos.z - this.last.z) > JUMP_M;
-    const a = jumped ? pos : this.last!;
-    if (jumped) forgetApproach(this.progress);
-    const passed = advanceGates(this.course, this.progress, a.x, a.z, pos.x, pos.z, from, this.elapsedSec, {
-      onPass: (_gate, _lap, time) => this.splits.push(time),
-    });
-    watchWrongWay(this.course, this.progress, a.x, a.z, pos.x, pos.z);
-    this.last = { x: pos.x, z: pos.z };
-    for (let i = 0; i < passed; i++) this.onCheckpointCleared?.();
-  }
-
-  /** The last gate is passed: won, unless rivals got there first. */
-  private finishRun(mission: MissionDefinition, currentPropsSmashed: number): void {
+  private complete(mission: MissionDefinition, won: boolean): void {
     this.status = 'completed';
-    const best = this.bestRuns.get(mission.id);
-    if (this.splits.length === mission.checkpoints.length * this.course.laps && (!best || this.elapsedSec < best.timeSec)) {
-      this.finishedRun = { id: mission.id, timeSec: this.elapsedSec, splits: [...this.splits] };
-    }
-    const wonRace = !mission.hasRivals || this.racePosition === 1;
-    this.onMissionCompleted?.(mission, this.elapsedSec, currentPropsSmashed - this.baselineSmashed, wonRace);
-  }
-
-  private complete(mission: MissionDefinition, currentPropsSmashed: number): void {
-    this.status = 'completed';
-    this.onMissionCompleted?.(mission, this.elapsedSec, currentPropsSmashed - this.baselineSmashed, true);
+    this.gates.keepIfBest(mission, this.elapsedSec);
+    this.onMissionCompleted?.(mission, this.elapsedSec, this.lastSmashCount - this.baselineSmashed, won);
   }
 
   private fail(reason: MissionFailReason): void {
@@ -632,13 +510,10 @@ export class MissionManager {
 
   public getHudState(playerPos: Readonly<Vec3>, playerForward: Readonly<Vec3>): MissionHudState {
     const mission = this.getCurrentMission();
-    // Escape and stunt have no place to drive to; a tail follows the car, not its stops.
-    const noTarget = mission.kind === 'escape' || mission.kind === 'stunt';
-    const stop = noTarget ? null : (mission.checkpoints[this.progress.checkpointIndex] ?? null);
-    const cp =
-      mission.kind === 'tail' && this.tailPos && stop
-        ? { ...this.tailPos, radius: 6, label: `Tail them to ${stop.label}` }
-        : stop;
+    const run = this.run(mission);
+    const goals = stepOf(mission)?.goals ?? [];
+    let cp: MissionCheckpoint | null = null;
+    for (const goal of goals) cp ??= goalJudge(goal).target(run);
     const targetPosition = cp ? { x: cp.x, y: 0, z: cp.z } : null;
 
     let distanceMeters = 0;
@@ -662,9 +537,9 @@ export class MissionManager {
       kind: mission.kind,
       status: this.status,
       failReason: this.failReason,
-      checkpointIndex: this.progress.checkpointIndex,
+      checkpointIndex: this.gates.progress.checkpointIndex,
       totalCheckpoints: mission.checkpoints.length,
-      lap: this.progress.lap,
+      lap: this.gates.progress.lap,
       totalLaps: mission.laps ?? 1,
       racePosition: this.racePosition,
       totalRacers: this.totalRacers,
@@ -672,51 +547,29 @@ export class MissionManager {
       elapsedSec: this.elapsedSec,
       targetPosition,
       targetRadius: cp?.radius ?? 0,
-      targetLabel: cp?.label ?? (mission.kind === 'cruise' ? 'Free Roam' : 'Complete'),
+      targetLabel: cp?.label ?? (goals.length === 0 ? 'Free Roam' : 'Complete'),
       distanceMeters,
       bearingRad,
       smashGoal: mission.targetSmashCount ?? 0,
       smashProgress: Math.max(0, this.lastSmashCount - this.baselineSmashed),
-      objective: this.objective(mission, distanceMeters),
-      wrongWay: this.status === 'active' && this.progress.wrongWay,
-      split: this.eventRunning || this.resultShown ? this.split(mission) : null,
+      objective: this.objective(run, distanceMeters),
+      wrongWay: this.status === 'active' && this.gates.progress.wrongWay,
+      split: this.eventRunning || this.resultShown ? this.gates.split(mission, this.elapsedSec, this.status === 'active') : null,
       resultShown: this.resultShown,
     };
   }
 
-  /** The last gate's time, while it is news. */
-  private split(mission: MissionDefinition): GateSplitHud | null {
-    const gate = this.splits.length;
-    if (gate === 0 || (this.status === 'active' && this.elapsedSec - this.splits[gate - 1] > SPLIT_SHOWN_SEC)) return null;
-    const timeSec = this.splits[gate - 1];
-    const best = (this.reference ?? this.bestRuns.get(mission.id)?.splits)?.[gate - 1];
-    return { gate, label: mission.checkpoints[(gate - 1) % mission.checkpoints.length].label, timeSec, deltaSec: best === undefined ? null : timeSec - best };
-  }
-
-  /** The progress line of the kinds that have one. */
-  private objective(mission: MissionDefinition, distanceMeters: number): MissionObjectiveHud | null {
-    switch (mission.kind) {
-      case 'delivery':
-        return { label: 'Cargo', value: `${Math.ceil(this.cargo)}%`, meter: this.cargo / 100, danger: this.cargo < 35 };
-      case 'stunt': {
-        const goal = mission.targetScore ?? 1;
-        return { label: 'Stunt score', value: `${Math.floor(this.stuntScore)} / ${goal}`, meter: Math.min(1, this.stuntScore / goal), danger: false };
-      }
-      case 'escape': {
-        const need = mission.escapeSec ?? DEFAULT_ESCAPE_SEC;
-        if (this.bustSec > 0) return { label: 'Busted in', value: `${(ESCAPE_BUST_SEC - this.bustSec).toFixed(1)}s`, meter: this.bustSec / ESCAPE_BUST_SEC, danger: true };
-        if (this.escapeClearSec > 0) return { label: 'Lying low', value: `${this.escapeClearSec.toFixed(1)} / ${need}s`, meter: this.escapeClearSec / need, danger: false };
-        return { label: 'Wanted', value: 'Lose the police', meter: null, danger: true };
-      }
-      case 'tail': {
-        const tail = mission.tail;
-        if (!tail) return null;
-        if (this.tailCloseSec > 0) return { label: 'Too close', value: `${distanceMeters} m`, meter: this.tailCloseSec / TAIL_SPOTTED_SEC, danger: true };
-        if (this.tailFarSec > 0) return { label: 'Losing them', value: `${distanceMeters} m`, meter: this.tailFarSec / TAIL_LOST_SEC, danger: true };
-        return { label: 'Distance', value: `${distanceMeters} m (${Math.round(tail.minDistanceM)}-${Math.round(tail.maxDistanceM)})`, meter: null, danger: false };
-      }
-      default:
-        return null;
+  /** The line of the block with something to say: a limit in danger before a goal under way. */
+  private objective(run: MissionRun, distanceM: number): MissionObjectiveHud | null {
+    const step = stepOf(run.mission);
+    for (const limit of step?.limits ?? []) {
+      const line = limitJudge(limit)?.hud?.(limit, run, distanceM);
+      if (line) return line;
     }
+    for (const goal of step?.goals ?? []) {
+      const line = goalJudge(goal).hud?.(goal, run, distanceM);
+      if (line) return line;
+    }
+    return null;
   }
 }
