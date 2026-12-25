@@ -1,0 +1,67 @@
+import type { Vec3 } from '../../engine/math';
+import type { MissionCheckpoint, MissionDefinition, MissionFailReason, MissionObjectiveHud, MissionWorldState } from '../missions';
+import type { GateRun } from './gateRun';
+
+/** What the blocks count over a run. Plain data, saved and put back as it is. */
+export interface MissionCounters {
+  /** Cargo condition, 100 = mint. */
+  cargo: number;
+  stuntScore: number;
+  /** Seconds in a row with no cop chasing; seconds a cop has been close. */
+  escapeClearSec: number;
+  bustSec: number;
+  /** Seconds too far from / too close to the car ahead. */
+  tailFarSec: number;
+  tailCloseSec: number;
+}
+
+export const freshCounters = (): MissionCounters => ({ cargo: 100, stuntScore: 0, escapeClearSec: 0, bustSec: 0, tailFarSec: 0, tailCloseSec: 0 });
+
+/** A mission being driven, as its blocks see it. */
+export interface MissionRun {
+  readonly mission: MissionDefinition;
+  readonly gates: GateRun;
+  readonly counters: MissionCounters;
+  /** Seconds on the mission's clock. */
+  elapsedSec: number;
+  /** Things smashed since the start. */
+  smashed: number;
+  /** Where the car to follow was last step. */
+  tailPos: { x: number; z: number } | null;
+}
+
+/** What happened this step. */
+export interface MissionMoment {
+  pos: Readonly<Vec3>;
+  dt: number;
+  /** The mission's clock before this step. */
+  fromSec: number;
+  world: MissionWorldState;
+}
+
+/**
+ * How one type of goal is judged. A judge keeps nothing of its own and never
+ * ends a mission: it says how things stand, and `MissionManager` decides.
+ */
+export interface GoalJudge<G> {
+  /** It knows the very moment it was reached, so it can still beat a clock that ran out in the same step. */
+  readonly timed?: boolean;
+  /** Reached before the rivals, or not won. */
+  readonly raced?: boolean;
+  /** Called first in a step, before the limits are judged. */
+  watch?(run: MissionRun, now: MissionMoment): void;
+  /** The mission time it was reached at, or null. */
+  reached(goal: G, run: MissionRun, now: MissionMoment): number | null;
+  /** Where to drive now; null for nowhere in particular. */
+  target(run: MissionRun): MissionCheckpoint | null;
+  /** Its line on the HUD, if it has one. */
+  hud?(goal: G, run: MissionRun, distanceM: number): MissionObjectiveHud | null;
+}
+
+/** How one type of limit is judged: like a goal, it only reports. */
+export interface LimitJudge<L> {
+  /** Why the mission has failed, or null. */
+  broken(limit: L, run: MissionRun, now: MissionMoment): MissionFailReason | null;
+  /** Its line on the HUD while there is something to say; it goes before the goal's. */
+  hud?(limit: L, run: MissionRun, distanceM: number): MissionObjectiveHud | null;
+}

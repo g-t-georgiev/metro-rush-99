@@ -56,7 +56,7 @@ describe('missions as blocks', () => {
     expect(of('stunt')).toEqual({ goal: 'stunts', limits: ['time'], closed: false, rivals: false });
     expect(of('delivery')).toEqual({ goal: 'gates', limits: ['time', 'wreck:cargo', 'cargo'], closed: false, rivals: false });
     expect(of('escape')).toEqual({ goal: 'lose-police', limits: ['time', 'wreck:busted', 'arrest'], closed: false, rivals: false });
-    expect(of('tail')).toEqual({ goal: 'follow', limits: ['time', 'wreck:lost', 'target-lost', 'target-alarmed'], closed: false, rivals: false });
+    expect(of('tail')).toEqual({ goal: 'follow', limits: ['time', 'wreck:lost', 'target-alarmed', 'target-lost'], closed: false, rivals: false });
   });
 
   test('the numbers of a mission end up in its blocks', () => {

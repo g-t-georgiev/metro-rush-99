@@ -1,4 +1,5 @@
 import { MISSION_RULES } from '../game/content/missionRules';
+import { closesStreets } from '../game/mission/blocks';
 import { ECSWorld, System, SystemContext } from '@metro/shared';
 import { PlayerVehicleComponent } from './components';
 import { CityResource, MissionResource } from './resources';
@@ -25,7 +26,7 @@ export class FreeRoamSystem extends System {
     const city = world.getResource(CityResource)?.city;
     const players = world.query(PlayerVehicleComponent);
     if (!manager || !city || players.length === 0 || this.held) return;
-    city.setCircuitMode(manager.eventRunning && manager.getCurrentMission().kind === 'circuit');
+    city.setCircuitMode(manager.eventRunning && closesStreets(manager.getCurrentMission()));
 
     const { position } = world.requireComponent(players[0], PlayerVehicleComponent).vehicle;
     if (!manager.resultShown) {
