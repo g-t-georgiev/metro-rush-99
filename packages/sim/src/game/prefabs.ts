@@ -189,7 +189,7 @@ export class EntityFactory {
 
   /** Rivals start parked and inactive; a race mission switches them on. */
   public spawnRivals(): EntityId[] {
-    return this.population.rivals.map(({ name, spec, speedMs, carClass }) => {
+    return this.population.rivals.map(({ name, spec, speedMs, carClass, character }) => {
       const eid = this.ecs.createEntity();
       this.addVehicleParts(eid, {
         body: makeBody(-30, restRideHeight(spec), 60, spec.mass, RIVAL_RADIUS, spec),
@@ -200,7 +200,7 @@ export class EntityFactory {
         shadow: vehicleShadow(spec),
         active: false,
       });
-      this.ecs.addComponent(eid, RivalBrainComponent, new RivalBrainComponent(name, speedMs, carClass));
+      this.ecs.addComponent(eid, RivalBrainComponent, new RivalBrainComponent(name, speedMs, carClass, character));
       return eid;
     });
   }

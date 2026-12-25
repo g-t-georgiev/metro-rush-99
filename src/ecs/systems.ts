@@ -1079,8 +1079,10 @@ export class WebGLRenderSystem extends System {
       tf.node.updateWorldMatrix();
       const alpha = remote.ghost ? 0.5 : clamp(remote.ghostAlpha, 0, 1);
       const castShadow = !remote.ghost && alpha >= 0.95;
-      const remoteBrake = clamp(remote.brake, 0, 1);
-      const remoteHeadlights = remote.headlightsKnown
+      const remoteBrake = remote.wrecked ? 0 : clamp(remote.brake, 0, 1);
+      const remoteHeadlights = remote.wrecked
+        ? -1
+        : remote.headlightsKnown
         ? remote.headlightsOn
           ? 1
           : 0
@@ -1159,7 +1161,7 @@ export class WebGLRenderSystem extends System {
     const remotes = world.query(RemoteVehicleComponent);
     for (let i = 0; i < remotes.length; i++) {
       const remote = world.requireComponent(remotes[i], RemoteVehicleComponent);
-      if (remote.ghost || remote.outOfBubble || remote.ghostAlpha <= 0.03) continue;
+      if (remote.ghost || remote.wrecked || remote.outOfBubble || remote.ghostAlpha <= 0.03) continue;
       const remoteK = remote.headlightsKnown ? (remote.headlightsOn ? Math.max(carK, 0.75) : 0) : carK;
       if (remoteK <= 0.01) continue;
       const m = remote.bodyNode.worldMatrix;

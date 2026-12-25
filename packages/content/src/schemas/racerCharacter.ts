@@ -1,0 +1,35 @@
+import { z } from 'zod';
+import { ContentFormat } from '../kinds';
+import { header, Positive, Unit } from './common';
+
+const Times = Positive.min(0.7).max(1.4);
+
+/**
+ * A kind of racing driver (`content/catalog/characters/<id>.json`). Race rivals
+ * name theirs in the level; street racers get one each in turn. The difficulty
+ * says how good rivals are, the character how they differ: every number under
+ * `race` is times what the difficulty gives, so keep them balanced round 1.
+ */
+export const RacerCharacter = z.strictObject({
+  ...header(ContentFormat.RacerCharacter),
+  name: z.string().min(1).max(20),
+  description: z.string().min(1).max(160),
+  race: z
+    .strictObject({
+      topSpeed: Times.describe('speed on the straights'),
+      cornering: Times.describe('grip they trust in a bend; no driver goes over what the tires hold'),
+      braking: Times.describe('above 1 they brake earlier for a bend, below 1 later'),
+      aggression: Times.describe('how readily they pull out to overtake and close the door'),
+      startPace: Times.describe('speed, corners too, at the start of a race'),
+      endPace: Times.describe('and at its end; it goes from one to the other on the way'),
+    })
+    .describe('in a race, times what the difficulty gives'),
+  street: z
+    .strictObject({
+      aggression: Unit.describe('eagerness to overtake and to take up a challenge'),
+      cornering: Unit.describe('pace through corners'),
+      topSpeed: Times.describe('times the pace of their car'),
+    })
+    .describe('as a street racer in free roam'),
+});
+export type RacerCharacter = z.infer<typeof RacerCharacter>;

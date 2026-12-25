@@ -1,0 +1,10 @@
+{
+  "$schema": "../../schema/racer-character.schema.json",
+  "format": "metro-rush/racer-character",
+  "version": 1,
+  "id": "hothead",
+  "name": "Hothead",
+  "description": "Brakes late, dives into every gap and is off like a shot, but tires towards the end.",
+  "race": {"topSpeed": 1, "cornering": 1.02, "braking": 0.94, "aggression": 1.3, "startPace": 1.05, "endPace": 0.95},
+  "street": {"aggression": 0.98, "cornering": 0.6, "topSpeed": 1.08}
+}

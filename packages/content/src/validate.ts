@@ -5,6 +5,7 @@ import { checkLevelReferences, Level } from './schemas/level';
 import { MissionRules } from './schemas/missionRules';
 import { PedestrianPrefab } from './schemas/pedestrian';
 import { PoliceTuning } from './schemas/policeTuning';
+import { RacerCharacter } from './schemas/racerCharacter';
 import { PeopleTuning } from './schemas/peopleTuning';
 import { RacerTuning } from './schemas/racerTuning';
 import { SoundDefinition } from './schemas/sound';
@@ -28,6 +29,7 @@ export const CONTENT_SCHEMAS = {
   [ContentFormat.PoliceTuning]: PoliceTuning,
   [ContentFormat.Difficulty]: DifficultyLevel,
   [ContentFormat.RacerTuning]: RacerTuning,
+  [ContentFormat.RacerCharacter]: RacerCharacter,
   [ContentFormat.PeopleTuning]: PeopleTuning,
   [ContentFormat.MissionRules]: MissionRules,
   [ContentFormat.StreetRules]: StreetRules,

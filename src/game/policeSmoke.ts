@@ -1,6 +1,8 @@
 import type { ECSWorld } from '@metro/shared';
-import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent } from '@metro/sim/ecs/components';
-import { quat, vec3 } from '@metro/sim/engine/math';
+import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent, TransformComponent } from '@metro/sim/ecs/components';
+import { type Quat, quat, type Vec3, vec3 } from '@metro/sim/engine/math';
+import { findVehicleSpec } from '@metro/sim/game/vehicles';
+import { RemoteVehicleComponent } from '../ecs/presentationComponents';
 
 /** From this share of its health down a police car smokes, as the player's does. */
 const SMOKES_FROM = 0.72;
@@ -13,11 +15,30 @@ const RANGE_M = 160;
 
 const fwd = vec3.create();
 
+type Puff = (x: number, y: number, z: number, healthRatio: number) => void;
+
+function bonnetPuff(at: Readonly<Vec3>, rotation: Readonly<Quat>, halfLength: number, health: number, puff: Puff): void {
+  quat.getForward(fwd, rotation);
+  const ahead = halfLength * 0.6;
+  puff(at.x + fwd.x * ahead, at.y + 0.3, at.z + fwd.z * ahead, health);
+}
+
+/** One step's smoke from the wrecks among the cars of a replay. */
+export function replayWreckSmoke(world: ECSWorld, eye: { x: number; z: number }, puff: Puff, random: () => number = Math.random): void {
+  for (const id of world.query(RemoteVehicleComponent, TransformComponent)) {
+    const { wrecked, outOfBubble, vehicleId } = world.requireComponent(id, RemoteVehicleComponent);
+    if (!wrecked || outOfBubble || random() >= WRECK_PUFFS) continue;
+    const { position, rotation } = world.requireComponent(id, TransformComponent);
+    if (Math.hypot(position.x - eye.x, position.z - eye.z) > RANGE_M) continue;
+    bonnetPuff(position, rotation, findVehicleSpec(vehicleId ?? '')?.halfLength ?? 2.2, 0, puff);
+  }
+}
+
 /** One step's smoke from the bonnets of damaged police cars: a wisp from a hurt one, a dark plume from a wreck. */
 export function policeSmoke(
   world: ECSWorld,
   eye: { x: number; z: number },
-  puff: (x: number, y: number, z: number, healthRatio: number) => void,
+  puff: Puff,
   random: () => number = Math.random,
 ): void {
   const cops = world.query(PoliceBrainComponent, KinematicBodyComponent);
@@ -31,8 +52,6 @@ export function policeSmoke(
     if (health >= SMOKES_FROM) continue;
     const puffs = wrecked ? WRECK_PUFFS : HURT_PUFFS + (WORN_PUFFS - HURT_PUFFS) * (1 - health / SMOKES_FROM);
     if (random() >= puffs) continue;
-    quat.getForward(fwd, vehicle.rotation);
-    const ahead = vehicle.config.halfLength * 0.6;
-    puff(body.position.x + fwd.x * ahead, body.position.y + 0.3, body.position.z + fwd.z * ahead, health);
+    bonnetPuff(body.position, vehicle.rotation, vehicle.config.halfLength, health, puff);
   }
 }
