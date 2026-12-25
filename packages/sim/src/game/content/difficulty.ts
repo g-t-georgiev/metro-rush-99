@@ -14,3 +14,9 @@ const byTier = new Map(DIFFICULTY_LEVELS.map((level) => [level.id, level]));
 
 /** The numbers one difficulty plays by. */
 export const difficultyLevel = (tier: DifficultyTier): DifficultyLevel => byTier.get(tier)!;
+
+/** The difficulty `steps` harder than this one (easier below 0), as far as there are any. */
+export function shiftedTier(tier: DifficultyTier, steps: number): DifficultyTier {
+  const at = DIFFICULTY_TIERS.indexOf(tier) + steps;
+  return DIFFICULTY_TIERS[Math.min(DIFFICULTY_TIERS.length - 1, Math.max(0, at))];
+}

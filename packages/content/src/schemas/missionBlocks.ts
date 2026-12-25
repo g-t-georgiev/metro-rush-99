@@ -75,10 +75,17 @@ export const Limit = z.discriminatedUnion('type', [
 export type Limit = z.infer<typeof Limit>;
 export type LimitType = Limit['type'];
 
+/** What the police do while the step runs. `off`: they are about, but mind nothing the player does. */
+export const POLICE_ORDERS = ['off', 'normal'] as const;
+/** Steps of difficulty the police are moved by; past the easiest or the hardest there is nothing more. */
+export const PoliceShift = z.number().int().min(-2).max(2);
+
 /** What is the city like? */
 export const Scene = z.strictObject({
   rivals: z.boolean().default(false),
   streets: z.enum(['open', 'closed']).default('open').describe('closed: the level\'s circuit barriers are up'),
+  police: z.enum(POLICE_ORDERS).default('normal'),
+  policeShift: PoliceShift.default(0).describe('police this many steps harder (or easier, below 0) than the player\'s difficulty'),
   freshProps: z.boolean().default(false).describe('everything breakable is put back at the start'),
 });
 export type Scene = z.infer<typeof Scene>;

@@ -1,5 +1,5 @@
 import { MISSION_RULES } from './content/missionRules';
-import { type ArrestResult, type CarClass, DEFAULT_DIFFICULTY, type DifficultyTier, type Level, type LevelEntity, type MissionKind } from '@metro/content';
+import { type ArrestResult, type CarClass, DEFAULT_DIFFICULTY, type DifficultyTier, type Level, type LevelEntity, type MissionKind, type Scene } from '@metro/content';
 import { Vec3 } from '../engine/math';
 import type { CityRoadGraph } from './cityBake';
 import { difficultyLevel } from './content/difficulty';
@@ -43,6 +43,9 @@ export interface MissionDefinition {
   /** Escape: cops on your tail at the start, and seconds unchased that count as away. */
   copCount?: number;
   escapeSec?: number;
+  /** What the police do meanwhile, where it isn't what the kind says, and how many steps harder they are. */
+  police?: Scene['police'];
+  policeShift?: number;
   /** What an arrest leads to, where it isn't what the kind says. */
   arrest?: 'off' | ArrestResult;
   /** Stunt: points to reach. */
@@ -211,6 +214,8 @@ export function missionsFromLevel(level: Level): MissionDefinition[] {
       fragility: m.fragility,
       copCount: m.copCount,
       escapeSec: m.escapeSec,
+      police: m.police,
+      policeShift: m.policeShift,
       arrest: m.arrest,
       targetScore: m.targetScore,
       tail:

@@ -15,9 +15,10 @@ const step = (goals: Goal[], limits: Limit[] = []): MissionStep => ({
   goals,
   need: 'all',
   limits,
-  scene: { rivals: false, streets: 'open', freshProps: false },
+  scene: { rivals: false, streets: 'open', police: 'normal', policeShift: 0, freshProps: false },
   car: {},
 });
+const inScene = (s: MissionStep, scene: Partial<MissionStep['scene']>): MissionStep => ({ ...s, scene: { ...s.scene, ...scene } });
 
 const levels = GAME_CONTENT.all(ContentFormat.Level);
 const missions = levels.flatMap((l) => l.missions.map((m) => ({ level: l.id, m })));
@@ -110,6 +111,22 @@ describe('blocks that clash', () => {
     expect(arrest('delivery', 'failed')).toEqual([{ type: 'arrest', result: 'failed' }]);
     expect(midtown('blitz', { arrest: 'failed' }).checked.ok).toBe(true);
     expect(midtown('blitz', { arrest: 'restart-nearby' }).checked.ok).toBe(false);
+  });
+
+  test('police who mind nothing: not in an escape, and they arrest nobody', () => {
+    expect(stepClashes(inScene(step([LOSE]), { police: 'off' }))).toEqual(['"lose-police" and "police off" cannot go together: both give the police their orders']);
+    expect(stepClashes(inScene(step([SMASH], [{ type: 'arrest', result: 'failed' }]), { police: 'off' }))).toEqual(['limit "arrest" needs police']);
+    expect(stepClashes(inScene(step([SMASH]), { police: 'off' }))).toEqual([]);
+  });
+
+  test('there are no police on a fenced circuit', () => {
+    expect(stepClashes(inScene(step([GATES]), { streets: 'closed' }))).toEqual(['closed streets and police cannot go together: they cannot reach a fenced track']);
+    for (const { m } of missions) {
+      const scene = missionSteps(m)?.[0].scene;
+      if (scene) expect([m.id, scene.police]).toEqual([m.id, m.kind === 'circuit' ? 'off' : 'normal']);
+    }
+    expect(midtown('circuit', { police: 'normal' }).checked.ok).toBe(false);
+    expect(midtown('blitz', { police: 'off' }).checked.ok).toBe(true);
   });
 
   test('there must be time to lie low, on every difficulty', () => {
