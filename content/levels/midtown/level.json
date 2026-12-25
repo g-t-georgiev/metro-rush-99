@@ -36105,6 +36105,13 @@
       "at": [1244.4, 0, 1151.1],
       "yawRad": 2.6015,
       "label": "Central Avenue Depot"
+    },
+    {
+      "kind": "marker",
+      "id": "start-hot-cargo-getaway",
+      "at": [771.9, 0, -117.9],
+      "yawRad": -2.38,
+      "label": "Spring Street Getaway"
     }
   ],
   "missions": [
@@ -36284,6 +36291,40 @@
       "start": "start-fragile-freight",
       "checkpoints": [],
       "timeLimitSec": 300
+    },
+    {
+      "id": "steps-hot-cargo",
+      "title": "Hot Cargo",
+      "subtitle": "Two drops for people who ask no questions. Somebody else is about to.",
+      "kind": "steps",
+      "start": "start-west-side",
+      "steps": [
+        {
+          "id": "drops",
+          "title": "Make both drops",
+          "goals": [
+            {"type": "gates", "checkpoints": ["cp-circuit-south", "cp-circuit-east"]}
+          ],
+          "limits": [
+            {"type": "time", "sec": 200},
+            {"type": "wreck", "result": "cargo"},
+            {"type": "cargo", "fragility": 2}
+          ]
+        },
+        {
+          "id": "getaway",
+          "title": "Shake off the police",
+          "start": "start-hot-cargo-getaway",
+          "goals": [
+            {"type": "lose-police", "cops": 3, "clearSec": 10}
+          ],
+          "limits": [
+            {"type": "time", "sec": 165},
+            {"type": "wreck", "result": "busted"},
+            {"type": "arrest", "result": "failed"}
+          ]
+        }
+      ]
     }
   ],
   "population": {

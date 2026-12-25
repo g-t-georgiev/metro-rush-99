@@ -1,3 +1,4 @@
+import { runKey } from '../game/mission/stages';
 import { ECSWorld, System, SystemContext } from '@metro/shared';
 import type { DriveInputs } from '../engine/input/types';
 import { quat, vec3 } from '../engine/math';
@@ -118,7 +119,7 @@ export class MissionSystem extends System {
     const mission = manager.getCurrentMission();
 
     // A new or restarted mission starts its stunt chain and damage count afresh.
-    const key = `${mission.id}:${manager.state === 'idle' ? 'idle' : 'run'}`;
+    const key = `${runKey(mission)}:${manager.state === 'idle' ? 'idle' : 'run'}`;
     if (key !== this.lastMissionKey) {
       this.lastMissionKey = key;
       this.stunts.reset();
@@ -137,7 +138,7 @@ export class MissionSystem extends System {
           )
         : 0;
     this.countCops(world, vehicle);
-    w.tailTarget = goalOf(mission, 'follow') ? this.tailTarget(world, mission.id) : null;
+    w.tailTarget = goalOf(mission, 'follow') ? this.tailTarget(world, runKey(mission)) : null;
 
     manager.step(vehicle.position, this.forwardTmp, vehicle.propsSmashed, ctx.dt, playerStarted, vehicle.disabledTimer > 0, w);
   }
@@ -158,11 +159,11 @@ export class MissionSystem extends System {
     }
   }
 
-  private tailTarget(world: ECSWorld, missionId: string): MissionWorldState['tailTarget'] {
+  private tailTarget(world: ECSWorld, key: string): MissionWorldState['tailTarget'] {
     const targets = world.query(TailTargetComponent, KinematicBodyComponent, ActiveComponent);
     for (let i = 0; i < targets.length; i++) {
       const t = world.requireComponent(targets[i], TailTargetComponent);
-      if (t.missionId !== missionId) continue;
+      if (t.runKey !== key) continue;
       const { body } = world.requireComponent(targets[i], KinematicBodyComponent);
       const out = this.tailTmp;
       out.x = body.position.x;

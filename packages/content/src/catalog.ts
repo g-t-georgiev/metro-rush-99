@@ -182,8 +182,11 @@ export function checkCatalogReferences(catalog: ContentCatalog): string[] {
     });
     level.missions.forEach((m, i) => {
       if (m.tail) vehicle(['missions', i, 'tail', 'prefab'], m.tail.prefab, 'traffic');
+      m.steps?.forEach((step, j) => {
+        for (const g of step.goals) if (g.type === 'follow') vehicle(['missions', i, 'steps', j, 'goals'], g.prefab, 'traffic');
+      });
       if (!m.carClass) return;
-      if (!m.rivals) return;
+      if (!m.rivals && !m.steps?.some((step) => step.scene?.rivals)) return;
       if (!pop.rivals?.some((r) => r.class === m.carClass)) {
         errors.push(`${source}: ${formatPath(['missions', i, 'carClass'])}: no ${m.carClass} rivals in the population to race`);
       }

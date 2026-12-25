@@ -101,6 +101,7 @@ export const INITIAL_TELEMETRY: TelemetrySnapshot = {
     wrongWay: false,
     split: null,
     resultShown: false,
+    stage: null,
   },
   gpsPath: [],
   standings: null,

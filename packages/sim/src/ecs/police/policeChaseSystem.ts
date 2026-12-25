@@ -162,7 +162,7 @@ export class PoliceChaseSystem extends System {
       }
     }
     s.anyChasing = chasingNow;
-    s.searching = chasingNow && !felt;
+    s.searching = chasingNow && !felt && !(s.step.escape && s.step.escape.toldSec > 0);
   }
 
   /** Metres a cop can still drive towards a player who stands still: up to them, or to the cop who got there before it. */

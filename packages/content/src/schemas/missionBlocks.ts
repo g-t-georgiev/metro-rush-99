@@ -108,3 +108,19 @@ export const MissionStep = z.strictObject({
   car: CarRule,
 });
 export type MissionStep = z.infer<typeof MissionStep>;
+
+/**
+ * A step as it is written in a mission of several. The first starts where the
+ * mission does; each later one has a start of its own, for whoever comes back to
+ * it another day. The car is the mission's: nobody swaps cars half way.
+ */
+export const WrittenStep = z.strictObject({
+  id: Id.describe('what a finished step is saved under: never change it'),
+  title: z.string().min(1).max(60).describe('what to do, shown when it begins'),
+  start: Id.optional().describe('marker it is started from later; not for the first step'),
+  goals: z.array(Goal).min(1),
+  need: z.enum(['all', 'any']).default('all').describe('how many of the goals'),
+  limits: z.array(Limit).default([]),
+  scene: Scene.optional(),
+});
+export type WrittenStep = z.infer<typeof WrittenStep>;

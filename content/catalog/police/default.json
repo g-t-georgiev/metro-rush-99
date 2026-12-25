@@ -174,7 +174,8 @@
   },
   "escape": {
     "sightM": 60,
-    "hiddenSec": 8
+    "hiddenSec": 8,
+    "onRoad": {"minM": 70, "maxM": 150, "speedMs": 20, "nextSec": 1, "toldSec": 15}
   },
   "tiers": {
     "easy": {

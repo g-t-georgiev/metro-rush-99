@@ -1,5 +1,5 @@
 import { MISSION_RULES } from './content/missionRules';
-import { type ArrestResult, type CarClass, DEFAULT_DIFFICULTY, type DifficultyTier, type Level, type LevelEntity, type MissionKind, type Scene } from '@metro/content';
+import { type ArrestResult, type CarClass, DEFAULT_DIFFICULTY, type DifficultyTier, type Level, type LevelEntity, type MissionKind, type MissionStep, type Scene } from '@metro/content';
 import { Vec3 } from '../engine/math';
 import type { CityRoadGraph } from './cityBake';
 import { difficultyLevel } from './content/difficulty';
@@ -9,6 +9,7 @@ import { GateRun } from './mission/gateRun';
 import { goalJudge } from './mission/goals';
 import { freshCounters, type MissionCounters, type MissionMoment, type MissionRun } from './mission/judge';
 import { limitJudge } from './mission/limits';
+import { type StageInfo, stagesOf, timeLimits } from './mission/stages';
 import type { GateRules, RaceCourse } from './raceGates';
 
 export { ESCAPE_BUST_SEC, TAIL_LOST_SEC, TAIL_SPOTTED_SEC } from './mission/limits';
@@ -54,6 +55,12 @@ export interface MissionDefinition {
   tail?: { prefab: string; start: { x: number; z: number; yawRad: number }; speedMs: number; maxDistanceM: number; minDistanceM: number };
   spawn: { x: number; y: number; z: number; yawRad: number };
   checkpoints: MissionCheckpoint[];
+  /** A mission of several steps: each as a definition of its own, driven in this order. */
+  stages?: readonly MissionDefinition[];
+  /** Which step this is, on one of those `stages`. */
+  stage?: StageInfo;
+  /** Its blocks as written, where they don't follow from the fields above. */
+  blocks?: MissionStep;
 }
 
 /**
@@ -144,11 +151,15 @@ export interface MissionHudState {
   split: GateSplitHud | null;
   /** The event is over and its result still stands on screen. */
   resultShown: boolean;
+  /** Which step of a mission of several this is. */
+  stage: StageInfo | null;
 }
 
 /** Plain-data copy of a MissionManager's progress (used to survive a world rebuild). */
 export interface MissionProgressSnapshot extends Partial<MissionCounters> {
   missionId: string;
+  /** The step being driven, in a mission of several. */
+  stepId?: string;
   status: 'idle' | 'active' | 'completed' | 'failed';
   failReason?: MissionFailReason | null;
   checkpointIndex: number;
@@ -172,11 +183,6 @@ export function playerStartedDriving(throttle: number, forwardSpeedMs: number): 
 const SPAWN_HEIGHT_M = 0.85;
 /** Trigger radius for a checkpoint marker that gives none. */
 export const DEFAULT_CHECKPOINT_RADIUS_M = MISSION_RULES.checkpointRadiusM;
-/** Exact limits, with one between easy's and hard's for a normal that was left out. */
-function exactLimits(limit: Partial<Record<DifficultyTier, number>>): Partial<Record<DifficultyTier, number>> {
-  const { easy, hard } = limit;
-  return easy === undefined || hard === undefined ? limit : { normal: (easy + hard) / 2, ...limit };
-}
 
 type MarkerPlacement = Extract<LevelEntity, { kind: 'marker' }>;
 
@@ -195,16 +201,24 @@ export function missionsFromLevel(level: Level): MissionDefinition[] {
     return m;
   };
   return level.missions.map((m) => {
-    const start = marker(m.id, m.start);
-    const limit = m.timeLimitSec;
+    const places = {
+      start: (id: string) => {
+        const { at, yawRad } = marker(m.id, id);
+        return { x: at[0], y: at[1] + SPAWN_HEIGHT_M, z: at[2], yawRad };
+      },
+      stop: (id: string): MissionCheckpoint => {
+        const cp = marker(m.id, id);
+        return { x: cp.at[0], z: cp.at[2], radius: cp.radius ?? DEFAULT_CHECKPOINT_RADIUS_M, label: cp.label ?? id, ...(cp.gate ? { gate: cp.gate } : {}) };
+      },
+    };
+    const stages = stagesOf(m, places);
     const tailStart = m.tail ? marker(m.id, m.tail.start) : null;
     return {
       id: m.id,
       title: m.title,
       subtitle: m.subtitle ?? '',
       kind: m.kind,
-      timeLimitSec: typeof limit === 'number' ? limit : (limit.normal ?? limit.easy ?? limit.hard ?? 0),
-      timeLimitByTier: typeof limit === 'number' ? undefined : exactLimits(limit),
+      ...timeLimits(m.timeLimitSec),
       laps: m.laps,
       hasRivals: m.rivals,
       carClass: m.carClass,
@@ -226,17 +240,9 @@ export function missionsFromLevel(level: Level): MissionDefinition[] {
               minDistanceM: m.tail.minDistanceM,
             }
           : undefined,
-      spawn: { x: start.at[0], y: start.at[1] + SPAWN_HEIGHT_M, z: start.at[2], yawRad: start.yawRad },
-      checkpoints: m.checkpoints.map((id) => {
-        const cp = marker(m.id, id);
-        return {
-          x: cp.at[0],
-          z: cp.at[2],
-          radius: cp.radius ?? DEFAULT_CHECKPOINT_RADIUS_M,
-          label: cp.label ?? id,
-          ...(cp.gate ? { gate: cp.gate } : {}),
-        };
-      }),
+      spawn: places.start(m.start),
+      checkpoints: stages ? stages.flatMap((s) => s.checkpoints) : m.checkpoints.map(places.stop),
+      ...(stages ? { stages } : {}),
     };
   });
 }
@@ -278,7 +284,7 @@ export class MissionManager {
   public readonly freeRoam: MissionDefinition;
   /** Everything there is to do in the city, in the level's order. */
   private readonly events: readonly MissionDefinition[];
-  /** The event being driven or just over, else `freeRoam`. */
+  /** The event being driven or just over (the step of it, where it has several), else `freeRoam`. */
   private current: MissionDefinition;
   /** The one last started, for the next to follow on. */
   private lastEvent = -1;
@@ -302,6 +308,11 @@ export class MissionManager {
 
   public onMissionCompleted: ((mission: MissionDefinition, elapsedSec: number, smashed: number, wonRace: boolean) => void) | null = null;
   public onCheckpointCleared: (() => void) | null = null;
+  /** A step is done and the next one runs already. */
+  public onStepCompleted: ((done: MissionDefinition, next: MissionDefinition) => void) | null = null;
+  /** The step to begin a mission of several at (its id): the first one not finished yet, for whoever keeps that. */
+  public resumeAt: ((mission: MissionDefinition) => string | null) | null = null;
+  private enteredStep = false;
 
   /** Where the current mission is: staged, running, won or lost. */
   public get state(): 'idle' | 'active' | 'completed' | 'failed' {
@@ -371,13 +382,35 @@ export class MissionManager {
   }
 
   /** Makes an event the current one; none is free roam. */
-  private goTo(event: number): void {
-    this.current = this.events[event] ?? this.freeRoam;
+  private goTo(event: number, stepId?: string): void {
+    const mission = this.events[event] ?? this.freeRoam;
     if (event >= 0) this.lastEvent = event;
+    const { stages } = mission;
+    if (!stages) this.current = mission;
+    else {
+      const at = stepId ?? this.resumeAt?.(mission);
+      this.current = stages.find((s) => s.stage?.id === at) ?? stages[0];
+    }
   }
 
+  /** True once after the player drove straight on into the next step, whose scene is not set yet. */
+  public takeEnteredStep(): boolean {
+    const entered = this.enteredStep;
+    this.enteredStep = false;
+    return entered;
+  }
+
+  /** The player tries again: from the start, or from that of the step they failed. A mission done to the end begins anew. */
+  public retry(currentPropsSmashed: number): MissionDefinition {
+    const { id, stage } = this.current;
+    if (stage && this.status === 'completed') this.goTo(this.events.findIndex((m) => m.id === id));
+    return this.restartCurrentMission(currentPropsSmashed);
+  }
+
+  /** From the start again; in a mission of several steps, of the step being driven. */
   public restartCurrentMission(currentPropsSmashed: number): MissionDefinition {
     const mission = this.getCurrentMission();
+    this.enteredStep = false;
     this.gates.reset();
     this.elapsedSec = 0;
     this.baselineSmashed = currentPropsSmashed;
@@ -411,7 +444,8 @@ export class MissionManager {
   }
 
   public snapshotInto(out: MissionProgressSnapshot): void {
-    out.missionId = this.getCurrentMission().id;
+    out.missionId = this.current.id;
+    out.stepId = this.current.stage?.id;
     out.status = this.status;
     out.failReason = this.failReason;
     out.checkpointIndex = this.gates.progress.checkpointIndex;
@@ -428,7 +462,7 @@ export class MissionManager {
   public restore(s: MissionProgressSnapshot): void {
     const event = this.events.findIndex((m) => m.id === s.missionId);
     if (event < 0 && s.missionId !== this.freeRoam.id) return;
-    this.goTo(event);
+    this.goTo(event, s.stepId);
     this.status = s.status;
     this.failReason = s.failReason ?? (s.status === 'failed' ? 'time' : null);
     this.gates.restore(this.current, s.checkpointIndex, s.currentLap, s.status === 'completed', s.splits ?? null);
@@ -508,7 +542,10 @@ export class MissionManager {
     const doneAt = reached.length === times.length ? Math.max(...reached) : step.need === 'any' && reached.length > 0 ? Math.min(...reached) : null;
     if (doneAt !== null && !(late && doneAt >= allowed)) {
       this.elapsedSec = doneAt;
-      this.complete(mission, !mission.hasRivals || this.racePosition === 1 || !goals.some(({ judge }) => judge.raced));
+      const won = !mission.hasRivals || this.racePosition === 1 || !goals.some(({ judge }) => judge.raced);
+      const next = won ? this.stepAfter(mission) : null;
+      if (next) this.goOn(mission, next);
+      else this.complete(mission, won);
     } else if (late) this.fail('time');
   }
 
@@ -523,6 +560,20 @@ export class MissionManager {
       smashed: this.lastSmashCount - this.baselineSmashed,
       tailPos: this.tailPos,
     };
+  }
+
+  private stepAfter({ id, stage }: MissionDefinition): MissionDefinition | null {
+    return stage ? (this.events.find((m) => m.id === id)?.stages?.[stage.index + 1] ?? null) : null;
+  }
+
+  /** The next step starts at once, from wherever the car is, with its own clock and counts. */
+  private goOn(done: MissionDefinition, next: MissionDefinition): void {
+    this.gates.keepIfBest(done, this.elapsedSec);
+    this.current = next;
+    this.restartCurrentMission(this.lastSmashCount);
+    this.status = 'active';
+    this.enteredStep = true;
+    this.onStepCompleted?.(done, next);
   }
 
   private complete(mission: MissionDefinition, won: boolean): void {
@@ -584,6 +635,7 @@ export class MissionManager {
       wrongWay: this.status === 'active' && this.gates.progress.wrongWay,
       split: this.eventRunning || this.resultShown ? this.gates.split(mission, this.elapsedSec, this.status === 'active') : null,
       resultShown: this.resultShown,
+      stage: mission.stage ?? null,
     };
   }
 

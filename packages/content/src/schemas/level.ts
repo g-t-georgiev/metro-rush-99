@@ -7,9 +7,9 @@ import {
   SURFACE_MATERIAL_IDS,
   ZONE_KINDS,
 } from '../kinds';
-import { missionSteps, stepClashes } from '../missionPlan';
+import { missionMarkers, missionSteps, stepClashes, stepListFaults } from '../missionPlan';
 import { Finite, header, Id, NonNegative, Positive, Vec3 } from './common';
-import { ARREST_RESULTS, POLICE_ORDERS, PoliceShift, TimeLimit } from './missionBlocks';
+import { ARREST_RESULTS, POLICE_ORDERS, PoliceShift, TimeLimit, WrittenStep } from './missionBlocks';
 import { STRUCTURE_KINDS } from './structure';
 
 /** A structure prefab placed in the level. */
@@ -191,6 +191,8 @@ const Mission = z.strictObject({
       minDistanceM: Positive.default(14),
     })
     .optional(),
+  /** Kind `steps`: what to do, in order. Each finished step is saved. */
+  steps: z.array(WrittenStep).min(2).optional(),
 });
 
 export const Level = z.strictObject({
@@ -383,9 +385,17 @@ export function checkLevelReferences(level: Level): LevelReferenceIssue[] {
       if (!mission.tail) issues.push({ path: ['missions', i, 'tail'], message: 'tail missions need "tail"' });
       else if (!markers.has(mission.tail.start)) issues.push({ path: ['missions', i, 'tail', 'start'], message: `no marker "${mission.tail.start}"` });
     }
+    for (const message of stepListFaults(mission)) issues.push({ path: ['missions', i, 'steps'], message });
+    (mission.steps ?? []).forEach((step, j) => {
+      for (const id of missionMarkers({ ...mission, checkpoints: [], tail: undefined, steps: [step] }).slice(1)) {
+        if (!markers.has(id)) issues.push({ path: ['missions', i, 'steps', j], message: `no marker "${id}"` });
+      }
+    });
     // Blocks can only be judged once everything they are made of is there.
     if (issues.length > before) return;
-    for (const step of missionSteps(mission) ?? []) for (const message of stepClashes(step)) issues.push({ path: ['missions', i], message });
+    (missionSteps(mission) ?? []).forEach((step, j) => {
+      for (const message of stepClashes(step)) issues.push({ path: mission.steps ? ['missions', i, 'steps', j] : ['missions', i], message });
+    });
   });
   return issues;
 }

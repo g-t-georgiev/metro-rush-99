@@ -380,6 +380,17 @@ skill says something else, these rules win:
   keeps nothing (counts are plain data in `MissionCounters`) and never ends a mission: only
   `MissionManager` does. Ask for a block (`goalOf`, `limitOf`, `closesStreets`), never for a
   mission's kind.
+  A mission of the kind `steps` lists its steps (`steps`: id, title, blocks, and from the second
+  one on a `start` marker). `stagesOf` (`mission/stages.ts`) makes each a mission of its own with
+  the same id, and `MissionManager` runs one at a time: `mission.stages` are all of them, `stage` says
+  which one a definition is. File anything that is kept per run (best times, tailed cars, lines)
+  under `runKey(mission)`, never the id. Every step has to be done, a race among them has to be won.
+  Going straight on keeps the car as it is (`Simulation.setNextStep`; cops for it come from streets
+  out of sight, `escape.onRoad` in the police JSON); coming back later starts at the step's own start,
+  repaired. `ProgressionService` saves finished steps by mission and step id (so never rename a step's
+  id), whatever the difficulty, until the mission is won. A rewind never goes back past a finished
+  step. What a list of steps may not hold is in `stepListFaults` (`missionPlan.ts`); the markers of any
+  mission come from `missionMarkers`.
   What an arrest leads to is the mission's `arrest` (`off`, `failed`, `restart-nearby`; left
   out: `failed` in an escape, else none): `arrestResult` in `mission/arrest.ts` says which rule
   holds now, free roam's included, and `copBeside` is the one test for being caught.

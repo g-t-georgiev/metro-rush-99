@@ -48,6 +48,7 @@ export function RacePanel({ compact = false }: { compact?: boolean }) {
   const levelId = world?.citySelection.levelId ?? null;
   const otherLevel = race.levelId !== null && race.levelId !== levelId;
   const pursuit = race.mode === 'pursuit';
+  const raceHere = RACE_MISSION_KINDS.includes(mission.kind) && !mission.stage;
   const copsWaitS = Math.ceil((race.copsInMs - (race.phase === 'racing' ? sinceMs : 0)) / 1000);
 
   return (
@@ -103,7 +104,7 @@ export function RacePanel({ compact = false }: { compact?: boolean }) {
               <p className="hud-accent">This race is in another city. Switch city to join it.</p>
             ) : (
               <>
-                {RACE_MISSION_KINDS.includes(mission.kind) && (pursuit || mission.missionId !== race.missionId) && (
+                {raceHere && (pursuit || mission.missionId !== race.missionId) && (
                   <button
                     type="button"
                     onClick={() => world.selectRace(mission.missionId)}
@@ -123,7 +124,7 @@ export function RacePanel({ compact = false }: { compact?: boolean }) {
                 )}
                 <button
                   type="button"
-                  disabled={!race.missionId && !RACE_MISSION_KINDS.includes(mission.kind)}
+                  disabled={!race.missionId && !raceHere}
                   onClick={() => world.setRaceReady(!me?.ready)}
                   className={`hud-button hud-text w-full rounded-full py-1 font-bold ${me?.ready ? 'hud-accent' : ''}`}
                 >

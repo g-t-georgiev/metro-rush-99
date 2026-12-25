@@ -38,6 +38,8 @@ export interface GameEventMap {
   WORLD_MAP_REQUESTED: undefined;
   CHECKPOINT_CLEARED: { missionId: string };
   MISSION_COMPLETED: { missionId: string; kind: MissionKind; elapsedSec: number; wonRace: boolean };
+  /** A step of a mission is done and saved; the next one runs already. */
+  STEP_COMPLETED: { missionId: string; done: string; next: string };
   /** A wrecked car was repaired to half at the roadside. */
   CAR_PATCHED_UP: undefined;
   /** A line over the police radio, seen from the player's car. */

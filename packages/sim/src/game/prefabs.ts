@@ -207,7 +207,7 @@ export class EntityFactory {
 
   /** Tail targets wait out of sight and inactive; their tail mission puts them on its start. */
   public spawnTailTargets(): EntityId[] {
-    return this.population.tailTargets.map(({ missionId, spec }) => {
+    return this.population.tailTargets.map(({ runKey, spec }) => {
       const eid = this.ecs.createEntity();
       this.addVehicleParts(eid, {
         body: makeBody(-30, restRideHeight(spec), 60, spec.mass, RIVAL_RADIUS, spec),
@@ -218,7 +218,7 @@ export class EntityFactory {
         shadow: vehicleShadow(spec),
         active: false,
       });
-      this.ecs.addComponent(eid, TailTargetComponent, new TailTargetComponent(missionId));
+      this.ecs.addComponent(eid, TailTargetComponent, new TailTargetComponent(runKey));
       return eid;
     });
   }

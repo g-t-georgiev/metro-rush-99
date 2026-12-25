@@ -1,3 +1,4 @@
+import { runKey } from '../game/mission/stages';
 import { createRng, type ContentCatalog, type Level, type Theme } from '@metro/content';
 import { ECSWorld, EntityId } from '@metro/shared';
 import { keepPedestriansOutOfWalls, PedestrianAISystem, RivalRaceSystem, TailTargetSystem, TrafficAISystem } from '../ecs/aiSystems';
@@ -107,6 +108,7 @@ export class Simulation {
   public readonly police: PolicePursuitSystem;
   /** "Busted"; its `enabled` says whether the rule is on at all. */
   public readonly bust: PoliceBustSystem;
+  private readonly recovery: PoliceRecoverySystem;
   private readonly freeRoam = new FreeRoamSystem();
   public readonly rivals: RivalRaceSystem;
   public readonly roamers: RoamerDirectorSystem;
@@ -215,6 +217,7 @@ export class Simulation {
     this.police = new PolicePursuitSystem();
     this.police.random = createRng(options.level.seed);
     this.bust = new PoliceBustSystem(this.police);
+    this.recovery = new PoliceRecoverySystem(this.police);
     this.rivals = new RivalRaceSystem();
     this.roamers = new RoamerDirectorSystem();
     this.roamers.dresser = agentDresser;
@@ -224,7 +227,7 @@ export class Simulation {
       .addFixedSystem(this.vehiclePhysics)
       .addFixedSystem(new PropSimulationSystem())
       .addFixedSystem(this.traffic)
-      .addFixedSystem(new PoliceRecoverySystem(this.police))
+      .addFixedSystem(this.recovery)
       .addFixedSystem(this.police)
       .addFixedSystem(this.rivals)
       .addFixedSystem(this.roamers)
@@ -387,6 +390,7 @@ export class Simulation {
     this.ecs.stepFixed(dt, this.elapsedTime);
     const events: SimulationStepEvents = { ...this.car.afterPhysics(dt), busted: this.busted && !wasBusted, released: this.bust.takeRelease(), repaired: wasWrecked && this.vehicle.disabledTimer <= 0 };
     if (events.released) this.releasePlayer();
+    if (this.missions.takeEnteredStep()) this.setNextStep(this.missions.getCurrentMission());
     if (this.car.held) return events;
 
     const speedKmh = Math.round(Math.abs(this.vehicle.forwardSpeedMs) * 3.6);
@@ -469,7 +473,7 @@ export class Simulation {
   }
 
   public restartMission(): MissionDefinition {
-    return this.applyMissionStart(this.missions.restartCurrentMission(this.vehicle.propsSmashed));
+    return this.applyMissionStart(this.missions.retry(this.vehicle.propsSmashed));
   }
 
   public cycleMission(): MissionDefinition {
@@ -488,6 +492,7 @@ export class Simulation {
 
   private applyMissionStart(m: MissionDefinition): MissionDefinition {
     this.bust.clear();
+    this.recovery.comeFromAround(0);
     this.police.standDown(0);
     // Things already smashed never count twice.
     if (stepOf(m)?.scene.freshProps) this.resetArenaProps();
@@ -508,6 +513,28 @@ export class Simulation {
     this.restartReplaySession();
     this.rivals.prepare(this.city, this.missions);
     return m;
+  }
+
+  /**
+   * The scene of a step the player drove straight on into: the car goes on as it
+   * is, a chase too, and nothing breakable is put back before their eyes.
+   */
+  private setNextStep(m: MissionDefinition): void {
+    this.bust.clear();
+    if (m.hasRivals) this.resetRivalsForMission();
+    this.resetTailTargets(m);
+    const escape = goalOf(m, 'lose-police');
+    this.police.escape = escape ? { copCount: this.escapeCops(escape.cops), started: false, toldSec: this.police.tuning.escape.onRoad.toldSec } : null;
+    this.recovery.comeFromAround(escape ? this.police.escape!.copCount : 0);
+    // A finished step is behind them: no rewinding into it.
+    this.rewind.clear();
+    this.rewind.recordIfDue(this, true);
+    this.restartReplaySession();
+    this.rivals.prepare(this.city, this.missions);
+  }
+
+  private escapeCops(wanted = DEFAULT_ESCAPE_COPS): number {
+    return Math.min(this.ecs.query(PoliceBrainComponent, RouteFollowerComponent, KinematicBodyComponent, SteeringComponent).length, wanted);
   }
 
   /** Starts a fresh bit-packed race replay session anchored to the active player + nearby AI cars. */
@@ -971,7 +998,7 @@ export class Simulation {
     for (let i = 0; i < targets.length; i++) {
       const t = this.ecs.requireComponent(targets[i], TailTargetComponent);
       t.reset();
-      const mine = t.missionId === m.id && m.tail !== undefined;
+      const mine = t.runKey === runKey(m) && m.tail !== undefined;
       this.ecs.requireComponent(targets[i], ActiveComponent).active = mine;
       if (!mine || !m.tail) continue;
       const body = this.ecs.requireComponent(targets[i], KinematicBodyComponent).body;
@@ -1009,8 +1036,8 @@ export class Simulation {
       this.police.escape = null;
       return;
     }
-    const copCount = Math.min(cops.length, escape.cops ?? DEFAULT_ESCAPE_COPS);
-    this.police.escape = { copCount, started: false };
+    const copCount = this.escapeCops(escape.cops);
+    this.police.escape = { copCount, started: false, toldSec: 0 };
     const fwdX = -Math.sin(m.spawn.yawRad);
     const fwdZ = -Math.cos(m.spawn.yawRad);
     const rightX = Math.cos(m.spawn.yawRad);

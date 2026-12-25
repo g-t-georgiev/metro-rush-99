@@ -27,6 +27,7 @@ const KINDS: Readonly<Record<EventsPageKind, ReadonlyArray<{ id: MissionKind; la
     { id: 'escape', label: 'Escape' },
     { id: 'hide', label: 'Hide' },
     { id: 'tail', label: 'Tail' },
+    { id: 'steps', label: 'Several steps' },
   ],
 };
 
@@ -40,6 +41,7 @@ const KIND_BADGE: Record<MissionKind, string> = {
   hide: 'border-teal-400/50 text-teal-300',
   stunt: 'border-purple-400/50 text-purple-300',
   tail: 'border-sky-400/50 text-sky-300',
+  steps: 'border-lime-400/50 text-lime-300',
   cruise: 'border-slate-500/50 text-slate-300',
 };
 
@@ -137,7 +139,7 @@ function CoursePreviewMap({ layout, mission }: { layout: CityMapLayout | undefin
           {mission.timeLimitSec > 0 && <span>{mission.timeLimitSec}s</span>}
         </div>
         <span className={`px-1.5 py-0.5 text-[10px] uppercase border font-semibold ${KIND_BADGE[mission.kind]}`}>
-          {mission.kind}
+          {mission.stages ? `${mission.stages.length} steps` : mission.kind}
         </span>
       </div>
     </div>
@@ -156,7 +158,7 @@ export function EventsPage({ page, onDrive }: { page: EventsPageKind; onDrive: (
   const t = useTelemetry((s) => ({
     difficulty: s.difficulty,
     missionId: s.mission.missionId,
-    inFreeRoam: s.mission.kind === 'cruise',
+    canLeave: world?.canLeaveEvent ?? false,
     stickShiftMode: s.stickShiftMode,
     vehicleName: s.vehicleName,
     drivetrain: s.drivetrain,
@@ -180,8 +182,10 @@ export function EventsPage({ page, onDrive }: { page: EventsPageKind; onDrive: (
 
   const previewMission = filtered.find((m) => m.id === selectedId) ?? missions.find((m) => m.id === selectedId) ?? filtered[0] ?? missions[0];
 
-  const launch = (id: string) => {
-    world?.startMission(id);
+  const stages = previewMission?.stages;
+  const begun = !!stages?.some((s) => world?.progression.isStepDone(s.id, s.stage!.id));
+  const launch = (id: string, over = false) => {
+    world?.startMission(id, over);
     onDrive();
   };
 
@@ -196,7 +200,7 @@ export function EventsPage({ page, onDrive }: { page: EventsPageKind; onDrive: (
           world?.cycleMission();
           onDrive();
         }} />
-        {!t.inFreeRoam && (
+        {t.canLeave && (
           <RunButton icon={<LogOut className="h-3.5 w-3.5" />} label="Leave event" onClick={() => {
             world?.leaveEvent();
             onDrive();
@@ -274,7 +278,7 @@ export function EventsPage({ page, onDrive }: { page: EventsPageKind; onDrive: (
 
       {/* Mode Filters */}
       <div className="flex gap-1 overflow-x-auto pb-1 text-[11px]">
-        {[{ id: 'all' as const, label: 'All' }, ...kinds].map((f) => (
+        {missions.length > 0 && [{ id: 'all' as const, label: 'All' }, ...kinds].map((f) => (
           <button
             key={f.id}
             type="button"
@@ -314,9 +318,29 @@ export function EventsPage({ page, onDrive }: { page: EventsPageKind; onDrive: (
               className="shrink-0 flex items-center gap-1.5 px-3 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs cursor-pointer"
             >
               <Play className="w-3.5 h-3.5 fill-current" />
-              <span>Start</span>
+              <span>{begun ? 'Go on' : 'Start'}</span>
             </button>
           </div>
+          {stages && (
+            <div className="flex items-end justify-between gap-3 border border-white/10 bg-slate-900/80 p-2.5 text-[11px]">
+              <ol className="space-y-1">
+                {stages.map(({ id, stage }) => {
+                  const done = world?.progression.isStepDone(id, stage!.id);
+                  return (
+                    <li key={stage!.id} className={done ? 'text-emerald-400' : 'text-slate-300'}>
+                      {stage!.index + 1}. {stage!.title}
+                      {done && ' (done)'}
+                    </li>
+                  );
+                })}
+              </ol>
+              {begun && (
+                <button type="button" onClick={() => launch(previewMission.id, true)} className="shrink-0 cursor-pointer border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-slate-200 hover:border-amber-400">
+                  Start over
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -327,6 +351,7 @@ export function EventsPage({ page, onDrive }: { page: EventsPageKind; onDrive: (
       </div>
 
       <div className="space-y-1.5">
+        {missions.length === 0 && <p className="text-xs text-slate-400">This city has no {page} yet.</p>}
         {filtered.map((m) => {
           const isPreview = previewMission?.id === m.id;
           const isRunning = m.id === t.missionId;
@@ -356,7 +381,7 @@ export function EventsPage({ page, onDrive }: { page: EventsPageKind; onDrive: (
                 <p className="mt-0.5 text-[11px] text-slate-400 truncate">{m.subtitle}</p>
               </div>
               <span className="shrink-0 font-mono-tabular text-[11px] text-amber-400">
-                {m.laps ? `${m.laps} Laps` : m.timeLimitSec > 0 ? `${m.timeLimitSec}s` : 'No limit'}
+                {m.stages ? `${m.stages.length} steps` : m.laps ? `${m.laps} Laps` : m.timeLimitSec > 0 ? `${m.timeLimitSec}s` : 'No limit'}
               </span>
             </div>
           );

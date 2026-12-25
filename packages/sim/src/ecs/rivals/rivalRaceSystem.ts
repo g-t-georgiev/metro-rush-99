@@ -1,3 +1,4 @@
+import { runKey } from '../../game/mission/stages';
 import { DEFAULT_DIFFICULTY } from '@metro/content';
 import { type ECSWorld, System, type SystemContext } from '@metro/shared';
 import { clamp, lerp } from '../../engine/math';
@@ -99,13 +100,13 @@ export class RivalRaceSystem extends System {
     if (
       this.cachedRibbon &&
       this.ribbonCity === city &&
-      this.ribbonMissionId === mission.id &&
+      this.ribbonMissionId === runKey(mission) &&
       this.ribbonCircuitActive === circuitActive
     ) {
       return this.cachedRibbon;
     }
     this.ribbonCity = city;
-    this.ribbonMissionId = mission.id;
+    this.ribbonMissionId = runKey(mission);
     this.ribbonCircuitActive = circuitActive;
     if (!city.roadGraph || city.roadGraph.nodes.length === 0 || mission.checkpoints.length === 0) {
       this.cachedRibbon = null;

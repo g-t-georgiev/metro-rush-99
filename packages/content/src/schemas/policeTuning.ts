@@ -216,6 +216,15 @@ const sections = {
   escape: z.strictObject({
     sightM: Positive.describe('escape missions: how far a cop sees the player, m'),
     hiddenSec: Positive.describe('and how long out of sight loses it'),
+    onRoad: z
+      .strictObject({
+        minM: Positive.describe('cops turn up on a street out of sight, no nearer than this'),
+        maxM: Positive.describe('and no further'),
+        speedMs: Positive.describe('already driving this fast, m/s'),
+        nextSec: Positive.describe('one this long after the other'),
+        toldSec: Positive.describe('and are told where the player is for at most this long, until one of them sees the car'),
+      })
+      .describe('an escape that begins as the player drives on from the step before it'),
   }),
 };
 

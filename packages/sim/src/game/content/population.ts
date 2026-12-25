@@ -1,3 +1,4 @@
+import { runKey } from '../mission/stages';
 import {
   CarClass,
   PedestrianBuild,
@@ -44,9 +45,9 @@ export interface RivalSpawn {
   character: RacerCharacter;
 }
 
-/** The car to follow in a `tail` mission. */
+/** The car to follow in a `tail` mission, or in one step of a mission. */
 export interface TailTargetSpawn {
-  missionId: string;
+  runKey: string;
   spec: VehicleArchetypeSpec;
 }
 
@@ -89,7 +90,7 @@ export interface ResolvedPopulation {
   traffic: TrafficSpawn[];
   police: VehicleArchetypeSpec[];
   rivals: RivalSpawn[];
-  /** One car per `tail` mission. */
+  /** One car per `tail` mission or step. */
   tailTargets: TailTargetSpawn[];
   walkers: WalkerSpawn[];
   /** People standing about at landmarks. */
@@ -133,7 +134,10 @@ export function resolvePopulation(level: Level, catalog: ContentCatalog, theme?:
   const rivals: RivalSpawn[] = (pop.rivals ?? []).map((r) => ({ name: r.name, spec: vehicle(r.prefab), speedMs: r.speedMs, carClass: r.class ?? null, character: racerCharacter(r.character) }));
 
   const tailTargets: TailTargetSpawn[] = [];
-  for (const m of level.missions) if (m.tail) tailTargets.push({ missionId: m.id, spec: vehicle(m.tail.prefab) });
+  for (const m of level.missions) {
+    if (m.tail) tailTargets.push({ runKey: m.id, spec: vehicle(m.tail.prefab) });
+    for (const step of m.steps ?? []) for (const g of step.goals) if (g.type === 'follow') tailTargets.push({ runKey: runKey({ id: m.id, stage: step }), spec: vehicle(g.prefab) });
+  }
 
   const walkers: WalkerSpawn[] = [];
   const crossers: PedestrianLook[] = [];

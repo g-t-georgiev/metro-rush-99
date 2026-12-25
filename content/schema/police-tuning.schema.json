@@ -1240,11 +1240,51 @@
           "type": "number",
           "exclusiveMinimum": 0,
           "description": "and how long out of sight loses it"
+        },
+        "onRoad": {
+          "type": "object",
+          "properties": {
+            "minM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "cops turn up on a street out of sight, no nearer than this"
+            },
+            "maxM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "and no further"
+            },
+            "speedMs": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "already driving this fast, m/s"
+            },
+            "nextSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "one this long after the other"
+            },
+            "toldSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "and are told where the player is for at most this long, until one of them sees the car"
+            }
+          },
+          "required": [
+            "minM",
+            "maxM",
+            "speedMs",
+            "nextSec",
+            "toldSec"
+          ],
+          "additionalProperties": false,
+          "description": "an escape that begins as the player drives on from the step before it"
         }
       },
       "required": [
         "sightM",
-        "hiddenSec"
+        "hiddenSec",
+        "onRoad"
       ],
       "additionalProperties": false
     },
@@ -2302,6 +2342,45 @@
                 "type": "number",
                 "exclusiveMinimum": 0,
                 "description": "and how long out of sight loses it"
+              },
+              "onRoad": {
+                "type": "object",
+                "properties": {
+                  "minM": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "cops turn up on a street out of sight, no nearer than this"
+                  },
+                  "maxM": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "and no further"
+                  },
+                  "speedMs": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "already driving this fast, m/s"
+                  },
+                  "nextSec": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "one this long after the other"
+                  },
+                  "toldSec": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "and are told where the player is for at most this long, until one of them sees the car"
+                  }
+                },
+                "required": [
+                  "minM",
+                  "maxM",
+                  "speedMs",
+                  "nextSec",
+                  "toldSec"
+                ],
+                "additionalProperties": false,
+                "description": "an escape that begins as the player drives on from the step before it"
               }
             },
             "additionalProperties": false

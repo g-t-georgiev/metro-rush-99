@@ -31,7 +31,7 @@ const midtown = (kind: string, change: object = {}) => {
 };
 
 describe('missions as blocks', () => {
-  test('every mission of every city is one valid step of blocks that go together', () => {
+  test('every mission of every city is made of valid steps, one unless it lists several, of blocks that go together', () => {
     expect(missions.length).toBeGreaterThan(25);
     for (const { m } of missions) {
       const steps = missionSteps(m);
@@ -39,9 +39,11 @@ describe('missions as blocks', () => {
         expect(steps).toBeNull();
         continue;
       }
-      expect(steps).toHaveLength(1);
-      expect(MissionStep.parse(steps![0])).toEqual(steps![0]);
-      expect({ id: m.id, clashes: stepClashes(steps![0]) }).toEqual({ id: m.id, clashes: [] });
+      expect(steps).toHaveLength(m.kind === 'steps' ? m.steps!.length : 1);
+      for (const step of steps!) {
+        expect(MissionStep.parse(step)).toEqual(step);
+        expect({ id: m.id, clashes: stepClashes(step) }).toEqual({ id: m.id, clashes: [] });
+      }
     }
   });
 

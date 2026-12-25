@@ -1,3 +1,4 @@
+import { runKey } from '../game/mission/stages';
 import { MISSION_RULES } from '../game/content/missionRules';
 import type { TrafficProfile } from '@metro/content';
 import { ECSWorld, type EntityId, System, SystemContext } from '@metro/shared';
@@ -1587,7 +1588,7 @@ export class TailTargetSystem extends System {
       const id = targets[i];
       const t = world.requireComponent(id, TailTargetComponent);
       const steer = world.requireComponent(id, SteeringComponent);
-      const mine = t.missionId === mission.id && mission.tail !== undefined;
+      const mine = t.runKey === runKey(mission) && mission.tail !== undefined;
       steer.stop();
       if (leavesUnseen(world, city, manager, id, player.position, this.scratch)) continue;
       world.requireComponent(id, ActiveComponent).active = mine;
