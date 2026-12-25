@@ -88,12 +88,19 @@ for (const { id, kept, added } of CITIES) {
         const p = c.turn ? boxLocalPoint(c.turn, x, z, { x: 0, z: 0 }) : { x, z };
         return p.x >= c.min.x - pad && p.x <= c.max.x + pad && p.z >= c.min.z - pad && p.z <= c.max.z + pad;
       };
+      // Turning keeps distances, so a box covers nothing further from its middle than its furthest corner.
+      const reaches = boxes.map((c) => {
+        const [x, z] = c.turn ? [c.turn.cx, c.turn.cz] : [(c.min.x + c.max.x) / 2, (c.min.z + c.max.z) / 2];
+        const mid = c.turn ? boxLocalPoint(c.turn, x, z, { x: 0, z: 0 }) : { x, z };
+        const reach = Math.hypot(Math.max(c.max.x - mid.x, mid.x - c.min.x) + pad, Math.max(c.max.z - mid.z, mid.z - c.min.z) + pad) + 0.01;
+        return { x, z, sq: reach * reach };
+      });
       let covered = 0;
       for (let i = 0; i < 600; i++) {
         // Just inside and outside a corner of each of many boxes, where a wrong cell would show.
         const b = boxes[(i * 37) % boxes.length];
         const [x, z] = b.turn ? [b.turn.cx + (b.max.x - b.min.x) / 2, b.turn.cz + (b.max.z - b.min.z) / 2] : [b.max.x + 1, b.max.z + 1];
-        const all = boxes.filter((c) => covers(c, x, z));
+        const all = boxes.filter((c, k) => (x - reaches[k].x) ** 2 + (z - reaches[k].z) ** 2 <= reaches[k].sq && covers(c, x, z));
         covered += all.length;
         expect(new Set(grid.near(x, z).filter((c) => covers(c, x, z)))).toEqual(new Set(all));
       }
