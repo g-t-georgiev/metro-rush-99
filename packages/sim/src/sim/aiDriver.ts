@@ -193,18 +193,24 @@ export class AiLookAhead {
     const cols = grid.queryRadius(x + fx * reach * 0.5, z + fz * reach * 0.5, reach * 0.5 + 4, this.nearby);
     const half = v.config.halfWidth + 0.25;
     let best = Infinity;
+    let onLeft = false;
+    let onRight = false;
     for (const side of PROBE_SIDES) {
       // Right of the nose is (-fz, fx).
       vec3.set(this.origin, x - fz * half * side, y + 0.1, z + fx * half * side);
       vec3.set(this.dir, fx, 0, fz);
       const hit = raycastWorld(this.origin, this.dir, reach, cols);
       // Nothing, a ramp to drive up, or something past the target (the target is the way round it).
-      if (!hit || Math.abs(hit.normal.y) > 0.5 || hit.distance > toTarget || hit.distance >= best) continue;
+      if (!hit || Math.abs(hit.normal.y) > 0.5 || hit.distance > toTarget) continue;
+      if (side <= 0) onLeft = true;
+      if (side >= 0) onRight = true;
+      if (hit.distance >= best) continue;
       best = hit.distance;
       vec3.copy(this.bestNormal, hit.normal);
     }
     if (!Number.isFinite(best)) return;
-    const cross = fx * this.bestNormal.z - fz * this.bestNormal.x;
+    // In the way of one half of the nose only (the end of a rail): past it on the other side, whichever way it faces.
+    const cross = onLeft && onRight ? fx * this.bestNormal.z - fz * this.bestNormal.x : onLeft ? 1 : -1;
     const side = angleDiff(heading, Math.atan2(-(targetX - x), -(targetZ - z)));
     avoidObstacle(out, best, speed, cross, side);
   }

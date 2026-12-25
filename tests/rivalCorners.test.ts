@@ -2,6 +2,9 @@ import { describe, expect, test } from 'bun:test';
 import { ActiveComponent, KinematicBodyComponent, RivalBrainComponent } from '@metro/sim/ecs/components';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { getLevel } from '@metro/sim/game/content/levels';
+import { RaycastVehicle, type StaticCollider } from '@metro/sim/engine/physics';
+import { AiLookAhead } from '@metro/sim/sim/aiDriver';
+import { raceLine } from '@metro/sim/sim/raceLine';
 import { evaluateRibbonOvertake } from '@metro/sim/sim/overtakeAvoidance';
 import { advanceRibbonIndex, buildTrackRibbon, sightedRibbonIndex } from '@metro/sim/sim/racingLine';
 import { Simulation } from '@metro/sim/sim/Simulation';
@@ -70,3 +73,82 @@ test("in the Chicago Loop race every rival gets round the ramp's corner and thro
   for (let i = 0; i < 80 / DT; i++) sim.step(DT);
   expect(rivals.map((id) => sim.ecs.requireComponent(id, RivalBrainComponent).checkpointIndex).every((k) => k >= 1)).toBe(true);
 }, 15_000);
+
+/** Starts a race with the player standing at the line, and hands over its rivals. */
+function startRace(level: string, mission: string) {
+  const sim = new Simulation({ level: getLevel(level), catalog: GAME_CONTENT, vehicleId: 'kestrel_gt' });
+  sim.traffic.density = 0;
+  sim.police.enabled = false;
+  sim.startMission(mission);
+  const { carClass } = sim.missions.getCurrentMission();
+  sim.setPlayerInput({ throttle: 0.3, brake: 0, steer: 0, handbrake: false });
+  for (let i = 0; i < 20; i++) sim.step(DT);
+  sim.setPlayerInput({ throttle: 0, brake: 1, steer: 0, handbrake: true });
+  const rivals = sim.ecs
+    .query(RivalBrainComponent, KinematicBodyComponent)
+    .map((id) => ({ brain: sim.ecs.requireComponent(id, RivalBrainComponent), body: sim.ecs.requireComponent(id, KinematicBodyComponent).body }))
+    .filter((r) => r.brain.racesIn(carClass));
+  expect(rivals.length).toBeGreaterThan(1);
+  return { sim, rivals, course: sim.missions.course };
+}
+const speedOf = (r: { body: { velocity: { x: number; z: number } } }) => Math.hypot(r.body.velocity.x, r.body.velocity.z);
+
+test('where the road turns back at a gate the line loops round, out on the other side of the road from in', () => {
+  const { sim, course } = startRace('midtown', 'checkpoint-midtown-loop');
+  const line = raceLine(sim.city, course);
+  const start = line.loopStarts.get(1)!;
+  expect([...line.loopStarts.keys()]).toEqual([1]);
+  const from = line.points.findIndex((p) => p === start);
+  const loop = line.points.slice(from, from + 7);
+  expect(Math.hypot(loop[6].x - start.x, loop[6].z - start.z)).toBeGreaterThan(9);
+  for (const p of loop) {
+    expect(sim.city.getSurfaceAt(p.x, p.z)).toBe('asphalt');
+    // Near enough to the gate to count.
+    expect(line.halfWidthAt(p.x, p.z)).toBeLessThan(3);
+  }
+  expect(Math.min(...loop.map((p) => Math.hypot(p.x - course.gates[1].x, p.z - course.gates[1].z)))).toBeLessThan(10);
+});
+
+test('rivals swing round where the road turns back, and none stops there', () => {
+  const { sim, rivals, course } = startRace('midtown', 'checkpoint-midtown-loop');
+  let slowest = Infinity;
+  for (let i = 0; i < 100 / DT && rivals.some((r) => r.brain.checkpointIndex < 2 || Math.hypot(r.body.position.x - course.gates[1].x, r.body.position.z - course.gates[1].z) < 60); i++) {
+    sim.step(DT);
+    for (const r of rivals) if (r.brain.checkpointIndex > 0) slowest = Math.min(slowest, speedOf(r));
+  }
+  expect(rivals.every((r) => r.brain.checkpointIndex >= 2)).toBe(true);
+  expect(slowest).toBeGreaterThan(5);
+}, 20_000);
+
+test('rivals drive on past the finish and pull up clear of it and of each other', () => {
+  const { sim, rivals, course } = startRace('midtown', 'checkpoint-east-side-dash');
+  const finish = course.gates[course.gates.length - 1];
+  const racing = new Map(rivals.map((r) => [r, Infinity]));
+  for (let i = 0; i < 175 / DT && rivals.some((r) => !r.brain.finished || speedOf(r) > 0.5); i++) {
+    sim.step(DT);
+    // Nobody queues at the line behind those who are done.
+    for (const r of rivals) if (!r.brain.finished && Math.hypot(r.body.position.x - finish.x, r.body.position.z - finish.z) < 80) racing.set(r, Math.min(racing.get(r)!, speedOf(r)));
+  }
+  expect(rivals.every((r) => r.brain.finished)).toBe(true);
+  for (const slowest of racing.values()) expect(slowest).toBeGreaterThan(8);
+  for (const r of rivals) {
+    expect(speedOf(r)).toBeLessThan(0.5);
+    expect(Math.hypot(r.body.position.x - finish.x, r.body.position.z - finish.z)).toBeGreaterThan(25);
+    for (const o of rivals) if (o !== r) expect(Math.hypot(r.body.position.x - o.body.position.x, r.body.position.z - o.body.position.z)).toBeGreaterThan(5);
+  }
+}, 30_000);
+
+test('something in the way of one half of the nose is passed on the other side, whichever way it faces', () => {
+  const eyes = new AiLookAhead();
+  // Facing north; a post's end, or a rail's, just left or right of the middle, with the target dead ahead.
+  const steer = (x: number) => {
+    const post: StaticCollider = { kind: 'box', min: { x: x - 0.2, y: 0, z: -12 }, max: { x: x + 0.2, y: 2, z: -11 } };
+    const car = new RaycastVehicle(0, 0.6, 0);
+    car.forwardSpeedMs = 15;
+    const out = { throttle: 1, brake: 0, steer: 0, handbrake: false };
+    eyes.apply(car, { queryRadius: () => [post] }, 0, -60, out);
+    return out.steer;
+  };
+  expect(steer(-1.1)).toBeLessThan(0);
+  expect(steer(1.1)).toBeGreaterThan(0);
+});

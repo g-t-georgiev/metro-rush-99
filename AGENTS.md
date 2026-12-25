@@ -405,6 +405,9 @@ skill says something else, these rules win:
   `DifficultyPreference` remembers the choice, normal is the default, and
   `runDifficulty` reads the names saved runs and records had before (`amateur` is
   easy, `professional` is hard).
+  The line rivals drive in an open race is `raceLine` (`packages/sim/src/sim/raceLine.ts`):
+  the course's roads, a loop as wide as the asphalt allows where they turn back at a gate,
+  and the road on past the finish, where `rollOut` parks those who are done, first ones furthest.
   How the police notice, chase, lose and look for the player is
   `content/catalog/police/default.json` (format `metro-rush/police-tuning`,
   read as `POLICE_TUNING`): put their numbers there. A chase lasts as long as
