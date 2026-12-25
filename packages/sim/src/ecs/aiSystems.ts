@@ -111,7 +111,9 @@ import {
   TrafficBrainComponent,
 } from './components';
 import { AgentImpactEvent, HonkEvent } from './events';
-import { EdgeExit, reentryExit } from '../game/edgeExits';
+import { reentryExit } from '../game/edgeExits';
+import { backToLane, shouldTurnAbout } from '../game/laneKeeping';
+import { TownExits } from '../game/townExits';
 import { advanceGates, courseDistance, RaceCourse } from '../game/raceGates';
 import { isTrafficNode, patrolWays, trafficWays } from '../game/oneWay';
 import { laneFor, laneToJoin, START_STREET_M } from '../game/lanes';
@@ -133,7 +135,7 @@ const HAIRPIN_RAD = 2.4;
 /** ... and that far down the road it is judged. */
 const HAIRPIN_LOOK_M = 20;
 /** A car this far off the side of its road, or this far above or below it, has lost it. */
-const LOST_ASIDE_M = 1.5;
+export const LOST_ASIDE_M = 1.5;
 const LOST_LEVEL_M = 1.6;
 /** It then looks for a road from where it is, this often. */
 const LOST_REROUTE_SEC = 1.5;
@@ -196,6 +198,8 @@ const TAIL_CORNER_ACCEL = 6.5;
 const TAIL_WRONG_WAY_COST = 6;
 /** Traffic drives out of town only where the player is at least this far away... */
 const LEAVE_UNSEEN_M = 90;
+/** This far before a junction a driver can still pick another way on. */
+const RETHINK_M = 25;
 /** ...and comes back in where the player is at least this far away. */
 const REENTER_UNSEEN_M = 160;
 /** This far below the ramp it is meant to be climbing, a car has missed it. */
@@ -236,11 +240,7 @@ export class TrafficAISystem extends System {
   private edgeLookupFor: readonly CityRoadEdge[] | undefined;
   private edgeLookup = new Map<string, CityRoadEdge>();
 
-  /** The city's roads out of town by dead-end node, for the bake they were read from. */
-  private exitsFor: CitySim['bake'] | null = null;
-  private readonly exitByNode = new Map<number, EdgeExit>();
-  /** The exits traffic may come back in by. */
-  private readonly wayIn: EdgeExit[] = [];
+  private readonly exits = new TownExits();
   /** Where cars were put this step, so two never land on one spot. */
   private readonly placed: Array<{ x: number; z: number }> = [];
   /** Which road nodes the player can see, worked out once per step: every car looking for a place asks about the same ones. */
@@ -286,7 +286,7 @@ export class TrafficAISystem extends System {
     if (inRing.of !== nodes || inRing.minR !== minR || inRing.maxR !== maxR || inRing.x !== x || inRing.z !== z) {
       inRing.nodes = Uint8Array.from(nodes, (n) => {
         const d2 = (n.x - x) * (n.x - x) + (n.z - z) * (n.z - z);
-        return d2 >= minSq && d2 <= maxSq && isTrafficNode(n) && (n.y ?? 0) < 0.3 ? 1 : 0;
+        return d2 >= minSq && d2 <= maxSq && isTrafficNode(n) && (n.y ?? 0) < 0.3 && trafficWays(n).some((to) => !this.exits.leadsToClosed(n.id, to)) ? 1 : 0;
       });
       [inRing.of, inRing.minR, inRing.maxR, inRing.x, inRing.z] = [nodes, minR, maxR, x, z];
     }
@@ -324,9 +324,10 @@ export class TrafficAISystem extends System {
     const nodes = city.roadGraph.nodes;
     const node = nodes[nodeId];
     const ways = trafficWays(node);
+    const open = ways.filter((n) => !this.exits.leadsToClosed(node.id, n));
     // Not onto a short link: the car would start in the middle of a junction.
-    const streets = ways.filter((n) => Math.hypot(nodes[n].x - node.x, nodes[n].z - node.z) >= START_STREET_M);
-    const from = streets.length > 0 ? streets : ways;
+    const streets = open.filter((n) => Math.hypot(nodes[n].x - node.x, nodes[n].z - node.z) >= START_STREET_M);
+    const from = streets.length > 0 ? streets : open.length > 0 ? open : ways;
     const nextId = from[seed % from.length];
     const nextNode = nodes[nextId];
     if (!nextNode) return false;
@@ -385,21 +386,10 @@ export class TrafficAISystem extends System {
       halfWidth: body.halfWidth ?? 0.9,
       laneOn: (edge) => laneFor(edge, id, route.laneOffset),
     };
-    return (to) => wayCost(car, graph.nodes, (a, b) => this.getEdge(graph, a, b), trafficWays, route.prevNodeId, route.currentNodeId, route.targetNodeId, to);
-  }
-
-  /** Reads the city's roads out of town (raised ones too), once per bake. */
-  private readExits(city: CitySim): void {
-    if (this.exitsFor === city.bake) return;
-    this.exitsFor = city.bake;
-    this.exitByNode.clear();
-    this.wayIn.length = 0;
-    const nodes = city.roadGraph.nodes;
-    for (const e of [...(city.bake?.edgeExits ?? []), ...(city.bake?.elevatedEdgeExits ?? [])]) {
-      this.exitByNode.set(e.node, e);
-      const out = nodes[e.node]?.trafficOut;
-      if (!out || out.includes(e.inner)) this.wayIn.push(e);
-    }
+    return (to) =>
+      this.exits.leadsToClosed(route.targetNodeId, to)
+        ? Infinity
+        : wayCost(car, graph.nodes, (a, b) => this.getEdge(graph, a, b), trafficWays, route.prevNodeId, route.currentNodeId, route.targetNodeId, to);
   }
 
   /** Whether no car stands (or was just put) where another is about to be. */
@@ -453,14 +443,13 @@ export class TrafficAISystem extends System {
     player: { x: number; z: number },
     seed: number,
   ): boolean {
-    this.readExits(city);
-    if (this.exitByNode.size < 2) return false;
-    const out = this.exitByNode.get(route.targetNodeId);
+    if (this.exits.byNode.size < 2) return false;
+    const out = this.exits.byNode.get(route.targetNodeId);
     if (!out || Math.hypot(out.x - player.x, out.z - player.z) < LEAVE_UNSEEN_M) return false;
     if (isSpotVisibleToPlayer(city, this.frustum, player.x, player.z, kin.body.position.x, kin.body.position.z, this.losScratch)) {
       return false;
     }
-    const back = reentryExit(this.wayIn, out.node, player.x, player.z, REENTER_UNSEEN_M, seed);
+    const back = reentryExit(this.exits.waysIn, out.node, player.x, player.z, REENTER_UNSEEN_M, seed);
     if (!back || !this.spotFree(back.x, back.z)) return false;
     if (isSpotVisibleToPlayer(city, this.frustum, player.x, player.z, back.x, back.z, this.losScratch)) return false;
     if (kin.pooledPhysics && kin.vehicle) {
@@ -613,6 +602,8 @@ export class TrafficAISystem extends System {
     this.placed.length = 0;
     this.nodeSeen.clear();
     this.ring.of = null;
+    const { x: px, z: pz } = player.position;
+    this.exits.begin(city, (e) => Math.hypot(e.x - px, e.z - pz) < LEAVE_UNSEEN_M || isSpotVisibleToPlayer(city, this.frustum, px, pz, e.x, e.z, this.losScratch));
     const canRecycleOuterBubble = useSpatialBubble && (this.frustum !== null || (city.bake?.edgeExits?.length ?? 0) < 2);
     let innerTraffic = 0;
     for (let i = 0; i < agents.length; i++) {
@@ -786,6 +777,9 @@ export class TrafficAISystem extends System {
         if (!seen && this.respawnInOuterRing(city, route, brain, kin, id, player.position.x, player.position.z, ring.innerRadiusM * 0.85, ring.outerSpawnRadiusM, seed)) continue;
       }
 
+      const facingBack = nodes[route.targetNodeId];
+      if (facingBack && shouldTurnAbout(city.roadGraph, edge, route.currentNodeId, route.targetNodeId, trafficWays(facingBack), body.position, body.headingRad)) turnAbout(route);
+
       let curNode = nodes[route.currentNodeId];
       let tgtNode = nodes[route.targetNodeId];
       if (!curNode || !tgtNode) continue;
@@ -819,7 +813,7 @@ export class TrafficAISystem extends System {
       const reached = distToNode < switchDist || (past > 0 && past < PASSED_REACH_M && aside < (edge?.halfWidth ?? 8) + 2);
       if (reached && tgtNode.neighbors.length === 1) {
         if (this.driveOutOfTown(city, route, brain, kin, id, player.position, turnSeed)) continue;
-        if (tgtNode.trafficOut?.length === 0 && this.exitByNode.has(tgtNode.id)) {
+        if (tgtNode.trafficOut?.length === 0 && this.exits.byNode.has(tgtNode.id)) {
           // One-way out of town: it waits at the closed gate until nobody sees it leave.
           steer.stop();
           continue;
@@ -854,6 +848,9 @@ export class TrafficAISystem extends System {
           }
         }
       }
+
+      // The road it meant to take has been closed since: think again, while there is time.
+      if (route.nextNodeId >= 0 && distToNode > RETHINK_M && this.exits.leadsToClosed(tgtNode.id, route.nextNodeId) && !this.exits.leadsToClosed(curNode.id, tgtNode.id)) route.nextNodeId = -1;
 
       // Red lights, intersection box-clearance guard, right-of-way yields, edge speed limit, then cars ahead.
       const distToCentre = (tgtNode.x - body.position.x) * segUx + (tgtNode.z - body.position.z) * segUz;
@@ -1069,7 +1066,9 @@ export class TrafficAISystem extends System {
       // Back in lane for the junction.
       if (distToCentre < SWERVE_END_M) brain.swerveTimer = 0;
       const isPullingOut = brain.swerveTimer > 0 || brain.yieldOffset > 0.05;
-      const carrotDist = brain.dodging ? Math.max(DODGE_AIM_M, speedNow * DODGE_AIM_SEC) : brain.swerveTimer > 0 ? PASS_AIM_M : isPullingOut ? Math.max(baseCarrot, Math.min(14, segLen - along)) : baseCarrot;
+      const back = isPullingOut || brain.dodging ? null : backToLane(edge, curNode, tgtNode, body.position, profile.lane);
+      if (back) desiredSpeed = Math.min(desiredSpeed, back.speedMs);
+      const carrotDist = brain.dodging ? Math.max(DODGE_AIM_M, speedNow * DODGE_AIM_SEC) : brain.swerveTimer > 0 ? PASS_AIM_M : isPullingOut ? Math.max(baseCarrot, Math.min(14, segLen - along)) : (back?.aimM ?? baseCarrot);
       const aheadT = clamp(along + Math.max(carrotDist, 2), 2, segLen);
       let steered = false;
       if (brain.swerveTimer > 0) {
@@ -1306,7 +1305,7 @@ export function collectCrossers(world: ECSWorld, dt: number, out: PersonOnRoad[]
 
 type RoadNode = CitySim['roadGraph']['nodes'][number];
 type Turning = Readonly<TrafficProfile['turning']>;
-/** What going on to a junction costs, 0 for a way as good as any. */
+/** What going on to a junction costs, 0 for a way as good as any, Infinity for one that is closed. */
 type WayCosts = (to: number) => number;
 
 /** The speed that takes the turn ahead, and the rest of the one just begun, on the road. */
@@ -1323,7 +1322,12 @@ export function turnSpeedLimit(nodes: readonly RoadNode[], route: RouteFollowerC
   // A turn can run over several short pieces of road: it is not done until the car faces along its road.
   const facing = { x: cur.x - Math.sin(headingRad), z: cur.z - Math.cos(headingRad) };
   const off = Math.hypot(tgt.x - cur.x, tgt.z - cur.z) > 0 ? turnAngle({ x: 2 * cur.x - facing.x, z: 2 * cur.z - facing.z }, cur, tgt) : 0;
-  if (off > TURN_DONE_RAD) limit = Math.min(limit, cornerSpeed(Math.min(off * 2, Math.PI / 2), turning.cornerAccel));
+  if (off > TURN_DONE_RAD) {
+    limit = Math.min(limit, cornerSpeed(Math.min(off * 2, Math.PI / 2), turning.cornerAccel));
+    // Sharply right over short pieces, none of them a sharp turn by itself.
+    const right = -Math.sin(headingRad) * (tgt.z - cur.z) + Math.cos(headingRad) * (tgt.x - cur.x) > 0;
+    if (right && off > TIGHT_TURN_RAD) limit = Math.min(limit, turning.tightRightMs);
+  }
   return limit;
 }
 
@@ -1415,6 +1419,13 @@ export function drawbridgeSpeedLimit(
   return barrierSpeedLimit((hingeX - x) * dir, cruise);
 }
 
+/** Sends a route back the way it came along the road it is on. */
+export function turnAbout(route: RouteFollowerComponent): void {
+  [route.currentNodeId, route.targetNodeId] = [route.targetNodeId, route.currentNodeId];
+  route.nextNodeId = -1;
+  route.prevNodeId = -1;
+}
+
 /** Moves a route on to its next junction (the one picked ahead, if any). */
 export function advanceRoute(route: RouteFollowerComponent, nodes: CitySim['roadGraph']['nodes'], seed: number): void {
   const tgt = nodes[route.targetNodeId];
@@ -1438,22 +1449,25 @@ function pickStreamedNode(
   costOf: WayCosts,
 ): number {
   const distToPlayer = Math.hypot(tgt.x - playerX, tgt.z - playerZ);
-  if (halfExtent < 700 || distToPlayer <= 460 || (seed & 3) === 0) {
-    return pickNextNode(gentleWays(nodes, cameFrom, tgt, trafficWays(tgt)), cameFrom, seed, costOf);
-  }
+  const all = trafficWays(tgt);
+  const open = all.filter((n) => n !== cameFrom && costOf(n) < Infinity);
+  // Everything ahead closed: on to the gate, to wait there.
+  const costs: WayCosts = open.length > 0 ? costOf : () => 0;
+  const ways = gentleWays(nodes, cameFrom, tgt, open.length > 0 ? open : all);
+  if (halfExtent < 700 || distToPlayer <= 460 || (seed & 3) === 0) return pickNextNode(ways, cameFrom, seed, costs);
   let best = -1;
   let bestDist = Infinity;
-  for (const n of gentleWays(nodes, cameFrom, tgt, trafficWays(tgt))) {
+  for (const n of ways) {
     if (n === cameFrom) continue;
     const node = nodes[n];
     if (!node) continue;
-    const dist = Math.hypot(node.x - playerX, node.z - playerZ) + costOf(n) * DEAR_WAY_M;
+    const dist = Math.hypot(node.x - playerX, node.z - playerZ) + costs(n) * DEAR_WAY_M;
     if (dist < bestDist) {
       bestDist = dist;
       best = n;
     }
   }
-  return best >= 0 ? best : pickNextNode(gentleWays(nodes, cameFrom, tgt, trafficWays(tgt)), cameFrom, seed, costOf);
+  return best >= 0 ? best : pickNextNode(ways, cameFrom, seed, costs);
 }
 
 function advanceRouteStreamed(

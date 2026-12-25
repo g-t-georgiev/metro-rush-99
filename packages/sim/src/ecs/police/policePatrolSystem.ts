@@ -5,15 +5,16 @@ import { CitySim } from '../../game/citySim';
 import { DEFAULT_TRAFFIC_PROFILE } from '../../game/content/trafficProfiles';
 import { CAR_CLIMB_M } from '../../game/deckWalls';
 import { approachOf } from '../../game/junctions';
-import { laneFor } from '../../game/lanes';
+import { backToLane, shouldTurnAbout } from '../../game/laneKeeping';
+import { laneFor, laneToJoin } from '../../game/lanes';
 import { isPatrolNode, patrolWays } from '../../game/oneWay';
 import { pickSpacedPatrolNode } from '../../game/policeTactics';
-import { buildEdgeLookup, CityRoadEdge, roadEdgeKey } from '../../game/roadNetwork';
+import { buildEdgeLookup, CityRoadEdge, distanceToEdge, roadEdgeKey } from '../../game/roadNetwork';
 import { nearestNodeAt } from '../../game/roadRoute';
 import { isSpotVisibleToPlayer } from '../../game/trafficBubble';
 import { pickNextNode } from '../../game/trafficRouting';
 import { followSpeedLimit, signalLight, signalSpeedLimit, travelAxis } from '../../game/trafficRules';
-import { advanceRoute, collectCrossers, collectObstacles, crossersSpeedLimit, DEFAULT_RIDE_M, drawbridgeSpeedLimit, laneAfter, turnCurveAim, turnSpeedLimit } from '../aiSystems';
+import { advanceRoute, collectCrossers, collectObstacles, crossersSpeedLimit, DEFAULT_RIDE_M, drawbridgeSpeedLimit, laneAfter, LOST_ASIDE_M, turnAbout, turnCurveAim, turnSpeedLimit } from '../aiSystems';
 import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent, RouteFollowerComponent, SteeringComponent } from '../components';
 import { CityResource } from '../resources';
 import { PATROL_RANGE_M, PATROL_SPEED_MS, PoliceState } from './policeState';
@@ -45,7 +46,7 @@ export class PolicePatrolSystem extends System {
       const { body } = world.requireComponent(id, KinematicBodyComponent);
       const steer = world.requireComponent(id, SteeringComponent);
       const distToPlayer = Math.hypot(player.position.x - body.position.x, player.position.z - body.position.z);
-      if (p.offRoute) resumePatrol(city.roadGraph, route, body.position);
+      if (p.offRoute || this.lostRoad(city.roadGraph, route, body)) resumePatrol(city.roadGraph, route, body.position, body.headingRad);
       p.offRoute = false;
       p.goingX = p.goingZ = 0;
       // Keep idle police evenly spaced around the player's city bubble instead of clumping or wandering far away (off-camera).
@@ -88,6 +89,12 @@ export class PolicePatrolSystem extends System {
     return this.edges.get(roadEdgeKey(a, b));
   }
 
+  /** Whether a cop on its way down a road is no longer on it (pushed off, say). */
+  private lostRoad(graph: CitySim['roadGraph'], route: Readonly<RouteFollowerComponent>, { position }: Readonly<AgentPhysicsBody>): boolean {
+    const edge = route.currentNodeId === route.targetNodeId ? undefined : this.edgeBetween(graph, route.currentNodeId, route.targetNodeId);
+    return edge !== undefined && distanceToEdge(graph.nodes, edge, position.x, position.z) > edge.halfWidth + LOST_ASIDE_M;
+  }
+
   /**
    * A cop on patrol drives like traffic: in its lane, junction to junction,
    * stopping at red lights and for the drawbridge.
@@ -124,8 +131,12 @@ export class PolicePatrolSystem extends System {
         return;
       }
     }
-    const from = nodes[route.currentNodeId];
+    let from = nodes[route.currentNodeId];
     const edge = this.edgeBetween(city.roadGraph, from.id, tgt.id);
+    if (shouldTurnAbout(city.roadGraph, edge, from.id, tgt.id, patrolWays(tgt), body.position, body.headingRad)) {
+      turnAbout(route);
+      [from, tgt] = [tgt, from];
+    }
     const halfRoad = edge?.halfWidth ?? 8;
     route.laneOffset = laneFor(edge, id, route.laneOffset);
     const sx = tgt.x - from.x;
@@ -152,7 +163,9 @@ export class PolicePatrolSystem extends System {
     speed = Math.min(speed, turnSpeedLimit(nodes, route, from, tgt, distToCentre, halfRoad, body.headingRad, DEFAULT_TRAFFIC_PROFILE.turning));
     if (self) speed = Math.min(speed, crossersSpeedLimit(nodes, route, from, tgt, distToCentre, self, body, steer, s.crossers, PATROL_SPEED_MS));
     const along = (x - from.x) * ux + (z - from.z) * uz;
-    const carrot = clamp(8 + Math.hypot(body.velocity.x, body.velocity.z) * 0.4, 8, 16);
+    const back = backToLane(edge, from, tgt, body.position, DEFAULT_TRAFFIC_PROFILE.lane);
+    if (back) speed = Math.min(speed, back.speedMs);
+    const carrot = back?.aimM ?? clamp(8 + Math.hypot(body.velocity.x, body.velocity.z) * 0.4, 8, 16);
     const aheadT = clamp(along + carrot, 2, sLen);
     const curve = turnCurveAim(nodes, route, from, tgt, along, route.laneOffset, halfRoad, carrot);
     steer.seek(
@@ -167,18 +180,27 @@ export class PolicePatrolSystem extends System {
 }
 
 /**
- * Points a cop coming off a chase (or a roadblock) at the junction nearest to
- * where it is now. Its old patrol target could be blocks away, and heading
- * straight for it drove the car into the buildings in between.
+ * Puts a cop coming off a chase (or a roadblock) on the road it is on, the way
+ * it faces, or else points it at the nearest junction. Its old patrol target
+ * could be blocks away, and heading straight for it drove the car into the
+ * buildings in between.
  */
 export function resumePatrol(
   graph: CitySim['roadGraph'],
   route: RouteFollowerComponent,
   at: Readonly<Vec3>,
+  headingRad: number,
 ): void {
+  route.prevNodeId = -1;
+  route.nextNodeId = -1;
+  const road = laneToJoin(graph, at.x, at.y - DEFAULT_RIDE_M, at.z, headingRad, patrolWays);
+  if (road) {
+    route.currentNodeId = road.from;
+    route.targetNodeId = road.to;
+    return;
+  }
   const nearest = nearestNodeAt(graph, at.x, at.y - DEFAULT_RIDE_M, at.z);
   if (nearest < 0) return;
   route.currentNodeId = nearest;
   route.targetNodeId = nearest;
-  route.prevNodeId = -1;
 }

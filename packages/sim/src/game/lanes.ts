@@ -35,15 +35,15 @@ export function lanePose(nodes: CityRoadGraph['nodes'], from: number, to: number
   return { x: a.x + ux * along - uz * laneOffset, z: a.z + uz * along + ux * laneOffset, headingRad: Math.atan2(-ux, -uz) };
 }
 
-/** The road a car that lost its own should take from where it stands: near, on its level, and much the way it faces. */
-export function laneToJoin(graph: CityRoadGraph, x: number, y: number, z: number, headingRad: number): { from: number; to: number } | null {
+/** The road a car that lost its own should take from where it stands: near, on its level, and much the way it faces. `waysFrom` are the roads its kind of driver may take. */
+export function laneToJoin(graph: CityRoadGraph, x: number, y: number, z: number, headingRad: number, waysFrom = trafficWays): { from: number; to: number } | null {
   const { nodes, edges } = graph;
   if (!edges) return null;
   let best: { from: number; to: number } | null = null;
   let bestCost = Infinity;
   const consider = (e: CityRoadEdge) => {
     for (const [from, to] of [[e.a, e.b], [e.b, e.a]]) {
-      if (!trafficWays(nodes[from]).includes(to) || trafficWays(nodes[to]).length === 0) continue;
+      if (!waysFrom(nodes[from]).includes(to) || waysFrom(nodes[to]).length === 0) continue;
       const a = nodes[from];
       const b = nodes[to];
       const len = Math.hypot(b.x - a.x, b.z - a.z) || 1;

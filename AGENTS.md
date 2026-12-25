@@ -470,6 +470,10 @@ skill says something else, these rules win:
   a lost car joins; traffic and patrolling cops share the corner speeds, turn
   curves and braking for people on crossings (`turnSpeedLimit`, `turnCurveAim`,
   `crossersSpeedLimit` in `aiSystems.ts`), so change them for both.
+  `game/laneKeeping.ts` gets a car that was pushed, spun or came wide out of a turn
+  back to its own side (traffic and patrols; `lane` in the traffic profile), and
+  `game/townExits.ts` closes a one-way road out of town while the player could see
+  cars leave by it: drivers take another way before it, or they would queue at the gate.
   `game/junctions.ts` lays out each junction from its roads' real widths and
   angles: where a road's mouth is, its crossing (`roadCrosswalks`) and where
   cars stop (`approachOf`). The paint, the walkers, traffic and patrols all

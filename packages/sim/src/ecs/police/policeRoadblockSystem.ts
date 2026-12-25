@@ -143,6 +143,6 @@ export function liftRoadblock(world: ECSWorld, s: PoliceState): void {
     const route = world.getComponent(id, RouteFollowerComponent);
     const body = world.getComponent(id, KinematicBodyComponent)?.body;
     if (!route || !body) continue;
-    resumePatrol(graph, route, body.position);
+    resumePatrol(graph, route, body.position, body.headingRad);
   }
 }

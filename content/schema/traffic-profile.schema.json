@@ -87,6 +87,26 @@
       ],
       "additionalProperties": false
     },
+    "lane": {
+      "type": "object",
+      "properties": {
+        "returnMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "fastest it drives while it is on the wrong side of a two-way road, m/s"
+        },
+        "returnAimM": {
+          "type": "number",
+          "minimum": 4,
+          "description": "how far ahead in its own lane it steers for then, m: nearer is a sharper way back"
+        }
+      },
+      "required": [
+        "returnMs",
+        "returnAimM"
+      ],
+      "additionalProperties": false
+    },
     "gap": {
       "type": "object",
       "properties": {
@@ -208,6 +228,7 @@
     "name",
     "speed",
     "turning",
+    "lane",
     "gap",
     "swerve",
     "honk",

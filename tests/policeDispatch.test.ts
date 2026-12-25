@@ -211,39 +211,46 @@ const HOLD = { throttle: 0, brake: 1, steer: 0, handbrake: true };
 describe('cops who wait at the kerb', () => {
   for (const city of CITIES) {
     test(`${city}: some do, clear of the lane, while others drive, and traffic goes by`, () => {
-      const sim = simOf(city);
-      const cops = copsOf(sim);
-      const seen = new Set<number>();
-      let most = 0;
-      let stuckSec = 0;
-      for (let i = 0; i < 75 * 60; i++) {
-        sim.setPlayerInput(HOLD);
-        sim.step(DT);
-        if (i % 30) continue;
-        const parked = cops.filter(isParked);
-        most = Math.max(most, parked.length);
-        for (const { id, brain, body, route } of parked) {
-          seen.add(id);
-          const { nodes: at, edges: roads } = sim.city.roadGraph;
-          const [a, b] = [at[route.currentNodeId], at[route.targetNodeId]];
-          const road = roads!.find((e) => roadEdgeKey(e.a, e.b) === roadEdgeKey(a.id, b.id))!;
-          const len = Math.hypot(b.x - a.x, b.z - a.z);
-          const rightM = ((body.position.z - a.z) * (b.x - a.x) - (body.position.x - a.x) * (b.z - a.z)) / len;
-          expect(rightM - road.laneOffsetM!).toBeGreaterThan(2.6);
-          expect(rightM + 0.9).toBeLessThan(road.halfWidth);
-          expect(brain.chasing).toBe(false);
-          // Nobody queues behind it.
-          for (const t of sim.ecs.query(TrafficBrainComponent, KinematicBodyComponent)) {
-            const o = sim.ecs.requireComponent(t, KinematicBodyComponent).body;
-            const back = (body.position.x - o.position.x) * -Math.sin(body.headingRad) + (body.position.z - o.position.z) * -Math.cos(body.headingRad);
-            const near = Math.hypot(o.position.x - body.position.x, o.position.z - body.position.z) < 11 && back > 0 && Math.cos(o.headingRad - body.headingRad) > 0.7;
-            if (near && Math.hypot(o.velocity.x, o.velocity.z) < 0.5) stuckSec += 0.5;
+      // How many streets near the player have room at the kerb varies, so look from two places.
+      let waited = 0;
+      for (const place of [null, { x: 0, z: 0 }]) {
+        const sim = simOf(city);
+        if (place) sim.settleAtPose(place.x, place.z, 0, undefined, false);
+        const cops = copsOf(sim);
+        const seen = new Set<number>();
+        let most = 0;
+        let stuckSec = 0;
+        for (let i = 0; i < 75 * 60; i++) {
+          sim.setPlayerInput(HOLD);
+          sim.step(DT);
+          if (i % 30) continue;
+          const parked = cops.filter(isParked);
+          most = Math.max(most, parked.length);
+          for (const { id, brain, body, route } of parked) {
+            seen.add(id);
+            const { nodes: at, edges: roads } = sim.city.roadGraph;
+            const [a, b] = [at[route.currentNodeId], at[route.targetNodeId]];
+            const road = roads!.find((e) => roadEdgeKey(e.a, e.b) === roadEdgeKey(a.id, b.id))!;
+            const len = Math.hypot(b.x - a.x, b.z - a.z);
+            const rightM = ((body.position.z - a.z) * (b.x - a.x) - (body.position.x - a.x) * (b.z - a.z)) / len;
+            expect(rightM - road.laneOffsetM!).toBeGreaterThan(2.6);
+            expect(rightM + 0.9).toBeLessThan(road.halfWidth);
+            expect(brain.chasing).toBe(false);
+            // Nobody queues behind it.
+            for (const t of sim.ecs.query(TrafficBrainComponent, KinematicBodyComponent)) {
+              const o = sim.ecs.requireComponent(t, KinematicBodyComponent).body;
+              const back = (body.position.x - o.position.x) * -Math.sin(body.headingRad) + (body.position.z - o.position.z) * -Math.cos(body.headingRad);
+              const near = Math.hypot(o.position.x - body.position.x, o.position.z - body.position.z) < 11 && back > 0 && Math.cos(o.headingRad - body.headingRad) > 0.7;
+              if (near && Math.hypot(o.velocity.x, o.velocity.z) < 0.5) stuckSec += 0.5;
+            }
           }
         }
+        waited += seen.size;
+        expect(seen.size).toBeGreaterThan(1);
+        expect(most).toBeLessThanOrEqual(Math.round(POLICE_TUNING.standby.share * cops.length));
+        expect(stuckSec).toBeLessThan(3);
       }
-      expect(seen.size).toBeGreaterThan(2);
-      expect(most).toBeLessThanOrEqual(Math.round(POLICE_TUNING.standby.share * cops.length));
-      expect(stuckSec).toBeLessThan(3);
+      expect(waited).toBeGreaterThan(5);
     }, 60_000);
   }
 });
