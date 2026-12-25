@@ -68,6 +68,9 @@ const REVERSE_SEC = 1.1;
 const REVERSE_SPEED = 7;
 /** Sideways grip of a car knocked loose: it skids off instead of standing like a wall. */
 const KNOCKED_GRIP = 0.25;
+/** Asked to go faster than this to somewhere further off than this, a car means to get on: a bus takes a turn at 4 m/s. */
+const WANTS_ON_MS = 2;
+const WANTS_ON_M = 3;
 /** How long an AI car holds the brake to back out: stop, the pause before reverse, then about a second rolling back. */
 const CAR_REVERSE_SEC = 2;
 
@@ -83,7 +86,7 @@ function watchForWedge(kin: KinematicBodyComponent, steer: SteeringComponent, dt
   const { body } = kin;
   const speed = Math.hypot(body.velocity.x, body.velocity.z);
   const toTarget = Math.hypot(steer.targetX - body.position.x, steer.targetZ - body.position.z);
-  const pinned = steer.targetSpeed > 4 && toTarget > 6 && (grinding || speed < Math.max(1.5, steer.targetSpeed * 0.12));
+  const pinned = steer.targetSpeed > WANTS_ON_MS && toTarget > WANTS_ON_M && (grinding || speed < Math.max(1.5, steer.targetSpeed * 0.12));
   kin.wedgedSec = pinned ? kin.wedgedSec + dt : 0;
   if (kin.wedgedSec >= WEDGED_AFTER_SEC) {
     kin.wedgedSec = 0;

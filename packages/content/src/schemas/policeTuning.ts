@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { ContentFormat, DIFFICULTY_TIERS } from '../kinds';
 import { header, NonNegative, Positive } from './common';
+import { Passing } from './passing';
 
 /** One number for each heat step of a chase, 1 to 3. */
 const PerHeat = z.tuple([Positive, Positive, Positive]);
@@ -84,15 +85,7 @@ const sections = {
       misjudgeBy: Positive.min(1).describe('those it takes this many times too fast'),
     })
     .describe('bends in a chase'),
-  pass: z
-    .strictObject({
-      lookSec: Positive.describe('a cop minds the cars it would reach within this long, s,'),
-      lookMinM: Positive.describe('and all this near ahead, m'),
-      roomM: NonNegative.describe('it leaves this much room to them, m'),
-      maxSideM: Positive.describe('and moves over by this much at most to get past, m; with no gap it brakes'),
-      brakeMs2: Positive.describe('this hard, m/s²'),
-    })
-    .describe('other cars in the way in a chase'),
+  pass: Passing.describe('other cars in the way in a chase'),
   team: z
     .strictObject({
       minHeat: z.number().int().min(1).max(3).describe('they work together from this heat on; before that they just ram'),

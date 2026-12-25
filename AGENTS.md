@@ -328,7 +328,7 @@ skill says something else, these rules win:
   and network/storage DTOs (`@metro/shared`).
 - `packages/content/` — Content formats (`@metro/content`): entity kinds and
   other closed sets as `as const` enums (`kinds.ts`), zod schemas per format
-  (vehicle, pedestrian, structure, level, theme, sound, station, traffic, police, difficulty), `parseContent` with
+  (vehicle, pedestrian, structure, level, theme, sound, station, traffic, police, racers, difficulty), `parseContent` with
   file + field-path errors and level cross-reference checks, and JSON Schema
   generation.
 - `content/` — Game data as JSON (catalog, themes, sounds, levels) plus the
@@ -474,6 +474,9 @@ skill says something else, these rules win:
   back to its own side (traffic and patrols; `lane` in the traffic profile), and
   `game/townExits.ts` closes a one-way road out of town while the player could see
   cars leave by it: drivers take another way before it, or they would queue at the gate.
+  `ecs/carPasser.ts` gets a driver in a hurry past the cars in its way (chasing cops,
+  street racers), the player's among them; what street racers do is in
+  `content/catalog/racers/default.json` (format `metro-rush/racer-tuning`).
   `game/junctions.ts` lays out each junction from its roads' real widths and
   angles: where a road's mouth is, its crossing (`roadCrosswalks`) and where
   cars stop (`approachOf`). The paint, the walkers, traffic and patrols all

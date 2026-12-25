@@ -1,7 +1,8 @@
 import { ECSWorld, EntityId, System, SystemContext } from '@metro/shared';
-import { clamp, vec3 } from '../engine/math';
+import { clamp, type Vec3, vec3 } from '../engine/math';
 import { AgentPhysicsBody, restRideHeight, StaticCollider } from '../engine/physics';
 import type { CitySim } from '../game/citySim';
+import { RACER_TUNING } from '../game/content/racerTuning';
 import { AgentDresser, vehicleShadow } from '../game/prefabs';
 import { findRoadPath, nearestRoadNode, planRoadRoute } from '../game/roadRoute';
 import {
@@ -14,7 +15,7 @@ import {
   VehiclePhysicsPool,
   VelocityCameraFrustum,
 } from '../game/trafficBubble';
-import { followSpeedLimit, TrafficObstacle } from '../game/trafficRules';
+import type { TrafficObstacle } from '../game/trafficRules';
 import { vehicleHeading } from '../sim/aiDriver';
 import { DynamicObstacle, evaluateRibbonOvertake } from '../sim/overtakeAvoidance';
 import {
@@ -27,6 +28,7 @@ import {
   TrackSpeedProfile,
 } from '../sim/racingLine';
 import { findVehicleSpec, isPoliceCar, VEHICLE_ROSTER, VehicleArchetypeId, VehicleArchetypeSpec } from '../game/vehicles';
+import { CarPasser, type WayPast } from './carPasser';
 import {
   ActiveComponent,
   KinematicBodyComponent,
@@ -127,6 +129,7 @@ export class RoamerDirectorSystem extends System {
   private challenge: RoamerChallengeState | null = null;
   private readonly loadedSpecs = new Set<VehicleArchetypeId>();
   private readonly losScratch: StaticCollider[] = [];
+  private readonly passer = new CarPasser();
   private readonly obstacles: TrafficObstacle[] = [];
   private readonly obstaclePool: TrafficObstacle[] = [];
   private readonly dynamicObstacles: DynamicObstacle[] = [];
@@ -430,6 +433,17 @@ export class RoamerDirectorSystem extends System {
     return fallback;
   }
 
+  private addObstacle(at: Readonly<Vec3>, headingRad: number, speedMs: number, halfLength = 2.2, halfWidth = 1): void {
+    let o = this.obstaclePool[this.obstacles.length];
+    if (!o) {
+      o = { x: 0, z: 0, headingRad: 0 };
+      this.obstaclePool.push(o);
+    }
+    Object.assign(o, { x: at.x, y: at.y, z: at.z, headingRad, speedMs, halfLength, halfWidth });
+    this.obstacles.push(o);
+  }
+
+  /** Every car a street racer has to mind, the player's among them. */
   private collectTrafficObstacles(world: ECSWorld, player: PlayerVehicleComponent['vehicle']): void {
     this.obstacles.length = 0;
     this.dynamicObstacles.length = 0;
@@ -448,6 +462,8 @@ export class RoamerDirectorSystem extends System {
     pObs.radius = Math.max(1.5, (player.config.halfLength + player.config.halfWidth) * 0.52);
     pObs.headingRad = vehicleHeading(player);
     this.dynamicObstacles.push(pObs);
+    const { halfLength, halfWidth } = player.config;
+    this.addObstacle(player.position, pObs.headingRad, Math.hypot(player.velocity.x, player.velocity.z), halfLength, halfWidth);
 
     const agents = world.query(KinematicBodyComponent, ActiveComponent);
     for (let i = 0; i < agents.length; i++) {
@@ -455,16 +471,7 @@ export class RoamerDirectorSystem extends System {
       if (!world.requireComponent(id, ActiveComponent).active) continue;
       if (world.hasComponent(id, PedestrianBrainComponent)) continue;
       const { body } = world.requireComponent(id, KinematicBodyComponent);
-      let o = this.obstaclePool[this.obstacles.length];
-      if (!o) {
-        o = { x: 0, z: 0, headingRad: 0 };
-        this.obstaclePool.push(o);
-      }
-      o.x = body.position.x;
-      o.z = body.position.z;
-      o.y = body.position.y;
-      o.headingRad = body.headingRad;
-      this.obstacles.push(o);
+      this.addObstacle(body.position, body.headingRad, Math.hypot(body.velocity.x, body.velocity.z), body.halfLength, body.halfWidth);
 
       let dyn = this.dynamicObstaclePool[this.dynamicObstacles.length];
       if (!dyn) {
@@ -481,6 +488,12 @@ export class RoamerDirectorSystem extends System {
       dyn.headingRad = body.headingRad;
       this.dynamicObstacles.push(dyn);
     }
+  }
+
+  private pastCars(city: CitySim, brain: RoamerBrainComponent, body: Readonly<AgentPhysicsBody>, target: Readonly<{ x: number; z: number }>): WayPast {
+    const way = this.passer.past(city, body, target, this.obstacles, RACER_TUNING.pass, brain.passM);
+    brain.passM = way.offsetM;
+    return way;
   }
 
   public update(world: ECSWorld, ctx: SystemContext): void {
@@ -667,7 +680,8 @@ export class RoamerDirectorSystem extends System {
           const aimPt = sampleCorridorPoint(lookSample, decision.lateralOffsetM);
           const nextPt = sampleCorridorPoint(afterSample, decision.lateralOffsetM);
           const cornerAccel = 6.8 + brain.personality.corneringLine * 4.2;
-          steer.seek(aimPt.x, aimPt.z, decision.targetSpeedMs, 3.6, cornerAccel);
+          const way = this.pastCars(city, brain, kin.body, aimPt);
+          steer.seek(way.x, way.z, Math.min(decision.targetSpeedMs, way.limitMs), 3.6, cornerAccel);
           steer.then(nextPt.x, nextPt.z);
           steer.setRaceModifiers('physics', clamp(decision.draftBoost, 0.85, 1.08), 1, 1);
           continue;
@@ -679,24 +693,8 @@ export class RoamerDirectorSystem extends System {
         brain.drafting = false;
         const paceBoost = brain.challenged ? 1.18 : 1.0;
         const cornerAccel = 6.5 + brain.personality.corneringLine * 4.5;
-        let desiredSpeed = brain.baseSpeedMs * paceBoost;
-        // Personality-driven spline avoidance: aggressive roamers overtake slightly wider and brake less for distant traffic.
-        const aheadLimit = followSpeedLimit(
-          { x: kin.body.position.x, z: kin.body.position.z, y: kin.body.position.y, headingRad: kin.body.headingRad },
-          this.obstacles,
-          desiredSpeed,
-        );
-        if (aheadLimit < desiredSpeed) {
-          desiredSpeed = Math.max(aheadLimit, desiredSpeed * (0.4 + brain.personality.aggression * 0.35));
-        }
-        const laneShift = aheadLimit < desiredSpeed * 0.8 ? (i % 2 === 0 ? 3.2 : -3.2) * brain.personality.aggression : 0;
-        const dx = wp.x - kin.body.position.x;
-        const dz = wp.z - kin.body.position.z;
-        const len = Math.hypot(dx, dz) || 1;
-        const tx = wp.x + (-dz / len) * laneShift;
-        const tz = wp.z + (dx / len) * laneShift;
-
-        steer.seek(tx, tz, desiredSpeed, 3.4, cornerAccel);
+        const way = this.pastCars(city, brain, kin.body, wp);
+        steer.seek(way.x, way.z, Math.min(brain.baseSpeedMs * paceBoost, way.limitMs), 3.4, cornerAccel);
         const nextWp = brain.route[brain.routeIndex + 1];
         if (nextWp) steer.then(nextWp.x, nextWp.z);
       } else {

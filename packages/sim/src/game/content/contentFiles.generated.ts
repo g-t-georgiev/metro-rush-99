@@ -9,6 +9,7 @@ import c_catalog_pedestrians_jogger from '../../../../../content/catalog/pedestr
 import c_catalog_pedestrians_office_worker from '../../../../../content/catalog/pedestrians/office_worker.json';
 import c_catalog_pedestrians_shopper from '../../../../../content/catalog/pedestrians/shopper.json';
 import c_catalog_police_default from '../../../../../content/catalog/police/default.json';
+import c_catalog_racers_default from '../../../../../content/catalog/racers/default.json';
 import c_catalog_structures_barrel from '../../../../../content/catalog/structures/barrel.json';
 import c_catalog_structures_brick_block from '../../../../../content/catalog/structures/brick_block.json';
 import c_catalog_structures_circuit_barrier from '../../../../../content/catalog/structures/circuit_barrier.json';
@@ -107,6 +108,7 @@ export const CONTENT_FILES: readonly ContentFile[] = [
   { source: 'catalog/pedestrians/office_worker.json', data: c_catalog_pedestrians_office_worker },
   { source: 'catalog/pedestrians/shopper.json', data: c_catalog_pedestrians_shopper },
   { source: 'catalog/police/default.json', data: c_catalog_police_default },
+  { source: 'catalog/racers/default.json', data: c_catalog_racers_default },
   { source: 'catalog/structures/barrel.json', data: c_catalog_structures_barrel },
   { source: 'catalog/structures/brick_block.json', data: c_catalog_structures_brick_block },
   { source: 'catalog/structures/circuit_barrier.json', data: c_catalog_structures_circuit_barrier },

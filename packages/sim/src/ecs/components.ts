@@ -256,6 +256,8 @@ export class RoamerBrainComponent extends Component {
   public route: Array<{ x: number; z: number }> = [];
   public routeIndex = 0;
   public physicsPromoted = false;
+  /** How far to the right of its way it is passing a car, m. */
+  public passM = 0;
   public challenged = false;
   public assetReady = true;
   public assetWarmProgress = 1;
