@@ -1170,6 +1170,64 @@
       "additionalProperties": false,
       "description": "how cops deal with a player who hardly moves, and getting caught where that rule is on; events have their own rules"
     },
+    "hunt": {
+      "type": "object",
+      "properties": {
+        "headStartSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "it begins this long after the start, s"
+        },
+        "cars": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 6,
+          "description": "this many cars look at a time"
+        },
+        "tipSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "somebody reports the player this often, s,"
+        },
+        "tipOffM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "up to this far from where they really are, m"
+        },
+        "areaM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "the cars search the streets this far round that place, m"
+        },
+        "legSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "and take no longer than this from one junction to the next, s"
+        },
+        "speedMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "at this speed, m/s"
+        },
+        "sightM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "they see the player from this near, if nothing is in the way, m"
+        }
+      },
+      "required": [
+        "headStartSec",
+        "cars",
+        "tipSec",
+        "tipOffM",
+        "areaM",
+        "legSec",
+        "speedMs",
+        "sightM"
+      ],
+      "additionalProperties": false,
+      "description": "missions to stay hidden: how eagerly the police look for a player nobody sees"
+    },
     "escape": {
       "type": "object",
       "properties": {
@@ -2185,6 +2243,53 @@
             },
             "additionalProperties": false
           },
+          "hunt": {
+            "type": "object",
+            "properties": {
+              "headStartSec": {
+                "type": "number",
+                "minimum": 0,
+                "description": "it begins this long after the start, s"
+              },
+              "cars": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 6,
+                "description": "this many cars look at a time"
+              },
+              "tipSec": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "somebody reports the player this often, s,"
+              },
+              "tipOffM": {
+                "type": "number",
+                "minimum": 0,
+                "description": "up to this far from where they really are, m"
+              },
+              "areaM": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "the cars search the streets this far round that place, m"
+              },
+              "legSec": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "and take no longer than this from one junction to the next, s"
+              },
+              "speedMs": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "at this speed, m/s"
+              },
+              "sightM": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "they see the player from this near, if nothing is in the way, m"
+              }
+            },
+            "additionalProperties": false
+          },
           "escape": {
             "type": "object",
             "properties": {
@@ -2229,6 +2334,7 @@
     "wreck",
     "roadblock",
     "bust",
+    "hunt",
     "escape",
     "tiers"
   ],

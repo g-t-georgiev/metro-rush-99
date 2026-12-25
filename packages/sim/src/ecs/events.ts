@@ -69,8 +69,8 @@ export class AgentPropSmashEvent {
   ) {}
 }
 
-/** What the police radio tells: one more car is sent, a roadblock is set up, or they lost sight of the player. */
-export type PoliceRadioKind = 'sent' | 'block' | 'lost';
+/** What the police radio tells: one more car is sent, a roadblock is set up, they lost sight of the player, or somebody reports one who hides. */
+export type PoliceRadioKind = 'sent' | 'block' | 'lost' | 'tip';
 
 /** The police said something over the radio this step. */
 export class PoliceRadioEvent {

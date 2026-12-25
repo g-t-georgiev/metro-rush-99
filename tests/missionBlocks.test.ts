@@ -123,7 +123,7 @@ describe('blocks that clash', () => {
     expect(stepClashes(inScene(step([GATES]), { streets: 'closed' }))).toEqual(['closed streets and police cannot go together: they cannot reach a fenced track']);
     for (const { m } of missions) {
       const scene = missionSteps(m)?.[0].scene;
-      if (scene) expect([m.id, scene.police]).toEqual([m.id, m.kind === 'circuit' ? 'off' : 'normal']);
+      if (scene) expect([m.id, scene.police]).toEqual([m.id, m.kind === 'circuit' ? 'off' : m.kind === 'hide' ? 'hunt' : 'normal']);
     }
     expect(midtown('circuit', { police: 'normal' }).checked.ok).toBe(false);
     expect(midtown('blitz', { police: 'off' }).checked.ok).toBe(true);

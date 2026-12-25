@@ -39,6 +39,12 @@
       "maximum": 1.35,
       "description": "times the damage a hit does to the player's car; the server takes no more or less than this range"
     },
+    "hideSec": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 120,
+      "description": "in a mission to stay hidden, this long out of the police's sight wins it, s"
+    },
     "rivals": {
       "type": "object",
       "properties": {
@@ -160,6 +166,7 @@
     "description",
     "timeFactor",
     "damageFactor",
+    "hideSec",
     "rivals"
   ],
   "additionalProperties": false,

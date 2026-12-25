@@ -38,7 +38,7 @@ export function MissionNotes() {
             {mission.status === 'completed'
               ? mission.totalRacers > 1
                 ? `Finished ${formatOrdinal(mission.racePosition)} in ${formatClock(mission.elapsedSec)}`
-                : `Finished in ${formatClock(mission.elapsedSec)}`
+                : `${WIN_TEXT[mission.kind] ?? 'Finished'} in ${formatClock(mission.elapsedSec)}`
               : FAIL_TEXT[mission.failReason ?? 'time']}
           </div>
           {stickShiftMode && mission.status === 'completed' && engineHealth >= 80 && overRevEvents <= 2 && <div className="hud-accent">Clean shift bonus</div>}
@@ -95,13 +95,20 @@ function NoteButton({ onClick, children }: { onClick: () => void; children: Reac
 /** How the kinds that are not a race against the clock begin. */
 const START_TEXT: Partial<Record<MissionKind, string>> = {
   escape: 'Lose every cop on your tail.',
+  hide: 'Keep out of sight until the clock is full. While the police are after you it stands still.',
   stunt: 'Jump and drift for points.',
+};
+
+/** What was done, for the kinds that end on no finish line. */
+const WIN_TEXT: Partial<Record<MissionKind, string>> = {
+  escape: 'Got away',
+  hide: 'Stayed hidden',
 };
 
 /** Why a mission was lost, as the banner says it. */
 const FAIL_TEXT: Record<MissionFailReason, string> = {
   time: 'Out of time',
-  wrecked: 'Wrecked. Race lost',
+  wrecked: 'Wrecked',
   cargo: 'Cargo destroyed',
   busted: 'Busted',
   lost: 'Lost them',

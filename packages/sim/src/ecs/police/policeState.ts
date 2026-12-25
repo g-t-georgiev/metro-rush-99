@@ -35,6 +35,8 @@ export interface PoliceStep {
   /** The escape that is running, how many cops hunt in it, and whether they still wait at its start line. */
   escape: { copCount: number; started: boolean } | null;
   escapeCops: number;
+  /** They look for the player, whatever they did (PoliceHuntSystem). */
+  hunt: boolean;
   waiting: boolean;
   /** Nobody minds what the player does: in a police car, or just let go. */
   immune: boolean;
@@ -115,7 +117,7 @@ export class PoliceState {
   /** The player has stopped, and has not driven off since; never in an escape. */
   public playerStands = false;
   /** Reset by PolicePursuitSystem before the police systems run. */
-  public readonly step: PoliceStep = { cops: [], player: null!, playerId: -1, speedMs: 0, wasMs: 0, escape: null, escapeCops: 0, waiting: false, immune: false, loseAfterSec: 0, felt: false, teamed: false };
+  public readonly step: PoliceStep = { cops: [], player: null!, playerId: -1, speedMs: 0, wasMs: 0, escape: null, escapeCops: 0, hunt: false, waiting: false, immune: false, loseAfterSec: 0, felt: false, teamed: false };
 
   public get difficulty(): DifficultyTier {
     return this.level;

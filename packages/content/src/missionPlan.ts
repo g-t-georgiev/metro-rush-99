@@ -1,4 +1,5 @@
 import type { Level } from './schemas/level';
+import { MAX_HIDE_SEC } from './schemas/difficulty';
 import type { Goal, Limit, MissionStep, Scene } from './schemas/missionBlocks';
 
 /*
@@ -38,6 +39,7 @@ const CONTROLS: Readonly<Record<Goal['type'] | Limit['type'], readonly Control[]
   smash: ['smashes'],
   stunts: ['stunts'],
   'lose-police': ['police'],
+  'stay-hidden': [],
   follow: ['route', 'target'],
   time: ['clock'],
   wreck: ['wreck'],
@@ -54,6 +56,7 @@ const NEEDS_GOAL: Partial<Record<Limit['type'], Goal['type']>> = { 'target-lost'
 const NO_RESTART: Partial<Record<Goal['type'], string>> = {
   gates: 'it could move the player along the course',
   'lose-police': 'the police let go of whoever they have caught',
+  'stay-hidden': 'the police let go of whoever they have caught',
 };
 
 /**
@@ -83,7 +86,10 @@ export function stepClashes(step: MissionStep): string[] {
   if (step.limits.some((l) => l.type === 'arrest' && l.result === 'restart-nearby')) {
     for (const { type } of step.goals) if (NO_RESTART[type]) out.push(`"${type}" and an arrest that restarts nearby cannot go together: ${NO_RESTART[type]}`);
   }
+  const hiding = step.goals.some((g) => g.type === 'stay-hidden');
+  if (hiding && police !== 'hunt') out.push('goal "stay-hidden" needs police who hunt');
   const allowed = shortestTime(step);
+  if (hiding && allowed <= MAX_HIDE_SEC) out.push(`the time limit of ${allowed} s is too short to hide in: it must be over ${MAX_HIDE_SEC} s`);
   for (const g of step.goals) {
     if (g.type === 'lose-police' && g.clearSec !== undefined && g.clearSec >= allowed) out.push(`the time limit of ${allowed} s ends before the ${g.clearSec} s to lie low are over`);
   }
@@ -151,6 +157,12 @@ function blocksOfKind(m: Parameters<typeof missionSteps>[0]): { goal: Goal; limi
       return {
         goal: { type: 'lose-police', ...(m.copCount ? { cops: m.copCount } : {}), ...(m.escapeSec ? { clearSec: m.escapeSec } : {}) },
         limits: [{ type: 'wreck', result: 'busted' }, { type: 'arrest', result: 'failed' }],
+      };
+    case 'hide':
+      return {
+        goal: { type: 'stay-hidden' },
+        limits: [{ type: 'wreck', result: 'wrecked' }, { type: 'arrest', result: 'failed' }],
+        scene: { police: 'hunt' },
       };
     case 'tail': {
       if (!m.tail) return null;

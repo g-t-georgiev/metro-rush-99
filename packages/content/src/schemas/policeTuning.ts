@@ -201,6 +201,18 @@ const sections = {
       calmSec: NonNegative.describe('the police leave them alone for this long after'),
     })
     .describe('how cops deal with a player who hardly moves, and getting caught where that rule is on; events have their own rules'),
+  hunt: z
+    .strictObject({
+      headStartSec: NonNegative.describe('it begins this long after the start, s'),
+      cars: Count.describe('this many cars look at a time'),
+      tipSec: Positive.describe('somebody reports the player this often, s,'),
+      tipOffM: NonNegative.describe('up to this far from where they really are, m'),
+      areaM: Positive.describe('the cars search the streets this far round that place, m'),
+      legSec: Positive.describe('and take no longer than this from one junction to the next, s'),
+      speedMs: Positive.describe('at this speed, m/s'),
+      sightM: Positive.describe('they see the player from this near, if nothing is in the way, m'),
+    })
+    .describe('missions to stay hidden: how eagerly the police look for a player nobody sees'),
   escape: z.strictObject({
     sightM: Positive.describe('escape missions: how far a cop sees the player, m'),
     hiddenSec: Positive.describe('and how long out of sight loses it'),
@@ -227,6 +239,7 @@ const TierNumbers = z.strictObject({
   wreck: sections.wreck.partial().optional(),
   roadblock: sections.roadblock.partial().optional(),
   bust: sections.bust.partial().optional(),
+  hunt: sections.hunt.partial().optional(),
   escape: sections.escape.partial().optional(),
 });
 

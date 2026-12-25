@@ -465,6 +465,7 @@
                   "rampage",
                   "delivery",
                   "escape",
+                  "hide",
                   "stunt",
                   "tail"
                 ]
@@ -1241,6 +1242,7 @@
               "rampage",
               "delivery",
               "escape",
+              "hide",
               "stunt",
               "tail"
             ]
@@ -1322,7 +1324,8 @@
             "type": "string",
             "enum": [
               "off",
-              "normal"
+              "normal",
+              "hunt"
             ]
           },
           "policeShift": {

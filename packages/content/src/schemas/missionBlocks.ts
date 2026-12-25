@@ -34,6 +34,8 @@ export const Goal = z.discriminatedUnion('type', [
     cops: Count.max(8).optional().describe('how many are on your tail at the start'),
     clearSec: Positive.optional().describe('with nobody after you for this long you got away, s'),
   }),
+  /** Keep out of the police's sight until the hiding clock is full; the difficulty says how long that is. */
+  z.strictObject({ type: z.literal('stay-hidden') }),
   z.strictObject({
     type: z.literal('follow'),
     prefab: Id.describe('the car to follow'),
@@ -75,8 +77,8 @@ export const Limit = z.discriminatedUnion('type', [
 export type Limit = z.infer<typeof Limit>;
 export type LimitType = Limit['type'];
 
-/** What the police do while the step runs. `off`: they are about, but mind nothing the player does. */
-export const POLICE_ORDERS = ['off', 'normal'] as const;
+/** What the police do while the step runs. `off`: they are about, but mind nothing the player does. `hunt`: they look for the player, whatever they did. */
+export const POLICE_ORDERS = ['off', 'normal', 'hunt'] as const;
 /** Steps of difficulty the police are moved by; past the easiest or the hardest there is nothing more. */
 export const PoliceShift = z.number().int().min(-2).max(2);
 

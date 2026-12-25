@@ -130,6 +130,8 @@ export const MissionKind = {
   Delivery: 'delivery',
   /** Start with the police on your tail; lose them and lie low. */
   Escape: 'escape',
+  /** Keep out of the police's sight, who look for you, until the hiding clock is full. */
+  Hide: 'hide',
   /** Jumps and drifts score points; reach the target score. */
   Stunt: 'stunt',
   /** Follow a car to where it is going, close enough not to lose it, far enough not to be seen. */

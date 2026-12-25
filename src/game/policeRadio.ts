@@ -7,6 +7,7 @@ const ROUND_M = 50;
 const LINES: Readonly<Record<PoliceRadioKind, readonly string[]>> = {
   sent: ['Dispatch: one more car on its way, {from}.', 'Dispatch: another car is joining, {from}.', 'Car to all: I am coming in {from}.'],
   block: ['Dispatch: roadblock set, {where}.', 'Car to all: the road is closed, {where}.'],
+  tip: ['Dispatch: suspect reported {where}. Search the area.', 'Dispatch: somebody saw them {where}. Take a look.'],
   lost: ['Car to all: we lost them. Spread out.', 'Car to all: nobody sees them. Check the side streets.'],
 };
 

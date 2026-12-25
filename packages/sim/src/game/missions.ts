@@ -499,6 +499,7 @@ export class MissionManager {
       mission,
       gates: this.gates,
       counters: this.counters,
+      difficulty: this.difficulty,
       elapsedSec: this.elapsedSec,
       smashed: this.lastSmashCount - this.baselineSmashed,
       tailPos: this.tailPos,

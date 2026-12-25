@@ -38,7 +38,7 @@ export class PolicePatrolSystem extends System {
       const id = cops[i];
       if (!world.requireComponent(id, ActiveComponent).active || (escapeWaiting && i < escapeCops)) continue;
       const p = world.requireComponent(id, PoliceBrainComponent);
-      if (p.wrecked || p.roadblock || p.chasing || p.standby || (!policeImmune && p.searchTimer > 0 && p.heatTimer <= 0)) continue;
+      if (p.wrecked || p.roadblock || p.chasing || p.standby || p.hunting || (!policeImmune && p.searchTimer > 0 && p.heatTimer <= 0)) continue;
       const route = world.requireComponent(id, RouteFollowerComponent);
       const { body } = world.requireComponent(id, KinematicBodyComponent);
       const steer = world.requireComponent(id, SteeringComponent);

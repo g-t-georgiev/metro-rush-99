@@ -135,7 +135,7 @@ describe('missions from the level file', () => {
       { x: 148, z: 60, radius: 13, label: 'Drawbridge Approach' },
       { x: 260, z: 60, radius: 15, label: 'Harbor Pier Finish' },
     ]);
-    expect(CITY_MISSIONS.map((m) => m.kind)).toEqual(['blitz', 'checkpoint', 'circuit', 'rampage', 'cruise', 'checkpoint', 'circuit', 'circuit', 'checkpoint', 'delivery', 'escape', 'stunt', 'tail', 'checkpoint', 'blitz', 'delivery']);
+    expect(CITY_MISSIONS.map((m) => m.kind)).toEqual(['blitz', 'checkpoint', 'circuit', 'rampage', 'cruise', 'checkpoint', 'circuit', 'circuit', 'checkpoint', 'delivery', 'escape', 'stunt', 'tail', 'checkpoint', 'blitz', 'delivery', 'hide']);
   });
 
   test('per-tier time limits are used as given; a single limit is scaled', () => {

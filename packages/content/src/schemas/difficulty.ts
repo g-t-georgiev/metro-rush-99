@@ -2,6 +2,9 @@ import { z } from 'zod';
 import { ContentFormat } from '../kinds';
 import { header, NonNegative, Positive, Unit } from './common';
 
+/** No difficulty asks for longer hiding than this, so that a mission's time limit can be checked without knowing them. */
+export const MAX_HIDE_SEC = 120;
+
 /**
  * One difficulty level (`content/catalog/difficulty/<level>.json`): how much
  * time events give, what a crash costs and how the race rivals drive. What the
@@ -13,6 +16,7 @@ export const DifficultyLevel = z.strictObject({
   description: z.string().min(1).max(160),
   timeFactor: Positive.describe('times the base time limit of an event that gives one number for every level'),
   damageFactor: Positive.min(0.65).max(1.35).describe("times the damage a hit does to the player's car; the server takes no more or less than this range"),
+  hideSec: Positive.max(MAX_HIDE_SEC).describe('in a mission to stay hidden, this long out of the police\'s sight wins it, s'),
   rivals: z.strictObject({
     topSpeedFactor: Positive.describe("times the rival car's own race speed"),
     steadied: z.boolean().describe('their cars are held a little against sliding'),
