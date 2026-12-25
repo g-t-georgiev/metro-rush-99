@@ -433,7 +433,9 @@ skill says something else, these rules win:
   give up after `lose.hiddenSec` for the heat. The file's `tiers`
   hold what differs per difficulty; systems read `police.tuning`
   (`policeTuningFor(tier)`), never `POLICE_TUNING` or a tier's name, so another
-  difficulty is only data. From `team.minHeat` cops work together
+  difficulty is only data. So is another heat: one more entry in each list of `heat`
+  (`heatLevels`); read a list by heat with `atHeat`, whose last entry counts for all heats
+  above it, and a roadblock's rules with `roadblockAt` (`roadblock.tighter`). From `team.minHeat` cops work together
   (`updateTeam`): one behind, one either side, the rest in reserve; they
   squeeze in from the sides or nudge a rear wheel, with pauses between.
   A chase starts only from what a cop sees itself (`PoliceSightSystem.offends`:
@@ -493,7 +495,7 @@ skill says something else, these rules win:
   `game/townExits.ts` closes a one-way road out of town while the player could see
   cars leave by it: drivers take another way before it, or they would queue at the gate.
   `ecs/carPasser.ts` gets a driver in a hurry past the cars in its way (chasing cops,
-  street racers), the player's among them; what street racers do is in
+  street racers), the player's among them; what street racers and race rivals do is in
   `content/catalog/racers/default.json` (format `metro-rush/racer-tuning`).
   How racing drivers differ is `content/catalog/characters/*.json` (format
   `metro-rush/racer-character`): a rival names one in the level's population
