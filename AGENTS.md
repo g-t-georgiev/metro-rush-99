@@ -532,6 +532,8 @@ skill says something else, these rules win:
   how tall a traffic light is drawn. Anything put up on the street asks
   `RaisedRoadIndex` (`raisedRoads.ts`) first: no tree with a leaf under or in a
   raised road, whatever its height, and no lamp arm or mast up into one.
+  `oneWaySigns.ts` places the arrows painted on one-way roads and the signs at their
+  junctions (visual only; meshes in `src/engine/oneWayMeshes.ts`): never in a lane.
 - `packages/storage/` — Pluggable `StorageController` with IndexedDB, HTTP
   SQLite API, Memory, and Server SQLite adapters (`@metro/storage`).
 - `apps/server/` & `server.ts` — Express + WebSocket (`/ws`) signaling hub and
