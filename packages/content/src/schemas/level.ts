@@ -9,7 +9,7 @@ import {
 } from '../kinds';
 import { missionSteps, stepClashes } from '../missionPlan';
 import { Finite, header, Id, NonNegative, Positive, Vec3 } from './common';
-import { ARREST_RESULTS, TimeLimit } from './missionBlocks';
+import { ARREST_RESULTS, POLICE_ORDERS, PoliceShift, TimeLimit } from './missionBlocks';
 import { STRUCTURE_KINDS } from './structure';
 
 /** A structure prefab placed in the level. */
@@ -170,6 +170,10 @@ const Mission = z.strictObject({
   copCount: Positive.int().max(8).optional(),
   /** Escape: seconds with no cop chasing that count as getting away. */
   escapeSec: Positive.optional(),
+  /** What the police do meanwhile; left out, they keep off closed streets and are as usual elsewhere. */
+  police: z.enum(POLICE_ORDERS).optional(),
+  /** Police this many steps harder (or easier, below 0) than the player's difficulty. */
+  policeShift: PoliceShift.optional(),
   /** What being caught by the police leads to; left out, an escape is failed and nothing else has arrests. */
   arrest: z.enum(['off', ...ARREST_RESULTS]).optional(),
   /** Stunt: points to reach. */

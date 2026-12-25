@@ -1,6 +1,8 @@
 import { atHeat } from '@metro/content';
 import { PoliceTuning } from '@metro/content';
 import { ECSWorld, System, SystemContext } from '@metro/shared';
+import { shiftedTier } from '../../game/content/difficulty';
+import { stepOf } from '../../game/mission/blocks';
 import { DifficultyTier } from '../../game/missions';
 import { VelocityCameraFrustum } from '../../game/trafficBubble';
 import { ActiveComponent, KinematicBodyComponent, PlayerVehicleComponent, PoliceBrainComponent, RouteFollowerComponent, SteeringComponent } from '../components';
@@ -28,6 +30,8 @@ const BLOCK_MOVED_M = 2;
 export class PolicePursuitSystem extends System {
   public readonly name = 'PolicePursuitSystem';
   public readonly state = new PoliceState();
+  /** The player's difficulty. */
+  private base: DifficultyTier = this.state.difficulty;
   /** In the order they run. */
   private readonly jobs: readonly System[];
 
@@ -55,11 +59,13 @@ export class PolicePursuitSystem extends System {
     this.state.density = v;
   }
 
+  /** The player's difficulty; a mission can have police harder or easier than that. */
   public get difficulty(): DifficultyTier {
-    return this.state.difficulty;
+    return this.base;
   }
 
   public set difficulty(v: DifficultyTier) {
+    this.base = v;
     this.state.difficulty = v;
   }
 
@@ -165,6 +171,8 @@ export class PolicePursuitSystem extends System {
     const { step } = s;
     const { vehicle: player } = world.requireComponent(players[0], PlayerVehicleComponent);
     const missions = world.getResource(MissionResource)?.manager;
+    const scene = missions?.eventRunning ? stepOf(missions.getCurrentMission())?.scene : undefined;
+    s.difficulty = shiftedTier(this.base, scene?.policeShift ?? 0);
     step.playerId = players[0];
     step.player = player;
     step.wasMs = step.speedMs;
@@ -174,7 +182,7 @@ export class PolicePursuitSystem extends System {
     s.calmSec = Math.max(0, s.calmSec - dt);
     s.noPinSec = Math.max(0, s.noPinSec - dt);
     s.recentImpactTimer = Math.max(0, s.recentImpactTimer - dt);
-    step.immune = (player.config.archetypeId === 'interceptor_gt' || s.calmSec > 0) && !step.escape;
+    step.immune = (player.config.archetypeId === 'interceptor_gt' || s.calmSec > 0 || scene?.police === 'off') && !step.escape;
     step.loseAfterSec = step.escape ? s.tuning.escape.hiddenSec : atHeat(s.tuning.lose.hiddenSec, s.heatLevel);
     step.cops = world.query(PoliceBrainComponent, RouteFollowerComponent, KinematicBodyComponent, SteeringComponent, ActiveComponent);
     step.escapeCops = step.escape ? Math.min(step.cops.length, step.escape.copCount) : 0;

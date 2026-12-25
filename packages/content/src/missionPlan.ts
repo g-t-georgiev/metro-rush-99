@@ -12,6 +12,9 @@ type LevelMission = Level['missions'][number];
 /** The one step of a mission written by its `kind`. */
 export const ONLY_STEP = 'main';
 
+/** Whether there are police on a fenced circuit. The one place that says so. */
+const POLICE_ON_CLOSED_STREETS = false;
+
 /** What a block can have a say in. Only one block of a step may control each. */
 export type Control = 'clock' | 'wreck' | 'cargo' | 'arrest' | 'police' | 'target' | 'target-far' | 'target-near' | 'route' | 'smashes' | 'stunts';
 
@@ -60,8 +63,12 @@ const NO_RESTART: Partial<Record<Goal['type'], string>> = {
 export function stepClashes(step: MissionStep): string[] {
   const out: string[] = [];
   const holder = new Map<Control, string>();
-  for (const { type } of [...step.goals, ...step.limits]) {
-    for (const control of CONTROLS[type]) {
+  const { police, streets } = step.scene;
+  const blocks: { type: string; controls: readonly Control[] }[] = [...step.goals, ...step.limits].map(({ type }) => ({ type, controls: CONTROLS[type] }));
+  // The usual police are nobody's orders.
+  if (police !== 'normal') blocks.push({ type: `police ${police}`, controls: ['police'] });
+  for (const { type, controls } of blocks) {
+    for (const control of controls) {
       const other = holder.get(control);
       if (other === undefined) holder.set(control, type);
       else out.push(other === type ? `"${type}" is there twice` : `"${other}" and "${type}" cannot go together: both ${CONTROL_NAMES[control]}`);
@@ -71,6 +78,8 @@ export function stepClashes(step: MissionStep): string[] {
     const goal = NEEDS_GOAL[type];
     if (goal && !step.goals.some((g) => g.type === goal)) out.push(`limit "${type}" needs the goal "${goal}"`);
   }
+  if (streets === 'closed' && police !== 'off' && !POLICE_ON_CLOSED_STREETS) out.push('closed streets and police cannot go together: they cannot reach a fenced track');
+  if (police === 'off' && step.limits.some((l) => l.type === 'arrest')) out.push('limit "arrest" needs police');
   if (step.limits.some((l) => l.type === 'arrest' && l.result === 'restart-nearby')) {
     for (const { type } of step.goals) if (NO_RESTART[type]) out.push(`"${type}" and an arrest that restarts nearby cannot go together: ${NO_RESTART[type]}`);
   }
@@ -103,7 +112,7 @@ export function missionSteps(m: Omit<LevelMission, 'id' | 'title' | 'subtitle'>)
       goals: [goal],
       need: 'all',
       limits: hasLimit(m.timeLimitSec) ? [{ type: 'time', sec: m.timeLimitSec }, ...limits] : limits,
-      scene: { rivals: m.rivals ?? false, streets: 'open', freshProps: false, ...scene },
+      scene: { rivals: m.rivals ?? false, streets: 'open', freshProps: false, policeShift: m.policeShift ?? 0, ...scene, police: m.police ?? scene?.police ?? 'normal' },
       car: m.carClass ? { class: m.carClass } : {},
     },
   ];
@@ -128,7 +137,7 @@ function blocksOfKind(m: Parameters<typeof missionSteps>[0]): { goal: Goal; limi
     case 'checkpoint':
       return { goal: { type: 'gates', checkpoints, laps, loop: false }, limits: [{ type: 'wreck', result: 'wrecked' }] };
     case 'circuit':
-      return { goal: { type: 'gates', checkpoints, laps, loop: true }, limits: [], scene: { streets: 'closed' } };
+      return { goal: { type: 'gates', checkpoints, laps, loop: true }, limits: [], scene: { streets: 'closed', police: POLICE_ON_CLOSED_STREETS ? 'normal' : 'off' } };
     case 'rampage':
       return { goal: { type: 'smash', count: m.targetSmashCount ?? 1, near: checkpoints }, limits: [], scene: { freshProps: true } };
     case 'stunt':

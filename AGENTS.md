@@ -383,6 +383,9 @@ skill says something else, these rules win:
   What an arrest leads to is the mission's `arrest` (`off`, `failed`, `restart-nearby`; left
   out: `failed` in an escape, else none): `arrestResult` in `mission/arrest.ts` says which rule
   holds now, free roam's included, and `copBeside` is the one test for being caught.
+  What the police do is the scene's `police` (`off`: they mind nothing; left out: `off` on a
+  circuit, by `POLICE_ON_CLOSED_STREETS` in `missionPlan.ts`, else `normal`) and `policeShift`
+  (steps harder than the player's difficulty). Only `PolicePursuitSystem.begin` reads them.
   Mission kinds beyond the races: `delivery` (checkpoints; damage times
   `fragility` cracks the cargo), `escape` (`copCount` cops start behind the
   line and chase at once, interceptor or not; slow with a cop within 8 m for

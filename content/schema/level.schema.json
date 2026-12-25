@@ -1318,6 +1318,18 @@
             "type": "number",
             "exclusiveMinimum": 0
           },
+          "police": {
+            "type": "string",
+            "enum": [
+              "off",
+              "normal"
+            ]
+          },
+          "policeShift": {
+            "type": "integer",
+            "minimum": -2,
+            "maximum": 2
+          },
           "arrest": {
             "type": "string",
             "enum": [
