@@ -162,6 +162,72 @@ export function pickDive(px: number, pz: number, h: Readonly<PedestrianHazard>, 
   return best;
 }
 
+/** Someone a vehicle still reaches within this long slips aside, to this far from its body. */
+const SLIP_SEC = 0.4;
+const SLIP_ROOM_M = 0.3;
+/** Slower than this it only stands in the way. */
+const SLIP_MIN_MS = 0.3;
+
+/**
+ * Where someone at (px, pz), moving at (vx, vz), has to be after `dt` seconds so
+ * that `h` never touches them; null when it won't anyway. They go to the nearer
+ * side of it that is free, just fast enough to be there in time, and only where
+ * both are walled off are they driven on ahead of it.
+ */
+export function stepClear(
+  px: number,
+  pz: number,
+  vx: number,
+  vz: number,
+  h: Readonly<PedestrianHazard & { fx: number; fz: number }>,
+  dt: number,
+  isBlocked?: (x: number, z: number) => boolean,
+): { x: number; z: number } | null {
+  const speed = Math.hypot(h.vx, h.vz);
+  if (speed < SLIP_MIN_MS || (h.y !== undefined && Math.abs(h.y - 0.8) > MAX_THREAT_DY_M)) return null;
+  const halfW = (h.halfWidth ?? CAR_HALF_WIDTH_M) + SLIP_ROOM_M;
+  const halfL = (h.halfLength ?? CAR_HALF_LENGTH_M) + SLIP_ROOM_M;
+  // In the frame of its body, moving with it.
+  const along = (x: number, z: number): number => x * h.fx + z * h.fz;
+  const across = (x: number, z: number): number => -x * h.fz + z * h.fx;
+  const [dx, dz] = [px - h.x, pz - h.z];
+  const [relX, relZ] = [vx - h.vx, vz - h.vz];
+  const [a, s, va, vs] = [along(dx, dz), across(dx, dz), along(relX, relZ), across(relX, relZ)];
+  // From when to when they are level with it, and whether they are beside it by then.
+  let from = 0;
+  let to = SLIP_SEC;
+  for (const [at, v, half] of [
+    [a, va, halfL],
+    [s, vs, halfW],
+  ]) {
+    if (Math.abs(v) < 1e-3) {
+      if (Math.abs(at) >= half) return null;
+      continue;
+    }
+    const [t0, t1] = [(-half - at) / v, (half - at) / v];
+    from = Math.max(from, Math.min(t0, t1));
+    to = Math.min(to, Math.max(t0, t1));
+  }
+  if (from >= to) return null;
+  const end = a >= 0 ? 1 : -1;
+  const pastEnd = end * (halfL + 0.02) - (a + va * dt);
+  // Already at the nose or tail of one that creeps: a small step back does.
+  if (from === 0 && speed < MIN_THREAT_SPEED && Math.abs(pastEnd) < halfW - Math.abs(s) && !isBlocked?.(px + h.fx * pastEnd, pz + h.fz * pastEnd)) {
+    return { x: px + h.fx * pastEnd, z: pz + h.fz * pastEnd };
+  }
+  const sec = Math.max(dt, from);
+  const sideThen = s + vs * sec;
+  const nearer = sideThen >= 0 ? 1 : -1;
+  for (const side of [nearer, -nearer]) {
+    const m = ((side * (halfW + 0.02) - sideThen) * dt) / sec;
+    const spot = side * (halfW + 0.02) - s;
+    if (isBlocked?.(px - h.fz * spot, pz + h.fx * spot)) continue;
+    return { x: px - h.fz * m, z: pz + h.fx * m };
+  }
+  const push = Math.max(0, halfL + 0.02 - (a + va * dt));
+  return { x: px + h.fx * push, z: pz + h.fz * push };
+}
+
 const HONK_RANGE_M = 16;
 /** Cosine of the angle either side of a car's nose that its horn is meant for. */
 const HONK_CONE_COS = 0.85;

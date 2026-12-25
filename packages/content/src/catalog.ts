@@ -216,6 +216,9 @@ export function checkCatalogReferences(catalog: ContentCatalog): string[] {
       if (!catalog.get(ContentFormat.Sound, id)) errors.push(`${source}: ${formatPath(['sounds', cue])}: no sound "${id}"`);
     }
   }
+  for (const { id, voice } of catalog.all(ContentFormat.Pedestrian)) {
+    if (voice && !catalog.get(ContentFormat.Sound, voice)) errors.push(`${catalog.sourceOf(ContentFormat.Pedestrian, id)}: voice: no sound "${voice}"`);
+  }
   for (const vehicle of catalog.all(ContentFormat.Vehicle)) {
     const source = catalog.sourceOf(ContentFormat.Vehicle, vehicle.id);
     const profile = vehicle.ai?.trafficProfile;

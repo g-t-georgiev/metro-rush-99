@@ -1,6 +1,6 @@
 import type { RoutePoint } from '../game/roadRoute';
 import type { CarClass, RacerCharacter, TrafficProfile } from '@metro/content';
-import { Component } from '@metro/shared';
+import { Component, type EntityId } from '@metro/shared';
 import type { DriveInputs } from '../engine/input/types';
 import { quat, Quat, vec3, Vec3 } from '../engine/math';
 import { AgentPhysicsBody, RaycastVehicle } from '../engine/physics';
@@ -486,6 +486,16 @@ export class PedestrianBrainComponent extends Component {
     bz: number;
     crossing: { node: CityRoadNode; span: CrosswalkSpan } | null;
   }> = [];
+  /** How afraid they are, 0..1, and where what scared them was. */
+  public fear = 0;
+  public readonly scare = { x: 0, z: 0 };
+  /** They already turned back for the fright they are in. */
+  public turnedBack = false;
+  /** Someone in their group fell behind this step. */
+  public waits = false;
+  /** What a shout of theirs sounds like; null keeps them quiet. */
+  public voice: { sound: string; pitch: number } | null = null;
+  public shoutRestSec = 0;
 
   constructor(homeA: Vec3, homeB: Vec3, walkSpeed: number) {
     super();
@@ -495,5 +505,19 @@ export class PedestrianBrainComponent extends Component {
     vec3.copy(this.prevPosition, homeA);
     this.walkSpeed = walkSpeed;
     this.baseWalkSpeed = walkSpeed;
+  }
+}
+
+/** A pedestrian who walks with another, at their side or behind them, instead of going their own way. */
+export class PedestrianCompanionComponent extends Component {
+  public static override readonly typeName = 'PedestrianCompanionComponent';
+  constructor(
+    public readonly leader: EntityId,
+    /** 1 for the first who follows, 2 for the next. */
+    public readonly order: number,
+    public readonly sideM: number,
+    public readonly backM: number,
+  ) {
+    super();
   }
 }

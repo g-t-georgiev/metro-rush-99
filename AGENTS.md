@@ -331,7 +331,7 @@ skill says something else, these rules win:
   and network/storage DTOs (`@metro/shared`).
 - `packages/content/` — Content formats (`@metro/content`): entity kinds and
   other closed sets as `as const` enums (`kinds.ts`), zod schemas per format
-  (vehicle, pedestrian, structure, level, theme, sound, station, traffic, police, racers, characters, difficulty), `parseContent` with
+  (vehicle, pedestrian, structure, level, theme, sound, station, traffic, police, racers, characters, people, difficulty), `parseContent` with
   file + field-path errors and level cross-reference checks, and JSON Schema
   generation.
 - `content/` — Game data as JSON (catalog, themes, sounds, levels) plus the
@@ -387,6 +387,15 @@ skill says something else, these rules win:
   round a point: they stand facing it (`pauseSec`, `facing` on the brain) and
   shuffle a step now and then. `AgentVisualSyncSystem` adds the walk bob and
   the standing sway.
+  `packages/sim/src/ecs/pedestrians/` has one class per job (hazards, reflexes, fear,
+  shouts, companions, walking); `PedestrianAISystem` runs them. Nobody is ever run
+  over: after everything else `keepClear` (`stepClear` in `pedestrianRules.ts`) moves
+  whoever a vehicle would still touch, so keep it last. Friends
+  (`PedestrianCompanionComponent`) walk beside the first of their group. Fear
+  (`PedestrianBrainComponent.fear`, 0..1) spreads to those near, fades, hurries people
+  and turns them round. A pedestrian's `voice` is the sound of their shout
+  (`ShoutEvent`, played by `GameWorld`). The numbers of groups, fear and shouts are in
+  `content/catalog/people/default.json` (format `metro-rush/people-tuning`).
   A road path can be `oneWay` (first point to last; `osm:import` reads it from
   OSM's tags). `packages/sim/src/game/oneWay.ts` works out where traffic and
   patrolling cops may go from each junction (`trafficWays`, `patrolWays`):

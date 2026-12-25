@@ -59,7 +59,8 @@ import { getLevel, timeTrialTrack } from '@metro/sim/game/content/levels';
 import { getTheme } from '@metro/sim/game/content/themes';
 import { themeSoundResolver } from './content/sounds';
 import type { CitySelection } from './services/CityPreference';
-import { AgentCrashEvent, AgentPropSmashEvent, HonkEvent, PoliceRadioEvent } from '@metro/sim/ecs/events';
+import { AgentCrashEvent, AgentPropSmashEvent, HonkEvent, PoliceRadioEvent, ShoutEvent } from '@metro/sim/ecs/events';
+import { PEOPLE_TUNING } from '@metro/sim/game/content/peopleTuning';
 import { honkVolume } from '@metro/sim/game/honkRules';
 import { policeRadioLine } from './policeRadio';
 import { policeSmoke } from './policeSmoke';
@@ -1487,6 +1488,19 @@ export class GameWorld {
     }
   }
 
+  /** Someone scared by a car cries out: the nearest one this step. */
+  private playShouts(): void {
+    let nearest: ShoutEvent | null = null;
+    let nearestM: number = PEOPLE_TUNING.shout.rangeM;
+    for (const s of this.ecs.events.read(ShoutEvent)) {
+      const d = Math.hypot(s.x - this.vehicle.position.x, s.z - this.vehicle.position.z);
+      if (d >= nearestM) continue;
+      nearest = s;
+      nearestM = d;
+    }
+    if (nearest) this.audio.playShout(nearest.sound, nearest.loud ? 1 : 0.6, nearest.pitch, { x: nearest.x, y: nearest.y + 1.6, z: nearest.z });
+  }
+
   /** AI cars crashing into each other or knocking props over, nearest few to the camera, where they happen. */
   private playAgentCrashes(): void {
     const cam = this.camera.position;
@@ -1766,6 +1780,7 @@ export class GameWorld {
       if (batch) this.realtime.sendInputs(batch);
     }
     this.playHorns();
+    this.playShouts();
     this.playAgentCrashes();
     this.playPoliceRadio();
     if (stepEvents.splashed) this.splash();
