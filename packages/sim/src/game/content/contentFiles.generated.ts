@@ -3,6 +3,7 @@ import type { ContentFile } from '@metro/content';
 import c_catalog_difficulty_easy from '../../../../../content/catalog/difficulty/easy.json';
 import c_catalog_difficulty_hard from '../../../../../content/catalog/difficulty/hard.json';
 import c_catalog_difficulty_normal from '../../../../../content/catalog/difficulty/normal.json';
+import c_catalog_missionRules_default from '../../../../../content/catalog/missionRules/default.json';
 import c_catalog_pedestrians_commuter from '../../../../../content/catalog/pedestrians/commuter.json';
 import c_catalog_pedestrians_elder from '../../../../../content/catalog/pedestrians/elder.json';
 import c_catalog_pedestrians_jogger from '../../../../../content/catalog/pedestrians/jogger.json';
@@ -11,6 +12,7 @@ import c_catalog_pedestrians_shopper from '../../../../../content/catalog/pedest
 import c_catalog_people_default from '../../../../../content/catalog/people/default.json';
 import c_catalog_police_default from '../../../../../content/catalog/police/default.json';
 import c_catalog_racers_default from '../../../../../content/catalog/racers/default.json';
+import c_catalog_streets_default from '../../../../../content/catalog/streets/default.json';
 import c_catalog_structures_barrel from '../../../../../content/catalog/structures/barrel.json';
 import c_catalog_structures_brick_block from '../../../../../content/catalog/structures/brick_block.json';
 import c_catalog_structures_circuit_barrier from '../../../../../content/catalog/structures/circuit_barrier.json';
@@ -106,6 +108,7 @@ export const CONTENT_FILES: readonly ContentFile[] = [
   { source: 'catalog/difficulty/easy.json', data: c_catalog_difficulty_easy },
   { source: 'catalog/difficulty/hard.json', data: c_catalog_difficulty_hard },
   { source: 'catalog/difficulty/normal.json', data: c_catalog_difficulty_normal },
+  { source: 'catalog/missionRules/default.json', data: c_catalog_missionRules_default },
   { source: 'catalog/pedestrians/commuter.json', data: c_catalog_pedestrians_commuter },
   { source: 'catalog/pedestrians/elder.json', data: c_catalog_pedestrians_elder },
   { source: 'catalog/pedestrians/jogger.json', data: c_catalog_pedestrians_jogger },
@@ -114,6 +117,7 @@ export const CONTENT_FILES: readonly ContentFile[] = [
   { source: 'catalog/people/default.json', data: c_catalog_people_default },
   { source: 'catalog/police/default.json', data: c_catalog_police_default },
   { source: 'catalog/racers/default.json', data: c_catalog_racers_default },
+  { source: 'catalog/streets/default.json', data: c_catalog_streets_default },
   { source: 'catalog/structures/barrel.json', data: c_catalog_structures_barrel },
   { source: 'catalog/structures/brick_block.json', data: c_catalog_structures_brick_block },
   { source: 'catalog/structures/circuit_barrier.json', data: c_catalog_structures_circuit_barrier },

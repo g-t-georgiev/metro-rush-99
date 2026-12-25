@@ -1,0 +1,165 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "format": {
+      "type": "string",
+      "const": "metro-rush/street-rules"
+    },
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+    },
+    "signals": {
+      "type": "object",
+      "properties": {
+        "greenSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "green for this long, s"
+        },
+        "amberSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "then amber, s"
+        },
+        "allRedSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "then red both ways, s, before the other way gets its green"
+        }
+      },
+      "required": [
+        "greenSec",
+        "amberSec",
+        "allRedSec"
+      ],
+      "additionalProperties": false,
+      "description": "traffic lights"
+    },
+    "makeWay": {
+      "type": "object",
+      "properties": {
+        "honkM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "drivers this near who hear the player honk pull over, m"
+        },
+        "forSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "for this long, s"
+        },
+        "againSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "and not again for this long, s"
+        },
+        "curbM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "up to this far over the curb, m"
+        },
+        "maxShiftM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "but never further aside than this, m"
+        },
+        "peopleM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "nor within this of somebody on foot, m"
+        }
+      },
+      "required": [
+        "honkM",
+        "forSec",
+        "againSec",
+        "curbM",
+        "maxShiftM",
+        "peopleM"
+      ],
+      "additionalProperties": false,
+      "description": "pulling over for the player"
+    },
+    "jam": {
+      "type": "object",
+      "properties": {
+        "afterSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "a driver who has stood at a green light for this long, s,"
+        },
+        "clearSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "drives on without minding the junction for this long, s"
+        }
+      },
+      "required": [
+        "afterSec",
+        "clearSec"
+      ],
+      "additionalProperties": false,
+      "description": "cars that block each other"
+    },
+    "horn": {
+      "type": "object",
+      "properties": {
+        "oncomingSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "someone coming at them on their side, for this long, s"
+        },
+        "playerSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "the player in their way, s"
+        },
+        "queueSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "a queue that does not move, s"
+        },
+        "restSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "and then not again for about this long, s"
+        },
+        "heardM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "heard this far off, m"
+        }
+      },
+      "required": [
+        "oncomingSec",
+        "playerSec",
+        "queueSec",
+        "restSec",
+        "heardM"
+      ],
+      "additionalProperties": false,
+      "description": "when drivers honk"
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "id",
+    "signals",
+    "makeWay",
+    "jam",
+    "horn"
+  ],
+  "additionalProperties": false,
+  "title": "metro-rush/street-rules"
+}

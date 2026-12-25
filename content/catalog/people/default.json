@@ -17,5 +17,29 @@
     "hurryBy": 0.8,
     "turnBackAbove": 0.3
   },
+  "dive": {
+    "aheadSec": 1.4,
+    "missM": 1.3,
+    "rangeM": 16,
+    "lastMomentSec": 0.6,
+    "speedMs": 9.5,
+    "sec": 0.68,
+    "heightM": 1.45,
+    "clearM": 1
+  },
+  "startle": {
+    "minSpeedMs": 2.2,
+    "aheadSec": 2.2,
+    "missM": 1.7,
+    "rangeM": 22,
+    "sec": 0.36,
+    "heightM": 0.45,
+    "restSec": 1.6,
+    "hornM": 16,
+    "hornCos": 0.85,
+    "hornRestSec": 1.8
+  },
+  "crossing": {"speedMs": 2.4},
+  "crowd": {"stepM": 1.2, "speedMs": 0.6, "pauseMaxSec": 7},
   "shout": {"startledShare": 0.4, "restSec": 5, "apartSec": 0.2, "rangeM": 45}
 }

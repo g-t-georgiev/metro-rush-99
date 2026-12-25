@@ -1,0 +1,185 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "format": {
+      "type": "string",
+      "const": "metro-rush/mission-rules"
+    },
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+    },
+    "checkpointRadiusM": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "a checkpoint without a radius of its own is this wide, m from its middle"
+    },
+    "resultNote": {
+      "type": "object",
+      "properties": {
+        "minSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "it stays at least this long, s"
+        },
+        "driveOffM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "and until the player is this far on, m"
+        }
+      },
+      "required": [
+        "minSec",
+        "driveOffM"
+      ],
+      "additionalProperties": false,
+      "description": "the result of an event on the screen"
+    },
+    "delivery": {
+      "type": "object",
+      "properties": {
+        "fragility": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "damage to the car, times this, is damage to the cargo; a mission can give its own"
+        }
+      },
+      "required": [
+        "fragility"
+      ],
+      "additionalProperties": false
+    },
+    "escape": {
+      "type": "object",
+      "properties": {
+        "cops": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "how many are after the player; a mission can give its own"
+        },
+        "clearSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "with nobody after them for this long they got away, s; a mission can give its own"
+        },
+        "graceSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "which counts from this long after the start, s"
+        },
+        "bustSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "a cop beside a slow player for this long makes the arrest, s"
+        }
+      },
+      "required": [
+        "cops",
+        "clearSec",
+        "graceSec",
+        "bustSec"
+      ],
+      "additionalProperties": false
+    },
+    "tail": {
+      "type": "object",
+      "properties": {
+        "lostSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "too far behind for this long and the car is lost, s"
+        },
+        "spottedSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "too close for this long and the player is spotted, s"
+        }
+      },
+      "required": [
+        "lostSec",
+        "spottedSec"
+      ],
+      "additionalProperties": false
+    },
+    "stunt": {
+      "type": "object",
+      "properties": {
+        "airPointsPerSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "points a second in the air"
+        },
+        "airMinSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "after this long; less is a bump in the road, s"
+        },
+        "landingPointsPerSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "for landing a jump over a second long, points for each second of it"
+        },
+        "driftPointsPerSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "points a second of drifting at 20 m/s; more when faster"
+        },
+        "chainPerSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "all points are multiplied by the chain, which grows by this much each second of stunting"
+        },
+        "chainMax": {
+          "type": "number",
+          "minimum": 1,
+          "description": "up to this"
+        },
+        "chainGapSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "without a stunt for this long it ends, s"
+        },
+        "crashMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "and so it does on a hit this hard, m/s"
+        }
+      },
+      "required": [
+        "airPointsPerSec",
+        "airMinSec",
+        "landingPointsPerSec",
+        "driftPointsPerSec",
+        "chainPerSec",
+        "chainMax",
+        "chainGapSec",
+        "crashMs"
+      ],
+      "additionalProperties": false,
+      "description": "points for jumps and drifts"
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "id",
+    "checkpointRadiusM",
+    "resultNote",
+    "delivery",
+    "escape",
+    "tail",
+    "stunt"
+  ],
+  "additionalProperties": false,
+  "title": "metro-rush/mission-rules"
+}

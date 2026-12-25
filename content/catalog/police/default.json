@@ -15,6 +15,13 @@
     "checkSec": 0.25,
     "dropOutM": 320
   },
+  "patrol": {
+    "speedMs": 16,
+    "cornerMs2": 6.5,
+    "maxM": 480,
+    "backM": [190, 380],
+    "apartM": 120
+  },
   "standby": {
     "share": 0.5,
     "cruiseSec": [30, 90],
@@ -41,24 +48,27 @@
     "speedMs": 23,
     "startM": 30,
     "growMs": 8,
-    "maxM": 200
+    "maxM": 200,
+    "guessSec": 1.5,
+    "reachedM": 16,
+    "legSec": 7
   },
   "heat": {
-    "twoSec": 20,
-    "threeSec": 60,
-    "hitThreeSec": 45,
-    "fastMs": 34,
-    "twoCops": 3,
-    "threeCops": 5
+    "afterSec": [20, 60],
+    "hitAfterSec": [0, 45],
+    "cops": [3, 5],
+    "fastMs": 34
   },
   "chase": {
     "speedMs": 38,
     "lungeFactor": 1.22,
     "heatFactor": [1, 1.05, 1.12],
+    "flank": {"minHeat": 2, "leadSec": [0.72, 0.72, 0.95], "sideM": [7, 7, 5.5]},
     "turnRoundM": 100,
     "turnAfterSec": 1.5,
     "ramRangeM": 18,
     "ramRecoverSec": 1.1,
+    "ramRestFactor": 0.55,
     "ramMs": 3
   },
   "corner": {
@@ -115,6 +125,7 @@
   },
   "roadblock": {
     "minHeat": 2,
+    "minSpeedMs": 8,
     "callInM": 110,
     "clearPastM": 45,
     "maxSec": 30,
@@ -132,8 +143,8 @@
     "joinStopM": 60,
     "joinTurnM": 120,
     "againSec": 25,
-    "againTopSec": 18,
-    "noPinSec": 2.5
+    "noPinSec": 2.5,
+    "tighter": [{"heat": 3, "againSec": 18}]
   },
   "bust": {
     "inFreeRoam": false,
@@ -159,24 +170,24 @@
     "easy": {
       "notice": {"rangeM": 42, "overLimitMs": 16, "offRoadMs": 34, "carBumpMs": 4},
       "lose": {"hiddenSec": [10, 17, 25]},
-      "heat": {"threeCops": 6},
+      "heat": {"cops": [3, 6]},
       "chase": {"speedMs": 34, "lungeFactor": 1.15},
       "dispatch": {"cars": [1, 3, 4], "aloneSec": 12, "extraCars": 1, "startM": 160, "growMs": 3, "againSec": 5},
       "team": {"squeezeAgainSec": 8},
       "nudge": {"againSec": 10},
-      "roadblock": {"againSec": 30, "againTopSec": 22, "openMarginM": [0.8, 1.3], "kerbShare": 0.5},
+      "roadblock": {"againSec": 30, "openMarginM": [0.8, 1.3], "kerbShare": 0.5, "tighter": [{"heat": 3, "againSec": 22}]},
       "catchUp": {"againSec": 10}
     },
     "normal": {},
     "hard": {
       "notice": {"rangeM": 48, "overLimitMs": 11, "offRoadMs": 27, "carBumpMs": 3},
       "lose": {"hiddenSec": [13, 21, 30]},
-      "heat": {"threeCops": 4},
+      "heat": {"cops": [3, 4]},
       "chase": {"speedMs": 43, "lungeFactor": 1.3},
       "dispatch": {"cars": [2, 4, 5], "aloneSec": 8, "extraCars": 2, "startM": 200, "growMs": 5, "againSec": 3},
       "team": {"squeezeAgainSec": 5},
       "nudge": {"againSec": 6},
-      "roadblock": {"againSec": 20, "againTopSec": 14, "openMarginM": [0.3, 0.5], "kerbShare": 0, "closeBesideM": 4},
+      "roadblock": {"againSec": 20, "openMarginM": [0.3, 0.5], "kerbShare": 0, "closeBesideM": 4, "tighter": [{"heat": 3, "againSec": 14}]},
       "catchUp": {"againSec": 6}
     }
   }

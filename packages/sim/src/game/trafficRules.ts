@@ -1,3 +1,4 @@
+import { STREET_RULES } from './content/streetRules';
 import { clamp } from '../engine/math';
 import type { TrafficProfile } from '@metro/content';
 import type { CityRoadNode } from './cityBake';
@@ -12,9 +13,9 @@ import { toJunctionFrame } from './roadNetwork';
 export type SignalAxis = 'ns' | 'ew';
 export type SignalLight = 'green' | 'amber' | 'red';
 
-export const SIGNAL_GREEN_SEC = 9;
-export const SIGNAL_AMBER_SEC = 2.5;
-export const SIGNAL_ALL_RED_SEC = 1.5;
+export const SIGNAL_GREEN_SEC = STREET_RULES.signals.greenSec;
+export const SIGNAL_AMBER_SEC = STREET_RULES.signals.amberSec;
+export const SIGNAL_ALL_RED_SEC = STREET_RULES.signals.allRedSec;
 const HALF_CYCLE = SIGNAL_GREEN_SEC + SIGNAL_AMBER_SEC + SIGNAL_ALL_RED_SEC;
 export const SIGNAL_CYCLE_SEC = HALF_CYCLE * 2;
 
@@ -525,14 +526,14 @@ export function rightOfWaySpeedLimit(
 }
 
 /** Yield/pull-aside & anti-gridlock tuning constants. */
-export const YIELD_DURATION_SEC = 2.6;
-export const YIELD_COOLDOWN_SEC = 2.4;
-export const YIELD_CURB_EXTRA_M = 1.6;
-export const YIELD_MAX_SHIFT_M = 3.8;
-export const YIELD_PED_CLEAR_M = 6.5;
-export const YIELD_HONK_RANGE_M = 42;
-export const GRIDLOCK_TIMEOUT_SEC = 7.5;
-export const GRIDLOCK_CLEAR_SEC = 2.6;
+export const YIELD_DURATION_SEC = STREET_RULES.makeWay.forSec;
+export const YIELD_COOLDOWN_SEC = STREET_RULES.makeWay.againSec;
+export const YIELD_CURB_EXTRA_M = STREET_RULES.makeWay.curbM;
+export const YIELD_MAX_SHIFT_M = STREET_RULES.makeWay.maxShiftM;
+export const YIELD_PED_CLEAR_M = STREET_RULES.makeWay.peopleM;
+export const YIELD_HONK_RANGE_M = STREET_RULES.makeWay.honkM;
+export const GRIDLOCK_TIMEOUT_SEC = STREET_RULES.jam.afterSec;
+export const GRIDLOCK_CLEAR_SEC = STREET_RULES.jam.clearSec;
 
 /** Turning by more than about 140° is turning round (the cosine of it). */
 const TURN_ROUND_DOT = -0.77;

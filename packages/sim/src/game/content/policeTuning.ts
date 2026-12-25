@@ -1,4 +1,4 @@
-import { ContentFormat, PoliceTuning } from '@metro/content';
+import { ContentFormat, policeTierNumbers, PoliceTuning } from '@metro/content';
 import { GAME_CONTENT } from './catalog';
 
 function load(): PoliceTuning {
@@ -15,13 +15,11 @@ const byTier = new Map<string, PoliceTuning>();
 /** The same for one difficulty: the file's numbers, with those its `tiers` entry gives in their place. */
 export function policeTuningFor(tier: string): PoliceTuning {
   let tuning = byTier.get(tier);
-  if (!tuning) {
-    const base: Record<string, unknown> = { ...POLICE_TUNING };
-    for (const [section, numbers] of Object.entries((POLICE_TUNING.tiers as Record<string, object | undefined>)[tier] ?? {})) {
-      base[section] = { ...(base[section] as object), ...numbers };
-    }
-    tuning = base as PoliceTuning;
-    byTier.set(tier, tuning);
-  }
+  if (!tuning) byTier.set(tier, (tuning = policeTierNumbers(POLICE_TUNING, tier)));
   return tuning;
+}
+
+/** The rules for a roadblock at this heat: the hotter the chase, the tighter they can be. */
+export function roadblockAt({ roadblock }: Readonly<PoliceTuning>, heat: number): PoliceTuning['roadblock'] {
+  return Object.assign({}, roadblock, ...roadblock.tighter.filter((t) => t.heat <= heat));
 }

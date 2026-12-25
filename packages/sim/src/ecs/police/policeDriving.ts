@@ -1,3 +1,4 @@
+import { atHeat } from '@metro/content';
 import { createRng } from '@metro/content';
 import { Vec3 } from '../../engine/math';
 import { AgentPhysicsBody, RaycastVehicle, StaticCollider } from '../../engine/physics';
@@ -65,13 +66,12 @@ export class PoliceDriving {
   /** How hard a cop corners, m/s²: as much of its car's grip, in this weather, as it dares to use now. */
   public grip(vehicle: Readonly<RaycastVehicle> | null): number {
     const holds = vehicle ? vehicle.config.lateralGrip * vehicle.weatherGripMultiplier : DEFAULT_GRIP;
-    return holds * this.state.tuning.corner.gripShare[Math.max(1, this.state.heatLevel) - 1];
+    return holds * atHeat(this.state.tuning.corner.gripShare, this.state.heatLevel);
   }
 
   /** How fast a cop may go to make the bends on its way, braking in time: what the tyres hold in each, and now and then too much. */
   private bendLimit(p: PoliceBrainComponent, body: Readonly<AgentPhysicsBody>, vehicle: Readonly<RaycastVehicle> | null): number {
     const { corner } = this.state.tuning;
-    const heat = Math.max(1, this.state.heatLevel) - 1;
     const grip = this.grip(vehicle);
     let limit = Infinity;
     let { x: fromX, z: fromZ } = body.position;
@@ -83,7 +83,7 @@ export class PoliceDriving {
       if (along > corner.lookM) break;
       if (i === p.routeIndex && (at.node ?? -1) !== p.bendNode) {
         p.bendNode = at.node ?? -1;
-        p.bendFactor = this.random() < corner.misjudgeShare[heat] ? corner.misjudgeBy : 1;
+        p.bendFactor = this.random() < atHeat(corner.misjudgeShare, this.state.heatLevel) ? corner.misjudgeBy : 1;
       }
       const turn = angleDiff(Math.atan2(-(at.x - fromX), -(at.z - fromZ)), Math.atan2(-(next.x - at.x), -(next.z - at.z)));
       const bendMs = cornerSpeed(turn, grip) * (i === p.routeIndex ? p.bendFactor : 1);

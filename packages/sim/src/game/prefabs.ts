@@ -73,9 +73,6 @@ export function vehicleShadow(spec: VehicleArchetypeSpec): { width: number; leng
 const POLICE_RADIUS = 1.75;
 const RIVAL_RADIUS = 1.7;
 /** A crowd member's shuffle: this far, this slowly, then a stand of up to this long. */
-const CROWD_STEP_M = 1.2;
-const CROWD_SHUFFLE_SPEED = 0.6;
-const CROWD_PAUSE_MAX_SEC = 7;
 
 /* ------------------------------------------------------------------ */
 /* Assembly                                                            */
@@ -245,17 +242,18 @@ export class EntityFactory {
 
   /** Crowds at landmarks: each person shuffles a step to the side and back, standing a while at each end. */
   public spawnCrowds(): EntityId[] {
+    const { crowd } = PEOPLE_TUNING;
     return this.population.crowd.map((p, i) => {
       const dx = p.at.x - p.facing.x;
       const dz = p.at.z - p.facing.z;
       const len = Math.hypot(dx, dz) || 1;
-      const step = CROWD_STEP_M * (i % 2 === 0 ? 1 : -1);
+      const step = crowd.stepM * (i % 2 === 0 ? 1 : -1);
       const brain = new PedestrianBrainComponent(
         { x: p.at.x, y: 0, z: p.at.z },
         { x: p.at.x - (dz / len) * step, y: 0, z: p.at.z + (dx / len) * step },
-        CROWD_SHUFFLE_SPEED,
+        crowd.speedMs,
       );
-      brain.pauseMaxSec = CROWD_PAUSE_MAX_SEC;
+      brain.pauseMaxSec = crowd.pauseMaxSec;
       brain.pauseSeed = i * 7919 + 17;
       brain.pauseSec = 1 + (i % 5);
       brain.facing = p.facing;

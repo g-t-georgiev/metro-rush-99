@@ -1,7 +1,7 @@
+import { atHeat } from '@metro/content';
 import { PoliceTuning } from '@metro/content';
 import { ECSWorld, System, SystemContext } from '@metro/shared';
 import { DifficultyTier } from '../../game/missions';
-import { PoliceHeatLevel } from '../../game/policeTactics';
 import { VelocityCameraFrustum } from '../../game/trafficBubble';
 import { ActiveComponent, KinematicBodyComponent, PlayerVehicleComponent, PoliceBrainComponent, RouteFollowerComponent, SteeringComponent } from '../components';
 import { CityResource, MissionResource } from '../resources';
@@ -133,7 +133,7 @@ export class PolicePursuitSystem extends System {
     return this.state.shortOfCars;
   }
 
-  public get heatLevel(): PoliceHeatLevel {
+  public get heatLevel(): number {
     return this.state.heatLevel;
   }
 
@@ -183,7 +183,7 @@ export class PolicePursuitSystem extends System {
     s.noPinSec = Math.max(0, s.noPinSec - dt);
     s.recentImpactTimer = Math.max(0, s.recentImpactTimer - dt);
     step.immune = (player.config.archetypeId === 'interceptor_gt' || s.calmSec > 0) && !step.escape;
-    step.loseAfterSec = step.escape ? s.tuning.escape.hiddenSec : s.tuning.lose.hiddenSec[Math.max(1, s.heatLevel) - 1];
+    step.loseAfterSec = step.escape ? s.tuning.escape.hiddenSec : atHeat(s.tuning.lose.hiddenSec, s.heatLevel);
     step.cops = world.query(PoliceBrainComponent, RouteFollowerComponent, KinematicBodyComponent, SteeringComponent, ActiveComponent);
     step.escapeCops = step.escape ? Math.min(step.cops.length, step.escape.copCount) : 0;
     const missionState = missions?.state ?? 'active';

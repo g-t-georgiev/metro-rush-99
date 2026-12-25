@@ -31,6 +31,42 @@ export const PeopleTuning = z.strictObject({
       turnBackAbove: Unit.describe('from this much on they turn round and walk away from what scared them'),
     })
     .describe('fear, 0 to 1'),
+  dive: z
+    .strictObject({
+      aheadSec: Positive.describe('they leap from a vehicle that will reach them within this, s,'),
+      missM: Positive.describe('its side passing this close, m'),
+      rangeM: Positive.describe('but never from one further off than this, m'),
+      lastMomentSec: Positive.describe('this close to being hit they leap whether it is turning away or not, s'),
+      speedMs: Positive.describe('how fast they leap, m/s'),
+      sec: Positive.describe('for how long, s'),
+      heightM: NonNegative.describe('and how high, m'),
+      clearM: Positive.describe('a leap that leaves this much room to the vehicle is a good one, m'),
+    })
+    .describe('leaping out of the way'),
+  startle: z
+    .strictObject({
+      minSpeedMs: Positive.describe('nobody minds a vehicle slower than this, m/s; nor do they leap from it'),
+      aheadSec: Positive.describe('one that will reach them within this makes them jump, s,'),
+      missM: Positive.describe('its side passing this close, m'),
+      rangeM: Positive.describe('and no further off than this, m'),
+      sec: Positive.describe('the jump takes this long, s'),
+      heightM: NonNegative.describe('and is this high, m'),
+      restSec: NonNegative.describe('the next one no sooner than this after, s'),
+      hornM: NonNegative.describe('a horn makes them jump this far off, m'),
+      hornCos: z.number().min(-1).max(1).describe('if the car faces them: the cosine of the angle either side of its nose'),
+      hornRestSec: NonNegative.describe('and the next one no sooner than this after a horn, s'),
+    })
+    .describe('starting at a vehicle or a horn'),
+  crossing: z.strictObject({
+    speedMs: Positive.describe('how fast people cross the road, m/s'),
+  }),
+  crowd: z
+    .strictObject({
+      stepM: NonNegative.describe('everyone shuffles a step this long now and then, m'),
+      speedMs: Positive.describe('this fast, m/s'),
+      pauseMaxSec: Positive.describe('and stands for up to this long in between, s'),
+    })
+    .describe('people who stand together'),
   shout: z
     .strictObject({
       startledShare: Unit.describe('how many of the startled shout; everyone who leaps does'),

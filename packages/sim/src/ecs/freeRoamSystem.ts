@@ -1,9 +1,10 @@
+import { MISSION_RULES } from '../game/content/missionRules';
 import { ECSWorld, System, SystemContext } from '@metro/shared';
 import { PlayerVehicleComponent } from './components';
 import { CityResource, MissionResource } from './resources';
 
 /** When an event's result leaves the screen: shown this long, and the player this far on. */
-export const RESULT_NOTE = { minSec: 10, driveOffM: 60 } as const;
+export const RESULT_NOTE = MISSION_RULES.resultNote;
 
 /**
  * Takes the player from an event back into free roam. The moment one is won or

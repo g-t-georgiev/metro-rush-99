@@ -1,3 +1,4 @@
+import { PEOPLE_TUNING } from '../game/content/peopleTuning';
 import type { RoutePoint } from '../game/roadRoute';
 import type { CarClass, TrafficProfile } from '@metro/content';
 import { Component, type EntityId } from '@metro/shared';
@@ -461,10 +462,10 @@ export class PedestrianBrainComponent extends Component {
   /** A wall pushed them back at the last check, so they are checked every step. */
   public touchingWall = false;
   public diveTimer = 0;
-  public diveDuration = 0.68;
+  public diveDuration = PEOPLE_TUNING.dive.sec;
   public readonly diveVel: Vec3 = vec3.create();
   public hopTimer = 0;
-  public hopDuration = 0.36;
+  public hopDuration = PEOPLE_TUNING.startle.sec;
   public hopCooldown = 0;
   /**
    * Set for a pedestrian whose walk is a crosswalk (homeA/homeB are its curbs):

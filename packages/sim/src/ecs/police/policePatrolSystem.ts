@@ -17,10 +17,7 @@ import { followSpeedLimit, signalLight, signalSpeedLimit, travelAxis } from '../
 import { advanceRoute, collectCrossers, collectObstacles, crossersSpeedLimit, DEFAULT_RIDE_M, drawbridgeSpeedLimit, laneAfter, LOST_ASIDE_M, turnAbout, turnCurveAim, turnSpeedLimit } from '../aiSystems';
 import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent, RouteFollowerComponent, SteeringComponent } from '../components';
 import { CityResource } from '../resources';
-import { PATROL_RANGE_M, PATROL_SPEED_MS, PoliceState } from './policeState';
-
-/** Sideways grip drivers use in corners, m/s² (see aiDriver.ts): traffic is careful (its profile says how much), cops and rivals push. */
-const PATROL_CORNER_ACCEL = 6.5;
+import { PoliceState } from './policeState';
 
 /** Drives the cops who are after nobody: in their lane, junction to junction, and never far from the player. */
 export class PolicePatrolSystem extends System {
@@ -50,11 +47,11 @@ export class PolicePatrolSystem extends System {
       p.offRoute = false;
       p.goingX = p.goingZ = 0;
       // Keep idle police evenly spaced around the player's city bubble instead of clumping or wandering far away (off-camera).
-      if (city.halfExtent >= 700 && distToPlayer > PATROL_RANGE_M) {
+      if (city.halfExtent >= 700 && distToPlayer > s.tuning.patrol.maxM) {
         const nodes = city.roadGraph.nodes;
         if (nodes.length > 0) {
           const seed = i * 19 + Math.floor(ctx.elapsedTime * 3);
-          const cand = pickSpacedPatrolNode(nodes, player.position.x, player.position.z, 190, 380, s.otherCopCoords, 120, seed);
+          const cand = pickSpacedPatrolNode(nodes, player.position.x, player.position.z, ...s.tuning.patrol.backM, s.otherCopCoords, s.tuning.patrol.apartM, seed);
           if (cand && isPatrolNode(cand) && !isSpotVisibleToPlayer(city, s.frustum, player.position.x, player.position.z, cand.x, cand.z, this.sightScratch)) {
             const ways = patrolWays(cand);
             const nextId = ways[Math.abs(seed) % ways.length];
@@ -127,7 +124,7 @@ export class PolicePatrolSystem extends System {
         route.nextNodeId = -1;
         tgt = nodes[route.targetNodeId];
       } else {
-        steer.seek(tgt.x, tgt.z, PATROL_SPEED_MS, 2.6, PATROL_CORNER_ACCEL);
+        steer.seek(tgt.x, tgt.z, s.tuning.patrol.speedMs, 2.6, s.tuning.patrol.cornerMs2);
         return;
       }
     }
@@ -155,13 +152,13 @@ export class PolicePatrolSystem extends System {
     const approach = approachOf(city.roadGraph, from.id, tgt.id);
     const junction = approach?.node ?? tgt;
     const light = signalLight(junction, approach?.axis ?? travelAxis(sx, sz, tgt.axisRad), elapsedTime);
-    let speed = signalSpeedLimit(light, distToCentre + (approach?.beyondM ?? 0), PATROL_SPEED_MS, approach?.stopM);
-    const bridgeLimit = drawbridgeSpeedLimit(city, from, tgt, x, PATROL_SPEED_MS, elapsedTime);
+    let speed = signalSpeedLimit(light, distToCentre + (approach?.beyondM ?? 0), s.tuning.patrol.speedMs, approach?.stopM);
+    const bridgeLimit = drawbridgeSpeedLimit(city, from, tgt, x, s.tuning.patrol.speedMs, elapsedTime);
     if (bridgeLimit !== null) speed = Math.min(speed, bridgeLimit);
     // Queue behind the cars ahead, as traffic does.
-    if (self) speed = Math.min(speed, followSpeedLimit(self, s.obstacles, PATROL_SPEED_MS));
+    if (self) speed = Math.min(speed, followSpeedLimit(self, s.obstacles, s.tuning.patrol.speedMs));
     speed = Math.min(speed, turnSpeedLimit(nodes, route, from, tgt, distToCentre, halfRoad, body.headingRad, DEFAULT_TRAFFIC_PROFILE.turning));
-    if (self) speed = Math.min(speed, crossersSpeedLimit(nodes, route, from, tgt, distToCentre, self, body, steer, s.crossers, PATROL_SPEED_MS));
+    if (self) speed = Math.min(speed, crossersSpeedLimit(nodes, route, from, tgt, distToCentre, self, body, steer, s.crossers, s.tuning.patrol.speedMs));
     const along = (x - from.x) * ux + (z - from.z) * uz;
     const back = backToLane(edge, from, tgt, body.position, DEFAULT_TRAFFIC_PROFILE.lane);
     if (back) speed = Math.min(speed, back.speedMs);
@@ -173,7 +170,7 @@ export class PolicePatrolSystem extends System {
       curve?.z ?? from.z + uz * aheadT + ux * route.laneOffset,
       speed,
       2.6,
-      PATROL_CORNER_ACCEL,
+      s.tuning.patrol.cornerMs2,
     );
     laneAfter(route, nodes, seed, steer);
   }
