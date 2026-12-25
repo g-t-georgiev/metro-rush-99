@@ -1,0 +1,21 @@
+{
+  "$schema": "../../schema/people-tuning.schema.json",
+  "format": "metro-rush/people-tuning",
+  "version": 1,
+  "id": "default",
+  "groups": {"share": 0.4, "largest": 3, "besideM": 0.8, "behindM": 1, "hurryBy": 0.6, "waitM": 3, "waitPace": 0.5},
+  "fear": {
+    "dive": 1,
+    "startle": 0.55,
+    "crash": 0.8,
+    "crashRangeM": 20,
+    "crashMs": 6,
+    "spreadM": 7,
+    "spreadFrom": 0.5,
+    "spreadShare": 0.6,
+    "fadeSec": 7,
+    "hurryBy": 0.8,
+    "turnBackAbove": 0.3
+  },
+  "shout": {"startledShare": 0.4, "restSec": 5, "apartSec": 0.2, "rangeM": 45}
+}

@@ -21,6 +21,22 @@ export class HonkEvent {
   ) {}
 }
 
+/** A pedestrian cried out this step. Played by the game world, where they are. */
+export class ShoutEvent {
+  public static readonly typeName = 'ShoutEvent';
+  constructor(
+    public readonly entity: EntityId,
+    public readonly x: number,
+    public readonly y: number,
+    public readonly z: number,
+    /** Sound id. */
+    public readonly sound: string,
+    public readonly pitch: number,
+    /** They had to leap for it. */
+    public readonly loud: boolean,
+  ) {}
+}
+
 /** The player's car hit an AI body this step. */
 export class AgentImpactEvent {
   public static readonly typeName = 'AgentImpactEvent';

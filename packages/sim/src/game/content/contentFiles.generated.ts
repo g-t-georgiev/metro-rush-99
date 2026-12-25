@@ -8,6 +8,7 @@ import c_catalog_pedestrians_elder from '../../../../../content/catalog/pedestri
 import c_catalog_pedestrians_jogger from '../../../../../content/catalog/pedestrians/jogger.json';
 import c_catalog_pedestrians_office_worker from '../../../../../content/catalog/pedestrians/office_worker.json';
 import c_catalog_pedestrians_shopper from '../../../../../content/catalog/pedestrians/shopper.json';
+import c_catalog_people_default from '../../../../../content/catalog/people/default.json';
 import c_catalog_police_default from '../../../../../content/catalog/police/default.json';
 import c_catalog_racers_default from '../../../../../content/catalog/racers/default.json';
 import c_catalog_structures_barrel from '../../../../../content/catalog/structures/barrel.json';
@@ -90,6 +91,9 @@ import c_sounds_tyre_scuff from '../../../../../content/sounds/tyre.scuff.json';
 import c_sounds_tyre_wade from '../../../../../content/sounds/tyre.wade.json';
 import c_sounds_ui_checkpoint from '../../../../../content/sounds/ui.checkpoint.json';
 import c_sounds_ui_finish from '../../../../../content/sounds/ui.finish.json';
+import c_sounds_voice_hey from '../../../../../content/sounds/voice.hey.json';
+import c_sounds_voice_whoa from '../../../../../content/sounds/voice.whoa.json';
+import c_sounds_voice_yelp from '../../../../../content/sounds/voice.yelp.json';
 import c_sounds_water_splash from '../../../../../content/sounds/water.splash.json';
 import c_stations_boulevard_92_3 from '../../../../../content/stations/boulevard-92-3.json';
 import c_stations_breakline_104_7 from '../../../../../content/stations/breakline-104-7.json';
@@ -107,6 +111,7 @@ export const CONTENT_FILES: readonly ContentFile[] = [
   { source: 'catalog/pedestrians/jogger.json', data: c_catalog_pedestrians_jogger },
   { source: 'catalog/pedestrians/office_worker.json', data: c_catalog_pedestrians_office_worker },
   { source: 'catalog/pedestrians/shopper.json', data: c_catalog_pedestrians_shopper },
+  { source: 'catalog/people/default.json', data: c_catalog_people_default },
   { source: 'catalog/police/default.json', data: c_catalog_police_default },
   { source: 'catalog/racers/default.json', data: c_catalog_racers_default },
   { source: 'catalog/structures/barrel.json', data: c_catalog_structures_barrel },
@@ -189,6 +194,9 @@ export const CONTENT_FILES: readonly ContentFile[] = [
   { source: 'sounds/tyre.wade.json', data: c_sounds_tyre_wade },
   { source: 'sounds/ui.checkpoint.json', data: c_sounds_ui_checkpoint },
   { source: 'sounds/ui.finish.json', data: c_sounds_ui_finish },
+  { source: 'sounds/voice.hey.json', data: c_sounds_voice_hey },
+  { source: 'sounds/voice.whoa.json', data: c_sounds_voice_whoa },
+  { source: 'sounds/voice.yelp.json', data: c_sounds_voice_yelp },
   { source: 'sounds/water.splash.json', data: c_sounds_water_splash },
   { source: 'stations/boulevard-92-3.json', data: c_stations_boulevard_92_3 },
   { source: 'stations/breakline-104-7.json', data: c_stations_breakline_104_7 },

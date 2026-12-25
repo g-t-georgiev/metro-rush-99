@@ -226,6 +226,7 @@ export const ContentFormat = {
   PoliceTuning: 'metro-rush/police-tuning',
   Difficulty: 'metro-rush/difficulty',
   RacerTuning: 'metro-rush/racer-tuning',
+  PeopleTuning: 'metro-rush/people-tuning',
 } as const;
 export type ContentFormat = ValueOf<typeof ContentFormat>;
 export const CONTENT_FORMATS = valuesOf(ContentFormat);

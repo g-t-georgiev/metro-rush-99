@@ -13,6 +13,7 @@
     "pants": ["#1b1b1b", "#2d3047"]
   },
   "behavior": "walker",
+  "voice": "voice.hey",
   "speedMs": [
     2.6,
     3.4
