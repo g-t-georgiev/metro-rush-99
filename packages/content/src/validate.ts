@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { ContentFormat, CONTENT_FORMATS } from './kinds';
 import { DifficultyLevel } from './schemas/difficulty';
 import { checkLevelReferences, Level } from './schemas/level';
+import { MissionRules } from './schemas/missionRules';
 import { PedestrianPrefab } from './schemas/pedestrian';
 import { PoliceTuning } from './schemas/policeTuning';
 import { RacerCharacter } from './schemas/racerCharacter';
@@ -9,6 +10,7 @@ import { PeopleTuning } from './schemas/peopleTuning';
 import { RacerTuning } from './schemas/racerTuning';
 import { SoundDefinition } from './schemas/sound';
 import { StationDefinition } from './schemas/station';
+import { StreetRules } from './schemas/streetRules';
 import { StructurePrefab } from './schemas/structure';
 import { Theme } from './schemas/theme';
 import { TrafficProfile } from './schemas/trafficProfile';
@@ -29,6 +31,8 @@ export const CONTENT_SCHEMAS = {
   [ContentFormat.RacerTuning]: RacerTuning,
   [ContentFormat.RacerCharacter]: RacerCharacter,
   [ContentFormat.PeopleTuning]: PeopleTuning,
+  [ContentFormat.MissionRules]: MissionRules,
+  [ContentFormat.StreetRules]: StreetRules,
 } as const satisfies Record<ContentFormat, z.ZodType>;
 
 /** Parsed value for each format, with defaults filled in. */

@@ -1,13 +1,14 @@
 import type { CitySim } from '../../game/citySim';
+import { PEOPLE_TUNING } from '../../game/content/peopleTuning';
 import { isDiveThreat, isHonkedAt, isHopThreat, pickDive, stepClear } from '../../game/pedestrianRules';
 import type { PedestrianBrainComponent } from '../components';
 import type { HonkEvent } from '../events';
 import type { Hazard, HazardField } from './hazards';
 
-const DIVE_HEIGHT_M = 1.45;
-const HOP_HEIGHT_M = 0.45;
-const HOP_REST_SEC = 1.6;
-const HONK_REST_SEC = 1.8;
+const { dive: DIVE, startle: STARTLE } = PEOPLE_TUNING;
+
+/** Nothing further off makes anyone move. */
+const REACH_M = Math.max(DIVE.rangeM, STARTLE.rangeM);
 
 export type Reaction = 'dive' | 'startle';
 
@@ -22,7 +23,7 @@ export class PedestrianReflexes {
     let hopped = false;
     // A vehicle bearing down on them: a sideways leap out of its path. One coming nearby: a startled hop and a look.
     for (const hz of hazards) {
-      if (Math.abs(x - hz.x) > 22 || Math.abs(z - hz.z) > 22) continue;
+      if (Math.abs(x - hz.x) > REACH_M || Math.abs(z - hz.z) > REACH_M) continue;
       if (isDiveThreat(x, z, hz) && this.field.canSee(city, x, z, hz.x, hz.z)) {
         ped.diveTimer = ped.diveDuration;
         ped.hopTimer = 0;
@@ -35,7 +36,7 @@ export class PedestrianReflexes {
         return 'dive';
       }
       if (!hopped && this.mayHop(ped) && isHopThreat(x, z, hz) && this.field.canSee(city, x, z, hz.x, hz.z)) {
-        this.hop(ped, hz.x, hz.z, HOP_REST_SEC);
+        this.hop(ped, hz.x, hz.z, STARTLE.restSec);
         hopped = true;
       }
     }
@@ -43,7 +44,7 @@ export class PedestrianReflexes {
     if (!this.mayHop(ped)) return null;
     for (const h of honks) {
       if (Math.abs((h.y ?? 0) - y) > 2.8 || !isHonkedAt(x, z, h) || !this.field.canSee(city, x, z, h.x, h.z)) continue;
-      this.hop(ped, h.x, h.z, HONK_REST_SEC);
+      this.hop(ped, h.x, h.z, STARTLE.hornRestSec);
       return 'startle';
     }
     return null;
@@ -55,11 +56,11 @@ export class PedestrianReflexes {
       ped.diveTimer = Math.max(0, ped.diveTimer - dt);
       ped.position.x += ped.diveVel.x * dt;
       ped.position.z += ped.diveVel.z * dt;
-      ped.position.y = Math.sin((1 - ped.diveTimer / ped.diveDuration) * Math.PI) * DIVE_HEIGHT_M;
+      ped.position.y = Math.sin((1 - ped.diveTimer / ped.diveDuration) * Math.PI) * DIVE.heightM;
       return true;
     }
     ped.hopTimer = Math.max(0, ped.hopTimer - dt);
-    ped.position.y = ped.hopTimer > 0 ? Math.sin((1 - ped.hopTimer / ped.hopDuration) * Math.PI) * HOP_HEIGHT_M : 0;
+    ped.position.y = ped.hopTimer > 0 ? Math.sin((1 - ped.hopTimer / ped.hopDuration) * Math.PI) * STARTLE.heightM : 0;
     return false;
   }
 

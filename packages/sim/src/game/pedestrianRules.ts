@@ -1,5 +1,6 @@
 import { runSteps, type Steps } from '../engine/steps';
 import type { CityRoadNode } from './cityBake';
+import { PEOPLE_TUNING } from './content/peopleTuning';
 import type { CrosswalkSpan } from './crosswalks';
 import { distanceToEdge, edgesNear, type EdgeBand } from './roadNetwork';
 
@@ -18,25 +19,12 @@ export interface PedestrianHazard {
   halfLength?: number;
 }
 
-/** Below this a vehicle is parked, queuing or creeping: walk round it, don't leap. */
-const MIN_THREAT_SPEED = 2.2;
+const { dive: DIVE, startle: STARTLE } = PEOPLE_TUNING;
 /** Max vertical gap between a ground walker (y≈0.8) and a threatening vehicle (ignores overpass traffic). */
 const MAX_THREAT_DY_M = 2.8;
-/** People dive from a vehicle that will reach them within this many seconds... */
-const DIVE_AHEAD_SEC = 1.4;
-/** ...its side passing this close: half a person and little room to spare. */
-const DIVE_MISS_M = 1.3;
-/** Never dive for anything further away than this, however fast. */
-const DIVE_RANGE_M = 16;
-/** They are startled a little earlier, by one on much the same course. */
-const HOP_AHEAD_SEC = 2.2;
-const HOP_MISS_M = 1.7;
-const HOP_RANGE_M = 22;
 /** A hazard without a size is a car. */
 const CAR_HALF_WIDTH_M = 0.9;
 const CAR_HALF_LENGTH_M = 2;
-/** This close to being hit they dive whether the vehicle is turning away or not. */
-const LAST_MOMENT_SEC = 0.6;
 /** A path is followed in steps this long. */
 const PATH_STEP_SEC = 0.1;
 /** Turning slower than this (rad/s) is driving straight on. */
@@ -88,7 +76,7 @@ function isComingAt(px: number, pz: number, h: Readonly<PedestrianHazard>, range
   if (h.y !== undefined && Math.abs(h.y - 0.8) > MAX_THREAT_DY_M) return false;
   const dist = Math.hypot(px - h.x, pz - h.z);
   const speed = Math.hypot(h.vx, h.vz);
-  if (dist > rangeM || speed < MIN_THREAT_SPEED) return false;
+  if (dist > rangeM || speed < STARTLE.minSpeedMs) return false;
   // Level with them or past them already, or too far off to get here in time whichever way it goes.
   if ((px - h.x) * h.vx + (pz - h.z) * h.vz <= 0) return false;
   const size = (h.halfLength ?? CAR_HALF_LENGTH_M) + (h.halfWidth ?? CAR_HALF_WIDTH_M);
@@ -97,9 +85,9 @@ function isComingAt(px: number, pz: number, h: Readonly<PedestrianHazard>, range
   const turn = h.turnRate ?? 0;
   if (Math.abs(turn) <= STRAIGHT_TURN) return straight < Infinity;
   // Both ways must lead here, unless one does at the last moment.
-  if (straight <= LAST_MOMENT_SEC) return true;
-  const turning = timeToPass(px, pz, h, turn, straight === Infinity ? LAST_MOMENT_SEC : aheadSec, missM);
-  return Math.min(straight, turning) <= LAST_MOMENT_SEC || Math.max(straight, turning) < Infinity;
+  if (straight <= DIVE.lastMomentSec) return true;
+  const turning = timeToPass(px, pz, h, turn, straight === Infinity ? DIVE.lastMomentSec : aheadSec, missM);
+  return Math.min(straight, turning) <= DIVE.lastMomentSec || Math.max(straight, turning) < Infinity;
 }
 
 /**
@@ -108,19 +96,16 @@ function isComingAt(px: number, pz: number, h: Readonly<PedestrianHazard>, range
  * one driving away or one passing in its lane is no threat.
  */
 export function isDiveThreat(px: number, pz: number, h: Readonly<PedestrianHazard>): boolean {
-  return isComingAt(px, pz, h, DIVE_RANGE_M, DIVE_AHEAD_SEC, DIVE_MISS_M);
+  return isComingAt(px, pz, h, DIVE.rangeM, DIVE.aheadSec, DIVE.missM);
 }
 
 /** Tier 1 alertness: a vehicle on course for them triggers a startled hop before dive range. */
 export function isHopThreat(px: number, pz: number, h: Readonly<PedestrianHazard>): boolean {
-  return isComingAt(px, pz, h, HOP_RANGE_M, HOP_AHEAD_SEC, HOP_MISS_M);
+  return isComingAt(px, pz, h, STARTLE.rangeM, STARTLE.aheadSec, STARTLE.missM);
 }
 
-/** How fast and for how long people leap. */
-export const DIVE_SPEED_MS = 9.5;
-export const DIVE_SEC = 0.68;
-/** A leap that leaves this much room to the vehicle is safe. */
-const DIVE_CLEAR_M = 1;
+/** How long people leap for. */
+export const DIVE_SEC = DIVE.sec;
 /** Leaps tried either side of straight away from its path. */
 const DIVE_TURNS = [0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.6, -1.6, 2.2, -2.2, Math.PI];
 
@@ -142,18 +127,18 @@ export function pickDive(px: number, pz: number, h: Readonly<PedestrianHazard>, 
   const awayZ = (h.vx / speed) * side * 0.7 + nz * 0.65;
   const away = Math.atan2(awayX, awayZ);
   const turn = h.turnRate ?? 0;
-  let best = { x: Math.sin(away) * DIVE_SPEED_MS, z: Math.cos(away) * DIVE_SPEED_MS };
+  let best = { x: Math.sin(away) * DIVE.speedMs, z: Math.cos(away) * DIVE.speedMs };
   let bestScore = -Infinity;
   for (const off of DIVE_TURNS) {
-    const x = Math.sin(away + off) * DIVE_SPEED_MS;
-    const z = Math.cos(away + off) * DIVE_SPEED_MS;
+    const x = Math.sin(away + off) * DIVE.speedMs;
+    const z = Math.cos(away + off) * DIVE.speedMs;
     let room = Infinity;
-    for (let t = PATH_STEP_SEC; t <= DIVE_AHEAD_SEC; t += PATH_STEP_SEC) {
+    for (let t = PATH_STEP_SEC; t <= DIVE.aheadSec; t += PATH_STEP_SEC) {
       const leapt = Math.min(t, DIVE_SEC);
       for (const w of [0, turn]) room = Math.min(room, gapTo(px + x * leapt, pz + z * leapt, h, pathAt(h, w, t)).gap);
     }
     const lands = onRoad?.(px + x * DIVE_SEC, pz + z * DIVE_SEC) ? 1 : 0;
-    const score = Math.min(room, DIVE_CLEAR_M) * 100 - lands * 10 - Math.abs(off);
+    const score = Math.min(room, DIVE.clearM) * 100 - lands * 10 - Math.abs(off);
     if (score > bestScore) {
       bestScore = score;
       best = { x, z };
@@ -167,6 +152,8 @@ const SLIP_SEC = 0.4;
 const SLIP_ROOM_M = 0.3;
 /** Slower than this it only stands in the way. */
 const SLIP_MIN_MS = 0.3;
+/** Up to this fast a vehicle creeps. */
+const CREEPS_MS = 2.2;
 
 /**
  * Where someone at (px, pz), moving at (vx, vz), has to be after `dt` seconds so
@@ -212,7 +199,7 @@ export function stepClear(
   const end = a >= 0 ? 1 : -1;
   const pastEnd = end * (halfL + 0.02) - (a + va * dt);
   // Already at the nose or tail of one that creeps: a small step back does.
-  if (from === 0 && speed < MIN_THREAT_SPEED && Math.abs(pastEnd) < halfW - Math.abs(s) && !isBlocked?.(px + h.fx * pastEnd, pz + h.fz * pastEnd)) {
+  if (from === 0 && speed < CREEPS_MS && Math.abs(pastEnd) < halfW - Math.abs(s) && !isBlocked?.(px + h.fx * pastEnd, pz + h.fz * pastEnd)) {
     return { x: px + h.fx * pastEnd, z: pz + h.fz * pastEnd };
   }
   const sec = Math.max(dt, from);
@@ -228,18 +215,14 @@ export function stepClear(
   return { x: px + h.fx * push, z: pz + h.fz * push };
 }
 
-const HONK_RANGE_M = 16;
-/** Cosine of the angle either side of a car's nose that its horn is meant for. */
-const HONK_CONE_COS = 0.85;
-
 /** Is a horn sounded at (x, z) by a car facing `headingRad` meant for someone at (px, pz)? */
 export function isHonkedAt(px: number, pz: number, honk: { x: number; z: number; headingRad?: number }): boolean {
   const dx = px - honk.x;
   const dz = pz - honk.z;
   const dist = Math.hypot(dx, dz);
-  if (dist >= HONK_RANGE_M) return false;
+  if (dist >= STARTLE.hornM) return false;
   if (honk.headingRad === undefined || dist < 1) return true;
-  return (-Math.sin(honk.headingRad) * dx - Math.cos(honk.headingRad) * dz) / dist > HONK_CONE_COS;
+  return (-Math.sin(honk.headingRad) * dx - Math.cos(honk.headingRad) * dz) / dist > STARTLE.hornCos;
 }
 
 export interface SidewalkSegment {

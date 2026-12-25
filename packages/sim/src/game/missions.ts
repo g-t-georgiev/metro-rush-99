@@ -1,3 +1,4 @@
+import { MISSION_RULES } from './content/missionRules';
 import { type CarClass, DEFAULT_DIFFICULTY, type DifficultyTier, type Level, type LevelEntity, type MissionKind } from '@metro/content';
 import { Vec3 } from '../engine/math';
 import type { CityRoadGraph } from './cityBake';
@@ -56,16 +57,16 @@ const WRECK_FAILS: ReadonlySet<MissionKind> = new Set<MissionKind>(['blitz', 'ch
 const WRECK_REASON: Partial<Record<MissionKind, MissionFailReason>> = { delivery: 'cargo', escape: 'busted', tail: 'lost' };
 
 /** Escape: seconds a cop in range of a slow player takes to make the arrest. */
-export const ESCAPE_BUST_SEC = 3;
+export const ESCAPE_BUST_SEC = MISSION_RULES.escape.bustSec;
 /** Escape: the chase counts from this long after the start, so the cops have time to get going. */
-const ESCAPE_GRACE_SEC = 3;
+const ESCAPE_GRACE_SEC = MISSION_RULES.escape.graceSec;
 /** Tail: seconds too far away before the car is lost, and too close before you are spotted. */
-export const TAIL_LOST_SEC = 6;
-export const TAIL_SPOTTED_SEC = 3;
-const DEFAULT_FRAGILITY = 1.5;
-export const DEFAULT_ESCAPE_SEC = 10;
+export const TAIL_LOST_SEC = MISSION_RULES.tail.lostSec;
+export const TAIL_SPOTTED_SEC = MISSION_RULES.tail.spottedSec;
+const DEFAULT_FRAGILITY = MISSION_RULES.delivery.fragility;
+export const DEFAULT_ESCAPE_SEC = MISSION_RULES.escape.clearSec;
 /** Cops sent after the player in an escape mission whose file gives no count. */
-export const DEFAULT_ESCAPE_COPS = 3;
+export const DEFAULT_ESCAPE_COPS = MISSION_RULES.escape.cops;
 
 /**
  * What the rest of the world did this step, for the mission kinds that judge
@@ -180,7 +181,7 @@ export function playerStartedDriving(throttle: number, forwardSpeedMs: number): 
 /** Height the car is dropped at over a mission's start marker. */
 const SPAWN_HEIGHT_M = 0.85;
 /** Trigger radius for a checkpoint marker that gives none. */
-export const DEFAULT_CHECKPOINT_RADIUS_M = 14;
+export const DEFAULT_CHECKPOINT_RADIUS_M = MISSION_RULES.checkpointRadiusM;
 /** Exact limits, with one between easy's and hard's for a normal that was left out. */
 function exactLimits(limit: Partial<Record<DifficultyTier, number>>): Partial<Record<DifficultyTier, number>> {
   const { easy, hard } = limit;

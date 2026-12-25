@@ -1,3 +1,4 @@
+import { PEOPLE_TUNING } from './content/peopleTuning';
 import type { CityRoadNode } from './cityBake';
 import { JunctionLegRoad, MOUTH_TO_CROSSING_M, MOUTH_TO_STOP_M } from './junctions';
 import { CityRoadEdge, distanceToEdge, edgesNear, fromJunctionFrame, toJunctionFrame } from './roadNetwork';
@@ -25,7 +26,7 @@ export const CROSSWALK_WIDTH_M = 3;
 /** Where a crossing starts and ends: on the sidewalk, past the 20 m road. */
 export const CURB_M = 12.5;
 /** Pedestrians on a crosswalk walk briskly. */
-export const CROSSING_SPEED = 2.4;
+export const CROSSING_SPEED = PEOPLE_TUNING.crossing.speedMs;
 
 /** Which road leg of a junction: north (-z), south (+z), east (+x), west (-x). */
 export type JunctionLeg = 'n' | 's' | 'e' | 'w';

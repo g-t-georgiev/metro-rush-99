@@ -1,3 +1,4 @@
+import { atHeat } from '@metro/content';
 import { ECSWorld, EntityId, System, SystemContext } from '@metro/shared';
 import { Vec3 } from '../../engine/math';
 import { AgentPhysicsBody } from '../../engine/physics';
@@ -8,7 +9,7 @@ import { crossesWater, DEFAULT_RIDE_M } from '../aiSystems';
 import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent, SteeringComponent } from '../components';
 import { CityResource } from '../resources';
 import { PoliceDriving } from './policeDriving';
-import { LEVEL_APART_M, PATROL_SPEED_MS, PoliceState } from './policeState';
+import { LEVEL_APART_M, PoliceState } from './policeState';
 import { inTeam } from './policeTeamSystem';
 
 /** It rolls back no faster than this to leave a gap, m/s. */
@@ -19,11 +20,6 @@ const COP_QUEUE_WIDTH_M = 2.6;
 const LINED_UP_M = 1.4;
 /** A cop has the player ahead of its nose from this cosine up. */
 const NOSE_TO_COS = 0.5;
-/** They guess the player drove on this long the way they were last seen going. */
-const SEARCH_GUESS_SEC = 1.5;
-const SEARCH_LEG_SEC = 7;
-/** A searching cop is there within this of a place, and spends no longer than this on the way to one. */
-const SEARCH_REACHED_M = 16;
 /** Each cop looks a different way round, and each leg yet another (radians; the golden angle never repeats). */
 const SEARCH_TURN_RAD = 2.4;
 
@@ -92,7 +88,7 @@ export class PoliceChaseSystem extends System {
           continue;
         }
         const baseSpeed = s.tuning.chase.speedMs;
-        const chaseSpeed = baseSpeed * s.tuning.chase.heatFactor[Math.max(1, s.heatLevel) - 1];
+        const chaseSpeed = baseSpeed * atHeat(s.tuning.chase.heatFactor, s.heatLevel);
         if (!felt) {
           const place = this.searchPlace(city, p, i, body, ctx.dt);
           const wp = this.driving.chaseWaypoint(city, p, kin, place.x, place.y, place.z, ctx.dt);
@@ -113,7 +109,7 @@ export class PoliceChaseSystem extends System {
           steer.seek(
             player.position.x + player.velocity.x * 0.4,
             player.position.z + player.velocity.z * 0.4,
-            chaseSpeed * 0.55,
+            chaseSpeed * s.tuning.chase.ramRestFactor,
             3.0,
             cornerAccel,
           );
@@ -123,9 +119,9 @@ export class PoliceChaseSystem extends System {
         } else {
           let goalX = player.position.x + player.velocity.x * 0.4;
           let goalZ = player.position.z + player.velocity.z * 0.4;
-          if (p.role === 'flanker' && s.heatLevel >= 2 && distToPlayer > s.tuning.chase.ramRangeM * 0.7) {
+          if (p.role === 'flanker' && s.heatLevel >= s.tuning.chase.flank.minHeat && distToPlayer > s.tuning.chase.ramRangeM * 0.7) {
             const sideSign: 1 | -1 = flankIndex++ % 2 === 0 ? 1 : -1;
-            const flank = flankInterceptPoint(player.position.x, player.position.z, player.velocity.x, player.velocity.z, sideSign, s.heatLevel);
+            const flank = flankInterceptPoint(player.position.x, player.position.z, player.velocity.x, player.velocity.z, sideSign, s.heatLevel, s.tuning.chase.flank);
             if (!crossesWater(city, body.position.x, body.position.z, flank.x, flank.z)) {
               goalX = flank.x;
               goalZ = flank.z;
@@ -160,7 +156,7 @@ export class PoliceChaseSystem extends System {
             p.lastKnownZ,
             ctx.dt,
           );
-          steer.seek(wp.x, wp.z, Math.min(PATROL_SPEED_MS * 1.45, this.driving.limitMs), 3.2, cornerAccel);
+          steer.seek(wp.x, wp.z, Math.min(s.tuning.patrol.speedMs * 1.45, this.driving.limitMs), 3.2, cornerAccel);
           continue;
         }
       }
@@ -238,14 +234,14 @@ export class PoliceChaseSystem extends System {
   private searchPlace(city: CitySim, p: PoliceBrainComponent, index: number, body: Readonly<AgentPhysicsBody>, dt: number): Readonly<Vec3> {
     const { state: s } = this;
     const { nodes } = city.roadGraph;
+    const { startM, growMs, maxM, guessSec, reachedM, legSec } = s.tuning.search;
     p.searchLegSec += dt;
-    const there = Math.hypot(p.lastKnownX - body.position.x, p.lastKnownZ - body.position.z) < SEARCH_REACHED_M;
-    if (p.searchLeg === 0 || there || p.searchLegSec > SEARCH_LEG_SEC) {
-      let x = s.seenX + s.seenVx * SEARCH_GUESS_SEC;
+    const there = Math.hypot(p.lastKnownX - body.position.x, p.lastKnownZ - body.position.z) < reachedM;
+    if (p.searchLeg === 0 || there || p.searchLegSec > legSec) {
+      let x = s.seenX + s.seenVx * guessSec;
       let y = s.seenY;
-      let z = s.seenZ + s.seenVz * SEARCH_GUESS_SEC;
+      let z = s.seenZ + s.seenVz * guessSec;
       if (p.searchLeg > 0) {
-        const { startM, growMs, maxM } = s.tuning.search;
         const reach = Math.min(maxM, startM + growMs * s.hiddenSec);
         const angle = Math.atan2(s.seenVz, s.seenVx) + (index + p.searchLeg) * SEARCH_TURN_RAD;
         x += Math.cos(angle) * reach;

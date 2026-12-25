@@ -1,3 +1,4 @@
+import { atHeat } from '@metro/content';
 import { ECSWorld, System, SystemContext } from '@metro/shared';
 import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent } from '../components';
 import { joinChase, PoliceState } from './policeState';
@@ -31,7 +32,7 @@ export class PoliceDispatchSystem extends System {
     }
     const near = s.chaseCandidates.some((c) => c.dist < team.rangeM);
     this.aloneSec = near ? Math.max(0, this.aloneSec - ctx.dt) : this.aloneSec + ctx.dt;
-    s.wantedCars = dispatch.cars[s.heatLevel - 1] + Math.min(dispatch.extraCars, Math.floor(this.aloneSec / dispatch.aloneSec));
+    s.wantedCars = atHeat(dispatch.cars, s.heatLevel) + Math.min(dispatch.extraCars, Math.floor(this.aloneSec / dispatch.aloneSec));
     // Nobody can say where to go while they are still looking.
     if (!felt || s.arresting || s.chaseCandidates.length >= s.wantedCars) return;
 

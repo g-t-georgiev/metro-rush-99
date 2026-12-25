@@ -82,6 +82,57 @@
       ],
       "additionalProperties": false
     },
+    "patrol": {
+      "type": "object",
+      "properties": {
+        "speedMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "they cruise at this speed, m/s"
+        },
+        "cornerMs2": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "and corner this hard, m/s²"
+        },
+        "maxM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "one this far from the player is put on a street nearer by, out of sight, m"
+        },
+        "backM": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          ],
+          "items": false,
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "at this distance, m, from the least to the most"
+        },
+        "apartM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "and this far from the other free ones, m"
+        }
+      },
+      "required": [
+        "speedMs",
+        "cornerMs2",
+        "maxM",
+        "backM",
+        "apartM"
+      ],
+      "additionalProperties": false,
+      "description": "cops who are after nobody"
+    },
     "standby": {
       "type": "object",
       "properties": {
@@ -138,27 +189,13 @@
       "type": "object",
       "properties": {
         "cars": {
+          "minItems": 1,
           "type": "array",
-          "prefixItems": [
-            {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 6
-            },
-            {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 6
-            },
-            {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 6
-            }
-          ],
-          "items": false,
-          "minItems": 3,
-          "maxItems": 3,
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 6
+          },
           "description": "with fewer cars than this on the chase, by heat, the nearest free one is called"
         },
         "aloneSec": {
@@ -209,24 +246,12 @@
       "type": "object",
       "properties": {
         "hiddenSec": {
+          "minItems": 1,
           "type": "array",
-          "prefixItems": [
-            {
-              "type": "number",
-              "exclusiveMinimum": 0
-            },
-            {
-              "type": "number",
-              "exclusiveMinimum": 0
-            },
-            {
-              "type": "number",
-              "exclusiveMinimum": 0
-            }
-          ],
-          "items": false,
-          "minItems": 3,
-          "maxItems": 3,
+          "items": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
           "description": "out of every cop's sight for this long and the chase is over, by heat"
         },
         "lingerSec": {
@@ -284,59 +309,76 @@
           "type": "number",
           "exclusiveMinimum": 0,
           "description": "but no further than this, m"
+        },
+        "guessSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "first they look where the player would be if they had driven on for this long, s"
+        },
+        "reachedM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "this near a place they have looked there, m"
+        },
+        "legSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "and after this long they go on to the next one anyway, s"
         }
       },
       "required": [
         "speedMs",
         "startM",
         "growMs",
-        "maxM"
+        "maxM",
+        "guessSec",
+        "reachedM",
+        "legSec"
       ],
       "additionalProperties": false
     },
     "heat": {
       "type": "object",
       "properties": {
-        "twoSec": {
-          "type": "number",
-          "exclusiveMinimum": 0,
-          "description": "a chase this long is at heat 2"
+        "afterSec": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "description": "a chase this long is at heat 2, at heat 3 and so on; one entry more in each of these three lists makes one heat more, s"
         },
-        "threeSec": {
-          "type": "number",
-          "exclusiveMinimum": 0,
-          "description": "and at heat 3 after this long"
+        "hitAfterSec": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0
+          },
+          "description": "or this long, if they were just rammed, s"
         },
-        "hitThreeSec": {
-          "type": "number",
-          "exclusiveMinimum": 0,
-          "description": "or this long, if they were just rammed"
+        "cops": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 9007199254740991
+          },
+          "description": "or at once with this many cops after the player"
         },
         "fastMs": {
           "type": "number",
           "exclusiveMinimum": 0,
           "description": "fleeing at least this fast is heat 2, m/s"
-        },
-        "twoCops": {
-          "type": "integer",
-          "minimum": 2,
-          "maximum": 9007199254740991,
-          "description": "this many cops after the player are heat 2 at once"
-        },
-        "threeCops": {
-          "type": "integer",
-          "minimum": 2,
-          "maximum": 9007199254740991,
-          "description": "and this many heat 3"
         }
       },
       "required": [
-        "twoSec",
-        "threeSec",
-        "hitThreeSec",
-        "fastMs",
-        "twoCops",
-        "threeCops"
+        "afterSec",
+        "hitAfterSec",
+        "cops",
+        "fastMs"
       ],
       "additionalProperties": false
     },
@@ -354,25 +396,49 @@
           "description": "times as fast when it goes for a ram"
         },
         "heatFactor": {
+          "minItems": 1,
           "type": "array",
-          "prefixItems": [
-            {
-              "type": "number",
-              "exclusiveMinimum": 0
-            },
-            {
-              "type": "number",
-              "exclusiveMinimum": 0
-            },
-            {
-              "type": "number",
-              "exclusiveMinimum": 0
-            }
-          ],
-          "items": false,
-          "minItems": 3,
-          "maxItems": 3,
+          "items": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
           "description": "times as fast by heat"
+        },
+        "flank": {
+          "type": "object",
+          "properties": {
+            "minHeat": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991,
+              "description": "from this heat on"
+            },
+            "leadSec": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "description": "they make for where the player will be in this long, s, by heat"
+            },
+            "sideM": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "description": "and this far to the side of it, m, by heat"
+            }
+          },
+          "required": [
+            "minHeat",
+            "leadSec",
+            "sideM"
+          ],
+          "additionalProperties": false,
+          "description": "the next ones after the first drive past the player on either side"
         },
         "turnRoundM": {
           "type": "number",
@@ -394,6 +460,12 @@
           "minimum": 0,
           "description": "after a ram it backs off this long"
         },
+        "ramRestFactor": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "at this share of its speed"
+        },
         "ramMs": {
           "type": "number",
           "exclusiveMinimum": 0,
@@ -404,10 +476,12 @@
         "speedMs",
         "lungeFactor",
         "heatFactor",
+        "flank",
         "turnRoundM",
         "turnAfterSec",
         "ramRangeM",
         "ramRecoverSec",
+        "ramRestFactor",
         "ramMs"
       ],
       "additionalProperties": false
@@ -416,24 +490,12 @@
       "type": "object",
       "properties": {
         "gripShare": {
+          "minItems": 1,
           "type": "array",
-          "prefixItems": [
-            {
-              "type": "number",
-              "exclusiveMinimum": 0
-            },
-            {
-              "type": "number",
-              "exclusiveMinimum": 0
-            },
-            {
-              "type": "number",
-              "exclusiveMinimum": 0
-            }
-          ],
-          "items": false,
-          "minItems": 3,
-          "maxItems": 3,
+          "items": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
           "description": "how much of its tyres' grip a cop uses in a bend, by heat; 1 is all they surely hold, more and it slides wide now and then"
         },
         "brakeMs2": {
@@ -447,27 +509,13 @@
           "description": "how far down its way it looks for them, m"
         },
         "misjudgeShare": {
+          "minItems": 1,
           "type": "array",
-          "prefixItems": [
-            {
-              "type": "number",
-              "minimum": 0,
-              "maximum": 1
-            },
-            {
-              "type": "number",
-              "minimum": 0,
-              "maximum": 1
-            },
-            {
-              "type": "number",
-              "minimum": 0,
-              "maximum": 1
-            }
-          ],
-          "items": false,
-          "minItems": 3,
-          "maxItems": 3,
+          "items": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
           "description": "how many bends it takes too fast, by heat (0..1)"
         },
         "misjudgeBy": {
@@ -542,7 +590,7 @@
         "minHeat": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 3,
+          "maximum": 9007199254740991,
           "description": "they work together from this heat on; before that they just ram"
         },
         "rangeM": {
@@ -759,8 +807,13 @@
         "minHeat": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 3,
+          "maximum": 9007199254740991,
           "description": "none before this heat"
+        },
+        "minSpeedMs": {
+          "type": "number",
+          "minimum": 0,
+          "description": "nor for a player slower than this, m/s"
         },
         "callInM": {
           "type": "number",
@@ -882,21 +935,127 @@
         "againSec": {
           "type": "number",
           "exclusiveMinimum": 0,
-          "description": "seconds until the next one, at heat 2"
-        },
-        "againTopSec": {
-          "type": "number",
-          "exclusiveMinimum": 0,
-          "description": "and at heat 3"
+          "description": "seconds until the next one"
         },
         "noPinSec": {
           "type": "number",
           "minimum": 0,
           "description": "after the player breaks through, no cop rams them for this long"
+        },
+        "tighter": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "minAheadM": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "it goes up at least this far down the road ahead of the player, m"
+              },
+              "maxAheadM": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "and no further than this, m"
+              },
+              "openMarginM": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  }
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2,
+                "description": "there is one way through, this much wider than the player's car, m, from the least to the most"
+              },
+              "kerbShare": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "description": "how often that way is at the kerb (0..1), where the pavement makes it easier; a car alone always leaves it there"
+              },
+              "maxGapM": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 1.5,
+                "description": "no other gap between the cars, or a car and the kerb, is wider than this, m; the narrowest car is 1.52 wide"
+              },
+              "closeBesideM": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 8,
+                "description": "barriers close this much of the ground beside the road too, either side, m; 0 leaves it open"
+              },
+              "maxCars": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 6,
+                "description": "a road that needs more cars than this is not blocked"
+              },
+              "maxTurnDeg": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 40,
+                "description": "its cars stand turned up to this far off straight across"
+              },
+              "maxStaggerM": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 4,
+                "description": "and up to this far ahead of each other, m"
+              },
+              "shapes": {
+                "type": "object",
+                "properties": {
+                  "vee": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "slant": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "stagger": {
+                    "type": "number",
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "vee",
+                  "slant",
+                  "stagger"
+                ],
+                "additionalProperties": false,
+                "description": "how often two or more cars stand in a V, all turned one way, or one ahead of the next"
+              },
+              "againSec": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "seconds until the next one"
+              },
+              "heat": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "heat"
+            ],
+            "additionalProperties": false
+          },
+          "description": "from this heat on, these numbers take the place of those above; from the lowest heat to the highest"
         }
       },
       "required": [
         "minHeat",
+        "minSpeedMs",
         "callInM",
         "clearPastM",
         "maxSec",
@@ -914,8 +1073,8 @@
         "joinStopM",
         "joinTurnM",
         "againSec",
-        "againTopSec",
-        "noPinSec"
+        "noPinSec",
+        "tighter"
       ],
       "additionalProperties": false
     },
@@ -1096,6 +1255,49 @@
             },
             "additionalProperties": false
           },
+          "patrol": {
+            "type": "object",
+            "properties": {
+              "speedMs": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "they cruise at this speed, m/s"
+              },
+              "cornerMs2": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "and corner this hard, m/s²"
+              },
+              "maxM": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "one this far from the player is put on a street nearer by, out of sight, m"
+              },
+              "backM": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  }
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2,
+                "description": "at this distance, m, from the least to the most"
+              },
+              "apartM": {
+                "type": "number",
+                "minimum": 0,
+                "description": "and this far from the other free ones, m"
+              }
+            },
+            "additionalProperties": false
+          },
           "standby": {
             "type": "object",
             "properties": {
@@ -1146,27 +1348,13 @@
             "type": "object",
             "properties": {
               "cars": {
+                "minItems": 1,
                 "type": "array",
-                "prefixItems": [
-                  {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 6
-                  },
-                  {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 6
-                  },
-                  {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 6
-                  }
-                ],
-                "items": false,
-                "minItems": 3,
-                "maxItems": 3,
+                "items": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 6
+                },
                 "description": "with fewer cars than this on the chase, by heat, the nearest free one is called"
               },
               "aloneSec": {
@@ -1207,24 +1395,12 @@
             "type": "object",
             "properties": {
               "hiddenSec": {
+                "minItems": 1,
                 "type": "array",
-                "prefixItems": [
-                  {
-                    "type": "number",
-                    "exclusiveMinimum": 0
-                  },
-                  {
-                    "type": "number",
-                    "exclusiveMinimum": 0
-                  },
-                  {
-                    "type": "number",
-                    "exclusiveMinimum": 0
-                  }
-                ],
-                "items": false,
-                "minItems": 3,
-                "maxItems": 3,
+                "items": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
                 "description": "out of every cop's sight for this long and the chase is over, by heat"
               },
               "lingerSec": {
@@ -1273,6 +1449,21 @@
                 "type": "number",
                 "exclusiveMinimum": 0,
                 "description": "but no further than this, m"
+              },
+              "guessSec": {
+                "type": "number",
+                "minimum": 0,
+                "description": "first they look where the player would be if they had driven on for this long, s"
+              },
+              "reachedM": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "this near a place they have looked there, m"
+              },
+              "legSec": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "and after this long they go on to the next one anyway, s"
               }
             },
             "additionalProperties": false
@@ -1280,37 +1471,38 @@
           "heat": {
             "type": "object",
             "properties": {
-              "twoSec": {
-                "type": "number",
-                "exclusiveMinimum": 0,
-                "description": "a chase this long is at heat 2"
+              "afterSec": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "description": "a chase this long is at heat 2, at heat 3 and so on; one entry more in each of these three lists makes one heat more, s"
               },
-              "threeSec": {
-                "type": "number",
-                "exclusiveMinimum": 0,
-                "description": "and at heat 3 after this long"
+              "hitAfterSec": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "description": "or this long, if they were just rammed, s"
               },
-              "hitThreeSec": {
-                "type": "number",
-                "exclusiveMinimum": 0,
-                "description": "or this long, if they were just rammed"
+              "cops": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 2,
+                  "maximum": 9007199254740991
+                },
+                "description": "or at once with this many cops after the player"
               },
               "fastMs": {
                 "type": "number",
                 "exclusiveMinimum": 0,
                 "description": "fleeing at least this fast is heat 2, m/s"
-              },
-              "twoCops": {
-                "type": "integer",
-                "minimum": 2,
-                "maximum": 9007199254740991,
-                "description": "this many cops after the player are heat 2 at once"
-              },
-              "threeCops": {
-                "type": "integer",
-                "minimum": 2,
-                "maximum": 9007199254740991,
-                "description": "and this many heat 3"
               }
             },
             "additionalProperties": false
@@ -1329,25 +1521,49 @@
                 "description": "times as fast when it goes for a ram"
               },
               "heatFactor": {
+                "minItems": 1,
                 "type": "array",
-                "prefixItems": [
-                  {
-                    "type": "number",
-                    "exclusiveMinimum": 0
-                  },
-                  {
-                    "type": "number",
-                    "exclusiveMinimum": 0
-                  },
-                  {
-                    "type": "number",
-                    "exclusiveMinimum": 0
-                  }
-                ],
-                "items": false,
-                "minItems": 3,
-                "maxItems": 3,
+                "items": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
                 "description": "times as fast by heat"
+              },
+              "flank": {
+                "type": "object",
+                "properties": {
+                  "minHeat": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991,
+                    "description": "from this heat on"
+                  },
+                  "leadSec": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "description": "they make for where the player will be in this long, s, by heat"
+                  },
+                  "sideM": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "description": "and this far to the side of it, m, by heat"
+                  }
+                },
+                "required": [
+                  "minHeat",
+                  "leadSec",
+                  "sideM"
+                ],
+                "additionalProperties": false,
+                "description": "the next ones after the first drive past the player on either side"
               },
               "turnRoundM": {
                 "type": "number",
@@ -1369,6 +1585,12 @@
                 "minimum": 0,
                 "description": "after a ram it backs off this long"
               },
+              "ramRestFactor": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "description": "at this share of its speed"
+              },
               "ramMs": {
                 "type": "number",
                 "exclusiveMinimum": 0,
@@ -1381,24 +1603,12 @@
             "type": "object",
             "properties": {
               "gripShare": {
+                "minItems": 1,
                 "type": "array",
-                "prefixItems": [
-                  {
-                    "type": "number",
-                    "exclusiveMinimum": 0
-                  },
-                  {
-                    "type": "number",
-                    "exclusiveMinimum": 0
-                  },
-                  {
-                    "type": "number",
-                    "exclusiveMinimum": 0
-                  }
-                ],
-                "items": false,
-                "minItems": 3,
-                "maxItems": 3,
+                "items": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
                 "description": "how much of its tyres' grip a cop uses in a bend, by heat; 1 is all they surely hold, more and it slides wide now and then"
               },
               "brakeMs2": {
@@ -1412,27 +1622,13 @@
                 "description": "how far down its way it looks for them, m"
               },
               "misjudgeShare": {
+                "minItems": 1,
                 "type": "array",
-                "prefixItems": [
-                  {
-                    "type": "number",
-                    "minimum": 0,
-                    "maximum": 1
-                  },
-                  {
-                    "type": "number",
-                    "minimum": 0,
-                    "maximum": 1
-                  },
-                  {
-                    "type": "number",
-                    "minimum": 0,
-                    "maximum": 1
-                  }
-                ],
-                "items": false,
-                "minItems": 3,
-                "maxItems": 3,
+                "items": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
                 "description": "how many bends it takes too fast, by heat (0..1)"
               },
               "misjudgeBy": {
@@ -1491,7 +1687,7 @@
               "minHeat": {
                 "type": "integer",
                 "minimum": 1,
-                "maximum": 3,
+                "maximum": 9007199254740991,
                 "description": "they work together from this heat on; before that they just ram"
               },
               "rangeM": {
@@ -1666,8 +1862,13 @@
               "minHeat": {
                 "type": "integer",
                 "minimum": 1,
-                "maximum": 3,
+                "maximum": 9007199254740991,
                 "description": "none before this heat"
+              },
+              "minSpeedMs": {
+                "type": "number",
+                "minimum": 0,
+                "description": "nor for a player slower than this, m/s"
               },
               "callInM": {
                 "type": "number",
@@ -1789,17 +1990,122 @@
               "againSec": {
                 "type": "number",
                 "exclusiveMinimum": 0,
-                "description": "seconds until the next one, at heat 2"
-              },
-              "againTopSec": {
-                "type": "number",
-                "exclusiveMinimum": 0,
-                "description": "and at heat 3"
+                "description": "seconds until the next one"
               },
               "noPinSec": {
                 "type": "number",
                 "minimum": 0,
                 "description": "after the player breaks through, no cop rams them for this long"
+              },
+              "tighter": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "minAheadM": {
+                      "type": "number",
+                      "exclusiveMinimum": 0,
+                      "description": "it goes up at least this far down the road ahead of the player, m"
+                    },
+                    "maxAheadM": {
+                      "type": "number",
+                      "exclusiveMinimum": 0,
+                      "description": "and no further than this, m"
+                    },
+                    "openMarginM": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        },
+                        {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        }
+                      ],
+                      "items": false,
+                      "minItems": 2,
+                      "maxItems": 2,
+                      "description": "there is one way through, this much wider than the player's car, m, from the least to the most"
+                    },
+                    "kerbShare": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1,
+                      "description": "how often that way is at the kerb (0..1), where the pavement makes it easier; a car alone always leaves it there"
+                    },
+                    "maxGapM": {
+                      "type": "number",
+                      "exclusiveMinimum": 0,
+                      "maximum": 1.5,
+                      "description": "no other gap between the cars, or a car and the kerb, is wider than this, m; the narrowest car is 1.52 wide"
+                    },
+                    "closeBesideM": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 8,
+                      "description": "barriers close this much of the ground beside the road too, either side, m; 0 leaves it open"
+                    },
+                    "maxCars": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 6,
+                      "description": "a road that needs more cars than this is not blocked"
+                    },
+                    "maxTurnDeg": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 40,
+                      "description": "its cars stand turned up to this far off straight across"
+                    },
+                    "maxStaggerM": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 4,
+                      "description": "and up to this far ahead of each other, m"
+                    },
+                    "shapes": {
+                      "type": "object",
+                      "properties": {
+                        "vee": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "slant": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "stagger": {
+                          "type": "number",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "vee",
+                        "slant",
+                        "stagger"
+                      ],
+                      "additionalProperties": false,
+                      "description": "how often two or more cars stand in a V, all turned one way, or one ahead of the next"
+                    },
+                    "againSec": {
+                      "type": "number",
+                      "exclusiveMinimum": 0,
+                      "description": "seconds until the next one"
+                    },
+                    "heat": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "heat"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "from this heat on, these numbers take the place of those above; from the lowest heat to the highest"
               }
             },
             "additionalProperties": false
@@ -1907,6 +2213,7 @@
     "id",
     "notice",
     "sight",
+    "patrol",
     "standby",
     "dispatch",
     "lose",

@@ -1,4 +1,5 @@
 import { ECSWorld, EntityId, System, SystemContext } from '@metro/shared';
+import { roadblockAt } from '../../game/content/policeTuning';
 import { vec3 } from '../../engine/math';
 import { StaticCollider } from '../../engine/physics';
 import { distancePastRoadblock, leavesRoadblock, pickRoadblockSite } from '../../game/policeTactics';
@@ -75,14 +76,15 @@ export class PoliceRoadblockSystem extends System {
     // Try again shortly if there's nowhere to put one right now.
     this.roadblockCooldown = 2;
     const speed = Math.hypot(player.velocity.x, player.velocity.z);
-    if (speed < 8) return;
-    const site = pickRoadblockSite(city.roadGraph, player.position, player.velocity.x, player.velocity.z, s.tuning.roadblock);
+    const rules = roadblockAt(s.tuning, s.heatLevel);
+    if (speed < rules.minSpeedMs) return;
+    const site = pickRoadblockSite(city.roadGraph, player.position, player.velocity.x, player.velocity.z, rules);
     if (!site || inView(site.x, site.z)) return;
     // Not on top of someone driving there.
     if (s.obstacles.some((o) => Math.hypot(o.x - site.x, o.z - site.z) < (site.halfWidth ?? 10) + 4 && Math.abs((o.y ?? 0) - (site.y ?? 0)) < 3)) return;
     const carWidth = 2 * (cops.length > 0 ? (world.requireComponent(cops[0], KinematicBodyComponent).body.halfWidth ?? 0.98) : 0.98);
     const carLength = 2 * (cops.length > 0 ? (world.requireComponent(cops[0], KinematicBodyComponent).body.halfLength ?? 2.2) : 2.2);
-    const slots = roadblockSlots(site, { lengthM: carLength, widthM: carWidth }, 2 * player.config.halfWidth, s.tuning.roadblock, s.random);
+    const slots = roadblockSlots(site, { lengthM: carLength, widthM: carWidth }, 2 * player.config.halfWidth, rules, s.random);
     if (!slots) return;
     const wanted = slots.length;
 
@@ -93,7 +95,7 @@ export class PoliceRoadblockSystem extends System {
       const behind = brain.role === 'blocker';
       if (brain.roadblock || (brain.chasing && !behind) || !world.requireComponent(id, ActiveComponent).active) continue;
       const { position } = world.requireComponent(id, KinematicBodyComponent).body;
-      if (Math.hypot(position.x - player.position.x, position.z - player.position.z) < s.tuning.roadblock.callInM) continue;
+      if (Math.hypot(position.x - player.position.x, position.z - player.position.z) < rules.callInM) continue;
       if (inView(position.x, position.z)) continue;
       callable.push({ id, behind, dist: Math.hypot(position.x - site.x, position.z - site.z) });
     }
@@ -121,12 +123,12 @@ export class PoliceRoadblockSystem extends System {
     }
     // Raised roads have rails instead.
     if (city.roadBarriers && Math.abs(roadY) < 0.1) {
-      const poses = barriersBeside(site, slots, { lengthM: carLength, widthM: carWidth }, city.roadBarriers.size, s.tuning.roadblock.closeBesideM, s.tuning.roadblock.maxGapM, groundBeside(city));
+      const poses = barriersBeside(site, slots, { lengthM: carLength, widthM: carWidth }, city.roadBarriers.size, rules.closeBesideM, rules.maxGapM, groundBeside(city));
       city.roadBarriers.setOut(poses);
     }
     s.calls.push({ kind: 'block', x: site.x, z: site.z });
     s.roadblock = { site, cops: available, slots, age: 0 };
-    this.roadblockCooldown = s.heatLevel >= 3 ? s.tuning.roadblock.againTopSec : s.tuning.roadblock.againSec;
+    this.roadblockCooldown = rules.againSec;
   }
 }
 

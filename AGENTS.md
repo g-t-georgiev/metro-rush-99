@@ -394,8 +394,13 @@ skill says something else, these rules win:
   (`PedestrianCompanionComponent`) walk beside the first of their group. Fear
   (`PedestrianBrainComponent.fear`, 0..1) spreads to those near, fades, hurries people
   and turns them round. A pedestrian's `voice` is the sound of their shout
-  (`ShoutEvent`, played by `GameWorld`). The numbers of groups, fear and shouts are in
-  `content/catalog/people/default.json` (format `metro-rush/people-tuning`).
+  (`ShoutEvent`, played by `GameWorld`). The numbers of groups, fear, leaps, startles and
+  shouts are in `content/catalog/people/default.json` (format `metro-rush/people-tuning`).
+  Numbers that change how the game feels or how hard it is belong in content, never in
+  code: besides the files named here, `content/catalog/missionRules/default.json` (format
+  `metro-rush/mission-rules`: what each kind of mission goes by unless a mission says
+  otherwise, and stunt points) and `content/catalog/streets/default.json` (format
+  `metro-rush/street-rules`: traffic lights, horns, making way).
   A road path can be `oneWay` (first point to last; `osm:import` reads it from
   OSM's tags). `packages/sim/src/game/oneWay.ts` works out where traffic and
   patrolling cops may go from each junction (`trafficWays`, `patrolWays`):
@@ -428,7 +433,9 @@ skill says something else, these rules win:
   give up after `lose.hiddenSec` for the heat. The file's `tiers`
   hold what differs per difficulty; systems read `police.tuning`
   (`policeTuningFor(tier)`), never `POLICE_TUNING` or a tier's name, so another
-  difficulty is only data. From `team.minHeat` cops work together
+  difficulty is only data. So is another heat: one more entry in each list of `heat`
+  (`heatLevels`); read a list by heat with `atHeat`, whose last entry counts for all heats
+  above it, and a roadblock's rules with `roadblockAt` (`roadblock.tighter`). From `team.minHeat` cops work together
   (`updateTeam`): one behind, one either side, the rest in reserve; they
   squeeze in from the sides or nudge a rear wheel, with pauses between.
   A chase starts only from what a cop sees itself (`PoliceSightSystem.offends`:
@@ -488,7 +495,7 @@ skill says something else, these rules win:
   `game/townExits.ts` closes a one-way road out of town while the player could see
   cars leave by it: drivers take another way before it, or they would queue at the gate.
   `ecs/carPasser.ts` gets a driver in a hurry past the cars in its way (chasing cops,
-  street racers), the player's among them; what street racers do is in
+  street racers), the player's among them; what street racers and race rivals do is in
   `content/catalog/racers/default.json` (format `metro-rush/racer-tuning`).
   How racing drivers differ is `content/catalog/characters/*.json` (format
   `metro-rush/racer-character`): a rival names one in the level's population

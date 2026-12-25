@@ -1,4 +1,4 @@
-import type { PoliceTuning } from '@metro/content';
+import { atHeat, type PoliceTuning } from '@metro/content';
 import type { CityRoadNode } from './cityBake';
 import type { CityRoadEdge } from './roadNetwork';
 import { POLICE_TUNING } from './content/policeTuning';
@@ -152,7 +152,6 @@ export function leavesRoadblock(
 }
 
 export type PoliceRole = 'patrol' | 'primary' | 'flanker' | 'blocker';
-export type PoliceHeatLevel = 0 | 1 | 2 | 3;
 
 export interface ChaseRoleCandidate {
   id: number;
@@ -161,8 +160,9 @@ export interface ChaseRoleCandidate {
 }
 
 /**
- * Escalates heat level (0 patrol → 1 pursuit → 2 flanking/PIT → 3 full roadblocks)
- * from active pursuit count, chase duration, player speed, and recent contact.
+ * How hot a chase is, from how many cops are on it, how long it has lasted, the
+ * player's speed and recent contact: 0 is no chase, and `heat` says how many
+ * levels there are above 1.
  */
 export function computeHeatLevel(
   chasingCount: number,
@@ -170,11 +170,12 @@ export function computeHeatLevel(
   playerSpeedMs: number,
   recentImpact: boolean,
   heat: Readonly<PoliceTuning['heat']> = POLICE_TUNING.heat,
-): PoliceHeatLevel {
+): number {
   if (chasingCount <= 0) return 0;
-  if (chaseAgeSec >= heat.threeSec || chasingCount >= heat.threeCops || (chaseAgeSec >= heat.hitThreeSec && recentImpact)) return 3;
-  if (chaseAgeSec >= heat.twoSec || chasingCount >= heat.twoCops || playerSpeedMs >= heat.fastMs || recentImpact) return 2;
-  return 1;
+  for (let i = heat.afterSec.length - 1; i >= 0; i--) {
+    if (chaseAgeSec >= heat.afterSec[i] || chasingCount >= heat.cops[i] || (recentImpact && chaseAgeSec >= heat.hitAfterSec[i])) return i + 2;
+  }
+  return playerSpeedMs >= heat.fastMs ? 2 : 1;
 }
 
 /**
@@ -208,10 +209,11 @@ export function flankInterceptPoint(
   playerVx: number,
   playerVz: number,
   sideSign: 1 | -1,
-  heatLevel: PoliceHeatLevel,
+  heatLevel: number,
+  flank: Readonly<PoliceTuning['chase']['flank']> = POLICE_TUNING.chase.flank,
 ): { x: number; z: number } {
   const spd = Math.hypot(playerVx, playerVz);
-  const leadSec = heatLevel >= 3 ? 0.95 : 0.72;
+  const leadSec = atHeat(flank.leadSec, heatLevel);
   const lx = playerX + playerVx * leadSec;
   const lz = playerZ + playerVz * leadSec;
   if (spd < 4) {
@@ -221,7 +223,7 @@ export function flankInterceptPoint(
   const uz = playerVz / spd;
   const rx = -uz;
   const rz = ux;
-  const lateral = heatLevel >= 3 ? 5.5 : 7.0;
+  const lateral = atHeat(flank.sideM, heatLevel);
   return {
     x: lx + rx * lateral * sideSign,
     z: lz + rz * lateral * sideSign,

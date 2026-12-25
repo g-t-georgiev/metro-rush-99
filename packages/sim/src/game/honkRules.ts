@@ -1,3 +1,4 @@
+import { STREET_RULES } from './content/streetRules';
 import { clamp } from '../engine/math';
 
 /*
@@ -11,14 +12,14 @@ export type BlockReason = 'oncoming' | 'player' | 'traffic' | null;
 
 /** Seconds of being held up before honking: oncoming danger reacts near-instantly, player gets quick notice, traffic waits. */
 export const HONK_DELAY_SEC: Record<Exclude<BlockReason, null>, number> = {
-  oncoming: 0.14,
-  player: 0.8,
-  traffic: 4,
+  oncoming: STREET_RULES.horn.oncomingSec,
+  player: STREET_RULES.horn.playerSec,
+  traffic: STREET_RULES.horn.queueSec,
 };
 /** A driver who just honked waits this long before honking again. */
-export const HONK_COOLDOWN_SEC = 4;
+export const HONK_COOLDOWN_SEC = STREET_RULES.horn.restSec;
 /** Horns further than this from the player are not played. */
-export const HONK_HEAR_RADIUS_M = 70;
+export const HONK_HEAR_RADIUS_M = STREET_RULES.horn.heardM;
 
 export interface HonkState {
   /** How long the current hold-up has lasted. */

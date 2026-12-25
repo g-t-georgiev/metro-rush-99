@@ -182,7 +182,7 @@ describe('Step 4 — turn-signal blinkers & per-lane intersection reservations',
 
 describe('Step 5 — Police AI heat, tactical roles, flanking, search sweeps & patrol spacing', () => {
   test('computeHeatLevel escalates 0 -> 1 -> 2 -> 3 accurately', () => {
-    const steps = { twoSec: 8, threeSec: 18, hitThreeSec: 10, fastMs: 34, twoCops: 2, threeCops: 3 };
+    const steps = { afterSec: [8, 18], hitAfterSec: [0, 10], cops: [2, 3], fastMs: 34 };
     expect(computeHeatLevel(0, 0, 40, true, steps)).toBe(0);
     expect(computeHeatLevel(1, 2, 20, false, steps)).toBe(1);
     expect(computeHeatLevel(2, 3, 25, false, steps)).toBe(2);

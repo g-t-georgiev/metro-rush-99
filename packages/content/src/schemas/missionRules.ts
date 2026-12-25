@@ -1,0 +1,44 @@
+import { z } from 'zod';
+import { ContentFormat } from '../kinds';
+import { header, NonNegative, Positive, Unit } from './common';
+
+/** What every mission of a kind goes by, unless the mission in the level says otherwise. The game reads the one with id `default`. */
+export const MissionRules = z.strictObject({
+  ...header(ContentFormat.MissionRules),
+  checkpointRadiusM: Positive.describe('a checkpoint without a radius of its own is this wide, m from its middle'),
+  resultNote: z
+    .strictObject({
+      minSec: NonNegative.describe('it stays at least this long, s'),
+      driveOffM: NonNegative.describe('and until the player is this far on, m'),
+    })
+    .describe('the result of an event on the screen'),
+  delivery: z.strictObject({
+    fragility: Positive.describe('damage to the car, times this, is damage to the cargo; a mission can give its own'),
+  }),
+  escape: z.strictObject({
+    cops: z.number().int().min(1).describe('how many are after the player; a mission can give its own'),
+    clearSec: Positive.describe('with nobody after them for this long they got away, s; a mission can give its own'),
+    graceSec: NonNegative.describe('which counts from this long after the start, s'),
+    bustSec: Positive.describe('a cop beside a slow player for this long makes the arrest, s'),
+  }),
+  tail: z.strictObject({
+    lostSec: Positive.describe('too far behind for this long and the car is lost, s'),
+    spottedSec: Positive.describe('too close for this long and the player is spotted, s'),
+    stopSec: NonNegative.describe('the car waits at each of its stops this long, s'),
+    waitPace: Unit.describe('and drives at this share of its speed while the player is far behind'),
+    cornerMs2: Positive.describe('it corners this hard, m/s²'),
+  }),
+  stunt: z
+    .strictObject({
+      airPointsPerSec: NonNegative.describe('points a second in the air'),
+      airMinSec: NonNegative.describe('after this long; less is a bump in the road, s'),
+      landingPointsPerSec: NonNegative.describe('for landing a jump over a second long, points for each second of it'),
+      driftPointsPerSec: NonNegative.describe('points a second of drifting at 20 m/s; more when faster'),
+      chainPerSec: NonNegative.describe('all points are multiplied by the chain, which grows by this much each second of stunting'),
+      chainMax: Positive.min(1).describe('up to this'),
+      chainGapSec: Positive.describe('without a stunt for this long it ends, s'),
+      crashMs: Positive.describe('and so it does on a hit this hard, m/s'),
+    })
+    .describe('points for jumps and drifts'),
+});
+export type MissionRules = z.infer<typeof MissionRules>;

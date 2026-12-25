@@ -9,7 +9,7 @@ import { followSpeedLimit } from '../../game/trafficRules';
 import { crossesWater } from '../aiSystems';
 import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent, RouteFollowerComponent, SteeringComponent } from '../components';
 import { CityResource } from '../resources';
-import { PATROL_RANGE_M, PATROL_SPEED_MS, PoliceState } from './policeState';
+import { PoliceState } from './policeState';
 
 /** From the middle of a parked car to the edge of the road: it may end up to 0.3 m further over than it aims. */
 const KERB_M = 1.25;
@@ -63,7 +63,7 @@ export class PoliceStandbySystem extends System {
       const p = world.requireComponent(id, PoliceBrainComponent);
       const { body } = world.requireComponent(id, KinematicBodyComponent);
       const free = world.requireComponent(id, ActiveComponent).active && !p.wrecked && !p.chasing && !p.roadblock && p.searchTimer <= 0 && !p.offRoute && !(waiting && i < escapeCops);
-      const far = Math.hypot(player.position.x - body.position.x, player.position.z - body.position.z) > PATROL_RANGE_M;
+      const far = Math.hypot(player.position.x - body.position.x, player.position.z - body.position.z) > this.state.tuning.patrol.maxM;
       if (!free || far) {
         if (p.standby) this.driveOn(p, cruiseSec);
         continue;
@@ -154,9 +154,9 @@ export class PoliceStandbySystem extends System {
       return p.standbySec > 0 || !this.mayPullOut(id, st.ux, st.uz, x, z, spotRightM - route.laneOffset);
     }
     const self = this.state.obstacleOf.get(id);
-    let speed = Math.min(PATROL_SPEED_MS, Math.sqrt(2 * PULL_OVER_MS2 * leftM));
+    let speed = Math.min(this.state.tuning.patrol.speedMs, Math.sqrt(2 * PULL_OVER_MS2 * leftM));
     if (self) {
-      const room = followSpeedLimit(self, this.state.obstacles, PATROL_SPEED_MS);
+      const room = followSpeedLimit(self, this.state.obstacles, this.state.tuning.patrol.speedMs);
       // Somebody stands in the way: not here, then.
       if (room < BLOCKED_MS) return false;
       speed = Math.min(speed, room);

@@ -1,9 +1,12 @@
 import { z } from 'zod';
 import { ContentFormat } from '../kinds';
-import { header, Positive } from './common';
+import { header, NonNegative, Positive, Unit } from './common';
 import { Passing } from './passing';
 
-/** How street racers and race rivals get past cars. The game reads the one with id `default`. */
+/** From the least to the most. */
+const Between = z.tuple([Positive, Positive]).refine(([lo, hi]) => lo <= hi, 'from the least to the most');
+
+/** How street racers and race rivals drive and get past cars. The game reads the one with id `default`. */
 export const RacerTuning = z.strictObject({
   ...header(ContentFormat.RacerTuning),
   pass: Passing.describe('cars in the way of a street racer'),
@@ -16,5 +19,55 @@ export const RacerTuning = z.strictObject({
       backSec: Positive.describe('they back off for this long, s, stopping and changing gear included, and go round'),
     })
     .describe("race rivals and a car that stands on their line, the player's too"),
+  race: z
+    .strictObject({
+      grip: Positive.describe('they plan their bends for this much grip; 1 is dry asphalt'),
+      brakeMs2: Positive.describe('and to brake this hard, m/s²'),
+      cornerMs2: Positive.describe('they corner this hard, m/s², times what the difficulty and their character say'),
+      mostCornering: Positive.describe('which together never come to more than this'),
+      packM: Positive.describe('within this of another car they keep to lanes of their own, m'),
+      packShare: Unit.describe('and this much of the way over to it when side by side'),
+    })
+    .describe('rivals in a race; how good they are is up to the difficulty'),
+  rollOut: z
+    .strictObject({
+      firstM: Positive.describe('the first one drives this far on, m'),
+      gapM: Positive.describe('each one after it stops this much sooner, m'),
+      endM: NonNegative.describe('and none nearer to the end of the road than this, m'),
+      speedMs: Positive.describe('no faster than this, m/s'),
+      brakeMs2: Positive.describe('stopping this gently, m/s²'),
+    })
+    .describe('rivals past the finish'),
+  street: z
+    .strictObject({
+      fewest: z.number().int().min(1).describe('at least this many drive round,'),
+      most: z.number().int().min(1).describe('and at most this many'),
+      cornerMs2: Positive.describe('they corner this hard, m/s²,'),
+      cornerSkillMs2: NonNegative.describe('and this much harder for each point of cornering their character has'),
+    })
+    .refine((s) => s.fewest <= s.most, 'fewest is more than most')
+    .describe('street racers out in the city'),
+  duel: z
+    .strictObject({
+      offerM: Positive.describe('one this near can be challenged, m'),
+      nearShare: Positive.describe("the finish is at least this share of half the city's width away,"),
+      nearM: Between.describe('but in this range, m'),
+      farShare: Positive.describe('and at most this share'),
+      farM: Between.describe('but in this range, m'),
+      finishM: Positive.describe('whoever is first this near it wins, m'),
+      giveUpSec: Positive.describe('after this long the player has lost, s'),
+      resultSec: Positive.describe('the result shows for this long, s'),
+      pace: Positive.describe('times its usual speed on ordinary roads'),
+      topSpeed: Positive.describe('and at most, on the line it plans'),
+      grip: Positive.describe('it plans its bends for this much grip; 1 is dry asphalt,'),
+      brakeMs2: Positive.describe('and to brake this hard, m/s²'),
+      confidence: Positive.describe('it uses this share of that grip'),
+      confidenceSkill: NonNegative.describe('and this much more for each point of cornering'),
+      cornerMs2: Positive.describe('it corners this hard, m/s²,'),
+      cornerSkillMs2: NonNegative.describe('and this much harder for each point of cornering'),
+      aggression: NonNegative.describe('how hard it fights for its place, 1 is as a rival on normal'),
+      aggressionSkill: NonNegative.describe('and this much more for each point of aggression'),
+    })
+    .describe('a race against a street racer'),
 });
 export type RacerTuning = z.infer<typeof RacerTuning>;
