@@ -370,6 +370,11 @@ skill says something else, these rules win:
   mind which way a gate is passed; a marker's optional `gate` (`yawRad`,
   `widthM`, `anyWay`) overrides. Split times compare with the ghost in a time
   trial, else with the session's best run.
+  Missions are made of blocks (`packages/content/src/schemas/missionBlocks.ts`: goals,
+  limits, scene, car). `missionSteps` (`missionPlan.ts` beside it) is the one place that says
+  which blocks a `kind` is made of; the `kind` form stays readable for good, as downloaded
+  cities and saved play-tests use it. A new block goes in `CONTROLS` there with what it
+  controls, and `stepClashes` fails the content build when two control the same thing.
   Mission kinds beyond the races: `delivery` (checkpoints; damage times
   `fragility` cracks the cargo), `escape` (`copCount` cops start behind the
   line and chase at once, interceptor or not; slow with a cop within 8 m for

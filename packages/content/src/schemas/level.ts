@@ -2,13 +2,14 @@ import { z } from 'zod';
 import {
   CAR_CLASSES,
   ContentFormat,
-  DIFFICULTY_TIERS,
   GROUND_SURFACES,
   MISSION_KINDS,
   SURFACE_MATERIAL_IDS,
   ZONE_KINDS,
 } from '../kinds';
+import { missionSteps, stepClashes } from '../missionPlan';
 import { Finite, header, Id, NonNegative, Positive, Vec3 } from './common';
+import { TimeLimit } from './missionBlocks';
 import { STRUCTURE_KINDS } from './structure';
 
 /** A structure prefab placed in the level. */
@@ -157,7 +158,7 @@ const Mission = z.strictObject({
   /** Marker ids in order. */
   checkpoints: z.array(Id).default([]),
   /** Seconds; 0 = unlimited. One number is the base, scaled by each difficulty's `timeFactor`; per-level values are used as given. */
-  timeLimitSec: z.union([NonNegative, z.partialRecord(z.enum(DIFFICULTY_TIERS), NonNegative)]).default(0),
+  timeLimitSec: TimeLimit.default(0),
   laps: Positive.int().optional(),
   rivals: z.boolean().optional(),
   /** A class race: only cars of this class may enter, and the rivals of this class race. */
@@ -351,6 +352,7 @@ export function checkLevelReferences(level: Level): LevelReferenceIssue[] {
 
   const missionIds = new Set<string>();
   level.missions.forEach((mission, i) => {
+    const before = issues.length;
     if (missionIds.has(mission.id)) issues.push({ path: ['missions', i, 'id'], message: `duplicate mission id "${mission.id}"` });
     missionIds.add(mission.id);
     if (!markers.has(mission.start)) {
@@ -375,6 +377,9 @@ export function checkLevelReferences(level: Level): LevelReferenceIssue[] {
       if (!mission.tail) issues.push({ path: ['missions', i, 'tail'], message: 'tail missions need "tail"' });
       else if (!markers.has(mission.tail.start)) issues.push({ path: ['missions', i, 'tail', 'start'], message: `no marker "${mission.tail.start}"` });
     }
+    // Blocks can only be judged once everything they are made of is there.
+    if (issues.length > before) return;
+    for (const step of missionSteps(mission) ?? []) for (const message of stepClashes(step)) issues.push({ path: ['missions', i], message });
   });
   return issues;
 }
