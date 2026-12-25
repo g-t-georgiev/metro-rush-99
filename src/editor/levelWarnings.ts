@@ -1,5 +1,5 @@
 import { ribbonPoint } from '@metro/sim/game/deckRibbon';
-import { ContentCatalog } from '@metro/content';
+import { ContentCatalog, Level, missionSteps, stepDoubts } from '@metro/content';
 import { CityBake, ROAD_HALF_WIDTH_M, SIDEWALK_M, surfaceAt } from '@metro/sim/game/cityBake';
 import { DECK_THICKNESS_M } from '@metro/sim/game/deckWalls';
 import { RAIL_VIS_W } from '@metro/sim/game/roadDecks';
@@ -172,15 +172,16 @@ export function levelWarnings(doc: LevelDoc, catalog: ContentCatalog, bake: City
   const solid = outlines.filter((o) => o.kind === 'building');
   const markers = new Map(entities.flatMap((e) => (e.kind === 'marker' ? [[e.id, e] as const] : [])));
   (doc.missions ?? []).forEach((m, i) => {
-    const start = markers.get(m.start);
-    // The car is dropped at the start marker; inside a building it is stuck.
-    const inside = start ? pickEntity(solid, start.at[0], start.at[2], 1e6) : null;
-    if (inside !== null) {
-      out.push({ message: `mission "${m.id}" starts inside ${name(inside)}`, mission: i });
+    const starts = [{ what: `mission "${m.id}"`, id: m.start }, ...(m.steps ?? []).flatMap((s) => (s.start ? [{ what: `step "${s.id}" of mission "${m.id}"`, id: s.start }] : []))];
+    for (const { what, id } of starts) {
+      const start = markers.get(id);
+      // The car is dropped at the start marker; inside a building it is stuck.
+      const inside = start ? pickEntity(solid, start.at[0], start.at[2], 1e6) : null;
+      if (inside !== null) out.push({ message: `${what} starts inside ${name(inside)}`, mission: i });
+      if (start && surfaceAt(bake, start.at[0], start.at[2], 0) === 'water') out.push({ message: `${what} starts in the water`, mission: i });
     }
-    if (start && surfaceAt(bake, start.at[0], start.at[2], 0) === 'water') {
-      out.push({ message: `mission "${m.id}" starts in the water`, mission: i });
-    }
+    const read = Level.shape.missions.safeParse([m]).data?.[0];
+    for (const doubt of (read && missionSteps(read)?.flatMap(stepDoubts)) || []) out.push({ message: `mission "${m.id}": ${doubt}`, mission: i });
     if (NEEDS_CHECKPOINTS.has(m.kind) && (m.checkpoints ?? []).length === 0) {
       out.push({ message: `${m.kind} mission "${m.id}" has no checkpoints`, mission: i });
     }
@@ -381,6 +382,12 @@ export function auditLevelGeometry(bake: CityBake, halfExtent: number): LevelGeo
     missingRailColliders,
     interiorDeadEnds,
   };
+}
+
+/** A mission's error as its own form shows it: `…: missions[4].steps[0]: a clash` reads `Step 1: a clash`. */
+export function missionFault(error: string): string {
+  const [, step, rest] = /: missions\[\d+\](?:\.steps\[(\d+)\])?[.:]?\s*(.*)$/s.exec(error) ?? [undefined, undefined, error];
+  return step === undefined ? rest : `Step ${Number(step) + 1}: ${rest}`;
 }
 
 /** What a validation error points at: `…: entities[4].prefab: …` → entity 4. */

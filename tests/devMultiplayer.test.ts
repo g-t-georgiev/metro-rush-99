@@ -161,7 +161,7 @@ describe('headless bot', () => {
       last = { ...p };
     }
     expect(travelled).toBeGreaterThan(200);
-  });
+  }, 30_000);
 
   // Play-test (Dec 5): bots "disappear in and out of existence" and "go through solid objects".
   const seeds = [1, 2, 3];

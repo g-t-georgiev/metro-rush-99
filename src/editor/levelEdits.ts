@@ -472,10 +472,14 @@ export function setMissionField(doc: LevelDoc, index: number, key: string, value
   return { ok: true, doc: withMission(doc, index, next as MissionDoc) };
 }
 
+/** Checkpoints go into the steps of a mission that has some, in its form. */
+const IN_STEPS: EditResult = { ok: false, error: 'this mission has steps: set the checkpoints of a step in the form' };
+
 /** Appends a marker to a mission's checkpoints (a marker can't follow itself). */
 export function addCheckpoint(doc: LevelDoc, index: number, markerId: string): EditResult {
   const m = missionAt(doc, index);
   if (!m) return { ok: false, error: `no mission ${index}` };
+  if (m.steps) return IN_STEPS;
   const list = m.checkpoints ?? [];
   if (list.at(-1) === markerId) return { ok: false, error: `"${markerId}" is already the last checkpoint` };
   return { ok: true, doc: withMission(doc, index, { ...m, checkpoints: [...list, markerId] }) };
@@ -528,6 +532,7 @@ export function appendRouteCheckpoint(
 ): EditResult {
   const m = missionAt(doc, index);
   if (!m) return { ok: false, error: `no mission ${index}` };
+  if (m.steps) return IN_STEPS;
   if (input.existingMarkerId) return addCheckpoint(doc, index, input.existingMarkerId);
   const sx = snap(input.x);
   const sz = snap(input.z);

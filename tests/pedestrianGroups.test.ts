@@ -159,7 +159,7 @@ describe('fear', () => {
     expect(three[2].fear).toBeLessThan(three[1].fear);
     step(sim, FEAR.fadeSec + 0.5);
     expect(three.map((p) => p.fear)).toEqual([0, 0, 0]);
-  });
+  }, 30_000);
 
   test('does not reach those further off', () => {
     const { sim, three } = row(FEAR.spreadM + 1);

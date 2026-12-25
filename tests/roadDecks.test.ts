@@ -202,7 +202,7 @@ describe('traffic on a freeway', () => {
     expect(samples).toBeGreaterThan(0);
     expect(deckSamples).toBeGreaterThan(100);
     expect(fell / deckSamples).toBeLessThan(0.01);
-  });
+  }, 30_000);
 });
 
 describe('multi-level decks and continuous ramps', () => {

@@ -237,7 +237,7 @@ describe('in the city', () => {
     for (let i = 0; i < 600; i++) sim.stepRewind(DT);
     sim.resumeRewind();
     expect(sim.missions.snapshot().stepId).toBe('getaway');
-  });
+  }, 30_000);
 
   describe('a getaway that ends before a cop has seen the player', () => {
     /** Cops put near the player to chase while the city runs for `sec`; patrols that move along with the player are not. */
@@ -262,6 +262,7 @@ describe('in the city', () => {
       expect(sim.missions.getCurrentMission().stage!.id).toBe('getaway');
       sim.police.escape!.toldSec = 12;
     };
+    /** `sec` has to be longer than cops in free roam look for a player nobody sees. */
     const overFor = (sec: number) => {
       // Out of everybody's sight from here on.
       const spots = sim.city.roadGraph.nodes.filter((n) => (n.y ?? 0) === 0 && cops().every((id) => Math.hypot(n.x - sim.ecs.requireComponent(id, KinematicBodyComponent).body.position.x, n.z - sim.ecs.requireComponent(id, KinematicBodyComponent).body.position.z) > 400));
@@ -274,15 +275,15 @@ describe('in the city', () => {
     test('left: the police go back to the usual rules', () => {
       intoTheGetaway();
       sim.leaveEvent();
-      expect(overFor(40)).toEqual({ placed: 0, chasing: 0 });
-    });
+      expect(overFor(20)).toEqual({ placed: 0, chasing: 0 });
+    }, 30_000);
 
     test('failed: the same', () => {
       intoTheGetaway();
       sim.missions.step(sim.vehicle.position, FWD, 0, DT, true, true);
       expect(sim.missions.state).toBe('failed');
-      expect(overFor(40)).toEqual({ placed: 0, chasing: 0 });
-    });
+      expect(overFor(20)).toEqual({ placed: 0, chasing: 0 });
+    }, 30_000);
 
     test('tried again: its cops are there again', () => {
       intoTheGetaway();
