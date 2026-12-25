@@ -6,7 +6,7 @@ export const PROGRESS_STORAGE_KEY = 'metro_rush_99_progression_v1';
 const DEFAULT_VEHICLE: VehicleArchetypeId = DEFAULT_VEHICLE_ID;
 
 /** Only races count toward unlocks: a Rampage or a cruise has no one to beat. */
-const WIN_KINDS: ReadonlySet<MissionKind> = new Set<MissionKind>(['blitz', 'checkpoint', 'circuit', 'delivery', 'escape', 'stunt', 'tail']);
+const WIN_KINDS: ReadonlySet<MissionKind> = new Set<MissionKind>(['blitz', 'checkpoint', 'circuit', 'delivery', 'escape', 'hide', 'stunt', 'tail']);
 /** The most wins anyone can earn: one per winnable mission in every city, downloaded ones included. */
 function maxWins(): number {
   return listLevels()

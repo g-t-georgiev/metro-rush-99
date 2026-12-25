@@ -35,7 +35,7 @@ export class PoliceSightSystem extends System {
     const { city } = world.requireResource(CityResource);
     // Being rammed (last step) puts a cop on the player's tail.
     const impacts = world.events.read(AgentImpactEvent);
-    const activeQuota = Math.max(escapeCops, Math.round(cops.length * clamp(s.density, 0, 1)));
+    const activeQuota = Math.max(escapeCops, s.step.hunt ? s.tuning.hunt.cars : 0, Math.round(cops.length * clamp(s.density, 0, 1)));
     const offends = this.offends(city, player, playerSpeed, impacts);
     const chaseOn = cops.some((id) => world.requireComponent(id, PoliceBrainComponent).chasing);
     let felt = false;
@@ -70,7 +70,8 @@ export class PoliceSightSystem extends System {
       if (escapeWaiting && i < escapeCops) continue;
 
       const range = escape ? s.tuning.escape.sightM : s.tuning.sight.rangeM;
-      this.look(city, p, body, player, distToPlayer < (p.chasing || p.roadblock ? range : s.tuning.notice.rangeM), ctx.dt);
+      const noticeM = s.step.hunt ? s.tuning.hunt.sightM : s.tuning.notice.rangeM;
+      this.look(city, p, body, player, distToPlayer < (p.chasing || p.roadblock ? range : noticeM), ctx.dt);
 
       if (policeImmune) {
         p.chasing = false;
@@ -88,7 +89,7 @@ export class PoliceSightSystem extends System {
           s.recentImpactTimer = 5.0;
         }
         // It minds what it sees; and once they are after somebody, every cop who sees them joins in.
-        if (!p.chasing && !p.roadblock && p.seesPlayer && (offends || chaseOn) && distToPlayer < s.tuning.notice.rangeM) joinChase(p, loseAfter);
+        if (!p.chasing && !p.roadblock && p.seesPlayer && (offends || chaseOn || s.step.hunt) && distToPlayer < noticeM) joinChase(p, loseAfter);
         if ((p.chasing || p.roadblock) && p.seesPlayer) felt = true;
       }
     }

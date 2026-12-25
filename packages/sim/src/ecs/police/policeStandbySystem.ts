@@ -62,7 +62,7 @@ export class PoliceStandbySystem extends System {
       const id = cops[i];
       const p = world.requireComponent(id, PoliceBrainComponent);
       const { body } = world.requireComponent(id, KinematicBodyComponent);
-      const free = world.requireComponent(id, ActiveComponent).active && !p.wrecked && !p.chasing && !p.roadblock && p.searchTimer <= 0 && !p.offRoute && !(waiting && i < escapeCops);
+      const free = world.requireComponent(id, ActiveComponent).active && !p.wrecked && !p.chasing && !p.roadblock && !p.hunting && p.searchTimer <= 0 && !p.offRoute && !(waiting && i < escapeCops);
       const far = Math.hypot(player.position.x - body.position.x, player.position.z - body.position.z) > this.state.tuning.patrol.maxM;
       if (!free || far) {
         if (p.standby) this.driveOn(p, cruiseSec);

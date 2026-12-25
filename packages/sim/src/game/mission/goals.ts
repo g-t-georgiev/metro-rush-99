@@ -1,4 +1,5 @@
 import type { Goal, GoalType } from '@metro/content';
+import { difficultyLevel } from '../content/difficulty';
 import { MISSION_RULES } from '../content/missionRules';
 import type { MissionCheckpoint, MissionObjectiveHud } from '../missions';
 import type { GoalJudge, MissionMoment, MissionRun } from './judge';
@@ -72,6 +73,29 @@ class LosePoliceGoal implements GoalJudge<Of<'lose-police'>> {
   }
 }
 
+/** Being seen fails nothing: the clock stands still until they are lost again. */
+class StayHiddenGoal implements GoalJudge<Of<'stay-hidden'>> {
+  public reached(_goal: Of<'stay-hidden'>, run: MissionRun, { world, dt }: MissionMoment): number | null {
+    const c = run.counters;
+    if (world.copsChasing > 0) c.foundSec += dt;
+    else {
+      c.foundSec = 0;
+      c.hiddenSec += dt;
+    }
+    return c.hiddenSec >= difficultyLevel(run.difficulty).hideSec ? run.elapsedSec : null;
+  }
+
+  public target(): null {
+    return null;
+  }
+
+  public hud(_goal: Of<'stay-hidden'>, run: MissionRun): MissionObjectiveHud {
+    const { hideSec } = difficultyLevel(run.difficulty);
+    const { hiddenSec, foundSec } = run.counters;
+    return { label: foundSec > 0 ? 'Clock stopped' : 'Hidden', value: `${Math.floor(hiddenSec)} / ${hideSec}s`, meter: Math.min(1, hiddenSec / hideSec), danger: foundSec > 0 };
+  }
+}
+
 class FollowGoal implements GoalJudge<Of<'follow'>> {
   public watch(run: MissionRun, { world: { tailTarget } }: MissionMoment): void {
     if (!tailTarget) return;
@@ -98,6 +122,7 @@ const JUDGES: { readonly [T in GoalType]: GoalJudge<Of<T>> } = {
   smash: new SmashGoal(),
   stunts: new StuntsGoal(),
   'lose-police': new LosePoliceGoal(),
+  'stay-hidden': new StayHiddenGoal(),
   follow: new FollowGoal(),
 };
 

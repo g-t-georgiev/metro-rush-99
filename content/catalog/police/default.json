@@ -162,6 +162,16 @@
     "clearM": 25,
     "calmSec": 8
   },
+  "hunt": {
+    "headStartSec": 10,
+    "cars": 4,
+    "tipSec": 22,
+    "tipOffM": 90,
+    "areaM": 130,
+    "legSec": 14,
+    "speedMs": 17,
+    "sightM": 50
+  },
   "escape": {
     "sightM": 60,
     "hiddenSec": 8
@@ -176,7 +186,8 @@
       "team": {"squeezeAgainSec": 8},
       "nudge": {"againSec": 10},
       "roadblock": {"againSec": 30, "openMarginM": [0.8, 1.3], "kerbShare": 0.5, "tighter": [{"heat": 3, "againSec": 22}]},
-      "catchUp": {"againSec": 10}
+      "catchUp": {"againSec": 10},
+      "hunt": {"headStartSec": 12, "cars": 3, "tipSec": 28, "tipOffM": 130, "speedMs": 15, "sightM": 42}
     },
     "normal": {},
     "hard": {
@@ -188,7 +199,8 @@
       "team": {"squeezeAgainSec": 5},
       "nudge": {"againSec": 6},
       "roadblock": {"againSec": 20, "openMarginM": [0.3, 0.5], "kerbShare": 0, "closeBesideM": 4, "tighter": [{"heat": 3, "againSec": 14}]},
-      "catchUp": {"againSec": 6}
+      "catchUp": {"againSec": 6},
+      "hunt": {"headStartSec": 6, "cars": 5, "tipSec": 17, "tipOffM": 60, "areaM": 110, "speedMs": 19, "sightM": 58}
     }
   }
 }

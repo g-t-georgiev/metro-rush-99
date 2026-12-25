@@ -10,6 +10,7 @@ import { CityResource, MissionResource } from '../resources';
 import { PoliceChaseSystem } from './policeChaseSystem';
 import { PoliceDispatchSystem } from './policeDispatchSystem';
 import { PoliceDriving } from './policeDriving';
+import { PoliceHuntSystem } from './policeHuntSystem';
 import { PoliceHeatSystem } from './policeHeatSystem';
 import { PolicePatrolSystem } from './policePatrolSystem';
 import { PoliceRadioSystem } from './policeRadioSystem';
@@ -38,6 +39,7 @@ export class PolicePursuitSystem extends System {
   constructor() {
     super();
     const { state } = this;
+    const driving = new PoliceDriving(state);
     this.jobs = [
       new PoliceSightSystem(state),
       new PoliceHeatSystem(state),
@@ -46,7 +48,8 @@ export class PolicePursuitSystem extends System {
       new PoliceTeamSystem(state),
       new PoliceStandbySystem(state),
       new PolicePatrolSystem(state),
-      new PoliceChaseSystem(state, new PoliceDriving(state)),
+      new PoliceHuntSystem(state, driving),
+      new PoliceChaseSystem(state, driving),
       new PoliceRadioSystem(state),
     ];
   }
@@ -182,7 +185,8 @@ export class PolicePursuitSystem extends System {
     s.calmSec = Math.max(0, s.calmSec - dt);
     s.noPinSec = Math.max(0, s.noPinSec - dt);
     s.recentImpactTimer = Math.max(0, s.recentImpactTimer - dt);
-    step.immune = (player.config.archetypeId === 'interceptor_gt' || s.calmSec > 0 || scene?.police === 'off') && !step.escape;
+    step.hunt = scene?.police === 'hunt' && missions?.state === 'active' && missions.elapsed >= s.tuning.hunt.headStartSec;
+    step.immune = (player.config.archetypeId === 'interceptor_gt' || s.calmSec > 0 || scene?.police === 'off') && !step.escape && !step.hunt;
     step.loseAfterSec = step.escape ? s.tuning.escape.hiddenSec : atHeat(s.tuning.lose.hiddenSec, s.heatLevel);
     step.cops = world.query(PoliceBrainComponent, RouteFollowerComponent, KinematicBodyComponent, SteeringComponent, ActiveComponent);
     step.escapeCops = step.escape ? Math.min(step.cops.length, step.escape.copCount) : 0;

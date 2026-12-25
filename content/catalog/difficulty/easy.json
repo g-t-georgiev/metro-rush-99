@@ -7,6 +7,7 @@
   "description": "More time, softer crashes, and police who lose you sooner.",
   "timeFactor": 1.18,
   "damageFactor": 0.65,
+  "hideSec": 45,
   "rivals": {
     "topSpeedFactor": 0.92,
     "steadied": true,

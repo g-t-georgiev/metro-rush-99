@@ -1,5 +1,5 @@
 import type { Vec3 } from '../../engine/math';
-import type { MissionCheckpoint, MissionDefinition, MissionFailReason, MissionObjectiveHud, MissionWorldState } from '../missions';
+import type { DifficultyTier, MissionCheckpoint, MissionDefinition, MissionFailReason, MissionObjectiveHud, MissionWorldState } from '../missions';
 import type { GateRun } from './gateRun';
 
 /** What the blocks count over a run. Plain data, saved and put back as it is. */
@@ -9,19 +9,24 @@ export interface MissionCounters {
   stuntScore: number;
   /** Seconds in a row with no cop chasing; seconds a cop has been close. */
   escapeClearSec: number;
+  /** Seconds hidden from the police, all told. */
+  hiddenSec: number;
+  /** Seconds in a row the police have been after a player who should hide; 0 while they know nothing. */
+  foundSec: number;
   bustSec: number;
   /** Seconds too far from / too close to the car ahead. */
   tailFarSec: number;
   tailCloseSec: number;
 }
 
-export const freshCounters = (): MissionCounters => ({ cargo: 100, stuntScore: 0, escapeClearSec: 0, bustSec: 0, tailFarSec: 0, tailCloseSec: 0 });
+export const freshCounters = (): MissionCounters => ({ cargo: 100, stuntScore: 0, escapeClearSec: 0, hiddenSec: 0, foundSec: 0, bustSec: 0, tailFarSec: 0, tailCloseSec: 0 });
 
 /** A mission being driven, as its blocks see it. */
 export interface MissionRun {
   readonly mission: MissionDefinition;
   readonly gates: GateRun;
   readonly counters: MissionCounters;
+  readonly difficulty: DifficultyTier;
   /** Seconds on the mission's clock. */
   elapsedSec: number;
   /** Things smashed since the start. */

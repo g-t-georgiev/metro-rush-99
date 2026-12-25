@@ -36275,6 +36275,15 @@
       "checkpoints": ["cp-delivery-south-side-freight-1", "cp-delivery-south-side-freight-2"],
       "timeLimitSec": 340,
       "fragility": 2
+    },
+    {
+      "id": "hide-south-park",
+      "title": "Off the Grid",
+      "subtitle": "Every patrol car is looking for you. Stay out of their sight until the clock is full.",
+      "kind": "hide",
+      "start": "start-fragile-freight",
+      "checkpoints": [],
+      "timeLimitSec": 300
     }
   ],
   "population": {

@@ -334,6 +334,8 @@ export class PoliceBrainComponent extends Component {
   /** Out of action until it is repaired out of sight (PoliceRecoverySystem), and for how long already. */
   public wrecked = false;
   public wreckedSec = 0;
+  /** Looking for a player who hides (PoliceHuntSystem). */
+  public hunting = false;
   /** Waiting at the kerb, or on the way to that place: (standbyX, standbyZ). */
   public standby = false;
   public standbyX = 0;

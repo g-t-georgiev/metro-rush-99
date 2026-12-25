@@ -383,13 +383,16 @@ skill says something else, these rules win:
   What an arrest leads to is the mission's `arrest` (`off`, `failed`, `restart-nearby`; left
   out: `failed` in an escape, else none): `arrestResult` in `mission/arrest.ts` says which rule
   holds now, free roam's included, and `copBeside` is the one test for being caught.
-  What the police do is the scene's `police` (`off`: they mind nothing; left out: `off` on a
+  What the police do is the scene's `police` (`off`: they mind nothing; `hunt`: they look for the
+  player, whatever they did; left out: `off` on a
   circuit, by `POLICE_ON_CLOSED_STREETS` in `missionPlan.ts`, else `normal`) and `policeShift`
   (steps harder than the player's difficulty). Only `PolicePursuitSystem.begin` reads them.
   Mission kinds beyond the races: `delivery` (checkpoints; damage times
   `fragility` cracks the cargo), `escape` (`copCount` cops start behind the
   line and chase at once, interceptor or not; slow with a cop within 8 m for
-  3 s is a bust; win after `escapeSec` with no cop chasing), `stunt` (air time
+  3 s is a bust; win after `escapeSec` with no cop chasing), `hide` (goal `stay-hidden`: the
+  clock runs while no cop is after the player and stands still, never back, while one is; how
+  long is the difficulty's `hideSec`), `stunt` (air time
   and drifts score with a chain multiplier, `packages/sim/src/game/stuntScore.ts`,
   up to `targetScore`) and `tail` (a `tail.prefab` car spawned per mission,
   driven by `TailTargetSystem` from its `tail.start` marker through the
@@ -466,8 +469,10 @@ skill says something else, these rules win:
   the bends ahead (`corner`: `gripShare` and how often it misjudges one, per heat level)
   and the cars and lamp posts in its way, which `game/passTraffic.ts` steers it round or
   has it brake for (`pass`). Never give a cop more engine or grip than its car has.
+  In a `hunt` mission `PoliceHuntSystem` has the player reported every so often, roughly, and the
+  nearest free cars search round that place; how eagerly is `hunt` in the police JSON, per tier.
   `src/ecs/police/` in `@metro/sim` has one system per job (sight, heat,
-  dispatch, roadblock, team, standby, patrol, chase, radio) over one `PoliceState`; `PolicePursuitSystem`
+  dispatch, roadblock, team, standby, patrol, hunt, chase, radio) over one `PoliceState`; `PolicePursuitSystem`
   runs them in that order and is what the rest of the game talks to.
   What the player hears of the police radio goes through `state.calls`:
   `PoliceRadioSystem` picks one (`PoliceRadioEvent`), `src/game/policeRadio.ts` words it

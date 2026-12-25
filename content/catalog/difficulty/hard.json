@@ -7,6 +7,7 @@
   "description": "Little time, crashes that cost you, fast rivals, and roadblocks you have to slow down for.",
   "timeFactor": 0.88,
   "damageFactor": 1.35,
+  "hideSec": 75,
   "rivals": {
     "topSpeedFactor": 1.22,
     "steadied": false,
