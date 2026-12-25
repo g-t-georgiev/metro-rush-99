@@ -453,7 +453,8 @@ skill says something else, these rules win:
   (or drops them when enough others are near) and wrecked ones back on patrol;
   it never moves a car in view. A wrecked cop (`PoliceBrainComponent.wrecked`)
   ignores everything until then, so it must look it: smoke (`src/game/policeSmoke.ts`),
-  dents, dark paint and lamps (`headlightsOn` -1), and no dot on the map.
+  dents, dark paint and lamps (`headlightsOn` -1), and no dot on the map. The race
+  replay notes `wrecked` and `repaired` events and draws the same look (`src/ecs/wreckLook.ts`).
   A cop that is not wrecked and sees the player or is hit in a running chase joins it
   within a second (`tests/policeWreck.test.ts`); rails and lamp posts hide nobody. Roadblocks (`policeTactics.ts` picks the site,
   `roadblockShape.ts` how the cars stand) follow the street the player is on

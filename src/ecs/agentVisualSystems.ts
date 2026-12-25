@@ -2,6 +2,7 @@ import { ECSWorld, System, SystemContext } from '@metro/shared';
 import { clamp, lerp, mat4, quat, vec3, Vec3 } from '@metro/sim/engine/math';
 import { ActiveComponent, KinematicBodyComponent, PedestrianBrainComponent, PoliceBrainComponent, SteeringComponent, TrafficBrainComponent } from '@metro/sim/ecs/components';
 import { PedestrianBodyComponent, RenderableComponent, ShadowCasterComponent } from './presentationComponents';
+import { dent, TINT_WRECK } from './wreckLook';
 
 /*
  * Presentation systems for AI bodies: they copy the simulated poses into
@@ -152,10 +153,6 @@ function flashTint(elapsedTime: number): [number, number, number, number] {
   return Math.floor(elapsedTime * 8) % 2 === 0 ? TINT_FLASH_RED : TINT_FLASH_BLUE;
 }
 
-/** A wreck's paint is scorched, and its nose is pushed in at least this far. */
-const TINT_WRECK: [number, number, number, number] = [0.42, 0.4, 0.39, 1];
-const WRECK_NOSE = 0.8;
-
 /** Police lights and damage: a chasing car or a roadblock flashes red and blue, dents show, and a wreck is dark. */
 export class PoliceLightsSystem extends System {
   public readonly name = 'PoliceLightsSystem';
@@ -171,10 +168,7 @@ export class PoliceLightsSystem extends System {
       item.tint = p.wrecked ? TINT_WRECK : lit ? flashTint(ctx.elapsedTime) : TINT_PLAIN;
       if (p.wrecked) item.braking = 0;
       const dents = world.getComponent(id, KinematicBodyComponent)?.vehicle?.deformLevels;
-      if (!dents) continue;
-      const deform = (item.deform ??= [0, 0, 0, 0]);
-      for (let k = 0; k < 4; k++) deform[k] = dents[k];
-      if (p.wrecked) deform[0] = Math.max(deform[0], WRECK_NOSE);
+      if (dents) dent(item, dents, p.wrecked);
     }
   }
 }
