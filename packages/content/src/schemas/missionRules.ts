@@ -19,8 +19,14 @@ export const MissionRules = z.strictObject({
     cops: z.number().int().min(1).describe('how many are after the player; a mission can give its own'),
     clearSec: Positive.describe('with nobody after them for this long they got away, s; a mission can give its own'),
     graceSec: NonNegative.describe('which counts from this long after the start, s'),
-    bustSec: Positive.describe('a cop beside a slow player for this long makes the arrest, s'),
   }),
+  arrest: z
+    .strictObject({
+      rangeM: Positive.describe('a cop who chases and sees the player from this near, m,'),
+      speedMs: Positive.describe('while they are slower than this, m/s,'),
+      holdSec: Positive.describe('for this long makes the arrest, s'),
+    })
+    .describe('being caught in a mission that this ends; the police file has the numbers for a restart nearby'),
   tail: z.strictObject({
     lostSec: Positive.describe('too far behind for this long and the car is lost, s'),
     spottedSec: Positive.describe('too close for this long and the player is spotted, s'),

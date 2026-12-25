@@ -3,6 +3,8 @@ import { KinematicBodyComponent, PoliceBrainComponent } from '@metro/sim/ecs/com
 import { distanceToEdge } from '@metro/sim/game/roadNetwork';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { getLevel } from '@metro/sim/game/content/levels';
+import { MISSION_RULES } from '@metro/sim/game/content/missionRules';
+import { copBeside } from '@metro/sim/ecs/police/copBeside';
 import { POLICE_TUNING } from '@metro/sim/game/content/policeTuning';
 import { Simulation } from '@metro/sim/sim/Simulation';
 
@@ -37,7 +39,7 @@ beforeEach(() => {
   sim = new Simulation({ level, catalog: GAME_CONTENT, vehicleId: 'kestrel_gt' });
   sim.startMission(level.missions.find((m) => m.kind === 'cruise')!.id);
   sim.bustAllowed = true;
-  sim.bust.enabled = true;
+  sim.bust.inFreeRoam = true;
   // No street racer may knock the parked player off the spot.
   sim.roamers.enabled = false;
 });
@@ -109,5 +111,59 @@ describe('busted, where the rule is on', () => {
     sim.startMission(level.missions.find((m) => m.kind === 'blitz')!.id);
     expect(sim.busted).toBe(false);
     expect(sim.police.arresting).toBe(false);
+  });
+});
+
+describe('an event with its own rule for an arrest', () => {
+  type Rule = 'off' | 'failed' | 'restart-nearby';
+  /** Drives off in a mission of this kind that has the rule. */
+  const start = (kind: string, arrest: Rule) => {
+    const missions = level.missions.map((m) => (m.kind === kind ? { ...m, arrest } : m));
+    sim = new Simulation({ level: { ...level, missions }, catalog: GAME_CONTENT, vehicleId: 'kestrel_gt' });
+    sim.bustAllowed = true;
+    sim.roamers.enabled = false;
+    sim.startMission(missions.find((m) => m.kind === kind)!.id);
+    sim.setPlayerInput({ throttle: 1, brake: 0, steer: 0, handbrake: false });
+    sim.step(DT);
+    sim.setPlayerInput({ throttle: 0, brake: 0, steer: 0, handbrake: true });
+  };
+
+  test('restart nearby: held and let go, and the event goes on with what was done', () => {
+    start('rampage', 'restart-nearby');
+    sim.vehicle.propsSmashed += 4;
+    expect(press(BUST.holdSec + 0.5).busted).toBe(1);
+    expect(press(BUST.showSec + 0.5).released).toBe(1);
+    const { x, y, z } = sim.vehicle.position;
+    const hud = sim.missions.getHudState({ x, y, z }, { x: 0, y: 0, z: -1 });
+    expect([hud.status, hud.smashProgress]).toEqual(['active', 4]);
+  });
+
+  test('failed: the event is over, and nobody is moved', () => {
+    start('blitz', 'failed');
+    const from = { ...sim.vehicle.position };
+    const out = press(MISSION_RULES.arrest.holdSec + 1);
+    expect(out).toEqual({ busted: 0, released: 0 });
+    expect(sim.missions.snapshot()).toMatchObject({ status: 'failed', failReason: 'busted' });
+    expect(Math.hypot(sim.vehicle.position.x - from.x, sim.vehicle.position.z - from.z)).toBeLessThan(5);
+  });
+
+  test('a cop on another level arrests nobody, by either rule', () => {
+    const { vehicle } = sim;
+    const [cop] = cops();
+    const above = (upM: number) => {
+      const { x, y, z } = vehicle.position;
+      Object.assign(sim.ecs.requireComponent(cop, KinematicBodyComponent).body.position, { x: x + 4, y: y + upM, z });
+      Object.assign(brain(cop), { chasing: true, seesPlayer: true });
+      return [BUST, MISSION_RULES.arrest].map((rule) => copBeside(sim.ecs, vehicle, rule));
+    };
+    expect(above(0)).toEqual([true, true]);
+    expect(above(6)).toEqual([false, false]);
+  });
+
+  test('off: no arrests, even in a rampage with free roam\'s rule on', () => {
+    start('rampage', 'off');
+    sim.bust.inFreeRoam = true;
+    expect(press(BUST.holdSec + 1).busted).toBe(0);
+    expect(sim.missions.state).toBe('active');
   });
 });
