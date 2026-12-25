@@ -1,0 +1,10 @@
+{
+  "$schema": "../../schema/racer-character.schema.json",
+  "format": "metro-rush/racer-character",
+  "version": 1,
+  "id": "steady",
+  "name": "Steady",
+  "description": "No weak spot, no surprises.",
+  "race": {"topSpeed": 1, "cornering": 1, "braking": 1, "aggression": 0.95, "startPace": 1, "endPace": 1},
+  "street": {"aggression": 0.4, "cornering": 0.7, "topSpeed": 0.9}
+}

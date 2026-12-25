@@ -172,6 +172,9 @@ export function checkCatalogReferences(catalog: ContentCatalog): string[] {
     if (pop.police) vehicle(['population', 'police', 'prefab'], pop.police.prefab, 'police');
     pop.rivals?.forEach((r, i) => {
       vehicle(['population', 'rivals', i, 'prefab'], r.prefab, 'rival');
+      if (r.character && !catalog.get(ContentFormat.RacerCharacter, r.character)) {
+        errors.push(`${source}: ${formatPath(['population', 'rivals', i, 'character'])}: no character "${r.character}"`);
+      }
       const car = catalog.get(ContentFormat.Vehicle, r.prefab);
       if (car && r.class && car.class !== r.class) {
         errors.push(`${source}: ${formatPath(['population', 'rivals', i, 'class'])}: "${r.prefab}" is a ${car.class ?? 'classless'} car, not ${r.class}`);

@@ -4,6 +4,7 @@ import { DifficultyLevel } from './schemas/difficulty';
 import { checkLevelReferences, Level } from './schemas/level';
 import { PedestrianPrefab } from './schemas/pedestrian';
 import { PoliceTuning } from './schemas/policeTuning';
+import { RacerCharacter } from './schemas/racerCharacter';
 import { RacerTuning } from './schemas/racerTuning';
 import { SoundDefinition } from './schemas/sound';
 import { StationDefinition } from './schemas/station';
@@ -25,6 +26,7 @@ export const CONTENT_SCHEMAS = {
   [ContentFormat.PoliceTuning]: PoliceTuning,
   [ContentFormat.Difficulty]: DifficultyLevel,
   [ContentFormat.RacerTuning]: RacerTuning,
+  [ContentFormat.RacerCharacter]: RacerCharacter,
 } as const satisfies Record<ContentFormat, z.ZodType>;
 
 /** Parsed value for each format, with defaults filled in. */

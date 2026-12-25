@@ -1,5 +1,5 @@
 import type { RoutePoint } from '../game/roadRoute';
-import type { CarClass, TrafficProfile } from '@metro/content';
+import type { CarClass, RacerCharacter, TrafficProfile } from '@metro/content';
 import { Component } from '@metro/shared';
 import type { DriveInputs } from '../engine/input/types';
 import { quat, Quat, vec3, Vec3 } from '../engine/math';
@@ -7,6 +7,7 @@ import { AgentPhysicsBody, RaycastVehicle } from '../engine/physics';
 import { TransformNode } from '../engine/scene';
 import type { CityRoadNode } from '../game/cityBake';
 import type { CrosswalkSpan } from '../game/crosswalks';
+import { racerCharacter } from '../game/content/racerCharacters';
 import { DEFAULT_TRAFFIC_PROFILE } from '../game/content/trafficProfiles';
 import { createHonkState, HonkState } from '../game/honkRules';
 import type { GateProgress } from '../game/raceGates';
@@ -240,15 +241,6 @@ export class TrafficBrainComponent extends Component {
   }
 }
 
-export interface RoamerPersonality {
-  /** 0..1 eagerness to overtake, lane-split, and accept head-to-head challenges. */
-  aggression: number;
-  /** 0..1 cornering pace and apex commitment. */
-  corneringLine: number;
-  /** 0.85..1.18 top-speed scalar over archetype cruise. */
-  topSpeedFactor: number;
-}
-
 /** Free-roam AI rival / Drivatar patrolling open streets with LOD physics promotion. */
 export class RoamerBrainComponent extends Component {
   public static override readonly typeName = 'RoamerBrainComponent';
@@ -273,7 +265,7 @@ export class RoamerBrainComponent extends Component {
     public readonly roamerId: string,
     public readonly name: string,
     public readonly specId: VehicleArchetypeId,
-    public readonly personality: RoamerPersonality,
+    public readonly personality: RacerCharacter['street'],
     public readonly baseSpeedMs: number,
   ) {
     super();
@@ -416,11 +408,16 @@ export class RivalBrainComponent extends Component implements GateProgress {
   public defending = false;
   public visibleToPlayer = false;
   public hiddenBoostActive = false;
+  /** Going round a car that stands in the way: how far to the right, and how long it has been nose to nose with one. */
+  public passM = 0;
+  public heldUpSec = 0;
   constructor(
     public readonly name: string,
     public baseSpeed: number,
     /** Races only in class races of this class; null for the open races. */
     public readonly carClass: CarClass | null = null,
+    /** What kind of driver this is. */
+    public readonly character: RacerCharacter = racerCharacter(),
   ) {
     super();
   }
@@ -438,6 +435,7 @@ export class RivalBrainComponent extends Component implements GateProgress {
     this.routeKey = -1;
     this.ribbonSampleHint = -1;
     this.parkAtM = null;
+    this.passM = this.heldUpSec = 0;
     this.overtaking = false;
     this.drafting = false;
   }

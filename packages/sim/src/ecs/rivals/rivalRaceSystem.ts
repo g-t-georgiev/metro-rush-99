@@ -1,0 +1,522 @@
+import { DEFAULT_DIFFICULTY } from '@metro/content';
+import { type ECSWorld, System, type SystemContext } from '@metro/shared';
+import { clamp, lerp } from '../../engine/math';
+import type { AgentPhysicsBody, StaticCollider } from '../../engine/physics';
+import type { CitySim } from '../../game/citySim';
+import { difficultyLevel } from '../../game/content/difficulty';
+import type { DifficultyTier } from '../../game/missions';
+import { racePaceOf, paceAt } from '../../game/content/racerCharacters';
+import { advanceGates, courseDistance, courseLength, type RaceCourse } from '../../game/raceGates';
+import { lineOfSightClear, planRoadRoute } from '../../game/roadRoute';
+import { computeAdaptivePacing } from '../../sim/adaptivePacing';
+import { vehicleHeading } from '../../sim/aiDriver';
+import { type DynamicObstacle, evaluateRibbonOvertake } from '../../sim/overtakeAvoidance';
+import { raceLine } from '../../sim/raceLine';
+import {
+  advanceRibbonIndex,
+  buildTrackRibbon,
+  corridorFractionToOffset,
+  projectOntoRibbon,
+  sampleCorridorPoint,
+  sightedRibbonIndex,
+  solveMissionRibbon,
+  solveSpeedProfileInto,
+  type TrackRibbon,
+  type TrackRibbonOptions,
+  type TrackSpeedProfile,
+} from '../../sim/racingLine';
+import { crossesWater, leavesUnseen, RIVAL_CORNER_ACCEL, RIVAL_REPLAN_DISTANCE, RIVAL_WAYPOINT_RADIUS, waypointRadius } from '../aiSystems';
+import { ActiveComponent, KinematicBodyComponent, PedestrianBrainComponent, PlayerVehicleComponent, RivalBrainComponent, SteeringComponent } from '../components';
+import { CityResource, MissionResource } from '../resources';
+import { RivalWayRound } from './wayRound';
+
+/** A car on the course, with the box it fills. */
+type RaceCar = DynamicObstacle & { halfLength: number; halfWidth: number };
+
+/** Rivals aim a little wide of a gate's middle; and further than this in a step is a reset, not driving. */
+const RIVAL_GATES = { slackM: 3.5, anyWay: true };
+const RIVAL_JUMP_M = 6;
+/** Past the finish: how far the first car goes, how much less each one after it, clear of the road's end, and how fast. */
+const ROLL_OUT = { firstM: 85, gapM: 11, endM: 6, speedMs: 14, brakeMs2: 3 };
+/** No driver trusts more than this share of the grip. */
+const MOST_CORNERING = 1.05;
+/** However tight the corner, a rival aims at least this far ahead. */
+const RIVAL_AIM_MIN_M = 9;
+
+function surfaceFrictionFromCity(city: CitySim, x: number, z: number): number {
+  if (!city.getSurfaceAt) return 1.0;
+  const surf = city.getSurfaceAt(x, z);
+  if (surf === 'sidewalk') return 0.92;
+  if (surf === 'grass') return 0.62;
+  if (surf === 'water') return 0.35;
+  return 1.0;
+}
+
+
+/** The line's sample nearest each gate, looking on from the gate before, as the line may come by a place twice. */
+function samplesAtGates(ribbon: TrackRibbon, course: RaceCourse): number[] {
+  const { samples } = ribbon;
+  let from = 0;
+  return course.gates.map((g) => {
+    let best = -1;
+    let bestDist = Infinity;
+    for (let i = from; i < samples.length; i++) {
+      const d = Math.hypot(samples[i].cx - g.x, samples[i].cz - g.z);
+      if (d < bestDist && d < g.radius + g.reachM + 10) {
+        best = i;
+        bestDist = d;
+      } else if (best >= 0 && d > bestDist + 20) break;
+    }
+    if (best >= 0) from = best;
+    return from;
+  });
+}
+
+export class RivalRaceSystem extends System {
+  public readonly name = 'RivalRaceSystem';
+  public difficulty: DifficultyTier = DEFAULT_DIFFICULTY;
+  /** Off during an online race: the other cars are people, not AI. */
+  public enabled = true;
+
+  private ribbonCity: CitySim | null = null;
+  private ribbonMissionId = '';
+  private ribbonCircuitActive = false;
+  private cachedRibbon: TrackRibbon | null = null;
+  /** On an open race, the line's sample at each gate; empty on a circuit. */
+  private gateSamples: number[] = [];
+  /** The first sample a car can be at once through each gate: the same, or where the loop round it begins. */
+  private passedSamples: number[] = [];
+  /** How many have finished this race. */
+  private parked = 0;
+
+  private readonly losScratch: StaticCollider[] = [];
+  private readonly raceObstacles: RaceCar[] = [];
+  private readonly raceObstaclePool: RaceCar[] = [];
+  private readonly wayRound = new RivalWayRound();
+  private courseM = 0;
+  private readonly speedProfiles = new Map<number, TrackSpeedProfile>();
+
+  private getOrBuildRibbon(city: CitySim, mission: ReturnType<MissionResource['manager']['getCurrentMission']>, course: RaceCourse): TrackRibbon | null {
+    const circuitActive = Boolean(city.circuitActive);
+    if (
+      this.cachedRibbon &&
+      this.ribbonCity === city &&
+      this.ribbonMissionId === mission.id &&
+      this.ribbonCircuitActive === circuitActive
+    ) {
+      return this.cachedRibbon;
+    }
+    this.ribbonCity = city;
+    this.ribbonMissionId = mission.id;
+    this.ribbonCircuitActive = circuitActive;
+    if (!city.roadGraph || city.roadGraph.nodes.length === 0 || mission.checkpoints.length === 0) {
+      this.cachedRibbon = null;
+      return null;
+    }
+    const closed = mission.kind === 'circuit';
+    const options: TrackRibbonOptions = {
+      closed,
+      roadGraph: city.roadGraph,
+      spatialGrid: city.spatialGrid,
+      stepM: 10,
+      getSurfaceGrip: (x, z) => surfaceFrictionFromCity(city, x, z),
+    };
+    let loops: ReadonlyMap<number, { x: number; z: number }> = new Map();
+    if (closed) this.cachedRibbon = solveMissionRibbon(city.roadGraph, mission.spawn, mission.checkpoints, options);
+    else {
+      // An open race's line starts at the grid, like the course: one that began at the first junction could be too far off to follow.
+      const line = raceLine(city, course);
+      loops = line.loopStarts;
+      this.cachedRibbon = buildTrackRibbon(line.points, { ...options, halfWidthAt: line.halfWidthAt });
+    }
+    const { samples } = this.cachedRibbon;
+    this.gateSamples = closed ? [] : samplesAtGates(this.cachedRibbon, course);
+    this.passedSamples = this.gateSamples.map((at, gate) => {
+      const start = loops.get(gate);
+      if (!start) return at;
+      const off = (i: number) => Math.hypot(samples[i].cx - start.x, samples[i].cz - start.z);
+      let best = at;
+      for (let i = at; i >= 0 && at - i < 12; i--) if (off(i) < off(best)) best = i;
+      return best;
+    });
+    return this.cachedRibbon;
+  }
+
+  private collectDynamicObstacles(world: ECSWorld, player: PlayerVehicleComponent['vehicle']): void {
+    const out = this.raceObstacles;
+    const pool = this.raceObstaclePool;
+    out.length = 0;
+
+    const pushObs = (
+      id: number,
+      x: number,
+      y: number,
+      z: number,
+      vx: number,
+      vz: number,
+      radius: number,
+      headingRad: number,
+      halfLength: number,
+      halfWidth: number,
+    ) => {
+      let o = pool[out.length];
+      if (!o) {
+        o = { id: 0, x: 0, y: 0, z: 0, vx: 0, vz: 0, radius: 1.8, headingRad: 0, halfLength: 0, halfWidth: 0 };
+        pool.push(o);
+      }
+      o.id = id;
+      o.x = x;
+      o.y = y;
+      o.z = z;
+      o.vx = vx;
+      o.vz = vz;
+      o.radius = radius;
+      o.headingRad = headingRad;
+      o.halfLength = halfLength;
+      o.halfWidth = halfWidth;
+      out.push(o);
+    };
+
+    const pRadius = Math.max(1.5, (player.config.halfLength + player.config.halfWidth) * 0.52);
+    pushObs(
+      -1,
+      player.position.x,
+      player.position.y,
+      player.position.z,
+      player.velocity.x,
+      player.velocity.z,
+      pRadius,
+      vehicleHeading(player),
+      player.config.halfLength,
+      player.config.halfWidth,
+    );
+
+    this.wayRound.begin();
+    this.wayRound.mind(out[0]);
+    const vehicles = world.query(KinematicBodyComponent, SteeringComponent, ActiveComponent);
+    for (let i = 0; i < vehicles.length; i++) {
+      const id = vehicles[i];
+      if (!world.requireComponent(id, ActiveComponent).active) continue;
+      if (world.hasComponent(id, PedestrianBrainComponent)) continue;
+      const { body } = world.requireComponent(id, KinematicBodyComponent);
+      pushObs(
+        id,
+        body.position.x,
+        body.position.y,
+        body.position.z,
+        body.velocity.x,
+        body.velocity.z,
+        body.radius,
+        body.headingRad,
+        body.halfLength ?? body.radius * 1.15,
+        body.halfWidth ?? body.radius * 0.56,
+      );
+      // Rivals still racing slow down for a turn or wait on the grid: those are passed, not gone round.
+      if (world.getComponent(id, RivalBrainComponent)?.finished !== false) this.wayRound.mind(out[out.length - 1]);
+    }
+  }
+
+  private isVisibleToPlayer(city: CitySim, px: number, pz: number, ax: number, az: number): boolean {
+    const dist = Math.hypot(ax - px, az - pz);
+    if (dist > 165) return false;
+    if (!city.spatialGrid) return dist <= 120;
+    this.losScratch.length = 0;
+    const cols = city.spatialGrid.queryRadius((px + ax) * 0.5, (pz + az) * 0.5, dist * 0.5 + 4, this.losScratch);
+    return lineOfSightClear(cols, px, pz, ax, az);
+  }
+
+  /** Works out the racing line of the mission just chosen, so its first step does not have to. */
+  public prepare(city: CitySim, manager: MissionResource['manager']): void {
+    const mission = manager.getCurrentMission();
+    if (this.enabled && mission.hasRivals && mission.checkpoints.length > 0) this.getOrBuildRibbon(city, mission, manager.course);
+  }
+
+  public update(world: ECSWorld, ctx?: SystemContext): void {
+    const dt = ctx?.dt ?? 1 / 60;
+    const missionRes = world.getResource(MissionResource);
+    const city = world.getResource(CityResource)?.city;
+    const graph = city?.roadGraph;
+    const players = world.query(PlayerVehicleComponent);
+    if (!missionRes || players.length === 0) return;
+
+    const { vehicle: player } = world.requireComponent(players[0], PlayerVehicleComponent);
+    const { manager } = missionRes;
+
+    const mission = manager.getCurrentMission();
+    const rivals = world.query(RivalBrainComponent, KinematicBodyComponent, SteeringComponent, ActiveComponent);
+
+    if (!this.enabled || !mission.hasRivals || mission.checkpoints.length === 0) {
+      for (let i = 0; i < rivals.length; i++) {
+        world.requireComponent(rivals[i], ActiveComponent).active = false;
+      }
+      manager.setRaceStandings(1, 1);
+      return;
+    }
+
+    const { course } = manager;
+    const hud = manager.getHudState(player.position, { x: 0, y: 0, z: -1 });
+    const playerDist = manager.playerCourseDistance(player.position.x, player.position.z);
+
+    const ribbon = city ? this.getOrBuildRibbon(city, mission, course) : null;
+    const useRibbon = Boolean(ribbon && ribbon.samples.length >= 4 && ribbon.totalLengthM > 15);
+
+    this.courseM = courseLength(course);
+    if (useRibbon) {
+      this.collectDynamicObstacles(world, player);
+    }
+
+    const packLanes = [-0.36, 0.36, -0.65, 0.65, 0] as const;
+    let racing = 0;
+    let aheadCount = 0;
+    this.parked = rivals.filter((id) => world.requireComponent(id, RivalBrainComponent).parkAtM !== null).length;
+
+    for (let i = 0; i < rivals.length; i++) {
+      const id = rivals[i];
+      const r = world.requireComponent(id, RivalBrainComponent);
+      const steer = world.requireComponent(id, SteeringComponent);
+      if (!r.racesIn(mission.carClass)) {
+        world.requireComponent(id, ActiveComponent).active = false;
+        steer.stop();
+        continue;
+      }
+      if (leavesUnseen(world, city, manager, id, player.position, this.losScratch)) {
+        steer.stop();
+        continue;
+      }
+      racing++;
+      if (r.laneSlotFraction === 0 && racing > 1) {
+        r.laneSlotFraction = packLanes[(racing - 1) % packLanes.length];
+      }
+
+      const kin = world.requireComponent(id, KinematicBodyComponent);
+      const { body } = kin;
+      world.requireComponent(id, ActiveComponent).active = true;
+      steer.stop();
+
+      if (!r.finished && hud.status === 'active') {
+        const at = { x: body.position.x, z: body.position.z };
+        const from = r.lastAt && Math.hypot(at.x - r.lastAt.x, at.z - r.lastAt.z) < RIVAL_JUMP_M ? r.lastAt : at;
+        r.lastAt = at;
+        // Pushed past a gate they turn back for it, so rivals may take one from either side.
+        advanceGates(course, r, from.x, from.z, at.x, at.z, hud.elapsedSec, hud.elapsedSec + dt, RIVAL_GATES);
+        if (!r.finished) {
+          const target = mission.checkpoints[r.checkpointIndex];
+          if (target) {
+            const speedNow = Math.hypot(body.velocity.x, body.velocity.z);
+            const pace = racePaceOf(r.character, difficultyLevel(this.difficulty).rivals);
+            const doneM = courseDistance(course, r, body.position.x, body.position.z);
+            // Some start fast and tire, some the other way round.
+            const form = paceAt(r.character, doneM / Math.max(1, this.courseM));
+            const baseTopSpeed = r.baseSpeed * pace.topSpeedFactor * form;
+            let steeredViaRibbon = false;
+
+            if (city && useRibbon && ribbon) {
+              // Where the road turns back at a gate, the way in is as near as the way out: the gate passed last settles which.
+              const passedAt = r.checkpointIndex > 0 ? (this.passedSamples[r.checkpointIndex - 1] ?? 0) : 0;
+              // And round the loop it goes bit by bit, not across to the way out.
+              const inLoop = r.checkpointIndex > 0 && passedAt < this.gateSamples[r.checkpointIndex - 1] && r.ribbonSampleHint <= this.gateSamples[r.checkpointIndex - 1];
+              const proj = projectOntoRibbon(ribbon, body.position.x, body.position.z, r.ribbonSampleHint, passedAt, inLoop ? Math.max(passedAt, r.ribbonSampleHint) + 2 : this.gateSamples[r.checkpointIndex]);
+              r.ribbonSampleHint = proj.sampleIndex;
+
+              if (proj.distSq <= 75 * 75) {
+                const gapMeters = playerDist - doneM;
+                const visible = this.isVisibleToPlayer(
+                  city,
+                  player.position.x,
+                  player.position.z,
+                  body.position.x,
+                  body.position.z,
+                );
+                r.visibleToPlayer = visible;
+
+                const pacing = computeAdaptivePacing({
+                  gapMeters,
+                  visibleToPlayer: visible,
+                  pace,
+                  referenceSpeedMs: speedNow,
+                });
+                r.hiddenBoostActive = pacing.hiddenEngineBoost > 1.005 || pacing.hiddenGripBoost > 1.005;
+
+                const existingProf = this.speedProfiles.get(id);
+                const prof = solveSpeedProfileInto(
+                  ribbon,
+                  {
+                    topSpeedMs: baseTopSpeed * pacing.topSpeedScale,
+                    mu: 1.05,
+                    brakeDecelMs2: 11.5,
+                    corneringConfidence: Math.min(MOST_CORNERING, pacing.corneringConfidence * form),
+                    brakingMargin: pacing.brakingMargin,
+                  },
+                  existingProf,
+                );
+                if (!existingProf) this.speedProfiles.set(id, prof);
+
+                const lookAheadM = clamp(24 + speedNow * 0.85, 22, 46);
+                const lookIdx = sightedRibbonIndex(ribbon, proj.sampleIndex, body.position.x, body.position.z, r.currentLateralOffsetM, RIVAL_AIM_MIN_M, lookAheadM);
+                const afterIdx = advanceRibbonIndex(ribbon, lookIdx, 24);
+                const thirdIdx = advanceRibbonIndex(ribbon, afterIdx, 28);
+                const curSample = ribbon.samples[proj.sampleIndex];
+                const lookSample = ribbon.samples[lookIdx];
+                const afterSample = ribbon.samples[afterIdx];
+
+                // Hold staggered pack corridors when racing closely; settle onto racing apex when clear.
+                let nearestRacerDist = Math.hypot(player.position.x - body.position.x, player.position.z - body.position.z);
+                for (let j = 0; j < rivals.length; j++) {
+                  const otherId = rivals[j];
+                  if (otherId === id || !world.requireComponent(otherId, ActiveComponent).active) continue;
+                  const ob = world.requireComponent(otherId, KinematicBodyComponent).body;
+                  const d = Math.hypot(ob.position.x - body.position.x, ob.position.z - body.position.z);
+                  if (d < nearestRacerDist) nearestRacerDist = d;
+                }
+                const packBlend = clamp(1 - nearestRacerDist / 20, 0, 1);
+                const slotOffset = corridorFractionToOffset(lookSample, r.laneSlotFraction);
+                const preferredOffsetM = lerp(lookSample.racingOffsetM, slotOffset, packBlend * 0.72);
+
+                // Multi-corner brake profiling across three chained lookahead horizons.
+                const ribbonSpeed = Math.min(
+                  prof.targetSpeeds[proj.sampleIndex],
+                  prof.targetSpeeds[lookIdx] + 2.5,
+                  prof.targetSpeeds[afterIdx] + 5.0,
+                  prof.targetSpeeds[thirdIdx] + 7.5,
+                );
+
+                const decision = evaluateRibbonOvertake({
+                  selfId: id,
+                  x: body.position.x,
+                  y: body.position.y,
+                  z: body.position.z,
+                  vx: body.velocity.x,
+                  vz: body.velocity.z,
+                  headingRad: body.headingRad,
+                  preferredOffsetM,
+                  currentOffsetM: r.currentLateralOffsetM,
+                  sample: curSample,
+                  targetSpeedMs: ribbonSpeed,
+                  aggression: pacing.aggressionScale,
+                  obstacles: this.raceObstacles,
+                  dt,
+                });
+
+                r.currentLateralOffsetM = decision.lateralOffsetM;
+                r.overtaking = decision.overtaking;
+                r.drafting = decision.drafting;
+                r.defending = decision.defending;
+
+                const aimPt = sampleCorridorPoint(lookSample, decision.lateralOffsetM);
+                const nextPt = sampleCorridorPoint(afterSample, decision.lateralOffsetM);
+                const round = this.wayRound.past(city, r, kin, aimPt, dt);
+                const { x, z } = round ?? aimPt;
+                steer.seek(x, z, Math.min(decision.targetSpeedMs, round?.limitMs ?? Infinity), 3.6, RIVAL_CORNER_ACCEL * Math.min(MOST_CORNERING, pacing.corneringConfidence * form));
+                if (!round) steer.then(nextPt.x, nextPt.z);
+                steer.setRaceModifiers(
+                  pace.steadied ? 'assisted' : 'physics',
+                  clamp(pacing.shiftThrottleScale * decision.draftBoost, 0.5, 1.08),
+                  pacing.hiddenEngineBoost,
+                  pacing.hiddenGripBoost,
+                );
+                steeredViaRibbon = true;
+              }
+            }
+
+            if (!steeredViaRibbon) {
+              r.overtaking = false;
+              r.drafting = false;
+              r.defending = false;
+              r.hiddenBoostActive = false;
+              const wp = this.nextWaypoint(city, r, body.position.x, body.position.y, body.position.z, speedNow, target, graph);
+              steer.seek(wp.x, wp.z, baseTopSpeed, 3.6, RIVAL_CORNER_ACCEL);
+              const after = r.route[r.routeIndex + 1];
+              if (after) steer.then(after.x, after.z);
+            }
+          }
+        }
+      }
+
+      if (!r.finished) r.parkAtM = null;
+      else if (ribbon && useRibbon) this.rollOut(ribbon, r, body, steer, id, dt);
+
+      if (r.finished || courseDistance(course, r, body.position.x, body.position.z) > playerDist) aheadCount++;
+    }
+
+    manager.setRaceStandings(1 + aheadCount, 1 + racing);
+  }
+
+  /**
+   * Past the finish a rival drives on, off the pace, and pulls up at the kerb:
+   * the first ones furthest on, so that nobody stands where others still race.
+   */
+  private rollOut(ribbon: TrackRibbon, r: RivalBrainComponent, body: AgentPhysicsBody, steer: SteeringComponent, id: number, dt: number): void {
+    const { samples, closed, totalLengthM } = ribbon;
+    const { x, y, z } = body.position;
+    const proj = projectOntoRibbon(ribbon, x, z, r.ribbonSampleHint);
+    r.ribbonSampleHint = proj.sampleIndex;
+    if (r.parkAtM === null) {
+      const place = this.parked++;
+      const room = closed ? Infinity : totalLengthM - proj.s - ROLL_OUT.endM;
+      r.parkAtM = proj.s + Math.max(0, Math.min(ROLL_OUT.firstM, room) - place * ROLL_OUT.gapM);
+    }
+    const left = r.parkAtM - proj.s - (closed && proj.s > r.parkAtM + totalLengthM / 2 ? -totalLengthM : 0);
+    if (left < 1 || proj.distSq > 75 * 75) return;
+    const speedNow = Math.hypot(body.velocity.x, body.velocity.z);
+    const ahead = clamp(speedNow, RIVAL_AIM_MIN_M, 24);
+    const aim = samples[sightedRibbonIndex(ribbon, proj.sampleIndex, x, z, r.currentLateralOffsetM, RIVAL_AIM_MIN_M, ahead)];
+    const decision = evaluateRibbonOvertake({
+      selfId: id, x, y, z, vx: body.velocity.x, vz: body.velocity.z, headingRad: body.headingRad,
+      preferredOffsetM: corridorFractionToOffset(aim, 1),
+      currentOffsetM: r.currentLateralOffsetM,
+      sample: samples[proj.sampleIndex],
+      targetSpeedMs: Math.min(ROLL_OUT.speedMs, Math.sqrt(2 * ROLL_OUT.brakeMs2 * left)),
+      aggression: 1,
+      obstacles: this.raceObstacles,
+      dt,
+    });
+    r.currentLateralOffsetM = decision.lateralOffsetM;
+    const at = sampleCorridorPoint(aim, decision.lateralOffsetM);
+    steer.seek(at.x, at.z, decision.targetSpeedMs, 3.6, RIVAL_CORNER_ACCEL);
+  }
+
+  /**
+   * Fallback road waypoint router with string-pull corner shortcuts when open ground is clear.
+   */
+  private nextWaypoint(
+    city: CitySim | undefined,
+    r: RivalBrainComponent,
+    x: number,
+    y: number,
+    z: number,
+    speed: number,
+    target: { x: number; z: number },
+    graph: CityResource['city']['roadGraph'] | undefined,
+  ): { x: number; z: number } {
+    if (!graph) return target;
+    const key = r.lap * 1000 + r.checkpointIndex;
+    let wp = r.route[r.routeIndex];
+    if (r.routeKey !== key || !wp || Math.hypot(wp.x - x, wp.z - z) > RIVAL_REPLAN_DISTANCE) {
+      r.route = planRoadRoute(graph, x, z, target.x, target.z);
+      r.routeIndex = 0;
+      r.routeKey = key;
+      wp = r.route[0];
+    }
+    // Advance past reached corners; the last point is the checkpoint itself.
+    while (r.routeIndex < r.route.length - 1 && Math.hypot(wp.x - x, wp.z - z) < waypointRadius(RIVAL_WAYPOINT_RADIUS, speed)) {
+      wp = r.route[++r.routeIndex];
+    }
+    if (city && y < 2.2 && r.route.length > r.routeIndex + 1) {
+      const maxJump = Math.min(r.route.length - 1, r.routeIndex + 2);
+      for (let k = maxJump; k > r.routeIndex; k--) {
+        const cand = r.route[k];
+        if (Math.hypot(cand.x - x, cand.z - z) > 120) continue;
+        const midX = (x + cand.x) * 0.5;
+        const midZ = (z + cand.z) * 0.5;
+        const reach = Math.hypot(cand.x - x, cand.z - z) * 0.5 + 4;
+        const cols = city.spatialGrid.queryRadius(midX, midZ, reach, this.losScratch);
+        if (lineOfSightClear(cols, x, z, cand.x, cand.z) && !crossesWater(city, x, z, cand.x, cand.z)) {
+          r.routeIndex = k;
+          wp = cand;
+          break;
+        }
+      }
+    }
+    return wp ?? target;
+  }
+}

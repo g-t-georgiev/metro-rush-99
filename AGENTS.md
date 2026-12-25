@@ -331,7 +331,7 @@ skill says something else, these rules win:
   and network/storage DTOs (`@metro/shared`).
 - `packages/content/` — Content formats (`@metro/content`): entity kinds and
   other closed sets as `as const` enums (`kinds.ts`), zod schemas per format
-  (vehicle, pedestrian, structure, level, theme, sound, station, traffic, police, racers, difficulty), `parseContent` with
+  (vehicle, pedestrian, structure, level, theme, sound, station, traffic, police, racers, characters, difficulty), `parseContent` with
   file + field-path errors and level cross-reference checks, and JSON Schema
   generation.
 - `content/` — Game data as JSON (catalog, themes, sounds, levels) plus the
@@ -480,6 +480,15 @@ skill says something else, these rules win:
   `ecs/carPasser.ts` gets a driver in a hurry past the cars in its way (chasing cops,
   street racers), the player's among them; what street racers do is in
   `content/catalog/racers/default.json` (format `metro-rush/racer-tuning`).
+  How racing drivers differ is `content/catalog/characters/*.json` (format
+  `metro-rush/racer-character`): a rival names one in the level's population
+  (`character`), street racers get one each in turn. A character's numbers are times what
+  the difficulty gives (`racePaceOf`, `paceAt`), and all of them together average 1, so
+  that only the difficulty decides how good rivals are.
+  `ecs/rivals/rivalRaceSystem.ts` races the rivals; `wayRound.ts` beside it gets one round
+  a car that stands on its line (brake, pass, or back off when nose to nose; the
+  `standing` numbers of the racer tuning). Cars that race on are passed by
+  `evaluateRibbonOvertake`.
   `game/junctions.ts` lays out each junction from its roads' real widths and
   angles: where a road's mouth is, its crossing (`roadCrosswalks`) and where
   cars stop (`approachOf`). The paint, the walkers, traffic and patrols all
