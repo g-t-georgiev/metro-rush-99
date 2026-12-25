@@ -112,6 +112,15 @@ export class PolicePursuitSystem extends System {
     this.state.escape = v;
   }
 
+  /**
+   * The escape while it is running. Won, lost or left, its cops go back to the
+   * usual rules; it is only put by, as a rewind can lead back into it.
+   */
+  public escapeNow(world: ECSWorld): PoliceState['escape'] {
+    const missions = world.getResource(MissionResource)?.manager;
+    return !missions || missions.eventRunning ? this.state.escape : null;
+  }
+
   public get tuning(): Readonly<PoliceTuning> {
     return this.state.tuning;
   }
@@ -180,8 +189,7 @@ export class PolicePursuitSystem extends System {
     step.player = player;
     step.wasMs = step.speedMs;
     step.speedMs = Math.hypot(player.velocity.x, player.velocity.z);
-    // Won or lost, an escape's cops go back to the usual rules.
-    step.escape = !missions || missions.eventRunning ? s.escape : null;
+    step.escape = this.escapeNow(world);
     s.calmSec = Math.max(0, s.calmSec - dt);
     s.noPinSec = Math.max(0, s.noPinSec - dt);
     s.recentImpactTimer = Math.max(0, s.recentImpactTimer - dt);

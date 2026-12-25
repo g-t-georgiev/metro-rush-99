@@ -239,6 +239,79 @@ describe('in the city', () => {
     expect(sim.missions.snapshot().stepId).toBe('getaway');
   });
 
+  describe('a getaway that ends before a cop has seen the player', () => {
+    /** Cops put near the player to chase while the city runs for `sec`; patrols that move along with the player are not. */
+    const placedFor = (sec: number) => {
+      const last = new Map<number, { x: number; z: number }>();
+      let placed = 0;
+      run(sec, () => {
+        for (const id of cops()) {
+          const { x, z } = sim.ecs.requireComponent(id, KinematicBodyComponent).body.position;
+          const from = last.get(id);
+          if (from && Math.hypot(x - from.x, z - from.z) > 5 && sim.ecs.requireComponent(id, PoliceBrainComponent).chasing) placed++;
+          last.set(id, { x, z });
+        }
+      });
+      return placed;
+    };
+    /** Its cops are told of the player, but none is near enough to see the car. */
+    const intoTheGetaway = () => {
+      passGate();
+      passGate();
+      run(1);
+      expect(sim.missions.getCurrentMission().stage!.id).toBe('getaway');
+      sim.police.escape!.toldSec = 12;
+    };
+    const overFor = (sec: number) => {
+      // Out of everybody's sight from here on.
+      const spots = sim.city.roadGraph.nodes.filter((n) => (n.y ?? 0) === 0 && cops().every((id) => Math.hypot(n.x - sim.ecs.requireComponent(id, KinematicBodyComponent).body.position.x, n.z - sim.ecs.requireComponent(id, KinematicBodyComponent).body.position.z) > 400));
+      sim.settleAtPose(spots[0].x, spots[0].z, 0);
+      sim.setPlayerInput({ throttle: 0, brake: 0, steer: 0, handbrake: true });
+      const placed = placedFor(sec);
+      return { placed, chasing: chasing() };
+    };
+
+    test('left: the police go back to the usual rules', () => {
+      intoTheGetaway();
+      sim.leaveEvent();
+      expect(overFor(40)).toEqual({ placed: 0, chasing: 0 });
+    });
+
+    test('failed: the same', () => {
+      intoTheGetaway();
+      sim.missions.step(sim.vehicle.position, FWD, 0, DT, true, true);
+      expect(sim.missions.state).toBe('failed');
+      expect(overFor(40)).toEqual({ placed: 0, chasing: 0 });
+    });
+
+    test('tried again: its cops are there again', () => {
+      intoTheGetaway();
+      sim.leaveEvent();
+      run(1);
+      sim.missions.resumeAt = () => 'getaway';
+      sim.startMission(ID);
+      sim.setPlayerInput({ throttle: 1, brake: 0, steer: 0, handbrake: false });
+      run(1);
+      expect(chasing()).toBeGreaterThanOrEqual(3);
+    });
+
+    test('failed and rewound: it is running again, cops and all', () => {
+      intoTheGetaway();
+      run(2);
+      const { escape } = sim.police;
+      sim.missions.step(sim.vehicle.position, FWD, 0, DT, true, true);
+      run(0.5);
+      expect(sim.missions.state).toBe('failed');
+      sim.beginRewind();
+      for (let i = 0; i < 90; i++) sim.stepRewind(DT);
+      sim.resumeRewind();
+      run(0.1);
+      expect([sim.missions.state, sim.missions.getCurrentMission().stage!.id]).toEqual(['active', 'getaway']);
+      expect(sim.police.escapeNow(sim.ecs)).toBe(escape);
+      expect(chasing()).toBeGreaterThanOrEqual(3);
+    });
+  });
+
   test('coming back to it later starts at its own start, in a repaired car, with the cops behind the line', () => {
     sim.vehicle.health = 40;
     sim.missions.resumeAt = () => 'getaway';

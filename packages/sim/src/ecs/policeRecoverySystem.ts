@@ -50,11 +50,12 @@ export class PoliceRecoverySystem extends System {
     const { police } = this;
     const { catchUp, wreck } = police.tuning;
     // They only catch up with a player one of them sees, and an escape is a matter of outrunning them.
-    const mayCatchUp = police.enabled && police.anyChasing && !police.searching && !police.escape && !police.arresting;
+    const escape = police.escapeNow(world);
+    const mayCatchUp = police.enabled && police.anyChasing && !police.searching && !escape && !police.arresting;
 
     const cops = world.query(PoliceBrainComponent, KinematicBodyComponent, ActiveComponent);
-    if (!police.escape) this.toCome = 0;
-    else if (this.waitSec === 0) this.bringOne(world, city, cops, police.escape, at, velocity);
+    if (!escape) this.toCome = 0;
+    else if (this.waitSec === 0) this.bringOne(world, city, cops, escape, at, velocity);
     let onIt = 0;
     const enough = police.wantedCars;
     const near = cops.filter((id) => {
