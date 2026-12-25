@@ -26,6 +26,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          # The deploy key the branch rulesets let push to dev; while the secret is not set, the job token is used.
+          ssh-key: ${{ secrets.DEV_SYNC_KEY }}
 
       - name: Fast-forward dev
         run: |
