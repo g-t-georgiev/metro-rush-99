@@ -22,7 +22,8 @@ permissions:
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  # A deployment stopped halfway shows as failed; only the newest waiting run is kept, and it rebuilds every branch.
+  cancel-in-progress: false
 
 jobs:
   build:
