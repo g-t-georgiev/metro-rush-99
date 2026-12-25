@@ -1,4 +1,4 @@
-import type { Level } from '@metro/content';
+import { type Level, missionMarkers, stopsOf } from '@metro/content';
 import type { CityBake } from '@metro/sim/game/cityBake';
 import { missionsFromLevel } from '@metro/sim/game/missions';
 import { RaceGate, raceCourse } from '@metro/sim/game/raceGates';
@@ -24,23 +24,27 @@ const GATE_SNAP = Math.PI / 36;
 /** The mission's gates in order, from the game's own rules. */
 export function missionGates(level: Level, bake: CityBake, missionId: string): PlanGate[] {
   const def = level.missions.find((m) => m.id === missionId);
+  const markers = new Set(level.entities.flatMap((e) => (e.kind === 'marker' ? [e.id] : [])));
+  if (def && missionMarkers(def).some((id) => !markers.has(id))) return [];
   // Built from this one mission, so a broken one elsewhere does not hide it.
   const mission = def && missionsFromLevel({ ...level, missions: [def] })[0];
   if (!def || !mission) return [];
-  return raceCourse(mission, bake.roadGraph).gates.map((g: RaceGate, i) => ({
-    id: def.checkpoints[i],
+  // Each step of a mission of several has a course of its own.
+  const runs = (mission.stages ?? [mission]).map((run, i) => ({ run, ids: def.steps ? def.steps[i].goals.flatMap(stopsOf) : def.checkpoints }));
+  return runs.flatMap(({ run, ids }) => raceCourse(run, bake.roadGraph).gates.map((g: RaceGate, i) => ({
+    id: ids[i],
     x: g.x,
     z: g.z,
     radius: g.radius,
     nx: g.nx,
     nz: g.nz,
     halfM: g.reachM + g.radius,
-  }));
+  })));
 }
 
 /** The mission whose gate a marker is: the one shown if it goes through there, else the first that does. */
 export function gateMission(doc: LevelDoc, markerId: string, shownId: string | null): string | null {
-  const through = (doc.missions ?? []).filter((m) => m.checkpoints?.includes(markerId));
+  const through = (doc.missions ?? []).filter((m) => m.checkpoints?.includes(markerId) || m.steps?.some((s) => s.goals.some((g) => stopsOf(g).includes(markerId))));
   return (through.find((m) => m.id === shownId) ?? through[0])?.id ?? null;
 }
 

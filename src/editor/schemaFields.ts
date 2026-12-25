@@ -16,7 +16,9 @@ interface ZDef {
   items?: Array<{ _zod: { def: ZDef } }>;
   shape?: Record<string, { _zod: { def: ZDef }; description?: string }>;
   options?: Array<{ _zod: { def: ZDef } }>;
-  element?: { _zod: { def: ZDef } };
+  element?: Schema;
+  discriminator?: string;
+  checks?: Array<{ _zod: { def: { check: string; minimum?: number; value?: number; inclusive?: boolean } } }>;
 }
 
 export interface FieldSpec {
@@ -33,10 +35,41 @@ export interface FieldSpec {
   variants?: string[];
   /** A nested object's own fields. */
   fields?: FieldSpec[];
+  /** The least a number may be, or the fewest items a list may have. */
+  least?: number;
+  /** A list's items: text, or objects with these fields. */
+  each?: FieldSpec[] | 'string';
+  /** A list whose items are one of several blocks, told apart by `type`. */
+  blocks?: { type: string; fields: FieldSpec[] }[];
   description?: string;
 }
 
 type Schema = { _zod: { def: ZDef }; description?: string };
+
+/** The least number that the checks allow: the bound itself, or 1 above one that is left out. */
+function leastOf({ checks = [] }: ZDef): number | undefined {
+  for (const { _zod } of checks) {
+    const { check, minimum, value, inclusive } = _zod.def;
+    if (check === 'min_length') return minimum;
+    if (check === 'greater_than' && value !== undefined) return inclusive ? value : value + 1;
+  }
+  return undefined;
+}
+
+/** What the items of a list are, for lists a form can show item by item. */
+function itemsOf({ element }: ZDef): Pick<FieldSpec, 'each' | 'blocks'> {
+  if (!element) return {};
+  const item = unwrap(element);
+  if (item.type === 'string') return { each: 'string' };
+  if (item.type === 'object' && item.shape) return { each: shapeFields(item.shape) };
+  if (item.type !== 'union' || item.discriminator !== 'type') return {};
+  return {
+    blocks: (item.options ?? []).map((option) => {
+      const { type, ...rest } = unwrap(option).shape ?? {};
+      return { type: String(type?._zod.def.values?.[0]), fields: shapeFields(rest) };
+    }),
+  };
+}
 
 /** Strips optional, default and similar wrappers. */
 function unwrap(schema: Schema): ZDef {
@@ -74,6 +107,8 @@ function shapeFields(shape: NonNullable<ZDef['shape']>, skip: readonly string[] 
           items: def.type === 'tuple' ? (def.items ?? []).map((i) => i._zod.def.type) : undefined,
           variants: def.type === 'union' ? (def.options ?? []).map((o) => unwrap(o).type) : undefined,
           fields: def.type === 'object' && def.shape ? shapeFields(def.shape) : undefined,
+          least: leastOf(def),
+          ...itemsOf(def),
           description: schema.description,
         };
       });

@@ -1,4 +1,4 @@
-import { ContentFormat, formatContentJson, SURFACE_MATERIAL_IDS } from '@metro/content';
+import { ContentFormat, formatContentJson, ONE_STEP_FIELDS, SURFACE_MATERIAL_IDS } from '@metro/content';
 import { ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { groundHeightAt, ROAD_HALF_WIDTH_M } from '@metro/sim/game/cityBake';
 import { DEFAULT_CHECKPOINT_RADIUS_M } from '@metro/sim/game/missions';
@@ -15,9 +15,12 @@ import { outlineBounds, placeBar, SelectionBar } from './SelectionBar';
 import { ShortcutList } from './ShortcutList';
 import { gateHandles, gateMission, gateWith, missionGates, PlanGate, resetGate, setGateYaw, turnGate, widenGate } from './gateEdits';
 import { Inspector } from './Inspector';
+import { missionChoices, populationChoices } from './fieldChoices';
+import { MissionBlocks } from './MissionBlocks';
+import { nextStep, splitIntoSteps, whyOneStep } from './stepEdits';
 import { SchemaForm } from './SchemaForm';
 import { levelFields, missionFields, populationFields } from './schemaFields';
-import { errorTarget, levelWarnings } from './levelWarnings';
+import { errorTarget, levelWarnings, missionFault } from './levelWarnings';
 import {
   addMission,
   addRoad,
@@ -50,7 +53,7 @@ import {
   roadList,
   snapRoad,
 } from './levelEdits';
-import { bundledLevelFile, openLevelData } from './levelSource';
+import { bundledLevelFile, checkedEdit, openLevelData } from './levelSource';
 import {
   addArea,
   addPath,
@@ -1330,7 +1333,7 @@ export function EditorApp() {
                       <option value="">(pick or click to start)</option>
                       {(doc.missions ?? []).map((m) => (
                         <option key={m.id} value={m.id}>
-                          {m.title} ({m.kind}, {(m.checkpoints ?? []).length})
+                          {m.title} ({m.steps ? `${m.steps.length} steps` : `${m.kind}, ${(m.checkpoints ?? []).length}`})
                         </option>
                       ))}
                     </select>
@@ -1698,7 +1701,7 @@ export function EditorApp() {
                 value={doc as Record<string, unknown>}
                 labelPrefix="level "
                 choicesFor={(path) => (path === 'theme' ? THEMES.map((t) => t.id) : undefined)}
-                onSet={(key, value) => commit(setLevelField(doc, key, value))}
+                onSet={(key, value) => commit(checkedEdit(setLevelField(doc, key, value)))}
               />
             </section>
           )}
@@ -1715,8 +1718,8 @@ export function EditorApp() {
                 fields={populationFields()}
                 value={(doc.population ?? {}) as Record<string, unknown>}
                 labelPrefix="population "
-                choicesFor={(path) => (path === 'police.prefab' ? POLICE_CARS : undefined)}
-                onSet={(key, value) => commit(setPopulationField(doc, key, value))}
+                choicesFor={populationChoices}
+                onSet={(key, value) => commit(checkedEdit(setPopulationField(doc, key, value)))}
               />
             </section>
           )}
@@ -1750,7 +1753,7 @@ export function EditorApp() {
                       }`}
                     >
                       <span className="font-semibold">{m.title}</span>
-                      <span className="text-slate-500 text-xs"> · {m.kind} · {(m.checkpoints ?? []).length} checkpoints</span>
+                      <span className="text-slate-500 text-xs"> · {m.kind} · {m.steps ? `${m.steps.length} steps` : `${(m.checkpoints ?? []).length} checkpoints`}</span>
                     </button>
                     <button type="button" aria-label={`move ${m.id} up`} className="px-1 text-slate-500 hover:text-amber-300" onClick={() => commit(shiftMission(doc, i, -1))}>
                       ↑
@@ -1765,17 +1768,30 @@ export function EditorApp() {
                 const m = doc.missions![missionIndex];
                 return (
                   <div className="space-y-2 pt-2 border-t border-slate-800" data-testid="mission-form">
+                    {level?.missions[missionIndex] && (
+                      <MissionBlocks
+                        mission={level.missions[missionIndex]}
+                        faults={opened.errors.filter((e) => errorTarget(e).mission === missionIndex).map(missionFault)}
+                        doubts={warnings.filter((w) => w.mission === missionIndex).map((w) => w.message)}
+                      />
+                    )}
+                    {!m.steps && !whyOneStep(m) && (
+                      <button type="button" className="text-xs px-2 py-0.5 border border-slate-700 hover:border-amber-400" onClick={() => commit(checkedEdit(splitIntoSteps(doc, missionIndex)), 'Split into steps')}>
+                        Split into steps
+                      </button>
+                    )}
                     <SchemaForm
-                      fields={missionFields().filter((f) => f.key !== 'checkpoints')}
+                      fields={missionFields().filter((f) => (m.steps ? !ONE_STEP.has(f.key) || f.key in m : f.key !== 'checkpoints' && f.key !== 'steps'))}
                       value={m as Record<string, unknown>}
                       labelPrefix="mission "
-                      choicesFor={(path) => (path === 'start' ? markerIds : undefined)}
+                      choicesFor={(path) => missionChoices(path, markerIds)}
+                      newItem={(path, items) => (path === 'steps' ? nextStep(items as { id: string }[], m.start) : undefined)}
                       onSet={(key, value) => {
-                        commit(setMissionField(doc, missionIndex, key, value));
+                        commit(checkedEdit(setMissionField(doc, missionIndex, key, value)));
                         if (key === 'id' && typeof value === 'string') setMissionId(value);
                       }}
                     />
-                    <div className="flex items-center">
+                    {!m.steps && <div className="flex items-center">
                       <span className="text-xs text-slate-400">Checkpoints</span>
                       <button
                         type="button"
@@ -1785,7 +1801,7 @@ export function EditorApp() {
                       >
                         {toolName === 'checkpoint' ? 'Done picking' : 'Pick on plan'}
                       </button>
-                    </div>
+                    </div>}
                     {toolName === 'checkpoint' && (
                       <p className="text-xs text-pink-200/80">Click a marker to add it, or empty ground to add a new marker there.</p>
                     )}
@@ -1919,10 +1935,8 @@ const SIDE_TABS: Array<[SideTab, string]> = [
   ['surface', 'Surface'],
   ['profile', 'Profile'],
 ];
-const POLICE_CARS = GAME_CONTENT.all(ContentFormat.Vehicle)
-  .filter((v) => v.roles.includes('police'))
-  .map((v) => v.id)
-  .sort();
+/** Mission fields that a mission of several steps has in its steps instead. */
+const ONE_STEP = new Set<string>([...ONE_STEP_FIELDS, 'checkpoints', 'timeLimitSec']);
 const TOOLS: Array<[ToolName, string, string]> = [
   ['pan', 'Pan', 'v'],
   ['select', 'Select', 's'],

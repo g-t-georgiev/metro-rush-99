@@ -11,14 +11,22 @@ const TUPLE_LABELS: Record<string, string[]> = {
   range2: ['min', 'max'],
 };
 
-/** A value to start an optional field with when the user adds it. */
-export function starterValue(f: FieldSpec): unknown {
+/** Fixed choices for a text field (a prefab id, a marker id), by dotted path (`police.prefab`). */
+type ChoicesFor = (path: string) => string[] | undefined;
+
+/** An object with only the fields it has to have, each with a value the schema takes. */
+const starterObject = (fields: readonly FieldSpec[], choicesFor?: ChoicesFor, path = '') =>
+  Object.fromEntries(fields.filter((c) => !c.optional).map((c) => [c.key, starterValue(c, choicesFor, path)]));
+
+/** A value to start an optional field with when the user adds it; `path` is where the field is. */
+export function starterValue(f: FieldSpec, choicesFor?: ChoicesFor, path = ''): unknown {
   if (f.defaultValue !== undefined) return structuredClone(f.defaultValue);
+  const at = `${path}${f.key}`;
   switch (f.type) {
     case 'number':
-      return 0;
+      return f.least ?? 0;
     case 'string':
-      return '';
+      return choicesFor?.(at)?.[0] ?? '';
     case 'boolean':
       return false;
     case 'enum':
@@ -26,14 +34,22 @@ export function starterValue(f: FieldSpec): unknown {
     case 'tuple':
       return (f.items ?? []).map(() => 0);
     case 'array':
-      return [];
+      return Array.from({ length: f.least ?? 0 }, () => starterItem(f, choicesFor, path));
     case 'object':
-      return Object.fromEntries((f.fields ?? []).filter((c) => !c.optional).map((c) => [c.key, starterValue(c)]));
+      return starterObject(f.fields ?? [], choicesFor, `${at}.`);
     case 'union':
       return f.variants?.includes('number') ? 0 : {};
     default:
       return {};
   }
+}
+
+/** A new item for a list; of the block `type` where it has several. */
+function starterItem(f: FieldSpec, choicesFor?: ChoicesFor, path = '', type = f.blocks?.[0].type): unknown {
+  const at = `${path}${f.key}`;
+  const block = f.blocks?.find((b) => b.type === type);
+  if (block) return { type, ...starterObject(block.fields, choicesFor, `${at}.`) };
+  return Array.isArray(f.each) ? starterObject(f.each, choicesFor, `${at}.`) : (choicesFor?.(at)?.[0] ?? '');
 }
 
 export const inputClass = 'w-full min-w-0 bg-slate-950 border border-slate-700 px-1.5 py-1 text-xs font-mono text-slate-100';
@@ -103,14 +119,106 @@ function JsonInput({ value, onCommit, label }: { value: unknown; onCommit: (v: u
   );
 }
 
+const smallButton = 'px-1 text-xs text-slate-500 hover:text-amber-300 disabled:opacity-30';
+
+/** A list, item by item: text, objects, or blocks of several types. */
+function ListEditor({ field, items, label, path, choicesFor, newItem, onChange }: { field: FieldSpec; items: unknown[]; label: string; path: string; onChange: (items: unknown[]) => void } & Pick<SchemaFormProps, 'choicesFor' | 'newItem'>) {
+  const at = `${path}${field.key}`;
+  const put = (i: number, item: unknown) => onChange(items.map((old, j) => (j === i ? item : old)));
+  const swap = (i: number, by: -1 | 1) => onChange(items.map((old, j) => (j === i ? items[i + by] : j === i + by ? items[i] : old)));
+  const add = (type?: string) => onChange([...items, (type === undefined && newItem?.(at, items)) || starterItem(field, choicesFor, path, type)]);
+  return (
+    <ol className="space-y-2 border-l border-slate-700 pl-3 ml-1">
+      {items.map((item, i) => {
+        const name = `${label}[${i}]`;
+        const record = item as Record<string, unknown>;
+        const fields = field.blocks ? (field.blocks.find((b) => b.type === record.type)?.fields ?? []) : field.each;
+        const choices = choicesFor?.(at);
+        return (
+          <li key={i} className="space-y-1">
+            <div className="flex items-center gap-1">
+              {Array.isArray(fields) ? (
+                <span className="flex-1 text-xs font-semibold text-slate-300">{field.blocks ? String(record.type) : `${i + 1}. ${record.title ?? record.id ?? ''}`}</span>
+              ) : (
+                <div className="min-w-0 flex-1">
+                  {choices ? (
+                    <select aria-label={name} className={inputClass} value={String(item)} onChange={(e) => put(i, e.target.value)}>
+                      {[...new Set([String(item), ...choices])].map((c) => (
+                        <option key={c}>{c}</option>
+                      ))}
+                    </select>
+                  ) : (
+                    <TextInput label={name} value={String(item)} onCommit={(v) => put(i, v)} />
+                  )}
+                </div>
+              )}
+              {!field.blocks && (
+                <>
+                  <button type="button" aria-label={`move ${name} up`} className={smallButton} disabled={i === 0} onClick={() => swap(i, -1)}>
+                    ↑
+                  </button>
+                  <button type="button" aria-label={`move ${name} down`} className={smallButton} disabled={i === items.length - 1} onClick={() => swap(i, 1)}>
+                    ↓
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                aria-label={`remove ${name}`}
+                title={items.length <= (field.least ?? 0) ? `At least ${field.least} needed` : 'Remove'}
+                className={smallButton}
+                disabled={items.length <= (field.least ?? 0)}
+                onClick={() => onChange(items.filter((_, j) => j !== i))}
+              >
+                ×
+              </button>
+            </div>
+            {Array.isArray(fields) && fields.length > 0 && (
+              <SchemaForm
+                fields={fields}
+                value={record}
+                choicesFor={choicesFor}
+                newItem={newItem}
+                labelPrefix={`${name}.`}
+                path={`${at}.`}
+                onSet={(k, v) => {
+                  const next = { ...record };
+                  if (v === undefined) delete next[k];
+                  else next[k] = v;
+                  put(i, next);
+                }}
+              />
+            )}
+          </li>
+        );
+      })}
+      <li>
+        {field.blocks ? (
+          <select aria-label={`add to ${label}`} className={inputClass} value="" onChange={(e) => add(e.target.value)}>
+            <option value="">+ add…</option>
+            {field.blocks.map((b) => (
+              <option key={b.type}>{b.type}</option>
+            ))}
+          </select>
+        ) : (
+          <button type="button" aria-label={`add to ${label}`} className="text-xs text-slate-500 hover:text-amber-300" onClick={() => add()}>
+            + add
+          </button>
+        )}
+      </li>
+    </ol>
+  );
+}
+
 export interface SchemaFormProps {
   fields: FieldSpec[];
   value: Record<string, unknown>;
   onSet: (key: string, value: unknown) => void;
-  /** Fixed choices for a text field (a prefab id, a marker id), by dotted path (`police.prefab`). */
-  choicesFor?: (path: string) => string[] | undefined;
+  choicesFor?: ChoicesFor;
   /** The value an optional field starts with when added; falls back to its default or an empty value. */
   starter?: (f: FieldSpec) => unknown;
+  /** A new item for the list at this path; falls back to one with only what the schema asks for. */
+  newItem?: (path: string, items: readonly unknown[]) => unknown;
   /** Prefix for input labels, so two forms on a page stay distinct. */
   labelPrefix?: string;
   /** Dotted path of this form inside its parent form. */
@@ -118,7 +226,7 @@ export interface SchemaFormProps {
 }
 
 /** A form for one object of the level, built from its schema fields. */
-export function SchemaForm({ fields, value: record, onSet, choicesFor, starter, labelPrefix = '', path = '' }: SchemaFormProps) {
+export function SchemaForm({ fields, value: record, onSet, choicesFor, starter, newItem, labelPrefix = '', path = '' }: SchemaFormProps) {
   const editor = (f: FieldSpec, value: unknown) => {
     const label = `${labelPrefix}${f.key}`;
     const choices = choicesFor?.(`${path}${f.key}`);
@@ -130,6 +238,7 @@ export function SchemaForm({ fields, value: record, onSet, choicesFor, starter, 
             fields={f.fields}
             value={obj}
             choicesFor={choicesFor}
+            newItem={newItem}
             labelPrefix={`${label}.`}
             path={`${path}${f.key}.`}
             onSet={(k, v) => {
@@ -141,6 +250,9 @@ export function SchemaForm({ fields, value: record, onSet, choicesFor, starter, 
           />
         </div>
       );
+    }
+    if ((f.each || f.blocks) && Array.isArray(value)) {
+      return <ListEditor field={f} items={value} label={label} path={path} choicesFor={choicesFor} newItem={newItem} onChange={(items) => onSet(f.key, items)} />;
     }
     if (choices) {
       return (
@@ -204,8 +316,9 @@ export function SchemaForm({ fields, value: record, onSet, choicesFor, starter, 
       {fields.map((f) => {
         const value = record[f.key];
         const present = value !== undefined;
-        if (present && f.type === 'object' && f.fields && value && typeof value === 'object' && !Array.isArray(value)) {
-          // A nested object takes the full width: its name on a row, its fields indented under it.
+        const nested = f.type === 'object' ? f.fields && value && typeof value === 'object' && !Array.isArray(value) : (f.each || f.blocks) && Array.isArray(value);
+        if (present && nested) {
+          // A nested object or list takes the full width: its name on a row, its fields indented under it.
           return (
             <div key={f.key} className="col-span-3 space-y-1">
               <div className="flex items-center">
@@ -240,7 +353,7 @@ export function SchemaForm({ fields, value: record, onSet, choicesFor, starter, 
                 type="button"
                 aria-label={`${labelPrefix}add ${f.key}`}
                 className="text-left text-xs text-slate-500 hover:text-amber-300"
-                onClick={() => onSet(f.key, starter?.(f) ?? starterValue(f))}
+                onClick={() => onSet(f.key, starter?.(f) ?? starterValue(f, choicesFor, path))}
               >
                 {f.defaultValue !== undefined ? `default ${JSON.stringify(f.defaultValue)} · set` : '+ add'}
               </button>

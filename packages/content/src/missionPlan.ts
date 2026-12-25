@@ -20,7 +20,7 @@ const POLICE_ON_CLOSED_STREETS = false;
 /** What a block can have a say in. Only one block of a step may control each. */
 export type Control = 'clock' | 'wreck' | 'cargo' | 'arrest' | 'police' | 'target' | 'target-far' | 'target-near' | 'route' | 'smashes' | 'stunts';
 
-const CONTROL_NAMES: Readonly<Record<Control, string>> = {
+export const CONTROL_NAMES: Readonly<Record<Control, string>> = {
   clock: 'set the time allowed',
   wreck: 'decide what a wreck means',
   cargo: 'judge the cargo',
@@ -35,7 +35,7 @@ const CONTROL_NAMES: Readonly<Record<Control, string>> = {
 };
 
 /** What each block controls. A new kind of block must be listed here. */
-const CONTROLS: Readonly<Record<Goal['type'] | Limit['type'], readonly Control[]>> = {
+export const CONTROLS: Readonly<Record<Goal['type'] | Limit['type'], readonly Control[]>> = {
   gates: ['route'],
   smash: ['smashes'],
   stunts: ['stunts'],
@@ -97,6 +97,12 @@ export function stepClashes(step: MissionStep): string[] {
   return out;
 }
 
+/** What a step's blocks may do but hardly should: they work together, though the player will wonder. */
+export function stepDoubts(step: MissionStep): string[] {
+  const following = step.goals.some((g) => g.type === 'follow');
+  return following && step.scene.police === 'hunt' ? ['police who hunt will chase the player away from the car to follow'] : [];
+}
+
 /** The least time any difficulty written down allows; Infinity without a limit. */
 function shortestTime(step: MissionStep): number {
   const times = step.limits.flatMap((l) => (l.type !== 'time' ? [] : typeof l.sec === 'number' ? [l.sec] : Object.values(l.sec)));
@@ -139,7 +145,7 @@ const blocksOfStep = (m: Pick<LevelMission, 'start' | 'carClass'>, { id, start, 
 });
 
 /** What a mission written by its `kind` says about its one step; one with `steps` says it there. */
-const ONE_STEP_FIELDS = ['laps', 'rivals', 'targetSmashCount', 'fragility', 'copCount', 'escapeSec', 'police', 'policeShift', 'arrest', 'targetScore', 'tail'] as const;
+export const ONE_STEP_FIELDS = ['laps', 'rivals', 'targetSmashCount', 'fragility', 'copCount', 'escapeSec', 'police', 'policeShift', 'arrest', 'targetScore', 'tail'] as const;
 
 /** What is wrong with a mission's list of steps itself, whatever its blocks; empty when it is fine. */
 export function stepListFaults(m: LevelMission): string[] {

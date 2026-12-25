@@ -391,6 +391,13 @@ skill says something else, these rules win:
   id), whatever the difficulty, until the mission is won. A rewind never goes back past a finished
   step. What a list of steps may not hold is in `stepListFaults` (`missionPlan.ts`); the markers of any
   mission come from `missionMarkers`.
+  In the editor `MissionBlocks.tsx` shows what a mission is made of (words in `missionWords.ts`: a new
+  block needs its line there) with its clashes; blocks that go together but hardly should are
+  `stepDoubts` in `missionPlan.ts`, shown as warnings. The forms edit any list of the schema item by item
+  and any union told apart by `type` as blocks (`each`, `blocks`, `least` of a `FieldSpec`), so a new
+  block shows up by itself; ids to choose from are in `fieldChoices.ts`. A level whose parts only do not
+  fit together stays open to be mended; `checkedEdit` refuses an edit that the schema does not take.
+  `splitIntoSteps` (`stepEdits.ts`) makes a mission of one step the first of two.
   What an arrest leads to is the mission's `arrest` (`off`, `failed`, `restart-nearby`; left
   out: `failed` in an escape, else none): `arrestResult` in `mission/arrest.ts` says which rule
   holds now, free roam's included, and `copBeside` is the one test for being caught.
