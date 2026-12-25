@@ -2,6 +2,7 @@ import { ECSWorld, EntityId, System, SystemContext } from '@metro/shared';
 import { clamp, type Vec3, vec3 } from '../engine/math';
 import { AgentPhysicsBody, restRideHeight, StaticCollider } from '../engine/physics';
 import type { CitySim } from '../game/citySim';
+import { RACER_CHARACTERS } from '../game/content/racerCharacters';
 import { RACER_TUNING } from '../game/content/racerTuning';
 import { AgentDresser, vehicleShadow } from '../game/prefabs';
 import { findRoadPath, nearestRoadNode, planRoadRoute } from '../game/roadRoute';
@@ -35,7 +36,6 @@ import {
   PedestrianBrainComponent,
   PlayerVehicleComponent,
   RoamerBrainComponent,
-  RoamerPersonality,
   SteeringComponent,
 } from './components';
 import { CityResource, MissionResource } from './resources';
@@ -93,14 +93,6 @@ export interface RoamerTelemetrySummary {
   assetBudgetMax: number;
   candidate: RoamerChallengeCandidate | null;
   challenge: RoamerChallengeState | null;
-}
-
-function personalityForIndex(i: number): RoamerPersonality {
-  return {
-    aggression: clamp(0.32 + ((i * 37) % 68) / 100, 0.25, 0.98),
-    corneringLine: clamp(0.45 + ((i * 53) % 55) / 100, 0.4, 0.99),
-    topSpeedFactor: clamp(0.88 + ((i * 29) % 30) / 100, 0.85, 1.18),
-  };
 }
 
 /**
@@ -244,7 +236,7 @@ export class RoamerDirectorSystem extends System {
         topSpeedMs: brain.baseSpeedMs * 1.24,
         mu: 1.02,
         brakeDecelMs2: 11.0,
-        corneringConfidence: 0.92 + brain.personality.corneringLine * 0.12,
+        corneringConfidence: 0.92 + brain.personality.cornering * 0.12,
       });
       this.challengeRibbons.set(roamerId, { ribbon, profile });
     } else {
@@ -318,13 +310,13 @@ export class RoamerDirectorSystem extends System {
         rideHeight: restRideHeight(spec),
       };
       const kin = new KinematicBodyComponent(body, null);
-      const personality = personalityForIndex(i);
+      const { street: personality } = RACER_CHARACTERS[i % RACER_CHARACTERS.length];
       const brain = new RoamerBrainComponent(
         `roamer-${i + 1}`,
         ROAMER_CALLSIGNS[i % ROAMER_CALLSIGNS.length],
         spec.id,
         personality,
-        clamp((spec.topSpeedMs * 0.65) * personality.topSpeedFactor, 17, 36),
+        clamp((spec.topSpeedMs * 0.65) * personality.topSpeed, 17, 36),
       );
       brain.destNodeId = nextNode.id;
       brain.assetReady = true;
@@ -679,7 +671,7 @@ export class RoamerDirectorSystem extends System {
           brain.drafting = decision.drafting;
           const aimPt = sampleCorridorPoint(lookSample, decision.lateralOffsetM);
           const nextPt = sampleCorridorPoint(afterSample, decision.lateralOffsetM);
-          const cornerAccel = 6.8 + brain.personality.corneringLine * 4.2;
+          const cornerAccel = 6.8 + brain.personality.cornering * 4.2;
           const way = this.pastCars(city, brain, kin.body, aimPt);
           steer.seek(way.x, way.z, Math.min(decision.targetSpeedMs, way.limitMs), 3.6, cornerAccel);
           steer.then(nextPt.x, nextPt.z);
@@ -692,7 +684,7 @@ export class RoamerDirectorSystem extends System {
         brain.overtaking = false;
         brain.drafting = false;
         const paceBoost = brain.challenged ? 1.18 : 1.0;
-        const cornerAccel = 6.5 + brain.personality.corneringLine * 4.5;
+        const cornerAccel = 6.5 + brain.personality.cornering * 4.5;
         const way = this.pastCars(city, brain, kin.body, wp);
         steer.seek(way.x, way.z, Math.min(brain.baseSpeedMs * paceBoost, way.limitMs), 3.4, cornerAccel);
         const nextWp = brain.route[brain.routeIndex + 1];

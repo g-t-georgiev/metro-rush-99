@@ -7,6 +7,7 @@ import {
   Level,
   pickOne,
   pickWeighted,
+  RacerCharacter,
   PedestrianPrefab,
   sampleRange,
   Theme,
@@ -14,6 +15,7 @@ import {
 } from '@metro/content';
 import { buildVehicleRoster, VehicleArchetypeSpec } from '../vehicles';
 import { DEFAULT_LEVEL_ID, getLevel } from './levels';
+import { racerCharacter } from './racerCharacters';
 import { DEFAULT_THEME_ID, getTheme, resolveColorRef } from './themes';
 import { PEOPLE_TUNING } from './peopleTuning';
 import { trafficProfile } from './trafficProfiles';
@@ -39,6 +41,7 @@ export interface RivalSpawn {
   speedMs: number;
   /** Races only in class races of this class; null for the open races. */
   carClass: CarClass | null;
+  character: RacerCharacter;
 }
 
 /** The car to follow in a `tail` mission. */
@@ -127,7 +130,7 @@ export function resolvePopulation(level: Level, catalog: ContentCatalog, theme?:
   const police: VehicleArchetypeSpec[] = [];
   if (pop.police) for (let i = 0; i < pop.police.count; i++) police.push(vehicle(pop.police.prefab));
 
-  const rivals: RivalSpawn[] = (pop.rivals ?? []).map((r) => ({ name: r.name, spec: vehicle(r.prefab), speedMs: r.speedMs, carClass: r.class ?? null }));
+  const rivals: RivalSpawn[] = (pop.rivals ?? []).map((r) => ({ name: r.name, spec: vehicle(r.prefab), speedMs: r.speedMs, carClass: r.class ?? null, character: racerCharacter(r.character) }));
 
   const tailTargets: TailTargetSpawn[] = [];
   for (const m of level.missions) if (m.tail) tailTargets.push({ missionId: m.id, spec: vehicle(m.tail.prefab) });

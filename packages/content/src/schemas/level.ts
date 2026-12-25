@@ -286,6 +286,8 @@ export const Level = z.strictObject({
             name: z.string().min(1).max(30),
             prefab: Id,
             speedMs: Positive.describe('top racing speed, m/s'),
+            /** How they drive (`content/catalog/characters/`); without one, `steady`. */
+            character: Id.optional(),
             /** Races only in class races of this class; without one, in the open races. */
             class: z.enum(CAR_CLASSES).optional(),
           }),

@@ -6,6 +6,7 @@ export * from './schemas/level';
 export * from './schemas/passing';
 export * from './schemas/pedestrian';
 export * from './schemas/policeTuning';
+export * from './schemas/racerCharacter';
 export * from './schemas/peopleTuning';
 export * from './schemas/racerTuning';
 export * from './schemas/sound';

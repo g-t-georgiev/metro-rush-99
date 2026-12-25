@@ -394,6 +394,12 @@ export function courseDistance(course: RaceCourse, p: Readonly<Pick<GateProgress
   return done + project(leg, x, z, p.lap === 1 && p.checkpointIndex === 0).m;
 }
 
+/** How long the whole race is. */
+export function courseLength(course: RaceCourse): number {
+  const sum = (legs: readonly Leg[]): number => legs.reduce((m, leg) => m + leg.lengthM, 0);
+  return sum(course.legs) + (course.wrap ? (course.laps - 1) * (course.wrap.lengthM + sum(course.legs.slice(1))) : 0);
+}
+
 /** Tells a racer on a course with one-way gates when they drive it backwards. */
 export function watchWrongWay(course: RaceCourse, p: GateProgress, ax: number, az: number, bx: number, bz: number): void {
   if (!course.directional || p.finished) return;
