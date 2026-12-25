@@ -169,6 +169,8 @@ export class Simulation {
   private readonly replaySamplesActive: ReplayCarSampleInput[] = [];
   private readonly replayQuatScratch = quat.identity();
   private readonly replayUpAxis = { x: 0, y: 1, z: 0 };
+  /** The replay's slots whose police car is a wreck. */
+  private readonly replayWrecks = new Set<number>();
   private prevReplayGear: number | null = null;
   private prevReplayThrottle = 0;
   private prevReplayDrifting = false;
@@ -585,6 +587,7 @@ export class Simulation {
       );
     }
 
+    this.replayWrecks.clear();
     this.prevReplayGear = null;
     this.prevReplayThrottle = 0;
     this.prevReplayDrifting = false;
@@ -772,6 +775,8 @@ export class Simulation {
       }
     }
 
+    this.recordReplayWrecks();
+
     // AI car collisions within tracked replay slots.
     const agentCrashes = this.ecs.events.read(AgentCrashEvent);
     for (let i = 0; i < agentCrashes.length; i++) {
@@ -809,6 +814,19 @@ export class Simulation {
     if (this.raceReplay.shouldCapture(this.elapsedTime)) {
       this.captureReplayFrame();
     }
+  }
+
+  /** Notes when a police car becomes a wreck, and when it is whole again. */
+  private recordReplayWrecks(): void {
+    this.replaySlotEntities.forEach((eid, slot) => {
+      if (eid === null || !this.ecs.hasEntity(eid)) return;
+      const wrecked = this.ecs.getComponent(eid, PoliceBrainComponent)?.wrecked ?? false;
+      if (wrecked === this.replayWrecks.has(slot)) return;
+      if (wrecked) this.replayWrecks.add(slot);
+      else this.replayWrecks.delete(slot);
+      const { x, y, z } = this.ecs.requireComponent(eid, KinematicBodyComponent).body.position;
+      this.raceReplay.recordEvent(this.elapsedTime, wrecked ? 'wrecked' : 'repaired', slot, x, y, z);
+    });
   }
 
   private captureReplayFrame(): void {

@@ -44,6 +44,7 @@ import { courseDistance } from '@metro/sim/game/raceGates';
 import { GhostChoice, TimeTrialSession } from './timeTrial';
 import { PredictedCar } from '@metro/sim/sim/predictedCar';
 import { RaceReplayPlayer, ReplayCarPose, ReplayEventRecord } from '@metro/sim/sim/raceReplay';
+import { showDamage } from '../ecs/wreckLook';
 import { ReplayCameraDirector, ReplayCameraMode, ReplayShotKind } from '@metro/sim/sim/replayDirector';
 import { Simulation } from '@metro/sim/sim/Simulation';
 import { GarageCustomization, GarageSettingsService } from './services/GarageSettings';
@@ -63,7 +64,7 @@ import { AgentCrashEvent, AgentPropSmashEvent, HonkEvent, PoliceRadioEvent, Shou
 import { PEOPLE_TUNING } from '@metro/sim/game/content/peopleTuning';
 import { honkVolume } from '@metro/sim/game/honkRules';
 import { policeRadioLine } from './policeRadio';
-import { policeSmoke } from './policeSmoke';
+import { policeSmoke, replayWreckSmoke } from './policeSmoke';
 import { collectWorldSounds, musicIntensity } from './worldSounds';
 import { findStation } from './content/stations';
 import { AudioPreference } from './services/AudioPreference';
@@ -2119,6 +2120,7 @@ export class GameWorld {
       remote.brake = pose.braking ? 1 : 0;
       remote.headlightsOn = pose.headlightsOn;
       remote.isDrifting = pose.drifting;
+      showDamage(remote, pose.deformLevels, rp.isWrecked(slot));
     }
   }
 
@@ -2245,6 +2247,7 @@ export class GameWorld {
     if (rp.playing && rp.playbackSpeed < 0) {
       this.particles.stepReverse(stepDelta);
     } else if (stepDelta > 0) {
+      replayWreckSmoke(this.ecs, this.camera.position, this.puffDamageSmoke);
       this.particles.update(stepDelta);
     }
     this.particles.upload(this.renderer);

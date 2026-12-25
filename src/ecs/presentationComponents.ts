@@ -98,6 +98,8 @@ export class RemoteVehicleComponent extends Component {
   public brake = 0;
   public headlightsOn = false;
   public headlightsKnown = false;
+  /** Broken down for good: every lamp is out. */
+  public wrecked = false;
   public remoteGhosted = false;
   public ghostReason: 'menu' | 'speedzone' | 'phase' | null = null;
   public phaseAgeSec = 0;

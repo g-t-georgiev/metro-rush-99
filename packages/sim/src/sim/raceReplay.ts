@@ -48,7 +48,10 @@ export type ReplayEventTag =
   | 'tireSmokeBurst'
   | 'gearShift'
   | 'exhaustBackfire'
-  | 'partDetach';
+  | 'partDetach'
+  /** A police car broke down for good, and was put back in order. */
+  | 'wrecked'
+  | 'repaired';
 
 export interface ReplayEventRecord {
   timeSec: number;
@@ -636,12 +639,14 @@ export class RaceReplayPlayer {
   private readonly interpPoses: ReplayCarPose[];
   private readonly decodePosMm: Int32Array;
   private readonly scratchEvents: ReplayEventRecord[] = [];
+  private readonly wrecks: readonly ReplayEventRecord[];
 
   private loadedFrameA = -1;
   private loadedFrameB = -1;
 
   constructor(recording: RaceReplayRecording) {
     this.data = recording;
+    this.wrecks = recording.events.filter((e) => e.tag === 'wrecked' || e.tag === 'repaired');
     this.stateA = Array.from({ length: MAX_REPLAY_CARS }, (_, s) => createEmptyReplayPose(s));
     this.stateB = Array.from({ length: MAX_REPLAY_CARS }, (_, s) => createEmptyReplayPose(s));
     this.interpPoses = Array.from({ length: MAX_REPLAY_CARS }, (_, s) => createEmptyReplayPose(s));
@@ -656,6 +661,13 @@ export class RaceReplayPlayer {
   public getCarPose(slot: number): Readonly<ReplayCarPose> | null {
     if (slot < 0 || slot >= MAX_REPLAY_CARS) return null;
     return this.interpPoses[slot].active ? this.interpPoses[slot] : null;
+  }
+
+  /** Whether a car stands wrecked at this moment of the replay, whichever way it is played or wound to. */
+  public isWrecked(slot: number): boolean {
+    let wrecked = false;
+    for (const e of this.wrecks) if (e.carSlot === slot && e.timeSec <= this.currentTimeSec) wrecked = e.tag === 'wrecked';
+    return wrecked;
   }
 
   public getRoster(): readonly ReplayCarRosterEntry[] {
