@@ -199,10 +199,10 @@ describe('the player’s mission', () => {
   });
 
   test('over the line before the clock ran out in the same step still wins', () => {
-    const inTime = new MissionManager([mission(straight('blitz'), { timeLimitByTier: { amateur: 1.802 } })]);
+    const inTime = new MissionManager([mission(straight('blitz'), { timeLimitByTier: { normal: 1.802 } })]);
     run(inTime, [[0, 0], [0, -200]], 50);
     expect(inTime.state).toBe('completed');
-    const late = new MissionManager([mission(straight('blitz'), { timeLimitByTier: { amateur: 1.798 } })]);
+    const late = new MissionManager([mission(straight('blitz'), { timeLimitByTier: { normal: 1.798 } })]);
     run(late, [[0, 0], [0, -200]], 50);
     expect(late.state).toBe('failed');
   });

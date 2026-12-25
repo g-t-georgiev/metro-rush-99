@@ -1,3 +1,4 @@
+import { DEFAULT_DIFFICULTY } from '@metro/content';
 import type { ECSWorld } from '@metro/shared';
 import {
   ActiveComponent,
@@ -112,7 +113,7 @@ function createRewindSlot(defaultMissionId: string): RewindSlot {
       lastSmashCount: 0,
       racePosition: 1,
       totalRacers: 1,
-      difficulty: 'amateur',
+      difficulty: DEFAULT_DIFFICULTY,
       cargo: 100,
       stuntScore: 0,
       escapeClearSec: 0,

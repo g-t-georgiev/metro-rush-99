@@ -1,0 +1,24 @@
+{
+  "$schema": "../../schema/difficulty.schema.json",
+  "format": "metro-rush/difficulty",
+  "version": 1,
+  "id": "easy",
+  "name": "Easy",
+  "description": "More time, softer crashes, and police who lose you sooner.",
+  "timeFactor": 1.18,
+  "damageFactor": 0.65,
+  "rivals": {
+    "topSpeedFactor": 0.92,
+    "steadied": true,
+    "levelM": 26,
+    "behindFullM": 210,
+    "aheadFullM": 150,
+    "aggression": 0.94,
+    "cornering": 0.92,
+    "corneringSpread": 0.08,
+    "braking": 1.04,
+    "throttle": 0.94,
+    "throttleEase": 0.12,
+    "hidden": {"slowDown": 0.14, "engine": 0.18, "grip": 0.09, "topSpeed": 0.05}
+  }
+}

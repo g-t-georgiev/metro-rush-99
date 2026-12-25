@@ -99,7 +99,7 @@ describe('driving through a roadblock', () => {
   }, 30_000);
 
   test('at chase speed 35 cm off the line mostly clips a car on the hardest, never on the easiest', () => {
-    const [easy, hard] = [runs('amateur', 30, 0.35), runs('professional', 30, 0.35)];
+    const [easy, hard] = [runs('easy', 30, 0.35), runs('hard', 30, 0.35)];
     expect(easy).toEqual(easy.map(() => 0));
     expect(easy.length).toBeGreaterThan(3);
     expect(hard.length).toBe(12);

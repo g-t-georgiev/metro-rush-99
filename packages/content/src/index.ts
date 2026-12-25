@@ -1,6 +1,7 @@
 export * from './kinds';
 export * from './taxonomy';
 export * from './schemas/common';
+export * from './schemas/difficulty';
 export * from './schemas/level';
 export * from './schemas/pedestrian';
 export * from './schemas/policeTuning';

@@ -66,6 +66,7 @@ import { policeSmoke } from './policeSmoke';
 import { collectWorldSounds, musicIntensity } from './worldSounds';
 import { findStation } from './content/stations';
 import { AudioPreference } from './services/AudioPreference';
+import { DifficultyPreference } from './services/DifficultyPreference';
 import { NetPreference } from './services/NetPreference';
 import { DifficultyTier, MissionManager, MissionProgressSnapshot } from '@metro/sim/game/missions';
 import {
@@ -575,6 +576,7 @@ export class GameWorld {
       onResolutionChanged: () => this.handleResize(),
     }, { ...DEFAULT_SETTINGS, ...this.audioPreference.load(), rearViewMirror: this.loadMirrorPreference() });
 
+    this.sim.setDifficulty(this.difficultyPreference.load());
     this.applyGarageCustomization(this.activeVehicleId);
 
     this.onlineRace = new OnlineRaceSync({
@@ -874,6 +876,7 @@ export class GameWorld {
 
   public setDifficulty(diff: DifficultyTier): void {
     this.sim.setDifficulty(diff);
+    this.difficultyPreference.save(diff);
     this.emitTelemetry();
   }
 
@@ -969,6 +972,7 @@ export class GameWorld {
 
   private readonly audioPreference = new AudioPreference();
   private readonly netPreference = new NetPreference();
+  private readonly difficultyPreference = new DifficultyPreference();
 
   /** White bodies per car for other players and ghosts (tinted by their colour), made on first use. */
   private readonly remoteBodyMeshes = new Map<string, GPUMesh>();

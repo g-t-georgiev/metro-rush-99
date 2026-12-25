@@ -1,0 +1,24 @@
+{
+  "$schema": "../../schema/difficulty.schema.json",
+  "format": "metro-rush/difficulty",
+  "version": 1,
+  "id": "hard",
+  "name": "Hard",
+  "description": "Little time, crashes that cost you, fast rivals, and roadblocks you have to slow down for.",
+  "timeFactor": 0.88,
+  "damageFactor": 1.35,
+  "rivals": {
+    "topSpeedFactor": 1.18,
+    "steadied": false,
+    "levelM": 16,
+    "behindFullM": 175,
+    "aheadFullM": 190,
+    "aggression": 1.05,
+    "cornering": 1.0,
+    "corneringSpread": 0.05,
+    "braking": 0.98,
+    "throttle": 0.99,
+    "throttleEase": 0.07,
+    "hidden": {"slowDown": 0.08, "engine": 0.24, "grip": 0.12, "topSpeed": 0.08}
+  }
+}

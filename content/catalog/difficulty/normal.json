@@ -1,0 +1,24 @@
+{
+  "$schema": "../../schema/difficulty.schema.json",
+  "format": "metro-rush/difficulty",
+  "version": 1,
+  "id": "normal",
+  "name": "Normal",
+  "description": "A fair race, and police who put up a fight.",
+  "timeFactor": 1.03,
+  "damageFactor": 1.0,
+  "rivals": {
+    "topSpeedFactor": 1.05,
+    "steadied": true,
+    "levelM": 21,
+    "behindFullM": 190,
+    "aheadFullM": 170,
+    "aggression": 1.0,
+    "cornering": 0.96,
+    "corneringSpread": 0.06,
+    "braking": 1.01,
+    "throttle": 0.965,
+    "throttleEase": 0.095,
+    "hidden": {"slowDown": 0.11, "engine": 0.21, "grip": 0.105, "topSpeed": 0.065}
+  }
+}

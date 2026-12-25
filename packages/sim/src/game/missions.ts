@@ -1,6 +1,7 @@
-import type { CarClass, DifficultyTier, Level, LevelEntity, MissionKind } from '@metro/content';
+import { type CarClass, DEFAULT_DIFFICULTY, type DifficultyTier, type Level, type LevelEntity, type MissionKind } from '@metro/content';
 import { Vec3 } from '../engine/math';
 import type { CityRoadGraph } from './cityBake';
+import { difficultyLevel } from './content/difficulty';
 import { DEFAULT_LEVEL } from './content/levels';
 import { advanceGates, courseDistance, forgetApproach, GateProgress, GateRules, gatesPassed, newGateProgress, RaceCourse, raceCourse, resetGateProgress, watchWrongWay } from './raceGates';
 
@@ -180,8 +181,11 @@ export function playerStartedDriving(throttle: number, forwardSpeedMs: number): 
 const SPAWN_HEIGHT_M = 0.85;
 /** Trigger radius for a checkpoint marker that gives none. */
 export const DEFAULT_CHECKPOINT_RADIUS_M = 14;
-/** Time-limit scale per tier when a mission gives one base limit. */
-const TIER_TIME_SCALE: Record<DifficultyTier, number> = { amateur: 1.18, professional: 0.88 };
+/** Exact limits, with one between easy's and hard's for a normal that was left out. */
+function exactLimits(limit: Partial<Record<DifficultyTier, number>>): Partial<Record<DifficultyTier, number>> {
+  const { easy, hard } = limit;
+  return easy === undefined || hard === undefined ? limit : { normal: (easy + hard) / 2, ...limit };
+}
 
 type MarkerPlacement = Extract<LevelEntity, { kind: 'marker' }>;
 
@@ -208,8 +212,8 @@ export function missionsFromLevel(level: Level): MissionDefinition[] {
       title: m.title,
       subtitle: m.subtitle ?? '',
       kind: m.kind,
-      timeLimitSec: typeof limit === 'number' ? limit : (limit.amateur ?? limit.professional ?? 0),
-      timeLimitByTier: typeof limit === 'number' ? undefined : limit,
+      timeLimitSec: typeof limit === 'number' ? limit : (limit.normal ?? limit.easy ?? limit.hard ?? 0),
+      timeLimitByTier: typeof limit === 'number' ? undefined : exactLimits(limit),
       laps: m.laps,
       hasRivals: m.rivals,
       carClass: m.carClass,
@@ -301,7 +305,7 @@ export class MissionManager {
   private tailCloseSec = 0;
   /** Tail: where the target was last step (for the HUD and the distance checks). */
   private tailPos: { x: number; z: number } | null = null;
-  public difficulty: DifficultyTier = 'amateur';
+  public difficulty: DifficultyTier = DEFAULT_DIFFICULTY;
 
   public onMissionCompleted: ((mission: MissionDefinition, elapsedSec: number, smashed: number, wonRace: boolean) => void) | null = null;
   public onCheckpointCleared: (() => void) | null = null;
@@ -366,7 +370,7 @@ export class MissionManager {
     const exact = mission.timeLimitByTier?.[this.difficulty];
     if (exact !== undefined) return exact;
     if (mission.timeLimitSec <= 0) return 0;
-    return Math.round(mission.timeLimitSec * TIER_TIME_SCALE[this.difficulty]);
+    return Math.round(mission.timeLimitSec * difficultyLevel(this.difficulty).timeFactor);
   }
 
   public startMissionById(id: string, currentPropsSmashed: number): MissionDefinition {

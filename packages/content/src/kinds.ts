@@ -138,12 +138,16 @@ export const MissionKind = {
 export type MissionKind = ValueOf<typeof MissionKind>;
 export const MISSION_KINDS = valuesOf(MissionKind);
 
+/** From the easiest up. Each has a file in `content/catalog/difficulty/`. */
 export const DifficultyTier = {
-  Amateur: 'amateur',
-  Professional: 'professional',
+  Easy: 'easy',
+  Normal: 'normal',
+  Hard: 'hard',
 } as const;
 export type DifficultyTier = ValueOf<typeof DifficultyTier>;
 export const DIFFICULTY_TIERS = valuesOf(DifficultyTier);
+/** What a new player starts on. */
+export const DEFAULT_DIFFICULTY: DifficultyTier = DifficultyTier.Normal;
 
 /** What a ground area is paved or planted with; it sets the drive surface and the minimap colour. */
 export const GroundSurface = {
@@ -220,6 +224,7 @@ export const ContentFormat = {
   Station: 'metro-rush/station',
   TrafficProfile: 'metro-rush/traffic-profile',
   PoliceTuning: 'metro-rush/police-tuning',
+  Difficulty: 'metro-rush/difficulty',
 } as const;
 export type ContentFormat = ValueOf<typeof ContentFormat>;
 export const CONTENT_FORMATS = valuesOf(ContentFormat);

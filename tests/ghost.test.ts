@@ -52,7 +52,7 @@ function recordSprint(): RunRecordingDTO {
   const rec = new RunRecorder(sim, {
     levelId: 'midtown',
     missionId: 'test-sprint',
-    difficulty: 'amateur',
+    difficulty: 'easy',
     vehicleId: 'kestrel_gt',
     grip: 1,
   });
@@ -204,7 +204,7 @@ describe('a rebuilt layout starts fresh records', () => {
       await store.connect('memory', []);
       // An old-layout row, left from before the rebuild.
       await store.saveTimeTrial(
-        { id: 'midtown.test-sprint.old-1', levelId: 'midtown', missionId: 'test-sprint', name: 'Old', vehicleId: 'kestrel_gt', difficulty: 'amateur', timeMs: 1, ghostId: 'ghost.old', createdAt: 1 },
+        { id: 'midtown.test-sprint.old-1', levelId: 'midtown', missionId: 'test-sprint', name: 'Old', vehicleId: 'kestrel_gt', difficulty: 'amateur' as never, timeMs: 1, ghostId: 'ghost.old', createdAt: 1 },
         { id: 'ghost.old', name: 'Old', vehicleId: 'kestrel_gt', timeMs: 1, track: { hz: 10, samples: [] } as never, createdAt: 1 },
       );
       const app = express();
@@ -224,10 +224,23 @@ describe('a rebuilt layout starts fresh records', () => {
       expect(res).toMatchObject({ ok: true, rank: 1, personalBest: true, entry: { levelId: 'midtown.r2' } });
       const board = await (await fetch(`${url}/leaderboard/midtown/test-sprint`)).json();
       expect(board.entries.map((e: { name: string }) => e.name)).toEqual(['Georgi']);
-      expect((await storage.listLeaderboard('midtown', 'test-sprint')).map((e) => e.name)).toEqual(['Old']);
+      // It was saved while there were two difficulties, and reads by the name of today.
+      expect((await storage.listLeaderboard('midtown', 'test-sprint')).map((e) => [e.name, e.difficulty])).toEqual([['Old', 'easy']]);
     } finally {
       server.close();
     }
+  });
+});
+
+describe('runs from when there were two difficulties', () => {
+  test('are read by the names of today, and still hold up', () => {
+    const rec = recordSprint();
+    const old = parseRunRecording({ ...JSON.parse(JSON.stringify(rec)), difficulty: 'amateur' })!;
+    expect(old.difficulty).toBe('easy');
+    expect(replayRun(old, REPLAY_LEVEL)).toMatchObject({ ok: true, timeMs: rec.timeMs });
+    expect(parseRunRecording({ ...rec, difficulty: 'professional' })!.difficulty).toBe('hard');
+    for (const difficulty of ['easy', 'normal', 'hard'] as const) expect(parseRunRecording({ ...rec, difficulty })!.difficulty).toBe(difficulty);
+    for (const difficulty of ['pro', 'toString', 1, undefined]) expect(parseRunRecording({ ...rec, difficulty })).toBeNull();
   });
 });
 

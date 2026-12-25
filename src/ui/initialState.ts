@@ -1,3 +1,4 @@
+import { DEFAULT_DIFFICULTY } from '@metro/content';
 import { StorageHealthMetrics } from '@metro/storage';
 import { DEFAULT_VEHICLE_TUNING } from '@metro/sim/engine/physics';
 import { TelemetrySnapshot } from '../game/gameWorld';
@@ -53,7 +54,7 @@ export const INITIAL_TELEMETRY: TelemetrySnapshot = {
   headlightsMode: 'auto',
   timeOfDay: 'noon',
   weather: 'clear',
-  difficulty: 'amateur',
+  difficulty: DEFAULT_DIFFICULTY,
   trafficDensity: 0.75,
   policeDensity: 0.75,
   policeChasing: false,

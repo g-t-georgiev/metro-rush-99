@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { DIFFICULTY_LEVELS } from '@metro/sim/game/content/difficulty';
 import { BookOpen, Car, Compass, Gamepad2, Globe, Radio, Search, ShieldAlert, Wrench } from 'lucide-react';
 import { CAR_CLASS_LABELS, VEHICLE_ROSTER } from '@metro/sim/game/vehicles';
 
@@ -37,7 +38,7 @@ const CAMERA_WORLD_BINDS: readonly { action: string; keys: readonly string[]; no
 
 const MODES: readonly { name: string; tag: string; detail: string }[] = [
   { name: 'Free Cruise', tag: 'Open World', detail: 'Explore Midtown or Chicago Loop freely with custom weather, traffic & police. Pull near an AI Roamer and press B to race Head-to-Head.' },
-  { name: 'Blitz', tag: 'Solo Sprint', detail: 'Beat the clock through scattered checkpoints in any order and cross the finish line before time runs out.' },
+  { name: 'Blitz', tag: 'Solo Sprint', detail: 'Beat the clock through checkpoints across the city, in order, and reach the last one before time runs out.' },
   { name: 'Checkpoint', tag: 'Open-City Race', detail: 'Point-to-point urban race against AI rivals and active traffic—cut through parks, alleys, and freeway ramps.' },
   { name: 'Circuit', tag: 'Closed Track', detail: 'Multi-lap city GP closed off with race barriers. Manage brake balance and cornering lines over every lap.' },
   { name: 'Class Races', tag: 'Restricted', detail: 'Compact Cup, Sport Circuit Trophy, Heavy Haul Derby, and Oddball Sprint swap you into matching class machinery.' },
@@ -48,6 +49,7 @@ const MODES: readonly { name: string; tag: string; detail: string }[] = [
   { name: 'Rampage', tag: 'Destruction', detail: 'Smash parking meters, barriers, benches, and hydrants across downtown within the timer.' },
   { name: 'Time Trials & Ghosts', tag: 'Verified PB', detail: 'Solo runs record server-verified replays and spawn a non-solid translucent racing ghost.' },
   { name: 'Online & Cops/Robbers', tag: 'Multiplayer', detail: 'Lobby races plus pursuit tag where one robber gets a 5 s head start against pursuing player cruisers.' },
+  { name: 'Difficulty', tag: DIFFICULTY_LEVELS.map((l) => l.name).join(' · '), detail: `Chosen in Events; wins and unlocks count the same on each. ${DIFFICULTY_LEVELS.map((l) => `${l.name}: ${l.description}`).join(' ')}` },
 ];
 
 function KeyCap({ label }: { label: string }) {

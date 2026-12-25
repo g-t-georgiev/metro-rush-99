@@ -1266,8 +1266,9 @@
                 "propertyNames": {
                   "type": "string",
                   "enum": [
-                    "amateur",
-                    "professional"
+                    "easy",
+                    "normal",
+                    "hard"
                   ]
                 },
                 "additionalProperties": {

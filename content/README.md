@@ -6,7 +6,7 @@ schemas in `packages/content` (`@metro/content`). See the roadmap's
 
 ```
 content/
-  catalog/      prefabs shared by every city (vehicles, traffic profiles, buildings, landmarks, props, pedestrians)
+  catalog/      prefabs shared by every city (vehicles, traffic profiles, difficulty levels, buildings, landmarks, props, pedestrians)
   themes/       swappable skins: palettes, materials, sky, fog, sound cues
   sounds/       sound definitions (JSON Web Audio graphs) and audio files
   levels/       one folder per city: roads, placed entities, markers, missions, populations
@@ -24,7 +24,7 @@ Every file starts with a header that picks its schema:
 }
 ```
 
-Formats: `metro-rush/vehicle`, `metro-rush/traffic-profile`, `metro-rush/police-tuning`, `metro-rush/pedestrian`, `metro-rush/structure`,
+Formats: `metro-rush/vehicle`, `metro-rush/traffic-profile`, `metro-rush/police-tuning`, `metro-rush/difficulty`, `metro-rush/pedestrian`, `metro-rush/structure`,
 `metro-rush/level`, `metro-rush/theme`, `metro-rush/sound`.
 
 - `bun run content:build` after adding, removing or renaming a file, or
@@ -54,7 +54,7 @@ Formats: `metro-rush/vehicle`, `metro-rush/traffic-profile`, `metro-rush/police-
 - A level's `missions` refer to `marker` entities by id: `start` is the spawn
   (its `yawRad` faces the car) and each checkpoint marker gives its `radius`
   and `label`. `timeLimitSec` is a base in seconds, scaled per difficulty, or
-  `{ "amateur": 50, "professional": 30 }` for exact limits. The game lists
+  `{ "easy": 50, "normal": 40, "hard": 30 }` for exact limits. The game lists
   the missions in file order.
 - A theme (`themes/*.json`) repaints any level. Each material (`brick`,
   `glass`, `asphalt`, `grass` and so on) gets a look: `base`, `accent`,

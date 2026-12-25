@@ -14,7 +14,7 @@ const CAR = { lengthM: 4.4, widthM: 1.96 };
 const PLAYER_M = 1.9;
 /** The narrowest car there is. */
 const NARROWEST_M = 1.52;
-const hard = policeTuningFor('professional').roadblock;
+const hard = policeTuningFor('hard').roadblock;
 
 /** What a barrier covers across the road, outward from the kerb on its side. */
 function covers(site: RoadblockSite, size: { widthM: number; depthM: number }, b: BarrierPose): { side: number; from: number; to: number } {
@@ -52,7 +52,7 @@ describe('closing the pavement beside a roadblock', () => {
   test('stays out of water and other roads, and there is none where the difficulty asks for none', () => {
     const wet: BesideRoad = { wallAt: () => 4, standsAt: (x) => Math.abs(x) < 8 };
     for (const b of barriersBeside(site, slots, CAR, size, 4, hard.maxGapM, wet)) expect(covers(site, size, b).to).toBeLessThan(2.05);
-    expect(barriersBeside(site, slots, CAR, size, policeTuningFor('amateur').roadblock.closeBesideM, hard.maxGapM, upTo(4))).toEqual([]);
+    expect(barriersBeside(site, slots, CAR, size, policeTuningFor('easy').roadblock.closeBesideM, hard.maxGapM, upTo(4))).toEqual([]);
   });
 });
 

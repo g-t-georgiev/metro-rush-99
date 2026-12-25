@@ -36,6 +36,7 @@ import { pickBustSpot } from '../game/bustSpot';
 import { bakeLevel, type CityBake } from '../game/cityBake';
 import { CitySim, createCitySim } from '../game/citySim';
 import { resolvePopulation, ResolvedPopulation } from '../game/content/population';
+import { difficultyLevel } from '../game/content/difficulty';
 import { DEFAULT_ESCAPE_COPS, DifficultyTier, MissionDefinition, MissionManager, missionsFromLevel } from '../game/missions';
 import { resetGateProgress } from '../game/raceGates';
 import { nearestRoadNode } from '../game/roadRoute';
@@ -1018,7 +1019,7 @@ export class Simulation {
     this.missions.difficulty = diff;
     this.police.difficulty = diff;
     this.rivals.difficulty = diff;
-    this.vehicle.difficultyDamageScale = diff === 'amateur' ? 0.65 : 1.35;
+    this.vehicle.difficultyDamageScale = difficultyLevel(diff).damageFactor;
   }
 
   /** Lines the rivals up on the grid behind the current mission's start. */

@@ -109,7 +109,7 @@ function setup(walls: StaticCollider[] = []) {
 const chase = (world: ECSWorld, id: number) => {
   const brain = world.requireComponent(id, PoliceBrainComponent);
   brain.chasing = true;
-  brain.heatTimer = 10;
+  brain.heatTimer = POLICE_TUNING.lose.hiddenSec[0];
 };
 
 describe('losing the police', () => {

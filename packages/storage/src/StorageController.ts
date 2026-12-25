@@ -4,6 +4,7 @@ import {
   LeaderboardEntryDTO,
   PlayerProfileDTO,
   RaceRecordDTO,
+  runDifficulty,
   RunRecordDTO,
 } from '@metro/shared';
 import {
@@ -260,7 +261,8 @@ export class StorageController {
     return rows
       .filter((r) => r.levelId === levelId && r.missionId === missionId)
       .sort((a, b) => a.timeMs - b.timeMs || a.createdAt - b.createdAt)
-      .slice(0, limit);
+      .slice(0, limit)
+      .map((r) => ({ ...r, difficulty: runDifficulty(r.difficulty) ?? 'easy' }));
   }
 
   public getLeaderboardEntry(id: string): Promise<LeaderboardEntryDTO | null> {

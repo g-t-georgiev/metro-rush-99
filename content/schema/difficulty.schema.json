@@ -1,0 +1,167 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "format": {
+      "type": "string",
+      "const": "metro-rush/difficulty"
+    },
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 20
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160
+    },
+    "timeFactor": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "times the base time limit of an event that gives one number for every level"
+    },
+    "damageFactor": {
+      "type": "number",
+      "minimum": 0.65,
+      "maximum": 1.35,
+      "description": "times the damage a hit does to the player's car; the server takes no more or less than this range"
+    },
+    "rivals": {
+      "type": "object",
+      "properties": {
+        "topSpeedFactor": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "times the rival car's own race speed"
+        },
+        "steadied": {
+          "type": "boolean",
+          "description": "their cars are held a little against sliding"
+        },
+        "levelM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "within this far of the player they simply race, m"
+        },
+        "behindFullM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "this far behind the player they try their hardest, m"
+        },
+        "aheadFullM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "this far ahead of the player they ease off the most, m"
+        },
+        "aggression": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "how readily they pull out to overtake; 1 is plain racing"
+        },
+        "cornering": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1.05,
+          "description": "share of the grip they trust in a bend"
+        },
+        "corneringSpread": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "and how much that goes up behind the player and down ahead of them"
+        },
+        "braking": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "how early they brake for a bend: above 1 earlier, below 1 later"
+        },
+        "throttle": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "share of full throttle they use level with the player"
+        },
+        "throttleEase": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "and how much less well ahead of them"
+        },
+        "hidden": {
+          "type": "object",
+          "properties": {
+            "slowDown": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "far ahead, top speed goes down by up to this share"
+            },
+            "engine": {
+              "type": "number",
+              "minimum": 0,
+              "description": "far behind, engine power goes up by up to this share,"
+            },
+            "grip": {
+              "type": "number",
+              "minimum": 0,
+              "description": "grip by this,"
+            },
+            "topSpeed": {
+              "type": "number",
+              "minimum": 0,
+              "description": "and top speed by this"
+            }
+          },
+          "required": [
+            "slowDown",
+            "engine",
+            "grip",
+            "topSpeed"
+          ],
+          "additionalProperties": false,
+          "description": "help for rivals the player cannot see, to keep a race close"
+        }
+      },
+      "required": [
+        "topSpeedFactor",
+        "steadied",
+        "levelM",
+        "behindFullM",
+        "aheadFullM",
+        "aggression",
+        "cornering",
+        "corneringSpread",
+        "braking",
+        "throttle",
+        "throttleEase",
+        "hidden"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "id",
+    "name",
+    "description",
+    "timeFactor",
+    "damageFactor",
+    "rivals"
+  ],
+  "additionalProperties": false,
+  "title": "metro-rush/difficulty"
+}

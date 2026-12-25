@@ -59,10 +59,10 @@ The map and the menu are the two round buttons at the top right; in a race a thi
 
 ## 3. Game Modes & Progression
 
-Complete **Amateur** or **Professional** events across **Midtown** and **Chicago Loop** to earn mission wins and unlock new machines in the Garage.
+Complete events on **Easy**, **Normal** or **Hard** (chosen in **Events**; wins count the same on each) across **Midtown** and **Chicago Loop** to earn mission wins and unlock new machines in the Garage.
 
 1. **Free Cruise:** Open-world exploration with full control over Time of Day, Weather, Traffic, and Police densities. Pull alongside wandering AI Roamers and tap the **Horn (`B`)** to trigger an impromptu **Head-to-Head** street sprint.
-2. **Blitz Races:** Solo checkpoint sprint against the clock. Hit every checkpoint in any order and cross the finish line before time expires.
+2. **Blitz Races:** Solo checkpoint sprint against the clock. Hit every checkpoint in order, the last one being the finish line, before time expires.
 3. **Checkpoint Races:** Open-city point-to-point racing against AI rivals amidst active traffic, pedestrians, and pursuing police. Cut through alleys, parks, and freeway ramps to shave seconds.
 4. **Circuit Races:** Multi-lap closed urban tracks cordoned off with rigid race barriers. Clean apexes and tire management decide podium finishes.
 5. **Class Races:** Restricted events (*Compact Cup*, *Sport Circuit Trophy*, *Heavy Haul Derby*, *Oddball Sprint*) that swap you into the matching car class and pit you against class rivals.

@@ -189,7 +189,7 @@ describe('calling cars to a chase', () => {
   });
 
   test('a harder level sends more, sooner', () => {
-    const [easy, hard] = [policeTuningFor('amateur').dispatch, policeTuningFor('professional').dispatch];
+    const [easy, hard] = [policeTuningFor('easy').dispatch, policeTuningFor('hard').dispatch];
     for (const i of [0, 1, 2]) expect(hard.cars[i]).toBeGreaterThan(easy.cars[i]);
     expect(hard.againSec).toBeLessThan(easy.againSec);
   });

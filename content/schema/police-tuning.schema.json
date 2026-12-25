@@ -1023,7 +1023,12 @@
     "tiers": {
       "type": "object",
       "propertyNames": {
-        "type": "string"
+        "type": "string",
+        "enum": [
+          "easy",
+          "normal",
+          "hard"
+        ]
       },
       "additionalProperties": {
         "type": "object",

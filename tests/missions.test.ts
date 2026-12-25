@@ -67,7 +67,7 @@ describe('MissionManager snapshots', () => {
   test('restore puts progress back exactly', () => {
     const a = new MissionManager();
     a.cycleMission(0);
-    a.difficulty = 'professional';
+    a.difficulty = 'hard';
     const cp = a.getCurrentMission().checkpoints[0];
     a.step({ x: cp.x, y: 0, z: cp.z }, FWD, 3, DT, true);
     steps(a, 90, undefined, true, 3);
@@ -142,16 +142,19 @@ describe('missions from the level file', () => {
     const level: Level = {
       ...MIDTOWN_LEVEL,
       missions: [
-        { ...MIDTOWN_LEVEL.missions[0], id: 'exact', timeLimitSec: { amateur: 50, professional: 30 } },
+        { ...MIDTOWN_LEVEL.missions[0], id: 'exact', timeLimitSec: { easy: 50, hard: 30 } },
         { ...MIDTOWN_LEVEL.missions[0], id: 'scaled', timeLimitSec: 100 },
       ],
     };
     const m = new MissionManager(missionsFromLevel(level));
     const [exact, scaled] = missionsFromLevel(level);
-    m.difficulty = 'amateur';
+    m.difficulty = 'easy';
     expect([m.getDifficultyTimeLimit(exact), m.getDifficultyTimeLimit(scaled)]).toEqual([50, 118]);
-    m.difficulty = 'professional';
+    m.difficulty = 'hard';
     expect([m.getDifficultyTimeLimit(exact), m.getDifficultyTimeLimit(scaled)]).toEqual([30, 88]);
+    // Normal was left out: halfway.
+    m.difficulty = 'normal';
+    expect([m.getDifficultyTimeLimit(exact), m.getDifficultyTimeLimit(scaled)]).toEqual([40, 103]);
   });
 
   test('a manager runs whatever missions its level gives it', () => {
