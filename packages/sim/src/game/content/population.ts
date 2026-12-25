@@ -15,6 +15,7 @@ import {
 import { buildVehicleRoster, VehicleArchetypeSpec } from '../vehicles';
 import { DEFAULT_LEVEL_ID, getLevel } from './levels';
 import { DEFAULT_THEME_ID, getTheme, resolveColorRef } from './themes';
+import { PEOPLE_TUNING } from './peopleTuning';
 import { trafficProfile } from './trafficProfiles';
 
 export { DEFAULT_LEVEL_ID };
@@ -55,6 +56,8 @@ export interface PedestrianLook {
   /** Height over the 1.75 m the mesh is modelled at. */
   heightScale: number;
   speedMs: number;
+  /** What they sound like when they shout, if they do. */
+  voice?: { sound: string; pitch: number };
 }
 
 /** Someone in a crowd at a landmark: where they stand and the point they face. */
@@ -70,6 +73,8 @@ export const PEDESTRIAN_MODEL_HEIGHT_M = 1.75;
 export interface WalkerSpawn extends PedestrianLook {
   /** Sidewalk segment to pace: `[ax, az, bx, bz]`. */
   path: readonly [number, number, number, number];
+  /** Walks with the walker at this place in the list, as their first or second friend. */
+  with?: { walker: number; order: number };
 }
 
 /**
@@ -89,6 +94,7 @@ export interface ResolvedPopulation {
   crossers: PedestrianLook[];
 }
 
+const GROUP_SEED = 7331;
 /** Walkers past the first lap of paths step this far off the line, so two don't overlap. */
 const SECOND_LAP_OFFSET_M = 3.5;
 
@@ -145,6 +151,7 @@ export function resolvePopulation(level: Level, catalog: ContentCatalog, theme?:
         walkers.push({ ...look(), path: [ax + o, az + o, bx + o, bz + o] });
       }
     }
+    pairUp(walkers, level.seed);
     for (let i = 0; i < peds.crossers; i++) crossers.push(look());
     for (const c of peds.crowds ?? []) {
       const [cx, cz] = c.at;
@@ -160,16 +167,35 @@ export function resolvePopulation(level: Level, catalog: ContentCatalog, theme?:
   return { traffic, police, rivals, tailTargets, walkers, crowd, crossers };
 }
 
+/** Has some of the walkers go in twos and threes. Its own dice, so the rest of the city stays as it was. */
+function pairUp(walkers: WalkerSpawn[], seed: number): void {
+  const { share, largest } = PEOPLE_TUNING.groups;
+  const rng = createRng(seed + GROUP_SEED);
+  const mean = (2 + largest) / 2;
+  const chance = share / (mean - share * (mean - 1));
+  for (let i = 0; i < walkers.length; ) {
+    const size = rng() < chance ? Math.min(2 + Math.floor(rng() * (largest - 1)), walkers.length - i) : 1;
+    for (let k = 1; k < size; k++) walkers[i + k] = { ...walkers[i + k], path: walkers[i].path, with: { walker: i, order: k } };
+    // All at the pace of the slowest.
+    const speedMs = Math.min(...walkers.slice(i, i + size).map((w) => w.speedMs));
+    for (let k = 0; k < size; k++) walkers[i + k] = { ...walkers[i + k], speedMs };
+    i += size;
+  }
+}
+
 function pedestrianLook(rng: () => number, prefab: PedestrianPrefab, theme: Theme): PedestrianLook {
   const index = (n: number) => Math.floor(rng() * n);
   const color = (refs: string | readonly string[], fallback: string) => resolveColorRef(theme, pickOne(rng, refs), index, fallback);
+  const heightScale = Math.round((sampleRange(rng, prefab.body.heightM) / PEDESTRIAN_MODEL_HEIGHT_M) * 100) / 100;
   return {
     shirt: color(prefab.outfit.shirt, FALLBACK_SHIRT),
     pants: color(prefab.outfit.pants ?? DEFAULT_PANTS, DEFAULT_PANTS[0]),
     skin: color(prefab.body.skin ?? DEFAULT_SKIN, DEFAULT_SKIN[0]),
     build: pickOne(rng, prefab.body.build),
-    heightScale: Math.round((sampleRange(rng, prefab.body.heightM) / PEDESTRIAN_MODEL_HEIGHT_M) * 100) / 100,
+    heightScale,
     speedMs: sampleRange(rng, prefab.speedMs),
+    // Shorter people sound higher.
+    ...(prefab.voice ? { voice: { sound: prefab.voice, pitch: Math.round((1 / heightScale ** 2) * 100) / 100 } } : {}),
   };
 }
 

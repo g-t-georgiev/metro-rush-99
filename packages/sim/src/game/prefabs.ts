@@ -4,6 +4,7 @@ import {
   ActiveComponent,
   KinematicBodyComponent,
   PedestrianBrainComponent,
+  PedestrianCompanionComponent,
   PoliceBrainComponent,
   RivalBrainComponent,
   RouteFollowerComponent,
@@ -15,6 +16,7 @@ import { vec3 } from '../engine/math';
 import { AgentPhysicsBody, RaycastVehicle, restRideHeight, vehicleConfigFromSpec } from '../engine/physics';
 import { CityRoadGraph } from './cityBake';
 import { cityCrosswalks, CROSSING_SPEED } from './crosswalks';
+import { PEOPLE_TUNING } from './content/peopleTuning';
 import type { PedestrianLook, ResolvedPopulation } from './content/population';
 import { DEFAULT_LANE_M, laneFor, lanePose, START_STREET_M } from './lanes';
 import { buildEdgeLookup, roadEdgeKey } from './roadNetwork';
@@ -225,10 +227,20 @@ export class EntityFactory {
   }
 
   public spawnPedestrians(): EntityId[] {
-    return this.population.walkers.map((walker) => {
+    const { besideM, behindM } = PEOPLE_TUNING.groups;
+    const ids: EntityId[] = [];
+    for (const walker of this.population.walkers) {
       const [ax, az, bx, bz] = walker.path;
-      return this.addPedestrian(walker, new PedestrianBrainComponent({ x: ax, y: 0, z: az }, { x: bx, y: 0, z: bz }, walker.speedMs));
-    });
+      const id = this.addPedestrian(walker, new PedestrianBrainComponent({ x: ax, y: 0, z: az }, { x: bx, y: 0, z: bz }, walker.speedMs));
+      if (walker.with) {
+        const { walker: first, order } = walker.with;
+        // The first friend walks beside, the next ones behind the two of them.
+        const [sideM, backM] = order === 1 ? [besideM, 0] : [besideM * (order % 2 === 0 ? 0 : 1), behindM * Math.floor(order / 2)];
+        this.ecs.addComponent(id, PedestrianCompanionComponent, new PedestrianCompanionComponent(ids[first], order, sideM, backM));
+      }
+      ids.push(id);
+    }
+    return ids;
   }
 
   /** Crowds at landmarks: each person shuffles a step to the side and back, standing a while at each end. */
@@ -275,6 +287,7 @@ export class EntityFactory {
 
   private addPedestrian(look: PedestrianLook, brain: PedestrianBrainComponent): EntityId {
     const eid = this.ecs.createEntity();
+    brain.voice = look.voice ?? null;
     this.ecs.addComponent(eid, PedestrianBrainComponent, brain);
     this.dresser?.dressPedestrian(this.ecs, eid, look, brain);
     return eid;

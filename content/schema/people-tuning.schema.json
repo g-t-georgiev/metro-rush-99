@@ -1,0 +1,200 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "format": {
+      "type": "string",
+      "const": "metro-rush/people-tuning"
+    },
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+    },
+    "groups": {
+      "type": "object",
+      "properties": {
+        "share": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "of the walkers, how many go with someone"
+        },
+        "largest": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 4,
+          "description": "people in the largest group"
+        },
+        "besideM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "the second one walks this far beside the first"
+        },
+        "behindM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "the others, and anyone where there is no room beside, this far behind"
+        },
+        "hurryBy": {
+          "type": "number",
+          "minimum": 0,
+          "description": "someone left behind walks up to this much faster"
+        },
+        "waitM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "the first one slows down for whoever is further behind than this"
+        },
+        "waitPace": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "to this share of the usual pace"
+        }
+      },
+      "required": [
+        "share",
+        "largest",
+        "besideM",
+        "behindM",
+        "hurryBy",
+        "waitM",
+        "waitPace"
+      ],
+      "additionalProperties": false,
+      "description": "friends who walk together"
+    },
+    "fear": {
+      "type": "object",
+      "properties": {
+        "dive": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "fear of someone who had to leap clear of a car"
+        },
+        "startle": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "of someone a car or a horn startled"
+        },
+        "crash": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "of someone near a crash"
+        },
+        "crashRangeM": {
+          "type": "number",
+          "minimum": 0
+        },
+        "crashMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "a crash is one at this speed or more"
+        },
+        "spreadM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "fear jumps over to people this near"
+        },
+        "spreadFrom": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "only from someone at least this afraid"
+        },
+        "spreadShare": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "and arrives as this share of it"
+        },
+        "fadeSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "from full fear to none"
+        },
+        "hurryBy": {
+          "type": "number",
+          "minimum": 0,
+          "description": "at full fear people walk this much faster"
+        },
+        "turnBackAbove": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "from this much on they turn round and walk away from what scared them"
+        }
+      },
+      "required": [
+        "dive",
+        "startle",
+        "crash",
+        "crashRangeM",
+        "crashMs",
+        "spreadM",
+        "spreadFrom",
+        "spreadShare",
+        "fadeSec",
+        "hurryBy",
+        "turnBackAbove"
+      ],
+      "additionalProperties": false,
+      "description": "fear, 0 to 1"
+    },
+    "shout": {
+      "type": "object",
+      "properties": {
+        "startledShare": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "how many of the startled shout; everyone who leaps does"
+        },
+        "restSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "nobody shouts twice within this"
+        },
+        "apartSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "and two people not closer together than this"
+        },
+        "rangeM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "heard this far off"
+        }
+      },
+      "required": [
+        "startledShare",
+        "restSec",
+        "apartSec",
+        "rangeM"
+      ],
+      "additionalProperties": false,
+      "description": "shouts, with the sound the pedestrian names as `voice`"
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "id",
+    "groups",
+    "fear",
+    "shout"
+  ],
+  "additionalProperties": false,
+  "title": "metro-rush/people-tuning"
+}
