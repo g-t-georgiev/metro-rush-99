@@ -9,7 +9,8 @@
     "traffic"
   ],
   "ai": {
-    "cruiseSpeedMs": 12
+    "cruiseSpeedMs": 12,
+    "trafficProfile": "bus"
   },
   "visual": {
     "primary": "#0a5a33"

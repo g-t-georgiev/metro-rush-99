@@ -1,4 +1,6 @@
+import { runKey } from '../game/mission/stages';
 import { ECSWorld, System, SystemContext } from '@metro/shared';
+import type { DriveInputs } from '../engine/input/types';
 import { quat, vec3 } from '../engine/math';
 import { stepDynamicProps } from '../engine/physics';
 import {
@@ -10,9 +12,11 @@ import {
   TransformComponent,
   VehicleInputComponent,
 } from './components';
+import { goalOf } from '../game/mission/blocks';
 import { emptyWorldState, MissionWorldState, playerStartedDriving } from '../game/missions';
 import { StuntMeter } from '../game/stuntScore';
-import { PURSUIT_BUST_RANGE_M, PURSUIT_BUST_SPEED_MS } from '@metro/shared';
+import { MISSION_RULES } from '../game/content/missionRules';
+import { copBeside } from './police/copBeside';
 import { CityResource, MissionResource } from './resources';
 
 /*
@@ -24,6 +28,7 @@ import { CityResource, MissionResource } from './resources';
 /** A correction's visual offset shrinks by e every this many seconds. */
 const CORRECTION_SMOOTH_S = 0.1;
 const IDENTITY_Q = quat.identity();
+const BRAKED: DriveInputs = { throttle: 0, brake: 0, steer: 0, handbrake: true };
 
 export class VehiclePhysicsSystem extends System {
   public readonly name = 'VehiclePhysicsSystem';
@@ -32,6 +37,8 @@ export class VehiclePhysicsSystem extends System {
    * set this step's controls: the client's prediction records them here.
    */
   public beforeStep: (() => void) | null = null;
+  /** The player's car is held on its brakes, whatever they press. */
+  public braked = false;
 
   public update(world: ECSWorld, ctx: SystemContext): void {
     const cityRes = world.getResource(CityResource);
@@ -49,12 +56,13 @@ export class VehiclePhysicsSystem extends System {
       const tf = world.requireComponent(id, TransformComponent);
 
       car.vehicle.step(
-        input.inputs,
+        this.braked ? BRAKED : input.inputs,
         city.spatialGrid,
         city.propGrid,
         city.halfExtent,
         ctx.dt,
         city.getSurfaceAt,
+        city.getSurfaceMaterialAt,
       );
 
       // Drawn where it is, plus what is left of a correction's offset (see PlayerVehicleComponent).
@@ -111,7 +119,7 @@ export class MissionSystem extends System {
     const mission = manager.getCurrentMission();
 
     // A new or restarted mission starts its stunt chain and damage count afresh.
-    const key = `${mission.id}:${manager.state === 'idle' ? 'idle' : 'run'}`;
+    const key = `${runKey(mission)}:${manager.state === 'idle' ? 'idle' : 'run'}`;
     if (key !== this.lastMissionKey) {
       this.lastMissionKey = key;
       this.stunts.reset();
@@ -123,14 +131,14 @@ export class MissionSystem extends System {
     this.lastHealth = vehicle.health;
     const speedMs = Math.hypot(vehicle.velocity.x, vehicle.velocity.z);
     w.stuntPoints =
-      mission.kind === 'stunt'
+      goalOf(mission, 'stunts')
         ? this.stunts.step(
             { airborne: vehicle.groundedCount === 0, drifting: vehicle.isDrifting, speedMs, impactDeltaV: vehicle.lastImpactDeltaV },
             ctx.dt,
           )
         : 0;
-    this.countCops(world, vehicle.position, speedMs);
-    w.tailTarget = mission.kind === 'tail' ? this.tailTarget(world, mission.id) : null;
+    this.countCops(world, vehicle);
+    w.tailTarget = goalOf(mission, 'follow') ? this.tailTarget(world, runKey(mission)) : null;
 
     manager.step(vehicle.position, this.forwardTmp, vehicle.propsSmashed, ctx.dt, playerStarted, vehicle.disabledTimer > 0, w);
   }
@@ -140,26 +148,22 @@ export class MissionSystem extends System {
     return this.stunts.multiplier;
   }
 
-  private countCops(world: ECSWorld, pos: { x: number; z: number }, speedMs: number): void {
+  private countCops(world: ECSWorld, vehicle: Parameters<typeof copBeside>[1]): void {
     const w = this.worldState;
     w.copsChasing = 0;
-    w.copClose = false;
+    w.copClose = copBeside(world, vehicle, MISSION_RULES.arrest);
     const cops = world.query(PoliceBrainComponent, KinematicBodyComponent);
     for (let i = 0; i < cops.length; i++) {
       if (!world.requireComponent(cops[i], PoliceBrainComponent).chasing) continue;
       w.copsChasing++;
-      const { body } = world.requireComponent(cops[i], KinematicBodyComponent);
-      if (speedMs < PURSUIT_BUST_SPEED_MS && Math.hypot(body.position.x - pos.x, body.position.z - pos.z) < PURSUIT_BUST_RANGE_M) {
-        w.copClose = true;
-      }
     }
   }
 
-  private tailTarget(world: ECSWorld, missionId: string): MissionWorldState['tailTarget'] {
+  private tailTarget(world: ECSWorld, key: string): MissionWorldState['tailTarget'] {
     const targets = world.query(TailTargetComponent, KinematicBodyComponent, ActiveComponent);
     for (let i = 0; i < targets.length; i++) {
       const t = world.requireComponent(targets[i], TailTargetComponent);
-      if (t.missionId !== missionId) continue;
+      if (t.runKey !== key) continue;
       const { body } = world.requireComponent(targets[i], KinematicBodyComponent);
       const out = this.tailTmp;
       out.x = body.position.x;

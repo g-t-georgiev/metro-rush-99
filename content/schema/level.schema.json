@@ -157,6 +157,67 @@
                   "local",
                   "freeway"
                 ]
+              },
+              "oneWay": {
+                "type": "boolean"
+              },
+              "bankDeg": {
+                "type": "number"
+              },
+              "camberDeg": {
+                "type": "number"
+              },
+              "surfaceId": {
+                "type": "string",
+                "enum": [
+                  "dry_asphalt",
+                  "wet_tarmac",
+                  "gravel",
+                  "sand",
+                  "grass",
+                  "rumble_strip",
+                  "metal_guardrail",
+                  "concrete",
+                  "water"
+                ]
+              },
+              "kerbs": {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "inner",
+                  "both"
+                ]
+              },
+              "guardrails": {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "outer",
+                  "both"
+                ]
+              },
+              "terrainSkirt": {
+                "type": "boolean"
+              },
+              "scatter": {
+                "type": "object",
+                "properties": {
+                  "prefab": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+                  },
+                  "spacingM": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  }
+                },
+                "required": [
+                  "prefab",
+                  "spacingM"
+                ],
+                "additionalProperties": false
               }
             },
             "required": [
@@ -174,6 +235,124 @@
           "exclusiveMinimum": 0
         }
       },
+      "additionalProperties": false
+    },
+    "surfaceZones": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+          },
+          "surfaceId": {
+            "type": "string",
+            "enum": [
+              "dry_asphalt",
+              "wet_tarmac",
+              "gravel",
+              "sand",
+              "grass",
+              "rumble_strip",
+              "metal_guardrail",
+              "concrete",
+              "water"
+            ]
+          },
+          "frictionMul": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "rollingResistance": {
+            "type": "number",
+            "minimum": 0
+          },
+          "rect": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "items": false,
+            "minItems": 4,
+            "maxItems": 4
+          },
+          "points": {
+            "minItems": 3,
+            "type": "array",
+            "items": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "items": false,
+              "minItems": 2,
+              "maxItems": 2
+            }
+          }
+        },
+        "required": [
+          "surfaceId"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "elevation": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "default": "flat",
+          "type": "string",
+          "enum": [
+            "flat",
+            "dem-grid",
+            "lidar-samples"
+          ]
+        },
+        "cellSizeM": {
+          "default": 40,
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "cols": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "rows": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "heightsM": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        }
+      },
+      "required": [
+        "cols",
+        "rows",
+        "heightsM"
+      ],
       "additionalProperties": false
     },
     "entities": {
@@ -286,8 +465,10 @@
                   "rampage",
                   "delivery",
                   "escape",
+                  "hide",
                   "stunt",
-                  "tail"
+                  "tail",
+                  "steps"
                 ]
               }
             },
@@ -335,6 +516,25 @@
                 "description": "trigger radius in metres, for checkpoints",
                 "type": "number",
                 "exclusiveMinimum": 0
+              },
+              "gate": {
+                "type": "object",
+                "properties": {
+                  "yawRad": {
+                    "description": "the way through; from the road when left out",
+                    "type": "number"
+                  },
+                  "widthM": {
+                    "description": "full width across; the road's when left out",
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "anyWay": {
+                    "description": "counts whichever way it is passed; only circuits mind when left out",
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
               },
               "label": {
                 "type": "string",
@@ -858,6 +1058,11 @@
                 "exclusiveMinimum": 0,
                 "description": "top racing speed, m/s"
               },
+              "character": {
+                "type": "string",
+                "maxLength": 64,
+                "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+              },
               "class": {
                 "type": "string",
                 "enum": [
@@ -1038,8 +1243,10 @@
               "rampage",
               "delivery",
               "escape",
+              "hide",
               "stunt",
-              "tail"
+              "tail",
+              "steps"
             ]
           },
           "start": {
@@ -1068,8 +1275,9 @@
                 "propertyNames": {
                   "type": "string",
                   "enum": [
-                    "amateur",
-                    "professional"
+                    "easy",
+                    "normal",
+                    "hard"
                   ]
                 },
                 "additionalProperties": {
@@ -1114,6 +1322,27 @@
             "type": "number",
             "exclusiveMinimum": 0
           },
+          "police": {
+            "type": "string",
+            "enum": [
+              "off",
+              "normal",
+              "hunt"
+            ]
+          },
+          "policeShift": {
+            "type": "integer",
+            "minimum": -2,
+            "maximum": 2
+          },
+          "arrest": {
+            "type": "string",
+            "enum": [
+              "off",
+              "failed",
+              "restart-nearby"
+            ]
+          },
           "targetScore": {
             "type": "integer",
             "exclusiveMinimum": 0,
@@ -1154,6 +1383,408 @@
               "start"
             ],
             "additionalProperties": false
+          },
+          "steps": {
+            "minItems": 2,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "pattern": "^[a-z0-9][a-z0-9_.-]*$",
+                  "description": "what a finished step is saved under: never change it"
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 60,
+                  "description": "what to do, shown when it begins"
+                },
+                "start": {
+                  "description": "marker it is started from later; not for the first step",
+                  "type": "string",
+                  "maxLength": 64,
+                  "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+                },
+                "goals": {
+                  "minItems": 1,
+                  "type": "array",
+                  "items": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "type": "string",
+                            "const": "gates"
+                          },
+                          "checkpoints": {
+                            "minItems": 1,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "maxLength": 64,
+                              "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+                            },
+                            "description": "markers, passed in order"
+                          },
+                          "laps": {
+                            "default": 1,
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9007199254740991
+                          },
+                          "loop": {
+                            "default": false,
+                            "description": "a circuit: gates count one way only",
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "checkpoints"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "type": "string",
+                            "const": "smash"
+                          },
+                          "count": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9007199254740991,
+                            "description": "things to smash"
+                          },
+                          "near": {
+                            "default": [],
+                            "description": "markers that show where there are some",
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "maxLength": 64,
+                              "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+                            }
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "count"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "type": "string",
+                            "const": "stunts"
+                          },
+                          "points": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "points"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "type": "string",
+                            "const": "lose-police"
+                          },
+                          "cops": {
+                            "description": "how many are on your tail at the start",
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 8
+                          },
+                          "clearSec": {
+                            "description": "with nobody after you for this long you got away, s",
+                            "type": "number",
+                            "exclusiveMinimum": 0
+                          }
+                        },
+                        "required": [
+                          "type"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "type": "string",
+                            "const": "stay-hidden"
+                          }
+                        },
+                        "required": [
+                          "type"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "type": "string",
+                            "const": "follow"
+                          },
+                          "prefab": {
+                            "type": "string",
+                            "maxLength": 64,
+                            "pattern": "^[a-z0-9][a-z0-9_.-]*$",
+                            "description": "the car to follow"
+                          },
+                          "start": {
+                            "type": "string",
+                            "maxLength": 64,
+                            "pattern": "^[a-z0-9][a-z0-9_.-]*$",
+                            "description": "marker it sets off from"
+                          },
+                          "stops": {
+                            "minItems": 1,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "maxLength": 64,
+                              "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+                            },
+                            "description": "markers it drives to, in order"
+                          },
+                          "speedMs": {
+                            "type": "number",
+                            "exclusiveMinimum": 0,
+                            "description": "cruising speed, m/s"
+                          },
+                          "maxDistanceM": {
+                            "type": "number",
+                            "exclusiveMinimum": 0,
+                            "description": "stay within this, m"
+                          },
+                          "minDistanceM": {
+                            "type": "number",
+                            "exclusiveMinimum": 0,
+                            "description": "and no nearer than this, m"
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "prefab",
+                          "start",
+                          "stops",
+                          "speedMs",
+                          "maxDistanceM",
+                          "minDistanceM"
+                        ],
+                        "additionalProperties": false
+                      }
+                    ]
+                  }
+                },
+                "need": {
+                  "default": "all",
+                  "description": "how many of the goals",
+                  "type": "string",
+                  "enum": [
+                    "all",
+                    "any"
+                  ]
+                },
+                "limits": {
+                  "default": [],
+                  "type": "array",
+                  "items": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "type": "string",
+                            "const": "time"
+                          },
+                          "sec": {
+                            "anyOf": [
+                              {
+                                "type": "number",
+                                "minimum": 0
+                              },
+                              {
+                                "type": "object",
+                                "propertyNames": {
+                                  "type": "string",
+                                  "enum": [
+                                    "easy",
+                                    "normal",
+                                    "hard"
+                                  ]
+                                },
+                                "additionalProperties": {
+                                  "type": "number",
+                                  "minimum": 0
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "sec"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "type": "string",
+                            "const": "wreck"
+                          },
+                          "result": {
+                            "default": "wrecked",
+                            "description": "why it failed; without this limit a wrecked car is repaired and goes on",
+                            "type": "string",
+                            "enum": [
+                              "wrecked",
+                              "cargo",
+                              "busted",
+                              "lost"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "type"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "type": "string",
+                            "const": "cargo"
+                          },
+                          "fragility": {
+                            "description": "cargo condition (of 100) lost for each point of damage to the car",
+                            "type": "number",
+                            "exclusiveMinimum": 0
+                          }
+                        },
+                        "required": [
+                          "type"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "type": "string",
+                            "const": "arrest"
+                          },
+                          "result": {
+                            "default": "failed",
+                            "description": "restart-nearby: held for a moment, then on a street nearby in a repaired car; without this limit nobody is arrested",
+                            "type": "string",
+                            "enum": [
+                              "failed",
+                              "restart-nearby"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "type"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "type": "string",
+                            "const": "target-lost"
+                          }
+                        },
+                        "required": [
+                          "type"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "type": "string",
+                            "const": "target-alarmed"
+                          }
+                        },
+                        "required": [
+                          "type"
+                        ],
+                        "additionalProperties": false
+                      }
+                    ]
+                  }
+                },
+                "scene": {
+                  "type": "object",
+                  "properties": {
+                    "rivals": {
+                      "default": false,
+                      "type": "boolean"
+                    },
+                    "streets": {
+                      "default": "open",
+                      "description": "closed: the level's circuit barriers are up",
+                      "type": "string",
+                      "enum": [
+                        "open",
+                        "closed"
+                      ]
+                    },
+                    "police": {
+                      "default": "normal",
+                      "type": "string",
+                      "enum": [
+                        "off",
+                        "normal",
+                        "hunt"
+                      ]
+                    },
+                    "policeShift": {
+                      "default": 0,
+                      "description": "police this many steps harder (or easier, below 0) than the player's difficulty",
+                      "type": "integer",
+                      "minimum": -2,
+                      "maximum": 2
+                    },
+                    "freshProps": {
+                      "default": false,
+                      "description": "everything breakable is put back at the start",
+                      "type": "boolean"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "goals"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [

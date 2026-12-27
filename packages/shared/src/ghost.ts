@@ -24,7 +24,16 @@ export const MAX_RUN_STEPS = 10 * 60 * SIM_HZ;
 /** Rows a leaderboard shows. */
 export const LEADERBOARD_SIZE = 10;
 
-export type RunDifficulty = 'amateur' | 'professional';
+export type RunDifficulty = 'easy' | 'normal' | 'hard';
+
+/** What the levels were called while there were two of them: saved runs and records still say so. */
+const OLD_DIFFICULTY: Readonly<Record<string, RunDifficulty>> = { amateur: 'easy', professional: 'hard' };
+
+/** The difficulty a saved run or record names, by its name of today; null when it is none. */
+export function runDifficulty(value: unknown): RunDifficulty | null {
+  if (value === 'easy' || value === 'normal' || value === 'hard') return value;
+  return typeof value === 'string' && Object.hasOwn(OLD_DIFFICULTY, value) ? OLD_DIFFICULTY[value] : null;
+}
 
 /** One time-trial run as the client drove it. */
 export interface RunRecordingDTO {
@@ -235,7 +244,8 @@ export function parseRunRecording(raw: unknown): RunRecordingDTO | null {
   if (r.v !== 1) return null;
   const ids = [r.levelId, r.missionId, r.vehicleId];
   if (!ids.every((id) => typeof id === 'string' && id.length > 0 && id.length <= 64)) return null;
-  if (r.difficulty !== 'amateur' && r.difficulty !== 'professional') return null;
+  const difficulty = runDifficulty(r.difficulty);
+  if (!difficulty) return null;
   if (!isFiniteNumber(r.grip) || r.grip < 0.5 || r.grip > 1) return null;
   if (!isFiniteNumber(r.worldTime) || r.worldTime < 0 || !isFiniteNumber(r.timeMs)) return null;
   if (!isNumArray(r.inputs) || r.inputs.length % 5 !== 0) return null;
@@ -262,7 +272,7 @@ export function parseRunRecording(raw: unknown): RunRecordingDTO | null {
     v: 1,
     levelId: r.levelId as string,
     missionId: r.missionId as string,
-    difficulty: r.difficulty,
+    difficulty,
     vehicleId: r.vehicleId as string,
     grip: r.grip,
     worldTime: r.worldTime,
@@ -272,13 +282,13 @@ export function parseRunRecording(raw: unknown): RunRecordingDTO | null {
   };
 }
 
-/** The settings a recording's car drives with, as the server's car takes them. */
-export function runCarConfig(r: RunRecordingDTO, circuit: boolean): CarConfigDTO {
+/** The settings a recording's car drives with, as the server's car takes them; `damageScale` is its difficulty's. */
+export function runCarConfig(r: RunRecordingDTO, circuit: boolean, damageScale: number): CarConfigDTO {
   return {
     levelId: r.levelId,
     vehicleId: r.vehicleId,
     grip: r.grip,
-    damageScale: r.difficulty === 'amateur' ? 0.65 : 1.35,
+    damageScale,
     circuit,
   };
 }

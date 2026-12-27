@@ -1,15 +1,24 @@
-import { useEffect, useRef, useState } from 'react';
+import { ReactNode, useEffect, useRef, useState } from 'react';
 import { drawPlan, PlanScene } from './planDraw';
 import { fitView, panBy, PlanView, resizeView, screenToWorld, zoomAt } from './viewport';
 
 /** Wheel notches per doubling of the zoom. */
 const WHEEL_PX_PER_DOUBLING = 600;
 
+/** A press that moves less than this is a click. */
+export const CLICK_SLOP_PX = 4;
+
 /** The active tool's pointer handlers, in world metres. `down` returns true to take the drag (no pan). */
 export interface PlanTool {
-  down: (world: { x: number; z: number }, button: number, pxPerM: number) => boolean;
+  down: (world: { x: number; z: number }, button: number, pxPerM: number, shift: boolean) => boolean;
+  /** A click on what `down` left alone. */
+  tap?: (world: { x: number; z: number }, pxPerM: number) => void;
+  /** The pointer moves with nothing pressed. */
+  hover?: (world: { x: number; z: number }) => void;
+  /** The drag was taken away (a touch turned into a gesture): put things back. */
+  cancel?: () => void;
   move?: (world: { x: number; z: number }, pxPerM: number) => void;
-  up?: (world: { x: number; z: number }) => void;
+  up?: (world: { x: number; z: number }, pxPerM: number) => void;
   /** Drawn over the plan, in screen pixels. */
   overlay?: (ctx: CanvasRenderingContext2D, view: PlanView) => void;
   cursor?: string;
@@ -22,12 +31,30 @@ export interface PlanCanvasProps {
   fitKey: number;
   onCursor: (world: { x: number; z: number } | null, pxPerM: number) => void;
   onFile: (file: File) => void;
+  /** Drawn over the plan as page elements, for a view (the buttons by the selection). */
+  over?: (view: PlanView) => ReactNode;
+}
+
+/** Sizes a canvas to the view at the screen's own resolution, which it returns. */
+function fitCanvas(canvas: HTMLCanvasElement, view: PlanView): number {
+  const dpr = window.devicePixelRatio || 1;
+  const w = Math.max(1, Math.round(view.width * dpr));
+  const h = Math.max(1, Math.round(view.height * dpr));
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
+  }
+  return dpr;
 }
 
 /** The 2D plan: drag to pan, wheel or pinch to zoom around the pointer, drop a JSON file to open it. */
-export function PlanCanvas({ scene, tool, fitKey, onCursor, onFile }: PlanCanvasProps) {
+export function PlanCanvas({ scene, tool, fitKey, onCursor, onFile, over }: PlanCanvasProps) {
   const wrapRef = useRef<HTMLDivElement>(null);
+  /** The city, drawn again only when it or the view changes; the tool's marks are on the canvas over it. */
+  const baseRef = useRef<HTMLCanvasElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  /** Where the press that may still be a click went down. */
+  const tap = useRef<{ x: number; y: number } | null>(null);
   const [view, setView] = useState<PlanView | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const drag = useRef<{ x: number; y: number; id: number } | null>(null);
@@ -56,30 +83,32 @@ export function PlanCanvas({ scene, tool, fitKey, onCursor, onFile }: PlanCanvas
   }, [fitKey, halfExtent]);
 
   useEffect(() => {
-    const canvas = canvasRef.current;
+    const canvas = baseRef.current;
     if (!canvas || !view) return;
-    const dpr = window.devicePixelRatio || 1;
-    const w = Math.max(1, Math.round(view.width * dpr));
-    const h = Math.max(1, Math.round(view.height * dpr));
-    if (canvas.width !== w || canvas.height !== h) {
-      canvas.width = w;
-      canvas.height = h;
-    }
+    const dpr = fitCanvas(canvas, view);
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    if (scene) {
-      drawPlan(ctx, view, scene, dpr);
-      if (tool?.overlay) {
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        ctx.save();
-        tool.overlay(ctx, view);
-        ctx.restore();
-      }
-    } else {
+    if (scene) drawPlan(ctx, view, scene, dpr);
+    else {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.fillStyle = '#0b0f16';
-      ctx.fillRect(0, 0, w, h);
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
     }
+  }, [view, scene]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !view) return;
+    const dpr = fitCanvas(canvas, view);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (!scene || !tool?.overlay) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.save();
+    tool.overlay(ctx, view);
+    ctx.restore();
   }, [view, scene, tool]);
 
   // Wheel needs a non-passive listener to stop the page from scrolling.
@@ -117,6 +146,7 @@ export function PlanCanvas({ scene, tool, fitKey, onCursor, onFile }: PlanCanvas
         if (file) onFile(file);
       }}
     >
+      <canvas ref={baseRef} className="absolute inset-0 w-full h-full" aria-hidden />
       <canvas
         ref={canvasRef}
         data-testid="plan-canvas"
@@ -126,10 +156,12 @@ export function PlanCanvas({ scene, tool, fitKey, onCursor, onFile }: PlanCanvas
           canvasRef.current!.setPointerCapture(e.pointerId);
           const p = local(e);
           pointers.current.set(e.pointerId, p);
-          if (tool && view && pointers.current.size === 1 && e.button !== 1 && tool.down(screenToWorld(view, p.x, p.y), e.button, view.pxPerM)) {
+          if (tool && view && pointers.current.size === 1 && e.button !== 1 && tool.down(screenToWorld(view, p.x, p.y), e.button, view.pxPerM, e.shiftKey)) {
+            tap.current = null;
             toolDrag.current = e.pointerId;
             return;
           }
+          tap.current = pointers.current.size === 1 && e.button === 0 ? p : null;
           if (toolDrag.current !== null) return;
           drag.current = { ...p, id: e.pointerId };
           pinch.current = null;
@@ -137,7 +169,11 @@ export function PlanCanvas({ scene, tool, fitKey, onCursor, onFile }: PlanCanvas
         onPointerMove={(e) => {
           const p = local(e);
           if (view) onCursor(screenToWorld(view, p.x, p.y), view.pxPerM);
-          if (!pointers.current.has(e.pointerId)) return;
+          if (!pointers.current.has(e.pointerId)) {
+            if (view) tool?.hover?.(screenToWorld(view, p.x, p.y));
+            return;
+          }
+          if (tap.current && Math.hypot(p.x - tap.current.x, p.y - tap.current.y) >= CLICK_SLOP_PX) tap.current = null;
           pointers.current.set(e.pointerId, p);
           if (toolDrag.current === e.pointerId) {
             if (view) tool?.move?.(screenToWorld(view, p.x, p.y), view.pxPerM);
@@ -161,20 +197,26 @@ export function PlanCanvas({ scene, tool, fitKey, onCursor, onFile }: PlanCanvas
           if (toolDrag.current === e.pointerId) {
             toolDrag.current = null;
             const p = local(e);
-            if (view) tool?.up?.(screenToWorld(view, p.x, p.y));
+            if (view) tool?.up?.(screenToWorld(view, p.x, p.y), view.pxPerM);
             return;
           }
           pinch.current = null;
           if (drag.current?.id === e.pointerId) drag.current = null;
+          const at = tap.current;
+          tap.current = null;
+          if (at && view) tool?.tap?.(screenToWorld(view, at.x, at.y), view.pxPerM);
         }}
         onPointerCancel={(e) => {
           pointers.current.delete(e.pointerId);
+          if (toolDrag.current !== null) tool?.cancel?.();
           toolDrag.current = null;
+          tap.current = null;
           pinch.current = null;
           drag.current = null;
         }}
         onPointerLeave={() => view && onCursor(null, view.pxPerM)}
       />
+      {view && over?.(view)}
       {dragOver && (
         <div className="absolute inset-3 border-2 border-dashed border-amber-400 bg-amber-500/10 flex items-center justify-center text-amber-300 font-semibold pointer-events-none">
           Drop a level JSON file to open it

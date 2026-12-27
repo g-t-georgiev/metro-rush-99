@@ -57,6 +57,7 @@ export class PredictedCar {
   constructor(
     private readonly sim: Simulation,
     private readonly config: () => CarConfigDTO,
+    private readonly visualState: () => { ghost: 0 | 1 | 2; hl: 0 | 1 } = () => ({ ghost: 0, hl: 0 }),
   ) {
     sim.onBeforePhysics = () => this.beforePhysics();
     // The server has no traffic or pedestrians: a bump from one here would only be undone.
@@ -85,9 +86,10 @@ export class PredictedCar {
   }
 
   /** The newest inputs and unacknowledged teleports, for `input:frames`; null before the first step. */
-  public takeBatch(): InputBatchDTO | null {
+  public takeBatch(overrideGhost?: 0 | 1 | 2): InputBatchDTO | null {
     if (this.frames.length === 0) return null;
     const last = this.frames[this.frames.length - 1];
+    const vs = this.visualState();
     return {
       epoch: this.epoch,
       cfg: this.config(),
@@ -100,6 +102,8 @@ export class PredictedCar {
       })),
       teleports: this.pendingTeleports.slice(-4),
       hold: last.hold,
+      ghost: overrideGhost ?? vs.ghost,
+      hl: vs.hl,
     };
   }
 

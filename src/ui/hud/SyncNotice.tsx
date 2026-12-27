@@ -33,17 +33,17 @@ export function SyncNotice() {
   const shown = synced.reports.slice(0, 3);
   const more = synced.reports.length - shown.length;
   return (
-    <div role="status" className="pointer-events-none absolute inset-x-0 bottom-28 z-30 flex justify-center px-4">
-      <div className="bg-slate-950/90 backdrop-blur-sm border border-emerald-300/40 px-4 py-2 text-xs text-slate-100 shadow-lg shadow-black/50">
-        <div className="font-semibold text-emerald-300">
+    <div role="status" className="hud-text text-center text-[1em]">
+      <div>
+        <div className="font-bold hud-accent">
           Back online: {synced.reports.length === 1 ? 'your offline run was' : `${synced.reports.length} offline runs were`} sent to the leaderboard
         </div>
         {shown.map((r, i) => (
-          <div key={i} className={r.verdict.ok ? 'text-slate-200' : 'text-red-300'}>
+          <div key={i} className={r.verdict.ok ? '' : 'hud-accent'}>
             {line(r)}
           </div>
         ))}
-        {more > 0 && <div className="text-slate-400">and {more} more</div>}
+        {more > 0 && <div>and {more} more</div>}
       </div>
     </div>
   );

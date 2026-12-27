@@ -38,6 +38,8 @@ export interface WorldSettings {
   volumes: MixerVolumes;
   /** The in-car radio: a station id, or `off`. */
   radioStation: string;
+  /** Whether the police radio is heard and shown during a chase. */
+  policeRadio: boolean;
 }
 
 export const DEFAULT_SETTINGS: Readonly<WorldSettings> = {
@@ -55,6 +57,7 @@ export const DEFAULT_SETTINGS: Readonly<WorldSettings> = {
   graphicsQuality: 'high',
   volumes: DEFAULT_VOLUMES,
   radioStation: DEFAULT_STATION_ID,
+  policeRadio: true,
 };
 
 /** Tyre grip per weather, applied to the player's car. */
@@ -208,6 +211,11 @@ export class SettingsService {
     this.targets.audio.unlock();
     this.state.radioStation = stationId;
     this.targets.audio.tuneRadio(stationId);
+    this.targets.onAudioChanged?.(this.state);
+  }
+
+  public togglePoliceRadio(): void {
+    this.state.policeRadio = !this.state.policeRadio;
     this.targets.onAudioChanged?.(this.state);
   }
 

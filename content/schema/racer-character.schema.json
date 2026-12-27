@@ -1,0 +1,124 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "format": {
+      "type": "string",
+      "const": "metro-rush/racer-character"
+    },
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 20
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160
+    },
+    "race": {
+      "type": "object",
+      "properties": {
+        "topSpeed": {
+          "type": "number",
+          "minimum": 0.7,
+          "maximum": 1.4,
+          "description": "speed on the straights"
+        },
+        "cornering": {
+          "type": "number",
+          "minimum": 0.7,
+          "maximum": 1.4,
+          "description": "grip they trust in a bend; no driver goes over what the tires hold"
+        },
+        "braking": {
+          "type": "number",
+          "minimum": 0.7,
+          "maximum": 1.4,
+          "description": "above 1 they brake earlier for a bend, below 1 later"
+        },
+        "aggression": {
+          "type": "number",
+          "minimum": 0.7,
+          "maximum": 1.4,
+          "description": "how readily they pull out to overtake and close the door"
+        },
+        "startPace": {
+          "type": "number",
+          "minimum": 0.7,
+          "maximum": 1.4,
+          "description": "speed, corners too, at the start of a race"
+        },
+        "endPace": {
+          "type": "number",
+          "minimum": 0.7,
+          "maximum": 1.4,
+          "description": "and at its end; it goes from one to the other on the way"
+        }
+      },
+      "required": [
+        "topSpeed",
+        "cornering",
+        "braking",
+        "aggression",
+        "startPace",
+        "endPace"
+      ],
+      "additionalProperties": false,
+      "description": "in a race, times what the difficulty gives"
+    },
+    "street": {
+      "type": "object",
+      "properties": {
+        "aggression": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "eagerness to overtake and to take up a challenge"
+        },
+        "cornering": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "pace through corners"
+        },
+        "topSpeed": {
+          "type": "number",
+          "minimum": 0.7,
+          "maximum": 1.4,
+          "description": "times the pace of their car"
+        }
+      },
+      "required": [
+        "aggression",
+        "cornering",
+        "topSpeed"
+      ],
+      "additionalProperties": false,
+      "description": "as a street racer in free roam"
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "id",
+    "name",
+    "description",
+    "race",
+    "street"
+  ],
+  "additionalProperties": false,
+  "title": "metro-rush/racer-character"
+}

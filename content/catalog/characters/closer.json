@@ -1,0 +1,10 @@
+{
+  "$schema": "../../schema/racer-character.schema.json",
+  "format": "metro-rush/racer-character",
+  "version": 1,
+  "id": "closer",
+  "name": "Closer",
+  "description": "Takes it easy at first and comes through in the last part of the race.",
+  "race": {"topSpeed": 1, "cornering": 1, "braking": 1, "aggression": 1.1, "startPace": 0.95, "endPace": 1.05},
+  "street": {"aggression": 0.65, "cornering": 0.8, "topSpeed": 1}
+}

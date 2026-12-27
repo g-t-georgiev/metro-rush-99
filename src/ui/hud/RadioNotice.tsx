@@ -5,7 +5,7 @@ import { useTelemetry } from '../useTelemetry';
 /** How long the dial shows after a station change, ms. */
 const SHOW_MS = 3000;
 
-/** The radio dial: shown for a moment when the station changes (N, or the World tab). */
+/** The radio dial: shown for a moment when the station changes (N, or the menu's Settings). */
 export function RadioNotice() {
   const station = useTelemetry((s) => s.radioStation);
   const [shown, setShown] = useState<string | null>(null);
@@ -25,10 +25,10 @@ export function RadioNotice() {
   if (!shown) return null;
   const tagline = findStation(shown)?.tagline;
   return (
-    <div role="status" className="pointer-events-none absolute inset-x-0 top-[24%] z-20 flex justify-center px-4">
-      <div className="bg-slate-950/80 backdrop-blur-sm border border-amber-300/40 px-4 py-2 text-center shadow-lg shadow-black/50">
-        <div className="font-display text-base sm:text-xl font-bold text-amber-200">📻 {stationLabel(shown)}</div>
-        {tagline && <div className="text-xs text-amber-100/70">{tagline}</div>}
+    <div role="status" className="hud-text text-center text-[1em]">
+      <div>
+        <div className="text-[1.25em] font-bold hud-accent">📻 {stationLabel(shown)}</div>
+        {tagline && <div className="text-[0.875em]">{tagline}</div>}
       </div>
     </div>
   );

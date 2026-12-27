@@ -4,12 +4,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vp dev --config ../../vite.config.ts --port 3000",
-    "build": "vp build --config ../../vite.config.ts",
-    "check": "vp check"
+    "dev": "vite --config ../../vite.config.ts --host 0.0.0.0 --port 3000",
+    "build": "vite build --config ../../vite.config.ts",
+    "check": "tsc --noEmit"
   },
   "dependencies": {
-    "@metro/shared": "workspace:*",
-    "@metro/storage": "workspace:*"
+    "@metro/shared": "*",
+    "@metro/storage": "*"
   }
 }

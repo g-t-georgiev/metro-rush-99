@@ -94,11 +94,11 @@ export function useGameWorld(): GameWorld | null {
   );
 }
 
-/** Hold the simulation paused while `active` is true (e.g. while a menu is open). */
-export function usePauseWhile(reason: string, active: boolean): void {
+/** Tells the game whether the menu covers the road. */
+export function useMenuOpen(open: boolean): void {
   const host = useGameHost();
   useEffect(() => {
-    host.setPauseReason(reason, active);
-    return () => host.setPauseReason(reason, false);
-  }, [host, reason, active]);
+    host.setMenuOpen(open);
+    return () => host.setMenuOpen(false);
+  }, [host, open]);
 }

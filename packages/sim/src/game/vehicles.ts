@@ -1,5 +1,6 @@
-import { BodyStyle, CAR_CLASSES, CarClass, ContentFormat, VehiclePrefab, VehicleRole } from '@metro/content';
+import { BodyStyle, CAR_CLASSES, CarClass, ContentFormat, VehiclePrefab, VehicleRigSpec, VehicleRole } from '@metro/content';
 import { GAME_CONTENT } from './content/catalog';
+import { DEFAULT_TRAFFIC_PROFILE_ID } from './content/trafficProfiles';
 
 /** A vehicle catalog id, e.g. `kestrel_gt`; valid ids come from `content/catalog/vehicles/`. */
 export type VehicleArchetypeId = string;
@@ -21,6 +22,8 @@ export interface VehicleArchetypeSpec {
   roles: readonly VehicleRole[];
   /** Cruising speed on an open road, m/s, for AI drivers. */
   cruiseSpeedMs?: number;
+  /** How it drives in traffic: an id from `content/catalog/traffic/`. */
+  trafficProfile: string;
   drivetrain: DrivetrainType;
   mass: number;
   durability: number;
@@ -50,6 +53,8 @@ export interface VehicleArchetypeSpec {
   offroadGrip: number;
   /** Sound id (or cue) of its engine: the vehicle file's `audio.engine`, else the theme's car or heavy engine. */
   engineSound: string;
+  /** Optional modular rig, camber/toe, upgrade kit defaults, and detachable zone thresholds. */
+  rig?: VehicleRigSpec;
 }
 
 /** `#rrggbb` to linear-ish 0..1 RGB, as the mesh builders take it. */
@@ -68,6 +73,7 @@ export function vehicleSpecFromPrefab(prefab: VehiclePrefab): VehicleArchetypeSp
     carClass: prefab.class ?? 'sport',
     roles: prefab.roles,
     cruiseSpeedMs: prefab.ai?.cruiseSpeedMs,
+    trafficProfile: prefab.ai?.trafficProfile ?? DEFAULT_TRAFFIC_PROFILE_ID,
     ...physics,
     policeImmune: physics.policeImmune ?? false,
     offroadGrip: physics.offroadGrip ?? 0,
@@ -79,6 +85,7 @@ export function vehicleSpecFromPrefab(prefab: VehiclePrefab): VehicleArchetypeSp
     primaryColor: hexToRgb(visual.primary),
     accentColor: visual.accent,
     engineSound: prefab.audio?.engine ?? (visual.bodyStyle === 'bus' || visual.bodyStyle === 'semi' ? 'engine-heavy' : 'engine'),
+    rig: prefab.rig,
   };
 }
 
@@ -94,6 +101,11 @@ export const VEHICLE_CATALOG: readonly VehicleArchetypeSpec[] = buildVehicleRost
 
 /** The cars a player can pick in the garage, in garage order. */
 export const VEHICLE_ROSTER: readonly VehicleArchetypeSpec[] = VEHICLE_CATALOG.filter((v) => v.roles.includes('player'));
+
+/** Whether it is a police car: only cops drive those, and the player if it is unlocked, so whoever hits one knows what comes. */
+export function isPoliceCar(spec: Pick<VehicleArchetypeSpec, 'roles'>): boolean {
+  return spec.roles.includes('police');
+}
 
 /** Any catalog vehicle by id, AI-only variants included; undefined when unknown. */
 export function findVehicleSpec(id: string): VehicleArchetypeSpec | undefined {

@@ -92,7 +92,7 @@ describe('class races in time trials', () => {
     const run = {
       levelId: 'midtown',
       missionId: 'class-compact-cup',
-      difficulty: 'amateur' as const,
+      difficulty: 'easy' as const,
       vehicleId: 'kestrel_gt',
       grip: 1,
       worldTime: 0,

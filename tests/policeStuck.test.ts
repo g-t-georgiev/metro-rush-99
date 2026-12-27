@@ -143,6 +143,9 @@ describe('police chase in Midtown', () => {
       const x = from.x + (to.x - from.x) * t;
       const z = from.z + (to.z - from.z) * t;
       sim.holdAt({ x, y: 0.6, z, yawRad: Math.atan2(-(to.x - from.x), -(to.z - from.z)) });
+      // Held in place it reads as parked, and cops wait round a parked car: it is driving.
+      const len = Math.hypot(to.x - from.x, to.z - from.z) || 1;
+      Object.assign(sim.vehicle.velocity, { x: ((to.x - from.x) / len) * 24, y: 0, z: ((to.z - from.z) / len) * 24 });
       for (const id of cops) {
         const brain = sim.ecs.requireComponent(id, PoliceBrainComponent);
         // Only cops in chase range: past 175 m the game calls a chase off, and forcing it

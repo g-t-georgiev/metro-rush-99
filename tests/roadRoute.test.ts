@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { CityRoadGraph } from '../src/game/cityBuilder';
 import { bakeMidtown, MIDTOWN_AVENUES_X, MIDTOWN_STREETS_Z, midtownRoadNodes } from './midtown';
 import { CITY_MISSIONS } from '@metro/sim/game/missions';
-import { findRoadPath, nearestRoadNode, planRoadRoute } from '@metro/sim/game/roadRoute';
+import { findRoadPath, nearestRoadNode, planGuideRoute, planRoadRoute } from '@metro/sim/game/roadRoute';
 
 /** A cols x rows grid of intersections 100 m apart, with optional missing links. */
 function grid(cols: number, rows: number, cut: Array<[number, number]> = []): CityRoadGraph {
@@ -106,5 +106,41 @@ describe('Central Park fountain', () => {
     const halfSize = size[0] / 2;
     for (const ax of MIDTOWN_AVENUES_X) expect(Math.abs(x - ax)).toBeGreaterThan(roadHalfWidth + halfSize);
     for (const sz of MIDTOWN_STREETS_Z) expect(Math.abs(z - sz)).toBeGreaterThan(roadHalfWidth + halfSize);
+  });
+});
+
+describe('the route line on the player\'s map', () => {
+  /** A 300 m street west to east with a side street at its east end, a street 20 m north of it, and a bridge across the middle. */
+  const at = (id: number, x: number, z: number, neighbors: number[], y = 0) => ({ id, x, y, z, neighbors });
+  const streets = [[0, 1], [1, 2], [3, 4], [2, 4], [5, 6]].map(([a, b]) => ({ a, b, halfWidth: 6 }));
+  const town = {
+    nodes: [at(0, 0, 0, [1]), at(1, 300, 0, [0, 2]), at(2, 300, 200, [1, 4]), at(3, 140, 20, [4]), at(4, 140, 200, [3, 2]), at(5, 150, -50, [6], 7), at(6, 150, 50, [5], 7)],
+    edges: streets,
+  } as unknown as CityRoadGraph;
+  const car = (x: number, z: number, facingX: number, facingZ: number, y = 0) => ({ x, y, z, facingX, facingZ });
+
+  test('starts on the road the car is on, not at a nearer corner of another street', () => {
+    expect(planRoadRoute(town, 140, 0, 300, 190)[0]).not.toEqual({ x: 300, z: 0 });
+    expect(planGuideRoute(town, car(140, 0, 1, 0), 300, 190)).toEqual([{ x: 300, z: 0 }, { x: 300, z: 190 }]);
+  });
+
+  test('tells a bridge from the street under it', () => {
+    expect(planGuideRoute(town, car(150, 0, 0, 1, 7), 150, 50)).toEqual([{ x: 150, z: 50 }]);
+    expect(planGuideRoute(town, car(150, 0, 1, 0, 0), 300, 200)[0]).toEqual({ x: 300, z: 0 });
+  });
+
+  test('turns the car round only when that saves more than the turn costs', () => {
+    const ring = {
+      nodes: [at(0, 0, 0, [1, 3]), at(1, 100, 0, [0, 2]), at(2, 100, 100, [1, 3]), at(3, 0, 130, [2, 0])],
+      edges: [[0, 1], [1, 2], [2, 3], [3, 0]].map(([a, b]) => ({ a, b, halfWidth: 6 })),
+    } as unknown as CityRoadGraph;
+    // The way ahead is 8 m longer: go on. It is 78 m longer: turn.
+    expect(planGuideRoute(ring, car(60, 0, -1, 0), 30, 121)[0]).toEqual({ x: 0, z: 0 });
+    expect(planGuideRoute(ring, car(60, 0, 1, 0), 30, 121)[0]).toEqual({ x: 100, z: 0 });
+    expect(planGuideRoute(ring, car(95, 0, -1, 0), 30, 121)[0]).toEqual({ x: 100, z: 0 });
+  });
+
+  test('goes straight to a target on the same road', () => {
+    expect(planGuideRoute(town, car(250, 0, 1, 0), 290, 0)).toEqual([{ x: 290, z: 0 }]);
   });
 });

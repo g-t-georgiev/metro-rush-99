@@ -1,0 +1,10 @@
+{
+  "$schema": "../../schema/street-rules.schema.json",
+  "format": "metro-rush/street-rules",
+  "version": 1,
+  "id": "default",
+  "signals": {"greenSec": 9, "amberSec": 2.5, "allRedSec": 1.5},
+  "makeWay": {"honkM": 42, "forSec": 2.6, "againSec": 2.4, "curbM": 1.6, "maxShiftM": 3.8, "peopleM": 6.5},
+  "jam": {"afterSec": 7.5, "clearSec": 2.6},
+  "horn": {"oncomingSec": 0.14, "playerSec": 0.8, "queueSec": 4, "restSec": 4, "heardM": 70}
+}

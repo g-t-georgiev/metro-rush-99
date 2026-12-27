@@ -12,6 +12,7 @@
     "shirt": "palette:shirts"
   },
   "behavior": "walker",
+  "voice": "voice.hey",
   "speedMs": [
     1.4,
     2.15

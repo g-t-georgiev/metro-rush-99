@@ -86,7 +86,7 @@ function level(overrides: Record<string, unknown> = {}) {
         kind: 'blitz',
         start: 'spawn-west',
         checkpoints: ['cp-east'],
-        timeLimitSec: { amateur: 40, professional: 30 },
+        timeLimitSec: { easy: 40, hard: 30 },
       },
     ],
     ...overrides,
@@ -178,6 +178,9 @@ describe('content schemas', () => {
   });
 });
 
+/** A text file as committed, whatever line endings git checked it out with. */
+const readText = (file: string) => fs.readFileSync(file, 'utf8').replaceAll('\r\n', '\n');
+
 describe('content folder', () => {
   test('every JSON file under content/ validates, with extends resolved', () => {
     const files = listJson(CONTENT_DIR).map((file) => ({
@@ -187,11 +190,22 @@ describe('content folder', () => {
     expect(buildCatalog(files).errors).toEqual([]);
   });
 
+  test('files taken as checked come out just as from the full check', () => {
+    const quick = buildCatalog(CONTENT_FILES, true);
+    const full = buildCatalog(CONTENT_FILES);
+    expect(quick.errors).toEqual([]);
+    for (const format of CONTENT_FORMATS) {
+      expect(full.catalog.all(format).length).toBeGreaterThan(0);
+      // As text: `levelVersion` compares a level here with the server's, field order included.
+      expect(quick.catalog.all(format).map((v) => JSON.stringify(v))).toEqual(full.catalog.all(format).map((v) => JSON.stringify(v)));
+    }
+  });
+
   test('generated JSON Schema files are up to date', () => {
     const schemas = buildJsonSchemas();
     expect(Object.keys(schemas).sort()).toEqual(CONTENT_FORMATS.map(schemaFileName).sort());
     for (const [file, doc] of Object.entries(schemas)) {
-      const onDisk = fs.readFileSync(path.join(CONTENT_DIR, 'schema', file), 'utf8');
+      const onDisk = readText(path.join(CONTENT_DIR, 'schema', file));
       expect(onDisk).toBe(`${JSON.stringify(doc, null, 2)}\n`);
     }
   });
@@ -199,7 +213,7 @@ describe('content folder', () => {
   test('the bundled content index lists every file (run bun run content:build if not)', () => {
     const files = listContentJson(CONTENT_DIR);
     expect(CONTENT_FILES.map((f) => f.source)).toEqual(files);
-    const onDisk = fs.readFileSync(path.resolve(import.meta.dir, '../packages/sim/src/game/content/contentFiles.generated.ts'), 'utf8');
+    const onDisk = readText(path.resolve(import.meta.dir, '../packages/sim/src/game/content/contentFiles.generated.ts'));
     expect(onDisk).toBe(renderContentIndex(files));
   });
 });

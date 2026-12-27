@@ -1,14 +1,22 @@
+import { ProgramSet } from './programs';
 import { isSphereInFrustum, mat4, Mat4, Vec3 } from '@metro/sim/engine/math';
 import { MeshData } from './mesh';
 import { WeatherMode } from './particles';
 import { GpuResourceTracker } from './gpuResources';
 import { Camera } from '@metro/sim/engine/scene';
-import { createShadowFrustum, fitShadowFrustum, ShadowMap, shadowFocus } from './shadowMap';
+import { createShadowFrustum, fitShadowFrustum, ShadowMap, shadowFocus, SHADOW_PROGRAMS } from './shadowMap';
 import { applyThemeAtmosphere, Environment, environmentFor, ThemeAtmosphere, TimeOfDay } from './environment';
-import { buildSceneVertexShader, getSceneUniforms, SCENE_FRAGMENT_SHADER, SceneUniforms } from './sceneShader';
+import {
+  buildSceneVertexShader,
+  getSceneUniforms,
+  MATERIAL_KIND_ID,
+  MaterialKind,
+  SCENE_FRAGMENT_SHADER,
+  SceneUniforms,
+} from './sceneShader';
 import { SceneLightSet } from './lights';
-import { SkyPass } from './sky';
-import { ColorGrade, NEUTRAL_GRADE, PostProcessor } from './postProcess';
+import { SkyPass, SKY_PROGRAMS } from './sky';
+import { ColorGrade, NEUTRAL_GRADE, PostProcessor, POST_PROGRAMS } from './postProcess';
 
 export type { TimeOfDay } from './environment';
 
@@ -74,6 +82,44 @@ export interface RenderItem {
   litWindows?: boolean;
   /** 0..1: glows at its own colour. */
   emissive?: number;
+  /** Modern PBR shader layer selection (Phase 2). */
+  materialKind?: MaterialKind;
+  /** Localized quadrant vertex deformation [front, rear, left, right] (0..1). */
+  deform?: [number, number, number, number];
+  /** Thermal brake rotor heat glow (0..1). */
+  brakeHeat?: number;
+  /** Lower-panel mud & grime accumulation (0..1). */
+  mudGrime?: number;
+  /** Standing puddle thickness on road surfaces (0..1). */
+  puddleDepth?: number;
+  /** Bayer 4x4 dithered LOD crossfade opacity (0..1, default 1). */
+  lodFade?: number;
+  /** Automotive glass tint opacity (0..1, default 0.35). */
+  glassTint?: number;
+  /** PBR surface roughness override (0.05..0.98). */
+  roughness?: number;
+  /** PBR surface metallic override (0..1). */
+  metallic?: number;
+  /** PBR dielectric clearcoat layer strength (0..1). */
+  clearcoat?: number;
+  /** Skip linear fog max-distance culling (used for horizon vistas and outer terrain rings). */
+  noDistanceCull?: boolean;
+  /** Per-item taillight braking glow override (0..1; defaults to renderer brakingIntensity). */
+  braking?: number;
+  /** Per-item amber turn-signal / hazard blinker (-1 left, 0 off, 1 right, 2 hazards). */
+  signalState?: number;
+  /** Per-item headlight/taillight running override (0..1; defaults to renderer headlightPower); -1 for a wreck, whose lamps and light bar are all dead. */
+  headlightsOn?: number;
+}
+
+export function meshByteSize(data: MeshData): number {
+  return (
+    data.positions.byteLength +
+    data.normals.byteLength +
+    data.uvs.byteLength +
+    data.colors.byteLength +
+    data.indices.byteLength
+  );
 }
 
 export interface FogSettings {
@@ -84,35 +130,21 @@ export interface FogSettings {
   useExpFog: boolean;
 }
 
-function compileShader(gl: WebGL2RenderingContext, type: number, source: string): WebGLShader {
-  const shader = gl.createShader(type);
-  if (!shader) throw new Error('Unable to allocate WebGL2 shader');
-  gl.shaderSource(shader, source);
-  gl.compileShader(shader);
-  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-    const log = gl.getShaderInfoLog(shader) ?? 'Unknown shader error';
-    gl.deleteShader(shader);
-    throw new Error(`Shader compile error: ${log}`);
-  }
-  return shader;
+function sceneContext(canvas: HTMLCanvasElement): WebGL2RenderingContext {
+  const gl = canvas.getContext('webgl2', {
+    antialias: false,
+    alpha: false,
+    depth: true,
+    powerPreference: 'high-performance',
+  });
+  if (!gl) throw new Error('WebGL2 is not supported in this browser.');
+  return gl;
 }
 
-function linkProgram(gl: WebGL2RenderingContext, vsSrc: string, fsSrc: string): WebGLProgram {
-  const vs = compileShader(gl, gl.VERTEX_SHADER, vsSrc);
-  const fs = compileShader(gl, gl.FRAGMENT_SHADER, fsSrc);
-  const prog = gl.createProgram();
-  if (!prog) throw new Error('Unable to create WebGL2 program');
-  gl.attachShader(prog, vs);
-  gl.attachShader(prog, fs);
-  gl.linkProgram(prog);
-  gl.deleteShader(vs);
-  gl.deleteShader(fs);
-  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
-    const log = gl.getProgramInfoLog(prog) ?? 'Unknown link error';
-    gl.deleteProgram(prog);
-    throw new Error(`Program link error: ${log}`);
-  }
-  return prog;
+/** Starts every program the renderer needs, all at once; pass the set to its constructor when they are ready. */
+export function startRendererPrograms(canvas: HTMLCanvasElement): ProgramSet {
+  const scene = [false, true].map((instanced) => ({ vs: buildSceneVertexShader(instanced), fs: SCENE_FRAGMENT_SHADER }));
+  return new ProgramSet(sceneContext(canvas), [...scene, ...SHADOW_PROGRAMS, ...SKY_PROGRAMS, ...POST_PROGRAMS]);
 }
 
 export class WebGL2Renderer {
@@ -143,6 +175,8 @@ export class WebGL2Renderer {
   public headlightPos: [number, number, number] = [0, 1, 0];
   public headlightDir: [number, number, number] = [0, 0, -1];
   public headlightPower = 0;
+  /** 0..1 player braking/handbrake intensity for HDR taillight boost. */
+  public brakingIntensity = 0;
 
   /** The current time of day and weather, worked out by `applyEnvironment`. */
   public environment: Environment = environmentFor('noon', 'clear');
@@ -171,22 +205,16 @@ export class WebGL2Renderer {
   /** The frame is being drawn into the post-processing target (shown by `present`). */
   private postActive = false;
   private readonly invViewProj = mat4.create();
+  private readonly passVehicle: RenderItem[] = [];
+  private readonly passTransparent: Array<{ item: RenderItem; distSq: number }> = [];
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement, programs: ProgramSet = startRendererPrograms(canvas)) {
     this.canvas = canvas;
-    const gl = canvas.getContext('webgl2', {
-      antialias: false,
-      alpha: false,
-      depth: true,
-      powerPreference: 'high-performance',
-    });
-    if (!gl) {
-      throw new Error('WebGL2 is not supported in this browser.');
-    }
+    const gl = sceneContext(canvas);
     this.gl = gl;
     this.gpu = new GpuResourceTracker(gl);
 
-    const link = (vs: string, fs: string) => linkProgram(gl, vs, fs);
+    const link = (vs: string, fs: string) => programs.take(vs, fs);
     this.standardProgram = link(buildSceneVertexShader(false), SCENE_FRAGMENT_SHADER);
     this.instancedProgram = link(buildSceneVertexShader(true), SCENE_FRAGMENT_SHADER);
     this.stdUniforms = getSceneUniforms(gl, this.standardProgram);
@@ -274,6 +302,20 @@ export class WebGL2Renderer {
       indexCount: data.indices.length,
       boundingRadius: data.boundingRadius,
     };
+  }
+
+  public releaseMesh(mesh: GPUMesh | null | undefined): void {
+    if (!mesh) return;
+    this.gpu.releaseVao(mesh.vao);
+    this.gpu.releaseBuffer(mesh.vboPos);
+    this.gpu.releaseBuffer(mesh.vboNorm);
+    this.gpu.releaseBuffer(mesh.vboUv);
+    this.gpu.releaseBuffer(mesh.vboCol);
+    this.gpu.releaseBuffer(mesh.ibo);
+  }
+
+  public releaseTexture(texture: WebGLTexture | null | undefined): void {
+    this.gpu.releaseTexture(texture);
   }
 
   private createAttribBuffer(loc: number, size: number, data: Float32Array): WebGLBuffer {
@@ -412,6 +454,23 @@ export class WebGL2Renderer {
     gl.uniform3f(u.uSkyReflect, env.zenithColor[0] * 0.5 + env.fogColor[0] * 0.5, env.zenithColor[1] * 0.5 + env.fogColor[1] * 0.5, env.zenithColor[2] * 0.5 + env.fogColor[2] * 0.5);
     gl.uniform1f(u.uEmissive, 0);
     gl.uniform1f(u.uWindowGlow, 0);
+    gl.uniform1f(u.uTime, (performance.now() * 0.001) % 3600);
+
+    // Phase 2 modern PBR shared defaults (overridden per RenderItem in standard draw loop).
+    gl.uniform1i(u.uPbrEnabled, this.quality === 'low' ? 0 : 1);
+    gl.uniform1i(u.uMaterialKind, MATERIAL_KIND_ID.standard);
+    gl.uniform4f(u.uDeform, 0, 0, 0, 0);
+    gl.uniform1f(u.uBrakeHeat, 0);
+    gl.uniform1f(u.uMudGrime, 0);
+    gl.uniform1f(u.uPuddleDepth, env.wetness * 0.85);
+    gl.uniform1f(u.uLodFade, 1);
+    gl.uniform1f(u.uGlassTint, 0.35);
+    gl.uniform1f(u.uRoughness, 0.78);
+    gl.uniform1f(u.uMetallic, 0);
+    gl.uniform1f(u.uClearcoat, 0);
+    gl.uniform1f(u.uHeadlightsOn, Math.min(1, Math.max(0, this.headlightPower)));
+    gl.uniform1f(u.uBraking, Math.min(1, Math.max(0, this.brakingIntensity)));
+    gl.uniform1f(u.uSignalState, 0);
   }
 
   /**
@@ -572,46 +631,101 @@ export class WebGL2Renderer {
     let activeTex: WebGLTexture | null = null;
     let glow = 0;
     let emissive = 0;
-    // Opaque items first, then see-through ones (blob shadows, ghosts) blended over them.
-    let seeThroughSeen = false;
-    for (let pass = 0; pass < 2; pass++) {
-      if (pass === 1) {
-        if (!seeThroughSeen) break;
-        gl.enable(gl.BLEND);
-        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-        gl.depthMask(false);
+    let activeKind: number = MATERIAL_KIND_ID.standard;
+    const defaultBraking = Math.min(1, Math.max(0, this.brakingIntensity));
+    const defaultHeadlights = Math.min(1, Math.max(0, this.headlightPower));
+    let activeBraking = defaultBraking;
+    let activeHeadlights = defaultHeadlights;
+    let activeSignal = 0;
+    const vehicleItems = this.passVehicle;
+    const transparentItems = this.passTransparent;
+    vehicleItems.length = 0;
+    transparentItems.length = 0;
+
+    const bindAndDraw = (item: RenderItem): void => {
+      if (item.texture !== activeTex) {
+        gl.bindTexture(gl.TEXTURE_2D, item.texture);
+        activeTex = item.texture;
       }
-      for (let i = 0; i < items.length; i++) {
-        const item = items[i];
-        if (item.shadowOnly) continue;
-        const seeThrough = item.tint[3] < 0.99;
-        seeThroughSeen ||= seeThrough;
-        if (seeThrough !== (pass === 1)) continue;
-        const radius = item.mesh.boundingRadius * item.boundingScale;
-        if (!isSphereInFrustum(camera.frustum, item.boundingCenter, radius)) {
+
+      gl.uniformMatrix4fv(u.uModel, false, item.worldMatrix);
+      gl.uniform4fv(u.uTint, item.tint);
+      gl.uniform1f(u.uReflectStrength, item.reflectStrength ?? 0);
+      const itemGlow = item.litWindows ? windowGlow : 0;
+      if (itemGlow !== glow) gl.uniform1f(u.uWindowGlow, (glow = itemGlow));
+      const itemEmissive = item.emissive ?? 0;
+      if (itemEmissive !== emissive) gl.uniform1f(u.uEmissive, (emissive = itemEmissive));
+
+      const kind = MATERIAL_KIND_ID[item.materialKind ?? 'standard'];
+      if (kind !== activeKind) gl.uniform1i(u.uMaterialKind, (activeKind = kind));
+      if (item.deform) gl.uniform4fv(u.uDeform, item.deform);
+      else gl.uniform4f(u.uDeform, 0, 0, 0, 0);
+      gl.uniform1f(u.uBrakeHeat, item.brakeHeat ?? 0);
+      gl.uniform1f(u.uMudGrime, item.mudGrime ?? 0);
+      gl.uniform1f(u.uPuddleDepth, item.puddleDepth ?? this.environment.wetness * 0.85);
+      gl.uniform1f(u.uLodFade, item.lodFade ?? 1);
+      gl.uniform1f(u.uGlassTint, item.glassTint ?? 0.35);
+      gl.uniform1f(u.uRoughness, item.roughness ?? (kind === MATERIAL_KIND_ID.car_paint ? 0.24 : 0.78));
+      gl.uniform1f(u.uMetallic, item.metallic ?? (kind === MATERIAL_KIND_ID.car_paint ? 0.48 : 0));
+      gl.uniform1f(u.uClearcoat, item.clearcoat ?? (kind === MATERIAL_KIND_ID.car_paint ? 0.95 : 0));
+      const itemBraking = item.braking !== undefined ? Math.min(1, Math.max(0, item.braking)) : defaultBraking;
+      if (itemBraking !== activeBraking) gl.uniform1f(u.uBraking, (activeBraking = itemBraking));
+      const itemHeadlights = item.headlightsOn !== undefined ? Math.min(1, Math.max(-1, item.headlightsOn)) : defaultHeadlights;
+      if (itemHeadlights !== activeHeadlights) gl.uniform1f(u.uHeadlightsOn, (activeHeadlights = itemHeadlights));
+      const itemSignal = item.signalState ?? 0;
+      if (itemSignal !== activeSignal) gl.uniform1f(u.uSignalState, (activeSignal = itemSignal));
+
+      gl.bindVertexArray(item.mesh.vao);
+      gl.drawElements(gl.TRIANGLES, item.mesh.indexCount, gl.UNSIGNED_SHORT, 0);
+      drawCalls++;
+    };
+
+    // Pass 0: World & standard opaque geometry; collect vehicles & blended glass/see-throughs.
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      if (item.shadowOnly) continue;
+      const radius = item.mesh.boundingRadius * item.boundingScale;
+      const dx = item.boundingCenter.x - camera.position.x;
+      const dy = item.boundingCenter.y - camera.position.y;
+      const dz = item.boundingCenter.z - camera.position.z;
+      const distSq = dx * dx + dy * dy + dz * dz;
+      if (!item.noDistanceCull && !this.fog.useExpFog && this.fog.far < 800) {
+        const maxD = this.fog.far + 85 + radius;
+        if (distSq > maxD * maxD) {
           culled++;
           continue;
         }
+      }
+      if (!isSphereInFrustum(camera.frustum, item.boundingCenter, radius)) {
+        culled++;
+        continue;
+      }
 
-        if (item.texture !== activeTex) {
-          gl.bindTexture(gl.TEXTURE_2D, item.texture);
-          activeTex = item.texture;
-        }
-
-        gl.uniformMatrix4fv(u.uModel, false, item.worldMatrix);
-        gl.uniform4fv(u.uTint, item.tint);
-        gl.uniform1f(u.uReflectStrength, item.reflectStrength ?? 0);
-        const itemGlow = item.litWindows ? windowGlow : 0;
-        if (itemGlow !== glow) gl.uniform1f(u.uWindowGlow, (glow = itemGlow));
-        const itemEmissive = item.emissive ?? 0;
-        if (itemEmissive !== emissive) gl.uniform1f(u.uEmissive, (emissive = itemEmissive));
-
-        gl.bindVertexArray(item.mesh.vao);
-        gl.drawElements(gl.TRIANGLES, item.mesh.indexCount, gl.UNSIGNED_SHORT, 0);
-        drawCalls++;
+      if (item.tint[3] < 0.99 || item.materialKind === 'glass') {
+        transparentItems.push({ item, distSq });
+      } else if (item.materialKind === 'car_paint' || item.materialKind === 'brake_rotor') {
+        vehicleItems.push(item);
+      } else {
+        bindAndDraw(item);
       }
     }
-    if (seeThroughSeen) {
+
+    // Pass 1: Clearcoat vehicles, brake rotors, and articulated parts.
+    for (let i = 0; i < vehicleItems.length; i++) {
+      bindAndDraw(vehicleItems[i]);
+    }
+
+    // Pass 2: Blended transmissive glass, blob shadows & transparent ghosts (back-to-front).
+    if (transparentItems.length > 0) {
+      if (transparentItems.length > 1) {
+        transparentItems.sort((a, b) => b.distSq - a.distSq);
+      }
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.depthMask(false);
+      for (let i = 0; i < transparentItems.length; i++) {
+        bindAndDraw(transparentItems[i].item);
+      }
       gl.disable(gl.BLEND);
       gl.depthMask(true);
     }

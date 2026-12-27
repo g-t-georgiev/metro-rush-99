@@ -1,21 +1,34 @@
-import { useState } from 'react';
-import { ControlsMapperModal } from './components/ControlsMapperModal';
+import { useCallback, useEffect, useState } from 'react';
 import { TouchControls } from './components/TouchControls';
-import { useGameCanvas, useGameWorld, useHostState, usePauseWhile } from './hooks';
-import { ControlDrawer, DrawerTab } from './ui/drawer/ControlDrawer';
-import { CompactSpeedo, Dashboard, DisabledNotice } from './ui/hud/Dashboard';
-import { HudHeader } from './ui/hud/HudHeader';
+import { useGameCanvas, useGameEventListener, useGameWorld, useHostState, useMenuOpen } from './hooks';
+import { HostProblem, LoadingScreen } from './ui/LoadingScreen';
+import { GameMenu, type MenuPage } from './ui/menu/GameMenu';
+import { keyName } from './ui/menu/keyName';
+import { MenuButtons } from './ui/hud/MenuButtons';
 import { MinimapPanel } from './ui/hud/MinimapPanel';
-import { MissionBanner } from './ui/hud/MissionBanner';
-import { StatusLine } from './ui/hud/StatusLine';
+import { DisabledNotice, RepairedNotice, RoomNotice } from './ui/hud/CarNotices';
+import { DriveHud } from './ui/hud/DriveHud';
+import { MissionNotes } from './ui/hud/MissionNotes';
+import { useHudLayout } from './ui/hud/useHudLayout';
+import type { Rect } from './game/mirrorLayout';
 import { RearViewMirrorFrame } from './ui/hud/RearViewMirrorFrame';
-import { SplashNotice } from './ui/hud/SplashNotice';
+import { BigNotice } from './ui/hud/BigNotice';
+import { RaceStandingsList } from './ui/hud/RaceStandingsList';
 import { ClassRaceNotice } from './ui/hud/ClassRaceNotice';
+import { PoliceRadioNotice } from './ui/hud/PoliceRadioNotice';
+import { StepNotice } from './ui/hud/StepNotice';
 import { RadioNotice } from './ui/hud/RadioNotice';
 import { SyncNotice } from './ui/hud/SyncNotice';
+import { TransitionNotice, TransitionOverlays } from './ui/hud/TransitionOverlays';
 import { UpdateNotice } from './ui/hud/UpdateNotice';
-import { RacePanel } from './ui/hud/RacePanel';
+import { RaceCountdown, RacePanel } from './ui/hud/RacePanel';
+import { ReplayTheatreOverlay } from './ui/hud/ReplayTheatreOverlay';
+import { useStage } from './ui/stage';
 import { useTelemetry } from './ui/useTelemetry';
+
+const boxStyle = (r: Rect) => ({ left: r.x, top: r.y, width: r.w, height: r.h });
+/** Messages are sized in `em`, so they grow with the read-outs. */
+const messagePx = (scale: number) => Math.max(14, Math.min(30, 16 * scale));
 
 function detectTouchDevice(): boolean {
   if (typeof window === 'undefined') return false;
@@ -34,92 +47,107 @@ function detectTouchDevice(): boolean {
 export default function App() {
   const canvasRef = useGameCanvas();
   const world = useGameWorld();
-  const host = useHostState();
+  const loading = useHostState().status === 'loading';
   const retroMode = useTelemetry((s) => s.retroMode);
   const transmissionMode = useTelemetry((s) => s.transmissionMode);
+  const replayActive = useTelemetry((s) => s.replayActive);
 
-  const webglError = host.status === 'error' ? host.errorMessage : null;
-  const contextLost = host.status === 'context-lost';
-
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [drawerTab, setDrawerTab] = useState<DrawerTab>('garage');
-  const [controlsOpen, setControlsOpen] = useState(false);
+  /** The page the menu is on, null while driving. */
+  const [menu, setMenu] = useState<MenuPage | null>(null);
+  const [lastPage, setLastPage] = useState<MenuPage>('map');
   const [touchEnabled, setTouchEnabled] = useState<boolean>(() => detectTouchDevice());
 
-  // Freeze the simulation (and the mission clock) while a menu covers the road.
-  usePauseWhile('drawer', drawerOpen);
-  usePauseWhile('controls', controlsOpen);
+  const stage = useStage();
+  const layout = useHudLayout(touchEnabled, stage);
+
+  const mapKeys = world?.input.getBindings().openWorldMap ?? [];
+
+  useMenuOpen(menu !== null);
+  const openMenu = useCallback((page: MenuPage) => {
+    setLastPage(page);
+    setMenu(page);
+  }, []);
+  const drive = useCallback(() => setMenu(null), []);
+
+  // From the game's own input (any device), which only listens while the menu is closed.
+  useGameEventListener('WORLD_MAP_REQUESTED', () => openMenu('map'));
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (loading) return;
+      // The key mapper is waiting for a key: it gets this one, Escape too.
+      if (world?.input.keyboard.capturing) return;
+      if (e.key === 'Escape') {
+        if (menu) drive();
+        else if (replayActive) world?.exitReplayTheatre();
+        else openMenu(lastPage);
+        return;
+      }
+      const typing = e.target instanceof HTMLElement && e.target.matches('input:not([type=range]):not([type=checkbox]), textarea');
+      if (!menu || e.repeat || typing || !world?.input.getBindings().openWorldMap.includes(e.code)) return;
+      // Kept from the game, which would open the map again.
+      e.stopPropagation();
+      if (menu === 'map') drive();
+      else openMenu('map');
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [menu, lastPage, replayActive, loading, world, openMenu, drive]);
 
   return (
-    <div className="relative w-screen h-[100dvh] overflow-hidden bg-slate-950 select-none touch-none">
-      {/* Full-Viewport WebGL2 Midtown City Canvas */}
+    <div className="relative h-full w-full overflow-hidden bg-slate-950 select-none touch-none">
+      {/* Full-Viewport WebGL2 City Canvas */}
       <canvas ref={canvasRef} className={`w-full h-full block touch-none ${retroMode ? 'pixelated-canvas' : ''}`} />
-      <RearViewMirrorFrame />
-      <SplashNotice />
-      <RadioNotice />
-      <ClassRaceNotice />
-      <UpdateNotice />
-      <SyncNotice />
+      <TransitionOverlays />
+      {replayActive && <ReplayTheatreOverlay />}
 
-      {/* WebGL2 Fallback / Context Loss Overlay */}
-      {(webglError || contextLost) && (
-        <div className="absolute inset-0 z-50 flex items-center justify-center bg-slate-950/95 p-6">
-          <div className="max-w-md border border-slate-800 bg-slate-900 p-6 text-slate-100">
-            <h1 className="font-display text-2xl font-bold text-amber-400">
-              {contextLost ? 'WebGL2 Context Paused' : 'WebGL2 Unavailable'}
-            </h1>
-            <p className="mt-2 text-sm text-slate-300">
-              {webglError ?? 'Graphics hardware context was interrupted. Waiting for restoration.'}
-            </p>
+      {!replayActive && (
+        <>
+          <DriveHud layout={layout} />
+          <RearViewMirrorFrame frame={layout.mirror} stage={stage} />
+          <div className="pointer-events-none absolute inset-0 z-10">
+            <RaceStandingsList layout={layout} />
+            <MinimapPanel layout={layout} onOpenMap={() => openMenu('map')} />
+            <MenuButtons layout={layout} mapKey={mapKeys.length > 0 ? keyName(mapKeys[0]) : null} onMap={() => openMenu('map')} onMenu={() => openMenu(lastPage)} />
+            {layout.events && (
+              <div data-hud="events" className="absolute flex flex-col items-end gap-3 overflow-y-auto text-right" style={{ ...boxStyle(layout.events), fontSize: messagePx(layout.scale) }}>
+                <MissionNotes />
+                <RacePanel />
+              </div>
+            )}
           </div>
-        </div>
+        </>
       )}
-
-      {/* Semantic HUD Overlay */}
-      <div className="pointer-events-none absolute inset-0 z-10 flex flex-col justify-between p-2.5 sm:p-4 md:p-5">
-        <div className="flex flex-col gap-2">
-          <HudHeader
-            touchEnabled={touchEnabled}
-            drawerOpen={drawerOpen}
-            onToggleTouch={() => setTouchEnabled((v) => !v)}
-            onOpenControls={() => setControlsOpen(true)}
-            onToggleDrawer={() => {
-              setDrawerTab('garage');
-              setDrawerOpen((v) => !v);
-            }}
-          />
-
-          <div className="flex items-start justify-between gap-2">
-            <MinimapPanel />
-            <MissionBanner />
-            {touchEnabled && <CompactSpeedo />}
-          </div>
-          <div className="flex justify-end">
-            <RacePanel />
-          </div>
-        </div>
-
+      <div data-hud="notices" className="pointer-events-none absolute z-20 flex flex-col items-center gap-2 overflow-y-auto text-center" style={{ ...boxStyle(layout.notices), fontSize: messagePx(layout.scale) }}>
+        <RaceCountdown />
+        <BigNotice />
         <DisabledNotice />
-
-        <div className={`flex items-end justify-between gap-4 ${touchEnabled ? 'hidden sm:flex sm:mb-24' : 'flex'}`}>
-          <StatusLine />
-          <Dashboard />
-        </div>
+        <RepairedNotice />
+        <TransitionNotice />
+        <ClassRaceNotice />
+        {!layout.events && !replayActive && <MissionNotes />}
+        {!layout.events && !replayActive && <RacePanel compact />}
+        {!replayActive && <StepNotice />}
+        {!replayActive && <PoliceRadioNotice />}
+        <RadioNotice />
+        <RoomNotice />
+        <SyncNotice />
+        <UpdateNotice />
       </div>
 
-      {touchEnabled && !drawerOpen && !controlsOpen && (
-        <TouchControls touchAdapter={world?.input.touch ?? null} transmissionMode={transmissionMode} />
+      {touchEnabled && !replayActive && !menu && (
+        <TouchControls
+          layout={layout}
+          touchAdapter={world?.input.touch ?? null}
+          transmissionMode={transmissionMode}
+          onRewindHeld={(held) => world?.setHudRewindHeld(held)}
+        />
       )}
 
-      {drawerOpen && <ControlDrawer tab={drawerTab} onTabChange={setDrawerTab} onClose={() => setDrawerOpen(false)} />}
+      {menu && <GameMenu page={menu} onPage={openMenu} onDrive={drive} touchEnabled={touchEnabled} onToggleTouch={() => setTouchEnabled((v) => !v)} />}
 
-      <ControlsMapperModal
-        open={controlsOpen}
-        onClose={() => setControlsOpen(false)}
-        controller={world?.input ?? null}
-        touchEnabled={touchEnabled}
-        onToggleTouch={() => setTouchEnabled((v) => !v)}
-      />
+      <LoadingScreen />
+      <HostProblem />
     </div>
   );
 }

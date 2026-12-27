@@ -20,8 +20,8 @@ export function UpdateNotice() {
 
   if (notice === 'none') return null;
   return (
-    <div role="status" className="pointer-events-none absolute inset-x-0 bottom-28 z-30 flex justify-center px-4">
-      <div className="pointer-events-auto flex items-center gap-3 bg-slate-950/90 backdrop-blur-sm border border-amber-300/40 px-4 py-2 text-xs text-slate-100 shadow-lg shadow-black/50">
+    <div role="status" className="hud-text text-center text-[1em]">
+      <div className="flex items-center justify-center gap-3">
         {notice === 'offline-ready' ? (
           <span>Saved on this device: single player now works offline.</span>
         ) : (
@@ -30,14 +30,14 @@ export function UpdateNotice() {
             <button
               type="button"
               onClick={() => serviceWorkerUpdates.applyUpdate()}
-              className="px-2.5 py-1 bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold cursor-pointer"
+              className="hud-button rounded-full px-3 py-1 font-semibold"
             >
               Restart
             </button>
             <button
               type="button"
               onClick={() => serviceWorkerUpdates.dismiss()}
-              className="px-2 py-1 text-slate-400 hover:text-slate-200 cursor-pointer"
+              className="hud-button rounded-full px-3 py-1"
             >
               Later
             </button>

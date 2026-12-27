@@ -6,6 +6,6 @@ export {
   useGameSelector,
   useGameWorld,
   useHostState,
-  usePauseWhile,
+  useMenuOpen,
 } from './gameHooks';
 export { shallowEqual } from './shallowEqual';

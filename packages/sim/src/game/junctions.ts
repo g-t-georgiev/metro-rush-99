@@ -1,0 +1,195 @@
+import type { CityRoadGraph, CityRoadNode } from './cityBake';
+import type { CityRoadEdge } from './roadNetwork';
+import { SignalAxis, STOP_LINE_M, travelAxis } from './trafficRules';
+
+/*
+ * The layout of a junction, from the real width and angle of its roads: how far
+ * each road's mouth reaches from the middle, where its crossing lies and where
+ * cars stop. The paint, the walkers and the drivers all read it here.
+ */
+
+/** From a road's mouth (the edge of the road it meets) to the middle of its crossing. */
+export const MOUTH_TO_CROSSING_M = 3.5;
+/** From a road's mouth to the middle of a car waiting there, its nose short of the crossing. */
+export const MOUTH_TO_STOP_M = 8;
+/** Roads that meet at a sharp angle share their ground for a long way; past this they count as apart. */
+const MOUTH_MAX_M = 22;
+/** Sine of the angle below which two roads run on into each other, or part like a fork. */
+const ALONG_SINE = 0.26;
+/** A waiting car's tail reaches this far behind its middle. */
+const TAIL_M = 2.5;
+/** A junction further than this down a bending road is none of the driver's business yet. */
+const LOOK_THROUGH_M = 60;
+
+/** One road into a junction, for a car driving towards it. */
+export interface Approach {
+  /** The junction ahead, past any bends of the road. */
+  node: CityRoadNode;
+  /** How the road enters it (unit vector towards the junction) and which light it obeys. */
+  dirX: number;
+  dirZ: number;
+  axis: SignalAxis;
+  /** Metres of road from the edge's end to the junction (0 unless the road bends first). */
+  beyondM: number;
+  /** Where the junction's other roads begin, from its middle. */
+  mouthM: number;
+  /** Where a car stops, from its middle; Infinity when there is no room to wait: it clears the junction behind it instead. */
+  stopM: number;
+  /** A side road here gives way to the road running through (no lights). */
+  givesWay: boolean;
+}
+
+/** A spot on the road that leaves a junction, some metres out. */
+export interface LegSpot {
+  x: number;
+  z: number;
+  /** Away from the junction. */
+  ux: number;
+  uz: number;
+  edge: CityRoadEdge;
+}
+
+/** One road out of a junction, bends included, up to the next junction. */
+export interface JunctionLegRoad {
+  node: CityRoadNode;
+  /** Neighbour it starts towards. */
+  to: number;
+  edge: CityRoadEdge;
+  ux: number;
+  uz: number;
+  mouthM: number;
+  /** Road to the next junction's mouth. */
+  lengthM: number;
+  /** The piece of it `m` metres out, or null past its end. */
+  at(m: number): LegSpot | null;
+}
+
+export const approachKey = (from: number, to: number): number => from * 1_000_003 + to;
+
+/** The junction a car driving from `from` to `to` is coming up to; undefined on a graph without the layout (tests). */
+export function approachOf(graph: Pick<CityRoadGraph, 'approaches'>, from: number, to: number): Approach | undefined {
+  return graph.approaches?.get(approachKey(from, to));
+}
+
+const isBend = (n: CityRoadNode): boolean => n.neighbors.length === 2;
+
+/** How far from the middle the road along (ux, uz) is still inside the other roads. */
+function mouthM(ux: number, uz: number, halfWidth: number, others: readonly { ux: number; uz: number; halfWidth: number }[]): number {
+  let m = 0;
+  for (const o of others) {
+    const sin = Math.abs(ux * o.uz - uz * o.ux);
+    const cos = ux * o.ux + uz * o.uz;
+    if (sin < ALONG_SINE) {
+      if (cos > 0) m = MOUTH_MAX_M;
+      continue;
+    }
+    m = Math.max(m, (o.halfWidth + halfWidth * cos) / sin);
+  }
+  return Math.min(m, MOUTH_MAX_M);
+}
+
+/** Every road out of every junction (three roads or more). */
+export function junctionRoads(nodes: readonly CityRoadNode[], edges: readonly CityRoadEdge[]): Map<number, JunctionLegRoad[]> {
+  const at = new Map<number, { edge: CityRoadEdge; to: number; ux: number; uz: number; len: number; halfWidth: number }[]>();
+  const add = (edge: CityRoadEdge, from: number, to: number): void => {
+    const len = Math.hypot(nodes[to].x - nodes[from].x, nodes[to].z - nodes[from].z);
+    if (len < 0.01) return;
+    let list = at.get(from);
+    if (!list) at.set(from, (list = []));
+    list.push({ edge, to, ux: (nodes[to].x - nodes[from].x) / len, uz: (nodes[to].z - nodes[from].z) / len, len, halfWidth: edge.halfWidth });
+  };
+  for (const e of edges) {
+    add(e, e.a, e.b);
+    add(e, e.b, e.a);
+  }
+  const mouth = (id: number, to: number): number => {
+    const legs = at.get(id) ?? [];
+    const me = legs.find((l) => l.to === to);
+    return me && !isBend(nodes[id]) ? mouthM(me.ux, me.uz, me.halfWidth, legs.filter((l) => l !== me)) : 0;
+  };
+
+  const roads = new Map<number, JunctionLegRoad[]>();
+  for (const [id, legs] of at) {
+    if (nodes[id].neighbors.length < 3) continue;
+    roads.set(
+      id,
+      legs.map((leg) => {
+        // Follow the road round its bends to the next junction, or far enough.
+        const pieces = [{ ...leg, from: id }];
+        let length = leg.len;
+        let last = leg;
+        let from = id;
+        while (isBend(nodes[last.to]) && length < LOOK_THROUGH_M * 2) {
+          const on = at.get(last.to)?.find((l) => l.to !== from);
+          if (!on || on.to === id) break;
+          from = last.to;
+          pieces.push({ ...on, from });
+          length += on.len;
+          last = on;
+        }
+        return {
+          node: nodes[id],
+          to: leg.to,
+          edge: leg.edge,
+          ux: leg.ux,
+          uz: leg.uz,
+          mouthM: mouth(id, leg.to),
+          lengthM: length - mouth(last.to, from),
+          at(m: number): LegSpot | null {
+            let left = m;
+            for (const p of pieces) {
+              if (left <= p.len) return { x: nodes[p.from].x + p.ux * left, z: nodes[p.from].z + p.uz * left, ux: p.ux, uz: p.uz, edge: p.edge };
+              left -= p.len;
+            }
+            return null;
+          },
+        };
+      }),
+    );
+  }
+  return roads;
+}
+
+/** What each stretch of road leads up to, keyed by `approachKey(from, to)`. */
+export function junctionApproaches(nodes: readonly CityRoadNode[], edges: readonly CityRoadEdge[], roads: ReadonlyMap<number, JunctionLegRoad[]>): Map<number, Approach> {
+  const out = new Map<number, Approach>();
+  const joined = new Map<number, number[]>();
+  for (const e of edges) {
+    (joined.get(e.a) ?? joined.set(e.a, []).get(e.a)!).push(e.b);
+    (joined.get(e.b) ?? joined.set(e.b, []).get(e.b)!).push(e.a);
+  }
+  for (const legs of roads.values()) {
+    for (const leg of legs) {
+      const { node } = leg;
+      const room = leg.lengthM >= leg.mouthM + MOUTH_TO_STOP_M + TAIL_M;
+      const through = legs.some((o) => o !== leg && o.ux * leg.ux + o.uz * leg.uz < -0.8);
+      const approach: Approach = {
+        node,
+        dirX: -leg.ux,
+        dirZ: -leg.uz,
+        axis: travelAxis(-leg.ux, -leg.uz, node.axisRad),
+        beyondM: 0,
+        mouthM: leg.mouthM,
+        stopM: room ? leg.mouthM + MOUTH_TO_STOP_M : Infinity,
+        givesWay: legs.length === 3 && !through,
+      };
+      // Every piece of the road back from the junction, round its bends.
+      let to = node.id;
+      let from = leg.to;
+      let beyondM = 0;
+      while (beyondM < LOOK_THROUGH_M) {
+        out.set(approachKey(from, to), { ...approach, beyondM });
+        if (!isBend(nodes[from])) break;
+        const back = joined.get(from)?.find((n) => n !== to);
+        if (back === undefined || back === node.id) break;
+        beyondM += Math.hypot(nodes[from].x - nodes[to].x, nodes[from].z - nodes[to].z);
+        to = from;
+        from = back;
+      }
+    }
+  }
+  return out;
+}
+
+/** Where a car stops on a graph without the layout. */
+export const DEFAULT_STOP_M = STOP_LINE_M;

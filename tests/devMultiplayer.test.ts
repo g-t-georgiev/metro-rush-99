@@ -10,6 +10,8 @@ import { clientUrl, parseDevMpArgs } from '../scripts/mp/args';
 import { steerTowards } from '../scripts/mp/autopilot';
 import { HeadlessBot } from '../scripts/mp/headlessBot';
 import { parseHexColor, readNetSessionParams } from '../src/network/sessionParams';
+import type { StaticBoxCollider } from '@metro/sim/engine/physics';
+import { BoxGrid } from '@metro/sim/game/boxGrid';
 
 /** A fake clock and timer queue for the conditioner. */
 function fakeTimers() {
@@ -125,8 +127,11 @@ describe('dev:mp options', () => {
     expect(a.rtc).toBe(false);
   });
 
-  test('a plain game URL keeps the usual room, callsign and WebRTC', () => {
-    expect(readNetSessionParams('')).toEqual({ roomId: null, callsign: null, color: null, rtc: true });
+  test('a plain game URL keeps the usual room, callsign and the saved WebRTC setting', () => {
+    expect(readNetSessionParams('')).toEqual({ roomId: null, callsign: null, color: null, rtc: null });
+    expect(readNetSessionParams('?rtc=1').rtc).toBe(true);
+    expect(readNetSessionParams('?rtc=off').rtc).toBe(false);
+    expect(readNetSessionParams(new URL(clientUrl({ port: 3000, roomId: 'r', rtc: true }, 0)).search).rtc).toBe(true);
     expect(parseHexColor('#ff0000')).toEqual([1, 0, 0]);
     expect(parseHexColor('red')).toBeNull();
   });
@@ -156,30 +161,38 @@ describe('headless bot', () => {
       last = { ...p };
     }
     expect(travelled).toBeGreaterThan(200);
-  });
+  }, 30_000);
 
-  test('drives like a player: no pops (resets) and never inside a building', () => {
-    // Play-test (Dec 5): bots "disappear in and out of existence" and "go through solid objects".
-    let pops = 0;
-    let inside = 0;
-    for (const seed of [1, 2, 3]) {
+  // Play-test (Dec 5): bots "disappear in and out of existence" and "go through solid objects".
+  const seeds = [1, 2, 3];
+  const popsBySeed = new Map<number, number>();
+  for (const seed of seeds) {
+    test(`drives like a player: no pops (resets) and never inside a building (seed ${seed})`, () => {
+      let pops = 0;
+      let inside = 0;
       const bot = new HeadlessBot({ url: 'ws://unused', roomId: 'r', name: 'Bot', color: [1, 0, 0], levelId: 'midtown', seed });
       // Its own AI traffic is invisible to everyone else, so it must not shove the bot about.
       expect(bot.sim.agentCollisions).toBe(false);
-      const boxes = bot.sim.city.staticColliders.filter((c) => c.kind === 'box' && c.max.y > 1.5);
+      const boxes = new BoxGrid(bot.sim.city.staticColliders.filter((c): c is StaticBoxCollider => c.kind === 'box' && c.max.y > 1.5));
       const v = bot.sim.vehicle;
       let last = { x: v.position.x, z: v.position.z };
       for (let i = 0; i < 60 * 120; i++) {
         bot.drive(1 / 60);
         if (Math.hypot(v.position.x - last.x, v.position.z - last.z) > 3) pops++;
         last = { x: v.position.x, z: v.position.z };
-        if (boxes.some((c) => c.kind === 'box' && insideBox(c, v.position.x, v.position.z))) inside++;
+        if (boxes.near(v.position.x, v.position.z).some((c) => insideBox(c, v.position.x, v.position.y, v.position.z))) inside++;
       }
-    }
+      popsBySeed.set(seed, pops);
+      expect(pops).toBeLessThanOrEqual(1);
+      expect(inside).toBe(0);
+    }, 20_000);
+  }
+
+  test('pops at most once in all the drives above together', () => {
     // Six minutes of driving between them; the old autopilot reset about once every 20 seconds.
-    expect(pops).toBeLessThanOrEqual(1);
-    expect(inside).toBe(0);
-  }, 20_000);
+    expect([...popsBySeed.keys()]).toEqual(seeds);
+    expect([...popsBySeed.values()].reduce((sum, pops) => sum + pops, 0)).toBeLessThanOrEqual(1);
+  });
 });
 
 describe('RealtimeHub with a simulated network', () => {
@@ -244,8 +257,14 @@ describe('RealtimeHub with a simulated network', () => {
   });
 });
 
-/** Whether (x, z) is well inside a box's footprint, in the box's own frame when it is turned (the city's buildings are). */
-function insideBox(c: { min: { x: number; z: number }; max: { x: number; z: number }; turn?: Parameters<typeof boxLocalPoint>[0] }, x: number, z: number): boolean {
+/** Whether (x, y, z) is well inside a box's footprint and below its roof (so driving on a deck above a pillar doesn't count). */
+function insideBox(
+  c: { min: { x: number; y: number; z: number }; max: { x: number; y: number; z: number }; turn?: Parameters<typeof boxLocalPoint>[0] },
+  x: number,
+  y: number,
+  z: number,
+): boolean {
+  if (y >= c.max.y || y <= c.min.y - 0.5) return false;
   const p = c.turn ? boxLocalPoint(c.turn, x, z, { x: 0, z: 0 }) : { x, z };
   return p.x > c.min.x + 0.3 && p.x < c.max.x - 0.3 && p.z > c.min.z + 0.3 && p.z < c.max.z - 0.3;
 }

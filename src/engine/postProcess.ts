@@ -7,6 +7,7 @@
  * Bloom: a bright pass at a quarter of the size, blurred both ways; high
  * quality adds a second, wider level at an eighth.
  */
+import type { ProgramSource } from './programs';
 
 /** A theme's colour grade, applied after the scene is drawn. */
 export interface ColorGrade {
@@ -142,13 +143,21 @@ vec3 sceneColor(vec2 uv) {
   return (lB < lMin || lB > lMax) ? a : b;
 }
 
+vec3 acesFilmic(vec3 x) {
+  float a = 2.51;
+  float b = 0.03;
+  float c = 2.43;
+  float d = 0.59;
+  float e = 0.14;
+  return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+}
+
 void main() {
   vec3 c = sceneColor(vUv);
   vec3 bloom = texture(uBloom1, vUv).rgb + texture(uBloom2, vUv).rgb * uBloom2Weight;
   c += bloom * uBloomStrength;
   c *= uExposure;
-  // Soft shoulder: values past white roll off instead of clipping flat.
-  c = mix(c, 1.0 - exp(-c * 1.15) * 0.98, smoothstep(0.7, 1.6, max(c.r, max(c.g, c.b))));
+  c = acesFilmic(c);
   c = c * uTint + uLift * (1.0 - c);
   c = (c - 0.5) * uContrast + 0.5;
   c = mix(vec3(luma(c)), c, uSaturation);
@@ -164,6 +173,9 @@ interface Target {
   w: number;
   h: number;
 }
+
+/** Every program this pass links, to start them early (`ProgramSet`). */
+export const POST_PROGRAMS: readonly ProgramSource[] = [BRIGHT_FS, BLUR_FS, DOWN_FS, COMPOSITE_FS].map((fs) => ({ vs: FULLSCREEN_VS, fs }));
 
 export class PostProcessor {
   private readonly vao: WebGLVertexArrayObject;

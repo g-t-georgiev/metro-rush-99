@@ -16,6 +16,7 @@ import {
   RacerRole,
   RaceStateDTO,
 } from '@metro/shared';
+import { advanceGates, forgetApproach, GateProgress, newGateProgress, RaceCourse, raceCourse, resetGateProgress } from '@metro/sim/game/raceGates';
 import { vehicleFitsClass } from '@metro/sim/game/vehicles';
 import type { RaceTrack, RaceTrackLookup } from './raceTrack';
 
@@ -38,8 +39,8 @@ interface Racer {
   color: [number, number, number];
   ready: boolean;
   slot: number;
-  checkpointIndex: number;
-  lap: number;
+  /** Gates passed, by the rules the clients' own missions use; its clock is milliseconds since GO. */
+  gates: GateProgress;
   finishMs: number | null;
   place: number | null;
   dnf: boolean;
@@ -71,12 +72,12 @@ export class RaceRoom {
   public phase: RacePhase = 'lobby';
   public mode: RaceMode = 'race';
   public track: RaceTrack | null = null;
+  private course: RaceCourse | null = null;
   private readonly racers = new Map<string, Racer>();
   /** Server time of GO (countdown) or of the start (racing, results). */
   private startAt = 0;
   private firstFinishAt: number | null = null;
   private resultsUntil = 0;
-  private finishedCount = 0;
   /** Cops and robbers played in this room, to take turns being the robber. */
   private pursuits = 0;
   private bustMs = 0;
@@ -105,8 +106,7 @@ export class RaceRoom {
       ready: false,
       // Joining a race already under way: watch it, race the next one.
       slot: this.phase === 'lobby' ? 0 : -1,
-      checkpointIndex: 0,
-      lap: 1,
+      gates: newGateProgress(),
       finishMs: null,
       place: null,
       dnf: false,
@@ -139,6 +139,7 @@ export class RaceRoom {
     const track = this.lookup(levelId, missionId);
     if (!track || (mode === 'race' && !isRaceMission(track))) return false;
     this.track = track;
+    this.course = track.course ?? raceCourse(track);
     this.mode = mode;
     for (const r of this.racers.values()) r.ready = false;
     this.changed();
@@ -166,7 +167,7 @@ export class RaceRoom {
     if (!r) return;
     const prev = r.last;
     r.last = { x, z, at: now };
-    if (this.phase !== 'racing' || !this.track || r.slot < 0 || r.finishMs !== null || r.dnf) return;
+    if (this.phase !== 'racing' || !this.course || r.slot < 0 || r.finishMs !== null || r.dnf) return;
     if (!prev) return;
 
     const dt = Math.max(0, now - prev.at) / 1000;
@@ -186,23 +187,28 @@ export class RaceRoom {
       // States come in bursts and gaps; a long gap says nothing about the speed before it.
       r.speedMs = dt > 0.5 ? moved / dt : r.speedMs + (moved / dt - r.speedMs) * Math.min(1, dt / 0.25);
     }
-    if (now < r.quarantineUntil || this.mode === 'pursuit') return;
+    if (this.mode === 'pursuit') return;
+    if (now < r.quarantineUntil) {
+      forgetApproach(r.gates);
+      return;
+    }
 
-    const cp = this.track.checkpoints[r.checkpointIndex];
-    if (!cp || segmentDistance(prev.x, prev.z, x, z, cp.x, cp.z) > cp.radius) return;
-    r.checkpointIndex++;
-    if (r.checkpointIndex >= this.track.checkpoints.length) {
-      if (r.lap < this.track.laps) {
-        r.lap++;
-        r.checkpointIndex = 0;
-      } else {
-        r.finishMs = now - this.startAt;
-        r.place = ++this.finishedCount;
-        this.firstFinishAt ??= now;
-      }
+    const passed = advanceGates(this.course, r.gates, prev.x, prev.z, x, z, prev.at - this.startAt, now - this.startAt);
+    if (passed === 0) return;
+    if (r.gates.finished) {
+      r.finishMs = Math.round(r.gates.lastGateTime);
+      this.firstFinishAt = Math.min(this.firstFinishAt ?? Infinity, this.startAt + r.finishMs);
+      this.placeFinishers();
     }
     this.changed();
     this.tick(now);
+  }
+
+  /** By when each crossed the line, not by whose state got here first. */
+  private placeFinishers(): void {
+    const done = this.starters().filter((r) => r.finishMs !== null);
+    done.sort((a, b) => a.gates.lastGateTime - b.gates.lastGateTime);
+    done.forEach((r, i) => (r.place = i + 1));
   }
 
   /** Moves the race on by the clock: GO, cut-offs, end of results. */
@@ -224,15 +230,13 @@ export class RaceRoom {
             r.role = this.mode === 'race' ? 'racer' : i === 0 ? 'robber' : 'cop';
             r.speedMs = 0;
             r.slot = i;
-            r.checkpointIndex = 0;
-            r.lap = 1;
+            resetGateProgress(r.gates);
             r.finishMs = null;
             r.place = null;
             r.dnf = false;
             r.flags = 0;
             r.quarantineUntil = 0;
           });
-          this.finishedCount = 0;
           this.firstFinishAt = null;
           this.bustMs = 0;
           this.bust = 0;
@@ -276,8 +280,8 @@ export class RaceRoom {
 
   public snapshot(now: number): RaceStateDTO {
     const racers: RacerDTO[] = [...this.racers.values()]
-      .map(({ last: _last, quarantineUntil: _q, moveBudget: _b, speedMs: _s, ...r }) => ({ ...r }))
-      .sort(byStanding);
+      .sort(byStanding)
+      .map(({ last: _last, quarantineUntil: _q, moveBudget: _b, speedMs: _s, gates, ...r }) => ({ ...r, checkpointIndex: gates.checkpointIndex, lap: gates.lap }));
     const pursuit = this.mode === 'pursuit';
     return {
       phase: this.phase,
@@ -402,23 +406,16 @@ export class RaceRoom {
   }
 }
 
-/** Finished first by place, then racing by progress, then out, then watching. */
-function byStanding(a: Pick<RacerDTO, 'place' | 'lap' | 'checkpointIndex' | 'dnf' | 'slot' | 'name'>, b: typeof a): number {
-  const rank = (r: typeof a) => (r.slot < 0 ? 3 : r.place !== null ? 0 : r.dnf ? 2 : 1);
+/** Finished first by place, then racing by gates passed and who passed the last one first, then out, then watching. */
+function byStanding(a: Racer, b: Racer): number {
+  const rank = (r: Racer) => (r.slot < 0 ? 3 : r.place !== null ? 0 : r.dnf ? 2 : 1);
   return (
     rank(a) - rank(b) ||
     (a.place ?? 0) - (b.place ?? 0) ||
-    b.lap - a.lap ||
-    b.checkpointIndex - a.checkpointIndex ||
+    b.gates.lap - a.gates.lap ||
+    b.gates.checkpointIndex - a.gates.checkpointIndex ||
+    a.gates.lastGateTime - b.gates.lastGateTime ||
+    a.slot - b.slot ||
     a.name.localeCompare(b.name)
   );
-}
-
-/** Distance from point (px, pz) to the segment a-b: a fast car can pass a checkpoint between two states. */
-function segmentDistance(ax: number, az: number, bx: number, bz: number, px: number, pz: number): number {
-  const vx = bx - ax;
-  const vz = bz - az;
-  const len2 = vx * vx + vz * vz;
-  const t = len2 > 0 ? Math.max(0, Math.min(1, ((px - ax) * vx + (pz - az) * vz) / len2)) : 0;
-  return Math.hypot(px - (ax + vx * t), pz - (az + vz * t));
 }

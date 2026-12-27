@@ -9,7 +9,8 @@
     "traffic"
   ],
   "ai": {
-    "cruiseSpeedMs": 13
+    "cruiseSpeedMs": 13,
+    "trafficProfile": "truck"
   },
   "visual": {
     "primary": "#840a11"

@@ -10,6 +10,6 @@
     "./server": "./src/server.ts"
   },
   "dependencies": {
-    "@metro/shared": "workspace:*"
+    "@metro/shared": "*"
   }
 }

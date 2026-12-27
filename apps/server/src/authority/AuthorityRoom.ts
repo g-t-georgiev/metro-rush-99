@@ -10,7 +10,8 @@ import {
   SimCarDTO,
 } from '@metro/shared';
 import { RaycastVehicle, stepDynamicProps } from '@metro/sim/engine/physics';
-import { bakeLevel, CityBake } from '@metro/sim/game/cityBake';
+import { bakedLevel } from '../content/bakedLevels';
+import type { CityBake } from '@metro/sim/game/cityBake';
 import { CitySim, createCitySim } from '@metro/sim/game/citySim';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { missionsFromLevel } from '@metro/sim/game/missions';
@@ -40,7 +41,7 @@ const levelCache = new Map<string, AuthorityLevel | null>();
 export const contentAuthorityLevel: AuthorityLevelLookup = (levelId) => {
   if (levelCache.has(levelId)) return levelCache.get(levelId)!;
   const level = GAME_CONTENT.get(ContentFormat.Level, levelId);
-  const out = level ? { bake: bakeLevel(level, GAME_CONTENT), poses: allowedPoses(missionsFromLevel(level)) } : null;
+  const out = level ? { bake: bakedLevel(level), poses: allowedPoses(missionsFromLevel(level).flatMap((m) => m.stages ?? [m])) } : null;
   levelCache.set(levelId, out);
   return out;
 };
@@ -71,6 +72,8 @@ class ServerCar {
   private missed = 0;
   public ack = -1;
   public ackAt = 0;
+  public ghost: 0 | 1 | 2 = 0;
+  public hl = false;
 
   constructor(
     private readonly level: AuthorityLevel,
@@ -98,6 +101,8 @@ class ServerCar {
 
   public receive(batch: InputBatchDTO): void {
     this.configure(batch.cfg);
+    this.ghost = batch.ghost === 1 ? 1 : batch.ghost === 2 ? 2 : 0;
+    this.hl = Boolean(batch.hl);
     this.holdPose = batch.hold && this.allowed(batch.hold) ? batch.hold : null;
     for (const t of batch.teleports) {
       if (t.seq <= this.lastTeleportSeq || !this.allowed(t.pose)) continue;
@@ -221,6 +226,8 @@ export class AuthorityRoom {
         s: saveCarState(sc.car),
         kmh: Math.round(Math.abs(sc.vehicle.forwardSpeedMs) * 3.6),
         drift: sc.vehicle.isDrifting,
+        ghost: sc.ghost,
+        hl: sc.hl,
         ...(sc.vehicleId ? { vehicleId: sc.vehicleId } : {}),
       });
     }

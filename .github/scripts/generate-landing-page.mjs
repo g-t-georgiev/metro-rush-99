@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 // Renders the branch-preview landing page from branches.json.
 // Usage: node generate-landing-page.mjs <branches.json> <index.html>
-// Env: REPO ("owner/name"), DEFAULT_BRANCH (e.g. "main")
+// Env: REPO ("owner/name")
 import fs from 'node:fs';
 
 const [, , inFile = '_site/branches.json', outFile = '_site/index.html'] = process.argv;
 const { generatedAt, branches } = JSON.parse(fs.readFileSync(inFile, 'utf8'));
 const repo = process.env.REPO || '';
-const defaultBranch = process.env.DEFAULT_BRANCH || 'main';
-const PINNED = [defaultBranch, 'dev'];
+// By name: the repository's default branch is dev, which is not the release.
+const TAGS = new Map([['main', 'release'], ['dev', 'integration']]);
+const PINNED = [...TAGS.keys()];
 const FAVICON =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="12" fill="#0f172a"/><path d="M12 46 22 18h8l-4 12h12l4-12h8L40 46h-8l4-11H24l-4 11z" fill="#f59e0b"/></svg>';
 
@@ -24,7 +25,7 @@ const sorted = [...branches].sort((a, b) => {
 
 const row = (b) => {
   const ok = b.status === 'ok';
-  const tag = PINNED.includes(b.name) ? `<span class="tag">${b.name === defaultBranch ? 'release' : 'integration'}</span>` : '';
+  const tag = TAGS.has(b.name) ? `<span class="tag">${TAGS.get(b.name)}</span>` : '';
   const commitUrl = repo ? `https://github.com/${repo}/commit/${b.sha}` : '';
   const branchUrl = repo ? `https://github.com/${repo}/tree/${encodeURIComponent(b.name).replace(/%2F/g, '/')}` : '';
   const title = ok

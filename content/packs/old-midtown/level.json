@@ -268,9 +268,9 @@
     },
     "police": {"count": 4, "prefab": "interceptor_gt"},
     "rivals": [
-      {"name": "Viper Blue", "prefab": "rival_viper_blue", "speedMs": 41},
-      {"name": "Solaris Gold", "prefab": "rival_solaris_gold", "speedMs": 39},
-      {"name": "Volt Green", "prefab": "rival_volt_green", "speedMs": 37}
+      {"name": "Viper Blue", "prefab": "rival_viper_blue", "speedMs": 41, "character": "hothead"},
+      {"name": "Solaris Gold", "prefab": "rival_solaris_gold", "speedMs": 39, "character": "precise"},
+      {"name": "Volt Green", "prefab": "rival_volt_green", "speedMs": 37, "character": "sprinter"}
     ],
     "pedestrians": {
       "count": 26,

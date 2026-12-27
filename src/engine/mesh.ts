@@ -202,11 +202,110 @@ export function createPlaneMesh(
   return b.build();
 }
 
+export interface DeckRailMaskSpan {
+  t0: number;
+  t1: number;
+  left: boolean;
+  right: boolean;
+}
+
+/** A slab's top is cut finer until its flat pieces are this near to its true height. */
+const PAD_FIT_M = 0.03;
+const PAD_MAX_CUTS = 4;
+
+/**
+ * A polygonal apron for raised bends and multi-way interchanges (`outline` in
+ * world XZ relative to origin `0,0`, thickness down). Its top is as high as
+ * `heightAt` says, or flat at `y = 0`.
+ * Returns separate `top` (asphalt) and `body` (concrete skirt + underside) meshes.
+ */
+export function createJunctionPadMesh(
+  outline: ReadonlyArray<{ x: number; z: number }>,
+  thickness: number,
+  heightAt: (x: number, z: number) => number = () => 0,
+): { top: MeshData; body: MeshData } {
+  const top = createBuilder();
+  const body = createBuilder();
+  const white: RGB = [1, 1, 1];
+  const n = outline.length;
+  if (n < 3) return { top: top.build(), body: body.build() };
+
+  // Ensure consistent CCW winding in XZ (signed area > 0 when viewing from +Y down in right-handed Y-up: x*z cross).
+  let area2 = 0;
+  for (let i = 0; i < n; i++) {
+    const a = outline[i];
+    const b = outline[(i + 1) % n];
+    area2 += a.x * b.z - b.x * a.z;
+  }
+  const ring = area2 > 0 ? [...outline].reverse() : [...outline];
+
+  let cx = 0;
+  let cz = 0;
+  for (const p of ring) {
+    cx += p.x;
+    cz += p.z;
+  }
+  cx /= n;
+  cz /= n;
+
+  const point = (x: number, z: number): Vec3 => ({ x, y: heightAt(x, z), z });
+  const lower = (p: Vec3): Vec3 => ({ x: p.x, y: p.y - thickness, z: p.z });
+  const middle = (p: Vec3, q: Vec3): Vec3 => point((p.x + q.x) * 0.5, (p.z + q.z) * 0.5);
+  const bent = (p: Vec3, q: Vec3, m: Vec3): boolean => Math.abs(m.y - (p.y + q.y) * 0.5) > PAD_FIT_M;
+  /** One piece of the top with the underside below it. The outer edge (a to b) has the skirt. */
+  const addPiece = (a: Vec3, b: Vec3, c: Vec3, cuts: number, skirt: boolean): void => {
+    const [ab, bc, ca] = [middle(a, b), middle(b, c), middle(c, a)];
+    if (cuts > 0 && (bent(a, b, ab) || bent(b, c, bc) || bent(c, a, ca))) {
+      addPiece(a, ab, ca, cuts - 1, skirt);
+      addPiece(ab, b, bc, cuts - 1, skirt);
+      addPiece(ca, bc, c, cuts - 1, false);
+      addPiece(bc, ca, ab, cuts - 1, false);
+      return;
+    }
+    const [ux, uy, uz, vx, vy, vz] = [b.x - a.x, b.y - a.y, b.z - a.z, c.x - a.x, c.y - a.y, c.z - a.z];
+    const [nx, ny, nz] = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+    const size = (Math.hypot(nx, ny, nz) || 1) * (ny < 0 ? -1 : 1);
+    const up: Vec3 = { x: nx / size, y: ny / size, z: nz / size };
+    top.addTri(c, a, b, up, white);
+    body.addTri(lower(c), lower(b), lower(a), { x: -up.x, y: -up.y, z: -up.z }, white);
+    const elen = Math.hypot(ux, uz) || 1;
+    // Outward horizontal normal for a CW-in-XZ (top-facing +Y) edge.
+    if (skirt) body.addQuad(lower(a), lower(b), b, a, { x: -uz / elen, y: 0, z: ux / elen }, white, Math.max(0.5, elen / 6), Math.max(0.5, thickness / 2));
+  };
+  const centre = point(cx, cz);
+  for (let i = 0; i < n; i++) addPiece(point(ring[i].x, ring[i].z), point(ring[(i + 1) % n].x, ring[(i + 1) % n].z), centre, PAD_MAX_CUTS, true);
+  return { top: top.build(), body: body.build() };
+}
+
+/** A wall `width` wide on the ground, seen from +z, whose top runs from `y0` at its -x end to `y1`. */
+export function createSlopedWallMesh(width: number, y0: number, y1: number): MeshData {
+  const mesh = createBuilder();
+  const hw = width * 0.5;
+  const corners: [Vec3, Vec3, Vec3, Vec3] = [{ x: -hw, y: 0, z: 0 }, { x: hw, y: 0, z: 0 }, { x: hw, y: y1, z: 0 }, { x: -hw, y: y0, z: 0 }];
+  mesh.addQuad(...corners, { x: 0, y: 0, z: 1 }, [1, 1, 1], Math.max(0.5, width / 8), Math.max(0.5, Math.max(y0, y1) / 2.5));
+  return mesh.build();
+}
+
+/** Sloped facets of asphalt, each three corners in world terms, relative to `origin`. */
+export function createFacetMesh(facets: ReadonlyArray<ReadonlyArray<Vec3>>, origin: Readonly<{ x: number; z: number }>): MeshData {
+  const mesh = createBuilder();
+  for (const facet of facets) {
+    const [p, q, r] = facet.map((c): Vec3 => ({ x: c.x - origin.x, y: c.y, z: c.z - origin.z }));
+    const [ux, uy, uz, vx, vy, vz] = [q.x - p.x, q.y - p.y, q.z - p.z, r.x - p.x, r.y - p.y, r.z - p.z];
+    const [nx, ny, nz] = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+    const size = Math.hypot(nx, ny, nz) || 1;
+    // Seen from above, whichever way round its corners run.
+    if (ny >= 0) mesh.addTri(p, q, r, { x: nx / size, y: ny / size, z: nz / size }, [1, 1, 1]);
+    else mesh.addTri(p, r, q, { x: -nx / size, y: -ny / size, z: -nz / size }, [1, 1, 1]);
+  }
+  return mesh.build();
+}
+
 /**
  * A stretch of raised road along local +z, `length` long, rising `rise` from
  * its -z end to its +z end, centred on the origin: the road `top` (its own
  * texture), and the `body` under it with a crash barrier `railHeight` high
- * down each side.
+ * down each side (segmented via `railSpans` so merges and forks open cleanly).
  */
 export function createDeckMeshes(
   length: number,
@@ -215,6 +314,7 @@ export function createDeckMeshes(
   thickness: number,
   railHeight: number,
   railWidth = 0.4,
+  railSpans?: readonly DeckRailMaskSpan[],
 ): { top: MeshData; body: MeshData } {
   const hz = length * 0.5;
   const yAt = (z: number): number => (rise * z) / (length || 1);
@@ -236,65 +336,108 @@ export function createDeckMeshes(
   );
 
   const body = createBuilder();
-  const v = Math.max(1, length / 8);
-  // A wall facing +x at `x` from `lo` to `hi` above the road line, and one facing -x.
-  const wallPlusX = (x: number, lo: number, hi: number): void =>
+  const wallPlusXSeg = (x: number, z0: number, z1: number, lo: number, hi: number): void => {
+    const segLen = Math.abs(z1 - z0);
+    const vSeg = Math.max(0.5, segLen / 8);
     body.addQuad(
-      { x, y: yAt(hz) + lo, z: hz },
-      { x, y: yAt(-hz) + lo, z: -hz },
-      { x, y: yAt(-hz) + hi, z: -hz },
-      { x, y: yAt(hz) + hi, z: hz },
+      { x, y: yAt(z1) + lo, z: z1 },
+      { x, y: yAt(z0) + lo, z: z0 },
+      { x, y: yAt(z0) + hi, z: z0 },
+      { x, y: yAt(z1) + hi, z: z1 },
       { x: 1, y: 0, z: 0 },
       white,
-      v,
+      vSeg,
       1,
     );
-  const wallMinusX = (x: number, lo: number, hi: number): void =>
+  };
+  const wallMinusXSeg = (x: number, z0: number, z1: number, lo: number, hi: number): void => {
+    const segLen = Math.abs(z1 - z0);
+    const vSeg = Math.max(0.5, segLen / 8);
     body.addQuad(
-      { x, y: yAt(-hz) + lo, z: -hz },
-      { x, y: yAt(hz) + lo, z: hz },
-      { x, y: yAt(hz) + hi, z: hz },
-      { x, y: yAt(-hz) + hi, z: -hz },
+      { x, y: yAt(z0) + lo, z: z0 },
+      { x, y: yAt(z1) + lo, z: z1 },
+      { x, y: yAt(z1) + hi, z: z1 },
+      { x, y: yAt(z0) + hi, z: z0 },
       { x: -1, y: 0, z: 0 },
       white,
-      v,
+      vSeg,
       1,
     );
-  const flat = (x0: number, x1: number, dy: number, n: Vec3): void => {
+  };
+  const flatSeg = (x0: number, x1: number, z0: number, z1: number, dy: number, n: Vec3): void => {
+    const segLen = Math.abs(z1 - z0);
+    const vSeg = Math.max(0.5, segLen / 8);
     if (n.y > 0) {
       body.addQuad(
-        { x: x0, y: yAt(hz) + dy, z: hz },
-        { x: x1, y: yAt(hz) + dy, z: hz },
-        { x: x1, y: yAt(-hz) + dy, z: -hz },
-        { x: x0, y: yAt(-hz) + dy, z: -hz },
+        { x: x0, y: yAt(z1) + dy, z: z1 },
+        { x: x1, y: yAt(z1) + dy, z: z1 },
+        { x: x1, y: yAt(z0) + dy, z: z0 },
+        { x: x0, y: yAt(z0) + dy, z: z0 },
         n,
         white,
         1,
-        v,
+        vSeg,
       );
     } else {
       body.addQuad(
-        { x: x0, y: yAt(-hz) + dy, z: -hz },
-        { x: x1, y: yAt(-hz) + dy, z: -hz },
-        { x: x1, y: yAt(hz) + dy, z: hz },
-        { x: x0, y: yAt(hz) + dy, z: hz },
+        { x: x0, y: yAt(z0) + dy, z: z0 },
+        { x: x1, y: yAt(z0) + dy, z: z0 },
+        { x: x1, y: yAt(z1) + dy, z: z1 },
+        { x: x0, y: yAt(z1) + dy, z: z1 },
         n,
         white,
         1,
-        v,
+        vSeg,
       );
     }
   };
-  // Outer faces, slab and barrier in one.
-  wallPlusX(halfWidth, -thickness, railHeight);
-  wallMinusX(-halfWidth, -thickness, railHeight);
-  // Underside.
-  flat(-halfWidth, halfWidth, -thickness, down);
-  // Barriers: the faces toward the road, and their tops.
-  wallMinusX(halfWidth - railWidth, 0, railHeight);
-  wallPlusX(-halfWidth + railWidth, 0, railHeight);
-  flat(halfWidth - railWidth, halfWidth, railHeight, up);
-  flat(-halfWidth, -halfWidth + railWidth, railHeight, up);
+  const endCapZ = (x0: number, x1: number, z: number, nz: 1 | -1, lo: number, hi: number): void => {
+    const y0 = yAt(z) + lo;
+    const y1 = yAt(z) + hi;
+    if (nz > 0) {
+      body.addQuad({ x: x0, y: y0, z }, { x: x1, y: y0, z }, { x: x1, y: y1, z }, { x: x0, y: y1, z }, { x: 0, y: 0, z: 1 }, white, 1, 1);
+    } else {
+      body.addQuad({ x: x1, y: y0, z }, { x: x0, y: y0, z }, { x: x0, y: y1, z }, { x: x1, y: y1, z }, { x: 0, y: 0, z: -1 }, white, 1, 1);
+    }
+  };
+
+  // Continuous underside & structural slab outer edges (-thickness .. 0).
+  flatSeg(-halfWidth, halfWidth, -hz, hz, -thickness, down);
+  wallPlusXSeg(halfWidth, -hz, hz, -thickness, 0);
+  wallMinusXSeg(-halfWidth, -hz, hz, -thickness, 0);
+
+  const spans =
+    railSpans && railSpans.length > 0
+      ? railSpans
+      : [{ t0: 0, t1: 1, left: true, right: true }];
+
+  const buildSideBarriers = (xOuter: number, xInner: number, isRight: boolean) => {
+    for (let i = 0; i < spans.length; i++) {
+      const sp = spans[i];
+      const active = isRight ? sp.right : sp.left;
+      if (!active) continue;
+      const z0 = -hz + length * sp.t0;
+      const z1 = -hz + length * sp.t1;
+      const prevActive = i > 0 && (isRight ? spans[i - 1].right : spans[i - 1].left);
+      const nextActive = i + 1 < spans.length && (isRight ? spans[i + 1].right : spans[i + 1].left);
+      if (isRight) {
+        wallPlusXSeg(xOuter, z0, z1, 0, railHeight);
+        wallMinusXSeg(xInner, z0, z1, 0, railHeight);
+        flatSeg(xInner, xOuter, z0, z1, railHeight, up);
+        if (!prevActive && i > 0) endCapZ(xInner, xOuter, z0, -1, 0, railHeight);
+        if (!nextActive && i + 1 < spans.length) endCapZ(xInner, xOuter, z1, 1, 0, railHeight);
+      } else {
+        wallMinusXSeg(xOuter, z0, z1, 0, railHeight);
+        wallPlusXSeg(xInner, z0, z1, 0, railHeight);
+        flatSeg(xOuter, xInner, z0, z1, railHeight, up);
+        if (!prevActive && i > 0) endCapZ(xOuter, xInner, z0, -1, 0, railHeight);
+        if (!nextActive && i + 1 < spans.length) endCapZ(xOuter, xInner, z1, 1, 0, railHeight);
+      }
+    }
+  };
+
+  buildSideBarriers(halfWidth, halfWidth - railWidth, true);
+  buildSideBarriers(-halfWidth, -halfWidth + railWidth, false);
   return { top: top.build(), body: body.build() };
 }
 
@@ -697,4 +840,5 @@ export {
   createVehicleBodyMesh,
   createWheelMesh,
 } from './vehicleMesh';
-export type { WheelLayout } from './vehicleMesh';
+export type { RimFinish, RimSpokeCount, WheelLayout } from './vehicleMesh';
+export { wheelLayoutOf } from './vehicleMesh';

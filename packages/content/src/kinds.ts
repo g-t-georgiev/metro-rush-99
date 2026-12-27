@@ -130,20 +130,28 @@ export const MissionKind = {
   Delivery: 'delivery',
   /** Start with the police on your tail; lose them and lie low. */
   Escape: 'escape',
+  /** Keep out of the police's sight, who look for you, until the hiding clock is full. */
+  Hide: 'hide',
   /** Jumps and drifts score points; reach the target score. */
   Stunt: 'stunt',
   /** Follow a car to where it is going, close enough not to lose it, far enough not to be seen. */
   Tail: 'tail',
+  /** Several steps, one after the other, each written as blocks. */
+  Steps: 'steps',
 } as const;
 export type MissionKind = ValueOf<typeof MissionKind>;
 export const MISSION_KINDS = valuesOf(MissionKind);
 
+/** From the easiest up. Each has a file in `content/catalog/difficulty/`. */
 export const DifficultyTier = {
-  Amateur: 'amateur',
-  Professional: 'professional',
+  Easy: 'easy',
+  Normal: 'normal',
+  Hard: 'hard',
 } as const;
 export type DifficultyTier = ValueOf<typeof DifficultyTier>;
 export const DIFFICULTY_TIERS = valuesOf(DifficultyTier);
+/** What a new player starts on. */
+export const DEFAULT_DIFFICULTY: DifficultyTier = DifficultyTier.Normal;
 
 /** What a ground area is paved or planted with; it sets the drive surface and the minimap colour. */
 export const GroundSurface = {
@@ -218,6 +226,85 @@ export const ContentFormat = {
   Theme: 'metro-rush/theme',
   Sound: 'metro-rush/sound',
   Station: 'metro-rush/station',
+  TrafficProfile: 'metro-rush/traffic-profile',
+  PoliceTuning: 'metro-rush/police-tuning',
+  Difficulty: 'metro-rush/difficulty',
+  RacerTuning: 'metro-rush/racer-tuning',
+  RacerCharacter: 'metro-rush/racer-character',
+  PeopleTuning: 'metro-rush/people-tuning',
+  MissionRules: 'metro-rush/mission-rules',
+  StreetRules: 'metro-rush/street-rules',
 } as const;
 export type ContentFormat = ValueOf<typeof ContentFormat>;
 export const CONTENT_FORMATS = valuesOf(ContentFormat);
+
+/**
+ * Runtime-behavior asset taxonomy (PDF 01): assets grouped by how they behave
+ * at runtime (streaming speed, physics interactions, and customization slots).
+ */
+export const AssetDomain = {
+  VehiclesModular: 'vehicles-modular',
+  TracksSplines: 'tracks-splines',
+  EnvironmentProps: 'environment-props',
+  MaterialsPbr: 'materials-pbr',
+  PhysicsCollisionAi: 'physics-collision-ai',
+  AudioVfxUi: 'audio-vfx-ui',
+} as const;
+export type AssetDomain = ValueOf<typeof AssetDomain>;
+export const ASSET_DOMAINS = valuesOf(AssetDomain);
+
+/**
+ * Surface material tags carried by road triangles, kerbs, barriers, and terrain
+ * patches; routed simultaneously into physics grip, Web Audio layers, and VFX.
+ */
+export const SurfaceMaterialID = {
+  DryAsphalt: 'dry_asphalt',
+  WetTarmac: 'wet_tarmac',
+  Gravel: 'gravel',
+  Sand: 'sand',
+  Grass: 'grass',
+  RumbleStrip: 'rumble_strip',
+  MetalGuardrail: 'metal_guardrail',
+  Concrete: 'concrete',
+  Water: 'water',
+} as const;
+export type SurfaceMaterialID = ValueOf<typeof SurfaceMaterialID>;
+export const SURFACE_MATERIAL_IDS = valuesOf(SurfaceMaterialID);
+
+/** Modular vehicle rig mesh slots that rotate, flex, steer, detach, or swap independently. */
+export const ModularPartSlot = {
+  ChassisBody: 'chassis_body',
+  InteriorCockpit: 'interior_cockpit',
+  WheelRim: 'wheel_rim',
+  Tire: 'tire',
+  BrakeRotor: 'brake_rotor',
+  BrakeCaliper: 'brake_caliper',
+  SuspensionArm: 'suspension_arm',
+  FrontBumper: 'front_bumper',
+  RearBumper: 'rear_bumper',
+  Spoiler: 'spoiler',
+  Hood: 'hood',
+} as const;
+export type ModularPartSlot = ValueOf<typeof ModularPartSlot>;
+export const MODULAR_PART_SLOTS = valuesOf(ModularPartSlot);
+
+/** Upgrade/customization variants supported by procedural & glTF modular vehicle kits. */
+export const ModularKitVariant = {
+  Stock: 'stock',
+  Aero: 'aero',
+  Rally: 'rally',
+  Carbon: 'carbon',
+} as const;
+export type ModularKitVariant = ValueOf<typeof ModularKitVariant>;
+export const MODULAR_KIT_VARIANTS = valuesOf(ModularKitVariant);
+
+/** Standard 4-tier Level-of-Detail mesh chain produced by the cook pipeline. */
+export const LodTier = {
+  Lod0: 'lod0',
+  Lod1: 'lod1',
+  Lod2: 'lod2',
+  Lod3: 'lod3',
+} as const;
+export type LodTier = ValueOf<typeof LodTier>;
+export const LOD_TIERS = valuesOf(LodTier);
+

@@ -5,6 +5,7 @@ import { StorageController, MemoryAdapter } from '@metro/storage';
 import { ServerSQLiteAdapter } from '@metro/storage/server';
 import { RealtimeHub, RealtimeHubOptions } from './RealtimeHub';
 import { createStorageRouter } from './StorageRoutes';
+import { IceServerProvider } from './iceServers';
 import { createTimeTrialRouter, TimeTrialRouterOptions } from './leaderboard/timeTrialRoutes';
 import { createLevelPackRouter, LevelPackLibrary, loadLevelPacks } from './content/levelPacks';
 
@@ -25,6 +26,10 @@ export interface AppServerOptions {
   dbPath?: string;
   /** Behind a host's proxy: rate limits key on the forwarded client address. */
   trustProxy?: boolean;
+  /** The address to listen on; every interface (`0.0.0.0`) by default. */
+  host?: string;
+  /** STUN/TURN for direct WebRTC links; the public STUN server only by default. */
+  iceServers?: IceServerProvider;
   /** Where the level packs are read from; `content/` under the working directory by default. */
   contentDir?: string;
 }
@@ -58,9 +63,10 @@ export async function startAppServer(port?: number, options: AppServerOptions = 
     }),
   );
 
-  // Before the JSON parser below: a time trial's recording is bigger than it allows.
+  // Before the JSON parser below: a time trial's recording or an OSM city level save is bigger than 256kb.
   app.use('/api', createTimeTrialRouter(storage, options.timeTrials));
-  app.use(express.json({ limit: '256kb' }));
+  const json256k = express.json({ limit: '256kb' });
+  app.use((req, res, next) => (req.path.startsWith('/api/dev/') ? next() : json256k(req, res, next)));
 
   // Create HTTP server so WebSocket upgrade shares the listening port
   const server = http.createServer(app);
@@ -74,6 +80,13 @@ export async function startAppServer(port?: number, options: AppServerOptions = 
 
   const startedAt = Date.now();
   let closing = false;
+
+  // STUN/TURN for players who turn on direct links. TURN credentials can be short-lived: never cache.
+  const iceServers = options.iceServers ?? new IceServerProvider({ servers: null, cloudflare: null });
+  app.get('/api/ice-servers', async (_req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.json({ iceServers: await iceServers.get() });
+  });
 
   // Liveness: the process answers. A host restarts the machine when this fails.
   app.get('/api/healthz', (_req, res) => {
@@ -132,7 +145,7 @@ export async function startAppServer(port?: number, options: AppServerOptions = 
   }
 
   await new Promise<void>((resolve) => {
-    server.listen(listenPort, '0.0.0.0', () => {
+    server.listen(listenPort, options.host ?? '0.0.0.0', () => {
       resolve();
     });
   });

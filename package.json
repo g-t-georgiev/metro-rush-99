@@ -12,6 +12,7 @@
     "dev:bun": "bun run server.ts",
     "dev:web": "vite --port 3000",
     "dev:mp": "bun run scripts/devMultiplayer.ts",
+    "tunnel": "bun run scripts/tunnel.ts",
     "build": "vite build && esbuild apps/server/src/index.ts --bundle --platform=node --format=esm --packages=external --external:bun:* --external:node:* --outfile=dist/server.mjs",
     "preview": "vite preview",
     "start": "node server.ts",
@@ -20,6 +21,9 @@
     "test": "bun test tests",
     "content:build": "bun run scripts/gen-content.ts",
     "content:check": "bun run scripts/gen-content.ts --check",
+    "bake:fingerprint": "bun scripts/bakeFingerprint.ts",
+    "assets:cook": "bun run scripts/cook-assets.ts",
+    "assets:check": "bun run scripts/cook-assets.ts --check",
     "osm:import": "bun run scripts/osmImport.ts"
   },
   "dependencies": {

@@ -1,3 +1,4 @@
+import { runSteps, type Steps } from '../engine/steps';
 import {
   ContentCatalog,
   ContentFormat,
@@ -6,8 +7,15 @@ import {
   LevelEntity,
   Material,
   StructurePrefab,
+  SurfaceMaterialID,
 } from '@metro/content';
-import { EdgeExit, findEdgeExits } from './edgeExits';
+import {
+  EdgeExit,
+  ElevatedEdgeExit,
+  findEdgeExits,
+  findElevatedEdgeExits,
+  findGroundBoundaryStubs,
+} from './edgeExits';
 import {
   createBoxCollider,
   createRampCollider,
@@ -16,15 +24,31 @@ import {
   StaticCollider,
   SurfaceType,
 } from '../engine/physics';
-import { cityCrosswalks, Crosswalk } from './crosswalks';
-import { createDrawbridgeWalls, DrawbridgeColliders, isDrawbridgeBlocking } from './drawbridge';
+import type { SlabSurface } from '../engine/slabSurface';
+import { Crosswalk, roadCrosswalks } from './crosswalks';
+import { Approach, approachKey, approachOf, junctionApproaches, junctionRoads } from './junctions';
+import { bridgeRails, createDrawbridgeRails, createDrawbridgeWalls, DrawbridgeColliders, isDrawbridgeBlocking } from './drawbridge';
 import { quayWalls, RespawnPose, RiverLayout, riverRespawn } from './river';
+import { BoxGrid } from './boxGrid';
 import { closeBlockedRoadNodes } from './roadRoute';
-import { isSignalized, SignalAxis } from './trafficRules';
+import { isSignalized, SignalAxis, travelAxis } from './trafficRules';
+import { markTrafficDirections } from './oneWay';
 import { hexToRgb } from './vehicles';
-import { bakeRoadDecks, DeckPillar, deckHeightAt } from './roadDecks';
+import type { DeckWall } from './deckWalls';
+import { DeckWedge, WedgeIndex } from './deckWedges';
+import { roundDeckBends } from './deckBends';
+import { type DeckRibbons, easeDeckWidths } from './deckRibbon';
+import type { PadOutline } from './padOutline';
+import { roadDeckSteps, barrierInRoad, DeckJoins, DeckPadRail, DeckPillar, DeckRailSpan, createRailCollider, deckHeightAt, waterBridgeRails, RAIL_COL_W, RAIL_VIS_W } from './roadDecks';
 import { AreaIndex, areaPolygon, AreaPolygon, channelPolygons, Polygon } from './areas';
-import { addRoadPaths, CityRoadEdge, distanceToEdge, edgesFromNodes, DECK_MIN_Y_M, edgesNear, isDeckEdge, markFreewayJunctions } from './roadNetwork';
+import { addRoadPaths, annotateRoadGraphEdges, CityRoadEdge, coversPoint, distanceToEdge, edgeHeightAt, edgesFromNodes, DECK_MIN_Y_M, edgesNear, isDeckEdge, markFreewayJunctions } from './roadNetwork';
+import {
+  ElevationGrid,
+  generateTrackSweep,
+  resolvePaintedSurface,
+  SurfaceZoneSpec,
+  TrackSweepResult,
+} from './trackSweep';
 
 /*
  * The bake turns a level file into the static data the simulation runs on:
@@ -55,6 +79,9 @@ export interface CityRoadNode {
   x: number;
   z: number;
   neighbors: number[];
+  /** On a network with one-way roads: the neighbours traffic may drive on to, and cops on patrol (`oneWay.ts`). */
+  trafficOut?: number[];
+  patrolOut?: number[];
   /**
    * How the junction is turned, radians (0: its roads run north-south and
    * east-west). Signals, crosswalks and which way counts as "along" use it.
@@ -72,6 +99,8 @@ export interface CityRoadGraph {
   edges?: CityRoadEdge[];
   /** Painted crosswalks; tests that build a bare graph may leave this out. */
   crosswalks?: Crosswalk[];
+  /** The junction each stretch of road leads up to and where cars stop for it (`approachOf`); missing on a bare graph. */
+  approaches?: ReadonlyMap<number, Approach>;
 }
 
 export interface CityMapLayout {
@@ -152,6 +181,7 @@ export interface SignalHead {
   axis: SignalAxis;
   x: number;
   z: number;
+  yawRad?: number;
 }
 
 export interface BridgeDeck {
@@ -192,6 +222,21 @@ export interface CityBake {
   deckEdges: CityRoadEdge[];
   /** The pillars under them. */
   deckPillars: DeckPillar[];
+  /** Exposed raised bend/junction perimeter barriers matching box colliders 1:1. */
+  deckPadRails: DeckPadRail[];
+  /** The slab at each raised junction and bend, as corners round its node. */
+  deckPads: ReadonlyMap<number, PadOutline>;
+  /** The top of each of those slabs, which follows its roads. */
+  deckSlabs: ReadonlyMap<number, SlabSurface>;
+  /** Slopes beside the higher of two raised roads that part, drawn and solid. */
+  deckWedges: readonly DeckWedge[];
+  deckWedgeIndex: WedgeIndex;
+  /** Walls round the spaces under raised roads that are too low for a vehicle, drawn and solid. */
+  deckWalls: readonly DeckWall[];
+  /** The raised roads' own side rails. */
+  deckSideRails: ReadonlyMap<CityRoadEdge, readonly DeckRailSpan[]>;
+  /** The shape of each raised road, drawn and solid. */
+  deckRibbons: DeckRibbons;
   signalHeads: SignalHead[];
   /** Paved ground (sidewalks and plazas). */
   pavedRects: GroundRect[];
@@ -215,6 +260,10 @@ export interface CityBake {
   sidewalkEdges: CityRoadEdge[];
   /** Dead ends at the map edge: roads that go on out of town (`edgeExits.ts`). */
   edgeExits: EdgeExit[];
+  /** All ground boundary road stubs before exit deduplication, so visuals fill every interior border gap. */
+  groundBoundaryStubs: EdgeExit[];
+  /** Elevated highway dead-ends near the border wall, extended to a border roadblock barrier. */
+  elevatedEdgeExits: ElevatedEdgeExit[];
   pieces: StaticPiece[];
   river: RiverLayout | null;
   bridges: BridgeDeck[];
@@ -228,13 +277,23 @@ export interface CityBake {
   circuitColliders: StaticBoxCollider[];
   props: PropSeed[];
   mapLayout: CityMapLayout;
+  /** Houdini-style procedural spline sweeps for banked/cambered/kerbed/guardrailed roads. */
+  trackSweeps: TrackSweepResult[];
+  /** Authored friction/surface override zones from `level.surfaceZones`. */
+  surfaceZones?: SurfaceZoneSpec[];
+  /** Optional LiDAR / DEM elevation grid from `level.elevation`. */
+  elevation?: ElevationGrid;
 }
 
 /** Half the width of every avenue and street (roads are 20 m wide). */
 export const ROAD_HALF_WIDTH_M = 10;
-/** Signal posts stand this far from a junction's centre on each axis (on the corner sidewalk). */
-const SIGNAL_CORNER_OFFSET = 11.5;
+/** Curb setback from road edge for signal poles, metres. */
+const SIGNAL_CURB_CLEARANCE_M = 1.65;
+/** Where the pavement has room the post stands further in, out of the way of cars that cut the corner. */
+const SIGNAL_CURB_CLEARANCES_M = [3.2, SIGNAL_CURB_CLEARANCE_M];
 const SIGNAL_POST_HEIGHT_M = 6.8;
+/** How far back from the junction a light may stand when its corner has no room. */
+const SIGNAL_SET_BACK_M = 30;
 /** A fixed bridge deck runs from just under the road to this height. */
 const BRIDGE_DECK_TOP_M = 0.6;
 /** Drawbridge leaves are drawn and posed from this height. */
@@ -249,7 +308,7 @@ const SURFACE_MAP: Partial<Record<GroundSurface, { kind: CityBlockRect['kind']; 
   grass: { kind: 'park', color: '#2e7d32', material: 'grass' },
   plaza: { kind: 'plaza', color: '#64748b', material: 'paving' },
 };
-const PROP_KINDS: Record<string, PropKind> = { crate: 'crate', barrel: 'barrel', pole: 'pole', hydrant: 'hydrant' };
+const PROP_KINDS: Record<string, PropKind> = { crate: 'crate', barrel: 'barrel', pole: 'pole', hydrant: 'hydrant', barrier: 'barrier' };
 
 /**
  * One road node per intersection, linked to its grid neighbours. Where a river
@@ -338,7 +397,10 @@ export function levelRoadNetwork(level: Level): { nodes: CityRoadNode[]; edges: 
       : [];
   const edges = edgesFromNodes(nodes, ROAD_HALF_WIDTH_M);
   addRoadPaths(nodes, edges, level.roads.paths ?? []);
+  roundDeckBends(nodes, edges);
   markFreewayJunctions(nodes, edges);
+  easeDeckWidths(nodes, edges.filter((e) => isDeckEdge(nodes, e)));
+  annotateRoadGraphEdges(nodes, edges);
   return { nodes, edges };
 }
 
@@ -365,6 +427,11 @@ function bankRoads(level: Level, riverX: number): { westRoadX: number; eastRoadX
  * Returns fresh objects each call, so two worlds never share mutable colliders.
  */
 export function bakeLevel(level: Level, catalog: ContentCatalog): CityBake {
+  return runSteps(bakeLevelSteps(level, catalog));
+}
+
+/** `bakeLevel`, with places to take a break. */
+export function* bakeLevelSteps(level: Level, catalog: ContentCatalog): Steps<CityBake> {
   const halfExtent = level.bounds.halfExtent;
   const { avenuesX, streetsZ } = levelGrid(level);
   const baseColliders: StaticCollider[] = [];
@@ -443,6 +510,7 @@ export function bakeLevel(level: Level, catalog: ContentCatalog): CityBake {
           min: { x: x - e.lengthM * 0.5, y: -0.2, z: z - e.widthM * 0.5 },
           max: { x: x + e.lengthM * 0.5, y: BRIDGE_DECK_TOP_M, z: z + e.widthM * 0.5 },
         });
+        baseColliders.push(...bridgeRails(x - e.lengthM * 0.5, x + e.lengthM * 0.5, z, e.widthM, BRIDGE_DECK_TOP_M));
         blocks.push({ x, z, w: e.lengthM, d: e.widthM, h: 0, kind: 'bridge', color: '#cbd5e1' });
         break;
       }
@@ -454,12 +522,14 @@ export function bakeLevel(level: Level, catalog: ContentCatalog): CityBake {
           westRamp: createRampCollider(x - leaf * 0.5, DRAWBRIDGE_DECK_Y, z, e.widthM, 0.25, leaf, -Math.PI * 0.5),
           eastRamp: createRampCollider(x + leaf * 0.5, DRAWBRIDGE_DECK_Y, z, e.widthM, 0.25, leaf, Math.PI * 0.5),
           ...createDrawbridgeWalls(x, leaf, z, e.widthM),
+          rails: createDrawbridgeRails(x, leaf, z, e.widthM),
         };
         baseColliders.push(
           drawbridgeColliders.westRamp,
           drawbridgeColliders.eastRamp,
           drawbridgeColliders.westWall,
           drawbridgeColliders.eastWall,
+          ...drawbridgeColliders.rails.map((r) => r.box),
         );
         // The deck plus a few metres of approach on each bank.
         blocks.push({ x, z, w: leaf * 2 + 6, d: e.widthM, h: 0, kind: 'bridge', color: '#f59e0b' });
@@ -551,47 +621,272 @@ export function bakeLevel(level: Level, catalog: ContentCatalog): CityBake {
   const finalRiver = river as RiverLayout | null;
   if (finalRiver) baseColliders.push(...quayWalls(finalRiver));
 
+  yield { part: 'plan', done: 0.3 };
   const { nodes, edges } = levelRoadNetwork(level);
+  yield { part: 'plan', done: 1 };
   const deckEdges = edges.filter((e) => isDeckEdge(nodes, e));
   const pathEdges = edges.filter((e) => e.path && !isDeckEdge(nodes, e));
   const groundEdges = edges.filter((e) => !isDeckEdge(nodes, e));
   const sidewalkEdges = pathEdges.filter((e) => !e.freeway).map((e) => ({ ...e, halfWidth: e.halfWidth + SIDEWALK_M }));
-  const decks = bakeRoadDecks(nodes, edges);
+  const elevatedEdgeExits = findElevatedEdgeExits(nodes, edges, halfExtent);
+  const decks = yield* roadDeckSteps(nodes, edges, new Set(elevatedEdgeExits.map((x) => x.node)));
   baseColliders.push(...decks.colliders);
+  const groundBoundaryStubs = findGroundBoundaryStubs(nodes, edges, halfExtent);
+  for (const ex of elevatedEdgeExits) {
+    const segLen = Math.hypot(ex.edgeX - ex.x, ex.edgeZ - ex.z);
+    if (segLen >= 0.5) {
+      const yaw = Math.atan2(-ex.dirX, -ex.dirZ);
+      baseColliders.push(
+        createRampCollider(
+          (ex.x + ex.edgeX) * 0.5,
+          ex.y,
+          (ex.z + ex.edgeZ) * 0.5,
+          ex.halfWidth * 2,
+          0,
+          segLen + 2,
+          yaw,
+          true,
+        ),
+      );
+      baseColliders.push(
+        createBoxCollider(
+          ex.edgeX,
+          ex.y,
+          ex.edgeZ,
+          ex.halfWidth * 2,
+          1.4,
+          1.2,
+          yaw,
+        ),
+      );
+      // The rails drawn along it (`createDeckMeshes` in cityBuilder.ts), except where another road runs.
+      const off = ex.halfWidth - RAIL_VIS_W + RAIL_COL_W * 0.5;
+      for (const side of [-1, 1]) {
+        const at = (t: number) => ({ x: ex.x + (ex.edgeX - ex.x) * t + ex.dirZ * off * side, z: ex.z + (ex.edgeZ - ex.z) * t - ex.dirX * off * side });
+        const inRoad = [0, 0.25, 0.5, 0.75, 1].some((t) => [deckEdges, groundEdges].some((roads) => barrierInRoad(nodes, roads, null, at(t).x, at(t).z, ex.y, ex.node)));
+        if (!inRoad) baseColliders.push(createRailCollider(-ex.dirZ * side, ex.dirX * side, at(0.5).x, ex.y - 0.35, at(0.5).z, RAIL_COL_W, 1.6, segLen + 0.3, yaw));
+      }
+    }
+  }
+  const trackSweeps: TrackSweepResult[] = [];
+  for (const roadPath of level.roads.paths ?? []) {
+    const needsSweep =
+      Boolean(roadPath.bankDeg) ||
+      Boolean(roadPath.camberDeg) ||
+      (roadPath.kerbs !== undefined && roadPath.kerbs !== 'none') ||
+      (roadPath.guardrails !== undefined && roadPath.guardrails !== 'none') ||
+      Boolean(roadPath.terrainSkirt) ||
+      Boolean(roadPath.surfaceId && roadPath.surfaceId !== 'dry_asphalt') ||
+      Boolean(roadPath.scatter);
+    if (!needsSweep) continue;
+    const sweep = generateTrackSweep(roadPath, level.elevation, halfExtent);
+    trackSweeps.push(sweep);
+    for (const sp of sweep.scatteredProps) {
+      const prefab = catalog.get(ContentFormat.Structure, sp.prefab);
+      if (!prefab) continue;
+      const size = prefab.size ?? [1, 1, 1];
+      const builder = prefab.mesh.type === 'procedural' ? prefab.mesh.builder : 'box';
+      const propKind = PROP_KINDS[builder];
+      if (prefab.breakable && propKind) {
+        const half = { x: size[0] * 0.5, y: size[1] * 0.5, z: size[2] * 0.5 };
+        props.push({
+          kind: propKind,
+          x: sp.x,
+          y: sp.y + half.y,
+          z: sp.z,
+          halfExtents: half,
+          mass: prefab.breakable.mass,
+          radius: prefab.breakable.radius ?? Math.hypot(half.x, half.z),
+        });
+      } else {
+        pieces.push({
+          builder,
+          material: prefab.material ?? 'concrete',
+          tint: rgba(prefab.tint),
+          x: sp.x,
+          y: sp.y,
+          z: sp.z,
+          size,
+          yawRad: sp.yawRad,
+          circuitOnly: false,
+        });
+      }
+    }
+  }
+  yield { part: 'streets', done: 0 };
   const water = new AreaIndex(waterPolys);
   const waterBridges = bakeWaterBridges(nodes, groundEdges, water);
   for (const b of waterBridges) {
-    // A flat deck at street level with barriers down its sides: cars keep to it over the water.
-    baseColliders.push(createRampCollider(b.x, 0, b.z, b.widthM, 0, b.lengthM, b.yawRad, true));
+    // A flat deck at street level; the barriers down its sides keep cars on it over the water.
+    baseColliders.push(createRampCollider(b.x, 0, b.z, b.widthM, 0, b.lengthM, b.yawRad));
   }
+  baseColliders.push(...waterBridgeRails(nodes, groundEdges, waterBridges));
   // Junctions under something cars can't drive over (the stunt deck) close: AI routes around them.
   closeBlockedRoadNodes(nodes, baseColliders);
+  yield { part: 'streets', done: 0.2 };
 
-  // Traffic signal heads: one on each corner of every junction. The NW/SE
-  // corners face north-south traffic, the NE/SW corners east-west traffic.
+  // Traffic signal heads: placed on the actual curb corners formed by consecutive
+  // ground legs at each signalized junction (skips missing T-junction legs and
+  // avoids placing poles inside roadways, parks/grass, water, or building footprints).
+  const grassIndex = new AreaIndex(grassPolys);
+  const buildingBoxes = baseColliders.filter((c): c is StaticBoxCollider => c.kind === 'box' && c.max.y > 2.5);
+  const SIGNAL_PAD_M = 0.5;
+  const buildingGrid = new BoxGrid(buildingBoxes, SIGNAL_PAD_M);
+  const inTallBox = (x: number, z: number): boolean => {
+    const pad = SIGNAL_PAD_M;
+    for (const b of buildingGrid.near(x, z)) {
+      let px = x;
+      let pz = z;
+      if (b.turn) {
+        const dx = x - b.turn.cx;
+        const dz = z - b.turn.cz;
+        px = dx * b.turn.cos - dz * b.turn.sin + b.turn.cx;
+        pz = dx * b.turn.sin + dz * b.turn.cos + b.turn.cz;
+      }
+      if (px >= b.min.x - pad && px <= b.max.x + pad && pz >= b.min.z - pad && pz <= b.max.z + pad) return true;
+    }
+    return false;
+  };
+  const findGroundEdge = (a: number, b: number): CityRoadEdge | undefined =>
+    groundEdges.find((e) => (e.a === a && e.b === b) || (e.b === a && e.a === b));
+
+  const edgeExits = findEdgeExits(nodes, edges, halfExtent);
+  markTrafficDirections(nodes, edges, [...edgeExits, ...elevatedEdgeExits].map((e) => e.node));
+
+  const legRoads = junctionRoads(nodes, edges);
+  const approaches = junctionApproaches(nodes, edges, legRoads);
+  yield { part: 'streets', done: 0.4 };
   const signalHeads: SignalHead[] = [];
+  const signalPosts: StaticCollider[] = [];
+  const postFits = (x: number, z: number): boolean => {
+    if (water.covers(x, z) || (finalRiver !== null && Math.abs(x - finalRiver.x) <= finalRiver.width * 0.5 + 0.5)) return false;
+    if (grassIndex.covers(x, z) || grassAreas.some((r) => inRect(r, x, z))) return false;
+    if (edgesNear(nodes, groundEdges, x, z).some((e) => distanceToEdge(nodes, e, x, z) < e.halfWidth + 0.6)) return false;
+    // Nor on a ramp, or up through a deck lower than its top.
+    if (edgesNear(nodes, deckEdges, x, z).some((d) => distanceToEdge(nodes, d, x, z) < d.halfWidth + 0.6 && edgeHeightAt(nodes, d, x, z) < SIGNAL_POST_HEIGHT_M)) return false;
+    return !inTallBox(x, z);
+  };
+  /** Takes down the lights `gone` picks, their posts with them. */
+  const dropSignals = (gone: (h: SignalHead) => boolean): void => {
+    for (let i = signalHeads.length - 1; i >= 0; i--) {
+      if (!gone(signalHeads[i])) continue;
+      signalHeads.splice(i, 1);
+      baseColliders.splice(baseColliders.indexOf(signalPosts[i]), 1);
+      signalPosts.splice(i, 1);
+    }
+  };
+  const addSignalHead = (node: CityRoadNode, axis: SignalAxis, x: number, z: number, yawRad: number): void => {
+    signalHeads.push({ node, axis, x, z, yawRad });
+    const post: StaticCollider = { kind: 'box', min: { x: x - 0.2, y: 0, z: z - 0.2 }, max: { x: x + 0.2, y: SIGNAL_POST_HEIGHT_M, z: z + 0.2 } };
+    signalPosts.push(post);
+    baseColliders.push(post);
+  };
   for (const node of nodes) {
     if (!isSignalized(node)) continue;
-    // Corners in the junction's own frame, turned with it.
-    const c = Math.cos(node.axisRad ?? 0);
-    const sn = Math.sin(node.axisRad ?? 0);
-    for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
-      const lx = sx * SIGNAL_CORNER_OFFSET;
-      const lz = sz * SIGNAL_CORNER_OFFSET;
-      const x = node.x + lx * c + lz * sn;
-      const z = node.z - lx * sn + lz * c;
-      signalHeads.push({ node, axis: sx * sz > 0 ? 'ns' : 'ew', x, z });
-      baseColliders.push({
-        kind: 'box',
-        min: { x: x - 0.2, y: 0, z: z - 0.2 },
-        max: { x: x + 0.2, y: SIGNAL_POST_HEIGHT_M, z: z + 0.2 },
+    yield { part: 'streets', done: 0.4 + (node.id / nodes.length) * 0.4 };
+    const legs: Array<{ dirX: number; dirZ: number; angle: number; halfWidth: number; axis: SignalAxis }> = [];
+    for (const nbrId of node.neighbors) {
+      const nbr = nodes[nbrId];
+      if (!nbr || (nbr.y ?? 0) > DECK_MIN_Y_M) continue;
+      const dx = nbr.x - node.x;
+      const dz = nbr.z - node.z;
+      const len = Math.hypot(dx, dz);
+      if (len < 1) continue;
+      const dirX = dx / len;
+      const dirZ = dz / len;
+      const edge = findGroundEdge(node.id, nbrId);
+      legs.push({
+        dirX,
+        dirZ,
+        angle: Math.atan2(dirX, dirZ),
+        halfWidth: edge?.halfWidth ?? ROAD_HALF_WIDTH_M,
+        axis: travelAxis(dirX, dirZ, node.axisRad ?? 0),
       });
+    }
+    legs.sort((a, b) => a.angle - b.angle);
+
+    const had = signalHeads.length;
+    for (let i = 0; legs.length >= 3 && i < legs.length; i++) {
+      const eA = legs[i];
+      const eB = legs[(i + 1) % legs.length];
+      const gap = ((eB.angle - eA.angle) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+      // Skip straight-through sides of T-junctions (~180 deg) and overlapping edges.
+      if (gap >= Math.PI * 0.92 || gap <= 0.25) continue;
+
+      const nAx = eA.dirZ;
+      const nAz = -eA.dirX;
+      const nBx = -eB.dirZ;
+      const nBz = eB.dirX;
+      const det = nAx * nBz - nAz * nBx;
+      for (const clearance of SIGNAL_CURB_CLEARANCES_M) {
+        const rA = eA.halfWidth + clearance;
+        const rB = eB.halfWidth + clearance;
+        let px: number;
+        let pz: number;
+        if (Math.abs(det) > 0.18) {
+          px = (rA * nBz - nAz * rB) / det;
+          pz = (nAx * rB - rA * nBx) / det;
+        } else {
+          const midA = eA.angle + gap * 0.5;
+          const r = Math.max(rA, rB);
+          px = Math.sin(midA) * r;
+          pz = Math.cos(midA) * r;
+        }
+        const dist = Math.hypot(px, pz) || 1;
+        const reach = Math.min(26, Math.max(8.5, dist)) / dist;
+        const x = node.x + px * reach;
+        const z = node.z + pz * reach;
+        if (!postFits(x, z)) continue;
+        addSignalHead(node, eA.axis, x, z, Math.atan2(eA.dirX, eA.dirZ));
+        break;
+      }
+    }
+    // Every road in needs a light its drivers can see: with no room at the corner, a post beside the road a little way back.
+    // (A small junction with no light at all is better off without: see below.)
+    if (signalHeads.length === had && node.neighbors.length < 4) continue;
+    for (const road of legRoads.get(node.id) ?? []) {
+      if (road.edge.oneWay && road.edge.a === node.id) continue;
+      const axis = travelAxis(road.ux, road.uz, node.axisRad ?? 0);
+      if (signalHeads.some((h) => h.node === node && h.axis === axis)) continue;
+      const yaw = Math.atan2(road.ux, road.uz);
+      const place = (cx: number, cz: number, ux: number, uz: number, off: number): boolean => {
+        const x = cx + uz * off;
+        const z = cz - ux * off;
+        if (!postFits(x, z)) return false;
+        addSignalHead(node, axis, x, z, yaw);
+        return true;
+      };
+      let placed = false;
+      for (let m = road.mouthM + 1; !placed && m < road.mouthM + SIGNAL_SET_BACK_M; m++) {
+        const spot = road.at(m);
+        if (!spot) break;
+        const off = spot.edge.halfWidth + SIGNAL_CURB_CLEARANCE_M;
+        // On the drivers' right first, then across the road.
+        placed = place(spot.x, spot.z, spot.ux, spot.uz, off) || place(spot.x, spot.z, spot.ux, spot.uz, -off);
+      }
+      // Else past the junction, in front of the drivers.
+      for (let m = 6; !placed && m < SIGNAL_SET_BACK_M; m++) {
+        const x = node.x - road.ux * m;
+        const z = node.z - road.uz * m;
+        for (let off = 0; !placed && off <= 14; off += 2) placed = place(x, z, road.ux, road.uz, off) || place(x, z, road.ux, road.uz, -off);
+      }
     }
   }
 
+  // A light nobody can see is none: there the side road gives way instead.
+  const lit = new Set(signalHeads.map((h) => approachKey(h.node.id, h.axis === 'ns' ? 0 : 1)));
+  for (const [id, legs] of legRoads) {
+    const node = nodes[id];
+    if (!isSignalized(node)) continue;
+    const seen = legs.every((l) => (l.edge.oneWay && l.edge.a === id) || approachOf({ approaches }, l.to, id)?.stopM === Infinity || lit.has(approachKey(id, travelAxis(l.ux, l.uz, node.axisRad ?? 0) === 'ns' ? 0 : 1)));
+    if (!seen || !signalHeads.some((h) => h.node === node)) node.noSignal = true;
+  }
+  dropSignals((h) => h.node.noSignal === true);
+  yield { part: 'streets', done: 0.8 };
+  annotateRoadGraphEdges(nodes, edges);
+  yield { part: 'streets', done: 0.9 };
   // No zebra stripes across a road through a park.
-  const grassIndex = new AreaIndex(grassPolys);
-  const crosswalks = cityCrosswalks(nodes, (x, z) => grassAreas.some((r) => inRect(r, x, z)) || grassIndex.covers(x, z) || water.covers(x, z));
+  const crosswalks = roadCrosswalks(nodes, edges, legRoads, (x, z) => grassAreas.some((r) => inRect(r, x, z)) || grassIndex.covers(x, z) || water.covers(x, z));
   const lawns = grassAreas.flatMap((r) => splitAroundRoads(r, avenuesX, streetsZ, ROAD_HALF_WIDTH_M));
   const loop = transit as TransitLoop | null;
 
@@ -604,10 +899,19 @@ export function bakeLevel(level: Level, catalog: ContentCatalog): CityBake {
       nodes,
       edges,
       crosswalks,
+      approaches,
     },
     pathEdges,
     deckEdges,
     deckPillars: decks.pillars,
+    deckPadRails: decks.padRails,
+    deckPads: decks.pads,
+    deckSlabs: decks.slabs,
+    deckWedges: decks.wedges,
+    deckWedgeIndex: new WedgeIndex(decks.wedges),
+    deckWalls: decks.walls,
+    deckSideRails: decks.sideRails,
+    deckRibbons: decks.ribbons,
     signalHeads,
     pavedRects,
     grassAreas,
@@ -618,7 +922,9 @@ export function bakeLevel(level: Level, catalog: ContentCatalog): CityBake {
     waterBridges,
     groundEdges,
     sidewalkEdges,
-    edgeExits: findEdgeExits(nodes, edges, halfExtent),
+    edgeExits,
+    groundBoundaryStubs,
+    elevatedEdgeExits,
     pieces,
     river: finalRiver,
     bridges,
@@ -644,6 +950,9 @@ export function bakeLevel(level: Level, catalog: ContentCatalog): CityBake {
       ...(level.attribution ? { attribution: level.attribution } : {}),
       elLoopRect: loop ? { minX: loop.minX, maxX: loop.maxX, minZ: loop.minZ, maxZ: loop.maxZ } : null,
     },
+    trackSweeps,
+    ...(level.surfaceZones ? { surfaceZones: level.surfaceZones } : {}),
+    ...(level.elevation ? { elevation: level.elevation } : {}),
   };
 }
 
@@ -655,11 +964,11 @@ export function bakeLevel(level: Level, catalog: ContentCatalog): CityBake {
 /**
  * The height of the drivable ground at (x, z): a fixed bridge's deck, or the
  * street (0). Given the height `y` of what stands there, a road deck no more
- * than a step above it counts too (a car on a freeway, not the street below).
+ * than a step (`stepM`) above it counts too (a car on a freeway, not the street below).
  */
-export function groundHeightAt(bake: Pick<CityBake, 'bridges' | 'deckEdges' | 'roadGraph'>, x: number, z: number, y?: number): number {
+export function groundHeightAt(bake: Pick<CityBake, 'bridges' | 'deckEdges' | 'roadGraph' | keyof DeckJoins>, x: number, z: number, y?: number, stepM?: number): number {
   if (y !== undefined && bake.deckEdges.length > 0) {
-    const deck = deckHeightAt(bake.roadGraph.nodes, bake.deckEdges, x, z, y);
+    const deck = deckHeightAt(bake.roadGraph.nodes, bake.deckEdges, x, z, y, bake, stepM);
     if (deck !== null) return deck;
   }
   for (const b of bake.bridges) {
@@ -668,11 +977,18 @@ export function groundHeightAt(bake: Pick<CityBake, 'bridges' | 'deckEdges' | 'r
   return 0;
 }
 
+/** Whether (x, z) is water: `surfaceAt` for the many places that only ask this, most of them nowhere near any. */
+export function isWaterAt(bake: CityBake, x: number, z: number, drawbridgeOpenRatio: number): boolean {
+  const { river } = bake;
+  const near = (river && Math.abs(x - river.x) <= river.width * 0.5) || bake.water.covers(x, z);
+  return Boolean(near) && surfaceAt(bake, x, z, drawbridgeOpenRatio) === 'water';
+}
+
 export function surfaceAt(bake: CityBake, x: number, z: number, drawbridgeOpenRatio: number, y?: number): SurfaceType {
   const { river, drawbridge } = bake;
   // Up on a road deck (a freeway over the river, say): road, whatever is below.
   if (y !== undefined && y > DECK_MIN_Y_M + 0.6 && bake.deckEdges.length > 0) {
-    const deck = deckHeightAt(bake.roadGraph.nodes, bake.deckEdges, x, z, y);
+    const deck = deckHeightAt(bake.roadGraph.nodes, bake.deckEdges, x, z, y, bake);
     if (deck !== null && deck > DECK_MIN_Y_M && y - deck < 2.5) return 'asphalt';
   }
   if (river && Math.abs(x - river.x) <= river.width * 0.5) {
@@ -683,7 +999,7 @@ export function surfaceAt(bake: CityBake, x: number, z: number, drawbridgeOpenRa
     return 'water';
   }
   // A path road runs over whatever ground it crosses.
-  for (const e of edgesNear(bake.roadGraph.nodes, bake.pathEdges, x, z)) if (distanceToEdge(bake.roadGraph.nodes, e, x, z) <= e.halfWidth) return 'asphalt';
+  for (const e of edgesNear(bake.roadGraph.nodes, bake.pathEdges, x, z)) if (coversPoint(bake.roadGraph.nodes, e, x, z)) return 'asphalt';
   // Water of any shape, except where a road crosses it on a bridge.
   if (bake.water.areas.length > 0 && bake.water.covers(x, z)) return onGroundRoad(bake, x, z) ? 'asphalt' : 'water';
   if (onSidewalk(bake, x, z) && !onGroundRoad(bake, x, z)) return 'sidewalk';
@@ -694,17 +1010,50 @@ export function surfaceAt(bake: CityBake, x: number, z: number, drawbridgeOpenRa
   return 'asphalt';
 }
 
+/**
+ * Resolves the canonical `SurfaceMaterialID` (and optional zone friction overrides)
+ * for cross-system physics, audio, and VFX routing.
+ */
+export function surfaceMaterialAt(
+  bake: CityBake,
+  x: number,
+  z: number,
+  drawbridgeOpenRatio: number,
+  y?: number,
+): { surfaceId: SurfaceMaterialID; frictionMul?: number; rollingResistance?: number } {
+  const isElevatedDeck =
+    y !== undefined &&
+    y > DECK_MIN_Y_M + 0.6 &&
+    bake.deckEdges.length > 0 &&
+    deckHeightAt(bake.roadGraph.nodes, bake.deckEdges, x, z, y) !== null;
+  if (!isElevatedDeck && bake.surfaceZones && bake.surfaceZones.length > 0) {
+    const painted = resolvePaintedSurface(bake.surfaceZones, x, z);
+    if (painted) return painted;
+  }
+  const base = surfaceAt(bake, x, z, drawbridgeOpenRatio, y);
+  switch (base) {
+    case 'water':
+      return { surfaceId: 'water' };
+    case 'grass':
+      return { surfaceId: 'grass' };
+    case 'sidewalk':
+      return { surfaceId: 'concrete' };
+    default:
+      return { surfaceId: 'dry_asphalt' };
+  }
+}
+
 /** Whether (x, z) is on the sidewalk beside a path street (a grid road crossing it wins). */
 function onSidewalk(bake: CityBake, x: number, z: number): boolean {
   const nodes = bake.roadGraph.nodes;
-  for (const e of edgesNear(nodes, bake.sidewalkEdges, x, z)) if (distanceToEdge(nodes, e, x, z) <= e.halfWidth) return true;
+  for (const e of edgesNear(nodes, bake.sidewalkEdges, x, z)) if (coversPoint(nodes, e, x, z)) return true;
   return false;
 }
 
 /** Whether (x, z) is on a road at street level (a grid road or a path). */
-function onGroundRoad(bake: CityBake, x: number, z: number): boolean {
+export function onGroundRoad(bake: CityBake, x: number, z: number): boolean {
   const nodes = bake.roadGraph.nodes;
-  for (const e of edgesNear(nodes, bake.groundEdges, x, z)) if (distanceToEdge(nodes, e, x, z) <= e.halfWidth) return true;
+  for (const e of edgesNear(nodes, bake.groundEdges, x, z)) if (coversPoint(nodes, e, x, z)) return true;
   return false;
 }
 

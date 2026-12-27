@@ -5,19 +5,36 @@ import {
   KinematicBodyComponent,
   PoliceBrainComponent,
   RivalBrainComponent,
+  RoamerBrainComponent,
   TailTargetComponent,
   TrafficBrainComponent,
   TransformComponent,
 } from '@metro/sim/ecs/components';
+import type { RoamerTelemetrySummary } from '@metro/sim/ecs/roamerSystem';
 import { RemoteVehicleComponent } from '../ecs/presentationComponents';
 import { clamp, quat, vec3, Vec3 } from '@metro/sim/engine/math';
 import type { WeatherMode } from '../engine/particles';
-import type { RaycastVehicle, SurfaceType, TransmissionMode } from '@metro/sim/engine/physics';
+import type { RimFinish, RimSpokeCount } from '../engine/vehicleMesh';
+import { DEFAULT_GARAGE_KITS, GarageCustomization, GarageKitSelection } from './services/GarageSettings';
+import {
+  ENGINE_REDLINE_NORM,
+  MANUAL_GEAR_TOP_FRACTIONS,
+  RaycastVehicle,
+  SurfaceType,
+  TransmissionMode,
+  VehicleTuning,
+} from '@metro/sim/engine/physics';
 import type { GraphicsQuality, TimeOfDay } from '../engine/renderer';
 import type { CameraMode } from './chaseCamera';
 import type { DifficultyTier, MissionHudState, MissionManager } from '@metro/sim/game/missions';
+import type { ReplayCameraMode, ReplayShotKind } from '@metro/sim/sim/replayDirector';
 import type { TimeTrialHud } from './timeTrial';
+import { BUSTED_MESSAGE } from '@metro/sim/game/bustSpot';
+import type { MenuLock } from './menuLock';
+import type { StandingRow } from './raceStandings';
 import { SPLASH_MESSAGE } from '@metro/sim/game/river';
+import type { CityRoadGraph } from '@metro/sim/game/cityBake';
+import { GuidedCar, planGuideRoute, RoutePoint } from '@metro/sim/game/roadRoute';
 import type { WorldSettings } from './services/SettingsService';
 import type { DrivetrainType, VehicleArchetypeId, VehicleArchetypeSpec } from '@metro/sim/game/vehicles';
 
@@ -36,8 +53,14 @@ export interface MinimapPeerPose {
 export interface MinimapAgentMarker {
   x: number;
   z: number;
-  kind: 'traffic' | 'police' | 'rival' | 'train' | 'tail';
+  kind: 'traffic' | 'police' | 'rival' | 'roamer' | 'train' | 'tail';
   chasing?: boolean;
+}
+
+export interface ReplayCarSummary {
+  slot: number;
+  name: string;
+  role: string;
 }
 
 export interface TelemetrySnapshot {
@@ -47,6 +70,22 @@ export interface TelemetrySnapshot {
   gear: string;
   transmissionMode: TransmissionMode;
   health: number;
+  engineHealth: number;
+  engineHeat: number;
+  engineTempC: number;
+  nitro: number;
+  nitroActive: boolean;
+  overRevving: boolean;
+  stickShiftMode: boolean;
+  cleanShifts: number;
+  overRevEvents: number;
+  deformLevels: [number, number, number, number];
+  garagePaintHex: string | null;
+  garageRimFinish: RimFinish;
+  garageRimSpokes: RimSpokeCount;
+  garageHasStripes: boolean;
+  garageKits: GarageKitSelection;
+  garageTuning: VehicleTuning;
   disabledTimer: number;
   surface: SurfaceType;
   vehicleId: VehicleArchetypeId;
@@ -67,6 +106,7 @@ export interface TelemetrySnapshot {
   volumes: MixerVolumes;
   /** Radio station id, or `off`. */
   radioStation: string;
+  policeRadio: boolean;
   headlightsMode: 'auto' | 'on' | 'off';
   timeOfDay: TimeOfDay;
   weather: WeatherMode;
@@ -74,6 +114,8 @@ export interface TelemetrySnapshot {
   trafficDensity: number;
   policeDensity: number;
   policeChasing: boolean;
+  /** Still after the player, but none of them sees where they are. */
+  policeSearching: boolean;
   audioMuted: boolean;
   missionWins: number;
   unlockAll: boolean;
@@ -83,16 +125,49 @@ export interface TelemetrySnapshot {
   drawbridgeOpenRatio: number;
   /** The level has a drawbridge (the header only reports one that exists). */
   hasDrawbridge: boolean;
-  /** Shown big on screen while the car is sinking in the river; null otherwise. */
-  splashMessage: string | null;
+  /** Seconds left before a cop beside the player catches them; null when none is about to. */
+  bustLeftSec: number | null;
+  /** Shown big on screen while the car sinks in the river or the player is busted; null otherwise. */
+  bigMessage: string | null;
   playerX: number;
   playerZ: number;
   playerHeadingRad: number;
   remotePeers: MinimapPeerPose[];
   aiMarkers: MinimapAgentMarker[];
+  bubbleTrafficCount: number;
+  roamers: RoamerTelemetrySummary;
   mission: MissionHudState;
+  gpsPath: RoutePoint[];
+  /** The places in a race against others, first to last; null outside one. */
+  standings: StandingRow[] | null;
+  /** Why the menu offers no car change, repair or fast travel. */
+  menuLock: MenuLock | null;
   /** The time trial being driven, if any. */
   timeTrial: TimeTrialHud | null;
+  rewinding: boolean;
+  rewindAvailableSec: number;
+  rewindCursorSec: number;
+  rewindDurationSec: number;
+  fastTravelActive: boolean;
+  fastTravelFade: number;
+  fastTravelLabel: string | null;
+  fastTravelProgress: number;
+  carSwapping: boolean;
+  replayAvailable: boolean;
+  replayActive: boolean;
+  replayPlaying: boolean;
+  replayTimeSec: number;
+  replayDurationSec: number;
+  replaySpeed: number;
+  replayCameraMode: ReplayCameraMode;
+  replayDirectorShot: ReplayShotKind;
+  replayDirectorCaption: string;
+  replayFocusSlot: number;
+  replayFocusName: string;
+  replayCarCount: number;
+  replayEventCount: number;
+  replayMemoryKb: number;
+  replayCars: readonly ReplayCarSummary[];
 }
 
 /** What the gearbox shows: gear label (R, N, 1-5, M1-M5) and needle position 0..1. */
@@ -127,10 +202,13 @@ export function computeGearAndRpm(vehicle: GearboxView, throttle: number): GearR
       const rev = throttle * 0.72;
       return { gear: 'N', rpmNorm: clamp(0.16 + rev, 0.16, 0.9) };
     }
-    const gearTopFractions = [0, 0.25, 0.45, 0.66, 0.85, 1.0];
-    const high = maxKmh * gearTopFractions[g];
-    const low = g === 1 ? 0 : maxKmh * gearTopFractions[g - 1] * 0.65;
-    const rpm = clamp(0.22 + ((speedKmh - low) / Math.max(high - low, 10)) * 0.75, 0.2, 0.99);
+    const high = maxKmh * (MANUAL_GEAR_TOP_FRACTIONS[g] ?? 1.0);
+    const low = g === 1 ? 0 : maxKmh * (MANUAL_GEAR_TOP_FRACTIONS[g - 1] ?? 0) * 0.65;
+    const rawRatio = speedKmh / Math.max(high, 10);
+    let rpm = clamp(0.2 + ((speedKmh - low) / Math.max(high - low, 10)) * 0.78, 0.2, 0.99);
+    if (rawRatio >= ENGINE_REDLINE_NORM) {
+      rpm = clamp(ENGINE_REDLINE_NORM + ((rawRatio - ENGINE_REDLINE_NORM) / (1 - ENGINE_REDLINE_NORM)) * (0.99 - ENGINE_REDLINE_NORM), ENGINE_REDLINE_NORM, 0.99);
+    }
     return { gear: `M${g}`, rpmNorm: rpm };
   }
 
@@ -163,6 +241,7 @@ export function collectMinimapMarkers(
   const remoteEntities = ecs.query(RemoteVehicleComponent, TransformComponent);
   for (let i = 0; i < remoteEntities.length; i++) {
     const remote = ecs.requireComponent(remoteEntities[i], RemoteVehicleComponent);
+    if (!remote.ghost && (remote.outOfBubble || remote.ghostAlpha <= 0.03)) continue;
     const tf = ecs.requireComponent(remoteEntities[i], TransformComponent);
     remotePeers.push({ peerId: remote.peerId, name: remote.name, x: tf.position.x, z: tf.position.z });
   }
@@ -175,9 +254,13 @@ export function collectMinimapMarkers(
     const { position } = ecs.requireComponent(id, KinematicBodyComponent).body;
     const cop = ecs.getComponent(id, PoliceBrainComponent);
     if (cop) {
+      // A wreck is no threat, and is off the map until it drives again.
+      if (cop.wrecked) continue;
       aiMarkers.push({ x: position.x, z: position.z, kind: 'police', chasing: cop.chasing });
     } else if (ecs.hasComponent(id, RivalBrainComponent)) {
       aiMarkers.push({ x: position.x, z: position.z, kind: 'rival' });
+    } else if (ecs.hasComponent(id, RoamerBrainComponent)) {
+      aiMarkers.push({ x: position.x, z: position.z, kind: 'roamer' });
     } else if (ecs.hasComponent(id, TailTargetComponent)) {
       aiMarkers.push({ x: position.x, z: position.z, kind: 'tail' });
     } else if (ecs.hasComponent(id, TrafficBrainComponent)) {
@@ -196,28 +279,101 @@ export interface TelemetrySources {
   settings: Readonly<WorldSettings>;
   missions: MissionManager;
   city: {
-    props: { length: number };
+    /** The level's own breakables, without the police barriers in store. */
+    bake: { props: { length: number } };
     drawbridgeOpenRatio: number;
     drawbridge?: unknown;
     trainPose: { x: number; z: number };
+    roadGraph?: CityRoadGraph;
   };
   progression: { missionWins: number; unlockAll: boolean };
+  garage?: GarageCustomization;
+  stickShiftMode?: boolean;
   policeChasing: boolean;
+  /** Still after the player, but none of them sees where they are. */
+  policeSearching: boolean;
   /** The car went into the river and is sinking before it is put back on the bank. */
   sinking?: boolean;
+  /** The police caught the player. */
+  busted?: boolean;
+  bustLeftSec?: number | null;
   topSpeedKmh: number;
   fps: number;
   drawCalls: number;
   timeTrial?: TimeTrialHud | null;
+  standings?: StandingRow[] | null;
+  menuLock?: MenuLock | null;
+  rewinding?: boolean;
+  rewindAvailableSec?: number;
+  rewindCursorSec?: number;
+  rewindDurationSec?: number;
+  fastTravelActive?: boolean;
+  fastTravelFade?: number;
+  fastTravelLabel?: string | null;
+  fastTravelProgress?: number;
+  carSwapping?: boolean;
+  roamers?: RoamerTelemetrySummary;
+  replayAvailable?: boolean;
+  replayActive?: boolean;
+  replayPlaying?: boolean;
+  replayTimeSec?: number;
+  replayDurationSec?: number;
+  replaySpeed?: number;
+  replayCameraMode?: ReplayCameraMode;
+  replayDirectorShot?: ReplayShotKind;
+  replayDirectorCaption?: string;
+  replayFocusSlot?: number;
+  replayFocusName?: string;
+  replayCarCount?: number;
+  replayEventCount?: number;
+  replayMemoryKb?: number;
+  replayCars?: readonly ReplayCarSummary[];
 }
 
 const tmpForward: Vec3 = vec3.create();
+/** The middle of a car is about this far above the road. */
+const RIDE_HEIGHT_M = 0.6;
+let gpsCacheGraph: CityRoadGraph | undefined;
+let gpsCacheFromX = 0;
+let gpsCacheFromZ = 0;
+let gpsCacheToX = 0;
+let gpsCacheToZ = 0;
+let gpsCachePath: RoutePoint[] = [];
+
+function resolveGpsPath(
+  graph: CityRoadGraph | undefined,
+  car: GuidedCar,
+  target: { x: number; z: number } | null,
+): RoutePoint[] {
+  if (!graph || !target || graph.nodes.length === 0) return [];
+  if (
+    gpsCacheGraph === graph &&
+    Math.hypot(car.x - gpsCacheFromX, car.z - gpsCacheFromZ) < 8 &&
+    Math.hypot(target.x - gpsCacheToX, target.z - gpsCacheToZ) < 1.5
+  ) {
+    return gpsCachePath;
+  }
+  gpsCacheGraph = graph;
+  gpsCacheFromX = car.x;
+  gpsCacheFromZ = car.z;
+  gpsCacheToX = target.x;
+  gpsCacheToZ = target.z;
+  gpsCachePath = planGuideRoute(graph, car, target.x, target.z);
+  return gpsCachePath;
+}
 
 export function buildTelemetry(src: TelemetrySources): TelemetrySnapshot {
   const { vehicle, spec, settings } = src;
   const speedMs = Math.abs(vehicle.forwardSpeedMs);
   quat.getForward(tmpForward, vehicle.rotation);
   const { remotePeers, aiMarkers } = collectMinimapMarkers(src.ecs, src.city.trainPose);
+  const missionHud = src.missions.getHudState(vehicle.position, tmpForward);
+  const gpsTarget =
+    missionHud.targetPosition && missionHud.status === 'active'
+      ? missionHud.targetPosition
+      : src.roamers?.challenge?.status === 'active'
+        ? { x: src.roamers.challenge.finishX, z: src.roamers.challenge.finishZ }
+        : null;
 
   return {
     speedKmh: Math.round(speedMs * 3.6),
@@ -226,6 +382,28 @@ export function buildTelemetry(src: TelemetrySources): TelemetrySnapshot {
     gear: src.gear.gear,
     transmissionMode: vehicle.transmissionMode,
     health: Math.round(vehicle.health),
+    engineHealth: Math.round(vehicle.engineHealth),
+    engineHeat: Number(vehicle.engineHeat.toFixed(2)),
+    engineTempC: Math.round(vehicle.engineTempC),
+    nitro: Number(vehicle.nitro.toFixed(3)),
+    nitroActive: vehicle.isNitroActive,
+    overRevving: vehicle.isOverRevving,
+    stickShiftMode: Boolean(src.stickShiftMode),
+    cleanShifts: vehicle.cleanShifts,
+    overRevEvents: vehicle.overRevEvents,
+    deformLevels: [...vehicle.deformLevels],
+    garagePaintHex: src.garage?.paintHex ?? null,
+    garageRimFinish: src.garage?.rimFinish ?? 'alloy',
+    garageRimSpokes: src.garage?.rimSpokes ?? 5,
+    garageHasStripes: src.garage?.hasStripes ?? false,
+    garageKits: src.garage?.kits ?? { ...DEFAULT_GARAGE_KITS },
+    garageTuning: src.garage?.tuning ?? {
+      gearRatio: 0,
+      suspensionStiffness: 1,
+      rideHeightOffset: 0,
+      driftGripBias: 0,
+      brakeBalance: 1,
+    },
     disabledTimer: vehicle.disabledTimer,
     surface: vehicle.currentSurface,
     vehicleId: spec.id,
@@ -234,7 +412,7 @@ export function buildTelemetry(src: TelemetrySources): TelemetrySnapshot {
     isDrifting: vehicle.isDrifting,
     airborne: vehicle.groundedCount === 0,
     propsSmashed: vehicle.propsSmashed,
-    totalProps: src.city.props.length,
+    totalProps: src.city.bake.props.length,
     topSpeedKmh: src.topSpeedKmh,
     cameraMode: settings.cameraMode,
     wideFov: settings.wideFov,
@@ -244,6 +422,7 @@ export function buildTelemetry(src: TelemetrySources): TelemetrySnapshot {
     graphicsQuality: settings.graphicsQuality,
     volumes: settings.volumes,
     radioStation: settings.radioStation,
+    policeRadio: settings.policeRadio,
     headlightsMode: settings.headlightsMode,
     timeOfDay: settings.timeOfDay,
     weather: settings.weather,
@@ -251,6 +430,7 @@ export function buildTelemetry(src: TelemetrySources): TelemetrySnapshot {
     trafficDensity: settings.trafficDensity,
     policeDensity: settings.policeDensity,
     policeChasing: src.policeChasing,
+    policeSearching: src.policeSearching,
     audioMuted: settings.audioMuted,
     missionWins: src.progression.missionWins,
     unlockAll: src.progression.unlockAll,
@@ -259,13 +439,30 @@ export function buildTelemetry(src: TelemetrySources): TelemetrySnapshot {
     ecsEntityCount: src.ecs.getEntityCount(),
     drawbridgeOpenRatio: src.city.drawbridgeOpenRatio,
     hasDrawbridge: src.city.drawbridge !== undefined,
-    splashMessage: src.sinking ? SPLASH_MESSAGE : null,
+    bustLeftSec: src.bustLeftSec ?? null,
+    bigMessage: src.busted ? BUSTED_MESSAGE : src.sinking ? SPLASH_MESSAGE : null,
     playerX: vehicle.position.x,
     playerZ: vehicle.position.z,
     playerHeadingRad: Math.atan2(tmpForward.x, -tmpForward.z),
     remotePeers,
     aiMarkers,
-    mission: src.missions.getHudState(vehicle.position, tmpForward),
+    bubbleTrafficCount: aiMarkers.filter((m) => m.kind === 'traffic').length,
+    roamers: src.roamers ?? {
+      activeCount: 0,
+      promotedCount: 0,
+      assetBudgetUsed: 0,
+      assetBudgetMax: 8,
+      candidate: null,
+      challenge: null,
+    },
+    mission: missionHud,
+    standings: src.standings ?? null,
+    menuLock: src.menuLock ?? null,
+    gpsPath: resolveGpsPath(
+      src.city.roadGraph,
+      { x: vehicle.position.x, y: vehicle.position.y - RIDE_HEIGHT_M, z: vehicle.position.z, facingX: tmpForward.x, facingZ: tmpForward.z },
+      gpsTarget,
+    ),
     // A copy: the session changes its own as the run goes on.
     timeTrial: src.timeTrial
       ? {
@@ -274,5 +471,29 @@ export function buildTelemetry(src: TelemetrySources): TelemetrySnapshot {
           result: src.timeTrial.result && { ...src.timeTrial.result },
         }
       : null,
+    rewinding: Boolean(src.rewinding),
+    rewindAvailableSec: src.rewindAvailableSec ?? 0,
+    rewindCursorSec: src.rewindCursorSec ?? 0,
+    rewindDurationSec: src.rewindDurationSec ?? 30,
+    fastTravelActive: Boolean(src.fastTravelActive),
+    fastTravelFade: src.fastTravelFade ?? 0,
+    fastTravelLabel: src.fastTravelLabel ?? null,
+    fastTravelProgress: src.fastTravelProgress ?? 0,
+    carSwapping: Boolean(src.carSwapping),
+    replayAvailable: Boolean(src.replayAvailable),
+    replayActive: Boolean(src.replayActive),
+    replayPlaying: Boolean(src.replayPlaying),
+    replayTimeSec: src.replayTimeSec ?? 0,
+    replayDurationSec: src.replayDurationSec ?? 0,
+    replaySpeed: src.replaySpeed ?? 1,
+    replayCameraMode: src.replayCameraMode ?? 'auto',
+    replayDirectorShot: src.replayDirectorShot ?? 'trackside',
+    replayDirectorCaption: src.replayDirectorCaption ?? 'Trackside Telephoto',
+    replayFocusSlot: src.replayFocusSlot ?? 0,
+    replayFocusName: src.replayFocusName ?? spec.name,
+    replayCarCount: src.replayCarCount ?? 1,
+    replayEventCount: src.replayEventCount ?? 0,
+    replayMemoryKb: src.replayMemoryKb ?? 0,
+    replayCars: src.replayCars ?? [],
   };
 }

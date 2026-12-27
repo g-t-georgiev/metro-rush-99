@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { ReactNode, useEffect, useRef, useState } from 'react';
 import { mat4, quat } from '@metro/sim/engine/math';
 import { createBoxMesh } from '../engine/mesh';
 import { GPUMesh, RenderItem, WebGL2Renderer } from '../engine/renderer';
@@ -9,6 +9,7 @@ import { CityWorld, createCitySim, createCityWorld } from '../game/cityBuilder';
 import { themeAtmosphere, themeGrade, themeTextureLooks } from '../game/content/themeLooks';
 import { getTheme, themeMapColors } from '@metro/sim/game/content/themes';
 import { EntityOutline, pickEntity3D } from './entityPick';
+import { placeBar, shapeCorners } from './SelectionBar';
 import { arrowEnd, dragTarget, gizmoLayout, GizmoLayout, GizmoPart, hitGizmo, ringPoints } from './gizmo';
 import {
   fitOrbit,
@@ -32,9 +33,9 @@ const CLICK_SLOP_PX = 5;
 /** Wait this long after the last edit before rebuilding the city. */
 const REBUILD_DELAY_MS = 120;
 
-/** The selected entity, as the gizmo needs it. */
+/** What is selected, as the gizmo needs it: its middle, and whether it turns. */
 export interface PreviewSelection {
-  index: number;
+  indices: readonly number[];
   x: number;
   z: number;
   canRotate: boolean;
@@ -45,13 +46,25 @@ export interface Preview3DProps {
   themeId: string;
   outlines: readonly EntityOutline[];
   selection: PreviewSelection | null;
+  /** The selection's outlines: during a drag where it would land, as the city is rebuilt only after the drop. */
+  picked: readonly EntityOutline[];
+  /** The buttons that stand by the selection. */
+  bar: ReactNode;
+  /** The selection was picked up: it follows the pointer, and a click puts it down. */
+  carrying: boolean;
   /** Bumped to frame the whole level again. */
   fitKey: number;
-  onSelect: (index: number | null) => void;
-  /** Moves the entity's anchor; `first` starts a new undo step, later calls in the same drag replace it. */
-  onMove: (index: number, x: number, z: number, first: boolean) => void;
-  /** Turns the entity to face (dx, dz) from its anchor. */
-  onTurn: (index: number, dx: number, dz: number, first: boolean) => void;
+  /** `add` (Shift) adds it to what is selected, or takes it out. */
+  onSelect: (index: number | null, add: boolean) => void;
+  /** The selection's middle is dragged to (x, z). */
+  onMove: (x: number, z: number) => void;
+  /** The selection is turned to face (dx, dz) from its middle. */
+  onTurn: (dx: number, dz: number) => void;
+  /** The drag is over: keep what it did, or put it back. */
+  onDrop: (keep: boolean) => void;
+  /** Optional spline points `[x, z, y?]` to fly along at 200 mph (~89.4 m/s). */
+  flyThroughPath?: ReadonlyArray<readonly number[]> | null;
+  onStopFlyThrough?: () => void;
 }
 
 interface Scene {
@@ -63,10 +76,12 @@ interface Scene {
 
 type Drag =
   /** `pick` is what a click (a press that barely moves) selects. */
-  | { mode: 'orbit' | 'pan'; lastX: number; lastY: number; downX: number; downY: number; pick?: number | null }
-  | { mode: 'x' | 'z' | 'free'; index: number; start: { x: number; z: number }; grab: { x: number; z: number }; first: boolean }
-  | { mode: 'rotate'; index: number; center: { x: number; z: number }; first: boolean };
+  | { mode: 'orbit' | 'pan'; lastX: number; lastY: number; downX: number; downY: number; pick?: number | null; add?: boolean }
+  | { mode: 'x' | 'z' | 'free'; start: { x: number; z: number }; grab: { x: number; z: number }; pick?: number; downX: number; downY: number }
+  | { mode: 'rotate'; center: { x: number; z: number } };
 
+const PICKED_COLOR: [number, number, number] = [0.96, 0.62, 0.04];
+const HOVER_COLOR: [number, number, number] = [0.89, 0.91, 0.94];
 const COLORS: Record<GizmoPart, [number, number, number]> = {
   x: [0.94, 0.27, 0.27],
   z: [0.23, 0.51, 0.96],
@@ -80,12 +95,29 @@ const COLORS: Record<GizmoPart, [number, number, number]> = {
  * to zoom; click to select; the gizmo moves along x or z, drags freely, or
  * turns the selection.
  */
-export function Preview3D({ bake, themeId, outlines, selection, fitKey, onSelect, onMove, onTurn }: Preview3DProps) {
+export function Preview3D({
+  bake,
+  themeId,
+  outlines,
+  selection,
+  picked,
+  bar,
+  carrying,
+  fitKey,
+  onSelect,
+  onMove,
+  onTurn,
+  onDrop,
+  flyThroughPath,
+  onStopFlyThrough,
+}: Preview3DProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const scene = useRef<Scene | null>(null);
   const camera = useRef(new Camera());
   const [view, setView] = useState<OrbitView>(() => fitOrbit(bake?.halfExtent ?? 320, FOV_DEG));
   const [hover, setHover] = useState<GizmoPart | null>(null);
+  const [hovered, setHovered] = useState<number | null>(null);
+  const barRef = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [size, setSize] = useState({ w: 1, h: 1 });
   const [built, setBuilt] = useState(0);
@@ -93,8 +125,8 @@ export function Preview3D({ bake, themeId, outlines, selection, fitKey, onSelect
   const frame = useRef(0);
 
   // Latest props for the pointer handlers, which are bound once.
-  const latest = useRef({ view, selection, outlines, onSelect, onMove, onTurn, size });
-  latest.current = { view, selection, outlines, onSelect, onMove, onTurn, size };
+  const latest = useRef({ view, selection, outlines, onSelect, onMove, onTurn, onDrop, size, carrying });
+  latest.current = { view, selection, outlines, onSelect, onMove, onTurn, onDrop, size, carrying };
 
   const halfExtent = bake?.halfExtent ?? 320;
   useEffect(() => {
@@ -157,8 +189,65 @@ export function Preview3D({ bake, themeId, outlines, selection, fitKey, onSelect
   const gizmo: GizmoLayout | null = selection ? gizmoLayout(selection.x, selection.z, view.distance, selection.canRotate) : null;
   const activePart = drag.current && drag.current.mode !== 'orbit' && drag.current.mode !== 'pan' ? drag.current.mode : hover;
 
-  // Draw whenever anything visible changes.
+  // Draw whenever anything visible changes, or run 200 mph spline sightline fly-through.
   useEffect(() => {
+    if (flyThroughPath && flyThroughPath.length >= 2) {
+      const segLens: number[] = [0];
+      let totalLen = 0;
+      for (let i = 1; i < flyThroughPath.length; i++) {
+        totalLen += Math.hypot(
+          flyThroughPath[i][0] - flyThroughPath[i - 1][0],
+          flyThroughPath[i][1] - flyThroughPath[i - 1][1],
+        );
+        segLens.push(totalLen);
+      }
+      if (totalLen < 1) return;
+      const sampleAtDist = (d: number) => {
+        const clamped = ((d % totalLen) + totalLen) % totalLen;
+        let idx = 0;
+        while (idx + 1 < segLens.length && segLens[idx + 1] < clamped) idx++;
+        const a = flyThroughPath[idx];
+        const b = flyThroughPath[Math.min(flyThroughPath.length - 1, idx + 1)];
+        const span = Math.max(0.01, segLens[idx + 1] - segLens[idx]);
+        const t = Math.max(0, Math.min(1, (clamped - segLens[idx]) / span));
+        return {
+          x: a[0] + (b[0] - a[0]) * t,
+          z: a[1] + (b[1] - a[1]) * t,
+          y: (a[2] ?? 0) + ((b[2] ?? 0) - (a[2] ?? 0)) * t,
+        };
+      };
+      const startMs = performance.now();
+      const SPEED_200MPH_MS = 89.4;
+      const stepFly = (now: number) => {
+        const s = scene.current;
+        if (s) {
+          const dist = ((now - startMs) / 1000) * SPEED_200MPH_MS;
+          const p = sampleAtDist(dist);
+          const ahead = sampleAtDist(dist + Math.min(32, totalLen * 0.25));
+          const cam = camera.current;
+          cam.position.x = p.x;
+          cam.position.y = p.y + 2.4;
+          cam.position.z = p.z;
+          cam.target.x = ahead.x;
+          cam.target.y = ahead.y + 1.4;
+          cam.target.z = ahead.z;
+          cam.fovDeg = 68;
+          cam.near = 0.5;
+          cam.far = 4000;
+          cam.aspect = size.w / size.h;
+          cam.updateMatrices();
+          s.renderer.resize(size.w, size.h);
+          const c = s.city;
+          const items = c.circuitActive ? [...c.staticRenderItems, ...c.circuitRenderItems] : c.staticRenderItems;
+          s.renderer.renderFrame(cam, items, c.batches);
+          s.renderer.present();
+        }
+        frame.current = requestAnimationFrame(stepFly);
+      };
+      frame.current = requestAnimationFrame(stepFly);
+      return () => cancelAnimationFrame(frame.current);
+    }
+
     cancelAnimationFrame(frame.current);
     frame.current = requestAnimationFrame(() => {
       const s = scene.current;
@@ -180,8 +269,25 @@ export function Preview3D({ bake, themeId, outlines, selection, fitKey, onSelect
       const c = s.city;
       const items = c.circuitActive ? [...c.staticRenderItems, ...c.circuitRenderItems] : c.staticRenderItems;
       s.renderer.renderFrame(cam, items, c.batches);
-      if (gizmo) s.renderer.renderOverlay(cam, gizmoItems(s, gizmo, activePart));
+      const over = outlines[hovered ?? -1];
+      const marks = [
+        ...(over && !picked.some((o) => o.index === over.index) ? edgeItems(s, [over], view.distance, HOVER_COLOR) : []),
+        ...edgeItems(s, picked, view.distance, PICKED_COLOR),
+        ...(gizmo && !carrying ? gizmoItems(s, gizmo, activePart) : []),
+      ];
+      if (marks.length > 0) s.renderer.renderOverlay(cam, marks);
       s.renderer.present();
+      // The buttons stand by the selection's box on screen.
+      if (barRef.current) {
+        const pts = picked.flatMap((o) =>
+          o.shapes.flatMap((sh) => shapeCorners(sh, 1).flatMap(([x, z]) => [0, o.height].flatMap((y) => projectPoint(cam.viewProjMatrix, { x, y, z }, size.w, size.h) ?? []))),
+        );
+        const xs = pts.map((p) => p.x);
+        const ys = pts.map((p) => p.y);
+        const at = pts.length > 0 ? placeBar({ x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) }, size.w, size.h, false) : null;
+        barRef.current.style.visibility = at ? 'visible' : 'hidden';
+        if (at) barRef.current.style.transform = `translate(${at.x}px, ${at.y}px)`;
+      }
       // Where the gizmo's handles are on screen, for browser tests.
       const canvas = canvasRef.current;
       if (canvas) {
@@ -191,7 +297,7 @@ export function Preview3D({ bake, themeId, outlines, selection, fitKey, onSelect
           : '';
       }
     });
-  }, [view, size, built, gizmo?.center.x, gizmo?.center.z, gizmo?.size, gizmo?.canRotate, activePart]);
+  }, [view, size, built, gizmo?.center.x, gizmo?.center.z, gizmo?.size, gizmo?.canRotate, picked, hovered, outlines, carrying, bar !== null, activePart, flyThroughPath]);
 
   /** Pointer position as a ray, and in viewport pixels. */
   const pointer = (e: { clientX: number; clientY: number }) => {
@@ -214,27 +320,34 @@ export function Preview3D({ bake, themeId, outlines, selection, fitKey, onSelect
     canvas.setPointerCapture(e.pointerId);
     const { px, py, ray } = pointer(e);
     const still = { lastX: e.clientX, lastY: e.clientY, downX: e.clientX, downY: e.clientY };
+    const { selection: sel, outlines: outs } = latest.current;
+    const under = () => pickEntity3D(outs, ray, (d) => pxPerMetreAt(d, latest.current.size.h, FOV_DEG));
     if (e.button === 2 || e.button === 1 || (e.button === 0 && e.shiftKey)) {
-      drag.current = { mode: 'pan', ...still };
+      drag.current = e.button === 0 ? { mode: 'pan', ...still, pick: under(), add: true } : { mode: 'pan', ...still };
       return;
     }
     if (e.button !== 0) return;
-    const { selection: sel, outlines: outs } = latest.current;
+    if (latest.current.carrying) {
+      const to = rayGround(ray, 0);
+      if (to) latest.current.onMove(to.x, to.z);
+      latest.current.onDrop(true);
+      return;
+    }
     const g = gizmoNow();
     const part = g ? hitGizmo(g, project, px, py) : null;
     const ground = rayGround(ray, g?.center.y ?? 0);
     if (sel && part && ground) {
       drag.current =
         part === 'rotate'
-          ? { mode: 'rotate', index: sel.index, center: { x: sel.x, z: sel.z }, first: true }
-          : { mode: part, index: sel.index, start: { x: sel.x, z: sel.z }, grab: ground, first: true };
+          ? { mode: 'rotate', center: { x: sel.x, z: sel.z } }
+          : { mode: part, start: { x: sel.x, z: sel.z }, grab: ground, downX: e.clientX, downY: e.clientY };
       return;
     }
-    const hit = pickEntity3D(outs, ray, (d) => pxPerMetreAt(d, latest.current.size.h, FOV_DEG));
+    const hit = under();
     const flat = rayGround(ray, 0);
     // Grabbing the selected thing drags it over the ground, like the plan's select tool.
-    if (hit !== null && flat && sel?.index === hit) {
-      drag.current = { mode: 'free', index: hit, start: { x: sel.x, z: sel.z }, grab: flat, first: true };
+    if (hit !== null && flat && sel?.indices.includes(hit)) {
+      drag.current = { mode: 'free', start: { x: sel.x, z: sel.z }, grab: flat, pick: hit, downX: e.clientX, downY: e.clientY };
       return;
     }
     // Anything else orbits; a click without dragging selects what is under it.
@@ -246,8 +359,15 @@ export function Preview3D({ bake, themeId, outlines, selection, fitKey, onSelect
     const { size: sz, onMove: move, onTurn: turn } = latest.current;
     if (!d) {
       const g = gizmoNow();
-      const { px, py } = pointer(e);
-      setHover(g ? hitGizmo(g, project, px, py) : null);
+      const { px, py, ray } = pointer(e);
+      if (latest.current.carrying) {
+        const to = rayGround(ray, 0);
+        if (to) move(to.x, to.z);
+        return;
+      }
+      const part = g ? hitGizmo(g, project, px, py) : null;
+      setHover(part);
+      setHovered(part ? null : pickEntity3D(latest.current.outlines, ray, (m) => pxPerMetreAt(m, sz.h, FOV_DEG)));
       return;
     }
     if ('lastX' in d) {
@@ -263,21 +383,23 @@ export function Preview3D({ bake, themeId, outlines, selection, fitKey, onSelect
     const ground = rayGround(ray, gizmoNow()?.center.y ?? 0);
     if (!ground) return;
     if (d.mode === 'rotate') {
-      turn(d.index, ground.x - d.center.x, ground.z - d.center.z, d.first);
+      turn(ground.x - d.center.x, ground.z - d.center.z);
     } else {
+      if (Math.hypot(e.clientX - d.downX, e.clientY - d.downY) >= CLICK_SLOP_PX) d.pick = undefined;
+      else if (d.pick !== undefined) return; // not moved yet: may still be a click
       const to = dragTarget(d.mode, d.start, d.grab, ground);
-      move(d.index, Math.round(to.x), Math.round(to.z), d.first);
+      move(to.x, to.z);
     }
-    d.first = false;
   };
 
   const onPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    canvasRef.current?.releasePointerCapture(e.pointerId);
+    if (canvasRef.current?.hasPointerCapture(e.pointerId)) canvasRef.current.releasePointerCapture(e.pointerId);
     const d = drag.current;
-    if (d && 'pick' in d && d.pick !== undefined && Math.hypot(e.clientX - d.downX, e.clientY - d.downY) < CLICK_SLOP_PX) {
-      latest.current.onSelect(d.pick);
-    }
+    const kept = e.type !== 'pointercancel';
     drag.current = null;
+    if (d && kept && d.mode !== 'rotate' && d.pick !== undefined && Math.hypot(e.clientX - d.downX, e.clientY - d.downY) < CLICK_SLOP_PX) {
+      latest.current.onSelect(d.pick, 'add' in d && !!d.add);
+    } else if (d && !('lastX' in d)) latest.current.onDrop(kept);
     setHover(null);
   };
 
@@ -298,23 +420,67 @@ export function Preview3D({ bake, themeId, outlines, selection, fitKey, onSelect
       <canvas
         ref={canvasRef}
         data-testid="preview-3d"
-        className={`w-full h-full block touch-none ${hover ? 'cursor-pointer' : 'cursor-grab'}`}
+        className={`w-full h-full block touch-none ${carrying ? 'cursor-crosshair' : hover || hovered !== null ? 'cursor-pointer' : 'cursor-grab'}`}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
+        onPointerLeave={() => setHovered(null)}
         onContextMenu={(e) => e.preventDefault()}
       />
+      {bar && (
+        <div ref={barRef} className="absolute left-0 top-0 invisible">
+          {bar}
+        </div>
+      )}
       {failed && (
         <div className="absolute inset-0 flex items-center justify-center text-sm text-rose-300 bg-slate-950/80 p-4 text-center">
           The 3D preview needs WebGL2: {failed}
         </div>
       )}
-      <div className="absolute left-2 bottom-2 text-[11px] text-slate-300 bg-slate-950/70 px-2 py-1 pointer-events-none">
-        Drag to orbit · right-drag to pan · wheel to zoom · click to select
+      {flyThroughPath && flyThroughPath.length >= 2 && (
+        <div className="absolute right-2 top-2 flex items-center gap-2 bg-slate-950/90 border border-emerald-400 px-2.5 py-1 text-xs text-emerald-200">
+          <span>200 mph Sightline Fly-Through</span>
+          {onStopFlyThrough && (
+            <button
+              type="button"
+              onClick={onStopFlyThrough}
+              className="px-1.5 py-0.5 border border-emerald-500/70 hover:bg-emerald-500/20 cursor-pointer"
+            >
+              Stop
+            </button>
+          )}
+        </div>
+      )}
+      <div className="absolute left-2 right-14 bottom-2 w-fit text-[11px] text-slate-300 bg-slate-950/70 px-2 py-1 pointer-events-none">
+        Drag to orbit · right-drag to pan · wheel to zoom · click to select, Shift-click to add
       </div>
     </div>
   );
+}
+
+/** Outlines as thin edges round the foot and the top of each thing. */
+function edgeItems(s: Scene, outlines: readonly EntityOutline[], cameraDistance: number, color: [number, number, number]): RenderItem[] {
+  const items: RenderItem[] = [];
+  const t = Math.max(0.2, cameraDistance * 0.003);
+  for (const o of outlines) {
+    for (const sh of o.shapes) {
+      const corners = shapeCorners(sh, 1);
+      for (const y of o.height > 0 ? [0.4, o.height] : [0.4]) {
+        corners.forEach(([ax, az], i) => {
+          const [bx, bz] = corners[(i + 1) % corners.length];
+          const len = Math.hypot(bx - ax, bz - az);
+          const p = { x: (ax + bx) / 2, y, z: (az + bz) / 2 };
+          const m = mat4.create();
+          const q = quat.identity();
+          quat.fromEulerYXZ(q, Math.atan2(-(bz - az), bx - ax), 0, 0);
+          mat4.fromPositionQuatScale(m, p, q, { x: len, y: t, z: t });
+          items.push({ mesh: s.box, texture: s.white, worldMatrix: m, tint: [...color, 1], boundingCenter: p, boundingScale: len + t });
+        });
+      }
+    }
+  }
+  return items;
 }
 
 /** The gizmo as boxes: two arrows, a ring of segments, and a centre block. */

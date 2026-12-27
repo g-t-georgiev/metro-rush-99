@@ -1,6 +1,6 @@
 import { clamp } from '@metro/sim/engine/math';
 import { GamepadInputAdapter } from './GamepadInputAdapter';
-import { rebindKey, sanitizeBindings } from './bindings';
+import { rebindKey, sanitizeBindings, upgradeSavedBindings } from './bindings';
 import { KeyboardInputAdapter } from './KeyboardInputAdapter';
 import { TouchInputAdapter } from './TouchInputAdapter';
 import {
@@ -12,7 +12,8 @@ import {
   KeyBindingMap,
 } from '@metro/sim/engine/input/types';
 
-const STORAGE_KEY = 'metro_rush_99_key_bindings_v1';
+const STORAGE_KEY = 'metro_rush_99_key_bindings_v2';
+const OLD_STORAGE_KEY = 'metro_rush_99_key_bindings_v1';
 
 function createEmptyBuffer(): InputFrameBuffer {
   return {
@@ -36,6 +37,10 @@ function createEmptyBuffer(): InputFrameBuffer {
       toggleRetro: 0,
       toggleFog: 0,
       nextMission: 0,
+      toggleRearViewMirror: 0,
+      rewind: 0,
+      nitro: 0,
+      openWorldMap: 0,
     },
     pressed: new Set<GameAction>(),
   };
@@ -45,6 +50,7 @@ export class GameInputController {
   private readonly adapters = new Map<string, IGameInputAdapter>();
   private bindings: KeyBindingMap;
   private buffer: InputFrameBuffer = createEmptyBuffer();
+  private menuOpen = false;
 
   public readonly keyboard: KeyboardInputAdapter;
   public readonly gamepad: GamepadInputAdapter;
@@ -118,6 +124,8 @@ export class GameInputController {
     try {
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (raw) return sanitizeBindings(JSON.parse(raw));
+      const old = window.localStorage.getItem(OLD_STORAGE_KEY);
+      if (old) return sanitizeBindings(upgradeSavedBindings(JSON.parse(old)));
     } catch {
       // Ignore storage errors
     }
@@ -140,6 +148,21 @@ export class GameInputController {
         adapter.poll(this.buffer, this.bindings);
       }
     }
+    if (this.menuOpen) this.buffer = createEmptyBuffer();
+  }
+
+  /** True while the menu has the player's keys: nothing pressed reaches the car, then or once it closes. */
+  public get suspended(): boolean {
+    return this.menuOpen;
+  }
+
+  public setSuspended(on: boolean): void {
+    if (on === this.menuOpen) return;
+    this.menuOpen = true;
+    // The pedals leave the screen with the finger still on them.
+    this.touch.releaseAll();
+    this.beginStep();
+    this.menuOpen = on;
   }
 
   public getActionValue(action: GameAction): number {
@@ -155,7 +178,8 @@ export class GameInputController {
     const brake = clamp(this.buffer.analog.brake, 0, 1);
     const steer = clamp(this.buffer.analog.steerLeft - this.buffer.analog.steerRight, -1, 1);
     const handbrake = this.buffer.analog.handbrake > 0.5;
-    return { throttle, brake, steer, handbrake };
+    const nitro = this.buffer.analog.nitro > 0.5;
+    return { throttle, brake, steer, handbrake, nitro };
   }
 }
 

@@ -13,6 +13,7 @@
     "pants": ["#5b4636", "#24324a", "#6b6f7a", "#7a2e3a"]
   },
   "behavior": "walker",
+  "voice": "voice.yelp",
   "speedMs": [
     1,
     1.5

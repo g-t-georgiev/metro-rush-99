@@ -1,3 +1,4 @@
+import { runKey } from '../mission/stages';
 import {
   CarClass,
   PedestrianBuild,
@@ -7,13 +8,18 @@ import {
   Level,
   pickOne,
   pickWeighted,
+  RacerCharacter,
   PedestrianPrefab,
   sampleRange,
   Theme,
+  TrafficProfile,
 } from '@metro/content';
 import { buildVehicleRoster, VehicleArchetypeSpec } from '../vehicles';
 import { DEFAULT_LEVEL_ID, getLevel } from './levels';
+import { racerCharacter } from './racerCharacters';
 import { DEFAULT_THEME_ID, getTheme, resolveColorRef } from './themes';
+import { PEOPLE_TUNING } from './peopleTuning';
+import { trafficProfile } from './trafficProfiles';
 
 export { DEFAULT_LEVEL_ID };
 
@@ -26,6 +32,8 @@ const DEFAULT_SKIN = ['#f1c9a5', '#e0ac85', '#c68863', '#8d5a3b', '#5c3a24'];
 export interface TrafficSpawn {
   spec: VehicleArchetypeSpec;
   cruiseSpeedMs: number;
+  /** How this type of vehicle drives. */
+  profile: TrafficProfile;
 }
 
 export interface RivalSpawn {
@@ -34,11 +42,12 @@ export interface RivalSpawn {
   speedMs: number;
   /** Races only in class races of this class; null for the open races. */
   carClass: CarClass | null;
+  character: RacerCharacter;
 }
 
-/** The car to follow in a `tail` mission. */
+/** The car to follow in a `tail` mission, or in one step of a mission. */
 export interface TailTargetSpawn {
-  missionId: string;
+  runKey: string;
   spec: VehicleArchetypeSpec;
 }
 
@@ -51,6 +60,8 @@ export interface PedestrianLook {
   /** Height over the 1.75 m the mesh is modelled at. */
   heightScale: number;
   speedMs: number;
+  /** What they sound like when they shout, if they do. */
+  voice?: { sound: string; pitch: number };
 }
 
 /** Someone in a crowd at a landmark: where they stand and the point they face. */
@@ -66,6 +77,8 @@ export const PEDESTRIAN_MODEL_HEIGHT_M = 1.75;
 export interface WalkerSpawn extends PedestrianLook {
   /** Sidewalk segment to pace: `[ax, az, bx, bz]`. */
   path: readonly [number, number, number, number];
+  /** Walks with the walker at this place in the list, as their first or second friend. */
+  with?: { walker: number; order: number };
 }
 
 /**
@@ -77,7 +90,7 @@ export interface ResolvedPopulation {
   traffic: TrafficSpawn[];
   police: VehicleArchetypeSpec[];
   rivals: RivalSpawn[];
-  /** One car per `tail` mission. */
+  /** One car per `tail` mission or step. */
   tailTargets: TailTargetSpawn[];
   walkers: WalkerSpawn[];
   /** People standing about at landmarks. */
@@ -85,8 +98,7 @@ export interface ResolvedPopulation {
   crossers: PedestrianLook[];
 }
 
-/** Default cruise speed for a traffic car whose file gives none, m/s. */
-const DEFAULT_CRUISE_MS = 14;
+const GROUP_SEED = 7331;
 /** Walkers past the first lap of paths step this far off the line, so two don't overlap. */
 const SECOND_LAP_OFFSET_M = 3.5;
 
@@ -111,17 +123,21 @@ export function resolvePopulation(level: Level, catalog: ContentCatalog, theme?:
   if (pop.traffic) {
     for (let i = 0; i < pop.traffic.count; i++) {
       const spec = vehicle(pickWeighted(rng, pop.traffic.pool).prefab);
-      traffic.push({ spec, cruiseSpeedMs: spec.cruiseSpeedMs ?? DEFAULT_CRUISE_MS });
+      const profile = trafficProfile(spec.trafficProfile, catalog);
+      traffic.push({ spec, cruiseSpeedMs: spec.cruiseSpeedMs ?? profile.speed.cruiseMs, profile });
     }
   }
 
   const police: VehicleArchetypeSpec[] = [];
   if (pop.police) for (let i = 0; i < pop.police.count; i++) police.push(vehicle(pop.police.prefab));
 
-  const rivals: RivalSpawn[] = (pop.rivals ?? []).map((r) => ({ name: r.name, spec: vehicle(r.prefab), speedMs: r.speedMs, carClass: r.class ?? null }));
+  const rivals: RivalSpawn[] = (pop.rivals ?? []).map((r) => ({ name: r.name, spec: vehicle(r.prefab), speedMs: r.speedMs, carClass: r.class ?? null, character: racerCharacter(r.character) }));
 
   const tailTargets: TailTargetSpawn[] = [];
-  for (const m of level.missions) if (m.tail) tailTargets.push({ missionId: m.id, spec: vehicle(m.tail.prefab) });
+  for (const m of level.missions) {
+    if (m.tail) tailTargets.push({ runKey: m.id, spec: vehicle(m.tail.prefab) });
+    for (const step of m.steps ?? []) for (const g of step.goals) if (g.type === 'follow') tailTargets.push({ runKey: runKey({ id: m.id, stage: step }), spec: vehicle(g.prefab) });
+  }
 
   const walkers: WalkerSpawn[] = [];
   const crossers: PedestrianLook[] = [];
@@ -142,6 +158,7 @@ export function resolvePopulation(level: Level, catalog: ContentCatalog, theme?:
         walkers.push({ ...look(), path: [ax + o, az + o, bx + o, bz + o] });
       }
     }
+    pairUp(walkers, level.seed);
     for (let i = 0; i < peds.crossers; i++) crossers.push(look());
     for (const c of peds.crowds ?? []) {
       const [cx, cz] = c.at;
@@ -157,16 +174,35 @@ export function resolvePopulation(level: Level, catalog: ContentCatalog, theme?:
   return { traffic, police, rivals, tailTargets, walkers, crowd, crossers };
 }
 
+/** Has some of the walkers go in twos and threes. Its own dice, so the rest of the city stays as it was. */
+function pairUp(walkers: WalkerSpawn[], seed: number): void {
+  const { share, largest } = PEOPLE_TUNING.groups;
+  const rng = createRng(seed + GROUP_SEED);
+  const mean = (2 + largest) / 2;
+  const chance = share / (mean - share * (mean - 1));
+  for (let i = 0; i < walkers.length; ) {
+    const size = rng() < chance ? Math.min(2 + Math.floor(rng() * (largest - 1)), walkers.length - i) : 1;
+    for (let k = 1; k < size; k++) walkers[i + k] = { ...walkers[i + k], path: walkers[i].path, with: { walker: i, order: k } };
+    // All at the pace of the slowest.
+    const speedMs = Math.min(...walkers.slice(i, i + size).map((w) => w.speedMs));
+    for (let k = 0; k < size; k++) walkers[i + k] = { ...walkers[i + k], speedMs };
+    i += size;
+  }
+}
+
 function pedestrianLook(rng: () => number, prefab: PedestrianPrefab, theme: Theme): PedestrianLook {
   const index = (n: number) => Math.floor(rng() * n);
   const color = (refs: string | readonly string[], fallback: string) => resolveColorRef(theme, pickOne(rng, refs), index, fallback);
+  const heightScale = Math.round((sampleRange(rng, prefab.body.heightM) / PEDESTRIAN_MODEL_HEIGHT_M) * 100) / 100;
   return {
     shirt: color(prefab.outfit.shirt, FALLBACK_SHIRT),
     pants: color(prefab.outfit.pants ?? DEFAULT_PANTS, DEFAULT_PANTS[0]),
     skin: color(prefab.body.skin ?? DEFAULT_SKIN, DEFAULT_SKIN[0]),
     build: pickOne(rng, prefab.body.build),
-    heightScale: Math.round((sampleRange(rng, prefab.body.heightM) / PEDESTRIAN_MODEL_HEIGHT_M) * 100) / 100,
+    heightScale,
     speedMs: sampleRange(rng, prefab.speedMs),
+    // Shorter people sound higher.
+    ...(prefab.voice ? { voice: { sound: prefab.voice, pitch: Math.round((1 / heightScale ** 2) * 100) / 100 } } : {}),
   };
 }
 

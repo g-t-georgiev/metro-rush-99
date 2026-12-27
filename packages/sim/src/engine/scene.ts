@@ -48,7 +48,7 @@ export class Camera {
   public readonly up: Vec3 = vec3.create(0, 1, 0);
 
   public fovDeg = 62;
-  public near = 0.25;
+  public near = 0.45;
   public far = 340;
   public aspect = 16 / 9;
   /** Swap left and right, like looking in a mirror (renderers must flip their front-face winding). */

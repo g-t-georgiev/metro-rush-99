@@ -5,7 +5,7 @@ import {
   AgentPlayerCollisionSystem,
   AgentStaticCollisionSystem,
 } from '@metro/sim/ecs/agentSystems';
-import { PolicePursuitSystem } from '@metro/sim/ecs/aiSystems';
+import { PolicePursuitSystem } from '@metro/sim/ecs/police/policePursuitSystem';
 import {
   ActiveComponent,
   KinematicBodyComponent,

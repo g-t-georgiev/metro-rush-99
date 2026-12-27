@@ -1,0 +1,979 @@
+{
+  "version": 1,
+  "domains": [
+    {
+      "domain": "vehicles-modular",
+      "label": "Vehicles & Modular Parts",
+      "cookOutputs": [
+        "chassis_body",
+        "interior_cockpit",
+        "wheels_rotors_calipers",
+        "suspension_links",
+        "swappable_kit_parts",
+        "lod0_3"
+      ]
+    },
+    {
+      "domain": "tracks-splines",
+      "label": "Tracks, Road Networks & Splines",
+      "cookOutputs": [
+        "road_deck_sweeps",
+        "banking_profiles",
+        "kerb_strips",
+        "guardrail_colliders",
+        "terrain_skirts"
+      ]
+    },
+    {
+      "domain": "environment-props",
+      "label": "Environment, Props & Foliage",
+      "cookOutputs": [
+        "sector_tiles",
+        "hlod_clusters",
+        "destructible_prop_pools",
+        "horizon_skylines"
+      ]
+    },
+    {
+      "domain": "materials-pbr",
+      "label": "Materials, Shaders & Textures",
+      "cookOutputs": [
+        "albedo_rgba",
+        "normal_tangent",
+        "orm_ao_rough_metal",
+        "clearcoat_wear_masks",
+        "livery_atlases"
+      ]
+    },
+    {
+      "domain": "physics-collision-ai",
+      "label": "Physics, Collision & AI Data",
+      "cookOutputs": [
+        "convex_chassis_hulls",
+        "surface_material_maps",
+        "ai_racing_lines",
+        "damage_break_defs"
+      ]
+    },
+    {
+      "domain": "audio-vfx-ui",
+      "label": "Audio, VFX & UI",
+      "cookOutputs": [
+        "rpm_load_sound_banks",
+        "surface_tire_layers",
+        "particle_emitters",
+        "camera_rig_presets"
+      ]
+    }
+  ],
+  "surfaceMaterials": [
+    {
+      "id": "dry_asphalt",
+      "gripMultiplier": 1,
+      "rollingResistance": 0.012,
+      "audioLayer": "asphalt",
+      "vfxLayer": "tire_smoke"
+    },
+    {
+      "id": "wet_tarmac",
+      "gripMultiplier": 0.78,
+      "rollingResistance": 0.02,
+      "audioLayer": "wet",
+      "vfxLayer": "water_spray"
+    },
+    {
+      "id": "gravel",
+      "gripMultiplier": 0.64,
+      "rollingResistance": 0.055,
+      "audioLayer": "gravel",
+      "vfxLayer": "dirt_plume"
+    },
+    {
+      "id": "sand",
+      "gripMultiplier": 0.52,
+      "rollingResistance": 0.085,
+      "audioLayer": "sand",
+      "vfxLayer": "sand_plume"
+    },
+    {
+      "id": "grass",
+      "gripMultiplier": 0.58,
+      "rollingResistance": 0.065,
+      "audioLayer": "grass",
+      "vfxLayer": "grass_clods"
+    },
+    {
+      "id": "rumble_strip",
+      "gripMultiplier": 0.92,
+      "rollingResistance": 0.022,
+      "audioLayer": "kerb",
+      "vfxLayer": "tire_smoke"
+    },
+    {
+      "id": "metal_guardrail",
+      "gripMultiplier": 0.35,
+      "rollingResistance": 0.1,
+      "audioLayer": "metal",
+      "vfxLayer": "sparks"
+    },
+    {
+      "id": "concrete",
+      "gripMultiplier": 0.96,
+      "rollingResistance": 0.015,
+      "audioLayer": "asphalt",
+      "vfxLayer": "tire_smoke"
+    },
+    {
+      "id": "water",
+      "gripMultiplier": 0.3,
+      "rollingResistance": 0.18,
+      "audioLayer": "water",
+      "vfxLayer": "water_spray"
+    }
+  ],
+  "vehicles": [
+    {
+      "id": "apex_roadster",
+      "bodyStyle": "roadster",
+      "roles": [
+        "player"
+      ],
+      "lodTriangles": {
+        "lod0": 512,
+        "lod1": 172,
+        "lod2": 120,
+        "lod3": 114
+      },
+      "wheelCount": 4,
+      "lightEmitterCount": 4,
+      "colliderHalfExtents": [
+        1.034999966621399,
+        0.3500000089406967,
+        2.1350001096725464
+      ],
+      "colliderHullTris": 12
+    },
+    {
+      "id": "bison_hd",
+      "bodyStyle": "pickup",
+      "roles": [
+        "player"
+      ],
+      "lodTriangles": {
+        "lod0": 552,
+        "lod1": 180,
+        "lod2": 129,
+        "lod3": 108
+      },
+      "wheelCount": 4,
+      "lightEmitterCount": 4,
+      "colliderHalfExtents": [
+        1.0950000286102295,
+        0.6649999842047691,
+        2.8799999952316284
+      ],
+      "colliderHullTris": 12
+    },
+    {
+      "id": "buggy98",
+      "bodyStyle": "hatch",
+      "roles": [
+        "player"
+      ],
+      "lodTriangles": {
+        "lod0": 524,
+        "lod1": 248,
+        "lod2": 169,
+        "lod3": 147
+      },
+      "wheelCount": 4,
+      "lightEmitterCount": 4,
+      "colliderHalfExtents": [
+        0.925000011920929,
+        0.4099999815225601,
+        1.8350000381469727
+      ],
+      "colliderHullTris": 12
+    },
+    {
+      "id": "comet_ev",
+      "bodyStyle": "roadster",
+      "roles": [
+        "player"
+      ],
+      "lodTriangles": {
+        "lod0": 512,
+        "lod1": 172,
+        "lod2": 120,
+        "lod3": 114
+      },
+      "wheelCount": 4,
+      "lightEmitterCount": 4,
+      "colliderHalfExtents": [
+        1.034999966621399,
+        0.3500000163912773,
+        2.1350001096725464
+      ],
+      "colliderHullTris": 12
+    },
+    {
+      "id": "dune_runner",
+      "bodyStyle": "dune",
+      "roles": [
+        "player"
+      ],
+      "lodTriangles": {
+        "lod0": 576,
+        "lod1": 252,
+        "lod2": 198,
+        "lod3": 157
+      },
+      "wheelCount": 4,
+      "lightEmitterCount": 4,
+      "colliderHalfExtents": [
+        1.0449999570846558,
+        0.6275000311434269,
+        1.925000011920929
+      ],
+      "colliderHullTris": 12
+    },
+    {
+      "id": "hauler_c120",
+      "bodyStyle": "semi",
+      "roles": [
+        "player"
+      ],
+      "lodTriangles": {
+        "lod0": 456,
+        "lod1": 128,
+        "lod2": 99,
+        "lod3": 99
+      },
+      "wheelCount": 4,
+      "lightEmitterCount": 4,
+      "colliderHalfExtents": [
+        1.3700000047683716,
+        1.1700000911951065,
+        3.430000066757202
+      ],
+      "colliderHullTris": 12
+    },
+    {
+      "id": "interceptor_gt",
+      "bodyStyle": "cruiser",
+      "roles": [
+        "player",
+        "police"
+      ],
+      "lodTriangles": {
+        "lod0": 562,
+        "lod1": 222,
+        "lod2": 176,
+        "lod3": 164
+      },
+      "wheelCount": 4,
+      "lightEmitterCount": 6,
+      "colliderHalfExtents": [
+        1.034999966621399,
+        0.550000011920929,
+        2.299999952316284
+      ],
+      "colliderHullTris": 12
+    },
+    {
+      "id": "kestrel_gt",
+      "bodyStyle": "coupe",
+      "roles": [
+        "player"
+      ],
+      "lodTriangles": {
+        "lod0": 560,
+        "lod1": 224,
+        "lod2": 164,
+        "lod3": 137
+      },
+      "wheelCount": 4,
+      "lightEmitterCount": 4,
+      "colliderHalfExtents": [
+        1.024999976158142,
+        0.42000000178813934,
+        2.2350000143051147
+      ],
+      "colliderHullTris": 12
+    },
+    {
+      "id": "lumen_estate",
+      "bodyStyle": "wagon",
+      "roles": [
+        "player"
+      ],
+      "lodTriangles": {
+        "lod0": 560,
+        "lod1": 164,
+        "lod2": 160,
+        "lod3": 119
+      },
+      "wheelCount": 4,
+      "lightEmitterCount": 4,
+      "colliderHalfExtents": [
+        0.9750000238418579,
+        0.5350000262260437,
+        2.3850001096725464
+      ],
+      "colliderHullTris": 12
+    },
+    {
+      "id": "marquis_coupe",
+      "bodyStyle": "luxury",
+      "roles": [
+        "player"
+      ],
+      "lodTriangles": {
+        "lod0": 584,
+        "lod1": 160,
+        "lod2": 122,
+        "lod3": 82
+      },
+      "wheelCount": 4,
+      "lightEmitterCount": 4,
+      "colliderHalfExtents": [
+        1.0449999570846558,
+        0.439999982714653,
+        2.584999918937683
+      ],
+      "colliderHullTris": 12
+    },
+    {
+      "id": "metro_bus",
+      "bodyStyle": "bus",
+      "roles": [
+        "player"
+      ],
+      "lodTriangles": {
+        "lod0": 444,
+        "lod1": 96,
+        "lod2": 87,
+        "lod3": 61
+      },
+      "wheelCount": 4,
+      "lightEmitterCount": 4,
+      "colliderHalfExtents": [
+        1.399999976158142,
+        0.9999999701976776,
+        4.634999990463257
+      ],
+      "colliderHullTris": 12
+    },
+    {
+      "id": "parcel_van",
+      "bodyStyle": "van",
+      "roles": [
+        "player"
+      ],
+      "lodTriangles": {
+        "lod0": 574,
+        "lod1": 182,
+        "lod2": 136,
+        "lod3": 106
+      },
+      "wheelCount": 4,
+      "lightEmitterCount": 4,
+      "colliderHalfExtents": [
+        1.1100000143051147,
+        0.9275000244379044,
+        2.6850000619888306
+      ],
+      "colliderHullTris": 12
+    },
+    {
+      "id": "pip_600",
+      "bodyStyle": "hatch",
+      "roles": [
+        "player"
+      ],
+      "lodTriangles": {
+        "lod0": 524,
+        "lod1": 256,
+        "lod2": 174,
+        "lod3": 147
+      },
+      "wheelCount": 4,
+      "lightEmitterCount": 4,
+      "colliderHalfExtents": [
+        0.9150000214576721,
+        0.4099999815225601,
+        1.8350000381469727
+      ],
+      "colliderHullTris": 12
+    },
+    {
+      "id": "rival_bison_black",
+      "bodyStyle": "pickup",
+      "roles": [
+        "rival"
+      ],
+      "lodTriangles": {
+        "lod0": 552,
+        "lod1": 180,
+        "lod2": 129,
+        "lod3": 108
+      },
+      "wheelCount": 4,
+      "lightEmitterCount": 4,
+      "colliderHalfExtents": [
+        1.0950000286102295,
+        0.6649999842047691,
+        2.8799999952316284
+      ],
+      "colliderHullTris": 12
+    },
+    {
+      "id": "rival_buggy_violet",
+      "bodyStyle": "hatch",
+      "roles": [
+        "rival"
+      ],
+      "lodTriangles": {
+        "lod0": 524,
+        "lod1": 248,
+        "lod2": 169,
+        "lod3": 147
+      },
+      "wheelCount": 4,
+      "lightEmitterCount": 4,
+      "colliderHalfExtents": [
+        0.925000011920929,
+        0.4099999815225601,
+        1.8350000381469727
+      ],
+      "colliderHullTris": 12
+    },
+    {
+      "id": "rival_bus_blue",
+      "bodyStyle": "bus",
+      "roles": [
+        "rival"
+      ],
+      "lodTriangles": {
+        "lod0": 444,
+        "lod1": 96,
+        "lod2": 87,
+        "lod3": 61
+      },
+      "wheelCount": 4,
+      "lightEmitterCount": 4,
+      "colliderHalfExtents": [
+        1.399999976158142,
+        0.9999999701976776,
+        4.634999990463257
+      ],
+      "colliderHullTris": 12
+    },
+    {
+      "id": "rival_comet_pink",
+      "bodyStyle": "roadster",
+      "roles": [
+        "rival"
+      ],
+      "lodTriangles": {
+        "lod0": 512,
+        "lod1": 172,
+        "lod2": 120,
+        "lod3": 114
+      },
+      "wheelCount": 4,
+      "lightEmitterCount": 4,
+      "colliderHalfExtents": [
+        1.034999966621399,
+        0.3500000163912773,
+        2.1350001096725464
+      ],
+      "colliderHullTris": 12
+    },
+    {
+      "id": "rival_dune_lime",
+      "bodyStyle": "dune",
+      "roles": [
+        "rival"
+      ],
+      "lodTriangles": {
+        "lod0": 576,
+        "lod1": 252,
+        "lod2": 198,
+        "lod3": 157
+      },
+      "wheelCount": 4,
+      "lightEmitterCount": 4,
+      "colliderHalfExtents": [
+        1.0449999570846558,
+        0.6275000311434269,
+        1.925000011920929
+      ],
+      "colliderHullTris": 12
+    },
+    {
+      "id": "rival_lumen_teal",
+      "bodyStyle": "wagon",
+      "roles": [
+        "rival"
+      ],
+      "lodTriangles": {
+        "lod0": 560,
+        "lod1": 164,
+        "lod2": 160,
+        "lod3": 119
+      },
+      "wheelCount": 4,
+      "lightEmitterCount": 4,
+      "colliderHalfExtents": [
+        0.9750000238418579,
+        0.5350000262260437,
+        2.3850001096725464
+      ],
+      "colliderHullTris": 12
+    },
+    {
+      "id": "rival_marquis_gold",
+      "bodyStyle": "luxury",
+      "roles": [
+        "rival"
+      ],
+      "lodTriangles": {
+        "lod0": 584,
+        "lod1": 160,
+        "lod2": 122,
+        "lod3": 82
+      },
+      "wheelCount": 4,
+      "lightEmitterCount": 4,
+      "colliderHalfExtents": [
+        1.0449999570846558,
+        0.439999982714653,
+        2.584999918937683
+      ],
+      "colliderHullTris": 12
+    },
+    {
+      "id": "rival_pip_red",
+      "bodyStyle": "hatch",
+      "roles": [
+        "rival"
+      ],
+      "lodTriangles": {
+        "lod0": 524,
+        "lod1": 256,
+        "lod2": 174,
+        "lod3": 147
+      },
+      "wheelCount": 4,
+      "lightEmitterCount": 4,
+      "colliderHalfExtents": [
+        0.9150000214576721,
+        0.4099999815225601,
+        1.8350000381469727
+      ],
+      "colliderHullTris": 12
+    },
+    {
+      "id": "rival_rumbler_orange",
+      "bodyStyle": "fastback",
+      "roles": [
+        "rival"
+      ],
+      "lodTriangles": {
+        "lod0": 536,
+        "lod1": 180,
+        "lod2": 136,
+        "lod3": 104
+      },
+      "wheelCount": 4,
+      "lightEmitterCount": 4,
+      "colliderHalfExtents": [
+        0.9950000047683716,
+        0.4299999922513962,
+        2.3850001096725464
+      ],
+      "colliderHullTris": 12
+    },
+    {
+      "id": "rival_solaris_gold",
+      "bodyStyle": "coupe",
+      "roles": [
+        "rival"
+      ],
+      "lodTriangles": {
+        "lod0": 560,
+        "lod1": 224,
+        "lod2": 164,
+        "lod3": 137
+      },
+      "wheelCount": 4,
+      "lightEmitterCount": 4,
+      "colliderHalfExtents": [
+        1.024999976158142,
+        0.42000000178813934,
+        2.2350000143051147
+      ],
+      "colliderHullTris": 12
+    },
+    {
+      "id": "rival_strata_black",
+      "bodyStyle": "rally",
+      "roles": [
+        "rival"
+      ],
+      "lodTriangles": {
+        "lod0": 680,
+        "lod1": 344,
+        "lod2": 242,
+        "lod3": 207
+      },
+      "wheelCount": 4,
+      "lightEmitterCount": 4,
+      "colliderHalfExtents": [
+        0.9649999737739563,
+        0.5400000214576721,
+        2.034999966621399
+      ],
+      "colliderHullTris": 12
+    },
+    {
+      "id": "rival_van_yellow",
+      "bodyStyle": "van",
+      "roles": [
+        "rival"
+      ],
+      "lodTriangles": {
+        "lod0": 574,
+        "lod1": 182,
+        "lod2": 136,
+        "lod3": 106
+      },
+      "wheelCount": 4,
+      "lightEmitterCount": 4,
+      "colliderHalfExtents": [
+        1.1100000143051147,
+        0.9275000244379044,
+        2.6850000619888306
+      ],
+      "colliderHullTris": 12
+    },
+    {
+      "id": "rival_viper_blue",
+      "bodyStyle": "roadster",
+      "roles": [
+        "rival"
+      ],
+      "lodTriangles": {
+        "lod0": 512,
+        "lod1": 172,
+        "lod2": 120,
+        "lod3": 114
+      },
+      "wheelCount": 4,
+      "lightEmitterCount": 4,
+      "colliderHalfExtents": [
+        1.034999966621399,
+        0.3500000089406967,
+        2.1350001096725464
+      ],
+      "colliderHullTris": 12
+    },
+    {
+      "id": "rival_volt_green",
+      "bodyStyle": "hatch",
+      "roles": [
+        "rival"
+      ],
+      "lodTriangles": {
+        "lod0": 524,
+        "lod1": 248,
+        "lod2": 169,
+        "lod3": 147
+      },
+      "wheelCount": 4,
+      "lightEmitterCount": 4,
+      "colliderHalfExtents": [
+        0.925000011920929,
+        0.4099999815225601,
+        1.8350000381469727
+      ],
+      "colliderHullTris": 12
+    },
+    {
+      "id": "rival_vortex_white",
+      "bodyStyle": "racer",
+      "roles": [
+        "rival"
+      ],
+      "lodTriangles": {
+        "lod0": 512,
+        "lod1": 140,
+        "lod2": 116,
+        "lod3": 114
+      },
+      "wheelCount": 4,
+      "lightEmitterCount": 4,
+      "colliderHalfExtents": [
+        1.0549999475479126,
+        0.3999999910593033,
+        2.3850001096725464
+      ],
+      "colliderHullTris": 12
+    },
+    {
+      "id": "rumbler_68",
+      "bodyStyle": "fastback",
+      "roles": [
+        "player"
+      ],
+      "lodTriangles": {
+        "lod0": 536,
+        "lod1": 180,
+        "lod2": 136,
+        "lod3": 104
+      },
+      "wheelCount": 4,
+      "lightEmitterCount": 4,
+      "colliderHalfExtents": [
+        0.9950000047683716,
+        0.4299999922513962,
+        2.3850001096725464
+      ],
+      "colliderHullTris": 12
+    },
+    {
+      "id": "strata_rs",
+      "bodyStyle": "rally",
+      "roles": [
+        "player"
+      ],
+      "lodTriangles": {
+        "lod0": 680,
+        "lod1": 344,
+        "lod2": 242,
+        "lod3": 207
+      },
+      "wheelCount": 4,
+      "lightEmitterCount": 4,
+      "colliderHalfExtents": [
+        0.9649999737739563,
+        0.5400000214576721,
+        2.034999966621399
+      ],
+      "colliderHullTris": 12
+    },
+    {
+      "id": "traffic_bison_tan",
+      "bodyStyle": "pickup",
+      "roles": [
+        "traffic"
+      ],
+      "lodTriangles": {
+        "lod0": 552,
+        "lod1": 180,
+        "lod2": 129,
+        "lod3": 108
+      },
+      "wheelCount": 4,
+      "lightEmitterCount": 4,
+      "colliderHalfExtents": [
+        1.0950000286102295,
+        0.6649999842047691,
+        2.8799999952316284
+      ],
+      "colliderHullTris": 12
+    },
+    {
+      "id": "traffic_buggy_rust",
+      "bodyStyle": "hatch",
+      "roles": [
+        "traffic"
+      ],
+      "lodTriangles": {
+        "lod0": 524,
+        "lod1": 248,
+        "lod2": 169,
+        "lod3": 147
+      },
+      "wheelCount": 4,
+      "lightEmitterCount": 4,
+      "colliderHalfExtents": [
+        0.925000011920929,
+        0.4099999815225601,
+        1.8350000381469727
+      ],
+      "colliderHullTris": 12
+    },
+    {
+      "id": "traffic_buggy_teal",
+      "bodyStyle": "hatch",
+      "roles": [
+        "traffic"
+      ],
+      "lodTriangles": {
+        "lod0": 524,
+        "lod1": 248,
+        "lod2": 169,
+        "lod3": 147
+      },
+      "wheelCount": 4,
+      "lightEmitterCount": 4,
+      "colliderHalfExtents": [
+        0.925000011920929,
+        0.4099999815225601,
+        1.8350000381469727
+      ],
+      "colliderHullTris": 12
+    },
+    {
+      "id": "traffic_bus_green",
+      "bodyStyle": "bus",
+      "roles": [
+        "traffic"
+      ],
+      "lodTriangles": {
+        "lod0": 444,
+        "lod1": 96,
+        "lod2": 87,
+        "lod3": 61
+      },
+      "wheelCount": 4,
+      "lightEmitterCount": 4,
+      "colliderHalfExtents": [
+        1.399999976158142,
+        0.9999999701976776,
+        4.634999990463257
+      ],
+      "colliderHullTris": 12
+    },
+    {
+      "id": "traffic_hauler_maroon",
+      "bodyStyle": "semi",
+      "roles": [
+        "traffic"
+      ],
+      "lodTriangles": {
+        "lod0": 456,
+        "lod1": 128,
+        "lod2": 99,
+        "lod3": 99
+      },
+      "wheelCount": 4,
+      "lightEmitterCount": 4,
+      "colliderHalfExtents": [
+        1.3700000047683716,
+        1.1700000911951065,
+        3.430000066757202
+      ],
+      "colliderHullTris": 12
+    },
+    {
+      "id": "traffic_kestrel_silver",
+      "bodyStyle": "coupe",
+      "roles": [
+        "traffic"
+      ],
+      "lodTriangles": {
+        "lod0": 560,
+        "lod1": 224,
+        "lod2": 164,
+        "lod3": 137
+      },
+      "wheelCount": 4,
+      "lightEmitterCount": 4,
+      "colliderHalfExtents": [
+        1.024999976158142,
+        0.42000000178813934,
+        2.2350000143051147
+      ],
+      "colliderHullTris": 12
+    },
+    {
+      "id": "traffic_marquis_plum",
+      "bodyStyle": "luxury",
+      "roles": [
+        "traffic"
+      ],
+      "lodTriangles": {
+        "lod0": 584,
+        "lod1": 160,
+        "lod2": 122,
+        "lod3": 82
+      },
+      "wheelCount": 4,
+      "lightEmitterCount": 4,
+      "colliderHalfExtents": [
+        1.0449999570846558,
+        0.439999982714653,
+        2.584999918937683
+      ],
+      "colliderHullTris": 12
+    },
+    {
+      "id": "vortex_gt1",
+      "bodyStyle": "racer",
+      "roles": [
+        "player"
+      ],
+      "lodTriangles": {
+        "lod0": 512,
+        "lod1": 140,
+        "lod2": 116,
+        "lod3": 114
+      },
+      "wheelCount": 4,
+      "lightEmitterCount": 4,
+      "colliderHalfExtents": [
+        1.0549999475479126,
+        0.3999999910593033,
+        2.3850001096725464
+      ],
+      "colliderHullTris": 12
+    }
+  ],
+  "structuresCount": 11,
+  "pedestriansCount": 5,
+  "themesCount": 2,
+  "soundsCount": 23,
+  "stationsCount": 4,
+  "externalModels": [],
+  "levels": [
+    {
+      "id": "chicago",
+      "name": "Chicago Loop",
+      "halfExtent": 1100,
+      "roadNodes": 1532,
+      "trackSweepCount": 0,
+      "surfaceZoneCount": 0,
+      "elevationSource": "flat",
+      "staticPieceCount": 1127,
+      "breakablePropCount": 24,
+      "maxPiecesPer160mCell": 39
+    },
+    {
+      "id": "midtown",
+      "name": "Midtown",
+      "halfExtent": 1100,
+      "roadNodes": 1182,
+      "trackSweepCount": 0,
+      "surfaceZoneCount": 0,
+      "elevationSource": "flat",
+      "staticPieceCount": 1323,
+      "breakablePropCount": 69,
+      "maxPiecesPer160mCell": 23
+    },
+    {
+      "id": "midtown-classic",
+      "name": "Midtown Classic",
+      "halfExtent": 320,
+      "roadNodes": 36,
+      "trackSweepCount": 0,
+      "surfaceZoneCount": 0,
+      "elevationSource": "flat",
+      "staticPieceCount": 51,
+      "breakablePropCount": 96,
+      "maxPiecesPer160mCell": 10
+    }
+  ]
+}

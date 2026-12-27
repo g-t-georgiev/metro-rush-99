@@ -15,11 +15,29 @@ skill:
   mass-ratio physics, ESRB "E" pedestrian evasion, open-city routing, and retro
   rendering authenticity.
 
+## Git Conventions
+
+The skills `conventional-branch`, `conventional-commits` and
+`conventional-comments` (`.agents/skills/`, and `.claude/skills/` for Claude
+Code) describe how to name branches, write commits and word reviews. Where a
+skill says something else, these rules win:
+
+- Branch from `dev` and open the pull request into `dev`; `dev` goes to `main`
+  as a release. Never push straight to either or rewrite their history.
+- Name branches `type/short-desc` (`feat/world-map`, `fix/police-stuck`), never
+  with an agent prefix (`claude/`, `ai/`) or a generated name.
+- Commits and pull request titles follow Conventional Commits; the title is
+  the squash merge's commit message. Agents commit on their own branch
+  without asking first.
+- Review comments follow Conventional Comments (`issue (blocking): ...`).
+
 ## Repository Structure
 
 - `src/engine/` — Custom vanilla WebGL2 renderer (`renderer.ts`), math library
   (`math.ts`), procedural 3D meshes (`mesh.ts`; cars in `vehicleMesh.ts`, one
-  shaped body per `bodyStyle` plus wheels, arches, mirrors and lights),
+  shaped body per `bodyStyle` plus wheels, mirrors and lights; `wheelArches.ts`
+  cuts the wheel openings into any body for full lock and spring travel, so
+  place wheels from `wheelLayoutOf`, never from the spec's own track),
   fixed-timestep loop (`time.ts`),
   raycast vehicle physics & spatial hash grid (`physics.ts`), audio engine
   (`audio.ts`: buses and game cues; `soundPlayer.ts` plays JSON sound
@@ -46,6 +64,11 @@ skill:
   (`MusicPlayer`) plays a radio station definition live, scheduling notes
   ahead of the audio clock, with an intensity (speed, police chase) that
   switches tracks and opens a filter.
+  Walls (`meetWall` in `physics.ts`, for buildings, rails, map edge and
+  raised edges) take only the speed into them, rub gently along and turn the
+  nose to run beside them. Keep every part of a contact smooth (fade it,
+  never switch it): the server drives each run again and refuses one that
+  drifts 0.25 m within a second.
 - `src/ecs/` — data-only ECS: sim components (`components.ts`), client-only
   ones for drawing, the camera and engine voices (`presentationComponents.ts`), world resources
   (`resources.ts`), per-step ECS events (`events.ts`), the sim's own fixed
@@ -65,20 +88,40 @@ skill:
   plan's Roads (P) and Areas (A) tools; `entityPick.ts` outlines and picks
   entities; `schemaFields.ts` reads field specs from the zod level schema
   and `SchemaForm.tsx` renders them (the inspector, mission, population and
-  level forms); `levelWarnings.ts` finds valid-but-wrong layouts;
+  level forms); `levelWarnings.ts` finds valid-but-wrong layouts (it runs on
+  every step of a drag: look things up in a `PlaceIndex`, never pass over the
+  whole city per item);
+  `roadOverlaps.ts` finds roads drawn over each other (forks and merges are
+  fine) and narrows them, for the warnings and for OSM imports;
+  the page opens in Select: a click selects (Shift adds, Shift-drag boxes),
+  only what is selected can be dragged, and any other drag pans;
+  `SelectionBar.tsx` is the Move/Turn/Copy/Delete buttons by the selection,
+  `groupEdits.ts` the edits on all of it as one undo step, `editNames.ts` what
+  the Undo button says (by comparing the two levels). A drag only changes
+  `pending` (the outlines are drawn from it) and becomes the open level, checked
+  and baked, on the drop: never commit an edit per pointer move. Cars, markers
+  and structures all face (-sin yaw, -cos yaw);
+  `gateEdits.ts` gives the plan its race gates from the game's own
+  `raceCourse` and edits a marker's `gate` with handles on the map (a
+  checkpoint's own yaw means nothing in a race);
   `viewport.ts` is the 2D plan camera; `Preview3D.tsx` is the 3D view
   (Plan / Split / 3D in the toolbar), built with the game's own
   `createCityWorld` and `WebGL2Renderer` from the editor's bake and rebuilt
   after each edit; `orbit.ts` is its camera and picking rays, `gizmo.ts` its
   move (x, z, free) and turn handles, and `pickEntity3D` in `entityPick.ts`
   picks by each outline raised to its height;
+  `buildingSetback.ts` keeps buildings off the sidewalks (all 4 m free, at least
+  2.5 m on a shallow lot): the OSM import draws their sides back, the warnings
+  find any that is too near, `scripts/levels/clearSidewalks.ts <id>` mends a level;
   `osm/` turns OpenStreetMap data (OSM XML or Overpass JSON, `osmData.ts`)
   into a level (`osmToLevel.ts`: roads with bridge heights, water and
   coastline, parks, plazas, buildings as our own prefabs, no OSM names),
   used by the editor's "Import OSM…" dialog (`OsmImportDialog.tsx`, which
-  can also fetch an area from Overpass) and by `bun run osm:import <file>
+  can also fetch an area from Overpass, and expand the open level with it:
+  `mergeOsmLevel` carries cut-off roads on from the old edge and, with
+  `keepInside`, leaves the area already mapped as it is) and by `bun run osm:import <file>
   --id <id>`; an imported level carries the ODbL credit in its
-  `attribution` field, shown under the minimap. Keep that credit on any
+  `attribution` field, shown at the bottom left (`HudLayout.credit`). Keep that credit on any
   level built from OSM data;
   `planDraw.ts` draws the bake; `devSave.ts` talks to the dev-only save
   endpoint (`scripts/devLevelApi.ts`, a Vite plugin: `PUT
@@ -92,7 +135,52 @@ skill:
   level JSON to road graph, colliders, surfaces, props and minimap, no GPU;
   roads at any angle and raised decks come from `roadNetwork.ts` and
   `roadDecks.ts`, water and ground of any shape from `areas.ts`, with a
-  railed bridge wherever a ground road crosses water; ground roads that end
+  railed bridge wherever a ground road crosses water; the rails at raised
+  junctions come from `openCorners`, each junction's slab is one outline
+  (`bake.deckPads`) for drawing, physics and rails, side rails are drawn from
+  `bake.deckSideRails`; rails keep off every lane (`onWayThrough`), and
+  are `barrier` colliders, which cars are never lifted onto; `bareOutline`
+  then rails whatever edge of all the raised roads together is still bare, and
+  `keepOnRaisedRoads` in `physics.ts` holds a car inside that same outline, so
+  change both together; no raised edge that holds a car may be left without a
+  rail (`tests/rampRails.test.ts` allows 0 m in both cities), and the short
+  joint where two raised roads part is a `nose`, which leads a car round;
+  a junction's slab is not flat: `slabHeightAt` (`engine/slabSurface.ts`) is its
+  height for drawing, physics, rails and AI alike, never below a road that
+  meets there; where one raised road lies up to 1.75 m over another's lane,
+  `deckWedges.ts` lays a gentle slope between them (none if there is only room
+  for a steep one);
+  a raised road's outline is its ribbon (`deckRibbon.ts`, `bake.deckRibbons`):
+  two that run on into each other share one slanted end line and one width, and
+  a wide road narrows over 4 m per metre before a narrow one, at a junction only
+  on the side where the narrow one goes on (`endHalves`), so that no junction rail
+  stands across a lane (`tests/rampRails.test.ts` allows none). Drawing
+  (`src/engine/deckMesh.ts`), rails, colliders, wedges, walls and lamps all read
+  it, so take an edge from `ribbonPoint` and never from `halfWidth` alone;
+  `deckBends.ts` rounds sharp bends into short pieces when the road graph is
+  built (less where another raised road lies beside), so a graph has more nodes
+  than the level has points; `dropLoneRails` takes out short rails that guard
+  nothing; `tests/deckBends.test.ts` allows no corner that sticks out and no
+  rail piece under 4.1 m on its own;
+  `deckWalls.ts` closes the space under a raised road wherever the tallest
+  vehicle has no room (`DECK_HEADROOM_M`): walls along its sides and one across,
+  the same list drawn and solid, never across a street. A road more than
+  `CAR_CLIMB_M` above a car's wheels is over it: AI code that asks
+  `groundHeightAt` where a car stands passes the wheels' height and that limit; `scripts/levels/levelForks.ts <id>` levels the ramps of a
+  city where they split and join (run it on a freshly imported level, not on its
+  own output, and bump `revision`); `scripts/levels/repairRoads.ts <id>` then mends
+  the layout (joins raised ends to the road beside them, levels and narrows
+  roads that lie over each other, takes out what nothing leads to and, last,
+  ramps that still run inside a road and that nobody needs; never a race route
+  or a road with a marker on it) and keeps every road level until its edge is clear
+  of the roads it meets, so none seems to come out from under another
+  (`--joins` does only that), `roadFaults.ts <id>` lists what is wrong, and
+  `tests/roadFaults.test.ts` allows none of it in either city;
+  `scripts/levels/laneSteps.ts <id>` takes out steps left in the lanes, but no
+  go that makes a ramp too steep or a passage too low (bump `revision` after it);
+  `tests/junctionLedges.test.ts` counts
+  the steps left in the lanes: that number may only go down;
+  ground roads that end
   within 20 m of the map edge are exits from `edgeExits.ts`: the visuals run
   them on past a striped barrier gap in the wall, and traffic that drives
   into one unseen re-enters at another exit away from the player)
@@ -110,6 +198,24 @@ skill:
   `Simulation` with renderer, camera, particles, audio, input and network),
   `GameHost.ts` (owns the world and its loop outside React) and the typed game
   event bus (`events/`).
+  A world is built in steps, so the page never stands still: long work is a
+  generator (`Steps`, `packages/sim/src/engine/steps.ts`) that yields the part
+  it is on, and `runSteps` runs the same code in one go for the server, the
+  tests and the editor (`bakeLevel` and `bakeLevelSteps`, `createCityWorld` and
+  `cityWorldSteps`, ...). `loading/BuildRunner.ts` runs `gameWorldSteps` in
+  10 ms slices for every start, city or theme change, play-test reload and
+  restored graphics context; a newer request cancels it, and what was made is
+  freed in the generators' `finally` (hand anything the renderer does not own to
+  `own`). `loading/buildParts.ts` holds each part's share of the bar and its
+  line; a new part must be listed there. In a loop that takes over about 20 ms,
+  add a `yield`, never change the order of the work. A change that only makes
+  the bake quicker must not move anything: `bun run bake:fingerprint` before and
+  after, on one computer, has to print the same lines. Shaders are all started
+  first and compiled in parallel (`engine/programs.ts`: a pass lists its own in
+  `..._PROGRAMS`), and `engine/warmUp.ts` draws each program and state once
+  behind the loading screen: add a new material or blend state to its card.
+  `ui/LoadingScreen.tsx` shows the bar (after 150 ms on a rebuild) and, if a
+  step throws, the error with a Reload button.
 - `packages/sim` (`@metro/sim`) — the game with no presentation:
   `sim/Simulation.ts` (city, player car, AI and mission, stepped from player
   inputs), the city bake and sim, road graph, missions, vehicles, content
@@ -125,13 +231,56 @@ skill:
   `src/game/content/themeLooks.ts`, AI meshes `src/game/agentVisuals.ts`.
 - `src/sim/` — client-side recording of runs (`runRecorder.ts`).
 - `src/hooks/` — the only bridge from React to the game: `useGameCanvas`,
-  `useGameEvent`, `useGameSelector`, `useGameWorld`, `usePauseWhile`, etc.
+  `useGameEvent`, `useGameSelector`, `useGameWorld`, `useMenuOpen`, etc.
   They subscribe to `GameHost.events`; nothing in the game loop calls React.
-- `src/ui/` — HUD panels (`hud/`) and the control drawer tabs (`drawer/`).
+- `src/ui/` — HUD panels (`hud/`) and the full-screen menu (`menu/`).
   Each panel reads only the telemetry fields it shows via `useTelemetry`, so
   `App.tsx` is just layout and menu state.
-- `src/components/` — React UI overlays (`Minimap2D.tsx`, `TouchControls.tsx`,
-  `ControlsMapperModal.tsx`).
+  The driving HUD is bare numbers straight on the picture (Georgi's choice,
+  Dec 2026): no panels, boxes, dials or glow. Its rules:
+  - `hud/hudLayout.ts` (`hudLayout(screen)`, pure) places everything: read-outs,
+    map, mirror, touch buttons, messages. Never give a HUD part its own screen
+    position; add a rect there, and `tests/hud.test.ts` checks that nothing
+    overlaps or leaves the safe area on 17 screens.
+  - `hudReadouts.ts` decides what is shown (only what applies: no damage bar on
+    an undamaged car, no clock in cruise), `hudPainter.ts` draws it on one
+    canvas and repaints a region only when its value changes. `DriveHud` feeds
+    it from TELEMETRY without React.
+  - Text is Archivo Narrow, white (amber for a warning) with a dark outline
+    and a soft shadow: `HudPainter` on the canvas, the `hud-text`,
+    `hud-accent` and `hud-button` classes in the DOM. It has to read on snow
+    and at noon, so check there.
+  - `RaceStandingsList` is the race standings: `game/raceStandings.ts` (pure)
+    ranks the cars and works out the seconds between them, and telemetry
+    carries the rows only in a race against others. It is the one part with a
+    background; how see-through that is, is `STANDINGS_OPACITY`. On touch
+    screens a button opens it, and the next touch anywhere closes it.
+  - Short messages go in the one centred notices stack in `App.tsx`, never in
+    a box of their own. Actions that are not for driving go in the menu.
+  The menu (`menu/GameMenu.tsx`, Georgi's choice, Dec 2026) is one full-screen
+  page with Map, Events, Missions, Garage, Online and Settings along the top and Drive at
+  the right; Map (M) and Menu (Esc) at the top right of the HUD open it, and
+  there is no Pause button. `GameHost.setMenuOpen` stops the world only while
+  the player is alone (`GameWorld.canPause`); with others in the room it goes
+  on, `GameInputController` keeps the keys from the car and `InputSystem`
+  drives `stoppingInputs`. `game/menuLock.ts` says when there is no car change,
+  repair or fast travel (an event, a police chase); `GameWorld` refuses them
+  then and `LockNote` says why. `menu/mapView.ts` (pure) turns places into
+  points of the big map and back. Test tools (theme, time, weather, traffic,
+  editor link, every car) show only with `DEV_TOOLS` (`config/runtime.ts`):
+  development, or a build made with `VITE_DEV_TOOLS=1`, as the Pages previews
+  of every branch but `main` are. Without them a city
+  always loads in its own theme.
+  The game sits in a stage (`GameStage.tsx`, `stage.ts`): the window, or on a
+  phone held upright the window turned a quarter, so phones always play in
+  landscape (tablets, touch laptops and tall desktop windows are never
+  turned). The first tap also asks Android for full screen and a landscape
+  lock (`landscapeLock.ts`). Inside the stage never ask the window: use `cqw`
+  and `cqh` for `vw` and `vh`, `stage-sm:`, `stage-md:`, `stage-lg:` and
+  `stage-wide:` for `sm:`, `md:`, `lg:` and `landscape:`, `useStage()` for the
+  size, and pass every `clientX`/`clientY` through `toStage` (rects through
+  `rectOnStage`). Never render UI outside `GameStage`.
+- `src/components/` — React UI overlays (`Minimap2D.tsx`, `TouchControls.tsx`).
 - `src/pwa/` — install as an app (roadmap 6.1): `public/manifest.webmanifest`
   (relative URLs, so it works at the root and under a Pages preview path;
   fullscreen, landscape, an editor shortcut) and its icons in
@@ -139,7 +288,7 @@ skill:
   PNGs; re-render them at the sizes the manifest names if the mark
   changes). `installPrompt.ts` keeps Chromium's `beforeinstallprompt`
   offer (imported in `main.tsx` so an early offer is not missed) and
-  `useInstallState` shows the HUD's Install button while one is open.
+  `useInstallState` shows the Install button in the menu's Settings while one is open.
   Safari has no offer: Share → Add to Home Screen uses the
   `apple-touch-icon` and meta tags in `index.html`.
   Offline (roadmap 6.2): `src/pwa/sw.ts` is a third build input, written
@@ -171,7 +320,7 @@ skill:
   the dev server re-reads them per request. On the client
   `src/game/content/levelPacks.ts` (`levelPacks`) keeps downloads in IndexedDB
   `metro_rush_99_packs` and adds them to `GAME_CONTENT` in `main.tsx` before
-  the first render; the World tab's `LevelPacksPanel` downloads, updates (a
+  the first render; the Events page's `LevelPacksPanel` downloads, updates (a
   bundled city whose server layout differs, same or newer revision) and
   removes them (a removed update brings back the bundled layout). Joining a
   room on a city this device lacks downloads it first (`GameHost` takes an
@@ -182,7 +331,7 @@ skill:
   and network/storage DTOs (`@metro/shared`).
 - `packages/content/` — Content formats (`@metro/content`): entity kinds and
   other closed sets as `as const` enums (`kinds.ts`), zod schemas per format
-  (vehicle, pedestrian, structure, level, theme, sound, station), `parseContent` with
+  (vehicle, pedestrian, structure, level, theme, sound, station, traffic, police, racers, characters, people, difficulty), `parseContent` with
   file + field-path errors and level cross-reference checks, and JSON Schema
   generation.
 - `content/` — Game data as JSON (catalog, themes, sounds, levels) plus the
@@ -190,10 +339,14 @@ skill:
   or changing a schema (it also regenerates
   `packages/sim/src/game/content/contentFiles.generated.ts`, the bundled index that
   `GAME_CONTENT` in `packages/sim/src/game/content/catalog.ts` loads); tests validate every
-  file and fail on stale generated files. Vehicles live in
+  file and fail on stale generated files. A built page trusts those files and
+  only fills in their defaults (`fillDefaults`, held to the full check by a
+  test); level packs, play-tests and the editor are always checked in full. Vehicles live in
   `content/catalog/vehicles/*.json`; `packages/sim/src/game/vehicles.ts` flattens them into
   `VEHICLE_CATALOG` (all) and `VEHICLE_ROSTER` (the `player` role, for the
-  garage), and `visual.bodyStyle` picks the mesh builder. Every player car
+  garage), and `visual.bodyStyle` picks the mesh builder. A car with
+  the `police` role is for cops only (and the player): never put anyone else in
+  one (`isPoliceCar`; `tests/policeCars.test.ts`). Every player car
   has a `class` (compact, sport, heavy, special; the content check enforces
   it). A mission with `carClass` is a class race: `GameWorld` swaps the
   player into the first unlocked car of the class (`CAR_SWAPPED` event,
@@ -207,10 +360,57 @@ skill:
   The city layout is that level's `entities`, placing structure prefabs from
   `content/catalog/structures/`; its `missions` name `marker` entities for
   their start and checkpoints. `packages/sim/src/game/content/levels.ts` loads the level.
+  Checkpoints are race gates (`packages/sim/src/game/raceGates.ts`), one set of
+  pure rules for the player's mission, the AI rivals and the server's referee:
+  never test a checkpoint's distance yourself. `raceCourse(mission, roadGraph)`
+  gives the fixed part (each gate's direction and width from the road route,
+  the road between them), `advanceGates` moves one racer's `GateProgress` along
+  a segment (nothing is jumped over, the crossing time is interpolated, laps
+  need every gate in order) and `courseDistance` ranks racers. Only circuits
+  mind which way a gate is passed; a marker's optional `gate` (`yawRad`,
+  `widthM`, `anyWay`) overrides. Split times compare with the ghost in a time
+  trial, else with the session's best run.
+  Missions are made of blocks (`packages/content/src/schemas/missionBlocks.ts`: goals,
+  limits, scene, car). `missionSteps` (`missionPlan.ts` beside it) is the one place that says
+  which blocks a `kind` is made of; the `kind` form stays readable for good, as downloaded
+  cities and saved play-tests use it. A new block goes in `CONTROLS` there with what it
+  controls, and `stepClashes` fails the content build when two control the same thing.
+  In the game `stepOf` (`packages/sim/src/game/mission/blocks.ts`) gives a mission's blocks and
+  one judge per goal and limit (`goals.ts`, `limits.ts` beside it) says how it stands. A judge
+  keeps nothing (counts are plain data in `MissionCounters`) and never ends a mission: only
+  `MissionManager` does. Ask for a block (`goalOf`, `limitOf`, `closesStreets`), never for a
+  mission's kind.
+  A mission of the kind `steps` lists its steps (`steps`: id, title, blocks, and from the second
+  one on a `start` marker). `stagesOf` (`mission/stages.ts`) makes each a mission of its own with
+  the same id, and `MissionManager` runs one at a time: `mission.stages` are all of them, `stage` says
+  which one a definition is. File anything that is kept per run (best times, tailed cars, lines)
+  under `runKey(mission)`, never the id. Every step has to be done, a race among them has to be won.
+  Going straight on keeps the car as it is (`Simulation.setNextStep`; cops for it come from streets
+  out of sight, `escape.onRoad` in the police JSON); coming back later starts at the step's own start,
+  repaired. `ProgressionService` saves finished steps by mission and step id (so never rename a step's
+  id), whatever the difficulty, until the mission is won. A rewind never goes back past a finished
+  step. What a list of steps may not hold is in `stepListFaults` (`missionPlan.ts`); the markers of any
+  mission come from `missionMarkers`.
+  In the editor `MissionBlocks.tsx` shows what a mission is made of (words in `missionWords.ts`: a new
+  block needs its line there) with its clashes; blocks that go together but hardly should are
+  `stepDoubts` in `missionPlan.ts`, shown as warnings. The forms edit any list of the schema item by item
+  and any union told apart by `type` as blocks (`each`, `blocks`, `least` of a `FieldSpec`), so a new
+  block shows up by itself; ids to choose from are in `fieldChoices.ts`. A level whose parts only do not
+  fit together stays open to be mended; `checkedEdit` refuses an edit that the schema does not take.
+  `splitIntoSteps` (`stepEdits.ts`) makes a mission of one step the first of two.
+  What an arrest leads to is the mission's `arrest` (`off`, `failed`, `restart-nearby`; left
+  out: `failed` in an escape, else none): `arrestResult` in `mission/arrest.ts` says which rule
+  holds now, free roam's included, and `copBeside` is the one test for being caught.
+  What the police do is the scene's `police` (`off`: they mind nothing; `hunt`: they look for the
+  player, whatever they did; left out: `off` on a
+  circuit, by `POLICE_ON_CLOSED_STREETS` in `missionPlan.ts`, else `normal`) and `policeShift`
+  (steps harder than the player's difficulty). Only `PolicePursuitSystem.begin` reads them.
   Mission kinds beyond the races: `delivery` (checkpoints; damage times
   `fragility` cracks the cargo), `escape` (`copCount` cops start behind the
   line and chase at once, interceptor or not; slow with a cop within 8 m for
-  3 s is a bust; win after `escapeSec` with no cop chasing), `stunt` (air time
+  3 s is a bust; win after `escapeSec` with no cop chasing), `hide` (goal `stay-hidden`: the
+  clock runs while no cop is after the player and stands still, never back, while one is; how
+  long is the difficulty's `hideSec`), `stunt` (air time
   and drifts score with a chain multiplier, `packages/sim/src/game/stuntScore.ts`,
   up to `targetScore`) and `tail` (a `tail.prefab` car spawned per mission,
   driven by `TailTargetSystem` from its `tail.start` marker through the
@@ -224,6 +424,140 @@ skill:
   round a point: they stand facing it (`pauseSec`, `facing` on the brain) and
   shuffle a step now and then. `AgentVisualSyncSystem` adds the walk bob and
   the standing sway.
+  `packages/sim/src/ecs/pedestrians/` has one class per job (hazards, reflexes, fear,
+  shouts, companions, walking); `PedestrianAISystem` runs them. Nobody is ever run
+  over: after everything else `keepClear` (`stepClear` in `pedestrianRules.ts`) moves
+  whoever a vehicle would still touch, so keep it last. Friends
+  (`PedestrianCompanionComponent`) walk beside the first of their group. Fear
+  (`PedestrianBrainComponent.fear`, 0..1) spreads to those near, fades, hurries people
+  and turns them round. A pedestrian's `voice` is the sound of their shout
+  (`ShoutEvent`, played by `GameWorld`). The numbers of groups, fear, leaps, startles and
+  shouts are in `content/catalog/people/default.json` (format `metro-rush/people-tuning`).
+  Numbers that change how the game feels or how hard it is belong in content, never in
+  code: besides the files named here, `content/catalog/missionRules/default.json` (format
+  `metro-rush/mission-rules`: what each kind of mission goes by unless a mission says
+  otherwise, and stunt points) and `content/catalog/streets/default.json` (format
+  `metro-rush/street-rules`: traffic lights, horns, making way).
+  A road path can be `oneWay` (first point to last; `osm:import` reads it from
+  OSM's tags). `packages/sim/src/game/oneWay.ts` works out where traffic and
+  patrolling cops may go from each junction (`trafficWays`, `patrolWays`):
+  they never drive against a one-way road or into one they can't leave.
+  How each type of traffic drives is content: `content/catalog/traffic/*.json`
+  (format `metro-rush/traffic-profile`; `default` for cars, and `pickup`,
+  `truck` and `bus` extend it) holds its speeds, corners and swing, gaps,
+  swerving, horn and what turns cost it. A vehicle names one in
+  `ai.trafficProfile`; `TrafficAISystem` reads it from the car's
+  `TrafficBrainComponent.profile`, so a new type is a JSON file, never a branch
+  in the system. Cops on patrol corner by the `default` one. A car behind the
+  player at a light or in a queue just waits (`waitsItsTurn`); it goes round a
+  parked one only when `canPass` finds the oncoming lane clear for the whole
+  manoeuvre and room to be back in its lane before the stop line.
+  The three difficulties are content: `content/catalog/difficulty/<easy|normal|hard>.json`
+  (format `metro-rush/difficulty`, read with `difficultyLevel(tier)`) holds the time and
+  damage factors and how rivals drive; what the police do on each is under `tiers` in
+  their own file, whose other numbers are normal's. Never compare a tier's name in code.
+  `DifficultyPreference` remembers the choice, normal is the default, and
+  `runDifficulty` reads the names saved runs and records had before (`amateur` is
+  easy, `professional` is hard).
+  The line rivals drive in an open race is `raceLine` (`packages/sim/src/sim/raceLine.ts`):
+  the course's roads, a loop as wide as the asphalt allows where they turn back at a gate,
+  and the road on past the finish, where `rollOut` parks those who are done, first ones furthest.
+  How the police notice, chase, lose and look for the player is
+  `content/catalog/police/default.json` (format `metro-rush/police-tuning`,
+  read as `POLICE_TUNING`): put their numbers there. A chase lasts as long as
+  any cop sees the player (`PoliceSightSystem.look`: range and walls);
+  unseen, they search ever further round the last place (`searchPlace`) and
+  give up after `lose.hiddenSec` for the heat. The file's `tiers`
+  hold what differs per difficulty; systems read `police.tuning`
+  (`policeTuningFor(tier)`), never `POLICE_TUNING` or a tier's name, so another
+  difficulty is only data. So is another heat: one more entry in each list of `heat`
+  (`heatLevels`); read a list by heat with `atHeat`, whose last entry counts for all heats
+  above it, and a roadblock's rules with `roadblockAt` (`roadblock.tighter`). From `team.minHeat` cops work together
+  (`updateTeam`): one behind, one either side, the rest in reserve; they
+  squeeze in from the sides or nudge a rear wheel, with pauses between.
+  A chase starts only from what a cop sees itself (`PoliceSightSystem.offends`:
+  `notice.overLimitMs` over the road's own limit, see `speedLimitAt`, or driving
+  into something) or from being hit, wherever it stands; once one is on,
+  every cop who sees the player joins. `PoliceDispatchSystem` calls the nearest
+  free cars, from further off the longer it lasts and more of them while nobody
+  gets near (`dispatch`). Free cops cruise or wait at the kerb, clear of the lane
+  (`PoliceStandbySystem`, `standby`). A rewind puts cars back but not what the
+  police know: chase and heat go on (`PolicePursuitSystem.afterRewind`).
+  A chasing cop goes no faster than `PoliceDriving.limitMs`: what its own tyres hold in
+  the bends ahead (`corner`: `gripShare` and how often it misjudges one, per heat level)
+  and the cars and lamp posts in its way, which `game/passTraffic.ts` steers it round or
+  has it brake for (`pass`). Never give a cop more engine or grip than its car has.
+  In a `hunt` mission `PoliceHuntSystem` has the player reported every so often, roughly, and the
+  nearest free cars search round that place; how eagerly is `hunt` in the police JSON, per tier.
+  `src/ecs/police/` in `@metro/sim` has one system per job (sight, heat,
+  dispatch, roadblock, team, standby, patrol, hunt, chase, radio) over one `PoliceState`; `PolicePursuitSystem`
+  runs them in that order and is what the rest of the game talks to.
+  What the player hears of the police radio goes through `state.calls`:
+  `PoliceRadioSystem` picks one (`PoliceRadioEvent`), `src/game/policeRadio.ts` words it
+  as seen from the player's car, `PoliceRadioNotice` shows it.
+  `PoliceRecoverySystem` puts cops left behind back on a street out of sight
+  (or drops them when enough others are near) and wrecked ones back on patrol;
+  it never moves a car in view. A wrecked cop (`PoliceBrainComponent.wrecked`)
+  ignores everything until then, so it must look it: smoke (`src/game/policeSmoke.ts`),
+  dents, dark paint and lamps (`headlightsOn` -1), and no dot on the map. The race
+  replay notes `wrecked` and `repaired` events and draws the same look (`src/ecs/wreckLook.ts`).
+  A cop that is not wrecked and sees the player or is hit in a running chase joins it
+  within a second (`tests/policeWreck.test.ts`); rails and lamp posts hide nobody. Roadblocks (`policeTactics.ts` picks the site,
+  `roadblockShape.ts` how the cars stand) follow the street the player is on
+  along the road graph and span its real width, seeded and different each
+  time, with one way through `openMarginM` wider than the player's car. When
+  there are too few cars for that there is no block. Where `closeBesideM` says so
+  (the harder tier) `roadBarriers.ts` also closes that much ground beside the
+  kerbs with police barriers: breakable props kept in store (`stored`) in
+  `city.props`, which take a car's speed by weight and go back once unseen. Its cops join the chase
+  once they see the player pass, stop or turn round (`leavesRoadblock`).
+  The game opens in free roam, which is no mission: `MissionManager.freeRoam` is what it is
+  driven as, `list()` leaves it out, and a level's `cruise` mission only says where it starts
+  (cops and robbers too; without one, where the first mission starts). `Simulation.leaveEvent`
+  goes back to it from where the car is.
+  Free roam means no event is running: ask `MissionManager.eventRunning` (or
+  `isEventRunning` on the HUD's mission), never the mission's kind. An event
+  won or lost ends there and then: `FreeRoamSystem` opens its closed streets
+  and puts its result away once the player has driven off (`eventEndHeld`
+  keeps both for online races and time trials), and its rivals leave unseen.
+  "Busted" (`policeBustSystem.ts`, `bustSpot.ts`) is what an arrest that restarts
+  nearby does: in an event that says so, off in free roam (`bust.inFreeRoam` in the police
+  JSON), and only for a player alone in the room: a cop beside a car that hardly moves
+  fills the meter, then the car is repaired and put on a street nearby.
+  Without it the chase goes on until the police lose the player; round a car
+  that stands still they stop, leave a gap and wait (`holdBeside`).
+  `game/trafficRouting.ts` prices each way on at a junction: turns the body
+  would cut the kerb in, and short links that lead straight back. A dear way is
+  picked less often but never ruled out, or there would be dead ends.
+  `game/lanes.ts` holds a driver's lane, where cars start in it and which road
+  a lost car joins; traffic and patrolling cops share the corner speeds, turn
+  curves and braking for people on crossings (`turnSpeedLimit`, `turnCurveAim`,
+  `crossersSpeedLimit` in `aiSystems.ts`), so change them for both.
+  `game/laneKeeping.ts` gets a car that was pushed, spun or came wide out of a turn
+  back to its own side (traffic and patrols; `lane` in the traffic profile), and
+  `game/townExits.ts` closes a one-way road out of town while the player could see
+  cars leave by it: drivers take another way before it, or they would queue at the gate.
+  `ecs/carPasser.ts` gets a driver in a hurry past the cars in its way (chasing cops,
+  street racers), the player's among them; what street racers and race rivals do is in
+  `content/catalog/racers/default.json` (format `metro-rush/racer-tuning`).
+  How racing drivers differ is `content/catalog/characters/*.json` (format
+  `metro-rush/racer-character`): a rival names one in the level's population
+  (`character`), street racers get one each in turn. A character's numbers are times what
+  the difficulty gives (`racePaceOf`, `paceAt`), and all of them together average 1, so
+  that only the difficulty decides how good rivals are.
+  `ecs/rivals/rivalRaceSystem.ts` races the rivals; `wayRound.ts` beside it gets one round
+  a car that stands on its line (brake, pass, or back off when nose to nose; the
+  `standing` numbers of the racer tuning). Cars that race on are passed by
+  `evaluateRibbonOvertake`.
+  `game/junctions.ts` lays out each junction from its roads' real widths and
+  angles: where a road's mouth is, its crossing (`roadCrosswalks`) and where
+  cars stop (`approachOf`). The paint, the walkers, traffic and patrols all
+  read it, so never use a fixed distance from a junction's middle. A junction
+  is only signalled when every road into it can see a light.
+  Players, racers and cops in pursuit go any way. Walkers keep to sidewalk
+  strips cut clear of every road (`pedestrianRules.ts`) and cross only on
+  crosswalks. Nothing may be moved into or out of the player's view, mirror
+  included: ask `isSpotVisibleToPlayer` (`trafficBubble.ts`) first.
   Midtown is real downtown Los Angeles imported from OpenStreetMap (streets,
   freeway ramps, parks and building footprints; keep its `attribution`),
   with the missions, circuit barriers, props and walker paths laid on by
@@ -234,6 +568,13 @@ skill:
   population onto the `osm:import` output (steps in the script's header; the
   extract in `data/osm/` is git-ignored). Garage unlocks count wins from
   every listed city.
+  Both cities are 3.6 km a side. `scripts/levels/expandCity.ts <id> <OSM
+  folder>` grew them from the 2.2 km the design scripts made (old streets and
+  missions stay as they were, so `revision` did too): it merges map data round
+  them, repairs ramp heights (`roadHeights.ts`), drops roads nothing leads to
+  and lays the outer missions, walkers and crowds. Anything in the bake or the
+  visuals that asks "what is near here" must use an index (`boxGrid.ts`,
+  `NetworkIndex` in `roadNetwork.ts`), never a pass over the whole city.
   The original hand-made city is `content/levels/midtown-classic/`, kept
   with `hidden: true` (out of level select, still in the editor): tests that
   need a fixed layout use it through `tests/midtown.ts`. Streets drawn as
@@ -256,7 +597,12 @@ skill:
   chasing sirens each step (AI cars carry `EngineSoundComponent`, added
   only by the client's `AgentDresser`, so the headless sim has none).
   `src/game/streetLights.ts` places street lamps along the kerbs from the
-  bake (visual only).
+  bake (visual only). `streetTrees.ts` places the trees and `signalMasts.ts` says
+  how tall a traffic light is drawn. Anything put up on the street asks
+  `RaisedRoadIndex` (`raisedRoads.ts`) first: no tree with a leaf under or in a
+  raised road, whatever its height, and no lamp arm or mast up into one.
+  `oneWaySigns.ts` places the arrows painted on one-way roads and the signs at their
+  junctions (visual only; meshes in `src/engine/oneWayMeshes.ts`): never in a lane.
 - `packages/storage/` — Pluggable `StorageController` with IndexedDB, HTTP
   SQLite API, Memory, and Server SQLite adapters (`@metro/storage`).
 - `apps/server/` & `server.ts` — Express + WebSocket (`/ws`) signaling hub and
@@ -384,6 +730,14 @@ skill:
    - Production (`npm run build && npm start` via `node server.ts`) executes the
      bundled `./dist/server.mjs` and serves static assets from `./dist/`.
 
+## Play-tests from your own PC (Cloudflare Tunnel)
+
+- `bun run tunnel` (`scripts/tunnel.ts`, options in `scripts/tunnel/args.ts`)
+  builds the client, starts the server with `NODE_ENV=production`,
+  `HOST=127.0.0.1` and `TRUST_PROXY=1`, then runs `cloudflared` (a quick
+  trycloudflare.com tunnel, or `--name` for a named one) and prints the
+  public https address. Setup and limits: `docs/play-test-tunnel.md`.
+
 ## Running the server in Docker
 
 - `Dockerfile` builds the game server image (roadmap 3.8): Bun, production
@@ -400,11 +754,25 @@ skill:
   grows by hundreds of MB.
 - Settings are environment variables, read and checked by
   `apps/server/src/config.ts` (a bad value stops the server at start):
-  `PORT`, `DATA_DIR`, `NET_AUTHORITY` (`client`|`server`), `TRUST_PROXY`
-  (take client addresses from `Fly-Client-IP`/`X-Forwarded-For`; only
-  behind a proxy that sets them), `MAX_CONNECTIONS`,
+  `PORT`, `HOST` (listen address, `0.0.0.0` by default), `DATA_DIR`,
+  `NET_AUTHORITY` (`client`|`server`), `TRUST_PROXY` (take client
+  addresses from `Fly-Client-IP`, `CF-Connecting-IP` or `X-Forwarded-For`;
+  only behind a proxy that sets them), `MAX_CONNECTIONS`,
   `MAX_CONNECTIONS_PER_IP`, `MAX_ROOMS`, `MAX_ROOM_PEERS` (at most 8, a race
   grid). Defaults: `DEFAULT_HUB_LIMITS` in `RealtimeHub.ts`.
+- Direct WebRTC links between players are **opt-in** (Network tab, saved
+  by `NetPreference`; `?rtc=1`/`?rtc=0` overrides per tab, as `dev:mp`
+  does) because a link shows each player's IP to the other. They only
+  draw other cars sooner: the client always sends its car state to the
+  server too, which checks it, runs the race from it and relays it, and
+  when a link goes quiet (300 ms) the server's copy is drawn again.
+  Peer packets are checked and renamed from the server's peer list. The
+  larger peer id offers, retrying 10 s, 20 s, 40 s, then every minute.
+  `GET /api/ice-servers` (`apps/server/src/iceServers.ts`) gives STUN,
+  plus TURN from `ICE_SERVERS` (JSON array of RTCIceServer, e.g. Metered's
+  static credentials) or `CLOUDFLARE_TURN_KEY_ID` +
+  `CLOUDFLARE_TURN_KEY_TOKEN` (credentials minted for 24 h, renewed at
+  12 h; Cloudflare TURN's first 1,000 GB a month are free).
 - `GET /api/healthz` is liveness (the image's `HEALTHCHECK`);
   `GET /api/readyz` answers 503 once the database is down or the server is
   draining. On SIGTERM the server drains: new sockets are turned away,
@@ -427,11 +795,13 @@ skill:
   `main` for releases. Never commit directly to `main` or `dev`.
 - `.github/workflows/ci.yml` runs `bun install --frozen-lockfile`,
   `bun run lint`, `bun run test` and `bun run build` on every push and on PRs into `dev`/`main`.
+  A newer push cancels a branch's older run; every commit on `dev` and `main` keeps its own.
   Commit `bun.lock` whenever dependencies or workspaces change.
 - `.github/workflows/pages.yml` rebuilds GitHub Pages after each CI run and on
   branch deletion: every branch is built under `/b/<branch-slug>/` and the site
-  root lists all branches with their last commit. It runs from the default
-  branch's copy of the workflow. Previews are built with `VITE_BACKEND=none`
+  root lists all branches with their last commit. It runs from
+  `dev`'s copy of the workflow (the default branch), and tags `main` "release"
+  and `dev` "integration" by name. Previews are built with `VITE_BACKEND=none`
   (see `src/config/runtime.ts`): with no backend, the realtime client stays
   `offline` and never opens `/ws`, and the SQLite API storage driver is hidden.
   Reference public assets as `/file` in `index.html` so Vite applies the base.

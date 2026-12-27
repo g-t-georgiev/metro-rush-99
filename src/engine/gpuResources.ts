@@ -32,6 +32,21 @@ export class GpuResourceTracker {
     return this.buffers.size + this.vaos.size + this.textures.size;
   }
 
+  public releaseBuffer(buffer: WebGLBuffer | null | undefined): void {
+    if (!buffer || !this.buffers.delete(buffer)) return;
+    this.gl.deleteBuffer(buffer);
+  }
+
+  public releaseVao(vao: WebGLVertexArrayObject | null | undefined): void {
+    if (!vao || !this.vaos.delete(vao)) return;
+    this.gl.deleteVertexArray(vao);
+  }
+
+  public releaseTexture(texture: WebGLTexture | null | undefined): void {
+    if (!texture || !this.textures.delete(texture)) return;
+    this.gl.deleteTexture(texture);
+  }
+
   /** Delete everything tracked. Safe to call twice, and after a lost context (deletes are no-ops then). */
   public disposeAll(): void {
     for (const vao of this.vaos) this.gl.deleteVertexArray(vao);

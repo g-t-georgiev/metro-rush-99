@@ -1,12 +1,17 @@
-import type { CarClass } from '@metro/content';
-import { Component } from '@metro/shared';
+import { PEOPLE_TUNING } from '../game/content/peopleTuning';
+import type { RoutePoint } from '../game/roadRoute';
+import type { CarClass, RacerCharacter, TrafficProfile } from '@metro/content';
+import { Component, type EntityId } from '@metro/shared';
 import type { DriveInputs } from '../engine/input/types';
 import { quat, Quat, vec3, Vec3 } from '../engine/math';
 import { AgentPhysicsBody, RaycastVehicle } from '../engine/physics';
 import { TransformNode } from '../engine/scene';
 import type { CityRoadNode } from '../game/cityBake';
 import type { CrosswalkSpan } from '../game/crosswalks';
+import { racerCharacter } from '../game/content/racerCharacters';
+import { DEFAULT_TRAFFIC_PROFILE } from '../game/content/trafficProfiles';
 import { createHonkState, HonkState } from '../game/honkRules';
+import type { GateProgress } from '../game/raceGates';
 import { VehicleArchetypeId } from '../game/vehicles';
 
 export class TransformComponent extends Component {
@@ -65,13 +70,16 @@ export class KinematicBodyComponent extends Component {
   public syncedX: number;
   public syncedZ: number;
   public syncedHeadingRad: number;
+  /** True when `vehicle` was borrowed from `VehiclePhysicsPool` and should be returned on demotion. */
+  public pooledPhysics = false;
   /**
    * The car under this body: driven with the player's own physics. Without
-   * one (tests, bare bodies) the body moves kinematically.
+   * one (kinematic traffic, distant roamers, bare bodies) the body moves
+   * via lightweight spline/ground-clamped steering until promoted.
    */
   constructor(
     public readonly body: AgentPhysicsBody,
-    public readonly vehicle: RaycastVehicle | null = null,
+    public vehicle: RaycastVehicle | null = null,
   ) {
     super();
     this.prevX = body.position.x;
@@ -105,6 +113,8 @@ export class ActiveComponent extends Component {
  * Where an AI body wants to go this step. Brains write it; AgentLocomotionSystem
  * reads it and moves the body. With no target the body coasts to a stop.
  */
+export type AiSteeringMode = 'physics' | 'assisted';
+
 export class SteeringComponent extends Component {
   public static override readonly typeName = 'SteeringComponent';
   public hasTarget = false;
@@ -119,6 +129,14 @@ export class SteeringComponent extends Component {
   public nextZ = 0;
   /** Sideways grip a car's driver uses in corners, m/s² (see aiDriver.ts). */
   public cornerAccel = 6.5;
+  /** 'physics' drives pure vehicle dynamics; 'assisted' adds mild lateral stabilization for low difficulty / distant LODs. */
+  public steeringMode: AiSteeringMode = 'physics';
+  /** Throttle/shift modulation scalar (<= 1.0 when visible; up to 1.08 in slipstream draft). */
+  public throttleScale = 1;
+  /** Out-of-sight rubber-banding engine boost (strictly 1.0 while visible to player). */
+  public engineBoost = 1;
+  /** Out-of-sight rubber-banding lateral grip boost (strictly 1.0 while visible to player). */
+  public gripBoost = 1;
 
   public seek(x: number, z: number, speed: number, turnRate: number, cornerAccel = 6.5): void {
     this.hasTarget = true;
@@ -128,6 +146,23 @@ export class SteeringComponent extends Component {
     this.turnRate = turnRate;
     this.cornerAccel = cornerAccel;
     this.hasNext = false;
+    this.steeringMode = 'physics';
+    this.throttleScale = 1;
+    this.engineBoost = 1;
+    this.gripBoost = 1;
+  }
+
+  /** Configures Phase 6 steering assist and subtle/out-of-sight pacing multipliers for this step. */
+  public setRaceModifiers(
+    steeringMode: AiSteeringMode,
+    throttleScale = 1,
+    engineBoost = 1,
+    gripBoost = 1,
+  ): void {
+    this.steeringMode = steeringMode;
+    this.throttleScale = throttleScale;
+    this.engineBoost = engineBoost;
+    this.gripBoost = gripBoost;
   }
 
   /** After `seek`: the road goes on to (x, z) past the target. */
@@ -140,6 +175,10 @@ export class SteeringComponent extends Component {
   public stop(): void {
     this.hasTarget = false;
     this.targetSpeed = 0;
+    this.steeringMode = 'physics';
+    this.throttleScale = 1;
+    this.engineBoost = 1;
+    this.gripBoost = 1;
   }
 }
 
@@ -156,6 +195,8 @@ export class RouteFollowerComponent extends Component {
 
   /** The junction after the target, picked ahead so the car can slow for that turn; -1 until picked. */
   public nextNodeId = -1;
+  /** The junction before the current one, so the turn just begun is finished smoothly; -1 when there is none. */
+  public prevNodeId = -1;
 }
 
 /** Civilian traffic decision state. */
@@ -165,13 +206,68 @@ export class TrafficBrainComponent extends Component {
   public readonly honk: HonkState = createHonkState();
   /** Seconds held up by something that is not moving. */
   public stuckSec = 0;
+  /** Seconds off its road, counted back down while on it. */
+  public lostSec = 0;
   /** Seconds left of pulling out into the next lane to get around it. */
   public swerveTimer = 0;
+  /** Seconds left of pulling onto the shoulder/curb apron to give way to the player. */
+  public yieldTimer = 0;
+  /** Cooldown after yielding before reacting again so cars rejoin lane flow smoothly. */
+  public yieldCooldown = 0;
+  /** Current extra right-hand lateral offset beyond `route.laneOffset` (m). */
+  public yieldOffset = 0;
+  /** Getting out of the way of a car coming head on (see headOnThreat). */
+  public dodging = false;
+  /** Seconds spent stopped at a green light / box mouth (triggers anti-gridlock drain). */
+  public gridlockSec = 0;
+  /** Temporary bypass of downstream box-clearance hold so jammed junctions always clear. */
+  public gridlockClearTimer = 0;
+  /** Turn-signal / hazard blinker state (-1 left, 0 off, 1 right, 2 hazards). */
+  public signalDir: -1 | 0 | 1 | 2 = 0;
+  /** Seconds remaining before a collision-promoted rigid-body rig may be returned to pool. */
+  public physicsCooldownSec = 0;
+  /** Whether the car is inside the inner active simulation bubble. */
+  public inInnerRing = false;
+  /** Shader RGBA paint variation applied on top of a pooled traffic mesh. */
+  public paintTint: [number, number, number, number] = [1, 1, 1, 1];
+  /** Randomized license plate identifier assigned at spawn/recycle. */
+  public plateCode = '1MRJ-990';
   constructor(
     public readonly archetypeId: VehicleArchetypeId,
     public cruiseSpeed: number,
-    /** Horn pitch multiplier: buses and trucks honk lower. */
-    public readonly hornPitch = 1,
+    /** How this type of vehicle drives. */
+    public readonly profile: TrafficProfile = DEFAULT_TRAFFIC_PROFILE,
+  ) {
+    super();
+  }
+}
+
+/** Free-roam AI rival / Drivatar patrolling open streets with LOD physics promotion. */
+export class RoamerBrainComponent extends Component {
+  public static override readonly typeName = 'RoamerBrainComponent';
+  public destNodeId = -1;
+  public route: Array<{ x: number; z: number }> = [];
+  public routeIndex = 0;
+  public physicsPromoted = false;
+  /** How far to the right of its way it is passing a car, m. */
+  public passM = 0;
+  public challenged = false;
+  public assetReady = true;
+  public assetWarmProgress = 1;
+  public replanSec = 0;
+  public currentLateralOffsetM = 0;
+  public overtaking = false;
+  public drafting = false;
+  /** Where it last got anywhere, and how long ago (s): one that is wedged is put back on the road out of sight. */
+  public stuckX = 0;
+  public stuckZ = 0;
+  public stuckSec = 0;
+  constructor(
+    public readonly roamerId: string,
+    public readonly name: string,
+    public readonly specId: VehicleArchetypeId,
+    public readonly personality: RacerCharacter['street'],
+    public readonly baseSpeedMs: number,
   ) {
     super();
   }
@@ -181,20 +277,73 @@ export class TrafficBrainComponent extends Component {
 export class PoliceBrainComponent extends Component {
   public static override readonly typeName = 'PoliceBrainComponent';
   public chasing = false;
+  /** Seconds until this cop gives up; full again whenever one of them sees the player. */
   public heatTimer = 0;
   /** Parked broadside across a street as part of a roadblock. */
   public roadblock = false;
+  /** Waiting beside a player who stands still. */
+  public holding = false;
   /** After ramming the player, seconds left backing off before the next lunge. */
   public ramCooldown = 0;
   /** Road waypoints toward the player while a building blocks the direct line (see planRoadRoute). */
-  public route: Array<{ x: number; z: number }> = [];
+  public route: RoutePoint[] = [];
   public routeIndex = 0;
+  /** The way it was last driving on the chase, from where it was to where it was headed; 0, 0 before that. */
+  public goingX = 0;
+  public goingZ = 0;
+  /** Where that is, and for how long already its way has led back. */
+  public goingToX = 0;
+  public goingToZ = 0;
+  public turnSec = 0;
+  /** How far it moves over to pass the cars ahead, m, right of its way. */
+  public passM = 0;
+  /** The bend it is coming to (a junction), and how many times too fast it takes that one. */
+  public bendNode = -1;
+  public bendFactor = 1;
   /** Seconds until the chase route is planned again. */
   public replanSec = 0;
   /** Seconds until the line of sight to the player is checked again. */
   public sightCheckSec = 0;
   /** Whether nothing stood between this cop and the player at the last check. */
   public playerInSight = true;
+  /** Tactical pursuit role assigned dynamically during chases. */
+  public role: 'patrol' | 'primary' | 'flanker' | 'blocker' = 'patrol';
+  /** Whether it sees the player, near enough and with no wall between (`playerInSight` is whether it could drive straight at them). */
+  public seesPlayer = false;
+  /** Where it is looking: first where the player was last seen, then places further and further round it. */
+  public lastKnownX = 0;
+  public lastKnownY = 0;
+  public lastKnownZ = 0;
+  /** Seconds until it looks for them again, and spent on the way to this place. */
+  public lookSec = 0;
+  public searchLegSec = 0;
+  /** How many such places it has been sent to since the player was last seen. */
+  public searchLeg = 0;
+  /** After giving up, seconds left driving on to the last place. */
+  public searchTimer = 0;
+  /** Which side of the player it boxes in or nudges from: -1 left, 1 right. */
+  public side: -1 | 1 = 1;
+  /** Whether nothing stands between it and its place in the team, and seconds until it looks again. */
+  public placeClear = true;
+  public placeCheckSec = 0;
+  /** Nothing solid or wet stands on the straight line to the player, and the seconds until that is looked at again. */
+  public straightClear = true;
+  public straightCheckSec = 0;
+  /** Seconds it has been far behind the chase. */
+  public behindSec = 0;
+  /** Out of action until it is repaired out of sight (PoliceRecoverySystem), and for how long already. */
+  public wrecked = false;
+  public wreckedSec = 0;
+  /** Looking for a player who hides (PoliceHuntSystem). */
+  public hunting = false;
+  /** Waiting at the kerb, or on the way to that place: (standbyX, standbyZ). */
+  public standby = false;
+  public standbyX = 0;
+  public standbyZ = 0;
+  /** Seconds until it drives on, or while it drives until it next pulls over; under 0 until that is first decided. */
+  public standbySec = -1;
+  /** Off its patrol route: it goes to the nearest junction before patrolling again. */
+  public offRoute = false;
 }
 
 /**
@@ -214,8 +363,8 @@ export class TailTargetComponent extends Component {
   /** Which stop `route` was planned for; -1 forces a replan. */
   public routeKey = -1;
   constructor(
-    /** The tail mission this car belongs to. */
-    public readonly missionId: string,
+    /** The mission, or step of one, this car belongs to (`runKey`). */
+    public readonly runKey: string,
   ) {
     super();
   }
@@ -231,21 +380,47 @@ export class TailTargetComponent extends Component {
 }
 
 /** Rival racer progress through the current mission. */
-export class RivalBrainComponent extends Component {
+export class RivalBrainComponent extends Component implements GateProgress {
   public static override readonly typeName = 'RivalBrainComponent';
   public checkpointIndex = 0;
   public lap = 1;
   public finished = false;
+  public lastGateTime = 0;
+  public blocked = false;
+  public mustLeave = false;
+  public wrongWay = false;
+  public backM = 0;
+  /** Where it was last step, to see which gates it drove through; null after being put somewhere. */
+  public lastAt: { x: number; z: number } | null = null;
   /** Road waypoints toward the next checkpoint (see planRoadRoute). */
   public route: Array<{ x: number; z: number }> = [];
   public routeIndex = 0;
   /** Which lap/checkpoint `route` was planned for; -1 forces a replan. */
   public routeKey = -1;
+  /** Assigned normalized multi-line corridor fraction (-0.36..+0.36) so packs race side-by-side cleanly. */
+  public laneSlotFraction = 0;
+  /** Smoothly blended lateral corridor offset (m) from track centerline. */
+  public currentLateralOffsetM = 0;
+  /** Cached sample hint index on the active TrackRibbon. */
+  public ribbonSampleHint = -1;
+  /** Once finished: how far along the race line it pulls up. */
+  public parkAtM: number | null = null;
+  /** Active overtake / drafting / defensive-line telemetry flags. */
+  public overtaking = false;
+  public drafting = false;
+  public defending = false;
+  public visibleToPlayer = false;
+  public hiddenBoostActive = false;
+  /** Going round a car that stands in the way: how far to the right, and how long it has been nose to nose with one. */
+  public passM = 0;
+  public heldUpSec = 0;
   constructor(
     public readonly name: string,
     public baseSpeed: number,
     /** Races only in class races of this class; null for the open races. */
     public readonly carClass: CarClass | null = null,
+    /** What kind of driver this is. */
+    public readonly character: RacerCharacter = racerCharacter(),
   ) {
     super();
   }
@@ -257,9 +432,15 @@ export class RivalBrainComponent extends Component {
 
   /** Drop the current route so the next update plans a fresh one. */
   public clearRoute(): void {
+    this.lastAt = null;
     this.route = [];
     this.routeIndex = 0;
     this.routeKey = -1;
+    this.ribbonSampleHint = -1;
+    this.parkAtM = null;
+    this.passM = this.heldUpSec = 0;
+    this.overtaking = false;
+    this.drafting = false;
   }
 }
 
@@ -276,9 +457,16 @@ export class PedestrianBrainComponent extends Component {
   public walkT = 0;
   public walkDir = 1;
   public walkSpeed = 1.6;
+  public readonly baseWalkSpeed: number;
+  public routeSegKey = -1;
+  /** A wall pushed them back at the last check, so they are checked every step. */
+  public touchingWall = false;
   public diveTimer = 0;
-  public diveDuration = 0.68;
+  public diveDuration = PEOPLE_TUNING.dive.sec;
   public readonly diveVel: Vec3 = vec3.create();
+  public hopTimer = 0;
+  public hopDuration = PEOPLE_TUNING.startle.sec;
+  public hopCooldown = 0;
   /**
    * Set for a pedestrian whose walk is a crosswalk (homeA/homeB are its curbs):
    * they wait at each curb until the crossed traffic has a long enough red.
@@ -292,6 +480,25 @@ export class PedestrianBrainComponent extends Component {
   public pauseSeed = 1;
   /** The point a standing pedestrian turns to face (a crowd's middle). */
   public facing: { x: number; z: number } | null = null;
+  /** Queued connected sidewalk/crosswalk legs from A* errand planning. */
+  public errandQueue: Array<{
+    segKey: number;
+    ax: number;
+    az: number;
+    bx: number;
+    bz: number;
+    crossing: { node: CityRoadNode; span: CrosswalkSpan } | null;
+  }> = [];
+  /** How afraid they are, 0..1, and where what scared them was. */
+  public fear = 0;
+  public readonly scare = { x: 0, z: 0 };
+  /** They already turned back for the fright they are in. */
+  public turnedBack = false;
+  /** Someone in their group fell behind this step. */
+  public waits = false;
+  /** What a shout of theirs sounds like; null keeps them quiet. */
+  public voice: { sound: string; pitch: number } | null = null;
+  public shoutRestSec = 0;
 
   constructor(homeA: Vec3, homeB: Vec3, walkSpeed: number) {
     super();
@@ -300,5 +507,20 @@ export class PedestrianBrainComponent extends Component {
     vec3.copy(this.position, homeA);
     vec3.copy(this.prevPosition, homeA);
     this.walkSpeed = walkSpeed;
+    this.baseWalkSpeed = walkSpeed;
+  }
+}
+
+/** A pedestrian who walks with another, at their side or behind them, instead of going their own way. */
+export class PedestrianCompanionComponent extends Component {
+  public static override readonly typeName = 'PedestrianCompanionComponent';
+  constructor(
+    public readonly leader: EntityId,
+    /** 1 for the first who follows, 2 for the next. */
+    public readonly order: number,
+    public readonly sideM: number,
+    public readonly backM: number,
+  ) {
+    super();
   }
 }

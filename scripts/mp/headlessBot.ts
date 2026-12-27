@@ -87,6 +87,7 @@ export class HeadlessBot {
     // The bot's own traffic, cops and rivals exist only in its head: nobody else sees them,
     // so they must not shove it about (the others saw it jink and stop for no reason).
     this.sim.agentCollisions = false;
+    this.sim.traffic.density = 0;
     this.sim.police.enabled = false;
     this.sim.rivals.enabled = false;
     const rng = createRng(options.seed);
@@ -112,8 +113,7 @@ export class HeadlessBot {
         this.setServerAuthority(msg.authority === 'server');
         this.simDecoder.reset();
         if (this.options.selectPursuit) {
-          const venue = this.sim.missions.list().find((m) => m.kind === 'cruise') ?? this.sim.missions.list()[0];
-          this.send({ type: 'race:select', levelId: this.options.levelId, missionId: venue.id, mode: 'pursuit' });
+          this.send({ type: 'race:select', levelId: this.options.levelId, missionId: this.sim.missions.freeRoam.id, mode: 'pursuit' });
         } else if (this.options.selectRace) {
           this.send({ type: 'race:select', levelId: this.options.levelId, missionId: this.options.selectRace });
         }
@@ -200,7 +200,7 @@ export class HeadlessBot {
       v.position.z,
       this.forward.x,
       this.forward.z,
-      v.forwardSpeedMs,
+      v.grindsOnWall ? 0 : v.forwardSpeedMs,
       dt,
       target ? { x: target.x, z: target.z } : null,
     );

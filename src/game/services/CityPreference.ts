@@ -45,12 +45,16 @@ export class CityPreference {
   constructor(
     private readonly store: KeyValueStore | null = browserStore(),
     private readonly catalog: ContentCatalog = GAME_CONTENT,
+    /** Off, a city always comes in its own theme: a saved one could not be changed back in the menu. */
+    private readonly keepTheme = true,
   ) {}
 
   public load(): CitySelection {
     try {
       const raw = this.store?.getItem(CITY_STORAGE_KEY);
-      return validCity(raw ? JSON.parse(raw) : null, this.catalog);
+      const city = validCity(raw ? JSON.parse(raw) : null, this.catalog);
+      const own = this.catalog.get(ContentFormat.Level, city.levelId)?.theme;
+      return this.keepTheme || !own ? city : { ...city, themeId: own };
     } catch {
       return defaultCity(this.catalog);
     }

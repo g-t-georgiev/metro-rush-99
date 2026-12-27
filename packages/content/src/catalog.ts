@@ -1,5 +1,6 @@
 import { ContentFormat, VehicleRole } from './kinds';
-import { ContentOf, formatPath, parseContent } from './validate';
+import { fillDefaults } from './fillDefaults';
+import { AnyContent, CONTENT_SCHEMAS, ContentOf, formatPath, parseContent } from './validate';
 
 /** One content file as loaded from disk or a bundle, before validation. */
 export interface ContentFile {
@@ -74,8 +75,12 @@ export interface CatalogResult {
  * Builds a catalog from raw files: resolves `extends` (same format, single
  * parent, merged with `mergeContent`), then validates each merged entry.
  * Invalid files are left out and reported; valid ones are still returned.
+ *
+ * `checked` files are the bundled ones, which the tests hold valid: they only
+ * get their defaults (`fillDefaults`). Anything from outside the build (level
+ * packs, play-tests, the editor) is always checked in full.
  */
-export function buildCatalog(files: readonly ContentFile[]): CatalogResult {
+export function buildCatalog(files: readonly ContentFile[], checked = false): CatalogResult {
   const errors: string[] = [];
   const raws = new Map<string, { source: string; data: Raw }>();
   const keyOf = (format: unknown, id: unknown) => `${String(format)}#${String(id)}`;
@@ -129,6 +134,11 @@ export function buildCatalog(files: readonly ContentFile[]): CatalogResult {
   for (const [key, entry] of raws) {
     const merged = resolve(key, [key]);
     if (!merged) continue;
+    if (checked) {
+      const value = fillDefaults(CONTENT_SCHEMAS[merged.format as ContentFormat], merged) as AnyContent;
+      catalog.add(value.format, value.id, value as never, entry.source);
+      continue;
+    }
     const result = parseContent(merged, entry.source);
     if (!result.ok) {
       errors.push(...result.errors);
@@ -137,7 +147,7 @@ export function buildCatalog(files: readonly ContentFile[]): CatalogResult {
     const value = result.value;
     catalog.add(value.format, value.id, value as never, entry.source);
   }
-  errors.push(...checkCatalogReferences(catalog));
+  if (!checked) errors.push(...checkCatalogReferences(catalog));
   return { catalog, errors };
 }
 
@@ -162,6 +172,9 @@ export function checkCatalogReferences(catalog: ContentCatalog): string[] {
     if (pop.police) vehicle(['population', 'police', 'prefab'], pop.police.prefab, 'police');
     pop.rivals?.forEach((r, i) => {
       vehicle(['population', 'rivals', i, 'prefab'], r.prefab, 'rival');
+      if (r.character && !catalog.get(ContentFormat.RacerCharacter, r.character)) {
+        errors.push(`${source}: ${formatPath(['population', 'rivals', i, 'character'])}: no character "${r.character}"`);
+      }
       const car = catalog.get(ContentFormat.Vehicle, r.prefab);
       if (car && r.class && car.class !== r.class) {
         errors.push(`${source}: ${formatPath(['population', 'rivals', i, 'class'])}: "${r.prefab}" is a ${car.class ?? 'classless'} car, not ${r.class}`);
@@ -169,8 +182,11 @@ export function checkCatalogReferences(catalog: ContentCatalog): string[] {
     });
     level.missions.forEach((m, i) => {
       if (m.tail) vehicle(['missions', i, 'tail', 'prefab'], m.tail.prefab, 'traffic');
+      m.steps?.forEach((step, j) => {
+        for (const g of step.goals) if (g.type === 'follow') vehicle(['missions', i, 'steps', j, 'goals'], g.prefab, 'traffic');
+      });
       if (!m.carClass) return;
-      if (!m.rivals) return;
+      if (!m.rivals && !m.steps?.some((step) => step.scene?.rivals)) return;
       if (!pop.rivals?.some((r) => r.class === m.carClass)) {
         errors.push(`${source}: ${formatPath(['missions', i, 'carClass'])}: no ${m.carClass} rivals in the population to race`);
       }
@@ -203,9 +219,19 @@ export function checkCatalogReferences(catalog: ContentCatalog): string[] {
       if (!catalog.get(ContentFormat.Sound, id)) errors.push(`${source}: ${formatPath(['sounds', cue])}: no sound "${id}"`);
     }
   }
+  for (const { id, voice } of catalog.all(ContentFormat.Pedestrian)) {
+    if (voice && !catalog.get(ContentFormat.Sound, voice)) errors.push(`${catalog.sourceOf(ContentFormat.Pedestrian, id)}: voice: no sound "${voice}"`);
+  }
   for (const vehicle of catalog.all(ContentFormat.Vehicle)) {
     const source = catalog.sourceOf(ContentFormat.Vehicle, vehicle.id);
+    const profile = vehicle.ai?.trafficProfile;
+    if (profile && !catalog.get(ContentFormat.TrafficProfile, profile)) errors.push(`${source}: ai.trafficProfile: no traffic profile "${profile}"`);
     if (vehicle.roles.includes('player') && !vehicle.class) errors.push(`${source}: class: a player car needs a class`);
+    const { roles } = vehicle;
+    // Someone who rams a car with a light bar expects a cop in it.
+    if (roles.includes('police') && (roles.includes('traffic') || roles.includes('rival'))) {
+      errors.push(`${source}: roles: a police car cannot be a traffic or rival car too`);
+    }
     for (const [slot, id] of Object.entries(vehicle.audio ?? {})) {
       if (id && !catalog.get(ContentFormat.Sound, id)) errors.push(`${source}: ${formatPath(['audio', slot])}: no sound "${id}"`);
     }

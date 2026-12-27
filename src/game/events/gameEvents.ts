@@ -4,10 +4,11 @@ import type { NetworkStatusSnapshot } from '../../network/RealtimeClient';
 import type { CityMapLayout } from '@metro/sim/game/cityBake';
 import type { CitySelection } from '../services/CityPreference';
 import type { TelemetrySnapshot } from '../gameWorld';
+import type { PoliceRadioKind } from '@metro/sim/ecs/events';
 import type { MissionKind } from '@metro/sim/game/missions';
 import { GameEventBus } from './GameEventBus';
 
-export type HostStatus = 'detached' | 'running' | 'context-lost' | 'error';
+export type HostStatus = 'detached' | 'loading' | 'running' | 'context-lost' | 'error';
 
 export interface HostState {
   status: HostStatus;
@@ -21,8 +22,10 @@ export interface HostState {
  * subscribers can read the latest value.
  */
 export interface GameEventMap {
-  /** Host lifecycle: running, paused, WebGL context lost, init error. */
+  /** Host lifecycle: loading, running, paused, WebGL context lost, init error. */
   HOST_STATE: HostState;
+  /** While a world is built (`loading`): the part it is on and the share done (0..1). */
+  BUILD_PROGRESS: { city: CitySelection; part: string; progress: number };
   /** A (re)built world is up; carries the static minimap layout. */
   WORLD_READY: { mapLayout: CityMapLayout; city: CitySelection };
   /** HUD snapshot, published at a fixed rate (GameWorld.TELEMETRY_HZ), not every frame. */
@@ -31,8 +34,16 @@ export interface GameEventMap {
   STORAGE_STATUS: StorageHealthMetrics;
   /** The minimap key was pressed in game. */
   MINIMAP_TOGGLE_REQUESTED: undefined;
+  /** The world map / fast travel key was pressed in game. */
+  WORLD_MAP_REQUESTED: undefined;
   CHECKPOINT_CLEARED: { missionId: string };
   MISSION_COMPLETED: { missionId: string; kind: MissionKind; elapsedSec: number; wonRace: boolean };
+  /** A step of a mission is done and saved; the next one runs already. */
+  STEP_COMPLETED: { missionId: string; done: string; next: string };
+  /** A wrecked car was repaired to half at the roadside. */
+  CAR_PATCHED_UP: undefined;
+  /** A line over the police radio, seen from the player's car. */
+  POLICE_RADIO: { kind: PoliceRadioKind; text: string };
   /** A class race put the player in another car (theirs was of another class). */
   CAR_SWAPPED: { vehicleId: string; carName: string; classLabel: string; missionTitle: string };
   /** Time trial runs kept while offline were sent, and this is what the server made of them. */
@@ -41,6 +52,6 @@ export interface GameEventMap {
 
 export type GameEventName = keyof GameEventMap;
 
-export type GameStateEventKey = 'HOST_STATE' | 'WORLD_READY' | 'TELEMETRY' | 'NETWORK_STATUS' | 'STORAGE_STATUS';
+export type GameStateEventKey = 'HOST_STATE' | 'BUILD_PROGRESS' | 'WORLD_READY' | 'TELEMETRY' | 'NETWORK_STATUS' | 'STORAGE_STATUS';
 
 export type GameEvents = GameEventBus<GameEventMap>;

@@ -1,4 +1,5 @@
-import { ghostSamples, RunRecordDTO } from '@metro/shared';
+import { ModularKitVariant, SURFACE_MATERIAL_SPECS, SurfaceMaterialID } from '@metro/content';
+import { ghostSamples, isRaceMission, RunRecordDTO } from '@metro/shared';
 import {
   HttpRemoteStorageAdapter,
   IndexedDBAdapter,
@@ -7,53 +8,69 @@ import {
   StorageDriverType,
 } from '@metro/storage';
 import { AgentVisualSyncSystem, PoliceLightsSystem } from '../ecs/agentVisualSystems';
-import { KinematicBodyComponent, RivalBrainComponent, TransformComponent } from '@metro/sim/ecs/components';
-import { CameraRigComponent, MissionBeaconComponent, PlayerVisualComponent } from '../ecs/presentationComponents';
-import { GhostPlaybackSystem, InputSystem, NetworkSyncSystem, RemoteCarLookup, WebGLRenderSystem } from '../ecs/systems';
+import { ActiveComponent, KinematicBodyComponent, RivalBrainComponent, TransformComponent } from '@metro/sim/ecs/components';
+import { CameraRigComponent, MissionBeaconComponent, PlayerVisualComponent, RemoteVehicleComponent } from '../ecs/presentationComponents';
+import { dressRemoteCar, GhostPlaybackSystem, InputSystem, NetworkSyncSystem, RemoteCarLookup, spawnRemoteCar, WebGLRenderSystem } from '../ecs/systems';
 import { AudioEngine, idleDrive, MixerChannel } from '../engine/audio';
+import type { WheelAudioSample } from '../engine/dynamicAudioDsp';
+import { queryAcousticSpace } from '@metro/sim/game/acousticQuery';
 import { GameInputController } from '../engine/input';
-import { mat4, quat, vec3 } from '@metro/sim/engine/math';
+import { clamp, mat4, quat, vec3 } from '@metro/sim/engine/math';
 import {
   createArrowMesh,
-  createCockpitDashMesh,
   createCylinderMesh,
-  createPedestrianMesh,
-  createShadowBlobMesh,
   createVehicleBodyMesh,
   createWheelMesh,
 } from '../engine/mesh';
+import { buildModularVehicleRig } from '../engine/modularVehicleRig';
+import { FastTravelController } from './fastTravel';
+import { ModularGpuRig, releaseModularGpuRig, VehicleRigPool } from './vehicleRigPool';
+import { wheelLayoutOf, type RimFinish, type RimSpokeCount } from '../engine/vehicleMesh';
 import { ParticleSystem, WeatherMode } from '../engine/particles';
-import { RaycastVehicle, VehicleStateSnapshot } from '@metro/sim/engine/physics';
+import { DecalRingBuffer } from '../engine/decalRingBuffer';
+import type { TextureMipStreamer } from '../engine/mipStreamer';
+import { DetachablePartKey, RaycastVehicle, VehicleStateSnapshot, VehicleTuning } from '@metro/sim/engine/physics';
 import { GPUMesh, GraphicsQuality, RenderItem, TimeOfDay, WebGL2Renderer } from '../engine/renderer';
 import { Camera, TransformNode } from '@metro/sim/engine/scene';
-import { createProceduralTextures, ProceduralTextureSet } from '../engine/textures';
+import type { ProceduralTextureSet } from '../engine/textures';
 import { FixedTimestepLoop } from '../engine/time';
 import type { GameEvents } from './events/gameEvents';
 import { RealtimeClient } from '../network/RealtimeClient';
 import { NetSessionParams, openRoomId, readNetSessionParams } from '../network/sessionParams';
 import { OnlineRaceSync } from './onlineRace';
+import { onlineRacers, type Racer, RaceStandings, type StandingRow } from './raceStandings';
+import { type MenuLock, menuLock } from './menuLock';
+import { courseDistance } from '@metro/sim/game/raceGates';
 import { GhostChoice, TimeTrialSession } from './timeTrial';
 import { PredictedCar } from '@metro/sim/sim/predictedCar';
+import { RaceReplayPlayer, ReplayCarPose, ReplayEventRecord } from '@metro/sim/sim/raceReplay';
+import { showDamage } from '../ecs/wreckLook';
+import { ReplayCameraDirector, ReplayCameraMode, ReplayShotKind } from '@metro/sim/sim/replayDirector';
 import { Simulation } from '@metro/sim/sim/Simulation';
+import { GarageCustomization, GarageSettingsService } from './services/GarageSettings';
 import { ProgressionService } from './services/ProgressionService';
 import { DEFAULT_SETTINGS, SettingsService, WorldSettings } from './services/SettingsService';
-import { buildTelemetry, computeGearAndRpm, GearReadout } from './telemetry';
-import { createAgentDresser, createAgentVehicleMesh, wheelLayoutOf } from './agentVisuals';
-import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
-import { pedestrianMeshKey, populationPedestrianLooks, populationVehicles } from '@metro/sim/game/content/population';
+import { buildTelemetry, computeGearAndRpm, GearReadout, ReplayCarSummary } from './telemetry';
+import type { AgentMeshes } from './agentMeshes';
+import type { WorldParts } from './loading/worldParts';
 import { ChaseCameraController } from './chaseCamera';
 import { BACKEND_ENABLED } from '../config/runtime';
-import { CityMapLayout, CityWorld, createCityWorld } from './cityBuilder';
+import { CityMapLayout, CityWorld } from './cityBuilder';
 import { getLevel, timeTrialTrack } from '@metro/sim/game/content/levels';
-import { themeAtmosphere, themeGrade, themeTextureLooks } from './content/themeLooks';
-import { getTheme, themeMapColors } from '@metro/sim/game/content/themes';
+import { getTheme } from '@metro/sim/game/content/themes';
 import { themeSoundResolver } from './content/sounds';
-import { CitySelection, defaultCity } from './services/CityPreference';
-import { AgentCrashEvent, AgentPropSmashEvent, HonkEvent } from '@metro/sim/ecs/events';
+import type { CitySelection } from './services/CityPreference';
+import { AgentCrashEvent, AgentPropSmashEvent, HonkEvent, PoliceRadioEvent, ShoutEvent } from '@metro/sim/ecs/events';
+import { PEOPLE_TUNING } from '@metro/sim/game/content/peopleTuning';
 import { honkVolume } from '@metro/sim/game/honkRules';
+import { policeRadioLine } from './policeRadio';
+import { policeSmoke, replayWreckSmoke } from './policeSmoke';
 import { collectWorldSounds, musicIntensity } from './worldSounds';
 import { findStation } from './content/stations';
 import { AudioPreference } from './services/AudioPreference';
+import { DifficultyPreference } from './services/DifficultyPreference';
+import { NetPreference } from './services/NetPreference';
+import { closesStreets } from '@metro/sim/game/mission/blocks';
 import { DifficultyTier, MissionManager, MissionProgressSnapshot } from '@metro/sim/game/missions';
 import {
   CAR_CLASS_LABELS,
@@ -65,9 +82,12 @@ import {
   hexToRgb,
   VEHICLE_ROSTER,
   VehicleArchetypeId,
+  VehicleArchetypeSpec,
 } from '@metro/sim/game/vehicles';
 
 const SPLASH_TINT: [number, number, number, number] = [0.78, 0.9, 1.0, 0.85];
+const KIT_KEYS: readonly DetachablePartKey[] = ['frontBumper', 'rearBumper', 'spoiler', 'hood'];
+
 export type { MinimapAgentMarker, MinimapPeerPose, TelemetrySnapshot } from './telemetry';
 
 /**
@@ -112,14 +132,23 @@ export class GameWorld {
   public readonly storage: StorageController;
   public readonly audio: AudioEngine;
   public readonly particles: ParticleSystem;
+  public readonly decals: DecalRingBuffer;
 
+  private readonly mipStreamer: TextureMipStreamer;
   private readonly textures: ProceduralTextureSet;
   private readonly loop: FixedTimestepLoop;
   private readonly renderSystem: WebGLRenderSystem;
 
-  private readonly bodyMeshes = new Map<VehicleArchetypeId, GPUMesh>();
   private readonly wheelMeshes = new Map<VehicleArchetypeId, GPUMesh>();
-  private readonly cockpitMeshes = new Map<VehicleArchetypeId, GPUMesh>();
+  private readonly agentMeshes: AgentMeshes;
+  public readonly rigPool: VehicleRigPool<ModularGpuRig>;
+  private activeRigKey = '';
+  public readonly fastTravel = new FastTravelController();
+  private rewinding = false;
+  private hudRewindHeld = false;
+  private swapBannerTimer = 0;
+  private pausedGhostTimer: number | null = null;
+  private lastRoamerChallengeStatus: string | null = null;
   private readonly shadowMesh: GPUMesh;
   private readonly arrowMesh: GPUMesh;
   private readonly beaconMesh: GPUMesh;
@@ -136,6 +165,7 @@ export class GameWorld {
   private readonly ghostPlayback: GhostPlaybackSystem;
   /** Time trials against ghosts, for the leaderboards (roadmap 3.7). */
   public readonly timeTrial: TimeTrialSession;
+  private readonly standings = new RaceStandings();
   private lastGhostChoice: GhostChoice | null = null;
   private stepsSinceInputSend = 0;
 
@@ -146,8 +176,34 @@ export class GameWorld {
   private lastFps = 60;
   private lastRpmNorm = 0.14;
   private impactSoundCooldown = 0;
+  private mudGrime = 0;
+  private readonly acousticFwdScratch = vec3.create();
+  private readonly wheelAudioScratch: WheelAudioSample[] = [
+    { grounded: false, isFront: true, isLeft: true, slipRatio: 0, slipAngleRad: 0, normalLoadN: 0, surfaceId: 'dry_asphalt' },
+    { grounded: false, isFront: true, isLeft: false, slipRatio: 0, slipAngleRad: 0, normalLoadN: 0, surfaceId: 'dry_asphalt' },
+    { grounded: false, isFront: false, isLeft: true, slipRatio: 0, slipAngleRad: 0, normalLoadN: 0, surfaceId: 'dry_asphalt' },
+    { grounded: false, isFront: false, isLeft: false, slipRatio: 0, slipAngleRad: 0, normalLoadN: 0, surfaceId: 'dry_asphalt' },
+  ];
+
+  private replayPlayer: RaceReplayPlayer | null = null;
+  private readonly replayDirector = new ReplayCameraDirector();
+  private replayShotKind: ReplayShotKind = 'trackside';
+  private replayShotCaption = 'Trackside Telephoto';
+  private replayFocusSlot = 0;
+  private readonly replayEntities = new Map<number, number>();
+  private readonly hiddenAiForReplay: Array<{ id: number; wasActive: boolean }> = [];
+  private readonly replayOtherCarsScratch: ReplayCarPose[] = [];
+  private replayLastDramaAt = -999;
+  private preReplaySnapshot: VehicleStateSnapshot | null = null;
+  private preReplayDetached: Record<DetachablePartKey, boolean> | null = null;
+  private preReplayPos: { x: number; y: number; z: number } | null = null;
+  private preReplayRot: { x: number; y: number; z: number; w: number } | null = null;
+  private preReplayHeadlightPower = 0;
+  private preReplayBrakingIntensity = 0;
+  private replayCarsSummary: ReplayCarSummary[] = [];
 
   public readonly progression: ProgressionService;
+  public readonly garage: GarageSettingsService;
   /** The level and theme this world was built from. */
   public readonly citySelection: CitySelection;
   public readonly settings: SettingsService;
@@ -172,50 +228,38 @@ export class GameWorld {
     return this.sim.topSpeedKmh;
   }
 
-  constructor(canvas: HTMLCanvasElement, events: GameEvents, city: CitySelection = defaultCity()) {
+  /** `parts` come from `gameWorldSteps`; the world owns them from here on. */
+  constructor(events: GameEvents, city: CitySelection, parts: WorldParts) {
     this.events = events;
-    this.progression = new ProgressionService();
+    this.garage = new GarageSettingsService();
     this.citySelection = city;
-    const level = getLevel(city.levelId);
     const theme = getTheme(city.themeId);
-
-    this.renderer = new WebGL2Renderer(canvas);
-    // The theme's sky, fog and colour grade (applied with the time of day by the settings).
-    this.renderer.atmosphere = themeAtmosphere(theme);
-    this.renderer.grade = themeGrade(theme);
-    this.textures = createProceduralTextures(this.renderer.gl, themeTextureLooks(theme));
-    this.renderer.adoptTextures(Object.values(this.textures));
-    this.shadowMesh = this.renderer.uploadMesh(createShadowBlobMesh());
-
-    this.sim = new Simulation({
-      level,
-      catalog: GAME_CONTENT,
-      theme,
-      vehicleId: this.activeVehicleId,
-      dresser: (population) => {
-        const vehicleMeshes = new Map<VehicleArchetypeId, GPUMesh>();
-        for (const spec of populationVehicles(population)) {
-          vehicleMeshes.set(spec.id, this.renderer.uploadMesh(createAgentVehicleMesh(spec)));
-        }
-        const pedestrianMeshes = new Map<string, GPUMesh>();
-        for (const look of populationPedestrianLooks(population)) {
-          const mesh = createPedestrianMesh(hexToRgb(look.shirt), { pants: hexToRgb(look.pants), skin: hexToRgb(look.skin), build: look.build });
-          pedestrianMeshes.set(pedestrianMeshKey(look), this.renderer.uploadMesh(mesh));
-        }
-        return createAgentDresser({ vehicleMeshes, shadowMesh: this.shadowMesh, pedestrianMeshes, whiteTexture: this.textures.white });
-      },
-    });
+    ({
+      progression: this.progression,
+      renderer: this.renderer,
+      mipStreamer: this.mipStreamer,
+      textures: this.textures,
+      shadowMesh: this.shadowMesh,
+      agentMeshes: this.agentMeshes,
+      sim: this.sim,
+      city: this.city,
+    } = parts);
 
     this.audio = new AudioEngine(themeSoundResolver(theme));
     this.particles = new ParticleSystem(this.renderer, this.textures.white, 260);
+    this.decals = new DecalRingBuffer(this.renderer, this.textures.white, 240);
     this.input = new GameInputController();
     this.camera = new Camera();
-    this.camera.far = 420;
+    this.camera.far = 1800;
     this.chaseCam = new ChaseCameraController();
-    this.city = createCityWorld(this.renderer, this.textures, this.sim.city, themeMapColors(theme));
 
     this.netParams = readNetSessionParams(window.location.search);
-    this.realtime = new RealtimeClient({ enabled: BACKEND_ENABLED, rtc: this.netParams.rtc, levelId: city.levelId });
+    this.realtime = new RealtimeClient({
+      enabled: BACKEND_ENABLED,
+      // A URL's rtc=0/1 (dev:mp) wins for that tab; otherwise the player's setting, off by default.
+      directLinks: this.netParams.rtc ?? this.netPreference.load().directLinks,
+      levelId: city.levelId,
+    });
     this.realtime.onAuthorityChanged = (authority) => this.setServerAuthority(authority === 'server');
     this.realtime.onOwnCarState = (car) => this.prediction?.onServerState(car);
     this.storage = new StorageController().registerAdapter(new IndexedDBAdapter('metro_rush_99_db', 3));
@@ -224,12 +268,14 @@ export class GameWorld {
     }
     this.storage.registerAdapter(new MemoryAdapter());
 
-    // Pre-build GPU meshes for every vehicle in the catalog
+    this.rigPool = new VehicleRigPool<ModularGpuRig>(4, (rig) => releaseModularGpuRig(this.renderer, rig));
+
+    // Pre-build wheel GPU meshes for remote cars & ghosts
     for (const spec of VEHICLE_ROSTER) {
-      this.bodyMeshes.set(spec.id, this.renderer.uploadMesh(createVehicleBodyMesh(spec.bodyStyle, spec.primaryColor, wheelLayoutOf(spec))));
       this.wheelMeshes.set(spec.id, this.renderer.uploadMesh(createWheelMesh(spec.wheelRadius, spec.wheelWidth)));
-      this.cockpitMeshes.set(spec.id, this.renderer.uploadMesh(createCockpitDashMesh(spec.primaryColor)));
     }
+    const activeSpec = getVehicleArchetype(this.activeVehicleId);
+    const initialRig = this.getOrBuildPlayerRig(activeSpec, this.garage.getFor(activeSpec.id));
 
     const remoteBodyMesh = this.renderer.uploadMesh(createVehicleBodyMesh('coupe', [1, 1, 1]));
     this.arrowMesh = this.renderer.uploadMesh(createArrowMesh([1.0, 0.82, 0.14]));
@@ -253,10 +299,19 @@ export class GameWorld {
       this.audio.playCheckpoint(false);
       this.events.emit('CHECKPOINT_CLEARED', { missionId: this.missions.getCurrentMission().id });
     };
+    this.missions.resumeAt = (mission) => this.progression.nextStep(mission);
+    this.missions.onStepCompleted = (done, next) => {
+      this.audio.playCheckpoint(true);
+      this.progression.recordStep(done.id, done.stage!.id);
+      this.events.emit('STEP_COMPLETED', { missionId: done.id, done: done.stage!.title, next: next.stage!.title });
+    };
     this.missions.onMissionCompleted = (mission, elapsedSec, smashed, wonRace) => {
       this.audio.playCheckpoint(true);
       this.events.emit('MISSION_COMPLETED', { missionId: mission.id, kind: mission.kind, elapsedSec, wonRace });
-      if (wonRace) this.progression.recordWin(mission.id, mission.kind);
+      if (wonRace) {
+        this.progression.recordWin(mission.id, mission.kind);
+        this.progression.forgetSteps(mission.id);
+      }
       void this.storage.saveRunRecord({
         id: `mission_${mission.id}_${Date.now()}`,
         playerName: `${this.realtime.getStatus().callsign} (${mission.title})`,
@@ -268,38 +323,119 @@ export class GameWorld {
       });
     };
 
-    // The player's car as drawn: nodes and render items on the sim's player entity.
+    // The player's car as drawn: articulated nodes (knuckles, wheels+rotors, calipers, suspension arms, kits, glass).
     const playerEntity = this.sim.playerEntity;
     const playerNode = this.ecs.requireComponent(playerEntity, TransformComponent).node;
     const bodyNode = new TransformNode();
     playerNode.addChild(bodyNode);
+    const knuckleNodes: [TransformNode, TransformNode, TransformNode, TransformNode] = [
+      new TransformNode(),
+      new TransformNode(),
+      new TransformNode(),
+      new TransformNode(),
+    ];
     const wheelNodes: [TransformNode, TransformNode, TransformNode, TransformNode] = [
       new TransformNode(),
       new TransformNode(),
       new TransformNode(),
       new TransformNode(),
     ];
-    for (let i = 0; i < 4; i++) playerNode.addChild(wheelNodes[i]);
+    const suspensionArmNodes: [TransformNode, TransformNode, TransformNode, TransformNode] = [
+      new TransformNode(),
+      new TransformNode(),
+      new TransformNode(),
+      new TransformNode(),
+    ];
+    for (let i = 0; i < 4; i++) {
+      playerNode.addChild(knuckleNodes[i]);
+      knuckleNodes[i].addChild(wheelNodes[i]);
+      playerNode.addChild(suspensionArmNodes[i]);
+    }
 
     const bodyRenderItem: RenderItem = {
-      mesh: this.bodyMeshes.get(this.activeVehicleId)!,
+      mesh: initialRig.body,
       texture: this.textures.white,
       worldMatrix: bodyNode.worldMatrix,
       tint: [1, 1, 1, 1],
       boundingCenter: vec3.clone(this.vehicle.position),
       boundingScale: 2.8,
       reflectStrength: 0.42,
+      materialKind: 'car_paint',
     };
 
-    const activeWheelMesh = this.wheelMeshes.get(this.activeVehicleId)!;
+    const glassRenderItem: RenderItem | null = initialRig.glass
+      ? {
+          mesh: initialRig.glass,
+          texture: this.textures.white,
+          worldMatrix: bodyNode.worldMatrix,
+          tint: [1, 1, 1, 1],
+          boundingCenter: vec3.clone(this.vehicle.position),
+          boundingScale: 2.8,
+          materialKind: 'glass',
+          glassTint: initialRig.windowTint,
+          castShadow: false,
+        }
+      : null;
+
     const wheelRenderItems = wheelNodes.map((wNode): RenderItem => ({
-      mesh: activeWheelMesh,
+      mesh: initialRig.wheel,
       texture: this.textures.white,
       worldMatrix: wNode.worldMatrix,
       tint: [1, 1, 1, 1],
       boundingCenter: vec3.clone(this.vehicle.position),
       boundingScale: 1.5,
+      materialKind: 'car_paint',
     })) as [RenderItem, RenderItem, RenderItem, RenderItem];
+
+    const rotorRenderItems = wheelNodes.map((wNode): RenderItem => ({
+      mesh: initialRig.rotor,
+      texture: this.textures.white,
+      worldMatrix: wNode.worldMatrix,
+      tint: [1, 1, 1, 1],
+      boundingCenter: vec3.clone(this.vehicle.position),
+      boundingScale: 1.2,
+      materialKind: 'brake_rotor',
+      castShadow: false,
+    })) as [RenderItem, RenderItem, RenderItem, RenderItem];
+
+    const caliperRenderItems = knuckleNodes.map((kNode): RenderItem => ({
+      mesh: initialRig.caliper,
+      texture: this.textures.white,
+      worldMatrix: kNode.worldMatrix,
+      tint: [1, 1, 1, 1],
+      boundingCenter: vec3.clone(this.vehicle.position),
+      boundingScale: 1.0,
+      materialKind: 'car_paint',
+      castShadow: false,
+    })) as [RenderItem, RenderItem, RenderItem, RenderItem];
+
+    const suspensionArmRenderItems = suspensionArmNodes.map((aNode): RenderItem => ({
+      mesh: initialRig.suspensionArm,
+      texture: this.textures.white,
+      worldMatrix: aNode.worldMatrix,
+      tint: [1, 1, 1, 1],
+      boundingCenter: vec3.clone(this.vehicle.position),
+      boundingScale: 1.2,
+      materialKind: 'standard',
+      castShadow: false,
+    })) as [RenderItem, RenderItem, RenderItem, RenderItem];
+
+    const makeKitItem = (key: DetachablePartKey): RenderItem => ({
+      mesh: initialRig.kits[key],
+      texture: this.textures.white,
+      worldMatrix: bodyNode.worldMatrix,
+      tint: [1, 1, 1, 1],
+      boundingCenter: vec3.clone(this.vehicle.position),
+      boundingScale: 2.8,
+      reflectStrength: 0.42,
+      materialKind: 'car_paint',
+    });
+    const kitRenderItems: Record<DetachablePartKey, RenderItem> = {
+      frontBumper: makeKitItem('frontBumper'),
+      rearBumper: makeKitItem('rearBumper'),
+      spoiler: makeKitItem('spoiler'),
+      hood: makeKitItem('hood'),
+    };
 
     const shadowRenderItem: RenderItem = {
       mesh: this.shadowMesh,
@@ -320,13 +456,14 @@ export class GameWorld {
       castShadow: false,
     };
     const cockpitRenderItem: RenderItem = {
-      mesh: this.cockpitMeshes.get(this.activeVehicleId)!,
+      mesh: initialRig.cockpit,
       texture: this.textures.white,
       worldMatrix: mat4.create(),
       tint: [1, 1, 1, 1],
       boundingCenter: vec3.clone(this.vehicle.position),
       boundingScale: 2.2,
       reflectStrength: 0.15,
+      materialKind: 'cockpit',
       castShadow: false,
     };
 
@@ -339,13 +476,29 @@ export class GameWorld {
       shadowRenderItem,
       arrowRenderItem,
       cockpitRenderItem,
+      {
+        glassRenderItem,
+        knuckleNodes,
+        rotorRenderItems,
+        caliperRenderItems,
+        suspensionArmNodes,
+        suspensionArmRenderItems,
+        kitRenderItems,
+      },
     );
     this.ecs
       .addComponent(playerEntity, PlayerVisualComponent, this.playerVisual)
       .addComponent(playerEntity, CameraRigComponent, new CameraRigComponent(this.chaseCam));
 
     // Client systems around the sim's: input first, networking after the mission, then drawing.
-    this.renderSystem = new WebGLRenderSystem(this.renderer, this.camera, this.particles, this.city);
+    this.renderSystem = new WebGLRenderSystem(
+      this.renderer,
+      this.camera,
+      this.particles,
+      this.city,
+      this.decals,
+      () => this.sim.getRoamerChallenge(),
+    );
     this.ghostPlayback = new GhostPlaybackSystem(
       {
         body: remoteBodyMesh,
@@ -380,17 +533,37 @@ export class GameWorld {
           onToggleFog: () => this.toggleFog(),
           onNextMission: () => this.cycleMission(),
           onShiftUp: () => this.shiftUp(),
-          onHorn: () => this.audio.playHorn(0.9, 1.12),
+          onHorn: () => {
+            this.audio.playHorn(0.9, 1.12);
+            const { position, rotation } = this.vehicle;
+            const facing = quat.getForward(vec3.create(), rotation);
+            this.ecs.events.send(HonkEvent, new HonkEvent(-1, position.x, position.z, 1.12, position.y, Math.atan2(-facing.x, -facing.z)));
+            if (this.sim.getRoamerChallengeCandidate()) {
+              this.sim.triggerNearestRoamerChallenge();
+              this.emitTelemetry();
+            }
+          },
           onShiftDown: () => this.shiftDown(),
           onToggleTransmission: () => this.toggleTransmission(),
           onToggleWideFov: () => this.toggleWideFov(),
           onToggleMinimap: () => this.events.emit('MINIMAP_TOGGLE_REQUESTED'),
           onToggleHeadlights: () => this.cycleHeadlights(),
           onCycleRadio: () => this.cycleRadio(),
-        }),
+          onToggleRearViewMirror: () => this.toggleRearViewMirror(),
+          onOpenWorldMap: () => this.events.emit('WORLD_MAP_REQUESTED'),
+        }, () => this.vehicle.forwardSpeedMs),
       )
       .addFixedSystem(
-        new NetworkSyncSystem(this.realtime, remoteBodyMesh, this.wheelMeshes.get('kestrel_gt')!, this.textures.white, () => this.activeVehicleId, this.remoteCarLook),
+        new NetworkSyncSystem(
+          this.realtime,
+          remoteBodyMesh,
+          this.wheelMeshes.get('kestrel_gt')!,
+          this.textures.white,
+          () => this.activeVehicleId,
+          this.remoteCarLook,
+          () => this.localGhostReason(),
+          () => this.renderer.headlightPower > 0.05,
+        ),
       )
       .addFixedSystem(this.ghostPlayback)
       .addRenderSystem(new AgentVisualSyncSystem())
@@ -413,7 +586,10 @@ export class GameWorld {
       },
       onAudioChanged: (s) => this.audioPreference.save(s),
       onResolutionChanged: () => this.handleResize(),
-    }, { ...DEFAULT_SETTINGS, ...this.audioPreference.load() });
+    }, { ...DEFAULT_SETTINGS, ...this.audioPreference.load(), rearViewMirror: this.loadMirrorPreference() });
+
+    this.sim.setDifficulty(this.difficultyPreference.load());
+    this.applyGarageCustomization(this.activeVehicleId);
 
     this.onlineRace = new OnlineRaceSync({
       levelId: city.levelId,
@@ -435,13 +611,14 @@ export class GameWorld {
     this.loop = new FixedTimestepLoop(this.fixedUpdate, this.render);
   }
 
-  /** Ready (or not) for the room's online race; picks the current mission first if no race is chosen yet. */
+  /** Ready (or not) for the room's online race; picks the current race, or the city's first, if no race is chosen yet. */
   public setRaceReady(ready: boolean): void {
     const race = this.realtime.getStatus().race;
-    if (ready && !race?.missionId) this.selectRace(this.missions.getCurrentMission().id);
+    const current = this.missions.getCurrentMission();
+    const missionId = race?.missionId ?? (isRaceMission(current) && !current.stage ? current : this.missions.list().find(isRaceMission))?.id;
+    if (ready && !race?.missionId && missionId) this.selectRace(missionId);
     // A class race: take a car of the class to the grid (the server checks it).
-    const missionId = race?.missionId ?? this.missions.getCurrentMission().id;
-    if (ready && race?.mode !== 'pursuit') this.fitCarToMission(missionId);
+    if (ready && missionId && race?.mode !== 'pursuit') this.fitCarToMission(missionId);
     this.realtime.setRaceReady(ready, this.citySelection.levelId, this.activeVehicleId);
   }
 
@@ -451,13 +628,11 @@ export class GameWorld {
   }
 
   /**
-   * Proposes cops and robbers as the room's next game, starting from the
-   * level's free-roam mission (nothing on the HUD but the chase), or the
-   * current mission when the level has none.
+   * Proposes cops and robbers as the room's next game, from where free roam
+   * starts (nothing on the HUD but the chase).
    */
   public selectPursuit(): void {
-    const venue = this.missions.list().find((m) => m.kind === 'cruise') ?? this.missions.getCurrentMission();
-    this.realtime.selectRace(this.citySelection.levelId, venue.id, 'pursuit');
+    this.realtime.selectRace(this.citySelection.levelId, this.missions.freeRoam.id, 'pursuit');
   }
 
   /** Hands the car's physics to the server (predicting it here meanwhile), or takes them back. */
@@ -465,13 +640,20 @@ export class GameWorld {
     if (on && !this.prediction) {
       // The server's car and a time trial's recording both want each step's inputs.
       this.timeTrial.stop();
-      this.prediction = new PredictedCar(this.sim, () => ({
-        levelId: this.citySelection.levelId,
-        vehicleId: this.vehicle.config.archetypeId,
-        grip: this.vehicle.weatherGripMultiplier,
-        damageScale: this.vehicle.difficultyDamageScale,
-        circuit: this.sim.city.circuitActive,
-      }));
+      this.prediction = new PredictedCar(
+        this.sim,
+        () => ({
+          levelId: this.citySelection.levelId,
+          vehicleId: this.vehicle.config.archetypeId,
+          grip: this.vehicle.weatherGripMultiplier,
+          damageScale: this.vehicle.difficultyDamageScale,
+          circuit: this.sim.city.circuitActive,
+        }),
+        () => ({
+          ghost: this.localGhostCode(),
+          hl: this.renderer.headlightPower > 0.05 ? 1 : 0,
+        }),
+      );
       this.realtime.predictionStats = this.prediction.stats;
       this.snapCamera();
     } else if (!on && this.prediction) {
@@ -489,20 +671,206 @@ export class GameWorld {
     return this.progression.isVehicleUnlocked(id);
   }
 
+  /** The garage's choice; refused while `menuLock` holds. */
   public selectVehicle(id: VehicleArchetypeId): void {
+    if (!this.menuLock) this.changeVehicle(id);
+  }
+
+  private changeVehicle(id: VehicleArchetypeId, options: { skipCut?: boolean } = {}): void {
+    if (this.replayPlayer) this.exitReplayTheatre();
     if (!this.progression.selectVehicle(id)) return;
     const spec = getVehicleArchetype(id);
     this.vehicle.applyArchetype(spec);
-    this.playerVisual.bodyRenderItem.mesh = this.bodyMeshes.get(spec.id)!;
-    const wheelMesh = this.wheelMeshes.get(spec.id)!;
-    for (let i = 0; i < 4; i++) {
-      this.playerVisual.wheelRenderItems[i].mesh = wheelMesh;
+    this.mudGrime = 0;
+    this.playerVisual.bodyRenderItem.mudGrime = 0;
+    this.applyGarageCustomization(spec.id);
+
+    if (!options.skipCut) {
+      const fwd = vec3.create();
+      quat.getForward(fwd, this.vehicle.rotation);
+      const yawRad = Math.atan2(-fwd.x, -fwd.z);
+      this.vehicle.settleToGroundHeight(
+        this.vehicle.position.x,
+        this.vehicle.position.z,
+        yawRad,
+        (gx, gz, hy) => this.sim.city.groundHeightAt(gx, gz, hy),
+        this.vehicle.position.y,
+      );
+      this.chaseCam.triggerSwapCut(0.68);
+      this.particles.spawnSwapBurst(
+        this.vehicle.position.x,
+        this.vehicle.position.y,
+        this.vehicle.position.z,
+        spec.halfWidth,
+        spec.halfLength,
+      );
+      this.audio.playSwapEffect();
+      this.swapBannerTimer = 0.72;
     }
-    this.playerVisual.cockpitRenderItem.mesh = this.cockpitMeshes.get(spec.id)!;
+
+    this.emitTelemetry();
+  }
+
+  /**
+   * Pre-warms a candidate vehicle's modular GPU rig in the bounded LRU pool and
+   * preloads its engine sound bank while the player browses the Garage.
+   */
+  public prewarmVehicle(id: VehicleArchetypeId): void {
+    if (!isKnownVehicleId(id)) return;
+    const spec = getVehicleArchetype(id);
+    const custom = this.garage.getFor(spec.id);
+    const key = this.rigKeyFor(spec, custom);
+    this.rigPool.prewarm(key, () => this.buildGpuRig(spec, custom), this.activeRigKey);
+    this.audio.preloadSound(spec.engineSound);
+  }
+
+  private rigKeyFor(spec: VehicleArchetypeSpec, custom: GarageCustomization): string {
+    return `${spec.id}|${custom.paintHex ?? 'stock'}|${custom.hasStripes ? 1 : 0}|${custom.rimFinish}|${custom.rimSpokes}|${custom.kits.frontBumper}:${custom.kits.rearBumper}:${custom.kits.spoiler}:${custom.kits.hood}`;
+  }
+
+  private buildGpuRig(spec: VehicleArchetypeSpec, custom: GarageCustomization): ModularGpuRig {
+    const rgb = custom.paintHex ? hexToRgb(custom.paintHex) : spec.primaryColor;
+    const rig = buildModularVehicleRig(spec, {
+      primaryColor: rgb,
+      hasStripes: custom.hasStripes,
+      rimFinish: custom.rimFinish,
+      rimSpokes: custom.rimSpokes,
+      kitOverrides: custom.kits,
+      separateGlass: true,
+    });
+    return {
+      body: this.renderer.uploadMesh(rig.chassisBody),
+      glass: rig.windowGlass ? this.renderer.uploadMesh(rig.windowGlass) : null,
+      cockpit: this.renderer.uploadMesh(rig.interiorCockpit),
+      wheel: this.renderer.uploadMesh(rig.wheels[0].tireAndRim),
+      rotor: this.renderer.uploadMesh(rig.wheels[0].brakeRotor),
+      caliper: this.renderer.uploadMesh(rig.wheels[0].brakeCaliper),
+      suspensionArm: this.renderer.uploadMesh(rig.wheels[0].suspensionArm),
+      kits: {
+        frontBumper: this.renderer.uploadMesh(rig.swappableParts.frontBumper.mesh),
+        rearBumper: this.renderer.uploadMesh(rig.swappableParts.rearBumper.mesh),
+        spoiler: this.renderer.uploadMesh(rig.swappableParts.spoiler.mesh),
+        hood: this.renderer.uploadMesh(rig.swappableParts.hood.mesh),
+      },
+      windowTint: rig.windowTint,
+    };
+  }
+
+  private getOrBuildPlayerRig(spec: VehicleArchetypeSpec, custom: GarageCustomization): ModularGpuRig {
+    const key = this.rigKeyFor(spec, custom);
+    const gpuRig = this.rigPool.acquire(key, () => this.buildGpuRig(spec, custom), this.activeRigKey);
+    this.activeRigKey = key;
+    return gpuRig;
+  }
+
+  private applyGarageCustomization(id: VehicleArchetypeId): void {
+    const spec = getVehicleArchetype(id);
+    const custom = this.garage.getFor(spec.id);
+    this.vehicle.applyTuning(spec, custom.tuning);
+
+    const gpuRig = this.getOrBuildPlayerRig(spec, custom);
+    this.playerVisual.wheelLayout = wheelLayoutOf(spec);
+    this.playerVisual.bodyRenderItem.mesh = gpuRig.body;
+    this.playerVisual.cockpitRenderItem.mesh = gpuRig.cockpit;
+    if (this.playerVisual.glassRenderItem && gpuRig.glass) {
+      this.playerVisual.glassRenderItem.mesh = gpuRig.glass;
+      this.playerVisual.glassRenderItem.glassTint = gpuRig.windowTint;
+    }
+    for (let i = 0; i < 4; i++) {
+      this.playerVisual.wheelRenderItems[i].mesh = gpuRig.wheel;
+      if (this.playerVisual.rotorRenderItems) this.playerVisual.rotorRenderItems[i].mesh = gpuRig.rotor;
+      if (this.playerVisual.caliperRenderItems) this.playerVisual.caliperRenderItems[i].mesh = gpuRig.caliper;
+      if (this.playerVisual.suspensionArmRenderItems) {
+        this.playerVisual.suspensionArmRenderItems[i].mesh = gpuRig.suspensionArm;
+      }
+    }
+    if (this.playerVisual.kitRenderItems) {
+      for (const k of KIT_KEYS) {
+        this.playerVisual.kitRenderItems[k].mesh = gpuRig.kits[k];
+      }
+    }
+  }
+
+  public setVehiclePaint(paintHex: string | null, vehicleId = this.activeVehicleId): void {
+    this.garage.setPaint(vehicleId, paintHex);
+    if (vehicleId === this.activeVehicleId) {
+      this.applyGarageCustomization(vehicleId);
+      this.emitTelemetry();
+    }
+  }
+
+  public setVehicleRimFinish(rimFinish: RimFinish, vehicleId = this.activeVehicleId): void {
+    this.garage.setRimFinish(vehicleId, rimFinish);
+    if (vehicleId === this.activeVehicleId) {
+      this.applyGarageCustomization(vehicleId);
+      this.emitTelemetry();
+    }
+  }
+
+  public setVehicleRimSpokes(rimSpokes: RimSpokeCount, vehicleId = this.activeVehicleId): void {
+    this.garage.setRimSpokes(vehicleId, rimSpokes);
+    if (vehicleId === this.activeVehicleId) {
+      this.applyGarageCustomization(vehicleId);
+      this.emitTelemetry();
+    }
+  }
+
+  public setVehicleHasStripes(hasStripes: boolean, vehicleId = this.activeVehicleId): void {
+    this.garage.setHasStripes(vehicleId, hasStripes);
+    if (vehicleId === this.activeVehicleId) {
+      this.applyGarageCustomization(vehicleId);
+      this.emitTelemetry();
+    }
+  }
+
+  public setVehicleKit(slot: DetachablePartKey, variant: ModularKitVariant, vehicleId = this.activeVehicleId): void {
+    this.garage.setKitPart(vehicleId, slot, variant);
+    if (vehicleId === this.activeVehicleId) {
+      this.applyGarageCustomization(vehicleId);
+      this.emitTelemetry();
+    }
+  }
+
+  public setVehicleTuning(patch: Partial<VehicleTuning>, vehicleId = this.activeVehicleId): void {
+    this.garage.setTuning(vehicleId, patch);
+    if (vehicleId === this.activeVehicleId) {
+      const spec = getVehicleArchetype(vehicleId);
+      this.vehicle.applyTuning(spec, this.garage.getFor(vehicleId).tuning);
+      this.emitTelemetry();
+    }
+  }
+
+  public resetVehicleTuning(vehicleId = this.activeVehicleId): void {
+    this.garage.resetTuning(vehicleId);
+    if (vehicleId === this.activeVehicleId) {
+      const spec = getVehicleArchetype(vehicleId);
+      this.vehicle.applyTuning(spec, this.garage.getFor(vehicleId).tuning);
+      this.emitTelemetry();
+    }
+  }
+
+  /** Why there is no car change, repair or fast travel just now, or null. */
+  public get menuLock(): MenuLock | null {
+    return menuLock({
+      missionKind: this.missions.getCurrentMission().kind,
+      missionStatus: this.missions.state,
+      onlineRacing: this.onlineRace.racing,
+      streetRacing: this.sim.getRoamerChallenge()?.status === 'active',
+      chased: this.sim.police.anyChasing,
+    });
+  }
+
+  public repairVehicle(): void {
+    if (this.menuLock) return;
+    this.vehicle.repairAll();
+    this.mudGrime = 0;
+    this.playerVisual.bodyRenderItem.mudGrime = 0;
+    this.emitTelemetry();
   }
 
   public toggleUnlockAllGarage(): void {
     this.progression.toggleUnlockAll();
+    this.emitTelemetry();
   }
 
   public setTimeOfDay(tod: TimeOfDay): void {
@@ -519,6 +887,8 @@ export class GameWorld {
 
   public setDifficulty(diff: DifficultyTier): void {
     this.sim.setDifficulty(diff);
+    this.difficultyPreference.save(diff);
+    this.emitTelemetry();
   }
 
   public setTrafficDensity(d: number): void {
@@ -530,8 +900,16 @@ export class GameWorld {
   }
 
   public toggleTransmission(): void {
-    this.vehicle.transmissionMode = this.vehicle.transmissionMode === 'auto' ? 'manual' : 'auto';
+    const next = this.vehicle.transmissionMode === 'auto' ? 'manual' : 'auto';
+    if (next === 'auto') this.sim.stickShiftMode = false;
+    this.vehicle.transmissionMode = next;
     this.vehicle.manualGear = 1;
+    this.emitTelemetry();
+  }
+
+  public setStickShiftMode(on: boolean): void {
+    this.sim.setStickShiftMode(on);
+    this.emitTelemetry();
   }
 
   public shiftUp(): void {
@@ -548,6 +926,26 @@ export class GameWorld {
 
   public toggleRearViewMirror(): void {
     this.settings.toggleRearViewMirror();
+    this.saveMirrorPreference(this.settings.get().rearViewMirror);
+  }
+
+  private loadMirrorPreference(): boolean {
+    try {
+      const raw = window.localStorage.getItem('metro_rush_99_mirror_v1');
+      if (raw === '0' || raw === 'false') return false;
+      if (raw === '1' || raw === 'true') return true;
+    } catch {
+      // Ignore storage errors
+    }
+    return DEFAULT_SETTINGS.rearViewMirror;
+  }
+
+  private saveMirrorPreference(enabled: boolean): void {
+    try {
+      window.localStorage.setItem('metro_rush_99_mirror_v1', enabled ? '1' : '0');
+    } catch {
+      // Ignore storage errors
+    }
   }
 
   public setGraphicsQuality(quality: GraphicsQuality): void {
@@ -566,11 +964,26 @@ export class GameWorld {
     this.settings.setRadioStation(stationId);
   }
 
+  public togglePoliceRadio(): void {
+    this.settings.togglePoliceRadio();
+  }
+
   public cycleRadio(): void {
     this.settings.cycleRadio();
   }
 
+  /**
+   * The player's choice of direct WebRTC links to other players (Network tab),
+   * remembered between sessions and applied at once.
+   */
+  public setDirectLinks(on: boolean): void {
+    this.netPreference.save({ directLinks: on });
+    this.realtime.setDirectLinks(on);
+  }
+
   private readonly audioPreference = new AudioPreference();
+  private readonly netPreference = new NetPreference();
+  private readonly difficultyPreference = new DifficultyPreference();
 
   /** White bodies per car for other players and ghosts (tinted by their colour), made on first use. */
   private readonly remoteBodyMeshes = new Map<string, GPUMesh>();
@@ -609,17 +1022,28 @@ export class GameWorld {
     if (outbox && outbox.pending > 0 && navigator.onLine) void outbox.flush();
   };
 
+  /** Draws one frame without moving anything: what a first draw costs is paid behind the loading screen. */
+  public drawOnce(): void {
+    this.handleResize();
+    this.ecs.stepRender(1, 0, this.elapsedTime);
+  }
+
   public start(): void {
     this.stopped = false;
     this.input.attach();
     window.addEventListener('pointerdown', this.unlockAudioHandler, { passive: true });
     window.addEventListener('keydown', this.unlockAudioHandler, { passive: true });
     this.handleResize();
+    // The first picture comes with its read-outs.
+    this.emitTelemetry();
     this.loop.start();
 
     void this.storage.connect('indexeddb', ['memory']).then(async () => {
+      // The world may be torn down during any of this: nothing more to read or save then.
+      if (this.stopped) return;
       const existingProfile = await this.storage.getProfile('local-driver');
       const callsign = existingProfile?.callsign ?? 'Kestrel-01';
+      if (this.stopped) return;
       if (!existingProfile) {
         await this.storage.saveProfile({
           id: 'local-driver',
@@ -630,7 +1054,6 @@ export class GameWorld {
           updatedAt: Date.now(),
         });
       }
-      // The world may have been torn down while storage was connecting.
       if (this.stopped) return;
       // Time trials won offline: send them now, and again whenever the network comes back.
       window.addEventListener('online', this.flushOutbox);
@@ -642,6 +1065,7 @@ export class GameWorld {
   }
 
   public captureSessionState(): GameSessionState {
+    if (this.replayPlayer) this.exitReplayTheatre();
     const rivals = this.ecs.query(RivalBrainComponent, KinematicBodyComponent).map((id) => {
       const r = this.ecs.requireComponent(id, RivalBrainComponent);
       const body = this.ecs.requireComponent(id, KinematicBodyComponent).body;
@@ -672,12 +1096,12 @@ export class GameWorld {
     this.sim.topSpeedKmh = state.topSpeedKmh;
 
     if (isKnownVehicleId(state.vehicleId) && this.isVehicleUnlocked(state.vehicleId)) {
-      this.selectVehicle(state.vehicleId);
+      this.changeVehicle(state.vehicleId, { skipCut: true });
     }
 
     this.missions.restore(state.mission);
     this.setDifficulty(state.mission.difficulty);
-    this.city.setCircuitMode(this.missions.getCurrentMission().kind === 'circuit');
+    this.city.setCircuitMode(this.missions.eventRunning && closesStreets(this.missions.getCurrentMission()));
     this.vehicle.restore(state.vehicle);
 
     const rivals = this.ecs.query(RivalBrainComponent, KinematicBodyComponent);
@@ -696,6 +1120,7 @@ export class GameWorld {
     this.settings.restore(state.settings);
     // The restored vehicle state wins over whatever the setters above touched.
     this.vehicle.restore(state.vehicle);
+    this.sim.showPlayerWhereItIs();
     this.chaseCam.snapToVehicle(this.camera, this.vehicle);
   }
 
@@ -705,17 +1130,85 @@ export class GameWorld {
    */
   public restorePreferences(state: GameSessionState): void {
     if (isKnownVehicleId(state.vehicleId) && this.isVehicleUnlocked(state.vehicleId)) {
-      this.selectVehicle(state.vehicleId);
+      this.changeVehicle(state.vehicleId, { skipCut: true });
     }
     this.setDifficulty(state.mission.difficulty);
     this.settings.restore(state.settings);
   }
 
+  public triggerRoamerChallenge(): boolean {
+    const started = this.sim.triggerNearestRoamerChallenge();
+    if (started) {
+      this.audio.playHorn(0.95, 1.12);
+      this.emitTelemetry();
+    }
+    return started;
+  }
+
+  private localGhostReason(): 'menu' | 'speedzone' | null {
+    if (this.isPaused()) return 'menu';
+    if (this.fastTravel.active || this.rewinding || this.swapBannerTimer > 0) return 'speedzone';
+    return null;
+  }
+
+  private localGhostCode(): 0 | 1 | 2 {
+    const reason = this.localGhostReason();
+    return reason === 'menu' ? 1 : reason === 'speedzone' ? 2 : 0;
+  }
+
+  private sendLocalGhostSnapshot(reason: 'menu' | 'speedzone'): void {
+    if (this.prediction) {
+      const batch = this.prediction.takeBatch(reason === 'menu' ? 1 : 2);
+      if (batch) this.realtime.sendInputs(batch);
+      return;
+    }
+    const status = this.realtime.getStatus();
+    const v = this.vehicle;
+    this.realtime.broadcastTelemetry({
+      name: status.callsign,
+      color: [0.92, 0.22, 0.14],
+      position: { x: v.position.x, y: v.position.y, z: v.position.z },
+      rotation: { x: v.rotation.x, y: v.rotation.y, z: v.rotation.z, w: v.rotation.w },
+      velocity: { x: v.velocity.x, y: v.velocity.y, z: v.velocity.z },
+      angularVelocity: { x: v.angularVelocity.x, y: v.angularVelocity.y, z: v.angularVelocity.z },
+      steerRad: (v.wheels[0].steerAngle + v.wheels[1].steerAngle) * 0.5,
+      wheelSpinRad: v.wheels[2].spinAngle,
+      headlights: this.renderer.headlightPower > 0.05,
+      ghosted: true,
+      ghostReason: reason,
+      speedKmh: Math.round(Math.abs(v.forwardSpeedMs) * 3.6),
+      isDrifting: v.isDrifting,
+      vehicleId: this.activeVehicleId,
+      propsSmashed: v.propsSmashed,
+      seq: Math.floor(performance.now()),
+      timestamp: Date.now(),
+    });
+  }
+
+  /** The menu takes the keys and pedals; if the world goes on, the car brakes to a stop by itself. */
+  public setMenuOpen(open: boolean): void {
+    this.input.setSuspended(open);
+    if (open) this.hudRewindHeld = false;
+  }
+
+  /** The world only stops for a menu when nobody else is in it. */
+  public get canPause(): boolean {
+    return this.realtime.alone && !this.onlineRace.racing;
+  }
+
   public setPaused(paused: boolean): void {
+    if (paused === this.loop.isPaused()) return;
     this.loop.setPaused(paused);
     if (paused) {
       this.audio.update(idleDrive(getVehicleArchetype(this.activeVehicleId).engineSound));
       this.audio.updateEmitters([]);
+      this.sendLocalGhostSnapshot('menu');
+      if (this.pausedGhostTimer === null) {
+        this.pausedGhostTimer = window.setInterval(() => this.sendLocalGhostSnapshot('menu'), 250);
+      }
+    } else if (this.pausedGhostTimer !== null) {
+      window.clearInterval(this.pausedGhostTimer);
+      this.pausedGhostTimer = null;
     }
   }
 
@@ -723,8 +1216,239 @@ export class GameWorld {
     return this.loop.isPaused();
   }
 
+  public setHudRewindHeld(held: boolean): void {
+    this.hudRewindHeld = held;
+  }
+
+  public get canRewind(): boolean {
+    return !this.replayPlayer && !this.prediction && !this.onlineRace.racing && !this.fastTravel.active && !this.sim.busted && this.sim.rewind.availableSeconds > 0.15;
+  }
+
+  public get canOpenReplayTheatre(): boolean {
+    return (
+      !this.prediction &&
+      !this.onlineRace.racing &&
+      !this.fastTravel.active &&
+      !this.rewinding &&
+      this.sim.raceReplay.recordedFrameCount >= 2 &&
+      this.sim.raceReplay.currentDurationSec >= 0.25
+    );
+  }
+
+  public enterReplayTheatre(): boolean {
+    if (this.replayPlayer || !this.canOpenReplayTheatre) return false;
+    const recording = this.sim.raceReplay.buildRecording();
+    if (recording.frameCount < 2 || recording.durationSec < 0.2) return false;
+
+    this.sim.replayRecordingSuspended = true;
+    this.preReplaySnapshot = this.vehicle.snapshot();
+    this.preReplayDetached = { ...this.vehicle.detachedParts };
+    const tf = this.ecs.getComponent(this.sim.playerEntity, TransformComponent);
+    this.preReplayPos = tf ? { x: tf.position.x, y: tf.position.y, z: tf.position.z } : null;
+    this.preReplayRot = tf ? { x: tf.rotation.x, y: tf.rotation.y, z: tf.rotation.z, w: tf.rotation.w } : null;
+    this.preReplayHeadlightPower = this.renderer.headlightPower;
+    this.preReplayBrakingIntensity = this.renderer.brakingIntensity;
+
+    // Hide live AI vehicles cleanly so only recorded replay participants occupy the streets.
+    this.hiddenAiForReplay.length = 0;
+    const aiEntities = this.ecs.query(KinematicBodyComponent, ActiveComponent);
+    for (let i = 0; i < aiEntities.length; i++) {
+      const id = aiEntities[i];
+      const act = this.ecs.requireComponent(id, ActiveComponent);
+      if (act.active) {
+        this.hiddenAiForReplay.push({ id, wasActive: true });
+        act.active = false;
+      }
+    }
+
+    this.replayPlayer = new RaceReplayPlayer(recording);
+    this.replayPlayer.seek(0);
+    this.replayPlayer.playing = true;
+    this.replayPlayer.playbackSpeed = 1;
+    this.replayFocusSlot = 0;
+    this.replayLastDramaAt = -999;
+    this.replayDirector.setMode('auto');
+    this.replayDirector.reset();
+
+    this.replayEntities.clear();
+    const defaultWheel = this.wheelMeshes.get('kestrel_gt')!;
+    const defaultBody = this.remoteCarLook('kestrel_gt')?.body ?? defaultWheel;
+    this.replayCarsSummary = recording.roster.map((r) => ({ slot: r.slot, name: r.name, role: r.role }));
+
+    for (let i = 0; i < recording.roster.length; i++) {
+      const entry = recording.roster[i];
+      if (entry.slot === 0) continue;
+      const eid = spawnRemoteCar(
+        this.ecs,
+        { body: defaultBody, wheel: defaultWheel, texture: this.textures.white },
+        {
+          peerId: `replay_${entry.slot}`,
+          name: entry.name,
+          color: entry.color,
+          tint: [entry.color[0], entry.color[1], entry.color[2], 1],
+          ghost: false,
+        },
+      );
+      const remote = this.ecs.requireComponent(eid, RemoteVehicleComponent);
+      remote.ghostAlpha = 1;
+      remote.outOfBubble = false;
+      remote.headlightsKnown = true;
+      remote.vehicleId = entry.vehicleId;
+      const look = this.remoteCarLook(entry.vehicleId);
+      if (look) dressRemoteCar(remote, look);
+      this.replayEntities.set(entry.slot, eid);
+    }
+
+    this.applyReplayPoses(0);
+    this.updateReplayDirector(0);
+    this.emitTelemetry();
+    return true;
+  }
+
+  public exitReplayTheatre(): void {
+    if (!this.replayPlayer) return;
+    for (const eid of this.replayEntities.values()) {
+      this.ecs.destroyEntity(eid);
+    }
+    this.replayEntities.clear();
+    for (let i = 0; i < this.hiddenAiForReplay.length; i++) {
+      const entry = this.hiddenAiForReplay[i];
+      if (this.ecs.hasEntity(entry.id)) {
+        const act = this.ecs.getComponent(entry.id, ActiveComponent);
+        if (act) act.active = entry.wasActive;
+      }
+    }
+    this.hiddenAiForReplay.length = 0;
+
+    this.chaseCam.setReplayOverride(null, null);
+    if (this.preReplaySnapshot) {
+      this.vehicle.restore(this.preReplaySnapshot);
+      this.preReplaySnapshot = null;
+    }
+    this.vehicle.visualPitch = 0;
+    this.vehicle.visualRoll = 0;
+    if (this.preReplayDetached) {
+      this.vehicle.detachedParts = { ...this.preReplayDetached };
+      this.preReplayDetached = null;
+    }
+    const tf = this.ecs.getComponent(this.sim.playerEntity, TransformComponent);
+    if (tf && this.preReplayPos && this.preReplayRot) {
+      vec3.copy(tf.position, this.preReplayPos);
+      vec3.copy(tf.prevPosition, this.preReplayPos);
+      quat.copy(tf.rotation, this.preReplayRot);
+      quat.copy(tf.prevRotation, this.preReplayRot);
+    }
+    this.preReplayPos = null;
+    this.preReplayRot = null;
+    this.renderer.headlightPower = this.preReplayHeadlightPower;
+    this.renderer.brakingIntensity = this.preReplayBrakingIntensity;
+
+    this.replayPlayer = null;
+    this.sim.replayRecordingSuspended = false;
+    this.snapCamera();
+    this.emitTelemetry();
+  }
+
+  public toggleReplayPlayPause(): void {
+    if (!this.replayPlayer) return;
+    if (!this.replayPlayer.playing) {
+      if (this.replayPlayer.playbackSpeed >= 0 && this.replayPlayer.currentTimeSec >= this.replayPlayer.durationSec - 0.02) {
+        this.replayPlayer.seek(0);
+      } else if (this.replayPlayer.playbackSpeed < 0 && this.replayPlayer.currentTimeSec <= 0.02) {
+        this.replayPlayer.seek(this.replayPlayer.durationSec);
+      }
+      this.replayPlayer.playing = true;
+    } else {
+      this.replayPlayer.playing = false;
+    }
+    this.emitTelemetry();
+  }
+
+  public setReplaySpeed(speed: number): void {
+    if (!this.replayPlayer) return;
+    this.replayPlayer.playbackSpeed = speed;
+    if (speed < 0 && this.replayPlayer.currentTimeSec <= 0.02) {
+      this.replayPlayer.seek(this.replayPlayer.durationSec);
+    } else if (speed > 0 && this.replayPlayer.currentTimeSec >= this.replayPlayer.durationSec - 0.02) {
+      this.replayPlayer.seek(0);
+    }
+    this.replayPlayer.playing = true;
+    this.emitTelemetry();
+  }
+
+  public seekReplay(timeSec: number): void {
+    if (!this.replayPlayer) return;
+    this.replayPlayer.seek(timeSec);
+    this.replayDirector.reset();
+    this.applyReplayPoses(this.replayPlayer.currentTimeSec);
+    this.updateReplayDirector(0);
+    this.emitTelemetry();
+  }
+
+  public setReplayCameraMode(mode: ReplayCameraMode): void {
+    if (!this.replayPlayer) return;
+    this.replayDirector.setMode(mode);
+    this.updateReplayDirector(0);
+    this.emitTelemetry();
+  }
+
+  public cycleReplayCameraMode(): void {
+    if (!this.replayPlayer) return;
+    this.replayDirector.cycleMode();
+    this.updateReplayDirector(0);
+    this.emitTelemetry();
+  }
+
+  public setReplayFocusSlot(slot: number): void {
+    if (!this.replayPlayer) return;
+    const roster = this.replayPlayer.getRoster();
+    if (!roster.some((r) => r.slot === slot)) return;
+    this.replayFocusSlot = slot;
+    this.replayDirector.reset();
+    this.updateReplayDirector(0);
+    this.emitTelemetry();
+  }
+
+  public cycleReplayFocus(dir: 1 | -1 = 1): void {
+    if (!this.replayPlayer) return;
+    const roster = this.replayPlayer.getRoster();
+    if (roster.length <= 1) return;
+    const idx = roster.findIndex((r) => r.slot === this.replayFocusSlot);
+    const cur = idx >= 0 ? idx : 0;
+    const next = roster[((cur + dir) % roster.length + roster.length) % roster.length];
+    this.setReplayFocusSlot(next.slot);
+  }
+
+  public prefetchFastTravel(x: number, z: number, persistent = false): void {
+    this.city.streamingDirector?.prefetchTarget(x, z, 220, persistent);
+  }
+
+  public clearFastTravelPrefetch(): void {
+    this.city.streamingDirector?.clearPrefetchPin();
+  }
+
+  public getFastTravelReadiness(x: number, z: number): { ready: boolean; progress: number } {
+    return this.city.streamingDirector?.isMinimumViableReady(x, z) ?? { ready: true, progress: 1 };
+  }
+
+  public fastTravelTo(x: number, z: number, yawRad = 0, label?: string): boolean {
+    if (this.replayPlayer || this.prediction || this.onlineRace.racing || this.fastTravel.active || this.rewinding || this.sim.busted || this.menuLock) {
+      return false;
+    }
+    this.prefetchFastTravel(x, z, true);
+    this.fastTravel.start({ x, z, yawRad, label }, this.vehicle.position);
+    this.audio.playFastTravelWhoosh();
+    this.emitTelemetry();
+    return true;
+  }
+
   public stop(): void {
+    this.exitReplayTheatre();
     this.stopped = true;
+    if (this.pausedGhostTimer !== null) {
+      window.clearInterval(this.pausedGhostTimer);
+      this.pausedGhostTimer = null;
+    }
     window.removeEventListener('online', this.flushOutbox);
     this.unsubscribeOutbox?.();
     this.unsubscribeOutbox = null;
@@ -738,6 +1462,17 @@ export class GameWorld {
     this.realtime.dispose();
     void this.storage.disconnect();
     this.ecs.dispose();
+    this.city.disposeVisuals?.();
+    this.rigPool.disposeAll();
+    for (const mesh of this.wheelMeshes.values()) this.renderer.releaseMesh(mesh);
+    this.wheelMeshes.clear();
+    this.agentMeshes.dispose();
+    for (const mesh of this.remoteBodyMeshes.values()) this.renderer.releaseMesh(mesh);
+    this.remoteBodyMeshes.clear();
+    this.renderer.releaseMesh(this.shadowMesh);
+    this.renderer.releaseMesh(this.arrowMesh);
+    this.renderer.releaseMesh(this.beaconMesh);
+    this.mipStreamer.clear();
     this.renderer.dispose();
   }
 
@@ -755,11 +1490,25 @@ export class GameWorld {
     if (honks.length === 0) return;
     let played = 0;
     for (const h of [...honks].sort((a, b) => this.distanceTo(a) - this.distanceTo(b))) {
+      if (h.entity < 0) continue;
       const volume = honkVolume(this.distanceTo(h));
       if (volume <= 0 || played === 2) break;
       this.audio.playHorn(volume, h.pitch, { x: h.x, y: 1.2, z: h.z });
       played++;
     }
+  }
+
+  /** Someone scared by a car cries out: the nearest one this step. */
+  private playShouts(): void {
+    let nearest: ShoutEvent | null = null;
+    let nearestM: number = PEOPLE_TUNING.shout.rangeM;
+    for (const s of this.ecs.events.read(ShoutEvent)) {
+      const d = Math.hypot(s.x - this.vehicle.position.x, s.z - this.vehicle.position.z);
+      if (d >= nearestM) continue;
+      nearest = s;
+      nearestM = d;
+    }
+    if (nearest) this.audio.playShout(nearest.sound, nearest.loud ? 1 : 0.6, nearest.pitch, { x: nearest.x, y: nearest.y + 1.6, z: nearest.z });
   }
 
   /** AI cars crashing into each other or knocking props over, nearest few to the camera, where they happen. */
@@ -777,6 +1526,17 @@ export class GameWorld {
     }
     for (const p of near(this.ecs.events.read(AgentPropSmashEvent), AGENT_CRASH_HEARING_M * 0.7, 2)) {
       this.audio.playSmash({ x: p.x, y: p.y, z: p.z });
+    }
+  }
+
+  /** What the police say this step, on screen with a crackle. */
+  private playPoliceRadio(): void {
+    if (!this.settings.get().policeRadio) return;
+    for (const call of this.ecs.events.read(PoliceRadioEvent)) {
+      quat.getForward(this.radioFwd, this.vehicle.rotation);
+      const text = policeRadioLine(call, this.vehicle.position, Math.atan2(-this.radioFwd.x, -this.radioFwd.z));
+      this.audio.playPoliceRadio(call.kind === 'block');
+      this.events.emit('POLICE_RADIO', { kind: call.kind, text });
     }
   }
 
@@ -799,12 +1559,16 @@ export class GameWorld {
   }
 
   public resetVehicle(): void {
-    if (this.onlineRace.blocksReset) return;
+    if (this.replayPlayer) this.exitReplayTheatre();
+    if (this.onlineRace.blocksReset || this.sim.busted) return;
     this.sim.resetVehicle();
     this.snapCamera();
   }
 
-  public startMission(id: string): void {
+  /** Starts an event or mission; one of several steps where the player left off, unless `over` asks for the first again. */
+  public startMission(id: string, over = false): void {
+    if (over) this.progression.forgetSteps(id);
+    if (this.replayPlayer) this.exitReplayTheatre();
     this.timeTrial.stop();
     this.fitCarToMission(id);
     this.sim.startMission(id);
@@ -822,12 +1586,13 @@ export class GameWorld {
     if (!carClass || vehicleFitsClass(this.activeVehicleId, carClass)) return true;
     const car = rosterOfClass(carClass).find((v) => this.isVehicleUnlocked(v.id));
     if (!car) return false;
-    this.selectVehicle(car.id);
+    this.changeVehicle(car.id);
     this.events.emit('CAR_SWAPPED', { vehicleId: car.id, carName: car.name, classLabel: CAR_CLASS_LABELS[carClass], missionTitle: mission.title });
     return true;
   }
 
   public restartMission(): void {
+    if (this.replayPlayer) this.exitReplayTheatre();
     // Retry in a time trial is another time trial, against the same ghost.
     const trial = this.timeTrial.state;
     if (trial && this.lastGhostChoice) {
@@ -838,7 +1603,21 @@ export class GameWorld {
     this.snapCamera();
   }
 
+  /** An online race can only be left with its room. */
+  public get canLeaveEvent(): boolean {
+    return !this.onlineRace.racing && this.missions.getCurrentMission() !== this.missions.freeRoam;
+  }
+
+  /** Free roam from where the car is. */
+  public leaveEvent(): void {
+    if (!this.canLeaveEvent) return;
+    if (this.replayPlayer) this.exitReplayTheatre();
+    this.timeTrial.stop();
+    this.sim.leaveEvent();
+  }
+
   public cycleMission(): void {
+    if (this.replayPlayer) this.exitReplayTheatre();
     this.timeTrial.stop();
     const m = this.sim.cycleMission();
     // Swapping cars keeps the car where it is: start again on the grid in the new one.
@@ -852,18 +1631,23 @@ export class GameWorld {
    * online race is on.
    */
   public startTimeTrial(missionId: string, ghost: GhostChoice = { kind: 'personal' }): boolean {
-    if (this.prediction || this.onlineRace.racing) return false;
+    if (this.replayPlayer || this.prediction || this.onlineRace.racing) return false;
     this.fitCarToMission(missionId);
+    // Use factory stock spec for verifiable time trial leaderboard replays.
+    this.vehicle.applyArchetype(getVehicleArchetype(this.activeVehicleId));
     this.lastGhostChoice = ghost;
     return this.timeTrial.start(missionId, ghost);
   }
 
   public stopTimeTrial(): void {
     this.timeTrial.stop();
+    this.applyGarageCustomization(this.activeVehicleId);
   }
 
   public resetArenaProps(): void {
+    if (this.replayPlayer) this.exitReplayTheatre();
     this.sim.resetArenaProps();
+    this.decals.clear();
   }
 
   public cycleCamera(): void {
@@ -910,9 +1694,110 @@ export class GameWorld {
 
   private readonly fixedUpdate = (dt: number): void => {
     this.impactSoundCooldown = Math.max(0, this.impactSoundCooldown - dt);
+    this.swapBannerTimer = Math.max(0, this.swapBannerTimer - dt);
 
+    if (this.fastTravel.active) {
+      const camPose = this.fastTravel.update(
+        dt,
+        (tx, tz) => this.getFastTravelReadiness(tx, tz),
+        (t) => {
+          this.sim.settleAtPose(t.x, t.z, t.yawRad, undefined, false);
+          this.lastPropsSmashed = this.vehicle.propsSmashed;
+          return this.vehicle.position;
+        },
+      );
+      if (camPose.active) {
+        this.chaseCam.setFastTravelOverride(camPose.position, camPose.target, camPose.fovDeg);
+      } else {
+        this.chaseCam.setFastTravelOverride(null, null);
+        this.clearFastTravelPrefetch();
+        this.snapCamera();
+      }
+      this.city.updateVisuals(this.elapsedTime);
+      this.city.updatePropInstances(1);
+      this.particles.update(dt);
+      this.particles.upload(this.renderer);
+      this.audio.update(idleDrive(getVehicleArchetype(this.activeVehicleId).engineSound));
+      const cam = this.camera;
+      this.audio.setListener(
+        cam.position.x, cam.position.y, cam.position.z,
+        cam.target.x - cam.position.x, cam.target.y - cam.position.y, cam.target.z - cam.position.z,
+      );
+      return;
+    }
+
+    if (this.replayPlayer) {
+      this.stepReplayTheatre(dt);
+      return;
+    }
+
+    if (this.rewinding) {
+      this.input.beginStep();
+      const stillHeld =
+        !this.prediction &&
+        !this.onlineRace.racing &&
+        (this.hudRewindHeld || this.input.getActionValue('rewind') > 0.5);
+      if (!stillHeld || this.input.wasPressed('resetVehicle')) {
+        this.rewinding = false;
+        this.sim.resumeRewind();
+        this.audio.setRewindMode(false);
+        this.lastPropsSmashed = this.vehicle.propsSmashed;
+        this.emitTelemetry();
+      } else {
+        this.sim.stepRewind(dt, 2.5);
+        this.particles.stepReverse(dt);
+        this.particles.upload(this.renderer);
+        this.city.updateVisuals(this.elapsedTime);
+        this.city.updatePropInstances(1);
+        this.audio.update(idleDrive(getVehicleArchetype(this.activeVehicleId).engineSound));
+        const cam = this.camera;
+        this.audio.setListener(
+          cam.position.x, cam.position.y, cam.position.z,
+          cam.target.x - cam.position.x, cam.target.y - cam.position.y, cam.target.z - cam.position.z,
+        );
+        return;
+      }
+    }
+
+    const camView = this.camera;
+    const fdx = camView.target.x - camView.position.x;
+    const fdz = camView.target.z - camView.position.z;
+    const flen = Math.hypot(fdx, fdz) || 1;
+    const halfFovRad = ((camView.fovDeg * Math.PI) / 180) * 0.55;
+    this.sim.setBubbleView(
+      {
+        camX: camView.position.x,
+        camZ: camView.position.z,
+        fwdX: fdx / flen,
+        fwdZ: fdz / flen,
+        cosHalfFov: Math.cos(halfFovRad),
+        fogRangeM: this.renderer.fog.far || 520,
+      },
+      this.settings.get().timeOfDay,
+      clamp(this.lastFps / 58, 0.4, 1.0),
+    );
+
+    this.sim.replayHeadlightsOn = this.renderer.headlightPower > 0.05;
+    this.sim.bustAllowed = !this.prediction && !this.onlineRace.racing && this.realtime.alone;
+    this.sim.eventEndHeld = this.prediction !== null || this.onlineRace.racing || this.timeTrial.state !== null;
     const stepEvents = this.prediction ? this.prediction.step(dt) : this.sim.step(dt);
+    const ch = this.sim.getRoamerChallenge();
+    const nextChStatus = ch?.status ?? null;
+    if (this.lastRoamerChallengeStatus === 'active' && (nextChStatus === 'won' || nextChStatus === 'lost')) {
+      this.audio.playCheckpoint(nextChStatus === 'won');
+    }
+    this.lastRoamerChallengeStatus = nextChStatus;
     this.timeTrial.afterStep();
+    if (!this.prediction && !this.onlineRace.racing) {
+      const wantRewind = this.hudRewindHeld || this.input.getActionValue('rewind') > 0.5;
+      if (wantRewind && this.canRewind) {
+        this.rewinding = true;
+        this.sim.beginRewind();
+        this.audio.setRewindMode(true);
+        this.emitTelemetry();
+        return;
+      }
+    }
     // Inputs go to the server 30 times a second, each batch repeating the last few.
     if (this.prediction && ++this.stepsSinceInputSend >= 2) {
       this.stepsSinceInputSend = 0;
@@ -920,52 +1805,195 @@ export class GameWorld {
       if (batch) this.realtime.sendInputs(batch);
     }
     this.playHorns();
+    this.playShouts();
     this.playAgentCrashes();
+    this.playPoliceRadio();
     if (stepEvents.splashed) this.splash();
-    if (stepEvents.backOnBank) this.snapCamera();
+    if (stepEvents.repaired) this.events.emit('CAR_PATCHED_UP');
+    if (stepEvents.busted) this.audio.playCheckpoint(false);
+    if (stepEvents.backOnBank || stepEvents.released) this.snapCamera();
 
     const speedMs = Math.abs(this.vehicle.forwardSpeedMs);
+    const v = this.vehicle;
 
-    const { rpmNorm } = this.computeGearAndRpm();
+    const { gear: gearLabel, rpmNorm } = this.computeGearAndRpm();
     this.lastRpmNorm = rpmNorm;
 
-    // 1. Spawn Surface / Drift / Damage / Impact / Weather Particles
-    if (this.vehicle.groundedCount > 0 && speedMs > 5) {
-      const rw2 = this.vehicle.wheels[2].worldHitPoint;
-      const rw3 = this.vehicle.wheels[3].worldHitPoint;
-      if (this.vehicle.currentSurface === 'water') {
-        this.particles.spawnDriftSmoke(rw2.x, rw2.y, rw2.z, [0.74, 0.88, 1.0]);
-        this.particles.spawnDriftSmoke(rw3.x, rw3.y, rw3.z, [0.74, 0.88, 1.0]);
-      } else if (this.vehicle.currentSurface === 'grass' && speedMs > 9) {
-        this.particles.spawnDriftSmoke(rw2.x, rw2.y, rw2.z, [0.56, 0.49, 0.34]);
-        this.particles.spawnDriftSmoke(rw3.x, rw3.y, rw3.z, [0.56, 0.49, 0.34]);
-      } else if (this.vehicle.isDrifting) {
-        this.particles.spawnDriftSmoke(rw2.x, rw2.y, rw2.z);
-        this.particles.spawnDriftSmoke(rw3.x, rw3.y, rw3.z);
+    // 1. Per-Wheel Cross-System Surface VFX, Audio Metrics & Mud Grime
+    let peakSlipRatio = 0;
+    let peakSlipAngle = 0;
+    let dominantSurfaceId: SurfaceMaterialID =
+      v.currentSurface === 'water' ? 'water' : v.currentSurface === 'grass' ? 'grass' : v.currentSurface === 'sidewalk' ? 'concrete' : 'dry_asphalt';
+    let bestLoad = -1;
+    let kerbIntensity = 0;
+    let hasDirtSurface = false;
+    let hasWaterSurface = false;
+    let hasWetSurface = false;
+    const raining = this.settings.get().weather === 'rain';
+
+    for (let wIdx = 0; wIdx < 4; wIdx++) {
+      const w = v.wheels[wIdx];
+      const wa = this.wheelAudioScratch[wIdx];
+      wa.grounded = w.grounded;
+      wa.isFront = w.isFront;
+      wa.isLeft = w.sideSign < 0;
+      wa.slipRatio = w.slipRatio;
+      wa.slipAngleRad = w.slipAngleRad;
+      wa.normalLoadN = w.normalLoadN;
+      wa.surfaceId = w.surfaceId;
+      if (!w.grounded) continue;
+
+      const sId = w.surfaceId;
+      const matSpec = SURFACE_MATERIAL_SPECS[sId];
+      peakSlipRatio = Math.max(peakSlipRatio, Math.abs(w.slipRatio));
+      peakSlipAngle = Math.max(peakSlipAngle, Math.abs(w.slipAngleRad));
+      if (w.normalLoadN > bestLoad) {
+        bestLoad = w.normalLoadN;
+        dominantSurfaceId = sId;
+      }
+      if (sId === 'rumble_strip' && speedMs > 2) {
+        kerbIntensity = Math.max(kerbIntensity, clamp(speedMs / 25, 0.2, 1));
+      }
+      if (sId === 'gravel' || sId === 'sand' || sId === 'grass') hasDirtSurface = true;
+      else if (sId === 'water') hasWaterSurface = true;
+      else if (sId === 'wet_tarmac') hasWetSurface = true;
+
+      if (speedMs > 4) {
+        const { x: hx, y: hy, z: hz } = w.worldHitPoint;
+        const vfx = matSpec.vfxLayer;
+        if (vfx === 'water_spray') {
+          if (sId === 'water') {
+            this.particles.spawnWaterSpray(hx, hy, hz, v.velocity.x, v.velocity.z);
+            if (speedMs > 6 && !w.isFront) {
+              this.particles.spawnDriftSmoke(hx, hy, hz, [0.74, 0.88, 1.0]);
+            }
+          } else if (speedMs > 7 && Math.random() < 0.72) {
+            this.particles.spawnWaterSpray(hx, hy, hz, v.velocity.x, v.velocity.z);
+          }
+        } else if (vfx === 'dirt_plume') {
+          if (Math.abs(w.slipRatio) > 0.12 || Math.abs(w.slipAngleRad) > 0.14 || speedMs > 8) {
+            this.particles.spawnDirtPlume(hx, hy, hz, v.velocity.x, v.velocity.z);
+          }
+        } else if (vfx === 'sand_plume') {
+          if (Math.abs(w.slipRatio) > 0.12 || Math.abs(w.slipAngleRad) > 0.14 || speedMs > 7.5) {
+            this.particles.spawnSandPlume(hx, hy, hz, v.velocity.x, v.velocity.z);
+          }
+        } else if (vfx === 'grass_clods') {
+          if (v.isDrifting || Math.abs(w.slipRatio) > 0.14 || speedMs > 9) {
+            this.particles.spawnGrassClods(hx, hy, hz, v.velocity.x, v.velocity.z);
+          }
+        } else if (vfx === 'tire_smoke') {
+          const slipping = v.isDrifting || Math.abs(w.slipRatio) > 0.28 || Math.abs(w.slipAngleRad) > 0.24;
+          if (slipping && (!w.isFront || Math.abs(w.slipRatio) > 0.28) && speedMs > 5.5) {
+            this.particles.spawnDriftSmoke(hx, hy, hz);
+            const headingYaw = Math.atan2(-v.velocity.x, -v.velocity.z);
+            this.decals.addTrack(hx, hy, hz, headingYaw, Math.max(0.45, speedMs * dt * 1.4), 0.26, 0.06, 0.06, 0.07, 0.65);
+          } else if (raining && speedMs > 8 && !w.isFront && Math.random() < 0.65) {
+            this.particles.spawnWaterSpray(hx, hy, hz, v.velocity.x, v.velocity.z);
+          }
+        }
+        if ((sId === 'gravel' || sId === 'sand' || sId === 'grass') && speedMs > 6.5 && (v.isDrifting || Math.abs(w.slipRatio) > 0.14)) {
+          const headingYaw = Math.atan2(-v.velocity.x, -v.velocity.z);
+          this.decals.addTrack(hx, hy, hz, headingYaw, Math.max(0.45, speedMs * dt * 1.3), 0.28, 0.22, 0.17, 0.12, 0.48);
+        }
       }
     }
 
-    if (this.vehicle.health < 72 && Math.random() < 0.42) {
+    if (hasWaterSurface) {
+      this.mudGrime = Math.max(0, this.mudGrime - dt * 0.55);
+    } else if (hasDirtSurface) {
+      this.mudGrime = Math.min(1, this.mudGrime + dt * 0.085 * clamp(speedMs / 12, 0, 1));
+    } else if (hasWetSurface || raining) {
+      this.mudGrime = Math.min(0.45, this.mudGrime + dt * 0.025 * clamp(speedMs / 14, 0, 1));
+    }
+    this.playerVisual.bodyRenderItem.mudGrime = this.mudGrime;
+
+    if ((v.health < 72 || v.engineHeat > 0.65 || v.engineHealth < 85) && Math.random() < 0.45) {
       const fwd = vec3.create();
-      quat.getForward(fwd, this.vehicle.rotation);
+      quat.getForward(fwd, v.rotation);
+      const integrityFrac = Math.min(v.health, v.engineHealth) / v.maxHealth;
       this.particles.spawnDamageSmoke(
-        this.vehicle.position.x + fwd.x * (this.vehicle.config.halfLength * 0.6),
-        this.vehicle.position.y + 0.3,
-        this.vehicle.position.z + fwd.z * (this.vehicle.config.halfLength * 0.6),
-        this.vehicle.health / this.vehicle.maxHealth,
+        v.position.x + fwd.x * (v.config.halfLength * 0.6),
+        v.position.y + 0.3,
+        v.position.z + fwd.z * (v.config.halfLength * 0.6),
+        v.engineHeat > 0.85 ? Math.min(integrityFrac, 0.35) : integrityFrac,
       );
     }
 
-    if (this.vehicle.lastImpactDeltaV > 4.2) {
+    policeSmoke(this.ecs, this.camera.position, this.puffDamageSmoke);
+
+    if (v.isNitroActive && Math.random() < 0.85) {
+      quat.getForward(this.acousticFwdScratch, v.rotation);
+      const rx = -this.acousticFwdScratch.z;
+      const rz = this.acousticFwdScratch.x;
+      const rearDist = v.config.halfLength + 0.14;
+      for (const side of [-0.42, 0.42]) {
+        const px = v.position.x - this.acousticFwdScratch.x * rearDist + rx * side;
+        const pz = v.position.z - this.acousticFwdScratch.z * rearDist + rz * side;
+        this.particles.spawn(
+          px,
+          v.position.y + 0.22,
+          pz,
+          -this.acousticFwdScratch.x * (5 + Math.random() * 3),
+          0.15 + Math.random() * 0.35,
+          -this.acousticFwdScratch.z * (5 + Math.random() * 3),
+          0.18,
+          0.18,
+          0.22,
+          [0.32, 0.78, 1.0, 0.95],
+          0.12,
+          0,
+        );
+      }
+    }
+
+    if (v.lastWallMaterial !== null && v.lastScrapeIntensity > 0.08) {
       this.particles.spawnSparks(
-        this.vehicle.lastImpactPoint.x || this.vehicle.position.x,
-        this.vehicle.lastImpactPoint.y || this.vehicle.position.y,
-        this.vehicle.lastImpactPoint.z || this.vehicle.position.z,
-        Math.min(12, Math.round(this.vehicle.lastImpactDeltaV * 0.8)),
+        v.lastImpactPoint.x || v.position.x,
+        v.lastImpactPoint.y || v.position.y,
+        v.lastImpactPoint.z || v.position.z,
+        Math.min(6, Math.max(1, Math.round(v.lastScrapeIntensity * 5))),
+      );
+    }
+
+    if (v.lastPartDetachments.length > 0) {
+      const fwd = vec3.create();
+      quat.getForward(fwd, v.rotation);
+      for (const partKey of v.lastPartDetachments) {
+        const signZ = partKey === 'frontBumper' || partKey === 'hood' ? 1 : -1;
+        const bx = v.position.x + fwd.x * (v.config.halfLength * 0.7 * signZ);
+        const by = v.position.y + (partKey === 'spoiler' || partKey === 'hood' ? 0.55 : 0.1);
+        const bz = v.position.z + fwd.z * (v.config.halfLength * 0.7 * signZ);
+        for (let k = 0; k < 10; k++) {
+          this.particles.spawn(
+            bx + (Math.random() - 0.5) * 0.6,
+            by + Math.random() * 0.3,
+            bz + (Math.random() - 0.5) * 0.6,
+            v.velocity.x * 0.4 + (Math.random() - 0.5) * 9,
+            3.5 + Math.random() * 6,
+            v.velocity.z * 0.4 + (Math.random() - 0.5) * 9,
+            0.28,
+            0.14,
+            0.34,
+            k % 3 === 0 ? [0.22, 0.24, 0.28, 1] : [0.7, 0.22, 0.18, 1],
+            1.1,
+            -18,
+          );
+        }
+      }
+      this.audio.playSmash({ x: v.position.x, y: v.position.y, z: v.position.z });
+    }
+
+    if (v.lastImpactDeltaV > 4.2) {
+      this.particles.spawnSparks(
+        v.lastImpactPoint.x || v.position.x,
+        v.lastImpactPoint.y || v.position.y,
+        v.lastImpactPoint.z || v.position.z,
+        Math.min(12, Math.round(v.lastImpactDeltaV * 0.8)),
       );
       if (this.impactSoundCooldown <= 0) {
-        const at = this.vehicle.lastImpactPoint;
-        this.audio.playImpact(this.vehicle.lastImpactDeltaV / 22, at.x || at.y || at.z ? { x: at.x, y: at.y, z: at.z } : undefined);
+        const at = v.lastImpactPoint;
+        this.audio.playImpact(v.lastImpactDeltaV / 22, at.x || at.y || at.z ? { x: at.x, y: at.y, z: at.z } : undefined);
         this.impactSoundCooldown = 0.14;
       }
     }
@@ -978,20 +2006,66 @@ export class GameWorld {
     );
     this.particles.update(dt);
     this.particles.upload(this.renderer);
+    this.decals.upload(this.renderer);
 
-    // 2. Audio: the player's car, props knocked over, the world around the camera, the radio.
+    // 2. Audio: multi-RPM engine DSP, overrun backfires, camera EQ, tunnel/bridge reverb & per-wheel stereo acoustics.
     const drive = this.input.getDriveInputs();
-    const v = this.vehicle;
     if (v.propsSmashed > this.lastPropsSmashed) this.audio.playSmash({ x: v.position.x, y: v.position.y, z: v.position.z });
     this.lastPropsSmashed = v.propsSmashed;
+    const playerSpec = getVehicleArchetype(this.activeVehicleId);
+    const activeCustom = this.garage.getFor(this.activeVehicleId);
+    const activeTuning = activeCustom.tuning;
+    quat.getForward(this.acousticFwdScratch, v.rotation);
+    const acoustics = queryAcousticSpace(this.sim.city, v.position, this.acousticFwdScratch);
+    const isPerformanceKit = (v: ModularKitVariant): boolean => v === 'aero' || v === 'carbon';
+    const hasPerfKit =
+      isPerformanceKit(activeCustom.kits.spoiler) ||
+      isPerformanceKit(activeCustom.kits.hood) ||
+      isPerformanceKit(activeCustom.kits.frontBumper) ||
+      isPerformanceKit(activeCustom.kits.rearBumper);
+    const upgradeLevel =
+      Math.abs(activeTuning.gearRatio) > 0.08 || activeTuning.suspensionStiffness > 1.1 || hasPerfKit ? 2 : 0;
     this.audio.update({
-      engine: getVehicleArchetype(this.activeVehicleId).engineSound,
+      engine: playerSpec.engineSound,
       rpm: rpmNorm,
       throttle: drive.throttle,
       speedMs,
       skidding: v.isDrifting,
       surface: v.currentSurface,
       grounded: v.groundedCount > 0,
+      slipRatio: peakSlipRatio,
+      slipAngleRad: peakSlipAngle,
+      wheelSurfaceId: dominantSurfaceId,
+      kerbIntensity,
+      scrapeIntensity: v.lastScrapeIntensity,
+      dt,
+      gear: gearLabel,
+      cameraMode: this.chaseCam.mode,
+      upgradeLevel,
+      drivetrain: playerSpec.drivetrain,
+      acoustics,
+      wheelTelemetry: this.wheelAudioScratch,
+      onExhaustFlame: (intensity) => {
+        const rearX = v.position.x - this.acousticFwdScratch.x * (v.config.halfLength + 0.15);
+        const rearZ = v.position.z - this.acousticFwdScratch.z * (v.config.halfLength + 0.15);
+        const count = intensity > 0.7 ? 5 : 3;
+        for (let k = 0; k < count; k++) {
+          this.particles.spawn(
+            rearX + (Math.random() - 0.5) * 0.35,
+            v.position.y + 0.25,
+            rearZ + (Math.random() - 0.5) * 0.35,
+            -this.acousticFwdScratch.x * (3 + Math.random() * 2.5) + (Math.random() - 0.5) * 1.4,
+            0.3 + Math.random() * 0.9,
+            -this.acousticFwdScratch.z * (3 + Math.random() * 2.5) + (Math.random() - 0.5) * 1.4,
+            0.22,
+            0.22,
+            0.22,
+            k % 2 === 0 ? [1.0, 0.72, 0.2, 0.96] : [0.45, 0.74, 1.0, 0.92],
+            0.16,
+            0,
+          );
+        }
+      },
     });
     const cam = this.camera;
     this.audio.setListener(
@@ -1002,18 +2076,291 @@ export class GameWorld {
     this.audio.setMusicIntensity(musicIntensity(this.sim.anyPoliceChasing, speedMs));
   };
 
+  private readonly radioFwd = vec3.create();
+  private readonly puffDamageSmoke = (x: number, y: number, z: number, healthRatio: number): void => this.particles.spawnDamageSmoke(x, y, z, healthRatio);
+
+  private applyReplayPoses(_timeSec: number): void {
+    const rp = this.replayPlayer;
+    if (!rp) return;
+
+    const pPose = rp.getCarPose(0);
+    if (pPose) {
+      vec3.copy(this.vehicle.position, pPose.position);
+      vec3.copy(this.vehicle.prevPosition, pPose.position);
+      quat.copy(this.vehicle.rotation, pPose.rotation);
+      quat.copy(this.vehicle.prevRotation, pPose.rotation);
+      vec3.copy(this.vehicle.velocity, pPose.velocity);
+      vec3.copy(this.vehicle.angularVelocity, pPose.angularVelocity);
+      const speed = Math.hypot(pPose.velocity.x, pPose.velocity.z);
+      this.vehicle.forwardSpeedMs = speed;
+      this.vehicle.isDrifting = pPose.drifting;
+      this.vehicle.groundedCount = pPose.airborne ? 0 : 4;
+      this.vehicle.visualPitch = 0;
+      this.vehicle.visualRoll = 0;
+      this.vehicle.deformLevels[0] = pPose.deformLevels[0];
+      this.vehicle.deformLevels[1] = pPose.deformLevels[1];
+      this.vehicle.deformLevels[2] = pPose.deformLevels[2];
+      this.vehicle.deformLevels[3] = pPose.deformLevels[3];
+      this.vehicle.detachedParts.frontBumper = pPose.detachedFrontBumper;
+      this.vehicle.detachedParts.rearBumper = pPose.detachedRearBumper;
+      this.vehicle.detachedParts.spoiler = pPose.detachedSpoiler;
+      this.vehicle.detachedParts.hood = pPose.detachedHood;
+      for (let w = 0; w < 4; w++) {
+        const wh = this.vehicle.wheels[w];
+        wh.steerAngle = w < 2 ? pPose.steerRad : 0;
+        wh.spinAngle = pPose.wheelSpinRad;
+        wh.suspensionCompression = pPose.suspension[w];
+        wh.visualYOffset = wh.localOffset.y + (pPose.suspension[w] - 0.35) * 0.25;
+      }
+
+      const tf = this.ecs.getComponent(this.sim.playerEntity, TransformComponent);
+      if (tf) {
+        vec3.copy(tf.position, pPose.position);
+        vec3.copy(tf.prevPosition, pPose.position);
+        quat.copy(tf.rotation, pPose.rotation);
+        quat.copy(tf.prevRotation, pPose.rotation);
+      }
+      this.renderer.headlightPower = pPose.headlightsOn ? 1 : 0;
+      this.renderer.brakingIntensity = pPose.braking ? 0.95 : 0;
+    }
+
+    for (const [slot, eid] of this.replayEntities) {
+      const pose = rp.getCarPose(slot);
+      const remote = this.ecs.getComponent(eid, RemoteVehicleComponent);
+      const tf = this.ecs.getComponent(eid, TransformComponent);
+      if (!remote || !tf) continue;
+      if (!pose) {
+        remote.outOfBubble = true;
+        continue;
+      }
+      remote.outOfBubble = false;
+      remote.ghostAlpha = 1;
+      vec3.copy(tf.position, pose.position);
+      vec3.copy(tf.prevPosition, pose.position);
+      quat.copy(tf.rotation, pose.rotation);
+      quat.copy(tf.prevRotation, pose.rotation);
+      remote.steerRad = pose.steerRad;
+      remote.wheelSpinAngle = pose.wheelSpinRad;
+      remote.brake = pose.braking ? 1 : 0;
+      remote.headlightsOn = pose.headlightsOn;
+      remote.isDrifting = pose.drifting;
+      showDamage(remote, pose.deformLevels, rp.isWrecked(slot));
+    }
+  }
+
+  private triggerReplayEvents(events: readonly ReplayEventRecord[], timeSec: number): void {
+    const rp = this.replayPlayer;
+    if (!rp || events.length === 0) return;
+
+    for (let i = 0; i < events.length; i++) {
+      const ev = events[i];
+      if (ev.carSlot === this.replayFocusSlot && (ev.tag === 'collision' || ev.tag === 'partDetach' || ev.tag === 'exhaustBackfire')) {
+        this.replayLastDramaAt = timeSec;
+      }
+
+      switch (ev.tag) {
+        case 'collision':
+          this.particles.spawnSparks(ev.x, ev.y + 0.35, ev.z, Math.min(12, Math.max(4, Math.round(ev.intensity * 7))));
+          this.audio.playImpact(ev.intensity * 0.85, { x: ev.x, y: ev.y, z: ev.z });
+          break;
+        case 'sparks':
+          this.particles.spawnSparks(ev.x, ev.y + 0.25, ev.z, Math.min(8, Math.max(3, Math.round(ev.intensity * 5))));
+          break;
+        case 'tireSmokeBurst':
+          this.particles.spawnDriftSmoke(ev.x, ev.y, ev.z);
+          this.particles.spawnDriftSmoke(ev.x + 0.4, ev.y, ev.z - 0.3);
+          this.decals.addTrack(ev.x, ev.y + 0.02, ev.z, 0, 0.85, 0.28, 0.06, 0.06, 0.07, 0.65);
+          break;
+        case 'gearShift':
+          if (ev.carSlot === this.replayFocusSlot) {
+            this.audio.playGearShift(ev.intensity >= 0.8, { x: ev.x, y: ev.y, z: ev.z });
+          }
+          break;
+        case 'exhaustBackfire': {
+          const pose = rp.getCarPose(ev.carSlot);
+          let bx = ev.x;
+          let bz = ev.z;
+          if (pose) {
+            const fwd = vec3.create();
+            quat.getForward(fwd, pose.rotation);
+            bx = pose.position.x - fwd.x * 2.1;
+            bz = pose.position.z - fwd.z * 2.1;
+          }
+          for (let k = 0; k < 4; k++) {
+            this.particles.spawn(
+              bx + (Math.random() - 0.5) * 0.25,
+              ev.y + 0.28,
+              bz + (Math.random() - 0.5) * 0.25,
+              (Math.random() - 0.5) * 2.5,
+              0.7 + Math.random() * 1.2,
+              (Math.random() - 0.5) * 2.5,
+              0.24,
+              0.24,
+              0.24,
+              k % 2 === 0 ? [1.0, 0.68, 0.16, 0.96] : [0.95, 0.35, 0.08, 0.9],
+              0.18,
+              0,
+            );
+          }
+          this.audio.playExhaustBackfire({ x: bx, y: ev.y, z: bz }, ev.intensity);
+          break;
+        }
+        case 'partDetach':
+          for (let k = 0; k < 8; k++) {
+            this.particles.spawn(
+              ev.x + (Math.random() - 0.5) * 0.6,
+              ev.y + 0.3 + Math.random() * 0.3,
+              ev.z + (Math.random() - 0.5) * 0.6,
+              (Math.random() - 0.5) * 8,
+              3 + Math.random() * 5,
+              (Math.random() - 0.5) * 8,
+              0.26,
+              0.14,
+              0.32,
+              k % 2 === 0 ? [0.22, 0.24, 0.28, 1] : [0.75, 0.25, 0.18, 1],
+              0.9,
+              -18,
+            );
+          }
+          this.audio.playSmash({ x: ev.x, y: ev.y, z: ev.z });
+          break;
+      }
+    }
+  }
+
+  private updateReplayDirector(dt: number): void {
+    const rp = this.replayPlayer;
+    if (!rp) return;
+    const focusPose = rp.getCarPose(this.replayFocusSlot) ?? rp.getCarPose(0);
+    if (!focusPose) return;
+
+    this.replayOtherCarsScratch.length = 0;
+    const roster = rp.getRoster();
+    for (let i = 0; i < roster.length; i++) {
+      const s = roster[i].slot;
+      if (s === focusPose.slot) continue;
+      const op = rp.getCarPose(s);
+      if (op) this.replayOtherCarsScratch.push(op);
+    }
+
+    const shot = this.replayDirector.update({
+      timeSec: rp.currentTimeSec,
+      dt,
+      focusPose,
+      otherCars: this.replayOtherCarsScratch,
+      recentDramaAgeSec: Math.abs(rp.currentTimeSec - this.replayLastDramaAt),
+      groundHeightAt: (x, z, hintY) => this.sim.city.groundHeightAt(x, z, hintY),
+    });
+    this.replayShotKind = shot.shot;
+    this.replayShotCaption = shot.caption;
+    this.chaseCam.setReplayOverride(shot.position, shot.target, shot.fovDeg);
+  }
+
+  private stepReplayTheatre(dt: number): void {
+    const rp = this.replayPlayer;
+    if (!rp) return;
+
+    const { timeSec, events } = rp.stepPlayback(dt);
+    this.applyReplayPoses(timeSec);
+    if (events.length > 0) {
+      this.triggerReplayEvents(events, timeSec);
+    }
+    this.updateReplayDirector(rp.playing ? Math.abs(dt * rp.playbackSpeed) : 0);
+
+    const stepDelta = rp.playing ? Math.abs(dt * rp.playbackSpeed) : 0;
+    if (rp.playing && rp.playbackSpeed < 0) {
+      this.particles.stepReverse(stepDelta);
+    } else if (stepDelta > 0) {
+      replayWreckSmoke(this.ecs, this.camera.position, this.puffDamageSmoke);
+      this.particles.update(stepDelta);
+    }
+    this.particles.upload(this.renderer);
+    this.decals.upload(this.renderer);
+    this.city.updateVisuals(this.elapsedTime + timeSec);
+    this.city.updatePropInstances(1);
+
+    const focusPose = rp.getCarPose(this.replayFocusSlot) ?? rp.getCarPose(0);
+    const focusRoster = rp.getRoster().find((r) => r.slot === (focusPose?.slot ?? 0));
+    const focusSpec = findVehicleSpec(focusRoster?.vehicleId ?? this.activeVehicleId) ?? getVehicleArchetype(this.activeVehicleId);
+    if (focusPose && rp.playing) {
+      const speedMs = Math.hypot(focusPose.velocity.x, focusPose.velocity.z);
+      const gear = computeGearAndRpm(
+        { forwardSpeedMs: speedMs, transmissionMode: 'auto', manualGear: 1, config: { topSpeedMs: focusSpec.topSpeedMs } },
+        speedMs > 2 ? 0.8 : 0,
+      );
+      this.lastRpmNorm = gear.rpmNorm;
+      quat.getForward(this.acousticFwdScratch, focusPose.rotation);
+      const replayAcoustics = queryAcousticSpace(this.sim.city, focusPose.position, this.acousticFwdScratch);
+      this.audio.update({
+        engine: focusSpec.engineSound,
+        rpm: gear.rpmNorm,
+        throttle: speedMs > 2 ? 0.75 : 0.05,
+        speedMs,
+        skidding: focusPose.drifting,
+        surface: 'asphalt',
+        grounded: !focusPose.airborne,
+        dt: stepDelta,
+        gear: gear.gear,
+        cameraMode: this.replayShotKind === 'bumper' ? 'bumper' : 'chase',
+        drivetrain: focusSpec.drivetrain,
+        acoustics: replayAcoustics,
+      });
+    } else {
+      this.audio.update(idleDrive(focusSpec.engineSound));
+    }
+    const cam = this.camera;
+    this.audio.setListener(
+      cam.position.x, cam.position.y, cam.position.z,
+      cam.target.x - cam.position.x, cam.target.y - cam.position.y, cam.target.z - cam.position.z,
+    );
+    this.audio.updateEmitters([]);
+  }
+
   private readonly render = (alpha: number, fps: number, frameDt: number): void => {
     this.lastFps = fps;
     this.ecs.stepRender(alpha, frameDt, this.elapsedTime);
 
+    const rateHz = this.replayPlayer || this.fastTravel.active || this.rewinding || this.swapBannerTimer > 0 ? 30 : GameWorld.TELEMETRY_HZ;
     this.hudEmitAccum += frameDt;
-    if (this.hudEmitAccum >= 1 / GameWorld.TELEMETRY_HZ) {
+    if (this.hudEmitAccum >= 1 / rateHz) {
       this.hudEmitAccum = 0;
       this.emitTelemetry();
     }
   };
 
+  /** The places in the race being driven, against AI rivals or the room's players; null outside one. */
+  private raceStandings(): StandingRow[] | null {
+    const { missions } = this;
+    const { position } = this.vehicle;
+    const mission = missions.getCurrentMission();
+    const status = this.realtime.getStatus();
+    if (this.onlineRace.racing) {
+      const { race } = status;
+      const peers = status.peers.flatMap((p) => (p.lastSnapshot ? [{ peerId: p.peerId, x: p.lastSnapshot.position.x, z: p.lastSnapshot.position.z }] : []));
+      const racers = onlineRacers(race, status.localPeerId, missions.course, position, peers);
+      const running = race?.phase === 'racing' ? performance.now() - status.raceReceivedAt : 0;
+      return this.standings.update(`online:${mission.id}`, ((race?.elapsedMs ?? 0) + running) / 1000, racers, true);
+    }
+    // Over: the list stays as it was at the line, as long as the result does.
+    if (missions.state !== 'idle' && missions.state !== 'active') return missions.resultShown ? this.standings.current : null;
+    const racers: Racer[] = [];
+    if (mission.hasRivals && this.sim.rivals.enabled) {
+      for (const id of this.ecs.query(RivalBrainComponent, KinematicBodyComponent)) {
+        const r = this.ecs.requireComponent(id, RivalBrainComponent);
+        if (!r.racesIn(mission.carClass)) continue;
+        const at = this.ecs.requireComponent(id, KinematicBodyComponent).body.position;
+        racers.push({ id: String(id), name: r.name, me: false, distanceM: courseDistance(missions.course, r, at.x, at.z), finishSec: r.finished ? r.lastGateTime : null });
+      }
+      const name = getVehicleArchetype(this.activeVehicleId).name;
+      racers.push({ id: 'me', name, me: true, distanceM: missions.playerCourseDistance(position.x, position.z), finishSec: null });
+    }
+    return this.standings.update(mission.id, missions.elapsed, racers);
+  }
+
   private emitTelemetry(): void {
+    const rp = this.replayPlayer;
+    const fp = this.sim.raceReplay.getMemoryFootprint();
+    const focusRoster = rp?.getRoster().find((r) => r.slot === this.replayFocusSlot);
     this.events.emit(
       'TELEMETRY',
       buildTelemetry({
@@ -1025,12 +2372,44 @@ export class GameWorld {
         missions: this.missions,
         city: this.city,
         progression: this.progression,
+        garage: this.garage.getFor(this.activeVehicleId),
+        stickShiftMode: this.sim.stickShiftMode,
         policeChasing: this.sim.anyPoliceChasing,
+        policeSearching: this.sim.policeSearching,
         sinking: this.sim.sinking,
+        busted: this.sim.busted,
+        bustLeftSec: this.sim.bustLeftSec,
         topSpeedKmh: this.topSpeedKmh,
         fps: this.lastFps,
         drawCalls: this.renderer.lastDrawCalls,
         timeTrial: this.timeTrial.state,
+        standings: this.raceStandings(),
+        menuLock: this.menuLock,
+        rewinding: this.rewinding,
+        rewindAvailableSec: this.sim.rewind.availableSeconds,
+        rewindCursorSec: this.sim.rewind.rewindCursorSeconds,
+        rewindDurationSec: this.sim.rewind.durationSec,
+        fastTravelActive: this.fastTravel.active,
+        fastTravelFade: this.fastTravel.fade,
+        fastTravelLabel: this.fastTravel.target?.label ?? null,
+        fastTravelProgress: this.fastTravel.readinessProgress,
+        carSwapping: this.swapBannerTimer > 0,
+        roamers: this.sim.getRoamerSummary(),
+        replayAvailable: this.canOpenReplayTheatre,
+        replayActive: rp !== null,
+        replayPlaying: rp?.playing ?? false,
+        replayTimeSec: rp?.currentTimeSec ?? 0,
+        replayDurationSec: rp ? rp.durationSec : fp.durationSec,
+        replaySpeed: rp?.playbackSpeed ?? 1,
+        replayCameraMode: this.replayDirector.mode,
+        replayDirectorShot: this.replayShotKind,
+        replayDirectorCaption: this.replayShotCaption,
+        replayFocusSlot: this.replayFocusSlot,
+        replayFocusName: focusRoster?.name ?? getVehicleArchetype(this.activeVehicleId).name,
+        replayCarCount: rp ? rp.getRoster().length : this.sim.raceReplay.carCount,
+        replayEventCount: rp ? rp.data.events.length : this.sim.raceReplay.eventCount,
+        replayMemoryKb: Math.max(1, Math.round(fp.totalBytes / 1024)),
+        replayCars: this.replayCarsSummary,
       }),
     );
   }

@@ -11,6 +11,55 @@ export class ChaseCameraController {
   public wideFov = false;
   private smoothedYawForward = vec3.create(0, 0, -1);
   private initialized = false;
+  private swapCutRemaining = 0;
+  private swapCutDuration = 0.68;
+  private overrideActive = false;
+  private readonly overridePos = vec3.create();
+  private readonly overrideTarget = vec3.create();
+  private overrideFovDeg = 64;
+  private replayOverrideActive = false;
+  private readonly replayPos = vec3.create();
+  private readonly replayTarget = vec3.create();
+  private replayFovDeg = 58;
+
+  public get isOverridden(): boolean {
+    return this.overrideActive || this.replayOverrideActive;
+  }
+
+  public triggerSwapCut(durationSec = 0.68): void {
+    this.swapCutDuration = Math.max(0.2, durationSec);
+    this.swapCutRemaining = this.swapCutDuration;
+  }
+
+  public setFastTravelOverride(
+    pos: Readonly<Vec3> | null,
+    target: Readonly<Vec3> | null,
+    fovDeg = 66,
+  ): void {
+    if (!pos || !target) {
+      this.overrideActive = false;
+      return;
+    }
+    this.overrideActive = true;
+    vec3.copy(this.overridePos, pos);
+    vec3.copy(this.overrideTarget, target);
+    this.overrideFovDeg = fovDeg;
+  }
+
+  public setReplayOverride(
+    pos: Readonly<Vec3> | null,
+    target: Readonly<Vec3> | null,
+    fovDeg = 58,
+  ): void {
+    if (!pos || !target) {
+      this.replayOverrideActive = false;
+      return;
+    }
+    this.replayOverrideActive = true;
+    vec3.copy(this.replayPos, pos);
+    vec3.copy(this.replayTarget, target);
+    this.replayFovDeg = fovDeg;
+  }
 
   public cycleMode(): CameraMode {
     const idx = CAMERA_MODES.indexOf(this.mode);
@@ -42,8 +91,47 @@ export class ChaseCameraController {
   }
 
   public update(camera: Camera, vehicle: RaycastVehicle, interpPos: Readonly<Vec3>, dt: number): void {
+    if (this.replayOverrideActive) {
+      vec3.copy(camera.position, this.replayPos);
+      vec3.copy(camera.target, this.replayTarget);
+      camera.fovDeg = this.replayFovDeg;
+      camera.updateMatrices();
+      return;
+    }
+
+    if (this.overrideActive) {
+      vec3.copy(camera.position, this.overridePos);
+      vec3.copy(camera.target, this.overrideTarget);
+      camera.fovDeg = this.overrideFovDeg;
+      camera.updateMatrices();
+      return;
+    }
+
     if (!this.initialized) {
       this.snapToVehicle(camera, vehicle);
+      return;
+    }
+
+    if (this.swapCutRemaining > 0) {
+      this.swapCutRemaining = Math.max(0, this.swapCutRemaining - dt);
+      const u = 1 - this.swapCutRemaining / this.swapCutDuration;
+      const arc = Math.sin(u * Math.PI);
+      const baseFwd = vec3.create();
+      quat.getForward(baseFwd, vehicle.rotation);
+      baseFwd.y = 0;
+      if (vec3.lenSq(baseFwd) < 0.01) vec3.set(baseFwd, 0, 0, -1);
+      else vec3.normalize(baseFwd, baseFwd);
+      const angle = arc * 0.58; // ~33° showcase push-in sweep
+      const ca = Math.cos(angle);
+      const sa = Math.sin(angle);
+      const dirX = -baseFwd.x * ca + baseFwd.z * sa;
+      const dirZ = -baseFwd.x * sa - baseFwd.z * ca;
+      const radius = lerp(7.4, 5.6, arc) + Math.max(0, vehicle.config.halfLength - 2.15) * 1.25;
+      const camHeight = lerp(2.85, 2.25, arc) + Math.max(0, vehicle.config.halfHeight - 0.44) * 1.8;
+      vec3.set(camera.position, interpPos.x + dirX * radius, Math.max(1.2, interpPos.y + camHeight), interpPos.z + dirZ * radius);
+      vec3.set(camera.target, interpPos.x, interpPos.y + 0.9, interpPos.z);
+      camera.fovDeg = damp(camera.fovDeg, (this.wideFov ? 72 : 58), 10, dt);
+      camera.updateMatrices();
       return;
     }
 
@@ -65,7 +153,7 @@ export class ChaseCameraController {
     }
 
     const speedRatio = clamp(horizSpeed / vehicle.config.topSpeedMs, 0, 1);
-    const fovBonus = this.wideFov ? 14 : 0;
+    const fovBonus = (this.wideFov ? 14 : 0) + (vehicle.isNitroActive ? 7.5 : 0);
 
     if (this.mode === 'hood' || this.mode === 'cockpit') {
       const up = vec3.create();

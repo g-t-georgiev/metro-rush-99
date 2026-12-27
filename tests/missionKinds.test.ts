@@ -29,7 +29,9 @@ const base: Omit<MissionDefinition, 'id' | 'kind'> = {
 };
 
 function manager(def: Partial<MissionDefinition> & Pick<MissionDefinition, 'kind'>): MissionManager {
-  return new MissionManager([{ ...base, id: 'm', ...def } as MissionDefinition]);
+  const m = new MissionManager([{ ...base, id: 'm', ...def } as MissionDefinition]);
+  m.startMissionById('m', 0);
+  return m;
 }
 
 function run(m: MissionManager, seconds: number, world: Partial<MissionWorldState> = {}, pos = ORIGIN): void {

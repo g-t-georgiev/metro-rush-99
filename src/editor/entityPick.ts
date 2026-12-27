@@ -43,63 +43,67 @@ const LAYER: Record<string, number> = {
 
 /** Every entity's outline. Structures use their `size` or the prefab's; a `repeat` row outlines each copy. */
 export function entityOutlines(doc: LevelDoc, catalog: ContentCatalog): EntityOutline[] {
+  return (doc.entities ?? []).map((_, index) => entityOutline(doc, catalog, index));
+}
+
+/** One entity's outline, for the few that move during a drag. */
+export function entityOutline(doc: LevelDoc, catalog: ContentCatalog, index: number): EntityOutline {
   const h = doc.bounds.halfExtent;
-  return (doc.entities ?? []).map((e, index) => {
-    const layer = LAYER[e.kind] ?? 5;
-    const shapes: EntityShape[] = [];
-    let height = 0;
-    switch (e.kind) {
-      case 'marker':
-        height = MARKER_HEIGHT_M;
-        shapes.push({ type: 'circle', x: e.at[0], z: e.at[2], r: e.radius ?? 0 });
-        break;
-      case 'water':
-        for (const p of 'points' in e ? [e.points] : channelPolygons(e.line, e.widthM)) shapes.push(polygonShape(p));
-        break;
-      case 'ground':
-      case 'zone': {
-        if ('points' in e) {
-          shapes.push(polygonShape(e.points));
-          break;
-        }
-        const [x0, z0, x1, z1] = e.rect;
-        shapes.push({ type: 'box', x: (x0 + x1) / 2, z: (z0 + z1) / 2, w: x1 - x0, d: z1 - z0, yawRad: 0 });
+  const e = doc.entities![index];
+  const layer = LAYER[e.kind] ?? 5;
+  const shapes: EntityShape[] = [];
+  let height = 0;
+  switch (e.kind) {
+    case 'marker':
+      height = MARKER_HEIGHT_M;
+      shapes.push({ type: 'circle', x: e.at[0], z: e.at[2], r: e.radius ?? 0 });
+      break;
+    case 'water':
+      for (const p of 'points' in e ? [e.points] : channelPolygons(e.line, e.widthM)) shapes.push(polygonShape(p));
+      break;
+    case 'ground':
+    case 'zone': {
+      if ('points' in e) {
+        shapes.push(polygonShape(e.points));
         break;
       }
-      case 'transit': {
-        const [x0, z0, x1, z1] = e.rect;
-        // The loop is a ring of track: pick it near its edges, not across its middle.
-        const t = 6;
-        shapes.push(
-          { type: 'box', x: (x0 + x1) / 2, z: z0, w: x1 - x0 + t, d: t, yawRad: 0 },
-          { type: 'box', x: (x0 + x1) / 2, z: z1, w: x1 - x0 + t, d: t, yawRad: 0 },
-          { type: 'box', x: x0, z: (z0 + z1) / 2, w: t, d: z1 - z0 + t, yawRad: 0 },
-          { type: 'box', x: x1, z: (z0 + z1) / 2, w: t, d: z1 - z0 + t, yawRad: 0 },
-        );
-        break;
-      }
-      case 'river':
-        shapes.push({ type: 'box', x: e.x, z: 0, w: e.widthM, d: h * 2, yawRad: 0 });
-        break;
-      case 'bridge':
-        shapes.push({ type: 'box', x: e.at[0], z: e.at[1], w: e.lengthM, d: e.widthM, yawRad: 0 });
-        break;
-      case 'drawbridge':
-        shapes.push({ type: 'box', x: e.at[0], z: e.at[1], w: e.leafLengthM * 2, d: e.widthM, yawRad: 0 });
-        break;
-      default: {
-        const prefab = catalog.get(ContentFormat.Structure, e.prefab);
-        const [w, hy, d] = e.size ?? prefab?.size ?? [4, 4, 4];
-        height = hy;
-        const count = e.repeat?.count ?? 1;
-        const step = e.repeat?.step ?? [0, 0, 0];
-        for (let i = 0; i < count; i++) {
-          shapes.push({ type: 'box', x: e.at[0] + step[0] * i, z: e.at[2] + step[2] * i, w, d, yawRad: e.yawRad ?? 0 });
-        }
+      const [x0, z0, x1, z1] = e.rect;
+      shapes.push({ type: 'box', x: (x0 + x1) / 2, z: (z0 + z1) / 2, w: x1 - x0, d: z1 - z0, yawRad: 0 });
+      break;
+    }
+    case 'transit': {
+      const [x0, z0, x1, z1] = e.rect;
+      // The loop is a ring of track: pick it near its edges, not across its middle.
+      const t = 6;
+      shapes.push(
+        { type: 'box', x: (x0 + x1) / 2, z: z0, w: x1 - x0 + t, d: t, yawRad: 0 },
+        { type: 'box', x: (x0 + x1) / 2, z: z1, w: x1 - x0 + t, d: t, yawRad: 0 },
+        { type: 'box', x: x0, z: (z0 + z1) / 2, w: t, d: z1 - z0 + t, yawRad: 0 },
+        { type: 'box', x: x1, z: (z0 + z1) / 2, w: t, d: z1 - z0 + t, yawRad: 0 },
+      );
+      break;
+    }
+    case 'river':
+      shapes.push({ type: 'box', x: e.x, z: 0, w: e.widthM, d: h * 2, yawRad: 0 });
+      break;
+    case 'bridge':
+      shapes.push({ type: 'box', x: e.at[0], z: e.at[1], w: e.lengthM, d: e.widthM, yawRad: 0 });
+      break;
+    case 'drawbridge':
+      shapes.push({ type: 'box', x: e.at[0], z: e.at[1], w: e.leafLengthM * 2, d: e.widthM, yawRad: 0 });
+      break;
+    default: {
+      const prefab = catalog.get(ContentFormat.Structure, e.prefab);
+      const [w, hy, d] = e.size ?? prefab?.size ?? [4, 4, 4];
+      height = hy;
+      const count = e.repeat?.count ?? 1;
+      const step = e.repeat?.step ?? [0, 0, 0];
+      for (let i = 0; i < count; i++) {
+        shapes.push({ type: 'box', x: e.at[0] + step[0] * i, z: e.at[2] + step[2] * i, w, d, yawRad: e.yawRad ?? 0 });
       }
     }
-    return { index, kind: e.kind, shapes, layer, height };
-  });
+  }
+  return { index, kind: e.kind, shapes, layer, height };
 }
 
 function polygonShape(points: Polygon): EntityShape {

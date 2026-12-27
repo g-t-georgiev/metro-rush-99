@@ -19,12 +19,14 @@ const WORK_DIR = path.resolve(
 );
 const BASE_PATH = (process.env.BASE_PATH || '').replace(/\/+$/, '');
 const SKIP = new Set(['HEAD', 'gh-pages']);
+/** Built as players get it. Every other branch is for play-tests and keeps the menu's test tools. */
+const RELEASE_BRANCH = 'main';
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
 
-function run(cmd, args, cwd) {
+function run(cmd, args, cwd, env = {}) {
   console.log(`$ ${cmd} ${args.join(' ')}`);
-  const res = spawnSync(cmd, args, { cwd, stdio: 'inherit' });
+  const res = spawnSync(cmd, args, { cwd, stdio: 'inherit', env: { ...process.env, ...env } });
   return res.status === 0;
 }
 
@@ -77,6 +79,7 @@ function main() {
         'bunx',
         ['vite', 'build', '--base', `${BASE_PATH}/b/${slug}/`, '--outDir', outDir, '--emptyOutDir'],
         wt,
+        { VITE_DEV_TOOLS: branch.name === RELEASE_BRANCH ? '' : '1' },
       ) &&
       fs.existsSync(path.join(outDir, 'index.html'));
     console.log('::endgroup::');

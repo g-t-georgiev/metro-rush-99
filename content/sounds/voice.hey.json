@@ -1,0 +1,35 @@
+{
+  "$schema": "../schema/sound.schema.json",
+  "format": "metro-rush/sound",
+  "version": 1,
+  "id": "voice.hey",
+  "bus": "sfx",
+  "gain": 0.32,
+  "voices": [
+    {
+      "source": {"type": "oscillator", "wave": "sawtooth", "freqHz": 210, "jitterCents": 60, "glide": {"toHz": 330, "ms": 190}},
+      "filter": {"type": "bandpass", "freqHz": 560, "q": 4},
+      "envelope": {"attackMs": 25, "decayMs": 190, "sustain": 0.7, "releaseMs": 110},
+      "gain": 1
+    },
+    {
+      "source": {"type": "oscillator", "wave": "sawtooth", "freqHz": 210, "jitterCents": 60, "glide": {"toHz": 330, "ms": 190}},
+      "filter": {"type": "bandpass", "freqHz": 1850, "q": 7},
+      "envelope": {"attackMs": 25, "decayMs": 190, "sustain": 0.7, "releaseMs": 110},
+      "gain": 0.6
+    },
+    {
+      "source": {"type": "oscillator", "wave": "sawtooth", "freqHz": 210, "jitterCents": 60, "glide": {"toHz": 330, "ms": 190}},
+      "filter": {"type": "bandpass", "freqHz": 2600, "q": 8},
+      "envelope": {"attackMs": 25, "decayMs": 190, "sustain": 0.7, "releaseMs": 110},
+      "gain": 0.3
+    },
+    {
+      "source": {"type": "noise", "color": "pink"},
+      "filter": {"type": "bandpass", "freqHz": 2600, "q": 1.5},
+      "envelope": {"attackMs": 10, "decayMs": 60, "sustain": 0.2, "releaseMs": 60},
+      "gain": 0.25
+    }
+  ],
+  "variants": {"pitch": [0.92, 1.1], "gain": [0.85, 1]}
+}

@@ -1,6 +1,15 @@
 import { z } from 'zod';
-import { CAR_CLASSES, ContentFormat, DIFFICULTY_TIERS, GROUND_SURFACES, MISSION_KINDS, ZONE_KINDS } from '../kinds';
+import {
+  CAR_CLASSES,
+  ContentFormat,
+  GROUND_SURFACES,
+  MISSION_KINDS,
+  SURFACE_MATERIAL_IDS,
+  ZONE_KINDS,
+} from '../kinds';
+import { missionMarkers, missionSteps, stepClashes, stepListFaults } from '../missionPlan';
 import { Finite, header, Id, NonNegative, Positive, Vec3 } from './common';
+import { ARREST_RESULTS, POLICE_ORDERS, PoliceShift, TimeLimit, WrittenStep } from './missionBlocks';
 import { STRUCTURE_KINDS } from './structure';
 
 /** A structure prefab placed in the level. */
@@ -105,6 +114,14 @@ const MarkerPlacement = z.strictObject({
   at: Vec3,
   yawRad: Finite.default(0),
   radius: Positive.optional().describe('trigger radius in metres, for checkpoints'),
+  /** Checkpoints: how the race gate here works, where the road does not already say it right. */
+  gate: z
+    .strictObject({
+      yawRad: Finite.optional().describe('the way through; from the road when left out'),
+      widthM: Positive.optional().describe("full width across; the road's when left out"),
+      anyWay: z.boolean().optional().describe('counts whichever way it is passed; only circuits mind when left out'),
+    })
+    .optional(),
   label: z.string().max(60).optional(),
 });
 
@@ -140,8 +157,8 @@ const Mission = z.strictObject({
   start: Id,
   /** Marker ids in order. */
   checkpoints: z.array(Id).default([]),
-  /** Seconds; 0 = unlimited. One number is the base, scaled per difficulty (amateur ×1.18, professional ×0.88); per-tier values are used as given. */
-  timeLimitSec: z.union([NonNegative, z.partialRecord(z.enum(DIFFICULTY_TIERS), NonNegative)]).default(0),
+  /** Seconds; 0 = unlimited. One number is the base, scaled by each difficulty's `timeFactor`; per-level values are used as given. */
+  timeLimitSec: TimeLimit.default(0),
   laps: Positive.int().optional(),
   rivals: z.boolean().optional(),
   /** A class race: only cars of this class may enter, and the rivals of this class race. */
@@ -153,6 +170,12 @@ const Mission = z.strictObject({
   copCount: Positive.int().max(8).optional(),
   /** Escape: seconds with no cop chasing that count as getting away. */
   escapeSec: Positive.optional(),
+  /** What the police do meanwhile; left out, they keep off closed streets and are as usual elsewhere. */
+  police: z.enum(POLICE_ORDERS).optional(),
+  /** Police this many steps harder (or easier, below 0) than the player's difficulty. */
+  policeShift: PoliceShift.optional(),
+  /** What being caught by the police leads to; left out, an escape is failed and nothing else has arrests. */
+  arrest: z.enum(['off', ...ARREST_RESULTS]).optional(),
   /** Stunt: points to reach. */
   targetScore: Positive.int().optional(),
   /** Tail: the car to follow; it drives the mission's checkpoints in order from its own start marker. */
@@ -168,6 +191,8 @@ const Mission = z.strictObject({
       minDistanceM: Positive.default(14),
     })
     .optional(),
+  /** Kind `steps`: what to do, in order. Each finished step is saved. */
+  steps: z.array(WrittenStep).min(2).optional(),
 });
 
 export const Level = z.strictObject({
@@ -211,12 +236,51 @@ export const Level = z.strictObject({
            * street, no lights of its own. `freeway`: merges and ramps without lights.
            */
           kind: z.enum(['street', 'local', 'freeway']).default('street'),
+          /** Traffic drives only from the first point to the last. Players may go either way. */
+          oneWay: z.boolean().optional(),
+          /** Cross-section banking angle in degrees (positive tilts inward/right). */
+          bankDeg: Finite.optional(),
+          /** Crown camber angle in degrees along road centerline. */
+          camberDeg: Finite.optional(),
+          /** Surface material tag for this road spline (defaults to `dry_asphalt`). */
+          surfaceId: z.enum(SURFACE_MATERIAL_IDS).optional(),
+          /** Procedural kerbs / rumble strips along spline edges (`none`, `inner`, `both`). */
+          kerbs: z.enum(['none', 'inner', 'both']).optional(),
+          /** Continuous procedural guardrails (`none`, `outer`, `both`). */
+          guardrails: z.enum(['none', 'outer', 'both']).optional(),
+          /** Extrude terrain blending skirts from road edges down to terrain heightfield. */
+          terrainSkirt: z.boolean().optional(),
+          /** Optional spline-scattered roadside prop prefab id & spacing in metres. */
+          scatter: z.strictObject({ prefab: Id, spacingM: Positive }).optional(),
         }),
       )
       .default([]),
     laneWidthM: Positive.optional(),
     speedLimitKmh: Positive.optional(),
   }),
+  /** Painted surface friction/grip zones for track & off-road authoring (PDF 01). */
+  surfaceZones: z
+    .array(
+      z.strictObject({
+        id: Id.optional(),
+        surfaceId: z.enum(SURFACE_MATERIAL_IDS),
+        frictionMul: Positive.optional(),
+        rollingResistance: NonNegative.optional(),
+        rect: Rect.optional(),
+        points: z.array(Point2).min(3).optional(),
+      }),
+    )
+    .optional(),
+  /** Real-world LiDAR / DEM elevation heightfield grid (`rows x cols` metres sampled from `-halfExtent`). */
+  elevation: z
+    .strictObject({
+      source: z.enum(['flat', 'dem-grid', 'lidar-samples']).default('flat'),
+      cellSizeM: Positive.default(40),
+      cols: Positive.int(),
+      rows: Positive.int(),
+      heightsM: z.array(Finite),
+    })
+    .optional(),
   entities: z.array(LevelEntity).default([]),
   population: z
     .strictObject({
@@ -231,6 +295,8 @@ export const Level = z.strictObject({
             name: z.string().min(1).max(30),
             prefab: Id,
             speedMs: Positive.describe('top racing speed, m/s'),
+            /** How they drive (`content/catalog/characters/`); without one, `steady`. */
+            character: Id.optional(),
             /** Races only in class races of this class; without one, in the open races. */
             class: z.enum(CAR_CLASSES).optional(),
           }),
@@ -294,6 +360,7 @@ export function checkLevelReferences(level: Level): LevelReferenceIssue[] {
 
   const missionIds = new Set<string>();
   level.missions.forEach((mission, i) => {
+    const before = issues.length;
     if (missionIds.has(mission.id)) issues.push({ path: ['missions', i, 'id'], message: `duplicate mission id "${mission.id}"` });
     missionIds.add(mission.id);
     if (!markers.has(mission.start)) {
@@ -318,6 +385,17 @@ export function checkLevelReferences(level: Level): LevelReferenceIssue[] {
       if (!mission.tail) issues.push({ path: ['missions', i, 'tail'], message: 'tail missions need "tail"' });
       else if (!markers.has(mission.tail.start)) issues.push({ path: ['missions', i, 'tail', 'start'], message: `no marker "${mission.tail.start}"` });
     }
+    for (const message of stepListFaults(mission)) issues.push({ path: ['missions', i, 'steps'], message });
+    (mission.steps ?? []).forEach((step, j) => {
+      for (const id of missionMarkers({ ...mission, checkpoints: [], tail: undefined, steps: [step] }).slice(1)) {
+        if (!markers.has(id)) issues.push({ path: ['missions', i, 'steps', j], message: `no marker "${id}"` });
+      }
+    });
+    // Blocks can only be judged once everything they are made of is there.
+    if (issues.length > before) return;
+    (missionSteps(mission) ?? []).forEach((step, j) => {
+      for (const message of stepClashes(step)) issues.push({ path: mission.steps ? ['missions', i, 'steps', j] : ['missions', i], message });
+    });
   });
   return issues;
 }
