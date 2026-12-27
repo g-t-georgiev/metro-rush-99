@@ -22,8 +22,10 @@ permissions:
 
 concurrency:
   group: pages
-  # A deployment stopped halfway shows as failed; only the newest waiting run is kept, and it rebuilds every branch.
+  # A deployment stopped halfway shows as failed, so runs go one at a time and the others wait their turn (up to 100).
+  # Without `queue: max` only the newest one waits, and GitHub cancels the one it replaces.
   cancel-in-progress: false
+  queue: max
 
 jobs:
   build:
