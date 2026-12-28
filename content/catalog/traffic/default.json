@@ -38,6 +38,7 @@
   },
   "routing": {
     "overKerbCost": 4,
+    "railCost": 40,
     "turnBackCost": 8
   }
 }
