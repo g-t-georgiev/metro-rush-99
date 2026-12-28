@@ -17,6 +17,13 @@ export const DifficultyLevel = z.strictObject({
   timeFactor: Positive.describe('times the base time limit of an event that gives one number for every level'),
   damageFactor: Positive.min(0.65).max(1.35).describe("times the damage a hit does to the player's car; the server takes no more or less than this range"),
   hideSec: Positive.max(MAX_HIDE_SEC).describe('in a mission to stay hidden, this long out of the police\'s sight wins it, s'),
+  makeWay: z
+    .strictObject({
+      honkM: Positive.describe('drivers right ahead who hear the player honk this near pull over, m'),
+      aheadSec: Positive.describe('or see the player come up on them, this long before they would meet, s'),
+      signalSec: NonNegative.describe('they signal for this long before they move, s'),
+    })
+    .describe('how readily drivers make way for the player'),
   rivals: z.strictObject({
     topSpeedFactor: Positive.describe("times the rival car's own race speed"),
     steadied: z.boolean().describe('their cars are held a little against sliding'),

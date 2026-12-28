@@ -221,8 +221,10 @@ export class TrafficBrainComponent extends Component {
   public yieldTimer = 0;
   /** Cooldown after yielding before reacting again so cars rejoin lane flow smoothly. */
   public yieldCooldown = 0;
-  /** Current extra right-hand lateral offset beyond `route.laneOffset` (m). */
+  /** How far right of `route.laneOffset` it means to be (m); below 0 is left. */
   public yieldOffset = 0;
+  /** Seconds it still only signals before it moves over. */
+  public yieldWait = 0;
   /** Getting out of the way of a car coming head on (see headOnThreat). */
   public dodging = false;
   /** Seconds spent stopped at a green light / box mouth (triggers anti-gridlock drain). */
