@@ -211,6 +211,18 @@ const sections = {
       legSec: Positive.describe('and take no longer than this from one junction to the next, s'),
       speedMs: Positive.describe('at this speed, m/s'),
       sightM: Positive.describe('they see the player from this near, if nothing is in the way, m'),
+      startM: z.tuple([Positive, Positive]).describe('it begins with that many cars on streets out of sight, no nearer than the first and no further than the second, m'),
+      bringSec: Positive.describe('they are put there this long before it begins, s'),
+      deadEndShare: Unit.describe('so much of the time they look into a dead end or yard next, not at a junction, 0..1'),
+      deadEnd: z
+        .strictObject({
+          offRoadM: NonNegative.describe('at least this far from any street, m'),
+          wallM: Positive.describe('walls count up to this far away, m'),
+          walls: z.number().int().min(1).max(8).describe('with walls in so many of the eight directions'),
+          speedMs: Positive.describe('they drive in at this speed, m/s'),
+          mostSec: Positive.describe('and give up after this long, s'),
+        })
+        .describe('what counts as one'),
     })
     .describe('missions to stay hidden: how eagerly the police look for a player nobody sees'),
   escape: z.strictObject({
