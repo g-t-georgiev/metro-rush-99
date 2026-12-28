@@ -195,7 +195,8 @@ export class PolicePursuitSystem extends System {
     s.calmSec = Math.max(0, s.calmSec - dt);
     s.noPinSec = Math.max(0, s.noPinSec - dt);
     s.recentImpactTimer = Math.max(0, s.recentImpactTimer - dt);
-    step.hunt = scene?.police === 'hunt' && missions?.state === 'active' && missions.elapsed >= s.tuning.hunt.headStartSec;
+    step.huntInSec = scene?.police === 'hunt' && missions?.state === 'active' ? s.tuning.hunt.headStartSec - missions.elapsed : Infinity;
+    step.hunt = step.huntInSec <= 0;
     step.immune = (player.config.archetypeId === 'interceptor_gt' || s.calmSec > 0 || scene?.police === 'off') && !step.escape && !step.hunt;
     step.loseAfterSec = step.escape ? s.tuning.escape.hiddenSec : atHeat(s.tuning.lose.hiddenSec, s.heatLevel);
     step.cops = world.query(PoliceBrainComponent, RouteFollowerComponent, KinematicBodyComponent, SteeringComponent, ActiveComponent);

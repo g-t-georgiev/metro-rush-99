@@ -37,6 +37,8 @@ export interface PoliceStep {
   escapeCops: number;
   /** They look for the player, whatever they did (PoliceHuntSystem). */
   hunt: boolean;
+  /** Seconds until they begin to; below 0 once they have, Infinity with nobody to look for. */
+  huntInSec: number;
   waiting: boolean;
   /** Nobody minds what the player does: in a police car, or just let go. */
   immune: boolean;
@@ -122,7 +124,7 @@ export class PoliceState {
   /** The player has stopped, and has not driven off since; never in an escape. */
   public playerStands = false;
   /** Reset by PolicePursuitSystem before the police systems run. */
-  public readonly step: PoliceStep = { cops: [], player: null!, playerId: -1, speedMs: 0, wasMs: 0, escape: null, escapeCops: 0, hunt: false, waiting: false, immune: false, loseAfterSec: 0, felt: false, teamed: false };
+  public readonly step: PoliceStep = { cops: [], player: null!, playerId: -1, speedMs: 0, wasMs: 0, escape: null, escapeCops: 0, hunt: false, huntInSec: Infinity, waiting: false, immune: false, loseAfterSec: 0, felt: false, teamed: false };
 
   public get difficulty(): DifficultyTier {
     return this.level;
@@ -150,6 +152,7 @@ export function joinChase(p: PoliceBrainComponent, loseAfterSec: number): void {
 /** Has a cop look and pick its way afresh. */
 export function replan(p: PoliceBrainComponent): void {
   p.route.length = 0;
+  p.lookIn = [];
   p.goingX = p.goingZ = p.turnSec = 0;
   p.replanSec = p.sightCheckSec = p.lookSec = 0;
 }

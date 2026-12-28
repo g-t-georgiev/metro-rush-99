@@ -339,6 +339,9 @@ export class PoliceBrainComponent extends Component {
   public searchLegSec = 0;
   /** How many such places it has been sent to since the player was last seen. */
   public searchLeg = 0;
+  /** The way into a dead end it looks into, from the street on, and where on it the cop is; back out once past the end. */
+  public lookIn: { x: number; z: number }[] = [];
+  public lookInStep = 0;
   /** After giving up, seconds left driving on to the last place. */
   public searchTimer = 0;
   /** Which side of the player it boxes in or nudges from: -1 left, 1 right. */

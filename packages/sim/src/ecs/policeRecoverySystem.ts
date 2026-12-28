@@ -26,6 +26,9 @@ export class PoliceRecoverySystem extends System {
   /** How many of an escape's cops are still to be put near the player. */
   private toCome = 0;
   private tries = 0;
+  /** How many cars are still to be put near a player who is about to be hunted, and whether that has begun. */
+  private toHunt = 0;
+  private huntNear = false;
   private readonly sightScratch: StaticCollider[] = [];
 
   constructor(private readonly police: PolicePursuitSystem) {
@@ -65,6 +68,7 @@ export class PoliceRecoverySystem extends System {
     const cops = world.query(PoliceBrainComponent, KinematicBodyComponent, ActiveComponent);
     if (!escape) this.toCome = 0;
     else if (this.waitSec === 0) this.bringOne(world, city, cops, escape, at, velocity);
+    this.bringHunters(world, city, cops, at, velocity);
     let onIt = 0;
     const enough = police.wantedCars;
     const near = cops.filter((id) => {
@@ -118,6 +122,37 @@ export class PoliceRecoverySystem extends System {
     if (!spot) return;
     this.join(world.requireComponent(idle, PoliceBrainComponent), world.requireComponent(idle, KinematicBodyComponent), spot);
     police.state.calls.push({ kind: 'sent', x: spot.x, z: spot.z });
+  }
+
+  /** Just before a hunt begins its cars are put on streets near the player, one a step. */
+  private bringHunters(world: ECSWorld, city: CitySim, cops: readonly EntityId[], at: Vec3, velocity: Vec3): void {
+    const { police } = this;
+    const { cars, bringSec, startM, speedMs } = police.tuning.hunt;
+    const { huntInSec } = police.state.step;
+    const soon = huntInSec <= bringSec;
+    if (soon && !this.huntNear) this.toHunt = cars;
+    this.huntNear = soon;
+    if (!soon || police.anyChasing) this.toHunt = 0;
+    if (this.toHunt === 0 || this.waitSec > 0) return;
+    const [minM, maxM] = startM;
+    const near = (id: EntityId) => {
+      const { position } = world.requireComponent(id, KinematicBodyComponent).body;
+      return Math.hypot(position.x - at.x, position.z - at.z) <= maxM;
+    };
+    const free = cops.filter((id) => {
+      const { wrecked, roadblock } = world.requireComponent(id, PoliceBrainComponent);
+      return !wrecked && !roadblock && world.requireComponent(id, ActiveComponent).active;
+    });
+    const id = free.filter(near).length >= cars ? undefined : free.find((c) => !near(c) && !this.seen(city, at, world.requireComponent(c, KinematicBodyComponent).body.position));
+    if (id === undefined) {
+      this.toHunt = 0;
+      return;
+    }
+    const spot = this.spot(world, city, at, velocity, minM, maxM);
+    if (!spot) return;
+    world.requireComponent(id, PoliceBrainComponent).offRoute = true;
+    this.place(world.requireComponent(id, KinematicBodyComponent), spot, speedMs);
+    this.toHunt--;
   }
 
   /**
