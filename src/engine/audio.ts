@@ -44,6 +44,7 @@ export const SoundCue = {
   RadioTune: 'radio-tune',
   PoliceRadio: 'police-radio',
   Spotted: 'spotted',
+  RaceOn: 'race-on',
   Horn: 'horn',
   Checkpoint: 'checkpoint',
   Finish: 'finish',
@@ -558,6 +559,11 @@ export class AudioEngine {
   /** Two short whoops of a siren: the police have seen the player. */
   public playSpotted(): void {
     this.playCue(SoundCue.Spotted);
+  }
+
+  /** A rising tone: a race with a street racer is on. */
+  public playRaceOn(): void {
+    this.playCue(SoundCue.RaceOn);
   }
 
   /** Preloads audio assets for a sound id or cue (used during garage vehicle hover). */

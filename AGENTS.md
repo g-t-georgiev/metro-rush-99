@@ -550,6 +550,11 @@ skill says something else, these rules win:
   (`src/ecs/spottedLookSystem.ts`, `glance` in `chaseCamera.ts`; numbers in
   `content/catalog/spotted/default.json`, format `metro-rush/spotted-look`). A setting turns siren and glance
   off (`SpottedPreference`), reduced motion the glance.
+  "Race them" begins the same way: the sound cue `race-on`, `RaceOnNotice` and a glance at the street racer
+  (`content/catalog/spotted/rival.json`).
+  Whom the player races is `racing` on a map marker (`collectMinimapMarkers`: rivals of a running event, the street
+  racer picked, the players of an online race). Both maps draw it as a pink diamond, `drawRacerMark`
+  (`src/ui/minimap/racerMark.ts`); all other marks are round.
   `PoliceRecoverySystem` puts cops left behind back on a street out of sight
   (or drops them when enough others are near) and wrecked ones back on patrol;
   it never moves a car in view. A wrecked cop (`PoliceBrainComponent.wrecked`)

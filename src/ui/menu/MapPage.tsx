@@ -15,6 +15,8 @@ import { clamp } from '@metro/sim/engine/math';
 import type { CityMapLayout } from '@metro/sim/game/cityBake';
 import { useGameEvent, useGameWorld } from '../../hooks';
 import { useTelemetry } from '../useTelemetry';
+import { HUD_COLORS } from '../hud/hudPainter';
+import { drawRacerMark } from '../minimap/racerMark';
 import { getStage, rectOnStage, toStage, useStage } from '../stage';
 import { LockNote } from './LockNote';
 import { OnlineNote } from './OnlineNote';
@@ -28,6 +30,9 @@ interface SnapTarget {
   snappedToRoad: boolean;
   label: string;
 }
+
+/** Places written as `x,z x,z`. */
+const placesIn = (text: string): Array<{ x: number; z: number }> => (text ? text.split(' ').map((p) => p.split(',').map(Number)).map(([x, z]) => ({ x, z })) : []);
 
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 6;
@@ -157,6 +162,9 @@ export function MapPage({ onDrive }: { onDrive: () => void }) {
     drawbridgeOpenRatio: s.drawbridgeOpenRatio,
     fastTravelActive: s.fastTravelActive,
     menuLock: s.menuLock,
+    // As text, so that the page is drawn again only when one of them has moved.
+    racers: [...s.aiMarkers, ...s.remotePeers].flatMap((c) => (c.racing ? [`${c.x.toFixed(1)},${c.z.toFixed(1)}`] : [])).join(' '),
+    raceFinish: s.roamers.challenge?.status === 'active' ? `${s.roamers.challenge.finishX},${s.roamers.challenge.finishZ}` : '',
   }));
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -448,7 +456,7 @@ export function MapPage({ onDrive }: { onDrive: () => void }) {
 
     const toPx = (wx: number, wz: number) => worldToMap(view, wx, wz);
 
-    // Glowing Magenta GPS Street Route Line (if active)
+    // The route, amber as on the small map
     if (t.gpsPath && t.gpsPath.length >= 2) {
       ctx.save();
       ctx.lineCap = 'round';
@@ -460,10 +468,10 @@ export function MapPage({ onDrive }: { onDrive: () => void }) {
         const pt = toPx(t.gpsPath[i].x, t.gpsPath[i].z);
         ctx.lineTo(pt.x, pt.y);
       }
-      ctx.strokeStyle = 'rgba(217, 70, 239, 0.35)';
+      ctx.strokeStyle = 'rgba(255, 192, 46, 0.35)';
       ctx.lineWidth = 6.5;
       ctx.stroke();
-      ctx.strokeStyle = '#e845ff';
+      ctx.strokeStyle = HUD_COLORS.accent;
       ctx.lineWidth = 2.6;
       ctx.stroke();
       ctx.restore();
@@ -485,9 +493,10 @@ export function MapPage({ onDrive }: { onDrive: () => void }) {
       ctx.fill();
     }
 
-    // Active mission target ring
-    if (t.mission.targetPosition && t.mission.status === 'active') {
-      const mp = toPx(t.mission.targetPosition.x, t.mission.targetPosition.z);
+    // Where to drive to: the next checkpoint, or the finish of a street race
+    const goal = t.mission.targetPosition && t.mission.status === 'active' ? t.mission.targetPosition : placesIn(t.raceFinish)[0];
+    if (goal) {
+      const mp = toPx(goal.x, goal.z);
       ctx.strokeStyle = 'rgba(251, 191, 36, 0.45)';
       ctx.lineWidth = 5;
       ctx.beginPath();
@@ -498,6 +507,12 @@ export function MapPage({ onDrive }: { onDrive: () => void }) {
       ctx.beginPath();
       ctx.arc(mp.x, mp.y, 6, 0, Math.PI * 2);
       ctx.stroke();
+    }
+
+    // The cars the player races
+    for (const car of placesIn(t.racers)) {
+      const p = toPx(car.x, car.z);
+      drawRacerMark(ctx, p.x, p.y, 7);
     }
 
     // Hovered fast-travel target reticle (only shown prominently when Drop Mode is active or hovering Quick Spots)

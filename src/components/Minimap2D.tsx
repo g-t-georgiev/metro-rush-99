@@ -4,6 +4,7 @@ import { MissionHudState } from '@metro/sim/game/missions';
 import type { RoutePoint } from '@metro/sim/game/roadRoute';
 import { MinimapAgentMarker, MinimapPeerPose } from '../game/telemetry';
 import { HUD_COLORS } from '../ui/hud/hudPainter';
+import { drawRacerMark } from '../ui/minimap/racerMark';
 import {
   angleDelta,
   isInsideRadar,
@@ -259,11 +260,11 @@ function drawRadar(
     ctx.restore();
   }
 
-  // Other cars are blue; the ones that matter are bigger, and a cop on the chase blinks.
+  // Other cars are blue; the ones that matter are bigger, and a cop on the chase blinks. Those the player races come last, on top.
   const flash = Math.floor(now / 180) % 2 === 0;
   for (const marker of p.aiMarkers) {
     const m = projectToRadar(view, marker.x, marker.z);
-    if (!isInsideRadar(view, m, -4)) continue;
+    if (marker.racing || !isInsideRadar(view, m, -4)) continue;
     if (marker.kind === 'traffic') {
       ctx.fillStyle = HUD_COLORS.dark;
       dot(ctx, m.x, m.y, 2.5);
@@ -292,9 +293,15 @@ function drawRadar(
 
   for (const peer of p.remotePeers) {
     const m = projectToRadar(view, peer.x, peer.z);
-    if (isInsideRadar(view, m, -4)) {
+    if (!peer.racing && isInsideRadar(view, m, -4)) {
       ringedMarker(ctx, m.x, m.y, 4.4, HUD_COLORS.others, HUD_COLORS.others);
     }
+  }
+
+  for (const car of [...p.aiMarkers, ...p.remotePeers]) {
+    if (!car.racing) continue;
+    const m = projectToRadar(view, car.x, car.z);
+    if (isInsideRadar(view, m, -4)) drawRacerMark(ctx, m.x, m.y, 6);
   }
 
   // Roamer challenge finish ring

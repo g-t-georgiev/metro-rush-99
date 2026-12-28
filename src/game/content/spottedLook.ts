@@ -1,11 +1,13 @@
 import { ContentFormat, type SpottedLook } from '@metro/content';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 
-function load(): SpottedLook {
-  const look = GAME_CONTENT.get(ContentFormat.SpottedLook, 'default');
-  if (!look) throw new Error('No spotted look "default" in content/catalog/spotted/');
+function load(id: string): SpottedLook {
+  const look = GAME_CONTENT.get(ContentFormat.SpottedLook, id);
+  if (!look) throw new Error(`No spotted look "${id}" in content/catalog/spotted/`);
   return look;
 }
 
 /** The look at the police car that spotted the player (`content/catalog/spotted/default.json`). */
-export const SPOTTED_LOOK: SpottedLook = load();
+export const SPOTTED_LOOK: SpottedLook = load('default');
+/** The look at the street racer the player has just picked to race (`content/catalog/spotted/rival.json`). */
+export const RIVAL_LOOK: SpottedLook = load('rival');

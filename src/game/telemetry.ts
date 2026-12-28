@@ -1,3 +1,4 @@
+import type { CarClass } from '@metro/content';
 import { ECSWorld } from '@metro/shared';
 import type { MixerVolumes } from './services/SettingsService';
 import {
@@ -49,6 +50,8 @@ export interface MinimapPeerPose {
   name: string;
   x: number;
   z: number;
+  /** In the race the player is in. */
+  racing?: boolean;
 }
 
 export interface MinimapAgentMarker {
@@ -56,6 +59,18 @@ export interface MinimapAgentMarker {
   z: number;
   kind: 'traffic' | 'police' | 'rival' | 'roamer' | 'train' | 'tail';
   chasing?: boolean;
+  /** In the race the player is in. */
+  racing?: boolean;
+}
+
+const RACING = { racing: true } as const;
+
+/** Whom the player races right now. */
+export interface RaceInProgress {
+  /** An event that AI rivals race in, for which class of cars (none: all of them). */
+  rivals?: { carClass?: CarClass } | null;
+  /** The players in the online race, by peer id. */
+  peers?: ReadonlySet<string>;
 }
 
 export interface ReplayCarSummary {
@@ -235,6 +250,7 @@ export function computeGearAndRpm(vehicle: GearboxView, throttle: number): GearR
 export function collectMinimapMarkers(
   ecs: ECSWorld,
   trainPose: { x: number; z: number },
+  race: Readonly<RaceInProgress> = {},
 ): { remotePeers: MinimapPeerPose[]; aiMarkers: MinimapAgentMarker[] } {
   const remotePeers: MinimapPeerPose[] = [];
   const remoteEntities = ecs.query(RemoteVehicleComponent, TransformComponent);
@@ -242,7 +258,7 @@ export function collectMinimapMarkers(
     const remote = ecs.requireComponent(remoteEntities[i], RemoteVehicleComponent);
     if (!remote.ghost && (remote.outOfBubble || remote.ghostAlpha <= 0.03)) continue;
     const tf = ecs.requireComponent(remoteEntities[i], TransformComponent);
-    remotePeers.push({ peerId: remote.peerId, name: remote.name, x: tf.position.x, z: tf.position.z });
+    remotePeers.push({ peerId: remote.peerId, name: remote.name, x: tf.position.x, z: tf.position.z, ...(!remote.ghost && race.peers?.has(remote.peerId) ? RACING : {}) });
   }
 
   const aiMarkers: MinimapAgentMarker[] = [{ x: trainPose.x, z: trainPose.z, kind: 'train' }];
@@ -257,9 +273,10 @@ export function collectMinimapMarkers(
       if (cop.wrecked) continue;
       aiMarkers.push({ x: position.x, z: position.z, kind: 'police', chasing: cop.chasing });
     } else if (ecs.hasComponent(id, RivalBrainComponent)) {
-      aiMarkers.push({ x: position.x, z: position.z, kind: 'rival' });
+      const racing = !!race.rivals && ecs.requireComponent(id, RivalBrainComponent).racesIn(race.rivals.carClass);
+      aiMarkers.push({ x: position.x, z: position.z, kind: 'rival', ...(racing ? RACING : {}) });
     } else if (ecs.hasComponent(id, RoamerBrainComponent)) {
-      aiMarkers.push({ x: position.x, z: position.z, kind: 'roamer' });
+      aiMarkers.push({ x: position.x, z: position.z, kind: 'roamer', ...(ecs.requireComponent(id, RoamerBrainComponent).challenged ? RACING : {}) });
     } else if (ecs.hasComponent(id, TailTargetComponent)) {
       aiMarkers.push({ x: position.x, z: position.z, kind: 'tail' });
     } else if (ecs.hasComponent(id, TrafficBrainComponent)) {
@@ -312,6 +329,7 @@ export interface TelemetrySources {
   fastTravelProgress?: number;
   carSwapping?: boolean;
   roamers?: RoamerTelemetrySummary;
+  race?: RaceInProgress;
   replayAvailable?: boolean;
   replayActive?: boolean;
   replayPlaying?: boolean;
@@ -361,7 +379,7 @@ export function buildTelemetry(src: TelemetrySources): TelemetrySnapshot {
   const { vehicle, spec, settings } = src;
   const speedMs = Math.abs(vehicle.forwardSpeedMs);
   quat.getForward(tmpForward, vehicle.rotation);
-  const { remotePeers, aiMarkers } = collectMinimapMarkers(src.ecs, src.city.trainPose);
+  const { remotePeers, aiMarkers } = collectMinimapMarkers(src.ecs, src.city.trainPose, src.race);
   const missionHud = src.missions.getHudState(vehicle.position, tmpForward);
   const gpsTarget =
     missionHud.targetPosition && missionHud.status === 'active'

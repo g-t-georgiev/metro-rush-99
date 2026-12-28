@@ -39,6 +39,7 @@
     "radio-tune": "radio.tune",
     "police-radio": "radio.police",
     "spotted": "siren.spotted",
+    "race-on": "ui.race-on",
     "nitro": "nitro.burn",
     "nitro-start": "nitro.start",
     "nitro-end": "nitro.end",

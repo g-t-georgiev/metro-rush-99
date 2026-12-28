@@ -22,6 +22,7 @@ import c_catalog_police_default from '../../../../../content/catalog/police/defa
 import c_catalog_racers_default from '../../../../../content/catalog/racers/default.json';
 import c_catalog_slipstream_default from '../../../../../content/catalog/slipstream/default.json';
 import c_catalog_spotted_default from '../../../../../content/catalog/spotted/default.json';
+import c_catalog_spotted_rival from '../../../../../content/catalog/spotted/rival.json';
 import c_catalog_spray_default from '../../../../../content/catalog/spray/default.json';
 import c_catalog_streets_default from '../../../../../content/catalog/streets/default.json';
 import c_catalog_structures_barrel from '../../../../../content/catalog/structures/barrel.json';
@@ -109,6 +110,7 @@ import c_sounds_tyre_scuff from '../../../../../content/sounds/tyre.scuff.json';
 import c_sounds_tyre_wade from '../../../../../content/sounds/tyre.wade.json';
 import c_sounds_ui_checkpoint from '../../../../../content/sounds/ui.checkpoint.json';
 import c_sounds_ui_finish from '../../../../../content/sounds/ui.finish.json';
+import c_sounds_ui_race_on from '../../../../../content/sounds/ui.race-on.json';
 import c_sounds_voice_hey from '../../../../../content/sounds/voice.hey.json';
 import c_sounds_voice_whoa from '../../../../../content/sounds/voice.whoa.json';
 import c_sounds_voice_yelp from '../../../../../content/sounds/voice.yelp.json';
@@ -143,6 +145,7 @@ export const CONTENT_FILES: readonly ContentFile[] = [
   { source: 'catalog/racers/default.json', data: c_catalog_racers_default },
   { source: 'catalog/slipstream/default.json', data: c_catalog_slipstream_default },
   { source: 'catalog/spotted/default.json', data: c_catalog_spotted_default },
+  { source: 'catalog/spotted/rival.json', data: c_catalog_spotted_rival },
   { source: 'catalog/spray/default.json', data: c_catalog_spray_default },
   { source: 'catalog/streets/default.json', data: c_catalog_streets_default },
   { source: 'catalog/structures/barrel.json', data: c_catalog_structures_barrel },
@@ -230,6 +233,7 @@ export const CONTENT_FILES: readonly ContentFile[] = [
   { source: 'sounds/tyre.wade.json', data: c_sounds_tyre_wade },
   { source: 'sounds/ui.checkpoint.json', data: c_sounds_ui_checkpoint },
   { source: 'sounds/ui.finish.json', data: c_sounds_ui_finish },
+  { source: 'sounds/ui.race-on.json', data: c_sounds_ui_race_on },
   { source: 'sounds/voice.hey.json', data: c_sounds_voice_hey },
   { source: 'sounds/voice.whoa.json', data: c_sounds_voice_whoa },
   { source: 'sounds/voice.yelp.json', data: c_sounds_voice_yelp },

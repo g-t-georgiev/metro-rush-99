@@ -50,12 +50,12 @@ import { Simulation } from '@metro/sim/sim/Simulation';
 import { GarageCustomization, GarageSettingsService } from './services/GarageSettings';
 import { ProgressionService } from './services/ProgressionService';
 import { DEFAULT_SETTINGS, SettingsService, WorldSettings } from './services/SettingsService';
-import { buildTelemetry, computeGearAndRpm, GearReadout, ReplayCarSummary } from './telemetry';
+import { buildTelemetry, computeGearAndRpm, GearReadout, type RaceInProgress, ReplayCarSummary } from './telemetry';
 import type { AgentMeshes } from './agentMeshes';
 import type { WorldParts } from './loading/worldParts';
 import { ChaseCameraController } from './chaseCamera';
 import { BOOST_LOOK } from './content/boostLook';
-import { SPOTTED_LOOK } from './content/spottedLook';
+import { RIVAL_LOOK, SPOTTED_LOOK } from './content/spottedLook';
 import { ROAD_SPRAY } from './content/roadSpray';
 import { RoadSpray } from './roadSpray';
 import { remoteLeads } from './remoteLeads';
@@ -150,7 +150,7 @@ export class GameWorld {
   private readonly textures: ProceduralTextureSet;
   private readonly loop: FixedTimestepLoop;
   private readonly boostLook: BoostLookSystem;
-  private readonly spottedLook = new SpottedLookSystem(SPOTTED_LOOK);
+  private readonly spottedLook = new SpottedLookSystem();
   private readonly roadSpray = new RoadSpray(ROAD_SPRAY);
   private readonly wind = new SlipstreamWind(BOOST_LOOK.slipstream.streaks);
   private readonly renderSystem: WebGLRenderSystem;
@@ -554,10 +554,7 @@ export class GameWorld {
             const { position, rotation } = this.vehicle;
             const facing = quat.getForward(vec3.create(), rotation);
             this.ecs.events.send(HonkEvent, new HonkEvent(-1, position.x, position.z, 1.12, position.y, Math.atan2(-facing.x, -facing.z)));
-            if (this.sim.getRoamerChallengeCandidate()) {
-              this.sim.triggerNearestRoamerChallenge();
-              this.emitTelemetry();
-            }
+            this.beginStreetRace();
           },
           onShiftDown: () => this.shiftDown(),
           onToggleTransmission: () => this.toggleTransmission(),
@@ -1169,13 +1166,23 @@ export class GameWorld {
     this.settings.restore(state.settings);
   }
 
+  /** The "Race them" button: a honk, and the race is on. */
   public triggerRoamerChallenge(): boolean {
-    const started = this.sim.triggerNearestRoamerChallenge();
-    if (started) {
-      this.audio.playHorn(0.95, 1.12);
-      this.emitTelemetry();
-    }
+    const started = this.beginStreetRace();
+    if (started) this.audio.playHorn(0.95, 1.12);
     return started;
+  }
+
+  /** Races the street racer nearby, if there is one: a rising tone, a glance at them and who it is against. */
+  private beginStreetRace(): boolean {
+    if (!this.sim.triggerNearestRoamerChallenge()) return false;
+    const race = this.sim.getRoamerChallenge();
+    if (!race) return false;
+    this.audio.playRaceOn();
+    this.spottedLook.glanceAt(race.roamerEntity, RIVAL_LOOK);
+    this.events.emit('STREET_RACE_STARTED', { name: race.roamerName });
+    this.emitTelemetry();
+    return true;
   }
 
   private localGhostReason(): 'menu' | 'speedzone' | null {
@@ -1570,7 +1577,7 @@ export class GameWorld {
     this.events.emit('POLICE_SPOTTED');
     if (!this.settings.get().spottedGlance) return;
     this.audio.playSpotted();
-    this.spottedLook.glanceAt(spotted.entity);
+    this.spottedLook.glanceAt(spotted.entity, SPOTTED_LOOK);
   }
 
   /** What the police say this step, on screen with a crackle. */
@@ -2380,6 +2387,16 @@ export class GameWorld {
     }
   };
 
+  /** Whom the player races now, for the marks on the maps. */
+  private raceInProgress(): RaceInProgress {
+    if (this.onlineRace.racing) {
+      const { race } = this.realtime.getStatus();
+      return { peers: new Set(race?.racers.filter((r) => r.slot >= 0).map((r) => r.peerId)) };
+    }
+    const mission = this.missions.getCurrentMission();
+    return { rivals: this.missions.eventRunning && mission.hasRivals && this.sim.rivals.enabled ? { carClass: mission.carClass } : null };
+  }
+
   /** The places in the race being driven, against AI rivals or the room's players; null outside one. */
   private raceStandings(): StandingRow[] | null {
     const { missions } = this;
@@ -2447,6 +2464,7 @@ export class GameWorld {
         fastTravelProgress: this.fastTravel.readinessProgress,
         carSwapping: this.swapBannerTimer > 0,
         roamers: this.sim.getRoamerSummary(),
+        race: this.raceInProgress(),
         replayAvailable: this.canOpenReplayTheatre,
         replayActive: rp !== null,
         replayPlaying: rp?.playing ?? false,
