@@ -1,3 +1,5 @@
+import { advanceRibbonIndex, type TrackRibbon } from '../sim/racingLine';
+import { CAR_LAMPS } from './content/carLamps';
 import { STREET_RULES } from './content/streetRules';
 import { clamp } from '../engine/math';
 import type { TrafficProfile } from '@metro/content';
@@ -823,6 +825,26 @@ export class IntersectionReservationTable {
     for (let i = 0; i < list.length; i++) if (list[i].expiresAt > now) n++;
     return n;
   }
+}
+
+/** The turn a driver at `at` signals on the way to `corner` and from there to `next`: none until it is near. */
+export function turnSignalAhead(
+  at: Readonly<{ x: number; z: number }>,
+  corner: Readonly<{ x: number; z: number }>,
+  next: Readonly<{ x: number; z: number }> | undefined,
+): -1 | 0 | 1 {
+  return next && Math.hypot(corner.x - at.x, corner.z - at.z) < CAR_LAMPS.signals.aheadM ? turnSignalForAngle(at, corner, next) : 0;
+}
+
+/** Less than this and a race line only bends: cosine of the turn (about 40 degrees). */
+const RIBBON_TURN_COS = 0.77;
+
+/** The turn a driver on a race line signals: where the line leads `aheadM` further on, unless it only bends. */
+export function ribbonTurnSignal(ribbon: TrackRibbon, fromIndex: number): -1 | 0 | 1 {
+  const from = ribbon.samples[fromIndex];
+  const to = ribbon.samples[advanceRibbonIndex(ribbon, fromIndex, CAR_LAMPS.signals.aheadM)];
+  if (!from || !to || from.tx * to.tx + from.tz * to.tz > RIBBON_TURN_COS) return 0;
+  return from.tx * to.tz - from.tz * to.tx >= 0 ? 1 : -1;
 }
 
 /** Returns `-1` (left), `1` (right), or `0` (straight) for the upcoming junction turn. */

@@ -48,6 +48,7 @@ export function simplifyMeshForLod(source: MeshData, ratio: number): MeshData {
     nx: number; ny: number; nz: number;
     u: number; v: number;
     r: number; g: number; b: number;
+    lamp: number;
     outIdx: number;
   }
 
@@ -66,7 +67,9 @@ export function simplifyMeshForLod(source: MeshData, ratio: number): MeshData {
     const qnx = ratio > 0.35 ? Math.round(source.normals[i * 3] * 1.5) : 0;
     const qny = ratio > 0.35 ? Math.round(source.normals[i * 3 + 1] * 1.5) : 0;
     const qnz = ratio > 0.35 ? Math.round(source.normals[i * 3 + 2] * 1.5) : 0;
-    const key = `${gx},${gy},${gz}|${qnx},${qny},${qnz}`;
+    // A lamp never melts into the paint around it.
+    const lamp = source.lamps?.[i] ?? 0;
+    const key = `${gx},${gy},${gz}|${qnx},${qny},${qnz}|${lamp}`;
     let bucket = buckets.get(key);
     if (!bucket) {
       bucket = {
@@ -75,6 +78,7 @@ export function simplifyMeshForLod(source: MeshData, ratio: number): MeshData {
         nx: 0, ny: 0, nz: 0,
         u: 0, v: 0,
         r: 0, g: 0, b: 0,
+        lamp,
         outIdx: ordered.length,
       };
       buckets.set(key, bucket);
@@ -116,6 +120,7 @@ export function simplifyMeshForLod(source: MeshData, ratio: number): MeshData {
   const normals = new Float32Array(nextVert * 3);
   const uvs = new Float32Array(nextVert * 2);
   const colors = new Float32Array(nextVert * 3);
+  const lamps = source.lamps ? new Float32Array(nextVert) : null;
 
   for (let i = 0; i < ordered.length; i++) {
     const out = used[i];
@@ -134,6 +139,7 @@ export function simplifyMeshForLod(source: MeshData, ratio: number): MeshData {
     colors[out * 3] = b.r * inv;
     colors[out * 3 + 1] = b.g * inv;
     colors[out * 3 + 2] = b.b * inv;
+    if (lamps) lamps[out] = b.lamp;
   }
 
   return {
@@ -141,6 +147,7 @@ export function simplifyMeshForLod(source: MeshData, ratio: number): MeshData {
     normals,
     uvs,
     colors,
+    ...(lamps ? { lamps } : {}),
     indices: new Uint16Array(outIdx),
     boundingRadius: computeBoundingRadius(positions),
   };

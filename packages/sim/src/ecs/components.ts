@@ -115,6 +115,9 @@ export class ActiveComponent extends Component {
  */
 export type AiSteeringMode = 'physics' | 'assisted';
 
+/** A turn a driver signals: -1 left, 1 right, 0 none, 2 both sides (hazards). */
+export type TurnSignal = -1 | 0 | 1 | 2;
+
 export class SteeringComponent extends Component {
   public static override readonly typeName = 'SteeringComponent';
   public hasTarget = false;
@@ -137,6 +140,8 @@ export class SteeringComponent extends Component {
   public engineBoost = 1;
   /** Out-of-sight rubber-banding lateral grip boost (strictly 1.0 while visible to player). */
   public gripBoost = 1;
+  /** The turn it signals; set after `seek`, which clears it. */
+  public signal: TurnSignal = 0;
 
   public seek(x: number, z: number, speed: number, turnRate: number, cornerAccel = 6.5): void {
     this.hasTarget = true;
@@ -146,6 +151,7 @@ export class SteeringComponent extends Component {
     this.turnRate = turnRate;
     this.cornerAccel = cornerAccel;
     this.hasNext = false;
+    this.signal = 0;
     this.steeringMode = 'physics';
     this.throttleScale = 1;
     this.engineBoost = 1;
@@ -175,6 +181,7 @@ export class SteeringComponent extends Component {
   public stop(): void {
     this.hasTarget = false;
     this.targetSpeed = 0;
+    this.signal = 0;
     this.steeringMode = 'physics';
     this.throttleScale = 1;
     this.engineBoost = 1;
@@ -223,7 +230,7 @@ export class TrafficBrainComponent extends Component {
   /** Temporary bypass of downstream box-clearance hold so jammed junctions always clear. */
   public gridlockClearTimer = 0;
   /** Turn-signal / hazard blinker state (-1 left, 0 off, 1 right, 2 hazards). */
-  public signalDir: -1 | 0 | 1 | 2 = 0;
+  public signalDir: TurnSignal = 0;
   /** Seconds remaining before a collision-promoted rigid-body rig may be returned to pool. */
   public physicsCooldownSec = 0;
   /** Whether the car is inside the inner active simulation bubble. */

@@ -55,6 +55,18 @@ skill says something else, these rules win:
   medium and high set map size, light count and effects
   (`QUALITY_SETTINGS`). Items opt out of the shadow pass with
   `castShadow: false`; see-through items are drawn after the opaque ones.
+  Car lamps are marked in the mesh, never found by color: every vertex has a
+  lamp (`MeshData.lamps`, `LampKind` in `lampKinds.ts`: head, rear, signal,
+  the two halves of a police roof bar). Draw one with `addLamp` in
+  `vehicleMesh.ts`; an imported model names its parts or materials
+  `lamp_head_l`, `lamp_rear_r`, `lamp_signal_fl`, `lamp_beacon_red`, ...
+  (`lampKindOf`). What is lit comes per item (`braking`, `headlightsOn`,
+  `signalState`, `beacon`). When cars signal and how roof bars flash (at most
+  three times a second) is `content/catalog/lamps/default.json` (format
+  `metro-rush/car-lamps`). A driver's planned turn is `SteeringComponent.signal`
+  (set it after `seek`, which clears it) or, in traffic, the brain's
+  `signalDir`; `carSignals.ts` flashes them and works out the player's own,
+  automatic or by two keys (`SignalPreference`).
   Audio (roadmap 4.5-4.7): the mixer is master plus one bus per
   `SoundBus` (`AudioEngine.setVolume`). A sound played with a `position`
   goes through a PannerNode; the listener is the camera (`setListener`).

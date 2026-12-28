@@ -166,6 +166,7 @@ export class PoliceStandbySystem extends System {
     const rightM = route.laneOffset + (spotRightM - route.laneOffset) * over;
     const at = st.alongM + aimM;
     steer.seek(st.from.x + st.ux * at - st.uz * rightM, st.from.z + st.uz * at + st.ux * rightM, speed, 2.6);
+    if (over > 0) steer.signal = 1;
     return true;
   }
 

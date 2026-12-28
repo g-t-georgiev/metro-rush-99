@@ -2,6 +2,7 @@ import type { MixerChannel } from '../../engine/audio';
 import { clamp } from '@metro/sim/engine/math';
 import type { WeatherMode } from '../../engine/particles';
 import type { GraphicsQuality, TimeOfDay } from '../../engine/renderer';
+import type { SignalMode } from '../carSignals';
 import { CAMERA_MODES, CameraMode } from '../chaseCamera';
 import { DEFAULT_STATION_ID, nextStationId } from '../content/stations';
 
@@ -40,6 +41,8 @@ export interface WorldSettings {
   radioStation: string;
   /** Whether the police radio is heard and shown during a chase. */
   policeRadio: boolean;
+  /** The player's turn signals: by the wheels, or by two keys. */
+  signalMode: SignalMode;
 }
 
 export const DEFAULT_SETTINGS: Readonly<WorldSettings> = {
@@ -58,6 +61,7 @@ export const DEFAULT_SETTINGS: Readonly<WorldSettings> = {
   volumes: DEFAULT_VOLUMES,
   radioStation: DEFAULT_STATION_ID,
   policeRadio: true,
+  signalMode: 'auto',
 };
 
 /** Tyre grip per weather, applied to the player's car. */
@@ -184,6 +188,10 @@ export class SettingsService {
   public toggleRearViewMirror(): void {
     this.state.rearViewMirror = !this.state.rearViewMirror;
     this.targets.mirror.mirrorEnabled = this.state.rearViewMirror;
+  }
+
+  public toggleSignalMode(): void {
+    this.state.signalMode = this.state.signalMode === 'auto' ? 'manual' : 'auto';
   }
 
   public setGraphicsQuality(quality: GraphicsQuality): void {

@@ -3,7 +3,9 @@ import { Vec3 } from '@metro/sim/engine/math';
 import { VehicleArchetypeSpec } from '@metro/sim/game/vehicles';
 import { generateLodChain, generateSimplifiedCollider, LodChain, SimplifiedColliderHull } from './lodGenerator';
 import { createBuilder, MeshData, mergeMeshes, RGB } from './mesh';
+import { LampKind } from './lampKinds';
 import {
+  addLamp,
   createCockpitDashMesh,
   createVehicleBodyMesh,
   createVehicleBodyMeshes,
@@ -303,7 +305,7 @@ function buildKitPart(
       b.addSubBox(w * 0.48, lowY + 0.07, frontZ - 0.05, 0.05, 0.12, 0.18, trim, trim);
     } else if (variant === 'rally') {
       b.addSubBox(0, lowY + 0.05, frontZ - 0.1, w * 0.78, 0.14, 0.14, alloy, trim);
-      b.addSubBox(0, lowY + 0.18, frontZ - 0.08, 0.9, 0.08, 0.08, [1, 0.96, 0.75], trim);
+      addLamp(b, LampKind.Head, 0, lowY + 0.18, frontZ - 0.08, 0.9, 0.08, 0.08);
     } else {
       b.addSubBox(0, lowY + 0.02, frontZ - 0.02, w, 0.12, 0.08, mat, trim);
     }

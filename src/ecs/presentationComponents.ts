@@ -100,6 +100,8 @@ export class RemoteVehicleComponent extends Component {
   public headlightsKnown = false;
   /** Broken down for good: every lamp is out. */
   public wrecked = false;
+  /** Its police roof bar flashes (a cop in a replay). */
+  public beaconOn = false;
   public remoteGhosted = false;
   public ghostReason: 'menu' | 'speedzone' | 'phase' | null = null;
   public phaseAgeSec = 0;

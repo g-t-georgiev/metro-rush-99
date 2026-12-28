@@ -1,5 +1,6 @@
 import { BodyStyle, DCC_VEHICLE_NODE_NAMES, ModularPartSlot } from '@metro/content';
-import { computeBoundingRadius, MeshData, RGB } from './mesh';
+import { LampKind, lampKindOf } from './lampKinds';
+import { computeBoundingRadius, MeshData, mergeMeshes, RGB } from './mesh';
 import { generateLodChain, generateSimplifiedCollider } from './lodGenerator';
 import { ModularVehicleRig } from './modularVehicleRig';
 
@@ -55,6 +56,8 @@ export interface GltfJson {
 export interface ParsedGltfNodeMesh {
   name: string;
   slot?: ModularPartSlot;
+  /** The lamp it is, by its own name or its material's (`lampKindOf`). */
+  lamp: LampKind;
   mesh: MeshData;
   baseColor: RGB;
   metallic: number;
@@ -259,14 +262,18 @@ export function parseGltfJson(gltf: GltfJson, binChunk?: Uint8Array): ParsedGltf
     }
 
     const meshName = node.name ?? meshDef.name ?? `node_${nodes.length}`;
+    const materialName = prim.material !== undefined ? (gltf.materials?.[prim.material]?.name ?? '') : '';
+    const lamp = lampKindOf(meshName) || lampKindOf(materialName);
     nodes.push({
       name: meshName,
-      slot: matchDccSlot(meshName),
+      ...(lamp ? {} : { slot: matchDccSlot(meshName) }),
+      lamp,
       mesh: {
         positions,
         normals,
         uvs,
         colors,
+        ...(lamp ? { lamps: new Float32Array(vertCount).fill(lamp) } : {}),
         indices,
         boundingRadius: computeBoundingRadius(positions),
       },
@@ -302,7 +309,9 @@ export function buildRigFromGltfScene(
     return match?.mesh;
   };
 
-  const chassisBody = findSlot('chassis_body') ?? parsed.nodes[0]?.mesh ?? fallbackRig.chassisBody;
+  const body = findSlot('chassis_body') ?? parsed.nodes.find((n) => !n.lamp)?.mesh ?? fallbackRig.chassisBody;
+  const lamps = parsed.nodes.filter((n) => n.lamp).map((n) => n.mesh);
+  const chassisBody = lamps.length > 0 ? mergeMeshes([body, ...lamps].map((mesh) => ({ mesh, offset: { x: 0, y: 0, z: 0 } }))) : body;
   const interiorCockpit = findSlot('interior_cockpit') ?? fallbackRig.interiorCockpit;
   const suffixes = ['fl', 'fr', 'rl', 'rr'] as const;
   const wheels = fallbackRig.wheels.map((w, idx) => {

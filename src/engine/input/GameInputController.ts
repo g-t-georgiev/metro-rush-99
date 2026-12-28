@@ -41,6 +41,8 @@ function createEmptyBuffer(): InputFrameBuffer {
       rewind: 0,
       nitro: 0,
       openWorldMap: 0,
+      signalLeft: 0,
+      signalRight: 0,
     },
     pressed: new Set<GameAction>(),
   };

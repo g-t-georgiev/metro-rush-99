@@ -17,6 +17,7 @@ import {
   REPLAY_FLAG_DETACH_SPOILER,
   REPLAY_FLAG_DRIFTING,
   REPLAY_FLAG_HEADLIGHTS,
+  REPLAY_MASK_BEACON,
   REPLAY_MASK_ANG,
   REPLAY_MASK_POS,
   REPLAY_MASK_POS_ABS,
@@ -94,6 +95,8 @@ export interface ReplayCarPose {
   detachedSpoiler: boolean;
   detachedHood: boolean;
   headlightsOn: boolean;
+  /** Its police roof bar flashes. */
+  beaconOn?: boolean;
 }
 
 export interface ReplayCarSampleInput {
@@ -123,6 +126,7 @@ export interface ReplayCarSampleInput {
   detachedSpoiler: boolean;
   detachedHood: boolean;
   headlightsOn: boolean;
+  beaconOn?: boolean;
 }
 
 export interface ReplayAnchorEntry {
@@ -253,6 +257,7 @@ function copyReplayPose(dst: ReplayCarPose, src: Readonly<ReplayCarPose>): void 
   dst.detachedSpoiler = src.detachedSpoiler;
   dst.detachedHood = src.detachedHood;
   dst.headlightsOn = src.headlightsOn;
+  dst.beaconOn = src.beaconOn;
 }
 
 function lerpWrappedAngle(a: number, b: number, t: number): number {
@@ -518,7 +523,7 @@ export class RaceReplayRecorder {
       }
 
       this.writer.writeUint8(slot);
-      this.writer.writeUint8(mask);
+      this.writer.writeUint8(car.beaconOn ? mask | REPLAY_MASK_BEACON : mask);
 
       if ((mask & REPLAY_MASK_POS) !== 0) {
         if (useAbsPos) {
@@ -790,6 +795,7 @@ export class RaceReplayPlayer {
         const dst = this.stateB[slot];
         dst.active = true;
         dst.slot = slot;
+        dst.beaconOn = (mask & REPLAY_MASK_BEACON) !== 0;
         const p3 = slot * 3;
 
         if ((mask & REPLAY_MASK_POS) !== 0) {
@@ -897,6 +903,7 @@ export class RaceReplayPlayer {
       out.detachedSpoiler = discrete.detachedSpoiler;
       out.detachedHood = discrete.detachedHood;
       out.headlightsOn = discrete.headlightsOn;
+      out.beaconOn = discrete.beaconOn;
     }
   }
 }

@@ -68,6 +68,8 @@ import { policeSmoke, replayWreckSmoke } from './policeSmoke';
 import { collectWorldSounds, musicIntensity } from './worldSounds';
 import { findStation } from './content/stations';
 import { AudioPreference } from './services/AudioPreference';
+import { SignalPreference } from './services/SignalPreference';
+import { PlayerSignalSystem } from '../ecs/playerSignalSystem';
 import { DifficultyPreference } from './services/DifficultyPreference';
 import { NetPreference } from './services/NetPreference';
 import { closesStreets } from '@metro/sim/game/mission/blocks';
@@ -551,6 +553,7 @@ export class GameWorld {
           onCycleRadio: () => this.cycleRadio(),
           onToggleRearViewMirror: () => this.toggleRearViewMirror(),
           onOpenWorldMap: () => this.events.emit('WORLD_MAP_REQUESTED'),
+          onSignal: (dir) => this.playerSignals.press(dir),
         }, () => this.vehicle.forwardSpeedMs),
       )
       .addFixedSystem(
@@ -568,6 +571,7 @@ export class GameWorld {
       .addFixedSystem(this.ghostPlayback)
       .addRenderSystem(new AgentVisualSyncSystem())
       .addRenderSystem(new PoliceLightsSystem())
+      .addRenderSystem(this.playerSignals)
       .addRenderSystem(this.renderSystem);
 
     this.chaseCam.snapToVehicle(this.camera, this.vehicle);
@@ -586,7 +590,7 @@ export class GameWorld {
       },
       onAudioChanged: (s) => this.audioPreference.save(s),
       onResolutionChanged: () => this.handleResize(),
-    }, { ...DEFAULT_SETTINGS, ...this.audioPreference.load(), rearViewMirror: this.loadMirrorPreference() });
+    }, { ...DEFAULT_SETTINGS, ...this.audioPreference.load(), rearViewMirror: this.loadMirrorPreference(), signalMode: this.signalPreference.load() });
 
     this.sim.setDifficulty(this.difficultyPreference.load());
     this.applyGarageCustomization(this.activeVehicleId);
@@ -929,6 +933,11 @@ export class GameWorld {
     this.saveMirrorPreference(this.settings.get().rearViewMirror);
   }
 
+  public toggleSignalMode(): void {
+    this.settings.toggleSignalMode();
+    this.signalPreference.save(this.settings.get().signalMode);
+  }
+
   private loadMirrorPreference(): boolean {
     try {
       const raw = window.localStorage.getItem('metro_rush_99_mirror_v1');
@@ -982,6 +991,8 @@ export class GameWorld {
   }
 
   private readonly audioPreference = new AudioPreference();
+  private readonly signalPreference = new SignalPreference();
+  private readonly playerSignals = new PlayerSignalSystem(() => this.settings.get().signalMode);
   private readonly netPreference = new NetPreference();
   private readonly difficultyPreference = new DifficultyPreference();
 
@@ -2144,6 +2155,7 @@ export class GameWorld {
       remote.wheelSpinAngle = pose.wheelSpinRad;
       remote.brake = pose.braking ? 1 : 0;
       remote.headlightsOn = pose.headlightsOn;
+      remote.beaconOn = pose.beaconOn === true;
       remote.isDrifting = pose.drifting;
       showDamage(remote, pose.deformLevels, rp.isWrecked(slot));
     }
@@ -2319,7 +2331,7 @@ export class GameWorld {
 
   private readonly render = (alpha: number, fps: number, frameDt: number): void => {
     this.lastFps = fps;
-    this.ecs.stepRender(alpha, frameDt, this.elapsedTime);
+    this.ecs.stepRender(alpha, frameDt, this.elapsedTime + (this.replayPlayer?.currentTimeSec ?? 0));
 
     const rateHz = this.replayPlayer || this.fastTravel.active || this.rewinding || this.swapBannerTimer > 0 ? 30 : GameWorld.TELEMETRY_HZ;
     this.hudEmitAccum += frameDt;
