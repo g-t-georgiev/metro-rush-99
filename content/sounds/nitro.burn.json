@@ -1,0 +1,25 @@
+{
+  "$schema": "../schema/sound.schema.json",
+  "format": "metro-rush/sound",
+  "version": 1,
+  "id": "nitro.burn",
+  "bus": "sfx",
+  "loop": true,
+  "gain": 0,
+  "voices": [
+    {"source": {"type": "noise", "color": "brown"}, "filter": {"type": "lowpass", "freqHz": 420, "q": 1.2}},
+    {"source": {"type": "noise", "color": "white"}, "filter": {"type": "bandpass", "freqHz": 1500, "q": 0.7}, "gain": 0.95},
+    {"source": {"type": "noise", "color": "white"}, "filter": {"type": "highpass", "freqHz": 5200, "q": 0.7}, "gain": 0.4}
+  ],
+  "params": {
+    "level": {
+      "range": [0, 1],
+      "smoothMs": 90,
+      "drives": [
+        {"target": "master.gain", "map": [0, 0.85]},
+        {"target": "voices[0].filter.freqHz", "map": [180, 620]},
+        {"target": "voices[1].filter.freqHz", "map": [700, 2300]}
+      ]
+    }
+  }
+}

@@ -37,6 +37,9 @@ export const SoundCue = {
   TyreRoll: 'tyre-roll',
   TyreDirt: 'tyre-dirt',
   TyreWade: 'tyre-wade',
+  Nitro: 'nitro',
+  NitroStart: 'nitro-start',
+  NitroEnd: 'nitro-end',
   RadioTune: 'radio-tune',
   PoliceRadio: 'police-radio',
   Horn: 'horn',
@@ -70,6 +73,8 @@ export interface DriveSound {
   throttle: number;
   /** m/s, unsigned. */
   speedMs: number;
+  /** Nitro is burning; left out when nobody drives, which ends it without a sound. */
+  nitro?: boolean;
   /** Sliding sideways (drift, handbrake). */
   skidding: boolean;
   surface: TyreSurface;
@@ -173,6 +178,8 @@ export class AudioEngine {
   private screech: SoundHandle | null = null;
   private scuff: SoundHandle | null = null;
   private roll: SoundHandle | null = null;
+  private nitro: SoundHandle | null = null;
+  private nitroOn = false;
   private dirt: SoundHandle | null = null;
   private wade: SoundHandle | null = null;
   private readonly emitters = new Map<string | number, LiveEmitter>();
@@ -241,6 +248,7 @@ export class AudioEngine {
       this.roll = this.startLoop(SoundCue.TyreRoll, { params: { speed: 0, level: 0 } });
       this.dirt = this.startLoop(SoundCue.TyreDirt, { params: { speed: 0, level: 0 } });
       this.wade = this.startLoop(SoundCue.TyreWade, { params: { speed: 0, level: 0 } });
+      this.nitro = this.startLoop(SoundCue.Nitro, { params: { level: 0 } });
       this.music = new MusicPlayer(ctx, this.buses.get('music') ?? master, this.options.random);
       this.music.setStation(this.station);
       this.music.setIntensity(this.musicIntensity);
@@ -328,6 +336,8 @@ export class AudioEngine {
     }
     this.engine?.setParam('rpm', drive.rpm);
     this.engine?.setParam('throttle', drive.throttle);
+
+    this.burnNitro(drive.nitro);
 
     const levels = surfaceAudioMix(drive);
     const speed = drive.speedMs;
@@ -446,6 +456,14 @@ export class AudioEngine {
     }
 
     this.music?.update();
+  }
+
+  /** A kick as it lights, a roar while it burns, a puff as it goes out. */
+  private burnNitro(on: boolean | undefined): void {
+    if (on && !this.nitroOn) this.playCue(SoundCue.NitroStart);
+    else if (on === false && this.nitroOn) this.playCue(SoundCue.NitroEnd);
+    this.nitroOn = !!on;
+    this.nitro?.setParam('level', on ? 1 : 0);
   }
 
   /**
@@ -614,7 +632,7 @@ export class AudioEngine {
       this.ctx = null;
     }
     this.player = null;
-    this.engine = this.screech = this.scuff = this.roll = this.dirt = this.wade = null;
+    this.engine = this.screech = this.scuff = this.roll = this.dirt = this.wade = this.nitro = null;
     this.engineSound = null;
     this.emitters.clear();
     this.buses.clear();

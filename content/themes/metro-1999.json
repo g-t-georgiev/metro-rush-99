@@ -38,6 +38,9 @@
     "tyre-wade": "tyre.wade",
     "radio-tune": "radio.tune",
     "police-radio": "radio.police",
+    "nitro": "nitro.burn",
+    "nitro-start": "nitro.start",
+    "nitro-end": "nitro.end",
     "horn": "horn.car",
     "checkpoint": "ui.checkpoint",
     "finish": "ui.finish"

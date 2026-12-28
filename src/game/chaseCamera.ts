@@ -1,6 +1,7 @@
 import { clamp, damp, lerp, quat, vec3, Vec3 } from '@metro/sim/engine/math';
 import { RaycastVehicle } from '@metro/sim/engine/physics';
 import { Camera } from '@metro/sim/engine/scene';
+import { BOOST_LOOK } from './content/boostLook';
 
 export type CameraMode = 'chase' | 'far' | 'hood' | 'cockpit';
 
@@ -9,6 +10,8 @@ export const CAMERA_MODES: readonly CameraMode[] = ['chase', 'far', 'hood', 'coc
 export class ChaseCameraController {
   public mode: CameraMode = 'chase';
   public wideFov = false;
+  /** Nitro burns: the view opens up. */
+  public boosting = false;
   private smoothedYawForward = vec3.create(0, 0, -1);
   private initialized = false;
   private swapCutRemaining = 0;
@@ -153,7 +156,7 @@ export class ChaseCameraController {
     }
 
     const speedRatio = clamp(horizSpeed / vehicle.config.topSpeedMs, 0, 1);
-    const fovBonus = (this.wideFov ? 14 : 0) + (vehicle.isNitroActive ? 7.5 : 0);
+    const fovBonus = (this.wideFov ? 14 : 0) + (this.boosting ? BOOST_LOOK.nitro.wideDeg : 0);
 
     if (this.mode === 'hood' || this.mode === 'cockpit') {
       const up = vec3.create();

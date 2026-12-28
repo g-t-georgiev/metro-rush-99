@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "format": {
+      "type": "string",
+      "const": "metro-rush/boost-look"
+    },
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+    },
+    "nitro": {
+      "type": "object",
+      "properties": {
+        "wideDeg": {
+          "type": "number",
+          "minimum": 0,
+          "description": "the view opens up by this much, degrees"
+        },
+        "relightAt": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "once out, it shows and sounds again only with this much in the tank, 0..1"
+        },
+        "blur": {
+          "type": "object",
+          "properties": {
+            "strength": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 0.5,
+              "description": "how far the picture is drawn out at its edge, as a share of the way to the center"
+            },
+            "clear": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 0.95,
+              "description": "sharp up to here, 0 the center and 1 the edge of the screen"
+            },
+            "centerY": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "height of that center, 0 the bottom and 1 the top of the screen"
+            },
+            "inSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "takes this long to come, s"
+            },
+            "outSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "and this long to go, s"
+            },
+            "samples": {
+              "type": "object",
+              "properties": {
+                "medium": {
+                  "type": "integer",
+                  "minimum": 2,
+                  "maximum": 16
+                },
+                "high": {
+                  "type": "integer",
+                  "minimum": 2,
+                  "maximum": 16
+                }
+              },
+              "required": [
+                "medium",
+                "high"
+              ],
+              "additionalProperties": false,
+              "description": "looks at the picture per blurred pixel, by graphics quality: more is smoother and slower"
+            }
+          },
+          "required": [
+            "strength",
+            "clear",
+            "centerY",
+            "inSec",
+            "outSec",
+            "samples"
+          ],
+          "additionalProperties": false,
+          "description": "the blur that grows toward the edges"
+        }
+      },
+      "required": [
+        "wideDeg",
+        "relightAt",
+        "blur"
+      ],
+      "additionalProperties": false,
+      "description": "while nitro burns"
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "id",
+    "nitro"
+  ],
+  "additionalProperties": false,
+  "title": "metro-rush/boost-look"
+}
