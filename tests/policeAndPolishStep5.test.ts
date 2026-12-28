@@ -122,7 +122,7 @@ describe('Step 4 — turn-signal blinkers & per-lane intersection reservations',
       { id: 0, x: 0, z: 120, y: 0, neighbors: [1] },
       { id: 1, x: 0, z: -120, y: 0, neighbors: [0] },
     ];
-    const { world } = makeWorld(nodes);
+    const { world, player } = makeWorld(nodes);
     const traffic = new TrafficAISystem();
     traffic.density = 1;
     world.addFixedSystem(traffic);
@@ -150,6 +150,7 @@ describe('Step 4 — turn-signal blinkers & per-lane intersection reservations',
       .addComponent(id, ActiveComponent, new ActiveComponent(true))
       .addComponent(id, RenderableComponent, new RenderableComponent([fakeItem]));
 
+    vec3.set(player.position, 4.2, 0.7, 24);
     world.events.send(HonkEvent, new HonkEvent(-1, 4.2, 24, 1.12, 0.7));
     world.stepFixed(1 / 60, 0);
     expect(brain.signalDir).toBe(1); // pulling right onto clear shoulder/apron
@@ -174,6 +175,7 @@ describe('Step 4 — turn-signal blinkers & per-lane intersection reservations',
       .addComponent(e2, KinematicBodyComponent, new KinematicBodyComponent({ ...body, position: vec3.create(4.2, 0.7, 10), velocity: vec3.create() }))
       .addComponent(e2, SteeringComponent, new SteeringComponent())
       .addComponent(e2, ActiveComponent, new ActiveComponent(true));
+    vec3.set(blocked.player.position, 4.2, 0.7, 24);
     blocked.world.events.send(HonkEvent, new HonkEvent(-1, 4.2, 24, 1.12, 0.7));
     blocked.world.stepFixed(1 / 60, 0);
     expect(b2.signalDir).toBe(2);

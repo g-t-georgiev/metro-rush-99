@@ -21,10 +21,11 @@ import {
   SpatialHashGrid,
   StaticCollider,
 } from '@metro/sim/engine/physics';
+import { DIFFICULTY_LEVELS, difficultyLevel } from '@metro/sim/game/content/difficulty';
+import { holdsUpPlayer, type OnRoad, type PlayerSeen } from '@metro/sim/ecs/traffic/makeWay';
 import { getVehicleArchetype } from '@metro/sim/game/vehicles';
 import {
   detectCrossroadYield,
-  detectPlayerYieldTrigger,
   headOnThreat,
   GRIDLOCK_TIMEOUT_SEC,
   sampleTurnSpline,
@@ -147,21 +148,39 @@ describe('Step 4 — smooth cubic Bézier lane turn splines', () => {
   });
 });
 
-describe('Step 4 — player yield & crossroad yield detectors', () => {
-  test('detectPlayerYieldTrigger detects fast ahead and oncoming threats on same elevation', () => {
-    const selfAhead = { x: 0, y: 0.7, z: -18, headingRad: 0 };
-    const selfOncoming = { x: 0, y: 0.7, z: -18, headingRad: Math.PI };
-    const pPos = { x: 0, y: 0.7, z: 0 };
-    const pVel = { x: 0, z: -20 };
-    const pFwd = { x: 0, z: -1 };
+/** A driver at `x`, `z` on a road that runs towards -z, and the player at 0, 0 driving that way. */
+const NORMAL = difficultyLevel('normal').makeWay;
+const onRoad = (x: number, z: number, over: Partial<OnRoad> = {}): OnRoad => ({ self: { x, y: 0.7, z, headingRad: 0, speedMs: 0, halfWidth: 0.9, halfLength: 2.2 }, dirX: 0, dirZ: -1, lane: 4.2, from: 4.2, halfRoad: 8, oneWay: false, toJunction: 100, ...over });
+const seen = (over: Partial<PlayerSeen> = {}): PlayerSeen => ({ x: 0, y: 0.7, z: 0, velX: 0, velZ: -20, fwdX: 0, fwdZ: -1, halfWidth: 0.9, halfLength: 2.2, ...over });
 
-    expect(detectPlayerYieldTrigger(selfAhead, pPos, pVel, pFwd)).toBe('ahead');
-    expect(detectPlayerYieldTrigger(selfOncoming, pPos, pVel, pFwd)).toBe('oncoming');
-    // Slow player, far car, sideways car, or different elevation are ignored.
-    expect(detectPlayerYieldTrigger(selfAhead, pPos, { x: 0, z: -3 }, pFwd)).toBeNull();
-    expect(detectPlayerYieldTrigger({ x: 0, y: 0.7, z: -60, headingRad: 0 }, pPos, pVel, pFwd)).toBeNull();
-    expect(detectPlayerYieldTrigger({ x: 10, y: 0.7, z: -18, headingRad: 0 }, pPos, pVel, pFwd)).toBeNull();
-    expect(detectPlayerYieldTrigger({ x: 0, y: 7.5, z: -18, headingRad: 0 }, pPos, pVel, pFwd)).toBeNull();
+describe('Step 4 — player yield & crossroad yield detectors', () => {
+  test('only a car in the way of a player who comes up on it, or honks at it, makes way', () => {
+    const wants = (at: OnRoad, p = seen(), honked = false) => holdsUpPlayer(at, p, honked, NORMAL);
+    expect(wants(onRoad(0, -18))).toBe(true);
+    expect(wants(onRoad(1.8, -18))).toBe(true);
+    // One coming the other way gets out of the way by the rule for that.
+    expect(wants(onRoad(0, -18, { dirZ: 1 }))).toBe(false);
+    expect(headOnThreat({ x: 0, y: 0.7, z: -18, headingRad: Math.PI }, { x: 0, y: 0.7, z: 0 }, { x: 0, z: -20 }, { x: 0, z: -1 })).not.toBeNull();
+    // A slow player, a far car, the next lane, the deck above, one already beside or passed, one that is as fast.
+    const slow = seen({ velZ: -3 });
+    expect(wants(onRoad(0, -18), slow)).toBe(false);
+    expect(wants(onRoad(0, -70))).toBe(false);
+    for (const x of [3.5, -3.5, 10]) for (const honked of [false, true]) expect(wants(onRoad(x, -18), seen(), honked)).toBe(false);
+    expect(wants(onRoad(0, -18, { self: { ...onRoad(0, -18).self, y: 7.5 } }), seen(), true)).toBe(false);
+    for (const z of [-2, 2, 18]) expect(wants(onRoad(0, z), seen(), true)).toBe(false);
+    expect(wants(onRoad(0, -18, { self: { ...onRoad(0, -18).self, speedMs: 19 } }))).toBe(false);
+    // The horn works at any speed, on cars ahead and no further than it carries.
+    expect(wants(onRoad(0, -18), slow, true)).toBe(true);
+    expect(wants(onRoad(0, -18 - NORMAL.honkM), slow, true)).toBe(false);
+  });
+
+  test('the harder the level, the later they make way', () => {
+    const [easy, normal, hard] = DIFFICULTY_LEVELS.map((l) => l.makeWay);
+    for (const [a, b] of [[easy, normal], [normal, hard]]) {
+      expect([a.honkM > b.honkM, a.aheadSec > b.aheadSec, a.signalSec < b.signalSec]).toEqual([true, true, true]);
+    }
+    const at = onRoad(0, -4.4 - 20 * ((normal.aheadSec + hard.aheadSec) / 2));
+    expect([easy, normal, hard].map((t) => holdsUpPlayer(at, seen(), false, t))).toEqual([true, true, false]);
   });
 
   test('detectCrossroadYield brakes before stop line and clears past point of no return', () => {
@@ -195,6 +214,60 @@ describe('Step 4 — TrafficAISystem give-way, ESRB E pedestrian safety & anti-g
     // halfWidth (8) + YIELD_CURB_EXTRA_M (1.6) - laneOffset (4.2) = 5.4, clamped to YIELD_MAX_SHIFT_M (3.8)
     expect(car.brain.yieldOffset).toBeGreaterThan(8 - 1.5 - 4.2); // beyond outer asphalt shoulder
     expect(YIELD_CURB_EXTRA_M).toBeGreaterThan(0);
+  });
+
+  /** A car at 4.2 (its lane) and the player coming up behind at `playerX`; every step, how far right the car is and what it signals. */
+  function comeUpBehind(playerX: number, sec: number, drive?: (t: number, player: RaycastVehicle, car: { x: number; z: number }) => void) {
+    const { world, player } = createBaseWorld(groundNodes);
+    const car = addTrafficCar(world, 0, 1, 4.2, 0.7, 60);
+    car.body.velocity.z = -12;
+    vec3.set(player.position, playerX, 0.7, 90);
+    vec3.set(player.velocity, 0, 0, -22);
+    const log: { t: number; x: number; signal: number; gapM: number }[] = [];
+    for (let t = 0; t < sec; t += 1 / 60) {
+      drive?.(t, player, car.body.position);
+      player.position.x += player.velocity.x / 60;
+      player.position.z += player.velocity.z / 60;
+      world.stepFixed(1 / 60, t);
+      log.push({ t, x: car.body.position.x, signal: car.brain.signalDir, gapM: player.position.z - car.body.position.z });
+    }
+    return log;
+  }
+
+  test('it signals first, then moves over on the side away from the player, and comes back once they are past', () => {
+    // Straight behind or a little left: to the curb. A little right: left, within its own side of the road.
+    for (const [playerX, side] of [[4.2, 1], [3.2, 1], [5.4, -1]]) {
+      const log = comeUpBehind(playerX, 9);
+      const signalled = log.findIndex((l) => l.signal === side);
+      const moved = log.findIndex((l) => (l.x - 4.2) * side > 0.15);
+      expect(signalled).toBeGreaterThanOrEqual(0);
+      expect(log[moved].t - log[signalled].t).toBeGreaterThanOrEqual(NORMAL.signalSec);
+      expect(log.some((l) => l.signal === -side)).toBe(false);
+      expect(Math.min(...log.map((l) => (l.x - 4.2) * side))).toBeGreaterThan(-0.4);
+      expect(Math.min(...log.map((l) => l.x))).toBeGreaterThan(0.9);
+      const passes = log.find((l) => l.gapM <= 0)!;
+      expect((passes.x - 4.2) * side).toBeGreaterThan(1);
+      expect(Math.abs(log[log.length - 1].x - 4.2)).toBeLessThan(0.6);
+    }
+  });
+
+  test('someone in the next lane moves nobody, honking or not', () => {
+    const log = comeUpBehind(0.4, 6);
+    expect(Math.max(...log.map((l) => Math.abs(l.x - 4.2)))).toBeLessThan(0.2);
+    expect(log.every((l) => l.signal === 0)).toBe(true);
+  });
+
+  test('a player who comes up on the side it is going to is never pressed: it stops moving that way', () => {
+    // Comes up straight behind, then goes for the curb side as the car signals to go there.
+    const log = comeUpBehind(4.2, 6, (t, player) => {
+      player.velocity.z = -40;
+      player.velocity.x = t > 0.3 && player.position.x < 7.4 ? 9 : 0;
+    });
+    const beside = log.filter((l) => Math.abs(l.gapM) < 4.4);
+    expect(beside.length).toBeGreaterThan(5);
+    const at = beside[0].x;
+    expect(Math.max(...beside.map((l) => l.x))).toBeLessThan(at + 0.5);
+    expect(Math.max(...beside.map((l) => l.x))).toBeLessThan(7.4 - 1.8);
   });
 
   test('refuses curb/sidewalk apron when a pedestrian is near it, falling back to clear shoulder', () => {

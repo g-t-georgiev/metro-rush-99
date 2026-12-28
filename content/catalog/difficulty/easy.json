@@ -8,6 +8,7 @@
   "timeFactor": 1.18,
   "damageFactor": 0.65,
   "hideSec": 45,
+  "makeWay": {"honkM": 50, "aheadSec": 3.6, "signalSec": 0.35},
   "rivals": {
     "topSpeedFactor": 0.92,
     "steadied": true,

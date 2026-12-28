@@ -451,6 +451,9 @@ skill says something else, these rules win:
   `metro-rush/mission-rules`: what each kind of mission goes by unless a mission says
   otherwise, and stunt points) and `content/catalog/streets/default.json` (format
   `metro-rush/street-rules`: traffic lights, horns, making way).
+  `ecs/traffic/makeWay.ts` is how drivers make way: only for a player right behind them, in their
+  path and going their way, who honks or comes up fast; signal first, over on the side away from the
+  player, never toward one beside them. How soon is `makeWay` in the difficulty's file.
   A road path can be `oneWay` (first point to last; `osm:import` reads it from
   OSM's tags). `packages/sim/src/game/oneWay.ts` works out where traffic and
   patrolling cops may go from each junction (`trafficWays`, `patrolWays`):

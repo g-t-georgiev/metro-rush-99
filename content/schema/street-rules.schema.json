@@ -48,15 +48,41 @@
     "makeWay": {
       "type": "object",
       "properties": {
-        "honkM": {
+        "minSpeedMs": {
           "type": "number",
           "exclusiveMinimum": 0,
-          "description": "drivers this near who hear the player honk pull over, m"
+          "description": "without a honk only for a player at least this fast, m/s"
+        },
+        "closingMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "and faster than them by this, m/s"
+        },
+        "overlapM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "in the way are only cars the player would touch or miss by less than this, m"
+        },
+        "centerM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "a player no further to one side than this is straight behind: they go right, else left, m"
         },
         "forSec": {
           "type": "number",
           "exclusiveMinimum": 0,
-          "description": "for this long, s"
+          "description": "aside for this long, s, and until the player is past"
+        },
+        "pace": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "once aside, at this share of their usual pace"
+        },
+        "backMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "back to their lane at up to this, m/s"
         },
         "againSec": {
           "type": "number",
@@ -80,15 +106,20 @@
         }
       },
       "required": [
-        "honkM",
+        "minSpeedMs",
+        "closingMs",
+        "overlapM",
+        "centerM",
         "forSec",
+        "pace",
+        "backMs",
         "againSec",
         "curbM",
         "maxShiftM",
         "peopleM"
       ],
       "additionalProperties": false,
-      "description": "pulling over for the player"
+      "description": "pulling over for the player; how soon is under `makeWay` of the difficulty"
     },
     "jam": {
       "type": "object",

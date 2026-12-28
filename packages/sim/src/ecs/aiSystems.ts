@@ -1,14 +1,16 @@
 import { runKey } from '../game/mission/stages';
 import { CAR_LAMPS } from '../game/content/carLamps';
 import { MISSION_RULES } from '../game/content/missionRules';
-import type { TrafficProfile } from '@metro/content';
+import type { DifficultyTier, TrafficProfile } from '@metro/content';
+import { DEFAULT_DIFFICULTY } from '@metro/content';
+import { difficultyLevel } from '../game/content/difficulty';
+import { STREET_RULES } from '../game/content/streetRules';
 import { ECSWorld, type EntityId, System, SystemContext } from '@metro/shared';
 import { clamp, quat, vec3, Vec3 } from '../engine/math';
 import type { MissionManager } from '../game/missions';
 import { BlockReason, stepHonk } from '../game/honkRules';
 import type { CitySim } from '../game/citySim';
 import type { StaticCollider, AgentPhysicsBody } from '../engine/physics';
-import { boxLocalPoint } from '../engine/physics';
 import { drawbridgeGateClosed } from '../game/drawbridge';
 import { CAR_CLIMB_M } from '../game/deckWalls';
 import { approachOf, DEFAULT_STOP_M } from '../game/junctions';
@@ -36,7 +38,6 @@ import {
   countQueueAhead,
   detectCrossroadYield,
   detectOncomingThreat,
-  detectPlayerYieldTrigger,
   headOnThreat,
   edgeSpeedLimit,
   followSpeedLimit,
@@ -58,14 +59,10 @@ import {
   travelAxis,
   turnSignalAhead,
   turnSignalForAngle,
-  YIELD_COOLDOWN_SEC,
   YIELD_CURB_EXTRA_M,
-  YIELD_DURATION_SEC,
   peopleSpeedLimit,
   type PersonOnRoad,
-  YIELD_HONK_RANGE_M,
   YIELD_MAX_SHIFT_M,
-  YIELD_PED_CLEAR_M,
 } from '../game/trafficRules';
 import {
   ActiveComponent,
@@ -91,6 +88,7 @@ export { PedestrianAISystem } from './pedestrians/pedestrianSystem';
 export { prepareSidewalks } from './pedestrians/sidewalks';
 export { keepPedestriansOutOfWalls } from './pedestrians/walls';
 import { CityResource, MissionResource } from './resources';
+import { isSpotClear, type PlayerSeen, WayMaker } from './traffic/makeWay';
 
 /** Straight there without the road only where the height differs less than this. */
 export const SAME_ROAD_M = 1.5;
@@ -185,6 +183,7 @@ const SPAWN_CLEAR_M = 14;
 export class TrafficAISystem extends System {
   public readonly name = 'TrafficAISystem';
   public density = 0.75; // 0..1 fraction of spawned traffic active
+  public difficulty: DifficultyTier = DEFAULT_DIFFICULTY;
   /** Optional player camera frustum for occlusion-checked bubble spawning/recycling. */
   public frustum: VelocityCameraFrustum | null = null;
   /** Time of day affects rush-hour vs night traffic density. */
@@ -203,6 +202,7 @@ export class TrafficAISystem extends System {
   private readonly obstacleOf = new Map<number, TrafficObstacle>();
   private readonly obstaclePool: TrafficObstacle[] = [];
   private readonly losScratch: StaticCollider[] = [];
+  private readonly wayMaker = new WayMaker();
   private readonly pedPositions: Array<{ x: number; y: number; z: number }> = [];
   /** Everyone crossing a road right now. */
   private readonly crossers: PersonOnRoad[] = [];
@@ -334,6 +334,7 @@ export class TrafficAISystem extends System {
     brain.yieldTimer = 0;
     brain.yieldCooldown = 0;
     brain.yieldOffset = 0;
+    brain.yieldWait = 0;
     brain.dodging = false;
     brain.gridlockSec = 0;
     brain.gridlockClearTimer = 0;
@@ -449,6 +450,7 @@ export class TrafficAISystem extends System {
     brain.yieldTimer = 0;
     brain.yieldCooldown = 0;
     brain.yieldOffset = 0;
+    brain.yieldWait = 0;
     brain.dodging = false;
     brain.gridlockSec = 0;
     brain.gridlockClearTimer = 0;
@@ -495,7 +497,7 @@ export class TrafficAISystem extends System {
       let clear = true;
       for (let ahead = 6; clear && ahead <= reach; ahead += 3) {
         const side = to - from;
-        clear = isYieldPointClear(city, self.x + dirX * ahead + rightX * side, self.y ?? 0, self.z + dirZ * ahead + rightZ * side, half + 0.3, this.losScratch);
+        clear = isSpotClear(city, self.x + dirX * ahead + rightX * side, self.y ?? 0, self.z + dirZ * ahead + rightZ * side, half + 0.3, this.losScratch);
       }
       if (clear) return shift;
     }
@@ -633,13 +635,7 @@ export class TrafficAISystem extends System {
     collectObstacles(world, this.obstacles, this.obstacleOf, this.obstaclePool);
     const impacts = world.events.read(AgentImpactEvent);
     const honks = world.events.read(HonkEvent);
-    let playerHonk: HonkEvent | null = null;
-    for (let k = 0; k < honks.length; k++) {
-      if (honks[k].entity === -1) {
-        playerHonk = honks[k];
-        break;
-      }
-    }
+    const playerHonked = honks.some((h) => h.entity === -1);
     this.pedPositions.length = 0;
     collectCrossers(world, ctx.dt, this.crossers);
     const pedIds = world.query(PedestrianBrainComponent);
@@ -656,6 +652,18 @@ export class TrafficAISystem extends System {
       halfWidth: player.config.halfWidth,
       halfLength: player.config.halfLength,
     };
+
+    const playerSeen: PlayerSeen = {
+      ...player.position,
+      velX: player.velocity.x,
+      velZ: player.velocity.z,
+      fwdX: playerFwd.x,
+      fwdZ: playerFwd.z,
+      halfWidth: player.config.halfWidth,
+      halfLength: player.config.halfLength,
+    };
+    const around = { city, people: this.pedPositions, cars: this.obstacles };
+    const { makeWay } = difficultyLevel(this.difficulty);
 
     for (let i = 0; i < agents.length; i++) {
       const id = agents[i];
@@ -951,19 +959,13 @@ export class TrafficAISystem extends System {
         desiredSpeed = Math.max(desiredSpeed, Math.min(trafficLimit, postedCruise * 1.15));
       }
 
-      // Give-way / Yield-to-Player: honk nearby or charging toward car -> pull gently onto clear shoulder or curb/sidewalk apron.
-      if (brain.yieldCooldown > 0) brain.yieldCooldown = Math.max(0, brain.yieldCooldown - ctx.dt);
-      const honkTrigger =
-        playerHonk !== null &&
-        Math.abs(playerHonk.y - body.position.y) < 3.0 &&
-        Math.hypot(body.position.x - playerHonk.x, body.position.z - playerHonk.z) <= YIELD_HONK_RANGE_M;
       // Someone coming head on: brake and get over to the right at once, where nobody stands and nothing is in the way.
       let gettingOver = false;
       let wayClosed = false;
       const headOn = waitingForBridge ? null : headOnThreat(selfObs, player.position, player.velocity, playerFwd, brain.dodging);
+      const from = (body.position.x - curNode.x) * rightX + (body.position.z - curNode.z) * rightZ;
       if (headOn) {
         if (!brain.dodging || brain.yieldOffset > 0) {
-          const from = (body.position.x - curNode.x) * rightX + (body.position.z - curNode.z) * rightZ;
           // Already on this car's right: getting over would meet it, so only brake.
           const canGoRight = !onElevated && (brain.dodging || headOn.rightM < DODGE_RIGHT_M);
           const shift = canGoRight ? this.dodgeShift(city, selfObs, body.halfWidth ?? body.radius * 0.56, segUx, segUz, from, route.laneOffset, edge?.halfWidth ?? 8, distToCentre) : 0;
@@ -976,41 +978,33 @@ export class TrafficAISystem extends System {
         brain.dodging = true;
         brain.swerveTimer = 0;
         brain.yieldTimer = DODGE_HOLD_SEC;
+        brain.yieldWait = 0;
       }
-      const chargeTrigger = detectPlayerYieldTrigger(selfObs, player.position, player.velocity, playerFwd);
-      if (headOn) {
-        // Dodging, above.
-      } else if (onElevated) {
+      if (onElevated && !headOn) {
         brain.dodging = false;
         brain.yieldTimer = 0;
         brain.yieldOffset = 0;
-      } else if (!waitingForBridge && brain.swerveTimer <= 0 && brain.yieldCooldown <= 0 && (honkTrigger || chargeTrigger !== null)) {
-        const hw = edge?.halfWidth ?? 8;
-        const safeShift = computeSafeYieldShift(
-          city,
-          body.position.x,
-          body.position.y,
-          body.position.z,
-          rightX,
-          rightZ,
-          route.laneOffset,
-          hw,
-          this.pedPositions,
-          this.losScratch,
-        );
-        brain.yieldTimer = YIELD_DURATION_SEC;
-        brain.yieldOffset = safeShift;
-      }
-      if (brain.yieldTimer > 0) {
+      } else if (brain.dodging) {
         brain.yieldTimer = Math.max(0, brain.yieldTimer - ctx.dt);
-        if (brain.yieldTimer === 0) brain.yieldCooldown = YIELD_COOLDOWN_SEC;
-        desiredSpeed = Math.min(desiredSpeed, postedCruise * (!brain.dodging ? 0.42 : gettingOver ? DODGE_ROLL_FRACTION : DODGE_SPEED_FRACTION));
-        if (brain.yieldTimer === 0) brain.dodging = false;
+        desiredSpeed = Math.min(desiredSpeed, postedCruise * (gettingOver ? DODGE_ROLL_FRACTION : DODGE_SPEED_FRACTION));
+        if (brain.yieldTimer === 0) {
+          brain.yieldCooldown = STREET_RULES.makeWay.againSec;
+          brain.dodging = false;
+        }
         if (wayClosed) desiredSpeed = 0;
-      } else if (brain.yieldOffset > 0.01) {
-        brain.yieldOffset = Math.max(0, brain.yieldOffset - ctx.dt * 2.2);
       } else {
-        brain.yieldOffset = 0;
+        // Nobody starts to make way while they wait at the bridge or go round something.
+        const mayStart = !waitingForBridge && brain.swerveTimer <= 0;
+        const pace = this.wayMaker.step(
+          brain,
+          { self: selfObs, dirX: segUx, dirZ: segUz, lane: route.laneOffset, from, halfRoad: edge?.halfWidth ?? 8, oneWay: edge?.oneWay ?? false, toJunction: mayStart ? toJunction : 0 },
+          playerSeen,
+          playerHonked,
+          makeWay,
+          around,
+          ctx.dt,
+        );
+        desiredSpeed = Math.min(desiredSpeed, postedCruise * pace);
       }
 
       // Something parked in the lane: after a while, pull out into the next lane and go around it.
@@ -1035,7 +1029,9 @@ export class TrafficAISystem extends System {
       const baseCarrot = clamp(8 + speedNow * 0.4, 8, maxCarrot);
       // Back in lane for the junction.
       if (distToCentre < SWERVE_END_M) brain.swerveTimer = 0;
-      const isPullingOut = brain.swerveTimer > 0 || brain.yieldOffset > 0.05;
+      // A driver making way signals first and only then moves over.
+      const over = brain.yieldWait > 0 ? 0 : brain.yieldOffset;
+      const isPullingOut = brain.swerveTimer > 0 || Math.abs(over) > 0.05;
       const back = isPullingOut || brain.dodging ? null : backToLane(edge, curNode, tgtNode, body.position, profile.lane);
       if (back) desiredSpeed = Math.min(desiredSpeed, back.speedMs);
       const carrotDist = brain.dodging ? Math.max(DODGE_AIM_M, speedNow * DODGE_AIM_SEC) : brain.swerveTimer > 0 ? PASS_AIM_M : isPullingOut ? Math.max(baseCarrot, Math.min(14, segLen - along)) : (back?.aimM ?? baseCarrot);
@@ -1065,15 +1061,15 @@ export class TrafficAISystem extends System {
       }
 
       if (!steered) {
-        const effectiveOffset = route.laneOffset + brain.yieldOffset;
+        const effectiveOffset = route.laneOffset + over;
         const straight = { x: curNode.x + segUx * aheadT + rightX * effectiveOffset, z: curNode.z + segUz * aheadT + rightZ * effectiveOffset };
         const swing = clamp(effectiveOffset - (body.halfWidth ?? 0.9) + SWING_OVER_M, 0, profile.turning.swingM);
-        const curve = brain.yieldOffset < 0.2 ? turnCurveAim(nodes, route, curNode, tgtNode, along, effectiveOffset, halfRoad, carrotDist, swing, profile.turning.swingM > 0 ? minTurnRadiusFor(body) : 0) : null;
+        const curve = Math.abs(over) < 0.2 ? turnCurveAim(nodes, route, curNode, tgtNode, along, effectiveOffset, halfRoad, carrotDist, swing, profile.turning.swingM > 0 ? minTurnRadiusFor(body) : 0) : null;
         const { x: aimX, z: aimZ } = curve ?? straight;
         const previewNext = route.nextNodeId >= 0 && tgtNode.neighbors.includes(route.nextNodeId) ? nodes[route.nextNodeId] : undefined;
         // Visual amber turn-signal / hazard blinkers.
         if (brain.yieldTimer > 0) {
-          brain.signalDir = brain.yieldOffset > 0.2 ? 1 : 2;
+          brain.signalDir = Math.abs(brain.yieldOffset) > 0.2 ? (brain.yieldOffset > 0 ? 1 : -1) : 2;
         } else if (previewNext && distToCentre < CAR_LAMPS.signals.aheadM) {
           brain.signalDir = turnSignalForAngle(curNode, tgtNode, previewNext);
         } else {
@@ -1128,95 +1124,8 @@ export function collectObstacles(
   }
 }
 
-const yieldLocalPt = { x: 0, z: 0 };
-
-/** Checks whether a point `(tx, ty, tz)` is clear of solid non-ramp static colliders at car height. */
-function isYieldPointClear(
-  city: CitySim,
-  tx: number,
-  ty: number,
-  tz: number,
-  clearanceM: number,
-  scratch: StaticCollider[],
-): boolean {
-  if (!city.spatialGrid) return true;
-  scratch.length = 0;
-  const cols = city.spatialGrid.queryRadius(tx, tz, clearanceM + 1.4, scratch);
-  const cSq = clearanceM * clearanceM;
-  for (let i = 0; i < cols.length; i++) {
-    const c = cols[i];
-    if (c.kind !== 'box') continue;
-    if (c.max.y <= ty - 0.3 || c.min.y >= ty + 1.8) continue;
-    const pt = c.turn ? boxLocalPoint(c.turn, tx, tz, yieldLocalPt) : { x: tx, z: tz };
-    const cx = clamp(pt.x, c.min.x, c.max.x);
-    const cz = clamp(pt.z, c.min.z, c.max.z);
-    const dx = pt.x - cx;
-    const dz = pt.z - cz;
-    if (dx * dx + dz * dz < cSq) return false;
-  }
-  return true;
-}
-
 /** Fractions of `YIELD_MAX_SHIFT_M` a dodging driver tries, widest first. */
 const DODGE_SHIFTS = [1, 0.8, 0.6, 0.45] as const;
-
-/**
- * Picks a safe right-hand lateral yield shift for a civilian car yielding to the player.
- * Prefers pulling slightly onto a clear curb/sidewalk apron (when no pedestrians, poles,
- * walls, or barriers occupy it), then falls back to the outer asphalt shoulder, or 0 to brake in lane.
- */
-function computeSafeYieldShift(
-  city: CitySim,
-  x: number,
-  y: number,
-  z: number,
-  rightX: number,
-  rightZ: number,
-  laneOffset: number,
-  halfWidth: number,
-  peds: ReadonlyArray<{ x: number; y: number; z: number }>,
-  scratch: StaticCollider[],
-): number {
-  const curbShift = clamp(halfWidth + YIELD_CURB_EXTRA_M - laneOffset, 0, YIELD_MAX_SHIFT_M);
-  const shoulderShift = clamp(halfWidth - 1.5 - laneOffset, 0, YIELD_MAX_SHIFT_M);
-  const candidates = curbShift - shoulderShift > 0.25 ? [curbShift, shoulderShift] : [curbShift];
-
-  for (let c = 0; c < candidates.length; c++) {
-    const shift = candidates[c];
-    if (shift <= 0.25) continue;
-
-    const tx = x + rightX * shift;
-    const tz = z + rightZ * shift;
-    const touchesCurbApron = laneOffset + shift > halfWidth - 0.5;
-
-    // ESRB "E" pedestrian safety: never pull onto a curb/sidewalk apron near any pedestrian.
-    if (touchesCurbApron) {
-      let pedNearby = false;
-      const pedClearSq = YIELD_PED_CLEAR_M * YIELD_PED_CLEAR_M;
-      for (let i = 0; i < peds.length; i++) {
-        const p = peds[i];
-        if (Math.abs(p.y - y) >= 2.5) continue;
-        const dx = p.x - tx;
-        const dz = p.z - tz;
-        if (dx * dx + dz * dz < pedClearSq) {
-          pedNearby = true;
-          break;
-        }
-      }
-      if (pedNearby) continue;
-    }
-
-    // Check both midpoint (guards against crossing a narrow barrier) and target spot.
-    const mx = x + rightX * (shift * 0.55);
-    const mz = z + rightZ * (shift * 0.55);
-    if (!isYieldPointClear(city, tx, y, tz, 1.8, scratch)) continue;
-    if (shift > 1.2 && !isYieldPointClear(city, mx, y, mz, 1.2, scratch)) continue;
-
-    return shift;
-  }
-
-  return 0;
-}
 
 function gentleWays(
   nodes: CitySim['roadGraph']['nodes'],

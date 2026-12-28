@@ -528,12 +528,8 @@ export function rightOfWaySpeedLimit(
 }
 
 /** Yield/pull-aside & anti-gridlock tuning constants. */
-export const YIELD_DURATION_SEC = STREET_RULES.makeWay.forSec;
-export const YIELD_COOLDOWN_SEC = STREET_RULES.makeWay.againSec;
 export const YIELD_CURB_EXTRA_M = STREET_RULES.makeWay.curbM;
 export const YIELD_MAX_SHIFT_M = STREET_RULES.makeWay.maxShiftM;
-export const YIELD_PED_CLEAR_M = STREET_RULES.makeWay.peopleM;
-export const YIELD_HONK_RANGE_M = STREET_RULES.makeWay.honkM;
 export const GRIDLOCK_TIMEOUT_SEC = STREET_RULES.jam.afterSec;
 export const GRIDLOCK_CLEAR_SEC = STREET_RULES.jam.clearSec;
 
@@ -649,44 +645,6 @@ export function headOnThreat(
   const passes = Math.abs(dx * uz - dz * ux);
   if (dodging) return passes <= HEAD_ON_LATERAL_M + HEAD_ON_HOLD_M ? { rightM } : null;
   return Math.abs(rightM) <= HEAD_ON_LATERAL_M && passes <= HEAD_ON_LATERAL_M ? { rightM } : null;
-}
-
-/**
- * Returns `'ahead'` or `'oncoming'` when the player car is charging rapidly
- * toward a civilian car in its corridor (so it pulls onto the shoulder/apron).
- */
-export function detectPlayerYieldTrigger(
-  self: Readonly<TrafficObstacle>,
-  playerPos: { x: number; y: number; z: number },
-  playerVel: { x: number; z: number },
-  playerFwd: { x: number; z: number },
-): 'ahead' | 'oncoming' | null {
-  if (Math.abs(playerPos.y - (self.y ?? 0)) > 2.8) return null;
-  const pSpeed = Math.hypot(playerVel.x, playerVel.z);
-  if (pSpeed < 8.5) return null;
-
-  const dx = self.x - playerPos.x;
-  const dz = self.z - playerPos.z;
-  const dist = Math.hypot(dx, dz);
-  if (dist < 2.5 || dist > 36) return null;
-
-  // Player must actually be driving toward this car.
-  const pvDot = (playerVel.x * dx + playerVel.z * dz) / (pSpeed * dist);
-  if (pvDot < 0.82) return null;
-
-  const pfx = playerFwd.x;
-  const pfz = playerFwd.z;
-  const prx = -pfz;
-  const prz = pfx;
-  const lat = Math.abs(dx * prx + dz * prz);
-  if (lat > 4.2) return null;
-
-  const sfx = -Math.sin(self.headingRad);
-  const sfz = -Math.cos(self.headingRad);
-  const headDot = sfx * pfx + sfz * pfz;
-  if (headDot > 0.55) return 'ahead';
-  if (headDot < -0.55) return 'oncoming';
-  return null;
 }
 
 /**
