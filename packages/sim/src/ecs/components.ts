@@ -48,6 +48,17 @@ export class PlayerVehicleComponent extends Component {
   }
 }
 
+/** A driver who gets the pull of a car ahead: whose share of it, and how much it has built up. */
+export class SlipstreamComponent extends Component {
+  public static override readonly typeName = 'SlipstreamComponent';
+  /** 0 none, 1 all of it. */
+  public tow = 0;
+
+  constructor(public readonly driver: 'player' | 'racers' | 'police') {
+    super();
+  }
+}
+
 /**
  * A simple kinematic body for AI vehicles (no suspension sim). Positions are
  * integrated by AgentLocomotion; brains only decide where to go and how fast.

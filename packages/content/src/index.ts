@@ -18,6 +18,7 @@ export * from './schemas/carLamps';
 export * from './schemas/messageTimes';
 export * from './schemas/boostLook';
 export * from './schemas/roadSpray';
+export * from './schemas/slipstream';
 export * from './schemas/structure';
 export * from './schemas/theme';
 export * from './schemas/trafficProfile';

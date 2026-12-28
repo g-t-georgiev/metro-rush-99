@@ -88,7 +88,7 @@ export class PoliceChaseSystem extends System {
           continue;
         }
         const baseSpeed = s.tuning.chase.speedMs;
-        const chaseSpeed = baseSpeed * atHeat(s.tuning.chase.heatFactor, s.heatLevel);
+        const chaseSpeed = baseSpeed * atHeat(s.tuning.chase.heatFactor, s.heatLevel) * (kin.vehicle?.pull.topSpeed ?? 1);
         if (!felt) {
           const place = this.searchPlace(city, p, i, body, ctx.dt);
           const wp = this.driving.chaseWaypoint(city, p, kin, place.x, place.y, place.z, ctx.dt);

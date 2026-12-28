@@ -341,7 +341,7 @@ export class RivalRaceSystem extends System {
                 const prof = solveSpeedProfileInto(
                   ribbon,
                   {
-                    topSpeedMs: baseTopSpeed * pacing.topSpeedScale,
+                    topSpeedMs: baseTopSpeed * pacing.topSpeedScale * (kin.vehicle?.pull.topSpeed ?? 1),
                     mu: RACE.grip,
                     brakeDecelMs2: RACE.brakeMs2,
                     corneringConfidence: Math.min(RACE.mostCornering, pacing.corneringConfidence * form),
@@ -411,7 +411,7 @@ export class RivalRaceSystem extends System {
                 steer.signal = ribbonTurnSignal(ribbon, proj.sampleIndex);
                 steer.setRaceModifiers(
                   pace.steadied ? 'assisted' : 'physics',
-                  clamp(pacing.shiftThrottleScale * decision.draftBoost, 0.5, 1.08),
+                  clamp(pacing.shiftThrottleScale, 0.5, 1.08),
                   pacing.hiddenEngineBoost,
                   pacing.hiddenGripBoost,
                 );

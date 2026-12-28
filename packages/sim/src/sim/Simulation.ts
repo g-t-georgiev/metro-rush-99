@@ -18,6 +18,7 @@ import {
   ActiveComponent,
   KinematicBodyComponent,
   PlayerVehicleComponent,
+  SlipstreamComponent,
   PoliceBrainComponent,
   RivalBrainComponent,
   RoamerBrainComponent,
@@ -33,6 +34,7 @@ import { CityResource, MissionResource } from '../ecs/resources';
 import { MissionSystem, PropSimulationSystem, VehiclePhysicsSystem } from '../ecs/simSystems';
 import type { DriveInputs } from '../engine/input/types';
 import { clamp, quat, Quat, vec3, Vec3 } from '../engine/math';
+import { SlipstreamSystem } from '../ecs/slipstreamSystem';
 import { RaycastVehicle } from '../engine/physics';
 import { pickBustSpot } from '../game/bustSpot';
 import { bakeLevel, type CityBake } from '../game/cityBake';
@@ -133,6 +135,8 @@ export class Simulation {
   private readonly levelId: string;
   private readonly input: VehicleInputComponent;
   private readonly agentPlayerCollisions = new AgentPlayerCollisionSystem();
+  /** The pull behind the car ahead, for everybody who races. */
+  public readonly slipstream = new SlipstreamSystem();
   private readonly vehiclePhysics = new VehiclePhysicsSystem();
 
   private readonly replaySlotEntities: Array<EntityId | null> = [];
@@ -205,7 +209,8 @@ export class Simulation {
     this.ecs
       .addComponent(this.playerEntity, TransformComponent, new TransformComponent())
       .addComponent(this.playerEntity, VehicleInputComponent, this.input)
-      .addComponent(this.playerEntity, PlayerVehicleComponent, new PlayerVehicleComponent(this.vehicle));
+      .addComponent(this.playerEntity, PlayerVehicleComponent, new PlayerVehicleComponent(this.vehicle))
+      .addComponent(this.playerEntity, SlipstreamComponent, new SlipstreamComponent('player'));
     this.showPlayerWhereItIs();
 
     // AI traffic, police, rivals and pedestrians.
@@ -225,6 +230,7 @@ export class Simulation {
     this.roamers.onPrefetchVehicle = options.onPrefetchVehicle ?? null;
     this.pedestrians = new PedestrianAISystem();
     this.ecs
+      .addFixedSystem(this.slipstream)
       .addFixedSystem(this.vehiclePhysics)
       .addFixedSystem(new PropSimulationSystem())
       .addFixedSystem(this.traffic)
@@ -303,7 +309,8 @@ export class Simulation {
   /**
    * Whether AI traffic, police and pedestrians push the player's car about.
    * Off when the server owns the car's physics: it has no traffic, so a bump
-   * here would only be undone by its next correction.
+   * here would only be undone by its next correction. The pull behind other
+   * cars goes with it.
    */
   public get agentCollisions(): boolean {
     return this.agentPlayerCollisions.enabled;
@@ -311,6 +318,7 @@ export class Simulation {
 
   public set agentCollisions(on: boolean) {
     this.agentPlayerCollisions.enabled = on;
+    this.slipstream.playerToo = on;
   }
 
   /**
@@ -1075,6 +1083,7 @@ export class Simulation {
     this.police.difficulty = diff;
     this.rivals.difficulty = diff;
     this.traffic.difficulty = diff;
+    this.slipstream.difficulty = diff;
     this.vehicle.difficultyDamageScale = difficultyLevel(diff).damageFactor;
   }
 

@@ -1,0 +1,16 @@
+{
+  "$schema": "../../schema/slipstream.schema.json",
+  "format": "metro-rush/slipstream",
+  "version": 1,
+  "id": "default",
+  "pocket": {"fromMs": 14, "fullMs": 24, "fullM": 12, "reachM": 30, "sideM": 0.9},
+  "fillSec": 1.1,
+  "fadeSec": 1.6,
+  "topSpeed": 0.1,
+  "engine": 0.45,
+  "tiers": {
+    "easy": {"player": 1, "racers": 0.6, "police": 0.5},
+    "normal": {"player": 1, "racers": 1, "police": 0.8},
+    "hard": {"player": 1, "racers": 1, "police": 1}
+  }
+}

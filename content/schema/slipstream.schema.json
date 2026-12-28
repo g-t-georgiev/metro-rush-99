@@ -1,0 +1,195 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "format": {
+      "type": "string",
+      "const": "metro-rush/slipstream"
+    },
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+    },
+    "pocket": {
+      "type": "object",
+      "properties": {
+        "fromMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "there is none behind a car slower than this, m/s"
+        },
+        "fullMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "and all of it from this speed up, m/s"
+        },
+        "fullM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "all of it up to this far behind, bumper to bumper, m"
+        },
+        "reachM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "and none from here on, m"
+        },
+        "sideM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "past the sides of the car ahead it fades out over this much, m"
+        }
+      },
+      "required": [
+        "fromMs",
+        "fullMs",
+        "fullM",
+        "reachM",
+        "sideM"
+      ],
+      "additionalProperties": false,
+      "description": "where it is"
+    },
+    "fillSec": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "a car in it takes this long to get all of the pull, s"
+    },
+    "fadeSec": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "and keeps some of it for this long after pulling out, to get past, s"
+    },
+    "topSpeed": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 0.3,
+      "description": "all of it raises the top speed by this share"
+    },
+    "engine": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "description": "and the push of the engine by this share"
+    },
+    "tiers": {
+      "type": "object",
+      "properties": {
+        "easy": {
+          "type": "object",
+          "properties": {
+            "player": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "the player"
+            },
+            "racers": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "race rivals and street racers"
+            },
+            "police": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "cops"
+            }
+          },
+          "required": [
+            "player",
+            "racers",
+            "police"
+          ],
+          "additionalProperties": false
+        },
+        "normal": {
+          "type": "object",
+          "properties": {
+            "player": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "the player"
+            },
+            "racers": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "race rivals and street racers"
+            },
+            "police": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "cops"
+            }
+          },
+          "required": [
+            "player",
+            "racers",
+            "police"
+          ],
+          "additionalProperties": false
+        },
+        "hard": {
+          "type": "object",
+          "properties": {
+            "player": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "the player"
+            },
+            "racers": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "race rivals and street racers"
+            },
+            "police": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "cops"
+            }
+          },
+          "required": [
+            "player",
+            "racers",
+            "police"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "easy",
+        "normal",
+        "hard"
+      ],
+      "additionalProperties": false,
+      "description": "how much of the pull each kind of driver gets, per difficulty"
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "id",
+    "pocket",
+    "fillSec",
+    "fadeSec",
+    "topSpeed",
+    "engine",
+    "tiers"
+  ],
+  "additionalProperties": false,
+  "title": "metro-rush/slipstream"
+}
