@@ -542,6 +542,7 @@ const TURN_ROUND_DOT = -0.77;
  * (`tgt -> nxt`). Returns null when straight ahead (< ~22°) or outside lead range.
  * Before a right turn a long vehicle swings out by `swingM`, away from the
  * corner, and it starts early enough for the tightest circle it drives (`radiusM`).
+ * The road it turns into can have its lane elsewhere (`outOffset`).
  */
 export function sampleTurnSpline(
   cur: { x: number; z: number },
@@ -553,6 +554,7 @@ export function sampleTurnSpline(
   lookAheadM: number,
   swingM = 0,
   radiusM = 0,
+  outOffset = laneOffset,
 ): { x: number; z: number } | null {
   const inDx = tgt.x - cur.x;
   const inDz = tgt.z - cur.z;
@@ -586,8 +588,8 @@ export function sampleTurnSpline(
   const swing = uix * uoz - uiz * uox > 0 ? swingM : 0;
   const p0x = tgt.x - uix * lead + rix * (laneOffset - swing);
   const p0z = tgt.z - uiz * lead + riz * (laneOffset - swing);
-  const p3x = tgt.x + uox * exit + rox * laneOffset;
-  const p3z = tgt.z + uoz * exit + roz * laneOffset;
+  const p3x = tgt.x + uox * exit + rox * outOffset;
+  const p3z = tgt.z + uoz * exit + roz * outOffset;
 
   const handle = Math.min(lead, exit) * 0.62;
   const p1x = p0x + uix * handle;

@@ -45,6 +45,7 @@ export const TrafficProfile = z.strictObject({
   /** What counts against a way on at a junction. A way with cost c is taken 1 / (1 + c) as often as a free one: never ruled out. */
   routing: z.strictObject({
     overKerbCost: NonNegative.describe('for each metre its body would cut over the kerb in the turn'),
+    railCost: NonNegative.describe('for a turn on a raised road in which its body would touch a rail'),
     turnBackCost: NonNegative.describe('for a short link that leads straight back the way it came'),
   }),
 });

@@ -584,6 +584,9 @@ skill says something else, these rules win:
   `game/trafficRouting.ts` prices each way on at a junction: turns the body
   would cut the kerb in, and short links that lead straight back. A dear way is
   picked less often but never ruled out, or there would be dead ends.
+  `game/turnCurve.ts` is the curve every driver takes a turn on; it looks along all the short pieces a road is drawn
+  in. `game/railSweep.ts` drives a vehicle's body through a raised turn on that curve once and remembers whether it
+  touches a rail: such a way costs `routing.railCost`.
   `game/lanes.ts` holds a driver's lane, where cars start in it and which road
   a lost car joins; traffic and patrolling cops share the corner speeds, turn
   curves and braking for people on crossings (`turnSpeedLimit`, `turnCurveAim`,
