@@ -21,7 +21,9 @@ export type GameAction =
   | 'toggleRearViewMirror'
   | 'rewind'
   | 'nitro'
-  | 'openWorldMap';
+  | 'openWorldMap'
+  | 'signalLeft'
+  | 'signalRight';
 
 export const GAME_ACTION_LABELS: Record<GameAction, string> = {
   throttle: 'Accelerate',
@@ -47,6 +49,8 @@ export const GAME_ACTION_LABELS: Record<GameAction, string> = {
   rewind: 'Rewind Time (Hold)',
   nitro: 'N2O Nitro Boost (Hold)',
   openWorldMap: 'Map / Fast Travel',
+  signalLeft: 'Turn Signal Left (When Manual)',
+  signalRight: 'Turn Signal Right (When Manual)',
 };
 
 export type KeyBindingMap = Record<GameAction, string[]>;
@@ -75,6 +79,9 @@ export const DEFAULT_KEY_BINDINGS: KeyBindingMap = {
   rewind: ['KeyX'],
   nitro: ['ShiftLeft', 'ShiftRight'],
   openWorldMap: ['KeyM', 'KeyY'],
+  // Last, so that a player who gave one of these keys to something else keeps it (`sanitizeBindings`).
+  signalLeft: ['Comma'],
+  signalRight: ['Period'],
 };
 
 export interface DriveInputs {

@@ -2,6 +2,10 @@ import { ECSWorld, System, SystemContext } from '@metro/shared';
 import { clamp, lerp, mat4, quat, vec3, Vec3 } from '@metro/sim/engine/math';
 import { ActiveComponent, KinematicBodyComponent, PedestrianBrainComponent, PoliceBrainComponent, SteeringComponent, TrafficBrainComponent } from '@metro/sim/ecs/components';
 import { PedestrianBodyComponent, RenderableComponent, ShadowCasterComponent } from './presentationComponents';
+import { beaconFlashes } from '@metro/sim/ecs/police/beacon';
+import { CAR_LAMPS } from '@metro/sim/game/content/carLamps';
+import type { RenderItem } from '../engine/renderer';
+import { beaconState, SignalFlasher } from '../game/carSignals';
 import { dent, TINT_WRECK } from './wreckLook';
 
 /*
@@ -47,6 +51,8 @@ function lerpAngle(from: number, to: number, t: number): number {
 export class AgentVisualSyncSystem extends System {
   public readonly name = 'AgentVisualSyncSystem';
   public override readonly phase = 'presentation';
+  /** Each car's turn signals. */
+  private readonly flashers = new WeakMap<RenderItem, SignalFlasher>();
 
   public update(world: ECSWorld, ctx: SystemContext): void {
     const agents = world.query(KinematicBodyComponent, RenderableComponent);
@@ -79,13 +85,13 @@ export class AgentVisualSyncSystem extends System {
         item.tint[1] = traffic.paintTint[1];
         item.tint[2] = traffic.paintTint[2];
         item.tint[3] = traffic.paintTint[3];
-        const blinkOn = Math.floor(ctx.elapsedTime * 5) % 2 === 0;
-        item.signalState = blinkOn ? traffic.signalDir : 0;
-      } else {
-        item.signalState = 0;
       }
 
       const steer = world.getComponent(id, SteeringComponent);
+      let flasher = this.flashers.get(item);
+      if (!flasher) this.flashers.set(item, (flasher = new SignalFlasher()));
+      const wanted = traffic ? traffic.signalDir : world.getComponent(id, PoliceBrainComponent)?.chasing ? 0 : (steer?.signal ?? 0);
+      item.signalState = flasher.lit(wanted, ctx.elapsedTime, CAR_LAMPS.signals);
       const speedNow = Math.hypot(body.velocity.x, body.velocity.z);
       if (body.stunTimer > 0 || kin.reverseSec > 0) {
         item.braking = 0.85;
@@ -146,14 +152,8 @@ export class AgentVisualSyncSystem extends System {
 
 // Shared, never mutated: assigning one of these allocates nothing.
 const TINT_PLAIN: [number, number, number, number] = [1, 1, 1, 1];
-const TINT_FLASH_RED: [number, number, number, number] = [1.0, 0.86, 0.86, 1];
-const TINT_FLASH_BLUE: [number, number, number, number] = [0.86, 0.92, 1.0, 1];
 
-function flashTint(elapsedTime: number): [number, number, number, number] {
-  return Math.floor(elapsedTime * 8) % 2 === 0 ? TINT_FLASH_RED : TINT_FLASH_BLUE;
-}
-
-/** Police lights and damage: a chasing car or a roadblock flashes red and blue, dents show, and a wreck is dark. */
+/** Police lights and damage: a chasing car's or a roadblock's roof bar flashes, dents show, and a wreck is dark. */
 export class PoliceLightsSystem extends System {
   public readonly name = 'PoliceLightsSystem';
   public override readonly phase = 'presentation';
@@ -163,9 +163,9 @@ export class PoliceLightsSystem extends System {
     for (let i = 0; i < police.length; i++) {
       const id = police[i];
       const p = world.requireComponent(id, PoliceBrainComponent);
-      const lit = isActive(world, id) && !p.wrecked && (p.roadblock || p.chasing);
       const item = world.requireComponent(id, RenderableComponent).items[0];
-      item.tint = p.wrecked ? TINT_WRECK : lit ? flashTint(ctx.elapsedTime) : TINT_PLAIN;
+      item.beacon = isActive(world, id) && beaconFlashes(p) ? beaconState(ctx.elapsedTime, CAR_LAMPS.beacon) : 0;
+      item.tint = p.wrecked ? TINT_WRECK : TINT_PLAIN;
       if (p.wrecked) item.braking = 0;
       const dents = world.getComponent(id, KinematicBodyComponent)?.vehicle?.deformLevels;
       if (dents) dent(item, dents, p.wrecked);

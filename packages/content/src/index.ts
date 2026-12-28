@@ -14,6 +14,7 @@ export * from './schemas/racerTuning';
 export * from './schemas/sound';
 export * from './schemas/station';
 export * from './schemas/streetRules';
+export * from './schemas/carLamps';
 export * from './schemas/structure';
 export * from './schemas/theme';
 export * from './schemas/trafficProfile';

@@ -47,7 +47,7 @@ export function* warmUpSteps(renderer: WebGL2Renderer, texture: WebGLTexture): S
   for (const materialKind of Object.keys(MATERIAL_KIND_ID) as MaterialKind[]) {
     for (const alpha of [1, 0.5]) {
       add({ materialKind }, alpha);
-      add({ materialKind, deform: [1, 1, 1, 1], mudGrime: 1, reflectStrength: 0.4, braking: 1, headlightsOn: 1, signalState: 2 }, alpha);
+      add({ materialKind, deform: [1, 1, 1, 1], mudGrime: 1, reflectStrength: 0.4, braking: 1, headlightsOn: 1, signalState: 2, beacon: 1 }, alpha);
     }
   }
   add({ materialKind: 'brake_rotor', brakeHeat: 1 });

@@ -2,6 +2,7 @@ import { runKey } from '../game/mission/stages';
 import { createRng, type ContentCatalog, type Level, type Theme } from '@metro/content';
 import { ECSWorld, EntityId } from '@metro/shared';
 import { keepPedestriansOutOfWalls, PedestrianAISystem, RivalRaceSystem, TailTargetSystem, TrafficAISystem } from '../ecs/aiSystems';
+import { beaconFlashes } from '../ecs/police/beacon';
 import { PolicePursuitSystem } from '../ecs/police/policePursuitSystem';
 import {
   AgentLocomotionSystem,
@@ -914,6 +915,8 @@ export class Simulation {
       if (this.ecs.getComponent(eid, ActiveComponent)?.active === false) continue;
       const kin = this.ecs.getComponent(eid, KinematicBodyComponent);
       if (!kin) continue;
+      const cop = this.ecs.getComponent(eid, PoliceBrainComponent);
+      sample.beaconOn = cop !== undefined && beaconFlashes(cop);
 
       if (kin.vehicle) {
         const kv = kin.vehicle;

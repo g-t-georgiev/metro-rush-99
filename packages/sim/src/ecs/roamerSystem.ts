@@ -16,7 +16,7 @@ import {
   VehiclePhysicsPool,
   VelocityCameraFrustum,
 } from '../game/trafficBubble';
-import type { TrafficObstacle } from '../game/trafficRules';
+import { ribbonTurnSignal, type TrafficObstacle, turnSignalAhead } from '../game/trafficRules';
 import { vehicleHeading } from '../sim/aiDriver';
 import { DynamicObstacle, evaluateRibbonOvertake } from '../sim/overtakeAvoidance';
 import {
@@ -674,6 +674,7 @@ export class RoamerDirectorSystem extends System {
           const way = this.pastCars(city, brain, kin.body, aimPt);
           steer.seek(way.x, way.z, Math.min(decision.targetSpeedMs, way.limitMs), 3.6, cornerAccel);
           steer.then(nextPt.x, nextPt.z);
+          steer.signal = ribbonTurnSignal(ribbon, proj.sampleIndex);
           steer.setRaceModifiers('physics', clamp(decision.draftBoost, 0.85, 1.08), 1, 1);
           continue;
         }
@@ -688,6 +689,7 @@ export class RoamerDirectorSystem extends System {
         steer.seek(way.x, way.z, Math.min(brain.baseSpeedMs * paceBoost, way.limitMs), 3.4, cornerAccel);
         const nextWp = brain.route[brain.routeIndex + 1];
         if (nextWp) steer.then(nextWp.x, nextWp.z);
+        steer.signal = turnSignalAhead(kin.body.position, wp, nextWp);
       } else {
         brain.overtaking = false;
         brain.drafting = false;

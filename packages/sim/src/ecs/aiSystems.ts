@@ -1,4 +1,5 @@
 import { runKey } from '../game/mission/stages';
+import { CAR_LAMPS } from '../game/content/carLamps';
 import { MISSION_RULES } from '../game/content/missionRules';
 import type { TrafficProfile } from '@metro/content';
 import { ECSWorld, type EntityId, System, SystemContext } from '@metro/shared';
@@ -55,6 +56,7 @@ import {
   signalSpeedLimit,
   TrafficObstacle,
   travelAxis,
+  turnSignalAhead,
   turnSignalForAngle,
   YIELD_COOLDOWN_SEC,
   YIELD_CURB_EXTRA_M,
@@ -1072,7 +1074,7 @@ export class TrafficAISystem extends System {
         // Visual amber turn-signal / hazard blinkers.
         if (brain.yieldTimer > 0) {
           brain.signalDir = brain.yieldOffset > 0.2 ? 1 : 2;
-        } else if (previewNext && distToCentre < 38) {
+        } else if (previewNext && distToCentre < CAR_LAMPS.signals.aheadM) {
           brain.signalDir = turnSignalForAngle(curNode, tgtNode, previewNext);
         } else {
           brain.signalDir = 0;
@@ -1615,6 +1617,7 @@ export class TailTargetSystem extends System {
       steer.seek(wp.x, wp.z, mission.tail.speedMs * (trailing ? TAIL_WAIT_FOR_PLAYER : 1), 3.2, TAIL_CORNER_ACCEL);
       const after = t.route[t.routeIndex + 1];
       if (after) steer.then(after.x, after.z);
+      steer.signal = turnSignalAhead(body.position, wp, after);
     }
   }
 

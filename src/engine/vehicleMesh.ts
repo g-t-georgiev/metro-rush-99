@@ -2,6 +2,7 @@ import type { BodyStyle } from '@metro/content';
 import { restRideHeight } from '@metro/sim/engine/physics';
 import type { VehicleArchetypeSpec } from '@metro/sim/game/vehicles';
 import { addWheelHousings, cutWheelHousings, drawnTrackX, wheelHousing, WheelHousing } from './wheelArches';
+import { LampKind } from './lampKinds';
 import { createBuilder, MeshBuilder, MeshData, RGB } from './mesh';
 
 /**
@@ -305,6 +306,24 @@ function addShapedBody(b: MeshBuilder, cy: number, h: number, w: number, len: nu
   addFrustum(b, 0, ym, y1, w, len, w - 0.16, len - 0.34, primary, shoulder, shoulder);
 }
 
+/** The color of each lamp's glass while it is off. */
+const LENS: Record<LampKind, RGB> = {
+  [LampKind.None]: [1, 1, 1],
+  [LampKind.Head]: [1.0, 0.96, 0.74],
+  [LampKind.Rear]: [0.95, 0.14, 0.12],
+  [LampKind.Signal]: [1.0, 0.6, 0.12],
+  [LampKind.BeaconRed]: [0.98, 0.16, 0.14],
+  [LampKind.BeaconBlue]: [0.16, 0.48, 1.0],
+};
+
+/** A lamp: a box of its glass, marked as that lamp so that it alone glows or blinks. */
+export function addLamp(b: MeshBuilder, kind: LampKind, cx: number, cy: number, cz: number, w: number, h: number, d: number): void {
+  const glass = LENS[kind];
+  b.lamp = kind;
+  b.addSubBox(cx, cy, cz, w, h, d, glass, glass, glass, glass, glass);
+  b.lamp = LampKind.None;
+}
+
 /** Details every car shares, placed from its style's measurements. */
 function addBodyDetails(b: MeshBuilder, d: BodyDims, primary: RGB, wheels?: WheelLayout): void {
   const trim: RGB = [0.1, 0.1, 0.12];
@@ -314,7 +333,6 @@ function addBodyDetails(b: MeshBuilder, d: BodyDims, primary: RGB, wheels?: Whee
   const mirrorGlass: RGB = [0.55, 0.65, 0.75];
   const plate: RGB = [0.93, 0.9, 0.76];
   const plateText: RGB = [0.15, 0.2, 0.4];
-  const indicator: RGB = [1.0, 0.6, 0.12];
   const chrome: RGB = [0.82, 0.85, 0.9];
   const len = d.rearZ - d.frontZ;
   const w = wheels ?? {
@@ -344,7 +362,7 @@ function addBodyDetails(b: MeshBuilder, d: BodyDims, primary: RGB, wheels?: Whee
     b.addSubBox(x + side * 0.05, d.mirrorY - mh * 0.3, d.mirrorZ, 0.12, 0.04, 0.05, trim, trim);
     b.addSubBox(mx, d.mirrorY, d.mirrorZ, mw, mh, 0.12, primary, dark, dark, mirrorGlass);
     // Front indicators at the corners.
-    b.addSubBox(side * (d.halfW - 0.1), d.plateY + 0.14, d.frontZ - 0.02, 0.14, 0.07, 0.04, indicator, indicator, indicator, indicator);
+    addLamp(b, LampKind.Signal, side * (d.halfW - 0.1), d.plateY + 0.14, d.frontZ - 0.02, 0.14, 0.07, 0.04);
   }
 
   // Front intake grille bezel & chin splitter lip.
@@ -448,19 +466,17 @@ function addArcadeCoupe(b: MeshBuilder, primaryColor: RGB, glassBuilder?: MeshBu
   const bodyDark: RGB = [primaryColor[0] * 0.72, primaryColor[1] * 0.72, primaryColor[2] * 0.72];
   const glass: RGB = [0.16, 0.24, 0.34];
   const bumper: RGB = [0.15, 0.16, 0.19];
-  const headlight: RGB = [1.0, 0.96, 0.74];
-  const taillight: RGB = [0.95, 0.14, 0.12];
 
   addShapedBody(b, 0.24, 0.46, 1.94, 4.3, primaryColor, bodyDark);
 
   b.addSubBox(0, 0.08, -2.16, 1.98, 0.2, 0.16, bumper, bumper);
   b.addSubBox(0, 0.09, 2.16, 1.98, 0.22, 0.16, bumper, bumper);
 
-  b.addSubBox(-0.66, 0.28, -2.16, 0.36, 0.14, 0.05, headlight, headlight, headlight, headlight);
-  b.addSubBox(0.66, 0.28, -2.16, 0.36, 0.14, 0.05, headlight, headlight, headlight, headlight);
+  addLamp(b, LampKind.Head, -0.66, 0.28, -2.16, 0.36, 0.14, 0.05);
+  addLamp(b, LampKind.Head, 0.66, 0.28, -2.16, 0.36, 0.14, 0.05);
 
-  b.addSubBox(-0.64, 0.31, 2.16, 0.44, 0.14, 0.05, taillight, taillight, taillight, taillight);
-  b.addSubBox(0.64, 0.31, 2.16, 0.44, 0.14, 0.05, taillight, taillight, taillight, taillight);
+  addLamp(b, LampKind.Rear, -0.64, 0.31, 2.16, 0.44, 0.14, 0.05);
+  addLamp(b, LampKind.Rear, 0.64, 0.31, 2.16, 0.44, 0.14, 0.05);
 
   addTaperedCabin(b, 0.47, 0.96, 0.84, 0.66, -0.82, -0.32, 1.25, 0.72, primaryColor, glass, glassBuilder);
 
@@ -646,8 +662,6 @@ function addStyleBody(b: MeshBuilder, bodyStyle: BodyStyle, primaryColor: RGB, g
   const bodyDark: RGB = [primaryColor[0] * 0.72, primaryColor[1] * 0.72, primaryColor[2] * 0.72];
   const glass: RGB = [0.16, 0.25, 0.36];
   const bumper: RGB = [0.16, 0.17, 0.2];
-  const headlight: RGB = [1.0, 0.96, 0.74];
-  const taillight: RGB = [0.95, 0.14, 0.12];
   const chrome: RGB = [0.85, 0.88, 0.92];
 
   if (bodyStyle === 'hatch') {
@@ -655,10 +669,10 @@ function addStyleBody(b: MeshBuilder, bodyStyle: BodyStyle, primaryColor: RGB, g
     addShapedBody(b, 0.24, 0.44, 1.72, 3.5, primaryColor, bodyDark);
     b.addSubBox(0, 0.08, -1.78, 1.76, 0.18, 0.14, bumper, bumper);
     b.addSubBox(0, 0.09, 1.78, 1.76, 0.2, 0.14, bumper, bumper);
-    b.addSubBox(-0.56, 0.28, -1.76, 0.3, 0.18, 0.05, headlight, headlight, headlight, headlight);
-    b.addSubBox(0.56, 0.28, -1.76, 0.3, 0.18, 0.05, headlight, headlight, headlight, headlight);
-    b.addSubBox(-0.58, 0.3, 1.76, 0.28, 0.16, 0.05, taillight, taillight, taillight, taillight);
-    b.addSubBox(0.58, 0.3, 1.76, 0.28, 0.16, 0.05, taillight, taillight, taillight, taillight);
+    addLamp(b, LampKind.Head, -0.56, 0.28, -1.76, 0.3, 0.18, 0.05);
+    addLamp(b, LampKind.Head, 0.56, 0.28, -1.76, 0.3, 0.18, 0.05);
+    addLamp(b, LampKind.Rear, -0.58, 0.3, 1.76, 0.28, 0.16, 0.05);
+    addLamp(b, LampKind.Rear, 0.58, 0.3, 1.76, 0.28, 0.16, 0.05);
     addTaperedCabin(b, 0.46, 1.06, 0.78, 0.6, -0.78, -0.25, 1.48, 1.05, primaryColor, glass, glassBuilder);
     return;
   }
@@ -668,10 +682,10 @@ function addStyleBody(b: MeshBuilder, bodyStyle: BodyStyle, primaryColor: RGB, g
     addShapedBody(b, 0.18, 0.34, 1.96, 4.1, primaryColor, bodyDark);
     b.addSubBox(0, 0.22, -2.05, 1.98, 0.16, 0.16, bumper, bumper);
     b.addSubBox(0, 0.24, 2.05, 1.98, 0.18, 0.14, bumper, bumper);
-    b.addSubBox(-0.7, 0.22, -2.06, 0.34, 0.11, 0.05, headlight, headlight, headlight, headlight);
-    b.addSubBox(0.7, 0.22, -2.06, 0.34, 0.11, 0.05, headlight, headlight, headlight, headlight);
-    b.addSubBox(-0.68, 0.26, 2.06, 0.4, 0.12, 0.05, taillight, taillight, taillight, taillight);
-    b.addSubBox(0.68, 0.26, 2.06, 0.4, 0.12, 0.05, taillight, taillight, taillight, taillight);
+    addLamp(b, LampKind.Head, -0.7, 0.22, -2.06, 0.34, 0.11, 0.05);
+    addLamp(b, LampKind.Head, 0.7, 0.22, -2.06, 0.34, 0.11, 0.05);
+    addLamp(b, LampKind.Rear, -0.68, 0.26, 2.06, 0.4, 0.12, 0.05);
+    addLamp(b, LampKind.Rear, 0.68, 0.26, 2.06, 0.4, 0.12, 0.05);
     // Low slanted windshield & cockpit bucket
     addTaperedCabin(b, 0.35, 0.72, 0.82, 0.7, -0.78, -0.35, -0.2, -0.32, [0.18, 0.2, 0.24], glass, glassBuilder);
     // Dual chrome roll hoops + rear deck aero wing
@@ -700,10 +714,10 @@ function addStyleBody(b: MeshBuilder, bodyStyle: BodyStyle, primaryColor: RGB, g
     b.addSubBox(0, 1.98, -4.52, 1.45, 0.22, 0.08, stripeCol, stripeCol, stripeCol);
     b.addSubBox(0, 0.16, -4.56, 2.62, 0.28, 0.18, bumper, bumper);
     b.addSubBox(0, 0.18, 4.56, 2.62, 0.28, 0.18, bumper, bumper);
-    b.addSubBox(-0.92, 0.42, -4.56, 0.42, 0.2, 0.06, headlight, headlight, headlight);
-    b.addSubBox(0.92, 0.42, -4.56, 0.42, 0.2, 0.06, headlight, headlight, headlight);
-    b.addSubBox(-0.96, 0.52, 4.56, 0.38, 0.26, 0.06, taillight, taillight, taillight);
-    b.addSubBox(0.96, 0.52, 4.56, 0.38, 0.26, 0.06, taillight, taillight, taillight);
+    addLamp(b, LampKind.Head, -0.92, 0.42, -4.56, 0.42, 0.2, 0.06);
+    addLamp(b, LampKind.Head, 0.92, 0.42, -4.56, 0.42, 0.2, 0.06);
+    addLamp(b, LampKind.Rear, -0.96, 0.52, 4.56, 0.38, 0.26, 0.06);
+    addLamp(b, LampKind.Rear, 0.96, 0.52, 4.56, 0.38, 0.26, 0.06);
     return;
   }
 
@@ -716,14 +730,14 @@ function addStyleBody(b: MeshBuilder, bodyStyle: BodyStyle, primaryColor: RGB, g
     b.addSubBox(0, 0.25, 1.52, 1.96, 0.46, 1.45, black, black);
     // Front pushbar
     b.addSubBox(0, 0.22, -2.32, 1.32, 0.4, 0.16, bumper, bumper);
-    b.addSubBox(-0.66, 0.3, -2.23, 0.34, 0.15, 0.05, headlight, headlight, headlight);
-    b.addSubBox(0.66, 0.3, -2.23, 0.34, 0.15, 0.05, headlight, headlight, headlight);
-    b.addSubBox(-0.66, 0.32, 2.25, 0.42, 0.15, 0.05, taillight, taillight, taillight);
-    b.addSubBox(0.66, 0.32, 2.25, 0.42, 0.15, 0.05, taillight, taillight, taillight);
+    addLamp(b, LampKind.Head, -0.66, 0.3, -2.23, 0.34, 0.15, 0.05);
+    addLamp(b, LampKind.Head, 0.66, 0.3, -2.23, 0.34, 0.15, 0.05);
+    addLamp(b, LampKind.Rear, -0.66, 0.32, 2.25, 0.42, 0.15, 0.05);
+    addLamp(b, LampKind.Rear, 0.66, 0.32, 2.25, 0.42, 0.15, 0.05);
     addTaperedCabin(b, 0.48, 0.99, 0.85, 0.68, -0.84, -0.3, 1.25, 0.72, whiteDoor, glass, glassBuilder);
     // Red/Blue Emergency Roof Lightbar
-    b.addSubBox(-0.34, 1.07, 0.18, 0.56, 0.14, 0.28, [0.98, 0.16, 0.14], [0.98, 0.16, 0.14]);
-    b.addSubBox(0.34, 1.07, 0.18, 0.56, 0.14, 0.28, [0.16, 0.48, 1.0], [0.16, 0.48, 1.0]);
+    addLamp(b, LampKind.BeaconRed, -0.34, 1.07, 0.18, 0.56, 0.14, 0.28);
+    addLamp(b, LampKind.BeaconBlue, 0.34, 1.07, 0.18, 0.56, 0.14, 0.28);
     b.addSubBox(0, 1.06, 0.18, 0.16, 0.12, 0.26, whiteDoor, whiteDoor);
     return;
   }
@@ -744,10 +758,10 @@ function addStyleBody(b: MeshBuilder, bodyStyle: BodyStyle, primaryColor: RGB, g
     // Fifth-wheel rear deck
     b.addSubBox(0, 0.58, 2.25, 1.45, 0.18, 1.65, bumper, bumper);
     // Headlights & taillights
-    b.addSubBox(-0.84, 0.52, -3.28, 0.36, 0.2, 0.06, headlight, headlight, headlight);
-    b.addSubBox(0.84, 0.52, -3.28, 0.36, 0.2, 0.06, headlight, headlight, headlight);
-    b.addSubBox(-0.88, 0.38, 3.45, 0.4, 0.18, 0.06, taillight, taillight, taillight);
-    b.addSubBox(0.88, 0.38, 3.45, 0.4, 0.18, 0.06, taillight, taillight, taillight);
+    addLamp(b, LampKind.Head, -0.84, 0.52, -3.28, 0.36, 0.2, 0.06);
+    addLamp(b, LampKind.Head, 0.84, 0.52, -3.28, 0.36, 0.2, 0.06);
+    addLamp(b, LampKind.Rear, -0.88, 0.38, 3.45, 0.4, 0.18, 0.06);
+    addLamp(b, LampKind.Rear, 0.88, 0.38, 3.45, 0.4, 0.18, 0.06);
     return;
   }
 
@@ -760,10 +774,10 @@ function addStyleBody(b: MeshBuilder, bodyStyle: BodyStyle, primaryColor: RGB, g
     b.addSubBox(0, 0.1, 2.53, 2.02, 0.2, 0.12, chrome, chrome);
     b.addSubBox(0, 0.33, -2.52, 1.2, 0.2, 0.06, chrome, chrome, chrome); // grille
     b.addSubBox(0, 0.6, -2.3, 0.06, 0.1, 0.12, chrome, chrome); // ornament
-    b.addSubBox(-0.76, 0.33, -2.53, 0.3, 0.14, 0.05, headlight, headlight, headlight, headlight);
-    b.addSubBox(0.76, 0.33, -2.53, 0.3, 0.14, 0.05, headlight, headlight, headlight, headlight);
-    b.addSubBox(-0.7, 0.34, 2.53, 0.5, 0.12, 0.05, taillight, taillight, taillight, taillight);
-    b.addSubBox(0.7, 0.34, 2.53, 0.5, 0.12, 0.05, taillight, taillight, taillight, taillight);
+    addLamp(b, LampKind.Head, -0.76, 0.33, -2.53, 0.3, 0.14, 0.05);
+    addLamp(b, LampKind.Head, 0.76, 0.33, -2.53, 0.3, 0.14, 0.05);
+    addLamp(b, LampKind.Rear, -0.7, 0.34, 2.53, 0.5, 0.12, 0.05);
+    addLamp(b, LampKind.Rear, 0.7, 0.34, 2.53, 0.5, 0.12, 0.05);
     addTaperedCabin(b, 0.51, 1.0, 0.88, 0.74, -0.55, -0.15, 1.35, 1.05, vinyl, glass, glassBuilder);
     b.addSubBox(0, 0.53, 1.95, 1.9, 0.04, 1.0, primaryColor, bodyDark); // trunk deck
     return;
@@ -784,10 +798,10 @@ function addStyleBody(b: MeshBuilder, bodyStyle: BodyStyle, primaryColor: RGB, g
     b.addSubBox(0.99, 0.78, 1.65, 0.08, 0.5, 2.3, primaryColor, bodyDark);
     b.addSubBox(0, 0.78, 2.78, 2.06, 0.5, 0.08, primaryColor, bodyDark); // tailgate
     b.addSubBox(0, 0.32, 2.86, 2.1, 0.24, 0.14, bumper, bumper);
-    b.addSubBox(-0.78, 0.84, -2.71, 0.32, 0.18, 0.05, headlight, headlight, headlight, headlight);
-    b.addSubBox(0.78, 0.84, -2.71, 0.32, 0.18, 0.05, headlight, headlight, headlight, headlight);
-    b.addSubBox(-0.96, 0.82, 2.83, 0.12, 0.34, 0.05, taillight, taillight, taillight, taillight);
-    b.addSubBox(0.96, 0.82, 2.83, 0.12, 0.34, 0.05, taillight, taillight, taillight, taillight);
+    addLamp(b, LampKind.Head, -0.78, 0.84, -2.71, 0.32, 0.18, 0.05);
+    addLamp(b, LampKind.Head, 0.78, 0.84, -2.71, 0.32, 0.18, 0.05);
+    addLamp(b, LampKind.Rear, -0.96, 0.82, 2.83, 0.12, 0.34, 0.05);
+    addLamp(b, LampKind.Rear, 0.96, 0.82, 2.83, 0.12, 0.34, 0.05);
     return;
   }
 
@@ -798,10 +812,10 @@ function addStyleBody(b: MeshBuilder, bodyStyle: BodyStyle, primaryColor: RGB, g
     b.addSubBox(0, 0.08, -2.33, 1.92, 0.16, 0.1, chrome, chrome);
     b.addSubBox(0, 0.08, 2.33, 1.92, 0.16, 0.1, chrome, chrome);
     b.addSubBox(0, 0.32, -2.32, 1.4, 0.24, 0.05, bumper, bumper, bumper); // recessed grille
-    b.addSubBox(-0.72, 0.32, -2.33, 0.2, 0.2, 0.05, headlight, headlight, headlight, headlight);
-    b.addSubBox(0.72, 0.32, -2.33, 0.2, 0.2, 0.05, headlight, headlight, headlight, headlight);
-    b.addSubBox(-0.52, 0.34, 2.32, 0.52, 0.14, 0.05, taillight, taillight, taillight, taillight);
-    b.addSubBox(0.52, 0.34, 2.32, 0.52, 0.14, 0.05, taillight, taillight, taillight, taillight);
+    addLamp(b, LampKind.Head, -0.72, 0.32, -2.33, 0.2, 0.2, 0.05);
+    addLamp(b, LampKind.Head, 0.72, 0.32, -2.33, 0.2, 0.2, 0.05);
+    addLamp(b, LampKind.Rear, -0.52, 0.34, 2.32, 0.52, 0.14, 0.05);
+    addLamp(b, LampKind.Rear, 0.52, 0.34, 2.32, 0.52, 0.14, 0.05);
     addTaperedCabin(b, 0.49, 0.93, 0.84, 0.66, -0.6, -0.15, 2.0, 0.85, primaryColor, glass, glassBuilder);
     return;
   }
@@ -813,10 +827,10 @@ function addStyleBody(b: MeshBuilder, bodyStyle: BodyStyle, primaryColor: RGB, g
     b.addSubBox(0, 0.06, -2.36, 2.04, 0.06, 0.24, carbon, carbon); // front splitter
     b.addSubBox(-0.98, 0.3, 0.5, 0.06, 0.2, 0.9, carbon, carbon); // side intakes
     b.addSubBox(0.98, 0.3, 0.5, 0.06, 0.2, 0.9, carbon, carbon);
-    b.addSubBox(-0.7, 0.3, -2.3, 0.4, 0.08, 0.05, headlight, headlight, headlight, headlight);
-    b.addSubBox(0.7, 0.3, -2.3, 0.4, 0.08, 0.05, headlight, headlight, headlight, headlight);
-    b.addSubBox(-0.7, 0.3, 2.3, 0.4, 0.08, 0.05, taillight, taillight, taillight, taillight);
-    b.addSubBox(0.7, 0.3, 2.3, 0.4, 0.08, 0.05, taillight, taillight, taillight, taillight);
+    addLamp(b, LampKind.Head, -0.7, 0.3, -2.3, 0.4, 0.08, 0.05);
+    addLamp(b, LampKind.Head, 0.7, 0.3, -2.3, 0.4, 0.08, 0.05);
+    addLamp(b, LampKind.Rear, -0.7, 0.3, 2.3, 0.4, 0.08, 0.05);
+    addLamp(b, LampKind.Rear, 0.7, 0.3, 2.3, 0.4, 0.08, 0.05);
     addTaperedCabin(b, 0.38, 0.78, 0.62, 0.42, -0.7, -0.1, 0.9, 0.5, carbon, glass, glassBuilder);
     b.addSubBox(-0.6, 0.62, 2.05, 0.06, 0.4, 0.14, carbon, carbon); // wing uprights
     b.addSubBox(0.6, 0.62, 2.05, 0.06, 0.4, 0.14, carbon, carbon);
@@ -830,10 +844,10 @@ function addStyleBody(b: MeshBuilder, bodyStyle: BodyStyle, primaryColor: RGB, g
     b.addSubBox(0, 0.09, -2.33, 1.88, 0.2, 0.14, bumper, bumper);
     b.addSubBox(0, 0.1, 2.33, 1.88, 0.22, 0.14, bumper, bumper);
     b.addSubBox(0, 0.3, -2.31, 0.8, 0.14, 0.05, bumper, bumper, bumper); // grille
-    b.addSubBox(-0.62, 0.3, -2.31, 0.36, 0.16, 0.05, headlight, headlight, headlight, headlight);
-    b.addSubBox(0.62, 0.3, -2.31, 0.36, 0.16, 0.05, headlight, headlight, headlight, headlight);
-    b.addSubBox(-0.72, 0.62, 2.31, 0.16, 0.42, 0.05, taillight, taillight, taillight, taillight); // tall tail lamps
-    b.addSubBox(0.72, 0.62, 2.31, 0.16, 0.42, 0.05, taillight, taillight, taillight, taillight);
+    addLamp(b, LampKind.Head, -0.62, 0.3, -2.31, 0.36, 0.16, 0.05);
+    addLamp(b, LampKind.Head, 0.62, 0.3, -2.31, 0.36, 0.16, 0.05);
+    addLamp(b, LampKind.Rear, -0.72, 0.62, 2.31, 0.16, 0.42, 0.05); // tall tail lamps
+    addLamp(b, LampKind.Rear, 0.72, 0.62, 2.31, 0.16, 0.42, 0.05);
     addTaperedCabin(b, 0.48, 1.08, 0.84, 0.74, -0.75, -0.2, 2.2, 2.06, primaryColor, glass, glassBuilder);
     b.addSubBox(-0.6, 1.12, 0.75, 0.05, 0.06, 2.4, chrome, chrome); // roof rails
     b.addSubBox(0.6, 1.12, 0.75, 0.05, 0.06, 2.4, chrome, chrome);
@@ -851,12 +865,12 @@ function addStyleBody(b: MeshBuilder, bodyStyle: BodyStyle, primaryColor: RGB, g
     b.addSubBox(0.9, 0.24, 1.12, 0.12, 0.28, 0.95, bodyDark, bodyDark);
     b.addSubBox(0, 0.1, -1.98, 1.84, 0.22, 0.14, bumper, bumper);
     b.addSubBox(0, 0.11, 1.98, 1.84, 0.22, 0.14, bumper, bumper);
-    b.addSubBox(-0.6, 0.31, -1.96, 0.32, 0.16, 0.05, headlight, headlight, headlight, headlight);
-    b.addSubBox(0.6, 0.31, -1.96, 0.32, 0.16, 0.05, headlight, headlight, headlight, headlight);
+    addLamp(b, LampKind.Head, -0.6, 0.31, -1.96, 0.32, 0.16, 0.05);
+    addLamp(b, LampKind.Head, 0.6, 0.31, -1.96, 0.32, 0.16, 0.05);
     b.addSubBox(0, 0.56, -1.97, 1.3, 0.22, 0.08, pod, pod, pod, pod); // light pod across the bonnet front
-    for (const x of [-0.48, -0.16, 0.16, 0.48]) b.addSubBox(x, 0.56, -2.02, 0.24, 0.16, 0.04, headlight, headlight, headlight, headlight);
-    b.addSubBox(-0.6, 0.32, 1.96, 0.3, 0.16, 0.05, taillight, taillight, taillight, taillight);
-    b.addSubBox(0.6, 0.32, 1.96, 0.3, 0.16, 0.05, taillight, taillight, taillight, taillight);
+    for (const x of [-0.48, -0.16, 0.16, 0.48]) addLamp(b, LampKind.Head, x, 0.56, -2.02, 0.24, 0.16, 0.04);
+    addLamp(b, LampKind.Rear, -0.6, 0.32, 1.96, 0.3, 0.16, 0.05);
+    addLamp(b, LampKind.Rear, 0.6, 0.32, 1.96, 0.3, 0.16, 0.05);
     addTaperedCabin(b, 0.5, 1.08, 0.8, 0.62, -0.7, -0.2, 1.62, 1.2, primaryColor, glass, glassBuilder);
     b.addSubBox(0, 1.14, -0.05, 0.36, 0.1, 0.5, bodyDark, bodyDark); // roof scoop
     b.addSubBox(0, 1.06, 1.5, 1.6, 0.06, 0.34, primaryColor, bodyDark); // rear wing
@@ -874,10 +888,10 @@ function addStyleBody(b: MeshBuilder, bodyStyle: BodyStyle, primaryColor: RGB, g
     b.addSubBox(0, 0.5, -2.58, 1.6, 0.3, 0.06, bumper, bumper, bumper); // grille
     b.addSubBox(0, 0.16, -2.63, 2.04, 0.26, 0.16, bumper, bumper);
     b.addSubBox(0, 0.18, 2.63, 2.04, 0.26, 0.16, bumper, bumper);
-    b.addSubBox(-0.72, 0.58, -2.6, 0.34, 0.2, 0.05, headlight, headlight, headlight, headlight);
-    b.addSubBox(0.72, 0.58, -2.6, 0.34, 0.2, 0.05, headlight, headlight, headlight, headlight);
-    b.addSubBox(-0.9, 0.9, 2.61, 0.14, 0.5, 0.05, taillight, taillight, taillight, taillight);
-    b.addSubBox(0.9, 0.9, 2.61, 0.14, 0.5, 0.05, taillight, taillight, taillight, taillight);
+    addLamp(b, LampKind.Head, -0.72, 0.58, -2.6, 0.34, 0.2, 0.05);
+    addLamp(b, LampKind.Head, 0.72, 0.58, -2.6, 0.34, 0.2, 0.05);
+    addLamp(b, LampKind.Rear, -0.9, 0.9, 2.61, 0.14, 0.5, 0.05);
+    addLamp(b, LampKind.Rear, 0.9, 0.9, 2.61, 0.14, 0.5, 0.05);
     b.addSubBox(0, 1.25, 2.6, 0.02, 1.3, 0.03, bumper, bumper, bumper, bumper); // rear door split
     b.addSubBox(-1.005, 1.1, 0.1, 0.02, 0.05, 1.5, bumper, bumper); // sliding door rails
     b.addSubBox(1.005, 1.1, 0.1, 0.02, 0.05, 1.5, bumper, bumper);
@@ -907,10 +921,10 @@ function addStyleBody(b: MeshBuilder, bodyStyle: BodyStyle, primaryColor: RGB, g
     b.addSubBox(0, 1.32, -0.45, 1.3, 0.07, 0.07, tube, tube);
     b.addSubBox(0, 1.32, 0.62, 1.3, 0.07, 0.07, tube, tube);
     b.addSubBox(0, 0.5, -1.86, 1.2, 0.14, 0.1, tube, tube); // front bar
-    b.addSubBox(-0.44, 0.46, -1.84, 0.26, 0.16, 0.05, headlight, headlight, headlight, headlight);
-    b.addSubBox(0.44, 0.46, -1.84, 0.26, 0.16, 0.05, headlight, headlight, headlight, headlight);
-    b.addSubBox(-0.52, 0.42, 1.76, 0.16, 0.12, 0.05, taillight, taillight, taillight, taillight);
-    b.addSubBox(0.52, 0.42, 1.76, 0.16, 0.12, 0.05, taillight, taillight, taillight, taillight);
+    addLamp(b, LampKind.Head, -0.44, 0.46, -1.84, 0.26, 0.16, 0.05);
+    addLamp(b, LampKind.Head, 0.44, 0.46, -1.84, 0.26, 0.16, 0.05);
+    addLamp(b, LampKind.Rear, -0.52, 0.42, 1.76, 0.16, 0.12, 0.05);
+    addLamp(b, LampKind.Rear, 0.52, 0.42, 1.76, 0.16, 0.12, 0.05);
     return;
   }
 

@@ -9,6 +9,7 @@ import type { DifficultyTier } from '../../game/missions';
 import { racePaceOf, paceAt } from '../../game/content/racerCharacters';
 import { advanceGates, courseDistance, courseLength, type RaceCourse } from '../../game/raceGates';
 import { lineOfSightClear, planRoadRoute } from '../../game/roadRoute';
+import { ribbonTurnSignal, turnSignalAhead } from '../../game/trafficRules';
 import { computeAdaptivePacing } from '../../sim/adaptivePacing';
 import { vehicleHeading } from '../../sim/aiDriver';
 import { type DynamicObstacle, evaluateRibbonOvertake } from '../../sim/overtakeAvoidance';
@@ -407,6 +408,7 @@ export class RivalRaceSystem extends System {
                 const { x, z } = round ?? aimPt;
                 steer.seek(x, z, Math.min(decision.targetSpeedMs, round?.limitMs ?? Infinity), 3.6, RACE.cornerMs2 * Math.min(RACE.mostCornering, pacing.corneringConfidence * form));
                 if (!round) steer.then(nextPt.x, nextPt.z);
+                steer.signal = ribbonTurnSignal(ribbon, proj.sampleIndex);
                 steer.setRaceModifiers(
                   pace.steadied ? 'assisted' : 'physics',
                   clamp(pacing.shiftThrottleScale * decision.draftBoost, 0.5, 1.08),
@@ -426,6 +428,7 @@ export class RivalRaceSystem extends System {
               steer.seek(wp.x, wp.z, baseTopSpeed, 3.6, RACE.cornerMs2);
               const after = r.route[r.routeIndex + 1];
               if (after) steer.then(after.x, after.z);
+              steer.signal = turnSignalAhead(body.position, wp, after);
             }
           }
         }
