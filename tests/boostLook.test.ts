@@ -20,7 +20,7 @@ function setUp(lessMotion = false) {
   world.addComponent(world.createEntity(), PlayerVehicleComponent, sim.ecs.requireComponent(sim.ecs.query(PlayerVehicleComponent)[0], PlayerVehicleComponent));
   world.addComponent(world.query(PlayerVehicleComponent)[0], CameraRigComponent, new CameraRigComponent(camera));
   const blur: SpeedBlur = { ...NO_SPEED_BLUR };
-  const system = new BoostLookSystem(blur, LOOK, () => lessMotion);
+  const system = new BoostLookSystem(blur, BOOST_LOOK, () => lessMotion);
   const frames = (sec: number, each?: () => void) => {
     for (let i = 0; i < Math.round(sec * 60); i++) {
       each?.();

@@ -1,4 +1,6 @@
 import { clamp } from '../engine/math';
+import { SLIPSTREAM } from '../game/content/slipstream';
+import { pullAt } from '../game/slipstream';
 import { CORRIDOR_LANE_FRACTIONS, corridorFractionToOffset, TrackRibbonSample } from './racingLine';
 
 /**
@@ -51,7 +53,7 @@ export interface OvertakeDecision {
   drafting: boolean;
   /** True while subtly holding the inside apex line to defend against a trailing car. */
   defending: boolean;
-  /** Aero speed/accel boost factor (>= 1.0 while drafting cleanly behind a moving car). */
+  /** Times as fast it may count on going behind a moving car; the pull itself comes from `SlipstreamSystem`. */
   draftBoost: number;
 }
 
@@ -60,6 +62,7 @@ const CORRIDOR_CLEARANCE_HALF_M = 2.65;
 const LEVEL_HEIGHT_DIFF_M = 2.5;
 const MIN_GAP_M = 7.5;
 const DRAFT_MIN_SPEED_MS = 11.5;
+const CAR_LENGTH_M = 4.4;
 /** A car ahead slower than this is parked, and is passed at walking pace or a little more. */
 const PARKED_MS = 1;
 const SQUEEZE_PAST_MS = 5;
@@ -206,9 +209,8 @@ export function evaluateRibbonOvertake(input: OvertakeEvalInput): OvertakeDecisi
       }
       if (checkOffset.blockerSpeed >= DRAFT_MIN_SPEED_MS && along >= 4 && along <= 30) {
         drafting = true;
-        // Stronger aero pocket boost in the 8–18 m sweet spot, tapering smoothly toward 30 m.
-        const pocketFactor = clamp(1 - Math.max(0, along - 14) / 18, 0.35, 1.0);
-        draftBoost = 1.0 + clamp(0.075 * input.aggression * pocketFactor, 0.03, 0.095);
+        // What the pull there will add (SlipstreamSystem gives it), counted from the other car's tail.
+        draftBoost = 1 + SLIPSTREAM.topSpeed * pullAt(along - CAR_LENGTH_M, SLIPSTREAM.pocket);
         targetSpeedMs = Math.min(targetSpeedMs * draftBoost, checkOffset.blockerSpeed + 3.0);
       }
     }

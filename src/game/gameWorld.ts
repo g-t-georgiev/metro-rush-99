@@ -57,6 +57,8 @@ import { ChaseCameraController } from './chaseCamera';
 import { BOOST_LOOK } from './content/boostLook';
 import { ROAD_SPRAY } from './content/roadSpray';
 import { RoadSpray } from './roadSpray';
+import { remoteLeads } from './remoteLeads';
+import { SlipstreamWind } from './slipstreamWind';
 import { clearShare } from './replayView';
 import { BoostLookSystem } from '../ecs/boostLookSystem';
 import { BACKEND_ENABLED } from '../config/runtime';
@@ -146,6 +148,7 @@ export class GameWorld {
   private readonly loop: FixedTimestepLoop;
   private readonly boostLook: BoostLookSystem;
   private readonly roadSpray = new RoadSpray(ROAD_SPRAY);
+  private readonly wind = new SlipstreamWind(BOOST_LOOK.slipstream.streaks);
   private readonly renderSystem: WebGLRenderSystem;
 
   private readonly wheelMeshes = new Map<VehicleArchetypeId, GPUMesh>();
@@ -499,7 +502,7 @@ export class GameWorld {
       .addComponent(playerEntity, CameraRigComponent, new CameraRigComponent(this.chaseCam));
 
     // Client systems around the sim's: input first, networking after the mission, then drawing.
-    this.boostLook = new BoostLookSystem(this.renderer.speedBlur, BOOST_LOOK.nitro);
+    this.boostLook = new BoostLookSystem(this.renderer.speedBlur, BOOST_LOOK);
     this.renderSystem = new WebGLRenderSystem(
       this.renderer,
       this.camera,
@@ -1571,6 +1574,13 @@ export class GameWorld {
     this.renderer.mist.load(this.roadSpray.puffs);
   }
 
+  /** The air past cars in a slipstream; none while time runs back or in a replay. */
+  private stepWind(dt: number): void {
+    if (dt > 0) this.wind.step(this.ecs, dt, this.camera.position);
+    else this.wind.clear();
+    this.renderer.streaks.load(this.wind);
+  }
+
   private splash(): void {
     const { x, z } = this.vehicle.position;
     for (let i = 0; i < 24; i++) {
@@ -1777,6 +1787,7 @@ export class GameWorld {
         this.particles.stepReverse(dt * REWIND_PACE);
         this.particles.upload(this.renderer);
         this.stepSpray(-dt * REWIND_PACE);
+        this.stepWind(0);
         this.city.updateVisuals(this.elapsedTime);
         this.city.updatePropInstances(1);
         this.audio.update(idleDrive(getVehicleArchetype(this.activeVehicleId).engineSound));
@@ -1810,6 +1821,7 @@ export class GameWorld {
     this.sim.replayHeadlightsOn = this.renderer.headlightPower > 0.05;
     this.sim.bustAllowed = !this.prediction && !this.onlineRace.racing && this.realtime.alone;
     this.sim.eventEndHeld = this.prediction !== null || this.onlineRace.racing || this.timeTrial.state !== null;
+    this.sim.slipstream.others = remoteLeads(this.ecs);
     const stepEvents = this.prediction ? this.prediction.step(dt) : this.sim.step(dt);
     const ch = this.sim.getRoamerChallenge();
     const nextChStatus = ch?.status ?? null;
@@ -2015,6 +2027,7 @@ export class GameWorld {
     this.particles.update(dt);
     this.particles.upload(this.renderer);
     this.stepSpray(dt);
+    this.stepWind(dt);
     this.decals.upload(this.renderer);
 
     // 2. Audio: multi-RPM engine DSP, overrun backfires, camera EQ, tunnel/bridge reverb & per-wheel stereo acoustics.
@@ -2040,6 +2053,7 @@ export class GameWorld {
       throttle: drive.throttle,
       speedMs,
       nitro: this.boostLook.lit,
+      tow: this.boostLook.tow,
       skidding: v.isDrifting,
       surface: v.currentSurface,
       grounded: v.groundedCount > 0,
@@ -2289,6 +2303,7 @@ export class GameWorld {
     }
     this.particles.upload(this.renderer);
     this.stepSpray(rp.playing ? dt * rp.playbackSpeed : 0);
+    this.stepWind(0);
     this.decals.upload(this.renderer);
     this.city.updateVisuals(this.elapsedTime + timeSec);
     this.city.updatePropInstances(1);

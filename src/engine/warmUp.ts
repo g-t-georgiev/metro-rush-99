@@ -66,6 +66,7 @@ export function* warmUpSteps(renderer: WebGL2Renderer, texture: WebGLTexture): S
   mist.add(0, 0, 1, 0, 0, 0, 1, 0);
   mist.step(0.5);
   renderer.mist.load(mist);
+  renderer.streaks.load({ data: new Float32Array([0, 0, 1, 0, 0, 2, 0.1, 1]), count: 1 });
 
   for (const [i, [timeOfDay, weather]] of SCENES.entries()) {
     renderer.applyEnvironment(timeOfDay, weather);
@@ -76,5 +77,6 @@ export function* warmUpSteps(renderer: WebGL2Renderer, texture: WebGLTexture): S
   }
   mist.clear();
   renderer.mist.load(mist);
+  renderer.streaks.load({ data: new Float32Array(0), count: 0 });
   renderer.releaseMesh(mesh);
 }

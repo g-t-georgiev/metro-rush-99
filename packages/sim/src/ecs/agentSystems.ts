@@ -260,10 +260,9 @@ export class AgentLocomotionSystem extends System {
       if (dx * dx + dz * dz < 80 * 80) aiSubSteps = 3;
     }
 
-    const aeroDraftBonus = steer.throttleScale > 1.001 ? 1 + (steer.throttleScale - 1) * 0.6 : 1;
     const origForce = v.config.engineForce;
     const origGrip = v.config.lateralGrip;
-    v.config.engineForce = origForce * clamp(steer.engineBoost * aeroDraftBonus, 0.8, 1.35);
+    v.config.engineForce = origForce * clamp(steer.engineBoost, 0.8, 1.35);
     v.config.lateralGrip = origGrip * (body.stunTimer > 0 ? KNOCKED_GRIP : clamp(steer.gripBoost, 0.85, 1.25));
     try {
       v.step(

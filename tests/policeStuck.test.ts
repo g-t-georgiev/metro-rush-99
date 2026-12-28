@@ -119,12 +119,13 @@ describe('AI bodies do not stay pinned against walls', () => {
 });
 
 describe('police chase in Midtown', () => {
-  test('chasing cops follow the roads instead of parking against buildings', () => {
+  /** A minute of chase from the `start`th junction: how long cops were after the player, and how much of that they stood still far off. */
+  const chase = (start: number) => {
     const sim = new Simulation({ level: MIDTOWN_LEVEL, catalog: GAME_CONTENT, vehicleId: 'kestrel_gt' });
     const graph = sim.city.roadGraph;
     const open = graph.nodes.filter((n) => n.neighbors.length > 0);
     // The player drives a fixed loop of streets at 24 m/s (held on the road, so the test only measures the cops).
-    let from = open[0];
+    let from = open[start % open.length];
     let to = graph.nodes[from.neighbors[0]];
     let t = 0;
     let turn = 0;
@@ -169,8 +170,20 @@ describe('police chase in Midtown', () => {
         if (far && b.stunTimer <= 0 && Math.hypot(b.velocity.x, b.velocity.z) < 3) pinnedSteps++;
       }
     }
+    return { copSteps, pinnedSteps };
+  };
+
+  test('chasing cops follow the roads instead of parking against buildings', () => {
+    let copSteps = 0;
+    let pinnedSteps = 0;
+    // From five places: in one chase alone a single cop that is rammed and has to turn round would decide it.
+    for (let i = 0; i < 5; i++) {
+      const run = chase(i * 7);
+      expect(run.copSteps).toBeGreaterThan(0);
+      copSteps += run.copSteps;
+      pinnedSteps += run.pinnedSteps;
+    }
     // Before the fix cops spent 60-80% of a chase like this stopped against a wall.
-    expect(copSteps).toBeGreaterThan(0);
     expect(pinnedSteps / copSteps).toBeLessThan(0.05);
-  });
+  }, 30_000);
 });

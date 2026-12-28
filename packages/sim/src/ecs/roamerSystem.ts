@@ -36,6 +36,7 @@ import {
   PedestrianBrainComponent,
   PlayerVehicleComponent,
   RoamerBrainComponent,
+  SlipstreamComponent,
   SteeringComponent,
 } from './components';
 import { CityResource, MissionResource } from './resources';
@@ -325,7 +326,8 @@ export class RoamerDirectorSystem extends System {
         .addComponent(eid, KinematicBodyComponent, kin)
         .addComponent(eid, SteeringComponent, new SteeringComponent())
         .addComponent(eid, ActiveComponent, new ActiveComponent(i < clamp(this.desiredCount, MIN_ACTIVE_ROAMERS, MAX_ACTIVE_ROAMERS)))
-        .addComponent(eid, RoamerBrainComponent, brain);
+        .addComponent(eid, RoamerBrainComponent, brain)
+        .addComponent(eid, SlipstreamComponent, new SlipstreamComponent('racers'));
 
       if (this.dresser) {
         this.dresser.dressVehicle(world, eid, body, {
@@ -648,6 +650,8 @@ export class RoamerDirectorSystem extends System {
           const curSample = ribbon.samples[proj.sampleIndex];
           const lookSample = ribbon.samples[lookIdx];
           const afterSample = ribbon.samples[afterIdx];
+          // Only where the road lets it go flat out: in a bend its tires set the pace.
+          const pull = profile.targetSpeeds[lookIdx] >= profile.targetSpeeds[proj.sampleIndex] - 0.5 ? (kin.vehicle?.pull.topSpeed ?? 1) : 1;
           const ribbonSpeed = Math.min(profile.targetSpeeds[proj.sampleIndex], profile.targetSpeeds[lookIdx] + 2.5);
           const decision = evaluateRibbonOvertake({
             selfId: id,
@@ -672,10 +676,9 @@ export class RoamerDirectorSystem extends System {
           const nextPt = sampleCorridorPoint(afterSample, decision.lateralOffsetM);
           const cornerAccel = DUEL.cornerMs2 + brain.personality.cornering * DUEL.cornerSkillMs2;
           const way = this.pastCars(city, brain, kin.body, aimPt);
-          steer.seek(way.x, way.z, Math.min(decision.targetSpeedMs, way.limitMs), 3.6, cornerAccel);
+          steer.seek(way.x, way.z, Math.min(decision.targetSpeedMs * pull, way.limitMs), 3.6, cornerAccel);
           steer.then(nextPt.x, nextPt.z);
           steer.signal = ribbonTurnSignal(ribbon, proj.sampleIndex);
-          steer.setRaceModifiers('physics', clamp(decision.draftBoost, 0.85, 1.08), 1, 1);
           continue;
         }
       }
