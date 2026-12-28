@@ -12,28 +12,27 @@ export function spottedAmount(sec: number, { inSec, holdSec, outSec }: Pick<Spot
   return smooth(1 - Math.min(1, Math.max(0, sec - inSec - holdSec) / outSec));
 }
 
-/** A glance of under a second at the police car that has just spotted the player, who drives on meanwhile. */
+/** A glance of under a second at another car, while the player drives on: a police car that has just spotted them, a rival they have just picked. */
 export class SpottedLookSystem extends System {
   public readonly name = 'SpottedLookSystem';
-  private cop: EntityId | null = null;
+  private car: EntityId | null = null;
+  private look: Readonly<SpottedLook> | null = null;
   private sec = 0;
 
-  constructor(
-    private readonly look: Readonly<SpottedLook>,
-    private readonly lessMotion: () => boolean = wantsLessMotion,
-  ) {
+  constructor(private readonly lessMotion: () => boolean = wantsLessMotion) {
     super();
   }
 
-  public glanceAt(cop: EntityId): void {
+  public glanceAt(car: EntityId, look: Readonly<SpottedLook>): void {
     if (this.lessMotion()) return;
-    this.cop = cop;
+    this.car = car;
+    this.look = look;
     this.sec = 0;
   }
 
   /** Ends it at once: time runs back, a replay starts. */
   public stop(): void {
-    this.cop = null;
+    this.car = null;
   }
 
   public update(world: ECSWorld, ctx: SystemContext): void {
@@ -42,9 +41,9 @@ export class SpottedLookSystem extends System {
     if (!rig) return;
     const { look } = this;
     this.sec += ctx.dt;
-    const at = this.cop === null ? undefined : world.getComponent(this.cop, KinematicBodyComponent)?.body.position;
-    if (!at || this.sec >= look.inSec + look.holdSec + look.outSec) {
-      this.cop = null;
+    const at = this.car === null ? undefined : world.getComponent(this.car, KinematicBodyComponent)?.body.position;
+    if (!at || !look || this.sec >= look.inSec + look.holdSec + look.outSec) {
+      this.car = null;
       rig.glance = null;
       return;
     }

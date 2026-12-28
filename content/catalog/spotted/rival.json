@@ -1,0 +1,12 @@
+{
+  "$schema": "../../schema/spotted-look.schema.json",
+  "format": "metro-rush/spotted-look",
+  "version": 1,
+  "id": "rival",
+  "inSec": 0.2,
+  "holdSec": 0.3,
+  "outSec": 0.4,
+  "zoomDeg": 12,
+  "turnDeg": 18,
+  "besideDeg": 110
+}

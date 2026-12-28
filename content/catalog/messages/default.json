@@ -6,6 +6,7 @@
   "repairedSec": 3.5,
   "classRaceSec": 3.5,
   "spottedSec": 1.6,
+  "raceOnSec": 2,
   "policeRadioSec": 4,
   "stationSec": 3,
   "stepDoneSec": 8,

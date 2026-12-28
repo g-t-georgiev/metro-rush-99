@@ -105,7 +105,7 @@ describe('the glance at the cop', () => {
     const [cop] = world.query(PoliceBrainComponent, KinematicBodyComponent);
     const { position } = sim.vehicle;
     Object.assign(world.requireComponent(cop, KinematicBodyComponent).body.position, { x: position.x + 30, z: position.z - 30 });
-    const system = new SpottedLookSystem(SPOTTED_LOOK, () => lessMotion);
+    const system = new SpottedLookSystem(() => lessMotion);
     const camera = new Camera();
     const frames = (n: number) => {
       const fovs: number[] = [];
@@ -117,7 +117,7 @@ describe('the glance at the cop', () => {
       return fovs;
     };
     frames(120);
-    if (glances) system.glanceAt(cop);
+    if (glances) system.glanceAt(cop, SPOTTED_LOOK);
     const fovs = frames(70);
     return { fovs, target: { ...camera.target }, rig };
   };

@@ -44,6 +44,8 @@ export interface GameEventMap {
   CAR_PATCHED_UP: undefined;
   /** A police car has just seen the player and begins a chase. */
   POLICE_SPOTTED: undefined;
+  /** A race with a street racer has just begun. */
+  STREET_RACE_STARTED: { name: string };
   /** A line over the police radio, seen from the player's car. */
   POLICE_RADIO: { kind: PoliceRadioKind; text: string };
   /** A class race put the player in another car (theirs was of another class). */

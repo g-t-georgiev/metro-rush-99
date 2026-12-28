@@ -11,6 +11,8 @@ export const HUD_COLORS = {
   redline: '#A8402F',
   player: '#D9480F',
   others: '#5AA9E6',
+  /** The cars the player races. */
+  racing: '#FF5CC8',
   track: '#9AA3AB',
 } as const;
 

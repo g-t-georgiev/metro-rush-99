@@ -43,7 +43,7 @@
       "type": "number",
       "minimum": 0,
       "maximum": 45,
-      "description": "and turns toward the police car, but no further than this, so that the road stays in view, degrees"
+      "description": "and turns toward the car, but no further than this, so that the road stays in view, degrees"
     },
     "besideDeg": {
       "type": "number",
