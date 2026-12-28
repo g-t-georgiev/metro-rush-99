@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { buildCatalog, ContentFormat, parseContent, SoundDefinition } from '@metro/content';
 import { AudioEngine, idleDrive, SoundCue, tyreLevels } from '../src/engine/audio';
 import { envelopeLength, mapBinding, SILENT_GAIN, SoundPlayer } from '../src/engine/soundPlayer';
+import { PEOPLE_TUNING } from '@metro/sim/game/content/peopleTuning';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { CONTENT_FILES } from '@metro/sim/game/content/contentFiles.generated';
 import { themeSoundId, themeSoundResolver } from '../src/game/content/sounds';
@@ -321,6 +322,22 @@ describe('audio engine plays the old sounds from data', () => {
     const play = ((osc.outputs[0] as FakeGain).outputs[0].outputs[0].outputs[0] as FakeGain).gain;
     near(play.value, 0.42);
     near(osc.stopped!, 10.19);
+  });
+
+  test('shouts: louder than the sound as it is, at full volume from the sidewalk to the camera behind the car', () => {
+    const { nearM, leapVolume, startledVolume } = PEOPLE_TUNING.shout;
+    expect([leapVolume > startledVolume, startledVolume > 1, nearM > 10]).toEqual([true, true, true]);
+    for (const id of ['voice.hey', 'voice.whoa', 'voice.yelp']) {
+      const { ctx, audio } = engineWith('metro-1999');
+      const before = ctx.gains.length;
+      audio.playShout(id, leapVolume, 1, { x: 3, y: 1.6, z: -8 }, nearM);
+      const [master, play] = ctx.gains.slice(before).map((g) => g.gain.value);
+      const { gain, variants } = sound(id);
+      near(master, gain);
+      const [lo, hi] = variants!.gain!;
+      near(play, leapVolume * (lo + hi) / 2);
+      expect(ctx.panners[ctx.panners.length - 1].refDistance).toBe(nearM);
+    }
   });
 
   test('horn: per-theme notes, transposed with pitch, panned', () => {

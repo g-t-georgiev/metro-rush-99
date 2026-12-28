@@ -239,6 +239,21 @@ describe('in the city', () => {
     expect(sim.missions.snapshot().stepId).toBe('getaway');
   }, 30_000);
 
+  test('stopping after a step: free roam from where the car is, and the mission goes on at the next step', () => {
+    const p = new ProgressionService({ getItem: () => null, setItem: () => {} });
+    sim.missions.resumeAt = (m) => p.nextStep(m);
+    sim.missions.onStepCompleted = (done) => p.recordStep(done.id, done.stage!.id);
+    passGate();
+    passGate();
+    const { x, z } = sim.vehicle.position;
+    sim.leaveEvent();
+    expect(sim.missions.getCurrentMission()).toBe(sim.missions.freeRoam);
+    expect([sim.vehicle.position.x, sim.vehicle.position.z]).toEqual([x, z]);
+    expect(p.isStepDone(ID, 'drops')).toBe(true);
+    sim.startMission(ID);
+    expect(sim.missions.getCurrentMission().stage!.id).toBe('getaway');
+  });
+
   describe('a getaway that ends before a cop has seen the player', () => {
     /** Cops put near the player to chase while the city runs for `sec`; patrols that move along with the player are not. */
     const placedFor = (sec: number) => {

@@ -343,13 +343,33 @@
           "type": "number",
           "exclusiveMinimum": 0,
           "description": "heard this far off"
+        },
+        "nearM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "full volume up to this far from the camera, which is itself some meters behind the car"
+        },
+        "leapVolume": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 4,
+          "description": "of someone who leaps: 1 is the sound as it is, and an engine drowns that"
+        },
+        "startledVolume": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 4,
+          "description": "of someone only startled"
         }
       },
       "required": [
         "startledShare",
         "restSec",
         "apartSec",
-        "rangeM"
+        "rangeM",
+        "nearM",
+        "leapVolume",
+        "startledVolume"
       ],
       "additionalProperties": false,
       "description": "shouts, with the sound the pedestrian names as `voice`"
