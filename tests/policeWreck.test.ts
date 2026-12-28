@@ -14,7 +14,7 @@ import { Simulation } from '@metro/sim/sim/Simulation';
 import { PoliceLightsSystem } from '../src/ecs/agentVisualSystems';
 import { EngineSoundComponent, RenderableComponent } from '../src/ecs/presentationComponents';
 import type { RenderItem } from '../src/engine/renderer';
-import { policeSmoke } from '../src/game/policeSmoke';
+import { policeSmoke } from '../src/game/damageSmoke';
 import { collectMinimapMarkers } from '../src/game/telemetry';
 import { collectWorldSounds } from '../src/game/worldSounds';
 

@@ -276,12 +276,14 @@ describe('rewinding with the police about', () => {
     };
     drive(1);
     for (const { brain } of near) Object.assign(brain, { chasing: true, heatTimer: 60 });
-    drive(9);
+    drive(3);
     const heat = sim.police.heatLevel;
+    drive(6);
+    sim.police.state.heatLevel = heat + 1;
     expect(sim.police.anyChasing).toBe(true);
     rewind(sim, 6);
     drive(DT);
-    // The heat is left as it was: only the cars went back.
+    // The heat goes back with the cars.
     expect(sim.police.heatLevel).toBe(heat);
     const was = near.map(({ body }) => ({ ...body.position }));
     drive(12);
