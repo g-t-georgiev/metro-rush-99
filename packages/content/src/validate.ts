@@ -14,6 +14,7 @@ import { StreetRules } from './schemas/streetRules';
 import { BoostLook } from './schemas/boostLook';
 import { RoadSpray } from './schemas/roadSpray';
 import { CarLamps } from './schemas/carLamps';
+import { MessageTimes } from './schemas/messageTimes';
 import { StructurePrefab } from './schemas/structure';
 import { Theme } from './schemas/theme';
 import { TrafficProfile } from './schemas/trafficProfile';
@@ -37,6 +38,7 @@ export const CONTENT_SCHEMAS = {
   [ContentFormat.MissionRules]: MissionRules,
   [ContentFormat.StreetRules]: StreetRules,
   [ContentFormat.CarLamps]: CarLamps,
+  [ContentFormat.MessageTimes]: MessageTimes,
   [ContentFormat.BoostLook]: BoostLook,
   [ContentFormat.RoadSpray]: RoadSpray,
 } as const satisfies Record<ContentFormat, z.ZodType>;

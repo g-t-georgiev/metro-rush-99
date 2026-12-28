@@ -1,0 +1,16 @@
+import { z } from 'zod';
+import { ContentFormat } from '../kinds';
+import { header, Positive } from './common';
+
+/** How long each kind of short message stays on screen, s. The game reads the one with id `default`. */
+export const MessageTimes = z.strictObject({
+  ...header(ContentFormat.MessageTimes),
+  repairedSec: Positive.describe('the car was repaired after a wreck'),
+  classRaceSec: Positive.describe('a class race put the player in another car'),
+  policeRadioSec: Positive.describe('a line of police radio'),
+  stationSec: Positive.describe('the radio station just picked'),
+  stepDoneSec: Positive.describe('a step of a mission is saved, with a button to stop there'),
+  runsSentSec: Positive.describe('what the server made of runs won offline'),
+  offlineReadySec: Positive.describe('the game now works offline'),
+});
+export type MessageTimes = z.infer<typeof MessageTimes>;

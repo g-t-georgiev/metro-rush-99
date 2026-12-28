@@ -20,7 +20,7 @@ type Ctx = CanvasRenderingContext2D;
 /** How far outlines and shadows reach past what they belong to. */
 const SHADOW_PX = 14;
 /** The parts of the picture that are drawn apart, each only when what it shows changes. */
-type Region = 'left' | 'right' | 'bars' | 'drive';
+type Region = 'stats' | 'target' | 'time' | 'bars' | 'drive';
 
 /** The rev curve in a unit box: flat at idle, climbing towards the redline. Even steps along its length. */
 const REV_CURVE: ReadonlyArray<readonly [number, number]> = (() => {
@@ -70,15 +70,13 @@ export class HudPainter {
     const revs = Math.round(Math.max(0, Math.min(1, rpm)) * 150) / 150;
     const regions: Array<{ name: Region; key: string; box: Rect; draw: () => void }> = [
       {
-        name: 'left',
-        key: JSON.stringify([r.stats, r.target?.text, arrow, r.warning]),
-        box: union(l.stats, l.target),
-        draw: () => {
-          this.stats(r.stats);
-          this.lines(r);
-        },
+        name: 'target',
+        key: JSON.stringify([r.target?.text, arrow, r.warning]),
+        box: l.warning ? union(l.target, l.warning) : l.target,
+        draw: () => this.lines(r),
       },
-      { name: 'right', key: JSON.stringify(r.time), box: l.time, draw: () => r.time && this.time(r.time) },
+      { name: 'stats', key: JSON.stringify(r.stats), box: l.stats, draw: () => this.stats(r.stats) },
+      { name: 'time', key: JSON.stringify(r.time), box: l.time, draw: () => r.time && this.time(r.time) },
       { name: 'bars', key: JSON.stringify([share(r.damage), share(r.nitro), r.trouble]), box: l.bars, draw: () => this.bars(r) },
       { name: 'drive', key: JSON.stringify([revs, r.gear, r.shift, r.speed]), box: l.drive, draw: () => this.drive(r, revs) },
     ].map((g) => ({ ...g, name: g.name as Region, box: grow(g.box, SHADOW_PX) }));
@@ -109,7 +107,7 @@ export class HudPainter {
   }
 
   /** White (or accent) text with a crisp dark outline and a soft shadow. */
-  private text(value: string, x: number, y: number, px: number, weight: 500 | 600 | 700, align: 'left' | 'right' = 'left', color: string = HUD_COLORS.text): void {
+  private text(value: string, x: number, y: number, px: number, weight: 500 | 600 | 700, align: 'left' | 'right' | 'center' = 'left', color: string = HUD_COLORS.text): void {
     const { ctx, dpr } = this;
     this.setFont(px, weight);
     ctx.textAlign = align;
@@ -157,15 +155,19 @@ export class HudPainter {
   }
 
   private lines(r: Readonly<HudReadouts>): void {
-    const { target: box, font } = this.layout;
+    const { target: box, warning, font } = this.layout;
     const px = font.small;
-    const line = box.h / 2;
+    const line = warning ? box.h : box.h / 2;
     if (r.target) {
       const size = px * 0.42;
       this.arrow(box.x + size, box.y + line * 0.5, size, r.target.bearingRad);
       this.text(this.fit(r.target.text, box.w - px * 1.3, px), box.x + px * 1.3, box.y + line * 0.5 + px * 0.34, px, 500);
     }
-    if (r.warning) this.text(r.warning, box.x, box.y + (r.target ? line * 1.5 : line * 0.5) + px * 0.34, px, 700, 'left', HUD_COLORS.accent);
+    if (!r.warning) return;
+    if (warning) {
+      const at = r.target ? warning : box;
+      this.text(r.warning, warning.x + warning.w / 2, at.y + at.h * 0.5 + px * 0.34, px, 700, 'center', HUD_COLORS.accent);
+    } else this.text(r.warning, box.x, box.y + (r.target ? line * 1.5 : line * 0.5) + px * 0.34, px, 700, 'left', HUD_COLORS.accent);
   }
 
   /** Cuts a street's name, never the distance at the end. */

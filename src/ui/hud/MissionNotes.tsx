@@ -5,11 +5,12 @@ import type { TimeTrialResult } from '../../game/timeTrial';
 import { useGameWorld } from '../../hooks';
 import { formatOrdinal } from '../format';
 import { useTelemetry } from '../useTelemetry';
+import type { HudLayout } from './hudLayout';
 import { formatClock } from './hudReadouts';
 import { NoteButton } from './NoteButton';
 
 /** What a mission has to say in words, and its buttons: the start, how it ended, the time trial, a street challenge. The numbers are on the canvas (`DriveHud`). */
-export function MissionNotes() {
+export function MissionNotes({ layout }: { layout: HudLayout }) {
   const world = useGameWorld();
   const { mission, difficulty, trial, stickShiftMode, cleanShifts, overRevEvents, engineHealth, roamers, replayAvailable } = useTelemetry((s) => ({
     mission: s.mission,
@@ -80,13 +81,13 @@ export function MissionNotes() {
             : `${challenge.status === 'won' ? 'You beat' : 'You lost to'} ${challenge.roamerName}`}
         </div>
       )}
-      {freeRoam && !challenge && candidate && (
+      {freeRoam && !challenge && candidate && !layout.offer && (
         <>
           <div>
             {candidate.roamerName} in a {candidate.vehicleName}, {Math.round(candidate.distanceM)} m away
           </div>
           <div className="hud-actions">
-            <NoteButton onClick={() => world?.triggerRoamerChallenge()}>Race them (B)</NoteButton>
+            <NoteButton onClick={() => world?.triggerRoamerChallenge()}>{layout.touch ? 'Race them' : 'Race them (B)'}</NoteButton>
           </div>
         </>
       )}
