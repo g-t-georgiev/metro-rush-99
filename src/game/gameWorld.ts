@@ -554,10 +554,7 @@ export class GameWorld {
             const { position, rotation } = this.vehicle;
             const facing = quat.getForward(vec3.create(), rotation);
             this.ecs.events.send(HonkEvent, new HonkEvent(-1, position.x, position.z, 1.12, position.y, Math.atan2(-facing.x, -facing.z)));
-            if (this.sim.getRoamerChallengeCandidate()) {
-              this.sim.triggerNearestRoamerChallenge();
-              this.emitTelemetry();
-            }
+            this.beginStreetRace();
           },
           onShiftDown: () => this.shiftDown(),
           onToggleTransmission: () => this.toggleTransmission(),
@@ -1169,18 +1166,23 @@ export class GameWorld {
     this.settings.restore(state.settings);
   }
 
-  /** Races the street racer nearby: a honk, a rising tone, a glance at them and who it is against. */
+  /** The "Race them" button: a honk, and the race is on. */
   public triggerRoamerChallenge(): boolean {
-    const started = this.sim.triggerNearestRoamerChallenge();
-    const race = this.sim.getRoamerChallenge();
-    if (started && race) {
-      this.audio.playHorn(0.95, 1.12);
-      this.audio.playRaceOn();
-      this.spottedLook.glanceAt(race.roamerEntity, RIVAL_LOOK);
-      this.events.emit('STREET_RACE_STARTED', { name: race.roamerName });
-      this.emitTelemetry();
-    }
+    const started = this.beginStreetRace();
+    if (started) this.audio.playHorn(0.95, 1.12);
     return started;
+  }
+
+  /** Races the street racer nearby, if there is one: a rising tone, a glance at them and who it is against. */
+  private beginStreetRace(): boolean {
+    if (!this.sim.triggerNearestRoamerChallenge()) return false;
+    const race = this.sim.getRoamerChallenge();
+    if (!race) return false;
+    this.audio.playRaceOn();
+    this.spottedLook.glanceAt(race.roamerEntity, RIVAL_LOOK);
+    this.events.emit('STREET_RACE_STARTED', { name: race.roamerName });
+    this.emitTelemetry();
+    return true;
   }
 
   private localGhostReason(): 'menu' | 'speedzone' | null {
