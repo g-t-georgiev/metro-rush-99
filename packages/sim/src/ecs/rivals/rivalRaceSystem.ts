@@ -91,6 +91,8 @@ export class RivalRaceSystem extends System {
 
   private readonly losScratch: StaticCollider[] = [];
   private readonly raceObstacles: RaceCar[] = [];
+  /** Those that do not stand: a car that does is `RivalWayRound`'s alone. Two minds about its side would steer straight into it. */
+  private readonly goingObstacles: RaceCar[] = [];
   private readonly raceObstaclePool: RaceCar[] = [];
   private readonly wayRound = new RivalWayRound();
   private courseM = 0;
@@ -192,7 +194,8 @@ export class RivalRaceSystem extends System {
     );
 
     this.wayRound.begin();
-    this.wayRound.mind(out[0]);
+    this.goingObstacles.length = 0;
+    if (!this.wayRound.mind(out[0])) this.goingObstacles.push(out[0]);
     const vehicles = world.query(KinematicBodyComponent, SteeringComponent, ActiveComponent);
     for (let i = 0; i < vehicles.length; i++) {
       const id = vehicles[i];
@@ -212,7 +215,9 @@ export class RivalRaceSystem extends System {
         body.halfWidth ?? body.radius * 0.56,
       );
       // Rivals still racing slow down for a turn or wait on the grid: those are passed, not gone round.
-      if (world.getComponent(id, RivalBrainComponent)?.finished !== false) this.wayRound.mind(out[out.length - 1]);
+      const latest = out[out.length - 1];
+      const racing = world.getComponent(id, RivalBrainComponent)?.finished === false;
+      if (racing || !this.wayRound.mind(latest)) this.goingObstacles.push(latest);
     }
   }
 
@@ -393,7 +398,7 @@ export class RivalRaceSystem extends System {
                   sample: curSample,
                   targetSpeedMs: ribbonSpeed,
                   aggression: pacing.aggressionScale,
-                  obstacles: this.raceObstacles,
+                  obstacles: this.goingObstacles,
                   dt,
                 });
 

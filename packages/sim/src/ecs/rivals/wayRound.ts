@@ -23,13 +23,14 @@ export class RivalWayRound {
     this.standing.length = 0;
   }
 
-  /** Notes a car that stands or creeps this step. */
-  public mind(c: Readonly<DynamicObstacle & { halfLength: number; halfWidth: number }>): void {
+  /** Notes a car that stands or creeps this step, and says whether it does. */
+  public mind(c: Readonly<DynamicObstacle & { halfLength: number; halfWidth: number }>): boolean {
     const speedMs = Math.hypot(c.vx, c.vz);
-    if (speedMs > STANDING.belowMs) return;
+    if (speedMs > STANDING.belowMs) return false;
     const o = (this.pool[this.standing.length] ??= { x: 0, z: 0, headingRad: 0 });
     Object.assign(o, { x: c.x, y: c.y, z: c.z, headingRad: c.headingRad, speedMs, halfLength: c.halfLength, halfWidth: c.halfWidth });
     this.standing.push(o);
+    return true;
   }
 
   /** Where to drive on the way to `aim`; null when nothing stands in the way. */
