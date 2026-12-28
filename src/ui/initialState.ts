@@ -45,6 +45,7 @@ export const INITIAL_TELEMETRY: TelemetrySnapshot = {
   cameraMode: 'chase',
   wideFov: false,
   rearViewMirror: true,
+  signalMode: 'auto',
   retroMode: false,
   fogEnabled: true,
   graphicsQuality: 'high',

@@ -1,10 +1,13 @@
 import { Vec3 } from '@metro/sim/engine/math';
+import { LampKind } from './lampKinds';
 
 export interface MeshData {
   positions: Float32Array;
   normals: Float32Array;
   uvs: Float32Array;
   colors: Float32Array;
+  /** The lamp each vertex belongs to (`LampKind`); left out of a mesh without lamps. */
+  lamps?: Float32Array;
   indices: Uint16Array;
   boundingRadius: number;
 }
@@ -28,7 +31,10 @@ export interface MeshBuilder {
   norm: number[];
   uv: number[];
   col: number[];
+  lamps: number[];
   idx: number[];
+  /** What is added from here on is this lamp. */
+  lamp: LampKind;
   addQuad(
     p0: Vec3,
     p1: Vec3,
@@ -61,6 +67,7 @@ export function createBuilder(): MeshBuilder {
   const norm: number[] = [];
   const uv: number[] = [];
   const col: number[] = [];
+  const lamps: number[] = [];
   const idx: number[] = [];
 
   const pushVertex = (p: Vec3, n: Vec3, u: number, v: number, c: RGB): void => {
@@ -68,6 +75,7 @@ export function createBuilder(): MeshBuilder {
     norm.push(n.x, n.y, n.z);
     uv.push(u, v);
     col.push(c[0], c[1], c[2]);
+    lamps.push(builder.lamp);
   };
 
   const builder: MeshBuilder = {
@@ -75,7 +83,9 @@ export function createBuilder(): MeshBuilder {
     norm,
     uv,
     col,
+    lamps,
     idx,
+    lamp: LampKind.None,
     addQuad(p0, p1, p2, p3, n, c, uvScaleU = 1, uvScaleV = 1) {
       const base = pos.length / 3;
       pushVertex(p0, n, 0, 0, c);
@@ -170,6 +180,7 @@ export function createBuilder(): MeshBuilder {
         normals: new Float32Array(norm),
         uvs: new Float32Array(uv),
         colors: new Float32Array(col),
+        ...(lamps.some((k) => k !== LampKind.None) ? { lamps: new Float32Array(lamps) } : {}),
         indices: new Uint16Array(idx),
         boundingRadius: computeBoundingRadius(positions),
       };
@@ -683,6 +694,7 @@ export function mergeMeshes(parts: readonly MeshPart[]): MeshData {
   const uvs = new Float32Array(vertexCount * 2);
   const colors = new Float32Array(vertexCount * 3);
   const indices = new Uint16Array(indexCount);
+  const lamps = parts.some((p) => p.mesh.lamps) ? new Float32Array(positions.length / 3) : null;
   let v = 0;
   let ix = 0;
   for (const { mesh, offset, flipY } of parts) {
@@ -698,11 +710,12 @@ export function mergeMeshes(parts: readonly MeshPart[]): MeshData {
     }
     uvs.set(mesh.uvs, v * 2);
     colors.set(mesh.colors, v * 3);
+    if (mesh.lamps) lamps?.set(mesh.lamps, v);
     for (let i = 0; i < mesh.indices.length; i++) indices[ix + i] = mesh.indices[i] + v;
     v += n;
     ix += mesh.indices.length;
   }
-  return { positions, normals, uvs, colors, indices, boundingRadius: computeBoundingRadius(positions) };
+  return { positions, normals, uvs, colors, ...(lamps ? { lamps } : {}), indices, boundingRadius: computeBoundingRadius(positions) };
 }
 
 /**

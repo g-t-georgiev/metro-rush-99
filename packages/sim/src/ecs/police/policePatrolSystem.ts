@@ -3,6 +3,7 @@ import { clamp, vec3, Vec3 } from '../../engine/math';
 import { AgentPhysicsBody, StaticCollider } from '../../engine/physics';
 import { CitySim } from '../../game/citySim';
 import { DEFAULT_TRAFFIC_PROFILE } from '../../game/content/trafficProfiles';
+import { CAR_LAMPS } from '../../game/content/carLamps';
 import { CAR_CLIMB_M } from '../../game/deckWalls';
 import { approachOf } from '../../game/junctions';
 import { backToLane, shouldTurnAbout } from '../../game/laneKeeping';
@@ -13,7 +14,7 @@ import { buildEdgeLookup, CityRoadEdge, distanceToEdge, roadEdgeKey } from '../.
 import { nearestNodeAt } from '../../game/roadRoute';
 import { isSpotVisibleToPlayer } from '../../game/trafficBubble';
 import { pickNextNode } from '../../game/trafficRouting';
-import { followSpeedLimit, signalLight, signalSpeedLimit, travelAxis } from '../../game/trafficRules';
+import { followSpeedLimit, signalLight, signalSpeedLimit, travelAxis, turnSignalForAngle } from '../../game/trafficRules';
 import { advanceRoute, collectCrossers, collectObstacles, crossersSpeedLimit, DEFAULT_RIDE_M, drawbridgeSpeedLimit, laneAfter, LOST_ASIDE_M, turnAbout, turnCurveAim, turnSpeedLimit } from '../aiSystems';
 import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent, RouteFollowerComponent, SteeringComponent } from '../components';
 import { CityResource } from '../resources';
@@ -172,6 +173,8 @@ export class PolicePatrolSystem extends System {
       2.6,
       s.tuning.patrol.cornerMs2,
     );
+    const next = route.nextNodeId >= 0 && tgt.neighbors.includes(route.nextNodeId) ? nodes[route.nextNodeId] : undefined;
+    if (next && distToCentre < CAR_LAMPS.signals.aheadM) steer.signal = turnSignalForAngle(from, tgt, next);
     laneAfter(route, nodes, seed, steer);
   }
 }

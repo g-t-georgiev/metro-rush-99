@@ -81,7 +81,7 @@ export function wheelHousing(w: WheelLayout, front: boolean, bodyHalfWidth: numb
   };
 }
 
-/** Vertex attributes in one row: position, normal, uv, colour. */
+/** Vertex attributes in one row: position, normal, uv, colour, lamp. */
 type Vertex = number[];
 
 /** Takes everything inside the housings out of what `b` holds so far. */
@@ -91,12 +91,14 @@ export function cutWheelHousings(b: MeshBuilder, housings: readonly WheelHousing
     ...b.norm.slice(i * 3, i * 3 + 3),
     ...b.uv.slice(i * 2, i * 2 + 2),
     ...b.col.slice(i * 3, i * 3 + 3),
+    b.lamps[i],
   ];
   const add = (v: Vertex): number => {
     b.pos.push(v[0], v[1], v[2]);
     b.norm.push(v[3], v[4], v[5]);
     b.uv.push(v[6], v[7]);
     b.col.push(v[8], v[9], v[10]);
+    b.lamps.push(v[11]);
     return b.pos.length / 3 - 1;
   };
   for (const h of housings) {

@@ -1,0 +1,137 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "format": {
+      "type": "string",
+      "const": "metro-rush/car-lamps"
+    },
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+    },
+    "signals": {
+      "type": "object",
+      "properties": {
+        "flashesPerSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "how often they flash"
+        },
+        "holdSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "they go on for this long once the turn is taken, s"
+        },
+        "aheadM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "drivers signal from this far before the junction, m"
+        }
+      },
+      "required": [
+        "flashesPerSec",
+        "holdSec",
+        "aheadM"
+      ],
+      "additionalProperties": false,
+      "description": "turn signals of every car"
+    },
+    "player": {
+      "type": "object",
+      "properties": {
+        "onDeg": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "front wheels turned this far, degrees,"
+        },
+        "afterSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "for this long, s, switch the signal on"
+        },
+        "offDeg": {
+          "type": "number",
+          "minimum": 0,
+          "description": "and back within this they switch it off, degrees"
+        },
+        "minKmh": {
+          "type": "number",
+          "minimum": 0,
+          "description": "not when slower than this, km/h"
+        },
+        "maxKmh": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "nor when faster, km/h: that is a bend, not a corner"
+        }
+      },
+      "required": [
+        "onDeg",
+        "afterSec",
+        "offDeg",
+        "minKmh",
+        "maxKmh"
+      ],
+      "additionalProperties": false,
+      "description": "the player's own signals while they are automatic"
+    },
+    "beacon": {
+      "type": "object",
+      "properties": {
+        "flashesPerSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "how often each half lights up"
+        },
+        "heightM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "its light shines from this far above the middle of the car, m"
+        },
+        "asideM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "and this far to the side of the half that is lit, m"
+        },
+        "reachM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "it lights the street up to this far, m"
+        },
+        "power": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "how bright"
+        }
+      },
+      "required": [
+        "flashesPerSec",
+        "heightM",
+        "asideM",
+        "reachM",
+        "power"
+      ],
+      "additionalProperties": false,
+      "description": "police roof bars"
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "id",
+    "signals",
+    "player",
+    "beacon"
+  ],
+  "additionalProperties": false,
+  "title": "metro-rush/car-lamps"
+}

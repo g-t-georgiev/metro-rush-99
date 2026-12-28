@@ -227,6 +227,8 @@ export const REPLAY_MASK_VEL = 1 << 3;
 export const REPLAY_MASK_ANG = 1 << 4;
 export const REPLAY_MASK_WHEELS = 1 << 5;
 export const REPLAY_MASK_STATE = 1 << 6;
+/** Written with every frame: its roof bar flashes. */
+export const REPLAY_MASK_BEACON = 1 << 7;
 
 export const REPLAY_FLAG_BRAKING = 1 << 0;
 export const REPLAY_FLAG_DRIFTING = 1 << 1;

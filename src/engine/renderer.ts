@@ -5,10 +5,12 @@ import { WeatherMode } from './particles';
 import { GpuResourceTracker } from './gpuResources';
 import { Camera } from '@metro/sim/engine/scene';
 import { createShadowFrustum, fitShadowFrustum, ShadowMap, shadowFocus, SHADOW_PROGRAMS } from './shadowMap';
+import type { BeaconState } from './lampKinds';
 import { applyThemeAtmosphere, Environment, environmentFor, ThemeAtmosphere, TimeOfDay } from './environment';
 import {
   buildSceneVertexShader,
   getSceneUniforms,
+  LAMP_ATTRIB,
   MATERIAL_KIND_ID,
   MaterialKind,
   SCENE_FRAGMENT_SHADER,
@@ -47,6 +49,8 @@ export interface GPUMesh {
   vboNorm: WebGLBuffer;
   vboUv: WebGLBuffer;
   vboCol: WebGLBuffer;
+  /** Which vertices are lamps, on a mesh that has any. */
+  vboLamp?: WebGLBuffer;
   ibo: WebGLBuffer;
   indexCount: number;
   boundingRadius: number;
@@ -108,6 +112,8 @@ export interface RenderItem {
   braking?: number;
   /** Per-item amber turn-signal / hazard blinker (-1 left, 0 off, 1 right, 2 hazards). */
   signalState?: number;
+  /** Which half of a police roof bar is lit (default none). */
+  beacon?: BeaconState;
   /** Per-item headlight/taillight running override (0..1; defaults to renderer headlightPower); -1 for a wreck, whose lamps and light bar are all dead. */
   headlightsOn?: number;
 }
@@ -118,6 +124,7 @@ export function meshByteSize(data: MeshData): number {
     data.normals.byteLength +
     data.uvs.byteLength +
     data.colors.byteLength +
+    (data.lamps?.byteLength ?? 0) +
     data.indices.byteLength
   );
 }
@@ -283,6 +290,7 @@ export class WebGL2Renderer {
     const vboNorm = this.createAttribBuffer(1, 3, data.normals);
     const vboUv = this.createAttribBuffer(2, 2, data.uvs);
     const vboCol = this.createAttribBuffer(3, 3, data.colors);
+    const vboLamp = data.lamps ? this.createAttribBuffer(LAMP_ATTRIB, 1, data.lamps) : undefined;
 
     const ibo = gl.createBuffer();
     if (!ibo) throw new Error('Failed to create IBO');
@@ -298,6 +306,7 @@ export class WebGL2Renderer {
       vboNorm,
       vboUv,
       vboCol,
+      ...(vboLamp ? { vboLamp } : {}),
       ibo,
       indexCount: data.indices.length,
       boundingRadius: data.boundingRadius,
@@ -311,6 +320,7 @@ export class WebGL2Renderer {
     this.gpu.releaseBuffer(mesh.vboNorm);
     this.gpu.releaseBuffer(mesh.vboUv);
     this.gpu.releaseBuffer(mesh.vboCol);
+    if (mesh.vboLamp) this.gpu.releaseBuffer(mesh.vboLamp);
     this.gpu.releaseBuffer(mesh.ibo);
   }
 
@@ -637,6 +647,7 @@ export class WebGL2Renderer {
     let activeBraking = defaultBraking;
     let activeHeadlights = defaultHeadlights;
     let activeSignal = 0;
+    let activeBeacon = 0;
     const vehicleItems = this.passVehicle;
     const transparentItems = this.passTransparent;
     vehicleItems.length = 0;
@@ -674,6 +685,8 @@ export class WebGL2Renderer {
       if (itemHeadlights !== activeHeadlights) gl.uniform1f(u.uHeadlightsOn, (activeHeadlights = itemHeadlights));
       const itemSignal = item.signalState ?? 0;
       if (itemSignal !== activeSignal) gl.uniform1f(u.uSignalState, (activeSignal = itemSignal));
+      const itemBeacon = item.beacon ?? 0;
+      if (itemBeacon !== activeBeacon) gl.uniform1f(u.uBeacon, (activeBeacon = itemBeacon));
 
       gl.bindVertexArray(item.mesh.vao);
       gl.drawElements(gl.TRIANGLES, item.mesh.indexCount, gl.UNSIGNED_SHORT, 0);
