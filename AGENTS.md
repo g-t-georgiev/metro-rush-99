@@ -254,6 +254,12 @@ skill says something else, these rules win:
     map, mirror, touch buttons, messages. Never give a HUD part its own screen
     position; add a rect there, and `tests/hud.test.ts` checks that nothing
     overlaps or leaves the safe area on 17 screens.
+  - On phones held sideways (`landscapeTouch`) the mirror is at the top edge with the target line and the
+    warning under it, goals and clock are at the bottom between the arrows and the horn, and a street
+    racer's offer (`RaceOffer`) is a small button over the horn. With manual signals two more touch
+    buttons show.
+  - How long each short message stays is `content/catalog/messages/default.json` (format
+    `metro-rush/message-times`); a message that follows a game event uses `useNotice`.
   - `hudReadouts.ts` decides what is shown (only what applies: no damage bar on
     an undamaged car, no clock in cruise), `hudPainter.ts` draws it on one
     canvas and repaints a region only when its value changes. `DriveHud` feeds

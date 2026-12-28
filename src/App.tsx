@@ -21,6 +21,7 @@ import { RadioNotice } from './ui/hud/RadioNotice';
 import { SyncNotice } from './ui/hud/SyncNotice';
 import { TransitionNotice, TransitionOverlays } from './ui/hud/TransitionOverlays';
 import { UpdateNotice } from './ui/hud/UpdateNotice';
+import { raceOffer, RaceOffer } from './ui/hud/RaceOffer';
 import { RaceCountdown, RacePanel } from './ui/hud/RacePanel';
 import { ReplayTheatreOverlay } from './ui/hud/ReplayTheatreOverlay';
 import { useStage } from './ui/stage';
@@ -50,6 +51,7 @@ export default function App() {
   const loading = useHostState().status === 'loading';
   const retroMode = useTelemetry((s) => s.retroMode);
   const transmissionMode = useTelemetry((s) => s.transmissionMode);
+  const signalMode = useTelemetry((s) => s.signalMode);
   const replayActive = useTelemetry((s) => s.replayActive);
 
   /** The page the menu is on, null while driving. */
@@ -59,6 +61,9 @@ export default function App() {
 
   const stage = useStage();
   const layout = useHudLayout(touchEnabled, stage);
+
+  const offered = useTelemetry((s) => raceOffer(s) !== null);
+  const noticesBox = (!offered && layout.tallNotices) || layout.notices;
 
   const mapKeys = world?.input.getBindings().openWorldMap ?? [];
 
@@ -109,23 +114,24 @@ export default function App() {
             <RaceStandingsList layout={layout} />
             <MinimapPanel layout={layout} onOpenMap={() => openMenu('map')} />
             <MenuButtons layout={layout} mapKey={mapKeys.length > 0 ? keyName(mapKeys[0]) : null} onMap={() => openMenu('map')} onMenu={() => openMenu(lastPage)} />
+            <RaceOffer layout={layout} />
             {layout.events && (
               <div data-hud="events" className="absolute flex flex-col items-end gap-3 overflow-y-auto text-right" style={{ ...boxStyle(layout.events), fontSize: messagePx(layout.scale) }}>
-                <MissionNotes />
+                <MissionNotes layout={layout} />
                 <RacePanel />
               </div>
             )}
           </div>
         </>
       )}
-      <div data-hud="notices" className="pointer-events-none absolute z-20 flex flex-col items-center gap-2 overflow-y-auto text-center" style={{ ...boxStyle(layout.notices), fontSize: messagePx(layout.scale) }}>
+      <div data-hud="notices" className="pointer-events-none absolute z-20 flex flex-col items-center gap-2 overflow-y-auto text-center" style={{ ...boxStyle(noticesBox), fontSize: messagePx(layout.scale) }}>
         <RaceCountdown />
         <BigNotice />
         <DisabledNotice />
         <RepairedNotice />
         <TransitionNotice />
         <ClassRaceNotice />
-        {!layout.events && !replayActive && <MissionNotes />}
+        {!layout.events && !replayActive && <MissionNotes layout={layout} />}
         {!layout.events && !replayActive && <RacePanel compact />}
         {!replayActive && <StepNotice />}
         {!replayActive && <PoliceRadioNotice />}
@@ -140,6 +146,7 @@ export default function App() {
           layout={layout}
           touchAdapter={world?.input.touch ?? null}
           transmissionMode={transmissionMode}
+          signalMode={signalMode}
           onRewindHeld={(held) => world?.setHudRewindHeld(held)}
         />
       )}

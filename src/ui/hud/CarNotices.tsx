@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
-import { useGameEvent, useGameEventListener } from '../../hooks';
+import { MESSAGE_TIMES } from '../../game/content/messageTimes';
+import { useGameEvent } from '../../hooks';
 import { INITIAL_NETWORK } from '../initialState';
 import { useTelemetry } from '../useTelemetry';
+import { useNotice } from './useNotice';
 
 /** Tow countdown while the car is wrecked. */
 export function DisabledNotice() {
@@ -15,22 +16,9 @@ export function DisabledNotice() {
   );
 }
 
-/** How long it says the car was repaired, ms. */
-const REPAIRED_MS = 3500;
-
 /** Says why the car drives again after a wreck, and why the damage bar is not empty. */
 export function RepairedNotice() {
-  const [times, setTimes] = useState(0);
-  const [shown, setShown] = useState(false);
-  useGameEventListener('CAR_PATCHED_UP', () => {
-    setTimes((n) => n + 1);
-    setShown(true);
-  });
-  useEffect(() => {
-    if (times === 0) return;
-    const timer = setTimeout(() => setShown(false), REPAIRED_MS);
-    return () => clearTimeout(timer);
-  }, [times]);
+  const [, , shown] = useNotice('CAR_PATCHED_UP', MESSAGE_TIMES.repairedSec);
   if (!shown) return null;
   return (
     <div role="status" className="hud-text text-[1.25em] font-bold">
