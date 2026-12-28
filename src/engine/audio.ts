@@ -43,6 +43,7 @@ export const SoundCue = {
   Slipstream: 'slipstream',
   RadioTune: 'radio-tune',
   PoliceRadio: 'police-radio',
+  Spotted: 'spotted',
   Horn: 'horn',
   Checkpoint: 'checkpoint',
   Finish: 'finish',
@@ -552,6 +553,11 @@ export class AudioEngine {
   /** The crackle before a line over the police radio; an urgent one is higher. */
   public playPoliceRadio(urgent: boolean): void {
     this.playCue(SoundCue.PoliceRadio, { pitch: urgent ? 1.2 : 1 });
+  }
+
+  /** Two short whoops of a siren: the police have seen the player. */
+  public playSpotted(): void {
+    this.playCue(SoundCue.Spotted);
   }
 
   /** Preloads audio assets for a sound id or cue (used during garage vehicle hover). */

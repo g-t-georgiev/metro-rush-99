@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "format": {
+      "type": "string",
+      "const": "metro-rush/spotted-look"
+    },
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+    },
+    "inSec": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "the view takes this long to get there, s"
+    },
+    "holdSec": {
+      "type": "number",
+      "minimum": 0,
+      "description": "stays there, s"
+    },
+    "outSec": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "and this long to come back, s"
+    },
+    "zoomDeg": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 30,
+      "description": "it zooms in by this much, degrees"
+    },
+    "turnDeg": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 45,
+      "description": "and turns toward the police car, but no further than this, so that the road stays in view, degrees"
+    },
+    "besideDeg": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 180,
+      "description": "it does not turn at all toward one further round than this, degrees from straight ahead"
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "id",
+    "inSec",
+    "holdSec",
+    "outSec",
+    "zoomDeg",
+    "turnDeg",
+    "besideDeg"
+  ],
+  "additionalProperties": false,
+  "title": "metro-rush/spotted-look"
+}

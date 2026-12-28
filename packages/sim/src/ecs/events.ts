@@ -69,6 +69,17 @@ export class AgentPropSmashEvent {
   ) {}
 }
 
+/** A cop has just begun a chase: the one nearest to the player, and where it is. */
+export class PoliceSpottedEvent {
+  public static readonly typeName = 'PoliceSpottedEvent';
+  constructor(
+    public readonly entity: number,
+    public readonly x: number,
+    public readonly y: number,
+    public readonly z: number,
+  ) {}
+}
+
 /** What the police radio tells: one more car is sent, a roadblock is set up, they lost sight of the player, or somebody reports one who hides. */
 export type PoliceRadioKind = 'sent' | 'block' | 'lost' | 'tip';
 

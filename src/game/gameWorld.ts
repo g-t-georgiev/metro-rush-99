@@ -55,19 +55,21 @@ import type { AgentMeshes } from './agentMeshes';
 import type { WorldParts } from './loading/worldParts';
 import { ChaseCameraController } from './chaseCamera';
 import { BOOST_LOOK } from './content/boostLook';
+import { SPOTTED_LOOK } from './content/spottedLook';
 import { ROAD_SPRAY } from './content/roadSpray';
 import { RoadSpray } from './roadSpray';
 import { remoteLeads } from './remoteLeads';
 import { SlipstreamWind } from './slipstreamWind';
 import { clearShare } from './replayView';
 import { BoostLookSystem } from '../ecs/boostLookSystem';
+import { SpottedLookSystem } from '../ecs/spottedLookSystem';
 import { BACKEND_ENABLED } from '../config/runtime';
 import { CityMapLayout, CityWorld } from './cityBuilder';
 import { getLevel, timeTrialTrack } from '@metro/sim/game/content/levels';
 import { getTheme } from '@metro/sim/game/content/themes';
 import { themeSoundResolver } from './content/sounds';
 import type { CitySelection } from './services/CityPreference';
-import { AgentCrashEvent, AgentPropSmashEvent, HonkEvent, PoliceRadioEvent, ShoutEvent } from '@metro/sim/ecs/events';
+import { AgentCrashEvent, AgentPropSmashEvent, HonkEvent, PoliceRadioEvent, PoliceSpottedEvent, ShoutEvent } from '@metro/sim/ecs/events';
 import { PEOPLE_TUNING } from '@metro/sim/game/content/peopleTuning';
 import { honkVolume } from '@metro/sim/game/honkRules';
 import { policeRadioLine } from './policeRadio';
@@ -76,6 +78,7 @@ import { collectWorldSounds, musicIntensity } from './worldSounds';
 import { findStation } from './content/stations';
 import { AudioPreference } from './services/AudioPreference';
 import { SignalPreference } from './services/SignalPreference';
+import { SpottedPreference } from './services/SpottedPreference';
 import { PlayerSignalSystem } from '../ecs/playerSignalSystem';
 import { DifficultyPreference } from './services/DifficultyPreference';
 import { NetPreference } from './services/NetPreference';
@@ -147,6 +150,7 @@ export class GameWorld {
   private readonly textures: ProceduralTextureSet;
   private readonly loop: FixedTimestepLoop;
   private readonly boostLook: BoostLookSystem;
+  private readonly spottedLook = new SpottedLookSystem(SPOTTED_LOOK);
   private readonly roadSpray = new RoadSpray(ROAD_SPRAY);
   private readonly wind = new SlipstreamWind(BOOST_LOOK.slipstream.streaks);
   private readonly renderSystem: WebGLRenderSystem;
@@ -583,6 +587,7 @@ export class GameWorld {
       .addRenderSystem(new PoliceLightsSystem())
       .addRenderSystem(this.playerSignals)
       .addRenderSystem(this.boostLook)
+      .addRenderSystem(this.spottedLook)
       .addRenderSystem(this.renderSystem);
 
     this.chaseCam.snapToVehicle(this.camera, this.vehicle);
@@ -601,7 +606,7 @@ export class GameWorld {
       },
       onAudioChanged: (s) => this.audioPreference.save(s),
       onResolutionChanged: () => this.handleResize(),
-    }, { ...DEFAULT_SETTINGS, ...this.audioPreference.load(), rearViewMirror: this.loadMirrorPreference(), signalMode: this.signalPreference.load() });
+    }, { ...DEFAULT_SETTINGS, ...this.audioPreference.load(), rearViewMirror: this.loadMirrorPreference(), signalMode: this.signalPreference.load(), spottedGlance: this.spottedPreference.load() });
 
     this.sim.setDifficulty(this.difficultyPreference.load());
     this.applyGarageCustomization(this.activeVehicleId);
@@ -949,6 +954,11 @@ export class GameWorld {
     this.signalPreference.save(this.settings.get().signalMode);
   }
 
+  public toggleSpottedGlance(): void {
+    this.settings.toggleSpottedGlance();
+    this.spottedPreference.save(this.settings.get().spottedGlance);
+  }
+
   private loadMirrorPreference(): boolean {
     try {
       const raw = window.localStorage.getItem('metro_rush_99_mirror_v1');
@@ -1003,6 +1013,7 @@ export class GameWorld {
 
   private readonly audioPreference = new AudioPreference();
   private readonly signalPreference = new SignalPreference();
+  private readonly spottedPreference = new SpottedPreference();
   private readonly playerSignals = new PlayerSignalSystem(() => this.settings.get().signalMode);
   private readonly netPreference = new NetPreference();
   private readonly difficultyPreference = new DifficultyPreference();
@@ -1552,6 +1563,16 @@ export class GameWorld {
     }
   }
 
+  /** A cop has just begun a chase: a short sign, a burst of siren and a glance at it. */
+  private showSpotted(): void {
+    const [spotted] = this.ecs.events.read(PoliceSpottedEvent);
+    if (!spotted) return;
+    this.events.emit('POLICE_SPOTTED');
+    if (!this.settings.get().spottedGlance) return;
+    this.audio.playSpotted();
+    this.spottedLook.glanceAt(spotted.entity);
+  }
+
   /** What the police say this step, on screen with a crackle. */
   private playPoliceRadio(): void {
     if (!this.settings.get().policeRadio) return;
@@ -1835,6 +1856,7 @@ export class GameWorld {
       if (wantRewind && this.canRewind) {
         this.rewinding = true;
         this.sim.beginRewind();
+        this.spottedLook.stop();
         this.audio.setRewindMode(true);
         this.emitTelemetry();
         return;
@@ -1849,6 +1871,7 @@ export class GameWorld {
     this.playHorns();
     this.playShouts();
     this.playAgentCrashes();
+    this.showSpotted();
     this.playPoliceRadio();
     if (stepEvents.splashed) this.splash();
     if (stepEvents.repaired) this.events.emit('CAR_PATCHED_UP');

@@ -42,7 +42,8 @@
   },
   "radio": {
     "lostSec": 1.5,
-    "againSec": 8
+    "againSec": 8,
+    "spottedAgainSec": 10
   },
   "search": {
     "speedMs": 23,

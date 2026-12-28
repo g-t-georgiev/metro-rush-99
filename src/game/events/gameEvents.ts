@@ -43,6 +43,7 @@ export interface GameEventMap {
   /** A wrecked car was repaired to half at the roadside. */
   CAR_PATCHED_UP: undefined;
   /** A line over the police radio, seen from the player's car. */
+  POLICE_SPOTTED: undefined;
   POLICE_RADIO: { kind: PoliceRadioKind; text: string };
   /** A class race put the player in another car (theirs was of another class). */
   CAR_SWAPPED: { vehicleId: string; carName: string; classLabel: string; missionTitle: string };

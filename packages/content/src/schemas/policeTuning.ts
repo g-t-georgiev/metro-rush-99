@@ -87,6 +87,7 @@ const sections = {
     .strictObject({
       lostSec: NonNegative.describe('they say they lost the player after this long out of sight, s'),
       againSec: NonNegative.describe('at least this long between two lines about cars being sent, s'),
+      spottedAgainSec: NonNegative.describe('a chase that begins this soon after the last one is no news: no sign that they spotted the player, s'),
     })
     .describe('what the player hears of the police radio'),
   search: z.strictObject({
