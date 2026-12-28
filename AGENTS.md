@@ -206,8 +206,8 @@ skill says something else, these rules win:
   `tests/roadFaults.test.ts` allows none of it in either city;
   `scripts/levels/laneSteps.ts <id>` takes out steps left in the lanes, but no
   go that makes a ramp too steep or a passage too low (bump `revision` after it);
-  `tests/junctionLedges.test.ts` counts
-  the steps left in the lanes: that number may only go down;
+  `tests/junctionLedges.test.ts` allows
+  no step over 10 cm in a lane of either city (look at `deckWedges.ts` first if one comes back);
   ground roads that end
   within 20 m of the map edge are exits from `edgeExits.ts`: the visuals run
   them on past a striped barrier gap in the wall, and traffic that drives

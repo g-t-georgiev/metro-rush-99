@@ -34,13 +34,18 @@ const FALL = 0.07;
 const WIDEN = 2;
 /** A wedge that has no room to be flatter than this is left out: beside a road that high, a car stays on its own. */
 const STEEPEST = 0.18;
+/** On a ramp that is steep itself it may be steeper, but no more than this over the ramp. */
+const STEEPEST_OVER_ROAD = 0.14;
 /** The foot of a wedge lies this far into the lower road. */
 const SUNK_M = 0.02;
 
-/** A slab, and the end of a road, carry wheels this far past what is drawn of them. */
+/** A slab, and the end of a road, carry wheels this far past what is drawn of them; a slab whose roads run on into each other hardly does. */
 const RIM_M = 0.62;
+const JOINED_RIM_M = 0.1;
 /** A road less than this over a wedge leaves no room for a car on it. */
 const HEADROOM_M = 3;
+/** One no higher than this over it is the next slope up, not a roof. */
+const ROOF_FROM_M = 0.3;
 /** Whether road goes on past an edge is seen from this far beyond it. */
 const PROBE_M = 0.15;
 
@@ -101,7 +106,7 @@ export function* bakeDeckWedges({ nodes, decks, groundRoads, pads, slabs, ribbon
   const roofed = (x: number, z: number, y: number): boolean => {
     for (const e of edgesNear(nodes, decks, x, z)) {
       const over = edgeHeightAt(nodes, e, x, z) - y;
-      if (over > MIN_STEP_M && over < HEADROOM_M && distanceToEdge(nodes, e, x, z) < e.halfWidth) return true;
+      if (over > ROOF_FROM_M && over < HEADROOM_M && distanceToEdge(nodes, e, x, z) < e.halfWidth) return true;
     }
     return false;
   };
@@ -132,7 +137,7 @@ export function* bakeDeckWedges({ nodes, decks, groundRoads, pads, slabs, ribbon
       const [fx, fz] = [x + line.outX * wide, z + line.outZ * wide];
       const foot = roadBelow(fx, fz, y);
       if (foot === null) continue;
-      if (roofed(fx, fz, y) || (y - foot) / wide > STEEPEST) return null;
+      if (roofed(fx, fz, y) || ((y - foot) / wide > STEEPEST && step / wide > STEEPEST_OVER_ROAD)) return null;
       return { edge: { x: edgeX, y, z: edgeZ }, top: { x, y, z }, foot: { x: fx, y: foot - SUNK_M, z: fz } };
     }
     return null;
@@ -146,16 +151,32 @@ export function* bakeDeckWedges({ nodes, decks, groundRoads, pads, slabs, ribbon
       if (wedge) out.push(wedge);
     }
   };
+  /** Where wedges stop, the last one runs out along the edge too, the way (ax, az): its end would be a step itself. */
+  const runOut = ({ top, foot }: Rung, ax: number, az: number) => {
+    const under = roadBelow(top.x, top.z, top.y);
+    if (under === null || top.y - under < MIN_RIM_STEP_M) return;
+    const step = top.y - under;
+    for (let far = step / FALL; far > step / STEEPEST; far *= 0.85) {
+      const [x, z] = [top.x + ax * far, top.z + az * far];
+      const y = roadBelow(x, z, top.y);
+      if (y === null) continue;
+      if (!roofed(x, z, top.y)) add([top, foot, { x, y: y - SUNK_M, z }]);
+      return;
+    }
+  };
   /** Wedges along an edge; returns how it starts and ends. */
   const follow = (line: DeckEdgeLine): [Rung | null, Rung | null] => {
     const { from, to } = line;
-    const steps = Math.max(1, Math.round(Math.hypot(to.x - from.x, to.z - from.z) / STEP_M));
+    const length = Math.hypot(to.x - from.x, to.z - from.z) || 1;
+    const [ax, az] = [(to.x - from.x) / length, (to.z - from.z) / length];
+    const steps = Math.max(1, Math.round(length / STEP_M));
     const at = (i: number) => rungAt(line, from.x + ((to.x - from.x) * i) / steps, from.z + ((to.z - from.z) * i) / steps);
     const fill = (a: Rung, b: Rung) => {
       add([a.top, b.top, b.foot], [a.top, b.foot, a.foot]);
       if (line.rimM > 0) add([a.edge, b.edge, b.top], [a.edge, b.top, a.top]);
     };
     const first = at(0);
+    if (first) runOut(first, -ax, -az);
     let last = first;
     for (let i = 1; i <= steps; i++) {
       const rung = at(i);
@@ -171,21 +192,31 @@ export function* bakeDeckWedges({ nodes, decks, groundRoads, pads, slabs, ribbon
           if (found) [end, is] = [found, half];
           else not = half;
         }
-        if (rung) fill(end, rung);
-        else fill(known, end);
+        if (rung) {
+          fill(end, rung);
+          runOut(end, -ax, -az);
+        } else {
+          fill(known, end);
+          runOut(end, ax, az);
+        }
       }
       last = rung;
     }
+    if (last) runOut(last, ax, az);
     return [first, last];
   };
   const corners = new Map<string, Rung>();
+  /** Slabs with a road that runs on into another there. */
+  const joined = new Set<number>();
   let done = 0;
   for (const e of decks) {
     yield { part: 'walls', done: (done++ / decks.length) * 0.4 };
     const [a, b] = [nodes[e.a], nodes[e.b]];
     const length = Math.hypot(b.x - a.x, b.z - a.z);
     const ribbon = ribbons.get(e);
-    if (length < 0.5 || !ribbon) continue;
+    if (!ribbon) continue;
+    for (const id of [e.a, e.b]) if (ribbonJoinedAt(ribbon, id)) joined.add(id);
+    if (length < 0.5) continue;
     for (const side of [-1, 1] as const) {
       ribbon.sections.slice(1).forEach((s, i) => {
         const [from, to] = [ribbonPoint(ribbon, side, ribbon.sections[i].t), ribbonPoint(ribbon, side, s.t)];
@@ -219,7 +250,7 @@ export function* bakeDeckWedges({ nodes, decks, groundRoads, pads, slabs, ribbon
       if (length < 0.05) return [null, null];
       // The outline runs with its inside on the left.
       const [outX, outZ] = [(q.z - p.z) / length, (p.x - q.x) / length];
-      return follow({ from: { x: n.x + p.x, z: n.z + p.z }, to: { x: n.x + q.x, z: n.z + q.z }, outX, outZ, height: (x, z) => slabHeightAt(slabs.get(id)!, x, z), road: null, pad: id, rimM: RIM_M });
+      return follow({ from: { x: n.x + p.x, z: n.z + p.z }, to: { x: n.x + q.x, z: n.z + q.z }, outX, outZ, height: (x, z) => slabHeightAt(slabs.get(id)!, x, z), road: null, pad: id, rimM: joined.has(id) ? JOINED_RIM_M : RIM_M });
     });
     // Round its corners.
     sides.forEach(([, end], i) => {
