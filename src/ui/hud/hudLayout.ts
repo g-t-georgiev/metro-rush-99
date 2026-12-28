@@ -15,15 +15,17 @@ export interface HudScreen {
   safe: { top: number; right: number; bottom: number; left: number };
 }
 
-export type HudButton = 'steerLeft' | 'steerRight' | 'brake' | 'gas' | 'slide' | 'nitro' | 'horn' | 'rewind' | 'shiftDown' | 'shiftUp';
+export type HudButton = 'steerLeft' | 'steerRight' | 'brake' | 'gas' | 'slide' | 'nitro' | 'horn' | 'rewind' | 'shiftDown' | 'shiftUp' | 'signalLeft' | 'signalRight';
 
 export interface HudLayout {
   touch: boolean;
   scale: number;
   /** Place, lap, checkpoint: labels over values, left to right. */
   stats: Rect;
-  /** The next checkpoint's name and distance, and a warning line under it. */
+  /** The next checkpoint's name and distance, and a warning line under it unless that has a place of its own. */
   target: Rect;
+  /** Phones: the warning, centered under the target line. */
+  warning: Rect | null;
   time: Rect;
   map: Rect;
   /** The map data credit. */
@@ -43,7 +45,11 @@ export interface HudLayout {
   standingsRow: { h: number; gap: number; font: number };
   /** Mission messages with buttons and the online race; on touch screens they share `notices`. */
   events: Rect | null;
+  /** Phones: a street racer's offer, a line over a button, above the horn. */
+  offer: Rect | null;
   notices: Rect;
+  /** Phones: the messages' room while there is no offer, down to the goals. */
+  tallNotices: Rect | null;
   buttons: Record<HudButton, Rect> | null;
   /** Text sizes, px. */
   font: { label: number; value: number; gear: number; speed: number; unit: number; small: number };
@@ -117,7 +123,7 @@ function desktop(screen: Readonly<HudScreen>): HudLayout {
       : { x: right(standings) + 12 * s, y: bottom(events) + 8 * s, w: x1 - right(standings) - 12 * s, h: lowest - bottom(events) - 8 * s };
 
   const font = { label: 20 * s, value: 52 * s, gear: 44 * s, speed: 116 * s, unit: 24 * s, small: 20 * s };
-  return { touch: false, scale: s, stats, target, time, map, credit, mirror, drive, bars, mapButton, menu, rivals: null, standings, standingsRow, events, notices, buttons: null, font };
+  return { touch: false, scale: s, stats, target, warning: null, offer: null, tallNotices: null, time, map, credit, mirror, drive, bars, mapButton, menu, rivals: null, standings, standingsRow, events, notices, buttons: null, font };
 }
 
 /** A square measured from the usable area's right (or left) and bottom (or top) edges. */
@@ -149,10 +155,16 @@ const PEDALS: Record<HudButton, Corner> = {
   nitro: { size: 52, right: 40, bottom: 116 },
   horn: { size: 44, right: 192, bottom: 20 },
   rewind: { size: 44, right: 20, top: 72 },
+  signalLeft: { size: 44, left: 38, bottom: 156 },
+  signalRight: { size: 44, left: 122, bottom: 156 },
 };
 
-const touchButtons = (a: ReturnType<typeof area>, s: number, corners: Record<HudButton, Corner>): Record<HudButton, Rect> =>
-  Object.fromEntries(Object.entries(corners).map(([k, c]) => [k, place(a, s, c)])) as Record<HudButton, Rect>;
+function touchButtons(a: ReturnType<typeof area>, s: number, corners: Record<HudButton, Corner>): Record<HudButton, Rect> {
+  const buttons = Object.fromEntries(Object.entries(corners).map(([k, c]) => [k, place(a, s, c)])) as Record<HudButton, Rect>;
+  // Over the gears, which grow upward on small screens.
+  for (const b of [buttons.signalLeft, buttons.signalRight]) b.y = Math.min(b.y, buttons.shiftUp.y - 8 * s - b.h);
+  return buttons;
+}
 
 const touchFont = (s: number) => ({ label: 15 * s, value: 30 * s, gear: 26 * s, speed: 52 * s, unit: 14 * s, small: 14 * s });
 
@@ -173,21 +185,32 @@ function landscapeTouch(screen: Readonly<HudScreen>): HudLayout {
   const mapButton: Rect = { ...menu, x: menu.x - 8 * s - menu.w };
   const rivals: Rect = { ...menu, x: mapButton.x - 8 * s - menu.w };
   const drive: Rect = { x: a.r - 234 * s, y: bottom(menu) + 4 * s, w: 152 * s, h: 98 * s };
-  const left = a.l + 136 * s;
-  const time: Rect = { x: a.l + 392 * s, y: a.t + 18 * s, w: 0, h: 48 * s };
-  time.w = Math.min(110 * s, drive.x - 12 * s - time.x);
-  const stats: Rect = { x: left, y: time.y, w: time.x - 12 * s - left, h: 48 * s };
-  const target: Rect = { x: left, y: bottom(stats) + 4 * s, w: 0, h: 38 * s };
-  const mirror = mirrorFrame({ width: W, height: H, top: bottom(stats) - 6, left: left + 100 * s, right: drive.x });
-  target.w = (mirror ? mirror.x : drive.x) - 10 * s - left;
   const buttons = touchButtons(a, s, PEDALS);
-  const bars: Rect = { x: drive.x, y: bottom(drive) + 4 * s, w: Math.min(drive.w, buttons.nitro.x - 8 * s - drive.x), h: 46 * s };
-  const nx = right(buttons.steerRight) + 12 * s;
-  const ny = Math.max(bottom(map), bottom(target), mirror ? bottom(mirror) : 0) + 8 * s;
-  const notices: Rect = { x: nx, y: ny, w: Math.min(buttons.horn.x, bars.x) - 12 * s - nx, h: a.b - 22 * s - ny };
-  const credit: Rect = { x: x0, y: a.b - 17 * s, w: buttons.horn.x - x0, h: 14 * s };
   buttons.rewind.y = Math.max(buttons.rewind.y, bottom(menu) + 4);
-  return { touch: true, scale: s, stats, target, time, map, credit, mirror, drive, bars, mapButton, menu, rivals, ...touchStandings(a, s, rivals), events: null, notices, buttons, font: touchFont(s) };
+
+  // Along the bottom edge, between the arrows and the horn: the goals, then the clock.
+  const time: Rect = { x: buttons.horn.x - 100 * s, y: a.b - 70 * s, w: 92 * s, h: 48 * s };
+  const goalsX = right(buttons.steerRight) + 20 * s;
+  const stats: Rect = { x: goalsX, y: time.y, w: time.x - 12 * s - goalsX, h: 48 * s };
+  const credit: Rect = { x: x0, y: a.b - 17 * s, w: buttons.horn.x - x0, h: 14 * s };
+
+  // From the top edge down the middle: the mirror, where to go, what to look out for, then messages.
+  const mirror = mirrorFrame({ width: W, height: H, top: a.t - 2, left: right(map), right: drive.x });
+  const mid = W / 2;
+  const line = 19 * s;
+  const targetX = mirror ? mirror.x + 8 : right(map) + 12 * s;
+  const target: Rect = { x: targetX, y: (mirror ? bottom(mirror) : a.t + 8 * s) + 6 * s, w: drive.x - 12 * s - targetX, h: line };
+  const half = Math.min(drive.x - 12 * s - mid, mid - right(buttons.signalRight) - 12 * s);
+  const warning: Rect = { x: mid - half, y: bottom(target), w: half * 2, h: line };
+
+  const offerTop = buttons.horn.y - 8 * s - MIN_TOUCH_PX - 24 * s;
+  const offerW = Math.min(260 * s, right(buttons.horn) - right(buttons.signalRight) - 12 * s);
+  const offer: Rect = { x: right(buttons.horn) - offerW, y: offerTop, w: offerW, h: MIN_TOUCH_PX + 24 * s };
+  const ny = bottom(warning) + 6 * s;
+  const notices: Rect = { x: warning.x, y: ny, w: warning.w, h: offer.y - 6 * s - ny };
+  const tallNotices: Rect = { ...notices, h: Math.min(stats.y, buttons.horn.y) - 6 * s - ny };
+  const bars: Rect = { x: drive.x, y: bottom(drive) + 4 * s, w: Math.min(drive.w, buttons.nitro.x - 8 * s - drive.x), h: 46 * s };
+  return { touch: true, scale: s, stats, target, warning, time, map, credit, mirror, drive, bars, mapButton, menu, rivals, ...touchStandings(a, s, rivals), events: null, offer, notices, tallNotices, buttons, font: touchFont(s) };
 }
 
 /** A phone or tablet held upright: the read-outs in rows, the pedals in the corners. */
@@ -213,7 +236,7 @@ function uprightTouch(screen: Readonly<HudScreen>): HudLayout {
   buttons.horn.x = Math.min(buttons.horn.x, buttons.slide.x - buttons.horn.w - 4);
   buttons.rewind = { x: (right(map) + drive.x - small) / 2, y: drive.y, w: small, h: small };
   const ny = bottom(bars) + 8 * s;
-  const notices: Rect = { x: x0, y: ny, w: x1 - x0, h: Math.min(buttons.nitro.y, buttons.shiftUp.y) - 8 * s - ny };
+  const notices: Rect = { x: x0, y: ny, w: x1 - x0, h: Math.min(buttons.nitro.y, buttons.signalRight.y) - 8 * s - ny };
   const credit: Rect = { x: x0, y: a.b - 17 * s, w: x1 - x0, h: 14 * s };
-  return { touch: true, scale: s, stats, target, time, map, credit, mirror, drive, bars, mapButton, menu, rivals, ...touchStandings(a, s, rivals), events: null, notices, buttons, font: touchFont(s) };
+  return { touch: true, scale: s, stats, target, warning: null, offer: null, tallNotices: null, time, map, credit, mirror, drive, bars, mapButton, menu, rivals, ...touchStandings(a, s, rivals), events: null, notices, buttons, font: touchFont(s) };
 }

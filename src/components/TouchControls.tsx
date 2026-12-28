@@ -1,18 +1,20 @@
-import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, History, Megaphone } from 'lucide-react';
+import { ArrowBigLeft, ArrowBigRight, ArrowLeft, ArrowRight, ChevronDown, ChevronUp, History, Megaphone } from 'lucide-react';
 import type { CSSProperties, PointerEvent, ReactNode } from 'react';
 import { TransmissionMode } from '@metro/sim/engine/physics';
 import { GameAction, TouchInputAdapter } from '../engine/input';
+import type { SignalMode } from '../game/carSignals';
 import type { HudButton, HudLayout } from '../ui/hud/hudLayout';
 
 interface TouchControlsProps {
   layout: HudLayout;
   touchAdapter: TouchInputAdapter | null;
   transmissionMode: TransmissionMode;
+  signalMode: SignalMode;
   onRewindHeld: (held: boolean) => void;
 }
 
 /** Round outlined pedals and steering, each where the HUD's layout puts it. */
-export function TouchControls({ layout, touchAdapter, transmissionMode, onRewindHeld }: TouchControlsProps) {
+export function TouchControls({ layout, touchAdapter, transmissionMode, signalMode, onRewindHeld }: TouchControlsProps) {
   const { buttons, scale } = layout;
   if (!touchAdapter || !buttons) return null;
 
@@ -53,6 +55,8 @@ export function TouchControls({ layout, touchAdapter, transmissionMode, onRewind
       {button('steerRight', 'Steer right', action('steerRight'), <ArrowRight {...icon(32)} />)}
       {transmissionMode === 'manual' && button('shiftDown', 'Shift down', press('shiftDown'), <ChevronDown {...icon(24)} />)}
       {transmissionMode === 'manual' && button('shiftUp', 'Shift up', press('shiftUp'), <ChevronUp {...icon(24)} />)}
+      {signalMode === 'manual' && button('signalLeft', 'Signal left', press('signalLeft'), <ArrowBigLeft {...icon(24)} className="hud-accent fill-current" />)}
+      {signalMode === 'manual' && button('signalRight', 'Signal right', press('signalRight'), <ArrowBigRight {...icon(24)} className="hud-accent fill-current" />)}
       {button('gas', 'Accelerate', action('throttle'), 'Gas', 20)}
       {button('brake', 'Brake or reverse', action('brake'), 'Brake', 17)}
       {button('slide', 'Handbrake', action('handbrake'), 'Slide', 15)}

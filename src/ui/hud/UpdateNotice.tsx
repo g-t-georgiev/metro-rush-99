@@ -1,8 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react';
+import { MESSAGE_TIMES } from '../../game/content/messageTimes';
 import { serviceWorkerUpdates } from '../../pwa/registerServiceWorker';
-
-/** How long "ready offline" stays up, ms. */
-const OFFLINE_READY_MS = 4000;
 
 /** "Ready to play offline" after the first install; "new version" with a restart button when an update waits. */
 export function UpdateNotice() {
@@ -14,7 +12,7 @@ export function UpdateNotice() {
 
   useEffect(() => {
     if (notice !== 'offline-ready') return;
-    const timer = setTimeout(() => serviceWorkerUpdates.dismiss(), OFFLINE_READY_MS);
+    const timer = setTimeout(() => serviceWorkerUpdates.dismiss(), MESSAGE_TIMES.offlineReadySec * 1000);
     return () => clearTimeout(timer);
   }, [notice]);
 

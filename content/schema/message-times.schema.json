@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "format": {
+      "type": "string",
+      "const": "metro-rush/message-times"
+    },
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+    },
+    "repairedSec": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "the car was repaired after a wreck"
+    },
+    "classRaceSec": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "a class race put the player in another car"
+    },
+    "policeRadioSec": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "a line of police radio"
+    },
+    "stationSec": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "the radio station just picked"
+    },
+    "stepDoneSec": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "a step of a mission is saved, with a button to stop there"
+    },
+    "runsSentSec": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "what the server made of runs won offline"
+    },
+    "offlineReadySec": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "the game now works offline"
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "id",
+    "repairedSec",
+    "classRaceSec",
+    "policeRadioSec",
+    "stationSec",
+    "stepDoneSec",
+    "runsSentSec",
+    "offlineReadySec"
+  ],
+  "additionalProperties": false,
+  "title": "metro-rush/message-times"
+}

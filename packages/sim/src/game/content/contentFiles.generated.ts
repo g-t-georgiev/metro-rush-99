@@ -10,6 +10,7 @@ import c_catalog_difficulty_easy from '../../../../../content/catalog/difficulty
 import c_catalog_difficulty_hard from '../../../../../content/catalog/difficulty/hard.json';
 import c_catalog_difficulty_normal from '../../../../../content/catalog/difficulty/normal.json';
 import c_catalog_lamps_default from '../../../../../content/catalog/lamps/default.json';
+import c_catalog_messages_default from '../../../../../content/catalog/messages/default.json';
 import c_catalog_missionRules_default from '../../../../../content/catalog/missionRules/default.json';
 import c_catalog_pedestrians_commuter from '../../../../../content/catalog/pedestrians/commuter.json';
 import c_catalog_pedestrians_elder from '../../../../../content/catalog/pedestrians/elder.json';
@@ -125,6 +126,7 @@ export const CONTENT_FILES: readonly ContentFile[] = [
   { source: 'catalog/difficulty/hard.json', data: c_catalog_difficulty_hard },
   { source: 'catalog/difficulty/normal.json', data: c_catalog_difficulty_normal },
   { source: 'catalog/lamps/default.json', data: c_catalog_lamps_default },
+  { source: 'catalog/messages/default.json', data: c_catalog_messages_default },
   { source: 'catalog/missionRules/default.json', data: c_catalog_missionRules_default },
   { source: 'catalog/pedestrians/commuter.json', data: c_catalog_pedestrians_commuter },
   { source: 'catalog/pedestrians/elder.json', data: c_catalog_pedestrians_elder },

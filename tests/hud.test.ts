@@ -21,6 +21,8 @@ const SCREENS: Array<[string, HudScreen]> = [
   ['tall desktop window 600x900', screen(600, 900)],
   ['phone 844x390', screen(844, 390, true)],
   ['phone with a notch 844x390', screen(844, 390, true, NOTCH)],
+  ['phone 915x412', screen(915, 412, true)],
+  ['phone with a notch 915x412', screen(915, 412, true, NOTCH)],
   ['phone 667x375', screen(667, 375, true)],
   ['small phone 568x320', screen(568, 320, true)],
   ['long phone 932x430', screen(932, 430, true, NOTCH)],
@@ -32,9 +34,9 @@ const SCREENS: Array<[string, HudScreen]> = [
 ];
 
 function parts(l: HudLayout) {
-  const { stats, target, time, map, credit, mirror, drive, bars, mapButton, menu, rivals, standings, events, notices, buttons } = l;
+  const { stats, target, time, map, credit, mirror, drive, bars, mapButton, menu, rivals, standings, events, notices, warning, offer, buttons } = l;
   // On touch screens the standings open over the rest for a moment.
-  return Object.entries({ stats, target, time, map, credit, mirror, drive, bars, mapButton, menu, rivals, standings: rivals ? null : standings, events, notices, ...buttons }).filter((e): e is [string, NonNullable<(typeof e)[1]>] => e[1] !== null);
+  return Object.entries({ stats, target, time, map, credit, mirror, drive, bars, mapButton, menu, rivals, standings: rivals ? null : standings, events, notices, warning, offer, ...buttons }).filter((e): e is [string, NonNullable<(typeof e)[1]>] => e[1] !== null);
 }
 
 describe('HUD layout', () => {
@@ -69,7 +71,13 @@ describe('HUD layout', () => {
     const p = hudLayout(screen(844, 390, true));
     const at = (r: { x: number; y: number; w: number }) => [r.x, r.y, r.w];
     expect(at(p.map)).toEqual([24, 14, 96]);
-    expect([p.stats.x, p.stats.y, p.time.x]).toEqual([136, 18, 392]);
+    // The goals and the clock along the bottom, between the arrows and the horn; the mirror at the top edge.
+    expect([p.stats.x, p.stats.y, p.time.x, p.time.y]).toEqual([200, 320, 508, 320]);
+    expect(p.mirror!.y).toBeLessThanOrEqual(8);
+    expect(p.target.y).toBeCloseTo(p.mirror!.y + p.mirror!.h + 6, 5);
+    expect(p.warning!.x + p.warning!.w / 2).toBe(422);
+    expect([p.offer!.x + p.offer!.w, p.offer!.y + p.offer!.h]).toEqual([p.buttons!.horn.x + p.buttons!.horn.w, p.buttons!.horn.y - 8]);
+    expect([d.warning, d.offer]).toEqual([null, null]);
     expect(at(p.drive)).toEqual([610, 62, 152]);
     const b = p.buttons!;
     expect([at(b.steerLeft), at(b.steerRight), at(b.brake), at(b.gas), at(b.slide)]).toEqual([[24, 298, 72], [108, 298, 72], [664, 306, 64], [740, 286, 84], [676, 236, 52]]);
@@ -174,6 +182,49 @@ describe('HUD painter', () => {
     });
     return { ctx: ctx as unknown as CanvasRenderingContext2D, drawn };
   };
+
+  test('on phones a saved step fits with its button, also beside an offer, and longer messages get the rest', () => {
+    for (const [name, s] of SCREENS) {
+      const l = hudLayout(s);
+      if (!l.tallNotices) continue;
+      // As `App` and `StepNotice` size them: two lines and a 48 px button.
+      const px = Math.max(14, Math.min(30, 16 * l.scale));
+      expect([name, l.notices.h >= px * 2.25 * 1.25 + 6 + 48]).toEqual([name, true]);
+      expect([name, l.tallNotices.h >= l.notices.h, overlaps(l.tallNotices, l.stats), overlaps(l.tallNotices, l.time)]).toEqual([name, true, false, false]);
+      expect([name, overlaps(l.tallNotices, l.buttons!.horn), overlaps(l.tallNotices, l.buttons!.signalRight)]).toEqual([name, false, false]);
+    }
+  });
+
+  test('long goals fit on phones, beside the clock and as large as their names', () => {
+    // Letters about as wide as Archivo Narrow's.
+    const measured = () => {
+      const drawn: Array<{ text: string; x: number; w: number; px: number }> = [];
+      const o: Record<string, unknown> = { canvas: { width: 100, height: 100 }, font: '' };
+      const px = () => Number(/([\d.]+)px/.exec(o.font as string)![1]);
+      const ctx = new Proxy(o, {
+        get: (_, k: string) => (k in o ? o[k] : k === 'measureText' ? (s: string) => ({ width: s.length * px() * 0.46 }) : (...a: unknown[]) => void (k === 'fillText' && drawn.push({ text: String(a[0]), x: a[1] as number, w: String(a[0]).length * px() * 0.46, px: px() }))),
+        set: (_, k: string, v) => ((o[k] = v), true),
+      });
+      return { ctx: ctx as unknown as CanvasRenderingContext2D, drawn };
+    };
+    const cases = {
+      tail: [{ label: 'Stop', value: '1/2' }, { label: 'Distance', value: '142 m (20-160)' }],
+      delivery: [{ label: 'Drop', value: '2/12' }, { label: 'Cargo', value: '100%' }],
+      race: [{ label: 'Place', value: '12/12' }, { label: 'Lap', value: '3/3' }, { label: 'Checkpoint', value: '10/12' }],
+      stunt: [{ label: 'Stunt score', value: '12500 / 15000 x4' }],
+    };
+    for (const [name, s] of SCREENS.filter(([n]) => n.includes('phone'))) {
+      const l = hudLayout(s);
+      for (const [kind, stats] of Object.entries(cases)) {
+        const { ctx, drawn } = measured();
+        new HudPainter(ctx, l, 1).paint({ ...hudReadouts({ ...INITIAL_TELEMETRY }), stats }, 0.5);
+        for (const { label, value } of stats) {
+          const d = drawn.find((x) => x.text === value)!;
+          expect([name, kind, label, d.x + d.w <= l.stats.x + l.stats.w + 0.01, d.px >= l.font.label * 0.9]).toEqual([name, kind, label, true, true]);
+        }
+      }
+    }
+  });
 
   test('draws again only what changed', () => {
     const { ctx, drawn } = fakeContext();
