@@ -502,8 +502,12 @@ skill says something else, these rules win:
   every cop who sees the player joins. `PoliceDispatchSystem` calls the nearest
   free cars, from further off the longer it lasts and more of them while nobody
   gets near (`dispatch`). Free cops cruise or wait at the kerb, clear of the lane
-  (`PoliceStandbySystem`, `standby`). A rewind puts cars back but not what the
-  police know: chase and heat go on (`PolicePursuitSystem.afterRewind`).
+  (`PoliceStandbySystem`, `standby`). A rewind (`rewindBuffer.ts` in
+  `packages/sim/src/sim/`: the player, the mission, props and the cars nearby, 20 times a second) also
+  puts back what every driver had in mind and how hurt their cars were, the chase, its heat and its
+  roadblock (`rewindMemory.ts`, 5 times a second). Plain fields of the brains and of `PoliceState` are kept
+  by themselves; a list or an object that must go back needs its own line there. Smoke goes on while time
+  runs back (`rewindSmoke` in `src/game/damageSmoke.ts`).
   A chasing cop goes no faster than `PoliceDriving.limitMs`: what its own tyres hold in
   the bends ahead (`corner`: `gripShare` and how often it misjudges one, per heat level)
   and the cars and lamp posts in its way, which `game/passTraffic.ts` steers it round or
@@ -519,7 +523,7 @@ skill says something else, these rules win:
   `PoliceRecoverySystem` puts cops left behind back on a street out of sight
   (or drops them when enough others are near) and wrecked ones back on patrol;
   it never moves a car in view. A wrecked cop (`PoliceBrainComponent.wrecked`)
-  ignores everything until then, so it must look it: smoke (`src/game/policeSmoke.ts`),
+  ignores everything until then, so it must look it: smoke (`src/game/damageSmoke.ts`),
   dents, dark paint and lamps (`headlightsOn` -1), and no dot on the map. The race
   replay notes `wrecked` and `repaired` events and draws the same look (`src/ecs/wreckLook.ts`).
   A cop that is not wrecked and sees the player or is hit in a running chase joins it

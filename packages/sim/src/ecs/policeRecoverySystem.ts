@@ -41,6 +41,15 @@ export class PoliceRecoverySystem extends System {
     this.waitSec = 0;
   }
 
+  /** How many of them are still to come: a rewind puts that back. */
+  public get stillToCome(): number {
+    return this.toCome;
+  }
+
+  public set stillToCome(cars: number) {
+    this.toCome = cars;
+  }
+
   public update(world: ECSWorld, ctx: SystemContext): void {
     const city = world.getResource(CityResource)?.city;
     const players = world.query(PlayerVehicleComponent);

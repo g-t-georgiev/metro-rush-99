@@ -1,4 +1,4 @@
-import { Navigation } from 'lucide-react';
+import { Navigation, Rewind } from 'lucide-react';
 import { useTelemetry } from '../useTelemetry';
 
 /** Full-screen changes: the fade to black of a fast travel with its progress, and washed-out colours while time runs back. */
@@ -45,8 +45,20 @@ export function TransitionOverlays() {
 
 /** What is going on, in words, among the other notices. */
 export function TransitionNotice() {
-  const text = useTelemetry((s) =>
-    s.rewinding ? `Rewinding ${s.rewindCursorSec.toFixed(1)} of ${s.rewindAvailableSec.toFixed(1)} s` : s.carSwapping && !s.fastTravelActive ? `Swapping to ${s.vehicleName}` : null,
-  );
+  const back = useTelemetry((s) => (s.rewinding ? { cursor: s.rewindCursorSec, available: s.rewindAvailableSec } : null));
+  const text = useTelemetry((s) => (!s.rewinding && s.carSwapping && !s.fastTravelActive ? `Swapping to ${s.vehicleName}` : null));
+  if (back) {
+    return (
+      <div role="status" data-hud="rewinding" className="hud-text flex flex-col items-center leading-tight">
+        <div className="flex items-center gap-[0.25em] text-[2.25em] font-bold">
+          <Rewind aria-hidden className="h-[1em] w-[1em] fill-current" />
+          Rewinding
+        </div>
+        <div className="text-[1.25em] font-bold">
+          {back.cursor.toFixed(1)} of {back.available.toFixed(1)} s
+        </div>
+      </div>
+    );
+  }
   return text ? <div className="hud-text text-[1.25em] font-bold">{text}</div> : null;
 }

@@ -15,6 +15,9 @@ export interface Particle {
 
 export type WeatherMode = 'clear' | 'cloudy' | 'rain' | 'snow';
 
+/** How long a puff of smoke from a damaged car lasts, s. */
+export const DAMAGE_SMOKE_SEC = 0.75;
+
 export class ParticleSystem {
   private readonly particles: Particle[] = [];
   private readonly maxParticles: number;
@@ -88,6 +91,17 @@ export class ParticleSystem {
     );
   }
 
+  /** A puff of smoke at the end of its life, for `stepReverse` to draw back to where it came from. */
+  public spawnDamageSmokeEnd(x: number, y: number, z: number, healthRatio: number): void {
+    const p = this.particles[this.writeCursor];
+    this.spawnDamageSmoke(x, y, z, healthRatio);
+    p.age = p.life;
+    p.pos.x += p.vel.x * p.life;
+    p.pos.y += (p.vel.y + (p.gravity * p.life) / 2) * p.life;
+    p.pos.z += p.vel.z * p.life;
+    p.vel.y += p.gravity * p.life;
+  }
+
   public spawnDamageSmoke(x: number, y: number, z: number, healthRatio: number): void {
     const shade = healthRatio < 0.25 ? 0.16 : healthRatio < 0.5 ? 0.35 : 0.68;
     this.spawn(
@@ -101,7 +115,7 @@ export class ParticleSystem {
       0.48,
       0.48,
       [shade, shade, shade, 0.9],
-      0.75,
+      DAMAGE_SMOKE_SEC,
       0.5,
     );
   }
@@ -309,7 +323,7 @@ export class ParticleSystem {
       p.pos.z -= p.vel.z * dt;
       p.vel.y -= p.gravity * dt;
 
-      const fade = Math.max(0.05, 1 - p.age / p.life);
+      const fade = Math.max(0, 1 - p.age / p.life);
       const grow = p.gravity >= 0 && p.scale.x > 0.3 ? 1 + (p.age / p.life) * 0.8 : 1;
       mat4.fromPositionQuatScale(this.tmpMat, p.pos, this.tmpQuat, {
         x: p.scale.x * grow * fade,
