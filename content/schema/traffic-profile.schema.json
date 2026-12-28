@@ -208,6 +208,11 @@
           "minimum": 0,
           "description": "for each metre its body would cut over the kerb in the turn"
         },
+        "railCost": {
+          "type": "number",
+          "minimum": 0,
+          "description": "for a turn on a raised road in which its body would touch a rail"
+        },
         "turnBackCost": {
           "type": "number",
           "minimum": 0,
@@ -216,6 +221,7 @@
       },
       "required": [
         "overKerbCost",
+        "railCost",
         "turnBackCost"
       ],
       "additionalProperties": false

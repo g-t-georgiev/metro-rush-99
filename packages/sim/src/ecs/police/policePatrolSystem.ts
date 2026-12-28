@@ -15,7 +15,8 @@ import { nearestNodeAt } from '../../game/roadRoute';
 import { isSpotVisibleToPlayer } from '../../game/trafficBubble';
 import { pickNextNode } from '../../game/trafficRouting';
 import { followSpeedLimit, signalLight, signalSpeedLimit, travelAxis, turnSignalForAngle } from '../../game/trafficRules';
-import { advanceRoute, collectCrossers, collectObstacles, crossersSpeedLimit, DEFAULT_RIDE_M, drawbridgeSpeedLimit, laneAfter, LOST_ASIDE_M, turnAbout, turnCurveAim, turnSpeedLimit } from '../aiSystems';
+import { advanceRoute, collectCrossers, collectObstacles, crossersSpeedLimit, DEFAULT_RIDE_M, drawbridgeSpeedLimit, laneAfter, LOST_ASIDE_M, turnAbout, turnSpeedLimit } from '../aiSystems';
+import { turnCurveAim } from '../../game/turnCurve';
 import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent, RouteFollowerComponent, SteeringComponent } from '../components';
 import { CityResource } from '../resources';
 import { PoliceState } from './policeState';
@@ -165,7 +166,18 @@ export class PolicePatrolSystem extends System {
     if (back) speed = Math.min(speed, back.speedMs);
     const carrot = back?.aimM ?? clamp(8 + Math.hypot(body.velocity.x, body.velocity.z) * 0.4, 8, 16);
     const aheadT = clamp(along + carrot, 2, sLen);
-    const curve = turnCurveAim(nodes, route, from, tgt, along, route.laneOffset, halfRoad, carrot);
+    const curve = turnCurveAim(nodes, route, from, tgt, along, {
+      roadTo: (a, b) => {
+        const road = this.edgeBetween(city.roadGraph, a, b);
+        return { lane: laneFor(road, id, route.laneOffset), halfWidth: road?.halfWidth ?? 8 };
+      },
+      halfRoad,
+      carrot,
+      halfWidth: body.halfWidth ?? 0.9,
+      halfLength: body.halfLength ?? 2.2,
+      swingM: 0,
+      radiusM: 0,
+    });
     steer.seek(
       curve?.x ?? from.x + ux * aheadT - uz * route.laneOffset,
       curve?.z ?? from.z + uz * aheadT + ux * route.laneOffset,

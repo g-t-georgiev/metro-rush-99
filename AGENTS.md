@@ -206,8 +206,8 @@ skill says something else, these rules win:
   `tests/roadFaults.test.ts` allows none of it in either city;
   `scripts/levels/laneSteps.ts <id>` takes out steps left in the lanes, but no
   go that makes a ramp too steep or a passage too low (bump `revision` after it);
-  `tests/junctionLedges.test.ts` counts
-  the steps left in the lanes: that number may only go down;
+  `tests/junctionLedges.test.ts` allows
+  no step over 10 cm in a lane of either city (look at `deckWedges.ts` first if one comes back);
   ground roads that end
   within 20 m of the map edge are exits from `edgeExits.ts`: the visuals run
   them on past a striped barrier gap in the wall, and traffic that drives
@@ -589,6 +589,9 @@ skill says something else, these rules win:
   `game/trafficRouting.ts` prices each way on at a junction: turns the body
   would cut the kerb in, and short links that lead straight back. A dear way is
   picked less often but never ruled out, or there would be dead ends.
+  `game/turnCurve.ts` is the curve every driver takes a turn on; it looks along all the short pieces a road is drawn
+  in. `game/railSweep.ts` drives a vehicle's body through a raised turn on that curve once and remembers whether it
+  touches a rail: such a way costs `routing.railCost`.
   `game/lanes.ts` holds a driver's lane, where cars start in it and which road
   a lost car joins; traffic and patrolling cops share the corner speeds, turn
   curves and braking for people on crossings (`turnSpeedLimit`, `turnCurveAim`,

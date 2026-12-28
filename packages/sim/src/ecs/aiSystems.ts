@@ -16,6 +16,8 @@ import { CAR_CLIMB_M } from '../game/deckWalls';
 import { approachOf, DEFAULT_STOP_M } from '../game/junctions';
 import { planRoadRoute } from '../game/roadRoute';
 import { buildEdgeLookup, CityRoadEdge, DECK_MIN_Y_M, distanceToEdge, edgeHeightAt, roadEdgeKey } from '../game/roadNetwork';
+import { RailSweep } from '../game/railSweep';
+import { type CurveDriver, TURN_EXIT_M, turnCurveAim } from '../game/turnCurve';
 import { cornerSpeed } from '../sim/aiDriver';
 import {
   BubbleRingConfig,
@@ -51,7 +53,6 @@ import {
   standingAhead,
   waitsItsTurn,
   rightOfWaySpeedLimit,
-  sampleTurnSpline,
   isSignalized,
   signalLight,
   signalSpeedLimit,
@@ -140,14 +141,12 @@ const DODGE_PEOPLE_M = 1.4;
 const DODGE_CARS_M = 1.4;
 /** Right turns sharper than this are driven at no more than the profile's `tightRightMs`. */
 const TIGHT_TURN_RAD = 1.2;
-/** Swinging out for a turn, a long vehicle goes this far over the middle of the road at most. */
-const SWING_OVER_M = 0.4;
 /** A driver heading back to the player's part of town goes this much further rather than take a way of cost 1, metres. */
 const DEAR_WAY_M = 12;
 /** How many links down a side street a driver knows whether it is a dead end. */
 const SIDE_STREET_LINKS = 6;
-/** A turn is over this far past its junction. */
-const TURN_EXIT_M = 10;
+/** How far ahead a car aims in a slow turn, as its turns past rails are worked out. */
+const SWEEP_AIM_M = 8;
 /** A car is through its turn once it faces within this of along the road. */
 const TURN_DONE_RAD = 0.2;
 /** What a side road without lights does where it meets the road running through. */
@@ -227,6 +226,10 @@ export class TrafficAISystem extends System {
       poolAvailable: this.physicsPool.availableCount,
     };
   }
+
+  /** Which turns are too tight on raised roads, for the city it was made for. */
+  private rails: RailSweep | null = null;
+  private railsFor: CitySim | null = null;
 
   private getEdge(graph: CitySim['roadGraph'], a: number, b: number): CityRoadEdge | undefined {
     if (!graph.edges) return undefined;
@@ -357,10 +360,37 @@ export class TrafficAISystem extends System {
       halfWidth: body.halfWidth ?? 0.9,
       laneOn: (edge) => laneFor(edge, id, route.laneOffset),
     };
-    return (to) =>
-      this.exits.leadsToClosed(route.targetNodeId, to)
-        ? Infinity
-        : wayCost(car, graph.nodes, (a, b) => this.getEdge(graph, a, b), trafficWays, route.prevNodeId, route.currentNodeId, route.targetNodeId, to);
+    const { railCost } = profile.routing;
+    const turner = railCost > 0 ? { ...this.turner(city, id, route, profile, body, SWEEP_AIM_M), circleM: minTurnRadiusFor(body) } : null;
+    return (to) => {
+      if (this.exits.leadsToClosed(route.targetNodeId, to)) return Infinity;
+      const cost = wayCost(car, graph.nodes, (a, b) => this.getEdge(graph, a, b), trafficWays, route.prevNodeId, route.currentNodeId, route.targetNodeId, to);
+      return turner && this.railsOf(city).touches(turner, route.currentNodeId, route.targetNodeId, to) ? cost + railCost : cost;
+    };
+  }
+
+  /** This car as its curve through a turn sees it, aiming `carrot` metres ahead. */
+  private turner(city: CitySim, id: number, route: Readonly<RouteFollowerComponent>, { turning }: TrafficProfile, body: Readonly<AgentPhysicsBody>, carrot: number): CurveDriver {
+    return {
+      roadTo: (a, b) => {
+        const road = this.getEdge(city.roadGraph, a, b);
+        return { lane: laneFor(road, id, route.laneOffset), halfWidth: road?.halfWidth ?? 8 };
+      },
+      halfRoad: this.getEdge(city.roadGraph, route.currentNodeId, route.targetNodeId)?.halfWidth ?? 8,
+      carrot,
+      halfWidth: body.halfWidth ?? 0.9,
+      halfLength: body.halfLength ?? 2.2,
+      swingM: turning.swingM,
+      radiusM: turning.swingM > 0 ? minTurnRadiusFor(body) : 0,
+    };
+  }
+
+  private railsOf(city: CitySim): RailSweep {
+    if (this.railsFor !== city) {
+      this.railsFor = city;
+      this.rails = new RailSweep(city.roadGraph.nodes, city.spatialGrid);
+    }
+    return this.rails!;
   }
 
   /** Whether no car stands (or was just put) where another is about to be. */
@@ -789,6 +819,7 @@ export class TrafficAISystem extends System {
       const past = (body.position.x - tgtNode.x) * segUx + (body.position.z - tgtNode.z) * segUz;
       const aside = Math.abs((body.position.x - tgtNode.x) * rightX + (body.position.z - tgtNode.z) * rightZ);
       const reached = distToNode < switchDist || (past > 0 && past < PASSED_REACH_M && aside < (edge?.halfWidth ?? 8) + 2);
+      const turnedIn = nextNode !== undefined && isOnRoad(tgtNode, nextNode, body, this.getEdge(city.roadGraph, tgtNode.id, nextNode.id)?.halfWidth ?? 8);
       if (reached && tgtNode.neighbors.length === 1) {
         if (this.driveOutOfTown(city, route, brain, kin, id, player.position, turnSeed)) continue;
         if (tgtNode.trafficOut?.length === 0 && this.exits.byNode.has(tgtNode.id)) {
@@ -797,7 +828,7 @@ export class TrafficAISystem extends System {
           continue;
         }
       }
-      if (reached && tgtNode.neighbors.length > 0) {
+      if ((reached || turnedIn) && tgtNode.neighbors.length > 0) {
         advanceRouteStreamed(route, nodes, turnSeed, player.position.x, player.position.z, city.halfExtent, this.wayCosts(city, id, route, brain, body));
         curNode = nodes[route.currentNodeId];
         tgtNode = nodes[route.targetNodeId];
@@ -1063,8 +1094,7 @@ export class TrafficAISystem extends System {
       if (!steered) {
         const effectiveOffset = route.laneOffset + over;
         const straight = { x: curNode.x + segUx * aheadT + rightX * effectiveOffset, z: curNode.z + segUz * aheadT + rightZ * effectiveOffset };
-        const swing = clamp(effectiveOffset - (body.halfWidth ?? 0.9) + SWING_OVER_M, 0, profile.turning.swingM);
-        const curve = Math.abs(over) < 0.2 ? turnCurveAim(nodes, route, curNode, tgtNode, along, effectiveOffset, halfRoad, carrotDist, swing, profile.turning.swingM > 0 ? minTurnRadiusFor(body) : 0) : null;
+        const curve = Math.abs(over) < 0.2 ? turnCurveAim(nodes, route, curNode, tgtNode, along, this.turner(city, id, route, profile, body, carrotDist)) : null;
         const { x: aimX, z: aimZ } = curve ?? straight;
         const previewNext = route.nextNodeId >= 0 && tgtNode.neighbors.includes(route.nextNodeId) ? nodes[route.nextNodeId] : undefined;
         // Visual amber turn-signal / hazard blinkers.
@@ -1184,6 +1214,20 @@ export function collectCrossers(world: ECSWorld, dt: number, out: PersonOnRoad[]
 
 type RoadNode = CitySim['roadGraph']['nodes'][number];
 type Turning = Readonly<TrafficProfile['turning']>;
+/** Facing within this of a road counts as facing along it (the cosine). */
+const ALONG_ROAD_DOT = 0.7;
+
+/** Whether a car is on the road from `a` to `b` already and drives along it: a long one cuts the corner and never comes near `a`. */
+function isOnRoad(a: RoadNode, b: RoadNode, body: Readonly<AgentPhysicsBody>, halfWidth: number): boolean {
+  const len = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+  const ux = (b.x - a.x) / len;
+  const uz = (b.z - a.z) / len;
+  const dx = body.position.x - a.x;
+  const dz = body.position.z - a.z;
+  const along = dx * ux + dz * uz;
+  return along > 0 && along < len && Math.abs(dz * ux - dx * uz) < halfWidth && -Math.sin(body.headingRad) * ux - Math.cos(body.headingRad) * uz > ALONG_ROAD_DOT;
+}
+
 /** What going on to a junction costs, 0 for a way as good as any, Infinity for one that is closed. */
 type WayCosts = (to: number) => number;
 
@@ -1229,29 +1273,6 @@ export function crossersSpeedLimit(
   const len = Math.hypot(b.x - a.x, b.z - a.z) || 1;
   const via = steer.hasTarget ? { x: steer.targetX, z: steer.targetZ } : body.position;
   return peopleSpeedLimit(self, via, (b.x - a.x) / len, (b.z - a.z) / len, crossers, cruise, body.halfWidth ?? 0.9, body.halfLength ?? 2.2);
-}
-
-/** Where to steer on the curve of a turn: the rest of the one just begun, else the one ahead; null on the straight. */
-export function turnCurveAim(
-  nodes: readonly RoadNode[],
-  route: RouteFollowerComponent,
-  cur: RoadNode,
-  tgt: RoadNode,
-  along: number,
-  laneOffset: number,
-  halfRoad: number,
-  carrot: number,
-  swing = 0,
-  radius = 0,
-): { x: number; z: number } | null {
-  const cameFrom = nodes[route.prevNodeId];
-  if (cameFrom && along + carrot * 0.55 < TURN_EXIT_M) {
-    const inLen = Math.hypot(cur.x - cameFrom.x, cur.z - cameFrom.z);
-    const rest = sampleTurnSpline(cameFrom, cur, tgt, laneOffset, halfRoad, inLen + along, carrot, swing, radius);
-    if (rest) return rest;
-  }
-  const next = tgt.neighbors.includes(route.nextNodeId) ? nodes[route.nextNodeId] : undefined;
-  return next ? sampleTurnSpline(cur, tgt, next, laneOffset, halfRoad, along, carrot, swing, radius) : null;
 }
 
 /** How fast traffic takes the turn at `b`: a right turn hugs the near corner, so it is a tight one. */
