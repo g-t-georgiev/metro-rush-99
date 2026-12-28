@@ -5,14 +5,16 @@ import type { TimeTrialResult } from '../../game/timeTrial';
 import { useGameWorld } from '../../hooks';
 import { formatOrdinal } from '../format';
 import { useTelemetry } from '../useTelemetry';
+import { duelLine } from './duelText';
 import type { HudLayout } from './hudLayout';
 import { formatClock } from './hudReadouts';
 import { NoteButton } from './NoteButton';
+import { offerName, raceOffer } from './RaceOffer';
 
 /** What a mission has to say in words, and its buttons: the start, how it ended, the time trial, a street challenge. The numbers are on the canvas (`DriveHud`). */
 export function MissionNotes({ layout }: { layout: HudLayout }) {
   const world = useGameWorld();
-  const { mission, difficulty, trial, stickShiftMode, cleanShifts, overRevEvents, engineHealth, roamers, replayAvailable } = useTelemetry((s) => ({
+  const { mission, difficulty, trial, stickShiftMode, cleanShifts, overRevEvents, engineHealth, roamers, replayAvailable, offer, duel, toGoM } = useTelemetry((s) => ({
     mission: s.mission,
     difficulty: s.difficulty,
     trial: s.timeTrial,
@@ -22,11 +24,15 @@ export function MissionNotes({ layout }: { layout: HudLayout }) {
     engineHealth: s.engineHealth,
     roamers: s.roamers,
     replayAvailable: s.replayAvailable,
+    offer: raceOffer(s),
+    duel: s.duel,
+    toGoM: s.duel?.finish ? Math.round(Math.hypot(s.duel.finish.x - s.playerX, s.duel.finish.z - s.playerZ)) : 0,
   }));
   const over = mission.resultShown;
   const won = mission.status === 'completed' && (mission.totalRacers < 2 || mission.racePosition === 1);
   const freeRoam = !isEventRunning(mission);
-  const { challenge, candidate } = roamers;
+  const { challenge } = roamers;
+  const duelNews = duel && duelLine(duel, toGoM);
 
   return (
     <div data-hud="mission" className="hud-text flex w-full flex-col gap-1 text-[1em] leading-tight">
@@ -81,13 +87,17 @@ export function MissionNotes({ layout }: { layout: HudLayout }) {
             : `${challenge.status === 'won' ? 'You beat' : 'You lost to'} ${challenge.roamerName}`}
         </div>
       )}
-      {freeRoam && !challenge && candidate && !layout.offer && (
+      {duelNews && <div>{duelNews}</div>}
+      {offer && !layout.offer && (
         <>
           <div>
-            {candidate.roamerName} in a {candidate.vehicleName}, {Math.round(candidate.distanceM)} m away
+            {offerName(offer)} in a {offer.vehicleName}, {Math.round(offer.distanceM)} m away
           </div>
           <div className="hud-actions">
-            <NoteButton onClick={() => world?.triggerRoamerChallenge()}>{layout.touch ? 'Race them' : 'Race them (B)'}</NoteButton>
+            <NoteButton onClick={() => world?.raceNearby()}>
+              {'peerId' in offer ? 'Ask to race' : 'Race them'}
+              {!layout.touch && ' (B)'}
+            </NoteButton>
           </div>
         </>
       )}

@@ -15,6 +15,7 @@ import { RearViewMirrorFrame } from './ui/hud/RearViewMirrorFrame';
 import { BigNotice } from './ui/hud/BigNotice';
 import { RaceStandingsList } from './ui/hud/RaceStandingsList';
 import { ClassRaceNotice } from './ui/hud/ClassRaceNotice';
+import { DuelCount, DuelQuestion } from './ui/hud/DuelNotices';
 import { RaceOnNotice } from './ui/hud/RaceOnNotice';
 import { SpottedNotice } from './ui/hud/SpottedNotice';
 import { PoliceRadioNotice } from './ui/hud/PoliceRadioNotice';
@@ -117,6 +118,7 @@ export default function App() {
             <MinimapPanel layout={layout} onOpenMap={() => openMenu('map')} />
             <MenuButtons layout={layout} mapKey={mapKeys.length > 0 ? keyName(mapKeys[0]) : null} onMap={() => openMenu('map')} onMenu={() => openMenu(lastPage)} />
             <RaceOffer layout={layout} />
+            {layout.offer && <DuelQuestion layout={layout} />}
             {layout.events && (
               <div data-hud="events" className="absolute flex flex-col items-end gap-3 overflow-y-auto text-right" style={{ ...boxStyle(layout.events), fontSize: messagePx(layout.scale) }}>
                 <MissionNotes layout={layout} />
@@ -138,6 +140,8 @@ export default function App() {
         {!replayActive && <StepNotice />}
         {!replayActive && <SpottedNotice />}
         {!replayActive && <RaceOnNotice />}
+        {!replayActive && <DuelCount />}
+        {!replayActive && !layout.offer && <DuelQuestion layout={layout} />}
         {!replayActive && <PoliceRadioNotice />}
         <RadioNotice />
         <RoomNotice />

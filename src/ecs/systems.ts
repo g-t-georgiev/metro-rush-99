@@ -656,7 +656,7 @@ export class WebGLRenderSystem extends System {
   private readonly particles: ParticleSystem;
   private readonly city: CityWorld;
   private readonly decals?: DecalRingBuffer;
-  private readonly roamerChallenge?: () => { status: string; finishX: number; finishZ: number } | null;
+  private readonly streetFinish?: () => { x: number; z: number } | null;
   private readonly forwardTmp = vec3.create();
   private readonly streamForwardTmp = vec3.create();
 
@@ -666,7 +666,7 @@ export class WebGLRenderSystem extends System {
     particles: ParticleSystem,
     city: CityWorld,
     decals?: DecalRingBuffer,
-    roamerChallenge?: () => { status: string; finishX: number; finishZ: number } | null,
+    streetFinish?: () => { x: number; z: number } | null,
   ) {
     super();
     this.renderer = renderer;
@@ -674,7 +674,7 @@ export class WebGLRenderSystem extends System {
     this.particles = particles;
     this.city = city;
     this.decals = decals;
-    this.roamerChallenge = roamerChallenge;
+    this.streetFinish = streetFinish;
   }
 
   /** The beacon over the mission's next target (or active H2H finish) and the arrow over the player's roof. */
@@ -688,7 +688,6 @@ export class WebGLRenderSystem extends System {
     const beacon = world.requireComponent(beacons[0], MissionBeaconComponent);
     quat.getForward(this.forwardTmp, vehicle.rotation);
     const hud = missions.manager.getHudState(vehicle.position, this.forwardTmp);
-    const challenge = this.roamerChallenge?.() ?? null;
     const camRig = world.getComponent(players[0], CameraRigComponent);
     if (camRig?.controller.isOverridden) {
       beacon.visible = false;
@@ -698,9 +697,7 @@ export class WebGLRenderSystem extends System {
     const targetPos =
       hud.targetPosition && (hud.status === 'active' || hud.status === 'idle')
         ? hud.targetPosition
-        : challenge && challenge.status === 'active'
-          ? { x: challenge.finishX, z: challenge.finishZ }
-          : null;
+        : (this.streetFinish?.() ?? null);
     if (targetPos) {
       beacon.visible = true;
       const bob = Math.sin(elapsedTime * 4) * 0.7;

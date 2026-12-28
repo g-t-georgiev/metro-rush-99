@@ -699,6 +699,11 @@ skill says something else, these rules win:
   car on its grid slot (`Simulation.holdAt`) until GO and turns the AI
   rivals off; `src/ui/hud/RacePanel.tsx` is the lobby, countdown,
   standings and results.
+  Two players who meet on the road can race each other: `DuelRoom` beside it (messages `duel:*`, state
+  `DuelStateDTO` in `packages/shared/src/duel.ts`, told only to the two) asks, counts and judges, with the
+  finish from `pickStreetFinish`, the same as for a street racer. Not while the room's race runs, nor for
+  who is in an event: `OnlineDuelSync` (`src/game/onlineDuel.ts`) says no by itself then. Its numbers are
+  `duel` and `duel.online` in the racer tuning. Both referees tell a jump from driving with `MoveBudget`.
   Cops and robbers is the same room in `mode: 'pursuit'` (`race:select`
   with `mode`; any mission of the level, only its start is used, the
   client picks the cruise mission): 2+ players, the robber taken in turn

@@ -51,7 +51,7 @@ function LiveMinimap({ layout, sizePx }: { layout: CityMapLayout | null; sizePx:
     gpsPath: s.gpsPath,
     remotePeers: s.remotePeers,
     aiMarkers: s.aiMarkers,
-    roamerChallenge: s.roamers.challenge,
+    streetFinish: s.streetFinish,
   }));
   return <Minimap2D layout={layout} sizePx={sizePx} {...t} />;
 }

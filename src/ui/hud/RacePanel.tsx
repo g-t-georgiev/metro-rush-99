@@ -34,12 +34,16 @@ export function RacePanel({ compact = false }: { compact?: boolean }) {
   const world = useGameWorld();
   const network = useGameEvent('NETWORK_STATUS', INITIAL_NETWORK);
   const mission = useTelemetry((s) => s.mission);
+  const duelling = useTelemetry((s) => s.duel !== null && s.duel.phase !== 'over');
   const race = network.race;
   const live = race !== null && race.phase !== 'lobby';
   const now = useTicker(live);
   if (!race || network.wsState !== 'connected') return null;
   const me = race.racers.find((r) => r.peerId === network.localPeerId) ?? null;
   if (race.phase === 'lobby' && race.racers.length < 2 && !me?.ready) return null;
+
+  // A race with one of the players goes on: its question and its count need the room.
+  if (race.phase === 'lobby' && duelling) return null;
 
   const racing = race.phase === 'racing' || race.phase === 'countdown';
   if (compact && racing && race.mode !== 'pursuit') return null;
