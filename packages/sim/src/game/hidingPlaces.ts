@@ -81,8 +81,8 @@ export function isHidingPlace(city: CitySim, x: number, z: number, { offRoadM, w
   return shut >= walls;
 }
 
-/** The way to `place` for a car, from the nearest street round all corners; null when no car gets there. */
-export function wayInto(city: CitySim, place: Readonly<Point>): Point[] | null {
+/** The way to `place` for a car, from the nearest street round all corners; null when no car gets there. Yields after every cell of ground. */
+export function* wayInto(city: CitySim, place: Readonly<Point>): Generator<null, Point[] | null> {
   const ground = new Ground(city);
   const at = (i: number, j: number): Point => ({ x: place.x + i * CELL_M, z: place.z + j * CELL_M });
   interface Cell {
@@ -98,7 +98,7 @@ export function wayInto(city: CitySim, place: Readonly<Point>): Point[] | null {
     if (cell.onStreet > ONTO_STREET) {
       const points: Point[] = [];
       for (let c: Cell | null = cell; c; c = c.from) points.push(at(c.i, c.j));
-      return straighten(ground, points);
+      return yield* straighten(ground, points);
     }
     for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
       const i = cell.i + di;
@@ -110,32 +110,42 @@ export function wayInto(city: CitySim, place: Readonly<Point>): Point[] | null {
       seen.add(key);
       queue.push({ i, j, from: cell, onStreet: ground.surface(p.x, p.z) === 'asphalt' ? cell.onStreet + 1 : 0 });
     }
+    yield null;
   }
   return null;
 }
 
 /** Leaves out every point that a car need not pass. */
-function straighten(ground: Ground, points: readonly Point[]): Point[] {
+function* straighten(ground: Ground, points: readonly Point[]): Generator<null, Point[]> {
   const out = [points[0]];
   for (let i = 0; i < points.length - 1; ) {
     let next = points.length - 1;
     while (next > i + 1 && !ground.drivable(points[i], points[next])) next--;
     out.push(points[next]);
     i = next;
+    yield null;
   }
   return out;
 }
 
-/** The hiding places within `reachM` of a point, one for each yard. */
-export function hidingPlacesNear(city: CitySim, around: Readonly<Point>, reachM: number, rules: Readonly<HidingRules>): Point[] {
-  const out: Point[] = [];
+/**
+ * Looks for the hiding places within `reachM` of a point and the way into each,
+ * in small steps: it yields after every bit of ground it looked at, with a way
+ * whenever it has found one.
+ */
+export function* findWaysIn(city: CitySim, around: Readonly<Point>, reachM: number, rules: Readonly<HidingRules>): Generator<Point[] | null, void> {
+  const found: Point[] = [];
   for (let dx = -reachM; dx <= reachM; dx += LOOK_EVERY_M) {
     for (let dz = -reachM; dz <= reachM; dz += LOOK_EVERY_M) {
+      if (dx * dx + dz * dz > reachM * reachM) continue;
       const place = { x: around.x + dx, z: around.z + dz };
-      if (dx * dx + dz * dz > reachM * reachM || !isHidingPlace(city, place.x, place.z, rules)) continue;
       // Next to one already found it is the same yard.
-      if (out.every((p) => Math.hypot(p.x - place.x, p.z - place.z) > SAME_PLACE_M)) out.push(place);
+      if (found.some((p) => Math.hypot(p.x - place.x, p.z - place.z) <= SAME_PLACE_M) || !isHidingPlace(city, place.x, place.z, rules)) {
+        yield null;
+        continue;
+      }
+      found.push(place);
+      yield yield* wayInto(city, place);
     }
   }
-  return out;
 }

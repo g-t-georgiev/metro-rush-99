@@ -2,7 +2,7 @@ import { createRng } from '@metro/content';
 import { ECSWorld, EntityId, System, SystemContext } from '@metro/shared';
 import { Vec3 } from '../../engine/math';
 import { CitySim } from '../../game/citySim';
-import { hidingPlacesNear, wayInto } from '../../game/hidingPlaces';
+import { findWaysIn } from '../../game/hidingPlaces';
 import { nearestRoadNode } from '../../game/roadRoute';
 import { DEFAULT_RIDE_M } from '../aiSystems';
 import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent, SteeringComponent } from '../components';
@@ -10,6 +10,10 @@ import { CityResource } from '../resources';
 import { PoliceDriving } from './policeDriving';
 import { PoliceState, replan } from './policeState';
 
+/** Bits of ground looked at in each step for dead ends: a count, not a time, so that every run goes alike. */
+const LOOKS_PER_STEP = 8;
+/** With none found yet a cop makes for the reported place for so long, then sees again, s. */
+const WAIT_SEC = 1;
 /** A corner of the way into a dead end is reached within this, m. */
 const CORNER_M = 5;
 
@@ -25,8 +29,9 @@ export class PoliceHuntSystem extends System {
   /** Where the player is said to be, and seconds until the next report. */
   private readonly tip: Vec3 = { x: 0, y: 0, z: 0 };
   private tipSec = 0;
-  /** Dead ends round there that nobody has looked into since the report. */
-  private deadEnds: { x: number; z: number }[] = [];
+  /** The ways into dead ends round there that nobody has looked into since the report, and the search for more of them. */
+  private deadEnds: { x: number; z: number }[][] = [];
+  private finding: ReturnType<typeof findWaysIn> | null = null;
   private wasChasing = false;
 
   constructor(private readonly state: PoliceState,
@@ -44,15 +49,25 @@ export class PoliceHuntSystem extends System {
       for (const id of cops) this.callOff(world.requireComponent(id, PoliceBrainComponent));
       this.wasChasing = hunt && chasing;
       this.tipSec = 0;
+      this.finding = null;
       return;
     }
     const { city } = world.requireResource(CityResource);
     this.tipSec -= ctx.dt;
     if (this.wasChasing || this.tipSec <= 0) this.report(world, city);
     this.wasChasing = false;
+    this.findDeadEnds();
     for (const id of cops) {
       const p = world.requireComponent(id, PoliceBrainComponent);
       if (p.hunting) this.search(world, city, id, p, ctx.dt);
+    }
+  }
+
+  private findDeadEnds(): void {
+    for (let i = 0; i < LOOKS_PER_STEP && this.finding; i++) {
+      const { done, value: way } = this.finding.next();
+      if (done) this.finding = null;
+      else if (way) this.deadEnds.push(way);
     }
   }
 
@@ -75,7 +90,8 @@ export class PoliceHuntSystem extends System {
       Object.assign(tip, { x: player.position.x + Math.cos(angle) * off, y: player.position.y, z: player.position.z + Math.sin(angle) * off });
     }
     this.tipSec = tipSec;
-    this.deadEnds = hidingPlacesNear(city, tip, areaM, deadEnd);
+    this.deadEnds = [];
+    this.finding = findWaysIn(city, { x: tip.x, z: tip.z }, areaM, deadEnd);
     s.calls.push({ kind: 'tip', x: tip.x, z: tip.z });
 
     const distance = (id: EntityId) => {
@@ -120,7 +136,7 @@ export class PoliceHuntSystem extends System {
       p.searchLeg++;
       p.searchLegSec = 0;
       p.replanSec = p.sightCheckSec = 0;
-      if (this.random() < hunt.deadEndShare && this.pickDeadEnd(city, p, x, z)) return;
+      if (this.random() < hunt.deadEndShare && this.pickDeadEnd(p, x, z)) return;
       const angle = this.random() * Math.PI * 2;
       const off = Math.sqrt(this.random()) * hunt.areaM;
       const node = city.roadGraph.nodes[nearestRoadNode(city.roadGraph, this.tip.x + Math.cos(angle) * off, this.tip.z + Math.sin(angle) * off)];
@@ -139,14 +155,17 @@ export class PoliceHuntSystem extends System {
     return Math.sqrt(hunt.deadEnd.speedMs ** 2 + 2 * bust.brakeMs2 * Math.hypot(p.lookIn[0].x - x, p.lookIn[0].z - z));
   }
 
-  /** The nearest dead end nobody has looked into yet, if there is a way for a car. */
-  private pickDeadEnd(city: CitySim, p: PoliceBrainComponent, x: number, z: number): boolean {
-    const away = (at: { x: number; z: number }) => Math.hypot(at.x - x, at.z - z);
-    const place = this.deadEnds.reduce<{ x: number; z: number } | null>((best, d) => (!best || away(d) < away(best) ? d : best), null);
-    if (!place) return false;
-    this.deadEnds.splice(this.deadEnds.indexOf(place), 1);
-    const way = wayInto(city, place);
-    if (!way) return false;
+  /** The nearest dead end nobody has looked into yet; the reported place while there may still be one. */
+  private pickDeadEnd(p: PoliceBrainComponent, x: number, z: number): boolean {
+    const away = ([mouth]: { x: number; z: number }[]) => Math.hypot(mouth.x - x, mouth.z - z);
+    const way = this.deadEnds.reduce<{ x: number; z: number }[] | null>((best, d) => (!best || away(d) < away(best) ? d : best), null);
+    if (!way) {
+      if (!this.finding) return false;
+      Object.assign(p, { lastKnownX: this.tip.x, lastKnownY: this.tip.y, lastKnownZ: this.tip.z });
+      p.searchLegSec = this.state.tuning.hunt.legSec - WAIT_SEC;
+      return true;
+    }
+    this.deadEnds.splice(this.deadEnds.indexOf(way), 1);
     // From the last corner it sees the whole of it, so it goes no further in.
     p.lookIn = way.slice(0, -1);
     p.lookInStep = 0;

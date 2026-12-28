@@ -536,7 +536,8 @@ skill says something else, these rules win:
   In a `hunt` mission `PoliceHuntSystem` has the player reported every so often, roughly, and the
   nearest free cars search round that place; how eagerly is `hunt` in the police JSON, per tier.
   They look at junctions and into dead ends and yards (`game/hidingPlaces.ts`: walls most of the way round,
-  and the way in for a car). Just before it begins `PoliceRecoverySystem.bringHunters` puts them on streets
+  and the way in for a car; `findWaysIn` looks at a few bits of ground a step, never the whole area at once).
+  Just before it begins `PoliceRecoverySystem.bringHunters` puts them on streets
   near the player, out of sight.
   `src/ecs/police/` in `@metro/sim` has one system per job (sight, heat,
   dispatch, roadblock, team, standby, patrol, hunt, chase, radio) over one `PoliceState`; `PolicePursuitSystem`
