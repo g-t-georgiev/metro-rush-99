@@ -99,6 +99,7 @@ import c_sounds_nitro_start from '../../../../../content/sounds/nitro.start.json
 import c_sounds_radio_police from '../../../../../content/sounds/radio.police.json';
 import c_sounds_radio_tune from '../../../../../content/sounds/radio.tune.json';
 import c_sounds_siren_police from '../../../../../content/sounds/siren.police.json';
+import c_sounds_slipstream_wind from '../../../../../content/sounds/slipstream.wind.json';
 import c_sounds_tyre_dirt from '../../../../../content/sounds/tyre.dirt.json';
 import c_sounds_tyre_roll from '../../../../../content/sounds/tyre.roll.json';
 import c_sounds_tyre_screech from '../../../../../content/sounds/tyre.screech.json';
@@ -217,6 +218,7 @@ export const CONTENT_FILES: readonly ContentFile[] = [
   { source: 'sounds/radio.police.json', data: c_sounds_radio_police },
   { source: 'sounds/radio.tune.json', data: c_sounds_radio_tune },
   { source: 'sounds/siren.police.json', data: c_sounds_siren_police },
+  { source: 'sounds/slipstream.wind.json', data: c_sounds_slipstream_wind },
   { source: 'sounds/tyre.dirt.json', data: c_sounds_tyre_dirt },
   { source: 'sounds/tyre.roll.json', data: c_sounds_tyre_roll },
   { source: 'sounds/tyre.screech.json', data: c_sounds_tyre_screech },

@@ -40,6 +40,7 @@ export const SoundCue = {
   Nitro: 'nitro',
   NitroStart: 'nitro-start',
   NitroEnd: 'nitro-end',
+  Slipstream: 'slipstream',
   RadioTune: 'radio-tune',
   PoliceRadio: 'police-radio',
   Horn: 'horn',
@@ -75,6 +76,8 @@ export interface DriveSound {
   speedMs: number;
   /** Nitro is burning; left out when nobody drives, which ends it without a sound. */
   nitro?: boolean;
+  /** How much a car ahead pulls it along, 0..1. */
+  tow?: number;
   /** Sliding sideways (drift, handbrake). */
   skidding: boolean;
   surface: TyreSurface;
@@ -180,6 +183,7 @@ export class AudioEngine {
   private roll: SoundHandle | null = null;
   private nitro: SoundHandle | null = null;
   private nitroOn = false;
+  private wind: SoundHandle | null = null;
   private dirt: SoundHandle | null = null;
   private wade: SoundHandle | null = null;
   private readonly emitters = new Map<string | number, LiveEmitter>();
@@ -249,6 +253,7 @@ export class AudioEngine {
       this.dirt = this.startLoop(SoundCue.TyreDirt, { params: { speed: 0, level: 0 } });
       this.wade = this.startLoop(SoundCue.TyreWade, { params: { speed: 0, level: 0 } });
       this.nitro = this.startLoop(SoundCue.Nitro, { params: { level: 0 } });
+      this.wind = this.startLoop(SoundCue.Slipstream, { params: { level: 0 } });
       this.music = new MusicPlayer(ctx, this.buses.get('music') ?? master, this.options.random);
       this.music.setStation(this.station);
       this.music.setIntensity(this.musicIntensity);
@@ -338,6 +343,7 @@ export class AudioEngine {
     this.engine?.setParam('throttle', drive.throttle);
 
     this.burnNitro(drive.nitro);
+    this.wind?.setParam('level', drive.tow ?? 0);
 
     const levels = surfaceAudioMix(drive);
     const speed = drive.speedMs;
@@ -632,7 +638,7 @@ export class AudioEngine {
       this.ctx = null;
     }
     this.player = null;
-    this.engine = this.screech = this.scuff = this.roll = this.dirt = this.wade = this.nitro = null;
+    this.engine = this.screech = this.scuff = this.roll = this.dirt = this.wade = this.nitro = this.wind = null;
     this.engineSound = null;
     this.emitters.clear();
     this.buses.clear();

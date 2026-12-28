@@ -437,6 +437,7 @@ export class Simulation {
   }
 
   public stepRewind(dt: number, speedMultiplier = 2.5): boolean {
+    this.slipstream.rest(this.ecs);
     return this.rewind.stepRewind(this, dt, speedMultiplier);
   }
 

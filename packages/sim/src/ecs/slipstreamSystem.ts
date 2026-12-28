@@ -46,6 +46,15 @@ export class SlipstreamSystem extends System {
     }
   }
 
+  /** Nobody has any of it left: time ran back. */
+  public rest(world: ECSWorld): void {
+    for (const id of world.query(SlipstreamComponent)) {
+      world.requireComponent(id, SlipstreamComponent).tow = 0;
+      const vehicle = world.getComponent(id, PlayerVehicleComponent)?.vehicle ?? world.getComponent(id, KinematicBodyComponent)?.vehicle;
+      if (vehicle) vehicle.pull.topSpeed = vehicle.pull.engine = 1;
+    }
+  }
+
   private gather(world: ECSWorld): void {
     this.count = 0;
     for (const id of world.query(PlayerVehicleComponent)) {

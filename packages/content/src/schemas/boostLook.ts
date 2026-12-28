@@ -26,5 +26,25 @@ export const BoostLook = z.strictObject({
         .describe('the blur that grows toward the edges'),
     })
     .describe('while nitro burns'),
+  slipstream: z
+    .strictObject({
+      wideDeg: NonNegative.describe('the view opens up by this much with all of the pull, degrees'),
+      blur: Unit.describe('and this share of the nitro blur comes with it'),
+      streaks: z
+        .strictObject({
+          rangeM: Positive.describe('on cars this near the camera, m'),
+          perSec: Positive.describe('new ones a second with all of the pull'),
+          most: z.number().int().min(1).max(1000).describe('at once, all cars together'),
+          lifeSec: Positive.describe('each takes this long past the car, s'),
+          aheadM: NonNegative.describe('from this far before its nose, m'),
+          behindM: NonNegative.describe('to this far behind its tail, m'),
+          clearM: NonNegative.describe('up to this far off its body, m'),
+          lengthM: Positive.describe('how long one is, m'),
+          widthM: Positive.describe('and how wide, m'),
+          opacity: Unit.describe('0..1'),
+        })
+        .describe('the air that streams past the car'),
+    })
+    .describe('while a car ahead pulls the player along'),
 });
 export type BoostLook = z.infer<typeof BoostLook>;

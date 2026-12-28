@@ -1,0 +1,24 @@
+{
+  "$schema": "../schema/sound.schema.json",
+  "format": "metro-rush/sound",
+  "version": 1,
+  "id": "slipstream.wind",
+  "bus": "sfx",
+  "loop": true,
+  "gain": 0,
+  "voices": [
+    {"source": {"type": "noise", "color": "white"}, "filter": {"type": "bandpass", "freqHz": 900, "q": 1.4}},
+    {"source": {"type": "noise", "color": "white"}, "filter": {"type": "bandpass", "freqHz": 3200, "q": 0.9}, "gain": 0.45}
+  ],
+  "params": {
+    "level": {
+      "range": [0, 1],
+      "smoothMs": 140,
+      "drives": [
+        {"target": "master.gain", "map": [0, 0.5]},
+        {"target": "voices[0].filter.freqHz", "map": [420, 1500]},
+        {"target": "voices[1].filter.freqHz", "map": [1800, 4600]}
+      ]
+    }
+  }
+}

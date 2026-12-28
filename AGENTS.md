@@ -86,6 +86,13 @@ skill says something else, these rules win:
   low quality and reduced motion have none). Its `lit` also drives the sound cues `nitro-start`, `nitro`
   and `nitro-end`; use it, not `isNitroActive`, which flickers on an empty tank. The numbers are
   `content/catalog/boost/default.json` (format `metro-rush/boost-look`).
+  Slipstream is one rule for the player, race rivals, street racers and cops: `packages/sim/src/game/slipstream.ts`
+  (where the pull is, how it builds up and fades) and `SlipstreamSystem`, which runs before any car is stepped and sets
+  `RaycastVehicle.pull`. Whoever should get it carries a `SlipstreamComponent`. The numbers, with each kind of driver's
+  share per difficulty, are `content/catalog/slipstream/default.json` (format `metro-rush/slipstream`). The player has
+  none where their inputs are driven again without the other cars (time trials, server-run cars: `agentCollisions` off).
+  It shows as streaks of air past the car (`src/game/slipstreamWind.ts`, `renderer.streaks`), a wider view, some of
+  the nitro blur and the sound cue `slipstream`; their numbers are `slipstream` in the boost look.
   Spray on wet roads is soft mist, not cubes: `RoadSpray` (`src/game/roadSpray.ts`) lets every car near the
   camera throw it up, in replays and while time runs back too (a puff's place follows from its age,
   `MistPuffs` in `src/engine/mist.ts`), and `renderer.mist` draws it over the solid things of each view. The numbers

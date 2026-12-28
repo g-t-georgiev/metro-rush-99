@@ -12,6 +12,8 @@ export class ChaseCameraController {
   public wideFov = false;
   /** Nitro burns: the view opens up. */
   public boosting = false;
+  /** How much a slipstream pulls the player along, 0..1. */
+  public tow = 0;
   private smoothedYawForward = vec3.create(0, 0, -1);
   private initialized = false;
   private swapCutRemaining = 0;
@@ -156,7 +158,7 @@ export class ChaseCameraController {
     }
 
     const speedRatio = clamp(horizSpeed / vehicle.config.topSpeedMs, 0, 1);
-    const fovBonus = (this.wideFov ? 14 : 0) + (this.boosting ? BOOST_LOOK.nitro.wideDeg : 0);
+    const fovBonus = (this.wideFov ? 14 : 0) + (this.boosting ? BOOST_LOOK.nitro.wideDeg : 0) + this.tow * BOOST_LOOK.slipstream.wideDeg;
 
     if (this.mode === 'hood' || this.mode === 'cockpit') {
       const up = vec3.create();
