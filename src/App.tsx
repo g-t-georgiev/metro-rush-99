@@ -15,6 +15,7 @@ import { RearViewMirrorFrame } from './ui/hud/RearViewMirrorFrame';
 import { BigNotice } from './ui/hud/BigNotice';
 import { RaceStandingsList } from './ui/hud/RaceStandingsList';
 import { ClassRaceNotice } from './ui/hud/ClassRaceNotice';
+import { SpottedNotice } from './ui/hud/SpottedNotice';
 import { PoliceRadioNotice } from './ui/hud/PoliceRadioNotice';
 import { StepNotice } from './ui/hud/StepNotice';
 import { RadioNotice } from './ui/hud/RadioNotice';
@@ -134,6 +135,7 @@ export default function App() {
         {!layout.events && !replayActive && <MissionNotes layout={layout} />}
         {!layout.events && !replayActive && <RacePanel compact />}
         {!replayActive && <StepNotice />}
+        {!replayActive && <SpottedNotice />}
         {!replayActive && <PoliceRadioNotice />}
         <RadioNotice />
         <RoomNotice />

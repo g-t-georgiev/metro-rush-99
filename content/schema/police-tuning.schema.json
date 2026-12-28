@@ -278,11 +278,17 @@
           "type": "number",
           "minimum": 0,
           "description": "at least this long between two lines about cars being sent, s"
+        },
+        "spottedAgainSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "a chase that begins this soon after the last one is no news: no sign that they spotted the player, s"
         }
       },
       "required": [
         "lostSec",
-        "againSec"
+        "againSec",
+        "spottedAgainSec"
       ],
       "additionalProperties": false,
       "description": "what the player hears of the police radio"
@@ -1593,6 +1599,11 @@
                 "type": "number",
                 "minimum": 0,
                 "description": "at least this long between two lines about cars being sent, s"
+              },
+              "spottedAgainSec": {
+                "type": "number",
+                "minimum": 0,
+                "description": "a chase that begins this soon after the last one is no news: no sign that they spotted the player, s"
               }
             },
             "additionalProperties": false

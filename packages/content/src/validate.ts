@@ -12,6 +12,7 @@ import { SoundDefinition } from './schemas/sound';
 import { StationDefinition } from './schemas/station';
 import { StreetRules } from './schemas/streetRules';
 import { BoostLook } from './schemas/boostLook';
+import { SpottedLook } from './schemas/spottedLook';
 import { RoadSpray } from './schemas/roadSpray';
 import { Slipstream } from './schemas/slipstream';
 import { CarLamps } from './schemas/carLamps';
@@ -41,6 +42,7 @@ export const CONTENT_SCHEMAS = {
   [ContentFormat.CarLamps]: CarLamps,
   [ContentFormat.MessageTimes]: MessageTimes,
   [ContentFormat.BoostLook]: BoostLook,
+  [ContentFormat.SpottedLook]: SpottedLook,
   [ContentFormat.RoadSpray]: RoadSpray,
   [ContentFormat.Slipstream]: Slipstream,
 } as const satisfies Record<ContentFormat, z.ZodType>;

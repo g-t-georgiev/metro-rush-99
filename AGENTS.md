@@ -545,6 +545,11 @@ skill says something else, these rules win:
   What the player hears of the police radio goes through `state.calls`:
   `PoliceRadioSystem` picks one (`PoliceRadioEvent`), `src/game/policeRadio.ts` words it
   as seen from the player's car, `PoliceRadioNotice` shows it.
+  The start of a chase is told once (`PoliceSpottedSystem`, `PoliceSpottedEvent`; not in an escape): a short
+  sign, the sound cue `spotted` and a glance of the camera at the cop, under a second in all
+  (`src/ecs/spottedLookSystem.ts`, `glance` in `chaseCamera.ts`; numbers in
+  `content/catalog/spotted/default.json`, format `metro-rush/spotted-look`). A setting turns siren and glance
+  off (`SpottedPreference`), reduced motion the glance.
   `PoliceRecoverySystem` puts cops left behind back on a street out of sight
   (or drops them when enough others are near) and wrecked ones back on patrol;
   it never moves a car in view. A wrecked cop (`PoliceBrainComponent.wrecked`)

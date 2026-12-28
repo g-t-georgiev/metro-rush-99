@@ -14,6 +14,7 @@ import { PoliceHuntSystem } from './policeHuntSystem';
 import { PoliceHeatSystem } from './policeHeatSystem';
 import { PolicePatrolSystem } from './policePatrolSystem';
 import { PoliceRadioSystem } from './policeRadioSystem';
+import { PoliceSpottedSystem } from './policeSpottedSystem';
 import { liftRoadblock, PoliceRoadblockSystem } from './policeRoadblockSystem';
 import { PoliceSightSystem } from './policeSightSystem';
 import { PoliceStandbySystem } from './policeStandbySystem';
@@ -43,6 +44,7 @@ export class PolicePursuitSystem extends System {
     this.jobs = [
       new PoliceSightSystem(state),
       new PoliceHeatSystem(state),
+      new PoliceSpottedSystem(state),
       new PoliceDispatchSystem(state),
       new PoliceRoadblockSystem(state),
       new PoliceTeamSystem(state),

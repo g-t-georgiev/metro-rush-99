@@ -28,6 +28,11 @@
       "exclusiveMinimum": 0,
       "description": "a class race put the player in another car"
     },
+    "spottedSec": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "the police have just spotted the player"
+    },
     "policeRadioSec": {
       "type": "number",
       "exclusiveMinimum": 0,
@@ -60,6 +65,7 @@
     "id",
     "repairedSec",
     "classRaceSec",
+    "spottedSec",
     "policeRadioSec",
     "stationSec",
     "stepDoneSec",

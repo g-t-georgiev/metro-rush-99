@@ -38,6 +38,7 @@
     "tyre-wade": "tyre.wade",
     "radio-tune": "radio.tune",
     "police-radio": "radio.police",
+    "spotted": "siren.spotted",
     "nitro": "nitro.burn",
     "nitro-start": "nitro.start",
     "nitro-end": "nitro.end",
