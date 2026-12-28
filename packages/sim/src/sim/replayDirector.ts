@@ -16,6 +16,12 @@ export const REPLAY_CAMERA_MODES: readonly ReplayCameraMode[] = [
 const MIN_SHOT_HOLD_SEC = 2.4;
 const MAX_SHOT_HOLD_SEC = 6.2;
 const GRAVITY_MS2 = 9.81;
+/** Cameras look at the car from its roof, so that nothing low is in their way, m. */
+const ROOF_M = 1.2;
+/** A trackside camera that has lost the car behind a wall is changed for another after this long, s. */
+const HIDDEN_CUT_SEC = 0.8;
+/** Past a wall the camera moves out again by this share of the way in a second. */
+const REACH_PER_SEC = 0.7;
 
 export interface ReplayDirectorInput {
   timeSec: number;
@@ -26,6 +32,8 @@ export interface ReplayDirectorInput {
   recentDramaAgeSec?: number;
   /** Optional ground height query so trackside/helicopter cams never dip below the street. */
   groundHeightAt?: (x: number, z: number, hintY?: number) => number;
+  /** How much of the way between two points no wall stands in, 0..1: no camera is put behind or in one. */
+  clearShare?: (from: Readonly<Vec3>, to: Readonly<Vec3>) => number;
 }
 
 export interface ReplayCameraShot {
@@ -59,6 +67,8 @@ export class ReplayCameraDirector {
   private readonly smoothPos = vec3.create();
   private readonly smoothTarget = vec3.create();
   private smoothFovDeg = 58;
+  /** How far out from the car the camera stands of where it would like to, 0..1. */
+  private reach = 1;
   private cameraInitialized = false;
 
   private readonly fwdScratch = vec3.create();
@@ -141,9 +151,18 @@ export class ReplayCameraDirector {
     const tracksideStale =
       this.activeShot === 'trackside' && (!this.anchorInitialized || carDistFromAnchor > 96);
 
+    const roof = vec3.create(focusPose.position.x, focusPose.position.y + ROOF_M, focusPose.position.z);
+    const clear = input.clearShare ?? (() => 1);
+    const hidden =
+      this.activeShot === 'trackside' &&
+      this.anchorInitialized &&
+      shotAge >= HIDDEN_CUT_SEC &&
+      clear(roof, vec3.create(this.shotAnchorX, this.shotAnchorY, this.shotAnchorZ)) < 0.9;
+
     const cutNow =
       desiredShot !== this.activeShot ||
       tracksideStale ||
+      hidden ||
       (this.mode === 'auto' && shotAge >= MAX_SHOT_HOLD_SEC);
 
     if (cutNow) {
@@ -153,14 +172,19 @@ export class ReplayCameraDirector {
       this.driftSide = lateralSpeed >= 0 ? -1 : 1;
 
       if (desiredShot === 'trackside') {
-        const leadDist = clamp(speedMs * 1.45, 22, 62);
+        let leadDist = clamp(speedMs * 1.45, 22, 62);
+        leadDist *= clear(roof, vec3.create(roof.x + fx * leadDist, roof.y, roof.z + fz * leadDist));
         const lateralDist = this.tracksideSide * (11 + Math.min(6, speedMs * 0.1));
         const ax = focusPose.position.x + fx * leadDist + rx * lateralDist;
         const az = focusPose.position.z + fz * leadDist + rz * lateralDist;
         const groundY = input.groundHeightAt?.(ax, az, focusPose.position.y) ?? focusPose.position.y;
-        this.shotAnchorX = ax;
-        this.shotAnchorY = Math.max(focusPose.position.y + 3.2, groundY + 3.4);
-        this.shotAnchorZ = az;
+        const ay = Math.max(focusPose.position.y + 3.2, groundY + 3.4);
+        // Out from the road, but in front of the houses beside it.
+        const road = vec3.create(roof.x + fx * leadDist, roof.y, roof.z + fz * leadDist);
+        const out = clear(road, vec3.create(ax, ay, az));
+        this.shotAnchorX = lerp(road.x, ax, out);
+        this.shotAnchorY = ay;
+        this.shotAnchorZ = lerp(road.z, az, out);
         this.anchorInitialized = true;
       } else {
         this.anchorInitialized = false;
@@ -258,6 +282,7 @@ export class ReplayCameraDirector {
       }
     }
 
+    const fresh = !this.cameraInitialized;
     if (!this.cameraInitialized || dt <= 0) {
       vec3.copy(this.smoothPos, pos);
       vec3.copy(this.smoothTarget, target);
@@ -273,11 +298,18 @@ export class ReplayCameraDirector {
       this.smoothFovDeg += (fovDeg - this.smoothFovDeg) * Math.min(1, dt * 8);
     }
 
+    const position = vec3.clone(this.smoothPos);
+    if (this.activeShot !== 'trackside' && this.activeShot !== 'bumper') {
+      const free = clear(roof, position);
+      this.reach = fresh ? free : Math.min(free, this.reach + REACH_PER_SEC * Math.max(0, dt));
+      vec3.set(position, lerp(roof.x, position.x, this.reach), lerp(roof.y, position.y, this.reach), lerp(roof.z, position.z, this.reach));
+    }
+
     return {
       mode: this.mode,
       shot: this.activeShot,
       caption,
-      position: vec3.clone(this.smoothPos),
+      position,
       target: vec3.clone(this.smoothTarget),
       fovDeg: this.smoothFovDeg,
     };

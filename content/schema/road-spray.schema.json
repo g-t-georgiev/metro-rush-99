@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "format": {
+      "type": "string",
+      "const": "metro-rush/road-spray"
+    },
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+    },
+    "fromMs": {
+      "type": "number",
+      "minimum": 0,
+      "description": "a car slower than this throws up none, m/s"
+    },
+    "fullMs": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "and one this fast the most, m/s"
+    },
+    "perSec": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "puffs a second behind a car at full"
+    },
+    "rangeM": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "cars further from the camera than this have none, m"
+    },
+    "most": {
+      "type": "integer",
+      "minimum": 16,
+      "maximum": 1024,
+      "description": "puffs there can be at once"
+    },
+    "lifeSec": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "how long a puff lasts, s"
+    },
+    "sizeM": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      ],
+      "items": false,
+      "minItems": 2,
+      "maxItems": 2,
+      "description": "how wide one starts and ends, m"
+    },
+    "opacity": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "description": "how much of what is behind it one hides at its thickest, 0..1"
+    },
+    "drawnAlong": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "description": "how much of the car's speed it keeps, 0..1"
+    },
+    "riseMs": {
+      "type": "number",
+      "minimum": 0,
+      "description": "how fast it goes up, m/s"
+    },
+    "spreadMs": {
+      "type": "number",
+      "minimum": 0,
+      "description": "how fast at most it drifts to either side, m/s"
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "id",
+    "fromMs",
+    "fullMs",
+    "perSec",
+    "rangeM",
+    "most",
+    "lifeSec",
+    "sizeM",
+    "opacity",
+    "drawnAlong",
+    "riseMs",
+    "spreadMs"
+  ],
+  "additionalProperties": false,
+  "title": "metro-rush/road-spray"
+}

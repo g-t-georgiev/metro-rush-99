@@ -55,6 +55,9 @@ import type { AgentMeshes } from './agentMeshes';
 import type { WorldParts } from './loading/worldParts';
 import { ChaseCameraController } from './chaseCamera';
 import { BOOST_LOOK } from './content/boostLook';
+import { ROAD_SPRAY } from './content/roadSpray';
+import { RoadSpray } from './roadSpray';
+import { clearShare } from './replayView';
 import { BoostLookSystem } from '../ecs/boostLookSystem';
 import { BACKEND_ENABLED } from '../config/runtime';
 import { CityMapLayout, CityWorld } from './cityBuilder';
@@ -142,6 +145,7 @@ export class GameWorld {
   private readonly textures: ProceduralTextureSet;
   private readonly loop: FixedTimestepLoop;
   private readonly boostLook: BoostLookSystem;
+  private readonly roadSpray = new RoadSpray(ROAD_SPRAY);
   private readonly renderSystem: WebGLRenderSystem;
 
   private readonly wheelMeshes = new Map<VehicleArchetypeId, GPUMesh>();
@@ -193,7 +197,6 @@ export class GameWorld {
   private replayPlayer: RaceReplayPlayer | null = null;
   private readonly replayDirector = new ReplayCameraDirector();
   private replayShotKind: ReplayShotKind = 'trackside';
-  private replayShotCaption = 'Trackside Telephoto';
   private replayFocusSlot = 0;
   private readonly replayEntities = new Map<number, number>();
   private readonly hiddenAiForReplay: Array<{ id: number; wasActive: boolean }> = [];
@@ -1562,6 +1565,12 @@ export class GameWorld {
   }
 
 
+  /** Mist behind the cars, for this much time played (below 0: played back). */
+  private stepSpray(dt: number): void {
+    this.roadSpray.step(this.ecs, dt, { eye: this.camera.position, raining: this.settings.get().weather === 'rain', surfaceAt: this.sim.city.getSurfaceAt });
+    this.renderer.mist.load(this.roadSpray.puffs);
+  }
+
   private splash(): void {
     const { x, z } = this.vehicle.position;
     for (let i = 0; i < 24; i++) {
@@ -1734,6 +1743,7 @@ export class GameWorld {
       this.city.updatePropInstances(1);
       this.particles.update(dt);
       this.particles.upload(this.renderer);
+      this.stepSpray(dt);
       this.audio.update(idleDrive(getVehicleArchetype(this.activeVehicleId).engineSound));
       const cam = this.camera;
       this.audio.setListener(
@@ -1766,6 +1776,7 @@ export class GameWorld {
         rewindSmoke(this.ecs, this.vehicle, this.camera.position, this.puffSmokeBack);
         this.particles.stepReverse(dt * REWIND_PACE);
         this.particles.upload(this.renderer);
+        this.stepSpray(-dt * REWIND_PACE);
         this.city.updateVisuals(this.elapsedTime);
         this.city.updatePropInstances(1);
         this.audio.update(idleDrive(getVehicleArchetype(this.activeVehicleId).engineSound));
@@ -1880,16 +1891,7 @@ export class GameWorld {
       if (speedMs > 4) {
         const { x: hx, y: hy, z: hz } = w.worldHitPoint;
         const vfx = matSpec.vfxLayer;
-        if (vfx === 'water_spray') {
-          if (sId === 'water') {
-            this.particles.spawnWaterSpray(hx, hy, hz, v.velocity.x, v.velocity.z);
-            if (speedMs > 6 && !w.isFront) {
-              this.particles.spawnDriftSmoke(hx, hy, hz, [0.74, 0.88, 1.0]);
-            }
-          } else if (speedMs > 7 && Math.random() < 0.72) {
-            this.particles.spawnWaterSpray(hx, hy, hz, v.velocity.x, v.velocity.z);
-          }
-        } else if (vfx === 'dirt_plume') {
+        if (vfx === 'dirt_plume') {
           if (Math.abs(w.slipRatio) > 0.12 || Math.abs(w.slipAngleRad) > 0.14 || speedMs > 8) {
             this.particles.spawnDirtPlume(hx, hy, hz, v.velocity.x, v.velocity.z);
           }
@@ -1907,8 +1909,6 @@ export class GameWorld {
             this.particles.spawnDriftSmoke(hx, hy, hz);
             const headingYaw = Math.atan2(-v.velocity.x, -v.velocity.z);
             this.decals.addTrack(hx, hy, hz, headingYaw, Math.max(0.45, speedMs * dt * 1.4), 0.26, 0.06, 0.06, 0.07, 0.65);
-          } else if (raining && speedMs > 8 && !w.isFront && Math.random() < 0.65) {
-            this.particles.spawnWaterSpray(hx, hy, hz, v.velocity.x, v.velocity.z);
           }
         }
         if ((sId === 'gravel' || sId === 'sand' || sId === 'grass') && speedMs > 6.5 && (v.isDrifting || Math.abs(w.slipRatio) > 0.14)) {
@@ -2014,6 +2014,7 @@ export class GameWorld {
     );
     this.particles.update(dt);
     this.particles.upload(this.renderer);
+    this.stepSpray(dt);
     this.decals.upload(this.renderer);
 
     // 2. Audio: multi-RPM engine DSP, overrun backfires, camera EQ, tunnel/bridge reverb & per-wheel stereo acoustics.
@@ -2262,9 +2263,9 @@ export class GameWorld {
       otherCars: this.replayOtherCarsScratch,
       recentDramaAgeSec: Math.abs(rp.currentTimeSec - this.replayLastDramaAt),
       groundHeightAt: (x, z, hintY) => this.sim.city.groundHeightAt(x, z, hintY),
+      clearShare: (from, to) => clearShare(this.sim.city, from, to),
     });
     this.replayShotKind = shot.shot;
-    this.replayShotCaption = shot.caption;
     this.chaseCam.setReplayOverride(shot.position, shot.target, shot.fovDeg);
   }
 
@@ -2287,6 +2288,7 @@ export class GameWorld {
       this.particles.update(stepDelta);
     }
     this.particles.upload(this.renderer);
+    this.stepSpray(rp.playing ? dt * rp.playbackSpeed : 0);
     this.decals.upload(this.renderer);
     this.city.updateVisuals(this.elapsedTime + timeSec);
     this.city.updatePropInstances(1);
@@ -2415,12 +2417,8 @@ export class GameWorld {
         replaySpeed: rp?.playbackSpeed ?? 1,
         replayCameraMode: this.replayDirector.mode,
         replayDirectorShot: this.replayShotKind,
-        replayDirectorCaption: this.replayShotCaption,
         replayFocusSlot: this.replayFocusSlot,
         replayFocusName: focusRoster?.name ?? getVehicleArchetype(this.activeVehicleId).name,
-        replayCarCount: rp ? rp.getRoster().length : this.sim.raceReplay.carCount,
-        replayEventCount: rp ? rp.data.events.length : this.sim.raceReplay.eventCount,
-        replayMemoryKb: Math.max(1, Math.round(fp.totalBytes / 1024)),
         replayCars: this.replayCarsSummary,
       }),
     );

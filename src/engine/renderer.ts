@@ -18,6 +18,7 @@ import {
 } from './sceneShader';
 import { SceneLightSet } from './lights';
 import { SkyPass, SKY_PROGRAMS } from './sky';
+import { MistPass, MIST_PROGRAMS } from './mist';
 import { ColorGrade, NEUTRAL_GRADE, NO_SPEED_BLUR, PostProcessor, POST_PROGRAMS, SpeedBlur } from './postProcess';
 
 export type { TimeOfDay } from './environment';
@@ -151,7 +152,7 @@ function sceneContext(canvas: HTMLCanvasElement): WebGL2RenderingContext {
 /** Starts every program the renderer needs, all at once; pass the set to its constructor when they are ready. */
 export function startRendererPrograms(canvas: HTMLCanvasElement): ProgramSet {
   const scene = [false, true].map((instanced) => ({ vs: buildSceneVertexShader(instanced), fs: SCENE_FRAGMENT_SHADER }));
-  return new ProgramSet(sceneContext(canvas), [...scene, ...SHADOW_PROGRAMS, ...SKY_PROGRAMS, ...POST_PROGRAMS]);
+  return new ProgramSet(sceneContext(canvas), [...scene, ...SHADOW_PROGRAMS, ...SKY_PROGRAMS, ...MIST_PROGRAMS, ...POST_PROGRAMS]);
 }
 
 export class WebGL2Renderer {
@@ -208,6 +209,8 @@ export class WebGL2Renderer {
   /** Whether a shadow map was drawn this frame (false on low quality or with no sun). */
   private shadowsLive = false;
   private readonly sky: SkyPass;
+  /** Road spray: what it was last handed is drawn over the solid things of every view. */
+  public readonly mist: MistPass;
   private readonly post: PostProcessor;
   /** The frame is being drawn into the post-processing target (shown by `present`). */
   private postActive = false;
@@ -232,6 +235,7 @@ export class WebGL2Renderer {
     this.instUniforms = getSceneUniforms(gl, this.instancedProgram);
     this.shadowMap = new ShadowMap(gl, link, QUALITY_SETTINGS[this.quality].shadowMapSize || 1);
     this.sky = new SkyPass(gl, link);
+    this.mist = new MistPass(gl, link);
     this.post = new PostProcessor(gl, link);
     this.lights.limit = QUALITY_SETTINGS[this.quality].lights;
 
@@ -577,6 +581,13 @@ export class WebGL2Renderer {
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     this.drawSky(camera);
     this.drawScene(camera, items, batches);
+    this.drawMist(camera);
+  }
+
+  private drawMist(camera: Camera): void {
+    const { skyAmbient: sky, sunColor: sun, fog } = this;
+    const lit = (i: 0 | 1 | 2) => Math.min(1, sky[i] * 1.15 + sun[i] * 0.3);
+    if (this.mist.draw(camera, { color: [lit(0), lit(1), lit(2)], fogNear: fog.near, fogFar: fog.far })) this.lastDrawCalls++;
   }
 
   /** Put the frame on the canvas: bloom, the theme's grade and anti-aliasing (nothing on low quality). */
@@ -624,6 +635,7 @@ export class WebGL2Renderer {
     // Flipping x reverses triangle winding, so the front faces flip too.
     if (mirrored) gl.frontFace(gl.CW);
     this.drawScene(camera, items, batches);
+    this.drawMist(camera);
     if (mirrored) gl.frontFace(gl.CCW);
     gl.disable(gl.SCISSOR_TEST);
     gl.viewport(0, 0, cw, ch);
@@ -797,6 +809,7 @@ export class WebGL2Renderer {
     this.gpu.disposeAll();
     this.shadowMap.dispose();
     this.sky.dispose();
+    this.mist.dispose();
     this.post.dispose();
     gl.deleteProgram(this.standardProgram);
     gl.deleteProgram(this.instancedProgram);

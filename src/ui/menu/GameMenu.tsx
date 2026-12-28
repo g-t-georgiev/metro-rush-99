@@ -1,7 +1,7 @@
 import { Briefcase, Car, Flag, Map as MapIcon, Settings, Users } from 'lucide-react';
 import { useStage } from '../stage';
 import { EventsPage, type EventsPageKind } from './EventsPage';
-import { GaragePage } from './GaragePage';
+import { GaragePage } from './garage/GaragePage';
 import { MapPage } from './MapPage';
 import { OnlineNote } from './OnlineNote';
 import { OnlinePage } from './OnlinePage';
@@ -48,11 +48,11 @@ export function GameMenu({ page, onPage, onDrive, touchEnabled, onToggleTouch }:
             type="button"
             onClick={() => onPage(id)}
             aria-current={page === id ? 'page' : undefined}
-            className={`flex min-w-0 cursor-pointer items-center gap-2 border-b-3 px-2.5 font-hud text-lg font-semibold stage-md:px-4 stage-md:text-xl ${
+            className={`flex min-w-0 cursor-pointer items-center gap-2 border-b-3 px-2.5 font-hud text-lg font-semibold stage-lg:px-4 stage-lg:text-xl ${
               page === id ? 'border-[#ffc02e] text-white' : 'border-transparent text-slate-400 hover:text-white'
             }`}
           >
-            <Icon className="hidden h-5 w-5 shrink-0 stage-sm:block" />
+            <Icon className="hidden h-5 w-5 shrink-0 stage-md:block" />
             <span className="truncate">{label}</span>
           </button>
         ))}
