@@ -535,6 +535,9 @@ skill says something else, these rules win:
   has it brake for (`pass`). Never give a cop more engine or grip than its car has.
   In a `hunt` mission `PoliceHuntSystem` has the player reported every so often, roughly, and the
   nearest free cars search round that place; how eagerly is `hunt` in the police JSON, per tier.
+  They look at junctions and into dead ends and yards (`game/hidingPlaces.ts`: walls most of the way round,
+  and the way in for a car). Just before it begins `PoliceRecoverySystem.bringHunters` puts them on streets
+  near the player, out of sight.
   `src/ecs/police/` in `@metro/sim` has one system per job (sight, heat,
   dispatch, roadblock, team, standby, patrol, hunt, chase, radio) over one `PoliceState`; `PolicePursuitSystem`
   runs them in that order and is what the rest of the game talks to.

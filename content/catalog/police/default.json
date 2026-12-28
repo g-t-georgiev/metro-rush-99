@@ -192,7 +192,7 @@
       "nudge": {"againSec": 10},
       "roadblock": {"againSec": 30, "openMarginM": [0.8, 1.3], "kerbShare": 0.5, "tighter": [{"heat": 3, "againSec": 22}]},
       "catchUp": {"againSec": 10},
-      "hunt": {"headStartSec": 12, "cars": 3, "tipSec": 28, "tipOffM": 130, "speedMs": 15, "sightM": 42, "startM": [130, 260], "deadEndShare": 0.3}
+      "hunt": {"headStartSec": 12, "cars": 3, "tipSec": 28, "tipOffM": 130, "speedMs": 15, "sightM": 42, "startM": [130, 260], "deadEndShare": 0.15}
     },
     "normal": {},
     "hard": {

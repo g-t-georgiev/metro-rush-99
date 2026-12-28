@@ -16,8 +16,8 @@ const CORNER_M = 5;
 /**
  * Looks for a player who hides, where the mission orders it: every so often
  * somebody reports them, roughly, and the nearest free cars search the streets
- * round that place, and look into the dead ends and yards there. Whoever sees them gives chase; after it the search goes on
- * from where they were last seen.
+ * round that place, and look into the dead ends and yards there. Whoever sees
+ * them gives chase; after it the search goes on from where they were last seen.
  */
 export class PoliceHuntSystem extends System {
   public readonly name = 'PoliceHuntSystem';
