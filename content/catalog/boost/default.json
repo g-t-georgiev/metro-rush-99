@@ -7,5 +7,10 @@
     "wideDeg": 7.5,
     "relightAt": 0.08,
     "blur": {"strength": 0.13, "clear": 0.32, "centerY": 0.46, "inSec": 0.3, "outSec": 0.55, "samples": {"medium": 7, "high": 12}}
+  },
+  "slipstream": {
+    "wideDeg": 4.5,
+    "blur": 0.55,
+    "streaks": {"rangeM": 70, "perSec": 120, "most": 260, "lifeSec": 0.36, "aheadM": 8, "behindM": 5, "clearM": 1.1, "lengthM": 5, "widthM": 0.1, "opacity": 0.95}
   }
 }

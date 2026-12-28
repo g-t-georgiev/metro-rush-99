@@ -964,6 +964,8 @@ export class RaycastVehicle {
   public nitro = 1.0;
   public isNitroActive = false;
   public nitroLocked = false;
+  /** How much more the car has just now behind another one (see `SlipstreamSystem`); 1 on its own. */
+  public readonly pull = { topSpeed: 1, engine: 1 };
   public isOverRevving = false;
   public cleanShifts = 0;
   public overRevEvents = 0;
@@ -1295,6 +1297,7 @@ export class RaycastVehicle {
     this.engineTempC = 86;
     this.nitro = 1.0;
     this.isNitroActive = false;
+    this.pull.topSpeed = this.pull.engine = 1;
     this.isOverRevving = false;
     this.wasOverRevving = false;
     this.cleanShifts = 0;
@@ -1703,8 +1706,8 @@ export class RaycastVehicle {
       this.nitro = clamp(this.nitro + recharge * dt, 0, 1);
     }
 
-    const effectiveTopSpeed = cfg.topSpeedMs * enginePowerScale * (wantNitro ? 1.14 : 1);
-    const effectiveEngineForce = cfg.engineForce * engineForceScale * (wantNitro ? 1.38 : 1);
+    const effectiveTopSpeed = cfg.topSpeedMs * enginePowerScale * (wantNitro ? 1.14 : 1) * this.pull.topSpeed;
+    const effectiveEngineForce = cfg.engineForce * engineForceScale * (wantNitro ? 1.38 : 1) * this.pull.engine;
 
     if (this.transmissionMode === 'manual' && this.manualGear >= 1 && !disabled) {
       const gearCeiling = Math.max(1, effectiveTopSpeed * (MANUAL_GEAR_TOP_FRACTIONS[this.manualGear] ?? 1.0));

@@ -104,13 +104,108 @@
       ],
       "additionalProperties": false,
       "description": "while nitro burns"
+    },
+    "slipstream": {
+      "type": "object",
+      "properties": {
+        "wideDeg": {
+          "type": "number",
+          "minimum": 0,
+          "description": "the view opens up by this much with all of the pull, degrees"
+        },
+        "blur": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "and this share of the nitro blur comes with it"
+        },
+        "streaks": {
+          "type": "object",
+          "properties": {
+            "rangeM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "on cars this near the camera, m"
+            },
+            "perSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "new ones a second with all of the pull"
+            },
+            "most": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "description": "at once, all cars together"
+            },
+            "lifeSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "each takes this long past the car, s"
+            },
+            "aheadM": {
+              "type": "number",
+              "minimum": 0,
+              "description": "from this far before its nose, m"
+            },
+            "behindM": {
+              "type": "number",
+              "minimum": 0,
+              "description": "to this far behind its tail, m"
+            },
+            "clearM": {
+              "type": "number",
+              "minimum": 0,
+              "description": "up to this far off its body, m"
+            },
+            "lengthM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "how long one is, m"
+            },
+            "widthM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "and how wide, m"
+            },
+            "opacity": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "0..1"
+            }
+          },
+          "required": [
+            "rangeM",
+            "perSec",
+            "most",
+            "lifeSec",
+            "aheadM",
+            "behindM",
+            "clearM",
+            "lengthM",
+            "widthM",
+            "opacity"
+          ],
+          "additionalProperties": false,
+          "description": "the air that streams past the car"
+        }
+      },
+      "required": [
+        "wideDeg",
+        "blur",
+        "streaks"
+      ],
+      "additionalProperties": false,
+      "description": "while a car ahead pulls the player along"
     }
   },
   "required": [
     "format",
     "version",
     "id",
-    "nitro"
+    "nitro",
+    "slipstream"
   ],
   "additionalProperties": false,
   "title": "metro-rush/boost-look"

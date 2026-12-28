@@ -41,6 +41,7 @@
     "nitro": "nitro.burn",
     "nitro-start": "nitro.start",
     "nitro-end": "nitro.end",
+    "slipstream": "slipstream.wind",
     "horn": "horn.car",
     "checkpoint": "ui.checkpoint",
     "finish": "ui.finish"

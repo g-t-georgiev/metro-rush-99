@@ -7,6 +7,7 @@ import {
   PedestrianCompanionComponent,
   PoliceBrainComponent,
   RivalBrainComponent,
+  SlipstreamComponent,
   RouteFollowerComponent,
   SteeringComponent,
   TailTargetComponent,
@@ -181,7 +182,8 @@ export class EntityFactory {
       });
       this.ecs
         .addComponent(eid, RouteFollowerComponent, new RouteFollowerComponent(start.from, start.to))
-        .addComponent(eid, PoliceBrainComponent, new PoliceBrainComponent());
+        .addComponent(eid, PoliceBrainComponent, new PoliceBrainComponent())
+        .addComponent(eid, SlipstreamComponent, new SlipstreamComponent('police'));
       ids.push(eid);
     });
     return ids;
@@ -200,7 +202,9 @@ export class EntityFactory {
         shadow: vehicleShadow(spec),
         active: false,
       });
-      this.ecs.addComponent(eid, RivalBrainComponent, new RivalBrainComponent(name, speedMs, carClass, character));
+      this.ecs
+        .addComponent(eid, RivalBrainComponent, new RivalBrainComponent(name, speedMs, carClass, character))
+        .addComponent(eid, SlipstreamComponent, new SlipstreamComponent('racers'));
       return eid;
     });
   }
