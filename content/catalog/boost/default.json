@@ -1,0 +1,11 @@
+{
+  "$schema": "../../schema/boost-look.schema.json",
+  "format": "metro-rush/boost-look",
+  "version": 1,
+  "id": "default",
+  "nitro": {
+    "wideDeg": 7.5,
+    "relightAt": 0.08,
+    "blur": {"strength": 0.13, "clear": 0.32, "centerY": 0.46, "inSec": 0.3, "outSec": 0.55, "samples": {"medium": 7, "high": 12}}
+  }
+}

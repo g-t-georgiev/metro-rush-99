@@ -1,0 +1,17 @@
+{
+  "$schema": "../schema/sound.schema.json",
+  "format": "metro-rush/sound",
+  "version": 1,
+  "id": "nitro.end",
+  "bus": "sfx",
+  "gain": 1,
+  "voices": [
+    {
+      "source": {"type": "noise", "color": "white"},
+      "filter": {"type": "highpass", "freqHz": 2600, "q": 0.8},
+      "envelope": {"attackMs": 5, "decayMs": 420, "sustain": 0, "releaseMs": 0},
+      "gain": 1
+    }
+  ],
+  "variants": {"pitch": [0.94, 1.08]}
+}

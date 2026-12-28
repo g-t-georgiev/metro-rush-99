@@ -18,7 +18,7 @@ import {
 } from './sceneShader';
 import { SceneLightSet } from './lights';
 import { SkyPass, SKY_PROGRAMS } from './sky';
-import { ColorGrade, NEUTRAL_GRADE, PostProcessor, POST_PROGRAMS } from './postProcess';
+import { ColorGrade, NEUTRAL_GRADE, NO_SPEED_BLUR, PostProcessor, POST_PROGRAMS, SpeedBlur } from './postProcess';
 
 export type { TimeOfDay } from './environment';
 
@@ -211,6 +211,10 @@ export class WebGL2Renderer {
   private readonly post: PostProcessor;
   /** The frame is being drawn into the post-processing target (shown by `present`). */
   private postActive = false;
+  /** Blur toward the edges of the picture (medium and high quality); insets stay sharp. */
+  public readonly speedBlur: SpeedBlur = { ...NO_SPEED_BLUR };
+  /** Where an inset was drawn this frame: left, bottom, right, top, 0..1 from the bottom left. */
+  private readonly insetBox: [number, number, number, number] = [0, 0, 0, 0];
   private readonly invViewProj = mat4.create();
   private readonly passVehicle: RenderItem[] = [];
   private readonly passTransparent: Array<{ item: RenderItem; distSq: number }> = [];
@@ -559,6 +563,7 @@ export class WebGL2Renderer {
     const gl = this.gl;
     this.lastDrawCalls = 0;
     this.lastCulledCount = 0;
+    this.insetBox.fill(0);
     this.renderShadowMap(camera, items, batches);
     this.postActive = QUALITY_SETTINGS[this.quality].post !== 'off';
     if (this.postActive) {
@@ -579,7 +584,7 @@ export class WebGL2Renderer {
     if (!this.postActive) return;
     this.postActive = false;
     const env = this.environment;
-    this.post.present(QUALITY_SETTINGS[this.quality].post, this.grade, env.bloom, env.bloomThreshold);
+    this.post.present(QUALITY_SETTINGS[this.quality].post, this.grade, env.bloom, env.bloomThreshold, this.speedBlur, this.insetBox);
   }
 
   /** Draw items over what is already on the canvas, never hidden by it (editor gizmos). */
@@ -608,6 +613,7 @@ export class WebGL2Renderer {
     const pw = Math.max(1, Math.round(rect.w * cw));
     const ph = Math.max(1, Math.round(rect.h * ch));
     const py = ch - Math.round(rect.y * ch) - ph; // GL's origin is bottom-left
+    [this.insetBox[0], this.insetBox[1], this.insetBox[2], this.insetBox[3]] = [px / cw, py / ch, (px + pw) / cw, (py + ph) / ch];
     gl.enable(gl.SCISSOR_TEST);
     gl.scissor(px, py, pw, ph);
     gl.viewport(px, py, pw, ph);

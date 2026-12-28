@@ -81,6 +81,11 @@ skill says something else, these rules win:
   nose to run beside them. Keep every part of a contact smooth (fade it,
   never switch it): the server drives each run again and refuses one that
   drifts 0.25 m within a second.
+  Nitro is seen and heard through `BoostLookSystem` (`src/ecs/boostLookSystem.ts`): a wider view and a
+  blur toward the edges (`SpeedBlur` in `postProcess.ts`, part of the last pass; the mirror stays sharp,
+  low quality and reduced motion have none). Its `lit` also drives the sound cues `nitro-start`, `nitro`
+  and `nitro-end`; use it, not `isNitroActive`, which flickers on an empty tank. The numbers are
+  `content/catalog/boost/default.json` (format `metro-rush/boost-look`).
 - `src/ecs/` — data-only ECS: sim components (`components.ts`), client-only
   ones for drawing, the camera and engine voices (`presentationComponents.ts`), world resources
   (`resources.ts`), per-step ECS events (`events.ts`), the sim's own fixed
