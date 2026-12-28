@@ -49,7 +49,7 @@ const MODES: readonly { name: string; tag: string; detail: string }[] = [
   { name: 'Rampage', tag: 'Destruction', detail: 'Smash parking meters, barriers, benches, and hydrants across downtown within the timer.' },
   { name: 'Time Trials & Ghosts', tag: 'Verified PB', detail: 'Solo runs record server-verified replays and spawn a non-solid translucent racing ghost.' },
   { name: 'Online & Cops/Robbers', tag: 'Multiplayer', detail: 'Lobby races plus pursuit tag where one robber gets a 5 s head start against pursuing player cruisers.' },
-  { name: 'Difficulty', tag: DIFFICULTY_LEVELS.map((l) => l.name).join(' · '), detail: `Chosen in Events; wins and unlocks count the same on each. ${DIFFICULTY_LEVELS.map((l) => `${l.name}: ${l.description}`).join(' ')}` },
+  { name: 'Difficulty', tag: DIFFICULTY_LEVELS.map((l) => l.name).join(' · '), detail: `Chosen in Events or Settings; wins and unlocks count the same on each. ${DIFFICULTY_LEVELS.map((l) => `${l.name}: ${l.description}`).join(' ')}` },
 ];
 
 function KeyCap({ label }: { label: string }) {

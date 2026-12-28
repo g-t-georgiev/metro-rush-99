@@ -1,8 +1,8 @@
 import { type ReactNode, useMemo, useState } from 'react';
 import { isRaceMission } from '@metro/shared';
 import { listLevels } from '@metro/sim/game/content/levels';
-import { DIFFICULTY_LEVELS } from '@metro/sim/game/content/difficulty';
-import { CITY_MISSIONS, DifficultyTier, MissionDefinition, MissionKind } from '@metro/sim/game/missions';
+import { DifficultyButtons } from './DifficultyButtons';
+import { CITY_MISSIONS, MissionDefinition, MissionKind } from '@metro/sim/game/missions';
 import { CAR_CLASS_LABELS } from '@metro/sim/game/vehicles';
 import { Film, Flag, LogOut, MapPin, Play, RotateCcw, SkipForward } from 'lucide-react';
 import { useGameEvent, useGameHost, useGameWorld } from '../../hooks';
@@ -156,7 +156,6 @@ export function EventsPage({ page, onDrive }: { page: EventsPageKind; onDrive: (
   const layout = ready?.mapLayout ?? world?.getMapLayout();
 
   const t = useTelemetry((s) => ({
-    difficulty: s.difficulty,
     missionId: s.mission.missionId,
     canLeave: world?.canLeaveEvent ?? false,
     stickShiftMode: s.stickShiftMode,
@@ -244,22 +243,7 @@ export function EventsPage({ page, onDrive }: { page: EventsPageKind; onDrive: (
             <Flag className="w-3 h-3" /> Difficulty
           </div>
           <div className="grid grid-cols-4 gap-1">
-            {DIFFICULTY_LEVELS.map(({ id, name, description }) => (
-              <button
-                key={id}
-                type="button"
-                title={description}
-                aria-pressed={t.difficulty === id}
-                onClick={() => world?.setDifficulty(id as DifficultyTier)}
-                className={`py-1.5 px-2 text-[11px] font-semibold border cursor-pointer ${
-                  t.difficulty === id
-                    ? 'bg-amber-500 border-amber-400 text-slate-950'
-                    : 'bg-slate-900 border-slate-700 text-slate-300 hover:text-white'
-                }`}
-              >
-                {name}
-              </button>
-            ))}
+            <DifficultyButtons />
             <button
               type="button"
               onClick={() => world?.setStickShiftMode(!t.stickShiftMode)}

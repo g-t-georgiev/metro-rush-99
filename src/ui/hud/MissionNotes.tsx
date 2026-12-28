@@ -1,17 +1,19 @@
+import { difficultyLevel } from '@metro/sim/game/content/difficulty';
 import { formatRaceTime } from '@metro/shared';
-import type { ReactNode } from 'react';
 import { type GateSplitHud, isEventRunning, type MissionFailReason, type MissionKind } from '@metro/sim/game/missions';
 import type { TimeTrialResult } from '../../game/timeTrial';
 import { useGameWorld } from '../../hooks';
 import { formatOrdinal } from '../format';
 import { useTelemetry } from '../useTelemetry';
 import { formatClock } from './hudReadouts';
+import { NoteButton } from './NoteButton';
 
 /** What a mission has to say in words, and its buttons: the start, how it ended, the time trial, a street challenge. The numbers are on the canvas (`DriveHud`). */
 export function MissionNotes() {
   const world = useGameWorld();
-  const { mission, trial, stickShiftMode, cleanShifts, overRevEvents, engineHealth, roamers, replayAvailable } = useTelemetry((s) => ({
+  const { mission, difficulty, trial, stickShiftMode, cleanShifts, overRevEvents, engineHealth, roamers, replayAvailable } = useTelemetry((s) => ({
     mission: s.mission,
+    difficulty: s.difficulty,
     trial: s.timeTrial,
     stickShiftMode: s.stickShiftMode,
     cleanShifts: s.cleanShifts,
@@ -35,6 +37,7 @@ export function MissionNotes() {
               Step {mission.stage.index + 1} of {mission.stage.count}: {mission.stage.title}
             </div>
           )}
+          <div>Difficulty: {difficultyLevel(difficulty).name}</div>
           <div>{START_TEXT[mission.kind] ?? 'Hit the throttle to start the clock.'}</div>
         </>
       )}
@@ -89,14 +92,6 @@ export function MissionNotes() {
       )}
       {stickShiftMode && !over && <div className="text-[0.875em]">{cleanShifts} clean shifts</div>}
     </div>
-  );
-}
-
-function NoteButton({ onClick, children }: { onClick: () => void; children: ReactNode }) {
-  return (
-    <button type="button" onClick={onClick} className="hud-button hud-text rounded-full px-3.5 py-1 text-[1em] font-semibold">
-      {children}
-    </button>
   );
 }
 

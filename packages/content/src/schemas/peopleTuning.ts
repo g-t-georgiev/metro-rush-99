@@ -73,6 +73,9 @@ export const PeopleTuning = z.strictObject({
       restSec: NonNegative.describe('nobody shouts twice within this'),
       apartSec: NonNegative.describe('and two people not closer together than this'),
       rangeM: Positive.describe('heard this far off'),
+      nearM: Positive.describe('full volume up to this far from the camera, which is itself some meters behind the car'),
+      leapVolume: Positive.max(4).describe('of someone who leaps: 1 is the sound as it is, and an engine drowns that'),
+      startledVolume: Positive.max(4).describe('of someone only startled'),
     })
     .describe('shouts, with the sound the pedestrian names as `voice`'),
 });
