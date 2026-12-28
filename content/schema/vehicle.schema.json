@@ -245,7 +245,9 @@
             "wagon",
             "rally",
             "van",
-            "dune"
+            "dune",
+            "police-truck",
+            "police-coupe"
           ]
         },
         "primary": {

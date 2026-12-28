@@ -171,6 +171,21 @@ const sections = {
       clearM: Positive.describe('with no other car this near, m'),
     })
     .describe('cops left behind, out of the player\'s sight; not in escape missions'),
+  reserve: z
+    .strictObject({
+      againSec: NonNegative.describe('seconds from one of them to the next'),
+      units: z
+        .array(
+          z.strictObject({
+            prefab: z.string().min(1).describe('a vehicle with the police role'),
+            cars: perHeat(z.number().int().min(0).max(4)).describe('at most this many of them are out at a time, by heat'),
+            speedFactor: Positive.describe('they chase this many times as fast as the other cops'),
+            place: z.enum(['behind', 'beside']).describe('near the player they take this place in the team, from a usual car if need be'),
+          }),
+        )
+        .describe('from streets out of sight, as far off as in catchUp'),
+    })
+    .describe('special police cars that only a hot chase brings out; not in escape missions'),
   wreck: z
     .strictObject({
       hitFactor: NonNegative.describe('how much a cop car suffers from hitting the player, times the speed of the hit'),
@@ -258,6 +273,7 @@ const TierNumbers = z.strictObject({
   team: sections.team.partial().optional(),
   nudge: sections.nudge.partial().optional(),
   catchUp: sections.catchUp.partial().optional(),
+  reserve: sections.reserve.partial().optional(),
   wreck: sections.wreck.partial().optional(),
   roadblock: sections.roadblock.partial().optional(),
   bust: sections.bust.partial().optional(),
@@ -284,6 +300,14 @@ export function policeTierNumbers<T extends Numbers & { tiers: Record<string, ob
   return out as T;
 }
 
+/** How many of each special car a game can ever need out at once, whatever the difficulty and the heat. */
+export function reservePool<T extends Numbers & { tiers: Record<string, object | undefined> }>(tuning: T): Map<string, number> {
+  const pool = new Map<string, number>();
+  for (const numbers of [tuning, ...Object.keys(tuning.tiers).map((tier) => policeTierNumbers(tuning, tier))])
+    for (const { prefab, cars } of numbers.reserve.units) pool.set(prefab, Math.max(pool.get(prefab) ?? 0, ...cars));
+  return pool;
+}
+
 /** What is wrong with one difficulty's numbers by heat. */
 function heatFaults(n: Numbers): { path: (string | number)[]; message: string }[] {
   const levels = heatLevels(n);
@@ -301,6 +325,7 @@ function heatFaults(n: Numbers): { path: (string | number)[]; message: string }[
     [['chase', 'flank', 'sideM'], n.chase.flank.sideM],
     [['corner', 'gripShare'], n.corner.gripShare],
     [['corner', 'misjudgeShare'], n.corner.misjudgeShare],
+    ...n.reserve.units.map((u, i): [string[], readonly unknown[]] => [['reserve', 'units', String(i), 'cars'], u.cars]),
   ];
   for (const [path, list] of lists) if (list.length > levels) faults.push({ path, message: `there are only ${levels} heats` });
   const heats: [(string | number)[], number][] = [

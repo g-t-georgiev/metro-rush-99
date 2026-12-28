@@ -141,6 +141,11 @@ export class PoliceState {
   }
 }
 
+/** What the tuning says about a special car; nothing for a usual one. */
+export function reserveUnit(s: Readonly<PoliceState>, p: Readonly<PoliceBrainComponent>): PoliceTuning['reserve']['units'][number] | undefined {
+  return p.reserve ? s.tuning.reserve.units.find((u) => u.prefab === p.reserve) : undefined;
+}
+
 /** Puts a cop on the chase, wherever it stands, to give up `loseAfterSec` after nobody sees the player any more. */
 export function joinChase(p: PoliceBrainComponent, loseAfterSec: number): void {
   p.chasing = true;

@@ -4,7 +4,7 @@ import { PoliceState } from './policeState';
 
 /**
  * What the police say over the radio, for the player to react to: a car is
- * sent, a roadblock stands, nobody sees the player any more. One line a step at
+ * sent, a special one comes, a roadblock stands, nobody sees the player any more. One line a step at
  * most, the one that matters most, and cars being sent only every so often.
  */
 export class PoliceRadioSystem extends System {
@@ -21,7 +21,7 @@ export class PoliceRadioSystem extends System {
     const { radio } = s.tuning;
     this.waitSec = Math.max(0, this.waitSec - ctx.dt);
     if (!s.searching) this.saidLost = false;
-    let say = s.calls.find((c) => c.kind === 'block');
+    let say = s.calls.find((c) => c.kind === 'block') ?? s.calls.find((c) => c.kind === 'special');
     if (!say && s.searching && !this.saidLost && s.hiddenSec >= radio.lostSec) {
       this.saidLost = true;
       say = { kind: 'lost', x: s.seenX, z: s.seenZ };

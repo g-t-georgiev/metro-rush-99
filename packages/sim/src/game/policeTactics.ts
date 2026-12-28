@@ -157,6 +157,8 @@ export interface ChaseRoleCandidate {
   id: number;
   dist: number;
   inSight: boolean;
+  /** The place in the team a special car takes, ahead of the usual ones. */
+  wants?: 'behind' | 'beside';
 }
 
 /**

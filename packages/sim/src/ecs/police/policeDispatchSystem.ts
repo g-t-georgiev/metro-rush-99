@@ -40,7 +40,7 @@ export class PoliceDispatchSystem extends System {
     let nearestM = dispatch.maxM;
     for (const id of cops) {
       const p = world.requireComponent(id, PoliceBrainComponent);
-      if (p.chasing || p.roadblock || p.wrecked || !world.requireComponent(id, ActiveComponent).active) continue;
+      if (p.chasing || p.roadblock || p.wrecked || p.reserve || !world.requireComponent(id, ActiveComponent).active) continue;
       const { position } = world.requireComponent(id, KinematicBodyComponent).body;
       const dist = Math.hypot(position.x - player.position.x, position.z - player.position.z);
       if (dist >= nearestM) continue;

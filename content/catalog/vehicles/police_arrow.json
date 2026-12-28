@@ -1,0 +1,36 @@
+{
+  "$schema": "../../schema/vehicle.schema.json",
+  "format": "metro-rush/vehicle",
+  "version": 1,
+  "id": "police_arrow",
+  "name": "Arrow",
+  "tagline": "Low, fast police coupe. Quick through the bends, light in a crash.",
+  "order": 720,
+  "class": "sport",
+  "roles": ["police"],
+  "physics": {
+    "drivetrain": "AWD",
+    "mass": 1380,
+    "durability": 1.05,
+    "engineForce": 25500,
+    "reverseForce": 11000,
+    "brakeForce": 31000,
+    "topSpeedMs": 68,
+    "maxSteerRad": 0.56,
+    "lateralGrip": 14.2,
+    "driftGrip": 3.6
+  },
+  "dimensions": {
+    "halfWidth": 0.98,
+    "halfHeight": 0.38,
+    "halfLength": 2.25,
+    "wheelRadius": 0.36,
+    "wheelWidth": 0.33,
+    "wheelTrackX": 0.89,
+    "wheelBaseFrontZ": -1.36,
+    "wheelBaseRearZ": 1.36
+  },
+  "suspension": {"restLength": 0.36, "springStiffness": 52000, "damperStiffness": 6300},
+  "visual": {"bodyStyle": "police-coupe", "primary": "#1c2130", "accent": "#60a5fa"},
+  "audio": {"engine": "engine.racer"}
+}

@@ -774,6 +774,66 @@
       "additionalProperties": false,
       "description": "cops left behind, out of the player's sight; not in escape missions"
     },
+    "reserve": {
+      "type": "object",
+      "properties": {
+        "againSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "seconds from one of them to the next"
+        },
+        "units": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "prefab": {
+                "type": "string",
+                "minLength": 1,
+                "description": "a vehicle with the police role"
+              },
+              "cars": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4
+                },
+                "description": "at most this many of them are out at a time, by heat"
+              },
+              "speedFactor": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "they chase this many times as fast as the other cops"
+              },
+              "place": {
+                "type": "string",
+                "enum": [
+                  "behind",
+                  "beside"
+                ],
+                "description": "near the player they take this place in the team, from a usual car if need be"
+              }
+            },
+            "required": [
+              "prefab",
+              "cars",
+              "speedFactor",
+              "place"
+            ],
+            "additionalProperties": false
+          },
+          "description": "from streets out of sight, as far off as in catchUp"
+        }
+      },
+      "required": [
+        "againSec",
+        "units"
+      ],
+      "additionalProperties": false,
+      "description": "special police cars that only a hot chase brings out; not in escape missions"
+    },
     "wreck": {
       "type": "object",
       "properties": {
@@ -2011,6 +2071,61 @@
             },
             "additionalProperties": false
           },
+          "reserve": {
+            "type": "object",
+            "properties": {
+              "againSec": {
+                "type": "number",
+                "minimum": 0,
+                "description": "seconds from one of them to the next"
+              },
+              "units": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "prefab": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "a vehicle with the police role"
+                    },
+                    "cars": {
+                      "minItems": 1,
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4
+                      },
+                      "description": "at most this many of them are out at a time, by heat"
+                    },
+                    "speedFactor": {
+                      "type": "number",
+                      "exclusiveMinimum": 0,
+                      "description": "they chase this many times as fast as the other cops"
+                    },
+                    "place": {
+                      "type": "string",
+                      "enum": [
+                        "behind",
+                        "beside"
+                      ],
+                      "description": "near the player they take this place in the team, from a usual car if need be"
+                    }
+                  },
+                  "required": [
+                    "prefab",
+                    "cars",
+                    "speedFactor",
+                    "place"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "from streets out of sight, as far off as in catchUp"
+              }
+            },
+            "additionalProperties": false
+          },
           "wreck": {
             "type": "object",
             "properties": {
@@ -2561,6 +2676,7 @@
     "team",
     "nudge",
     "catchUp",
+    "reserve",
     "wreck",
     "roadblock",
     "bust",

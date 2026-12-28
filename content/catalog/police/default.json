@@ -118,6 +118,13 @@
     "againSec": 8,
     "clearM": 14
   },
+  "reserve": {
+    "againSec": 9,
+    "units": [
+      {"prefab": "police_bulwark", "cars": [0, 0, 1], "speedFactor": 1, "place": "behind"},
+      {"prefab": "police_arrow", "cars": [0, 0, 1], "speedFactor": 1.12, "place": "beside"}
+    ]
+  },
   "wreck": {
     "hitFactor": 1,
     "staySec": 6,
@@ -193,6 +200,13 @@
       "nudge": {"againSec": 10},
       "roadblock": {"againSec": 30, "openMarginM": [0.8, 1.3], "kerbShare": 0.5, "tighter": [{"heat": 3, "againSec": 22}]},
       "catchUp": {"againSec": 10},
+      "reserve": {
+        "againSec": 14,
+        "units": [
+          {"prefab": "police_bulwark", "cars": [0, 0, 1], "speedFactor": 0.95, "place": "behind"},
+          {"prefab": "police_arrow", "cars": [0, 0, 1], "speedFactor": 1.08, "place": "beside"}
+        ]
+      },
       "hunt": {"headStartSec": 12, "cars": 3, "tipSec": 28, "tipOffM": 130, "speedMs": 15, "sightM": 42, "startM": [130, 260], "deadEndShare": 0.15}
     },
     "normal": {},
@@ -206,6 +220,13 @@
       "nudge": {"againSec": 6},
       "roadblock": {"againSec": 20, "openMarginM": [0.3, 0.5], "kerbShare": 0, "closeBesideM": 4, "tighter": [{"heat": 3, "againSec": 14}]},
       "catchUp": {"againSec": 6},
+      "reserve": {
+        "againSec": 6,
+        "units": [
+          {"prefab": "police_bulwark", "cars": [0, 0, 2], "speedFactor": 1, "place": "behind"},
+          {"prefab": "police_arrow", "cars": [0, 0, 1], "speedFactor": 1.15, "place": "beside"}
+        ]
+      },
       "hunt": {"headStartSec": 6, "cars": 5, "tipSec": 17, "tipOffM": 60, "areaM": 110, "speedMs": 19, "sightM": 58, "startM": [70, 150], "deadEndShare": 0.65}
     }
   }

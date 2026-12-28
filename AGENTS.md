@@ -555,6 +555,11 @@ skill says something else, these rules win:
   Whom the player races is `racing` on a map marker (`collectMinimapMarkers`: rivals of a running event, the street
   racer picked, the players of an online race). Both maps draw it as a pink diamond, `drawRacerMark`
   (`src/ui/minimap/racerMark.ts`); all other marks are round.
+  Heavier and faster police cars come only in a hot chase: `reserve` in the police JSON names each one's vehicle, how
+  many are out by heat, their speed and their place in the team (`letSpecialsIn` in `policeTeamSystem.ts`).
+  `PoliceReserveSystem` brings them and sends them away out of sight; till then they are inactive. They carry
+  `PoliceBrainComponent.reserve`, come after all other cops in every list and stay out of patrols' standby, roadblocks,
+  dispatch and escapes. Whoever puts a police car somewhere unseen does it with `UnseenStreets`.
   `PoliceRecoverySystem` puts cops left behind back on a street out of sight
   (or drops them when enough others are near) and wrecked ones back on patrol;
   it never moves a car in view. A wrecked cop (`PoliceBrainComponent.wrecked`)

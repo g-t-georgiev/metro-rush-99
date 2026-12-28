@@ -13,6 +13,7 @@ import {
 import { PoliceBustSystem } from '../ecs/policeBustSystem';
 import { FreeRoamSystem } from '../ecs/freeRoamSystem';
 import { PoliceRecoverySystem } from '../ecs/policeRecoverySystem';
+import { PoliceReserveSystem } from '../ecs/police/policeReserveSystem';
 import { RoamerChallengeCandidate, RoamerChallengeState, RoamerDirectorSystem, RoamerTelemetrySummary } from '../ecs/roamerSystem';
 import {
   ActiveComponent,
@@ -235,6 +236,7 @@ export class Simulation {
       .addFixedSystem(new PropSimulationSystem())
       .addFixedSystem(this.traffic)
       .addFixedSystem(this.recovery)
+      .addFixedSystem(new PoliceReserveSystem(this.police))
       .addFixedSystem(this.police)
       .addFixedSystem(this.rivals)
       .addFixedSystem(this.roamers)

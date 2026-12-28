@@ -91,7 +91,7 @@ export class PoliceRoadblockSystem extends System {
     for (const id of cops) {
       const brain = world.requireComponent(id, PoliceBrainComponent);
       const behind = brain.role === 'blocker';
-      if (brain.roadblock || (brain.chasing && !behind) || !world.requireComponent(id, ActiveComponent).active) continue;
+      if (brain.roadblock || brain.reserve || (brain.chasing && !behind) || !world.requireComponent(id, ActiveComponent).active) continue;
       const { position } = world.requireComponent(id, KinematicBodyComponent).body;
       if (Math.hypot(position.x - player.position.x, position.z - player.position.z) < rules.callInM) continue;
       if (inView(position.x, position.z)) continue;

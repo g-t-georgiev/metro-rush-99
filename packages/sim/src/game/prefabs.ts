@@ -103,6 +103,8 @@ export interface AgentDresser {
  * about behaviour.
  */
 export class EntityFactory {
+  private patrolLanes: ReturnType<typeof laneStarts> | null = null;
+
   constructor(
     private readonly ecs: ECSWorld,
     /** Adds the entities' looks; null for a headless simulation (the game server, tests). */
@@ -118,6 +120,7 @@ export class EntityFactory {
     this.spawnPedestrians();
     this.spawnCrowds();
     this.spawnCrosswalkPedestrians(roadGraph);
+    this.spawnPoliceReserve(roadGraph);
   }
 
   public spawnTraffic(roadGraph: CityRoadGraph): EntityId[] {
@@ -164,10 +167,9 @@ export class EntityFactory {
   }
 
   public spawnPolice(roadGraph: CityRoadGraph): EntityId[] {
-    const nodes = openNodes(roadGraph).filter(isPatrolNode);
     const ids: EntityId[] = [];
-    if (nodes.length === 0) return ids;
-    const starts = laneStarts(roadGraph, nodes, patrolWays);
+    const starts = this.patrolStarts(roadGraph);
+    if (!starts) return ids;
     this.population.police.forEach((spec, i) => {
       const start = starts(i, i * 7 + 3);
       const eid = this.ecs.createEntity();
@@ -187,6 +189,38 @@ export class EntityFactory {
       ids.push(eid);
     });
     return ids;
+  }
+
+  /** Where police cars start, one after the other; null in a city with no streets for them. */
+  private patrolStarts(roadGraph: CityRoadGraph): ReturnType<typeof laneStarts> | null {
+    if (this.patrolLanes) return this.patrolLanes;
+    const nodes = openNodes(roadGraph).filter(isPatrolNode);
+    return nodes.length === 0 ? null : (this.patrolLanes = laneStarts(roadGraph, nodes, patrolWays));
+  }
+
+  /** The special police cars wait switched off, each in a lane of its own; PoliceReserveSystem brings them. */
+  public spawnPoliceReserve(roadGraph: CityRoadGraph): EntityId[] {
+    const starts = this.patrolStarts(roadGraph);
+    if (!starts) return [];
+    return this.population.policeReserve.map((spec, k) => {
+      const i = this.population.police.length + k;
+      const start = starts(i, i * 7 + 3);
+      const eid = this.ecs.createEntity();
+      this.addVehicleParts(eid, {
+        body: makeBody(start.x, restRideHeight(spec), start.z, spec.mass, POLICE_RADIUS, spec, start.headingRad),
+        spec,
+        tint: [1, 1, 1, 1],
+        reflectStrength: 0.35,
+        shadowAlpha: 0.55,
+        shadow: vehicleShadow(spec),
+        active: false,
+      });
+      this.ecs
+        .addComponent(eid, RouteFollowerComponent, new RouteFollowerComponent(start.from, start.to))
+        .addComponent(eid, PoliceBrainComponent, new PoliceBrainComponent(spec.id))
+        .addComponent(eid, SlipstreamComponent, new SlipstreamComponent('police'));
+      return eid;
+    });
   }
 
   /** Rivals start parked and inactive; a race mission switches them on. */

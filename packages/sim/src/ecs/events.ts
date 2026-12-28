@@ -81,7 +81,7 @@ export class PoliceSpottedEvent {
 }
 
 /** What the police radio tells: one more car is sent, a roadblock is set up, they lost sight of the player, or somebody reports one who hides. */
-export type PoliceRadioKind = 'sent' | 'block' | 'lost' | 'tip';
+export type PoliceRadioKind = 'sent' | 'special' | 'block' | 'lost' | 'tip';
 
 /** The police said something over the radio this step. */
 export class PoliceRadioEvent {

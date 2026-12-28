@@ -1,7 +1,7 @@
 import { ECSWorld, System, SystemContext } from '@metro/shared';
 import { computeHeatLevel } from '../../game/policeTactics';
 import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent, VehicleInputComponent } from '../components';
-import { KEEPS_PLACE, LEVEL_APART_M, PoliceState } from './policeState';
+import { KEEPS_PLACE, LEVEL_APART_M, PoliceState, reserveUnit } from './policeState';
 
 /** Keeps a chase going or ends it: what one cop sees the others know, with nobody seeing the player the clock runs, and the heat grows with the chase. */
 export class PoliceHeatSystem extends System {
@@ -56,7 +56,7 @@ export class PoliceHeatSystem extends System {
         if (p.chasing && !p.roadblock) {
           // One on another level is out of the team's reach, however near on the map.
           const reachM = distToPlayer + (Math.abs(player.position.y - position.y) > LEVEL_APART_M ? s.tuning.team.rangeM * KEEPS_PLACE : 0);
-          s.chaseCandidates.push({ id, dist: reachM, inSight: p.playerInSight });
+          s.chaseCandidates.push({ id, dist: reachM, inSight: p.playerInSight, wants: reserveUnit(s, p)?.place });
         } else if (p.roadblock) {
           p.role = 'blocker';
         } else {

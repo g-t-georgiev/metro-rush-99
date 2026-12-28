@@ -9,13 +9,15 @@ import {
   pickOne,
   pickWeighted,
   RacerCharacter,
+  reservePool,
   PedestrianPrefab,
   sampleRange,
   Theme,
   TrafficProfile,
 } from '@metro/content';
-import { buildVehicleRoster, VehicleArchetypeSpec } from '../vehicles';
+import { buildVehicleRoster, findVehicleSpec, isPoliceCar, VehicleArchetypeSpec } from '../vehicles';
 import { DEFAULT_LEVEL_ID, getLevel } from './levels';
+import { POLICE_TUNING } from './policeTuning';
 import { racerCharacter } from './racerCharacters';
 import { DEFAULT_THEME_ID, getTheme, resolveColorRef } from './themes';
 import { PEOPLE_TUNING } from './peopleTuning';
@@ -89,6 +91,8 @@ export interface WalkerSpawn extends PedestrianLook {
 export interface ResolvedPopulation {
   traffic: TrafficSpawn[];
   police: VehicleArchetypeSpec[];
+  /** Special police cars that only a hot chase brings out; none where there are no police. */
+  policeReserve: VehicleArchetypeSpec[];
   rivals: RivalSpawn[];
   /** One car per `tail` mission or step. */
   tailTargets: TailTargetSpawn[];
@@ -130,6 +134,7 @@ export function resolvePopulation(level: Level, catalog: ContentCatalog, theme?:
 
   const police: VehicleArchetypeSpec[] = [];
   if (pop.police) for (let i = 0; i < pop.police.count; i++) police.push(vehicle(pop.police.prefab));
+  const policeReserve = police.length > 0 ? [...reservePool(POLICE_TUNING)].flatMap(([prefab, cars]) => new Array<VehicleArchetypeSpec>(cars).fill(policeCar(prefab))) : [];
 
   const rivals: RivalSpawn[] = (pop.rivals ?? []).map((r) => ({ name: r.name, spec: vehicle(r.prefab), speedMs: r.speedMs, carClass: r.class ?? null, character: racerCharacter(r.character) }));
 
@@ -171,7 +176,14 @@ export function resolvePopulation(level: Level, catalog: ContentCatalog, theme?:
     }
   }
 
-  return { traffic, police, rivals, tailTargets, walkers, crowd, crossers };
+  return { traffic, police, policeReserve, rivals, tailTargets, walkers, crowd, crossers };
+}
+
+/** From the game's own catalog: a level pack need not know the special cars. */
+function policeCar(prefab: string): VehicleArchetypeSpec {
+  const spec = findVehicleSpec(prefab);
+  if (!spec || !isPoliceCar(spec)) throw new Error(`The police tuning names "${prefab}", which is no police car`);
+  return spec;
 }
 
 /** Has some of the walkers go in twos and threes. Its own dice, so the rest of the city stays as it was. */
@@ -221,7 +233,7 @@ export function populationPedestrianLooks(pop: ResolvedPopulation): PedestrianLo
 /** Every distinct vehicle in a population, for mesh upload. */
 export function populationVehicles(pop: ResolvedPopulation): VehicleArchetypeSpec[] {
   const byId = new Map<string, VehicleArchetypeSpec>();
-  for (const s of [...pop.traffic.map((t) => t.spec), ...pop.police, ...pop.rivals.map((r) => r.spec), ...pop.tailTargets.map((t) => t.spec)]) byId.set(s.id, s);
+  for (const s of [...pop.traffic.map((t) => t.spec), ...pop.police, ...pop.policeReserve, ...pop.rivals.map((r) => r.spec), ...pop.tailTargets.map((t) => t.spec)]) byId.set(s.id, s);
   return [...byId.values()];
 }
 
