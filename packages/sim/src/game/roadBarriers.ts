@@ -175,6 +175,28 @@ export class RoadBarriers {
     if (!p.stored && !inView(p.position.x, p.position.z)) p.stored = true;
   }
 
+  /** Notes which are out and where, for a rewind; `out` is reused. */
+  public keep(out: number[]): void {
+    this.props.forEach((p, i) => {
+      out[i * 5] = p.stored ? 1 : 0;
+      out[i * 5 + 1] = p.homePosition.x;
+      out[i * 5 + 2] = p.homePosition.z;
+      out[i * 5 + 3] = p.homeRotation.y;
+      out[i * 5 + 4] = p.homeRotation.w;
+    });
+  }
+
+  /** Has them out, and in store, as noted. Where each lies is for the props' own rewind. */
+  public putBack(was: readonly number[]): void {
+    this.props.forEach((p, i) => {
+      p.stored = was[i * 5] === 1;
+      p.homePosition.x = was[i * 5 + 1];
+      p.homePosition.z = was[i * 5 + 2];
+      p.homeRotation.y = was[i * 5 + 3];
+      p.homeRotation.w = was[i * 5 + 4];
+    });
+  }
+
   /** Takes them all back at once, for a fresh start. */
   public clear(): void {
     for (const p of this.props) p.stored = true;

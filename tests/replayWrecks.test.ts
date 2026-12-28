@@ -9,7 +9,7 @@ import { RemoteVehicleComponent } from '../src/ecs/presentationComponents';
 import { spawnRemoteCar } from '../src/ecs/systems';
 import { showDamage } from '../src/ecs/wreckLook';
 import type { GPUMesh } from '../src/engine/renderer';
-import { replayWreckSmoke } from '../src/game/policeSmoke';
+import { replayWreckSmoke } from '../src/game/damageSmoke';
 
 const DT = 1 / 60;
 

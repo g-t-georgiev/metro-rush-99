@@ -109,7 +109,7 @@ export class Simulation {
   public readonly police: PolicePursuitSystem;
   /** "Busted"; its `enabled` says whether the rule is on at all. */
   public readonly bust: PoliceBustSystem;
-  private readonly recovery: PoliceRecoverySystem;
+  public readonly recovery: PoliceRecoverySystem;
   private readonly freeRoam = new FreeRoamSystem();
   public readonly rivals: RivalRaceSystem;
   public readonly roamers: RoamerDirectorSystem;

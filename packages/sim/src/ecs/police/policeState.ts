@@ -82,6 +82,8 @@ export class PoliceState {
   public readonly calls: { kind: PoliceRadioKind; x: number; z: number }[] = [];
   /** The roadblock currently set up ahead of the player, if any. */
   public roadblock: ActiveRoadblock | null = null;
+  /** Seconds until the next one may be set up. */
+  public roadblockRestSec = 4;
   /**
    * Set while an escape mission is current: this many cops hunt the player
    * from the moment the mission starts, interceptor or not.

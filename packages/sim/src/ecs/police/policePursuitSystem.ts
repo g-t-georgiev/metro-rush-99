@@ -153,9 +153,9 @@ export class PolicePursuitSystem extends System {
   }
 
   /**
-   * After a rewind, which puts cars back but not what the police know: the
-   * chase and its heat go on. Everyone picks their way afresh, and a roadblock
-   * whose cars no longer stand where they were put is over.
+   * After a rewind, which puts back the cars, the chase, its heat and its
+   * roadblock (`RewindMemory`): everyone picks their way afresh, and a
+   * roadblock whose cars do not stand where they were put is over.
    */
   public afterRewind(world: ECSWorld): void {
     const { state: s } = this;

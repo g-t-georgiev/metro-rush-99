@@ -14,8 +14,6 @@ import { PoliceState } from './policeState';
 /** Sets up roadblocks ahead of the player and lifts them again. */
 export class PoliceRoadblockSystem extends System {
   public readonly name = 'PoliceRoadblockSystem';
-  /** Seconds until the next roadblock may be set up. */
-  private roadblockCooldown = 4;
   private readonly sightScratch: StaticCollider[] = [];
 
   constructor(private readonly state: PoliceState) {
@@ -44,7 +42,7 @@ export class PoliceRoadblockSystem extends System {
     // Without a camera (a server, a test) nobody is watching.
     const inView = (x: number, z: number): boolean =>
       s.frustum !== null && isSpotVisibleToPlayer(city, s.frustum, player.position.x, player.position.z, x, z, this.sightScratch);
-    this.roadblockCooldown = Math.max(0, this.roadblockCooldown - dt);
+    s.roadblockRestSec = Math.max(0, s.roadblockRestSec - dt);
 
     const block = s.roadblock;
     if (block) {
@@ -72,9 +70,9 @@ export class PoliceRoadblockSystem extends System {
 
     // What is left of the last one goes once nobody sees it.
     city.roadBarriers?.clearUnseen(inView);
-    if (!s.anyChasing || s.searching || s.heatLevel < s.tuning.roadblock.minHeat || this.roadblockCooldown > 0) return;
+    if (!s.anyChasing || s.searching || s.heatLevel < s.tuning.roadblock.minHeat || s.roadblockRestSec > 0) return;
     // Try again shortly if there's nowhere to put one right now.
-    this.roadblockCooldown = 2;
+    s.roadblockRestSec = 2;
     const speed = Math.hypot(player.velocity.x, player.velocity.z);
     const rules = roadblockAt(s.tuning, s.heatLevel);
     if (speed < rules.minSpeedMs) return;
@@ -128,7 +126,7 @@ export class PoliceRoadblockSystem extends System {
     }
     s.calls.push({ kind: 'block', x: site.x, z: site.z });
     s.roadblock = { site, cops: available, slots, age: 0 };
-    this.roadblockCooldown = rules.againSec;
+    s.roadblockRestSec = rules.againSec;
   }
 }
 

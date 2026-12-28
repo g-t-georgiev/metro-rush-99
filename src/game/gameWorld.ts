@@ -64,7 +64,7 @@ import { AgentCrashEvent, AgentPropSmashEvent, HonkEvent, PoliceRadioEvent, Shou
 import { PEOPLE_TUNING } from '@metro/sim/game/content/peopleTuning';
 import { honkVolume } from '@metro/sim/game/honkRules';
 import { policeRadioLine } from './policeRadio';
-import { policeSmoke, replayWreckSmoke } from './policeSmoke';
+import { playerSmoke, policeSmoke, replayWreckSmoke, REWIND_PACE, rewindSmoke } from './damageSmoke';
 import { collectWorldSounds, musicIntensity } from './worldSounds';
 import { findStation } from './content/stations';
 import { AudioPreference } from './services/AudioPreference';
@@ -1755,8 +1755,9 @@ export class GameWorld {
         this.lastPropsSmashed = this.vehicle.propsSmashed;
         this.emitTelemetry();
       } else {
-        this.sim.stepRewind(dt, 2.5);
-        this.particles.stepReverse(dt);
+        this.sim.stepRewind(dt, REWIND_PACE);
+        rewindSmoke(this.ecs, this.vehicle, this.camera.position, this.puffSmokeBack);
+        this.particles.stepReverse(dt * REWIND_PACE);
         this.particles.upload(this.renderer);
         this.city.updateVisuals(this.elapsedTime);
         this.city.updatePropInstances(1);
@@ -1919,18 +1920,7 @@ export class GameWorld {
     }
     this.playerVisual.bodyRenderItem.mudGrime = this.mudGrime;
 
-    if ((v.health < 72 || v.engineHeat > 0.65 || v.engineHealth < 85) && Math.random() < 0.45) {
-      const fwd = vec3.create();
-      quat.getForward(fwd, v.rotation);
-      const integrityFrac = Math.min(v.health, v.engineHealth) / v.maxHealth;
-      this.particles.spawnDamageSmoke(
-        v.position.x + fwd.x * (v.config.halfLength * 0.6),
-        v.position.y + 0.3,
-        v.position.z + fwd.z * (v.config.halfLength * 0.6),
-        v.engineHeat > 0.85 ? Math.min(integrityFrac, 0.35) : integrityFrac,
-      );
-    }
-
+    playerSmoke(v, this.puffDamageSmoke);
     policeSmoke(this.ecs, this.camera.position, this.puffDamageSmoke);
 
     if (v.isNitroActive && Math.random() < 0.85) {
@@ -2088,6 +2078,8 @@ export class GameWorld {
   };
 
   private readonly radioFwd = vec3.create();
+  private readonly puffSmokeBack = (x: number, y: number, z: number, healthRatio: number): void => this.particles.spawnDamageSmokeEnd(x, y, z, healthRatio);
+
   private readonly puffDamageSmoke = (x: number, y: number, z: number, healthRatio: number): void => this.particles.spawnDamageSmoke(x, y, z, healthRatio);
 
   private applyReplayPoses(_timeSec: number): void {
