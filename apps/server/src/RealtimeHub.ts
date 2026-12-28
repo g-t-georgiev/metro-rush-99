@@ -24,6 +24,10 @@ import { AuthorityLevelLookup, AuthorityRoom, contentAuthorityLevel } from './au
 import { isConditioned, LinkConditioner, LinkConditionerDeps, NO_CONDITIONS } from './linkConditioner';
 import { RaceRoom } from './race/RaceRoom';
 import { contentRaceTrack, RaceTrackLookup } from './race/raceTrack';
+import { contentDuelFinish, type DuelFinishLookup } from './race/duelFinish';
+import { DuelRoom } from './race/DuelRoom';
+import { RACER_TUNING } from '@metro/sim/game/content/racerTuning';
+import { quat, vec3 } from '@metro/sim/engine/math';
 
 /** Car states are sent many times a second and the next one replaces a lost one: they may be dropped. */
 function isUnreliable(type: string): boolean {
@@ -157,6 +161,8 @@ export interface RealtimeHubOptions {
   conditionerDeps?: LinkConditionerDeps;
   /** Where races find their missions; the game's bundled levels by default. */
   raceTracks?: RaceTrackLookup;
+  /** Where two players who met on the road race to (the level's own streets when absent). */
+  duelFinish?: DuelFinishLookup;
   /** Called once per finished race, e.g. to save it. */
   onRaceFinished?: (record: RaceRecordDTO) => void;
   /** Server clock for races; `Date.now` by default. */
@@ -188,10 +194,20 @@ interface RoomState {
   levelId: string | null;
   peers: Map<string, ClientSession>;
   race: RaceRoom;
+  /** Races between two of its players who met on the road. */
+  duels: DuelRoom;
   /** The race changed since it was last sent to the room. */
   raceDirty: boolean;
   /** The room's cars, when the server runs them. */
   sim: AuthorityRoom | null;
+}
+
+const forward = vec3.create();
+
+/** Tells the room's duels where a car is and which way it faces. */
+function duelCarState(room: RoomState, peerId: string, at: PeerVehicleSnapshot['position'], rotation: PeerVehicleSnapshot['rotation'], ghosted: boolean, now: number): void {
+  quat.getForward(forward, rotation);
+  room.duels.carState(peerId, { x: at.x, z: at.z, fwdX: forward.x, fwdZ: forward.z, ghosted }, now);
 }
 
 /** A level id as content names them; null for anything else. */
@@ -481,6 +497,7 @@ export class RealtimeHub {
 
         room.peers.set(session.peerId, session);
         room.race.join(session.peerId, name, color);
+        room.duels.join(session.peerId, name);
 
         this.send(session, {
           type: 'room:welcome',
@@ -557,12 +574,14 @@ export class RealtimeHub {
         };
         session.lastSnapshot = verifiedSnapshot;
         room.race.carState(session.peerId, s.position.x, s.position.z, this.now());
+        duelCarState(room, session.peerId, s.position, s.rotation, s.ghosted === true, this.now());
         this.broadcastRelevantState(room, session, verifiedSnapshot);
         return;
       }
 
       case 'race:select': {
         const room = session.roomId ? this.rooms.get(session.roomId) : undefined;
+        if (msg.ifNone === true && room?.race.track) return;
         if (room && typeof msg.levelId === 'string' && typeof msg.missionId === 'string' && onRoomLevel(room, msg.levelId)) {
           room.race.select(msg.levelId, msg.missionId, msg.mode === 'pursuit' ? 'pursuit' : 'race');
         }
@@ -574,6 +593,24 @@ export class RealtimeHub {
         if (room && typeof msg.levelId === 'string') {
           room.race.setReady(session.peerId, msg.ready === true, msg.levelId, this.now(), typeof msg.vehicleId === 'string' ? msg.vehicleId : undefined);
         }
+        return;
+      }
+
+      case 'duel:ask': {
+        const room = session.roomId ? this.rooms.get(session.roomId) : undefined;
+        if (room && typeof msg.targetPeerId === 'string') room.duels.ask(session.peerId, msg.targetPeerId, this.now());
+        return;
+      }
+
+      case 'duel:answer': {
+        const room = session.roomId ? this.rooms.get(session.roomId) : undefined;
+        room?.duels.answer(session.peerId, msg.yes === true, this.now(), msg.busy === true);
+        return;
+      }
+
+      case 'duel:leave': {
+        const room = session.roomId ? this.rooms.get(session.roomId) : undefined;
+        room?.duels.giveUp(session.peerId, this.now());
         return;
       }
 
@@ -635,6 +672,7 @@ export class RealtimeHub {
     room.peers.delete(session.peerId);
     for (const peer of room.peers.values()) peer.relevantPeers.delete(session.peerId);
     room.race.leave(session.peerId, this.now());
+    room.duels.leave(session.peerId, this.now());
     room.sim?.remove(session.peerId);
     if (room.peers.size === 0) {
       this.rooms.delete(roomId);
@@ -664,6 +702,7 @@ export class RealtimeHub {
         continue;
       }
 
+      const opponent = room.duels.opponentOf(recipient.peerId);
       const candidates: RelevancyCandidate[] = [];
       for (const other of room.peers.values()) {
         if (other.peerId === recipient.peerId) continue;
@@ -676,7 +715,7 @@ export class RealtimeHub {
                 z: snap.position.z,
                 vx: snap.velocity.x,
                 vz: snap.velocity.z,
-                pinned: false,
+                pinned: other.peerId === opponent,
               }
             : { peerId: other.peerId, x: 0, z: 0, vx: 0, vz: 0, pinned: true },
         );
@@ -732,20 +771,30 @@ export class RealtimeHub {
         },
         onFinished: (record) => this.options.onRaceFinished?.(record),
       }),
+      duels: new DuelRoom(RACER_TUNING.duel, (asker, other) =>
+        room.levelId ? (this.options.duelFinish ?? contentDuelFinish)(room.levelId, asker, other) : null,
+      ),
     };
     return room;
   }
 
   private tickRaces(): void {
     const now = this.now();
-    for (const room of this.rooms.values()) room.race.tick(now);
+    for (const room of this.rooms.values()) {
+      room.race.tick(now);
+      room.duels.tick(now, room.race.phase !== 'lobby');
+    }
     this.flushRaces();
   }
 
-  /** Sends each changed race to its room, once however many things changed. */
+  /** Sends each changed race to its room, and each changed duel to its two players, once however many things changed. */
   public flushRaces(): void {
     const now = this.now();
     for (const room of this.rooms.values()) {
+      for (const peerId of room.duels.takeChanged()) {
+        const peer = room.peers.get(peerId);
+        if (peer) this.send(peer, { type: 'duel:state', roomId: room.roomId, duel: room.duels.stateFor(peerId, now) });
+      }
       if (!room.raceDirty) continue;
       room.raceDirty = false;
       this.broadcastRoom(room, { type: 'race:state', roomId: room.roomId, race: room.race.snapshot(now) });
@@ -788,6 +837,7 @@ export class RealtimeHub {
           this.send(peer, { type: 'sim:state', roomId: room.roomId, state: peer.simEncoder.encode(cars, room.sim.worldTime) });
           continue;
         }
+        const opponent = room.duels.opponentOf(peer.peerId);
         const candidates: RelevancyCandidate[] = [];
         for (const c of cars) {
           if (c.peerId === peer.peerId) continue;
@@ -797,7 +847,7 @@ export class RealtimeHub {
             z: c.s.position[2],
             vx: c.s.velocity[0],
             vz: c.s.velocity[2],
-            pinned: false,
+            pinned: c.peerId === opponent,
           });
         }
         peer.relevantPeers = selectRelevantPeersFor(
@@ -813,7 +863,12 @@ export class RealtimeHub {
         const visible = cars.filter((c) => c.peerId === peer.peerId || peer.relevantPeers.has(c.peerId));
         this.send(peer, { type: 'sim:state', roomId: room.roomId, state: peer.simEncoder.encode(visible, room.sim.worldTime) });
       }
-      for (const car of cars) room.race.carState(car.peerId, car.s.position[0], car.s.position[2], now);
+      for (const car of cars) {
+        const [x, y, z] = car.s.position;
+        const [qx, qy, qz, qw] = car.s.rotation;
+        room.race.carState(car.peerId, x, z, now);
+        duelCarState(room, car.peerId, { x, y, z }, { x: qx, y: qy, z: qz, w: qw }, Boolean(car.ghost), now);
+      }
     }
     if (send) this.flushRaces();
   }

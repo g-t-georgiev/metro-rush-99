@@ -18,18 +18,9 @@ import {
 } from '@metro/shared';
 import { advanceGates, forgetApproach, GateProgress, newGateProgress, RaceCourse, raceCourse, resetGateProgress } from '@metro/sim/game/raceGates';
 import { vehicleFitsClass } from '@metro/sim/game/vehicles';
+import { MoveBudget } from './moveBudget';
 import type { RaceTrack, RaceTrackLookup } from './raceTrack';
 
-/** No car goes faster than this (400 km/h); a jump between two states that needs more is not driving. */
-export const MAX_PLAUSIBLE_SPEED_MS = 110;
-/**
- * Distance a car may cover is a budget that refills at top speed, up to one
- * second's worth plus this slack. States that arrive in a burst (a stalled
- * client catching up) spend it without being refused; a jump of hundreds of
- * metres cannot.
- */
-const MOVE_SLACK_M = 20;
-const MOVE_BUDGET_MAX_M = MAX_PLAUSIBLE_SPEED_MS * 1 + MOVE_SLACK_M;
 /** After a refused state, checkpoints do not count for this long, so a jump cannot land a car on one. */
 export const QUARANTINE_MS = 3000;
 
@@ -47,8 +38,7 @@ interface Racer {
   flags: number;
   /** Last accepted position and when the server got it. */
   last: { x: number; z: number; at: number } | null;
-  /** Metres the car may still move before a state counts as a jump (see MOVE_BUDGET_MAX_M). */
-  moveBudget: number;
+  moveBudget: MoveBudget;
   quarantineUntil: number;
   role: RacerRole;
   /** Ground speed from the accepted positions, smoothed over about a quarter second. */
@@ -112,7 +102,7 @@ export class RaceRoom {
       dnf: false,
       flags: 0,
       last: null,
-      moveBudget: MOVE_BUDGET_MAX_M,
+      moveBudget: new MoveBudget(),
       quarantineUntil: 0,
       role: 'racer',
       speedMs: 0,
@@ -172,9 +162,7 @@ export class RaceRoom {
 
     const dt = Math.max(0, now - prev.at) / 1000;
     const moved = Math.hypot(x - prev.x, z - prev.z);
-    r.moveBudget = Math.min(MOVE_BUDGET_MAX_M, r.moveBudget + MAX_PLAUSIBLE_SPEED_MS * dt);
-    if (moved > r.moveBudget) {
-      r.moveBudget = MOVE_BUDGET_MAX_M;
+    if (!r.moveBudget.spend(moved, dt)) {
       r.flags++;
       r.quarantineUntil = now + QUARANTINE_MS;
       this.changed();
@@ -182,7 +170,6 @@ export class RaceRoom {
       if (this.mode === 'pursuit' && r.role === 'robber') this.endPursuit(now, 'busted');
       return;
     }
-    r.moveBudget -= moved;
     if (dt > 0) {
       // States come in bursts and gaps; a long gap says nothing about the speed before it.
       r.speedMs = dt > 0.5 ? moved / dt : r.speedMs + (moved / dt - r.speedMs) * Math.min(1, dt / 0.25);
@@ -253,7 +240,7 @@ export class RaceRoom {
           // Positions from the grid count from GO.
           for (const r of this.racers.values()) {
             r.last = null;
-            r.moveBudget = MOVE_BUDGET_MAX_M;
+            r.moveBudget.refill();
           }
           this.changed();
         }

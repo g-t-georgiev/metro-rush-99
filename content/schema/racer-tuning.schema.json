@@ -388,6 +388,51 @@
           "type": "number",
           "minimum": 0,
           "description": "and this much more for each point of aggression"
+        },
+        "online": {
+          "type": "object",
+          "properties": {
+            "inviteM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "another player this near can be asked, m"
+            },
+            "lagM": {
+              "type": "number",
+              "minimum": 0,
+              "description": "the server allows this much more, as cars move on while a message travels, m"
+            },
+            "answerSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "they have this long to answer, s"
+            },
+            "againSec": {
+              "type": "number",
+              "minimum": 0,
+              "description": "after a no, or no answer, the same player cannot be asked by the same one for this long, s"
+            },
+            "countSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "the count before the race, while both drive on, s"
+            },
+            "jumpM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "a car put this much nearer to the finish other than by driving has lost, m"
+            }
+          },
+          "required": [
+            "inviteM",
+            "lagM",
+            "answerSec",
+            "againSec",
+            "countSec",
+            "jumpM"
+          ],
+          "additionalProperties": false,
+          "description": "a race between two players who met on the road; its finish and its longest time are those above"
         }
       },
       "required": [
@@ -408,10 +453,11 @@
         "cornerMs2",
         "cornerSkillMs2",
         "aggression",
-        "aggressionSkill"
+        "aggressionSkill",
+        "online"
       ],
       "additionalProperties": false,
-      "description": "a race against a street racer"
+      "description": "a race against a street racer or another player"
     }
   },
   "required": [

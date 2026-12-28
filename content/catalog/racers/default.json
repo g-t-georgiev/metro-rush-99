@@ -40,6 +40,7 @@
     "cornerMs2": 6.8,
     "cornerSkillMs2": 4.2,
     "aggression": 0.7,
-    "aggressionSkill": 0.5
+    "aggressionSkill": 0.5,
+    "online": {"inviteM": 58, "lagM": 40, "answerSec": 12, "againSec": 30, "countSec": 3, "jumpM": 15}
   }
 }

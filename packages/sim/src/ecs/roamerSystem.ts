@@ -1,3 +1,4 @@
+import { pickStreetFinish } from '../game/streetFinish';
 import { ECSWorld, EntityId, System, SystemContext } from '@metro/shared';
 import { clamp, type Vec3, vec3 } from '../engine/math';
 import { AgentPhysicsBody, restRideHeight, StaticCollider } from '../engine/physics';
@@ -192,34 +193,11 @@ export class RoamerDirectorSystem extends System {
     const brain = world.requireComponent(roamerId, RoamerBrainComponent);
     const kin = world.requireComponent(roamerId, KinematicBodyComponent);
 
-    const nodes = city.roadGraph.nodes;
-    const minDist = clamp(city.halfExtent * DUEL.nearShare, ...DUEL.nearM);
-    const maxDist = clamp(city.halfExtent * DUEL.farShare, ...DUEL.farM);
     const pHeading = vehicleHeading(player);
-    const pFwdX = -Math.sin(pHeading);
-    const pFwdZ = -Math.cos(pHeading);
-
-    let finishNode = -1;
-    let bestScore = -Infinity;
-    for (let i = 0; i < nodes.length; i++) {
-      const n = nodes[i];
-      if (n.neighbors.length === 0 || (n.y ?? 0) >= 0.3) continue;
-      const dx = n.x - player.position.x;
-      const dz = n.z - player.position.z;
-      const d = Math.hypot(dx, dz);
-      if (d < minDist || d > maxDist) continue;
-      const ahead = (dx / d) * pFwdX + (dz / d) * pFwdZ;
-      const score = ahead * 2.0 + (1 - Math.abs(d - (minDist + maxDist) * 0.5) / maxDist);
-      if (score > bestScore) {
-        bestScore = score;
-        finishNode = n.id;
-      }
-    }
-
-    if (finishNode < 0) return false;
-    const goal = nodes[finishNode];
+    const goal = pickStreetFinish(city.roadGraph, city.halfExtent, player.position.x, player.position.z, -Math.sin(pHeading), -Math.cos(pHeading), DUEL);
+    if (!goal) return false;
     brain.challenged = true;
-    brain.destNodeId = finishNode;
+    brain.destNodeId = goal.id;
     brain.route = planRoadRoute(city.roadGraph, kin.body.position.x, kin.body.position.z, goal.x, goal.z);
     brain.routeIndex = 0;
     brain.currentLateralOffsetM = 0;

@@ -15,8 +15,6 @@ import {
   RadarView,
 } from '../ui/minimap/radarMath';
 
-import type { RoamerChallengeState } from '@metro/sim/ecs/roamerSystem';
-
 interface Minimap2DProps {
   /** Drawn this wide, CSS pixels. */
   sizePx: number;
@@ -30,7 +28,8 @@ interface Minimap2DProps {
   gpsPath?: RoutePoint[];
   remotePeers: MinimapPeerPose[];
   aiMarkers: MinimapAgentMarker[];
-  roamerChallenge?: RoamerChallengeState | null;
+  /** Where a race met on the road ends. */
+  streetFinish?: { x: number; z: number } | null;
 }
 
 /** The map is drawn in this many units across, whatever its size on screen. */
@@ -221,9 +220,7 @@ function drawRadar(
   const activeGoal =
     mission.targetPosition && mission.status === 'active'
       ? mission.targetPosition
-      : p.roamerChallenge?.status === 'active'
-        ? { x: p.roamerChallenge.finishX, z: p.roamerChallenge.finishZ }
-        : null;
+      : (p.streetFinish ?? null);
 
   if (gpsPath && gpsPath.length >= 2) {
     ctx.save();
@@ -304,9 +301,9 @@ function drawRadar(
     if (isInsideRadar(view, m, -4)) drawRacerMark(ctx, m.x, m.y, 6);
   }
 
-  // Roamer challenge finish ring
-  if (p.roamerChallenge?.status === 'active') {
-    const raw = projectToRadar(view, p.roamerChallenge.finishX, p.roamerChallenge.finishZ);
+  // The finish of a race met on the road
+  if (p.streetFinish) {
+    const raw = projectToRadar(view, p.streetFinish.x, p.streetFinish.z);
     const pin = pinToRim(view, raw, 9);
     ringedMarker(ctx, pin.x, pin.y, 6, HUD_COLORS.accent, HUD_COLORS.accent);
   }

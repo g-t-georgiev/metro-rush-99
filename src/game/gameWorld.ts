@@ -37,7 +37,9 @@ import { FixedTimestepLoop } from '../engine/time';
 import type { GameEvents } from './events/gameEvents';
 import { RealtimeClient } from '../network/RealtimeClient';
 import { NetSessionParams, openRoomId, readNetSessionParams } from '../network/sessionParams';
+import { OnlineDuelSync, type PlayerNearby, playerNearby, remoteCarOf } from './onlineDuel';
 import { OnlineRaceSync } from './onlineRace';
+import { RACER_TUNING } from '@metro/sim/game/content/racerTuning';
 import { onlineRacers, type Racer, RaceStandings, type StandingRow } from './raceStandings';
 import { type MenuLock, menuLock } from './menuLock';
 import { courseDistance } from '@metro/sim/game/raceGates';
@@ -175,6 +177,23 @@ export class GameWorld {
   private readonly netParams: NetSessionParams;
   /** Follows the room's server-run race (grid, GO, back to the lobby). */
   public readonly onlineRace: OnlineRaceSync;
+  /** The race with another player met on the road. */
+  private readonly onlineDuel = new OnlineDuelSync(
+    {
+      ask: (peerId) => this.realtime.askDuel(peerId),
+      answer: (yes, busy) => this.realtime.answerDuel(yes, busy),
+      leave: () => this.realtime.leaveDuel(),
+      onAsked: () => this.audio.playRaceOn(),
+      onStart: ({ opponentId, opponentName }) => {
+        this.audio.playRaceOn();
+        const car = remoteCarOf(this.ecs, opponentId);
+        if (car !== null) this.spottedLook.glanceAt(car, RIVAL_LOOK);
+        this.events.emit('STREET_RACE_STARTED', { name: opponentName });
+      },
+      onEnd: ({ outcome }) => this.audio.playCheckpoint(outcome === 'won'),
+    },
+    RACER_TUNING.duel.online.againSec,
+  );
   private unsubscribeRace: (() => void) | null = null;
   /** The player's car predicted from its inputs, when the room's server runs the cars. */
   private prediction: PredictedCar | null = null;
@@ -513,7 +532,10 @@ export class GameWorld {
       this.particles,
       this.city,
       this.decals,
-      () => this.sim.getRoamerChallenge(),
+      () => {
+        const race = this.sim.getRoamerChallenge();
+        return this.onlineDuel.finish ?? (race?.status === 'active' ? { x: race.finishX, z: race.finishZ } : null);
+      },
     );
     this.ghostPlayback = new GhostPlaybackSystem(
       {
@@ -554,7 +576,8 @@ export class GameWorld {
             const { position, rotation } = this.vehicle;
             const facing = quat.getForward(vec3.create(), rotation);
             this.ecs.events.send(HonkEvent, new HonkEvent(-1, position.x, position.z, 1.12, position.y, Math.atan2(-facing.x, -facing.z)));
-            this.beginStreetRace();
+            if (this.onlineDuel.asked) this.answerDuel(true);
+            else if (!this.askPlayerNearby()) this.beginStreetRace();
           },
           onShiftDown: () => this.shiftDown(),
           onToggleTransmission: () => this.toggleTransmission(),
@@ -633,7 +656,7 @@ export class GameWorld {
     const race = this.realtime.getStatus().race;
     const current = this.missions.getCurrentMission();
     const missionId = race?.missionId ?? (isRaceMission(current) && !current.stage ? current : this.missions.list().find(isRaceMission))?.id;
-    if (ready && !race?.missionId && missionId) this.selectRace(missionId);
+    if (ready && !race?.missionId && missionId) this.realtime.selectRace(this.citySelection.levelId, missionId, 'race', true);
     // A class race: take a car of the class to the grid (the server checks it).
     if (ready && missionId && race?.mode !== 'pursuit') this.fitCarToMission(missionId);
     this.realtime.setRaceReady(ready, this.citySelection.levelId, this.activeVehicleId);
@@ -872,7 +895,7 @@ export class GameWorld {
       missionKind: this.missions.getCurrentMission().kind,
       missionStatus: this.missions.state,
       onlineRacing: this.onlineRace.racing,
-      streetRacing: this.sim.getRoamerChallenge()?.status === 'active',
+      streetRacing: this.onlineDuel.racing || this.sim.getRoamerChallenge()?.status === 'active',
       chased: this.sim.police.anyChasing,
     });
   }
@@ -1166,16 +1189,39 @@ export class GameWorld {
     this.settings.restore(state.settings);
   }
 
-  /** The "Race them" button: a honk, and the race is on. */
-  public triggerRoamerChallenge(): boolean {
-    const started = this.beginStreetRace();
-    if (started) this.audio.playHorn(0.95, 1.12);
-    return started;
+  /** The button to race whoever is near, with a honk: another player is asked, a street racer comes along at once. */
+  public raceNearby(): boolean {
+    const begun = this.askPlayerNearby() || this.beginStreetRace();
+    if (begun) this.audio.playHorn(0.95, 1.12);
+    return begun;
+  }
+
+  /** The player's answer to another one who asks for a race. */
+  public answerDuel(yes: boolean): void {
+    this.onlineDuel.answer(yes);
+  }
+
+  /** Nothing keeps the player from a race met on the road: no event, no other race, no replay. */
+  private get freeToRace(): boolean {
+    return (
+      !this.missions.eventRunning && !this.onlineRace.racing && !this.replayPlayer && !this.fastTravel.active && this.timeTrial.state === null && this.sim.getRoamerChallenge()?.status !== 'active'
+    );
+  }
+
+  private get playerNearby(): PlayerNearby | null {
+    if (!this.freeToRace || this.realtime.alone) return null;
+    const now = performance.now();
+    return playerNearby(this.ecs, this.vehicle.position, RACER_TUNING.duel.online.inviteM, (peerId) => this.onlineDuel.canAsk(peerId, now));
+  }
+
+  private askPlayerNearby(): boolean {
+    const near = this.playerNearby;
+    return near !== null && this.onlineDuel.ask(near.peerId, performance.now());
   }
 
   /** Races the street racer nearby, if there is one: a rising tone, a glance at them and who it is against. */
   private beginStreetRace(): boolean {
-    if (!this.sim.triggerNearestRoamerChallenge()) return false;
+    if (this.onlineDuel.racing || !this.sim.triggerNearestRoamerChallenge()) return false;
     const race = this.sim.getRoamerChallenge();
     if (!race) return false;
     this.audio.playRaceOn();
@@ -1261,7 +1307,7 @@ export class GameWorld {
   }
 
   public get canRewind(): boolean {
-    return !this.replayPlayer && !this.prediction && !this.onlineRace.racing && !this.fastTravel.active && !this.sim.busted && this.sim.rewind.availableSeconds > 0.15;
+    return !this.replayPlayer && !this.prediction && !this.onlineRace.racing && !this.onlineDuel.racing && !this.fastTravel.active && !this.sim.busted && this.sim.rewind.availableSeconds > 0.15;
   }
 
   public get canOpenReplayTheatre(): boolean {
@@ -1858,6 +1904,8 @@ export class GameWorld {
     }
     this.lastRoamerChallengeStatus = nextChStatus;
     this.timeTrial.afterStep();
+    const { duel, receivedAt } = this.realtime.duelState;
+    this.onlineDuel.update(duel, receivedAt, this.freeToRace, performance.now());
     if (!this.prediction && !this.onlineRace.racing) {
       const wantRewind = this.hudRewindHeld || this.input.getActionValue('rewind') > 0.5;
       if (wantRewind && this.canRewind) {
@@ -2393,6 +2441,8 @@ export class GameWorld {
       const { race } = this.realtime.getStatus();
       return { peers: new Set(race?.racers.filter((r) => r.slot >= 0).map((r) => r.peerId)) };
     }
+    const { opponentId } = this.onlineDuel;
+    if (opponentId) return { peers: new Set([opponentId]) };
     const mission = this.missions.getCurrentMission();
     return { rivals: this.missions.eventRunning && mission.hasRivals && this.sim.rivals.enabled ? { carClass: mission.carClass } : null };
   }
@@ -2464,6 +2514,9 @@ export class GameWorld {
         fastTravelProgress: this.fastTravel.readinessProgress,
         carSwapping: this.swapBannerTimer > 0,
         roamers: this.sim.getRoamerSummary(),
+        duel: this.onlineDuel.hud(performance.now()),
+        duelFinish: this.onlineDuel.finish,
+        playerNearby: this.playerNearby,
         race: this.raceInProgress(),
         replayAvailable: this.canOpenReplayTheatre,
         replayActive: rp !== null,

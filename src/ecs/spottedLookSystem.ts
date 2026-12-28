@@ -1,6 +1,6 @@
 import type { SpottedLook } from '@metro/content';
 import { type ECSWorld, type EntityId, System, type SystemContext } from '@metro/shared';
-import { KinematicBodyComponent, PlayerVehicleComponent } from '@metro/sim/ecs/components';
+import { KinematicBodyComponent, PlayerVehicleComponent, TransformComponent } from '@metro/sim/ecs/components';
 import { wantsLessMotion } from './boostLookSystem';
 import { CameraRigComponent } from './presentationComponents';
 
@@ -41,7 +41,7 @@ export class SpottedLookSystem extends System {
     if (!rig) return;
     const { look } = this;
     this.sec += ctx.dt;
-    const at = this.car === null ? undefined : world.getComponent(this.car, KinematicBodyComponent)?.body.position;
+    const at = this.car === null ? undefined : (world.getComponent(this.car, KinematicBodyComponent)?.body ?? world.getComponent(this.car, TransformComponent))?.position;
     if (!at || !look || this.sec >= look.inSec + look.holdSec + look.outSec) {
       this.car = null;
       rig.glance = null;
