@@ -1213,6 +1213,74 @@
           "type": "number",
           "exclusiveMinimum": 0,
           "description": "they see the player from this near, if nothing is in the way, m"
+        },
+        "startM": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          ],
+          "items": false,
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "it begins with that many cars on streets out of sight, no nearer than the first and no further than the second, m"
+        },
+        "bringSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "they are put there this long before it begins, s"
+        },
+        "deadEndShare": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "so much of the time they look into a dead end or yard next, not at a junction, 0..1"
+        },
+        "deadEnd": {
+          "type": "object",
+          "properties": {
+            "offRoadM": {
+              "type": "number",
+              "minimum": 0,
+              "description": "at least this far from any street, m"
+            },
+            "wallM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "walls count up to this far away, m"
+            },
+            "walls": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 8,
+              "description": "with walls in so many of the eight directions"
+            },
+            "speedMs": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "they drive in at this speed, m/s"
+            },
+            "mostSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "and give up after this long, s"
+            }
+          },
+          "required": [
+            "offRoadM",
+            "wallM",
+            "walls",
+            "speedMs",
+            "mostSec"
+          ],
+          "additionalProperties": false,
+          "description": "what counts as one"
         }
       },
       "required": [
@@ -1223,7 +1291,11 @@
         "areaM",
         "legSec",
         "speedMs",
-        "sightM"
+        "sightM",
+        "startM",
+        "bringSec",
+        "deadEndShare",
+        "deadEnd"
       ],
       "additionalProperties": false,
       "description": "missions to stay hidden: how eagerly the police look for a player nobody sees"
@@ -2326,6 +2398,74 @@
                 "type": "number",
                 "exclusiveMinimum": 0,
                 "description": "they see the player from this near, if nothing is in the way, m"
+              },
+              "startM": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  }
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2,
+                "description": "it begins with that many cars on streets out of sight, no nearer than the first and no further than the second, m"
+              },
+              "bringSec": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "they are put there this long before it begins, s"
+              },
+              "deadEndShare": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "description": "so much of the time they look into a dead end or yard next, not at a junction, 0..1"
+              },
+              "deadEnd": {
+                "type": "object",
+                "properties": {
+                  "offRoadM": {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "at least this far from any street, m"
+                  },
+                  "wallM": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "walls count up to this far away, m"
+                  },
+                  "walls": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 8,
+                    "description": "with walls in so many of the eight directions"
+                  },
+                  "speedMs": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "they drive in at this speed, m/s"
+                  },
+                  "mostSec": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "and give up after this long, s"
+                  }
+                },
+                "required": [
+                  "offRoadM",
+                  "wallM",
+                  "walls",
+                  "speedMs",
+                  "mostSec"
+                ],
+                "additionalProperties": false,
+                "description": "what counts as one"
               }
             },
             "additionalProperties": false
