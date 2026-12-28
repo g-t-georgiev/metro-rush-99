@@ -133,6 +133,6 @@ export class PoliceSightSystem extends System {
 }
 
 /** A car behind a guard rail or a lamp post is still in plain sight. */
-function hidesCar(c: StaticCollider): boolean {
+export function hidesCar(c: StaticCollider): boolean {
   return c.kind !== 'box' || (!c.barrier && Math.max(c.max.x - c.min.x, c.max.z - c.min.z) > POST_M);
 }

@@ -163,12 +163,8 @@ export interface TelemetrySnapshot {
   replaySpeed: number;
   replayCameraMode: ReplayCameraMode;
   replayDirectorShot: ReplayShotKind;
-  replayDirectorCaption: string;
   replayFocusSlot: number;
   replayFocusName: string;
-  replayCarCount: number;
-  replayEventCount: number;
-  replayMemoryKb: number;
   replayCars: readonly ReplayCarSummary[];
 }
 
@@ -323,12 +319,8 @@ export interface TelemetrySources {
   replaySpeed?: number;
   replayCameraMode?: ReplayCameraMode;
   replayDirectorShot?: ReplayShotKind;
-  replayDirectorCaption?: string;
   replayFocusSlot?: number;
   replayFocusName?: string;
-  replayCarCount?: number;
-  replayEventCount?: number;
-  replayMemoryKb?: number;
   replayCars?: readonly ReplayCarSummary[];
 }
 
@@ -491,12 +483,8 @@ export function buildTelemetry(src: TelemetrySources): TelemetrySnapshot {
     replaySpeed: src.replaySpeed ?? 1,
     replayCameraMode: src.replayCameraMode ?? 'auto',
     replayDirectorShot: src.replayDirectorShot ?? 'trackside',
-    replayDirectorCaption: src.replayDirectorCaption ?? 'Trackside Telephoto',
     replayFocusSlot: src.replayFocusSlot ?? 0,
     replayFocusName: src.replayFocusName ?? spec.name,
-    replayCarCount: src.replayCarCount ?? 1,
-    replayEventCount: src.replayEventCount ?? 0,
-    replayMemoryKb: src.replayMemoryKb ?? 0,
     replayCars: src.replayCars ?? [],
   };
 }

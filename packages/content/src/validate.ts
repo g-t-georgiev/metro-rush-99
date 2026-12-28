@@ -12,6 +12,7 @@ import { SoundDefinition } from './schemas/sound';
 import { StationDefinition } from './schemas/station';
 import { StreetRules } from './schemas/streetRules';
 import { BoostLook } from './schemas/boostLook';
+import { RoadSpray } from './schemas/roadSpray';
 import { CarLamps } from './schemas/carLamps';
 import { StructurePrefab } from './schemas/structure';
 import { Theme } from './schemas/theme';
@@ -37,6 +38,7 @@ export const CONTENT_SCHEMAS = {
   [ContentFormat.StreetRules]: StreetRules,
   [ContentFormat.CarLamps]: CarLamps,
   [ContentFormat.BoostLook]: BoostLook,
+  [ContentFormat.RoadSpray]: RoadSpray,
 } as const satisfies Record<ContentFormat, z.ZodType>;
 
 /** Parsed value for each format, with defaults filled in. */

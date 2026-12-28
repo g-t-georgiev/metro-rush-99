@@ -22,7 +22,7 @@ import { SyncNotice } from './ui/hud/SyncNotice';
 import { TransitionNotice, TransitionOverlays } from './ui/hud/TransitionOverlays';
 import { UpdateNotice } from './ui/hud/UpdateNotice';
 import { RaceCountdown, RacePanel } from './ui/hud/RacePanel';
-import { ReplayTheatreOverlay } from './ui/hud/ReplayTheatreOverlay';
+import { ReplayOverlay } from './ui/hud/ReplayOverlay';
 import { useStage } from './ui/stage';
 import { useTelemetry } from './ui/useTelemetry';
 
@@ -99,7 +99,7 @@ export default function App() {
       {/* Full-Viewport WebGL2 City Canvas */}
       <canvas ref={canvasRef} className={`w-full h-full block touch-none ${retroMode ? 'pixelated-canvas' : ''}`} />
       <TransitionOverlays />
-      {replayActive && <ReplayTheatreOverlay />}
+      {replayActive && <ReplayOverlay />}
 
       {!replayActive && (
         <>

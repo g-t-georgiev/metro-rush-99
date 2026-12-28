@@ -1,0 +1,17 @@
+{
+  "$schema": "../../schema/road-spray.schema.json",
+  "format": "metro-rush/road-spray",
+  "version": 1,
+  "id": "default",
+  "fromMs": 6,
+  "fullMs": 32,
+  "perSec": 60,
+  "rangeM": 90,
+  "most": 480,
+  "lifeSec": 0.75,
+  "sizeM": [0.5, 2.3],
+  "opacity": 0.55,
+  "drawnAlong": 0.35,
+  "riseMs": 0.7,
+  "spreadMs": 0.8
+}

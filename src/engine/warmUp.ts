@@ -4,6 +4,7 @@ import type { Steps } from '@metro/sim/engine/steps';
 import { createBoxMesh } from './mesh';
 import type { RenderItem, TimeOfDay, WebGL2Renderer } from './renderer';
 import { MATERIAL_KIND_ID, type MaterialKind } from './sceneShader';
+import { MistPuffs } from './mist';
 import type { WeatherMode } from './particles';
 
 /** The settings a frame's shaders branch on: sun and shadows, lamps and wet roads, snow. */
@@ -61,6 +62,11 @@ export function* warmUpSteps(renderer: WebGL2Renderer, texture: WebGLTexture): S
   }
   renderer.uploadInstancedBatch(batch, 2);
 
+  const mist = new MistPuffs({ lifeSec: 1, sizeM: [1, 1], opacity: 1 }, 1);
+  mist.add(0, 0, 1, 0, 0, 0, 1, 0);
+  mist.step(0.5);
+  renderer.mist.load(mist);
+
   for (const [i, [timeOfDay, weather]] of SCENES.entries()) {
     renderer.applyEnvironment(timeOfDay, weather);
     renderer.renderFrame(camera, items, [batch]);
@@ -68,5 +74,7 @@ export function* warmUpSteps(renderer: WebGL2Renderer, texture: WebGLTexture): S
     renderer.present();
     yield { part: 'picture', done: ((i + 1) / SCENES.length) * 0.6 };
   }
+  mist.clear();
+  renderer.mist.load(mist);
   renderer.releaseMesh(mesh);
 }
