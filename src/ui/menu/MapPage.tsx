@@ -164,7 +164,7 @@ export function MapPage({ onDrive }: { onDrive: () => void }) {
     menuLock: s.menuLock,
     // As text, so that the page is drawn again only when one of them has moved.
     racers: [...s.aiMarkers, ...s.remotePeers].flatMap((c) => (c.racing ? [`${c.x.toFixed(1)},${c.z.toFixed(1)}`] : [])).join(' '),
-    raceFinish: s.roamers.challenge?.status === 'active' ? `${s.roamers.challenge.finishX},${s.roamers.challenge.finishZ}` : '',
+    raceFinish: s.streetFinish ? `${s.streetFinish.x},${s.streetFinish.z}` : '',
   }));
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);

@@ -5,6 +5,7 @@ import {
   PeerVehicleSnapshot,
   RaceMode,
   RaceStateDTO,
+  DuelStateDTO,
   RoomPeerInfo,
   SimCarDTO,
   SimStateDecoder,
@@ -115,6 +116,8 @@ export class RealtimeClient {
   private netConditions: NetConditions | null = null;
   private race: RaceStateDTO | null = null;
   private raceReceivedAt = 0;
+  private duel: DuelStateDTO | null = null;
+  private duelReceivedAt = 0;
   private authority: NetAuthority = 'client';
   private readonly simDecoder = new SimStateDecoder();
   private readonly enabled: boolean;
@@ -395,6 +398,7 @@ export class RealtimeClient {
       this.failedConnects++;
       this.localPeerId = null;
       this.race = null;
+        this.duel = null;
       this.setAuthority('client');
       this.clearPeers();
       if (this.pingTimer !== null) {
@@ -447,6 +451,7 @@ export class RealtimeClient {
         this.setAuthority(msg.authority ?? 'client');
         this.simDecoder.reset();
         this.race = null;
+        this.duel = null;
         this.clearPeers();
 
         for (const peer of msg.peers) {
@@ -538,6 +543,12 @@ export class RealtimeClient {
         this.race = msg.race;
         this.raceReceivedAt = performance.now();
         this.emitStatus();
+        return;
+      }
+
+      case 'duel:state': {
+        this.duel = msg.duel;
+        this.duelReceivedAt = performance.now();
         return;
       }
 
@@ -767,9 +778,29 @@ export class RealtimeClient {
     this.onAuthorityChanged?.(authority);
   }
 
-  /** Ask the server to run this mission as the room's next race. */
-  public selectRace(levelId: string, missionId: string, mode: RaceMode = 'race'): void {
-    this.sendWs({ type: 'race:select', levelId, missionId, mode });
+  /** Ask the server to run this mission as the room's next race; `ifNone`: only if nobody has picked one. */
+  public selectRace(levelId: string, missionId: string, mode: RaceMode = 'race', ifNone = false): void {
+    this.sendWs({ type: 'race:select', levelId, missionId, mode, ...(ifNone ? { ifNone } : {}) });
+  }
+
+  /** The race with another player as the server last sent it, and when. Cheaper than `getStatus` for every step. */
+  public get duelState(): { duel: DuelStateDTO | null; receivedAt: number } {
+    return { duel: this.duel, receivedAt: this.duelReceivedAt };
+  }
+
+  /** Ask a player nearby for a race. */
+  public askDuel(targetPeerId: string): void {
+    this.sendWs({ type: 'duel:ask', targetPeerId });
+  }
+
+  /** Answer one who asked; `busy` when the game says no by itself. */
+  public answerDuel(yes: boolean, busy = false): void {
+    this.sendWs({ type: 'duel:answer', yes, ...(busy ? { busy } : {}) });
+  }
+
+  /** Take the question back, or give up the race. */
+  public leaveDuel(): void {
+    this.sendWs({ type: 'duel:leave' });
   }
 
   /** Ready (or not) for the room's race; `levelId` is the city this client is driving. */

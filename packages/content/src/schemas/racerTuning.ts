@@ -67,7 +67,17 @@ export const RacerTuning = z.strictObject({
       cornerSkillMs2: NonNegative.describe('and this much harder for each point of cornering'),
       aggression: NonNegative.describe('how hard it fights for its place, 1 is as a rival on normal'),
       aggressionSkill: NonNegative.describe('and this much more for each point of aggression'),
+      online: z
+        .strictObject({
+          inviteM: Positive.describe('another player this near can be asked, m'),
+          lagM: NonNegative.describe('the server allows this much more, as cars move on while a message travels, m'),
+          answerSec: Positive.describe('they have this long to answer, s'),
+          againSec: NonNegative.describe('after a no, or no answer, the same player cannot be asked by the same one for this long, s'),
+          countSec: Positive.describe('the count before the race, while both drive on, s'),
+          jumpM: Positive.describe('a car put this much nearer to the finish other than by driving has lost, m'),
+        })
+        .describe('a race between two players who met on the road; its finish and its longest time are those above'),
     })
-    .describe('a race against a street racer'),
+    .describe('a race against a street racer or another player'),
 });
 export type RacerTuning = z.infer<typeof RacerTuning>;

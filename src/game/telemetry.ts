@@ -1,3 +1,4 @@
+import type { DuelHud, PlayerNearby } from './onlineDuel';
 import type { CarClass } from '@metro/content';
 import { ECSWorld } from '@metro/shared';
 import type { MixerVolumes } from './services/SettingsService';
@@ -154,6 +155,12 @@ export interface TelemetrySnapshot {
   aiMarkers: MinimapAgentMarker[];
   bubbleTrafficCount: number;
   roamers: RoamerTelemetrySummary;
+  /** The race with another player, from the question to its result. */
+  duel: DuelHud | null;
+  /** Another player who can be asked for a race now. */
+  playerNearby: PlayerNearby | null;
+  /** The finish of a race met on the road, against a street racer or another player. */
+  streetFinish: { x: number; z: number } | null;
   mission: MissionHudState;
   gpsPath: RoutePoint[];
   /** The places in a race against others, first to last; null outside one. */
@@ -329,6 +336,10 @@ export interface TelemetrySources {
   fastTravelProgress?: number;
   carSwapping?: boolean;
   roamers?: RoamerTelemetrySummary;
+  duel?: DuelHud | null;
+  /** The finish of a race with another player. */
+  duelFinish?: { x: number; z: number } | null;
+  playerNearby?: PlayerNearby | null;
   race?: RaceInProgress;
   replayAvailable?: boolean;
   replayActive?: boolean;
@@ -381,12 +392,12 @@ export function buildTelemetry(src: TelemetrySources): TelemetrySnapshot {
   quat.getForward(tmpForward, vehicle.rotation);
   const { remotePeers, aiMarkers } = collectMinimapMarkers(src.ecs, src.city.trainPose, src.race);
   const missionHud = src.missions.getHudState(vehicle.position, tmpForward);
+  const challenge = src.roamers?.challenge;
+  const streetFinish = src.duelFinish ?? (challenge?.status === 'active' ? { x: challenge.finishX, z: challenge.finishZ } : null);
   const gpsTarget =
     missionHud.targetPosition && missionHud.status === 'active'
       ? missionHud.targetPosition
-      : src.roamers?.challenge?.status === 'active'
-        ? { x: src.roamers.challenge.finishX, z: src.roamers.challenge.finishZ }
-        : null;
+      : streetFinish;
 
   return {
     speedKmh: Math.round(speedMs * 3.6),
@@ -462,6 +473,9 @@ export function buildTelemetry(src: TelemetrySources): TelemetrySnapshot {
     remotePeers,
     aiMarkers,
     bubbleTrafficCount: aiMarkers.filter((m) => m.kind === 'traffic').length,
+    duel: src.duel ?? null,
+    playerNearby: src.playerNearby ?? null,
+    streetFinish,
     roamers: src.roamers ?? {
       activeCount: 0,
       promotedCount: 0,

@@ -119,6 +119,9 @@ export const INITIAL_TELEMETRY: TelemetrySnapshot = {
   fastTravelProgress: 0,
   carSwapping: false,
   bubbleTrafficCount: 0,
+  duel: null,
+  playerNearby: null,
+  streetFinish: null,
   roamers: {
     activeCount: 0,
     promotedCount: 0,

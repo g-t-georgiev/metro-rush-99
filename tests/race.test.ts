@@ -330,8 +330,21 @@ describe('RealtimeHub races', () => {
 
     send({ type: 'room:join', roomId: 'lab', name: 'Solo', color: [1, 0, 0] });
     await until(() => races.length > 0);
-    send({ type: 'race:select', levelId: 'test', missionId: 'sprint' });
+    send({ type: 'race:select', levelId: 'test', missionId: 'sprint', ifNone: true });
+    // Somebody else's Ready, sent before they heard of the pick, undoes neither the pick nor a Ready.
+    const other = new WebSocket(url);
+    await new Promise<void>((res) => (other.onopen = () => res()));
+    other.send(JSON.stringify({ type: 'room:join', roomId: 'lab', name: 'Late', color: [0, 0, 1] }));
+    await until(() => races[races.length - 1]?.racers.length === 2);
+    expect(races[races.length - 1].missionId).toBe('sprint');
     send({ type: 'race:ready', ready: true, levelId: 'test' });
+    const readyNames = () => races[races.length - 1].racers.filter((r) => r.ready).map((r) => r.name);
+    await until(() => readyNames().length === 1);
+    other.send(JSON.stringify({ type: 'race:select', levelId: 'test', missionId: 'sprint', ifNone: true }));
+    other.send(JSON.stringify({ type: 'race:ready', ready: false, levelId: 'test' }));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(readyNames()).toEqual(['Solo']);
+    other.close();
     await until(() => phase() === 'countdown');
 
     now += RACE_COUNTDOWN_MS;
