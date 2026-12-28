@@ -1,3 +1,4 @@
+import { DifficultyButtons } from './DifficultyButtons';
 import { useState } from 'react';
 import { listThemes } from '@metro/sim/game/content/themes';
 import { Download, Maximize } from 'lucide-react';
@@ -72,6 +73,12 @@ function GameSettings() {
   const canFullScreen = installState !== 'installed' && isPhone() && document.fullscreenEnabled && !document.fullscreenElement;
   return (
     <section className="space-y-4">
+      <div>
+        <h3 className={heading}>Difficulty</h3>
+        <div className="grid grid-cols-3 gap-1.5">
+          <DifficultyButtons />
+        </div>
+      </div>
       <div>
         <h3 className={heading} title="Low: 1999 blob shadows, no effects. Medium and high: sun shadows and the post-processing pass.">
           Graphics quality

@@ -1501,14 +1501,15 @@ export class GameWorld {
   /** Someone scared by a car cries out: the nearest one this step. */
   private playShouts(): void {
     let nearest: ShoutEvent | null = null;
-    let nearestM: number = PEOPLE_TUNING.shout.rangeM;
+    const { rangeM, nearM, leapVolume, startledVolume } = PEOPLE_TUNING.shout;
+    let nearestM: number = rangeM;
     for (const s of this.ecs.events.read(ShoutEvent)) {
       const d = Math.hypot(s.x - this.vehicle.position.x, s.z - this.vehicle.position.z);
       if (d >= nearestM) continue;
       nearest = s;
       nearestM = d;
     }
-    if (nearest) this.audio.playShout(nearest.sound, nearest.loud ? 1 : 0.6, nearest.pitch, { x: nearest.x, y: nearest.y + 1.6, z: nearest.z });
+    if (nearest) this.audio.playShout(nearest.sound, nearest.loud ? leapVolume : startledVolume, nearest.pitch, { x: nearest.x, y: nearest.y + 1.6, z: nearest.z }, nearM);
   }
 
   /** AI cars crashing into each other or knocking props over, nearest few to the camera, where they happen. */

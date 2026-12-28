@@ -41,5 +41,5 @@
   },
   "crossing": {"speedMs": 2.4},
   "crowd": {"stepM": 1.2, "speedMs": 0.6, "pauseMaxSec": 7},
-  "shout": {"startledShare": 0.4, "restSec": 5, "apartSec": 0.2, "rangeM": 45}
+  "shout": {"startledShare": 0.4, "restSec": 5, "apartSec": 0.2, "rangeM": 45, "nearM": 16, "leapVolume": 3.2, "startledVolume": 2.4}
 }

@@ -432,7 +432,8 @@ skill says something else, these rules win:
   (`PedestrianBrainComponent.fear`, 0..1) spreads to those near, fades, hurries people
   and turns them round. A pedestrian's `voice` is the sound of their shout
   (`ShoutEvent`, played by `GameWorld`). The numbers of groups, fear, leaps, startles and
-  shouts are in `content/catalog/people/default.json` (format `metro-rush/people-tuning`).
+  shouts are in `content/catalog/people/default.json` (format `metro-rush/people-tuning`); shouts
+  are mixed for the camera, not the car, and have to carry over the player's own engine.
   Numbers that change how the game feels or how hard it is belong in content, never in
   code: besides the files named here, `content/catalog/missionRules/default.json` (format
   `metro-rush/mission-rules`: what each kind of mission goes by unless a mission says

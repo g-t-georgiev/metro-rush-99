@@ -516,9 +516,9 @@ export class AudioEngine {
     this.playCue(SoundCue.Horn, { gain: clamp(volume, 0, 1), pitch, position: at, spatial: { refDistance: 10 } });
   }
 
-  /** Someone on the sidewalk crying out: `sound` is their voice, `pitch` higher for shorter people. */
-  public playShout(sound: string, volume: number, pitch: number, at: SoundPosition): void {
-    this.playCue(sound, { gain: clamp(volume, 0, 1), pitch, position: at, spatial: { refDistance: 6 } });
+  /** Someone on the sidewalk crying out: `sound` is their voice, `pitch` higher for shorter people, at full volume up to `nearM` away. */
+  public playShout(sound: string, volume: number, pitch: number, at: SoundPosition, nearM: number): void {
+    this.playCue(sound, { gain: Math.max(0, volume), pitch, position: at, spatial: { refDistance: nearM } });
   }
 
   public playCheckpoint(isFinish = false): void {
