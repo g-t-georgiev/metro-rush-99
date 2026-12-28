@@ -237,6 +237,7 @@ export const ContentFormat = {
   CarLamps: 'metro-rush/car-lamps',
   MessageTimes: 'metro-rush/message-times',
   BoostLook: 'metro-rush/boost-look',
+  RoadSpray: 'metro-rush/road-spray',
 } as const;
 export type ContentFormat = ValueOf<typeof ContentFormat>;
 export const CONTENT_FORMATS = valuesOf(ContentFormat);

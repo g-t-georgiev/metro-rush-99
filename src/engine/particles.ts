@@ -139,23 +139,6 @@ export class ParticleSystem {
     }
   }
 
-  public spawnWaterSpray(x: number, y: number, z: number, vx: number, vz: number): void {
-    this.spawn(
-      x + (Math.random() - 0.5) * 0.35,
-      y + 0.12,
-      z + (Math.random() - 0.5) * 0.35,
-      vx * 0.15 + (Math.random() - 0.5) * 2.4,
-      1.6 + Math.random() * 1.8,
-      vz * 0.15 + (Math.random() - 0.5) * 2.4,
-      0.38,
-      0.34,
-      0.38,
-      [0.72, 0.82, 0.94, 0.55],
-      0.42,
-      -5.5,
-    );
-  }
-
   public spawnDirtPlume(x: number, y: number, z: number, vx: number, vz: number): void {
     this.spawn(
       x + (Math.random() - 0.5) * 0.4,

@@ -134,12 +134,8 @@ export const INITIAL_TELEMETRY: TelemetrySnapshot = {
   replaySpeed: 1,
   replayCameraMode: 'auto',
   replayDirectorShot: 'trackside',
-  replayDirectorCaption: 'Broadcast Follow',
   replayFocusSlot: 0,
   replayFocusName: 'Kestrel GT',
-  replayCarCount: 0,
-  replayEventCount: 0,
-  replayMemoryKb: 1,
   replayCars: [],
 };
 

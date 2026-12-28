@@ -137,6 +137,37 @@
   outline-offset: 2px;
 }
 
+/* A slider on the picture or in the menu: `--done` is how much of it lies behind the knob. */
+.hud-slider {
+  pointer-events: auto;
+  cursor: pointer;
+  appearance: none;
+  height: 32px;
+  background: linear-gradient(to right, #ffc02e var(--done, 0%), rgba(255, 255, 255, 0.55) var(--done, 0%)) center / 100% 5px no-repeat;
+  filter: drop-shadow(0 0 1px #0b0e11) drop-shadow(0 0 1.5px #0b0e11);
+}
+
+.hud-slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #fff;
+}
+
+.hud-slider::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+}
+
+.hud-slider:focus-visible {
+  outline: 3px solid #ffc02e;
+  outline-offset: 2px;
+}
+
 .hud-button:disabled {
   opacity: 0.45;
   cursor: not-allowed;

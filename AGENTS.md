@@ -86,6 +86,10 @@ skill says something else, these rules win:
   low quality and reduced motion have none). Its `lit` also drives the sound cues `nitro-start`, `nitro`
   and `nitro-end`; use it, not `isNitroActive`, which flickers on an empty tank. The numbers are
   `content/catalog/boost/default.json` (format `metro-rush/boost-look`).
+  Spray on wet roads is soft mist, not cubes: `RoadSpray` (`src/game/roadSpray.ts`) lets every car near the
+  camera throw it up, in replays and while time runs back too (a puff's place follows from its age,
+  `MistPuffs` in `src/engine/mist.ts`), and `renderer.mist` draws it over the solid things of each view. The numbers
+  are `content/catalog/spray/default.json` (format `metro-rush/road-spray`).
 - `src/ecs/` — data-only ECS: sim components (`components.ts`), client-only
   ones for drawing, the camera and engine voices (`presentationComponents.ts`), world resources
   (`resources.ts`), per-step ECS events (`events.ts`), the sim's own fixed
@@ -294,6 +298,10 @@ skill says something else, these rules win:
   development, or a build made with `VITE_DEV_TOOLS=1`, as the Pages previews
   of every branch but `main` are. Without them a city
   always loads in its own theme.
+  The garage is `menu/garage/` (the page, the turntable, one file per tab); its buttons are `Choice` and
+  `Swatch` in `parts.tsx`. The replay's controls (`hud/ReplayOverlay.tsx`) are bare on the picture like the HUD.
+  Sliders are `hud-slider` with `--done`. No replay camera stands in or behind a wall: `ReplayCameraDirector`
+  asks `clearShare` (`game/replayView.ts`), so give a new camera its place before that check.
   The game sits in a stage (`GameStage.tsx`, `stage.ts`): the window, or on a
   phone held upright the window turned a quarter, so phones always play in
   landscape (tablets, touch laptops and tall desktop windows are never
