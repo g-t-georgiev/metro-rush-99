@@ -150,7 +150,7 @@ function sound(id: string): SoundDefinition {
 
 describe('sound content', () => {
   test('every bundled sound parses and every theme cue resolves', () => {
-    expect(GAME_CONTENT.all(ContentFormat.Sound).length).toBe(27);
+    expect(GAME_CONTENT.all(ContentFormat.Sound).length).toBe(30);
     for (const cue of Object.values(SoundCue)) {
       expect(themeSoundResolver(getTheme('metro-1999'))(cue)).toBeDefined();
       expect(themeSoundResolver(getTheme('harbor-dusk'))(cue)).toBeDefined();
@@ -290,6 +290,36 @@ describe('audio engine plays the old sounds from data', () => {
     const paving = tyreLevels({ ...idleDrive('engine'), speedMs: 20, skidding: true, surface: 'sidewalk' });
     expect([paving.screech, paving.scuff]).toEqual([0, 1]);
     expect(tyreLevels({ ...idleDrive('engine'), speedMs: 20, grounded: false })).toEqual({ screech: 0, scuff: 0, roll: 0, dirt: 0, wade: 0 });
+  });
+
+  test('nitro kicks in, roars while it burns, and puffs out once', () => {
+    const { ctx, audio } = engineWith('metro-1999');
+    const drive = { ...idleDrive('engine'), speedMs: 30, throttle: 1 };
+    const roar = () => {
+      // The loop's lowpassed rumble, through envelope and voice gain to the sound's own level.
+      let n: FakeNode = ctx.filters.find((f) => f.type === 'lowpass' && f.frequency.events.length > 0 && f.Q.value === 1.2)!;
+      for (let i = 0; i < 3; i++) n = n.outputs[0];
+      return latest((n as FakeGain).gain);
+    };
+    audio.update({ ...drive, nitro: false });
+    near(roar(), 0);
+    const voices = () => ctx.oscs.length + ctx.buffers.length;
+    const quiet = voices();
+    audio.update({ ...drive, nitro: true });
+    expect(roar()).toBeGreaterThan(0.5);
+    const lit = voices();
+    expect(lit - quiet).toBe(sound('nitro.start').voices.length);
+    for (let i = 0; i < 30; i++) audio.update({ ...drive, nitro: true });
+    expect(voices()).toBe(lit);
+    audio.update({ ...drive, nitro: false });
+    near(roar(), 0);
+    expect(voices() - lit).toBe(sound('nitro.end').voices.length);
+    // Paused while it burns: the roar stops, without the puff.
+    audio.update({ ...drive, nitro: true });
+    const again = voices();
+    audio.update(idleDrive('engine'));
+    near(roar(), 0);
+    expect(voices()).toBe(again);
   });
 
   test('world emitters start, move and stop by key; sirens are placed', () => {

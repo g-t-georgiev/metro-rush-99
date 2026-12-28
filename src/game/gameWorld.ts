@@ -54,6 +54,8 @@ import { buildTelemetry, computeGearAndRpm, GearReadout, ReplayCarSummary } from
 import type { AgentMeshes } from './agentMeshes';
 import type { WorldParts } from './loading/worldParts';
 import { ChaseCameraController } from './chaseCamera';
+import { BOOST_LOOK } from './content/boostLook';
+import { BoostLookSystem } from '../ecs/boostLookSystem';
 import { BACKEND_ENABLED } from '../config/runtime';
 import { CityMapLayout, CityWorld } from './cityBuilder';
 import { getLevel, timeTrialTrack } from '@metro/sim/game/content/levels';
@@ -139,6 +141,7 @@ export class GameWorld {
   private readonly mipStreamer: TextureMipStreamer;
   private readonly textures: ProceduralTextureSet;
   private readonly loop: FixedTimestepLoop;
+  private readonly boostLook: BoostLookSystem;
   private readonly renderSystem: WebGLRenderSystem;
 
   private readonly wheelMeshes = new Map<VehicleArchetypeId, GPUMesh>();
@@ -493,6 +496,7 @@ export class GameWorld {
       .addComponent(playerEntity, CameraRigComponent, new CameraRigComponent(this.chaseCam));
 
     // Client systems around the sim's: input first, networking after the mission, then drawing.
+    this.boostLook = new BoostLookSystem(this.renderer.speedBlur, BOOST_LOOK.nitro);
     this.renderSystem = new WebGLRenderSystem(
       this.renderer,
       this.camera,
@@ -572,6 +576,7 @@ export class GameWorld {
       .addRenderSystem(new AgentVisualSyncSystem())
       .addRenderSystem(new PoliceLightsSystem())
       .addRenderSystem(this.playerSignals)
+      .addRenderSystem(this.boostLook)
       .addRenderSystem(this.renderSystem);
 
     this.chaseCam.snapToVehicle(this.camera, this.vehicle);
@@ -1757,6 +1762,7 @@ export class GameWorld {
         this.emitTelemetry();
       } else {
         this.sim.stepRewind(dt, REWIND_PACE);
+        this.vehicle.isNitroActive = false;
         rewindSmoke(this.ecs, this.vehicle, this.camera.position, this.puffSmokeBack);
         this.particles.stepReverse(dt * REWIND_PACE);
         this.particles.upload(this.renderer);
@@ -1924,7 +1930,7 @@ export class GameWorld {
     playerSmoke(v, this.puffDamageSmoke);
     policeSmoke(this.ecs, this.camera.position, this.puffDamageSmoke);
 
-    if (v.isNitroActive && Math.random() < 0.85) {
+    if (this.boostLook.lit && Math.random() < 0.85) {
       quat.getForward(this.acousticFwdScratch, v.rotation);
       const rx = -this.acousticFwdScratch.z;
       const rz = this.acousticFwdScratch.x;
@@ -2032,6 +2038,7 @@ export class GameWorld {
       rpm: rpmNorm,
       throttle: drive.throttle,
       speedMs,
+      nitro: this.boostLook.lit,
       skidding: v.isDrifting,
       surface: v.currentSurface,
       grounded: v.groundedCount > 0,
