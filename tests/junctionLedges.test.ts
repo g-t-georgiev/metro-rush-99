@@ -4,8 +4,8 @@ import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { getLevel } from '@metro/sim/game/content/levels';
 import { laneSteps } from '../scripts/levels/laneSteps';
 
-/** Places where two ramps leave a junction too steeply, one over the other, for their lanes to be level: 137 and 300 before the ramps were levelled. */
-const LEFT: Record<string, number> = { midtown: 9, chicago: 22 };
+/** Places where two ramps leave a junction too steeply, one over the other, for their lanes to be level: 137 and 300 before the ramps were levelled, 9 and 22 before every slab edge got its wedge. */
+const LEFT: Record<string, number> = { midtown: 4, chicago: 9 };
 
 describe('ledges where raised roads meet', () => {
   for (const id of ['midtown', 'chicago']) {

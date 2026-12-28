@@ -587,7 +587,8 @@ skill says something else, these rules win:
   `ecs/rivals/rivalRaceSystem.ts` races the rivals; `wayRound.ts` beside it gets one round
   a car that stands on its line (brake, pass, or back off when nose to nose; the
   `standing` numbers of the racer tuning). Cars that race on are passed by
-  `evaluateRibbonOvertake`.
+  `evaluateRibbonOvertake`, which must not see a standing one: with two minds about the
+  side the rival drives straight into it.
   `game/junctions.ts` lays out each junction from its roads' real widths and
   angles: where a road's mouth is, its crossing (`roadCrosswalks`) and where
   cars stop (`approachOf`). The paint, the walkers, traffic and patrols all

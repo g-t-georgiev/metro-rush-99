@@ -20,6 +20,8 @@ export interface DeckWedge {
 
 /** The edge is looked at every this many metres. */
 const STEP_M = 2;
+/** Where a wedge starts or ends between two of those is found by halving the way this often. */
+const END_HALVINGS = 4;
 /** Lower than this nobody feels it. */
 const MIN_STEP_M = 0.04;
 /** Past a rim a road that simply runs on downhill is already this much lower. */
@@ -31,7 +33,7 @@ const FALL = 0.07;
 /** By the lower road's own edge, where no wheel goes, the wedge runs out: this many metres wide per metre in from there. */
 const WIDEN = 2;
 /** A wedge that has no room to be flatter than this is left out: beside a road that high, a car stays on its own. */
-const STEEPEST = 0.15;
+const STEEPEST = 0.18;
 /** The foot of a wedge lies this far into the lower road. */
 const SUNK_M = 0.02;
 
@@ -148,15 +150,29 @@ export function* bakeDeckWedges({ nodes, decks, groundRoads, pads, slabs, ribbon
   const follow = (line: DeckEdgeLine): [Rung | null, Rung | null] => {
     const { from, to } = line;
     const steps = Math.max(1, Math.round(Math.hypot(to.x - from.x, to.z - from.z) / STEP_M));
-    let first: Rung | null = null;
-    let last: Rung | null = null;
-    for (let i = 0; i <= steps; i++) {
-      const t = i / steps;
-      const rung = rungAt(line, from.x + (to.x - from.x) * t, from.z + (to.z - from.z) * t);
-      if (i === 0) first = rung;
-      if (rung && last) {
-        add([last.top, rung.top, rung.foot], [last.top, rung.foot, last.foot]);
-        if (line.rimM > 0) add([last.edge, rung.edge, rung.top], [last.edge, rung.top, last.top]);
+    const at = (i: number) => rungAt(line, from.x + ((to.x - from.x) * i) / steps, from.z + ((to.z - from.z) * i) / steps);
+    const fill = (a: Rung, b: Rung) => {
+      add([a.top, b.top, b.foot], [a.top, b.foot, a.foot]);
+      if (line.rimM > 0) add([a.edge, b.edge, b.top], [a.edge, b.top, a.top]);
+    };
+    const first = at(0);
+    let last = first;
+    for (let i = 1; i <= steps; i++) {
+      const rung = at(i);
+      const known = rung ?? last;
+      if (rung && last) fill(last, rung);
+      else if (known) {
+        // The wedge starts or ends somewhere in between: what it left out there would be a step.
+        let end = known;
+        let [is, not] = rung ? [i, i - 1] : [i - 1, i];
+        for (let k = 0; k < END_HALVINGS; k++) {
+          const half = (is + not) / 2;
+          const found = at(half);
+          if (found) [end, is] = [found, half];
+          else not = half;
+        }
+        if (rung) fill(end, rung);
+        else fill(known, end);
       }
       last = rung;
     }
@@ -194,10 +210,7 @@ export function* bakeDeckWedges({ nodes, decks, groundRoads, pads, slabs, ribbon
       follow({ from: corner(end < 0 ? 1 : -1), to: corner(end), outX, outZ, height: () => n.y ?? 0, road: e, pad: n.id, rimM: RIM_M });
     }
   }
-  const joined = new Set([...ribbons.values()].flatMap((r) => [r.edge.a, r.edge.b].filter((id) => ribbonJoinedAt(r, id))));
   for (const [id, pad] of pads) {
-    // Between two roads that run on into each other the slab has no edge of its own.
-    if (joined.has(id)) continue;
     yield { part: 'walls', done: 0.4 };
     const n = nodes[id];
     const sides = pad.map((p, i): [Rung | null, Rung | null] => {
