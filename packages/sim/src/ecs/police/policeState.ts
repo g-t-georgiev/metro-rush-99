@@ -77,6 +77,9 @@ export class PoliceState {
   public heatLevel = 0;
   /** How long the chase has been going on. */
   public chaseAgeSec = 0;
+  /** Whether the player was told of this chase, and for how long after it another one is no news (PoliceSpottedSystem). */
+  public spotted = false;
+  public spottedRestSec = 0;
   /** How many cars the chase takes now, and whether there is no free one near enough to call (PoliceDispatchSystem). */
   public wantedCars = 0;
   public shortOfCars = false;

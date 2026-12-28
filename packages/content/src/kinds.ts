@@ -237,6 +237,7 @@ export const ContentFormat = {
   CarLamps: 'metro-rush/car-lamps',
   MessageTimes: 'metro-rush/message-times',
   BoostLook: 'metro-rush/boost-look',
+  SpottedLook: 'metro-rush/spotted-look',
   RoadSpray: 'metro-rush/road-spray',
   Slipstream: 'metro-rush/slipstream',
 } as const;

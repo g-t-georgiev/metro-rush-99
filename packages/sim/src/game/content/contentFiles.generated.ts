@@ -21,6 +21,7 @@ import c_catalog_people_default from '../../../../../content/catalog/people/defa
 import c_catalog_police_default from '../../../../../content/catalog/police/default.json';
 import c_catalog_racers_default from '../../../../../content/catalog/racers/default.json';
 import c_catalog_slipstream_default from '../../../../../content/catalog/slipstream/default.json';
+import c_catalog_spotted_default from '../../../../../content/catalog/spotted/default.json';
 import c_catalog_spray_default from '../../../../../content/catalog/spray/default.json';
 import c_catalog_streets_default from '../../../../../content/catalog/streets/default.json';
 import c_catalog_structures_barrel from '../../../../../content/catalog/structures/barrel.json';
@@ -99,6 +100,7 @@ import c_sounds_nitro_start from '../../../../../content/sounds/nitro.start.json
 import c_sounds_radio_police from '../../../../../content/sounds/radio.police.json';
 import c_sounds_radio_tune from '../../../../../content/sounds/radio.tune.json';
 import c_sounds_siren_police from '../../../../../content/sounds/siren.police.json';
+import c_sounds_siren_spotted from '../../../../../content/sounds/siren.spotted.json';
 import c_sounds_slipstream_wind from '../../../../../content/sounds/slipstream.wind.json';
 import c_sounds_tyre_dirt from '../../../../../content/sounds/tyre.dirt.json';
 import c_sounds_tyre_roll from '../../../../../content/sounds/tyre.roll.json';
@@ -140,6 +142,7 @@ export const CONTENT_FILES: readonly ContentFile[] = [
   { source: 'catalog/police/default.json', data: c_catalog_police_default },
   { source: 'catalog/racers/default.json', data: c_catalog_racers_default },
   { source: 'catalog/slipstream/default.json', data: c_catalog_slipstream_default },
+  { source: 'catalog/spotted/default.json', data: c_catalog_spotted_default },
   { source: 'catalog/spray/default.json', data: c_catalog_spray_default },
   { source: 'catalog/streets/default.json', data: c_catalog_streets_default },
   { source: 'catalog/structures/barrel.json', data: c_catalog_structures_barrel },
@@ -218,6 +221,7 @@ export const CONTENT_FILES: readonly ContentFile[] = [
   { source: 'sounds/radio.police.json', data: c_sounds_radio_police },
   { source: 'sounds/radio.tune.json', data: c_sounds_radio_tune },
   { source: 'sounds/siren.police.json', data: c_sounds_siren_police },
+  { source: 'sounds/siren.spotted.json', data: c_sounds_siren_spotted },
   { source: 'sounds/slipstream.wind.json', data: c_sounds_slipstream_wind },
   { source: 'sounds/tyre.dirt.json', data: c_sounds_tyre_dirt },
   { source: 'sounds/tyre.roll.json', data: c_sounds_tyre_roll },

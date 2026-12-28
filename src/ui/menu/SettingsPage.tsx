@@ -68,6 +68,7 @@ function GameSettings() {
     retroMode: s.retroMode,
     headlightsMode: s.headlightsMode,
     signalMode: s.signalMode,
+    spottedGlance: s.spottedGlance,
     graphicsQuality: s.graphicsQuality,
   }));
   // Landscape on Android comes with full screen, so whoever left it can go back in.
@@ -97,6 +98,7 @@ function GameSettings() {
         <Setting label="Gearbox" value={t.transmissionMode === 'manual' ? 'Manual (Q/E)' : 'Automatic'} hotkey="G" onClick={() => world?.toggleTransmission()} />
         <Setting label="Lights" value={t.headlightsMode} hotkey="H" onClick={() => world?.cycleHeadlights()} />
         <Setting label="Turn signals" value={t.signalMode === 'manual' ? 'Manual (, .)' : 'Automatic'} hotkey="" onClick={() => world?.toggleSignalMode()} />
+        <Setting label="Look at police who spot you" value={t.spottedGlance ? 'On' : 'Off'} hotkey="" onClick={() => world?.toggleSpottedGlance()} />
         <Setting label="Mirror" value={t.rearViewMirror ? 'On' : 'Off'} hotkey="U" onClick={() => world?.toggleRearViewMirror()} />
         <Setting label="Wide view" value={t.wideFov ? 'On' : 'Off'} hotkey="Z" onClick={() => world?.toggleWideFov()} />
         <Setting label="1999 low-res" value={t.retroMode ? 'On' : 'Off'} hotkey="V" onClick={() => world?.toggleRetroMode()} />

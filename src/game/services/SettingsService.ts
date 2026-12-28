@@ -41,6 +41,8 @@ export interface WorldSettings {
   radioStation: string;
   /** Whether the police radio is heard and shown during a chase. */
   policeRadio: boolean;
+  /** Whether a siren and a glance of the camera show who spotted the player. */
+  spottedGlance: boolean;
   /** The player's turn signals: by the wheels, or by two keys. */
   signalMode: SignalMode;
 }
@@ -61,6 +63,7 @@ export const DEFAULT_SETTINGS: Readonly<WorldSettings> = {
   volumes: DEFAULT_VOLUMES,
   radioStation: DEFAULT_STATION_ID,
   policeRadio: true,
+  spottedGlance: true,
   signalMode: 'auto',
 };
 
@@ -192,6 +195,10 @@ export class SettingsService {
 
   public toggleSignalMode(): void {
     this.state.signalMode = this.state.signalMode === 'auto' ? 'manual' : 'auto';
+  }
+
+  public toggleSpottedGlance(): void {
+    this.state.spottedGlance = !this.state.spottedGlance;
   }
 
   public setGraphicsQuality(quality: GraphicsQuality): void {
