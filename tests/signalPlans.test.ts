@@ -1,14 +1,15 @@
 import { describe, expect, test } from 'bun:test';
-import { bakeLevel } from '@metro/sim/game/cityBake';
+import { bakeLevel, type CityRoadEdge, type CityRoadNode } from '@metro/sim/game/cityBake';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { getLevel } from '@metro/sim/game/content/levels';
 import { STREET_RULES } from '@metro/sim/game/content/streetRules';
 import { mayStartCrossing } from '@metro/sim/game/crosswalks';
 import { approachOf, junctionRoads, MOUTH_TO_BAR_M } from '@metro/sim/game/junctions';
-import { conflictsOf, crossingGroups, longestRed, planFaults, waysIn, withGreenNow } from '@metro/sim/game/signalPlans';
+import { addRoadPaths } from '@metro/sim/game/roadNetwork';
+import { conflictsOf, crossingGroups, longestRed, planFaults, planSignals, waysIn, withGreenNow } from '@metro/sim/game/signalPlans';
 import { isSignalized, plannedLight, plannedRedLeft, SIGNAL_ALL_RED_SEC, SIGNAL_AMBER_SEC, SIGNAL_CYCLE_SEC, SIGNAL_GREEN_SEC } from '@metro/sim/game/trafficRules';
 
-const { closeCars, carM, minGreenSec } = STREET_RULES.signals.plan;
+const { closeCars, carM, minGreenSec, maxRedSec } = STREET_RULES.signals.plan;
 
 /** Every crossing with lights of a city, with its roads and who may not go with whom. */
 function crossingsOf(level: ReturnType<typeof getLevel>) {
@@ -39,19 +40,23 @@ describe.each(['midtown', 'chicago', 'midtown-classic'])('light plans of %s', (c
   test('every road gets green in every cycle, and all cycles go together', () => {
     for (const { ways, plan } of crossings) {
       expect(plan.cycleSec % SIGNAL_CYCLE_SEC).toBe(0);
-      expect(plan.cycleSec).toBeLessThanOrEqual(SIGNAL_CYCLE_SEC * 3);
+      expect(plan.cycleSec).toBeLessThanOrEqual(SIGNAL_CYCLE_SEC * 2);
       for (const w of ways) {
-        expect(plan.slots.some((s) => s.phase === plan.phaseOf[w.key] && s.greenSec >= minGreenSec)).toBe(true);
-        expect(longestRed(plan, [w.key])).toBeLessThan(70);
+        expect(plan.slots.some((s) => s.phase === plan.phaseOf[w.key] && s.greenSec >= minGreenSec - 1e-9)).toBe(true);
+        expect(longestRed(plan, [w.key])).toBeLessThanOrEqual(maxRedSec);
       }
     }
   });
 
   test('crossings too close to wait between are one, with no light, no stop line and one crosswalk at most inside', () => {
+    const apart = new Set<number>();
     for (const r of [...roads.values()].flat()) {
       if (r.end === r.node.id || !roads.has(r.end) || !isSignalized(r.node) || !isSignalized(nodes[r.end])) continue;
-      if (r.lengthM - r.mouthM - MOUTH_TO_BAR_M < closeCars * carM) expect(nodes[r.end].signals).toBe(r.node.signals!);
-      if (!r.joins) continue;
+      if (!r.joins) {
+        if (r.lengthM - r.mouthM - MOUTH_TO_BAR_M < closeCars * carM) apart.add(Math.min(r.node.id, r.end));
+        continue;
+      }
+      expect(nodes[r.end].signals).toBe(r.node.signals!);
       expect(approachOf(bake.roadGraph, r.to, r.node.id)?.stopM ?? Infinity).toBe(Infinity);
       expect(bake.signalHeads.some((h) => h.node === r.node && h.from === r.to)).toBe(false);
       const over = bake.roadGraph.crosswalks!.filter(({ span: { a, b } }) => {
@@ -61,6 +66,8 @@ describe.each(['midtown', 'chicago', 'midtown-classic'])('light plans of %s', (c
       });
       expect(over.length).toBeLessThanOrEqual(1);
     }
+    // Only one group in Chicago had to be split: with a fourth crossing somebody would wait over a minute.
+    expect(apart.size).toBeLessThanOrEqual(cityId === 'chicago' ? 1 : 0);
   });
 
   test('people get to go at every crosswalk with lights but those too wide for one red', () => {
@@ -71,6 +78,36 @@ describe.each(['midtown', 'chicago', 'midtown-classic'])('light plans of %s', (c
     });
     // Two of Midtown and one of Chicago are 35 m wide: they never could be crossed in one go.
     for (const c of never) expect(Math.hypot(c.span.a.x - c.span.b.x, c.span.a.z - c.span.b.z)).toBeGreaterThan(34);
+  });
+});
+
+describe('odd layouts', () => {
+  type Path = { points: [number, number][]; widthM: number };
+  const star = (degrees: number[], x = 0, z = 0): Path[] => degrees.map((d) => ({ points: [[x, z], [x + 150 * Math.cos((d * Math.PI) / 180), z + 150 * Math.sin((d * Math.PI) / 180)]], widthM: 16 }));
+  const layouts: Record<string, Path[]> = {
+    'five roads': star([0, 72, 144, 216, 288]),
+    'two almost parallel roads': star([0, 14, 90, 180]),
+    'three roads from one side': star([0, 25, 50, 200]),
+    'seven roads': star([0, 50, 100, 150, 200, 250, 300]),
+    'five crossings in a tight chain, each with roads of its own': [
+      { points: [[-200, 0], [260, 0]], widthM: 16 },
+      ...[0, 34, 68, 102, 136].flatMap((x) => star([70, 250, 300], x)),
+    ],
+  };
+  test.each(Object.keys(layouts))('%s: a safe plan, and green for everyone', (name) => {
+    const nodes: CityRoadNode[] = [];
+    const edges: CityRoadEdge[] = [];
+    addRoadPaths(nodes, edges, layouts[name]);
+    const roads = junctionRoads(nodes, edges);
+    expect(planSignals(nodes, roads)).toEqual([]);
+    let ways = 0;
+    for (const group of new Set(nodes.map((n) => n.signals).filter((p) => p !== undefined))) {
+      const mine = waysIn(nodes.filter((n) => n.signals === group).map((n) => n.id), roads);
+      ways += mine.length;
+      expect(planFaults(group, mine, conflictsOf(mine, roads))).toEqual([]);
+      for (const w of mine) expect(group.slots.some((s) => s.phase === group.phaseOf[w.key] && s.greenSec >= minGreenSec - 1e-9)).toBe(true);
+    }
+    expect(ways).toBeGreaterThan(3);
   });
 });
 

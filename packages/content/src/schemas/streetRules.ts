@@ -15,6 +15,7 @@ export const StreetRules = z.strictObject({
           closeCars: Positive.describe('where fewer cars than this can wait between two crossings, they are one crossing with one plan'),
           carM: Positive.describe('room a waiting car takes up, its gap included, m'),
           minGreenSec: Positive.describe('no phase is shorter than this, s; else the cycle gets longer'),
+          maxRedSec: Positive.describe('nobody should wait longer than this for green, s: a group of close crossings that takes longer is split'),
           clearMs: Positive.describe('the last car in is taken to drive on this fast, m/s: it has to be out of the way of the next'),
           startMs: Positive.describe('the first of the next is taken to come this fast, m/s'),
           nearM: Positive.describe('a plan in a level belongs to the crossing no further than this from its place, m'),

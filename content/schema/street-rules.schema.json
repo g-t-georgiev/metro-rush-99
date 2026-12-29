@@ -54,6 +54,11 @@
               "exclusiveMinimum": 0,
               "description": "no phase is shorter than this, s; else the cycle gets longer"
             },
+            "maxRedSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "nobody should wait longer than this for green, s: a group of close crossings that takes longer is split"
+            },
             "clearMs": {
               "type": "number",
               "exclusiveMinimum": 0,
@@ -74,6 +79,7 @@
             "closeCars",
             "carM",
             "minGreenSec",
+            "maxRedSec",
             "clearMs",
             "startMs",
             "nearM"

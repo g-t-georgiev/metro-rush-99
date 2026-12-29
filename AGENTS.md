@@ -762,7 +762,7 @@ skill says something else, these rules win:
   (`CityRoadNode.signals`, `game/signalPlans.ts`): the bake lists the ways over it, puts roads that do not cross or merge into
   one phase and works out the red pauses; `planFaults` is the check that no two that do ever have green together. Crossings
   with room for fewer than `signals.plan.closeCars` cars between them (street rules) are one crossing with one plan, and nobody
-  waits inside. All cycles are the shared one or a multiple. Ask `signalLight(node, from, t)`, `from` being the junction's
+  waits inside; a group that would keep somebody waiting over `maxRedSec` is split. All cycles are the shared one or twice that. Ask `signalLight(node, from, t)`, `from` being the junction's
   neighbor the road comes from (`Approach.from`), never the cycle's constants; which roads have to be red before people cross is
   `CrosswalkSpan.stops`. A level can give a crossing its own phases (`signals`, named by places on the map, never node numbers):
   one that is not safe is refused, `bake.signalFaults` says why and the editor warns. `withGreenNow` gives a road green on
