@@ -1,0 +1,15 @@
+{
+  "$schema": "../../schema/driver-mood.schema.json",
+  "format": "metro-rush/driver-mood",
+  "version": 1,
+  "id": "calm",
+  "name": "Calm",
+  "description": "No hurry, plenty of room, never leans on the horn",
+  "share": 4,
+  "pace": 0.93,
+  "braking": 0.85,
+  "roomM": 0.9,
+  "patience": 1.4,
+  "notices": 1.1,
+  "startsLateSec": 0
+}

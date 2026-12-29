@@ -140,7 +140,7 @@ export class EntityFactory {
     const ids: EntityId[] = [];
     if (nodes.length === 0) return ids;
     const starts = laneStarts(roadGraph, nodes, trafficWays);
-    this.population.traffic.forEach(({ spec, cruiseSpeedMs, profile }, i) => {
+    this.population.traffic.forEach(({ spec, cruiseSpeedMs, profile, mood }, i) => {
       const start = starts(i, i * 2 + 1);
       const eid = this.ecs.createEntity();
       const tint =
@@ -167,7 +167,7 @@ export class EntityFactory {
         active: true,
         kinematicOnly: true,
       });
-      const brain = new TrafficBrainComponent(spec.id, cruiseSpeedMs, profile);
+      const brain = new TrafficBrainComponent(spec.id, cruiseSpeedMs, profile, mood);
       brain.paintTint = tint;
       brain.plateCode = generateTrafficPlateCode(i + 17);
       this.ecs

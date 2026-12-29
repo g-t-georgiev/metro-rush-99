@@ -386,7 +386,7 @@ skill says something else, these rules win:
   and network/storage DTOs (`@metro/shared`).
 - `packages/content/` — Content formats (`@metro/content`): entity kinds and
   other closed sets as `as const` enums (`kinds.ts`), zod schemas per format
-  (vehicle, pedestrian, structure, level, theme, sound, station, traffic, police, racers, characters, people, difficulty), `parseContent` with
+  (vehicle, pedestrian, structure, level, theme, sound, station, traffic, mood, police, racers, characters, people, difficulty), `parseContent` with
   file + field-path errors and level cross-reference checks, and JSON Schema
   generation.
 - `content/` — Game data as JSON (catalog, themes, sounds, levels) plus the
@@ -544,6 +544,15 @@ skill says something else, these rules win:
   player at a light or in a queue just waits (`waitsItsTurn`); it goes round a
   parked one only when `canPass` finds the oncoming lane clear for the whole
   manoeuvre and room to be back in its lane before the stop line.
+  How the driver of an ordinary car feels is content too: `content/catalog/moods/*.json` (format
+  `metro-rush/driver-mood`), dealt by `share` when the population is resolved. `profileInMood` works a mood into
+  the car's own `profile`, so the traffic system never asks for a mood by name. All moods together have to average 1
+  (`tests/trafficMoods.test.ts`), or the whole city gets quicker or slower.
+  Where drivers go is `game/townTrips.ts`: a few dozen places and roads out of town, with the way there by road from
+  every junction, worked out over the first seconds. `ecs/traffic/tripPlanner.ts` gives each car a place (the one whose
+  way leads nearest past the player, so the streets in view stay busy) and adds detours to what a way on costs, but never so
+  much that a vehicle takes a turn it does not fit through. The
+  numbers are `trips` in the street rules.
   The three difficulties are content: `content/catalog/difficulty/<easy|normal|hard>.json`
   (format `metro-rush/difficulty`, read with `difficultyLevel(tier)`) holds the time and
   damage factors and how rivals drive; what the police do on each is under `tiers` in

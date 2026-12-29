@@ -1,0 +1,15 @@
+{
+  "$schema": "../../schema/driver-mood.schema.json",
+  "format": "metro-rush/driver-mood",
+  "version": 1,
+  "id": "hurried",
+  "name": "Hurried",
+  "description": "Late for something: quicker, closer, soon on the horn",
+  "share": 4,
+  "pace": 1.1,
+  "braking": 1.15,
+  "roomM": -0.6,
+  "patience": 0.6,
+  "notices": 1.1,
+  "startsLateSec": 0
+}

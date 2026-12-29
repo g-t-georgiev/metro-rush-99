@@ -15,6 +15,10 @@ import c_catalog_hud_default from '../../../../../content/catalog/hud/default.js
 import c_catalog_lamps_default from '../../../../../content/catalog/lamps/default.json';
 import c_catalog_messages_default from '../../../../../content/catalog/messages/default.json';
 import c_catalog_missionRules_default from '../../../../../content/catalog/missionRules/default.json';
+import c_catalog_moods_calm from '../../../../../content/catalog/moods/calm.json';
+import c_catalog_moods_distracted from '../../../../../content/catalog/moods/distracted.json';
+import c_catalog_moods_hurried from '../../../../../content/catalog/moods/hurried.json';
+import c_catalog_moods_usual from '../../../../../content/catalog/moods/usual.json';
 import c_catalog_pedestrians_commuter from '../../../../../content/catalog/pedestrians/commuter.json';
 import c_catalog_pedestrians_elder from '../../../../../content/catalog/pedestrians/elder.json';
 import c_catalog_pedestrians_jogger from '../../../../../content/catalog/pedestrians/jogger.json';
@@ -147,6 +151,10 @@ export const CONTENT_FILES: readonly ContentFile[] = [
   { source: 'catalog/lamps/default.json', data: c_catalog_lamps_default },
   { source: 'catalog/messages/default.json', data: c_catalog_messages_default },
   { source: 'catalog/missionRules/default.json', data: c_catalog_missionRules_default },
+  { source: 'catalog/moods/calm.json', data: c_catalog_moods_calm },
+  { source: 'catalog/moods/distracted.json', data: c_catalog_moods_distracted },
+  { source: 'catalog/moods/hurried.json', data: c_catalog_moods_hurried },
+  { source: 'catalog/moods/usual.json', data: c_catalog_moods_usual },
   { source: 'catalog/pedestrians/commuter.json', data: c_catalog_pedestrians_commuter },
   { source: 'catalog/pedestrians/elder.json', data: c_catalog_pedestrians_elder },
   { source: 'catalog/pedestrians/jogger.json', data: c_catalog_pedestrians_jogger },

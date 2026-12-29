@@ -10,6 +10,7 @@ export * from './schemas/passing';
 export * from './schemas/pedestrian';
 export * from './schemas/policeTuning';
 export * from './schemas/racerCharacter';
+export * from './schemas/driverMood';
 export * from './schemas/peopleTuning';
 export * from './schemas/racerTuning';
 export * from './schemas/sound';

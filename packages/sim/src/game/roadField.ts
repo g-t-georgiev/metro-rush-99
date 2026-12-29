@@ -70,7 +70,7 @@ export class RoadField {
 }
 
 /** A binary heap of junctions by distance. */
-class NearestFirst {
+export class NearestFirst {
   private readonly items: { id: number; m: number }[] = [];
 
   public push(id: number, m: number): void {

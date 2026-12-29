@@ -233,6 +233,7 @@ export const ContentFormat = {
   Difficulty: 'metro-rush/difficulty',
   RacerTuning: 'metro-rush/racer-tuning',
   RacerCharacter: 'metro-rush/racer-character',
+  DriverMood: 'metro-rush/driver-mood',
   PeopleTuning: 'metro-rush/people-tuning',
   MissionRules: 'metro-rush/mission-rules',
   StreetRules: 'metro-rush/street-rules',
