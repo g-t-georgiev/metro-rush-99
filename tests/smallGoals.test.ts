@@ -184,26 +184,29 @@ test('the ones reached are kept with the save, beside wins and steps', () => {
 });
 
 describe('missions of several steps', () => {
-  test('each step begins from a street of its own, and what it needs is there', () => {
-    for (const [city, id] of [['midtown', 'steps-show-reel'], ['chicago', 'chicago-steps-paper-trail'], ['chicago', 'chicago-steps-making-noise']]) {
-      const level = getLevel(city)!;
-      const { stages } = missionsFromLevel(level).find((m) => m.id === id)!;
-      expect(stages).toHaveLength(3);
-      const sim = new Simulation({ level, catalog: GAME_CONTENT, vehicleId: 'kestrel_gt' });
-      for (const { stage, spawn } of stages!) {
-        sim.missions.resumeAt = () => stage!.id;
-        sim.startMission(id);
-        const { position } = sim.vehicle;
-        expect({ id, step: sim.missions.getCurrentMission().stage!.id, surface: sim.city.getSurfaceAt(position.x, position.z, position.y) }).toEqual({ id, step: stage!.id, surface: 'asphalt' });
-        for (let t = 0; t < 1; t += DT) {
-          sim.setPlayerInput({ throttle: 0.3, brake: 0, steer: 0, handbrake: false });
-          sim.step(DT);
-        }
-        expect(sim.missions.state).toBe('active');
-        // Nothing stands in the way.
-        expect(Math.hypot(position.x - spawn.x, position.z - spawn.z)).toBeGreaterThan(0.5);
-        expect(sim.vehicle.health).toBe(100);
+  // One test each: building a city takes a second or two.
+  test.each([
+    ['midtown', 'steps-show-reel'],
+    ['chicago', 'chicago-steps-paper-trail'],
+    ['chicago', 'chicago-steps-making-noise'],
+  ])('%s, %s: each step begins from a street of its own, and what it needs is there', (city, id) => {
+    const level = getLevel(city)!;
+    const { stages } = missionsFromLevel(level).find((m) => m.id === id)!;
+    expect(stages).toHaveLength(3);
+    const sim = new Simulation({ level, catalog: GAME_CONTENT, vehicleId: 'kestrel_gt' });
+    for (const { stage, spawn } of stages!) {
+      sim.missions.resumeAt = () => stage!.id;
+      sim.startMission(id);
+      const { position } = sim.vehicle;
+      expect({ id, step: sim.missions.getCurrentMission().stage!.id, surface: sim.city.getSurfaceAt(position.x, position.z, position.y) }).toEqual({ id, step: stage!.id, surface: 'asphalt' });
+      for (let t = 0; t < 1; t += DT) {
+        sim.setPlayerInput({ throttle: 0.3, brake: 0, steer: 0, handbrake: false });
+        sim.step(DT);
       }
+      expect(sim.missions.state).toBe('active');
+      // Nothing stands in the way.
+      expect(Math.hypot(position.x - spawn.x, position.z - spawn.z)).toBeGreaterThan(0.5);
+      expect(sim.vehicle.health).toBe(100);
     }
   });
 });
