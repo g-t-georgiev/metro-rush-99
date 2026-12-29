@@ -126,7 +126,8 @@ All players start with **7 unlocked cars** across four classes (**Compact**, **S
 
 - **Modern WebGL2 PBR Pipeline:** Per-pixel PCF directional sun shadows, dynamic headlights/taillights/police lightbars (`16` active scene lights), clearcoat + metallic-flake car paint, transmissive glass, thermal glowing brake discs under hard braking, live road wetness/snow uniforms, and bloom/vignette/FXAA post-processing.
 - **Quality & Retro Toggle:** Choose **Low (1999 Retro)**, **Medium**, or **High** in the **World** tab, or toggle **1999 Mode (`V`)** anytime for crisp software-era pixels, blob shadows, and classic linear distance fog.
-- **6-Bus Audio & Procedural Radio:** Independent sliders for **Master**, **Engine**, **Tyres**, **Effects**, **City**, and **Radio** (`World` tab). Spatialized Web Audio synthesis simulates engine load/exhaust crackle, wheel slip squeal/gravel/water wade, and four live multi-track procedural radio stations (**Boulevard 92.3**, **Breakline 104.7**, **KRSH 99.1**, **Low Tide 88.4**) whose intensity responds to your speed and police chases.
+- **Announcer:** Comments on your races, crashes, jumps and police chases with your device's own voice. A device without an English voice stays silent. Turn it down or off with its slider (`Settings`, `Sound`).
+- **Mixer & Procedural Radio:** Sliders for **Master**, **Engines**, **Effects**, **Sirens**, **Interface**, **Radio**, and **Announcer** (`Settings`, `Sound`). Spatialized Web Audio synthesis simulates engine load/exhaust crackle, wheel slip squeal/gravel/water wade, and four live multi-track procedural radio stations (**Boulevard 92.3**, **Breakline 104.7**, **KRSH 99.1**, **Low Tide 88.4**) whose intensity responds to your speed and police chases.
 
 ---
 

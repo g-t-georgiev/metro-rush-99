@@ -202,6 +202,7 @@ export const SoundBus = {
   Sirens: 'sirens',
   Ui: 'ui',
   Music: 'music',
+  Voice: 'voice',
 } as const;
 export type SoundBus = ValueOf<typeof SoundBus>;
 export const SOUND_BUSES = valuesOf(SoundBus);
@@ -247,9 +248,36 @@ export const ContentFormat = {
   Slipstream: 'metro-rush/slipstream',
   DamageHandling: 'metro-rush/damage-handling',
   RaceChoices: 'metro-rush/race-choices',
+  Announcer: 'metro-rush/announcer',
 } as const;
 export type ContentFormat = ValueOf<typeof ContentFormat>;
 export const CONTENT_FORMATS = valuesOf(ContentFormat);
+
+/** Moments the announcer has lines for. */
+export const ANNOUNCER_MOMENTS = [
+  'start',
+  'lead',
+  'lead-lost',
+  'last-lap',
+  'last-gate',
+  'time-short',
+  'step-done',
+  'won',
+  'new-best',
+  'beaten',
+  'time-up',
+  'wrecked',
+  'busted',
+  'failed',
+  'street-race',
+  'street-won',
+  'street-lost',
+  'chase',
+  'escaped',
+  'crash',
+  'jump',
+] as const;
+export type AnnouncerMoment = (typeof ANNOUNCER_MOMENTS)[number];
 
 /** What the weather can be. */
 export const WEATHERS = ['clear', 'cloudy', 'rain', 'snow'] as const;

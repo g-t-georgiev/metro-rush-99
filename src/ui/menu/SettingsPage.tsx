@@ -210,6 +210,7 @@ const MIXER_LABELS: Record<MixerChannel, string> = {
   sirens: 'Sirens',
   ui: 'Interface',
   music: 'Radio',
+  voice: 'Announcer',
 };
 
 /** The audio mixer (roadmap 4.5) and the radio dial; remembered between sessions. */
@@ -222,6 +223,7 @@ function AudioMixer() {
     sirens: Math.round(s.volumes.sirens * 100),
     ui: Math.round(s.volumes.ui * 100),
     music: Math.round(s.volumes.music * 100),
+    voice: Math.round(s.volumes.voice * 100),
     radioStation: s.radioStation,
     policeRadio: s.policeRadio,
     audioMuted: s.audioMuted,
@@ -236,6 +238,7 @@ function AudioMixer() {
       {MIXER_CHANNELS.map((channel) => (
         <Slider key={channel} label={MIXER_LABELS[channel]} pct={t[channel]} onChange={(v) => world?.setVolume(channel, v)} />
       ))}
+      {world && !world.announcer.hasVoice && <p className="text-xs text-zinc-400">This device has no English voice of its own, so the announcer stays silent.</p>}
       <h3 className={`${heading} pt-1`} title="N cycles stations while driving">Radio</h3>
       <div className="grid grid-cols-2 gap-1.5">
         {stations.map((id) => (

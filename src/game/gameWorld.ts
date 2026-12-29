@@ -65,6 +65,9 @@ import type { WorldParts } from './loading/worldParts';
 import { ChaseCameraController } from './chaseCamera';
 import { BOOST_LOOK } from './content/boostLook';
 import { RIVAL_LOOK, SPOTTED_LOOK } from './content/spottedLook';
+import { ANNOUNCER } from './content/announcer';
+import { Announcer } from './announcer/Announcer';
+import { DeviceSpeaker } from '../engine/speech';
 import { ROAD_SPRAY } from './content/roadSpray';
 import { RoadSpray } from './roadSpray';
 import { LostWheelSystem } from '../ecs/lostWheelSystem';
@@ -137,6 +140,8 @@ export interface GameSessionState {
 
 /** Crashes between AI cars are heard within this many metres of the camera. */
 const AGENT_CRASH_HEARING_M = 90;
+/** The HUD's state comes many times a second; a longer gap was a pause, s. */
+const ANNOUNCER_LOOK_SEC = 0.25;
 
 /**
  * The browser client: the headless `Simulation` plus everything a player sees,
@@ -200,8 +205,13 @@ export class GameWorld {
         const car = remoteCarOf(this.ecs, opponentId);
         if (car !== null) this.spottedLook.glanceAt(car, RIVAL_LOOK);
         this.events.emit('STREET_RACE_STARTED', { name: opponentName });
+        this.announcer.say('street-race');
       },
-      onEnd: ({ outcome }) => this.audio.playCheckpoint(outcome === 'won'),
+      onEnd: ({ outcome }) => {
+        this.audio.playCheckpoint(outcome === 'won');
+        // Nobody got there: no news.
+        if (outcome === 'won' || outcome === 'lost') this.announcer.say(`street-${outcome}`);
+      },
     },
     RACER_TUNING.duel.online.againSec,
   );
@@ -365,10 +375,12 @@ export class GameWorld {
       this.audio.playCheckpoint(true);
       this.progression.recordStep(done.id, done.stage!.id);
       this.events.emit('STEP_COMPLETED', { missionId: done.id, done: done.stage!.title, next: next.stage!.title });
+      this.announcer.say('step-done');
     };
     this.missions.onMissionCompleted = (mission, elapsedSec, smashed, wonRace) => {
       this.audio.playCheckpoint(true);
       this.events.emit('MISSION_COMPLETED', { missionId: mission.id, kind: mission.kind, elapsedSec, wonRace });
+      this.announcer.finished(wonRace, elapsedSec);
       // A race as the player wants it could be made easier: only the standard one counts.
       if (wonRace && !mission.setup) {
         this.progression.recordWin(mission.id, mission.kind);
@@ -604,6 +616,11 @@ export class GameWorld {
       online: () => navigator.onLine,
     });
     this.unsubscribeOutbox = this.timeTrial.outbox?.onReports((reports) => this.events.emit('RUNS_SYNCED', { reports })) ?? null;
+    this.unsubscribeAnnouncer = this.events.on('TELEMETRY', (t) => {
+      const now = performance.now();
+      this.announcer.update(t, Math.min(ANNOUNCER_LOOK_SEC, (now - this.announcedAt) / 1000));
+      this.announcedAt = now;
+    });
     this.ecs
       .addFixedSystem(
         new InputSystem(this.input, {
@@ -1078,6 +1095,16 @@ export class GameWorld {
   }
 
   private readonly audioPreference = new AudioPreference();
+  /** Talks about what happens, with the device's own voice. */
+  public readonly announcer = new Announcer(ANNOUNCER, new DeviceSpeaker(), {
+    volume: () => {
+      const { volumes, audioMuted } = this.settings.get();
+      return audioMuted ? 0 : volumes.master * volumes.voice;
+    },
+    setMusicShare: (share) => this.audio.setMusicShare(share),
+  });
+  private unsubscribeAnnouncer: (() => void) | null = null;
+  private announcedAt = performance.now();
   private readonly signalPreference = new SignalPreference();
   private readonly spottedPreference = new SpottedPreference();
   private readonly playerSignals = new PlayerSignalSystem(() => this.settings.get().signalMode);
@@ -1106,6 +1133,7 @@ export class GameWorld {
 
   private readonly unlockAudioHandler = (): void => {
     this.audio.unlock();
+    this.announcer.unlock();
   };
 
   private stopped = false;
@@ -1275,6 +1303,7 @@ export class GameWorld {
     this.audio.playRaceOn();
     this.spottedLook.glanceAt(race.roamerEntity, RIVAL_LOOK);
     this.events.emit('STREET_RACE_STARTED', { name: race.roamerName });
+    this.announcer.say('street-race');
     this.emitTelemetry();
     return true;
   }
@@ -1334,6 +1363,7 @@ export class GameWorld {
     if (paused === this.loop.isPaused()) return;
     this.loop.setPaused(paused);
     if (paused) {
+      this.announcer.hush();
       this.audio.update(idleDrive(getVehicleArchetype(this.activeVehicleId).engineSound));
       this.audio.updateEmitters([]);
       this.sendLocalGhostSnapshot('menu');
@@ -1599,6 +1629,9 @@ export class GameWorld {
     this.unsubscribeOutbox = null;
     this.unsubscribeRace?.();
     this.unsubscribeRace = null;
+    this.unsubscribeAnnouncer?.();
+    this.unsubscribeAnnouncer = null;
+    this.announcer.hush();
     this.loop.stop();
     window.removeEventListener('pointerdown', this.unlockAudioHandler);
     window.removeEventListener('keydown', this.unlockAudioHandler);
@@ -1972,6 +2005,7 @@ export class GameWorld {
     const nextChStatus = ch?.status ?? null;
     if (this.lastRoamerChallengeStatus === 'active' && (nextChStatus === 'won' || nextChStatus === 'lost')) {
       this.audio.playCheckpoint(nextChStatus === 'won');
+      this.announcer.say(`street-${nextChStatus}`);
     }
     this.lastRoamerChallengeStatus = nextChStatus;
     this.timeTrial.afterStep();
@@ -2153,6 +2187,7 @@ export class GameWorld {
       this.audio.playSmash({ x: v.position.x, y: v.position.y, z: v.position.z });
     }
 
+    this.announcer.crashed(v.lastImpactDeltaV);
     if (v.lastImpactDeltaV > 4.2) {
       this.particles.spawnSparks(
         v.lastImpactPoint.x || v.position.x,

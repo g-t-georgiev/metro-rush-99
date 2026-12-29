@@ -25,7 +25,8 @@
         "sfx",
         "sirens",
         "ui",
-        "music"
+        "music",
+        "voice"
       ]
     },
     "loop": {

@@ -21,6 +21,7 @@ import { RaceChoices } from './schemas/raceChoices';
 import { CarLamps } from './schemas/carLamps';
 import { GateLook } from './schemas/gateLook';
 import { HudTuning } from './schemas/hudTuning';
+import { Announcer } from './schemas/announcer';
 import { MessageTimes } from './schemas/messageTimes';
 import { StructurePrefab } from './schemas/structure';
 import { Theme } from './schemas/theme';
@@ -47,6 +48,7 @@ export const CONTENT_SCHEMAS = {
   [ContentFormat.StreetRules]: StreetRules,
   [ContentFormat.CarLamps]: CarLamps,
   [ContentFormat.MessageTimes]: MessageTimes,
+  [ContentFormat.Announcer]: Announcer,
   [ContentFormat.GateLook]: GateLook,
   [ContentFormat.HudTuning]: HudTuning,
   [ContentFormat.BoostLook]: BoostLook,

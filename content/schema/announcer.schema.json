@@ -1,0 +1,204 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "format": {
+      "type": "string",
+      "const": "metro-rush/announcer"
+    },
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+    },
+    "voice": {
+      "type": "object",
+      "properties": {
+        "language": {
+          "type": "string",
+          "pattern": "^[a-z]{2}-[A-Z]{2}$",
+          "description": "the voice of the device it would like best; any of the same language does"
+        },
+        "rate": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 2,
+          "description": "how fast it speaks: 1 is the usual pace"
+        },
+        "pitch": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2,
+          "description": "how high: 1 is usual"
+        }
+      },
+      "required": [
+        "language",
+        "rate",
+        "pitch"
+      ],
+      "additionalProperties": false,
+      "description": "the device speaks the lines with its own voice"
+    },
+    "pauseSec": {
+      "type": "number",
+      "minimum": 0,
+      "description": "quiet after a line, s"
+    },
+    "musicShare": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "description": "the radio is this loud while it speaks, of what it was"
+    },
+    "watch": {
+      "type": "object",
+      "properties": {
+        "openingSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "no word on who leads this soon after the start, s"
+        },
+        "leadSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "nor before a car has kept the lead this long, s"
+        },
+        "shortSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "time is short with this much left, s"
+        },
+        "crashMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "a crash that takes this much speed at once is a hard one, m/s"
+        },
+        "jumpSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "a jump this long is a big one, s"
+        }
+      },
+      "required": [
+        "openingSec",
+        "leadSec",
+        "shortSec",
+        "crashMs",
+        "jumpSec"
+      ],
+      "additionalProperties": false,
+      "description": "what counts as a moment"
+    },
+    "moments": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "enum": [
+          "start",
+          "lead",
+          "lead-lost",
+          "last-lap",
+          "last-gate",
+          "time-short",
+          "step-done",
+          "won",
+          "new-best",
+          "beaten",
+          "time-up",
+          "wrecked",
+          "busted",
+          "failed",
+          "street-race",
+          "street-won",
+          "street-lost",
+          "chase",
+          "escaped",
+          "crash",
+          "jump"
+        ]
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "priority": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "description": "what matters more cuts in on what matters less, and does not wait for the pause after it"
+          },
+          "chance": {
+            "default": 1,
+            "description": "how often something is said at all",
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "againSec": {
+            "default": 0,
+            "description": "and then not again for this long, s",
+            "type": "number",
+            "minimum": 0
+          },
+          "lines": {
+            "minItems": 2,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 90
+            },
+            "description": "one of these, each once before any comes again"
+          }
+        },
+        "required": [
+          "priority",
+          "lines"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "start",
+        "lead",
+        "lead-lost",
+        "last-lap",
+        "last-gate",
+        "time-short",
+        "step-done",
+        "won",
+        "new-best",
+        "beaten",
+        "time-up",
+        "wrecked",
+        "busted",
+        "failed",
+        "street-race",
+        "street-won",
+        "street-lost",
+        "chase",
+        "escaped",
+        "crash",
+        "jump"
+      ]
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "id",
+    "voice",
+    "pauseSec",
+    "musicShare",
+    "watch",
+    "moments"
+  ],
+  "additionalProperties": false,
+  "title": "metro-rush/announcer"
+}
