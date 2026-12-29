@@ -15,6 +15,8 @@ const PASS_AIM_SEC = 0.6;
 /** It stays this far behind a car it cannot pass, m, and never goes slower than this for it, m/s: it gives it a push. */
 const PASS_GAP_M = 2;
 const PASS_CREEP_MS = 2;
+/** Dropping back from a car it touches, it goes at this share of that one's pace. */
+const DROP_BACK = 0.8;
 /** Posts up to this thick, and this far ahead at most, m: beyond that there is time to see. */
 const POST_HALF_M = 0.6;
 const POST_LOOK_M = 12;
@@ -75,6 +77,7 @@ export class CarPasser {
       const { gapM, speedMs: theirMs } = plan.behind;
       // Right up against something that will not move there is nothing to wait for: it pushes, or backs out.
       if (theirMs < 1 && gapM < PASS_GAP_M) return straight;
+      if (rules.keepM !== undefined && gapM < rules.keepM) return { ...straight, limitMs: Math.max(PASS_CREEP_MS, theirMs * DROP_BACK) };
       return { ...straight, limitMs: Math.max(PASS_CREEP_MS, Math.max(0, theirMs) + Math.sqrt(2 * rules.brakeMs2 * Math.max(0, gapM - PASS_GAP_M))) };
     }
     // Over gently: turned too far off its way, it would have to slow down.

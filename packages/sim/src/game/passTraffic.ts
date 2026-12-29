@@ -22,6 +22,8 @@ export interface PassingRules {
   roomM: number;
   /** How far to the side it goes, m. */
   maxSideM: number;
+  /** One nearer than this ahead is in the way even at our own pace, m. */
+  keepM?: number;
 }
 
 export interface PassingPlan {
@@ -64,8 +66,9 @@ export function planPass(me: Readonly<PassingDriver>, others: readonly Readonly<
     const length = o.halfLength ?? 2.2;
     const width = o.halfWidth ?? 1;
     const gapM = along - me.halfLength - Math.abs(ahead) * length - Math.abs(across) * width;
-    const closing = Math.max(me.speedMs, SETS_OFF_MS) - speed * ahead;
-    if (gapM > Math.max(rules.lookMinM, closing * rules.lookSec) || closing < CLOSING_MS) continue;
+    const caughtUpMs = Math.max(me.speedMs, SETS_OFF_MS) - speed * ahead;
+    const closing = Math.max(caughtUpMs, CLOSING_MS);
+    if (gapM > Math.max(rules.lookMinM, closing * rules.lookSec) || (caughtUpMs < CLOSING_MS && !(gapM < (rules.keepM ?? -Infinity)))) continue;
     // Where it will be by the time we are there.
     const side = dz * ux - dx * uz + across * speed * Math.min(rules.lookSec, Math.max(0, gapM) / closing);
     const half = Math.abs(across) * length + Math.abs(ahead) * width + me.halfWidth + rules.roomM;

@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { vec3 } from '@metro/sim/engine/math';
 import type { AgentPhysicsBody } from '@metro/sim/engine/physics';
+import { CarPasser } from '@metro/sim/ecs/carPasser';
 import { ActiveComponent, KinematicBodyComponent, RoamerBrainComponent } from '@metro/sim/ecs/components';
 import { putCar } from '@metro/sim/ecs/putCar';
 import { oncomingLimit, turnQueueLimit } from '@metro/sim/ecs/rivals/raceManners';
@@ -180,6 +181,16 @@ describe('two cars that ran into each other', () => {
     for (let i = 0; i < 40 / DT && kin.reverseSec === 0; i++) keepStandoff(5, kin, d, others.slice(0, 1), false, DT);
     expect(kin.reverseSec).toBeGreaterThan(0);
   });
+});
+
+test('a street racer drops back from a car it touches instead of pushing it along', () => {
+  const me = bodyAt(0, 0, 0, 0, 20);
+  const ahead = (z: number) => [{ x: 0, y: RIDE_M, z, headingRad: 0, speedMs: 20, halfLength: 2.2, halfWidth: 1 }];
+  // No room beside it.
+  const city = { ...emptyCity(town(2, 2, 100)), spatialGrid: { queryRadius: () => [] }, isWaterAt: (x: number) => Math.abs(x) > 1.5 } as unknown as CitySim;
+  const limit = (z: number) => new CarPasser().past(city, me, { x: 0, z: -100 }, ahead(z), RACER_TUNING.pass, 0).limitMs;
+  expect(limit(-4.6)).toBeLessThan(20);
+  expect(limit(-12)).toBeGreaterThanOrEqual(20);
 });
 
 describe('rivals in a race', () => {

@@ -10,7 +10,8 @@
     "maxSideM": 7,
     "brakeMs2": 8,
     "overBy": 0.6,
-    "sideMs": 3.5
+    "sideMs": 3.5,
+    "keepM": 1
   },
   "route": {"reachM": 11, "reachSec": 0.72, "turnRoundM": 60, "turnRoundRaisedM": 400, "missedM": 14, "levelM": 1.5, "besideM": 6, "missedSec": 0.5, "sameSpotM": 15, "otherWayM": 400},
   "standoff": {"longerBy": 1.5, "longest": 2, "goneM": 9, "patience": 3, "behindM": 2},

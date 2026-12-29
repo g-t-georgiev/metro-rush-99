@@ -1134,10 +1134,12 @@ export class Simulation {
       // In free roam nobody waits on the grid.
       if (m === this.missions.freeRoam) this.ecs.requireComponent(rivals[i], ActiveComponent).active = false;
       if (!r.racesIn(m.carClass, m.setup?.opponents)) continue;
-      const body = this.ecs.requireComponent(rivals[i], KinematicBodyComponent).body;
+      const kin = this.ecs.requireComponent(rivals[i], KinematicBodyComponent);
+      const { body } = kin;
       resetGateProgress(r);
       r.laneSlotFraction = packLanes[slot % packLanes.length];
       r.clearRoute();
+      kin.reverseSec = kin.wedgedSec = 0;
       body.stunTimer = 0;
       vec3.set(body.velocity, 0, 0, 0);
       const side = (slot % 2 === 0 ? -1 : 1) * 3.8;
