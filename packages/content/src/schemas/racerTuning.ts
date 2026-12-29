@@ -10,6 +10,18 @@ const Between = z.tuple([Positive, Positive]).refine(([lo, hi]) => lo <= hi, 'fr
 export const RacerTuning = z.strictObject({
   ...header(ContentFormat.RacerTuning),
   pass: Passing.describe('cars in the way of a street racer'),
+  route: z
+    .strictObject({
+      reachM: Positive.describe('a junction this near is reached, m'),
+      reachSec: NonNegative.describe('or as near as they get in this long, s'),
+      turnRoundM: NonNegative.describe('turning round costs them as much as this many metres of road'),
+      missedM: Positive.describe('further than this from their way, m,'),
+      levelM: Positive.describe('or this far above or below it, m,'),
+      missedSec: NonNegative.describe('for this long, s, and not coming back, they plan another from where they are'),
+      sameSpotM: Positive.describe('wedged again no further than this from the last time, m,'),
+      otherWayM: NonNegative.describe('they leave by another road, unless that is this much longer, m'),
+    })
+    .describe('keeping to the way they planned'),
   standing: z
     .strictObject({
       belowMs: Positive.describe('a car slower than this stands in the way, m/s'),

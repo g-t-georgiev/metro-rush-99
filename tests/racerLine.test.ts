@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { backToLine } from '@metro/sim/ecs/roamerSystem';
+import { backToLine } from '@metro/sim/ecs/routeKeeper';
 
 describe('a street racer who came wide out of a bend', () => {
   const [from, to] = [{ x: 0, z: 0 }, { x: 0, z: 200 }];

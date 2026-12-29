@@ -15,6 +15,7 @@ import { createHonkState, HonkState } from '../game/honkRules';
 import type { GateProgress } from '../game/raceGates';
 import type { RivalRank } from '../game/raceSetup';
 import { VehicleArchetypeId } from '../game/vehicles';
+import type { RouteDriver } from './routeKeeper';
 
 export class TransformComponent extends Component {
   public static override readonly typeName = 'TransformComponent';
@@ -314,18 +315,23 @@ export class ParkedCarComponent extends Component {
 }
 
 /** Free-roam AI rival / Drivatar patrolling open streets with LOD physics promotion. */
-export class RoamerBrainComponent extends Component {
+export class RoamerBrainComponent extends Component implements RouteDriver {
   public static override readonly typeName = 'RoamerBrainComponent';
   public destNodeId = -1;
-  public route: Array<{ x: number; z: number }> = [];
+  public route: RoutePoint[] = [];
   public routeIndex = 0;
+  /** See `RouteDriver`. */
+  public offWaySec = 0;
+  public wedgeX = 0;
+  public wedgeZ = 0;
+  public wedges = 0;
+  public backing = false;
   public physicsPromoted = false;
   /** How far to the right of its way it is passing a car, m. */
   public passM = 0;
   public challenged = false;
   public assetReady = true;
   public assetWarmProgress = 1;
-  public replanSec = 0;
   public currentLateralOffsetM = 0;
   public overtaking = false;
   public drafting = false;

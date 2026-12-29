@@ -1,3 +1,4 @@
+import { clamp } from '../engine/math';
 import { AGENT_STEP_HEIGHT, boxLocalPoint, StaticBoxCollider, StaticCollider } from '../engine/physics';
 import { BoxGrid } from './boxGrid';
 import type { CityRoadGraph, CityRoadNode } from './cityBake';
@@ -19,9 +20,10 @@ export interface RouteHeights {
    * Which way the car is going, if turning round is to count, as this many
    * metres: the route then starts at whichever end of its road is the shorter
    * way in all, or at the junction it is driving to already (`node`), and a
-   * new plan does not send the car back for a little less.
+   * new plan does not send the car back for a little less. A way out by the
+   * junction to `avoid`, where it could not get on, counts as that much longer.
    */
-  readonly going?: { readonly x: number; readonly z: number; readonly turnRoundM: number; readonly node?: number };
+  readonly going?: { readonly x: number; readonly z: number; readonly turnRoundM: number; readonly node?: number; readonly avoid?: { readonly node: number; readonly costM: number } };
 }
 
 /**
@@ -197,6 +199,7 @@ export function planRoadRoute(
       if (same) same.cost = cost;
       else starts.push({ id: ahead.id, cost });
     }
+    for (const end of starts) if (end.id === going.avoid?.node) end.cost += going.avoid.costM;
     ids = searchRoads(graph, starts, openEnds(graph, endRoad, toX, toZ), wrongWayCost);
   } else {
     const startId = startRoad ? nearerEnd(graph, startRoad, fromX, fromZ) : nearestRoadNode(graph, fromX, fromZ);
@@ -271,6 +274,17 @@ function roadUnder(graph: CityRoadGraph, car: Pick<GuidedCar, 'x' | 'y' | 'z'> &
     }
   }
   return best;
+}
+
+/** The place in the middle of the road the car is on, beside it; null for one on none. */
+export function placeOnRoad(graph: CityRoadGraph, car: GuidedCar): Required<Pick<RoutePoint, 'x' | 'y' | 'z'>> | null {
+  const road = roadUnder(graph, car);
+  if (!road) return null;
+  const [a, b] = [graph.nodes[road.a], graph.nodes[road.b]];
+  const [dx, dz] = [b.x - a.x, b.z - a.z];
+  const t = clamp(((car.x - a.x) * dx + (car.z - a.z) * dz) / (dx * dx + dz * dz || 1), 0, 1);
+  const [x, z] = [a.x + dx * t, a.z + dz * t];
+  return { x, y: edgeHeightAt(graph.nodes, road, x, z), z };
 }
 
 const piecesOf = new WeakMap<CityRoadGraph, number[]>();
