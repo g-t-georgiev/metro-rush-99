@@ -899,8 +899,9 @@ export class Simulation {
 
   private captureReplayFrame(): void {
     for (const id of this.ecs.query(HelicopterComponent)) this.raceReplay.recordHelicopter(this.elapsedTime, this.ecs.requireComponent(id, HelicopterComponent));
+    let parked = 0;
     for (const id of this.ecs.query(ParkedCarComponent, KinematicBodyComponent)) {
-      this.raceReplay.recordParkedCar(this.elapsedTime, id, this.ecs.requireComponent(id, KinematicBodyComponent).body, this.ecs.getComponent(id, ActiveComponent)?.active !== false, !this.ecs.requireComponent(id, ParkedCarComponent).empty);
+      this.raceReplay.recordParkedCar(this.elapsedTime, parked++, this.ecs.requireComponent(id, KinematicBodyComponent).body, this.ecs.getComponent(id, ActiveComponent)?.active !== false, !this.ecs.requireComponent(id, ParkedCarComponent).empty);
     }
     this.replaySamplesActive.length = 0;
     const inp = this.input.inputs;

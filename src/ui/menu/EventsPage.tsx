@@ -4,7 +4,7 @@ import { listLevels } from '@metro/sim/game/content/levels';
 import { DifficultyButtons } from './DifficultyButtons';
 import { CITY_MISSIONS, MissionDefinition, MissionKind } from '@metro/sim/game/missions';
 import { CAR_CLASS_LABELS } from '@metro/sim/game/vehicles';
-import { Film, Flag, LogOut, MapPin, Pencil, Play, RotateCcw, Route, SkipForward, Trash2 } from 'lucide-react';
+import { Film, Flag, Library, LogOut, MapPin, Pencil, Play, RotateCcw, Route, SkipForward, Trash2 } from 'lucide-react';
 import { useGameEvent, useGameHost, useGameWorld } from '../../hooks';
 import type { CityMapLayout } from '../../game/cityBuilder';
 import { LeaderboardPanel } from './LeaderboardPanel';
@@ -152,7 +152,7 @@ function CoursePreviewMap({ layout, mission }: { layout: CityMapLayout | undefin
 }
 
 /** The city's events or its missions, and the city itself. */
-export function EventsPage({ page, onDrive, selected, onMakeRace }: { page: EventsPageKind; onDrive: () => void; selected: string | null; onMakeRace: (editId: string | null) => void }) {
+export function EventsPage({ page, onDrive, selected, onMakeRace, onReplays }: { page: EventsPageKind; onDrive: () => void; selected: string | null; onMakeRace: (editId: string | null) => void; onReplays: () => void }) {
   const host = useGameHost();
   const world = useGameWorld();
   useLevelPacksRevision();
@@ -227,6 +227,7 @@ export function EventsPage({ page, onDrive, selected, onMakeRace }: { page: Even
             if (world?.enterReplayTheatre()) onDrive();
           }} />
         )}
+        {page === 'events' && <RunButton icon={<Library className="h-3.5 w-3.5" />} label="Replays" onClick={onReplays} />}
         <span className="ml-auto text-slate-400">
           {t.vehicleName}, {t.drivetrain}. Best {t.topSpeedKmh} km/h, {t.propsSmashed} of {t.totalProps} props smashed
         </span>

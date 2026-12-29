@@ -15,6 +15,7 @@ import { ContentFormat } from '@metro/content';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { openRoomId } from '../network/sessionParams';
 import { levelPacks } from './content/levelPacks';
+import type { Replay } from './replays/replayFile';
 import { CityPreference, CitySelection, validCity } from './services/CityPreference';
 
 /** Makes a world: at once, or in steps that `BuildRunner` takes while the loading screen shows. */
@@ -50,6 +51,8 @@ export class GameHost {
   private pendingPreferences: GameSessionState | null = null;
   private readonly createWorld: WorldFactory;
   private city: CitySelection;
+  /** A replay of another city, shown as soon as that city stands. */
+  private pendingReplay: Replay | null = null;
   /** The online room the next world joins; null lets the world pick (URL, else the city's open room). */
   private nextRoom: string | null = null;
 
@@ -100,6 +103,7 @@ export class GameHost {
     if (next.levelId === this.city.levelId && next.themeId === this.city.themeId) return;
     const sameLevel = next.levelId === this.city.levelId;
     this.city = next;
+    this.pendingReplay = null;
     this.cityPreference.save(next);
     if (!sameLevel) this.nextRoom = roomId ?? openRoomId(next.levelId);
     this.keepSession();
@@ -108,6 +112,24 @@ export class GameHost {
       this.pendingRestore = null;
     }
     this.rebuild();
+  }
+
+  /**
+   * Shows a replay, in its own city: that is loaded first if another one is
+   * driven, and downloaded if it is a level pack this device lacks. False when
+   * it cannot be shown now, or its city is nowhere to be had.
+   */
+  public async watchReplay(replay: Replay): Promise<boolean> {
+    const { levelId } = replay.info;
+    if (!this.world?.canWatchReplays) return false;
+    if (levelId === this.city.levelId) return this.world.enterReplayTheatre(replay);
+    if (!(await this.ensureLevel(levelId))) return false;
+    const level = GAME_CONTENT.get(ContentFormat.Level, levelId);
+    if (!level || !this.world?.canWatchReplays) return false;
+    this.selectCity({ levelId, themeId: level.theme });
+    if (this.city.levelId !== levelId) return false;
+    this.pendingReplay = replay;
+    return true;
   }
 
   /**
@@ -186,6 +208,7 @@ export class GameHost {
     if (!canvas) return;
     this.pendingRestore = null;
     this.pendingPreferences = null;
+    this.pendingReplay = null;
     canvas.removeEventListener('webglcontextlost', this.onContextLost);
     canvas.removeEventListener('webglcontextrestored', this.onContextRestored);
     window.removeEventListener('resize', this.onWindowResize);
@@ -299,6 +322,9 @@ export class GameHost {
 
     this.events.emit('WORLD_READY', { mapLayout: world.getMapLayout(), city: this.city });
     world.start();
+    const replay = this.pendingReplay;
+    this.pendingReplay = null;
+    if (replay) world.enterReplayTheatre(replay);
     this.applyMenu();
     this.setState({ status: 'running', errorMessage: null });
     this.notifyWorld();

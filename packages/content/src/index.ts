@@ -22,6 +22,7 @@ export * from './schemas/announcer';
 export * from './schemas/gateLook';
 export * from './schemas/raceChoices';
 export * from './schemas/hudTuning';
+export * from './schemas/replayRules';
 export * from './schemas/boostLook';
 export * from './schemas/spottedLook';
 export * from './schemas/roadSpray';

@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "format": {
+      "type": "string",
+      "const": "metro-rush/replay-rules"
+    },
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+    },
+    "kept": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 500,
+      "description": "replays kept on a device; more have to make room first"
+    },
+    "titleLength": {
+      "type": "integer",
+      "minimum": 10,
+      "maximum": 100,
+      "description": "characters in a title"
+    },
+    "fileMb": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 100,
+      "description": "the largest replay file opened, MB; ten minutes with 20 cars take about 2"
+    },
+    "unpackedMb": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 500,
+      "description": "the most a file may unpack to, MB, so that a made-up one cannot fill the memory"
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "id",
+    "kept",
+    "titleLength",
+    "fileMb",
+    "unpackedMb"
+  ],
+  "additionalProperties": false,
+  "title": "metro-rush/replay-rules"
+}

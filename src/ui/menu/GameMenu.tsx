@@ -7,6 +7,7 @@ import { MapPage } from './MapPage';
 import { OnlineNote } from './OnlineNote';
 import { OnlinePage } from './OnlinePage';
 import { RaceMaker } from './RaceMaker';
+import { ReplaysPage } from './ReplaysPage';
 import { SettingsPage } from './SettingsPage';
 import { menuHeaderPx } from './menuLayout';
 
@@ -35,6 +36,8 @@ export function GameMenu({ page, onPage, onDrive, touchEnabled, onToggleTouch }:
   const stage = useStage();
   const { safe } = stage;
   const header = menuHeaderPx(stage);
+  /** The kept replays, in place of the Events page. */
+  const [replays, setReplays] = useState(false);
   /** The race being drawn on the Events page: a saved one by its id, null for a new one. */
   const [making, setMaking] = useState<{ editId: string | null } | null>(null);
   /** The one just saved, to show. */
@@ -55,6 +58,7 @@ export function GameMenu({ page, onPage, onDrive, touchEnabled, onToggleTouch }:
             key={id}
             type="button"
             onClick={() => {
+              setReplays(false);
               setMaking(null);
               onPage(id);
             }}
@@ -93,7 +97,10 @@ export function GameMenu({ page, onPage, onDrive, touchEnabled, onToggleTouch }:
         ) : (
           <div className="mx-auto h-full max-w-[1440px] p-3 stage-md:p-5">
             <OnlineNote />
-            {(page === 'events' || page === 'missions') && <EventsPage page={page} onDrive={onDrive} selected={madeId} onMakeRace={(editId) => setMaking({ editId })} />}
+            {page === 'events' && replays && <ReplaysPage onClose={() => setReplays(false)} onDrive={onDrive} />}
+            {((page === 'events' && !replays) || page === 'missions') && (
+              <EventsPage page={page} onDrive={onDrive} selected={madeId} onMakeRace={(editId) => setMaking({ editId })} onReplays={() => setReplays(true)} />
+            )}
             {page === 'garage' && <GaragePage />}
             {page === 'online' && <OnlinePage />}
             {page === 'settings' && <SettingsPage touchEnabled={touchEnabled} onToggleTouch={onToggleTouch} />}
