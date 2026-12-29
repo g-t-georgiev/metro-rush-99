@@ -5,6 +5,7 @@ import {
   PedestrianBuild,
   ContentCatalog,
   ContentFormat,
+  DriverMood,
   createRng,
   Level,
   pickOne,
@@ -17,6 +18,7 @@ import {
   TrafficProfile,
 } from '@metro/content';
 import { buildVehicleRoster, findVehicleSpec, isPoliceCar, VehicleArchetypeSpec } from '../vehicles';
+import { dealMoods, profileInMood } from './driverMoods';
 import { DEFAULT_LEVEL_ID, getLevel } from './levels';
 import { POLICE_TUNING } from './policeTuning';
 import { racerCharacter } from './racerCharacters';
@@ -35,8 +37,9 @@ const DEFAULT_SKIN = ['#f1c9a5', '#e0ac85', '#c68863', '#8d5a3b', '#5c3a24'];
 export interface TrafficSpawn {
   spec: VehicleArchetypeSpec;
   cruiseSpeedMs: number;
-  /** How this type of vehicle drives. */
+  /** How this type of vehicle drives with this driver. */
   profile: TrafficProfile;
+  mood: DriverMood;
 }
 
 export interface RivalSpawn {
@@ -105,6 +108,7 @@ export interface ResolvedPopulation {
 }
 
 const GROUP_SEED = 7331;
+const MOOD_SEED = 4219;
 /** Walkers past the first lap of paths step this far off the line, so two don't overlap. */
 const SECOND_LAP_OFFSET_M = 3.5;
 
@@ -127,10 +131,12 @@ export function resolvePopulation(level: Level, catalog: ContentCatalog, theme?:
 
   const traffic: TrafficSpawn[] = [];
   if (pop.traffic) {
-    for (let i = 0; i < pop.traffic.count; i++) {
+    // Dealt with numbers of their own: every car stays the car it was.
+    const moods = dealMoods(pop.traffic.count, createRng(level.seed + MOOD_SEED));
+    for (const mood of moods) {
       const spec = vehicle(pickWeighted(rng, pop.traffic.pool).prefab);
       const profile = trafficProfile(spec.trafficProfile, catalog);
-      traffic.push({ spec, cruiseSpeedMs: spec.cruiseSpeedMs ?? profile.speed.cruiseMs, profile });
+      traffic.push({ spec, cruiseSpeedMs: (spec.cruiseSpeedMs ?? profile.speed.cruiseMs) * mood.pace, profile: profileInMood(profile, mood), mood });
     }
   }
 

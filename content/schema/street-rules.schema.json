@@ -180,6 +180,79 @@
       ],
       "additionalProperties": false,
       "description": "when drivers honk"
+    },
+    "trips": {
+      "type": "object",
+      "properties": {
+        "places": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60,
+          "description": "junctions in town that drivers go to, spread over the city"
+        },
+        "exits": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 60,
+          "description": "and roads out of town"
+        },
+        "perStep": {
+          "type": "integer",
+          "minimum": 50,
+          "maximum": 9007199254740991,
+          "description": "junctions looked at per step while the distances are worked out, after a city has loaded"
+        },
+        "choices": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10,
+          "description": "of so many places a driver takes the one whose way there leads nearest past the player"
+        },
+        "leastM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "nowhere nearer than this by road, m"
+        },
+        "arriveM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "there once this near by road, m"
+        },
+        "detourCost": {
+          "type": "number",
+          "minimum": 0,
+          "description": "what each metre further than the shortest way counts against a way on at a junction (see `routing` in the traffic profiles)"
+        },
+        "mostDetourM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "detours longer than this count no more, m"
+        },
+        "awayM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "a driver this far from the player makes another plan, m"
+        },
+        "pastM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "unless the way there leads within this of the player, m"
+        }
+      },
+      "required": [
+        "places",
+        "exits",
+        "perStep",
+        "choices",
+        "leastM",
+        "arriveM",
+        "detourCost",
+        "mostDetourM",
+        "awayM",
+        "pastM"
+      ],
+      "additionalProperties": false,
+      "description": "where drivers go"
     }
   },
   "required": [
@@ -189,7 +262,8 @@
     "signals",
     "makeWay",
     "jam",
-    "horn"
+    "horn",
+    "trips"
   ],
   "additionalProperties": false,
   "title": "metro-rush/street-rules"

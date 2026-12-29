@@ -1,6 +1,6 @@
 import { PEOPLE_TUNING } from '../game/content/peopleTuning';
 import type { RoutePoint } from '../game/roadRoute';
-import type { CarClass, RacerCharacter, TrafficProfile } from '@metro/content';
+import type { CarClass, DriverMood, RacerCharacter, TrafficProfile } from '@metro/content';
 import { Component, type EntityId } from '@metro/shared';
 import type { DriveInputs } from '../engine/input/types';
 import { quat, Quat, vec3, Vec3 } from '../engine/math';
@@ -9,6 +9,7 @@ import { TransformNode } from '../engine/scene';
 import type { CityRoadNode } from '../game/cityBake';
 import type { CrosswalkSpan } from '../game/crosswalks';
 import { racerCharacter } from '../game/content/racerCharacters';
+import { USUAL_MOOD } from '../game/content/driverMoods';
 import { DEFAULT_TRAFFIC_PROFILE } from '../game/content/trafficProfiles';
 import { createHonkState, HonkState } from '../game/honkRules';
 import type { GateProgress } from '../game/raceGates';
@@ -251,6 +252,14 @@ export class TrafficBrainComponent extends Component {
   public inInnerRing = false;
   /** Shader RGBA paint variation applied on top of a pooled traffic mesh. */
   public paintTint: [number, number, number, number] = [1, 1, 1, 1];
+  /** Where it is going: a place of `TownTrips`, or -1 for nowhere in particular. */
+  public trip = -1;
+  /** How many places it has been given, for picking another. */
+  public tripCount = 0;
+  /** It was given its place far from the player. */
+  public tripAway = false;
+  /** Seconds until it notices that its light has turned green. */
+  public greenSec = 0;
   /** Randomized license plate identifier assigned at spawn/recycle. */
   public plateCode = '1MRJ-990';
   constructor(
@@ -258,6 +267,8 @@ export class TrafficBrainComponent extends Component {
     public cruiseSpeed: number,
     /** How this type of vehicle drives. */
     public readonly profile: TrafficProfile = DEFAULT_TRAFFIC_PROFILE,
+    /** How the driver feels; `profile` and `cruiseSpeed` have it in them already. */
+    public readonly mood: DriverMood = USUAL_MOOD,
   ) {
     super();
   }

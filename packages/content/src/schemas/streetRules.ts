@@ -42,5 +42,19 @@ export const StreetRules = z.strictObject({
       heardM: Positive.describe('heard this far off, m'),
     })
     .describe('when drivers honk'),
+  trips: z
+    .strictObject({
+      places: z.number().int().min(1).max(60).describe('junctions in town that drivers go to, spread over the city'),
+      exits: z.number().int().min(0).max(60).describe('and roads out of town'),
+      perStep: z.number().int().min(50).describe('junctions looked at per step while the distances are worked out, after a city has loaded'),
+      choices: z.number().int().min(1).max(10).describe('of so many places a driver takes the one whose way there leads nearest past the player'),
+      leastM: NonNegative.describe('nowhere nearer than this by road, m'),
+      arriveM: NonNegative.describe('there once this near by road, m'),
+      detourCost: NonNegative.describe('what each metre further than the shortest way counts against a way on at a junction (see `routing` in the traffic profiles)'),
+      mostDetourM: Positive.describe('detours longer than this count no more, m'),
+      awayM: Positive.describe('a driver this far from the player makes another plan, m'),
+      pastM: Positive.describe('unless the way there leads within this of the player, m'),
+    })
+    .describe('where drivers go'),
 });
 export type StreetRules = z.infer<typeof StreetRules>;

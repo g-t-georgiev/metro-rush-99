@@ -5,6 +5,7 @@ import { noTraffic } from '../game/mission/blocks';
 import type { DifficultyTier, TrafficProfile } from '@metro/content';
 import { DEFAULT_DIFFICULTY } from '@metro/content';
 import { difficultyLevel } from '../game/content/difficulty';
+import { makeWayInMood } from '../game/content/driverMoods';
 import { STREET_RULES } from '../game/content/streetRules';
 import { ECSWorld, type EntityId, System, SystemContext } from '@metro/shared';
 import { clamp, quat, vec3, Vec3 } from '../engine/math';
@@ -83,6 +84,7 @@ import { TownExits } from '../game/townExits';
 import { isTrafficNode, patrolWays, trafficWays } from '../game/oneWay';
 import { laneFor, laneToJoin, START_STREET_M } from '../game/lanes';
 import { pickNextNode, type TurningCar, wayCost } from '../game/trafficRouting';
+import { TripPlanner } from './traffic/tripPlanner';
 import { minTurnRadiusFor } from './agentSystems';
 
 export { RivalRaceSystem } from './rivals/rivalRaceSystem';
@@ -211,6 +213,7 @@ export class TrafficAISystem extends System {
   private edgeLookup = new Map<string, CityRoadEdge>();
 
   private readonly exits = new TownExits();
+  private readonly trips = new TripPlanner();
   /** Where cars were put this step, so two never land on one spot. */
   private readonly placed: Array<{ x: number; z: number }> = [];
   /** Which road nodes the player can see, worked out once per step: every car looking for a place asks about the same ones. */
@@ -334,6 +337,8 @@ export class TrafficAISystem extends System {
     route.prevNodeId = -1;
     brain.stuckSec = 0;
     brain.lostSec = 0;
+    brain.trip = -1;
+    brain.greenSec = 0;
     brain.swerveTimer = 0;
     brain.yieldTimer = 0;
     brain.yieldCooldown = 0;
@@ -353,7 +358,8 @@ export class TrafficAISystem extends System {
   }
 
   /** What each way on from the junction ahead costs this car (see trafficRouting.ts). */
-  private wayCosts(city: CitySim, id: number, route: Readonly<RouteFollowerComponent>, { profile }: TrafficBrainComponent, body: Readonly<AgentPhysicsBody>): WayCosts {
+  private wayCosts(city: CitySim, id: number, route: Readonly<RouteFollowerComponent>, brain: Readonly<TrafficBrainComponent>, body: Readonly<AgentPhysicsBody>): WayCosts {
+    const { profile } = brain;
     const graph = city.roadGraph;
     const car: TurningCar = {
       profile,
@@ -365,8 +371,9 @@ export class TrafficAISystem extends System {
     const turner = railCost > 0 ? { ...this.turner(city, id, route, profile, body, SWEEP_AIM_M), circleM: minTurnRadiusFor(body) } : null;
     return (to) => {
       if (this.exits.leadsToClosed(route.targetNodeId, to)) return Infinity;
-      const cost = wayCost(car, graph.nodes, (a, b) => this.getEdge(graph, a, b), trafficWays, route.prevNodeId, route.currentNodeId, route.targetNodeId, to);
-      return turner && this.railsOf(city).touches(turner, route.currentNodeId, route.targetNodeId, to) ? cost + railCost : cost;
+      const turn = wayCost(car, graph.nodes, (a, b) => this.getEdge(graph, a, b), trafficWays, route.prevNodeId, route.currentNodeId, route.targetNodeId, to);
+      const rails = turner && this.railsOf(city).touches(turner, route.currentNodeId, route.targetNodeId, to) ? railCost : 0;
+      return this.trips.cost(brain, route.currentNodeId, route.targetNodeId, to, turn + rails);
     };
   }
 
@@ -477,6 +484,8 @@ export class TrafficAISystem extends System {
     route.nextNodeId = -1;
     route.prevNodeId = -1;
     brain.stuckSec = 0;
+    brain.trip = -1;
+    brain.greenSec = 0;
     brain.swerveTimer = 0;
     brain.yieldTimer = 0;
     brain.yieldCooldown = 0;
@@ -609,6 +618,7 @@ export class TrafficAISystem extends System {
     this.ring.of = null;
     const { x: px, z: pz } = player.position;
     this.exits.begin(city, (e) => Math.hypot(e.x - px, e.z - pz) < LEAVE_UNSEEN_M || isSpotVisibleToPlayer(city, this.frustum, px, pz, e.x, e.z, this.losScratch));
+    this.trips.begin(city, this.exits, player.position);
     const canRecycleOuterBubble = useSpatialBubble && (this.frustum !== null || (city.bake?.edgeExits?.length ?? 0) < 2);
     let innerTraffic = 0;
     for (let i = 0; i < agents.length; i++) {
@@ -791,6 +801,7 @@ export class TrafficAISystem extends System {
       const facingBack = nodes[route.targetNodeId];
       if (facingBack && shouldTurnAbout(city.roadGraph, edge, route.currentNodeId, route.targetNodeId, trafficWays(facingBack), body.position, body.headingRad)) turnAbout(route);
 
+      this.trips.keep(id, brain, route);
       let curNode = nodes[route.currentNodeId];
       let tgtNode = nodes[route.targetNodeId];
       if (!curNode || !tgtNode) continue;
@@ -832,7 +843,7 @@ export class TrafficAISystem extends System {
         }
       }
       if ((reached || turnedIn) && tgtNode.neighbors.length > 0) {
-        advanceRouteStreamed(route, nodes, turnSeed, player.position.x, player.position.z, city.halfExtent, this.wayCosts(city, id, route, brain, body));
+        advanceRouteStreamed(route, nodes, turnSeed, player.position.x, player.position.z, city.halfExtent, this.wayCosts(city, id, route, brain, body), brain.trip >= 0);
         curNode = nodes[route.currentNodeId];
         tgtNode = nodes[route.targetNodeId];
         if (!curNode || !tgtNode) continue;
@@ -875,6 +886,9 @@ export class TrafficAISystem extends System {
       const toJunction = distToCentre + (approach?.beyondM ?? 0);
       const axis = approach?.axis ?? travelAxis(sx, sz, segNode.axisRad);
       const light = signalLight(segNode, axis, ctx.elapsedTime);
+      // Someone whose mind is elsewhere stands a little longer when it turns green.
+      if (light !== 'green') brain.greenSec = brain.mood.startsLateSec;
+      else brain.greenSec = Math.max(0, brain.greenSec - ctx.dt);
       const selfObs = this.obstacleOf.get(id)!;
       const postedCruise = edgeSpeedLimit(edge, brain.cruiseSpeed, profile.speed.fastRoadFactor);
       const trafficLimit = followSpeedLimit(selfObs, this.obstacles, postedCruise, profile.gap);
@@ -907,7 +921,7 @@ export class TrafficAISystem extends System {
       const giving = approach?.givesWay && !isSignalized(segNode) ? GIVES_WAY : edge;
       const yieldLimit = rightOfWaySpeedLimit(selfObs, segNode, giving, toJunction, this.obstacles, postedCruise, stopM);
       let desiredSpeed = Math.min(signalSpeedLimit(light, toJunction, postedCruise, stopM), trafficLimit, clearLimit, yieldLimit);
-      if (reservationHold) {
+      if (reservationHold || (brain.greenSec > 0 && body.velocity.x ** 2 + body.velocity.z ** 2 < STANDING_AT_LIGHT_MS ** 2)) {
         desiredSpeed = Math.min(desiredSpeed, signalSpeedLimit('red', toJunction, postedCruise, stopM));
       }
       // Brake in time for the turn ahead, and for people crossing.
@@ -1034,7 +1048,7 @@ export class TrafficAISystem extends System {
           { self: selfObs, dirX: segUx, dirZ: segUz, lane: route.laneOffset, from, halfRoad: edge?.halfWidth ?? 8, oneWay: edge?.oneWay ?? false, toJunction: mayStart ? toJunction : 0 },
           playerSeen,
           playerHonked,
-          makeWay,
+          makeWayInMood(makeWay, brain.mood),
           around,
           ctx.dt,
         );
@@ -1109,7 +1123,7 @@ export class TrafficAISystem extends System {
           brain.signalDir = 0;
         }
         steer.seek(aimX, aimZ, desiredSpeed, 2.8, profile.turning.gripAccel);
-        laneAfterStreamed(route, nodes, turnSeed, steer, player.position.x, player.position.z, city.halfExtent, this.wayCosts(city, id, route, brain, body));
+        laneAfterStreamed(route, nodes, turnSeed, steer, player.position.x, player.position.z, city.halfExtent, this.wayCosts(city, id, route, brain, body), brain.trip >= 0);
       } else {
         // Swerving left around a stalled vehicle.
         brain.signalDir = -1;
@@ -1350,6 +1364,7 @@ function pickStreamedNode(
   playerZ: number,
   halfExtent: number,
   costOf: WayCosts,
+  onTrip: boolean,
 ): number {
   const distToPlayer = Math.hypot(tgt.x - playerX, tgt.z - playerZ);
   const all = trafficWays(tgt);
@@ -1357,7 +1372,7 @@ function pickStreamedNode(
   // Everything ahead closed: on to the gate, to wait there.
   const costs: WayCosts = open.length > 0 ? costOf : () => 0;
   const ways = gentleWays(nodes, cameFrom, tgt, open.length > 0 ? open : all);
-  if (halfExtent < 700 || distToPlayer <= 460 || (seed & 3) === 0) return pickNextNode(ways, cameFrom, seed, costs);
+  if (onTrip || halfExtent < 700 || distToPlayer <= 460 || (seed & 3) === 0) return pickNextNode(ways, cameFrom, seed, costs);
   let best = -1;
   let bestDist = Infinity;
   for (const n of ways) {
@@ -1381,11 +1396,12 @@ function advanceRouteStreamed(
   playerZ: number,
   halfExtent: number,
   costOf: WayCosts,
+  onTrip: boolean,
 ): void {
   const tgt = nodes[route.targetNodeId];
   const next = route.nextNodeId >= 0 && trafficWays(tgt).includes(route.nextNodeId)
     ? route.nextNodeId
-    : pickStreamedNode(nodes, tgt, route.currentNodeId, seed, playerX, playerZ, halfExtent, costOf);
+    : pickStreamedNode(nodes, tgt, route.currentNodeId, seed, playerX, playerZ, halfExtent, costOf, onTrip);
   route.prevNodeId = route.currentNodeId;
   route.currentNodeId = route.targetNodeId;
   route.targetNodeId = next;
@@ -1430,11 +1446,12 @@ function laneAfterStreamed(
   playerZ: number,
   halfExtent: number,
   costOf: WayCosts,
+  onTrip: boolean,
 ): void {
   const tgt = nodes[route.targetNodeId];
   if (!tgt || tgt.neighbors.length === 0) return;
   if (route.nextNodeId < 0 || !trafficWays(tgt).includes(route.nextNodeId)) {
-    route.nextNodeId = pickStreamedNode(nodes, tgt, route.currentNodeId, seed, playerX, playerZ, halfExtent, costOf);
+    route.nextNodeId = pickStreamedNode(nodes, tgt, route.currentNodeId, seed, playerX, playerZ, halfExtent, costOf, onTrip);
   }
   const nxt = nodes[route.nextNodeId];
   if (!nxt) return;
@@ -1447,6 +1464,9 @@ function laneAfterStreamed(
     tgt.z + (dz / len) * into + (dx / len) * route.laneOffset,
   );
 }
+
+/** Slower than this a car waits at its light, m/s. */
+const STANDING_AT_LIGHT_MS = 1;
 
 /** True when the straight line between two points runs over open water (the river, away from its bridges). */
 export function crossesWater(city: Partial<Pick<CitySim, 'getSurfaceAt'>>, x0: number, z0: number, x1: number, z1: number, y?: number): boolean {

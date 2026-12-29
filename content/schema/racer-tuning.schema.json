@@ -333,13 +333,43 @@
           "type": "number",
           "minimum": 0,
           "description": "and this much harder for each point of cornering their character has"
+        },
+        "onLineM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "further than this from the middle of the road after a bend, m,"
+        },
+        "backAimM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "they steer for a point on it at least this far ahead, m,"
+        },
+        "backAimSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "and as far as they get in this long, s"
+        },
+        "offRoadM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "further than this beside the road, m,"
+        },
+        "offRoadMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "they go no faster than this until they are back on it, m/s"
         }
       },
       "required": [
         "fewest",
         "most",
         "cornerMs2",
-        "cornerSkillMs2"
+        "cornerSkillMs2",
+        "onLineM",
+        "backAimM",
+        "backAimSec",
+        "offRoadM",
+        "offRoadMs"
       ],
       "additionalProperties": false,
       "description": "street racers out in the city"
