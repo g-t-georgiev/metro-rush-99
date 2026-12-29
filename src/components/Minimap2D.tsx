@@ -279,6 +279,17 @@ function drawRadar(
         marker.chasing && flash ? HUD_COLORS.redline : HUD_COLORS.others,
         HUD_COLORS.text,
       );
+    } else if (marker.kind === 'helicopter') {
+      // The cross of its blades, over a cop's dot.
+      ctx.strokeStyle = HUD_COLORS.text;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (const s of [-1, 1]) {
+        ctx.moveTo(m.x - 7, m.y - 7 * s);
+        ctx.lineTo(m.x + 7, m.y + 7 * s);
+      }
+      ctx.stroke();
+      ringedMarker(ctx, m.x, m.y, 3.4, flash ? HUD_COLORS.redline : HUD_COLORS.others, HUD_COLORS.text);
     } else if (marker.kind === 'rival') {
       ringedMarker(ctx, m.x, m.y, 4.4, HUD_COLORS.others, HUD_COLORS.others);
     } else if (marker.kind === 'roamer') {

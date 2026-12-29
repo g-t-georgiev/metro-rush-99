@@ -12,6 +12,7 @@ import { PoliceDispatchSystem } from './policeDispatchSystem';
 import { PoliceDriving } from './policeDriving';
 import { PoliceHuntSystem } from './policeHuntSystem';
 import { PoliceHeatSystem } from './policeHeatSystem';
+import { callOffHelicopter, PoliceHelicopterSystem } from './policeHelicopterSystem';
 import { PoliceLearnSystem } from './policeLearnSystem';
 import { PolicePatrolSystem } from './policePatrolSystem';
 import { PoliceRadioSystem } from './policeRadioSystem';
@@ -44,6 +45,7 @@ export class PolicePursuitSystem extends System {
     const driving = new PoliceDriving(state);
     this.jobs = [
       new PoliceSightSystem(state),
+      new PoliceHelicopterSystem(state),
       new PoliceHeatSystem(state),
       new PoliceLearnSystem(state),
       new PoliceSpottedSystem(state),
@@ -149,6 +151,11 @@ export class PolicePursuitSystem extends System {
 
   public get heatLevel(): number {
     return this.state.heatLevel;
+  }
+
+  /** The helicopter is gone at once, as for a time trial. */
+  public callOffHelicopter(world: ECSWorld): void {
+    callOffHelicopter(world, this.tuning.helicopter.restSec);
   }
 
   /** Ends every chase, and starts none for `sec` seconds. */

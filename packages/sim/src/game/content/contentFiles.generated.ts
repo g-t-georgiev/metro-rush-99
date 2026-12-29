@@ -102,6 +102,7 @@ import c_sounds_nitro_end from '../../../../../content/sounds/nitro.end.json';
 import c_sounds_nitro_start from '../../../../../content/sounds/nitro.start.json';
 import c_sounds_radio_police from '../../../../../content/sounds/radio.police.json';
 import c_sounds_radio_tune from '../../../../../content/sounds/radio.tune.json';
+import c_sounds_rotor_police from '../../../../../content/sounds/rotor.police.json';
 import c_sounds_siren_police from '../../../../../content/sounds/siren.police.json';
 import c_sounds_siren_spotted from '../../../../../content/sounds/siren.spotted.json';
 import c_sounds_slipstream_wind from '../../../../../content/sounds/slipstream.wind.json';
@@ -227,6 +228,7 @@ export const CONTENT_FILES: readonly ContentFile[] = [
   { source: 'sounds/nitro.start.json', data: c_sounds_nitro_start },
   { source: 'sounds/radio.police.json', data: c_sounds_radio_police },
   { source: 'sounds/radio.tune.json', data: c_sounds_radio_tune },
+  { source: 'sounds/rotor.police.json', data: c_sounds_rotor_police },
   { source: 'sounds/siren.police.json', data: c_sounds_siren_police },
   { source: 'sounds/siren.spotted.json', data: c_sounds_siren_spotted },
   { source: 'sounds/slipstream.wind.json', data: c_sounds_slipstream_wind },

@@ -17,6 +17,7 @@ import { PoliceReserveSystem } from '../ecs/police/policeReserveSystem';
 import { RoamerChallengeCandidate, RoamerChallengeState, RoamerDirectorSystem, RoamerTelemetrySummary } from '../ecs/roamerSystem';
 import {
   ActiveComponent,
+  HelicopterComponent,
   KinematicBodyComponent,
   PlayerVehicleComponent,
   SlipstreamComponent,
@@ -875,6 +876,7 @@ export class Simulation {
   }
 
   private captureReplayFrame(): void {
+    for (const id of this.ecs.query(HelicopterComponent)) this.raceReplay.recordHelicopter(this.elapsedTime, this.ecs.requireComponent(id, HelicopterComponent));
     this.replaySamplesActive.length = 0;
     const inp = this.input.inputs;
     const v = this.vehicle;

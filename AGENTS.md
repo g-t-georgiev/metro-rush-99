@@ -560,6 +560,12 @@ skill says something else, these rules win:
   `PoliceReserveSystem` brings them and sends them away out of sight; till then they are inactive. They carry
   `PoliceBrainComponent.reserve`, come after all other cops in every list and stay out of patrols' standby, roadblocks,
   dispatch and escapes. Whoever puts a police car somewhere unseen does it with `UnseenStreets`.
+  The helicopter of heat 4 is an entity with a `HelicopterComponent` and no body: `PoliceHelicopterSystem` runs right
+  after the sight system, and what it sees counts as seen by the police. `game/helicopterFlight.ts` flies it: in front of
+  the player along a straight street, else back over the way they took, over the roofs only when no way is free, and never through a building (`keepOffWalls`, `roofAt`). A raised
+  road or a building in between hides from it (`sightLine.ts`, shared with the cops). Numbers: `helicopter` in the police
+  JSON, per tier. Drawn by `HelicopterLookSystem` (`src/engine/helicopterMesh.ts`), kept in rewinds by `rewindMemory.ts`
+  and in replays by `replayHelicopter.ts`; switching the police off has to call `callOffHelicopter`.
   `PoliceRecoverySystem` puts cops left behind back on a street out of sight
   (or drops them when enough others are near) and wrecked ones back on patrol;
   it never moves a car in view. A wrecked cop (`PoliceBrainComponent.wrecked`)
@@ -585,6 +591,11 @@ skill says something else, these rules win:
   won or lost ends there and then: `FreeRoamSystem` opens its closed streets
   and puts its result away once the player has driven off (`eventEndHeld`
   keeps both for online races and time trials), and its rivals leave unseen.
+  On hard the police learn (`learn` in the police JSON; `streets` 0 switches it off): `PoliceLearnSystem` notes by which
+  exit the player leaves each junction, and when they get away those around that moment go into `PoliceState.exits`
+  (`game/escapeStreets.ts`; kept until the city changes or the game is closed). Roadblocks then follow the known exits to
+  the first place out of sight (`way` of `pickRoadblockSite`), and cops who search look there first. Both lists are
+  replaced, never changed in place, as rewinds keep them.
   "Busted" (`policeBustSystem.ts`, `bustSpot.ts`) is what an arrest that restarts
   nearby does: in an event that says so, off in free roam (`bust.inFreeRoam` in the police
   JSON), and only for a player alone in the room: a cop beside a car that hardly moves

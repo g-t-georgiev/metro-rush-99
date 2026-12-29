@@ -376,7 +376,8 @@ const AHEAD_DOT = 0.25;
 /**
  * A street junction between `minM` and `maxM` from the player, not ahead of
  * them, that `free` allows (out of sight, no car on it), facing the road that
- * leads their way. `seed` varies where the search starts.
+ * leads their way. `seed` varies where the search starts, `aheadDot` how far
+ * ahead is too far (the cosine of the angle).
  */
 export function pickCatchUpSpot(
   nodes: readonly CityRoadNode[],
@@ -386,6 +387,7 @@ export function pickCatchUpSpot(
   maxM: number,
   seed: number,
   free: (x: number, z: number) => boolean,
+  aheadDot = AHEAD_DOT,
 ): PatrolPose | null {
   const speed = Math.hypot(velocity.x, velocity.z);
   let tried = 0;
@@ -397,7 +399,7 @@ export function pickCatchUpSpot(
     const dz = n.z - player.z;
     const dist = Math.hypot(dx, dz);
     if (dist < minM || dist > maxM) continue;
-    if (speed > 3 && (dx * velocity.x + dz * velocity.z) / (dist * speed) > AHEAD_DOT) continue;
+    if (speed > 3 && (dx * velocity.x + dz * velocity.z) / (dist * speed) > aheadDot) continue;
     tried++;
     if (!free(n.x, n.z)) continue;
     let headingRad = 0;

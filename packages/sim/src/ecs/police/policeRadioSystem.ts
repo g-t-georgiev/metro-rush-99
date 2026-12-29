@@ -2,6 +2,9 @@ import { ECSWorld, System, SystemContext } from '@metro/shared';
 import { PoliceRadioEvent } from '../events';
 import { PoliceState } from './policeState';
 
+/** What is said at once, the most important first; the rest waits its turn. */
+const FIRST = ['air', 'block', 'block-known', 'air-lost', 'air-home', 'special'] as const;
+
 /**
  * What the police say over the radio, for the player to react to: a car is
  * sent, a special one comes, a roadblock stands, nobody sees the player any more. One line a step at
@@ -21,7 +24,7 @@ export class PoliceRadioSystem extends System {
     const { radio } = s.tuning;
     this.waitSec = Math.max(0, this.waitSec - ctx.dt);
     if (!s.searching) this.saidLost = false;
-    let say = s.calls.find((c) => c.kind === 'block' || c.kind === 'block-known') ?? s.calls.find((c) => c.kind === 'special');
+    let say = FIRST.map((kind) => s.calls.find((c) => c.kind === kind)).find((c) => c !== undefined);
     if (!say && s.searching && !this.saidLost && s.hiddenSec >= radio.lostSec) {
       this.saidLost = true;
       say = { kind: 'lost', x: s.seenX, z: s.seenZ };

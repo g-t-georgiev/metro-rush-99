@@ -168,6 +168,7 @@ export class TimeTrialSession {
     const { sim } = this.hooks;
     sim.agentCollisions = !on;
     sim.police.enabled = !on;
+    if (on) sim.police.callOffHelicopter(sim.ecs);
     sim.rivals.enabled = !on;
     sim.roamers.enabled = !on;
     sim.vehicle.nitroLocked = on;

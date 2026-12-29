@@ -145,9 +145,9 @@ describe('the special police cars', () => {
   });
 
   test('one car named wrongly, or a heat there is none of, is a fault in the file', () => {
-    const units = [{ prefab: 'police_arrow', cars: [0, 0, 0, 1, 1], speedFactor: 1, place: 'beside' as const }];
-    expect(PoliceTuning.safeParse({ ...POLICE_TUNING, reserve: { againSec: 5, fromM: [80, 170] as [number, number], units } }).success).toBe(false);
-    expect(reservePool({ ...POLICE_TUNING, tiers: {}, reserve: { againSec: 5, fromM: [80, 170], units: [{ ...units[0], cars: [0, 2] }] } })).toEqual(new Map([['police_arrow', 2]]));
+    const units = [{ prefab: 'police_arrow', cars: [0, 0, 0, 1, 1], speedFactor: 1, offWayDeg: 75, place: 'beside' as const }];
+    expect(PoliceTuning.safeParse({ ...POLICE_TUNING, reserve: { againSec: 5, fromM: [80, 170] as [number, number], startShare: 1, units } }).success).toBe(false);
+    expect(reservePool({ ...POLICE_TUNING, tiers: {}, reserve: { againSec: 5, fromM: [80, 170], startShare: 1, units: [{ ...units[0], cars: [0, 2] }] } })).toEqual(new Map([['police_arrow', 2]]));
     expect(policeTierNumbers(POLICE_TUNING, 'hard').reserve).not.toEqual(POLICE_TUNING.reserve);
   });
 });

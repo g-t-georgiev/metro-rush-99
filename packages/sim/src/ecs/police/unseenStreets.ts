@@ -20,7 +20,7 @@ export class UnseenStreets {
   }
 
   /** A free junction out of sight, behind the player or to the side; null when there is none. */
-  public spot(world: ECSWorld, city: CitySim, player: { x: number; y: number; z: number }, velocity: { x: number; z: number }, minM: number, maxM: number): PatrolPose | null {
+  public spot(world: ECSWorld, city: CitySim, player: { x: number; y: number; z: number }, velocity: { x: number; z: number }, minM: number, maxM: number, aheadDot?: number): PatrolPose | null {
     const cars = world
       .query(KinematicBodyComponent)
       .filter((id) => world.getComponent(id, ActiveComponent)?.active !== false)
@@ -28,7 +28,7 @@ export class UnseenStreets {
     const { clearM } = this.state.tuning.catchUp;
     return pickCatchUpSpot(city.roadGraph.nodes, player, velocity, minM, maxM, this.tries++, (x, z) => {
       return !cars.some((c) => Math.hypot(c.x - x, c.z - z) < clearM) && !this.seen(city, player, { x, z });
-    });
+    }, aheadDot);
   }
 
   /** Puts a car there, already going at `speedMs`. */
