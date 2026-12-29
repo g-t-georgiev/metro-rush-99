@@ -107,8 +107,15 @@ describe('the command', () => {
     expect(parseTestArgs([]).part).toBeNull();
     for (const bad of ['0/3', '4/3', '2', '1/0', 'x/3', '1/3/5']) expect(() => parseTestArgs(['--part', bad])).toThrow('--part');
     expect(() => parseTestArgs(['--part'])).toThrow('--part');
+    expect(parseTestArgs(['--part', '"2/3"']).part).toEqual({ index: 2, count: 3 });
     expect(() => parseTestArgs(['--part', '1/3', '--bail'])).toThrow('--part');
   });
+
+  test('gets the part as CI writes it, through the script in package.json', () => {
+    const { exitCode, stdout } = Bun.spawnSync([process.execPath, 'run', 'test', '--part', '1/2', 'tests/carLamps', 'tests/waterAreas'], { cwd: ROOT });
+    expect(stdout.toString()).toContain('Part 1 of 2: 1 of 2 files');
+    expect(exitCode).toBe(0);
+  }, 60_000);
 
   test('says no with an exit code when nothing matches', () => {
     const { exitCode, stderr } = Bun.spawnSync([process.execPath, 'scripts/runTests.ts', 'no-such-test'], { cwd: ROOT });

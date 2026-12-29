@@ -34,7 +34,9 @@ Name files, or parts of their names, to run only those.
 With any other option (-t "name", --watch, ...) it is plain "bun test".
 `;
 
-export function parseTestArgs(argv: string[]): TestOptions {
+export function parseTestArgs(given: string[]): TestOptions {
+  // On Windows `bun run` passes on what has a slash in it with the quotes it put round it.
+  const argv = given.map((arg) => arg.replace(/^"(.*)"$/, '$1'));
   const opts: TestOptions = { jobs: defaultJobs(), patterns: [], part: null, bunArgs: null, help: false };
   const rest: string[] = [];
   for (let i = 0; i < argv.length; i++) {
