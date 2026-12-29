@@ -98,6 +98,7 @@ export class PoliceSightSystem extends System {
   /** Whether the player does something this step that any cop who sees it minds: far too fast for the road, or into a wall, a car or anything else. */
   private offends(city: CitySim, player: Readonly<RaycastVehicle>, speedMs: number, impacts: readonly AgentImpactEvent[]): boolean {
     const { overLimitMs, offRoadMs, bumpMs, carBumpMs } = this.state.tuning.notice;
+    if (this.state.step.grace) return false;
     // One who stood still was hit, and hit nobody.
     if (this.state.step.wasMs > carBumpMs && (player.lastImpactDeltaV > bumpMs || impacts.some((hit) => hit.impactSpeed > carBumpMs))) return true;
     const limit = speedLimitAt(city.roadGraph, player.position.x, player.position.y - DEFAULT_RIDE_M, player.position.z);

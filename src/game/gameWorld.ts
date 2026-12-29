@@ -2086,6 +2086,7 @@ export class GameWorld {
     );
 
     this.sim.replayHeadlightsOn = this.renderer.headlightPower > 0.05;
+    this.sim.roamers.mayRaceEachOther = !this.prediction && this.realtime.alone;
     this.sim.bustAllowed = !this.prediction && !this.onlineRace.racing && this.realtime.alone;
     this.sim.eventEndHeld = this.prediction !== null || this.onlineRace.racing || this.timeTrial.state !== null;
     this.missions.smallGoalsCount = !this.onlineRace.racing && this.timeTrial.state === null;

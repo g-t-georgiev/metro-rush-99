@@ -294,7 +294,7 @@ function drawRadar(
     } else if (marker.kind === 'rival') {
       ringedMarker(ctx, m.x, m.y, 4.4, HUD_COLORS.others, HUD_COLORS.others);
     } else if (marker.kind === 'roamer') {
-      ringedMarker(ctx, m.x, m.y, 4.4, HUD_COLORS.others, HUD_COLORS.others);
+      ringedMarker(ctx, m.x, m.y, 4.4, HUD_COLORS.others, marker.racesOthers ? HUD_COLORS.racing : HUD_COLORS.others);
     } else if (marker.kind === 'tail') {
       ringedMarker(ctx, m.x, m.y, 5, HUD_COLORS.accent, HUD_COLORS.dark);
     }

@@ -24,7 +24,8 @@ import { CarPasser, type WayPast } from './carPasser';
 import { type BoxedCar, keepStandoff } from './rivals/standoff';
 import { junctionsWithWaysOn } from '../game/roadRoute';
 import { RouteKeeper } from './routeKeeper';
-import { StreetPilot, streetPace } from './streetPilot';
+import { racesHard, StreetPilot, streetPace } from './streetPilot';
+import { StreetRaces } from './streetRaces';
 import type { CarsAbout } from './linePilot';
 import { difficultyLevel } from '../game/content/difficulty';
 import type { DifficultyTier } from '../game/missions';
@@ -40,7 +41,7 @@ import {
 } from './components';
 import { CityResource, MissionResource } from './resources';
 
-const { route: ROUTE, street: STREET, duel: DUEL, standing: STANDING } = RACER_TUNING;
+const { route: ROUTE, street: STREET, duel: DUEL, standing: STANDING, among: AMONG } = RACER_TUNING;
 export const MIN_ACTIVE_ROAMERS = STREET.fewest;
 export const MAX_ACTIVE_ROAMERS = STREET.most;
 /** A roamer that stays within this of one spot for this long is stuck. */
@@ -104,6 +105,8 @@ function isBesideRoad({ roadGraph: { nodes, edges } }: CitySim, { x, z }: Readon
 export class RoamerDirectorSystem extends System {
   public readonly name = 'RoamerDirectorSystem';
   public enabled = true;
+  /** Whether they may race each other; not with other players about. */
+  public mayRaceEachOther = true;
   public difficulty: DifficultyTier = DEFAULT_DIFFICULTY;
   /** Desired active roamer count in [4, 12]. */
   public desiredCount = 8;
@@ -132,6 +135,8 @@ export class RoamerDirectorSystem extends System {
   /** Where each has last looked for a way on to. */
   private readonly triedNodes: number[] = [];
   private readonly pilot = new StreetPilot();
+  /** Races they have among themselves. */
+  public readonly races = new StreetRaces(this.ways);
   private readonly standing: TrafficObstacle[] = [];
   private readonly going: BoxedCar[] = [];
   private readonly cars: CarsAbout = { all: this.dynamicObstacles, going: this.going, standing: this.standing };
@@ -152,7 +157,7 @@ export class RoamerDirectorSystem extends System {
     }
   }
 
-  /** Nearest free-roaming driver close enough to challenge in Cruise. */
+  /** Nearest free-roaming driver close enough to challenge in Cruise, who is not racing somebody else. */
   public getChallengeCandidate(world: ECSWorld): RoamerChallengeCandidate | null {
     if (!this.enabled || this.challenge) return null;
     if (world.getResource(MissionResource)?.manager.eventRunning) return null;
@@ -169,7 +174,7 @@ export class RoamerDirectorSystem extends System {
       const id = roamers[i];
       if (!world.requireComponent(id, ActiveComponent).active) continue;
       const brain = world.requireComponent(id, RoamerBrainComponent);
-      if (!brain.assetReady) continue;
+      if (!brain.assetReady || brain.race) continue;
       const { body } = world.requireComponent(id, KinematicBodyComponent);
       if (Math.abs(body.position.y - player.position.y) > 4) continue;
       const d = Math.hypot(body.position.x - player.position.x, body.position.z - player.position.z);
@@ -202,6 +207,7 @@ export class RoamerDirectorSystem extends System {
     const pHeading = vehicleHeading(player);
     const goal = pickStreetFinish(city.roadGraph, city.halfExtent, player.position.x, player.position.z, -Math.sin(pHeading), -Math.cos(pHeading), DUEL);
     if (!goal) return false;
+    this.races.stop(world);
     brain.challenged = true;
     brain.destNodeId = goal.id;
     brain.wedges = 0;
@@ -242,6 +248,16 @@ export class RoamerDirectorSystem extends System {
       candidate: this.getChallengeCandidate(world),
       challenge: this.getChallenge(),
     };
+  }
+
+  /** Takes them all off the streets, and ends their races. A system that is off does not do so itself. */
+  public sendAway(world: ECSWorld): void {
+    this.cancelChallenge(world);
+    this.races.stop(world);
+    for (const id of world.query(RoamerBrainComponent, KinematicBodyComponent, ActiveComponent)) {
+      world.requireComponent(id, ActiveComponent).active = false;
+      this.demotePhysics(world.requireComponent(id, RoamerBrainComponent), world.requireComponent(id, KinematicBodyComponent));
+    }
   }
 
   private spawnPoolIfNeeded(world: ECSWorld, city: CitySim): void {
@@ -493,12 +509,7 @@ export class RoamerDirectorSystem extends System {
 
     const roamers = world.query(RoamerBrainComponent, KinematicBodyComponent, SteeringComponent, ActiveComponent);
     if (!allowRoamers) {
-      this.cancelChallenge(world);
-      for (let i = 0; i < roamers.length; i++) {
-        const id = roamers[i];
-        world.requireComponent(id, ActiveComponent).active = false;
-        this.demotePhysics(world.requireComponent(id, RoamerBrainComponent), world.requireComponent(id, KinematicBodyComponent));
-      }
+      this.sendAway(world);
       return;
     }
 
@@ -520,6 +531,7 @@ export class RoamerDirectorSystem extends System {
     const innerPromoteM = Math.min(ring.innerRadiusM, 200);
     this.collectTrafficObstacles(world, player);
     this.pilot.beginStep();
+    this.races.update(world, city, player.position, this.mayRaceEachOther && !this.challenge, ctx.dt);
 
     for (let i = 0; i < roamers.length; i++) {
       const id = roamers[i];
@@ -528,7 +540,7 @@ export class RoamerDirectorSystem extends System {
       const kin = world.requireComponent(id, KinematicBodyComponent);
       const steer = world.requireComponent(id, SteeringComponent);
 
-      const wanted = i < activeTarget || brain.challenged;
+      const wanted = i < activeTarget || brain.challenged || brain.race !== null;
       // Coming back after an event, none appears before the player's eyes: it waits where it was until they look away.
       const inView = () => isSpotVisibleToPlayer(city, this.frustum, player.position.x, player.position.z, kin.body.position.x, kin.body.position.z, this.losScratch);
       const shouldBeActive = wanted && (act.active || brain.challenged || !inView());
@@ -556,7 +568,7 @@ export class RoamerDirectorSystem extends System {
       }
 
       // Recycle far and stuck roamers back onto outer-ring patrol routes out of camera view.
-      if (!brain.challenged && (distToBubble > ring.outerDespawnRadiusM || brain.stuckSec > STUCK_GIVE_UP_SEC)) {
+      if (!brain.challenged && ((distToBubble > ring.outerDespawnRadiusM && !brain.race) || brain.stuckSec > STUCK_GIVE_UP_SEC)) {
         if (!isSpotVisibleToPlayer(city, this.frustum, player.position.x, player.position.z, kin.body.position.x, kin.body.position.z, this.losScratch) || distToBubble > ring.outerDespawnRadiusM * 1.15) {
           const spawnId = this.pickRouteNode(
             city,
@@ -571,6 +583,7 @@ export class RoamerDirectorSystem extends System {
           );
           if (spawnId >= 0) {
             const sn = nodes[spawnId];
+            brain.race = null;
             this.demotePhysics(brain, kin);
             kin.body.position.x = sn.x;
             kin.body.position.z = sn.z;
@@ -595,9 +608,11 @@ export class RoamerDirectorSystem extends System {
       }
 
       // Ensure roamer holds a valid patrol/destination spline route on the road graph.
-      const destNode = nodes[brain.destNodeId];
       // After a rewind it knows only where it was going.
-      const lost = this.ways.lost(kin, brain, ctx.dt) || (destNode !== undefined && brain.route.length === 0);
+      const lost = this.ways.lost(kin, brain, ctx.dt) || (brain.destNodeId >= 0 && brain.route.length === 0);
+      // It may have planned on from the finish already, which another way need not pass.
+      if (lost && brain.race) brain.destNodeId = this.races.current?.goalId ?? brain.destNodeId;
+      const destNode = nodes[brain.destNodeId];
       const toGoM = destNode ? Math.hypot(destNode.x - kin.body.position.x, destNode.z - kin.body.position.z) : 0;
       const pickNext = (): number =>
         this.pickRouteNode(city, this.bubbleCenter.x, this.bubbleCenter.z, 90, ring.outerSpawnRadiusM, i * 53 + Math.floor(ctx.elapsedTime * 13), false, player.position.x, player.position.z, kin.body.position);
@@ -625,7 +640,7 @@ export class RoamerDirectorSystem extends System {
       if (wp) {
         brain.overtaking = false;
         brain.drafting = false;
-        const paceBoost = brain.challenged ? DUEL.pace : 1;
+        const paceBoost = racesHard(brain) ? DUEL.pace : brain.race === 'wait' ? AMONG.gather.waitPace : 1;
         const cornerAccel = STREET.cornerMs2 + brain.personality.cornering * STREET.cornerSkillMs2;
         const line = brain.passM === 0 ? this.ways.backToLine(city, kin.body, brain, speedNow) : null;
         const way = this.pastCars(city, brain, kin.body, line ?? wp);

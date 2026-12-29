@@ -345,6 +345,8 @@ export class RoamerBrainComponent extends Component implements RouteDriver, Stan
   /** How far to the right of its way it is passing a car, m. */
   public passM = 0;
   public challenged = false;
+  /** In a race with other street racers (`StreetRaces`): closing up, easing off for the others, or racing. */
+  public race: 'gather' | 'wait' | 'race' | null = null;
   public assetReady = true;
   public assetWarmProgress = 1;
   public currentLateralOffsetM = 0;
