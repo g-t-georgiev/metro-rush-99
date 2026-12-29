@@ -15,6 +15,7 @@ import { createHonkState, HonkState } from '../game/honkRules';
 import type { GateProgress } from '../game/raceGates';
 import type { RivalRank } from '../game/raceSetup';
 import { VehicleArchetypeId } from '../game/vehicles';
+import type { StandoffDriver } from './rivals/standoff';
 import type { RouteDriver } from './routeKeeper';
 
 export class TransformComponent extends Component {
@@ -315,7 +316,7 @@ export class ParkedCarComponent extends Component {
 }
 
 /** Free-roam AI rival / Drivatar patrolling open streets with LOD physics promotion. */
-export class RoamerBrainComponent extends Component implements RouteDriver {
+export class RoamerBrainComponent extends Component implements RouteDriver, StandoffDriver {
   public static override readonly typeName = 'RoamerBrainComponent';
   public destNodeId = -1;
   public route: RoutePoint[] = [];
@@ -326,6 +327,11 @@ export class RoamerBrainComponent extends Component implements RouteDriver {
   public wedgeZ = 0;
   public wedges = 0;
   public backing = false;
+  /** See `StandoffDriver`. */
+  public heldUpSec = 0;
+  public waitSec = 0;
+  public metId = -2;
+  public meetings = 0;
   public physicsPromoted = false;
   /** How far to the right of its way it is passing a car, m. */
   public passM = 0;
@@ -506,7 +512,7 @@ export class TailTargetComponent extends Component {
 }
 
 /** Rival racer progress through the current mission. */
-export class RivalBrainComponent extends Component implements GateProgress {
+export class RivalBrainComponent extends Component implements GateProgress, RouteDriver, StandoffDriver {
   public static override readonly typeName = 'RivalBrainComponent';
   public checkpointIndex = 0;
   public taken = 0;
@@ -520,8 +526,18 @@ export class RivalBrainComponent extends Component implements GateProgress {
   /** Where it was last step, to see which gates it drove through; null after being put somewhere. */
   public lastAt: { x: number; z: number } | null = null;
   /** Road waypoints toward the next checkpoint (see planRoadRoute). */
-  public route: Array<{ x: number; z: number }> = [];
+  public route: RoutePoint[] = [];
   public routeIndex = 0;
+  /** See `RouteDriver`. */
+  public offWaySec = 0;
+  public wedgeX = 0;
+  public wedgeZ = 0;
+  public wedges = 0;
+  public backing = false;
+  /** Driving to its checkpoint by road, as it got no further on the line; since it was at (detourX, detourZ). */
+  public detour = false;
+  public detourX = 0;
+  public detourZ = 0;
   /** Which lap/checkpoint `route` was planned for; -1 forces a replan. */
   public routeKey = -1;
   /** Assigned normalized multi-line corridor fraction (-0.36..+0.36) so packs race side-by-side cleanly. */
@@ -544,9 +560,13 @@ export class RivalBrainComponent extends Component implements GateProgress {
   /** And how fast that one can be taken, and how slow they got in it, m/s. */
   public bendMs = 0;
   public slowestMs = 0;
-  /** Going round a car that stands in the way: how far to the right, and how long it has been nose to nose with one. */
+  /** Going round a car that stands in the way: how far to the right. */
   public passM = 0;
+  /** See `StandoffDriver`. */
   public heldUpSec = 0;
+  public waitSec = 0;
+  public metId = -2;
+  public meetings = 0;
   /** How far along the course it was when it last got further, m, and how long ago that is (RivalRecovery). */
   public gainedM = -Infinity;
   public noGainSec = 0;
@@ -576,8 +596,11 @@ export class RivalBrainComponent extends Component implements GateProgress {
     this.routeIndex = 0;
     this.routeKey = -1;
     this.ribbonSampleHint = -1;
+    this.detour = this.backing = false;
+    this.wedges = this.offWaySec = 0;
     this.parkAtM = null;
-    this.passM = this.heldUpSec = 0;
+    this.passM = this.heldUpSec = this.waitSec = this.meetings = 0;
+    this.metId = -2;
     this.gainedM = -Infinity;
     this.noGainSec = 0;
     this.slipSec = 0;

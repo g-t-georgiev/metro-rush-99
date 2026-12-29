@@ -11,6 +11,14 @@ const { lost: LOST } = RACER_TUNING.race;
 /** Raised roads are looked for up to this height, m. */
 const ABOVE_M = 30;
 
+/** Counts how long a rival has got no further along the course; `doneM` is how far it is. */
+export function noteGain(r: RivalBrainComponent, doneM: number, dt: number): void {
+  if (Math.abs(doneM - r.gainedM) > LOST.gainM) {
+    r.gainedM = doneM;
+    r.noGainSec = 0;
+  } else r.noGainSec += dt;
+}
+
 /**
  * A rival that gets no further along the course, as beside a ramp it missed,
  * is put back on the line where it last ran on the ground: out of the
@@ -19,16 +27,12 @@ const ABOVE_M = 30;
 export class RivalRecovery {
   /** What the camera sees; null without one. */
   public frustum: VelocityCameraFrustum | null = null;
+  /** How often it had to, since the world began. */
+  public count = 0;
   private readonly scratch: StaticCollider[] = [];
 
-  /** `doneM`: how far along the course it is. `from`: the line's sample at the gate it passed last. True when it was put back. */
-  public update(world: ECSWorld, city: CitySim, id: number, r: RivalBrainComponent, ribbon: TrackRibbon, from: number, doneM: number, player: Readonly<{ x: number; z: number }>, dt: number): boolean {
-    if (Math.abs(doneM - r.gainedM) > LOST.gainM) {
-      r.gainedM = doneM;
-      r.noGainSec = 0;
-      return false;
-    }
-    r.noGainSec += dt;
+  /** `from`: the line's sample at the gate it passed last. True when it was put back. */
+  public update(world: ECSWorld, city: CitySim, id: number, r: RivalBrainComponent, ribbon: TrackRibbon, from: number, player: Readonly<{ x: number; z: number }>): boolean {
     if (r.noGainSec < LOST.afterSec) return false;
     // Looked for once in a while, not in every step.
     r.noGainSec = LOST.afterSec - LOST.againSec;
@@ -43,6 +47,7 @@ export class RivalRecovery {
       r.ribbonSampleHint = i;
       r.currentLateralOffsetM = 0;
       r.gainedM = -Infinity;
+      this.count++;
       return true;
     }
     return false;

@@ -246,6 +246,8 @@ export class RewindMemory {
     }
     const rival = ecs.getComponent(d.id, RivalBrainComponent);
     if (rival) rival.clearRoute();
+    const racer = ecs.getComponent(d.id, RoamerBrainComponent);
+    if (racer) racer.route = [];
     const tailed = ecs.getComponent(d.id, TailTargetComponent);
     if (tailed) tailed.routeKey = -1;
 

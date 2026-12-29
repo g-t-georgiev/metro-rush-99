@@ -19,7 +19,7 @@ import {
 } from '../game/trafficBubble';
 import { ribbonTurnSignal, type TrafficObstacle, turnSignalAhead } from '../game/trafficRules';
 import { vehicleHeading } from '../sim/aiDriver';
-import { DynamicObstacle, evaluateRibbonOvertake } from '../sim/overtakeAvoidance';
+import { evaluateRibbonOvertake } from '../sim/overtakeAvoidance';
 import {
   advanceRibbonIndex,
   buildTrackRibbon,
@@ -31,6 +31,7 @@ import {
 } from '../sim/racingLine';
 import { findVehicleSpec, isPoliceCar, VEHICLE_ROSTER, VehicleArchetypeId, VehicleArchetypeSpec } from '../game/vehicles';
 import { CarPasser, type WayPast } from './carPasser';
+import { type BoxedCar, keepStandoff } from './rivals/standoff';
 import { RouteKeeper } from './routeKeeper';
 import {
   ActiveComponent,
@@ -129,8 +130,8 @@ export class RoamerDirectorSystem extends System {
   private readonly ways = new RouteKeeper();
   private readonly obstacles: TrafficObstacle[] = [];
   private readonly obstaclePool: TrafficObstacle[] = [];
-  private readonly dynamicObstacles: DynamicObstacle[] = [];
-  private readonly dynamicObstaclePool: DynamicObstacle[] = [];
+  private readonly dynamicObstacles: BoxedCar[] = [];
+  private readonly dynamicObstaclePool: BoxedCar[] = [];
   private readonly challengeRibbons = new Map<EntityId, { ribbon: TrackRibbon; profile: TrackSpeedProfile }>();
 
   public getChallenge(): RoamerChallengeState | null {
@@ -429,7 +430,7 @@ export class RoamerDirectorSystem extends System {
 
     let pObs = this.dynamicObstaclePool[0];
     if (!pObs) {
-      pObs = { id: -1, x: 0, y: 0, z: 0, vx: 0, vz: 0, radius: 1.8, headingRad: 0 };
+      pObs = { id: -1, x: 0, y: 0, z: 0, vx: 0, vz: 0, radius: 1.8, headingRad: 0, halfLength: 2.2, halfWidth: 1 };
       this.dynamicObstaclePool.push(pObs);
     }
     pObs.id = -1;
@@ -442,6 +443,7 @@ export class RoamerDirectorSystem extends System {
     pObs.headingRad = vehicleHeading(player);
     this.dynamicObstacles.push(pObs);
     const { halfLength, halfWidth } = player.config;
+    Object.assign(pObs, { halfLength, halfWidth });
     this.addObstacle(player.position, pObs.headingRad, Math.hypot(player.velocity.x, player.velocity.z), halfLength, halfWidth);
 
     const agents = world.query(KinematicBodyComponent, ActiveComponent);
@@ -454,7 +456,7 @@ export class RoamerDirectorSystem extends System {
 
       let dyn = this.dynamicObstaclePool[this.dynamicObstacles.length];
       if (!dyn) {
-        dyn = { id: 0, x: 0, y: 0, z: 0, vx: 0, vz: 0, radius: 1.8, headingRad: 0 };
+        dyn = { id: 0, x: 0, y: 0, z: 0, vx: 0, vz: 0, radius: 1.8, headingRad: 0, halfLength: 2.2, halfWidth: 1 };
         this.dynamicObstaclePool.push(dyn);
       }
       dyn.id = id;
@@ -465,6 +467,8 @@ export class RoamerDirectorSystem extends System {
       dyn.vz = body.velocity.z;
       dyn.radius = body.radius;
       dyn.headingRad = body.headingRad;
+      dyn.halfLength = body.halfLength ?? 2.2;
+      dyn.halfWidth = body.halfWidth ?? 1;
       this.dynamicObstacles.push(dyn);
     }
   }
@@ -590,12 +594,12 @@ export class RoamerDirectorSystem extends System {
       }
 
       // Ensure roamer holds a valid patrol/destination spline route on the road graph.
-      const lost = this.ways.lost(kin, brain, ctx.dt);
       const destNode = nodes[brain.destNodeId];
+      // After a rewind it knows only where it was going.
+      const lost = this.ways.lost(kin, brain, ctx.dt) || (destNode !== undefined && brain.route.length === 0);
       if (
         !destNode ||
-        brain.route.length === 0 ||
-        brain.routeIndex >= brain.route.length ||
+        (brain.route.length > 0 && brain.routeIndex >= brain.route.length) ||
         Math.hypot(destNode.x - kin.body.position.x, destNode.z - kin.body.position.z) < ROUTE.reachM * 1.6 ||
         (lost && brain.wedges > 2)
       ) {
@@ -662,7 +666,8 @@ export class RoamerDirectorSystem extends System {
           const nextPt = sampleCorridorPoint(afterSample, decision.lateralOffsetM);
           const cornerAccel = DUEL.cornerMs2 + brain.personality.cornering * DUEL.cornerSkillMs2;
           const way = this.pastCars(city, brain, kin.body, aimPt);
-          steer.seek(way.x, way.z, Math.min(decision.targetSpeedMs * pull, way.limitMs), 3.6, cornerAccel);
+          const stands = keepStandoff(id, kin, brain, this.dynamicObstacles, brain.passM !== 0, ctx.dt);
+          steer.seek(way.x, way.z, stands ? 0 : Math.min(decision.targetSpeedMs * pull, way.limitMs), 3.6, cornerAccel);
           steer.then(nextPt.x, nextPt.z);
           steer.signal = ribbonTurnSignal(ribbon, proj.sampleIndex);
           continue;
@@ -676,7 +681,8 @@ export class RoamerDirectorSystem extends System {
         const cornerAccel = STREET.cornerMs2 + brain.personality.cornering * STREET.cornerSkillMs2;
         const line = brain.passM === 0 ? this.ways.backToLine(city, kin.body, brain, speedNow) : null;
         const way = this.pastCars(city, brain, kin.body, line ?? wp);
-        steer.seek(way.x, way.z, Math.min(brain.baseSpeedMs * paceBoost, way.limitMs, isBesideRoad(city, kin.body.position) ? STREET.offRoadMs : Infinity), 3.4, cornerAccel);
+        const stands = keepStandoff(id, kin, brain, this.dynamicObstacles, brain.passM !== 0, ctx.dt);
+        steer.seek(way.x, way.z, stands ? 0 : Math.min(brain.baseSpeedMs * paceBoost, way.limitMs, isBesideRoad(city, kin.body.position) ? STREET.offRoadMs : Infinity), 3.4, cornerAccel);
         const nextWp = brain.route[brain.routeIndex + 1];
         if (line) steer.then(wp.x, wp.z);
         else if (nextWp) steer.then(nextWp.x, nextWp.z);

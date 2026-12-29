@@ -3,7 +3,7 @@ import { RACE_CHOICES } from './content/raceChoices';
 import { DEFAULT_CHECKPOINT_RADIUS_M, type MissionDefinition, SPAWN_HEIGHT_M } from './missions';
 import { raceCourse } from './raceGates';
 import { type CityRoadEdge, DECK_MIN_Y_M, distanceToEdge, edgesNear, nodeY } from './roadNetwork';
-import { findRoadPath, nearestRoadNode } from './roadRoute';
+import { findRoadPath, findRoadPathOn, nearestRoadNode } from './roadRoute';
 
 /*
  * A race the player drew on the map: from a start through junctions to a
@@ -84,6 +84,18 @@ export function ownRaceId({ stops, loop, laps }: Omit<OwnRace, 'title'>): string
   return `own-${stops.map(({ x, z }) => `${Math.round(x)}_${Math.round(z)}`).join('-')}${loop ? `-loop${laps}` : ''}`;
 }
 
+const lengthOf = ({ nodes }: CityRoadGraph, ids: readonly number[]): number => ids.slice(1).reduce((m, id, i) => m + apart(nodes[ids[i]], nodes[id]), 0);
+
+/** The roads from one stop to the next: the shortest way, but round the block rather than back to `cameFrom` where that is not much further. */
+function wayOn(graph: CityRoadGraph, cameFrom: number, from: number, to: number): number[] {
+  const ids = findRoadPath(graph, from, to);
+  if (cameFrom < 0 || ids[1] !== cameFrom) return ids;
+  const round = findRoadPathOn(graph, cameFrom, from, to);
+  const { times, moreM } = RULES.aroundBlock;
+  const back = lengthOf(graph, ids);
+  return round.length > 0 && lengthOf(graph, round) <= Math.max(back * times, back + moreM) ? round : ids;
+}
+
 /** A race worked out on a city's roads: the mission to drive, or what is wrong with it. */
 export function planOwnRace(race: OwnRace, graph: CityRoadGraph): OwnRacePlan {
   const nodes: CityRoadNode[] = [];
@@ -91,6 +103,7 @@ export function planOwnRace(race: OwnRace, graph: CityRoadGraph): OwnRacePlan {
   const failed = (fault: OwnRaceFault): OwnRacePlan => ({ mission: null, fault, way, lengthM: 0 });
   const { stops, loop } = race;
   const roads: Place[][] = [];
+  let cameFrom = -1;
   for (let i = 0; i < stops.length + (loop ? 1 : 0); i++) {
     const stop = i % stops.length;
     const node = junctionNear(graph, stops[stop], SAME_JUNCTION_M);
@@ -98,8 +111,9 @@ export function planOwnRace(race: OwnRace, graph: CityRoadGraph): OwnRacePlan {
     if (i > 0) {
       const from = nodes[i - 1];
       if (apart(from, node) < RULES.apartM) return failed({ why: 'too-near', stop });
-      const ids = findRoadPath(graph, from.id, node.id);
+      const ids = wayOn(graph, cameFrom, from.id, node.id);
       if (ids.length < 2) return failed({ why: 'no-way', stop });
+      cameFrom = ids[ids.length - 2];
       const leg = ids.map((id) => ({ x: graph.nodes[id].x, z: graph.nodes[id].z }));
       roads.push(leg);
       way.push(...(i === 1 ? leg : leg.slice(1)));

@@ -86,6 +86,11 @@
           "minimum": 0,
           "description": "turning round costs them as much as this many metres of road"
         },
+        "turnRoundRaisedM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "and on a raised road, between its rails, as this many,"
+        },
         "missedM": {
           "type": "number",
           "exclusiveMinimum": 0,
@@ -95,6 +100,11 @@
           "type": "number",
           "exclusiveMinimum": 0,
           "description": "or this far above or below it, m,"
+        },
+        "besideM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "or beside a ramp, this far from the middle of it, m,"
         },
         "missedSec": {
           "type": "number",
@@ -116,14 +126,51 @@
         "reachM",
         "reachSec",
         "turnRoundM",
+        "turnRoundRaisedM",
         "missedM",
         "levelM",
+        "besideM",
         "missedSec",
         "sameSpotM",
         "otherWayM"
       ],
       "additionalProperties": false,
       "description": "keeping to the way they planned"
+    },
+    "standoff": {
+      "type": "object",
+      "properties": {
+        "longerBy": {
+          "type": "number",
+          "minimum": 1,
+          "description": "two cars that run into each other again back off and wait this many times as long,"
+        },
+        "longest": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5,
+          "description": "and again, up to so many times"
+        },
+        "goneM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "nobody waits for a car this far off, m"
+        },
+        "patience": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "behind one there is no way past they wait so many times before they back off"
+        }
+      },
+      "required": [
+        "longerBy",
+        "longest",
+        "goneM",
+        "patience"
+      ],
+      "additionalProperties": false,
+      "description": "two cars nose to nose; the first time goes by `standing`"
     },
     "standing": {
       "type": "object",
@@ -314,6 +361,81 @@
           "additionalProperties": false,
           "description": "getting a bend wrong; how often is up to the character"
         },
+        "turnQueue": {
+          "type": "object",
+          "properties": {
+            "fromM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "this far before a turn back at a checkpoint, m, they fall in one after another"
+            },
+            "gapM": {
+              "type": "number",
+              "minimum": 0,
+              "description": "with this much air between them, m"
+            }
+          },
+          "required": [
+            "fromM",
+            "gapM"
+          ],
+          "additionalProperties": false,
+          "description": "where the course goes back the way it came"
+        },
+        "oncoming": {
+          "type": "object",
+          "properties": {
+            "lookSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "they brake for a car they would meet within this long, s,"
+            },
+            "roomM": {
+              "type": "number",
+              "minimum": 0,
+              "description": "or pass with less air than this, m,"
+            },
+            "leastMs": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "but never slow down to less than this for it, m/s"
+            }
+          },
+          "required": [
+            "lookSec",
+            "roomM",
+            "leastMs"
+          ],
+          "additionalProperties": false,
+          "description": "cars that come at them or drive across their way"
+        },
+        "detour": {
+          "type": "object",
+          "properties": {
+            "afterSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "one that has got no further for this long, s, drives to its next checkpoint by road,"
+            },
+            "awayM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "until it is this far from there, m,"
+            },
+            "onLineM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "and this near to the race line again, m"
+            }
+          },
+          "required": [
+            "afterSec",
+            "awayM",
+            "onLineM"
+          ],
+          "additionalProperties": false,
+          "description": "pushed off the line, or below it"
+        },
         "lost": {
           "type": "object",
           "properties": {
@@ -362,6 +484,9 @@
         "packM",
         "packShare",
         "slip",
+        "turnQueue",
+        "oncoming",
+        "detour",
         "lost"
       ],
       "additionalProperties": false,
@@ -665,6 +790,7 @@
     "id",
     "pass",
     "route",
+    "standoff",
     "standing",
     "race",
     "rollOut",

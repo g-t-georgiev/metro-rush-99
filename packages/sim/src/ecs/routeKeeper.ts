@@ -2,7 +2,7 @@ import { clamp } from '../engine/math';
 import type { AgentPhysicsBody } from '../engine/physics';
 import type { CitySim } from '../game/citySim';
 import { RACER_TUNING } from '../game/content/racerTuning';
-import { placeOnRoad, planRoadRoute, type RoutePoint } from '../game/roadRoute';
+import { planRoadRoute, RAMP_SIDE_M, roadStartBefore, type RoutePoint } from '../game/roadRoute';
 import { CarPasser } from './carPasser';
 import type { KinematicBodyComponent } from './components';
 
@@ -11,8 +11,8 @@ const { route: ROUTE, street: STREET } = RACER_TUNING;
 export const RACER_WRONG_WAY_COST = 40;
 /** Closing in on its line at least this fast, a car is on its way back to it, m/s. */
 const CLOSING_MS = 1;
-/** Where the usual place on the line is behind a corner, nearer ones are tried. */
-const AIM_SHARES = [1, 0.5, 0.2] as const;
+/** Where the usual place on the line is behind a corner, nearer ones are tried, and then some further back: the way onto a ramp is at its foot. */
+const AIM_SHARES = [1, 0.5, 0.2, -0.4, -1, -2, -3] as const;
 
 type Point = Readonly<{ x: number; z: number }>;
 
@@ -41,12 +41,13 @@ export class RouteKeeper {
   public plan(city: CitySim, body: Readonly<AgentPhysicsBody>, d: RouteDriver, to: Readonly<{ x: number; y?: number; z: number }>): void {
     const { x, z } = body.position;
     const y = wheelsY(body);
-    const going = { x: -Math.sin(body.headingRad), z: -Math.cos(body.headingRad), turnRoundM: ROUTE.turnRoundM };
+    const going = { x: -Math.sin(body.headingRad), z: -Math.cos(body.headingRad), turnRoundM: y > RAMP_SIDE_M ? ROUTE.turnRoundRaisedM : ROUTE.turnRoundM, levelM: ROUTE.levelM };
     const failed = d.wedges >= 2 ? d.route[d.routeIndex]?.node : undefined;
     const avoid = failed === undefined ? undefined : { node: failed, costM: ROUTE.otherWayM };
     const way = planRoadRoute(city.roadGraph, x, z, to.x, to.z, RACER_WRONG_WAY_COST, { from: y, to: to.y ?? 0, going: { ...going, avoid } });
-    // The line starts on the road, beside the car: straight for the first junction it could cut through a building.
-    const start = placeOnRoad(city.roadGraph, { x, y, z, facingX: going.x, facingZ: going.z });
+    // The line starts with that road: straight for its end a car could cut through a building.
+    const first = way[0]?.node;
+    const start = first === undefined ? null : roadStartBefore(city.roadGraph, { x, y, z }, first);
     d.route = start ? [start, ...way] : way;
     d.routeIndex = start ? 1 : 0;
     d.offWaySec = 0;
@@ -100,7 +101,8 @@ export class RouteKeeper {
     const line = from && to && lineOf(from, to, body.position);
     if (!line) return false;
     const t = clamp(line.along / line.length, 0, 1);
-    if (Math.abs((from.y ?? 0) + ((to.y ?? 0) - (from.y ?? 0)) * t - wheelsY(body)) > ROUTE.levelM) return true;
+    const level = Math.abs((from.y ?? 0) + ((to.y ?? 0) - (from.y ?? 0)) * t - wheelsY(body));
+    if (level > (line.off > ROUTE.besideM ? RAMP_SIDE_M : ROUTE.levelM)) return true;
     const [nx, nz] = [from.x + (to.x - from.x) * t - body.position.x, from.z + (to.z - from.z) * t - body.position.z];
     const apart = Math.hypot(nx, nz);
     return apart > ROUTE.missedM && (body.velocity.x * nx + body.velocity.z * nz) / apart < CLOSING_MS;
@@ -114,7 +116,7 @@ export class RouteKeeper {
 export function backToLine(from: Point | undefined, to: Point, at: Point, speedMs: number, share = 1): { x: number; z: number; t: number } | null {
   const line = from && lineOf(from, to, at);
   if (!line || line.off < STREET.onLineM) return null;
-  const t = (Math.max(0, line.along) + share * Math.max(STREET.backAimM, speedMs * STREET.backAimSec)) / line.length;
+  const t = Math.max(0, clamp(line.along, 0, line.length) + share * Math.max(STREET.backAimM, speedMs * STREET.backAimSec)) / line.length;
   return t >= 1 ? null : { x: from.x + (to.x - from.x) * t, z: from.z + (to.z - from.z) * t, t };
 }
 
