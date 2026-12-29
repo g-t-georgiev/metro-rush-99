@@ -215,6 +215,7 @@ const Mission = z.strictObject({
 export const SignalOverride = z.strictObject({
   /** In or near the crossing's middle. */
   at: z.strictObject({ x: z.number(), z: z.number() }),
+  /** One entry per turn; the same roads once more get green again. */
   phases: z
     .array(
       z.strictObject({
@@ -225,7 +226,7 @@ export const SignalOverride = z.strictObject({
       }),
     )
     .min(1)
-    .max(6),
+    .max(12),
   /** Everything starts this much later than the wave along the street has it, s. */
   startSec: z.number().min(0).max(104).optional(),
 });

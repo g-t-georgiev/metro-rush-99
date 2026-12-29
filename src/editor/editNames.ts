@@ -41,6 +41,7 @@ export function describeEdit(before: LevelDoc, after: LevelDoc, catalog: Content
     const n = roadCount(after) - roadCount(before);
     return n > 0 ? 'add road' : n < 0 ? 'delete road' : 'change road';
   }
+  if (before.signals !== after.signals) return 'change traffic lights';
   if (before.population !== after.population) return 'change population';
   return 'change level';
 }

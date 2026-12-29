@@ -13,6 +13,9 @@ import { describeEdit, entityName, namesOf } from './editNames';
 import { canTurn, duplicateEntities, entitiesInBox, groupCentre, moveEntities, removeEntities, turnEntities } from './groupEdits';
 import { outlineBounds, placeBar, SelectionBar } from './SelectionBar';
 import { ShortcutList } from './ShortcutList';
+import { crossingOnRay, crossingOutlines, drawCrossings } from './signalDraw';
+import { crossingAt, type LightCrossing, lightCrossings } from './signalEdits';
+import { SignalPanel } from './SignalPanel';
 import { gateHandles, gateMission, gateWith, missionExtras, missionGates, PlanGate, resetGate, setGateYaw, turnGate, widenGate } from './gateEdits';
 import { Inspector } from './Inspector';
 import { missionChoices, populationChoices } from './fieldChoices';
@@ -168,6 +171,9 @@ export function EditorApp() {
   const [showStreamingCells, setShowStreamingCells] = useState(false);
   const [showRacingLine, setShowRacingLine] = useState(false);
   const [flyingPathIndex, setFlyingPathIndex] = useState<number | null>(null);
+  /** Where the crossing is whose traffic lights are shown, and which of its roads (`LightCrossing.ways`) to show with green. */
+  const [lightsAt, setLightsAt] = useState<{ x: number; z: number } | null>(null);
+  const [pointedRoads, setLitRoads] = useState<readonly number[]>([]);
   /** The drag in progress with the select tool: moving the selection (from where), or turning it. */
   const grab = useRef<{ mode: 'move' | 'rotate' | 'gate-way' | 'gate-width'; x: number; z: number; moved: boolean } | null>(null);
   const painted = useRef(new Set<string>());
@@ -188,6 +194,7 @@ export function EditorApp() {
     setPending(null);
     setCarry(null);
     setSelectedPath(null);
+    setLightsAt(null);
     setDraft(null);
     const level = next.parseErrors ? null : openLevelData(next.data, next.source).level;
     if (level) {
@@ -575,6 +582,17 @@ export function EditorApp() {
     }
   };
 
+  const crossings = useMemo(() => (toolName === 'lights' && doc && opened.bake ? lightCrossings(doc, opened.bake) : []), [toolName, doc, opened.bake]);
+  const crossing = useMemo(() => lightsAt && crossingAt(crossings, lightsAt.x, lightsAt.z, SAME_CROSSING_M), [crossings, lightsAt]);
+  const litRoads = useMemo(() => (crossing ? pointedRoads.filter((w) => crossing.ways[w]) : []), [crossing, pointedRoads]);
+  const pickCrossing = (c: LightCrossing | null) => {
+    setSelected(null);
+    setLightsAt(c && { x: c.nodes[0].x, z: c.nodes[0].z });
+    setLitRoads([]);
+    if (c) setTab('edit');
+  };
+  const crossingMarks = useMemo(() => (crossing ? crossingOutlines(crossing, litRoads) : []), [crossing, litRoads]);
+
   const overPicked = toolName === 'select' && !!cursor && pickEntity(pickedOutlines, cursor.x, cursor.z, zoom) !== null;
   const tool = useMemo<PlanTool | null>(() => {
     if (!doc || toolName === 'pan') return null;
@@ -716,6 +734,17 @@ export function EditorApp() {
             ctx.fill();
           }
         },
+      };
+    }
+    if (toolName === 'lights') {
+      const near = (w: { x: number; z: number }, pxPerM: number) => crossingAt(crossings, w.x, w.z, Math.max(CROSSING_REACH_M, CROSSING_REACH_PX / pxPerM));
+      const hovered = cursor && near(cursor, zoom);
+      return {
+        cursor: hovered ? 'cursor-pointer' : 'cursor-default',
+        // Drags pan the plan, a click picks.
+        down: () => false,
+        tap: (w, pxPerM) => pickCrossing(near(w, pxPerM)),
+        overlay: (ctx, view) => drawCrossings(ctx, view, crossings, crossing, hovered, litRoads),
       };
     }
     if (toolName === 'checkpoint') {
@@ -1028,7 +1057,7 @@ export function EditorApp() {
         }
       },
     };
-  }, [doc, live, pending, carry, box, picked, pickedOutlines, overPicked, gate, turnsItself, toolName, axis, fill, dragRoad, cursor, cells, opened.catalog, opened.bake, outlines, selected, placing, missionIndex, draft, selectedPath, pathStyle, pathHeight, areaKind, channelWidth, checkpointRadius, checkpointAutoOrient]);
+  }, [doc, live, pending, carry, box, picked, pickedOutlines, overPicked, gate, turnsItself, toolName, axis, fill, dragRoad, cursor, cells, opened.catalog, opened.bake, outlines, selected, placing, missionIndex, draft, selectedPath, pathStyle, pathHeight, areaKind, channelWidth, checkpointRadius, checkpointAutoOrient, crossings, crossing, litRoads, zoom]);
 
 
   const scene = useMemo<PlanScene | null>(() => {
@@ -1253,6 +1282,11 @@ export function EditorApp() {
                       : 'Click a building, prop or marker to change it · drag to look around'}
                 </p>
               )}
+              {toolName === 'lights' && (
+                <p className="bg-slate-950/90 border border-slate-700 px-2 py-1 text-xs text-slate-300" data-testid="lights-hint">
+                  {crossing ? 'Point at a phase to see its roads · click another crossing to change it' : 'Click a crossing to see and change its traffic lights'} · orange ones are set by hand
+                </p>
+              )}
               {toolName === 'road' && (
                 <div className="flex items-center gap-2 bg-slate-950/90 border border-slate-700 px-2 py-1 text-xs text-slate-300">
                   {(['avenue', 'street'] as const).map((a) => (
@@ -1425,8 +1459,8 @@ export function EditorApp() {
               <Preview3D
                 bake={opened.bake}
                 themeId={themeId}
-                outlines={outlines}
-                selection={previewSelection}
+                outlines={toolName === 'lights' ? NO_OUTLINES : outlines}
+                selection={toolName === 'lights' ? null : previewSelection}
                 fitKey={fitKey}
                 flyThroughPath={
                   doc && flyingPathIndex !== null && pathList(doc)[flyingPathIndex]
@@ -1434,10 +1468,14 @@ export function EditorApp() {
                     : null
                 }
                 onStopFlyThrough={() => setFlyingPathIndex(null)}
-                picked={pickedOutlines}
-                bar={bar}
+                picked={toolName === 'lights' ? crossingMarks : pickedOutlines}
+                bar={toolName === 'lights' ? null : bar}
                 carrying={!!carry}
-                onSelect={(i, add) => {
+                onSelect={(i, add, ray) => {
+                  if (toolName === 'lights') {
+                    pickCrossing(crossingOnRay(crossings, ray, CROSSING_REACH_M));
+                    return;
+                  }
                   select(i, add);
                   if (i !== null) setToolName('select');
                 }}
@@ -1607,6 +1645,8 @@ export function EditorApp() {
               </section>
             );
           })()}
+
+          {tab === 'edit' && doc && toolName === 'lights' && crossing && <SignalPanel key={`${lightsAt!.x},${lightsAt!.z}`} doc={doc} crossing={crossing} onCommit={commit} onLit={setLitRoads} />}
 
           {tab === 'edit' && live && picked.length > 1 && (
             <section className="p-3 border-b border-slate-800" aria-labelledby="group-h" data-testid="group">
@@ -1917,7 +1957,7 @@ export function EditorApp() {
   );
 }
 
-type ToolName = 'pan' | 'select' | 'place' | 'road' | 'path' | 'area' | 'paint' | 'checkpoint';
+type ToolName = 'pan' | 'select' | 'place' | 'road' | 'path' | 'area' | 'paint' | 'checkpoint' | 'lights';
 type SideTab = 'edit' | 'missions' | 'population' | 'level' | 'rig' | 'surface' | 'profile';
 const SIDE_TABS: Array<[SideTab, string]> = [
   ['edit', 'Entities'],
@@ -1938,8 +1978,15 @@ const TOOLS: Array<[ToolName, string, string]> = [
   ['area', 'Areas', 'a'],
   ['paint', 'Blocks', 'b'],
   ['checkpoint', 'Checkpoints', 'c'],
+  ['lights', 'Lights', 'l'],
 ];
-const TOOL_KEYS: Record<string, ToolName> = { v: 'pan', escape: 'select', s: 'select', r: 'road', p: 'path', a: 'area', b: 'paint', c: 'checkpoint' };
+const TOOL_KEYS: Record<string, ToolName> = { v: 'pan', escape: 'select', s: 'select', r: 'road', p: 'path', a: 'area', b: 'paint', c: 'checkpoint', l: 'lights' };
+/** A click this near a crossing's middle means it, m or on a zoomed-out plan px. */
+const CROSSING_REACH_M = 30;
+const CROSSING_REACH_PX = 14;
+/** After an edit the crossing picked is the one still in its place. */
+const SAME_CROSSING_M = 2;
+const NO_OUTLINES: [] = [];
 /** Two clicks on one spot within this long finish a road or outline. */
 const DOUBLE_CLICK_MS = 400;
 const AREA_KINDS: Array<[AreaKind, string]> = [

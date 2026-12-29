@@ -87,7 +87,7 @@ function groupAt(id: number, roads: Roads): number[] {
 function tooSlow(group: readonly number[], roads: Roads): boolean {
   const ways = waysIn(group, roads);
   if (ways.length === 0) return false;
-  const plan = planGroup(ways, roads, undefined, []);
+  const plan = automaticPlan(ways, roads);
   return ways.some((w) => longestRed(plan, [w.key]) > RULES.maxRedSec);
 }
 
@@ -215,15 +215,15 @@ function ordersOf(n: number, clearSec: Clear): { order: number[]; cycles: number
   return [...(n === 3 ? [[0, 1, 0, 2]] : []).map((o) => ({ order: o, cycles: 2 })), ...Array.from({ length: most - 1 }, (_, i) => ({ order, cycles: i + 2 }))];
 }
 
-/** Fits an order of phases into the shared cycle or a multiple of it; null when that leaves too little green. */
+/** Fits an order of phases into the shared cycle or a multiple of it; null when that leaves too little green. `greens` has a length for some of the turns. */
 function timeSlots(order: readonly number[], cycles: number, clearSec: Clear, share: readonly number[], greens: readonly (number | undefined)[] = []): SignalSlot[] | null {
   if (order.length === 1) return [{ phase: 0, at: 0, greenSec: greens[0] ?? SIGNAL_GREEN_SEC }];
   const pauses = order.map((p, i) => clearSec[p][order[(i + 1) % order.length]]);
-  const least = order.map((p) => greens[p] ?? RULES.minGreenSec);
+  const least = order.map((_, i) => greens[i] ?? RULES.minGreenSec);
   const rest = SIGNAL_CYCLE_SEC * cycles - pauses.reduce((sum, s) => sum + s + SIGNAL_AMBER_SEC, 0) - least.reduce((sum, g) => sum + g, 0);
   if (rest < 0) return null;
   // What is left over goes to those without a length of their own, by how much road they have; else to all.
-  const free = order.some((p) => greens[p] === undefined) ? order.map((p) => (greens[p] === undefined ? share[p] : 0)) : order.map(() => 1);
+  const free = order.some((_, i) => greens[i] === undefined) ? order.map((p, i) => (greens[i] === undefined ? share[p] : 0)) : order.map(() => 1);
   const parts = free.reduce((sum, f) => sum + f, 0);
   let at = 0;
   return order.map((phase, i) => {
@@ -234,80 +234,153 @@ function timeSlots(order: readonly number[], cycles: number, clearSec: Clear, sh
   });
 }
 
+/** Something wrong with a plan, and at which of its turns (`SignalPlan.slots`) if it is one of them. */
+export interface SignalFault {
+  turn?: number;
+  text: string;
+}
+type NameOf = (way: Readonly<WayIn>) => string;
+const byPlace: NameOf = ({ road }) => `the road from (${Math.round(road.node.x + road.ux * 20)}, ${Math.round(road.node.z + road.uz * 20)})`;
+
 /** What is wrong with a plan, as the conflict monitor in a real cabinet would find it: empty when it is safe. */
-export function planFaults(plan: Readonly<SignalPlan>, ways: readonly WayIn[], conflicts: Conflicts): string[] {
-  const faults: string[] = [];
-  const name = (w: WayIn): string => `the road from (${Math.round(w.road.node.x + w.road.ux * 20)}, ${Math.round(w.road.node.z + w.road.uz * 20)})`;
+export function planFaults(plan: Readonly<SignalPlan>, ways: readonly WayIn[], conflicts: Conflicts, name: NameOf = byPlace): SignalFault[] {
+  const faults: SignalFault[] = [];
   ways.forEach((a, i) => {
     const mine = plan.slots.filter((s) => s.phase === plan.phaseOf[a.key]);
-    if (mine.length === 0) faults.push(`${name(a)} never gets green`);
+    if (mine.length === 0) faults.push({ text: `${name(a)} never gets green` });
     ways.forEach((b, j) => {
       const pause = conflicts[i][j];
       if (pause === null) return;
       for (const s of mine) {
-        for (const o of plan.slots.filter((q) => q.phase === plan.phaseOf[b.key])) {
+        plan.slots.forEach((o, turn) => {
+          if (o.phase !== plan.phaseOf[b.key]) return;
           const later = (o.at - s.at + plan.cycleSec) % plan.cycleSec;
-          if (later < s.greenSec + SIGNAL_AMBER_SEC + pause - 0.001) faults.push(`${name(b)} gets green before ${name(a)} is clear`);
-        }
+          if (later < s.greenSec + SIGNAL_AMBER_SEC + pause - 0.001) faults.push({ turn, text: `${name(b)} gets green before ${name(a)} is clear` });
+        });
       }
     });
   });
   return faults;
 }
 
-/** The plan for one group; `own` is what a level wants there, `faults` says why it could not be had. */
-function planGroup(ways: readonly WayIn[], roads: Roads, own: SignalOverride | undefined, faults: string[]): SignalPlan {
+/** The plan with these phases in this order; null when they do not fit into so many of the shared cycle. */
+function layOut(ways: readonly WayIn[], phases: readonly (readonly number[])[], order: readonly number[], cycles: number, clearSec: Clear, own?: { greens: readonly (number | undefined)[]; startSec: number }): SignalPlan | null {
+  // Two phases share alike, as everywhere; of more, the small ones take little.
+  const share = phases.map((p) => (phases.length > 2 ? p.reduce((sum, i) => sum + ways[i].road.edge.halfWidth, 0) : 1));
+  const slots = timeSlots(order, cycles, clearSec, share, own?.greens);
+  if (!slots) return null;
+  // The first phase starts when the wave along its street comes by.
+  const lead = ways[phases[order[0]][0]].road;
+  const cross = travelAxis(lead.ux, lead.uz, lead.node.axisRad ?? 0) === 'ns' ? 0 : SIGNAL_CYCLE_SEC / 2;
+  const phaseOf = Object.fromEntries(phases.flatMap((p, k) => p.map((i) => [ways[i].key, k])));
+  return { cycleSec: SIGNAL_CYCLE_SEC * cycles, offsetSec: signalOffsetSec(lead.node) + cross - (own?.startSec ?? 0), slots, phaseOf, clearSec };
+}
+
+const clearTimes = (phases: readonly (readonly number[])[], conflicts: Conflicts): Clear =>
+  phases.map((p) => phases.map((q) => Math.max(SIGNAL_ALL_RED_SEC, ...p.flatMap((i) => q.map((j) => conflicts[i][j] ?? 0)))));
+
+/** A phase that comes twice still has to leave people time to cross its roads: those where it does not. */
+function rushed(plan: Readonly<SignalPlan>, ways: readonly WayIn[]): WayIn[] {
+  return ways.filter((w) => plan.slots.filter((s) => s.phase === plan.phaseOf[w.key]).length > 1 && longestRed(plan, [w.key]) < crossingSec(w.road));
+}
+
+/** The plan worked out for a group. */
+export function automaticPlan(ways: readonly WayIn[], roads: Roads): SignalPlan {
   const conflicts = conflictsOf(ways, roads);
-  const build = (phases: readonly (readonly number[])[], orders: ((clearSec: Clear) => readonly { order: readonly number[]; cycles: number }[]), greens?: readonly (number | undefined)[]): SignalPlan | null => {
-    const clearSec = phases.map((p) => phases.map((q) => Math.max(SIGNAL_ALL_RED_SEC, ...p.flatMap((i) => q.map((j) => conflicts[i][j] ?? 0)))));
-    // Two phases share alike, as everywhere; of more, the small ones take little.
-    const share = phases.map((p) => (phases.length > 2 ? p.reduce((sum, i) => sum + ways[i].road.edge.halfWidth, 0) : 1));
-    for (const { order, cycles } of orders(clearSec)) {
-      const slots = timeSlots(order, cycles, clearSec, share, greens);
-      if (!slots) continue;
-      // The first phase starts when the wave along its street comes by.
-      const lead = ways[phases[0][0]].road;
-      const cross = travelAxis(lead.ux, lead.uz, lead.node.axisRad ?? 0) === 'ns' ? 0 : SIGNAL_CYCLE_SEC / 2;
-      const phaseOf = Object.fromEntries(phases.flatMap((p, k) => p.map((i) => [ways[i].key, k])));
-      const plan: SignalPlan = { cycleSec: SIGNAL_CYCLE_SEC * cycles, offsetSec: signalOffsetSec(lead.node) + cross - (own?.startSec ?? 0), slots, phaseOf, clearSec };
-      // A phase that comes twice still has to leave people time to cross its roads.
-      const twice = order.length > phases.length && phases[0].some((i) => longestRed(plan, [ways[i].key]) < crossingSec(ways[i].road));
-      if (!twice && planFaults(plan, ways, conflicts).length === 0) return plan;
-    }
-    return null;
-  };
-  if (own) {
-    const place = `lights at (${own.at.x}, ${own.at.z})`;
-    const given = own.phases.map((p) => p.roads.map((at) => nearestWay(ways, at)));
-    const twice = given.flat().some((w, i, all) => all.indexOf(w) !== i);
-    if (twice) faults.push(`${place}: a road is in two phases, or two places name the same road`);
-    else if (given.some((p) => p.some((w) => !fits(w, p.filter((o) => o !== w), conflicts)))) faults.push(`${place}: roads that cross each other have green together`);
-    else {
-      const phases = sharePhases(ways.length, conflicts, given);
-      const order = phases.map((_, i) => i);
-      const plan = build(phases, () => [1, 2, 3, 4].map((cycles) => ({ order, cycles })), phases.map((_, i) => own.phases[i]?.greenSec));
-      if (plan) return plan;
-      faults.push(`${place}: the phases do not fit into the shared cycle`);
-    }
-  }
   const phases = sharePhases(ways.length, conflicts);
   // The widest street leads, its widest road first.
   const width = (p: readonly number[]): number => p.reduce((sum, i) => sum + ways[i].road.edge.halfWidth, 0);
   for (const p of phases) p.sort((i, j) => ways[j].road.edge.halfWidth - ways[i].road.edge.halfWidth);
   phases.sort((p, q) => width(q) - width(p));
-  const plan = build(phases, (clearSec) => ordersOf(phases.length, clearSec));
+  const clearSec = clearTimes(phases, conflicts);
+  for (const { order, cycles } of ordersOf(phases.length, clearSec)) {
+    const plan = layOut(ways, phases, order, cycles, clearSec);
+    if (plan && rushed(plan, ways).length === 0 && planFaults(plan, ways, conflicts).length === 0) return plan;
+  }
   // Each phase has room in a cycle this long, so this is a mistake in the code.
-  if (!plan) throw new Error(`no safe plan for the lights at (${ways[0].road.node.x}, ${ways[0].road.node.z})`);
-  return plan;
+  throw new Error(`no safe plan for the lights at (${ways[0].road.node.x}, ${ways[0].road.node.z})`);
+}
+
+/** The shared cycle so many times over is the longest a plan of a level's own may take. */
+const MOST_CYCLES = 4;
+
+/**
+ * The plan a level wants for a group, and all that is wrong with it: it holds
+ * only without faults. With faults there may still be a plan, to show what
+ * they are about.
+ */
+export function ownPlan(ways: readonly WayIn[], roads: Roads, own: Readonly<SignalOverride>, name: NameOf = byPlace): { plan: SignalPlan | null; faults: SignalFault[] } {
+  const conflicts = conflictsOf(ways, roads);
+  const faults: SignalFault[] = [];
+  const given: number[][] = [];
+  /** The phase of each turn. The same roads once more are the same phase again. */
+  const order: number[] = [];
+  own.phases.forEach((p, turn) => {
+    const mine = p.roads.map((at) => nearestWay(ways, at));
+    const same = given.findIndex((g) => g.length === mine.length && g.every((w) => mine.includes(w)));
+    if (new Set(mine).size < mine.length) faults.push({ turn, text: 'two places name the same road' });
+    else if (same < 0 && mine.some((w) => given.some((g) => g.includes(w)))) faults.push({ turn, text: 'a road is in two different phases' });
+    const crossing = mine.find((w) => !fits(w, mine.filter((o) => o !== w), conflicts));
+    if (crossing !== undefined) faults.push({ turn, text: `roads that cross each other have green together: ${name(ways[crossing])} and ${name(ways[mine.find((o) => conflicts[o][crossing] !== null)!])}` });
+    if (p.greenSec !== undefined && p.greenSec < RULES.minGreenSec) faults.push({ turn, text: `green has to last at least ${RULES.minGreenSec} s` });
+    order.push(same < 0 ? given.push(mine) - 1 : same);
+  });
+  if (faults.length > 0) return { plan: null, faults };
+  const phases = sharePhases(ways.length, conflicts, given);
+  for (let p = given.length; p < phases.length; p++) order.push(p);
+  const clearSec = clearTimes(phases, conflicts);
+  const wanted = { greens: order.map((_, i) => own.phases[i]?.greenSec), startSec: own.startSec ?? 0 };
+  let first: { plan: SignalPlan; faults: SignalFault[] } | null = null;
+  for (let cycles = 1; cycles <= MOST_CYCLES; cycles++) {
+    const plan = layOut(ways, phases, order, cycles, clearSec, wanted);
+    if (!plan) continue;
+    const wrong = [...planFaults(plan, ways, conflicts, name), ...hardships(plan, ways, roads, name)];
+    if (wrong.length === 0) return { plan, faults: [] };
+    first ??= { plan, faults: wrong };
+  }
+  return first ?? { plan: null, faults: [{ text: `the phases do not fit into the shared cycle, not even ${MOST_CYCLES} times over (${SIGNAL_CYCLE_SEC * MOST_CYCLES} s)` }] };
+}
+
+/** Safe, but nobody should have to live with it: drivers who wait too long, people who cannot get across. */
+function hardships(plan: Readonly<SignalPlan>, ways: readonly WayIn[], roads: Roads, name: NameOf): SignalFault[] {
+  const turnOf = (w: WayIn): number => plan.slots.findIndex((s) => s.phase === plan.phaseOf[w.key]);
+  const out = rushed(plan, ways).map((w) => ({ turn: turnOf(w), text: `people have no time to cross ${name(w)} between its two greens` }));
+  const waits = ways.filter((w) => longestRed(plan, [w.key]) > RULES.maxRedSec + 0.001);
+  if (waits.length === 0) return out;
+  // Where so many roads meet that it takes longer anyway, that is the limit.
+  const usual = automaticPlan(ways, roads);
+  const mostSec = Math.max(RULES.maxRedSec, ...ways.map((w) => longestRed(usual, [w.key])));
+  for (const w of waits) {
+    const redSec = longestRed(plan, [w.key]);
+    if (redSec > mostSec + 0.001) out.push({ turn: turnOf(w), text: `${name(w)} waits ${Math.round(redSec)} s for green, and ${Math.round(mostSec)} s is the most` });
+  }
+  return out;
+}
+
+/** The plan for one group; `own` is what a level wants there, `faults` says why it could not be had. */
+function planGroup(ways: readonly WayIn[], roads: Roads, own: SignalOverride | undefined, faults: string[]): SignalPlan {
+  if (own) {
+    const { plan, faults: wrong } = ownPlan(ways, roads, own);
+    if (plan && wrong.length === 0) return plan;
+    faults.push(...wrong.map((f) => `lights at (${own.at.x}, ${own.at.z}): ${f.text}`));
+  }
+  return automaticPlan(ways, roads);
 }
 
 /** The way in that a place on the map lies on, or nearest to. */
-function nearestWay(ways: readonly WayIn[], at: Readonly<{ x: number; z: number }>): number {
+export function nearestWay(ways: readonly WayIn[], at: Readonly<{ x: number; z: number }>): number {
   const away = ways.map(({ road }) => {
     const m = Math.max(0, Math.min(road.fullM, (at.x - road.node.x) * road.ux + (at.z - road.node.z) * road.uz));
     return Math.hypot(road.node.x + road.ux * m - at.x, road.node.z + road.uz * m - at.z);
   });
   return away.indexOf(Math.min(...away));
+}
+
+/** The group whose crossing a level means by a place, or -1 when none is near. */
+export function groupNear(nodes: readonly CityRoadNode[], groups: readonly (readonly number[])[], at: Readonly<{ x: number; z: number }>): number {
+  const near = groups.map((g) => Math.min(...g.map((id) => Math.hypot(nodes[id].x - at.x, nodes[id].z - at.z))));
+  const best = Math.min(...near);
+  return best > RULES.nearM ? -1 : near.indexOf(best);
 }
 
 /** Gives every crossing with lights its plan. Returns what could not be done as a level asked for it. */
@@ -316,10 +389,9 @@ export function planSignals(nodes: readonly CityRoadNode[], roads: Roads, own: r
   const groups = crossingGroups(nodes, roads);
   const wanted = new Map<number[], SignalOverride>();
   for (const o of own) {
-    const near = groups.map((g) => Math.min(...g.map((id) => Math.hypot(nodes[id].x - o.at.x, nodes[id].z - o.at.z))));
-    const best = Math.min(...near);
-    if (best > RULES.nearM) faults.push(`lights at (${o.at.x}, ${o.at.z}): there is no crossing with lights here`);
-    else wanted.set(groups[near.indexOf(best)], o);
+    const at = groupNear(nodes, groups, o.at);
+    if (at < 0) faults.push(`lights at (${o.at.x}, ${o.at.z}): there is no crossing with lights here`);
+    else wanted.set(groups[at], o);
   }
   for (const group of groups) {
     const ways = waysIn(group, roads);
