@@ -18,9 +18,6 @@ export interface StandoffDriver {
 }
 
 /** Whether `o` is right up against the nose of a car standing or creeping at (x, z), or the other way round: it takes both boxes. */
-/** Whether a car is right behind, so that there is no room to back off into. */
-const isBehind = (at: ReturnType<typeof boxOf>, o: Readonly<BoxedCar>): boolean => isNoseTo({ ...at, headingRad: at.headingRad + Math.PI, halfLength: at.halfLength + STANDOFF.behindM }, o);
-
 function isNoseTo(at: Readonly<{ x: number; y: number; z: number; headingRad: number; halfLength: number; halfWidth: number }>, o: Readonly<BoxedCar>): boolean {
   const fx = -Math.sin(at.headingRad);
   const fz = -Math.cos(at.headingRad);
@@ -34,6 +31,9 @@ function isNoseTo(at: Readonly<{ x: number; y: number; z: number; headingRad: nu
 }
 
 const boxOf = (body: Readonly<AgentPhysicsBody>) => ({ ...body.position, headingRad: body.headingRad, halfLength: body.halfLength ?? 2.2, halfWidth: body.halfWidth ?? 1 });
+
+/** Whether a car is right behind, so that there is no room to back off into. */
+const isBehind = (at: ReturnType<typeof boxOf>, o: Readonly<BoxedCar>): boolean => isNoseTo({ ...at, headingRad: at.headingRad + Math.PI, halfLength: at.halfLength + STANDOFF.behindM }, o);
 
 /**
  * Two cars that ran into each other do not go on pushing: one backs off, and

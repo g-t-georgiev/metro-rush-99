@@ -93,7 +93,11 @@ export class RouteKeeper {
       const height = (from.y ?? 0) + ((to.y ?? 0) - (from.y ?? 0)) * at.t;
       if (this.passer.corridorClear(city, x, y, z, at.x, height + ride, at.z)) return at;
     }
-    return null;
+    // Beside a ramp it goes for its foot, whatever is in between: there is no way up from here.
+    const line = lineOf(from, to, body.position);
+    const height = line ? (from.y ?? 0) + ((to.y ?? 0) - (from.y ?? 0)) * clamp(line.along / line.length, 0, 1) : 0;
+    const below = line !== null && line.off > STREET.onLineM && height - wheelsY(body) > RAMP_SIDE_M;
+    return below && Math.abs((from.y ?? 0) - wheelsY(body)) < RAMP_SIDE_M ? from : null;
   }
 
   private offWay(body: Readonly<AgentPhysicsBody>, d: Readonly<RouteDriver>): boolean {
