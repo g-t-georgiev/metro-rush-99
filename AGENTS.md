@@ -393,8 +393,8 @@ skill says something else, these rules win:
   each file in a process of its own, several at a time (`--jobs N`; else half the cores, at most 3), and fails unless
   every file it found ran to its end. `bun run test race hud` runs the files with that in their names; with an option
   of bun's own (`-t "name"`) it is plain `bun test`. So a test file must not need another one, a fixed port (listen
-  on 0) or a fixed folder (`mkdtemp`). `scripts/test/slowest.json` lists the slowest files, which start first: bring it
-  up to date from the list at the end of a run when that changes.
+  on 0) or a fixed folder (`mkdtemp`). `scripts/test/slowest.json` has the seconds the slow files take on GitHub: they start
+  first, and CI deals the files out by it (`--part 1/3`, `dealOut`). Bring it up to date from a CI log when that changes.
 - `packages/shared/` — Shared ECS runtime (`ECSWorld`, `Component`, `System`)
   and network/storage DTOs (`@metro/shared`).
 - `packages/content/` — Content formats (`@metro/content`): entity kinds and
@@ -1022,7 +1022,8 @@ skill says something else, these rules win:
   feature branch from `dev`, open its PR into `dev`, and merge `dev` into
   `main` for releases. Never commit directly to `main` or `dev`.
 - `.github/workflows/ci.yml` runs `bun install --frozen-lockfile`,
-  `bun run lint`, `bun run test` and `bun run build` on every push and on PRs into `dev`/`main`.
+  `bun run lint`, `bun run build` and, in three jobs side by side, `bun run test --part i/3` on every push and on PRs into
+  `dev`/`main`. The job "Type check, test & build" fails unless all of them passed: the branch rules ask for that name.
   A newer push cancels a branch's older run; every commit on `dev` and `main` keeps its own.
   Commit `bun.lock` whenever dependencies or workspaces change.
 - `.github/workflows/pages.yml` rebuilds GitHub Pages after each CI run and on
