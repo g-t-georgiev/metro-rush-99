@@ -49,6 +49,21 @@ export function slowestFirst(root: string, files: readonly string[], slowest: re
   return [...files].sort((a, b) => place(a) - place(b) || bytes.get(b)! - bytes.get(a)!);
 }
 
+/** About what a file that is not on the list of slow ones takes, s. */
+const OTHER_SEC = 1.5;
+
+/** Deals the files out so that each of `count` shares takes about equally long: the slowest first, each to the share with the least so far. */
+export function dealOut(files: readonly string[], count: number, seconds: Readonly<Record<string, number>>): string[][] {
+  const sec = (file: string) => seconds[file] ?? OTHER_SEC;
+  const parts = Array.from({ length: count }, () => ({ files: [] as string[], sec: 0 }));
+  for (const file of [...files].sort((a, b) => sec(b) - sec(a) || (a < b ? -1 : 1))) {
+    const least = parts.reduce((a, b) => (b.sec < a.sec ? b : a));
+    least.files.push(file);
+    least.sec += sec(file);
+  }
+  return parts.map((p) => p.files);
+}
+
 /** Reads what `bun test` printed about its one file. Nothing counts as passed unless bun says that it ran the file to its end. */
 export function judge(output: string, exitCode: number | null, signal: string | null): Pick<FileResult, 'problem' | 'pass' | 'fail' | 'skip'> {
   const text = output.replace(/\x1b\[[0-9;]*m/g, '');

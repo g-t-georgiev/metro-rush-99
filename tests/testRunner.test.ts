@@ -1,11 +1,12 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { defaultJobs, MOST_JOBS, parseTestArgs } from '../scripts/test/args';
-import { findTestFiles, judge, pickFiles, report, runTestFiles, slowestFirst } from '../scripts/test/runner';
-import slowest from '../scripts/test/slowest.json';
+import { dealOut, findTestFiles, judge, pickFiles, report, runTestFiles, slowestFirst } from '../scripts/test/runner';
+import seconds from '../scripts/test/slowest.json';
 
+const slowest = Object.keys(seconds);
 const ROOT = resolve(import.meta.dir, '..');
 const made: string[] = [];
 afterAll(() => made.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
@@ -100,9 +101,58 @@ describe('the command', () => {
     expect([...order].sort()).toEqual(files);
   });
 
+  test('takes a share of the files, but not together with options of bun', () => {
+    expect(parseTestArgs(['--part', '2/3']).part).toEqual({ index: 2, count: 3 });
+    expect(parseTestArgs(['--part=1/1']).part).toEqual({ index: 1, count: 1 });
+    expect(parseTestArgs([]).part).toBeNull();
+    for (const bad of ['0/3', '4/3', '2', '1/0', 'x/3', '1/3/5']) expect(() => parseTestArgs(['--part', bad])).toThrow('--part');
+    expect(() => parseTestArgs(['--part'])).toThrow('--part');
+    expect(parseTestArgs(['--part', '"2/3"']).part).toEqual({ index: 2, count: 3 });
+    expect(() => parseTestArgs(['--part', '1/3', '--bail'])).toThrow('--part');
+  });
+
+  test('gets the part as CI writes it, through the script in package.json', () => {
+    const { exitCode, stdout } = Bun.spawnSync([process.execPath, 'run', 'test', '--part', '1/2', 'tests/carLamps', 'tests/waterAreas'], { cwd: ROOT });
+    expect(stdout.toString()).toContain('Part 1 of 2: 1 of 2 files');
+    expect(exitCode).toBe(0);
+  }, 60_000);
+
   test('says no with an exit code when nothing matches', () => {
     const { exitCode, stderr } = Bun.spawnSync([process.execPath, 'scripts/runTests.ts', 'no-such-test'], { cwd: ROOT });
     expect(exitCode).toBe(1);
     expect(stderr.toString()).toContain('No test file matches no-such-test');
+  });
+});
+
+describe('the parts CI runs side by side', () => {
+  const files = [...findTestFiles(ROOT), 'tests/brandNew.test.ts', 'tests/anotherNew.test.ts'];
+
+  test('hold every file once between them, new ones too', () => {
+    for (const count of [1, 2, 3, 7]) {
+      const parts = dealOut(files, count, seconds);
+      expect(parts.length).toBe(count);
+      expect(parts.flat().sort()).toEqual([...files].sort());
+    }
+  });
+
+  test('are the same on every machine, whatever order the files are found in', () => {
+    expect(dealOut([...files].reverse(), 3, seconds)).toEqual(dealOut(files, 3, seconds));
+  });
+
+  test('take about equally long', () => {
+    const known: Record<string, number> = seconds;
+    const sums = dealOut(files, 3, seconds).map((part) => part.reduce((sum, f) => sum + (known[f] ?? 1.5), 0));
+    expect(Math.max(...sums) - Math.min(...sums)).toBeLessThan(5);
+  });
+
+  test('are all run, and the check that merging needs waits for them and for the build', () => {
+    const { jobs } = Bun.YAML.parse(readFileSync(join(ROOT, '.github/workflows/ci.yml'), 'utf8')) as {
+      jobs: Record<string, { name: string; if?: string; needs?: string[]; strategy?: { matrix: { part: number[] } }; steps: { run?: string }[] }>;
+    };
+    const { part } = jobs.tests.strategy!.matrix;
+    expect(part).toEqual(part.map((_, i) => i + 1));
+    expect(jobs.tests.steps.some((s) => s.run === 'bun run test --part ${{ matrix.part }}/${{ strategy.job-total }}')).toBe(true);
+    const required = Object.values(jobs).filter((j) => j.name === 'Type check, test & build');
+    expect(required.map((j) => [j.if, [...j.needs!].sort()])).toEqual([['always()', ['check', 'tests']]]);
   });
 });
