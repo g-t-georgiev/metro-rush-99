@@ -18,6 +18,7 @@ import { pickNextNode } from '../../game/trafficRouting';
 import { followSpeedLimit, signalLight, signalSpeedLimit, STOP_LINE_M, travelAxis, turnSignalForAngle } from '../../game/trafficRules';
 import { advanceRoute, collectCrossers, collectObstacles, crossersSpeedLimit, DEFAULT_RIDE_M, drawbridgeSpeedLimit, laneAfter, LOST_ASIDE_M, turnAbout, turnSpeedLimit } from '../aiSystems';
 import { turnCurveAim } from '../../game/turnCurve';
+import { minTurnRadiusFor } from '../agentSystems';
 import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent, RouteFollowerComponent, SteeringComponent } from '../components';
 import { CityResource } from '../resources';
 import { PoliceState } from './policeState';
@@ -183,6 +184,7 @@ export class PolicePatrolSystem extends System {
       halfLength: body.halfLength ?? 2.2,
       swingM: 0,
       radiusM: 0,
+      spot: { x, z, circleM: minTurnRadiusFor(body) },
     });
     steer.seek(
       curve?.x ?? from.x + ux * aheadT - uz * route.laneOffset,

@@ -31,6 +31,10 @@
     "durationSec": 3.2,
     "speedFactor": 0.5,
     "offsetM": 8.4,
+    "sideM": 0.5,
+    "curbM": 0.4,
+    "backM": 6,
+    "backMs": 2.5,
     "fedUpSec": 10
   },
   "honk": {

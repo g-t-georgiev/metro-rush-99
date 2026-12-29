@@ -1,3 +1,5 @@
+import { carsTouch } from '@metro/sim/ecs/traffic/wayPast';
+import type { CarFootprint } from '@metro/sim/game/trafficRules';
 import { describe, expect, test } from 'bun:test';
 import { ECSWorld } from '@metro/shared';
 import { AgentLocomotionSystem } from '@metro/sim/ecs/agentSystems';
@@ -73,7 +75,7 @@ describe('honk rules', () => {
  * player parked at `playerX`; optionally a parked car in the oncoming lane.
  * Runs `seconds` with the clock frozen and reports honks and where the car ended up.
  */
-function drive(opts: { playerX: number; seconds: number; ram?: boolean; person?: { x: number; z: number }; clockRuns?: boolean; oncomingParkedX?: number; oncomingFromX?: number; junction?: boolean; light?: 'green' | 'red'; startX?: number; playerYaw?: number; onStep?: (car: AgentPhysicsBody, light: string) => void }) {
+function drive(opts: { playerX: number; seconds: number; ram?: boolean; person?: { x: number; z: number }; clockRuns?: boolean; oncomingParkedX?: number; acrossTheWay?: boolean; oncomingFromX?: number; junction?: boolean; light?: 'green' | 'red'; startX?: number; playerYaw?: number; onStep?: (car: AgentPhysicsBody, light: string) => void }) {
   const nodes: CityRoadNode[] = [
     { id: 0, x: -150, z: 0, neighbors: [1] },
     { id: 1, x: opts.junction ? 0 : 150, z: 0, neighbors: opts.junction ? [0, 2, 3, 4] : [0] },
@@ -124,7 +126,7 @@ function drive(opts: { playerX: number; seconds: number; ram?: boolean; person?:
       .addComponent(
         parked,
         KinematicBodyComponent,
-        new KinematicBodyComponent(body(opts.oncomingParkedX, -4.2, Math.PI * 0.5)),
+        new KinematicBodyComponent(opts.acrossTheWay ? body(opts.oncomingParkedX, -1.6, 0) : body(opts.oncomingParkedX, -4.2, Math.PI * 0.5)),
       )
       .addComponent(parked, SteeringComponent, new SteeringComponent())
       .addComponent(parked, ActiveComponent, new ActiveComponent(true));
@@ -151,7 +153,10 @@ function drive(opts: { playerX: number; seconds: number; ram?: boolean; person?:
   let maxLeft = 0;
   for (let i = 0; i < Math.round(opts.seconds / DT); i++) {
     if (opts.ram && i === 10) world.events.send(AgentImpactEvent, new AgentImpactEvent(id, 8));
-    if (other) other.position.x = opts.oncomingFromX! - 14 * i * DT;
+    if (other) {
+      other.position.x = opts.oncomingFromX! - 14 * i * DT;
+      other.velocity.x = -14;
+    }
     world.stepFixed(DT, opts.clockRuns ? clock + i * DT : clock);
     const brain = world.requireComponent(id, TrafficBrainComponent);
     if (brain.swerveTimer > 0) pulledOut = Math.min(pulledOut, i * DT);
@@ -200,10 +205,28 @@ describe('traffic swerving', () => {
     expect(pulledOut).toBeLessThan(Infinity);
   });
 
-  test('it waits behind instead when the oncoming lane is taken', () => {
-    const { car, maxLeft } = drive({ playerX: -40, seconds: 12, oncomingParkedX: -30 });
+  test('it waits behind instead when what stands on the other side leaves no room', () => {
+    const { car, maxLeft } = drive({ playerX: -40, seconds: 12, oncomingParkedX: -40, acrossTheWay: true });
     expect(maxLeft).toBeLessThan(2);
     expect(car.position.x).toBeLessThan(-40);
+  });
+
+  test('it goes between them when there is room, and touches neither', () => {
+    // Both stand still: nobody comes the other way, and there are over five metres between them.
+    const boxOf = (x: number, z: number, headingRad: number, halfWidth = 0.95, halfLength = 2): CarFootprint => ({ x, y: 0.7, z, headingRad, halfWidth, halfLength });
+    const parked = new RaycastVehicle(0, 0, 0, 0);
+    parked.applyArchetype(getVehicleArchetype('kestrel_gt'));
+    const { halfWidth, halfLength } = parked.config;
+    const others = [boxOf(-40, 4.2, -Math.PI / 2, halfWidth, halfLength), boxOf(-30, -4.2, Math.PI / 2)];
+    let touched = false;
+    const { car } = drive({
+      playerX: -40, playerYaw: -Math.PI / 2, seconds: 14, oncomingParkedX: -30,
+      onStep: ({ position: { x, z }, headingRad }) => {
+        touched ||= others.some((o) => carsTouch(boxOf(x, z, headingRad), o, 0.1));
+      },
+    });
+    expect(car.position.x).toBeGreaterThan(-20);
+    expect(touched).toBe(false);
   });
 });
 
@@ -246,8 +269,8 @@ describe('behind the player at a junction', () => {
     expect(atLight('red', -20, 40).pulledOut).toBe(Infinity);
   });
 
-  test('nor against someone coming the other way, or standing there', () => {
-    expect(atLight('green', -20, 40, { oncomingParkedX: -6 }).pulledOut).toBe(Infinity);
+  test('nor against someone coming the other way, or standing in the way out', () => {
+    expect(atLight('green', -20, 40, { oncomingParkedX: -20, acrossTheWay: true }).pulledOut).toBe(Infinity);
     // Comes through the junction just when it would pull out.
     const { pulledOut } = atLight('green', -20, 30, { oncomingFromX: 14 * 13 });
     expect(pulledOut).toBeGreaterThan(13 + 20 / 14);

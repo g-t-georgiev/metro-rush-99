@@ -573,6 +573,11 @@ skill says something else, these rules win:
   manoeuvre and room to be back in its lane before the stop line. After `swerve.fedUpSec` behind the
   player's standing car at a green light (`heldSec`, counted on through the reds) it may end in the junction, or that one car shuts
   the streets round it: only while it stays green, with nobody crossing or coming.
+  How a driver gets past the player's standing car is `ecs/traffic/wayPast.ts`: on its right where the road has room (at once
+  if that is still its own lane), else on the left. It drives the way in its head first, on the circle the car really turns, and
+  backs a little if it is too near to swing out; `roadFree` minds only cars that move, as those that stand are in the way or
+  not. Of two who come from both sides the one who has waited longest goes first. No driver may ever push that car: whatever it
+  steers for, `drivesInto` stops it short.
   Parked cars are traffic entities with a `ParkedCarComponent`, more than the usual number: `ParkedCarSystem`
   (`ecs/traffic/parkedCarSystem.ts`) puts them on the places of `game/curbSpots.ts` round the player, out of sight, and has
   one drive off now and then, which is then ordinary traffic. A place leaves the lane beside it free, so drivers who keep
@@ -704,7 +709,8 @@ skill says something else, these rules win:
   would cut the kerb in, and short links that lead straight back. A dear way is
   picked less often but never ruled out, or there would be dead ends.
   `game/turnCurve.ts` is the curve every driver takes a turn on; it looks along all the short pieces a road is drawn
-  in. `game/railSweep.ts` drives a vehicle's body through a raised turn on that curve once and remembers whether it
+  in. Right turns sharper than a square corner have an arc of their own (`game/sharpTurn.ts`), begun early enough to come out in
+  the lane. `game/railSweep.ts` drives a vehicle's body through a raised turn on that curve once and remembers whether it
   touches a rail: such a way costs `routing.railCost`.
   `game/lanes.ts` holds a driver's lane, where cars start in it and which road
   a lost car joins; traffic and patrolling cops share the corner speeds, turn

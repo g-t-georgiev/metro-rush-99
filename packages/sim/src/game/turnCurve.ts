@@ -1,5 +1,6 @@
 import { clamp } from '../engine/math';
 import type { CityRoadGraph } from './cityBake';
+import { aimSharpRight, planSharpRight } from './sharpTurn';
 import { signedTurn } from './trafficRouting';
 import { sampleTurnSpline } from './trafficRules';
 
@@ -53,6 +54,8 @@ export interface CurveDriver {
   /** It swings out by this much at most before a right turn, and drives no tighter circle than this; 0 for a car. */
   swingM: number;
   radiusM: number;
+  /** Where a car is and the tightest circle it can drive: it takes a sharp right turn on an arc (`sharpTurn.ts`). */
+  spot?: { x: number; z: number; circleM: number };
 }
 
 /** A long car's tail goes out as it turns: where it drives so that the tail stays off the edge on the outside of the turn. */
@@ -66,6 +69,11 @@ function offOuterEdge({ radiusM, halfWidth, halfLength }: Readonly<CurveDriver>,
 /** The curve from `cur` over `at` to `nxt`, however short the pieces are that the two roads are drawn in; `toCorner` is how far before `at` the car is. */
 function curveThrough(nodes: readonly RoadNode[], cur: RoadNode, at: RoadNode, nxt: RoadNode, toCorner: number, car: Readonly<CurveDriver>): { x: number; z: number } | null {
   const inRun = straightRun(nodes, at, cur);
+  if (car.spot && car.radiusM === 0) {
+    const [come, go] = [car.roadTo(cur.id, at.id), car.roadTo(at.id, nxt.id)];
+    const sharp = planSharpRight(cur, at, nxt, { ...come, runM: inRun }, { ...go, runM: straightRun(nodes, at, nxt) }, { halfWidth: car.halfWidth, circleM: car.spot.circleM });
+    if (sharp) return aimSharpRight(sharp, car.spot, car.carrot);
+  }
   const right = (at.x - cur.x) * (nxt.z - at.z) - (at.z - cur.z) * (nxt.x - at.x) > 0;
   const lane = offOuterEdge(car, right, car.roadTo(cur.id, at.id));
   const swing = clamp(lane - car.halfWidth + SWING_OVER_M, 0, car.swingM);

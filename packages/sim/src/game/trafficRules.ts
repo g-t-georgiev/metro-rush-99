@@ -458,7 +458,7 @@ export function detectOncomingThreat(
 /**
  * Is the lane `offsetLeft` metres to the left of a car at (x, z) heading
  * along (fx, fz) free of `others` from just behind it to `lookAhead` ahead?
- * Used before pulling out into the oncoming lane.
+ * Used before pulling out into the oncoming lane. One that stands there only counts up to `standingAhead`.
  */
 export function laneClear(
   x: number,
@@ -466,8 +466,9 @@ export function laneClear(
   fx: number,
   fz: number,
   offsetLeft: number,
-  others: readonly Readonly<{ x: number; z: number }>[],
+  others: readonly Readonly<{ x: number; z: number; speedMs?: number }>[],
   lookAhead = 32,
+  standingAhead = lookAhead,
 ): boolean {
   const len = Math.hypot(fx, fz) || 1;
   const ux = fx / len;
@@ -476,7 +477,7 @@ export function laneClear(
     const dx = o.x - x;
     const dz = o.z - z;
     const along = dx * ux + dz * uz;
-    if (along < -4 || along > lookAhead) continue;
+    if (along < -4 || along > (o.speedMs !== undefined && o.speedMs < STANDING_MS ? standingAhead : lookAhead)) continue;
     // Right is (-uz, ux); left offset is the negative of that.
     const left = -(dx * -uz + dz * ux);
     if (Math.abs(left - offsetLeft) < LANE_HALF_WIDTH_M) return false;
@@ -532,11 +533,11 @@ export function canPass(
   blockerHalfLengthM: number,
   toStopM: number,
   swerve: Readonly<TrafficProfile['swerve']>,
-  others: readonly Readonly<{ x: number; z: number }>[],
+  others: readonly Readonly<{ x: number; z: number; speedMs?: number }>[],
 ): boolean {
   const backM = blockerM + blockerHalfLengthM + self.halfLength + PASS_BACK_M;
   if (backM > toStopM) return false;
-  if (!laneClear(self.x, self.z, ux, uz, swerve.offsetM, others, backM + PASS_ONCOMING_MS * (swerve.durationSec + PASS_RETURN_SEC))) return false;
+  if (!laneClear(self.x, self.z, ux, uz, swerve.offsetM, others, backM + PASS_ONCOMING_MS * (swerve.durationSec + PASS_RETURN_SEC), backM + self.halfLength)) return false;
   for (const o of others) {
     const dx = o.x - self.x;
     const dz = o.z - self.z;

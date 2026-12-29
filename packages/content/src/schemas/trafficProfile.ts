@@ -37,6 +37,10 @@ export const TrafficProfile = z.strictObject({
     durationSec: Positive.describe('how long a pull-out lasts'),
     speedFactor: Unit.describe('part of its cruise it passes at'),
     offsetM: Positive.describe('how far left of its lane it pulls out, m; on a narrower street only to the middle of the other half'),
+    sideM: Positive.describe('room it keeps to the side of the player\'s standing car, m'),
+    curbM: NonNegative.describe('and to the edge of the road, m'),
+    backM: Positive.describe('too near to swing out, it backs up this far at the most, m'),
+    backMs: Positive.describe('how fast it backs then, m/s'),
     fedUpSec: Positive.describe('it goes round only where it is back in its lane before the stop line; after this long, s, behind the player at a green light it may end in the junction'),
   }),
   honk: z.strictObject({

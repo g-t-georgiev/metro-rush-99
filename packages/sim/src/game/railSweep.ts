@@ -81,13 +81,16 @@ export class RailSweep {
     const ahead = { prevNodeId: -1, nextNodeId: to.id };
     const begun = { prevNodeId: from.id, nextNodeId: -1 };
     let through = false;
+    const here = { ...car, spot: { x, z, circleM: car.circleM } };
     for (let driven = 0; driven < start + end; driven += STEP_M) {
+      here.spot.x = x;
+      here.spot.z = z;
       const out = (x - at.x) * go.x + (z - at.z) * go.z;
       const before = (at.x - x) * come.x + (at.z - z) * come.z;
       // As in traffic: close to the end of its lane it goes by the next road.
       through ||= before < 0 || Math.hypot(at.x - come.z * laneIn - x, at.z + come.x * laneIn - z) < SWITCH_M;
       if (out >= end) return false;
-      const curve = through ? turnCurveAim(this.nodes, begun, at, to, out, car) : turnCurveAim(this.nodes, ahead, from, at, come.len - before, car);
+      const curve = through ? turnCurveAim(this.nodes, begun, at, to, out, here) : turnCurveAim(this.nodes, ahead, from, at, come.len - before, here);
       const [road, lane, along] = through ? [go, laneOut, out + car.carrot] : [come, laneIn, car.carrot - before];
       const aimX = curve?.x ?? at.x + road.x * along - road.z * lane;
       const aimZ = curve?.z ?? at.z + road.z * along + road.x * lane;
