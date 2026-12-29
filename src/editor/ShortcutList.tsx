@@ -32,6 +32,7 @@ const GROUPS: Array<[string, Array<[string, string]>]> = [
       ['A', 'Areas: water, parks'],
       ['B', 'Blocks'],
       ['C', 'Checkpoints'],
+      ['L', 'Traffic lights'],
     ],
   ],
   [

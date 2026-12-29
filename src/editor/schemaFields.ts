@@ -145,6 +145,7 @@ export function levelFields(): FieldSpec[] {
     'version',
     '$schema',
     'roads',
+    'signals',
     'surfaceZones',
     'elevation',
     'entities',

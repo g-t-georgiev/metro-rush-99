@@ -481,7 +481,7 @@ export function setPopulationField(doc: LevelDoc, key: string, value: unknown): 
 
 /** Sets (or removes) one top-level field of the level (name, theme, seed, bounds). */
 export function setLevelField(doc: LevelDoc, key: string, value: unknown): EditResult {
-  if (['format', 'version', 'roads', 'entities', 'missions', 'population'].includes(key)) {
+  if (['format', 'version', 'roads', 'signals', 'entities', 'missions', 'population'].includes(key)) {
     return { ok: false, error: `"${key}" is edited with its own tools` };
   }
   const next = { ...doc } as Record<string, unknown>;
