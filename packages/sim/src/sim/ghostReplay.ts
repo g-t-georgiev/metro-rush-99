@@ -71,12 +71,8 @@ const fail = (reason: string): ReplayResult => ({ ok: false, reason });
  * The poses on the way make the ghost.
  */
 export function replayRun(rec: RunRecordingDTO, level: ReplayLevel): ReplayResult {
-  const result = driveAgain(rec, level);
   // Most old runs still hold up; one that does not is no fault of its driver.
-  return result.ok || rec.rules === DRIVE_RULES ? result : fail(OUTDATED_RUN);
-}
-
-function driveAgain(rec: RunRecordingDTO, level: ReplayLevel): ReplayResult {
+  const drivenWrong = (reason: string) => fail(rec.rules === DRIVE_RULES ? reason : OUTDATED_RUN);
   const mission = level.missions.find((m) => m.id === rec.missionId);
   if (!mission || !isRaceMission(mission)) return fail('Not a race on this level');
   if (!isKnownVehicleId(rec.vehicleId)) return fail('Unknown car');
@@ -103,7 +99,7 @@ function driveAgain(rec: RunRecordingDTO, level: ReplayLevel): ReplayResult {
   let step = 0;
   let worstError = 0;
   for (const s of runInputSteps(rec.inputs)) {
-    if (missions.state !== 'idle' && missions.state !== 'active') return fail('Inputs go on after the run ended');
+    if (missions.state !== 'idle' && missions.state !== 'active') return drivenWrong('Inputs go on after the run ended');
     if (step > 0) worldTime += SIM_DT;
     step++;
     vehicle.manualGear = s.gear;
@@ -127,15 +123,15 @@ function driveAgain(rec: RunRecordingDTO, level: ReplayLevel): ReplayResult {
       const key = rec.keyframes[step / KEYFRAME_STEPS - 1];
       const error = carStateError(saveCarState(car), key);
       worstError = Math.max(worstError, error);
-      if (!(error <= KEYFRAME_TOLERANCE)) return fail(`The car could not have driven second ${step / KEYFRAME_STEPS} that way`);
+      if (!(error <= KEYFRAME_TOLERANCE)) return drivenWrong(`The car could not have driven second ${step / KEYFRAME_STEPS} that way`);
       loadCarState(car, key);
     }
 
     // Read again: this step may have ended the run.
     const state = missions.state as MissionManager['state'];
     sampler.afterStep(state, missions.elapsed, vehicle);
-    if (state === 'failed') return fail('The run failed');
+    if (state === 'failed') return drivenWrong('The run failed');
   }
-  if (missions.state !== 'completed') return fail('The run does not reach the finish');
+  if (missions.state !== 'completed') return drivenWrong('The run does not reach the finish');
   return { ok: true, timeMs: Math.round(missions.elapsed * 1000), track: sampler.track, worstError };
 }
