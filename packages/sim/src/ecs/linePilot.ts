@@ -43,8 +43,8 @@ export interface LineOrders {
   aggression: number;
   room?: number;
   defends?: number;
-  /** Round a car it stands nose to nose with; null when there is none. */
-  round: (aim: Readonly<{ x: number; z: number }>) => WayPast | null;
+  /** Round a car it stands nose to nose with, or one on a line that is `full`; null when there is none. */
+  round: (aim: Readonly<{ x: number; z: number }>, full: boolean) => WayPast | null;
 }
 
 /** Drives a car along a racing line among other cars, rivals and street racers alike. */
@@ -87,8 +87,9 @@ export class LinePilot {
     const aheadM = aimAheadM(speedMs, at.lateralOffsetM - lateralAt(sample, d.currentLateralOffsetM, false));
     const beside = aimOnLine(ribbon, at, aheadM, d.currentLateralOffsetM, false, this.aim);
     if (beside && walkerNear(world, this.aim.x, this.aim.z, LINE.walkerM)) aimOnLine(ribbon, at, aheadM, d.currentLateralOffsetM, true, this.aim);
-    // Right in front of a car there is no more line to follow: round it as it stands.
-    const round = stands && speedMs > STANDING.belowMs ? null : go.round(this.aim);
+    // Right in front of a car there is no more line to follow: round it as it stands. Where the line has no room it looks
+    // for a way further out at once, as from close by it could not swing out far enough any more.
+    const round = stands && !stands.full && speedMs > STANDING.belowMs ? null : go.round(this.aim, stands?.full === true);
     if (!round) d.passM = 0;
     const to = round ?? this.aim;
     const targetMs = Math.min(

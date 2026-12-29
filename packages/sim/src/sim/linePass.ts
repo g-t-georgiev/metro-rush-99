@@ -29,6 +29,8 @@ export interface MovingCar extends TrafficObstacle {
 export interface LinePass {
   offLineM: number;
   limitMs: number;
+  /** There is no way past in the room the line has: it stops behind them, or goes round further out. */
+  full?: boolean;
 }
 
 /** Cars further apart in height than this are on different roads. */
@@ -202,6 +204,6 @@ export function passStanding(ribbon: TrackRibbon, at: Readonly<RibbonProjection>
       .sort((a, b) => cost(a) - cost(b));
   const roomy = waysWith(0);
   const ways = roomy.length > 0 ? roomy : waysWith(rules.roomM * (1 - TIGHT_SHARE));
-  if (ways.length === 0) return { offLineM: clamp(me.offLineM, roomLo, Math.max(roomLo, roomHi)), limitMs: Math.max(CREEP_MS, Math.sqrt(2 * rules.brakeMs2 * Math.max(0, gapM - STOP_GAP_M))) };
+  if (ways.length === 0) return { offLineM: clamp(me.offLineM, roomLo, Math.max(roomLo, roomHi)), limitMs: Math.max(CREEP_MS, Math.sqrt(2 * rules.brakeMs2 * Math.max(0, gapM - STOP_GAP_M))), full: true };
   return goOver(ways[0]);
 }
