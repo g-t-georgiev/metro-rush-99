@@ -43,6 +43,10 @@ export interface OvertakeEvalInput {
   room?: number;
   /** How far over they go to close the inside of a bend, 0..1; by their aggression if left out. */
   defends?: number;
+  /** How fast it moves over, m/s; by its aggression if left out. */
+  sideMs?: number;
+  /** Its place on the road is settled, as beside a car that stands there: it neither pulls out nor defends. */
+  settled?: boolean;
   dt: number;
 }
 
@@ -108,7 +112,7 @@ export function evaluateRibbonOvertake(input: OvertakeEvalInput): OvertakeDecisi
     }
   }
   const curv = sample.curvatureSigned;
-  if (trailingThreat && defends > 0 && Math.abs(curv) > 0.006) {
+  if (!input.settled && trailingThreat && defends > 0 && Math.abs(curv) > 0.006) {
     const insideSign = curv >= 0 ? 1 : -1;
     const insideOff = clamp(
       corridorFractionToOffset(sample, insideSign * 0.42, VEHICLE_MARGIN_M),
@@ -170,7 +174,7 @@ export function evaluateRibbonOvertake(input: OvertakeEvalInput): OvertakeDecisi
   let draftBoost = 1.0;
   let targetSpeedMs = input.targetSpeedMs;
 
-  if (checkOffset.blocked && (checkOffset.blockerSpeed < input.targetSpeedMs - 0.8 || checkOffset.minAlong < 2 * minGapM)) {
+  if (!input.settled && checkOffset.blocked && (checkOffset.blockerSpeed < input.targetSpeedMs - 0.8 || checkOffset.minAlong < 2 * minGapM)) {
     // Multi-car overtake scoring across every lateral corridor on the ribbon.
     let bestCandidate = preferred;
     let bestScore = -Infinity;
@@ -225,7 +229,7 @@ export function evaluateRibbonOvertake(input: OvertakeEvalInput): OvertakeDecisi
     }
   }
 
-  const blendRate = (overtaking ? 5.2 : defending ? 3.8 : 3.2) * clamp(input.aggression, 0.65, 1.3);
+  const blendRate = input.sideMs ?? (overtaking ? 5.2 : defending ? 3.8 : 3.2) * clamp(input.aggression, 0.65, 1.3);
   const maxStep = blendRate * input.dt;
   const diff = clamp(targetOffset - input.currentOffsetM, -maxStep, maxStep);
   const lateralOffsetM = clamp(input.currentOffsetM + diff, minOff, maxOff);

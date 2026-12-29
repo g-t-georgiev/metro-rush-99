@@ -12,10 +12,10 @@ export interface RoutePoint {
   node?: number;
 }
 
-/** How high the road is that a car starts from, and the one the target is on. */
 /** Whether a car could drive straight to a place from where it is. */
 export type ClearTo = (x: number, y: number, z: number) => boolean;
 
+/** How high the road is that a car starts from, and the one the target is on. */
 export interface RouteHeights {
   readonly from: number;
   readonly to: number;
@@ -63,6 +63,23 @@ export function closeBlockedRoadNodes(nodes: CityRoadNode[], colliders: readonly
   return [...closed];
 }
 
+const roadsOnByGraph = new WeakMap<CityRoadGraph, ReadonlySet<number>>();
+
+/** The junctions a driver can go on from without turning round: all but dead ends and the streets that lead only to them. */
+export function junctionsWithWaysOn(graph: CityRoadGraph): ReadonlySet<number> {
+  const known = roadsOnByGraph.get(graph);
+  if (known) return known;
+  const { nodes } = graph;
+  const left = nodes.map((n) => n.neighbors.length);
+  const ends = nodes.filter((n) => left[n.id] < 2).map((n) => n.id);
+  for (let at = ends.pop(); at !== undefined; at = ends.pop()) {
+    for (const id of nodes[at].neighbors) if (--left[id] === 1) ends.push(id);
+  }
+  const on = new Set(nodes.filter((n) => left[n.id] > 1).map((n) => n.id));
+  roadsOnByGraph.set(graph, on);
+  return on;
+}
+
 /** Id of the open road node closest to (x, z), or -1 for an empty graph. */
 export function nearestRoadNode(graph: CityRoadGraph, x: number, z: number): number {
   let best = -1;
@@ -95,11 +112,11 @@ export function findRoadPath(graph: CityRoadGraph, fromId: number, toId: number,
  * Like `findRoadPath`, but not back to `backTo`, the junction the driver comes from, nor through the start again: the
  * way round the block. [] if there is none.
  */
-export function findRoadPathOn(graph: CityRoadGraph, backTo: number, fromId: number, toId: number): number[] {
+export function findRoadPathOn(graph: CityRoadGraph, backTo: number, fromId: number, toId: number, wrongWayCost = 1): number[] {
   const { nodes } = graph;
   const from = nodes[fromId];
-  const starts = from.neighbors.filter((id) => id !== backTo).map((id) => ({ id, cost: Math.hypot(nodes[id].x - from.x, nodes[id].z - from.z) }));
-  const path = starts.length === 0 ? [] : searchRoads(graph, starts, [{ id: toId, cost: 0 }], 1, fromId);
+  const starts = from.neighbors.filter((id) => id !== backTo).map((id) => ({ id, cost: Math.hypot(nodes[id].x - from.x, nodes[id].z - from.z) * (from.trafficOut?.includes(id) === false ? wrongWayCost : 1) }));
+  const path = starts.length === 0 ? [] : searchRoads(graph, starts, [{ id: toId, cost: 0 }], wrongWayCost, fromId);
   return path.length === 0 ? [] : [fromId, ...path];
 }
 
@@ -109,8 +126,8 @@ interface RouteEnd {
   cost: number;
 }
 
-/** The cheapest way from any of `starts` to any of `goals`; each list holds a few. Never through `closed`. */
-function searchRoads(graph: CityRoadGraph, starts: readonly RouteEnd[], goals: readonly RouteEnd[], wrongWayCost: number, closed = -1): number[] {
+/** The cheapest way from any of `starts` to any of `goals`; each list holds a few. Never through `closed`, and by `avoid` only if nothing else is less than so much longer. */
+function searchRoads(graph: CityRoadGraph, starts: readonly RouteEnd[], goals: readonly RouteEnd[], wrongWayCost: number, closed = -1, avoid?: { readonly node: number; readonly costM: number }): number[] {
   const { nodes } = graph;
   const h = (id: number) => {
     let least = Infinity;
@@ -154,7 +171,7 @@ function searchRoads(graph: CityRoadGraph, starts: readonly RouteEnd[], goals: r
       const n = nodes[next];
       if (!n || next === closed) continue;
       const cost = wrongWayCost > 1 && node.trafficOut && !node.trafficOut.includes(next) ? wrongWayCost : 1;
-      const g = (gScore.get(current) ?? Infinity) + Math.hypot(n.x - node.x, n.z - node.z) * cost;
+      const g = (gScore.get(current) ?? Infinity) + Math.hypot(n.x - node.x, n.z - node.z) * cost + (next === avoid?.node ? avoid.costM : 0);
       if (g < (gScore.get(next) ?? Infinity)) {
         cameFrom.set(next, current);
         gScore.set(next, g);
@@ -217,7 +234,7 @@ export function planRoadRoute(
       else starts.push({ id: ahead.id, cost });
     }
     for (const end of starts) if (end.id === going.avoid?.node) end.cost += going.avoid.costM;
-    ids = searchRoads(graph, starts, openEnds(graph, endRoad, toX, toZ), wrongWayCost);
+    ids = searchRoads(graph, starts, openEnds(graph, endRoad, toX, toZ), wrongWayCost, -1, going.avoid);
   } else {
     const startId = startRoad ? nearerEnd(graph, startRoad, fromX, fromZ) : nearestRoadNode(graph, fromX, fromZ);
     const endId = endRoad ? nearerEnd(graph, endRoad, toX, toZ) : nearestRoadNode(graph, toX, toZ);

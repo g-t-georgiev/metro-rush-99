@@ -579,6 +579,11 @@
           "type": "number",
           "exclusiveMinimum": 0
         },
+        "lagSec": {
+          "description": "and on this long until the car is where the wheel points it, s",
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
         "keepM": {
           "description": "nearer than this behind a car, m, they drop back instead of pushing it along (left out: they push)",
           "type": "number",
@@ -2175,6 +2180,11 @@
               },
               "sideMs": {
                 "description": "counts on moving over this fast, m/s, and slows down where that would be too late",
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "lagSec": {
+                "description": "and on this long until the car is where the wheel points it, s",
                 "type": "number",
                 "exclusiveMinimum": 0
               },

@@ -708,6 +708,17 @@ skill says something else, these rules win:
   `ecs/carPasser.ts` gets a driver in a hurry past the cars in its way (chasing cops,
   street racers), the player's among them; what street racers and race rivals do is in
   `content/catalog/racers/default.json` (format `metro-rush/racer-tuning`).
+  Rivals and street racers drive a racing line (`packages/sim/src/sim/racingLine.ts`): wide in, past the inside, wide out
+  (the line that bends least, `leastCurvature.ts`; it swings out over `line.swingM`, else it is in the middle),
+  in the room `RoadCorridor` (`roadCorridor.ts`) gives it: the asphalt and a strip beside it (`line.besideM` in the racer
+  tuning) where that is dry, level and clear. `ecs/linePilot.ts` is the one place that drives a car along it among others
+  (round those that stand, behind slower and crossing ones, to the right of oncoming ones: `sim/linePass.ts`); a driver's
+  `currentLateralOffsetM` is metres to the right of the line, not of the road's middle. The line's own speeds brake for
+  bends: steer with `SteeringComponent.follow` there, as `seek` brakes for them a second time. Rivals have one line per
+  race; `ecs/streetPilot.ts` gives each street racer theirs along the next stretch of its way, one new one a step at most.
+  Street racers pick the next place before they get to the last (`RouteKeeper.goOn`), only junctions a road leads on from
+  (`junctionsWithWaysOn`), so that the line goes on and they never turn round. How fast street racers are on each
+  difficulty is `street` in its file, on their own and against the player.
   How racing drivers differ is `content/catalog/characters/*.json` (format
   `metro-rush/racer-character`): a rival names one in the level's population
   (`character`), street racers get one each in turn. A character's numbers are times what

@@ -39,6 +39,8 @@ function makeStraightSample(overrides: Partial<TrackRibbonSample> = {}): TrackRi
     nx: 1,
     nz: 0,
     leftBoundM: 12,
+    lineLeftM: 12,
+    lineRightM: 12,
     rightBoundM: 12,
     surfaceGrip: 1,
     racingOffsetM: 0,
@@ -332,6 +334,8 @@ describe('Step 6 — RivalRaceSystem integration', () => {
       staticColliders: [],
       roadGraph: { nodes },
       getSurfaceMaterialAt: () => 'asphalt',
+      getSurfaceAt: () => 'asphalt',
+      groundHeightAt: () => 0,
     } as unknown as CitySim;
 
     const manager = new MissionManager([

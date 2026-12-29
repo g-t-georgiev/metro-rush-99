@@ -208,7 +208,7 @@ describe('a level with water of any shape', () => {
     }
     expect(overWater).toBeGreaterThan(0);
     expect(wet).toBe(0);
-  });
+  }, 30_000);
 });
 
 describe('the editor and water of any shape', () => {

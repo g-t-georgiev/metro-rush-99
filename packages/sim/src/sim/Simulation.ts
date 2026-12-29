@@ -1115,6 +1115,7 @@ export class Simulation {
     this.missions.difficulty = diff;
     this.police.difficulty = diff;
     this.rivals.difficulty = diff;
+    this.roamers.difficulty = diff;
     this.traffic.difficulty = diff;
     this.slipstream.difficulty = diff;
     this.vehicle.difficultyDamageScale = difficultyLevel(diff).damageFactor;

@@ -2,7 +2,7 @@ import { clamp } from '../engine/math';
 import type { AgentPhysicsBody } from '../engine/physics';
 import type { CitySim } from '../game/citySim';
 import { RACER_TUNING } from '../game/content/racerTuning';
-import { planRoadRoute, RAMP_SIDE_M, roadStartBefore, type RoutePoint } from '../game/roadRoute';
+import { findRoadPathOn, planRoadRoute, RAMP_SIDE_M, roadStartBefore, type RoutePoint } from '../game/roadRoute';
 import { CarPasser } from './carPasser';
 import type { KinematicBodyComponent } from './components';
 
@@ -52,6 +52,20 @@ export class RouteKeeper {
     d.route = start ? [start, ...way] : way;
     d.routeIndex = start ? 1 : 0;
     d.offWaySec = 0;
+  }
+
+  /** Goes on from the junction `endId`, where its way ends, to `toId`, so that the way there, and its line, stay as they are; false if it would have to turn round. */
+  public goOn({ roadGraph }: CitySim, d: RouteDriver, endId: number, toId: number): boolean {
+    const { nodes } = roadGraph;
+    const end = nodes[endId];
+    let last = d.route.length - 1;
+    while (last > 0 && Math.hypot(d.route[last].x - end.x, d.route[last].z - end.z) < 1) last--;
+    const [, ...more] = findRoadPathOn(roadGraph, d.route[last].node ?? -1, endId, toId, RACER_WRONG_WAY_COST);
+    if (more.length === 0) return false;
+    const passed = Math.max(0, d.routeIndex - 1);
+    d.route = [...d.route.slice(passed, last + 1), ...[endId, ...more].map((node) => ({ x: nodes[node].x, z: nodes[node].z, y: nodes[node].y ?? 0, node }))];
+    d.routeIndex -= passed;
+    return true;
   }
 
   /** Goes on to the next point of the way once this one is reached, on its own level. */

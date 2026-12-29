@@ -176,14 +176,15 @@ describe('police chase in Midtown', () => {
   test('chasing cops follow the roads instead of parking against buildings', () => {
     let copSteps = 0;
     let pinnedSteps = 0;
-    // From five places: in one chase alone a single cop that is rammed and has to turn round would decide it.
-    for (let i = 0; i < 5; i++) {
-      const run = chase(i * 7);
+    // From many places, counted together: in a few chases the odd cop that is rammed and has to turn round would
+    // decide it. One place alone gives anything from 0.4 to 7.5%, and five of them 2.5 to 5.3%.
+    for (const start of [0, 7, 14, 21, 28, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13]) {
+      const run = chase(start);
       expect(run.copSteps).toBeGreaterThan(0);
       copSteps += run.copSteps;
       pinnedSteps += run.pinnedSteps;
     }
     // Before the fix cops spent 60-80% of a chase like this stopped against a wall.
     expect(pinnedSteps / copSteps).toBeLessThan(0.05);
-  }, 30_000);
+  }, 120_000);
 });

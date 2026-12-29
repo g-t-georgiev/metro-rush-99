@@ -31,6 +31,11 @@ export class RivalWayRound {
     return true;
   }
 
+  /** Those that stand. */
+  public get cars(): readonly Readonly<TrafficObstacle>[] {
+    return this.standing;
+  }
+
   /** Where to drive on the way to `aim`; null when nothing stands in the way. */
   public past(city: CitySim, r: RivalBrainComponent, kin: KinematicBodyComponent, aim: Readonly<{ x: number; z: number }>): WayPast | null {
     const { body } = kin;

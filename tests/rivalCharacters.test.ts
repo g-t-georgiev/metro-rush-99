@@ -126,12 +126,13 @@ describe('a rival nose to nose with the standing player', () => {
   ] as const) {
     test(`backs off and goes round, in ${mission} after ${after} s`, () => {
       const { sim, rivals } = race(level, mission);
-      const { brain, body } = rivals[after === 10.5 ? 1 : 0];
       for (let i = 0; i < after * 60; i++) sim.step(DT);
-      const line = (sim.rivals as unknown as { cachedRibbon: { samples: { s: number; cx: number; cz: number; tx: number; tz: number; nx: number; nz: number }[] } }).cachedRibbon.samples;
+      // The last of them: one close behind, at full speed, could not stop and would push both.
+      const { brain, body } = rivals.reduce((a, b) => (b.brain.ribbonSampleHint < a.brain.ribbonSampleHint ? b : a));
+      const line = (sim.rivals as unknown as { cachedRibbon: { samples: { s: number; cx: number; cz: number; tx: number; tz: number; nx: number; nz: number; racingOffsetM: number }[] } }).cachedRibbon.samples;
       const at = line.findIndex((s) => s.s >= line[brain.ribbonSampleHint].s + 7);
-      const { cx, cz, tx, tz, nx, nz } = line[at];
-      const off = brain.currentLateralOffsetM;
+      const { cx, cz, tx, tz, nx, nz, racingOffsetM } = line[at];
+      const off = racingOffsetM + brain.currentLateralOffsetM;
       body.velocity.x = body.velocity.z = 0;
       sim.settleAtPose(cx + nx * off, cz + nz * off, Math.atan2(tx, tz), body.position.y + 0.2, false);
       const me = sim.vehicle.position;
@@ -152,14 +153,14 @@ describe('rivals coming at full speed on a car that stands on their line', () =>
   // The one minding racing cars and the one minding standing cars used to pick different sides, and they drove straight into it.
   test('go round it', () => {
     const { sim: first, rivals: grid } = race('midtown', 'checkpoint-east-side-dash');
-    const samples = (first.rivals as unknown as { cachedRibbon: { samples: { s: number; cx: number; cz: number; tx: number; tz: number; nx: number; nz: number; y?: number }[] } }).cachedRibbon.samples;
+    const samples = (first.rivals as unknown as { cachedRibbon: { samples: { s: number; cx: number; cz: number; tx: number; tz: number; nx: number; nz: number; racingOffsetM: number; y?: number }[] } }).cachedRibbon.samples;
     const sOf = (r: (typeof grid)[number]) => samples[r.brain.ribbonSampleHint].s;
     for (const after of [21, 51]) {
       const { sim, rivals } = race('midtown', 'checkpoint-east-side-dash');
       for (let i = 0; i < after * 60; i++) sim.step(DT);
       const front = rivals.reduce((a, b) => (sOf(b) > sOf(a) ? b : a));
       const at = samples.find((s) => s.s >= sOf(front) + 80)!;
-      const off = front.brain.currentLateralOffsetM;
+      const off = at.racingOffsetM + front.brain.currentLateralOffsetM;
       sim.settleAtPose(at.cx + at.nx * off, at.cz + at.nz * off, Math.atan2(at.tx, at.tz), (at.y ?? front.body.position.y) + 0.2, false);
       const me = sim.vehicle.position;
       const from = { x: me.x, z: me.z };
