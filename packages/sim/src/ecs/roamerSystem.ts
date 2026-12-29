@@ -480,11 +480,12 @@ export class RoamerDirectorSystem extends System {
     });
   }
 
-  /** Round the cars it stands in front of; null with none in its way. */
-  private roundCar(city: CitySim, brain: RoamerBrainComponent, body: Readonly<AgentPhysicsBody>, aim: Readonly<{ x: number; z: number }>): WayPast | null {
+  /** Round the cars it stands in front of, or comes up to on a line that is `full`; null with none in its way. */
+  private roundCar(city: CitySim, brain: RoamerBrainComponent, body: Readonly<AgentPhysicsBody>, aim: Readonly<{ x: number; z: number }>, full: boolean): WayPast | null {
     const { x, z } = body.position;
     const speedMs = Math.hypot(body.velocity.x, body.velocity.z);
-    if (speedMs > STANDING.belowMs || !this.standing.some((o) => Math.hypot(o.x - x, o.z - z) < STANDING.pass.lookMinM + 7)) return null;
+    const reachM = STANDING.pass.lookMinM + 7 + (full ? speedMs : 0);
+    if ((speedMs > STANDING.belowMs && !full) || !this.standing.some((o) => Math.hypot(o.x - x, o.z - z) < reachM)) return null;
     const way = this.pastCars(city, brain, body, aim);
     return way.offsetM === 0 && way.limitMs === Infinity ? null : way;
   }
@@ -635,7 +636,7 @@ export class RoamerDirectorSystem extends System {
       this.ways.advance(kin.body, brain, Math.max(ROUTE.reachM, speedNow * ROUTE.reachSec));
       const wp = brain.route[brain.routeIndex];
 
-      if (wp && this.pilot.drive(world, city, id, brain, kin, steer, streetPace(brain, difficultyLevel(this.difficulty).street), this.cars, (aim) => this.roundCar(city, brain, kin.body, aim), ctx.dt)) continue;
+      if (wp && this.pilot.drive(world, city, id, brain, kin, steer, streetPace(brain, difficultyLevel(this.difficulty).street), this.cars, (aim, full) => this.roundCar(city, brain, kin.body, aim, full), ctx.dt)) continue;
 
       if (wp) {
         brain.overtaking = false;

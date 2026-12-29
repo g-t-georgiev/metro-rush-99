@@ -75,7 +75,7 @@ export class StreetPilot {
   }
 
   /** One step along its line; false where it has none, or is too far off it. */
-  public drive(world: ECSWorld, city: CitySim, id: EntityId, brain: RoamerBrainComponent, kin: KinematicBodyComponent, steer: SteeringComponent, pace: StreetPace, cars: CarsAbout, round: (aim: Readonly<{ x: number; z: number }>) => WayPast | null, dt: number): boolean {
+  public drive(world: ECSWorld, city: CitySim, id: EntityId, brain: RoamerBrainComponent, kin: KinematicBodyComponent, steer: SteeringComponent, pace: StreetPace, cars: CarsAbout, round: (aim: Readonly<{ x: number; z: number }>, full: boolean) => WayPast | null, dt: number): boolean {
     const { body } = kin;
     const { x, z } = body.position;
     const line = this.lineFor(city, id, brain, x, z);

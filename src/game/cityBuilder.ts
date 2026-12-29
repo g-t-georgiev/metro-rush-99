@@ -25,13 +25,14 @@ import { slabHeightAt } from '@metro/sim/engine/slabSurface';
 import { CityMapLayout, RGBA, StaticPiece } from '@metro/sim/game/cityBake';
 import { CitySim, trainLoopPoint } from '@metro/sim/game/citySim';
 import { CROSSWALK_WIDTH_M } from '@metro/sim/game/crosswalks';
+import { STOP_LINE_HALF_M } from '@metro/sim/game/roadMarkings';
 import { BRIDGE_RAIL_HEIGHT_M, BRIDGE_RAIL_IN_M } from '@metro/sim/game/drawbridge';
 import { quayWalls } from '@metro/sim/game/river';
 import { AreaPolygon, triangulate } from '@metro/sim/game/areas';
 import { SignalLight, signalLight } from '@metro/sim/game/trafficRules';
 import { DECK_THICKNESS_M } from '@metro/sim/game/deckWalls';
 import { PILLAR_HALF_M, RAIL_VIS_W, railGoesOn } from '@metro/sim/game/roadDecks';
-import { SIDEWALK_M } from '@metro/sim/game/cityBake';
+import { SIDEWALK_M, SIGNAL_LAMP_OUT_M } from '@metro/sim/game/cityBake';
 import { RaisedRoadIndex } from './raisedRoads';
 import { signalMastScale } from './signalMasts';
 import { ARROW_LENGTH_M, oneWayArrows, oneWaySigns, SIGN_HALF_M, SIGN_HEIGHT_M } from './oneWaySigns';
@@ -56,6 +57,8 @@ const WATER_BRIDGE_Y = 0.055;
 const ROAD_TILE_M = 160;
 /** Roads at any angle lie over sidewalks and lawns (0.035 and 0.03), with clear layer separation by road class. */
 const PATH_ROAD_Y = 0.042;
+/** The bare road inside a junction lies this much under the lined road, still over the round caps. */
+const BARE_BELOW_M = 0.0012;
 /** Paint on a one-way road: just over the highest of the road layers. */
 const ARROW_Y = 0.062;
 /** Sidewalks beside path streets: over parks and plazas (0.006, 0.011), under water (0.016) and the road. */
@@ -279,10 +282,21 @@ export function* cityWorldSteps(
       : e.local
         ? PATH_ROAD_Y - 0.006 + (ei % 6) * 0.00035
         : PATH_ROAD_Y + (ei % 8) * 0.00045;
-    const strip = createPlaneMesh(e.halfWidth * 2, len, 1, Math.max(1, Math.round(len / 20)), [1, 1, 1]);
     const roadTile = tileOf((A.x + B.x) * 0.5, (A.z + B.z) * 0.5);
-    const roadBucket = e.local || len < 14 ? roadTile.roadPlain : e.oneWay ? roadTile.roadOneWay : roadTile.road;
-    roadBucket.push({ mesh: strip, x: (A.x + B.x) * 0.5, y: roadY, z: (A.z + B.z) * 0.5, yaw: Math.atan2(dx, dz) });
+    /** The road from `from` to `to` metres along, in one of the textures. */
+    const pave = (bucket: PlacedMesh[], from: number, to: number, y: number): void => {
+      const [long, at] = [to - from, (from + to) / 2 / len];
+      if (long < 0.05) return;
+      bucket.push({ mesh: createPlaneMesh(e.halfWidth * 2, long, 1, Math.max(1, Math.round(long / 20)), [1, 1, 1]), x: A.x + dx * at, y, z: A.z + dz * at, yaw: Math.atan2(dx, dz) });
+    };
+    // Lines end where a junction begins: it is bare inside.
+    const [bareA, bareB] = bake.bareEnds.get(e) ?? [0, 0];
+    if (e.local || len - bareA - bareB < 8) pave(roadTile.roadPlain, 0, len, roadY - (e.local ? 0 : BARE_BELOW_M));
+    else {
+      pave(e.oneWay ? roadTile.roadOneWay : roadTile.road, bareA, len - bareB, roadY);
+      pave(roadTile.roadPlain, 0, bareA, roadY - BARE_BELOW_M);
+      pave(roadTile.roadPlain, len - bareB, len, roadY - BARE_BELOW_M);
+    }
     for (const n of [A, B]) {
       if (boundaryStubNodes.has(n.id)) continue;
       const key = `${n.id}:${e.halfWidth}`;
@@ -841,7 +855,9 @@ export function* cityWorldSteps(
   // plus active glowing lenses on the cantilever, pole head, and pedestrian walk/don't-walk box.
   const raised = new RaisedRoadIndex(bake);
   const { signalHeads } = bake;
-  const signalPostMesh = renderer.uploadMesh(
+  /** `side` is 1 on the drivers' right, -1 on their left: the arm always reaches over the road. */
+  const signalPostMesh = (side: 1 | -1): GPUMesh =>
+    renderer.uploadMesh(
     mergePlacedMeshes([
       // Cast base flange
       { mesh: createBoxMesh(0.42, 0.18, 0.42, [0.22, 0.24, 0.27]), x: 0, y: 0.09, z: 0 },
@@ -852,14 +868,14 @@ export function* cityWorldSteps(
       // Pedestrian WALK / DON'T WALK head housing
       { mesh: createBoxMesh(0.28, 0.34, 0.22, [0.09, 0.1, 0.12]), x: 0, y: 2.38, z: 0.18 },
       // Overhead cantilever mast arm reaching out over the roadway along local -x
-      { mesh: createBoxMesh(4.2, 0.15, 0.15, [0.24, 0.26, 0.3]), x: -2.0, y: 6.05, z: 0 },
+      { mesh: createBoxMesh(4.2, 0.15, 0.15, [0.24, 0.26, 0.3]), x: -2.0 * side, y: 6.05, z: 0 },
       // Diagonal truss gusset
-      { mesh: createBoxMesh(0.9, 0.12, 0.12, [0.22, 0.24, 0.27]), x: -0.45, y: 5.75, z: 0 },
+      { mesh: createBoxMesh(0.9, 0.12, 0.12, [0.22, 0.24, 0.27]), x: -0.45 * side, y: 5.75, z: 0 },
       // Primary cantilever signal housing & visors
-      { mesh: createBoxMesh(0.54, 1.42, 0.42, [0.09, 0.09, 0.11]), x: -3.15, y: 5.35, z: 0.04 },
-      { mesh: createBoxMesh(0.52, 0.12, 0.26, [0.06, 0.06, 0.08]), x: -3.15, y: 5.98, z: 0.28 },
-      { mesh: createBoxMesh(0.52, 0.12, 0.26, [0.06, 0.06, 0.08]), x: -3.15, y: 5.55, z: 0.28 },
-      { mesh: createBoxMesh(0.52, 0.12, 0.26, [0.06, 0.06, 0.08]), x: -3.15, y: 5.12, z: 0.28 },
+      { mesh: createBoxMesh(0.54, 1.42, 0.42, [0.09, 0.09, 0.11]), x: -SIGNAL_LAMP_OUT_M * side, y: 5.35, z: 0.04 },
+      { mesh: createBoxMesh(0.52, 0.12, 0.26, [0.06, 0.06, 0.08]), x: -SIGNAL_LAMP_OUT_M * side, y: 5.98, z: 0.28 },
+      { mesh: createBoxMesh(0.52, 0.12, 0.26, [0.06, 0.06, 0.08]), x: -SIGNAL_LAMP_OUT_M * side, y: 5.55, z: 0.28 },
+      { mesh: createBoxMesh(0.52, 0.12, 0.26, [0.06, 0.06, 0.08]), x: -SIGNAL_LAMP_OUT_M * side, y: 5.12, z: 0.28 },
       // Secondary pole-mounted signal housing & visors
       { mesh: createBoxMesh(0.46, 1.16, 0.34, [0.09, 0.09, 0.11]), x: 0, y: 3.65, z: 0.22 },
       { mesh: createBoxMesh(0.44, 0.1, 0.22, [0.06, 0.06, 0.08]), x: 0, y: 4.18, z: 0.42 },
@@ -869,22 +885,24 @@ export function* cityWorldSteps(
   );
   /** How tall each is drawn, to stay below a road over it. */
   const mastScales = signalHeads.map((h) => signalMastScale(h, raised));
-  const signalPostBatch = renderer.createInstancedBatch(signalPostMesh, textures.white, Math.max(1, signalHeads.length));
-  {
+  const [signalPostBatch, signalPostLeftBatch] = ([1, -1] as const).map((side) => {
+    const heads = signalHeads.flatMap((h, i) => ((h.left ? -1 : 1) === side ? [i] : []));
+    const batch = renderer.createInstancedBatch(signalPostMesh(side), textures.white, Math.max(1, heads.length));
     const q = quat.identity();
     const p = vec3.create();
     const size = vec3.create(1, 1, 1);
     const whiteTint: RGBA = [1, 1, 1, 1];
-    for (let i = 0; i < signalHeads.length; i++) {
+    heads.forEach((i, k) => {
       const sh = signalHeads[i];
       quat.fromEulerYXZ(q, sh.yawRad ?? 0, 0, 0);
       vec3.set(p, sh.x, 0, sh.z);
       vec3.set(size, 1, mastScales[i], 1);
       mat4.fromPositionQuatScale(tmpMat, p, q, size);
-      renderer.setInstanceTransform(signalPostBatch, i, tmpMat, whiteTint);
-    }
-    renderer.uploadInstancedBatch(signalPostBatch, signalHeads.length);
-  }
+      renderer.setInstanceTransform(batch, k, tmpMat, whiteTint);
+    });
+    renderer.uploadInstancedBatch(batch, heads.length);
+    return batch;
+  });
   const signalBatch = renderer.createInstancedBatch(
     renderer.uploadMesh(createBoxMesh(1, 1, 1, [1, 1, 1])),
     textures.white,
@@ -919,8 +937,8 @@ export function* cityWorldSteps(
       const tint = SIGNAL_LAMP_TINT[light];
       quat.fromEulerYXZ(signalRot, yaw, 0, 0);
 
-      // Overhead cantilever lit lens at local (-3.15, slotY, +0.26)
-      const lx1 = -3.15;
+      // Overhead cantilever lit lens at local (-3.15, slotY, +0.26), mirrored on the drivers' left
+      const lx1 = sh.left ? SIGNAL_LAMP_OUT_M : -SIGNAL_LAMP_OUT_M;
       const lz1 = 0.26;
       vec3.set(signalPos, sh.x + lx1 * cy + lz1 * sy, SIGNAL_CANTILEVER_LAMP_Y[light] * tall, sh.z - lx1 * sy + lz1 * cy);
       vec3.set(signalScale, 0.34, 0.32, 0.14);
@@ -947,8 +965,8 @@ export function* cityWorldSteps(
 
   yield at('dressing', 0.55);
   // 11. Continental crosswalks (zebra stripes + approaching lane stop bars) over every paved road leg.
-  const markings: Array<{ x: number; z: number; sx: number; sz: number; yaw: number }> = [];
-  for (const { node, span, halfWidth, stopBar } of bake.roadGraph.crosswalks ?? []) {
+  const markings: Array<{ x: number; y?: number; z: number; sx: number; sz: number; yaw: number }> = [];
+  for (const { node, span, halfWidth } of bake.roadGraph.crosswalks ?? []) {
     const len = Math.hypot(span.b.x - span.a.x, span.b.z - span.a.z) || 1;
     const ux = (span.b.x - span.a.x) / len;
     const uz = (span.b.z - span.a.z) / len;
@@ -960,12 +978,8 @@ export function* cityWorldSteps(
       const off = k * ZEBRA_STRIPE_PITCH_M;
       markings.push({ x: cx + ux * off, z: cz + uz * off, sx: ZEBRA_STRIPE_WIDTH_M, sz: CROSSWALK_WIDTH_M, yaw });
     }
-    if (halfWidth !== undefined) {
-      if (!stopBar) continue;
-      const { a, b } = stopBar;
-      markings.push({ x: (a.x + b.x) * 0.5, z: (a.z + b.z) * 0.5, sx: Math.hypot(b.x - a.x, b.z - a.z), sz: 0.58, yaw: Math.atan2(a.z - b.z, b.x - a.x) });
-      continue;
-    }
+    // Streets with widths of their own have their stop lines apart, below.
+    if (halfWidth !== undefined) continue;
     // White stop bar 3.2m ahead of the crosswalk across the approaching right-hand lane.
     const awayX = cx - node.x;
     const awayZ = cz - node.z;
@@ -977,6 +991,9 @@ export function* cityWorldSteps(
     const barZ = cz + az * 3.2 - ax * 4.6;
     markings.push({ x: barX, z: barZ, sx: 8.6, sz: 0.58, yaw: Math.atan2(-ax, az) });
   }
+  for (const { a, b, y } of bake.roadGraph.stopLines ?? []) {
+    markings.push({ x: (a.x + b.x) * 0.5, y, z: (a.z + b.z) * 0.5, sx: Math.hypot(b.x - a.x, b.z - a.z), sz: STOP_LINE_HALF_M * 2, yaw: Math.atan2(a.z - b.z, b.x - a.x) });
+  }
   const stripeRot = quat.identity();
   const crosswalkBatch = renderer.createInstancedBatch(
     renderer.uploadMesh(createBoxMesh(1, 1, 1, [1, 1, 1])),
@@ -985,7 +1002,7 @@ export function* cityWorldSteps(
   );
   crosswalkBatch.castShadow = false;
   markings.forEach((st, i) => {
-    vec3.set(signalPos, st.x, 0.056, st.z);
+    vec3.set(signalPos, st.x, 0.056 + (st.y ?? 0), st.z);
     vec3.set(signalScale, st.sx, 0.012, st.sz);
     quat.fromEulerYXZ(stripeRot, st.yaw, 0, 0);
     mat4.fromPositionQuatScale(tmpMat, signalPos, stripeRot, signalScale);
@@ -1265,6 +1282,7 @@ export function* cityWorldSteps(
       barrierBatch,
       coneBatch,
       signalPostBatch,
+      signalPostLeftBatch,
       signalBatch,
       crosswalkBatch,
       lampPostBatch,

@@ -27,7 +27,8 @@ import {
 import type { SlabSurface } from '../engine/slabSurface';
 import { Crosswalk, roadCrosswalks } from './crosswalks';
 import { leadsIn, planSignals } from './signalPlans';
-import { Approach, approachKey, junctionApproaches, type JunctionLegRoad, junctionRoads, roomToWait } from './junctions';
+import { bareEnds, liesOn, type StopLine, stopLines } from './roadMarkings';
+import { Approach, approachKey, junctionApproaches, type JunctionLegRoad, junctionRoads, MOUTH_TO_STOP_M, roomToWait } from './junctions';
 import { bridgeRails, createDrawbridgeRails, createDrawbridgeWalls, DrawbridgeColliders, isDrawbridgeBlocking } from './drawbridge';
 import { quayWalls, RespawnPose, RiverLayout, riverRespawn } from './river';
 import { BoxGrid } from './boxGrid';
@@ -102,6 +103,8 @@ export interface CityRoadGraph {
   edges?: CityRoadEdge[];
   /** Painted crosswalks; tests that build a bare graph may leave this out. */
   crosswalks?: Crosswalk[];
+  /** The painted lines cars wait behind; missing on a bare graph. */
+  stopLines?: StopLine[];
   /** The junction each stretch of road leads up to and where cars stop for it (`approachOf`); missing on a bare graph. */
   approaches?: ReadonlyMap<number, Approach>;
 }
@@ -186,6 +189,8 @@ export interface SignalHead {
   x: number;
   z: number;
   yawRad?: number;
+  /** It stands on its drivers' left: its arm reaches the other way, over the road. */
+  left?: boolean;
 }
 
 export interface BridgeDeck {
@@ -242,6 +247,8 @@ export interface CityBake {
   /** The shape of each raised road, drawn and solid. */
   deckRibbons: DeckRibbons;
   signalHeads: SignalHead[];
+  /** How many metres at the two ends of a stretch of road (`a` first) are paved without lines; those not in here are lined all along. */
+  bareEnds: ReadonlyMap<CityRoadEdge, readonly [number, number]>;
   /** Plans for lights that the level asks for and that would not be safe, or cannot be: the crossing keeps its own. */
   signalFaults: string[];
   /** Paved ground (sidewalks and plazas). */
@@ -300,6 +307,11 @@ const SIGNAL_CURB_CLEARANCES_M = [3.2, SIGNAL_CURB_CLEARANCE_M];
 const SIGNAL_POST_HEIGHT_M = 6.8;
 /** How far back from the junction a light may stand when its corner has no room. */
 const SIGNAL_SET_BACK_M = 30;
+/** Where the lamps over the road hang, from the post (the mesh in the client's `cityBuilder.ts`), m. */
+export const SIGNAL_LAMP_OUT_M = 3.15;
+/** They are at least this far ahead of the middle of a car that waits, and no more than this times as far aside as ahead. */
+export const SIGNAL_AHEAD_M = 2.5;
+export const SIGNAL_ASIDE = 2.5;
 /** A light serves a road whose drivers see it no more than 40 degrees from the side. */
 const SIGNAL_FACES_COS = Math.cos((40 * Math.PI) / 180);
 /** A fixed bridge deck runs from just under the road to this height. */
@@ -784,14 +796,27 @@ export function* bakeLevelSteps(level: Level, catalog: ContentCatalog): Steps<Ci
     }
   };
   const addSignalHead = (node: CityRoadNode, from: number, x: number, z: number, yawRad: number): void => {
-    signalHeads.push({ node, from, x, z, yawRad });
+    const road = legRoads.get(node.id)?.find((r) => r.to === from);
+    const left = road !== undefined && (x - node.x) * road.uz - (z - node.z) * road.ux < 0;
+    signalHeads.push({ node, from, x, z, yawRad, ...(left ? { left } : {}) });
     const post: StaticCollider = { kind: 'box', min: { x: x - 0.2, y: 0, z: z - 0.2 }, max: { x: x + 0.2, y: SIGNAL_POST_HEIGHT_M, z: z + 0.2 } };
     signalPosts.push(post);
     baseColliders.push(post);
   };
   /** Whether those who come by this road look at the light's front. */
-  const facesRoad = (h: Readonly<SignalHead>, road: Readonly<{ ux: number; uz: number }>): boolean => Math.sin(h.yawRad ?? 0) * road.ux + Math.cos(h.yawRad ?? 0) * road.uz > SIGNAL_FACES_COS;
+  const facesRoad = (h: Pick<SignalHead, 'yawRad'>, road: Readonly<{ ux: number; uz: number }>): boolean => Math.sin(h.yawRad ?? 0) * road.ux + Math.cos(h.yawRad ?? 0) * road.uz > SIGNAL_FACES_COS;
   const samePhase = (node: CityRoadNode, a: number, b: number): boolean => node.signals?.phaseOf[approachKey(a, node.id)] === node.signals?.phaseOf[approachKey(b, node.id)];
+  /** Whether a driver who waits on this road sees the light past the stop line, not beside or behind the car. */
+  const sees = (road: Readonly<JunctionLegRoad>, h: Pick<SignalHead, 'x' | 'z' | 'yawRad' | 'left'>): boolean => {
+    const car = road.at(road.mouthM + MOUTH_TO_STOP_M);
+    if (!car) return false;
+    const lampM = h.left ? SIGNAL_LAMP_OUT_M : -SIGNAL_LAMP_OUT_M;
+    const [dx, dz] = [h.x - car.x, h.z - car.z];
+    const ahead = -(dx * car.ux + dz * car.uz);
+    // From the middle of the lanes that come in.
+    const aside = dx * car.uz - dz * car.ux + lampM - (road.edge.oneWay ? 0 : car.edge.halfWidth / 2);
+    return ahead >= SIGNAL_AHEAD_M && Math.abs(aside) <= ahead * SIGNAL_ASIDE && facesRoad(h, car);
+  };
   const waits = (road: Readonly<JunctionLegRoad>): boolean => leadsIn(road) && !road.joins && roomToWait(road);
   const placeSignals = (node: CityRoadNode): void => {
     const legs: Array<{ to: number; dirX: number; dirZ: number; angle: number; halfWidth: number; leadsIn: boolean }> = [];
@@ -861,28 +886,45 @@ export function* bakeLevelSteps(level: Level, catalog: ContentCatalog): Steps<Ci
       if (!leadsIn(road) || road.joins) continue;
       // On a link too short to wait on nobody stops, so it needs none, unless the junction would have no light at all.
       if (!roomToWait(road) && signalHeads.some((h) => h.node === node)) continue;
-      if (signalHeads.some((h) => h.node === node && samePhase(node, h.from, road.to) && facesRoad(h, road))) continue;
-      const yaw = Math.atan2(road.ux, road.uz);
-      const place = (cx: number, cz: number, ux: number, uz: number, off: number): boolean => {
+      if (signalHeads.some((h) => h.node === node && samePhase(node, h.from, road.to) && (roomToWait(road) ? sees(road, h) : facesRoad(h, road)))) continue;
+      // One of its own that nobody sees while they wait gives way to a better one.
+      const poor = signalHeads.filter((h) => h.node === node && h.from === road.to);
+      dropSignals((h) => poor.includes(h));
+      // Toward the drivers who wait, also where the road bends just before.
+      const wait = road.at(road.mouthM + MOUTH_TO_STOP_M) ?? road;
+      const yaw = Math.atan2(wait.ux, wait.uz);
+      const place = (cx: number, cz: number, ux: number, uz: number, off: number, seen = true): boolean => {
         const x = cx + uz * off;
         const z = cz - ux * off;
-        if (!postFits(x, z)) return false;
+        if (!postFits(x, z) || (seen && roomToWait(road) && !sees(road, { x, z, yawRad: yaw, left: off < 0 }))) return false;
         addSignalHead(node, road.to, x, z, yaw);
         return true;
       };
       let placed = false;
+      // Beside the road, short of the junction or just past it, where the driver looks ...
+      for (let m = road.mouthM + 1; !placed && roomToWait(road) && m > -SIGNAL_SET_BACK_M; m--) {
+        const spot = m > 0 ? road.at(m) : { x: node.x + road.ux * m, z: node.z + road.uz * m, ux: road.ux, uz: road.uz, edge: road.edge };
+        if (!spot) continue;
+        const off = spot.edge.halfWidth + SIGNAL_CURB_CLEARANCE_M;
+        for (let more = 0; !placed && more <= 14; more += 2) placed = place(spot.x, spot.z, spot.ux, spot.uz, off + more) || place(spot.x, spot.z, spot.ux, spot.uz, -off - more);
+      }
+      if (!placed && poor.length > 0) {
+        for (const h of poor) addSignalHead(node, h.from, h.x, h.z, h.yawRad!);
+        placed = true;
+      }
+      // ... else wherever there is room.
       for (let m = road.mouthM + 1; !placed && m < road.mouthM + SIGNAL_SET_BACK_M; m++) {
         const spot = road.at(m);
         if (!spot) break;
         const off = spot.edge.halfWidth + SIGNAL_CURB_CLEARANCE_M;
         // On the drivers' right first, then across the road.
-        placed = place(spot.x, spot.z, spot.ux, spot.uz, off) || place(spot.x, spot.z, spot.ux, spot.uz, -off);
+        placed = place(spot.x, spot.z, spot.ux, spot.uz, off, false) || place(spot.x, spot.z, spot.ux, spot.uz, -off, false);
       }
       // Else past the junction, in front of the drivers.
       for (let m = 6; !placed && m < SIGNAL_SET_BACK_M; m++) {
         const x = node.x - road.ux * m;
         const z = node.z - road.uz * m;
-        for (let off = 0; !placed && off <= 14; off += 2) placed = place(x, z, road.ux, road.uz, off) || place(x, z, road.ux, road.uz, -off);
+        for (let off = 0; !placed && off <= 14; off += 2) placed = place(x, z, road.ux, road.uz, off, false) || place(x, z, road.ux, road.uz, -off, false);
       }
     }
   }
@@ -916,7 +958,8 @@ export function* bakeLevelSteps(level: Level, catalog: ContentCatalog): Steps<Ci
   annotateRoadGraphEdges(nodes, edges);
   yield { part: 'streets', done: 0.9 };
   // No zebra stripes across a road through a park.
-  const crosswalks = roadCrosswalks(nodes, edges, legRoads, (x, z) => grassAreas.some((r) => inRect(r, x, z)) || grassIndex.covers(x, z) || water.covers(x, z));
+  const lines = stopLines(nodes, legRoads);
+  const crosswalks = roadCrosswalks(nodes, edges, legRoads, (x, z) => grassAreas.some((r) => inRect(r, x, z)) || grassIndex.covers(x, z) || water.covers(x, z)).filter((c) => !lines.some((l) => liesOn(l, c)));
   const lawns = grassAreas.flatMap((r) => splitAroundRoads(r, avenuesX, streetsZ, ROAD_HALF_WIDTH_M));
   const loop = transit as TransitLoop | null;
 
@@ -929,6 +972,7 @@ export function* bakeLevelSteps(level: Level, catalog: ContentCatalog): Steps<Ci
       nodes,
       edges,
       crosswalks,
+      stopLines: lines,
       approaches,
     },
     pathEdges,
@@ -943,6 +987,7 @@ export function* bakeLevelSteps(level: Level, catalog: ContentCatalog): Steps<Ci
     deckSideRails: decks.sideRails,
     deckRibbons: decks.ribbons,
     signalHeads,
+    bareEnds: bareEnds(legRoads),
     signalFaults,
     pavedRects,
     grassAreas,

@@ -51,7 +51,8 @@ describe('nothing on the street sticks up into a raised road', () => {
         expect(scale).toBeGreaterThan(0.65);
         for (let reach = 0; reach <= SIGNAL_ARM_M; reach += 0.5) {
           const yaw = h.yawRad ?? 0;
-          const roads = over(h.x - Math.cos(yaw) * reach, h.z + Math.sin(yaw) * reach, 0.1).filter((y) => y > SIGNAL_MAST_TOP_M * 0.6);
+          const outM = h.left ? -reach : reach;
+          const roads = over(h.x - Math.cos(yaw) * outM, h.z + Math.sin(yaw) * outM, 0.1).filter((y) => y > SIGNAL_MAST_TOP_M * 0.6);
           for (const y of roads) expect(SIGNAL_MAST_TOP_M * scale).toBeLessThan(y - DECK_THICKNESS_M);
         }
       }
