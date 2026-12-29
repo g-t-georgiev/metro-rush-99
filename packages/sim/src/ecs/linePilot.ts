@@ -60,14 +60,16 @@ export class LinePilot {
     const [halfWidth, halfLength] = [body.halfWidth ?? 1, body.halfLength ?? 2.2];
     // Everyone keeps to the line itself; what they decide is only how far off it to go.
     const lineM = lateralAt(go.look, 0, true);
-    let driver: LineDriver = { y, speedMs, halfWidth, halfLength, offLineM: at.lateralOffsetM - lateralAt(sample, 0, true), sideM: d.currentLateralOffsetM, wantedM: go.offsetM - lineM };
+    let driver: LineDriver = { y, speedMs, halfWidth, halfLength, offLineM: at.lateralOffsetM - lateralAt(sample, 0, true), sidewaysMs: body.velocity.x * sample.nx + body.velocity.z * sample.nz, sideM: d.currentLateralOffsetM, wantedM: go.offsetM - lineM };
     const right = keepRight(ribbon, at, driver, id, cars.going, LINE.oncoming);
     if (right !== null) driver = { ...driver, wantedM: right };
     const stands = passStanding(ribbon, at, driver, cars.standing, STANDING.pass);
+    // Round a car that stands there it goes on from where it is, if that is nearer to the way past.
+    const fromM = stands && Math.abs(stands.offLineM - driver.offLineM) < Math.abs(stands.offLineM - d.currentLateralOffsetM) ? driver.offLineM : d.currentLateralOffsetM;
     const decision = evaluateRibbonOvertake({
       selfId: id, x, y, z, vx: body.velocity.x, vz: body.velocity.z, headingRad: body.headingRad,
       preferredOffsetM: lineM + (stands?.offLineM ?? driver.wantedM),
-      currentOffsetM: lineM + d.currentLateralOffsetM,
+      currentOffsetM: lineM + fromM,
       sample,
       targetSpeedMs: go.speedMs,
       aggression: go.aggression,
@@ -75,6 +77,7 @@ export class LinePilot {
       defends: go.defends,
       obstacles: cars.going,
       sideMs: stands || right !== null ? STANDING.pass.sideMs : undefined,
+      settled: stands !== null,
       dt,
     });
     d.currentLateralOffsetM = decision.lateralOffsetM - lineM;

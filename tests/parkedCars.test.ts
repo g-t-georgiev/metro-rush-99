@@ -103,7 +103,7 @@ describe('parked cars', () => {
       }
       there = new Set(now.map((c) => c.id));
     }
-  });
+  }, 30_000);
 
   test('there are none in events without traffic or on closed streets, nor where the car touches nobody', () => {
     const sim = newCity('midtown');

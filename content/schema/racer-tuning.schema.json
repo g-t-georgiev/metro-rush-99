@@ -57,6 +57,11 @@
           "type": "number",
           "exclusiveMinimum": 0
         },
+        "lagSec": {
+          "description": "and on this long until the car is where the wheel points it, s",
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
         "keepM": {
           "description": "nearer than this behind a car, m, they drop back instead of pushing it along (left out: they push)",
           "type": "number",
@@ -150,6 +155,11 @@
           "minimum": 0,
           "description": "a racing line may use this much of the curb, sidewalk or grass beside the road, m, where it is dry, level and clear"
         },
+        "swingM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "it swings out for a bend over about this many metres, and is in the middle of the road else"
+        },
         "walkerM": {
           "type": "number",
           "minimum": 0,
@@ -199,6 +209,7 @@
       },
       "required": [
         "besideM",
+        "swingM",
         "walkerM",
         "aimSec",
         "aimMinM",
@@ -294,6 +305,11 @@
             },
             "sideMs": {
               "description": "counts on moving over this fast, m/s, and slows down where that would be too late",
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "lagSec": {
+              "description": "and on this long until the car is where the wheel points it, s",
               "type": "number",
               "exclusiveMinimum": 0
             },

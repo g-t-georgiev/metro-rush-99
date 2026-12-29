@@ -13,12 +13,12 @@
     "sideMs": 3.5,
     "keepM": 1
   },
-  "route": {"reachM": 11, "reachSec": 0.72, "turnRoundM": 60, "turnRoundRaisedM": 400, "missedM": 14, "levelM": 1.5, "besideM": 6, "missedSec": 0.5, "sameSpotM": 15, "otherWayM": 400},
-  "line": {"besideM": 1.5, "walkerM": 6, "aimSec": 0.55, "aimMinM": 7, "aimPerMissM": 1.2, "oncoming": {"lookSec": 2.5, "roomM": 0.8}, "reactSec": 0.2},
+  "route": {"reachM": 11, "reachSec": 0.72, "turnRoundM": 60, "turnRoundRaisedM": 400, "missedM": 14, "levelM": 1.5, "besideM": 6, "missedSec": 0.5, "sameSpotM": 15, "otherWayM": 40000},
+  "line": {"besideM": 1.5, "swingM": 18, "walkerM": 6, "aimSec": 0.55, "aimMinM": 7, "aimPerMissM": 1.2, "oncoming": {"lookSec": 2.5, "roomM": 0.8}, "reactSec": 0.2},
   "standoff": {"longerBy": 1.5, "longest": 2, "goneM": 9, "patience": 3, "behindM": 2},
   "standing": {
     "belowMs": 4,
-    "pass": {"lookSec": 2.4, "lookMinM": 8, "roomM": 0.7, "maxSideM": 7, "brakeMs2": 8, "overBy": 0.6, "sideMs": 3.5},
+    "pass": {"lookSec": 2.4, "lookMinM": 8, "roomM": 0.7, "maxSideM": 7, "brakeMs2": 8, "overBy": 0.6, "sideMs": 3.5, "lagSec": 0.6},
     "noseM": 1,
     "backAfterSec": 0.5,
     "backSec": 2
@@ -37,7 +37,7 @@
     "lost": {"gainM": 15, "afterSec": 9, "againSec": 2, "clearM": 12, "speedMs": 8}
   },
   "rollOut": {"firstM": 85, "gapM": 11, "endM": 6, "speedMs": 14, "brakeMs2": 3},
-  "street": {"fewest": 4, "most": 12, "topShare": 0.68, "topMs": [18, 38], "grip": 1.05, "brakeMs2": 10, "confidence": 0.75, "confidenceSkill": 0.35, "aggression": 0.6, "aggressionSkill": 0.4, "nextM": 110, "cornerMs2": 6.5, "cornerSkillMs2": 4.5, "onLineM": 2, "backAimM": 12, "backAimSec": 0.8, "offRoadM": 0.5, "offRoadMs": 10},
+  "street": {"fewest": 4, "most": 12, "topShare": 0.68, "topMs": [18, 38], "grip": 1.05, "brakeMs2": 10, "confidence": 0.75, "confidenceSkill": 0.35, "aggression": 0.6, "aggressionSkill": 0.4, "nextM": 110, "cornerMs2": 6.5, "cornerSkillMs2": 4.5, "onLineM": 2, "backAimM": 12, "backAimSec": 0.8, "offRoadM": 1.5, "offRoadMs": 10},
   "duel": {
     "offerM": 58,
     "nearShare": 0.45,

@@ -1,3 +1,4 @@
+import { leastCurvatureOffsets } from './leastCurvature';
 import { clamp } from '../engine/math';
 import { raycastWorld, SpatialHashGrid, StaticCollider } from '../engine/physics';
 import type { CityRoadGraph } from '../game/cityBake';
@@ -12,6 +13,7 @@ const DEFAULT_STEP_M = 10;
 const DEFAULT_HALF_WIDTH_M = 9.5;
 /** A car's middle keeps this far from the edge of the room it has. */
 export const DEFAULT_MARGIN_M = 1.65;
+const DEFAULT_SWING_M = 18;
 
 export interface TrackRibbonSample {
   index: number;
@@ -63,6 +65,8 @@ export interface TrackRibbonOptions {
   stepM?: number;
   defaultHalfWidthM?: number;
   vehicleMarginM?: number;
+  /** The line swings out for a bend over about this many metres. */
+  swingM?: number;
   roadGraph?: CityRoadGraph;
   spatialGrid?: SpatialHashGrid;
   getSurfaceGrip?: (x: number, z: number) => number;
@@ -334,46 +338,46 @@ export function buildTrackRibbon(
   }
 
   if (n >= 4) {
-    optimizeOutsideApexOutside(samples, closed, margin);
+    optimizeOutsideApexOutside(samples, closed, margin, options.swingM ?? DEFAULT_SWING_M);
   }
 
   return { closed, totalLengthM, samples };
 }
 
-/** Times over the line the solver goes, forward and back in turn, and how far past each best place it steps to get there sooner. */
-const SOLVER_PASSES = 200;
-const OVER_RELAX = 1.6;
+/** A closed line is worked out as an open one that runs on this many points past its start, and before it. */
+const WRAP = 40;
 
-/**
- * The line that bends least within the room there is: each point in turn goes to where the bending energy
- * sum ||P_{i-1} - 2 P_i + P_{i+1}||^2 is smallest, P_i = (4(P_{i-1} + P_{i+1}) - (P_{i-2} + P_{i+2})) / 6, along its own
- * normal. That swings out before a bend, clips the inside and runs out wide again.
- */
-function optimizeOutsideApexOutside(samples: TrackRibbonSample[], closed: boolean, margin: number): void {
+/** Inside a tight bend neighbouring points come together: no nearer than this share of the way to where they would meet. */
+const FOLD_SHARE = 0.7;
+
+/** How sharply the middle itself turns right between a sample and the next, 1/m. */
+function middleTurn(a: TrackRibbonSample, b: TrackRibbonSample): number {
+  return Math.atan2(a.tx * b.tz - a.tz * b.tx, a.tx * b.tx + a.tz * b.tz) / Math.max(1, Math.hypot(b.cx - a.cx, b.cz - a.cz));
+}
+
+/** Puts every sample's racing line where it bends least within the room there is. */
+function optimizeOutsideApexOutside(samples: TrackRibbonSample[], closed: boolean, margin: number, swingM: number): void {
   const n = samples.length;
-  const rx = Float64Array.from(samples, (s) => s.cx);
-  const rz = Float64Array.from(samples, (s) => s.cz);
-  const lo = Float64Array.from(samples, (s) => -Math.max(0.25, s.lineLeftM - margin));
-  const hi = Float64Array.from(samples, (s) => Math.max(0.25, s.lineRightM - margin));
+  const wrap = closed ? WRAP : 0;
+  const of = (pick: (s: TrackRibbonSample) => number) => Float64Array.from({ length: n + 2 * wrap }, (_, i) => pick(samples[(((i - wrap) % n) + n) % n]));
+  const middle = { x: of((s) => s.cx), z: of((s) => s.cz), nx: of((s) => s.nx), nz: of((s) => s.nz) };
+  const lo = of((s) => -Math.max(0.25, s.lineLeftM - margin));
+  const hi = of((s) => Math.max(0.25, s.lineRightM - margin));
+  for (let i = 0; i + 1 < lo.length; i++) {
+    const [a, b] = [samples[(((i - wrap) % n) + n) % n], samples[(((i + 1 - wrap) % n) + n) % n]];
+    const turn = middleTurn(a, b);
+    if (turn > 0) [hi[i], hi[i + 1]] = [Math.min(hi[i], FOLD_SHARE / turn), Math.min(hi[i + 1], FOLD_SHARE / turn)];
+    else if (turn < 0) [lo[i], lo[i + 1]] = [Math.max(lo[i], FOLD_SHARE / turn), Math.max(lo[i + 1], FOLD_SHARE / turn)];
+  }
+  const offsets = leastCurvatureOffsets(middle, lo, hi, swingM);
+  const rx = Float64Array.from(samples, (s, i) => s.cx + s.nx * offsets[i + wrap]);
+  const rz = Float64Array.from(samples, (s, i) => s.cz + s.nz * offsets[i + wrap]);
   const idx = (i: number): number => (closed ? (i + n) % n : clamp(i, 0, n - 1));
   const first = closed ? 0 : 1;
   const last = closed ? n - 1 : n - 2;
-  for (let pass = 0; pass < SOLVER_PASSES; pass++) {
-    for (let k = first; k <= last; k++) {
-      const i = pass % 2 ? last + first - k : k;
-      const [a, b, c, d] = [idx(i - 2), idx(i - 1), idx(i + 1), idx(i + 2)];
-      const s = samples[i];
-      const x = (4 * (rx[b] + rx[c]) - rx[a] - rx[d]) / 6;
-      const z = (4 * (rz[b] + rz[c]) - rz[a] - rz[d]) / 6;
-      const best = (x - s.cx) * s.nx + (z - s.cz) * s.nz;
-      const w = clamp(s.racingOffsetM + OVER_RELAX * (best - s.racingOffsetM), lo[i], hi[i]);
-      s.racingOffsetM = w;
-      rx[i] = s.cx + s.nx * w;
-      rz[i] = s.cz + s.nz * w;
-    }
-  }
   for (let i = 0; i < n; i++) {
     const s = samples[i];
+    s.racingOffsetM = offsets[i + wrap];
     s.rx = rx[i];
     s.rz = rz[i];
     const [a, b] = [idx(i - 1), idx(i + 1)];

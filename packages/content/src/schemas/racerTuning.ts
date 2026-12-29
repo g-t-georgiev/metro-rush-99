@@ -27,6 +27,7 @@ export const RacerTuning = z.strictObject({
   line: z
     .strictObject({
       besideM: NonNegative.describe('a racing line may use this much of the curb, sidewalk or grass beside the road, m, where it is dry, level and clear'),
+      swingM: Positive.describe('it swings out for a bend over about this many metres, and is in the middle of the road else'),
       walkerM: NonNegative.describe('but not with anyone on foot this near to it, m'),
       aimSec: Positive.describe('they steer for the place on it they reach in this long, s,'),
       aimMinM: Positive.describe('at least this far ahead, m,'),

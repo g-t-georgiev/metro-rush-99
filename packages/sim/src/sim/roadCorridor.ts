@@ -1,6 +1,6 @@
 import { AGENT_STEP_HEIGHT, boxWorldDir, type StaticBoxCollider, type StaticCollider } from '../engine/physics';
 import type { CitySim } from '../game/citySim';
-import { distanceToEdge, edgeHeightAt, edgesNear } from '../game/roadNetwork';
+import { type CityRoadEdge, distanceToEdge, edgeHeightAt, edgesNear } from '../game/roadNetwork';
 
 /*
  * How much room there is on either side of a line along a road: the asphalt,
@@ -64,7 +64,7 @@ export class RoadCorridor {
     this.near.length = 0;
     this.city.spatialGrid.queryRadius(x, z, halfWidth + this.besideM + halfStepM + 1, this.near);
     const side = (nx: number, nz: number): SideRoom => {
-      const roadM = own ? this.roadTo(x, z, nx, nz, y, halfWidth) : halfWidth;
+      const roadM = own ? this.roadTo(x, z, nx, nz, y, own) : halfWidth;
       const solidM = this.solidAt(x, z, nx, nz, y, halfStepM);
       return { roadM: Math.min(roadM, solidM), lineM: Math.min(roadM + this.stripFrom(x, z, nx, nz, y, roadM), solidM) };
     };
@@ -72,14 +72,15 @@ export class RoadCorridor {
   }
 
   /** How far the asphalt goes on at this height, up to the road's own half width. */
-  private roadTo(x: number, z: number, nx: number, nz: number, y: number, mostM: number): number {
+  private roadTo(x: number, z: number, nx: number, nz: number, y: number, own: CityRoadEdge): number {
     const { nodes, edges } = this.city.roadGraph;
+    const mostM = own.halfWidth;
+    const holds = (e: CityRoadEdge, px: number, pz: number) => distanceToEdge(nodes, e, px, pz) <= e.halfWidth + 1e-3 && Math.abs(edgeHeightAt(nodes, e, px, pz) - y) < LEVEL_M;
     let far = 0;
     while (far < mostM) {
       const next = Math.min(mostM, far + STEP_M);
       const [px, pz] = [x + nx * next, z + nz * next];
-      const on = edgesNear(nodes, edges!, px, pz).some((e) => distanceToEdge(nodes, e, px, pz) <= e.halfWidth + 1e-3 && Math.abs(edgeHeightAt(nodes, e, px, pz) - y) < LEVEL_M);
-      if (!on) break;
+      if (!holds(own, px, pz) && !edgesNear(nodes, edges!, px, pz).some((e) => holds(e, px, pz))) break;
       far = next;
     }
     return far;

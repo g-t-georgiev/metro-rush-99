@@ -519,6 +519,7 @@ export class RoamerDirectorSystem extends System {
     );
     const innerPromoteM = Math.min(ring.innerRadiusM, 200);
     this.collectTrafficObstacles(world, player);
+    this.pilot.beginStep();
 
     for (let i = 0; i < roamers.length; i++) {
       const id = roamers[i];

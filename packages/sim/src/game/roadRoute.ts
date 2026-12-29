@@ -126,8 +126,8 @@ interface RouteEnd {
   cost: number;
 }
 
-/** The cheapest way from any of `starts` to any of `goals`; each list holds a few. Never through `closed`. */
-function searchRoads(graph: CityRoadGraph, starts: readonly RouteEnd[], goals: readonly RouteEnd[], wrongWayCost: number, closed = -1): number[] {
+/** The cheapest way from any of `starts` to any of `goals`; each list holds a few. Never through `closed`, and by `avoid` only if nothing else is less than so much longer. */
+function searchRoads(graph: CityRoadGraph, starts: readonly RouteEnd[], goals: readonly RouteEnd[], wrongWayCost: number, closed = -1, avoid?: { readonly node: number; readonly costM: number }): number[] {
   const { nodes } = graph;
   const h = (id: number) => {
     let least = Infinity;
@@ -171,7 +171,7 @@ function searchRoads(graph: CityRoadGraph, starts: readonly RouteEnd[], goals: r
       const n = nodes[next];
       if (!n || next === closed) continue;
       const cost = wrongWayCost > 1 && node.trafficOut && !node.trafficOut.includes(next) ? wrongWayCost : 1;
-      const g = (gScore.get(current) ?? Infinity) + Math.hypot(n.x - node.x, n.z - node.z) * cost;
+      const g = (gScore.get(current) ?? Infinity) + Math.hypot(n.x - node.x, n.z - node.z) * cost + (next === avoid?.node ? avoid.costM : 0);
       if (g < (gScore.get(next) ?? Infinity)) {
         cameFrom.set(next, current);
         gScore.set(next, g);
@@ -234,7 +234,7 @@ export function planRoadRoute(
       else starts.push({ id: ahead.id, cost });
     }
     for (const end of starts) if (end.id === going.avoid?.node) end.cost += going.avoid.costM;
-    ids = searchRoads(graph, starts, openEnds(graph, endRoad, toX, toZ), wrongWayCost);
+    ids = searchRoads(graph, starts, openEnds(graph, endRoad, toX, toZ), wrongWayCost, -1, going.avoid);
   } else {
     const startId = startRoad ? nearerEnd(graph, startRoad, fromX, fromZ) : nearestRoadNode(graph, fromX, fromZ);
     const endId = endRoad ? nearerEnd(graph, endRoad, toX, toZ) : nearestRoadNode(graph, toX, toZ);

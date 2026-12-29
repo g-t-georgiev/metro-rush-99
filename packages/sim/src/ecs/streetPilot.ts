@@ -61,11 +61,13 @@ export function streetPace(brain: Readonly<RoamerBrainComponent>, times: Readonl
 export class StreetPilot {
   private readonly lines = new Map<EntityId, StreetLine>();
   private readonly pilot = new LinePilot();
+  /** One new line a step, so that none takes long. */
+  private mayPlan = true;
   private corridor: RoadCorridor | null = null;
   private city: CitySim | null = null;
 
-  public forget(id: EntityId): void {
-    this.lines.delete(id);
+  public beginStep(): void {
+    this.mayPlan = true;
   }
 
   /** One step along its line; false where it has none, or is too far off it. */
@@ -107,6 +109,8 @@ export class StreetPilot {
     const { route, routeIndex } = brain;
     const line = this.lines.get(id);
     if (line && line.route === route && (line.toIndex >= route.length - 1 || line.ribbon.totalLengthM - line.ribbon.samples[line.hint].s > LINE_LEFT_M)) return line;
+    if (!this.mayPlan) return line?.route === route ? line : null;
+    this.mayPlan = false;
     // From the last point it passed, or from where it is.
     const from = Math.max(0, routeIndex - 1);
     const points: RoutePoint[] = routeIndex > 0 ? [] : [{ x, z, y: route[0]?.y }];
@@ -120,7 +124,7 @@ export class StreetPilot {
       to = i;
     }
     const { corridor } = this;
-    const ribbon = corridor && far > LINE_STEP_M * 4 ? buildTrackRibbon(points, { stepM: LINE_STEP_M, roomAt: (px, pz, tx, tz, half, y) => corridor.roomAt(px, pz, tx, tz, half, y) }) : null;
+    const ribbon = corridor && far > LINE_STEP_M * 4 ? buildTrackRibbon(points, { stepM: LINE_STEP_M, swingM: LINE.swingM, roomAt: (px, pz, tx, tz, half, y) => corridor.roomAt(px, pz, tx, tz, half, y) }) : null;
     if (!ribbon || ribbon.samples.length < 4) {
       this.lines.delete(id);
       return null;

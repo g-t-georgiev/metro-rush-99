@@ -143,6 +143,7 @@ export class RivalRaceSystem extends System {
       roadGraph: city.roadGraph,
       spatialGrid: city.spatialGrid,
       stepM: LINE_STEP_M,
+      swingM: LINE.swingM,
       getSurfaceGrip: (x, z) => surfaceFrictionFromCity(city, x, z),
       roomAt: (x, z, tx, tz, halfStepM) => corridor.roomAt(x, z, tx, tz, halfStepM),
     };
@@ -559,6 +560,8 @@ export class RivalRaceSystem extends System {
     r.ribbonSampleHint = proj.sampleIndex;
     if (r.parkAtM === null) {
       const place = this.parked++;
+      // From here on it is told from the middle of the road, not from the line.
+      r.currentLateralOffsetM = lateralAt(samples[proj.sampleIndex], r.currentLateralOffsetM, true);
       const room = closed ? Infinity : totalLengthM - proj.s - ROLL_OUT.endM;
       r.parkAtM = proj.s + Math.max(0, Math.min(ROLL_OUT.firstM, room) - place * ROLL_OUT.gapM);
     }
