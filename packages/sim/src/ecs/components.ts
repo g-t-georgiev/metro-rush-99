@@ -237,6 +237,8 @@ export class TrafficBrainComponent extends Component {
   public readonly honk: HonkState = createHonkState();
   /** Seconds held up by something that is not moving. */
   public stuckSec = 0;
+  /** How long the player's standing car has held it up at a green light, through the reds in between, s. */
+  public heldSec = 0;
   /** Seconds off its road, counted back down while on it. */
   public lostSec = 0;
   /** Seconds left of pulling out into the next lane to get around it. */
@@ -287,6 +289,7 @@ export class TrafficBrainComponent extends Component {
   /** Put somewhere else, with nothing behind them and nowhere to go yet. */
   public startOver(): void {
     this.stuckSec = 0;
+    this.heldSec = 0;
     this.lostSec = 0;
     this.trip = -1;
     this.greenSec = 0;

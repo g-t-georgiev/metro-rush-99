@@ -65,6 +65,7 @@ import {
   YIELD_CURB_EXTRA_M,
   peopleSpeedLimit,
   type PersonOnRoad,
+  someoneCrossing,
   YIELD_MAX_SHIFT_M,
 } from '../game/trafficRules';
 import {
@@ -129,6 +130,8 @@ const SAME_LEVEL_M = 0.9;
 const PASS_AIM_M = 8;
 /** Slower than this, m/s, the player stands. */
 const STANDING_MS = 1.5;
+/** A car that pulls out loses about this much getting up to speed. */
+const PASS_START_SEC = 1.5;
 /** A car going round something is back in its lane this far before the junction. */
 const SWERVE_END_M = 12;
 /** Dodging a car head on: how close ahead the driver steers for (closer is sharper), at which part of cruise, and for how long after. */
@@ -910,10 +913,11 @@ export class TrafficAISystem extends System {
       }
       // Brake in time for the turn ahead, and for people crossing.
       const halfRoad = edge?.halfWidth ?? 8;
+      const peopleLimit = crossersSpeedLimit(nodes, route, curNode, tgtNode, distToCentre, selfObs, body, steer, this.crossers, postedCruise);
       desiredSpeed = Math.min(
         desiredSpeed,
         turnSpeedLimit(nodes, route, curNode, tgtNode, distToCentre, halfRoad, body.headingRad, profile.turning),
-        crossersSpeedLimit(nodes, route, curNode, tgtNode, distToCentre, selfObs, body, steer, this.crossers, postedCruise),
+        peopleLimit,
       );
       // Hold short of the drawbridge while it is up or about to go up.
       const bridgeLimit = drawbridgeSpeedLimit(city, curNode, tgtNode, body.position.x, postedCruise, ctx.elapsedTime);
@@ -943,7 +947,10 @@ export class TrafficAISystem extends System {
       // Not up on a deck, nor where the other lane is too narrow.
       const onElevated = (curNode.y ?? 0) > 0.3 || (tgtNode.y ?? 0) > 0.3;
       const mayGoRound = !onElevated && (edge === undefined || edge.halfWidth >= 6.5);
+      // No further over than the middle of the other half, which is nearer on a narrow street.
+      const overM = Math.min(profile.swerve.offsetM, route.laneOffset + (edge?.halfWidth ?? Infinity) / 2);
       let playerBlocking = false;
+      let playerWaits = false;
       const roomToPass = ROOM_TO_PASS_M + (body.halfLength ?? body.radius * 1.15) + player.config.halfLength;
       const lookM = Math.max(14, roomToPass + 3);
       if (Math.hypot(pdx, pdz) < lookM + 1) {
@@ -964,6 +971,7 @@ export class TrafficAISystem extends System {
           // One who only waits at the light, or in the queue for it, holds nobody up.
           const playerToStop = toJunction - stopM - (pdx * sx + pdz * sz);
           const waits = waitsItsTurn(player.position.x, player.position.z, player.position.y, sx, sz, playerToStop, light, this.obstacles);
+          playerWaits = waits;
           const parked = !waits && mayGoRound && Math.abs(pdy) < SAME_LEVEL_M && Math.hypot(player.velocity.x, player.velocity.z) < STANDING_MS;
           if (blockedBy !== 'oncoming') blockedBy = waits ? null : alongP < (parked ? roomToPass + 2 : 10) ? 'player' : blockedBy;
           // Behind someone who is not about to drive off, it leaves itself the room to steer round them. One that is getting out of the way must keep rolling to do it.
@@ -1042,13 +1050,26 @@ export class TrafficAISystem extends System {
       const blockerStill =
         (blockedBy === 'player' && Math.hypot(player.velocity.x, player.velocity.z) < 1.5) || blockedBy === 'traffic';
       brain.stuckSec = blockerStill && brain.swerveTimer === 0 && brain.yieldTimer === 0 ? brain.stuckSec + ctx.dt : 0;
+      // A green phase is short: whom the player still holds up at the next one has not calmed down in between.
+      if (blockedBy === 'player' && blockerStill && brain.swerveTimer === 0 && brain.yieldTimer === 0) brain.heldSec += ctx.dt;
+      else if (!playerWaits || Math.hypot(player.velocity.x, player.velocity.z) >= STANDING_MS) brain.heldSec = 0;
       const toStop = toJunction - stopM;
+      // Whoever has had enough of the player goes round even if it is only back in its lane in the junction: while
+      // it stays green for long enough, with nobody crossing and nothing standing in there.
+      const passMs = postedCruise * profile.swerve.speedFactor;
+      const mayEndInside =
+        blockedBy === 'player' &&
+        light === 'green' &&
+        brain.heldSec >= profile.swerve.fedUpSec &&
+        signalLight(segNode, axis, ctx.elapsedTime + Math.max(0, toStop) / passMs + PASS_START_SEC) === 'green' &&
+        !someoneCrossing(selfObs, segUx, segUz, toJunction, halfRoad * 2, this.crossers) &&
+        clearLimit >= passMs;
       const patienceSec = blockedBy === 'traffic' ? profile.swerve.afterTrafficSec : toStop < NEAR_JUNCTION_M ? profile.swerve.afterGreenSec : profile.swerve.afterPlayerSec;
       if (
         mayGoRound &&
         (blockedBy === 'player' || blockedBy === 'traffic') &&
-        brain.stuckSec >= patienceSec &&
-        this.canGoRound(selfObs, segUx, segUz, player, toStop, lookM, profile.swerve)
+        (brain.stuckSec >= patienceSec || mayEndInside) &&
+        this.canGoRound(selfObs, segUx, segUz, player, mayEndInside ? toJunction : toStop, lookM, { ...profile.swerve, offsetM: overM })
       ) {
         brain.swerveTimer = profile.swerve.durationSec;
         brain.stuckSec = 0;
@@ -1071,10 +1092,11 @@ export class TrafficAISystem extends System {
       if (brain.swerveTimer > 0) {
         brain.swerveTimer = Math.max(0, brain.swerveTimer - ctx.dt);
         // Aim a little ahead along the road, one lane to the left of the car's own.
-        const lateral = route.laneOffset - profile.swerve.offsetM;
+        const lateral = route.laneOffset - overM;
         const pass = Math.min(
           signalSpeedLimit(light, toJunction, postedCruise, stopM, speedNow),
-          postedCruise * profile.swerve.speedFactor,
+          passMs,
+          peopleLimit,
         );
         steer.seek(
           curNode.x + segUx * aheadT + rightX * lateral,
