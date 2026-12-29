@@ -784,6 +784,8 @@ skill says something else, these rules win:
   (`junctions.ts`) sets the crossing of one of two roads at a sharp angle further back. A light stands past the stop line
   where the waiting driver looks, on the right if there is room; on the left (`SignalHead.left`) its arm is mirrored.
   `tests/junctionMarkings.test.ts` allows no exception to any of this in either city.
+  Between the strips of a bend or junction `src/game/roadCaps.ts` fills only the gaps: never lay asphalt under a strip with lines,
+  as layers a millimeter apart show through each other from afar.
   Players, racers and cops in pursuit go any way. Walkers keep to sidewalk
   strips cut clear of every road (`pedestrianRules.ts`) and cross only on
   crosswalks. Nothing may be moved into or out of the player's view, mirror
