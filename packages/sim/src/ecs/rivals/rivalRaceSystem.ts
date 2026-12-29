@@ -38,7 +38,7 @@ import { RivalWayRound } from './wayRound';
 type RaceCar = DynamicObstacle & { halfLength: number; halfWidth: number };
 
 /** Rivals aim a little wide of a gate's middle; and further than this in a step is a reset, not driving. */
-const RIVAL_GATES = { slackM: 3.5, anyWay: true };
+const RIVAL_GATES = { slackM: 3.5, anyWay: true, inOrder: true };
 const RIVAL_JUMP_M = 6;
 const { race: RACE, rollOut: ROLL_OUT } = RACER_TUNING;
 /** However tight the corner, a rival aims at least this far ahead. */
@@ -274,7 +274,7 @@ export class RivalRaceSystem extends System {
 
     const { course } = manager;
     const hud = manager.getHudState(player.position, { x: 0, y: 0, z: -1 });
-    const playerDist = manager.playerCourseDistance(player.position.x, player.position.z);
+    const playerDist = manager.playerCourseDistance(player.position);
 
     const ribbon = city ? this.getOrBuildRibbon(city, mission, course) : null;
     const useRibbon = Boolean(ribbon && ribbon.samples.length >= 4 && ribbon.totalLengthM > 15);
@@ -323,7 +323,7 @@ export class RivalRaceSystem extends System {
           if (target) {
             const speedNow = Math.hypot(body.velocity.x, body.velocity.z);
             const pace = racePaceOf(r.character, difficultyLevel(this.difficulty).rivals);
-            const doneM = courseDistance(course, r, body.position.x, body.position.z);
+            const doneM = courseDistance(course, r, body.position.x, body.position.z, body.position.y);
             // Some start fast and tire, some the other way round.
             const form = paceAt(r.character, doneM / Math.max(1, this.courseM));
             const baseTopSpeed = r.baseSpeed * pace.topSpeedFactor * form;
@@ -469,7 +469,7 @@ export class RivalRaceSystem extends System {
       if (!r.finished) r.parkAtM = null;
       else if (ribbon && useRibbon) this.rollOut(ribbon, r, body, steer, id, dt);
 
-      if (r.finished || courseDistance(course, r, body.position.x, body.position.z) > playerDist) aheadCount++;
+      if (r.finished || courseDistance(course, r, body.position.x, body.position.z, body.position.y) > playerDist) aheadCount++;
     }
 
     manager.setRaceStandings(1 + aheadCount, 1 + racing);

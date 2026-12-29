@@ -4,6 +4,8 @@ import type { MissionManager } from '@metro/sim/game/missions';
 import { type RaceCourse, raceCourse, type RaceGate } from '@metro/sim/game/raceGates';
 import { edgesNear } from '@metro/sim/game/roadNetwork';
 
+type Stop = Readonly<{ x: number; z: number }>;
+
 /** A gate to put up: where its middle is, the way through it and how far off its posts stand. */
 export interface GateMark {
   x: number;
@@ -22,19 +24,28 @@ const WALL_M = 4;
 const POST_ROOM_M = 0.3;
 /** A gate is never drawn in to less than this share of its width. */
 const NARROWEST = 0.5;
+/** Nearer than this a gate no longer turns to face the player. */
+const TURNS_BEYOND_M = 90;
 /** Where there is no road, half a gate. */
 const OFF_ROAD_HALF_M = 7;
+
+/** The roads a gate stands on: the way each runs and half its width. */
+function roadsThrough(gate: Stop, { nodes, edges = [] }: CityRoadGraph): { x: number; z: number; halfWidthM: number }[] {
+  return edgesNear(nodes, edges, gate.x, gate.z).flatMap((e) => {
+    const [a, b] = [nodes[e.a], nodes[e.b]];
+    const len = Math.hypot(b.x - a.x, b.z - a.z);
+    if (Math.min(a.y ?? 0, b.y ?? 0) > OVERHEAD_M || len === 0) return [];
+    return [{ x: (b.x - a.x) / len, z: (b.z - a.z) / len, halfWidthM: e.halfWidth }];
+  });
+}
 
 /** How far from its middle a gate's posts clear the road, wider where it stands across a corner. */
 export function gateHalfWidth(gate: Readonly<RaceGate>, graph: CityRoadGraph, widestCorner: number): number {
   let half = 0;
   let along = 0;
-  for (const e of edgesNear(graph.nodes, graph.edges ?? [], gate.x, gate.z)) {
-    const [a, b] = [graph.nodes[e.a], graph.nodes[e.b]];
-    if (Math.min(a.y ?? 0, b.y ?? 0) > OVERHEAD_M) continue;
-    half = Math.max(half, e.halfWidth + ON_SIDEWALK_M);
-    const len = Math.hypot(b.x - a.x, b.z - a.z);
-    if (len > 0) along = Math.max(along, Math.abs(((b.x - a.x) * gate.nx + (b.z - a.z) * gate.nz) / len));
+  for (const road of roadsThrough(gate, graph)) {
+    half = Math.max(half, road.halfWidthM + ON_SIDEWALK_M);
+    along = Math.max(along, Math.abs(road.x * gate.nx + road.z * gate.nz));
   }
   if (half === 0) return gate.reachM > 0 ? gate.reachM + gate.radius : OFF_ROAD_HALF_M;
   return half * Math.min(widestCorner, 1 / Math.max(along, 0.5));
@@ -43,6 +54,9 @@ export function gateHalfWidth(gate: Readonly<RaceGate>, graph: CityRoadGraph, wi
 /** The gates standing in the world now: the one to pass and the one after it. */
 export class RaceGateMarks {
   private readonly widths = new WeakMap<RaceGate, number>();
+  /** Where any order goes: each gate across each of its roads, and as it stands now. */
+  private readonly ways = new WeakMap<RaceGate, RaceGate[]>();
+  private readonly faced = new WeakMap<RaceGate, GateMark>();
   /** The way through a stop that is no race gate, worked out once from where the player was. */
   private loose: { x: number; z: number; gate: RaceGate } | null = null;
 
@@ -53,18 +67,42 @@ export class RaceGateMarks {
     private readonly walledAt: (x: number, z: number) => boolean = () => false,
   ) {}
 
-  public update(missions: MissionManager, player: Readonly<{ x: number; z: number }>, streetFinish: Readonly<{ x: number; z: number }> | null): GateMark[] {
+  public update(missions: MissionManager, player: Stop, streetFinish: Stop | null): GateMark[] {
     const { target } = missions;
     if (!target) return streetFinish ? [this.mark(this.gateTo(streetFinish, player), 'finish')] : [];
     const { course, gateProgress } = missions;
-    const next = course.gates[gateProgress.checkpointIndex];
+    const next = course.gates[course.open ? course.gates.findIndex((g) => g.x === target.x && g.z === target.z) : gateProgress.checkpointIndex];
     // A stop of a mission that has no order of gates.
     if (!next || next.x !== target.x || next.z !== target.z) return [this.mark(this.gateTo(target, player), 'next')];
+    if (course.open) return this.openMarks(missions, target, player);
     const after = gateAfter(course, gateProgress);
     return after ? [this.mark(next, 'next'), this.mark(after.gate, after.last ? 'finish' : 'after')] : [this.mark(next, 'finish')];
   }
 
-  private gateTo(stop: Readonly<{ x: number; z: number }>, player: Readonly<{ x: number; z: number }>): RaceGate {
+  /** Every checkpoint that counts now, each facing the way the player would come to it. */
+  private openMarks({ course, otherTargets }: MissionManager, target: Stop, player: Stop): GateMark[] {
+    const finish = course.gates[course.gates.length - 1];
+    return [target, ...otherTargets].map((stop) => {
+      const gate = course.gates.find((g) => g.x === stop.x && g.z === stop.z)!;
+      const faced = this.faced.get(gate);
+      const mark = faced && Math.hypot(player.x - gate.x, player.z - gate.z) < TURNS_BEYOND_M ? faced : this.mark(this.facing(gate, player), gate === finish ? 'finish' : 'next');
+      this.faced.set(gate, mark);
+      return mark;
+    });
+  }
+
+  /** The gate across whichever of its roads leads most nearly from the player. */
+  private facing(gate: RaceGate, player: Stop): RaceGate {
+    let ways = this.ways.get(gate);
+    if (!ways) {
+      ways = roadsThrough(gate, this.graph).flatMap(({ x, z }) => [1, -1].map((way) => ({ ...gate, nx: x * way, nz: z * way })));
+      this.ways.set(gate, ways);
+    }
+    const toward = (g: RaceGate) => (gate.x - player.x) * g.nx + (gate.z - player.z) * g.nz;
+    return ways.reduce((a, b) => (toward(b) > toward(a) ? b : a), ways[0] ?? gate);
+  }
+
+  private gateTo(stop: Stop, player: Stop): RaceGate {
     if (this.loose?.x !== stop.x || this.loose.z !== stop.z) {
       const spawn = { x: player.x, z: player.z, yawRad: Math.atan2(player.x - stop.x, player.z - stop.z) };
       const [gate] = raceCourse({ kind: 'checkpoint', spawn, checkpoints: [{ x: stop.x, z: stop.z, radius: 1 }] }, this.graph).gates;

@@ -4,7 +4,7 @@ import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { getLevel } from '@metro/sim/game/content/levels';
 
 const LOSE: Goal = { type: 'lose-police', cops: 3, clearSec: 10 };
-const GATES: Goal = { type: 'gates', checkpoints: ['a'], laps: 1, loop: false };
+const GATES: Goal = { type: 'gates', checkpoints: ['a'], order: 'fixed', laps: 1, loop: false };
 const SMASH: Goal = { type: 'smash', count: 15, near: [] };
 const STUNTS: Goal = { type: 'stunts', points: 2000 };
 const FOLLOW: Goal = { type: 'follow', prefab: 'car', start: 's', stops: ['a'], speedMs: 14, maxDistanceM: 90, minDistanceM: 14 };

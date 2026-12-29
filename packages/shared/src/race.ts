@@ -61,6 +61,8 @@ export interface RacerDTO {
   slot: number;
   /** Next checkpoint to pass on this lap, 0-based. */
   checkpointIndex: number;
+  /** Where any order goes: which checkpoints are passed, bit i for checkpoint i. */
+  gatesTaken?: number;
   /** Current lap, from 1. */
   lap: number;
   /** Race time at the finish line, by the server's clock; null while racing or out. */

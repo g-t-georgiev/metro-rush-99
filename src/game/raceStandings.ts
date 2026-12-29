@@ -136,8 +136,8 @@ export function onlineRacers(
   race: Readonly<RaceStateDTO> | null,
   localPeerId: string | null,
   course: RaceCourse,
-  me: Readonly<{ x: number; z: number }>,
-  peers: readonly Readonly<{ peerId: string; x: number; z: number }>[],
+  me: Readonly<{ x: number; y?: number; z: number }>,
+  peers: readonly Readonly<{ peerId: string; x: number; y?: number; z: number }>[],
 ): Racer[] {
   if (!race || race.mode === 'pursuit' || race.phase === 'lobby') return [];
   const grid = race.racers.filter((r) => r.slot >= 0);
@@ -150,7 +150,7 @@ export function onlineRacers(
       name: r.name,
       me: mine,
       // Nowhere (no state from it yet) counts as at its last checkpoint.
-      distanceM: courseDistance(course, r, at?.x ?? NaN, at?.z ?? NaN),
+      distanceM: courseDistance(course, { ...r, taken: r.gatesTaken }, at?.x ?? NaN, at?.z ?? NaN, at?.y),
       finishSec: r.finishMs === null ? null : r.finishMs / 1000,
       out: r.dnf,
     };

@@ -23,6 +23,22 @@
       "exclusiveMinimum": 0,
       "description": "a checkpoint without a radius of its own is this wide, m from its middle"
     },
+    "anyOrder": {
+      "type": "object",
+      "properties": {
+        "switchShare": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "the arrow changes to another checkpoint once that is this share of the way to the one it points at"
+        }
+      },
+      "required": [
+        "switchShare"
+      ],
+      "additionalProperties": false,
+      "description": "events whose checkpoints may be taken in any order"
+    },
     "resultNote": {
       "type": "object",
       "properties": {
@@ -214,6 +230,7 @@
     "version",
     "id",
     "checkpointRadiusM",
+    "anyOrder",
     "resultNote",
     "delivery",
     "escape",

@@ -39,7 +39,7 @@ const CAMERA_WORLD_BINDS: readonly { action: string; keys: readonly string[]; no
 const MODES: readonly { name: string; tag: string; detail: string }[] = [
   { name: 'Free Cruise', tag: 'Open World', detail: 'Explore Midtown or Chicago Loop freely with custom weather, traffic & police. Pull near an AI Roamer and press B to race Head-to-Head.' },
   { name: 'Blitz', tag: 'Solo Sprint', detail: 'Beat the clock through checkpoints across the city, in order, and reach the last one before time runs out.' },
-  { name: 'Checkpoint', tag: 'Open-City Race', detail: 'Point-to-point urban race against AI rivals and active traffic—cut through parks, alleys, and freeway ramps.' },
+  { name: 'Checkpoint', tag: 'Open-City Race', detail: 'Race AI rivals through open traffic. Take the checkpoints in any order; the finish appears after the last one. Cut through parks, alleys, and freeway ramps.' },
   { name: 'Circuit', tag: 'Closed Track', detail: 'Multi-lap city GP closed off with race barriers. Manage brake balance and cornering lines over every lap.' },
   { name: 'Class Races', tag: 'Restricted', detail: 'Compact Cup, Sport Circuit Trophy, Heavy Haul Derby, and Oddball Sprint swap you into matching class machinery.' },
   { name: 'Fragile Delivery', tag: 'Precision', detail: 'Haul breakable cargo across the city; high-impulse crashes crack integrity.' },

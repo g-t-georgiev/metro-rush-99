@@ -15,11 +15,17 @@ const Count = z.number().int().min(1);
 export const TimeLimit = z.union([NonNegative, z.partialRecord(z.enum(DIFFICULTY_TIERS), NonNegative)]);
 export type TimeLimit = z.infer<typeof TimeLimit>;
 
+/** Whether a course's checkpoints follow each other or may be taken as the player likes. */
+export const GATE_ORDERS = ['fixed', 'any'] as const;
+/** With more than this many, any order would take long to work out. */
+export const MAX_OPEN_GATES = 10;
+
 /** What must I do now? */
 export const Goal = z.discriminatedUnion('type', [
   z.strictObject({
     type: z.literal('gates'),
     checkpoints: z.array(Id).min(1).describe('markers, passed in order'),
+    order: z.enum(GATE_ORDERS).default('fixed').describe('any: as the player likes, but the last one last'),
     laps: Count.default(1),
     loop: z.boolean().default(false).describe('a circuit: gates count one way only'),
   }),

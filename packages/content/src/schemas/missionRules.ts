@@ -6,6 +6,9 @@ import { header, NonNegative, Positive, Unit } from './common';
 export const MissionRules = z.strictObject({
   ...header(ContentFormat.MissionRules),
   checkpointRadiusM: Positive.describe('a checkpoint without a radius of its own is this wide, m from its middle'),
+  anyOrder: z
+    .strictObject({ switchShare: Unit.describe('the arrow changes to another checkpoint once that is this share of the way to the one it points at') })
+    .describe('events whose checkpoints may be taken in any order'),
   resultNote: z
     .strictObject({
       minSec: NonNegative.describe('it stays at least this long, s'),

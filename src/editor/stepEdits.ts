@@ -35,7 +35,7 @@ function written({ goals, limits, scene }: MissionStep, title: string): StepDoc 
   return {
     id: 'step-1',
     title,
-    goals: goals.map((g) => (g.type === 'gates' ? { type: g.type, checkpoints: [...g.checkpoints], ...(g.laps > 1 ? { laps: g.laps } : {}) } : { ...g })),
+    goals: goals.map((g) => (g.type === 'gates' ? { type: g.type, checkpoints: [...g.checkpoints], ...(g.order === 'any' ? { order: g.order } : {}), ...(g.laps > 1 ? { laps: g.laps } : {}) } : { ...g })),
     limits: limits.map((l) => ({ ...l })),
     ...(Object.keys(own).length > 0 ? { scene: own } : {}),
   };

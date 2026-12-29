@@ -4,6 +4,7 @@
   "version": 1,
   "id": "default",
   "checkpointRadiusM": 14,
+  "anyOrder": {"switchShare": 0.8},
   "resultNote": {"minSec": 10, "driveOffM": 60},
   "delivery": {"fragility": 1.5},
   "escape": {"cops": 3, "clearSec": 10, "graceSec": 3},

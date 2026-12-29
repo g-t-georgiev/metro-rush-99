@@ -55,6 +55,7 @@ export function stagesOf(m: Level['missions'][number], places: MarkerPlaces): Mi
       kind: likeKind(step),
       timeLimit: time,
       laps: goal('gates')?.laps,
+      anyOrder: goal('gates')?.order === 'any',
       hasRivals: step.scene.rivals,
       carClass: m.carClass,
       targetSmashCount: goal('smash')?.count,

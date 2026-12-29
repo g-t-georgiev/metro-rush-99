@@ -509,6 +509,16 @@ export function MapPage({ onDrive }: { onDrive: () => void }) {
       ctx.stroke();
     }
 
+    // The other checkpoints left, where any order goes
+    for (const stop of t.mission.status === 'active' ? t.mission.otherTargets : []) {
+      const p = toPx(stop.x, stop.z);
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 4.5, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
     // The cars the player races
     for (const car of placesIn(t.racers)) {
       const p = toPx(car.x, car.z);

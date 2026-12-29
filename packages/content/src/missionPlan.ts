@@ -2,6 +2,7 @@ import type { Level } from './schemas/level';
 import { MAX_HIDE_SEC } from './schemas/difficulty';
 import type { z } from 'zod';
 import type { Goal, Limit, MissionStep, Scene, WrittenStep } from './schemas/missionBlocks';
+import { MAX_OPEN_GATES } from './schemas/missionBlocks';
 
 /*
  * Turns the missions of a level into blocks (`schemas/missionBlocks.ts`) and
@@ -92,6 +93,10 @@ export function stepClashes(step: MissionStep): string[] {
   const allowed = shortestTime(step);
   if (hiding && allowed <= MAX_HIDE_SEC) out.push(`the time limit of ${allowed} s is too short to hide in: it must be over ${MAX_HIDE_SEC} s`);
   for (const g of step.goals) {
+    if (g.type === 'gates' && g.order === 'any') {
+      if (g.loop || g.laps > 1) out.push('checkpoints in any order and laps cannot go together');
+      if (g.checkpoints.length > MAX_OPEN_GATES) out.push(`checkpoints in any order: at most ${MAX_OPEN_GATES}`);
+    }
     if (g.type === 'lose-police' && g.clearSec !== undefined && g.clearSec >= allowed) out.push(`the time limit of ${allowed} s ends before the ${g.clearSec} s to lie low are over`);
   }
   return out;
@@ -145,7 +150,7 @@ const blocksOfStep = (m: Pick<LevelMission, 'start' | 'carClass'>, { id, start, 
 });
 
 /** What a mission written by its `kind` says about its one step; one with `steps` says it there. */
-export const ONE_STEP_FIELDS = ['laps', 'rivals', 'targetSmashCount', 'fragility', 'copCount', 'escapeSec', 'police', 'policeShift', 'arrest', 'targetScore', 'tail'] as const;
+export const ONE_STEP_FIELDS = ['order', 'laps', 'rivals', 'targetSmashCount', 'fragility', 'copCount', 'escapeSec', 'police', 'policeShift', 'arrest', 'targetScore', 'tail'] as const;
 
 /** What is wrong with a mission's list of steps itself, whatever its blocks; empty when it is fine. */
 export function stepListFaults(m: LevelMission): string[] {
@@ -216,23 +221,23 @@ const hasLimit = (sec: LevelMission['timeLimitSec']): boolean => (typeof sec ===
 
 /** What each kind has always been made of. Circuits, rampages and stunt shows tow and repair a wreck; the rest end with it. */
 function blocksOfKind(m: Parameters<typeof missionSteps>[0]): { goal: Goal; limits: Limit[]; scene?: Partial<Scene> } | null {
-  const { checkpoints, laps = 1 } = m;
+  const { checkpoints, laps = 1, order = 'fixed' } = m;
   switch (m.kind) {
     case 'cruise':
     case 'steps':
       return null;
     case 'blitz':
     case 'checkpoint':
-      return { goal: { type: 'gates', checkpoints, laps, loop: false }, limits: [{ type: 'wreck', result: 'wrecked' }] };
+      return { goal: { type: 'gates', checkpoints, order, laps, loop: false }, limits: [{ type: 'wreck', result: 'wrecked' }] };
     case 'circuit':
-      return { goal: { type: 'gates', checkpoints, laps, loop: true }, limits: [], scene: { streets: 'closed', police: POLICE_ON_CLOSED_STREETS ? 'normal' : 'off' } };
+      return { goal: { type: 'gates', checkpoints, order, laps, loop: true }, limits: [], scene: { streets: 'closed', police: POLICE_ON_CLOSED_STREETS ? 'normal' : 'off' } };
     case 'rampage':
       return { goal: { type: 'smash', count: m.targetSmashCount ?? 1, near: checkpoints }, limits: [], scene: { freshProps: true } };
     case 'stunt':
       return { goal: { type: 'stunts', points: m.targetScore ?? 1 }, limits: [] };
     case 'delivery':
       return {
-        goal: { type: 'gates', checkpoints, laps, loop: false },
+        goal: { type: 'gates', checkpoints, order, laps, loop: false },
         limits: [{ type: 'wreck', result: 'cargo' }, { type: 'cargo', ...(m.fragility ? { fragility: m.fragility } : {}) }],
       };
     case 'escape':

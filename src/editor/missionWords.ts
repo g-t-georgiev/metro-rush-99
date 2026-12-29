@@ -14,7 +14,7 @@ const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? on
 function goalText(goal: Goal): string {
   switch (goal.type) {
     case 'gates':
-      return `Drive through ${count(goal.checkpoints.length, 'checkpoint')} in order${goal.laps > 1 ? `, ${goal.laps} laps` : ''}`;
+      return `Drive through ${count(goal.checkpoints.length, 'checkpoint')} ${goal.order === 'any' ? 'in any order, the last one last' : 'in order'}${goal.laps > 1 ? `, ${goal.laps} laps` : ''}`;
     case 'smash':
       return `Smash ${count(goal.count, 'thing')}`;
     case 'stunts':

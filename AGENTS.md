@@ -420,6 +420,11 @@ skill says something else, these rules win:
   mind which way a gate is passed; a marker's optional `gate` (`yawRad`,
   `widthM`, `anyWay`) overrides. Split times compare with the ghost in a time
   trial, else with the player's best run.
+  A mission with `"order": "any"` (the open checkpoint races) takes its checkpoints in any order, the last one last, and
+  has no laps. `course.open` (`packages/sim/src/game/openOrder.ts`) knows which gates count now (`GateProgress.taken`, one
+  bit per gate) and measures every car alike by the shortest road through the gates it has left (`roadField.ts`), so never
+  ask `checkpointIndex` for the next gate there: `GateRun.next` is the one pointed at. Rivals keep the listed order
+  (`inOrder`), so list the shortest one. A best run is compared with only where both have passed the same gates.
   The gates that stand in the world are only looks: `RaceGateMarks` (`src/game/raceGateMarks.ts`) says where the next
   one, the one after it and the finish stand (as wide as the road, posts out of buildings), `GateMarkerSystem`
   (`src/ecs/gateMarkerSystem.ts`) places them; their numbers and colors are `content/catalog/gates/default.json`
