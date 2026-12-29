@@ -16,6 +16,7 @@ import { SpottedLook } from './schemas/spottedLook';
 import { RoadSpray } from './schemas/roadSpray';
 import { Slipstream } from './schemas/slipstream';
 import { CarLamps } from './schemas/carLamps';
+import { HudTuning } from './schemas/hudTuning';
 import { MessageTimes } from './schemas/messageTimes';
 import { StructurePrefab } from './schemas/structure';
 import { Theme } from './schemas/theme';
@@ -41,6 +42,7 @@ export const CONTENT_SCHEMAS = {
   [ContentFormat.StreetRules]: StreetRules,
   [ContentFormat.CarLamps]: CarLamps,
   [ContentFormat.MessageTimes]: MessageTimes,
+  [ContentFormat.HudTuning]: HudTuning,
   [ContentFormat.BoostLook]: BoostLook,
   [ContentFormat.SpottedLook]: SpottedLook,
   [ContentFormat.RoadSpray]: RoadSpray,

@@ -5,7 +5,7 @@ import type { CityRoadGraph } from './cityBake';
 import { difficultyLevel } from './content/difficulty';
 import { DEFAULT_LEVEL } from './content/levels';
 import { limitOf, stepOf } from './mission/blocks';
-import { GateRun } from './mission/gateRun';
+import { type BestRuns, GateRun } from './mission/gateRun';
 import { goalJudge } from './mission/goals';
 import { freshCounters, type MissionCounters, type MissionMoment, type MissionRun } from './mission/judge';
 import { limitJudge } from './mission/limits';
@@ -149,6 +149,10 @@ export interface MissionHudState {
   wrongWay: boolean;
   /** Shown for a few seconds after a gate. */
   split: GateSplitHud | null;
+  /** The time to beat: the ghost's in a time trial, else the player's own best; null without one. */
+  timeToBeatSec: number | null;
+  /** How far behind it (less than 0: ahead) the player was at the last gate; null before the first. */
+  behindBestSec: number | null;
   /** The event is over and its result still stands on screen. */
   resultShown: boolean;
   /** Which step of a mission of several this is. */
@@ -348,6 +352,11 @@ export class MissionManager {
   /** Gate times to compare with instead of this session's best run (a time trial's ghost); null for that best. */
   public setReferenceSplits(splits: readonly number[] | null): void {
     this.gates.reference = splits;
+  }
+
+  /** Keeps best runs beyond this session. */
+  public saveBestRuns(runs: BestRuns): void {
+    this.gates.saved = runs;
   }
 
   /** Metres of the course the player has done, for the standings. */
@@ -634,6 +643,8 @@ export class MissionManager {
       objective: this.objective(run, distanceMeters),
       wrongWay: this.status === 'active' && this.gates.progress.wrongWay,
       split: this.eventRunning || this.resultShown ? this.gates.split(mission, this.elapsedSec, this.status === 'active') : null,
+      timeToBeatSec: this.eventRunning || this.resultShown ? this.gates.timeToBeat(mission) : null,
+      behindBestSec: this.eventRunning || this.resultShown ? this.gates.behindBest(mission) : null,
       resultShown: this.resultShown,
       stage: mission.stage ?? null,
     };
