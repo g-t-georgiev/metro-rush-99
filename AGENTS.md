@@ -420,6 +420,10 @@ skill says something else, these rules win:
   mind which way a gate is passed; a marker's optional `gate` (`yawRad`,
   `widthM`, `anyWay`) overrides. Split times compare with the ghost in a time
   trial, else with the player's best run.
+  The gates that stand in the world are only looks: `RaceGateMarks` (`src/game/raceGateMarks.ts`) says where the next
+  one, the one after it and the finish stand (as wide as the road, posts out of buildings), `GateMarkerSystem`
+  (`src/ecs/gateMarkerSystem.ts`) places them; their numbers and colors are `content/catalog/gates/default.json`
+  (format `metro-rush/gate-look`), their meshes `src/engine/gateMesh.ts`.
   Missions are made of blocks (`packages/content/src/schemas/missionBlocks.ts`: goals,
   limits, scene, car). `missionSteps` (`missionPlan.ts` beside it) is the one place that says
   which blocks a `kind` is made of; the `kind` form stays readable for good, as downloaded

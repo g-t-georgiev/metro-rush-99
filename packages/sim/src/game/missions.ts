@@ -10,7 +10,7 @@ import { goalJudge } from './mission/goals';
 import { freshCounters, type MissionCounters, type MissionMoment, type MissionRun } from './mission/judge';
 import { limitJudge } from './mission/limits';
 import { type StageInfo, stagesOf, timeLimits } from './mission/stages';
-import type { GateRules, RaceCourse } from './raceGates';
+import type { GateProgress, GateRules, RaceCourse } from './raceGates';
 
 export { ESCAPE_BUST_SEC, TAIL_LOST_SEC, TAIL_SPOTTED_SEC } from './mission/limits';
 
@@ -344,6 +344,22 @@ export class MissionManager {
     return this.elapsedSec;
   }
 
+  /** Where the event wants the player next, before its start and while it runs. */
+  public get target(): MissionCheckpoint | null {
+    return this.status === 'idle' || this.status === 'active' ? this.targetOf(this.run(this.getCurrentMission())) : null;
+  }
+
+  private targetOf(run: MissionRun): MissionCheckpoint | null {
+    let cp: MissionCheckpoint | null = null;
+    for (const goal of stepOf(run.mission)?.goals ?? []) cp ??= goalJudge(goal).target(run);
+    return cp;
+  }
+
+  /** How far through the current mission's gates the player is. */
+  public get gateProgress(): Readonly<GateProgress> {
+    return this.gates.progress;
+  }
+
   /** The current mission's gates and the road between them. */
   public get course(): RaceCourse {
     return this.gates.course(this.getCurrentMission());
@@ -600,8 +616,7 @@ export class MissionManager {
     const mission = this.getCurrentMission();
     const run = this.run(mission);
     const goals = stepOf(mission)?.goals ?? [];
-    let cp: MissionCheckpoint | null = null;
-    for (const goal of goals) cp ??= goalJudge(goal).target(run);
+    const cp = this.targetOf(run);
     const targetPosition = cp ? { x: cp.x, y: 0, z: cp.z } : null;
 
     let distanceMeters = 0;
