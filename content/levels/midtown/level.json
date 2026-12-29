@@ -36131,6 +36131,7 @@
       "kind": "checkpoint",
       "start": "start-west-side",
       "checkpoints": ["cp-race-park", "cp-race-north-east", "cp-race-east", "cp-race-south"],
+      "order": "any",
       "timeLimitSec": 185,
       "rivals": true
     },
@@ -36169,6 +36170,7 @@
       "kind": "checkpoint",
       "start": "start-west-side",
       "checkpoints": ["cp-race-park", "cp-race-north-east", "cp-race-east", "cp-race-south"],
+      "order": "any",
       "timeLimitSec": 205,
       "rivals": true,
       "carClass": "compact"
@@ -36204,6 +36206,7 @@
       "kind": "checkpoint",
       "start": "start-west-side",
       "checkpoints": ["cp-race-park", "cp-race-north-east", "cp-race-east", "cp-race-south"],
+      "order": "any",
       "timeLimitSec": 195,
       "rivals": true,
       "carClass": "special"
@@ -36261,6 +36264,7 @@
         "cp-checkpoint-east-side-dash-3",
         "cp-checkpoint-east-side-dash-4"
       ],
+      "order": "any",
       "timeLimitSec": 275,
       "rivals": true
     },

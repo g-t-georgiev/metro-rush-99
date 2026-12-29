@@ -1263,6 +1263,13 @@
               "pattern": "^[a-z0-9][a-z0-9_.-]*$"
             }
           },
+          "order": {
+            "type": "string",
+            "enum": [
+              "fixed",
+              "any"
+            ]
+          },
           "timeLimitSec": {
             "default": 0,
             "anyOf": [
@@ -1429,6 +1436,15 @@
                               "pattern": "^[a-z0-9][a-z0-9_.-]*$"
                             },
                             "description": "markers, passed in order"
+                          },
+                          "order": {
+                            "default": "fixed",
+                            "description": "any: as the player likes, but the last one last",
+                            "type": "string",
+                            "enum": [
+                              "fixed",
+                              "any"
+                            ]
                           },
                           "laps": {
                             "default": 1,

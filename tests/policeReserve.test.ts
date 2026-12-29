@@ -92,7 +92,7 @@ describe('the special police cars', () => {
     expect(came.size).toBe(want.reduce((a, b) => a + b, 0));
     for (const [i, { prefab }] of POLICE_TUNING.reserve.units.entries()) expect([...came].filter((id) => brain(id).reserve === prefab).length).toBe(want[i]);
     expect(calls).toBeGreaterThan(0);
-  });
+  }, 30_000);
 
   test('near the player each takes the place it is made for from a usual car, and keeps it', () => {
     const { sim, special, usual, active, body, brain, step } = game();

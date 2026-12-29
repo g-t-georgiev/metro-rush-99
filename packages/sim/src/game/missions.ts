@@ -10,7 +10,7 @@ import { goalJudge } from './mission/goals';
 import { freshCounters, type MissionCounters, type MissionMoment, type MissionRun } from './mission/judge';
 import { limitJudge } from './mission/limits';
 import { type StageInfo, stagesOf, timeLimits } from './mission/stages';
-import type { GateProgress, GateRules, RaceCourse } from './raceGates';
+import type { GateProgress, GateRules, GateTimes, RaceCourse } from './raceGates';
 
 export { ESCAPE_BUST_SEC, TAIL_LOST_SEC, TAIL_SPOTTED_SEC } from './mission/limits';
 
@@ -35,6 +35,8 @@ export interface MissionDefinition {
   /** Exact limits per tier, when the level gives them; they win over the scaled base. */
   timeLimitByTier?: Partial<Record<DifficultyTier, number>>;
   laps?: number;
+  /** The checkpoints before the last may be taken in any order. */
+  anyOrder?: boolean;
   hasRivals?: boolean;
   /** A class race: only cars of this class may enter, against rivals of the class. */
   carClass?: CarClass;
@@ -137,6 +139,8 @@ export interface MissionHudState {
   timeRemainingSec: number;
   elapsedSec: number;
   targetPosition: Vec3 | null;
+  /** More places that would count now, where checkpoints may be taken in any order. */
+  otherTargets: readonly Readonly<{ x: number; z: number }>[];
   targetRadius: number;
   targetLabel: string;
   distanceMeters: number;
@@ -176,6 +180,8 @@ export interface MissionProgressSnapshot extends Partial<MissionCounters> {
   difficulty: DifficultyTier;
   /** When each gate was passed; left out of the rewind buffer, whose manager still has them. */
   splits?: number[];
+  /** Which gate each split was; left out, they were passed as listed. */
+  gateOrder?: number[];
 }
 
 /** The mission clock starts the first step the player drives: on the throttle, or already rolling. */
@@ -224,6 +230,7 @@ export function missionsFromLevel(level: Level): MissionDefinition[] {
       kind: m.kind,
       ...timeLimits(m.timeLimitSec),
       laps: m.laps,
+      anyOrder: m.order === 'any',
       hasRivals: m.rivals,
       carClass: m.carClass,
       targetSmashCount: m.targetSmashCount,
@@ -355,6 +362,12 @@ export class MissionManager {
     return cp;
   }
 
+  /** Checkpoints that would count now besides `target`, where they may be taken in any order. */
+  public get otherTargets(): MissionCheckpoint[] {
+    const mission = this.getCurrentMission();
+    return this.eventRunning ? this.gates.others(mission).map((i) => mission.checkpoints[i]) : [];
+  }
+
   /** How far through the current mission's gates the player is. */
   public get gateProgress(): Readonly<GateProgress> {
     return this.gates.progress;
@@ -366,8 +379,8 @@ export class MissionManager {
   }
 
   /** Gate times to compare with instead of this session's best run (a time trial's ghost); null for that best. */
-  public setReferenceSplits(splits: readonly number[] | null): void {
-    this.gates.reference = splits;
+  public setReferenceSplits(times: GateTimes | null): void {
+    this.gates.reference = times;
   }
 
   /** Keeps best runs beyond this session. */
@@ -376,8 +389,8 @@ export class MissionManager {
   }
 
   /** Metres of the course the player has done, for the standings. */
-  public playerCourseDistance(x: number, z: number): number {
-    return this.gates.distance(this.getCurrentMission(), x, z);
+  public playerCourseDistance({ x, y, z }: Readonly<Vec3>): number {
+    return this.gates.distance(this.getCurrentMission(), x, z, y);
   }
 
   /** Every event and mission of the level, in its order; free roam is none. */
@@ -465,6 +478,7 @@ export class MissionManager {
     } as MissionProgressSnapshot;
     this.snapshotInto(out);
     out.splits = [...this.gates.splits];
+    out.gateOrder = [...this.gates.order];
     return out;
   }
 
@@ -490,7 +504,7 @@ export class MissionManager {
     this.goTo(event, s.stepId);
     this.status = s.status;
     this.failReason = s.failReason ?? (s.status === 'failed' ? 'time' : null);
-    this.gates.restore(this.current, s.checkpointIndex, s.currentLap, s.status === 'completed', s.splits ?? null);
+    this.gates.restore(this.current, s.checkpointIndex, s.currentLap, s.status === 'completed', s.splits ? { splits: s.splits, order: s.gateOrder } : null);
     this.elapsedSec = s.elapsedSec;
     this.baselineSmashed = s.baselineSmashed;
     this.lastSmashCount = s.lastSmashCount;
@@ -649,6 +663,7 @@ export class MissionManager {
       timeRemainingSec,
       elapsedSec: this.elapsedSec,
       targetPosition,
+      otherTargets: this.otherTargets,
       targetRadius: cp?.radius ?? 0,
       targetLabel: cp?.label ?? (goals.length === 0 ? 'Free Roam' : 'Complete'),
       distanceMeters,

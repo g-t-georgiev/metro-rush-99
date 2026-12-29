@@ -9,7 +9,7 @@ import {
 } from '../kinds';
 import { missionMarkers, missionSteps, stepClashes, stepListFaults } from '../missionPlan';
 import { Finite, header, Id, NonNegative, Positive, Vec3 } from './common';
-import { ARREST_RESULTS, POLICE_ORDERS, PoliceShift, TimeLimit, WrittenStep } from './missionBlocks';
+import { ARREST_RESULTS, GATE_ORDERS, POLICE_ORDERS, PoliceShift, TimeLimit, WrittenStep } from './missionBlocks';
 import { STRUCTURE_KINDS } from './structure';
 
 /** A structure prefab placed in the level. */
@@ -157,6 +157,8 @@ const Mission = z.strictObject({
   start: Id,
   /** Marker ids in order. */
   checkpoints: z.array(Id).default([]),
+  /** `any`: the checkpoints may be taken as the player likes, but the last one last. Left out, in order. */
+  order: z.enum(GATE_ORDERS).optional(),
   /** Seconds; 0 = unlimited. One number is the base, scaled by each difficulty's `timeFactor`; per-level values are used as given. */
   timeLimitSec: TimeLimit.default(0),
   laps: Positive.int().optional(),

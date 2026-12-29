@@ -133,7 +133,7 @@ function CoursePreviewMap({ layout, mission }: { layout: CityMapLayout | undefin
             <span className="w-2 h-2 rounded-full bg-emerald-400 inline-block" /> Start
           </span>
           <span className="flex items-center gap-1">
-            <span className="w-2 h-2 rounded-full bg-sky-400 inline-block" /> {mission.checkpoints.length} CPs
+            <span className="w-2 h-2 rounded-full bg-sky-400 inline-block" /> {mission.checkpoints.length} CPs{mission.anyOrder && ', any order'}
           </span>
           {mission.laps && <span>{mission.laps} Laps</span>}
           {mission.timeLimitSec > 0 && <span>{mission.timeLimitSec}s</span>}

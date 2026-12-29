@@ -452,6 +452,7 @@ export class TailTargetComponent extends Component {
 export class RivalBrainComponent extends Component implements GateProgress {
   public static override readonly typeName = 'RivalBrainComponent';
   public checkpointIndex = 0;
+  public taken = 0;
   public lap = 1;
   public finished = false;
   public lastGateTime = 0;

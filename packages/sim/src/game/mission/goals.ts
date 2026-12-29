@@ -13,7 +13,7 @@ const ESCAPE_GRACE_SEC = MISSION_RULES.escape.graceSec;
 /** How big the marker over the car to follow is, metres. */
 const TAIL_MARKER_M = 6;
 
-const nextStop = ({ mission, gates }: MissionRun): MissionCheckpoint | null => mission.checkpoints[gates.progress.checkpointIndex] ?? null;
+const nextStop = ({ mission, gates }: MissionRun): MissionCheckpoint | null => mission.checkpoints[gates.next(mission)] ?? null;
 
 class GatesGoal implements GoalJudge<Of<'gates'>> {
   public readonly timed = true;

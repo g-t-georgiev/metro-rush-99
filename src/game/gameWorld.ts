@@ -46,6 +46,7 @@ import { OnlineRaceSync } from './onlineRace';
 import { RACER_TUNING } from '@metro/sim/game/content/racerTuning';
 import { onlineRacers, type Racer, RaceStandings, type StandingRow } from './raceStandings';
 import { type MenuLock, menuLock } from './menuLock';
+import { firstGates } from '@metro/sim/game/openOrder';
 import { courseDistance } from '@metro/sim/game/raceGates';
 import { GhostChoice, TimeTrialSession } from './timeTrial';
 import { PredictedCar } from '@metro/sim/sim/predictedCar';
@@ -325,8 +326,9 @@ export class GameWorld {
     const remoteBodyMesh = this.renderer.uploadMesh(createVehicleBodyMesh('coupe', [1, 1, 1]));
     this.arrowMesh = this.renderer.uploadMesh(createArrowMesh([1.0, 0.82, 0.14]));
     this.gateMeshes = { post: this.renderer.uploadMesh(createGatePostMesh()), bar: this.renderer.uploadMesh(createGateBarMesh(false)), finish: this.renderer.uploadMesh(createGateBarMesh(true)) };
-    // The next checkpoint and the one after it.
-    for (let i = 0; i < 2; i++) {
+    // The next checkpoint and the one after it, or all that are left where any order goes.
+    const gatesShown = Math.max(2, ...this.missions.list().flatMap((m) => (m.stages ?? [m]).map((s) => (s.anyOrder ? s.checkpoints.length : 0))));
+    for (let i = 0; i < gatesShown; i++) {
       const { post, bar, finish } = this.gateMeshes;
       const part = (mesh: GPUMesh): RenderItem => ({
         mesh,
@@ -1196,6 +1198,8 @@ export class GameWorld {
       vec3.copy(body.position, saved.position);
       body.headingRad = saved.headingRad;
       r.checkpointIndex = saved.checkpointIndex;
+      // Rivals take them as listed.
+      r.taken = firstGates(saved.checkpointIndex);
       r.lap = saved.lap;
       r.finished = saved.finished;
       r.clearRoute();
@@ -2505,7 +2509,7 @@ export class GameWorld {
     const status = this.realtime.getStatus();
     if (this.onlineRace.racing) {
       const { race } = status;
-      const peers = status.peers.flatMap((p) => (p.lastSnapshot ? [{ peerId: p.peerId, x: p.lastSnapshot.position.x, z: p.lastSnapshot.position.z }] : []));
+      const peers = status.peers.flatMap((p) => (p.lastSnapshot ? [{ peerId: p.peerId, x: p.lastSnapshot.position.x, y: p.lastSnapshot.position.y, z: p.lastSnapshot.position.z }] : []));
       const racers = onlineRacers(race, status.localPeerId, missions.course, position, peers);
       const running = race?.phase === 'racing' ? performance.now() - status.raceReceivedAt : 0;
       return this.standings.update(`online:${mission.id}`, ((race?.elapsedMs ?? 0) + running) / 1000, racers, true);
@@ -2518,10 +2522,10 @@ export class GameWorld {
         const r = this.ecs.requireComponent(id, RivalBrainComponent);
         if (!r.racesIn(mission.carClass)) continue;
         const at = this.ecs.requireComponent(id, KinematicBodyComponent).body.position;
-        racers.push({ id: String(id), name: r.name, me: false, distanceM: courseDistance(missions.course, r, at.x, at.z), finishSec: r.finished ? r.lastGateTime : null });
+        racers.push({ id: String(id), name: r.name, me: false, distanceM: courseDistance(missions.course, r, at.x, at.z, at.y), finishSec: r.finished ? r.lastGateTime : null });
       }
       const name = getVehicleArchetype(this.activeVehicleId).name;
-      racers.push({ id: 'me', name, me: true, distanceM: missions.playerCourseDistance(position.x, position.z), finishSec: null });
+      racers.push({ id: 'me', name, me: true, distanceM: missions.playerCourseDistance(position), finishSec: null });
     }
     return this.standings.update(mission.id, missions.elapsed, racers);
   }

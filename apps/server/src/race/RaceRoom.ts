@@ -268,7 +268,7 @@ export class RaceRoom {
   public snapshot(now: number): RaceStateDTO {
     const racers: RacerDTO[] = [...this.racers.values()]
       .sort(byStanding)
-      .map(({ last: _last, quarantineUntil: _q, moveBudget: _b, speedMs: _s, gates, ...r }) => ({ ...r, checkpointIndex: gates.checkpointIndex, lap: gates.lap }));
+      .map(({ last: _last, quarantineUntil: _q, moveBudget: _b, speedMs: _s, gates, ...r }) => ({ ...r, checkpointIndex: gates.checkpointIndex, ...(this.course?.open ? { gatesTaken: gates.taken } : {}), lap: gates.lap }));
     const pursuit = this.mode === 'pursuit';
     return {
       phase: this.phase,

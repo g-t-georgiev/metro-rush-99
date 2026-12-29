@@ -24,14 +24,14 @@ export class BestRunStore implements BestRuns {
 
   public recall(id: string): TimedRun | null {
     const run = this.load()[this.key(id)];
-    return isRun(run) ? { id, timeSec: run.timeSec, splits: run.splits } : null;
+    return isRun(run) ? { ...run, id } : null;
   }
 
-  public keep({ id, timeSec, splits }: TimedRun): void {
+  public keep({ id, timeSec, splits, order }: TimedRun): void {
     try {
       // Thousandths are plenty, and keep the record small.
       const round = (sec: number) => Math.round(sec * 1000) / 1000;
-      this.store?.setItem(BEST_RUNS_STORAGE_KEY, JSON.stringify({ ...this.load(), [this.key(id)]: { timeSec: round(timeSec), splits: splits.map(round) } }));
+      this.store?.setItem(BEST_RUNS_STORAGE_KEY, JSON.stringify({ ...this.load(), [this.key(id)]: { timeSec: round(timeSec), splits: splits.map(round), ...(order ? { order } : {}) } }));
     } catch {
       // Storage full or off: it lasts this session only.
     }
@@ -55,5 +55,5 @@ const isTime = (v: unknown): v is number => typeof v === 'number' && Number.isFi
 
 function isRun(v: unknown): v is Omit<TimedRun, 'id'> {
   const run = v as Partial<TimedRun> | null | undefined;
-  return !!run && isTime(run.timeSec) && Array.isArray(run.splits) && run.splits.every(isTime);
+  return !!run && isTime(run.timeSec) && Array.isArray(run.splits) && run.splits.every(isTime) && (run.order === undefined || (Array.isArray(run.order) && run.order.every((gate) => Number.isInteger(gate) && gate >= 0)));
 }

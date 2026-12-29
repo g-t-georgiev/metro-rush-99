@@ -319,6 +319,12 @@ function drawRadar(
     ringedMarker(ctx, pin.x, pin.y, 6, HUD_COLORS.accent, HUD_COLORS.accent);
   }
 
+  // The other checkpoints left, where any order goes.
+  for (const stop of mission.status === 'active' ? mission.otherTargets : []) {
+    const pin = pinToRim(view, projectToRadar(view, stop.x, stop.z), 9);
+    ringedMarker(ctx, pin.x, pin.y, 4.2, HUD_COLORS.accent, HUD_COLORS.dark);
+  }
+
   // The next checkpoint, or on the rim the way to it.
   if (mission.targetPosition && mission.status === 'active') {
     const raw = projectToRadar(view, mission.targetPosition.x, mission.targetPosition.z);

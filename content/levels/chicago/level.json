@@ -68327,6 +68327,7 @@
       "kind": "checkpoint",
       "start": "start-loop-west",
       "checkpoints": ["cp-race-a", "cp-race-b", "cp-race-c", "cp-race-d"],
+      "order": "any",
       "timeLimitSec": 195,
       "rivals": true
     },
@@ -68412,6 +68413,7 @@
         "cp-chicago-lakefront-sprint-4",
         "cp-chicago-lakefront-sprint-5"
       ],
+      "order": "any",
       "timeLimitSec": 285,
       "rivals": true
     },

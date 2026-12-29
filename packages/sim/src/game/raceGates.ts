@@ -1,5 +1,6 @@
 import type { MissionKind } from '@metro/content';
 import type { CityRoadGraph } from './cityBake';
+import { firstGates, OpenOrder } from './openOrder';
 import { edgesNear } from './roadNetwork';
 import { planRoadRoute } from './roadRoute';
 
@@ -53,11 +54,15 @@ export interface RaceCourse {
   wrap: Leg | null;
   /** Some gate minds which way it is passed, so the racer is told when going the wrong way. */
   directional: boolean;
+  /** Its gates may be passed in any order, the last one last; null where they follow each other. */
+  open: OpenOrder | null;
 }
 
 export interface GateProgress {
-  /** The gate to pass next; the gate count once finished. */
+  /** The gate to pass next, which is how many of this lap's are passed; the gate count once finished. */
   checkpointIndex: number;
+  /** Which gates are passed, bit i for gate i; kept only where they may be passed in any order. */
+  taken: number;
   /** From 1. */
   lap: number;
   finished: boolean;
@@ -75,6 +80,8 @@ export interface GateProgress {
 export interface CourseMission {
   kind: MissionKind;
   laps?: number;
+  /** The checkpoints before the last may be taken in any order. */
+  anyOrder?: boolean;
   spawn: { x: number; z: number; yawRad: number };
   checkpoints: ReadonlyArray<{ x: number; z: number; radius: number; gate?: GateRules }>;
 }
@@ -93,11 +100,12 @@ const WRONG_WAY_M = 15;
 const COURSE_NEAR_M = 20;
 
 export function newGateProgress(): GateProgress {
-  return { checkpointIndex: 0, lap: 1, finished: false, lastGateTime: 0, blocked: false, mustLeave: false, wrongWay: false, backM: 0 };
+  return { checkpointIndex: 0, taken: 0, lap: 1, finished: false, lastGateTime: 0, blocked: false, mustLeave: false, wrongWay: false, backM: 0 };
 }
 
 export function resetGateProgress(p: GateProgress): void {
   p.checkpointIndex = 0;
+  p.taken = 0;
   p.lap = 1;
   p.finished = false;
   p.lastGateTime = 0;
@@ -153,7 +161,8 @@ function buildCourse(mission: CourseMission, graph: CityRoadGraph | null): RaceC
     const passable = rules.yawRad !== undefined || ways.every((w) => w.x * n.x + w.z * n.z > MIN_FORWARD_DOT * 2);
     return { x: s.x, z: s.z, radius: s.radius, nx: n.x, nz: n.z, reachM: Math.max(0, half - s.radius), directional: strict && passable };
   });
-  return { gates, laps, legs, wrap, directional: gates.some((g) => g.directional) };
+  const open = mission.anyOrder && laps === 1 && gates.length > 1 ? new OpenOrder(graph, gates, legs[0].lengthM) : null;
+  return { gates, laps, legs, wrap, directional: gates.some((g) => g.directional), open };
 }
 
 interface Way {
@@ -268,19 +277,34 @@ function entry(g: Readonly<RaceGate>, r: number, ax: number, az: number, bx: num
   return hi;
 }
 
+/** Of the gates that count now, the one a-b comes to first; -1 when it meets none. */
+function firstMet(course: RaceCourse, order: OpenOrder, taken: number, slack: number, ax: number, az: number, bx: number, bz: number): number {
+  let first = -1;
+  let least = Infinity;
+  course.gates.forEach((g, i) => {
+    const t = order.isOpen(taken, i) ? entry(g, g.radius + slack, ax, az, bx, bz) : -1;
+    if (t < 0 || t >= least) return;
+    first = i;
+    least = t;
+  });
+  return first;
+}
+
 export interface AdvanceOptions {
   /** Extra metres round each gate (the rivals', who aim a little wide of it). */
   slackM?: number;
   /** Ignore which way gates are passed. */
   anyWay?: boolean;
+  /** Keep to the order they are listed in, also where any would do (the rivals, who drive one line). */
+  inOrder?: boolean;
   /** Called for each gate passed, in order. */
   onPass?: (gate: number, lap: number, time: number) => void;
 }
 
 /**
  * Moves a racer from (ax, az) at `t0` to (bx, bz) at `t1` and passes every
- * gate met on the way, in order: a fast car or a slow connection may meet
- * several in one go. Gates count from anywhere inside them, so a car already
+ * gate met on the way, in order (or, on an open course, as they come): a fast
+ * car or a slow connection may meet several in one go. Gates count from anywhere inside them, so a car already
  * there when its turn comes need not leave and come back. For a jump, pass
  * the same point twice. Returns how many were passed.
  */
@@ -299,7 +323,8 @@ export function advanceGates(
   const moved = Math.hypot(bx - ax, bz - az);
   let passed = 0;
   while (!p.finished) {
-    const g = course.gates[p.checkpointIndex];
+    const gate = course.open && !options.inOrder ? firstMet(course, course.open, p.taken, slack, ax, az, bx, bz) : p.checkpointIndex;
+    const g = course.gates[gate];
     if (!g) break;
     const r = g.radius + slack;
     const endsOutside = distanceToGate(g, bx, bz) > r;
@@ -326,8 +351,8 @@ export function advanceGates(
     t0 = time;
     p.lastGateTime = time;
     forgetApproach(p);
-    const gate = p.checkpointIndex;
     const lap = p.lap;
+    if (course.open) p.taken |= 1 << gate;
     p.checkpointIndex++;
     if (p.checkpointIndex >= course.gates.length) {
       if (p.lap < course.laps) {
@@ -381,9 +406,20 @@ const legTo = (course: RaceCourse, p: Readonly<Pick<GateProgress, 'lap' | 'check
  * Metres of course a racer has done: the legs behind them plus how far along
  * the present one they are. It never falls or leaps at a lap's end, so
  * standings by it hold still there. Cars on the grid behind the start have
- * done less than nothing.
+ * done less than nothing. On an open course it is what the shortest way
+ * through the gates they have left saves; `y` tells which road of two over
+ * each other they are on.
  */
-export function courseDistance(course: RaceCourse, p: Readonly<Pick<GateProgress, 'lap' | 'checkpointIndex'>>, x: number, z: number): number {
+export function courseDistance(course: RaceCourse, p: Readonly<Pick<GateProgress, 'lap' | 'checkpointIndex'> & { taken?: number }>, x: number, z: number, y?: number): number {
+  if (course.open) {
+    const taken = p.taken ?? firstGates(p.checkpointIndex);
+    if (taken === 0) {
+      // Nowhere counts as on the start. A grid may face away from the first gate: turning round there is no way to count on.
+      const from = Number.isFinite(x) ? project(course.legs[0], x, z, true) : null;
+      if (!from || from.dist < COURSE_NEAR_M) return from?.m ?? 0;
+    }
+    return course.open.lengthM - course.open.remaining(taken, x, z, y);
+  }
   let done = 0;
   for (let lap = 1; lap <= p.lap; lap++) {
     const upTo = lap < p.lap ? course.legs.length : p.checkpointIndex;
@@ -396,6 +432,7 @@ export function courseDistance(course: RaceCourse, p: Readonly<Pick<GateProgress
 
 /** How long the whole race is. */
 export function courseLength(course: RaceCourse): number {
+  if (course.open) return course.open.lengthM;
   const sum = (legs: readonly Leg[]): number => legs.reduce((m, leg) => m + leg.lengthM, 0);
   return sum(course.legs) + (course.wrap ? (course.laps - 1) * (course.wrap.lengthM + sum(course.legs.slice(1))) : 0);
 }
@@ -419,15 +456,26 @@ export function watchWrongWay(course: RaceCourse, p: GateProgress, ax: number, a
   }
 }
 
-/** When each gate was passed on a drive given as timed positions, such as a ghost's track. */
-export function splitsAlong(course: RaceCourse, samples: ReadonlyArray<{ t: number; x: number; z: number }>): number[] {
+/** When each gate was passed on a drive, and which one it was. */
+export interface GateTimes {
+  splits: readonly number[];
+  /** The gate of each split; left out, they were passed as listed. */
+  order?: readonly number[];
+}
+
+/** The gate times of a drive given as timed positions, such as a ghost's track. */
+export function splitsAlong(course: RaceCourse, samples: ReadonlyArray<{ t: number; x: number; z: number }>): Required<GateTimes> {
   const p = newGateProgress();
   const splits: number[] = [];
-  const onPass = (_g: number, _l: number, time: number) => splits.push(time);
+  const order: number[] = [];
+  const onPass = (gate: number, _l: number, time: number) => {
+    splits.push(time);
+    order.push(gate);
+  };
   for (let i = 1; i < samples.length; i++) {
     const a = samples[i - 1];
     const b = samples[i];
     advanceGates(course, p, a.x, a.z, b.x, b.z, a.t, b.t, { onPass });
   }
-  return splits;
+  return { splits, order };
 }
