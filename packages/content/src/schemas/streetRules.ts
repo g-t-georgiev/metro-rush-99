@@ -2,6 +2,12 @@ import { z } from 'zod';
 import { ContentFormat } from '../kinds';
 import { header, NonNegative, Positive, Unit } from './common';
 
+/** Never more parked cars than this around the player, whatever the time and difficulty say. */
+export const MAX_PARKED_CARS = 80;
+
+/** One value for each time of day. */
+const byTime = <T extends z.ZodType>(value: T) => z.strictObject({ morning: value, noon: value, evening: value, night: value });
+
 /** What all drivers and walkers in the streets go by, whatever they drive. The game reads the one with id `default`. */
 export const StreetRules = z.strictObject({
   ...header(ContentFormat.StreetRules),
@@ -56,10 +62,11 @@ export const StreetRules = z.strictObject({
       pastM: Positive.describe('unless the way there leads within this of the player, m'),
     })
     .describe('where drivers go'),
+  moving: byTime(NonNegative).describe('moving cars by time of day, times the usual number; 1 is the usual, and there are never more than the level has. Each difficulty has a factor of its own on top (`cars.moving`)'),
   parked: z
     .strictObject({
-      cars: z.number().int().min(0).max(80).describe('parked cars around the player with the streets at their fullest; fewer with less traffic and on a slow device'),
-      share: Unit.describe('of the places at the curb this share is ever taken'),
+      share: byTime(Unit).describe('how full the curbs are by time of day: 0 is an empty curb, 1 every place taken. A higher number keeps the places of a lower one and adds more. Each difficulty has a factor of its own on top (`cars.parked`)'),
+      cars: byTime(z.number().int().min(0).max(MAX_PARKED_CARS)).describe('and at most so many parked cars around the player at once, by time of day; with a higher share this has to go up as well. Fewer with less traffic and on a slow device'),
       spacingM: Positive.describe('from one place to the next, m'),
       curbM: Positive.describe('from the middle of a parked car to the curb, m'),
       freeM: Positive.describe('at least this much of the street stays free beside them, m: a narrow one has them on one side or not at all'),

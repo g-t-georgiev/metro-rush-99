@@ -578,8 +578,9 @@ skill says something else, these rules win:
   one drive off now and then, which is then ordinary traffic. A place leaves the lane beside it free, so drivers who keep
   to their lane take no notice of a car there (`TrafficObstacle.parked`) and only those who leave it do (racers, cops,
   making way). There are none on closed streets, with traffic off, or where the player's inputs are driven again without
-  the other cars (`agentCollisions` off). Whatever is put on a street out of sight calls `clearCurb` first. How many, where
-  and how often one leaves is `parked` in the street rules.
+  the other cars (`agentCollisions` off). Whatever is put on a street out of sight calls `clearCurb` first. Where they stand
+  and how often one leaves is `parked` in the street rules. How full the streets are goes by the time of day: `parked.share`,
+  `parked.cars` and, for moving cars, `moving`, times `cars` in the difficulty's file; ask `game/streetFullness.ts`.
   How the driver of an ordinary car feels is content too: `content/catalog/moods/*.json` (format
   `metro-rush/driver-mood`), dealt by `share` when the population is resolved. `profileInMood` works a mood into
   the car's own `profile`, so the traffic system never asks for a mood by name. All moods together have to average 1

@@ -26,9 +26,9 @@ import {
   isInCameraFrustum,
   isSpotVisibleToPlayer,
   pickTrafficPaintTint,
-  timeOfDayTrafficMultiplier,
   VehiclePhysicsPool,
 } from '@metro/sim/game/trafficBubble';
+import { movingFullness } from '@metro/sim/game/streetFullness';
 import { edgeSpeedLimit, rightOfWaySpeedLimit, STOP_LINE_M } from '@metro/sim/game/trafficRules';
 import { RealtimeHub, selectRelevantPeersFor } from '../apps/server/src/RealtimeHub';
 import { RemoteVehicleComponent } from '../src/ecs/presentationComponents';
@@ -84,7 +84,7 @@ describe('Phase 5: Concentric Traffic Bubbles, AI Roamers & Multiplayer Ghosting
     const edgeFactor = computeZoneDensityFactor(denseNodes, 700, 700);
     expect(downtownFactor).toBeGreaterThan(edgeFactor);
 
-    expect(timeOfDayTrafficMultiplier('noon')).toBeGreaterThan(timeOfDayTrafficMultiplier('night'));
+    expect(movingFullness('noon', 'normal')).toBeGreaterThan(movingFullness('night', 'normal'));
     expect(computeRaceRouteThinning('checkpoint', [{ x: 0, z: 0 }], 0, 0)).toBeLessThan(0.6);
     expect(computeRaceRouteThinning('cruise', [{ x: 0, z: 0 }], 500, 500)).toBe(1);
 
@@ -92,7 +92,7 @@ describe('Phase 5: Concentric Traffic Bubbles, AI Roamers & Multiplayer Ghosting
       poolSize: 40,
       baseDensity: 1,
       zoneDensityFactor: downtownFactor,
-      timeOfDay: 'noon',
+      fullness: movingFullness('noon', 'normal'),
       frameBudgetScale: 1,
       raceThinningFactor: 1,
     });
@@ -100,7 +100,7 @@ describe('Phase 5: Concentric Traffic Bubbles, AI Roamers & Multiplayer Ghosting
       poolSize: 40,
       baseDensity: 1,
       zoneDensityFactor: edgeFactor,
-      timeOfDay: 'night',
+      fullness: movingFullness('night', 'normal'),
       frameBudgetScale: 0.5,
       raceThinningFactor: 0.35,
     });

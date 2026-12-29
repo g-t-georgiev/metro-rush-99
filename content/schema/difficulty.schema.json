@@ -72,6 +72,27 @@
       "additionalProperties": false,
       "description": "how readily drivers make way for the player"
     },
+    "cars": {
+      "type": "object",
+      "properties": {
+        "parked": {
+          "type": "number",
+          "minimum": 0,
+          "description": "times how full the curbs are at that time of day (street rules, `parked.share` and `parked.cars`)"
+        },
+        "moving": {
+          "type": "number",
+          "minimum": 0,
+          "description": "times the number of moving cars at that time of day (street rules, `moving`)"
+        }
+      },
+      "required": [
+        "parked",
+        "moving"
+      ],
+      "additionalProperties": false,
+      "description": "how full the streets are; 1 is as the street rules say"
+    },
     "street": {
       "type": "object",
       "properties": {
@@ -217,6 +238,7 @@
     "damageFactor",
     "hideSec",
     "makeWay",
+    "cars",
     "street",
     "rivals"
   ],

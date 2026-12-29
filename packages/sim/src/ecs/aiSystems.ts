@@ -2,7 +2,7 @@ import { runKey } from '../game/mission/stages';
 import { CAR_LAMPS } from '../game/content/carLamps';
 import { MISSION_RULES } from '../game/content/missionRules';
 import { noTraffic } from '../game/mission/blocks';
-import type { DifficultyTier, TrafficProfile } from '@metro/content';
+import type { DifficultyTier, TimeOfDay, TrafficProfile } from '@metro/content';
 import { DEFAULT_DIFFICULTY } from '@metro/content';
 import { difficultyLevel } from '../game/content/difficulty';
 import { makeWayInMood } from '../game/content/driverMoods';
@@ -23,7 +23,6 @@ import { type CurveDriver, TURN_EXIT_M, turnCurveAim } from '../game/turnCurve';
 import { cornerSpeed } from '../sim/aiDriver';
 import {
   BubbleRingConfig,
-  BubbleTimeOfDay,
   computeDynamicTrafficQuota,
   computeRaceRouteThinning,
   computeTrafficBubbleCenter,
@@ -36,6 +35,7 @@ import {
   VehiclePhysicsPool,
   VelocityCameraFrustum,
 } from '../game/trafficBubble';
+import { movingFullness } from '../game/streetFullness';
 import { findVehicleSpec } from '../game/vehicles';
 import {
   barrierSpeedLimit,
@@ -195,7 +195,7 @@ export class TrafficAISystem extends System {
   /** Optional player camera frustum for occlusion-checked bubble spawning/recycling. */
   public frustum: VelocityCameraFrustum | null = null;
   /** Time of day affects rush-hour vs night traffic density. */
-  public timeOfDay: BubbleTimeOfDay = 'noon';
+  public timeOfDay: TimeOfDay = 'noon';
   /** 0.35..1.0 rolling performance budget scalar from host telemetry. */
   public frameBudgetScale = 1.0;
   /** Concentric bubble distances (auto-scaled on compact maps). */
@@ -593,7 +593,7 @@ export class TrafficAISystem extends System {
           poolSize,
           baseDensity: density,
           zoneDensityFactor: zoneFactor,
-          timeOfDay: this.timeOfDay,
+          fullness: movingFullness(this.timeOfDay, this.difficulty),
           frameBudgetScale: this.frameBudgetScale,
           raceThinningFactor: raceThinning,
         });

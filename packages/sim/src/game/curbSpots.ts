@@ -3,6 +3,7 @@ import type { StaticCollider } from '../engine/physics';
 import type { CitySim } from './citySim';
 import { approachOf } from './junctions';
 import { type CityRoadEdge, distanceToEdge, edgesNear } from './roadNetwork';
+import { fullestCurb } from './streetFullness';
 import { isSpotClear } from './spotClear';
 
 /** The lane beside a parked car is at least this far from it, middle to middle: drivers queue behind whatever stands nearer. */
@@ -26,6 +27,8 @@ export interface CurbSpot {
   to: number;
   /** To the right of the road's middle, m; below 0 on the left side of a one-way road. */
   rightM: number;
+  /** 0..1: it is only ever taken while the share of places taken is higher than this. */
+  rank: number;
 }
 
 type Rules = StreetRules['parked'];
@@ -54,7 +57,7 @@ function share(a: number, b: number, c: number): number {
  * Where cars park: at the curb of streets wide enough that the lane beside
  * stays free for a bus, clear of junctions, crossings, other roads and every
  * place a mission uses. Only a share of the places is ever taken, always the
- * same ones. Each road's places are worked out when first asked for.
+ * same ones: a higher share keeps those of a lower one (`rank`). Each road's places are worked out when first asked for.
  */
 export class CurbSpots {
   /** The streets with room for parked cars. */
@@ -62,11 +65,12 @@ export class CurbSpots {
   private readonly spots = new Map<CityRoadEdge, readonly CurbSpot[]>();
   private readonly scratch: StaticCollider[] = [];
 
-  /** `keepClear` are the places missions use. */
+  /** `keepClear` are the places missions use; `mostTaken` is the highest share that is ever asked for. */
   constructor(
     private readonly city: CitySim,
     private readonly keepClear: readonly KeptClear[],
     private readonly rules: Rules,
+    private readonly mostTaken = fullestCurb(rules).share,
   ) {
     const { nodes, edges } = city.roadGraph;
     this.streets = (edges ?? []).filter((e) => {
@@ -79,7 +83,7 @@ export class CurbSpots {
     return e.halfWidth - this.rules.curbM;
   }
 
-  /** The places taken along one street. */
+  /** The places along one street, up to the highest share. */
   public along(e: CityRoadEdge): readonly CurbSpot[] {
     let found = this.spots.get(e);
     if (!found) {
@@ -104,11 +108,12 @@ export class CurbSpots {
     const { spacingM } = this.rules;
     const [lo, hi] = [this.endRoom(to, from), length - this.endRoom(from, to)];
     for (let k = 0; lo + (k + 0.5) * spacingM <= hi - spacingM / 2; k++) {
-      if (share(from * 2 + (side > 0 ? 0 : 1), to, k) >= this.rules.share) continue;
+      const rank = share(from * 2 + (side > 0 ? 0 : 1), to, k);
+      if (rank >= this.mostTaken) continue;
       const at = lo + (k + 0.5) * spacingM;
       const x = a.x + ux * at - uz * rightM;
       const z = a.z + uz * at + ux * rightM;
-      if (this.isFree(e, x, z)) out.push({ x, z, headingRad: Math.atan2(-ux, -uz), from, to, rightM });
+      if (this.isFree(e, x, z)) out.push({ x, z, headingRad: Math.atan2(-ux, -uz), from, to, rightM, rank });
     }
   }
 
