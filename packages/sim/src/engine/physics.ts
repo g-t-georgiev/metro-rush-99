@@ -468,6 +468,8 @@ function outOfReach(col: StaticCollider, x: number, z: number, reachX: number, r
 const RAMP_MARGIN_M = 2;
 /** Rounding never makes the first look and the full test disagree. */
 const REACH_MARGIN_M = 0.01;
+/** How far past its own size a car's wheels may look for ground in one step: what it drives in a step, and the length of the look. */
+const WHEELS_SLACK_M = 5;
 
 export function raycastWorld(
   origin: Readonly<Vec3>,
@@ -1006,6 +1008,10 @@ export class RaycastVehicle {
   private readonly tmpWheelAnchor = vec3.create();
   private readonly tmpWheelR = vec3.create();
   private readonly nearbyScratch: StaticCollider[] = [];
+  /** Those of them the wheels can get to in this step, in the same order, and round where: `wheelsReach` to each side. */
+  private readonly underWheels: StaticCollider[] = [];
+  private readonly wheelsAt = { x: 0, z: 0 };
+  private wheelsReach = -1;
   private readonly hullScratch: Array<{ x: number; z: number }> = [
     { x: 0, z: 0 },
     { x: 0, z: 0 },
@@ -1465,6 +1471,7 @@ export class RaycastVehicle {
       collidersOrGrid instanceof SpatialHashGrid
         ? collidersOrGrid.queryRadius(this.position.x, this.position.z, 26, this.nearbyScratch)
         : collidersOrGrid;
+    this.gatherUnderWheels(colliders);
 
     const steps =
       subStepsOverride !== undefined
@@ -1476,6 +1483,24 @@ export class RaycastVehicle {
     }
 
     this.resolvePropCollisions(props);
+  }
+
+  /** Downtown hundreds of colliders are near, and a car's wheels look down on them up to twelve times a step: once is enough to leave out all that is too far off. */
+  private gatherUnderWheels(colliders: readonly StaticCollider[]): void {
+    const { x, z } = this.position;
+    this.wheelsAt.x = x;
+    this.wheelsAt.z = z;
+    this.wheelsReach = this.config.halfLength + this.config.halfWidth + WHEELS_SLACK_M;
+    // To be left out for sure, not by rounding.
+    const reach = this.wheelsReach + REACH_MARGIN_M;
+    this.underWheels.length = 0;
+    for (let i = 0; i < colliders.length; i++) if (!outOfReach(colliders[i], x, z, reach, reach)) this.underWheels.push(colliders[i]);
+  }
+
+  /** What a ray of this length from here may hit: the few gathered for the step, or all of them for a car thrown further than that. */
+  private rayColliders(from: Readonly<Vec3>, length: number, all: readonly StaticCollider[]): readonly StaticCollider[] {
+    const off = Math.max(Math.abs(from.x - this.wheelsAt.x), Math.abs(from.z - this.wheelsAt.z));
+    return off + length + REACH_MARGIN_M <= this.wheelsReach ? this.underWheels : all;
   }
 
   private stepSubstep(
@@ -1553,7 +1578,7 @@ export class RaycastVehicle {
       vec3.copy(rVec, worldAnchor);
       vec3.add(worldAnchor, worldAnchor, this.position);
 
-      const hit = raycastWorld(worldAnchor, this.tmpDown, rayMax, colliders);
+      const hit = raycastWorld(worldAnchor, this.tmpDown, rayMax, this.rayColliders(worldAnchor, rayMax, colliders));
       w.steerAngle = w.isFront ? frontSteerAngle : 0;
 
       if (hit) {

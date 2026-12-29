@@ -64,9 +64,10 @@ describe('raised roads are solid from below', () => {
 
     test(`${id}: what is drawn of a wall is what is solid`, () => {
       expect(bake.deckWalls.length).toBeGreaterThan(1000);
+      const solid = new Set<object>(bake.baseColliders);
       for (const w of bake.deckWalls) {
         const box = w.collider;
-        expect(bake.baseColliders).toContain(box);
+        expect(solid.has(box)).toBe(true);
         expect(box.min.y).toBe(0);
         // Its top ends inside the slab, where it cannot be driven on.
         expect(box.max.y).toBeLessThan(Math.min(w.y0, w.y1));

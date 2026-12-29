@@ -115,15 +115,18 @@ describe('braking for bends', () => {
   });
 });
 
-test('no cop ever gets more engine or grip than its car has', () => {
+describe('no cop ever gets more engine or grip than its car has', () => {
   const sim = new Simulation({ level: getLevel('midtown'), catalog: GAME_CONTENT, vehicleId: 'kestrel_gt' });
   const cops = sim.ecs.query(PoliceBrainComponent, SteeringComponent);
-  for (let i = 0; i < 20 * 60; i++) {
-    if (i % 120 === 0) for (const id of cops) Object.assign(sim.ecs.requireComponent(id, PoliceBrainComponent), { chasing: true, heatTimer: 20 });
-    sim.step(1 / 60);
-    for (const id of cops) {
-      const { engineBoost, gripBoost, throttleScale } = sim.ecs.requireComponent(id, SteeringComponent);
-      expect([engineBoost, gripBoost, throttleScale]).toEqual([1, 1, 1]);
+  // One chase in parts, each going on where the last one ended, or it takes nearly as long as one test may.
+  test.each([0, 5, 10, 15])('in the 5 s of a chase from second %i on', (from) => {
+    for (let i = from * 60; i < (from + 5) * 60; i++) {
+      if (i % 120 === 0) for (const id of cops) Object.assign(sim.ecs.requireComponent(id, PoliceBrainComponent), { chasing: true, heatTimer: 20 });
+      sim.step(1 / 60);
+      for (const id of cops) {
+        const { engineBoost, gripBoost, throttleScale } = sim.ecs.requireComponent(id, SteeringComponent);
+        expect([engineBoost, gripBoost, throttleScale]).toEqual([1, 1, 1]);
+      }
     }
-  }
+  });
 });
