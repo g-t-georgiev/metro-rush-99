@@ -953,6 +953,130 @@
       ],
       "additionalProperties": false,
       "description": "a race against a street racer or another player"
+    },
+    "among": {
+      "type": "object",
+      "properties": {
+        "everySec": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          ],
+          "items": false,
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "from one race to the next, s"
+        },
+        "tryAgainSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "with nobody fit for one, they look again after this long, s"
+        },
+        "seenM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "they start no further than this from the player, m,"
+        },
+        "nearM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "and this near to each other, m"
+        },
+        "thirdShare": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "so many of the races are between three, if there is a third; the others between two"
+        },
+        "leaveFree": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "at least this many street racers are left for the player to challenge"
+        },
+        "wayM": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          ],
+          "items": false,
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "the finish is this far off, as the crow flies, m"
+        },
+        "gather": {
+          "type": "object",
+          "properties": {
+            "joinM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "their ways have to become one within this much road, m"
+            },
+            "waitPace": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 1,
+              "description": "whoever is ahead drives at this share of its pace"
+            },
+            "togetherM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "until they are all this near to each other, m; then they race"
+            },
+            "mostSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "if that takes longer than this, s, nothing comes of it"
+            }
+          },
+          "required": [
+            "joinM",
+            "waitPace",
+            "togetherM",
+            "mostSec"
+          ],
+          "additionalProperties": false,
+          "description": "closing up on the way"
+        },
+        "mostSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "a race is over after this long, s"
+        },
+        "afterFirstSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "and this long after the first one is there, s"
+        }
+      },
+      "required": [
+        "everySec",
+        "tryAgainSec",
+        "seenM",
+        "nearM",
+        "thirdShare",
+        "leaveFree",
+        "wayM",
+        "gather",
+        "mostSec",
+        "afterFirstSec"
+      ],
+      "additionalProperties": false,
+      "description": "races that street racers have among themselves; they drive as in a duel, and the finish is as near as there"
     }
   },
   "required": [
@@ -967,7 +1091,8 @@
     "race",
     "rollOut",
     "street",
-    "duel"
+    "duel",
+    "among"
   ],
   "additionalProperties": false,
   "title": "metro-rush/racer-tuning"

@@ -202,6 +202,8 @@ export class PolicePursuitSystem extends System {
     step.speedMs = Math.hypot(player.velocity.x, player.velocity.z);
     step.escape = this.escapeNow(world);
     s.calmSec = Math.max(0, s.calmSec - dt);
+    step.grace = !missions?.eventRunning && s.graceSec > 0;
+    s.graceSec = missions?.eventRunning ? s.tuning.notice.afterEventSec : Math.max(0, s.graceSec - dt);
     s.noPinSec = Math.max(0, s.noPinSec - dt);
     s.recentImpactTimer = Math.max(0, s.recentImpactTimer - dt);
     step.huntInSec = scene?.police === 'hunt' && missions?.state === 'active' ? s.tuning.hunt.headStartSec - missions.elapsed : Infinity;

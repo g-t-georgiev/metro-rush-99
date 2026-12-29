@@ -58,5 +58,17 @@
     "aggression": 0.7,
     "aggressionSkill": 0.5,
     "online": {"inviteM": 58, "lagM": 40, "answerSec": 12, "againSec": 30, "countSec": 3, "jumpM": 15}
+  },
+  "among": {
+    "everySec": [30, 80],
+    "tryAgainSec": 4,
+    "seenM": 220,
+    "nearM": 220,
+    "thirdShare": 0.6,
+    "leaveFree": 2,
+    "wayM": [450, 900],
+    "gather": {"joinM": 300, "waitPace": 0.45, "togetherM": 24, "mostSec": 30},
+    "mostSec": 90,
+    "afterFirstSec": 8
   }
 }

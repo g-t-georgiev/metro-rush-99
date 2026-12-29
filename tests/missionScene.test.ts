@@ -45,6 +45,9 @@ describe('what a mission says about the police', () => {
     const sim = start('circuit');
     expect(noticed(sim)).toBe(false);
     sim.missions.restore({ ...sim.missions.snapshot(), status: 'failed' });
+    // Not from the first moment: the player is still fast from the race.
+    expect(noticed(sim)).toBe(false);
+    for (let t = 2; t < sim.police.tuning.notice.afterEventSec; t += DT) sim.step(DT);
     expect(noticed(sim)).toBe(true);
   });
 

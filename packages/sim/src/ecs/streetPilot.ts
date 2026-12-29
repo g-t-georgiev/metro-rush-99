@@ -10,7 +10,7 @@ import type { WayPast } from './carPasser';
 import type { KinematicBodyComponent, RoamerBrainComponent, SteeringComponent } from './components';
 import { type CarsAbout, LinePilot } from './linePilot';
 
-const { line: LINE, street: STREET, duel: DUEL } = RACER_TUNING;
+const { line: LINE, street: STREET, duel: DUEL, among: AMONG } = RACER_TUNING;
 /** Its line's points are this far apart, m. */
 const LINE_STEP_M = 5;
 /** Its line is worked out this far ahead, m, and on from there with this much of it left. */
@@ -43,12 +43,16 @@ interface StreetLine {
   hint: number;
 }
 
+/** Racing somebody, the player or another street racer. */
+export const racesHard = ({ challenged, race }: Readonly<Pick<RoamerBrainComponent, 'challenged' | 'race'>>): boolean => challenged || race === 'race';
+
 /** How fast and how hard a street racer drives; `times` is what the difficulty makes of it. */
 export function streetPace(brain: Readonly<RoamerBrainComponent>, times: Readonly<{ topSpeed: number; cornering: number }>): StreetPace {
   const { cornering, aggression } = brain.personality;
-  const t = brain.challenged ? DUEL : STREET;
+  const hard = racesHard(brain);
+  const t = hard ? DUEL : STREET;
   return {
-    topMs: brain.baseSpeedMs * (brain.challenged ? DUEL.topSpeed : 1) * times.topSpeed,
+    topMs: brain.baseSpeedMs * (hard ? DUEL.topSpeed : brain.race === 'wait' ? AMONG.gather.waitPace : 1) * times.topSpeed,
     grip: t.grip,
     brakeMs2: t.brakeMs2,
     confidence: (t.confidence + cornering * t.confidenceSkill) * times.cornering,

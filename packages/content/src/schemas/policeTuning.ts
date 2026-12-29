@@ -46,6 +46,7 @@ const sections = {
     offRoadMs: Positive.describe('off the road, going faster than this does, m/s'),
     bumpMs: Positive.describe('so does hitting anything this hard, m/s'),
     carBumpMs: Positive.describe('or somebody\'s car this hard, m/s'),
+    afterEventSec: NonNegative.describe('for this long after an event is over they mind none of that, s: the player is still fast from the finish'),
   }),
   sight: z.strictObject({
     rangeM: Positive.describe('how far a chasing cop sees the player, m; walls block it nearer too'),

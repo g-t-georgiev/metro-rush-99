@@ -613,7 +613,8 @@ skill says something else, these rules win:
   squeeze in from the sides or nudge a rear wheel, with pauses between.
   A chase starts only from what a cop sees itself (`PoliceSightSystem.offends`:
   `notice.overLimitMs` over the road's own limit, see `speedLimitAt`, or driving
-  into something) or from being hit, wherever it stands; once one is on,
+  into something) or from being hit, wherever it stands (not from what it sees within
+  `notice.afterEventSec` of the end of an event, as the player is still fast from the finish); once one is on,
   every cop who sees the player joins. `PoliceDispatchSystem` calls the nearest
   free cars, from further off the longer it lasts and more of them while nobody
   gets near (`dispatch`). Free cops cruise or wait at the kerb, clear of the lane
@@ -649,6 +650,7 @@ skill says something else, these rules win:
   Whom the player races is `racing` on a map marker (`collectMinimapMarkers`: rivals of a running event, the street
   racer picked, the players of an online race). Both maps draw it as a pink diamond, `drawRacerMark`
   (`src/ui/minimap/racerMark.ts`); all other marks are round.
+  Street racers in a race of their own have `racesOthers` instead: their usual round mark with a pink middle.
   Heavier and faster police cars come only in a hot chase: `reserve` in the police JSON names each one's vehicle, how
   many are out by heat, their speed and their place in the team (`letSpecialsIn` in `policeTeamSystem.ts`).
   `PoliceReserveSystem` brings them and sends them away out of sight; till then they are inactive. They carry
@@ -721,6 +723,11 @@ skill says something else, these rules win:
   `currentLateralOffsetM` is metres to the right of the line, not of the road's middle. The line's own speeds brake for
   bends: steer with `SteeringComponent.follow` there, as `seek` brakes for them a second time. Rivals have one line per
   race; `ecs/streetPilot.ts` gives each street racer theirs along the next stretch of its way, one new one a step at most.
+  Now and then two or three street racers race each other: `ecs/streetRaces.ts` (`StreetRaces`, run by the roamer system)
+  picks them near the player, has them close up on the way (`gather`), race to one place and part. While
+  `RoamerBrainComponent.race` is set nobody can challenge them, and enough others are always left (`leaveFree`). An event,
+  a time trial, other players in the room, the player's own street race or a rewind ends it. The numbers are `among` in the
+  racer tuning; how fast they are then is `duel`, as against the player.
   Street racers pick the next place before they get to the last (`RouteKeeper.goOn`), only junctions a road leads on from
   (`junctionsWithWaysOn`), so that the line goes on and they never turn round. How fast street racers are on each
   difficulty is `street` in its file, on their own and against the player.
