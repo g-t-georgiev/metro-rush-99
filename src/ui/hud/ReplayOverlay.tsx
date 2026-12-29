@@ -1,7 +1,12 @@
 import type { ReplayCameraMode } from '@metro/sim/sim/replayDirector';
-import { ChevronLeft, ChevronRight, Pause, Play, Rewind, SkipBack, X } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { levelVersion } from '@metro/content';
+import { getLevel } from '@metro/sim/game/content/levels';
+import { Bookmark, BookmarkCheck, ChevronLeft, ChevronRight, Pause, Play, Rewind, Share2, SkipBack, X } from 'lucide-react';
+import { type ReactNode, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { replayShelf } from '../../game/replays/ReplayShelf';
+import { shareReplay } from '../../game/replays/shareReplay';
 import { useGameWorld } from '../../hooks';
+import { KEEP_WORDS, SHARE_WORDS } from '../replayWords';
 import { useStage } from '../stage';
 import { useTelemetry } from '../useTelemetry';
 
@@ -45,6 +50,20 @@ export function ReplayOverlay() {
     cars: s.replayCars,
     name: s.replayFocusName,
   }));
+  const replay = world?.currentReplay ?? null;
+  useSyncExternalStore((fn) => replayShelf.subscribe(fn), () => replayShelf.getRevision());
+  const kept = replay !== null && replayShelf.isKept(replay);
+  const rebuilt = useMemo(() => replay !== null && replay.info.levelVersion !== levelVersion(getLevel(replay.info.levelId)), [replay]);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState('');
+  useEffect(() => void replayShelf.load(), []);
+  const doing = async (what: () => Promise<string>) => {
+    setBusy(true);
+    setNote('');
+    setNote(await what());
+    setBusy(false);
+  };
+
   const end = Math.max(0.1, t.durationSec);
   const now = Math.min(t.timeSec, end);
   const backward = t.speed < 0;
@@ -62,12 +81,21 @@ export function ReplayOverlay() {
     >
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
-          <div className="text-base">Replay</div>
+          <div className="truncate text-base">Replay: {replay?.info.title}</div>
           <div className="truncate text-2xl font-bold stage-md:text-3xl">{t.name}</div>
+          <div role="status" className="max-w-md text-base leading-tight">{note || (rebuilt && 'The city has been rebuilt since, so cars may drive through things.')}</div>
         </div>
-        <button type="button" onClick={() => world?.exitReplayTheatre()} title="Back to the game (Esc)" className="hud-button flex h-11 shrink-0 items-center gap-2 rounded-full px-4 text-lg">
-          <X className="h-5 w-5" /> Close
-        </button>
+        <div className="flex shrink-0 gap-2">
+          <button type="button" disabled={busy || kept || !replay} onClick={() => replay && void doing(async () => KEEP_WORDS[await replayShelf.keep(replay)])} className="hud-button flex h-11 shrink-0 items-center gap-2 rounded-full px-4 text-lg">
+            {kept ? <BookmarkCheck className="h-5 w-5" /> : <Bookmark className="h-5 w-5" />} {kept ? 'Kept' : 'Keep'}
+          </button>
+          <button type="button" disabled={busy || !replay} onClick={() => replay && void doing(async () => SHARE_WORDS[await shareReplay(replay)])} className="hud-button flex h-11 shrink-0 items-center gap-2 rounded-full px-4 text-lg">
+            <Share2 className="h-5 w-5" /> Share
+          </button>
+          <button type="button" onClick={() => world?.exitReplayTheatre()} title="Back to the game (Esc)" className="hud-button flex h-11 shrink-0 items-center gap-2 rounded-full px-4 text-lg">
+            <X className="h-5 w-5" /> Close
+          </button>
+        </div>
       </div>
 
       <div className="mx-auto w-full max-w-4xl space-y-2">

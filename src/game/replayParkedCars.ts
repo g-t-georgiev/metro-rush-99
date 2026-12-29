@@ -33,15 +33,15 @@ export class ReplayParkedCars {
 
   public show(ecs: ECSWorld, replay: RaceReplayPlayer): void {
     const { pose } = this;
-    for (const { id } of this.before) {
-      const here = replay.parkedCar(id, pose);
+    this.before.forEach(({ id }, index) => {
+      const here = replay.parkedCar(index, pose);
       ecs.requireComponent(id, ActiveComponent).active = here;
-      if (!here) continue;
+      if (!here) return;
       const car = ecs.requireComponent(id, ParkedCarComponent);
       car.parked = true;
       car.leavingSec = pose.driving ? 0 : -1;
       this.place(ecs.requireComponent(id, KinematicBodyComponent), pose);
-    }
+    });
   }
 
   public end(ecs: ECSWorld): void {

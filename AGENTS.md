@@ -326,6 +326,13 @@ skill says something else, these rules win:
   `Swatch` in `parts.tsx`. The replay's controls (`hud/ReplayOverlay.tsx`) are bare on the picture like the HUD.
   Sliders are `hud-slider` with `--done`. No replay camera stands in or behind a wall: `ReplayCameraDirector`
   asks `clearShare` (`game/replayView.ts`), so give a new camera its place before that check.
+  Replays are kept and shared by `src/game/replays/`: `replayFile.ts` packs one (gzip; as text for a phone's share sheet)
+  and reads it back, `ReplayShelf.ts` keeps them in IndexedDB `metro_rush_99_replays`, `shareReplay.ts` shares or saves. A
+  file may come from anybody: whatever is added to a recording goes through the schema in `replayFile.ts` or, for the packed
+  frames, `indexReplayFrames`, and nothing in it may say who drove. A change to the frames' layout raises `FILE_VERSION`
+  and has to keep reading the old ones. Nothing in a recording may be an entity's id. `GameHost.watchReplay` shows one, in
+  its own city; `GameWorld` puts the player's car in costume and `SettingsService.setScene` gives the light and weather of
+  then, both only until it closes. Limits: `content/catalog/replays/default.json` (format `metro-rush/replay-rules`).
   The game sits in a stage (`GameStage.tsx`, `stage.ts`): the window, or on a
   phone held upright the window turned a quarter, so phones always play in
   landscape (tablets, touch laptops and tall desktop windows are never
