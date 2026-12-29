@@ -13,7 +13,7 @@ import { describeEdit, entityName, namesOf } from './editNames';
 import { canTurn, duplicateEntities, entitiesInBox, groupCentre, moveEntities, removeEntities, turnEntities } from './groupEdits';
 import { outlineBounds, placeBar, SelectionBar } from './SelectionBar';
 import { ShortcutList } from './ShortcutList';
-import { gateHandles, gateMission, gateWith, missionGates, PlanGate, resetGate, setGateYaw, turnGate, widenGate } from './gateEdits';
+import { gateHandles, gateMission, gateWith, missionExtras, missionGates, PlanGate, resetGate, setGateYaw, turnGate, widenGate } from './gateEdits';
 import { Inspector } from './Inspector';
 import { missionChoices, populationChoices } from './fieldChoices';
 import { MissionBlocks } from './MissionBlocks';
@@ -1043,6 +1043,7 @@ export function EditorApp() {
       layers,
       missionId,
       gates: missionId ? missionGates(opened.level, opened.bake, missionId) : [],
+      extras: missionId ? missionExtras(opened.level, missionId) : undefined,
       showStreamingCells,
       showRacingLine,
     };

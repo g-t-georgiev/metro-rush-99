@@ -7,6 +7,9 @@ const Look = z.strictObject({
   opacity: Unit.min(0.05).describe('under 1 it is see-through'),
 });
 
+/** One lower than those over the checkpoints. */
+const LowLook = Look.extend({ clearM: Positive.min(3).describe('height of its bar over the road, m') });
+
 /** The gates that stand over a race's checkpoints. The game reads the one with id `default`. */
 export const GateLook = z.strictObject({
   ...header(ContentFormat.GateLook),
@@ -18,5 +21,9 @@ export const GateLook = z.strictObject({
   next: Look.describe('the checkpoint to pass now'),
   after: Look.describe('the one after it, so that the way on shows'),
   finish: Look.describe('the last one, over the checkered bar; also the end of a street race'),
+  bonus: Look.describe('the checkpoint to pass now, when it gives time'),
+  pit: LowLook.describe('a gate that repairs the car'),
+  slalom: LowLook.describe('the slalom gate to drive through now'),
+  slalomAfter: LowLook.describe('the one after it'),
 });
 export type GateLook = z.infer<typeof GateLook>;

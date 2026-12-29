@@ -17,9 +17,12 @@ export interface MissionCounters {
   /** Seconds too far from / too close to the car ahead. */
   tailFarSec: number;
   tailCloseSec: number;
+  /** The slalom gate to pass now, and how many were missed. */
+  slalomNext: number;
+  slalomMissed: number;
 }
 
-export const freshCounters = (): MissionCounters => ({ cargo: 100, stuntScore: 0, escapeClearSec: 0, hiddenSec: 0, foundSec: 0, bustSec: 0, tailFarSec: 0, tailCloseSec: 0 });
+export const freshCounters = (): MissionCounters => ({ cargo: 100, stuntScore: 0, escapeClearSec: 0, hiddenSec: 0, foundSec: 0, bustSec: 0, tailFarSec: 0, tailCloseSec: 0, slalomNext: 0, slalomMissed: 0 });
 
 /** A mission being driven, as its blocks see it. */
 export interface MissionRun {
@@ -29,6 +32,8 @@ export interface MissionRun {
   readonly difficulty: DifficultyTier;
   /** Seconds on the mission's clock. */
   elapsedSec: number;
+  /** Seconds this step cost on top of the time it took. */
+  penaltySec: number;
   /** Things smashed since the start. */
   smashed: number;
   /** Where the car to follow was last step. */

@@ -46,6 +46,7 @@
     "slipstream": "slipstream.wind",
     "horn": "horn.car",
     "checkpoint": "ui.checkpoint",
-    "finish": "ui.finish"
+    "finish": "ui.finish",
+    "missed": "ui.missed"
   }
 }

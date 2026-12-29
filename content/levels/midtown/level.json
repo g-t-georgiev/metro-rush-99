@@ -36112,7 +36112,32 @@
       "at": [771.9, 0, -117.9],
       "yawRad": -2.38,
       "label": "Spring Street Getaway"
-    }
+    },
+    {"kind": "marker", "id": "start-blitz-borrowed-time", "at": [-292.8, 0, 849], "yawRad": -0.594, "label": "Start"},
+    {"kind": "marker", "id": "cp-blitz-borrowed-time-1", "at": [-913, 0, 294.5], "radius": 14, "label": "West Side"},
+    {
+      "kind": "marker",
+      "id": "cp-blitz-borrowed-time-2",
+      "at": [-852.6, 0, -448.9],
+      "radius": 14,
+      "label": "Hill District"
+    },
+    {"kind": "marker", "id": "cp-blitz-borrowed-time-3", "at": [119.5, 0, -412.4], "radius": 14, "label": "North End"},
+    {"kind": "marker", "id": "cp-blitz-borrowed-time-4", "at": [594.5, 0, 181.3], "radius": 14, "label": "East Side"},
+    {"kind": "marker", "id": "cp-blitz-borrowed-time-5", "at": [951.1, 0, 807.6], "radius": 14, "label": "Warehouses"},
+    {
+      "kind": "marker",
+      "id": "pit-blitz-borrowed-time",
+      "at": [-213.6, 0, -579.6],
+      "yawRad": -0.68,
+      "radius": 3.5,
+      "label": "Pit gate"
+    },
+    {"kind": "marker", "id": "start-slalom-westside", "at": [-1344.3, 0, 938.4], "yawRad": -0.492, "label": "Start"},
+    {"kind": "marker", "id": "cones-slalom-westside-near", "at": [-1322.6, 0, 897.9], "label": "First cones"},
+    {"kind": "marker", "id": "cones-slalom-westside-far", "at": [-1220.5, 0, 707.5], "label": "Last cones"},
+    {"kind": "marker", "id": "cp-slalom-westside-turn", "at": [-1206.3, 0, 681.1], "radius": 12, "label": "Turn round"},
+    {"kind": "marker", "id": "cp-slalom-westside-finish", "at": [-1337.7, 0, 926.1], "radius": 12, "label": "Finish"}
   ],
   "missions": [
     {
@@ -36295,6 +36320,43 @@
       "start": "start-fragile-freight",
       "checkpoints": [],
       "timeLimitSec": 300
+    },
+    {
+      "id": "blitz-borrowed-time",
+      "title": "Borrowed Time",
+      "subtitle": "The clock starts short. Every green checkpoint adds seconds. The blue gate repairs your car, if you have time for it.",
+      "kind": "blitz",
+      "start": "start-blitz-borrowed-time",
+      "checkpoints": [
+        "cp-blitz-borrowed-time-1",
+        "cp-blitz-borrowed-time-2",
+        "cp-blitz-borrowed-time-3",
+        "cp-blitz-borrowed-time-4",
+        "cp-blitz-borrowed-time-5"
+      ],
+      "timeLimitSec": 66,
+      "timeBonus": [
+        {"at": "cp-blitz-borrowed-time-1", "sec": 66},
+        {"at": "cp-blitz-borrowed-time-2", "sec": 76},
+        {"at": "cp-blitz-borrowed-time-3", "sec": 56},
+        {"at": "cp-blitz-borrowed-time-4", "sec": 56}
+      ],
+      "pits": ["pit-blitz-borrowed-time"]
+    },
+    {
+      "id": "slalom-westside",
+      "title": "West Side Slalom",
+      "subtitle": "Weave between the cones, turn round and come back. Every gate you miss costs three seconds.",
+      "kind": "blitz",
+      "start": "start-slalom-westside",
+      "checkpoints": ["cp-slalom-westside-turn", "cp-slalom-westside-finish"],
+      "timeLimitSec": 60,
+      "slalom": [
+        {"from": "cones-slalom-westside-near", "to": "cones-slalom-westside-far", "gates": 10},
+        {"from": "cones-slalom-westside-far", "to": "cones-slalom-westside-near", "gates": 10}
+      ],
+      "police": "off",
+      "traffic": "off"
     },
     {
       "id": "steps-hot-cargo",

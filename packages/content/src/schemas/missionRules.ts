@@ -9,6 +9,17 @@ export const MissionRules = z.strictObject({
   anyOrder: z
     .strictObject({ switchShare: Unit.describe('the arrow changes to another checkpoint once that is this share of the way to the one it points at') })
     .describe('events whose checkpoints may be taken in any order'),
+  slalom: z
+    .strictObject({
+      missedSec: Positive.describe('a gate missed adds this much to the clock, s'),
+      sideM: NonNegative.describe('each gate stands this far off the middle line, in turn right and left, m; a row can give its own'),
+      openM: Positive.describe('from cone to cone, m; a row can give its own'),
+      streetM: Positive.describe('a car that comes past a gate within this counts as having missed it; further off it is in another street, m'),
+    })
+    .describe('rows of narrow gates between cones'),
+  pit: z
+    .strictObject({ radiusM: Positive.describe('a pit gate without a radius of its own is this wide, m from its middle') })
+    .describe('gates that repair the car and fill its nitro'),
   resultNote: z
     .strictObject({
       minSec: NonNegative.describe('it stays at least this long, s'),

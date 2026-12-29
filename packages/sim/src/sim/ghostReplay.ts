@@ -18,6 +18,8 @@ import type { CityBake } from '../game/cityBake';
 import { createCitySim } from '../game/citySim';
 import { difficultyLevel } from '../game/content/difficulty';
 import { MissionDefinition, MissionManager, playerStartedDriving } from '../game/missions';
+import { servePit } from '../game/pits';
+import { layCones } from '../game/slalomCones';
 import { getVehicleArchetype, isKnownVehicleId, vehicleFitsClass } from '../game/vehicles';
 import { carStateError, loadCarState, saveCarState } from './netCar';
 import { PlayerCar } from './playerCar';
@@ -92,6 +94,7 @@ export function replayRun(rec: RunRecordingDTO, level: ReplayLevel): ReplayResul
   missions.difficulty = rec.difficulty;
   missions.startMissionById(mission.id, 0);
   car.teleport(mission.spawn);
+  layCones(city, mission);
 
   const sampler = new GhostSampler();
   const fwd = vec3.create();
@@ -117,6 +120,7 @@ export function replayRun(rec: RunRecordingDTO, level: ReplayLevel): ReplayResul
       playerStartedDriving(s.throttle, vehicle.forwardSpeedMs),
       vehicle.disabledTimer > 0,
     );
+    if (missions.takePit()) servePit(vehicle);
     car.afterPhysics(SIM_DT);
 
     if (step % KEYFRAME_STEPS === 0) {

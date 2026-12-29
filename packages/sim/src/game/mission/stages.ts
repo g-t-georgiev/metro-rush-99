@@ -1,5 +1,7 @@
-import { type Goal, type Level, missionSteps, type MissionStep, stopsOf } from '@metro/content';
+import { type Goal, type Level, missionSteps, type MissionStep, type SlalomRow, stopsOf, type TimeBonus } from '@metro/content';
 import type { MissionCheckpoint, MissionDefinition } from '../missions';
+import type { PitGate } from '../pits';
+import { slalomGates } from '../slalom';
 
 /** Which step of a mission of several a definition is. */
 export interface StageInfo {
@@ -11,10 +13,24 @@ export interface StageInfo {
   count: number;
 }
 
-/** Looks a level's markers up: a start, and a stop to drive to. */
+/** Looks a level's markers up: a start, a stop to drive to, and a pit gate. */
 export interface MarkerPlaces {
   start(id: string): { x: number; y: number; z: number; yawRad: number };
   stop(id: string): MissionCheckpoint;
+  pit(id: string): PitGate;
+}
+
+/** What stands along a course besides its checkpoints: slalom gates, pit gates and the seconds each checkpoint gives. */
+export function courseExtras(
+  { slalom, pits, bonus }: { slalom?: readonly SlalomRow[]; pits?: readonly string[]; bonus?: readonly TimeBonus[] },
+  checkpoints: readonly string[],
+  places: MarkerPlaces,
+): Pick<MissionDefinition, 'slalom' | 'pits' | 'bonusSec'> {
+  return {
+    ...(slalom ? { slalom: slalomGates(slalom, (id) => places.start(id)) } : {}),
+    ...(pits ? { pits: pits.map((id) => places.pit(id)) } : {}),
+    ...(bonus ? { bonusSec: checkpoints.map((id) => bonus.reduce((sum, b) => sum + (b.at === id ? b.sec : 0), 0)) } : {}),
+  };
 }
 
 /** The kind of one-step mission a step is most like: it gives it its words on the HUD. */
@@ -45,7 +61,8 @@ export function stagesOf(m: Level['missions'][number], places: MarkerPlaces): Mi
   return missionSteps(m)!.map((step, index) => {
     const stops = step.goals.map(stopsOf).find((s) => s.length > 0) ?? [];
     const goal = <T extends Goal['type']>(type: T) => step.goals.find((g): g is Extract<Goal, { type: T }> => g.type === type);
-    const time = step.limits.find((l) => l.type === 'time')?.sec ?? 0;
+    const clock = step.limits.find((l) => l.type === 'time');
+    const time = clock?.sec ?? 0;
     const follow = goal('follow');
     const target = follow && places.start(follow.start);
     return {
@@ -62,6 +79,7 @@ export function stagesOf(m: Level['missions'][number], places: MarkerPlaces): Mi
       tail: follow && target && { prefab: follow.prefab, start: { x: target.x, z: target.z, yawRad: target.yawRad }, speedMs: follow.speedMs, maxDistanceM: follow.maxDistanceM, minDistanceM: follow.minDistanceM },
       spawn: places.start(step.start),
       checkpoints: stops.map((id) => places.stop(id)),
+      ...courseExtras({ slalom: goal('gates')?.slalom, pits: step.scene.pits, bonus: clock?.bonus }, stops, places),
       blocks: step,
       stage: { id: step.id, title: written[index].title, index, count: written.length },
     };

@@ -5,7 +5,7 @@ import type { CityMapLayout } from '@metro/sim/game/cityBake';
 import type { CitySelection } from '../services/CityPreference';
 import type { TelemetrySnapshot } from '../gameWorld';
 import type { PoliceRadioKind } from '@metro/sim/ecs/events';
-import type { MissionKind } from '@metro/sim/game/missions';
+import type { CourseNews, MissionKind } from '@metro/sim/game/missions';
 import { GameEventBus } from './GameEventBus';
 
 export type HostStatus = 'detached' | 'loading' | 'running' | 'context-lost' | 'error';
@@ -37,6 +37,8 @@ export interface GameEventMap {
   /** The world map / fast travel key was pressed in game. */
   WORLD_MAP_REQUESTED: undefined;
   CHECKPOINT_CLEARED: { missionId: string };
+  /** A checkpoint gave time, a slalom gate was missed, or a pit gate repaired the car. */
+  COURSE_NEWS: CourseNews;
   MISSION_COMPLETED: { missionId: string; kind: MissionKind; elapsedSec: number; wonRace: boolean };
   /** A step of a mission is done and saved; the next one runs already. */
   STEP_COMPLETED: { missionId: string; done: string; next: string };

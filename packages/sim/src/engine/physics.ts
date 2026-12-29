@@ -629,7 +629,7 @@ export function raycastWorld(
   return null;
 }
 
-export type PropKind = 'crate' | 'barrel' | 'pole' | 'hydrant' | 'barrier';
+export type PropKind = 'crate' | 'barrel' | 'pole' | 'hydrant' | 'barrier' | 'cone';
 
 export interface DynamicPropBody {
   id: number;
@@ -651,7 +651,7 @@ export interface DynamicPropBody {
   /** True once a rigid joint/anchor constraint has snapped from an impact. */
   jointBroken: boolean;
   tint: [number, number, number, number];
-  /** Not in the city now: neither drawn nor in anyone's way (see roadBarriers.ts). */
+  /** Not in the city now: neither drawn nor in anyone's way (see propStore.ts). */
   stored?: boolean;
 }
 

@@ -44,6 +44,11 @@ export function isRaceMission(m: { kind: string; checkpoints: readonly unknown[]
   return RACE_MISSION_KINDS.includes(m.kind) && m.checkpoints.length > 0;
 }
 
+/** One that can be raced online: a slalom's penalties and a pit gate's repairs are only known to the player's own game. */
+export function racesOnline(m: { kind: string; checkpoints: readonly unknown[]; slalom?: unknown; pits?: unknown }): boolean {
+  return isRaceMission(m) && !m.slalom && !m.pits;
+}
+
 /** `m:ss.s` for a race time. */
 export function formatRaceTime(ms: number): string {
   const tenths = Math.round(Math.max(0, ms) / 100);

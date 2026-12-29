@@ -308,7 +308,7 @@ const SURFACE_MAP: Partial<Record<GroundSurface, { kind: CityBlockRect['kind']; 
   grass: { kind: 'park', color: '#2e7d32', material: 'grass' },
   plaza: { kind: 'plaza', color: '#64748b', material: 'paving' },
 };
-const PROP_KINDS: Record<string, PropKind> = { crate: 'crate', barrel: 'barrel', pole: 'pole', hydrant: 'hydrant', barrier: 'barrier' };
+const PROP_KINDS: Record<string, PropKind> = { crate: 'crate', barrel: 'barrel', pole: 'pole', hydrant: 'hydrant', barrier: 'barrier', cone: 'cone' };
 
 /**
  * One road node per intersection, linked to its grid neighbours. Where a river

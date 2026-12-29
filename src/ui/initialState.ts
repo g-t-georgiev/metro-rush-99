@@ -91,6 +91,8 @@ export const INITIAL_TELEMETRY: TelemetrySnapshot = {
     timeRemainingSec: CITY_MISSIONS[0].timeLimitSec,
     elapsedSec: 0,
     otherTargets: [],
+    targetBonusSec: 0,
+    pits: [],
     targetPosition: CITY_MISSIONS[0].checkpoints[0]
       ? { x: CITY_MISSIONS[0].checkpoints[0].x, y: 0, z: CITY_MISSIONS[0].checkpoints[0].z }
       : null,

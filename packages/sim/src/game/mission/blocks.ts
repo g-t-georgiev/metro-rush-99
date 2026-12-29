@@ -18,6 +18,8 @@ export function stepOf(m: MissionDefinition): MissionStep | null {
         start: 'start',
         checkpoints: m.checkpoints.map((_, i) => String(i)),
         timeLimitSec: m.timeLimitByTier ?? m.timeLimitSec,
+        timeBonus: m.bonusSec?.flatMap((sec, i) => (sec > 0 ? [{ at: String(i), sec }] : [])),
+        pits: m.pits?.map((_, i) => String(i)),
         laps: m.laps,
         rivals: m.hasRivals,
         carClass: m.carClass,
@@ -27,6 +29,7 @@ export function stepOf(m: MissionDefinition): MissionStep | null {
         escapeSec: m.escapeSec,
         police: m.police,
         policeShift: m.policeShift,
+        traffic: m.traffic,
         arrest: m.arrest,
         targetScore: m.targetScore,
         tail: tail && { ...tail, start: 'tail-start' },
@@ -43,6 +46,9 @@ export function goalOf<T extends GoalType>(m: MissionDefinition, type: T): Extra
 export function limitOf<T extends LimitType>(m: MissionDefinition, type: T): Extract<Limit, { type: T }> | null {
   return (stepOf(m)?.limits.find((l) => l.type === type) as Extract<Limit, { type: T }> | undefined) ?? null;
 }
+
+/** Whether the player has the streets to themselves while the mission runs. */
+export const noTraffic = (m: MissionDefinition): boolean => stepOf(m)?.scene.traffic === 'off';
 
 /** Whether the level's circuit barriers are up while the mission runs. */
 export const closesStreets = (m: MissionDefinition): boolean => stepOf(m)?.scene.streets === 'closed';

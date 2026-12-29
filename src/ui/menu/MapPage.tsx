@@ -16,6 +16,7 @@ import type { CityMapLayout } from '@metro/sim/game/cityBake';
 import { useGameEvent, useGameWorld } from '../../hooks';
 import { useTelemetry } from '../useTelemetry';
 import { HUD_COLORS } from '../hud/hudPainter';
+import { drawPitMark } from '../minimap/pitMark';
 import { drawRacerMark } from '../minimap/racerMark';
 import { getStage, rectOnStage, toStage, useStage } from '../stage';
 import { LockNote } from './LockNote';
@@ -517,6 +518,12 @@ export function MapPage({ onDrive }: { onDrive: () => void }) {
       ctx.beginPath();
       ctx.arc(p.x, p.y, 4.5, 0, Math.PI * 2);
       ctx.stroke();
+    }
+
+    // Gates that repair the car
+    for (const pit of t.mission.pits) {
+      const p = toPx(pit.x, pit.z);
+      drawPitMark(ctx, p.x, p.y, 6);
     }
 
     // The cars the player races

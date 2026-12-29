@@ -14,7 +14,7 @@ const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? on
 function goalText(goal: Goal): string {
   switch (goal.type) {
     case 'gates':
-      return `Drive through ${count(goal.checkpoints.length, 'checkpoint')} ${goal.order === 'any' ? 'in any order, the last one last' : 'in order'}${goal.laps > 1 ? `, ${goal.laps} laps` : ''}`;
+      return `Drive through ${count(goal.checkpoints.length, 'checkpoint')} ${goal.order === 'any' ? 'in any order, the last one last' : 'in order'}${goal.laps > 1 ? `, ${goal.laps} laps` : ''}${goal.slalom ? `, with ${count(goal.slalom.reduce((n, row) => n + row.gates, 0), 'slalom gate')} (${MISSION_RULES.slalom.missedSec} s for each one missed)` : ''}`;
     case 'smash':
       return `Smash ${count(goal.count, 'thing')}`;
     case 'stunts':
@@ -31,11 +31,7 @@ function goalText(goal: Goal): string {
 function limitText(limit: Limit): string {
   switch (limit.type) {
     case 'time':
-      return typeof limit.sec === 'number'
-        ? `${limit.sec} s, scaled by difficulty`
-        : Object.entries(limit.sec)
-            .map(([tier, sec]) => `${tier} ${sec} s`)
-            .join(', ');
+      return `${typeof limit.sec === 'number' ? `${limit.sec} s, scaled by difficulty` : Object.entries(limit.sec).map(([tier, sec]) => `${tier} ${sec} s`).join(', ')}${limit.bonus ? `; ${count(limit.bonus.length, 'checkpoint')} ${limit.bonus.length === 1 ? 'adds' : 'add'} ${limit.bonus.reduce((sum, b) => sum + b.sec, 0)} s in all` : ''}`;
     case 'wreck':
       return `A wreck ends it (${limit.result})`;
     case 'cargo':
@@ -61,6 +57,8 @@ export function stepWords({ goals, need, limits, scene, car }: MissionStep): { g
   if (scene.police === 'hunt') out.push('police hunt the player');
   if (scene.policeShift !== 0) out.push(`police ${count(Math.abs(scene.policeShift), 'level')} ${scene.policeShift > 0 ? 'harder' : 'easier'}`);
   if (scene.freshProps) out.push('everything breakable put back');
+  if (scene.traffic === 'off') out.push('no other traffic');
+  if (scene.pits) out.push(count(scene.pits.length, 'pit gate'));
   if (car.class) out.push(`${car.class} cars only`);
   return { goals: words(goals, goalText), anyGoal: need === 'any' && goals.length > 1, limits: words(limits, limitText), scene: out };
 }

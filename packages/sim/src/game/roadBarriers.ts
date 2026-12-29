@@ -1,9 +1,7 @@
-import { ContentFormat } from '@metro/content';
-import { quat, vec3 } from '../engine/math';
-import { raycastWorld, type DynamicPropBody, type StaticCollider } from '../engine/physics';
+import { raycastWorld, type StaticCollider } from '../engine/physics';
 import type { CitySim } from './citySim';
-import { GAME_CONTENT } from './content/catalog';
 import type { RoadblockSite, RoadblockSlot } from './policeTactics';
+import { PropStore } from './propStore';
 import type { CarSize } from './roadblockShape';
 
 /*
@@ -24,7 +22,6 @@ const OFF_CAR_M = 0.2;
 const LOOK_STEP_M = 0.25;
 /** A wall this high stops a car. */
 const BUMPER_Y_M = 0.5;
-const UP = vec3.create(0, 1, 0);
 
 export interface BarrierPose {
   x: number;
@@ -114,91 +111,17 @@ export function groundBeside(city: Pick<CitySim, 'spatialGrid' | 'getSurfaceAt' 
 }
 
 /** The city's store of police barriers. */
-export class RoadBarriers {
-  public readonly size: Readonly<{ widthM: number; depthM: number }>;
-  /** All of them, `stored` or out on the street; they are among the city's props. */
-  public readonly props: readonly DynamicPropBody[];
+export class RoadBarriers extends PropStore {
   private next = 0;
 
   constructor(firstId: number) {
-    const prefab = GAME_CONTENT.get(ContentFormat.Structure, PREFAB_ID);
-    if (!prefab?.size || !prefab.breakable) throw new Error(`No breakable prop "${PREFAB_ID}" with a size in content/catalog/structures/`);
-    const [width, height, depth] = prefab.size;
-    const { mass, radius = Math.hypot(width, depth) / 2 } = prefab.breakable;
-    this.size = { widthM: width, depthM: depth };
-    this.props = Array.from({ length: IN_STORE }, (_, i): DynamicPropBody => ({
-      id: firstId + i,
-      kind: 'barrier',
-      position: vec3.create(0, height / 2, 0),
-      prevPosition: vec3.create(0, height / 2, 0),
-      homePosition: vec3.create(0, height / 2, 0),
-      rotation: quat.identity(),
-      prevRotation: quat.identity(),
-      homeRotation: quat.identity(),
-      velocity: vec3.create(0, 0, 0),
-      angularVelocity: vec3.create(0, 0, 0),
-      halfExtents: { x: width / 2, y: height / 2, z: depth / 2 },
-      radius,
-      mass,
-      hitOnce: false,
-      jointBroken: false,
-      tint: [1, 1, 1, 1],
-      stored: true,
-    }));
+    super(PREFAB_ID, 'barrier', IN_STORE, firstId);
   }
 
-  /** Stands barriers at these places, as many as are in store. */
-  public setOut(poses: readonly BarrierPose[]): void {
-    let i = 0;
-    for (const p of this.props) {
-      if (i === poses.length) return;
-      if (!p.stored) continue;
-      const { x, z, yawRad } = poses[i++];
-      vec3.set(p.homePosition, x, p.halfExtents.y, z);
-      quat.fromAxisAngle(p.homeRotation, UP, yawRad);
-      vec3.copy(p.position, p.homePosition);
-      vec3.copy(p.prevPosition, p.homePosition);
-      quat.copy(p.rotation, p.homeRotation);
-      quat.copy(p.prevRotation, p.homeRotation);
-      vec3.set(p.velocity, 0, 0, 0);
-      vec3.set(p.angularVelocity, 0, 0, 0);
-      p.hitOnce = false;
-      p.jointBroken = false;
-      p.stored = false;
-    }
-  }
-
-  /** Takes one barrier back into store unless the player sees it; called every step, it gets them all. */
+  /** Takes one back into store unless the player sees it; called every step, it gets them all. */
   public clearUnseen(inView: (x: number, z: number) => boolean): void {
     this.next = (this.next + 1) % this.props.length;
     const p = this.props[this.next];
     if (!p.stored && !inView(p.position.x, p.position.z)) p.stored = true;
-  }
-
-  /** Notes which are out and where, for a rewind; `out` is reused. */
-  public keep(out: number[]): void {
-    this.props.forEach((p, i) => {
-      out[i * 5] = p.stored ? 1 : 0;
-      out[i * 5 + 1] = p.homePosition.x;
-      out[i * 5 + 2] = p.homePosition.z;
-      out[i * 5 + 3] = p.homeRotation.y;
-      out[i * 5 + 4] = p.homeRotation.w;
-    });
-  }
-
-  /** Has them out, and in store, as noted. Where each lies is for the props' own rewind. */
-  public putBack(was: readonly number[]): void {
-    this.props.forEach((p, i) => {
-      p.stored = was[i * 5] === 1;
-      p.homePosition.x = was[i * 5 + 1];
-      p.homePosition.z = was[i * 5 + 2];
-      p.homeRotation.y = was[i * 5 + 3];
-      p.homeRotation.w = was[i * 5 + 4];
-    });
-  }
-
-  /** Takes them all back at once, for a fresh start. */
-  public clear(): void {
-    for (const p of this.props) p.stored = true;
   }
 }

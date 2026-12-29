@@ -782,6 +782,15 @@ export function* cityWorldSteps(
     ]),
   );
 
+  const coneMesh = renderer.uploadMesh(
+    mergePlacedMeshes([
+      { mesh: createBoxMesh(0.44, 0.06, 0.44, [0.12, 0.12, 0.13]), x: 0, y: -0.35, z: 0 },
+      { mesh: createCylinderMesh(0.1, 0.17, 0.3, 8, [0.95, 0.36, 0.06]), x: 0, y: -0.17, z: 0 },
+      { mesh: createCylinderMesh(0.07, 0.1, 0.16, 8, [0.95, 0.95, 0.95]), x: 0, y: 0.06, z: 0 },
+      { mesh: createCylinderMesh(0.03, 0.07, 0.24, 8, [0.95, 0.36, 0.06]), x: 0, y: 0.26, z: 0 },
+    ]),
+  );
+
   const seeds = bake.props;
   const { props } = sim;
 
@@ -791,6 +800,7 @@ export function* cityWorldSteps(
   const poleBatch = renderer.createInstancedBatch(poleMesh, textures.white, countOf('pole'));
   const hydrantBatch = renderer.createInstancedBatch(hydrantMesh, textures.hydrantRed, countOf('hydrant'));
   const barrierBatch = renderer.createInstancedBatch(barrierMesh, textures.white, props.filter((p) => p.kind === 'barrier').length);
+  const coneBatch = renderer.createInstancedBatch(coneMesh, textures.white, props.filter((p) => p.kind === 'cone').length);
 
   const tmpPos = vec3.create();
   const tmpRot = quat.identity();
@@ -803,6 +813,7 @@ export function* cityWorldSteps(
     let pi = 0;
     let hi = 0;
     let ri = 0;
+    let ni = 0;
     for (let i = 0; i < props.length; i++) {
       const p = props[i];
       if (p.stored) continue;
@@ -813,6 +824,7 @@ export function* cityWorldSteps(
       else if (p.kind === 'barrel') renderer.setInstanceTransform(barrelBatch, bi++, tmpMat, p.tint);
       else if (p.kind === 'pole') renderer.setInstanceTransform(poleBatch, pi++, tmpMat, p.tint);
       else if (p.kind === 'hydrant') renderer.setInstanceTransform(hydrantBatch, hi++, tmpMat, p.tint);
+      else if (p.kind === 'cone') renderer.setInstanceTransform(coneBatch, ni++, tmpMat, p.tint);
       else renderer.setInstanceTransform(barrierBatch, ri++, tmpMat, p.tint);
     }
     renderer.uploadInstancedBatch(crateBatch, ci);
@@ -820,6 +832,7 @@ export function* cityWorldSteps(
     renderer.uploadInstancedBatch(poleBatch, pi);
     renderer.uploadInstancedBatch(hydrantBatch, hi);
     renderer.uploadInstancedBatch(barrierBatch, ri);
+    renderer.uploadInstancedBatch(coneBatch, ni);
   };
   updatePropInstances(1);
 
@@ -1250,6 +1263,7 @@ export function* cityWorldSteps(
       poleBatch,
       hydrantBatch,
       barrierBatch,
+      coneBatch,
       signalPostBatch,
       signalBatch,
       crosswalkBatch,

@@ -9,7 +9,7 @@ import {
 } from '../kinds';
 import { missionMarkers, missionSteps, stepClashes, stepListFaults } from '../missionPlan';
 import { Finite, header, Id, NonNegative, Positive, Vec3 } from './common';
-import { ARREST_RESULTS, GATE_ORDERS, POLICE_ORDERS, PoliceShift, TimeLimit, WrittenStep } from './missionBlocks';
+import { ARREST_RESULTS, GATE_ORDERS, POLICE_ORDERS, PoliceShift, SlalomRow, TimeBonus, TimeLimit, TRAFFIC_ORDERS, WrittenStep } from './missionBlocks';
 import { STRUCTURE_KINDS } from './structure';
 
 /** A structure prefab placed in the level. */
@@ -148,6 +148,9 @@ export const LevelEntity = z.union([
 
 const Weighted = z.strictObject({ prefab: Id, weight: Positive.default(1) });
 
+/** Missions whose goal is to drive through checkpoints. */
+const GATE_KINDS: ReadonlySet<string> = new Set(['blitz', 'checkpoint', 'circuit', 'delivery']);
+
 const Mission = z.strictObject({
   id: Id,
   title: z.string().min(1).max(60),
@@ -178,6 +181,14 @@ const Mission = z.strictObject({
   policeShift: PoliceShift.optional(),
   /** What being caught by the police leads to; left out, an escape is failed and nothing else has arrests. */
   arrest: z.enum(['off', ...ARREST_RESULTS]).optional(),
+  /** Races: rows of narrow gates between cones, on the way to the checkpoints. */
+  slalom: z.array(SlalomRow).min(1).optional(),
+  /** Checkpoints that add seconds to the time limit. */
+  timeBonus: z.array(TimeBonus).min(1).optional(),
+  /** Markers of gates that repair the car and fill its nitro; nobody has to drive through them. */
+  pits: z.array(Id).min(1).optional(),
+  /** `off`: nobody else drives in the streets meanwhile. */
+  traffic: z.enum(TRAFFIC_ORDERS).optional(),
   /** Stunt: points to reach. */
   targetScore: Positive.int().optional(),
   /** Tail: the car to follow; it drives the mission's checkpoints in order from its own start marker. */
@@ -373,6 +384,10 @@ export function checkLevelReferences(level: Level): LevelReferenceIssue[] {
     });
     if (mission.kind === 'circuit' && !mission.laps) {
       issues.push({ path: ['missions', i, 'laps'], message: 'circuit missions need "laps"' });
+    }
+    if (mission.slalom && !GATE_KINDS.has(mission.kind)) issues.push({ path: ['missions', i, 'slalom'], message: `a ${mission.kind} mission has no slalom` });
+    for (const id of new Set(missionMarkers({ ...mission, checkpoints: [], tail: undefined, steps: undefined }).slice(1))) {
+      if (!markers.has(id)) issues.push({ path: ['missions', i], message: `no marker "${id}"` });
     }
     if (mission.kind === 'rampage' && !mission.targetSmashCount) {
       issues.push({ path: ['missions', i, 'targetSmashCount'], message: 'rampage missions need "targetSmashCount"' });

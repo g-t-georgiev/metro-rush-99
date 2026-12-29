@@ -1,7 +1,7 @@
 import { ContentFormat } from '@metro/content';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import type { CarClass } from '@metro/content';
-import { isRaceMission } from '@metro/shared';
+import { isRaceMission, racesOnline } from '@metro/shared';
 import { GateRules, RaceCourse, raceCourse } from '@metro/sim/game/raceGates';
 import { bakedLevel } from '../content/bakedLevels';
 import { freeRoamOf, MissionKind, missionsFromLevel } from '@metro/sim/game/missions';
@@ -16,6 +16,8 @@ export interface RaceTrack {
   /** A class race: only cars of this class may be ready. */
   carClass?: CarClass;
   checkpoints: ReadonlyArray<{ x: number; z: number; radius: number; gate?: GateRules }>;
+  /** Not to be raced online (`racesOnline`), only driven alone. */
+  solo?: boolean;
   /** Its gates, by the same roads the clients' missions use; worked out from the checkpoints alone when left out. */
   course?: RaceCourse;
   spawn: { x: number; y: number; z: number; yawRad: number };
@@ -41,6 +43,7 @@ export const contentRaceTrack: RaceTrackLookup = (levelId, missionId) => {
     kind: m.kind,
     laps: Math.max(1, m.laps ?? 1),
     ...(m.carClass ? { carClass: m.carClass } : {}),
+    ...(isRaceMission(m) && !racesOnline(m) ? { solo: true } : {}),
     checkpoints: m.checkpoints.map(({ x, z, radius, gate }) => ({ x, z, radius, ...(gate ? { gate } : {}) })),
     ...(isRaceMission(m) ? { course: raceCourse(m, bakedLevel(level).roadGraph) } : {}),
     spawn: { ...m.spawn },

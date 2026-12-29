@@ -9,7 +9,9 @@ import { type BestRuns, GateRun } from './mission/gateRun';
 import { goalJudge } from './mission/goals';
 import { freshCounters, type MissionCounters, type MissionMoment, type MissionRun } from './mission/judge';
 import { limitJudge } from './mission/limits';
-import { type StageInfo, stagesOf, timeLimits } from './mission/stages';
+import { courseExtras, type StageInfo, stagesOf, timeLimits } from './mission/stages';
+import { pitAt, type PitGate } from './pits';
+import type { SlalomGate } from './slalom';
 import type { GateProgress, GateRules, GateTimes, RaceCourse } from './raceGates';
 
 export { ESCAPE_BUST_SEC, TAIL_LOST_SEC, TAIL_SPOTTED_SEC } from './mission/limits';
@@ -57,6 +59,14 @@ export interface MissionDefinition {
   tail?: { prefab: string; start: { x: number; z: number; yawRad: number }; speedMs: number; maxDistanceM: number; minDistanceM: number };
   spawn: { x: number; y: number; z: number; yawRad: number };
   checkpoints: MissionCheckpoint[];
+  /** Seconds each checkpoint adds to the time limit, by its number. */
+  bonusSec?: readonly number[];
+  /** Narrow gates between cones on the way; each one missed costs seconds. */
+  slalom?: readonly SlalomGate[];
+  /** Gates that repair the car, for whoever wants. */
+  pits?: readonly PitGate[];
+  /** `off`: nobody else drives in the streets. */
+  traffic?: Scene['traffic'];
   /** A mission of several steps: each as a definition of its own, driven in this order. */
   stages?: readonly MissionDefinition[];
   /** Which step this is, on one of those `stages`. */
@@ -106,6 +116,9 @@ export interface MissionObjectiveHud {
   danger: boolean;
 }
 
+/** Something happened on the course that the player is told: a checkpoint gave time, a slalom gate was passed or missed, the car was repaired. */
+export type CourseNews = { what: 'bonus'; sec: number } | { what: 'slalom' } | { what: 'missed'; gates: number; sec: number } | { what: 'pit' };
+
 /** The time at the gate just passed, against the best run so far. */
 export interface GateSplitHud {
   /** Gates passed so far, over all laps. */
@@ -143,6 +156,10 @@ export interface MissionHudState {
   otherTargets: readonly Readonly<{ x: number; z: number }>[];
   targetRadius: number;
   targetLabel: string;
+  /** Seconds the target gives. */
+  targetBonusSec: number;
+  /** Pit gates of the event. */
+  pits: readonly Readonly<{ x: number; z: number }>[];
   distanceMeters: number;
   bearingRad: number;
   smashGoal: number;
@@ -220,6 +237,10 @@ export function missionsFromLevel(level: Level): MissionDefinition[] {
         const cp = marker(m.id, id);
         return { x: cp.at[0], z: cp.at[2], radius: cp.radius ?? DEFAULT_CHECKPOINT_RADIUS_M, label: cp.label ?? id, ...(cp.gate ? { gate: cp.gate } : {}) };
       },
+      pit: (id: string): PitGate => {
+        const { at, yawRad, radius = MISSION_RULES.pit.radiusM } = marker(m.id, id);
+        return { x: at[0], z: at[2], yawRad, radius };
+      },
     };
     const stages = stagesOf(m, places);
     const tailStart = m.tail ? marker(m.id, m.tail.start) : null;
@@ -253,6 +274,8 @@ export function missionsFromLevel(level: Level): MissionDefinition[] {
           : undefined,
       spawn: places.start(m.start),
       checkpoints: stages ? stages.flatMap((s) => s.checkpoints) : m.checkpoints.map(places.stop),
+      ...courseExtras({ slalom: m.slalom, pits: m.pits, bonus: m.timeBonus }, m.checkpoints, places),
+      ...(m.traffic ? { traffic: m.traffic } : {}),
       ...(stages ? { stages } : {}),
     };
   });
@@ -324,6 +347,11 @@ export class MissionManager {
   /** The step to begin a mission of several at (its id): the first one not finished yet, for whoever keeps that. */
   public resumeAt: ((mission: MissionDefinition) => string | null) | null = null;
   private enteredStep = false;
+  /** Something to tell the player, as it happens. */
+  public onCourseNews: ((news: CourseNews) => void) | null = null;
+  /** The pit gate the player is in, -1 for none; null where that is not known yet, so it does nothing. */
+  private pit: number | null = null;
+  private pitDue = false;
 
   /** Where the current mission is: staged, running, won or lost. */
   public get state(): 'idle' | 'active' | 'completed' | 'failed' {
@@ -409,6 +437,16 @@ export class MissionManager {
     return Math.round(mission.timeLimitSec * difficultyLevel(this.difficulty).timeFactor);
   }
 
+  /** The time limit with what the checkpoints passed so far have added; 0 for none. */
+  private timeAllowed(mission: MissionDefinition): number {
+    const limit = this.getDifficultyTimeLimit(mission);
+    return limit > 0 && mission.bonusSec ? this.gates.order.reduce((sum, gate) => sum + this.bonusAt(mission, gate), limit) : limit;
+  }
+
+  private bonusAt({ bonusSec }: MissionDefinition, gate: number): number {
+    return Math.round((bonusSec?.[gate] ?? 0) * difficultyLevel(this.difficulty).timeFactor);
+  }
+
   public startMissionById(id: string, currentPropsSmashed: number): MissionDefinition {
     this.goTo(this.events.findIndex((m) => m.id === id));
     return this.restartCurrentMission(currentPropsSmashed);
@@ -438,6 +476,26 @@ export class MissionManager {
     return entered;
   }
 
+  /** True once after the player drove into a pit gate: whoever steps the car repairs it. */
+  public takePit(): boolean {
+    const due = this.pitDue;
+    this.pitDue = false;
+    return due;
+  }
+
+  /** The next `count` slalom gates to drive through. */
+  public slalomAhead(count: number): readonly SlalomGate[] {
+    const { slalom } = this.current;
+    const { slalomNext } = this.counters;
+    return slalom && this.eventRunning ? slalom.slice(slalomNext, slalomNext + count) : [];
+  }
+
+  /** The steps after the one being driven, in a mission of several. */
+  public get laterSteps(): readonly MissionDefinition[] {
+    const { id, stage } = this.current;
+    return stage ? (this.events.find((m) => m.id === id)?.stages?.slice(stage.index + 1) ?? []) : [];
+  }
+
   /** The player tries again: from the start, or from that of the step they failed. A mission done to the end begins anew. */
   public retry(currentPropsSmashed: number): MissionDefinition {
     const { id, stage } = this.current;
@@ -449,6 +507,8 @@ export class MissionManager {
   public restartCurrentMission(currentPropsSmashed: number): MissionDefinition {
     const mission = this.getCurrentMission();
     this.enteredStep = false;
+    this.pit = null;
+    this.pitDue = false;
     this.gates.reset();
     this.elapsedSec = 0;
     this.baselineSmashed = currentPropsSmashed;
@@ -506,6 +566,8 @@ export class MissionManager {
     this.failReason = s.failReason ?? (s.status === 'failed' ? 'time' : null);
     this.gates.restore(this.current, s.checkpointIndex, s.currentLap, s.status === 'completed', s.splits ? { splits: s.splits, order: s.gateOrder } : null);
     this.elapsedSec = s.elapsedSec;
+    this.pit = null;
+    this.pitDue = false;
     this.baselineSmashed = s.baselineSmashed;
     this.lastSmashCount = s.lastSmashCount;
     this.racePosition = s.racePosition;
@@ -558,16 +620,24 @@ export class MissionManager {
 
     const now: MissionMoment = { pos: playerPos, dt, fromSec: this.elapsedSec, world };
     this.elapsedSec += dt;
-    const allowed = this.getDifficultyTimeLimit(mission);
-    const late = allowed > 0 && this.elapsedSec >= allowed;
+    const allowed = this.timeAllowed(mission);
     const goals = step.goals.map((goal) => ({ goal, judge: goalJudge(goal) }));
     // Once the time is up, only a finish line crossed within this very step still counts.
-    if (late && !goals.some(({ judge }) => judge.timed)) {
+    if (allowed > 0 && this.elapsedSec >= allowed && !goals.some(({ judge }) => judge.timed)) {
       this.fail('time');
       return;
     }
 
+    const inPit = pitAt(mission.pits, playerPos.x, playerPos.z);
+    if (inPit >= 0 && this.pit !== null && inPit !== this.pit) {
+      this.pitDue = true;
+      this.onCourseNews?.({ what: 'pit' });
+    }
+    this.pit = inPit;
+
     const run = this.run(mission);
+    const { slalomNext, slalomMissed } = this.counters;
+    const gatesBefore = this.gates.order.length;
     for (const { judge } of goals) judge.watch?.(run, now);
     this.tailPos = run.tailPos;
     const reasons = step.limits.flatMap((limit) => limitJudge(limit)?.broken(limit, run, now) ?? []);
@@ -579,13 +649,26 @@ export class MissionManager {
     const times = goals.map(({ goal, judge }) => judge.reached(goal, run, now));
     const reached = times.filter((time) => time !== null);
     const doneAt = reached.length === times.length ? Math.max(...reached) : step.need === 'any' && reached.length > 0 ? Math.min(...reached) : null;
-    if (doneAt !== null && !(late && doneAt >= allowed)) {
+    this.elapsedSec += run.penaltySec;
+    this.tellNews(mission, slalomNext, slalomMissed, gatesBefore);
+    // The checkpoints passed in this step may have given time.
+    const until = this.timeAllowed(mission) || Infinity;
+    if (doneAt !== null && doneAt < until) {
       this.elapsedSec = doneAt;
       const won = !mission.hasRivals || this.racePosition === 1 || !goals.some(({ judge }) => judge.raced);
       const next = won ? this.stepAfter(mission) : null;
       if (next) this.goOn(mission, next);
       else this.complete(mission, won);
-    } else if (late) this.fail('time');
+    } else if (this.elapsedSec >= until) this.fail('time');
+  }
+
+  private tellNews(mission: MissionDefinition, slalomNext: number, slalomMissed: number, gatesBefore: number): void {
+    if (!this.onCourseNews) return;
+    const missed = this.counters.slalomMissed - slalomMissed;
+    if (missed > 0) this.onCourseNews({ what: 'missed', gates: missed, sec: missed * MISSION_RULES.slalom.missedSec });
+    else if (this.counters.slalomNext > slalomNext) this.onCourseNews({ what: 'slalom' });
+    const sec = this.gates.order.slice(gatesBefore).reduce((sum, gate) => sum + this.bonusAt(mission, gate), 0);
+    if (sec > 0 && !this.gates.progress.finished) this.onCourseNews({ what: 'bonus', sec });
   }
 
   /** The current run as its blocks see it. */
@@ -596,6 +679,7 @@ export class MissionManager {
       counters: this.counters,
       difficulty: this.difficulty,
       elapsedSec: this.elapsedSec,
+      penaltySec: 0,
       smashed: this.lastSmashCount - this.baselineSmashed,
       tailPos: this.tailPos,
     };
@@ -644,7 +728,7 @@ export class MissionManager {
       bearingRad = angleToTarget - carHeading;
     }
 
-    const effectiveLimit = this.getDifficultyTimeLimit(mission);
+    const effectiveLimit = this.timeAllowed(mission);
     const timeRemainingSec =
       effectiveLimit > 0 ? Math.max(0, effectiveLimit - this.elapsedSec) : 0;
 
@@ -665,6 +749,8 @@ export class MissionManager {
       targetPosition,
       otherTargets: this.otherTargets,
       targetRadius: cp?.radius ?? 0,
+      targetBonusSec: cp ? this.bonusAt(mission, mission.checkpoints.indexOf(cp)) : 0,
+      pits: this.eventRunning ? (mission.pits ?? []) : [],
       targetLabel: cp?.label ?? (goals.length === 0 ? 'Free Roam' : 'Complete'),
       distanceMeters,
       bearingRad,

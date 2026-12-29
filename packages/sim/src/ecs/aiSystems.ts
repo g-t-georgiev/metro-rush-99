@@ -1,6 +1,7 @@
 import { runKey } from '../game/mission/stages';
 import { CAR_LAMPS } from '../game/content/carLamps';
 import { MISSION_RULES } from '../game/content/missionRules';
+import { noTraffic } from '../game/mission/blocks';
 import type { DifficultyTier, TrafficProfile } from '@metro/content';
 import { DEFAULT_DIFFICULTY } from '@metro/content';
 import { difficultyLevel } from '../game/content/difficulty';
@@ -580,9 +581,11 @@ export class TrafficAISystem extends System {
       ring.velocityBiasMaxM,
     );
 
-    let activeQuota = Math.round(agents.length * clamp(this.density, 0, 1));
+    const cleared = missionRes?.manager.eventRunning && noTraffic(missionRes.manager.getCurrentMission());
+    const density = cleared ? 0 : this.density;
+    let activeQuota = Math.round(agents.length * clamp(density, 0, 1));
     if (useSpatialBubble) {
-      if (this.density <= 0.001) {
+      if (density <= 0.001) {
         activeQuota = 0;
       } else {
         const zoneFactor = computeZoneDensityFactor(nodes, this.bubbleCenter.x, this.bubbleCenter.z);
@@ -592,7 +595,7 @@ export class TrafficAISystem extends System {
           : 1.0;
         activeQuota = computeDynamicTrafficQuota({
           poolSize: agents.length,
-          baseDensity: this.density,
+          baseDensity: density,
           zoneDensityFactor: zoneFactor,
           timeOfDay: this.timeOfDay,
           frameBudgetScale: this.frameBudgetScale,
