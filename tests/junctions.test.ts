@@ -11,7 +11,7 @@ const NOSE_M = 2.4;
 
 describe.each(['midtown', 'chicago'])('junctions of %s', (id) => {
   const bake = bakeLevel(getLevel(id), GAME_CONTENT);
-  const { nodes, edges = [], crosswalks = [] } = bake.roadGraph;
+  const { nodes, edges = [], crosswalks = [], stopLines = [] } = bake.roadGraph;
   const roads = junctionRoads(nodes, edges);
 
   test('every light drivers stop for can be seen from their road', () => {
@@ -40,7 +40,11 @@ describe.each(['midtown', 'chicago'])('junctions of %s', (id) => {
       if (!isSignalized(node)) continue;
       const heads = bake.signalHeads.filter((h) => h.node === node);
       const waysIn = (roads.get(node.id) ?? []).filter((r) => !(r.edge.oneWay && r.edge.a === node.id));
-      const faces = (h: (typeof heads)[number], r: (typeof waysIn)[number]) => Math.sin(h.yawRad!) * r.ux + Math.cos(h.yawRad!) * r.uz > facing;
+      // As the road runs where they wait: it may bend just before the junction.
+      const faces = (h: (typeof heads)[number], r: (typeof waysIn)[number]) => {
+        const { ux, uz } = r.at(r.mouthM + 8) ?? r;
+        return Math.sin(h.yawRad!) * ux + Math.cos(h.yawRad!) * uz > facing;
+      };
       const at = `(${Math.round(node.x)}, ${Math.round(node.z)})`;
       lights += heads.length;
       for (const h of heads) if (!waysIn.some((r) => faces(h, r))) away.push(at);
@@ -66,35 +70,20 @@ describe.each(['midtown', 'chicago'])('junctions of %s', (id) => {
 
   test('cars stop behind the line, the line is before the crossing, and it lies on the road', () => {
     const wrong: string[] = [];
-    let bars = 0;
-    for (const { node, span, stopBar } of crosswalks) {
-      if (!stopBar) continue;
-      bars++;
-      const mid = (p: { a: { x: number; z: number }; b: { x: number; z: number } }) => ({ x: (p.a.x + p.b.x) / 2, z: (p.a.z + p.b.z) / 2 });
-      const bar = mid(stopBar);
-      const walk = mid(span);
-      const road = (roads.get(node.id) ?? []).find((r) => {
-        const at = r.at(r.mouthM + 3.5);
-        return at !== null && Math.hypot(at.x - walk.x, at.z - walk.z) < 0.01;
-      })!;
-      const approach = bake.roadGraph.approaches!.get(road.to * 1_000_003 + node.id)!;
+    for (const { node, from, a, b } of stopLines) {
+      const road = roads.get(node.id)!.find((r) => r.to === from)!;
+      const approach = bake.roadGraph.approaches!.get(from * 1_000_003 + node.id)!;
       const line = road.at(road.mouthM + 6.7)!;
-      const across = Math.abs((bar.x - line.x) * line.ux + (bar.z - line.z) * line.uz);
-      const onRoad = [stopBar.a, stopBar.b].every((p) => edgesNear(nodes, edges, p.x, p.z).some((e) => distanceToEdge(nodes, e, p.x, p.z) <= e.halfWidth));
-      if (across > 0.01 || !onRoad || (approach.stopM !== Infinity && approach.stopM - NOSE_M < road.mouthM + 3.5 + 1.5)) wrong.push(`(${Math.round(node.x)}, ${Math.round(node.z)})`);
+      const across = Math.abs(((a.x + b.x) / 2 - line.x) * line.ux + ((a.z + b.z) / 2 - line.z) * line.uz);
+      const onRoad = [a, b].every((p) => edgesNear(nodes, edges, p.x, p.z).some((e) => distanceToEdge(nodes, e, p.x, p.z) <= e.halfWidth));
+      if (across > 0.01 || !onRoad || approach.stopM === Infinity || approach.stopM - NOSE_M < road.mouthM + 3.5 + 1.5) wrong.push(`(${Math.round(node.x)}, ${Math.round(node.z)})`);
     }
-    expect(bars).toBeGreaterThan(400);
+    expect(stopLines.length).toBeGreaterThan(400);
     expect(wrong).toEqual([]);
   });
 
   test('no stop line where cars only leave', () => {
-    const leaving = crosswalks.filter(({ node, span, stopBar }) => {
-      if (!stopBar) return false;
-      const x = (span.a.x + span.b.x) / 2;
-      const z = (span.a.z + span.b.z) / 2;
-      return (roads.get(node.id) ?? []).some((r) => r.edge.oneWay && r.edge.a === node.id && distanceToEdge(nodes, r.edge, x, z) < 0.01);
-    });
-    expect(leaving).toHaveLength(0);
+    expect(stopLines.filter(({ node, from }) => roads.get(node.id)!.some((r) => r.to === from && r.edge.oneWay && r.edge.a === node.id))).toHaveLength(0);
   });
 });
 

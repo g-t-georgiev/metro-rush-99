@@ -1,6 +1,6 @@
 import { PEOPLE_TUNING } from './content/peopleTuning';
 import type { CityRoadNode } from './cityBake';
-import { JunctionLegRoad, MOUTH_TO_BAR_M, MOUTH_TO_CROSSING_M, MOUTH_TO_STOP_M } from './junctions';
+import { CROSSWALK_WIDTH_M, outlinesMeet, JunctionLegRoad, MOUTH_TO_CROSSING_M, MOUTH_TO_STOP_M } from './junctions';
 import { CityRoadEdge, distanceToEdge, edgesNear, fromJunctionFrame, toJunctionFrame } from './roadNetwork';
 import {
   SignalAxis,
@@ -18,7 +18,7 @@ import {
 /** Centre of the crosswalk band, measured from the junction centre (stop line is further out). */
 export const CROSSWALK_OFFSET_M = 13.5;
 /** Width of the band along the road. */
-export const CROSSWALK_WIDTH_M = 3;
+export { CROSSWALK_WIDTH_M };
 /** Where a crossing starts and ends: on the sidewalk, past the 20 m road. */
 export const CURB_M = 12.5;
 /** Pedestrians on a crosswalk walk briskly. */
@@ -119,8 +119,6 @@ export interface Crosswalk {
   span: CrosswalkSpan;
   /** Half the width of the road it crosses (missing on a grid of 20 m roads). */
   halfWidth?: number;
-  /** The line cars wait behind, across the lanes that come in; missing where cars only leave. */
-  stopBar?: { a: { x: number; z: number }; b: { x: number; z: number } };
 }
 
 /** The sidewalk starts here, past the road's edge: where people wait to cross. */
@@ -163,18 +161,18 @@ export function roadCrosswalks(
         span: { a: point(-side, half + KERB_M), b: point(side, half + KERB_M), trafficAxis: ns ? 'ns' : 'ew', ...(road.walkStops ? { stops: road.walkStops } : {}) },
         halfWidth: half,
       };
-      const bar = road.at(road.mouthM + MOUTH_TO_BAR_M);
-      const leaves = road.edge.oneWay && road.edge.a === node.id;
-      if (bar && !leaves && !road.joins) {
-        // Cars come in on the left of someone looking out from the junction; on a one-way road, all across.
-        const w = bar.edge.halfWidth - 0.4;
-        const at = (m: number) => ({ x: bar.x + bar.uz * m, z: bar.z - bar.ux * m });
-        crossing.stopBar = { a: at(road.edge.oneWay ? -w : 0.3), b: at(w) };
-      }
       out.push(crossing);
     }
   }
-  return out;
+  return out.filter((c, i) => !out.some((o, k) => k !== i && o.node === c.node && (o.halfWidth! > c.halfWidth! || (o.halfWidth === c.halfWidth && k < i)) && outlinesMeet(crosswalkGround(c), crosswalkGround(o))));
+}
+
+/** The ground a crossing takes up between the curbs. */
+export function crosswalkGround({ span: { a, b }, halfWidth = 10 }: Readonly<Crosswalk>): { x: number; z: number }[] {
+  const len = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+  const [ux, uz] = [(b.x - a.x) / len, (b.z - a.z) / len];
+  const [x, z, w] = [(a.x + b.x) / 2, (a.z + b.z) / 2, CROSSWALK_WIDTH_M / 2];
+  return [[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([s, t]) => ({ x: x + ux * halfWidth * s - uz * w * t, z: z + uz * halfWidth * s + ux * w * t }));
 }
 
 /**
