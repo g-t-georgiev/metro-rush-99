@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Briefcase, Car, Flag, Map as MapIcon, Settings, Users } from 'lucide-react';
 import { useStage } from '../stage';
 import { EventsPage, type EventsPageKind } from './EventsPage';
@@ -5,6 +6,7 @@ import { GaragePage } from './garage/GaragePage';
 import { MapPage } from './MapPage';
 import { OnlineNote } from './OnlineNote';
 import { OnlinePage } from './OnlinePage';
+import { RaceMaker } from './RaceMaker';
 import { SettingsPage } from './SettingsPage';
 import { menuHeaderPx } from './menuLayout';
 
@@ -33,6 +35,12 @@ export function GameMenu({ page, onPage, onDrive, touchEnabled, onToggleTouch }:
   const stage = useStage();
   const { safe } = stage;
   const header = menuHeaderPx(stage);
+  /** The race being drawn on the Events page: a saved one by its id, null for a new one. */
+  const [making, setMaking] = useState<{ editId: string | null } | null>(null);
+  /** The one just saved, to show. */
+  const [madeId, setMadeId] = useState<string | null>(null);
+  const maker = page === 'events' ? making : null;
+  const fills = page === 'map' || maker !== null;
   return (
     <div
       role="dialog"
@@ -46,7 +54,10 @@ export function GameMenu({ page, onPage, onDrive, touchEnabled, onToggleTouch }:
           <button
             key={id}
             type="button"
-            onClick={() => onPage(id)}
+            onClick={() => {
+              setMaking(null);
+              onPage(id);
+            }}
             aria-current={page === id ? 'page' : undefined}
             className={`flex min-w-0 cursor-pointer items-center gap-2 border-b-3 px-2.5 font-hud text-lg font-semibold stage-lg:px-4 stage-lg:text-xl ${
               page === id ? 'border-[#ffc02e] text-white' : 'border-transparent text-slate-400 hover:text-white'
@@ -66,13 +77,23 @@ export function GameMenu({ page, onPage, onDrive, touchEnabled, onToggleTouch }:
           Drive
         </button>
       </nav>
-      <div key={page} className={`min-h-0 flex-1 ${page === 'map' ? '' : 'overflow-y-auto overscroll-contain'}`} style={{ touchAction: page === 'map' ? undefined : 'pan-y' }}>
+      <div key={page} className={`min-h-0 flex-1 ${fills ? '' : 'overflow-y-auto overscroll-contain'}`} style={{ touchAction: fills ? undefined : 'pan-y' }}>
         {page === 'map' ? (
           <MapPage onDrive={onDrive} />
+        ) : maker ? (
+          <RaceMaker
+            key={maker.editId}
+            editId={maker.editId}
+            onDrive={onDrive}
+            onClose={(saved) => {
+              if (saved) setMadeId(saved);
+              setMaking(null);
+            }}
+          />
         ) : (
           <div className="mx-auto h-full max-w-[1440px] p-3 stage-md:p-5">
             <OnlineNote />
-            {(page === 'events' || page === 'missions') && <EventsPage page={page} onDrive={onDrive} />}
+            {(page === 'events' || page === 'missions') && <EventsPage page={page} onDrive={onDrive} selected={madeId} onMakeRace={(editId) => setMaking({ editId })} />}
             {page === 'garage' && <GaragePage />}
             {page === 'online' && <OnlinePage />}
             {page === 'settings' && <SettingsPage touchEnabled={touchEnabled} onToggleTouch={onToggleTouch} />}

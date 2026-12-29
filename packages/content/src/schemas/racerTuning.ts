@@ -41,6 +41,16 @@ export const RacerTuning = z.strictObject({
           lostSec: Positive.describe('for this long once they stop slowing down, s'),
         })
         .describe('getting a bend wrong; how often is up to the character'),
+      lost: z
+        .strictObject({
+          gainM: Positive.describe('a rival that gets no more than this further along the course, m,'),
+          afterSec: Positive.describe('for this long, s, is put back on the line where nobody sees it,'),
+          againSec: Positive.describe('or tries again after this long, s,'),
+          clearM: Positive.describe('this far from any other car, m,'),
+          speedMs: NonNegative.describe('and goes on at this speed, m/s'),
+        })
+        .refine((l) => l.againSec <= l.afterSec, 'againSec is longer than afterSec')
+        .describe('getting stuck, as beside a ramp'),
     })
     .describe('rivals in a race; how good they are is up to the difficulty'),
   rollOut: z

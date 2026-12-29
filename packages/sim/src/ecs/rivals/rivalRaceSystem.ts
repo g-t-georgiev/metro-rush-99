@@ -7,13 +7,13 @@ import type { CitySim } from '../../game/citySim';
 import { difficultyLevel } from '../../game/content/difficulty';
 import type { DifficultyTier } from '../../game/missions';
 import { racePaceOf, paceAt } from '../../game/content/racerCharacters';
-import { advanceGates, courseDistance, courseLength, type RaceCourse } from '../../game/raceGates';
+import { advanceGates, courseDistance, courseLength, gatesPassed, type RaceCourse } from '../../game/raceGates';
 import { lineOfSightClear, planRoadRoute } from '../../game/roadRoute';
 import { ribbonTurnSignal, turnSignalAhead } from '../../game/trafficRules';
 import { computeAdaptivePacing } from '../../sim/adaptivePacing';
 import { vehicleHeading } from '../../sim/aiDriver';
 import { type DynamicObstacle, evaluateRibbonOvertake } from '../../sim/overtakeAvoidance';
-import { raceLine } from '../../sim/raceLine';
+import { legsDriven, raceLine } from '../../sim/raceLine';
 import {
   advanceRibbonIndex,
   buildTrackRibbon,
@@ -31,6 +31,7 @@ import { crossesWater, leavesUnseen, RIVAL_REPLAN_DISTANCE, RIVAL_WAYPOINT_RADIU
 import { ActiveComponent, KinematicBodyComponent, PedestrianBrainComponent, PlayerVehicleComponent, RivalBrainComponent, SteeringComponent } from '../components';
 import { RACER_TUNING } from '../../game/content/racerTuning';
 import { CityResource, MissionResource } from '../resources';
+import { RivalRecovery } from './rivalRecovery';
 import { BendSlips } from './bendSlips';
 import { RivalWayRound } from './wayRound';
 
@@ -54,17 +55,18 @@ function surfaceFrictionFromCity(city: CitySim, x: number, z: number): number {
 }
 
 
-/** The line's sample nearest each gate, looking on from the gate before, as the line may come by a place twice. */
+/** The line's sample nearest each gate, counted on over the laps, looking on from the gate before, as the line may come by a place twice. */
 function samplesAtGates(ribbon: TrackRibbon, course: RaceCourse): number[] {
   const { samples } = ribbon;
   let from = 0;
-  return course.gates.map((g) => {
+  return legsDriven(course).map((_, i) => {
+    const g = course.gates[i % course.gates.length];
     let best = -1;
     let bestDist = Infinity;
-    for (let i = from; i < samples.length; i++) {
-      const d = Math.hypot(samples[i].cx - g.x, samples[i].cz - g.z);
+    for (let k = from; k < samples.length; k++) {
+      const d = Math.hypot(samples[k].cx - g.x, samples[k].cz - g.z);
       if (d < bestDist && d < g.radius + g.reachM + 10) {
-        best = i;
+        best = k;
         bestDist = d;
       } else if (best >= 0 && d > bestDist + 20) break;
     }
@@ -99,6 +101,8 @@ export class RivalRaceSystem extends System {
   private readonly raceObstaclePool: RaceCar[] = [];
   private readonly wayRound = new RivalWayRound();
   private readonly slips = new BendSlips();
+  /** Brings those who got stuck back to the line, unseen. */
+  public readonly recovery = new RivalRecovery();
   private courseM = 0;
   private readonly speedProfiles = new Map<number, TrackSpeedProfile>();
 
@@ -334,11 +338,13 @@ export class RivalRaceSystem extends System {
 
             if (city && useRibbon && ribbon) {
               // Where the road turns back at a gate, the way in is as near as the way out: the gate passed last settles which.
-              const passedAt = r.checkpointIndex > 0 ? (this.passedSamples[r.checkpointIndex - 1] ?? 0) : 0;
+              const gate = gatesPassed(course, r);
+              const passedAt = gate > 0 ? (this.passedSamples[gate - 1] ?? 0) : 0;
               // And round the loop it goes bit by bit, not across to the way out.
-              const inLoop = r.checkpointIndex > 0 && passedAt < this.gateSamples[r.checkpointIndex - 1] && r.ribbonSampleHint <= this.gateSamples[r.checkpointIndex - 1];
-              const proj = projectOntoRibbon(ribbon, body.position.x, body.position.z, r.ribbonSampleHint, passedAt, inLoop ? Math.max(passedAt, r.ribbonSampleHint) + 2 : this.gateSamples[r.checkpointIndex]);
+              const inLoop = gate > 0 && passedAt < this.gateSamples[gate - 1] && r.ribbonSampleHint <= this.gateSamples[gate - 1];
+              const proj = projectOntoRibbon(ribbon, body.position.x, body.position.z, r.ribbonSampleHint, passedAt, inLoop ? Math.max(passedAt, r.ribbonSampleHint) + 2 : this.gateSamples[gate]);
               r.ribbonSampleHint = proj.sampleIndex;
+              if (!ribbon.closed && this.recovery.update(world, city, id, r, ribbon, passedAt, doneM, player.position, dt)) continue;
 
               if (proj.distSq <= 75 * 75) {
                 const gapMeters = playerDist - doneM;

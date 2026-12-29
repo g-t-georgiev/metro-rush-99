@@ -84,6 +84,8 @@ export interface CourseMission {
   anyOrder?: boolean;
   spawn: { x: number; z: number; yawRad: number };
   checkpoints: ReadonlyArray<{ x: number; z: number; radius: number; gate?: GateRules }>;
+  /** The roads to each gate where they are known already, from the start on; with laps, one more from the last gate to the first. Left out, the shortest ones. */
+  roads?: ReadonlyArray<ReadonlyArray<{ x: number; z: number }>>;
 }
 
 /** A gate counts when the car's way is at most about 84 degrees off its own. */
@@ -146,8 +148,9 @@ export function raceCourse(mission: CourseMission, graph?: CityRoadGraph | null)
 function buildCourse(mission: CourseMission, graph: CityRoadGraph | null): RaceCourse {
   const stops = mission.checkpoints;
   const laps = Math.max(1, mission.laps ?? 1);
-  const legs = stops.map((s, i) => (i === 0 ? firstLeg(graph, mission.spawn, s) : buildLeg(graph, stops[i - 1], s)));
-  const wrap = laps > 1 && stops.length > 0 ? buildLeg(graph, stops[stops.length - 1], stops[0]) : null;
+  const given = mission.roads?.map(measure);
+  const legs = given?.slice(0, stops.length) ?? stops.map((s, i) => (i === 0 ? firstLeg(graph, mission.spawn, s) : buildLeg(graph, stops[i - 1], s)));
+  const wrap = laps > 1 && stops.length > 0 ? given?.[stops.length] ?? buildLeg(graph, stops[stops.length - 1], stops[0]) : null;
 
   const gates = stops.map((s, i): RaceGate => {
     const rules = s.gate ?? {};

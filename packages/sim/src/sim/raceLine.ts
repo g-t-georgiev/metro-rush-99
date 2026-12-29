@@ -36,7 +36,7 @@ export const RUN_OUT_M = 110;
 
 export interface RaceLine {
   points: Point[];
-  /** By gate: where the loop round it begins, if it has one. */
+  /** By gate, counted on over the laps: where the loop round it begins, if it has one. */
   loopStarts: ReadonlyMap<number, Point>;
   /** Half the width cars have near (x, z) where that is less than the road's, as in a loop; else Infinity. */
   halfWidthAt: (x: number, z: number) => number;
@@ -142,9 +142,12 @@ export function runOutPoints(graph: CityRoadGraph, from: Point, dir: Point): Poi
   return out;
 }
 
-/** The points an open race's line is drawn through. */
+/** The roads from gate to gate, one after the other over all laps. */
+export const legsDriven = ({ legs, wrap, laps }: RaceCourse): RaceCourse['legs'] => (wrap ? [...legs, ...Array.from({ length: laps - 1 }, () => [wrap, ...legs.slice(1)]).flat()] : legs);
+
+/** The points an open race's line is drawn through, lap after lap. */
 export function raceLine(city: CitySim, course: RaceCourse): RaceLine {
-  const legs = course.legs.map((leg) => leg.points as readonly Point[]);
+  const legs = legsDriven(course).map((leg) => leg.points as readonly Point[]);
   const loops: { centre: Point; radius: number }[] = [];
   const loopStarts = new Map<number, Point>();
   const scratch: StaticCollider[] = [];
