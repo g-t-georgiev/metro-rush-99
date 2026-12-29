@@ -64,6 +64,8 @@ export interface MinimapAgentMarker {
   chasing?: boolean;
   /** In the race the player is in. */
   racing?: boolean;
+  /** A street racer in a race with other street racers. */
+  racesOthers?: boolean;
 }
 
 const RACING = { racing: true } as const;
@@ -285,7 +287,8 @@ export function collectMinimapMarkers(
       const racing = !!race.rivals && ecs.requireComponent(id, RivalBrainComponent).racesIn(race.rivals.carClass, race.rivals.opponents);
       aiMarkers.push({ x: position.x, z: position.z, kind: 'rival', ...(racing ? RACING : {}) });
     } else if (ecs.hasComponent(id, RoamerBrainComponent)) {
-      aiMarkers.push({ x: position.x, z: position.z, kind: 'roamer', ...(ecs.requireComponent(id, RoamerBrainComponent).challenged ? RACING : {}) });
+      const racer = ecs.requireComponent(id, RoamerBrainComponent);
+      aiMarkers.push({ x: position.x, z: position.z, kind: 'roamer', ...(racer.challenged ? RACING : racer.race === 'race' ? { racesOthers: true } : {}) });
     } else if (ecs.hasComponent(id, TailTargetComponent)) {
       aiMarkers.push({ x: position.x, z: position.z, kind: 'tail' });
     } else if (ecs.hasComponent(id, TrafficBrainComponent) && !ecs.getComponent(id, ParkedCarComponent)?.parked) {

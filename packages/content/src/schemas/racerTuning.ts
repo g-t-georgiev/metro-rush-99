@@ -178,5 +178,26 @@ export const RacerTuning = z.strictObject({
         .describe('a race between two players who met on the road; its finish and its longest time are those above'),
     })
     .describe('a race against a street racer or another player'),
+  among: z
+    .strictObject({
+      everySec: Between.describe('from one race to the next, s'),
+      tryAgainSec: Positive.describe('with nobody fit for one, they look again after this long, s'),
+      seenM: Positive.describe('they start no further than this from the player, m,'),
+      nearM: Positive.describe('and this near to each other, m'),
+      thirdShare: Unit.describe('so many of the races are between three, if there is a third; the others between two'),
+      leaveFree: z.number().int().min(1).describe('at least this many street racers are left for the player to challenge'),
+      wayM: Between.describe('the finish is this far off, as the crow flies, m'),
+      gather: z
+        .strictObject({
+          joinM: Positive.describe('their ways have to become one within this much road, m'),
+          waitPace: Positive.max(1).describe('whoever is ahead drives at this share of its pace'),
+          togetherM: Positive.describe('until they are all this near to each other, m; then they race'),
+          mostSec: Positive.describe('if that takes longer than this, s, nothing comes of it'),
+        })
+        .describe('closing up on the way'),
+      mostSec: Positive.describe('a race is over after this long, s'),
+      afterFirstSec: NonNegative.describe('and this long after the first one is there, s'),
+    })
+    .describe('races that street racers have among themselves; they drive as in a duel, and the finish is as near as there'),
 });
 export type RacerTuning = z.infer<typeof RacerTuning>;

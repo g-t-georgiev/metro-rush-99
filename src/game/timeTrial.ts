@@ -171,6 +171,7 @@ export class TimeTrialSession {
     if (on) sim.police.callOffHelicopter(sim.ecs);
     sim.rivals.enabled = !on;
     sim.roamers.enabled = !on;
+    if (on) sim.roamers.sendAway(sim.ecs);
     sim.vehicle.nitroLocked = on;
     if (on) sim.vehicle.isNitroActive = false;
   }

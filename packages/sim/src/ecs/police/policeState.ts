@@ -45,6 +45,8 @@ export interface PoliceStep {
   waiting: boolean;
   /** Nobody minds what the player does: in a police car, or just let go. */
   immune: boolean;
+  /** They do not mind how the player drives, who has just finished an event; whoever is after them already goes on. */
+  grace: boolean;
   /** Seconds unseen until a cop gives up. */
   loseAfterSec: number;
   /** A cop on the chase sees the player or was rammed by them (PoliceSightSystem). */
@@ -123,6 +125,8 @@ export class PoliceState {
   public arresting = false;
   /** Seconds left in which nobody minds what the player does. */
   public calmSec = 0;
+  /** Left of the time after an event in which they do not mind how the player drives, s; the whole of it while one is on. */
+  public graceSec = 0;
   /** The player's camera, so no cop is moved into or out of view. */
   public frustum: VelocityCameraFrustum | null = null;
   public recentImpactTimer = 0;
@@ -137,7 +141,7 @@ export class PoliceState {
   /** The player has stopped, and has not driven off since; never in an escape. */
   public playerStands = false;
   /** Reset by PolicePursuitSystem before the police systems run. */
-  public readonly step: PoliceStep = { cops: [], player: null!, playerId: -1, speedMs: 0, wasMs: 0, escape: null, escapeCops: 0, hunt: false, huntInSec: Infinity, waiting: false, immune: false, loseAfterSec: 0, felt: false, teamed: false };
+  public readonly step: PoliceStep = { cops: [], player: null!, playerId: -1, speedMs: 0, wasMs: 0, escape: null, escapeCops: 0, hunt: false, huntInSec: Infinity, waiting: false, immune: false, grace: false, loseAfterSec: 0, felt: false, teamed: false };
 
   public get difficulty(): DifficultyTier {
     return this.level;
