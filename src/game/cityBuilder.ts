@@ -34,6 +34,7 @@ import { DECK_THICKNESS_M } from '@metro/sim/game/deckWalls';
 import { PILLAR_HALF_M, RAIL_VIS_W, railGoesOn } from '@metro/sim/game/roadDecks';
 import { SIDEWALK_M, SIGNAL_LAMP_OUT_M } from '@metro/sim/game/cityBake';
 import { RaisedRoadIndex } from './raisedRoads';
+import { capFacets, type CapStrip } from './roadCaps';
 import { signalMastScale } from './signalMasts';
 import { ARROW_LENGTH_M, oneWayArrows, oneWaySigns, SIGN_HALF_M, SIGN_HEIGHT_M } from './oneWaySigns';
 import { createArrowMesh, createNoEntrySignMesh, createOneWaySignMesh } from '../engine/oneWayMeshes';
@@ -266,7 +267,8 @@ export function* cityWorldSteps(
   for (const e of bake.roadGraph.edges ?? []) if (e.oneWay) for (const id of [e.a, e.b]) if (boundaryStubNodes.has(id)) oneWayEnds.add(id);
   for (const x of bake.edgeExits) if (bake.pathEdges.some((e) => e.oneWay && (e.a === x.node || e.b === x.node))) oneWayEnds.add(x.node);
 
-  const capped = new Set<string>();
+  /** The strips drawn from each junction or bend, for the round cap between them. */
+  const strips = new Map<number, typeof bake.pathEdges>();
   for (let ei = 0; ei < bake.pathEdges.length; ei++) {
     if (ei % 8 === 0) yield at('roadworks', (ei / bake.pathEdges.length) * 0.15);
     const e = bake.pathEdges[ei];
@@ -299,11 +301,24 @@ export function* cityWorldSteps(
     }
     for (const n of [A, B]) {
       if (boundaryStubNodes.has(n.id)) continue;
-      const key = `${n.id}:${e.halfWidth}`;
-      if (capped.has(key)) continue;
-      capped.add(key);
-      tileOf(n.x, n.z).roadPlain.push({ mesh: capMesh(e.halfWidth, 0.02), x: n.x, y: (e.local ? 0.025 : 0.0305), z: n.z });
+      strips.set(n.id, [...(strips.get(n.id) ?? []), e]);
     }
+  }
+  let capsDone = 0;
+  for (const [id, joined] of strips) {
+    if (capsDone++ % 200 === 0) yield at('roadworks', 0.15);
+    const { x, z } = roadNodes[id];
+    const radius = Math.max(...joined.map((e) => e.halfWidth));
+    // A bend is drawn in short pieces: a wide cap also reaches those after the next one.
+    const near = new Set(joined);
+    for (const e of near) for (const n of [e.a, e.b]) if (Math.hypot(roadNodes[n].x - x, roadNodes[n].z - z) < radius * 2) for (const next of strips.get(n) ?? []) near.add(next);
+    const around = [...near].map((e): CapStrip => {
+      const [A, B] = [roadNodes[e.a], roadNodes[e.b]];
+      const length = Math.hypot(B.x - A.x, B.z - A.z);
+      return { x: A.x - x, z: A.z - z, ux: (B.x - A.x) / length, uz: (B.z - A.z) / length, halfWidth: e.halfWidth, length };
+    });
+    const facets = capFacets(radius, around).map((f) => f.map(([fx, fz]) => ({ x: fx, y: 0, z: fz })));
+    if (facets.length > 0) tileOf(x, z).roadPlain.push({ mesh: createFacetMesh(facets, { x: 0, z: 0 }), x, y: joined.every((e) => e.local) ? 0.035 : 0.0405, z });
   }
   // Sidewalks along the streets drawn as paths (one mesh per tile, like the roads).
   const kerbed = new Set<string>();
