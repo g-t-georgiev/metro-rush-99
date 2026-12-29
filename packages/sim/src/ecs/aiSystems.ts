@@ -84,6 +84,7 @@ import { backToLane, shouldTurnAbout } from '../game/laneKeeping';
 import { TownExits } from '../game/townExits';
 import { isTrafficNode, patrolWays, trafficWays } from '../game/oneWay';
 import { laneFor, laneToJoin, START_STREET_M } from '../game/lanes';
+import { waitsAtJunction } from '../game/stopAtLight';
 import { pickNextNode, type TurningCar, wayCost } from '../game/trafficRouting';
 import { TripPlanner } from './traffic/tripPlanner';
 import { minTurnRadiusFor } from './agentSystems';
@@ -824,7 +825,8 @@ export class TrafficAISystem extends System {
           continue;
         }
       }
-      if ((reached || turnedIn) && tgtNode.neighbors.length > 0) {
+      const speedNow = Math.hypot(body.velocity.x, body.velocity.z);
+      if ((reached || turnedIn) && tgtNode.neighbors.length > 0 && !waitsAtJunction(city.roadGraph, curNode.id, tgtNode.id, body.position, speedNow, ctx.elapsedTime)) {
         advanceRouteStreamed(route, nodes, turnSeed, player.position.x, player.position.z, city.halfExtent, this.wayCosts(city, id, route, brain, body), brain.trip >= 0);
         curNode = nodes[route.currentNodeId];
         tgtNode = nodes[route.targetNodeId];
@@ -902,8 +904,8 @@ export class TrafficAISystem extends System {
       }
       const giving = approach?.givesWay && !isSignalized(segNode) ? GIVES_WAY : edge;
       const yieldLimit = rightOfWaySpeedLimit(selfObs, segNode, giving, toJunction, this.obstacles, postedCruise, stopM);
-      let desiredSpeed = Math.min(signalSpeedLimit(light, toJunction, postedCruise, stopM), trafficLimit, clearLimit, yieldLimit);
-      if (reservationHold || (brain.greenSec > 0 && body.velocity.x ** 2 + body.velocity.z ** 2 < STANDING_AT_LIGHT_MS ** 2)) {
+      let desiredSpeed = Math.min(signalSpeedLimit(light, toJunction, postedCruise, stopM, speedNow), trafficLimit, clearLimit, yieldLimit);
+      if (reservationHold || (brain.greenSec > 0 && speedNow < STANDING_AT_LIGHT_MS)) {
         desiredSpeed = Math.min(desiredSpeed, signalSpeedLimit('red', toJunction, postedCruise, stopM));
       }
       // Brake in time for the turn ahead, and for people crossing.
@@ -941,7 +943,6 @@ export class TrafficAISystem extends System {
       // Not up on a deck, nor where the other lane is too narrow.
       const onElevated = (curNode.y ?? 0) > 0.3 || (tgtNode.y ?? 0) > 0.3;
       const mayGoRound = !onElevated && (edge === undefined || edge.halfWidth >= 6.5);
-      const speedNow = Math.hypot(body.velocity.x, body.velocity.z);
       let playerBlocking = false;
       const roomToPass = ROOM_TO_PASS_M + (body.halfLength ?? body.radius * 1.15) + player.config.halfLength;
       const lookM = Math.max(14, roomToPass + 3);
@@ -1072,7 +1073,7 @@ export class TrafficAISystem extends System {
         // Aim a little ahead along the road, one lane to the left of the car's own.
         const lateral = route.laneOffset - profile.swerve.offsetM;
         const pass = Math.min(
-          signalSpeedLimit(light, toJunction, postedCruise, stopM),
+          signalSpeedLimit(light, toJunction, postedCruise, stopM, speedNow),
           postedCruise * profile.swerve.speedFactor,
         );
         steer.seek(

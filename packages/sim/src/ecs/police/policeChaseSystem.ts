@@ -5,6 +5,7 @@ import { AgentPhysicsBody } from '../../engine/physics';
 import { CitySim } from '../../game/citySim';
 import { assignPursuitRoles, flankInterceptPoint, inTeamFrame, teamAim, TeamMove, teamPlace } from '../../game/policeTactics';
 import { streetEnd, trustIn } from '../../game/escapeStreets';
+import { lightSpeedLimit } from '../../game/stopAtLight';
 import { nearestRoadNode } from '../../game/roadRoute';
 import { crossesWater, DEFAULT_RIDE_M } from '../aiSystems';
 import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent, SteeringComponent } from '../components';
@@ -157,7 +158,10 @@ export class PoliceChaseSystem extends System {
             p.lastKnownZ,
             ctx.dt,
           );
-          steer.seek(wp.x, wp.z, Math.min(s.tuning.patrol.speedMs * 1.45, this.driving.limitMs), 3.2, cornerAccel);
+          // With the lights off it is a car like any other: it stops at red.
+          const cruise = s.tuning.patrol.speedMs * 1.45;
+          const limit = lightSpeedLimit(city.roadGraph, body.position, body.position.y - DEFAULT_RIDE_M, body.headingRad, Math.hypot(body.velocity.x, body.velocity.z), cruise, ctx.elapsedTime);
+          steer.seek(wp.x, wp.z, Math.min(limit, this.driving.limitMs), 3.2, cornerAccel);
           continue;
         }
       }
