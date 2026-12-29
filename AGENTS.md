@@ -538,7 +538,7 @@ skill says something else, these rules win:
   `packages/sim/src/ecs/pedestrians/` has one class per job (hazards, reflexes, fear,
   shouts, companions, walking); `PedestrianAISystem` runs them. Nobody is ever run
   over: after everything else `keepClear` (`stepClear` in `pedestrianRules.ts`) moves
-  whoever a vehicle would still touch, so keep it last. Friends
+  whoever a vehicle would still touch, so keep it last; `PedestrianClearSystem` does it once more after the collisions, as a crash can shove a car aside. Friends
   (`PedestrianCompanionComponent`) walk beside the first of their group. Fear
   (`PedestrianBrainComponent.fear`, 0..1) spreads to those near, fades, hurries people
   and turns them round. A pedestrian's `voice` is the sound of their shout
@@ -721,8 +721,15 @@ skill says something else, these rules win:
   `standing` numbers of the racer tuning). Cars that race on are passed by
   `evaluateRibbonOvertake`, which must not see a standing one: with two minds about the
   side the rival drives straight into it.
+  `ecs/routeKeeper.ts` keeps street racers on their way by road, and rivals who lost the race line (`takeDetour`): it plans
+  from the road the car can get onto (its height, its heading, nothing in between) and again once a turn is missed, the car
+  is wedged or on another level; after two tries in one place it goes another way. Never send a racer straight for a
+  `nearestRoadNode`. `ecs/rivals/standoff.ts` is what two cars do that ran into each other: one backs off, the other waits,
+  and in a queue they stand and never push. `ecs/rivals/raceManners.ts` has rivals turn back at a gate one after another and
+  brake for cars that come at them. A race drawn on the map goes on round the block where that is not much further
+  (`aroundBlock` in the race choices). The numbers are `route`, `standoff` and `race` in the racer tuning.
   `ecs/rivals/rivalRecovery.ts` puts a rival that gets no further (beside a ramp it missed) back on the line, only unseen;
-  its numbers are `race.lost` in the racer tuning.
+  its numbers are `race.lost` in the racer tuning, and `count` says how often it had to.
   `game/junctions.ts` lays out each junction from its roads' real widths and
   angles: where a road's mouth is, its crossing (`roadCrosswalks`) and where
   cars stop (`approachOf`). The paint, the walkers, traffic and patrols all

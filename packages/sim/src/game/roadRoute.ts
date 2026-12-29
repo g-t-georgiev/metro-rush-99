@@ -1,3 +1,4 @@
+import { clamp } from '../engine/math';
 import { AGENT_STEP_HEIGHT, boxLocalPoint, StaticBoxCollider, StaticCollider } from '../engine/physics';
 import { BoxGrid } from './boxGrid';
 import type { CityRoadGraph, CityRoadNode } from './cityBake';
@@ -12,6 +13,9 @@ export interface RoutePoint {
 }
 
 /** How high the road is that a car starts from, and the one the target is on. */
+/** Whether a car could drive straight to a place from where it is. */
+export type ClearTo = (x: number, y: number, z: number) => boolean;
+
 export interface RouteHeights {
   readonly from: number;
   readonly to: number;
@@ -19,9 +23,12 @@ export interface RouteHeights {
    * Which way the car is going, if turning round is to count, as this many
    * metres: the route then starts at whichever end of its road is the shorter
    * way in all, or at the junction it is driving to already (`node`), and a
-   * new plan does not send the car back for a little less.
+   * new plan does not send the car back for a little less. A way out by the
+   * junction to `avoid`, where it could not get on, counts as that much longer.
+   * A road the car stands beside with no clear way onto it (`clearTo`) is only the last choice.
+   * With `levelM` a road further than this above or below the car is not the one it is on, however near it passes.
    */
-  readonly going?: { readonly x: number; readonly z: number; readonly turnRoundM: number; readonly node?: number };
+  readonly going?: { readonly x: number; readonly z: number; readonly turnRoundM: number; readonly node?: number; readonly avoid?: { readonly node: number; readonly costM: number }; readonly levelM?: number; readonly clearTo?: ClearTo };
 }
 
 /**
@@ -84,14 +91,26 @@ export function findRoadPath(graph: CityRoadGraph, fromId: number, toId: number,
   return searchRoads(graph, [{ id: fromId, cost: 0 }], [{ id: toId, cost: 0 }], wrongWayCost);
 }
 
+/**
+ * Like `findRoadPath`, but not back to `backTo`, the junction the driver comes from, nor through the start again: the
+ * way round the block. [] if there is none.
+ */
+export function findRoadPathOn(graph: CityRoadGraph, backTo: number, fromId: number, toId: number): number[] {
+  const { nodes } = graph;
+  const from = nodes[fromId];
+  const starts = from.neighbors.filter((id) => id !== backTo).map((id) => ({ id, cost: Math.hypot(nodes[id].x - from.x, nodes[id].z - from.z) }));
+  const path = starts.length === 0 ? [] : searchRoads(graph, starts, [{ id: toId, cost: 0 }], 1, fromId);
+  return path.length === 0 ? [] : [fromId, ...path];
+}
+
 /** A junction a route may start or end at, and what it costs to get there from the car, or from there to the target. */
 interface RouteEnd {
   id: number;
   cost: number;
 }
 
-/** The cheapest way from any of `starts` to any of `goals`; each list holds a few. */
-function searchRoads(graph: CityRoadGraph, starts: readonly RouteEnd[], goals: readonly RouteEnd[], wrongWayCost: number): number[] {
+/** The cheapest way from any of `starts` to any of `goals`; each list holds a few. Never through `closed`. */
+function searchRoads(graph: CityRoadGraph, starts: readonly RouteEnd[], goals: readonly RouteEnd[], wrongWayCost: number, closed = -1): number[] {
   const { nodes } = graph;
   const h = (id: number) => {
     let least = Infinity;
@@ -133,7 +152,7 @@ function searchRoads(graph: CityRoadGraph, starts: readonly RouteEnd[], goals: r
     const node = nodes[current];
     for (const next of node.neighbors) {
       const n = nodes[next];
-      if (!n) continue;
+      if (!n || next === closed) continue;
       const cost = wrongWayCost > 1 && node.trafficOut && !node.trafficOut.includes(next) ? wrongWayCost : 1;
       const g = (gScore.get(current) ?? Infinity) + Math.hypot(n.x - node.x, n.z - node.z) * cost;
       if (g < (gScore.get(next) ?? Infinity)) {
@@ -172,7 +191,7 @@ export function planRoadRoute(
 ): RoutePoint[] {
   const target: RoutePoint = heights ? { x: toX, z: toZ, y: heights.to } : { x: toX, z: toZ };
   // Both on one road: straight on.
-  let startRoad = heights ? roadUnder(graph, { x: fromX, y: heights.from, z: fromZ, facingX: heights.going?.x, facingZ: heights.going?.z }) : null;
+  let startRoad = heights ? roadUnder(graph, { x: fromX, y: heights.from, z: fromZ, facingX: heights.going?.x, facingZ: heights.going?.z }, undefined, heights.going?.levelM, heights.going?.clearTo) : null;
   let endRoad = heights ? roadUnder(graph, { x: toX, y: heights.to, z: toZ }) : null;
   if (startRoad && startRoad === endRoad) return [target];
   if (heights && startRoad && endRoad) {
@@ -197,6 +216,7 @@ export function planRoadRoute(
       if (same) same.cost = cost;
       else starts.push({ id: ahead.id, cost });
     }
+    for (const end of starts) if (end.id === going.avoid?.node) end.cost += going.avoid.costM;
     ids = searchRoads(graph, starts, openEnds(graph, endRoad, toX, toZ), wrongWayCost);
   } else {
     const startId = startRoad ? nearerEnd(graph, startRoad, fromX, fromZ) : nearestRoadNode(graph, fromX, fromZ);
@@ -246,31 +266,76 @@ const TURN_ROUND_M = 40;
 const OTHER_LEVEL_WEIGHT = 4;
 /** Without a road between them, two roads differ in height by less than this. */
 const ACROSS_GROUND_M = 1.5;
+/** So many roads are looked at for a clear way onto them; with none, it is the nearest. */
+const ONTO_TRIES = 12;
+/** Where along a road a car beside it could drive onto it, m from the nearest place. */
+const ONTO_ROAD_M = [0, 12, -12] as const;
+/** A raised road's edge higher than this is no way onto it. */
+export const RAMP_SIDE_M = 0.6;
 /** A road square to the way the car faces counts as one this much further off, so crossing a junction keeps to the road driven. */
 const CROSSWISE_M = 4;
 
 /** The road the car is on: the nearest at its own height, along the way it faces, if that is known, where several meet. */
-function roadUnder(graph: CityRoadGraph, car: Pick<GuidedCar, 'x' | 'y' | 'z'> & Partial<GuidedCar>, piece?: readonly number[]): CityRoadEdge | null {
+function roadUnder(graph: CityRoadGraph, car: Pick<GuidedCar, 'x' | 'y' | 'z'> & Partial<GuidedCar>, piece?: readonly number[], levelM = Infinity, clearTo?: ClearTo): CityRoadEdge | null {
   const { nodes } = graph;
   const { facingX = 0, facingZ = 0 } = car;
   const facing = Math.hypot(facingX, facingZ);
   let best: CityRoadEdge | null = null;
   let bestScore = Infinity;
+  // With `clearTo` the nearest few are kept and looked at more closely: that takes time.
+  const near: { e: CityRoadEdge; score: number; beside: number }[] = [];
   for (const e of graph.edges ?? []) {
     // Across the ground there is no way up or down.
     if (piece && (piece[e.a] !== 0 || Math.abs(edgeHeightAt(nodes, e, car.x, car.z) - car.y) > ACROSS_GROUND_M)) continue;
     const beside = Math.max(0, distanceToEdge(nodes, e, car.x, car.z) - e.halfWidth);
-    if (beside >= bestScore) continue;
+    if (beside >= (clearTo ? (near[ONTO_TRIES - 1]?.score ?? Infinity) : bestScore)) continue;
     const [a, b] = [nodes[e.a], nodes[e.b]];
     if (a.neighbors.length === 0 && b.neighbors.length === 0) continue; // closed at both ends
     const along = facing > 0 ? Math.abs((b.x - a.x) * facingX + (b.z - a.z) * facingZ) / ((Math.hypot(b.x - a.x, b.z - a.z) || 1) * facing) : 1;
-    const score = beside + Math.abs(edgeHeightAt(nodes, e, car.x, car.z) - car.y) * OTHER_LEVEL_WEIGHT + (1 - along) * CROSSWISE_M;
-    if (score < bestScore) {
+    const apart = Math.abs(edgeHeightAt(nodes, e, car.x, car.z) - car.y);
+    // Beside a ramp there is no way up its side.
+    if (apart > (beside > 0 ? Math.min(levelM, RAMP_SIDE_M) : levelM) && levelM < Infinity) continue;
+    const score = beside + apart * OTHER_LEVEL_WEIGHT + (1 - along) * CROSSWISE_M;
+    if (clearTo) {
+      const at = near.findIndex((n) => n.score > score);
+      if (at >= 0 || near.length < ONTO_TRIES) near.splice(at < 0 ? near.length : at, 0, { e, score, beside });
+      if (near.length > ONTO_TRIES) near.pop();
+    } else if (score < bestScore) {
       bestScore = score;
       best = e;
     }
   }
-  return best;
+  if (!clearTo) return best;
+  return (near.find(({ e, beside }) => beside === 0 || canGetOnto(nodes[e.a], nodes[e.b], car, clearTo)) ?? near[0])?.e ?? null;
+}
+
+/** Whether there is a clear way onto the road from `a` to `b`: to the nearest place on it, or one a little to either side of that. */
+function canGetOnto(a: CityRoadNode, b: CityRoadNode, car: Pick<GuidedCar, 'x' | 'z'>, clearTo: ClearTo): boolean {
+  const [dx, dy, dz] = [b.x - a.x, (b.y ?? 0) - (a.y ?? 0), b.z - a.z];
+  const length = Math.hypot(dx, dz) || 1;
+  const at = clamp(((car.x - a.x) * dx + (car.z - a.z) * dz) / length, 0, length);
+  return ONTO_ROAD_M.some((m) => {
+    const t = clamp(at + m, 0, length) / length;
+    return clearTo(a.x + dx * t, (a.y ?? 0) + dy * t, a.z + dz * t);
+  });
+}
+
+/** The beginning of the road by which a car comes to the junction `toNode`: the other end of the nearest one that leads there. */
+export function roadStartBefore({ nodes }: CityRoadGraph, car: Pick<GuidedCar, 'x' | 'y' | 'z'>, toNode: number): RoutePoint | null {
+  const to = nodes[toNode];
+  let best: CityRoadNode | null = null;
+  let bestOff = Infinity;
+  for (const id of to.neighbors) {
+    const a = nodes[id];
+    const [dx, dz] = [to.x - a.x, to.z - a.z];
+    const t = clamp(((car.x - a.x) * dx + (car.z - a.z) * dz) / (dx * dx + dz * dz || 1), 0, 1);
+    const y = (a.y ?? 0) + ((to.y ?? 0) - (a.y ?? 0)) * t;
+    const off = Math.hypot(a.x + dx * t - car.x, a.z + dz * t - car.z) + Math.abs(y - car.y) * OTHER_LEVEL_WEIGHT;
+    if (off >= bestOff) continue;
+    best = a;
+    bestOff = off;
+  }
+  return best && { x: best.x, z: best.z, y: best.y ?? 0, node: best.id };
 }
 
 const piecesOf = new WeakMap<CityRoadGraph, number[]>();

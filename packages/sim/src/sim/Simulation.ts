@@ -2,6 +2,7 @@ import { runKey } from '../game/mission/stages';
 import { createRng, type ContentCatalog, type Level, type Theme } from '@metro/content';
 import { ECSWorld, EntityId } from '@metro/shared';
 import { keepPedestriansOutOfWalls, PedestrianAISystem, RivalRaceSystem, TailTargetSystem, TrafficAISystem } from '../ecs/aiSystems';
+import { PedestrianClearSystem } from '../ecs/pedestrians/pedestrianClearSystem';
 import { beaconFlashes } from '../ecs/police/beacon';
 import { PolicePursuitSystem } from '../ecs/police/policePursuitSystem';
 import { ParkedCarSystem } from '../ecs/traffic/parkedCarSystem';
@@ -258,6 +259,7 @@ export class Simulation {
       .addFixedSystem(new AgentTrafficCollisionSystem())
       .addFixedSystem(new AgentStaticCollisionSystem())
       .addFixedSystem(this.agentPlayerCollisions)
+      .addFixedSystem(new PedestrianClearSystem())
       .addFixedSystem(new MissionSystem())
       .addFixedSystem(this.freeRoam)
       .addFixedSystem(this.bust);
@@ -1134,10 +1136,12 @@ export class Simulation {
       // In free roam nobody waits on the grid.
       if (m === this.missions.freeRoam) this.ecs.requireComponent(rivals[i], ActiveComponent).active = false;
       if (!r.racesIn(m.carClass, m.setup?.opponents)) continue;
-      const body = this.ecs.requireComponent(rivals[i], KinematicBodyComponent).body;
+      const kin = this.ecs.requireComponent(rivals[i], KinematicBodyComponent);
+      const { body } = kin;
       resetGateProgress(r);
       r.laneSlotFraction = packLanes[slot % packLanes.length];
       r.clearRoute();
+      kin.reverseSec = kin.wedgedSec = 0;
       body.stunTimer = 0;
       vec3.set(body.velocity, 0, 0, 0);
       const side = (slot % 2 === 0 ? -1 : 1) * 3.8;

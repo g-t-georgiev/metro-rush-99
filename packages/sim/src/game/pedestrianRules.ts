@@ -152,6 +152,11 @@ const SLIP_SEC = 0.4;
 const SLIP_ROOM_M = 0.3;
 /** Slower than this it only stands in the way. */
 const SLIP_MIN_MS = 0.3;
+/** After a crash they are looked a clear place for in rings this far apart and this far out, m, in so many directions, with this much room. */
+const CLEAR_STEP_M = 0.2;
+const CLEAR_REACH_M = 6;
+const CLEAR_WAYS = 16;
+const CLEAR_ROOM_M = 0.1;
 /** Up to this fast a vehicle creeps. */
 const CREEPS_MS = 2.2;
 
@@ -213,6 +218,31 @@ export function stepClear(
   }
   const push = Math.max(0, halfL + 0.02 - (a + va * dt));
   return { x: px + h.fx * push, z: pz + h.fz * push };
+}
+
+type Box = Readonly<PedestrianHazard & { fx: number; fz: number }>;
+
+const isOn = (x: number, z: number, h: Box, roomM: number): boolean => {
+  const [dx, dz] = [x - h.x, z - h.z];
+  return Math.abs(dx * h.fx + dz * h.fz) < (h.halfLength ?? CAR_HALF_LENGTH_M) + roomM && Math.abs(-dx * h.fz + dz * h.fx) < (h.halfWidth ?? CAR_HALF_WIDTH_M) + roomM;
+};
+
+/**
+ * The nearest place for someone whom a moving vehicle stands on right now, clear
+ * of all the others too (two that crashed may have them in between); null when
+ * none does, or there is no such place.
+ */
+export function clearSpot(px: number, pz: number, vehicles: readonly Box[], isBlocked?: (x: number, z: number) => boolean): { x: number; z: number } | null {
+  const about = vehicles.filter((h) => h.y === undefined || Math.abs(h.y - 0.8) <= MAX_THREAT_DY_M);
+  if (!about.some((h) => Math.hypot(h.vx, h.vz) >= SLIP_MIN_MS && isOn(px, pz, h, 0))) return null;
+  for (let r = CLEAR_STEP_M; r <= CLEAR_REACH_M; r += CLEAR_STEP_M) {
+    for (let k = 0; k < CLEAR_WAYS; k++) {
+      const turn = (k / CLEAR_WAYS) * Math.PI * 2;
+      const [x, z] = [px + Math.cos(turn) * r, pz + Math.sin(turn) * r];
+      if (!about.some((h) => isOn(x, z, h, CLEAR_ROOM_M)) && !isBlocked?.(x, z)) return { x, z };
+    }
+  }
+  return null;
 }
 
 /** Is a horn sounded at (x, z) by a car facing `headingRad` meant for someone at (px, pz)? */

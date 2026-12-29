@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ContentFormat, WEATHERS } from '../kinds';
-import { header, Positive, Unit } from './common';
+import { header, NonNegative, Positive, Unit } from './common';
 
 const choices = (most: number) =>
   z
@@ -21,6 +21,12 @@ export const RaceChoices = z.strictObject({
       mostM: Positive.describe('no longer than this over all laps, m'),
       laps: z.number().int().min(1).max(20).describe('laps of a loop before the player chooses'),
       kept: z.number().int().min(1).max(200).describe('races kept for each city'),
+      aroundBlock: z
+        .strictObject({
+          times: Positive.min(1).describe('at most this many times as long as the way back,'),
+          moreM: NonNegative.describe('or this much longer, m'),
+        })
+        .describe('from a checkpoint the race goes on round the block, not back the way it came, if that is no longer than this'),
       grid: z
         .strictObject({
           behindM: Positive.describe('straight road behind the first car, for the others, m'),

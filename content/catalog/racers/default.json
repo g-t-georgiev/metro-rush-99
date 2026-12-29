@@ -10,8 +10,11 @@
     "maxSideM": 7,
     "brakeMs2": 8,
     "overBy": 0.6,
-    "sideMs": 3.5
+    "sideMs": 3.5,
+    "keepM": 1
   },
+  "route": {"reachM": 11, "reachSec": 0.72, "turnRoundM": 60, "turnRoundRaisedM": 400, "missedM": 14, "levelM": 1.5, "besideM": 6, "missedSec": 0.5, "sameSpotM": 15, "otherWayM": 400},
+  "standoff": {"longerBy": 1.5, "longest": 2, "goneM": 9, "patience": 3, "behindM": 2},
   "standing": {
     "belowMs": 4,
     "pass": {"lookSec": 2.4, "lookMinM": 8, "roomM": 0.7, "maxSideM": 7, "brakeMs2": 8, "overBy": 0.6, "sideMs": 3.5},
@@ -27,6 +30,9 @@
     "packM": 20,
     "packShare": 0.72,
     "slip": {"fromMs": 5, "apartM": 60, "pressedM": 16, "pressedTimes": 1.8, "lateBy": 1.15, "lateSec": 0.8, "wideM": 3, "lostBy": 0.8, "leastMs": 7, "lostSec": 1.6},
+    "turnQueue": {"fromM": 30, "gapM": 3},
+    "oncoming": {"lookSec": 2.2, "roomM": 0.5, "leastMs": 4},
+    "detour": {"afterSec": 4, "awayM": 25, "onLineM": 5, "mostSec": 60},
     "lost": {"gainM": 15, "afterSec": 9, "againSec": 2, "clearM": 12, "speedMs": 8}
   },
   "rollOut": {"firstM": 85, "gapM": 11, "endM": 6, "speedMs": 14, "brakeMs2": 3},

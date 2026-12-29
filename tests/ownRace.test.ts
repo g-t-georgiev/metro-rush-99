@@ -12,6 +12,7 @@ import { type OwnRace, ownRaceId, ownRaceStop, planOwnRace } from '@metro/sim/ga
 import { raceCourse } from '@metro/sim/game/raceGates';
 import { distanceToEdge, edgesNear, nodeY } from '@metro/sim/game/roadNetwork';
 import { withSetup } from '@metro/sim/game/raceSetup';
+import { isSpotVisibleToPlayer } from '@metro/sim/game/trafficBubble';
 import { Simulation } from '@metro/sim/sim/Simulation';
 import { legsDriven } from '@metro/sim/sim/raceLine';
 import { OWN_RACES_STORAGE_KEY, OwnRaces } from '../src/game/services/OwnRaces';
@@ -178,7 +179,11 @@ describe('drawing it', () => {
 });
 
 describe('the rivals in it', () => {
-  /** Two laps that turn back at a corner and up a ramp, which some miss; the player stands at the start or far away. How often each was put back, and where from. */
+  /**
+   * Two laps that turn back at a corner and up a ramp; the player stands at the start or far away. One rival is held
+   * fast soon after the start until it is put back: `seen` says whether that is in the player's view. How far from the
+   * player it was put back from, if it was.
+   */
   function drive(far: boolean, seconds: number) {
     const sim = new Simulation({ level: getLevel('chicago'), catalog: GAME_CONTENT, vehicleId: 'kestrel_gt' });
     const { mission } = planOwnRace({ title: 't', stops: [{ x: -925, z: -1117 }, { x: -1063, z: -913 }], loop: true, laps: 2 }, sim.city.roadGraph);
@@ -186,30 +191,42 @@ describe('the rivals in it', () => {
     sim.startMission(mission!.id);
     const ids = sim.ecs.query(RivalBrainComponent, KinematicBodyComponent).filter((id) => sim.ecs.requireComponent(id, RivalBrainComponent).racesIn(undefined));
     const brains = ids.map((id) => sim.ecs.requireComponent(id, RivalBrainComponent));
-    const at = () => ids.map((id) => ({ ...sim.ecs.requireComponent(id, KinematicBodyComponent).body.position }));
     const jumps: number[] = [];
-    let last = at();
+    let seen = false;
+    const held = sim.ecs.requireComponent(ids[0], KinematicBodyComponent).body;
+    let hold: { x: number; y: number; z: number } | null = null;
     for (let i = 0; i < 60 * seconds && !brains.every((r) => r.finished); i++) {
       if (far && i === 60) Object.assign(sim.vehicle.position, { x: 900, z: 700 });
       sim.setPlayerInput({ throttle: i < 40 ? 0.3 : 0, brake: 0, steer: 0, handbrake: i >= 40 });
       sim.step(1 / 60);
-      const now = at();
-      now.forEach((p, k) => {
-        if (Math.hypot(p.x - last[k].x, p.z - last[k].z) > 50) jumps.push(Math.hypot(last[k].x - sim.vehicle.position.x, last[k].z - sim.vehicle.position.z));
-      });
-      last = now;
+      if (i === (far ? 240 : 90)) {
+        hold = { ...held.position };
+        seen = isSpotVisibleToPlayer(sim.city, null, sim.vehicle.position.x, sim.vehicle.position.z, hold.x, hold.z, []);
+      }
+      // Held fast, it only gets away by being put back.
+      if (hold && brains[0].gainedM === -Infinity) {
+        jumps.push(Math.hypot(hold.x - sim.vehicle.position.x, hold.z - sim.vehicle.position.z));
+        hold = null;
+      }
+      if (hold) {
+        Object.assign(held.position, hold);
+        Object.assign(held.velocity, { x: 0, y: 0, z: 0 });
+      }
     }
-    return { brains, jumps };
+    return { brains, jumps, seen };
   }
 
   test('one that got stuck is put back on the line unseen, and all drive every lap', () => {
-    const { brains, jumps } = drive(true, 240);
+    const { brains, jumps, seen } = drive(true, 240);
+    expect(seen).toBe(false);
     expect(brains.map((r) => [r.lap, r.finished])).toEqual(brains.map(() => [2, true]));
     expect(brains.length).toBeGreaterThan(1);
     expect(jumps.length).toBeGreaterThan(0);
   }, 60_000);
 
   test('but never while the player could see it', () => {
-    expect(drive(false, 60).jumps).toEqual([]);
+    const { jumps, seen } = drive(false, 60);
+    expect(seen).toBe(true);
+    expect(jumps).toEqual([]);
   }, 30_000);
 });

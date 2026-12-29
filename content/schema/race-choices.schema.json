@@ -74,6 +74,27 @@
           "maximum": 200,
           "description": "races kept for each city"
         },
+        "aroundBlock": {
+          "type": "object",
+          "properties": {
+            "times": {
+              "type": "number",
+              "minimum": 1,
+              "description": "at most this many times as long as the way back,"
+            },
+            "moreM": {
+              "type": "number",
+              "minimum": 0,
+              "description": "or this much longer, m"
+            }
+          },
+          "required": [
+            "times",
+            "moreM"
+          ],
+          "additionalProperties": false,
+          "description": "from a checkpoint the race goes on round the block, not back the way it came, if that is no longer than this"
+        },
         "grid": {
           "type": "object",
           "properties": {
@@ -115,6 +136,7 @@
         "mostM",
         "laps",
         "kept",
+        "aroundBlock",
         "grid"
       ],
       "additionalProperties": false,

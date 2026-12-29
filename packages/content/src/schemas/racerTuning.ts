@@ -10,6 +10,29 @@ const Between = z.tuple([Positive, Positive]).refine(([lo, hi]) => lo <= hi, 'fr
 export const RacerTuning = z.strictObject({
   ...header(ContentFormat.RacerTuning),
   pass: Passing.describe('cars in the way of a street racer'),
+  route: z
+    .strictObject({
+      reachM: Positive.describe('a junction this near is reached, m'),
+      reachSec: NonNegative.describe('or as near as they get in this long, s'),
+      turnRoundM: NonNegative.describe('turning round costs them as much as this many metres of road'),
+      turnRoundRaisedM: NonNegative.describe('and on a raised road, between its rails, as this many,'),
+      missedM: Positive.describe('further than this from their way, m,'),
+      levelM: Positive.describe('or this far above or below it, m,'),
+      besideM: Positive.describe('or beside a ramp, this far from the middle of it, m,'),
+      missedSec: NonNegative.describe('for this long, s, and not coming back, they plan another from where they are'),
+      sameSpotM: Positive.describe('wedged again no further than this from the last time, m,'),
+      otherWayM: NonNegative.describe('they leave by another road, unless that is this much longer, m'),
+    })
+    .describe('keeping to the way they planned'),
+  standoff: z
+    .strictObject({
+      longerBy: Positive.min(1).describe('two cars that run into each other again back off and wait this many times as long,'),
+      longest: z.number().int().min(0).max(5).describe('and again, up to so many times'),
+      goneM: Positive.describe('nobody waits for a car this far off, m'),
+      patience: z.number().int().min(0).describe('behind one there is no way past they wait so many times before they back off'),
+      behindM: NonNegative.describe('and not at all with a car this near behind them, m'),
+    })
+    .describe('two cars nose to nose; the first time goes by `standing`'),
   standing: z
     .strictObject({
       belowMs: Positive.describe('a car slower than this stands in the way, m/s'),
@@ -41,6 +64,27 @@ export const RacerTuning = z.strictObject({
           lostSec: Positive.describe('for this long once they stop slowing down, s'),
         })
         .describe('getting a bend wrong; how often is up to the character'),
+      turnQueue: z
+        .strictObject({
+          fromM: Positive.describe('this far before a turn back at a checkpoint, m, they fall in one after another'),
+          gapM: NonNegative.describe('with this much air between them, m'),
+        })
+        .describe('where the course goes back the way it came'),
+      oncoming: z
+        .strictObject({
+          lookSec: Positive.describe('they brake for a car they would meet within this long, s,'),
+          roomM: NonNegative.describe('or pass with less air than this, m,'),
+          leastMs: Positive.describe('but never slow down to less than this for it, m/s'),
+        })
+        .describe('cars that come at them or drive across their way'),
+      detour: z
+        .strictObject({
+          afterSec: Positive.describe('one that has got no further for this long, s, drives to its next checkpoint by road,'),
+          awayM: Positive.describe('until it is this far from there, m,'),
+          onLineM: Positive.describe('and this near to the race line again, m,'),
+          mostSec: Positive.describe('but if it takes longer than this, s, it counts as lost'),
+        })
+        .describe('pushed off the line, or below it'),
       lost: z
         .strictObject({
           gainM: Positive.describe('a rival that gets no more than this further along the course, m,'),
