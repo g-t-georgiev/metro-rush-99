@@ -45,6 +45,7 @@ export function MissionNotes({ layout }: { layout: HudLayout }) {
             </div>
           )}
           <div>Difficulty: {difficultyLevel(difficulty).name}</div>
+          {!trial && mission.timeToBeatSec !== null && <div>Time to beat: {formatRaceTime(mission.timeToBeatSec * 1000)}</div>}
           <div>{START_TEXT[mission.kind] ?? 'Hit the throttle to start the clock.'}</div>
         </>
       )}

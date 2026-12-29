@@ -22,7 +22,7 @@ type Ctx = CanvasRenderingContext2D;
 /** How far outlines and shadows reach past what they belong to. */
 const SHADOW_PX = 14;
 /** The parts of the picture that are drawn apart, each only when what it shows changes. */
-type Region = 'stats' | 'target' | 'time' | 'bars' | 'drive';
+type Region = 'stats' | 'target' | 'time' | 'gaps' | 'bars' | 'drive';
 
 /** The rev curve in a unit box: flat at idle, climbing towards the redline. Even steps along its length. */
 const REV_CURVE: ReadonlyArray<readonly [number, number]> = (() => {
@@ -79,6 +79,7 @@ export class HudPainter {
       },
       { name: 'stats', key: JSON.stringify(r.stats), box: l.stats, draw: () => this.stats(r.stats) },
       { name: 'time', key: JSON.stringify(r.time), box: l.time, draw: () => r.time && this.time(r.time) },
+      { name: 'gaps', key: JSON.stringify(r.gaps), box: l.gaps, draw: () => this.gaps(r.gaps) },
       { name: 'bars', key: JSON.stringify([share(r.damage), share(r.nitro), r.trouble]), box: l.bars, draw: () => this.bars(r) },
       { name: 'drive', key: JSON.stringify([revs, r.gear, r.shift, r.speed]), box: l.drive, draw: () => this.drive(r, revs) },
     ].map((g) => ({ ...g, name: g.name as Region, box: grow(g.box, SHADOW_PX) }));
@@ -210,6 +211,22 @@ export class HudPainter {
     this.text(t.value, x, box.y + box.h - font.value * 0.1, font.value, 700, align, t.warn ? HUD_COLORS.accent : HUD_COLORS.text);
   }
 
+  private gaps(rows: readonly Readout[]): void {
+    const { gaps: box, font } = this.layout;
+    const px = font.small;
+    const stacked = box.w < px * 12;
+    const line = stacked ? box.h / 3 : box.h;
+    let { x, y } = box;
+    for (const { label, value, warn } of rows) {
+      const base = y + line / 2 + px * 0.34;
+      this.text(label, x, base, px, 500);
+      const at = x + (stacked ? px * 3.1 : this.ctx.measureText(`${label} `).width);
+      this.text(value, at, base, px, 700, 'left', warn ? HUD_COLORS.accent : HUD_COLORS.text);
+      if (stacked) y += line;
+      else x = at + this.ctx.measureText(value).width + px * 0.5;
+    }
+  }
+
   /** From the bottom up: damage, N2O, then what is wrong with the engine. */
   private bars(r: Readonly<HudReadouts>): void {
     const { bars: box, font, touch, scale } = this.layout;
@@ -270,12 +287,13 @@ export class HudPainter {
     stroke(0, 100, edge, HUD_COLORS.dark);
     stroke(0, red, line, HUD_COLORS.track);
     stroke(red, 100, line, HUD_COLORS.redline);
-    stroke(0, Math.round(rpm * 100), line, HUD_COLORS.text);
+    stroke(0, Math.round(rpm * 100), line, r.shift === 'now' ? HUD_COLORS.accent : HUD_COLORS.text);
 
     const base = box.y + box.h - 5 * scale;
     this.setFont(font.unit, 500);
     const unit = ctx.measureText('km/h').width;
     this.text(r.gear, box.x + 4 * scale, base, font.gear, 700, 'left', r.shift ? HUD_COLORS.accent : HUD_COLORS.text);
+    if (r.shift) this.arrow(box.x + 4 * scale + font.gear * 0.45, base - font.gear * 1.15, font.gear * 0.26, 0);
     this.text(String(r.speed), box.x + box.w - unit - 8 * scale, base, font.speed, 700, 'right');
     this.text('km/h', box.x + box.w - 2 * scale, base, font.unit, 500, 'right');
   }

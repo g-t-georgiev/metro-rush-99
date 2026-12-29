@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "format": {
+      "type": "string",
+      "const": "metro-rush/hud-tuning"
+    },
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+    },
+    "shiftFromRpm": {
+      "type": "number",
+      "minimum": 0.3,
+      "maximum": 0.83,
+      "description": "manual gears: the sign to change up shows from here, a share of the rev line; the redline is at 0.83"
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "id",
+    "shiftFromRpm"
+  ],
+  "additionalProperties": false,
+  "title": "metro-rush/hud-tuning"
+}

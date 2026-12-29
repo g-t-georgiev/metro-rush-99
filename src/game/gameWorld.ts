@@ -51,6 +51,8 @@ import { showDamage } from '../ecs/wreckLook';
 import { ReplayCameraDirector, ReplayCameraMode, ReplayShotKind } from '@metro/sim/sim/replayDirector';
 import { Simulation } from '@metro/sim/sim/Simulation';
 import { GarageCustomization, GarageSettingsService } from './services/GarageSettings';
+import { BestRunStore } from './services/BestRunStore';
+import { isPlaytestUrl } from './content/playtest';
 import { ProgressionService } from './services/ProgressionService';
 import { DEFAULT_SETTINGS, SettingsService, WorldSettings } from './services/SettingsService';
 import { buildTelemetry, computeGearAndRpm, GearReadout, type RaceInProgress, ReplayCarSummary } from './telemetry';
@@ -339,6 +341,10 @@ export class GameWorld {
       this.audio.playCheckpoint(false);
       this.events.emit('CHECKPOINT_CLEARED', { missionId: this.missions.getCurrentMission().id });
     };
+    // A play-test drives a level that is still being drawn.
+    if (typeof window === 'undefined' || !isPlaytestUrl(window.location.search)) {
+      this.missions.saveBestRuns(new BestRunStore(() => timeTrialTrack(getLevel(this.citySelection.levelId))));
+    }
     this.missions.resumeAt = (mission) => this.progression.nextStep(mission);
     this.missions.onStepCompleted = (done, next) => {
       this.audio.playCheckpoint(true);

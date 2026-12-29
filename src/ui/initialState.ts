@@ -102,6 +102,8 @@ export const INITIAL_TELEMETRY: TelemetrySnapshot = {
     objective: null,
     wrongWay: false,
     split: null,
+    timeToBeatSec: null,
+    behindBestSec: null,
     resultShown: false,
     stage: null,
   },
