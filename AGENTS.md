@@ -490,7 +490,10 @@ skill says something else, these rules win:
   and any union told apart by `type` as blocks (`each`, `blocks`, `least` of a `FieldSpec`), so a new
   block shows up by itself; ids to choose from are in `fieldChoices.ts`. A level whose parts only do not
   fit together stays open to be mended; `checkedEdit` refuses an edit that the schema does not take.
-  `splitIntoSteps` (`stepEdits.ts`) makes a mission of one step the first of two.
+  `splitIntoSteps` (`stepEdits.ts`) makes a mission of one step the first of two, `addStep` adds one; what the new
+  one can be is `STEP_KINDS` (one entry per goal type). `routeEdits.ts` holds the edits on checkpoints, of a mission or of
+  one of its steps (`RoutePlace`): the goal that leads somewhere (`gates`, `smash`, `follow`) has them. A new step leads
+  to its own start until the first place is picked, which takes its place.
   What an arrest leads to is the mission's `arrest` (`off`, `failed`, `restart-nearby`; left
   out: `failed` in an escape, else none): `arrestResult` in `mission/arrest.ts` says which rule
   holds now, free roam's included, and `copBeside` is the one test for being caught.

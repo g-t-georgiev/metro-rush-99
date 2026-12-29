@@ -1,18 +1,20 @@
 import { describe, expect, test } from 'bun:test';
-import { ContentFormat, missionSteps, parseContent, stepDoubts } from '@metro/content';
+import { ContentFormat, type GoalType, missionSteps, parseContent, stepDoubts } from '@metro/content';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createElement } from 'react';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { missionChoices, populationChoices } from '../src/editor/fieldChoices';
 import { gateMission, missionGates } from '../src/editor/gateEdits';
-import { addCheckpoint, appendRouteCheckpoint, type LevelDoc, setMissionField } from '../src/editor/levelEdits';
+import { type LevelDoc, setMissionField } from '../src/editor/levelEdits';
 import { bundledLevelFile, checkedEdit, openLevelData } from '../src/editor/levelSource';
 import { errorTarget, levelWarnings, missionFault } from '../src/editor/levelWarnings';
 import { MissionBlocks } from '../src/editor/MissionBlocks';
 import { stepWords } from '../src/editor/missionWords';
+import { missionRoute } from '../src/editor/planDraw';
+import { addCheckpoint, appendRouteCheckpoint, clearCheckpoints, hasRoute, isUnpicked, removeCheckpoint, removeCheckpointByMarker, routeOf, shiftCheckpoint } from '../src/editor/routeEdits';
 import { missionFields, populationFields } from '../src/editor/schemaFields';
 import { SchemaForm, starterValue } from '../src/editor/SchemaForm';
-import { nextStep, splitIntoSteps, whyOneStep } from '../src/editor/stepEdits';
+import { addStep, nextStep, splitIntoSteps, STEP_KINDS, whyOneStep } from '../src/editor/stepEdits';
 
 /** The city with every kind of mission, cut down to its markers and population. */
 const city = (): LevelDoc => {
@@ -189,12 +191,76 @@ describe('several steps', () => {
   test('the plan does not put checkpoints beside the steps', () => {
     const doc = city();
     const i = doc.missions!.findIndex((m) => m.id === HOT_CARGO);
-    expect(addCheckpoint(doc, i, 'cp-race-east').ok).toBe(false);
-    expect(appendRouteCheckpoint(doc, GAME_CONTENT, i, { x: 0, z: 0 }).ok).toBe(false);
+    expect(addCheckpoint(doc, { mission: i }, 'cp-race-east').ok).toBe(false);
+    expect(appendRouteCheckpoint(doc, GAME_CONTENT, { mission: i }, { x: 0, z: 0 }).ok).toBe(false);
+  });
+
+  test('a step has checkpoints of its own to pick on the plan', () => {
+    let doc = city();
+    const mission = doc.missions!.findIndex((m) => m.id === HOT_CARGO);
+    const place = { mission, step: doc.missions![mission].steps!.findIndex(hasRoute) };
+    const other = doc.missions![mission].steps!.filter((_, i) => i !== place.step);
+    const { stops } = routeOf(doc, place)!;
+    doc = ok(appendRouteCheckpoint(doc, GAME_CONTENT, place, { x: 0, z: 0 }));
+    const added = doc.entities!.at(-1)!.id!;
+    expect(routeOf(doc, place)!.stops).toEqual([...stops, added]);
+    doc = ok(shiftCheckpoint(doc, place, stops.length, -1));
+    expect(routeOf(doc, place)!.stops.at(-2)).toBe(added);
+    doc = ok(removeCheckpointByMarker(doc, place, added));
+    expect(routeOf(doc, place)!.stops).toEqual(stops);
+    expect(doc.missions![mission].steps!.filter((_, i) => i !== place.step)).toEqual(other);
+    expect(errorsOf(doc)).toEqual([]);
+  });
+
+  test('a step of gates never has none, and one that only has police to lose has no places', () => {
+    const doc = city();
+    const mission = doc.missions!.findIndex((m) => m.id === HOT_CARGO);
+    const place = { mission, step: doc.missions![mission].steps!.findIndex(hasRoute) };
+    const cleared = ok(clearCheckpoints(doc, place));
+    expect(isUnpicked(routeOf(cleared, place)!)).toBe(true);
+    expect(removeCheckpoint(cleared, place, 0).ok).toBe(false);
+    expect(errorsOf(cleared)).toEqual([]);
+    const police = doc.missions![mission].steps!.findIndex((s) => !hasRoute(s));
+    expect(police).toBeGreaterThan(-1);
+    expect(addCheckpoint(doc, { mission, step: police }, 'cp-race-east').ok).toBe(false);
+  });
+
+  test('every kind of new step is valid at once, whether split off or added', () => {
+    const doc = city();
+    const i = doc.missions!.findIndex((m) => m.kind === 'blitz');
+    const end = doc.missions![i].checkpoints!.at(-1)!;
+    for (const kind of Object.keys(STEP_KINDS) as GoalType[]) {
+      const two = ok(checkedEdit(splitIntoSteps(doc, i, kind)));
+      const three = ok(checkedEdit(addStep(two, i, kind)));
+      expect({ kind, errors: [...errorsOf(two), ...errorsOf(three)] }).toEqual({ kind, errors: [] });
+      const steps = three.missions![i].steps!;
+      // Each begins where the mission ended before.
+      expect(steps.slice(1).map((s) => [s.goals[0].type, s.start])).toEqual([[kind, end], [kind, end]]);
+      expect(new Set(steps.map((s) => s.id)).size).toBe(3);
+    }
+  });
+
+  test('the first place picked takes the place of the start; until then the editor says so', () => {
+    const doc = city();
+    const mission = doc.missions!.findIndex((m) => m.kind === 'blitz');
+    const place = { mission, step: 1 };
+    const split = ok(splitIntoSteps(doc, mission, 'gates'));
+    const told = (d: LevelDoc) => levelWarnings(d, GAME_CONTENT, openLevelData(d, 'x.json').bake!).filter((w) => w.mission === mission).map((w) => w.message);
+    expect(told(split)).toEqual([expect.stringContaining('leads only to its own start')]);
+    let next = ok(addCheckpoint(split, place, 'cp-race-east'));
+    expect(routeOf(next, place)!.stops).toEqual(['cp-race-east']);
+    expect(told(next)).toEqual([]);
+    next = ok(addCheckpoint(next, place, routeOf(next, place)!.from));
+    expect(routeOf(next, place)!.stops).toHaveLength(2);
   });
 
   test('another step gets an id nobody has', () => {
     expect(nextStep([{ id: 'step-1' }, { id: 'step-3' }], 'a').id).toBe('step-4');
+  });
+
+  test('places are numbered by step', () => {
+    const { level } = openLevelData(city(), 'x.json');
+    expect(missionRoute(level!, HOT_CARGO).checkpoints.map((c) => c.label)).toEqual(['1.1', '1.2']);
   });
 
   test('gates of each step are drawn', () => {
