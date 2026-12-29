@@ -56,5 +56,37 @@ export const StreetRules = z.strictObject({
       pastM: Positive.describe('unless the way there leads within this of the player, m'),
     })
     .describe('where drivers go'),
+  parked: z
+    .strictObject({
+      cars: z.number().int().min(0).max(80).describe('parked cars around the player with the streets at their fullest; fewer with less traffic and on a slow device'),
+      share: Unit.describe('of the places at the curb this share is ever taken'),
+      spacingM: Positive.describe('from one place to the next, m'),
+      curbM: Positive.describe('from the middle of a parked car to the curb, m'),
+      freeM: Positive.describe('at least this much of the street stays free beside them, m: a narrow one has them on one side or not at all'),
+      junctionM: NonNegative.describe('none within this of where cars wait at a junction, m'),
+      missionM: NonNegative.describe('nor of a start, checkpoint or other place of a mission, m'),
+      startM: NonNegative.describe('nor this near the start of one, where cars set off side by side, m'),
+      mostLengthM: Positive.describe('longer vehicles never park there, m'),
+      fillM: Positive.describe('they stand within this of the player, m'),
+      ahead: z.strictObject({
+        wideM: Positive.describe('places this near the line the player drives along, m, ...'),
+        counts: Positive.max(1).describe('... count as this share of how far off they are, so that the street ahead fills up beyond the haze'),
+      }),
+      dropM: Positive.describe('and are gone, unseen, beyond this, m'),
+      alarmSec: NonNegative.describe('one that was hit flashes its lights for this long, s'),
+      knockedM: Positive.describe('moved further than this from its place it has been hit, m'),
+      leave: z
+        .strictObject({
+          everySec: z.tuple([Positive, Positive]).describe('one drives off about this often, s'),
+          signalSec: Positive.describe('after signaling for this long, s'),
+          playerM: Positive.describe('never with the player nearer than this, m'),
+          withinM: Positive.describe('nor further than this, m'),
+          policeM: Positive.describe('nor with a police car after somebody within this, m'),
+          behindM: Positive.describe('and only with nobody this far behind in the lane, m'),
+          aheadM: Positive.describe('or ahead at the curb, m'),
+        })
+        .describe('cars that pull out'),
+    })
+    .describe('cars at the curb'),
 });
 export type StreetRules = z.infer<typeof StreetRules>;

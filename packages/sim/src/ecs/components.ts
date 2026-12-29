@@ -272,6 +272,45 @@ export class TrafficBrainComponent extends Component {
   ) {
     super();
   }
+
+  /** Put somewhere else, with nothing behind them and nowhere to go yet. */
+  public startOver(): void {
+    this.stuckSec = 0;
+    this.lostSec = 0;
+    this.trip = -1;
+    this.greenSec = 0;
+    this.swerveTimer = 0;
+    this.yieldTimer = 0;
+    this.yieldCooldown = 0;
+    this.yieldOffset = 0;
+    this.yieldWait = 0;
+    this.dodging = false;
+    this.gridlockSec = 0;
+    this.gridlockClearTimer = 0;
+    this.signalDir = 0;
+    this.physicsCooldownSec = 0;
+  }
+}
+
+/** A car that stands at the curb. When one drives off, it is traffic like any other until nobody sees it; then it parks again. */
+export class ParkedCarComponent extends Component {
+  public static override readonly typeName = 'ParkedCarComponent';
+  /** It stands at its place, with nobody at the wheel. */
+  public parked = true;
+  /** Its place. */
+  public x = 0;
+  public z = 0;
+  /** Seconds until it pulls out, signaling; -1 when it stays. */
+  public leavingSec = -1;
+  /** It was hit and stands where that left it. */
+  public knocked = false;
+  /** Its lights still flash for so long, s. */
+  public alarmSec = 0;
+
+  /** Nobody is at the wheel, nor about to drive off. */
+  public get empty(): boolean {
+    return this.parked && this.leavingSec < 0;
+  }
 }
 
 /** Free-roam AI rival / Drivatar patrolling open streets with LOD physics promotion. */

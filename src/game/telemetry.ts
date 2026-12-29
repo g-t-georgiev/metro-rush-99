@@ -6,6 +6,7 @@ import {
   ActiveComponent,
   HelicopterComponent,
   KinematicBodyComponent,
+  ParkedCarComponent,
   PoliceBrainComponent,
   RivalBrainComponent,
   RoamerBrainComponent,
@@ -287,7 +288,7 @@ export function collectMinimapMarkers(
       aiMarkers.push({ x: position.x, z: position.z, kind: 'roamer', ...(ecs.requireComponent(id, RoamerBrainComponent).challenged ? RACING : {}) });
     } else if (ecs.hasComponent(id, TailTargetComponent)) {
       aiMarkers.push({ x: position.x, z: position.z, kind: 'tail' });
-    } else if (ecs.hasComponent(id, TrafficBrainComponent)) {
+    } else if (ecs.hasComponent(id, TrafficBrainComponent) && !ecs.getComponent(id, ParkedCarComponent)?.parked) {
       aiMarkers.push({ x: position.x, z: position.z, kind: 'traffic' });
     }
   }

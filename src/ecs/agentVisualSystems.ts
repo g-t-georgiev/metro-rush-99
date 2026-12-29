@@ -1,6 +1,6 @@
 import { ECSWorld, System, SystemContext } from '@metro/shared';
 import { clamp, lerp, mat4, quat, vec3, Vec3 } from '@metro/sim/engine/math';
-import { ActiveComponent, KinematicBodyComponent, PedestrianBrainComponent, PoliceBrainComponent, SteeringComponent, TrafficBrainComponent } from '@metro/sim/ecs/components';
+import { ActiveComponent, KinematicBodyComponent, ParkedCarComponent, PedestrianBrainComponent, PoliceBrainComponent, SteeringComponent, TrafficBrainComponent } from '@metro/sim/ecs/components';
 import { PedestrianBodyComponent, RenderableComponent, ShadowCasterComponent } from './presentationComponents';
 import { beaconFlashes } from '@metro/sim/ecs/police/beacon';
 import { CAR_LAMPS } from '@metro/sim/game/content/carLamps';
@@ -93,7 +93,9 @@ export class AgentVisualSyncSystem extends System {
       const wanted = traffic ? traffic.signalDir : world.getComponent(id, PoliceBrainComponent)?.chasing ? 0 : (steer?.signal ?? 0);
       item.signalState = flasher.lit(wanted, ctx.elapsedTime, CAR_LAMPS.signals);
       const speedNow = Math.hypot(body.velocity.x, body.velocity.z);
-      if (body.stunTimer > 0 || kin.reverseSec > 0) {
+      if (world.getComponent(id, ParkedCarComponent)?.parked) {
+        item.braking = 0;
+      } else if (body.stunTimer > 0 || kin.reverseSec > 0) {
         item.braking = 0.85;
       } else if (steer && (!steer.hasTarget || steer.targetSpeed < 0.8)) {
         item.braking = speedNow < 1.2 ? 0.85 : 1.0;

@@ -98,6 +98,8 @@ export interface TrafficObstacle {
   /** Half its length, if known: a car stopped in its turn still has its tail in the lane it left. */
   halfLength?: number;
   halfWidth?: number;
+  /** Parked at the curb, where it leaves the lane beside it free: only who leaves the lane has to mind it. */
+  parked?: boolean;
 }
 
 /** A car as the box it fills, for telling whether it is in another's way. */
@@ -164,6 +166,7 @@ export function followSpeedLimit(
   let limit = cruise;
   for (let i = 0; i < others.length; i++) {
     const o = others[i];
+    if (o.parked) continue;
     const dx = o.x - self.x;
     const dz = o.z - self.z;
     // Most cars are nowhere near.
@@ -290,6 +293,7 @@ export function intersectionClearanceSpeedLimit(
   const reach = Math.max(boxRadius, 24 + Math.abs(laneOffset) + LANE_HALF_WIDTH_M);
   for (let i = 0; i < others.length; i++) {
     const o = others[i];
+    if (o.parked) continue;
     if (Math.abs(o.x - targetNode.x) > reach || Math.abs(o.z - targetNode.z) > reach || o === self) continue;
     if (Math.abs((o.y ?? 0) - (self.y ?? 0)) > 2.5) continue;
 
@@ -328,6 +332,7 @@ export function countQueueAhead(
   let count = 0;
   for (let i = 0; i < others.length; i++) {
     const o = others[i];
+    if (o.parked) continue;
     if (o === self) continue;
     if (Math.abs((o.y ?? 0) - (self.y ?? 0)) > 2.5) continue;
     const dx = o.x - self.x;
@@ -505,6 +510,7 @@ export function rightOfWaySpeedLimit(
   const checkRadiusSq = 32 * 32;
   for (let i = 0; i < others.length; i++) {
     const o = others[i];
+    if (o.parked) continue;
     if (o === self) continue;
     if (Math.abs((o.y ?? 0) - (self.y ?? 0)) > 2.5) continue;
     const dx = o.x - targetNode.x;

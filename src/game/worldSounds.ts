@@ -1,5 +1,5 @@
 import { ECSWorld } from '@metro/shared';
-import { ActiveComponent, HelicopterComponent, KinematicBodyComponent, PoliceBrainComponent } from '@metro/sim/ecs/components';
+import { ActiveComponent, HelicopterComponent, KinematicBodyComponent, ParkedCarComponent, PoliceBrainComponent } from '@metro/sim/ecs/components';
 import { EngineSoundComponent, RemoteVehicleComponent } from '../ecs/presentationComponents';
 import { SoundCue, SoundEmitter } from '../engine/audio';
 import { clamp } from '@metro/sim/engine/math';
@@ -53,7 +53,7 @@ export function collectWorldSounds(world: ECSWorld, lx: number, ly: number, lz: 
   const cars = world.query(EngineSoundComponent, KinematicBodyComponent);
   for (let i = 0; i < cars.length; i++) {
     const id = cars[i];
-    if (world.getComponent(id, ActiveComponent)?.active === false) continue;
+    if (world.getComponent(id, ActiveComponent)?.active === false || world.getComponent(id, ParkedCarComponent)?.parked) continue;
     const kin = world.requireComponent(id, KinematicBodyComponent);
     const p = kin.body.position;
     const d2 = (p.x - lx) ** 2 + (p.y - ly) ** 2 + (p.z - lz) ** 2;
