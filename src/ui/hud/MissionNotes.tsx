@@ -1,8 +1,9 @@
 import { difficultyLevel } from '@metro/sim/game/content/difficulty';
 import { formatRaceTime } from '@metro/shared';
-import { type GateSplitHud, isEventRunning, type MissionFailReason, type MissionKind } from '@metro/sim/game/missions';
+import { type GateSplitHud, isEventRunning, type MissionFailReason, type MissionHudState, type MissionKind } from '@metro/sim/game/missions';
 import type { TimeTrialResult } from '../../game/timeTrial';
 import { useGameWorld } from '../../hooks';
+import { smallGoalWords } from '../smallGoalWords';
 import { formatOrdinal } from '../format';
 import { setupWords } from '../menu/RaceSetupPanel';
 import { useTelemetry } from '../useTelemetry';
@@ -48,6 +49,7 @@ export function MissionNotes({ layout }: { layout: HudLayout }) {
           <div>Difficulty: {difficultyLevel(difficulty).name}</div>
           {mission.setup && <div>Your own race: {setupWords(mission.setup)}</div>}
           {!trial && mission.timeToBeatSec !== null && <div>Time to beat: {formatRaceTime(mission.timeToBeatSec * 1000)}</div>}
+          <SmallGoalLines mission={mission} />
           <div>{START_TEXT[mission.kind] ?? 'Hit the throttle to start the clock.'}</div>
         </>
       )}
@@ -62,6 +64,7 @@ export function MissionNotes({ layout }: { layout: HudLayout }) {
                 : `${WIN_TEXT[mission.kind] ?? 'Finished'} in ${formatClock(mission.elapsedSec)}`
               : FAIL_TEXT[mission.failReason ?? 'time']}
           </div>
+          {won && <SmallGoalLines mission={mission} />}
           {mission.setup && won && <div>Your own race, so no win for the garage</div>}
           {stickShiftMode && mission.status === 'completed' && engineHealth >= 80 && overRevEvents <= 2 && <div className="hud-accent">Clean shift bonus</div>}
           <div className="hud-actions">
@@ -108,6 +111,21 @@ export function MissionNotes({ layout }: { layout: HudLayout }) {
       {stickShiftMode && !over && <div className="text-[0.875em]">{cleanShifts} clean shifts</div>}
     </div>
   );
+}
+
+/** The event's small goals: before the start all of them, after a win how each went. One reached in an earlier win stays reached. */
+function SmallGoalLines({ mission: { missionId, smallGoals, resultShown } }: { mission: Pick<MissionHudState, 'missionId' | 'smallGoals' | 'resultShown'> }) {
+  const world = useGameWorld();
+  return smallGoals.map(({ goal, state }) => {
+    const before = world?.progression.isSmallGoalDone(missionId, goal.type);
+    const now = resultShown ? (state === 'done' ? 'done' : before ? 'done before' : 'not yet') : before ? 'done' : null;
+    return (
+      <div key={goal.type} className={now === 'done' && resultShown ? 'font-bold' : ''}>
+        Small goal: {smallGoalWords(goal)}
+        {now && ` (${now})`}
+      </div>
+    );
+  });
 }
 
 /** How the kinds that are not a race against the clock begin. */

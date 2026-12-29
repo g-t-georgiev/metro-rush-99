@@ -132,12 +132,14 @@ export class MissionSystem extends System {
     this.lastHealth = vehicle.health;
     const speedMs = Math.hypot(vehicle.velocity.x, vehicle.velocity.z);
     w.stuntPoints =
-      goalOf(mission, 'stunts')
+      goalOf(mission, 'stunts') || mission.smallGoals?.some((g) => g.type === 'stunts')
         ? this.stunts.step(
             { airborne: vehicle.groundedCount === 0, drifting: vehicle.isDrifting, speedMs, impactDeltaV: vehicle.lastImpactDeltaV },
             ctx.dt,
           )
         : 0;
+    w.speedMs = speedMs;
+    w.nitro = vehicle.isNitroActive;
     this.countCops(world, vehicle);
     w.tailTarget = goalOf(mission, 'follow') ? this.tailTarget(world, runKey(mission)) : null;
 

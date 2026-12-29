@@ -68369,7 +68369,35 @@
       "radius": 12,
       "label": "Turn around"
     },
-    {"kind": "marker", "id": "cp-chicago-slalom-south-finish", "at": [778.7, 0, 1135], "radius": 12, "label": "Finish"}
+    {"kind": "marker", "id": "cp-chicago-slalom-south-finish", "at": [778.7, 0, 1135], "radius": 12, "label": "Finish"},
+    {
+      "kind": "marker",
+      "id": "start-paper-trail-delivery",
+      "at": [261.4, 0, 388.5],
+      "yawRad": -1.541,
+      "label": "Van Buren Pickup"
+    },
+    {
+      "kind": "marker",
+      "id": "start-paper-trail-getaway",
+      "at": [1063.6, 0, 429],
+      "yawRad": 0.02,
+      "label": "Lakefront Getaway"
+    },
+    {
+      "kind": "marker",
+      "id": "start-making-noise-getaway",
+      "at": [53.6, 0, 146.4],
+      "yawRad": 0.023,
+      "label": "State Street Getaway"
+    },
+    {
+      "kind": "marker",
+      "id": "start-making-noise-finish",
+      "at": [44.8, 0, -279.9],
+      "yawRad": 0.031,
+      "label": "State Street North"
+    }
   ],
   "missions": [
     {
@@ -68379,7 +68407,11 @@
       "kind": "blitz",
       "start": "start-loop-south",
       "checkpoints": ["cp-blitz-mid", "cp-blitz-river"],
-      "timeLimitSec": 85
+      "timeLimitSec": 85,
+      "smallGoals": [
+        {"type": "speed", "kmh": 180},
+        {"type": "clean", "maxDamage": 20}
+      ]
     },
     {
       "id": "chicago-loop-race",
@@ -68390,7 +68422,11 @@
       "checkpoints": ["cp-race-a", "cp-race-b", "cp-race-c", "cp-race-d"],
       "order": "any",
       "timeLimitSec": 195,
-      "rivals": true
+      "rivals": true,
+      "smallGoals": [
+        {"type": "clean", "maxDamage": 25},
+        {"type": "no-nitro"}
+      ]
     },
     {
       "id": "chicago-loop-circuit",
@@ -68401,7 +68437,11 @@
       "checkpoints": ["cp-circuit-nw", "cp-circuit-ne", "cp-circuit-se", "cp-circuit-finish"],
       "timeLimitSec": 290,
       "laps": 2,
-      "rivals": true
+      "rivals": true,
+      "smallGoals": [
+        {"type": "lead", "at": "cp-circuit-nw"},
+        {"type": "clean", "maxDamage": 40}
+      ]
     },
     {
       "id": "chicago-rampage",
@@ -68439,7 +68479,11 @@
       "checkpoints": [],
       "timeLimitSec": 165,
       "copCount": 4,
-      "escapeSec": 12
+      "escapeSec": 12,
+      "smallGoals": [
+        {"type": "smash", "count": 8},
+        {"type": "clean", "maxDamage": 40}
+      ]
     },
     {
       "id": "chicago-tail-courier",
@@ -68476,7 +68520,11 @@
       ],
       "order": "any",
       "timeLimitSec": 285,
-      "rivals": true
+      "rivals": true,
+      "smallGoals": [
+        {"type": "speed", "kmh": 180},
+        {"type": "stunts", "points": 300}
+      ]
     },
     {
       "id": "chicago-near-north-blitz",
@@ -68485,7 +68533,11 @@
       "kind": "blitz",
       "start": "start-chicago-near-north-blitz",
       "checkpoints": ["cp-chicago-near-north-blitz-1", "cp-chicago-near-north-blitz-2"],
-      "timeLimitSec": 155
+      "timeLimitSec": 155,
+      "smallGoals": [
+        {"type": "no-nitro"},
+        {"type": "clean", "maxDamage": 20}
+      ]
     },
     {
       "id": "chicago-west-side-freight",
@@ -68526,7 +68578,11 @@
         {"at": "cp-chicago-blitz-buying-time-3", "sec": 69},
         {"at": "cp-chicago-blitz-buying-time-4", "sec": 78}
       ],
-      "pits": ["pit-chicago-blitz-buying-time"]
+      "pits": ["pit-chicago-blitz-buying-time"],
+      "smallGoals": [
+        {"type": "no-nitro"},
+        {"type": "stunts", "points": 300}
+      ]
     },
     {
       "id": "chicago-slalom-south",
@@ -68547,6 +68603,107 @@
       ],
       "police": "off",
       "traffic": "off"
+    },
+    {
+      "id": "chicago-steps-paper-trail",
+      "title": "Paper Trail",
+      "subtitle": "Find out where the courier goes, take what was dropped there to the lakefront, and lose the police.",
+      "kind": "steps",
+      "start": "start-tail",
+      "steps": [
+        {
+          "id": "follow",
+          "title": "Follow the courier",
+          "goals": [
+            {
+              "type": "follow",
+              "prefab": "traffic_marquis_plum",
+              "start": "start-tail-target",
+              "stops": ["cp-tail-a", "cp-tail-b"],
+              "speedMs": 14,
+              "maxDistanceM": 90,
+              "minDistanceM": 14
+            }
+          ],
+          "limits": [
+            {"type": "time", "sec": 220},
+            {"type": "wreck", "result": "lost"},
+            {"type": "target-alarmed"},
+            {"type": "target-lost"}
+          ]
+        },
+        {
+          "id": "papers",
+          "title": "Take the papers to the lakefront",
+          "start": "start-paper-trail-delivery",
+          "goals": [
+            {"type": "gates", "checkpoints": ["cp-race-c", "cp-chicago-lakefront-sprint-2"]}
+          ],
+          "limits": [
+            {"type": "time", "sec": 110},
+            {"type": "wreck", "result": "cargo"},
+            {"type": "cargo", "fragility": 2}
+          ]
+        },
+        {
+          "id": "getaway",
+          "title": "Lose the police",
+          "start": "start-paper-trail-getaway",
+          "goals": [
+            {"type": "lose-police", "cops": 3, "clearSec": 10}
+          ],
+          "limits": [
+            {"type": "time", "sec": 165},
+            {"type": "wreck", "result": "busted"},
+            {"type": "arrest", "result": "failed"}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "chicago-steps-making-noise",
+      "title": "Making Noise",
+      "subtitle": "Smash things up downtown so the police look your way, lose them, and be up north before anyone asks.",
+      "kind": "steps",
+      "start": "start-rampage",
+      "steps": [
+        {
+          "id": "noise",
+          "title": "Smash 10 things",
+          "goals": [
+            {"type": "smash", "count": 10, "near": ["cp-rampage-pile"]}
+          ],
+          "limits": [
+            {"type": "time", "sec": 70}
+          ],
+          "scene": {"freshProps": true}
+        },
+        {
+          "id": "getaway",
+          "title": "Lose the police",
+          "start": "start-making-noise-getaway",
+          "goals": [
+            {"type": "lose-police", "cops": 4, "clearSec": 10}
+          ],
+          "limits": [
+            {"type": "time", "sec": 165},
+            {"type": "wreck", "result": "busted"},
+            {"type": "arrest", "result": "failed"}
+          ]
+        },
+        {
+          "id": "north",
+          "title": "Get to North Michigan",
+          "start": "start-making-noise-finish",
+          "goals": [
+            {"type": "gates", "checkpoints": ["cp-chicago-lakefront-sprint-4"]}
+          ],
+          "limits": [
+            {"type": "time", "sec": 180},
+            {"type": "wreck"}
+          ]
+        }
+      ]
     }
   ],
   "population": {

@@ -72,8 +72,8 @@ export function raceSetup(options: RaceOptions, wanted: RaceSetup): RaceSetup | 
   return Object.keys(out).length > 0 ? out : null;
 }
 
-/** The race as chosen; a time limit goes with the laps. */
-export function withSetup(mission: MissionDefinition, setup: RaceSetup): MissionDefinition {
+/** The race as chosen; a time limit goes with the laps. Its small goals are for the standard one, which this could be easier than. */
+export function withSetup({ smallGoals: _, ...mission }: MissionDefinition, setup: RaceSetup): MissionDefinition {
   const { laps } = setup;
   if (laps === undefined) return { ...mission, setup };
   const scale = laps / Math.max(1, mission.laps ?? 1);

@@ -36137,7 +36137,21 @@
     {"kind": "marker", "id": "cones-slalom-westside-near", "at": [-1322.6, 0, 897.9], "label": "First cones"},
     {"kind": "marker", "id": "cones-slalom-westside-far", "at": [-1220.5, 0, 707.5], "label": "Last cones"},
     {"kind": "marker", "id": "cp-slalom-westside-turn", "at": [-1206.3, 0, 681.1], "radius": 12, "label": "Turn around"},
-    {"kind": "marker", "id": "cp-slalom-westside-finish", "at": [-1337.7, 0, 926.1], "radius": 12, "label": "Finish"}
+    {"kind": "marker", "id": "cp-slalom-westside-finish", "at": [-1337.7, 0, 926.1], "radius": 12, "label": "Finish"},
+    {
+      "kind": "marker",
+      "id": "start-show-reel-delivery",
+      "at": [-12.5, 0, -657.5],
+      "yawRad": 2.486,
+      "label": "Grand Park Exit"
+    },
+    {
+      "kind": "marker",
+      "id": "start-show-reel-hide",
+      "at": [297.9, 0, 559.8],
+      "yawRad": 0.742,
+      "label": "South Broadway"
+    }
   ],
   "missions": [
     {
@@ -36147,7 +36161,11 @@
       "kind": "blitz",
       "start": "start-south-side",
       "checkpoints": ["cp-blitz-west", "cp-blitz-freeway"],
-      "timeLimitSec": 90
+      "timeLimitSec": 90,
+      "smallGoals": [
+        {"type": "speed", "kmh": 180},
+        {"type": "clean", "maxDamage": 20}
+      ]
     },
     {
       "id": "checkpoint-midtown-loop",
@@ -36158,7 +36176,11 @@
       "checkpoints": ["cp-race-park", "cp-race-north-east", "cp-race-east", "cp-race-south"],
       "order": "any",
       "timeLimitSec": 185,
-      "rivals": true
+      "rivals": true,
+      "smallGoals": [
+        {"type": "clean", "maxDamage": 25},
+        {"type": "no-nitro"}
+      ]
     },
     {
       "id": "circuit-downtown-gp",
@@ -36169,7 +36191,11 @@
       "checkpoints": ["cp-circuit-north", "cp-circuit-east", "cp-circuit-south", "cp-circuit-finish"],
       "timeLimitSec": 280,
       "laps": 2,
-      "rivals": true
+      "rivals": true,
+      "smallGoals": [
+        {"type": "lead", "at": "cp-circuit-north"},
+        {"type": "clean", "maxDamage": 40}
+      ]
     },
     {
       "id": "rampage-street-sweep",
@@ -36198,7 +36224,11 @@
       "order": "any",
       "timeLimitSec": 205,
       "rivals": true,
-      "carClass": "compact"
+      "carClass": "compact",
+      "smallGoals": [
+        {"type": "stunts", "points": 300},
+        {"type": "speed", "kmh": 140}
+      ]
     },
     {
       "id": "class-sport-circuit",
@@ -36210,7 +36240,11 @@
       "timeLimitSec": 390,
       "laps": 3,
       "rivals": true,
-      "carClass": "sport"
+      "carClass": "sport",
+      "smallGoals": [
+        {"type": "speed", "kmh": 180},
+        {"type": "lead", "at": "cp-circuit-east"}
+      ]
     },
     {
       "id": "class-heavy-haul",
@@ -36222,7 +36256,11 @@
       "timeLimitSec": 340,
       "laps": 2,
       "rivals": true,
-      "carClass": "heavy"
+      "carClass": "heavy",
+      "smallGoals": [
+        {"type": "lead", "at": "cp-circuit-north"},
+        {"type": "clean", "maxDamage": 40}
+      ]
     },
     {
       "id": "class-special-sprint",
@@ -36234,7 +36272,11 @@
       "order": "any",
       "timeLimitSec": 195,
       "rivals": true,
-      "carClass": "special"
+      "carClass": "special",
+      "smallGoals": [
+        {"type": "speed", "kmh": 150},
+        {"type": "stunts", "points": 300}
+      ]
     },
     {
       "id": "delivery-fragile-freight",
@@ -36255,7 +36297,11 @@
       "checkpoints": [],
       "timeLimitSec": 165,
       "copCount": 3,
-      "escapeSec": 10
+      "escapeSec": 10,
+      "smallGoals": [
+        {"type": "smash", "count": 8},
+        {"type": "clean", "maxDamage": 40}
+      ]
     },
     {
       "id": "stunt-park-square",
@@ -36291,7 +36337,11 @@
       ],
       "order": "any",
       "timeLimitSec": 275,
-      "rivals": true
+      "rivals": true,
+      "smallGoals": [
+        {"type": "speed", "kmh": 180},
+        {"type": "clean", "maxDamage": 25}
+      ]
     },
     {
       "id": "blitz-westlake-run",
@@ -36300,7 +36350,11 @@
       "kind": "blitz",
       "start": "start-blitz-westlake-run",
       "checkpoints": ["cp-blitz-westlake-run-1", "cp-blitz-westlake-run-2"],
-      "timeLimitSec": 135
+      "timeLimitSec": 135,
+      "smallGoals": [
+        {"type": "no-nitro"},
+        {"type": "clean", "maxDamage": 20}
+      ]
     },
     {
       "id": "delivery-south-side-freight",
@@ -36341,7 +36395,11 @@
         {"at": "cp-blitz-borrowed-time-3", "sec": 56},
         {"at": "cp-blitz-borrowed-time-4", "sec": 56}
       ],
-      "pits": ["pit-blitz-borrowed-time"]
+      "pits": ["pit-blitz-borrowed-time"],
+      "smallGoals": [
+        {"type": "no-nitro"},
+        {"type": "stunts", "points": 300}
+      ]
     },
     {
       "id": "slalom-westside",
@@ -36394,6 +36452,52 @@
             {"type": "wreck", "result": "busted"},
             {"type": "arrest", "result": "failed"}
           ]
+        }
+      ]
+    },
+    {
+      "id": "steps-show-reel",
+      "title": "Show Reel",
+      "subtitle": "Film some stunts, get the tapes to two stations, then stay off the streets. The police watch TV too.",
+      "kind": "steps",
+      "start": "start-stunt-park",
+      "steps": [
+        {
+          "id": "stunts",
+          "title": "Film 1000 points of stunts",
+          "goals": [
+            {"type": "stunts", "points": 1000}
+          ],
+          "limits": [
+            {"type": "time", "sec": 110}
+          ]
+        },
+        {
+          "id": "tapes",
+          "title": "Deliver both tapes in one piece",
+          "start": "start-show-reel-delivery",
+          "goals": [
+            {"type": "gates", "checkpoints": ["cp-blitz-west", "cp-race-south"]}
+          ],
+          "limits": [
+            {"type": "time", "sec": 170},
+            {"type": "wreck", "result": "cargo"},
+            {"type": "cargo", "fragility": 2}
+          ]
+        },
+        {
+          "id": "hide",
+          "title": "Stay hidden from the police",
+          "start": "start-show-reel-hide",
+          "goals": [
+            {"type": "stay-hidden"}
+          ],
+          "limits": [
+            {"type": "time", "sec": 300},
+            {"type": "wreck"},
+            {"type": "arrest", "result": "failed"}
+          ],
+          "scene": {"police": "hunt"}
         }
       ]
     }

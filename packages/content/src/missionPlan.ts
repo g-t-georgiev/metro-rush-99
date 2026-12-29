@@ -2,6 +2,7 @@ import type { Level } from './schemas/level';
 import { MAX_HIDE_SEC } from './schemas/difficulty';
 import type { z } from 'zod';
 import type { Goal, Limit, MissionStep, Scene, SlalomRow, WrittenStep } from './schemas/missionBlocks';
+import type { SmallGoal } from './schemas/smallGoals';
 import { MAX_OPEN_GATES, MAX_SLALOM_GATES } from './schemas/missionBlocks';
 
 /*
@@ -212,6 +213,27 @@ export function stepListFaults(m: LevelMission): string[] {
   return out;
 }
 
+/** What is wrong with a mission's small goals; empty when they fit it. */
+export function smallGoalFaults(m: LevelMission): string[] {
+  if (!m.smallGoals) return [];
+  if (m.kind === 'cruise') return ['free roam has no small goals: nothing is won there'];
+  if (m.kind === 'steps') return ['a mission of several steps has no small goals'];
+  const out: string[] = [];
+  const own = new Set<string>(missionSteps(m)?.[0]?.goals.map((g) => g.type));
+  const seen = new Set<string>();
+  for (const goal of m.smallGoals) {
+    if (seen.has(goal.type)) out.push(`small goal "${goal.type}" is there twice`);
+    seen.add(goal.type);
+    if (own.has(goal.type)) out.push(`small goal "${goal.type}" is what the mission is won by`);
+    if (goal.type !== 'lead') continue;
+    if (!m.rivals) out.push('small goal "lead" needs rivals');
+    const at = m.checkpoints.indexOf(goal.at);
+    if (at < 0) out.push(`small goal "lead": "${goal.at}" is no checkpoint here`);
+    else if (at === m.checkpoints.length - 1) out.push('small goal "lead": being first at the finish is winning');
+  }
+  return out;
+}
+
 /** A goal as written in a file, its defaults left out, or as read from it. */
 type GoalDoc = z.input<typeof Goal>;
 type LimitDoc = z.input<typeof Limit>;
@@ -225,7 +247,7 @@ export function stopsOf(goal: GoalDoc): readonly string[] {
 
 /** The parts of a mission that name markers, as written in the file or read from it. */
 type MarkerUser = Pick<LevelMission, 'start'> &
-  Partial<Pick<LevelMission, 'slalom' | 'timeBonus' | 'pits'>> & {
+  Partial<Pick<LevelMission, 'slalom' | 'timeBonus' | 'pits' | 'smallGoals'>> & {
     checkpoints?: string[];
     tail?: { start: string };
     steps?: { start?: string; goals: GoalDoc[]; limits?: LimitDoc[]; scene?: z.input<typeof Scene> }[];
@@ -240,6 +262,7 @@ export function renameMissionMarkers<M extends MarkerUser>(m: M, rename: (id: st
     if (g.type === 'smash') return g.near ? { ...g, near: g.near.map(rename) } : g;
     return g.type === 'follow' ? { ...g, start: rename(g.start), stops: g.stops.map(rename) } : g;
   };
+  const small = (g: SmallGoal): SmallGoal => (g.type === 'lead' ? { ...g, at: rename(g.at) } : g);
   const limit = (l: LimitDoc): LimitDoc => (l.type === 'time' && l.bonus ? { ...l, bonus: bonuses(l.bonus) } : l);
   return {
     ...m,
@@ -249,6 +272,7 @@ export function renameMissionMarkers<M extends MarkerUser>(m: M, rename: (id: st
     ...(m.slalom ? { slalom: rows(m.slalom) } : {}),
     ...(m.timeBonus ? { timeBonus: bonuses(m.timeBonus) } : {}),
     ...(m.pits ? { pits: m.pits.map(rename) } : {}),
+    ...(m.smallGoals ? { smallGoals: m.smallGoals.map(small) } : {}),
     ...(m.steps
       ? {
           steps: m.steps.map((s) => ({

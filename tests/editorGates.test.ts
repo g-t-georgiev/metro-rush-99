@@ -28,7 +28,8 @@ describe('race gates on the plan', () => {
       const o = openLevelData(bundledLevelFile(id)!.data, `levels/${id}/level.json`);
       for (const m of missionsFromLevel(o.level!)) {
         const plan = missionGates(o.level!, o.bake!, m.id);
-        const game = raceCourse(m, o.bake!.roadGraph).gates;
+        // Each step of a mission of several has a course of its own.
+        const game = (m.stages ?? [m]).flatMap((run) => raceCourse(run, o.bake!.roadGraph).gates);
         expect(plan.map((g) => [g.x, g.z, g.nx, g.nz, g.halfM])).toEqual(game.map((g) => [g.x, g.z, g.nx, g.nz, g.reachM + g.radius]));
       }
     }

@@ -10,6 +10,7 @@ import { type BestRuns, GateRun } from './mission/gateRun';
 import { goalJudge } from './mission/goals';
 import { freshCounters, type MissionCounters, type MissionMoment, type MissionRun } from './mission/judge';
 import { limitJudge } from './mission/limits';
+import { countForSmallGoals, type EventSmallGoal, type SmallGoalHud, type SmallGoalState, smallGoalState } from './mission/smallGoals';
 import { courseExtras, type StageInfo, stagesOf, timeLimits } from './mission/stages';
 import { pitAt, type PitGate } from './pits';
 import { type RaceSetup, withSetup } from './raceSetup';
@@ -69,6 +70,8 @@ export interface MissionDefinition {
   pits?: readonly PitGate[];
   /** `off`: nobody else drives in the streets. */
   traffic?: Scene['traffic'];
+  /** More to try on the way; the event is won without them. */
+  smallGoals?: readonly EventSmallGoal[];
   /** A mission of several steps: each as a definition of its own, driven in this order. */
   stages?: readonly MissionDefinition[];
   /** Which step this is, on one of those `stages`. */
@@ -99,6 +102,9 @@ export interface MissionWorldState {
   damageTaken: number;
   /** Stunt points earned this step. */
   stuntPoints: number;
+  /** How fast the player drives, m/s, and whether on nitro. */
+  speedMs: number;
+  nitro: boolean;
   /** Cops chasing the player now. */
   copsChasing: number;
   /** A chasing cop is within arrest range while the player is slow. */
@@ -108,7 +114,7 @@ export interface MissionWorldState {
 }
 
 export function emptyWorldState(): MissionWorldState {
-  return { damageTaken: 0, stuntPoints: 0, copsChasing: 0, copClose: false, tailTarget: null };
+  return { damageTaken: 0, stuntPoints: 0, speedMs: 0, nitro: false, copsChasing: 0, copClose: false, tailTarget: null };
 }
 
 /** A mission kind's own progress line on the HUD: a label, a value and an optional meter (0..1). */
@@ -182,6 +188,8 @@ export interface MissionHudState {
   timeToBeatSec: number | null;
   /** How far behind it (less than 0: ahead) the player was at the last gate; null before the first. */
   behindBestSec: number | null;
+  /** Its small goals and how they stand; none where they don't count. */
+  smallGoals: readonly SmallGoalHud[];
   /** The event is over and its result still stands on screen. */
   resultShown: boolean;
   /** Which step of a mission of several this is. */
@@ -286,6 +294,7 @@ export function missionsFromLevel(level: Level): MissionDefinition[] {
       checkpoints: stages ? stages.flatMap((s) => s.checkpoints) : m.checkpoints.map(places.stop),
       ...courseExtras({ slalom: m.slalom, pits: m.pits, bonus: m.timeBonus }, m.checkpoints, places),
       ...(m.traffic ? { traffic: m.traffic } : {}),
+      ...(m.smallGoals ? { smallGoals: m.smallGoals.map((g) => (g.type === 'lead' ? { type: g.type, gate: m.checkpoints.indexOf(g.at), label: places.stop(g.at).label } : g)) } : {}),
       ...(stages ? { stages } : {}),
     };
   });
@@ -361,6 +370,12 @@ export class MissionManager {
   private enteredStep = false;
   /** Something to tell the player, as it happens. */
   public onCourseNews: ((news: CourseNews) => void) | null = null;
+  /** A small goal was reached, or can no longer be. */
+  public onSmallGoal: ((news: SmallGoalHud) => void) | null = null;
+  /** How each stood in the last step. */
+  private smallStates: SmallGoalState[] = [];
+  /** Whether small goals count now: not in a race against other players or a ghost. */
+  public smallGoalsCount = true;
   /** The pit gate the player is in, -1 for none; null where that is not known yet, so it does nothing. */
   private pit: number | null = null;
   private pitDue = false;
@@ -536,6 +551,7 @@ export class MissionManager {
     this.racePosition = 1;
     this.totalRacers = mission.hasRivals ? (mission.setup?.opponents ?? 3) + 1 : 1;
     Object.assign(this.counters, freshCounters());
+    this.smallStates = this.smallGoals().map(({ state }) => state);
     this.tailPos = mission.tail ? { x: mission.tail.start.x, z: mission.tail.start.z } : null;
     return mission;
   }
@@ -594,6 +610,7 @@ export class MissionManager {
     this.difficulty = s.difficulty;
     const fresh = freshCounters();
     for (const key of Object.keys(fresh) as (keyof MissionCounters)[]) this.counters[key] = s[key] ?? fresh[key];
+    this.smallStates = this.smallGoals().map(({ state }) => state);
   }
 
   public setRaceStandings(position: number, total: number): void {
@@ -672,6 +689,7 @@ export class MissionManager {
     this.tellNews(mission, slalomNext, slalomMissed, gatesBefore);
     // The checkpoints passed in this step may have given time.
     const until = this.timeAllowed(mission) || Infinity;
+    this.watchSmallGoals(run, now, this.gates.order.slice(gatesBefore));
     if (doneAt !== null && doneAt < until) {
       this.elapsedSec = doneAt;
       const won = !mission.hasRivals || this.racePosition === 1 || !goals.some(({ judge }) => judge.raced);
@@ -679,6 +697,26 @@ export class MissionManager {
       if (next) this.goOn(mission, next);
       else this.complete(mission, won);
     } else if (this.elapsedSec >= until) this.fail('time');
+  }
+
+  /** How the event's small goals stand; none where they don't count. */
+  public smallGoals(): SmallGoalHud[] {
+    const { smallGoals } = this.current;
+    if (!smallGoals || !this.smallGoalsCount) return [];
+    const run = this.run(this.current);
+    return smallGoals.map((goal) => ({ goal, state: smallGoalState(goal, run) }));
+  }
+
+  private watchSmallGoals(run: MissionRun, now: MissionMoment, gates: readonly number[]): void {
+    const { smallGoals } = run.mission;
+    if (!smallGoals || !this.smallGoalsCount) return;
+    countForSmallGoals(smallGoals, run, now, gates, this.racePosition === 1);
+    smallGoals.forEach((goal, i) => {
+      const state = smallGoalState(goal, run);
+      const before = this.smallStates[i];
+      this.smallStates[i] = state;
+      if (before && state !== before) this.onSmallGoal?.({ goal, state });
+    });
   }
 
   private tellNews(mission: MissionDefinition, slalomNext: number, slalomMissed: number, gatesBefore: number): void {
@@ -700,6 +738,7 @@ export class MissionManager {
       elapsedSec: this.elapsedSec,
       penaltySec: 0,
       smashed: this.lastSmashCount - this.baselineSmashed,
+      finished: this.status === 'completed',
       tailPos: this.tailPos,
     };
   }
@@ -782,6 +821,7 @@ export class MissionManager {
       split: this.eventRunning || this.resultShown ? this.gates.split(mission, this.elapsedSec, this.status === 'active') : null,
       timeToBeatSec: this.eventRunning || this.resultShown ? this.gates.timeToBeat(mission) : null,
       behindBestSec: this.eventRunning || this.resultShown ? this.gates.behindBest(mission) : null,
+      smallGoals: this.eventRunning || this.resultShown ? this.smallGoals() : [],
       resultShown: this.resultShown,
       stage: mission.stage ?? null,
     };
