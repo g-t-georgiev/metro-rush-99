@@ -1458,6 +1458,7 @@ export class GameWorld {
     }
     this.replayParked.begin(this.ecs);
     this.replayPlayer = new RaceReplayPlayer(recording);
+    this.renderSystem.inReplay = true;
     this.lostWheels.clear();
     this.replayPlayer.seek(0);
     this.replayPlayer.playing = true;
@@ -1592,6 +1593,7 @@ export class GameWorld {
     this.renderer.brakingIntensity = this.preReplayBrakingIntensity;
 
     this.replayPlayer = null;
+    this.renderSystem.inReplay = false;
     this.lostWheels.clear();
     this.lostWheels.playerInReplay = null;
     this.sim.replayRecordingSuspended = false;

@@ -36,6 +36,7 @@ import {
   unpackUint8WrappedAngle,
 } from './replayCodec';
 import type { AgentPhysicsBody } from '../engine/physics';
+import { REPLAY_RULES } from '../game/content/replayRules';
 import { noteParkedCar, parkedCarAt, type ReplayParkedKey, type ReplayParkedPose } from './replayParkedCars';
 import { noteHelicopter, ReplayHelicopterKey, showHelicopterAt } from './replayHelicopter';
 
@@ -43,7 +44,13 @@ export const MAX_REPLAY_CARS = 20;
 export const MIN_REPLAY_HZ = 10;
 export const MAX_REPLAY_HZ = 30;
 export const DEFAULT_REPLAY_HZ = 20;
-export const MAX_REPLAY_DURATION_SEC = 10 * 60;
+/** A replay holds the last this long of a drive. */
+export const MAX_REPLAY_DURATION_SEC = REPLAY_RULES.lastMin * 60;
+/** What is older is dropped once there is this much of it, not with every frame. */
+const DROP_EVERY_SEC = 30;
+const INPUT_STEPS_PER_SEC = 60;
+/** Numbers per entry of `inputs`: how many steps, then what they were. */
+const INPUT_FIELDS = 5;
 /** Emit a full random-access anchor keyframe every 40 recorded frames (~2s at 20 Hz). */
 export const REPLAY_ANCHOR_INTERVAL = 40;
 
@@ -274,9 +281,16 @@ function lerpWrappedAngle(a: number, b: number, t: number): number {
   return a + d * t;
 }
 
+/** Leaves of a list of notes the last one from before `timeSec`, which says how things stood then, and all later ones. */
+function dropOldNotes(notes: { timeSec: number }[], timeSec: number): void {
+  let n = 0;
+  while (n + 1 < notes.length && notes[n + 1].timeSec <= timeSec) n++;
+  notes.splice(0, n);
+}
+
 /**
  * Hybrid Keyframe + Input + Discrete Event Recorder for multi-car race replays
- * (up to 20 cars over 10-minute sessions at 10–30 Hz).
+ * (up to 20 cars at 10–30 Hz). Of a longer session it holds the last `MAX_REPLAY_DURATION_SEC`.
  */
 export class RaceReplayRecorder {
   public readonly sampleHz: number;
@@ -286,7 +300,9 @@ export class RaceReplayRecorder {
   public recording = false;
 
   private readonly writer: ReplayByteWriter;
+  /** All times in here count from the start of the session; `buildRecording` makes them count from the oldest frame left. */
   private readonly anchors: ReplayAnchorEntry[] = [];
+  private readonly frameOffsets: number[] = [];
   private readonly frameTimes: number[] = [];
   private readonly roster: ReplayCarRosterEntry[] = [];
   private readonly events: ReplayEventRecord[] = [];
@@ -295,11 +311,12 @@ export class RaceReplayRecorder {
   private readonly inputs: number[] = [];
   private readonly prevCache: SlotQuantCache[];
 
+  private inputSteps = 0;
   private startTimeSec = 0;
   private nextCaptureRelSec = 0;
   private frameCount = 0;
   private rawCarFrameCount = 0;
-  private lastDurationSec = 0;
+  private lastTimeSec = 0;
 
   constructor(sampleHz = DEFAULT_REPLAY_HZ, initialBufferBytes = 256 * 1024) {
     this.sampleHz = clamp(Math.round(sampleHz), MIN_REPLAY_HZ, MAX_REPLAY_HZ);
@@ -309,7 +326,7 @@ export class RaceReplayRecorder {
   }
 
   public get currentDurationSec(): number {
-    return this.lastDurationSec;
+    return this.frameCount > 0 ? this.lastTimeSec - this.frameTimes[0] : 0;
   }
 
   public get recordedFrameCount(): number {
@@ -336,6 +353,7 @@ export class RaceReplayRecorder {
     this.writer.clear();
     this.anchors.length = 0;
     this.frameTimes.length = 0;
+    this.frameOffsets.length = 0;
     this.roster.length = 0;
     for (let i = 0; i < roster.length && i < MAX_REPLAY_CARS; i++) {
       const r = roster[i];
@@ -351,6 +369,7 @@ export class RaceReplayRecorder {
     this.helicopter.length = 0;
     this.parked.clear();
     this.inputs.length = 0;
+    this.inputSteps = 0;
     for (let i = 0; i < MAX_REPLAY_CARS; i++) {
       this.prevCache[i].valid = false;
     }
@@ -358,7 +377,7 @@ export class RaceReplayRecorder {
     this.nextCaptureRelSec = 0;
     this.frameCount = 0;
     this.rawCarFrameCount = 0;
-    this.lastDurationSec = 0;
+    this.lastTimeSec = 0;
   }
 
   public addRosterCar(entry: Omit<ReplayCarRosterEntry, 'slot'>): number {
@@ -380,7 +399,8 @@ export class RaceReplayRecorder {
   }
 
   public recordInputStep(inputs: Readonly<DriveInputs>, manual: boolean, gear: number): void {
-    if (!this.recording || this.lastDurationSec >= MAX_REPLAY_DURATION_SEC) return;
+    if (!this.recording) return;
+    this.inputSteps++;
     const t = Math.round(clamp(inputs.throttle, 0, 1) * 1000);
     const b = Math.round(clamp(inputs.brake, 0, 1) * 1000);
     const s = Math.round(clamp(inputs.steer, -1, 1) * 1000);
@@ -396,7 +416,7 @@ export class RaceReplayRecorder {
   /** Cars at the curb hardly ever move, so they take no slot either. */
   public recordParkedCar(worldTimeSec: number, index: number, body: Readonly<AgentPhysicsBody>, here: boolean, driving: boolean): void {
     const relTime = Math.max(0, worldTimeSec - this.startTimeSec);
-    if (!this.recording || relTime > MAX_REPLAY_DURATION_SEC) return;
+    if (!this.recording) return;
     let keys = this.parked.get(index);
     if (!keys) this.parked.set(index, (keys = []));
     noteParkedCar(keys, relTime, body, here, driving);
@@ -405,7 +425,7 @@ export class RaceReplayRecorder {
   /** The police helicopter is no car and takes no slot. */
   public recordHelicopter(worldTimeSec: number, h: Readonly<HelicopterComponent>): void {
     const relTime = Math.max(0, worldTimeSec - this.startTimeSec);
-    if (this.recording && relTime <= MAX_REPLAY_DURATION_SEC) noteHelicopter(this.helicopter, relTime, h);
+    if (this.recording) noteHelicopter(this.helicopter, relTime, h);
   }
 
   public recordEvent(
@@ -420,7 +440,6 @@ export class RaceReplayRecorder {
   ): void {
     if (!this.recording) return;
     const relTime = Math.max(0, worldTimeSec - this.startTimeSec);
-    if (relTime > MAX_REPLAY_DURATION_SEC) return;
     this.events.push({
       timeSec: relTime,
       tag,
@@ -436,16 +455,16 @@ export class RaceReplayRecorder {
   public shouldCapture(worldTimeSec: number, force = false): boolean {
     if (!this.recording) return false;
     const rel = Math.max(0, worldTimeSec - this.startTimeSec);
-    if (rel > MAX_REPLAY_DURATION_SEC) return false;
     return force || rel + 1e-6 >= this.nextCaptureRelSec;
   }
 
   public captureKeyFrame(worldTimeSec: number, cars: readonly ReplayCarSampleInput[], forceAnchor = false): boolean {
     if (!this.recording) return false;
     const relTime = Math.max(0, worldTimeSec - this.startTimeSec);
-    if (relTime > MAX_REPLAY_DURATION_SEC) return false;
+    if (relTime - (this.frameTimes[0] ?? relTime) > MAX_REPLAY_DURATION_SEC + DROP_EVERY_SEC) this.dropBefore(relTime - MAX_REPLAY_DURATION_SEC);
 
-    const isAnchor = forceAnchor || this.frameCount % REPLAY_ANCHOR_INTERVAL === 0;
+    const lastAnchor = this.anchors[this.anchors.length - 1];
+    const isAnchor = forceAnchor || !lastAnchor || this.frameCount - lastAnchor.frameIndex >= REPLAY_ANCHOR_INTERVAL;
     if (isAnchor) {
       this.anchors.push({
         frameIndex: this.frameCount,
@@ -456,7 +475,8 @@ export class RaceReplayRecorder {
       for (const cache of this.prevCache) cache.valid = false;
     }
     this.frameTimes.push(relTime);
-    this.lastDurationSec = relTime;
+    this.frameOffsets.push(this.writer.length);
+    this.lastTimeSec = relTime;
     this.frameCount++;
     while (this.nextCaptureRelSec <= relTime + 1e-6) {
       this.nextCaptureRelSec += this.sampleIntervalSec;
@@ -618,6 +638,48 @@ export class RaceReplayRecorder {
     return true;
   }
 
+  /**
+   * Drops what was before `timeSec`, from one anchor on: reading can start at any of them. What still counts at that
+   * moment stays: where the parked cars and the helicopter were, and who stood wrecked.
+   */
+  private dropBefore(timeSec: number): void {
+    const n = this.anchors.findIndex((a) => a.timeSec >= timeSec);
+    if (n <= 0) return;
+    const first = this.anchors[n];
+    const { bytes } = this.writer;
+    // How many cars each frame dropped had is in its head.
+    for (let f = 0; f < first.frameIndex; f++) this.rawCarFrameCount -= bytes[this.frameOffsets[f] + 4];
+    this.writer.dropFirst(first.byteOffset);
+    this.frameTimes.splice(0, first.frameIndex);
+    this.frameOffsets.splice(0, first.frameIndex);
+    for (let i = 0; i < this.frameOffsets.length; i++) this.frameOffsets[i] -= first.byteOffset;
+    this.frameCount -= first.frameIndex;
+    this.anchors.splice(0, n);
+    const { frameIndex, byteOffset, timeSec: from } = first;
+    for (const a of this.anchors) {
+      a.frameIndex -= frameIndex;
+      a.byteOffset -= byteOffset;
+    }
+
+    const wrecks = new Map<number, ReplayEventRecord>();
+    const gone = this.events.findIndex((e) => e.timeSec >= from);
+    for (const e of this.events.splice(0, gone < 0 ? this.events.length : gone)) {
+      if (e.tag === 'wrecked') wrecks.set(e.carSlot, e);
+      else if (e.tag === 'repaired') wrecks.delete(e.carSlot);
+    }
+    this.events.unshift(...wrecks.values());
+    dropOldNotes(this.helicopter, from);
+    for (const keys of this.parked.values()) dropOldNotes(keys, from);
+
+    const most = Math.ceil((this.lastTimeSec - from) * INPUT_STEPS_PER_SEC);
+    let runs = 0;
+    while (runs < this.inputs.length && this.inputSteps - this.inputs[runs] >= most) {
+      this.inputSteps -= this.inputs[runs];
+      runs += INPUT_FIELDS;
+    }
+    this.inputs.splice(0, runs);
+  }
+
   public getMemoryFootprint(): ReplayMemoryFootprint {
     const keyframeBytes = this.writer.length;
     const inputBytes = this.inputs.length * 4;
@@ -632,28 +694,34 @@ export class RaceReplayRecorder {
       rawEquivalentBytes,
       compressionRatio: Number((rawEquivalentBytes / Math.max(1, keyframeBytes)).toFixed(2)),
       frameCount: this.frameCount,
-      durationSec: this.lastDurationSec,
+      durationSec: this.currentDurationSec,
     };
   }
 
   /** Produces a self-contained snapshot of the current recording for Replay Theatre playback. */
   public buildRecording(): RaceReplayRecording {
+    this.dropBefore(this.lastTimeSec - MAX_REPLAY_DURATION_SEC);
+    const from = this.frameTimes[0] ?? 0;
+    const since = <T extends { timeSec: number }>(notes: readonly T[]): T[] => notes.map((n) => ({ ...n, timeSec: Math.max(0, n.timeSec - from) }));
+    const keyframeBytes = this.writer.bytes.slice(0, this.writer.length);
+    const view = new DataView(keyframeBytes.buffer);
+    if (from > 0) this.frameOffsets.forEach((offset, i) => view.setFloat32(offset, this.frameTimes[i] - from, true));
     return {
       version: 1,
       levelId: this.levelId,
       missionId: this.missionId,
       sampleHz: this.sampleHz,
       roster: this.roster.map((r) => ({ ...r, color: [r.color[0], r.color[1], r.color[2]] })),
-      keyframeBytes: this.writer.bytes.slice(0, this.writer.length),
+      keyframeBytes,
       keyframeByteLength: this.writer.length,
-      anchors: this.anchors.map((a) => ({ ...a })),
-      frameTimes: this.frameTimes.slice(),
+      anchors: since(this.anchors),
+      frameTimes: this.frameTimes.map((t) => t - from),
       frameCount: this.frameCount,
-      durationSec: this.lastDurationSec,
+      durationSec: this.currentDurationSec,
       inputs: this.inputs.slice(),
-      events: this.events.map((e) => ({ ...e })),
-      helicopter: this.helicopter.slice(),
-      parked: new Map([...this.parked].map(([id, keys]) => [id, keys.slice()])),
+      events: since(this.events),
+      helicopter: since(this.helicopter),
+      parked: new Map([...this.parked].map(([index, keys]) => [index, since(keys)])),
       rawCarFrameCount: this.rawCarFrameCount,
     };
   }

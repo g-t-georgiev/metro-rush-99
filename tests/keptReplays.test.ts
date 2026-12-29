@@ -5,7 +5,7 @@ import { getLevel } from '@metro/sim/game/content/levels';
 import { RaceReplayPlayer, RaceReplayRecorder, type ReplayCarSampleInput } from '@metro/sim/sim/raceReplay';
 import { indexReplayFrames } from '@metro/sim/sim/replayFrames';
 import { Simulation } from '@metro/sim/sim/Simulation';
-import { REPLAY_RULES } from '../src/game/content/replayRules';
+import { REPLAY_RULES } from '@metro/sim/game/content/replayRules';
 import { packReplay, type Replay, replayAsText, ReplayFileError, unpackReplay } from '../src/game/replays/replayFile';
 import { type KeptReplay, ReplayShelf, type ReplayStorage } from '../src/game/replays/ReplayShelf';
 import { replayFileName } from '../src/game/replays/shareReplay';

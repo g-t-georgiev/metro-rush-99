@@ -332,7 +332,8 @@ skill says something else, these rules win:
   frames, `indexReplayFrames`, and nothing in it may say who drove. A change to the frames' layout raises `FILE_VERSION`
   and has to keep reading the old ones. Nothing in a recording may be an entity's id. `GameHost.watchReplay` shows one, in
   its own city; `GameWorld` puts the player's car in costume and `SettingsService.setScene` gives the light and weather of
-  then, both only until it closes. Limits: `content/catalog/replays/default.json` (format `metro-rush/replay-rules`).
+  then, both only until it closes. Of a long drive the recorder holds the last minutes (`dropBefore` in `raceReplay.ts`, from
+  an anchor on; whatever has a state of its own has to stay right there). Limits: `content/catalog/replays/default.json` (format `metro-rush/replay-rules`).
   The game sits in a stage (`GameStage.tsx`, `stage.ts`): the window, or on a
   phone held upright the window turned a quarter, so phones always play in
   landscape (tablets, touch laptops and tall desktop windows are never

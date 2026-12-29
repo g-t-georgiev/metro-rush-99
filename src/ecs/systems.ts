@@ -1102,7 +1102,7 @@ export class WebGLRenderSystem extends System {
     this.collectLights(world, ctx.elapsedTime, players.length > 0);
     this.renderer.renderFrame(this.camera, items, batches);
 
-    if (this.mirrorEnabled && players.length > 0) {
+    if (this.mirrorEnabled && !this.inReplay && players.length > 0) {
       const car = world.requireComponent(players[0], PlayerVehicleComponent).vehicle;
       this.drawRearViewMirror(items, batches, car.config.halfLength);
     }
@@ -1199,7 +1199,10 @@ export class WebGLRenderSystem extends System {
     }
   }
 
+  /** The player's own setting. */
   public mirrorEnabled = true;
+  /** A replay is on the screen, filmed by cameras that have no mirror. */
+  public inReplay = false;
   private readonly mirrorCamera = (() => {
     const cam = new Camera();
     cam.mirrored = true;
