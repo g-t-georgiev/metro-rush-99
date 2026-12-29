@@ -77,6 +77,8 @@ export class KinematicBodyComponent extends Component {
   public wedgedSec = 0;
   /** Seconds left backing out after being pinned against a wall. */
   public reverseSec = 0;
+  /** How fast it backs then, m/s (a body without a car of its own). */
+  public reverseMs = REVERSE_MS;
   /**
    * The body's pose as its car left it at the end of the last step. A body
    * moved further than collisions could, or turned, was put somewhere on
@@ -132,6 +134,9 @@ export type AiSteeringMode = 'physics' | 'assisted';
 
 /** A turn a driver signals: -1 left, 1 right, 0 none, 2 both sides (hazards). */
 export type TurnSignal = -1 | 0 | 1 | 2;
+
+/** How fast a car that is wedged somewhere backs out, m/s. */
+export const REVERSE_MS = 7;
 
 export class SteeringComponent extends Component {
   public static override readonly typeName = 'SteeringComponent';
@@ -243,6 +248,10 @@ export class TrafficBrainComponent extends Component {
   public lostSec = 0;
   /** Seconds left of pulling out into the next lane to get around it. */
   public swerveTimer = 0;
+  /** Where it drives meanwhile, m right of the middle of the road. */
+  public swerveToM = 0;
+  /** The player's standing car is right in the way it steers: it stops. */
+  public noseShut = false;
   /** Seconds left of pulling onto the shoulder/curb apron to give way to the player. */
   public yieldTimer = 0;
   /** Cooldown after yielding before reacting again so cars rejoin lane flow smoothly. */

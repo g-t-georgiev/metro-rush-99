@@ -34,6 +34,7 @@ import {
   PoliceBrainComponent,
   RivalBrainComponent,
   SteeringComponent,
+  REVERSE_MS,
 } from './components';
 import { AgentCrashEvent, AgentImpactEvent, AgentPropSmashEvent } from './events';
 import { CityResource, MissionResource } from './resources';
@@ -68,7 +69,6 @@ const TELEPORT_M = 3;
 const WEDGED_AFTER_SEC = 0.8;
 /** How long a pinned body reverses, swinging its nose toward the target. */
 const REVERSE_SEC = 1.1;
-const REVERSE_SPEED = 7;
 /** Sideways grip of a car knocked loose: it skids off instead of standing like a wall. */
 const KNOCKED_GRIP = 0.25;
 /** Asked to go faster than this to somewhere further off than this, a car means to get on: a bus takes a turn at 4 m/s. */
@@ -94,6 +94,7 @@ function watchForWedge(kin: KinematicBodyComponent, steer: SteeringComponent, dt
   if (kin.wedgedSec >= WEDGED_AFTER_SEC) {
     kin.wedgedSec = 0;
     kin.reverseSec = reverseFor;
+    kin.reverseMs = REVERSE_MS;
   }
 }
 
@@ -103,13 +104,13 @@ export function minTurnRadiusFor(body: Readonly<AgentPhysicsBody>): number {
 }
 
 /** Reverse away from whatever pinned the body, turning proportionally to reverse speed so it never pivots in place. */
-function backOut(body: AgentPhysicsBody, steer: SteeringComponent, dt: number): void {
+function backOut(body: AgentPhysicsBody, steer: SteeringComponent, backMs: number, dt: number): void {
   const speedNow = Math.hypot(body.velocity.x, body.velocity.z);
   const desiredHeading = Math.atan2(-(steer.targetX - body.position.x), -(steer.targetZ - body.position.z));
   const turn = Math.min(steer.turnRate, speedNow / minTurnRadiusFor(body)) * dt;
   body.headingRad += clamp(angleDiff(body.headingRad, desiredHeading), -turn, turn);
-  const vx = Math.sin(body.headingRad) * REVERSE_SPEED;
-  const vz = Math.cos(body.headingRad) * REVERSE_SPEED;
+  const vx = Math.sin(body.headingRad) * backMs;
+  const vz = Math.cos(body.headingRad) * backMs;
   const k = 1 - Math.exp(-8 * dt);
   body.velocity.x = lerp(body.velocity.x, vx, k);
   body.velocity.z = lerp(body.velocity.z, vz, k);
@@ -166,7 +167,7 @@ export class AgentLocomotionSystem extends System {
         body.velocity.z *= Math.pow(0.2, dt);
       } else if (kin.reverseSec > 0) {
         kin.reverseSec = Math.max(0, kin.reverseSec - dt);
-        backOut(body, steer, dt);
+        backOut(body, steer, kin.reverseMs, dt);
       } else {
         watchForWedge(kin, steer, dt);
         this.steerToward(body, steer, city?.spatialGrid, dt);

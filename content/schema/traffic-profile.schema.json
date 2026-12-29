@@ -167,6 +167,26 @@
           "exclusiveMinimum": 0,
           "description": "how far left of its lane it pulls out, m; on a narrower street only to the middle of the other half"
         },
+        "sideM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "room it keeps to the side of the player's standing car, m"
+        },
+        "curbM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "and to the edge of the road, m"
+        },
+        "backM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "too near to swing out, it backs up this far at the most, m"
+        },
+        "backMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "how fast it backs then, m/s"
+        },
         "fedUpSec": {
           "type": "number",
           "exclusiveMinimum": 0,
@@ -180,6 +200,10 @@
         "durationSec",
         "speedFactor",
         "offsetM",
+        "sideM",
+        "curbM",
+        "backM",
+        "backMs",
         "fedUpSec"
       ],
       "additionalProperties": false
