@@ -9,10 +9,17 @@ const JUMP_M = 6;
 /** A gate's split stays on the HUD this long. */
 const SPLIT_SHOWN_SEC = 4;
 
-interface TimedRun {
+/** A finished run of a mission, by its `runKey`. */
+export interface TimedRun {
   id: string;
   timeSec: number;
   splits: readonly number[];
+}
+
+/** Where best runs are kept from one session to the next. */
+export interface BestRuns {
+  recall(id: string): TimedRun | null;
+  keep(run: TimedRun): void;
 }
 
 /** The player's drive along a mission's gates, its times, and the best run to compare them with. */
@@ -20,13 +27,15 @@ export class GateRun {
   public onPassed: (() => void) | null = null;
   /** Gate times to compare with instead of this session's best run; null for that best. */
   public reference: readonly number[] | null = null;
+  /** Best runs of earlier sessions; null for this session's only. */
+  public saved: BestRuns | null = null;
   public readonly progress: GateProgress = newGateProgress();
   /** Mission time at each gate passed, over all laps. */
   public splits: number[] = [];
   /** Where the player was last step; null before the first and after a restore. */
   private last: { x: number; z: number } | null = null;
-  /** This session's fastest finished run of each mission, by its gates. */
-  private readonly bestRuns = new Map<string, TimedRun>();
+  /** The fastest finished run of each mission, by its gates, as asked for so far; null where there is none. */
+  private readonly bestRuns = new Map<string, TimedRun | null>();
   /** A new best, kept back until the next start so the finish still compares with the old one. */
   private finished: TimedRun | null = null;
   private courseOf: MissionDefinition | null = null;
@@ -79,9 +88,33 @@ export class GateRun {
 
   /** The mission was completed: kept if every gate was timed and no run was faster. */
   public keepIfBest(mission: MissionDefinition, timeSec: number): void {
-    const best = this.bestRuns.get(runKey(mission));
-    const complete = this.splits.length > 0 && this.splits.length === mission.checkpoints.length * this.course(mission).laps;
-    if (complete && (!best || timeSec < best.timeSec)) this.finished = { id: runKey(mission), timeSec, splits: [...this.splits] };
+    const best = this.best(mission);
+    if (!this.timesEveryGate(mission, this.splits) || (best && timeSec >= best.timeSec)) return;
+    this.finished = { id: runKey(mission), timeSec, splits: [...this.splits] };
+    this.saved?.keep(this.finished);
+  }
+
+  /** The time to beat: the run compared with, or the player's best; null without one. */
+  public timeToBeat(mission: MissionDefinition): number | null {
+    const { reference } = this;
+    if (reference) return this.timesEveryGate(mission, reference) ? reference[reference.length - 1] : null;
+    return this.best(mission)?.timeSec ?? null;
+  }
+
+  private best(mission: MissionDefinition): TimedRun | null {
+    const id = runKey(mission);
+    let best = this.bestRuns.get(id);
+    if (best === undefined) {
+      best = this.saved?.recall(id) ?? null;
+      // Its gates may have been moved about since.
+      if (best && !this.timesEveryGate(mission, best.splits)) best = null;
+      this.bestRuns.set(id, best);
+    }
+    return best;
+  }
+
+  private timesEveryGate(mission: MissionDefinition, splits: readonly number[]): boolean {
+    return splits.length > 0 && splits.length === mission.checkpoints.length * this.course(mission).laps;
   }
 
   public distance(mission: MissionDefinition, x: number, z: number): number {
@@ -97,7 +130,13 @@ export class GateRun {
     const gate = this.splits.length;
     if (gate === 0 || (driving && elapsedSec - this.splits[gate - 1] > SPLIT_SHOWN_SEC)) return null;
     const timeSec = this.splits[gate - 1];
-    const best = (this.reference ?? this.bestRuns.get(runKey(mission))?.splits)?.[gate - 1];
-    return { gate, label: mission.checkpoints[(gate - 1) % mission.checkpoints.length].label, timeSec, deltaSec: best === undefined ? null : timeSec - best };
+    return { gate, label: mission.checkpoints[(gate - 1) % mission.checkpoints.length].label, timeSec, deltaSec: this.behindBest(mission) };
+  }
+
+  /** Seconds behind (or, less than 0, ahead of) the run to beat at the last gate; null before the first one, or without such a run. */
+  public behindBest(mission: MissionDefinition): number | null {
+    const gate = this.splits.length - 1;
+    const best = (this.reference ?? this.best(mission)?.splits)?.[gate];
+    return gate < 0 || best === undefined ? null : this.splits[gate] - best;
   }
 }

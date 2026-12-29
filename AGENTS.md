@@ -287,6 +287,11 @@ skill says something else, these rules win:
     an undamaged car, no clock in cruise), `hudPainter.ts` draws it on one
     canvas and repaints a region only when its value changes. `DriveHud` feeds
     it from TELEMETRY without React.
+  - `gaps` is one line (three short ones on phones): seconds to the car ahead and behind, from the standings, and to
+    the run to beat, which is the ghost's in a time trial and else the player's best. Best runs are kept with every
+    gate's time by `services/BestRunStore.ts` (local storage, per layout and `runKey`; not in a play-test).
+  - The sign to change up (manual, gears 1 to 4) starts at `shiftFromRpm` in `content/catalog/hud/default.json`
+    (format `metro-rush/hud-tuning`); past the redline the rev line turns amber too.
   - Text is Archivo Narrow, white (amber for a warning) with a dark outline
     and a soft shadow: `HudPainter` on the canvas, the `hud-text`,
     `hud-accent` and `hud-button` classes in the DOM. It has to read on snow
@@ -414,7 +419,7 @@ skill says something else, these rules win:
   need every gate in order) and `courseDistance` ranks racers. Only circuits
   mind which way a gate is passed; a marker's optional `gate` (`yawRad`,
   `widthM`, `anyWay`) overrides. Split times compare with the ghost in a time
-  trial, else with the session's best run.
+  trial, else with the player's best run.
   The gates that stand in the world are only looks: `RaceGateMarks` (`src/game/raceGateMarks.ts`) says where the next
   one, the one after it and the finish stand (as wide as the road, posts out of buildings), `GateMarkerSystem`
   (`src/ecs/gateMarkerSystem.ts`) places them; their numbers and colors are `content/catalog/gates/default.json`

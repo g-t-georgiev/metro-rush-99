@@ -4,6 +4,7 @@ import { INITIAL_TELEMETRY } from '../src/ui/initialState';
 import type { TelemetrySnapshot } from '../src/game/telemetry';
 import { type HudLayout, hudLayout, type HudScreen, MAX_RACERS } from '../src/ui/hud/hudLayout';
 import { HUD_COLORS, HudPainter, outlinePx, overlaps } from '../src/ui/hud/hudPainter';
+import { HUD_TUNING } from '../src/game/content/hudTuning';
 import { formatClock, hudReadouts, hudText, onlinePlace } from '../src/ui/hud/hudReadouts';
 
 const NO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -34,9 +35,9 @@ const SCREENS: Array<[string, HudScreen]> = [
 ];
 
 function parts(l: HudLayout) {
-  const { stats, target, time, map, credit, mirror, drive, bars, mapButton, menu, rivals, standings, events, notices, warning, offer, buttons } = l;
+  const { stats, target, time, gaps, map, credit, mirror, drive, bars, mapButton, menu, rivals, standings, events, notices, warning, offer, buttons } = l;
   // On touch screens the standings open over the rest for a moment.
-  return Object.entries({ stats, target, time, map, credit, mirror, drive, bars, mapButton, menu, rivals, standings: rivals ? null : standings, events, notices, warning, offer, ...buttons }).filter((e): e is [string, NonNullable<(typeof e)[1]>] => e[1] !== null);
+  return Object.entries({ stats, target, time, gaps, map, credit, mirror, drive, bars, mapButton, menu, rivals, standings: rivals ? null : standings, events, notices, warning, offer, ...buttons }).filter((e): e is [string, NonNullable<(typeof e)[1]>] => e[1] !== null);
 }
 
 describe('HUD layout', () => {
@@ -160,8 +161,33 @@ describe('HUD read-outs', () => {
   });
 
   test('a manual gearbox says when to change up, an automatic does not', () => {
-    expect(hudReadouts(t({ transmissionMode: 'manual', rpmNorm: 0.95 })).shift).toBe(true);
-    expect(hudReadouts(t({ transmissionMode: 'auto', rpmNorm: 0.95 })).shift).toBe(false);
+    const sign = (gear: string, rpmNorm: number, transmissionMode: 'manual' | 'auto' = 'manual') => hudReadouts(t({ transmissionMode, gear, rpmNorm })).shift;
+    expect([sign('M2', 0.5), sign('M2', HUD_TUNING.shiftFromRpm), sign('M2', 0.95)]).toEqual([null, 'soon', 'now']);
+    // Nothing to change up to.
+    expect([sign('M5', 0.95), sign('R', 0.95), sign('N', 0.9)]).toEqual([null, null, null]);
+    expect(sign('3', 0.95, 'auto')).toBeNull();
+  });
+
+  test('in a race the seconds to the cars ahead and behind show, for the ones there are', () => {
+    const row = (id: string, gap: string, me = false) => ({ id, place: 1, name: id, me, gap });
+    const gaps = (standings: TelemetrySnapshot['standings'], mission = {}) => hudReadouts(t({ standings }, { kind: 'circuit', totalRacers: 3, racePosition: 2, ...mission })).gaps;
+    const [ahead, behind] = [{ label: 'Ahead', value: '1.4' }, { label: 'Behind', value: '0.8' }];
+    expect(gaps([row('a', '-3.0'), row('b', '-1.4'), row('me', '', true), row('c', '+0.8'), row('d', '+2.0')])).toEqual([ahead, behind]);
+    expect(gaps([row('me', '', true), row('c', '+0.8')])).toEqual([behind]);
+    // On the grid there is nothing to say; one that is out is not raced; over is over.
+    expect(gaps([row('a', ''), row('me', '', true), row('c', 'Out')])).toEqual([]);
+    expect(gaps([row('b', '-1.4'), row('me', '', true)], { status: 'completed' })).toEqual([]);
+    expect(gaps(null)).toEqual([]);
+  });
+
+  test('the run to beat: its time until the first gate, then how far off it you are', () => {
+    const gaps = (mission: Partial<TelemetrySnapshot['mission']>, over: Partial<TelemetrySnapshot> = {}) => hudReadouts(t(over, { kind: 'blitz', timeToBeatSec: 72.34, ...mission })).gaps;
+    expect(gaps({})).toEqual([{ label: 'Best', value: '1:12.3' }]);
+    expect(gaps({ behindBestSec: 0.84 })).toEqual([{ label: 'Best', value: '+0.8', warn: true }]);
+    expect(gaps({ behindBestSec: -1.2 })).toEqual([{ label: 'Best', value: '-1.2', warn: false }]);
+    expect(gaps({ timeToBeatSec: null })).toEqual([]);
+    const timeTrial = { missionId: 'x', ghost: { name: 'Ann', timeMs: 72340 }, personalBestMs: null, result: null };
+    expect(gaps({}, { timeTrial })[0].label).toBe('Ghost');
   });
 
   test('screen readers get the same in words', () => {
@@ -223,6 +249,23 @@ describe('HUD painter', () => {
           expect([name, kind, label, d.x + d.w <= l.stats.x + l.stats.w + 0.01, d.px >= l.font.label * 0.9]).toEqual([name, kind, label, true, true]);
         }
       }
+    }
+  });
+
+  test('the gaps fit where they are drawn', () => {
+    const { ctx } = fakeContext();
+    for (const [name, s] of SCREENS) {
+      const l = hudLayout(s);
+      const drawn: Array<{ text: string; right: number }> = [];
+      const o: Record<string, unknown> = { canvas: { width: 100, height: 100 }, font: '', textAlign: 'left' };
+      const wide = (text: string) => text.length * Number(/([\d.]+)px/.exec(o.font as string)![1]) * 0.46;
+      const measured = new Proxy(ctx, {
+        get: (_, k: string) => (k in o ? o[k] : k === 'measureText' ? (text: string) => ({ width: wide(text) }) : (...a: unknown[]) => void (k === 'fillText' && drawn.push({ text: String(a[0]), right: o.textAlign === 'left' ? (a[1] as number) + wide(String(a[0])) : wide(String(a[0])) }))),
+        set: (_, k: string, v) => ((o[k] = v), true),
+      });
+      new HudPainter(measured, l, 1).paint({ ...hudReadouts({ ...INITIAL_TELEMETRY }), gaps: [{ label: 'Ahead', value: '12.4' }, { label: 'Behind', value: '10.8' }, { label: 'Ghost', value: '+10.1' }] }, 0.5);
+      const right = (text: string) => drawn.find((d) => d.text === text)!.right;
+      expect([name, Math.max(...['12.4', '10.8', '+10.1'].map(right)) <= l.gaps.x + l.gaps.w + 0.01]).toEqual([name, true]);
     }
   });
 
