@@ -1,0 +1,10 @@
+{
+  "$schema": "../../schema/replay-rules.schema.json",
+  "format": "metro-rush/replay-rules",
+  "version": 1,
+  "id": "default",
+  "kept": 30,
+  "titleLength": 40,
+  "fileMb": 12,
+  "unpackedMb": 60
+}

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Briefcase, Car, Flag, Map as MapIcon, Settings, Users } from 'lucide-react';
 import { useStage } from '../stage';
 import { EventsPage, type EventsPageKind } from './EventsPage';
@@ -5,6 +6,7 @@ import { GaragePage } from './garage/GaragePage';
 import { MapPage } from './MapPage';
 import { OnlineNote } from './OnlineNote';
 import { OnlinePage } from './OnlinePage';
+import { ReplaysPage } from './ReplaysPage';
 import { SettingsPage } from './SettingsPage';
 import { menuHeaderPx } from './menuLayout';
 
@@ -33,6 +35,8 @@ export function GameMenu({ page, onPage, onDrive, touchEnabled, onToggleTouch }:
   const stage = useStage();
   const { safe } = stage;
   const header = menuHeaderPx(stage);
+  /** The kept replays, in place of the Events page. */
+  const [replays, setReplays] = useState(false);
   return (
     <div
       role="dialog"
@@ -46,7 +50,10 @@ export function GameMenu({ page, onPage, onDrive, touchEnabled, onToggleTouch }:
           <button
             key={id}
             type="button"
-            onClick={() => onPage(id)}
+            onClick={() => {
+              setReplays(false);
+              onPage(id);
+            }}
             aria-current={page === id ? 'page' : undefined}
             className={`flex min-w-0 cursor-pointer items-center gap-2 border-b-3 px-2.5 font-hud text-lg font-semibold stage-lg:px-4 stage-lg:text-xl ${
               page === id ? 'border-[#ffc02e] text-white' : 'border-transparent text-slate-400 hover:text-white'
@@ -72,7 +79,8 @@ export function GameMenu({ page, onPage, onDrive, touchEnabled, onToggleTouch }:
         ) : (
           <div className="mx-auto h-full max-w-[1440px] p-3 stage-md:p-5">
             <OnlineNote />
-            {(page === 'events' || page === 'missions') && <EventsPage page={page} onDrive={onDrive} />}
+            {page === 'events' && replays && <ReplaysPage onClose={() => setReplays(false)} onDrive={onDrive} />}
+            {((page === 'events' && !replays) || page === 'missions') && <EventsPage page={page} onDrive={onDrive} onReplays={() => setReplays(true)} />}
             {page === 'garage' && <GaragePage />}
             {page === 'online' && <OnlinePage />}
             {page === 'settings' && <SettingsPage touchEnabled={touchEnabled} onToggleTouch={onToggleTouch} />}

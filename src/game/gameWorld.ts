@@ -1,4 +1,4 @@
-import { ModularKitVariant, SURFACE_MATERIAL_SPECS, SurfaceMaterialID } from '@metro/content';
+import { levelVersion, ModularKitVariant, SURFACE_MATERIAL_SPECS, SurfaceMaterialID } from '@metro/content';
 import { ghostSamples, racesOnline, RunRecordDTO } from '@metro/shared';
 import {
   HttpRemoteStorageAdapter,
@@ -55,7 +55,7 @@ import { RaceReplayPlayer, ReplayCarPose, ReplayEventRecord } from '@metro/sim/s
 import { showDamage } from '../ecs/wreckLook';
 import { ReplayCameraDirector, ReplayCameraMode, ReplayShotKind } from '@metro/sim/sim/replayDirector';
 import { Simulation } from '@metro/sim/sim/Simulation';
-import { GarageCustomization, GarageSettingsService } from './services/GarageSettings';
+import { GarageSettingsService } from './services/GarageSettings';
 import { BestRunStore } from './services/BestRunStore';
 import { isPlaytestUrl } from './content/playtest';
 import { ProgressionService } from './services/ProgressionService';
@@ -76,6 +76,7 @@ import { DAMAGE_HANDLING } from '@metro/sim/game/content/damageHandling';
 import { remoteLeads } from './remoteLeads';
 import { SlipstreamWind } from './slipstreamWind';
 import { clearShare } from './replayView';
+import type { CarLook, Replay } from './replays/replayFile';
 import { BoostLookSystem } from '../ecs/boostLookSystem';
 import { SpottedLookSystem } from '../ecs/spottedLookSystem';
 import { BACKEND_ENABLED } from '../config/runtime';
@@ -102,6 +103,7 @@ import { DifficultyTier, type MissionDefinition, MissionManager, MissionProgress
 import { raceOptions, type RaceOptions, type RaceSetup } from '@metro/sim/game/raceSetup';
 import {
   CAR_CLASS_LABELS,
+  DEFAULT_VEHICLE_ID,
   findVehicleSpec,
   getVehicleArchetype,
   rosterOfClass,
@@ -243,6 +245,10 @@ export class GameWorld {
   ];
 
   private replayPlayer: RaceReplayPlayer | null = null;
+  /** The one being shown, with all it takes to keep or share it. */
+  private shownReplay: Replay | null = null;
+  /** The player's car is dressed up as the one in a kept replay. */
+  private playerInCostume = false;
   private readonly replayDirector = new ReplayCameraDirector();
   private replayShotKind: ReplayShotKind = 'trackside';
   private replayFocusSlot = 0;
@@ -829,11 +835,11 @@ export class GameWorld {
     this.audio.preloadSound(spec.engineSound);
   }
 
-  private rigKeyFor(spec: VehicleArchetypeSpec, custom: GarageCustomization): string {
+  private rigKeyFor(spec: VehicleArchetypeSpec, custom: CarLook): string {
     return `${spec.id}|${custom.paintHex ?? 'stock'}|${custom.hasStripes ? 1 : 0}|${custom.rimFinish}|${custom.rimSpokes}|${custom.kits.frontBumper}:${custom.kits.rearBumper}:${custom.kits.spoiler}:${custom.kits.hood}`;
   }
 
-  private buildGpuRig(spec: VehicleArchetypeSpec, custom: GarageCustomization): ModularGpuRig {
+  private buildGpuRig(spec: VehicleArchetypeSpec, custom: CarLook): ModularGpuRig {
     const rgb = custom.paintHex ? hexToRgb(custom.paintHex) : spec.primaryColor;
     const rig = buildModularVehicleRig(spec, {
       primaryColor: rgb,
@@ -861,7 +867,7 @@ export class GameWorld {
     };
   }
 
-  private getOrBuildPlayerRig(spec: VehicleArchetypeSpec, custom: GarageCustomization): ModularGpuRig {
+  private getOrBuildPlayerRig(spec: VehicleArchetypeSpec, custom: CarLook): ModularGpuRig {
     const key = this.rigKeyFor(spec, custom);
     const gpuRig = this.rigPool.acquire(key, () => this.buildGpuRig(spec, custom), this.activeRigKey);
     this.activeRigKey = key;
@@ -872,8 +878,11 @@ export class GameWorld {
     const spec = getVehicleArchetype(id);
     const custom = this.garage.getFor(spec.id);
     this.vehicle.applyTuning(spec, custom.tuning);
+    this.showPlayerCar(spec, custom);
+  }
 
-    const gpuRig = this.getOrBuildPlayerRig(spec, custom);
+  private showPlayerCar(spec: VehicleArchetypeSpec, look: CarLook): void {
+    const gpuRig = this.getOrBuildPlayerRig(spec, look);
     this.playerVisual.wheelLayout = wheelLayoutOf(spec);
     this.playerVisual.bodyRenderItem.mesh = gpuRig.body;
     this.playerVisual.cockpitRenderItem.mesh = gpuRig.cockpit;
@@ -1390,21 +1399,31 @@ export class GameWorld {
     return !this.replayPlayer && !this.prediction && !this.onlineRace.racing && !this.onlineDuel.racing && !this.fastTravel.active && !this.sim.busted && this.sim.rewind.availableSeconds > 0.15;
   }
 
+  /** Whether a replay can be shown now: a kept one, or that of the drive so far (`canOpenReplayTheatre`). */
+  public get canWatchReplays(): boolean {
+    return !this.prediction && !this.onlineRace.racing && !this.onlineDuel.racing && !this.fastTravel.active && !this.rewinding && !this.sim.busted;
+  }
+
   public get canOpenReplayTheatre(): boolean {
     return (
-      !this.prediction &&
-      !this.onlineRace.racing &&
-      !this.fastTravel.active &&
-      !this.rewinding &&
+      this.canWatchReplays &&
       this.sim.raceReplay.recordedFrameCount >= 2 &&
       this.sim.raceReplay.currentDurationSec >= 0.25
     );
   }
 
-  public enterReplayTheatre(): boolean {
-    if (this.replayPlayer || !this.canOpenReplayTheatre) return false;
-    const recording = this.sim.raceReplay.buildRecording();
+  /** The replay on the screen, to keep or to share. */
+  public get currentReplay(): Replay | null {
+    return this.shownReplay;
+  }
+
+  /** Shows a kept replay of this city, or without one that of the drive so far. */
+  public enterReplayTheatre(kept?: Replay): boolean {
+    if (this.replayPlayer || !(kept ? this.canWatchReplays && kept.info.levelId === this.citySelection.levelId : this.canOpenReplayTheatre)) return false;
+    const replay = kept ?? this.driveSoFar();
+    const { recording } = replay;
     if (recording.frameCount < 2 || recording.durationSec < 0.2) return false;
+    this.shownReplay = replay;
 
     this.sim.replayRecordingSuspended = true;
     this.preReplaySnapshot = this.vehicle.snapshot();
@@ -1427,6 +1446,10 @@ export class GameWorld {
       }
     }
 
+    if (kept) {
+      this.settings.setScene(kept.info);
+      this.dressPlayerFor(kept);
+    }
     this.replayParked.begin(this.ecs);
     this.replayPlayer = new RaceReplayPlayer(recording);
     this.lostWheels.clear();
@@ -1479,6 +1502,45 @@ export class GameWorld {
     return true;
   }
 
+  /** The recording of the drive so far, with what it was driven in. */
+  private driveSoFar(): Replay {
+    const recording = this.sim.raceReplay.buildRecording();
+    const car = getVehicleArchetype(this.activeVehicleId);
+    const { paintHex, hasStripes, rimFinish, rimSpokes, kits } = this.garage.getFor(car.id);
+    const { timeOfDay, weather } = this.settings.get();
+    const { levelId } = this.citySelection;
+    return {
+      info: {
+        title: this.missions.getCurrentMission().title,
+        levelId,
+        levelVersion: levelVersion(getLevel(levelId)),
+        drivenAt: Date.now(),
+        timeOfDay,
+        weather,
+        look: { paintHex, hasStripes, rimFinish, rimSpokes, kits },
+      },
+      // The car may have been changed on the way.
+      recording: { ...recording, roster: recording.roster.map((r) => (r.slot === 0 ? { ...r, vehicleId: car.id, name: car.name } : r)) },
+    };
+  }
+
+  /** A kept replay is of the car it was driven in, whatever the player drives now. */
+  private dressPlayerFor({ info, recording }: Replay): void {
+    const spec = findVehicleSpec(recording.roster[0].vehicleId) ?? getVehicleArchetype(DEFAULT_VEHICLE_ID);
+    this.vehicle.applyArchetype(spec);
+    this.showPlayerCar(spec, info.look);
+    this.playerInCostume = true;
+  }
+
+  private undressPlayer(): void {
+    const spec = getVehicleArchetype(this.activeVehicleId);
+    this.vehicle.applyArchetype(spec);
+    // A time trial is driven in the car as it came from the factory.
+    if (!this.timeTrial.active) this.vehicle.applyTuning(spec, this.garage.getFor(spec.id).tuning);
+    this.showPlayerCar(spec, this.garage.getFor(spec.id));
+    this.playerInCostume = false;
+  }
+
   public exitReplayTheatre(): void {
     if (!this.replayPlayer) return;
     for (const eid of this.replayEntities.values()) {
@@ -1498,6 +1560,9 @@ export class GameWorld {
     this.replayParked.end(this.ecs);
 
     this.chaseCam.setReplayOverride(null, null);
+    this.settings.setScene(null);
+    if (this.playerInCostume) this.undressPlayer();
+    this.shownReplay = null;
     if (this.preReplaySnapshot) {
       this.vehicle.restore(this.preReplaySnapshot);
       this.preReplaySnapshot = null;
@@ -2495,6 +2560,7 @@ export class GameWorld {
       this.particles.stepReverse(stepDelta);
     } else if (stepDelta > 0) {
       replayWreckSmoke(this.ecs, this.camera.position, this.puffDamageSmoke);
+      this.particles.spawnWeatherAround(this.camera.position.x, this.camera.position.y, this.camera.position.z, this.settings.get().weather);
       this.particles.update(stepDelta);
     }
     this.particles.upload(this.renderer);

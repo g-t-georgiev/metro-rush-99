@@ -21,6 +21,7 @@ import { RaceChoices } from './schemas/raceChoices';
 import { CarLamps } from './schemas/carLamps';
 import { GateLook } from './schemas/gateLook';
 import { HudTuning } from './schemas/hudTuning';
+import { ReplayRules } from './schemas/replayRules';
 import { Announcer } from './schemas/announcer';
 import { MessageTimes } from './schemas/messageTimes';
 import { StructurePrefab } from './schemas/structure';
@@ -51,6 +52,7 @@ export const CONTENT_SCHEMAS = {
   [ContentFormat.Announcer]: Announcer,
   [ContentFormat.GateLook]: GateLook,
   [ContentFormat.HudTuning]: HudTuning,
+  [ContentFormat.ReplayRules]: ReplayRules,
   [ContentFormat.BoostLook]: BoostLook,
   [ContentFormat.SpottedLook]: SpottedLook,
   [ContentFormat.RoadSpray]: RoadSpray,

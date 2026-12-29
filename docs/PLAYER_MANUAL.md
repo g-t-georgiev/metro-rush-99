@@ -74,6 +74,8 @@ Complete events on **Easy**, **Normal** or **Hard** (chosen in **Events**; wins 
 11. **Time Trials & Ghosts:** Run any solo Blitz, Checkpoint, or Circuit race as a verified Time Trial. Server-replayed personal bests save verified times and spawn a translucent racing ghost on future attempts.
 12. **Online Races & Cops and Robbers:** Join open city lobbies (`midtown-open`, `chicago-open`) or custom rooms to run multiplayer races or **Cops & Robbers**, where one robber gets a 5-second head start and tries to survive 3 minutes while cops coordinate a 3-second pin under 40 km/h.
 
+**Replays:** Press **Replay** after an event, or **Watch replay** in `Events`, and choose the car, camera and speed. **Keep** saves it on this device (up to 30), **Share** sends it as a file. Kept replays, and files from friends, are under `Events`, **Replays**.
+
 ---
 
 ## 4. Complete Vehicle Roster (16 Vehicles)

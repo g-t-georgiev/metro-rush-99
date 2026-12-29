@@ -116,6 +116,9 @@ export class SettingsService {
   private state: WorldSettings;
   /** The weather while no race has its own. */
   private usual: WeatherMode;
+  private usualTime: TimeOfDay;
+  /** What a replay was driven in, while it is shown. */
+  private scene: Readonly<Pick<WorldSettings, 'timeOfDay' | 'weather'>> | null = null;
   /** That of the race being driven, if the player chose one. */
   private raceWeather: WeatherMode | null = null;
 
@@ -125,6 +128,7 @@ export class SettingsService {
   ) {
     this.state = withDefaults(initial);
     this.usual = this.state.weather;
+    this.usualTime = this.state.timeOfDay;
     this.applyAll();
   }
 
@@ -134,20 +138,27 @@ export class SettingsService {
 
   /** A copy for snapshots (session restore, saving). */
   public snapshot(): WorldSettings {
-    return { ...this.state, weather: this.usual, volumes: { ...this.state.volumes } };
+    return { ...this.state, timeOfDay: this.usualTime, weather: this.usual, volumes: { ...this.state.volumes } };
   }
 
   /** Replace every setting at once (e.g. after a WebGL context restore). */
   public restore(settings: Readonly<WorldSettings>): void {
     this.state = withDefaults(settings);
     this.usual = this.state.weather;
+    this.usualTime = this.state.timeOfDay;
     this.state.weather = this.raceWeather ?? this.usual;
     this.applyAll();
   }
 
   public setTimeOfDay(timeOfDay: TimeOfDay): void {
-    this.state.timeOfDay = timeOfDay;
-    this.applyLighting();
+    this.usualTime = timeOfDay;
+    this.showSky();
+  }
+
+  /** Shows another time and weather for as long as a replay lasts; null brings back the player's own. */
+  public setScene(scene: Readonly<Pick<WorldSettings, 'timeOfDay' | 'weather'>> | null): void {
+    this.scene = scene;
+    this.showSky();
   }
 
   /** The weather that is there when no race brings its own. */
@@ -157,19 +168,20 @@ export class SettingsService {
 
   public setWeather(weather: WeatherMode): void {
     this.usual = weather;
-    this.showWeather();
+    this.showSky();
   }
 
   /** The weather the player chose for the race being driven; null brings back the usual one. */
   public setRaceWeather(weather: WeatherMode | null): void {
     if (weather === this.raceWeather) return;
     this.raceWeather = weather;
-    this.showWeather();
+    this.showSky();
   }
 
-  private showWeather(): void {
-    const weather = this.raceWeather ?? this.usual;
+  private showSky(): void {
+    const weather = this.scene?.weather ?? this.raceWeather ?? this.usual;
     this.state.weather = weather;
+    this.state.timeOfDay = this.scene?.timeOfDay ?? this.usualTime;
     this.targets.vehicle.weatherGripMultiplier = WEATHER_GRIP[weather];
     this.applyLighting();
   }

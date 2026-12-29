@@ -165,7 +165,7 @@ export interface RaceReplayRecording {
   readonly inputs: readonly number[];
   readonly events: readonly ReplayEventRecord[];
   readonly helicopter: readonly ReplayHelicopterKey[];
-  /** The cars from the curb, by their entity. */
+  /** The cars from the curb, by their place in the city's list of them: the same in every game of it. */
   readonly parked: ReadonlyMap<number, readonly ReplayParkedKey[]>;
   readonly rawCarFrameCount: number;
 }
@@ -394,11 +394,11 @@ export class RaceReplayRecorder {
   }
 
   /** Cars at the curb hardly ever move, so they take no slot either. */
-  public recordParkedCar(worldTimeSec: number, id: number, body: Readonly<AgentPhysicsBody>, here: boolean, driving: boolean): void {
+  public recordParkedCar(worldTimeSec: number, index: number, body: Readonly<AgentPhysicsBody>, here: boolean, driving: boolean): void {
     const relTime = Math.max(0, worldTimeSec - this.startTimeSec);
     if (!this.recording || relTime > MAX_REPLAY_DURATION_SEC) return;
-    let keys = this.parked.get(id);
-    if (!keys) this.parked.set(id, (keys = []));
+    let keys = this.parked.get(index);
+    if (!keys) this.parked.set(index, (keys = []));
     noteParkedCar(keys, relTime, body, here, driving);
   }
 
@@ -452,6 +452,8 @@ export class RaceReplayRecorder {
         timeSec: relTime,
         byteOffset: this.writer.length,
       });
+      // Reading starts at an anchor, so a car that is not in this one has to come back whole.
+      for (const cache of this.prevCache) cache.valid = false;
     }
     this.frameTimes.push(relTime);
     this.lastDurationSec = relTime;
@@ -697,8 +699,8 @@ export class RaceReplayPlayer {
   }
 
   /** Where a car from the curb was at this moment of the replay, in `out`; false when it was not there. */
-  public parkedCar(id: number, out: ReplayParkedPose): boolean {
-    return parkedCarAt(this.data.parked.get(id) ?? [], this.currentTimeSec, out);
+  public parkedCar(index: number, out: ReplayParkedPose): boolean {
+    return parkedCarAt(this.data.parked.get(index) ?? [], this.currentTimeSec, out);
   }
 
   /** Puts the police helicopter where it was at this moment of the replay. */

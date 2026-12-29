@@ -249,6 +249,7 @@ export const ContentFormat = {
   DamageHandling: 'metro-rush/damage-handling',
   RaceChoices: 'metro-rush/race-choices',
   Announcer: 'metro-rush/announcer',
+  ReplayRules: 'metro-rush/replay-rules',
 } as const;
 export type ContentFormat = ValueOf<typeof ContentFormat>;
 export const CONTENT_FORMATS = valuesOf(ContentFormat);
