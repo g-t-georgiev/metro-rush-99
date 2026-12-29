@@ -2,7 +2,10 @@ import { ECSWorld, EntityId, System, SystemContext } from '@metro/shared';
 import { roadblockAt } from '../../game/content/policeTuning';
 import { vec3 } from '../../engine/math';
 import { StaticCollider } from '../../engine/physics';
-import { distancePastRoadblock, leavesRoadblock, pickRoadblockSite } from '../../game/policeTactics';
+import type { PoliceTuning } from '@metro/content';
+import type { CitySim } from '../../game/citySim';
+import { EscapeExit, knownExit, trustIn } from '../../game/escapeStreets';
+import { distancePastRoadblock, leavesRoadblock, pickRoadblockSite, RoadblockSite } from '../../game/policeTactics';
 import { barriersBeside, groundBeside } from '../../game/roadBarriers';
 import { roadblockSlots } from '../../game/roadblockShape';
 import { isSpotVisibleToPlayer } from '../../game/trafficBubble';
@@ -61,7 +64,9 @@ export class PoliceRoadblockSystem extends System {
         !s.anyChasing ||
         manned === 0 ||
         block.age > s.tuning.roadblock.maxSec ||
-        distancePastRoadblock(block.site, player.position.x, player.position.z) > s.tuning.roadblock.clearPastM
+        distancePastRoadblock(block.site, player.position.x, player.position.z) > s.tuning.roadblock.clearPastM ||
+        // They went another way after all.
+        Math.hypot(player.position.x - block.site.x, player.position.z - block.site.z) > (block.expectedFromM ?? Infinity) + s.tuning.roadblock.clearPastM
       ) {
         liftRoadblock(world, s);
       }
@@ -76,7 +81,8 @@ export class PoliceRoadblockSystem extends System {
     const speed = Math.hypot(player.velocity.x, player.velocity.z);
     const rules = roadblockAt(s.tuning, s.heatLevel);
     if (speed < rules.minSpeedMs) return;
-    const site = pickRoadblockSite(city.roadGraph, player.position, player.velocity.x, player.velocity.z, rules);
+    const usual = this.onUsualWay(city.roadGraph, player, rules, inView);
+    const site = usual ?? pickRoadblockSite(city.roadGraph, player.position, player.velocity.x, player.velocity.z, rules);
     if (!site || inView(site.x, site.z)) return;
     // Not on top of someone driving there.
     if (s.obstacles.some((o) => Math.hypot(o.x - site.x, o.z - site.z) < (site.halfWidth ?? 10) + 4 && Math.abs((o.y ?? 0) - (site.y ?? 0)) < 3)) return;
@@ -124,9 +130,41 @@ export class PoliceRoadblockSystem extends System {
       const poses = barriersBeside(site, slots, { lengthM: carLength, widthM: carWidth }, city.roadBarriers.size, rules.closeBesideM, rules.maxGapM, groundBeside(city));
       city.roadBarriers.setOut(poses);
     }
-    s.calls.push({ kind: 'block', x: site.x, z: site.z });
-    s.roadblock = { site, cops: available, slots, age: 0 };
+    s.calls.push({ kind: usual ? 'block-known' : 'block', x: site.x, z: site.z });
+    const expectedFromM = usual ? Math.hypot(player.position.x - site.x, player.position.z - site.z) : undefined;
+    s.roadblock = { site, cops: available, slots, expectedFromM, age: 0 };
     s.roadblockRestSec = rules.againSec;
+  }
+
+  /** The first place out of sight along the streets by which the player got away before; null if they know none or do not count on it this time. */
+  private onUsualWay(
+    graph: CitySim['roadGraph'],
+    player: { position: Readonly<{ x: number; y: number; z: number }>; velocity: Readonly<{ x: number; z: number }> },
+    rules: Readonly<PoliceTuning['roadblock']>,
+    inView: (x: number, z: number) => boolean,
+  ): RoadblockSite | null {
+    const { state: s } = this;
+    if (s.tuning.learn.streets === 0 || s.exits.length === 0) return null;
+    let exit: EscapeExit | null = null;
+    const reach = { ...rules, maxAheadM: Math.max(rules.maxAheadM, s.tuning.learn.maxAheadM) };
+    const site = pickRoadblockSite(graph, player.position, player.velocity.x, player.velocity.z, reach, {
+      turnAt: (from, at) => {
+        const known = knownExit(graph.nodes, s.exits, from.id, at.id);
+        exit = known ?? exit;
+        return known && graph.nodes[known.to];
+      },
+      fits: ({ x, z }) => !inView(x, z),
+    });
+    if (!site || !exit) {
+      s.notAt = -1;
+      return null;
+    }
+    // Decided once for each junction, not again every time it looks.
+    const { at } = exit as EscapeExit;
+    if (at === s.notAt) return null;
+    if (s.random() < trustIn(exit, s.tuning.learn)) return site;
+    s.notAt = at;
+    return null;
   }
 }
 

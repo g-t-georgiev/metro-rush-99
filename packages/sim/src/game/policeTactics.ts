@@ -42,7 +42,7 @@ export interface RoadblockSlot {
 type RoadGraph = Readonly<{ nodes: readonly CityRoadNode[]; edges?: readonly CityRoadEdge[] }>;
 
 /** The road the player is driving along, as the junction behind and the one ahead. */
-function roadUnder(graph: RoadGraph, x: number, y: number, z: number, ux: number, uz: number): { from: CityRoadNode; to: CityRoadNode } | null {
+export function roadUnder(graph: RoadGraph, x: number, y: number, z: number, ux: number, uz: number): { from: CityRoadNode; to: CityRoadNode } | null {
   const { nodes, edges } = graph;
   let best: { from: CityRoadNode; to: CityRoadNode } | null = null;
   let bestOff = Infinity;
@@ -71,6 +71,11 @@ function roadUnder(graph: RoadGraph, x: number, y: number, z: number, ux: number
  * bends included, and stops short of the first junction far enough ahead, or
  * part way along a long road without one. Null when the player is off the road
  * or not moving, or the street ends or turns off too soon.
+ *
+ * With a `way` it goes by what is known of the player instead: `turnAt` says how
+ * they will go on from `at`, coming from `from` (null: straight on, as far as
+ * anybody knows). The block stands somewhere after the first such turn, at the
+ * first place that `fits`, or nowhere.
  */
 export function pickRoadblockSite(
   graph: RoadGraph,
@@ -78,6 +83,7 @@ export function pickRoadblockSite(
   moveX: number,
   moveZ: number,
   tuning: Readonly<PoliceTuning['roadblock']> = POLICE_TUNING.roadblock,
+  way?: Readonly<{ turnAt: (from: CityRoadNode, at: CityRoadNode) => CityRoadNode | null; fits: (site: RoadblockSite) => boolean }>,
 ): RoadblockSite | null {
   const speed = Math.hypot(moveX, moveZ);
   if (speed < 1e-3) return null;
@@ -88,6 +94,8 @@ export function pickRoadblockSite(
   const len0 = Math.hypot(to.x - from.x, to.z - from.z) || 1;
   // Metres of road from the player to the start of this piece (behind them at first).
   let start = -((player.x - from.x) * (to.x - from.x) + (player.z - from.z) * (to.z - from.z)) / len0;
+  // The block goes no nearer than this; not before the turn.
+  let least = way ? Infinity : -Infinity;
   while (start < tuning.maxAheadM) {
     const dx = to.x - from.x;
     const dz = to.z - from.z;
@@ -98,10 +106,10 @@ export function pickRoadblockSite(
     let at = end - BLOCK_BEFORE_JUNCTION_M;
     if (!junction || end < tuning.minAheadM || end > tuning.maxAheadM) at = Math.max(tuning.minAheadM, start + BLOCK_BEFORE_JUNCTION_M);
     const room = junction && at === end - BLOCK_BEFORE_JUNCTION_M ? at >= start + BLOCK_FROM_END_M : at <= end - (junction ? BLOCK_BEFORE_JUNCTION_M : BLOCK_FROM_END_M);
-    if (room && end >= tuning.minAheadM && at <= tuning.maxAheadM) {
+    if (room && at >= least && end >= tuning.minAheadM && at <= tuning.maxAheadM) {
       const t = (at - start) / len;
       const edge = edges?.find((e) => (e.a === from.id && e.b === to.id) || (e.a === to.id && e.b === from.id));
-      return {
+      const site: RoadblockSite = {
         x: from.x + dx * t,
         z: from.z + dz * t,
         y: (from.y ?? 0) + ((to.y ?? 0) - (from.y ?? 0)) * t,
@@ -109,11 +117,15 @@ export function pickRoadblockSite(
         dirZ: dz / len,
         halfWidth: edge?.halfWidth ?? DEFAULT_HALF_WIDTH_M,
       };
+      if (!way || way.fits(site)) return site;
     }
     // On along the same street.
-    let next: CityRoadNode | null = null;
+    let next: CityRoadNode | null = way && junction ? way.turnAt(from, to) : null;
+    if (next) least = end + BLOCK_BEFORE_JUNCTION_M;
+    const turned = next !== null;
     let bestDot = SAME_STREET_DOT;
     for (const k of to.neighbors) {
+      if (turned) break;
       const n = nodes[k];
       if (!n || k === from.id) continue;
       const nx = n.x - to.x;

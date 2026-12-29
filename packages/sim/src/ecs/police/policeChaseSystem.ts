@@ -4,6 +4,7 @@ import { Vec3 } from '../../engine/math';
 import { AgentPhysicsBody } from '../../engine/physics';
 import { CitySim } from '../../game/citySim';
 import { assignPursuitRoles, flankInterceptPoint, inTeamFrame, teamAim, TeamMove, teamPlace } from '../../game/policeTactics';
+import { streetEnd, trustIn } from '../../game/escapeStreets';
 import { nearestRoadNode } from '../../game/roadRoute';
 import { crossesWater, DEFAULT_RIDE_M } from '../aiSystems';
 import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent, SteeringComponent } from '../components';
@@ -230,6 +231,16 @@ export class PoliceChaseSystem extends System {
     return true;
   }
 
+  /** The end of a street near there by which the player got away before, if they count on it. */
+  private usualWay(nodes: CitySim['roadGraph']['nodes'], turn: number): number | null {
+    const { state: s } = this;
+    const { learn } = s.tuning;
+    if (learn.streets === 0) return null;
+    const near = s.exits.filter((e) => Math.hypot(nodes[e.at].x - s.seenX, nodes[e.at].z - s.seenZ) < learn.searchM);
+    const exit = near[turn % Math.max(1, near.length)];
+    return exit && s.random() < trustIn(exit, learn) ? streetEnd(nodes, exit.at, exit.to) : null;
+  }
+
   /** Where a cop looks for a player nobody sees: where they were last seen heading, then junctions ever further round that. */
   private searchPlace(city: CitySim, p: PoliceBrainComponent, index: number, body: Readonly<AgentPhysicsBody>, dt: number): Readonly<Vec3> {
     const { state: s } = this;
@@ -246,7 +257,7 @@ export class PoliceChaseSystem extends System {
         const angle = Math.atan2(s.seenVz, s.seenVx) + (index + p.searchLeg) * SEARCH_TURN_RAD;
         x += Math.cos(angle) * reach;
         z += Math.sin(angle) * reach;
-        const node = nodes[nearestRoadNode(city.roadGraph, x, z)];
+        const node = nodes[this.usualWay(nodes, index + p.searchLeg) ?? nearestRoadNode(city.roadGraph, x, z)];
         if (node) {
           ({ x, z } = node);
           y = (node.y ?? 0) + DEFAULT_RIDE_M;

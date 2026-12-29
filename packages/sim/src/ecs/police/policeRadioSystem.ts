@@ -21,7 +21,7 @@ export class PoliceRadioSystem extends System {
     const { radio } = s.tuning;
     this.waitSec = Math.max(0, this.waitSec - ctx.dt);
     if (!s.searching) this.saidLost = false;
-    let say = s.calls.find((c) => c.kind === 'block') ?? s.calls.find((c) => c.kind === 'special');
+    let say = s.calls.find((c) => c.kind === 'block' || c.kind === 'block-known') ?? s.calls.find((c) => c.kind === 'special');
     if (!say && s.searching && !this.saidLost && s.hiddenSec >= radio.lostSec) {
       this.saidLost = true;
       say = { kind: 'lost', x: s.seenX, z: s.seenZ };
