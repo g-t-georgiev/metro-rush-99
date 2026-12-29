@@ -13,6 +13,7 @@ import { PoliceDriving } from './policeDriving';
 import { PoliceHuntSystem } from './policeHuntSystem';
 import { PoliceHeatSystem } from './policeHeatSystem';
 import { callOffHelicopter, PoliceHelicopterSystem } from './policeHelicopterSystem';
+import { PoliceLearnSystem } from './policeLearnSystem';
 import { PolicePatrolSystem } from './policePatrolSystem';
 import { PoliceRadioSystem } from './policeRadioSystem';
 import { PoliceSpottedSystem } from './policeSpottedSystem';
@@ -46,6 +47,7 @@ export class PolicePursuitSystem extends System {
       new PoliceSightSystem(state),
       new PoliceHelicopterSystem(state),
       new PoliceHeatSystem(state),
+      new PoliceLearnSystem(state),
       new PoliceSpottedSystem(state),
       new PoliceDispatchSystem(state),
       new PoliceRoadblockSystem(state),

@@ -591,6 +591,11 @@ skill says something else, these rules win:
   won or lost ends there and then: `FreeRoamSystem` opens its closed streets
   and puts its result away once the player has driven off (`eventEndHeld`
   keeps both for online races and time trials), and its rivals leave unseen.
+  On hard the police learn (`learn` in the police JSON; `streets` 0 switches it off): `PoliceLearnSystem` notes by which
+  exit the player leaves each junction, and when they get away those around that moment go into `PoliceState.exits`
+  (`game/escapeStreets.ts`; kept until the city changes or the game is closed). Roadblocks then follow the known exits to
+  the first place out of sight (`way` of `pickRoadblockSite`), and cops who search look there first. Both lists are
+  replaced, never changed in place, as rewinds keep them.
   "Busted" (`policeBustSystem.ts`, `bustSpot.ts`) is what an arrest that restarts
   nearby does: in an event that says so, off in free roam (`bust.inFreeRoam` in the police
   JSON), and only for a player alone in the room: a cop beside a car that hardly moves

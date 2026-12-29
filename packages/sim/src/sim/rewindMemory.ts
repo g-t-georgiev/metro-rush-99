@@ -55,6 +55,8 @@ interface PoliceMemory {
   fields: unknown[];
   roadblock: ActiveRoadblock | null;
   roadblockAge: number;
+  exits: PoliceState['exits'];
+  taken: PoliceState['taken'];
   escape: PoliceState['escape'];
   escapeStarted: boolean;
   escapeToldSec: number;
@@ -92,7 +94,7 @@ const newMemory = (): Memory => ({
   time: 0,
   count: 0,
   drivers: [],
-  police: { fields: [], roadblock: null, roadblockAge: 0, escape: null, escapeStarted: false, escapeToldSec: 0, toCome: 0 },
+  police: { fields: [], roadblock: null, roadblockAge: 0, exits: [], taken: [], escape: null, escapeStarted: false, escapeToldSec: 0, toCome: 0 },
   helicopter: { fields: [], x: 0, y: 0, z: 0 },
   barriers: [],
 });
@@ -166,6 +168,8 @@ export class RewindMemory {
     }
     m.police.roadblock = state.roadblock;
     m.police.roadblockAge = state.roadblock?.age ?? 0;
+    m.police.exits = state.exits;
+    m.police.taken = state.taken;
     m.police.escape = state.escape;
     m.police.escapeStarted = state.escape?.started ?? false;
     m.police.escapeToldSec = state.escape?.toldSec ?? 0;
@@ -214,6 +218,8 @@ export class RewindMemory {
     }
     state.roadblock = m.police.roadblock;
     if (state.roadblock) state.roadblock.age = m.police.roadblockAge;
+    state.exits = m.police.exits;
+    state.taken = m.police.taken;
     state.escape = m.police.escape;
     if (state.escape) {
       state.escape.started = m.police.escapeStarted;

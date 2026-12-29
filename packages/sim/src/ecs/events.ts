@@ -80,8 +80,8 @@ export class PoliceSpottedEvent {
   ) {}
 }
 
-/** What the police radio tells: one more car is sent, a roadblock is set up, they lost sight of the player, or somebody reports one who hides. */
-export type PoliceRadioKind = 'sent' | 'special' | 'block' | 'lost' | 'tip' | 'air' | 'air-lost' | 'air-home';
+/** What the police radio tells: one more car is sent, a roadblock is set up (maybe on a street the player got away by before), they lost sight of the player, or somebody reports one who hides. */
+export type PoliceRadioKind = 'sent' | 'special' | 'block' | 'block-known' | 'lost' | 'tip' | 'air' | 'air-lost' | 'air-home';
 
 /** The police said something over the radio this step. */
 export class PoliceRadioEvent {
