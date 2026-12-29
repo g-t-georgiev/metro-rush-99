@@ -3,6 +3,7 @@ import { ECSWorld } from '@metro/shared';
 import {
   ActiveComponent,
   KinematicBodyComponent,
+  ParkedCarComponent,
   PedestrianBrainComponent,
   PoliceBrainComponent,
   RivalBrainComponent,
@@ -23,7 +24,8 @@ import type { VehicleArchetypeId } from '@metro/sim/game/vehicles';
 const fakeMesh = (): GPUMesh => ({}) as GPUMesh;
 
 const population = loadDefaultPopulation(GAME_CONTENT);
-const TRAFFIC_COUNT = population.traffic.length;
+const PARKED_COUNT = population.parked.length;
+const TRAFFIC_COUNT = population.traffic.length + PARKED_COUNT;
 const RESERVE_COUNT = population.policeReserve.length;
 const POLICE_COUNT = population.police.length + RESERVE_COUNT;
 const RIVAL_COUNT = population.rivals.length;
@@ -54,6 +56,7 @@ describe('EntityFactory', () => {
     expect(ecs.query(TrafficBrainComponent, RouteFollowerComponent, KinematicBodyComponent, ActiveComponent)).toHaveLength(
       TRAFFIC_COUNT,
     );
+    expect(ecs.query(ParkedCarComponent, TrafficBrainComponent)).toHaveLength(PARKED_COUNT);
     expect(ecs.query(PoliceBrainComponent, RouteFollowerComponent, KinematicBodyComponent, ActiveComponent)).toHaveLength(
       POLICE_COUNT,
     );
@@ -85,8 +88,9 @@ describe('EntityFactory', () => {
     for (const id of ecs.query(RivalBrainComponent)) {
       expect(ecs.requireComponent(id, ActiveComponent).active).toBe(false);
     }
+    // Parked cars wait until there is a place for them near the player.
     for (const id of ecs.query(TrafficBrainComponent)) {
-      expect(ecs.requireComponent(id, ActiveComponent).active).toBe(true);
+      expect(ecs.requireComponent(id, ActiveComponent).active).toBe(!ecs.hasComponent(id, ParkedCarComponent));
     }
   });
 

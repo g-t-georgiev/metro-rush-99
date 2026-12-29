@@ -253,6 +253,181 @@
       ],
       "additionalProperties": false,
       "description": "where drivers go"
+    },
+    "parked": {
+      "type": "object",
+      "properties": {
+        "cars": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 80,
+          "description": "parked cars around the player with the streets at their fullest; fewer with less traffic and on a slow device"
+        },
+        "share": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "of the places at the curb this share is ever taken"
+        },
+        "spacingM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "from one place to the next, m"
+        },
+        "curbM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "from the middle of a parked car to the curb, m"
+        },
+        "freeM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "at least this much of the street stays free beside them, m: a narrow one has them on one side or not at all"
+        },
+        "junctionM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "none within this of where cars wait at a junction, m"
+        },
+        "missionM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "nor of a start, checkpoint or other place of a mission, m"
+        },
+        "startM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "nor this near the start of one, where cars set off side by side, m"
+        },
+        "mostLengthM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "longer vehicles never park there, m"
+        },
+        "fillM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "they stand within this of the player, m"
+        },
+        "ahead": {
+          "type": "object",
+          "properties": {
+            "wideM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "places this near the line the player drives along, m, ..."
+            },
+            "counts": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 1,
+              "description": "... count as this share of how far off they are, so that the street ahead fills up beyond the haze"
+            }
+          },
+          "required": [
+            "wideM",
+            "counts"
+          ],
+          "additionalProperties": false
+        },
+        "dropM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "and are gone, unseen, beyond this, m"
+        },
+        "alarmSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "one that was hit flashes its lights for this long, s"
+        },
+        "knockedM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "moved further than this from its place it has been hit, m"
+        },
+        "leave": {
+          "type": "object",
+          "properties": {
+            "everySec": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                }
+              ],
+              "items": false,
+              "minItems": 2,
+              "maxItems": 2,
+              "description": "one drives off about this often, s"
+            },
+            "signalSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "after signaling for this long, s"
+            },
+            "playerM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "never with the player nearer than this, m"
+            },
+            "withinM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "nor further than this, m"
+            },
+            "policeM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "nor with a police car after somebody within this, m"
+            },
+            "behindM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "and only with nobody this far behind in the lane, m"
+            },
+            "aheadM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "or ahead at the curb, m"
+            }
+          },
+          "required": [
+            "everySec",
+            "signalSec",
+            "playerM",
+            "withinM",
+            "policeM",
+            "behindM",
+            "aheadM"
+          ],
+          "additionalProperties": false,
+          "description": "cars that pull out"
+        }
+      },
+      "required": [
+        "cars",
+        "share",
+        "spacingM",
+        "curbM",
+        "freeM",
+        "junctionM",
+        "missionM",
+        "startM",
+        "mostLengthM",
+        "fillM",
+        "ahead",
+        "dropM",
+        "alarmSec",
+        "knockedM",
+        "leave"
+      ],
+      "additionalProperties": false,
+      "description": "cars at the curb"
     }
   },
   "required": [
@@ -263,7 +438,8 @@
     "makeWay",
     "jam",
     "horn",
-    "trips"
+    "trips",
+    "parked"
   ],
   "additionalProperties": false,
   "title": "metro-rush/street-rules"

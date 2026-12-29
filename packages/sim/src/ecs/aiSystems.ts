@@ -71,6 +71,7 @@ import {
   ActiveComponent,
   KinematicBodyComponent,
   PedestrianBrainComponent,
+  ParkedCarComponent,
   PlayerVehicleComponent,
   RouteFollowerComponent,
   SteeringComponent,
@@ -92,7 +93,8 @@ export { PedestrianAISystem } from './pedestrians/pedestrianSystem';
 export { prepareSidewalks } from './pedestrians/sidewalks';
 export { keepPedestriansOutOfWalls } from './pedestrians/walls';
 import { CityResource, MissionResource } from './resources';
-import { isSpotClear, type PlayerSeen, WayMaker } from './traffic/makeWay';
+import { isSpotClear } from '../game/spotClear';
+import { type PlayerSeen, WayMaker } from './traffic/makeWay';
 
 /** Straight there without the road only where the height differs less than this. */
 export const SAME_ROAD_M = 1.5;
@@ -316,11 +318,7 @@ export class TrafficAISystem extends System {
     const rx = -dz / len;
     const rz = dx / len;
 
-    if (kin.pooledPhysics && kin.vehicle) {
-      this.physicsPool.release(kin.vehicle);
-      kin.vehicle = null;
-      kin.pooledPhysics = false;
-    }
+    this.letGoOfPhysics(kin);
 
     const body = kin.body;
     body.position.x = node.x + rx * route.laneOffset;
@@ -335,26 +333,26 @@ export class TrafficAISystem extends System {
     route.targetNodeId = nextId;
     route.nextNodeId = -1;
     route.prevNodeId = -1;
-    brain.stuckSec = 0;
-    brain.lostSec = 0;
-    brain.trip = -1;
-    brain.greenSec = 0;
-    brain.swerveTimer = 0;
-    brain.yieldTimer = 0;
-    brain.yieldCooldown = 0;
-    brain.yieldOffset = 0;
-    brain.yieldWait = 0;
-    brain.dodging = false;
-    brain.gridlockSec = 0;
-    brain.gridlockClearTimer = 0;
-    brain.signalDir = 0;
-    brain.physicsCooldownSec = 0;
+    brain.startOver();
     this.reservations.release(entityId);
     if (brain.archetypeId !== 'taxi' && !brain.archetypeId.includes('bus')) {
       brain.paintTint = pickTrafficPaintTint(seed + entityId * 7);
     }
     brain.plateCode = generateTrafficPlateCode(seed + entityId * 31);
     return true;
+  }
+
+  /** Gives back the wheels and springs a car had from a crash. */
+  public letGoOfPhysics(kin: KinematicBodyComponent): void {
+    if (!kin.pooledPhysics || !kin.vehicle) return;
+    this.physicsPool.release(kin.vehicle);
+    kin.vehicle = null;
+    kin.pooledPhysics = false;
+  }
+
+  /** How far to the right a car keeps on the road it is on, m. */
+  public laneOf(city: CitySim, id: number, route: Readonly<RouteFollowerComponent>): number {
+    return laneFor(this.getEdge(city.roadGraph, route.currentNodeId, route.targetNodeId), id, 4.2);
   }
 
   /** What each way on from the junction ahead costs this car (see trafficRouting.ts). */
@@ -461,11 +459,7 @@ export class TrafficAISystem extends System {
     const back = reentryExit(this.exits.waysIn, out.node, player.x, player.z, REENTER_UNSEEN_M, seed);
     if (!back || !this.spotFree(back.x, back.z)) return false;
     if (isSpotVisibleToPlayer(city, this.frustum, player.x, player.z, back.x, back.z, this.losScratch)) return false;
-    if (kin.pooledPhysics && kin.vehicle) {
-      this.physicsPool.release(kin.vehicle);
-      kin.vehicle = null;
-      kin.pooledPhysics = false;
-    }
+    this.letGoOfPhysics(kin);
     // In the right-hand lane at the edge, facing into town.
     const inX = -back.dirX;
     const inZ = -back.dirZ;
@@ -483,19 +477,7 @@ export class TrafficAISystem extends System {
     route.targetNodeId = back.inner;
     route.nextNodeId = -1;
     route.prevNodeId = -1;
-    brain.stuckSec = 0;
-    brain.trip = -1;
-    brain.greenSec = 0;
-    brain.swerveTimer = 0;
-    brain.yieldTimer = 0;
-    brain.yieldCooldown = 0;
-    brain.yieldOffset = 0;
-    brain.yieldWait = 0;
-    brain.dodging = false;
-    brain.gridlockSec = 0;
-    brain.gridlockClearTimer = 0;
-    brain.signalDir = 0;
-    brain.physicsCooldownSec = 0;
+    brain.startOver();
     return true;
   }
 
@@ -570,13 +552,14 @@ export class TrafficAISystem extends System {
     if (nodes.length === 0) return;
     this.reservations.prune(ctx.elapsedTime);
 
-    const agents = world.query(
-      TrafficBrainComponent,
-      RouteFollowerComponent,
-      KinematicBodyComponent,
-      SteeringComponent,
-      ActiveComponent,
-    );
+    // Those that park come last, over the usual number: one that has driven off leaves again once nobody sees it.
+    const agents: number[] = [];
+    const curbside: number[] = [];
+    for (const id of world.query(TrafficBrainComponent, RouteFollowerComponent, KinematicBodyComponent, SteeringComponent, ActiveComponent)) {
+      (world.hasComponent(id, ParkedCarComponent) ? curbside : agents).push(id);
+    }
+    const poolSize = agents.length;
+    agents.push(...curbside);
 
     const missionRes = world.getResource(MissionResource);
     const useSpatialBubble = Boolean(city.halfExtent && city.halfExtent > 0 && nodes.length >= 12);
@@ -592,7 +575,7 @@ export class TrafficAISystem extends System {
 
     const cleared = missionRes?.manager.eventRunning && noTraffic(missionRes.manager.getCurrentMission());
     const density = cleared ? 0 : this.density;
-    let activeQuota = Math.round(agents.length * clamp(density, 0, 1));
+    let activeQuota = Math.round(poolSize * clamp(density, 0, 1));
     if (useSpatialBubble) {
       if (density <= 0.001) {
         activeQuota = 0;
@@ -603,7 +586,7 @@ export class TrafficAISystem extends System {
           ? computeRaceRouteThinning(curMission.kind, curMission.checkpoints, this.bubbleCenter.x, this.bubbleCenter.z)
           : 1.0;
         activeQuota = computeDynamicTrafficQuota({
-          poolSize: agents.length,
+          poolSize,
           baseDensity: density,
           zoneDensityFactor: zoneFactor,
           timeOfDay: this.timeOfDay,
@@ -625,9 +608,10 @@ export class TrafficAISystem extends System {
       const id = agents[i];
       const act = world.requireComponent(id, ActiveComponent);
       const wasActive = act.active;
+      if (world.getComponent(id, ParkedCarComponent)?.parked) continue;
       const brain = world.requireComponent(id, TrafficBrainComponent);
       const kin = world.requireComponent(id, KinematicBodyComponent);
-      const wantsActive = i < activeQuota;
+      const wantsActive = i < Math.min(activeQuota, poolSize);
       // Never pop out an active car that is close to or visible to the player.
       let shouldBeActive = wantsActive;
       if (!wantsActive && wasActive && useSpatialBubble) {
@@ -648,11 +632,7 @@ export class TrafficAISystem extends System {
       act.active = shouldBeActive;
 
       if (!shouldBeActive) {
-        if (kin.pooledPhysics && kin.vehicle) {
-          this.physicsPool.release(kin.vehicle);
-          kin.vehicle = null;
-          kin.pooledPhysics = false;
-        }
+        this.letGoOfPhysics(kin);
         continue;
       }
 
@@ -757,6 +737,8 @@ export class TrafficAISystem extends System {
           kin.pooledPhysics = false;
         }
       }
+
+      if (world.getComponent(id, ParkedCarComponent)?.parked) continue;
 
       // Outer ring despawn/recycle with >50 m hysteresis + frustum & building LOS occlusion check.
       if (canRecycleOuterBubble && !hitByPlayer && distToBubble > ring.outerDespawnRadiusM) {
@@ -1166,6 +1148,8 @@ export function collectObstacles(
     o.speedMs = Math.hypot(body.velocity.x, body.velocity.z);
     o.halfLength = body.halfLength ?? 2.2;
     o.halfWidth = body.halfWidth ?? 1;
+    const curb = world.getComponent(id, ParkedCarComponent);
+    o.parked = curb !== undefined && curb.parked && !curb.knocked;
     obstacles.push(o);
     obstacleOf.set(id, o);
   }

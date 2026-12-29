@@ -28,6 +28,8 @@ const THERE_M = 1;
 const MOVED_M = 4;
 /** Held to less than this by the cars ahead, it gives the place up, m/s. */
 const BLOCKED_MS = 0.5;
+/** Room for the car itself where it starts to pull over, m. */
+const CAR_LENGTH_M = 5;
 /** Nobody else stands this near the place, m. */
 const SPOT_CLEAR_M = 14;
 /** It pulls out once nobody who drives is this far behind it, or beside it, m. */
@@ -125,7 +127,14 @@ export class PoliceStandbySystem extends System {
     const at = this.between([lo, hi]);
     const x = from.x + st.ux * at - st.uz * rightM;
     const z = from.z + st.uz * at + st.ux * rightM;
-    if (this.state.obstacles.some((o) => Math.hypot(o.x - x, o.z - z) < SPOT_CLEAR_M && (o.speedMs ?? 0) < 1)) return false;
+    // Nobody stands there, nor at the curb on the way over to it.
+    const stands = this.state.obstacles.some((o) => {
+      if ((o.speedMs ?? 0) >= 1) return false;
+      const before = (x - o.x) * st.ux + (z - o.z) * st.uz;
+      const aside = Math.abs((o.x - x) * st.uz - (o.z - z) * st.ux);
+      return Math.hypot(o.x - x, o.z - z) < SPOT_CLEAR_M || (before > 0 && before < PULL_OVER_M + CAR_LENGTH_M && aside < PASSING_M - 0.5);
+    });
+    if (stands) return false;
     // Nor is anyone else on the way there.
     const taken = this.state.step.cops.some((id) => {
       const o = world.requireComponent(id, PoliceBrainComponent);

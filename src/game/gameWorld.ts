@@ -11,6 +11,7 @@ import { AgentVisualSyncSystem, PoliceLightsSystem } from '../ecs/agentVisualSys
 import { createGateBarMesh, createGatePostMesh } from '../engine/gateMesh';
 import { GateMarkerSystem } from '../ecs/gateMarkerSystem';
 import { GATE_LOOK } from './content/gateLook';
+import { ReplayParkedCars } from './replayParkedCars';
 import { mostMarks, RaceGateMarks, walledAt } from './raceGateMarks';
 import { HelicopterLookSystem } from '../ecs/helicopterLookSystem';
 import { ActiveComponent, HelicopterComponent, KinematicBodyComponent, RivalBrainComponent, TransformComponent } from '@metro/sim/ecs/components';
@@ -238,6 +239,7 @@ export class GameWorld {
   private readonly replayEntities = new Map<number, number>();
   /** The police helicopter of the recording, if it has one. */
   private replayHelicopter: number | null = null;
+  private readonly replayParked = new ReplayParkedCars();
   private readonly hiddenAiForReplay: Array<{ id: number; wasActive: boolean }> = [];
   private readonly replayOtherCarsScratch: ReplayCarPose[] = [];
   private replayLastDramaAt = -999;
@@ -1395,6 +1397,7 @@ export class GameWorld {
       }
     }
 
+    this.replayParked.begin(this.ecs);
     this.replayPlayer = new RaceReplayPlayer(recording);
     this.lostWheels.clear();
     this.replayPlayer.seek(0);
@@ -1462,6 +1465,7 @@ export class GameWorld {
       }
     }
     this.hiddenAiForReplay.length = 0;
+    this.replayParked.end(this.ecs);
 
     this.chaseCam.setReplayOverride(null, null);
     if (this.preReplaySnapshot) {
@@ -2258,6 +2262,7 @@ export class GameWorld {
     const rp = this.replayPlayer;
     if (!rp) return;
 
+    this.replayParked.show(this.ecs, rp);
     if (this.replayHelicopter !== null) {
       const h = this.ecs.requireComponent(this.replayHelicopter, HelicopterComponent);
       rp.showHelicopter(h);

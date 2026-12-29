@@ -526,7 +526,7 @@ skill says something else, these rules win:
   code: besides the files named here, `content/catalog/missionRules/default.json` (format
   `metro-rush/mission-rules`: what each kind of mission goes by unless a mission says
   otherwise, and stunt points) and `content/catalog/streets/default.json` (format
-  `metro-rush/street-rules`: traffic lights, horns, making way).
+  `metro-rush/street-rules`: traffic lights, horns, making way, parked cars).
   `ecs/traffic/makeWay.ts` is how drivers make way: only for a player right behind them, in their
   path and going their way, who honks or comes up fast; signal first, over on the side away from the
   player, never toward one beside them. How soon is `makeWay` in the difficulty's file.
@@ -544,6 +544,13 @@ skill says something else, these rules win:
   player at a light or in a queue just waits (`waitsItsTurn`); it goes round a
   parked one only when `canPass` finds the oncoming lane clear for the whole
   manoeuvre and room to be back in its lane before the stop line.
+  Parked cars are traffic entities with a `ParkedCarComponent`, more than the usual number: `ParkedCarSystem`
+  (`ecs/traffic/parkedCarSystem.ts`) puts them on the places of `game/curbSpots.ts` round the player, out of sight, and has
+  one drive off now and then, which is then ordinary traffic. A place leaves the lane beside it free, so drivers who keep
+  to their lane take no notice of a car there (`TrafficObstacle.parked`) and only those who leave it do (racers, cops,
+  making way). There are none on closed streets, with traffic off, or where the player's inputs are driven again without
+  the other cars (`agentCollisions` off). Whatever is put on a street out of sight calls `clearCurb` first. How many, where
+  and how often one leaves is `parked` in the street rules.
   How the driver of an ordinary car feels is content too: `content/catalog/moods/*.json` (format
   `metro-rush/driver-mood`), dealt by `share` when the population is resolved. `profileInMood` works a mood into
   the car's own `profile`, so the traffic system never asks for a mood by name. All moods together have to average 1
@@ -624,7 +631,7 @@ skill says something else, these rules win:
   the player along a straight street, else back over the way they took, over the roofs only when no way is free, and never through a building (`keepOffWalls`, `roofAt`). A raised
   road or a building in between hides from it (`sightLine.ts`, shared with the cops). Numbers: `helicopter` in the police
   JSON, per tier. Drawn by `HelicopterLookSystem` (`src/engine/helicopterMesh.ts`), kept in rewinds by `rewindMemory.ts`
-  and in replays by `replayHelicopter.ts`; switching the police off has to call `callOffHelicopter`.
+  and in replays by `replayHelicopter.ts` (parked cars by `replayParkedCars.ts`); switching the police off has to call `callOffHelicopter`.
   `PoliceRecoverySystem` puts cops left behind back on a street out of sight
   (or drops them when enough others are near) and wrecked ones back on patrol;
   it never moves a car in view. A wrecked cop (`PoliceBrainComponent.wrecked`)

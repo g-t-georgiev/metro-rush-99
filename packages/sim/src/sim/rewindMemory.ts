@@ -1,5 +1,5 @@
 import type { ComponentConstructor, ECSWorld } from '@metro/shared';
-import { ActiveComponent, HelicopterComponent, KinematicBodyComponent, PoliceBrainComponent, RivalBrainComponent, RoamerBrainComponent, RouteFollowerComponent, TailTargetComponent, TrafficBrainComponent } from '../ecs/components';
+import { ActiveComponent, HelicopterComponent, KinematicBodyComponent, ParkedCarComponent, PoliceBrainComponent, RivalBrainComponent, RoamerBrainComponent, RouteFollowerComponent, TailTargetComponent, TrafficBrainComponent } from '../ecs/components';
 import type { PolicePursuitSystem } from '../ecs/police/policePursuitSystem';
 import type { ActiveRoadblock, PoliceState } from '../ecs/police/policeState';
 import type { PoliceRecoverySystem } from '../ecs/policeRecoverySystem';
@@ -18,7 +18,7 @@ const MINDS = [PoliceBrainComponent, RivalBrainComponent, TrafficBrainComponent,
 /** Who is remembered at all: every car with somebody at the wheel. */
 const DRIVERS = [...MINDS, RoamerBrainComponent] as const;
 /** What of each. */
-const PARTS: readonly { type: ComponentConstructor<object>; fields: PlainFields }[] = [...MINDS, RouteFollowerComponent, ActiveComponent].map((type) => ({ type, fields: new PlainFields() }));
+const PARTS: readonly { type: ComponentConstructor<object>; fields: PlainFields }[] = [...MINDS, ParkedCarComponent, RouteFollowerComponent, ActiveComponent].map((type) => ({ type, fields: new PlainFields() }));
 /** The player's settings are not part of the past. */
 const POLICE_FIELDS = new PlainFields(['density', 'level']);
 const HELICOPTER_FIELDS = new PlainFields();

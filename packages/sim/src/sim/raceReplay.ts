@@ -35,6 +35,8 @@ import {
   unpackUint8Unit,
   unpackUint8WrappedAngle,
 } from './replayCodec';
+import type { AgentPhysicsBody } from '../engine/physics';
+import { noteParkedCar, parkedCarAt, type ReplayParkedKey, type ReplayParkedPose } from './replayParkedCars';
 import { noteHelicopter, ReplayHelicopterKey, showHelicopterAt } from './replayHelicopter';
 
 export const MAX_REPLAY_CARS = 20;
@@ -163,6 +165,8 @@ export interface RaceReplayRecording {
   readonly inputs: readonly number[];
   readonly events: readonly ReplayEventRecord[];
   readonly helicopter: readonly ReplayHelicopterKey[];
+  /** The cars from the curb, by their entity. */
+  readonly parked: ReadonlyMap<number, readonly ReplayParkedKey[]>;
   readonly rawCarFrameCount: number;
 }
 
@@ -287,6 +291,7 @@ export class RaceReplayRecorder {
   private readonly roster: ReplayCarRosterEntry[] = [];
   private readonly events: ReplayEventRecord[] = [];
   private readonly helicopter: ReplayHelicopterKey[] = [];
+  private readonly parked = new Map<number, ReplayParkedKey[]>();
   private readonly inputs: number[] = [];
   private readonly prevCache: SlotQuantCache[];
 
@@ -344,6 +349,7 @@ export class RaceReplayRecorder {
     }
     this.events.length = 0;
     this.helicopter.length = 0;
+    this.parked.clear();
     this.inputs.length = 0;
     for (let i = 0; i < MAX_REPLAY_CARS; i++) {
       this.prevCache[i].valid = false;
@@ -385,6 +391,15 @@ export class RaceReplayRecorder {
       return;
     }
     this.inputs.push(1, t, b, s, bits);
+  }
+
+  /** Cars at the curb hardly ever move, so they take no slot either. */
+  public recordParkedCar(worldTimeSec: number, id: number, body: Readonly<AgentPhysicsBody>, here: boolean, driving: boolean): void {
+    const relTime = Math.max(0, worldTimeSec - this.startTimeSec);
+    if (!this.recording || relTime > MAX_REPLAY_DURATION_SEC) return;
+    let keys = this.parked.get(id);
+    if (!keys) this.parked.set(id, (keys = []));
+    noteParkedCar(keys, relTime, body, here, driving);
   }
 
   /** The police helicopter is no car and takes no slot. */
@@ -636,6 +651,7 @@ export class RaceReplayRecorder {
       inputs: this.inputs.slice(),
       events: this.events.map((e) => ({ ...e })),
       helicopter: this.helicopter.slice(),
+      parked: new Map([...this.parked].map(([id, keys]) => [id, keys.slice()])),
       rawCarFrameCount: this.rawCarFrameCount,
     };
   }
@@ -678,6 +694,11 @@ export class RaceReplayPlayer {
   public getCarPose(slot: number): Readonly<ReplayCarPose> | null {
     if (slot < 0 || slot >= MAX_REPLAY_CARS) return null;
     return this.interpPoses[slot].active ? this.interpPoses[slot] : null;
+  }
+
+  /** Where a car from the curb was at this moment of the replay, in `out`; false when it was not there. */
+  public parkedCar(id: number, out: ReplayParkedPose): boolean {
+    return parkedCarAt(this.data.parked.get(id) ?? [], this.currentTimeSec, out);
   }
 
   /** Puts the police helicopter where it was at this moment of the replay. */

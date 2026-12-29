@@ -11,8 +11,12 @@ import { roadblockSlots } from '../../game/roadblockShape';
 import { isSpotVisibleToPlayer } from '../../game/trafficBubble';
 import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent, RouteFollowerComponent } from '../components';
 import { CityResource } from '../resources';
+import { clearCurb } from '../traffic/parkedCarSystem';
 import { resumePatrol } from './policePatrolSystem';
 import { PoliceState } from './policeState';
+
+/** No parked car is left this near the edge of a roadblock, m. */
+const CURB_CLEAR_M = 8;
 
 /** Sets up roadblocks ahead of the player and lifts them again. */
 export class PoliceRoadblockSystem extends System {
@@ -85,7 +89,7 @@ export class PoliceRoadblockSystem extends System {
     const site = usual ?? pickRoadblockSite(city.roadGraph, player.position, player.velocity.x, player.velocity.z, rules);
     if (!site || inView(site.x, site.z)) return;
     // Not on top of someone driving there.
-    if (s.obstacles.some((o) => Math.hypot(o.x - site.x, o.z - site.z) < (site.halfWidth ?? 10) + 4 && Math.abs((o.y ?? 0) - (site.y ?? 0)) < 3)) return;
+    if (s.obstacles.some((o) => !o.parked && Math.hypot(o.x - site.x, o.z - site.z) < (site.halfWidth ?? 10) + 4 && Math.abs((o.y ?? 0) - (site.y ?? 0)) < 3)) return;
     const carWidth = 2 * (cops.length > 0 ? (world.requireComponent(cops[0], KinematicBodyComponent).body.halfWidth ?? 0.98) : 0.98);
     const carLength = 2 * (cops.length > 0 ? (world.requireComponent(cops[0], KinematicBodyComponent).body.halfLength ?? 2.2) : 2.2);
     const slots = roadblockSlots(site, { lengthM: carLength, widthM: carWidth }, 2 * player.config.halfWidth, rules, s.random);
@@ -112,6 +116,7 @@ export class PoliceRoadblockSystem extends System {
     const roadY = site.y ?? 0;
     const heights = slots.map((s) => (city.groundHeightAt ? city.groundHeightAt(s.x, s.z, roadY + 0.5) : roadY));
     if (heights.some((h) => Math.abs(h - roadY) > 1)) return;
+    clearCurb(world, site.x, site.z, (site.halfWidth ?? 10) + CURB_CLEAR_M);
     for (let i = 0; i < available.length; i++) {
       const id = available[i];
       const { body } = world.requireComponent(id, KinematicBodyComponent);

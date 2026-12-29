@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { KinematicBodyComponent, RouteFollowerComponent, TrafficBrainComponent } from '@metro/sim/ecs/components';
+import { KinematicBodyComponent, ParkedCarComponent, RouteFollowerComponent, TrafficBrainComponent } from '@metro/sim/ecs/components';
 import { bakeLevel } from '@metro/sim/game/cityBake';
 import { wallRuns } from '../src/game/cityBuilder';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
@@ -57,7 +57,7 @@ describe('roads out of town', () => {
     expect(new Set(bake.edgeExits.map((e) => e.side))).toEqual(new Set(['north', 'south', 'east', 'west']));
 
     const sim = new Simulation({ level, catalog: GAME_CONTENT, vehicleId: 'kestrel_gt' });
-    const ids = sim.ecs.query(TrafficBrainComponent, KinematicBodyComponent);
+    const ids = sim.ecs.query(TrafficBrainComponent, KinematicBodyComponent).filter((id) => !sim.ecs.hasComponent(id, ParkedCarComponent));
     // The edge is minutes away from where traffic starts, so each car starts on its own road out, heading out.
     const nodes = bake.roadGraph.nodes;
     const waysOut = bake.edgeExits.filter((e) => {
