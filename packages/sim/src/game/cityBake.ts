@@ -966,11 +966,12 @@ export function* bakeLevelSteps(level: Level, catalog: ContentCatalog): Steps<Ci
   const lines = stopLines(nodes, legRoads);
   const crosswalks = roadCrosswalks(nodes, edges, legRoads, (x, z) => grassAreas.some((r) => inRect(r, x, z)) || grassIndex.covers(x, z) || water.covers(x, z)).filter((c) => !lines.some((l) => liesOn(l, c)));
   // Across the crossing, now that its paint is known.
-  const { clearM, markerM } = STREET_RULES.signals.far;
+  const { clearM, markerM, walkM } = STREET_RULES.signals.far;
   const keptClear = new KeptClear();
   for (const h of signalHeads) keptClear.add(h, h, clearM);
   for (const { span } of crosswalks) keptClear.add(span.a, span.b, CROSSWALK_WIDTH_M / 2 + clearM);
   for (const e of level.entities) if (e.kind === 'marker') keptClear.add({ x: e.at[0], z: e.at[2] }, { x: e.at[0], z: e.at[2] }, markerM);
+  for (const [ax, az, bx, bz] of level.population.pedestrians?.paths ?? []) keptClear.add({ x: ax, z: az }, { x: bx, z: bz }, walkM);
   const litCrossings = new LitCrossings(nodes);
   const farGround = {
     lampOutM: SIGNAL_LAMP_OUT_M,

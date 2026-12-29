@@ -37,6 +37,7 @@ export const StreetRules = z.strictObject({
           nextCos: Unit.describe('a crossing counts as ahead within this angle of the way the driver looks (its cosine)'),
           clearM: NonNegative.describe('free ground between it and any other post or a crosswalk, m'),
           markerM: NonNegative.describe('and around the places of missions, m'),
+          walkM: NonNegative.describe('and beside the paths people walk, m'),
         })
         .refine((f) => f.minM < f.maxM, 'minM has to be less than maxM')
         .describe('the second light of a road, across the crossing'),

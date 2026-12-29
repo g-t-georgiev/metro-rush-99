@@ -135,6 +135,11 @@
               "type": "number",
               "minimum": 0,
               "description": "and around the places of missions, m"
+            },
+            "walkM": {
+              "type": "number",
+              "minimum": 0,
+              "description": "and beside the paths people walk, m"
             }
           },
           "required": [
@@ -145,7 +150,8 @@
             "nextM",
             "nextCos",
             "clearM",
-            "markerM"
+            "markerM",
+            "walkM"
           ],
           "additionalProperties": false,
           "description": "the second light of a road, across the crossing"

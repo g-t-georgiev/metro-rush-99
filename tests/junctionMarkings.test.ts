@@ -115,6 +115,16 @@ describe.each(['midtown', 'chicago'])('markings and lights at the junctions of %
     expect({ far, ...none }).toEqual(FAR_LIGHTS[id as keyof typeof FAR_LIGHTS]);
   });
 
+  test('no far light stands on a path people walk', () => {
+    for (const h of bake.signalHeads.filter((o) => o.far)) {
+      for (const [ax, az, bx, bz] of getLevel(id).population.pedestrians?.paths ?? []) {
+        const [dx, dz] = [bx - ax, bz - az];
+        const t = Math.max(0, Math.min(1, ((h.x - ax) * dx + (h.z - az) * dz) / (dx * dx + dz * dz || 1)));
+        expect(Math.hypot(h.x - ax - dx * t, h.z - az - dz * t)).toBeGreaterThan(1);
+      }
+    }
+  });
+
   test('every far light has its post, and every road keeps its near one', () => {
     for (const h of bake.signalHeads.filter((o) => o.far)) {
       expect(bake.baseColliders.some((c) => c.kind === 'box' && Math.abs((c.min.x + c.max.x) / 2 - h.x) < 0.01 && Math.abs((c.min.z + c.max.z) / 2 - h.z) < 0.01)).toBe(true);
