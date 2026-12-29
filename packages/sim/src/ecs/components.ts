@@ -480,6 +480,12 @@ export class RivalBrainComponent extends Component implements GateProgress {
   public defending = false;
   public visibleToPlayer = false;
   public hiddenBoostActive = false;
+  /** Getting a bend wrong: for how much longer, s, and where they last made up their mind about one, m along the line (BendSlips). */
+  public slipSec = 0;
+  public bendAtM = -Infinity;
+  /** And how fast that one can be taken, and how slow they got in it, m/s. */
+  public bendMs = 0;
+  public slowestMs = 0;
   /** Going round a car that stands in the way: how far to the right, and how long it has been nose to nose with one. */
   public passM = 0;
   public heldUpSec = 0;
@@ -508,6 +514,8 @@ export class RivalBrainComponent extends Component implements GateProgress {
     this.ribbonSampleHint = -1;
     this.parkAtM = null;
     this.passM = this.heldUpSec = 0;
+    this.slipSec = 0;
+    this.bendAtM = -Infinity;
     this.overtaking = false;
     this.drafting = false;
   }

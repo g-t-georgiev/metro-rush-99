@@ -39,6 +39,10 @@ export interface OvertakeEvalInput {
   aggression: number;
   /** Dynamic cars (rivals, player, traffic, police) to scan. */
   obstacles: readonly Readonly<DynamicObstacle>[];
+  /** Times the room they leave another car, behind it and beside it (1 if left out). */
+  room?: number;
+  /** How far over they go to close the inside of a bend, 0..1; by their aggression if left out. */
+  defends?: number;
   dt: number;
 }
 
@@ -58,7 +62,9 @@ export interface OvertakeDecision {
 }
 
 const VEHICLE_MARGIN_M = 1.65;
-const CORRIDOR_CLEARANCE_HALF_M = 2.65;
+/** Two cars side by side, middle to middle, and the air between them. */
+const SIDE_BY_SIDE_M = 1.9;
+const SIDE_AIR_M = 0.75;
 const LEVEL_HEIGHT_DIFF_M = 2.5;
 const MIN_GAP_M = 7.5;
 const DRAFT_MIN_SPEED_MS = 11.5;
@@ -72,6 +78,9 @@ export function evaluateRibbonOvertake(input: OvertakeEvalInput): OvertakeDecisi
   const minOff = -Math.max(0.25, sample.leftBoundM - VEHICLE_MARGIN_M);
   const maxOff = Math.max(0.25, sample.rightBoundM - VEHICLE_MARGIN_M);
   const selfSpeed = Math.hypot(input.vx, input.vz);
+  const room = input.room ?? 1;
+  const defends = input.defends ?? clamp(0.65 * input.aggression, 0.35, 0.85);
+  const minGapM = MIN_GAP_M * room;
   const lookAheadM = 16 + selfSpeed * 1.45;
   let preferred = clamp(input.preferredOffsetM, minOff, maxOff);
 
@@ -99,14 +108,14 @@ export function evaluateRibbonOvertake(input: OvertakeEvalInput): OvertakeDecisi
     }
   }
   const curv = sample.curvatureSigned;
-  if (trailingThreat && Math.abs(curv) > 0.006) {
+  if (trailingThreat && defends > 0 && Math.abs(curv) > 0.006) {
     const insideSign = curv >= 0 ? 1 : -1;
     const insideOff = clamp(
       corridorFractionToOffset(sample, insideSign * 0.42, VEHICLE_MARGIN_M),
       minOff,
       maxOff,
     );
-    preferred = lerpSafe(preferred, insideOff, clamp(0.65 * input.aggression, 0.35, 0.85));
+    preferred = lerpSafe(preferred, insideOff, defends);
     defending = true;
   }
 
@@ -135,7 +144,7 @@ export function evaluateRibbonOvertake(input: OvertakeEvalInput): OvertakeDecisi
       const relX = o.x + o.vx * 0.45 - sample.cx;
       const relZ = o.z + o.vz * 0.45 - sample.cz;
       const obsOffset = relX * nx + relZ * nz;
-      const clearance = CORRIDOR_CLEARANCE_HALF_M + Math.max(0, o.radius - 1.5);
+      const clearance = SIDE_BY_SIDE_M + SIDE_AIR_M * room + Math.max(0, o.radius - 1.5);
 
       if (Math.abs(obsOffset - candOffset) < clearance) {
         if (along < 0 && closing <= 0) continue; // already beside/behind and pulling away
@@ -161,7 +170,7 @@ export function evaluateRibbonOvertake(input: OvertakeEvalInput): OvertakeDecisi
   let draftBoost = 1.0;
   let targetSpeedMs = input.targetSpeedMs;
 
-  if (checkOffset.blocked && (checkOffset.blockerSpeed < input.targetSpeedMs - 0.8 || checkOffset.minAlong < 15)) {
+  if (checkOffset.blocked && (checkOffset.blockerSpeed < input.targetSpeedMs - 0.8 || checkOffset.minAlong < 2 * minGapM)) {
     // Multi-car overtake scoring across every lateral corridor on the ribbon.
     let bestCandidate = preferred;
     let bestScore = -Infinity;
@@ -201,8 +210,8 @@ export function evaluateRibbonOvertake(input: OvertakeEvalInput): OvertakeDecisi
       // All corridors congested: follow the best scored lane safely and engage slipstream drafting.
       targetOffset = bestCandidate;
       const along = checkOffset.minAlong;
-      if (along < MIN_GAP_M + 12) {
-        const gapFrac = clamp((along - MIN_GAP_M) / 14, 0, 1);
+      if (along < minGapM + 12) {
+        const gapFrac = clamp((along - minGapM) / 14, 0, 1);
         const follow = lerpSafe(checkOffset.blockerSpeed * 0.9, checkOffset.blockerSpeed + 1.5, gapFrac);
         // Behind a parked car (a racer who has finished, say) waiting would last for ever: edge past it.
         targetSpeedMs = Math.min(targetSpeedMs, checkOffset.blockerSpeed < PARKED_MS ? Math.max(follow, SQUEEZE_PAST_MS) : follow);

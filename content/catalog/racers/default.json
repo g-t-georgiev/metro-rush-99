@@ -19,7 +19,15 @@
     "backAfterSec": 0.5,
     "backSec": 2
   },
-  "race": {"grip": 1.05, "brakeMs2": 11.5, "cornerMs2": 9, "mostCornering": 1.05, "packM": 20, "packShare": 0.72},
+  "race": {
+    "grip": 1.05,
+    "brakeMs2": 11.5,
+    "cornerMs2": 9,
+    "mostCornering": 1.05,
+    "packM": 20,
+    "packShare": 0.72,
+    "slip": {"fromMs": 5, "apartM": 60, "pressedM": 16, "pressedTimes": 1.8, "lateBy": 1.15, "lateSec": 0.8, "wideM": 3, "lostBy": 0.8, "leastMs": 7, "lostSec": 1.6}
+  },
   "rollOut": {"firstM": 85, "gapM": 11, "endM": 6, "speedMs": 14, "brakeMs2": 3},
   "street": {"fewest": 4, "most": 12, "cornerMs2": 6.5, "cornerSkillMs2": 4.5},
   "duel": {

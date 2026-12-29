@@ -1,5 +1,5 @@
 import { runKey } from '../../game/mission/stages';
-import { DEFAULT_DIFFICULTY } from '@metro/content';
+import { createRng, DEFAULT_DIFFICULTY } from '@metro/content';
 import { type ECSWorld, System, type SystemContext } from '@metro/shared';
 import { clamp, lerp } from '../../engine/math';
 import type { AgentPhysicsBody, StaticCollider } from '../../engine/physics';
@@ -31,6 +31,7 @@ import { crossesWater, leavesUnseen, RIVAL_REPLAN_DISTANCE, RIVAL_WAYPOINT_RADIU
 import { ActiveComponent, KinematicBodyComponent, PedestrianBrainComponent, PlayerVehicleComponent, RivalBrainComponent, SteeringComponent } from '../components';
 import { RACER_TUNING } from '../../game/content/racerTuning';
 import { CityResource, MissionResource } from '../resources';
+import { BendSlips } from './bendSlips';
 import { RivalWayRound } from './wayRound';
 
 /** A car on the course, with the box it fills. */
@@ -75,6 +76,8 @@ function samplesAtGates(ribbon: TrackRibbon, course: RaceCourse): number[] {
 export class RivalRaceSystem extends System {
   public readonly name = 'RivalRaceSystem';
   public difficulty: DifficultyTier = DEFAULT_DIFFICULTY;
+  /** Which bends they get wrong; seeded, so races repeat. */
+  public random: () => number = createRng(1);
   /** Off during an online race: the other cars are people, not AI. */
   public enabled = true;
 
@@ -95,6 +98,7 @@ export class RivalRaceSystem extends System {
   private readonly goingObstacles: RaceCar[] = [];
   private readonly raceObstaclePool: RaceCar[] = [];
   private readonly wayRound = new RivalWayRound();
+  private readonly slips = new BendSlips();
   private courseM = 0;
   private readonly speedProfiles = new Map<number, TrackSpeedProfile>();
 
@@ -219,6 +223,16 @@ export class RivalRaceSystem extends System {
       const racing = world.getComponent(id, RivalBrainComponent)?.finished === false;
       if (racing || !this.wayRound.mind(latest)) this.goingObstacles.push(latest);
     }
+  }
+
+  /** Whether another car on the course sits close behind this one. */
+  private pressed(id: number, body: Readonly<AgentPhysicsBody>): boolean {
+    const [fx, fz] = [-Math.sin(body.headingRad), -Math.cos(body.headingRad)];
+    return this.goingObstacles.some((o) => {
+      const [dx, dz] = [o.x - body.position.x, o.z - body.position.z];
+      const behind = -(dx * fx + dz * fz);
+      return o.id !== id && behind > 0 && behind < RACE.slip.pressedM && Math.abs(-dx * fz + dz * fx) < 4 && Math.abs(o.y - body.position.y) < 2.5;
+    });
   }
 
   private isVisibleToPlayer(city: CitySim, px: number, pz: number, ax: number, az: number): boolean {
@@ -375,7 +389,7 @@ export class RivalRaceSystem extends System {
                 }
                 const packBlend = clamp(1 - nearestRacerDist / RACE.packM, 0, 1);
                 const slotOffset = corridorFractionToOffset(lookSample, r.laneSlotFraction);
-                const preferredOffsetM = lerp(lookSample.racingOffsetM, slotOffset, packBlend * RACE.packShare);
+                const lineOffsetM = lerp(lookSample.racingOffsetM, slotOffset, packBlend * RACE.packShare);
 
                 // Multi-corner brake profiling across three chained lookahead horizons.
                 const ribbonSpeed = Math.min(
@@ -384,6 +398,16 @@ export class RivalRaceSystem extends System {
                   prof.targetSpeeds[afterIdx] + 5.0,
                   prof.targetSpeeds[thirdIdx] + 7.5,
                 );
+
+                const bend = this.slips.update(
+                  r,
+                  { atM: curSample.s, speedMs: speedNow, allowedMs: Math.min(prof.targetSpeeds[lookIdx], prof.targetSpeeds[afterIdx]), pressed: this.pressed(id, body) },
+                  RACE.slip,
+                  this.random,
+                  dt,
+                );
+                // To the right of the line is positive, and so is a bend to the right.
+                const preferredOffsetM = lineOffsetM - Math.sign(lookSample.curvatureSigned) * bend.wideM;
 
                 const decision = evaluateRibbonOvertake({
                   selfId: id,
@@ -396,8 +420,11 @@ export class RivalRaceSystem extends System {
                   preferredOffsetM,
                   currentOffsetM: r.currentLateralOffsetM,
                   sample: curSample,
-                  targetSpeedMs: ribbonSpeed,
+                  targetSpeedMs: Math.min(ribbonSpeed * bend.speed, bend.limitMs),
                   aggression: pacing.aggressionScale,
+                  room: r.character.race.room,
+                  // A driver who has just missed the bend closes no door.
+                  defends: r.slipSec > 0 ? 0 : r.character.race.defends,
                   obstacles: this.goingObstacles,
                   dt,
                 });

@@ -66,6 +66,24 @@
           "minimum": 0.7,
           "maximum": 1.4,
           "description": "and at its end; it goes from one to the other on the way"
+        },
+        "room": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 1.6,
+          "description": "the room they leave another car, behind it and beside it: below 1 they sit on its bumper and squeeze past, above 1 they wait for a clean chance"
+        },
+        "defends": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "how far over they go to close the inside of a bend to someone behind them (0..1); 0 is not at all"
+        },
+        "slips": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "how many bends they get wrong: too late on the brakes, wide, and slow out of it (0..1); more with someone close behind"
         }
       },
       "required": [
@@ -74,7 +92,10 @@
         "braking",
         "aggression",
         "startPace",
-        "endPace"
+        "endPace",
+        "room",
+        "defends",
+        "slips"
       ],
       "additionalProperties": false,
       "description": "in a race, times what the difficulty gives"

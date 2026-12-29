@@ -4,7 +4,10 @@
   "version": 1,
   "id": "sprinter",
   "name": "Sprinter",
-  "description": "Hard to catch on a straight, careful in the bends.",
-  "race": {"topSpeed": 1.04, "cornering": 0.95, "braking": 1.06, "aggression": 1, "startPace": 1, "endPace": 1},
+  "description": "Hard to catch on a straight, careful in the bends, and lets you have the inside.",
+  "race": {
+    "topSpeed": 1.05, "cornering": 0.93, "braking": 1.08, "aggression": 1, "startPace": 1, "endPace": 1,
+    "room": 1, "defends": 0.25, "slips": 0.1
+  },
   "street": {"aggression": 0.7, "cornering": 0.5, "topSpeed": 1.17}
 }

@@ -5,7 +5,9 @@ import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { difficultyLevel } from '@metro/sim/game/content/difficulty';
 import { getLevel } from '@metro/sim/game/content/levels';
 import { paceAt, RACER_CHARACTERS, racePaceOf, racerCharacter } from '@metro/sim/game/content/racerCharacters';
-import { courseLength } from '@metro/sim/game/raceGates';
+import { courseDistance, courseLength } from '@metro/sim/game/raceGates';
+import { evaluateRibbonOvertake } from '@metro/sim/sim/overtakeAvoidance';
+import type { TrackRibbonSample } from '@metro/sim/sim/racingLine';
 import { Simulation } from '@metro/sim/sim/Simulation';
 
 const DT = 1 / 60;
@@ -58,6 +60,61 @@ describe('racing characters', () => {
     expect(courseLength(sim.missions.course)).toBeGreaterThan(1000);
     const racers = sim.ecs.query(RoamerBrainComponent).map((id) => sim.ecs.requireComponent(id, RoamerBrainComponent).personality);
     expect(new Set(racers).size).toBeGreaterThanOrEqual(4);
+  });
+});
+
+describe('the habits of a character', () => {
+  const sample = (curvatureSigned: number, half: number) =>
+    ({ x: 0, z: 0, cx: 0, cz: 0, tx: 0, tz: -1, nx: 1, nz: 0, s: 0, leftBoundM: half, rightBoundM: half, racingOffsetM: 0, curvatureSigned }) as unknown as TrackRibbonSample;
+  const drive = (id: string, half: number, curve: number, other: { z: number; vz: number }, currentOffsetM = 0) => {
+    const { room, defends } = racerCharacter(id).race;
+    return evaluateRibbonOvertake({
+      selfId: 1, x: 0, y: 0, z: 0, vx: 0, vz: -25, headingRad: 0, preferredOffsetM: currentOffsetM, currentOffsetM, sample: sample(curve, half),
+      targetSpeedMs: 30, aggression: 1, room, defends, dt: 1,
+      obstacles: [{ id: 2, x: 0, y: 0, vx: 0, radius: 1.9, headingRad: 0, ...other }],
+    });
+  };
+
+  test('one sits on a bumper where another keeps a distance', () => {
+    const ahead = { z: -11, vz: -20 };
+    expect(drive('hothead', 2.5, 0, ahead).targetSpeedMs).toBeGreaterThan(drive('precise', 2.5, 0, ahead).targetSpeedMs + 1);
+  });
+
+  test('one shuts the door on the inside of a bend, another leaves it open', () => {
+    const behind = { z: 10, vz: -28 };
+    expect(drive('hothead', 8, 0.02, behind, -2).lateralOffsetM).toBeGreaterThan(drive('sprinter', 8, 0.02, behind, -2).lateralOffsetM + 1);
+  });
+
+  test('a bend taken wrong costs ground and leaves the inside open, and the car stays whole', () => {
+    const runs = [0, 1].map((slips) => {
+      const { sim, rivals } = race('midtown', 'checkpoint-east-side-dash');
+      const base = racerCharacter('steady');
+      const character = { ...base, race: { ...base.race, slips } };
+      for (const r of rivals) Object.assign(r.brain, { character });
+      return { sim, ...rivals[0] };
+    });
+    const [clean, slip] = runs;
+    const both = () => runs.forEach((r) => r.sim.step(DT));
+    const doneM = (r: typeof clean) => courseDistance(r.sim.missions.course, r.brain, r.body.position.x, r.body.position.z);
+    let steps = 0;
+    while (slip.brain.slipSec === 0 && steps++ < 60 * 60) both();
+    expect(slip.brain.slipSec).toBeGreaterThan(0);
+    let apart = 0;
+    let lost = 0;
+    for (let i = 0; i < 60 * 5; i++) {
+      both();
+      apart = Math.max(apart, Math.abs(slip.brain.currentLateralOffsetM - clean.brain.currentLateralOffsetM));
+      lost = Math.max(lost, doneM(clean) - doneM(slip));
+    }
+    expect(clean.brain.slipSec).toBe(0);
+    expect(apart).toBeGreaterThan(1.5);
+    expect(lost).toBeGreaterThan(5);
+  }, 60_000);
+
+  test('hotheads get many bends wrong, precise drivers hardly any', () => {
+    const slips = (id: string) => racerCharacter(id).race.slips;
+    expect(slips('hothead')).toBeGreaterThan(slips('sprinter'));
+    expect(slips('precise')).toBeLessThan(0.05);
   });
 });
 
