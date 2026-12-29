@@ -1,4 +1,4 @@
-import { ContentFormat, formatContentJson, ONE_STEP_FIELDS, SURFACE_MATERIAL_IDS } from '@metro/content';
+import { ContentFormat, formatContentJson, type GoalType, ONE_STEP_FIELDS, SURFACE_MATERIAL_IDS } from '@metro/content';
 import { ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { groundHeightAt, ROAD_HALF_WIDTH_M } from '@metro/sim/game/cityBake';
 import { DEFAULT_CHECKPOINT_RADIUS_M } from '@metro/sim/game/missions';
@@ -17,23 +17,19 @@ import { gateHandles, gateMission, gateWith, missionExtras, missionGates, PlanGa
 import { Inspector } from './Inspector';
 import { missionChoices, populationChoices } from './fieldChoices';
 import { MissionBlocks } from './MissionBlocks';
-import { nextStep, splitIntoSteps, whyOneStep } from './stepEdits';
+import { appendRouteCheckpoint, clearCheckpoints, hasRoute, lastWaypoint, removeCheckpoint, removeCheckpointByMarker, routeOf, type RoutePlace } from './routeEdits';
+import { MissionRoutePanel, StepPicker } from './MissionRoutePanel';
+import { addStep, nextStep, splitIntoSteps, STEP_KINDS, whyOneStep } from './stepEdits';
 import { SchemaForm } from './SchemaForm';
 import { levelFields, missionFields, populationFields } from './schemaFields';
 import { errorTarget, levelWarnings, missionFault } from './levelWarnings';
 import {
   addMission,
   addRoad,
-  appendRouteCheckpoint,
-  clearCheckpoints,
-  missionLastWaypoint,
-  removeCheckpoint,
-  removeCheckpointByMarker,
   removeMission,
   setLevelField,
   setMissionField,
   setPopulationField,
-  shiftCheckpoint,
   shiftMission,
   hasYaw,
   placeEntity,
@@ -120,6 +116,7 @@ export function EditorApp() {
   );
   const [themeId, setThemeId] = useState(() => opened.level?.theme ?? DEFAULT_THEME_ID);
   const [missionId, setMissionId] = useState<string | null>(() => opened.level?.missions[0]?.id ?? null);
+  const [stepIndex, setStepIndex] = useState(0);
   const [layers, setLayers] = useState<PlanLayers>(ALL_LAYERS);
   const [fitKey, setFitKey] = useState(0);
   const [cursor, setCursor] = useState<{ x: number; z: number } | null>(null);
@@ -558,6 +555,11 @@ export function EditorApp() {
   };
   const warnings = useMemo(() => (doc && opened.bake ? levelWarnings(doc, opened.catalog, opened.bake) : []), [doc, opened]);
   const missionIndex = doc?.missions?.findIndex((m) => m.id === missionId) ?? -1;
+  /** Whose checkpoints the plan shows and the tool picks: the mission's, or those of one of its steps. */
+  const missionSteps = doc?.missions?.[missionIndex]?.steps;
+  const pickedStep = missionSteps && (missionSteps[stepIndex] && hasRoute(missionSteps[stepIndex]) ? stepIndex : Math.max(0, missionSteps.findIndex(hasRoute)));
+  const place: RoutePlace = { mission: missionIndex, step: pickedStep };
+  const route = doc ? routeOf(doc, place) : null;
   const markerIds = useMemo(
     () => (doc?.entities ?? []).flatMap((e) => (e.kind === 'marker' ? [e.id] : [])),
     [doc],
@@ -728,26 +730,23 @@ export function EditorApp() {
             if (missionIndex < 0) return false;
             if (hit !== null) {
               const id = doc.entities![hit].id!;
-              const r = removeCheckpointByMarker(doc, missionIndex, id);
+              const r = removeCheckpointByMarker(doc, place, id);
               if (r.ok) {
                 commit(r);
                 return true;
               }
             }
-            const list = doc.missions![missionIndex]?.checkpoints ?? [];
-            if (list.length > 0) {
-              commit(removeCheckpoint(doc, missionIndex, list.length - 1));
-              return true;
-            }
-            return false;
+            if (!route || route.stops.length === 0) return false;
+            commit(removeCheckpoint(doc, place, route.stops.length - 1));
+            return true;
           }
           if (button !== 0) return false;
           let targetDoc = doc;
-          let targetIdx = missionIndex;
-          if (targetIdx < 0) {
-            const firstRaceIdx = (doc.missions ?? []).findIndex((m) => m.kind !== 'cruise');
+          let target = place;
+          if (missionIndex < 0) {
+            const firstRaceIdx = (doc.missions ?? []).findIndex((m) => m.kind !== 'cruise' && !m.steps);
             if (firstRaceIdx >= 0) {
-              targetIdx = firstRaceIdx;
+              target = { mission: firstRaceIdx };
               setMissionId(doc.missions![firstRaceIdx].id);
             } else {
               const created = addMission(doc);
@@ -756,13 +755,13 @@ export function EditorApp() {
                 return true;
               }
               targetDoc = created.doc;
-              targetIdx = targetDoc.missions!.length - 1;
-              setMissionId(targetDoc.missions![targetIdx].id);
+              target = { mission: targetDoc.missions!.length - 1 };
+              setMissionId(targetDoc.missions![target.mission].id);
             }
           }
           if (hit !== null) {
             commit(
-              appendRouteCheckpoint(targetDoc, opened.catalog, targetIdx, {
+              appendRouteCheckpoint(targetDoc, opened.catalog, target, {
                 x: w.x,
                 z: w.z,
                 existingMarkerId: doc.entities![hit].id!,
@@ -774,7 +773,7 @@ export function EditorApp() {
           const sz = Math.round(w.z);
           const y = snapElevation(sx, sz);
           commit(
-            appendRouteCheckpoint(targetDoc, opened.catalog, targetIdx, {
+            appendRouteCheckpoint(targetDoc, opened.catalog, target, {
               x: sx,
               z: sz,
               y,
@@ -796,7 +795,7 @@ export function EditorApp() {
           if (!cursor) return;
           const sx = Math.round(cursor.x);
           const sz = Math.round(cursor.z);
-          const prev = missionIndex >= 0 ? missionLastWaypoint(doc, missionIndex) : null;
+          const prev = lastWaypoint(doc, place);
           const c = worldToScreen(view, sx, sz);
           if (prev) {
             const p0 = worldToScreen(view, prev.x, prev.z);
@@ -1042,12 +1041,13 @@ export function EditorApp() {
       mapColors: themeMapColors(theme, opened.catalog),
       layers,
       missionId,
+      step: toolName === 'checkpoint' ? pickedStep : undefined,
       gates: missionId ? missionGates(opened.level, opened.bake, missionId) : [],
       extras: missionId ? missionExtras(opened.level, missionId) : undefined,
       showStreamingCells,
       showRacingLine,
     };
-  }, [opened, themeId, layers, missionId, showStreamingCells, showRacingLine]);
+  }, [opened, themeId, layers, missionId, pickedStep, toolName, showStreamingCells, showRacingLine]);
 
   const undoes = history.index > 0 ? (current.edit ?? 'the last change') : null;
   const redoes = history.stack[history.index + 1] ? (history.stack[history.index + 1].edit ?? 'the next change') : null;
@@ -1339,6 +1339,7 @@ export function EditorApp() {
                       ))}
                     </select>
                   </label>
+                  {missionSteps && <StepPicker steps={missionSteps} step={pickedStep!} onPick={setStepIndex} className="bg-slate-900 border border-slate-700 px-1 max-w-44" />}
                   <button
                     type="button"
                     className="px-1.5 py-0.5 border border-slate-700 hover:border-pink-400 text-pink-200 cursor-pointer"
@@ -1374,27 +1375,26 @@ export function EditorApp() {
                   </label>
                   <button
                     type="button"
-                    disabled={missionIndex < 0 || (doc.missions?.[missionIndex]?.checkpoints?.length ?? 0) === 0}
+                    disabled={!route || route.stops.length <= route.least}
                     className="px-1.5 py-0.5 border border-slate-700 hover:border-amber-400 disabled:opacity-40 cursor-pointer"
                     onClick={() => {
-                      const list = doc.missions?.[missionIndex]?.checkpoints ?? [];
-                      if (missionIndex >= 0 && list.length > 0) commit(removeCheckpoint(doc, missionIndex, list.length - 1));
+                      if (route) commit(removeCheckpoint(doc, place, route.stops.length - 1));
                     }}
                   >
                     Undo last
                   </button>
                   <button
                     type="button"
-                    disabled={missionIndex < 0 || (doc.missions?.[missionIndex]?.checkpoints?.length ?? 0) === 0}
+                    disabled={!route || route.stops.length === 0}
                     className="px-1.5 py-0.5 border border-rose-800 text-rose-300 hover:border-rose-400 disabled:opacity-40 cursor-pointer"
                     onClick={() => {
-                      if (missionIndex >= 0) commit(clearCheckpoints(doc, missionIndex));
+                      commit(clearCheckpoints(doc, place));
                     }}
                   >
                     Clear
                   </button>
                   <span className="text-slate-500 w-full">
-                    Click road or ground to add checkpoint (snaps to bridges/decks); click existing marker to attach; right-click checkpoint to remove.
+                    Click road or ground to add checkpoint (snaps to bridges/decks); click existing marker to attach; right-click checkpoint to remove. In a mission of several steps, choose the step first.
                   </span>
                 </div>
               )}
@@ -1776,10 +1776,25 @@ export function EditorApp() {
                         doubts={warnings.filter((w) => w.mission === missionIndex).map((w) => w.message)}
                       />
                     )}
-                    {!m.steps && !whyOneStep(m) && (
-                      <button type="button" className="text-xs px-2 py-0.5 border border-slate-700 hover:border-amber-400" onClick={() => commit(checkedEdit(splitIntoSteps(doc, missionIndex)), 'Split into steps')}>
-                        Split into steps
-                      </button>
+                    {!whyOneStep(m) && (
+                      <select
+                        aria-label={m.steps ? 'Add a step' : 'Split into steps'}
+                        className="text-xs px-1 py-0.5 bg-slate-950 border border-slate-700 hover:border-amber-400"
+                        value=""
+                        onChange={(e) => {
+                          const kind = e.target.value as GoalType;
+                          const next = m.steps ? addStep(doc, missionIndex, kind) : splitIntoSteps(doc, missionIndex, kind);
+                          commit(checkedEdit(next), m.steps ? 'Add a step' : 'Split into steps');
+                          setStepIndex(m.steps?.length ?? 1);
+                        }}
+                      >
+                        <option value="">{m.steps ? '+ Add a step…' : 'Split into steps, and then…'}</option>
+                        {Object.entries(STEP_KINDS).map(([kind, { label }]) => (
+                          <option key={kind} value={kind}>
+                            {label}
+                          </option>
+                        ))}
+                      </select>
                     )}
                     <SchemaForm
                       fields={missionFields().filter((f) => (m.steps ? !ONE_STEP.has(f.key) || f.key in m : f.key !== 'checkpoints' && f.key !== 'steps'))}
@@ -1792,37 +1807,14 @@ export function EditorApp() {
                         if (key === 'id' && typeof value === 'string') setMissionId(value);
                       }}
                     />
-                    {!m.steps && <div className="flex items-center">
-                      <span className="text-xs text-slate-400">Checkpoints</span>
-                      <button
-                        type="button"
-                        aria-pressed={toolName === 'checkpoint'}
-                        onClick={() => setToolName(toolName === 'checkpoint' ? 'select' : 'checkpoint')}
-                        className={`ml-auto text-xs px-2 py-0.5 border ${toolName === 'checkpoint' ? 'border-pink-400 text-pink-200 bg-pink-500/10' : 'border-slate-700 hover:border-pink-400'}`}
-                      >
-                        {toolName === 'checkpoint' ? 'Done picking' : 'Pick on plan'}
-                      </button>
-                    </div>}
-                    {toolName === 'checkpoint' && (
-                      <p className="text-xs text-pink-200/80">Click a marker to add it, or empty ground to add a new marker there.</p>
-                    )}
-                    <ol className="space-y-1">
-                      {(m.checkpoints ?? []).map((c, j) => (
-                        <li key={`${c}-${j}`} className="flex items-center gap-1 text-xs">
-                          <span className="w-5 text-right text-pink-300 font-semibold">{j + 1}</span>
-                          <span className="flex-1 font-mono truncate">{c}</span>
-                          <button type="button" aria-label={`checkpoint ${j + 1} up`} className="px-1 text-slate-500 hover:text-amber-300" onClick={() => commit(shiftCheckpoint(doc, missionIndex, j, -1))}>
-                            ↑
-                          </button>
-                          <button type="button" aria-label={`checkpoint ${j + 1} down`} className="px-1 text-slate-500 hover:text-amber-300" onClick={() => commit(shiftCheckpoint(doc, missionIndex, j, 1))}>
-                            ↓
-                          </button>
-                          <button type="button" aria-label={`remove checkpoint ${j + 1}`} className="px-1 text-slate-500 hover:text-rose-300" onClick={() => commit(removeCheckpoint(doc, missionIndex, j))}>
-                            ×
-                          </button>
-                        </li>
-                      ))}
-                    </ol>
+                    <MissionRoutePanel
+                      doc={doc}
+                      place={place}
+                      picking={toolName === 'checkpoint'}
+                      onPick={() => setToolName(toolName === 'checkpoint' ? 'select' : 'checkpoint')}
+                      onStep={setStepIndex}
+                      onCommit={commit}
+                    />
                     <button
                       type="button"
                       className="text-xs px-2 py-0.5 border border-rose-800 text-rose-300 hover:border-rose-400"

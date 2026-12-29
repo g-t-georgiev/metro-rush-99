@@ -6,6 +6,7 @@ import { RAIL_VIS_W } from '@metro/sim/game/roadDecks';
 import { DECK_MIN_Y_M, edgesFromNodes, nodeY } from '@metro/sim/game/roadNetwork';
 import { CurbIndex, curbsOf, LEAST_WALK_M, WALK_SLACK_M } from './buildingSetback';
 import { entityAnchor, LevelDoc } from './levelEdits';
+import { unpickedSteps } from './routeEdits';
 import { findRoadOverlaps, RoadLine } from './roadOverlaps';
 import { entityOutlines, EntityShape, pickEntity } from './entityPick';
 import { lineBounds, PlaceIndex, PlanBounds } from './placeIndex';
@@ -182,6 +183,7 @@ export function levelWarnings(doc: LevelDoc, catalog: ContentCatalog, bake: City
     }
     const read = Level.shape.missions.safeParse([m]).data?.[0];
     for (const doubt of (read && missionSteps(read)?.flatMap(stepDoubts)) || []) out.push({ message: `mission "${m.id}": ${doubt}`, mission: i });
+    for (const title of unpickedSteps(doc, i)) out.push({ message: `mission "${m.id}": the step "${title}" leads only to its own start: pick its checkpoints`, mission: i });
     if (NEEDS_CHECKPOINTS.has(m.kind) && (m.checkpoints ?? []).length === 0) {
       out.push({ message: `${m.kind} mission "${m.id}" has no checkpoints`, mission: i });
     }

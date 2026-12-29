@@ -2,22 +2,17 @@ import { describe, expect, test } from 'bun:test';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { readFileSync } from 'node:fs';
 import {
-  addCheckpoint,
   addMission,
-  appendRouteCheckpoint,
-  clearCheckpoints,
   LevelDoc,
   moveEntityTo,
   moveRoad,
-  removeCheckpoint,
-  removeCheckpointByMarker,
   removeMission,
   setLevelField,
   setMissionField,
   setPopulationField,
-  shiftCheckpoint,
   shiftMission,
 } from '../src/editor/levelEdits';
+import { addCheckpoint, appendRouteCheckpoint, clearCheckpoints, removeCheckpoint, removeCheckpointByMarker, shiftCheckpoint } from '../src/editor/routeEdits';
 import { bundledLevelFile, openLevelData, openLevelText } from '../src/editor/levelSource';
 import { missionRoute } from '../src/editor/planDraw';
 import { errorTarget, levelWarnings } from '../src/editor/levelWarnings';
@@ -48,13 +43,13 @@ describe('mission edits', () => {
     let doc = ok(addMission(midtown()));
     const i = doc.missions!.length - 1;
     const markers = doc.entities!.filter((e) => e.kind === 'marker').map((e) => e.id!);
-    doc = ok(addCheckpoint(doc, i, markers[1]));
-    doc = ok(addCheckpoint(doc, i, markers[2]));
-    expect(addCheckpoint(doc, i, markers[2]).ok).toBe(false);
-    doc = ok(shiftCheckpoint(doc, i, 1, -1));
+    doc = ok(addCheckpoint(doc, { mission: i }, markers[1]));
+    doc = ok(addCheckpoint(doc, { mission: i }, markers[2]));
+    expect(addCheckpoint(doc, { mission: i }, markers[2]).ok).toBe(false);
+    doc = ok(shiftCheckpoint(doc, { mission: i }, 1, -1));
     expect(doc.missions![i].checkpoints).toEqual([markers[2], markers[1]]);
-    expect(ok(shiftCheckpoint(doc, i, 0, -1))).toBe(doc); // already first
-    doc = ok(removeCheckpoint(doc, i, 0));
+    expect(ok(shiftCheckpoint(doc, { mission: i }, 0, -1))).toBe(doc); // already first
+    doc = ok(removeCheckpoint(doc, { mission: i }, 0));
     expect(doc.missions![i].checkpoints).toEqual([markers[1]]);
     expect(opened(doc).errors).toEqual([]);
     expect(warnings(doc)).toEqual([]);
@@ -142,7 +137,7 @@ describe('map route checkpoint tool helpers', () => {
     const sx = startE.at[0];
     const sz = startE.at[2];
     // Place checkpoint 60 m due east (+x) at y = 7 m (overpass height) with 22 m gate radius
-    doc = ok(appendRouteCheckpoint(doc, GAME_CONTENT, i, { x: sx + 60, z: sz, y: 7, radius: 22, autoOrient: true }));
+    doc = ok(appendRouteCheckpoint(doc, GAME_CONTENT, { mission: i }, { x: sx + 60, z: sz, y: 7, radius: 22, autoOrient: true }));
     const cpId = doc.missions![i].checkpoints![0];
     const cpMarker = doc.entities!.find((e) => e.kind === 'marker' && e.id === cpId) as { at: number[]; yawRad?: number; radius?: number };
     expect(cpMarker.at).toEqual([sx + 60, 7, sz]);
@@ -152,11 +147,11 @@ describe('map route checkpoint tool helpers', () => {
     const route = missionRoute(opened(doc).level!, doc.missions![i].id);
     expect(route.checkpoints[0]).toMatchObject({ id: cpId, x: sx + 60, z: sz, y: 7, radius: 22 });
     // Right-click remove by marker id, and clearCheckpoints
-    doc = ok(removeCheckpointByMarker(doc, i, cpId));
+    doc = ok(removeCheckpointByMarker(doc, { mission: i }, cpId));
     expect(doc.missions![i].checkpoints).toEqual([]);
-    doc = ok(appendRouteCheckpoint(doc, GAME_CONTENT, i, { x: sx + 30, z: sz - 40 }));
+    doc = ok(appendRouteCheckpoint(doc, GAME_CONTENT, { mission: i }, { x: sx + 30, z: sz - 40 }));
     expect(doc.missions![i].checkpoints!.length).toBe(1);
-    doc = ok(clearCheckpoints(doc, i));
+    doc = ok(clearCheckpoints(doc, { mission: i }));
     expect(doc.missions![i].checkpoints).toEqual([]);
   });
 
