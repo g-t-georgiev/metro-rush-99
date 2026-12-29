@@ -12,6 +12,7 @@ import { racerCharacter } from '../game/content/racerCharacters';
 import { DEFAULT_TRAFFIC_PROFILE } from '../game/content/trafficProfiles';
 import { createHonkState, HonkState } from '../game/honkRules';
 import type { GateProgress } from '../game/raceGates';
+import type { RivalRank } from '../game/raceSetup';
 import { VehicleArchetypeId } from '../game/vehicles';
 
 export class TransformComponent extends Component {
@@ -497,13 +498,16 @@ export class RivalBrainComponent extends Component implements GateProgress {
     public readonly carClass: CarClass | null = null,
     /** What kind of driver this is. */
     public readonly character: RacerCharacter = racerCharacter(),
+    /** Their turn to race, where the player says how many do. */
+    public readonly rank: RivalRank = { own: 0, open: 0 },
   ) {
     super();
   }
 
-  /** Whether this rival races in a mission open to `carClass` (undefined: an open race). */
-  public racesIn(carClass: CarClass | undefined): boolean {
-    return this.carClass === (carClass ?? null);
+  /** Whether this rival races in a mission open to `carClass` (undefined: an open race), against so many `opponents` if the player chose how many. */
+  public racesIn(carClass: CarClass | undefined, opponents?: number): boolean {
+    if (opponents !== undefined && !carClass) return this.rank.open < opponents;
+    return this.carClass === (carClass ?? null) && this.rank.own < (opponents ?? Infinity);
   }
 
   /** Drop the current route so the next update plans a fresh one. */

@@ -94,7 +94,8 @@ import { PlayerSignalSystem } from '../ecs/playerSignalSystem';
 import { DifficultyPreference } from './services/DifficultyPreference';
 import { NetPreference } from './services/NetPreference';
 import { closesStreets } from '@metro/sim/game/mission/blocks';
-import { DifficultyTier, MissionManager, MissionProgressSnapshot } from '@metro/sim/game/missions';
+import { DifficultyTier, type MissionDefinition, MissionManager, MissionProgressSnapshot } from '@metro/sim/game/missions';
+import { raceOptions, type RaceOptions, type RaceSetup } from '@metro/sim/game/raceSetup';
 import {
   CAR_CLASS_LABELS,
   findVehicleSpec,
@@ -354,6 +355,7 @@ export class GameWorld {
     if (typeof window === 'undefined' || !isPlaytestUrl(window.location.search)) {
       this.missions.saveBestRuns(new BestRunStore(() => timeTrialTrack(getLevel(this.citySelection.levelId))));
     }
+    this.missions.onChosen = (mission) => this.settings.setRaceWeather(mission.setup?.weather ?? null);
     this.missions.resumeAt = (mission) => this.progression.nextStep(mission);
     this.missions.onStepCompleted = (done, next) => {
       this.audio.playCheckpoint(true);
@@ -363,13 +365,14 @@ export class GameWorld {
     this.missions.onMissionCompleted = (mission, elapsedSec, smashed, wonRace) => {
       this.audio.playCheckpoint(true);
       this.events.emit('MISSION_COMPLETED', { missionId: mission.id, kind: mission.kind, elapsedSec, wonRace });
-      if (wonRace) {
+      // A race as the player wants it could be made easier: only the standard one counts.
+      if (wonRace && !mission.setup) {
         this.progression.recordWin(mission.id, mission.kind);
         this.progression.forgetSteps(mission.id);
       }
       void this.storage.saveRunRecord({
         id: `mission_${mission.id}_${Date.now()}`,
-        playerName: `${this.realtime.getStatus().callsign} (${mission.title})`,
+        playerName: `${this.realtime.getStatus().callsign} (${mission.title}${mission.setup ? ', own setup' : ''})`,
         roomId: this.realtime.getStatus().roomId,
         topSpeedKmh: this.topSpeedKmh,
         propsSmashed: smashed,
@@ -1726,13 +1729,23 @@ export class GameWorld {
     this.snapCamera();
   }
 
-  /** Starts an event or mission; one of several steps where the player left off, unless `over` asks for the first again. */
-  public startMission(id: string, over = false): void {
+  /** What the player can choose for a race of this city; null for what is no race. */
+  public raceOptions(mission: MissionDefinition): RaceOptions | null {
+    const options = raceOptions(mission, getLevel(this.citySelection.levelId).population?.rivals ?? [], this.settings.usualWeather);
+    // A server that drives the cars knows nothing of the weather here.
+    return options && this.prediction ? { ...options, weather: [] } : options;
+  }
+
+  /**
+   * Starts an event or mission; one of several steps where the player left off, unless `over` asks for the first again.
+   * `setup`: a race as the player wants it, else the standard one.
+   */
+  public startMission(id: string, over = false, setup?: RaceSetup): void {
     if (over) this.progression.forgetSteps(id);
     if (this.replayPlayer) this.exitReplayTheatre();
     this.timeTrial.stop();
     this.fitCarToMission(id);
-    this.sim.startMission(id);
+    this.sim.startMission(id, setup);
     this.snapCamera();
   }
 
@@ -2502,7 +2515,7 @@ export class GameWorld {
     const { opponentId } = this.onlineDuel;
     if (opponentId) return { peers: new Set([opponentId]) };
     const mission = this.missions.getCurrentMission();
-    return { rivals: this.missions.eventRunning && mission.hasRivals && this.sim.rivals.enabled ? { carClass: mission.carClass } : null };
+    return { rivals: this.missions.eventRunning && mission.hasRivals && this.sim.rivals.enabled ? { carClass: mission.carClass, opponents: mission.setup?.opponents } : null };
   }
 
   /** The places in the race being driven, against AI rivals or the room's players; null outside one. */
@@ -2524,7 +2537,7 @@ export class GameWorld {
     if (mission.hasRivals && this.sim.rivals.enabled) {
       for (const id of this.ecs.query(RivalBrainComponent, KinematicBodyComponent)) {
         const r = this.ecs.requireComponent(id, RivalBrainComponent);
-        if (!r.racesIn(mission.carClass)) continue;
+        if (!r.racesIn(mission.carClass, mission.setup?.opponents)) continue;
         const at = this.ecs.requireComponent(id, KinematicBodyComponent).body.position;
         racers.push({ id: String(id), name: r.name, me: false, distanceM: courseDistance(missions.course, r, at.x, at.z, at.y), finishSec: r.finished ? r.lastGateTime : null });
       }

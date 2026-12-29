@@ -4,6 +4,7 @@ import { type GateSplitHud, isEventRunning, type MissionFailReason, type Mission
 import type { TimeTrialResult } from '../../game/timeTrial';
 import { useGameWorld } from '../../hooks';
 import { formatOrdinal } from '../format';
+import { setupWords } from '../menu/RaceSetupPanel';
 import { useTelemetry } from '../useTelemetry';
 import { duelLine } from './duelText';
 import type { HudLayout } from './hudLayout';
@@ -45,6 +46,7 @@ export function MissionNotes({ layout }: { layout: HudLayout }) {
             </div>
           )}
           <div>Difficulty: {difficultyLevel(difficulty).name}</div>
+          {mission.setup && <div>Your own race: {setupWords(mission.setup)}</div>}
           {!trial && mission.timeToBeatSec !== null && <div>Time to beat: {formatRaceTime(mission.timeToBeatSec * 1000)}</div>}
           <div>{START_TEXT[mission.kind] ?? 'Hit the throttle to start the clock.'}</div>
         </>
@@ -60,6 +62,7 @@ export function MissionNotes({ layout }: { layout: HudLayout }) {
                 : `${WIN_TEXT[mission.kind] ?? 'Finished'} in ${formatClock(mission.elapsedSec)}`
               : FAIL_TEXT[mission.failReason ?? 'time']}
           </div>
+          {mission.setup && won && <div>Your own race, so no win for the garage</div>}
           {stickShiftMode && mission.status === 'completed' && engineHealth >= 80 && overRevEvents <= 2 && <div className="hud-accent">Clean shift bonus</div>}
           <div className="hud-actions">
             <NoteButton onClick={() => world?.restartMission()}>Retry</NoteButton>

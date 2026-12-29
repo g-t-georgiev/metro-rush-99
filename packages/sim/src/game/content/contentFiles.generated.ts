@@ -22,6 +22,7 @@ import c_catalog_pedestrians_office_worker from '../../../../../content/catalog/
 import c_catalog_pedestrians_shopper from '../../../../../content/catalog/pedestrians/shopper.json';
 import c_catalog_people_default from '../../../../../content/catalog/people/default.json';
 import c_catalog_police_default from '../../../../../content/catalog/police/default.json';
+import c_catalog_raceChoices_default from '../../../../../content/catalog/raceChoices/default.json';
 import c_catalog_racers_default from '../../../../../content/catalog/racers/default.json';
 import c_catalog_slipstream_default from '../../../../../content/catalog/slipstream/default.json';
 import c_catalog_spotted_default from '../../../../../content/catalog/spotted/default.json';
@@ -153,6 +154,7 @@ export const CONTENT_FILES: readonly ContentFile[] = [
   { source: 'catalog/pedestrians/shopper.json', data: c_catalog_pedestrians_shopper },
   { source: 'catalog/people/default.json', data: c_catalog_people_default },
   { source: 'catalog/police/default.json', data: c_catalog_police_default },
+  { source: 'catalog/raceChoices/default.json', data: c_catalog_raceChoices_default },
   { source: 'catalog/racers/default.json', data: c_catalog_racers_default },
   { source: 'catalog/slipstream/default.json', data: c_catalog_slipstream_default },
   { source: 'catalog/spotted/default.json', data: c_catalog_spotted_default },

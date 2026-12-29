@@ -68566,7 +68566,15 @@
     "rivals": [
       {"name": "Viper Blue", "prefab": "rival_viper_blue", "speedMs": 41, "character": "hothead"},
       {"name": "Solaris Gold", "prefab": "rival_solaris_gold", "speedMs": 39, "character": "precise"},
-      {"name": "Volt Green", "prefab": "rival_volt_green", "speedMs": 37, "character": "sprinter"}
+      {"name": "Volt Green", "prefab": "rival_volt_green", "speedMs": 37, "character": "sprinter"},
+      {"name": "Strata Noir", "prefab": "rival_strata_black", "speedMs": 43, "class": "sport", "character": "precise"},
+      {
+        "name": "Rumbler Blaze",
+        "prefab": "rival_rumbler_orange",
+        "speedMs": 42,
+        "class": "sport",
+        "character": "hothead"
+      }
     ],
     "pedestrians": {
       "count": 180,

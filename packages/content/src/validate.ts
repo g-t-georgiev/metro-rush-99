@@ -16,6 +16,7 @@ import { SpottedLook } from './schemas/spottedLook';
 import { RoadSpray } from './schemas/roadSpray';
 import { Slipstream } from './schemas/slipstream';
 import { DamageHandling } from './schemas/damageHandling';
+import { RaceChoices } from './schemas/raceChoices';
 import { CarLamps } from './schemas/carLamps';
 import { GateLook } from './schemas/gateLook';
 import { HudTuning } from './schemas/hudTuning';
@@ -51,6 +52,7 @@ export const CONTENT_SCHEMAS = {
   [ContentFormat.RoadSpray]: RoadSpray,
   [ContentFormat.Slipstream]: Slipstream,
   [ContentFormat.DamageHandling]: DamageHandling,
+  [ContentFormat.RaceChoices]: RaceChoices,
 } as const satisfies Record<ContentFormat, z.ZodType>;
 
 /** Parsed value for each format, with defaults filled in. */

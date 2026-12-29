@@ -425,6 +425,15 @@ skill says something else, these rules win:
   bit per gate) and measures every car alike by the shortest road through the gates it has left (`roadField.ts`), so never
   ask `checkpointIndex` for the next gate there: `GateRun.next` is the one pointed at. Rivals keep the listed order
   (`inOrder`), so list the shortest one. A best run is compared with only where both have passed the same gates.
+  A race as the player wants it (laps, opponents, weather; `packages/sim/src/game/raceSetup.ts`, chosen in
+  `RaceSetupPanel`) is the standard mission with a `setup` holding only what differs (`withSetup`). It has its own
+  `runKey`, so its best time is apart, and `GameWorld` counts no win for it. Retry, rewinds and a rebuilt world keep it;
+  every other start (next event, map, time trial, online race) is the standard race, so pass a setup only from the
+  menu. Who races is `RivalBrainComponent.racesIn(carClass, opponents)`: never compare a rival's class yourself. An open
+  race with more opponents than it has drivers borrows the city's class drivers of about their speed (`rivalRanks`). The
+  chosen weather lies over the setting (`SettingsService.setRaceWeather`) and takes the same grip from the player, rivals
+  and police. What is on offer, and the grip in each weather, is `content/catalog/raceChoices/default.json` (format
+  `metro-rush/race-choices`).
   Three things can be added to a mission along gates, each a field of its own and part of a block. `slalom` (rows of
   cone gates between two markers, `packages/sim/src/game/slalom.ts`): a missed gate adds its seconds to the mission clock
   at once, so splits, best times and the server's check all agree; the same row driven back has to have an even number of

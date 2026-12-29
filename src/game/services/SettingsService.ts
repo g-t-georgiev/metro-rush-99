@@ -1,5 +1,6 @@
 import type { MixerChannel } from '../../engine/audio';
 import { clamp } from '@metro/sim/engine/math';
+import { RACE_CHOICES } from '@metro/sim/game/content/raceChoices';
 import type { WeatherMode } from '../../engine/particles';
 import type { GraphicsQuality, TimeOfDay } from '../../engine/renderer';
 import type { SignalMode } from '../carSignals';
@@ -68,12 +69,7 @@ export const DEFAULT_SETTINGS: Readonly<WorldSettings> = {
 };
 
 /** Tyre grip per weather, applied to the player's car. */
-export const WEATHER_GRIP: Readonly<Record<WeatherMode, number>> = {
-  clear: 1.0,
-  cloudy: 0.95,
-  rain: 0.78,
-  snow: 0.56,
-};
+export const WEATHER_GRIP: Readonly<Record<WeatherMode, number>> = RACE_CHOICES.weatherGrip;
 
 const HEADLIGHT_POWER_ON = 1.55;
 const RETRO_RESOLUTION_SCALE = 0.45;
@@ -117,12 +113,17 @@ export interface SettingsTargets {
  */
 export class SettingsService {
   private state: WorldSettings;
+  /** The weather while no race has its own. */
+  private usual: WeatherMode;
+  /** That of the race being driven, if the player chose one. */
+  private raceWeather: WeatherMode | null = null;
 
   constructor(
     private readonly targets: SettingsTargets,
     initial: Readonly<WorldSettings> = DEFAULT_SETTINGS,
   ) {
     this.state = withDefaults(initial);
+    this.usual = this.state.weather;
     this.applyAll();
   }
 
@@ -132,12 +133,14 @@ export class SettingsService {
 
   /** A copy for snapshots (session restore, saving). */
   public snapshot(): WorldSettings {
-    return { ...this.state, volumes: { ...this.state.volumes } };
+    return { ...this.state, weather: this.usual, volumes: { ...this.state.volumes } };
   }
 
   /** Replace every setting at once (e.g. after a WebGL context restore). */
   public restore(settings: Readonly<WorldSettings>): void {
     this.state = withDefaults(settings);
+    this.usual = this.state.weather;
+    this.state.weather = this.raceWeather ?? this.usual;
     this.applyAll();
   }
 
@@ -146,7 +149,25 @@ export class SettingsService {
     this.applyLighting();
   }
 
+  /** The weather that is there when no race brings its own. */
+  public get usualWeather(): WeatherMode {
+    return this.usual;
+  }
+
   public setWeather(weather: WeatherMode): void {
+    this.usual = weather;
+    this.showWeather();
+  }
+
+  /** The weather the player chose for the race being driven; null brings back the usual one. */
+  public setRaceWeather(weather: WeatherMode | null): void {
+    if (weather === this.raceWeather) return;
+    this.raceWeather = weather;
+    this.showWeather();
+  }
+
+  private showWeather(): void {
+    const weather = this.raceWeather ?? this.usual;
     this.state.weather = weather;
     this.targets.vehicle.weatherGripMultiplier = WEATHER_GRIP[weather];
     this.applyLighting();

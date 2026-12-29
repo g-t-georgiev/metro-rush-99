@@ -17,6 +17,7 @@ export * from './schemas/streetRules';
 export * from './schemas/carLamps';
 export * from './schemas/messageTimes';
 export * from './schemas/gateLook';
+export * from './schemas/raceChoices';
 export * from './schemas/hudTuning';
 export * from './schemas/boostLook';
 export * from './schemas/spottedLook';

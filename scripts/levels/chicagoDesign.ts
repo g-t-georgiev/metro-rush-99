@@ -312,7 +312,8 @@ const crowds = crowdSpots.map((s, i) => ({ at: [r1(s.x), r1(s.z)], radius: 6, co
 const population = {
   traffic: { ...midtown.population.traffic, count: 76 },
   police: { count: 8, prefab: 'interceptor_gt' },
-  rivals: midtown.population.rivals.filter((r: { class?: string }) => !r.class),
+  // The last two join only where the player asks for more opponents: no race here is for their class.
+  rivals: midtown.population.rivals.filter((r: { name: string; class?: string }) => !r.class || ['Strata Noir', 'Rumbler Blaze'].includes(r.name)),
   pedestrians: { count: 140, crossers: 28, pool: midtown.population.pedestrians.pool, paths, crowds },
 };
 

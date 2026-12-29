@@ -1,4 +1,5 @@
 import { runKey } from '../mission/stages';
+import { type RivalRank, rivalRanks } from '../raceSetup';
 import {
   CarClass,
   PedestrianBuild,
@@ -45,6 +46,7 @@ export interface RivalSpawn {
   /** Races only in class races of this class; null for the open races. */
   carClass: CarClass | null;
   character: RacerCharacter;
+  rank: RivalRank;
 }
 
 /** The car to follow in a `tail` mission, or in one step of a mission. */
@@ -136,7 +138,8 @@ export function resolvePopulation(level: Level, catalog: ContentCatalog, theme?:
   if (pop.police) for (let i = 0; i < pop.police.count; i++) police.push(vehicle(pop.police.prefab));
   const policeReserve = police.length > 0 ? [...reservePool(POLICE_TUNING)].flatMap(([prefab, cars]) => new Array<VehicleArchetypeSpec>(cars).fill(policeCar(prefab))) : [];
 
-  const rivals: RivalSpawn[] = (pop.rivals ?? []).map((r) => ({ name: r.name, spec: vehicle(r.prefab), speedMs: r.speedMs, carClass: r.class ?? null, character: racerCharacter(r.character) }));
+  const ranks = rivalRanks(pop.rivals ?? []);
+  const rivals: RivalSpawn[] = (pop.rivals ?? []).map((r, i) => ({ name: r.name, spec: vehicle(r.prefab), speedMs: r.speedMs, carClass: r.class ?? null, character: racerCharacter(r.character), rank: ranks[i] }));
 
   const tailTargets: TailTargetSpawn[] = [];
   for (const m of level.missions) {
