@@ -6,6 +6,7 @@ import type { CitySim } from '../game/citySim';
 import { RACER_CHARACTERS } from '../game/content/racerCharacters';
 import { RACER_TUNING } from '../game/content/racerTuning';
 import { AgentDresser, vehicleShadow } from '../game/prefabs';
+import { distanceToEdge, edgesNear } from '../game/roadNetwork';
 import { findRoadPath, nearestRoadNode, planRoadRoute } from '../game/roadRoute';
 import {
   BubbleRingConfig,
@@ -41,6 +42,8 @@ import {
   SteeringComponent,
 } from './components';
 import { CityResource, MissionResource } from './resources';
+
+type Point = { x: number; z: number };
 
 const { street: STREET, duel: DUEL } = RACER_TUNING;
 export const MIN_ACTIVE_ROAMERS = STREET.fewest;
@@ -94,6 +97,28 @@ export interface RoamerTelemetrySummary {
   assetBudgetMax: number;
   candidate: RoamerChallengeCandidate | null;
   challenge: RoamerChallengeState | null;
+}
+
+/**
+ * Where a car steers for that has left the line from `from` to `to`, as one does
+ * in a bend: a little way ahead on it. Straight for `to` it would drive along
+ * the sidewalk for the rest of the street. Null while it is on the line.
+ */
+export function backToLine(from: Readonly<Point> | undefined, to: Readonly<Point>, at: Readonly<Point>, speedMs: number): Point | null {
+  if (!from) return null;
+  const [dx, dz] = [to.x - from.x, to.z - from.z];
+  const length = Math.hypot(dx, dz);
+  if (length < 1) return null;
+  const [ux, uz] = [dx / length, dz / length];
+  const along = (at.x - from.x) * ux + (at.z - from.z) * uz;
+  const off = Math.abs((at.x - from.x) * uz - (at.z - from.z) * ux);
+  const aim = Math.max(0, along) + Math.max(STREET.backAimM, speedMs * STREET.backAimSec);
+  return off < STREET.onLineM || aim >= length ? null : { x: from.x + ux * aim, z: from.z + uz * aim };
+}
+
+/** Whether a car has come off the road, onto a sidewalk say, where people walk. */
+function isBesideRoad({ roadGraph: { nodes, edges } }: CitySim, { x, z }: Readonly<Vec3>): boolean {
+  return edges !== undefined && edgesNear(nodes, edges, x, z).every((e) => distanceToEdge(nodes, e, x, z) > e.halfWidth + STREET.offRoadM);
 }
 
 /**
@@ -666,10 +691,12 @@ export class RoamerDirectorSystem extends System {
         brain.drafting = false;
         const paceBoost = brain.challenged ? DUEL.pace : 1;
         const cornerAccel = STREET.cornerMs2 + brain.personality.cornering * STREET.cornerSkillMs2;
-        const way = this.pastCars(city, brain, kin.body, wp);
-        steer.seek(way.x, way.z, Math.min(brain.baseSpeedMs * paceBoost, way.limitMs), 3.4, cornerAccel);
+        const line = brain.passM === 0 ? backToLine(brain.route[brain.routeIndex - 1], wp, kin.body.position, speedNow) : null;
+        const way = this.pastCars(city, brain, kin.body, line ?? wp);
+        steer.seek(way.x, way.z, Math.min(brain.baseSpeedMs * paceBoost, way.limitMs, isBesideRoad(city, kin.body.position) ? STREET.offRoadMs : Infinity), 3.4, cornerAccel);
         const nextWp = brain.route[brain.routeIndex + 1];
-        if (nextWp) steer.then(nextWp.x, nextWp.z);
+        if (line) steer.then(wp.x, wp.z);
+        else if (nextWp) steer.then(nextWp.x, nextWp.z);
         steer.signal = turnSignalAhead(kin.body.position, wp, nextWp);
       } else {
         brain.overtaking = false;

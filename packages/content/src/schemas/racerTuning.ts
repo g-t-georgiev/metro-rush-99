@@ -58,6 +58,11 @@ export const RacerTuning = z.strictObject({
       most: z.number().int().min(1).describe('and at most this many'),
       cornerMs2: Positive.describe('they corner this hard, m/s²,'),
       cornerSkillMs2: NonNegative.describe('and this much harder for each point of cornering their character has'),
+      onLineM: NonNegative.describe('further than this from the middle of the road after a bend, m,'),
+      backAimM: Positive.describe('they steer for a point on it at least this far ahead, m,'),
+      backAimSec: NonNegative.describe('and as far as they get in this long, s'),
+      offRoadM: NonNegative.describe('further than this beside the road, m,'),
+      offRoadMs: Positive.describe('they go no faster than this until they are back on it, m/s'),
     })
     .refine((s) => s.fewest <= s.most, 'fewest is more than most')
     .describe('street racers out in the city'),
