@@ -541,6 +541,9 @@ export class RivalBrainComponent extends Component implements GateProgress {
   /** Going round a car that stands in the way: how far to the right, and how long it has been nose to nose with one. */
   public passM = 0;
   public heldUpSec = 0;
+  /** How far along the course it was when it last got further, m, and how long ago that is (RivalRecovery). */
+  public gainedM = -Infinity;
+  public noGainSec = 0;
   constructor(
     public readonly name: string,
     public baseSpeed: number,
@@ -569,6 +572,8 @@ export class RivalBrainComponent extends Component implements GateProgress {
     this.ribbonSampleHint = -1;
     this.parkAtM = null;
     this.passM = this.heldUpSec = 0;
+    this.gainedM = -Infinity;
+    this.noGainSec = 0;
     this.slipSec = 0;
     this.bendAtM = -Infinity;
     this.overtaking = false;

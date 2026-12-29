@@ -256,6 +256,45 @@
           ],
           "additionalProperties": false,
           "description": "getting a bend wrong; how often is up to the character"
+        },
+        "lost": {
+          "type": "object",
+          "properties": {
+            "gainM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "a rival that gets no more than this further along the course, m,"
+            },
+            "afterSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "for this long, s, is put back on the line where nobody sees it,"
+            },
+            "againSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "or tries again after this long, s,"
+            },
+            "clearM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "this far from any other car, m,"
+            },
+            "speedMs": {
+              "type": "number",
+              "minimum": 0,
+              "description": "and goes on at this speed, m/s"
+            }
+          },
+          "required": [
+            "gainM",
+            "afterSec",
+            "againSec",
+            "clearM",
+            "speedMs"
+          ],
+          "additionalProperties": false,
+          "description": "getting stuck, as beside a ramp"
         }
       },
       "required": [
@@ -265,7 +304,8 @@
         "mostCornering",
         "packM",
         "packShare",
-        "slip"
+        "slip",
+        "lost"
       ],
       "additionalProperties": false,
       "description": "rivals in a race; how good they are is up to the difficulty"

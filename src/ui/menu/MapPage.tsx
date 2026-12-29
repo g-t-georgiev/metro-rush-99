@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronLeft,
@@ -21,7 +21,9 @@ import { drawRacerMark } from '../minimap/racerMark';
 import { getStage, rectOnStage, toStage, useStage } from '../stage';
 import { LockNote } from './LockNote';
 import { OnlineNote } from './OnlineNote';
-import { CANVAS_PX, coordinatesAt, coordinateText, mapPxPerMeter, mapToWorld, worldToMap } from './mapView';
+import { drawCityMap, fitCanvas } from './cityMapDrawing';
+import { CANVAS_PX, coordinatesAt, coordinateText, mapToWorld, worldToMap } from './mapView';
+import { MAX_ZOOM, MIN_ZOOM, PAN_BUTTON_FRACTION, useMapCamera, ZOOM_STEP } from './useMapCamera';
 import { isLowScreen, mapPageLayout } from './menuLayout';
 
 interface SnapTarget {
@@ -34,11 +36,6 @@ interface SnapTarget {
 
 /** Places written as `x,z x,z`. */
 const placesIn = (text: string): Array<{ x: number; z: number }> => (text ? text.split(' ').map((p) => p.split(',').map(Number)).map(([x, z]) => ({ x, z })) : []);
-
-const MIN_ZOOM = 1;
-const MAX_ZOOM = 6;
-const ZOOM_STEP = 1.28;
-const PAN_BUTTON_FRACTION = 0.22;
 
 function nearestPointOnSegment(
   px: number,
@@ -134,15 +131,6 @@ function snapWorldCoordinate(
   };
 }
 
-function clampPan(panX: number, panZ: number, halfExtent: number, zoom: number): { x: number; z: number } {
-  if (zoom <= 1.01) return { x: 0, z: 0 };
-  const maxPan = halfExtent * (1 - 1 / zoom);
-  return {
-    x: clamp(panX, -maxPan, maxPan),
-    z: clamp(panZ, -maxPan, maxPan),
-  };
-}
-
 /** The menu's map: the whole city with the events beside it, and fast travel to any street. */
 export function MapPage({ onDrive }: { onDrive: () => void }) {
   const world = useGameWorld();
@@ -180,15 +168,10 @@ export function MapPage({ onDrive }: { onDrive: () => void }) {
   const coordinatesRef = useRef<HTMLDivElement | null>(null);
   /** The mouse over the map, as shares of its side; null when it is elsewhere, and for fingers. */
   const cursorRef = useRef<{ x: number; y: number } | null>(null);
-  const pinchRef = useRef<{ active: boolean; lastDist: number }>({ active: false, lastDist: 0 });
 
   const [hoverTarget, setHoverTarget] = useState<SnapTarget | null>(null);
   const [readiness, setReadiness] = useState<{ ready: boolean; progress: number }>({ ready: true, progress: 1 });
-  const [zoom, setZoom] = useState(1);
-  const [pan, setPan] = useState<{ x: number; z: number }>({ x: 0, z: 0 });
   const [dropMode, setDropMode] = useState(false);
-  /** Side of the map on screen, CSS px. */
-  const [viewPx, setViewPx] = useState(CANVAS_PX);
 
   const serverRuns = network?.authority === 'server';
   const canFastTravel = Boolean(world && !serverRuns && !t.menuLock && !t.fastTravelActive);
@@ -200,106 +183,11 @@ export function MapPage({ onDrive }: { onDrive: () => void }) {
     [world],
   );
 
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const observer = new ResizeObserver(() => setViewPx(Math.max(1, canvas.clientWidth)));
-    observer.observe(canvas);
-    return () => observer.disconnect();
-  }, []);
-
   const halfExtent = mapLayout?.halfExtent ?? 500;
-  const view = useMemo(() => ({ panX: pan.x, panZ: pan.z, zoom, halfExtent }), [pan, zoom, halfExtent]);
-  const pxPerMeter = mapPxPerMeter(view);
-
-  const zoomBy = useCallback(
-    (factor: number) => {
-      setZoom((prev) => {
-        const next = clamp(prev * factor, MIN_ZOOM, MAX_ZOOM);
-        setPan((cur) => clampPan(cur.x, cur.z, halfExtent, next));
-        return next;
-      });
-    },
-    [halfExtent],
-  );
-
-  const panByMeters = useCallback(
-    (dx: number, dz: number) => {
-      setPan((cur) => clampPan(cur.x + dx, cur.z + dz, halfExtent, zoom));
-    },
-    [halfExtent, zoom],
-  );
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault();
-      zoomBy(e.deltaY < 0 ? 1.18 : 1 / 1.18);
-    };
-
-    const onTouchStart = (e: TouchEvent) => {
-      if (e.touches.length === 2) {
-        const dx = e.touches[0].clientX - e.touches[1].clientX;
-        const dy = e.touches[0].clientY - e.touches[1].clientY;
-        pinchRef.current = { active: true, lastDist: Math.hypot(dx, dy) };
-        dragRef.current.active = false;
-      }
-    };
-
-    const onTouchMove = (e: TouchEvent) => {
-      if (e.touches.length === 2 && pinchRef.current.active) {
-        e.preventDefault();
-        const dx = e.touches[0].clientX - e.touches[1].clientX;
-        const dy = e.touches[0].clientY - e.touches[1].clientY;
-        const dist = Math.hypot(dx, dy);
-        if (pinchRef.current.lastDist > 8 && dist > 8) {
-          zoomBy(dist / pinchRef.current.lastDist);
-        }
-        pinchRef.current.lastDist = dist;
-      }
-    };
-
-    const onTouchEnd = (e: TouchEvent) => {
-      if (e.touches.length < 2) pinchRef.current.active = false;
-    };
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === '+' || e.key === '=') {
-        e.preventDefault();
-        zoomBy(ZOOM_STEP);
-      } else if (e.key === '-' || e.key === '_') {
-        e.preventDefault();
-        zoomBy(1 / ZOOM_STEP);
-      } else if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        panByMeters(0, -(halfExtent / zoom) * PAN_BUTTON_FRACTION);
-      } else if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        panByMeters(0, (halfExtent / zoom) * PAN_BUTTON_FRACTION);
-      } else if (e.key === 'ArrowLeft') {
-        e.preventDefault();
-        panByMeters(-(halfExtent / zoom) * PAN_BUTTON_FRACTION, 0);
-      } else if (e.key === 'ArrowRight') {
-        e.preventDefault();
-        panByMeters((halfExtent / zoom) * PAN_BUTTON_FRACTION, 0);
-      }
-    };
-
-    canvas?.addEventListener('wheel', onWheel, { passive: false });
-    canvas?.addEventListener('touchstart', onTouchStart, { passive: true });
-    canvas?.addEventListener('touchmove', onTouchMove, { passive: false });
-    canvas?.addEventListener('touchend', onTouchEnd, { passive: true });
-    window.addEventListener('keydown', onKeyDown);
-
-    return () => {
-      canvas?.removeEventListener('wheel', onWheel);
-      canvas?.removeEventListener('touchstart', onTouchStart);
-      canvas?.removeEventListener('touchmove', onTouchMove);
-      canvas?.removeEventListener('touchend', onTouchEnd);
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [zoomBy, panByMeters, halfExtent, zoom]);
+  const { view, viewPx, zoomBy, panByMeters, panByPixels, pinching } = useMapCamera(canvasRef, halfExtent, () => {
+    dragRef.current.active = false;
+  });
+  const { zoom } = view;
 
   const events = useMemo(() => (world ? world.missions.list().map((m) => ({ id: m.id, title: m.title, kind: m.kind, ...m.spawn })) : []), [world]);
 
@@ -332,128 +220,8 @@ export function MapPage({ onDrive }: { onDrive: () => void }) {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const h = mapLayout.halfExtent;
-    const minWorld = 1.1 / pxPerMeter;
-
-    // One canvas pixel per screen pixel, so roads stay sharp at any size.
-    const side = Math.round(viewPx * Math.min(2, window.devicePixelRatio || 1));
-    if (canvas.width !== side) canvas.width = canvas.height = side;
-    const res = side / CANVAS_PX;
-    ctx.setTransform(res, 0, 0, res, 0, 0);
-    ctx.fillStyle = '#0c131d';
-    ctx.fillRect(0, 0, CANVAS_PX, CANVAS_PX);
-
-    ctx.save();
-    ctx.translate(CANVAS_PX * 0.5, CANVAS_PX * 0.5);
-    ctx.scale(pxPerMeter, pxPerMeter);
-    ctx.translate(-pan.x, -pan.z);
-
-    // Dark urban base matching Simplified Street GPS palette
-    ctx.fillStyle = '#18202c';
-    ctx.fillRect(-h, -h, h * 2, h * 2);
-
-    const drawRect = (x: number, z: number, w: number, d: number, yawRad = 0) => {
-      if (!yawRad) {
-        ctx.fillRect(x - w * 0.5, z - d * 0.5, Math.max(minWorld, w), Math.max(minWorld, d));
-        return;
-      }
-      ctx.save();
-      ctx.translate(x, z);
-      ctx.rotate(-yawRad);
-      ctx.fillRect(-w * 0.5, -d * 0.5, Math.max(minWorld, w), Math.max(minWorld, d));
-      ctx.restore();
-    };
-
-    for (const b of mapLayout.blocks) {
-      if (b.kind === 'building' || b.kind === 'bridge') continue;
-      ctx.fillStyle = b.kind === 'park' ? '#173327' : b.kind === 'water' ? '#132844' : '#212b3a';
-      drawRect(b.x, b.z, b.w, b.d);
-    }
-
-    // Parks, plazas and water polygons with subtle cyan shoreline stroke
-    for (const kind of ['park', 'plaza', 'water'] as const) {
-      for (const a of mapLayout.areas ?? []) {
-        if (a.kind !== kind) continue;
-        ctx.fillStyle = kind === 'park' ? '#173327' : kind === 'water' ? '#132844' : '#222d3c';
-        ctx.beginPath();
-        a.points.forEach(([x, z], i) => (i === 0 ? ctx.moveTo(x, z) : ctx.lineTo(x, z)));
-        ctx.closePath();
-        ctx.fill();
-        if (kind === 'water') {
-          ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
-          ctx.lineWidth = 1.4 / pxPerMeter;
-          ctx.stroke();
-        }
-      }
-    }
-
-    // Cased ground streets (dark outline then slate fill)
-    const roadW = 20;
-    for (const [colour, extra] of [['#0d131d', 3], ['#475569', 0]] as const) {
-      ctx.fillStyle = colour;
-      ctx.strokeStyle = colour;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      for (const ax of mapLayout.avenuesX) ctx.fillRect(ax - (roadW + extra) * 0.5, -h, roadW + extra, h * 2);
-      for (const sz of mapLayout.streetsZ) ctx.fillRect(-h, sz - (roadW + extra) * 0.5, h * 2, roadW + extra);
-      if (mapLayout.pathRoads?.length) {
-        for (const [ax, az, bx, bz, w] of mapLayout.pathRoads) {
-          ctx.lineWidth = w + extra;
-          ctx.beginPath();
-          ctx.moveTo(ax, az);
-          ctx.lineTo(bx, bz);
-          ctx.stroke();
-        }
-      }
-    }
-
-    if (mapLayout.bridgeRoads?.length) {
-      ctx.strokeStyle = '#94a3b8';
-      ctx.lineCap = 'butt';
-      for (const [ax, az, bx, bz, w] of mapLayout.bridgeRoads) {
-        ctx.lineWidth = w;
-        ctx.beginPath();
-        ctx.moveTo(ax, az);
-        ctx.lineTo(bx, bz);
-        ctx.stroke();
-      }
-    }
-    for (const b of mapLayout.blocks) {
-      if (b.kind !== 'bridge') continue;
-      ctx.fillStyle = b.z === 60 && t.drawbridgeOpenRatio > 0.15 ? '#f59e0b' : '#94a3b8';
-      drawRect(b.x, b.z, b.w, b.d);
-    }
-
-    // Subtle dark building blocks matching Minimap2D
-    for (const b of mapLayout.blocks) {
-      if (b.kind !== 'building') continue;
-      ctx.fillStyle = '#242e3d';
-      drawRect(b.x, b.z, b.w, b.d, b.yawRad);
-    }
-
-    // Raised overpasses cleanly layered above ground streets
-    if (mapLayout.deckRoads?.length) {
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      for (const [colour, extra] of [['#0a1019', 3.4], ['#5b6a80', 0]] as const) {
-        ctx.strokeStyle = colour;
-        for (const [ax, az, bx, bz, w] of mapLayout.deckRoads) {
-          ctx.lineWidth = w + extra;
-          ctx.beginPath();
-          ctx.moveTo(ax, az);
-          ctx.lineTo(bx, bz);
-          ctx.stroke();
-        }
-      }
-    }
-
-    const el = mapLayout.elLoopRect;
-    if (el) {
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.5)';
-      ctx.lineWidth = 1.2 / pxPerMeter;
-      ctx.strokeRect(el.minX, el.minZ, el.maxX - el.minX, el.maxZ - el.minZ);
-    }
-    ctx.restore();
+    fitCanvas(canvas, ctx, viewPx);
+    drawCityMap(ctx, mapLayout, view, t.drawbridgeOpenRatio);
 
     const toPx = (wx: number, wz: number) => worldToMap(view, wx, wz);
 
@@ -576,7 +344,7 @@ export function MapPage({ onDrive }: { onDrive: () => void }) {
     ctx.lineTo(CANVAS_PX * 0.5 + 5, 14);
     ctx.closePath();
     ctx.fill();
-  }, [mapLayout, events, hoverTarget, dropMode, t, pxPerMeter, pan, view, viewPx]);
+  }, [mapLayout, events, hoverTarget, dropMode, t, view, viewPx]);
 
   /** Where on the map a pointer is, as shares of its side. */
   const pointerOnMap = (clientX: number, clientY: number) => {
@@ -743,7 +511,7 @@ export function MapPage({ onDrive }: { onDrive: () => void }) {
           ref={canvasRef}
           onPointerDown={(e) => {
             if (e.button !== 0 && e.pointerType === 'mouse') return;
-            if (pinchRef.current.active) return;
+            if (pinching()) return;
             const at = toStage(getStage(), e.clientX, e.clientY);
             dragRef.current = {
               active: true,
@@ -759,7 +527,7 @@ export function MapPage({ onDrive }: { onDrive: () => void }) {
               cursorRef.current = pointerOnMap(e.clientX, e.clientY);
               showCoordinates(cursorRef.current);
             }
-            if (dragRef.current.active && dragRef.current.pointerId === e.pointerId && !pinchRef.current.active) {
+            if (dragRef.current.active && dragRef.current.pointerId === e.pointerId && !pinching()) {
               const at = toStage(getStage(), e.clientX, e.clientY);
               const dxPx = at.x - dragRef.current.lastX;
               const dyPx = at.y - dragRef.current.lastY;
@@ -768,13 +536,7 @@ export function MapPage({ onDrive }: { onDrive: () => void }) {
               }
               dragRef.current.lastX = at.x;
               dragRef.current.lastY = at.y;
-              const rect = e.currentTarget.getBoundingClientRect();
-              const scaleToCanvas = CANVAS_PX / Math.max(1, rect.width);
-              const dxM = -(dxPx * scaleToCanvas) / pxPerMeter;
-              const dzM = -(dyPx * scaleToCanvas) / pxPerMeter;
-              if (zoom > 1.01) {
-                setPan((cur) => clampPan(cur.x + dxM, cur.z + dzM, halfExtent, zoom));
-              }
+              panByPixels(dxPx, dyPx);
               if (!dropMode) return;
             }
             if (dropMode) {

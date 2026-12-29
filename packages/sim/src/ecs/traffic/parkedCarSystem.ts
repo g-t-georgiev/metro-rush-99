@@ -6,6 +6,7 @@ import type { CitySim } from '../../game/citySim';
 import { STREET_RULES } from '../../game/content/streetRules';
 import { type CurbSpot, CurbSpots, type KeptClear } from '../../game/curbSpots';
 import { closesStreets, noTraffic } from '../../game/mission/blocks';
+import type { MissionDefinition } from '../../game/missions';
 import type { CityRoadEdge } from '../../game/roadNetwork';
 import { isSpotVisibleToPlayer } from '../../game/trafficBubble';
 import type { TrafficAISystem } from '../aiSystems';
@@ -60,6 +61,8 @@ export class ParkedCarSystem extends System {
   private readonly way = { x: 0, z: -1 };
   /** The player was just put here: places fill up at once. */
   private fresh = true;
+  /** The race the player drew and is driving: its places are kept clear like those of the city's missions. */
+  private ownRace: MissionDefinition | null = null;
   private nextLeaveSec = RULES.leave.everySec[0];
 
   /** `missionPlaces` are kept clear. */
@@ -103,6 +106,7 @@ export class ParkedCarSystem extends System {
     Object.assign(this.way, speed > MOVING_MS ? { x: vx / speed, z: vz / speed } : { x: facing.x, z: facing.z });
 
     const sees = (x: number, z: number): boolean => isSpotVisibleToPlayer(city, this.traffic.frustum, player.position.x, player.position.z, x, z, this.scratch);
+    this.ownRace = mission?.own ? mission : null;
     this.clearOne(player.position, wanted, sees);
     for (const c of cars) if (c.active.active) this.keep(world, c, ctx.dt);
     if (wanted > 0) {
@@ -199,6 +203,8 @@ export class ParkedCarSystem extends System {
   }
 
   private taken(world: ECSWorld, s: CurbSpot): boolean {
+    const near = (p: { x: number; z: number }, m: number): boolean => Math.hypot(p.x - s.x, p.z - s.z) < m;
+    if (this.ownRace && (near(this.ownRace.spawn, RULES.startM) || this.ownRace.checkpoints.some((c) => near(c, RULES.missionM)))) return true;
     for (const id of world.query(KinematicBodyComponent, ActiveComponent)) {
       if (!world.requireComponent(id, ActiveComponent).active) continue;
       const { x, z } = world.requireComponent(id, KinematicBodyComponent).body.position;

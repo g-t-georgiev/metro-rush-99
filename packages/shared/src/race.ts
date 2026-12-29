@@ -44,9 +44,9 @@ export function isRaceMission(m: { kind: string; checkpoints: readonly unknown[]
   return RACE_MISSION_KINDS.includes(m.kind) && m.checkpoints.length > 0;
 }
 
-/** One that can be raced online: a slalom's penalties and a pit gate's repairs are only known to the player's own game, and a step of a longer mission is no race of its own. */
-export function racesOnline(m: { kind: string; checkpoints: readonly unknown[]; slalom?: unknown; pits?: unknown; stage?: unknown }): boolean {
-  return isRaceMission(m) && !m.slalom && !m.pits && !m.stage;
+/** One that can be raced online: a slalom's penalties and a pit gate's repairs are only known to the player's own game, a step of a longer mission is no race of its own, and one the player drew is known to nobody else. */
+export function racesOnline(m: { kind: string; checkpoints: readonly unknown[]; slalom?: unknown; pits?: unknown; stage?: unknown; own?: unknown }): boolean {
+  return isRaceMission(m) && !m.slalom && !m.pits && !m.stage && !m.own;
 }
 
 /** `m:ss.s` for a race time. */

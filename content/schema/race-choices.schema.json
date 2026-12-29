@@ -38,6 +38,88 @@
       },
       "description": "opponents offered, besides the usual number, as far as the city has drivers"
     },
+    "own": {
+      "type": "object",
+      "properties": {
+        "stops": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 30,
+          "description": "start, checkpoints and finish together, at most"
+        },
+        "snapM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "a tap on the map means the nearest junction, no further off than this, m"
+        },
+        "apartM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "from one stop to the next at least this, as the crow flies, m"
+        },
+        "mostM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "no longer than this over all laps, m"
+        },
+        "laps": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20,
+          "description": "laps of a loop before the player chooses"
+        },
+        "kept": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200,
+          "description": "races kept for each city"
+        },
+        "grid": {
+          "type": "object",
+          "properties": {
+            "behindM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "straight road behind the first car, for the others, m"
+            },
+            "aheadM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "and ahead of it, m"
+            },
+            "withinM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "all of it no further than this from the start, along the road, m"
+            },
+            "roadM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "and the road at least this wide, m"
+            }
+          },
+          "required": [
+            "behindM",
+            "aheadM",
+            "withinM",
+            "roadM"
+          ],
+          "additionalProperties": false,
+          "description": "where the cars line up"
+        }
+      },
+      "required": [
+        "stops",
+        "snapM",
+        "apartM",
+        "mostM",
+        "laps",
+        "kept",
+        "grid"
+      ],
+      "additionalProperties": false,
+      "description": "races the player draws on the map"
+    },
     "weatherGrip": {
       "type": "object",
       "propertyNames": {
@@ -69,6 +151,7 @@
     "id",
     "laps",
     "opponents",
+    "own",
     "weatherGrip"
   ],
   "additionalProperties": false,
