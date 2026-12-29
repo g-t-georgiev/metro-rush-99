@@ -42,9 +42,10 @@ export class RouteKeeper {
     const { x, z } = body.position;
     const y = wheelsY(body);
     const going = { x: -Math.sin(body.headingRad), z: -Math.cos(body.headingRad), turnRoundM: y > RAMP_SIDE_M ? ROUTE.turnRoundRaisedM : ROUTE.turnRoundM, levelM: ROUTE.levelM };
+    const clearTo = (toX: number, toY: number, toZ: number): boolean => this.passer.corridorClear(city, x, body.position.y, z, toX, toY + body.position.y - y, toZ);
     const failed = d.wedges >= 2 ? d.route[d.routeIndex]?.node : undefined;
     const avoid = failed === undefined ? undefined : { node: failed, costM: ROUTE.otherWayM };
-    const way = planRoadRoute(city.roadGraph, x, z, to.x, to.z, RACER_WRONG_WAY_COST, { from: y, to: to.y ?? 0, going: { ...going, avoid } });
+    const way = planRoadRoute(city.roadGraph, x, z, to.x, to.z, RACER_WRONG_WAY_COST, { from: y, to: to.y ?? 0, going: { ...going, avoid, clearTo } });
     // The line starts with that road: straight for its end a car could cut through a building.
     const first = way[0]?.node;
     const start = first === undefined ? null : roadStartBefore(city.roadGraph, { x, y, z }, first);
