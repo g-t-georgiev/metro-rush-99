@@ -201,6 +201,14 @@ export function followSpeedLimit(
   return limit;
 }
 
+/** Whether anyone is on the road within `aheadM` ahead of a car, on either side of it. */
+export function someoneCrossing(self: Readonly<{ x: number; z: number }>, ux: number, uz: number, aheadM: number, besideM: number, people: readonly Readonly<PersonOnRoad>[]): boolean {
+  return people.some(({ x, z }) => {
+    const along = (x - self.x) * ux + (z - self.z) * uz;
+    return along > 0 && along < aheadM && Math.abs((x - self.x) * uz - (z - self.z) * ux) < besideM;
+  });
+}
+
 /** Someone on foot in the road, and how they move (m/s). */
 export interface PersonOnRoad {
   x: number;

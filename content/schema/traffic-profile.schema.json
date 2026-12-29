@@ -170,7 +170,7 @@
         "fedUpSec": {
           "type": "number",
           "exclusiveMinimum": 0,
-          "description": "it goes round only where it is back in its lane before the stop line; after this long, s, at a green light also nearer to the junction"
+          "description": "it goes round only where it is back in its lane before the stop line; after this long, s, behind the player at a green light it may end in the junction"
         }
       },
       "required": [

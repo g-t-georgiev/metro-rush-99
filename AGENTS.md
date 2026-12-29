@@ -570,8 +570,9 @@ skill says something else, these rules win:
   in the system. Cops on patrol corner by the `default` one. A car behind the
   player at a light or in a queue just waits (`waitsItsTurn`); it goes round a
   parked one only when `canPass` finds the oncoming lane clear for the whole
-  manoeuvre and room to be back in its lane before the stop line. After `swerve.fedUpSec` at a
-  green light it takes the room up to the junction too, or one car left near a junction shuts the streets round it.
+  manoeuvre and room to be back in its lane before the stop line. After `swerve.fedUpSec` behind the
+  player's standing car at a green light (`heldSec`, counted on through the reds) it may end in the junction, or that one car shuts
+  the streets round it: only while it stays green, with nobody crossing or coming.
   Parked cars are traffic entities with a `ParkedCarComponent`, more than the usual number: `ParkedCarSystem`
   (`ecs/traffic/parkedCarSystem.ts`) puts them on the places of `game/curbSpots.ts` round the player, out of sight, and has
   one drive off now and then, which is then ordinary traffic. A place leaves the lane beside it free, so drivers who keep

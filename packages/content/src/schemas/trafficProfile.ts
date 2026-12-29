@@ -37,7 +37,7 @@ export const TrafficProfile = z.strictObject({
     durationSec: Positive.describe('how long a pull-out lasts'),
     speedFactor: Unit.describe('part of its cruise it passes at'),
     offsetM: Positive.describe('how far left of its lane it pulls out, m; on a narrower street only to the middle of the other half'),
-    fedUpSec: Positive.describe('it goes round only where it is back in its lane before the stop line; after this long, s, at a green light also nearer to the junction'),
+    fedUpSec: Positive.describe('it goes round only where it is back in its lane before the stop line; after this long, s, behind the player at a green light it may end in the junction'),
   }),
   honk: z.strictObject({
     pitch: Positive.max(3).describe('horn pitch; 1 is a car, lower is deeper'),
