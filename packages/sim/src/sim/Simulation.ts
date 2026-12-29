@@ -2,6 +2,7 @@ import { runKey } from '../game/mission/stages';
 import { createRng, type ContentCatalog, type Level, type Theme } from '@metro/content';
 import { ECSWorld, EntityId } from '@metro/shared';
 import { keepPedestriansOutOfWalls, PedestrianAISystem, RivalRaceSystem, TailTargetSystem, TrafficAISystem } from '../ecs/aiSystems';
+import { PedestrianClearSystem } from '../ecs/pedestrians/pedestrianClearSystem';
 import { beaconFlashes } from '../ecs/police/beacon';
 import { PolicePursuitSystem } from '../ecs/police/policePursuitSystem';
 import { ParkedCarSystem } from '../ecs/traffic/parkedCarSystem';
@@ -258,6 +259,7 @@ export class Simulation {
       .addFixedSystem(new AgentTrafficCollisionSystem())
       .addFixedSystem(new AgentStaticCollisionSystem())
       .addFixedSystem(this.agentPlayerCollisions)
+      .addFixedSystem(new PedestrianClearSystem())
       .addFixedSystem(new MissionSystem())
       .addFixedSystem(this.freeRoam)
       .addFixedSystem(this.bust);

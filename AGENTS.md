@@ -538,7 +538,7 @@ skill says something else, these rules win:
   `packages/sim/src/ecs/pedestrians/` has one class per job (hazards, reflexes, fear,
   shouts, companions, walking); `PedestrianAISystem` runs them. Nobody is ever run
   over: after everything else `keepClear` (`stepClear` in `pedestrianRules.ts`) moves
-  whoever a vehicle would still touch, so keep it last. Friends
+  whoever a vehicle would still touch, so keep it last; `PedestrianClearSystem` does it once more after the collisions, as a crash can shove a car aside. Friends
   (`PedestrianCompanionComponent`) walk beside the first of their group. Fear
   (`PedestrianBrainComponent.fear`, 0..1) spreads to those near, fades, hurries people
   and turns them round. A pedestrian's `voice` is the sound of their shout
