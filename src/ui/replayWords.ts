@@ -1,7 +1,7 @@
 import type { ReplayFileFault } from '../game/replays/replayFile';
 import type { KeepResult } from '../game/replays/ReplayShelf';
 import type { ShareResult } from '../game/replays/shareReplay';
-import { REPLAY_RULES } from '../game/content/replayRules';
+import { REPLAY_RULES } from '@metro/sim/game/content/replayRules';
 
 export const FILE_WORDS: Readonly<Record<ReplayFileFault, string>> = {
   'not-a-replay': 'That is not a replay of this game.',

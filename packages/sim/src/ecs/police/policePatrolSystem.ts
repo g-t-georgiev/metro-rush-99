@@ -13,13 +13,17 @@ import { pickSpacedPatrolNode } from '../../game/policeTactics';
 import { buildEdgeLookup, CityRoadEdge, distanceToEdge, roadEdgeKey } from '../../game/roadNetwork';
 import { nearestNodeAt } from '../../game/roadRoute';
 import { isSpotVisibleToPlayer } from '../../game/trafficBubble';
+import { lightSpeedLimit, waitsAtJunction } from '../../game/stopAtLight';
 import { pickNextNode } from '../../game/trafficRouting';
-import { followSpeedLimit, signalLight, signalSpeedLimit, travelAxis, turnSignalForAngle } from '../../game/trafficRules';
+import { followSpeedLimit, signalLight, signalSpeedLimit, STOP_LINE_M, travelAxis, turnSignalForAngle } from '../../game/trafficRules';
 import { advanceRoute, collectCrossers, collectObstacles, crossersSpeedLimit, DEFAULT_RIDE_M, drawbridgeSpeedLimit, laneAfter, LOST_ASIDE_M, turnAbout, turnSpeedLimit } from '../aiSystems';
 import { turnCurveAim } from '../../game/turnCurve';
 import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent, RouteFollowerComponent, SteeringComponent } from '../components';
 import { CityResource } from '../resources';
 import { PoliceState } from './policeState';
+
+/** A car with real tires rolls out its last bit, so it aims to stand this far before the line, m. */
+const STOP_EARLY_M = 1.2;
 
 /** Drives the cops who are after nobody: in their lane, junction to junction, and never far from the player. */
 export class PolicePatrolSystem extends System {
@@ -119,6 +123,7 @@ export class PolicePatrolSystem extends System {
       steer.stop();
       return;
     }
+    const speedNow = Math.hypot(body.velocity.x, body.velocity.z);
     if (route.currentNodeId === route.targetNodeId) {
       // Just back from a chase: first to the middle of the nearest junction, then on from there.
       if (Math.hypot(tgt.x - x, tgt.z - z) < 11 && tgt.neighbors.length > 0) {
@@ -126,7 +131,8 @@ export class PolicePatrolSystem extends System {
         route.nextNodeId = -1;
         tgt = nodes[route.targetNodeId];
       } else {
-        steer.seek(tgt.x, tgt.z, s.tuning.patrol.speedMs, 2.6, s.tuning.patrol.cornerMs2);
+        const limit = lightSpeedLimit(city.roadGraph, body.position, body.position.y - DEFAULT_RIDE_M, body.headingRad, speedNow, s.tuning.patrol.speedMs, elapsedTime);
+        steer.seek(tgt.x, tgt.z, limit, 2.6, s.tuning.patrol.cornerMs2);
         return;
       }
     }
@@ -145,7 +151,7 @@ export class PolicePatrolSystem extends System {
     const uz = sz / sLen;
     const laneX = tgt.x - uz * route.laneOffset;
     const laneZ = tgt.z + ux * route.laneOffset;
-    if (Math.hypot(laneX - x, laneZ - z) < clamp(halfRoad * 0.85, 6.5, 10.5) && tgt.neighbors.length > 0 && depth < 2) {
+    if (Math.hypot(laneX - x, laneZ - z) < clamp(halfRoad * 0.85, 6.5, 10.5) && tgt.neighbors.length > 0 && depth < 2 && !waitsAtJunction(city.roadGraph, from.id, tgt.id, body.position, speedNow, elapsedTime)) {
       advanceRoute(route, nodes, seed);
       this.patrol(id, city, route, x, z, index, elapsedTime, steer, body, depth + 1);
       return;
@@ -154,7 +160,7 @@ export class PolicePatrolSystem extends System {
     const approach = approachOf(city.roadGraph, from.id, tgt.id);
     const junction = approach?.node ?? tgt;
     const light = signalLight(junction, approach?.axis ?? travelAxis(sx, sz, tgt.axisRad), elapsedTime);
-    let speed = signalSpeedLimit(light, distToCentre + (approach?.beyondM ?? 0), s.tuning.patrol.speedMs, approach?.stopM);
+    let speed = signalSpeedLimit(light, distToCentre + (approach?.beyondM ?? 0), s.tuning.patrol.speedMs, (approach?.stopM ?? STOP_LINE_M) + STOP_EARLY_M, speedNow);
     const bridgeLimit = drawbridgeSpeedLimit(city, from, tgt, x, s.tuning.patrol.speedMs, elapsedTime);
     if (bridgeLimit !== null) speed = Math.min(speed, bridgeLimit);
     // Queue behind the cars ahead, as traffic does.
@@ -164,7 +170,7 @@ export class PolicePatrolSystem extends System {
     const along = (x - from.x) * ux + (z - from.z) * uz;
     const back = backToLane(edge, from, tgt, body.position, DEFAULT_TRAFFIC_PROFILE.lane);
     if (back) speed = Math.min(speed, back.speedMs);
-    const carrot = back?.aimM ?? clamp(8 + Math.hypot(body.velocity.x, body.velocity.z) * 0.4, 8, 16);
+    const carrot = back?.aimM ?? clamp(8 + speedNow * 0.4, 8, 16);
     const aheadT = clamp(along + carrot, 2, sLen);
     const curve = turnCurveAim(nodes, route, from, tgt, along, {
       roadTo: (a, b) => {

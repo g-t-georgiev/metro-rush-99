@@ -2,7 +2,7 @@ import { MODULAR_KIT_VARIANTS } from '@metro/content';
 import { MAX_REPLAY_CARS, MAX_REPLAY_DURATION_SEC, MAX_REPLAY_HZ, MIN_REPLAY_HZ, type RaceReplayRecording } from '@metro/sim/sim/raceReplay';
 import { indexReplayFrames } from '@metro/sim/sim/replayFrames';
 import { z } from 'zod';
-import { REPLAY_RULES } from '../content/replayRules';
+import { REPLAY_RULES } from '@metro/sim/game/content/replayRules';
 
 /**
  * A replay as a file: `MR99RPLY`, the length of the head, the head as JSON and the packed frames, all of it gzipped. In

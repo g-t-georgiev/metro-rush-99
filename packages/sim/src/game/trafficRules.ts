@@ -31,6 +31,9 @@ export const STOP_LINE_M = 18;
 const AMBER_COMMIT_M = 4.5;
 /** Distance over which a car brakes from cruise to a stop. */
 const BRAKE_RAMP_M = 26;
+/** A car that rolls slower than this, no further than this over the line, was stopping there and stays: it has not driven in. */
+const ROLLED_OVER_MS = 3;
+const ROLLED_OVER_M = 4;
 
 /** Only real junctions get lights; a corner with two roads is just a bend. */
 export function isSignalized(node: Readonly<CityRoadNode>): boolean {
@@ -66,10 +69,12 @@ export function travelAxis(dx: number, dz: number, axisRad = 0): SignalAxis {
  * Highest speed allowed for a car `distToCentre` metres (along its road) short
  * of a junction showing `light`. Green, or a car already past the stop line,
  * drives on; amber stops only when there is room; red brakes to the stop line.
+ * One that came to its stop a little over the line (`speedMs`) still waits.
  */
-export function signalSpeedLimit(light: SignalLight, distToCentre: number, cruise: number, stopM = STOP_LINE_M): number {
+export function signalSpeedLimit(light: SignalLight, distToCentre: number, cruise: number, stopM = STOP_LINE_M, speedMs = Infinity): number {
   if (light === 'green') return cruise;
   const toStopLine = distToCentre - stopM;
+  if (light === 'red' && speedMs < ROLLED_OVER_MS && toStopLine <= 0 && toStopLine > -ROLLED_OVER_M) return 0;
   if (toStopLine < -1) return cruise; // already in the box: clear it
   if (light === 'amber' && toStopLine < AMBER_COMMIT_M) return cruise;
   return cruise * clamp(toStopLine / BRAKE_RAMP_M, 0, 1);

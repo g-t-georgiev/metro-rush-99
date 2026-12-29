@@ -2,7 +2,7 @@ import { ContentFormat } from '@metro/content';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { ArrowLeft, Check, FolderOpen, Pencil, Play, Share2, Trash2 } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { REPLAY_RULES } from '../../game/content/replayRules';
+import { REPLAY_RULES } from '@metro/sim/game/content/replayRules';
 import { type Replay, ReplayFileError, unpackReplay } from '../../game/replays/replayFile';
 import { type KeptReplay, replayShelf } from '../../game/replays/ReplayShelf';
 import { REPLAY_EXTENSION, shareReplay } from '../../game/replays/shareReplay';

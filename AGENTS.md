@@ -332,7 +332,8 @@ skill says something else, these rules win:
   frames, `indexReplayFrames`, and nothing in it may say who drove. A change to the frames' layout raises `FILE_VERSION`
   and has to keep reading the old ones. Nothing in a recording may be an entity's id. `GameHost.watchReplay` shows one, in
   its own city; `GameWorld` puts the player's car in costume and `SettingsService.setScene` gives the light and weather of
-  then, both only until it closes. Limits: `content/catalog/replays/default.json` (format `metro-rush/replay-rules`).
+  then, both only until it closes. Of a long drive the recorder holds the last minutes (`dropBefore` in `raceReplay.ts`, from
+  an anchor on; whatever has a state of its own has to stay right there). Limits: `content/catalog/replays/default.json` (format `metro-rush/replay-rules`).
   The game sits in a stage (`GameStage.tsx`, `stage.ts`): the window, or on a
   phone held upright the window turned a quarter, so phones always play in
   landscape (tablets, touch laptops and tall desktop windows are never
@@ -727,7 +728,8 @@ skill says something else, these rules win:
   cars stop (`approachOf`). The paint, the walkers, traffic and patrols all
   read it, so never use a fixed distance from a junction's middle. A junction
   is only signalled when every road into it can see a light. A light faces a road that cars arrive by, never one they only
-  leave by; its post is solid, so moving posts raises `DRIVE_RULES`.
+  leave by; its post is solid, so moving posts raises `DRIVE_RULES`. Who stops at red asks `signalSpeedLimit` with its own
+  speed, and goes on to the next road only once `waitsAtJunction` (`game/stopAtLight.ts`) lets it. Cops with their lights off stop too.
   Players, racers and cops in pursuit go any way. Walkers keep to sidewalk
   strips cut clear of every road (`pedestrianRules.ts`) and cross only on
   crosswalks. Nothing may be moved into or out of the player's view, mirror
