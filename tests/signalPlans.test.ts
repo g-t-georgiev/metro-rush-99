@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'bun:test';
-import { bakeLevel, type CityRoadEdge, type CityRoadNode } from '@metro/sim/game/cityBake';
+import { bakeLevel, type CityRoadNode } from '@metro/sim/game/cityBake';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { getLevel } from '@metro/sim/game/content/levels';
 import { STREET_RULES } from '@metro/sim/game/content/streetRules';
 import { mayStartCrossing } from '@metro/sim/game/crosswalks';
 import { approachOf, junctionRoads, MOUTH_TO_BAR_M } from '@metro/sim/game/junctions';
-import { addRoadPaths } from '@metro/sim/game/roadNetwork';
+import { addRoadPaths, type CityRoadEdge } from '@metro/sim/game/roadNetwork';
 import { conflictsOf, crossingGroups, longestRed, planFaults, planSignals, waysIn, withGreenNow } from '@metro/sim/game/signalPlans';
 import { isSignalized, plannedLight, plannedRedLeft, SIGNAL_ALL_RED_SEC, SIGNAL_AMBER_SEC, SIGNAL_CYCLE_SEC, SIGNAL_GREEN_SEC } from '@metro/sim/game/trafficRules';
 

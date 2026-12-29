@@ -270,7 +270,9 @@ function planGroup(ways: readonly WayIn[], roads: Roads, own: SignalOverride | u
       const cross = travelAxis(lead.ux, lead.uz, lead.node.axisRad ?? 0) === 'ns' ? 0 : SIGNAL_CYCLE_SEC / 2;
       const phaseOf = Object.fromEntries(phases.flatMap((p, k) => p.map((i) => [ways[i].key, k])));
       const plan: SignalPlan = { cycleSec: SIGNAL_CYCLE_SEC * cycles, offsetSec: signalOffsetSec(lead.node) + cross - (own?.startSec ?? 0), slots, phaseOf, clearSec };
-      if (planFaults(plan, ways, conflicts).length === 0) return plan;
+      // A phase that comes twice still has to leave people time to cross its roads.
+      const twice = order.length > phases.length && phases[0].some((i) => longestRed(plan, [ways[i].key]) < crossingSec(ways[i].road));
+      if (!twice && planFaults(plan, ways, conflicts).length === 0) return plan;
     }
     return null;
   };
@@ -341,6 +343,9 @@ export function planSignals(nodes: readonly CityRoadNode[], roads: Roads, own: r
   return faults;
 }
 
+/** How long people need to cross this road, s. */
+const crossingSec = (road: Readonly<JunctionLegRoad>): number => ((road.edge.halfWidth + KERB_M) * 2) / CROSSING_SPEED;
+
 /** The ways in that have to be red before people cross this road. All others that drive over it brake for them. */
 function whoStopsForPeople(road: Readonly<JunctionLegRoad>, ways: readonly WayIn[], plan: Readonly<SignalPlan>): number[] {
   const over = (which: (m: Move) => boolean): number[] => ways.filter((w) => w.moves.some((m) => (m.in === road || m.out === road) && which(m))).map((w) => w.key);
@@ -349,7 +354,7 @@ function whoStopsForPeople(road: Readonly<JunctionLegRoad>, ways: readonly WayIn
   const all = over(() => true);
   const first = (keys: readonly number[]): number[] => keys.filter((k) => plan.phaseOf[k] === plan.phaseOf[keys[0]]);
   const choices = [straight, over((m) => m.in === road && m.straightIn), first(straight), first(all)].filter((keys) => keys.length > 0);
-  const needSec = ((road.edge.halfWidth + KERB_M) * 2) / CROSSING_SPEED;
+  const needSec = crossingSec(road);
   // Better before a few drivers who have green than never.
   return choices.find((keys) => longestRed(plan, keys) >= needSec) ?? choices[choices.length - 1] ?? [];
 }
