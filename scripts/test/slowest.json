@@ -1,0 +1,12 @@
+[
+  "tests/deckWalls.test.ts",
+  "tests/rampRails.test.ts",
+  "tests/laneKeeping.test.ts",
+  "tests/policeDispatch.test.ts",
+  "tests/streetRacers.test.ts",
+  "tests/pedestrianGroups.test.ts",
+  "tests/rivalCharacters.test.ts",
+  "tests/policeHelicopter.test.ts",
+  "tests/openOrder.test.ts",
+  "tests/rewindState.test.ts"
+]
