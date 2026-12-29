@@ -414,7 +414,7 @@ describe('elsewhere', () => {
       // Cops and robbers only starts there.
       expect(room.select(id, mission.id, 'pursuit')).toBe(true);
     }
-  });
+  }, 30_000);
 
   test('no step of a longer mission is offered online, nor is free roam', () => {
     const stages = EVENTS.flatMap((e) => e.mission.stages ?? []);

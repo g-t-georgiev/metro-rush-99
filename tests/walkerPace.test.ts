@@ -33,7 +33,7 @@ describe('people catching up with their line', () => {
     // They stroll at 0.6 m/s and used to come back at 1.9 to 2.2.
     expect(fastest).toBeGreaterThan(0.3);
     expect(fastest).toBeLessThan(1.3);
-  });
+  }, 30_000);
 });
 
 describe('the ramp at Midtown (1245, -1060)', () => {

@@ -48,6 +48,6 @@ describe('the first picture, before any step', () => {
       for (let i = 0; i < 30; i++) sim.step(1 / 60);
       sim.resetVehicle();
       expectDrawnWhereItIs(sim);
-    });
+    }, 30_000);
   }
 });

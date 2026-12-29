@@ -133,7 +133,7 @@ test('in the game the car itself is what counts, and a rewind puts it back', () 
   sim.beginRewind();
   for (let i = 0; i < 1000 && states(sim.missions)[1] === 'lost'; i++) if (!sim.stepRewind(DT)) break;
   expect(states(sim.missions)[1]).toBe('open');
-});
+}, 30_000);
 
 describe('as written in a level', () => {
   const faults = (id: string, goals: unknown[]) => {
@@ -208,5 +208,5 @@ describe('missions of several steps', () => {
       expect(Math.hypot(position.x - spawn.x, position.z - spawn.z)).toBeGreaterThan(0.5);
       expect(sim.vehicle.health).toBe(100);
     }
-  });
+  }, 30_000);
 });

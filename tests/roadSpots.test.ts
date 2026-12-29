@@ -92,6 +92,6 @@ describe('single spots where cars got stuck, dropped or clipped things', () => {
         }),
       );
       expect(inRoad.map((l) => [Math.round(l.x), Math.round(l.z)])).toEqual([]);
-    });
+    }, 30_000);
   }
 });

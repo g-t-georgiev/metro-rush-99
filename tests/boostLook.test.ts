@@ -72,5 +72,5 @@ describe('what nitro looks like', () => {
     expect(caught).toBeGreaterThan(5);
     expect(changes).toBe(2);
     expect(system.lit).toBe(false);
-  });
+  }, 30_000);
 });

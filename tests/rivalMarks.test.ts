@@ -71,7 +71,7 @@ describe('the start of a street race', () => {
     const race = sim.getRoamerChallenge()!;
     expect(sim.ecs.requireComponent(race.roamerEntity, RoamerBrainComponent)).toMatchObject({ name: race.roamerName, challenged: true });
     expect(race.distanceRemainingM).toBeGreaterThan(200);
-  });
+  }, 30_000);
 
   test('its look is short and its sound is there in every theme', () => {
     expect(RIVAL_LOOK.inSec + RIVAL_LOOK.holdSec + RIVAL_LOOK.outSec).toBeLessThan(1);

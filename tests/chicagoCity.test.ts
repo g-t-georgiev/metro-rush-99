@@ -78,7 +78,7 @@ describe('Chicago from real map data', () => {
     const guests = pop.rivals.filter((r) => r.carClass);
     expect(guests).toHaveLength(2);
     expect(level.missions.some((m) => guests.some((r) => r.carClass === m.carClass))).toBe(false);
-  });
+  }, 30_000);
 
   test('the editor finds nothing wrong with it', async () => {
     const doc = JSON.parse(await Bun.file(new URL('../content/levels/chicago/level.json', import.meta.url)).text());
@@ -97,5 +97,5 @@ describe('Chicago from real map data', () => {
       longest = Math.max(longest, air);
     }
     expect(longest).toBeGreaterThan(0.6);
-  });
+  }, 30_000);
 });

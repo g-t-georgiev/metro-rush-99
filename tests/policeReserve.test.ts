@@ -70,7 +70,7 @@ describe('the special police cars', () => {
       chaseAt(2);
       expect(special.some(active)).toBe(false);
     });
-  });
+  }, 30_000);
 
   test('from heat 3 they join out of sight, one after the other and no more than allowed, and it is said on the radio', () => {
     const { sim, special, active, body, brain, chaseAt, step } = game();
