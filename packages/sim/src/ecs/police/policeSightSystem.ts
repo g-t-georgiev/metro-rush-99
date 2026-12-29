@@ -35,7 +35,10 @@ export class PoliceSightSystem extends System {
     const { city } = world.requireResource(CityResource);
     // Being rammed (last step) puts a cop on the player's tail.
     const impacts = world.events.read(AgentImpactEvent);
-    const activeQuota = Math.max(escapeCops, s.step.hunt ? s.tuning.hunt.cars : 0, Math.round(cops.length * clamp(s.density, 0, 1)));
+    // The special ones come last; PoliceReserveSystem says which of them are out.
+    let usual = 0;
+    for (const id of cops) if (!world.requireComponent(id, PoliceBrainComponent).reserve) usual++;
+    const activeQuota = Math.max(escapeCops, s.step.hunt ? s.tuning.hunt.cars : 0, Math.round(usual * clamp(s.density, 0, 1)));
     const offends = this.offends(city, player, playerSpeed, impacts);
     const chaseOn = cops.some((id) => world.requireComponent(id, PoliceBrainComponent).chasing);
     let felt = false;
@@ -44,7 +47,7 @@ export class PoliceSightSystem extends System {
       const id = cops[i];
       const p = world.requireComponent(id, PoliceBrainComponent);
       const state = world.requireComponent(id, ActiveComponent);
-      state.active = i < activeQuota;
+      if (!p.reserve) state.active = i < activeQuota;
       if (!state.active || p.wrecked) {
         p.chasing = false;
         p.roadblock = false;

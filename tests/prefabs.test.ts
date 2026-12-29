@@ -24,7 +24,8 @@ const fakeMesh = (): GPUMesh => ({}) as GPUMesh;
 
 const population = loadDefaultPopulation(GAME_CONTENT);
 const TRAFFIC_COUNT = population.traffic.length;
-const POLICE_COUNT = population.police.length;
+const RESERVE_COUNT = population.policeReserve.length;
+const POLICE_COUNT = population.police.length + RESERVE_COUNT;
 const RIVAL_COUNT = population.rivals.length;
 const TAIL_COUNT = population.tailTargets.length;
 const WALKER_COUNT = population.walkers.length + population.crowd.length;

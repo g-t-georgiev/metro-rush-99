@@ -240,6 +240,8 @@ const BODY_DIMS: Record<BodyStyle, BodyDims> = {
   wagon: { halfW: 0.92, frontZ: -2.3, rearZ: 2.3, sillY: 0.06, beltY: 0.47, mirrorZ: -0.66, mirrorY: 0.62, plateY: 0.15, doorSeamsZ: [-0.4, 0.65], exhaustX: [-0.5] },
   rally: { halfW: 0.89, frontZ: -1.95, rearZ: 1.95, sillY: 0.07, beltY: 0.47, mirrorZ: -0.62, mirrorY: 0.62, plateY: 0.16, doorSeamsZ: [-0.35, 0.6], exhaustX: [0.48] },
   van: { halfW: 1.0, frontZ: -2.6, rearZ: 2.6, sillY: 0.12, beltY: 0.95, mirrorZ: -1.55, mirrorY: 1.3, plateY: 0.26, doorSeamsZ: [-0.95, 0.05], exhaustX: [0.6], tallMirrors: true },
+  'police-truck': { halfW: 1.02, frontZ: -2.5, rearZ: 2.5, sillY: 0.2, beltY: 0.95, mirrorZ: -0.95, mirrorY: 1.2, plateY: 0.32, doorSeamsZ: [-0.35, 0.75], exhaustX: [0.65] },
+  'police-coupe': { halfW: 0.97, frontZ: -2.25, rearZ: 2.25, sillY: 0.05, beltY: 0.42, mirrorZ: -0.66, mirrorY: 0.55, plateY: 0.14, doorSeamsZ: [-0.35, 0.65], exhaustX: [-0.5, 0.5] },
   dune: { halfW: 0.95, frontZ: -1.85, rearZ: 1.85, sillY: 0.12, beltY: 0.3, mirrorZ: -0.35, mirrorY: 0.95, plateY: 0.3, doorSeamsZ: [], exhaustX: [-0.3, 0.3], openWheels: true },
 };
 
@@ -527,6 +529,9 @@ function addRacingStripes(b: MeshBuilder, bodyStyle: BodyStyle, primaryColor: RG
       twin(0.488, -2.14, -0.84);
       twin(0.488, 1.26, 2.14);
       break;
+    case 'police-truck':
+    case 'police-coupe':
+      break;
     case 'semi':
       twin(1.288, -3.16, -1.30, 0.2, 0.1);
       twin(2.428, -1.20, 0.80, 0.22, 0.11);
@@ -582,7 +587,7 @@ function bodyDropOffset(bodyStyle: BodyStyle, d: BodyDims, wheels?: WheelLayout)
   const targetClearance =
     bodyStyle === 'dune'
       ? 0.34
-      : bodyStyle === 'pickup'
+      : bodyStyle === 'pickup' || bodyStyle === 'police-truck'
         ? 0.32
         : bodyStyle === 'bus' || bodyStyle === 'semi'
           ? 0.38
@@ -591,6 +596,46 @@ function bodyDropOffset(bodyStyle: BodyStyle, d: BodyDims, wheels?: WheelLayout)
             : 0.22;
   const desiredDrop = Math.max(0, d.sillY - (groundY + targetClearance));
   return Math.min(0.36, desiredDrop, maxDropForFender);
+}
+
+/** The roof bar of a police car, on a roof whose top is at `y`. */
+function addRoofBar(b: MeshBuilder, y: number, z: number): void {
+  const base: RGB = [0.95, 0.96, 0.98];
+  addLamp(b, LampKind.BeaconRed, -0.34, y + 0.08, z, 0.56, 0.14, 0.28);
+  addLamp(b, LampKind.BeaconBlue, 0.34, y + 0.08, z, 0.56, 0.14, 0.28);
+  b.addSubBox(0, y + 0.07, z, 0.16, 0.12, 0.26, base, base);
+}
+
+/** The special police cars: a tall truck with a ram bar, and a low coupe. Dark, with white doors as on the cruiser. */
+function addPoliceSpecial(b: MeshBuilder, style: 'police-truck' | 'police-coupe', paint: RGB, dark: RGB, glass: RGB, glassBuilder?: MeshBuilder): void {
+  const white: RGB = [0.95, 0.96, 0.98];
+  const steel: RGB = [0.3, 0.32, 0.36];
+  if (style === 'police-truck') {
+    b.addSubBox(0, 0.34, 0, 2.0, 0.32, 4.9, dark, dark); // frame
+    b.addSubBox(0, 0.72, 0, 2.04, 0.5, 4.9, paint, dark); // body
+    b.addSubBox(0, 0.72, 0.2, 2.06, 0.42, 1.9, white, white); // doors
+    b.addSubBox(0, 0.5, -2.58, 1.9, 0.5, 0.16, steel, steel); // ram bar
+    for (const x of [-0.6, 0.6]) b.addSubBox(x, 0.66, -2.62, 0.12, 0.86, 0.14, steel, steel);
+    b.addSubBox(0, 0.36, 2.54, 2.0, 0.24, 0.12, steel, steel);
+    addLamp(b, LampKind.Head, -0.82, 0.8, -2.46, 0.3, 0.18, 0.05);
+    addLamp(b, LampKind.Head, 0.82, 0.8, -2.46, 0.3, 0.18, 0.05);
+    addLamp(b, LampKind.Rear, -0.9, 0.8, 2.46, 0.16, 0.34, 0.05);
+    addLamp(b, LampKind.Rear, 0.9, 0.8, 2.46, 0.16, 0.34, 0.05);
+    addTaperedCabin(b, 0.97, 1.58, 0.94, 0.82, -1.1, -0.55, 2.35, 2.15, paint, glass, glassBuilder);
+    addRoofBar(b, 1.58, 0);
+    return;
+  }
+  addShapedBody(b, 0.23, 0.42, 1.94, 4.5, paint, dark);
+  b.addSubBox(0, 0.25, 0.15, 1.96, 0.3, 1.5, white, white); // doors
+  b.addSubBox(0, 0.1, -2.29, 1.9, 0.16, 0.12, steel, steel);
+  b.addSubBox(0, 0.1, 2.29, 1.9, 0.16, 0.12, steel, steel);
+  addLamp(b, LampKind.Head, -0.68, 0.3, -2.26, 0.4, 0.09, 0.05);
+  addLamp(b, LampKind.Head, 0.68, 0.3, -2.26, 0.4, 0.09, 0.05);
+  addLamp(b, LampKind.Rear, -0.62, 0.32, 2.26, 0.5, 0.1, 0.05);
+  addLamp(b, LampKind.Rear, 0.62, 0.32, 2.26, 0.5, 0.1, 0.05);
+  addTaperedCabin(b, 0.43, 0.88, 0.82, 0.62, -0.72, -0.12, 1.7, 0.75, paint, glass, glassBuilder);
+  b.addSubBox(0, 0.52, 2.08, 1.7, 0.05, 0.3, dark, dark); // tail spoiler
+  addRoofBar(b, 0.88, 0.22);
 }
 
 /** Lowers a finished body (or its glass, without a `primary` colour) onto its wheels and opens the arches they turn in. */
@@ -718,6 +763,11 @@ function addStyleBody(b: MeshBuilder, bodyStyle: BodyStyle, primaryColor: RGB, g
     addLamp(b, LampKind.Head, 0.92, 0.42, -4.56, 0.42, 0.2, 0.06);
     addLamp(b, LampKind.Rear, -0.96, 0.52, 4.56, 0.38, 0.26, 0.06);
     addLamp(b, LampKind.Rear, 0.96, 0.52, 4.56, 0.38, 0.26, 0.06);
+    return;
+  }
+
+  if (bodyStyle === 'police-truck' || bodyStyle === 'police-coupe') {
+    addPoliceSpecial(b, bodyStyle, primaryColor, bodyDark, glass, glassBuilder);
     return;
   }
 

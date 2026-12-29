@@ -16,6 +16,13 @@ import {
 } from './vehicleMesh';
 import { cutWheelHousings } from './wheelArches';
 
+/** Where a police car's roof bar is. */
+const ROOF_BARS: Partial<Record<BodyStyle, { y: number; z: number }>> = {
+  cruiser: { y: 1.08, z: 0.18 },
+  'police-truck': { y: 1.66, z: 0 },
+  'police-coupe': { y: 0.96, z: 0.22 },
+};
+
 export interface ModularWheelAssembly {
   /** Rim + tire (rotates with wheel spin AND turns with steering angle). */
   tireAndRim: MeshData;
@@ -456,10 +463,11 @@ export function buildModularVehicleRig(
     { role: 'taillight', localPos: { x: -spec.halfWidth * 0.66, y: 0.31, z: spec.halfLength }, color: [0.95, 0.14, 0.12] },
     { role: 'taillight', localPos: { x: spec.halfWidth * 0.66, y: 0.31, z: spec.halfLength }, color: [0.95, 0.14, 0.12] },
   ];
-  if (spec.bodyStyle === 'cruiser') {
+  const bar = ROOF_BARS[spec.bodyStyle];
+  if (bar) {
     lightEmitters.push(
-      { role: 'siren', localPos: { x: -0.34, y: 1.08, z: 0.18 }, color: [1, 0.16, 0.14] },
-      { role: 'siren', localPos: { x: 0.34, y: 1.08, z: 0.18 }, color: [0.16, 0.48, 1] },
+      { role: 'siren', localPos: { x: -0.34, ...bar }, color: [1, 0.16, 0.14] },
+      { role: 'siren', localPos: { x: 0.34, ...bar }, color: [0.16, 0.48, 1] },
     );
   }
 

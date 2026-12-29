@@ -9,7 +9,7 @@ import { crossesWater, DEFAULT_RIDE_M } from '../aiSystems';
 import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent, SteeringComponent } from '../components';
 import { CityResource } from '../resources';
 import { PoliceDriving } from './policeDriving';
-import { LEVEL_APART_M, PoliceState } from './policeState';
+import { LEVEL_APART_M, PoliceState, reserveUnit } from './policeState';
 import { inTeam } from './policeTeamSystem';
 
 /** It rolls back no faster than this to leave a gap, m/s. */
@@ -87,7 +87,7 @@ export class PoliceChaseSystem extends System {
           steer.seek(player.position.x, player.position.z, s.tuning.bust.creepMs + Math.sqrt(2 * s.tuning.bust.brakeMs2 * left), 3.2, cornerAccel);
           continue;
         }
-        const baseSpeed = s.tuning.chase.speedMs;
+        const baseSpeed = s.tuning.chase.speedMs * (reserveUnit(s, p)?.speedFactor ?? 1);
         const chaseSpeed = baseSpeed * atHeat(s.tuning.chase.heatFactor, s.heatLevel) * (kin.vehicle?.pull.topSpeed ?? 1);
         if (!felt) {
           const place = this.searchPlace(city, p, i, body, ctx.dt);

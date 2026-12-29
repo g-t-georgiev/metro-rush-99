@@ -1,6 +1,6 @@
 import { ECSWorld, EntityId, System, SystemContext } from '@metro/shared';
 import { Vec3 } from '../../engine/math';
-import { inTeamFrame, teamPlace } from '../../game/policeTactics';
+import { ChaseRoleCandidate, inTeamFrame, teamPlace } from '../../game/policeTactics';
 import { KinematicBodyComponent, PoliceBrainComponent } from '../components';
 import { KEEPS_PLACE, PoliceState } from './policeState';
 
@@ -40,6 +40,7 @@ export class PoliceTeamSystem extends System {
     // Everyone keeps their job until they fall away: the nearest cop changes all the time while they jostle for places.
     const near = s.chaseCandidates.filter((c) => c.dist < s.tuning.team.rangeM).sort((a, b) => a.dist - b.dist);
     const stays = (id: number): boolean => s.chaseCandidates.some((c) => c.id === id && c.dist < s.tuning.team.rangeM * KEEPS_PLACE);
+    this.letSpecialsIn(world, near);
     if (!stays(s.tail)) s.tail = near.find((c) => c.id !== s.boxers[0] && c.id !== s.boxers[1])?.id ?? -1;
     for (const k of [0, 1] as const) if (s.boxers[k] === s.tail || !stays(s.boxers[k])) s.boxers[k] = -1;
     for (const { id } of near) {
@@ -85,6 +86,23 @@ export class PoliceTeamSystem extends System {
       }
     }
     return true;
+  }
+
+  /** A special car near the player takes the place it is made for, unless another special one has it; the usual car there waits its turn. */
+  private letSpecialsIn(world: ECSWorld, near: readonly ChaseRoleCandidate[]): void {
+    const { state: s } = this;
+    const taken = (id: number) => id >= 0 && s.chaseCandidates.some((c) => c.id === id && c.wants);
+    for (const { id, wants } of near) {
+      if (!wants || inTeam(s, id)) continue;
+      if (wants === 'behind') {
+        if (!taken(s.tail)) s.tail = id;
+        continue;
+      }
+      const { position } = world.requireComponent(id, KinematicBodyComponent).body;
+      const side = inTeamFrame(s.frame, position.x, position.z).rightM < 0 ? 0 : 1;
+      const k = !taken(s.boxers[side]) ? side : 1 - side;
+      if (!taken(s.boxers[k])) s.boxers[k] = id;
+    }
   }
 }
 

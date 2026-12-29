@@ -64,11 +64,11 @@ describe('lamps are marked in the mesh', () => {
   });
 
   test('only police cars have a roof bar, red on the left and blue on the right', () => {
-    for (const { id, bodyStyle } of VEHICLE_CATALOG) {
+    for (const { id, roles } of VEHICLE_CATALOG) {
       const mesh = bodyOf(id);
       const [red, blue] = [lampVertices(mesh, LampKind.BeaconRed), lampVertices(mesh, LampKind.BeaconBlue)];
-      expect(red.length > 0, id).toBe(bodyStyle === 'cruiser');
-      expect(blue.length > 0, id).toBe(bodyStyle === 'cruiser');
+      expect(red.length > 0, id).toBe(roles.includes('police'));
+      expect(blue.length > 0, id).toBe(roles.includes('police'));
       expect(red.every((v) => v.x < 0 && v.r > v.b) && blue.every((v) => v.x > 0 && v.b > v.r)).toBe(true);
     }
   });

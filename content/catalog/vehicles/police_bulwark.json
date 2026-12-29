@@ -1,0 +1,36 @@
+{
+  "$schema": "../../schema/vehicle.schema.json",
+  "format": "metro-rush/vehicle",
+  "version": 1,
+  "id": "police_bulwark",
+  "name": "Bulwark",
+  "tagline": "Heavy police truck with a ram bar. Slow to turn, hard to stop.",
+  "order": 710,
+  "class": "heavy",
+  "roles": ["police"],
+  "physics": {
+    "drivetrain": "AWD",
+    "mass": 2900,
+    "durability": 2.4,
+    "engineForce": 41000,
+    "reverseForce": 18000,
+    "brakeForce": 46000,
+    "topSpeedMs": 54,
+    "maxSteerRad": 0.55,
+    "lateralGrip": 12.2,
+    "driftGrip": 4.2
+  },
+  "dimensions": {
+    "halfWidth": 1.04,
+    "halfHeight": 0.62,
+    "halfLength": 2.5,
+    "wheelRadius": 0.44,
+    "wheelWidth": 0.34,
+    "wheelTrackX": 0.94,
+    "wheelBaseFrontZ": -1.55,
+    "wheelBaseRearZ": 1.55
+  },
+  "suspension": {"restLength": 0.52, "springStiffness": 88000, "damperStiffness": 10400},
+  "visual": {"bodyStyle": "police-truck", "primary": "#1c2130", "accent": "#60a5fa"},
+  "audio": {"engine": "engine.v8"}
+}

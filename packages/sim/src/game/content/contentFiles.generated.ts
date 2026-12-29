@@ -54,6 +54,8 @@ import c_catalog_vehicles_marquis_coupe from '../../../../../content/catalog/veh
 import c_catalog_vehicles_metro_bus from '../../../../../content/catalog/vehicles/metro_bus.json';
 import c_catalog_vehicles_parcel_van from '../../../../../content/catalog/vehicles/parcel_van.json';
 import c_catalog_vehicles_pip_600 from '../../../../../content/catalog/vehicles/pip_600.json';
+import c_catalog_vehicles_police_arrow from '../../../../../content/catalog/vehicles/police_arrow.json';
+import c_catalog_vehicles_police_bulwark from '../../../../../content/catalog/vehicles/police_bulwark.json';
 import c_catalog_vehicles_rivals_rival_bison_black from '../../../../../content/catalog/vehicles/rivals/rival_bison_black.json';
 import c_catalog_vehicles_rivals_rival_buggy_violet from '../../../../../content/catalog/vehicles/rivals/rival_buggy_violet.json';
 import c_catalog_vehicles_rivals_rival_bus_blue from '../../../../../content/catalog/vehicles/rivals/rival_bus_blue.json';
@@ -177,6 +179,8 @@ export const CONTENT_FILES: readonly ContentFile[] = [
   { source: 'catalog/vehicles/metro_bus.json', data: c_catalog_vehicles_metro_bus },
   { source: 'catalog/vehicles/parcel_van.json', data: c_catalog_vehicles_parcel_van },
   { source: 'catalog/vehicles/pip_600.json', data: c_catalog_vehicles_pip_600 },
+  { source: 'catalog/vehicles/police_arrow.json', data: c_catalog_vehicles_police_arrow },
+  { source: 'catalog/vehicles/police_bulwark.json', data: c_catalog_vehicles_police_bulwark },
   { source: 'catalog/vehicles/rivals/rival_bison_black.json', data: c_catalog_vehicles_rivals_rival_bison_black },
   { source: 'catalog/vehicles/rivals/rival_buggy_violet.json', data: c_catalog_vehicles_rivals_rival_buggy_violet },
   { source: 'catalog/vehicles/rivals/rival_bus_blue.json', data: c_catalog_vehicles_rivals_rival_bus_blue },

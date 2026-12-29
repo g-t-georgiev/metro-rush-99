@@ -1,10 +1,9 @@
 import { ECSWorld, EntityId, System, SystemContext } from '@metro/shared';
-import { Vec3, vec3 } from '../engine/math';
-import type { StaticCollider } from '../engine/physics';
+import { Vec3 } from '../engine/math';
 import type { CitySim } from '../game/citySim';
-import { pickCatchUpSpot, PatrolPose } from '../game/policeTactics';
-import { isSpotVisibleToPlayer } from '../game/trafficBubble';
+import type { PatrolPose } from '../game/policeTactics';
 import type { PolicePursuitSystem } from './police/policePursuitSystem';
+import { UnseenStreets } from './police/unseenStreets';
 import { ActiveComponent, KinematicBodyComponent, PlayerVehicleComponent, PoliceBrainComponent } from './components';
 import { CityResource } from './resources';
 
@@ -25,14 +24,14 @@ export class PoliceRecoverySystem extends System {
   private waitSec = 0;
   /** How many of an escape's cops are still to be put near the player. */
   private toCome = 0;
-  private tries = 0;
   /** How many cars are still to be put near a player who is about to be hunted, and whether that has begun. */
   private toHunt = 0;
   private huntNear = false;
-  private readonly sightScratch: StaticCollider[] = [];
+  private readonly streets: UnseenStreets;
 
   constructor(private readonly police: PolicePursuitSystem) {
     super();
+    this.streets = new UnseenStreets(police.state);
   }
 
   /**
@@ -91,19 +90,20 @@ export class PoliceRecoverySystem extends System {
         brain.wreckedSec += ctx.dt;
         // It would mend itself where it stands.
         if (vehicle) vehicle.disabledTimer = Math.max(vehicle.disabledTimer, 1);
-        if (brain.wreckedSec < wreck.staySec || this.waitSec > 0 || this.seen(city, at, body.position)) continue;
+        // The special ones do not come back as if nothing had happened (PoliceReserveSystem).
+        if (brain.reserve || brain.wreckedSec < wreck.staySec || this.waitSec > 0 || this.streets.seen(city, at, body.position)) continue;
         const spot = this.spot(world, city, at, velocity, wreck.minM, wreck.maxM);
         if (!spot) continue;
         vehicle?.repairAll();
         brain.wrecked = false;
         brain.offRoute = true;
-        this.place(kin, spot, 0);
+        this.streets.place(kin, spot, 0);
         continue;
       }
       if (brain.chasing) onIt++;
-      else if (!brain.roadblock && idle < 0 && !this.seen(city, at, body.position)) idle = id;
+      else if (!brain.roadblock && !brain.reserve && idle < 0 && !this.streets.seen(city, at, body.position)) idle = id;
       brain.behindSec = mayCatchUp && brain.chasing && !brain.roadblock && dist > catchUp.fromM ? brain.behindSec + ctx.dt : 0;
-      if (brain.behindSec < catchUp.afterSec || this.waitSec > 0 || this.seen(city, at, body.position)) continue;
+      if (brain.behindSec < catchUp.afterSec || this.waitSec > 0 || this.streets.seen(city, at, body.position)) continue;
       if (near >= enough) {
         // The others manage without it.
         brain.chasing = false;
@@ -140,10 +140,10 @@ export class PoliceRecoverySystem extends System {
       return Math.hypot(position.x - at.x, position.z - at.z) <= maxM;
     };
     const free = cops.filter((id) => {
-      const { wrecked, roadblock } = world.requireComponent(id, PoliceBrainComponent);
-      return !wrecked && !roadblock && world.requireComponent(id, ActiveComponent).active;
+      const { wrecked, roadblock, reserve } = world.requireComponent(id, PoliceBrainComponent);
+      return !wrecked && !roadblock && !reserve && world.requireComponent(id, ActiveComponent).active;
     });
-    const id = free.filter(near).length >= cars ? undefined : free.find((c) => !near(c) && !this.seen(city, at, world.requireComponent(c, KinematicBodyComponent).body.position));
+    const id = free.filter(near).length >= cars ? undefined : free.find((c) => !near(c) && !this.streets.seen(city, at, world.requireComponent(c, KinematicBodyComponent).body.position));
     if (id === undefined) {
       this.toHunt = 0;
       return;
@@ -151,7 +151,7 @@ export class PoliceRecoverySystem extends System {
     const spot = this.spot(world, city, at, velocity, minM, maxM);
     if (!spot) return;
     world.requireComponent(id, PoliceBrainComponent).offRoute = true;
-    this.place(world.requireComponent(id, KinematicBodyComponent), spot, speedMs);
+    this.streets.place(world.requireComponent(id, KinematicBodyComponent), spot, speedMs);
     this.toHunt--;
   }
 
@@ -167,15 +167,15 @@ export class PoliceRecoverySystem extends System {
       return Math.hypot(position.x - at.x, position.z - at.z);
     };
     const first = this.toCome > 0;
-    const id = first ? cops[this.toCome - 1] : escape.toldSec > 0 ? cops.slice(0, escape.copCount).find((c) => away(c) > onRoad.maxM && !this.seen(city, at, world.requireComponent(c, KinematicBodyComponent).body.position)) : undefined;
+    const id = first ? cops[this.toCome - 1] : escape.toldSec > 0 ? cops.slice(0, escape.copCount).find((c) => away(c) > onRoad.maxM && !this.streets.seen(city, at, world.requireComponent(c, KinematicBodyComponent).body.position)) : undefined;
     if (id === undefined) return;
     const brain = world.requireComponent(id, PoliceBrainComponent);
     const kin = world.requireComponent(id, KinematicBodyComponent);
     const { position } = kin.body;
     const there = world.requireComponent(id, ActiveComponent).active && !brain.wrecked;
-    if (!there || (away(id) > onRoad.maxM && !this.seen(city, at, position))) {
+    if (!there || (away(id) > onRoad.maxM && !this.streets.seen(city, at, position))) {
       // A wreck in view stays one.
-      const spot = brain.wrecked && this.seen(city, at, position) ? null : this.spot(world, city, at, velocity, onRoad.minM, onRoad.maxM);
+      const spot = brain.wrecked && this.streets.seen(city, at, position) ? null : this.spot(world, city, at, velocity, onRoad.minM, onRoad.maxM);
       if (!spot) {
         this.waitSec = RETRY_SEC;
         return;
@@ -196,41 +196,14 @@ export class PoliceRecoverySystem extends System {
 
   /** Puts a cop on a street near the chase, already after the player. */
   private join(brain: PoliceBrainComponent, kin: KinematicBodyComponent, spot: PatrolPose, speedMs = this.police.tuning.catchUp.speedMs): void {
-    brain.chasing = true;
-    brain.behindSec = 0;
-    brain.route.length = 0;
-    brain.replanSec = 0;
-    brain.sightCheckSec = 0;
-    this.place(kin, spot, speedMs);
+    this.streets.join(brain, kin, spot, speedMs);
     this.waitSec = this.police.tuning.catchUp.againSec;
   }
 
-  private seen(city: CitySim, player: { x: number; z: number }, at: { x: number; z: number }): boolean {
-    return isSpotVisibleToPlayer(city, this.police.frustum, player.x, player.z, at.x, at.z, this.sightScratch);
-  }
-
-  /** A free junction out of sight, behind the player or to the side; null (and a short wait) when there is none. */
-  private spot(world: ECSWorld, city: CitySim, player: { x: number; y: number; z: number }, velocity: { x: number; z: number }, minM: number, maxM: number): PatrolPose | null {
-    const cars = world
-      .query(KinematicBodyComponent)
-      .filter((id) => world.getComponent(id, ActiveComponent)?.active !== false)
-      .map((id) => world.requireComponent(id, KinematicBodyComponent).body.position);
-    const { clearM } = this.police.tuning.catchUp;
-    const spot = pickCatchUpSpot(city.roadGraph.nodes, player, velocity, minM, maxM, this.tries++, (x, z) => {
-      return !cars.some((c) => Math.hypot(c.x - x, c.z - z) < clearM) && !this.seen(city, player, { x, z });
-    });
+  /** A free street out of sight; with none, a short wait. */
+  private spot(world: ECSWorld, city: CitySim, player: Readonly<Vec3>, velocity: Readonly<Vec3>, minM: number, maxM: number): PatrolPose | null {
+    const spot = this.streets.spot(world, city, player, velocity, minM, maxM);
     if (!spot) this.waitSec = RETRY_SEC;
     return spot;
-  }
-
-  private place(kin: KinematicBodyComponent, spot: PatrolPose, speedMs: number): void {
-    const { body } = kin;
-    vec3.set(body.position, spot.x, spot.y + (body.rideHeight ?? 0.65), spot.z);
-    vec3.set(body.velocity, -Math.sin(spot.headingRad) * speedMs, 0, -Math.cos(spot.headingRad) * speedMs);
-    body.headingRad = spot.headingRad;
-    body.stunTimer = 0;
-    kin.reverseSec = 0;
-    kin.wedgedSec = 0;
-    kin.capturePrev();
   }
 }

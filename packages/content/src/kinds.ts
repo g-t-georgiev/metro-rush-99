@@ -63,6 +63,8 @@ export const BodyStyle = {
   Rally: 'rally',
   Van: 'van',
   Dune: 'dune',
+  PoliceTruck: 'police-truck',
+  PoliceCoupe: 'police-coupe',
 } as const;
 export type BodyStyle = ValueOf<typeof BodyStyle>;
 export const BODY_STYLES = valuesOf(BodyStyle);

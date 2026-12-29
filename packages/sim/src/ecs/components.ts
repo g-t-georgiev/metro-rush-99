@@ -367,6 +367,13 @@ export class PoliceBrainComponent extends Component {
   public standbySec = -1;
   /** Off its patrol route: it goes to the nearest junction before patrolling again. */
   public offRoute = false;
+
+  constructor(
+    /** Which special car this is (its vehicle id), brought out by PoliceReserveSystem; empty for the usual ones. */
+    public readonly reserve = '',
+  ) {
+    super();
+  }
 }
 
 /**
