@@ -238,6 +238,7 @@ export const ContentFormat = {
   StreetRules: 'metro-rush/street-rules',
   CarLamps: 'metro-rush/car-lamps',
   MessageTimes: 'metro-rush/message-times',
+  GateLook: 'metro-rush/gate-look',
   BoostLook: 'metro-rush/boost-look',
   SpottedLook: 'metro-rush/spotted-look',
   RoadSpray: 'metro-rush/road-spray',

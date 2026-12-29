@@ -8,9 +8,13 @@ import {
   StorageDriverType,
 } from '@metro/storage';
 import { AgentVisualSyncSystem, PoliceLightsSystem } from '../ecs/agentVisualSystems';
+import { createGateBarMesh, createGatePostMesh } from '../engine/gateMesh';
+import { GateMarkerSystem } from '../ecs/gateMarkerSystem';
+import { GATE_LOOK } from './content/gateLook';
+import { RaceGateMarks, walledAt } from './raceGateMarks';
 import { HelicopterLookSystem } from '../ecs/helicopterLookSystem';
 import { ActiveComponent, HelicopterComponent, KinematicBodyComponent, RivalBrainComponent, TransformComponent } from '@metro/sim/ecs/components';
-import { CameraRigComponent, MissionBeaconComponent, PlayerVisualComponent, RemoteVehicleComponent } from '../ecs/presentationComponents';
+import { CameraRigComponent, GateMarkerComponent, PlayerVisualComponent, RemoteVehicleComponent } from '../ecs/presentationComponents';
 import { dressRemoteCar, GhostPlaybackSystem, InputSystem, NetworkSyncSystem, RemoteCarLookup, spawnRemoteCar, WebGLRenderSystem } from '../ecs/systems';
 import { AudioEngine, idleDrive, MixerChannel } from '../engine/audio';
 import type { WheelAudioSample } from '../engine/dynamicAudioDsp';
@@ -19,7 +23,6 @@ import { GameInputController } from '../engine/input';
 import { clamp, mat4, quat, vec3 } from '@metro/sim/engine/math';
 import {
   createArrowMesh,
-  createCylinderMesh,
   createVehicleBodyMesh,
   createWheelMesh,
 } from '../engine/mesh';
@@ -173,7 +176,7 @@ export class GameWorld {
   private lastRoamerChallengeStatus: string | null = null;
   private readonly shadowMesh: GPUMesh;
   private readonly arrowMesh: GPUMesh;
-  private readonly beaconMesh: GPUMesh;
+  private readonly gateMeshes: Readonly<Record<'post' | 'bar' | 'finish', GPUMesh>>;
   private readonly playerVisual: PlayerVisualComponent;
 
   private readonly events: GameEvents;
@@ -319,21 +322,21 @@ export class GameWorld {
 
     const remoteBodyMesh = this.renderer.uploadMesh(createVehicleBodyMesh('coupe', [1, 1, 1]));
     this.arrowMesh = this.renderer.uploadMesh(createArrowMesh([1.0, 0.82, 0.14]));
-    this.beaconMesh = this.renderer.uploadMesh(
-      createCylinderMesh(2.4, 0.2, 13.0, 6, [1.0, 0.78, 0.12], [1.0, 0.95, 0.45]),
-    );
-
-    // Mission beacon
-    const beaconItem: RenderItem = {
-      mesh: this.beaconMesh,
-      texture: this.textures.white,
-      worldMatrix: mat4.create(),
-      tint: [1, 0.85, 0.2, 1],
-      boundingCenter: vec3.create(),
-      boundingScale: 1.5,
-      castShadow: false,
-    };
-    this.ecs.addComponent(this.ecs.createEntity(), MissionBeaconComponent, new MissionBeaconComponent(beaconItem));
+    this.gateMeshes = { post: this.renderer.uploadMesh(createGatePostMesh()), bar: this.renderer.uploadMesh(createGateBarMesh(false)), finish: this.renderer.uploadMesh(createGateBarMesh(true)) };
+    // The next checkpoint and the one after it.
+    for (let i = 0; i < 2; i++) {
+      const { post, bar, finish } = this.gateMeshes;
+      const part = (mesh: GPUMesh): RenderItem => ({
+        mesh,
+        texture: this.textures.white,
+        worldMatrix: mat4.create(),
+        tint: [1, 1, 1, 1],
+        boundingCenter: vec3.create(),
+        boundingScale: 1,
+        castShadow: false,
+      });
+      this.ecs.addComponent(this.ecs.createEntity(), GateMarkerComponent, new GateMarkerComponent([part(post), part(post), part(bar)], bar, finish));
+    }
 
     this.missions.onCheckpointCleared = () => {
       this.audio.playCheckpoint(false);
@@ -544,16 +547,17 @@ export class GameWorld {
       },
     );
     this.boostLook = new BoostLookSystem(this.renderer.speedBlur, BOOST_LOOK);
+    const streetFinish = () => {
+      const race = this.sim.getRoamerChallenge();
+      return this.onlineDuel.finish ?? (race?.status === 'active' ? { x: race.finishX, z: race.finishZ } : null);
+    };
     this.renderSystem = new WebGLRenderSystem(
       this.renderer,
       this.camera,
       this.particles,
       this.city,
       this.decals,
-      () => {
-        const race = this.sim.getRoamerChallenge();
-        return this.onlineDuel.finish ?? (race?.status === 'active' ? { x: race.finishX, z: race.finishZ } : null);
-      },
+      streetFinish,
     );
     this.ghostPlayback = new GhostPlaybackSystem(
       {
@@ -624,6 +628,7 @@ export class GameWorld {
       .addRenderSystem(new AgentVisualSyncSystem())
       .addRenderSystem(new PoliceLightsSystem())
       .addRenderSystem(new HelicopterLookSystem())
+      .addRenderSystem(new GateMarkerSystem(new RaceGateMarks(this.city.roadGraph, GATE_LOOK.widestCorner, (x, z) => walledAt(this.city.spatialGrid, x, z)), GATE_LOOK, (x, z) => this.city.groundHeightAt(x, z), streetFinish))
       .addRenderSystem(this.lostWheels)
       .addRenderSystem(this.playerSignals)
       .addRenderSystem(this.boostLook)
@@ -1588,7 +1593,7 @@ export class GameWorld {
     this.remoteBodyMeshes.clear();
     this.renderer.releaseMesh(this.shadowMesh);
     this.renderer.releaseMesh(this.arrowMesh);
-    this.renderer.releaseMesh(this.beaconMesh);
+    for (const mesh of Object.values(this.gateMeshes)) this.renderer.releaseMesh(mesh);
     this.mipStreamer.clear();
     this.renderer.dispose();
   }

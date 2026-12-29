@@ -1,7 +1,7 @@
 import { Component, TransportKind } from '@metro/shared';
 import { vec3, type Vec3 } from '@metro/sim/engine/math';
 import { RaycastVehicle } from '@metro/sim/engine/physics';
-import type { RenderItem } from '../engine/renderer';
+import type { GPUMesh, RenderItem } from '../engine/renderer';
 import { TransformNode } from '@metro/sim/engine/scene';
 import { PlaybackClock, SnapshotBuffer } from '../engine/snapshotBuffer';
 import type { ChaseCameraController } from '../game/chaseCamera';
@@ -189,16 +189,17 @@ export class CameraRigComponent extends Component {
   }
 }
 
-/** The floating checkpoint beacon (client only); the render system places it at the mission's next target. */
-export class MissionBeaconComponent extends Component {
-  public static override readonly typeName = 'MissionBeaconComponent';
-  public readonly beaconItem: RenderItem;
-  public readonly beaconNode: TransformNode = new TransformNode();
+/** One gate over a checkpoint (client only): two posts and the bar between them, placed by `GateMarkerSystem`. */
+export class GateMarkerComponent extends Component {
+  public static override readonly typeName = 'GateMarkerComponent';
   public visible = false;
 
-  constructor(beaconItem: RenderItem) {
+  constructor(
+    public readonly items: readonly [left: RenderItem, right: RenderItem, bar: RenderItem],
+    public readonly plainBar: GPUMesh,
+    public readonly finishBar: GPUMesh,
+  ) {
     super();
-    this.beaconItem = beaconItem;
   }
 }
 

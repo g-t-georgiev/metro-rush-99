@@ -35,7 +35,6 @@ export function runDifficulty(value: unknown): RunDifficulty | null {
   return typeof value === 'string' && Object.hasOwn(OLD_DIFFICULTY, value) ? OLD_DIFFICULTY[value] : null;
 }
 
-/** One time-trial run as the client drove it. */
 /**
  * How cars drive, as a number: raise it with every change that makes an old
  * recording drive differently, so its driver is told why it can't be posted.
@@ -43,6 +42,7 @@ export function runDifficulty(value: unknown): RunDifficulty | null {
  */
 export const DRIVE_RULES = 2;
 
+/** One time-trial run as the client drove it. */
 export interface RunRecordingDTO {
   v: 1;
   /** The `DRIVE_RULES` it was driven by; 1 for recordings that do not say. */

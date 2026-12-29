@@ -31,7 +31,7 @@ import {
 } from '@metro/sim/ecs/components';
 import {
   CameraRigComponent,
-  MissionBeaconComponent,
+  GateMarkerComponent,
   PlayerVisualComponent,
   RemoteVehicleComponent,
   RenderableComponent,
@@ -679,20 +679,17 @@ export class WebGLRenderSystem extends System {
     this.streetFinish = streetFinish;
   }
 
-  /** The beacon over the mission's next target (or active H2H finish) and the arrow over the player's roof. */
-  private poseMissionMarkers(world: ECSWorld, elapsedTime: number): void {
+  /** The arrow over the player's roof, to the mission's next target (or a street race's finish). */
+  private poseTargetArrow(world: ECSWorld, elapsedTime: number): void {
     const players = world.query(PlayerVisualComponent);
-    const beacons = world.query(MissionBeaconComponent);
     const missions = world.getResource(MissionResource);
-    if (players.length === 0 || beacons.length === 0 || !missions) return;
+    if (players.length === 0 || !missions) return;
     const pComp = world.requireComponent(players[0], PlayerVisualComponent);
     const { vehicle } = pComp;
-    const beacon = world.requireComponent(beacons[0], MissionBeaconComponent);
     quat.getForward(this.forwardTmp, vehicle.rotation);
     const hud = missions.manager.getHudState(vehicle.position, this.forwardTmp);
     const camRig = world.getComponent(players[0], CameraRigComponent);
     if (camRig?.controller.isOverridden) {
-      beacon.visible = false;
       pComp.arrowVisible = false;
       return;
     }
@@ -701,14 +698,6 @@ export class WebGLRenderSystem extends System {
         ? hud.targetPosition
         : (this.streetFinish?.() ?? null);
     if (targetPos) {
-      beacon.visible = true;
-      const bob = Math.sin(elapsedTime * 4) * 0.7;
-      vec3.set(beacon.beaconNode.position, targetPos.x, 7.5 + bob, targetPos.z);
-      quat.fromEulerYXZ(beacon.beaconNode.rotation, elapsedTime * 1.8, 0, 0);
-      mat4.fromPositionQuatScale(beacon.beaconItem.worldMatrix, beacon.beaconNode.position, beacon.beaconNode.rotation, { x: 1, y: 1, z: 1 });
-      vec3.copy(beacon.beaconItem.boundingCenter, beacon.beaconNode.position);
-
-      // The floating arrow above the player's roof points at the checkpoint or H2H finish.
       pComp.arrowVisible = true;
       const targetYaw = Math.atan2(vehicle.position.x - targetPos.x, vehicle.position.z - targetPos.z);
       vec3.set(
@@ -721,7 +710,6 @@ export class WebGLRenderSystem extends System {
       mat4.fromPositionQuatScale(pComp.arrowRenderItem.worldMatrix, pComp.arrowNode.position, pComp.arrowNode.rotation, { x: 1, y: 1, z: 1 });
       vec3.copy(pComp.arrowRenderItem.boundingCenter, pComp.arrowNode.position);
     } else {
-      beacon.visible = false;
       pComp.arrowVisible = false;
     }
   }
@@ -789,13 +777,10 @@ export class WebGLRenderSystem extends System {
       pushAll(batches, city.batches);
     }
 
-    this.poseMissionMarkers(world, ctx.elapsedTime);
-    const beacons = world.query(MissionBeaconComponent);
-    for (let i = 0; i < beacons.length; i++) {
-      const b = world.requireComponent(beacons[i], MissionBeaconComponent);
-      if (b.visible) {
-        items.push(b.beaconItem);
-      }
+    this.poseTargetArrow(world, ctx.elapsedTime);
+    for (const id of world.query(GateMarkerComponent)) {
+      const gate = world.requireComponent(id, GateMarkerComponent);
+      if (gate.visible) pushAll(items, gate.items);
     }
 
     // Blob shadows only where the sun's shadow map is off (low quality).

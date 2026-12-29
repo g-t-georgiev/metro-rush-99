@@ -1,0 +1,14 @@
+{
+  "$schema": "../../schema/gate-look.schema.json",
+  "format": "metro-rush/gate-look",
+  "version": 1,
+  "id": "default",
+  "clearM": 5.4,
+  "barM": 1.1,
+  "postM": 0.4,
+  "widestCorner": 1.5,
+  "glow": 0.5,
+  "next": {"color": [1, 0.75, 0.16], "opacity": 1},
+  "after": {"color": [1, 0.75, 0.16], "opacity": 0.4},
+  "finish": {"color": [1, 1, 1], "opacity": 1}
+}
