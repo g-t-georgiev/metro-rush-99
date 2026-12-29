@@ -65,7 +65,7 @@ export function MissionNotes({ layout }: { layout: HudLayout }) {
               : FAIL_TEXT[mission.failReason ?? 'time']}
           </div>
           {won && <SmallGoalLines mission={mission} />}
-          {mission.setup && won && <div>Your own race, so no win for the garage</div>}
+          {(mission.setup || mission.own) && won && <div>Your own race, so no win for the garage</div>}
           {stickShiftMode && mission.status === 'completed' && engineHealth >= 80 && overRevEvents <= 2 && <div className="hud-accent">Clean shift bonus</div>}
           <div className="hud-actions">
             <NoteButton onClick={() => world?.restartMission()}>Retry</NoteButton>

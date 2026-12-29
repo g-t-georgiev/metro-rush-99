@@ -1,5 +1,5 @@
+import { putCar } from '../putCar';
 import { ECSWorld } from '@metro/shared';
-import { vec3 } from '../../engine/math';
 import type { StaticCollider } from '../../engine/physics';
 import type { CitySim } from '../../game/citySim';
 import { pickCatchUpSpot, PatrolPose } from '../../game/policeTactics';
@@ -33,14 +33,7 @@ export class UnseenStreets {
 
   /** Puts a car there, already going at `speedMs`. */
   public place(kin: KinematicBodyComponent, spot: PatrolPose, speedMs: number): void {
-    const { body } = kin;
-    vec3.set(body.position, spot.x, spot.y + (body.rideHeight ?? 0.65), spot.z);
-    vec3.set(body.velocity, -Math.sin(spot.headingRad) * speedMs, 0, -Math.cos(spot.headingRad) * speedMs);
-    body.headingRad = spot.headingRad;
-    body.stunTimer = 0;
-    kin.reverseSec = 0;
-    kin.wedgedSec = 0;
-    kin.capturePrev();
+    putCar(kin, spot, speedMs);
   }
 
   /** The same for one that is after the player from there on. */

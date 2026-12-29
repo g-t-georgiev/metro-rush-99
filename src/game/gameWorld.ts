@@ -57,6 +57,7 @@ import { ReplayCameraDirector, ReplayCameraMode, ReplayShotKind } from '@metro/s
 import { Simulation } from '@metro/sim/sim/Simulation';
 import { GarageSettingsService } from './services/GarageSettings';
 import { BestRunStore } from './services/BestRunStore';
+import { OwnRaces } from './services/OwnRaces';
 import { isPlaytestUrl } from './content/playtest';
 import { ProgressionService } from './services/ProgressionService';
 import { DEFAULT_SETTINGS, SettingsService, WorldSettings } from './services/SettingsService';
@@ -224,6 +225,8 @@ export class GameWorld {
   private readonly ghostPlayback: GhostPlaybackSystem;
   /** Time trials against ghosts, for the leaderboards (roadmap 3.7). */
   public readonly timeTrial: TimeTrialSession;
+  /** The races the player drew in this city. */
+  public readonly ownRaces: OwnRaces;
   private readonly standings = new RaceStandings();
   private lastGhostChoice: GhostChoice | null = null;
   private stepsSinceInputSend = 0;
@@ -373,10 +376,13 @@ export class GameWorld {
       if (news.state === 'done') this.audio.playCheckpoint(false);
       this.events.emit('SMALL_GOAL', news);
     };
-    // A play-test drives a level that is still being drawn.
-    if (typeof window === 'undefined' || !isPlaytestUrl(window.location.search)) {
-      this.missions.saveBestRuns(new BestRunStore(() => timeTrialTrack(getLevel(this.citySelection.levelId))));
-    }
+    // A play-test drives a level that is still being drawn: nothing of it is kept.
+    const track = timeTrialTrack(getLevel(this.citySelection.levelId));
+    const playtest = typeof window !== 'undefined' && isPlaytestUrl(window.location.search);
+    if (!playtest) this.missions.saveBestRuns(new BestRunStore(() => track));
+    const { levelId } = this.citySelection;
+    this.ownRaces = playtest ? new OwnRaces(levelId, this.city.roadGraph, null) : new OwnRaces(levelId, this.city.roadGraph);
+    this.missions.ownRace = (id) => this.ownRaces.mission(id);
     this.missions.onChosen = (mission) => this.settings.setRaceWeather(mission.setup?.weather ?? null);
     this.missions.resumeAt = (mission) => this.progression.nextStep(mission);
     this.missions.onStepCompleted = (done, next) => {
@@ -389,8 +395,8 @@ export class GameWorld {
       this.audio.playCheckpoint(true);
       this.events.emit('MISSION_COMPLETED', { missionId: mission.id, kind: mission.kind, elapsedSec, wonRace });
       this.announcer.finished(wonRace, elapsedSec);
-      // A race as the player wants it could be made easier: only the standard one counts.
-      if (wonRace && !mission.setup) {
+      // A race as the player wants it, or one they drew, could be made easier: only the city's standard ones count.
+      if (wonRace && !mission.setup && !mission.own) {
         this.progression.recordWin(mission.id, mission.kind);
         this.progression.forgetSteps(mission.id);
         const reached = this.missions.smallGoals().filter(({ state }) => state === 'done');
@@ -1844,11 +1850,17 @@ export class GameWorld {
     return options && this.prediction ? { ...options, weather: [] } : options;
   }
 
+  /** A server that drives the cars only knows the starts of the city's own events. */
+  public get canDriveOwnRaces(): boolean {
+    return !this.prediction && !this.onlineRace.racing;
+  }
+
   /**
    * Starts an event or mission; one of several steps where the player left off, unless `over` asks for the first again.
    * `setup`: a race as the player wants it, else the standard one.
    */
   public startMission(id: string, over = false, setup?: RaceSetup): void {
+    if (this.missions.find(id)?.own && !this.canDriveOwnRaces) return;
     if (over) this.progression.forgetSteps(id);
     if (this.replayPlayer) this.exitReplayTheatre();
     this.timeTrial.stop();
@@ -1863,7 +1875,7 @@ export class GameWorld {
    * and say so. Returns false when no car of the class is unlocked.
    */
   private fitCarToMission(missionId: string): boolean {
-    const mission = this.missions.list().find((m) => m.id === missionId);
+    const mission = this.missions.find(missionId);
     const carClass = mission?.carClass;
     if (!carClass || vehicleFitsClass(this.activeVehicleId, carClass)) return true;
     const car = rosterOfClass(carClass).find((v) => this.isVehicleUnlocked(v.id));

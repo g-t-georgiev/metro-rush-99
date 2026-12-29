@@ -4,7 +4,7 @@ import { listLevels } from '@metro/sim/game/content/levels';
 import { DifficultyButtons } from './DifficultyButtons';
 import { CITY_MISSIONS, MissionDefinition, MissionKind } from '@metro/sim/game/missions';
 import { CAR_CLASS_LABELS } from '@metro/sim/game/vehicles';
-import { Film, Library, Flag, LogOut, MapPin, Play, RotateCcw, SkipForward } from 'lucide-react';
+import { Film, Flag, Library, LogOut, MapPin, Pencil, Play, RotateCcw, Route, SkipForward, Trash2 } from 'lucide-react';
 import { useGameEvent, useGameHost, useGameWorld } from '../../hooks';
 import type { CityMapLayout } from '../../game/cityBuilder';
 import { LeaderboardPanel } from './LeaderboardPanel';
@@ -12,6 +12,7 @@ import { LevelPacksPanel, useLevelPacksRevision } from './LevelPacksPanel';
 import { useTelemetry } from '../useTelemetry';
 import { raceSetup, type RaceSetup } from '@metro/sim/game/raceSetup';
 import { smallGoalWords } from '../smallGoalWords';
+import { faultWords } from './raceDraft';
 import { RaceSetupPanel } from './RaceSetupPanel';
 
 /** The two pages there are of what a city has to do: races and shows, and jobs that tell what to do. */
@@ -53,7 +54,8 @@ function CoursePreviewMap({ layout, mission }: { layout: CityMapLayout | undefin
   const viewSize = half * 2;
 
   const routePoints = useMemo(() => {
-    const pts = [mission.spawn, ...mission.checkpoints];
+    // One drawn by the player knows its roads.
+    const pts = mission.roads?.flat() ?? [mission.spawn, ...mission.checkpoints];
     return pts.map((p) => `${p.x},${p.z}`).join(' ');
   }, [mission]);
 
@@ -150,7 +152,7 @@ function CoursePreviewMap({ layout, mission }: { layout: CityMapLayout | undefin
 }
 
 /** The city's events or its missions, and the city itself. */
-export function EventsPage({ page, onDrive, onReplays }: { page: EventsPageKind; onDrive: () => void; onReplays: () => void }) {
+export function EventsPage({ page, onDrive, selected, onMakeRace, onReplays }: { page: EventsPageKind; onDrive: () => void; selected: string | null; onMakeRace: (editId: string | null) => void; onReplays: () => void }) {
   const host = useGameHost();
   const world = useGameWorld();
   useLevelPacksRevision();
@@ -175,8 +177,12 @@ export function EventsPage({ page, onDrive, onReplays }: { page: EventsPageKind;
   const missions = useMemo(() => all.filter((m) => kinds.some((k) => k.id === m.kind)), [all, kinds]);
   const levels = listLevels();
 
-  const [modeFilter, setModeFilter] = useState<'all' | MissionKind>('all');
-  const [selectedId, setSelectedId] = useState<string>(t.missionId);
+  const [modeFilter, setModeFilter] = useState<'all' | 'own' | MissionKind>('all');
+  const [selectedId, setSelectedId] = useState<string>(selected ?? t.missionId);
+  const ownRaces = page === 'events' && (modeFilter === 'all' || modeFilter === 'own') ? (world?.ownRaces.list() ?? []) : [];
+  /** The one of the player's own races asked about before it is deleted. */
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const [, redraw] = useState(0);
   /** Races the player set up, by mission: until the menu closes, or the one being driven. */
   const [setups, setSetups] = useState<Readonly<Record<string, RaceSetup | null>>>({});
 
@@ -185,13 +191,16 @@ export function EventsPage({ page, onDrive, onReplays }: { page: EventsPageKind;
     [missions, modeFilter],
   );
 
-  const previewMission = filtered.find((m) => m.id === selectedId) ?? missions.find((m) => m.id === selectedId) ?? filtered[0] ?? missions[0];
+  const ownPicked = ownRaces.find((r) => r.id === selectedId) ?? (modeFilter === 'own' ? ownRaces[0] : undefined);
+  const ownPlan = ownPicked && world?.ownRaces.plan(ownPicked.id);
+  const previewMission = ownPicked ? (ownPlan?.mission ?? undefined) : modeFilter === 'own' ? undefined : filtered.find((m) => m.id === selectedId) ?? missions.find((m) => m.id === selectedId) ?? filtered[0] ?? missions[0];
 
   const options = (previewMission && world?.raceOptions(previewMission)) ?? null;
   const setupOf = (id: string): RaceSetup | null => setups[id] ?? (id in setups || id !== t.missionId ? null : t.setup);
   const stages = previewMission?.stages;
   const begun = !!stages?.some((s) => world?.progression.isStepDone(s.id, s.stage!.id));
   const launch = (id: string, over = false) => {
+    if (world?.missions.find(id)?.own ? !world.canDriveOwnRaces : ownRaces.some((r) => r.id === id)) return;
     world?.startMission(id, over, setupOf(id) ?? undefined);
     onDrive();
   };
@@ -271,7 +280,7 @@ export function EventsPage({ page, onDrive, onReplays }: { page: EventsPageKind;
 
       {/* Mode Filters */}
       <div className="flex gap-1 overflow-x-auto pb-1 text-[11px]">
-        {missions.length > 0 && [{ id: 'all' as const, label: 'All' }, ...kinds].map((f) => (
+        {missions.length > 0 && [{ id: 'all' as const, label: 'All' }, ...kinds, ...(page === 'events' ? [{ id: 'own' as const, label: 'Yours' }] : [])].map((f) => (
           <button
             key={f.id}
             type="button"
@@ -360,13 +369,63 @@ export function EventsPage({ page, onDrive, onReplays }: { page: EventsPageKind;
         </div>
       )}
 
+      {ownPicked && (
+        <div className="space-y-2 border border-white/10 bg-slate-900/80 p-2.5 text-xs" data-testid="own-race">
+          {ownPlan?.fault && <p className="text-amber-300">This race cannot be driven any more: {faultWords(ownPlan.fault, ownPicked)}</p>}
+          {world && !world.canDriveOwnRaces && <p className="text-amber-300">Not in this room: the server only knows the city's own events.</p>}
+          <p className="leading-snug text-slate-400">You drew this race. It counts toward nothing in the garage, only for your own best time.</p>
+          <div className="flex flex-wrap gap-1.5">
+            <RunButton icon={<Pencil className="h-3.5 w-3.5" />} label="Change it" onClick={() => onMakeRace(ownPicked.id)} />
+            <RunButton
+              icon={<Trash2 className="h-3.5 w-3.5" />}
+              label={deleting === ownPicked.id ? 'Yes, delete it' : 'Delete'}
+              onClick={() => {
+                if (deleting === ownPicked.id) world?.ownRaces.remove(ownPicked.id);
+                setDeleting(deleting === ownPicked.id ? null : ownPicked.id);
+                redraw((n) => n + 1);
+              }}
+            />
+          </div>
+        </div>
+      )}
+
       {/* Time trials and the leaderboard, for races */}
-      {previewMission && isRaceMission(previewMission) && (
+      {previewMission && !previewMission.own && isRaceMission(previewMission) && (
         <LeaderboardPanel missionId={previewMission.id} onStarted={onDrive} />
       )}
       </div>
 
       <div className="space-y-1.5">
+        {page === 'events' && (
+          <button
+            type="button"
+            onClick={() => onMakeRace(null)}
+            className="flex min-h-11 w-full cursor-pointer items-center gap-2 border border-dashed border-amber-400/60 bg-slate-900/70 px-3 text-left text-xs font-semibold text-amber-300 hover:border-amber-300 hover:text-amber-200"
+          >
+            <Route className="h-4 w-4 shrink-0" />
+            {world?.ownRaces.draft && world.ownRaces.draft.id === null && world.ownRaces.draft.stops.length > 0 ? 'Go on drawing your race' : 'Make a race: draw it on the map'}
+          </button>
+        )}
+        {ownRaces.map((r) => (
+          <div
+            key={r.id}
+            onClick={() => setSelectedId(r.id)}
+            onDoubleClick={() => launch(r.id)}
+            className={`flex w-full cursor-pointer items-center justify-between gap-2 border px-3 py-2 text-left transition-colors ${
+              ownPicked === r ? 'border-amber-400 bg-amber-500/15 text-white' : r.id === t.missionId ? 'border-emerald-400/50 bg-emerald-500/10 text-slate-100' : 'border-white/10 bg-slate-900/70 text-slate-300 hover:border-white/30'
+            }`}
+          >
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 text-xs font-semibold">
+                <span className="truncate">{r.title}</span>
+                {r.id === t.missionId && <span className="text-[10px] font-bold text-emerald-400">ACTIVE</span>}
+              </div>
+              <p className="mt-0.5 truncate text-[11px] text-slate-400">Your own race</p>
+            </div>
+            <span className="shrink-0 font-mono-tabular text-[11px] text-amber-400">{r.loop ? `${r.laps} Laps` : 'No limit'}</span>
+          </div>
+        ))}
+        {modeFilter === 'own' && ownRaces.length === 0 && <p className="text-xs text-slate-400">You have not made a race in this city yet.</p>}
         {missions.length === 0 && <p className="text-xs text-slate-400">This city has no {page} yet.</p>}
         {filtered.map((m) => {
           const isPreview = previewMission?.id === m.id;

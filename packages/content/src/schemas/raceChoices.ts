@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ContentFormat, WEATHERS } from '../kinds';
-import { header, Unit } from './common';
+import { header, Positive, Unit } from './common';
 
 const choices = (most: number) =>
   z
@@ -13,6 +13,24 @@ export const RaceChoices = z.strictObject({
   ...header(ContentFormat.RaceChoices),
   laps: choices(20).describe('laps offered on a circuit, besides its own number'),
   opponents: choices(7).describe('opponents offered, besides the usual number, as far as the city has drivers'),
+  own: z
+    .strictObject({
+      stops: z.number().int().min(2).max(30).describe('start, checkpoints and finish together, at most'),
+      snapM: Positive.describe('a tap on the map means the nearest junction, no further off than this, m'),
+      apartM: Positive.describe('from one stop to the next at least this, as the crow flies, m'),
+      mostM: Positive.describe('no longer than this over all laps, m'),
+      laps: z.number().int().min(1).max(20).describe('laps of a loop before the player chooses'),
+      kept: z.number().int().min(1).max(200).describe('races kept for each city'),
+      grid: z
+        .strictObject({
+          behindM: Positive.describe('straight road behind the first car, for the others, m'),
+          aheadM: Positive.describe('and ahead of it, m'),
+          withinM: Positive.describe('all of it no further than this from the start, along the road, m'),
+          roadM: Positive.describe('and the road at least this wide, m'),
+        })
+        .describe('where the cars line up'),
+    })
+    .describe('races the player draws on the map'),
   weatherGrip: z.record(z.enum(WEATHERS), Unit.min(0.35)).describe('how much of their grip tires keep in each weather'),
 });
 export type RaceChoices = z.infer<typeof RaceChoices>;

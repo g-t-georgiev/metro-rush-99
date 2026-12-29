@@ -317,7 +317,7 @@ skill says something else, these rules win:
   drives `stoppingInputs`. `game/menuLock.ts` says when there is no car change,
   repair or fast travel (an event, a police chase); `GameWorld` refuses them
   then and `LockNote` says why. `menu/mapView.ts` (pure) turns places into
-  points of the big map and back. Test tools (theme, time, weather, traffic,
+  points of the big map and back; `cityMapDrawing.ts` draws the city on it and `useMapCamera.ts` moves it (Map page and race maker). Test tools (theme, time, weather, traffic,
   editor link, every car) show only with `DEV_TOOLS` (`config/runtime.ts`):
   development, or a build made with `VITE_DEV_TOOLS=1`, as the Pages previews
   of every branch but `main` are. Without them a city
@@ -451,6 +451,13 @@ skill says something else, these rules win:
   chosen weather lies over the setting (`SettingsService.setRaceWeather`) and takes the same grip from the player, rivals
   and police. What is on offer, and the grip in each weather, is `content/catalog/raceChoices/default.json` (format
   `metro-rush/race-choices`).
+  A race the player draws on the map (`packages/sim/src/game/ownRace.ts`: junctions on the ground, `planOwnRace` gives
+  the mission or what is wrong) is a `checkpoint` mission with `own`: no win, no small goals, leaderboard, time trial or
+  online race, and not where the server drives the cars (`GameWorld.canDriveOwnRaces`). It is in no list:
+  `MissionManager.find` asks `ownRace` for it, so look events up with `find`, never in `list()`. It races along its `roads`,
+  the very ones drawn, not a route worked out again. Its id is its route, so its best time goes with that.
+  `services/OwnRaces.ts` keeps them on the device by city; `menu/RaceMaker.tsx` draws them (`raceDraft.ts`, pure). The limits
+  are `own` in the race choices.
   Small goals (`smallGoals` of a mission: more to try, never needed for the win) are one judge per type in
   `packages/sim/src/game/mission/smallGoals.ts`, reading what a run counts anyway (`MissionCounters`, so a rewind puts them
   back). The type is what a finished one is saved under (`ProgressionService.recordSmallGoals`), kept only with a win of the
@@ -584,7 +591,7 @@ skill says something else, these rules win:
   easy, `professional` is hard).
   The line rivals drive in an open race is `raceLine` (`packages/sim/src/sim/raceLine.ts`):
   the course's roads, a loop as wide as the asphalt allows where they turn back at a gate,
-  and the road on past the finish, where `rollOut` parks those who are done, first ones furthest.
+  lap after lap, and the road on past the finish, where `rollOut` parks those who are done, first ones furthest.
   How the police notice, chase, lose and look for the player is
   `content/catalog/police/default.json` (format `metro-rush/police-tuning`,
   read as `POLICE_TUNING`): put their numbers there. A chase lasts as long as
@@ -713,6 +720,8 @@ skill says something else, these rules win:
   `standing` numbers of the racer tuning). Cars that race on are passed by
   `evaluateRibbonOvertake`, which must not see a standing one: with two minds about the
   side the rival drives straight into it.
+  `ecs/rivals/rivalRecovery.ts` puts a rival that gets no further (beside a ramp it missed) back on the line, only unseen;
+  its numbers are `race.lost` in the racer tuning.
   `game/junctions.ts` lays out each junction from its roads' real widths and
   angles: where a road's mouth is, its crossing (`roadCrosswalks`) and where
   cars stop (`approachOf`). The paint, the walkers, traffic and patrols all

@@ -274,6 +274,7 @@ export class Simulation {
     this.traffic.frameBudgetScale = frameBudgetScale;
     this.roamers.frustum = frustum;
     this.police.frustum = frustum;
+    this.rivals.recovery.frustum = frustum;
     this.pedestrians.frustum = frustum;
     this.roamers.frameBudgetScale = frameBudgetScale;
   }

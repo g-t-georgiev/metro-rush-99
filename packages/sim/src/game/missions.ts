@@ -76,6 +76,10 @@ export interface MissionDefinition {
   stages?: readonly MissionDefinition[];
   /** Which step this is, on one of those `stages`. */
   stage?: StageInfo;
+  /** A race the player drew on the map (`ownRace.ts`): no win, no leaderboard, not online. */
+  own?: boolean;
+  /** The roads it leads along, leg by leg, where they are laid down (`CourseMission`). */
+  roads?: ReadonlyArray<ReadonlyArray<{ x: number; z: number }>>;
   /** What the player chose differently from the race as it is in the level (`withSetup`). */
   setup?: RaceSetup;
   /** Its blocks as written, where they don't follow from the fields above. */
@@ -153,6 +157,8 @@ export interface MissionHudState {
   kind: MissionKind;
   /** What the player chose for this race, if anything; it counts as no win then. */
   setup: RaceSetup | null;
+  /** A race the player drew: no win either. */
+  own: boolean;
   /** Whether it can be proposed as an online race. */
   racesOnline: boolean;
   status: 'idle' | 'active' | 'completed' | 'failed';
@@ -225,7 +231,7 @@ export function playerStartedDriving(throttle: number, forwardSpeedMs: number): 
 }
 
 /** Height the car is dropped at over a mission's start marker. */
-const SPAWN_HEIGHT_M = 0.85;
+export const SPAWN_HEIGHT_M = 0.85;
 /** Trigger radius for a checkpoint marker that gives none. */
 export const DEFAULT_CHECKPOINT_RADIUS_M = MISSION_RULES.checkpointRadiusM;
 
@@ -337,6 +343,10 @@ export class MissionManager {
   public readonly freeRoam: MissionDefinition;
   /** Everything there is to do in the city, in the level's order. */
   private readonly events: readonly MissionDefinition[];
+  /** Finds a race the player drew in this city by its id. */
+  public ownRace: ((id: string) => MissionDefinition | null) | null = null;
+  /** The one last started: it can be rewound or started again also when it was deleted meanwhile. */
+  private ownDriven: MissionDefinition | null = null;
   /** The event being driven or just over (the step of it, where it has several), else `freeRoam`. */
   private current: MissionDefinition;
   /** The one last started, for the next to follow on. */
@@ -454,6 +464,11 @@ export class MissionManager {
     return this.events;
   }
 
+  /** An event by its id, the player's own races among them. */
+  public find(id: string): MissionDefinition | undefined {
+    return this.events.find((m) => m.id === id) ?? this.ownRace?.(id) ?? (this.ownDriven?.id === id ? this.ownDriven : undefined);
+  }
+
   public getCurrentMission(): MissionDefinition {
     return this.current;
   }
@@ -477,19 +492,21 @@ export class MissionManager {
 
   /** `setup`: a race as the player wants it (`raceSetup`); left out, as it is in the level. */
   public startMissionById(id: string, currentPropsSmashed: number, setup?: RaceSetup): MissionDefinition {
-    this.goTo(this.events.findIndex((m) => m.id === id), undefined, setup);
+    this.goTo(this.find(id), undefined, setup);
     return this.restartCurrentMission(currentPropsSmashed);
   }
 
   public cycleMission(currentPropsSmashed: number): MissionDefinition {
-    this.goTo(this.events.length === 0 ? -1 : (this.lastEvent + 1) % this.events.length);
+    this.goTo(this.events[(this.lastEvent + 1) % this.events.length]);
     return this.restartCurrentMission(currentPropsSmashed);
   }
 
   /** Makes an event the current one; none is free roam. */
-  private goTo(event: number, stepId?: string, setup?: RaceSetup): void {
-    const mission = this.events[event] ?? this.freeRoam;
-    if (event >= 0) this.lastEvent = event;
+  private goTo(event: MissionDefinition | undefined, stepId?: string, setup?: RaceSetup): void {
+    const mission = event ?? this.freeRoam;
+    const listed = this.events.indexOf(mission);
+    if (listed >= 0) this.lastEvent = listed;
+    if (mission.own) this.ownDriven = mission;
     const { stages } = mission;
     if (setup) {
       // A rewind comes back to the same race: its course is known.
@@ -532,7 +549,7 @@ export class MissionManager {
   /** The player tries again: from the start, or from that of the step they failed. A mission done to the end begins anew. */
   public retry(currentPropsSmashed: number): MissionDefinition {
     const { id, stage } = this.current;
-    if (stage && this.status === 'completed') this.goTo(this.events.findIndex((m) => m.id === id));
+    if (stage && this.status === 'completed') this.goTo(this.find(id));
     return this.restartCurrentMission(currentPropsSmashed);
   }
 
@@ -594,8 +611,8 @@ export class MissionManager {
   }
 
   public restore(s: MissionProgressSnapshot): void {
-    const event = this.events.findIndex((m) => m.id === s.missionId);
-    if (event < 0 && s.missionId !== this.freeRoam.id) return;
+    const event = this.find(s.missionId);
+    if (!event && s.missionId !== this.freeRoam.id) return;
     this.goTo(event, s.stepId, s.setup);
     this.status = s.status;
     this.failReason = s.failReason ?? (s.status === 'failed' ? 'time' : null);
@@ -795,6 +812,7 @@ export class MissionManager {
       title: mission.title,
       kind: mission.kind,
       setup: mission.setup ?? null,
+      own: mission.own ?? false,
       racesOnline: racesOnline(mission),
       status: this.status,
       failReason: this.failReason,

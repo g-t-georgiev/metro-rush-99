@@ -6,6 +6,7 @@ import { GaragePage } from './garage/GaragePage';
 import { MapPage } from './MapPage';
 import { OnlineNote } from './OnlineNote';
 import { OnlinePage } from './OnlinePage';
+import { RaceMaker } from './RaceMaker';
 import { ReplaysPage } from './ReplaysPage';
 import { SettingsPage } from './SettingsPage';
 import { menuHeaderPx } from './menuLayout';
@@ -37,6 +38,12 @@ export function GameMenu({ page, onPage, onDrive, touchEnabled, onToggleTouch }:
   const header = menuHeaderPx(stage);
   /** The kept replays, in place of the Events page. */
   const [replays, setReplays] = useState(false);
+  /** The race being drawn on the Events page: a saved one by its id, null for a new one. */
+  const [making, setMaking] = useState<{ editId: string | null } | null>(null);
+  /** The one just saved, to show. */
+  const [madeId, setMadeId] = useState<string | null>(null);
+  const maker = page === 'events' ? making : null;
+  const fills = page === 'map' || maker !== null;
   return (
     <div
       role="dialog"
@@ -52,6 +59,7 @@ export function GameMenu({ page, onPage, onDrive, touchEnabled, onToggleTouch }:
             type="button"
             onClick={() => {
               setReplays(false);
+              setMaking(null);
               onPage(id);
             }}
             aria-current={page === id ? 'page' : undefined}
@@ -73,14 +81,26 @@ export function GameMenu({ page, onPage, onDrive, touchEnabled, onToggleTouch }:
           Drive
         </button>
       </nav>
-      <div key={page} className={`min-h-0 flex-1 ${page === 'map' ? '' : 'overflow-y-auto overscroll-contain'}`} style={{ touchAction: page === 'map' ? undefined : 'pan-y' }}>
+      <div key={page} className={`min-h-0 flex-1 ${fills ? '' : 'overflow-y-auto overscroll-contain'}`} style={{ touchAction: fills ? undefined : 'pan-y' }}>
         {page === 'map' ? (
           <MapPage onDrive={onDrive} />
+        ) : maker ? (
+          <RaceMaker
+            key={maker.editId}
+            editId={maker.editId}
+            onDrive={onDrive}
+            onClose={(saved) => {
+              if (saved) setMadeId(saved);
+              setMaking(null);
+            }}
+          />
         ) : (
           <div className="mx-auto h-full max-w-[1440px] p-3 stage-md:p-5">
             <OnlineNote />
             {page === 'events' && replays && <ReplaysPage onClose={() => setReplays(false)} onDrive={onDrive} />}
-            {((page === 'events' && !replays) || page === 'missions') && <EventsPage page={page} onDrive={onDrive} onReplays={() => setReplays(true)} />}
+            {((page === 'events' && !replays) || page === 'missions') && (
+              <EventsPage page={page} onDrive={onDrive} selected={madeId} onMakeRace={(editId) => setMaking({ editId })} onReplays={() => setReplays(true)} />
+            )}
             {page === 'garage' && <GaragePage />}
             {page === 'online' && <OnlinePage />}
             {page === 'settings' && <SettingsPage touchEnabled={touchEnabled} onToggleTouch={onToggleTouch} />}
