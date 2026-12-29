@@ -294,6 +294,8 @@ const SIGNAL_CURB_CLEARANCES_M = [3.2, SIGNAL_CURB_CLEARANCE_M];
 const SIGNAL_POST_HEIGHT_M = 6.8;
 /** How far back from the junction a light may stand when its corner has no room. */
 const SIGNAL_SET_BACK_M = 30;
+/** A light serves a road whose drivers see it no more than 40 degrees from the side. */
+const SIGNAL_FACES_COS = Math.cos((40 * Math.PI) / 180);
 /** A fixed bridge deck runs from just under the road to this height. */
 const BRIDGE_DECK_TOP_M = 0.6;
 /** Drawbridge leaves are drawn and posed from this height. */
@@ -781,10 +783,12 @@ export function* bakeLevelSteps(level: Level, catalog: ContentCatalog): Steps<Ci
     signalPosts.push(post);
     baseColliders.push(post);
   };
+  /** Whether those who come by this road look at the light's front. */
+  const facesRoad = (h: Readonly<SignalHead>, road: Readonly<{ ux: number; uz: number }>): boolean => Math.sin(h.yawRad ?? 0) * road.ux + Math.cos(h.yawRad ?? 0) * road.uz > SIGNAL_FACES_COS;
   for (const node of nodes) {
     if (!isSignalized(node)) continue;
     yield { part: 'streets', done: 0.4 + (node.id / nodes.length) * 0.4 };
-    const legs: Array<{ dirX: number; dirZ: number; angle: number; halfWidth: number; axis: SignalAxis }> = [];
+    const legs: Array<{ dirX: number; dirZ: number; angle: number; halfWidth: number; axis: SignalAxis; leadsIn: boolean }> = [];
     for (const nbrId of node.neighbors) {
       const nbr = nodes[nbrId];
       if (!nbr || (nbr.y ?? 0) > DECK_MIN_Y_M) continue;
@@ -801,11 +805,12 @@ export function* bakeLevelSteps(level: Level, catalog: ContentCatalog): Steps<Ci
         angle: Math.atan2(dirX, dirZ),
         halfWidth: edge?.halfWidth ?? ROAD_HALF_WIDTH_M,
         axis: travelAxis(dirX, dirZ, node.axisRad ?? 0),
+        leadsIn: !(edge?.oneWay && edge.a === node.id),
       });
     }
     legs.sort((a, b) => a.angle - b.angle);
 
-    const had = signalHeads.length;
+    let cornerFree = false;
     for (let i = 0; legs.length >= 3 && i < legs.length; i++) {
       const eA = legs[i];
       const eB = legs[(i + 1) % legs.length];
@@ -837,17 +842,21 @@ export function* bakeLevelSteps(level: Level, catalog: ContentCatalog): Steps<Ci
         const x = node.x + px * reach;
         const z = node.z + pz * reach;
         if (!postFits(x, z)) continue;
-        addSignalHead(node, eA.axis, x, z, Math.atan2(eA.dirX, eA.dirZ));
+        cornerFree = true;
+        // Nobody comes by a road that traffic only leaves by: a light there would face away from everyone.
+        if (eA.leadsIn) addSignalHead(node, eA.axis, x, z, Math.atan2(eA.dirX, eA.dirZ));
         break;
       }
     }
-    // Every road in needs a light its drivers can see: with no room at the corner, a post beside the road a little way back.
-    // (A small junction with no light at all is better off without: see below.)
-    if (signalHeads.length === had && node.neighbors.length < 4) continue;
+    // Every road in needs a light that faces its drivers: with no room at the corner, or none there, a post beside the road
+    // a little way back. (A small junction with no free corner at all is better off without: see below.)
+    if (!cornerFree && node.neighbors.length < 4) continue;
     for (const road of legRoads.get(node.id) ?? []) {
       if (road.edge.oneWay && road.edge.a === node.id) continue;
       const axis = travelAxis(road.ux, road.uz, node.axisRad ?? 0);
-      if (signalHeads.some((h) => h.node === node && h.axis === axis)) continue;
+      // On a link too short to wait on nobody stops, so it needs none, unless the junction would have no light at all.
+      if (approachOf({ approaches }, road.to, node.id)?.stopM === Infinity && signalHeads.some((h) => h.node === node)) continue;
+      if (signalHeads.some((h) => h.node === node && facesRoad(h, road))) continue;
       const yaw = Math.atan2(road.ux, road.uz);
       const place = (cx: number, cz: number, ux: number, uz: number, off: number): boolean => {
         const x = cx + uz * off;

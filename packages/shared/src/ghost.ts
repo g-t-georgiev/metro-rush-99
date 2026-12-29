@@ -39,8 +39,9 @@ export function runDifficulty(value: unknown): RunDifficulty | null {
  * How cars drive, as a number: raise it with every change that makes an old
  * recording drive differently, so its driver is told why it can't be posted.
  * 2: dents pull the steering.
+ * 3: traffic light posts stand elsewhere on one-way streets.
  */
-export const DRIVE_RULES = 2;
+export const DRIVE_RULES = 3;
 
 /** One time-trial run as the client drove it. */
 export interface RunRecordingDTO {
