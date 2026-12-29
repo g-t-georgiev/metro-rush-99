@@ -1,3 +1,4 @@
+import type { HelicopterComponent } from '../ecs/components';
 import type { DriveInputs } from '../engine/input/types';
 import { clamp, lerp, quat, Quat, vec3, Vec3 } from '../engine/math';
 import {
@@ -34,6 +35,7 @@ import {
   unpackUint8Unit,
   unpackUint8WrappedAngle,
 } from './replayCodec';
+import { noteHelicopter, ReplayHelicopterKey, showHelicopterAt } from './replayHelicopter';
 
 export const MAX_REPLAY_CARS = 20;
 export const MIN_REPLAY_HZ = 10;
@@ -160,6 +162,7 @@ export interface RaceReplayRecording {
   readonly durationSec: number;
   readonly inputs: readonly number[];
   readonly events: readonly ReplayEventRecord[];
+  readonly helicopter: readonly ReplayHelicopterKey[];
   readonly rawCarFrameCount: number;
 }
 
@@ -283,6 +286,7 @@ export class RaceReplayRecorder {
   private readonly frameTimes: number[] = [];
   private readonly roster: ReplayCarRosterEntry[] = [];
   private readonly events: ReplayEventRecord[] = [];
+  private readonly helicopter: ReplayHelicopterKey[] = [];
   private readonly inputs: number[] = [];
   private readonly prevCache: SlotQuantCache[];
 
@@ -339,6 +343,7 @@ export class RaceReplayRecorder {
       });
     }
     this.events.length = 0;
+    this.helicopter.length = 0;
     this.inputs.length = 0;
     for (let i = 0; i < MAX_REPLAY_CARS; i++) {
       this.prevCache[i].valid = false;
@@ -380,6 +385,12 @@ export class RaceReplayRecorder {
       return;
     }
     this.inputs.push(1, t, b, s, bits);
+  }
+
+  /** The police helicopter is no car and takes no slot. */
+  public recordHelicopter(worldTimeSec: number, h: Readonly<HelicopterComponent>): void {
+    const relTime = Math.max(0, worldTimeSec - this.startTimeSec);
+    if (this.recording && relTime <= MAX_REPLAY_DURATION_SEC) noteHelicopter(this.helicopter, relTime, h);
   }
 
   public recordEvent(
@@ -624,6 +635,7 @@ export class RaceReplayRecorder {
       durationSec: this.lastDurationSec,
       inputs: this.inputs.slice(),
       events: this.events.map((e) => ({ ...e })),
+      helicopter: this.helicopter.slice(),
       rawCarFrameCount: this.rawCarFrameCount,
     };
   }
@@ -666,6 +678,11 @@ export class RaceReplayPlayer {
   public getCarPose(slot: number): Readonly<ReplayCarPose> | null {
     if (slot < 0 || slot >= MAX_REPLAY_CARS) return null;
     return this.interpPoses[slot].active ? this.interpPoses[slot] : null;
+  }
+
+  /** Puts the police helicopter where it was at this moment of the replay. */
+  public showHelicopter(h: HelicopterComponent): void {
+    showHelicopterAt(this.data.helicopter, this.currentTimeSec, h);
   }
 
   /** Whether a car stands wrecked at this moment of the replay, whichever way it is played or wound to. */

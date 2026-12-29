@@ -799,6 +799,11 @@
           "maxItems": 2,
           "description": "they come from streets this far from the player, where they cannot be seen, m"
         },
+        "startShare": {
+          "type": "number",
+          "minimum": 0,
+          "description": "already going this many times as fast as the player, so they are not left behind at once; never slower than in catchUp"
+        },
         "units": {
           "type": "array",
           "items": {
@@ -824,6 +829,12 @@
                 "exclusiveMinimum": 0,
                 "description": "they chase this many times as fast as the other cops"
               },
+              "offWayDeg": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 180,
+                "description": "it starts at least this many degrees off the way the player is going; 180 is right behind them"
+              },
               "place": {
                 "type": "string",
                 "enum": [
@@ -837,6 +848,7 @@
               "prefab",
               "cars",
               "speedFactor",
+              "offWayDeg",
               "place"
             ],
             "additionalProperties": false
@@ -847,10 +859,152 @@
       "required": [
         "againSec",
         "fromM",
+        "startShare",
         "units"
       ],
       "additionalProperties": false,
       "description": "special police cars that only a hot chase brings out; not in escape missions"
+    },
+    "helicopter": {
+      "type": "object",
+      "properties": {
+        "minHeat": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "it comes from this heat on"
+        },
+        "fromM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "from this far behind the player, and it is gone once this far away again, m"
+        },
+        "approachM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "flying this high on the way, m"
+        },
+        "descendM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "it comes down this near its place, m"
+        },
+        "heightM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "to this far above the street, m"
+        },
+        "behindM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "its place is this far back on the way the player took, m"
+        },
+        "speedMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "how fast it flies, m/s"
+        },
+        "accelMs2": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "how quickly it gets there and slows down, m/s²"
+        },
+        "climbMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "how fast it climbs and sinks, m/s"
+        },
+        "sightM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "it sees the player from this near, m, unless a raised road or a building is in the way"
+        },
+        "checkSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "how often it looks"
+        },
+        "loseSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "out of its view for this long and it has lost them"
+        },
+        "searchSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "then it searches round the last place for this long and flies home"
+        },
+        "circleM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "its light goes round that place this far out, m"
+        },
+        "spotM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "and finds the player this near the light, m"
+        },
+        "staySec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "it flies home after this long anyway"
+        },
+        "restSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "and does not come back for this long"
+        },
+        "light": {
+          "type": "object",
+          "properties": {
+            "reachM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "how far it reaches, m"
+            },
+            "cone": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "how narrow it is: the cosine of half its angle"
+            },
+            "power": {
+              "type": "number",
+              "minimum": 0,
+              "description": "how bright it is"
+            }
+          },
+          "required": [
+            "reachM",
+            "cone",
+            "power"
+          ],
+          "additionalProperties": false,
+          "description": "its searchlight, when cars have their lights on"
+        }
+      },
+      "required": [
+        "minHeat",
+        "fromM",
+        "approachM",
+        "descendM",
+        "heightM",
+        "behindM",
+        "speedMs",
+        "accelMs2",
+        "climbMs",
+        "sightM",
+        "checkSec",
+        "loseSec",
+        "searchSec",
+        "circleM",
+        "spotM",
+        "staySec",
+        "restSec",
+        "light"
+      ],
+      "additionalProperties": false,
+      "description": "the police helicopter, which tells all cops where the player is; not in escape and hiding missions"
     },
     "wreck": {
       "type": "object",
@@ -2114,6 +2268,11 @@
                 "maxItems": 2,
                 "description": "they come from streets this far from the player, where they cannot be seen, m"
               },
+              "startShare": {
+                "type": "number",
+                "minimum": 0,
+                "description": "already going this many times as fast as the player, so they are not left behind at once; never slower than in catchUp"
+              },
               "units": {
                 "type": "array",
                 "items": {
@@ -2139,6 +2298,12 @@
                       "exclusiveMinimum": 0,
                       "description": "they chase this many times as fast as the other cops"
                     },
+                    "offWayDeg": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 180,
+                      "description": "it starts at least this many degrees off the way the player is going; 180 is right behind them"
+                    },
                     "place": {
                       "type": "string",
                       "enum": [
@@ -2152,11 +2317,132 @@
                     "prefab",
                     "cars",
                     "speedFactor",
+                    "offWayDeg",
                     "place"
                   ],
                   "additionalProperties": false
                 },
                 "description": "the cars, each kind once"
+              }
+            },
+            "additionalProperties": false
+          },
+          "helicopter": {
+            "type": "object",
+            "properties": {
+              "minHeat": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "description": "it comes from this heat on"
+              },
+              "fromM": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "from this far behind the player, and it is gone once this far away again, m"
+              },
+              "approachM": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "flying this high on the way, m"
+              },
+              "descendM": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "it comes down this near its place, m"
+              },
+              "heightM": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "to this far above the street, m"
+              },
+              "behindM": {
+                "type": "number",
+                "minimum": 0,
+                "description": "its place is this far back on the way the player took, m"
+              },
+              "speedMs": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "how fast it flies, m/s"
+              },
+              "accelMs2": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "how quickly it gets there and slows down, m/s²"
+              },
+              "climbMs": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "how fast it climbs and sinks, m/s"
+              },
+              "sightM": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "it sees the player from this near, m, unless a raised road or a building is in the way"
+              },
+              "checkSec": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "how often it looks"
+              },
+              "loseSec": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "out of its view for this long and it has lost them"
+              },
+              "searchSec": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "then it searches round the last place for this long and flies home"
+              },
+              "circleM": {
+                "type": "number",
+                "minimum": 0,
+                "description": "its light goes round that place this far out, m"
+              },
+              "spotM": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "and finds the player this near the light, m"
+              },
+              "staySec": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "it flies home after this long anyway"
+              },
+              "restSec": {
+                "type": "number",
+                "minimum": 0,
+                "description": "and does not come back for this long"
+              },
+              "light": {
+                "type": "object",
+                "properties": {
+                  "reachM": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "how far it reaches, m"
+                  },
+                  "cone": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1,
+                    "description": "how narrow it is: the cosine of half its angle"
+                  },
+                  "power": {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "how bright it is"
+                  }
+                },
+                "required": [
+                  "reachM",
+                  "cone",
+                  "power"
+                ],
+                "additionalProperties": false,
+                "description": "its searchlight, when cars have their lights on"
               }
             },
             "additionalProperties": false
@@ -2712,6 +2998,7 @@
     "nudge",
     "catchUp",
     "reserve",
+    "helicopter",
     "wreck",
     "roadblock",
     "bust",

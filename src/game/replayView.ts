@@ -1,6 +1,6 @@
 import { type Vec3, vec3 } from '@metro/sim/engine/math';
 import { raycastWorld, type StaticCollider } from '@metro/sim/engine/physics';
-import { hidesCar } from '@metro/sim/ecs/police/policeSightSystem';
+import { hidesCar } from '@metro/sim/ecs/police/sightLine';
 import type { CitySim } from '@metro/sim/game/citySim';
 
 /** A camera keeps this far off a wall, m. */

@@ -2,6 +2,7 @@ import type { Steps } from '@metro/sim/engine/steps';
 import type { AgentDresser } from '@metro/sim/game/prefabs';
 import { pedestrianMeshKey, populationPedestrianLooks, populationVehicles, type ResolvedPopulation } from '@metro/sim/game/content/population';
 import { hexToRgb, type VehicleArchetypeId, type VehicleArchetypeSpec } from '@metro/sim/game/vehicles';
+import { createHelicopterBodyMesh, createRotorMesh } from '../engine/helicopterMesh';
 import { createPedestrianMesh } from '../engine/mesh';
 import type { GPUMesh, WebGL2Renderer } from '../engine/renderer';
 import { createAgentDresser, createAgentVehicleMesh, neutralTrafficPaintColor } from './agentVisuals';
@@ -10,6 +11,7 @@ import { createAgentDresser, createAgentVehicleMesh, neutralTrafficPaintColor } 
 export class AgentMeshes {
   private readonly vehicles = new Map<VehicleArchetypeId, GPUMesh>();
   private readonly pedestrians = new Map<string, GPUMesh>();
+  private helicopter: GPUMesh[] = [];
 
   constructor(private readonly renderer: WebGL2Renderer) {}
 
@@ -28,6 +30,7 @@ export class AgentMeshes {
     const looks = [...populationPedestrianLooks(population)];
     const total = specs.length + looks.length;
     let done = 0;
+    this.helicopter = [createHelicopterBodyMesh(), createRotorMesh(10, 0.28), createRotorMesh(1.7, 0.16)].map((mesh) => this.renderer.uploadMesh(mesh));
     for (const spec of specs) {
       this.vehicle(spec, neutralTrafficPaintColor(spec));
       yield { part: 'cars', done: ++done / total };
@@ -45,11 +48,14 @@ export class AgentMeshes {
       resolveVehicleMesh: (spec) => this.vehicle(spec),
       shadowMesh,
       pedestrianMeshes: this.pedestrians,
+      helicopterMeshes: this.helicopter,
       whiteTexture,
     });
   }
 
   public dispose(): void {
+    for (const mesh of this.helicopter) this.renderer.releaseMesh(mesh);
+    this.helicopter = [];
     for (const meshes of [this.vehicles, this.pedestrians]) {
       for (const mesh of meshes.values()) this.renderer.releaseMesh(mesh);
       meshes.clear();

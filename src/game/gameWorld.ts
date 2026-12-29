@@ -8,7 +8,8 @@ import {
   StorageDriverType,
 } from '@metro/storage';
 import { AgentVisualSyncSystem, PoliceLightsSystem } from '../ecs/agentVisualSystems';
-import { ActiveComponent, KinematicBodyComponent, RivalBrainComponent, TransformComponent } from '@metro/sim/ecs/components';
+import { HelicopterLookSystem } from '../ecs/helicopterLookSystem';
+import { ActiveComponent, HelicopterComponent, KinematicBodyComponent, RivalBrainComponent, TransformComponent } from '@metro/sim/ecs/components';
 import { CameraRigComponent, MissionBeaconComponent, PlayerVisualComponent, RemoteVehicleComponent } from '../ecs/presentationComponents';
 import { dressRemoteCar, GhostPlaybackSystem, InputSystem, NetworkSyncSystem, RemoteCarLookup, spawnRemoteCar, WebGLRenderSystem } from '../ecs/systems';
 import { AudioEngine, idleDrive, MixerChannel } from '../engine/audio';
@@ -225,6 +226,8 @@ export class GameWorld {
   private replayShotKind: ReplayShotKind = 'trackside';
   private replayFocusSlot = 0;
   private readonly replayEntities = new Map<number, number>();
+  /** The police helicopter of the recording, if it has one. */
+  private replayHelicopter: number | null = null;
   private readonly hiddenAiForReplay: Array<{ id: number; wasActive: boolean }> = [];
   private readonly replayOtherCarsScratch: ReplayCarPose[] = [];
   private replayLastDramaAt = -999;
@@ -605,6 +608,7 @@ export class GameWorld {
       .addFixedSystem(this.ghostPlayback)
       .addRenderSystem(new AgentVisualSyncSystem())
       .addRenderSystem(new PoliceLightsSystem())
+      .addRenderSystem(new HelicopterLookSystem())
       .addRenderSystem(this.playerSignals)
       .addRenderSystem(this.boostLook)
       .addRenderSystem(this.spottedLook)
@@ -1337,7 +1341,7 @@ export class GameWorld {
 
     // Hide live AI vehicles cleanly so only recorded replay participants occupy the streets.
     this.hiddenAiForReplay.length = 0;
-    const aiEntities = this.ecs.query(KinematicBodyComponent, ActiveComponent);
+    const aiEntities = [...this.ecs.query(KinematicBodyComponent, ActiveComponent), ...this.ecs.query(HelicopterComponent, ActiveComponent)];
     for (let i = 0; i < aiEntities.length; i++) {
       const id = aiEntities[i];
       const act = this.ecs.requireComponent(id, ActiveComponent);
@@ -1385,6 +1389,12 @@ export class GameWorld {
       this.replayEntities.set(entry.slot, eid);
     }
 
+    if (recording.helicopter.length > 0) {
+      this.replayHelicopter = this.ecs.createEntity();
+      this.ecs.addComponent(this.replayHelicopter, HelicopterComponent, new HelicopterComponent()).addComponent(this.replayHelicopter, ActiveComponent, new ActiveComponent(false));
+      this.agentMeshes.dresser(this.shadowMesh, this.textures.white).dressHelicopter(this.ecs, this.replayHelicopter);
+    }
+
     this.applyReplayPoses(0);
     this.updateReplayDirector(0);
     this.emitTelemetry();
@@ -1397,6 +1407,8 @@ export class GameWorld {
       this.ecs.destroyEntity(eid);
     }
     this.replayEntities.clear();
+    if (this.replayHelicopter !== null) this.ecs.destroyEntity(this.replayHelicopter);
+    this.replayHelicopter = null;
     for (let i = 0; i < this.hiddenAiForReplay.length; i++) {
       const entry = this.hiddenAiForReplay[i];
       if (this.ecs.hasEntity(entry.id)) {
@@ -2186,6 +2198,12 @@ export class GameWorld {
   private applyReplayPoses(_timeSec: number): void {
     const rp = this.replayPlayer;
     if (!rp) return;
+
+    if (this.replayHelicopter !== null) {
+      const h = this.ecs.requireComponent(this.replayHelicopter, HelicopterComponent);
+      rp.showHelicopter(h);
+      this.ecs.requireComponent(this.replayHelicopter, ActiveComponent).active = h.phase !== 'away';
+    }
 
     const pPose = rp.getCarPose(0);
     if (pPose) {

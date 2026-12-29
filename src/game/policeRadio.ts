@@ -9,6 +9,9 @@ const LINES: Readonly<Record<PoliceRadioKind, readonly string[]>> = {
   special: ['Dispatch: special unit on its way, {from}.', 'Special unit to all: we take it from here, coming in {from}.'],
   block: ['Dispatch: roadblock set, {where}.', 'Car to all: the road is closed, {where}.'],
   tip: ['Dispatch: suspect reported {where}. Search the area.', 'Dispatch: somebody saw them {where}. Take a look.'],
+  air: ['Air unit to all: I am over them soon. Only a road above hides them from me.', 'Dispatch: helicopter on its way. It sees everything but what is under a road.'],
+  'air-lost': ['Air unit to all: I lost them. Searching, {where}.', 'Air unit to all: they are under cover, {where}.'],
+  'air-home': ['Air unit to all: low on fuel, I am heading back.'],
   lost: ['Car to all: we lost them. Spread out.', 'Car to all: nobody sees them. Check the side streets.'],
 };
 

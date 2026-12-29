@@ -376,6 +376,38 @@ export class PoliceBrainComponent extends Component {
   }
 }
 
+/** Where the police helicopter is in its work: not here, on its way, over the player, looking for them, on its way home. */
+export type HelicopterPhase = 'away' | 'coming' | 'over' | 'searching' | 'leaving';
+
+/** The police helicopter (PoliceHelicopterSystem): it touches nothing, so it has no body. */
+export class HelicopterComponent extends Component {
+  public static override readonly typeName = 'HelicopterComponent';
+  public phase: HelicopterPhase = 'away';
+  public x = 0;
+  public y = 0;
+  public z = 0;
+  public vx = 0;
+  public vz = 0;
+  public headingRad = 0;
+  /** Where its light points. */
+  public aimX = 0;
+  public aimZ = 0;
+  /** Whether it sees the player, for how long it has not, and seconds until it looks again. */
+  public sees = false;
+  public unseenSec = 0;
+  public lookSec = 0;
+  /** How long it has been here, how long it has been searching, and seconds until it may come again. */
+  public overSec = 0;
+  public searchSec = 0;
+  public restSec = 0;
+  /** Where the player was a step ago. */
+  public playerX = 0;
+  public playerZ = 0;
+  /** Its own clock, and the way the player took by it. */
+  public clockSec = 0;
+  public readonly trail: { x: number; y: number; z: number; t: number }[] = [];
+}
+
 /**
  * The car the player tails in a `tail` mission: parked at the mission's start
  * until it runs, then driving its stops in order (TailTargetSystem).

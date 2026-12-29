@@ -77,13 +77,14 @@ export class PoliceReserveSystem extends System {
     });
     if (id === undefined) return;
     const { position, velocity } = world.requireComponent(playerId, PlayerVehicleComponent).vehicle;
-    const spot = this.streets.spot(world, city, position, velocity, ...reserve.fromM);
+    const { offWayDeg } = reserveUnit(state, world.requireComponent(id, PoliceBrainComponent))!;
+    const spot = this.streets.spot(world, city, position, velocity, ...reserve.fromM, Math.cos((offWayDeg * Math.PI) / 180));
     if (!spot) {
       this.waitSec = RETRY_SEC;
       return;
     }
     world.requireComponent(id, ActiveComponent).active = true;
-    this.streets.join(world.requireComponent(id, PoliceBrainComponent), world.requireComponent(id, KinematicBodyComponent), spot, catchUp.speedMs);
+    this.streets.join(world.requireComponent(id, PoliceBrainComponent), world.requireComponent(id, KinematicBodyComponent), spot, Math.max(catchUp.speedMs, Math.hypot(velocity.x, velocity.z) * reserve.startShare));
     state.calls.push({ kind: 'special', x: spot.x, z: spot.z });
     this.waitSec = reserve.againSec;
   }

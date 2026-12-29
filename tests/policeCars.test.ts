@@ -13,7 +13,7 @@ describe('police cars', () => {
     test(`only cops drive one in ${id}, in free roam and in every mission`, () => {
       const level = GAME_CONTENT.get(ContentFormat.Level, id)!;
       const cars = new Map<number, VehicleArchetypeSpec>();
-      const dresser: AgentDresser = { dressVehicle: (_world, eid, _body, look) => void cars.set(eid, look.spec), dressPedestrian: () => {} };
+      const dresser: AgentDresser = { dressVehicle: (_world, eid, _body, look) => void cars.set(eid, look.spec), dressPedestrian: () => {}, dressHelicopter: () => {} };
       const sim = new Simulation({ level, catalog: GAME_CONTENT, vehicleId: 'kestrel_gt', dresser: () => dresser });
       sim.roamers.assetBudget = VEHICLE_CATALOG.length;
       for (const mission of sim.missions.list()) {

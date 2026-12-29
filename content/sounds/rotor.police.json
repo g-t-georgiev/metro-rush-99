@@ -1,0 +1,25 @@
+{
+  "$schema": "../schema/sound.schema.json",
+  "format": "metro-rush/sound",
+  "version": 1,
+  "id": "rotor.police",
+  "bus": "sirens",
+  "loop": true,
+  "gain": 0.3,
+  "voices": [
+    {
+      "source": {"type": "oscillator", "wave": "sawtooth", "freqHz": 13},
+      "filter": {"type": "lowpass", "freqHz": 420, "q": 1.4}
+    },
+    {
+      "source": {"type": "oscillator", "wave": "sawtooth", "freqHz": 13.1},
+      "filter": {"type": "bandpass", "freqHz": 760, "q": 0.9},
+      "gain": 0.6
+    },
+    {
+      "source": {"type": "noise", "color": "brown"},
+      "filter": {"type": "lowpass", "freqHz": 340, "q": 0.8},
+      "gain": 0.35
+    }
+  ]
+}
