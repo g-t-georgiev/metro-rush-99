@@ -30,6 +30,7 @@ export const RacerTuning = z.strictObject({
       longest: z.number().int().min(0).max(5).describe('and again, up to so many times'),
       goneM: Positive.describe('nobody waits for a car this far off, m'),
       patience: z.number().int().min(0).describe('behind one there is no way past they wait so many times before they back off'),
+      behindM: NonNegative.describe('and not at all with a car this near behind them, m'),
     })
     .describe('two cars nose to nose; the first time goes by `standing`'),
   standing: z

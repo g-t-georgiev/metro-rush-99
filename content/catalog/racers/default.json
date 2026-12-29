@@ -13,7 +13,7 @@
     "sideMs": 3.5
   },
   "route": {"reachM": 11, "reachSec": 0.72, "turnRoundM": 60, "turnRoundRaisedM": 400, "missedM": 14, "levelM": 1.5, "besideM": 6, "missedSec": 0.5, "sameSpotM": 15, "otherWayM": 400},
-  "standoff": {"longerBy": 1.5, "longest": 2, "goneM": 9, "patience": 3},
+  "standoff": {"longerBy": 1.5, "longest": 2, "goneM": 9, "patience": 3, "behindM": 2},
   "standing": {
     "belowMs": 4,
     "pass": {"lookSec": 2.4, "lookMinM": 8, "roomM": 0.7, "maxSideM": 7, "brakeMs2": 8, "overBy": 0.6, "sideMs": 3.5},

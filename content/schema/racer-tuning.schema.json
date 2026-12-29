@@ -161,13 +161,19 @@
           "minimum": 0,
           "maximum": 9007199254740991,
           "description": "behind one there is no way past they wait so many times before they back off"
+        },
+        "behindM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "and not at all with a car this near behind them, m"
         }
       },
       "required": [
         "longerBy",
         "longest",
         "goneM",
-        "patience"
+        "patience",
+        "behindM"
       ],
       "additionalProperties": false,
       "description": "two cars nose to nose; the first time goes by `standing`"
