@@ -19,6 +19,7 @@ export const DEFAULT_VOLUMES: Readonly<MixerVolumes> = {
   sirens: 1,
   ui: 1,
   music: 0.6,
+  voice: 0.9,
 };
 
 /** Player-facing world and presentation settings. Plain data, safe to snapshot. */

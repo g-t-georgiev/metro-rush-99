@@ -57,11 +57,11 @@ export type SoundResolver = (cue: string) => SoundDefinition | undefined;
 
 /** The mixer's channels: the master plus one per bus (roadmap 4.5). */
 export type MixerChannel = 'master' | SoundBus;
-export const MIXER_CHANNELS: readonly MixerChannel[] = ['master', 'engines', 'sfx', 'sirens', 'ui', 'music'];
+export const MIXER_CHANNELS: readonly MixerChannel[] = ['master', 'engines', 'sfx', 'sirens', 'ui', 'music', 'voice'];
 
 /** Master output level at a master volume of 1. */
 const MASTER_GAIN = 0.28;
-const BUSES: readonly SoundBus[] = ['engines', 'sfx', 'sirens', 'ui', 'music'];
+const BUSES: readonly SoundBus[] = ['engines', 'sfx', 'sirens', 'ui', 'music', 'voice'];
 /** Impacts above this intensity (0..1) crunch metal instead of thudding. */
 const HEAVY_IMPACT = 0.38;
 
@@ -196,6 +196,7 @@ export class AudioEngine {
   private readonly busVolumes = new Map<SoundBus, number>();
   private station: StationDefinition | null = null;
   private musicIntensity = 0;
+  private musicShare = 1;
   private initialized = false;
   private kerbCooldown = 0;
   private kerbLeftCooldown = 0;
@@ -240,7 +241,7 @@ export class AudioEngine {
       this.masterGain = master;
       for (const bus of BUSES) {
         const g = ctx.createGain();
-        g.gain.value = this.busVolumes.get(bus) ?? 1;
+        g.gain.value = this.busLevel(bus);
         g.connect(master);
         this.buses.set(bus, g);
       }
@@ -289,7 +290,18 @@ export class AudioEngine {
     }
     this.busVolumes.set(channel, v);
     const g = this.buses.get(channel);
-    if (g && this.ctx) g.gain.setTargetAtTime(v, this.ctx.currentTime, 0.04);
+    if (g && this.ctx) g.gain.setTargetAtTime(this.busLevel(channel), this.ctx.currentTime, 0.04);
+  }
+
+  private busLevel(bus: SoundBus): number {
+    return (this.busVolumes.get(bus) ?? 1) * (bus === 'music' ? this.musicShare : 1);
+  }
+
+  /** The radio at this share of its volume, to let a voice through; 1 for all of it. */
+  public setMusicShare(share: number): void {
+    this.musicShare = clamp(share, 0, 1);
+    const g = this.buses.get('music');
+    if (g && this.ctx) g.gain.setTargetAtTime(this.busLevel('music'), this.ctx.currentTime, 0.12);
   }
 
   /** Where the player hears from (the camera) and which way it faces. */

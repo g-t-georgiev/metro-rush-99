@@ -1,0 +1,226 @@
+{
+  "$schema": "../../schema/announcer.schema.json",
+  "format": "metro-rush/announcer",
+  "version": 1,
+  "id": "default",
+  "voice": {
+    "language": "en-US",
+    "rate": 1.12,
+    "pitch": 0.95
+  },
+  "pauseSec": 6,
+  "musicShare": 0.45,
+  "watch": {
+    "openingSec": 8,
+    "leadSec": 1.5,
+    "shortSec": 10,
+    "crashMs": 11,
+    "jumpSec": 1.1
+  },
+  "moments": {
+    "start": {
+      "priority": 3,
+      "lines": [
+        "And they're off! Mostly in the right direction.",
+        "Green light! Coffee down, foot down.",
+        "Here we go! Somebody hold my clipboard.",
+        "Off the line! The city has been warned.",
+        "Go, go, go! The scenery will wait."
+      ]
+    },
+    "lead": {
+      "priority": 2,
+      "againSec": 20,
+      "lines": [
+        "New leader! Try to look surprised.",
+        "Out in front! Nothing ahead but open road and bad ideas.",
+        "That's first place! Now comes the hard part.",
+        "Into the lead! The view is better up here.",
+        "You're leading! Don't wave, just drive."
+      ]
+    },
+    "lead-lost": {
+      "priority": 2,
+      "againSec": 20,
+      "lines": [
+        "There goes first place. It was nice while it lasted.",
+        "And the lead is gone! Go and get it back.",
+        "Passed! That one will sting.",
+        "Second place has a lovely view of a bumper.",
+        "Somebody just borrowed your lead."
+      ]
+    },
+    "last-lap": {
+      "priority": 3,
+      "lines": [
+        "Last lap! Now would be a good time.",
+        "Final lap! Save nothing for later.",
+        "One lap to go! Everything you have left.",
+        "Last time around! Make it a pretty one."
+      ]
+    },
+    "last-gate": {
+      "priority": 2,
+      "chance": 0.8,
+      "lines": [
+        "One more to go! Don't get lost now.",
+        "Last checkpoint! Straight on, in a manner of speaking.",
+        "Nearly home! Mind the furniture.",
+        "The finish is next! Try not to brake."
+      ]
+    },
+    "time-short": {
+      "priority": 3,
+      "lines": [
+        "Ten seconds! Now it's a race.",
+        "The clock is running faster than you are!",
+        "Hurry! That clock has no feelings.",
+        "Time is nearly up! Find another gear."
+      ]
+    },
+    "step-done": {
+      "priority": 3,
+      "lines": [
+        "One part down. No rest for you.",
+        "That's done! On to the next.",
+        "Good work. Now do it again, but harder.",
+        "Tick that one off the list!"
+      ]
+    },
+    "won": {
+      "priority": 5,
+      "lines": [
+        "You did it! I never doubted you. Well, once.",
+        "Winner! Somebody call home.",
+        "First class driving! Second class parking.",
+        "That's a win! The tires would like a word.",
+        "Victory! Please return the city as you found it."
+      ]
+    },
+    "new-best": {
+      "priority": 5,
+      "lines": [
+        "A new best time! The clock demands a recount.",
+        "Your fastest ever! Same car, better excuses.",
+        "A personal record! Frame it.",
+        "New best! Somebody slow that driver down."
+      ]
+    },
+    "beaten": {
+      "priority": 4,
+      "lines": [
+        "Over the line, but not first. So close! Sort of.",
+        "Not first today. Blame the traffic, everybody does.",
+        "You finished! That's the important part. They say.",
+        "Beaten to the line! Same time tomorrow?"
+      ]
+    },
+    "time-up": {
+      "priority": 4,
+      "lines": [
+        "Time's up! The clock wins again.",
+        "Out of time! It happens to the best of us, too.",
+        "Too late! They have already folded the banner.",
+        "That's time! You were nearly almost there."
+      ]
+    },
+    "wrecked": {
+      "priority": 4,
+      "lines": [
+        "That car has seen better days. This morning, for example.",
+        "And that's a wreck! Points for commitment.",
+        "It's not supposed to be that shape.",
+        "The car has left the race. In several directions."
+      ]
+    },
+    "busted": {
+      "priority": 4,
+      "lines": [
+        "Busted! Hands where the meter can see them.",
+        "Caught! Try the bus next time.",
+        "License, registration, and a good story, please.",
+        "The long arm of the law has a long hood, too."
+      ]
+    },
+    "failed": {
+      "priority": 4,
+      "lines": [
+        "Not this time! Shake it off and go again.",
+        "Well, that was educational.",
+        "We'll call that one practice.",
+        "So near! Or at least nearer than before."
+      ]
+    },
+    "street-race": {
+      "priority": 3,
+      "lines": [
+        "A street race! I saw nothing. Go!",
+        "Oh, it's on! Try to keep up.",
+        "Somebody wants to race. Somebody is about to regret it.",
+        "No trophy, no crowd, just pride. Go!"
+      ]
+    },
+    "street-won": {
+      "priority": 4,
+      "lines": [
+        "You took that one! They'll say they let you.",
+        "Street race won! Bragging rights are yours.",
+        "Too quick for them! Wave as you go by."
+      ]
+    },
+    "street-lost": {
+      "priority": 4,
+      "lines": [
+        "They got you! Ask for another go.",
+        "Beaten on the street! Nobody saw. Except everybody.",
+        "That one got away. So did they."
+      ]
+    },
+    "chase": {
+      "priority": 3,
+      "chance": 0.8,
+      "againSec": 60,
+      "lines": [
+        "Uh-oh. Those lights are for you.",
+        "The police would like a word. Keep driving.",
+        "You have company! The kind with a siren.",
+        "I would stop. You won't, will you?",
+        "Blue lights behind! That's not a parade."
+      ]
+    },
+    "escaped": {
+      "priority": 3,
+      "lines": [
+        "They lost you! So did I, for a moment.",
+        "Clean away! Now act natural.",
+        "No more sirens. Slow down and whistle.",
+        "Gone! They're looking for a much slower car."
+      ]
+    },
+    "crash": {
+      "priority": 1,
+      "chance": 0.45,
+      "againSec": 45,
+      "lines": [
+        "Ouch! That will buff out. Probably.",
+        "That wall was there yesterday, too.",
+        "The brake is the one in the middle.",
+        "Somebody's insurance just went up.",
+        "I felt that one from here.",
+        "Well, it stopped you."
+      ]
+    },
+    "jump": {
+      "priority": 1,
+      "chance": 0.6,
+      "againSec": 45,
+      "lines": [
+        "Look at that! Do cars have wings now?",
+        "Flying! Please return your seat to the upright position.",
+        "All four wheels off the ground! Bold.",
+        "Big air! Land it, land it!",
+        "The road is down there, by the way."
+      ]
+    }
+  }
+}

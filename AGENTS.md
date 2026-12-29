@@ -76,6 +76,11 @@ skill says something else, these rules win:
   (`MusicPlayer`) plays a radio station definition live, scheduling notes
   ahead of the audio clock, with an intensity (speed, police chase) that
   switches tracks and opens a filter.
+  The announcer (`src/game/announcer/`) speaks with the device's own voice (`DeviceSpeaker` in `src/engine/speech.ts`: only
+  voices on the device, nothing before the first key or touch). What it says and when is
+  `content/catalog/announcer/default.json` (format `metro-rush/announcer`): our own lines per moment (`ANNOUNCER_MOMENTS`).
+  `MomentWatcher` finds most moments by comparing telemetry; `forget` it whenever time jumps. The rest call
+  `announcer.say(moment)`. One line at a time, and one that has to wait is dropped.
   Walls (`meetWall` in `physics.ts`, for buildings, rails, map edge and
   raised edges) take only the speed into them, rub gently along and turn the
   nose to run beside them. Keep every part of a contact smooth (fade it,
