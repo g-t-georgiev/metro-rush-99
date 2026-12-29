@@ -68367,7 +68367,7 @@
       "id": "cp-chicago-slalom-south-turn",
       "at": [785.6, 0, 1514.9],
       "radius": 12,
-      "label": "Turn round"
+      "label": "Turn around"
     },
     {"kind": "marker", "id": "cp-chicago-slalom-south-finish", "at": [778.7, 0, 1135], "radius": 12, "label": "Finish"}
   ],
@@ -68531,14 +68531,19 @@
     {
       "id": "chicago-slalom-south",
       "title": "South Loop Slalom",
-      "subtitle": "Weave between the cones, turn round and come back. Every gate you miss costs three seconds.",
+      "subtitle": "Weave between the cones, turn around and come back. Every gate you miss costs three seconds.",
       "kind": "blitz",
       "start": "start-chicago-slalom-south",
       "checkpoints": ["cp-chicago-slalom-south-turn", "cp-chicago-slalom-south-finish"],
       "timeLimitSec": 80,
       "slalom": [
         {"from": "cones-chicago-slalom-south-near", "to": "cones-chicago-slalom-south-far", "gates": 12},
-        {"from": "cones-chicago-slalom-south-far", "to": "cones-chicago-slalom-south-near", "gates": 12}
+        {
+          "from": "cones-chicago-slalom-south-far",
+          "to": "cones-chicago-slalom-south-near",
+          "gates": 12,
+          "after": "cp-chicago-slalom-south-turn"
+        }
       ],
       "police": "off",
       "traffic": "off"

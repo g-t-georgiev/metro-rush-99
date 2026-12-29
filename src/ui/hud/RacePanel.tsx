@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Check, Flag, Siren, Trophy, Users } from 'lucide-react';
-import { formatRaceTime, PURSUIT_TIME_MS, RACE_MISSION_KINDS, RacerDTO, RaceStateDTO } from '@metro/shared';
+import { formatRaceTime, PURSUIT_TIME_MS, RacerDTO, RaceStateDTO } from '@metro/shared';
 import { useGameEvent, useGameWorld } from '../../hooks';
 import { formatOrdinal } from '../format';
 import { INITIAL_NETWORK } from '../initialState';
@@ -52,7 +52,7 @@ export function RacePanel({ compact = false }: { compact?: boolean }) {
   const levelId = world?.citySelection.levelId ?? null;
   const otherLevel = race.levelId !== null && race.levelId !== levelId;
   const pursuit = race.mode === 'pursuit';
-  const raceHere = RACE_MISSION_KINDS.includes(mission.kind) && !mission.stage;
+  const raceHere = mission.racesOnline;
   const copsWaitS = Math.ceil((race.copsInMs - (race.phase === 'racing' ? sinceMs : 0)) / 1000);
 
   return (

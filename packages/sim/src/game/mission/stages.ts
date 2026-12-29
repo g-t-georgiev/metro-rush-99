@@ -27,7 +27,7 @@ export function courseExtras(
   places: MarkerPlaces,
 ): Pick<MissionDefinition, 'slalom' | 'pits' | 'bonusSec'> {
   return {
-    ...(slalom ? { slalom: slalomGates(slalom, (id) => places.start(id)) } : {}),
+    ...(slalom ? { slalom: slalomGates(slalom, (id) => places.start(id), checkpoints) } : {}),
     ...(pits ? { pits: pits.map((id) => places.pit(id)) } : {}),
     ...(bonus ? { bonusSec: checkpoints.map((id) => bonus.reduce((sum, b) => sum + (b.at === id ? b.sec : 0), 0)) } : {}),
   };

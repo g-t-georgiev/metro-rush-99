@@ -692,7 +692,7 @@ export class GameWorld {
   public setRaceReady(ready: boolean): void {
     const race = this.realtime.getStatus().race;
     const current = this.missions.getCurrentMission();
-    const missionId = race?.missionId ?? (racesOnline(current) && !current.stage ? current : this.missions.list().find(racesOnline))?.id;
+    const missionId = race?.missionId ?? (racesOnline(current) ? current : this.missions.list().find(racesOnline))?.id;
     if (ready && !race?.missionId && missionId) this.realtime.selectRace(this.citySelection.levelId, missionId, 'race', true);
     // A class race: take a car of the class to the grid (the server checks it).
     if (ready && missionId && race?.mode !== 'pursuit') this.fitCarToMission(missionId);

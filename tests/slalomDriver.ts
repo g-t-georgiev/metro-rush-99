@@ -14,12 +14,12 @@ export interface SlalomDrive {
 /**
  * Drives the slalom the sim has just started, as a player with some practice
  * would: at `paceMs` between the cones, round at the far end and back. `skip`
- * gates it misses on purpose, over the cone. `each` is called after every step.
+ * gates it misses on purpose, over the cone. `each` is called after every step; it stops for `until`.
  */
-export function driveSlalom(sim: Simulation, paceMs: number, { skip = new Set<number>(), each = () => {}, maxSec = 150 }: { skip?: ReadonlySet<number>; each?: () => void; maxSec?: number } = {}): SlalomDrive {
+export function driveSlalom(sim: Simulation, paceMs: number, { skip = new Set<number>(), each = () => {}, until = () => false, maxSec = 150 }: { skip?: ReadonlySet<number>; each?: () => void; until?: () => boolean; maxSec?: number } = {}): SlalomDrive {
   const { missions, vehicle: v } = sim;
   const { slalom = [] } = missions.getCurrentMission();
-  for (let i = 0; i < maxSec / DT && (missions.state === 'idle' || missions.state === 'active'); i++) {
+  for (let i = 0; i < maxSec / DT && (missions.state === 'idle' || missions.state === 'active') && !until(); i++) {
     const { slalomNext = 0 } = missions.snapshot();
     const stop = missions.target!;
     const { x, z } = v.position;

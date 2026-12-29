@@ -79,15 +79,60 @@ describe('slalom gates', () => {
 
   test('count between the cones, are missed beside them, and all that were left out are missed', () => {
     const [g] = GATES;
-    expect(advanceSlalom(GATES, 0, g.x, -19, g.x, -21)).toEqual({ next: 1, missed: 0 });
-    expect(advanceSlalom(GATES, 0, g.x + g.halfM + 0.1, -19, g.x + g.halfM + 0.1, -21)).toEqual({ next: 1, missed: 1 });
-    expect(advanceSlalom(GATES, 0, GATES[2].x, -59, GATES[2].x, -61)).toEqual({ next: 3, missed: 2 });
+    expect(advanceSlalom(GATES, 0, 0, g.x, -19, g.x, -21)).toEqual({ next: 1, missed: 0 });
+    expect(advanceSlalom(GATES, 0, 0, g.x + g.halfM + 0.1, -19, g.x + g.halfM + 0.1, -21)).toEqual({ next: 1, missed: 1 });
+    expect(advanceSlalom(GATES, 0, 0, GATES[2].x, -59, GATES[2].x, -61)).toEqual({ next: 3, missed: 2 });
     // Not there yet, the wrong way round, and in the next street.
-    expect(advanceSlalom(GATES, 0, g.x, -10, g.x, -19)).toEqual({ next: 0, missed: 0 });
-    expect(advanceSlalom(GATES, 0, g.x, -21, g.x, -19)).toEqual({ next: 0, missed: 0 });
-    expect(advanceSlalom(GATES, 0, 60, -19, 60, -21)).toEqual({ next: 0, missed: 0 });
+    expect(advanceSlalom(GATES, 0, 0, g.x, -10, g.x, -19)).toEqual({ next: 0, missed: 0 });
+    expect(advanceSlalom(GATES, 0, 0, g.x, -21, g.x, -19)).toEqual({ next: 0, missed: 0 });
+    expect(advanceSlalom(GATES, 0, 0, 60, -19, 60, -21)).toEqual({ next: 0, missed: 0 });
     // A fast car over several at once.
-    expect(advanceSlalom(GATES, 0, 0, 0, 0, -200)).toEqual({ next: 5, missed: 0 });
+    expect(advanceSlalom(GATES, 0, 0, 0, 0, 0, -200)).toEqual({ next: 5, missed: 0 });
+  });
+});
+
+describe('a slalom driven there and back', () => {
+  const both = course({
+    checkpoints: [{ x: 0, z: -140, radius: 5, label: 'Turn' }, { x: 0, z: -2, radius: 5, label: 'Finish' }],
+    slalom: slalomGates([{ from: 'from', to: 'to', gates: 6 }, { from: 'to', to: 'from', gates: 6, after: 'turn' }], place, ['turn', 'finish']),
+  });
+  const out = both.slalom!.slice(0, 6).map((g) => [g.x, g.z] as const);
+  const back = both.slalom!.slice(6).map((g) => [g.x, g.z] as const);
+  const count = (m: MissionManager) => [m.snapshot().slalomNext, m.snapshot().slalomMissed];
+  /** Two metres past a gate, back over its line and the one before it, and on through both again. */
+  const backUp = (row: typeof out, i: number, dz: number) => [row[i], [row[i][0], row[i][1] + dz], row[i], row[i - 1], [row[i - 1][0], row[i - 1][1] - dz], row[i - 1], row[i], [row[i][0], row[i][1] + dz]] as const;
+
+  test('loses nothing by backing up over lines on the way out, nor on the way back', () => {
+    const { m, news } = start(both);
+    drive(m, [[0, 0], ...out.slice(0, 4), ...backUp(out, 3, -2)]);
+    expect(count(m)).toEqual([4, 0]);
+    drive(m, [[out[3][0], out[3][1] - 2], ...out.slice(4)]);
+    drive(m, [out[5], ...backUp(out, 5, -2)]);
+    expect(count(m)).toEqual([6, 0]);
+    drive(m, [[out[5][0], out[5][1] - 2], [0, -140], ...back.slice(0, 4), ...backUp(back, 3, 2)]);
+    expect(count(m)).toEqual([10, 0]);
+    drive(m, [[back[3][0], back[3][1] + 2], ...back.slice(4), [0, 0]]);
+    expect([m.state, ...count(m)]).toEqual(['completed', 12, 0]);
+    expect(news).toHaveLength(12);
+  });
+
+  test('turned round early, does not count the way back until the turn is taken', () => {
+    const { m } = start(both);
+    drive(m, [[0, 0], ...out, [0, -125], ...back, [0, -5]]);
+    expect([m.gateProgress.checkpointIndex, ...count(m)]).toEqual([0, 6, 0]);
+    expect(m.slalomAhead(2)).toEqual([]);
+    // Back to the turn, and from there it does.
+    drive(m, [[0, -5], [0, -140], ...back.slice(0, 1), [back[0][0], back[0][1] + 1]]);
+    expect(count(m)).toEqual([7, 0]);
+    expect(m.slalomAhead(2)).toEqual(both.slalom!.slice(7, 9));
+  });
+
+  test('is paid for where gates or the whole way back are left out', () => {
+    const { m } = start(both);
+    drive(m, [[0, 0], ...out.slice(0, 4), [40, -90], [40, -140], [0, -140], ...back.slice(0, 1), [back[0][0], back[0][1] + 1]]);
+    expect(count(m)).toEqual([7, 2]);
+    drive(m, [[back[0][0], back[0][1] + 1], [40, -99], [40, -2], [0, -2]]);
+    expect([m.state, ...count(m)]).toEqual(['completed', 12, 7]);
   });
 });
 
@@ -322,15 +367,59 @@ describe('elsewhere', () => {
     expect(result).toMatchObject({ ok: true, timeMs: Math.round(drove.timeSec * 1000) });
   }, 60_000);
 
-  test('a slalom and a race with a pit gate are not raced online, other races are', () => {
+  for (const { id, level, bake, mission } of SLALOMS) {
+    test(`${id}: backing up in the middle of the row costs no gate, and the server agrees on the time`, () => {
+      const sim = new Simulation({ level, catalog: GAME_CONTENT, bake, vehicleId: 'kestrel_gt' });
+      sim.agentCollisions = false;
+      sim.police.enabled = false;
+      sim.rivals.enabled = false;
+      sim.roamers.enabled = false;
+      sim.vehicle.nitroLocked = true;
+      sim.resetArenaProps();
+      sim.startMission(mission.id);
+      sim.missions.difficulty = 'easy';
+      const rec = new RunRecorder(sim, { levelId: id, missionId: mission.id, difficulty: 'easy', vehicleId: 'kestrel_gt', grip: 1 });
+      const each = () => rec.afterStep();
+      const next = () => sim.missions.snapshot().slalomNext!;
+      const past = (i: number) => {
+        const g = mission.slalom![i];
+        return (sim.vehicle.position.x - g.x) * g.nx + (sim.vehicle.position.z - g.z) * g.nz;
+      };
+      for (const gate of [3, mission.slalom!.length / 2 + 3]) {
+        driveSlalom(sim, 14, { each, until: () => next() > gate });
+        // Brake, then reverse to behind its line.
+        for (let i = 0; i < 60 * 15 && past(gate) > -2; i++) {
+          sim.setPlayerInput({ throttle: 0, brake: 1, steer: 0, handbrake: false });
+          sim.step(DT);
+          each();
+        }
+        expect(past(gate)).toBeLessThanOrEqual(-2);
+        expect([next(), sim.missions.snapshot().slalomMissed]).toEqual([gate + 1, 0]);
+      }
+      const drove = driveSlalom(sim, 14, { each });
+      expect(drove).toMatchObject({ state: 'completed', missed: 0 });
+      const missions = CITIES.find((c) => c.id === id)!.missions;
+      expect(replayRun(rec.result!, { bake, missions })).toMatchObject({ ok: true, timeMs: Math.round(drove.timeSec * 1000) });
+    }, 60_000);
+  }
+
+  test('a slalom and a race with a pit gate are neither offered online nor taken by the server, other races are', () => {
     const room = new RaceRoom('lab', contentRaceTrack);
     room.join('a', 'a', [1, 0, 0]);
     for (const { id, mission } of EVENTS.filter((e) => ['blitz', 'checkpoint', 'circuit'].includes(e.mission.kind))) {
       const alone = Boolean(mission.slalom || mission.pits);
-      expect([mission.id, racesOnline(mission), room.select(id, mission.id)]).toEqual([mission.id, !alone, !alone]);
+      // What the lobby's button goes by.
+      const offered = start(mission).m.getHudState(mission.spawn, FORWARD).racesOnline;
+      expect([mission.id, racesOnline(mission), offered, room.select(id, mission.id)]).toEqual([mission.id, !alone, !alone, !alone]);
       // Cops and robbers only starts there.
       expect(room.select(id, mission.id, 'pursuit')).toBe(true);
     }
+  });
+
+  test('no step of a longer mission is offered online, nor is free roam', () => {
+    const stages = EVENTS.flatMap((e) => e.mission.stages ?? []);
+    expect(stages.length).toBeGreaterThan(0);
+    for (const stage of [...stages, new MissionManager(CITIES[0].missions).freeRoam]) expect([stage.id, racesOnline(stage)]).toEqual([stage.id, false]);
   });
 
   test('blocks that do not go together are found', () => {
@@ -344,7 +433,15 @@ describe('elsewhere', () => {
     expect(stepClashes(step({ slalom }))).toEqual([]);
     expect(stepClashes(step({ slalom }, {}, { rivals: true }))).toHaveLength(1);
     expect(stepClashes(step({ slalom, laps: 2 }))).toHaveLength(1);
-    expect(stepClashes(step({ slalom: [...slalom, ...slalom, ...slalom] }))).toHaveLength(1);
+    expect(stepClashes(step({ slalom: [...slalom, { from: 'p', to: 'q', gates: 10 }, { from: 'r', to: 't', gates: 10 }] }))).toHaveLength(1);
+    // The same line again, there or back, has to say after which checkpoint.
+    const back = { from: 'y', to: 'x', gates: 10 };
+    expect(stepClashes(step({ slalom: [...slalom, { ...back, after: 'a' }] }))).toEqual([]);
+    expect(stepClashes(step({ slalom: [...slalom, back] }))).toHaveLength(1);
+    expect(stepClashes(step({ slalom: [...slalom, ...slalom] }))).toHaveLength(1);
+    for (const after of ['b', 'x']) expect(stepClashes(step({ slalom: [{ ...back, after }] }))).toHaveLength(1);
+    expect(stepClashes(step({ slalom: [{ ...back, after: 'a' }], order: 'any' }))).toHaveLength(1);
+    expect(stepClashes(step({ slalom: [{ ...back, after: 'a' }, { from: 'p', to: 'q', gates: 4 }] }))).toHaveLength(1);
     expect(stepClashes(step({}, { limits: [{ type: 'time', sec: 60, bonus: [{ at: 'a', sec: 5 }] }] }))).toEqual([]);
     expect(stepClashes(step({}, { limits: [{ type: 'time', sec: 60, bonus: [{ at: 'x', sec: 5 }] }] }))).toHaveLength(1);
     expect(stepClashes(step({}, { limits: [{ type: 'time', sec: 0, bonus: [{ at: 'a', sec: 5 }] }] }))).toHaveLength(1);

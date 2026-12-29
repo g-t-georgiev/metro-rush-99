@@ -30,6 +30,7 @@ export const SlalomRow = z.strictObject({
   gates: z.number().int().min(2).max(MAX_SLALOM_GATES).describe('how many, evenly from one end to the other'),
   sideM: NonNegative.optional().describe('how far off the line each stands, m; left out, as in the mission rules'),
   openM: Positive.optional().describe('from cone to cone, m; left out, as in the mission rules'),
+  after: Id.optional().describe('the checkpoint that has to be taken before this row counts; needed where the same line is driven again, as on the way back'),
 });
 export type SlalomRow = z.infer<typeof SlalomRow>;
 

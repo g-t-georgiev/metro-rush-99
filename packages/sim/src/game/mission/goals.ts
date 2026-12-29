@@ -37,7 +37,7 @@ class GatesGoal implements GoalJudge<Of<'gates'>> {
     const { mission, counters, gates } = run;
     if (!mission.slalom) return 0;
     const from = gates.cameFrom(pos);
-    const { next, missed } = advanceSlalom(mission.slalom, counters.slalomNext, from.x, from.z, pos.x, pos.z);
+    const { next, missed } = advanceSlalom(mission.slalom, counters.slalomNext, gates.progress.checkpointIndex, from.x, from.z, pos.x, pos.z);
     return this.miss(run, missed, next);
   }
 

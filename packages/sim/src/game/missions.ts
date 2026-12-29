@@ -1,5 +1,6 @@
 import { MISSION_RULES } from './content/missionRules';
 import { type ArrestResult, type CarClass, DEFAULT_DIFFICULTY, type DifficultyTier, type Level, type LevelEntity, type MissionKind, type MissionStep, type Scene } from '@metro/content';
+import { racesOnline } from '@metro/shared';
 import { Vec3 } from '../engine/math';
 import type { CityRoadGraph } from './cityBake';
 import { difficultyLevel } from './content/difficulty';
@@ -141,6 +142,8 @@ export interface MissionHudState {
   missionId: string;
   title: string;
   kind: MissionKind;
+  /** Whether it can be proposed as an online race. */
+  racesOnline: boolean;
   status: 'idle' | 'active' | 'completed' | 'failed';
   failReason: MissionFailReason | null;
   checkpointIndex: number;
@@ -483,11 +486,11 @@ export class MissionManager {
     return due;
   }
 
-  /** The next `count` slalom gates to drive through. */
+  /** The next `count` slalom gates to drive through, of those that count by now. */
   public slalomAhead(count: number): readonly SlalomGate[] {
     const { slalom } = this.current;
     const { slalomNext } = this.counters;
-    return slalom && this.eventRunning ? slalom.slice(slalomNext, slalomNext + count) : [];
+    return slalom && this.eventRunning ? slalom.slice(slalomNext, slalomNext + count).filter((g) => g.stops <= this.gateProgress.checkpointIndex) : [];
   }
 
   /** The steps after the one being driven, in a mission of several. */
@@ -736,6 +739,7 @@ export class MissionManager {
       missionId: mission.id,
       title: mission.title,
       kind: mission.kind,
+      racesOnline: racesOnline(mission),
       status: this.status,
       failReason: this.failReason,
       checkpointIndex: this.gates.progress.checkpointIndex,

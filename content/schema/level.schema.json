@@ -1383,6 +1383,12 @@
                   "description": "from cone to cone, m; left out, as in the mission rules",
                   "type": "number",
                   "exclusiveMinimum": 0
+                },
+                "after": {
+                  "description": "the checkpoint that has to be taken before this row counts; needed where the same line is driven again, as on the way back",
+                  "type": "string",
+                  "maxLength": 64,
+                  "pattern": "^[a-z0-9][a-z0-9_.-]*$"
                 }
               },
               "required": [
@@ -1575,6 +1581,12 @@
                                   "description": "from cone to cone, m; left out, as in the mission rules",
                                   "type": "number",
                                   "exclusiveMinimum": 0
+                                },
+                                "after": {
+                                  "description": "the checkpoint that has to be taken before this row counts; needed where the same line is driven again, as on the way back",
+                                  "type": "string",
+                                  "maxLength": 64,
+                                  "pattern": "^[a-z0-9][a-z0-9_.-]*$"
                                 }
                               },
                               "required": [

@@ -80,6 +80,7 @@ export const INITIAL_TELEMETRY: TelemetrySnapshot = {
     missionId: CITY_MISSIONS[0].id,
     title: CITY_MISSIONS[0].title,
     kind: CITY_MISSIONS[0].kind,
+    racesOnline: false,
     status: 'idle',
     failReason: null,
     checkpointIndex: 0,

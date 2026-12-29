@@ -1,7 +1,7 @@
 import type { Level } from './schemas/level';
 import { MAX_HIDE_SEC } from './schemas/difficulty';
 import type { z } from 'zod';
-import type { Goal, Limit, MissionStep, Scene, WrittenStep } from './schemas/missionBlocks';
+import type { Goal, Limit, MissionStep, Scene, SlalomRow, WrittenStep } from './schemas/missionBlocks';
 import { MAX_OPEN_GATES, MAX_SLALOM_GATES } from './schemas/missionBlocks';
 
 /*
@@ -101,6 +101,7 @@ export function stepClashes(step: MissionStep): string[] {
       if (rivals) out.push('a slalom and rivals cannot go together: they do not drive round cones');
       if (g.laps > 1) out.push('a slalom and laps cannot go together');
       if (g.slalom.reduce((n, row) => n + row.gates, 0) > MAX_SLALOM_GATES) out.push(`a slalom: at most ${MAX_SLALOM_GATES} gates in all`);
+      out.push(...rowFaults(g.slalom, g.checkpoints, g.order));
     }
     if (g.type === 'lose-police' && g.clearSec !== undefined && g.clearSec >= allowed) out.push(`the time limit of ${allowed} s ends before the ${g.clearSec} s to lie low are over`);
   }
@@ -169,6 +170,23 @@ const blocksOfStep = (m: Pick<LevelMission, 'start' | 'carClass'>, { id, start, 
   car: m.carClass ? { class: m.carClass } : {},
 });
 
+/** What is wrong with when the rows of a slalom count. */
+function rowFaults(rows: readonly SlalomRow[], checkpoints: readonly string[], order: string): string[] {
+  const out: string[] = [];
+  // How many checkpoints have to be taken before each row counts.
+  const taken = rows.map(({ after }) => (after === undefined ? 0 : checkpoints.indexOf(after) + 1));
+  rows.forEach(({ from, to, after }, i) => {
+    if (after !== undefined && order === 'any') out.push('a slalom row after a checkpoint needs its checkpoints in a fixed order');
+    if (after !== undefined && taken[i] === 0) out.push(`the slalom row after "${after}": that is not a checkpoint of this step`);
+    if (after !== undefined && taken[i] === checkpoints.length) out.push(`the slalom row after "${after}": that is the finish`);
+    if (i > 0 && taken[i] < taken[i - 1]) out.push(`slalom row ${i + 1} counts before row ${i}: list them in the order they are driven`);
+    // Else a car that backs up on the first would drive the second.
+    const again = rows.slice(0, i).some((r, j) => ((r.from === from && r.to === to) || (r.from === to && r.to === from)) && taken[j] >= taken[i]);
+    if (again) out.push(`slalom row ${i + 1} is on the same line as one before it: say "after" which checkpoint it counts`);
+  });
+  return out;
+}
+
 /** What a mission written by its `kind` says about its one step; one with `steps` says it there. */
 export const ONE_STEP_FIELDS = ['order', 'laps', 'rivals', 'targetSmashCount', 'fragility', 'copCount', 'escapeSec', 'police', 'policeShift', 'arrest', 'slalom', 'timeBonus', 'pits', 'traffic', 'targetScore', 'tail'] as const;
 
@@ -215,7 +233,7 @@ type MarkerUser = Pick<LevelMission, 'start'> &
 
 /** The same mission with every marker it names put through `rename`. */
 export function renameMissionMarkers<M extends MarkerUser>(m: M, rename: (id: string) => string): M {
-  const rows = <R extends { from: string; to: string }>(slalom: R[]): R[] => slalom.map((r) => ({ ...r, from: rename(r.from), to: rename(r.to) }));
+  const rows = <R extends { from: string; to: string; after?: string }>(slalom: R[]): R[] => slalom.map((r) => ({ ...r, from: rename(r.from), to: rename(r.to), ...(r.after ? { after: rename(r.after) } : {}) }));
   const bonuses = <B extends { at: string }>(bonus: B[]): B[] => bonus.map((b) => ({ ...b, at: rename(b.at) }));
   const goal = (g: GoalDoc): GoalDoc => {
     if (g.type === 'gates') return { ...g, checkpoints: g.checkpoints.map(rename), ...(g.slalom ? { slalom: rows(g.slalom) } : {}) };
