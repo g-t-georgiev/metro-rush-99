@@ -377,7 +377,7 @@ skill says something else, these rules win:
   `ensureLevel`). City lists and `ProgressionService`'s win cap read the
   catalog when used, never once at import, so a download shows at once.
 - `tests/` — unit tests for `bun test`; CI runs them. `bun run test` (`scripts/runTests.ts`, `scripts/test/`) runs
-  each file in a process of its own, several at a time (`--jobs N`; else cores minus one, at most 3), and fails unless
+  each file in a process of its own, several at a time (`--jobs N`; else half the cores, at most 3), and fails unless
   every file it found ran to its end. `bun run test race hud` runs the files with that in their names; with an option
   of bun's own (`-t "name"`) it is plain `bun test`. So a test file must not need another one, a fixed port (listen
   on 0) or a fixed folder (`mkdtemp`). `scripts/test/slowest.json` lists the slowest files, which start first: bring it

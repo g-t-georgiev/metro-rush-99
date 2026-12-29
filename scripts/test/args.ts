@@ -14,15 +14,18 @@ export interface TestOptions {
 /** More than this at once slows single tests so much on an everyday computer that they run into their time limits. */
 export const MOST_JOBS = 3;
 
-/** One core stays free for the runner and the system. */
-export const defaultJobs = (cores = availableParallelism()): number => Math.min(MOST_JOBS, Math.max(1, cores - 1));
+/**
+ * Half of what the system calls cores: they are mostly two threads of one real core. On GitHub's machines (4) three
+ * files at once took each test twice as long, some past their time limits.
+ */
+export const defaultJobs = (cores = availableParallelism()): number => Math.min(MOST_JOBS, Math.max(1, Math.floor(cores / 2)));
 
 export const TEST_USAGE = `bun run test [options] [files]
 
 Runs every test file in tests/, each in a process of its own, several at a time.
 Name files, or parts of their names, to run only those.
 
-  --jobs N   files at the same time (default: cores minus one, at most ${MOST_JOBS})
+  --jobs N   files at the same time (default: half the cores, at most ${MOST_JOBS})
   --help     this text
 
 With any other option (-t "name", --watch, ...) it is plain "bun test".

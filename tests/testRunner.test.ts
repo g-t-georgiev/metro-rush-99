@@ -72,8 +72,8 @@ describe('what bun printed', () => {
 });
 
 describe('the command', () => {
-  test('leaves a core free, but runs no more than a few at once', () => {
-    expect([1, 2, 4, 64].map(defaultJobs)).toEqual([1, 1, 3, MOST_JOBS]);
+  test('runs on half the cores, and no more than a few files at once', () => {
+    expect([1, 2, 4, 64].map(defaultJobs)).toEqual([1, 1, 2, MOST_JOBS]);
   });
 
   test('takes a number of jobs and names, and gives any other option to bun', () => {
