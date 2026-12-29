@@ -758,7 +758,15 @@ skill says something else, these rules win:
   angles: where a road's mouth is, its crossing (`roadCrosswalks`) and where
   cars stop (`approachOf`). The paint, the walkers, traffic and patrols all
   read it, so never use a fixed distance from a junction's middle. A junction
-  is only signalled when every road into it can see a light. A light faces a road that cars arrive by, never one they only
+  is only signalled when every road into it can see a light. All lights of a crossing follow one plan
+  (`CityRoadNode.signals`, `game/signalPlans.ts`): the bake lists the ways over it, puts roads that do not cross or merge into
+  one phase and works out the red pauses; `planFaults` is the check that no two that do ever have green together. Crossings
+  with room for fewer than `signals.plan.closeCars` cars between them (street rules) are one crossing with one plan, and nobody
+  waits inside; a group that would keep somebody waiting over `maxRedSec` is split. All cycles are the shared one or twice that. Ask `signalLight(node, from, t)`, `from` being the junction's
+  neighbor the road comes from (`Approach.from`), never the cycle's constants; which roads have to be red before people cross is
+  `CrosswalkSpan.stops`. A level can give a crossing its own phases (`signals`, named by places on the map, never node numbers):
+  one that is not safe is refused, `bake.signalFaults` says why and the editor warns. `withGreenNow` gives a road green on
+  request; nothing uses it yet. A light faces a road that cars arrive by, never one they only
   leave by; its post is solid, so moving posts raises `DRIVE_RULES`. Who stops at red asks `signalSpeedLimit` with its own
   speed, and goes on to the next road only once `waitsAtJunction` (`game/stopAtLight.ts`) lets it. Cops with their lights off stop too.
   Players, racers and cops in pursuit go any way. Walkers keep to sidewalk

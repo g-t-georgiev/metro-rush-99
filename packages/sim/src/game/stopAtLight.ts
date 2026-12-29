@@ -13,7 +13,7 @@ function shareAtLight(graph: CityRoadGraph, from: number, to: number, at: Readon
   const [dx, dz] = [end.x - start.x, end.z - start.z];
   // Along this piece of the road, then round its bends: the way into the junction may be another direction.
   const toJunction = ((end.x - at.x) * dx + (end.z - at.z) * dz) / (Math.hypot(dx, dz) || 1) + approach.beyondM;
-  return signalSpeedLimit(signalLight(approach.node, approach.axis, elapsedTime), toJunction, 1, approach.stopM, speedMs);
+  return signalSpeedLimit(signalLight(approach.node, approach.from, elapsedTime), toJunction, 1, approach.stopM, speedMs);
 }
 
 /**

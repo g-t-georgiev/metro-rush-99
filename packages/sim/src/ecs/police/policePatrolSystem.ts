@@ -159,7 +159,7 @@ export class PolicePatrolSystem extends System {
     const distToCentre = ((tgt.x - x) * sx + (tgt.z - z) * sz) / sLen;
     const approach = approachOf(city.roadGraph, from.id, tgt.id);
     const junction = approach?.node ?? tgt;
-    const light = signalLight(junction, approach?.axis ?? travelAxis(sx, sz, tgt.axisRad), elapsedTime);
+    const light = signalLight(junction, approach?.from ?? (junction.signals ? from.id : travelAxis(sx, sz, tgt.axisRad)), elapsedTime);
     let speed = signalSpeedLimit(light, distToCentre + (approach?.beyondM ?? 0), s.tuning.patrol.speedMs, (approach?.stopM ?? STOP_LINE_M) + STOP_EARLY_M, speedNow);
     const bridgeLimit = drawbridgeSpeedLimit(city, from, tgt, x, s.tuning.patrol.speedMs, elapsedTime);
     if (bridgeLimit !== null) speed = Math.min(speed, bridgeLimit);

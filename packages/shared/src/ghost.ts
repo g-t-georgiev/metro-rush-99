@@ -40,8 +40,9 @@ export function runDifficulty(value: unknown): RunDifficulty | null {
  * recording drive differently, so its driver is told why it can't be posted.
  * 2: dents pull the steering.
  * 3: traffic light posts stand elsewhere on one-way streets.
+ * 4: every crossing has one plan for its lights: posts moved or gone, none between crossings close together.
  */
-export const DRIVE_RULES = 3;
+export const DRIVE_RULES = 4;
 
 /** One time-trial run as the client drove it. */
 export interface RunRecordingDTO {

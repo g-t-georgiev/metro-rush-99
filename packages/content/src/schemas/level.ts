@@ -211,6 +211,26 @@ const Mission = z.strictObject({
   steps: z.array(WrittenStep).min(2).optional(),
 });
 
+/** The lights of one crossing as a level wants them: which roads get green together, in this order. The rest is worked out and checked. */
+export const SignalOverride = z.strictObject({
+  /** In or near the crossing's middle. */
+  at: z.strictObject({ x: z.number(), z: z.number() }),
+  phases: z
+    .array(
+      z.strictObject({
+        /** One place on each road that comes in, some way before the crossing. Roads named nowhere go with a phase they do not cross, or get one of their own. */
+        roads: z.array(z.strictObject({ x: z.number(), z: z.number() })).min(1).max(8),
+        /** At least this long; left out: an equal share of what is left of the cycle. */
+        greenSec: z.number().min(4).max(60).optional(),
+      }),
+    )
+    .min(1)
+    .max(6),
+  /** Everything starts this much later than the wave along the street has it, s. */
+  startSec: z.number().min(0).max(104).optional(),
+});
+export type SignalOverride = z.infer<typeof SignalOverride>;
+
 export const Level = z.strictObject({
   ...header(ContentFormat.Level),
   name: z.string().min(1).max(60),
@@ -226,6 +246,8 @@ export const Level = z.strictObject({
    */
   revision: z.number().int().min(1).optional(),
   bounds: z.strictObject({ halfExtent: Positive }),
+  /** Traffic lights that do not follow the plan worked out for them. */
+  signals: z.array(SignalOverride).max(200).optional(),
   roads: z.strictObject({
     /** Straight north-south avenues and east-west streets, each running the width of the map. */
     grid: z

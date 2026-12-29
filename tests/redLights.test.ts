@@ -47,7 +47,7 @@ function watch(city: string, sec: number): Record<'cop' | 'car', { crossed: numb
           if (m > -IN_M) continue;
           const by = cop ? seen.cop : seen.car;
           by.crossed++;
-          const light = (t: number) => signalLight(was.way.node, was.way.axis, t);
+          const light = (t: number) => signalLight(was.way.node, was.way.from, t);
           if (light(sim.elapsedTime) === 'red' && light(sim.elapsedTime - JUST_TURNED_SEC) === 'red') by.onRed.push(`(${Math.round(x)}, ${Math.round(z)}) after ${Math.round(step / 60)} s`);
         }
         coming.delete(id);
@@ -93,7 +93,7 @@ describe('red lights', () => {
       looked++;
       const back = way.stopM + 6;
       const at = { x: b.x - way.dirX * back, y: 0.6, z: b.z - way.dirZ * back };
-      const when = (light: string) => Array.from({ length: SIGNAL_CYCLE_SEC }, (_, t) => t).find((t) => signalLight(b, way.axis, t) === light)!;
+      const when = (light: string) => Array.from({ length: SIGNAL_CYCLE_SEC }, (_, t) => t).find((t) => signalLight(b, way.from, t) === light)!;
       const heading = Math.atan2(-way.dirX, -way.dirZ);
       expect(lightSpeedLimit(roadGraph, at, 0, heading, 12, 20, when('red'))).toBeLessThan(6);
       expect(lightSpeedLimit(roadGraph, at, 0, heading, 12, 20, when('green'))).toBe(20);

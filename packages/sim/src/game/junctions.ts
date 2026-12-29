@@ -1,6 +1,6 @@
 import type { CityRoadGraph, CityRoadNode } from './cityBake';
 import type { CityRoadEdge } from './roadNetwork';
-import { SignalAxis, STOP_LINE_M, travelAxis } from './trafficRules';
+import { approachKey, SignalAxis, STOP_LINE_M, travelAxis } from './trafficRules';
 
 /*
  * The layout of a junction, from the real width and angle of its roads: how far
@@ -10,6 +10,8 @@ import { SignalAxis, STOP_LINE_M, travelAxis } from './trafficRules';
 
 /** From a road's mouth (the edge of the road it meets) to the middle of its crossing. */
 export const MOUTH_TO_CROSSING_M = 3.5;
+/** From a road's mouth to the middle of the painted stop line. */
+export const MOUTH_TO_BAR_M = MOUTH_TO_CROSSING_M + 3.2;
 /** From a road's mouth to the middle of a car waiting there, its nose short of the crossing. */
 export const MOUTH_TO_STOP_M = 8;
 /** Roads that meet at a sharp angle share their ground for a long way; past this they count as apart. */
@@ -25,7 +27,9 @@ const LOOK_THROUGH_M = 60;
 export interface Approach {
   /** The junction ahead, past any bends of the road. */
   node: CityRoadNode;
-  /** How the road enters it (unit vector towards the junction) and which light it obeys. */
+  /** The neighbour of the junction it comes in from: whose light it obeys. */
+  from: number;
+  /** How the road enters it (unit vector towards the junction) and the way it runs. */
   dirX: number;
   dirZ: number;
   axis: SignalAxis;
@@ -54,17 +58,30 @@ export interface JunctionLegRoad {
   node: CityRoadNode;
   /** Neighbour it starts towards. */
   to: number;
+  /** The junction, or dead end, it leads to. */
+  end: number;
   edge: CityRoadEdge;
   ux: number;
   uz: number;
   mouthM: number;
+  /** It joins two crossings that work as one: nobody waits on it (`signalPlans.ts`). */
+  joins?: boolean;
+  /** People cross it at its other end. */
+  noWalk?: boolean;
+  /** The roads in (`approachKey`) whose traffic drives over its crossing. */
+  walkStops?: number[];
+  /** Road to the next junction's middle. */
+  fullM: number;
   /** Road to the next junction's mouth. */
   lengthM: number;
   /** The piece of it `m` metres out, or null past its end. */
   at(m: number): LegSpot | null;
 }
 
-export const approachKey = (from: number, to: number): number => from * 1_000_003 + to;
+/** Whether a car can wait at the end of this road without standing in the junction behind it. */
+export const roomToWait = (road: Readonly<JunctionLegRoad>): boolean => road.lengthM >= road.mouthM + MOUTH_TO_STOP_M + TAIL_M;
+
+export { approachKey };
 
 /** The junction a car driving from `from` to `to` is coming up to; undefined on a graph without the layout (tests). */
 export function approachOf(graph: Pick<CityRoadGraph, 'approaches'>, from: number, to: number): Approach | undefined {
@@ -130,10 +147,12 @@ export function junctionRoads(nodes: readonly CityRoadNode[], edges: readonly Ci
         return {
           node: nodes[id],
           to: leg.to,
+          end: last.to,
           edge: leg.edge,
           ux: leg.ux,
           uz: leg.uz,
           mouthM: mouth(id, leg.to),
+          fullM: length,
           lengthM: length - mouth(last.to, from),
           at(m: number): LegSpot | null {
             let left = m;
@@ -161,10 +180,11 @@ export function junctionApproaches(nodes: readonly CityRoadNode[], edges: readon
   for (const legs of roads.values()) {
     for (const leg of legs) {
       const { node } = leg;
-      const room = leg.lengthM >= leg.mouthM + MOUTH_TO_STOP_M + TAIL_M;
+      const room = !leg.joins && roomToWait(leg);
       const through = legs.some((o) => o !== leg && o.ux * leg.ux + o.uz * leg.uz < -0.8);
       const approach: Approach = {
         node,
+        from: leg.to,
         dirX: -leg.ux,
         dirZ: -leg.uz,
         axis: travelAxis(-leg.ux, -leg.uz, node.axisRad),

@@ -60,6 +60,81 @@
       ],
       "additionalProperties": false
     },
+    "signals": {
+      "maxItems": 200,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "at": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "z": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "x",
+              "z"
+            ],
+            "additionalProperties": false
+          },
+          "phases": {
+            "minItems": 1,
+            "maxItems": 6,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "roads": {
+                  "minItems": 1,
+                  "maxItems": 8,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "x": {
+                        "type": "number"
+                      },
+                      "z": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "x",
+                      "z"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "greenSec": {
+                  "type": "number",
+                  "minimum": 4,
+                  "maximum": 60
+                }
+              },
+              "required": [
+                "roads"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "startSec": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 104
+          }
+        },
+        "required": [
+          "at",
+          "phases"
+        ],
+        "additionalProperties": false
+      }
+    },
     "roads": {
       "type": "object",
       "properties": {
