@@ -77,7 +77,7 @@ export class PoliceReserveSystem extends System {
     });
     if (id === undefined) return;
     const { position, velocity } = world.requireComponent(playerId, PlayerVehicleComponent).vehicle;
-    const spot = this.streets.spot(world, city, position, velocity, catchUp.minM, catchUp.maxM);
+    const spot = this.streets.spot(world, city, position, velocity, ...reserve.fromM);
     if (!spot) {
       this.waitSec = RETRY_SEC;
       return;

@@ -174,6 +174,7 @@ const sections = {
   reserve: z
     .strictObject({
       againSec: NonNegative.describe('seconds from one of them to the next'),
+      fromM: Span.describe('they come from streets this far from the player, where they cannot be seen, m'),
       units: z
         .array(
           z.strictObject({
@@ -183,7 +184,7 @@ const sections = {
             place: z.enum(['behind', 'beside']).describe('near the player they take this place in the team, from a usual car if need be'),
           }),
         )
-        .describe('from streets out of sight, as far off as in catchUp'),
+        .describe('the cars, each kind once'),
     })
     .describe('special police cars that only a hot chase brings out; not in escape missions'),
   wreck: z

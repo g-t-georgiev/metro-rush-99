@@ -120,6 +120,7 @@
   },
   "reserve": {
     "againSec": 9,
+    "fromM": [80, 170],
     "units": [
       {"prefab": "police_bulwark", "cars": [0, 0, 1], "speedFactor": 1, "place": "behind"},
       {"prefab": "police_arrow", "cars": [0, 0, 1], "speedFactor": 1.12, "place": "beside"}
@@ -202,6 +203,7 @@
       "catchUp": {"againSec": 10},
       "reserve": {
         "againSec": 14,
+        "fromM": [80, 170],
         "units": [
           {"prefab": "police_bulwark", "cars": [0, 0, 1], "speedFactor": 0.95, "place": "behind"},
           {"prefab": "police_arrow", "cars": [0, 0, 1], "speedFactor": 1.08, "place": "beside"}
@@ -222,6 +224,7 @@
       "catchUp": {"againSec": 6},
       "reserve": {
         "againSec": 6,
+        "fromM": [80, 170],
         "units": [
           {"prefab": "police_bulwark", "cars": [0, 0, 2], "speedFactor": 1, "place": "behind"},
           {"prefab": "police_arrow", "cars": [0, 0, 1], "speedFactor": 1.15, "place": "beside"}
