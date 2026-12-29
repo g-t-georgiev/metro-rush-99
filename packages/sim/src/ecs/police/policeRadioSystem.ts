@@ -3,7 +3,7 @@ import { PoliceRadioEvent } from '../events';
 import { PoliceState } from './policeState';
 
 /** What is said at once, the most important first; the rest waits its turn. */
-const FIRST = ['air', 'block', 'air-lost', 'air-home', 'special'] as const;
+const FIRST = ['air', 'block', 'block-known', 'air-lost', 'air-home', 'special'] as const;
 
 /**
  * What the police say over the radio, for the player to react to: a car is

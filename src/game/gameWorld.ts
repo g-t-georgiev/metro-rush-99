@@ -1644,7 +1644,7 @@ export class GameWorld {
     for (const call of this.ecs.events.read(PoliceRadioEvent)) {
       quat.getForward(this.radioFwd, this.vehicle.rotation);
       const text = policeRadioLine(call, this.vehicle.position, Math.atan2(-this.radioFwd.x, -this.radioFwd.z));
-      this.audio.playPoliceRadio(call.kind === 'block');
+      this.audio.playPoliceRadio(call.kind === 'block' || call.kind === 'block-known');
       this.events.emit('POLICE_RADIO', { kind: call.kind, text });
     }
   }

@@ -175,7 +175,16 @@
     "joinTurnM": 120,
     "againSec": 25,
     "noPinSec": 2.5,
-    "tighter": [{"heat": 3, "againSec": 18}]
+    "tighter": [{"heat": 3, "openMarginM": [0.4, 0.7], "againSec": 18}, {"heat": 4, "openMarginM": [0.35, 0.55], "againSec": 15}]
+  },
+  "learn": {
+    "streets": 0,
+    "beforeSec": 10,
+    "afterSec": 12,
+    "fade": 0.75,
+    "trustPerTime": 0.45,
+    "maxAheadM": 330,
+    "searchM": 260
   },
   "bust": {
     "inFreeRoam": false,
@@ -221,7 +230,7 @@
       "dispatch": {"cars": [1, 3, 4, 4], "aloneSec": 12, "extraCars": 1, "startM": 160, "growMs": 3, "againSec": 5},
       "team": {"squeezeAgainSec": 8},
       "nudge": {"againSec": 10},
-      "roadblock": {"againSec": 30, "openMarginM": [0.8, 1.3], "kerbShare": 0.5, "tighter": [{"heat": 3, "againSec": 22}]},
+      "roadblock": {"againSec": 30, "openMarginM": [0.8, 1.3], "kerbShare": 0.5, "tighter": [{"heat": 3, "openMarginM": [0.65, 1.05], "againSec": 22}, {"heat": 4, "openMarginM": [0.55, 0.85], "againSec": 19}]},
       "catchUp": {"againSec": 10},
       "helicopter": {"loseSec": 2.5, "searchSec": 9, "spotM": 18, "staySec": 45, "restSec": 70},
       "reserve": {
@@ -244,7 +253,8 @@
       "dispatch": {"cars": [2, 4, 5, 6], "aloneSec": 8, "extraCars": 2, "startM": 200, "growMs": 5, "againSec": 3},
       "team": {"squeezeAgainSec": 5},
       "nudge": {"againSec": 6},
-      "roadblock": {"againSec": 20, "openMarginM": [0.3, 0.5], "kerbShare": 0, "closeBesideM": 4, "tighter": [{"heat": 3, "againSec": 14}]},
+      "roadblock": {"againSec": 20, "openMarginM": [0.3, 0.5], "kerbShare": 0, "closeBesideM": 4, "tighter": [{"heat": 3, "openMarginM": [0.25, 0.4], "againSec": 14}, {"heat": 4, "openMarginM": [0.2, 0.32], "againSec": 11}]},
+      "learn": {"streets": 24},
       "catchUp": {"againSec": 6},
       "helicopter": {"loseSec": 4.5, "searchSec": 16, "spotM": 30, "staySec": 90, "restSec": 30},
       "reserve": {

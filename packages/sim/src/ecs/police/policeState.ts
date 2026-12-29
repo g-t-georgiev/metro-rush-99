@@ -5,6 +5,7 @@ import { policeTuningFor } from '../../game/content/policeTuning';
 import { DifficultyTier } from '../../game/missions';
 import type { PoliceBrainComponent } from '../components';
 import type { PoliceRadioKind } from '../events';
+import type { EscapeExit, TakenExit } from '../../game/escapeStreets';
 import { ChaseRoleCandidate, RoadblockSite, TeamFrame } from '../../game/policeTactics';
 import { VelocityCameraFrustum } from '../../game/trafficBubble';
 import { PersonOnRoad, TrafficObstacle } from '../../game/trafficRules';
@@ -20,6 +21,8 @@ export interface ActiveRoadblock {
   cops: number[];
   /** Where each of them was put. */
   slots: readonly { x: number; z: number }[];
+  /** For one round a corner, where they expect the player to turn: how far off the player was, m. */
+  expectedFromM?: number;
   age: number;
 }
 
@@ -83,6 +86,16 @@ export class PoliceState {
   /** How many cars the chase takes now, and whether there is no free one near enough to call (PoliceDispatchSystem). */
   public wantedCars = 0;
   public shortOfCars = false;
+  /** By which streets the player got away before, and those taken in this chase (PoliceLearnSystem). Replaced, never changed. */
+  public exits: readonly EscapeExit[] = [];
+  public taken: readonly TakenExit[] = [];
+  /** Its clock, when it looks again, and the piece of road the player was on then. */
+  public learnSec = 0;
+  public streetLookSec = 0;
+  public onFrom = -1;
+  public onTo = -1;
+  /** The junction where they decided not to count on the player's usual way; they think again at another. */
+  public notAt = -1;
   /** What there is to say over the radio this step (PoliceRadioSystem). */
   public readonly calls: { kind: PoliceRadioKind; x: number; z: number }[] = [];
   /** The roadblock currently set up ahead of the player, if any. */

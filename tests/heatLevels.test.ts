@@ -40,15 +40,24 @@ describe('how hot a chase can get comes from the police file', () => {
     expect(computeHeatLevel(1, 241, 20, false, t.heat)).toBe(5);
     expect(computeHeatLevel(15, 1, 20, false, t.heat)).toBe(5);
     expect(atHeat(t.chase.heatFactor, 5)).toBe(atHeat(t.chase.heatFactor, 3));
-    expect(roadblockAt(t, 3).openMarginM).toEqual(POLICE_TUNING.roadblock.openMarginM);
+    expect(roadblockAt(t, 3).openMarginM).toEqual(POLICE_TUNING.roadblock.tighter[0].openMarginM!);
     expect(roadblockAt(t, 5)).toMatchObject({ openMarginM: [0.2, 0.3], againSec: 10, minHeat: 2 });
   });
 
-  test('roadblocks come sooner at the top heat than below it', () => {
+  test('roadblocks come sooner and leave less room with every heat, and with every difficulty', () => {
     for (const tier of DIFFICULTY_TIERS) {
       const t = policeTuningFor(tier);
       expect(roadblockAt(t, 2).againSec).toBe(t.roadblock.againSec);
-      expect(roadblockAt(t, 3).againSec).toBeLessThan(t.roadblock.againSec);
+      for (let heat = 3; heat <= heatLevels(t); heat++) {
+        const [now, before] = [roadblockAt(t, heat), roadblockAt(t, heat - 1)];
+        expect(now.againSec).toBeLessThan(before.againSec);
+        for (const i of [0, 1]) expect(now.openMarginM[i]).toBeLessThan(before.openMarginM[i]);
+      }
+    }
+    for (let heat = 2; heat <= heatLevels(POLICE_TUNING); heat++) {
+      const [easy, normal, hard] = (['easy', 'normal', 'hard'] as const).map((tier) => roadblockAt(policeTuningFor(tier), heat).openMarginM[1]);
+      expect(easy).toBeGreaterThan(normal);
+      expect(normal).toBeGreaterThan(hard);
     }
   });
 

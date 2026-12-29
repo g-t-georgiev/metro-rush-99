@@ -237,6 +237,17 @@ const sections = {
       .array(Roadblock.pick({ minAheadM: true, maxAheadM: true, openMarginM: true, kerbShare: true, maxGapM: true, closeBesideM: true, maxCars: true, maxTurnDeg: true, maxStaggerM: true, shapes: true, againSec: true }).partial().extend({ heat: Heat }))
       .describe('from this heat on, these numbers take the place of those above; from the lowest heat to the highest'),
   }),
+  learn: z
+    .strictObject({
+      streets: z.number().int().min(0).max(100).describe('they remember so many ways out of a junction by which the player got away, until the game is closed or the city changes; 0: they learn nothing'),
+      beforeSec: NonNegative.describe('those taken this long before the last cop lost sight of the player, s,'),
+      afterSec: NonNegative.describe('and this long after, s'),
+      fade: Unit.describe('with every new escape the older ones count this many times as much (0..1)'),
+      trustPerTime: Unit.describe('how likely they count on one, for each time it was used (0..1): a roadblock stands further down that street'),
+      maxAheadM: Positive.describe('no further than this down the road from the player, m, where they cannot see it yet'),
+      searchM: Positive.describe('and cops who look for the player drive there first, if it is this near to where they were last seen, m'),
+    })
+    .describe('learning how the player gets away'),
   bust: z
     .strictObject({
       inFreeRoam: z.boolean().describe('whether the police arrest the player in free roam; if not, a chase goes on until they are lost'),
@@ -315,6 +326,7 @@ const TierNumbers = z.strictObject({
   helicopter: sections.helicopter.partial().optional(),
   wreck: sections.wreck.partial().optional(),
   roadblock: sections.roadblock.partial().optional(),
+  learn: sections.learn.partial().optional(),
   bust: sections.bust.partial().optional(),
   hunt: sections.hunt.partial().optional(),
   escape: sections.escape.partial().optional(),
