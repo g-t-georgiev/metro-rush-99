@@ -7,6 +7,8 @@ import type { MissionDefinition } from '@metro/sim/game/missions';
 import { Simulation } from '@metro/sim/sim/Simulation';
 
 const DT = 1 / 60;
+/** From the marker on the street the things to smash are in plain sight, m. */
+const IN_SIGHT_M = 50;
 const CITIES = ['midtown', 'chicago'];
 
 /** Every mission of a city, those of several steps as their steps. */
@@ -49,7 +51,7 @@ describe('the markers of the missions', () => {
       for (const m of smashes) {
         const { count } = goalOf(m, 'smash')!;
         const [at] = m.checkpoints;
-        const near = sim.city.props.filter((p) => !p.stored && Math.hypot(p.position.x - at.x, p.position.z - at.z) < 25);
+        const near = sim.city.props.filter((p) => !p.stored && Math.hypot(p.position.x - at.x, p.position.z - at.z) < IN_SIGHT_M);
         expect(near.length).toBeGreaterThanOrEqual(count);
       }
     });

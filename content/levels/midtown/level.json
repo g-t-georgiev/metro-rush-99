@@ -27182,7 +27182,7 @@
     {"kind": "prop", "prefab": "crate", "at": [62.5, 0, -74.7]},
     {"kind": "prop", "prefab": "barrel", "at": [65, 0, -75.4]},
     {"kind": "prop", "prefab": "crate", "at": [67.8, 0, -74.9]},
-    {"kind": "marker", "id": "cp-rampage-crates", "at": [61, 0, -72.6], "radius": 18, "label": "Crate Pile"},
+    {"kind": "marker", "id": "cp-rampage-crates", "at": [34, 0, -95], "radius": 18, "label": "Crate Pile"},
     {"kind": "marker", "id": "start-rampage", "at": [-32.7, 0, -11.4], "yawRad": -0.6648, "label": "Market Street"},
     {"kind": "prop", "prefab": "hydrant", "at": [-828.3, 0, 907.5]},
     {"kind": "prop", "prefab": "street_pole", "at": [-844.2, 0, 930.9]},
