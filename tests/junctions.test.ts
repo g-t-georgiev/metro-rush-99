@@ -4,7 +4,7 @@ import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { getLevel } from '@metro/sim/game/content/levels';
 import { junctionRoads } from '@metro/sim/game/junctions';
 import { distanceToEdge, edgesNear } from '@metro/sim/game/roadNetwork';
-import { followSpeedLimit, isSignalized, peopleSpeedLimit, signalSpeedLimit, travelAxis } from '@metro/sim/game/trafficRules';
+import { followSpeedLimit, isSignalized, peopleSpeedLimit, signalSpeedLimit } from '@metro/sim/game/trafficRules';
 
 /** A car's nose is this far ahead of its middle. */
 const NOSE_M = 2.4;
@@ -15,7 +15,7 @@ describe.each(['midtown', 'chicago'])('junctions of %s', (id) => {
   const roads = junctionRoads(nodes, edges);
 
   test('every light drivers stop for can be seen from their road', () => {
-    const seen = new Set(bake.signalHeads.map((h) => `${h.node.id}:${h.axis}`));
+    const seen = new Set(bake.signalHeads.map((h) => `${h.node.id}:${h.node.signals!.phaseOf[h.from * 1_000_003 + h.node.id]}`));
     const unseen: string[] = [];
     let waysIn = 0;
     for (const node of nodes) {
@@ -24,7 +24,7 @@ describe.each(['midtown', 'chicago'])('junctions of %s', (id) => {
         const approach = bake.roadGraph.approaches!.get(road.to * 1_000_003 + node.id)!;
         if ((road.edge.oneWay && road.edge.a === node.id) || approach.stopM === Infinity) continue;
         waysIn++;
-        if (!seen.has(`${node.id}:${travelAxis(road.ux, road.uz, node.axisRad ?? 0)}`)) unseen.push(`(${Math.round(node.x)}, ${Math.round(node.z)})`);
+        if (!seen.has(`${node.id}:${node.signals!.phaseOf[road.to * 1_000_003 + node.id]}`)) unseen.push(`(${Math.round(node.x)}, ${Math.round(node.z)})`);
       }
     }
     expect(waysIn).toBeGreaterThan(500);

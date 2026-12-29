@@ -55,6 +55,7 @@ import {
   standingAhead,
   waitsItsTurn,
   rightOfWaySpeedLimit,
+  approachKey,
   isSignalized,
   signalLight,
   signalSpeedLimit,
@@ -872,7 +873,7 @@ export class TrafficAISystem extends System {
       const stopM = approach?.stopM ?? DEFAULT_STOP_M;
       const toJunction = distToCentre + (approach?.beyondM ?? 0);
       const axis = approach?.axis ?? travelAxis(sx, sz, segNode.axisRad);
-      const light = signalLight(segNode, axis, ctx.elapsedTime);
+      const light = signalLight(segNode, approach?.from ?? axis, ctx.elapsedTime);
       // Someone whose mind is elsewhere stands a little longer when it turns green.
       if (light !== 'green') brain.greenSec = brain.mood.startsLateSec;
       else brain.greenSec = Math.max(0, brain.greenSec - ctx.dt);
@@ -896,12 +897,15 @@ export class TrafficAISystem extends System {
             );
       // Per-lane intersection occupancy reservation ticket (TTL-bounded so deadlocks never persist).
       let reservationHold = false;
-      if (segNode.neighbors.length >= 3) {
+      const plan = segNode.signals;
+      const together = plan && approach ? plan.phaseOf[approachKey(approach.from, segNode.id)] : axis;
+      // On a road between two crossings that work as one nobody asks: it has to be clear anyway.
+      if (segNode.neighbors.length >= 3 && together !== undefined) {
         if (toJunction > 26 || toJunction < -6) {
           this.reservations.release(id, segNode.id);
         } else if (light !== 'red' && brain.gridlockClearTimer <= 0) {
           const laneKey = Math.round(route.laneOffset * 10);
-          const ok = this.reservations.reserve(segNode.id, id, axis, laneKey, ctx.elapsedTime);
+          const ok = this.reservations.reserve(segNode.id, id, together, laneKey, ctx.elapsedTime);
           if (!ok && toJunction > 8) reservationHold = true;
         }
       }
@@ -1061,7 +1065,7 @@ export class TrafficAISystem extends System {
         blockedBy === 'player' &&
         light === 'green' &&
         brain.heldSec >= profile.swerve.fedUpSec &&
-        signalLight(segNode, axis, ctx.elapsedTime + Math.max(0, toStop) / passMs + PASS_START_SEC) === 'green' &&
+        signalLight(segNode, approach?.from ?? axis, ctx.elapsedTime + Math.max(0, toStop) / passMs + PASS_START_SEC) === 'green' &&
         !someoneCrossing(selfObs, segUx, segUz, toJunction, halfRoad * 2, this.crossers) &&
         clearLimit >= passMs;
       const patienceSec = blockedBy === 'traffic' ? profile.swerve.afterTrafficSec : toStop < NEAR_JUNCTION_M ? profile.swerve.afterGreenSec : profile.swerve.afterPlayerSec;

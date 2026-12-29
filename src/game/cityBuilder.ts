@@ -901,7 +901,7 @@ export function* cityWorldSteps(
   const updateSignals = (elapsedTime: number): void => {
     let changed = false;
     for (let i = 0; i < signalHeads.length; i++) {
-      const light = signalLight(signalHeads[i].node, signalHeads[i].axis, elapsedTime);
+      const light = signalLight(signalHeads[i].node, signalHeads[i].from, elapsedTime);
       if (light !== signalShown[i]) {
         signalShown[i] = light;
         changed = true;

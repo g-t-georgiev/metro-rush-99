@@ -164,7 +164,7 @@ test('at a green light someone distracted starts later than the others', () => {
       const approach = approachOf(graph, route.currentNodeId, route.targetNodeId);
       const speed = Math.hypot(body.velocity.x, body.velocity.z);
       if (!approach || Math.hypot(approach.node.x - body.position.x, approach.node.z - body.position.z) > approach.stopM + 5) waits.delete(car);
-      else if (signalLight(approach.node, approach.axis, i * DT) !== 'green') {
+      else if (signalLight(approach.node, approach.from, i * DT) !== 'green') {
         if (speed < 0.1) waits.set(car, 0);
       } else if (waits.has(car)) {
         waits.set(car, waits.get(car)! + DT);

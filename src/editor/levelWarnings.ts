@@ -130,7 +130,7 @@ function pathLabel(p: RoadLine, index: number): string {
 }
 
 export function levelWarnings(doc: LevelDoc, catalog: ContentCatalog, bake: CityBake): LevelWarning[] {
-  const out: LevelWarning[] = [];
+  const out: LevelWarning[] = bake.signalFaults.map((message) => ({ message }));
   const h = doc.bounds.halfExtent;
   const roads = new PlaceIndex(roadBands(bake), (r) => lineBounds(r.ax, r.az, r.bx, r.bz, r.halfWidth));
   const curbs = new CurbIndex(curbsOf(bake.roadGraph.nodes, bake.sidewalkEdges, SIDEWALK_M));

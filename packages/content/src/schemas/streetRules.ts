@@ -10,6 +10,16 @@ export const StreetRules = z.strictObject({
       greenSec: Positive.describe('green for this long, s'),
       amberSec: Positive.describe('then amber, s'),
       allRedSec: NonNegative.describe('then red both ways, s, before the other way gets its green'),
+      plan: z
+        .strictObject({
+          closeCars: Positive.describe('where fewer cars than this can wait between two crossings, they are one crossing with one plan'),
+          carM: Positive.describe('room a waiting car takes up, its gap included, m'),
+          minGreenSec: Positive.describe('no phase is shorter than this, s; else the cycle gets longer'),
+          clearMs: Positive.describe('the last car in is taken to drive on this fast, m/s: it has to be out of the way of the next'),
+          startMs: Positive.describe('the first of the next is taken to come this fast, m/s'),
+          nearM: Positive.describe('a plan in a level belongs to the crossing no further than this from its place, m'),
+        })
+        .describe('how the lights of a crossing share the time; all cycles are as long as two phases, or a multiple of that'),
     })
     .describe('traffic lights'),
   makeWay: z

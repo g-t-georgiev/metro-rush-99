@@ -26,12 +26,13 @@ import {
 } from '../engine/physics';
 import type { SlabSurface } from '../engine/slabSurface';
 import { Crosswalk, roadCrosswalks } from './crosswalks';
-import { Approach, approachKey, approachOf, junctionApproaches, junctionRoads } from './junctions';
+import { leadsIn, planSignals } from './signalPlans';
+import { Approach, approachKey, junctionApproaches, type JunctionLegRoad, junctionRoads, roomToWait } from './junctions';
 import { bridgeRails, createDrawbridgeRails, createDrawbridgeWalls, DrawbridgeColliders, isDrawbridgeBlocking } from './drawbridge';
 import { quayWalls, RespawnPose, RiverLayout, riverRespawn } from './river';
 import { BoxGrid } from './boxGrid';
 import { closeBlockedRoadNodes } from './roadRoute';
-import { isSignalized, SignalAxis, travelAxis } from './trafficRules';
+import { isSignalized, type SignalPlan } from './trafficRules';
 import { markTrafficDirections } from './oneWay';
 import { hexToRgb } from './vehicles';
 import type { DeckWall } from './deckWalls';
@@ -91,6 +92,8 @@ export interface CityRoadNode {
   y?: number;
   /** No traffic lights here, however many roads meet (freeway merges, raised junctions). */
   noSignal?: boolean;
+  /** The plan its lights follow, one object for all crossings of a group (`signalPlans.ts`); missing on a bare graph. */
+  signals?: SignalPlan;
 }
 
 export interface CityRoadGraph {
@@ -178,7 +181,8 @@ export interface PropSeed {
 
 export interface SignalHead {
   node: CityRoadNode;
-  axis: SignalAxis;
+  /** The neighbour whose road it is for. */
+  from: number;
   x: number;
   z: number;
   yawRad?: number;
@@ -238,6 +242,8 @@ export interface CityBake {
   /** The shape of each raised road, drawn and solid. */
   deckRibbons: DeckRibbons;
   signalHeads: SignalHead[];
+  /** Plans for lights that the level asks for and that would not be safe, or cannot be: the crossing keeps its own. */
+  signalFaults: string[];
   /** Paved ground (sidewalks and plazas). */
   pavedRects: GroundRect[];
   /** Grass areas as placed, before roads are cut out of them. */
@@ -756,7 +762,7 @@ export function* bakeLevelSteps(level: Level, catalog: ContentCatalog): Steps<Ci
   markTrafficDirections(nodes, edges, [...edgeExits, ...elevatedEdgeExits].map((e) => e.node));
 
   const legRoads = junctionRoads(nodes, edges);
-  const approaches = junctionApproaches(nodes, edges, legRoads);
+  let signalFaults = planSignals(nodes, legRoads, level.signals);
   yield { part: 'streets', done: 0.4 };
   const signalHeads: SignalHead[] = [];
   const signalPosts: StaticCollider[] = [];
@@ -777,18 +783,18 @@ export function* bakeLevelSteps(level: Level, catalog: ContentCatalog): Steps<Ci
       signalPosts.splice(i, 1);
     }
   };
-  const addSignalHead = (node: CityRoadNode, axis: SignalAxis, x: number, z: number, yawRad: number): void => {
-    signalHeads.push({ node, axis, x, z, yawRad });
+  const addSignalHead = (node: CityRoadNode, from: number, x: number, z: number, yawRad: number): void => {
+    signalHeads.push({ node, from, x, z, yawRad });
     const post: StaticCollider = { kind: 'box', min: { x: x - 0.2, y: 0, z: z - 0.2 }, max: { x: x + 0.2, y: SIGNAL_POST_HEIGHT_M, z: z + 0.2 } };
     signalPosts.push(post);
     baseColliders.push(post);
   };
   /** Whether those who come by this road look at the light's front. */
   const facesRoad = (h: Readonly<SignalHead>, road: Readonly<{ ux: number; uz: number }>): boolean => Math.sin(h.yawRad ?? 0) * road.ux + Math.cos(h.yawRad ?? 0) * road.uz > SIGNAL_FACES_COS;
-  for (const node of nodes) {
-    if (!isSignalized(node)) continue;
-    yield { part: 'streets', done: 0.4 + (node.id / nodes.length) * 0.4 };
-    const legs: Array<{ dirX: number; dirZ: number; angle: number; halfWidth: number; axis: SignalAxis; leadsIn: boolean }> = [];
+  const samePhase = (node: CityRoadNode, a: number, b: number): boolean => node.signals?.phaseOf[approachKey(a, node.id)] === node.signals?.phaseOf[approachKey(b, node.id)];
+  const waits = (road: Readonly<JunctionLegRoad>): boolean => leadsIn(road) && !road.joins && roomToWait(road);
+  const placeSignals = (node: CityRoadNode): void => {
+    const legs: Array<{ to: number; dirX: number; dirZ: number; angle: number; halfWidth: number; leadsIn: boolean }> = [];
     for (const nbrId of node.neighbors) {
       const nbr = nodes[nbrId];
       if (!nbr || (nbr.y ?? 0) > DECK_MIN_Y_M) continue;
@@ -800,12 +806,12 @@ export function* bakeLevelSteps(level: Level, catalog: ContentCatalog): Steps<Ci
       const dirZ = dz / len;
       const edge = findGroundEdge(node.id, nbrId);
       legs.push({
+        to: nbrId,
         dirX,
         dirZ,
         angle: Math.atan2(dirX, dirZ),
         halfWidth: edge?.halfWidth ?? ROAD_HALF_WIDTH_M,
-        axis: travelAxis(dirX, dirZ, node.axisRad ?? 0),
-        leadsIn: !(edge?.oneWay && edge.a === node.id),
+        leadsIn: !(edge?.oneWay && edge.a === node.id) && !legRoads.get(node.id)?.some((r) => r.joins && r.to === nbrId),
       });
     }
     legs.sort((a, b) => a.angle - b.angle);
@@ -844,25 +850,24 @@ export function* bakeLevelSteps(level: Level, catalog: ContentCatalog): Steps<Ci
         if (!postFits(x, z)) continue;
         cornerFree = true;
         // Nobody comes by a road that traffic only leaves by: a light there would face away from everyone.
-        if (eA.leadsIn) addSignalHead(node, eA.axis, x, z, Math.atan2(eA.dirX, eA.dirZ));
+        if (eA.leadsIn) addSignalHead(node, eA.to, x, z, Math.atan2(eA.dirX, eA.dirZ));
         break;
       }
     }
     // Every road in needs a light that faces its drivers: with no room at the corner, or none there, a post beside the road
     // a little way back. (A small junction with no free corner at all is better off without: see below.)
-    if (!cornerFree && node.neighbors.length < 4) continue;
+    if (!cornerFree && node.neighbors.length < 4) return;
     for (const road of legRoads.get(node.id) ?? []) {
-      if (road.edge.oneWay && road.edge.a === node.id) continue;
-      const axis = travelAxis(road.ux, road.uz, node.axisRad ?? 0);
+      if (!leadsIn(road) || road.joins) continue;
       // On a link too short to wait on nobody stops, so it needs none, unless the junction would have no light at all.
-      if (approachOf({ approaches }, road.to, node.id)?.stopM === Infinity && signalHeads.some((h) => h.node === node)) continue;
-      if (signalHeads.some((h) => h.node === node && facesRoad(h, road))) continue;
+      if (!roomToWait(road) && signalHeads.some((h) => h.node === node)) continue;
+      if (signalHeads.some((h) => h.node === node && samePhase(node, h.from, road.to) && facesRoad(h, road))) continue;
       const yaw = Math.atan2(road.ux, road.uz);
       const place = (cx: number, cz: number, ux: number, uz: number, off: number): boolean => {
         const x = cx + uz * off;
         const z = cz - ux * off;
         if (!postFits(x, z)) return false;
-        addSignalHead(node, axis, x, z, yaw);
+        addSignalHead(node, road.to, x, z, yaw);
         return true;
       };
       let placed = false;
@@ -882,15 +887,31 @@ export function* bakeLevelSteps(level: Level, catalog: ContentCatalog): Steps<Ci
     }
   }
 
-  // A light nobody can see is none: there the side road gives way instead.
-  const lit = new Set(signalHeads.map((h) => approachKey(h.node.id, h.axis === 'ns' ? 0 : 1)));
-  for (const [id, legs] of legRoads) {
-    const node = nodes[id];
+  for (const node of nodes) {
     if (!isSignalized(node)) continue;
-    const seen = legs.every((l) => (l.edge.oneWay && l.edge.a === id) || approachOf({ approaches }, l.to, id)?.stopM === Infinity || lit.has(approachKey(id, travelAxis(l.ux, l.uz, node.axisRad ?? 0) === 'ns' ? 0 : 1)));
-    if (!seen || !signalHeads.some((h) => h.node === node)) node.noSignal = true;
+    yield { part: 'streets', done: 0.4 + (node.id / nodes.length) * 0.4 };
+    placeSignals(node);
   }
-  dropSignals((h) => h.node.noSignal === true);
+  // A light nobody can see is none: there the side road gives way instead. Those it worked together with then need another plan.
+  for (;;) {
+    const at = new Map<number, SignalHead[]>();
+    for (const h of signalHeads) (at.get(h.node.id) ?? at.set(h.node.id, []).get(h.node.id)!).push(h);
+    const again = new Set<SignalPlan>();
+    for (const [id, legs] of legRoads) {
+      const node = nodes[id];
+      if (!isSignalized(node) || !node.signals) continue;
+      const heads = at.get(id) ?? [];
+      if (legs.every((l) => !waits(l) || heads.some((h) => samePhase(node, h.from, l.to))) && (heads.length > 0 || legs.some((l) => l.joins))) continue;
+      node.noSignal = true;
+      again.add(node.signals);
+    }
+    if (again.size === 0) break;
+    const redo = nodes.filter((n) => n.signals && again.has(n.signals));
+    dropSignals((h) => redo.includes(h.node));
+    signalFaults = planSignals(nodes, legRoads, level.signals);
+    for (const n of redo) if (isSignalized(n)) placeSignals(n);
+  }
+  const approaches = junctionApproaches(nodes, edges, legRoads);
   yield { part: 'streets', done: 0.8 };
   annotateRoadGraphEdges(nodes, edges);
   yield { part: 'streets', done: 0.9 };
@@ -922,6 +943,7 @@ export function* bakeLevelSteps(level: Level, catalog: ContentCatalog): Steps<Ci
     deckSideRails: decks.sideRails,
     deckRibbons: decks.ribbons,
     signalHeads,
+    signalFaults,
     pavedRects,
     grassAreas,
     lawns,

@@ -49,14 +49,79 @@ export function signalOffsetSec(node: Readonly<CityRoadNode>): number {
   return ((wave % SIGNAL_CYCLE_SEC) + SIGNAL_CYCLE_SEC) % SIGNAL_CYCLE_SEC;
 }
 
-/** The light that traffic travelling along `axis` sees at `node` at time `t` (seconds). */
-export function signalLight(node: Readonly<CityRoadNode>, axis: SignalAxis, t: number): SignalLight {
+/** The road from `from` to `to`, as a number. */
+export const approachKey = (from: number, to: number): number => from * 1_000_003 + to;
+
+/** One turn in a plan: this phase gets green at `at`, then amber. */
+export interface SignalSlot {
+  phase: number;
+  at: number;
+  greenSec: number;
+}
+
+/** All the lights of one crossing, or of a few close together that work as one (`signalPlans.ts`). A pure function of the clock. */
+export interface SignalPlan {
+  cycleSec: number;
+  offsetSec: number;
+  slots: SignalSlot[];
+  /** The phase each road in belongs to, by `approachKey`. */
+  phaseOf: Record<number, number>;
+  /** `[a][b]`: how long everything stays red from phase a's amber to phase b's green, s. */
+  clearSec: number[][];
+  /** Between these two times this runs instead, on the game's clock (`withGreenNow`). */
+  call?: { fromSec: number; untilSec: number; runs: SignalSlot[] };
+}
+
+/** Who asks: the junction's neighbour the road comes from, or on a bare graph without plans the way the road runs. */
+export type RoadIn = number | SignalAxis;
+
+/** The light at `node` for those who come in by this road, at time `t` (seconds). A road without one is free. */
+export function signalLight(node: Readonly<CityRoadNode>, road: RoadIn, t: number): SignalLight {
   if (!isSignalized(node)) return 'green';
-  const phase = (((t + signalOffsetSec(node)) % SIGNAL_CYCLE_SEC) + SIGNAL_CYCLE_SEC) % SIGNAL_CYCLE_SEC;
-  const local = axis === 'ns' ? phase : (phase + HALF_CYCLE) % SIGNAL_CYCLE_SEC;
-  if (local < SIGNAL_GREEN_SEC) return 'green';
-  if (local < SIGNAL_GREEN_SEC + SIGNAL_AMBER_SEC) return 'amber';
+  if (node.signals) {
+    if (typeof road !== 'number') throw new Error(`junction ${node.id} has a plan: ask for the light of a road, not of "${road}"`);
+    return plannedLight(node.signals, approachKey(road, node.id), t);
+  }
+  const local = sinceStart(node, road, t);
+  return lightAt(local, SIGNAL_GREEN_SEC);
+}
+
+const lightAt = (sinceGreen: number, greenSec: number): SignalLight => (sinceGreen < 0 ? 'red' : sinceGreen < greenSec ? 'green' : sinceGreen < greenSec + SIGNAL_AMBER_SEC ? 'amber' : 'red');
+const wrap = (t: number, cycle: number): number => ((t % cycle) + cycle) % cycle;
+/** On a bare graph: how long ago this way last turned green. */
+const sinceStart = (node: Readonly<CityRoadNode>, axis: RoadIn, t: number): number => wrap(t + signalOffsetSec(node) + (axis === 'ns' ? 0 : HALF_CYCLE), SIGNAL_CYCLE_SEC);
+
+export function plannedLight(plan: Readonly<SignalPlan>, key: number, t: number): SignalLight {
+  const phase = plan.phaseOf[key];
+  if (phase === undefined) return 'green';
+  const { call } = plan;
+  const called = call !== undefined && t >= call.fromSec && t < call.untilSec;
+  const local = called ? t : wrap(t + plan.offsetSec, plan.cycleSec);
+  for (const s of called ? call.runs : plan.slots) {
+    if (s.phase !== phase) continue;
+    const light = lightAt(local - s.at, s.greenSec);
+    if (light !== 'red') return light;
+  }
   return 'red';
+}
+
+/** Seconds of red left for a road in, 0 unless it is red now. */
+export function redSecondsLeft(node: Readonly<CityRoadNode>, road: RoadIn, t: number): number {
+  if (!isSignalized(node) || signalLight(node, road, t) !== 'red') return 0;
+  return node.signals && typeof road === 'number' ? plannedRedLeft(node.signals, approachKey(road, node.id), t) : SIGNAL_CYCLE_SEC - sinceStart(node, road, t);
+}
+
+/** The same for a road by its key: also one that comes into another crossing of the group. */
+export function plannedRedLeft(plan: Readonly<SignalPlan>, key: number, t: number): number {
+  if (plannedLight(plan, key, t) !== 'red') return 0;
+  const { call } = plan;
+  const phase = plan.phaseOf[key];
+  const from = call && t >= call.fromSec && t < call.untilSec ? call.untilSec : t;
+  let next = Infinity;
+  if (from !== t) for (const s of call!.runs) if (s.phase === phase && s.at > t) next = Math.min(next, s.at - t);
+  const local = wrap(from + plan.offsetSec, plan.cycleSec);
+  for (const s of plan.slots) if (s.phase === phase) next = Math.min(next, from - t + wrap(s.at - local, plan.cycleSec));
+  return next;
 }
 
 /** Which way a road segment runs, in the frame of the junction it meets (`axisRad`, 0 for the grid). */
@@ -708,7 +773,8 @@ export const RESERVATION_TTL_SEC = 2.5;
 
 export interface LaneReservation {
   ownerId: number;
-  axis: SignalAxis;
+  /** The way it runs, or its phase where the junction has a plan: others with the same may go in with it. */
+  axis: SignalAxis | number;
   laneKey: number;
   expiresAt: number;
 }
@@ -740,7 +806,7 @@ export class IntersectionReservationTable {
   }
 
   /** Returns true when no active ticket from another vehicle conflicts on a perpendicular axis. */
-  public canEnter(nodeId: number, ownerId: number, axis: SignalAxis, now: number): boolean {
+  public canEnter(nodeId: number, ownerId: number, axis: SignalAxis | number, now: number): boolean {
     const list = this.byNode.get(nodeId);
     if (!list) return true;
     for (let i = 0; i < list.length; i++) {
@@ -755,7 +821,7 @@ export class IntersectionReservationTable {
   public reserve(
     nodeId: number,
     ownerId: number,
-    axis: SignalAxis,
+    axis: SignalAxis | number,
     laneKey: number,
     now: number,
     ttlSec = RESERVATION_TTL_SEC,

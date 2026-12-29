@@ -34,9 +34,9 @@ import {
   crosswalkSpan,
   junctionLegs,
   mayStartCrossing,
-  redSecondsLeft,
 } from '@metro/sim/game/crosswalks';
-import { isSignalized, SIGNAL_CYCLE_SEC, signalLight, STOP_LINE_M } from '@metro/sim/game/trafficRules';
+import { isSignalized, SIGNAL_CYCLE_SEC, redSecondsLeft,
+  signalLight, STOP_LINE_M } from '@metro/sim/game/trafficRules';
 import { getVehicleArchetype } from '@metro/sim/game/vehicles';
 
 const DT = 1 / 60;
