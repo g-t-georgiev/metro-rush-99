@@ -105,6 +105,17 @@ export class GateRun {
     return open.open(this.progress.taken).filter((i) => i !== next);
   }
 
+  /** Where the player came from in this step: where they are, if they were put there. Ask before `drive`. */
+  public cameFrom(pos: Readonly<Vec3>): Readonly<{ x: number; z: number }> {
+    return this.last && Math.hypot(pos.x - this.last.x, pos.z - this.last.z) <= JUMP_M ? this.last : pos;
+  }
+
+  /** Adds to the time at the gate just passed, the finish: what was missed on the way counts there. */
+  public addToLastGate(sec: number): void {
+    this.progress.lastGateTime += sec;
+    this.splits[this.splits.length - 1] += sec;
+  }
+
   /** The player's drive over this step, from `from` to `to` on the clock, through whatever gates it met. */
   public drive(mission: MissionDefinition, pos: Readonly<Vec3>, from: number, to: number): void {
     const course = this.course(mission);

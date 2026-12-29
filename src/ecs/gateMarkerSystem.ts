@@ -36,8 +36,8 @@ export class GateMarkerSystem extends System {
   private pose(gate: GateMarkerComponent, mark: GateMark | undefined): void {
     gate.visible = mark !== undefined;
     if (!mark) return;
-    const { clearM, barM, postM, glow } = this.look;
-    const { color, opacity } = this.look[mark.look];
+    const { barM, postM, glow } = this.look;
+    const { color, opacity, clearM = this.look.clearM }: GateLook['next'] & { clearM?: number } = this.look[mark.look];
     const [left, right, bar] = gate.items;
     bar.mesh = mark.look === 'finish' ? gate.finishBar : gate.plainBar;
     quat.fromEulerYXZ(this.turn, mark.yawRad, 0, 0);

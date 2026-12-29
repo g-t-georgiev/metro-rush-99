@@ -4,6 +4,7 @@ import { MissionHudState } from '@metro/sim/game/missions';
 import type { RoutePoint } from '@metro/sim/game/roadRoute';
 import { MinimapAgentMarker, MinimapPeerPose } from '../game/telemetry';
 import { HUD_COLORS } from '../ui/hud/hudPainter';
+import { drawPitMark } from '../ui/minimap/pitMark';
 import { drawRacerMark } from '../ui/minimap/racerMark';
 import {
   angleDelta,
@@ -323,6 +324,12 @@ function drawRadar(
   for (const stop of mission.status === 'active' ? mission.otherTargets : []) {
     const pin = pinToRim(view, projectToRadar(view, stop.x, stop.z), 9);
     ringedMarker(ctx, pin.x, pin.y, 4.2, HUD_COLORS.accent, HUD_COLORS.dark);
+  }
+
+  // Gates that repair the car.
+  for (const pit of mission.pits) {
+    const m = projectToRadar(view, pit.x, pit.z);
+    if (isInsideRadar(view, m, -4)) drawPitMark(ctx, m.x, m.y, 5);
   }
 
   // The next checkpoint, or on the rim the way to it.

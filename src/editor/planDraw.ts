@@ -1,6 +1,6 @@
 import { type Level, type Material, stopsOf } from '@metro/content';
 import { CityBake } from '@metro/sim/game/cityBake';
-import type { PlanGate } from './gateEdits';
+import type { missionExtras, PlanGate } from './gateEdits';
 import { DEFAULT_CHECKPOINT_RADIUS_M } from '@metro/sim/game/missions';
 import {
   solveMissionRibbon,
@@ -45,6 +45,8 @@ export interface PlanScene {
   missionId?: string | null;
   /** That mission's race gates, in order, as the game works them out. */
   gates?: readonly PlanGate[];
+  /** Its slalom and pit gates. */
+  extras?: ReturnType<typeof missionExtras>;
   /** Draws 160 m streaming grid cells for world-partition budget inspection. */
   showStreamingCells?: boolean;
   /** Draws the solved Outside-Apex-Outside TrackRibbon and braking zones for the selected mission. */
@@ -114,6 +116,7 @@ const C = {
   marker: '#22d3ee',
   start: '#4ade80',
   checkpoint: '#f472b6',
+  pit: '#60a5fa',
   zone: 'rgba(167,139,250,0.9)',
   label: '#e2e8f0',
 };
@@ -423,6 +426,20 @@ export function drawPlan(ctx: CanvasRenderingContext2D, view: PlanView, scene: P
       ctx.lineTo(c.x + fx * Math.max(c.radius * 0.85, 8 * px), c.z + fz * Math.max(c.radius * 0.85, 8 * px));
       ctx.stroke();
     });
+
+    ctx.lineWidth = 2 * px;
+    for (const { x, z, nx, nz, halfM } of scene.extras?.slalom ?? []) {
+      ctx.beginPath();
+      ctx.moveTo(x - nz * halfM, z + nx * halfM);
+      ctx.lineTo(x + nz * halfM, z - nx * halfM);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = C.pit;
+    for (const { x, z, radius } of scene.extras?.pits ?? []) {
+      ctx.beginPath();
+      ctx.arc(x, z, radius, 0, Math.PI * 2);
+      ctx.stroke();
+    }
 
     if (scene.showRacingLine && scene.missionId) {
       const mDef = routeMission;

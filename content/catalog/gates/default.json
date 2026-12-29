@@ -10,5 +10,9 @@
   "glow": 0.5,
   "next": {"color": [1, 0.75, 0.16], "opacity": 1},
   "after": {"color": [1, 0.75, 0.16], "opacity": 0.4},
-  "finish": {"color": [1, 1, 1], "opacity": 1}
+  "finish": {"color": [1, 1, 1], "opacity": 1},
+  "bonus": {"color": [0.3, 0.95, 0.4], "opacity": 1},
+  "pit": {"color": [0.13, 0.83, 0.93], "opacity": 1, "clearM": 4.2},
+  "slalom": {"color": [1, 0.75, 0.16], "opacity": 1, "clearM": 4.2},
+  "slalomAfter": {"color": [1, 0.75, 0.16], "opacity": 0.35, "clearM": 4.2}
 }

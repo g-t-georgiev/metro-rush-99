@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { missionSteps } from '@metro/content';
+import { type MissionStep, missionSteps } from '@metro/content';
 import { closesStreets, goalOf, limitOf, stepOf } from '@metro/sim/game/mission/blocks';
 import { getLevel } from '@metro/sim/game/content/levels';
 import { emptyWorldState, type MissionDefinition, MissionManager, missionsFromLevel, type MissionWorldState } from '@metro/sim/game/missions';
@@ -30,7 +30,11 @@ describe('a mission in the game is made of the same blocks as in its file', () =
       missionsFromLevel(level).forEach((def, i) => {
         const inFile = missionSteps(level.missions[i]) ?? [null];
         const inGame = (def.stages ?? [def]).map(stepOf);
-        const shape = (s: (typeof inFile)[number]) => s && { goals: s.goals.map((g) => g.type), limits: s.limits, scene: s.scene, car: s.car };
+        // The game has markers by their number where the file has their ids.
+        const stops = level.missions[i].checkpoints ?? [];
+        const limits = (s: MissionStep) => s.limits.map((l) => (l.type === 'time' && l.bonus ? { ...l, bonus: l.bonus.map((b) => ({ ...b, at: stops.includes(b.at) ? String(stops.indexOf(b.at)) : b.at })) } : l));
+        const scene = (s: MissionStep) => (s.scene.pits ? { ...s.scene, pits: s.scene.pits.map((_, n) => n) } : s.scene);
+        const shape = (s: (typeof inFile)[number]) => s && { goals: s.goals.map((g) => g.type), limits: limits(s), scene: scene(s), car: s.car };
         expect(inGame.map(shape)).toEqual(inFile.map(shape));
         expect(closesStreets(def)).toBe(def.kind === 'circuit');
       });

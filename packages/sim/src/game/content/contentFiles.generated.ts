@@ -40,6 +40,7 @@ import c_catalog_structures_park_fountain from '../../../../../content/catalog/s
 import c_catalog_structures_police_barrier from '../../../../../content/catalog/structures/police_barrier.json';
 import c_catalog_structures_street_pole from '../../../../../content/catalog/structures/street_pole.json';
 import c_catalog_structures_stunt_deck from '../../../../../content/catalog/structures/stunt_deck.json';
+import c_catalog_structures_traffic_cone from '../../../../../content/catalog/structures/traffic_cone.json';
 import c_catalog_traffic_bus from '../../../../../content/catalog/traffic/bus.json';
 import c_catalog_traffic_default from '../../../../../content/catalog/traffic/default.json';
 import c_catalog_traffic_pickup from '../../../../../content/catalog/traffic/pickup.json';
@@ -116,6 +117,7 @@ import c_sounds_tyre_scuff from '../../../../../content/sounds/tyre.scuff.json';
 import c_sounds_tyre_wade from '../../../../../content/sounds/tyre.wade.json';
 import c_sounds_ui_checkpoint from '../../../../../content/sounds/ui.checkpoint.json';
 import c_sounds_ui_finish from '../../../../../content/sounds/ui.finish.json';
+import c_sounds_ui_missed from '../../../../../content/sounds/ui.missed.json';
 import c_sounds_ui_race_on from '../../../../../content/sounds/ui.race-on.json';
 import c_sounds_voice_hey from '../../../../../content/sounds/voice.hey.json';
 import c_sounds_voice_whoa from '../../../../../content/sounds/voice.whoa.json';
@@ -169,6 +171,7 @@ export const CONTENT_FILES: readonly ContentFile[] = [
   { source: 'catalog/structures/police_barrier.json', data: c_catalog_structures_police_barrier },
   { source: 'catalog/structures/street_pole.json', data: c_catalog_structures_street_pole },
   { source: 'catalog/structures/stunt_deck.json', data: c_catalog_structures_stunt_deck },
+  { source: 'catalog/structures/traffic_cone.json', data: c_catalog_structures_traffic_cone },
   { source: 'catalog/traffic/bus.json', data: c_catalog_traffic_bus },
   { source: 'catalog/traffic/default.json', data: c_catalog_traffic_default },
   { source: 'catalog/traffic/pickup.json', data: c_catalog_traffic_pickup },
@@ -245,6 +248,7 @@ export const CONTENT_FILES: readonly ContentFile[] = [
   { source: 'sounds/tyre.wade.json', data: c_sounds_tyre_wade },
   { source: 'sounds/ui.checkpoint.json', data: c_sounds_ui_checkpoint },
   { source: 'sounds/ui.finish.json', data: c_sounds_ui_finish },
+  { source: 'sounds/ui.missed.json', data: c_sounds_ui_missed },
   { source: 'sounds/ui.race-on.json', data: c_sounds_ui_race_on },
   { source: 'sounds/voice.hey.json', data: c_sounds_voice_hey },
   { source: 'sounds/voice.whoa.json', data: c_sounds_voice_whoa },

@@ -27,7 +27,7 @@ export function populationChoices(path: string): string[] | undefined {
 }
 
 /** Fields of a mission, its goals included, that name markers. */
-const MARKER_FIELDS = new Set(['start', 'checkpoints', 'near', 'stops']);
+const MARKER_FIELDS = new Set(['start', 'checkpoints', 'near', 'stops', 'from', 'to', 'after', 'at', 'pits']);
 
 export function missionChoices(path: string, markerIds: string[]): string[] | undefined {
   const key = path.slice(path.lastIndexOf('.') + 1);

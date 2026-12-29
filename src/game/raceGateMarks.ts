@@ -1,6 +1,6 @@
 import type { SpatialHashGrid } from '@metro/sim/engine/physics';
 import type { CityRoadGraph } from '@metro/sim/game/cityBake';
-import type { MissionManager } from '@metro/sim/game/missions';
+import type { MissionDefinition, MissionManager } from '@metro/sim/game/missions';
 import { type RaceCourse, raceCourse, type RaceGate } from '@metro/sim/game/raceGates';
 import { edgesNear } from '@metro/sim/game/roadNetwork';
 
@@ -12,8 +12,13 @@ export interface GateMark {
   z: number;
   yawRad: number;
   halfWidthM: number;
-  look: 'next' | 'after' | 'finish';
+  look: GateMarkLook;
 }
+
+export type GateMarkLook = 'next' | 'after' | 'finish' | 'bonus' | 'pit' | 'slalom' | 'slalomAfter';
+
+/** How many gates may stand at once in an event: the next and the one after it, or all that are left where any order goes; its pits; and two of its slalom. */
+export const mostMarks = (m: MissionDefinition): number => (m.anyOrder ? m.checkpoints.length : 2) + (m.pits?.length ?? 0) + (m.slalom ? 2 : 0);
 
 /** Posts stand this far onto the sidewalk. */
 const ON_SIDEWALK_M = 2;
@@ -68,6 +73,18 @@ export class RaceGateMarks {
   ) {}
 
   public update(missions: MissionManager, player: Stop, streetFinish: Stop | null): GateMark[] {
+    return [...this.checkpointMarks(missions, player, streetFinish), ...this.besides(missions)];
+  }
+
+  /** The event's pit gates and its next two slalom gates, as wide as they count. */
+  private besides(missions: MissionManager): GateMark[] {
+    if (!missions.eventRunning) return [];
+    const pits = (missions.getCurrentMission().pits ?? []).map(({ x, z, yawRad, radius }): GateMark => ({ x, z, yawRad, halfWidthM: radius, look: 'pit' }));
+    const slalom = missions.slalomAhead(2).map(({ x, z, nx, nz, halfM }, i): GateMark => ({ x, z, yawRad: Math.atan2(-nx, -nz), halfWidthM: halfM, look: i === 0 ? 'slalom' : 'slalomAfter' }));
+    return [...pits, ...slalom];
+  }
+
+  private checkpointMarks(missions: MissionManager, player: Stop, streetFinish: Stop | null): GateMark[] {
     const { target } = missions;
     if (!target) return streetFinish ? [this.mark(this.gateTo(streetFinish, player), 'finish')] : [];
     const { course, gateProgress } = missions;
@@ -76,16 +93,19 @@ export class RaceGateMarks {
     if (!next || next.x !== target.x || next.z !== target.z) return [this.mark(this.gateTo(target, player), 'next')];
     if (course.open) return this.openMarks(missions, target, player);
     const after = gateAfter(course, gateProgress);
-    return after ? [this.mark(next, 'next'), this.mark(after.gate, after.last ? 'finish' : 'after')] : [this.mark(next, 'finish')];
+    const bonus = missions.getCurrentMission().bonusSec?.[gateProgress.checkpointIndex];
+    return after ? [this.mark(next, bonus ? 'bonus' : 'next'), this.mark(after.gate, after.last ? 'finish' : 'after')] : [this.mark(next, 'finish')];
   }
 
   /** Every checkpoint that counts now, each facing the way the player would come to it. */
-  private openMarks({ course, otherTargets }: MissionManager, target: Stop, player: Stop): GateMark[] {
+  private openMarks(missions: MissionManager, target: Stop, player: Stop): GateMark[] {
+    const { course, otherTargets } = missions;
+    const { bonusSec } = missions.getCurrentMission();
     const finish = course.gates[course.gates.length - 1];
     return [target, ...otherTargets].map((stop) => {
       const gate = course.gates.find((g) => g.x === stop.x && g.z === stop.z)!;
       const faced = this.faced.get(gate);
-      const mark = faced && Math.hypot(player.x - gate.x, player.z - gate.z) < TURNS_BEYOND_M ? faced : this.mark(this.facing(gate, player), gate === finish ? 'finish' : 'next');
+      const mark = faced && Math.hypot(player.x - gate.x, player.z - gate.z) < TURNS_BEYOND_M ? faced : this.mark(this.facing(gate, player), gate === finish ? 'finish' : bonusSec?.[course.gates.indexOf(gate)] ? 'bonus' : 'next');
       this.faced.set(gate, mark);
       return mark;
     });

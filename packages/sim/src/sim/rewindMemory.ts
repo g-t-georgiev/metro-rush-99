@@ -70,6 +70,7 @@ interface Memory {
   police: PoliceMemory;
   helicopter: { fields: unknown[]; x: number; y: number; z: number };
   barriers: number[];
+  cones: number[];
 }
 
 export interface Remembered {
@@ -97,6 +98,7 @@ const newMemory = (): Memory => ({
   police: { fields: [], roadblock: null, roadblockAge: 0, exits: [], taken: [], escape: null, escapeStarted: false, escapeToldSec: 0, toCome: 0 },
   helicopter: { fields: [], x: 0, y: 0, z: 0 },
   barriers: [],
+  cones: [],
 });
 
 /** A car that moves without physics cannot be hurt. */
@@ -175,6 +177,7 @@ export class RewindMemory {
     m.police.escapeToldSec = state.escape?.toldSec ?? 0;
     m.police.toCome = recovery.stillToCome;
     city.roadBarriers?.keep(m.barriers);
+    city.cones?.keep(m.cones);
   }
 
   private keepDriver(ecs: ECSWorld, id: number, d: DriverMemory): void {
@@ -231,6 +234,7 @@ export class RewindMemory {
     state.nudge = null;
     recovery.stillToCome = m.police.toCome;
     city.roadBarriers?.putBack(m.barriers);
+    city.cones?.putBack(m.cones);
   }
 
   private putDriverBack(ecs: ECSWorld, d: DriverMemory, next: DriverMemory, t: number): void {

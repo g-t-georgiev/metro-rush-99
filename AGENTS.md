@@ -425,8 +425,18 @@ skill says something else, these rules win:
   bit per gate) and measures every car alike by the shortest road through the gates it has left (`roadField.ts`), so never
   ask `checkpointIndex` for the next gate there: `GateRun.next` is the one pointed at. Rivals keep the listed order
   (`inOrder`), so list the shortest one. A best run is compared with only where both have passed the same gates.
+  Three things can be added to a mission along gates, each a field of its own and part of a block. `slalom` (rows of
+  cone gates between two markers, `packages/sim/src/game/slalom.ts`): a missed gate adds its seconds to the mission clock
+  at once, so splits, best times and the server's check all agree; the same row driven back has to have an even number of
+  gates to use the same cones, and says `after` which checkpoint it counts (the content check asks for it), or backing up
+  on the way out would drive it. `timeBonus`: the time a checkpoint gives, worked out from the gates passed
+  (`timeAllowed`), never kept. `pits` (`pits.ts`): driving into one repairs the car and fills its nitro
+  (`missions.takePit`, called by `MissionSystem` and by `ghostReplay.ts`: change both together). `traffic: "off"` empties
+  the streets. An event with a slalom or a pit gate is driven alone, never raced online (`racesOnline` in
+  `packages/shared/src/race.ts`), as the referee knows neither. Numbers are `slalom` and `pit` in the mission rules.
+  Cones and police barriers are props kept in store (`PropStore`): put out when needed, away once unseen, ground level only.
   The gates that stand in the world are only looks: `RaceGateMarks` (`src/game/raceGateMarks.ts`) says where the next
-  one, the one after it and the finish stand (as wide as the road, posts out of buildings), `GateMarkerSystem`
+  one, the one after it, the finish, pit gates and slalom gates stand (as wide as the road, posts out of buildings), `GateMarkerSystem`
   (`src/ecs/gateMarkerSystem.ts`) places them; their numbers and colors are `content/catalog/gates/default.json`
   (format `metro-rush/gate-look`), their meshes `src/engine/gateMesh.ts`.
   Missions are made of blocks (`packages/content/src/schemas/missionBlocks.ts`: goals,

@@ -1,8 +1,8 @@
 import type { Level } from './schemas/level';
 import { MAX_HIDE_SEC } from './schemas/difficulty';
 import type { z } from 'zod';
-import type { Goal, Limit, MissionStep, Scene, WrittenStep } from './schemas/missionBlocks';
-import { MAX_OPEN_GATES } from './schemas/missionBlocks';
+import type { Goal, Limit, MissionStep, Scene, SlalomRow, WrittenStep } from './schemas/missionBlocks';
+import { MAX_OPEN_GATES, MAX_SLALOM_GATES } from './schemas/missionBlocks';
 
 /*
  * Turns the missions of a level into blocks (`schemas/missionBlocks.ts`) and
@@ -68,7 +68,7 @@ const NO_RESTART: Partial<Record<Goal['type'], string>> = {
 export function stepClashes(step: MissionStep): string[] {
   const out: string[] = [];
   const holder = new Map<Control, string>();
-  const { police, streets } = step.scene;
+  const { police, streets, rivals } = step.scene;
   const blocks: { type: string; controls: readonly Control[] }[] = [...step.goals, ...step.limits].map(({ type }) => ({ type, controls: CONTROLS[type] }));
   // The usual police are nobody's orders.
   if (police !== 'normal') blocks.push({ type: `police ${police}`, controls: ['police'] });
@@ -97,7 +97,19 @@ export function stepClashes(step: MissionStep): string[] {
       if (g.loop || g.laps > 1) out.push('checkpoints in any order and laps cannot go together');
       if (g.checkpoints.length > MAX_OPEN_GATES) out.push(`checkpoints in any order: at most ${MAX_OPEN_GATES}`);
     }
+    if (g.type === 'gates' && g.slalom) {
+      if (rivals) out.push('a slalom and rivals cannot go together: they do not drive round cones');
+      if (g.laps > 1) out.push('a slalom and laps cannot go together');
+      if (g.slalom.reduce((n, row) => n + row.gates, 0) > MAX_SLALOM_GATES) out.push(`a slalom: at most ${MAX_SLALOM_GATES} gates in all`);
+      out.push(...rowFaults(g.slalom, g.checkpoints, g.order));
+    }
     if (g.type === 'lose-police' && g.clearSec !== undefined && g.clearSec >= allowed) out.push(`the time limit of ${allowed} s ends before the ${g.clearSec} s to lie low are over`);
+  }
+  const checkpoints = new Set(step.goals.flatMap((g) => (g.type === 'gates' ? g.checkpoints : [])));
+  for (const l of step.limits) {
+    if (l.type !== 'time' || !l.bonus) continue;
+    if (!hasLimit(l.sec)) out.push('checkpoints that give time need a time limit');
+    for (const { at } of l.bonus) if (!checkpoints.has(at)) out.push(`"${at}" gives time but is no checkpoint here`);
   }
   return out;
 }
@@ -130,8 +142,17 @@ export function missionSteps(m: Omit<LevelMission, 'id' | 'title' | 'subtitle'>)
       start: m.start,
       goals: [goal],
       need: 'all',
-      limits: hasLimit(m.timeLimitSec) ? [{ type: 'time', sec: m.timeLimitSec }, ...limits] : limits,
-      scene: { rivals: m.rivals ?? false, streets: 'open', freshProps: false, policeShift: m.policeShift ?? 0, ...scene, police: m.police ?? scene?.police ?? 'normal' },
+      limits: hasLimit(m.timeLimitSec) || m.timeBonus ? [{ type: 'time', sec: m.timeLimitSec, ...(m.timeBonus ? { bonus: m.timeBonus } : {}) }, ...limits] : limits,
+      scene: {
+        rivals: m.rivals ?? false,
+        streets: 'open',
+        freshProps: false,
+        policeShift: m.policeShift ?? 0,
+        ...scene,
+        police: m.police ?? scene?.police ?? 'normal',
+        ...(m.traffic ? { traffic: m.traffic } : {}),
+        ...(m.pits ? { pits: m.pits } : {}),
+      },
       car: m.carClass ? { class: m.carClass } : {},
     },
   ];
@@ -149,8 +170,25 @@ const blocksOfStep = (m: Pick<LevelMission, 'start' | 'carClass'>, { id, start, 
   car: m.carClass ? { class: m.carClass } : {},
 });
 
+/** What is wrong with when the rows of a slalom count. */
+function rowFaults(rows: readonly SlalomRow[], checkpoints: readonly string[], order: string): string[] {
+  const out: string[] = [];
+  // How many checkpoints have to be taken before each row counts.
+  const taken = rows.map(({ after }) => (after === undefined ? 0 : checkpoints.indexOf(after) + 1));
+  rows.forEach(({ from, to, after }, i) => {
+    if (after !== undefined && order === 'any') out.push('a slalom row after a checkpoint needs its checkpoints in a fixed order');
+    if (after !== undefined && taken[i] === 0) out.push(`the slalom row after "${after}": that is not a checkpoint of this step`);
+    if (after !== undefined && taken[i] === checkpoints.length) out.push(`the slalom row after "${after}": that is the finish`);
+    if (i > 0 && taken[i] < taken[i - 1]) out.push(`slalom row ${i + 1} counts before row ${i}: list them in the order they are driven`);
+    // Else a car that backs up on the first would drive the second.
+    const again = rows.slice(0, i).some((r, j) => ((r.from === from && r.to === to) || (r.from === to && r.to === from)) && taken[j] >= taken[i]);
+    if (again) out.push(`slalom row ${i + 1} is on the same line as one before it: say "after" which checkpoint it counts`);
+  });
+  return out;
+}
+
 /** What a mission written by its `kind` says about its one step; one with `steps` says it there. */
-export const ONE_STEP_FIELDS = ['order', 'laps', 'rivals', 'targetSmashCount', 'fragility', 'copCount', 'escapeSec', 'police', 'policeShift', 'arrest', 'targetScore', 'tail'] as const;
+export const ONE_STEP_FIELDS = ['order', 'laps', 'rivals', 'targetSmashCount', 'fragility', 'copCount', 'escapeSec', 'police', 'policeShift', 'arrest', 'slalom', 'timeBonus', 'pits', 'traffic', 'targetScore', 'tail'] as const;
 
 /** What is wrong with a mission's list of steps itself, whatever its blocks; empty when it is fine. */
 export function stepListFaults(m: LevelMission): string[] {
@@ -176,6 +214,7 @@ export function stepListFaults(m: LevelMission): string[] {
 
 /** A goal as written in a file, its defaults left out, or as read from it. */
 type GoalDoc = z.input<typeof Goal>;
+type LimitDoc = z.input<typeof Limit>;
 
 /** The markers a goal leads to, in order. */
 export function stopsOf(goal: GoalDoc): readonly string[] {
@@ -185,21 +224,42 @@ export function stopsOf(goal: GoalDoc): readonly string[] {
 }
 
 /** The parts of a mission that name markers, as written in the file or read from it. */
-type MarkerUser = Pick<LevelMission, 'start'> & { checkpoints?: string[]; tail?: { start: string }; steps?: { start?: string; goals: GoalDoc[] }[] };
+type MarkerUser = Pick<LevelMission, 'start'> &
+  Partial<Pick<LevelMission, 'slalom' | 'timeBonus' | 'pits'>> & {
+    checkpoints?: string[];
+    tail?: { start: string };
+    steps?: { start?: string; goals: GoalDoc[]; limits?: LimitDoc[]; scene?: z.input<typeof Scene> }[];
+  };
 
 /** The same mission with every marker it names put through `rename`. */
 export function renameMissionMarkers<M extends MarkerUser>(m: M, rename: (id: string) => string): M {
+  const rows = <R extends { from: string; to: string; after?: string }>(slalom: R[]): R[] => slalom.map((r) => ({ ...r, from: rename(r.from), to: rename(r.to), ...(r.after ? { after: rename(r.after) } : {}) }));
+  const bonuses = <B extends { at: string }>(bonus: B[]): B[] => bonus.map((b) => ({ ...b, at: rename(b.at) }));
   const goal = (g: GoalDoc): GoalDoc => {
-    if (g.type === 'gates') return { ...g, checkpoints: g.checkpoints.map(rename) };
+    if (g.type === 'gates') return { ...g, checkpoints: g.checkpoints.map(rename), ...(g.slalom ? { slalom: rows(g.slalom) } : {}) };
     if (g.type === 'smash') return g.near ? { ...g, near: g.near.map(rename) } : g;
     return g.type === 'follow' ? { ...g, start: rename(g.start), stops: g.stops.map(rename) } : g;
   };
+  const limit = (l: LimitDoc): LimitDoc => (l.type === 'time' && l.bonus ? { ...l, bonus: bonuses(l.bonus) } : l);
   return {
     ...m,
     start: rename(m.start),
     ...(m.checkpoints ? { checkpoints: m.checkpoints.map(rename) } : {}),
     ...(m.tail ? { tail: { ...m.tail, start: rename(m.tail.start) } } : {}),
-    ...(m.steps ? { steps: m.steps.map((s) => ({ ...s, ...(s.start ? { start: rename(s.start) } : {}), goals: s.goals.map(goal) })) } : {}),
+    ...(m.slalom ? { slalom: rows(m.slalom) } : {}),
+    ...(m.timeBonus ? { timeBonus: bonuses(m.timeBonus) } : {}),
+    ...(m.pits ? { pits: m.pits.map(rename) } : {}),
+    ...(m.steps
+      ? {
+          steps: m.steps.map((s) => ({
+            ...s,
+            ...(s.start ? { start: rename(s.start) } : {}),
+            goals: s.goals.map(goal),
+            ...(s.limits ? { limits: s.limits.map(limit) } : {}),
+            ...(s.scene?.pits ? { scene: { ...s.scene, pits: s.scene.pits.map(rename) } } : {}),
+          })),
+        }
+      : {}),
   };
 }
 
@@ -222,22 +282,23 @@ const hasLimit = (sec: LevelMission['timeLimitSec']): boolean => (typeof sec ===
 /** What each kind has always been made of. Circuits, rampages and stunt shows tow and repair a wreck; the rest end with it. */
 function blocksOfKind(m: Parameters<typeof missionSteps>[0]): { goal: Goal; limits: Limit[]; scene?: Partial<Scene> } | null {
   const { checkpoints, laps = 1, order = 'fixed' } = m;
+  const gates = (loop = false): Goal => ({ type: 'gates', checkpoints, order, laps, loop, ...(m.slalom ? { slalom: m.slalom } : {}) });
   switch (m.kind) {
     case 'cruise':
     case 'steps':
       return null;
     case 'blitz':
     case 'checkpoint':
-      return { goal: { type: 'gates', checkpoints, order, laps, loop: false }, limits: [{ type: 'wreck', result: 'wrecked' }] };
+      return { goal: gates(), limits: [{ type: 'wreck', result: 'wrecked' }] };
     case 'circuit':
-      return { goal: { type: 'gates', checkpoints, order, laps, loop: true }, limits: [], scene: { streets: 'closed', police: POLICE_ON_CLOSED_STREETS ? 'normal' : 'off' } };
+      return { goal: gates(true), limits: [], scene: { streets: 'closed', police: POLICE_ON_CLOSED_STREETS ? 'normal' : 'off' } };
     case 'rampage':
       return { goal: { type: 'smash', count: m.targetSmashCount ?? 1, near: checkpoints }, limits: [], scene: { freshProps: true } };
     case 'stunt':
       return { goal: { type: 'stunts', points: m.targetScore ?? 1 }, limits: [] };
     case 'delivery':
       return {
-        goal: { type: 'gates', checkpoints, order, laps, loop: false },
+        goal: gates(),
         limits: [{ type: 'wreck', result: 'cargo' }, { type: 'cargo', ...(m.fragility ? { fragility: m.fragility } : {}) }],
       };
     case 'escape':

@@ -168,6 +168,188 @@
       ],
       "additionalProperties": false,
       "description": "the last one, over the checkered bar; also the end of a street race"
+    },
+    "bonus": {
+      "type": "object",
+      "properties": {
+        "color": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          ],
+          "items": false,
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "red, green and blue, 0..1"
+        },
+        "opacity": {
+          "type": "number",
+          "minimum": 0.05,
+          "maximum": 1,
+          "description": "under 1 it is see-through"
+        }
+      },
+      "required": [
+        "color",
+        "opacity"
+      ],
+      "additionalProperties": false,
+      "description": "the checkpoint to pass now, when it gives time"
+    },
+    "pit": {
+      "type": "object",
+      "properties": {
+        "color": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          ],
+          "items": false,
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "red, green and blue, 0..1"
+        },
+        "opacity": {
+          "type": "number",
+          "minimum": 0.05,
+          "maximum": 1,
+          "description": "under 1 it is see-through"
+        },
+        "clearM": {
+          "type": "number",
+          "minimum": 3,
+          "description": "height of its bar over the road, m"
+        }
+      },
+      "required": [
+        "color",
+        "opacity",
+        "clearM"
+      ],
+      "additionalProperties": false,
+      "description": "a gate that repairs the car"
+    },
+    "slalom": {
+      "type": "object",
+      "properties": {
+        "color": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          ],
+          "items": false,
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "red, green and blue, 0..1"
+        },
+        "opacity": {
+          "type": "number",
+          "minimum": 0.05,
+          "maximum": 1,
+          "description": "under 1 it is see-through"
+        },
+        "clearM": {
+          "type": "number",
+          "minimum": 3,
+          "description": "height of its bar over the road, m"
+        }
+      },
+      "required": [
+        "color",
+        "opacity",
+        "clearM"
+      ],
+      "additionalProperties": false,
+      "description": "the slalom gate to drive through now"
+    },
+    "slalomAfter": {
+      "type": "object",
+      "properties": {
+        "color": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          ],
+          "items": false,
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "red, green and blue, 0..1"
+        },
+        "opacity": {
+          "type": "number",
+          "minimum": 0.05,
+          "maximum": 1,
+          "description": "under 1 it is see-through"
+        },
+        "clearM": {
+          "type": "number",
+          "minimum": 3,
+          "description": "height of its bar over the road, m"
+        }
+      },
+      "required": [
+        "color",
+        "opacity",
+        "clearM"
+      ],
+      "additionalProperties": false,
+      "description": "the one after it"
     }
   },
   "required": [
@@ -181,7 +363,11 @@
     "glow",
     "next",
     "after",
-    "finish"
+    "finish",
+    "bonus",
+    "pit",
+    "slalom",
+    "slalomAfter"
   ],
   "additionalProperties": false,
   "title": "metro-rush/gate-look"

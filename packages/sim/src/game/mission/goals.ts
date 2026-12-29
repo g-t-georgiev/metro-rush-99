@@ -1,6 +1,7 @@
 import type { Goal, GoalType } from '@metro/content';
 import { difficultyLevel } from '../content/difficulty';
 import { MISSION_RULES } from '../content/missionRules';
+import { advanceSlalom } from '../slalom';
 import type { MissionCheckpoint, MissionObjectiveHud } from '../missions';
 import type { GoalJudge, MissionMoment, MissionRun } from './judge';
 
@@ -21,9 +22,34 @@ class GatesGoal implements GoalJudge<Of<'gates'>> {
 
   public reached(_goal: Of<'gates'>, run: MissionRun, now: MissionMoment): number | null {
     if (run.mission.checkpoints.length === 0) return null;
-    run.gates.drive(run.mission, now.pos, now.fromSec, run.elapsedSec);
-    const { finished, lastGateTime } = run.gates.progress;
-    return finished ? lastGateTime : null;
+    const lost = this.driveSlalom(run, now);
+    run.penaltySec += lost;
+    run.gates.drive(run.mission, now.pos, now.fromSec + lost, run.elapsedSec + lost);
+    const { progress } = run.gates;
+    if (!progress.finished) return null;
+    const { slalom } = run.mission;
+    if (slalom) run.gates.addToLastGate(this.miss(run, slalom.length - run.counters.slalomNext, slalom.length));
+    return progress.lastGateTime;
+  }
+
+  /** Passes the slalom gates met in this step; returns the seconds lost on any missed. */
+  private driveSlalom(run: MissionRun, { pos }: MissionMoment): number {
+    const { mission, counters, gates } = run;
+    if (!mission.slalom) return 0;
+    const from = gates.cameFrom(pos);
+    const { next, missed } = advanceSlalom(mission.slalom, counters.slalomNext, gates.progress.checkpointIndex, from.x, from.z, pos.x, pos.z);
+    return this.miss(run, missed, next);
+  }
+
+  private miss({ counters }: MissionRun, missed: number, next: number): number {
+    counters.slalomMissed += missed;
+    counters.slalomNext = next;
+    return missed * MISSION_RULES.slalom.missedSec;
+  }
+
+  public hud(_goal: Of<'gates'>, { mission: { slalom }, counters: { slalomNext, slalomMissed } }: MissionRun): MissionObjectiveHud | null {
+    if (!slalom) return null;
+    return { label: slalomMissed > 0 ? `Slalom, ${slalomMissed} missed` : 'Slalom', value: `${slalomNext}/${slalom.length}`, meter: null, danger: false };
   }
 
   public target(run: MissionRun): MissionCheckpoint | null {

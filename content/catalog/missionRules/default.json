@@ -5,6 +5,8 @@
   "id": "default",
   "checkpointRadiusM": 14,
   "anyOrder": {"switchShare": 0.8},
+  "slalom": {"missedSec": 3, "sideM": 2.6, "openM": 5.6, "streetM": 25},
+  "pit": {"radiusM": 5},
   "resultNote": {"minSec": 10, "driveOffM": 60},
   "delivery": {"fragility": 1.5},
   "escape": {"cops": 3, "clearSec": 10, "graceSec": 3},

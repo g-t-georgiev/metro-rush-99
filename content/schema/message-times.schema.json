@@ -38,6 +38,11 @@
       "exclusiveMinimum": 0,
       "description": "a race with a street racer has just begun"
     },
+    "courseNewsSec": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "a checkpoint gave time, a slalom gate was missed or a pit gate repaired the car"
+    },
     "policeRadioSec": {
       "type": "number",
       "exclusiveMinimum": 0,
@@ -72,6 +77,7 @@
     "classRaceSec",
     "spottedSec",
     "raceOnSec",
+    "courseNewsSec",
     "policeRadioSec",
     "stationSec",
     "stepDoneSec",

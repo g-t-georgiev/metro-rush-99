@@ -13,6 +13,8 @@ export const HUD_COLORS = {
   others: '#5AA9E6',
   /** The cars the player races. */
   racing: '#FF5CC8',
+  /** Gates that repair the car. */
+  pit: '#22D3EE',
   track: '#9AA3AB',
 } as const;
 

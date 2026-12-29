@@ -43,7 +43,8 @@ import { bakeLevel, type CityBake } from '../game/cityBake';
 import { CitySim, createCitySim } from '../game/citySim';
 import { resolvePopulation, ResolvedPopulation } from '../game/content/population';
 import { difficultyLevel } from '../game/content/difficulty';
-import { closesStreets, goalOf, stepOf } from '../game/mission/blocks';
+import { closesStreets, goalOf, noTraffic, stepOf } from '../game/mission/blocks';
+import { layCones } from '../game/slalomCones';
 import { DEFAULT_ESCAPE_COPS, DifficultyTier, MissionDefinition, MissionManager, missionsFromLevel } from '../game/missions';
 import { resetGateProgress } from '../game/raceGates';
 import { nearestRoadNode } from '../game/roadRoute';
@@ -511,6 +512,8 @@ export class Simulation {
     // Things already smashed never count twice.
     if (stepOf(m)?.scene.freshProps) this.resetArenaProps();
     this.city.setCircuitMode(closesStreets(m));
+    layCones(this.city, m, this.missions.laterSteps);
+    if (noTraffic(m)) for (const id of this.ecs.query(TrafficBrainComponent, ActiveComponent)) this.ecs.requireComponent(id, ActiveComponent).active = false;
     this.car.teleport(m.spawn);
     this.showPlayerWhereItIs();
     this.vehicle.cleanShifts = 0;

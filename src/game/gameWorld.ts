@@ -1,5 +1,5 @@
 import { ModularKitVariant, SURFACE_MATERIAL_SPECS, SurfaceMaterialID } from '@metro/content';
-import { ghostSamples, isRaceMission, RunRecordDTO } from '@metro/shared';
+import { ghostSamples, racesOnline, RunRecordDTO } from '@metro/shared';
 import {
   HttpRemoteStorageAdapter,
   IndexedDBAdapter,
@@ -11,7 +11,7 @@ import { AgentVisualSyncSystem, PoliceLightsSystem } from '../ecs/agentVisualSys
 import { createGateBarMesh, createGatePostMesh } from '../engine/gateMesh';
 import { GateMarkerSystem } from '../ecs/gateMarkerSystem';
 import { GATE_LOOK } from './content/gateLook';
-import { RaceGateMarks, walledAt } from './raceGateMarks';
+import { mostMarks, RaceGateMarks, walledAt } from './raceGateMarks';
 import { HelicopterLookSystem } from '../ecs/helicopterLookSystem';
 import { ActiveComponent, HelicopterComponent, KinematicBodyComponent, RivalBrainComponent, TransformComponent } from '@metro/sim/ecs/components';
 import { CameraRigComponent, GateMarkerComponent, PlayerVisualComponent, RemoteVehicleComponent } from '../ecs/presentationComponents';
@@ -326,8 +326,7 @@ export class GameWorld {
     const remoteBodyMesh = this.renderer.uploadMesh(createVehicleBodyMesh('coupe', [1, 1, 1]));
     this.arrowMesh = this.renderer.uploadMesh(createArrowMesh([1.0, 0.82, 0.14]));
     this.gateMeshes = { post: this.renderer.uploadMesh(createGatePostMesh()), bar: this.renderer.uploadMesh(createGateBarMesh(false)), finish: this.renderer.uploadMesh(createGateBarMesh(true)) };
-    // The next checkpoint and the one after it, or all that are left where any order goes.
-    const gatesShown = Math.max(2, ...this.missions.list().flatMap((m) => (m.stages ?? [m]).map((s) => (s.anyOrder ? s.checkpoints.length : 0))));
+    const gatesShown = Math.max(...this.missions.list().flatMap((m) => m.stages ?? [m]).map(mostMarks), 2);
     for (let i = 0; i < gatesShown; i++) {
       const { post, bar, finish } = this.gateMeshes;
       const part = (mesh: GPUMesh): RenderItem => ({
@@ -345,6 +344,11 @@ export class GameWorld {
     this.missions.onCheckpointCleared = () => {
       this.audio.playCheckpoint(false);
       this.events.emit('CHECKPOINT_CLEARED', { missionId: this.missions.getCurrentMission().id });
+    };
+    this.missions.onCourseNews = (news) => {
+      if (news.what === 'slalom' || news.what === 'missed') this.audio.playSlalomGate(news.what === 'missed');
+      else if (news.what === 'pit') this.audio.playCheckpoint(false);
+      if (news.what !== 'slalom') this.events.emit('COURSE_NEWS', news);
     };
     // A play-test drives a level that is still being drawn.
     if (typeof window === 'undefined' || !isPlaytestUrl(window.location.search)) {
@@ -688,7 +692,7 @@ export class GameWorld {
   public setRaceReady(ready: boolean): void {
     const race = this.realtime.getStatus().race;
     const current = this.missions.getCurrentMission();
-    const missionId = race?.missionId ?? (isRaceMission(current) && !current.stage ? current : this.missions.list().find(isRaceMission))?.id;
+    const missionId = race?.missionId ?? (racesOnline(current) ? current : this.missions.list().find(racesOnline))?.id;
     if (ready && !race?.missionId && missionId) this.realtime.selectRace(this.citySelection.levelId, missionId, 'race', true);
     // A class race: take a car of the class to the grid (the server checks it).
     if (ready && missionId && race?.mode !== 'pursuit') this.fitCarToMission(missionId);

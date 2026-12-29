@@ -80,6 +80,7 @@ export const INITIAL_TELEMETRY: TelemetrySnapshot = {
     missionId: CITY_MISSIONS[0].id,
     title: CITY_MISSIONS[0].title,
     kind: CITY_MISSIONS[0].kind,
+    racesOnline: false,
     status: 'idle',
     failReason: null,
     checkpointIndex: 0,
@@ -91,6 +92,8 @@ export const INITIAL_TELEMETRY: TelemetrySnapshot = {
     timeRemainingSec: CITY_MISSIONS[0].timeLimitSec,
     elapsedSec: 0,
     otherTargets: [],
+    targetBonusSec: 0,
+    pits: [],
     targetPosition: CITY_MISSIONS[0].checkpoints[0]
       ? { x: CITY_MISSIONS[0].checkpoints[0].x, y: 0, z: CITY_MISSIONS[0].checkpoints[0].z }
       : null,

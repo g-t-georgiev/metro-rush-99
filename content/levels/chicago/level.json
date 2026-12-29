@@ -68308,7 +68308,68 @@
       "at": [-1398.2, 0, 1596.9],
       "yawRad": 0.0155,
       "label": "South Halsted Yard"
-    }
+    },
+    {
+      "kind": "marker",
+      "id": "start-chicago-blitz-buying-time",
+      "at": [551.9, 0, 237.6],
+      "yawRad": 1.589,
+      "label": "Start"
+    },
+    {
+      "kind": "marker",
+      "id": "cp-chicago-blitz-buying-time-1",
+      "at": [172.6, 0, -229.6],
+      "radius": 14,
+      "label": "The Loop"
+    },
+    {
+      "kind": "marker",
+      "id": "cp-chicago-blitz-buying-time-2",
+      "at": [160.7, 0, -913.8],
+      "radius": 14,
+      "label": "River North"
+    },
+    {
+      "kind": "marker",
+      "id": "cp-chicago-blitz-buying-time-3",
+      "at": [-696.4, 0, -942.5],
+      "radius": 14,
+      "label": "Near North"
+    },
+    {
+      "kind": "marker",
+      "id": "cp-chicago-blitz-buying-time-4",
+      "at": [-1000, 0, -300.7],
+      "radius": 14,
+      "label": "West Loop"
+    },
+    {
+      "kind": "marker",
+      "id": "cp-chicago-blitz-buying-time-5",
+      "at": [-805.4, 0, 688.9],
+      "radius": 14,
+      "label": "Near West Side"
+    },
+    {
+      "kind": "marker",
+      "id": "pit-chicago-blitz-buying-time",
+      "at": [-418.5, 0, -951.1],
+      "yawRad": 1.585,
+      "radius": 3.5,
+      "label": "Pit gate"
+    },
+    {"kind": "marker", "id": "start-chicago-slalom-south", "at": [778.2, 0, 1107], "yawRad": -3.124, "label": "Start"},
+    {"kind": "marker", "id": "cones-chicago-slalom-south-near", "at": [779.4, 0, 1175], "label": "First cones"},
+    {"kind": "marker", "id": "cones-chicago-slalom-south-far", "at": [784.6, 0, 1460.9], "label": "Last cones"},
+    {
+      "kind": "marker",
+      "id": "cp-chicago-slalom-south-turn",
+      "at": [785.6, 0, 1514.9],
+      "radius": 12,
+      "label": "Turn around"
+    },
+    {"kind": "marker", "id": "cp-chicago-slalom-south-finish", "at": [778.7, 0, 1135], "radius": 12, "label": "Finish"}
   ],
   "missions": [
     {
@@ -68444,6 +68505,48 @@
       "start": "start-delivery",
       "checkpoints": [],
       "timeLimitSec": 300
+    },
+    {
+      "id": "chicago-blitz-buying-time",
+      "title": "Buying Time",
+      "subtitle": "The clock starts short. Every green checkpoint adds seconds. The blue gate repairs your car, if you have time for it.",
+      "kind": "blitz",
+      "start": "start-chicago-blitz-buying-time",
+      "checkpoints": [
+        "cp-chicago-blitz-buying-time-1",
+        "cp-chicago-blitz-buying-time-2",
+        "cp-chicago-blitz-buying-time-3",
+        "cp-chicago-blitz-buying-time-4",
+        "cp-chicago-blitz-buying-time-5"
+      ],
+      "timeLimitSec": 63,
+      "timeBonus": [
+        {"at": "cp-chicago-blitz-buying-time-1", "sec": 42},
+        {"at": "cp-chicago-blitz-buying-time-2", "sec": 55},
+        {"at": "cp-chicago-blitz-buying-time-3", "sec": 69},
+        {"at": "cp-chicago-blitz-buying-time-4", "sec": 78}
+      ],
+      "pits": ["pit-chicago-blitz-buying-time"]
+    },
+    {
+      "id": "chicago-slalom-south",
+      "title": "South Loop Slalom",
+      "subtitle": "Weave between the cones, turn around and come back. Every gate you miss costs three seconds.",
+      "kind": "blitz",
+      "start": "start-chicago-slalom-south",
+      "checkpoints": ["cp-chicago-slalom-south-turn", "cp-chicago-slalom-south-finish"],
+      "timeLimitSec": 80,
+      "slalom": [
+        {"from": "cones-chicago-slalom-south-near", "to": "cones-chicago-slalom-south-far", "gates": 12},
+        {
+          "from": "cones-chicago-slalom-south-far",
+          "to": "cones-chicago-slalom-south-near",
+          "gates": 12,
+          "after": "cp-chicago-slalom-south-turn"
+        }
+      ],
+      "police": "off",
+      "traffic": "off"
     }
   ],
   "population": {

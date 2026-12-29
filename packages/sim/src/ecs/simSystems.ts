@@ -14,6 +14,7 @@ import {
 } from './components';
 import { goalOf } from '../game/mission/blocks';
 import { emptyWorldState, MissionWorldState, playerStartedDriving } from '../game/missions';
+import { servePit } from '../game/pits';
 import { StuntMeter } from '../game/stuntScore';
 import { MISSION_RULES } from '../game/content/missionRules';
 import { copBeside } from './police/copBeside';
@@ -141,6 +142,10 @@ export class MissionSystem extends System {
     w.tailTarget = goalOf(mission, 'follow') ? this.tailTarget(world, runKey(mission)) : null;
 
     manager.step(vehicle.position, this.forwardTmp, vehicle.propsSmashed, ctx.dt, playerStarted, vehicle.disabledTimer > 0, w);
+    if (manager.takePit()) {
+      servePit(vehicle);
+      this.lastHealth = vehicle.health;
+    }
   }
 
   /** The stunt chain multiplier now, for the HUD. */

@@ -48,6 +48,7 @@ export const SoundCue = {
   Horn: 'horn',
   Checkpoint: 'checkpoint',
   Finish: 'finish',
+  Missed: 'missed',
 } as const;
 export type SoundCue = (typeof SoundCue)[keyof typeof SoundCue];
 
@@ -549,6 +550,12 @@ export class AudioEngine {
 
   public playCheckpoint(isFinish = false): void {
     this.playCue(isFinish ? SoundCue.Finish : SoundCue.Checkpoint);
+  }
+
+  /** A slalom gate: a short tick when it is passed, a low one when it is missed. */
+  public playSlalomGate(missed: boolean): void {
+    if (missed) this.playCue(SoundCue.Missed);
+    else this.playCue(SoundCue.Checkpoint, { pitch: 1.5 });
   }
 
   /** The crackle before a line over the police radio; an urgent one is higher. */

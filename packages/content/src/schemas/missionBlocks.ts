@@ -20,6 +20,27 @@ export const GATE_ORDERS = ['fixed', 'any'] as const;
 /** With more than this many, any order would take long to work out. */
 export const MAX_OPEN_GATES = 10;
 
+/** With more than this many in one step the cones would not all be there. */
+export const MAX_SLALOM_GATES = 24;
+
+/** A row of narrow gates between cones, in turn on the right and the left of a straight line. A gate missed costs seconds. */
+export const SlalomRow = z.strictObject({
+  from: Id.describe('marker where the row begins'),
+  to: Id.describe('marker where it ends, straight ahead on level ground'),
+  gates: z.number().int().min(2).max(MAX_SLALOM_GATES).describe('how many, evenly from one end to the other'),
+  sideM: NonNegative.optional().describe('how far off the line each stands, m; left out, as in the mission rules'),
+  openM: Positive.optional().describe('from cone to cone, m; left out, as in the mission rules'),
+  after: Id.optional().describe('the checkpoint that has to be taken before this row counts; needed where the same line is driven again, as on the way back'),
+});
+export type SlalomRow = z.infer<typeof SlalomRow>;
+
+/** A checkpoint that gives time. */
+export const TimeBonus = z.strictObject({
+  at: Id.describe('the checkpoint, one of this step'),
+  sec: Positive.describe('seconds it adds to the time left, scaled by difficulty'),
+});
+export type TimeBonus = z.infer<typeof TimeBonus>;
+
 /** What must I do now? */
 export const Goal = z.discriminatedUnion('type', [
   z.strictObject({
@@ -28,6 +49,7 @@ export const Goal = z.discriminatedUnion('type', [
     order: z.enum(GATE_ORDERS).default('fixed').describe('any: as the player likes, but the last one last'),
     laps: Count.default(1),
     loop: z.boolean().default(false).describe('a circuit: gates count one way only'),
+    slalom: z.array(SlalomRow).min(1).optional().describe('rows of cones on the way, in the order they are driven'),
   }),
   z.strictObject({
     type: z.literal('smash'),
@@ -64,7 +86,7 @@ export const WRECK_RESULTS = ['wrecked', 'cargo', 'busted', 'lost'] as const;
 
 /** What makes me fail? */
 export const Limit = z.discriminatedUnion('type', [
-  z.strictObject({ type: z.literal('time'), sec: TimeLimit }),
+  z.strictObject({ type: z.literal('time'), sec: TimeLimit, bonus: z.array(TimeBonus).min(1).optional().describe('checkpoints that add to it') }),
   z.strictObject({
     type: z.literal('wreck'),
     result: z.enum(WRECK_RESULTS).default('wrecked').describe('why it failed; without this limit a wrecked car is repaired and goes on'),
@@ -88,6 +110,9 @@ export const POLICE_ORDERS = ['off', 'normal', 'hunt'] as const;
 /** Steps of difficulty the police are moved by; past the easiest or the hardest there is nothing more. */
 export const PoliceShift = z.number().int().min(-2).max(2);
 
+/** Who else is on the road; left out, as many as usual. */
+export const TRAFFIC_ORDERS = ['usual', 'off'] as const;
+
 /** What is the city like? */
 export const Scene = z.strictObject({
   rivals: z.boolean().default(false),
@@ -95,6 +120,8 @@ export const Scene = z.strictObject({
   police: z.enum(POLICE_ORDERS).default('normal'),
   policeShift: PoliceShift.default(0).describe('police this many steps harder (or easier, below 0) than the player\'s difficulty'),
   freshProps: z.boolean().default(false).describe('everything breakable is put back at the start'),
+  traffic: z.enum(TRAFFIC_ORDERS).optional().describe('off: nobody else drives in the streets'),
+  pits: z.array(Id).min(1).optional().describe('markers of pit gates: driving through one repairs the car and fills its nitro; nobody has to'),
 });
 export type Scene = z.infer<typeof Scene>;
 

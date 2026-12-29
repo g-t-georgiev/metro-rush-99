@@ -1,0 +1,19 @@
+{
+  "$schema": "../../schema/structure.schema.json",
+  "format": "metro-rush/structure",
+  "version": 1,
+  "id": "traffic_cone",
+  "name": "Traffic cone",
+  "kind": "prop",
+  "mesh": {
+    "type": "procedural",
+    "builder": "cone"
+  },
+  "size": [0.44, 0.76, 0.44],
+  "collider": "none",
+  "breakable": {
+    "mass": 5,
+    "breakImpulse": 0,
+    "radius": 0.2
+  }
+}

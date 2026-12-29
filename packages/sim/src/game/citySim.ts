@@ -2,6 +2,7 @@ import { quat, vec3, Vec3 } from '../engine/math';
 import { DynamicPropBody, SpatialHashGrid, StaticCollider, SurfaceType } from '../engine/physics';
 import { PropGrid } from '../engine/propGrid';
 import { RoadBarriers } from './roadBarriers';
+import { SlalomCones } from './slalomCones';
 import { CityBake, CityRoadGraph, groundHeightAt, onGroundRoad, isWaterAt, surfaceAt, surfaceMaterialAt, waterRespawn } from './cityBake';
 import { drawbridgeAngleRad, drawbridgeOpenRatio, poseDrawbridgeColliders } from './drawbridge';
 import type { RespawnPose, RiverLayout } from './river';
@@ -25,6 +26,8 @@ export interface CitySim {
   propGrid: PropGrid;
   /** What the police close the pavement beside a roadblock with; also among `props`. */
   roadBarriers: RoadBarriers;
+  /** Cones for events with a slalom. */
+  cones: SlalomCones;
   roadGraph: CityRoadGraph;
   /** Hierarchical fine/coarse streaming grid built on demand from the bake. */
   getStreamingGrid: () => HierarchicalSectorGrid;
@@ -85,6 +88,8 @@ export function createCitySim(bake: CityBake): CitySim {
   }));
   const roadBarriers = new RoadBarriers(props.length + 1);
   props.push(...roadBarriers.props);
+  const cones = new SlalomCones(props.length + 1);
+  props.push(...cones.props);
   const snapPropsHome = (): void => {
     for (let i = 0; i < props.length; i++) {
       const p = props[i];
@@ -121,6 +126,7 @@ export function createCitySim(bake: CityBake): CitySim {
     props,
     propGrid,
     roadBarriers,
+    cones,
     roadGraph: bake.roadGraph,
     getStreamingGrid,
     verifyPathCollisionReady(position: Readonly<Vec3>, velocity: Readonly<Vec3>, forward: Readonly<Vec3>): boolean {

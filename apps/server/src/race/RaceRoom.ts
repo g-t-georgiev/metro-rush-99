@@ -127,7 +127,7 @@ export class RaceRoom {
   public select(levelId: string, missionId: string, mode: RaceMode = 'race'): boolean {
     if (this.phase !== 'lobby') return false;
     const track = this.lookup(levelId, missionId);
-    if (!track || (mode === 'race' && !isRaceMission(track))) return false;
+    if (!track || (mode === 'race' && (track.solo || !isRaceMission(track)))) return false;
     this.track = track;
     this.course = track.course ?? raceCourse(track);
     this.mode = mode;

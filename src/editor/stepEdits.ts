@@ -24,18 +24,20 @@ export const nextStep = (steps: readonly { id: string }[], start: string): StepD
 
 /** A mission's one step as it is written in a list of several: what is as usual is left out. */
 function written({ goals, limits, scene }: MissionStep, title: string): StepDoc {
-  const { rivals, streets, police, policeShift, freshProps } = scene;
+  const { rivals, streets, police, policeShift, freshProps, traffic, pits } = scene;
   const own = {
     ...(rivals ? { rivals } : {}),
     ...(streets !== 'open' ? { streets } : {}),
     ...(police !== 'normal' ? { police } : {}),
     ...(policeShift !== 0 ? { policeShift } : {}),
     ...(freshProps ? { freshProps } : {}),
+    ...(traffic ? { traffic } : {}),
+    ...(pits ? { pits } : {}),
   };
   return {
     id: 'step-1',
     title,
-    goals: goals.map((g) => (g.type === 'gates' ? { type: g.type, checkpoints: [...g.checkpoints], ...(g.order === 'any' ? { order: g.order } : {}), ...(g.laps > 1 ? { laps: g.laps } : {}) } : { ...g })),
+    goals: goals.map((g) => (g.type === 'gates' ? { type: g.type, checkpoints: [...g.checkpoints], ...(g.order === 'any' ? { order: g.order } : {}), ...(g.laps > 1 ? { laps: g.laps } : {}), ...(g.slalom ? { slalom: g.slalom } : {}) } : { ...g })),
     limits: limits.map((l) => ({ ...l })),
     ...(Object.keys(own).length > 0 ? { scene: own } : {}),
   };
