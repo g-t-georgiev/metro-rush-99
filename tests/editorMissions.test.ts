@@ -119,7 +119,7 @@ describe('schema forms', () => {
     expect(pop.map((f) => f.key)).toEqual(['traffic', 'police', 'rivals', 'pedestrians']);
     expect(pop.find((f) => f.key === 'police')!.fields!.map((f) => f.key)).toEqual(['count', 'prefab']);
     // `signals` has a panel of its own (the Lights tool), so it is not in the form.
-    expect(levelFields().map((f) => f.key)).toEqual(['id', 'name', 'theme', 'seed', 'attribution', 'hidden', 'revision', 'bounds']);
+    expect(levelFields().map((f) => f.key)).toEqual(['id', 'name', 'theme', 'seed', 'attribution', 'hidden', 'revision', 'bounds', 'farLights']);
   });
 
   test('a new optional object starts with its required fields', () => {

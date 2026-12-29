@@ -29,13 +29,12 @@ import { STOP_LINE_HALF_M } from '@metro/sim/game/roadMarkings';
 import { BRIDGE_RAIL_HEIGHT_M, BRIDGE_RAIL_IN_M } from '@metro/sim/game/drawbridge';
 import { quayWalls } from '@metro/sim/game/river';
 import { AreaPolygon, triangulate } from '@metro/sim/game/areas';
-import { SignalLight, signalLight } from '@metro/sim/game/trafficRules';
 import { DECK_THICKNESS_M } from '@metro/sim/game/deckWalls';
 import { PILLAR_HALF_M, RAIL_VIS_W, railGoesOn } from '@metro/sim/game/roadDecks';
-import { SIDEWALK_M, SIGNAL_LAMP_OUT_M } from '@metro/sim/game/cityBake';
+import { SIDEWALK_M } from '@metro/sim/game/cityBake';
 import { RaisedRoadIndex } from './raisedRoads';
 import { capFacets, type CapStrip } from './roadCaps';
-import { signalMastScale } from './signalMasts';
+import { SignalLights } from './signalLights';
 import { ARROW_LENGTH_M, oneWayArrows, oneWaySigns, SIGN_HALF_M, SIGN_HEIGHT_M } from './oneWaySigns';
 import { createArrowMesh, createNoEntrySignMesh, createOneWaySignMesh } from '../engine/oneWayMeshes';
 import { inBox, placeStreetTrees, StreetTree, wallGrid } from './streetTrees';
@@ -92,8 +91,8 @@ export interface CityWorld extends CitySim {
   barrelBatch: InstancedMeshBatch;
   poleBatch: InstancedMeshBatch;
   hydrantBatch: InstancedMeshBatch;
-  /** Traffic signal posts and lamps at every junction (lamps change with the cycle). */
-  signalBatch: InstancedMeshBatch;
+  /** Traffic light posts and lamps (lamps change with the cycle). */
+  signals: SignalLights;
   /** Zebra stripes of every crosswalk (static). */
   crosswalkBatch: InstancedMeshBatch;
   /** Street lamps (visual only): where they stand and where their light comes from. */
@@ -117,8 +116,8 @@ export interface CityWorld extends CitySim {
   ) => void;
   /** Disposes streaming workers and pools when the world unmounts. */
   disposeVisuals?: () => void;
-  /** Poses the signals, drawbridge leaves and train cars from the sim's state at `elapsedTime`. */
-  updateVisuals: (elapsedTime: number) => void;
+  /** Poses the signals, drawbridge leaves and train cars from the sim's state at `elapsedTime`; `eye`: only the lights near the camera are drawn. */
+  updateVisuals: (elapsedTime: number, eye?: Readonly<Vec3>) => void;
   updatePropInstances: (alpha: number) => void;
 }
 
@@ -138,13 +137,6 @@ const ZEBRA_STRIPE_PITCH_M = 2;
 const ZEBRA_STRIPE_WIDTH_M = 1;
 const ZEBRA_TINT: RGBA = [0.9, 0.9, 0.86, 1];
 /** Tints above 1 keep the lit lamp bright under dim lighting. */
-const SIGNAL_LAMP_TINT: Record<SignalLight, RGBA> = {
-  red: [3.6, 0.32, 0.25, 1],
-  amber: [3.4, 2.1, 0.22, 1],
-  green: [0.3, 3.2, 0.95, 1],
-};
-const SIGNAL_CANTILEVER_LAMP_Y: Record<SignalLight, number> = { red: 5.78, amber: 5.35, green: 4.92 };
-const SIGNAL_POST_LAMP_Y: Record<SignalLight, number> = { red: 4.0, amber: 3.65, green: 3.3 };
 /** Grass texture repeats every this many metres. */
 const GRASS_TILE_M = 136 / 14;
 /** Facade textures repeat about every 10 m; other materials four times across. */
@@ -866,117 +858,9 @@ export function* cityWorldSteps(
   updatePropInstances(1);
 
   yield at('dressing', 0.45);
-  // 10. Traffic signals: cantilever mast pole + dark visored housing (static batch),
-  // plus active glowing lenses on the cantilever, pole head, and pedestrian walk/don't-walk box.
+  // 10. Traffic signals.
   const raised = new RaisedRoadIndex(bake);
-  const { signalHeads } = bake;
-  /** `side` is 1 on the drivers' right, -1 on their left: the arm always reaches over the road. */
-  const signalPostMesh = (side: 1 | -1): GPUMesh =>
-    renderer.uploadMesh(
-    mergePlacedMeshes([
-      // Cast base flange
-      { mesh: createBoxMesh(0.42, 0.18, 0.42, [0.22, 0.24, 0.27]), x: 0, y: 0.09, z: 0 },
-      // Upright pole
-      { mesh: createCylinderMesh(0.11, 0.14, 6.1, 8, [0.22, 0.24, 0.27]), x: 0, y: 3.1, z: 0 },
-      // Pedestrian crosswalk call box
-      { mesh: createBoxMesh(0.24, 0.48, 0.22, [0.85, 0.72, 0.15]), x: 0, y: 1.45, z: 0.16 },
-      // Pedestrian WALK / DON'T WALK head housing
-      { mesh: createBoxMesh(0.28, 0.34, 0.22, [0.09, 0.1, 0.12]), x: 0, y: 2.38, z: 0.18 },
-      // Overhead cantilever mast arm reaching out over the roadway along local -x
-      { mesh: createBoxMesh(4.2, 0.15, 0.15, [0.24, 0.26, 0.3]), x: -2.0 * side, y: 6.05, z: 0 },
-      // Diagonal truss gusset
-      { mesh: createBoxMesh(0.9, 0.12, 0.12, [0.22, 0.24, 0.27]), x: -0.45 * side, y: 5.75, z: 0 },
-      // Primary cantilever signal housing & visors
-      { mesh: createBoxMesh(0.54, 1.42, 0.42, [0.09, 0.09, 0.11]), x: -SIGNAL_LAMP_OUT_M * side, y: 5.35, z: 0.04 },
-      { mesh: createBoxMesh(0.52, 0.12, 0.26, [0.06, 0.06, 0.08]), x: -SIGNAL_LAMP_OUT_M * side, y: 5.98, z: 0.28 },
-      { mesh: createBoxMesh(0.52, 0.12, 0.26, [0.06, 0.06, 0.08]), x: -SIGNAL_LAMP_OUT_M * side, y: 5.55, z: 0.28 },
-      { mesh: createBoxMesh(0.52, 0.12, 0.26, [0.06, 0.06, 0.08]), x: -SIGNAL_LAMP_OUT_M * side, y: 5.12, z: 0.28 },
-      // Secondary pole-mounted signal housing & visors
-      { mesh: createBoxMesh(0.46, 1.16, 0.34, [0.09, 0.09, 0.11]), x: 0, y: 3.65, z: 0.22 },
-      { mesh: createBoxMesh(0.44, 0.1, 0.22, [0.06, 0.06, 0.08]), x: 0, y: 4.18, z: 0.42 },
-      { mesh: createBoxMesh(0.44, 0.1, 0.22, [0.06, 0.06, 0.08]), x: 0, y: 3.83, z: 0.42 },
-      { mesh: createBoxMesh(0.44, 0.1, 0.22, [0.06, 0.06, 0.08]), x: 0, y: 3.48, z: 0.42 },
-    ]),
-  );
-  /** How tall each is drawn, to stay below a road over it. */
-  const mastScales = signalHeads.map((h) => signalMastScale(h, raised));
-  const [signalPostBatch, signalPostLeftBatch] = ([1, -1] as const).map((side) => {
-    const heads = signalHeads.flatMap((h, i) => ((h.left ? -1 : 1) === side ? [i] : []));
-    const batch = renderer.createInstancedBatch(signalPostMesh(side), textures.white, Math.max(1, heads.length));
-    const q = quat.identity();
-    const p = vec3.create();
-    const size = vec3.create(1, 1, 1);
-    const whiteTint: RGBA = [1, 1, 1, 1];
-    heads.forEach((i, k) => {
-      const sh = signalHeads[i];
-      quat.fromEulerYXZ(q, sh.yawRad ?? 0, 0, 0);
-      vec3.set(p, sh.x, 0, sh.z);
-      vec3.set(size, 1, mastScales[i], 1);
-      mat4.fromPositionQuatScale(tmpMat, p, q, size);
-      renderer.setInstanceTransform(batch, k, tmpMat, whiteTint);
-    });
-    renderer.uploadInstancedBatch(batch, heads.length);
-    return batch;
-  });
-  const signalBatch = renderer.createInstancedBatch(
-    renderer.uploadMesh(createBoxMesh(1, 1, 1, [1, 1, 1])),
-    textures.white,
-    Math.max(1, signalHeads.length * 3),
-  );
-  signalBatch.castShadow = false;
-  signalBatch.emissive = 0.9;
-  const WALK_TINT: RGBA = [2.4, 2.8, 3.0, 1];
-  const DONT_WALK_TINT: RGBA = [3.1, 0.88, 0.14, 1];
-  const signalShown: Array<SignalLight | null> = signalHeads.map(() => null);
-  const signalRot = quat.identity();
-  const signalPos = vec3.create();
-  const signalScale = vec3.create();
-  const updateSignals = (elapsedTime: number): void => {
-    let changed = false;
-    for (let i = 0; i < signalHeads.length; i++) {
-      const light = signalLight(signalHeads[i].node, signalHeads[i].from, elapsedTime);
-      if (light !== signalShown[i]) {
-        signalShown[i] = light;
-        changed = true;
-      }
-    }
-    if (!changed) return;
-    let k = 0;
-    for (let i = 0; i < signalHeads.length; i++) {
-      const sh = signalHeads[i];
-      const yaw = sh.yawRad ?? 0;
-      const tall = mastScales[i];
-      const cy = Math.cos(yaw);
-      const sy = Math.sin(yaw);
-      const light = signalShown[i] ?? 'red';
-      const tint = SIGNAL_LAMP_TINT[light];
-      quat.fromEulerYXZ(signalRot, yaw, 0, 0);
-
-      // Overhead cantilever lit lens at local (-3.15, slotY, +0.26), mirrored on the drivers' left
-      const lx1 = sh.left ? SIGNAL_LAMP_OUT_M : -SIGNAL_LAMP_OUT_M;
-      const lz1 = 0.26;
-      vec3.set(signalPos, sh.x + lx1 * cy + lz1 * sy, SIGNAL_CANTILEVER_LAMP_Y[light] * tall, sh.z - lx1 * sy + lz1 * cy);
-      vec3.set(signalScale, 0.34, 0.32, 0.14);
-      mat4.fromPositionQuatScale(tmpMat, signalPos, signalRot, signalScale);
-      renderer.setInstanceTransform(signalBatch, k++, tmpMat, tint);
-
-      // Post-mounted lit lens at local (0, slotY, +0.40)
-      const lz2 = 0.4;
-      vec3.set(signalPos, sh.x + lz2 * sy, SIGNAL_POST_LAMP_Y[light] * tall, sh.z + lz2 * cy);
-      vec3.set(signalScale, 0.28, 0.26, 0.12);
-      mat4.fromPositionQuatScale(tmpMat, signalPos, signalRot, signalScale);
-      renderer.setInstanceTransform(signalBatch, k++, tmpMat, tint);
-
-      // Pedestrian WALK (white/cyan when traffic stopped) / DON'T WALK (amber-orange) indicator
-      const lz3 = 0.295;
-      vec3.set(signalPos, sh.x + lz3 * sy, 2.38 * tall, sh.z + lz3 * cy);
-      vec3.set(signalScale, 0.2, 0.24, 0.06);
-      mat4.fromPositionQuatScale(tmpMat, signalPos, signalRot, signalScale);
-      renderer.setInstanceTransform(signalBatch, k++, tmpMat, light === 'red' ? WALK_TINT : DONT_WALK_TINT);
-    }
-    renderer.uploadInstancedBatch(signalBatch, k);
-  };
-  updateSignals(0);
+  const signals = new SignalLights(renderer, textures.white, bake.signalHeads, raised);
 
   yield at('dressing', 0.55);
   // 11. Continental crosswalks (zebra stripes + approaching lane stop bars) over every paved road leg.
@@ -1010,6 +894,8 @@ export function* cityWorldSteps(
     markings.push({ x: (a.x + b.x) * 0.5, y, z: (a.z + b.z) * 0.5, sx: Math.hypot(b.x - a.x, b.z - a.z), sz: STOP_LINE_HALF_M * 2, yaw: Math.atan2(a.z - b.z, b.x - a.x) });
   }
   const stripeRot = quat.identity();
+  const markPos = vec3.create();
+  const markSize = vec3.create();
   const crosswalkBatch = renderer.createInstancedBatch(
     renderer.uploadMesh(createBoxMesh(1, 1, 1, [1, 1, 1])),
     textures.white,
@@ -1017,10 +903,10 @@ export function* cityWorldSteps(
   );
   crosswalkBatch.castShadow = false;
   markings.forEach((st, i) => {
-    vec3.set(signalPos, st.x, 0.056 + (st.y ?? 0), st.z);
-    vec3.set(signalScale, st.sx, 0.012, st.sz);
+    vec3.set(markPos, st.x, 0.056 + (st.y ?? 0), st.z);
+    vec3.set(markSize, st.sx, 0.012, st.sz);
     quat.fromEulerYXZ(stripeRot, st.yaw, 0, 0);
-    mat4.fromPositionQuatScale(tmpMat, signalPos, stripeRot, signalScale);
+    mat4.fromPositionQuatScale(tmpMat, markPos, stripeRot, markSize);
     renderer.setInstanceTransform(crosswalkBatch, i, tmpMat, ZEBRA_TINT);
   });
   renderer.uploadInstancedBatch(crosswalkBatch, markings.length);
@@ -1236,8 +1122,8 @@ export function* cityWorldSteps(
   const carQ = quat.identity();
   const carPos = vec3.create();
 
-  const updateVisuals = (elapsedTime: number): void => {
-    updateSignals(elapsedTime);
+  const updateVisuals = (elapsedTime: number, eye?: Readonly<Vec3>): void => {
+    signals.update(elapsedTime, eye);
     // 1. Drawbridge leaves, at the angle the sim set.
     const { drawbridge } = bake;
     if (drawbridge && leaves) {
@@ -1284,7 +1170,7 @@ export function* cityWorldSteps(
     barrelBatch,
     poleBatch,
     hydrantBatch,
-    signalBatch,
+    signals,
     crosswalkBatch,
     streetLamps,
     lampPostBatch,
@@ -1296,9 +1182,7 @@ export function* cityWorldSteps(
       hydrantBatch,
       barrierBatch,
       coneBatch,
-      signalPostBatch,
-      signalPostLeftBatch,
-      signalBatch,
+      ...signals.batches,
       crosswalkBatch,
       lampPostBatch,
       lampHeadBatch,

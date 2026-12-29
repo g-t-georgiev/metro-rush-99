@@ -2016,7 +2016,7 @@ export class GameWorld {
         this.clearFastTravelPrefetch();
         this.snapCamera();
       }
-      this.city.updateVisuals(this.elapsedTime);
+      this.city.updateVisuals(this.elapsedTime, this.camera.position);
       this.city.updatePropInstances(1);
       this.particles.update(dt);
       this.particles.upload(this.renderer);
@@ -2055,7 +2055,7 @@ export class GameWorld {
         this.particles.upload(this.renderer);
         this.stepSpray(-dt * REWIND_PACE);
         this.stepWind(0);
-        this.city.updateVisuals(this.elapsedTime);
+        this.city.updateVisuals(this.elapsedTime, this.camera.position);
         this.city.updatePropInstances(1);
         this.audio.update(idleDrive(getVehicleArchetype(this.activeVehicleId).engineSound));
         const cam = this.camera;
@@ -2589,7 +2589,7 @@ export class GameWorld {
     this.stepSpray(rp.playing ? dt * rp.playbackSpeed : 0);
     this.stepWind(0);
     this.decals.upload(this.renderer);
-    this.city.updateVisuals(this.elapsedTime + timeSec);
+    this.city.updateVisuals(this.elapsedTime + timeSec, this.camera.position);
     this.city.updatePropInstances(1);
 
     const focusPose = rp.getCarPose(this.replayFocusSlot) ?? rp.getCarPose(0);

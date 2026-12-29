@@ -27,6 +27,28 @@ export const StreetRules = z.strictObject({
           nearM: Positive.describe('a plan in a level belongs to the crossing no further than this from its place, m'),
         })
         .describe('how the lights of a crossing share the time; all cycles are as long as two phases, or a multiple of that'),
+      far: z
+        .strictObject({
+          minM: Positive.describe('at least this far past the stop line, m'),
+          maxM: Positive.describe('and no further, m'),
+          asideDeg: Positive.max(60).describe('its lamps are no further than this to the side of where a waiting driver looks, degrees'),
+          offRoadM: z.array(Positive).min(1).describe('the post stands this far off every road, m: the first that has room'),
+          nextM: Positive.describe('none where the next crossing with lights ahead is nearer than this, middle to middle, m: it would be taken for its light'),
+          nextCos: Unit.describe('a crossing counts as ahead within this angle of the way the driver looks (its cosine)'),
+          clearM: NonNegative.describe('free ground between it and any other post or a crosswalk, m'),
+          markerM: NonNegative.describe('and around the places of missions, m'),
+          walkM: NonNegative.describe('and beside the paths people walk, m'),
+        })
+        .refine((f) => f.minM < f.maxM, 'minM has to be less than maxM')
+        .describe('the second light of a road, across the crossing'),
+      drawn: z
+        .strictObject({
+          wholeM: Positive.describe('lights this near the camera are drawn whole, m'),
+          lampM: Positive.describe('further off only the lamp over the road, up to this, m; past it nothing'),
+          againM: Positive.describe('they are picked again once the camera has moved this far, m'),
+        })
+        .refine((d) => d.wholeM < d.lampM, 'wholeM has to be less than lampM')
+        .describe('how far off the lights are drawn'),
     })
     .describe('traffic lights'),
   makeWay: z

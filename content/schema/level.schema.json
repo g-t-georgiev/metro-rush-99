@@ -135,6 +135,10 @@
         "additionalProperties": false
       }
     },
+    "farLights": {
+      "description": "false: no second traffic light across the crossings (small cities, where its posts are in the way of a chase); left out, they are there",
+      "type": "boolean"
+    },
     "roads": {
       "type": "object",
       "properties": {

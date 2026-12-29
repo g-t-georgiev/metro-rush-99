@@ -86,13 +86,111 @@
           ],
           "additionalProperties": false,
           "description": "how the lights of a crossing share the time; all cycles are as long as two phases, or a multiple of that"
+        },
+        "far": {
+          "type": "object",
+          "properties": {
+            "minM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "at least this far past the stop line, m"
+            },
+            "maxM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "and no further, m"
+            },
+            "asideDeg": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 60,
+              "description": "its lamps are no further than this to the side of where a waiting driver looks, degrees"
+            },
+            "offRoadM": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "description": "the post stands this far off every road, m: the first that has room"
+            },
+            "nextM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "none where the next crossing with lights ahead is nearer than this, middle to middle, m: it would be taken for its light"
+            },
+            "nextCos": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "a crossing counts as ahead within this angle of the way the driver looks (its cosine)"
+            },
+            "clearM": {
+              "type": "number",
+              "minimum": 0,
+              "description": "free ground between it and any other post or a crosswalk, m"
+            },
+            "markerM": {
+              "type": "number",
+              "minimum": 0,
+              "description": "and around the places of missions, m"
+            },
+            "walkM": {
+              "type": "number",
+              "minimum": 0,
+              "description": "and beside the paths people walk, m"
+            }
+          },
+          "required": [
+            "minM",
+            "maxM",
+            "asideDeg",
+            "offRoadM",
+            "nextM",
+            "nextCos",
+            "clearM",
+            "markerM",
+            "walkM"
+          ],
+          "additionalProperties": false,
+          "description": "the second light of a road, across the crossing"
+        },
+        "drawn": {
+          "type": "object",
+          "properties": {
+            "wholeM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "lights this near the camera are drawn whole, m"
+            },
+            "lampM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "further off only the lamp over the road, up to this, m; past it nothing"
+            },
+            "againM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "they are picked again once the camera has moved this far, m"
+            }
+          },
+          "required": [
+            "wholeM",
+            "lampM",
+            "againM"
+          ],
+          "additionalProperties": false,
+          "description": "how far off the lights are drawn"
         }
       },
       "required": [
         "greenSec",
         "amberSec",
         "allRedSec",
-        "plan"
+        "plan",
+        "far",
+        "drawn"
       ],
       "additionalProperties": false,
       "description": "traffic lights"

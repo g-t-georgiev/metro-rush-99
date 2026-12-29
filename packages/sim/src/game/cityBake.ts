@@ -25,8 +25,10 @@ import {
   SurfaceType,
 } from '../engine/physics';
 import type { SlabSurface } from '../engine/slabSurface';
-import { Crosswalk, roadCrosswalks } from './crosswalks';
+import { Crosswalk, CROSSWALK_WIDTH_M, roadCrosswalks } from './crosswalks';
 import { leadsIn, planSignals } from './signalPlans';
+import { farSpot, isWaitedOn, KeptClear, LitCrossings } from './farLights';
+import { STREET_RULES } from './content/streetRules';
 import { bareEnds, liesOn, type StopLine, stopLines } from './roadMarkings';
 import { Approach, approachKey, junctionApproaches, type JunctionLegRoad, junctionRoads, MOUTH_TO_STOP_M, roomToWait } from './junctions';
 import { bridgeRails, createDrawbridgeRails, createDrawbridgeWalls, DrawbridgeColliders, isDrawbridgeBlocking } from './drawbridge';
@@ -191,6 +193,8 @@ export interface SignalHead {
   yawRad?: number;
   /** It stands on its drivers' left: its arm reaches the other way, over the road. */
   left?: boolean;
+  /** The second light of its road, across the crossing (`farLights.ts`). */
+  far?: boolean;
 }
 
 export interface BridgeDeck {
@@ -312,6 +316,7 @@ export const SIGNAL_LAMP_OUT_M = 3.15;
 /** They are at least this far ahead of the middle of a car that waits, and no more than this times as far aside as ahead. */
 export const SIGNAL_AHEAD_M = 2.5;
 export const SIGNAL_ASIDE = 2.5;
+const signalPost = (x: number, z: number): StaticCollider => ({ kind: 'box', min: { x: x - 0.2, y: 0, z: z - 0.2 }, max: { x: x + 0.2, y: SIGNAL_POST_HEIGHT_M, z: z + 0.2 } });
 /** A light serves a road whose drivers see it no more than 40 degrees from the side. */
 const SIGNAL_FACES_COS = Math.cos((40 * Math.PI) / 180);
 /** A fixed bridge deck runs from just under the road to this height. */
@@ -799,7 +804,7 @@ export function* bakeLevelSteps(level: Level, catalog: ContentCatalog): Steps<Ci
     const road = legRoads.get(node.id)?.find((r) => r.to === from);
     const left = road !== undefined && (x - node.x) * road.uz - (z - node.z) * road.ux < 0;
     signalHeads.push({ node, from, x, z, yawRad, ...(left ? { left } : {}) });
-    const post: StaticCollider = { kind: 'box', min: { x: x - 0.2, y: 0, z: z - 0.2 }, max: { x: x + 0.2, y: SIGNAL_POST_HEIGHT_M, z: z + 0.2 } };
+    const post = signalPost(x, z);
     signalPosts.push(post);
     baseColliders.push(post);
   };
@@ -960,6 +965,41 @@ export function* bakeLevelSteps(level: Level, catalog: ContentCatalog): Steps<Ci
   // No zebra stripes across a road through a park.
   const lines = stopLines(nodes, legRoads);
   const crosswalks = roadCrosswalks(nodes, edges, legRoads, (x, z) => grassAreas.some((r) => inRect(r, x, z)) || grassIndex.covers(x, z) || water.covers(x, z)).filter((c) => !lines.some((l) => liesOn(l, c)));
+  // Across the crossing, now that its paint is known.
+  const { clearM, markerM, walkM } = STREET_RULES.signals.far;
+  const keptClear = new KeptClear();
+  for (const h of signalHeads) keptClear.add(h, h, clearM);
+  for (const { span } of crosswalks) keptClear.add(span.a, span.b, CROSSWALK_WIDTH_M / 2 + clearM);
+  for (const e of level.entities) if (e.kind === 'marker') keptClear.add({ x: e.at[0], z: e.at[2] }, { x: e.at[0], z: e.at[2] }, markerM);
+  for (const [ax, az, bx, bz] of level.population.pedestrians?.paths ?? []) keptClear.add({ x: ax, z: az }, { x: bx, z: bz }, walkM);
+  const litCrossings = new LitCrossings(nodes);
+  const farGround = {
+    lampOutM: SIGNAL_LAMP_OUT_M,
+    // Most places are on a road or too near one: that is asked first.
+    fits: (x: number, z: number, offRoadM: number): boolean =>
+      !edgesNear(nodes, groundEdges, x, z).some((e) => distanceToEdge(nodes, e, x, z) < e.halfWidth + offRoadM) && !keptClear.covers(x, z) && postFits(x, z),
+    hidden: (x0: number, z0: number, x1: number, z1: number): boolean => {
+      const len = Math.hypot(x1 - x0, z1 - z0);
+      for (let m = 2; m < len; m += 2) {
+        const [x, z] = [x0 + ((x1 - x0) * m) / len, z0 + ((z1 - z0) * m) / len];
+        if (inTallBox(x, z) || edgesNear(nodes, deckEdges, x, z).some((d) => distanceToEdge(nodes, d, x, z) < d.halfWidth && edgeHeightAt(nodes, d, x, z) < SIGNAL_POST_HEIGHT_M + 1)) return true;
+      }
+      return false;
+    },
+  };
+  let looked = 0;
+  for (const legs of level.farLights === false ? [] : legRoads.values()) {
+    for (const road of legs) {
+      if (!isWaitedOn(road)) continue;
+      if (++looked % 100 === 0) yield { part: 'streets', done: 0.9 + 0.05 * Math.min(1, looked / 1000) };
+      const spot = farSpot(road, legs, litCrossings, farGround);
+      if (typeof spot === 'string') continue;
+      signalHeads.push({ node: road.node, from: road.to, x: spot.x, z: spot.z, yawRad: spot.yawRad, far: true, ...(spot.left ? { left: true } : {}) });
+      baseColliders.push(signalPost(spot.x, spot.z));
+      keptClear.add(spot, spot, clearM);
+    }
+  }
+  yield { part: 'streets', done: 0.95 };
   const lawns = grassAreas.flatMap((r) => splitAroundRoads(r, avenuesX, streetsZ, ROAD_HALF_WIDTH_M));
   const loop = transit as TransitLoop | null;
 
