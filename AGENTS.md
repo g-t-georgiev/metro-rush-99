@@ -727,7 +727,8 @@ skill says something else, these rules win:
   cars stop (`approachOf`). The paint, the walkers, traffic and patrols all
   read it, so never use a fixed distance from a junction's middle. A junction
   is only signalled when every road into it can see a light. A light faces a road that cars arrive by, never one they only
-  leave by; its post is solid, so moving posts raises `DRIVE_RULES`.
+  leave by; its post is solid, so moving posts raises `DRIVE_RULES`. Who stops at red asks `signalSpeedLimit` with its own
+  speed, and goes on to the next road only once `waitsAtJunction` (`game/stopAtLight.ts`) lets it. Cops with their lights off stop too.
   Players, racers and cops in pursuit go any way. Walkers keep to sidewalk
   strips cut clear of every road (`pedestrianRules.ts`) and cross only on
   crosswalks. Nothing may be moved into or out of the player's view, mirror
