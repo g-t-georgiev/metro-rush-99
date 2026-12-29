@@ -12,6 +12,7 @@ import { freshCounters, type MissionCounters, type MissionMoment, type MissionRu
 import { limitJudge } from './mission/limits';
 import { courseExtras, type StageInfo, stagesOf, timeLimits } from './mission/stages';
 import { pitAt, type PitGate } from './pits';
+import { type RaceSetup, withSetup } from './raceSetup';
 import type { SlalomGate } from './slalom';
 import type { GateProgress, GateRules, GateTimes, RaceCourse } from './raceGates';
 
@@ -72,6 +73,8 @@ export interface MissionDefinition {
   stages?: readonly MissionDefinition[];
   /** Which step this is, on one of those `stages`. */
   stage?: StageInfo;
+  /** What the player chose differently from the race as it is in the level (`withSetup`). */
+  setup?: RaceSetup;
   /** Its blocks as written, where they don't follow from the fields above. */
   blocks?: MissionStep;
 }
@@ -142,6 +145,8 @@ export interface MissionHudState {
   missionId: string;
   title: string;
   kind: MissionKind;
+  /** What the player chose for this race, if anything; it counts as no win then. */
+  setup: RaceSetup | null;
   /** Whether it can be proposed as an online race. */
   racesOnline: boolean;
   status: 'idle' | 'active' | 'completed' | 'failed';
@@ -188,6 +193,8 @@ export interface MissionProgressSnapshot extends Partial<MissionCounters> {
   missionId: string;
   /** The step being driven, in a mission of several. */
   stepId?: string;
+  /** What the player chose for it. */
+  setup?: RaceSetup;
   status: 'idle' | 'active' | 'completed' | 'failed';
   failReason?: MissionFailReason | null;
   checkpointIndex: number;
@@ -349,6 +356,8 @@ export class MissionManager {
   public onStepCompleted: ((done: MissionDefinition, next: MissionDefinition) => void) | null = null;
   /** The step to begin a mission of several at (its id): the first one not finished yet, for whoever keeps that. */
   public resumeAt: ((mission: MissionDefinition) => string | null) | null = null;
+  /** What is driven from now on, before anything of it is set up; free roam too. */
+  public onChosen: ((mission: MissionDefinition) => void) | null = null;
   private enteredStep = false;
   /** Something to tell the player, as it happens. */
   public onCourseNews: ((news: CourseNews) => void) | null = null;
@@ -374,6 +383,7 @@ export class MissionManager {
   /** Leaves the event, over or not, for free roam; the car stays where it is. */
   public enterFreeRoam(): void {
     this.current = this.freeRoam;
+    this.onChosen?.(this.current);
     this.restartCurrentMission(this.lastSmashCount);
   }
 
@@ -450,8 +460,9 @@ export class MissionManager {
     return Math.round((bonusSec?.[gate] ?? 0) * difficultyLevel(this.difficulty).timeFactor);
   }
 
-  public startMissionById(id: string, currentPropsSmashed: number): MissionDefinition {
-    this.goTo(this.events.findIndex((m) => m.id === id));
+  /** `setup`: a race as the player wants it (`raceSetup`); left out, as it is in the level. */
+  public startMissionById(id: string, currentPropsSmashed: number, setup?: RaceSetup): MissionDefinition {
+    this.goTo(this.events.findIndex((m) => m.id === id), undefined, setup);
     return this.restartCurrentMission(currentPropsSmashed);
   }
 
@@ -461,15 +472,19 @@ export class MissionManager {
   }
 
   /** Makes an event the current one; none is free roam. */
-  private goTo(event: number, stepId?: string): void {
+  private goTo(event: number, stepId?: string, setup?: RaceSetup): void {
     const mission = this.events[event] ?? this.freeRoam;
     if (event >= 0) this.lastEvent = event;
     const { stages } = mission;
-    if (!stages) this.current = mission;
+    if (setup) {
+      // A rewind comes back to the same race: its course is known.
+      if (this.current.id !== mission.id || this.current.setup !== setup) this.current = withSetup(mission, setup);
+    } else if (!stages) this.current = mission;
     else {
       const at = stepId ?? this.resumeAt?.(mission);
       this.current = stages.find((s) => s.stage?.id === at) ?? stages[0];
     }
+    this.onChosen?.(this.current);
   }
 
   /** True once after the player drove straight on into the next step, whose scene is not set yet. */
@@ -519,7 +534,7 @@ export class MissionManager {
     this.status = 'idle';
     this.failReason = null;
     this.racePosition = 1;
-    this.totalRacers = mission.hasRivals ? 4 : 1;
+    this.totalRacers = mission.hasRivals ? (mission.setup?.opponents ?? 3) + 1 : 1;
     Object.assign(this.counters, freshCounters());
     this.tailPos = mission.tail ? { x: mission.tail.start.x, z: mission.tail.start.z } : null;
     return mission;
@@ -548,6 +563,7 @@ export class MissionManager {
   public snapshotInto(out: MissionProgressSnapshot): void {
     out.missionId = this.current.id;
     out.stepId = this.current.stage?.id;
+    out.setup = this.current.setup;
     out.status = this.status;
     out.failReason = this.failReason;
     out.checkpointIndex = this.gates.progress.checkpointIndex;
@@ -564,7 +580,7 @@ export class MissionManager {
   public restore(s: MissionProgressSnapshot): void {
     const event = this.events.findIndex((m) => m.id === s.missionId);
     if (event < 0 && s.missionId !== this.freeRoam.id) return;
-    this.goTo(event, s.stepId);
+    this.goTo(event, s.stepId, s.setup);
     this.status = s.status;
     this.failReason = s.failReason ?? (s.status === 'failed' ? 'time' : null);
     this.gates.restore(this.current, s.checkpointIndex, s.currentLap, s.status === 'completed', s.splits ? { splits: s.splits, order: s.gateOrder } : null);
@@ -739,6 +755,7 @@ export class MissionManager {
       missionId: mission.id,
       title: mission.title,
       kind: mission.kind,
+      setup: mission.setup ?? null,
       racesOnline: racesOnline(mission),
       status: this.status,
       failReason: this.failReason,

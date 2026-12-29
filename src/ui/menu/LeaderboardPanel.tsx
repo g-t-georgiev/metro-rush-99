@@ -40,7 +40,7 @@ export function LeaderboardPanel({ missionId, onStarted }: { missionId: string; 
         </span>
       </div>
       <p className="text-[11px] text-slate-400 leading-snug">
-        Just you and a ghost: no traffic, police or rivals. Finish to post a checked time.
+        Just you and a ghost: no traffic, police or rivals, and always the standard race. Finish to post a checked time.
       </p>
       <div className="grid grid-cols-2 gap-1.5">
         <button

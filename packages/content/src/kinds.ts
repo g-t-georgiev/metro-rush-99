@@ -245,9 +245,14 @@ export const ContentFormat = {
   RoadSpray: 'metro-rush/road-spray',
   Slipstream: 'metro-rush/slipstream',
   DamageHandling: 'metro-rush/damage-handling',
+  RaceChoices: 'metro-rush/race-choices',
 } as const;
 export type ContentFormat = ValueOf<typeof ContentFormat>;
 export const CONTENT_FORMATS = valuesOf(ContentFormat);
+
+/** What the weather can be. */
+export const WEATHERS = ['clear', 'cloudy', 'rain', 'snow'] as const;
+export type Weather = (typeof WEATHERS)[number];
 
 /**
  * Runtime-behavior asset taxonomy (PDF 01): assets grouped by how they behave

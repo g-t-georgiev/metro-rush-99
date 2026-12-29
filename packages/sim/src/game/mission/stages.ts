@@ -1,6 +1,7 @@
 import { type Goal, type Level, missionSteps, type MissionStep, type SlalomRow, stopsOf, type TimeBonus } from '@metro/content';
 import type { MissionCheckpoint, MissionDefinition } from '../missions';
 import type { PitGate } from '../pits';
+import { type RaceSetup, setupKey } from '../raceSetup';
 import { slalomGates } from '../slalom';
 
 /** Which step of a mission of several a definition is. */
@@ -97,5 +98,5 @@ export function timeLimits(limit: Level['missions'][number]['timeLimitSec']): Pi
   };
 }
 
-/** What is being driven, for whatever is kept per mission: each step counts for itself. */
-export const runKey = (m: { id: string; stage?: Pick<StageInfo, 'id'> }): string => (m.stage ? `${m.id}/${m.stage.id}` : m.id);
+/** What is being driven, for whatever is kept per mission: each step counts for itself, and so does a race as the player chose it. */
+export const runKey = (m: { id: string; stage?: Pick<StageInfo, 'id'>; setup?: RaceSetup }): string => (m.stage ? `${m.id}/${m.stage.id}` : m.setup ? `${m.id}~${setupKey(m.setup)}` : m.id);

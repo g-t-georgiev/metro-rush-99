@@ -1,3 +1,4 @@
+import { setupGrip } from '../game/raceSetup';
 import { ECSWorld, System, SystemContext } from '@metro/shared';
 import { clamp, lerp, vec3, Vec3 } from '../engine/math';
 import {
@@ -30,10 +31,12 @@ import {
   ActiveComponent,
   KinematicBodyComponent,
   PlayerVehicleComponent,
+  PoliceBrainComponent,
+  RivalBrainComponent,
   SteeringComponent,
 } from './components';
 import { AgentCrashEvent, AgentImpactEvent, AgentPropSmashEvent } from './events';
-import { CityResource } from './resources';
+import { CityResource, MissionResource } from './resources';
 
 /** Two AI cars closing faster than this, m/s, make a crash sound. */
 export const AUDIBLE_CRASH_MS = 3;
@@ -134,6 +137,9 @@ export class AgentLocomotionSystem extends System {
     const players = world.query(PlayerVehicleComponent);
     const playerPos = players.length > 0 ? world.requireComponent(players[0], PlayerVehicleComponent).vehicle.position : null;
     const dt = ctx.dt;
+    // A race's own weather slows its drivers and the police like the player; the rest drive slowly enough.
+    const race = world.getResource(MissionResource)?.manager.getCurrentMission();
+    const grip = race ? setupGrip(race) : 1;
 
     for (let i = 0; i < agents.length; i++) {
       const id = agents[i];
@@ -145,6 +151,7 @@ export class AgentLocomotionSystem extends System {
       const steer = world.requireComponent(id, SteeringComponent);
 
       if (kin.vehicle && city) {
+        kin.vehicle.weatherGripMultiplier = grip !== 1 && (world.hasComponent(id, RivalBrainComponent) || world.hasComponent(id, PoliceBrainComponent)) ? grip : 1;
         this.driveCar(kin, kin.vehicle, steer, city, dt, playerPos);
         continue;
       }

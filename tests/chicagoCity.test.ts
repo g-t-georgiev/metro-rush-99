@@ -73,7 +73,11 @@ describe('Chicago from real map data', () => {
     for (const [ax, az, bx, bz] of paths) for (let t = 0; t <= 1; t += 0.1) expect(insideBuilding(ax + (bx - ax) * t, az + (bz - az) * t)).toBe(false);
     const pop = resolvePopulation(level, GAME_CONTENT);
     expect(pop.crowd.length).toBeGreaterThan(20);
-    expect(pop.rivals.length).toBe(3);
+    // Three race here; two more only join when the player asks for more opponents, so no race may be for their class.
+    expect(pop.rivals.filter((r) => !r.carClass).map((r) => r.name)).toEqual(['Viper Blue', 'Solaris Gold', 'Volt Green']);
+    const guests = pop.rivals.filter((r) => r.carClass);
+    expect(guests).toHaveLength(2);
+    expect(level.missions.some((m) => guests.some((r) => r.carClass === m.carClass))).toBe(false);
   });
 
   test('the editor finds nothing wrong with it', async () => {

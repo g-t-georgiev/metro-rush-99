@@ -297,7 +297,7 @@ export class RivalRaceSystem extends System {
         steer.stop();
         continue;
       }
-      if (!r.racesIn(mission.carClass)) {
+      if (!r.racesIn(mission.carClass, mission.setup?.opponents)) {
         world.requireComponent(id, ActiveComponent).active = false;
         steer.stop();
         continue;
@@ -327,6 +327,9 @@ export class RivalRaceSystem extends System {
             // Some start fast and tire, some the other way round.
             const form = paceAt(r.character, doneM / Math.max(1, this.courseM));
             const baseTopSpeed = r.baseSpeed * pace.topSpeedFactor * form;
+            // What the weather leaves of their tires' grip.
+            const wet = kin.vehicle?.weatherGripMultiplier ?? 1;
+            const cornerMs2 = RACE.cornerMs2 * wet;
             let steeredViaRibbon = false;
 
             if (city && useRibbon && ribbon) {
@@ -361,8 +364,8 @@ export class RivalRaceSystem extends System {
                   ribbon,
                   {
                     topSpeedMs: baseTopSpeed * pacing.topSpeedScale * (kin.vehicle?.pull.topSpeed ?? 1),
-                    mu: RACE.grip,
-                    brakeDecelMs2: RACE.brakeMs2,
+                    mu: RACE.grip * wet,
+                    brakeDecelMs2: RACE.brakeMs2 * wet,
                     corneringConfidence: Math.min(RACE.mostCornering, pacing.corneringConfidence * form),
                     brakingMargin: pacing.brakingMargin,
                   },
@@ -438,7 +441,7 @@ export class RivalRaceSystem extends System {
                 const nextPt = sampleCorridorPoint(afterSample, decision.lateralOffsetM);
                 const round = this.wayRound.past(city, r, kin, aimPt, dt);
                 const { x, z } = round ?? aimPt;
-                steer.seek(x, z, Math.min(decision.targetSpeedMs, round?.limitMs ?? Infinity), 3.6, RACE.cornerMs2 * Math.min(RACE.mostCornering, pacing.corneringConfidence * form));
+                steer.seek(x, z, Math.min(decision.targetSpeedMs, round?.limitMs ?? Infinity), 3.6, cornerMs2 * Math.min(RACE.mostCornering, pacing.corneringConfidence * form));
                 if (!round) steer.then(nextPt.x, nextPt.z);
                 steer.signal = ribbonTurnSignal(ribbon, proj.sampleIndex);
                 steer.setRaceModifiers(
@@ -457,7 +460,7 @@ export class RivalRaceSystem extends System {
               r.defending = false;
               r.hiddenBoostActive = false;
               const wp = this.nextWaypoint(city, r, body.position.x, body.position.y, body.position.z, speedNow, target, graph);
-              steer.seek(wp.x, wp.z, baseTopSpeed, 3.6, RACE.cornerMs2);
+              steer.seek(wp.x, wp.z, baseTopSpeed, 3.6, cornerMs2);
               const after = r.route[r.routeIndex + 1];
               if (after) steer.then(after.x, after.z);
               steer.signal = turnSignalAhead(body.position, wp, after);

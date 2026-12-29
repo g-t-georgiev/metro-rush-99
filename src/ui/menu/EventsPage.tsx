@@ -10,6 +10,8 @@ import type { CityMapLayout } from '../../game/cityBuilder';
 import { LeaderboardPanel } from './LeaderboardPanel';
 import { LevelPacksPanel, useLevelPacksRevision } from './LevelPacksPanel';
 import { useTelemetry } from '../useTelemetry';
+import { raceSetup, type RaceSetup } from '@metro/sim/game/raceSetup';
+import { RaceSetupPanel } from './RaceSetupPanel';
 
 /** The two pages there are of what a city has to do: races and shows, and jobs that tell what to do. */
 export type EventsPageKind = 'events' | 'missions';
@@ -157,6 +159,7 @@ export function EventsPage({ page, onDrive }: { page: EventsPageKind; onDrive: (
 
   const t = useTelemetry((s) => ({
     missionId: s.mission.missionId,
+    setup: s.mission.setup,
     canLeave: world?.canLeaveEvent ?? false,
     stickShiftMode: s.stickShiftMode,
     vehicleName: s.vehicleName,
@@ -173,6 +176,8 @@ export function EventsPage({ page, onDrive }: { page: EventsPageKind; onDrive: (
 
   const [modeFilter, setModeFilter] = useState<'all' | MissionKind>('all');
   const [selectedId, setSelectedId] = useState<string>(t.missionId);
+  /** Races the player set up, by mission: until the menu closes, or the one being driven. */
+  const [setups, setSetups] = useState<Readonly<Record<string, RaceSetup | null>>>({});
 
   const filtered = useMemo(
     () => (modeFilter === 'all' ? missions : missions.filter((m) => m.kind === modeFilter)),
@@ -181,10 +186,12 @@ export function EventsPage({ page, onDrive }: { page: EventsPageKind; onDrive: (
 
   const previewMission = filtered.find((m) => m.id === selectedId) ?? missions.find((m) => m.id === selectedId) ?? filtered[0] ?? missions[0];
 
+  const options = (previewMission && world?.raceOptions(previewMission)) ?? null;
+  const setupOf = (id: string): RaceSetup | null => setups[id] ?? (id in setups || id !== t.missionId ? null : t.setup);
   const stages = previewMission?.stages;
   const begun = !!stages?.some((s) => world?.progression.isStepDone(s.id, s.stage!.id));
   const launch = (id: string, over = false) => {
-    world?.startMission(id, over);
+    world?.startMission(id, over, setupOf(id) ?? undefined);
     onDrive();
   };
 
@@ -305,6 +312,13 @@ export function EventsPage({ page, onDrive }: { page: EventsPageKind; onDrive: (
               <span>{begun ? 'Go on' : 'Start'}</span>
             </button>
           </div>
+          {options && (
+            <RaceSetupPanel
+              options={options}
+              chosen={setupOf(previewMission.id)}
+              onChoose={(wanted) => setSetups({ ...setups, [previewMission.id]: raceSetup(options, wanted) })}
+            />
+          )}
           {stages && (
             <div className="flex items-end justify-between gap-3 border border-white/10 bg-slate-900/80 p-2.5 text-[11px]">
               <ol className="space-y-1">

@@ -45,6 +45,7 @@ import { resolvePopulation, ResolvedPopulation } from '../game/content/populatio
 import { difficultyLevel } from '../game/content/difficulty';
 import { closesStreets, goalOf, noTraffic, stepOf } from '../game/mission/blocks';
 import { layCones } from '../game/slalomCones';
+import type { RaceSetup } from '../game/raceSetup';
 import { DEFAULT_ESCAPE_COPS, DifficultyTier, MissionDefinition, MissionManager, missionsFromLevel } from '../game/missions';
 import { resetGateProgress } from '../game/raceGates';
 import { nearestRoadNode } from '../game/roadRoute';
@@ -478,8 +479,9 @@ export class Simulation {
     this.prevReplayGear = null;
   }
 
-  public startMission(id: string): MissionDefinition {
-    return this.applyMissionStart(this.missions.startMissionById(id, this.vehicle.propsSmashed));
+  /** `setup`: a race as the player wants it; left out, the standard one. */
+  public startMission(id: string, setup?: RaceSetup): MissionDefinition {
+    return this.applyMissionStart(this.missions.startMissionById(id, this.vehicle.propsSmashed, setup));
   }
 
   /** Gives up the event being driven, or puts its result away: free roam from where the car is. */
@@ -590,7 +592,7 @@ export class Simulation {
     for (let i = 0; i < rivals.length && roster.length < MAX_REPLAY_CARS; i++) {
       const id = rivals[i];
       const r = this.ecs.requireComponent(id, RivalBrainComponent);
-      if (!r.racesIn(m.carClass)) continue;
+      if (!r.racesIn(m.carClass, m.setup?.opponents)) continue;
       const kin = this.ecs.requireComponent(id, KinematicBodyComponent);
       const vId = kin.vehicle?.config.archetypeId ?? 'kestrel_gt';
       const spec = findVehicleSpec(vId) ?? playerSpec;
@@ -1111,7 +1113,7 @@ export class Simulation {
       const r = this.ecs.requireComponent(rivals[i], RivalBrainComponent);
       // In free roam nobody waits on the grid.
       if (m === this.missions.freeRoam) this.ecs.requireComponent(rivals[i], ActiveComponent).active = false;
-      if (!r.racesIn(m.carClass)) continue;
+      if (!r.racesIn(m.carClass, m.setup?.opponents)) continue;
       const body = this.ecs.requireComponent(rivals[i], KinematicBodyComponent).body;
       resetGateProgress(r);
       r.laneSlotFraction = packLanes[slot % packLanes.length];

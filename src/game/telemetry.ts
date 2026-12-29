@@ -69,8 +69,8 @@ const RACING = { racing: true } as const;
 
 /** Whom the player races right now. */
 export interface RaceInProgress {
-  /** An event that AI rivals race in, for which class of cars (none: all of them). */
-  rivals?: { carClass?: CarClass } | null;
+  /** An event that AI rivals race in, for which class of cars (none: all of them), and how many if the player chose that. */
+  rivals?: { carClass?: CarClass; opponents?: number } | null;
   /** The players in the online race, by peer id. */
   peers?: ReadonlySet<string>;
 }
@@ -281,7 +281,7 @@ export function collectMinimapMarkers(
       if (cop.wrecked) continue;
       aiMarkers.push({ x: position.x, z: position.z, kind: 'police', chasing: cop.chasing });
     } else if (ecs.hasComponent(id, RivalBrainComponent)) {
-      const racing = !!race.rivals && ecs.requireComponent(id, RivalBrainComponent).racesIn(race.rivals.carClass);
+      const racing = !!race.rivals && ecs.requireComponent(id, RivalBrainComponent).racesIn(race.rivals.carClass, race.rivals.opponents);
       aiMarkers.push({ x: position.x, z: position.z, kind: 'rival', ...(racing ? RACING : {}) });
     } else if (ecs.hasComponent(id, RoamerBrainComponent)) {
       aiMarkers.push({ x: position.x, z: position.z, kind: 'roamer', ...(ecs.requireComponent(id, RoamerBrainComponent).challenged ? RACING : {}) });

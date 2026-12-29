@@ -1,0 +1,9 @@
+{
+  "$schema": "../../schema/race-choices.schema.json",
+  "format": "metro-rush/race-choices",
+  "version": 1,
+  "id": "default",
+  "laps": [1, 2, 3, 5],
+  "opponents": [1, 2, 3, 4, 5],
+  "weatherGrip": {"clear": 1, "cloudy": 0.95, "rain": 0.78, "snow": 0.56}
+}
