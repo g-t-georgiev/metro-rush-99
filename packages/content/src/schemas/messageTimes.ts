@@ -10,6 +10,7 @@ export const MessageTimes = z.strictObject({
   spottedSec: Positive.describe('the police have just spotted the player'),
   raceOnSec: Positive.describe('a race with a street racer has just begun'),
   courseNewsSec: Positive.describe('a checkpoint gave time, a slalom gate was missed or a pit gate repaired the car'),
+  smallGoalSec: Positive.describe('a small goal of an event was reached, or can no longer be'),
   policeRadioSec: Positive.describe('a line of police radio'),
   stationSec: Positive.describe('the radio station just picked'),
   stepDoneSec: Positive.describe('a step of a mission is saved, with a button to stop there'),

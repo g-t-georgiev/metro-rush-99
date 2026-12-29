@@ -351,6 +351,10 @@ export class GameWorld {
       else if (news.what === 'pit') this.audio.playCheckpoint(false);
       if (news.what !== 'slalom') this.events.emit('COURSE_NEWS', news);
     };
+    this.missions.onSmallGoal = (news) => {
+      if (news.state === 'done') this.audio.playCheckpoint(false);
+      this.events.emit('SMALL_GOAL', news);
+    };
     // A play-test drives a level that is still being drawn.
     if (typeof window === 'undefined' || !isPlaytestUrl(window.location.search)) {
       this.missions.saveBestRuns(new BestRunStore(() => timeTrialTrack(getLevel(this.citySelection.levelId))));
@@ -369,6 +373,8 @@ export class GameWorld {
       if (wonRace && !mission.setup) {
         this.progression.recordWin(mission.id, mission.kind);
         this.progression.forgetSteps(mission.id);
+        const reached = this.missions.smallGoals().filter(({ state }) => state === 'done');
+        this.progression.recordSmallGoals(mission.id, reached.map(({ goal }) => goal.type));
       }
       void this.storage.saveRunRecord({
         id: `mission_${mission.id}_${Date.now()}`,
@@ -1959,6 +1965,7 @@ export class GameWorld {
     this.sim.replayHeadlightsOn = this.renderer.headlightPower > 0.05;
     this.sim.bustAllowed = !this.prediction && !this.onlineRace.racing && this.realtime.alone;
     this.sim.eventEndHeld = this.prediction !== null || this.onlineRace.racing || this.timeTrial.state !== null;
+    this.missions.smallGoalsCount = !this.onlineRace.racing && this.timeTrial.state === null;
     this.sim.slipstream.others = remoteLeads(this.ecs);
     const stepEvents = this.prediction ? this.prediction.step(dt) : this.sim.step(dt);
     const ch = this.sim.getRoamerChallenge();

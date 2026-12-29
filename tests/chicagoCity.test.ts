@@ -44,7 +44,7 @@ describe('Chicago from real map data', () => {
   });
 
   test('every start and checkpoint is on the street, clear of buildings, facing along it', () => {
-    for (const m of missions) {
+    for (const m of missions.flatMap((all) => all.stages ?? [all])) {
       expect([m.id, city.getSurfaceAt(m.spawn.x, m.spawn.z)]).toEqual([m.id, 'asphalt']);
       expect(insideBuilding(m.spawn.x, m.spawn.z)).toBe(false);
       const fx = -Math.sin(m.spawn.yawRad);

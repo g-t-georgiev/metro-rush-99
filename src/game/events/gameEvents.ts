@@ -6,6 +6,7 @@ import type { CitySelection } from '../services/CityPreference';
 import type { TelemetrySnapshot } from '../gameWorld';
 import type { PoliceRadioKind } from '@metro/sim/ecs/events';
 import type { CourseNews, MissionKind } from '@metro/sim/game/missions';
+import type { SmallGoalHud } from '@metro/sim/game/mission/smallGoals';
 import { GameEventBus } from './GameEventBus';
 
 export type HostStatus = 'detached' | 'loading' | 'running' | 'context-lost' | 'error';
@@ -39,6 +40,8 @@ export interface GameEventMap {
   CHECKPOINT_CLEARED: { missionId: string };
   /** A checkpoint gave time, a slalom gate was missed, or a pit gate repaired the car. */
   COURSE_NEWS: CourseNews;
+  /** A small goal of the event was reached, or can no longer be. */
+  SMALL_GOAL: SmallGoalHud;
   MISSION_COMPLETED: { missionId: string; kind: MissionKind; elapsedSec: number; wonRace: boolean };
   /** A step of a mission is done and saved; the next one runs already. */
   STEP_COMPLETED: { missionId: string; done: string; next: string };

@@ -20,9 +20,15 @@ export interface MissionCounters {
   /** The slalom gate to pass now, and how many were missed. */
   slalomNext: number;
   slalomMissed: number;
+  /** For the small goals: damage taken in all, the highest speed, seconds of nitro, things smashed by the end, and whether the player led where one asks for it (1 yes, -1 no, 0 not there yet). */
+  damage: number;
+  topSpeedMs: number;
+  nitroSec: number;
+  smashedInAll: number;
+  ledThere: number;
 }
 
-export const freshCounters = (): MissionCounters => ({ cargo: 100, stuntScore: 0, escapeClearSec: 0, hiddenSec: 0, foundSec: 0, bustSec: 0, tailFarSec: 0, tailCloseSec: 0, slalomNext: 0, slalomMissed: 0 });
+export const freshCounters = (): MissionCounters => ({ cargo: 100, stuntScore: 0, escapeClearSec: 0, hiddenSec: 0, foundSec: 0, bustSec: 0, tailFarSec: 0, tailCloseSec: 0, slalomNext: 0, slalomMissed: 0, damage: 0, topSpeedMs: 0, nitroSec: 0, smashedInAll: 0, ledThere: 0 });
 
 /** A mission being driven, as its blocks see it. */
 export interface MissionRun {
@@ -36,6 +42,8 @@ export interface MissionRun {
   penaltySec: number;
   /** Things smashed since the start. */
   smashed: number;
+  /** Won or finished: nothing more will happen in it. */
+  readonly finished: boolean;
   /** Where the car to follow was last step. */
   tailPos: { x: number; z: number } | null;
 }

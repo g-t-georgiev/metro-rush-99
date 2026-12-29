@@ -4,6 +4,7 @@ export * from './schemas/common';
 export * from './schemas/difficulty';
 export * from './schemas/level';
 export * from './schemas/missionBlocks';
+export * from './schemas/smallGoals';
 export * from './schemas/missionRules';
 export * from './schemas/passing';
 export * from './schemas/pedestrian';

@@ -1,4 +1,5 @@
 import { type Level, missionSteps } from '@metro/content';
+import { smallGoalWords } from '../ui/smallGoalWords';
 import { type BlockWords, stepWords } from './missionWords';
 
 function Blocks({ label, blocks }: { label: string; blocks: BlockWords[] }) {
@@ -39,6 +40,16 @@ export function MissionBlocks({ mission, faults, doubts }: { mission: Level['mis
           </div>
         );
       })}
+      {mission.smallGoals && (
+        <div>
+          <div className="text-slate-500">Small goals, not needed to win</div>
+          <ul className="text-slate-300">
+            {mission.smallGoals.map((g) => (
+              <li key={g.type}>{smallGoalWords(g.type === 'lead' ? { type: g.type, gate: 0, label: g.at } : g)}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       {faults.map((f) => (
         <p key={f} role="alert" className="text-rose-300">
           {f}

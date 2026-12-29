@@ -11,6 +11,7 @@ import { LeaderboardPanel } from './LeaderboardPanel';
 import { LevelPacksPanel, useLevelPacksRevision } from './LevelPacksPanel';
 import { useTelemetry } from '../useTelemetry';
 import { raceSetup, type RaceSetup } from '@metro/sim/game/raceSetup';
+import { smallGoalWords } from '../smallGoalWords';
 import { RaceSetupPanel } from './RaceSetupPanel';
 
 /** The two pages there are of what a city has to do: races and shows, and jobs that tell what to do. */
@@ -319,6 +320,22 @@ export function EventsPage({ page, onDrive }: { page: EventsPageKind; onDrive: (
               onChoose={(wanted) => setSetups({ ...setups, [previewMission.id]: raceSetup(options, wanted) })}
             />
           )}
+          {previewMission.smallGoals && (
+            <div className="border border-white/10 bg-slate-900/80 p-2.5 text-[11px]">
+              <div className="mb-1 text-slate-400">Small goals, to reach in a win</div>
+              <ul className="space-y-1">
+                {previewMission.smallGoals.map((goal) => {
+                  const done = world?.progression.isSmallGoalDone(previewMission.id, goal.type);
+                  return (
+                    <li key={goal.type} className={done ? 'text-emerald-400' : 'text-slate-300'}>
+                      {smallGoalWords(goal)}
+                      {done && ' (done)'}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
           {stages && (
             <div className="flex items-end justify-between gap-3 border border-white/10 bg-slate-900/80 p-2.5 text-[11px]">
               <ol className="space-y-1">
@@ -353,6 +370,7 @@ export function EventsPage({ page, onDrive }: { page: EventsPageKind; onDrive: (
         {filtered.map((m) => {
           const isPreview = previewMission?.id === m.id;
           const isRunning = m.id === t.missionId;
+          const goalsDone = m.smallGoals?.filter((g) => world?.progression.isSmallGoalDone(m.id, g.type)).length ?? 0;
           return (
             <div
               key={m.id}
@@ -378,6 +396,11 @@ export function EventsPage({ page, onDrive }: { page: EventsPageKind; onDrive: (
                 </div>
                 <p className="mt-0.5 text-[11px] text-slate-400 truncate">{m.subtitle}</p>
               </div>
+              {m.smallGoals && (
+                <span className={`ml-auto shrink-0 text-[11px] ${goalsDone > 0 ? 'text-emerald-400' : 'text-slate-400'}`}>
+                  {goalsDone}/{m.smallGoals.length} small goals
+                </span>
+              )}
               <span className="shrink-0 font-mono-tabular text-[11px] text-amber-400">
                 {m.stages ? `${m.stages.length} steps` : m.laps ? `${m.laps} Laps` : m.timeLimitSec > 0 ? `${m.timeLimitSec}s` : 'No limit'}
               </span>

@@ -511,8 +511,8 @@ export class Simulation {
     this.bust.clear();
     this.recovery.comeFromAround(0);
     this.police.standDown(0);
-    // Things already smashed never count twice.
-    if (stepOf(m)?.scene.freshProps) this.resetArenaProps();
+    // Things already smashed never count twice: whoever has to smash some finds them whole.
+    if (stepOf(m)?.scene.freshProps || m.smallGoals?.some((g) => g.type === 'smash')) this.resetArenaProps();
     this.city.setCircuitMode(closesStreets(m));
     layCones(this.city, m, this.missions.laterSteps);
     if (noTraffic(m)) for (const id of this.ecs.query(TrafficBrainComponent, ActiveComponent)) this.ecs.requireComponent(id, ActiveComponent).active = false;

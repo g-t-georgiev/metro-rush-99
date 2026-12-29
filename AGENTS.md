@@ -439,6 +439,11 @@ skill says something else, these rules win:
   chosen weather lies over the setting (`SettingsService.setRaceWeather`) and takes the same grip from the player, rivals
   and police. What is on offer, and the grip in each weather, is `content/catalog/raceChoices/default.json` (format
   `metro-rush/race-choices`).
+  Small goals (`smallGoals` of a mission: more to try, never needed for the win) are one judge per type in
+  `packages/sim/src/game/mission/smallGoals.ts`, reading what a run counts anyway (`MissionCounters`, so a rewind puts them
+  back). The type is what a finished one is saved under (`ProgressionService.recordSmallGoals`), kept only with a win of the
+  standard race: `withSetup` drops them, and `MissionManager.smallGoalsCount` is off online and in time trials. They unlock
+  nothing. A new type needs its schema (`smallGoals.ts` in `@metro/content`), its judge and its line in `src/ui/smallGoalWords.ts`.
   Three things can be added to a mission along gates, each a field of its own and part of a block. `slalom` (rows of
   cone gates between two markers, `packages/sim/src/game/slalom.ts`): a missed gate adds its seconds to the mission clock
   at once, so splits, best times and the server's check all agree; the same row driven back has to have an even number of

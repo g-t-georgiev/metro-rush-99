@@ -18,6 +18,7 @@ import { ClassRaceNotice } from './ui/hud/ClassRaceNotice';
 import { DuelCount, DuelQuestion } from './ui/hud/DuelNotices';
 import { CourseNotice } from './ui/hud/CourseNotice';
 import { RaceOnNotice } from './ui/hud/RaceOnNotice';
+import { SmallGoalNotice } from './ui/hud/SmallGoalNotice';
 import { SpottedNotice } from './ui/hud/SpottedNotice';
 import { PoliceRadioNotice } from './ui/hud/PoliceRadioNotice';
 import { StepNotice } from './ui/hud/StepNotice';
@@ -142,6 +143,7 @@ export default function App() {
         {!replayActive && <SpottedNotice />}
         {!replayActive && <RaceOnNotice />}
         {!replayActive && <CourseNotice />}
+        {!replayActive && <SmallGoalNotice />}
         {!replayActive && <DuelCount />}
         {!replayActive && !layout.offer && <DuelQuestion layout={layout} />}
         {!replayActive && <PoliceRadioNotice />}

@@ -29,6 +29,7 @@ const errorsOf = (doc: LevelDoc) => {
   return r.ok ? [] : r.errors;
 };
 
+const HOT_CARGO = 'steps-hot-cargo';
 describe('a level whose missions do not fit together', () => {
   const clash = () => ok(setMissionField(city(), at(city(), 'circuit'), 'police', 'hunt'));
 
@@ -81,7 +82,7 @@ describe('what a mission is made of', () => {
 
   test('the panel shows the steps, the faults and the doubts', () => {
     const { level } = openLevelData(city(), 'x.json');
-    const html = renderToStaticMarkup(createElement(MissionBlocks, { mission: level!.missions.at(-1)!, faults: ['a fault'], doubts: ['a doubt'] }));
+    const html = renderToStaticMarkup(createElement(MissionBlocks, { mission: level!.missions.find((m) => m.id === HOT_CARGO)!, faults: ['a fault'], doubts: ['a doubt'] }));
     for (const text of ['1. Make both drops', '2. Shake off the police', 'Drive through 2 checkpoints in order', 'Lose 3 police cars and stay clear for 10 s', 'a fault', 'a doubt']) expect(html).toContain(text);
   });
 
@@ -131,7 +132,7 @@ describe('forms for lists and blocks', () => {
     const doc = city();
     const markers = doc.entities!.map((e) => e.id!);
     const choices = (path: string) => missionChoices(path, markers);
-    const i = doc.missions!.length - 1;
+    const i = doc.missions!.findIndex((m) => m.id === HOT_CARGO);
     for (const list of [goals, step.find((f) => f.key === 'limits')!]) {
       for (const { type, fields } of list.blocks!) {
         const block = { type, ...Object.fromEntries(fields.filter((f) => !f.optional).map((f) => [f.key, starterValue(f, choices, `steps.${list.key}.`)])) };
@@ -145,7 +146,7 @@ describe('forms for lists and blocks', () => {
   test('draw every mission and the whole population', () => {
     const doc = bundledLevelFile('midtown')!.data as LevelDoc;
     const draw = (fields: ReturnType<typeof missionFields>, value: unknown) => renderToStaticMarkup(createElement(SchemaForm, { fields, value: value as Record<string, unknown>, onSet: () => undefined }));
-    const html = draw(missionFields(), doc.missions!.at(-1));
+    const html = draw(missionFields(), doc.missions!.find((m) => m.id === HOT_CARGO));
     expect(html).toContain('aria-label="steps[1].goals[0].cops"');
     expect(html).toContain('aria-label="add to steps[0].limits"');
     expect(draw(populationFields(), doc.population)).toContain('aria-label="rivals[0].name"');
@@ -187,7 +188,7 @@ describe('several steps', () => {
 
   test('the plan does not put checkpoints beside the steps', () => {
     const doc = city();
-    const i = doc.missions!.length - 1;
+    const i = doc.missions!.findIndex((m) => m.id === HOT_CARGO);
     expect(addCheckpoint(doc, i, 'cp-race-east').ok).toBe(false);
     expect(appendRouteCheckpoint(doc, GAME_CONTENT, i, { x: 0, z: 0 }).ok).toBe(false);
   });
@@ -198,7 +199,7 @@ describe('several steps', () => {
 
   test('gates of each step are drawn', () => {
     const doc = city();
-    const m = doc.missions!.at(-1)!;
+    const m = doc.missions!.find((m) => m.id === HOT_CARGO)!;
     const o = openLevelData(doc, 'x.json');
     expect(missionGates(o.level!, o.bake!, m.id).map((g) => g.id)).toEqual(['cp-circuit-south', 'cp-circuit-east']);
     expect(gateMission(doc, 'cp-circuit-east', m.id)).toBe(m.id);

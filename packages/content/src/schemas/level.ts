@@ -7,9 +7,10 @@ import {
   SURFACE_MATERIAL_IDS,
   ZONE_KINDS,
 } from '../kinds';
-import { missionMarkers, missionSteps, stepClashes, stepListFaults } from '../missionPlan';
+import { missionMarkers, missionSteps, smallGoalFaults, stepClashes, stepListFaults } from '../missionPlan';
 import { Finite, header, Id, NonNegative, Positive, Vec3 } from './common';
 import { ARREST_RESULTS, GATE_ORDERS, POLICE_ORDERS, PoliceShift, SlalomRow, TimeBonus, TimeLimit, TRAFFIC_ORDERS, WrittenStep } from './missionBlocks';
+import { MAX_SMALL_GOALS, SmallGoal } from './smallGoals';
 import { STRUCTURE_KINDS } from './structure';
 
 /** A structure prefab placed in the level. */
@@ -189,6 +190,8 @@ const Mission = z.strictObject({
   pits: z.array(Id).min(1).optional(),
   /** `off`: nobody else drives in the streets meanwhile. */
   traffic: z.enum(TRAFFIC_ORDERS).optional(),
+  /** More to try on the way; the event is won without them. */
+  smallGoals: z.array(SmallGoal).min(1).max(MAX_SMALL_GOALS).optional(),
   /** Stunt: points to reach. */
   targetScore: Positive.int().optional(),
   /** Tail: the car to follow; it drives the mission's checkpoints in order from its own start marker. */
@@ -402,6 +405,7 @@ export function checkLevelReferences(level: Level): LevelReferenceIssue[] {
       if (!mission.tail) issues.push({ path: ['missions', i, 'tail'], message: 'tail missions need "tail"' });
       else if (!markers.has(mission.tail.start)) issues.push({ path: ['missions', i, 'tail', 'start'], message: `no marker "${mission.tail.start}"` });
     }
+    for (const message of smallGoalFaults(mission)) issues.push({ path: ['missions', i, 'smallGoals'], message });
     for (const message of stepListFaults(mission)) issues.push({ path: ['missions', i, 'steps'], message });
     (mission.steps ?? []).forEach((step, j) => {
       for (const id of missionMarkers({ ...mission, checkpoints: [], tail: undefined, steps: [step] }).slice(1)) {

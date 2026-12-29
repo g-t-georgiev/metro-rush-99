@@ -60,7 +60,8 @@ export function splitIntoSteps(doc: LevelDoc, index: number): EditResult {
   const read = Level.shape.missions.safeParse([m]).data?.[0];
   const only = read && missionSteps(read)?.[0];
   if (!only) return { ok: false, error: 'finish the mission first' };
-  const { checkpoints: _, timeLimitSec: _t, ...rest } = m;
+  // A mission of several steps has no small goals.
+  const { checkpoints: _, timeLimitSec: _t, smallGoals: _s, ...rest } = m;
   for (const key of ONE_STEP_FIELDS) delete rest[key];
   const first = written(only, m.title);
   const steps = [first, nextStep([first], missionLastWaypoint(doc, index)?.id ?? m.start)];

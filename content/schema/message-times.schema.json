@@ -43,6 +43,11 @@
       "exclusiveMinimum": 0,
       "description": "a checkpoint gave time, a slalom gate was missed or a pit gate repaired the car"
     },
+    "smallGoalSec": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "a small goal of an event was reached, or can no longer be"
+    },
     "policeRadioSec": {
       "type": "number",
       "exclusiveMinimum": 0,
@@ -78,6 +83,7 @@
     "spottedSec",
     "raceOnSec",
     "courseNewsSec",
+    "smallGoalSec",
     "policeRadioSec",
     "stationSec",
     "stepDoneSec",
