@@ -185,6 +185,77 @@
           "minimum": 0,
           "maximum": 1,
           "description": "and this much of the way over to it when side by side"
+        },
+        "slip": {
+          "type": "object",
+          "properties": {
+            "fromMs": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "a bend counts if they have to slow down by this much for it, m/s,"
+            },
+            "apartM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "and the last one that did was this far back, m"
+            },
+            "pressedM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "someone this near behind them, m,"
+            },
+            "pressedTimes": {
+              "type": "number",
+              "minimum": 1,
+              "description": "makes it this many times as likely"
+            },
+            "lateBy": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 1.5,
+              "description": "they come in this many times too fast,"
+            },
+            "lateSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "for this long, s,"
+            },
+            "wideM": {
+              "type": "number",
+              "minimum": 0,
+              "description": "this far to the outside, m,"
+            },
+            "lostBy": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 1,
+              "description": "and then do only this much of the speed the bend allows, and no more than they got down to,"
+            },
+            "leastMs": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "but not under this, m/s,"
+            },
+            "lostSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "for this long once they stop slowing down, s"
+            }
+          },
+          "required": [
+            "fromMs",
+            "apartM",
+            "pressedM",
+            "pressedTimes",
+            "lateBy",
+            "lateSec",
+            "wideM",
+            "lostBy",
+            "leastMs",
+            "lostSec"
+          ],
+          "additionalProperties": false,
+          "description": "getting a bend wrong; how often is up to the character"
         }
       },
       "required": [
@@ -193,7 +264,8 @@
         "cornerMs2",
         "mostCornering",
         "packM",
-        "packShare"
+        "packShare",
+        "slip"
       ],
       "additionalProperties": false,
       "description": "rivals in a race; how good they are is up to the difficulty"

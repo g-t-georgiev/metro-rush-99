@@ -4,7 +4,10 @@
   "version": 1,
   "id": "precise",
   "name": "Precise",
-  "description": "Clean lines and fast corners. Waits for a sure chance to overtake.",
-  "race": {"topSpeed": 0.99, "cornering": 1.04, "braking": 1.02, "aggression": 0.85, "startPace": 1, "endPace": 1},
+  "description": "Clean lines and fast corners. Keeps a distance, waits for a sure chance to pass and hardly ever gets a bend wrong.",
+  "race": {
+    "topSpeed": 0.98, "cornering": 1.06, "braking": 1.03, "aggression": 0.85, "startPace": 1, "endPace": 1,
+    "room": 1.3, "defends": 0.6, "slips": 0.01
+  },
   "street": {"aggression": 0.5, "cornering": 0.97, "topSpeed": 1}
 }

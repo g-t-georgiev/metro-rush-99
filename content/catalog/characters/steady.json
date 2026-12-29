@@ -5,6 +5,9 @@
   "id": "steady",
   "name": "Steady",
   "description": "No weak spot, no surprises.",
-  "race": {"topSpeed": 1, "cornering": 1, "braking": 1, "aggression": 0.95, "startPace": 1, "endPace": 1},
+  "race": {
+    "topSpeed": 0.99, "cornering": 1.01, "braking": 0.98, "aggression": 0.95, "startPace": 1, "endPace": 1,
+    "room": 1.1, "defends": 0.5, "slips": 0.02
+  },
   "street": {"aggression": 0.4, "cornering": 0.7, "topSpeed": 0.9}
 }
