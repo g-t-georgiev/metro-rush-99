@@ -1,6 +1,8 @@
 import type { CitySim } from '../../game/citySim';
 import { RACER_TUNING } from '../../game/content/racerTuning';
 import type { DynamicObstacle } from '../../sim/overtakeAvoidance';
+import { type LineDriver, type LinePass, passStanding } from '../../sim/linePass';
+import type { RibbonProjection, TrackRibbon } from '../../sim/racingLine';
 import type { TrafficObstacle } from '../../game/trafficRules';
 import { CarPasser, type WayPast } from '../carPasser';
 import type { KinematicBodyComponent, RivalBrainComponent } from '../components';
@@ -29,6 +31,11 @@ export class RivalWayRound {
     Object.assign(o, { x: c.x, y: c.y, z: c.z, headingRad: c.headingRad, speedMs, halfLength: c.halfLength, halfWidth: c.halfWidth });
     this.standing.push(o);
     return true;
+  }
+
+  /** How far off the line to go for the cars that stand on it; null with none about. */
+  public onLine(ribbon: TrackRibbon, at: Readonly<RibbonProjection>, me: LineDriver): LinePass | null {
+    return passStanding(ribbon, at, me, this.standing, STANDING.pass);
   }
 
   /** Where to drive on the way to `aim`; null when nothing stands in the way. */

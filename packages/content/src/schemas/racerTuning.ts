@@ -24,6 +24,16 @@ export const RacerTuning = z.strictObject({
       otherWayM: NonNegative.describe('they leave by another road, unless that is this much longer, m'),
     })
     .describe('keeping to the way they planned'),
+  line: z
+    .strictObject({
+      besideM: NonNegative.describe('a racing line may use this much of the curb, sidewalk or grass beside the road, m, where it is dry, level and clear'),
+      walkerM: NonNegative.describe('but not with anyone on foot this near to it, m'),
+      aimSec: Positive.describe('they steer for the place on it they reach in this long, s,'),
+      aimMinM: Positive.describe('at least this far ahead, m,'),
+      aimPerMissM: NonNegative.describe('and this much further for each metre they are off it'),
+      reactSec: NonNegative.describe('they slow down and speed up for what is this far ahead, s'),
+    })
+    .describe('following a racing line; rivals and street racers alike'),
   standoff: z
     .strictObject({
       longerBy: Positive.min(1).describe('two cars that run into each other again back off and wait this many times as long,'),

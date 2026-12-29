@@ -142,6 +142,51 @@
       "additionalProperties": false,
       "description": "keeping to the way they planned"
     },
+    "line": {
+      "type": "object",
+      "properties": {
+        "besideM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "a racing line may use this much of the curb, sidewalk or grass beside the road, m, where it is dry, level and clear"
+        },
+        "walkerM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "but not with anyone on foot this near to it, m"
+        },
+        "aimSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "they steer for the place on it they reach in this long, s,"
+        },
+        "aimMinM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "at least this far ahead, m,"
+        },
+        "aimPerMissM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "and this much further for each metre they are off it"
+        },
+        "reactSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "they slow down and speed up for what is this far ahead, s"
+        }
+      },
+      "required": [
+        "besideM",
+        "walkerM",
+        "aimSec",
+        "aimMinM",
+        "aimPerMissM",
+        "reactSec"
+      ],
+      "additionalProperties": false,
+      "description": "following a racing line; rivals and street racers alike"
+    },
     "standoff": {
       "type": "object",
       "properties": {
@@ -812,6 +857,7 @@
     "id",
     "pass",
     "route",
+    "line",
     "standoff",
     "standing",
     "race",

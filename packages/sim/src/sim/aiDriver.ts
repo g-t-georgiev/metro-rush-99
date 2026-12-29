@@ -19,6 +19,8 @@ export interface AiDriveTarget {
   next: { x: number; z: number } | null;
   /** Sideways grip the driver is willing to use in corners, m/s² (careful traffic ~6, a cop in pursuit ~10). */
   cornerAccel: number;
+  /** (x, z) is on a racing line and `speed` already allows for its bends: the driver only has to follow it. */
+  onLine?: boolean;
 }
 
 export interface AiDriveInputs {
@@ -34,6 +36,9 @@ const PLAN_DECEL = 4.5;
 const CORNER_RADIUS_90 = 8;
 /** The slowest a driver takes any corner, m/s. */
 const MIN_CORNER_SPEED = 5;
+
+/** Turned further than this off its racing line, rad, a car has lost it and is driven like any other. */
+const LOST_LINE_RAD = 0.5;
 
 export function angleDiff(from: number, to: number): number {
   let d = to - from;
@@ -59,6 +64,14 @@ export function cornerSpeed(angle: number, cornerAccel: number): number {
   return Math.max(MIN_CORNER_SPEED, Math.sqrt(cornerAccel * radius));
 }
 
+/** The yaw rate of the circle through a target (dx, dz) away, from the way the car is moving: it slides a little in a bend. */
+function lineYaw(v: RaycastVehicle, dx: number, dz: number, dist: number): number {
+  const { x: vx, z: vz } = v.velocity;
+  const speed = Math.hypot(vx, vz);
+  if (speed < 1) return 0;
+  return (2 * (vz * dx - vx * dz)) / (dist * dist);
+}
+
 /**
  * Inputs that drive `v` toward `t`. Steering turns the heading error into the
  * yaw rate the car's physics would give for that input; speed is held to what
@@ -74,10 +87,11 @@ export function driveToward(v: RaycastVehicle, t: AiDriveTarget, out: AiDriveInp
   const err = dist > 0.5 ? angleDiff(heading, Math.atan2(-dx, -dz)) : 0;
   const fwd = v.forwardSpeedMs;
   out.handbrake = false;
+  const onLine = t.onLine === true && Math.abs(err) < LOST_LINE_RAD && fwd > 1;
 
   // Speed: what the turn into the target allows, then what braking for the next corner allows.
   let desired = t.speed;
-  if (dist > 0.5) {
+  if (dist > 0.5 && !onLine) {
     // A circle tangent to the heading through the target: radius dist / (2 sin err).
     const s = Math.abs(Math.sin(Math.min(Math.abs(err), Math.PI / 2)));
     if (s > 0.05) desired = Math.min(desired, Math.max(MIN_CORNER_SPEED, Math.sqrt(t.cornerAccel * (dist / (2 * s)))));
@@ -86,7 +100,7 @@ export function driveToward(v: RaycastVehicle, t: AiDriveTarget, out: AiDriveInp
     const off = Math.abs(err);
     if (off > 0.2) desired = Math.min(desired, MIN_CORNER_SPEED + 25 * Math.max(0, 1 - off / 1.4) ** 2);
   }
-  if (t.next && dist > 0.5) {
+  if (t.next && dist > 0.5 && !onLine) {
     const nx = t.next.x - t.x;
     const nz = t.next.z - t.z;
     if (Math.hypot(nx, nz) > 1) {
@@ -96,13 +110,14 @@ export function driveToward(v: RaycastVehicle, t: AiDriveTarget, out: AiDriveInp
     }
   }
 
-  // Steering: the yaw rate that would close the heading error in about half a second,
+  // Steering: the yaw rate that would close the heading error in about half a second, or on a line
+  // the one that takes the car round to the target on a circle from the way it is going now,
   // divided by what full lock gives at this speed (RaycastVehicle's steering model).
   const speedAbs = Math.max(Math.abs(fwd), 0.1);
   const speedNorm = clamp(speedAbs / v.config.topSpeedMs, 0, 1);
   const lockYaw = 2.95 * clamp(speedAbs / 7.5, 0.25, 1) * (1 - 0.35 * speedNorm);
   const reversing = fwd < -0.5;
-  const wantYaw = clamp(err * 2.2, -2.6, 2.6);
+  const wantYaw = clamp(onLine ? lineYaw(v, dx, dz, dist) : err * 2.2, -2.6, 2.6);
   out.steer = clamp((reversing ? -wantYaw : wantYaw) / lockYaw, -1, 1);
 
   if (desired < 0.5) {

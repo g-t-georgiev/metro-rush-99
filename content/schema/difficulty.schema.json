@@ -107,8 +107,8 @@
         "cornering": {
           "type": "number",
           "exclusiveMinimum": 0,
-          "maximum": 1.05,
-          "description": "share of the grip they trust in a bend"
+          "maximum": 1.35,
+          "description": "times the grip in the racer tuning they trust in a bend; tires hold more than that"
         },
         "corneringSpread": {
           "type": "number",

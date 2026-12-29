@@ -14,6 +14,7 @@
     "keepM": 1
   },
   "route": {"reachM": 11, "reachSec": 0.72, "turnRoundM": 60, "turnRoundRaisedM": 400, "missedM": 14, "levelM": 1.5, "besideM": 6, "missedSec": 0.5, "sameSpotM": 15, "otherWayM": 400},
+  "line": {"besideM": 1.5, "walkerM": 6, "aimSec": 0.55, "aimMinM": 7, "aimPerMissM": 1.2, "reactSec": 0.2},
   "standoff": {"longerBy": 1.5, "longest": 2, "goneM": 9, "patience": 3, "behindM": 2},
   "standing": {
     "belowMs": 4,
@@ -26,7 +27,7 @@
     "grip": 1.05,
     "brakeMs2": 11.5,
     "cornerMs2": 9,
-    "mostCornering": 1.05,
+    "mostCornering": 1.35,
     "packM": 20,
     "packShare": 0.72,
     "slip": {"fromMs": 5, "apartM": 60, "pressedM": 16, "pressedTimes": 1.8, "lateBy": 1.15, "lateSec": 0.8, "wideM": 3, "lostBy": 0.8, "leastMs": 7, "lostSec": 1.6},

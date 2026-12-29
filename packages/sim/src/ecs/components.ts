@@ -145,6 +145,8 @@ export class SteeringComponent extends Component {
   public hasNext = false;
   public nextX = 0;
   public nextZ = 0;
+  /** The target is a point on a racing line, whose speed already allows for its bends. */
+  public onLine = false;
   /** Sideways grip a car's driver uses in corners, m/s² (see aiDriver.ts). */
   public cornerAccel = 6.5;
   /** 'physics' drives pure vehicle dynamics; 'assisted' adds mild lateral stabilization for low difficulty / distant LODs. */
@@ -166,11 +168,18 @@ export class SteeringComponent extends Component {
     this.turnRate = turnRate;
     this.cornerAccel = cornerAccel;
     this.hasNext = false;
+    this.onLine = false;
     this.signal = 0;
     this.steeringMode = 'physics';
     this.throttleScale = 1;
     this.engineBoost = 1;
     this.gripBoost = 1;
+  }
+
+  /** Instead of `seek`: along a racing line, by way of (x, z). */
+  public follow(x: number, z: number, speed: number, turnRate: number, cornerAccel: number): void {
+    this.seek(x, z, speed, turnRate, cornerAccel);
+    this.onLine = true;
   }
 
   /** Configures Phase 6 steering assist and subtle/out-of-sight pacing multipliers for this step. */

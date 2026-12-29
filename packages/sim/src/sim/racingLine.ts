@@ -3,13 +3,15 @@ import { raycastWorld, SpatialHashGrid, StaticCollider } from '../engine/physics
 import type { CityRoadGraph } from '../game/cityBake';
 import { distanceToEdge, edgesNear } from '../game/roadNetwork';
 import { planRoadRoute, RoutePoint } from '../game/roadRoute';
+import type { CorridorRoom } from './roadCorridor';
 
 /** Standard gravitational acceleration for lateral grip curve v = sqrt(mu * g * R). */
 export const GRAVITY_MS2 = 9.81;
 const MIN_RACING_SPEED_MS = 6.5;
 const DEFAULT_STEP_M = 10;
 const DEFAULT_HALF_WIDTH_M = 9.5;
-const DEFAULT_MARGIN_M = 1.65;
+/** A car's middle keeps this far from the edge of the room it has. */
+export const DEFAULT_MARGIN_M = 1.65;
 
 export interface TrackRibbonSample {
   index: number;
@@ -30,6 +32,9 @@ export interface TrackRibbonSample {
   leftBoundM: number;
   /** Usable distance from centerline to right boundary (m, positive). */
   rightBoundM: number;
+  /** The same for the racing line, which may use the strip beside the road too. */
+  lineLeftM: number;
+  lineRightM: number;
   /** Surface friction multiplier at this sample (dry asphalt ~ 1.0). */
   surfaceGrip: number;
   /** Optimal racing line offset from centerline (negative = left, positive = right). */
@@ -61,7 +66,8 @@ export interface TrackRibbonOptions {
   getSurfaceGrip?: (x: number, z: number) => number;
   /** Half the width there is at a point, where the line has less than the road. */
   halfWidthAt?: (x: number, z: number) => number;
-  iterations?: number;
+  /** The room beside a point of a line along (tx, tz), for `halfStepM` either way; else the road's width up to the first wall. */
+  roomAt?: (x: number, z: number, tx: number, tz: number, halfStepM: number) => CorridorRoom;
 }
 
 export interface RacingSpeedProfileParams {
@@ -70,7 +76,7 @@ export interface RacingSpeedProfileParams {
   mu: number;
   /** Maximum braking deceleration capability, m/s². */
   brakeDecelMs2: number;
-  /** Cornering confidence scalar (0.8..1.1), modulates mu utilization. */
+  /** Cornering confidence scalar (0.5..1.6), modulates mu utilization. */
   corneringConfidence?: number;
   /** Braking safety margin (>1 brakes earlier, <1 brakes deeper). */
   brakingMargin?: number;
@@ -152,23 +158,25 @@ function resamplePolyline(pts: ReadonlyArray<RoutePoint>, closed: boolean, stepM
     smoothed.push({ x: curr.x + vx * cut, z: curr.z + vz * cut });
   }
 
-  const out: RoutePoint[] = [];
-  const segCount = closed ? smoothed.length : smoothed.length - 1;
-  for (let i = 0; i < segCount; i++) {
-    const a = smoothed[i];
-    const b = smoothed[(i + 1) % smoothed.length];
+  // Evenly spaced: the solver and the curvature both count on it.
+  if (closed) smoothed.push(smoothed[0]);
+  let total = 0;
+  for (let i = 1; i < smoothed.length; i++) total += Math.hypot(smoothed[i].x - smoothed[i - 1].x, smoothed[i].z - smoothed[i - 1].z);
+  const pieces = Math.max(1, Math.round(total / stepM));
+  const step = total / pieces;
+  const out: RoutePoint[] = [{ x: smoothed[0].x, z: smoothed[0].z }];
+  let gone = 0;
+  for (let i = 1; i < smoothed.length; i++) {
+    const [a, b] = [smoothed[i - 1], smoothed[i]];
     const len = Math.hypot(b.x - a.x, b.z - a.z);
-    if (len < 0.5) continue;
-    const subdiv = Math.max(1, Math.round(len / stepM));
-    for (let k = 0; k < subdiv; k++) {
-      const t = k / subdiv;
+    while (out.length < pieces && out.length * step <= gone + len) {
+      const t = len > 0 ? (out.length * step - gone) / len : 0;
       out.push({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t });
     }
+    gone += len;
   }
-  if (!closed) {
-    out.push({ ...smoothed[smoothed.length - 1] });
-  }
-  return dedupePoints(out, 1.5);
+  if (!closed) out.push({ x: smoothed[smoothed.length - 1].x, z: smoothed[smoothed.length - 1].z });
+  return out;
 }
 
 /**
@@ -230,6 +238,26 @@ function measureRibbonSideBound(
   return bound;
 }
 
+/** The width of the road the line runs on, up to the first wall on either side. */
+function roadRoom(curr: Readonly<RoutePoint>, nx: number, nz: number, defaultHalfWidthM: number, mostM: number, options: TrackRibbonOptions): CorridorRoom {
+  let roadHalfWidth = defaultHalfWidthM;
+  if (options.roadGraph?.edges && options.roadGraph.nodes.length > 0) {
+    // The road the line runs on, not a wider one beside it.
+    let bestDist = Infinity;
+    for (const e of edgesNear(options.roadGraph.nodes, options.roadGraph.edges, curr.x, curr.z)) {
+      const d = distanceToEdge(options.roadGraph.nodes, e, curr.x, curr.z);
+      if (d < bestDist - 0.1 || (d < bestDist + 0.1 && e.halfWidth < roadHalfWidth)) {
+        bestDist = Math.min(d, bestDist);
+        roadHalfWidth = e.halfWidth;
+      }
+    }
+  }
+  const half = Math.min(roadHalfWidth, mostM);
+  const left = measureRibbonSideBound(curr.x, curr.z, -nx, -nz, half, options.spatialGrid);
+  const right = measureRibbonSideBound(curr.x, curr.z, nx, nz, half, options.spatialGrid);
+  return { left: { roadM: left, lineM: left }, right: { roadM: right, lineM: right } };
+}
+
 /**
  * Builds a TrackRibbon with explicit left/right boundaries and runs an iterative
  * minimum-curvature solver to compute the optimal Outside -> Apex -> Outside racing line.
@@ -265,26 +293,10 @@ export function buildTrackRibbon(
     const nx = -dz;
     const nz = dx;
 
-    let roadHalfWidth = defaultHalfWidthM;
-    if (options.roadGraph?.edges && options.roadGraph.nodes.length > 0) {
-      const nearEdges = edgesNear(options.roadGraph.nodes, options.roadGraph.edges, curr.x, curr.z);
-      if (nearEdges.length > 0) {
-        // The road the line runs on, not a wider one beside it.
-        let bestDist = Infinity;
-        for (const e of nearEdges) {
-          const d = distanceToEdge(options.roadGraph.nodes, e, curr.x, curr.z);
-          if (d < bestDist - 0.1 || (d < bestDist + 0.1 && e.halfWidth < roadHalfWidth)) {
-            bestDist = Math.min(d, bestDist);
-            roadHalfWidth = e.halfWidth;
-          }
-        }
-      }
-    }
-
-    if (options.halfWidthAt) roadHalfWidth = Math.min(roadHalfWidth, options.halfWidthAt(curr.x, curr.z));
-
-    const leftBoundM = measureRibbonSideBound(curr.x, curr.z, -nx, -nz, roadHalfWidth, options.spatialGrid);
-    const rightBoundM = measureRibbonSideBound(curr.x, curr.z, nx, nz, roadHalfWidth, options.spatialGrid);
+    const most = options.halfWidthAt?.(curr.x, curr.z) ?? Infinity;
+    const room = options.roomAt?.(curr.x, curr.z, dx, dz, stepM / 2) ?? roadRoom(curr, nx, nz, defaultHalfWidthM, most, options);
+    const leftBoundM = Math.min(most, room.left.roadM);
+    const rightBoundM = Math.min(most, room.right.roadM);
     const segNext = closed || i < n - 1 ? pts[(i + 1) % n] : curr;
     const segLenM = closed || i < n - 1 ? Math.hypot(segNext.x - curr.x, segNext.z - curr.z) : 0;
 
@@ -305,6 +317,8 @@ export function buildTrackRibbon(
       nz,
       leftBoundM,
       rightBoundM,
+      lineLeftM: Math.min(most, room.left.lineM),
+      lineRightM: Math.min(most, room.right.lineM),
       surfaceGrip: options.getSurfaceGrip ? options.getSurfaceGrip(curr.x, curr.z) : 1.0,
       racingOffsetM: 0,
       rx: curr.x,
@@ -317,140 +331,51 @@ export function buildTrackRibbon(
   }
 
   if (n >= 4) {
-    optimizeOutsideApexOutside(samples, closed, margin, options.iterations ?? 32);
+    optimizeOutsideApexOutside(samples, closed, margin);
   }
 
   return { closed, totalLengthM, samples };
 }
 
+/** Times over the line the solver goes, forward and back in turn, and how far past each best place it steps to get there sooner. */
+const SOLVER_PASSES = 200;
+const OVER_RELAX = 1.6;
+
 /**
- * Projected biharmonic minimum-curvature Gauss-Seidel solver minimizing discrete
- * bending energy E = sum ||P_{i-1} - 2 P_i + P_{i+1}||^2 subject to [-leftBound + margin, +rightBound - margin].
- * Closed-form target P_i* = (4(P_{i-1} + P_{i+1}) - (P_{i-2} + P_{i+2})) / 6 naturally swings entry
- * and exit outward while clipping the inside apex to widen corner radius R.
+ * The line that bends least within the room there is: each point in turn goes to where the bending energy
+ * sum ||P_{i-1} - 2 P_i + P_{i+1}||^2 is smallest, P_i = (4(P_{i-1} + P_{i+1}) - (P_{i-2} + P_{i+2})) / 6, along its own
+ * normal. That swings out before a bend, clips the inside and runs out wide again.
  */
-function optimizeOutsideApexOutside(
-  samples: TrackRibbonSample[],
-  closed: boolean,
-  margin: number,
-  iterations: number,
-): void {
+function optimizeOutsideApexOutside(samples: TrackRibbonSample[], closed: boolean, margin: number): void {
   const n = samples.length;
-  const rx = new Float64Array(n);
-  const rz = new Float64Array(n);
-  const minW = new Float64Array(n);
-  const maxW = new Float64Array(n);
-
-  for (let i = 0; i < n; i++) {
-    const s = samples[i];
-    rx[i] = s.cx;
-    rz[i] = s.cz;
-    minW[i] = -Math.max(0.25, s.leftBoundM - margin);
-    maxW[i] = Math.max(0.25, s.rightBoundM - margin);
-  }
-
-  const idx = (i: number): number => (closed ? ((i % n) + n) % n : clamp(i, 0, n - 1));
-  const localKappaSq = (j: number): number => {
-    if (!closed && (j <= 0 || j >= n - 1)) return 0;
-    const p0 = idx(j - 1);
-    const p1 = idx(j);
-    const p2 = idx(j + 1);
-    const k = signedMengerCurvature(rx[p0], rz[p0], rx[p1], rz[p1], rx[p2], rz[p2]);
-    return k * k;
-  };
-  const costAt = (i: number, w: number): number => {
-    const s = samples[i];
-    rx[i] = s.cx + s.nx * w;
-    rz[i] = s.cz + s.nz * w;
-    return (
-      localKappaSq(i - 2) * 0.65 +
-      localKappaSq(i - 1) +
-      localKappaSq(i) +
-      localKappaSq(i + 1) +
-      localKappaSq(i + 2) * 0.65 +
-      4e-7 * w * w
-    );
-  };
-
-  const passes = Math.max(120, iterations * 4);
-  const startIdx = closed ? 0 : 1;
-  const endIdx = closed ? n : n - 1;
-  const getX = (j: number): number => (closed ? rx[idx(j)] : rx[clamp(j, 0, n - 1)]);
-  const getZ = (j: number): number => (closed ? rz[idx(j)] : rz[clamp(j, 0, n - 1)]);
-
-  // Warm-start apexes toward inside curbs so the curvature optimizer escapes flat-straightaways immediately.
-  for (let iter = 0; iter < 24; iter++) {
-    for (let i = startIdx; i < endIdx; i++) {
+  const rx = Float64Array.from(samples, (s) => s.cx);
+  const rz = Float64Array.from(samples, (s) => s.cz);
+  const lo = Float64Array.from(samples, (s) => -Math.max(0.25, s.lineLeftM - margin));
+  const hi = Float64Array.from(samples, (s) => Math.max(0.25, s.lineRightM - margin));
+  const idx = (i: number): number => (closed ? (i + n) % n : clamp(i, 0, n - 1));
+  const first = closed ? 0 : 1;
+  const last = closed ? n - 1 : n - 2;
+  for (let pass = 0; pass < SOLVER_PASSES; pass++) {
+    for (let k = first; k <= last; k++) {
+      const i = pass % 2 ? last + first - k : k;
+      const [a, b, c, d] = [idx(i - 2), idx(i - 1), idx(i + 1), idx(i + 2)];
       const s = samples[i];
-      const lx = (getX(i - 1) + getX(i + 1)) * 0.5;
-      const lz = (getZ(i - 1) + getZ(i + 1)) * 0.5;
-      const rawW = (lx - s.cx) * s.nx + (lz - s.cz) * s.nz;
-      const nextW = clamp(s.racingOffsetM + (rawW - s.racingOffsetM) * 0.5, minW[i], maxW[i]);
-      s.racingOffsetM = nextW;
-      rx[i] = s.cx + s.nx * nextW;
-      rz[i] = s.cz + s.nz * nextW;
+      const x = (4 * (rx[b] + rx[c]) - rx[a] - rx[d]) / 6;
+      const z = (4 * (rz[b] + rz[c]) - rz[a] - rz[d]) / 6;
+      const best = (x - s.cx) * s.nx + (z - s.cz) * s.nz;
+      const w = clamp(s.racingOffsetM + OVER_RELAX * (best - s.racingOffsetM), lo[i], hi[i]);
+      s.racingOffsetM = w;
+      rx[i] = s.cx + s.nx * w;
+      rz[i] = s.cz + s.nz * w;
     }
   }
-
-  for (let iter = 0; iter < passes; iter++) {
-    const t = iter / passes;
-    const hBase = t < 0.4 ? 1.6 : t < 0.75 ? 0.8 : 0.35;
-    for (let i = startIdx; i < endIdx; i++) {
-      const s = samples[i];
-      const w0 = s.racingOffsetM;
-      const lo = minW[i];
-      const hi = maxW[i];
-      const h = Math.min(hBase, Math.max(0.15, (hi - lo) * 0.25));
-
-      const wM = clamp(w0 - h, lo, hi);
-      const wP = clamp(w0 + h, lo, hi);
-      const c0 = costAt(i, w0);
-      const cM = costAt(i, wM);
-      const cP = costAt(i, wP);
-
-      let bestW = w0;
-      let bestC = c0;
-      if (cM < bestC) {
-        bestC = cM;
-        bestW = wM;
-      }
-      if (cP < bestC) {
-        bestC = cP;
-        bestW = wP;
-      }
-
-      // Parabolic step when symmetric probes straddle smoothly.
-      if (w0 - wM > 1e-4 && wP - w0 > 1e-4) {
-        const denom = cM - 2 * c0 + cP;
-        if (denom > 1e-12) {
-          const wPara = clamp(w0 - (0.5 * (cP - cM) * h) / denom, lo, hi);
-          const cPara = costAt(i, wPara);
-          if (cPara < bestC) {
-            bestW = wPara;
-          }
-        }
-      }
-
-      s.racingOffsetM = bestW;
-      rx[i] = s.cx + s.nx * bestW;
-      rz[i] = s.cz + s.nz * bestW;
-    }
-  }
-
   for (let i = 0; i < n; i++) {
     const s = samples[i];
     s.rx = rx[i];
     s.rz = rz[i];
-    if (closed || (i > 0 && i < n - 1)) {
-      const p0 = idx(i - 1);
-      const p2 = idx(i + 1);
-      const kClean = signedMengerCurvature(rx[p0], rz[p0], rx[i], rz[i], rx[p2], rz[p2]);
-      s.curvatureSigned = kClean;
-      s.curvatureRadiusM = 1 / Math.max(Math.abs(kClean), 1e-5);
-    } else {
-      s.curvatureSigned = 0;
-      s.curvatureRadiusM = 1e5;
-    }
+    const [a, b] = [idx(i - 1), idx(i + 1)];
+    s.curvatureSigned = i < first || i > last ? 0 : signedMengerCurvature(rx[a], rz[a], rx[i], rz[i], rx[b], rz[b]);
+    s.curvatureRadiusM = 1 / Math.max(Math.abs(s.curvatureSigned), 1e-5);
   }
 }
 
@@ -476,8 +401,8 @@ export function solveSpeedProfileInto(
 
   const { targetSpeeds, curvatureSpeeds, brakingZone } = profile;
   brakingZone.fill(0);
-  const confidence = clamp(params.corneringConfidence ?? 1.0, 0.72, 1.15);
-  const margin = clamp(params.brakingMargin ?? 1.0, 0.78, 1.25);
+  const confidence = clamp(params.corneringConfidence ?? 1.0, 0.5, 1.6);
+  const margin = clamp(params.brakingMargin ?? 1.0, 0.7, 1.5);
   const minSpd = params.minSpeedMs ?? MIN_RACING_SPEED_MS;
   const effBrake = Math.max(3.5, params.brakeDecelMs2 / margin);
 

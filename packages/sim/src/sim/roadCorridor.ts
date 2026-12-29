@@ -1,0 +1,147 @@
+import { AGENT_STEP_HEIGHT, boxWorldDir, type StaticBoxCollider, type StaticCollider } from '../engine/physics';
+import type { CitySim } from '../game/citySim';
+import { distanceToEdge, edgeHeightAt, edgesNear } from '../game/roadNetwork';
+
+/*
+ * How much room there is on either side of a line along a road: the asphalt,
+ * and the strip beside it (curb, sidewalk, grass) that a racing line may use
+ * too, as far as it is dry, level and clear of walls and posts.
+ */
+
+/** Metres from the line to one side. */
+export interface SideRoom {
+  /** To the edge of the road. */
+  roadM: number;
+  /** As far as a racing line may go. */
+  lineM: number;
+}
+
+export interface CorridorRoom {
+  left: SideRoom;
+  right: SideRoom;
+}
+
+type CorridorCity = Pick<CitySim, 'roadGraph' | 'spatialGrid' | 'getSurfaceAt' | 'groundHeightAt'>;
+
+const STEP_M = 0.5;
+/** Where the line leaves every road, as on a yard, it has this much to either side. */
+const NO_ROAD_M = 4;
+/** Roads further apart in height than this are not one surface. */
+const LEVEL_M = 1;
+/** A road higher than this has no ground beside it. */
+const GROUND_M = 0.3;
+/** Solid things count as high up as a car is, m. */
+const CAR_HEIGHT_M = 1.3;
+/** The road that runs along the line is the one meant, not one that crosses it: worth this many metres. */
+const ALONG_M = 6;
+
+export class RoadCorridor {
+  private readonly near: StaticCollider[] = [];
+  private readonly turned = { x: 0, z: 0 };
+
+  /** `besideM`: how much of the strip beside the road the line may use. */
+  constructor(
+    private readonly city: CorridorCity,
+    private readonly besideM: number,
+  ) {}
+
+  /** The room round (x, z) on a line along (tx, tz), for `halfStepM` of it either way. */
+  public roomAt(x: number, z: number, tx: number, tz: number, halfStepM: number): CorridorRoom {
+    const { nodes, edges } = this.city.roadGraph;
+    let own = null;
+    let best = Infinity;
+    for (const e of edges ? edgesNear(nodes, edges, x, z) : []) {
+      const [a, b] = [nodes[e.a], nodes[e.b]];
+      const len = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+      const along = Math.abs(((b.x - a.x) * tx + (b.z - a.z) * tz) / len);
+      const cost = distanceToEdge(nodes, e, x, z) + (1 - along) * ALONG_M;
+      if (cost < best) [best, own] = [cost, e];
+    }
+    const y = own ? edgeHeightAt(nodes, own, x, z) : 0;
+    const halfWidth = own?.halfWidth ?? NO_ROAD_M;
+    this.near.length = 0;
+    this.city.spatialGrid.queryRadius(x, z, halfWidth + this.besideM + halfStepM + 1, this.near);
+    const side = (nx: number, nz: number): SideRoom => {
+      const roadM = own ? this.roadTo(x, z, nx, nz, y, halfWidth) : halfWidth;
+      const solidM = this.solidAt(x, z, nx, nz, y, halfStepM);
+      return { roadM: Math.min(roadM, solidM), lineM: Math.min(roadM + this.stripFrom(x, z, nx, nz, y, roadM), solidM) };
+    };
+    return { left: side(tz, -tx), right: side(-tz, tx) };
+  }
+
+  /** How far the asphalt goes on at this height, up to the road's own half width. */
+  private roadTo(x: number, z: number, nx: number, nz: number, y: number, mostM: number): number {
+    const { nodes, edges } = this.city.roadGraph;
+    let far = 0;
+    while (far < mostM) {
+      const next = Math.min(mostM, far + STEP_M);
+      const [px, pz] = [x + nx * next, z + nz * next];
+      const on = edgesNear(nodes, edges!, px, pz).some((e) => distanceToEdge(nodes, e, px, pz) <= e.halfWidth + 1e-3 && Math.abs(edgeHeightAt(nodes, e, px, pz) - y) < LEVEL_M);
+      if (!on) break;
+      far = next;
+    }
+    return far;
+  }
+
+  /** How much of the strip past the road can be driven on. */
+  private stripFrom(x: number, z: number, nx: number, nz: number, y: number, fromM: number): number {
+    if (y > GROUND_M) return 0;
+    let wide = 0;
+    while (wide < this.besideM) {
+      const next = Math.min(this.besideM, wide + STEP_M);
+      const [px, pz] = [x + nx * (fromM + next), z + nz * (fromM + next)];
+      if (this.city.getSurfaceAt(px, pz, 0) === 'water' || Math.abs(this.city.groundHeightAt(px, pz, 0, GROUND_M)) > GROUND_M) break;
+      wide = next;
+    }
+    return wide;
+  }
+
+  /** How far off the nearest wall or post on that side is, beside this piece of the line. */
+  private solidAt(x: number, z: number, nx: number, nz: number, y: number, halfStepM: number): number {
+    let nearest = Infinity;
+    for (const c of this.near) {
+      if (c.kind !== 'box' || c.max.y < y + AGENT_STEP_HEIGHT || c.min.y > y + CAR_HEIGHT_M) continue;
+      nearest = Math.min(nearest, this.boxSide(c, x, z, nx, nz, halfStepM));
+    }
+    return nearest;
+  }
+
+  /** The nearest a box comes to the line on the side of (nx, nz); Infinity off that side, or right across the line. */
+  private boxSide(c: StaticBoxCollider, x: number, z: number, nx: number, nz: number, halfStepM: number): number {
+    const [cx, cz] = [(c.min.x + c.max.x) / 2, (c.min.z + c.max.z) / 2];
+    const [hx, hz] = [(c.max.x - c.min.x) / 2, (c.max.z - c.min.z) / 2];
+    const { turned } = this;
+    // Its two half axes, as (to the side, along the line).
+    const axis = (ax: number, az: number): [number, number] => {
+      if (c.turn) boxWorldDir(c.turn, ax, az, turned);
+      else [turned.x, turned.z] = [ax, az];
+      return [turned.x * nx + turned.z * nz, turned.x * nz - turned.z * nx];
+    };
+    const [ux, uz] = [axis(hx, 0), axis(0, hz)];
+    const side = (cx - x) * nx + (cz - z) * nz;
+    const along = (cx - x) * nz - (cz - z) * nx;
+    const corners: [number, number][] = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [side + a * ux[0] + b * uz[0], along + a * ux[1] + b * uz[1]]);
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (let i = 0; i < 4; i++) {
+      const [p, q] = [corners[i], corners[(i + 1) % 4]];
+      // The part of this edge that is beside the piece of the line.
+      const d = q[1] - p[1];
+      let [t0, t1] = [0, 1];
+      if (Math.abs(d) < 1e-6) {
+        if (Math.abs(p[1]) > halfStepM) continue;
+      } else {
+        const [a, b] = [(-halfStepM - p[1]) / d, (halfStepM - p[1]) / d];
+        t0 = Math.max(0, Math.min(a, b));
+        t1 = Math.min(1, Math.max(a, b));
+        if (t0 > t1) continue;
+      }
+      for (const t of [t0, t1]) {
+        const s = p[0] + (q[0] - p[0]) * t;
+        lo = Math.min(lo, s);
+        hi = Math.max(hi, s);
+      }
+    }
+    return hi <= 0 || lo <= 0 ? Infinity : lo;
+  }
+}

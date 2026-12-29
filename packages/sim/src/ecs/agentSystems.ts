@@ -233,6 +233,7 @@ export class AgentLocomotionSystem extends System {
       this.target.z = v.position.z;
       this.target.speed = 0;
       this.target.next = null;
+      this.target.onLine = false;
       driveToward(v, this.target, inputs);
     } else if (kin.reverseSec > 0) {
       kin.reverseSec = Math.max(0, kin.reverseSec - dt);
@@ -245,6 +246,7 @@ export class AgentLocomotionSystem extends System {
       t.z = steer.targetZ;
       t.speed = steer.targetSpeed;
       t.cornerAccel = steer.cornerAccel;
+      t.onLine = steer.onLine;
       if (steer.hasNext) {
         this.nextPoint.x = steer.nextX;
         this.nextPoint.z = steer.nextZ;

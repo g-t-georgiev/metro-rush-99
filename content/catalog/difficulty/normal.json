@@ -10,7 +10,7 @@
   "hideSec": 60,
   "makeWay": {"honkM": 42, "aheadSec": 3, "signalSec": 0.5},
   "rivals": {
-    "topSpeedFactor": 1.08,
+    "topSpeedFactor": 1.05,
     "steadied": true,
     "levelM": 21,
     "behindFullM": 190,
