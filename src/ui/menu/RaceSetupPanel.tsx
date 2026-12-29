@@ -4,15 +4,15 @@ import type { RaceOptions, RaceSetup } from '@metro/sim/game/raceSetup';
 
 const WEATHER_WORDS: Readonly<Record<Weather, string>> = { clear: 'Clear', cloudy: 'Cloudy', rain: 'Rain', snow: 'Snow' };
 
-/** What the player chose for a race, in words: "5 laps, 1 opponent, rain". */
-export function setupWords({ laps, opponents, weather }: RaceSetup): string {
-  return [laps && `${laps} ${laps === 1 ? 'lap' : 'laps'}`, opponents && `${opponents} ${opponents === 1 ? 'opponent' : 'opponents'}`, weather && WEATHER_WORDS[weather].toLowerCase()].filter(Boolean).join(', ');
+/** What the player chose for a race, in words: "5 laps, 1 opponent, rain". Practice has no opponents. */
+export function setupWords({ laps, opponents, weather, practice }: RaceSetup): string {
+  return [laps && `${laps} ${laps === 1 ? 'lap' : 'laps'}`, !practice && opponents && `${opponents} ${opponents === 1 ? 'opponent' : 'opponents'}`, weather && WEATHER_WORDS[weather].toLowerCase()].filter(Boolean).join(', ');
 }
 
 /** Laps, opponents and weather for the race about to be started. `chosen` holds only what differs from the standard race. */
 export function RaceSetupPanel({ options, chosen, onChoose }: { options: RaceOptions; chosen: RaceSetup | null; onChoose: (wanted: RaceSetup) => void }) {
   const now = { ...options.standard, ...chosen };
-  const row = <K extends keyof RaceSetup>(key: K, label: string, values: readonly NonNullable<RaceSetup[K]>[], word: (value: NonNullable<RaceSetup[K]>) => ReactNode) =>
+  const row = <K extends keyof RaceOptions['standard']>(key: K, label: string, values: readonly NonNullable<RaceSetup[K]>[], word: (value: NonNullable<RaceSetup[K]>) => ReactNode) =>
     values.length > 1 && (
       <div role="group" aria-label={label} className="flex items-center gap-1.5">
         <span className="w-20 shrink-0 text-xs text-slate-300">{label}</span>

@@ -190,6 +190,8 @@ export interface MissionHudState {
   wrongWay: boolean;
   /** Shown for a few seconds after a gate. */
   split: GateSplitHud | null;
+  /** After practice, the time at every gate or of every lap; else empty. */
+  allSplits: readonly GateSplitHud[];
   /** The time to beat: the ghost's in a time trial, else the player's own best; null without one. */
   timeToBeatSec: number | null;
   /** How far behind it (less than 0: ahead) the player was at the last gate; null before the first. */
@@ -837,6 +839,7 @@ export class MissionManager {
       objective: this.objective(run, distanceMeters),
       wrongWay: this.status === 'active' && this.gates.progress.wrongWay,
       split: this.eventRunning || this.resultShown ? this.gates.split(mission, this.elapsedSec, this.status === 'active') : null,
+      allSplits: this.status === 'completed' && mission.setup?.practice ? this.gates.allSplits(mission) : [],
       timeToBeatSec: this.eventRunning || this.resultShown ? this.gates.timeToBeat(mission) : null,
       behindBestSec: this.eventRunning || this.resultShown ? this.gates.behindBest(mission) : null,
       smallGoals: this.eventRunning || this.resultShown ? this.smallGoals() : [],

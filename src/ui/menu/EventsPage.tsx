@@ -10,7 +10,7 @@ import type { CityMapLayout } from '../../game/cityBuilder';
 import { LeaderboardPanel } from './LeaderboardPanel';
 import { LevelPacksPanel, useLevelPacksRevision } from './LevelPacksPanel';
 import { useTelemetry } from '../useTelemetry';
-import { raceSetup, type RaceSetup } from '@metro/sim/game/raceSetup';
+import { practiceFor, raceAfter, raceSetup, type RaceSetup } from '@metro/sim/game/raceSetup';
 import { smallGoalWords } from '../smallGoalWords';
 import { faultWords } from './raceDraft';
 import { RaceSetupPanel } from './RaceSetupPanel';
@@ -196,12 +196,12 @@ export function EventsPage({ page, onDrive, selected, onMakeRace, onReplays }: {
   const previewMission = ownPicked ? (ownPlan?.mission ?? undefined) : modeFilter === 'own' ? undefined : filtered.find((m) => m.id === selectedId) ?? missions.find((m) => m.id === selectedId) ?? filtered[0] ?? missions[0];
 
   const options = (previewMission && world?.raceOptions(previewMission)) ?? null;
-  const setupOf = (id: string): RaceSetup | null => setups[id] ?? (id in setups || id !== t.missionId ? null : t.setup);
+  const setupOf = (id: string): RaceSetup | null => setups[id] ?? (id in setups || id !== t.missionId || !t.setup ? null : raceAfter(t.setup));
   const stages = previewMission?.stages;
   const begun = !!stages?.some((s) => world?.progression.isStepDone(s.id, s.stage!.id));
-  const launch = (id: string, over = false) => {
+  const launch = (id: string, { over = false, practice = false } = {}) => {
     if (world?.missions.find(id)?.own ? !world.canDriveOwnRaces : ownRaces.some((r) => r.id === id)) return;
-    world?.startMission(id, over, setupOf(id) ?? undefined);
+    world?.startMission(id, over, practice ? practiceFor(setupOf(id)) : (setupOf(id) ?? undefined));
     onDrive();
   };
 
@@ -314,6 +314,16 @@ export function EventsPage({ page, onDrive, selected, onMakeRace, onReplays }: {
               </div>
               <p className="text-[11px] text-slate-400 leading-snug mt-0.5">{previewMission.subtitle}</p>
             </div>
+            {options && (
+              <button
+                type="button"
+                title="Learn the way: no opponents, no time limit"
+                onClick={() => launch(previewMission.id, { practice: true })}
+                className="shrink-0 cursor-pointer border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-200 hover:border-amber-400"
+              >
+                Practice
+              </button>
+            )}
             <button
               type="button"
               onClick={() => launch(previewMission.id)}
@@ -360,7 +370,7 @@ export function EventsPage({ page, onDrive, selected, onMakeRace, onReplays }: {
                 })}
               </ol>
               {begun && (
-                <button type="button" onClick={() => launch(previewMission.id, true)} className="shrink-0 cursor-pointer border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-slate-200 hover:border-amber-400">
+                <button type="button" onClick={() => launch(previewMission.id, { over: true })} className="shrink-0 cursor-pointer border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-slate-200 hover:border-amber-400">
                   Start over
                 </button>
               )}

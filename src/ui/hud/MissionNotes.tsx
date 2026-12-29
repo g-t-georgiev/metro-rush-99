@@ -33,6 +33,7 @@ export function MissionNotes({ layout }: { layout: HudLayout }) {
   const over = mission.resultShown;
   const won = mission.status === 'completed' && (mission.totalRacers < 2 || mission.racePosition === 1);
   const freeRoam = !isEventRunning(mission);
+  const practice = !!mission.setup?.practice;
   const { challenge } = roamers;
   const duelNews = duel && duelLine(duel, toGoM);
 
@@ -46,8 +47,8 @@ export function MissionNotes({ layout }: { layout: HudLayout }) {
               Step {mission.stage.index + 1} of {mission.stage.count}: {mission.stage.title}
             </div>
           )}
-          <div>Difficulty: {difficultyLevel(difficulty).name}</div>
-          {mission.setup && <div>Your own race: {setupWords(mission.setup)}</div>}
+          {!practice && <div>Difficulty: {difficultyLevel(difficulty).name}</div>}
+          {mission.setup && <div>{practice ? ['Practice: no opponents, no time limit', setupWords(mission.setup)].filter(Boolean).join(', ') : `Your own race: ${setupWords(mission.setup)}`}</div>}
           {!trial && mission.timeToBeatSec !== null && <div>Time to beat: {formatRaceTime(mission.timeToBeatSec * 1000)}</div>}
           <SmallGoalLines mission={mission} />
           <div>{START_TEXT[mission.kind] ?? 'Hit the throttle to start the clock.'}</div>
@@ -59,22 +60,29 @@ export function MissionNotes({ layout }: { layout: HudLayout }) {
             {mission.status === 'completed'
               ? mission.stage && won
                 ? 'Mission complete'
+                : practice
+                ? `Practice done in ${formatClock(mission.elapsedSec)}`
                 : mission.totalRacers > 1
                 ? `Finished ${formatOrdinal(mission.racePosition)} in ${formatClock(mission.elapsedSec)}`
                 : `${WIN_TEXT[mission.kind] ?? 'Finished'} in ${formatClock(mission.elapsedSec)}`
               : FAIL_TEXT[mission.failReason ?? 'time']}
           </div>
           {won && <SmallGoalLines mission={mission} />}
-          {(mission.setup || mission.own) && won && <div>Your own race, so no win for the garage</div>}
+          {practice && <PracticeSplits splits={mission.allSplits} />}
+          {(mission.setup || mission.own) && won && !practice && <div>Your own race, so no win for the garage</div>}
           {stickShiftMode && mission.status === 'completed' && engineHealth >= 80 && overRevEvents <= 2 && <div className="hud-accent">Clean shift bonus</div>}
           <div className="hud-actions">
             <NoteButton onClick={() => world?.restartMission()}>Retry</NoteButton>
-            <NoteButton onClick={() => world?.cycleMission()}>Next event</NoteButton>
+            {practice ? (
+              <NoteButton onClick={() => world?.raceAfterPractice()}>Race it now</NoteButton>
+            ) : (
+              <NoteButton onClick={() => world?.cycleMission()}>Next event</NoteButton>
+            )}
             {replayAvailable && <NoteButton onClick={() => world?.enterReplayTheatre()}>Replay</NoteButton>}
           </div>
         </>
       )}
-      {mission.split && <SplitLine split={mission.split} />}
+      {mission.split && mission.allSplits.length === 0 && <SplitLine split={mission.split} />}
       {trial && (
         <div className="text-[0.875em]">
           {trial.ghost ? `Against ${trial.ghost.name}, ${formatRaceTime(trial.ghost.timeMs)}` : 'Time trial, no ghost'}
@@ -151,6 +159,19 @@ const FAIL_TEXT: Record<MissionFailReason, string> = {
   spotted: 'Spotted. They made you',
 };
 
+/** The way there bit by bit, to see where time was lost against the best practice run. */
+function PracticeSplits({ splits }: { splits: readonly GateSplitHud[] }) {
+  return (
+    <div data-testid="practice-splits" className="text-[0.875em]">
+      {splits.map((split) => (
+        <div key={split.gate} className="mx-[0.4em] inline-block">
+          <SplitLine split={split} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** The time at the gate just passed, and how it compares with the best run (or the ghost). */
 function SplitLine({ split }: { split: GateSplitHud }) {
   const { deltaSec } = split;
@@ -158,7 +179,7 @@ function SplitLine({ split }: { split: GateSplitHud }) {
     <div>
       {split.label} {formatRaceTime(split.timeSec * 1000)}
       {deltaSec !== null && (
-        <span className={`font-bold ${deltaSec > 0 ? 'hud-accent' : ''}`}>
+        <span className={`ml-[0.2em] font-bold ${deltaSec > 0 ? 'hud-accent' : ''}`}>
           {deltaSec <= 0 ? ' -' : ' +'}
           {Math.abs(deltaSec).toFixed(2)}
         </span>

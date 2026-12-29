@@ -452,6 +452,10 @@ skill says something else, these rules win:
   chosen weather lies over the setting (`SettingsService.setRaceWeather`) and takes the same grip from the player, rivals
   and police. What is on offer, and the grip in each weather, is `content/catalog/raceChoices/default.json` (format
   `metro-rush/race-choices`).
+  Practice (the button beside Start) is such a setup too, `practice: true`: the same course with no rivals and no limits,
+  so nothing ends it before the finish. `practised` in `raceSetup.ts` takes them out of the mission's blocks; whether there
+  are traffic and police is `practice` in the race choices. It counts for nothing but its own best time (`allSplits` is
+  the list at the end), and `raceAfter` gives the race it was for. `RaceSetup.opponents` may be set in it: that is for then.
   A race the player draws on the map (`packages/sim/src/game/ownRace.ts`: junctions on the ground, `planOwnRace` gives
   the mission or what is wrong) is a `checkpoint` mission with `own`: no win, no small goals, leaderboard, time trial or
   online race, and not where the server drives the cars (`GameWorld.canDriveOwnRaces`). It is in no list:
