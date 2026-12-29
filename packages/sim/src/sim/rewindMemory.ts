@@ -1,5 +1,5 @@
 import type { ComponentConstructor, ECSWorld } from '@metro/shared';
-import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent, RivalBrainComponent, RoamerBrainComponent, RouteFollowerComponent, TailTargetComponent, TrafficBrainComponent } from '../ecs/components';
+import { ActiveComponent, HelicopterComponent, KinematicBodyComponent, PoliceBrainComponent, RivalBrainComponent, RoamerBrainComponent, RouteFollowerComponent, TailTargetComponent, TrafficBrainComponent } from '../ecs/components';
 import type { PolicePursuitSystem } from '../ecs/police/policePursuitSystem';
 import type { ActiveRoadblock, PoliceState } from '../ecs/police/policeState';
 import type { PoliceRecoverySystem } from '../ecs/policeRecoverySystem';
@@ -21,6 +21,7 @@ const DRIVERS = [...MINDS, RoamerBrainComponent] as const;
 const PARTS: readonly { type: ComponentConstructor<object>; fields: PlainFields }[] = [...MINDS, RouteFollowerComponent, ActiveComponent].map((type) => ({ type, fields: new PlainFields() }));
 /** The player's settings are not part of the past. */
 const POLICE_FIELDS = new PlainFields(['density', 'level']);
+const HELICOPTER_FIELDS = new PlainFields();
 
 /** What a crash changes on a car. */
 interface CarHurt {
@@ -65,6 +66,7 @@ interface Memory {
   count: number;
   drivers: DriverMemory[];
   police: PoliceMemory;
+  helicopter: { fields: unknown[]; x: number; y: number; z: number };
   barriers: number[];
 }
 
@@ -91,6 +93,7 @@ const newMemory = (): Memory => ({
   count: 0,
   drivers: [],
   police: { fields: [], roadblock: null, roadblockAge: 0, escape: null, escapeStarted: false, escapeToldSec: 0, toCome: 0 },
+  helicopter: { fields: [], x: 0, y: 0, z: 0 },
   barriers: [],
 });
 
@@ -156,6 +159,11 @@ export class RewindMemory {
 
     const { state } = police;
     POLICE_FIELDS.keep(state, m.police.fields);
+    for (const id of ecs.query(HelicopterComponent)) {
+      const h = ecs.requireComponent(id, HelicopterComponent);
+      HELICOPTER_FIELDS.keep(h, m.helicopter.fields);
+      ({ x: m.helicopter.x, y: m.helicopter.y, z: m.helicopter.z } = h);
+    }
     m.police.roadblock = state.roadblock;
     m.police.roadblockAge = state.roadblock?.age ?? 0;
     m.police.escape = state.escape;
@@ -194,6 +202,16 @@ export class RewindMemory {
 
     const { state } = police;
     POLICE_FIELDS.putBack(state, m.police.fields);
+    for (const id of ecs.query(HelicopterComponent, ActiveComponent)) {
+      const h = ecs.requireComponent(id, HelicopterComponent);
+      HELICOPTER_FIELDS.putBack(h, m.helicopter.fields);
+      ecs.requireComponent(id, ActiveComponent).active = h.phase !== 'away';
+      const { x, y, z } = next.helicopter;
+      const s = Math.hypot(x - h.x, z - h.z) > PUT_ELSEWHERE_M ? 0 : t;
+      h.x = lerp(h.x, x, s);
+      h.y = lerp(h.y, y, s);
+      h.z = lerp(h.z, z, s);
+    }
     state.roadblock = m.police.roadblock;
     if (state.roadblock) state.roadblock.age = m.police.roadblockAge;
     state.escape = m.police.escape;

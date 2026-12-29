@@ -2,6 +2,7 @@ import { isPatrolNode, isTrafficNode, patrolWays, trafficWays } from './oneWay';
 import { ECSWorld, EntityId } from '@metro/shared';
 import {
   ActiveComponent,
+  HelicopterComponent,
   KinematicBodyComponent,
   PedestrianBrainComponent,
   PedestrianCompanionComponent,
@@ -95,6 +96,7 @@ export interface AgentVehicleLook {
 export interface AgentDresser {
   dressVehicle(ecs: ECSWorld, eid: EntityId, body: AgentPhysicsBody, look: AgentVehicleLook): void;
   dressPedestrian(ecs: ECSWorld, eid: EntityId, look: PedestrianLook, brain: PedestrianBrainComponent): void;
+  dressHelicopter(ecs: ECSWorld, eid: EntityId): void;
 }
 
 /**
@@ -121,6 +123,16 @@ export class EntityFactory {
     this.spawnCrowds();
     this.spawnCrosswalkPedestrians(roadGraph);
     this.spawnPoliceReserve(roadGraph);
+    this.spawnHelicopter();
+  }
+
+  /** One waits, switched off, for a chase hot enough. */
+  public spawnHelicopter(): EntityId | null {
+    if (this.population.police.length === 0) return null;
+    const eid = this.ecs.createEntity();
+    this.ecs.addComponent(eid, HelicopterComponent, new HelicopterComponent()).addComponent(eid, ActiveComponent, new ActiveComponent(false));
+    this.dresser?.dressHelicopter(this.ecs, eid);
+    return eid;
   }
 
   public spawnTraffic(roadGraph: CityRoadGraph): EntityId[] {

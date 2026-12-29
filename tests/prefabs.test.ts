@@ -37,7 +37,7 @@ function makeFactory(ecs: ECSWorld): EntityFactory {
   for (const look of populationPedestrianLooks(population)) pedestrianMeshes.set(pedestrianMeshKey(look), fakeMesh());
   return new EntityFactory(
     ecs,
-    createAgentDresser({ vehicleMeshes, shadowMesh: fakeMesh(), pedestrianMeshes, whiteTexture: {} as WebGLTexture }),
+    createAgentDresser({ vehicleMeshes, shadowMesh: fakeMesh(), helicopterMeshes: [], pedestrianMeshes, whiteTexture: {} as WebGLTexture }),
     population,
   );
 }

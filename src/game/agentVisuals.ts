@@ -49,6 +49,8 @@ export interface AgentLookAssets {
   /** Optional lazy mesh builder/uploader when streamed roamers spawn outside initial population specs. */
   resolveVehicleMesh?: (spec: VehicleArchetypeSpec) => GPUMesh;
   shadowMesh: GPUMesh;
+  /** The police helicopter's body, main rotor and tail rotor. */
+  helicopterMeshes: readonly GPUMesh[];
   /** One pedestrian mesh per build and colours, keyed by `pedestrianMeshKey` (see `populationPedestrianLooks`). */
   pedestrianMeshes: ReadonlyMap<string, GPUMesh>;
   whiteTexture: WebGLTexture;
@@ -99,6 +101,17 @@ export function createAgentDresser(assets: AgentLookAssets): AgentDresser {
       ecs
         .addComponent(eid, RenderableComponent, new RenderableComponent([item]))
         .addComponent(eid, PedestrianBodyComponent, new PedestrianBodyComponent(look.heightScale));
+    },
+    dressHelicopter(ecs: ECSWorld, eid: EntityId): void {
+      const items = assets.helicopterMeshes.map((mesh): RenderItem => ({
+        mesh,
+        texture: assets.whiteTexture,
+        worldMatrix: mat4.create(),
+        tint: [1, 1, 1, 1],
+        boundingCenter: vec3.create(),
+        boundingScale: 9,
+      }));
+      ecs.addComponent(eid, RenderableComponent, new RenderableComponent(items));
     },
   };
 }

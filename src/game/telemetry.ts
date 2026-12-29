@@ -4,6 +4,7 @@ import { ECSWorld } from '@metro/shared';
 import type { MixerVolumes } from './services/SettingsService';
 import {
   ActiveComponent,
+  HelicopterComponent,
   KinematicBodyComponent,
   PoliceBrainComponent,
   RivalBrainComponent,
@@ -58,7 +59,7 @@ export interface MinimapPeerPose {
 export interface MinimapAgentMarker {
   x: number;
   z: number;
-  kind: 'traffic' | 'police' | 'rival' | 'roamer' | 'train' | 'tail';
+  kind: 'traffic' | 'police' | 'rival' | 'roamer' | 'train' | 'tail' | 'helicopter';
   chasing?: boolean;
   /** In the race the player is in. */
   racing?: boolean;
@@ -289,6 +290,10 @@ export function collectMinimapMarkers(
     } else if (ecs.hasComponent(id, TrafficBrainComponent)) {
       aiMarkers.push({ x: position.x, z: position.z, kind: 'traffic' });
     }
+  }
+  for (const id of ecs.query(HelicopterComponent, ActiveComponent)) {
+    const { x, z } = ecs.requireComponent(id, HelicopterComponent);
+    if (ecs.requireComponent(id, ActiveComponent).active) aiMarkers.push({ x, z, kind: 'helicopter' });
   }
   return { remotePeers, aiMarkers };
 }

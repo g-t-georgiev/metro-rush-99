@@ -22,6 +22,7 @@ import { mirrorView } from '../game/mirrorLayout';
 import { RealtimeClient } from '../network/RealtimeClient';
 import {
   ActiveComponent,
+  HelicopterComponent,
   KinematicBodyComponent,
   PoliceBrainComponent,
   PlayerVehicleComponent,
@@ -39,6 +40,7 @@ import {
 import { MissionResource } from '@metro/sim/ecs/resources';
 import { beaconFlashes } from '@metro/sim/ecs/police/beacon';
 import { CAR_LAMPS } from '@metro/sim/game/content/carLamps';
+import { POLICE_TUNING } from '@metro/sim/game/content/policeTuning';
 import { stoppingInputs } from '../game/autoStop';
 import { beaconState } from '../game/carSignals';
 import type { CityWorld } from '../game/cityBuilder';
@@ -1163,6 +1165,16 @@ export class WebGLRenderSystem extends System {
 
     const carK = env.carLights;
     if (carK > 0.01) {
+      // The helicopter's searchlight, on whom it follows or round where it looks for them.
+      for (const id of world.query(HelicopterComponent, ActiveComponent)) {
+        const h = world.requireComponent(id, HelicopterComponent);
+        if (!world.requireComponent(id, ActiveComponent).active || (h.phase !== 'over' && h.phase !== 'searching')) continue;
+        const { reachM, cone, power } = POLICE_TUNING.helicopter.light;
+        const k = power * carK;
+        const [dx, dy, dz] = [h.aimX - h.x, h.aimY - h.y, h.aimZ - h.z];
+        const far = Math.hypot(dx, dy, dz) || 1;
+        lights.reserve(h.x, h.y - 1, h.z, reachM, k, k, k * 1.05, dx / far, dy / far, dz / far, cone);
+      }
       // Other cars' headlights: a spot ahead of each body (render items face -z).
       const cars = world.query(KinematicBodyComponent, RenderableComponent);
       for (let i = 0; i < cars.length; i++) {

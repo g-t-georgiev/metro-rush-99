@@ -175,18 +175,55 @@ const sections = {
     .strictObject({
       againSec: NonNegative.describe('seconds from one of them to the next'),
       fromM: Span.describe('they come from streets this far from the player, where they cannot be seen, m'),
+      startShare: NonNegative.describe('already going this many times as fast as the player, so they are not left behind at once; never slower than in catchUp'),
       units: z
         .array(
           z.strictObject({
             prefab: z.string().min(1).describe('a vehicle with the police role'),
             cars: perHeat(z.number().int().min(0).max(4)).describe('at most this many of them are out at a time, by heat'),
             speedFactor: Positive.describe('they chase this many times as fast as the other cops'),
+            offWayDeg: NonNegative.max(180).describe('it starts at least this many degrees off the way the player is going; 180 is right behind them'),
             place: z.enum(['behind', 'beside']).describe('near the player they take this place in the team, from a usual car if need be'),
           }),
         )
         .describe('the cars, each kind once'),
     })
     .describe('special police cars that only a hot chase brings out; not in escape missions'),
+  helicopter: z
+    .strictObject({
+      minHeat: Heat.describe('it comes from this heat on'),
+      fromM: Positive.describe('from this far behind the player, and it is gone once this far away again, m'),
+      approachM: Positive.describe('flying this high on the way, m'),
+      descendM: Positive.describe('it comes down this near its place, m'),
+      heightM: Positive.describe('to this far above the street, m'),
+      behindM: NonNegative.describe('its place is this far back on the way the player took, m'),
+      front: z
+        .strictObject({
+          aheadM: Positive.describe('this far ahead, m'),
+          heightM: Positive.describe('this far above the street, m'),
+          minMs: NonNegative.describe('of a player at least this fast, m/s'),
+        })
+        .describe('along a straight street it flies in front instead, where they see it'),
+      speedMs: Positive.describe('how fast it flies, m/s'),
+      accelMs2: Positive.describe('how quickly it gets there and slows down, m/s²'),
+      climbMs: Positive.describe('how fast it climbs and sinks, m/s'),
+      sightM: Positive.describe('it sees the player from this near, m, unless a raised road or a building is in the way'),
+      checkSec: Positive.describe('how often it looks'),
+      loseSec: Positive.describe('out of its view for this long and it has lost them'),
+      searchSec: Positive.describe('then it searches round the last place for this long and flies home'),
+      circleM: NonNegative.describe('its light goes round that place this far out, m'),
+      spotM: Positive.describe('and finds the player this near the light, m'),
+      staySec: Positive.describe('it flies home after this long anyway'),
+      restSec: NonNegative.describe('and does not come back for this long'),
+      light: z
+        .strictObject({
+          reachM: Positive.describe('how far it reaches, m'),
+          cone: Unit.describe('how narrow it is: the cosine of half its angle'),
+          power: NonNegative.describe('how bright it is'),
+        })
+        .describe('its searchlight, when cars have their lights on'),
+    })
+    .describe('the police helicopter, which tells all cops where the player is; not in escape and hiding missions'),
   wreck: z
     .strictObject({
       hitFactor: NonNegative.describe('how much a cop car suffers from hitting the player, times the speed of the hit'),
@@ -275,6 +312,7 @@ const TierNumbers = z.strictObject({
   nudge: sections.nudge.partial().optional(),
   catchUp: sections.catchUp.partial().optional(),
   reserve: sections.reserve.partial().optional(),
+  helicopter: sections.helicopter.partial().optional(),
   wreck: sections.wreck.partial().optional(),
   roadblock: sections.roadblock.partial().optional(),
   bust: sections.bust.partial().optional(),
@@ -332,6 +370,7 @@ function heatFaults(n: Numbers): { path: (string | number)[]; message: string }[
   const heats: [(string | number)[], number][] = [
     [['team', 'minHeat'], n.team.minHeat],
     [['chase', 'flank', 'minHeat'], n.chase.flank.minHeat],
+    [['helicopter', 'minHeat'], n.helicopter.minHeat],
     [['roadblock', 'minHeat'], n.roadblock.minHeat],
     ...n.roadblock.tighter.map((t, i): [(string | number)[], number] => [['roadblock', 'tighter', i, 'heat'], t.heat]),
   ];
