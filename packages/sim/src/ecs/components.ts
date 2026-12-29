@@ -314,6 +314,8 @@ export class ParkedCarComponent extends Component {
   /** Its place. */
   public x = 0;
   public z = 0;
+  /** And how full the curbs have to be for that to be taken (`CurbSpot.rank`). */
+  public rank = 0;
   /** Seconds until it pulls out, signaling; -1 when it stays. */
   public leavingSec = -1;
   /** It was hit and stands where that left it. */

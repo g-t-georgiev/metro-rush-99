@@ -306,20 +306,103 @@
       "additionalProperties": false,
       "description": "where drivers go"
     },
+    "moving": {
+      "type": "object",
+      "properties": {
+        "morning": {
+          "type": "number",
+          "minimum": 0
+        },
+        "noon": {
+          "type": "number",
+          "minimum": 0
+        },
+        "evening": {
+          "type": "number",
+          "minimum": 0
+        },
+        "night": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "morning",
+        "noon",
+        "evening",
+        "night"
+      ],
+      "additionalProperties": false,
+      "description": "moving cars by time of day, times the usual number; 1 is the usual, and there are never more than the level has. Each difficulty has a factor of its own on top (`cars.moving`)"
+    },
     "parked": {
       "type": "object",
       "properties": {
-        "cars": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 80,
-          "description": "parked cars around the player with the streets at their fullest; fewer with less traffic and on a slow device"
-        },
         "share": {
-          "type": "number",
-          "minimum": 0,
-          "maximum": 1,
-          "description": "of the places at the curb this share is ever taken"
+          "type": "object",
+          "properties": {
+            "morning": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "noon": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "evening": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "night": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          },
+          "required": [
+            "morning",
+            "noon",
+            "evening",
+            "night"
+          ],
+          "additionalProperties": false,
+          "description": "how full the curbs are by time of day: 0 is an empty curb, 1 every place taken. A higher number keeps the places of a lower one and adds more. Each difficulty has a factor of its own on top (`cars.parked`)"
+        },
+        "cars": {
+          "type": "object",
+          "properties": {
+            "morning": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 80
+            },
+            "noon": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 80
+            },
+            "evening": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 80
+            },
+            "night": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 80
+            }
+          },
+          "required": [
+            "morning",
+            "noon",
+            "evening",
+            "night"
+          ],
+          "additionalProperties": false,
+          "description": "and at most so many parked cars around the player at once, by time of day; with a higher share this has to go up as well. Fewer with less traffic and on a slow device"
         },
         "spacingM": {
           "type": "number",
@@ -462,8 +545,8 @@
         }
       },
       "required": [
-        "cars",
         "share",
+        "cars",
         "spacingM",
         "curbM",
         "freeM",
@@ -491,6 +574,7 @@
     "jam",
     "horn",
     "trips",
+    "moving",
     "parked"
   ],
   "additionalProperties": false,

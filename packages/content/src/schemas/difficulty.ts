@@ -24,6 +24,12 @@ export const DifficultyLevel = z.strictObject({
       signalSec: NonNegative.describe('they signal for this long before they move, s'),
     })
     .describe('how readily drivers make way for the player'),
+  cars: z
+    .strictObject({
+      parked: NonNegative.describe('times how full the curbs are at that time of day (street rules, `parked.share` and `parked.cars`)'),
+      moving: NonNegative.describe('times the number of moving cars at that time of day (street rules, `moving`)'),
+    })
+    .describe('how full the streets are; 1 is as the street rules say'),
   street: z
     .strictObject({
       topSpeed: Positive.describe('times their own speed'),

@@ -1,3 +1,4 @@
+import { fullestCurb } from '../streetFullness';
 import { runKey } from '../mission/stages';
 import { type RivalRank, rivalRanks } from '../raceSetup';
 import {
@@ -150,7 +151,7 @@ export function resolvePopulation(level: Level, catalog: ContentCatalog, theme?:
   if (short.length > 0) {
     // Numbers of their own here, too.
     const own = createRng(level.seed + PARKED_SEED);
-    for (const mood of dealMoods(STREET_RULES.parked.cars, own)) parked.push(driven(vehicle(pickWeighted(own, short).prefab), mood));
+    for (const mood of dealMoods(fullestCurb().cars, own)) parked.push(driven(vehicle(pickWeighted(own, short).prefab), mood));
   }
 
   const police: VehicleArchetypeSpec[] = [];

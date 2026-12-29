@@ -152,6 +152,10 @@ export const DifficultyTier = {
 } as const;
 export type DifficultyTier = ValueOf<typeof DifficultyTier>;
 export const DIFFICULTY_TIERS = valuesOf(DifficultyTier);
+
+export const TimeOfDay = { Morning: 'morning', Noon: 'noon', Evening: 'evening', Night: 'night' } as const;
+export type TimeOfDay = ValueOf<typeof TimeOfDay>;
+export const TIMES_OF_DAY = valuesOf(TimeOfDay);
 /** What a new player starts on. */
 export const DEFAULT_DIFFICULTY: DifficultyTier = DifficultyTier.Normal;
 

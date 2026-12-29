@@ -1,10 +1,14 @@
 import { describe, expect, test } from 'bun:test';
+import { MAX_PARKED_CARS } from '@metro/content';
 import { ActiveComponent, KinematicBodyComponent, ParkedCarComponent, SteeringComponent, TrafficBrainComponent } from '@metro/sim/ecs/components';
 import { clearCurb } from '@metro/sim/ecs/traffic/parkedCarSystem';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { getLevel } from '@metro/sim/game/content/levels';
+import { difficultyLevel } from '@metro/sim/game/content/difficulty';
 import { STREET_RULES } from '@metro/sim/game/content/streetRules';
 import { type CurbSpot, CurbSpots, missionPlaces } from '@metro/sim/game/curbSpots';
+import { curbFullness, fullestCurb, movingFullness } from '@metro/sim/game/streetFullness';
+import { computeDynamicTrafficQuota, isSpotVisibleToPlayer } from '@metro/sim/game/trafficBubble';
 import { closesStreets, noTraffic } from '@metro/sim/game/mission/blocks';
 import { followSpeedLimit } from '@metro/sim/game/trafficRules';
 import { noteParkedCar, parkedCarAt, type ReplayParkedKey } from '@metro/sim/sim/replayParkedCars';
@@ -82,6 +86,83 @@ describe('places at the curb', () => {
     const car = { x: 2, z: -12, headingRad: 0, speedMs: 0, halfLength: 2.2, halfWidth: 1 };
     expect(followSpeedLimit(me, [me, { ...car, parked: true }], 10)).toBe(10);
     expect(followSpeedLimit(me, [me, car], 10)).toBeLessThan(5);
+  });
+});
+
+describe('how full the streets are', () => {
+  const at = (share: number, cars: number) => {
+    const all = <T,>(v: T) => ({ morning: v, noon: v, evening: v, night: v });
+    return { ...RULES, share: all(share), cars: all(cars) };
+  };
+
+  test('a higher share keeps the places of a lower one and adds more', () => {
+    const sim = city('chicago');
+    const placesAt = (share: number) => {
+      const spots = new CurbSpots(sim.city, markers('chicago'), at(share, 40));
+      return new Set(spots.streets.flatMap((e) => spots.along(e).map((s) => `${s.from}>${s.to} ${s.x.toFixed(2)},${s.z.toFixed(2)}`)));
+    };
+    const [few, more] = [placesAt(0.1), placesAt(0.3)];
+    expect(few.size).toBeGreaterThan(100);
+    expect(more.size).toBeGreaterThan(few.size * 2);
+    for (const place of few) expect(more.has(place)).toBe(true);
+    expect(placesAt(0).size).toBe(0);
+  });
+
+  test('time of day and difficulty multiply, up to every place taken', () => {
+    const { cars } = difficultyLevel('hard');
+    const before = cars.parked;
+    try {
+      cars.parked = 2;
+      expect(curbFullness('night', 'hard', at(0.3, 30))).toEqual({ share: 0.6, cars: 60 });
+      expect(curbFullness('night', 'hard', at(0.8, 60))).toEqual({ share: 1, cars: MAX_PARKED_CARS });
+      expect(curbFullness('night', 'normal', at(0.3, 30))).toEqual({ share: 0.3, cars: 30 });
+      expect(fullestCurb(at(0.3, 30))).toEqual({ share: 0.6, cars: 60 });
+    } finally {
+      cars.parked = before;
+    }
+  });
+
+  test('with an emptier night cars leave out of sight, and the others stay where they are', () => {
+    const { share, cars } = RULES;
+    const before = { share: { ...share }, cars: { ...cars } };
+    try {
+      share.night = 0.08;
+      cars.night = 12;
+      const sim = newCity('midtown');
+      sim.leaveEvent();
+      sim.setPlayerInput(HOLD);
+      sim.setBubbleView(null, 'noon', 1);
+      sim.step(DT);
+      const day = new Map(standing(sim).map((c) => [c.id, `${c.car.x},${c.car.z}`]));
+      expect(day.size).toBeGreaterThan(20);
+      const { position } = sim.vehicle;
+      const seen = standing(sim).filter((c) => isSpotVisibleToPlayer(sim.city, null, position.x, position.z, c.car.x, c.car.z, []));
+      sim.setBubbleView(null, 'night', 1);
+      // Nobody looks at them for the first few steps, so what is gone after one step was one car at most.
+      sim.step(DT);
+      expect(standing(sim).length).toBeGreaterThanOrEqual(day.size - 1);
+      for (let i = 0; i < 5 * 60; i++) sim.step(DT);
+      const night = standing(sim);
+      expect(night.length).toBeLessThan(day.size);
+      for (const c of seen) expect(c.active.active).toBe(true);
+      const inSight = new Set(seen.map((c) => c.id));
+      for (const c of night) if (!inSight.has(c.id)) expect(c.car.rank).toBeLessThan(0.08);
+      // And they come back with the day.
+      sim.setBubbleView(null, 'noon', 1);
+      for (let i = 0; i < 20 * 60; i++) sim.step(DT);
+      expect(standing(sim).length).toBeGreaterThan(night.length);
+    } finally {
+      Object.assign(share, before.share);
+      Object.assign(cars, before.cars);
+    }
+  }, 30_000);
+
+  test('moving cars keep the numbers they had, and there are fewer at night', () => {
+    expect((['morning', 'noon', 'evening', 'night'] as const).map((t) => movingFullness(t, 'normal'))).toEqual([1.1, 1, 1.15, 0.58]);
+    const quota = (fullness: number) => computeDynamicTrafficQuota({ poolSize: 40, baseDensity: 0.75, zoneDensityFactor: 1, fullness, frameBudgetScale: 1, raceThinningFactor: 1 });
+    expect(quota(movingFullness('night', 'normal'))).toBeLessThan(quota(movingFullness('noon', 'normal')));
+    // Never more than there are, whatever the numbers say.
+    expect(quota(9)).toBe(40);
   });
 });
 

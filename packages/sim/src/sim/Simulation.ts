@@ -1,5 +1,5 @@
 import { runKey } from '../game/mission/stages';
-import { createRng, type ContentCatalog, type Level, type Theme } from '@metro/content';
+import { createRng, type ContentCatalog, type Level, type Theme, type TimeOfDay } from '@metro/content';
 import { ECSWorld, EntityId } from '@metro/shared';
 import { keepPedestriansOutOfWalls, PedestrianAISystem, RivalRaceSystem, TailTargetSystem, TrafficAISystem } from '../ecs/aiSystems';
 import { PedestrianClearSystem } from '../ecs/pedestrians/pedestrianClearSystem';
@@ -55,7 +55,7 @@ import { resetGateProgress } from '../game/raceGates';
 import { missionPlaces } from '../game/curbSpots';
 import { nearestRoadNode } from '../game/roadRoute';
 import { AgentDresser, EntityFactory } from '../game/prefabs';
-import type { BubbleTimeOfDay, VelocityCameraFrustum } from '../game/trafficBubble';
+import type { VelocityCameraFrustum } from '../game/trafficBubble';
 import { findVehicleSpec, getVehicleArchetype, VehicleArchetypeId, VehicleArchetypeSpec } from '../game/vehicles';
 import { CarPose, PlayerCar } from './playerCar';
 import {
@@ -270,7 +270,7 @@ export class Simulation {
   }
 
   /** Syncs camera frustum, time of day, and performance budget into the traffic & roamer bubble directors. */
-  public setBubbleView(frustum: VelocityCameraFrustum | null, timeOfDay: BubbleTimeOfDay, frameBudgetScale: number): void {
+  public setBubbleView(frustum: VelocityCameraFrustum | null, timeOfDay: TimeOfDay, frameBudgetScale: number): void {
     this.traffic.frustum = frustum;
     this.traffic.timeOfDay = timeOfDay;
     this.traffic.frameBudgetScale = frameBudgetScale;

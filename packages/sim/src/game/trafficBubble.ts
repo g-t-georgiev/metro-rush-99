@@ -160,23 +160,6 @@ export function isSpotVisibleToPlayer(
   return lineOfSightClear(cols, eyeX, eyeZ, x + sideX, z + sideZ) || lineOfSightClear(cols, eyeX, eyeZ, x - sideX, z - sideZ);
 }
 
-export type BubbleTimeOfDay = 'morning' | 'noon' | 'evening' | 'night';
-
-/** Rush-hour morning/evening bump vs quieter night streets. */
-export function timeOfDayTrafficMultiplier(tod: BubbleTimeOfDay): number {
-  switch (tod) {
-    case 'morning':
-      return 1.1;
-    case 'evening':
-      return 1.15;
-    case 'night':
-      return 0.58;
-    case 'noon':
-    default:
-      return 1.0;
-  }
-}
-
 /** Junctions near each square of the map, in their own order; asked for every step. */
 const zoneNodes = new WeakMap<object, Map<number, readonly number[]>>();
 const ZONE_CELL_M = 64;
@@ -239,7 +222,8 @@ export interface DynamicQuotaParams {
   poolSize: number;
   baseDensity: number;
   zoneDensityFactor: number;
-  timeOfDay: BubbleTimeOfDay;
+  /** Times the usual number, by time of day and difficulty (`movingFullness`). */
+  fullness: number;
   frameBudgetScale: number;
   raceThinningFactor: number;
 }
@@ -251,7 +235,7 @@ export function computeDynamicTrafficQuota(p: DynamicQuotaParams): number {
     p.poolSize *
     clamp(p.baseDensity, 0, 1) *
     p.zoneDensityFactor *
-    timeOfDayTrafficMultiplier(p.timeOfDay) *
+    p.fullness *
     clamp(p.frameBudgetScale, 0.35, 1) *
     p.raceThinningFactor;
   return clamp(Math.round(raw), 1, p.poolSize);

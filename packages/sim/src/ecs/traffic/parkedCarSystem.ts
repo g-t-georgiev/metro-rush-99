@@ -8,6 +8,7 @@ import { type CurbSpot, CurbSpots, type KeptClear } from '../../game/curbSpots';
 import { closesStreets, noTraffic } from '../../game/mission/blocks';
 import type { MissionDefinition } from '../../game/missions';
 import type { CityRoadEdge } from '../../game/roadNetwork';
+import { curbFullness } from '../../game/streetFullness';
 import { isSpotVisibleToPlayer } from '../../game/trafficBubble';
 import type { TrafficAISystem } from '../aiSystems';
 import { ActiveComponent, KinematicBodyComponent, ParkedCarComponent, PlayerVehicleComponent, PoliceBrainComponent, RouteFollowerComponent, SteeringComponent, TrafficBrainComponent } from '../components';
@@ -61,6 +62,8 @@ export class ParkedCarSystem extends System {
   private readonly way = { x: 0, z: -1 };
   /** The player was just put here: places fill up at once. */
   private fresh = true;
+  /** The share of places that is taken now. */
+  private share = 0;
   /** The race the player drew and is driving: its places are kept clear like those of the city's missions. */
   private ownRace: MissionDefinition | null = null;
   private nextLeaveSec = RULES.leave.everySec[0];
@@ -98,7 +101,10 @@ export class ParkedCarSystem extends System {
     const manager = world.getResource(MissionResource)?.manager;
     const mission = manager?.eventRunning ? manager.getCurrentMission() : null;
     const open = this.allowed && this.traffic.enabled && !(mission && (noTraffic(mission) || closesStreets(mission)));
-    const wanted = open ? Math.round(cars.length * Math.min(1, this.traffic.density * this.traffic.frameBudgetScale)) : 0;
+    // By time of day and difficulty. Where that changes, those in sight stay as they are.
+    const full = curbFullness(this.traffic.timeOfDay, this.traffic.difficulty);
+    this.share = full.share;
+    const wanted = open ? Math.round(Math.min(cars.length, full.cars) * Math.min(1, this.traffic.density * this.traffic.frameBudgetScale)) : 0;
 
     const { x: vx, z: vz } = player.velocity;
     const speed = Math.hypot(vx, vz);
@@ -124,13 +130,13 @@ export class ParkedCarSystem extends System {
     return ahead > 0 && Math.abs(dx * this.way.z - dz * this.way.x) < RULES.ahead.wideM ? far * RULES.ahead.counts : far;
   }
 
-  /** Takes one that is far off, was hit, or is one too many out of the streets, unseen. A different one is looked at each step. */
+  /** Takes one that is far off, was hit, stands where nobody does at this time, or is one too many out of the streets, unseen. A different one is looked at each step. */
   private clearOne(player: { x: number; z: number }, wanted: number, sees: (x: number, z: number) => boolean): void {
     const c = this.cars[this.look++ % this.cars.length];
     if (!c.active.active || !c.parked.parked) return;
     const { x, z } = c.kin.body.position;
     const standing = this.cars.reduce((n, o) => n + (o.active.active && o.parked.parked ? 1 : 0), 0);
-    if (this.farOff(player, x, z) < RULES.dropM && !c.parked.knocked && standing <= wanted) return;
+    if (this.farOff(player, x, z) < RULES.dropM && !c.parked.knocked && c.parked.rank < this.share && standing <= wanted) return;
     if (!sees(x, z)) c.active.active = false;
   }
 
@@ -168,7 +174,7 @@ export class ParkedCarSystem extends System {
     if (this.fresh) {
       // The nearest places first; not right beside the player.
       const near = spots.streets
-        .flatMap((e) => (this.mayReach(world, e, player) ? spots.along(e).map((s) => ({ s, far: this.farOff(player, s.x, s.z) })) : []))
+        .flatMap((e) => (this.mayReach(world, e, player) ? spots.along(e).filter((s) => s.rank < this.share).map((s) => ({ s, far: this.farOff(player, s.x, s.z) })) : []))
         .filter(({ s, far }) => far < RULES.fillM && Math.hypot(s.x - player.x, s.z - player.z) > FRESH_CLEAR_M)
         .sort((a, b) => a.far - b.far);
       for (const { s } of near) {
@@ -186,7 +192,7 @@ export class ParkedCarSystem extends System {
       const e = spots.streets[this.street];
       if (!this.mayReach(world, e, player)) continue;
       for (const s of spots.along(e)) {
-        if (this.farOff(player, s.x, s.z) > RULES.fillM || this.taken(world, s)) continue;
+        if (s.rank >= this.share || this.farOff(player, s.x, s.z) > RULES.fillM || this.taken(world, s)) continue;
         if (looks-- <= 0) return;
         if (sees(s.x, s.z)) continue;
         this.park(world, free.pop()!, s);
@@ -223,7 +229,7 @@ export class ParkedCarSystem extends System {
     body.headingRad = s.headingRad;
     body.stunTimer = 0;
     kin.capturePrev();
-    Object.assign(parked, { parked: true, x: s.x, z: s.z, leavingSec: -1, knocked: false, alarmSec: 0 });
+    Object.assign(parked, { parked: true, x: s.x, z: s.z, rank: s.rank, leavingSec: -1, knocked: false, alarmSec: 0 });
     const route = world.requireComponent(id, RouteFollowerComponent);
     Object.assign(route, { currentNodeId: s.from, targetNodeId: s.to, nextNodeId: -1, prevNodeId: -1 });
     route.laneOffset = this.traffic.laneOf(world.requireResource(CityResource).city, id, route);
