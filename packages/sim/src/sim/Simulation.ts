@@ -227,6 +227,7 @@ export class Simulation {
     this.bust = new PoliceBustSystem(this.police);
     this.recovery = new PoliceRecoverySystem(this.police);
     this.rivals = new RivalRaceSystem();
+    this.rivals.random = createRng(options.level.seed);
     this.roamers = new RoamerDirectorSystem();
     this.roamers.dresser = agentDresser;
     this.roamers.onPrefetchVehicle = options.onPrefetchVehicle ?? null;

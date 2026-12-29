@@ -27,6 +27,20 @@ export const RacerTuning = z.strictObject({
       mostCornering: Positive.describe('which together never come to more than this'),
       packM: Positive.describe('within this of another car they keep to lanes of their own, m'),
       packShare: Unit.describe('and this much of the way over to it when side by side'),
+      slip: z
+        .strictObject({
+          fromMs: Positive.describe('a bend counts if they have to slow down by this much for it, m/s,'),
+          apartM: Positive.describe('and the last one that did was this far back, m'),
+          pressedM: Positive.describe('someone this near behind them, m,'),
+          pressedTimes: Positive.min(1).describe('makes it this many times as likely'),
+          lateBy: Positive.min(1).max(1.5).describe('they come in this many times too fast,'),
+          lateSec: Positive.describe('for this long, s,'),
+          wideM: NonNegative.describe('this far to the outside, m,'),
+          lostBy: Positive.max(1).describe('and then do only this much of the speed the bend allows, and no more than they got down to,'),
+          leastMs: Positive.describe('but not under this, m/s,'),
+          lostSec: Positive.describe('for this long once they stop slowing down, s'),
+        })
+        .describe('getting a bend wrong; how often is up to the character'),
     })
     .describe('rivals in a race; how good they are is up to the difficulty'),
   rollOut: z
