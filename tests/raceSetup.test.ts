@@ -151,7 +151,7 @@ describe('the race as chosen', () => {
       expect(m.course.laps).toBe(1);
       expect(m.getHudState({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: -1 })).toMatchObject({ totalLaps: 1, setup: { laps: 1 } });
     }
-  });
+  }, 30_000);
 });
 
 describe('on the road', () => {

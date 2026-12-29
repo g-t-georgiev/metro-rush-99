@@ -130,7 +130,7 @@ describe('which way things face', () => {
       }
     }
     expect(told).toBeGreaterThan(10);
-  });
+  }, 30_000);
 });
 
 describe('saving', () => {

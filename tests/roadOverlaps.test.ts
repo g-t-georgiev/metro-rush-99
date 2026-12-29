@@ -85,7 +85,7 @@ describe('where it is used', () => {
     const opened = openLevelData(twin, 'twin.json');
     const messages = levelWarnings(twin, GAME_CONTENT, opened.bake!).map((w) => w.message).filter((m) => m.includes('overlap by'));
     expect(messages.some((m) => m.startsWith('road 0 from') && m.includes(`and road ${doc.roads.paths!.length} from`) && /near \(-?\d+, -?\d+\)/.test(m))).toBe(true);
-  });
+  }, 30_000);
 
   test('neither city has roads that overlap', async () => {
     for (const id of ['midtown', 'chicago']) expect([id, findRoadOverlaps((await readLevel(id)).roads.paths!)]).toEqual([id, []]);

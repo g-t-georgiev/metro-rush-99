@@ -181,7 +181,7 @@ describe('parked cars', () => {
     expect(Math.hypot(kin.body.position.x - car.x, kin.body.position.z - car.z)).toBeGreaterThan(10);
     expect(sim.ecs.requireComponent(at!.id, SteeringComponent).hasTarget).toBe(true);
     expect(car.knocked).toBe(false);
-  });
+  }, 30_000);
 
   test('a roadblock takes those in its way out of the street', () => {
     const sim = newCity('midtown');

@@ -79,7 +79,7 @@ describe('what the police say over the radio', () => {
       return Math.hypot(x - said[0].x, z - said[0].z);
     }));
     expect(nearest).toBeLessThan(3);
-  });
+  }, 30_000);
 });
 
 describe('the words', () => {

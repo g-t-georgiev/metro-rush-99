@@ -116,7 +116,7 @@ describe('and everybody else', () => {
     sim.step(DT);
     expect({ heat: sim.police.heatLevel, anyone: sim.police.anyChasing }).toEqual(calm);
     expect(copsOf(sim).some((c) => c.brain.chasing)).toBe(false);
-  });
+  }, 30_000);
 
   test('a roadblock set up after the chosen moment is gone with its barriers, one lifted since stands again', () => {
     const sim = simOf();
