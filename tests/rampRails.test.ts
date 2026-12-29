@@ -13,6 +13,8 @@ import { getVehicleArchetype } from '@metro/sim/game/vehicles';
 import { PlayerCar } from '@metro/sim/sim/playerCar';
 
 const DT = 1 / 60;
+/** Each city is baked once for the whole file; nothing here changes a bake. */
+const BAKES = { midtown: bakeLevel(getLevel('midtown'), GAME_CONTENT), chicago: bakeLevel(getLevel('chicago'), GAME_CONTENT) };
 const kestrel = () => new RaycastVehicle(0, 0.65, 0, 0, vehicleConfigFromSpec(getVehicleArchetype('kestrel_gt')));
 
 /** Metres of raised road edge that may lack a rail. */
@@ -24,9 +26,9 @@ const BUS_SIDE_M = 1.55;
 /** Rails across the outermost strip of a road, where no lane is (23 and 29 before wide roads came in for narrow ones): they may only get fewer. */
 const ACROSS_THE_EDGE: Record<string, number> = { midtown: 3, chicago: 0 };
 
-for (const id of ['midtown', 'chicago']) {
+for (const id of ['midtown', 'chicago'] as const) {
   describe(`the rails of ${id}'s raised roads`, () => {
-    const bake = bakeLevel(getLevel(id), GAME_CONTENT);
+    const bake = BAKES[id];
     const { nodes, edges = [] } = bake.roadGraph;
 
     test('neither they nor a signal post stand in the way from one road through a junction onto the next', () => {
@@ -357,7 +359,7 @@ function distanceToOutline(outline: ReadonlyArray<{ x: number; z: number }>, x: 
 }
 
 test('the barriers of the bridges over water in Chicago keep cars out of it', () => {
-  const bake = bakeLevel(getLevel('chicago'), GAME_CONTENT);
+  const bake = BAKES.chicago;
   const city = createCitySim(bake);
   expect(bake.waterBridges.length).toBeGreaterThan(0);
   for (const b of bake.waterBridges) {
@@ -408,7 +410,7 @@ describe('a crash barrier', () => {
   });
 
   test('ending in the ramp near (-831, -675) in Chicago does not stop a car', () => {
-    const bake = bakeLevel(getLevel('chicago'), GAME_CONTENT);
+    const bake = BAKES.chicago;
     const v = kestrel();
     const car = new PlayerCar(v, createCitySim(bake));
     // Coming down past the junction, slanting towards the edge.
@@ -461,7 +463,7 @@ describe('a crash barrier', () => {
 
   test('beside another raised road does not lead a car down onto it (near (-261, 1731) in Chicago)', () => {
     const v = kestrel();
-    const bake = bakeLevel(getLevel('chicago'), GAME_CONTENT);
+    const bake = BAKES.chicago;
     const { nodes, edges = [] } = bake.roadGraph;
     const car = new PlayerCar(v, createCitySim(bake));
     v.reset(-285, 7.62, 1734.7, -Math.PI / 2);
@@ -479,7 +481,7 @@ describe('a crash barrier', () => {
     ['midtown', -372, -539.6, -4, 0.5],
     ['chicago', -1470.9, -1360.5, 2, 9],
   ] as const)('is not needed where two ramps lie side by side: %s, crossing over never puts a car inside one', (id, x, z, dirX, dirZ) => {
-    const bake = bakeLevel(getLevel(id), GAME_CONTENT);
+    const bake = BAKES[id];
     const { nodes, edges = [] } = bake.roadGraph;
     const v = kestrel();
     const car = new PlayerCar(v, createCitySim(bake));
