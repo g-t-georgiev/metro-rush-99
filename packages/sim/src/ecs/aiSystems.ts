@@ -943,6 +943,8 @@ export class TrafficAISystem extends System {
       // Not up on a deck, nor where the other lane is too narrow.
       const onElevated = (curNode.y ?? 0) > 0.3 || (tgtNode.y ?? 0) > 0.3;
       const mayGoRound = !onElevated && (edge === undefined || edge.halfWidth >= 6.5);
+      // No further over than the middle of the other half, which is nearer on a narrow street.
+      const overM = Math.min(profile.swerve.offsetM, route.laneOffset + (edge?.halfWidth ?? Infinity) / 2);
       let playerBlocking = false;
       const roomToPass = ROOM_TO_PASS_M + (body.halfLength ?? body.radius * 1.15) + player.config.halfLength;
       const lookM = Math.max(14, roomToPass + 3);
@@ -1043,12 +1045,13 @@ export class TrafficAISystem extends System {
         (blockedBy === 'player' && Math.hypot(player.velocity.x, player.velocity.z) < 1.5) || blockedBy === 'traffic';
       brain.stuckSec = blockerStill && brain.swerveTimer === 0 && brain.yieldTimer === 0 ? brain.stuckSec + ctx.dt : 0;
       const toStop = toJunction - stopM;
+      // Whoever has had enough goes round at a green light even if it is only back in its lane in the junction.
       const patienceSec = blockedBy === 'traffic' ? profile.swerve.afterTrafficSec : toStop < NEAR_JUNCTION_M ? profile.swerve.afterGreenSec : profile.swerve.afterPlayerSec;
       if (
         mayGoRound &&
         (blockedBy === 'player' || blockedBy === 'traffic') &&
         brain.stuckSec >= patienceSec &&
-        this.canGoRound(selfObs, segUx, segUz, player, toStop, lookM, profile.swerve)
+        this.canGoRound(selfObs, segUx, segUz, player, light === 'green' && brain.stuckSec >= profile.swerve.fedUpSec ? toJunction : toStop, lookM, { ...profile.swerve, offsetM: overM })
       ) {
         brain.swerveTimer = profile.swerve.durationSec;
         brain.stuckSec = 0;
@@ -1071,7 +1074,7 @@ export class TrafficAISystem extends System {
       if (brain.swerveTimer > 0) {
         brain.swerveTimer = Math.max(0, brain.swerveTimer - ctx.dt);
         // Aim a little ahead along the road, one lane to the left of the car's own.
-        const lateral = route.laneOffset - profile.swerve.offsetM;
+        const lateral = route.laneOffset - overM;
         const pass = Math.min(
           signalSpeedLimit(light, toJunction, postedCruise, stopM, speedNow),
           postedCruise * profile.swerve.speedFactor,

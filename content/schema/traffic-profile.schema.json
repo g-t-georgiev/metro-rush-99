@@ -165,7 +165,12 @@
         "offsetM": {
           "type": "number",
           "exclusiveMinimum": 0,
-          "description": "how far left of its lane it pulls out, m"
+          "description": "how far left of its lane it pulls out, m; on a narrower street only to the middle of the other half"
+        },
+        "fedUpSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "it goes round only where it is back in its lane before the stop line; after this long, s, at a green light also nearer to the junction"
         }
       },
       "required": [
@@ -174,7 +179,8 @@
         "afterTrafficSec",
         "durationSec",
         "speedFactor",
-        "offsetM"
+        "offsetM",
+        "fedUpSec"
       ],
       "additionalProperties": false
     },

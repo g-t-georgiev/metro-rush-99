@@ -30,7 +30,8 @@
     "afterTrafficSec": 5,
     "durationSec": 3.2,
     "speedFactor": 0.5,
-    "offsetM": 8.4
+    "offsetM": 8.4,
+    "fedUpSec": 10
   },
   "honk": {
     "pitch": 1,
