@@ -863,7 +863,7 @@ export class WebGLRenderSystem extends System {
       const squashZ = 1 - (dl[0] + dl[1]) * 0.04;
       const squashX = 1 - (dl[2] + dl[3]) * 0.035;
       vec3.set(car.bodyNode.scale, squashX, 1, squashZ);
-      quat.fromEulerYXZ(car.bodyNode.rotation, 0, car.vehicle.visualPitch, car.vehicle.visualRoll);
+      quat.fromEulerYXZ(car.bodyNode.rotation, 0, car.vehicle.visualPitch + car.leanPitch, car.vehicle.visualRoll + car.leanRoll);
 
       const syncDeform = (item: RenderItem): void => {
         if (!item.deform) item.deform = [dl[0], dl[1], dl[2], dl[3]];
@@ -979,6 +979,7 @@ export class WebGLRenderSystem extends System {
           }
         }
         for (let wIdx = 0; wIdx < 4; wIdx++) {
+          if (wIdx === car.lostWheel) continue;
           const wm = car.wheelNodes[wIdx].worldMatrix;
           vec3.set(car.wheelRenderItems[wIdx].boundingCenter, wm[12], wm[13], wm[14]);
           items.push(car.wheelRenderItems[wIdx]);
@@ -1099,6 +1100,7 @@ export class WebGLRenderSystem extends System {
           ? 1
           : 0;
       for (let r = 0; r < remote.renderItems.length; r++) {
+        if (r - 1 === remote.lostWheel) continue;
         const rItem = remote.renderItems[r];
         rItem.tint[3] = alpha;
         rItem.castShadow = castShadow;

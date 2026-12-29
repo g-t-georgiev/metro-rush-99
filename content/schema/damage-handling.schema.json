@@ -1,0 +1,147 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "format": {
+      "type": "string",
+      "const": "metro-rush/damage-handling"
+    },
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+    },
+    "pull": {
+      "type": "object",
+      "properties": {
+        "fromDent": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "one side has to be dented this much more than the other (0..1);"
+        },
+        "fullDent": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "all of the pull from this much more"
+        },
+        "steer": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.2,
+          "description": "all of it is this share of full lock; the player holds against it"
+        },
+        "fromMs": {
+          "type": "number",
+          "minimum": 0,
+          "description": "none of it at this speed or slower, m/s,"
+        },
+        "fullMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "and all of it from this speed, m/s"
+        }
+      },
+      "required": [
+        "fromDent",
+        "fullDent",
+        "steer",
+        "fromMs",
+        "fullMs"
+      ],
+      "additionalProperties": false,
+      "description": "a car dented on one side pulls to that side"
+    },
+    "lostWheel": {
+      "type": "object",
+      "properties": {
+        "dropM": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.3,
+          "description": "the car leans this much onto the corner without a wheel, m"
+        },
+        "keepShare": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "the wheel goes on with this share of the car's speed,"
+        },
+        "outMs": {
+          "type": "number",
+          "minimum": 0,
+          "description": "this fast away from its side, m/s,"
+        },
+        "upMs": {
+          "type": "number",
+          "minimum": 0,
+          "description": "and this fast upward, m/s"
+        },
+        "bounce": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "off the ground and walls it comes back with this share of its speed"
+        },
+        "slowMs2": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "rolling, it slows down by this much, m/s²,"
+        },
+        "fallMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "and slower than this it falls over, m/s"
+        },
+        "rollSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 15,
+          "description": "after this long at most it lies still, s"
+        },
+        "staySec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "and after this long, counted from the wreck, it is gone, s"
+        },
+        "most": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12,
+          "description": "at most this many lie about; then the oldest goes"
+        }
+      },
+      "required": [
+        "dropM",
+        "keepShare",
+        "outMs",
+        "upMs",
+        "bounce",
+        "slowMs2",
+        "fallMs",
+        "rollSec",
+        "staySec",
+        "most"
+      ],
+      "additionalProperties": false,
+      "description": "a wrecked car loses the wheel at its worst corner until it is repaired; only looks"
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "id",
+    "pull",
+    "lostWheel"
+  ],
+  "additionalProperties": false,
+  "title": "metro-rush/damage-handling"
+}

@@ -6,6 +6,7 @@ import c_catalog_characters_hothead from '../../../../../content/catalog/charact
 import c_catalog_characters_precise from '../../../../../content/catalog/characters/precise.json';
 import c_catalog_characters_sprinter from '../../../../../content/catalog/characters/sprinter.json';
 import c_catalog_characters_steady from '../../../../../content/catalog/characters/steady.json';
+import c_catalog_damage_default from '../../../../../content/catalog/damage/default.json';
 import c_catalog_difficulty_easy from '../../../../../content/catalog/difficulty/easy.json';
 import c_catalog_difficulty_hard from '../../../../../content/catalog/difficulty/hard.json';
 import c_catalog_difficulty_normal from '../../../../../content/catalog/difficulty/normal.json';
@@ -132,6 +133,7 @@ export const CONTENT_FILES: readonly ContentFile[] = [
   { source: 'catalog/characters/precise.json', data: c_catalog_characters_precise },
   { source: 'catalog/characters/sprinter.json', data: c_catalog_characters_sprinter },
   { source: 'catalog/characters/steady.json', data: c_catalog_characters_steady },
+  { source: 'catalog/damage/default.json', data: c_catalog_damage_default },
   { source: 'catalog/difficulty/easy.json', data: c_catalog_difficulty_easy },
   { source: 'catalog/difficulty/hard.json', data: c_catalog_difficulty_hard },
   { source: 'catalog/difficulty/normal.json', data: c_catalog_difficulty_normal },

@@ -1,4 +1,5 @@
 import {
+  DRIVE_RULES,
   GHOST_SAMPLE_STEPS,
   GhostTrackDTO,
   isRaceMission,
@@ -56,6 +57,9 @@ export class GhostSampler {
   }
 }
 
+/** Why a run driven before an update is not posted, in the player's words. */
+export const OUTDATED_RUN = 'the game was updated after this run, so it can no longer be checked; your best on this device is kept';
+
 const fail = (reason: string): ReplayResult => ({ ok: false, reason });
 
 /**
@@ -67,6 +71,12 @@ const fail = (reason: string): ReplayResult => ({ ok: false, reason });
  * The poses on the way make the ghost.
  */
 export function replayRun(rec: RunRecordingDTO, level: ReplayLevel): ReplayResult {
+  const result = driveAgain(rec, level);
+  // Most old runs still hold up; one that does not is no fault of its driver.
+  return result.ok || rec.rules === DRIVE_RULES ? result : fail(OUTDATED_RUN);
+}
+
+function driveAgain(rec: RunRecordingDTO, level: ReplayLevel): ReplayResult {
   const mission = level.missions.find((m) => m.id === rec.missionId);
   if (!mission || !isRaceMission(mission)) return fail('Not a race on this level');
   if (!isKnownVehicleId(rec.vehicleId)) return fail('Unknown car');

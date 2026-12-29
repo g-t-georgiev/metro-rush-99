@@ -61,6 +61,8 @@ import { BOOST_LOOK } from './content/boostLook';
 import { RIVAL_LOOK, SPOTTED_LOOK } from './content/spottedLook';
 import { ROAD_SPRAY } from './content/roadSpray';
 import { RoadSpray } from './roadSpray';
+import { LostWheelSystem } from '../ecs/lostWheelSystem';
+import { DAMAGE_HANDLING } from '@metro/sim/game/content/damageHandling';
 import { remoteLeads } from './remoteLeads';
 import { SlipstreamWind } from './slipstreamWind';
 import { clearShare } from './replayView';
@@ -153,6 +155,7 @@ export class GameWorld {
   private readonly textures: ProceduralTextureSet;
   private readonly loop: FixedTimestepLoop;
   private readonly boostLook: BoostLookSystem;
+  private readonly lostWheels: LostWheelSystem;
   private readonly spottedLook = new SpottedLookSystem();
   private readonly roadSpray = new RoadSpray(ROAD_SPRAY);
   private readonly wind = new SlipstreamWind(BOOST_LOOK.slipstream.streaks);
@@ -528,6 +531,18 @@ export class GameWorld {
       .addComponent(playerEntity, CameraRigComponent, new CameraRigComponent(this.chaseCam));
 
     // Client systems around the sim's: input first, networking after the mission, then drawing.
+    this.lostWheels = new LostWheelSystem(
+      () => this.sim.city,
+      { mesh: this.wheelMeshes.get('kestrel_gt')!, radiusM: getVehicleArchetype('kestrel_gt').wheelRadius, texture: this.textures.white },
+      DAMAGE_HANDLING.lostWheel,
+      {
+        broke: ({ x, y, z }) => {
+          this.particles.spawnSparks(x, y, z, 10);
+          this.audio.playSmash({ x, y, z });
+        },
+        scrapes: ({ x, y, z }) => this.particles.spawnSparks(x, y, z, 1),
+      },
+    );
     this.boostLook = new BoostLookSystem(this.renderer.speedBlur, BOOST_LOOK);
     this.renderSystem = new WebGLRenderSystem(
       this.renderer,
@@ -609,6 +624,7 @@ export class GameWorld {
       .addRenderSystem(new AgentVisualSyncSystem())
       .addRenderSystem(new PoliceLightsSystem())
       .addRenderSystem(new HelicopterLookSystem())
+      .addRenderSystem(this.lostWheels)
       .addRenderSystem(this.playerSignals)
       .addRenderSystem(this.boostLook)
       .addRenderSystem(this.spottedLook)
@@ -1352,6 +1368,7 @@ export class GameWorld {
     }
 
     this.replayPlayer = new RaceReplayPlayer(recording);
+    this.lostWheels.clear();
     this.replayPlayer.seek(0);
     this.replayPlayer.playing = true;
     this.replayPlayer.playbackSpeed = 1;
@@ -1442,6 +1459,8 @@ export class GameWorld {
     this.renderer.brakingIntensity = this.preReplayBrakingIntensity;
 
     this.replayPlayer = null;
+    this.lostWheels.clear();
+    this.lostWheels.playerInReplay = null;
     this.sim.replayRecordingSuspended = false;
     this.snapCamera();
     this.emitTelemetry();
@@ -1654,8 +1673,9 @@ export class GameWorld {
   }
 
 
-  /** Mist behind the cars, for this much time played (below 0: played back). */
+  /** Mist behind the cars and wheels off wrecks, for this much time played (below 0: played back). */
   private stepSpray(dt: number): void {
+    this.lostWheels.step(dt);
     this.roadSpray.step(this.ecs, dt, { eye: this.camera.position, raining: this.settings.get().weather === 'rain', surfaceAt: this.sim.city.getSurfaceAt });
     this.renderer.mist.load(this.roadSpray.puffs);
   }
@@ -2223,6 +2243,7 @@ export class GameWorld {
       this.vehicle.deformLevels[1] = pPose.deformLevels[1];
       this.vehicle.deformLevels[2] = pPose.deformLevels[2];
       this.vehicle.deformLevels[3] = pPose.deformLevels[3];
+      this.lostWheels.playerInReplay = rp.isWrecked(0);
       this.vehicle.detachedParts.frontBumper = pPose.detachedFrontBumper;
       this.vehicle.detachedParts.rearBumper = pPose.detachedRearBumper;
       this.vehicle.detachedParts.spoiler = pPose.detachedSpoiler;

@@ -242,6 +242,7 @@ export const ContentFormat = {
   SpottedLook: 'metro-rush/spotted-look',
   RoadSpray: 'metro-rush/road-spray',
   Slipstream: 'metro-rush/slipstream',
+  DamageHandling: 'metro-rush/damage-handling',
 } as const;
 export type ContentFormat = ValueOf<typeof ContentFormat>;
 export const CONTENT_FORMATS = valuesOf(ContentFormat);

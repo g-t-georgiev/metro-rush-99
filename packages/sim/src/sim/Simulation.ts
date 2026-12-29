@@ -866,11 +866,11 @@ export class Simulation {
   private recordReplayWrecks(): void {
     this.replaySlotEntities.forEach((eid, slot) => {
       if (eid === null || !this.ecs.hasEntity(eid)) return;
-      const wrecked = this.ecs.getComponent(eid, PoliceBrainComponent)?.wrecked ?? false;
+      const wrecked = slot === 0 ? this.vehicle.disabledTimer > 0 : (this.ecs.getComponent(eid, PoliceBrainComponent)?.wrecked ?? false);
       if (wrecked === this.replayWrecks.has(slot)) return;
       if (wrecked) this.replayWrecks.add(slot);
       else this.replayWrecks.delete(slot);
-      const { x, y, z } = this.ecs.requireComponent(eid, KinematicBodyComponent).body.position;
+      const { x, y, z } = slot === 0 ? this.vehicle.position : this.ecs.requireComponent(eid, KinematicBodyComponent).body.position;
       this.raceReplay.recordEvent(this.elapsedTime, wrecked ? 'wrecked' : 'repaired', slot, x, y, z);
     });
   }

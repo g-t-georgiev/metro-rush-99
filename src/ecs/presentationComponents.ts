@@ -48,6 +48,10 @@ export class PlayerVisualComponent extends Component {
   public arrowVisible = false;
   /** Where this car's wheels are drawn; null draws them where the physics has them. */
   public wheelLayout: WheelLayout | null = null;
+  /** The wheel a wreck lost (0..3), and how it leans on that corner (`LostWheelSystem`). */
+  public lostWheel: number | null = null;
+  public leanPitch = 0;
+  public leanRoll = 0;
 
   constructor(
     vehicle: RaycastVehicle,
@@ -100,6 +104,8 @@ export class RemoteVehicleComponent extends Component {
   public headlightsKnown = false;
   /** Broken down for good: every lamp is out. */
   public wrecked = false;
+  /** The wheel a wreck lost (0..3). */
+  public lostWheel: number | null = null;
   /** Its police roof bar flashes (a cop in a replay). */
   public beaconOn = false;
   public remoteGhosted = false;

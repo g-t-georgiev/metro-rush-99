@@ -9,6 +9,8 @@ export interface MeshData {
   /** The lamp each vertex belongs to (`LampKind`); left out of a mesh without lamps. */
   lamps?: Float32Array;
   indices: Uint16Array;
+  /** On a car with its four wheels baked in: the indices of each, at the end. */
+  wheelIndices?: number;
   boundingRadius: number;
 }
 
