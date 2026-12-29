@@ -7,7 +7,7 @@ import { isSpotVisibleToPlayer, type VelocityCameraFrustum } from '../../game/tr
 import type { TrackRibbon } from '../../sim/racingLine';
 import { putCar } from '../putCar';
 
-const { lost: LOST } = RACER_TUNING.race;
+const { lost: LOST, detour: DETOUR } = RACER_TUNING.race;
 /** Raised roads are looked for up to this height, m. */
 const ABOVE_M = 30;
 
@@ -17,6 +17,15 @@ export function noteGain(r: RivalBrainComponent, doneM: number, dt: number): voi
     r.gainedM = doneM;
     r.noGainSec = 0;
   } else r.noGainSec += dt;
+}
+
+/** One on its way back by road gets on as long as it drives, for so long at most: the line may lead away from it. */
+export function noteDetour(r: RivalBrainComponent, x: number, z: number, dt: number): void {
+  r.detourSec += dt;
+  if (r.detourSec > DETOUR.mostSec || Math.hypot(x - r.movedX, z - r.movedZ) < LOST.gainM) return;
+  r.movedX = x;
+  r.movedZ = z;
+  r.noGainSec = 0;
 }
 
 /**

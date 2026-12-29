@@ -32,7 +32,7 @@ import { crossesWater, leavesUnseen, RIVAL_REPLAN_DISTANCE, RIVAL_WAYPOINT_RADIU
 import { ActiveComponent, KinematicBodyComponent, PedestrianBrainComponent, PlayerVehicleComponent, RivalBrainComponent, SteeringComponent } from '../components';
 import { RACER_TUNING } from '../../game/content/racerTuning';
 import { CityResource, MissionResource } from '../resources';
-import { noteGain, RivalRecovery } from './rivalRecovery';
+import { noteDetour, noteGain, RivalRecovery } from './rivalRecovery';
 import { BendSlips } from './bendSlips';
 import { type BoxedCar as RaceCar, keepStandoff } from './standoff';
 import { oncomingLimit, type OnLine, turnQueueLimit } from './raceManners';
@@ -530,11 +530,13 @@ export class RivalRaceSystem extends System {
     if (!r.detour) {
       if (r.noGainSec < RACE.detour.afterSec) return false;
       r.detour = true;
-      r.detourX = x;
-      r.detourZ = z;
+      r.detourX = r.movedX = x;
+      r.detourZ = r.movedZ = z;
+      r.detourSec = 0;
       r.wedges = 1;
       r.routeKey = -1;
     }
+    noteDetour(r, x, z, dt);
     const { tx, tz } = ribbon.samples[proj.sampleIndex];
     const along = -Math.sin(body.headingRad) * tx - Math.cos(body.headingRad) * tz;
     const away = Math.hypot(x - r.detourX, z - r.detourZ) > RACE.detour.awayM;

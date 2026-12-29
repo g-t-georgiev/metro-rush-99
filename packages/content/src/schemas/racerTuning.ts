@@ -81,7 +81,8 @@ export const RacerTuning = z.strictObject({
         .strictObject({
           afterSec: Positive.describe('one that has got no further for this long, s, drives to its next checkpoint by road,'),
           awayM: Positive.describe('until it is this far from there, m,'),
-          onLineM: Positive.describe('and this near to the race line again, m'),
+          onLineM: Positive.describe('and this near to the race line again, m,'),
+          mostSec: Positive.describe('but if it takes longer than this, s, it counts as lost'),
         })
         .describe('pushed off the line, or below it'),
       lost: z

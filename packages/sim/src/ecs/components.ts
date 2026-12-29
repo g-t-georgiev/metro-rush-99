@@ -538,6 +538,10 @@ export class RivalBrainComponent extends Component implements GateProgress, Rout
   public detour = false;
   public detourX = 0;
   public detourZ = 0;
+  /** For how long, s, and where it last got on. */
+  public detourSec = 0;
+  public movedX = 0;
+  public movedZ = 0;
   /** Which lap/checkpoint `route` was planned for; -1 forces a replan. */
   public routeKey = -1;
   /** Assigned normalized multi-line corridor fraction (-0.36..+0.36) so packs race side-by-side cleanly. */

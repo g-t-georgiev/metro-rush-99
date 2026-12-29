@@ -31,7 +31,7 @@
     "slip": {"fromMs": 5, "apartM": 60, "pressedM": 16, "pressedTimes": 1.8, "lateBy": 1.15, "lateSec": 0.8, "wideM": 3, "lostBy": 0.8, "leastMs": 7, "lostSec": 1.6},
     "turnQueue": {"fromM": 30, "gapM": 3},
     "oncoming": {"lookSec": 2.2, "roomM": 0.5, "leastMs": 4},
-    "detour": {"afterSec": 4, "awayM": 25, "onLineM": 5},
+    "detour": {"afterSec": 4, "awayM": 25, "onLineM": 5, "mostSec": 60},
     "lost": {"gainM": 15, "afterSec": 9, "againSec": 2, "clearM": 12, "speedMs": 8}
   },
   "rollOut": {"firstM": 85, "gapM": 11, "endM": 6, "speedMs": 14, "brakeMs2": 3},

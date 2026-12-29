@@ -431,13 +431,19 @@
             "onLineM": {
               "type": "number",
               "exclusiveMinimum": 0,
-              "description": "and this near to the race line again, m"
+              "description": "and this near to the race line again, m,"
+            },
+            "mostSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "but if it takes longer than this, s, it counts as lost"
             }
           },
           "required": [
             "afterSec",
             "awayM",
-            "onLineM"
+            "onLineM",
+            "mostSec"
           ],
           "additionalProperties": false,
           "description": "pushed off the line, or below it"
