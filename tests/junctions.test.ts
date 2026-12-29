@@ -31,6 +31,26 @@ describe.each(['midtown', 'chicago'])('junctions of %s', (id) => {
     expect(unseen).toEqual([]);
   });
 
+  test('every road drivers wait on has a light facing them, and no light faces a road that traffic only leaves by', () => {
+    const facing = Math.cos((40 * Math.PI) / 180);
+    const unlit: string[] = [];
+    const away: string[] = [];
+    let lights = 0;
+    for (const node of nodes) {
+      if (!isSignalized(node)) continue;
+      const heads = bake.signalHeads.filter((h) => h.node === node);
+      const waysIn = (roads.get(node.id) ?? []).filter((r) => !(r.edge.oneWay && r.edge.a === node.id));
+      const faces = (h: (typeof heads)[number], r: (typeof waysIn)[number]) => Math.sin(h.yawRad!) * r.ux + Math.cos(h.yawRad!) * r.uz > facing;
+      const at = `(${Math.round(node.x)}, ${Math.round(node.z)})`;
+      lights += heads.length;
+      for (const h of heads) if (!waysIn.some((r) => faces(h, r))) away.push(at);
+      for (const r of waysIn) if (bake.roadGraph.approaches!.get(r.to * 1_000_003 + node.id)!.stopM < Infinity && !heads.some((h) => faces(h, r))) unlit.push(at);
+    }
+    expect(lights).toBeGreaterThan(900);
+    expect(away).toEqual([]);
+    expect(unlit).toEqual([]);
+  });
+
   test('crossings are as wide as their road and lie in no other road', () => {
     expect(crosswalks.length).toBeGreaterThan(500);
     const wrong: string[] = [];
