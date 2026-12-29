@@ -1,0 +1,19 @@
+{
+  "$schema": "../../schema/damage-handling.schema.json",
+  "format": "metro-rush/damage-handling",
+  "version": 1,
+  "id": "default",
+  "pull": {"fromDent": 0.15, "fullDent": 0.85, "steer": 0.035, "fromMs": 6, "fullMs": 22},
+  "lostWheel": {
+    "dropM": 0.16,
+    "keepShare": 0.8,
+    "outMs": 2.2,
+    "upMs": 3.2,
+    "bounce": 0.45,
+    "slowMs2": 3.6,
+    "fallMs": 1.8,
+    "rollSec": 12,
+    "staySec": 25,
+    "most": 5
+  }
+}

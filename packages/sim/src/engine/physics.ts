@@ -2,6 +2,7 @@ import { cellKey } from './cellKey';
 import { SURFACE_MATERIAL_SPECS, SurfaceMaterialID } from '@metro/content';
 import { DrivetrainType, VehicleArchetypeId, VehicleArchetypeSpec } from '../game/vehicles';
 import { clamp, EPSILON, lerp, quat, Quat, vec3, Vec3 } from './math';
+import { type DentPull, dentSteer } from './dentPull';
 import { PropGrid } from './propGrid';
 import { slabHeightAt, SlabSurface } from './slabSurface';
 
@@ -972,6 +973,8 @@ export class RaycastVehicle {
   private wasOverRevving = false;
   public disabledTimer = 0;
   public difficultyDamageScale = 1.0;
+  /** A dented side pulls the car to it; null for the cars of the AI, which would only steer against it. */
+  public dentPull: Readonly<DentPull> | null = null;
   public currentSurface: SurfaceType = 'asphalt';
   public weatherGripMultiplier = 1.0;
   public lastImpactDeltaV = 0;
@@ -1521,9 +1524,10 @@ export class RaycastVehicle {
     const speedAbs = vec3.len(this.velocity);
     const speedNorm = clamp(speedAbs / cfg.topSpeedMs, 0, 1);
     const maxSteerAngle = lerp(cfg.maxSteerRad, cfg.maxSteerRad * 0.44, Math.pow(speedNorm, 0.75));
-    const frontSteerAngle = this.steerInputSmoothed * maxSteerAngle;
-
     this.forwardSpeedMs = vec3.dot(this.velocity, this.tmpForward);
+    const pulled = this.dentPull ? dentSteer(this.deformLevels, this.forwardSpeedMs, this.dentPull) : 0;
+    const steer = clamp(this.steerInputSmoothed + pulled, -1, 1);
+    const frontSteerAngle = steer * maxSteerAngle;
     const lateralSpeed = vec3.dot(this.velocity, this.tmpRight);
     const yawRate = vec3.dot(this.angularVelocity, this.tmpUp);
     this.bumpTravelM += Math.abs(this.forwardSpeedMs) * dt;
@@ -1841,7 +1845,7 @@ export class RaycastVehicle {
       const drivetrainYawFactor = cfg.drivetrain === 'FWD' ? 0.92 : cfg.drivetrain === 'RWD' ? 1.06 : 1.0;
       const driftTurnBoost = effHandbrake ? 1.38 : 1.0;
       const targetYawRate =
-        this.steerInputSmoothed *
+        steer *
         2.95 *
         steerSpeedFactor *
         forwardSign *

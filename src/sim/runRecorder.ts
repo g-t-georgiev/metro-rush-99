@@ -1,4 +1,4 @@
-import { CarNetStateDTO, KEYFRAME_STEPS, MAX_RUN_STEPS, pushRunInputs, RunDifficulty, RunRecordingDTO } from '@metro/shared';
+import { CarNetStateDTO, DRIVE_RULES, KEYFRAME_STEPS, MAX_RUN_STEPS, pushRunInputs, RunDifficulty, RunRecordingDTO } from '@metro/shared';
 import { GhostSampler } from '@metro/sim/sim/ghostReplay';
 import { quantizeInputs, saveCarState } from '@metro/sim/sim/netCar';
 import type { Simulation } from '@metro/sim/sim/Simulation';
@@ -52,6 +52,7 @@ export class RunRecorder {
       this.state = 'finished';
       this.recording = {
         v: 1,
+        rules: DRIVE_RULES,
         ...this.run,
         worldTime: this.worldTime,
         inputs: this.inputs.slice(),

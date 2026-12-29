@@ -93,6 +93,13 @@ skill says something else, these rules win:
   none where their inputs are driven again without the other cars (time trials, server-run cars: `agentCollisions` off).
   It shows as streaks of air past the car (`src/game/slipstreamWind.ts`, `renderer.streaks`), a wider view, some of
   the nitro blur and the sound cue `slipstream`; their numbers are `slipstream` in the boost look.
+  What damage does to a car is `content/catalog/damage/default.json` (format `metro-rush/damage-handling`).
+  Dents on one side pull the player's car to it (`dentSteer`, `packages/sim/src/engine/dentPull.ts`): worked out from
+  `deformLevels` alone, so nothing more is sent, saved or rewound, and set only by `PlayerCar`, so AI cars have none.
+  A wreck loses the wheel at its worst corner until it is repaired; that is only looks: `LostWheelSystem`
+  (`src/ecs/lostWheelSystem.ts`) for the player, AI cars and replays, `packages/sim/src/game/looseWheel.ts` for the way
+  the wheel rolls (worked out at once, so it can be shown backward). AI cars have their wheels baked in, last in the
+  mesh (`wheelIndices`), and are drawn without one by `RenderItem.lostWheel`.
   Spray on wet roads is soft mist, not cubes: `RoadSpray` (`src/game/roadSpray.ts`) lets every car near the
   camera throw it up, in replays and while time runs back too (a puff's place follows from its age,
   `MistPuffs` in `src/engine/mist.ts`), and `renderer.mist` draws it over the solid things of each view. The numbers
@@ -775,7 +782,9 @@ skill says something else, these rules win:
   `packages/sim/src/sim/ghostReplay.ts`: every second must end within
   `KEYFRAME_TOLERANCE` of its keyframe (then the car is put on it, so float
   drift between browser and server never piles up), the mission must be won
-  on the last step, and the time is the server's own mission clock. A
+  on the last step, and the time is the server's own mission clock. A change to
+  how the player's car drives raises `DRIVE_RULES` (`ghost.ts`), so that an older run that no longer
+  holds up is told about the update instead of being called impossible. A
   name's best per mission goes in the server-only stores `leaderboard` and
   `ghosts` (a pose every 6 steps on the mission clock);
   `GET /api/leaderboard/:levelId/:missionId` and `GET /api/ghosts/:id` read

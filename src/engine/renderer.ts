@@ -55,6 +55,8 @@ export interface GPUMesh {
   vboLamp?: WebGLBuffer;
   ibo: WebGLBuffer;
   indexCount: number;
+  /** On a car with its four wheels baked in: the indices of each, at the end. */
+  wheelIndices?: number;
   boundingRadius: number;
 }
 
@@ -118,6 +120,20 @@ export interface RenderItem {
   beacon?: BeaconState;
   /** Per-item headlight/taillight running override (0..1; defaults to renderer headlightPower); -1 for a wreck, whose lamps and light bar are all dead. */
   headlightsOn?: number;
+  /** Which of the wheels baked into its mesh is left out (0..3), for a wreck. */
+  lostWheel?: number;
+}
+
+/** Draws an item's mesh, but for the wheel it has lost. */
+function drawItem(gl: WebGL2RenderingContext, { mesh, lostWheel }: Readonly<RenderItem>): void {
+  if (lostWheel === undefined || !mesh.wheelIndices) {
+    gl.drawElements(gl.TRIANGLES, mesh.indexCount, gl.UNSIGNED_SHORT, 0);
+    return;
+  }
+  const from = mesh.indexCount - (4 - lostWheel) * mesh.wheelIndices;
+  const after = from + mesh.wheelIndices;
+  gl.drawElements(gl.TRIANGLES, from, gl.UNSIGNED_SHORT, 0);
+  if (after < mesh.indexCount) gl.drawElements(gl.TRIANGLES, mesh.indexCount - after, gl.UNSIGNED_SHORT, after * Uint16Array.BYTES_PER_ELEMENT);
 }
 
 export function meshByteSize(data: MeshData): number {
@@ -320,6 +336,7 @@ export class WebGL2Renderer {
       ...(vboLamp ? { vboLamp } : {}),
       ibo,
       indexCount: data.indices.length,
+      wheelIndices: data.wheelIndices,
       boundingRadius: data.boundingRadius,
     };
   }
@@ -521,7 +538,7 @@ export class WebGL2Renderer {
       if (!isSphereInFrustum(fr.frustum, item.boundingCenter, item.mesh.boundingRadius * item.boundingScale)) continue;
       gl.uniformMatrix4fv(sm.uModel, false, item.worldMatrix);
       gl.bindVertexArray(item.mesh.vao);
-      gl.drawElements(gl.TRIANGLES, item.mesh.indexCount, gl.UNSIGNED_SHORT, 0);
+      drawItem(gl, item);
       drawCalls++;
     }
 
@@ -712,7 +729,7 @@ export class WebGL2Renderer {
       if (itemBeacon !== activeBeacon) gl.uniform1f(u.uBeacon, (activeBeacon = itemBeacon));
 
       gl.bindVertexArray(item.mesh.vao);
-      gl.drawElements(gl.TRIANGLES, item.mesh.indexCount, gl.UNSIGNED_SHORT, 0);
+      drawItem(gl, item);
       drawCalls++;
     };
 

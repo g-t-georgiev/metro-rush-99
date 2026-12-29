@@ -2,6 +2,7 @@ import type { DriveInputs } from '../engine/input/types';
 import { vec3 } from '../engine/math';
 import type { RaycastVehicle } from '../engine/physics';
 import type { CitySim } from '../game/citySim';
+import { DAMAGE_HANDLING } from '../game/content/damageHandling';
 import { SINK_DEPTH_M, SINK_SECONDS } from '../game/river';
 
 export interface CarPose {
@@ -37,7 +38,9 @@ export class PlayerCar {
   constructor(
     public readonly vehicle: RaycastVehicle,
     private readonly city: CitySim,
-  ) {}
+  ) {
+    vehicle.dentPull = DAMAGE_HANDLING.pull;
+  }
 
   public get sinking(): boolean {
     return this.sinkTimer > 0;

@@ -34,13 +34,15 @@ export function createAgentVehicleMesh(
   const wheel = createWheelMesh(spec.wheelRadius, spec.wheelWidth);
   const at = wheelLayoutOf(spec);
   const wheelAt = (x: number, z: number) => ({ mesh: wheel, offset: { x, y: at.centerY, z }, flipY: x < 0 });
-  return mergeMeshes([
+  const mesh = mergeMeshes([
     { mesh: createVehicleBodyMesh(spec.bodyStyle, primaryColor, at), offset: { x: 0, y: 0, z: 0 } },
     wheelAt(-at.trackX, at.frontZ),
     wheelAt(at.trackX, at.frontZ),
     wheelAt(-at.trackX, at.rearZ),
     wheelAt(at.trackX, at.rearZ),
   ]);
+  // The wheels stay last, in this order: a wreck is drawn without one of them.
+  return { ...mesh, wheelIndices: wheel.indices.length };
 }
 
 export interface AgentLookAssets {

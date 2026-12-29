@@ -36,8 +36,17 @@ export function runDifficulty(value: unknown): RunDifficulty | null {
 }
 
 /** One time-trial run as the client drove it. */
+/**
+ * How cars drive, as a number: raise it with every change that makes an old
+ * recording drive differently, so its driver is told why it can't be posted.
+ * 2: dents pull the steering.
+ */
+export const DRIVE_RULES = 2;
+
 export interface RunRecordingDTO {
   v: 1;
+  /** The `DRIVE_RULES` it was driven by; 1 for recordings that do not say. */
+  rules: number;
   levelId: string;
   missionId: string;
   difficulty: RunDifficulty;
@@ -242,6 +251,8 @@ export function parseRunRecording(raw: unknown): RunRecordingDTO | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Record<string, unknown>;
   if (r.v !== 1) return null;
+  const rules = r.rules ?? 1;
+  if (!Number.isInteger(rules) || (rules as number) < 1) return null;
   const ids = [r.levelId, r.missionId, r.vehicleId];
   if (!ids.every((id) => typeof id === 'string' && id.length > 0 && id.length <= 64)) return null;
   const difficulty = runDifficulty(r.difficulty);
@@ -270,6 +281,7 @@ export function parseRunRecording(raw: unknown): RunRecordingDTO | null {
   }
   return {
     v: 1,
+    rules: rules as number,
     levelId: r.levelId as string,
     missionId: r.missionId as string,
     difficulty,

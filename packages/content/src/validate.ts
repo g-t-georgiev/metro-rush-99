@@ -15,6 +15,7 @@ import { BoostLook } from './schemas/boostLook';
 import { SpottedLook } from './schemas/spottedLook';
 import { RoadSpray } from './schemas/roadSpray';
 import { Slipstream } from './schemas/slipstream';
+import { DamageHandling } from './schemas/damageHandling';
 import { CarLamps } from './schemas/carLamps';
 import { MessageTimes } from './schemas/messageTimes';
 import { StructurePrefab } from './schemas/structure';
@@ -45,6 +46,7 @@ export const CONTENT_SCHEMAS = {
   [ContentFormat.SpottedLook]: SpottedLook,
   [ContentFormat.RoadSpray]: RoadSpray,
   [ContentFormat.Slipstream]: Slipstream,
+  [ContentFormat.DamageHandling]: DamageHandling,
 } as const satisfies Record<ContentFormat, z.ZodType>;
 
 /** Parsed value for each format, with defaults filled in. */

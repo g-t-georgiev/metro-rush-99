@@ -20,6 +20,7 @@ export * from './schemas/boostLook';
 export * from './schemas/spottedLook';
 export * from './schemas/roadSpray';
 export * from './schemas/slipstream';
+export * from './schemas/damageHandling';
 export * from './schemas/structure';
 export * from './schemas/theme';
 export * from './schemas/trafficProfile';
