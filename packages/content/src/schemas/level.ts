@@ -249,6 +249,8 @@ export const Level = z.strictObject({
   bounds: z.strictObject({ halfExtent: Positive }),
   /** Traffic lights that do not follow the plan worked out for them. */
   signals: z.array(SignalOverride).max(200).optional(),
+  /** False: no second traffic light across the crossings, only the near ones. Left out: they are there. */
+  farLights: z.boolean().optional().describe('false: no second traffic light across the crossings (small cities, where its posts are in the way of a chase); left out, they are there'),
   roads: z.strictObject({
     /** Straight north-south avenues and east-west streets, each running the width of the map. */
     grid: z

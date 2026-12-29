@@ -988,7 +988,7 @@ export function* bakeLevelSteps(level: Level, catalog: ContentCatalog): Steps<Ci
     },
   };
   let looked = 0;
-  for (const legs of legRoads.values()) {
+  for (const legs of level.farLights === false ? [] : legRoads.values()) {
     for (const road of legs) {
       if (!isWaitedOn(road)) continue;
       if (++looked % 100 === 0) yield { part: 'streets', done: 0.9 + 0.05 * Math.min(1, looked / 1000) };

@@ -141,3 +141,14 @@ describe.each(['midtown', 'chicago'])('markings and lights at the junctions of %
     expect(wrong.map(place)).toEqual([]);
   });
 });
+
+test('a level can do without far lights, as the original hand-made city does', () => {
+  const classic = getLevel('midtown-classic');
+  expect(classic.farLights).toBe(false);
+  const without = bakeLevel(classic, GAME_CONTENT).signalHeads;
+  const withThem = bakeLevel({ ...classic, farLights: undefined }, GAME_CONTENT).signalHeads;
+  expect(without.length).toBeGreaterThan(0);
+  expect(without.some((h) => h.far)).toBe(false);
+  expect(withThem.filter((h) => !h.far)).toHaveLength(without.length);
+  expect(withThem.some((h) => h.far)).toBe(true);
+});
