@@ -266,8 +266,8 @@ const TURN_ROUND_M = 40;
 const OTHER_LEVEL_WEIGHT = 4;
 /** Without a road between them, two roads differ in height by less than this. */
 const ACROSS_GROUND_M = 1.5;
-/** A road with something in between counts as this much further off, m. */
-const NO_WAY_ONTO_M = 60;
+/** So many roads are looked at for a clear way onto them; with none, it is the nearest. */
+const ONTO_TRIES = 12;
 /** Where along a road a car beside it could drive onto it, m from the nearest place. */
 const ONTO_ROAD_M = [0, 12, -12] as const;
 /** A raised road's edge higher than this is no way onto it. */
@@ -282,25 +282,31 @@ function roadUnder(graph: CityRoadGraph, car: Pick<GuidedCar, 'x' | 'y' | 'z'> &
   const facing = Math.hypot(facingX, facingZ);
   let best: CityRoadEdge | null = null;
   let bestScore = Infinity;
+  // With `clearTo` the nearest few are kept and looked at more closely: that takes time.
+  const near: { e: CityRoadEdge; score: number; beside: number }[] = [];
   for (const e of graph.edges ?? []) {
     // Across the ground there is no way up or down.
     if (piece && (piece[e.a] !== 0 || Math.abs(edgeHeightAt(nodes, e, car.x, car.z) - car.y) > ACROSS_GROUND_M)) continue;
     const beside = Math.max(0, distanceToEdge(nodes, e, car.x, car.z) - e.halfWidth);
-    if (beside >= bestScore) continue;
+    if (beside >= (clearTo ? (near[ONTO_TRIES - 1]?.score ?? Infinity) : bestScore)) continue;
     const [a, b] = [nodes[e.a], nodes[e.b]];
     if (a.neighbors.length === 0 && b.neighbors.length === 0) continue; // closed at both ends
     const along = facing > 0 ? Math.abs((b.x - a.x) * facingX + (b.z - a.z) * facingZ) / ((Math.hypot(b.x - a.x, b.z - a.z) || 1) * facing) : 1;
     const apart = Math.abs(edgeHeightAt(nodes, e, car.x, car.z) - car.y);
     // Beside a ramp there is no way up its side.
     if (apart > (beside > 0 ? Math.min(levelM, RAMP_SIDE_M) : levelM) && levelM < Infinity) continue;
-    let score = beside + apart * OTHER_LEVEL_WEIGHT + (1 - along) * CROSSWISE_M;
-    if (clearTo && beside > 0 && score < bestScore && !canGetOnto(a, b, car, clearTo)) score += NO_WAY_ONTO_M;
-    if (score < bestScore) {
+    const score = beside + apart * OTHER_LEVEL_WEIGHT + (1 - along) * CROSSWISE_M;
+    if (clearTo) {
+      const at = near.findIndex((n) => n.score > score);
+      if (at >= 0 || near.length < ONTO_TRIES) near.splice(at < 0 ? near.length : at, 0, { e, score, beside });
+      if (near.length > ONTO_TRIES) near.pop();
+    } else if (score < bestScore) {
       bestScore = score;
       best = e;
     }
   }
-  return best;
+  if (!clearTo) return best;
+  return (near.find(({ e, beside }) => beside === 0 || canGetOnto(nodes[e.a], nodes[e.b], car, clearTo)) ?? near[0])?.e ?? null;
 }
 
 /** Whether there is a clear way onto the road from `a` to `b`: to the nearest place on it, or one a little to either side of that. */
