@@ -35,6 +35,8 @@ function chase(tier: 'easy' | 'normal' | 'hard' = 'normal') {
         Object.assign(p, { x: vehicle.position.x + (opts.copSees ? 6 : 170), z: vehicle.position.z + 6 });
         cop.chasing = true;
         cop.heatTimer = 30;
+        // Nor does any other cop come by meanwhile.
+        if (!opts.copSees) for (const other of cops.slice(1)) Object.assign(ecs.requireComponent(other, KinematicBodyComponent).body.position, { x: vehicle.position.x + 600, z: vehicle.position.z });
         police.state.chaseAgeSec = opts.heat >= 4 ? police.tuning.heat.afterSec[2] + 5 : police.tuning.heat.afterSec[1] + 1;
       }
       sim.step(DT);

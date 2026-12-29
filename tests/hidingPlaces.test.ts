@@ -61,11 +61,13 @@ describe('hiding places', () => {
 });
 
 describe('police who hunt', () => {
-  const hunt = (tier: (typeof DIFFICULTY_TIERS)[number]) => {
+  const hunt = (tier: (typeof DIFFICULTY_TIERS)[number], afterSec = 0) => {
     const level = getLevel('midtown')!;
     const sim = new Simulation({ level, catalog: GAME_CONTENT, vehicleId: 'kestrel_gt' });
     sim.setDifficulty(tier);
     sim.roamers.enabled = sim.traffic.enabled = false;
+    for (let t = 0; t < afterSec; t += DT) sim.step(DT);
+    const from = sim.elapsedTime;
     sim.startMission(level.missions.find((m) => m.kind === 'hide')!.id);
     const cops = sim.ecs.query(PoliceBrainComponent, KinematicBodyComponent, ActiveComponent).map((id) => ({
       brain: sim.ecs.requireComponent(id, PoliceBrainComponent),
@@ -76,7 +78,7 @@ describe('police who hunt', () => {
       for (let t = 0; t < sec; t += DT) {
         // Nobody sees the player, so that the search goes on.
         for (const c of cops) c.brain.lookSec = Infinity;
-        sim.setPlayerInput({ throttle: sim.elapsedTime < 0.1 ? 1 : 0, brake: 0, steer: 0, handbrake: sim.elapsedTime > 0.2 });
+        sim.setPlayerInput({ throttle: sim.elapsedTime - from < 0.1 ? 1 : 0, brake: 0, steer: 0, handbrake: sim.elapsedTime - from > 0.2 });
         sim.step(DT);
         each?.();
       }
@@ -101,23 +103,27 @@ describe('police who hunt', () => {
   }, 30_000);
 
   test('look into dead ends, and come out again', () => {
-    const { cops, steps } = hunt('hard');
     const { headStartSec, deadEnd } = policeTuningFor('hard').hunt;
-    const looking = new Map<object, number>();
     let looks = 0;
     let longest = 0;
-    steps(headStartSec + 60, () => {
-      for (const { brain } of cops) {
-        if (brain.lookIn.length === 0) {
-          looking.delete(brain);
-          continue;
+    // Where the cops happen to be decides how soon they come by a dead end, so not one hunt alone.
+    const starts = [0, 1, 3, 5];
+    for (const afterSec of starts) {
+      const { cops, steps } = hunt('hard', afterSec);
+      const looking = new Map<object, number>();
+      steps(headStartSec + 60, () => {
+        for (const { brain } of cops) {
+          if (brain.lookIn.length === 0) {
+            looking.delete(brain);
+            continue;
+          }
+          if (!looking.has(brain)) looks++;
+          looking.set(brain, (looking.get(brain) ?? 0) + DT);
+          longest = Math.max(longest, looking.get(brain)!);
         }
-        if (!looking.has(brain)) looks++;
-        looking.set(brain, (looking.get(brain) ?? 0) + DT);
-        longest = Math.max(longest, looking.get(brain)!);
-      }
-    });
-    expect(looks).toBeGreaterThan(5);
+      });
+    }
+    expect(looks / starts.length).toBeGreaterThan(5);
     expect(longest).toBeLessThan(deadEnd.mostSec * 2);
   }, 30_000);
 });

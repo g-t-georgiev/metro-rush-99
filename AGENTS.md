@@ -727,7 +727,8 @@ skill says something else, these rules win:
   angles: where a road's mouth is, its crossing (`roadCrosswalks`) and where
   cars stop (`approachOf`). The paint, the walkers, traffic and patrols all
   read it, so never use a fixed distance from a junction's middle. A junction
-  is only signalled when every road into it can see a light.
+  is only signalled when every road into it can see a light. A light faces a road that cars arrive by, never one they only
+  leave by; its post is solid, so moving posts raises `DRIVE_RULES`.
   Players, racers and cops in pursuit go any way. Walkers keep to sidewalk
   strips cut clear of every road (`pedestrianRules.ts`) and cross only on
   crosswalks. Nothing may be moved into or out of the player's view, mirror
