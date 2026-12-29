@@ -1,4 +1,4 @@
-import { REPLAY_RULES } from '../content/replayRules';
+import { REPLAY_RULES } from '@metro/sim/game/content/replayRules';
 import { packReplay, type Replay, unpackReplay } from './replayFile';
 
 /** What the list shows of a kept replay. */

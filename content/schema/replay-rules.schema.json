@@ -18,6 +18,12 @@
       "maxLength": 64,
       "pattern": "^[a-z0-9][a-z0-9_.-]*$"
     },
+    "lastMin": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 30,
+      "description": "a replay holds the last this many minutes of a drive"
+    },
     "kept": {
       "type": "integer",
       "minimum": 1,
@@ -47,6 +53,7 @@
     "format",
     "version",
     "id",
+    "lastMin",
     "kept",
     "titleLength",
     "fileMb",

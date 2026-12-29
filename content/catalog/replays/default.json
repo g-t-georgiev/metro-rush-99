@@ -3,6 +3,7 @@
   "format": "metro-rush/replay-rules",
   "version": 1,
   "id": "default",
+  "lastMin": 10,
   "kept": 30,
   "titleLength": 40,
   "fileMb": 12,

@@ -261,6 +261,12 @@ export class ReplayByteWriter {
     this.length = 0;
   }
 
+  /** Takes the first `count` bytes out and moves the rest up. */
+  public dropFirst(count: number): void {
+    this.bytes.copyWithin(0, count, this.length);
+    this.length -= count;
+  }
+
   private ensure(extra: number): void {
     const needed = this.length + extra;
     if (needed <= this.bytes.length) return;

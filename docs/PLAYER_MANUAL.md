@@ -75,7 +75,7 @@ Complete events on **Easy**, **Normal** or **Hard** (chosen in **Events**; wins 
 12. **Your Own Races:** `Events`, **Make a race**. Tap street corners on the map: the first is the start, the last the finish. Drag a point to move it, tap the start again (or press **Loop**) for a loop with laps. The road between the points is worked out for you. Your races stay on this device, can be changed and deleted, and have their own best time, but they count toward nothing in the garage and have no leaderboard.
 13. **Online Races & Cops and Robbers:** Join open city lobbies (`midtown-open`, `chicago-open`) or custom rooms to run multiplayer races or **Cops & Robbers**, where one robber gets a 5-second head start and tries to survive 3 minutes while cops coordinate a 3-second pin under 40 km/h.
 
-**Replays:** Press **Replay** after an event, or **Watch replay** in `Events`, and choose the car, camera and speed. **Keep** saves it on this device (up to 30), **Share** sends it as a file. Kept replays, and files from friends, are under `Events`, **Replays**.
+**Replays:** Press **Replay** after an event, or **Watch replay** in `Events`, and choose the car, camera and speed. After a long drive it shows the last 10 minutes. **Keep** saves it on this device (up to 30), **Share** sends it as a file. Kept replays, and files from friends, are under `Events`, **Replays**.
 
 ---
 
