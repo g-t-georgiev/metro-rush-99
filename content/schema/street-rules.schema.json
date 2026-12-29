@@ -149,6 +149,33 @@
           ],
           "additionalProperties": false,
           "description": "the second light of a road, across the crossing"
+        },
+        "drawn": {
+          "type": "object",
+          "properties": {
+            "wholeM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "lights this near the camera are drawn whole, m"
+            },
+            "lampM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "further off only the lamp over the road, up to this, m; past it nothing"
+            },
+            "againM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "they are picked again once the camera has moved this far, m"
+            }
+          },
+          "required": [
+            "wholeM",
+            "lampM",
+            "againM"
+          ],
+          "additionalProperties": false,
+          "description": "how far off the lights are drawn"
         }
       },
       "required": [
@@ -156,7 +183,8 @@
         "amberSec",
         "allRedSec",
         "plan",
-        "far"
+        "far",
+        "drawn"
       ],
       "additionalProperties": false,
       "description": "traffic lights"

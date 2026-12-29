@@ -784,6 +784,10 @@ skill says something else, these rules win:
   (`junctions.ts`) sets the crossing of one of two roads at a sharp angle further back. A light stands past the stop line
   where the waiting driver looks, on the right if there is room; on the left (`SignalHead.left`) its arm is mirrored.
   `tests/junctionMarkings.test.ts` allows no exception to any of this in either city.
+  A road has a second light across the crossing (`SignalHead.far`, `game/farLights.ts`; numbers are `signals.far` in the street
+  rules), on the same phase and with a solid post like the near one, which stays. It has none where crossings work as one, where it could be taken for the
+  next crossing's, or where there is no room: `tests/junctionMarkings.test.ts` holds the exact counts per city.
+  `src/game/signalLights.ts` draws all of them, only those near the camera (`signals.drawn`): give `updateVisuals` the camera's place.
   Between the strips of a bend or junction `src/game/roadCaps.ts` fills only the gaps: never lay asphalt under a strip with lines,
   as layers a millimeter apart show through each other from afar.
   Players, racers and cops in pursuit go any way. Walkers keep to sidewalk

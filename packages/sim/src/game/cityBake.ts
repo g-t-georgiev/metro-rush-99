@@ -974,8 +974,9 @@ export function* bakeLevelSteps(level: Level, catalog: ContentCatalog): Steps<Ci
   const litCrossings = new LitCrossings(nodes);
   const farGround = {
     lampOutM: SIGNAL_LAMP_OUT_M,
+    // Most places are on a road or too near one: that is asked first.
     fits: (x: number, z: number, offRoadM: number): boolean =>
-      !keptClear.covers(x, z) && postFits(x, z) && !edgesNear(nodes, groundEdges, x, z).some((e) => distanceToEdge(nodes, e, x, z) < e.halfWidth + offRoadM),
+      !edgesNear(nodes, groundEdges, x, z).some((e) => distanceToEdge(nodes, e, x, z) < e.halfWidth + offRoadM) && !keptClear.covers(x, z) && postFits(x, z),
     hidden: (x0: number, z0: number, x1: number, z1: number): boolean => {
       const len = Math.hypot(x1 - x0, z1 - z0);
       for (let m = 2; m < len; m += 2) {
@@ -985,9 +986,11 @@ export function* bakeLevelSteps(level: Level, catalog: ContentCatalog): Steps<Ci
       return false;
     },
   };
+  let looked = 0;
   for (const legs of legRoads.values()) {
     for (const road of legs) {
       if (!isWaitedOn(road)) continue;
+      if (++looked % 100 === 0) yield { part: 'streets', done: 0.9 + 0.05 * Math.min(1, looked / 1000) };
       const spot = farSpot(road, legs, litCrossings, farGround);
       if (typeof spot === 'string') continue;
       signalHeads.push({ node: road.node, from: road.to, x: spot.x, z: spot.z, yawRad: spot.yawRad, far: true, ...(spot.left ? { left: true } : {}) });

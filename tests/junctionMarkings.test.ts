@@ -12,8 +12,8 @@ import { STREET_RULES } from '@metro/sim/game/content/streetRules';
 type Point = { x: number; z: number };
 /** How many roads have a light across the crossing, and why the others have none. */
 const FAR_LIGHTS = {
-  midtown: { far: 821, linked: 73, next: 19, noRoom: 16 },
-  chicago: { far: 588, linked: 250, next: 20, noRoom: 38 },
+  midtown: { far: 820, linked: 73, next: 19, noRoom: 17 },
+  chicago: { far: 584, linked: 250, next: 20, noRoom: 42 },
 };
 /** A strip from a to b, `halfM` to either side. */
 function strip(a: Point, b: Point, halfM: number): Point[] {

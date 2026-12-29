@@ -733,7 +733,7 @@ export class WebGLRenderSystem extends System {
     // --- Stage 3: Update Scene Transforms, Streaming & Shader State ---
     {
       const { city } = this;
-      city.updateVisuals(ctx.elapsedTime);
+      city.updateVisuals(ctx.elapsedTime, this.camera.position);
       city.updatePropInstances(ctx.alpha);
       if (city.updateStreaming) {
         const players = world.query(PlayerVehicleComponent);

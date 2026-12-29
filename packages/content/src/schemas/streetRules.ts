@@ -40,6 +40,14 @@ export const StreetRules = z.strictObject({
         })
         .refine((f) => f.minM < f.maxM, 'minM has to be less than maxM')
         .describe('the second light of a road, across the crossing'),
+      drawn: z
+        .strictObject({
+          wholeM: Positive.describe('lights this near the camera are drawn whole, m'),
+          lampM: Positive.describe('further off only the lamp over the road, up to this, m; past it nothing'),
+          againM: Positive.describe('they are picked again once the camera has moved this far, m'),
+        })
+        .refine((d) => d.wholeM < d.lampM, 'wholeM has to be less than lampM')
+        .describe('how far off the lights are drawn'),
     })
     .describe('traffic lights'),
   makeWay: z
