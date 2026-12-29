@@ -197,6 +197,13 @@ const sections = {
       descendM: Positive.describe('it comes down this near its place, m'),
       heightM: Positive.describe('to this far above the street, m'),
       behindM: NonNegative.describe('its place is this far back on the way the player took, m'),
+      front: z
+        .strictObject({
+          aheadM: Positive.describe('this far ahead, m'),
+          heightM: Positive.describe('this far above the street, m'),
+          minMs: NonNegative.describe('of a player at least this fast, m/s'),
+        })
+        .describe('along a straight street it flies in front instead, where they see it'),
       speedMs: Positive.describe('how fast it flies, m/s'),
       accelMs2: Positive.describe('how quickly it gets there and slows down, m/s²'),
       climbMs: Positive.describe('how fast it climbs and sinks, m/s'),

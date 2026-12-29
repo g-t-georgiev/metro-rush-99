@@ -1171,9 +1171,9 @@ export class WebGLRenderSystem extends System {
         if (!world.requireComponent(id, ActiveComponent).active || (h.phase !== 'over' && h.phase !== 'searching')) continue;
         const { reachM, cone, power } = POLICE_TUNING.helicopter.light;
         const k = power * carK;
-        const [dx, dy, dz] = [h.aimX - h.x, -h.y, h.aimZ - h.z];
+        const [dx, dy, dz] = [h.aimX - h.x, h.aimY - h.y, h.aimZ - h.z];
         const far = Math.hypot(dx, dy, dz) || 1;
-        lights.offer(h.x, h.y - 1, h.z, reachM, k, k, k * 1.05, dx / far, dy / far, dz / far, cone);
+        lights.reserve(h.x, h.y - 1, h.z, reachM, k, k, k * 1.05, dx / far, dy / far, dz / far, cone);
       }
       // Other cars' headlights: a spot ahead of each body (render items face -z).
       const cars = world.query(KinematicBodyComponent, RenderableComponent);

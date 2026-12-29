@@ -899,6 +899,33 @@
           "minimum": 0,
           "description": "its place is this far back on the way the player took, m"
         },
+        "front": {
+          "type": "object",
+          "properties": {
+            "aheadM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "this far ahead, m"
+            },
+            "heightM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "this far above the street, m"
+            },
+            "minMs": {
+              "type": "number",
+              "minimum": 0,
+              "description": "of a player at least this fast, m/s"
+            }
+          },
+          "required": [
+            "aheadM",
+            "heightM",
+            "minMs"
+          ],
+          "additionalProperties": false,
+          "description": "along a straight street it flies in front instead, where they see it"
+        },
         "speedMs": {
           "type": "number",
           "exclusiveMinimum": 0,
@@ -990,6 +1017,7 @@
         "descendM",
         "heightM",
         "behindM",
+        "front",
         "speedMs",
         "accelMs2",
         "climbMs",
@@ -2360,6 +2388,33 @@
                 "type": "number",
                 "minimum": 0,
                 "description": "its place is this far back on the way the player took, m"
+              },
+              "front": {
+                "type": "object",
+                "properties": {
+                  "aheadM": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "this far ahead, m"
+                  },
+                  "heightM": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "this far above the street, m"
+                  },
+                  "minMs": {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "of a player at least this fast, m/s"
+                  }
+                },
+                "required": [
+                  "aheadM",
+                  "heightM",
+                  "minMs"
+                ],
+                "additionalProperties": false,
+                "description": "along a straight street it flies in front instead, where they see it"
               },
               "speedMs": {
                 "type": "number",

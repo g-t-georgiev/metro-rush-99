@@ -4,6 +4,7 @@ import { PoliceRadioEvent } from '@metro/sim/ecs/events';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { getLevel } from '@metro/sim/game/content/levels';
 import { POLICE_TUNING, policeTuningFor } from '@metro/sim/game/content/policeTuning';
+import { raycastWorld } from '@metro/sim/engine/physics';
 import { flyTowards, noteTrail, trailPoint } from '@metro/sim/game/helicopterFlight';
 import { noteHelicopter, ReplayHelicopterKey, showHelicopterAt } from '@metro/sim/sim/replayHelicopter';
 import { Simulation } from '@metro/sim/sim/Simulation';
@@ -22,9 +23,11 @@ function chase(tier: 'easy' | 'normal' | 'hard' = 'normal') {
   const id = ecs.query(HelicopterComponent)[0];
   const h = ecs.requireComponent(id, HelicopterComponent);
   const said: string[] = [];
-  const opts = { copSees: true, heat: 4, on: true };
+  const opts = { copSees: true, heat: 4, on: true, stand: null as { x: number; z: number } | null };
   const step = (sec: number, until: () => boolean = () => false) => {
     for (let i = 0; i < sec / DT && !until(); i++) {
+      // Nobody shoves the player from here.
+      if (opts.stand) vehicle.reset(opts.stand.x, vehicle.position.y, opts.stand.z, 0);
       if (opts.on) {
         const cop = ecs.requireComponent(cops[0], PoliceBrainComponent);
         const { position: p } = ecs.requireComponent(cops[0], KinematicBodyComponent).body;
@@ -102,8 +105,7 @@ describe('the police helicopter', () => {
 
     // Under the road, as if driven there: no jump, or it would be sent away.
     const at = underARoad(c.sim);
-    const { position: p } = c.sim.vehicle;
-    c.sim.vehicle.reset(at.x, p.y, at.z, 0);
+    c.opts.stand = at;
     Object.assign(c.h, { x: at.x, z: at.z + 20, y: 40, playerX: at.x, playerZ: at.z });
     c.step(0.5);
     expect(c.h.phase).toBe('over');
@@ -114,6 +116,46 @@ describe('the police helicopter', () => {
     expect(c.sim.police.searching).toBe(true);
     c.step(N.searchSec + 1, () => c.h.phase === 'leaving');
     expect(c.h.phase).toBe('leaving');
+  }, 60_000);
+
+  test('never flies into a building behind a player who turns at every junction', () => {
+    const c = chase();
+    const { city, vehicle } = c.sim;
+    const { nodes } = city.roadGraph;
+    // Down in the streets: the ground roads, always the sharpest way on that is no way back.
+    const near = (n: (typeof nodes)[number]) => Math.hypot(n.x - vehicle.position.x, n.z - vehicle.position.z);
+    const ways = (i: number) => nodes[i].neighbors.filter((k) => Math.abs(nodes[k].y ?? 0) < 0.5);
+    let from = nodes.reduce((best, n, i) => (Math.abs(n.y ?? 0) < 0.5 && ways(i).length > 2 && near(n) < near(nodes[best]) ? i : best), 0);
+    let to = ways(from)[0];
+    let gone = 0;
+    let inside = 0;
+    let flown = 0;
+    const seen = new Map<number, number>();
+    for (let i = 0; i < 75 / DT; i++) {
+      const [a, b] = [nodes[from], nodes[to]];
+      const long = Math.hypot(b.x - a.x, b.z - a.z);
+      const [dx, dz] = [(b.x - a.x) / long, (b.z - a.z) / long];
+      gone += 24 * DT;
+      vehicle.reset(a.x + dx * Math.min(gone, long), 0.6, a.z + dz * Math.min(gone, long), Math.atan2(-dx, -dz));
+      vehicle.velocity.x = dx * 24;
+      vehicle.velocity.z = dz * 24;
+      if (gone >= long) {
+        const on = ways(to).filter((k) => k !== from);
+        // Not round the same block for good.
+        const turn = (k: number) => ((nodes[k].x - b.x) * dx + (nodes[k].z - b.z) * dz) / Math.hypot(nodes[k].x - b.x, nodes[k].z - b.z) + (seen.get(k) ?? 0);
+        const next = on.length > 0 ? on.reduce((m, k) => (turn(k) < turn(m) ? k : m)) : from;
+        seen.set(next, (seen.get(next) ?? 0) + 1);
+        [from, to, gone] = [to, next, 0];
+      }
+      c.step(DT);
+      if (!c.active() || c.h.phase !== 'over') continue;
+      flown++;
+      const { x, y, z } = c.h;
+      const roof = raycastWorld({ x, y: 600, z }, { x: 0, y: -1, z: 0 }, 600, city.spatialGrid.queryRadius(x, z, 1, []));
+      if ((roof?.point.y ?? 0) > y) inside++;
+    }
+    expect(flown * DT).toBeGreaterThan(30);
+    expect(inside).toBe(0);
   }, 60_000);
 
   test('goes when the chase is over, and at once for a time trial', () => {

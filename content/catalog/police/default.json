@@ -130,13 +130,14 @@
   "helicopter": {
     "minHeat": 4,
     "fromM": 380,
-    "approachM": 110,
+    "approachM": 140,
     "descendM": 45,
     "heightM": 34,
     "behindM": 26,
+    "front": {"aheadM": 65, "heightM": 15, "minMs": 10},
     "speedMs": 64,
     "accelMs2": 22,
-    "climbMs": 16,
+    "climbMs": 24,
     "sightM": 130,
     "checkSec": 0.2,
     "loseSec": 3.5,
@@ -145,7 +146,7 @@
     "spotM": 24,
     "staySec": 60,
     "restSec": 45,
-    "light": {"reachM": 75, "cone": 0.965, "power": 5}
+    "light": {"reachM": 75, "cone": 0.9, "power": 2.6}
   },
   "wreck": {
     "hitFactor": 1,

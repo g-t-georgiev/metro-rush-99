@@ -17,6 +17,7 @@ export interface ReplayHelicopterKey {
   vz: number;
   headingRad: number;
   aimX: number;
+  aimY: number;
   aimZ: number;
 }
 
@@ -25,8 +26,8 @@ export function noteHelicopter(keys: ReplayHelicopterKey[], timeSec: number, h: 
   const last = keys[keys.length - 1];
   const here = h.phase !== 'away';
   if (here === (last?.here ?? false) && (!here || timeSec - last.timeSec < NOTE_EVERY_SEC)) return;
-  const { x, y, z, vx, vz, headingRad, aimX, aimZ } = h;
-  keys.push({ timeSec, here, lit: h.phase === 'over' || h.phase === 'searching', x, y, z, vx, vz, headingRad, aimX, aimZ });
+  const { x, y, z, vx, vz, headingRad, aimX, aimY, aimZ } = h;
+  keys.push({ timeSec, here, lit: h.phase === 'over' || h.phase === 'searching', x, y, z, vx, vz, headingRad, aimX, aimY, aimZ });
 }
 
 /** Puts `h` where it was at that moment, or away. */
@@ -46,7 +47,7 @@ export function showHelicopterAt(keys: readonly ReplayHelicopterKey[], timeSec: 
   const b = keys[lo]?.here ? keys[lo] : a;
   const t = b === a ? 0 : (timeSec - a.timeSec) / (b.timeSec - a.timeSec);
   h.phase = a.lit ? 'over' : 'coming';
-  for (const key of ['x', 'y', 'z', 'vx', 'vz', 'aimX', 'aimZ'] as const) h[key] = lerp(a[key], b[key], t);
+  for (const key of ['x', 'y', 'z', 'vx', 'vz', 'aimX', 'aimY', 'aimZ'] as const) h[key] = lerp(a[key], b[key], t);
   const turn = b.headingRad - a.headingRad;
   h.headingRad = a.headingRad + Math.atan2(Math.sin(turn), Math.cos(turn)) * t;
 }

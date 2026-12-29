@@ -389,8 +389,15 @@ export class HelicopterComponent extends Component {
   public vx = 0;
   public vz = 0;
   public headingRad = 0;
+  /** Its way to go: ahead of the player, back over the street they took, to a place on that street first, or over the roofs. */
+  public way: 'front' | 'behind' | 'via' | 'high' = 'high';
+  /** That place; for `front` the direction it keeps ahead in. */
+  public viaX = 0;
+  public viaY = 0;
+  public viaZ = 0;
   /** Where its light points. */
   public aimX = 0;
+  public aimY = 0;
   public aimZ = 0;
   /** Whether it sees the player, for how long it has not, and seconds until it looks again. */
   public sees = false;
