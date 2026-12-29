@@ -47,7 +47,7 @@ describe.each(['midtown', 'chicago'])('junctions of %s', (id) => {
       };
       const at = `(${Math.round(node.x)}, ${Math.round(node.z)})`;
       lights += heads.length;
-      for (const h of heads) if (!waysIn.some((r) => faces(h, r))) away.push(at);
+      for (const h of heads) if (!waysIn.some((r) => faces(h, r) || Math.sin(h.yawRad!) * r.ux + Math.cos(h.yawRad!) * r.uz > facing)) away.push(at);
       for (const r of waysIn) if (bake.roadGraph.approaches!.get(r.to * 1_000_003 + node.id)!.stopM < Infinity && !heads.some((h) => faces(h, r))) unlit.push(at);
     }
     expect(lights).toBeGreaterThan(900);

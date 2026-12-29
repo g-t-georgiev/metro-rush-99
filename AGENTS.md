@@ -769,6 +769,11 @@ skill says something else, these rules win:
   one that is not safe is refused, `bake.signalFaults` says why and the editor warns. `withGreenNow` gives a road green on
   request; nothing uses it yet. A light faces a road that cars arrive by, never one they only
   leave by; its post is solid, so moving posts raises `DRIVE_RULES`. Who stops at red asks `signalSpeedLimit` with its own
+  What is painted at a junction is `game/roadMarkings.ts`: a road's lines end where its cars stop (`bake.bareEnds`; the
+  junction itself is bare), `roadGraph.stopLines` has a line wherever drivers stop, with a crosswalk or not, and `setApart`
+  (`junctions.ts`) sets the crossing of one of two roads at a sharp angle further back. A light stands past the stop line
+  where the waiting driver looks, on the right if there is room; on the left (`SignalHead.left`) its arm is mirrored.
+  `tests/junctionMarkings.test.ts` allows no exception to any of this in either city.
   speed, and goes on to the next road only once `waitsAtJunction` (`game/stopAtLight.ts`) lets it. Cops with their lights off stop too.
   Players, racers and cops in pursuit go any way. Walkers keep to sidewalk
   strips cut clear of every road (`pedestrianRules.ts`) and cross only on

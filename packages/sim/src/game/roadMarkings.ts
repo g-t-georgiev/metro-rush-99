@@ -1,5 +1,5 @@
 import { type Crosswalk, crosswalkGround } from './crosswalks';
-import { cutOff, type JunctionLegRoad, MOUTH_TO_BAR_M, outlinesMeet, roomToWait } from './junctions';
+import { CROSSWALK_WIDTH_M, cutOff, type JunctionLegRoad, MOUTH_TO_BAR_M, MOUTH_TO_CROSSING_M, outlinesMeet, roomToWait } from './junctions';
 import type { CityRoadNode } from './cityBake';
 import type { CityRoadEdge } from './roadNetwork';
 import { leadsIn } from './signalPlans';
@@ -65,7 +65,7 @@ const THROUGH_COS = -0.8;
 /** How far from the junction's middle the lines of this road end, m. */
 function linesEndM(road: Readonly<JunctionLegRoad>, legs: readonly JunctionLegRoad[]): number {
   // Where cars stop, or people cross, they end there; else where the other roads begin.
-  if (isSignalized(road.node)) return road.mouthM + (road.joins ? 0 : MOUTH_TO_BAR_M + STOP_LINE_HALF_M);
+  if (isSignalized(road.node)) return road.mouthM + (road.joins ? MOUTH_TO_CROSSING_M + CROSSWALK_WIDTH_M / 2 : MOUTH_TO_BAR_M + STOP_LINE_HALF_M);
   // Without lights the lines of the road that runs through go on, and only a side road's end.
   const widest = Math.max(...legs.map((l) => l.edge.halfWidth));
   const through = road.edge.halfWidth >= widest && legs.some((o) => o !== road && o.edge.halfWidth >= widest && o.ux * road.ux + o.uz * road.uz < THROUGH_COS);

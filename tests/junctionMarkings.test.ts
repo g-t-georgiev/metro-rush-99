@@ -3,7 +3,7 @@ import { bakeLevel, type SignalHead, SIGNAL_AHEAD_M, SIGNAL_ASIDE, SIGNAL_LAMP_O
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { getLevel } from '@metro/sim/game/content/levels';
 import { CROSSWALK_WIDTH_M, type Crosswalk } from '@metro/sim/game/crosswalks';
-import { type JunctionLegRoad, junctionRoads, MOUTH_TO_STOP_M, outlinesMeet, roomToWait } from '@metro/sim/game/junctions';
+import { type JunctionLegRoad, junctionRoads, MOUTH_TO_CROSSING_M, MOUTH_TO_STOP_M, outlinesMeet, roomToWait } from '@metro/sim/game/junctions';
 import { crossingGroups, leadsIn } from '@metro/sim/game/signalPlans';
 import { approachKey, isSignalized } from '@metro/sim/game/trafficRules';
 
@@ -30,7 +30,7 @@ describe.each(['midtown', 'chicago'])('markings and lights at the junctions of %
   /** Every road whose drivers wait at a light. */
   const waiting = [...roads.values()].flat().filter((r) => isSignalized(r.node) && leadsIn(r) && !r.joins && roomToWait(r));
 
-  test('no lined road runs into a junction with lights', () => {
+  test('no lined road runs into a junction with lights or over its crosswalks', () => {
     const wrong: string[] = [];
     for (const r of [...roads.values()].flat()) {
       if (!isSignalized(r.node)) continue;
@@ -42,7 +42,10 @@ describe.each(['midtown', 'chicago'])('markings and lights at the junctions of %
         bare += m;
         if (m < len) break;
       }
-      if (bare < Math.min(r.mouthM, r.fullM) - 0.01) wrong.push(place(r.node));
+      // Past the crosswalk, where there is one.
+      const at = r.at(r.mouthM + MOUTH_TO_CROSSING_M);
+      const walked = at !== null && crosswalks.some(({ node, span: { a, b } }) => node === r.node && Math.hypot((a.x + b.x) / 2 - at.x, (a.z + b.z) / 2 - at.z) < 0.1);
+      if (bare < Math.min(r.mouthM + (walked ? MOUTH_TO_CROSSING_M + CROSSWALK_WIDTH_M / 2 : 0), r.fullM) - 0.01) wrong.push(place(r.node));
     }
     expect(wrong).toEqual([]);
   });
