@@ -146,6 +146,7 @@ describe('HUD read-outs', () => {
     expect(hudReadouts(t({}, { kind: 'blitz', timeRemainingSec: 84.63 })).time).toEqual({ label: 'Time left', value: '1:24.6', warn: false });
     expect(hudReadouts(t({}, { kind: 'blitz', timeRemainingSec: 9.2 })).time?.warn).toBe(true);
     expect(hudReadouts(t({}, { kind: 'circuit', timeRemainingSec: 0, elapsedSec: 61 })).time).toEqual({ label: 'Time', value: '1:01.0' });
+    expect(hudReadouts(t({}, { kind: 'circuit', timeRemainingSec: 0, elapsedSec: 61, setup: { practice: true }, totalRacers: 1 })).time).toEqual({ label: 'Practice', value: '1:01.0' });
     expect([formatClock(0), formatClock(59.99), formatClock(600)]).toEqual(['0:00.0', '0:59.9', '10:00.0']);
   });
 

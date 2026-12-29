@@ -38,6 +38,25 @@
       },
       "description": "opponents offered, besides the usual number, as far as the city has drivers"
     },
+    "practice": {
+      "type": "object",
+      "properties": {
+        "traffic": {
+          "type": "boolean",
+          "description": "true: the streets are as busy as in the race; false: empty"
+        },
+        "police": {
+          "type": "boolean",
+          "description": "true: the police are as in the race, though an arrest ends nothing; false: they mind nothing"
+        }
+      },
+      "required": [
+        "traffic",
+        "police"
+      ],
+      "additionalProperties": false,
+      "description": "a race driven alone to learn the way"
+    },
     "own": {
       "type": "object",
       "properties": {
@@ -173,6 +192,7 @@
     "id",
     "laps",
     "opponents",
+    "practice",
     "own",
     "weatherGrip"
   ],

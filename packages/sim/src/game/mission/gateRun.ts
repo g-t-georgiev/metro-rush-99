@@ -181,17 +181,28 @@ export class GateRun {
     return { gate, label: mission.checkpoints[this.order[gate - 1] ?? (gate - 1) % mission.checkpoints.length].label, timeSec, deltaSec: this.behindBest(mission) };
   }
 
+  /** Every gate's time or, with laps, every lap's, against the run to beat: to look over once it is all driven. */
+  public allSplits(mission: MissionDefinition): GateSplitHud[] {
+    const { splits, order } = this;
+    const perLap = mission.checkpoints.length;
+    const laps = this.course(mission).laps > 1;
+    return splits.flatMap((timeSec, i) => {
+      if (laps && (i + 1) % perLap !== 0) return [];
+      const label = laps ? `Lap ${(i + 1) / perLap}` : mission.checkpoints[order[i] ?? i % perLap].label;
+      return [{ gate: i + 1, label, timeSec, deltaSec: this.behindBest(mission, i) }];
+    });
+  }
+
   /**
-   * Seconds behind (or, less than 0, ahead of) the run to beat at the last gate; null before the first one, or
+   * Seconds behind (or, less than 0, ahead of) the run to beat at a gate, the last one if left out; null before the first one, or
    * without such a run. Where any order goes, only once both have passed the same gates: else it would say nothing.
    */
-  public behindBest(mission: MissionDefinition): number | null {
-    const gate = this.splits.length - 1;
+  public behindBest(mission: MissionDefinition, gate = this.splits.length - 1): number | null {
     const best = this.reference ?? this.best(mission);
     const time = best?.splits[gate];
     if (!best || gate < 0 || time === undefined) return null;
     const course = this.course(mission);
-    if (course.open && gateSet(this.order) !== gateSet((best.order ?? listedOrder(course, gate + 1)).slice(0, gate + 1))) return null;
+    if (course.open && gateSet(this.order.slice(0, gate + 1)) !== gateSet((best.order ?? listedOrder(course, gate + 1)).slice(0, gate + 1))) return null;
     return this.splits[gate] - time;
   }
 }

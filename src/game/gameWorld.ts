@@ -101,7 +101,7 @@ import { DifficultyPreference } from './services/DifficultyPreference';
 import { NetPreference } from './services/NetPreference';
 import { closesStreets } from '@metro/sim/game/mission/blocks';
 import { DifficultyTier, type MissionDefinition, MissionManager, MissionProgressSnapshot } from '@metro/sim/game/missions';
-import { raceOptions, type RaceOptions, type RaceSetup } from '@metro/sim/game/raceSetup';
+import { raceAfter, raceOptions, type RaceOptions, type RaceSetup } from '@metro/sim/game/raceSetup';
 import {
   CAR_CLASS_LABELS,
   DEFAULT_VEHICLE_ID,
@@ -394,7 +394,8 @@ export class GameWorld {
     this.missions.onMissionCompleted = (mission, elapsedSec, smashed, wonRace) => {
       this.audio.playCheckpoint(true);
       this.events.emit('MISSION_COMPLETED', { missionId: mission.id, kind: mission.kind, elapsedSec, wonRace });
-      this.announcer.finished(wonRace, elapsedSec);
+      this.announcer.finished(wonRace, elapsedSec, mission.setup?.practice);
+      if (mission.setup?.practice) return;
       // A race as the player wants it, or one they drew, could be made easier: only the city's standard ones count.
       if (wonRace && !mission.setup && !mission.own) {
         this.progression.recordWin(mission.id, mission.kind);
@@ -1869,6 +1870,12 @@ export class GameWorld {
     this.fitCarToMission(id);
     this.sim.startMission(id, setup);
     this.snapCamera();
+  }
+
+  /** The race the player has just practiced. */
+  public raceAfterPractice(): void {
+    const { id, setup } = this.missions.getCurrentMission();
+    if (setup?.practice) this.startMission(id, false, raceAfter(setup) ?? undefined);
   }
 
   /**

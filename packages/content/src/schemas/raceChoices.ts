@@ -13,6 +13,12 @@ export const RaceChoices = z.strictObject({
   ...header(ContentFormat.RaceChoices),
   laps: choices(20).describe('laps offered on a circuit, besides its own number'),
   opponents: choices(7).describe('opponents offered, besides the usual number, as far as the city has drivers'),
+  practice: z
+    .strictObject({
+      traffic: z.boolean().describe('true: the streets are as busy as in the race; false: empty'),
+      police: z.boolean().describe('true: the police are as in the race, though an arrest ends nothing; false: they mind nothing'),
+    })
+    .describe('a race driven alone to learn the way'),
   own: z
     .strictObject({
       stops: z.number().int().min(2).max(30).describe('start, checkpoints and finish together, at most'),

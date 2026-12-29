@@ -2,6 +2,7 @@ import type { Level, Weather } from '@metro/content';
 import { WEATHERS } from '@metro/content';
 import { isRaceMission } from '@metro/shared';
 import { RACE_CHOICES } from './content/raceChoices';
+import { stepOf } from './mission/blocks';
 import type { MissionDefinition } from './missions';
 
 /*
@@ -9,6 +10,9 @@ import type { MissionDefinition } from './missions';
  * weather. It is driven as a mission of its own (`withSetup`), so nothing of
  * it mixes with the standard race: its best time is kept apart (`runKey`), and
  * it is no win for the garage. Time trials and online races never have one.
+ *
+ * Practice is one of these choices: the race alone, to learn the way. Nothing
+ * ends it before the finish, no time limit, wreck or arrest.
  */
 
 /** Only what differs from the standard race; never empty. */
@@ -16,6 +20,8 @@ export interface RaceSetup {
   laps?: number;
   opponents?: number;
   weather?: Weather;
+  /** Alone, with nothing to lose. Opponents chosen besides are for the race after it. */
+  practice?: true;
 }
 
 /** What can be chosen for a race; an empty list where there is nothing to choose. The standard one is always among them. */
@@ -24,7 +30,7 @@ export interface RaceOptions {
   opponents: readonly number[];
   weather: readonly Weather[];
   /** The race as it is without a choice. */
-  standard: Required<RaceSetup>;
+  standard: Required<Omit<RaceSetup, 'practice'>>;
 }
 
 type Rival = Pick<NonNullable<NonNullable<Level['population']>['rivals']>[number], 'speedMs' | 'class'>;
@@ -72,15 +78,37 @@ export function raceSetup(options: RaceOptions, wanted: RaceSetup): RaceSetup | 
   return Object.keys(out).length > 0 ? out : null;
 }
 
-/** The race as chosen; a time limit goes with the laps. Its small goals are for the standard one, which this could be easier than. */
-export function withSetup({ smallGoals: _, ...mission }: MissionDefinition, setup: RaceSetup): MissionDefinition {
-  const { laps } = setup;
-  if (laps === undefined) return { ...mission, setup };
+/** Practice for a race as chosen, or for the standard one. */
+export const practiceFor = (setup: RaceSetup | null): RaceSetup => ({ ...setup, practice: true });
+
+/** The race that a practice was for; null for the standard one. */
+export function raceAfter({ practice: _, ...setup }: RaceSetup): RaceSetup | null {
+  return Object.keys(setup).length > 0 ? setup : null;
+}
+
+/** The race as chosen. Its small goals are for the standard one, which this could be easier than. */
+export function withSetup({ smallGoals: _, ...standard }: MissionDefinition, setup: RaceSetup): MissionDefinition {
+  const mission = { ...withLaps(standard, setup.laps), setup };
+  return setup.practice ? practised(mission) : mission;
+}
+
+/** The same course with nobody to race and no way to lose; who else is in the streets is in the race choices. */
+function practised({ timeLimitByTier: _, bonusSec: __, ...race }: MissionDefinition): MissionDefinition {
+  const mission = { ...race, hasRivals: false, timeLimitSec: 0 };
+  const step = stepOf(mission);
+  if (!step) return mission;
+  const { police, traffic } = RACE_CHOICES.practice;
+  const scene = { ...step.scene, ...(police ? {} : { police: 'off' as const }), ...(traffic ? {} : { traffic: 'off' as const }) };
+  return { ...mission, blocks: { ...step, limits: [], scene } };
+}
+
+/** With other laps; a time limit goes with them. */
+function withLaps(mission: MissionDefinition, laps: number | undefined): MissionDefinition {
+  if (laps === undefined) return mission;
   const scale = laps / Math.max(1, mission.laps ?? 1);
   const { timeLimitByTier: byTier } = mission;
   return {
     ...mission,
-    setup,
     laps,
     timeLimitSec: Math.round(mission.timeLimitSec * scale),
     timeLimitByTier: byTier && Object.fromEntries(Object.entries(byTier).map(([tier, sec]) => [tier, Math.round(sec * scale)])),
@@ -88,7 +116,8 @@ export function withSetup({ smallGoals: _, ...mission }: MissionDefinition, setu
 }
 
 /** Tells one choice from another, for whatever is kept per race. */
-export const setupKey = ({ laps, opponents, weather }: RaceSetup): string => [laps && `laps${laps}`, opponents && `opponents${opponents}`, weather].filter(Boolean).join('-');
+export const setupKey = ({ laps, opponents, weather, practice }: RaceSetup): string =>
+  [laps && `laps${laps}`, !practice && opponents && `opponents${opponents}`, weather, practice && 'practice'].filter(Boolean).join('-');
 
 /** How much grip the race's drivers and the police have left in the weather chosen for it. */
 export const setupGrip = ({ setup }: Pick<MissionDefinition, 'setup'>): number => (setup?.weather ? RACE_CHOICES.weatherGrip[setup.weather] : 1);

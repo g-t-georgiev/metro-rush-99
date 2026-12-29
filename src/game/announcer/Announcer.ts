@@ -65,10 +65,10 @@ export class Announcer {
     for (const moment of this.watcher.look(view, dt)) this.say(moment);
   }
 
-  /** An event is over, driven to its end. */
-  public finished(won: boolean, elapsedSec: number): void {
+  /** An event is over, driven to its end; `practice`: there was nothing to win, though a best time is still one. */
+  public finished(won: boolean, elapsedSec: number, practice = false): void {
     const best = this.toBeatSec !== null && elapsedSec < this.toBeatSec;
-    this.say(!won ? 'beaten' : best ? 'new-best' : 'won');
+    if (best || !practice) this.say(!won ? 'beaten' : best ? 'new-best' : 'won');
   }
 
   /** The player's car lost this much speed at once, m/s. */

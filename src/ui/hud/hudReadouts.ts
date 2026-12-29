@@ -112,7 +112,7 @@ export function hudReadouts(t: Readonly<Source>, online: Place | null = null): H
         ? null
         : timed
           ? { label: 'Time left', value: formatClock(m.timeRemainingSec), warn: m.status === 'active' && m.timeRemainingSec < 10 }
-          : { label: 'Time', value: formatClock(m.elapsedSec) },
+          : { label: m.setup?.practice ? 'Practice' : 'Time', value: formatClock(m.elapsedSec) },
     gaps: running ? [...(place && t.standings ? besideInRace(t.standings) : []), ...besideBest(t)] : [],
     target: stop && m.targetPosition ? { text: `${m.targetLabel}${m.targetBonusSec > 0 ? ` +${m.targetBonusSec} s,` : ''} ${m.distanceMeters} m`.trim(), bearingRad: m.bearingRad } : null,
     warning: running && m.wrongWay ? 'Wrong way. Turn around' : t.policeSearching ? 'Police lost you. Stay hidden' : t.policeChasing ? 'Police chasing you' : null,
