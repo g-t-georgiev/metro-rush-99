@@ -170,6 +170,27 @@
           "minimum": 0,
           "description": "and this much further for each metre they are off it"
         },
+        "oncoming": {
+          "type": "object",
+          "properties": {
+            "lookSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "this long before they would meet, s"
+            },
+            "roomM": {
+              "type": "number",
+              "minimum": 0,
+              "description": "leaving this much between them, m"
+            }
+          },
+          "required": [
+            "lookSec",
+            "roomM"
+          ],
+          "additionalProperties": false,
+          "description": "they keep to the right for a car that comes the other way"
+        },
         "reactSec": {
           "type": "number",
           "minimum": 0,
@@ -182,6 +203,7 @@
         "aimSec",
         "aimMinM",
         "aimPerMissM",
+        "oncoming",
         "reactSec"
       ],
       "additionalProperties": false,
@@ -613,15 +635,72 @@
           "maximum": 9007199254740991,
           "description": "and at most this many"
         },
+        "topShare": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "this share of their car's top speed, times their character's, is as fast as they go,"
+        },
+        "topMs": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          ],
+          "items": false,
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "but in this range, m/s"
+        },
+        "grip": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "they plan their bends for this much grip; 1 is dry asphalt,"
+        },
+        "brakeMs2": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "and to brake this hard, m/s²"
+        },
+        "confidence": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "they use this share of that grip"
+        },
+        "confidenceSkill": {
+          "type": "number",
+          "minimum": 0,
+          "description": "and this much more for each point of cornering their character has"
+        },
+        "aggression": {
+          "type": "number",
+          "minimum": 0,
+          "description": "how readily they pull out to pass, 1 is as a rival on normal"
+        },
+        "aggressionSkill": {
+          "type": "number",
+          "minimum": 0,
+          "description": "and this much more for each point of aggression"
+        },
+        "nextM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "this near to where they are going, m, they pick the next place, so as to know the bends to come"
+        },
         "cornerMs2": {
           "type": "number",
           "exclusiveMinimum": 0,
-          "description": "they corner this hard, m/s²,"
+          "description": "off their line they corner this hard, m/s²,"
         },
         "cornerSkillMs2": {
           "type": "number",
           "minimum": 0,
-          "description": "and this much harder for each point of cornering their character has"
+          "description": "and this much harder for each point of cornering"
         },
         "onLineM": {
           "type": "number",
@@ -652,6 +731,15 @@
       "required": [
         "fewest",
         "most",
+        "topShare",
+        "topMs",
+        "grip",
+        "brakeMs2",
+        "confidence",
+        "confidenceSkill",
+        "aggression",
+        "aggressionSkill",
+        "nextM",
         "cornerMs2",
         "cornerSkillMs2",
         "onLineM",

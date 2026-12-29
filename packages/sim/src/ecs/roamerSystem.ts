@@ -17,22 +17,18 @@ import {
   VehiclePhysicsPool,
   VelocityCameraFrustum,
 } from '../game/trafficBubble';
-import { ribbonTurnSignal, type TrafficObstacle, turnSignalAhead } from '../game/trafficRules';
+import { type TrafficObstacle, turnSignalAhead } from '../game/trafficRules';
 import { vehicleHeading } from '../sim/aiDriver';
-import { evaluateRibbonOvertake } from '../sim/overtakeAvoidance';
-import {
-  advanceRibbonIndex,
-  buildTrackRibbon,
-  projectOntoRibbon,
-  sampleCorridorPoint,
-  solveSpeedProfileInto,
-  TrackRibbon,
-  TrackSpeedProfile,
-} from '../sim/racingLine';
 import { findVehicleSpec, isPoliceCar, VEHICLE_ROSTER, VehicleArchetypeId, VehicleArchetypeSpec } from '../game/vehicles';
 import { CarPasser, type WayPast } from './carPasser';
 import { type BoxedCar, keepStandoff } from './rivals/standoff';
+import { junctionsWithWaysOn } from '../game/roadRoute';
 import { RouteKeeper } from './routeKeeper';
+import { StreetPilot, streetPace } from './streetPilot';
+import type { CarsAbout } from './linePilot';
+import { difficultyLevel } from '../game/content/difficulty';
+import type { DifficultyTier } from '../game/missions';
+import { DEFAULT_DIFFICULTY } from '@metro/content';
 import {
   ActiveComponent,
   KinematicBodyComponent,
@@ -44,7 +40,7 @@ import {
 } from './components';
 import { CityResource, MissionResource } from './resources';
 
-const { route: ROUTE, street: STREET, duel: DUEL } = RACER_TUNING;
+const { route: ROUTE, street: STREET, duel: DUEL, standing: STANDING } = RACER_TUNING;
 export const MIN_ACTIVE_ROAMERS = STREET.fewest;
 export const MAX_ACTIVE_ROAMERS = STREET.most;
 /** A roamer that stays within this of one spot for this long is stuck. */
@@ -108,6 +104,7 @@ function isBesideRoad({ roadGraph: { nodes, edges } }: CitySim, { x, z }: Readon
 export class RoamerDirectorSystem extends System {
   public readonly name = 'RoamerDirectorSystem';
   public enabled = true;
+  public difficulty: DifficultyTier = DEFAULT_DIFFICULTY;
   /** Desired active roamer count in [4, 12]. */
   public desiredCount = 8;
   /** Maximum distinct player-roster car archetypes streamed simultaneously. */
@@ -132,7 +129,12 @@ export class RoamerDirectorSystem extends System {
   private readonly obstaclePool: TrafficObstacle[] = [];
   private readonly dynamicObstacles: BoxedCar[] = [];
   private readonly dynamicObstaclePool: BoxedCar[] = [];
-  private readonly challengeRibbons = new Map<EntityId, { ribbon: TrackRibbon; profile: TrackSpeedProfile }>();
+  /** Where each has last looked for a way on to. */
+  private readonly triedNodes: number[] = [];
+  private readonly pilot = new StreetPilot();
+  private readonly standing: TrafficObstacle[] = [];
+  private readonly going: BoxedCar[] = [];
+  private readonly cars: CarsAbout = { all: this.dynamicObstacles, going: this.going, standing: this.standing };
 
   public getChallenge(): RoamerChallengeState | null {
     return this.challenge ? { ...this.challenge } : null;
@@ -140,7 +142,6 @@ export class RoamerDirectorSystem extends System {
 
   public cancelChallenge(world: ECSWorld): void {
     if (this.challenge) {
-      this.challengeRibbons.delete(this.challenge.roamerEntity);
       const brain = world.getComponent(this.challenge.roamerEntity, RoamerBrainComponent);
       if (brain) {
         brain.challenged = false;
@@ -207,7 +208,6 @@ export class RoamerDirectorSystem extends System {
     this.ways.plan(city, kin.body, brain, goal);
     brain.currentLateralOffsetM = 0;
     this.promotePhysics(brain, kin);
-    this.planRibbon(city, roamerId, brain);
 
     this.challenge = {
       status: 'active',
@@ -222,27 +222,6 @@ export class RoamerDirectorSystem extends System {
       outcomeTimerSec: 0,
     };
     return true;
-  }
-
-  /** The line of a race against the player, along the way just planned. */
-  private planRibbon(city: CitySim, id: EntityId, brain: RoamerBrainComponent): void {
-    if (brain.route.length >= 4) {
-      const ribbon = buildTrackRibbon(brain.route, {
-        closed: false,
-        stepM: 10,
-        roadGraph: city.roadGraph,
-        spatialGrid: city.spatialGrid,
-      });
-      const profile = solveSpeedProfileInto(ribbon, {
-        topSpeedMs: brain.baseSpeedMs * DUEL.topSpeed,
-        mu: DUEL.grip,
-        brakeDecelMs2: DUEL.brakeMs2,
-        corneringConfidence: DUEL.confidence + brain.personality.cornering * DUEL.confidenceSkill,
-      });
-      this.challengeRibbons.set(id, { ribbon, profile });
-    } else {
-      this.challengeRibbons.delete(id);
-    }
   }
 
   public getSummary(world: ECSWorld): RoamerTelemetrySummary {
@@ -303,7 +282,7 @@ export class RoamerDirectorSystem extends System {
         ROAMER_CALLSIGNS[i % ROAMER_CALLSIGNS.length],
         spec.id,
         personality,
-        clamp((spec.topSpeedMs * 0.65) * personality.topSpeed, 17, 36),
+        clamp(spec.topSpeedMs * STREET.topShare * personality.topSpeed, ...STREET.topMs),
       );
       brain.destNodeId = nextNode.id;
       brain.assetReady = true;
@@ -391,16 +370,21 @@ export class RoamerDirectorSystem extends System {
     hideFromPlayer: boolean,
     playerX: number,
     playerZ: number,
+    from?: Readonly<{ x: number; z: number }>,
   ): number {
     const nodes = city.roadGraph.nodes;
     if (nodes.length === 0) return -1;
     const minSq = minR * minR;
     const maxSq = maxR * maxR;
     const start = Math.abs(seed) % nodes.length;
+    const waysOn = junctionsWithWaysOn(city.roadGraph);
     let fallback = -1;
     for (let k = 0; k < nodes.length; k++) {
       const n = nodes[(start + k * 5) % nodes.length];
-      if (!n || n.neighbors.length === 0 || (n.y ?? 0) >= 0.3) continue;
+      // Nowhere up on a ramp, nor where it would have to turn round.
+      if (!n || !waysOn.has(n.id) || (n.y ?? 0) >= 0.3) continue;
+      // Where it is about to be anyway is nowhere to go to next.
+      if (from && Math.hypot(n.x - from.x, n.z - from.z) < STREET.nextM) continue;
       const dx = n.x - fromX;
       const dz = n.z - fromZ;
       const d2 = dx * dx + dz * dz;
@@ -427,6 +411,8 @@ export class RoamerDirectorSystem extends System {
   private collectTrafficObstacles(world: ECSWorld, player: PlayerVehicleComponent['vehicle']): void {
     this.obstacles.length = 0;
     this.dynamicObstacles.length = 0;
+    this.standing.length = 0;
+    this.going.length = 0;
 
     let pObs = this.dynamicObstaclePool[0];
     if (!pObs) {
@@ -471,6 +457,20 @@ export class RoamerDirectorSystem extends System {
       dyn.halfWidth = body.halfWidth ?? 1;
       this.dynamicObstacles.push(dyn);
     }
+    // The two lists hold the same cars in the same order.
+    this.dynamicObstacles.forEach((o, i) => {
+      if (Math.hypot(o.vx, o.vz) > STANDING.belowMs) this.going.push(o);
+      else this.standing.push(this.obstacles[i]);
+    });
+  }
+
+  /** Round the cars it stands in front of; null with none in its way. */
+  private roundCar(city: CitySim, brain: RoamerBrainComponent, body: Readonly<AgentPhysicsBody>, aim: Readonly<{ x: number; z: number }>): WayPast | null {
+    const { x, z } = body.position;
+    const speedMs = Math.hypot(body.velocity.x, body.velocity.z);
+    if (speedMs > STANDING.belowMs || !this.standing.some((o) => Math.hypot(o.x - x, o.z - z) < STANDING.pass.lookMinM + 7)) return null;
+    const way = this.pastCars(city, brain, body, aim);
+    return way.offsetM === 0 && way.limitMs === Infinity ? null : way;
   }
 
   private pastCars(city: CitySim, brain: RoamerBrainComponent, body: Readonly<AgentPhysicsBody>, target: Readonly<{ x: number; z: number }>): WayPast {
@@ -597,82 +597,29 @@ export class RoamerDirectorSystem extends System {
       const destNode = nodes[brain.destNodeId];
       // After a rewind it knows only where it was going.
       const lost = this.ways.lost(kin, brain, ctx.dt) || (destNode !== undefined && brain.route.length === 0);
-      if (
-        !destNode ||
-        (brain.route.length > 0 && brain.routeIndex >= brain.route.length) ||
-        Math.hypot(destNode.x - kin.body.position.x, destNode.z - kin.body.position.z) < ROUTE.reachM * 1.6 ||
-        (lost && brain.wedges > 2)
-      ) {
-        if (!brain.challenged) {
-          const nextDest = this.pickRouteNode(
-            city,
-            this.bubbleCenter.x,
-            this.bubbleCenter.z,
-            90,
-            ring.outerSpawnRadiusM,
-            i * 53 + Math.floor(ctx.elapsedTime * 13),
-            false,
-            player.position.x,
-            player.position.z,
-          );
-          if (nextDest >= 0) {
-            brain.destNodeId = nextDest;
-            this.ways.plan(city, kin.body, brain, nodes[nextDest]);
-          }
+      const toGoM = destNode ? Math.hypot(destNode.x - kin.body.position.x, destNode.z - kin.body.position.z) : 0;
+      const pickNext = (): number =>
+        this.pickRouteNode(city, this.bubbleCenter.x, this.bubbleCenter.z, 90, ring.outerSpawnRadiusM, i * 53 + Math.floor(ctx.elapsedTime * 13), false, player.position.x, player.position.z, kin.body.position);
+      if (!destNode || (brain.route.length > 0 && brain.routeIndex >= brain.route.length) || toGoM < ROUTE.reachM * 1.6 || (lost && brain.wedges > 2)) {
+        const nextDest = brain.challenged ? -1 : pickNext();
+        if (nextDest >= 0) {
+          brain.destNodeId = nextDest;
+          this.ways.plan(city, kin.body, brain, nodes[nextDest]);
         }
+      } else if (!lost && !brain.challenged && toGoM < STREET.nextM) {
+        // Nearly there, it knows already where to go on to, and that is nowhere it would have to turn round for.
+        const nextDest = pickNext();
+        if (nextDest >= 0 && this.triedNodes[i] !== nextDest && this.ways.goOn(city, brain, destNode.id, nextDest)) brain.destNodeId = nextDest;
+        this.triedNodes[i] = nextDest;
       } else if (lost) {
         this.ways.plan(city, kin.body, brain, destNode);
-        if (brain.challenged) this.planRibbon(city, id, brain);
       }
 
       const speedNow = Math.hypot(kin.body.velocity.x, kin.body.velocity.z);
       this.ways.advance(kin.body, brain, Math.max(ROUTE.reachM, speedNow * ROUTE.reachSec));
       const wp = brain.route[brain.routeIndex];
 
-      const chData = brain.challenged ? this.challengeRibbons.get(id) : undefined;
-      if (chData && chData.ribbon.samples.length >= 4) {
-        const { ribbon, profile } = chData;
-        const speedNow = Math.hypot(kin.body.velocity.x, kin.body.velocity.z);
-        const proj = projectOntoRibbon(ribbon, kin.body.position.x, kin.body.position.z);
-        if (proj.distSq <= 75 * 75) {
-          const lookIdx = advanceRibbonIndex(ribbon, proj.sampleIndex, clamp(22 + speedNow * 0.8, 20, 42));
-          const afterIdx = advanceRibbonIndex(ribbon, lookIdx, 22);
-          const curSample = ribbon.samples[proj.sampleIndex];
-          const lookSample = ribbon.samples[lookIdx];
-          const afterSample = ribbon.samples[afterIdx];
-          // Only where the road lets it go flat out: in a bend its tires set the pace.
-          const pull = profile.targetSpeeds[lookIdx] >= profile.targetSpeeds[proj.sampleIndex] - 0.5 ? (kin.vehicle?.pull.topSpeed ?? 1) : 1;
-          const ribbonSpeed = Math.min(profile.targetSpeeds[proj.sampleIndex], profile.targetSpeeds[lookIdx] + 2.5);
-          const decision = evaluateRibbonOvertake({
-            selfId: id,
-            x: kin.body.position.x,
-            y: kin.body.position.y,
-            z: kin.body.position.z,
-            vx: kin.body.velocity.x,
-            vz: kin.body.velocity.z,
-            headingRad: kin.body.headingRad,
-            preferredOffsetM: lookSample.racingOffsetM,
-            currentOffsetM: brain.currentLateralOffsetM,
-            sample: curSample,
-            targetSpeedMs: ribbonSpeed,
-            aggression: DUEL.aggression + brain.personality.aggression * DUEL.aggressionSkill,
-            obstacles: this.dynamicObstacles,
-            dt: ctx.dt,
-          });
-          brain.currentLateralOffsetM = decision.lateralOffsetM;
-          brain.overtaking = decision.overtaking;
-          brain.drafting = decision.drafting;
-          const aimPt = sampleCorridorPoint(lookSample, decision.lateralOffsetM);
-          const nextPt = sampleCorridorPoint(afterSample, decision.lateralOffsetM);
-          const cornerAccel = DUEL.cornerMs2 + brain.personality.cornering * DUEL.cornerSkillMs2;
-          const way = this.pastCars(city, brain, kin.body, aimPt);
-          const stands = keepStandoff(id, kin, brain, this.dynamicObstacles, brain.passM !== 0, ctx.dt);
-          steer.seek(way.x, way.z, stands ? 0 : Math.min(decision.targetSpeedMs * pull, way.limitMs), 3.6, cornerAccel);
-          steer.then(nextPt.x, nextPt.z);
-          steer.signal = ribbonTurnSignal(ribbon, proj.sampleIndex);
-          continue;
-        }
-      }
+      if (wp && this.pilot.drive(world, city, id, brain, kin, steer, streetPace(brain, difficultyLevel(this.difficulty).street), this.cars, (aim) => this.roundCar(city, brain, kin.body, aim), ctx.dt)) continue;
 
       if (wp) {
         brain.overtaking = false;

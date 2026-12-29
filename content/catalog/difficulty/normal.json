@@ -9,6 +9,7 @@
   "damageFactor": 1.0,
   "hideSec": 60,
   "makeWay": {"honkM": 42, "aheadSec": 3, "signalSec": 0.5},
+  "street": {"topSpeed": 1, "cornering": 1},
   "rivals": {
     "topSpeedFactor": 1.05,
     "steadied": true,

@@ -9,12 +9,11 @@ import type { DifficultyTier } from '../../game/missions';
 import { racePaceOf, paceAt } from '../../game/content/racerCharacters';
 import { advanceGates, courseDistance, courseLength, gatesPassed, type RaceCourse } from '../../game/raceGates';
 import { lineOfSightClear, planRoadRoute } from '../../game/roadRoute';
-import { ribbonTurnSignal, turnSignalAhead } from '../../game/trafficRules';
+import { turnSignalAhead } from '../../game/trafficRules';
 import { computeAdaptivePacing } from '../../sim/adaptivePacing';
 import { vehicleHeading } from '../../sim/aiDriver';
 import { evaluateRibbonOvertake } from '../../sim/overtakeAvoidance';
-import { aimAheadM, aimOnLine, lateralAt, lineSpeed } from '../../sim/lineFollow';
-import { behindOnLine, type LineDriver } from '../../sim/linePass';
+import { lateralAt, lineSpeed } from '../../sim/lineFollow';
 import { legsDriven, raceLine } from '../../sim/raceLine';
 import { RoadCorridor } from '../../sim/roadCorridor';
 import {
@@ -41,7 +40,7 @@ import { type BoxedCar as RaceCar, keepStandoff } from './standoff';
 import { oncomingLimit, type OnLine, turnQueueLimit } from './raceManners';
 import { RouteKeeper } from '../routeKeeper';
 import { RivalWayRound } from './wayRound';
-import { walkerNear } from '../walkersNear';
+import { LinePilot } from '../linePilot';
 
 /** Rivals aim a little wide of a gate's middle; and further than this in a step is a reset, not driving. */
 const RIVAL_GATES = { slackM: 3.5, anyWay: true, inOrder: true };
@@ -51,7 +50,7 @@ const LINE_STEP_M = 5;
 /** A loop at a gate begins at most this far before it, and in one a car gets on by this much at a time, m. */
 const LOOP_BACK_M = 120;
 const LOOP_ON_M = 20;
-const { race: RACE, line: LINE, standing: STANDING, rollOut: ROLL_OUT, route: ROUTE } = RACER_TUNING;
+const { race: RACE, line: LINE, rollOut: ROLL_OUT, route: ROUTE } = RACER_TUNING;
 /** However tight the corner, a rival aims at least this far ahead. */
 const RIVAL_AIM_MIN_M = 9;
 
@@ -104,7 +103,7 @@ export class RivalRaceSystem extends System {
   /** How many have finished this race. */
   private parked = 0;
 
-  private readonly aim = { x: 0, z: 0 };
+  private readonly pilot = new LinePilot();
   private readonly losScratch: StaticCollider[] = [];
   private readonly raceObstacles: RaceCar[] = [];
   /** Those that do not stand: a car that does is `RivalWayRound`'s alone. Two minds about its side would steer straight into it. */
@@ -426,7 +425,6 @@ export class RivalRaceSystem extends System {
                 this.onLine.set(id, { s: proj.s, speedMs: speedNow });
                 const queueMs = turn ? turnQueueLimit({ s: proj.s, speedMs: speedNow }, turn.startM, turn.endM, this.othersOnLine(id)) : Infinity;
                 const slotOffset = corridorFractionToOffset(lookSample, r.laneSlotFraction);
-                // Everyone keeps to the line itself; what they decide is only how far off it to go.
                 const lineAheadM = lateralAt(lookSample, 0, true);
                 const lineOffsetM = lerp(lineAheadM, slotOffset, packBlend * RACE.packShare);
 
@@ -441,61 +439,19 @@ export class RivalRaceSystem extends System {
                 );
                 // To the right of the line is positive, and so is a bend to the right.
                 const wantedOffsetM = lineOffsetM - Math.sign(lookSample.curvatureSigned) * bend.wideM;
-                const driver: LineDriver = {
-                  y: body.position.y,
-                  speedMs: speedNow,
-                  halfWidth: body.halfWidth ?? 1,
-                  halfLength: body.halfLength ?? 2.2,
-                  offLineM: proj.lateralOffsetM - lateralAt(curSample, 0, true),
-                  sideM: r.currentLateralOffsetM,
-                  wantedM: wantedOffsetM - lineAheadM,
-                };
-                const stands = this.wayRound.onLine(ribbon, proj, driver);
-                const behindMs = behindOnLine(ribbon, proj, driver, id, this.goingObstacles, RACE.brakeMs2 * wet);
-                const preferredOffsetM = stands ? lineAheadM + stands.offLineM : wantedOffsetM;
-
-                const decision = evaluateRibbonOvertake({
-                  selfId: id,
-                  x: body.position.x,
-                  y: body.position.y,
-                  z: body.position.z,
-                  vx: body.velocity.x,
-                  vz: body.velocity.z,
-                  headingRad: body.headingRad,
-                  preferredOffsetM,
-                  currentOffsetM: lineAheadM + r.currentLateralOffsetM,
-                  sample: curSample,
-                  targetSpeedMs: Math.min(ribbonSpeed * bend.speed, bend.limitMs),
+                r.defending = this.pilot.drive(world, id, kin, steer, r, ribbon, proj, { all: this.raceObstacles, going: this.goingObstacles, standing: this.wayRound.cars }, {
+                  look: lookSample,
+                  offsetM: wantedOffsetM,
+                  speedMs: Math.min(ribbonSpeed * bend.speed, bend.limitMs),
+                  limitMs: queueMs,
+                  brakeMs2: RACE.brakeMs2 * wet,
+                  cornerMs2: cornerMs2 * Math.min(RACE.mostCornering, pacing.corneringConfidence * form),
                   aggression: pacing.aggressionScale,
                   room: r.character.race.room,
                   // A driver who has just missed the bend closes no door.
                   defends: r.slipSec > 0 ? 0 : r.character.race.defends,
-                  obstacles: this.goingObstacles,
-                  sideMs: stands ? STANDING.pass.sideMs : undefined,
-                  dt,
-                });
-
-                r.currentLateralOffsetM = decision.lateralOffsetM - lineAheadM;
-                r.overtaking = decision.overtaking;
-                r.drafting = decision.drafting;
-                r.defending = decision.defending;
-
-                const missM = proj.lateralOffsetM - lateralAt(curSample, r.currentLateralOffsetM, false);
-                const aheadM = aimAheadM(speedNow, missM);
-                const aimPt = this.aim;
-                const beside = aimOnLine(ribbon, proj, aheadM, r.currentLateralOffsetM, false, aimPt);
-                if (beside && walkerNear(world, aimPt.x, aimPt.z, LINE.walkerM)) aimOnLine(ribbon, proj, aheadM, r.currentLateralOffsetM, true, aimPt);
-                // Right in front of it there is no more line to follow: round it as it stands.
-                const round = stands && speedNow > STANDING.belowMs ? null : this.wayRound.past(city, r, kin, aimPt);
-                if (!round) r.passM = 0;
-                const { x, z } = round ?? aimPt;
-                const comingMs = oncomingLimit(id, { ...body.position, speedMs: speedNow, halfLength: body.halfLength ?? 2.2, halfWidth: body.halfWidth ?? 1 }, { x, z }, this.goingObstacles);
-                const goMs = Math.min(decision.targetSpeedMs, stands?.limitMs ?? Infinity, round?.limitMs ?? Infinity, behindMs, queueMs, comingMs);
-                const holdMs2 = cornerMs2 * Math.min(RACE.mostCornering, pacing.corneringConfidence * form);
-                if (round) steer.seek(x, z, goMs, 3.6, holdMs2);
-                else steer.follow(x, z, goMs, 3.6, holdMs2);
-                if (keepStandoff(id, kin, r, this.raceObstacles, r.passM !== 0, dt)) steer.targetSpeed = 0;
-                steer.signal = ribbonTurnSignal(ribbon, proj.sampleIndex);
+                  round: (aim) => this.wayRound.past(city, r, kin, aim),
+                }, dt);
                 steer.setRaceModifiers(
                   pace.steadied ? 'assisted' : 'physics',
                   clamp(pacing.shiftThrottleScale, 0.5, 1.08),

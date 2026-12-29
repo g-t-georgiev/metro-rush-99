@@ -24,6 +24,12 @@ export const DifficultyLevel = z.strictObject({
       signalSec: NonNegative.describe('they signal for this long before they move, s'),
     })
     .describe('how readily drivers make way for the player'),
+  street: z
+    .strictObject({
+      topSpeed: Positive.describe('times their own speed'),
+      cornering: Positive.max(1.35).describe('times the grip they trust in a bend'),
+    })
+    .describe('street racers, on their own and against the player'),
   rivals: z.strictObject({
     topSpeedFactor: Positive.describe("times the rival car's own race speed"),
     steadied: z.boolean().describe('their cars are held a little against sliding'),

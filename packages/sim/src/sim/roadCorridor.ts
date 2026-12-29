@@ -34,6 +34,8 @@ const GROUND_M = 0.3;
 const CAR_HEIGHT_M = 1.3;
 /** The road that runs along the line is the one meant, not one that crosses it: worth this many metres. */
 const ALONG_M = 6;
+/** And each metre it is above or below it as many. */
+const PER_LEVEL_M = 3;
 
 export class RoadCorridor {
   private readonly near: StaticCollider[] = [];
@@ -45,8 +47,8 @@ export class RoadCorridor {
     private readonly besideM: number,
   ) {}
 
-  /** The room round (x, z) on a line along (tx, tz), for `halfStepM` of it either way. */
-  public roomAt(x: number, z: number, tx: number, tz: number, halfStepM: number): CorridorRoom {
+  /** The room round (x, z) on a line along (tx, tz), for `halfStepM` of it either way; `lineY` is how high its road is, where that is known. */
+  public roomAt(x: number, z: number, tx: number, tz: number, halfStepM: number, lineY?: number): CorridorRoom {
     const { nodes, edges } = this.city.roadGraph;
     let own = null;
     let best = Infinity;
@@ -54,7 +56,7 @@ export class RoadCorridor {
       const [a, b] = [nodes[e.a], nodes[e.b]];
       const len = Math.hypot(b.x - a.x, b.z - a.z) || 1;
       const along = Math.abs(((b.x - a.x) * tx + (b.z - a.z) * tz) / len);
-      const cost = distanceToEdge(nodes, e, x, z) + (1 - along) * ALONG_M;
+      const cost = distanceToEdge(nodes, e, x, z) + (1 - along) * ALONG_M + (lineY === undefined ? 0 : Math.abs(edgeHeightAt(nodes, e, x, z) - lineY) * PER_LEVEL_M);
       if (cost < best) [best, own] = [cost, e];
     }
     const y = own ? edgeHeightAt(nodes, own, x, z) : 0;

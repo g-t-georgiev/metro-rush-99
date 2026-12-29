@@ -22,6 +22,8 @@ export interface TrackRibbonSample {
   /** Centerline X/Z (m). */
   cx: number;
   cz: number;
+  /** The road's height, where the points of the line had one, m. */
+  y?: number;
   /** Unit forward tangent along centerline. */
   tx: number;
   tz: number;
@@ -67,7 +69,7 @@ export interface TrackRibbonOptions {
   /** Half the width there is at a point, where the line has less than the road. */
   halfWidthAt?: (x: number, z: number) => number;
   /** The room beside a point of a line along (tx, tz), for `halfStepM` either way; else the road's width up to the first wall. */
-  roomAt?: (x: number, z: number, tx: number, tz: number, halfStepM: number) => CorridorRoom;
+  roomAt?: (x: number, z: number, tx: number, tz: number, halfStepM: number, y?: number) => CorridorRoom;
 }
 
 export interface RacingSpeedProfileParams {
@@ -109,7 +111,7 @@ function dedupePoints(pts: ReadonlyArray<RoutePoint>, minGapM = 1.0): RoutePoint
     const p = pts[i];
     const prev = out[out.length - 1];
     if (!prev || Math.hypot(p.x - prev.x, p.z - prev.z) >= minGapM) {
-      out.push({ x: p.x, z: p.z });
+      out.push({ x: p.x, z: p.z, y: p.y });
     }
   }
   return out;
@@ -154,8 +156,8 @@ function resamplePolyline(pts: ReadonlyArray<RoutePoint>, closed: boolean, stepM
       continue;
     }
     const cut = Math.min(stepM * 1.15, dIn * 0.28, dOut * 0.28);
-    smoothed.push({ x: curr.x - ux * cut, z: curr.z - uz * cut });
-    smoothed.push({ x: curr.x + vx * cut, z: curr.z + vz * cut });
+    smoothed.push({ x: curr.x - ux * cut, z: curr.z - uz * cut, y: curr.y });
+    smoothed.push({ x: curr.x + vx * cut, z: curr.z + vz * cut, y: curr.y });
   }
 
   // Evenly spaced: the solver and the curvature both count on it.
@@ -164,18 +166,18 @@ function resamplePolyline(pts: ReadonlyArray<RoutePoint>, closed: boolean, stepM
   for (let i = 1; i < smoothed.length; i++) total += Math.hypot(smoothed[i].x - smoothed[i - 1].x, smoothed[i].z - smoothed[i - 1].z);
   const pieces = Math.max(1, Math.round(total / stepM));
   const step = total / pieces;
-  const out: RoutePoint[] = [{ x: smoothed[0].x, z: smoothed[0].z }];
+  const out: RoutePoint[] = [{ ...smoothed[0] }];
   let gone = 0;
   for (let i = 1; i < smoothed.length; i++) {
     const [a, b] = [smoothed[i - 1], smoothed[i]];
     const len = Math.hypot(b.x - a.x, b.z - a.z);
     while (out.length < pieces && out.length * step <= gone + len) {
       const t = len > 0 ? (out.length * step - gone) / len : 0;
-      out.push({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t });
+      out.push({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, y: a.y === undefined || b.y === undefined ? undefined : a.y + (b.y - a.y) * t });
     }
     gone += len;
   }
-  if (!closed) out.push({ x: smoothed[smoothed.length - 1].x, z: smoothed[smoothed.length - 1].z });
+  if (!closed) out.push({ ...smoothed[smoothed.length - 1] });
   return out;
 }
 
@@ -294,7 +296,7 @@ export function buildTrackRibbon(
     const nz = dx;
 
     const most = options.halfWidthAt?.(curr.x, curr.z) ?? Infinity;
-    const room = options.roomAt?.(curr.x, curr.z, dx, dz, stepM / 2) ?? roadRoom(curr, nx, nz, defaultHalfWidthM, most, options);
+    const room = options.roomAt?.(curr.x, curr.z, dx, dz, stepM / 2, curr.y) ?? roadRoom(curr, nx, nz, defaultHalfWidthM, most, options);
     const leftBoundM = Math.min(most, room.left.roadM);
     const rightBoundM = Math.min(most, room.right.roadM);
     const segNext = closed || i < n - 1 ? pts[(i + 1) % n] : curr;
@@ -311,6 +313,7 @@ export function buildTrackRibbon(
       segLenM,
       cx: curr.x,
       cz: curr.z,
+      y: curr.y,
       tx: dx,
       tz: dz,
       nx,

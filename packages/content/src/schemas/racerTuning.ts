@@ -31,6 +31,12 @@ export const RacerTuning = z.strictObject({
       aimSec: Positive.describe('they steer for the place on it they reach in this long, s,'),
       aimMinM: Positive.describe('at least this far ahead, m,'),
       aimPerMissM: NonNegative.describe('and this much further for each metre they are off it'),
+      oncoming: z
+        .strictObject({
+          lookSec: Positive.describe('this long before they would meet, s'),
+          roomM: NonNegative.describe('leaving this much between them, m'),
+        })
+        .describe('they keep to the right for a car that comes the other way'),
       reactSec: NonNegative.describe('they slow down and speed up for what is this far ahead, s'),
     })
     .describe('following a racing line; rivals and street racers alike'),
@@ -120,8 +126,17 @@ export const RacerTuning = z.strictObject({
     .strictObject({
       fewest: z.number().int().min(1).describe('at least this many drive round,'),
       most: z.number().int().min(1).describe('and at most this many'),
-      cornerMs2: Positive.describe('they corner this hard, m/s²,'),
-      cornerSkillMs2: NonNegative.describe('and this much harder for each point of cornering their character has'),
+      topShare: Positive.describe("this share of their car's top speed, times their character's, is as fast as they go,"),
+      topMs: Between.describe('but in this range, m/s'),
+      grip: Positive.describe('they plan their bends for this much grip; 1 is dry asphalt,'),
+      brakeMs2: Positive.describe('and to brake this hard, m/s²'),
+      confidence: Positive.describe('they use this share of that grip'),
+      confidenceSkill: NonNegative.describe('and this much more for each point of cornering their character has'),
+      aggression: NonNegative.describe('how readily they pull out to pass, 1 is as a rival on normal'),
+      aggressionSkill: NonNegative.describe('and this much more for each point of aggression'),
+      nextM: Positive.describe('this near to where they are going, m, they pick the next place, so as to know the bends to come'),
+      cornerMs2: Positive.describe('off their line they corner this hard, m/s²,'),
+      cornerSkillMs2: NonNegative.describe('and this much harder for each point of cornering'),
       onLineM: NonNegative.describe('further than this from the middle of the road after a bend, m,'),
       backAimM: Positive.describe('they steer for a point on it at least this far ahead, m,'),
       backAimSec: NonNegative.describe('and as far as they get in this long, s'),

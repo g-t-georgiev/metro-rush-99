@@ -72,6 +72,28 @@
       "additionalProperties": false,
       "description": "how readily drivers make way for the player"
     },
+    "street": {
+      "type": "object",
+      "properties": {
+        "topSpeed": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "times their own speed"
+        },
+        "cornering": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1.35,
+          "description": "times the grip they trust in a bend"
+        }
+      },
+      "required": [
+        "topSpeed",
+        "cornering"
+      ],
+      "additionalProperties": false,
+      "description": "street racers, on their own and against the player"
+    },
     "rivals": {
       "type": "object",
       "properties": {
@@ -195,6 +217,7 @@
     "damageFactor",
     "hideSec",
     "makeWay",
+    "street",
     "rivals"
   ],
   "additionalProperties": false,
