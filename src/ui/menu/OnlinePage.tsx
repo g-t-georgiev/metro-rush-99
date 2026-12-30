@@ -6,6 +6,7 @@ import { BACKEND_ENABLED } from '../../config/runtime';
 import { GameWorld } from '../../game/gameWorld';
 import { openRoomId } from '../../network/sessionParams';
 import { useGameEvent, useGameEventListener, useGameWorld } from '../../hooks';
+import { offlineWords } from '../onlineWords';
 import { INITIAL_NETWORK, INITIAL_STORAGE } from '../initialState';
 
 const DRIVERS = [
@@ -60,6 +61,8 @@ export function OnlinePage() {
     }
   };
 
+  const offline = offlineWords(network.wsState);
+
   const handleJoinRoom = (e: React.FormEvent) => {
     e.preventDefault();
     if (!world) return;
@@ -79,9 +82,11 @@ export function OnlinePage() {
           <span className="text-xs text-slate-400">
             {network.wsState === 'connected'
               ? `Room ${network.roomId}, ${network.peers.length + 1} online${network.wsRttMs > 0 ? `, ${network.wsRttMs} ms` : ''}`
-              : network.wsState}
+              : (offline?.state ?? 'connecting')}
           </span>
         </div>
+
+        {offline && <p className="text-xs text-amber-200">{offline.why}</p>}
 
         <form onSubmit={handleJoinRoom} className="space-y-2">
           <div className="grid grid-cols-2 gap-2">
@@ -108,7 +113,8 @@ export function OnlinePage() {
           </div>
           <button
             type="submit"
-            className="w-full py-2 px-3 bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold transition-colors cursor-pointer"
+            disabled={!BACKEND_ENABLED}
+            className="w-full py-2 px-3 bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
           >
             Join / Sync Room
           </button>
@@ -138,10 +144,10 @@ export function OnlinePage() {
         <div className="border-t border-white/10 pt-2 space-y-1.5">
           <div className="flex items-center justify-between text-xs text-slate-300 font-mono-tabular">
             <span>{network.callsign} (You)</span>
-            <span className="text-slate-400">{network.localPeerId ?? 'connecting'}</span>
+            <span className="text-slate-400">{network.localPeerId ?? offline?.state ?? 'connecting'}</span>
           </div>
           {network.peers.length === 0 ? (
-            <p className="text-xs text-slate-500">Open a second tab to see other players' cars in this city.</p>
+            !offline && <p className="text-xs text-slate-500">Open a second tab to see other players' cars in this city.</p>
           ) : (
             network.peers.map((peer) => (
               <div
