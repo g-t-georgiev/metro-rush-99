@@ -62,6 +62,10 @@ export function* warmUpSteps(renderer: WebGL2Renderer, texture: WebGLTexture): S
     renderer.setInstanceTransform(batch, i, mat4.fromPositionQuatScale(mat4.create(), { x: i, y: -1, z: 0 }, { x: 0, y: 0, z: 0, w: 1 }, { x: 0.5, y: 0.5, z: 0.5 }), [1, 1, 1, alpha]);
   }
   renderer.uploadInstancedBatch(batch, 2);
+  const smoke = renderer.createInstancedBatch(mesh, texture, 1);
+  smoke.seeThrough = true;
+  renderer.setInstanceTransform(smoke, 0, mat4.create(), [1, 1, 1, 0.5]);
+  renderer.uploadInstancedBatch(smoke, 1);
 
   const mist = new MistPuffs({ lifeSec: 1, sizeM: [1, 1], opacity: 1 }, 1);
   mist.add(0, 0, 1, 0, 0, 0, 1, 0);
@@ -71,8 +75,8 @@ export function* warmUpSteps(renderer: WebGL2Renderer, texture: WebGLTexture): S
 
   for (const [i, [timeOfDay, weather]] of SCENES.entries()) {
     renderer.applyEnvironment(timeOfDay, weather);
-    renderer.renderFrame(camera, items, [batch]);
-    renderer.renderInset(mirror, items, [batch], { x: 0.4, y: 0.05, w: 0.2, h: 0.1 }, true);
+    renderer.renderFrame(camera, items, [batch, smoke]);
+    renderer.renderInset(mirror, items, [batch, smoke], { x: 0.4, y: 0.05, w: 0.2, h: 0.1 }, true);
     renderer.present();
     yield { part: 'picture', done: ((i + 1) / SCENES.length) * 0.6 };
   }

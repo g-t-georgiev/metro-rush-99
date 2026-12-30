@@ -3,7 +3,8 @@ import { KinematicBodyComponent, PoliceBrainComponent, RivalBrainComponent, Rout
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { getLevel } from '@metro/sim/game/content/levels';
 import { Simulation } from '@metro/sim/sim/Simulation';
-import { DAMAGE_SMOKE_SEC, ParticleSystem } from '../src/engine/particles';
+import { SmokePuffs } from '../src/engine/smoke';
+import { SMOKE_LOOK } from '../src/game/content/smokeLook';
 import type { WebGL2Renderer } from '../src/engine/renderer';
 import { playerSmoke, policeSmoke, rewindSmoke } from '../src/game/damageSmoke';
 import { CHASING, IN_BLOCK, ON_PATROL } from './policeJobs';
@@ -201,7 +202,7 @@ describe('and everybody else', () => {
 });
 
 describe('smoke while time runs back', () => {
-  /** As `ParticleSystem.spawnDamageSmoke` shades it. */
+  /** As `SmokePuffs.damage` shades it. */
   const shadeOf = (health: number) => (health < 0.25 ? 'black' : health < 0.5 ? 'gray' : 'white');
   const shades = (puffs: { health: number }[]) => [...new Set(puffs.map((p) => shadeOf(p.health)))];
   const eye = { x: 0, z: 0 };
@@ -265,20 +266,27 @@ describe('smoke while time runs back', () => {
   });
 
   test('a puff comes down to the bonnet it left, growing smaller, and goes', () => {
-    const batch = { data: new Float32Array(20 * 40), instanceCount: 0, castShadow: true };
-    const particles = new ParticleSystem({ uploadMesh: () => ({}), createInstancedBatch: () => batch } as unknown as WebGL2Renderer, {} as WebGLTexture, 40);
-    particles.spawnDamageSmokeEnd(10, 1, -5, 0.4);
-    const heights: number[] = [];
+    const puffs: { at: number[]; size: number }[] = [];
+    let shown = 0;
+    const renderer = {
+      uploadMesh: () => ({}),
+      createInstancedBatch: () => ({}),
+      setInstanceTransform: (_batch: unknown, _i: number, m: Float32Array) => puffs.push({ at: [m[12], m[13], m[14]], size: m[0] }),
+      uploadInstancedBatch: (_batch: unknown, count: number) => (shown = count),
+    } as unknown as WebGL2Renderer;
+    const smoke = new SmokePuffs(renderer, {} as WebGLTexture, SMOKE_LOOK);
+    smoke.damage(10, 1, -5, 0.4, true);
     for (let i = 0; i < 80; i++) {
-      particles.stepReverse(DT);
-      if (batch.instanceCount === 0) break;
-      heights.push(batch.data[13]);
+      smoke.step(-DT, { x: 40, y: 2, z: 0 });
+      if (shown === 0) break;
     }
-    expect(heights.length).toBeGreaterThanOrEqual(Math.floor(DAMAGE_SMOKE_SEC * 60) - 2);
-    expect(heights.length).toBeLessThanOrEqual(Math.ceil(DAMAGE_SMOKE_SEC * 60));
+    const heights = puffs.map((p) => p.at[1]);
+    expect(puffs.every((p, i) => i === 0 || p.size < puffs[i - 1].size)).toBe(true);
+    expect(heights.length).toBeGreaterThanOrEqual(Math.floor(SMOKE_LOOK.damage.lifeSec * 60) - 2);
+    expect(heights.length).toBeLessThanOrEqual(Math.ceil(SMOKE_LOOK.damage.lifeSec * 60));
     expect(heights.every((h, i) => i === 0 || h < heights[i - 1])).toBe(true);
     expect(heights[0]).toBeGreaterThan(2.5);
     expect(Math.abs(heights[heights.length - 1] - 1.45)).toBeLessThan(0.15);
-    expect(Math.hypot(batch.data[12] - 10, batch.data[14] + 5)).toBeLessThan(0.4);
+    expect(Math.hypot(puffs.at(-1)!.at[0] - 10, puffs.at(-1)!.at[2] + 5)).toBeLessThan(0.4);
   });
 });

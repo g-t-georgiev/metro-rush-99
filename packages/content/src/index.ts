@@ -28,6 +28,7 @@ export * from './schemas/replayRules';
 export * from './schemas/boostLook';
 export * from './schemas/spottedLook';
 export * from './schemas/roadSpray';
+export * from './schemas/smokeLook';
 export * from './schemas/slipstream';
 export * from './schemas/damageHandling';
 export * from './schemas/structure';
