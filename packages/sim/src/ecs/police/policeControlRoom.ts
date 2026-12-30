@@ -5,11 +5,13 @@ import { nearestNodeAt } from '../../game/roadRoute';
 import { KinematicBodyComponent, PoliceBrainComponent } from '../components';
 import { PoliceOrderEvent, PoliceReportEvent, type PoliceReportKind } from '../events';
 import { CityResource } from '../resources';
+import { AirDesk } from './desks/airDesk';
 import { BackupDesk } from './desks/backupDesk';
 import { BlockDesk } from './desks/blockDesk';
 import { CallDesk } from './desks/callDesk';
 import { ChaseDesk } from './desks/chaseDesk';
 import { CurbDesk } from './desks/curbDesk';
+import { EventDesk } from './desks/eventDesk';
 import { SearchDesk } from './desks/searchDesk';
 import { SpecialDesk } from './desks/specialDesk';
 import { TeamDesk } from './desks/teamDesk';
@@ -27,6 +29,7 @@ export class PoliceControlRoom {
   /** Orders and reports since the radio last listened, oldest first. */
   private news: PoliceNews[] = [];
   /** Who decides what: each desk answers one question of which units go, and orders them. */
+  public readonly events: EventDesk;
   public readonly chase: ChaseDesk;
   public readonly team: TeamDesk;
   public readonly calls: CallDesk;
@@ -35,8 +38,10 @@ export class PoliceControlRoom {
   public readonly searches: SearchDesk;
   public readonly curbs: CurbDesk;
   public readonly backup: BackupDesk;
+  public readonly air: AirDesk;
 
   constructor(state: PoliceState) {
+    this.events = new EventDesk(state, this);
     this.chase = new ChaseDesk(state, this);
     this.team = new TeamDesk(state);
     this.calls = new CallDesk(state, this);
@@ -45,6 +50,7 @@ export class PoliceControlRoom {
     this.searches = new SearchDesk(state, this);
     this.curbs = new CurbDesk(state, this);
     this.backup = new BackupDesk(state, this);
+    this.air = new AirDesk(state, this);
   }
 
   /** Gives a unit a job, `to` a place if it has one. The job it has already is no news, unless it is sent somewhere else. */

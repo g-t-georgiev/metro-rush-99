@@ -219,14 +219,7 @@ export class PolicePursuitSystem extends System {
     const missionState = missions?.state ?? 'active';
     // The escape's cops wait behind the start line, then all set off at once.
     step.waiting = step.escape !== null && missionState === 'idle';
-    if (step.escape && !step.escape.started && missionState === 'active') {
-      step.escape.started = true;
-      for (let i = 0; i < step.escapeCops; i++) {
-        const p = world.requireComponent(step.cops[i], PoliceBrainComponent);
-        this.control.order(world, step.cops[i], 'chase', 'escape');
-        p.heatTimer = s.tuning.escape.hiddenSec;
-      }
-    }
+    if (missionState === 'active') this.control.events.startEscape(world);
     return true;
   }
 }

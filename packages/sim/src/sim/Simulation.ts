@@ -17,6 +17,7 @@ import { PoliceBustSystem } from '../ecs/policeBustSystem';
 import { FreeRoamSystem } from '../ecs/freeRoamSystem';
 import { PoliceRecoverySystem } from '../ecs/policeRecoverySystem';
 import { PoliceReserveSystem } from '../ecs/police/policeReserveSystem';
+import { parkBehindStart } from '../ecs/police/startLine';
 import { RoamerChallengeCandidate, RoamerChallengeState, RoamerDirectorSystem, RoamerTelemetrySummary } from '../ecs/roamerSystem';
 import {
   ActiveComponent,
@@ -28,8 +29,6 @@ import {
   PoliceBrainComponent,
   RivalBrainComponent,
   RoamerBrainComponent,
-  RouteFollowerComponent,
-  SteeringComponent,
   TailTargetComponent,
   TrafficBrainComponent,
   TransformComponent,
@@ -51,10 +50,9 @@ import { difficultyLevel } from '../game/content/difficulty';
 import { closesStreets, goalOf, noTraffic, stepOf } from '../game/mission/blocks';
 import { layCones } from '../game/slalomCones';
 import type { RaceSetup } from '../game/raceSetup';
-import { DEFAULT_ESCAPE_COPS, DifficultyTier, MissionDefinition, MissionManager, missionsFromLevel } from '../game/missions';
+import { DifficultyTier, MissionDefinition, MissionManager, missionsFromLevel } from '../game/missions';
 import { resetGateProgress } from '../game/raceGates';
 import { missionPlaces } from '../game/curbSpots';
-import { nearestRoadNode } from '../game/roadRoute';
 import { AgentDresser, EntityFactory } from '../game/prefabs';
 import type { VelocityCameraFrustum } from '../game/trafficBubble';
 import { findVehicleSpec, getVehicleArchetype, VehicleArchetypeId, VehicleArchetypeSpec } from '../game/vehicles';
@@ -568,18 +566,12 @@ export class Simulation {
     this.bust.clear();
     if (m.hasRivals) this.resetRivalsForMission();
     this.resetTailTargets(m);
-    const escape = goalOf(m, 'lose-police');
-    this.police.escape = escape ? { copCount: this.escapeCops(escape.cops), started: false, toldSec: this.police.tuning.escape.onRoad.toldSec } : null;
-    this.recovery.comeFromAround(escape ? this.police.escape!.copCount : 0);
+    this.recovery.comeFromAround(this.police.control.events.planEscape(this.ecs, goalOf(m, 'lose-police'), true).length);
     // A finished step is behind them: no rewinding into it.
     this.rewind.clear();
     this.rewind.recordIfDue(this, true);
     this.restartReplaySession();
     this.rivals.prepare(this.city, this.missions);
-  }
-
-  private escapeCops(wanted = DEFAULT_ESCAPE_COPS): number {
-    return Math.min(this.ecs.query(PoliceBrainComponent, RouteFollowerComponent, KinematicBodyComponent, SteeringComponent).length, wanted);
   }
 
   /** Starts a fresh bit-packed race replay session anchored to the active player + nearby AI cars. */
@@ -1070,49 +1062,11 @@ export class Simulation {
    * mission calls off every chase.
    */
   private setUpEscape(m: MissionDefinition): void {
-    const cops = this.ecs.query(PoliceBrainComponent, RouteFollowerComponent, KinematicBodyComponent, SteeringComponent);
-    for (let i = 0; i < cops.length; i++) {
-      const p = this.ecs.requireComponent(cops[i], PoliceBrainComponent);
-      this.police.control.release(this.ecs, cops[i], 'event');
-      p.heatTimer = 0;
-      p.searchTimer = 0;
-      p.offRoute = true;
-      p.route.length = 0;
-      if (p.wrecked) {
-        p.wrecked = false;
-        this.ecs.requireComponent(cops[i], KinematicBodyComponent).vehicle?.repairAll();
-      }
-    }
+    const { events } = this.police.control;
+    events.clear(this.ecs);
     this.police.roadblock = null;
     this.city.roadBarriers.clear();
-    const escape = goalOf(m, 'lose-police');
-    if (!escape) {
-      this.police.escape = null;
-      return;
-    }
-    const copCount = this.escapeCops(escape.cops);
-    this.police.escape = { copCount, started: false, toldSec: 0 };
-    const fwdX = -Math.sin(m.spawn.yawRad);
-    const fwdZ = -Math.cos(m.spawn.yawRad);
-    const rightX = Math.cos(m.spawn.yawRad);
-    const rightZ = -Math.sin(m.spawn.yawRad);
-    for (let i = 0; i < copCount; i++) {
-      const body = this.ecs.requireComponent(cops[i], KinematicBodyComponent).body;
-      const side = (i % 2 === 0 ? -1 : 1) * 3.6;
-      const back = 16 + Math.floor(i / 2) * 8;
-      body.stunTimer = 0;
-      vec3.set(body.velocity, 0, 0, 0);
-      vec3.set(body.position, m.spawn.x + rightX * side - fwdX * back, body.rideHeight ?? 0.65, m.spawn.z + rightZ * side - fwdZ * back);
-      body.headingRad = m.spawn.yawRad;
-      // Patrol picks up from the nearest junction once the chase is over.
-      const route = this.ecs.requireComponent(cops[i], RouteFollowerComponent);
-      const node = nearestRoadNode(this.city.roadGraph, body.position.x, body.position.z);
-      if (node >= 0) {
-        route.currentNodeId = node;
-        route.targetNodeId = node;
-        route.nextNodeId = -1;
-      }
-    }
+    parkBehindStart(this.ecs, this.city, events.planEscape(this.ecs, goalOf(m, 'lose-police')), m.spawn);
   }
 
   public resetArenaProps(): void {
