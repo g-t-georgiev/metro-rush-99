@@ -10,7 +10,7 @@ import { radioStations, RADIO_OFF, stationLabel } from '../../game/content/stati
 import { useGameEvent, useGameHost, useGameWorld } from '../../hooks';
 import { installPrompt } from '../../pwa/installPrompt';
 import { useInstallState } from '../../pwa/useInstallPrompt';
-import { isPhone } from '../GameStage';
+import { isPhone } from '../../config/device';
 import { browserLockHost, lockLandscape } from '../landscapeLock';
 import { useTelemetry } from '../useTelemetry';
 import { ControlsSection } from './ControlsSection';
@@ -71,6 +71,7 @@ function GameSettings() {
     spottedSiren: s.spottedSiren,
     frameReadout: s.frameReadout,
     graphicsQuality: s.graphicsQuality,
+    sharpness: s.sharpness,
   }));
   // Landscape on Android comes with full screen, so whoever left it can go back in.
   const canFullScreen = installState !== 'installed' && isPhone() && document.fullscreenEnabled && !document.fullscreenElement;
@@ -95,6 +96,7 @@ function GameSettings() {
         </div>
       </div>
       <div className="grid grid-cols-2 gap-1.5 stage-sm:grid-cols-3">
+        <Setting label="Sharpness" value={t.sharpness === 'auto' ? 'Automatic' : 'Full'} hotkey="" onClick={() => world?.toggleSharpness()} />
         <Setting label="Camera" value={t.cameraMode} hotkey="C" onClick={() => world?.cycleCamera()} />
         <Setting label="Gearbox" value={t.transmissionMode === 'manual' ? 'Manual (Q/E)' : 'Automatic'} hotkey="G" onClick={() => world?.toggleTransmission()} />
         <Setting label="Lights" value={t.headlightsMode} hotkey="H" onClick={() => world?.cycleHeadlights()} />

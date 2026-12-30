@@ -66,6 +66,10 @@ skill says something else, these rules win:
   (`FrameMeter`, `FrameReadout`): nothing is measured while it is off. It also names the longest step of
   the last half second and the system that took most of it (`ECSWorld.probe`; one that runs jobs of its own tells it about each). Where the
   browser has no timer for the graphics chip, it shows between which times after the last draw call the chip was done (`GpuTimer`).
+  With the setting Sharpness on automatic, `AutoSharpness` (`src/engine/autoSharpness.ts`, pure) finds the size the picture is drawn at
+  (`renderer.sharpness`; HUD and maps stay as they are). Each change is a trial, taken back if it does not cut the waiting: so it does not
+  react when the game's own calculations are the limit. The numbers, and with what quality and sharpness new players start on a phone
+  (`isPhone` in `src/config/device.ts`) and elsewhere, are `content/catalog/sharpness/default.json` (format `metro-rush/sharpness`).
   Car lamps are marked in the mesh, never found by color: every vertex has a
   lamp (`MeshData.lamps`, `LampKind` in `lampKinds.ts`: head, rear, signal,
   the two halves of a police roof bar). Draw one with `addLamp` in

@@ -45,6 +45,7 @@ import type { ProceduralTextureSet } from '../engine/textures';
 import { GpuTimer } from '../engine/gpuTimer';
 import { FIXED_DT, FixedTimestepLoop } from '../engine/time';
 import { VIBRATION } from './content/vibration';
+import { SHARPNESS } from './content/sharpness';
 import { CATCH_UP } from './content/catchUp';
 import type { GameEvents } from './events/gameEvents';
 import { RealtimeClient } from '../network/RealtimeClient';
@@ -76,6 +77,7 @@ import { BOOST_LOOK } from './content/boostLook';
 import { RIVAL_LOOK } from './content/glanceLook';
 import { ANNOUNCER } from './content/announcer';
 import { Announcer } from './announcer/Announcer';
+import { AutoSharpness } from '../engine/autoSharpness';
 import { DeviceSpeaker } from '../engine/speech';
 import { ROAD_SPRAY } from './content/roadSpray';
 import { SMOKE_LOOK } from './content/smokeLook';
@@ -160,6 +162,8 @@ export interface GameSessionState {
 const AGENT_CRASH_HEARING_M = 90;
 /** The HUD's state comes many times a second; a longer gap was a pause, s. */
 const ANNOUNCER_LOOK_SEC = 0.25;
+/** One that took longer was a pause (a page out of sight), and no slow picture. */
+const LONGEST_PICTURE_MS = 400;
 
 /**
  * The browser client: the headless `Simulation` plus everything a player sees,
@@ -1145,6 +1149,36 @@ export class GameWorld {
     this.settings.setGraphicsQuality(quality);
     this.keepPlaySettings();
   }
+
+  public toggleSharpness(): void {
+    this.settings.toggleSharpness();
+    this.keepPlaySettings();
+  }
+
+  private readonly autoSharpness = new AutoSharpness(SHARPNESS);
+  private drawnAt = 0;
+  private stepMs = 0;
+
+  /** After each picture: tells what it cost, and draws the next ones at the size that suits this device. */
+  private keepSharpness(drawMs: number, now: number): void {
+    const { renderer, autoSharpness } = this;
+    const { sharpness, retroMode } = this.settings.get();
+    const auto = sharpness === 'auto' && !retroMode;
+    const tookMs = now - this.drawnAt;
+    this.drawnAt = now;
+    const workMs = this.stepMs + drawMs;
+    this.stepMs = 0;
+    // A menu, or a page that was out of sight, says nothing about driving.
+    if (auto && !this.loop.isPaused() && tookMs < LONGEST_PICTURE_MS) autoSharpness.frame(tookMs, workMs);
+    else autoSharpness.forget();
+    const share = auto ? autoSharpness.share : 1;
+    if (share === renderer.sharpness) return;
+    renderer.sharpness = share;
+    this.resizeNext = true;
+  }
+
+  /** Another size empties the picture, so it is set right before the next one is drawn. */
+  private resizeNext = false;
 
   private keepPlaySettings(): void {
     this.playSettingsPreference.save({ ...this.settings.get(), gearbox: this.gearbox });
@@ -2133,9 +2167,11 @@ export class GameWorld {
 
   private readonly step = (dt: number): void => {
     const frames = this.meter?.frames;
+    const from = performance.now();
     frames?.beginStep();
     this.fixedUpdate(dt);
     frames?.endStep();
+    this.stepMs += performance.now() - from;
     this.stepped = true;
   };
 
@@ -2164,11 +2200,17 @@ export class GameWorld {
 
   private readonly draw = (alpha: number, fps: number, frameDt: number): void => {
     const { meter, renderer } = this;
+    const from = performance.now();
+    if (this.resizeNext) {
+      this.resizeNext = false;
+      this.handleResize();
+    }
     if (!meter) {
       this.handOnSteps();
-      return this.render(alpha, fps, frameDt);
+      this.render(alpha, fps, frameDt);
+      const drawn = performance.now();
+      return this.keepSharpness(drawn - from, drawn);
     }
-    const from = performance.now();
     meter.gpu.begin();
     this.handOnSteps();
     this.render(alpha, fps, frameDt);
@@ -2184,6 +2226,7 @@ export class GameWorld {
       gpuExact: meter.gpu.exact,
     });
     if (cost) this.events.emit('FRAME_COST', cost);
+    this.keepSharpness(now - from, now);
   };
 
   private readonly fixedUpdate = (dt: number): void => {

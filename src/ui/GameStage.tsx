@@ -1,9 +1,8 @@
 import { type ReactNode, useEffect } from 'react';
+import { isPhone } from '../config/device';
 import { runsInstalled } from '../pwa/installPrompt';
 import { browserLockHost, lockLandscape } from './landscapeLock';
-import { PHONE_MAX_SIDE_PX, useStage } from './stage';
-
-export const isPhone = (): boolean => window.matchMedia?.('(pointer: coarse)').matches && Math.min(window.screen.width, window.screen.height) < PHONE_MAX_SIDE_PX;
+import { useStage } from './stage';
 
 /**
  * The box the whole game sits in (`stage.ts`), turned on a phone held upright.

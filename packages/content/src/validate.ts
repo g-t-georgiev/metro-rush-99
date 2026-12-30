@@ -24,6 +24,7 @@ import { DrawDistance } from './schemas/drawDistance';
 import { GateLook } from './schemas/gateLook';
 import { HudTuning } from './schemas/hudTuning';
 import { CatchUp } from './schemas/catchUp';
+import { Sharpness } from './schemas/sharpness';
 import { Vibration } from './schemas/vibration';
 import { TouchButtons } from './schemas/touchButtons';
 import { PoliceRadio } from './schemas/policeRadio';
@@ -60,6 +61,7 @@ export const CONTENT_SCHEMAS = {
   [ContentFormat.DrawDistance]: DrawDistance,
   [ContentFormat.HudTuning]: HudTuning,
   [ContentFormat.CatchUp]: CatchUp,
+  [ContentFormat.Sharpness]: Sharpness,
   [ContentFormat.Vibration]: Vibration,
   [ContentFormat.TouchButtons]: TouchButtons,
   [ContentFormat.ReplayRules]: ReplayRules,

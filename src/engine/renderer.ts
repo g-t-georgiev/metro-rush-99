@@ -210,6 +210,8 @@ export class WebGL2Renderer {
   private readonly instOwn: ItemUniforms;
 
   public retroResolutionScale = 1.0;
+  /** The share of the full width and height that is drawn; call `resize` after a change. */
+  public sharpness = 1;
   public fogEnabled = true;
   public fog: FogSettings = {
     color: [0.56, 0.75, 0.94],
@@ -336,7 +338,7 @@ export class WebGL2Renderer {
 
   public resize(widthCss: number, heightCss: number): void {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const scale = this.retroResolutionScale;
+    const scale = this.retroResolutionScale * this.sharpness;
     const targetW = Math.max(1, Math.floor(widthCss * dpr * scale));
     const targetH = Math.max(1, Math.floor(heightCss * dpr * scale));
     if (this.canvas.width !== targetW || this.canvas.height !== targetH) {
