@@ -1,5 +1,5 @@
 import { cellKey } from '../engine/cellKey';
-import { clamp } from '../engine/math';
+import { clamp, flatLength } from '../engine/math';
 import { RaycastVehicle, StaticCollider } from '../engine/physics';
 import type { CitySim } from './citySim';
 import { lineOfSightClear } from './roadRoute';
@@ -94,7 +94,7 @@ export function computeTrafficBubbleCenter(
   maxBiasM = DEFAULT_BUBBLE_RING_CONFIG.velocityBiasMaxM,
   leadSec = 2.1,
 ): { x: number; z: number } {
-  const speed = Math.hypot(vx, vz);
+  const speed = flatLength(vx, vz);
   if (speed < 3) {
     out.x = playerX;
     out.z = playerZ;
@@ -115,7 +115,7 @@ export function isInCameraFrustum(
 ): boolean {
   const dx = x - frustum.camX;
   const dz = z - frustum.camZ;
-  const dist = Math.hypot(dx, dz);
+  const dist = flatLength(dx, dz);
   if (dist < 18) return true;
   const dot = (dx / dist) * frustum.fwdX + (dz / dist) * frustum.fwdZ;
   return dot >= frustum.cosHalfFov - marginCos;
@@ -135,13 +135,13 @@ export function isSpotVisibleToPlayer(
   z: number,
   scratch: StaticCollider[],
 ): boolean {
-  const distToPlayer = Math.hypot(x - playerX, z - playerZ);
+  const distToPlayer = flatLength(x - playerX, z - playerZ);
   if (distToPlayer < 45) return true;
 
   // Ahead of the camera as far as the fog lets it see; behind it, what the mirror shows.
   const eyeX = frustum ? frustum.camX : playerX;
   const eyeZ = frustum ? frustum.camZ : playerZ;
-  const dist = Math.hypot(x - eyeX, z - eyeZ);
+  const dist = flatLength(x - eyeX, z - eyeZ);
   const range = frustum ? (isInCameraFrustum(frustum, x, z) ? frustum.fogRangeM : MIRROR_RANGE_M) : HEADLESS_RANGE_M;
   if (dist > range) return false;
   scratch.length = 0;

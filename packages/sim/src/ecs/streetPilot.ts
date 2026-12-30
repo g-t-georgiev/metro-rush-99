@@ -1,5 +1,5 @@
 import type { ECSWorld, EntityId } from '@metro/shared';
-import { clamp } from '../engine/math';
+import { clamp, flatLength } from '../engine/math';
 import type { CitySim } from '../game/citySim';
 import { RACER_TUNING } from '../game/content/racerTuning';
 import type { RoutePoint } from '../game/roadRoute';
@@ -86,7 +86,7 @@ export class StreetPilot {
     const missM = at.lateralOffsetM - lateralAt(sample, brain.currentLateralOffsetM, false);
     const facing = -Math.sin(body.headingRad) * sample.tx - Math.cos(body.headingRad) * sample.tz;
     if (Math.abs(missM) > OFF_LINE_M || facing < FACING_COS || at.s >= ribbon.totalLengthM - 1) return false;
-    const speedMs = Math.hypot(body.velocity.x, body.velocity.z);
+    const speedMs = flatLength(body.velocity.x, body.velocity.z);
     line.profile = solveSpeedProfileInto(ribbon, { topSpeedMs: pace.topMs * (kin.vehicle?.pull.topSpeed ?? 1), mu: pace.grip, brakeDecelMs2: pace.brakeMs2, corneringConfidence: pace.confidence }, line.profile ?? undefined);
     const look = ribbon.samples[advanceRibbonIndex(ribbon, at.sampleIndex, Math.max(LOOK_MIN_M, speedMs * LOOK_SEC))];
     this.pilot.drive(world, id, kin, steer, brain, ribbon, at, cars, {
@@ -119,11 +119,11 @@ export class StreetPilot {
     const from = Math.max(0, routeIndex - 1);
     const points: RoutePoint[] = routeIndex > 0 ? [] : [{ x, z, y: route[0]?.y }];
     const start = points[0] ?? route[from];
-    const legM = route[routeIndex] ? Math.hypot(route[routeIndex].x - start.x, route[routeIndex].z - start.z) : 0;
-    let [far, to] = [-Math.hypot(x - start.x, z - start.z), from];
+    const legM = route[routeIndex] ? flatLength(route[routeIndex].x - start.x, route[routeIndex].z - start.z) : 0;
+    let [far, to] = [-flatLength(x - start.x, z - start.z), from];
     for (let i = from; i < route.length && far < LINE_AHEAD_M; i++) {
       const last = points[points.length - 1];
-      if (last) far += Math.hypot(route[i].x - last.x, route[i].z - last.z);
+      if (last) far += flatLength(route[i].x - last.x, route[i].z - last.z);
       points.push(route[i]);
       to = i;
     }

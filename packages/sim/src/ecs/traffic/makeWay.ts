@@ -1,5 +1,5 @@
 import type { StaticCollider } from '../../engine/physics';
-import { clamp } from '../../engine/math';
+import { clamp, flatLength } from '../../engine/math';
 import type { CitySim } from '../../game/citySim';
 import { STREET_RULES } from '../../game/content/streetRules';
 import { isSpotClear } from '../../game/spotClear';
@@ -84,7 +84,7 @@ export function holdsUpPlayer(at: OnRoad, player: PlayerSeen, honked: boolean, t
   const { gapM, rightM, closingMs } = playerFrom(at, player);
   if (gapM < 0 || Math.abs(rightM) > (at.self.halfWidth ?? 1) + player.halfWidth + RULES.overlapM) return false;
   if (honked && gapM <= tier.honkM) return true;
-  return closingMs >= RULES.closingMs && Math.hypot(player.velX, player.velZ) >= RULES.minSpeedMs && gapM <= closingMs * tier.aheadSec;
+  return closingMs >= RULES.closingMs && flatLength(player.velX, player.velZ) >= RULES.minSpeedMs && gapM <= closingMs * tier.aheadSec;
 }
 
 /** Whether going `side` (1 right, -1 left) would press the car on the player, who is beside it there. */

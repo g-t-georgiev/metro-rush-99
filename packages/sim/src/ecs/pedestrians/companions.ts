@@ -1,5 +1,5 @@
 import type { ECSWorld, EntityId } from '@metro/shared';
-import { vec3 } from '../../engine/math';
+import { flatLength, vec3 } from '../../engine/math';
 import { PEOPLE_TUNING } from '../../game/content/peopleTuning';
 import { computePedestrianAvoidance } from '../../game/pedestrianRules';
 import { PedestrianBrainComponent, PedestrianCompanionComponent } from '../components';
@@ -26,7 +26,7 @@ export class PedestrianCompanions {
     for (const id of world.query(PedestrianCompanionComponent, PedestrianBrainComponent)) {
       const lead = this.leadOf(world, id);
       const ped = world.requireComponent(id, PedestrianBrainComponent);
-      if (Math.hypot(ped.position.x - lead.position.x, ped.position.z - lead.position.z) > GROUPS.waitM) lead.waits = true;
+      if (flatLength(ped.position.x - lead.position.x, ped.position.z - lead.position.z) > GROUPS.waitM) lead.waits = true;
     }
   }
 
@@ -58,7 +58,7 @@ export class PedestrianCompanions {
     const avoid = computePedestrianAvoidance(ped.position.x, ped.position.z, hazards, hazards.length);
     const dx = spot.x + avoid.sx * 0.85 - ped.position.x;
     const dz = spot.z + avoid.sz * 0.85 - ped.position.z;
-    const far = Math.hypot(dx, dz);
+    const far = flatLength(dx, dz);
     const top = lead.walkSpeed * Math.max(fearPace(ped), fearPace(lead)) * (1 + GROUPS.hurryBy * Math.min(1, far));
     const move = Math.min(far * Math.min(1, 4 * dt), top * dt);
     if (far > 0.001) {

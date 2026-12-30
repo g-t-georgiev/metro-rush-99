@@ -1,3 +1,4 @@
+import { flatLength } from '../engine/math';
 import { runSteps, type Steps } from '../engine/steps';
 import type { CityRoadNode } from './cityBake';
 import { PEOPLE_TUNING } from './content/peopleTuning';
@@ -60,13 +61,13 @@ function pathAt(h: Readonly<PedestrianHazard>, turn: number, t: number): Readonl
 
 /** Gap between (px, pz) and the sides of `h` when it is at `at`; `ahead` is how far the point is in front of its middle. */
 function gapTo(px: number, pz: number, h: Readonly<PedestrianHazard>, at: Readonly<typeof AT>): Readonly<typeof GAP> {
-  const speed = Math.hypot(at.vx, at.vz) || 1;
+  const speed = flatLength(at.vx, at.vz) || 1;
   const dx = px - at.x;
   const dz = pz - at.z;
   const ahead = (dx * at.vx + dz * at.vz) / speed;
   const side = Math.abs(dx * at.vz - dz * at.vx) / speed;
   const past = Math.max(0, Math.abs(ahead) - (h.halfLength ?? CAR_HALF_LENGTH_M));
-  GAP.gap = Math.hypot(past, Math.max(0, side - (h.halfWidth ?? CAR_HALF_WIDTH_M)));
+  GAP.gap = flatLength(past, Math.max(0, side - (h.halfWidth ?? CAR_HALF_WIDTH_M)));
   GAP.ahead = ahead;
   return GAP;
 }
@@ -76,7 +77,7 @@ function timeToPass(px: number, pz: number, h: Readonly<PedestrianHazard>, turn:
   // Straight on it passes them as far to the side as they are now: no need to follow it.
   if (Math.abs(turn) <= STRAIGHT_TURN) {
     const side = Math.abs((px - h.x) * h.vz - (pz - h.z) * h.vx);
-    if (side > ((h.halfWidth ?? CAR_HALF_WIDTH_M) + missM + ROUNDING_M) * (Math.hypot(h.vx, h.vz) || 1)) return Infinity;
+    if (side > ((h.halfWidth ?? CAR_HALF_WIDTH_M) + missM + ROUNDING_M) * (flatLength(h.vx, h.vz) || 1)) return Infinity;
   }
   for (let t = 0; t <= aheadSec + 1e-6; t += PATH_STEP_SEC) {
     const { gap, ahead } = gapTo(px, pz, h, pathAt(h, turn, t));
@@ -94,8 +95,8 @@ function timeToPass(px: number, pz: number, h: Readonly<PedestrianHazard>, turn:
  */
 function isComingAt(px: number, pz: number, h: Readonly<PedestrianHazard>, rangeM: number, aheadSec: number, missM: number): boolean {
   if (h.y !== undefined && !isOnStreetLevel(h.y)) return false;
-  const dist = Math.hypot(px - h.x, pz - h.z);
-  const speed = Math.hypot(h.vx, h.vz);
+  const dist = flatLength(px - h.x, pz - h.z);
+  const speed = flatLength(h.vx, h.vz);
   if (dist > rangeM || speed < STARTLE.minSpeedMs) return false;
   // Level with them or past them already, or too far off to get here in time whichever way it goes.
   if ((px - h.x) * h.vx + (pz - h.z) * h.vz <= 0) return false;
@@ -137,8 +138,8 @@ const DIVE_TURNS = [0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.6, -1.6, 2.2, -2.2, Ma
 export function pickDive(px: number, pz: number, h: Readonly<PedestrianHazard>, onRoad?: (x: number, z: number) => boolean): { x: number; z: number } {
   const dx = px - h.x;
   const dz = pz - h.z;
-  const dist = Math.hypot(dx, dz);
-  const speed = Math.hypot(h.vx, h.vz) || 1;
+  const dist = flatLength(dx, dz);
+  const speed = flatLength(h.vx, h.vz) || 1;
   const nx = dist > 0.01 ? dx / dist : 1;
   const nz = dist > 0.01 ? dz / dist : 0;
   // Off to the side of its path they are already on, and away from it.
@@ -200,7 +201,7 @@ export function stepClear(
   // Nearly all of them are too far off to get here by then, whichever way they point.
   const reach = halfW + halfL + ROUNDING_M;
   if (Math.abs(px - h.x) > reach + Math.abs(vx - h.vx) * SLIP_SEC || Math.abs(pz - h.z) > reach + Math.abs(vz - h.vz) * SLIP_SEC) return null;
-  const speed = Math.hypot(h.vx, h.vz);
+  const speed = flatLength(h.vx, h.vz);
   if (speed < SLIP_MIN_MS || (h.y !== undefined && !isOnStreetLevel(h.y))) return null;
   // In the frame of its body, moving with it.
   const along = (x: number, z: number): number => x * h.fx + z * h.fz;
@@ -258,7 +259,7 @@ export const isOn = (x: number, z: number, h: Box, roomM: number): boolean => {
  */
 export function clearSpot(px: number, pz: number, vehicles: readonly Box[], isBlocked?: (x: number, z: number) => boolean): { x: number; z: number } | null {
   const about = vehicles.filter((h) => h.y === undefined || isOnStreetLevel(h.y));
-  if (!about.some((h) => Math.hypot(h.vx, h.vz) >= SLIP_MIN_MS && isOn(px, pz, h, 0))) return null;
+  if (!about.some((h) => flatLength(h.vx, h.vz) >= SLIP_MIN_MS && isOn(px, pz, h, 0))) return null;
   for (let r = CLEAR_STEP_M; r <= CLEAR_REACH_M; r += CLEAR_STEP_M) {
     for (let k = 0; k < CLEAR_WAYS; k++) {
       const turn = (k / CLEAR_WAYS) * Math.PI * 2;
@@ -273,7 +274,7 @@ export function clearSpot(px: number, pz: number, vehicles: readonly Box[], isBl
 export function isHonkedAt(px: number, pz: number, honk: { x: number; z: number; headingRad?: number }): boolean {
   const dx = px - honk.x;
   const dz = pz - honk.z;
-  const dist = Math.hypot(dx, dz);
+  const dist = flatLength(dx, dz);
   if (dist >= STARTLE.hornM) return false;
   if (honk.headingRad === undefined || dist < 1) return true;
   return (-Math.sin(honk.headingRad) * dx - Math.cos(honk.headingRad) * dz) / dist > STARTLE.hornCos;
@@ -328,7 +329,7 @@ export function isPointOnGroundRoad(
 
 /** May someone walk straight from one point to the other without stepping onto a road? */
 export function isWalkClear(net: Pick<SidewalkNetwork, 'onRoad'>, ax: number, az: number, bx: number, bz: number): boolean {
-  const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / ROAD_TEST_STEP_M));
+  const steps = Math.max(1, Math.ceil(flatLength(bx - ax, bz - az) / ROAD_TEST_STEP_M));
   for (let i = 0; i <= steps; i++) {
     const t = i / steps;
     if (net.onRoad(ax + (bx - ax) * t, az + (bz - az) * t)) return false;
@@ -380,7 +381,7 @@ export function* sidewalkNetworkSteps(
 
   /** Adds the clear stretches of the line from a to b. */
   const layStrip = (ax: number, az: number, bx: number, bz: number): void => {
-    const len = Math.hypot(bx - ax, bz - az);
+    const len = flatLength(bx - ax, bz - az);
     const steps = Math.ceil(len / ROAD_TEST_STEP_M);
     let from = -1;
     for (let i = 0; i <= steps + 1; i++) {
@@ -410,7 +411,7 @@ export function* sidewalkNetworkSteps(
     if ((na.y ?? 0) > 0.3 || (nb.y ?? 0) > 0.3) continue;
     const dx = nb.x - na.x;
     const dz = nb.z - na.z;
-    const len = Math.hypot(dx, dz);
+    const len = flatLength(dx, dz);
     if (len < MIN_SIDEWALK_SEG_M) continue;
     const offset = Math.max(2, e.halfWidth - 1.5);
     const nx = (-dz / len) * offset;
@@ -515,7 +516,7 @@ export function planSidewalkErrand(
     if (s.key === lastSegKey) continue;
     const mx = (s.ax + s.bx) * 0.5;
     const mz = (s.az + s.bz) * 0.5;
-    const d = Math.hypot(mx - startX, mz - startZ);
+    const d = flatLength(mx - startX, mz - startZ);
     if (d >= 60 && d <= 260) {
       goalSeg = s.key;
       break;
@@ -536,13 +537,13 @@ export function planSidewalkErrand(
     parent: number;
   }
 
-  const nodes: AStarNode[] = [{ choice: first, g: 0, f: Math.hypot(first.bx - gx, first.bz - gz), parent: -1 }];
+  const nodes: AStarNode[] = [{ choice: first, g: 0, f: flatLength(first.bx - gx, first.bz - gz), parent: -1 }];
   const open: number[] = [0];
   const visited = new Set<number>([first.segKey]);
   const maxDistSq = CORNER_CONNECT_M * CORNER_CONNECT_M;
 
   let bestIdx = 0;
-  let bestH = Math.hypot(first.bx - gx, first.bz - gz);
+  let bestH = flatLength(first.bx - gx, first.bz - gz);
   let expansions = 0;
 
   while (open.length > 0 && expansions < maxExpansions) {
@@ -554,7 +555,7 @@ export function planSidewalkErrand(
     }
     const curIdx = open.splice(openPos, 1)[0];
     const cur = nodes[curIdx];
-    const curH = Math.hypot(cur.choice.bx - gx, cur.choice.bz - gz);
+    const curH = flatLength(cur.choice.bx - gx, cur.choice.bz - gz);
     if (curH < bestH) {
       bestH = curH;
       bestIdx = curIdx;
@@ -583,10 +584,10 @@ export function planSidewalkErrand(
           if (isBlocked && (isBlocked(sx, sz) || isBlocked(ex, ez))) continue;
           if (!isWalkClear(net, cur.choice.bx, cur.choice.bz, sx, sz)) continue;
           visited.add(seg.key);
-          const legLen = Math.hypot(ex - sx, ez - sz);
+          const legLen = flatLength(ex - sx, ez - sz);
           // Slightly prefer sidewalks over crossing streets when cost is comparable.
           const g = cur.g + legLen + (seg.crossing ? 6 : 0);
-          const h = Math.hypot(ex - gx, ez - gz);
+          const h = flatLength(ex - gx, ez - gz);
           const newIdx = nodes.length;
           nodes.push({
             choice: { segKey: seg.key, ax: sx, az: sz, bx: ex, bz: ez, crossing: seg.crossing },
@@ -623,7 +624,7 @@ export function crosswalkQueueOffset(
   if (queueSlot <= 0) return { ox: 0, oz: 0 };
   const dx = span.b.x - span.a.x;
   const dz = span.b.z - span.a.z;
-  const len = Math.hypot(dx, dz) || 1;
+  const len = flatLength(dx, dz) || 1;
   // Direction pointing back onto the sidewalk away from the curb.
   const backSign = atEndB ? 1 : -1;
   const bx = (dx / len) * backSign;
@@ -670,10 +671,10 @@ export function computePedestrianAvoidance(
     // Nearly every vehicle is streets away: this check runs for each of them and each walker.
     if (dx > radius || dx < -radius || dz > radius || dz < -radius) continue;
     if (h.y !== undefined && !isOnStreetLevel(h.y)) continue;
-    const speed = Math.hypot(h.vx, h.vz);
+    const speed = flatLength(h.vx, h.vz);
     // Only steer smoothly around stopped/slow cars (fast cars trigger dive/hop instead).
     if (speed > AVOID_MAX_MS) continue;
-    const dist = Math.hypot(dx, dz);
+    const dist = flatLength(dx, dz);
     if (dist > 0.05 && dist < radius) {
       const push = (1 - dist / radius) * 2.2;
       sx += (dx / dist) * push;
@@ -687,7 +688,7 @@ export function computePedestrianAvoidance(
       if (Math.abs(pr.position.y - 0.5) > 2.5) continue;
       const dx = px - pr.position.x;
       const dz = pz - pr.position.z;
-      const dist = Math.hypot(dx, dz);
+      const dist = flatLength(dx, dz);
       const radius = (pr.radius ?? 0.7) + 1.1;
       if (dist > 0.05 && dist < radius) {
         const push = (1 - dist / radius) * 1.4;
@@ -697,7 +698,7 @@ export function computePedestrianAvoidance(
     }
   }
 
-  const mag = Math.hypot(sx, sz);
+  const mag = flatLength(sx, sz);
   if (mag > 2.0) {
     sx = (sx / mag) * 2.0;
     sz = (sz / mag) * 2.0;

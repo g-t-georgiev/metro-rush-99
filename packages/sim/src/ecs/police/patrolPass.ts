@@ -1,3 +1,4 @@
+import { flatLength } from '../../engine/math';
 import type { AgentPhysicsBody, RaycastVehicle } from '../../engine/physics';
 import type { CityRoadNode } from '../../game/cityBake';
 import { DEFAULT_TRAFFIC_PROFILE } from '../../game/content/trafficProfiles';
@@ -49,7 +50,7 @@ export class PatrolPass {
   /** Where the player's car is, once a step. */
   public begin(player: Readonly<RaycastVehicle>): void {
     const { position: { x, y, z }, velocity, config } = player;
-    Object.assign(this.car, { x, y, z, headingRad: vehicleHeading(player as RaycastVehicle), speedMs: Math.hypot(velocity.x, velocity.z), halfWidth: config.halfWidth, halfLength: config.halfLength });
+    Object.assign(this.car, { x, y, z, headingRad: vehicleHeading(player as RaycastVehicle), speedMs: flatLength(velocity.x, velocity.z), halfWidth: config.halfWidth, halfLength: config.halfLength });
   }
 
   /** How fast a cop may go behind the player's car. */
@@ -76,14 +77,14 @@ export class PatrolPass {
     // One who only waits at the light, or in the queue for it, holds nobody up.
     const rest = others.filter((o) => o !== self);
     if (waitsItsTurn(car.x, car.z, car.y, ux, uz, road.toStopM - ((car.x - me.self.x) * ux + (car.z - me.self.z) * uz), road.light, rest)) return null;
-    if (Math.hypot(kin.body.velocity.x, kin.body.velocity.z) < STANDS_MS) p.heldSec += dt;
+    if (flatLength(kin.body.velocity.x, kin.body.velocity.z) < STANDS_MS) p.heldSec += dt;
     if (p.heldSec < SWERVE.afterPlayerSec || kin.reverseSec > 0) return null;
     // Whoever has waited long enough may be back in its lane only in the junction, on green.
     const roomM = road.light === 'green' && p.heldSec >= SWERVE.fedUpSec ? road.toJunctionM : road.toStopM;
     const outM = Math.min(SWERVE.offsetM, road.lane + road.edge.halfWidth / 2);
     const ways = [...rightsOf(me, car, SWERVE), ...(p.heldSec >= SWERVE.afterGreenSec ? leftsOf(me, car, outM, SWERVE) : [])].filter((to) => roadFree(me, car, to, roomM, rest, SWERVE));
     if (ways.length === 0) return null;
-    const near = rest.filter((o) => Math.hypot(o.x - me.self.x, o.z - me.self.z) < NEAR_M);
+    const near = rest.filter((o) => flatLength(o.x - me.self.x, o.z - me.self.z) < NEAR_M);
     const standing = near.filter((o) => (o.speedMs ?? 0) < STANDS_MS).map(footprint);
     let backM = SWERVE.backM;
     while (backM > 0 && !freeBehind(me.self, backM, near.map(footprint))) backM--;
@@ -112,7 +113,7 @@ export class PatrolPass {
     if ((this.car.speedMs ?? 0) >= STANDS_MS || kin.reverseSec > 0) return;
     if (!drivesInto(footprint(asObstacle(kin.body)), steer.targetX, steer.targetZ, minTurnRadiusFor(kin.body), this.car, NOSE_M)) return;
     steer.targetSpeed = 0;
-    if (Math.hypot(kin.body.velocity.x, kin.body.velocity.z) < STOPPED_MS) p.passOn = -1;
+    if (flatLength(kin.body.velocity.x, kin.body.velocity.z) < STOPPED_MS) p.passOn = -1;
   }
 
   private driver(body: Readonly<AgentPhysicsBody>, { from, ux, uz, lane, edge }: Readonly<PatrolRoad>): DriverOnRoad {

@@ -1,5 +1,6 @@
 import type { ECSWorld, EntityId } from '@metro/shared';
 import type { Vec3 } from '../../../engine/math';
+import { flatLength } from '../../../engine/math';
 import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent } from '../../components';
 import type { PoliceControlRoom } from '../policeControlRoom';
 import type { PoliceState } from '../policeState';
@@ -8,7 +9,7 @@ type Seen = (id: EntityId) => boolean;
 
 const away = (world: ECSWorld, id: EntityId, at: Readonly<Vec3>): number => {
   const { position } = world.requireComponent(id, KinematicBodyComponent).body;
-  return Math.hypot(position.x - at.x, position.z - at.z);
+  return flatLength(position.x - at.x, position.z - at.z);
 };
 
 /**

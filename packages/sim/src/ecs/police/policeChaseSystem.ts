@@ -1,6 +1,6 @@
 import { atHeat } from '@metro/content';
 import { ECSWorld, EntityId, System, SystemContext } from '@metro/shared';
-import { Vec3 } from '../../engine/math';
+import { flatLength, Vec3 } from '../../engine/math';
 import { AgentPhysicsBody } from '../../engine/physics';
 import { CitySim } from '../../game/citySim';
 import { flankInterceptPoint, inTeamFrame, teamAim, TeamMove, teamPlace } from '../../game/policeTactics';
@@ -48,7 +48,7 @@ export class PoliceChaseSystem extends System {
       if (!p.chasing || p.roadblock || p.wrecked || p.holding || !world.requireComponent(id, ActiveComponent).active) continue;
       const kin = world.requireComponent(id, KinematicBodyComponent);
       const { x, z } = kin.body.position;
-      if (Math.hypot(player.position.x - x, player.position.z - z) >= posts.beyondM) this.posts.keepClear(city, kin, world.requireComponent(id, SteeringComponent), posts);
+      if (flatLength(player.position.x - x, player.position.z - z) >= posts.beyondM) this.posts.keepClear(city, kin, world.requireComponent(id, SteeringComponent), posts);
     }
   }
 
@@ -78,7 +78,7 @@ export class PoliceChaseSystem extends System {
 
       // Above or below the player it has to come round by road first, so it is not near them at all.
       const sameLevel = Math.abs(player.position.y - body.position.y) <= LEVEL_APART_M;
-      const distToPlayer = Math.hypot(player.position.x - body.position.x, player.position.z - body.position.z);
+      const distToPlayer = flatLength(player.position.x - body.position.x, player.position.z - body.position.z);
 
       if (p.roadblock) {
         // Parked across the street with the lights going: hold position.
@@ -154,7 +154,7 @@ export class PoliceChaseSystem extends System {
       } else if (!policeImmune && p.searchTimer > 0 && p.heatTimer <= 0) {
         // Given up, but still driving on to the last place it was looking, before going back on patrol.
         p.searchTimer = Math.max(0, p.searchTimer - ctx.dt);
-        const dLast = Math.hypot(p.lastKnownX - body.position.x, p.lastKnownZ - body.position.z);
+        const dLast = flatLength(p.lastKnownX - body.position.x, p.lastKnownZ - body.position.z);
         if (dLast < 14 || p.searchTimer <= 0) {
           p.searchTimer = 0;
           p.offRoute = true;
@@ -170,7 +170,7 @@ export class PoliceChaseSystem extends System {
           );
           // With the lights off it is a car like any other: it stops at red.
           const cruise = s.tuning.patrol.speedMs * 1.45;
-          const limit = lightSpeedLimit(city.roadGraph, body.position, body.position.y - DEFAULT_RIDE_M, body.headingRad, Math.hypot(body.velocity.x, body.velocity.z), cruise, ctx.elapsedTime);
+          const limit = lightSpeedLimit(city.roadGraph, body.position, body.position.y - DEFAULT_RIDE_M, body.headingRad, flatLength(body.velocity.x, body.velocity.z), cruise, ctx.elapsedTime);
           steer.seek(wp.x, wp.z, Math.min(limit, this.driving.limitMs), 3.2, cornerAccel);
           continue;
         }
@@ -204,7 +204,7 @@ export class PoliceChaseSystem extends System {
     if (s.arresting || dist >= s.tuning.bust.backOffM || dist < 0.1) return;
     const ahead = (-Math.sin(body.headingRad) * (player.x - body.position.x) - Math.cos(body.headingRad) * (player.z - body.position.z)) / dist;
     // Only as fast as it can stop by itself: a car told to wait does not brake while rolling back.
-    if (ahead < NOSE_TO_COS || Math.hypot(body.velocity.x, body.velocity.z) > BACK_OFF_MS) return;
+    if (ahead < NOSE_TO_COS || flatLength(body.velocity.x, body.velocity.z) > BACK_OFF_MS) return;
     steer.seek(player.x, player.z, 1, 3.2);
     kin.reverseSec = Math.max(kin.reverseSec, 0.1);
   }
@@ -214,7 +214,7 @@ export class PoliceChaseSystem extends System {
     const { state: s } = this;
     const f = s.frame;
     const { x, y, z } = body.position;
-    const ownMs = Math.hypot(body.velocity.x, body.velocity.z);
+    const ownMs = flatLength(body.velocity.x, body.velocity.z);
     let move: TeamMove = 'follow';
     if (id !== s.tail && id !== s.boxers[0] && id !== s.boxers[1]) move = 'reserve';
     else if (p.role === 'flanker') move = s.squeezeSec > 0 ? 'squeeze' : s.squeezeRestSec > 0 ? 'rest' : 'box';
@@ -248,7 +248,7 @@ export class PoliceChaseSystem extends System {
     const { state: s } = this;
     const { learn } = s.tuning;
     if (learn.streets === 0) return null;
-    const near = s.exits.filter((e) => Math.hypot(nodes[e.at].x - s.seenX, nodes[e.at].z - s.seenZ) < learn.searchM);
+    const near = s.exits.filter((e) => flatLength(nodes[e.at].x - s.seenX, nodes[e.at].z - s.seenZ) < learn.searchM);
     const exit = near[turn % Math.max(1, near.length)];
     return exit && s.random() < trustIn(exit, learn) ? streetEnd(nodes, exit.at, exit.to) : null;
   }
@@ -259,7 +259,7 @@ export class PoliceChaseSystem extends System {
     const { nodes } = city.roadGraph;
     const { startM, growMs, maxM, guessSec, reachedM, legSec } = s.tuning.search;
     p.searchLegSec += dt;
-    const there = Math.hypot(p.lastKnownX - body.position.x, p.lastKnownZ - body.position.z) < reachedM;
+    const there = flatLength(p.lastKnownX - body.position.x, p.lastKnownZ - body.position.z) < reachedM;
     if (p.searchLeg === 0 || there || p.searchLegSec > legSec) {
       let x = s.seenX + s.seenVx * guessSec;
       let y = s.seenY;

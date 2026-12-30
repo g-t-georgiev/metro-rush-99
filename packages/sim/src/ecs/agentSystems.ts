@@ -1,6 +1,6 @@
 import { setupGrip } from '../game/raceSetup';
 import { ECSWorld, System, SystemContext } from '@metro/shared';
-import { clamp, lerp, vec3, Vec3 } from '../engine/math';
+import { clamp, flatLength, lerp, vec3, Vec3 } from '../engine/math';
 import {
   AgentPhysicsBody,
   DynamicPropBody,
@@ -87,8 +87,8 @@ const CAR_REVERSE_SEC = 2;
  */
 function watchForWedge(kin: KinematicBodyComponent, steer: SteeringComponent, dt: number, reverseFor = REVERSE_SEC, grinding = false): void {
   const { body } = kin;
-  const speed = Math.hypot(body.velocity.x, body.velocity.z);
-  const toTarget = Math.hypot(steer.targetX - body.position.x, steer.targetZ - body.position.z);
+  const speed = flatLength(body.velocity.x, body.velocity.z);
+  const toTarget = flatLength(steer.targetX - body.position.x, steer.targetZ - body.position.z);
   const pinned = steer.targetSpeed > WANTS_ON_MS && toTarget > WANTS_ON_M && (grinding || speed < Math.max(1.5, steer.targetSpeed * 0.12));
   kin.wedgedSec = pinned ? kin.wedgedSec + dt : 0;
   if (kin.wedgedSec >= WEDGED_AFTER_SEC) {
@@ -108,7 +108,7 @@ const HOLD_BELOW_MS = 3;
 
 /** Reverse away from whatever pinned the body, turning proportionally to reverse speed so it never pivots in place. */
 function backOut(body: AgentPhysicsBody, steer: SteeringComponent, backMs: number, dt: number): void {
-  const speedNow = Math.hypot(body.velocity.x, body.velocity.z);
+  const speedNow = flatLength(body.velocity.x, body.velocity.z);
   const desiredHeading = Math.atan2(-(steer.targetX - body.position.x), -(steer.targetZ - body.position.z));
   const turn = Math.min(steer.turnRate, speedNow / minTurnRadiusFor(body)) * dt;
   body.headingRad += clamp(angleDiff(body.headingRad, desiredHeading), -turn, turn);
@@ -208,7 +208,7 @@ export class AgentLocomotionSystem extends System {
     playerPos: Readonly<Vec3> | null,
   ): void {
     const { body } = kin;
-    const moved = Math.hypot(body.position.x - kin.syncedX, body.position.z - kin.syncedZ);
+    const moved = flatLength(body.position.x - kin.syncedX, body.position.z - kin.syncedZ);
     if (moved > TELEPORT_M || body.headingRad !== kin.syncedHeadingRad) {
       // Put somewhere on purpose (respawn, roadblock, race grid): the car goes there, at rest.
       const { health, deformLevels } = v;
@@ -335,7 +335,7 @@ export class AgentLocomotionSystem extends System {
     const dx = steer.targetX - body.position.x;
     const dz = steer.targetZ - body.position.z;
     const desiredHeading = Math.atan2(-dx, -dz);
-    const speedNow = Math.hypot(body.velocity.x, body.velocity.z);
+    const speedNow = flatLength(body.velocity.x, body.velocity.z);
     // Ackermann/bicycle kinematics + lateral-G tire grip ceiling: a stopped car cannot rotate in place.
     const kinematicYawLimit = speedNow / minTurnRadiusFor(body);
     const gripYawLimit = speedNow > 0.5 ? steer.cornerAccel / speedNow : kinematicYawLimit;
@@ -354,7 +354,7 @@ export class AgentLocomotionSystem extends System {
       targetSpd = Math.min(targetSpd, Math.max(4.5, cornerSpeed(headingErr, steer.cornerAccel)));
     }
     if (steer.hasNext) {
-      const distTgt = Math.hypot(dx, dz);
+      const distTgt = flatLength(dx, dz);
       const turnAngle = Math.abs(aiAngleDiff(desiredHeading, Math.atan2(-(steer.nextX - steer.targetX), -(steer.nextZ - steer.targetZ))));
       const cap = cornerSpeed(turnAngle, steer.cornerAccel);
       if (Number.isFinite(cap) && distTgt < 42) {
@@ -426,7 +426,7 @@ export class AgentTrafficCollisionSystem extends System {
       const kin = world.requireComponent(agents[i], KinematicBodyComponent);
       const { body } = kin;
       bodies.push(body);
-      spans.push(body.halfLength !== undefined && body.halfWidth !== undefined ? Math.hypot(body.halfLength, body.halfWidth) : body.radius);
+      spans.push(body.halfLength !== undefined && body.halfWidth !== undefined ? flatLength(body.halfLength, body.halfWidth) : body.radius);
       onWheels.push(kin.vehicle !== null);
     }
 

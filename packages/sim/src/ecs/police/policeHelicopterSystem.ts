@@ -1,5 +1,5 @@
 import { ECSWorld, System, SystemContext } from '@metro/shared';
-import { vec3, Vec3 } from '../../engine/math';
+import { flatLength, vec3, Vec3 } from '../../engine/math';
 import { raycastWorld, StaticCollider } from '../../engine/physics';
 import type { CitySim } from '../../game/citySim';
 import { flyTowards, noteTrail, trailPoint } from '../../game/helicopterFlight';
@@ -69,7 +69,7 @@ export class PoliceHelicopterSystem extends System {
     for (const id of world.query(HelicopterComponent, ActiveComponent)) {
       const h = world.requireComponent(id, HelicopterComponent);
       const at = s.step.player.position;
-      const jumped = Math.hypot(at.x - h.playerX, at.z - h.playerZ) > JUMP_M;
+      const jumped = flatLength(at.x - h.playerX, at.z - h.playerZ) > JUMP_M;
       h.playerX = at.x;
       h.playerZ = at.z;
       if (h.phase === 'away') {
@@ -92,7 +92,7 @@ export class PoliceHelicopterSystem extends System {
     const { step, tuning } = this.state;
     const { fromM, approachM } = tuning.helicopter;
     const { position: p, velocity: v } = step.player;
-    const speed = Math.hypot(v.x, v.z);
+    const speed = flatLength(v.x, v.z);
     // Behind one who stands is any side.
     const dirX = speed > 1 ? v.x / speed : 0;
     const dirZ = speed > 1 ? v.z / speed : -1;
@@ -119,7 +119,7 @@ export class PoliceHelicopterSystem extends System {
     this.choose(city, h);
     const { x, y, z } = player.position;
     // Once it has lost them, it only finds them again in the light it moves about.
-    const inView = h.phase === 'searching' ? Math.hypot(x - h.aimX, z - h.aimZ) < n.spotM : Math.hypot(x - h.x, y - h.y, z - h.z) < n.sightM;
+    const inView = h.phase === 'searching' ? flatLength(x - h.aimX, z - h.aimZ) < n.spotM : Math.hypot(x - h.x, y - h.y, z - h.z) < n.sightM;
     h.sees = h.phase !== 'leaving' && inView && city.groundHeightAt(x, z, h.y) < y + COVER_M && this.sight.clear(city, h, player.position, ROOF_M);
   }
 
@@ -132,7 +132,7 @@ export class PoliceHelicopterSystem extends System {
     const { position: p, velocity: v } = this.state.step.player;
     const n = this.state.tuning.helicopter;
     const free = (from: Readonly<Vec3>, x: number, z: number) => this.sight.clear(city, from, { x, y: from.y, z }, 0);
-    const speed = Math.hypot(v.x, v.z);
+    const speed = flatLength(v.x, v.z);
     // Only this line is known to be free, so it keeps to it until it looks again.
     const dirX = v.x / Math.max(speed, 1);
     const dirZ = v.z / Math.max(speed, 1);
@@ -166,7 +166,7 @@ export class PoliceHelicopterSystem extends System {
     h.clockSec += dt;
     noteTrail(h, p);
     if (h.phase === 'leaving') {
-      const far = Math.hypot(h.x - p.x, h.z - p.z) || 1;
+      const far = flatLength(h.x - p.x, h.z - p.z) || 1;
       this.towards(city, h, h.x + ((h.x - p.x) / far) * n.fromM, n.approachM, h.z + ((h.z - p.z) / far) * n.fromM, 0, 0, dt);
       return;
     }
@@ -196,8 +196,8 @@ export class PoliceHelicopterSystem extends System {
     const goal = trailPoint(h, p, n.behindM);
     // Its place moves on along the street it is over, whatever way the player goes by now.
     const next = trailPoint(h, p, Math.max(0, n.behindM - 3));
-    const k = Math.hypot(v.x, v.z) / (Math.hypot(next.x - goal.x, next.z - goal.z) || 1);
-    const far = Math.hypot(goal.x - h.x, goal.z - h.z) > n.descendM && (h.phase === 'coming' || h.way === 'high');
+    const k = flatLength(v.x, v.z) / (flatLength(next.x - goal.x, next.z - goal.z) || 1);
+    const far = flatLength(goal.x - h.x, goal.z - h.z) > n.descendM && (h.phase === 'coming' || h.way === 'high');
     this.towards(city, h, goal.x, far ? n.approachM : goal.y + n.heightM, goal.z, (next.x - goal.x) * k, (next.z - goal.z) * k, dt);
   }
 
@@ -215,7 +215,7 @@ export class PoliceHelicopterSystem extends System {
     };
     for (const sec of ROOF_AHEAD_SEC) over(h.x + h.vx * sec, h.z + h.vz * sec);
     // And where it would fly if it did not have to stop.
-    const far = Math.hypot(x - h.x, z - h.z);
+    const far = flatLength(x - h.x, z - h.z);
     if (unknown) for (const m of ROOF_NEAR_M) if (far > m) over(h.x + ((x - h.x) / far) * m, h.z + ((z - h.z) / far) * m);
     const up = Math.max(y, ahead + ROOF_CLEAR_M);
     this.keepOffWalls(city, h, dt);
@@ -227,7 +227,7 @@ export class PoliceHelicopterSystem extends System {
   private keepOffWalls(city: CitySim, h: HelicopterComponent, dt: number): void {
     // Ahead, and to either side for one it comes nearer to at a slant.
     for (const [ahead, aside] of FEELERS) {
-      const speed = Math.hypot(h.vx, h.vz);
+      const speed = flatLength(h.vx, h.vz);
       if (speed < 0.5) return;
       const dirX = h.vx / speed;
       const dirZ = h.vz / speed;

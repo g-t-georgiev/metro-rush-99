@@ -1,7 +1,7 @@
 import { advanceRibbonIndex, type TrackRibbon } from '../sim/racingLine';
 import { CAR_LAMPS } from './content/carLamps';
 import { STREET_RULES } from './content/streetRules';
-import { clamp } from '../engine/math';
+import { clamp, flatLength } from '../engine/math';
 import type { TrafficProfile } from '@metro/content';
 import type { CityRoadNode } from './cityBake';
 import { DEFAULT_TRAFFIC_PROFILE } from './content/trafficProfiles';
@@ -350,7 +350,7 @@ export function peopleSpeedLimit(
   halfWidth: number,
   halfLength: number,
 ): number {
-  const viaLen = Math.hypot(via.x - self.x, via.z - self.z);
+  const viaLen = flatLength(via.x - self.x, via.z - self.z);
   const inX = viaLen > 0.1 ? (via.x - self.x) / viaLen : -Math.sin(self.headingRad);
   const inZ = viaLen > 0.1 ? (via.z - self.z) / viaLen : -Math.cos(self.headingRad);
   const room = halfWidth + PEOPLE_SIDE_M;
@@ -397,7 +397,7 @@ export function intersectionClearanceSpeedLimit(
   const toStopLine = distToCentre - stopM;
   if (toStopLine < -1 || toStopLine > 26) return cruise;
 
-  const sLen = Math.hypot(segDx, segDz);
+  const sLen = flatLength(segDx, segDz);
   if (sLen < 1e-4) return cruise;
   const ux = segDx / sLen;
   const uz = segDz / sLen;
@@ -476,7 +476,7 @@ export function detectOncomingThreat(
   playerFwd: { x: number; z: number },
 ): boolean {
   if (Math.abs(playerPos.y - (self.y ?? 0)) > 2.5) return false;
-  const pSpeed = Math.hypot(playerVel.x, playerVel.z);
+  const pSpeed = flatLength(playerVel.x, playerVel.z);
   if (pSpeed < 6.5) return false;
 
   const fx = -Math.sin(self.headingRad);
@@ -490,7 +490,7 @@ export function detectOncomingThreat(
   if (lateral > 3.8) return false;
 
   // Player velocity & forward pointing directly toward this AI car (opposite to self heading).
-  const dist = Math.hypot(dx, dz) || 1;
+  const dist = flatLength(dx, dz) || 1;
   const towardAiDot = (playerVel.x / pSpeed) * (-dx / dist) + (playerVel.z / pSpeed) * (-dz / dist);
   const headOnDot = playerFwd.x * fx + playerFwd.z * fz;
   return towardAiDot > 0.78 && headOnDot < -0.55;
@@ -511,7 +511,7 @@ export function laneClear(
   lookAhead = 32,
   standingAhead = lookAhead,
 ): boolean {
-  const len = Math.hypot(fx, fz) || 1;
+  const len = flatLength(fx, fz) || 1;
   const ux = fx / len;
   const uz = fz / len;
   for (const o of others) {
@@ -687,10 +687,10 @@ export function sampleTurnSpline(
 ): { x: number; z: number } | null {
   const inDx = tgt.x - cur.x;
   const inDz = tgt.z - cur.z;
-  const inLen = Math.hypot(inDx, inDz);
+  const inLen = flatLength(inDx, inDz);
   const outDx = nxt.x - tgt.x;
   const outDz = nxt.z - tgt.z;
-  const outLen = Math.hypot(outDx, outDz);
+  const outLen = flatLength(outDx, outDz);
   if (inLen < 12 || outLen < 10) return null;
 
   const uix = inDx / inLen;
@@ -759,7 +759,7 @@ export function headOnThreat(
   dodging = false,
 ): { rightM: number } | null {
   if (Math.abs(otherPos.y - (self.y ?? 0)) > 2.5) return null;
-  const speed = Math.hypot(otherVel.x, otherVel.z);
+  const speed = flatLength(otherVel.x, otherVel.z);
   if (speed < 6.5) return null;
   const fx = -Math.sin(self.headingRad);
   const fz = -Math.cos(self.headingRad);
@@ -793,12 +793,12 @@ export function detectCrossroadYield(
 ): 'brake' | 'clear' | null {
   if (Math.abs(playerPos.y - (self.y ?? 0)) > 2.8) return null;
   if (distToCentre < 0 || distToCentre > 36) return null;
-  const pSpeed = Math.hypot(playerVel.x, playerVel.z);
+  const pSpeed = flatLength(playerVel.x, playerVel.z);
   if (pSpeed < 10.5) return null;
 
   const pdx = targetNode.x - playerPos.x;
   const pdz = targetNode.z - playerPos.z;
-  const pDist = Math.hypot(pdx, pdz);
+  const pDist = flatLength(pdx, pdz);
   if (pDist < 3 || pDist > 42) return null;
   // Player heading toward the same junction.
   const towardJunc = (playerVel.x * pdx + playerVel.z * pdz) / (pSpeed * pDist);
@@ -923,7 +923,7 @@ export function turnSignalAhead(
   corner: Readonly<{ x: number; z: number }>,
   next: Readonly<{ x: number; z: number }> | undefined,
 ): -1 | 0 | 1 {
-  return next && Math.hypot(corner.x - at.x, corner.z - at.z) < CAR_LAMPS.signals.aheadM ? turnSignalForAngle(at, corner, next) : 0;
+  return next && flatLength(corner.x - at.x, corner.z - at.z) < CAR_LAMPS.signals.aheadM ? turnSignalForAngle(at, corner, next) : 0;
 }
 
 /** Less than this and a race line only bends: cosine of the turn (about 40 degrees). */
@@ -947,8 +947,8 @@ export function turnSignalForAngle(
   const iz = tgt.z - cur.z;
   const ox = nxt.x - tgt.x;
   const oz = nxt.z - tgt.z;
-  const il = Math.hypot(ix, iz);
-  const ol = Math.hypot(ox, oz);
+  const il = flatLength(ix, iz);
+  const ol = flatLength(ox, oz);
   if (il < 4 || ol < 4) return 0;
   const uix = ix / il;
   const uiz = iz / il;

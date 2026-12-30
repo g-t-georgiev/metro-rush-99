@@ -1,4 +1,5 @@
 import type { ECSWorld } from '@metro/shared';
+import { flatLength } from '../../../engine/math';
 import type { HelicopterComponent } from '../../components';
 import type { PoliceControlRoom } from '../policeControlRoom';
 import type { PoliceState } from '../policeState';
@@ -18,7 +19,7 @@ export class AirDesk {
     const n = s.tuning.helicopter;
     if (h.phase === 'leaving') {
       const { x, z } = s.step.player.position;
-      if (Math.hypot(x - h.x, z - h.z) > n.fromM) {
+      if (flatLength(x - h.x, z - h.z) > n.fromM) {
         h.phase = 'away';
         h.restSec = n.restSec;
       }

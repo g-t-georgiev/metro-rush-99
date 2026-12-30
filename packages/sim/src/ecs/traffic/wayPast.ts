@@ -1,5 +1,5 @@
 import type { TrafficProfile } from '@metro/content';
-import { clamp } from '../../engine/math';
+import { clamp, flatLength } from '../../engine/math';
 import type { CarFootprint, TrafficObstacle } from '../../game/trafficRules';
 
 /*
@@ -168,13 +168,13 @@ export function getsBy(me: Readonly<DriverOnRoad>, lateral: number, standing: re
 
 /** Whether a car on its way to (x, z) runs into `car` within the next `driveM` metres. One that touches it already may drive off it. */
 export function drivesInto(self: Readonly<CarFootprint>, x: number, z: number, circleM: number, car: Readonly<CarFootprint>, driveM: number): boolean {
-  if (Math.hypot(car.x - self.x, car.z - self.z) > self.halfLength + car.halfLength + driveM + 2) return false;
+  if (flatLength(car.x - self.x, car.z - self.z) > self.halfLength + car.halfLength + driveM + 2) return false;
   const at = { ...self };
-  const before = Math.hypot(car.x - at.x, car.z - at.z);
+  const before = flatLength(car.x - at.x, car.z - at.z);
   const touches = carsTouch(at, car, TOUCH_M);
   for (let driven = 0; driven < driveM; driven += STEP_M) {
     turnTo(at, Math.atan2(-(x - at.x), -(z - at.z)), circleM);
-    if (touches ? Math.hypot(car.x - at.x, car.z - at.z) < before - 0.1 : carsTouch(at, car, TOUCH_M)) return true;
+    if (touches ? flatLength(car.x - at.x, car.z - at.z) < before - 0.1 : carsTouch(at, car, TOUCH_M)) return true;
   }
   return false;
 }

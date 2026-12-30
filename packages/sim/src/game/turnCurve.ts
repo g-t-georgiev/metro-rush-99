@@ -1,4 +1,4 @@
-import { clamp } from '../engine/math';
+import { clamp, flatLength } from '../engine/math';
 import type { CityRoadGraph } from './cityBake';
 import { aimSharpRight, planSharpRight } from './sharpTurn';
 import { signedTurn } from './trafficRouting';
@@ -26,11 +26,11 @@ const TURN_RUN_M = 42;
 /** How far the road from `at` through `first` runs on straight, over all its pieces, m. */
 export function straightRun(nodes: readonly RoadNode[], at: RoadNode, first: RoadNode): number {
   let [from, node] = [at, first];
-  let len = Math.hypot(node.x - from.x, node.z - from.z);
+  let len = flatLength(node.x - from.x, node.z - from.z);
   while (len < TURN_RUN_M && node.neighbors.length === 2) {
     const next = nodes[node.neighbors[0] === from.id ? node.neighbors[1] : node.neighbors[0]];
     if (!next || next === from || Math.abs(signedTurn(from, node, next)) > STRAIGHT_ON_RAD) break;
-    len += Math.hypot(next.x - node.x, next.z - node.z);
+    len += flatLength(next.x - node.x, next.z - node.z);
     [from, node] = [node, next];
   }
   return len;
@@ -38,7 +38,7 @@ export function straightRun(nodes: readonly RoadNode[], at: RoadNode, first: Roa
 
 /** A point `runM` from `at` toward `to`. */
 function pointToward(at: Readonly<{ x: number; z: number }>, to: Readonly<{ x: number; z: number }>, runM: number): { x: number; z: number } {
-  const len = Math.hypot(to.x - at.x, to.z - at.z) || 1;
+  const len = flatLength(to.x - at.x, to.z - at.z) || 1;
   return { x: at.x + ((to.x - at.x) / len) * runM, z: at.z + ((to.z - at.z) / len) * runM };
 }
 
@@ -61,7 +61,7 @@ export interface CurveDriver {
 /** A long car's tail goes out as it turns: where it drives so that the tail stays off the edge on the outside of the turn. */
 function offOuterEdge({ radiusM, halfWidth, halfLength }: Readonly<CurveDriver>, right: boolean, road: Readonly<{ lane: number; halfWidth: number }>): number {
   if (radiusM === 0) return road.lane;
-  const tailM = Math.hypot(radiusM + halfWidth, halfLength) - radiusM - halfWidth;
+  const tailM = flatLength(radiusM + halfWidth, halfLength) - radiusM - halfWidth;
   const most = Math.max(0, road.halfWidth - halfWidth - tailM - OUTER_ROOM_M);
   return right ? Math.max(road.lane, -most) : Math.min(road.lane, most);
 }
@@ -92,5 +92,5 @@ export function turnCurveAim(nodes: readonly RoadNode[], route: Readonly<{ prevN
     if (rest) return rest;
   }
   const next = tgt.neighbors.includes(route.nextNodeId) ? nodes[route.nextNodeId] : undefined;
-  return next ? curveThrough(nodes, cur, tgt, next, Math.hypot(tgt.x - cur.x, tgt.z - cur.z) - along, car) : null;
+  return next ? curveThrough(nodes, cur, tgt, next, flatLength(tgt.x - cur.x, tgt.z - cur.z) - along, car) : null;
 }

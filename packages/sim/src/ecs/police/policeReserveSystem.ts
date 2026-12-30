@@ -1,4 +1,5 @@
 import { ECSWorld, EntityId, System, SystemContext } from '@metro/shared';
+import { flatLength } from '../../engine/math';
 import type { CitySim } from '../../game/citySim';
 import { ActiveComponent, KinematicBodyComponent, PlayerVehicleComponent, PoliceBrainComponent } from '../components';
 import { CityResource } from '../resources';
@@ -72,7 +73,7 @@ export class PoliceReserveSystem extends System {
       return;
     }
     world.requireComponent(id, ActiveComponent).active = true;
-    this.streets.join(world, id, 'special', spot, Math.max(catchUp.speedMs, Math.hypot(velocity.x, velocity.z) * reserve.startShare));
+    this.streets.join(world, id, 'special', spot, Math.max(catchUp.speedMs, flatLength(velocity.x, velocity.z) * reserve.startShare));
     this.waitSec = reserve.againSec;
   }
 }

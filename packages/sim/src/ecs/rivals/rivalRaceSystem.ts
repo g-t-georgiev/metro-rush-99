@@ -1,6 +1,6 @@
 import { createRng, DEFAULT_DIFFICULTY } from '@metro/content';
 import { type ECSWorld, System, type SystemContext } from '@metro/shared';
-import { clamp, lerp } from '../../engine/math';
+import { clamp, flatLength, lerp } from '../../engine/math';
 import type { AgentPhysicsBody, StaticCollider } from '../../engine/physics';
 import type { CitySim } from '../../game/citySim';
 import { difficultyLevel } from '../../game/content/difficulty';
@@ -176,7 +176,7 @@ export class RivalRaceSystem extends System {
   }
 
   private isVisibleToPlayer(city: CitySim, px: number, pz: number, ax: number, az: number): boolean {
-    const dist = Math.hypot(ax - px, az - pz);
+    const dist = flatLength(ax - px, az - pz);
     if (dist > 165) return false;
     if (!city.spatialGrid) return dist <= 120;
     this.losScratch.length = 0;
@@ -233,7 +233,7 @@ export class RivalRaceSystem extends System {
       const at = ribbon?.samples[r.ribbonSampleHint];
       if (!at || r.finished || r.detour || !world.requireComponent(id, ActiveComponent).active) continue;
       const { velocity } = world.requireComponent(id, KinematicBodyComponent).body;
-      this.onLine.set(id, { s: at.s, speedMs: Math.hypot(velocity.x, velocity.z) });
+      this.onLine.set(id, { s: at.s, speedMs: flatLength(velocity.x, velocity.z) });
     }
     this.parked = rivals.filter((id) => world.requireComponent(id, RivalBrainComponent).parkAtM !== null).length;
 
@@ -262,14 +262,14 @@ export class RivalRaceSystem extends System {
 
       if (!r.finished && hud.status === 'active') {
         const at = { x: body.position.x, z: body.position.z };
-        const from = r.lastAt && Math.hypot(at.x - r.lastAt.x, at.z - r.lastAt.z) < RIVAL_JUMP_M ? r.lastAt : at;
+        const from = r.lastAt && flatLength(at.x - r.lastAt.x, at.z - r.lastAt.z) < RIVAL_JUMP_M ? r.lastAt : at;
         r.lastAt = at;
         // Pushed past a gate they turn back for it, so rivals may take one from either side.
         advanceGates(course, r, from.x, from.z, at.x, at.z, hud.elapsedSec, hud.elapsedSec + dt, RIVAL_GATES);
         if (!r.finished) {
           const target = mission.checkpoints[r.checkpointIndex];
           if (target) {
-            const speedNow = Math.hypot(body.velocity.x, body.velocity.z);
+            const speedNow = flatLength(body.velocity.x, body.velocity.z);
             const pace = racePaceOf(r.character, difficultyLevel(this.difficulty).rivals);
             const doneM = courseDistance(course, r, body.position.x, body.position.z, body.position.y);
             // Some start fast and tire, some the other way round.
@@ -333,12 +333,12 @@ export class RivalRaceSystem extends System {
                 const lookSample = ribbon.samples[lookIdx];
 
                 // Hold staggered pack corridors when racing closely; settle onto racing apex when clear.
-                let nearestRacerDist = Math.hypot(player.position.x - body.position.x, player.position.z - body.position.z);
+                let nearestRacerDist = flatLength(player.position.x - body.position.x, player.position.z - body.position.z);
                 for (let j = 0; j < rivals.length; j++) {
                   const otherId = rivals[j];
                   if (otherId === id || !world.requireComponent(otherId, ActiveComponent).active) continue;
                   const ob = world.requireComponent(otherId, KinematicBodyComponent).body;
-                  const d = Math.hypot(ob.position.x - body.position.x, ob.position.z - body.position.z);
+                  const d = flatLength(ob.position.x - body.position.x, ob.position.z - body.position.z);
                   if (d < nearestRacerDist) nearestRacerDist = d;
                 }
                 const packBlend = clamp(1 - nearestRacerDist / RACE.packM, 0, 1);
@@ -442,7 +442,7 @@ export class RivalRaceSystem extends System {
     noteDetour(r, x, z, dt);
     const { tx, tz } = ribbon.samples[proj.sampleIndex];
     const along = -Math.sin(body.headingRad) * tx - Math.cos(body.headingRad) * tz;
-    const away = Math.hypot(x - r.detourX, z - r.detourZ) > RACE.detour.awayM;
+    const away = flatLength(x - r.detourX, z - r.detourZ) > RACE.detour.awayM;
     if (r.routeKey >= 0 && (key !== r.routeKey || (away && along > 0.5 && proj.distSq < RACE.detour.onLineM ** 2))) {
       r.detour = false;
       r.noGainSec = 0;
@@ -487,7 +487,7 @@ export class RivalRaceSystem extends System {
     }
     const left = r.parkAtM - proj.s - (closed && proj.s > r.parkAtM + totalLengthM / 2 ? -totalLengthM : 0);
     if (left < 1 || proj.distSq > 75 * 75) return;
-    const speedNow = Math.hypot(body.velocity.x, body.velocity.z);
+    const speedNow = flatLength(body.velocity.x, body.velocity.z);
     const ahead = clamp(speedNow, RIVAL_AIM_MIN_M, 24);
     const aim = samples[sightedRibbonIndex(ribbon, proj.sampleIndex, x, z, r.currentLateralOffsetM, RIVAL_AIM_MIN_M, ahead)];
     const decision = evaluateRibbonOvertake({
@@ -521,24 +521,24 @@ export class RivalRaceSystem extends System {
     if (!graph) return target;
     const key = r.lap * 1000 + r.checkpointIndex;
     let wp = r.route[r.routeIndex];
-    if (r.routeKey !== key || !wp || Math.hypot(wp.x - x, wp.z - z) > RIVAL_REPLAN_DISTANCE) {
+    if (r.routeKey !== key || !wp || flatLength(wp.x - x, wp.z - z) > RIVAL_REPLAN_DISTANCE) {
       r.route = planRoadRoute(graph, x, z, target.x, target.z);
       r.routeIndex = 0;
       r.routeKey = key;
       wp = r.route[0];
     }
     // Advance past reached corners; the last point is the checkpoint itself.
-    while (r.routeIndex < r.route.length - 1 && Math.hypot(wp.x - x, wp.z - z) < waypointRadius(RIVAL_WAYPOINT_RADIUS, speed)) {
+    while (r.routeIndex < r.route.length - 1 && flatLength(wp.x - x, wp.z - z) < waypointRadius(RIVAL_WAYPOINT_RADIUS, speed)) {
       wp = r.route[++r.routeIndex];
     }
     if (city && y < 2.2 && r.route.length > r.routeIndex + 1) {
       const maxJump = Math.min(r.route.length - 1, r.routeIndex + 2);
       for (let k = maxJump; k > r.routeIndex; k--) {
         const cand = r.route[k];
-        if (Math.hypot(cand.x - x, cand.z - z) > 120) continue;
+        if (flatLength(cand.x - x, cand.z - z) > 120) continue;
         const midX = (x + cand.x) * 0.5;
         const midZ = (z + cand.z) * 0.5;
-        const reach = Math.hypot(cand.x - x, cand.z - z) * 0.5 + 4;
+        const reach = flatLength(cand.x - x, cand.z - z) * 0.5 + 4;
         const cols = city.spatialGrid.queryRadius(midX, midZ, reach, this.losScratch);
         if (lineOfSightClear(cols, x, z, cand.x, cand.z) && !crossesWater(city, x, z, cand.x, cand.z)) {
           r.routeIndex = k;

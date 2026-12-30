@@ -1,4 +1,5 @@
 import type { ECSWorld } from '@metro/shared';
+import { flatLength } from '../engine/math';
 import { RACER_TUNING } from '../game/content/racerTuning';
 import { ribbonTurnSignal, type TrafficObstacle } from '../game/trafficRules';
 import { aimAheadM, aimOnLine, lateralAt } from '../sim/lineFollow';
@@ -58,7 +59,7 @@ export class LinePilot {
   public drive(world: ECSWorld, id: number, kin: KinematicBodyComponent, steer: SteeringComponent, d: LineMemory, ribbon: TrackRibbon, at: Readonly<RibbonProjection>, cars: CarsAbout, go: LineOrders, dt: number): boolean {
     const { body } = kin;
     const { x, y, z } = body.position;
-    const speedMs = Math.hypot(body.velocity.x, body.velocity.z);
+    const speedMs = flatLength(body.velocity.x, body.velocity.z);
     const sample = ribbon.samples[at.sampleIndex];
     const [halfWidth, halfLength] = [body.halfWidth ?? 1, body.halfLength ?? 2.2];
     // Everyone keeps to the line itself; what they decide is only how far off it to go.

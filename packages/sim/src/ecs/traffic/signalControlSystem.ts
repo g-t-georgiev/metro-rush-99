@@ -1,5 +1,5 @@
 import { type ECSWorld, System, type SystemContext } from '@metro/shared';
-import { quat, vec3 } from '../../engine/math';
+import { flatLength, quat, vec3 } from '../../engine/math';
 import type { CitySim } from '../../game/citySim';
 import { STREET_RULES } from '../../game/content/streetRules';
 import { SignalDemand } from '../../game/signalDemand';
@@ -94,7 +94,7 @@ export class SignalControlSystem extends System {
     for (const id of world.query(PlayerVehicleComponent)) {
       const { vehicle } = world.requireComponent(id, PlayerVehicleComponent);
       quat.getForward(this.fwd, vehicle.rotation);
-      const speedMs = Math.hypot(vehicle.velocity.x, vehicle.velocity.z);
+      const speedMs = flatLength(vehicle.velocity.x, vehicle.velocity.z);
       const ahead = junctionInFront(city.roadGraph, vehicle.position, vehicle.position.y - DEFAULT_RIDE_M, Math.atan2(-this.fwd.x, -this.fwd.z));
       if (ahead?.approach.node.signals) this.demand.near(ahead.approach.node.signals, approachKey(ahead.approach.from, ahead.approach.node.id), ahead.toJunctionM - ahead.approach.stopM, speedMs);
     }
@@ -105,7 +105,7 @@ export class SignalControlSystem extends System {
       const cop = world.requireComponent(id, PoliceBrainComponent);
       if (cop.wrecked || cop.roadblock || cop.standby || world.getComponent(id, ActiveComponent)?.active === false) continue;
       const { body } = world.requireComponent(id, KinematicBodyComponent);
-      const speedMs = Math.hypot(body.velocity.x, body.velocity.z);
+      const speedMs = flatLength(body.velocity.x, body.velocity.z);
       if (cop.chasing && (!this.policeOnCall || speedMs < ON_CALL.minMs)) continue;
       const ahead = junctionInFront(city.roadGraph, body.position, body.position.y - DEFAULT_RIDE_M, body.headingRad);
       const plan = ahead?.approach.node.signals;

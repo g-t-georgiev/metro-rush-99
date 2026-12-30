@@ -1,6 +1,6 @@
 import { createRng } from '@metro/content';
 import { ECSWorld, EntityId, System, SystemContext } from '@metro/shared';
-import { Vec3 } from '../../engine/math';
+import { flatLength, Vec3 } from '../../engine/math';
 import { CitySim } from '../../game/citySim';
 import { findWaysIn } from '../../game/hidingPlaces';
 import { nearestRoadNode } from '../../game/roadRoute';
@@ -104,7 +104,7 @@ export class PoliceHuntSystem extends System {
     const { x, z } = kin.body.position;
     p.searchLegSec += dt;
     if (p.lookIn.length > 0 && this.lookInto(p, kin, steer, dt)) return;
-    const there = p.lookIn.length === 0 && Math.hypot(p.lastKnownX - x, p.lastKnownZ - z) < search.reachedM;
+    const there = p.lookIn.length === 0 && flatLength(p.lastKnownX - x, p.lastKnownZ - z) < search.reachedM;
     if (p.searchLeg === 0 || there || p.searchLegSec > (p.lookIn.length > 0 ? hunt.deadEnd.mostSec : hunt.legSec)) {
       p.lookIn = [];
       p.searchLeg++;
@@ -126,12 +126,12 @@ export class PoliceHuntSystem extends System {
   private toMouth(p: PoliceBrainComponent, x: number, z: number): number {
     if (p.lookIn.length === 0) return Infinity;
     const { hunt, bust } = this.state.tuning;
-    return Math.sqrt(hunt.deadEnd.speedMs ** 2 + 2 * bust.brakeMs2 * Math.hypot(p.lookIn[0].x - x, p.lookIn[0].z - z));
+    return Math.sqrt(hunt.deadEnd.speedMs ** 2 + 2 * bust.brakeMs2 * flatLength(p.lookIn[0].x - x, p.lookIn[0].z - z));
   }
 
   /** The nearest dead end nobody has looked into yet; the reported place while there may still be one. */
   private pickDeadEnd(p: PoliceBrainComponent, x: number, z: number): boolean {
-    const away = ([mouth]: { x: number; z: number }[]) => Math.hypot(mouth.x - x, mouth.z - z);
+    const away = ([mouth]: { x: number; z: number }[]) => flatLength(mouth.x - x, mouth.z - z);
     const way = this.deadEnds.reduce<{ x: number; z: number }[] | null>((best, d) => (!best || away(d) < away(best) ? d : best), null);
     if (!way) {
       if (!this.finding) return false;
@@ -156,7 +156,7 @@ export class PoliceHuntSystem extends System {
     const inside = way.length - 1;
     // Counted on from the last corner, the steps lead back to the mouth.
     const at = way[p.lookInStep <= inside ? p.lookInStep : 2 * inside - p.lookInStep];
-    const near = Math.hypot(at.x - x, at.z - z) < CORNER_M;
+    const near = flatLength(at.x - x, at.z - z) < CORNER_M;
     if (p.lookInStep === 0 && !near) return false;
     if (near) p.lookInStep++;
     if (p.lookInStep > 2 * inside || p.searchLegSec > deadEnd.mostSec + dt) {

@@ -1,5 +1,5 @@
 import type { AgentPhysicsBody, RaycastVehicle } from '../engine/physics';
-import { clamp } from '../engine/math';
+import { clamp, flatLength } from '../engine/math';
 import { RACER_TUNING } from '../game/content/racerTuning';
 import type { CarFootprint } from '../game/trafficRules';
 import { vehicleHeading } from '../sim/aiDriver';
@@ -19,7 +19,7 @@ export type AimAt = (drivenM: number, out: { x: number; z: number }) => boolean;
 
 /** Steering for one point, and straight on past it. */
 export function aimAtPoint(body: Readonly<AgentPhysicsBody>, to: Readonly<{ x: number; z: number }>): AimAt {
-  const farM = Math.hypot(to.x - body.position.x, to.z - body.position.z);
+  const farM = flatLength(to.x - body.position.x, to.z - body.position.z);
   return (drivenM, out) => {
     out.x = to.x;
     out.z = to.z;
@@ -40,7 +40,7 @@ export class PlayerCarGuard {
   /** Whether the player's car stands, once a step. */
   public begin(player: RaycastVehicle, dt: number): void {
     const { position, velocity, config } = player;
-    this.stoodSec = Math.hypot(velocity.x, velocity.z) < RULES.belowMs ? 0 : this.stoodSec + dt;
+    this.stoodSec = flatLength(velocity.x, velocity.z) < RULES.belowMs ? 0 : this.stoodSec + dt;
     Object.assign(this.car, { x: position.x, y: position.y, z: position.z, headingRad: vehicleHeading(player), halfWidth: config.halfWidth, halfLength: config.halfLength });
   }
 
@@ -48,9 +48,9 @@ export class PlayerCarGuard {
   public limitMs(body: Readonly<AgentPhysicsBody>, cornerMs2: number, aimAt: AimAt): number {
     if (this.stoodSec > RULES.stillSec) return Infinity;
     const { car } = this;
-    const speedMs = Math.hypot(body.velocity.x, body.velocity.z);
+    const speedMs = flatLength(body.velocity.x, body.velocity.z);
     const lookM = (speedMs * speedMs) / (2 * RULES.brakeMs2) + speedMs * RULES.reactSec + RULES.gapM + STEP_M * 2;
-    if (Math.hypot(car.x - body.position.x, car.z - body.position.z) > lookM + (body.halfLength ?? 2.2) + car.halfLength + 2) return Infinity;
+    if (flatLength(car.x - body.position.x, car.z - body.position.z) > lookM + (body.halfLength ?? 2.2) + car.halfLength + 2) return Infinity;
     // As wide as it turns at this speed, and as tight as it will once it slows down.
     const tightM = minTurnRadiusFor(body);
     return Math.min(this.limitOn(body, speedMs, lookM, tightM, aimAt), this.limitOn(body, speedMs, lookM, Math.max(tightM, (speedMs * speedMs) / cornerMs2), aimAt));
@@ -60,7 +60,7 @@ export class PlayerCarGuard {
   private limitOn(body: Readonly<AgentPhysicsBody>, speedMs: number, lookM: number, circleM: number, aimAt: AimAt): number {
     const { car } = this;
     const at = boxOf(body);
-    const before = Math.hypot(car.x - at.x, car.z - at.z);
+    const before = flatLength(car.x - at.x, car.z - at.z);
     const roomM = RULES.roomM + speedMs * RULES.roomSec;
     const touches = carsTouch(at, car, RULES.roomM);
     for (let drivenM = 0; drivenM < lookM; ) {
@@ -71,7 +71,7 @@ export class PlayerCarGuard {
       at.x -= Math.sin(at.headingRad) * STEP_M;
       at.z -= Math.cos(at.headingRad) * STEP_M;
       drivenM += STEP_M;
-      if (touches) return Math.hypot(car.x - at.x, car.z - at.z) > before ? OFF_MS : 0;
+      if (touches) return flatLength(car.x - at.x, car.z - at.z) > before ? OFF_MS : 0;
       if (carsTouch(at, car, roomM)) return Math.sqrt(2 * RULES.brakeMs2 * Math.max(0, drivenM - STEP_M - RULES.gapM - speedMs * RULES.reactSec));
     }
     return Infinity;
@@ -87,7 +87,7 @@ export class PlayerCarGuard {
       return 0;
     }
     steer.hold = limitMs === 0;
-    if (limitMs > STANDING.belowMs || Math.hypot(body.velocity.x, body.velocity.z) > RULES.belowMs) return 0;
+    if (limitMs > STANDING.belowMs || flatLength(body.velocity.x, body.velocity.z) > RULES.belowMs) return 0;
     if (heldSec < RULES.backAfterSec) return heldSec + dt;
     if (!freeBehind(self, RULES.behindM, others)) return heldSec;
     kin.reverseSec = STANDING.backSec;

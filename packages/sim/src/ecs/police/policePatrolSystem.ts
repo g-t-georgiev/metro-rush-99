@@ -1,5 +1,5 @@
 import { ECSWorld, System, SystemContext } from '@metro/shared';
-import { clamp, vec3, Vec3 } from '../../engine/math';
+import { clamp, flatLength, vec3, Vec3 } from '../../engine/math';
 import { AgentPhysicsBody, StaticCollider } from '../../engine/physics';
 import { CitySim } from '../../game/citySim';
 import { DEFAULT_TRAFFIC_PROFILE } from '../../game/content/trafficProfiles';
@@ -53,7 +53,7 @@ export class PolicePatrolSystem extends System {
       const kin = world.requireComponent(id, KinematicBodyComponent);
       const { body } = kin;
       const steer = world.requireComponent(id, SteeringComponent);
-      const distToPlayer = Math.hypot(player.position.x - body.position.x, player.position.z - body.position.z);
+      const distToPlayer = flatLength(player.position.x - body.position.x, player.position.z - body.position.z);
       if (p.offRoute || this.lostRoad(city.roadGraph, route, body)) resumePatrol(city.roadGraph, route, body.position, body.headingRad);
       p.offRoute = false;
       p.goingX = p.goingZ = 0;
@@ -131,10 +131,10 @@ export class PolicePatrolSystem extends System {
       steer.stop();
       return;
     }
-    const speedNow = Math.hypot(body.velocity.x, body.velocity.z);
+    const speedNow = flatLength(body.velocity.x, body.velocity.z);
     if (route.currentNodeId === route.targetNodeId) {
       // Just back from a chase: first to the middle of the nearest junction, then on from there.
-      if (Math.hypot(tgt.x - x, tgt.z - z) < 11 && tgt.neighbors.length > 0) {
+      if (flatLength(tgt.x - x, tgt.z - z) < 11 && tgt.neighbors.length > 0) {
         route.targetNodeId = pickNextNode(patrolWays(tgt), -1, seed);
         route.nextNodeId = -1;
         tgt = nodes[route.targetNodeId];
@@ -155,12 +155,12 @@ export class PolicePatrolSystem extends System {
     route.laneOffset = laneFor(edge, id, route.laneOffset);
     const sx = tgt.x - from.x;
     const sz = tgt.z - from.z;
-    const sLen = Math.hypot(sx, sz) || 1;
+    const sLen = flatLength(sx, sz) || 1;
     const ux = sx / sLen;
     const uz = sz / sLen;
     const laneX = tgt.x - uz * route.laneOffset;
     const laneZ = tgt.z + ux * route.laneOffset;
-    if (Math.hypot(laneX - x, laneZ - z) < clamp(halfRoad * 0.85, 6.5, 10.5) && tgt.neighbors.length > 0 && depth < 2 && p.passOn !== tgt.id && !waitsAtJunction(city.roadGraph, from.id, tgt.id, body.position, speedNow, elapsedTime)) {
+    if (flatLength(laneX - x, laneZ - z) < clamp(halfRoad * 0.85, 6.5, 10.5) && tgt.neighbors.length > 0 && depth < 2 && p.passOn !== tgt.id && !waitsAtJunction(city.roadGraph, from.id, tgt.id, body.position, speedNow, elapsedTime)) {
       advanceRoute(route, nodes, seed);
       this.patrol(id, city, p, route, index, ctx, steer, kin, depth + 1);
       return;

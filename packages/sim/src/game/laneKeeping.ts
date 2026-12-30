@@ -1,4 +1,5 @@
 import type { TrafficProfile } from '@metro/content';
+import { flatLength } from '../engine/math';
 import type { CityRoadGraph } from './cityBake';
 import { type CityRoadEdge, distanceToEdge } from './roadNetwork';
 
@@ -18,7 +19,7 @@ type Point = Readonly<{ x: number; z: number }>;
 
 /** Where a car is on the road from `a` to `b`: metres along it and to the right of its middle, and how much it faces along it (1 to -1). */
 export function placeOnRoad(a: Point, b: Point, at: Point, headingRad: number): { along: number; right: number; length: number; facing: number } {
-  const length = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+  const length = flatLength(b.x - a.x, b.z - a.z) || 1;
   const ux = (b.x - a.x) / length;
   const uz = (b.z - a.z) / length;
   return {

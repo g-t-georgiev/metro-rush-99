@@ -1,3 +1,4 @@
+import { flatLength } from '../../engine/math';
 import { ActiveComponent, KinematicBodyComponent, type RivalBrainComponent } from '../components';
 import type { ECSWorld } from '@metro/shared';
 import type { StaticCollider } from '../../engine/physics';
@@ -22,7 +23,7 @@ export function noteGain(r: RivalBrainComponent, doneM: number, dt: number): voi
 /** One on its way back by road gets on as long as it drives, for so long at most: the line may lead away from it. */
 export function noteDetour(r: RivalBrainComponent, x: number, z: number, dt: number): void {
   r.detourSec += dt;
-  if (r.detourSec > DETOUR.mostSec || Math.hypot(x - r.movedX, z - r.movedZ) < LOST.gainM) return;
+  if (r.detourSec > DETOUR.mostSec || flatLength(x - r.movedX, z - r.movedZ) < LOST.gainM) return;
   r.movedX = x;
   r.movedZ = z;
   r.noGainSec = 0;
@@ -69,7 +70,7 @@ export class RivalRecovery {
   private taken(world: ECSWorld, self: number, x: number, z: number): boolean {
     return world.query(KinematicBodyComponent, ActiveComponent).some((id) => {
       const { position } = world.requireComponent(id, KinematicBodyComponent).body;
-      return id !== self && world.requireComponent(id, ActiveComponent).active && Math.hypot(position.x - x, position.z - z) < LOST.clearM;
+      return id !== self && world.requireComponent(id, ActiveComponent).active && flatLength(position.x - x, position.z - z) < LOST.clearM;
     });
   }
 }

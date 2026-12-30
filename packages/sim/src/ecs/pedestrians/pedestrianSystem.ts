@@ -1,5 +1,5 @@
 import { type ECSWorld, System, type SystemContext } from '@metro/shared';
-import { lerp, vec3 } from '../../engine/math';
+import { flatLength, lerp, vec3 } from '../../engine/math';
 import type { StaticCollider } from '../../engine/physics';
 import type { CitySim } from '../../game/citySim';
 import { PEOPLE_TUNING } from '../../game/content/peopleTuning';
@@ -114,7 +114,7 @@ export class PedestrianAISystem extends System {
   private stream(ped: PedestrianBrainComponent, i: number, { vehicle }: PlayerVehicleComponent, city: CitySim, { segments }: SidewalkNetwork, elapsedSec: number): boolean {
     const { x, z } = vehicle.position;
     if (ped.crossing !== null || ped.pauseMaxSec > 0 || ped.diveTimer > 0 || ped.hopTimer > 0) return false;
-    if (Math.hypot(ped.position.x - x, ped.position.z - z) <= STREAM_BEYOND_M) return false;
+    if (flatLength(ped.position.x - x, ped.position.z - z) <= STREAM_BEYOND_M) return false;
     const step = Math.max(1, Math.floor(segments.length / STREAM_TRIES));
     const start = (i * 13 + Math.floor(elapsedSec * 5)) % segments.length;
     for (let k = 0; k < STREAM_TRIES; k++) {
@@ -123,7 +123,7 @@ export class PedestrianAISystem extends System {
       const walkT = 0.25 + ((i * 17) % 50) * 0.01;
       const px = lerp(seg.ax, seg.bx, walkT);
       const pz = lerp(seg.az, seg.bz, walkT);
-      const d = Math.hypot(px - x, pz - z);
+      const d = flatLength(px - x, pz - z);
       if (d < STREAM_RING_M[0] || d > STREAM_RING_M[1]) continue;
       if (isSpotVisibleToPlayer(city, this.frustum, x, z, px, pz, this.checkColliders)) continue;
       placeOnStrip(ped, seg, walkT, i % 2 === 0 ? 1 : -1);

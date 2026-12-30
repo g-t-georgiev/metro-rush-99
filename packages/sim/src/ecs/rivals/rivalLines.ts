@@ -1,3 +1,4 @@
+import { flatLength } from '../../engine/math';
 import { runSteps, type Steps } from '../../engine/steps';
 import type { CitySim } from '../../game/citySim';
 import { RACER_TUNING } from '../../game/content/racerTuning';
@@ -42,7 +43,7 @@ function samplesAtGates(ribbon: TrackRibbon, course: RaceCourse): number[] {
     let best = -1;
     let bestDist = Infinity;
     for (let k = from; k < samples.length; k++) {
-      const d = Math.hypot(samples[k].cx - g.x, samples[k].cz - g.z);
+      const d = flatLength(samples[k].cx - g.x, samples[k].cz - g.z);
       if (d < bestDist && d < g.radius + g.reachM + 10) {
         best = k;
         bestDist = d;
@@ -77,7 +78,7 @@ function* rivalLineSteps(city: CitySim, mission: MissionDefinition): Steps<Rival
   const passedSamples = gateSamples.map((at, gate) => {
     const start = line.loopStarts.get(gate);
     if (!start) return at;
-    const off = (i: number) => Math.hypot(samples[i].cx - start.x, samples[i].cz - start.z);
+    const off = (i: number) => flatLength(samples[i].cx - start.x, samples[i].cz - start.z);
     let best = at;
     for (let i = at; i >= 0 && at - i < LOOP_BACK_M / LINE_STEP_M; i--) if (off(i) < off(best)) best = i;
     return best;

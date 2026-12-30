@@ -1,6 +1,6 @@
 import { createRng } from '@metro/content';
 import { ECSWorld, System, SystemContext } from '@metro/shared';
-import { quat, vec3 } from '../../engine/math';
+import { flatLength, quat, vec3 } from '../../engine/math';
 import type { StaticCollider } from '../../engine/physics';
 import type { CitySim } from '../../game/citySim';
 import { STREET_RULES } from '../../game/content/streetRules';
@@ -107,7 +107,7 @@ export class ParkedCarSystem extends System {
     const wanted = open ? Math.round(Math.min(cars.length, full.cars) * Math.min(1, this.traffic.density * this.traffic.frameBudgetScale)) : 0;
 
     const { x: vx, z: vz } = player.velocity;
-    const speed = Math.hypot(vx, vz);
+    const speed = flatLength(vx, vz);
     const facing = quat.getForward(this.forward, player.rotation);
     Object.assign(this.way, speed > MOVING_MS ? { x: vx / speed, z: vz / speed } : { x: facing.x, z: facing.z });
 
@@ -125,7 +125,7 @@ export class ParkedCarSystem extends System {
   /** How far off a place is, m: less for one on the way ahead, which the player sees from afar and is soon at. */
   private farOff(player: { x: number; z: number }, x: number, z: number): number {
     const [dx, dz] = [x - player.x, z - player.z];
-    const far = Math.hypot(dx, dz);
+    const far = flatLength(dx, dz);
     const ahead = dx * this.way.x + dz * this.way.z;
     return ahead > 0 && Math.abs(dx * this.way.z - dz * this.way.x) < RULES.ahead.wideM ? far * RULES.ahead.counts : far;
   }
@@ -152,7 +152,7 @@ export class ParkedCarSystem extends System {
     }
     world.requireComponent(id, SteeringComponent).stop();
     const { x, z } = kin.body.position;
-    if (!parked.knocked && Math.hypot(x - parked.x, z - parked.z) > RULES.knockedM) {
+    if (!parked.knocked && flatLength(x - parked.x, z - parked.z) > RULES.knockedM) {
       parked.knocked = true;
       parked.leavingSec = -1;
       parked.alarmSec = RULES.alarmSec;
@@ -175,7 +175,7 @@ export class ParkedCarSystem extends System {
       // The nearest places first; not right beside the player.
       const near = spots.streets
         .flatMap((e) => (this.mayReach(world, e, player) ? spots.along(e).filter((s) => s.rank < this.share).map((s) => ({ s, far: this.farOff(player, s.x, s.z) })) : []))
-        .filter(({ s, far }) => far < RULES.fillM && Math.hypot(s.x - player.x, s.z - player.z) > FRESH_CLEAR_M)
+        .filter(({ s, far }) => far < RULES.fillM && flatLength(s.x - player.x, s.z - player.z) > FRESH_CLEAR_M)
         .sort((a, b) => a.far - b.far);
       for (const { s } of near) {
         if (room <= 0) return;
@@ -205,11 +205,11 @@ export class ParkedCarSystem extends System {
   private mayReach(world: ECSWorld, e: CityRoadEdge, player: { x: number; z: number }): boolean {
     const { nodes } = world.requireResource(CityResource).city.roadGraph;
     const [a, b] = [nodes[e.a], nodes[e.b]];
-    return Math.hypot((a.x + b.x) / 2 - player.x, (a.z + b.z) / 2 - player.z) < RULES.fillM / RULES.ahead.counts + Math.hypot(a.x - b.x, a.z - b.z) / 2;
+    return flatLength((a.x + b.x) / 2 - player.x, (a.z + b.z) / 2 - player.z) < RULES.fillM / RULES.ahead.counts + flatLength(a.x - b.x, a.z - b.z) / 2;
   }
 
   private taken(world: ECSWorld, s: CurbSpot): boolean {
-    const near = (p: { x: number; z: number }, m: number): boolean => Math.hypot(p.x - s.x, p.z - s.z) < m;
+    const near = (p: { x: number; z: number }, m: number): boolean => flatLength(p.x - s.x, p.z - s.z) < m;
     if (this.ownRace && (near(this.ownRace.spawn, RULES.startM) || this.ownRace.checkpoints.some((c) => near(c, RULES.missionM)))) return true;
     for (const id of world.query(KinematicBodyComponent, ActiveComponent)) {
       if (!world.requireComponent(id, ActiveComponent).active) continue;
@@ -272,7 +272,7 @@ export class ParkedCarSystem extends System {
     const { playerM, withinM, policeM, behindM, aheadM } = RULES.leave;
     const { body } = kin;
     const { x, z } = body.position;
-    const toPlayer = Math.hypot(player.position.x - x, player.position.z - z);
+    const toPlayer = flatLength(player.position.x - x, player.position.z - z);
     if (toPlayer < playerM || toPlayer > withinM) return false;
     const { laneOffset } = world.requireComponent(id, RouteFollowerComponent);
     const over = world.requireComponent(id, TrafficBrainComponent).yieldOffset;
@@ -292,7 +292,7 @@ export class ParkedCarSystem extends System {
       const { position: p, velocity: v } = world.requireComponent(other, KinematicBodyComponent).body;
       if (inWay(p.x, p.z, v.x, v.z)) return false;
       const cop = world.getComponent(other, PoliceBrainComponent);
-      if (cop && (cop.chasing || cop.roadblock) && Math.hypot(p.x - x, p.z - z) < policeM) return false;
+      if (cop && (cop.chasing || cop.roadblock) && flatLength(p.x - x, p.z - z) < policeM) return false;
     }
     return true;
   }
@@ -307,6 +307,6 @@ const APPROACH_SEC = 4;
 export function clearCurb(world: ECSWorld, x: number, z: number, m: number): void {
   for (const id of world.query(ParkedCarComponent, KinematicBodyComponent, ActiveComponent)) {
     const { position } = world.requireComponent(id, KinematicBodyComponent).body;
-    if (world.requireComponent(id, ParkedCarComponent).parked && Math.hypot(position.x - x, position.z - z) < m) world.requireComponent(id, ActiveComponent).active = false;
+    if (world.requireComponent(id, ParkedCarComponent).parked && flatLength(position.x - x, position.z - z) < m) world.requireComponent(id, ActiveComponent).active = false;
   }
 }

@@ -1,4 +1,5 @@
 import type { Passing } from '@metro/content';
+import { flatLength } from '../engine/math';
 import type { AgentPhysicsBody, StaticCollider } from '../engine/physics';
 import type { CitySim } from '../game/citySim';
 import { planPass } from '../game/passTraffic';
@@ -41,9 +42,9 @@ export class CarPasser {
     const high = Math.max(0, Math.max(ay, by) - DEFAULT_RIDE_M);
     const midX = (ax + bx) * 0.5;
     const midZ = (az + bz) * 0.5;
-    const reach = Math.hypot(bx - ax, bz - az) * 0.5 + 4;
+    const reach = flatLength(bx - ax, bz - az) * 0.5 + 4;
     const cols = city.spatialGrid.queryRadius(midX, midZ, reach, this.nearby);
-    const len = Math.hypot(bx - ax, bz - az) || 1;
+    const len = flatLength(bx - ax, bz - az) || 1;
     const ox = (-(bz - az) / len) * CAR_HALF_LANE_M;
     const oz = ((bx - ax) / len) * CAR_HALF_LANE_M;
     return (
@@ -63,7 +64,7 @@ export class CarPasser {
   public past(city: CitySim, body: Readonly<AgentPhysicsBody>, target: Readonly<{ x: number; z: number }>, others: readonly TrafficObstacle[], rules: Readonly<Passing>, passingM: number): WayPast {
     const { x, y, z } = body.position;
     const straight: WayPast = { x: target.x, z: target.z, offsetM: 0, limitMs: Infinity };
-    const dist = Math.hypot(target.x - x, target.z - z);
+    const dist = flatLength(target.x - x, target.z - z);
     if (dist < PASS_MIN_M) return { ...straight, offsetM: passingM };
     const ux = (target.x - x) / dist;
     const uz = (target.z - z) / dist;

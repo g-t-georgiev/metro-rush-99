@@ -1,3 +1,4 @@
+import { flatLength } from '../../engine/math';
 import type { CitySim } from '../../game/citySim';
 import { RACER_TUNING } from '../../game/content/racerTuning';
 import type { DynamicObstacle } from '../../sim/overtakeAvoidance';
@@ -23,7 +24,7 @@ export class RivalWayRound {
 
   /** Notes a car that stands or creeps this step, and says whether it does. */
   public mind(c: Readonly<DynamicObstacle & { halfLength: number; halfWidth: number }>): boolean {
-    const speedMs = Math.hypot(c.vx, c.vz);
+    const speedMs = flatLength(c.vx, c.vz);
     if (speedMs > STANDING.belowMs) return false;
     const o = (this.pool[this.standing.length] ??= { x: 0, z: 0, headingRad: 0 });
     Object.assign(o, { x: c.x, y: c.y, z: c.z, headingRad: c.headingRad, speedMs, halfLength: c.halfLength, halfWidth: c.halfWidth });
@@ -41,8 +42,8 @@ export class RivalWayRound {
     const { body } = kin;
     // Without a car there it keeps to its line: that one is clear of the lamp posts the passer minds.
     const { x, z } = body.position;
-    const reachM = (body.halfLength ?? 2.2) + Math.max(STANDING.pass.lookMinM, Math.hypot(body.velocity.x, body.velocity.z) * STANDING.pass.lookSec) + CAR_LENGTH_M;
-    if (!this.standing.some((o) => Math.hypot(o.x - x, o.z - z) < reachM)) {
+    const reachM = (body.halfLength ?? 2.2) + Math.max(STANDING.pass.lookMinM, flatLength(body.velocity.x, body.velocity.z) * STANDING.pass.lookSec) + CAR_LENGTH_M;
+    if (!this.standing.some((o) => flatLength(o.x - x, o.z - z) < reachM)) {
       r.passM = 0;
       return null;
     }

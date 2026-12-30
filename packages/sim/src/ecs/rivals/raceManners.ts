@@ -1,3 +1,4 @@
+import { flatLength } from '../../engine/math';
 import { RACER_TUNING } from '../../game/content/racerTuning';
 import type { BoxedCar } from './standoff';
 
@@ -34,7 +35,7 @@ export function turnQueueLimit(me: OnLine, startM: number, endM: number, ahead: 
  */
 export function oncomingLimit(id: number, me: Readonly<{ x: number; y: number; z: number; speedMs: number; halfLength: number; halfWidth: number }>, aim: Readonly<{ x: number; z: number }>, others: readonly Readonly<BoxedCar>[]): number {
   const { lookSec, roomM, leastMs } = RACE.oncoming;
-  const dist = Math.hypot(aim.x - me.x, aim.z - me.z);
+  const dist = flatLength(aim.x - me.x, aim.z - me.z);
   if (dist < 1) return Infinity;
   const ux = (aim.x - me.x) / dist;
   const uz = (aim.z - me.z) / dist;
@@ -44,7 +45,7 @@ export function oncomingLimit(id: number, me: Readonly<{ x: number; y: number; z
     const [dx, dz] = [o.x - me.x, o.z - me.z];
     const along = dx * ux + dz * uz;
     const theirs = o.vx * ux + o.vz * uz;
-    const speed = Math.hypot(o.vx, o.vz);
+    const speed = flatLength(o.vx, o.vz);
     if (along <= 0 || theirs > speed * 0.5) continue;
     const across = Math.abs(-Math.sin(o.headingRad) * uz + Math.cos(o.headingRad) * ux);
     const gap = along - me.halfLength - (1 - across) * o.halfLength - across * o.halfWidth;

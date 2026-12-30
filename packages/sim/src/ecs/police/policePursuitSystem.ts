@@ -1,6 +1,7 @@
 import { atHeat } from '@metro/content';
 import { PoliceTuning } from '@metro/content';
 import { ECSWorld, System, SystemContext } from '@metro/shared';
+import { flatLength } from '../../engine/math';
 import { shiftedTier } from '../../game/content/difficulty';
 import { stepOf } from '../../game/mission/blocks';
 import { DifficultyTier } from '../../game/missions';
@@ -181,7 +182,7 @@ export class PolicePursuitSystem extends System {
     const stands = block.cops.every((id, i) => {
       if (!world.getComponent(id, PoliceBrainComponent)?.roadblock) return true;
       const at = world.requireComponent(id, KinematicBodyComponent).body.position;
-      return Math.hypot(at.x - block.slots[i].x, at.z - block.slots[i].z) < BLOCK_MOVED_M;
+      return flatLength(at.x - block.slots[i].x, at.z - block.slots[i].z) < BLOCK_MOVED_M;
     });
     if (!stands) liftRoadblock(world, s, this.control);
   }
@@ -204,7 +205,7 @@ export class PolicePursuitSystem extends System {
     step.playerId = players[0];
     step.player = player;
     step.wasMs = step.speedMs;
-    step.speedMs = Math.hypot(player.velocity.x, player.velocity.z);
+    step.speedMs = flatLength(player.velocity.x, player.velocity.z);
     step.escape = this.escapeNow(world);
     s.calmSec = Math.max(0, s.calmSec - dt);
     step.grace = !missions?.eventRunning && s.graceSec > 0;
