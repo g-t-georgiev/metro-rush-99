@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import type { PedestrianBuild } from '@metro/content';
 import { ECSWorld } from '@metro/shared';
 import {
   ActiveComponent,
@@ -15,7 +16,7 @@ import type { GPUMesh } from '../src/engine/renderer';
 import type { CityRoadGraph } from '../src/game/cityBuilder';
 import { midtownRoadNodes } from './midtown';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
-import { loadDefaultPopulation, pedestrianMeshKey, populationPedestrianLooks, populationVehicles } from '@metro/sim/game/content/population';
+import { loadDefaultPopulation, populationBuilds, populationVehicles } from '@metro/sim/game/content/population';
 import { createAgentDresser } from '../src/game/agentVisuals';
 import { EntityFactory } from '@metro/sim/game/prefabs';
 import { isSignalized } from '@metro/sim/game/trafficRules';
@@ -35,8 +36,8 @@ const WALKER_COUNT = population.walkers.length + population.crowd.length;
 function makeFactory(ecs: ECSWorld): EntityFactory {
   const vehicleMeshes = new Map<VehicleArchetypeId, GPUMesh>();
   for (const spec of populationVehicles(population)) vehicleMeshes.set(spec.id, fakeMesh());
-  const pedestrianMeshes = new Map<string, GPUMesh>();
-  for (const look of populationPedestrianLooks(population)) pedestrianMeshes.set(pedestrianMeshKey(look), fakeMesh());
+  const pedestrianMeshes = new Map<PedestrianBuild, GPUMesh>();
+  for (const build of populationBuilds(population)) pedestrianMeshes.set(build, fakeMesh());
   return new EntityFactory(
     ecs,
     createAgentDresser({ vehicleMeshes, shadowMesh: fakeMesh(), helicopterMeshes: [], pedestrianMeshes, whiteTexture: {} as WebGLTexture }),

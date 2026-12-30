@@ -503,12 +503,12 @@ export class Simulation {
     this.prevReplayGear = null;
   }
 
-  /** `setup`: a race as the player wants it; left out, the standard one. */
   /** Works out the city's races ahead, so that none has to at its start. */
   public prepareRaces(): Steps<void> {
     return this.rivals.lines.prepare(this.city, this.missions.list());
   }
 
+  /** `setup`: a race as the player wants it; left out, the standard one. */
   public startMission(id: string, setup?: RaceSetup): MissionDefinition {
     return this.applyMissionStart(this.missions.startMissionById(id, this.vehicle.propsSmashed, setup));
   }

@@ -1,13 +1,14 @@
+import type { PedestrianBuild } from '@metro/content';
 import { ECSWorld, EntityId } from '@metro/shared';
 import type { PedestrianBrainComponent } from '@metro/sim/ecs/components';
 import { EngineSoundComponent, PedestrianBodyComponent, RenderableComponent, ShadowCasterComponent } from '../ecs/presentationComponents';
-import { pedestrianMeshKey, PedestrianLook } from '@metro/sim/game/content/population';
+import type { PedestrianLook } from '@metro/sim/game/content/population';
 import { mat4, vec3 } from '@metro/sim/engine/math';
 import { createVehicleBodyMesh, createWheelMesh, MeshData, mergeMeshes, wheelLayoutOf } from '../engine/mesh';
 import { AgentPhysicsBody } from '@metro/sim/engine/physics';
 import type { GPUMesh, RenderItem } from '../engine/renderer';
 import type { AgentDresser, AgentVehicleLook } from '@metro/sim/game/prefabs';
-import type { VehicleArchetypeId, VehicleArchetypeSpec } from '@metro/sim/game/vehicles';
+import { hexToRgb, type VehicleArchetypeId, type VehicleArchetypeSpec } from '@metro/sim/game/vehicles';
 
 /*
  * How AI cars and pedestrians are drawn and heard: their meshes, and the
@@ -53,8 +54,8 @@ export interface AgentLookAssets {
   shadowMesh: GPUMesh;
   /** The police helicopter's body, main rotor and tail rotor. */
   helicopterMeshes: readonly GPUMesh[];
-  /** One pedestrian mesh per build and colours, keyed by `pedestrianMeshKey` (see `populationPedestrianLooks`). */
-  pedestrianMeshes: ReadonlyMap<string, GPUMesh>;
+  /** One mesh per build of person; each one's clothes and skin are their item's `colors`. */
+  pedestrianMeshes: ReadonlyMap<PedestrianBuild, GPUMesh>;
   whiteTexture: WebGLTexture;
 }
 
@@ -82,6 +83,7 @@ export function createAgentDresser(assets: AgentLookAssets): AgentDresser {
         boundingCenter: vec3.create(body.position.x, 0.05, body.position.z),
         boundingScale: 3.0,
         castShadow: false,
+        instanced: true,
       };
       ecs
         .addComponent(eid, RenderableComponent, new RenderableComponent([item]))
@@ -89,9 +91,8 @@ export function createAgentDresser(assets: AgentLookAssets): AgentDresser {
         .addComponent(eid, EngineSoundComponent, new EngineSoundComponent(look.spec.engineSound));
     },
     dressPedestrian(ecs: ECSWorld, eid: EntityId, look: PedestrianLook, brain: PedestrianBrainComponent): void {
-      const key = pedestrianMeshKey(look);
-      const mesh = assets.pedestrianMeshes.get(key);
-      if (!mesh) throw new Error(`No pedestrian mesh uploaded for ${key}`);
+      const mesh = assets.pedestrianMeshes.get(look.build);
+      if (!mesh) throw new Error(`No pedestrian mesh uploaded for the ${look.build} build`);
       const item: RenderItem = {
         mesh,
         texture: assets.whiteTexture,
@@ -99,6 +100,8 @@ export function createAgentDresser(assets: AgentLookAssets): AgentDresser {
         tint: [1, 1, 1, 1],
         boundingCenter: vec3.create(brain.position.x, 0.8, brain.position.z),
         boundingScale: 1.5,
+        instanced: true,
+        colors: [hexToRgb(look.shirt), hexToRgb(look.pants), hexToRgb(look.skin)],
       };
       ecs
         .addComponent(eid, RenderableComponent, new RenderableComponent([item]))

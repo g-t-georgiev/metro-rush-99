@@ -19,6 +19,9 @@ export const MAX_SCENE_LIGHTS = 16;
 
 /** Where a mesh's lamps go in: clear of the instance matrix and tint (4 to 8). */
 export const LAMP_ATTRIB = 9;
+/** Which of an instance's own colors a vertex has (`MeshData.paints`), and from where on those colors go in. */
+export const PAINT_ATTRIB = 10;
+export const COLOR_ATTRIB = 11;
 
 export const MATERIAL_KIND_ID = {
   standard: 0,
@@ -98,6 +101,11 @@ layout(location = 5) in vec4 aInstanceM1;
 layout(location = 6) in vec4 aInstanceM2;
 layout(location = 7) in vec4 aInstanceM3;
 layout(location = 8) in vec4 aInstanceTint;
+// 1 to 3: the vertex has that one of the instance's own colors (0, also without the array: its own).
+layout(location = ${PAINT_ATTRIB}) in float aPaint;
+layout(location = ${COLOR_ATTRIB}) in vec3 aInstanceColor1;
+layout(location = ${COLOR_ATTRIB + 1}) in vec3 aInstanceColor2;
+layout(location = ${COLOR_ATTRIB + 2}) in vec3 aInstanceColor3;
 `
     : `
 layout(location = ${LAMP_ATTRIB}) in float aLamp;
@@ -107,9 +115,12 @@ uniform vec4 uTint;
 
   const modelExpr = instanced
     ? `mat4 model = mat4(aInstanceM0, aInstanceM1, aInstanceM2, aInstanceM3);
-  vec4 tint = aInstanceTint;`
+  vec4 tint = aInstanceTint;
+  int paint = int(aPaint + 0.5);
+  vec3 color = paint == 1 ? aInstanceColor1 : paint == 2 ? aInstanceColor2 : paint == 3 ? aInstanceColor3 : aColor;`
     : `mat4 model = uModel;
-  vec4 tint = uTint;`;
+  vec4 tint = uTint;
+  vec3 color = aColor;`;
 
   const deformBlock = instanced
     ? `vec3 localPos = aPosition;
@@ -178,8 +189,8 @@ void main() {
   float hemi = worldNormal.y * 0.5 + 0.5;
   vAmbient = mix(uGroundColor, uSkyColor, hemi);
   vSunLight = uSunColor * ndotl;
-  vBase = aColor * tint.rgb;
-  vVertexColor = aColor;
+  vBase = color * tint.rgb;
+  vVertexColor = color;
   vLocalPos = localPos;
 
   // Fake spherical chrome reflection for Low (1999) mode.

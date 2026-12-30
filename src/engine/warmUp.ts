@@ -55,6 +55,7 @@ export function* warmUpSteps(renderer: WebGL2Renderer, texture: WebGLTexture): S
   add({ litWindows: true });
   add({ emissive: 1, puddleDepth: 1 });
   add({ lodFade: 0.5 });
+  for (const alpha of [1, 0.5]) add({ instanced: true, colors: [[1, 1, 1]] }, alpha);
 
   const batch = renderer.createInstancedBatch(mesh, texture, 2);
   for (const [i, alpha] of [1, 0.5].entries()) {

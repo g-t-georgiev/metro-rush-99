@@ -1,16 +1,17 @@
+import type { PedestrianBuild } from '@metro/content';
 import type { Steps } from '@metro/sim/engine/steps';
 import type { AgentDresser } from '@metro/sim/game/prefabs';
-import { pedestrianMeshKey, populationPedestrianLooks, populationVehicles, type ResolvedPopulation } from '@metro/sim/game/content/population';
-import { hexToRgb, type VehicleArchetypeId, type VehicleArchetypeSpec } from '@metro/sim/game/vehicles';
+import { populationBuilds, populationVehicles, type ResolvedPopulation } from '@metro/sim/game/content/population';
+import { type VehicleArchetypeId, type VehicleArchetypeSpec } from '@metro/sim/game/vehicles';
 import { createHelicopterBodyMesh, createRotorMesh } from '../engine/helicopterMesh';
 import { createPedestrianMesh } from '../engine/mesh';
 import type { GPUMesh, WebGL2Renderer } from '../engine/renderer';
 import { createAgentDresser, createAgentVehicleMesh, neutralTrafficPaintColor } from './agentVisuals';
 
-/** The meshes of the AI cars and pedestrians, one per model and look. */
+/** The meshes of the AI cars and pedestrians, one per model and build. */
 export class AgentMeshes {
   private readonly vehicles = new Map<VehicleArchetypeId, GPUMesh>();
-  private readonly pedestrians = new Map<string, GPUMesh>();
+  private readonly pedestrians = new Map<PedestrianBuild, GPUMesh>();
   private helicopter: GPUMesh[] = [];
 
   constructor(private readonly renderer: WebGL2Renderer) {}
@@ -27,17 +28,16 @@ export class AgentMeshes {
   /** Makes everyone a level starts with. */
   public *prepare(population: ResolvedPopulation): Steps<void> {
     const specs = [...populationVehicles(population)];
-    const looks = [...populationPedestrianLooks(population)];
-    const total = specs.length + looks.length;
+    const builds = [...populationBuilds(population)];
+    const total = specs.length + builds.length;
     let done = 0;
     this.helicopter = [createHelicopterBodyMesh(), createRotorMesh(10, 0.28), createRotorMesh(1.7, 0.16)].map((mesh) => this.renderer.uploadMesh(mesh));
     for (const spec of specs) {
       this.vehicle(spec, neutralTrafficPaintColor(spec));
       yield { part: 'cars', done: ++done / total };
     }
-    for (const look of looks) {
-      const mesh = createPedestrianMesh(hexToRgb(look.shirt), { pants: hexToRgb(look.pants), skin: hexToRgb(look.skin), build: look.build });
-      this.pedestrians.set(pedestrianMeshKey(look), this.renderer.uploadMesh(mesh));
+    for (const build of builds) {
+      this.pedestrians.set(build, this.renderer.uploadMesh(createPedestrianMesh(build)));
       yield { part: 'cars', done: ++done / total };
     }
   }
