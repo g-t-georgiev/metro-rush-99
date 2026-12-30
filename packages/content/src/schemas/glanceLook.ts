@@ -2,10 +2,10 @@ import { z } from 'zod';
 import { ContentFormat } from '../kinds';
 import { header, NonNegative, Positive } from './common';
 
-/** A short look at another car while the player drives on: `default` at the police car that has just spotted them, `rival` at the street racer they have just picked to race. */
-export const SpottedLook = z
+/** A short look at another car while the player drives on: `rival` is the one at the street racer they have just picked to race. */
+export const GlanceLook = z
   .strictObject({
-    ...header(ContentFormat.SpottedLook),
+    ...header(ContentFormat.GlanceLook),
     inSec: Positive.describe('the view takes this long to get there, s'),
     holdSec: NonNegative.describe('stays there, s'),
     outSec: Positive.describe('and this long to come back, s'),
@@ -14,4 +14,4 @@ export const SpottedLook = z
     besideDeg: Positive.max(180).describe('it does not turn at all toward one further round than this, degrees from straight ahead'),
   })
   .refine((l) => l.inSec + l.holdSec + l.outSec <= 1, 'the whole look must take no more than 1 s: the player is still driving');
-export type SpottedLook = z.infer<typeof SpottedLook>;
+export type GlanceLook = z.infer<typeof GlanceLook>;

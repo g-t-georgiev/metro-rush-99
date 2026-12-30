@@ -1,6 +1,6 @@
 {
-  "$schema": "../../schema/spotted-look.schema.json",
-  "format": "metro-rush/spotted-look",
+  "$schema": "../../schema/glance-look.schema.json",
+  "format": "metro-rush/glance-look",
   "version": 1,
   "id": "rival",
   "inSec": 0.2,

@@ -704,12 +704,11 @@ skill says something else, these rules win:
   the maps), never left or right. No line is longer than `maxChars`. The place it names gets a mark on the small map for
   `radioMarkSec` (message times): four corners, with a bar across for a roadblock (`src/ui/minimap/radioMark.ts`), on the rim if it is out of range.
   The start of a chase is told once (`PoliceSpottedSystem`, `PoliceSpottedEvent`; not in an escape): a short
-  sign, the sound cue `spotted` and a glance of the camera at the cop, under a second in all
-  (`src/ecs/spottedLookSystem.ts`, `glance` in `chaseCamera.ts`; numbers in
-  `content/catalog/spotted/default.json`, format `metro-rush/spotted-look`). A setting turns siren and glance
-  off (`SpottedPreference`), reduced motion the glance.
-  "Race them" begins the same way: the sound cue `race-on`, `RaceOnNotice` and a glance at the street racer
-  (`content/catalog/spotted/rival.json`).
+  sign, the sound cue `spotted` and the radio. The camera does nothing then (Georgi's choice, Dec 2026). A setting
+  turns the burst of siren off (`SpottedPreference`).
+  "Race them" sounds the cue `race-on`, shows `RaceOnNotice` and has the camera glance at the street racer, under a second in
+  all and not with reduced motion (`src/ecs/glanceSystem.ts`, `glance` in `chaseCamera.ts`; numbers in
+  `content/catalog/glance/rival.json`, format `metro-rush/glance-look`).
   Whom the player races is `racing` on a map marker (`collectMinimapMarkers`: rivals of a running event, the street
   racer picked, the players of an online race). Both maps draw it as a pink diamond, `drawRacerMark`
   (`src/ui/minimap/racerMark.ts`); all other marks are round.

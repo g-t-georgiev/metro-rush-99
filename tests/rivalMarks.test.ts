@@ -6,7 +6,7 @@ import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { getLevel } from '@metro/sim/game/content/levels';
 import { Simulation } from '@metro/sim/sim/Simulation';
 import { RemoteVehicleComponent } from '../src/ecs/presentationComponents';
-import { RIVAL_LOOK } from '../src/game/content/spottedLook';
+import { RIVAL_LOOK } from '../src/game/content/glanceLook';
 import { collectMinimapMarkers, type RaceInProgress } from '../src/game/telemetry';
 import { drawRacerMark } from '../src/ui/minimap/racerMark';
 

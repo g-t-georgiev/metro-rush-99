@@ -248,7 +248,7 @@ export const ContentFormat = {
   DrawDistance: 'metro-rush/draw-distance',
   HudTuning: 'metro-rush/hud-tuning',
   BoostLook: 'metro-rush/boost-look',
-  SpottedLook: 'metro-rush/spotted-look',
+  GlanceLook: 'metro-rush/glance-look',
   RoadSpray: 'metro-rush/road-spray',
   SmokeLook: 'metro-rush/smoke-look',
   Slipstream: 'metro-rush/slipstream',

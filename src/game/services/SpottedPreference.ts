@@ -10,7 +10,7 @@ function browserStore(): KeyValueStore | null {
   }
 }
 
-/** Whether the view and a siren show who spotted the player, remembered between sessions; they do at first. */
+/** Whether a siren sounds when the police spot the player, remembered between sessions; it does at first. */
 export class SpottedPreference {
   constructor(private readonly store: KeyValueStore | null = browserStore()) {}
 

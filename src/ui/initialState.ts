@@ -53,7 +53,7 @@ export const INITIAL_TELEMETRY: TelemetrySnapshot = {
   volumes: DEFAULT_VOLUMES,
   radioStation: DEFAULT_STATION_ID,
   policeRadio: true,
-  spottedGlance: true,
+  spottedSiren: true,
   frameReadout: false,
   headlightsMode: 'auto',
   timeOfDay: 'noon',
