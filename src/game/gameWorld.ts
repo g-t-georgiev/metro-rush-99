@@ -99,6 +99,7 @@ import { playerSmoke, policeSmoke, replayWreckSmoke, REWIND_PACE, rewindSmoke } 
 import { collectWorldSounds, musicIntensity } from './worldSounds';
 import { findStation } from './content/stations';
 import { AudioPreference } from './services/AudioPreference';
+import { GasPreference } from './services/GasPreference';
 import { SignalPreference } from './services/SignalPreference';
 import { FrameMeter } from './frameMeter';
 import { FrameReadoutPreference } from './services/FrameReadoutPreference';
@@ -722,7 +723,7 @@ export class GameWorld {
       },
       onAudioChanged: (s) => this.audioPreference.save(s),
       onResolutionChanged: () => this.handleResize(),
-    }, { ...DEFAULT_SETTINGS, ...this.audioPreference.load(), rearViewMirror: this.loadMirrorPreference(), signalMode: this.signalPreference.load(), spottedGlance: this.spottedPreference.load(), frameReadout: this.frameReadoutPreference.load(window.location.search) });
+    }, { ...DEFAULT_SETTINGS, ...this.audioPreference.load(), rearViewMirror: this.loadMirrorPreference(), signalMode: this.signalPreference.load(), touchGas: this.gasPreference.load(), spottedGlance: this.spottedPreference.load(), frameReadout: this.frameReadoutPreference.load(window.location.search) });
     this.meterFrames(this.settings.get().frameReadout);
 
     this.sim.setDifficulty(this.difficultyPreference.load());
@@ -1074,6 +1075,11 @@ export class GameWorld {
     this.signalPreference.save(this.settings.get().signalMode);
   }
 
+  public toggleTouchGas(): void {
+    this.settings.toggleTouchGas();
+    this.gasPreference.save(this.settings.get().touchGas);
+  }
+
   public toggleSpottedGlance(): void {
     this.settings.toggleSpottedGlance();
     this.spottedPreference.save(this.settings.get().spottedGlance);
@@ -1155,6 +1161,7 @@ export class GameWorld {
   private unsubscribeAnnouncer: (() => void) | null = null;
   private announcedAt = performance.now();
   private readonly signalPreference = new SignalPreference();
+  private readonly gasPreference = new GasPreference();
   private readonly spottedPreference = new SpottedPreference();
   private readonly frameReadoutPreference = new FrameReadoutPreference();
   /** Only while the read-out of what a frame costs is on. */
@@ -1874,7 +1881,9 @@ export class GameWorld {
     this.audio.playSplash({ x, y: 0.3, z });
   }
 
+  /** The car was put somewhere: the view goes with it, and automatic gas waits until the player is ready. */
   private snapCamera(): void {
+    this.input.touch.restGas();
     this.chaseCam.snapToVehicle(this.camera, this.vehicle);
   }
 

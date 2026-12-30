@@ -358,6 +358,9 @@ skill says something else, these rules win:
   size, and pass every `clientX`/`clientY` through `toStage` (rects through
   `rectOnStage`). Never render UI outside `GameStage`.
 - `src/components/` — React UI overlays (`Minimap2D.tsx`, `TouchControls.tsx`).
+  Gas and N2O are worked by one thumb (`ThumbPedals` in `src/engine/input/`, by the thumb's place, as the button first touched
+  keeps the pointer): N2O alone gives gas too, and Brake ends both. With automatic gas (`GasPreference`) the car drives by itself from
+  the first touch on; `restGas` whenever the car is put somewhere (`GameWorld.snapCamera` does).
 - `src/pwa/` — install as an app (roadmap 6.1): `public/manifest.webmanifest`
   (relative URLs, so it works at the root and under a Pages preview path;
   fullscreen, landscape, an editor shortcut) and its icons in

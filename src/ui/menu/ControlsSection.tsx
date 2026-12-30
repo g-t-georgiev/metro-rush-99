@@ -6,11 +6,14 @@ import {
   KeyBindingMap,
 } from '../../engine/input';
 import { useGameWorld } from '../../hooks';
+import { useTelemetry } from '../useTelemetry';
 import { keyName } from './keyName';
 
 /** Which devices drive the car, the touch pedals, and the key for each action. */
 export function ControlsSection({ touchEnabled, onToggleTouch }: { touchEnabled: boolean; onToggleTouch: () => void }) {
-  const controller = useGameWorld()?.input ?? null;
+  const world = useGameWorld();
+  const controller = world?.input ?? null;
+  const touchGas = useTelemetry((s) => s.touchGas);
   const [bindings, setBindings] = useState<KeyBindingMap | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [listeningAction, setListeningAction] = useState<GameAction | null>(null);
@@ -115,6 +118,21 @@ export function ControlsSection({ touchEnabled, onToggleTouch }: { touchEnabled:
             {touchEnabled ? 'Shown' : 'Hidden'}
           </button>
         </div>
+        {touchEnabled && (
+          <div className="flex items-center justify-between gap-3 bg-slate-900/70 border border-white/10 px-3 py-2">
+            <span className="text-xs text-slate-200">
+              Gas
+              <span className="block text-slate-400">Automatic: the car drives by itself from your first touch until you hold Brake.</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => world?.toggleTouchGas()}
+              className={`shrink-0 px-3 py-1 text-xs font-semibold cursor-pointer ${touchGas === 'auto' ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-300'}`}
+            >
+              {touchGas === 'auto' ? 'Automatic' : 'By hand'}
+            </button>
+          </div>
+        )}
       </section>
 
       {/* Mappable Keyboard Actions */}
