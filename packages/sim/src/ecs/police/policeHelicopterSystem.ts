@@ -48,7 +48,7 @@ export function callOffHelicopter(world: ECSWorld, restSec: number): void {
  * The police helicopter of the hottest chases (`helicopter` in the police
  * tuning). It follows the player over the streets they took and tells every
  * cop where they are, until they get under a raised road or out of its view
- * for long enough, or until it has to go home. Runs right after
+ * for long enough, or until it has to go home, which AirDesk decides. Runs right after
  * PoliceSightSystem: what it sees counts as seen by the police.
  */
 export class PoliceHelicopterSystem extends System {
@@ -74,28 +74,17 @@ export class PoliceHelicopterSystem extends System {
       h.playerZ = at.z;
       if (h.phase === 'away') {
         h.restSec = Math.max(0, h.restSec - ctx.dt);
-        if (h.restSec === 0 && this.isWanted()) this.come(world, h);
+        if (h.restSec === 0 && this.control.air.isWanted()) this.come(world, h);
       } else if (jumped) {
         callOffHelicopter(world, n.restSec);
       } else {
         this.look(city, h, ctx.dt);
-        this.decide(world, h, ctx.dt);
+        this.control.air.review(world, h, ctx.dt);
         this.fly(city, h, ctx.dt);
         if (h.sees) s.step.felt = true;
       }
       world.requireComponent(id, ActiveComponent).active = h.phase !== 'away';
     }
-  }
-
-  /** Whether the chase still is one for a helicopter; events with rules of their own have none. */
-  private isAllowed(): boolean {
-    const { step, anyChasing, arresting } = this.state;
-    return anyChasing && !arresting && !step.immune && !step.escape && !step.hunt;
-  }
-
-  private isWanted(): boolean {
-    const { state: s } = this;
-    return s.heatLevel >= s.tuning.helicopter.minHeat && s.step.felt && this.isAllowed();
   }
 
   /** It turns up far behind the player and high above the roofs. */
@@ -168,39 +157,6 @@ export class PoliceHelicopterSystem extends System {
       return;
     }
     h.way = 'high';
-  }
-
-  private decide(world: ECSWorld, h: HelicopterComponent, dt: number): void {
-    const { state: s } = this;
-    const n = s.tuning.helicopter;
-    if (h.phase === 'leaving') {
-      const { x, z } = s.step.player.position;
-      if (Math.hypot(x - h.x, z - h.z) > n.fromM) {
-        h.phase = 'away';
-        h.restSec = n.restSec;
-      }
-      return;
-    }
-    if (h.phase !== 'coming') h.overSec += dt;
-    if (!this.isAllowed()) {
-      this.leave(h);
-    } else if (h.overSec > n.staySec) {
-      this.leave(h);
-      this.control.report(world, 'air-home', h);
-    } else if (h.sees) {
-      h.phase = 'over';
-    } else if (h.phase === 'over' && h.unseenSec > n.loseSec) {
-      h.phase = 'searching';
-      h.searchSec = 0;
-      this.control.report(world, 'air-lost', { x: s.seenX, y: s.seenY, z: s.seenZ });
-    } else if (h.phase === 'searching' && (h.searchSec += dt) > n.searchSec) {
-      this.leave(h);
-    }
-  }
-
-  private leave(h: HelicopterComponent): void {
-    h.phase = 'leaving';
-    h.sees = false;
   }
 
   private fly(city: CitySim, h: HelicopterComponent, dt: number): void {

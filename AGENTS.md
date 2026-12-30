@@ -656,10 +656,11 @@ skill says something else, these rules win:
   `roadblock` and `hunting` are read from it. Each order that changes something goes out as a `PoliceOrderEvent`, with the
   unit's number, the reason and the places (position and road node); what is told back is a `PoliceReportEvent`.
   Tests that need a cop with a job use `tests/policeJobs.ts`.
-  Who goes is decided by its desks (`ecs/police/desks/`), one per question: `ChaseDesk` (who joins a chase, who gives
+  Who goes is decided by its desks (`ecs/police/desks/`), one per question: `EventDesk` (how many are on duty,
+  who hunts in an escape), `ChaseDesk` (who joins a chase, who gives
   up, everyone's part in it), `TeamDesk` (the places round the player, when to squeeze or nudge), `CallDesk` (more cars for a chase),
-  `SpecialDesk`, `BlockDesk` (who stands in a roadblock and when they leave), `SearchDesk`, `CurbDesk` and `BackupDesk`
-  (who is brought near, or is not needed any more). The systems only see to it: they find places, put cars there unseen and drive them. A new
+  `SpecialDesk`, `BlockDesk` (who stands in a roadblock and when they leave), `SearchDesk`, `CurbDesk`, `BackupDesk`
+  (who is brought near, or is not needed any more) and `AirDesk` (when the helicopter comes and goes). The systems only see to it: they find places, put cars there unseen and drive them. A new
   choice of units goes in a desk, never in a system.
   What the player hears of the police radio is made from these alone:
   `PoliceRadioSystem` picks one (`PoliceRadioEvent`), `src/game/policeRadio.ts` words it

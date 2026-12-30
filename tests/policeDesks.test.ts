@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent } from '@metro/sim/ecs/components';
+import { ActiveComponent, HelicopterComponent, KinematicBodyComponent, PoliceBrainComponent } from '@metro/sim/ecs/components';
 import { roadblockAt } from '@metro/sim/game/content/policeTuning';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { getLevel } from '@metro/sim/game/content/levels';
@@ -134,5 +134,59 @@ describe('the desks of the control room', () => {
     for (const id of [b, c, d]) control.release(ecs, id, 'event');
     control.chase.update(ecs);
     expect(state.anyChasing).toBe(false);
+  });
+
+  test('an escape gets its cops, waiting until it starts; any other event has none and calls everyone off', () => {
+    const { ecs, state, control, brain, usual } = setup();
+    control.chase.join(ecs, usual[5], 'seen');
+    control.events.clear(ecs);
+    expect(brain(usual[5]).order).toMatchObject({ job: 'patrol', why: 'event' });
+    const cops = control.events.planEscape(ecs, { cops: 3 });
+    expect(cops).toEqual(usual.slice(0, 3));
+    expect(state.escape).toEqual({ copCount: 3, started: false, toldSec: 0 });
+    Object.assign(state.step, { escape: state.escape, escapeCops: 3, cops: usual });
+    expect(cops.some((id) => brain(id).chasing)).toBe(false);
+    control.events.startEscape(ecs);
+    expect(usual.filter((id) => brain(id).chasing)).toEqual([...cops]);
+    expect(control.events.planEscape(ecs, { cops: 3 }, true)).toHaveLength(3);
+    expect(state.escape!.toldSec).toBe(state.tuning.escape.onRoad.toldSec);
+    expect(control.events.planEscape(ecs, null)).toEqual([]);
+    expect(state.escape).toBeNull();
+  });
+
+  test('as many cars are on duty as the density says, but never fewer than an escape or a hunt needs', () => {
+    const { state, control: { events } } = setup();
+    Object.assign(state.step, { escapeCops: 0, hunt: false });
+    state.density = 0.5;
+    expect(events.onDuty(10)).toBe(5);
+    state.density = 0;
+    expect(events.onDuty(10)).toBe(0);
+    state.step.hunt = true;
+    expect(events.onDuty(10)).toBe(state.tuning.hunt.cars);
+    state.step.escapeCops = state.tuning.hunt.cars + 1;
+    expect(events.onDuty(10)).toBe(state.tuning.hunt.cars + 1);
+  });
+
+  test('the helicopter is for the hottest chases outside of events, and goes home when it is over', () => {
+    const { ecs, state, control: { air } } = setup();
+    const { minHeat, staySec, loseSec } = state.tuning.helicopter;
+    Object.assign(state, { heatLevel: minHeat, anyChasing: true });
+    Object.assign(state.step, { felt: true, immune: false, escape: null, hunt: false });
+    expect(air.isWanted()).toBe(true);
+    state.heatLevel = minHeat - 1;
+    expect(air.isWanted()).toBe(false);
+    state.heatLevel = minHeat;
+    state.step.hunt = true;
+    expect(air.isWanted()).toBe(false);
+    state.step.hunt = false;
+    const h = Object.assign(new HelicopterComponent(), { phase: 'over', sees: false, unseenSec: loseSec + 1 });
+    air.review(ecs, h, 1 / 60);
+    expect(h.phase).toBe('searching');
+    Object.assign(h, { sees: true });
+    air.review(ecs, h, 1 / 60);
+    expect(h.phase).toBe('over');
+    h.overSec = staySec;
+    air.review(ecs, h, 1);
+    expect(h.phase).toBe('leaving');
   });
 });
