@@ -361,6 +361,8 @@ skill says something else, these rules win:
   size, and pass every `clientX`/`clientY` through `toStage` (rects through
   `rectOnStage`). Never render UI outside `GameStage`.
 - `src/components/` — React UI overlays (`Minimap2D.tsx`, `TouchControls.tsx`).
+  The small map's streets are drawn once onto a sheet round the car (`MapSheet`, `src/ui/minimap/mapSheet.ts`), which is then only
+  turned and moved: what never moves goes on the sheet, marks are drawn over it in every picture.
   Gas and N2O are worked by one thumb (`ThumbPedals` in `src/engine/input/`, by the thumb's place, as the button first touched
   keeps the pointer): N2O alone gives gas too, and Brake ends both. With automatic gas (`GasPreference`) the car drives by itself from
   the first touch on; `restGas` whenever the car is put somewhere (`GameWorld.snapCamera` does).

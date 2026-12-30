@@ -70,8 +70,11 @@ export function angleDelta(from: number, to: number): number {
   return d;
 }
 
+/** From the center to the rim, m: standing, and at speed. */
+export const RADAR_RANGE_M = { near: 110, far: 200 } as const;
+
 /** Metres from centre to rim: zooms out with speed so you see further ahead when fast. */
 export function radarRangeMeters(speedKmh: number): number {
   const t = Math.min(1, Math.max(0, speedKmh / 160));
-  return 110 + t * 90;
+  return RADAR_RANGE_M.near + t * (RADAR_RANGE_M.far - RADAR_RANGE_M.near);
 }

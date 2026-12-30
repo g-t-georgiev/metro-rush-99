@@ -5,6 +5,7 @@ import type { RoutePoint } from '@metro/sim/game/roadRoute';
 import { MESSAGE_TIMES } from '../game/content/messageTimes';
 import { MinimapAgentMarker, MinimapPeerPose } from '../game/telemetry';
 import { HUD_COLORS } from '../ui/hud/hudPainter';
+import { MapSheet } from '../ui/minimap/mapSheet';
 import { drawPitMark } from '../ui/minimap/pitMark';
 import { drawRacerMark } from '../ui/minimap/racerMark';
 import { drawRadioMark, radioMarkStrength, type RadioMark } from '../ui/minimap/radioMark';
@@ -14,6 +15,7 @@ import {
   northOnRim,
   pinToRim,
   projectToRadar,
+  RADAR_RANGE_M,
   radarRangeMeters,
   RadarView,
 } from '../ui/minimap/radarMath';
@@ -41,8 +43,8 @@ interface Minimap2DProps {
 const SIZE_PX = 180;
 const CENTER = SIZE_PX / 2;
 const RADIUS = SIZE_PX / 2 - 7;
-/** The see-through ground and what lies on it. */
-const MAP = { ground: 'rgba(11, 14, 17, 0.55)', park: 'rgba(120, 150, 120, 0.22)', water: 'rgba(120, 150, 180, 0.3)', road: '#C9CED2', bridge: '#E4E7E9' } as const;
+/** The see-through ground under the map. */
+const GROUND = 'rgba(11, 14, 17, 0.55)';
 /** How fast the drawn pose catches up with telemetry (per second). */
 const FOLLOW_RATE = 12;
 
@@ -62,6 +64,7 @@ export function Minimap2D(props: Minimap2DProps) {
     canvas.width = pixels;
     canvas.height = pixels;
     const zoom = pixels / SIZE_PX;
+    const sheet = new MapSheet(layout, (RADIUS / RADAR_RANGE_M.near) * zoom);
 
     const first = latest.current;
     const pose = {
@@ -83,7 +86,7 @@ export function Minimap2D(props: Minimap2DProps) {
       pose.heading += angleDelta(pose.heading, p.playerHeadingRad) * k;
       pose.range += (radarRangeMeters(p.speedKmh) - pose.range) * (k * 0.25);
 
-      drawRadar(ctx, layout, p, {
+      drawRadar(ctx, sheet, p, {
         centerX: pose.x,
         centerZ: pose.z,
         headingRad: pose.heading,
@@ -103,7 +106,7 @@ export function Minimap2D(props: Minimap2DProps) {
 
 function drawRadar(
   ctx: CanvasRenderingContext2D,
-  layout: CityMapLayout,
+  sheet: MapSheet,
   p: Minimap2DProps,
   view: RadarView,
   now: number,
@@ -118,107 +121,10 @@ function drawRadar(
   ctx.arc(cx, cy, radiusPx, 0, Math.PI * 2);
   ctx.clip();
 
-  ctx.fillStyle = MAP.ground;
+  ctx.fillStyle = GROUND;
   ctx.fillRect(0, 0, SIZE_PX, SIZE_PX);
 
-  // --- Map layers, drawn in world metres under the radar transform ---
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.rotate(-view.headingRad);
-  ctx.scale(view.pxPerMeter, view.pxPerMeter);
-  ctx.translate(-view.centerX, -view.centerZ);
-  const h = layout.halfExtent;
-  const minWorld = 1.5 / view.pxPerMeter;
-
-  const rect = (x: number, z: number, w: number, d: number, yawRad = 0) => {
-    if (!yawRad) {
-      ctx.fillRect(x - w * 0.5, z - d * 0.5, Math.max(minWorld, w), Math.max(minWorld, d));
-      return;
-    }
-    ctx.save();
-    ctx.translate(x, z);
-    ctx.rotate(-yawRad);
-    ctx.fillRect(-w * 0.5, -d * 0.5, Math.max(minWorld, w), Math.max(minWorld, d));
-    ctx.restore();
-  };
-
-  for (const block of layout.blocks) {
-    if (block.kind === 'building' || block.kind === 'bridge') continue;
-    if (block.kind !== 'park' && block.kind !== 'water') continue;
-    ctx.fillStyle = MAP[block.kind];
-    rect(block.x, block.z, block.w, block.d);
-  }
-
-  for (const kind of ['park', 'water'] as const) {
-    for (const a of layout.areas ?? []) {
-      if (a.kind !== kind) continue;
-      ctx.fillStyle = MAP[kind];
-      ctx.beginPath();
-      a.points.forEach(([x, z], i) => (i === 0 ? ctx.moveTo(x, z) : ctx.lineTo(x, z)));
-      ctx.closePath();
-      ctx.fill();
-    }
-  }
-
-  const roadW = 20;
-  for (const [colour, extra] of [[HUD_COLORS.dark, 5], [MAP.road, 0]] as const) {
-    ctx.fillStyle = colour;
-    ctx.strokeStyle = colour;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    for (const ax of layout.avenuesX) ctx.fillRect(ax - (roadW + extra) * 0.5, -h, roadW + extra, h * 2);
-    for (const sz of layout.streetsZ) ctx.fillRect(-h, sz - (roadW + extra) * 0.5, h * 2, roadW + extra);
-    if (layout.pathRoads?.length) {
-      for (const [ax, az, bx, bz, w] of layout.pathRoads) {
-        ctx.lineWidth = w + extra;
-        ctx.beginPath();
-        ctx.moveTo(ax, az);
-        ctx.lineTo(bx, bz);
-        ctx.stroke();
-      }
-    }
-  }
-
-  if (layout.bridgeRoads?.length) {
-    ctx.strokeStyle = MAP.bridge;
-    ctx.lineCap = 'butt';
-    for (const [ax, az, bx, bz, w] of layout.bridgeRoads) {
-      ctx.lineWidth = w;
-      ctx.beginPath();
-      ctx.moveTo(ax, az);
-      ctx.lineTo(bx, bz);
-      ctx.stroke();
-    }
-  }
-  for (const block of layout.blocks) {
-    if (block.kind !== 'bridge') continue;
-    ctx.fillStyle = block.z === 60 && p.drawbridgeOpenRatio > 0.15 ? HUD_COLORS.redline : MAP.bridge;
-    rect(block.x, block.z, block.w, block.d);
-  }
-
-  // Raised overpasses cleanly layered above ground streets
-  if (layout.deckRoads?.length) {
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    for (const [colour, extra] of [[HUD_COLORS.dark, 7], [MAP.bridge, 0]] as const) {
-      ctx.strokeStyle = colour;
-      for (const [ax, az, bx, bz, w] of layout.deckRoads) {
-        ctx.lineWidth = w + extra;
-        ctx.beginPath();
-        ctx.moveTo(ax, az);
-        ctx.lineTo(bx, bz);
-        ctx.stroke();
-      }
-    }
-  }
-
-  const el = layout.elLoopRect;
-  if (el) {
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.5)';
-    ctx.lineWidth = 1.2 / view.pxPerMeter;
-    ctx.strokeRect(el.minX, el.minZ, el.maxX - el.minX, el.maxZ - el.minZ);
-  }
-  ctx.restore();
+  sheet.draw(ctx, view, p.drawbridgeOpenRatio > 0.15);
 
   // The route: amber with a dark edge.
   const { mission, gpsPath } = p;
