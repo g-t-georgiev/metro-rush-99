@@ -19,6 +19,7 @@ import {
   SCENE_FRAGMENT_SHADER,
   SceneUniforms,
 } from './sceneShader';
+import { ItemUniforms } from './uniformValues';
 import { SceneLightSet } from './lights';
 import { SkyPass, SKY_PROGRAMS } from './sky';
 import { MistPass, MIST_PROGRAMS } from './mist';
@@ -44,6 +45,7 @@ export const QUALITY_SETTINGS: Readonly<
   medium: { shadowMapSize: 1024, shadowRadiusM: 70, lights: 10, post: 'medium' },
   high: { shadowMapSize: 2048, shadowRadiusM: 95, lights: 16, post: 'high' },
 };
+const NO_DEFORM: readonly number[] = [0, 0, 0, 0];
 /** How far the sun's box reaches towards the sun: tall towers up-sun still cast into it. */
 const SHADOW_DEPTH_M = 600;
 const SHADOW_MAX_RADIUS_M = 420;
@@ -204,6 +206,8 @@ export class WebGL2Renderer {
   private readonly instancedProgram: WebGLProgram;
   private readonly stdUniforms: SceneUniforms;
   private readonly instUniforms: SceneUniforms;
+  private readonly stdOwn: ItemUniforms;
+  private readonly instOwn: ItemUniforms;
 
   public retroResolutionScale = 1.0;
   public fogEnabled = true;
@@ -283,6 +287,8 @@ export class WebGL2Renderer {
     this.instancedProgram = link(buildSceneVertexShader(true), SCENE_FRAGMENT_SHADER);
     this.stdUniforms = getSceneUniforms(gl, this.standardProgram);
     this.instUniforms = getSceneUniforms(gl, this.instancedProgram);
+    this.stdOwn = new ItemUniforms(gl, this.stdUniforms);
+    this.instOwn = new ItemUniforms(gl, this.instUniforms);
     this.shadowMap = new ShadowMap(gl, link, QUALITY_SETTINGS[this.quality].shadowMapSize || 1);
     this.sky = new SkyPass(gl, link);
     this.mist = new MistPass(gl, link);
@@ -507,7 +513,7 @@ export class WebGL2Renderer {
     return n;
   }
 
-  private applySharedUniforms(u: SceneUniforms, camera: Camera): void {
+  private applySharedUniforms(u: SceneUniforms, own: ItemUniforms, camera: Camera): void {
     const gl = this.gl;
     gl.uniformMatrix4fv(u.uViewProj, false, camera.viewProjMatrix);
     gl.uniformMatrix4fv(u.uView, false, camera.viewMatrix);
@@ -522,7 +528,6 @@ export class WebGL2Renderer {
     gl.uniform3fv(u.uSunColor, this.sunColor);
     gl.uniform3fv(u.uSkyColor, this.skyAmbient);
     gl.uniform3fv(u.uGroundColor, this.groundAmbient);
-    gl.uniform1f(u.uReflectStrength, 0);
 
     gl.uniform3fv(u.uFogColor, this.fog.color);
     gl.uniform1f(u.uFogNear, this.fog.near);
@@ -552,25 +557,27 @@ export class WebGL2Renderer {
     gl.uniform1f(u.uWetness, env.wetness);
     gl.uniform1f(u.uSnowCover, env.snowCover);
     gl.uniform3f(u.uSkyReflect, env.zenithColor[0] * 0.5 + env.fogColor[0] * 0.5, env.zenithColor[1] * 0.5 + env.fogColor[1] * 0.5, env.zenithColor[2] * 0.5 + env.fogColor[2] * 0.5);
-    gl.uniform1f(u.uEmissive, 0);
-    gl.uniform1f(u.uWindowGlow, 0);
     gl.uniform1f(u.uTime, (performance.now() * 0.001) % 3600);
 
     // Phase 2 modern PBR shared defaults (overridden per RenderItem in standard draw loop).
     gl.uniform1i(u.uPbrEnabled, this.quality === 'low' ? 0 : 1);
-    gl.uniform1i(u.uMaterialKind, MATERIAL_KIND_ID.standard);
-    gl.uniform4f(u.uDeform, 0, 0, 0, 0);
-    gl.uniform1f(u.uBrakeHeat, 0);
-    gl.uniform1f(u.uMudGrime, 0);
-    gl.uniform1f(u.uPuddleDepth, env.wetness * 0.85);
-    gl.uniform1f(u.uLodFade, 1);
-    gl.uniform1f(u.uGlassTint, 0.35);
-    gl.uniform1f(u.uRoughness, 0.78);
-    gl.uniform1f(u.uMetallic, 0);
-    gl.uniform1f(u.uClearcoat, 0);
-    gl.uniform1f(u.uHeadlightsOn, Math.min(1, Math.max(0, this.headlightPower)));
-    gl.uniform1f(u.uBraking, Math.min(1, Math.max(0, this.brakingIntensity)));
-    gl.uniform1f(u.uSignalState, 0);
+    own.reflectStrength.set(0);
+    own.emissive.set(0);
+    own.windowGlow.set(0);
+    own.materialKind.set(MATERIAL_KIND_ID.standard);
+    own.deform.set(NO_DEFORM);
+    own.brakeHeat.set(0);
+    own.mudGrime.set(0);
+    own.puddleDepth.set(env.wetness * 0.85);
+    own.lodFade.set(1);
+    own.glassTint.set(0.35);
+    own.roughness.set(0.78);
+    own.metallic.set(0);
+    own.clearcoat.set(0);
+    own.headlightsOn.set(Math.min(1, Math.max(0, this.headlightPower)));
+    own.braking.set(Math.min(1, Math.max(0, this.brakingIntensity)));
+    own.signalState.set(0);
+    own.beacon.set(0);
   }
 
   /**
@@ -747,22 +754,16 @@ export class WebGL2Renderer {
     let culled = 0;
     const hazeEndM = this.fog.far + this.drawLimits.pastHazeM;
     const u = this.stdUniforms;
+    const own = this.stdOwn;
     const windowGlow = this.environment.windowGlow;
 
     gl.useProgram(this.standardProgram);
-    this.applySharedUniforms(u, camera);
+    this.applySharedUniforms(u, own, camera);
     gl.activeTexture(gl.TEXTURE0);
 
     let activeTex: WebGLTexture | null = null;
-    let glow = 0;
-    let emissive = 0;
-    let activeKind: number = MATERIAL_KIND_ID.standard;
     const defaultBraking = Math.min(1, Math.max(0, this.brakingIntensity));
     const defaultHeadlights = Math.min(1, Math.max(0, this.headlightPower));
-    let activeBraking = defaultBraking;
-    let activeHeadlights = defaultHeadlights;
-    let activeSignal = 0;
-    let activeBeacon = 0;
     const vehicleItems = this.passVehicle;
     const transparentItems = this.passTransparent;
     vehicleItems.length = 0;
@@ -775,7 +776,7 @@ export class WebGL2Renderer {
     let instancedReady = false;
     const useInstanced = (): void => {
       gl.useProgram(this.instancedProgram);
-      if (!instancedReady) this.applySharedUniforms(this.instUniforms, camera);
+      if (!instancedReady) this.applySharedUniforms(this.instUniforms, this.instOwn, camera);
       instancedReady = true;
     };
 
@@ -783,33 +784,27 @@ export class WebGL2Renderer {
       useTexture(item.texture);
 
       gl.uniformMatrix4fv(u.uModel, false, item.worldMatrix);
-      gl.uniform4fv(u.uTint, item.tint);
-      gl.uniform1f(u.uReflectStrength, item.reflectStrength ?? 0);
-      const itemGlow = item.litWindows ? windowGlow : 0;
-      if (itemGlow !== glow) gl.uniform1f(u.uWindowGlow, (glow = itemGlow));
-      const itemEmissive = item.emissive ?? 0;
-      if (itemEmissive !== emissive) gl.uniform1f(u.uEmissive, (emissive = itemEmissive));
+      own.tint.set(item.tint);
+      own.reflectStrength.set(item.reflectStrength ?? 0);
+      own.windowGlow.set(item.litWindows ? windowGlow : 0);
+      own.emissive.set(item.emissive ?? 0);
 
       const kind = MATERIAL_KIND_ID[item.materialKind ?? 'standard'];
-      if (kind !== activeKind) gl.uniform1i(u.uMaterialKind, (activeKind = kind));
-      if (item.deform) gl.uniform4fv(u.uDeform, item.deform);
-      else gl.uniform4f(u.uDeform, 0, 0, 0, 0);
-      gl.uniform1f(u.uBrakeHeat, item.brakeHeat ?? 0);
-      gl.uniform1f(u.uMudGrime, item.mudGrime ?? 0);
-      gl.uniform1f(u.uPuddleDepth, item.puddleDepth ?? this.environment.wetness * 0.85);
-      gl.uniform1f(u.uLodFade, item.lodFade ?? 1);
-      gl.uniform1f(u.uGlassTint, item.glassTint ?? 0.35);
-      gl.uniform1f(u.uRoughness, item.roughness ?? (kind === MATERIAL_KIND_ID.car_paint ? 0.24 : 0.78));
-      gl.uniform1f(u.uMetallic, item.metallic ?? (kind === MATERIAL_KIND_ID.car_paint ? 0.48 : 0));
-      gl.uniform1f(u.uClearcoat, item.clearcoat ?? (kind === MATERIAL_KIND_ID.car_paint ? 0.95 : 0));
-      const itemBraking = item.braking !== undefined ? Math.min(1, Math.max(0, item.braking)) : defaultBraking;
-      if (itemBraking !== activeBraking) gl.uniform1f(u.uBraking, (activeBraking = itemBraking));
-      const itemHeadlights = item.headlightsOn !== undefined ? Math.min(1, Math.max(-1, item.headlightsOn)) : defaultHeadlights;
-      if (itemHeadlights !== activeHeadlights) gl.uniform1f(u.uHeadlightsOn, (activeHeadlights = itemHeadlights));
-      const itemSignal = item.signalState ?? 0;
-      if (itemSignal !== activeSignal) gl.uniform1f(u.uSignalState, (activeSignal = itemSignal));
-      const itemBeacon = item.beacon ?? 0;
-      if (itemBeacon !== activeBeacon) gl.uniform1f(u.uBeacon, (activeBeacon = itemBeacon));
+      const isPaint = kind === MATERIAL_KIND_ID.car_paint;
+      own.materialKind.set(kind);
+      own.deform.set(item.deform ?? NO_DEFORM);
+      own.brakeHeat.set(item.brakeHeat ?? 0);
+      own.mudGrime.set(item.mudGrime ?? 0);
+      own.puddleDepth.set(item.puddleDepth ?? this.environment.wetness * 0.85);
+      own.lodFade.set(item.lodFade ?? 1);
+      own.glassTint.set(item.glassTint ?? 0.35);
+      own.roughness.set(item.roughness ?? (isPaint ? 0.24 : 0.78));
+      own.metallic.set(item.metallic ?? (isPaint ? 0.48 : 0));
+      own.clearcoat.set(item.clearcoat ?? (isPaint ? 0.95 : 0));
+      own.braking.set(item.braking !== undefined ? Math.min(1, Math.max(0, item.braking)) : defaultBraking);
+      own.headlightsOn.set(item.headlightsOn !== undefined ? Math.min(1, Math.max(-1, item.headlightsOn)) : defaultHeadlights);
+      own.signalState.set(item.signalState ?? 0);
+      own.beacon.set(item.beacon ?? 0);
 
       gl.bindVertexArray(item.mesh.vao);
       drawItem(gl, item);
@@ -882,7 +877,6 @@ export class WebGL2Renderer {
     }
 
     if (batches.length > 0) {
-      const iu = this.instUniforms;
       useInstanced();
       const batchFarM = Math.min(this.fog.useExpFog ? Infinity : hazeEndM, this.drawLimits.farM[this.quality] ?? Infinity);
 
@@ -891,7 +885,7 @@ export class WebGL2Renderer {
         if (batch.instanceCount <= 0) continue;
 
         useTexture(batch.texture);
-        gl.uniform1f(iu.uEmissive, batch.emissive);
+        this.instOwn.emissive.set(batch.emissive);
 
         drawCalls += this.drawBatch(batch, camera.frustum, camera.position, batchFarM);
       }

@@ -60,7 +60,9 @@ skill says something else, these rules win:
   squares in sight and within the haze, and the shadow pass those in the sun's box. Things that move or are
   switched use `uploadInstancedBatch`. Render items marked `instanced` (people, round shadows) are drawn in one call per
   mesh and pass (`instancedItems.ts`), each with its own matrix, tint and up to three `colors`. The numbers are `content/catalog/drawDistance/default.json` (format
-  `metro-rush/draw-distance`). "Show frame rate" in the settings, or `?perf=1`, shows what a frame costs
+  `metro-rush/draw-distance`). Which blocks to load is worked out every few pictures or meters (`StreamingPace`, same file); their fades and
+  uploads go on in each. What an item sets for itself in the scene shaders goes through `ItemUniforms` (`uniformValues.ts`), which sends
+  only changes: never set one of those uniforms past it. "Show frame rate" in the settings, or `?perf=1`, shows what a frame costs
   (`FrameMeter`, `FrameReadout`): nothing is measured while it is off.
   Car lamps are marked in the mesh, never found by color: every vertex has a
   lamp (`MeshData.lamps`, `LampKind` in `lampKinds.ts`: head, rear, signal,
