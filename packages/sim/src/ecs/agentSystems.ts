@@ -103,6 +103,9 @@ export function minTurnRadiusFor(body: Readonly<AgentPhysicsBody>): number {
   return Math.max(4.0, (body.halfLength ?? 2.2) * 2.0);
 }
 
+/** A car that is to hold still has its handbrake on below this, m/s: any faster it would slide. */
+const HOLD_BELOW_MS = 3;
+
 /** Reverse away from whatever pinned the body, turning proportionally to reverse speed so it never pivots in place. */
 function backOut(body: AgentPhysicsBody, steer: SteeringComponent, backMs: number, dt: number): void {
   const speedNow = Math.hypot(body.velocity.x, body.velocity.z);
@@ -257,6 +260,7 @@ export class AgentLocomotionSystem extends System {
       }
       driveToward(v, t, inputs);
       this.eyes.apply(v, city.spatialGrid, steer.targetX, steer.targetZ, inputs);
+      if (steer.hold && Math.abs(v.forwardSpeedMs) < HOLD_BELOW_MS) inputs.handbrake = true;
       if (steer.throttleScale !== 1 && inputs.throttle > 0) {
         inputs.throttle = clamp(inputs.throttle * steer.throttleScale, 0, 1);
       }

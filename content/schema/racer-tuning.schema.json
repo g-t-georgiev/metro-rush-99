@@ -343,6 +343,69 @@
           "type": "number",
           "exclusiveMinimum": 0,
           "description": "they back off for this long, s, stopping and changing gear included, and go round"
+        },
+        "player": {
+          "type": "object",
+          "properties": {
+            "belowMs": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "the player's car stands when slower than this, m/s,"
+            },
+            "stillSec": {
+              "type": "number",
+              "minimum": 0,
+              "description": "and for this long after, s, so that one that gets pushed still counts"
+            },
+            "brakeMs2": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "they brake for it this hard, m/s²,"
+            },
+            "reactSec": {
+              "type": "number",
+              "minimum": 0,
+              "description": "allowing for this much time to react, s"
+            },
+            "roomM": {
+              "type": "number",
+              "minimum": 0,
+              "description": "their way has to stay this clear of it, m,"
+            },
+            "roomSec": {
+              "type": "number",
+              "minimum": 0,
+              "description": "and this much more for each m/s they do, s,"
+            },
+            "gapM": {
+              "type": "number",
+              "minimum": 0,
+              "description": "or they stop this much short of that, m"
+            },
+            "backAfterSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "held in front of it for this long, s, they back off for room to swing out,"
+            },
+            "behindM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "with this much free behind them, m"
+            }
+          },
+          "required": [
+            "belowMs",
+            "stillSec",
+            "brakeMs2",
+            "reactSec",
+            "roomM",
+            "roomSec",
+            "gapM",
+            "backAfterSec",
+            "behindM"
+          ],
+          "additionalProperties": false,
+          "description": "how street racers keep from pushing the player's standing car"
         }
       },
       "required": [
@@ -350,7 +413,8 @@
         "pass",
         "noseM",
         "backAfterSec",
-        "backSec"
+        "backSec",
+        "player"
       ],
       "additionalProperties": false,
       "description": "race rivals and a car that stands on their line, the player's too"

@@ -23,6 +23,7 @@ import { findVehicleSpec, isPoliceCar, VEHICLE_ROSTER, VehicleArchetypeId, Vehic
 import { CarPasser, type WayPast } from './carPasser';
 import { type BoxedCar, keepStandoff } from './rivals/standoff';
 import { junctionsWithWaysOn } from '../game/roadRoute';
+import { aimAtPoint, type AimAt, PlayerCarGuard } from './playerCarGuard';
 import { RouteKeeper } from './routeKeeper';
 import { racesHard, StreetPilot, streetPace } from './streetPilot';
 import { StreetRaces } from './streetRaces';
@@ -135,6 +136,7 @@ export class RoamerDirectorSystem extends System {
   /** Where each has last looked for a way on to. */
   private readonly triedNodes: number[] = [];
   private readonly pilot = new StreetPilot();
+  private readonly guard = new PlayerCarGuard();
   /** Races they have among themselves. */
   public readonly races = new StreetRaces(this.ways);
   private readonly standing: TrafficObstacle[] = [];
@@ -532,6 +534,7 @@ export class RoamerDirectorSystem extends System {
     const innerPromoteM = Math.min(ring.innerRadiusM, 200);
     this.collectTrafficObstacles(world, player);
     this.pilot.beginStep();
+    this.guard.begin(player, ctx.dt);
     this.races.update(world, city, player.position, this.mayRaceEachOther && !this.challenge, ctx.dt);
 
     for (let i = 0; i < roamers.length; i++) {
@@ -636,7 +639,18 @@ export class RoamerDirectorSystem extends System {
       this.ways.advance(kin.body, brain, Math.max(ROUTE.reachM, speedNow * ROUTE.reachSec));
       const wp = brain.route[brain.routeIndex];
 
-      if (wp && this.pilot.drive(world, city, id, brain, kin, steer, streetPace(brain, difficultyLevel(this.difficulty).street), this.cars, (aim, full) => this.roundCar(city, brain, kin.body, aim, full), ctx.dt)) continue;
+      const pace = streetPace(brain, difficultyLevel(this.difficulty).street);
+      let heededMs = Infinity;
+      const heed = (ways: readonly AimAt[]): number => (heededMs = Math.min(...ways.map((way) => this.guard.limitMs(kin.body, pace.cornerMs2, way))));
+      const holdBack = (): void => {
+        const backed = kin.reverseSec > 0;
+        brain.heldByPlayerSec = this.guard.holdBack(kin, steer, heededMs, brain.heldByPlayerSec, this.dynamicObstacles, ctx.dt);
+        if (!backed && brain.heldByPlayerSec === 0 && heededMs === 0 && kin.reverseSec > 0) this.ways.makesRoom(kin.body, brain);
+      };
+      if (wp && this.pilot.drive(world, city, id, brain, kin, steer, pace, this.cars, (aim, full) => this.roundCar(city, brain, kin.body, aim, full), heed, ctx.dt)) {
+        holdBack();
+        continue;
+      }
 
       if (wp) {
         brain.overtaking = false;
@@ -646,11 +660,12 @@ export class RoamerDirectorSystem extends System {
         const line = brain.passM === 0 ? this.ways.backToLine(city, kin.body, brain, speedNow) : null;
         const way = this.pastCars(city, brain, kin.body, line ?? wp);
         const stands = keepStandoff(id, kin, brain, this.dynamicObstacles, brain.passM !== 0, ctx.dt);
-        steer.seek(way.x, way.z, stands ? 0 : Math.min(brain.baseSpeedMs * paceBoost, way.limitMs, isBesideRoad(city, kin.body.position) ? STREET.offRoadMs : Infinity), 3.4, cornerAccel);
+        steer.seek(way.x, way.z, stands ? 0 : Math.min(brain.baseSpeedMs * paceBoost, way.limitMs, heed([aimAtPoint(kin.body, way)]), isBesideRoad(city, kin.body.position) ? STREET.offRoadMs : Infinity), 3.4, cornerAccel);
         const nextWp = brain.route[brain.routeIndex + 1];
         if (line) steer.then(wp.x, wp.z);
         else if (nextWp) steer.then(nextWp.x, nextWp.z);
         steer.signal = turnSignalAhead(kin.body.position, wp, nextWp);
+        holdBack();
       } else {
         brain.overtaking = false;
         brain.drafting = false;

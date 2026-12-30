@@ -164,6 +164,8 @@ export class SteeringComponent extends Component {
   public gripBoost = 1;
   /** The turn it signals; set after `seek`, which clears it. */
   public signal: TurnSignal = 0;
+  /** Handbrake on once it is nearly at a stop, so that it does not roll on; set after `seek`, which clears it. */
+  public hold = false;
 
   public seek(x: number, z: number, speed: number, turnRate: number, cornerAccel = 6.5): void {
     this.hasTarget = true;
@@ -175,6 +177,7 @@ export class SteeringComponent extends Component {
     this.hasNext = false;
     this.onLine = false;
     this.signal = 0;
+    this.hold = false;
     this.steeringMode = 'physics';
     this.throttleScale = 1;
     this.engineBoost = 1;
@@ -211,6 +214,7 @@ export class SteeringComponent extends Component {
     this.hasTarget = false;
     this.targetSpeed = 0;
     this.signal = 0;
+    this.hold = false;
     this.steeringMode = 'physics';
     this.throttleScale = 1;
     this.engineBoost = 1;
@@ -370,6 +374,8 @@ export class RoamerBrainComponent extends Component implements RouteDriver, Stan
   public stuckX = 0;
   public stuckZ = 0;
   public stuckSec = 0;
+  /** How long it has been held in front of the player's standing car, s. */
+  public heldByPlayerSec = 0;
   constructor(
     public readonly roamerId: string,
     public readonly name: string,

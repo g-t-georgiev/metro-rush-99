@@ -6,9 +6,8 @@ import type { RoutePoint } from '../game/roadRoute';
 import { lateralAt, lineSpeed } from '../sim/lineFollow';
 import { advanceRibbonIndex, buildTrackRibbon, projectOntoRibbon, solveSpeedProfileInto, type TrackRibbon, type TrackSpeedProfile } from '../sim/racingLine';
 import { RoadCorridor } from '../sim/roadCorridor';
-import type { WayPast } from './carPasser';
 import type { KinematicBodyComponent, RoamerBrainComponent, SteeringComponent } from './components';
-import { type CarsAbout, LinePilot } from './linePilot';
+import { type CarsAbout, type LineOrders, LinePilot } from './linePilot';
 
 const { line: LINE, street: STREET, duel: DUEL, among: AMONG } = RACER_TUNING;
 /** Its line's points are this far apart, m. */
@@ -75,7 +74,7 @@ export class StreetPilot {
   }
 
   /** One step along its line; false where it has none, or is too far off it. */
-  public drive(world: ECSWorld, city: CitySim, id: EntityId, brain: RoamerBrainComponent, kin: KinematicBodyComponent, steer: SteeringComponent, pace: StreetPace, cars: CarsAbout, round: (aim: Readonly<{ x: number; z: number }>, full: boolean) => WayPast | null, dt: number): boolean {
+  public drive(world: ECSWorld, city: CitySim, id: EntityId, brain: RoamerBrainComponent, kin: KinematicBodyComponent, steer: SteeringComponent, pace: StreetPace, cars: CarsAbout, round: LineOrders['round'], heed: LineOrders['heed'], dt: number): boolean {
     const { body } = kin;
     const { x, z } = body.position;
     const line = this.lineFor(city, id, brain, x, z);
@@ -99,6 +98,7 @@ export class StreetPilot {
       cornerMs2: pace.cornerMs2,
       aggression: pace.aggression,
       round,
+      heed,
     }, dt);
     return true;
   }
