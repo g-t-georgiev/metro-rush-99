@@ -79,7 +79,7 @@ describe('the special police cars', () => {
     let calls = 0;
     step(30, () => {
       chaseAt(TOP);
-      calls += sim.ecs.events.read(PoliceRadioEvent).filter((c) => c.kind === 'special').length;
+      calls += sim.ecs.events.read(PoliceRadioEvent).filter((c) => c.kind === 'special' && c.part === 'call').length;
       for (const id of special) {
         if (!active(id) || came.has(id)) continue;
         came.add(id);

@@ -1,0 +1,218 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "format": {
+      "type": "string",
+      "const": "metro-rush/police-radio"
+    },
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+    },
+    "names": {
+      "type": "object",
+      "properties": {
+        "dispatch": {
+          "type": "string",
+          "minLength": 1
+        },
+        "air": {
+          "type": "string",
+          "minLength": 1
+        },
+        "car": {
+          "type": "string",
+          "minLength": 1,
+          "description": "a usual police car, before its number; special ones go by the name of their vehicle"
+        }
+      },
+      "required": [
+        "dispatch",
+        "air",
+        "car"
+      ],
+      "additionalProperties": false,
+      "description": "what each calls itself"
+    },
+    "maxChars": {
+      "type": "integer",
+      "minimum": 40,
+      "maximum": 9007199254740991,
+      "description": "no line is longer than this once it is filled in, speaker included"
+    },
+    "crossingM": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "a crossing further from a place than this is not named for it, m"
+    },
+    "closeM": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "a car this near a place is close to it, m"
+    },
+    "lines": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "enum": [
+          "seen",
+          "sent",
+          "special",
+          "hit",
+          "wrecked",
+          "block",
+          "block-known",
+          "lost",
+          "found",
+          "gave-up",
+          "tip",
+          "air",
+          "air-lost",
+          "air-found",
+          "air-home"
+        ]
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "call": {
+            "type": "object",
+            "properties": {
+              "by": {
+                "type": "string",
+                "enum": [
+                  "dispatch",
+                  "unit",
+                  "air"
+                ],
+                "description": "who says it: the control room, the police car it is about, or the helicopter"
+              },
+              "say": {
+                "minItems": 3,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 60
+                },
+                "description": "one of these"
+              },
+              "close": {
+                "description": "or one of these, by a car that is near the place",
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 60
+                }
+              },
+              "plain": {
+                "description": "one of these where none of the others can be filled in: no street has a name there, or the car stands",
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 60
+                }
+              }
+            },
+            "required": [
+              "by",
+              "say"
+            ],
+            "additionalProperties": false
+          },
+          "answer": {
+            "type": "object",
+            "properties": {
+              "by": {
+                "type": "string",
+                "enum": [
+                  "dispatch",
+                  "unit",
+                  "air"
+                ],
+                "description": "who says it: the control room, the police car it is about, or the helicopter"
+              },
+              "say": {
+                "minItems": 3,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 60
+                },
+                "description": "one of these"
+              },
+              "close": {
+                "description": "or one of these, by a car that is near the place",
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 60
+                }
+              },
+              "plain": {
+                "description": "one of these where none of the others can be filled in: no street has a name there, or the car stands",
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 60
+                }
+              }
+            },
+            "required": [
+              "by",
+              "say"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "call"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "seen",
+        "sent",
+        "special",
+        "hit",
+        "wrecked",
+        "block",
+        "block-known",
+        "lost",
+        "found",
+        "gave-up",
+        "tip",
+        "air",
+        "air-lost",
+        "air-found",
+        "air-home"
+      ]
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "id",
+    "names",
+    "maxChars",
+    "crossingM",
+    "closeM",
+    "lines"
+  ],
+  "additionalProperties": false,
+  "title": "metro-rush/police-radio"
+}

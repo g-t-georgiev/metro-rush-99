@@ -283,7 +283,18 @@
         "againSec": {
           "type": "number",
           "minimum": 0,
-          "description": "at least this long between two lines about cars being sent, s"
+          "description": "at least this long between two calls that can wait, like one more car being sent, s"
+        },
+        "answerSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "a call is answered after this long, s"
+        },
+        "linesPerMin": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 9007199254740991,
+          "description": "never more lines than this in a minute, answers included"
         },
         "spottedAgainSec": {
           "type": "number",
@@ -294,6 +305,8 @@
       "required": [
         "lostSec",
         "againSec",
+        "answerSec",
+        "linesPerMin",
         "spottedAgainSec"
       ],
       "additionalProperties": false,
@@ -1975,7 +1988,18 @@
               "againSec": {
                 "type": "number",
                 "minimum": 0,
-                "description": "at least this long between two lines about cars being sent, s"
+                "description": "at least this long between two calls that can wait, like one more car being sent, s"
+              },
+              "answerSec": {
+                "type": "number",
+                "minimum": 0,
+                "description": "a call is answered after this long, s"
+              },
+              "linesPerMin": {
+                "type": "integer",
+                "minimum": 2,
+                "maximum": 9007199254740991,
+                "description": "never more lines than this in a minute, answers included"
               },
               "spottedAgainSec": {
                 "type": "number",

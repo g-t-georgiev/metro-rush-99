@@ -1,0 +1,133 @@
+{
+  "$schema": "../../schema/police-radio.schema.json",
+  "format": "metro-rush/police-radio",
+  "version": 1,
+  "id": "default",
+  "names": {"dispatch": "Dispatch", "air": "Sky One", "car": "Unit"},
+  "maxChars": 58,
+  "crossingM": 220,
+  "closeM": 90,
+  "lines": {
+    "seen": {
+      "call": {
+        "by": "unit",
+        "say": ["In pursuit {place}, {heading}.", "Got a runner {place}. I'm on them.", "Chase is on {place}, {heading}."],
+        "plain": ["In pursuit. They're not stopping.", "Got a runner. I'm on them."]
+      },
+      "answer": {"by": "dispatch", "say": ["Copy, {unit}. Stay with them.", "Copy that, {unit}. Keep us posted.", "Got it, {unit}. You have the lead."]}
+    },
+    "sent": {
+      "call": {
+        "by": "dispatch",
+        "say": ["{unit}, join the chase {place}.", "{unit}, help them out {place}.", "{unit}, you're needed {place}."],
+        "plain": ["{unit}, join the chase."]
+      },
+      "answer": {
+        "by": "unit",
+        "say": ["On my way, {way}.", "Copy, {way}.", "I'm coming, {way}."],
+        "close": ["I'm close. Be right there.", "Right around the corner."],
+        "plain": ["Copy, on my way."]
+      }
+    },
+    "special": {
+      "call": {
+        "by": "dispatch",
+        "say": ["{unit}, take over {place}.", "{unit}, we need you {place}.", "{unit}, your turn {place}."],
+        "plain": ["{unit}, we need you in this chase."]
+      },
+      "answer": {
+        "by": "unit",
+        "say": ["Make room. Coming in, {way}.", "Copy. I'm {way}.", "I'll take it from here, {way}."],
+        "close": ["Make room. I'm almost there.", "I'm close. Leave them to me."],
+        "plain": ["Make room. I'm coming in."]
+      }
+    },
+    "hit": {
+      "call": {
+        "by": "unit",
+        "say": ["They hit me {place}!", "I'm hit {place}! Still rolling.", "They rammed me {place}!"],
+        "plain": ["They hit me!", "They just rammed me!"]
+      },
+      "answer": {"by": "dispatch", "say": ["Copy, {unit}. Watch yourself.", "Copy, {unit}. Don't let up.", "Got it, {unit}. Careful out there."]}
+    },
+    "wrecked": {
+      "call": {
+        "by": "dispatch",
+        "say": ["{unit} is out {place}.", "We lost {unit} {place}.", "{unit} is wrecked {place}."],
+        "plain": ["{unit} is out. Keep going, everyone."]
+      }
+    },
+    "block": {
+      "call": {
+        "by": "dispatch",
+        "say": ["{unit}, close the road {place}.", "{unit}, set a roadblock {place}.", "Shut it down {place}, {unit}."],
+        "plain": ["{unit}, close the road ahead of them."]
+      },
+      "answer": {"by": "unit", "say": ["Road is closed. Let them come.", "Roadblock is set.", "We're in place. Nobody gets by."]}
+    },
+    "block-known": {
+      "call": {
+        "by": "dispatch",
+        "say": ["Same old way. Close it {place}.", "They like this way. Shut it {place}.", "Not again. Close the road {place}."],
+        "plain": ["They ran this way before. Close it."]
+      },
+      "answer": {"by": "unit", "say": ["Not this time. Road is closed.", "Roadblock is set. We know their tricks.", "We're in place. Let them try."]}
+    },
+    "lost": {
+      "call": {
+        "by": "unit",
+        "say": ["I lost them {place}.", "Lost them. Last seen {place}.", "They're gone. Last seen {place}."],
+        "plain": ["I lost them.", "I can't see them anymore."]
+      },
+      "answer": {"by": "dispatch", "say": ["Spread out. Check the side streets.", "Copy. All units, search the area.", "Keep looking. They can't be far."]}
+    },
+    "found": {
+      "call": {
+        "by": "unit",
+        "say": ["I see them {place}, {heading}!", "There they are, {place}!", "Got them {place}, {heading}."],
+        "plain": ["There they are! I see them!"]
+      },
+      "answer": {"by": "dispatch", "say": ["Copy, {unit}. Don't lose them again.", "All units, follow {unit}.", "Good eyes, {unit}. Stay on them."]}
+    },
+    "gave-up": {
+      "call": {"by": "dispatch", "say": ["We lost them. Back to your rounds, everyone.", "They got away. Call it off.", "No sign of them. All units, stand down."]}
+    },
+    "tip": {
+      "call": {
+        "by": "dispatch",
+        "say": ["Caller saw them {place}.", "Someone spotted them {place}.", "New tip: they're {place}."],
+        "plain": ["A caller saw them around here. Take a look."]
+      },
+      "answer": {
+        "by": "unit",
+        "say": ["Copy, I'll check it out.", "I'll take a look, {way}.", "Copy. I'm {way}."],
+        "close": ["I'm close. Taking a look.", "That's right by me. Looking now."],
+        "plain": ["Copy, I'll check it out."]
+      }
+    },
+    "air": {
+      "call": {"by": "air", "say": ["On my way. Only a road overhead can hide them.", "Coming in. I see all but what's under a road.", "I'm inbound. If they're under a road, tell me."]},
+      "answer": {"by": "dispatch", "say": ["Copy, Sky One. Be our eyes.", "Glad to have you, Sky One.", "Copy. All units, Sky One is coming."]}
+    },
+    "air-lost": {
+      "call": {
+        "by": "air",
+        "say": ["Lost them {place}. Searching.", "They went under cover {place}.", "I can't see them. Last seen {place}."],
+        "plain": ["I lost them. Searching."]
+      },
+      "answer": {"by": "dispatch", "say": ["Copy, Sky One. Keep looking.", "They're hiding. Look under the roads.", "Stay on it, Sky One."]}
+    },
+    "air-found": {
+      "call": {
+        "by": "air",
+        "say": ["I see them {place}, {heading}.", "Got them {place}.", "There, {place}, {heading}."],
+        "plain": ["I see them again."]
+      },
+      "answer": {"by": "dispatch", "say": ["All units, follow Sky One.", "Copy, Sky One. Don't let them out of sight.", "Good eyes, Sky One."]}
+    },
+    "air-home": {
+      "call": {"by": "air", "say": ["Low on fuel, heading home.", "That's all I've got. Going back to refuel.", "I have to head back for fuel."]},
+      "answer": {"by": "dispatch", "say": ["Thanks, Sky One. Safe flight.", "Copy, Sky One. We'll take it from here.", "Copy. Eyes on the road, everyone."]}
+    }
+  }
+}

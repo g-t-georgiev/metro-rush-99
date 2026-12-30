@@ -50,8 +50,8 @@ export class StreetNames {
     }
   }
 
-  /** Where (x, z) is, for something whose wheels are at height `y`; null far from every named street. */
-  public placeAt(x: number, y: number, z: number): StreetPlace | null {
+  /** Where (x, z) is, for something whose wheels are at height `y`, naming no crossing further than `farM`; null if there is nothing to name. */
+  public placeAt(x: number, y: number, z: number, farM = FAR_M): StreetPlace | null {
     const { nodes, edges = [] } = this.graph;
     let on: CityRoadEdge | null = null;
     let bestM = Infinity;
@@ -65,12 +65,12 @@ export class StreetNames {
     if (on?.name) {
       const street = saidStreet(on.name);
       const from: [number, number][] = [on.a, on.b].map((id) => [id, Math.hypot(nodes[id].x - x, nodes[id].z - z)]);
-      const found = this.search(from, (w) => w.name === street, (id) => this.crossOf(id, street));
+      const found = this.search(from, (w) => w.name === street, (id) => this.crossOf(id, street), farM);
       if (found && found.distM < AT_CROSSING_M) return { kind: 'at', streets: [street, found.what] };
       return { kind: 'on', street, near: found?.what ?? null };
     }
     const start = on ? [on.a, on.b] : [this.nearestNode(x, y, z)].filter((id) => id >= 0);
-    const found = this.search(start.map((id) => [id, Math.hypot(nodes[id].x - x, nodes[id].z - z)]), () => true, (id) => this.crossing(id));
+    const found = this.search(start.map((id) => [id, Math.hypot(nodes[id].x - x, nodes[id].z - z)]), () => true, (id) => this.crossing(id), farM);
     return found && { kind: 'near', streets: found.what };
   }
 
@@ -92,12 +92,12 @@ export class StreetNames {
   }
 
   /** The first junction by road, nearest first, that `look` finds something at. */
-  private search<T>(from: readonly (readonly [number, number])[], along: (way: Readonly<Way>) => boolean, look: (id: number) => T | null): { what: T; distM: number } | null {
+  private search<T>(from: readonly (readonly [number, number])[], along: (way: Readonly<Way>) => boolean, look: (id: number) => T | null, farM: number): { what: T; distM: number } | null {
     const dist = new Map<number, number>(from);
     const done = new Set<number>();
     for (;;) {
       let id = -1;
-      let distM = FAR_M;
+      let distM = farM;
       for (const [n, d] of dist) if (!done.has(n) && d < distM) [id, distM] = [n, d];
       if (id < 0) return null;
       const what = look(id);
