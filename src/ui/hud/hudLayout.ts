@@ -158,7 +158,7 @@ const PEDALS: Record<HudButton, Corner> = {
   gas: { size: 84, right: 20, bottom: 20 },
   brake: { size: 64, right: 116, bottom: 20 },
   slide: { size: 52, right: 116, bottom: 102 },
-  nitro: { size: 52, right: 40, bottom: 116 },
+  nitro: { size: 64, right: 30, bottom: 112 },
   horn: { size: 44, right: 192, bottom: 20 },
   rewind: { size: 44, right: 20, top: 72 },
   signalLeft: { size: 44, left: 38, bottom: 156 },

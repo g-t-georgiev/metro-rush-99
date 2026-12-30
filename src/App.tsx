@@ -58,6 +58,7 @@ export default function App() {
   const retroMode = useTelemetry((s) => s.retroMode);
   const transmissionMode = useTelemetry((s) => s.transmissionMode);
   const signalMode = useTelemetry((s) => s.signalMode);
+  const touchGas = useTelemetry((s) => s.touchGas);
   const replayActive = useTelemetry((s) => s.replayActive);
 
   /** The page the menu is on, null while driving. */
@@ -161,6 +162,7 @@ export default function App() {
           touchAdapter={world?.input.touch ?? null}
           transmissionMode={transmissionMode}
           signalMode={signalMode}
+          gas={touchGas}
           onRewindHeld={(held) => world?.setHudRewindHeld(held)}
         />
       )}

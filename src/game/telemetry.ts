@@ -40,6 +40,7 @@ import { SPLASH_MESSAGE } from '@metro/sim/game/river';
 import type { CityRoadGraph } from '@metro/sim/game/cityBake';
 import { GuidedCar, planGuideRoute, RoutePoint } from '@metro/sim/game/roadRoute';
 import type { SignalMode } from './carSignals';
+import type { TouchGas } from '../engine/input';
 import type { WorldSettings } from './services/SettingsService';
 import type { DrivetrainType, VehicleArchetypeId, VehicleArchetypeSpec } from '@metro/sim/game/vehicles';
 
@@ -121,6 +122,7 @@ export interface TelemetrySnapshot {
   wideFov: boolean;
   rearViewMirror: boolean;
   signalMode: SignalMode;
+  touchGas: TouchGas;
   retroMode: boolean;
   fogEnabled: boolean;
   graphicsQuality: GraphicsQuality;
@@ -452,6 +454,7 @@ export function buildTelemetry(src: TelemetrySources): TelemetrySnapshot {
     wideFov: settings.wideFov,
     rearViewMirror: settings.rearViewMirror,
     signalMode: settings.signalMode,
+    touchGas: settings.touchGas,
     retroMode: settings.retroMode,
     fogEnabled: settings.fogEnabled,
     graphicsQuality: settings.graphicsQuality,

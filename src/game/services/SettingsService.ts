@@ -4,6 +4,7 @@ import { RACE_CHOICES } from '@metro/sim/game/content/raceChoices';
 import type { WeatherMode } from '../../engine/particles';
 import type { GraphicsQuality, TimeOfDay } from '../../engine/renderer';
 import type { SignalMode } from '../carSignals';
+import type { TouchGas } from '../../engine/input';
 import { CAMERA_MODES, CameraMode } from '../chaseCamera';
 import { DEFAULT_STATION_ID, nextStationId } from '../content/stations';
 
@@ -49,6 +50,8 @@ export interface WorldSettings {
   frameReadout: boolean;
   /** The player's turn signals: by the wheels, or by two keys. */
   signalMode: SignalMode;
+  /** Who works the gas on a touch screen. */
+  touchGas: TouchGas;
 }
 
 export const DEFAULT_SETTINGS: Readonly<WorldSettings> = {
@@ -70,6 +73,7 @@ export const DEFAULT_SETTINGS: Readonly<WorldSettings> = {
   spottedGlance: true,
   frameReadout: false,
   signalMode: 'auto',
+  touchGas: 'hand',
 };
 
 /** Tyre grip per weather, applied to the player's car. */
@@ -232,6 +236,10 @@ export class SettingsService {
 
   public toggleSignalMode(): void {
     this.state.signalMode = this.state.signalMode === 'auto' ? 'manual' : 'auto';
+  }
+
+  public toggleTouchGas(): void {
+    this.state.touchGas = this.state.touchGas === 'auto' ? 'hand' : 'auto';
   }
 
   public toggleSpottedGlance(): void {

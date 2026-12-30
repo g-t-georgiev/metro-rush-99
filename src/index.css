@@ -128,8 +128,14 @@
   background: rgba(11, 14, 17, 0.6);
 }
 
-.hud-button:active {
+.hud-button:active,
+.hud-button[data-on='true'] {
   background: #ffc02e;
+}
+
+/* The thumb has slid off it, onto the button that is lit now. */
+.hud-button[data-on='false']:active {
+  background: rgba(11, 14, 17, 0.6);
 }
 
 .hud-button:focus-visible {
