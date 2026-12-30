@@ -57,6 +57,19 @@ export const RacerTuning = z.strictObject({
       noseM: Positive.describe('nose to nose with it is this near, m;'),
       backAfterSec: Positive.describe('after this long, s,'),
       backSec: Positive.describe('they back off for this long, s, stopping and changing gear included, and go round'),
+      player: z
+        .strictObject({
+          belowMs: Positive.describe("the player's car stands when slower than this, m/s,"),
+          stillSec: NonNegative.describe('and for this long after, s, so that one that gets pushed still counts'),
+          brakeMs2: Positive.describe('they brake for it this hard, m/s²,'),
+          reactSec: NonNegative.describe('allowing for this much time to react, s'),
+          roomM: NonNegative.describe('their way has to stay this clear of it, m,'),
+          roomSec: NonNegative.describe('and this much more for each m/s they do, s,'),
+          gapM: NonNegative.describe('or they stop this much short of that, m'),
+          backAfterSec: Positive.describe('held in front of it for this long, s, they back off for room to swing out,'),
+          behindM: Positive.describe('with this much free behind them, m'),
+        })
+        .describe("how street racers keep from pushing the player's standing car"),
     })
     .describe("race rivals and a car that stands on their line, the player's too"),
   race: z

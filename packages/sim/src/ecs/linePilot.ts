@@ -6,6 +6,7 @@ import { behindOnLine, keepRight, type LineDriver, passStanding } from '../sim/l
 import { evaluateRibbonOvertake } from '../sim/overtakeAvoidance';
 import type { RibbonProjection, TrackRibbon, TrackRibbonSample } from '../sim/racingLine';
 import type { WayPast } from './carPasser';
+import { type AimAt, aimAtPoint } from './playerCarGuard';
 import type { KinematicBodyComponent, SteeringComponent } from './components';
 import { oncomingLimit } from './rivals/raceManners';
 import { type BoxedCar, keepStandoff, type StandoffDriver } from './rivals/standoff';
@@ -45,6 +46,8 @@ export interface LineOrders {
   defends?: number;
   /** Round a car it stands nose to nose with, or one on a line that is `full`; null when there is none. */
   round: (aim: Readonly<{ x: number; z: number }>, full: boolean) => WayPast | null;
+  /** The most it may do on the ways it is about to take, for a car it must not touch. */
+  heed?: (ways: readonly AimAt[]) => number;
 }
 
 /** Drives a car along a racing line among other cars, rivals and street racers alike. */
@@ -92,11 +95,19 @@ export class LinePilot {
     const round = stands && !stands.full && speedMs > STANDING.belowMs ? null : go.round(this.aim, stands?.full === true);
     if (!round) d.passM = 0;
     const to = round ?? this.aim;
+    const along = (offLineM: number): AimAt => (drivenM, out) => {
+      aimOnLine(ribbon, { ...at, s: at.s + drivenM }, aheadM, offLineM, false, out);
+      // Where the line ends it has yet to pick a way: straight on, for all it knows.
+      return ribbon.closed || at.s + drivenM + aheadM < ribbon.totalLengthM;
+    };
+    // As far off the line as it is by now, and as it is on its way to.
+    const ways = round ? [aimAtPoint(body, round)] : [along(d.currentLateralOffsetM), along(stands?.offLineM ?? driver.wantedM)];
     const targetMs = Math.min(
       decision.targetSpeedMs,
       go.limitMs,
       stands?.limitMs ?? Infinity,
       round?.limitMs ?? Infinity,
+      go.heed?.(ways) ?? Infinity,
       behindOnLine(ribbon, at, driver, id, cars.going, go.brakeMs2),
       oncomingLimit(id, { x, y, z, speedMs, halfLength, halfWidth }, to, cars.going),
     );

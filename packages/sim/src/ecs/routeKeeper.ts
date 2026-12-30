@@ -76,6 +76,15 @@ export class RouteKeeper {
     }
   }
 
+  /** It backs off on purpose, for room to go round a car: the first time in one place that is no reason to look for another way. */
+  public makesRoom({ position: { x, z } }: Readonly<AgentPhysicsBody>, d: RouteDriver): void {
+    if (d.wedges > 0 && Math.hypot(d.wedgeX - x, d.wedgeZ - z) < ROUTE.sameSpotM) return;
+    d.backing = true;
+    d.wedges = 1;
+    d.wedgeX = x;
+    d.wedgeZ = z;
+  }
+
   /** Whether the way has to be planned again: the car had to back out, or it is beside its road, past its turn or on another level, and not coming back. */
   public lost(kin: Readonly<KinematicBodyComponent>, d: RouteDriver, dt: number): boolean {
     const { body } = kin;

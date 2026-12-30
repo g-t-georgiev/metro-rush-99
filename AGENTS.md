@@ -739,6 +739,9 @@ skill says something else, these rules win:
   `RoamerBrainComponent.race` is set nobody can challenge them, and enough others are always left (`leaveFree`). An event,
   a time trial, other players in the room, the player's own street race or a rewind ends it. The numbers are `among` in the
   racer tuning; how fast they are then is `duel`, as against the player.
+  Street racers never push the player's standing car: `ecs/playerCarGuard.ts` drives each one's way on in its head as far as it
+  takes to stop, brakes it for that car and backs it off for room to go round; its numbers are `standing.player` in the racer
+  tuning. A moving player is raced as before.
   Street racers pick the next place before they get to the last (`RouteKeeper.goOn`), only junctions a road leads on from
   (`junctionsWithWaysOn`), so that the line goes on and they never turn round. How fast street racers are on each
   difficulty is `street` in its file, on their own and against the player.

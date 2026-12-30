@@ -21,7 +21,8 @@
     "pass": {"lookSec": 2.4, "lookMinM": 8, "roomM": 0.7, "maxSideM": 7, "brakeMs2": 8, "overBy": 0.6, "sideMs": 3.5, "lagSec": 0.6},
     "noseM": 1,
     "backAfterSec": 0.5,
-    "backSec": 2
+    "backSec": 2,
+    "player": {"belowMs": 1.5, "stillSec": 1, "brakeMs2": 7, "reactSec": 0.1, "roomM": 0.3, "roomSec": 0.025, "gapM": 1.5, "backAfterSec": 0.6, "behindM": 2}
   },
   "race": {
     "grip": 1.05,

@@ -1,4 +1,5 @@
 {
+  "tests/racersAndStandingPlayer.test.ts": 119,
   "tests/streetRacers.test.ts": 103,
   "tests/deckWalls.test.ts": 80,
   "tests/closeCrossings.test.ts": 77,
