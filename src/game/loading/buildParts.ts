@@ -12,6 +12,7 @@ export const BUILD_PARTS = {
   shaders: { weight: 200, line: 'Setting up the lights' },
   cars: { weight: 160, line: 'Parking the cars' },
   sidewalks: { weight: 200, line: 'Opening the sidewalks' },
+  races: { weight: 100, line: 'Opening the sidewalks' },
   roadworks: { weight: 320, line: 'Paving the roads' },
   blocks: { weight: 30, line: 'Putting up the buildings' },
   dressing: { weight: 70, line: 'Planting the trees' },

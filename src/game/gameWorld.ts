@@ -1,4 +1,4 @@
-import { levelVersion, ModularKitVariant, SURFACE_MATERIAL_SPECS, SurfaceMaterialID } from '@metro/content';
+import { type CarClass, levelVersion, ModularKitVariant, SURFACE_MATERIAL_SPECS, SurfaceMaterialID } from '@metro/content';
 import { ghostSamples, racesOnline, RunRecordDTO } from '@metro/shared';
 import {
   HttpRemoteStorageAdapter,
@@ -37,6 +37,7 @@ import { DecalRingBuffer } from '../engine/decalRingBuffer';
 import type { TextureMipStreamer } from '../engine/mipStreamer';
 import { DetachablePartKey, RaycastVehicle, VehicleStateSnapshot, VehicleTuning } from '@metro/sim/engine/physics';
 import { GPUMesh, GraphicsQuality, RenderItem, TimeOfDay, WebGL2Renderer } from '../engine/renderer';
+import type { Steps } from '@metro/sim/engine/steps';
 import { Camera, TransformNode } from '@metro/sim/engine/scene';
 import type { ProceduralTextureSet } from '../engine/textures';
 import { GpuTimer } from '../engine/gpuTimer';
@@ -1915,6 +1916,21 @@ export class GameWorld {
     if (setup?.practice) this.startMission(id, false, raceAfter(setup) ?? undefined);
   }
 
+  /** The car a class race puts the player into. */
+  private carForClass(carClass: CarClass): VehicleArchetypeSpec | undefined {
+    return rosterOfClass(carClass).find((v) => this.isVehicleUnlocked(v.id));
+  }
+
+  /** Makes the cars the player would be given for this city's class races, so that no race does at its start. */
+  public *prepareClassCars(): Steps<void> {
+    for (const carClass of new Set(this.missions.list().map((m) => m.carClass))) {
+      const car = carClass && !vehicleFitsClass(this.activeVehicleId, carClass) && this.carForClass(carClass);
+      if (!car) continue;
+      yield { part: 'picture', done: 0.7 };
+      this.prewarmVehicle(car.id);
+    }
+  }
+
   /**
    * A class race only takes cars of its class: if the current car isn't one,
    * switch to the first unlocked car of the class (every class has a starter)
@@ -1924,7 +1940,7 @@ export class GameWorld {
     const mission = this.missions.find(missionId);
     const carClass = mission?.carClass;
     if (!carClass || vehicleFitsClass(this.activeVehicleId, carClass)) return true;
-    const car = rosterOfClass(carClass).find((v) => this.isVehicleUnlocked(v.id));
+    const car = this.carForClass(carClass);
     if (!car) return false;
     this.changeVehicle(car.id);
     this.events.emit('CAR_SWAPPED', { vehicleId: car.id, carName: car.name, classLabel: CAR_CLASS_LABELS[carClass], missionTitle: mission.title });
