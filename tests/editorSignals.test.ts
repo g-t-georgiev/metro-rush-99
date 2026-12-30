@@ -121,6 +121,16 @@ describe('order and seconds', () => {
     expect(setGreen(both, 1, undefined)).toEqual(turns);
   });
 
+  test('seconds set by hand are kept, even the ones it has anyway: waiting cars may not cut them short', () => {
+    const { greenSec } = lightPlan(c, turns).plan!.slots[0];
+    const kept = lightPlan(c, setGreen(turns, 0, greenSec));
+    expect(kept.automatic).toBe(false);
+    expect(kept.plan!.slots.map((s) => s.leastSec)).toEqual([greenSec, undefined]);
+    const next = open(ok(setLights(doc, c, setGreen(turns, 0, greenSec))));
+    expect(next.doc.signals).toHaveLength(1);
+    expect(next.bake.roadGraph.nodes[c.nodes[0].id].signals!.own).toBe(true);
+  });
+
   test('the same roads twice in a row are one turn', () => {
     const [a, b] = turns;
     const three: LightTurn[] = [a, b, a, { roads: [] }];

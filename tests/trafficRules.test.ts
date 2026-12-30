@@ -101,6 +101,19 @@ describe('car following and yielding', () => {
     expect(limit).toBeGreaterThan(0);
     expect(limit).toBeLessThan(CRUISE);
   });
+
+  test('of two who turn into one lane side by side one goes first, never both and never neither', () => {
+    // Each has the other ahead and going its way: places where cars once stood for good.
+    const pairs = [
+      [{ x: -58.2, z: 534.7, headingRad: -1.94 }, { x: -58.7, z: 536.4, headingRad: 4.5 }],
+      [{ x: -11.2, z: -1248.8, headingRad: 3.87 }, { x: -12.8, z: -1247.2, headingRad: -2.02 }],
+      [{ x: -1, z: 0, headingRad: -0.3 }, { x: 1, z: 0, headingRad: 0.3 }],
+    ];
+    for (const [a, b] of pairs) {
+      const go = [followSpeedLimit(a, [a, b], CRUISE), followSpeedLimit(b, [a, b], CRUISE)];
+      expect(go.sort((x, y) => x - y)).toEqual([0, CRUISE]);
+    }
+  });
 });
 
 describe('TrafficAISystem at a junction', () => {

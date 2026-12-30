@@ -6,6 +6,7 @@ import { PedestrianClearSystem } from '../ecs/pedestrians/pedestrianClearSystem'
 import { beaconFlashes } from '../ecs/police/beacon';
 import { PolicePursuitSystem } from '../ecs/police/policePursuitSystem';
 import { ParkedCarSystem } from '../ecs/traffic/parkedCarSystem';
+import { SignalControlSystem } from '../ecs/traffic/signalControlSystem';
 import {
   AgentLocomotionSystem,
   AgentPlayerCollisionSystem,
@@ -35,7 +36,7 @@ import {
   VehicleInputComponent,
 } from '../ecs/components';
 import { AgentCrashEvent } from '../ecs/events';
-import { CityResource, MissionResource } from '../ecs/resources';
+import { CityResource, MissionResource, SignalDemandResource } from '../ecs/resources';
 import { MissionSystem, PropSimulationSystem, VehiclePhysicsSystem } from '../ecs/simSystems';
 import type { DriveInputs } from '../engine/input/types';
 import { clamp, quat, Quat, vec3, Vec3 } from '../engine/math';
@@ -149,6 +150,7 @@ export class Simulation {
   /** The pull behind the car ahead, for everybody who races. */
   public readonly slipstream = new SlipstreamSystem();
   private readonly vehiclePhysics = new VehiclePhysicsSystem();
+  private readonly signals = new SignalControlSystem(DEFAULT_REWIND_DURATION_SEC);
 
   private readonly replaySlotEntities: Array<EntityId | null> = [];
   private readonly replayEntityToSlot = new Map<EntityId, number>();
@@ -212,7 +214,8 @@ export class Simulation {
 
     this.ecs
       .setResource(CityResource, new CityResource(this.city))
-      .setResource(MissionResource, new MissionResource(this.missions));
+      .setResource(MissionResource, new MissionResource(this.missions))
+      .setResource(SignalDemandResource, new SignalDemandResource(this.signals.demand));
 
     // The player's car.
     this.playerEntity = this.ecs.createEntity();
@@ -254,6 +257,7 @@ export class Simulation {
       .addFixedSystem(this.rivals)
       .addFixedSystem(this.roamers)
       .addFixedSystem(new TailTargetSystem())
+      .addFixedSystem(this.signals)
       .addFixedSystem(this.pedestrians)
       .addFixedSystem(new AgentLocomotionSystem())
       .addFixedSystem(new AgentTrafficCollisionSystem())
@@ -327,7 +331,7 @@ export class Simulation {
    * Whether AI traffic, police and pedestrians push the player's car about.
    * Off when the server owns the car's physics: it has no traffic, so a bump
    * here would only be undone by its next correction. The pull behind other
-   * cars goes with it.
+   * cars goes with it, and so do traffic lights that react.
    */
   public get agentCollisions(): boolean {
     return this.agentPlayerCollisions.enabled;
@@ -337,6 +341,7 @@ export class Simulation {
     this.agentPlayerCollisions.enabled = on;
     this.slipstream.playerToo = on;
     this.parked.allowed = on;
+    this.signals.allowed = on;
     if (!on) this.parked.startAfresh(this.ecs);
   }
 

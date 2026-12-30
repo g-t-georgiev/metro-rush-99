@@ -156,6 +156,84 @@
           "additionalProperties": false,
           "description": "the second light of a road, across the crossing"
         },
+        "react": {
+          "type": "object",
+          "properties": {
+            "checkSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "every crossing looks round this often, s"
+            },
+            "standingMs": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "a car slower than this stands, m/s"
+            },
+            "queueM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "and waits at the light if it is no further than this before the stop line, m"
+            },
+            "waitSec": {
+              "type": "number",
+              "minimum": 0,
+              "description": "one that has waited this long gets green sooner, s"
+            },
+            "gapSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "if nobody who has green would be at the stop line within this, s"
+            },
+            "gainSec": {
+              "type": "number",
+              "minimum": 0,
+              "description": "and only if it saves them at least this, s"
+            }
+          },
+          "required": [
+            "checkSec",
+            "standingMs",
+            "queueM",
+            "waitSec",
+            "gapSec",
+            "gainSec"
+          ],
+          "additionalProperties": false,
+          "description": "green sooner for cars that wait while nobody comes the other way; the plan then goes on where it would have been"
+        },
+        "onCall": {
+          "type": "object",
+          "properties": {
+            "minMs": {
+              "type": "number",
+              "minimum": 0,
+              "description": "only for one at least this fast, m/s"
+            },
+            "aheadSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "their road turns green this long before they are at the stop line, s"
+            },
+            "leastGreenSec": {
+              "type": "number",
+              "minimum": 0,
+              "description": "the green of the others lasts at least this long, s"
+            },
+            "holdSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "of two who come from different sides the first has it for this long, s"
+            }
+          },
+          "required": [
+            "minMs",
+            "aheadSec",
+            "leastGreenSec",
+            "holdSec"
+          ],
+          "additionalProperties": false,
+          "description": "green for those on a call: the police in a chase"
+        },
         "drawn": {
           "type": "object",
           "properties": {
@@ -190,6 +268,8 @@
         "allRedSec",
         "plan",
         "far",
+        "react",
+        "onCall",
         "drawn"
       ],
       "additionalProperties": false,

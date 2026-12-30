@@ -41,6 +41,24 @@ export const StreetRules = z.strictObject({
         })
         .refine((f) => f.minM < f.maxM, 'minM has to be less than maxM')
         .describe('the second light of a road, across the crossing'),
+      react: z
+        .strictObject({
+          checkSec: Positive.describe('every crossing looks round this often, s'),
+          standingMs: Positive.describe('a car slower than this stands, m/s'),
+          queueM: Positive.describe('and waits at the light if it is no further than this before the stop line, m'),
+          waitSec: NonNegative.describe('one that has waited this long gets green sooner, s'),
+          gapSec: Positive.describe('if nobody who has green would be at the stop line within this, s'),
+          gainSec: NonNegative.describe('and only if it saves them at least this, s'),
+        })
+        .describe('green sooner for cars that wait while nobody comes the other way; the plan then goes on where it would have been'),
+      onCall: z
+        .strictObject({
+          minMs: NonNegative.describe('only for one at least this fast, m/s'),
+          aheadSec: Positive.describe('their road turns green this long before they are at the stop line, s'),
+          leastGreenSec: NonNegative.describe('the green of the others lasts at least this long, s'),
+          holdSec: Positive.describe('of two who come from different sides the first has it for this long, s'),
+        })
+        .describe('green for those on a call: the police in a chase'),
       drawn: z
         .strictObject({
           wholeM: Positive.describe('lights this near the camera are drawn whole, m'),
