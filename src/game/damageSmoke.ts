@@ -4,6 +4,7 @@ import { type Quat, quat, type Vec3, vec3 } from '@metro/sim/engine/math';
 import type { RaycastVehicle } from '@metro/sim/engine/physics';
 import { findVehicleSpec } from '@metro/sim/game/vehicles';
 import { RemoteVehicleComponent } from '../ecs/presentationComponents';
+import type { SmokeWake } from '../engine/smoke';
 import { SMOKE_LOOK } from './content/smokeLook';
 
 /** From this share of its health down a police car smokes, as the player's does. */
@@ -24,7 +25,8 @@ const BOILING_HEAT = 0.85;
 const BOILING_LOOKS = 0.35;
 const PLAYER_PUFFS = 0.45;
 
-type Puff = (x: number, y: number, z: number, healthRatio: number) => void;
+/** `wake`: how fast the car was going. */
+type Puff = (x: number, y: number, z: number, healthRatio: number, wake?: SmokeWake) => void;
 
 /**
  * How much of a step's smoke to give off, and from where. While time runs back
@@ -49,7 +51,7 @@ function puffsOf(average: number, random: () => number): number {
 function bonnetPuff(at: Readonly<Vec3>, rotation: Readonly<Quat>, halfLength: number, health: number, puff: Puff, velocity?: Readonly<Vec3>, ageSec = 0): void {
   quat.getForward(fwd, rotation);
   const ahead = halfLength * 0.6;
-  puff(at.x + fwd.x * ahead - (velocity?.x ?? 0) * ageSec, at.y + 0.3, at.z + fwd.z * ahead - (velocity?.z ?? 0) * ageSec, health);
+  puff(at.x + fwd.x * ahead - (velocity?.x ?? 0) * ageSec, at.y + 0.3, at.z + fwd.z * ahead - (velocity?.z ?? 0) * ageSec, health, velocity);
 }
 
 /** One step's smoke from the player's bonnet: lighter or darker by how hurt the car is. */

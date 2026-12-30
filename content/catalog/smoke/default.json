@@ -6,18 +6,24 @@
   "most": 240,
   "goneAtM": 1.5,
   "fullAtM": 4.5,
+  "softness": 1.9,
+  "shadedSide": 0.6,
+  "churn": 0.35,
+  "roadFadeM": 0.25,
   "tires": {
     "lifeSec": 0.55,
-    "sizeM": [0.2, 0.42],
-    "opacity": 0.5,
+    "sizeM": [0.4, 1.5],
+    "opacity": 0.45,
     "riseMs": [0.8, 1.9],
-    "spreadMs": 0.8
+    "spreadMs": 0.8,
+    "drawnAlong": 0.25
   },
   "damage": {
     "lifeSec": 0.75,
-    "sizeM": [0.2, 0.5],
-    "opacity": 0.7,
+    "sizeM": [0.4, 1.3],
+    "opacity": 0.85,
     "riseMs": [2.4, 4.2],
-    "spreadMs": 0.55
+    "spreadMs": 0.55,
+    "drawnAlong": 0.4
   }
 }

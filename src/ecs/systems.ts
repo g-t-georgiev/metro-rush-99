@@ -10,7 +10,6 @@ import {
 import { GameInputController } from '../engine/input';
 import { clamp, Mat4, mat4, quat, vec3, Vec3 } from '@metro/sim/engine/math';
 import { ParticleSystem } from '../engine/particles';
-import type { SmokePuffs } from '../engine/smoke';
 import { DetachablePartKey, intersectObb2D, ObbHit2D, restRideHeight } from '@metro/sim/engine/physics';
 import { findVehicleSpec } from '@metro/sim/game/vehicles';
 import type { WheelLayout } from '../engine/vehicleMesh';
@@ -658,7 +657,6 @@ export class WebGLRenderSystem extends System {
   private readonly renderer: WebGL2Renderer;
   private readonly camera: Camera;
   private readonly particles: ParticleSystem;
-  private readonly smoke: SmokePuffs;
   private readonly city: CityWorld;
   private readonly decals?: DecalRingBuffer;
   private readonly streetFinish?: () => { x: number; z: number } | null;
@@ -669,7 +667,6 @@ export class WebGLRenderSystem extends System {
     renderer: WebGL2Renderer,
     camera: Camera,
     particles: ParticleSystem,
-    smoke: SmokePuffs,
     city: CityWorld,
     decals?: DecalRingBuffer,
     streetFinish?: () => { x: number; z: number } | null,
@@ -678,7 +675,6 @@ export class WebGLRenderSystem extends System {
     this.renderer = renderer;
     this.camera = camera;
     this.particles = particles;
-    this.smoke = smoke;
     this.city = city;
     this.decals = decals;
     this.streetFinish = streetFinish;
@@ -728,7 +724,7 @@ export class WebGLRenderSystem extends System {
     items.length = 0;
     const batches = this.batches;
     batches.length = 0;
-    batches.push(this.particles.batch, this.smoke.batch);
+    batches.push(this.particles.batch);
 
     if (this.decals) {
       batches.push(this.decals.batch);

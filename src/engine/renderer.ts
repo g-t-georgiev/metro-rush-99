@@ -22,6 +22,7 @@ import {
 import { SceneLightSet } from './lights';
 import { SkyPass, SKY_PROGRAMS } from './sky';
 import { MistPass, MIST_PROGRAMS } from './mist';
+import { SMOKE_PROGRAMS, SmokePass } from './smokePass';
 import { StreakPass, STREAK_PROGRAMS } from './streaks';
 import { ColorGrade, NEUTRAL_GRADE, NO_SPEED_BLUR, PostProcessor, POST_PROGRAMS, SpeedBlur } from './postProcess';
 
@@ -81,8 +82,6 @@ export interface InstancedMeshBatch {
   castShadow: boolean;
   /** 0..1: glows at its own colour (lamp heads at night). */
   emissive: number;
-  /** Smoke: drawn after everything solid, by the alpha of its tints. Solid batches ignore that alpha. */
-  seeThrough?: boolean;
 }
 
 export interface RenderItem {
@@ -193,7 +192,7 @@ function sceneContext(canvas: HTMLCanvasElement): WebGL2RenderingContext {
 /** Starts every program the renderer needs, all at once; pass the set to its constructor when they are ready. */
 export function startRendererPrograms(canvas: HTMLCanvasElement): ProgramSet {
   const scene = [false, true].map((instanced) => ({ vs: buildSceneVertexShader(instanced), fs: SCENE_FRAGMENT_SHADER }));
-  return new ProgramSet(sceneContext(canvas), [...scene, ...SHADOW_PROGRAMS, ...SKY_PROGRAMS, ...MIST_PROGRAMS, ...STREAK_PROGRAMS, ...POST_PROGRAMS]);
+  return new ProgramSet(sceneContext(canvas), [...scene, ...SHADOW_PROGRAMS, ...SKY_PROGRAMS, ...MIST_PROGRAMS, ...SMOKE_PROGRAMS, ...STREAK_PROGRAMS, ...POST_PROGRAMS]);
 }
 
 export class WebGL2Renderer {
@@ -256,6 +255,7 @@ export class WebGL2Renderer {
   private readonly sky: SkyPass;
   /** Road spray: what it was last handed is drawn over the solid things of every view. */
   public readonly mist: MistPass;
+  public readonly smoke: SmokePass;
   public readonly streaks: StreakPass;
   private readonly post: PostProcessor;
   /** The frame is being drawn into the post-processing target (shown by `present`). */
@@ -286,6 +286,7 @@ export class WebGL2Renderer {
     this.shadowMap = new ShadowMap(gl, link, QUALITY_SETTINGS[this.quality].shadowMapSize || 1);
     this.sky = new SkyPass(gl, link);
     this.mist = new MistPass(gl, link);
+    this.smoke = new SmokePass(gl, link);
     this.streaks = new StreakPass(gl, link);
     this.post = new PostProcessor(gl, link);
     this.lights.limit = QUALITY_SETTINGS[this.quality].lights;
@@ -678,6 +679,9 @@ export class WebGL2Renderer {
     const { skyAmbient: sky, sunColor: sun, fog } = this;
     const lit = (i: 0 | 1 | 2) => Math.min(1, sky[i] * 1.15 + sun[i] * 0.3);
     if (this.mist.draw(camera, { color: [lit(0), lit(1), lit(2)], fogNear: fog.near, fogFar: fog.far })) this.lastDrawCalls++;
+    const [sx, sy, sz] = this.sunDirection;
+    const far = Math.hypot(sx, sy, sz) || 1;
+    if (this.smoke.draw(camera, { sun, sunDir: [sx / far, sy / far, sz / far], sky, ground: this.groundAmbient, fogNear: fog.near, fogFar: fog.far })) this.lastDrawCalls++;
     // Never darker than the air behind it, or it would not show at night.
     if (this.streaks.draw(camera, [0.55 + 0.45 * lit(0), 0.55 + 0.45 * lit(1), 0.55 + 0.45 * lit(2)])) this.lastDrawCalls++;
   }
@@ -882,25 +886,14 @@ export class WebGL2Renderer {
       useInstanced();
       const batchFarM = Math.min(this.fog.useExpFog ? Infinity : hazeEndM, this.drawLimits.farM[this.quality] ?? Infinity);
 
-      const drawAll = (seeThrough: boolean): void => {
-        for (let i = 0; i < batches.length; i++) {
-          const batch = batches[i];
-          if (batch.instanceCount <= 0 || (batch.seeThrough ?? false) !== seeThrough) continue;
+      for (let i = 0; i < batches.length; i++) {
+        const batch = batches[i];
+        if (batch.instanceCount <= 0) continue;
 
-          useTexture(batch.texture);
-          gl.uniform1f(iu.uEmissive, batch.emissive);
+        useTexture(batch.texture);
+        gl.uniform1f(iu.uEmissive, batch.emissive);
 
-          drawCalls += this.drawBatch(batch, camera.frustum, camera.position, batchFarM);
-        }
-      };
-      drawAll(false);
-      if (batches.some((b) => b.seeThrough && b.instanceCount > 0)) {
-        gl.enable(gl.BLEND);
-        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-        gl.depthMask(false);
-        drawAll(true);
-        gl.disable(gl.BLEND);
-        gl.depthMask(true);
+        drawCalls += this.drawBatch(batch, camera.frustum, camera.position, batchFarM);
       }
     }
 
@@ -925,6 +918,7 @@ export class WebGL2Renderer {
     this.shadowMap.dispose();
     this.sky.dispose();
     this.mist.dispose();
+    this.smoke.dispose();
     this.streaks.dispose();
     this.post.dispose();
     gl.deleteProgram(this.standardProgram);

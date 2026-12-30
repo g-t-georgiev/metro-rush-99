@@ -1,8 +1,8 @@
 import type { SmokeKind, SmokeLook } from '@metro/content';
-import { clamp, mat4, quat, type Vec3 } from '@metro/sim/engine/math';
-import { createBoxMesh } from './mesh';
-import type { InstancedMeshBatch, WebGL2Renderer } from './renderer';
+import { clamp, type Vec3 } from '@metro/sim/engine/math';
 
+/** Per puff: middle (x, y, z), width; opacity, seed, share of its life gone, height of the road; color. */
+export const SMOKE_FLOATS = 11;
 /** How fast warm air gathers speed upward, m/s². */
 const LIFT = 0.5;
 /** A puff starts within half of this to either side of where it came from, m. */
@@ -10,8 +10,13 @@ const SCATTER_M = 0.4;
 /** What rounding leaves of a puff that is back where it began, s. */
 const NO_TIME_SEC = 1e-6;
 const TIRE_SHADE: Shade = [0.85, 0.87, 0.9];
+/** Over a bonnet there is no road for a puff to touch. */
+const NO_ROAD = -1e4;
+const STILL = { x: 0, z: 0 };
 
 type Shade = readonly [number, number, number];
+/** How fast what it came from was going, m/s. */
+export type SmokeWake = Readonly<{ x: number; z: number }>;
 
 interface Puff {
   kind: SmokeKind | null;
@@ -23,6 +28,8 @@ interface Puff {
   vy: number;
   vz: number;
   age: number;
+  seed: number;
+  road: number;
   shade: Shade;
 }
 
@@ -33,43 +40,38 @@ function damageShade(health: number): Shade {
 }
 
 /**
- * Puffs of smoke that open up and thin out, seen through and drawn after
- * everything solid. Where one is follows from its age alone, so time can run
- * either way.
+ * Puffs of smoke that open up and thin out (drawn by `SmokePass`). Where one
+ * is follows from its age alone, so time can run either way.
  */
 export class SmokePuffs {
-  public readonly batch: InstancedMeshBatch;
+  public readonly data: Float32Array;
+  public count = 0;
   private readonly puffs: Puff[];
-  private readonly matrix = mat4.create();
-  private readonly upright = quat.identity();
   private next = 0;
 
   constructor(
-    private readonly renderer: WebGL2Renderer,
-    white: WebGLTexture,
     private readonly look: SmokeLook,
     private readonly random: () => number = Math.random,
   ) {
-    this.batch = renderer.createInstancedBatch(renderer.uploadMesh(createBoxMesh(1, 1, 1, [1, 1, 1], 1)), white, look.most);
-    this.batch.castShadow = false;
-    this.batch.seeThrough = true;
-    this.puffs = Array.from({ length: look.most }, () => ({ kind: null, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, age: 0, shade: TIRE_SHADE }));
+    this.data = new Float32Array(look.most * SMOKE_FLOATS);
+    this.puffs = Array.from({ length: look.most }, () => ({ kind: null, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, age: 0, seed: 0, road: 0, shade: TIRE_SHADE }));
   }
 
   /** From a tire that slides, at the road. */
-  public tire(x: number, y: number, z: number): void {
-    this.add(this.look.tires, x, y + 0.15, z, TIRE_SHADE, 0);
+  public tire(x: number, y: number, z: number, wake: SmokeWake = STILL): void {
+    this.add(this.look.tires, x, y + 0.15, z, wake, TIRE_SHADE, 0, y);
   }
 
   /** From a bonnet: darker the worse the car is. `ending`: at the end of its life, for time that runs back. */
-  public damage(x: number, y: number, z: number, health: number, ending = false): void {
-    this.add(this.look.damage, x, y + 0.45, z, damageShade(health), ending ? this.look.damage.lifeSec : 0);
+  public damage(x: number, y: number, z: number, health: number, wake: SmokeWake = STILL, ending = false): void {
+    this.add(this.look.damage, x, y + 0.45, z, wake, damageShade(health), ending ? this.look.damage.lifeSec : 0, NO_ROAD);
   }
 
-  /** Moves all of them on by `dt` (back if below 0) and hands over what `eye` sees of them. */
+  /** Moves all of them on by `dt` (back if below 0) and writes what `eye` sees of them. */
   public step(dt: number, eye: Readonly<Vec3>): void {
+    const { data } = this;
     const { goneAtM, fullAtM } = this.look;
-    let count = 0;
+    this.count = 0;
     for (const p of this.puffs) {
       if (!p.kind) continue;
       const { lifeSec, sizeM, opacity } = p.kind;
@@ -79,17 +81,27 @@ export class SmokePuffs {
         continue;
       }
       const k = p.age / lifeSec;
-      const at = { x: p.x + p.vx * p.age, y: p.y + (p.vy + (LIFT * p.age) / 2) * p.age, z: p.z + p.vz * p.age };
-      const seen = clamp((Math.hypot(at.x - eye.x, at.y - eye.y, at.z - eye.z) - goneAtM) / (fullAtM - goneAtM), 0, 1);
+      const x = p.x + p.vx * p.age;
+      const y = p.y + (p.vy + (LIFT * p.age) / 2) * p.age;
+      const z = p.z + p.vz * p.age;
+      const seen = clamp((Math.hypot(x - eye.x, y - eye.y, z - eye.z) - goneAtM) / (fullAtM - goneAtM), 0, 1);
       if (seen === 0) continue;
-      const size = sizeM[0] + (sizeM[1] - sizeM[0]) * k;
-      mat4.fromPositionQuatScale(this.matrix, at, this.upright, { x: size, y: size, z: size });
-      this.renderer.setInstanceTransform(this.batch, count++, this.matrix, [p.shade[0], p.shade[1], p.shade[2], opacity * (1 - k) * seen]);
+      const o = this.count++ * SMOKE_FLOATS;
+      data[o] = x;
+      data[o + 1] = y;
+      data[o + 2] = z;
+      data[o + 3] = sizeM[0] + (sizeM[1] - sizeM[0]) * k;
+      data[o + 4] = opacity * (1 - k) * seen;
+      data[o + 5] = p.seed;
+      data[o + 6] = k;
+      data[o + 7] = p.road;
+      data[o + 8] = p.shade[0];
+      data[o + 9] = p.shade[1];
+      data[o + 10] = p.shade[2];
     }
-    this.renderer.uploadInstancedBatch(this.batch, count);
   }
 
-  private add(kind: SmokeKind, x: number, y: number, z: number, shade: Shade, age: number): void {
+  private add(kind: SmokeKind, x: number, y: number, z: number, wake: SmokeWake, shade: Shade, age: number, road: number): void {
     const { random } = this;
     const [slow, fast] = kind.riseMs;
     const p = this.puffs[this.next];
@@ -98,10 +110,12 @@ export class SmokePuffs {
     p.x = x + (random() - 0.5) * SCATTER_M;
     p.y = y;
     p.z = z + (random() - 0.5) * SCATTER_M;
-    p.vx = (random() * 2 - 1) * kind.spreadMs;
+    p.vx = wake.x * kind.drawnAlong + (random() * 2 - 1) * kind.spreadMs;
     p.vy = slow + (fast - slow) * random();
-    p.vz = (random() * 2 - 1) * kind.spreadMs;
+    p.vz = wake.z * kind.drawnAlong + (random() * 2 - 1) * kind.spreadMs;
     p.age = age;
+    p.seed = random();
+    p.road = road;
     p.shade = shade;
   }
 }
