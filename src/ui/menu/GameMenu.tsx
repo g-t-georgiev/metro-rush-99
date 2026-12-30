@@ -29,10 +29,12 @@ interface GameMenuProps {
   onDrive: () => void;
   touchEnabled: boolean;
   onToggleTouch: () => void;
+  /** Close the menu and move the touch buttons about. */
+  onMoveButtons: () => void;
 }
 
 /** The one menu: full screen, its pages along the top and Drive at the right to leave it. */
-export function GameMenu({ page, onPage, onDrive, touchEnabled, onToggleTouch }: GameMenuProps) {
+export function GameMenu({ page, onPage, onDrive, touchEnabled, onToggleTouch, onMoveButtons }: GameMenuProps) {
   const stage = useStage();
   const { safe } = stage;
   const header = menuHeaderPx(stage);
@@ -103,7 +105,7 @@ export function GameMenu({ page, onPage, onDrive, touchEnabled, onToggleTouch }:
             )}
             {page === 'garage' && <GaragePage />}
             {page === 'online' && <OnlinePage />}
-            {page === 'settings' && <SettingsPage touchEnabled={touchEnabled} onToggleTouch={onToggleTouch} />}
+            {page === 'settings' && <SettingsPage touchEnabled={touchEnabled} onToggleTouch={onToggleTouch} onMoveButtons={onMoveButtons} />}
           </div>
         )}
       </div>

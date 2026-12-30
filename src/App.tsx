@@ -10,7 +10,8 @@ import { DisabledNotice, RepairedNotice, RoomNotice } from './ui/hud/CarNotices'
 import { FrameReadout } from './ui/hud/FrameReadout';
 import { DriveHud } from './ui/hud/DriveHud';
 import { MissionNotes } from './ui/hud/MissionNotes';
-import { useHudLayout } from './ui/hud/useHudLayout';
+import { ButtonEditor } from './ui/hud/ButtonEditor';
+import { useButtonLook, useHudLayout } from './ui/hud/useHudLayout';
 import type { Rect } from './game/mirrorLayout';
 import { RearViewMirrorFrame } from './ui/hud/RearViewMirrorFrame';
 import { BigNotice } from './ui/hud/BigNotice';
@@ -67,19 +68,28 @@ export default function App() {
   const [touchEnabled, setTouchEnabled] = useState<boolean>(() => detectTouchDevice());
 
   const stage = useStage();
-  const layout = useHudLayout(touchEnabled, stage);
+  const { layout, board, held } = useHudLayout(touchEnabled, stage);
+  const { opacity } = useButtonLook();
+  /** The touch buttons are being moved: the world stands still as for the menu. */
+  const [movingButtons, setMovingButtons] = useState(false);
 
   const offered = useTelemetry((s) => raceOffer(s) !== null);
   const noticesBox = (!offered && layout.tallNotices) || layout.notices;
 
   const mapKeys = world?.input.getBindings().openWorldMap ?? [];
 
-  useMenuOpen(menu !== null);
+  useMenuOpen(menu !== null || movingButtons);
   const openMenu = useCallback((page: MenuPage) => {
     setLastPage(page);
     setMenu(page);
   }, []);
   const drive = useCallback(() => setMenu(null), []);
+  const moveButtons = useCallback(() => {
+    setMenu(null);
+    setMovingButtons(true);
+  }, []);
+  // Straight back to the road, to try them.
+  const buttonsMoved = useCallback(() => setMovingButtons(false), []);
 
   // From the game's own input (any device), which only listens while the menu is closed.
   useGameEventListener('WORLD_MAP_REQUESTED', () => openMenu('map'));
@@ -90,7 +100,8 @@ export default function App() {
       // The key mapper is waiting for a key: it gets this one, Escape too.
       if (world?.input.keyboard.capturing) return;
       if (e.key === 'Escape') {
-        if (menu) drive();
+        if (movingButtons) buttonsMoved();
+        else if (menu) drive();
         else if (replayActive) world?.exitReplayTheatre();
         else openMenu(lastPage);
         return;
@@ -104,7 +115,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [menu, lastPage, replayActive, loading, world, openMenu, drive]);
+  }, [menu, lastPage, replayActive, loading, world, openMenu, drive, movingButtons, buttonsMoved]);
 
   return (
     <div className="relative h-full w-full overflow-hidden bg-slate-950 select-none touch-none">
@@ -156,9 +167,11 @@ export default function App() {
         <UpdateNotice />
       </div>
 
-      {touchEnabled && !replayActive && !menu && (
+      {touchEnabled && !replayActive && !menu && !movingButtons && (
         <TouchControls
           layout={layout}
+          usual={board.usual.buttons}
+          opacity={opacity}
           touchAdapter={world?.input.touch ?? null}
           transmissionMode={transmissionMode}
           signalMode={signalMode}
@@ -167,7 +180,9 @@ export default function App() {
         />
       )}
 
-      {menu && <GameMenu page={menu} onPage={openMenu} onDrive={drive} touchEnabled={touchEnabled} onToggleTouch={() => setTouchEnabled((v) => !v)} />}
+      {movingButtons && <ButtonEditor layout={layout} board={board} held={held} gas={touchGas} transmissionMode={transmissionMode} signalMode={signalMode} onDone={buttonsMoved} />}
+
+      {menu && <GameMenu page={menu} onPage={openMenu} onDrive={drive} touchEnabled={touchEnabled} onToggleTouch={() => setTouchEnabled((v) => !v)} onMoveButtons={moveButtons} />}
 
       <LoadingScreen />
       <HostProblem />

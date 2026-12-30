@@ -249,6 +249,7 @@ export const ContentFormat = {
   HudTuning: 'metro-rush/hud-tuning',
   CatchUp: 'metro-rush/catch-up',
   Vibration: 'metro-rush/vibration',
+  TouchButtons: 'metro-rush/touch-buttons',
   BoostLook: 'metro-rush/boost-look',
   GlanceLook: 'metro-rush/glance-look',
   RoadSpray: 'metro-rush/road-spray',
