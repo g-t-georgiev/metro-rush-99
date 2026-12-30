@@ -5,7 +5,6 @@ import { getLevel } from '@metro/sim/game/content/levels';
 import { Simulation } from '@metro/sim/sim/Simulation';
 import { SmokePuffs } from '../src/engine/smoke';
 import { SMOKE_LOOK } from '../src/game/content/smokeLook';
-import type { WebGL2Renderer } from '../src/engine/renderer';
 import { playerSmoke, policeSmoke, rewindSmoke } from '../src/game/damageSmoke';
 import { CHASING, IN_BLOCK, ON_PATROL } from './policeJobs';
 
@@ -267,18 +266,12 @@ describe('smoke while time runs back', () => {
 
   test('a puff comes down to the bonnet it left, growing smaller, and goes', () => {
     const puffs: { at: number[]; size: number }[] = [];
-    let shown = 0;
-    const renderer = {
-      uploadMesh: () => ({}),
-      createInstancedBatch: () => ({}),
-      setInstanceTransform: (_batch: unknown, _i: number, m: Float32Array) => puffs.push({ at: [m[12], m[13], m[14]], size: m[0] }),
-      uploadInstancedBatch: (_batch: unknown, count: number) => (shown = count),
-    } as unknown as WebGL2Renderer;
-    const smoke = new SmokePuffs(renderer, {} as WebGLTexture, SMOKE_LOOK);
-    smoke.damage(10, 1, -5, 0.4, true);
+    const smoke = new SmokePuffs(SMOKE_LOOK);
+    smoke.damage(10, 1, -5, 0.4, undefined, true);
     for (let i = 0; i < 80; i++) {
       smoke.step(-DT, { x: 40, y: 2, z: 0 });
-      if (shown === 0) break;
+      if (smoke.count === 0) break;
+      puffs.push({ at: [...smoke.data.subarray(0, 3)], size: smoke.data[3] });
     }
     const heights = puffs.map((p) => p.at[1]);
     expect(puffs.every((p, i) => i === 0 || p.size < puffs[i - 1].size)).toBe(true);

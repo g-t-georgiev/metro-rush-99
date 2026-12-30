@@ -33,7 +33,7 @@ import { FastTravelController } from './fastTravel';
 import { ModularGpuRig, releaseModularGpuRig, VehicleRigPool } from './vehicleRigPool';
 import { wheelLayoutOf, type RimFinish, type RimSpokeCount } from '../engine/vehicleMesh';
 import { ParticleSystem, WeatherMode } from '../engine/particles';
-import { SmokePuffs } from '../engine/smoke';
+import { SmokePuffs, type SmokeWake } from '../engine/smoke';
 import { DecalRingBuffer } from '../engine/decalRingBuffer';
 import type { TextureMipStreamer } from '../engine/mipStreamer';
 import { DetachablePartKey, RaycastVehicle, VehicleStateSnapshot, VehicleTuning } from '@metro/sim/engine/physics';
@@ -175,7 +175,7 @@ export class GameWorld {
   public readonly storage: StorageController;
   public readonly audio: AudioEngine;
   public readonly particles: ParticleSystem;
-  private readonly smoke: SmokePuffs;
+  private readonly smoke = new SmokePuffs(SMOKE_LOOK);
   public readonly decals: DecalRingBuffer;
 
   private readonly mipStreamer: TextureMipStreamer;
@@ -335,7 +335,6 @@ export class GameWorld {
 
     this.audio = new AudioEngine(themeSoundResolver(theme));
     this.particles = new ParticleSystem(this.renderer, this.textures.white, 260);
-    this.smoke = new SmokePuffs(this.renderer, this.textures.white, SMOKE_LOOK);
     this.decals = new DecalRingBuffer(this.renderer, this.textures.white, 240);
     this.input = new GameInputController();
     this.camera = new Camera();
@@ -626,7 +625,6 @@ export class GameWorld {
       this.renderer,
       this.camera,
       this.particles,
-      this.smoke,
       this.city,
       this.decals,
       streetFinish,
@@ -1866,6 +1864,7 @@ export class GameWorld {
   /** Smoke, mist behind the cars and wheels off wrecks, for this much time played (below 0: played back). */
   private stepSpray(dt: number): void {
     this.smoke.step(dt, this.camera.position);
+    this.renderer.smoke.load(this.smoke, SMOKE_LOOK);
     this.lostWheels.step(dt);
     this.roadSpray.step(this.ecs, dt, { eye: this.camera.position, raining: this.settings.get().weather === 'rain', surfaceAt: this.sim.city.getSurfaceAt });
     this.renderer.mist.load(this.roadSpray.puffs);
@@ -2287,7 +2286,7 @@ export class GameWorld {
         } else if (vfx === 'tire_smoke') {
           const slipping = v.isDrifting || Math.abs(w.slipRatio) > 0.28 || Math.abs(w.slipAngleRad) > 0.24;
           if (slipping && (!w.isFront || Math.abs(w.slipRatio) > 0.28) && speedMs > 5.5) {
-            this.smoke.tire(hx, hy, hz);
+            this.smoke.tire(hx, hy, hz, v.velocity);
             const headingYaw = Math.atan2(-v.velocity.x, -v.velocity.z);
             this.decals.addTrack(hx, hy, hz, headingYaw, Math.max(0.45, speedMs * dt * 1.4), 0.26, 0.06, 0.06, 0.07, 0.65);
           }
@@ -2470,9 +2469,9 @@ export class GameWorld {
     this.audio.setMusicIntensity(musicIntensity(this.sim.anyPoliceChasing, speedMs));
   };
 
-  private readonly puffSmokeBack = (x: number, y: number, z: number, healthRatio: number): void => this.smoke.damage(x, y, z, healthRatio, true);
+  private readonly puffSmokeBack = (x: number, y: number, z: number, healthRatio: number, wake?: SmokeWake): void => this.smoke.damage(x, y, z, healthRatio, wake, true);
 
-  private readonly puffDamageSmoke = (x: number, y: number, z: number, healthRatio: number): void => this.smoke.damage(x, y, z, healthRatio);
+  private readonly puffDamageSmoke = (x: number, y: number, z: number, healthRatio: number, wake?: SmokeWake): void => this.smoke.damage(x, y, z, healthRatio, wake);
 
   private applyReplayPoses(timeSec: number): void {
     this.replaySignals.show(timeSec);

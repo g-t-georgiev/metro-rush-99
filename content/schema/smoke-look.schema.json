@@ -34,6 +34,27 @@
       "exclusiveMinimum": 0,
       "description": "and from here on it is seen in full, m"
     },
+    "softness": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "how gently a puff ends at its edge: 1 is a clear ball, 2 and more a blur"
+    },
+    "shadedSide": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "description": "how much darker its side away from the sun is, 0..1"
+    },
+    "churn": {
+      "type": "number",
+      "minimum": 0,
+      "description": "how far the pattern in it moves over its life, in widths of the pattern"
+    },
+    "roadFadeM": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "it fades out over this much above the road, so that the road does not cut it off, m"
+    },
     "tires": {
       "type": "object",
       "properties": {
@@ -86,6 +107,12 @@
           "type": "number",
           "minimum": 0,
           "description": "how fast at most one drifts to any side, m/s"
+        },
+        "drawnAlong": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "how much of the car's speed it keeps, 0..1"
         }
       },
       "required": [
@@ -93,7 +120,8 @@
         "sizeM",
         "opacity",
         "riseMs",
-        "spreadMs"
+        "spreadMs",
+        "drawnAlong"
       ],
       "additionalProperties": false
     },
@@ -149,6 +177,12 @@
           "type": "number",
           "minimum": 0,
           "description": "how fast at most one drifts to any side, m/s"
+        },
+        "drawnAlong": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "how much of the car's speed it keeps, 0..1"
         }
       },
       "required": [
@@ -156,7 +190,8 @@
         "sizeM",
         "opacity",
         "riseMs",
-        "spreadMs"
+        "spreadMs",
+        "drawnAlong"
       ],
       "additionalProperties": false
     }
@@ -168,6 +203,10 @@
     "most",
     "goneAtM",
     "fullAtM",
+    "softness",
+    "shadedSide",
+    "churn",
+    "roadFadeM",
     "tires",
     "damage"
   ],
