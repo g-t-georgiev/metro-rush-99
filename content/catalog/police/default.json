@@ -87,6 +87,13 @@
     "maxSideM": 7,
     "brakeMs2": 8
   },
+  "posts": {
+    "lookSec": 0.9,
+    "roomM": 0.15,
+    "beyondM": 45,
+    "turnDeg": [8, 16, 28, 42],
+    "brakeMs2": 8
+  },
   "team": {
     "minHeat": 2,
     "rangeM": 45,

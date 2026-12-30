@@ -259,7 +259,7 @@ export class AgentLocomotionSystem extends System {
         t.next = null;
       }
       driveToward(v, t, inputs);
-      this.eyes.apply(v, city.spatialGrid, steer.targetX, steer.targetZ, inputs);
+      this.eyes.apply(v, city.spatialGrid, steer.targetX, steer.targetZ, inputs, steer.postsClear);
       if (steer.hold && Math.abs(v.forwardSpeedMs) < HOLD_BELOW_MS) inputs.handbrake = true;
       if (steer.throttleScale !== 1 && inputs.throttle > 0) {
         inputs.throttle = clamp(inputs.throttle * steer.throttleScale, 0, 1);

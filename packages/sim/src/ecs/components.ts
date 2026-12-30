@@ -165,6 +165,8 @@ export class SteeringComponent extends Component {
   public gripBoost = 1;
   /** The turn it signals; set after `seek`, which clears it. */
   public signal: TurnSignal = 0;
+  /** The way there was driven in its head already and touches no lamp post (`PostWatch`): the driver's eyes need not steer round those. */
+  public postsClear = false;
   /** Handbrake on once it is nearly at a stop, so that it does not roll on; set after `seek`, which clears it. */
   public hold = false;
 
@@ -179,6 +181,7 @@ export class SteeringComponent extends Component {
     this.onLine = false;
     this.signal = 0;
     this.hold = false;
+    this.postsClear = false;
     this.steeringMode = 'physics';
     this.throttleScale = 1;
     this.engineBoost = 1;
@@ -216,6 +219,7 @@ export class SteeringComponent extends Component {
     this.targetSpeed = 0;
     this.signal = 0;
     this.hold = false;
+    this.postsClear = false;
     this.steeringMode = 'physics';
     this.throttleScale = 1;
     this.engineBoost = 1;

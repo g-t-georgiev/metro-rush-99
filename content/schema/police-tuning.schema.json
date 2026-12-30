@@ -606,6 +606,48 @@
       "additionalProperties": false,
       "description": "other cars in the way in a chase"
     },
+    "posts": {
+      "type": "object",
+      "properties": {
+        "lookSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "a chasing cop drives this far ahead in its head, s, to see lamp and signal posts on the way it turns; 0: it does not"
+        },
+        "roomM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "leaves this much room to them, m"
+        },
+        "beyondM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "only this far from the player and more, m: nearer, it goes for them whatever stands there"
+        },
+        "turnDeg": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "description": "and steers this many degrees to either side of where it wants to go, the first that gets by; with none it brakes"
+        },
+        "brakeMs2": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "this hard, m/s²"
+        }
+      },
+      "required": [
+        "lookSec",
+        "roomM",
+        "beyondM",
+        "turnDeg",
+        "brakeMs2"
+      ],
+      "additionalProperties": false,
+      "description": "lamp posts and traffic lights in a chase"
+    },
     "team": {
       "type": "object",
       "properties": {
@@ -2207,6 +2249,40 @@
             },
             "additionalProperties": false
           },
+          "posts": {
+            "type": "object",
+            "properties": {
+              "lookSec": {
+                "type": "number",
+                "minimum": 0,
+                "description": "a chasing cop drives this far ahead in its head, s, to see lamp and signal posts on the way it turns; 0: it does not"
+              },
+              "roomM": {
+                "type": "number",
+                "minimum": 0,
+                "description": "leaves this much room to them, m"
+              },
+              "beyondM": {
+                "type": "number",
+                "minimum": 0,
+                "description": "only this far from the player and more, m: nearer, it goes for them whatever stands there"
+              },
+              "turnDeg": {
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "description": "and steers this many degrees to either side of where it wants to go, the first that gets by; with none it brakes"
+              },
+              "brakeMs2": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "this hard, m/s²"
+              }
+            },
+            "additionalProperties": false
+          },
           "team": {
             "type": "object",
             "properties": {
@@ -3178,6 +3254,7 @@
     "chase",
     "corner",
     "pass",
+    "posts",
     "team",
     "nudge",
     "catchUp",
