@@ -1,5 +1,14 @@
 export const FIXED_DT = 1 / 60;
 export const MAX_FRAME_DT = 0.1;
+/** At most so many steps to catch up in one frame. */
+const MAX_STEPS = 6;
+/**
+ * And no further one once they took this long, ms. A slow moment (the first
+ * chase, code the browser has not compiled yet) would else be made up for by
+ * six slow steps at once: a freeze, and the next frame late as well. The game
+ * runs slower for that moment instead.
+ */
+export const CATCH_UP_MS = 50;
 
 export type FixedUpdateFn = (dt: number) => void;
 export type RenderFn = (alpha: number, fps: number, frameDt: number) => void;
@@ -73,14 +82,14 @@ export class FixedTimestepLoop {
     }
 
     let substeps = 0;
-    const maxSubsteps = 6;
-    while (this.accumulator >= FIXED_DT && substeps < maxSubsteps) {
+    const from = performance.now();
+    while (this.accumulator >= FIXED_DT && substeps < MAX_STEPS && (substeps === 0 || performance.now() - from < CATCH_UP_MS)) {
       this.onFixedUpdate(FIXED_DT);
       this.accumulator -= FIXED_DT;
       substeps++;
     }
 
-    if (substeps === maxSubsteps) {
+    if (substeps === MAX_STEPS || this.accumulator >= FIXED_DT) {
       this.accumulator = 0;
     }
 
