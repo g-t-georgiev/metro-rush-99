@@ -248,6 +248,7 @@ export const ContentFormat = {
   DrawDistance: 'metro-rush/draw-distance',
   HudTuning: 'metro-rush/hud-tuning',
   CatchUp: 'metro-rush/catch-up',
+  Sharpness: 'metro-rush/sharpness',
   Vibration: 'metro-rush/vibration',
   TouchButtons: 'metro-rush/touch-buttons',
   BoostLook: 'metro-rush/boost-look',

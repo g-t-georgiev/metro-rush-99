@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { PHONE_MAX_SIDE_PX } from '../config/device';
 
 /**
  * The stage is the box the whole game is drawn in: picture, HUD and menus. It
@@ -30,9 +31,6 @@ export interface Viewport {
   /** How the device is held, which a keyboard on the screen does not change. */
   upright: boolean;
 }
-
-/** Tablets have room for the game either way up; anything narrower than this is a phone. */
-export const PHONE_MAX_SIDE_PX = 600;
 
 export function stageFor({ width, height, safe, coarse, upright }: Readonly<Viewport>): Stage {
   if (!coarse || !upright || width >= height || width >= PHONE_MAX_SIDE_PX) return { turned: false, width, height, safe };

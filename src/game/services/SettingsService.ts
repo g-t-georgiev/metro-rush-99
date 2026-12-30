@@ -39,6 +39,8 @@ export interface WorldSettings {
   audioMuted: boolean;
   /** Shadows and post-processing: low is the 1999 look (blob shadows), high the full set. */
   graphicsQuality: GraphicsQuality;
+  /** `auto`: drawn smaller while the graphics chip holds the game up. */
+  sharpness: 'auto' | 'full';
   /** The audio mixer (roadmap 4.5). */
   volumes: MixerVolumes;
   /** The in-car radio: a station id, or `off`. */
@@ -70,6 +72,7 @@ export const DEFAULT_SETTINGS: Readonly<WorldSettings> = {
   rearViewMirror: true,
   audioMuted: false,
   graphicsQuality: 'high',
+  sharpness: 'full',
   volumes: DEFAULT_VOLUMES,
   radioStation: DEFAULT_STATION_ID,
   policeRadio: true,
@@ -261,6 +264,10 @@ export class SettingsService {
   public setGraphicsQuality(quality: GraphicsQuality): void {
     this.state.graphicsQuality = quality;
     this.targets.renderer.setGraphicsQuality(quality);
+  }
+
+  public toggleSharpness(): void {
+    this.state.sharpness = this.state.sharpness === 'auto' ? 'full' : 'auto';
   }
 
   public toggleMute(): void {

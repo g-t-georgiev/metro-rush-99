@@ -127,6 +127,7 @@ export interface TelemetrySnapshot {
   retroMode: boolean;
   fogEnabled: boolean;
   graphicsQuality: GraphicsQuality;
+  sharpness: WorldSettings['sharpness'];
   /** Mixer volumes, 0..1 per channel. */
   volumes: MixerVolumes;
   /** Radio station id, or `off`. */
@@ -460,6 +461,7 @@ export function buildTelemetry(src: TelemetrySources): TelemetrySnapshot {
     retroMode: settings.retroMode,
     fogEnabled: settings.fogEnabled,
     graphicsQuality: settings.graphicsQuality,
+    sharpness: settings.sharpness,
     volumes: settings.volumes,
     radioStation: settings.radioStation,
     policeRadio: settings.policeRadio,

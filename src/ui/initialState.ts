@@ -51,6 +51,7 @@ export const INITIAL_TELEMETRY: TelemetrySnapshot = {
   retroMode: false,
   fogEnabled: true,
   graphicsQuality: 'high',
+  sharpness: 'full',
   volumes: DEFAULT_VOLUMES,
   radioStation: DEFAULT_STATION_ID,
   policeRadio: true,

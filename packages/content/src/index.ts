@@ -25,6 +25,7 @@ export * from './schemas/gateLook';
 export * from './schemas/raceChoices';
 export * from './schemas/hudTuning';
 export * from './schemas/catchUp';
+export * from './schemas/sharpness';
 export * from './schemas/vibration';
 export * from './schemas/touchButtons';
 export * from './schemas/replayRules';
