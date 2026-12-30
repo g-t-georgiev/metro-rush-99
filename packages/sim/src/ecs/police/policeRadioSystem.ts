@@ -1,5 +1,6 @@
 import type { RadioKind } from '@metro/content';
 import { ECSWorld, type EntityId, System, SystemContext } from '@metro/shared';
+import { POLICE_RADIO } from '../../game/content/policeRadio';
 import type { PoliceOrder } from '../../game/policeOrders';
 import { ActiveComponent, HelicopterComponent, KinematicBodyComponent, PoliceBrainComponent } from '../components';
 import { PoliceOrderEvent, PoliceRadioEvent, PoliceSpottedEvent, type RadioPlace, type RadioUnit } from '../events';
@@ -36,6 +37,10 @@ export class PoliceRadioSystem extends System {
   /** That they lost the player, until there is a moment to say it, and whether it was said. */
   private lost: RadioPlace | null = null;
   private toldLost = false;
+  /** Seconds in which that is no news, as they have only just found them. */
+  private foundRestSec = 0;
+  /** When each special car was last called. */
+  private readonly calledAt = new Map<EntityId, number>();
   private pending: Pending | null = null;
   /** The last chase's beginning; an event can be read for two steps. */
   private spotted: PoliceSpottedEvent | null = null;
@@ -50,11 +55,12 @@ export class PoliceRadioSystem extends System {
     const { radio } = this.state.tuning;
     this.clockSec += ctx.dt;
     this.waitSec = Math.max(0, this.waitSec - ctx.dt);
+    this.foundRestSec = Math.max(0, this.foundRestSec - ctx.dt);
     this.said = this.said.filter((at) => at > this.clockSec - MINUTE_SEC);
 
     const calls = this.callsNow(world);
     let say = FIRST.map((kind) => calls.find((c) => c.kind === kind)).find((c) => c !== undefined);
-    if (!say && this.lost) say = { kind: 'lost', id: this.nearestTo(world, this.lost, (p) => p.chasing), place: this.lost };
+    if (!say && this.lost && this.foundRestSec === 0) say = { kind: 'lost', id: this.nearestTo(world, this.lost, (p) => p.chasing), place: this.lost };
     if (!say && this.waitSec <= 0) say = calls[0];
     if (say && this.said.length < radio.linesPerMin) this.call(world, say);
     else this.answer(world, ctx.dt);
@@ -66,9 +72,11 @@ export class PoliceRadioSystem extends System {
       this.toldLost = true;
       this.lost = null;
     }
+    if (call.kind === 'found' || call.kind === 'air-found') this.foundRestSec = radio.lostAgainSec;
+    if (call.kind === 'special') this.calledAt.set(call.id, this.clockSec);
     if (call.kind === 'found' || call.kind === 'air-found' || call.kind === 'gave-up') this.toldLost = false;
     this.waitSec = radio.againSec;
-    this.pending = { ...call, order: call.id < 0 ? null : world.requireComponent(call.id, PoliceBrainComponent).order, leftSec: radio.answerSec };
+    this.pending = !POLICE_RADIO.lines[call.kind].answer ? null : { ...call, order: call.id < 0 ? null : world.requireComponent(call.id, PoliceBrainComponent).order, leftSec: radio.answerSec };
     this.speak(world, call, 'call');
   }
 
@@ -118,7 +126,7 @@ export class PoliceRadioSystem extends System {
     if (news instanceof PoliceOrderEvent) {
       const { why, entity: id, to } = news;
       if (why === 'called' || why === 'brought') return { kind: 'sent', id, place: seenAt(s) };
-      if (why === 'special') return { kind: 'special', id, place: seenAt(s) };
+      if (why === 'special') return this.clockSec - (this.calledAt.get(id) ?? -Infinity) < s.tuning.radio.sameCarSec ? null : { kind: 'special', id, place: seenAt(s) };
       return (why === 'block' || why === 'block-known') && to ? { kind: why, id, place: to } : null;
     }
     const { kind, at, unit } = news;

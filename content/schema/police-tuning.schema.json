@@ -290,6 +290,16 @@
           "minimum": 0,
           "description": "a call is answered after this long, s"
         },
+        "lostAgainSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "once they said that they see the player again, no word of having lost them for this long, s"
+        },
+        "sameCarSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "the call for the same special car is not heard again for this long, s"
+        },
         "linesPerMin": {
           "type": "integer",
           "minimum": 2,
@@ -306,6 +316,8 @@
         "lostSec",
         "againSec",
         "answerSec",
+        "lostAgainSec",
+        "sameCarSec",
         "linesPerMin",
         "spottedAgainSec"
       ],
@@ -1994,6 +2006,16 @@
                 "type": "number",
                 "minimum": 0,
                 "description": "a call is answered after this long, s"
+              },
+              "lostAgainSec": {
+                "type": "number",
+                "minimum": 0,
+                "description": "once they said that they see the player again, no word of having lost them for this long, s"
+              },
+              "sameCarSec": {
+                "type": "number",
+                "minimum": 0,
+                "description": "the call for the same special car is not heard again for this long, s"
               },
               "linesPerMin": {
                 "type": "integer",

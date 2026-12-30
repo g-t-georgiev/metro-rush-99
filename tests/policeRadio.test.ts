@@ -54,6 +54,32 @@ describe('what the police say over the radio', () => {
     expect(listen(2, send)).toEqual(['sent']);
   });
 
+  test('the same special car once in a while only, however often it is brought', () => {
+    const { listen, control, world, cop } = setup();
+    const bring = (): void => {
+      control.release(world, cop, 'lost');
+      control.order(world, cop, 'chase', 'special');
+    };
+    expect(listen(RADIO.sameCarSec - 1, bring)).toEqual(['special']);
+    expect(listen(2, bring)).toEqual(['special']);
+  });
+
+  test('not that they lost the player right after they found them, unless it lasts', () => {
+    const { state, listen, world, cop, control } = setup();
+    state.step.cops = [cop];
+    state.anyChasing = true;
+    control.order(world, cop, 'chase', 'seen');
+    world.requireComponent(cop, PoliceBrainComponent).seesPlayer = true;
+    const lose = (sec: number) => Object.assign(state, { searching: true, hiddenSec: sec });
+    lose(RADIO.lostSec + 1);
+    expect(listen(1)).toEqual(['lost']);
+    state.searching = false;
+    expect(listen(1)).toEqual(['found']);
+    lose(RADIO.lostSec + 1);
+    expect(listen(RADIO.lostAgainSec - 2)).toEqual([]);
+    expect(listen(3)).toEqual(['lost']);
+  });
+
   test('a roadblock at once, whatever was said before', () => {
     const { listen, send, block } = setup();
     send();
@@ -134,6 +160,12 @@ describe('the answer', () => {
       change(s);
       expect(s.hear(5)).toEqual([]);
     }
+  });
+
+  test('is not waited for after a line that has none', () => {
+    const { hear, control, world, cop } = setup();
+    control.report(world, 'wrecked', vec3.create(), cop);
+    expect(parts(hear(5))).toEqual(['wrecked call']);
   });
 
   test('gives way to a call that matters more', () => {

@@ -91,7 +91,7 @@ import { AgentCrashEvent, AgentPropSmashEvent, HonkEvent, PoliceRadioEvent, Poli
 import { PEOPLE_TUNING } from '@metro/sim/game/content/peopleTuning';
 import { honkVolume } from '@metro/sim/game/honkRules';
 import { placeNamed, PoliceRadioTalk } from './policeRadio';
-import { POLICE_RADIO } from './content/policeRadio';
+import { POLICE_RADIO } from '@metro/sim/game/content/policeRadio';
 import { StreetNames } from '@metro/sim/game/streetNames';
 import { playerSmoke, policeSmoke, replayWreckSmoke, REWIND_PACE, rewindSmoke } from './damageSmoke';
 import { collectWorldSounds, musicIntensity } from './worldSounds';

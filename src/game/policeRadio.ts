@@ -1,6 +1,6 @@
 import type { PoliceRadio, RadioLine } from '@metro/content';
 import type { PoliceRadioEvent, RadioPlace } from '@metro/sim/ecs/events';
-import { briefStreet, placeWords, type StreetNames } from '@metro/sim/game/streetNames';
+import { placeWords, type StreetNames, streetWords } from '@metro/sim/game/streetNames';
 
 /** Distances are said to the nearest this many meters. */
 const ROUND_M = 50;
@@ -105,7 +105,7 @@ export class PoliceRadioTalk {
     const heading = headingOf(unit);
     if (!unit || !heading) return [];
     const at = this.streets.placeAt(unit.x, unit.y, unit.z, 0);
-    return at?.kind === 'on' ? [`${heading} on ${briefStreet(at.street)}`, heading] : [heading];
+    return at?.kind === 'on' ? [`${heading} on ${streetWords(at.street, true)}`, heading] : [heading];
   }
 }
 

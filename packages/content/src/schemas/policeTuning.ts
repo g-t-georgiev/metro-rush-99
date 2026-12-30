@@ -89,6 +89,8 @@ const sections = {
       lostSec: NonNegative.describe('they say they lost the player after this long out of sight, s'),
       againSec: NonNegative.describe('at least this long between two calls that can wait, like one more car being sent, s'),
       answerSec: NonNegative.describe('a call is answered after this long, s'),
+      lostAgainSec: NonNegative.describe('once they said that they see the player again, no word of having lost them for this long, s'),
+      sameCarSec: NonNegative.describe('the call for the same special car is not heard again for this long, s'),
       linesPerMin: z.number().int().min(2).describe('never more lines than this in a minute, answers included'),
       spottedAgainSec: NonNegative.describe('a chase that begins this soon after the last one is no news: no sign that they spotted the player, s'),
     })

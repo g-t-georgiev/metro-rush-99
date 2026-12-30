@@ -25,6 +25,11 @@ export function briefStreet(said: string): string {
   return /^(North|South|East|West|Park|Lake|Upper|Lower|Main|State|Grand|Canal|Bridge|River|Union|Water)$/i.test(brief) ? said : brief;
 }
 
+/** A street's said name in a sentence: a freeway has its article, "the Harbor Freeway". */
+export function streetWords(said: string, brief = false): string {
+  return /(Freeway|Expressway)$/i.test(said) ? `the ${said}` : brief ? briefStreet(said) : said;
+}
+
 /** Where a place is: on a street near where another crosses it, right at a crossing, or, off the named streets, near one. Names are as said. */
 export type StreetPlace =
   | { kind: 'on'; street: string; near: string | null }
@@ -120,7 +125,7 @@ export class StreetNames {
 
 /** That place in words that follow a verb: "on Spring Street near 5th Street"; brief: "on Spring near 5th". */
 export function placeWords(place: Readonly<StreetPlace>, brief = false): string {
-  const say = (street: string): string => (brief ? briefStreet(street) : street);
+  const say = (street: string): string => streetWords(street, brief);
   if (place.kind === 'on') return `on ${say(place.street)}${place.near ? ` near ${say(place.near)}` : ''}`;
   return `${place.kind} ${place.streets.map(say).join(' and ')}`;
 }

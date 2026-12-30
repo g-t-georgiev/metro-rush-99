@@ -1,5 +1,5 @@
 import { ContentFormat, type PoliceRadio } from '@metro/content';
-import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
+import { GAME_CONTENT } from './catalog';
 
 function load(): PoliceRadio {
   const radio = GAME_CONTENT.get(ContentFormat.PoliceRadio, 'default');

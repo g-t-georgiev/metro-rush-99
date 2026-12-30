@@ -11,7 +11,7 @@
     "seen": {
       "call": {
         "by": "unit",
-        "say": ["In pursuit {place}, {heading}.", "Got a runner {place}. I'm on them.", "Chase is on {place}, {heading}."],
+        "say": ["In pursuit {place}, {heading}.", "Got a runner {place}. I'm on them.", "New chase {place}, {heading}."],
         "plain": ["In pursuit. They're not stopping.", "Got a runner. I'm on them."]
       },
       "answer": {"by": "dispatch", "say": ["Copy, {unit}. Stay with them.", "Copy that, {unit}. Keep us posted.", "Got it, {unit}. You have the lead."]}

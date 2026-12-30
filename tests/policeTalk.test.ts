@@ -5,7 +5,7 @@ import { bakeLevel } from '@metro/sim/game/cityBake';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { getLevel } from '@metro/sim/game/content/levels';
 import { StreetNames } from '@metro/sim/game/streetNames';
-import { POLICE_RADIO } from '../src/game/content/policeRadio';
+import { POLICE_RADIO } from '@metro/sim/game/content/policeRadio';
 import { compassOf, PoliceRadioTalk } from '../src/game/policeRadio';
 import { northOnRim, projectToRadar } from '../src/ui/minimap/radarMath';
 
@@ -51,6 +51,12 @@ describe('the words of the police radio', () => {
     for (const line of far) expect(line).not.toMatch(/close|corner/);
     // And nobody speaks for a car that is not there.
     expect(all(TOWN, event('lost', 'call', { unit: null }))).toEqual(new Set());
+  });
+
+  test('a freeway has its article', () => {
+    const road = new StreetNames({ nodes: [{ id: 0, x: -200, z: 0 }, { id: 1, x: 200, z: 0 }] as never, edges: [{ a: 0, b: 1, name: 'Harbor Freeway', halfWidth: 8 }] as never });
+    expect(all(road, event('lost', 'call', { place: { x: 0, y: 0, z: 0 } }))).toContain('Unit 12: I lost them on the Harbor Freeway.');
+    expect(all(road, event('sent', 'answer', { place: { x: 900, y: 0, z: 0 } }))).toContain('Unit 12: Copy, heading west on the Harbor Freeway.');
   });
 
   test('do not repeat a wording at once', () => {
