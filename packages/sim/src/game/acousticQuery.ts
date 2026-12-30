@@ -1,7 +1,7 @@
 import { clamp, Vec3 } from '../engine/math';
 import { StaticCollider } from '../engine/physics';
 import type { CitySim } from './citySim';
-import { distanceToEdge, edgeHeightAt } from './roadNetwork';
+import { type CityRoadEdge, type EdgeBand, distanceToEdge, edgeHeightAt, edgesNear } from './roadNetwork';
 
 export type AcousticZoneKind = 'open' | 'canyon' | 'bridge' | 'tunnel';
 
@@ -19,6 +19,18 @@ export interface AcousticEnvironmentState {
 
 const colliderScratch: StaticCollider[] = [];
 
+/** A raised road as wide as it is heard overhead, for `edgesNear`: a city has thousands, and this is asked in every step. */
+interface OverheadBand extends EdgeBand {
+  deck: CityRoadEdge;
+}
+const overheadBands = new WeakMap<readonly CityRoadEdge[], readonly OverheadBand[]>();
+
+function bandsOf(decks: readonly CityRoadEdge[]): readonly OverheadBand[] {
+  let bands = overheadBands.get(decks);
+  if (!bands) overheadBands.set(decks, (bands = decks.map((deck) => ({ a: deck.a, b: deck.b, halfWidth: Math.max(8, deck.halfWidth + 2.5), deck }))));
+  return bands;
+}
+
 /**
  * Queries city geometry (elevated freeway decks overhead, water/canal bridges,
  * and flanking tall buildings) to classify acoustic reflections for tunnels,
@@ -32,14 +44,12 @@ export function queryAcousticSpace(
   const { bake, spatialGrid } = city;
 
   // 1. Check overhead elevated decks / overpasses (tunnel / underpass reverb).
-  const decks = bake.deckEdges;
   const roadNodes = bake.roadGraph?.nodes ?? [];
   if (roadNodes.length > 0) {
-    for (let i = 0; i < decks.length; i++) {
-      const edge = decks[i];
-      const deckY = edgeHeightAt(roadNodes, edge, pos.x, pos.z);
+    for (const band of edgesNear(roadNodes, bandsOf(bake.deckEdges), pos.x, pos.z)) {
+      const deckY = edgeHeightAt(roadNodes, band.deck, pos.x, pos.z);
       if (deckY <= pos.y + 1.8) continue;
-      if (distanceToEdge(roadNodes, edge, pos.x, pos.z) <= Math.max(8, edge.halfWidth + 2.5)) {
+      if (distanceToEdge(roadNodes, band, pos.x, pos.z) <= band.halfWidth) {
         const clearance = clamp((deckY - pos.y) / 14, 0.2, 1);
         return {
           kind: 'tunnel',
