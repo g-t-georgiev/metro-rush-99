@@ -9,6 +9,7 @@ import { CAMERA_MODES, CameraMode } from '../chaseCamera';
 import { DEFAULT_STATION_ID, nextStationId } from '../content/stations';
 
 export type HeadlightsMode = 'auto' | 'on' | 'off';
+export const HEADLIGHTS_MODES: readonly HeadlightsMode[] = ['auto', 'on', 'off'];
 
 /** Mixer volumes, 0..1 per channel. */
 export type MixerVolumes = Record<MixerChannel, number>;

@@ -36,7 +36,7 @@ import { ParticleSystem, WeatherMode } from '../engine/particles';
 import { SmokePuffs, type SmokeWake } from '../engine/smoke';
 import { DecalRingBuffer } from '../engine/decalRingBuffer';
 import type { TextureMipStreamer } from '../engine/mipStreamer';
-import { DetachablePartKey, RaycastVehicle, VehicleStateSnapshot, VehicleTuning } from '@metro/sim/engine/physics';
+import { DetachablePartKey, RaycastVehicle, type TransmissionMode, VehicleStateSnapshot, VehicleTuning } from '@metro/sim/engine/physics';
 import { GPUMesh, GraphicsQuality, RenderItem, TimeOfDay, WebGL2Renderer } from '../engine/renderer';
 import type { Steps } from '@metro/sim/engine/steps';
 import { Camera, TransformNode } from '@metro/sim/engine/scene';
@@ -106,6 +106,7 @@ import { GasPreference } from './services/GasPreference';
 import { SignalPreference } from './services/SignalPreference';
 import { FrameMeter } from './frameMeter';
 import { FrameReadoutPreference } from './services/FrameReadoutPreference';
+import { PlaySettingsPreference } from './services/PlaySettingsPreference';
 import { SpottedPreference } from './services/SpottedPreference';
 import { PlayerSignalSystem } from '../ecs/playerSignalSystem';
 import { DifficultyPreference } from './services/DifficultyPreference';
@@ -712,6 +713,9 @@ export class GameWorld {
       .addRenderSystem(this.renderSystem);
 
     this.chaseCam.snapToVehicle(this.camera, this.vehicle);
+    const { gearbox, ...playSettings } = this.playSettingsPreference.load();
+    this.gearbox = gearbox;
+    this.vehicle.transmissionMode = gearbox;
     this.settings = new SettingsService({
       renderer: this.renderer,
       vehicle: this.vehicle,
@@ -727,7 +731,7 @@ export class GameWorld {
       },
       onAudioChanged: (s) => this.audioPreference.save(s),
       onResolutionChanged: () => this.handleResize(),
-    }, { ...DEFAULT_SETTINGS, ...this.audioPreference.load(), rearViewMirror: this.loadMirrorPreference(), signalMode: this.signalPreference.load(), touchGas: this.gasPreference.load(), spottedSiren: this.spottedPreference.load(), frameReadout: this.frameReadoutPreference.load(window.location.search) });
+    }, { ...DEFAULT_SETTINGS, ...playSettings, ...this.audioPreference.load(), rearViewMirror: this.loadMirrorPreference(), signalMode: this.signalPreference.load(), touchGas: this.gasPreference.load(), spottedSiren: this.spottedPreference.load(), frameReadout: this.frameReadoutPreference.load(window.location.search) });
     this.meterFrames(this.settings.get().frameReadout);
 
     this.sim.setDifficulty(this.difficultyPreference.load());
@@ -1028,6 +1032,7 @@ export class GameWorld {
 
   public cycleHeadlights(): void {
     this.settings.cycleHeadlights();
+    this.keepPlaySettings();
   }
 
   public setDifficulty(diff: DifficultyTier): void {
@@ -1048,7 +1053,9 @@ export class GameWorld {
     const next = this.vehicle.transmissionMode === 'auto' ? 'manual' : 'auto';
     if (next === 'auto') this.sim.stickShiftMode = false;
     this.vehicle.transmissionMode = next;
+    this.gearbox = next;
     this.vehicle.manualGear = 1;
+    this.keepPlaySettings();
     this.emitTelemetry();
   }
 
@@ -1067,6 +1074,7 @@ export class GameWorld {
 
   public toggleWideFov(): void {
     this.settings.toggleWideFov();
+    this.keepPlaySettings();
   }
 
   public toggleRearViewMirror(): void {
@@ -1122,6 +1130,11 @@ export class GameWorld {
 
   public setGraphicsQuality(quality: GraphicsQuality): void {
     this.settings.setGraphicsQuality(quality);
+    this.keepPlaySettings();
+  }
+
+  private keepPlaySettings(): void {
+    this.playSettingsPreference.save({ ...this.settings.get(), gearbox: this.gearbox });
   }
 
   public toggleMuteAudio(): void {
@@ -1165,6 +1178,9 @@ export class GameWorld {
   private unsubscribeAnnouncer: (() => void) | null = null;
   private announcedAt = performance.now();
   private readonly signalPreference = new SignalPreference();
+  private readonly playSettingsPreference = new PlaySettingsPreference();
+  /** The player's own choice: a stick shift event has the car in manual without it. */
+  private gearbox: TransmissionMode;
   private readonly gasPreference = new GasPreference();
   private readonly spottedPreference = new SpottedPreference();
   private readonly frameReadoutPreference = new FrameReadoutPreference();
@@ -2058,10 +2074,12 @@ export class GameWorld {
 
   public cycleCamera(): void {
     this.settings.cycleCamera();
+    this.keepPlaySettings();
   }
 
   public toggleRetroMode(): void {
     this.settings.toggleRetroMode();
+    this.keepPlaySettings();
   }
 
   public toggleFog(): void {

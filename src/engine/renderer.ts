@@ -248,7 +248,7 @@ export class WebGL2Renderer {
   public lastTriangles = 0;
   public lastCulledCount = 0;
 
-  private quality: GraphicsQuality = 'high';
+  private quality: GraphicsQuality;
   private readonly shadowMap: ShadowMap;
   private readonly shadowFrustum = createShadowFrustum();
   private readonly shadowCenter = { x: 0, y: 0, z: 0 };
@@ -275,8 +275,9 @@ export class WebGL2Renderer {
   private readonly passVehicle: RenderItem[] = [];
   private readonly passTransparent: Array<{ item: RenderItem; distSq: number }> = [];
 
-  constructor(canvas: HTMLCanvasElement, programs: ProgramSet = startRendererPrograms(canvas)) {
+  constructor(canvas: HTMLCanvasElement, programs: ProgramSet = startRendererPrograms(canvas), quality: GraphicsQuality = 'high') {
     this.canvas = canvas;
+    this.quality = quality;
     const gl = sceneContext(canvas);
     this.gl = gl;
     this.gpu = new GpuResourceTracker(gl);

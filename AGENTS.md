@@ -251,6 +251,8 @@ skill says something else, these rules win:
   client passes an `AgentDresser` from `agentVisuals.ts` that adds meshes,
   shadows and engine voices), services
   (`services/SettingsService.ts` for world/presentation settings,
+  `services/PlaySettingsPreference.ts` for those remembered on the device: quality,
+  camera, lights, wide view, low-res and gearbox,
   `services/ProgressionService.ts` for garage unlocks), the HUD snapshot
   builder (`telemetry.ts`), the browser client (`gameWorld.ts`: wraps a
   `Simulation` with renderer, camera, particles, audio, input and network),
