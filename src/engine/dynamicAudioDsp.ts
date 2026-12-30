@@ -1,5 +1,6 @@
 import { SurfaceMaterialID } from '@metro/content';
 import { clamp } from '@metro/sim/engine/math';
+import { Plug, type RestRules } from './audioNodes';
 import type { AcousticEnvironmentState } from '@metro/sim/game/acousticQuery';
 
 export type EngineCharacterId =
@@ -590,6 +591,11 @@ export function hasFullWebAudioDsp(ctx: AudioContext): boolean {
   );
 }
 
+/** How long the echo between walls is where nobody says, s. */
+const HALL_SEC = 0.85;
+
+const gravel = (loose: number, wet: number): number => loose + wet * 0.65;
+
 function makeSoftClipCurve(amount = 3.5): Float32Array<ArrayBuffer> {
   const n = 256;
   const curve = new Float32Array(new ArrayBuffer(n * 4));
@@ -662,6 +668,14 @@ export class DynamicAudioGraph {
   private readonly gravelGainL: GainNode;
   private readonly gravelGainR: GainNode;
 
+  /** What is mostly silent, and how loud it is now. */
+  private readonly resting: Array<{ plug: Plug; now: () => number }> = [];
+  private readonly hallPlug: Plug | null = null;
+  private readonly hallFrom: number;
+  private turboLevel = 0;
+  private whineLevel = 0;
+  private wheels: Readonly<PerWheelAcousticMix> = createEmptyWheelMix();
+
   private disposed = false;
 
   constructor(
@@ -669,7 +683,9 @@ export class DynamicAudioGraph {
     enginesBus: AudioNode,
     sfxBus: AudioNode,
     random: () => number = Math.random,
+    { rest, hall }: Readonly<{ rest?: Readonly<RestRules>; hall?: { sec: number; from: number } }> = {},
   ) {
+    this.hallFrom = hall?.from ?? 0;
     this.engineShaper = ctx.createWaveShaper();
     this.engineShaper.curve = makeSoftClipCurve(2.8);
     this.engineShaper.oversample = 'none';
@@ -694,7 +710,7 @@ export class DynamicAudioGraph {
     this.reverbDampFilter.frequency.value = 3400;
 
     this.convolver = ctx.createConvolver();
-    this.convolver.buffer = buildImpulseResponse(ctx, 0.85, random);
+    this.convolver.buffer = buildImpulseResponse(ctx, hall?.sec ?? HALL_SEC, random);
     this.reverbWet = ctx.createGain();
     this.reverbWet.gain.value = 0.04;
 
@@ -713,6 +729,7 @@ export class DynamicAudioGraph {
     this.engineFilter.connect(this.convolver);
     this.convolver.connect(this.reverbWet);
     this.reverbWet.connect(enginesBus);
+    if (rest) this.hallPlug = new Plug(this.engineFilter, this.convolver, rest);
 
     this.nodes.push(
       this.engineShaper,
@@ -749,6 +766,7 @@ export class DynamicAudioGraph {
     this.turboGain.gain.value = 0;
     this.turboOsc.connect(this.turboGain);
     this.turboGain.connect(this.engineFilter);
+    if (rest) this.resting.push({ plug: new Plug(this.turboGain, this.engineFilter, rest), now: () => this.turboLevel });
     this.turboOsc.start();
     this.sources.push(this.turboOsc);
     this.nodes.push(this.turboOsc, this.turboGain);
@@ -760,13 +778,14 @@ export class DynamicAudioGraph {
     this.whineGain.gain.value = 0;
     this.whineOsc.connect(this.whineGain);
     this.whineGain.connect(enginesBus);
+    if (rest) this.resting.push({ plug: new Plug(this.whineGain, enginesBus, rest), now: () => this.whineLevel });
     this.whineOsc.start();
     this.sources.push(this.whineOsc);
     this.nodes.push(this.whineOsc, this.whineGain);
 
     // Stereo L/R per-wheel tire & gravel/wet channels
     const gravelBuf = buildGravelNoiseBuffer(ctx, random);
-    const setupStereoLayer = (pan: number, filterType: BiquadFilterType, freq: number, q: number): GainNode => {
+    const setupStereoLayer = (pan: number, filterType: BiquadFilterType, freq: number, q: number, now: () => number): GainNode => {
       const src = ctx.createBufferSource();
       src.buffer = gravelBuf;
       src.loop = true;
@@ -783,16 +802,17 @@ export class DynamicAudioGraph {
       filter.connect(gain);
       gain.connect(panner);
       panner.connect(sfxBus);
+      if (rest) this.resting.push({ plug: new Plug(panner, sfxBus, rest), now });
       src.start();
       this.sources.push(src);
       this.nodes.push(src, filter, gain, panner);
       return gain;
     };
 
-    this.screechGainL = setupStereoLayer(-0.78, 'bandpass', 1550, 3.2);
-    this.screechGainR = setupStereoLayer(0.78, 'bandpass', 1550, 3.2);
-    this.gravelGainL = setupStereoLayer(-0.75, 'bandpass', 920, 0.9);
-    this.gravelGainR = setupStereoLayer(0.75, 'bandpass', 920, 0.9);
+    this.screechGainL = setupStereoLayer(-0.78, 'bandpass', 1550, 3.2, () => this.wheels.screechLeft);
+    this.screechGainR = setupStereoLayer(0.78, 'bandpass', 1550, 3.2, () => this.wheels.screechRight);
+    this.gravelGainL = setupStereoLayer(-0.75, 'bandpass', 920, 0.9, () => gravel(this.wheels.gravelLeft, this.wheels.wetLeft));
+    this.gravelGainR = setupStereoLayer(0.75, 'bandpass', 920, 0.9, () => gravel(this.wheels.gravelRight, this.wheels.wetRight));
   }
 
   public get activeSourceCount(): number {
@@ -832,12 +852,19 @@ export class DynamicAudioGraph {
     this.reverbDampFilter.frequency.setTargetAtTime(acoustics.dampingHz, t, 0.08);
     this.delayNode.delayTime.setTargetAtTime(clamp(acoustics.earlyDelayMs / 1000, 0.01, 0.2), t, 0.06);
     this.delayWet.gain.setTargetAtTime(acoustics.reverbWet * 0.55, t, 0.08);
-    this.reverbWet.gain.setTargetAtTime(acoustics.reverbWet, t, 0.08);
+    const hall = acoustics.reverbWet >= this.hallFrom ? acoustics.reverbWet : 0;
+    this.reverbWet.gain.setTargetAtTime(hall, t, 0.08);
 
     this.screechGainL.gain.setTargetAtTime(wheelMix.screechLeft * 0.055, t, 0.035);
     this.screechGainR.gain.setTargetAtTime(wheelMix.screechRight * 0.055, t, 0.035);
-    this.gravelGainL.gain.setTargetAtTime((wheelMix.gravelLeft + wheelMix.wetLeft * 0.65) * 0.085, t, 0.04);
-    this.gravelGainR.gain.setTargetAtTime((wheelMix.gravelRight + wheelMix.wetRight * 0.65) * 0.085, t, 0.04);
+    this.gravelGainL.gain.setTargetAtTime(gravel(wheelMix.gravelLeft, wheelMix.wetLeft) * 0.085, t, 0.04);
+    this.gravelGainR.gain.setTargetAtTime(gravel(wheelMix.gravelRight, wheelMix.wetRight) * 0.085, t, 0.04);
+
+    this.hallPlug?.level(hall, t);
+    this.turboLevel = mix.turboWhistleGain;
+    this.whineLevel = mix.drivetrainWhineGain;
+    this.wheels = wheelMix;
+    for (const { plug, now } of this.resting) plug.level(now(), t);
   }
 
   public dispose(): void {

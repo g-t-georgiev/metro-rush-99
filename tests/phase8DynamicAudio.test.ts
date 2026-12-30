@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { soundCosts } from '../src/game/content/mixer';
 import { AudioEngine } from '../src/engine/audio';
 import {
   computeMultiRpmBandWeights,
@@ -39,8 +40,8 @@ class DspNode {
     this.outputs.push(next);
     return next;
   }
-  disconnect() {
-    this.outputs = [];
+  disconnect(from?: DspNode) {
+    this.outputs = from ? this.outputs.filter((n) => n !== from) : [];
     this.disconnected = true;
   }
 }
@@ -583,5 +584,29 @@ describe('Phase 8 — Dynamic Multi-RPM Engine Audio, Overrun & Per-Wheel Acoust
     expect(ctx.convolvers[0].disconnected).toBe(true);
     expect(ctx.shapers[0].disconnected).toBe(true);
     expect(ctx.delays[0].disconnected).toBe(true);
+  });
+
+  test('the echo and the silent parts are out of the mixer in an open street, and back in a tunnel or a slide', () => {
+    const ctx = new FullWebAudioMockContext();
+    const audio = new AudioEngine(themeSoundResolver(getTheme('metro-1999')), {
+      createContext: () => ctx as unknown as AudioContext,
+      random: () => 0.42,
+      ...soundCosts(true),
+    });
+    audio.unlock();
+    const drive = (kind: 'open' | 'tunnel', reverbWet: number, slip: number) => {
+      const wheels: WheelAudioSample[] = [true, false].map((isLeft) => ({ grounded: true, isFront: true, isLeft, slipRatio: slip, slipAngleRad: slip, normalLoadN: 3400, surfaceId: 'dry_asphalt' }));
+      for (let f = 0; f < 90; f++) {
+        ctx.currentTime += 1 / 60;
+        audio.update({ engine: 'engine.car', rpm: 0.4, throttle: 0.4, speedMs: 20, skidding: slip > 0.5, surface: 'asphalt', grounded: true, dt: 1 / 60, acoustics: { kind, reverbWet, earlyDelayMs: 30, dampingHz: 3000, wallDensity: 0 }, wheelTelemetry: wheels });
+        audio.applyMix();
+      }
+      // Panned layers: the wheels' four.
+      return { hall: !ctx.shapers[0].outputs[0].outputs.every((n) => n !== ctx.convolvers[0]), layers: ctx.stereoPanners.slice(0, 4).filter((p) => p.outputs.length > 0).length };
+    };
+    expect(drive('open', 0.04, 0)).toEqual({ hall: false, layers: 0 });
+    expect(drive('tunnel', 0.5, 0.9)).toEqual({ hall: true, layers: 2 });
+    expect(drive('open', 0.04, 0)).toEqual({ hall: false, layers: 0 });
+    audio.dispose();
   });
 });

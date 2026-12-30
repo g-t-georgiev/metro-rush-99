@@ -1,0 +1,140 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "format": {
+      "type": "string",
+      "const": "metro-rush/mixer"
+    },
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+    },
+    "devices": {
+      "type": "object",
+      "properties": {
+        "phone": {
+          "type": "object",
+          "properties": {
+            "bufferSec": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 0.15,
+              "description": "how much sound is kept ready, s: with too little a busy device leaves gaps, and all sounds come later by this much; 0 is the least the browser can do"
+            },
+            "musicAheadSec": {
+              "type": "number",
+              "minimum": 0.1,
+              "maximum": 1,
+              "description": "how far ahead the radio plans its notes, s: a picture that takes longer, plus the sound kept ready, makes them late"
+            },
+            "hallSec": {
+              "type": "number",
+              "minimum": 0.1,
+              "maximum": 2,
+              "description": "how long the engine echoes between walls, s; longer costs more"
+            },
+            "hallFrom": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "echoes weaker than this are left out, as they cost as much as strong ones; an open street has 0.04, one between tall buildings 0.16 to 0.3, a tunnel up to 0.56"
+            },
+            "announcerVolume": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "how loud the announcer is until the player sets it; the device makes that voice itself, which takes a phone's power from the game"
+            }
+          },
+          "required": [
+            "bufferSec",
+            "musicAheadSec",
+            "hallSec",
+            "hallFrom",
+            "announcerVolume"
+          ],
+          "additionalProperties": false
+        },
+        "others": {
+          "type": "object",
+          "properties": {
+            "bufferSec": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 0.15,
+              "description": "how much sound is kept ready, s: with too little a busy device leaves gaps, and all sounds come later by this much; 0 is the least the browser can do"
+            },
+            "musicAheadSec": {
+              "type": "number",
+              "minimum": 0.1,
+              "maximum": 1,
+              "description": "how far ahead the radio plans its notes, s: a picture that takes longer, plus the sound kept ready, makes them late"
+            },
+            "hallSec": {
+              "type": "number",
+              "minimum": 0.1,
+              "maximum": 2,
+              "description": "how long the engine echoes between walls, s; longer costs more"
+            },
+            "hallFrom": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "echoes weaker than this are left out, as they cost as much as strong ones; an open street has 0.04, one between tall buildings 0.16 to 0.3, a tunnel up to 0.56"
+            },
+            "announcerVolume": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "how loud the announcer is until the player sets it; the device makes that voice itself, which takes a phone's power from the game"
+            }
+          },
+          "required": [
+            "bufferSec",
+            "musicAheadSec",
+            "hallSec",
+            "hallFrom",
+            "announcerVolume"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "phone",
+        "others"
+      ],
+      "additionalProperties": false
+    },
+    "silentBelow": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 0.02,
+      "description": "a loop at this level or less counts as silent, 0..1"
+    },
+    "restSec": {
+      "type": "number",
+      "minimum": 0.3,
+      "maximum": 10,
+      "description": "one that was silent for so long is taken out of the mixer until it is heard again; long enough for it to fade out"
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "id",
+    "devices",
+    "silentBelow",
+    "restSec"
+  ],
+  "additionalProperties": false,
+  "title": "metro-rush/mixer"
+}
