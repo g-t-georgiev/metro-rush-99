@@ -46,6 +46,8 @@ import { GpuTimer } from '../engine/gpuTimer';
 import { FIXED_DT, FixedTimestepLoop } from '../engine/time';
 import { VIBRATION } from './content/vibration';
 import { SHARPNESS } from './content/sharpness';
+import { isPhone } from '../config/device';
+import { soundCosts } from './content/mixer';
 import { CATCH_UP } from './content/catchUp';
 import type { GameEvents } from './events/gameEvents';
 import { RealtimeClient } from '../network/RealtimeClient';
@@ -341,7 +343,7 @@ export class GameWorld {
       city: this.city,
     } = parts);
 
-    this.audio = new AudioEngine(themeSoundResolver(theme));
+    this.audio = new AudioEngine(themeSoundResolver(theme), soundCosts(isPhone()));
     this.particles = new ParticleSystem(this.renderer, this.textures.white, 260);
     this.decals = new DecalRingBuffer(this.renderer, this.textures.white, 240);
     this.input = new GameInputController();

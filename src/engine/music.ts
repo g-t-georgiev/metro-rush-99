@@ -131,6 +131,7 @@ export class MusicPlayer {
     private readonly ctx: BaseAudioContext,
     out: AudioNode,
     private readonly random: () => number = Math.random,
+    private readonly aheadSec: number = LOOKAHEAD_S,
   ) {
     this.filter = ctx.createBiquadFilter();
     this.filter.type = 'lowpass';
@@ -187,7 +188,7 @@ export class MusicPlayer {
     // After a stall (hidden tab), pick up from now instead of playing the backlog.
     if (p.nextTime < now - 0.25) p.nextTime = now + 0.05;
     const step = stepSeconds(p.station);
-    while (p.nextTime < now + LOOKAHEAD_S) {
+    while (p.nextTime < now + this.aheadSec) {
       const swing = p.nextStep % 2 === 1 ? p.station.swing * step : 0;
       for (const note of notesForStep(p.station, p.nextStep, p.nextTime + swing, step, this.intensity, p.hits)) {
         this.playNote(p, note);

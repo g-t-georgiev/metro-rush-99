@@ -142,6 +142,12 @@ export interface AudioEngineOptions extends SoundPlayerOptions {
   createContext?: () => AudioContext | null;
   /** Enables or forces the Phase 8 Web Audio DSP graph when supported (default: auto-detect context nodes). */
   enableDynamicDsp?: boolean;
+  /** How much sound the browser keeps ready, s; left out: the least it can do. */
+  bufferSec?: number;
+  /** How far ahead the radio plans its notes, s. */
+  musicAheadSec?: number;
+  /** The echo between walls; left out: the usual one, all the time. */
+  hall?: { sec: number; from: number };
 }
 
 export interface AudioDspSnapshot {
@@ -231,7 +237,7 @@ export class AudioEngine {
       return;
     }
     try {
-      const ctx = (this.options.createContext ?? defaultContext)();
+      const ctx = (this.options.createContext ?? (() => defaultContext(this.options.bufferSec)))();
       if (!ctx) return;
       this.ctx = ctx;
 
@@ -258,7 +264,7 @@ export class AudioEngine {
       this.wade = this.startLoop(SoundCue.TyreWade, { params: { speed: 0, level: 0 } });
       this.nitro = this.startLoop(SoundCue.Nitro, { params: { level: 0 } });
       this.wind = this.startLoop(SoundCue.Slipstream, { params: { level: 0 } });
-      this.music = new MusicPlayer(ctx, this.buses.get('music') ?? master, this.options.random);
+      this.music = new MusicPlayer(ctx, this.buses.get('music') ?? master, this.options.random, this.options.musicAheadSec);
       this.music.setStation(this.station);
       this.music.setIntensity(this.musicIntensity);
       if (this.options.enableDynamicDsp === true || (this.options.enableDynamicDsp !== false && hasFullWebAudioDsp(ctx))) {
@@ -267,6 +273,7 @@ export class AudioEngine {
           this.buses.get('engines') ?? master,
           this.buses.get('sfx') ?? master,
           this.options.random,
+          this.options,
         );
       }
       this.initialized = true;
@@ -365,17 +372,24 @@ export class AudioEngine {
 
     this.burnNitro(drive.nitro);
     this.wind?.setParam('level', drive.tow ?? 0);
+    this.wind?.heardAt(drive.tow ?? 0);
 
     const levels = surfaceAudioMix(drive);
     const speed = drive.speedMs;
     this.screech?.setParam('level', levels.screech);
+    this.screech?.heardAt(levels.screech);
     this.scuff?.setParam('level', levels.scuff);
+    this.scuff?.heardAt(levels.scuff);
     this.roll?.setParam('speed', speed);
-    this.roll?.setParam('level', Math.max(levels.roll, levels.kerbThump * 0.9));
+    const roll = Math.max(levels.roll, levels.kerbThump * 0.9);
+    this.roll?.setParam('level', roll);
+    this.roll?.heardAt(roll);
     this.dirt?.setParam('speed', speed);
     this.dirt?.setParam('level', levels.dirt);
+    this.dirt?.heardAt(levels.dirt);
     this.wade?.setParam('speed', speed);
     this.wade?.setParam('level', levels.wade);
+    this.wade?.heardAt(levels.wade);
 
     const now = this.ctx?.currentTime ?? 0;
     const dt = drive.dt ?? 1 / 60;
@@ -490,6 +504,7 @@ export class AudioEngine {
     else if (on === false && this.nitroOn) this.playCue(SoundCue.NitroEnd);
     this.nitroOn = !!on;
     this.nitro?.setParam('level', on ? 1 : 0);
+    this.nitro?.heardAt(on ? 1 : 0);
   }
 
   /**
@@ -754,8 +769,8 @@ export function surfaceAudioMix(drive: DriveSound): {
   return { screech, scuff, roll, dirt, wade, kerbThump, scrape };
 }
 
-function defaultContext(): AudioContext | null {
+function defaultContext(bufferSec = 0): AudioContext | null {
   if (typeof window === 'undefined') return null;
   const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-  return AudioCtx ? new AudioCtx() : null;
+  return AudioCtx ? new AudioCtx({ latencyHint: bufferSec > 0 ? bufferSec : 'interactive' }) : null;
 }

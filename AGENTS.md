@@ -92,7 +92,10 @@ skill says something else, these rules win:
   ahead of the audio clock, with an intensity (speed, police chase) that
   switches tracks and opens a filter.
   Whatever starts a sound or a note hands its nodes to `unwireWhenOver` (`audioNodes.ts`), or they pile up in the mixer until a phone's
-  sound breaks up. What steps leave to be seen or heard only (uploads, the listener, the mix) is handed on once a picture, in
+  sound breaks up. A loop that is always there tells how loud it is (`heardAt`, or a `Plug` in `dynamicAudioDsp.ts`): a silent one is
+  unplugged after a while, as a mixer works on silence as hard as on sound. How much sound is kept ready, how far ahead the radio plans,
+  the echo and how loud the announcer starts, on a phone and elsewhere, is `content/catalog/mixer/default.json` (format
+  `metro-rush/mixer`). What steps leave to be seen or heard only (uploads, the listener, the mix) is handed on once a picture, in
   `GameWorld.handOnSteps`, never in a step: a slow phone runs four or more of them for one picture.
   The announcer (`src/game/announcer/`) speaks with the device's own voice (`DeviceSpeaker` in `src/engine/speech.ts`: only
   voices on the device, nothing before the first key or touch). What it says and when is
