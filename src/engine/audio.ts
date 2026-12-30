@@ -509,11 +509,13 @@ export class AudioEngine {
 
   /**
    * Places this step's world loops. A key seen for the first time starts its
-   * sound, one seen before moves, and one missing this step stops.
+   * sound, one seen before moves, and one missing this step stops. Only one
+   * starts a call, as each takes a moment to build; the others follow.
    */
   public updateEmitters(emitters: readonly SoundEmitter[]): void {
     if (!this.initialized) return;
     for (const live of this.emitters.values()) live.seen = false;
+    let started = false;
     for (const e of emitters) {
       let live = this.emitters.get(e.key);
       if (live && live.sound !== e.sound) {
@@ -522,6 +524,8 @@ export class AudioEngine {
         live = undefined;
       }
       if (!live) {
+        if (started) continue;
+        started = true;
         const handle = this.startLoop(e.sound, { position: { x: e.x, y: e.y, z: e.z }, params: e.params, gain: e.gain, spatial: e.spatial });
         if (!handle) continue;
         live = { sound: e.sound, handle, seen: true };

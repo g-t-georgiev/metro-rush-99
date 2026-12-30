@@ -82,7 +82,7 @@ import {
 } from './components';
 import { AgentImpactEvent, HonkEvent } from './events';
 import { reentryExit } from '../game/edgeExits';
-import { backToLane, shouldTurnAbout } from '../game/laneKeeping';
+import { backToLane, noseToNose, shouldTurnAbout } from '../game/laneKeeping';
 import { TownExits } from '../game/townExits';
 import { isTrafficNode, patrolWays, trafficWays } from '../game/oneWay';
 import { laneFor, laneToJoin, START_STREET_M } from '../game/lanes';
@@ -1181,7 +1181,14 @@ export class TrafficAISystem extends System {
       const over = brain.yieldWait > 0 ? 0 : brain.yieldOffset;
       const isPullingOut = brain.swerveTimer > 0 || Math.abs(over) > 0.05;
       const back = isPullingOut || brain.dodging ? null : backToLane(edge, curNode, tgtNode, body.position, profile.lane);
-      if (back) desiredSpeed = Math.min(desiredSpeed, back.speedMs);
+      if (back) {
+        desiredSpeed = Math.min(desiredSpeed, back.speedMs);
+        // Nose to nose with one who has the right of way there: back off for room to swing round.
+        if (kin.reverseSec === 0 && noseToNose(selfObs, this.obstacles, profile.lane.noseM)) {
+          kin.reverseMs = profile.swerve.backMs;
+          kin.reverseSec = this.roomBehind(me.self, profile.swerve.backM) / kin.reverseMs;
+        }
+      }
       const carrotDist = brain.dodging ? Math.max(DODGE_AIM_M, speedNow * DODGE_AIM_SEC) : brain.swerveTimer > 0 ? PASS_AIM_M : isPullingOut ? Math.max(baseCarrot, Math.min(14, segLen - along)) : (back?.aimM ?? baseCarrot);
       const aheadT = clamp(along + Math.max(carrotDist, 2), 2, segLen);
       let steered = false;

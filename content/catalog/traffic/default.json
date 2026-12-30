@@ -17,7 +17,8 @@
   },
   "lane": {
     "returnMs": 8,
-    "returnAimM": 8
+    "returnAimM": 8,
+    "noseM": 1.2
   },
   "gap": {
     "lookAheadM": 22,

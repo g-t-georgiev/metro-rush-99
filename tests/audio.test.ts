@@ -413,6 +413,15 @@ describe('audio engine plays the old sounds from data', () => {
     expect(audio.emitterCount).toBe(0);
   });
 
+  test('of several new world sounds one starts at a time, and all of them do', () => {
+    const { audio } = engineWith('metro-1999');
+    const sirens = [1, 2, 3].map((n) => ({ key: `siren:${n}`, sound: 'siren', x: n, y: 1, z: 0 }));
+    for (const playing of [1, 2, 3, 3]) {
+      audio.updateEmitters(sirens);
+      expect(audio.emitterCount).toBe(playing);
+    }
+  });
+
   test('impact: a bump thuds (clamped loudness, pitch variant, glide and decay)', () => {
     const { ctx, audio } = engineWith('metro-1999', () => 0.25);
     const before = ctx.oscs.length;

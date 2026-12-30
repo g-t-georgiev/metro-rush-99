@@ -19,6 +19,12 @@ export interface RadioWords {
   text: string;
 }
 
+/** What the blanks of a line can be filled with, looked up once for all its wordings. */
+interface Blanks {
+  places?: string[];
+  ways?: string[];
+}
+
 /** The place a call tells of, for the mark on the small map: where a car comes from, a roadblock stands or somebody was seen; null for none. */
 export function placeNamed({ kind, part, unit, place }: Pick<PoliceRadioEvent, 'kind' | 'part' | 'unit' | 'place'>): { x: number; z: number } | null {
   if (part === 'answer') return null;
@@ -47,7 +53,8 @@ export class PoliceRadioTalk {
     const { names, maxChars } = this.radio;
     const unit = e.unit ? this.callSign(e.unit) : '';
     const who = line.by === 'unit' ? unit : names[line.by];
-    const text = this.pick(`${e.kind} ${e.part}`, this.wordings(line, e), (wording) => this.fill(wording, e, unit, from, maxChars - who.length - 2));
+    const blanks: Blanks = {};
+    const text = this.pick(`${e.kind} ${e.part}`, this.wordings(line, e), (wording) => this.fill(wording, e, blanks, unit, from, maxChars - who.length - 2));
     return text === null ? null : { who, text };
   }
 
@@ -78,9 +85,9 @@ export class PoliceRadioTalk {
   }
 
   /** The wording with its blanks filled, the place as exactly as there is room for; null if one of them can't be, or it gets too long. */
-  private fill(wording: string, { unit, place, suspect }: PoliceRadioEvent, sign: string, from: { x: number; z: number }, room: number): string | null {
-    const places = wording.includes('{place}') ? (place ? this.placesFor(place, from) : []) : [''];
-    const ways = wording.includes('{way}') ? this.waysFor(unit) : [''];
+  private fill(wording: string, { unit, place, suspect }: PoliceRadioEvent, blanks: Blanks, sign: string, from: { x: number; z: number }, room: number): string | null {
+    const places = wording.includes('{place}') ? (blanks.places ??= place ? this.placesFor(place, from) : []) : [''];
+    const ways = wording.includes('{way}') ? (blanks.ways ??= this.waysFor(unit)) : [''];
     const heading = wording.includes('{heading}') ? headingOf(suspect) : '';
     if (heading === null || (wording.includes('{unit}') && !sign)) return null;
     for (const at of places) {

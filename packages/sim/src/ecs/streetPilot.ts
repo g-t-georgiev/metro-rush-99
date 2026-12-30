@@ -2,9 +2,10 @@ import type { ECSWorld, EntityId } from '@metro/shared';
 import { clamp, flatLength } from '../engine/math';
 import type { CitySim } from '../game/citySim';
 import { RACER_TUNING } from '../game/content/racerTuning';
+import type { Steps } from '../engine/steps';
 import type { RoutePoint } from '../game/roadRoute';
 import { lateralAt, lineSpeed } from '../sim/lineFollow';
-import { advanceRibbonIndex, buildTrackRibbon, projectOntoRibbon, solveSpeedProfileInto, type TrackRibbon, type TrackSpeedProfile } from '../sim/racingLine';
+import { advanceRibbonIndex, projectOntoRibbon, solveSpeedProfileInto, type TrackRibbon, trackRibbonSteps, type TrackSpeedProfile } from '../sim/racingLine';
 import { RoadCorridor } from '../sim/roadCorridor';
 import type { KinematicBodyComponent, RoamerBrainComponent, SteeringComponent } from './components';
 import { type CarsAbout, type LineOrders, LinePilot } from './linePilot';
@@ -42,6 +43,21 @@ interface StreetLine {
   hint: number;
 }
 
+/** A line that is being worked out, some of it each step. */
+interface LineJob {
+  id: EntityId;
+  route: readonly RoutePoint[];
+  toIndex: number;
+  /** How long the leg is that the racer was on. */
+  legM: number;
+  steps: Steps<TrackRibbon>;
+  ribbon: TrackRibbon | null;
+  /** Steps since it was done: a racer who is gone never fetches theirs. */
+  waited: number;
+}
+/** A line nobody has fetched for this many steps is thrown away. */
+const UNFETCHED_STEPS = 10;
+
 /** Racing somebody, the player or another street racer. */
 export const racesHard = ({ challenged, race }: Readonly<Pick<RoamerBrainComponent, 'challenged' | 'race'>>): boolean => challenged || race === 'race';
 
@@ -64,13 +80,20 @@ export function streetPace(brain: Readonly<RoamerBrainComponent>, times: Readonl
 export class StreetPilot {
   private readonly lines = new Map<EntityId, StreetLine>();
   private readonly pilot = new LinePilot();
-  /** One new line a step, so that none takes long. */
-  private mayPlan = true;
+  /** One new line at a time, and a few of its points a step. */
+  private job: LineJob | null = null;
   private corridor: RoadCorridor | null = null;
   private city: CitySim | null = null;
 
   public beginStep(): void {
-    this.mayPlan = true;
+    const { job } = this;
+    if (!job) return;
+    if (job.ribbon) {
+      if (++job.waited > UNFETCHED_STEPS) this.job = null;
+      return;
+    }
+    const next = job.steps.next();
+    if (next.done) job.ribbon = next.value;
   }
 
   /** One step along its line; false where it has none, or is too far off it. */
@@ -103,18 +126,26 @@ export class StreetPilot {
     return true;
   }
 
-  /** The line along the next stretch of its way, worked out again with a new way or near its end. */
+  /** The line along the next stretch of its way, worked out again with a new way or near its end; until that is done it keeps to the old one. */
   private lineFor(city: CitySim, id: EntityId, brain: RoamerBrainComponent, x: number, z: number): StreetLine | null {
     if (city !== this.city) {
       this.city = city;
       this.corridor = new RoadCorridor(city, LINE.besideM);
       this.lines.clear();
+      this.job = null;
     }
     const { route, routeIndex } = brain;
     const line = this.lines.get(id);
     if (line && line.route === route && (line.toIndex >= route.length - 1 || line.ribbon.totalLengthM - line.ribbon.samples[line.hint].s > LINE_LEFT_M)) return line;
-    if (!this.mayPlan) return line?.route === route ? line : null;
-    this.mayPlan = false;
+    if (this.job?.id === id) {
+      if (this.job.route === route) return this.job.ribbon ? this.fetch(this.job, this.job.ribbon, brain, x, z) : (line ?? null);
+      this.job = null;
+    }
+    if (!this.job) this.job = this.begin(id, route, routeIndex, x, z);
+    return line ?? null;
+  }
+
+  private begin(id: EntityId, route: readonly RoutePoint[], routeIndex: number, x: number, z: number): LineJob | null {
     // From the last point it passed, or from where it is.
     const from = Math.max(0, routeIndex - 1);
     const points: RoutePoint[] = routeIndex > 0 ? [] : [{ x, z, y: route[0]?.y }];
@@ -128,14 +159,24 @@ export class StreetPilot {
       to = i;
     }
     const { corridor } = this;
-    const ribbon = corridor && far > LINE_STEP_M * 4 ? buildTrackRibbon(points, { stepM: LINE_STEP_M, swingM: LINE.swingM, roomAt: (px, pz, tx, tz, half, y) => corridor.roomAt(px, pz, tx, tz, half, y) }) : null;
-    if (!ribbon || ribbon.samples.length < 4) {
+    if (!corridor || far <= LINE_STEP_M * 4) {
+      this.lines.delete(id);
+      return null;
+    }
+    const steps = trackRibbonSteps(points, { stepM: LINE_STEP_M, pointsPerStep: LINE.pointsPerStep, swingM: LINE.swingM, roomAt: (px, pz, tx, tz, half, y) => corridor.roomAt(px, pz, tx, tz, half, y) });
+    return { id, route, toIndex: to, legM, steps, ribbon: null, waited: 0 };
+  }
+
+  /** Puts a racer on their new line. */
+  private fetch({ id, route, toIndex, legM }: LineJob, ribbon: TrackRibbon, brain: RoamerBrainComponent, x: number, z: number): StreetLine | null {
+    this.job = null;
+    if (ribbon.samples.length < 4) {
       this.lines.delete(id);
       return null;
     }
     // On the leg it drives now: further on it may come back past here.
     const at = projectOntoRibbon(ribbon, x, z, -1, 0, Math.ceil((legM + LOOK_MIN_M) / LINE_STEP_M));
-    const made: StreetLine = { route, toIndex: to, ribbon, profile: null, hint: at.sampleIndex };
+    const made: StreetLine = { route, toIndex, ribbon, profile: null, hint: at.sampleIndex };
     // Where it is now is off the new line by so much: it moves over, and does not jump.
     brain.currentLateralOffsetM = clamp(at.lateralOffsetM - lateralAt(ribbon.samples[at.sampleIndex], 0, true), -OFF_LINE_M, OFF_LINE_M);
     this.lines.set(id, made);
