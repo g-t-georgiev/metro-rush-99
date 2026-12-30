@@ -641,6 +641,8 @@ skill says something else, these rules win:
   the bends ahead (`corner`: `gripShare` and how often it misjudges one, per heat level)
   and the cars and lamp posts in its way, which `game/passTraffic.ts` steers it round or
   has it brake for (`pass`). Never give a cop more engine or grip than its car has.
+  Lamp posts stand where bends lead, off that straight line: `PostWatch` (`ecs/police/postWatch.ts`, `posts`) drives the bend ahead in
+  its head, as such a car really answers its driver, steers a little to the side of a post on it, and tells the driver's own eyes (`postsClear`).
   In a `hunt` mission `PoliceHuntSystem` has the player reported every so often, roughly, and the
   nearest free cars search round that place; how eagerly is `hunt` in the police JSON, per tier.
   They look at junctions and into dead ends and yards (`game/hidingPlaces.ts`: walls most of the way round,

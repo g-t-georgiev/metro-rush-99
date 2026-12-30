@@ -11,6 +11,7 @@ import { crossesWater, DEFAULT_RIDE_M } from '../aiSystems';
 import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent, SteeringComponent } from '../components';
 import { CityResource } from '../resources';
 import { PoliceDriving } from './policeDriving';
+import { PostWatch } from './postWatch';
 import { LEVEL_APART_M, PoliceState, reserveUnit } from './policeState';
 import { inTeam } from './desks/teamDesk';
 
@@ -29,6 +30,7 @@ const SEARCH_TURN_RAD = 2.4;
 export class PoliceChaseSystem extends System {
   public readonly name = 'PoliceChaseSystem';
   private readonly place = { x: 0, y: 0, z: 0 };
+  private readonly posts = new PostWatch();
 
   constructor(private readonly state: PoliceState,
     private readonly driving: PoliceDriving,
@@ -37,6 +39,20 @@ export class PoliceChaseSystem extends System {
   }
 
   public update(world: ECSWorld, ctx: SystemContext): void {
+    this.driveAll(world, ctx);
+    const { cops, player } = this.state.step;
+    const { posts } = this.state.tuning;
+    const { city } = world.requireResource(CityResource);
+    for (const id of cops) {
+      const p = world.requireComponent(id, PoliceBrainComponent);
+      if (!p.chasing || p.roadblock || p.wrecked || p.holding || !world.requireComponent(id, ActiveComponent).active) continue;
+      const kin = world.requireComponent(id, KinematicBodyComponent);
+      const { x, z } = kin.body.position;
+      if (Math.hypot(player.position.x - x, player.position.z - z) >= posts.beyondM) this.posts.keepClear(city, kin, world.requireComponent(id, SteeringComponent), posts);
+    }
+  }
+
+  private driveAll(world: ECSWorld, ctx: SystemContext): void {
     const { state: s } = this;
     const { cops, player, escapeCops, waiting: escapeWaiting, immune: policeImmune, felt, teamed } = s.step;
     const { city } = world.requireResource(CityResource);

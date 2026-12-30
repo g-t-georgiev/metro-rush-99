@@ -72,6 +72,30 @@ function lineYaw(v: RaycastVehicle, dx: number, dz: number, dist: number): numbe
   return (2 * (vz * dx - vx * dz)) / (dist * dist);
 }
 
+/** The fastest a driver goes who is `err` radians off a target `dist` metres away. */
+export function turnInSpeed(err: number, dist: number, cornerAccel: number): number {
+  let ms = Infinity;
+  // A circle tangent to the heading through the target: radius dist / (2 sin err).
+  const s = Math.abs(Math.sin(Math.min(Math.abs(err), Math.PI / 2)));
+  if (s > 0.05) ms = Math.max(MIN_CORNER_SPEED, Math.sqrt(cornerAccel * (dist / (2 * s))));
+  // Pointing well off the target: slow right down and turn tight, as a driver does at a
+  // junction, instead of sweeping a wide arc across the corner.
+  const off = Math.abs(err);
+  if (off > 0.2) ms = Math.min(ms, MIN_CORNER_SPEED + 25 * Math.max(0, 1 - off / 1.4) ** 2);
+  return ms;
+}
+
+/** The yaw rate, rad/s, a driver wants who is `err` radians off the target. */
+export function yawToward(err: number): number {
+  return clamp(err * 2.2, -2.6, 2.6);
+}
+
+/** The yaw rate, rad/s, that full lock gives at this speed (RaycastVehicle's steering model). */
+export function fullLockYaw(speedMs: number, topSpeedMs: number): number {
+  const speedAbs = Math.max(Math.abs(speedMs), 0.1);
+  return 2.95 * clamp(speedAbs / 7.5, 0.25, 1) * (1 - 0.35 * clamp(speedAbs / topSpeedMs, 0, 1));
+}
+
 /**
  * Inputs that drive `v` toward `t`. Steering turns the heading error into the
  * yaw rate the car's physics would give for that input; speed is held to what
@@ -92,13 +116,7 @@ export function driveToward(v: RaycastVehicle, t: AiDriveTarget, out: AiDriveInp
   // Speed: what the turn into the target allows, then what braking for the next corner allows.
   let desired = t.speed;
   if (dist > 0.5 && !onLine) {
-    // A circle tangent to the heading through the target: radius dist / (2 sin err).
-    const s = Math.abs(Math.sin(Math.min(Math.abs(err), Math.PI / 2)));
-    if (s > 0.05) desired = Math.min(desired, Math.max(MIN_CORNER_SPEED, Math.sqrt(t.cornerAccel * (dist / (2 * s)))));
-    // Pointing well off the target: slow right down and turn tight, as a driver does at a
-    // junction, instead of sweeping a wide arc across the corner.
-    const off = Math.abs(err);
-    if (off > 0.2) desired = Math.min(desired, MIN_CORNER_SPEED + 25 * Math.max(0, 1 - off / 1.4) ** 2);
+    desired = Math.min(desired, turnInSpeed(err, dist, t.cornerAccel));
   }
   if (t.next && dist > 0.5 && !onLine) {
     const nx = t.next.x - t.x;
@@ -113,11 +131,9 @@ export function driveToward(v: RaycastVehicle, t: AiDriveTarget, out: AiDriveInp
   // Steering: the yaw rate that would close the heading error in about half a second, or on a line
   // the one that takes the car round to the target on a circle from the way it is going now,
   // divided by what full lock gives at this speed (RaycastVehicle's steering model).
-  const speedAbs = Math.max(Math.abs(fwd), 0.1);
-  const speedNorm = clamp(speedAbs / v.config.topSpeedMs, 0, 1);
-  const lockYaw = 2.95 * clamp(speedAbs / 7.5, 0.25, 1) * (1 - 0.35 * speedNorm);
+  const lockYaw = fullLockYaw(fwd, v.config.topSpeedMs);
   const reversing = fwd < -0.5;
-  const wantYaw = clamp(onLine ? lineYaw(v, dx, dz, dist) : err * 2.2, -2.6, 2.6);
+  const wantYaw = onLine ? clamp(lineYaw(v, dx, dz, dist), -2.6, 2.6) : yawToward(err);
   out.steer = clamp((reversing ? -wantYaw : wantYaw) / lockYaw, -1, 1);
 
   if (desired < 0.5) {
@@ -175,6 +191,14 @@ export function avoidObstacle(out: AiDriveInputs, distance: number, speed: numbe
   }
 }
 
+/** Posts and poles are no thicker than this, half of it, m; anything more is a wall. */
+const POST_HALF_M = 0.6;
+
+/** Whether something solid is a lamp post, a traffic light or the like. */
+export function isPost(c: Readonly<StaticCollider>): boolean {
+  return c.kind === 'box' && Math.max(c.max.x - c.min.x, c.max.z - c.min.z) / 2 <= POST_HALF_M;
+}
+
 /** Probes across the nose: corners, mid-quarters, and center so narrow poles cannot slip between rays. */
 const PROBE_SIDES = [-1, -0.5, 0, 0.5, 1] as const;
 
@@ -196,6 +220,7 @@ export class AiLookAhead {
     targetX: number,
     targetZ: number,
     out: AiDriveInputs,
+    postsClear = false,
   ): void {
     const speed = Math.max(0, v.forwardSpeedMs);
     const reach = 5 + speed * 0.9;
@@ -206,6 +231,7 @@ export class AiLookAhead {
     const toTarget = Math.hypot(targetX - x, targetZ - z);
     this.nearby.length = 0;
     const cols = grid.queryRadius(x + fx * reach * 0.5, z + fz * reach * 0.5, reach * 0.5 + 4, this.nearby);
+    if (postsClear) for (let i = cols.length - 1; i >= 0; i--) if (isPost(cols[i])) cols.splice(i, 1);
     const half = v.config.halfWidth + 0.25;
     let best = Infinity;
     let onLeft = false;

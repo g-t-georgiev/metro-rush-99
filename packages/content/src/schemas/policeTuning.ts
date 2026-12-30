@@ -134,6 +134,15 @@ const sections = {
     })
     .describe('bends in a chase'),
   pass: Passing.describe('other cars in the way in a chase'),
+  posts: z
+    .strictObject({
+      lookSec: NonNegative.describe('a chasing cop drives this far ahead in its head, s, to see lamp and signal posts on the way it turns; 0: it does not'),
+      roomM: NonNegative.describe('leaves this much room to them, m'),
+      beyondM: NonNegative.describe('only this far from the player and more, m: nearer, it goes for them whatever stands there'),
+      turnDeg: z.array(Positive).describe('and steers this many degrees to either side of where it wants to go, the first that gets by; with none it brakes'),
+      brakeMs2: Positive.describe('this hard, m/s²'),
+    })
+    .describe('lamp posts and traffic lights in a chase'),
   team: z
     .strictObject({
       minHeat: Heat.describe('they work together from this heat on; before that they just ram'),
@@ -320,6 +329,7 @@ const TierNumbers = z.strictObject({
   chase: sections.chase.partial().optional(),
   corner: sections.corner.partial().optional(),
   pass: sections.pass.partial().optional(),
+  posts: sections.posts.partial().optional(),
   team: sections.team.partial().optional(),
   nudge: sections.nudge.partial().optional(),
   catchUp: sections.catchUp.partial().optional(),
