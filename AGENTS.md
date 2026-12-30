@@ -672,7 +672,8 @@ skill says something else, these rules win:
   the player along a straight street, else back over the way they took, over the roofs only when no way is free, and never through a building (`keepOffWalls`, `roofAt`). A raised
   road or a building in between hides from it (`sightLine.ts`, shared with the cops). Numbers: `helicopter` in the police
   JSON, per tier. Drawn by `HelicopterLookSystem` (`src/engine/helicopterMesh.ts`), kept in rewinds by `rewindMemory.ts`
-  and in replays by `replayHelicopter.ts` (parked cars by `replayParkedCars.ts`); switching the police off has to call `callOffHelicopter`.
+  and in replays by `replayHelicopter.ts` (parked cars by `replayParkedCars.ts`, the traffic lights by `replaySignals.ts`: the
+  game's clock at the start and each crossing's calls for green; files without them show the plans); switching the police off has to call `callOffHelicopter`.
   `PoliceRecoverySystem` puts cops left behind back on a street out of sight
   (or drops them when enough others are near) and wrecked ones back on patrol;
   it never moves a car in view. A wrecked cop (`PoliceBrainComponent.wrecked`)

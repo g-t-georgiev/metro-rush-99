@@ -12,6 +12,7 @@ import { createGateBarMesh, createGatePostMesh } from '../engine/gateMesh';
 import { GateMarkerSystem } from '../ecs/gateMarkerSystem';
 import { GATE_LOOK } from './content/gateLook';
 import { ReplayParkedCars } from './replayParkedCars';
+import { ReplaySignalShow } from '@metro/sim/sim/replaySignals';
 import { mostMarks, RaceGateMarks, walledAt } from './raceGateMarks';
 import { HelicopterLookSystem } from '../ecs/helicopterLookSystem';
 import { ActiveComponent, HelicopterComponent, KinematicBodyComponent, RivalBrainComponent, TransformComponent } from '@metro/sim/ecs/components';
@@ -259,6 +260,7 @@ export class GameWorld {
   /** The police helicopter of the recording, if it has one. */
   private replayHelicopter: number | null = null;
   private readonly replayParked = new ReplayParkedCars();
+  private readonly replaySignals = new ReplaySignalShow();
   private readonly hiddenAiForReplay: Array<{ id: number; wasActive: boolean }> = [];
   private readonly replayOtherCarsScratch: ReplayCarPose[] = [];
   private replayLastDramaAt = -999;
@@ -290,6 +292,12 @@ export class GameWorld {
 
   private get elapsedTime(): number {
     return this.sim.elapsedTime;
+  }
+
+  /** What the game's clock says in the picture: in a replay what it said on the drive, if that was recorded. */
+  private get shownClock(): number {
+    const { replayPlayer: replay } = this;
+    return replay ? (replay.data.signals?.startSec ?? this.elapsedTime) + replay.currentTimeSec : this.elapsedTime;
   }
 
   private get topSpeedKmh(): number {
@@ -1458,6 +1466,9 @@ export class GameWorld {
       this.dressPlayerFor(kept);
     }
     this.replayParked.begin(this.ecs);
+    // On streets built anew since, the crossings are others.
+    const sameStreets = replay.info.levelVersion === levelVersion(getLevel(replay.info.levelId));
+    this.replaySignals.begin(this.sim.crossingPlans, sameStreets ? recording.signals?.calls : undefined);
     this.replayPlayer = new RaceReplayPlayer(recording);
     this.renderSystem.inReplay = true;
     this.lostWheels.clear();
@@ -1566,6 +1577,7 @@ export class GameWorld {
     }
     this.hiddenAiForReplay.length = 0;
     this.replayParked.end(this.ecs);
+    this.replaySignals.end();
 
     this.chaseCam.setReplayOverride(null, null);
     this.settings.setScene(null);
@@ -2380,7 +2392,8 @@ export class GameWorld {
 
   private readonly puffDamageSmoke = (x: number, y: number, z: number, healthRatio: number): void => this.particles.spawnDamageSmoke(x, y, z, healthRatio);
 
-  private applyReplayPoses(_timeSec: number): void {
+  private applyReplayPoses(timeSec: number): void {
+    this.replaySignals.show(timeSec);
     const rp = this.replayPlayer;
     if (!rp) return;
 
@@ -2589,7 +2602,7 @@ export class GameWorld {
     this.stepSpray(rp.playing ? dt * rp.playbackSpeed : 0);
     this.stepWind(0);
     this.decals.upload(this.renderer);
-    this.city.updateVisuals(this.elapsedTime + timeSec, this.camera.position);
+    this.city.updateVisuals(this.shownClock, this.camera.position);
     this.city.updatePropInstances(1);
 
     const focusPose = rp.getCarPose(this.replayFocusSlot) ?? rp.getCarPose(0);
@@ -2631,7 +2644,7 @@ export class GameWorld {
 
   private readonly render = (alpha: number, fps: number, frameDt: number): void => {
     this.lastFps = fps;
-    this.ecs.stepRender(alpha, frameDt, this.elapsedTime + (this.replayPlayer?.currentTimeSec ?? 0));
+    this.ecs.stepRender(alpha, frameDt, this.shownClock);
 
     const rateHz = this.replayPlayer || this.fastTravel.active || this.rewinding || this.swapBannerTimer > 0 ? 30 : GameWorld.TELEMETRY_HZ;
     this.hudEmitAccum += frameDt;

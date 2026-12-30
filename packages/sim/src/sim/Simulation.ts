@@ -66,6 +66,8 @@ import {
   ReplayCarRosterEntry,
   ReplayCarSampleInput,
 } from './raceReplay';
+import { crossingPlans } from './replaySignals';
+import type { SignalPlan } from '../game/trafficRules';
 import { DEFAULT_REWIND_DURATION_SEC, RewindRingBuffer } from './rewindBuffer';
 
 /** A correction moving the car further than this is shown as the jump it is. */
@@ -150,6 +152,8 @@ export class Simulation {
   /** The pull behind the car ahead, for everybody who races. */
   public readonly slipstream = new SlipstreamSystem();
   private readonly vehiclePhysics = new VehiclePhysicsSystem();
+  /** The plan of every signaled crossing, always in the same order. */
+  public readonly crossingPlans: SignalPlan[];
   private readonly signals = new SignalControlSystem(DEFAULT_REWIND_DURATION_SEC);
 
   private readonly replaySlotEntities: Array<EntityId | null> = [];
@@ -204,6 +208,7 @@ export class Simulation {
     const { level, catalog } = options;
     this.levelId = level.id;
     this.city = createCitySim(options.bake ?? bakeLevel(level, catalog));
+    this.crossingPlans = crossingPlans(this.city.roadGraph);
     this.missions = new MissionManager(missionsFromLevel(level), this.city.roadGraph);
     const first = this.missions.getCurrentMission();
     this.city.setCircuitMode(closesStreets(first));
@@ -905,6 +910,7 @@ export class Simulation {
   }
 
   private captureReplayFrame(): void {
+    this.raceReplay.recordSignals(this.elapsedTime, this.crossingPlans);
     for (const id of this.ecs.query(HelicopterComponent)) this.raceReplay.recordHelicopter(this.elapsedTime, this.ecs.requireComponent(id, HelicopterComponent));
     let parked = 0;
     for (const id of this.ecs.query(ParkedCarComponent, KinematicBodyComponent)) {
