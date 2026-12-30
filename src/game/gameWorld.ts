@@ -90,7 +90,7 @@ import type { CitySelection } from './services/CityPreference';
 import { AgentCrashEvent, AgentPropSmashEvent, HonkEvent, PoliceRadioEvent, PoliceSpottedEvent, ShoutEvent } from '@metro/sim/ecs/events';
 import { PEOPLE_TUNING } from '@metro/sim/game/content/peopleTuning';
 import { honkVolume } from '@metro/sim/game/honkRules';
-import { policeRadioLine } from './policeRadio';
+import { placeNamed, policeRadioLine } from './policeRadio';
 import { playerSmoke, policeSmoke, replayWreckSmoke, REWIND_PACE, rewindSmoke } from './damageSmoke';
 import { collectWorldSounds, musicIntensity } from './worldSounds';
 import { findStation } from './content/stations';
@@ -1815,7 +1815,7 @@ export class GameWorld {
       quat.getForward(this.radioFwd, this.vehicle.rotation);
       const text = policeRadioLine(call, this.vehicle.position, Math.atan2(-this.radioFwd.x, -this.radioFwd.z));
       this.audio.playPoliceRadio(call.kind === 'block' || call.kind === 'block-known');
-      this.events.emit('POLICE_RADIO', { kind: call.kind, text });
+      this.events.emit('POLICE_RADIO', { kind: call.kind, text, place: placeNamed(call) });
     }
   }
 

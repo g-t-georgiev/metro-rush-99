@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Minimap2D } from '../../components/Minimap2D';
 import type { CityMapLayout } from '@metro/sim/game/cityBake';
 import { useGameEvent, useGameEventListener } from '../../hooks';
+import type { RadioMark } from '../minimap/radioMark';
 import { useTelemetry } from '../useTelemetry';
 import type { HudLayout } from './hudLayout';
 
@@ -53,5 +54,12 @@ function LiveMinimap({ layout, sizePx }: { layout: CityMapLayout | null; sizePx:
     aiMarkers: s.aiMarkers,
     streetFinish: s.streetFinish,
   }));
-  return <Minimap2D layout={layout} sizePx={sizePx} {...t} />;
+  const radioMarks = useRef<RadioMark[]>([]);
+  useEffect(() => {
+    radioMarks.current = [];
+  }, [layout]);
+  useGameEventListener('POLICE_RADIO', ({ kind, place }) => {
+    if (place) radioMarks.current.push({ ...place, block: kind === 'block' || kind === 'block-known', sinceMs: performance.now() });
+  });
+  return <Minimap2D layout={layout} sizePx={sizePx} radioMarks={radioMarks} {...t} />;
 }
