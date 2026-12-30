@@ -78,7 +78,9 @@
           "air",
           "air-lost",
           "air-found",
-          "air-home"
+          "air-home",
+          "operator",
+          "full"
         ]
       },
       "additionalProperties": {
@@ -199,7 +201,9 @@
         "air",
         "air-lost",
         "air-found",
-        "air-home"
+        "air-home",
+        "operator",
+        "full"
       ]
     }
   },

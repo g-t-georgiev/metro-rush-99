@@ -29,7 +29,7 @@ export type PoliceNews = PoliceOrderEvent | PoliceReportEvent;
 export class PoliceControlRoom {
   /** Orders and reports since the radio last listened, oldest first. */
   private news: PoliceNews[] = [];
-  /** Who sees to the calls for more units: while all are busy the next one waits. */
+  /** Who sees to the calls for more units and leads them: while all are busy, or lead as many as they can, the next one waits. */
   public readonly operators: Operators;
   /** Who decides what: each desk answers one question of which units go, and orders them. */
   public readonly events: EventDesk;
@@ -44,7 +44,7 @@ export class PoliceControlRoom {
   public readonly air: AirDesk;
 
   constructor(state: PoliceState) {
-    this.operators = new Operators(state);
+    this.operators = new Operators(state, this);
     this.events = new EventDesk(state, this);
     this.chase = new ChaseDesk(state, this);
     this.team = new TeamDesk(state);

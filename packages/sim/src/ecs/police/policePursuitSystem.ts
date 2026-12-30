@@ -51,7 +51,7 @@ export class PolicePursuitSystem extends System {
       new PoliceHeatSystem(state, control),
       new PoliceLearnSystem(state),
       new PoliceSpottedSystem(state),
-      { update: (_, ctx) => control.operators.update(ctx) },
+      control.operators,
       control.calls,
       new PoliceRoadblockSystem(state, control),
       control.team,

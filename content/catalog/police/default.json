@@ -38,7 +38,10 @@
     "againSec": 4
   },
   "operators": {
-    "most": [6],
+    "start": [[1, 2]],
+    "most": [[4, 5]],
+    "moreEverySec": 1.5,
+    "unitsEach": 3,
     "callSec": 3
   },
   "lose": {
@@ -244,6 +247,7 @@
       "heat": {"afterSec": [20, 60, 150], "hitAfterSec": [0, 45, 130], "cops": [3, 6, 12]},
       "chase": {"speedMs": 34, "lungeFactor": 1.15},
       "dispatch": {"cars": [1, 3, 4, 4], "aloneSec": 12, "extraCars": 1, "startM": 160, "growMs": 3, "againSec": 5},
+      "operators": {"start": [[1, 1]], "most": [[2, 2]], "moreEverySec": 6},
       "team": {"squeezeAgainSec": 8},
       "nudge": {"againSec": 10},
       "roadblock": {"againSec": 30, "openMarginM": [0.8, 1.3], "kerbShare": 0.5, "tighter": [{"heat": 3, "openMarginM": [0.65, 1.05], "againSec": 22}, {"heat": 4, "openMarginM": [0.55, 0.85], "againSec": 19}]},
@@ -267,6 +271,7 @@
       "heat": {"afterSec": [20, 60, 105], "hitAfterSec": [0, 45, 90], "cops": [3, 4, 11]},
       "chase": {"speedMs": 43, "lungeFactor": 1.3},
       "dispatch": {"cars": [2, 4, 5, 6], "aloneSec": 8, "extraCars": 2, "startM": 200, "growMs": 5, "againSec": 3},
+      "operators": {"start": [[2, 2]], "most": [[5, 6]], "moreEverySec": 1},
       "team": {"squeezeAgainSec": 5},
       "nudge": {"againSec": 6},
       "roadblock": {"againSec": 20, "openMarginM": [0.3, 0.5], "kerbShare": 0, "closeBesideM": 4, "tighter": [{"heat": 3, "openMarginM": [0.25, 0.4], "againSec": 14}, {"heat": 4, "openMarginM": [0.2, 0.32], "againSec": 11}]},

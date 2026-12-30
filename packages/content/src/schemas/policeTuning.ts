@@ -7,6 +7,9 @@ import { Passing } from './passing';
 const perHeat = <T extends z.ZodType>(entry: T) => z.array(entry).min(1);
 const PerHeat = perHeat(Positive);
 
+/** How many operators, from the least to the most. */
+const Operators = z.tuple([z.number().int().min(1).max(12), z.number().int().min(1).max(12)]).refine(([lo, hi]) => lo <= hi, 'from the least to the most');
+
 /** From the least to the most. */
 const Span = z.tuple([Positive, Positive]).refine(([lo, hi]) => lo <= hi, 'from the least to the most');
 
@@ -82,10 +85,13 @@ const sections = {
     .describe('how many cars a chase takes and where they come from; not in escape missions'),
   operators: z
     .strictObject({
-      most: perHeat(z.number().int().min(1).max(12)).describe('no more of them than this at once, by heat'),
+      start: perHeat(Operators).describe('so many are there as a chase begins, from the least to the most, by heat'),
+      most: perHeat(Operators).describe('and never more than this in one chase, by heat; where in the two spans is drawn once for each chase'),
+      moreEverySec: NonNegative.describe('while a call waits, one more comes each time this has passed, s'),
+      unitsEach: z.number().int().min(1).max(12).describe('one leads this many cars, those in a roadblock and special ones too; with as many out as all of them can lead, a new one is sent only once another is wrecked or has given up'),
       callSec: NonNegative.describe('one is busy with a call for this long, s'),
     })
-    .describe('who sees to the calls for more cars, special ones and roadblocks: with all of them busy the next call waits, so fewer operators mean that help arrives later'),
+    .describe('who sees to the calls for more cars, special ones and roadblocks, and leads those who go; the helicopter has its own, and in an escape the mission says how many cars there are'),
   lose: z.strictObject({
     hiddenSec: PerHeat.describe('out of every cop\'s sight for this long and the chase is over, by heat'),
     lingerSec: NonNegative.describe('lights off, a cop still drives on to where it was looking for this long'),
