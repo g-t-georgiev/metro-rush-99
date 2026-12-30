@@ -13,6 +13,7 @@ import { PedestrianFear } from './fear';
 import { HazardField } from './hazards';
 import { PedestrianReflexes } from './reflexes';
 import { PedestrianShouts } from './shouts';
+import { stepsToNextTurn } from '../thinkTurns';
 import { getSidewalkNetwork, placeOnStrip, settleWalkers } from './sidewalks';
 import { PedestrianWalk } from './walking';
 import { keepPedestrianOutOfWalls, pedestrianBody, pointInsideWallOrWater } from './walls';
@@ -83,23 +84,36 @@ export class PedestrianAISystem extends System {
       // Start of this step's pose, for render interpolation (AgentVisualSyncSystem).
       vec3.copy(ped.prevPosition, ped.position);
       ped.prevHeadingRad = ped.headingRad;
-      ped.hopCooldown = Math.max(0, ped.hopCooldown - ctx.dt);
-      ped.shoutRestSec = Math.max(0, ped.shoutRestSec - ctx.dt);
+      const hazards = this.field.near(ped.position.x, ped.position.z);
+      // Everybody minds cars and horns in every step.
+      const reaction = this.reflexes.react(ped, hazards, honks, city, onRoad);
+      if (reaction) {
+        ped.glideSteps = 0;
+        this.fear.frighten(ped, PEOPLE_TUNING.fear[reaction]);
+        this.shouts.react(world, ids[i], ped, reaction);
+      }
+      if (ped.glideSteps > 0) {
+        glideOn(ped);
+        if (this.reflexes.keepClear(ped, hazards, ctx.dt, isBlocked)) ped.touchingWall = true;
+        continue;
+      }
+      // They think and walk for all the steps until their next turn, so that there is never a way to catch up.
+      const steps = this.stepsFor(ped, i, player, follows);
+      const dt = steps * ctx.dt;
+      ped.hopCooldown = Math.max(0, ped.hopCooldown - dt);
+      ped.shoutRestSec = Math.max(0, ped.shoutRestSec - dt);
 
       if (streams && !follows && (this.tick + i) % STREAM_EVERY_STEPS === 0 && this.stream(ped, i, player, city, net, ctx.elapsedTime)) {
         this.companions.gather(world, isBlocked, onRoad, ids[i]);
       }
 
-      const hazards = this.field.near(ped.position.x, ped.position.z);
-      const reaction = this.reflexes.react(ped, hazards, honks, city, onRoad);
-      if (reaction) {
-        this.fear.frighten(ped, PEOPLE_TUNING.fear[reaction]);
-        this.shouts.react(world, ids[i], ped, reaction);
-      }
-      if (!this.reflexes.animate(ped, ctx.dt)) {
+      if (!this.reflexes.animate(ped, dt)) {
+        const { x, z } = ped.position;
         const around = this.field.inTheWay(ped.position.x, ped.position.z);
-        if (follows) this.companions.walk(world, ids[i], ped, around, ctx.dt, isBlocked, onRoad);
-        else this.walking.walk(ped, around, ctx, city, net, isBlocked);
+        ped.hemmedIn = around.length > 0;
+        if (follows) this.companions.walk(world, ids[i], ped, around, dt, isBlocked, onRoad);
+        else this.walking.walk(ped, around, steps, ctx.dt, ctx.elapsedTime, city, net, isBlocked);
+        spread(ped, x, z, steps);
       }
 
       // Out of solid buildings and walls: every step of a dive or along a wall, now and then otherwise.
@@ -108,6 +122,15 @@ export class PedestrianAISystem extends System {
       }
       if (this.reflexes.keepClear(ped, hazards, ctx.dt, isBlocked)) ped.touchingWall = true;
     }
+  }
+
+  /** Those who wait at one crossing think together, as they line up by turns. */
+  private stepsFor(ped: PedestrianBrainComponent, i: number, { vehicle }: PlayerVehicleComponent, follows: boolean): number {
+    if (ped.diveTimer > 0 || ped.hopTimer > 0 || ped.hemmedIn) return 1;
+    // On the street: drivers wait for them, and only until they are over.
+    if (ped.crossing && (follows || (ped.walkT > 0 && ped.walkT < 1))) return 1;
+    const { x, z } = ped.crossing?.node ?? ped.position;
+    return stepsToNextTurn(PEOPLE_TUNING.think, flatLength(x - vehicle.position.x, z - vehicle.position.z), this.tick, ped.crossing?.node.id ?? i);
   }
 
   /** Moves a far-off walker to a sidewalk nearer the player, out of view; false when they stay. */
@@ -133,3 +156,20 @@ export class PedestrianAISystem extends System {
   }
 }
 
+/** Who thinks every few steps still walks in each: the way chosen from (x, z) is spread over them. */
+function spread(ped: PedestrianBrainComponent, x: number, z: number, steps: number): void {
+  if (steps <= 1) return;
+  ped.glideX = (ped.position.x - x) / steps;
+  ped.glideZ = (ped.position.z - z) / steps;
+  ped.glideSteps = steps;
+  ped.position.x = x;
+  ped.position.z = z;
+  glideOn(ped);
+}
+
+function glideOn(ped: PedestrianBrainComponent): void {
+  if (ped.glideSteps === 0) return;
+  ped.glideSteps--;
+  ped.position.x += ped.glideX;
+  ped.position.z += ped.glideZ;
+}

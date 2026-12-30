@@ -1,3 +1,4 @@
+import { thinksNow } from './thinkTurns';
 import { runKey } from '../game/mission/stages';
 import { CAR_LAMPS } from '../game/content/carLamps';
 import { MISSION_RULES } from '../game/content/missionRules';
@@ -145,6 +146,8 @@ const PASS_START_SEC = 1.5;
 const SWERVE_END_M = 12;
 /** Dodging a car head on: how close ahead the driver steers for (closer is sharper), at which part of cruise, and for how long after. */
 const DODGE_AIM_M = 6;
+/** A car this much faster than its driver means to be is braking, m/s. */
+const BRAKES_MS = 0.2;
 const DODGE_AIM_SEC = 0.6;
 const DODGE_SPEED_FRACTION = 0.3;
 /** Until it is over there it keeps rolling at this part of cruise: a car that stops can't steer clear. */
@@ -220,6 +223,8 @@ export class TrafficAISystem extends System {
   private readonly obstaclePool: TrafficObstacle[] = [];
   private readonly losScratch: StaticCollider[] = [];
   private readonly wayMaker = new WayMaker();
+  /** Counts steps, for whose turn it is to think. */
+  private tick = 0;
   private readonly pedPositions: Array<{ x: number; y: number; z: number }> = [];
   /** Everyone crossing a road right now. */
   private readonly crossers: PersonOnRoad[] = [];
@@ -601,6 +606,7 @@ export class TrafficAISystem extends System {
     const nodes = city.roadGraph.nodes;
     if (nodes.length === 0) return;
     this.reservations.prune(ctx.elapsedTime);
+    this.tick++;
 
     // Those that park come last, over the usual number: one that has driven off leaves again once nobody sees it.
     const agents: number[] = [];
@@ -757,8 +763,18 @@ export class TrafficAISystem extends System {
       brain.inInnerRing = distToBubble <= ring.innerRadiusM;
       if (brain.inInnerRing) innerTraffic++;
 
-      // Collision-driven rigid-body physics promotion & bounded pool recycling.
       const hitByPlayer = hasImpact(impacts, id);
+      brain.sinceThoughtSec += ctx.dt;
+      const toPlayerM = flatLength(body.position.x - player.position.x, body.position.z - player.position.z);
+      // One who brakes minds every meter: a moment late, and it could no longer stop at its light.
+      const brakes = flatLength(body.velocity.x, body.velocity.z) > steer.targetSpeed + BRAKES_MS;
+      const atOnce = brain.thinksAtOnce || brakes || distToBubble > ring.outerDespawnRadiusM || hitByPlayer || (playerHonked && toPlayerM < STREET_RULES.horn.heardM);
+      if (!atOnce && !thinksNow(STREET_RULES.think, toPlayerM, this.tick, i)) continue;
+      brain.thinksAtOnce = false;
+      const dt = brain.sinceThoughtSec;
+      brain.sinceThoughtSec = 0;
+
+      // Collision-driven rigid-body physics promotion & bounded pool recycling.
       if (hitByPlayer) {
         brain.physicsCooldownSec = 6.0;
         if (!kin.vehicle) {
@@ -783,7 +799,7 @@ export class TrafficAISystem extends System {
           }
         }
       } else if (kin.pooledPhysics && kin.vehicle) {
-        brain.physicsCooldownSec = Math.max(0, brain.physicsCooldownSec - ctx.dt);
+        brain.physicsCooldownSec = Math.max(0, brain.physicsCooldownSec - dt);
         const speed = flatLength(body.velocity.x, body.velocity.z);
         if (brain.physicsCooldownSec <= 0 && (!brain.inInnerRing || (speed < 12 && body.stunTimer <= 0))) {
           this.physicsPool.release(kin.vehicle);
@@ -827,7 +843,7 @@ export class TrafficAISystem extends System {
       }
 
       let edge = this.getEdge(city.roadGraph, route.currentNodeId, route.targetNodeId);
-      if (this.findBack(city, route, edge, brain, kin, ctx.dt) >= LOST_GIVE_UP_SEC) {
+      if (this.findBack(city, route, edge, brain, kin, dt) >= LOST_GIVE_UP_SEC) {
         const { x, z } = body.position;
         const seen = isSpotVisibleToPlayer(city, this.frustum, player.position.x, player.position.z, x, z, this.losScratch);
         const seed = i * 41 + Math.floor(ctx.elapsedTime * 13);
@@ -927,11 +943,11 @@ export class TrafficAISystem extends System {
       if (segNode.signals && typeof road === 'number') demand?.near(segNode.signals, approachKey(road, segNode.id), toJunction - stopM, flatLength(body.velocity.x, body.velocity.z));
       // Someone whose mind is elsewhere stands a little longer when it turns green.
       if (light !== 'green') brain.greenSec = brain.mood.startsLateSec;
-      else brain.greenSec = Math.max(0, brain.greenSec - ctx.dt);
+      else brain.greenSec = Math.max(0, brain.greenSec - dt);
       const selfObs = this.obstacleOf.get(id)!;
       const postedCruise = edgeSpeedLimit(edge, brain.cruiseSpeed, profile.speed.fastRoadFactor);
       const trafficLimit = followSpeedLimit(selfObs, this.obstacles, postedCruise, profile.gap);
-      if (brain.gridlockClearTimer > 0) brain.gridlockClearTimer = Math.max(0, brain.gridlockClearTimer - ctx.dt);
+      if (brain.gridlockClearTimer > 0) brain.gridlockClearTimer = Math.max(0, brain.gridlockClearTimer - dt);
       const clearLimit =
         brain.gridlockClearTimer > 0
           ? postedCruise
@@ -1038,7 +1054,7 @@ export class TrafficAISystem extends System {
 
       // Anti-gridlock recovery: if stuck dead at a green light, temporarily drain the junction box.
       if (!waitingForBridge && light === 'green' && speedNow < 0.8 && !playerBlocking && brain.yieldTimer <= 0) {
-        brain.gridlockSec += ctx.dt;
+        brain.gridlockSec += dt;
         if (brain.gridlockSec >= GRIDLOCK_TIMEOUT_SEC) {
           brain.gridlockSec = 0;
           brain.gridlockClearTimer = GRIDLOCK_CLEAR_SEC;
@@ -1081,7 +1097,7 @@ export class TrafficAISystem extends System {
         brain.yieldTimer = 0;
         brain.yieldOffset = 0;
       } else if (brain.dodging) {
-        brain.yieldTimer = Math.max(0, brain.yieldTimer - ctx.dt);
+        brain.yieldTimer = Math.max(0, brain.yieldTimer - dt);
         desiredSpeed = Math.min(desiredSpeed, postedCruise * (gettingOver ? DODGE_ROLL_FRACTION : DODGE_SPEED_FRACTION));
         if (brain.yieldTimer === 0) {
           brain.yieldCooldown = STREET_RULES.makeWay.againSec;
@@ -1098,7 +1114,7 @@ export class TrafficAISystem extends System {
           playerHonked,
           makeWayInMood(makeWay, brain.mood),
           around,
-          ctx.dt,
+          dt,
         );
         desiredSpeed = Math.min(desiredSpeed, postedCruise * pace);
       }
@@ -1106,9 +1122,9 @@ export class TrafficAISystem extends System {
       // Something parked in the lane: after a while, pull out into the next lane and go around it.
       const blockerStill =
         (blockedBy === 'player' && flatLength(player.velocity.x, player.velocity.z) < 1.5) || blockedBy === 'traffic';
-      brain.stuckSec = blockerStill && brain.swerveTimer === 0 && brain.yieldTimer === 0 ? brain.stuckSec + ctx.dt : 0;
+      brain.stuckSec = blockerStill && brain.swerveTimer === 0 && brain.yieldTimer === 0 ? brain.stuckSec + dt : 0;
       // A green phase is short: whom the player still holds up at the next one has not calmed down in between.
-      if (blockedBy === 'player' && blockerStill && brain.swerveTimer === 0 && brain.yieldTimer === 0) brain.heldSec += ctx.dt;
+      if (blockedBy === 'player' && blockerStill && brain.swerveTimer === 0 && brain.yieldTimer === 0) brain.heldSec += dt;
       else if (!playerWaits || flatLength(player.velocity.x, player.velocity.z) >= STANDING_MS) brain.heldSec = 0;
       const toStop = toJunction - stopM;
       // Whoever has had enough of the player goes round even if it is only back in its lane in the junction: while
@@ -1175,7 +1191,7 @@ export class TrafficAISystem extends System {
       const baseCarrot = clamp(8 + speedNow * 0.4, 8, maxCarrot);
       // Back in lane for the junction.
       // Not before it is past the player's car, though, or it would cut back into it.
-      if (brain.swerveTimer > 0 && playerStands && notPast(me, playerFootprint)) brain.swerveTimer = Math.max(brain.swerveTimer, 2 * ctx.dt);
+      if (brain.swerveTimer > 0 && playerStands && notPast(me, playerFootprint)) brain.swerveTimer = Math.max(brain.swerveTimer, 2 * dt);
       else if (distToCentre < SWERVE_END_M && brain.swerveToM < route.laneOffset) brain.swerveTimer = 0;
       // A driver making way signals first and only then moves over.
       const over = brain.yieldWait > 0 ? 0 : brain.yieldOffset;
@@ -1193,7 +1209,7 @@ export class TrafficAISystem extends System {
       const aheadT = clamp(along + Math.max(carrotDist, 2), 2, segLen);
       let steered = false;
       if (brain.swerveTimer > 0) {
-        brain.swerveTimer = Math.max(0, brain.swerveTimer - ctx.dt);
+        brain.swerveTimer = Math.max(0, brain.swerveTimer - dt);
         // Aim a little ahead along the road, one lane to the left of the car's own.
         const lateral = brain.swerveToM;
         const pass = Math.min(
@@ -1211,7 +1227,7 @@ export class TrafficAISystem extends System {
       }
 
       const queuePos = blockedBy === 'traffic' ? countQueueAhead(selfObs, this.obstacles) : 0;
-      if (stepHonk(brain.honk, blockedBy, hitByPlayer, ctx.dt, queuePos, id + 1, profile.honk.patience)) {
+      if (stepHonk(brain.honk, blockedBy, hitByPlayer, dt, queuePos, id + 1, profile.honk.patience)) {
         const pitch = profile.honk.pitch * (1 + ((id % 3) - 1) * 0.06);
         world.events.send(HonkEvent, new HonkEvent(id, body.position.x, body.position.z, pitch, body.position.y, body.headingRad));
       }

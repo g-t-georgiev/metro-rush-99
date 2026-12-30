@@ -279,6 +279,41 @@
       "additionalProperties": false,
       "description": "starting at a vehicle or a horn"
     },
+    "think": {
+      "type": "object",
+      "properties": {
+        "eachStepM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "nearer to the player than this, m, they think every step"
+        },
+        "midEvery": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4,
+          "description": "further off, every so many steps"
+        },
+        "farM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "from here on, m, even less often"
+        },
+        "farEvery": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8,
+          "description": "namely every so many steps"
+        }
+      },
+      "required": [
+        "eachStepM",
+        "midEvery",
+        "farM",
+        "farEvery"
+      ],
+      "additionalProperties": false,
+      "description": "how often people walk on and look round them; one in the middle of a leap does so every step, and nobody is ever run over in between"
+    },
     "crossing": {
       "type": "object",
       "properties": {
@@ -383,6 +418,7 @@
     "fear",
     "dive",
     "startle",
+    "think",
     "crossing",
     "crowd",
     "shout"

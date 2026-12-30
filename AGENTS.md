@@ -596,6 +596,11 @@ skill says something else, these rules win:
   as slow. The player's car, race gates and the bake keep `Math.hypot`: the two differ in the last digit, and recorded runs are checked.
   Ways by road are found with `game/roadSearch.ts`: `OpenJunctions` for the search, `lookAtRoadsNear` for the road under a car.
   Never go through all roads or junctions of a city in a step: one such look takes milliseconds on a phone.
+  Drivers in traffic and people think less often the further they are from the player (`thinksNow` in `ecs/thinkTurns.ts`, `think` in the
+  street rules and the people tuning), each in their own turn; everybody moves in every step, and
+  who brakes, leaps, is on the street or has a car in the way thinks in every step too. So in that code count time with the
+  `dt` since the last thought, never a step's (people plan their way until their next turn, `stepsToNextTurn`, but mind cars and horns in every step), and set `thinksAtOnce` for whoever is put somewhere. Police, race rivals and street racers
+  think in every step.
   Quicker code for people or traffic must not change what anybody does: `bun run drive:fingerprint` before and after, on one
   computer, has to print the same lines. A quick look may only rule out what the full one would (`tests/quickLooks.test.ts`).
   `packages/sim/src/ecs/pedestrians/` has one class per job (hazards, reflexes, fear,
