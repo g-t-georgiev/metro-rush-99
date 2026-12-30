@@ -1558,9 +1558,11 @@ export function EditorApp() {
             return (
               <section className="p-3 border-b border-slate-800 space-y-2" aria-labelledby="road-h" data-testid="road-inspector">
                 <h2 id="road-h" className="text-xs font-semibold text-amber-400">
-                  Road {p.id ? `"${p.id}"` : sp + 1}
+                  {p.name ?? `Road ${p.id ? `"${p.id}"` : sp + 1}`}
                 </h2>
                 <div className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-1 items-center text-xs">
+                  <label htmlFor="road-name" className="text-slate-400">Name</label>
+                  <input id="road-name" key={`${sp}:${p.name ?? ''}`} type="text" maxLength={60} placeholder="none" className="bg-slate-900 border border-slate-700 px-1" defaultValue={p.name ?? ''} onBlur={(e) => { const name = e.target.value.trim() || undefined; if (name !== p.name) commit(setPathField(doc, sp, 'name', name)); }} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
                   <label htmlFor="road-width" className="text-slate-400">Width (m)</label>
                   <input id="road-width" type="number" min={4} step={2} className="bg-slate-900 border border-slate-700 px-1" value={p.widthM ?? 20} onChange={(e) => commit(setPathField(doc, sp, 'widthM', Number(e.target.value) === 20 ? undefined : Math.max(4, Number(e.target.value) || 4)))} />
                   <label htmlFor="road-kind" className="text-slate-400">Kind</label>

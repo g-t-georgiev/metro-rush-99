@@ -267,6 +267,7 @@ export const Level = z.strictObject({
       .array(
         z.strictObject({
           id: Id.optional(),
+          name: z.string().trim().min(1).max(60).optional().describe('the street, as on its signs, e.g. "South Spring Street"; streets only, never a business or a brand'),
           /** `[x, z]` on the ground, or `[x, z, y]` raised to a deck `y` metres up (heights blend between points). */
           points: z.array(z.union([z.tuple([Finite, Finite]), z.tuple([Finite, Finite, NonNegative])])).min(2),
           widthM: Positive.default(20).describe('full width of the road, metres'),
