@@ -12,6 +12,7 @@ export const MessageTimes = z.strictObject({
   courseNewsSec: Positive.describe('a checkpoint gave time, a slalom gate was missed or a pit gate repaired the car'),
   smallGoalSec: Positive.describe('a small goal of an event was reached, or can no longer be'),
   policeRadioSec: Positive.describe('a line of police radio'),
+  radioMarkSec: Positive.describe('the mark on the small map where the police radio said something is'),
   stationSec: Positive.describe('the radio station just picked'),
   stepDoneSec: Positive.describe('a step of a mission is saved, with a button to stop there'),
   runsSentSec: Positive.describe('what the server made of runs won offline'),

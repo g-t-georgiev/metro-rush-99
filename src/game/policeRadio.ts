@@ -30,6 +30,11 @@ export function sideOf(at: { x: number; z: number }, headingRad: number, x: numb
 
 const beside = (side: Side, to: string): string => (side === 'left' || side === 'right' ? `${to} the ${side}` : to === 'to' ? side : `${to} ${side}`);
 
+/** The place a call's lines tell of, for the mark on the small map; null for one that names none. */
+export function placeNamed({ kind, x, z }: { kind: PoliceRadioKind; x: number; z: number }): { x: number; z: number } | null {
+  return LINES[kind].some((line) => line.includes('{')) ? { x, z } : null;
+}
+
 /** The line for one call, as the player hears it: which way and how far off are seen from their car. */
 export function policeRadioLine(
   call: { kind: PoliceRadioKind; x: number; z: number },

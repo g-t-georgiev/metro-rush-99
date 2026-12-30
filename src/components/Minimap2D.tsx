@@ -1,11 +1,13 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type RefObject } from 'react';
 import { CityMapLayout } from '@metro/sim/game/cityBake';
 import { MissionHudState } from '@metro/sim/game/missions';
 import type { RoutePoint } from '@metro/sim/game/roadRoute';
+import { MESSAGE_TIMES } from '../game/content/messageTimes';
 import { MinimapAgentMarker, MinimapPeerPose } from '../game/telemetry';
 import { HUD_COLORS } from '../ui/hud/hudPainter';
 import { drawPitMark } from '../ui/minimap/pitMark';
 import { drawRacerMark } from '../ui/minimap/racerMark';
+import { drawRadioMark, radioMarkStrength, type RadioMark } from '../ui/minimap/radioMark';
 import {
   angleDelta,
   isInsideRadar,
@@ -29,6 +31,8 @@ interface Minimap2DProps {
   gpsPath?: RoutePoint[];
   remotePeers: MinimapPeerPose[];
   aiMarkers: MinimapAgentMarker[];
+  /** Places the police radio has named; those that are over are taken out. */
+  radioMarks: RefObject<RadioMark[]>;
   /** Where a race met on the road ends. */
   streetFinish?: { x: number; z: number } | null;
 }
@@ -311,6 +315,14 @@ function drawRadar(
     if (!car.racing) continue;
     const m = projectToRadar(view, car.x, car.z);
     if (isInsideRadar(view, m, -4)) drawRacerMark(ctx, m.x, m.y, 6);
+  }
+
+  // What the police radio has just named; out of range, on the rim the way it lies.
+  const { radioMarks } = p;
+  radioMarks.current = radioMarks.current.filter((m) => radioMarkStrength(m.sinceMs, now, MESSAGE_TIMES.radioMarkSec) > 0);
+  for (const m of radioMarks.current) {
+    const pin = pinToRim(view, projectToRadar(view, m.x, m.z), 11);
+    drawRadioMark(ctx, pin.x, pin.y, 7, m.block, radioMarkStrength(m.sinceMs, now, MESSAGE_TIMES.radioMarkSec));
   }
 
   // The finish of a race met on the road

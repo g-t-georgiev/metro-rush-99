@@ -53,6 +53,11 @@
       "exclusiveMinimum": 0,
       "description": "a line of police radio"
     },
+    "radioMarkSec": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "the mark on the small map where the police radio said something is"
+    },
     "stationSec": {
       "type": "number",
       "exclusiveMinimum": 0,
@@ -85,6 +90,7 @@
     "courseNewsSec",
     "smallGoalSec",
     "policeRadioSec",
+    "radioMarkSec",
     "stationSec",
     "stepDoneSec",
     "runsSentSec",

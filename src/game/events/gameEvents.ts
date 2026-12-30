@@ -51,8 +51,8 @@ export interface GameEventMap {
   POLICE_SPOTTED: undefined;
   /** A race with a street racer has just begun. */
   STREET_RACE_STARTED: { name: string };
-  /** A line over the police radio, seen from the player's car. */
-  POLICE_RADIO: { kind: PoliceRadioKind; text: string };
+  /** A line over the police radio, seen from the player's car, and the place it names, if any. */
+  POLICE_RADIO: { kind: PoliceRadioKind; text: string; place: { x: number; z: number } | null };
   /** A class race put the player in another car (theirs was of another class). */
   CAR_SWAPPED: { vehicleId: string; carName: string; classLabel: string; missionTitle: string };
   /** Time trial runs kept while offline were sent, and this is what the server made of them. */

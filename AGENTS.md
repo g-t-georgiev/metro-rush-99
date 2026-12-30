@@ -673,7 +673,8 @@ skill says something else, these rules win:
   (a chase may ram it): they queue behind it and go round one left standing by the drivers' rules in `wayPast.ts`.
   What the player hears of the police radio is made from these alone:
   `PoliceRadioSystem` picks one (`PoliceRadioEvent`), `src/game/policeRadio.ts` words it
-  as seen from the player's car, `PoliceRadioNotice` shows it.
+  as seen from the player's car, `PoliceRadioNotice` shows it. The place it names gets a mark on the small map for
+  `radioMarkSec` (message times): four corners, with a bar across for a roadblock (`src/ui/minimap/radioMark.ts`), on the rim if it is out of range.
   The start of a chase is told once (`PoliceSpottedSystem`, `PoliceSpottedEvent`; not in an escape): a short
   sign, the sound cue `spotted` and a glance of the camera at the cop, under a second in all
   (`src/ecs/spottedLookSystem.ts`, `glance` in `chaseCamera.ts`; numbers in
