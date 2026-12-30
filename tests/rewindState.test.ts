@@ -6,6 +6,7 @@ import { Simulation } from '@metro/sim/sim/Simulation';
 import { DAMAGE_SMOKE_SEC, ParticleSystem } from '../src/engine/particles';
 import type { WebGL2Renderer } from '../src/engine/renderer';
 import { playerSmoke, policeSmoke, rewindSmoke } from '../src/game/damageSmoke';
+import { CHASING, IN_BLOCK, ON_PATROL } from './policeJobs';
 
 const DT = 1 / 60;
 const STILL = { throttle: 0, brake: 0, steer: 0, handbrake: true };
@@ -100,7 +101,7 @@ describe('and everybody else', () => {
     drive(sim, 1);
     const { x, z } = sim.vehicle.position;
     const near = copsOf(sim).sort((a, b) => Math.hypot(a.kin.body.position.x - x, a.kin.body.position.z - z) - Math.hypot(b.kin.body.position.x - x, b.kin.body.position.z - z)).slice(0, 3);
-    for (const { brain } of near) Object.assign(brain, { chasing: true, heatTimer: 60 });
+    for (const { brain } of near) Object.assign(brain, { ...CHASING, heatTimer: 60 });
     drive(sim, 4);
     const during = { at: sim.elapsedTime, heat: sim.police.heatLevel, age: sim.police.state.chaseAgeSec };
     expect(during.heat).toBeGreaterThan(0);
@@ -122,13 +123,13 @@ describe('and everybody else', () => {
     const sim = simOf();
     drive(sim, 1);
     const [a, b, chaser] = copsOf(sim);
-    Object.assign(chaser.brain, { chasing: true, heatTimer: 60 });
+    Object.assign(chaser.brain, { ...CHASING, heatTimer: 60 });
     const before = sim.elapsedTime;
     drive(sim, 1);
     const slots = [a, b].map(({ kin }) => ({ x: kin.body.position.x, z: kin.body.position.z }));
     const site = { x: slots[0].x, z: slots[0].z, dirX: 1, dirZ: 0 } as never;
     for (const { brain, kin } of [a, b]) {
-      brain.roadblock = true;
+      Object.assign(brain, IN_BLOCK);
       kin.body.velocity.x = kin.body.velocity.z = 0;
     }
     sim.police.roadblock = { site, cops: [a.id, b.id], slots, age: 0 };
@@ -140,7 +141,7 @@ describe('and everybody else', () => {
     const stood = sim.elapsedTime;
     sim.step(DT);
     sim.police.roadblock = null;
-    a.brain.roadblock = b.brain.roadblock = false;
+    for (const { brain } of [a, b]) Object.assign(brain, ON_PATROL);
     barriers.clear();
     drive(sim, 1);
 

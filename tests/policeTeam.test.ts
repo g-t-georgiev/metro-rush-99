@@ -19,6 +19,7 @@ import { POLICE_TUNING } from '@metro/sim/game/content/policeTuning';
 import { inTeamFrame, pickCatchUpSpot, teamAim, TeamFrame } from '@metro/sim/game/policeTactics';
 import { getVehicleArchetype } from '@metro/sim/game/vehicles';
 import type { CityWorld } from '../src/game/cityBuilder';
+import { CHASING, ON_PATROL } from './policeJobs';
 
 const DT = 1 / 60;
 const { team: TEAM, nudge: NUDGE, catchUp: CATCH_UP, wreck: WRECK } = POLICE_TUNING;
@@ -49,7 +50,7 @@ function setup(walls: StaticCollider[] = []) {
     const body: AgentPhysicsBody = { position: vec3.create(x, 0.7, z), velocity: vec3.create(), mass: 1400, radius: 1.7, stunTimer: 0, headingRad: 0 };
     const id = world.createEntity();
     const brain = new PoliceBrainComponent();
-    brain.chasing = chasing;
+    Object.assign(brain, chasing ? CHASING : ON_PATROL);
     brain.heatTimer = chasing ? 10 : 0;
     world
       .addComponent(id, KinematicBodyComponent, new KinematicBodyComponent(body, vehicle))

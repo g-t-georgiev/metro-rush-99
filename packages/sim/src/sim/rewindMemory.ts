@@ -6,6 +6,7 @@ import type { PoliceRecoverySystem } from '../ecs/policeRecoverySystem';
 import { clamp, lerp } from '../engine/math';
 import type { RaycastVehicle } from '../engine/physics';
 import type { CitySim } from '../game/citySim';
+import type { PoliceOrder } from '../game/policeOrders';
 import { PlainFields } from './plainFields';
 
 /** How often it is written, a second. What drivers have in mind changes slowly. */
@@ -49,6 +50,8 @@ interface DriverMemory {
   parts: unknown[][];
   has: boolean[];
   hurt: CarHurt;
+  /** What a police car was told to do. */
+  order: PoliceOrder | null;
 }
 
 interface PoliceMemory {
@@ -89,6 +92,7 @@ const newDriver = (): DriverMemory => ({
   parts: PARTS.map(() => []),
   has: PARTS.map(() => false),
   hurt: unhurt(),
+  order: null,
 });
 
 const newMemory = (): Memory => ({
@@ -188,6 +192,7 @@ export class RewindMemory {
     d.headingRad = body.headingRad;
     d.stunSec = body.stunTimer;
     noteHurt(vehicle ?? NO_CAR, d.hurt);
+    d.order = ecs.getComponent(id, PoliceBrainComponent)?.order ?? null;
     for (let i = 0; i < PARTS.length; i++) {
       const part = ecs.getComponent(id, PARTS[i].type);
       d.has[i] = !!part;
@@ -244,6 +249,8 @@ export class RewindMemory {
       const part = d.has[i] ? ecs.getComponent(d.id, PARTS[i].type) : undefined;
       if (part) PARTS[i].fields.putBack(part, d.parts[i]);
     }
+    const cop = ecs.getComponent(d.id, PoliceBrainComponent);
+    if (cop && d.order) cop.order = d.order;
     const rival = ecs.getComponent(d.id, RivalBrainComponent);
     if (rival) rival.clearRoute();
     const racer = ecs.getComponent(d.id, RoamerBrainComponent);

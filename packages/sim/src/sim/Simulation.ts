@@ -1073,11 +1073,10 @@ export class Simulation {
     const cops = this.ecs.query(PoliceBrainComponent, RouteFollowerComponent, KinematicBodyComponent, SteeringComponent);
     for (let i = 0; i < cops.length; i++) {
       const p = this.ecs.requireComponent(cops[i], PoliceBrainComponent);
-      p.chasing = false;
+      this.police.control.release(this.ecs, cops[i], 'event');
       p.heatTimer = 0;
       p.searchTimer = 0;
       p.offRoute = true;
-      p.roadblock = false;
       p.route.length = 0;
       if (p.wrecked) {
         p.wrecked = false;

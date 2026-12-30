@@ -21,6 +21,7 @@ import type { RenderItem } from '../src/engine/renderer';
 import { createVehicleBodyMesh, wheelLayoutOf } from '../src/engine/vehicleMesh';
 import { beaconState, PlayerSignals, SignalFlasher } from '../src/game/carSignals';
 import { SIGNAL_STORAGE_KEY, SignalPreference } from '../src/game/services/SignalPreference';
+import { CHASING, IN_BLOCK, ON_PATROL } from './policeJobs';
 
 /* Play-test: red paint at the back glowed like a brake light, and the bus's amber stripe blinked. */
 
@@ -175,13 +176,13 @@ describe('turn signals', () => {
     };
     expect(beaconAt(0)).toBe(0);
     expect(item.signalState).toBe(-1);
-    brain.chasing = true;
+    Object.assign(brain, CHASING);
     expect([beaconAt(20), beaconAt(20 + half * 1.5), beaconAt(20 + half * 2.5)].sort()).not.toEqual([0, 0, 0]);
     expect(new Set([beaconAt(20.01), beaconAt(20.01 + half)])).toEqual(new Set([1, 2]));
     expect(item.signalState).toBe(0);
     expect(item.tint).toEqual([1, 1, 1, 1]);
-    brain.chasing = false;
-    brain.roadblock = true;
+    Object.assign(brain, ON_PATROL);
+    Object.assign(brain, IN_BLOCK);
     expect(beaconAt(21)).not.toBe(0);
     brain.wrecked = true;
     expect(beaconAt(22)).toBe(0);

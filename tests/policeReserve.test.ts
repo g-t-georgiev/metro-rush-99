@@ -8,6 +8,7 @@ import { POLICE_TUNING, policeTuningFor } from '@metro/sim/game/content/policeTu
 import { findVehicleSpec, VEHICLE_ROSTER } from '@metro/sim/game/vehicles';
 import { DIFFICULTY_TIERS, policeTierNumbers, PoliceTuning, reservePool } from '@metro/content';
 import { Simulation } from '@metro/sim/sim/Simulation';
+import { CHASING } from './policeJobs';
 
 const DT = 1 / 60;
 const TOP = 3;
@@ -27,7 +28,7 @@ function game(tier: 'easy' | 'normal' | 'hard' = 'normal') {
     const first = usual[0];
     const { position } = sim.vehicle;
     Object.assign(body(first).position, { x: position.x + 5, y: position.y, z: position.z + 5 });
-    brain(first).chasing = true;
+    Object.assign(brain(first), CHASING);
     brain(first).heatTimer = 20;
     brain(first).seesPlayer = true;
     state.chaseAgeSec = heat >= TOP ? POLICE_TUNING.heat.afterSec[1] + 5 : heat === 2 ? 30 : 1;
@@ -105,7 +106,7 @@ describe('the special police cars', () => {
       state.chaseAgeSec = POLICE_TUNING.heat.afterSec[1] + 5;
       near.forEach((id, i) => {
         if (i >= 3) sim.ecs.requireComponent(id, ActiveComponent).active = true;
-        Object.assign(brain(id), { chasing: true, heatTimer: 20, seesPlayer: true, wrecked: false });
+        Object.assign(brain(id), { ...CHASING, heatTimer: 20, seesPlayer: true, wrecked: false });
         Object.assign(body(id).position, { x: v.position.x + (i % 2 ? 4 : -4), y: v.position.y, z: v.position.z + 8 + i * 6 });
       });
     };

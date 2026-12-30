@@ -7,6 +7,7 @@ import { nearestRoadNode } from '../../game/roadRoute';
 import { DEFAULT_RIDE_M } from '../aiSystems';
 import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent, SteeringComponent } from '../components';
 import { CityResource } from '../resources';
+import type { PoliceControlRoom } from './policeControlRoom';
 import { PoliceDriving } from './policeDriving';
 import { PoliceState, replan } from './policeState';
 
@@ -36,6 +37,7 @@ export class PoliceHuntSystem extends System {
 
   constructor(private readonly state: PoliceState,
     private readonly driving: PoliceDriving,
+    private readonly control: PoliceControlRoom,
   ) {
     super();
   }
@@ -46,7 +48,7 @@ export class PoliceHuntSystem extends System {
     const chasing = s.chaseCandidates.length > 0;
     // Those on a chase know where the player is, and call whom they need.
     if (!hunt || chasing) {
-      for (const id of cops) this.callOff(world.requireComponent(id, PoliceBrainComponent));
+      for (const id of cops) this.callOff(world, id);
       this.wasChasing = hunt && chasing;
       this.tipSec = 0;
       this.finding = null;
@@ -71,9 +73,10 @@ export class PoliceHuntSystem extends System {
     }
   }
 
-  private callOff(p: PoliceBrainComponent): void {
+  private callOff(world: ECSWorld, id: EntityId): void {
+    const p = world.requireComponent(id, PoliceBrainComponent);
     if (!p.hunting) return;
-    p.hunting = false;
+    this.control.order(world, id, 'patrol', 'called-off');
     p.lookIn = [];
     p.offRoute = true;
   }
@@ -92,7 +95,7 @@ export class PoliceHuntSystem extends System {
     this.tipSec = tipSec;
     this.deadEnds = [];
     this.finding = findWaysIn(city, { x: tip.x, z: tip.z }, areaM, deadEnd);
-    s.calls.push({ kind: 'tip', x: tip.x, z: tip.z });
+    this.control.report(world, 'tip', tip);
 
     const distance = (id: EntityId) => {
       const { position } = world.requireComponent(id, KinematicBodyComponent).body;
@@ -106,10 +109,10 @@ export class PoliceHuntSystem extends System {
     for (const id of cops) {
       const p = world.requireComponent(id, PoliceBrainComponent);
       if (!sent.has(id)) {
-        this.callOff(p);
+        this.callOff(world, id);
         continue;
       }
-      p.hunting = true;
+      this.control.order(world, id, 'search', 'tip', tip);
       p.searchTimer = 0;
       p.searchLeg = 0;
       replan(p);
@@ -121,7 +124,7 @@ export class PoliceHuntSystem extends System {
     const { state: s } = this;
     const steer = world.requireComponent(id, SteeringComponent);
     if (p.wrecked || !world.requireComponent(id, ActiveComponent).active) {
-      this.callOff(p);
+      this.callOff(world, id);
       steer.stop();
       return;
     }

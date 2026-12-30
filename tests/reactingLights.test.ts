@@ -12,6 +12,7 @@ import { roadToClear, roadToServe } from '@metro/sim/game/signalReact';
 import { junctionInFront } from '@metro/sim/game/stopAtLight';
 import { approachKey, plannedLight, SIGNAL_AMBER_SEC, type SignalLight, type SignalPlan } from '@metro/sim/game/trafficRules';
 import { Simulation } from '@metro/sim/sim/Simulation';
+import { CHASING, ON_PATROL } from './policeJobs';
 
 const { plan: RULES, react: REACT, onCall: ON_CALL } = STREET_RULES.signals;
 const DT = 1 / 60;
@@ -265,7 +266,7 @@ describe.each(['midtown', 'chicago'])('driving in %s', (cityId) => {
     // As the game is, they are not.
     expect(signals.policeOnCall).toBe(false);
     signals.policeOnCall = onCall;
-    cop.chasing = true;
+    Object.assign(cop, CHASING);
     Object.assign(body.position, { x: road.node.x + road.ux * 70 + road.uz * 3, z: road.node.z + road.uz * 70 - road.ux * 3, y: 0.65 });
     body.headingRad = Math.atan2(road.ux, road.uz);
     Object.assign(body.velocity, { x: -road.ux * 22, z: -road.uz * 22 });
@@ -283,7 +284,7 @@ describe.each(['midtown', 'chicago'])('driving in %s', (cityId) => {
       for (let i = 30; i < 15 * 60; i++) signals.update(sim.ecs, { dt: DT, elapsedTime: t + i * DT });
       expect(c.plan.call).toBeUndefined();
       // On patrol the same car is.
-      cop.chasing = false;
+      Object.assign(cop, ON_PATROL);
       for (let i = 15 * 60; i < 60 * 60; i++) signals.update(sim.ecs, { dt: DT, elapsedTime: t + i * DT });
       expect(c.plan.call).toBeDefined();
       return;

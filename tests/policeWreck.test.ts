@@ -17,6 +17,7 @@ import type { RenderItem } from '../src/engine/renderer';
 import { policeSmoke } from '../src/game/damageSmoke';
 import { collectMinimapMarkers } from '../src/game/telemetry';
 import { collectWorldSounds } from '../src/game/worldSounds';
+import { CHASING, ON_PATROL, WAITING } from './policeJobs';
 
 /* Play-test: a police car beside the player took no part in a running chase, even after being hit. */
 
@@ -63,7 +64,7 @@ describe('a wrecked police car looks like one', () => {
 
   test('its paint is dark, its nose pushed in and its lights stay off; repaired it is as new', () => {
     const { world, vehicle, brain, item } = copWorld();
-    brain.chasing = true;
+    Object.assign(brain, CHASING);
     world.stepRender(0, DT, 0);
     expect(item.tint[0]).toBeGreaterThan(0.8);
     brain.wrecked = true;
@@ -71,7 +72,7 @@ describe('a wrecked police car looks like one', () => {
     expect(item.tint[0]).toBeLessThan(0.5);
     expect(item.deform?.[0]).toBeGreaterThan(0.5);
     expect(item.braking).toBe(0);
-    brain.wrecked = brain.chasing = false;
+    Object.assign(brain, { ...ON_PATROL, wrecked: false });
     vehicle.repairAll();
     world.stepRender(0, DT, 2);
     expect(item.tint).toEqual([1, 1, 1, 1]);
@@ -114,7 +115,7 @@ function whoStaysOut(cityId: string, times: number, hit: boolean): string[] {
       const kin = sim.ecs.requireComponent(id, KinematicBodyComponent);
       const chasing = i > 0 && i < 4;
       kin.vehicle?.repairAll();
-      Object.assign(brain, { wrecked: false, roadblock: false, chasing, heatTimer: chasing ? 10 : 0, seesPlayer: false, lookSec: 0, standby: i === 0 && k % 3 === 0, searchTimer: i === 0 && k % 3 === 1 ? 4 : 0 });
+      Object.assign(brain, { wrecked: false, ...(chasing ? CHASING : i === 0 && k % 3 === 0 ? WAITING : ON_PATROL), heatTimer: chasing ? 10 : 0, seesPlayer: false, lookSec: 0, standby: i === 0 && k % 3 === 0, searchTimer: i === 0 && k % 3 === 1 ? 4 : 0 });
       brain.route.length = 0;
       if (i > 3) return;
       const at = i === 0 ? on(15 + random() * 25, (random() - 0.5) * 30) : on(10 - 6 * i);

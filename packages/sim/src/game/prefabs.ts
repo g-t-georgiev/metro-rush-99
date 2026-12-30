@@ -199,7 +199,7 @@ export class EntityFactory {
       });
       this.ecs
         .addComponent(eid, RouteFollowerComponent, new RouteFollowerComponent(start.from, start.to))
-        .addComponent(eid, PoliceBrainComponent, new PoliceBrainComponent())
+        .addComponent(eid, PoliceBrainComponent, new PoliceBrainComponent('', i + 1))
         .addComponent(eid, SlipstreamComponent, new SlipstreamComponent('police'));
       ids.push(eid);
     });
@@ -232,7 +232,7 @@ export class EntityFactory {
       });
       this.ecs
         .addComponent(eid, RouteFollowerComponent, new RouteFollowerComponent(start.from, start.to))
-        .addComponent(eid, PoliceBrainComponent, new PoliceBrainComponent(spec.id))
+        .addComponent(eid, PoliceBrainComponent, new PoliceBrainComponent(spec.id, i + 1))
         .addComponent(eid, SlipstreamComponent, new SlipstreamComponent('police'));
       return eid;
     });

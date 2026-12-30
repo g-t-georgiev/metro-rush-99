@@ -1,6 +1,7 @@
 import { atHeat } from '@metro/content';
 import { ECSWorld, System, SystemContext } from '@metro/shared';
 import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent } from '../components';
+import type { PoliceControlRoom } from './policeControlRoom';
 import { joinChase, PoliceState } from './policeState';
 
 /**
@@ -15,7 +16,7 @@ export class PoliceDispatchSystem extends System {
   private waitSec = 0;
   private aloneSec = 0;
 
-  constructor(private readonly state: PoliceState) {
+  constructor(private readonly state: PoliceState, private readonly control: PoliceControlRoom) {
     super();
   }
 
@@ -52,9 +53,8 @@ export class PoliceDispatchSystem extends System {
       return;
     }
     if (this.waitSec > 0 || nearestM > dispatch.startM + dispatch.growMs * s.chaseAgeSec) return;
+    this.control.order(world, nearest, 'chase', 'called');
     joinChase(world.requireComponent(nearest, PoliceBrainComponent), loseAfterSec);
-    const { position: from } = world.requireComponent(nearest, KinematicBodyComponent).body;
-    s.calls.push({ kind: 'sent', x: from.x, z: from.z });
     this.waitSec = dispatch.againSec;
   }
 }

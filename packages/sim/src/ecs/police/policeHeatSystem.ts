@@ -1,13 +1,14 @@
 import { ECSWorld, System, SystemContext } from '@metro/shared';
 import { computeHeatLevel } from '../../game/policeTactics';
 import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent, VehicleInputComponent } from '../components';
+import type { PoliceControlRoom } from './policeControlRoom';
 import { KEEPS_PLACE, LEVEL_APART_M, PoliceState, reserveUnit } from './policeState';
 
 /** Keeps a chase going or ends it: what one cop sees the others know, with nobody seeing the player the clock runs, and the heat grows with the chase. */
 export class PoliceHeatSystem extends System {
   public readonly name = 'PoliceHeatSystem';
 
-  constructor(private readonly state: PoliceState) {
+  constructor(private readonly state: PoliceState, private readonly control: PoliceControlRoom) {
     super();
   }
 
@@ -42,13 +43,13 @@ export class PoliceHeatSystem extends System {
             p.heatTimer = Math.max(p.heatTimer, loseAfter);
             p.searchLeg = 0;
             if (!escape && distToPlayer > s.tuning.sight.dropOutM) {
-              p.chasing = false;
+              this.control.endChase(world, id, 'too-far');
               p.heatTimer = 0;
             }
           } else {
             p.heatTimer = Math.max(0, Math.min(p.heatTimer, loseAfter) - ctx.dt);
             if (p.heatTimer <= 0) {
-              p.chasing = false;
+              this.control.endChase(world, id, 'lost');
               p.searchTimer = s.tuning.lose.lingerSec;
             }
           }

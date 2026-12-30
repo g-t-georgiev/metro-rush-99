@@ -10,6 +10,7 @@ import { noteHelicopter, ReplayHelicopterKey, showHelicopterAt } from '@metro/si
 import { Simulation } from '@metro/sim/sim/Simulation';
 import { heatLevels } from '@metro/content';
 import { collectWorldSounds } from '../src/game/worldSounds';
+import { CHASING } from './policeJobs';
 
 const DT = 1 / 60;
 const N = POLICE_TUNING.helicopter;
@@ -33,7 +34,7 @@ function chase(tier: 'easy' | 'normal' | 'hard' = 'normal') {
         const { position: p } = ecs.requireComponent(cops[0], KinematicBodyComponent).body;
         // Far off it knows nothing itself, but it is still on the chase.
         Object.assign(p, { x: vehicle.position.x + (opts.copSees ? 6 : 170), z: vehicle.position.z + 6 });
-        cop.chasing = true;
+        Object.assign(cop, CHASING);
         cop.heatTimer = 30;
         // Nor does any other cop come by meanwhile.
         if (!opts.copSees) for (const other of cops.slice(1)) Object.assign(ecs.requireComponent(other, KinematicBodyComponent).body.position, { x: vehicle.position.x + 600, z: vehicle.position.z });

@@ -13,6 +13,7 @@ import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent, RouteFol
 import { CityResource } from '../resources';
 import { clearCurb } from '../traffic/parkedCarSystem';
 import { resumePatrol } from './policePatrolSystem';
+import type { PoliceControlRoom } from './policeControlRoom';
 import { PoliceState } from './policeState';
 
 /** No parked car is left this near the edge of a roadblock, m. */
@@ -23,7 +24,7 @@ export class PoliceRoadblockSystem extends System {
   public readonly name = 'PoliceRoadblockSystem';
   private readonly sightScratch: StaticCollider[] = [];
 
-  constructor(private readonly state: PoliceState) {
+  constructor(private readonly state: PoliceState, private readonly control: PoliceControlRoom) {
     super();
   }
 
@@ -60,8 +61,7 @@ export class PoliceRoadblockSystem extends System {
         const brain = world.getComponent(id, PoliceBrainComponent);
         if (!brain?.roadblock) continue;
         if (leave && brain.seesPlayer && s.anyChasing) {
-          brain.roadblock = false;
-          brain.chasing = true;
+          this.control.order(world, id, 'chase', 'passed');
         } else manned++;
       }
       if (
@@ -72,7 +72,7 @@ export class PoliceRoadblockSystem extends System {
         // They went another way after all.
         Math.hypot(player.position.x - block.site.x, player.position.z - block.site.z) > (block.expectedFromM ?? Infinity) + s.tuning.roadblock.clearPastM
       ) {
-        liftRoadblock(world, s);
+        liftRoadblock(world, s, this.control);
       }
       return;
     }
@@ -126,16 +126,14 @@ export class PoliceRoadblockSystem extends System {
       body.headingRad = slots[i].headingRad;
       vec3.set(body.velocity, 0, 0, 0);
       body.stunTimer = 0;
-      const brain = world.requireComponent(id, PoliceBrainComponent);
-      brain.roadblock = true;
-      brain.role = 'blocker';
+      this.control.order(world, id, 'block', usual ? 'block-known' : 'block', { x: site.x, y: roadY, z: site.z });
+      world.requireComponent(id, PoliceBrainComponent).role = 'blocker';
     }
     // Raised roads have rails instead.
     if (city.roadBarriers && Math.abs(roadY) < 0.1) {
       const poses = barriersBeside(site, slots, { lengthM: carLength, widthM: carWidth }, city.roadBarriers.size, rules.closeBesideM, rules.maxGapM, groundBeside(city));
       city.roadBarriers.setOut(poses);
     }
-    s.calls.push({ kind: usual ? 'block-known' : 'block', x: site.x, z: site.z });
     const expectedFromM = usual ? Math.hypot(player.position.x - site.x, player.position.z - site.z) : undefined;
     s.roadblock = { site, cops: available, slots, expectedFromM, age: 0 };
     s.roadblockRestSec = rules.againSec;
@@ -174,7 +172,7 @@ export class PoliceRoadblockSystem extends System {
 }
 
 /** Send the roadblock's cars back to patrolling from the nearest junction. */
-export function liftRoadblock(world: ECSWorld, s: PoliceState): void {
+export function liftRoadblock(world: ECSWorld, s: PoliceState, control: PoliceControlRoom): void {
   const block = s.roadblock;
   s.roadblock = null;
   if (!block) return;
@@ -182,7 +180,7 @@ export function liftRoadblock(world: ECSWorld, s: PoliceState): void {
   for (const id of block.cops) {
     const brain = world.getComponent(id, PoliceBrainComponent);
     if (!brain?.roadblock) continue;
-    brain.roadblock = false;
+    control.liftBlock(world, id);
     const route = world.getComponent(id, RouteFollowerComponent);
     const body = world.getComponent(id, KinematicBodyComponent)?.body;
     if (!route || !body) continue;

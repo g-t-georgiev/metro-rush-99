@@ -9,6 +9,7 @@ import {
 } from '@metro/sim/ecs/components';
 import { vec3 } from '@metro/sim/engine/math';
 import { collectMinimapMarkers, computeGearAndRpm, GearboxView } from '../src/game/telemetry';
+import { CHASING } from './policeJobs';
 
 const TOP = 60; // m/s -> 216 km/h
 
@@ -63,7 +64,7 @@ describe('collectMinimapMarkers', () => {
   test('labels each active agent by its brain and always includes the train', () => {
     const world = new ECSWorld();
     const cop = new PoliceBrainComponent();
-    cop.chasing = true;
+    Object.assign(cop, CHASING);
     agent(world, 1, true, new TrafficBrainComponent('buggy98', 10), TrafficBrainComponent as never);
     agent(world, 2, true, cop, PoliceBrainComponent as never);
     agent(world, 3, true, new RivalBrainComponent('Viper Blue', 40), RivalBrainComponent as never);

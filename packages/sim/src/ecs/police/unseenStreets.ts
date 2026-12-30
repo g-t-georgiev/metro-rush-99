@@ -1,10 +1,12 @@
 import { putCar } from '../putCar';
-import { ECSWorld } from '@metro/shared';
+import { ECSWorld, EntityId } from '@metro/shared';
 import type { StaticCollider } from '../../engine/physics';
 import type { CitySim } from '../../game/citySim';
 import { pickCatchUpSpot, PatrolPose } from '../../game/policeTactics';
+import type { PoliceReason } from '../../game/policeOrders';
 import { isSpotVisibleToPlayer } from '../../game/trafficBubble';
 import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent } from '../components';
+import type { PoliceControlRoom } from './policeControlRoom';
 import type { PoliceState } from './policeState';
 
 /** Puts police cars on streets near the player, and never where the player could see it happen. */
@@ -12,7 +14,7 @@ export class UnseenStreets {
   private tries = 0;
   private readonly sightScratch: StaticCollider[] = [];
 
-  constructor(private readonly state: PoliceState) {}
+  constructor(private readonly state: PoliceState, private readonly control: PoliceControlRoom) {}
 
   /** Whether the player could see something at `at`. */
   public seen(city: CitySim, player: { x: number; z: number }, at: { x: number; z: number }): boolean {
@@ -37,12 +39,13 @@ export class UnseenStreets {
   }
 
   /** The same for one that is after the player from there on. */
-  public join(brain: PoliceBrainComponent, kin: KinematicBodyComponent, spot: PatrolPose, speedMs: number): void {
-    brain.chasing = true;
+  public join(world: ECSWorld, id: EntityId, why: PoliceReason, spot: PatrolPose, speedMs: number): void {
+    const brain = world.requireComponent(id, PoliceBrainComponent);
     brain.behindSec = 0;
     brain.route.length = 0;
     brain.replanSec = 0;
     brain.sightCheckSec = 0;
-    this.place(kin, spot, speedMs);
+    this.place(world.requireComponent(id, KinematicBodyComponent), spot, speedMs);
+    this.control.order(world, id, 'chase', why);
   }
 }
