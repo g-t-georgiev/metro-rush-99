@@ -14,6 +14,7 @@ export function ControlsSection({ touchEnabled, onToggleTouch }: { touchEnabled:
   const world = useGameWorld();
   const controller = world?.input ?? null;
   const touchGas = useTelemetry((s) => s.touchGas);
+  const vibration = useTelemetry((s) => s.vibration);
   const [bindings, setBindings] = useState<KeyBindingMap | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [listeningAction, setListeningAction] = useState<GameAction | null>(null);
@@ -130,6 +131,21 @@ export function ControlsSection({ touchEnabled, onToggleTouch }: { touchEnabled:
               className={`shrink-0 px-3 py-1 text-xs font-semibold cursor-pointer ${touchGas === 'auto' ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-300'}`}
             >
               {touchGas === 'auto' ? 'Automatic' : 'By hand'}
+            </button>
+          </div>
+        )}
+        {touchEnabled && world?.canVibrate && (
+          <div className="flex items-center justify-between gap-3 bg-slate-900/70 border border-white/10 px-3 py-2">
+            <span className="text-xs text-slate-200">
+              Vibration
+              <span className="block text-slate-400">A short pulse for a crash, and a tick when N2O starts.</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => world.toggleVibration()}
+              className={`shrink-0 px-3 py-1 text-xs font-semibold cursor-pointer ${vibration ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-300'}`}
+            >
+              {vibration ? 'On' : 'Off'}
             </button>
           </div>
         )}

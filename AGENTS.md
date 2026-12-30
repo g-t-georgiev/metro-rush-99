@@ -100,6 +100,9 @@ skill says something else, these rules win:
   low quality and reduced motion have none). Its `lit` also drives the sound cues `nitro-start`, `nitro`
   and `nitro-end`; use it, not `isNitroActive`, which flickers on an empty tank. The numbers are
   `content/catalog/boost/default.json` (format `metro-rush/boost-look`).
+  A phone shakes on the player's own crashes and as nitro lights: `Haptics` (`src/engine/haptics.ts`), nothing where the browser has no
+  `navigator.vibrate`, with reduced motion, a menu open or in replays. The numbers are `content/catalog/vibration/default.json` (format
+  `metro-rush/vibration`).
   Slipstream is one rule for the player, race rivals, street racers and cops: `packages/sim/src/game/slipstream.ts`
   (where the pull is, how it builds up and fades) and `SlipstreamSystem`, which runs before any car is stepped and sets
   `RaycastVehicle.pull`. Whoever should get it carries a `SlipstreamComponent`. The numbers, with each kind of driver's

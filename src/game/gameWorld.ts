@@ -18,6 +18,7 @@ import { HelicopterLookSystem } from '../ecs/helicopterLookSystem';
 import { ActiveComponent, HelicopterComponent, KinematicBodyComponent, RivalBrainComponent, TransformComponent } from '@metro/sim/ecs/components';
 import { CameraRigComponent, GateMarkerComponent, PlayerVisualComponent, RemoteVehicleComponent } from '../ecs/presentationComponents';
 import { dressRemoteCar, GhostPlaybackSystem, InputSystem, NetworkSyncSystem, RemoteCarLookup, spawnRemoteCar, WebGLRenderSystem } from '../ecs/systems';
+import { Haptics } from '../engine/haptics';
 import { AudioEngine, idleDrive, MixerChannel } from '../engine/audio';
 import type { WheelAudioSample } from '../engine/dynamicAudioDsp';
 import { queryAcousticSpace } from '@metro/sim/game/acousticQuery';
@@ -43,6 +44,7 @@ import { Camera, TransformNode } from '@metro/sim/engine/scene';
 import type { ProceduralTextureSet } from '../engine/textures';
 import { GpuTimer } from '../engine/gpuTimer';
 import { FIXED_DT, FixedTimestepLoop } from '../engine/time';
+import { VIBRATION } from './content/vibration';
 import { CATCH_UP } from './content/catchUp';
 import type { GameEvents } from './events/gameEvents';
 import { RealtimeClient } from '../network/RealtimeClient';
@@ -84,7 +86,7 @@ import { remoteLeads } from './remoteLeads';
 import { SlipstreamWind } from './slipstreamWind';
 import { clearShare } from './replayView';
 import type { CarLook, Replay } from './replays/replayFile';
-import { BoostLookSystem } from '../ecs/boostLookSystem';
+import { BoostLookSystem, wantsLessMotion } from '../ecs/boostLookSystem';
 import { GlanceSystem } from '../ecs/glanceSystem';
 import { BACKEND_ENABLED } from '../config/runtime';
 import { CityMapLayout, CityWorld } from './cityBuilder';
@@ -1092,6 +1094,16 @@ export class GameWorld {
     this.gasPreference.save(this.settings.get().touchGas);
   }
 
+  public toggleVibration(): void {
+    this.settings.toggleVibration();
+    this.keepPlaySettings();
+  }
+
+  /** Whether this device can shake at all. */
+  public get canVibrate(): boolean {
+    return this.haptics.available && !this.lessMotion;
+  }
+
   public toggleSpottedSiren(): void {
     this.settings.toggleSpottedSiren();
     this.spottedPreference.save(this.settings.get().spottedSiren);
@@ -1177,6 +1189,8 @@ export class GameWorld {
   });
   private unsubscribeAnnouncer: (() => void) | null = null;
   private announcedAt = performance.now();
+  private readonly haptics = new Haptics(VIBRATION);
+  private readonly lessMotion = wantsLessMotion();
   private readonly signalPreference = new SignalPreference();
   private readonly playSettingsPreference = new PlaySettingsPreference();
   /** The player's own choice: a stick shift event has the car in manual without it. */
@@ -2410,6 +2424,8 @@ export class GameWorld {
     }
 
     this.announcer.crashed(v.lastImpactDeltaV);
+    const feels = this.settings.get().vibration && !this.input.suspended && !this.lessMotion;
+    this.haptics.step(dt, feels, { crashMs: v.lastImpactDeltaV, nitroLit: this.boostLook.lit });
     if (v.lastImpactDeltaV > 4.2) {
       this.particles.spawnSparks(
         v.lastImpactPoint.x || v.position.x,

@@ -95,6 +95,7 @@ import c_catalog_vehicles_traffic_traffic_hauler_maroon from '../../../../../con
 import c_catalog_vehicles_traffic_traffic_kestrel_silver from '../../../../../content/catalog/vehicles/traffic/traffic_kestrel_silver.json';
 import c_catalog_vehicles_traffic_traffic_marquis_plum from '../../../../../content/catalog/vehicles/traffic/traffic_marquis_plum.json';
 import c_catalog_vehicles_vortex_gt1 from '../../../../../content/catalog/vehicles/vortex_gt1.json';
+import c_catalog_vibration_default from '../../../../../content/catalog/vibration/default.json';
 import c_levels_chicago_level from '../../../../../content/levels/chicago/level.json';
 import c_levels_midtown_classic_level from '../../../../../content/levels/midtown-classic/level.json';
 import c_levels_midtown_level from '../../../../../content/levels/midtown/level.json';
@@ -236,6 +237,7 @@ export const CONTENT_FILES: readonly ContentFile[] = [
   { source: 'catalog/vehicles/traffic/traffic_kestrel_silver.json', data: c_catalog_vehicles_traffic_traffic_kestrel_silver },
   { source: 'catalog/vehicles/traffic/traffic_marquis_plum.json', data: c_catalog_vehicles_traffic_traffic_marquis_plum },
   { source: 'catalog/vehicles/vortex_gt1.json', data: c_catalog_vehicles_vortex_gt1 },
+  { source: 'catalog/vibration/default.json', data: c_catalog_vibration_default },
   { source: 'levels/chicago/level.json', data: c_levels_chicago_level },
   { source: 'levels/midtown-classic/level.json', data: c_levels_midtown_classic_level },
   { source: 'levels/midtown/level.json', data: c_levels_midtown_level },

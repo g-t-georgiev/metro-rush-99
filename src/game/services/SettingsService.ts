@@ -53,6 +53,8 @@ export interface WorldSettings {
   signalMode: SignalMode;
   /** Who works the gas on a touch screen. */
   touchGas: TouchGas;
+  /** Whether a phone shakes on crashes and as nitro lights. */
+  vibration: boolean;
 }
 
 export const DEFAULT_SETTINGS: Readonly<WorldSettings> = {
@@ -75,6 +77,7 @@ export const DEFAULT_SETTINGS: Readonly<WorldSettings> = {
   frameReadout: false,
   signalMode: 'auto',
   touchGas: 'hand',
+  vibration: true,
 };
 
 /** Tyre grip per weather, applied to the player's car. */
@@ -241,6 +244,10 @@ export class SettingsService {
 
   public toggleTouchGas(): void {
     this.state.touchGas = this.state.touchGas === 'auto' ? 'hand' : 'auto';
+  }
+
+  public toggleVibration(): void {
+    this.state.vibration = !this.state.vibration;
   }
 
   public toggleSpottedSiren(): void {

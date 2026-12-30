@@ -1,0 +1,10 @@
+{
+  "$schema": "../../schema/vibration.schema.json",
+  "format": "metro-rush/vibration",
+  "version": 1,
+  "id": "default",
+  "crash": { "fromMs": 4.5, "fullMs": 18, "shortestMs": 25, "longestMs": 90 },
+  "nitroMs": 20,
+  "pauseSec": 0.4,
+  "harder": 1.5
+}
