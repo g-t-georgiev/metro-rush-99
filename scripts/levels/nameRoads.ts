@@ -73,6 +73,8 @@ function pieceAt(pieces: readonly Piece[], x: number, z: number, ux: number, uz:
   let best: Piece | null = null;
   let bestM = Infinity;
   for (const s of pieces) {
+    // A ramp is no street, however near it runs: files with named roads only do not have the ramp itself.
+    if ((s.kind === 'freeway') !== (road.kind === 'freeway')) continue;
     const [dx, dz] = [s.b[0] - s.a[0], s.b[1] - s.a[1]];
     const len = Math.hypot(dx, dz);
     if (len === 0 || Math.abs(dx * ux + dz * uz) < SAME_WAY_COS * len) continue;

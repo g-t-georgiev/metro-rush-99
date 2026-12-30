@@ -109,6 +109,17 @@ describe('the two cities', () => {
     for (const c of ['Lake Street / State Street', 'Jackson Boulevard / Michigan Avenue', 'Clark Street / Washington Street']) expect(crossings('chicago')).toContain(c);
   });
 
+  test('nearly every street has its name, out to the edge, and none is that of a business', () => {
+    for (const id of ['midtown', 'chicago']) {
+      const paths = getLevel(id).roads.paths ?? [];
+      // Most ramps of the freeways have no name on the map either.
+      const streets = paths.filter((p) => p.kind !== 'freeway');
+      const lengthOf = (of: typeof paths) => of.reduce((sum, { points }) => sum + points.reduce((m, q, i) => m + (i ? Math.hypot(q[0] - points[i - 1][0], q[1] - points[i - 1][1]) : 0), 0), 0);
+      expect(lengthOf(streets.filter((p) => p.name)) / lengthOf(streets)).toBeGreaterThan(0.95);
+      for (const p of paths) expect(p.name ?? '').not.toMatch(/Live Way|Merchandise|Lanes?$/);
+    }
+  });
+
   test('numbered streets go up from north to south in Midtown', () => {
     const { nodes, edges = [] } = graphs.midtown;
     /** How far along the avenues (they run north-east to south-west) a street is where Hill Street crosses it. */

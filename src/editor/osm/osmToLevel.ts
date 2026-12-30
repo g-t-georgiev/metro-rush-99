@@ -113,10 +113,13 @@ function oneWayDirection(tags: Tags): 1 | -1 | 0 {
   return implied ? 1 : 0;
 }
 
+/** Streets named after a venue or a business, and lanes of a road that are no street of their own: they go without a name. */
+const LEFT_OUT = /\bL\. ?A\. Live\b|\bMerchandise Mart\b|\b(Express ?Lanes|Bus Lane)$/i;
+
 /** The name of a street: the street's own, or a freeway's number. Nothing else on the map gives a name. */
 export function streetNameOf(tags: Tags): string | undefined {
   const name = (tags.name ?? (tags.highway === 'motorway' ? tags.ref : undefined))?.split(';')[0].trim();
-  return name && name.length <= 60 ? name : undefined;
+  return name && name.length <= 60 && !LEFT_OUT.test(name) ? name : undefined;
 }
 
 /** What a road on the map becomes in a level; null for one that is left out. */
