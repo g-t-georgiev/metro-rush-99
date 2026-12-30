@@ -102,28 +102,37 @@ describe('police who hunt', () => {
     expect(furthest[1]).toBeGreaterThan(furthest[2]);
   }, 30_000);
 
-  test('look into dead ends, and come out again', () => {
+  describe('look into dead ends, and come out again', () => {
     const { headStartSec, deadEnd } = policeTuningFor('hard').hunt;
-    let looks = 0;
-    let longest = 0;
     // Where the cops happen to be decides how soon they come by a dead end, so not one hunt alone.
     const starts = [0, 1, 3, 5];
+    const looks: number[] = [];
+
     for (const afterSec of starts) {
-      const { cops, steps } = hunt('hard', afterSec);
-      const looking = new Map<object, number>();
-      steps(headStartSec + 60, () => {
-        for (const { brain } of cops) {
-          if (brain.lookIn.length === 0) {
-            looking.delete(brain);
-            continue;
+      test(`in a hunt after ${afterSec} s`, () => {
+        const { cops, steps } = hunt('hard', afterSec);
+        const looking = new Map<object, number>();
+        let count = 0;
+        let longest = 0;
+        steps(headStartSec + 60, () => {
+          for (const { brain } of cops) {
+            if (brain.lookIn.length === 0) {
+              looking.delete(brain);
+              continue;
+            }
+            if (!looking.has(brain)) count++;
+            looking.set(brain, (looking.get(brain) ?? 0) + DT);
+            longest = Math.max(longest, looking.get(brain)!);
           }
-          if (!looking.has(brain)) looks++;
-          looking.set(brain, (looking.get(brain) ?? 0) + DT);
-          longest = Math.max(longest, looking.get(brain)!);
-        }
-      });
+        });
+        looks.push(count);
+        expect(longest).toBeLessThan(deadEnd.mostSec * 2);
+      }, 30_000);
     }
-    expect(looks / starts.length).toBeGreaterThan(5);
-    expect(longest).toBeLessThan(deadEnd.mostSec * 2);
-  }, 30_000);
+
+    test('often enough over all of them', () => {
+      expect(looks).toHaveLength(starts.length);
+      expect(looks.reduce((sum, n) => sum + n, 0) / starts.length).toBeGreaterThan(5);
+    });
+  });
 });
