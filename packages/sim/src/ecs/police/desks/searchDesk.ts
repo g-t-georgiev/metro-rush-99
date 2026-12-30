@@ -1,5 +1,6 @@
 import type { ECSWorld, EntityId } from '@metro/shared';
 import type { Vec3 } from '../../../engine/math';
+import { flatLength } from '../../../engine/math';
 import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent } from '../../components';
 import type { PoliceControlRoom } from '../policeControlRoom';
 import { type PoliceState, replan } from '../policeState';
@@ -14,7 +15,7 @@ export class SearchDesk {
     this.control.report(world, 'tip', tip);
     const distance = (id: EntityId) => {
       const { position } = world.requireComponent(id, KinematicBodyComponent).body;
-      return Math.hypot(position.x - tip.x, position.z - tip.z);
+      return flatLength(position.x - tip.x, position.z - tip.z);
     };
     const free = cops.filter((id) => {
       const p = world.requireComponent(id, PoliceBrainComponent);

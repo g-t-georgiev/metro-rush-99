@@ -1,5 +1,6 @@
 import { atHeat } from '@metro/content';
 import type { ECSWorld, EntityId } from '@metro/shared';
+import { flatLength } from '../../../engine/math';
 import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent } from '../../components';
 import type { PoliceControlRoom } from '../policeControlRoom';
 import type { PoliceState } from '../policeState';
@@ -52,7 +53,7 @@ export class CallDesk {
       const p = world.requireComponent(id, PoliceBrainComponent);
       if (p.chasing || p.roadblock || p.wrecked || p.reserve || !world.requireComponent(id, ActiveComponent).active) continue;
       const { position } = world.requireComponent(id, KinematicBodyComponent).body;
-      const dist = Math.hypot(position.x - player.position.x, position.z - player.position.z);
+      const dist = flatLength(position.x - player.position.x, position.z - player.position.z);
       if (dist < nearest.dist) Object.assign(nearest, { id, dist });
     }
     return nearest;

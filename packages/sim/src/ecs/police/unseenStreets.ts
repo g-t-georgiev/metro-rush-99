@@ -1,3 +1,4 @@
+import { flatLength } from '../../engine/math';
 import { putCar } from '../putCar';
 import { ECSWorld, EntityId } from '@metro/shared';
 import type { StaticCollider } from '../../engine/physics';
@@ -29,7 +30,7 @@ export class UnseenStreets {
       .map((id) => world.requireComponent(id, KinematicBodyComponent).body.position);
     const { clearM } = this.state.tuning.catchUp;
     return pickCatchUpSpot(city.roadGraph.nodes, player, velocity, minM, maxM, this.tries++, (x, z) => {
-      return !cars.some((c) => Math.hypot(c.x - x, c.z - z) < clearM) && !this.seen(city, player, { x, z });
+      return !cars.some((c) => flatLength(c.x - x, c.z - z) < clearM) && !this.seen(city, player, { x, z });
     }, aheadDot);
   }
 

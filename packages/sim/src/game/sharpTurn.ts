@@ -1,3 +1,5 @@
+import { flatLength } from '../engine/math';
+
 /*
  * A right turn sharper than a square corner. Between two lanes on the right a
  * car has hardly any room for it: it has to begin well before the junction, on
@@ -56,7 +58,7 @@ const dot = (a: Point, b: Point): number => a.x * b.x + a.z * b.z;
 const rightOf = (u: Point): Point => ({ x: -u.z, z: u.x });
 
 function direction(a: Point, b: Point): Point {
-  const len = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+  const len = flatLength(b.x - a.x, b.z - a.z) || 1;
   return { x: (b.x - a.x) / len, z: (b.z - a.z) / len };
 }
 

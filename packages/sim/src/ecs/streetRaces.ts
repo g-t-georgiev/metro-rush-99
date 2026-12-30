@@ -1,5 +1,6 @@
 import type { ECSWorld, EntityId } from '@metro/shared';
 import { createRng } from '@metro/content';
+import { flatLength } from '../engine/math';
 import type { CityRoadGraph } from '../game/cityBake';
 import type { CitySim } from '../game/citySim';
 import { RACER_TUNING } from '../game/content/racerTuning';
@@ -162,7 +163,7 @@ const isFree = ({ brain, kin }: Racer, player: Place): boolean => brain.assetRea
 const areNear = (a: Racer, b: Racer): boolean =>
   a !== b && apart(a.kin.body.position, b.kin.body.position) < AMONG.nearM && Math.abs(a.kin.body.position.y - b.kin.body.position.y) < LEVEL_M;
 
-const apart = (a: Place, b: Place): number => Math.hypot(a.x - b.x, a.z - b.z);
+const apart = (a: Place, b: Place): number => flatLength(a.x - b.x, a.z - b.z);
 
 /** How far it still is by its road to the junction `toId`, or to the end of it, m. */
 function roadLeft(at: Place, { route, routeIndex }: Readonly<Pick<RouteDriver, 'route' | 'routeIndex'>>, toId: number): number {

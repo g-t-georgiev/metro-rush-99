@@ -1,5 +1,5 @@
 import { ECSWorld, System, SystemContext } from '@metro/shared';
-import { clamp } from '../../engine/math';
+import { clamp, flatLength } from '../../engine/math';
 import type { AgentPhysicsBody } from '../../engine/physics';
 import type { CitySim } from '../../game/citySim';
 import { approachOf } from '../../game/junctions';
@@ -88,7 +88,7 @@ export class PoliceStandbySystem extends System {
     const from = nodes[route.currentNodeId];
     const to = nodes[route.targetNodeId];
     if (!edge || !from || !to) return null;
-    const lengthM = Math.hypot(to.x - from.x, to.z - from.z) || 1;
+    const lengthM = flatLength(to.x - from.x, to.z - from.z) || 1;
     const ux = (to.x - from.x) / lengthM;
     const uz = (to.z - from.z) / lengthM;
     const alongM = (x - from.x) * ux + (z - from.z) * uz;
@@ -117,13 +117,13 @@ export class PoliceStandbySystem extends System {
       if ((o.speedMs ?? 0) >= 1) return false;
       const before = (x - o.x) * st.ux + (z - o.z) * st.uz;
       const aside = Math.abs((o.x - x) * st.uz - (o.z - z) * st.ux);
-      return Math.hypot(o.x - x, o.z - z) < SPOT_CLEAR_M || (before > 0 && before < PULL_OVER_M + CAR_LENGTH_M && aside < PASSING_M - 0.5);
+      return flatLength(o.x - x, o.z - z) < SPOT_CLEAR_M || (before > 0 && before < PULL_OVER_M + CAR_LENGTH_M && aside < PASSING_M - 0.5);
     });
     if (stands) return false;
     // Nor is anyone else on the way there.
     const taken = this.state.step.cops.some((id) => {
       const o = world.requireComponent(id, PoliceBrainComponent);
-      return o.standby && Math.hypot(o.standbyX - x, o.standbyZ - z) < SPOT_CLEAR_M;
+      return o.standby && flatLength(o.standbyX - x, o.standbyZ - z) < SPOT_CLEAR_M;
     });
     if (taken) return false;
     if (crossesWater(city, body.position.x, body.position.z, x, z)) return false;
@@ -155,7 +155,7 @@ export class PoliceStandbySystem extends System {
       if (room < BLOCKED_MS) return false;
       speed = Math.min(speed, room);
     }
-    const aimM = Math.min(leftM + 3, clamp(6 + Math.hypot(body.velocity.x, body.velocity.z) * 0.4, 6, 12));
+    const aimM = Math.min(leftM + 3, clamp(6 + flatLength(body.velocity.x, body.velocity.z) * 0.4, 6, 12));
     const over = clamp((PULL_OVER_M - (leftM - aimM)) / (PULL_OVER_M - STRAIGHT_M), 0, 1);
     const rightM = route.laneOffset + (spotRightM - route.laneOffset) * over;
     const at = st.alongM + aimM;

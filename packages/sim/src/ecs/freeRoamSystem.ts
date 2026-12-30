@@ -1,3 +1,4 @@
+import { flatLength } from '../engine/math';
 import { MISSION_RULES } from '../game/content/missionRules';
 import { closesStreets } from '../game/mission/blocks';
 import { ECSWorld, System, SystemContext } from '@metro/shared';
@@ -43,6 +44,6 @@ export class FreeRoamSystem extends System {
       this.endZ = position.z;
     }
     this.shownSec += ctx.dt;
-    if (this.shownSec >= RESULT_NOTE.minSec && Math.hypot(position.x - this.endX, position.z - this.endZ) >= RESULT_NOTE.driveOffM) manager.enterFreeRoam();
+    if (this.shownSec >= RESULT_NOTE.minSec && flatLength(position.x - this.endX, position.z - this.endZ) >= RESULT_NOTE.driveOffM) manager.enterFreeRoam();
   }
 }

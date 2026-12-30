@@ -1,4 +1,4 @@
-import { clamp } from '../../engine/math';
+import { clamp, flatLength } from '../../engine/math';
 import type { AgentPhysicsBody } from '../../engine/physics';
 import { RACER_TUNING } from '../../game/content/racerTuning';
 import type { DynamicObstacle } from '../../sim/overtakeAvoidance';
@@ -45,14 +45,14 @@ const isBehind = (at: ReturnType<typeof boxOf>, o: Readonly<BoxedCar>): boolean 
 export function keepStandoff(id: number, kin: KinematicBodyComponent, d: StandoffDriver, others: readonly Readonly<BoxedCar>[], canPass: boolean, dt: number): boolean {
   const { body } = kin;
   if (d.waitSec > 0) {
-    const gone = !others.some((o) => o.id === d.metId && Math.hypot(o.x - body.position.x, o.z - body.position.z) < STANDOFF.goneM);
+    const gone = !others.some((o) => o.id === d.metId && flatLength(o.x - body.position.x, o.z - body.position.z) < STANDOFF.goneM);
     d.waitSec = gone ? 0 : Math.max(0, d.waitSec - dt);
     return d.waitSec > 0;
   }
   if (kin.reverseSec > 0) return false;
-  const slow = Math.hypot(body.velocity.x, body.velocity.z) <= STANDING.belowMs;
+  const slow = flatLength(body.velocity.x, body.velocity.z) <= STANDING.belowMs;
   const me = slow ? boxOf(body) : null;
-  const met = me && others.find((o) => o.id !== id && Math.hypot(o.vx, o.vz) <= STANDING.belowMs && isNoseTo(me, o));
+  const met = me && others.find((o) => o.id !== id && flatLength(o.vx, o.vz) <= STANDING.belowMs && isNoseTo(me, o));
   d.heldUpSec = met ? d.heldUpSec + dt : 0;
   if (!met) return false;
   // It does not push while it makes up its mind.

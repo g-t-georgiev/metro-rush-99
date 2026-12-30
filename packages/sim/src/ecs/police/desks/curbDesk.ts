@@ -1,5 +1,6 @@
 import { createRng } from '@metro/content';
 import type { ECSWorld, EntityId } from '@metro/shared';
+import { flatLength } from '../../../engine/math';
 import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent } from '../../components';
 import type { PoliceControlRoom } from '../policeControlRoom';
 import type { PoliceState } from '../policeState';
@@ -17,7 +18,7 @@ export class CurbDesk {
     const { position } = world.requireComponent(id, KinematicBodyComponent).body;
     return world.requireComponent(id, ActiveComponent).active && !p.reserve && !p.wrecked && !p.chasing && !p.roadblock && !p.hunting && p.searchTimer <= 0 && !p.offRoute
       && !(step.waiting && index < step.escapeCops)
-      && Math.hypot(step.player.position.x - position.x, step.player.position.z - position.z) <= tuning.patrol.maxM;
+      && flatLength(step.player.position.x - position.x, step.player.position.z - position.z) <= tuning.patrol.maxM;
   }
 
   /** Whether one that drives has done so long enough, with `parked` others at the curb already. */

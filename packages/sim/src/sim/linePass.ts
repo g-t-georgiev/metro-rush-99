@@ -1,5 +1,5 @@
 import type { Passing } from '@metro/content';
-import { clamp } from '../engine/math';
+import { clamp, flatLength } from '../engine/math';
 import type { TrafficObstacle } from '../game/trafficRules';
 import { lateralAt } from './lineFollow';
 import { DEFAULT_MARGIN_M, type RibbonProjection, type TrackRibbon, type TrackRibbonSample } from './racingLine';
@@ -66,7 +66,7 @@ interface OnLineCar {
 function onLineAhead(ribbon: TrackRibbon, at: Readonly<RibbonProjection>, y: number, lookM: number, o: Readonly<TrafficObstacle>): OnLineCar | null {
   const { samples, closed } = ribbon;
   const from = samples[at.sampleIndex];
-  if (Math.hypot(o.x - from.cx, o.z - from.cz) > lookM + NEAR_LINE_M) return null;
+  if (flatLength(o.x - from.cx, o.z - from.cz) > lookM + NEAR_LINE_M) return null;
   let s: TrackRibbonSample | null = null;
   let bestSq = NEAR_LINE_M ** 2;
   let bestM = 0;
@@ -109,7 +109,7 @@ export function behindOnLine(ribbon: TrackRibbon, at: Readonly<RibbonProjection>
     const theirs = o.vx * car.sample.tx + o.vz * car.sample.tz;
     const gapM = car.alongM - car.halfAlong - me.halfLength;
     if (car.alongM <= 0) continue;
-    const speed = Math.hypot(o.vx, o.vz);
+    const speed = flatLength(o.vx, o.vz);
     const crosses = Math.abs(theirs) < speed / 2;
     if (theirs < 0 && !crosses) continue;
     // One that crosses may stop anywhere between here and where it is by then.
@@ -130,11 +130,11 @@ export function keepRight(ribbon: TrackRibbon, at: Readonly<RibbonProjection>, m
   let over: number | null = null;
   for (const o of going) {
     if (o.id === selfId) continue;
-    const lookM = (me.speedMs + Math.hypot(o.vx, o.vz)) * rules.lookSec;
+    const lookM = (me.speedMs + flatLength(o.vx, o.vz)) * rules.lookSec;
     const car = onLineAhead(ribbon, at, me.y, lookM, o);
     if (!car || car.alongM < -car.halfAlong - me.halfLength) continue;
     const { sample: s } = car;
-    if (o.vx * s.tx + o.vz * s.tz > -Math.hypot(o.vx, o.vz) / 2) continue;
+    if (o.vx * s.tx + o.vz * s.tz > -flatLength(o.vx, o.vz) / 2) continue;
     const apart = car.halfAcross + me.halfWidth + rules.roomM;
     // Well to its right already, it needs no room.
     if (car.sideM - Math.max(me.offLineM, me.wantedM) > apart) continue;

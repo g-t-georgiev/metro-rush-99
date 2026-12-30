@@ -1,5 +1,5 @@
 import { ECSWorld, System, SystemContext } from '@metro/shared';
-import { Vec3 } from '../../engine/math';
+import { flatLength, Vec3 } from '../../engine/math';
 import { AgentPhysicsBody, RaycastVehicle } from '../../engine/physics';
 import { CitySim } from '../../game/citySim';
 import { speedLimitAt } from '../../game/speedLimits';
@@ -53,7 +53,7 @@ export class PoliceSightSystem extends System {
       const kin = world.requireComponent(id, KinematicBodyComponent);
       const { body } = kin;
       s.otherCopCoords.push({ x: body.position.x, z: body.position.z });
-      const distToPlayer = Math.hypot(player.position.x - body.position.x, player.position.z - body.position.z);
+      const distToPlayer = flatLength(player.position.x - body.position.x, player.position.z - body.position.z);
       const impactMs = impactSpeed(impacts, id);
       // A cop on its round that runs into somebody who stands still has itself to blame, unless they are after them.
       const ownFault = !chaseOn && s.step.wasMs < STANDS_MS && world.requireComponent(id, SteeringComponent).hasTarget;

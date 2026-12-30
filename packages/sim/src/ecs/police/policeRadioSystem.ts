@@ -1,5 +1,6 @@
 import type { RadioKind } from '@metro/content';
 import { ECSWorld, type EntityId, System, SystemContext } from '@metro/shared';
+import { flatLength } from '../../engine/math';
 import { POLICE_RADIO } from '../../game/content/policeRadio';
 import type { PoliceOrder } from '../../game/policeOrders';
 import { ActiveComponent, HelicopterComponent, KinematicBodyComponent, PoliceBrainComponent } from '../components';
@@ -161,7 +162,7 @@ export class PoliceRadioSystem extends System {
       const p = world.requireComponent(id, PoliceBrainComponent);
       if (p.wrecked || !fits(p) || !isActive(world, id)) continue;
       const { position } = world.requireComponent(id, KinematicBodyComponent).body;
-      const distM = Math.hypot(position.x - at.x, position.z - at.z);
+      const distM = flatLength(position.x - at.x, position.z - at.z);
       if (distM < bestM) [best, bestM] = [id, distM];
     }
     return best;

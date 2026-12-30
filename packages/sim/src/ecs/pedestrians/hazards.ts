@@ -1,5 +1,5 @@
 import type { ECSWorld } from '@metro/shared';
-import { quat, vec3 } from '../../engine/math';
+import { flatLength, quat, vec3 } from '../../engine/math';
 import type { StaticCollider } from '../../engine/physics';
 import type { CitySim } from '../../game/citySim';
 import { NearbyIndex } from '../../game/nearbyIndex';
@@ -34,7 +34,7 @@ export class HazardField {
     this.vehicles.length = 0;
     this.count = 0;
     quat.getForward(this.forward, vehicle.rotation);
-    const flat = Math.hypot(this.forward.x, this.forward.z) || 1;
+    const flat = flatLength(this.forward.x, this.forward.z) || 1;
     const { position, velocity, config } = vehicle;
     this.add(position.x, position.y, position.z, velocity.x, velocity.z, vehicle.angularVelocity.y, config.halfWidth, config.halfLength, this.forward.x / flat, this.forward.z / flat);
     for (const id of world.query(KinematicBodyComponent, ActiveComponent)) {
@@ -52,7 +52,7 @@ export class HazardField {
     this.moving.clear();
     this.slow.clear();
     for (const h of this.vehicles) {
-      const speed = Math.hypot(h.vx, h.vz);
+      const speed = flatLength(h.vx, h.vz);
       if (speed >= SLIP_MIN_MS) this.moving.add(h.x, h.z, h);
       if (speed <= AVOID_MAX_MS) this.slow.add(h.x, h.z, h);
     }
@@ -72,7 +72,7 @@ export class HazardField {
   public canSee(city: CitySim | undefined, px: number, pz: number, x: number, z: number): boolean {
     if (!city?.spatialGrid) return true;
     this.walls.length = 0;
-    for (const c of city.spatialGrid.queryRadius(px, pz, Math.hypot(x - px, z - pz), this.colliders)) if (c.kind === 'box' && c.max.y > EYE_HEIGHT_M) this.walls.push(c);
+    for (const c of city.spatialGrid.queryRadius(px, pz, flatLength(x - px, z - pz), this.colliders)) if (c.kind === 'box' && c.max.y > EYE_HEIGHT_M) this.walls.push(c);
     return lineOfSightClear(this.walls, px, pz, x, z);
   }
 

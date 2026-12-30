@@ -1,6 +1,6 @@
 import { pickStreetFinish } from '../game/streetFinish';
 import { ECSWorld, EntityId, System, SystemContext } from '@metro/shared';
-import { clamp, type Vec3, vec3 } from '../engine/math';
+import { clamp, flatLength, type Vec3, vec3 } from '../engine/math';
 import { AgentPhysicsBody, restRideHeight, StaticCollider } from '../engine/physics';
 import type { CitySim } from '../game/citySim';
 import { RACER_CHARACTERS } from '../game/content/racerCharacters';
@@ -179,7 +179,7 @@ export class RoamerDirectorSystem extends System {
       if (!brain.assetReady || brain.race) continue;
       const { body } = world.requireComponent(id, KinematicBodyComponent);
       if (Math.abs(body.position.y - player.position.y) > 4) continue;
-      const d = Math.hypot(body.position.x - player.position.x, body.position.z - player.position.z);
+      const d = flatLength(body.position.x - player.position.x, body.position.z - player.position.z);
       if (d < bestDist) {
         bestDist = d;
         const spec = findVehicleSpec(brain.specId);
@@ -224,8 +224,8 @@ export class RoamerDirectorSystem extends System {
       vehicleName: candidate.vehicleName,
       finishX: goal.x,
       finishZ: goal.z,
-      distanceRemainingM: Math.round(Math.hypot(goal.x - player.position.x, goal.z - player.position.z)),
-      roamerDistanceM: Math.round(Math.hypot(goal.x - kin.body.position.x, goal.z - kin.body.position.z)),
+      distanceRemainingM: Math.round(flatLength(goal.x - player.position.x, goal.z - player.position.z)),
+      roamerDistanceM: Math.round(flatLength(goal.x - kin.body.position.x, goal.z - kin.body.position.z)),
       elapsedSec: 0,
       outcomeTimerSec: 0,
     };
@@ -402,7 +402,7 @@ export class RoamerDirectorSystem extends System {
       // Nowhere up on a ramp, nor where it would have to turn round.
       if (!n || !waysOn.has(n.id) || (n.y ?? 0) >= 0.3) continue;
       // Where it is about to be anyway is nowhere to go to next.
-      if (from && Math.hypot(n.x - from.x, n.z - from.z) < STREET.nextM) continue;
+      if (from && flatLength(n.x - from.x, n.z - from.z) < STREET.nextM) continue;
       const dx = n.x - fromX;
       const dz = n.z - fromZ;
       const d2 = dx * dx + dz * dz;
@@ -448,7 +448,7 @@ export class RoamerDirectorSystem extends System {
     this.dynamicObstacles.push(pObs);
     const { halfLength, halfWidth } = player.config;
     Object.assign(pObs, { halfLength, halfWidth });
-    this.addObstacle(player.position, pObs.headingRad, Math.hypot(player.velocity.x, player.velocity.z), halfLength, halfWidth);
+    this.addObstacle(player.position, pObs.headingRad, flatLength(player.velocity.x, player.velocity.z), halfLength, halfWidth);
 
     const agents = world.query(KinematicBodyComponent, ActiveComponent);
     for (let i = 0; i < agents.length; i++) {
@@ -456,7 +456,7 @@ export class RoamerDirectorSystem extends System {
       if (!world.requireComponent(id, ActiveComponent).active) continue;
       if (world.hasComponent(id, PedestrianBrainComponent)) continue;
       const { body } = world.requireComponent(id, KinematicBodyComponent);
-      this.addObstacle(body.position, body.headingRad, Math.hypot(body.velocity.x, body.velocity.z), body.halfLength, body.halfWidth);
+      this.addObstacle(body.position, body.headingRad, flatLength(body.velocity.x, body.velocity.z), body.halfLength, body.halfWidth);
 
       let dyn = this.dynamicObstaclePool[this.dynamicObstacles.length];
       if (!dyn) {
@@ -477,7 +477,7 @@ export class RoamerDirectorSystem extends System {
     }
     // The two lists hold the same cars in the same order.
     this.dynamicObstacles.forEach((o, i) => {
-      if (Math.hypot(o.vx, o.vz) > STANDING.belowMs) this.going.push(o);
+      if (flatLength(o.vx, o.vz) > STANDING.belowMs) this.going.push(o);
       else this.standing.push(this.obstacles[i]);
     });
   }
@@ -485,9 +485,9 @@ export class RoamerDirectorSystem extends System {
   /** Round the cars it stands in front of, or comes up to on a line that is `full`; null with none in its way. */
   private roundCar(city: CitySim, brain: RoamerBrainComponent, body: Readonly<AgentPhysicsBody>, aim: Readonly<{ x: number; z: number }>, full: boolean): WayPast | null {
     const { x, z } = body.position;
-    const speedMs = Math.hypot(body.velocity.x, body.velocity.z);
+    const speedMs = flatLength(body.velocity.x, body.velocity.z);
     const reachM = STANDING.pass.lookMinM + 7 + (full ? speedMs : 0);
-    if ((speedMs > STANDING.belowMs && !full) || !this.standing.some((o) => Math.hypot(o.x - x, o.z - z) < reachM)) return null;
+    if ((speedMs > STANDING.belowMs && !full) || !this.standing.some((o) => flatLength(o.x - x, o.z - z) < reachM)) return null;
     const way = this.pastCars(city, brain, body, aim);
     return way.offsetM === 0 && way.limitMs === Infinity ? null : way;
   }
@@ -560,12 +560,12 @@ export class RoamerDirectorSystem extends System {
         if (brain.assetWarmProgress >= 1) brain.assetReady = true;
       }
 
-      const distToBubble = Math.hypot(kin.body.position.x - this.bubbleCenter.x, kin.body.position.z - this.bubbleCenter.z);
-      const distToPlayer = Math.hypot(kin.body.position.x - player.position.x, kin.body.position.z - player.position.z);
+      const distToBubble = flatLength(kin.body.position.x - this.bubbleCenter.x, kin.body.position.z - this.bubbleCenter.z);
+      const distToPlayer = flatLength(kin.body.position.x - player.position.x, kin.body.position.z - player.position.z);
 
       // One that gets nowhere (wedged between the rails of a ramp, say) would hold up everyone behind it.
       brain.stuckSec += ctx.dt;
-      if (Math.hypot(kin.body.position.x - brain.stuckX, kin.body.position.z - brain.stuckZ) > STUCK_REACH_M) {
+      if (flatLength(kin.body.position.x - brain.stuckX, kin.body.position.z - brain.stuckZ) > STUCK_REACH_M) {
         brain.stuckX = kin.body.position.x;
         brain.stuckZ = kin.body.position.z;
         brain.stuckSec = 0;
@@ -617,7 +617,7 @@ export class RoamerDirectorSystem extends System {
       // It may have planned on from the finish already, which another way need not pass.
       if (lost && brain.race) brain.destNodeId = this.races.current?.goalId ?? brain.destNodeId;
       const destNode = nodes[brain.destNodeId];
-      const toGoM = destNode ? Math.hypot(destNode.x - kin.body.position.x, destNode.z - kin.body.position.z) : 0;
+      const toGoM = destNode ? flatLength(destNode.x - kin.body.position.x, destNode.z - kin.body.position.z) : 0;
       const pickNext = (): number =>
         this.pickRouteNode(city, this.bubbleCenter.x, this.bubbleCenter.z, 90, ring.outerSpawnRadiusM, i * 53 + Math.floor(ctx.elapsedTime * 13), false, player.position.x, player.position.z, kin.body.position);
       if (!destNode || (brain.route.length > 0 && brain.routeIndex >= brain.route.length) || toGoM < ROUTE.reachM * 1.6 || (lost && brain.wedges > 2)) {
@@ -635,7 +635,7 @@ export class RoamerDirectorSystem extends System {
         this.ways.plan(city, kin.body, brain, destNode);
       }
 
-      const speedNow = Math.hypot(kin.body.velocity.x, kin.body.velocity.z);
+      const speedNow = flatLength(kin.body.velocity.x, kin.body.velocity.z);
       this.ways.advance(kin.body, brain, Math.max(ROUTE.reachM, speedNow * ROUTE.reachSec));
       const wp = brain.route[brain.routeIndex];
 
@@ -684,8 +684,8 @@ export class RoamerDirectorSystem extends System {
       } else {
         ch.elapsedSec += ctx.dt;
         const roamerBody = world.requireComponent(ch.roamerEntity, KinematicBodyComponent).body;
-        const playerDist = Math.hypot(ch.finishX - player.position.x, ch.finishZ - player.position.z);
-        const roamerDist = Math.hypot(ch.finishX - roamerBody.position.x, ch.finishZ - roamerBody.position.z);
+        const playerDist = flatLength(ch.finishX - player.position.x, ch.finishZ - player.position.z);
+        const roamerDist = flatLength(ch.finishX - roamerBody.position.x, ch.finishZ - roamerBody.position.z);
         ch.distanceRemainingM = Math.round(playerDist);
         ch.roamerDistanceM = Math.round(roamerDist);
         if (playerDist <= DUEL.finishM) {

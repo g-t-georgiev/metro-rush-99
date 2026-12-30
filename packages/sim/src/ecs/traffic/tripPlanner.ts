@@ -1,3 +1,4 @@
+import { flatLength } from '../../engine/math';
 import type { CitySim } from '../../game/citySim';
 import { STREET_RULES } from '../../game/content/streetRules';
 import { trafficWays } from '../../game/oneWay';
@@ -19,7 +20,7 @@ function besideLine(a: { x: number; z: number }, b: { x: number; z: number }, x:
   const dx = b.x - a.x;
   const dz = b.z - a.z;
   const t = Math.min(1, Math.max(0, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1)));
-  return Math.hypot(a.x + dx * t - x, a.z + dz * t - z);
+  return flatLength(a.x + dx * t - x, a.z + dz * t - z);
 }
 
 /**
@@ -58,7 +59,7 @@ export class TripPlanner {
       // Out of town: all the way to the end of the road.
       const there = place.neighbors.length === 1 ? left === 0 : left < RULES.arriveM;
       if (!there && left < Infinity) {
-        if (Math.hypot(node.x - this.player.x, node.z - this.player.z) < RULES.awayM) {
+        if (flatLength(node.x - this.player.x, node.z - this.player.z) < RULES.awayM) {
           brain.tripAway = false;
           return;
         }
@@ -67,7 +68,7 @@ export class TripPlanner {
       }
     }
     brain.tripCount++;
-    brain.tripAway = Math.hypot(node.x - this.player.x, node.z - this.player.z) >= RULES.awayM;
+    brain.tripAway = flatLength(node.x - this.player.x, node.z - this.player.z) >= RULES.awayM;
     let best = -1;
     let least = Infinity;
     for (let k = 0; k < RULES.choices; k++) {

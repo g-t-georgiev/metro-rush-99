@@ -8,7 +8,7 @@ import { difficultyLevel } from '../game/content/difficulty';
 import { makeWayInMood } from '../game/content/driverMoods';
 import { STREET_RULES } from '../game/content/streetRules';
 import { ECSWorld, type EntityId, System, SystemContext } from '@metro/shared';
-import { clamp, quat, vec3, Vec3 } from '../engine/math';
+import { clamp, flatLength, quat, vec3, Vec3 } from '../engine/math';
 import type { MissionManager } from '../game/missions';
 import { BlockReason, stepHonk } from '../game/honkRules';
 import type { CitySim } from '../game/citySim';
@@ -324,7 +324,7 @@ export class TrafficAISystem extends System {
     const ways = trafficWays(node);
     const open = ways.filter((n) => !this.exits.leadsToClosed(node.id, n));
     // Not onto a short link: the car would start in the middle of a junction.
-    const streets = open.filter((n) => Math.hypot(nodes[n].x - node.x, nodes[n].z - node.z) >= START_STREET_M);
+    const streets = open.filter((n) => flatLength(nodes[n].x - node.x, nodes[n].z - node.z) >= START_STREET_M);
     const from = streets.length > 0 ? streets : open.length > 0 ? open : ways;
     const nextId = from[seed % from.length];
     const nextNode = nodes[nextId];
@@ -333,7 +333,7 @@ export class TrafficAISystem extends System {
     route.laneOffset = laneFor(this.getEdge(city.roadGraph, node.id, nextId), entityId, 4.2);
     const dx = nextNode.x - node.x;
     const dz = nextNode.z - node.z;
-    const len = Math.hypot(dx, dz) || 1;
+    const len = flatLength(dx, dz) || 1;
     const rx = -dz / len;
     const rz = dx / len;
 
@@ -471,7 +471,7 @@ export class TrafficAISystem extends System {
   ): boolean {
     if (this.exits.byNode.size < 2) return false;
     const out = this.exits.byNode.get(route.targetNodeId);
-    if (!out || Math.hypot(out.x - player.x, out.z - player.z) < LEAVE_UNSEEN_M) return false;
+    if (!out || flatLength(out.x - player.x, out.z - player.z) < LEAVE_UNSEEN_M) return false;
     if (isSpotVisibleToPlayer(city, this.frustum, player.x, player.z, kin.body.position.x, kin.body.position.z, this.losScratch)) {
       return false;
     }
@@ -549,7 +549,7 @@ export class TrafficAISystem extends System {
   private standingNear(self: Readonly<TrafficObstacle>, player: Readonly<CarFootprint>): CarFootprint[] {
     const near: CarFootprint[] = [player as CarFootprint];
     for (const o of this.obstacles) {
-      if (o === self || (o.speedMs ?? 0) > STANDING_MS || Math.hypot(o.x - self.x, o.z - self.z) > STANDING_NEAR_M) continue;
+      if (o === self || (o.speedMs ?? 0) > STANDING_MS || flatLength(o.x - self.x, o.z - self.z) > STANDING_NEAR_M) continue;
       near.push({ x: o.x, y: o.y ?? 0, z: o.z, headingRad: o.headingRad, halfWidth: o.halfWidth ?? 1, halfLength: o.halfLength ?? 2.2 });
     }
     return near;
@@ -569,8 +569,8 @@ export class TrafficAISystem extends System {
   /** How far a driver can back, up to `backM`: 0 with anybody on foot near, or a car behind. */
   private roomBehind(self: Readonly<CarFootprint>, backM: number): number {
     const reach = backM + self.halfLength + 1;
-    if (this.pedPositions.some((p) => Math.hypot(p.x - self.x, p.z - self.z) < reach)) return 0;
-    const cars = this.obstacles.filter((o) => Math.hypot(o.x - self.x, o.z - self.z) < STANDING_NEAR_M).map((o) => ({ x: o.x, y: o.y ?? 0, z: o.z, headingRad: o.headingRad, halfWidth: o.halfWidth ?? 1, halfLength: o.halfLength ?? 2.2 }));
+    if (this.pedPositions.some((p) => flatLength(p.x - self.x, p.z - self.z) < reach)) return 0;
+    const cars = this.obstacles.filter((o) => flatLength(o.x - self.x, o.z - self.z) < STANDING_NEAR_M).map((o) => ({ x: o.x, y: o.y ?? 0, z: o.z, headingRad: o.headingRad, halfWidth: o.halfWidth ?? 1, halfLength: o.halfLength ?? 2.2 }));
     let room = backM;
     while (room > 0 && !freeBehind(self, room, cars)) room -= 1;
     return Math.max(0, room);
@@ -580,7 +580,7 @@ export class TrafficAISystem extends System {
   private canGoRound(self: Readonly<TrafficObstacle>, ux: number, uz: number, player: PlayerVehicleComponent['vehicle'], toStop: number, reach: number, swerve: TrafficProfile['swerve']): boolean {
     const { x, y, z } = player.position;
     const me = this.passPlayer;
-    Object.assign(me, { x, y, z, speedMs: Math.hypot(player.velocity.x, player.velocity.z), halfLength: player.config.halfLength });
+    Object.assign(me, { x, y, z, speedMs: flatLength(player.velocity.x, player.velocity.z), halfLength: player.config.halfLength });
     this.passOthers.length = 0;
     for (const o of this.obstacles) if (o !== self) this.passOthers.push(o);
     this.passOthers.push(me);
@@ -650,7 +650,7 @@ export class TrafficAISystem extends System {
     this.nodeSeen.clear();
     this.ring.of = null;
     const { x: px, z: pz } = player.position;
-    this.exits.begin(city, (e) => Math.hypot(e.x - px, e.z - pz) < LEAVE_UNSEEN_M || isSpotVisibleToPlayer(city, this.frustum, px, pz, e.x, e.z, this.losScratch));
+    this.exits.begin(city, (e) => flatLength(e.x - px, e.z - pz) < LEAVE_UNSEEN_M || isSpotVisibleToPlayer(city, this.frustum, px, pz, e.x, e.z, this.losScratch));
     this.trips.begin(city, this.exits, player.position);
     const canRecycleOuterBubble = useSpatialBubble && (this.frustum !== null || (city.bake?.edgeExits?.length ?? 0) < 2);
     let innerTraffic = 0;
@@ -665,7 +665,7 @@ export class TrafficAISystem extends System {
       // Never pop out an active car that is close to or visible to the player.
       let shouldBeActive = wantsActive;
       if (!wantsActive && wasActive && useSpatialBubble) {
-        const dist = Math.hypot(kin.body.position.x - this.bubbleCenter.x, kin.body.position.z - this.bubbleCenter.z);
+        const dist = flatLength(kin.body.position.x - this.bubbleCenter.x, kin.body.position.z - this.bubbleCenter.z);
         const visible = isSpotVisibleToPlayer(
           city,
           this.frustum,
@@ -753,7 +753,7 @@ export class TrafficAISystem extends System {
       const { body } = kin;
       const steer = world.requireComponent(id, SteeringComponent);
 
-      const distToBubble = Math.hypot(body.position.x - this.bubbleCenter.x, body.position.z - this.bubbleCenter.z);
+      const distToBubble = flatLength(body.position.x - this.bubbleCenter.x, body.position.z - this.bubbleCenter.z);
       brain.inInnerRing = distToBubble <= ring.innerRadiusM;
       if (brain.inInnerRing) innerTraffic++;
 
@@ -784,7 +784,7 @@ export class TrafficAISystem extends System {
         }
       } else if (kin.pooledPhysics && kin.vehicle) {
         brain.physicsCooldownSec = Math.max(0, brain.physicsCooldownSec - ctx.dt);
-        const speed = Math.hypot(body.velocity.x, body.velocity.z);
+        const speed = flatLength(body.velocity.x, body.velocity.z);
         if (brain.physicsCooldownSec <= 0 && (!brain.inInnerRing || (speed < 12 && body.stunTimer <= 0))) {
           this.physicsPool.release(kin.vehicle);
           kin.vehicle = null;
@@ -847,7 +847,7 @@ export class TrafficAISystem extends System {
 
       let segDx = tgtNode.x - curNode.x;
       let segDz = tgtNode.z - curNode.z;
-      let segLen = Math.hypot(segDx, segDz) || 1;
+      let segLen = flatLength(segDx, segDz) || 1;
       let segUx = segDx / segLen;
       let segUz = segDz / segLen;
       // Right-hand lane perpendicular vector
@@ -857,7 +857,7 @@ export class TrafficAISystem extends System {
       const laneTgtX = tgtNode.x + rightX * route.laneOffset;
       const laneTgtZ = tgtNode.z + rightZ * route.laneOffset;
 
-      const distToNode = Math.hypot(laneTgtX - body.position.x, laneTgtZ - body.position.z);
+      const distToNode = flatLength(laneTgtX - body.position.x, laneTgtZ - body.position.z);
       const turnSeed = i + Math.floor(ctx.elapsedTime * 3 + route.targetNodeId);
       const nextNode = route.nextNodeId >= 0 ? nodes[route.nextNodeId] : undefined;
       const enteringDeck = (tgtNode.y ?? 0) > 0.3 || (nextNode?.y ?? 0) > 0.3;
@@ -878,7 +878,7 @@ export class TrafficAISystem extends System {
           continue;
         }
       }
-      const speedNow = Math.hypot(body.velocity.x, body.velocity.z);
+      const speedNow = flatLength(body.velocity.x, body.velocity.z);
       if ((reached || turnedIn) && tgtNode.neighbors.length > 0 && !waitsAtJunction(city.roadGraph, curNode.id, tgtNode.id, body.position, speedNow, ctx.elapsedTime)) {
         advanceRouteStreamed(route, nodes, turnSeed, player.position.x, player.position.z, city.halfExtent, this.wayCosts(city, id, route, brain, body), brain.trip >= 0);
         curNode = nodes[route.currentNodeId];
@@ -888,7 +888,7 @@ export class TrafficAISystem extends System {
         route.laneOffset = laneFor(edge, id, route.laneOffset);
         segDx = tgtNode.x - curNode.x;
         segDz = tgtNode.z - curNode.z;
-        segLen = Math.hypot(segDx, segDz) || 1;
+        segLen = flatLength(segDx, segDz) || 1;
         segUx = segDx / segLen;
         segUz = segDz / segLen;
         rightX = -segUz;
@@ -924,7 +924,7 @@ export class TrafficAISystem extends System {
       const axis = approach?.axis ?? travelAxis(sx, sz, segNode.axisRad);
       const road = approach?.from ?? (segNode.signals ? curNode.id : axis);
       const light = signalLight(segNode, road, ctx.elapsedTime);
-      if (segNode.signals && typeof road === 'number') demand?.near(segNode.signals, approachKey(road, segNode.id), toJunction - stopM, Math.hypot(body.velocity.x, body.velocity.z));
+      if (segNode.signals && typeof road === 'number') demand?.near(segNode.signals, approachKey(road, segNode.id), toJunction - stopM, flatLength(body.velocity.x, body.velocity.z));
       // Someone whose mind is elsewhere stands a little longer when it turns green.
       if (light !== 'green') brain.greenSec = brain.mood.startsLateSec;
       else brain.greenSec = Math.max(0, brain.greenSec - ctx.dt);
@@ -1008,7 +1008,7 @@ export class TrafficAISystem extends System {
       let playerWaits = false;
       const roomToPass = ROOM_TO_PASS_M + (body.halfLength ?? body.radius * 1.15) + player.config.halfLength;
       const lookM = Math.max(14, roomToPass + 3);
-      if (Math.hypot(pdx, pdz) < lookM + 1) {
+      if (flatLength(pdx, pdz) < lookM + 1) {
         const alongP = blockedAhead(
           {
             x: body.position.x,
@@ -1027,7 +1027,7 @@ export class TrafficAISystem extends System {
           const playerToStop = toJunction - stopM - (pdx * sx + pdz * sz);
           const waits = waitsItsTurn(player.position.x, player.position.z, player.position.y, sx, sz, playerToStop, light, this.obstacles);
           playerWaits = waits;
-          const parked = !waits && mayGoRound && Math.abs(pdy) < SAME_LEVEL_M && Math.hypot(player.velocity.x, player.velocity.z) < STANDING_MS;
+          const parked = !waits && mayGoRound && Math.abs(pdy) < SAME_LEVEL_M && flatLength(player.velocity.x, player.velocity.z) < STANDING_MS;
           if (blockedBy !== 'oncoming') blockedBy = waits ? null : alongP < (parked ? roomToPass + 2 : 10) ? 'player' : blockedBy;
           // Behind someone who is not about to drive off, it leaves itself the room to steer round them. One that is getting out of the way must keep rolling to do it.
           if (!brain.dodging || brain.yieldOffset <= 0) desiredSpeed = Math.min(desiredSpeed, alongP < (parked ? roomToPass : 6.5) ? 0 : postedCruise * 0.35);
@@ -1105,11 +1105,11 @@ export class TrafficAISystem extends System {
 
       // Something parked in the lane: after a while, pull out into the next lane and go around it.
       const blockerStill =
-        (blockedBy === 'player' && Math.hypot(player.velocity.x, player.velocity.z) < 1.5) || blockedBy === 'traffic';
+        (blockedBy === 'player' && flatLength(player.velocity.x, player.velocity.z) < 1.5) || blockedBy === 'traffic';
       brain.stuckSec = blockerStill && brain.swerveTimer === 0 && brain.yieldTimer === 0 ? brain.stuckSec + ctx.dt : 0;
       // A green phase is short: whom the player still holds up at the next one has not calmed down in between.
       if (blockedBy === 'player' && blockerStill && brain.swerveTimer === 0 && brain.yieldTimer === 0) brain.heldSec += ctx.dt;
-      else if (!playerWaits || Math.hypot(player.velocity.x, player.velocity.z) >= STANDING_MS) brain.heldSec = 0;
+      else if (!playerWaits || flatLength(player.velocity.x, player.velocity.z) >= STANDING_MS) brain.heldSec = 0;
       const toStop = toJunction - stopM;
       // Whoever has had enough of the player goes round even if it is only back in its lane in the junction: while
       // it stays green for long enough, with nobody crossing and nothing standing in there.
@@ -1137,7 +1137,7 @@ export class TrafficAISystem extends System {
         self: { x: body.position.x, y: body.position.y, z: body.position.z, headingRad: body.headingRad, halfWidth: selfObs.halfWidth ?? 1, halfLength: selfObs.halfLength ?? 2.2 },
         dirX: segUx, dirZ: segUz, from, lane: route.laneOffset, halfRoad, circleM: minTurnRadiusFor(body),
       };
-      const playerStands = Math.hypot(player.velocity.x, player.velocity.z) < STANDING_MS;
+      const playerStands = flatLength(player.velocity.x, player.velocity.z) < STANDING_MS;
       if (mayGoRound && blockedBy === 'player' && playerStands && brain.swerveTimer === 0 && !waitingForBridge && kin.reverseSec === 0) {
         const { afterPlayerSec, backM, backMs, durationSec } = profile.swerve;
         const ways: number[] = [];
@@ -1276,7 +1276,7 @@ export function collectObstacles(
     o.z = body.position.z;
     o.y = body.position.y;
     o.headingRad = body.headingRad;
-    o.speedMs = Math.hypot(body.velocity.x, body.velocity.z);
+    o.speedMs = flatLength(body.velocity.x, body.velocity.z);
     o.halfLength = body.halfLength ?? 2.2;
     o.halfWidth = body.halfWidth ?? 1;
     const curb = world.getComponent(id, ParkedCarComponent);
@@ -1312,12 +1312,12 @@ function turnsBack(nodes: readonly RoadNode[], at: RoadNode, from: RoadNode, to:
 /** Which way (unit vector, away from `at`) the road from `at` through `first` runs `HAIRPIN_LOOK_M` along, or where it forks before that. */
 function lastPiece(nodes: readonly RoadNode[], at: RoadNode, first: RoadNode): { x: number; z: number } {
   let [from, node] = [at, first];
-  let len = Math.hypot(node.x - from.x, node.z - from.z);
+  let len = flatLength(node.x - from.x, node.z - from.z);
   for (let m = len; m < HAIRPIN_LOOK_M && node.neighbors.length === 2; m += len) {
     const next = nodes[node.neighbors[0] === from.id ? node.neighbors[1] : node.neighbors[0]];
     if (!next || next === at) break;
     [from, node] = [node, next];
-    len = Math.hypot(node.x - from.x, node.z - from.z);
+    len = flatLength(node.x - from.x, node.z - from.z);
   }
   return { x: (node.x - from.x) / (len || 1), z: (node.z - from.z) / (len || 1) };
 }
@@ -1351,7 +1351,7 @@ const ALONG_ROAD_DOT = 0.7;
 
 /** Whether a car is on the road from `a` to `b` already and drives along it: a long one cuts the corner and never comes near `a`. */
 function isOnRoad(a: RoadNode, b: RoadNode, body: Readonly<AgentPhysicsBody>, halfWidth: number): boolean {
-  const len = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+  const len = flatLength(b.x - a.x, b.z - a.z) || 1;
   const ux = (b.x - a.x) / len;
   const uz = (b.z - a.z) / len;
   const dx = body.position.x - a.x;
@@ -1376,10 +1376,10 @@ export function turnSpeedLimit(nodes: readonly RoadNode[], route: RouteFollowerC
     limit = Math.sqrt(corner * corner + 2 * turning.brakeAccel * room);
   }
   const cameFrom = nodes[route.prevNodeId];
-  if (cameFrom && Math.hypot(tgt.x - cur.x, tgt.z - cur.z) - distToCentre < TURN_EXIT_M) limit = Math.min(limit, trafficCornerSpeed(cameFrom, cur, tgt, turning));
+  if (cameFrom && flatLength(tgt.x - cur.x, tgt.z - cur.z) - distToCentre < TURN_EXIT_M) limit = Math.min(limit, trafficCornerSpeed(cameFrom, cur, tgt, turning));
   // A turn can run over several short pieces of road: it is not done until the car faces along its road.
   const facing = { x: cur.x - Math.sin(headingRad), z: cur.z - Math.cos(headingRad) };
-  const off = Math.hypot(tgt.x - cur.x, tgt.z - cur.z) > 0 ? turnAngle({ x: 2 * cur.x - facing.x, z: 2 * cur.z - facing.z }, cur, tgt) : 0;
+  const off = flatLength(tgt.x - cur.x, tgt.z - cur.z) > 0 ? turnAngle({ x: 2 * cur.x - facing.x, z: 2 * cur.z - facing.z }, cur, tgt) : 0;
   if (off > TURN_DONE_RAD) {
     limit = Math.min(limit, cornerSpeed(Math.min(off * 2, Math.PI / 2), turning.cornerAccel));
     // Sharply right over short pieces, none of them a sharp turn by itself.
@@ -1405,7 +1405,7 @@ export function crossersSpeedLimit(
   if (crossers.length === 0 || (tgt.y ?? 0) > DECK_MIN_Y_M) return cruise;
   const turnTo = distToCentre < TURN_EXIT_M * 1.5 ? nodes[route.nextNodeId] : undefined;
   const [a, b] = turnTo ? [tgt, turnTo] : [cur, tgt];
-  const len = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+  const len = flatLength(b.x - a.x, b.z - a.z) || 1;
   const via = steer.hasTarget ? { x: steer.targetX, z: steer.targetZ } : body.position;
   return peopleSpeedLimit(self, via, (b.x - a.x) / len, (b.z - a.z) / len, crossers, cruise, body.halfWidth ?? 0.9, body.halfLength ?? 2.2);
 }
@@ -1484,7 +1484,7 @@ function pickStreamedNode(
   costOf: WayCosts,
   onTrip: boolean,
 ): number {
-  const distToPlayer = Math.hypot(tgt.x - playerX, tgt.z - playerZ);
+  const distToPlayer = flatLength(tgt.x - playerX, tgt.z - playerZ);
   const all = trafficWays(tgt);
   const open = all.filter((n) => n !== cameFrom && costOf(n) < Infinity);
   // Everything ahead closed: on to the gate, to wait there.
@@ -1497,7 +1497,7 @@ function pickStreamedNode(
     if (n === cameFrom) continue;
     const node = nodes[n];
     if (!node) continue;
-    const dist = Math.hypot(node.x - playerX, node.z - playerZ) + costs(n) * DEAR_WAY_M;
+    const dist = flatLength(node.x - playerX, node.z - playerZ) + costs(n) * DEAR_WAY_M;
     if (dist < bestDist) {
       bestDist = dist;
       best = n;
@@ -1546,7 +1546,7 @@ export function laneAfter(
   if (!nxt) return;
   const dx = nxt.x - tgt.x;
   const dz = nxt.z - tgt.z;
-  const len = Math.hypot(dx, dz) || 1;
+  const len = flatLength(dx, dz) || 1;
   // A point a little way into the next street, in its right-hand lane.
   const into = Math.min(20, len);
   steer.then(
@@ -1575,7 +1575,7 @@ function laneAfterStreamed(
   if (!nxt) return;
   const dx = nxt.x - tgt.x;
   const dz = nxt.z - tgt.z;
-  const len = Math.hypot(dx, dz) || 1;
+  const len = flatLength(dx, dz) || 1;
   const into = Math.min(20, len);
   steer.then(
     tgt.x + (dx / len) * into - (dz / len) * route.laneOffset,
@@ -1589,7 +1589,7 @@ const STANDING_AT_LIGHT_MS = 1;
 /** True when the straight line between two points runs over open water (the river, away from its bridges). */
 export function crossesWater(city: Partial<Pick<CitySim, 'getSurfaceAt'>>, x0: number, z0: number, x1: number, z1: number, y?: number): boolean {
   if (!city.getSurfaceAt) return false; // bare test cities have no surfaces
-  const len = Math.hypot(x1 - x0, z1 - z0);
+  const len = flatLength(x1 - x0, z1 - z0);
   const n = Math.max(1, Math.ceil(len / 3));
   for (let k = 0; k <= n; k++) {
     const t = k / n;
@@ -1601,7 +1601,7 @@ export function crossesWater(city: Partial<Pick<CitySim, 'getSurfaceAt'>>, x0: n
 /** Whether a car that drives straight from a to b (heights are the cars') comes out at b's height, not on a ramp it met on the way or below a road it left. */
 export function staysOnLevel(city: Partial<Pick<CitySim, 'groundHeightAt'>>, ax: number, ay: number, az: number, bx: number, by: number, bz: number): boolean {
   if (!city.groundHeightAt) return true; // bare test cities are flat
-  const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / LEVEL_LOOK_M));
+  const n = Math.max(1, Math.ceil(flatLength(bx - ax, bz - az) / LEVEL_LOOK_M));
   let y = ay - DEFAULT_RIDE_M;
   for (let k = 1; k <= n; k++) y = city.groundHeightAt(ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n, y, LOOK_CLIMB_M);
   return Math.abs(y - (by - DEFAULT_RIDE_M)) < SAME_ROAD_M;
@@ -1677,14 +1677,14 @@ export class TailTargetSystem extends System {
         t.arrived = true;
         continue;
       }
-      if (Math.hypot(stop.x - body.position.x, stop.z - body.position.z) <= stop.radius) {
+      if (flatLength(stop.x - body.position.x, stop.z - body.position.z) <= stop.radius) {
         t.stopIndex++;
         if (t.stopIndex >= mission.checkpoints.length) t.arrived = true;
         else t.waitSec = TAIL_STOP_WAIT_SEC;
         continue;
       }
-      const wp = this.nextWaypoint(t, body.position.x, body.position.z, Math.hypot(body.velocity.x, body.velocity.z), stop, graph);
-      const trailing = Math.hypot(player.position.x - body.position.x, player.position.z - body.position.z) > mission.tail.maxDistanceM * 0.75;
+      const wp = this.nextWaypoint(t, body.position.x, body.position.z, flatLength(body.velocity.x, body.velocity.z), stop, graph);
+      const trailing = flatLength(player.position.x - body.position.x, player.position.z - body.position.z) > mission.tail.maxDistanceM * 0.75;
       steer.seek(wp.x, wp.z, mission.tail.speedMs * (trailing ? TAIL_WAIT_FOR_PLAYER : 1), 3.2, TAIL_CORNER_ACCEL);
       const after = t.route[t.routeIndex + 1];
       if (after) steer.then(after.x, after.z);
@@ -1702,13 +1702,13 @@ export class TailTargetSystem extends System {
   ): { x: number; z: number } {
     if (!graph) return target;
     let wp = t.route[t.routeIndex];
-    if (t.routeKey !== t.stopIndex || !wp || Math.hypot(wp.x - x, wp.z - z) > RIVAL_REPLAN_DISTANCE) {
+    if (t.routeKey !== t.stopIndex || !wp || flatLength(wp.x - x, wp.z - z) > RIVAL_REPLAN_DISTANCE) {
       t.route = planRoadRoute(graph, x, z, target.x, target.z, TAIL_WRONG_WAY_COST);
       t.routeIndex = 0;
       t.routeKey = t.stopIndex;
       wp = t.route[0];
     }
-    while (t.routeIndex < t.route.length - 1 && Math.hypot(wp.x - x, wp.z - z) < waypointRadius(RIVAL_WAYPOINT_RADIUS, speed)) {
+    while (t.routeIndex < t.route.length - 1 && flatLength(wp.x - x, wp.z - z) < waypointRadius(RIVAL_WAYPOINT_RADIUS, speed)) {
       wp = t.route[++t.routeIndex];
     }
     return wp ?? target;

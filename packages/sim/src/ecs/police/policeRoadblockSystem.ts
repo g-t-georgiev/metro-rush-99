@@ -1,6 +1,6 @@
 import { ECSWorld, System, SystemContext } from '@metro/shared';
 import { roadblockAt } from '../../game/content/policeTuning';
-import { vec3 } from '../../engine/math';
+import { flatLength, vec3 } from '../../engine/math';
 import { StaticCollider } from '../../engine/physics';
 import type { PoliceTuning } from '@metro/content';
 import type { CitySim } from '../../game/citySim';
@@ -65,14 +65,14 @@ export class PoliceRoadblockSystem extends System {
     if (!blocks.isWanted()) return;
     // Try again shortly if there's nowhere to put one right now.
     s.roadblockRestSec = 2;
-    const speed = Math.hypot(player.velocity.x, player.velocity.z);
+    const speed = flatLength(player.velocity.x, player.velocity.z);
     const rules = roadblockAt(s.tuning, s.heatLevel);
     if (speed < rules.minSpeedMs) return;
     const usual = this.onUsualWay(city.roadGraph, player, rules, inView);
     const site = usual ?? pickRoadblockSite(city.roadGraph, player.position, player.velocity.x, player.velocity.z, rules);
     if (!site || inView(site.x, site.z)) return;
     // Not on top of someone driving there.
-    if (s.obstacles.some((o) => !o.parked && Math.hypot(o.x - site.x, o.z - site.z) < (site.halfWidth ?? 10) + 4 && Math.abs((o.y ?? 0) - (site.y ?? 0)) < 3)) return;
+    if (s.obstacles.some((o) => !o.parked && flatLength(o.x - site.x, o.z - site.z) < (site.halfWidth ?? 10) + 4 && Math.abs((o.y ?? 0) - (site.y ?? 0)) < 3)) return;
     const carWidth = 2 * (cops.length > 0 ? (world.requireComponent(cops[0], KinematicBodyComponent).body.halfWidth ?? 0.98) : 0.98);
     const carLength = 2 * (cops.length > 0 ? (world.requireComponent(cops[0], KinematicBodyComponent).body.halfLength ?? 2.2) : 2.2);
     const slots = roadblockSlots(site, { lengthM: carLength, widthM: carWidth }, 2 * player.config.halfWidth, rules, s.random);
@@ -108,7 +108,7 @@ export class PoliceRoadblockSystem extends System {
       const poses = barriersBeside(site, slots, { lengthM: carLength, widthM: carWidth }, city.roadBarriers.size, rules.closeBesideM, rules.maxGapM, groundBeside(city));
       city.roadBarriers.setOut(poses);
     }
-    const expectedFromM = usual ? Math.hypot(player.position.x - site.x, player.position.z - site.z) : undefined;
+    const expectedFromM = usual ? flatLength(player.position.x - site.x, player.position.z - site.z) : undefined;
     s.roadblock = { site, cops: available, slots, expectedFromM, age: 0 };
     s.roadblockRestSec = rules.againSec;
   }

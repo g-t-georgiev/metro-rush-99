@@ -1,4 +1,5 @@
 import { cellKey as smallCellKey } from '../engine/cellKey';
+import { flatLength } from '../engine/math';
 import type { CityRoadNode } from './cityBake';
 
 /*
@@ -530,7 +531,7 @@ export function distanceToEdge(nodes: readonly CityRoadNode[], e: EdgeBand, x: n
   const lz = B.z - A.z;
   const len2 = lx * lx + lz * lz || 1;
   const t = Math.max(0, Math.min(1, ((x - A.x) * lx + (z - A.z) * lz) / len2));
-  return Math.hypot(A.x + lx * t - x, A.z + lz * t - z);
+  return flatLength(A.x + lx * t - x, A.z + lz * t - z);
 }
 
 /** (dx, dz) in world terms, turned into a junction's own frame (whose roads run along its x and z). */

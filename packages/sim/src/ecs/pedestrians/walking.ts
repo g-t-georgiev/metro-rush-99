@@ -1,5 +1,5 @@
 import type { SystemContext } from '@metro/shared';
-import { lerp, vec3 } from '../../engine/math';
+import { flatLength, lerp, vec3 } from '../../engine/math';
 import type { DynamicPropBody } from '../../engine/physics';
 import type { CitySim } from '../../game/citySim';
 import { CROSSING_SPEED, mayStartCrossing } from '../../game/crosswalks';
@@ -41,12 +41,12 @@ export class PedestrianWalk {
     if (isAlarmed(ped)) this.turnBack(ped);
     const pace = ped.walkSpeed * fearPace(ped) * (ped.waits && !ped.crossing ? PEOPLE_TUNING.groups.waitPace : 1);
     ped.waits = false;
-    const segLen = Math.hypot(ped.homeB.x - ped.homeA.x, ped.homeB.z - ped.homeA.z) || 1;
+    const segLen = flatLength(ped.homeB.x - ped.homeA.x, ped.homeB.z - ped.homeA.z) || 1;
     // A crosser at the curb waits for the traffic they cross to have a long enough red.
     const atCurb = (ped.walkT <= 0 && ped.walkDir > 0) || (ped.walkT >= 1 && ped.walkDir < 0);
     const waiting = ped.crossing !== null && atCurb && !mayStartCrossing(ped.crossing.node, ped.crossing.span, ctx.elapsedTime);
     // Knocked off their line (a dive, a parked car): they walk back to it before going on.
-    const offLine = Math.hypot(lerp(ped.homeA.x, ped.homeB.x, ped.walkT) - ped.position.x, lerp(ped.homeA.z, ped.homeB.z, ped.walkT) - ped.position.z);
+    const offLine = flatLength(lerp(ped.homeA.x, ped.homeB.x, ped.walkT) - ped.position.x, lerp(ped.homeA.z, ped.homeB.z, ped.walkT) - ped.position.z);
     if (!waiting && offLine < OFF_LINE_M) ped.walkT += (pace / segLen) * ped.walkDir * ctx.dt;
     // At the end they walk to: one knocked off the start of a leg still has it all to walk.
     const arrived = ped.walkDir > 0 ? ped.walkT >= 1 : ped.walkT <= 0;
@@ -57,7 +57,7 @@ export class PedestrianWalk {
       // Several waiting at a red light stand in neat rows at the curb.
       const curbPt = ped.walkT >= 1 ? ped.homeB : ped.homeA;
       const { node, span } = ped.crossing;
-      const atEndB = Math.hypot(curbPt.x - span.b.x, curbPt.z - span.b.z) < Math.hypot(curbPt.x - span.a.x, curbPt.z - span.a.z);
+      const atEndB = flatLength(curbPt.x - span.b.x, curbPt.z - span.b.z) < flatLength(curbPt.x - span.a.x, curbPt.z - span.a.z);
       const key = node.id * 2 + (atEndB ? 1 : 0);
       const slot = this.queues.get(key) ?? 0;
       this.queues.set(key, slot + 1);
@@ -74,7 +74,7 @@ export class PedestrianWalk {
     // Capped per step, so nobody slides across a block after a corner or a dive.
     const dx = targetX - ped.position.x;
     const dz = targetZ - ped.position.z;
-    const far = Math.hypot(dx, dz);
+    const far = flatLength(dx, dz);
     if (far > 0.001) {
       const move = Math.min(far * Math.min(1, 4 * ctx.dt), Math.max(pace * CATCH_UP_PACE, CATCH_UP_MIN_MS) * ctx.dt);
       ped.position.x += (dx / far) * move;
@@ -114,7 +114,7 @@ export class PedestrianWalk {
       startPause(ped);
       return;
     }
-    if (Math.hypot(next.ax - end.x, next.az - end.z) > LINK_MIN_M) {
+    if (flatLength(next.ax - end.x, next.az - end.z) > LINK_MIN_M) {
       // Walk over to where the next leg starts first, rather than cutting the corner through the road.
       ped.errandQueue.unshift(next);
       vec3.copy(ped.homeA, end);

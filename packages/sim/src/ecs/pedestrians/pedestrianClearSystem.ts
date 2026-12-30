@@ -1,4 +1,5 @@
 import { type ECSWorld, type EntityId, System } from '@metro/shared';
+import { flatLength } from '../../engine/math';
 import type { StaticCollider } from '../../engine/physics';
 import { clearSpot, isOn, SLIP_MIN_MS } from '../../game/pedestrianRules';
 import { PedestrianBrainComponent, PlayerVehicleComponent } from '../components';
@@ -49,7 +50,7 @@ export class PedestrianClearSystem extends System {
       at[i * 2 + 1] = position.z;
     }
     for (const h of this.field.vehicles) {
-      if (Math.hypot(h.vx, h.vz) < SLIP_MIN_MS) continue;
+      if (flatLength(h.vx, h.vz) < SLIP_MIN_MS) continue;
       const reach = h.halfWidth + h.halfLength;
       const { x, z } = h;
       for (let i = 0; i < ids.length; i++) {

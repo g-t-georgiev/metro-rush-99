@@ -1,4 +1,4 @@
-import { clamp } from '../engine/math';
+import { clamp, flatLength } from '../engine/math';
 import type { AgentPhysicsBody } from '../engine/physics';
 import type { CitySim } from '../game/citySim';
 import { RACER_TUNING } from '../game/content/racerTuning';
@@ -59,7 +59,7 @@ export class RouteKeeper {
     const { nodes } = roadGraph;
     const end = nodes[endId];
     let last = d.route.length - 1;
-    while (last > 0 && Math.hypot(d.route[last].x - end.x, d.route[last].z - end.z) < 1) last--;
+    while (last > 0 && flatLength(d.route[last].x - end.x, d.route[last].z - end.z) < 1) last--;
     const [, ...more] = findRoadPathOn(roadGraph, d.route[last].node ?? -1, endId, toId, RACER_WRONG_WAY_COST);
     if (more.length === 0) return false;
     const passed = Math.max(0, d.routeIndex - 1);
@@ -72,13 +72,13 @@ export class RouteKeeper {
   public advance(body: Readonly<AgentPhysicsBody>, d: RouteDriver, reachM: number): void {
     const { x, z } = body.position;
     for (let at = d.route[d.routeIndex]; at && d.routeIndex < d.route.length - 1; at = d.route[++d.routeIndex]) {
-      if (Math.hypot(at.x - x, at.z - z) >= reachM || Math.abs((at.y ?? 0) - wheelsY(body)) > ROUTE.levelM) return;
+      if (flatLength(at.x - x, at.z - z) >= reachM || Math.abs((at.y ?? 0) - wheelsY(body)) > ROUTE.levelM) return;
     }
   }
 
   /** It backs off on purpose, for room to go round a car: the first time in one place that is no reason to look for another way. */
   public makesRoom({ position: { x, z } }: Readonly<AgentPhysicsBody>, d: RouteDriver): void {
-    if (d.wedges > 0 && Math.hypot(d.wedgeX - x, d.wedgeZ - z) < ROUTE.sameSpotM) return;
+    if (d.wedges > 0 && flatLength(d.wedgeX - x, d.wedgeZ - z) < ROUTE.sameSpotM) return;
     d.backing = true;
     d.wedges = 1;
     d.wedgeX = x;
@@ -93,7 +93,7 @@ export class RouteKeeper {
     const wedged = backing && !d.backing;
     d.backing = backing;
     if (wedged) {
-      const again = Math.hypot(d.wedgeX - x, d.wedgeZ - z) < ROUTE.sameSpotM;
+      const again = flatLength(d.wedgeX - x, d.wedgeZ - z) < ROUTE.sameSpotM;
       d.wedges = again ? d.wedges + 1 : 1;
       d.wedgeX = x;
       d.wedgeZ = z;
@@ -132,7 +132,7 @@ export class RouteKeeper {
     const level = Math.abs((from.y ?? 0) + ((to.y ?? 0) - (from.y ?? 0)) * t - wheelsY(body));
     if (level > (line.off > ROUTE.besideM ? RAMP_SIDE_M : ROUTE.levelM)) return true;
     const [nx, nz] = [from.x + (to.x - from.x) * t - body.position.x, from.z + (to.z - from.z) * t - body.position.z];
-    const apart = Math.hypot(nx, nz);
+    const apart = flatLength(nx, nz);
     return apart > ROUTE.missedM && (body.velocity.x * nx + body.velocity.z * nz) / apart < CLOSING_MS;
   }
 }
@@ -154,7 +154,7 @@ const wheelsY = (body: Readonly<AgentPhysicsBody>): number => body.position.y - 
 /** How far along the line from `from` to `to` a place is, and how far off it; null for one with no length. */
 function lineOf(from: Point, to: Point, at: Point): { along: number; off: number; length: number } | null {
   const [dx, dz] = [to.x - from.x, to.z - from.z];
-  const length = Math.hypot(dx, dz);
+  const length = flatLength(dx, dz);
   if (length < 1) return null;
   const [px, pz] = [at.x - from.x, at.z - from.z];
   return { along: (px * dx + pz * dz) / length, off: Math.abs(px * dz - pz * dx) / length, length };

@@ -1,5 +1,6 @@
 import type { PoliceTuning } from '@metro/content';
 import type { ECSWorld, EntityId } from '@metro/shared';
+import { flatLength } from '../../../engine/math';
 import { distancePastRoadblock, leavesRoadblock, type RoadblockSite } from '../../../game/policeTactics';
 import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent } from '../../components';
 import type { PoliceControlRoom } from '../policeControlRoom';
@@ -25,9 +26,9 @@ export class BlockDesk {
       const behind = brain.role === 'blocker';
       if (brain.roadblock || brain.reserve || (brain.chasing && !behind) || !world.requireComponent(id, ActiveComponent).active) continue;
       const { position } = world.requireComponent(id, KinematicBodyComponent).body;
-      if (Math.hypot(position.x - player.position.x, position.z - player.position.z) < rules.callInM) continue;
+      if (flatLength(position.x - player.position.x, position.z - player.position.z) < rules.callInM) continue;
       if (inView(position.x, position.z)) continue;
-      callable.push({ id, behind, dist: Math.hypot(position.x - site.x, position.z - site.z) });
+      callable.push({ id, behind, dist: flatLength(position.x - site.x, position.z - site.z) });
     }
     if (callable.length < wanted) return null;
     callable.sort((a, b) => Number(b.behind) - Number(a.behind) || a.dist - b.dist);
@@ -49,6 +50,6 @@ export class BlockDesk {
     }
     return s.anyChasing && manned > 0 && block.age <= maxSec
       && distancePastRoadblock(block.site, player.position.x, player.position.z) <= clearPastM
-      && Math.hypot(player.position.x - block.site.x, player.position.z - block.site.z) <= (block.expectedFromM ?? Infinity) + clearPastM;
+      && flatLength(player.position.x - block.site.x, player.position.z - block.site.z) <= (block.expectedFromM ?? Infinity) + clearPastM;
   }
 }

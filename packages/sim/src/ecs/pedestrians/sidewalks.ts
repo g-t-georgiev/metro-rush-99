@@ -1,5 +1,5 @@
 import type { ECSWorld } from '@metro/shared';
-import { lerp, vec3 } from '../../engine/math';
+import { flatLength, lerp, vec3 } from '../../engine/math';
 import type { StaticCollider } from '../../engine/physics';
 import type { Steps } from '../../engine/steps';
 import type { CityBake } from '../../game/cityBake';
@@ -66,7 +66,7 @@ export function settleWalkers(world: ECSWorld, net: SidewalkNetwork): void {
     let bestDist = Infinity;
     for (const seg of net.segments) {
       if (seg.crossing) continue;
-      const d = Math.hypot((seg.ax + seg.bx) * 0.5 - ped.position.x, (seg.az + seg.bz) * 0.5 - ped.position.z);
+      const d = flatLength((seg.ax + seg.bx) * 0.5 - ped.position.x, (seg.az + seg.bz) * 0.5 - ped.position.z);
       if (d < bestDist) {
         best = seg;
         bestDist = d;

@@ -1,5 +1,5 @@
 import type { PoliceTuning } from '@metro/content';
-import { clamp } from '../../engine/math';
+import { clamp, flatLength } from '../../engine/math';
 import type { RaycastVehicle, StaticCollider } from '../../engine/physics';
 import type { CitySim } from '../../game/citySim';
 import { angleDiff, fullLockYaw, isPost, turnInSpeed, vehicleHeading, yawToward } from '../../sim/aiDriver';
@@ -39,7 +39,7 @@ export class PostWatch {
     const straight = this.freeFor(v, dx, dz, steer, rules);
     steer.postsClear = straight === Infinity;
     if (steer.postsClear) return;
-    const dist = Math.max(AIM_M, Math.hypot(dx, dz));
+    const dist = Math.max(AIM_M, flatLength(dx, dz));
     const aim = Math.atan2(-dx, -dz);
     let [best, bestAt] = [straight, aim];
     for (const deg of rules.turnDeg) {
@@ -85,7 +85,7 @@ export class PostWatch {
       const err = angleDiff(heading, Math.atan2(-tx, -tz));
       const lock = fullLockYaw(speed, topSpeedMs);
       yaw += (clamp(yawToward(err), -lock, lock) - yaw) * Math.min(1, TURN_IN * STEP_SEC);
-      const want = Math.min(steer.targetSpeed, turnInSpeed(err, Math.hypot(tx, tz), steer.cornerAccel));
+      const want = Math.min(steer.targetSpeed, turnInSpeed(err, flatLength(tx, tz), steer.cornerAccel));
       speed = want < speed ? Math.max(want, speed - BRAKES_MS2 * STEP_SEC) : Math.min(want, speed + SPEEDS_UP_MS2 * STEP_SEC);
       heading += yaw * STEP_SEC;
       going += angleDiff(going, heading) * SLIDES_IN * STEP_SEC;

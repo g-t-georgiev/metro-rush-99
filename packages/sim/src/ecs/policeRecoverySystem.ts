@@ -1,5 +1,5 @@
 import { ECSWorld, EntityId, System, SystemContext } from '@metro/shared';
-import { Vec3 } from '../engine/math';
+import { flatLength, Vec3 } from '../engine/math';
 import type { CitySim } from '../game/citySim';
 import type { PoliceReason } from '../game/policeOrders';
 import type { PatrolPose } from '../game/policeTactics';
@@ -78,7 +78,7 @@ export class PoliceRecoverySystem extends System {
         police.control.report(world, 'wrecked', body.position, id);
       }
       if (!world.requireComponent(id, ActiveComponent).active) continue;
-      const dist = Math.hypot(body.position.x - at.x, body.position.z - at.z);
+      const dist = flatLength(body.position.x - at.x, body.position.z - at.z);
       if (brain.wrecked) {
         brain.wreckedSec += ctx.dt;
         // It would mend itself where it stands.

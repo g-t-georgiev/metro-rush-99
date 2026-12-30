@@ -1,4 +1,5 @@
 import { ECSWorld, System, SystemContext } from '@metro/shared';
+import { flatLength } from '../../engine/math';
 import { computeHeatLevel } from '../../game/policeTactics';
 import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent, VehicleInputComponent } from '../components';
 import type { PoliceControlRoom } from './policeControlRoom';
@@ -36,7 +37,7 @@ export class PoliceHeatSystem extends System {
       if (!world.requireComponent(id, ActiveComponent).active || p.wrecked || (escapeWaiting && i < escapeCops)) continue;
       if (!policeImmune) {
         const { position } = world.requireComponent(id, KinematicBodyComponent).body;
-        const distToPlayer = Math.hypot(player.position.x - position.x, player.position.z - position.z);
+        const distToPlayer = flatLength(player.position.x - position.x, player.position.z - position.z);
         if (p.chasing) {
           p.offRoute = true;
           this.control.chase.review(world, id, distToPlayer, known, ctx.dt);
