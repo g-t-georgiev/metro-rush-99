@@ -26,7 +26,7 @@ function startPause(ped: PedestrianBrainComponent): void {
 
 /** Everyday walking: along the sidewalks from errand to errand, waiting at the curb, and standing about in a crowd. */
 export class PedestrianWalk {
-  private readonly queues = new Map<string, number>();
+  private readonly queues = new Map<number, number>();
   private readonly nearbyProps: DynamicPropBody[] = [];
 
   public begin(): void {
@@ -58,7 +58,7 @@ export class PedestrianWalk {
       const curbPt = ped.walkT >= 1 ? ped.homeB : ped.homeA;
       const { node, span } = ped.crossing;
       const atEndB = Math.hypot(curbPt.x - span.b.x, curbPt.z - span.b.z) < Math.hypot(curbPt.x - span.a.x, curbPt.z - span.a.z);
-      const key = `${node.id}:${atEndB ? 1 : 0}`;
+      const key = node.id * 2 + (atEndB ? 1 : 0);
       const slot = this.queues.get(key) ?? 0;
       this.queues.set(key, slot + 1);
       const row = crosswalkQueueOffset(span, atEndB, slot);
@@ -66,7 +66,6 @@ export class PedestrianWalk {
       targetZ += row.oz;
     } else if (!waiting) {
       // Round stopped vehicles and street props.
-      this.nearbyProps.length = 0;
       const props = city?.propGrid ? city.propGrid.query(ped.position.x, ped.position.z, 3.0, this.nearbyProps) : undefined;
       const avoid = computePedestrianAvoidance(ped.position.x, ped.position.z, hazards, hazards.length, props);
       targetX += avoid.sx * 0.85;

@@ -562,6 +562,8 @@ skill says something else, these rules win:
   round a point: they stand facing it (`pauseSec`, `facing` on the brain) and
   shuffle a step now and then. `AgentVisualSyncSystem` adds the walk bob and
   the standing sway.
+  Quicker code for people or traffic must not change what anybody does: `bun run drive:fingerprint` before and after, on one
+  computer, has to print the same lines. A quick look may only rule out what the full one would (`tests/quickLooks.test.ts`).
   `packages/sim/src/ecs/pedestrians/` has one class per job (hazards, reflexes, fear,
   shouts, companions, walking); `PedestrianAISystem` runs them. Nobody is ever run
   over: after everything else `keepClear` (`stepClear` in `pedestrianRules.ts`) moves

@@ -20,8 +20,7 @@ export function pointInsideWallOrWater(
 
 function pointInsideWall(city: CitySim, x: number, z: number, scratch: StaticCollider[]): boolean {
   if (!city.spatialGrid) return false;
-  scratch.length = 0;
-  const cols = city.spatialGrid.queryRadius(x, z, 1.0, scratch);
+  const cols = city.spatialGrid.near(x, z, 1.0, scratch);
   for (let i = 0; i < cols.length; i++) {
     const c = cols[i];
     if (c.kind !== 'box' || c.max.y <= 0.9 || c.min.y > 2.2) continue;
@@ -52,8 +51,7 @@ export function keepPedestrianOutOfWalls(
   pedBody.position.z = ped.position.z;
   pedBody.velocity.x = ped.diveTimer > 0 ? ped.diveVel.x : 0;
   pedBody.velocity.z = ped.diveTimer > 0 ? ped.diveVel.z : 0;
-  nearbyColliders.length = 0;
-  const cols = city.spatialGrid.queryRadius(ped.position.x, ped.position.z, 2.5, nearbyColliders);
+  const cols = city.spatialGrid.near(ped.position.x, ped.position.z, 2.5, nearbyColliders);
   let moved = false;
   for (let pass = 0; pass < 2; pass++) {
     if (!resolveAgentStaticCollision(pedBody, cols)) break;

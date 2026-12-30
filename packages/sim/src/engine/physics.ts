@@ -142,6 +142,8 @@ export function createRampCollider(
   return ramp;
 }
 
+const NO_COLLIDERS: readonly StaticCollider[] = [];
+
 /**
  * Broadphase 2D XZ Spatial Hash Grid for fast O(1) collision queries across
  * hundreds of city skyscrapers, sidewalk curbs, and ramps.
@@ -229,6 +231,14 @@ export class SpatialHashGrid {
     for (let i = 0; i < colliders.length; i++) {
       this.insert(colliders[i]);
     }
+  }
+
+  /** `queryRadius`, only to be read: mostly the grid's own list, which saves copying it into `out`. */
+  public near(x: number, z: number, radius: number, out: StaticCollider[]): readonly StaticCollider[] {
+    const ix = Math.floor((x - radius) / this.cellSize);
+    const iz = Math.floor((z - radius) / this.cellSize);
+    if (ix === Math.floor((x + radius) / this.cellSize) && iz === Math.floor((z + radius) / this.cellSize)) return this.cells.get(cellKey(ix, iz)) ?? NO_COLLIDERS;
+    return this.queryRadius(x, z, radius, out);
   }
 
   public queryRadius(x: number, z: number, radius: number, out: StaticCollider[]): StaticCollider[] {

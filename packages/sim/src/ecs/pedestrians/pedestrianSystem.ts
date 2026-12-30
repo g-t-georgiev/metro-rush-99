@@ -58,6 +58,7 @@ export class PedestrianAISystem extends System {
     this.walking.begin();
     this.shouts.update(ctx.dt);
     this.field.gather(world, player, ctx.dt);
+    this.field.file();
 
     const honks = world.events.read(HonkEvent);
     const ids = world.query(PedestrianBrainComponent);
@@ -96,8 +97,9 @@ export class PedestrianAISystem extends System {
         this.shouts.react(world, ids[i], ped, reaction);
       }
       if (!this.reflexes.animate(ped, ctx.dt)) {
-        if (follows) this.companions.walk(world, ids[i], ped, hazards, ctx.dt, isBlocked, onRoad);
-        else this.walking.walk(ped, hazards, ctx, city, net, isBlocked);
+        const around = this.field.inTheWay(ped.position.x, ped.position.z);
+        if (follows) this.companions.walk(world, ids[i], ped, around, ctx.dt, isBlocked, onRoad);
+        else this.walking.walk(ped, around, ctx, city, net, isBlocked);
       }
 
       // Out of solid buildings and walls: every step of a dive or along a wall, now and then otherwise.
