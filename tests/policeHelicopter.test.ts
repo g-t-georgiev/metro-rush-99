@@ -41,7 +41,7 @@ function chase(tier: 'easy' | 'normal' | 'hard' = 'normal') {
         police.state.chaseAgeSec = opts.heat >= 4 ? police.tuning.heat.afterSec[2] + 5 : police.tuning.heat.afterSec[1] + 1;
       }
       sim.step(DT);
-      for (const e of ecs.events.read(PoliceRadioEvent)) said.push(e.kind);
+      for (const e of ecs.events.read(PoliceRadioEvent)) if (e.part === 'call') said.push(e.kind);
     }
   };
   const active = () => ecs.requireComponent(id, ActiveComponent).active;

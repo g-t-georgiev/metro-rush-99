@@ -121,7 +121,7 @@ function drive(tier: 'normal' | 'hard') {
         } else if (!seen) Object.assign(body.position, { x: vehicle.position.x + 900 + k * 9, y: 0.65, z: vehicle.position.z + 900 });
       });
       sim.step(DT);
-      for (const e of ecs.events.read(PoliceRadioEvent)) said.push(e.kind);
+      for (const e of ecs.events.read(PoliceRadioEvent)) if (e.part === 'call') said.push(e.kind);
     }
   };
   return { sim, police, cops, route, go, said, first: far(route[0], route[1]) };

@@ -671,9 +671,11 @@ skill says something else, these rules win:
   choice of units goes in a desk, never in a system.
   Patrols see the player's car through `PatrolPass` (`ecs/police/patrolPass.ts`) alone, as it is not among `state.obstacles`
   (a chase may ram it): they queue behind it and go round one left standing by the drivers' rules in `wayPast.ts`.
-  What the player hears of the police radio is made from these alone:
-  `PoliceRadioSystem` picks one (`PoliceRadioEvent`), `src/game/policeRadio.ts` words it
-  as seen from the player's car, `PoliceRadioNotice` shows it. The place it names gets a mark on the small map for
+  What the player hears of the police radio is made from these alone: `PoliceRadioSystem` has one side call and the other answer
+  (`PoliceRadioEvent`, `answerSec` later, only if that car still has the order it was called for; at most `linesPerMin`, and nothing that is no news: `lostAgainSec`, `sameCarSec`), and
+  `PoliceRadioTalk` (`src/game/policeRadio.ts`) words it. The lines are `content/catalog/radio/default.json` (format `metro-rush/police-radio`),
+  with several wordings each; whatever is filled in must be so at that moment. Places are said by street, ways by the compass (north is -z, as on
+  the maps), never left or right. No line is longer than `maxChars`. The place it names gets a mark on the small map for
   `radioMarkSec` (message times): four corners, with a bar across for a roadblock (`src/ui/minimap/radioMark.ts`), on the rim if it is out of range.
   The start of a chase is told once (`PoliceSpottedSystem`, `PoliceSpottedEvent`; not in an escape): a short
   sign, the sound cue `spotted` and a glance of the camera at the cop, under a second in all

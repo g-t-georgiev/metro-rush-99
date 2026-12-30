@@ -1,49 +1,114 @@
-import type { PoliceRadioKind } from '@metro/sim/ecs/events';
+import type { PoliceRadio, RadioLine } from '@metro/content';
+import type { PoliceRadioEvent, RadioPlace } from '@metro/sim/ecs/events';
+import { placeWords, type StreetNames, streetWords } from '@metro/sim/game/streetNames';
 
-/** Distances are said to the nearest this many metres. */
+/** Distances are said to the nearest this many meters. */
 const ROUND_M = 50;
+/** Slower than this, m/s, a car goes nowhere. */
+const MOVES_MS = 2;
 
-/** `{from}` is the side it comes from, `{where}` how far off and which way it is. */
-const LINES: Readonly<Record<PoliceRadioKind, readonly string[]>> = {
-  sent: ['Dispatch: one more car on its way, {from}.', 'Dispatch: another car is joining, {from}.', 'Car to all: I am coming in {from}.'],
-  special: ['Dispatch: special unit on its way, {from}.', 'Special unit to all: we take it from here, coming in {from}.'],
-  block: ['Dispatch: roadblock set, {where}.', 'Car to all: the road is closed, {where}.'],
-  'block-known': ['Dispatch: they got away that way before. Roadblock set, {where}.', 'Car to all: we know their way. The road is closed, {where}.'],
-  tip: ['Dispatch: suspect reported {where}. Search the area.', 'Dispatch: somebody saw them {where}. Take a look.'],
-  air: ['Air unit to all: I am over them soon. Only a road above hides them from me.', 'Dispatch: helicopter on its way. It sees everything but what is under a road.'],
-  'air-lost': ['Air unit to all: I lost them. Searching, {where}.', 'Air unit to all: they are under cover, {where}.'],
-  'air-home': ['Air unit to all: low on fuel, I am heading back.'],
-  lost: ['Car to all: we lost them. Spread out.', 'Car to all: nobody sees them. Check the side streets.'],
-};
+const COMPASS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'] as const;
 
-type Side = 'ahead' | 'behind' | 'left' | 'right';
-
-/** Which way (x, z) lies for a car at `at` that faces (-sin heading, -cos heading). */
-export function sideOf(at: { x: number; z: number }, headingRad: number, x: number, z: number): Side {
-  const dx = x - at.x;
-  const dz = z - at.z;
-  const ahead = -Math.sin(headingRad) * dx - Math.cos(headingRad) * dz;
-  const right = Math.cos(headingRad) * dx - Math.sin(headingRad) * dz;
-  if (Math.abs(ahead) >= Math.abs(right)) return ahead >= 0 ? 'ahead' : 'behind';
-  return right > 0 ? 'right' : 'left';
+/** Which way (dx, dz) points, with north where the maps have it (-z). */
+export function compassOf(dx: number, dz: number): (typeof COMPASS)[number] {
+  return COMPASS[(Math.round(Math.atan2(dx, -dz) / (Math.PI / 4)) + 8) % 8];
 }
 
-const beside = (side: Side, to: string): string => (side === 'left' || side === 'right' ? `${to} the ${side}` : to === 'to' ? side : `${to} ${side}`);
-
-/** The place a call's lines tell of, for the mark on the small map; null for one that names none. */
-export function placeNamed({ kind, x, z }: { kind: PoliceRadioKind; x: number; z: number }): { x: number; z: number } | null {
-  return LINES[kind].some((line) => line.includes('{')) ? { x, z } : null;
+export interface RadioWords {
+  who: string;
+  text: string;
 }
 
-/** The line for one call, as the player hears it: which way and how far off are seen from their car. */
-export function policeRadioLine(
-  call: { kind: PoliceRadioKind; x: number; z: number },
-  at: { x: number; z: number },
-  headingRad: number,
-  random: () => number = Math.random,
-): string {
-  const side = sideOf(at, headingRad, call.x, call.z);
-  const meters = Math.max(ROUND_M, Math.round(Math.hypot(call.x - at.x, call.z - at.z) / ROUND_M) * ROUND_M);
-  const lines = LINES[call.kind];
-  return lines[Math.floor(random() * lines.length)].replace('{from}', beside(side, 'from')).replace('{where}', `${meters} m ${beside(side, 'to')}`);
+/** The place a call tells of, for the mark on the small map: where a car comes from, a roadblock stands or somebody was seen; null for none. */
+export function placeNamed({ kind, part, unit, place }: Pick<PoliceRadioEvent, 'kind' | 'part' | 'unit' | 'place'>): { x: number; z: number } | null {
+  if (part === 'answer') return null;
+  const at = kind === 'sent' || kind === 'special' ? unit : kind === 'block' || kind === 'block-known' || kind === 'tip' || kind === 'air-lost' ? place : null;
+  return at && { x: at.x, z: at.z };
+}
+
+/** Puts what happens over the police radio into words: who speaks, where by street and which way by the compass, always from what is so right then. */
+export class PoliceRadioTalk {
+  /** The last wording of each line, not to say it twice in a row. */
+  private readonly lastSaid = new Map<string, string>();
+
+  constructor(
+    private readonly streets: StreetNames,
+    private readonly radio: PoliceRadio,
+    /** What a special car's vehicle is called. */
+    private readonly vehicleName: (id: string) => string,
+    private readonly random: () => number = Math.random,
+  ) {}
+
+  /** One line; `from` is where the player's car is, for places that no street names. */
+  public say(e: PoliceRadioEvent, from: { x: number; z: number }): RadioWords | null {
+    const line = this.radio.lines[e.kind]?.[e.part];
+    // A car that is not there says nothing.
+    if (!line || (line.by === 'unit' && !e.unit)) return null;
+    const { names, maxChars } = this.radio;
+    const unit = e.unit ? this.callSign(e.unit) : '';
+    const who = line.by === 'unit' ? unit : names[line.by];
+    const text = this.pick(`${e.kind} ${e.part}`, this.wordings(line, e), (wording) => this.fill(wording, e, unit, from, maxChars - who.length - 2));
+    return text === null ? null : { who, text };
+  }
+
+  private callSign({ no, special }: { no: number; special: string }): string {
+    return `${special ? this.vehicleName(special) : this.radio.names.car} ${no}`;
+  }
+
+  /** In the order they are tried: what tells the most first. */
+  private wordings(line: RadioLine, { unit, place }: PoliceRadioEvent): readonly (readonly string[])[] {
+    const near = unit && place && Math.hypot(unit.x - place.x, unit.z - place.z) <= this.radio.closeM;
+    return [near ? (line.close ?? []) : [], line.say, line.plain ?? []];
+  }
+
+  private pick(key: string, lists: readonly (readonly string[])[], fill: (wording: string) => string | null): string | null {
+    for (const list of lists) {
+      const fits = list.flatMap((wording) => {
+        const text = fill(wording);
+        return text === null ? [] : [{ wording, text }];
+      });
+      if (fits.length === 0) continue;
+      const fresh = fits.filter((f) => f.wording !== this.lastSaid.get(key));
+      const from = fresh.length > 0 ? fresh : fits;
+      const { wording, text } = from[Math.floor(this.random() * from.length)];
+      this.lastSaid.set(key, wording);
+      return text;
+    }
+    return null;
+  }
+
+  /** The wording with its blanks filled, the place as exactly as there is room for; null if one of them can't be, or it gets too long. */
+  private fill(wording: string, { unit, place, suspect }: PoliceRadioEvent, sign: string, from: { x: number; z: number }, room: number): string | null {
+    const places = wording.includes('{place}') ? (place ? this.placesFor(place, from) : []) : [''];
+    const ways = wording.includes('{way}') ? this.waysFor(unit) : [''];
+    const heading = wording.includes('{heading}') ? headingOf(suspect) : '';
+    if (heading === null || (wording.includes('{unit}') && !sign)) return null;
+    for (const at of places) {
+      for (const way of ways) {
+        const text = wording.replace('{unit}', sign).replace('{place}', at).replace('{way}', way).replace('{heading}', heading);
+        if (text.length <= room) return text;
+      }
+    }
+    return null;
+  }
+
+  /** "on Spring near 5th", "on Spring", or where no street has a name "300 m north". */
+  private placesFor({ x, y, z }: RadioPlace, from: { x: number; z: number }): string[] {
+    const place = this.streets.placeAt(x, y, z, this.radio.crossingM);
+    if (place) return place.kind === 'on' && place.near ? [placeWords(place, true), placeWords({ ...place, near: null }, true)] : [placeWords(place, true)];
+    const meters = Math.round(Math.hypot(x - from.x, z - from.z) / ROUND_M) * ROUND_M;
+    return meters > 0 ? [`${meters} m ${compassOf(x - from.x, z - from.z)}`] : [];
+  }
+
+  /** "heading east on 7th", or only "heading east". */
+  private waysFor(unit: PoliceRadioEvent['unit']): string[] {
+    const heading = headingOf(unit);
+    if (!unit || !heading) return [];
+    const at = this.streets.placeAt(unit.x, unit.y, unit.z, 0);
+    return at?.kind === 'on' ? [`${heading} on ${streetWords(at.street, true)}`, heading] : [heading];
+  }
+}
+
+function headingOf(car: { vx: number; vz: number } | null): string | null {
+  return car && Math.hypot(car.vx, car.vz) >= MOVES_MS ? `heading ${compassOf(car.vx, car.vz)}` : null;
 }

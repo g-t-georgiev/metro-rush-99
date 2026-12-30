@@ -283,7 +283,28 @@
         "againSec": {
           "type": "number",
           "minimum": 0,
-          "description": "at least this long between two lines about cars being sent, s"
+          "description": "at least this long between two calls that can wait, like one more car being sent, s"
+        },
+        "answerSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "a call is answered after this long, s"
+        },
+        "lostAgainSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "once they said that they see the player again, no word of having lost them for this long, s"
+        },
+        "sameCarSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "the call for the same special car is not heard again for this long, s"
+        },
+        "linesPerMin": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 9007199254740991,
+          "description": "never more lines than this in a minute, answers included"
         },
         "spottedAgainSec": {
           "type": "number",
@@ -294,6 +315,10 @@
       "required": [
         "lostSec",
         "againSec",
+        "answerSec",
+        "lostAgainSec",
+        "sameCarSec",
+        "linesPerMin",
         "spottedAgainSec"
       ],
       "additionalProperties": false,
@@ -1975,7 +2000,28 @@
               "againSec": {
                 "type": "number",
                 "minimum": 0,
-                "description": "at least this long between two lines about cars being sent, s"
+                "description": "at least this long between two calls that can wait, like one more car being sent, s"
+              },
+              "answerSec": {
+                "type": "number",
+                "minimum": 0,
+                "description": "a call is answered after this long, s"
+              },
+              "lostAgainSec": {
+                "type": "number",
+                "minimum": 0,
+                "description": "once they said that they see the player again, no word of having lost them for this long, s"
+              },
+              "sameCarSec": {
+                "type": "number",
+                "minimum": 0,
+                "description": "the call for the same special car is not heard again for this long, s"
+              },
+              "linesPerMin": {
+                "type": "integer",
+                "minimum": 2,
+                "maximum": 9007199254740991,
+                "description": "never more lines than this in a minute, answers included"
               },
               "spottedAgainSec": {
                 "type": "number",

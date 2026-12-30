@@ -90,7 +90,9 @@ import type { CitySelection } from './services/CityPreference';
 import { AgentCrashEvent, AgentPropSmashEvent, HonkEvent, PoliceRadioEvent, PoliceSpottedEvent, ShoutEvent } from '@metro/sim/ecs/events';
 import { PEOPLE_TUNING } from '@metro/sim/game/content/peopleTuning';
 import { honkVolume } from '@metro/sim/game/honkRules';
-import { placeNamed, policeRadioLine } from './policeRadio';
+import { placeNamed, PoliceRadioTalk } from './policeRadio';
+import { POLICE_RADIO } from '@metro/sim/game/content/policeRadio';
+import { StreetNames } from '@metro/sim/game/streetNames';
 import { playerSmoke, policeSmoke, replayWreckSmoke, REWIND_PACE, rewindSmoke } from './damageSmoke';
 import { collectWorldSounds, musicIntensity } from './worldSounds';
 import { findStation } from './content/stations';
@@ -228,6 +230,8 @@ export class GameWorld {
   public readonly timeTrial: TimeTrialSession;
   /** The races the player drew in this city. */
   public readonly ownRaces: OwnRaces;
+  /** Words what the police say. */
+  private readonly policeTalk: PoliceRadioTalk;
   private readonly standings = new RaceStandings();
   private lastGhostChoice: GhostChoice | null = null;
   private stepsSinceInputSend = 0;
@@ -391,6 +395,7 @@ export class GameWorld {
     const { levelId } = this.citySelection;
     this.ownRaces = playtest ? new OwnRaces(levelId, this.city.roadGraph, null) : new OwnRaces(levelId, this.city.roadGraph);
     this.missions.ownRace = (id) => this.ownRaces.mission(id);
+    this.policeTalk = new PoliceRadioTalk(new StreetNames(this.city.roadGraph), POLICE_RADIO, (id) => findVehicleSpec(id)?.name ?? POLICE_RADIO.names.car);
     this.missions.onChosen = (mission) => this.settings.setRaceWeather(mission.setup?.weather ?? null);
     this.missions.resumeAt = (mission) => this.progression.nextStep(mission);
     this.missions.onStepCompleted = (done, next) => {
@@ -1812,10 +1817,11 @@ export class GameWorld {
   private playPoliceRadio(): void {
     if (!this.settings.get().policeRadio) return;
     for (const call of this.ecs.events.read(PoliceRadioEvent)) {
-      quat.getForward(this.radioFwd, this.vehicle.rotation);
-      const text = policeRadioLine(call, this.vehicle.position, Math.atan2(-this.radioFwd.x, -this.radioFwd.z));
-      this.audio.playPoliceRadio(call.kind === 'block' || call.kind === 'block-known');
-      this.events.emit('POLICE_RADIO', { kind: call.kind, text, place: placeNamed(call) });
+      const { kind, part } = call;
+      const words = this.policeTalk.say(call, this.vehicle.position);
+      if (!words) continue;
+      this.audio.playPoliceRadio(part === 'call' && (kind === 'block' || kind === 'block-known'));
+      this.events.emit('POLICE_RADIO', { kind, part, ...words, place: placeNamed(call) });
     }
   }
 
@@ -2387,7 +2393,6 @@ export class GameWorld {
     this.audio.setMusicIntensity(musicIntensity(this.sim.anyPoliceChasing, speedMs));
   };
 
-  private readonly radioFwd = vec3.create();
   private readonly puffSmokeBack = (x: number, y: number, z: number, healthRatio: number): void => this.particles.spawnDamageSmokeEnd(x, y, z, healthRatio);
 
   private readonly puffDamageSmoke = (x: number, y: number, z: number, healthRatio: number): void => this.particles.spawnDamageSmoke(x, y, z, healthRatio);

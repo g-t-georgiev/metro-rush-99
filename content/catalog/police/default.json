@@ -44,6 +44,10 @@
   "radio": {
     "lostSec": 1.5,
     "againSec": 8,
+    "answerSec": 2,
+    "lostAgainSec": 8,
+    "sameCarSec": 45,
+    "linesPerMin": 12,
     "spottedAgainSec": 10
   },
   "search": {

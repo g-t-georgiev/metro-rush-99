@@ -254,9 +254,18 @@ export const ContentFormat = {
   RaceChoices: 'metro-rush/race-choices',
   Announcer: 'metro-rush/announcer',
   ReplayRules: 'metro-rush/replay-rules',
+  PoliceRadio: 'metro-rush/police-radio',
 } as const;
 export type ContentFormat = ValueOf<typeof ContentFormat>;
 export const CONTENT_FORMATS = valuesOf(ContentFormat);
+
+/**
+ * What the police talk about over the radio: a chase begins, a car or a special one is sent, one was hit or wrecked, a roadblock is set up
+ * (maybe on a street the player got away by before), nobody sees the player, somebody does again, they gave up, somebody reports one who hides,
+ * and what the helicopter does.
+ */
+export const RADIO_KINDS = ['seen', 'sent', 'special', 'hit', 'wrecked', 'block', 'block-known', 'lost', 'found', 'gave-up', 'tip', 'air', 'air-lost', 'air-found', 'air-home'] as const;
+export type RadioKind = (typeof RADIO_KINDS)[number];
 
 /** Moments the announcer has lines for. */
 export const ANNOUNCER_MOMENTS = [

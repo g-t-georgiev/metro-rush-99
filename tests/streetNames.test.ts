@@ -44,7 +44,7 @@ describe('where a place is, in words', () => {
   });
 
   test('up on the freeway is not on the street below it', () => {
-    expect(say(0, 0, 7)).toBe('on Harbor Freeway');
+    expect(say(0, 0, 7)).toBe('on the Harbor Freeway');
     expect(say(0, 0)).toMatch(/^on Spring Street near /);
   });
 

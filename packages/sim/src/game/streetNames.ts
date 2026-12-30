@@ -25,6 +25,11 @@ export function briefStreet(said: string): string {
   return /^(North|South|East|West|Park|Lake|Upper|Lower|Main|State|Grand|Canal|Bridge|River|Union|Water)$/i.test(brief) ? said : brief;
 }
 
+/** A street's said name in a sentence: a freeway has its article, "the Harbor Freeway". */
+export function streetWords(said: string, brief = false): string {
+  return /(Freeway|Expressway)$/i.test(said) ? `the ${said}` : brief ? briefStreet(said) : said;
+}
+
 /** Where a place is: on a street near where another crosses it, right at a crossing, or, off the named streets, near one. Names are as said. */
 export type StreetPlace =
   | { kind: 'on'; street: string; near: string | null }
@@ -50,8 +55,8 @@ export class StreetNames {
     }
   }
 
-  /** Where (x, z) is, for something whose wheels are at height `y`; null far from every named street. */
-  public placeAt(x: number, y: number, z: number): StreetPlace | null {
+  /** Where (x, z) is, for something whose wheels are at height `y`, naming no crossing further than `farM`; null if there is nothing to name. */
+  public placeAt(x: number, y: number, z: number, farM = FAR_M): StreetPlace | null {
     const { nodes, edges = [] } = this.graph;
     let on: CityRoadEdge | null = null;
     let bestM = Infinity;
@@ -65,12 +70,12 @@ export class StreetNames {
     if (on?.name) {
       const street = saidStreet(on.name);
       const from: [number, number][] = [on.a, on.b].map((id) => [id, Math.hypot(nodes[id].x - x, nodes[id].z - z)]);
-      const found = this.search(from, (w) => w.name === street, (id) => this.crossOf(id, street));
+      const found = this.search(from, (w) => w.name === street, (id) => this.crossOf(id, street), farM);
       if (found && found.distM < AT_CROSSING_M) return { kind: 'at', streets: [street, found.what] };
       return { kind: 'on', street, near: found?.what ?? null };
     }
     const start = on ? [on.a, on.b] : [this.nearestNode(x, y, z)].filter((id) => id >= 0);
-    const found = this.search(start.map((id) => [id, Math.hypot(nodes[id].x - x, nodes[id].z - z)]), () => true, (id) => this.crossing(id));
+    const found = this.search(start.map((id) => [id, Math.hypot(nodes[id].x - x, nodes[id].z - z)]), () => true, (id) => this.crossing(id), farM);
     return found && { kind: 'near', streets: found.what };
   }
 
@@ -92,12 +97,12 @@ export class StreetNames {
   }
 
   /** The first junction by road, nearest first, that `look` finds something at. */
-  private search<T>(from: readonly (readonly [number, number])[], along: (way: Readonly<Way>) => boolean, look: (id: number) => T | null): { what: T; distM: number } | null {
+  private search<T>(from: readonly (readonly [number, number])[], along: (way: Readonly<Way>) => boolean, look: (id: number) => T | null, farM: number): { what: T; distM: number } | null {
     const dist = new Map<number, number>(from);
     const done = new Set<number>();
     for (;;) {
       let id = -1;
-      let distM = FAR_M;
+      let distM = farM;
       for (const [n, d] of dist) if (!done.has(n) && d < distM) [id, distM] = [n, d];
       if (id < 0) return null;
       const what = look(id);
@@ -120,7 +125,7 @@ export class StreetNames {
 
 /** That place in words that follow a verb: "on Spring Street near 5th Street"; brief: "on Spring near 5th". */
 export function placeWords(place: Readonly<StreetPlace>, brief = false): string {
-  const say = (street: string): string => (brief ? briefStreet(street) : street);
+  const say = (street: string): string => streetWords(street, brief);
   if (place.kind === 'on') return `on ${say(place.street)}${place.near ? ` near ${say(place.near)}` : ''}`;
   return `${place.kind} ${place.streets.map(say).join(' and ')}`;
 }
