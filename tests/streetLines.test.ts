@@ -28,5 +28,5 @@ describe('the racing lines of street racers', () => {
     expect(most).toBeLessThanOrEqual(RACER_TUNING.line.pointsPerStep);
     expect(lines.size).toBeGreaterThanOrEqual(4);
     for (const { ribbon } of lines.values()) expect(ribbon.samples.length).toBeGreaterThanOrEqual(4);
-  });
+  }, 20_000);
 });

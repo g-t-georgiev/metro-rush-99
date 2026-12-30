@@ -803,7 +803,7 @@ skill says something else, these rules win:
   curves and braking for people on crossings (`turnSpeedLimit`, `turnCurveAim`,
   `crossersSpeedLimit` in `aiSystems.ts`), so change them for both.
   `game/laneKeeping.ts` gets a car that was pushed, spun or came wide out of a turn
-  back to its own side (traffic and patrols; `lane` in the traffic profile), and
+  back to its own side (traffic and patrols; `lane` in the traffic profile; in traffic, one that stands nose to nose there backs off, `noseToNose`), and
   `game/townExits.ts` closes a one-way road out of town while the player could see
   cars leave by it: drivers take another way before it, or they would queue at the gate.
   `ecs/carPasser.ts` gets a driver in a hurry past the cars in its way (chasing cops,

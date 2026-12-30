@@ -99,11 +99,17 @@
           "type": "number",
           "minimum": 4,
           "description": "how far ahead in its own lane it steers for then, m: nearer is a sharper way back"
+        },
+        "noseM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "a car that faces it this near its nose there, m, and it backs off to swing round"
         }
       },
       "required": [
         "returnMs",
-        "returnAimM"
+        "returnAimM",
+        "noseM"
       ],
       "additionalProperties": false
     },

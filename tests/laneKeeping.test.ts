@@ -3,7 +3,7 @@ import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent, RouteFol
 import type { CityRoadGraph, CityRoadNode } from '@metro/sim/game/cityBake';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { getLevel } from '@metro/sim/game/content/levels';
-import { backToLane, placeOnRoad, shouldTurnAbout } from '@metro/sim/game/laneKeeping';
+import { backToLane, noseToNose, placeOnRoad, shouldTurnAbout } from '@metro/sim/game/laneKeeping';
 import { buildEdgeLookup, roadEdgeKey } from '@metro/sim/game/roadNetwork';
 import { boundForExits } from '@metro/sim/game/townExits';
 import { Simulation } from '@metro/sim/sim/Simulation';
@@ -17,7 +17,7 @@ describe('the rules for getting back into lane', () => {
   const graph = { nodes: [{ id: 0, x: 0, z: 0, neighbors: [1] }, { id: 1, x: 100, z: 0, neighbors: [0] }] } as CityRoadGraph;
   const [a, b] = graph.nodes;
   const street = { a: 0, b: 1, halfWidth: 8, path: true };
-  const lane = { returnMs: 8, returnAimM: 7 };
+  const lane = { returnMs: 8, returnAimM: 7, noseM: 1.2 };
 
   test('a place on the road counts from its start and to its right', () => {
     expect(placeOnRoad(a, b, { x: 30, z: 4 }, EAST)).toMatchObject({ along: 30, right: 4, length: 100 });
@@ -38,6 +38,18 @@ describe('the rules for getting back into lane', () => {
     expect(turns(50, -12, WEST)).toBe(false);
     expect(turns(50, -4, WEST, [])).toBe(false);
     expect(turns(50, -4, WEST, [0], { ...street, oneWay: true })).toBe(false);
+  });
+});
+
+describe('two cars nose to nose', () => {
+  const car = (x: number, z: number, headingRad: number) => ({ x, z, headingRad, y: 0.6, halfLength: 2.2, halfWidth: 1 });
+  const me = car(0, 0, 0);
+  test('are found when they face each other bumper to bumper', () => {
+    expect(noseToNose(me, [me, car(0.5, -5, Math.PI)], 1.2)).toBe(true);
+  });
+  test('are not those further off, beside, behind, going the same way or on another level', () => {
+    const others = [car(0, -6, Math.PI), car(2.5, -5, Math.PI), car(0, 5, Math.PI), car(0, -5, 0), car(0, -5, Math.PI / 2), { ...car(0, -5, Math.PI), y: 6 }];
+    for (const o of others) expect(noseToNose(me, [o], 1.2)).toBe(false);
   });
 });
 

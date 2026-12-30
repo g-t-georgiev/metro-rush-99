@@ -2,6 +2,7 @@ import type { TrafficProfile } from '@metro/content';
 import { flatLength } from '../engine/math';
 import type { CityRoadGraph } from './cityBake';
 import { type CityRoadEdge, distanceToEdge } from './roadNetwork';
+import type { TrafficObstacle } from './trafficRules';
 
 /*
  * Getting back into the right lane. A car can end up on the wrong side of a
@@ -41,4 +42,22 @@ export function shouldTurnAbout(graph: CityRoadGraph, edge: CityRoadEdge | undef
 export function backToLane(edge: CityRoadEdge | undefined, a: Point, b: Point, at: Point, lane: Readonly<TrafficProfile['lane']>): { speedMs: number; aimM: number } | null {
   if (!edge || edge.oneWay) return null;
   return placeOnRoad(a, b, at, 0).right < 0 ? { speedMs: lane.returnMs, aimM: lane.returnAimM } : null;
+}
+
+/** Two cars face each other when their headings are this much against each other (cosine). */
+const FACING_EACH_OTHER = -0.7;
+
+/** Whether somebody stands nose to nose with a car, with less than `roomM` between the bumpers: neither can go on. */
+export function noseToNose(self: Readonly<TrafficObstacle>, others: readonly Readonly<TrafficObstacle>[], roomM: number): boolean {
+  const fx = -Math.sin(self.headingRad);
+  const fz = -Math.cos(self.headingRad);
+  return others.some((o) => {
+    if (o === self || Math.abs((o.y ?? 0) - (self.y ?? 0)) > 2.5) return false;
+    const dx = o.x - self.x;
+    const dz = o.z - self.z;
+    const between = dx * fx + dz * fz - (self.halfLength ?? 2.2) - (o.halfLength ?? 2.2);
+    if (between > roomM || dx * fx + dz * fz < 0) return false;
+    if (Math.abs(dx * fz - dz * fx) > (self.halfWidth ?? 1) + (o.halfWidth ?? 1)) return false;
+    return -Math.sin(o.headingRad) * fx - Math.cos(o.headingRad) * fz < FACING_EACH_OTHER;
+  });
 }
