@@ -81,6 +81,8 @@ export interface InstancedMeshBatch {
   castShadow: boolean;
   /** 0..1: glows at its own colour (lamp heads at night). */
   emissive: number;
+  /** Smoke: drawn after everything solid, by the alpha of its tints. Solid batches ignore that alpha. */
+  seeThrough?: boolean;
 }
 
 export interface RenderItem {
@@ -880,14 +882,25 @@ export class WebGL2Renderer {
       useInstanced();
       const batchFarM = Math.min(this.fog.useExpFog ? Infinity : hazeEndM, this.drawLimits.farM[this.quality] ?? Infinity);
 
-      for (let i = 0; i < batches.length; i++) {
-        const batch = batches[i];
-        if (batch.instanceCount <= 0) continue;
+      const drawAll = (seeThrough: boolean): void => {
+        for (let i = 0; i < batches.length; i++) {
+          const batch = batches[i];
+          if (batch.instanceCount <= 0 || (batch.seeThrough ?? false) !== seeThrough) continue;
 
-        useTexture(batch.texture);
-        gl.uniform1f(iu.uEmissive, batch.emissive);
+          useTexture(batch.texture);
+          gl.uniform1f(iu.uEmissive, batch.emissive);
 
-        drawCalls += this.drawBatch(batch, camera.frustum, camera.position, batchFarM);
+          drawCalls += this.drawBatch(batch, camera.frustum, camera.position, batchFarM);
+        }
+      };
+      drawAll(false);
+      if (batches.some((b) => b.seeThrough && b.instanceCount > 0)) {
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        gl.depthMask(false);
+        drawAll(true);
+        gl.disable(gl.BLEND);
+        gl.depthMask(true);
       }
     }
 

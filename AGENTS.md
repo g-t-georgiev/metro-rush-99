@@ -116,6 +116,9 @@ skill says something else, these rules win:
   camera throw it up, in replays and while time runs back too (a puff's place follows from its age,
   `MistPuffs` in `src/engine/mist.ts`), and `renderer.mist` draws it over the solid things of each view. The numbers
   are `content/catalog/spray/default.json` (format `metro-rush/road-spray`).
+  Smoke from tires and damaged cars is `SmokePuffs` (`src/engine/smoke.ts`): a batch marked `seeThrough`, drawn after everything solid by
+  its tints' alpha (solid batches ignore that), thinner near the camera so that none fills the picture. Its numbers are
+  `content/catalog/smoke/default.json` (format `metro-rush/smoke-look`). Sparks, dirt, rain and debris are `ParticleSystem`, solid.
 - `src/ecs/` — data-only ECS: sim components (`components.ts`), client-only
   ones for drawing, the camera and engine voices (`presentationComponents.ts`), world resources
   (`resources.ts`), per-step ECS events (`events.ts`), the sim's own fixed

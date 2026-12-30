@@ -3,8 +3,8 @@ import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent, Transfor
 import { type Quat, quat, type Vec3, vec3 } from '@metro/sim/engine/math';
 import type { RaycastVehicle } from '@metro/sim/engine/physics';
 import { findVehicleSpec } from '@metro/sim/game/vehicles';
-import { DAMAGE_SMOKE_SEC } from '../engine/particles';
 import { RemoteVehicleComponent } from '../ecs/presentationComponents';
+import { SMOKE_LOOK } from './content/smokeLook';
 
 /** From this share of its health down a police car smokes, as the player's does. */
 const SMOKES_FROM = 0.72;
@@ -38,7 +38,7 @@ export interface SmokeStep {
 const FORWARD: SmokeStep = { pace: 1, ageSec: 0 };
 /** Time runs back this many times as fast as it ran. */
 export const REWIND_PACE = 2.5;
-const BACKWARD: SmokeStep = { pace: REWIND_PACE, ageSec: DAMAGE_SMOKE_SEC };
+const BACKWARD: SmokeStep = { pace: REWIND_PACE, ageSec: SMOKE_LOOK.damage.lifeSec };
 
 /** How many puffs come of this many on average. */
 function puffsOf(average: number, random: () => number): number {

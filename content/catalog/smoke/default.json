@@ -1,0 +1,23 @@
+{
+  "$schema": "../../schema/smoke-look.schema.json",
+  "format": "metro-rush/smoke-look",
+  "version": 1,
+  "id": "default",
+  "most": 240,
+  "goneAtM": 1.5,
+  "fullAtM": 4.5,
+  "tires": {
+    "lifeSec": 0.55,
+    "sizeM": [0.2, 0.42],
+    "opacity": 0.5,
+    "riseMs": [0.8, 1.9],
+    "spreadMs": 0.8
+  },
+  "damage": {
+    "lifeSec": 0.75,
+    "sizeM": [0.2, 0.5],
+    "opacity": 0.7,
+    "riseMs": [2.4, 4.2],
+    "spreadMs": 0.55
+  }
+}

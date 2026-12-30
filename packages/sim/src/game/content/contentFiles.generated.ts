@@ -33,6 +33,7 @@ import c_catalog_racers_default from '../../../../../content/catalog/racers/defa
 import c_catalog_radio_default from '../../../../../content/catalog/radio/default.json';
 import c_catalog_replays_default from '../../../../../content/catalog/replays/default.json';
 import c_catalog_slipstream_default from '../../../../../content/catalog/slipstream/default.json';
+import c_catalog_smoke_default from '../../../../../content/catalog/smoke/default.json';
 import c_catalog_spotted_default from '../../../../../content/catalog/spotted/default.json';
 import c_catalog_spotted_rival from '../../../../../content/catalog/spotted/rival.json';
 import c_catalog_spray_default from '../../../../../content/catalog/spray/default.json';
@@ -173,6 +174,7 @@ export const CONTENT_FILES: readonly ContentFile[] = [
   { source: 'catalog/radio/default.json', data: c_catalog_radio_default },
   { source: 'catalog/replays/default.json', data: c_catalog_replays_default },
   { source: 'catalog/slipstream/default.json', data: c_catalog_slipstream_default },
+  { source: 'catalog/smoke/default.json', data: c_catalog_smoke_default },
   { source: 'catalog/spotted/default.json', data: c_catalog_spotted_default },
   { source: 'catalog/spotted/rival.json', data: c_catalog_spotted_rival },
   { source: 'catalog/spray/default.json', data: c_catalog_spray_default },

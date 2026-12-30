@@ -15,6 +15,7 @@ import { StreetRules } from './schemas/streetRules';
 import { BoostLook } from './schemas/boostLook';
 import { SpottedLook } from './schemas/spottedLook';
 import { RoadSpray } from './schemas/roadSpray';
+import { SmokeLook } from './schemas/smokeLook';
 import { Slipstream } from './schemas/slipstream';
 import { DamageHandling } from './schemas/damageHandling';
 import { RaceChoices } from './schemas/raceChoices';
@@ -60,6 +61,7 @@ export const CONTENT_SCHEMAS = {
   [ContentFormat.BoostLook]: BoostLook,
   [ContentFormat.SpottedLook]: SpottedLook,
   [ContentFormat.RoadSpray]: RoadSpray,
+  [ContentFormat.SmokeLook]: SmokeLook,
   [ContentFormat.Slipstream]: Slipstream,
   [ContentFormat.DamageHandling]: DamageHandling,
   [ContentFormat.RaceChoices]: RaceChoices,

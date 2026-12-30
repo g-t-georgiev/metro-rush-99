@@ -15,9 +15,6 @@ export interface Particle {
 
 export type WeatherMode = 'clear' | 'cloudy' | 'rain' | 'snow';
 
-/** How long a puff of smoke from a damaged car lasts, s. */
-export const DAMAGE_SMOKE_SEC = 0.75;
-
 export class ParticleSystem {
   private readonly particles: Particle[] = [];
   private readonly maxParticles: number;
@@ -30,7 +27,7 @@ export class ParticleSystem {
     this.maxParticles = maxParticles;
     const unitCube: GPUMesh = renderer.uploadMesh(createBoxMesh(1, 1, 1, [1, 1, 1], 1));
     this.batch = renderer.createInstancedBatch(unitCube, whiteTexture, maxParticles);
-    // Smoke, sparks and rain: too small and short-lived to be worth a shadow.
+    // Sparks, dirt and rain: too small and short-lived to be worth a shadow.
     this.batch.castShadow = false;
 
     for (let i = 0; i < maxParticles; i++) {
@@ -72,52 +69,6 @@ export class ParticleSystem {
     p.age = 0;
     p.life = life;
     p.gravity = gravity;
-  }
-
-  public spawnDriftSmoke(x: number, y: number, z: number, color: [number, number, number] = [0.85, 0.87, 0.9]): void {
-    this.spawn(
-      x + (Math.random() - 0.5) * 0.4,
-      y + 0.15,
-      z + (Math.random() - 0.5) * 0.4,
-      (Math.random() - 0.5) * 1.6,
-      0.8 + Math.random() * 1.1,
-      (Math.random() - 0.5) * 1.6,
-      0.45,
-      0.38,
-      0.45,
-      [color[0], color[1], color[2], 0.85],
-      0.55,
-      0.4,
-    );
-  }
-
-  /** A puff of smoke at the end of its life, for `stepReverse` to draw back to where it came from. */
-  public spawnDamageSmokeEnd(x: number, y: number, z: number, healthRatio: number): void {
-    const p = this.particles[this.writeCursor];
-    this.spawnDamageSmoke(x, y, z, healthRatio);
-    p.age = p.life;
-    p.pos.x += p.vel.x * p.life;
-    p.pos.y += (p.vel.y + (p.gravity * p.life) / 2) * p.life;
-    p.pos.z += p.vel.z * p.life;
-    p.vel.y += p.gravity * p.life;
-  }
-
-  public spawnDamageSmoke(x: number, y: number, z: number, healthRatio: number): void {
-    const shade = healthRatio < 0.25 ? 0.16 : healthRatio < 0.5 ? 0.35 : 0.68;
-    this.spawn(
-      x + (Math.random() - 0.5) * 0.4,
-      y + 0.45,
-      z + (Math.random() - 0.5) * 0.4,
-      (Math.random() - 0.5) * 1.1,
-      2.4 + Math.random() * 1.8,
-      (Math.random() - 0.5) * 1.1,
-      0.48,
-      0.48,
-      0.48,
-      [shade, shade, shade, 0.9],
-      DAMAGE_SMOKE_SEC,
-      0.5,
-    );
   }
 
   public spawnSparks(x: number, y: number, z: number, count = 8): void {
@@ -286,7 +237,7 @@ export class ParticleSystem {
   }
 
   /**
-   * Rewinds active smoke/spark/spray particles backward cleanly during Time Rewind
+   * Rewinds active spark/spray particles backward cleanly during Time Rewind
    * without allocating new particle entries.
    */
   public stepReverse(dt: number): InstancedMeshBatch {

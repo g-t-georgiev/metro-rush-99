@@ -250,6 +250,7 @@ export const ContentFormat = {
   BoostLook: 'metro-rush/boost-look',
   SpottedLook: 'metro-rush/spotted-look',
   RoadSpray: 'metro-rush/road-spray',
+  SmokeLook: 'metro-rush/smoke-look',
   Slipstream: 'metro-rush/slipstream',
   DamageHandling: 'metro-rush/damage-handling',
   RaceChoices: 'metro-rush/race-choices',
