@@ -16,6 +16,7 @@ export function* gameWorldSteps(canvas: HTMLCanvasElement, events: GameEvents, s
   try {
     const parts = yield* worldPartSteps(canvas, selection, (free) => void made.push(free));
     world = new GameWorld(events, selection, parts);
+    yield* world.prepareClassCars();
     yield { part: 'picture', done: 0.7 };
     world.drawOnce();
     yield { part: 'picture', done: 1 };

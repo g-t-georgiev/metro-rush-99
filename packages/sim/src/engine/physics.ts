@@ -208,6 +208,22 @@ export class SpatialHashGrid {
     }
   }
 
+  /** Takes out the colliders put in last, which leaves the grid as it was before them. */
+  public removeLast(colliders: readonly StaticCollider[]): void {
+    for (let i = colliders.length - 1; i >= 0; i--) {
+      const col = colliders[i];
+      const b = this.getBoundsXZ(col);
+      for (let ix = Math.floor(b.minX / this.cellSize); ix <= Math.floor(b.maxX / this.cellSize); ix++) {
+        for (let iz = Math.floor(b.minZ / this.cellSize); iz <= Math.floor(b.maxZ / this.cellSize); iz++) {
+          const key = cellKey(ix, iz);
+          this.cells.get(key)!.pop();
+          this.cellIds.get(key)!.pop();
+        }
+      }
+      this.ids.delete(col);
+    }
+  }
+
   public build(colliders: readonly StaticCollider[]): void {
     this.clear();
     for (let i = 0; i < colliders.length; i++) {

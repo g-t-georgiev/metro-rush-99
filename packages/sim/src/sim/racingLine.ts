@@ -1,5 +1,6 @@
 import { leastCurvatureOffsets } from './leastCurvature';
 import { clamp } from '../engine/math';
+import { runSteps, type Steps } from '../engine/steps';
 import { raycastWorld, SpatialHashGrid, StaticCollider } from '../engine/physics';
 import type { CityRoadGraph } from '../game/cityBake';
 import { distanceToEdge, edgesNear } from '../game/roadNetwork';
@@ -268,10 +269,15 @@ function roadRoom(curr: Readonly<RoutePoint>, nx: number, nz: number, defaultHal
  * Builds a TrackRibbon with explicit left/right boundaries and runs an iterative
  * minimum-curvature solver to compute the optimal Outside -> Apex -> Outside racing line.
  */
-export function buildTrackRibbon(
-  centerPoints: ReadonlyArray<RoutePoint>,
-  options: TrackRibbonOptions = {},
-): TrackRibbon {
+export function buildTrackRibbon(centerPoints: ReadonlyArray<RoutePoint>, options: TrackRibbonOptions = {}): TrackRibbon {
+  return runSteps(trackRibbonSteps(centerPoints, options));
+}
+
+/** Looking round a point for walls and roads takes a while: a break after this many. */
+const POINTS_PER_STEP = 60;
+
+/** `buildTrackRibbon` in steps, for the loading screen. */
+export function* trackRibbonSteps(centerPoints: ReadonlyArray<RoutePoint>, options: TrackRibbonOptions = {}): Steps<TrackRibbon> {
   const closed = Boolean(options.closed);
   const stepM = options.stepM ?? DEFAULT_STEP_M;
   const defaultHalfWidthM = options.defaultHalfWidthM ?? DEFAULT_HALF_WIDTH_M;
@@ -283,6 +289,7 @@ export function buildTrackRibbon(
 
   let totalLengthM = 0;
   for (let i = 0; i < n; i++) {
+    if (i > 0 && i % POINTS_PER_STEP === 0) yield { part: 'races', done: i / n };
     const curr = pts[i];
     const prev = pts[closed ? (i - 1 + n) % n : Math.max(0, i - 1)];
     const next = pts[closed ? (i + 1) % n : Math.min(n - 1, i + 1)];
@@ -338,6 +345,7 @@ export function buildTrackRibbon(
   }
 
   if (n >= 4) {
+    yield { part: 'races', done: 1 };
     optimizeOutsideApexOutside(samples, closed, margin, options.swingM ?? DEFAULT_SWING_M);
   }
 
@@ -611,19 +619,22 @@ export function solveMissionRibbon(
   checkpoints: ReadonlyArray<{ x: number; z: number }>,
   options: TrackRibbonOptions = {},
 ): TrackRibbon {
+  return buildTrackRibbon(missionWay(graph, start, checkpoints, options.closed), options);
+}
+
+/** The road through all checkpoints, and back to the start of a closed one. */
+export function missionWay(graph: CityRoadGraph, start: { x: number; z: number }, checkpoints: ReadonlyArray<{ x: number; z: number }>, closed?: boolean): RoutePoint[] {
+  if (checkpoints.length === 0) return [start];
   const waypoints: RoutePoint[] = [];
-  if (checkpoints.length === 0) {
-    return buildTrackRibbon([start], options);
-  }
   let cur = start;
   for (let i = 0; i < checkpoints.length; i++) {
     const leg = planRoadRoute(graph, cur.x, cur.z, checkpoints[i].x, checkpoints[i].z);
     for (let k = 0; k < leg.length; k++) waypoints.push(leg[k]);
     cur = checkpoints[i];
   }
-  if (options.closed) {
+  if (closed) {
     const closeLeg = planRoadRoute(graph, cur.x, cur.z, start.x, start.z);
     for (let k = 0; k < closeLeg.length; k++) waypoints.push(closeLeg[k]);
   }
-  return buildTrackRibbon(waypoints, options);
+  return waypoints;
 }

@@ -1,4 +1,3 @@
-import { runKey } from '../../game/mission/stages';
 import { createRng, DEFAULT_DIFFICULTY } from '@metro/content';
 import { type ECSWorld, System, type SystemContext } from '@metro/shared';
 import { clamp, lerp } from '../../engine/math';
@@ -7,27 +6,22 @@ import type { CitySim } from '../../game/citySim';
 import { difficultyLevel } from '../../game/content/difficulty';
 import type { DifficultyTier } from '../../game/missions';
 import { racePaceOf, paceAt } from '../../game/content/racerCharacters';
-import { advanceGates, courseDistance, courseLength, gatesPassed, type RaceCourse } from '../../game/raceGates';
+import { advanceGates, courseDistance, courseLength, gatesPassed } from '../../game/raceGates';
 import { lineOfSightClear, planRoadRoute } from '../../game/roadRoute';
 import { turnSignalAhead } from '../../game/trafficRules';
 import { computeAdaptivePacing } from '../../sim/adaptivePacing';
 import { vehicleHeading } from '../../sim/aiDriver';
 import { evaluateRibbonOvertake } from '../../sim/overtakeAvoidance';
 import { lateralAt, lineSpeed } from '../../sim/lineFollow';
-import { legsDriven, raceLine } from '../../sim/raceLine';
-import { RoadCorridor } from '../../sim/roadCorridor';
 import {
   advanceRibbonIndex,
-  buildTrackRibbon,
   corridorFractionToOffset,
   projectOntoRibbon,
   sampleCorridorPoint,
   sightedRibbonIndex,
-  solveMissionRibbon,
   solveSpeedProfileInto,
   type RibbonProjection,
   type TrackRibbon,
-  type TrackRibbonOptions,
   type TrackSpeedProfile,
 } from '../../sim/racingLine';
 import { crossesWater, leavesUnseen, RIVAL_REPLAN_DISTANCE, RIVAL_WAYPOINT_RADIUS, waypointRadius } from '../aiSystems';
@@ -39,50 +33,18 @@ import { BendSlips } from './bendSlips';
 import { type BoxedCar as RaceCar, keepStandoff } from './standoff';
 import { oncomingLimit, type OnLine, turnQueueLimit } from './raceManners';
 import { RouteKeeper } from '../routeKeeper';
+import { LINE_STEP_M, RivalLines } from './rivalLines';
 import { RivalWayRound } from './wayRound';
 import { LinePilot } from '../linePilot';
 
 /** Rivals aim a little wide of a gate's middle; and further than this in a step is a reset, not driving. */
 const RIVAL_GATES = { slackM: 3.5, anyWay: true, inOrder: true };
 const RIVAL_JUMP_M = 6;
-/** The race line's points are this far apart, m. */
-const LINE_STEP_M = 5;
-/** A loop at a gate begins at most this far before it, and in one a car gets on by this much at a time, m. */
-const LOOP_BACK_M = 120;
+/** In the loop at a gate a car gets on by this much at a time, m. */
 const LOOP_ON_M = 20;
-const { race: RACE, line: LINE, rollOut: ROLL_OUT, route: ROUTE } = RACER_TUNING;
+const { race: RACE, rollOut: ROLL_OUT, route: ROUTE } = RACER_TUNING;
 /** However tight the corner, a rival aims at least this far ahead. */
 const RIVAL_AIM_MIN_M = 9;
-
-function surfaceFrictionFromCity(city: CitySim, x: number, z: number): number {
-  if (!city.getSurfaceAt) return 1.0;
-  const surf = city.getSurfaceAt(x, z);
-  if (surf === 'sidewalk') return 0.92;
-  if (surf === 'grass') return 0.62;
-  if (surf === 'water') return 0.35;
-  return 1.0;
-}
-
-
-/** The line's sample nearest each gate, counted on over the laps, looking on from the gate before, as the line may come by a place twice. */
-function samplesAtGates(ribbon: TrackRibbon, course: RaceCourse): number[] {
-  const { samples } = ribbon;
-  let from = 0;
-  return legsDriven(course).map((_, i) => {
-    const g = course.gates[i % course.gates.length];
-    let best = -1;
-    let bestDist = Infinity;
-    for (let k = from; k < samples.length; k++) {
-      const d = Math.hypot(samples[k].cx - g.x, samples[k].cz - g.z);
-      if (d < bestDist && d < g.radius + g.reachM + 10) {
-        best = k;
-        bestDist = d;
-      } else if (best >= 0 && d > bestDist + 20) break;
-    }
-    if (best >= 0) from = best;
-    return from;
-  });
-}
 
 export class RivalRaceSystem extends System {
   public readonly name = 'RivalRaceSystem';
@@ -92,9 +54,8 @@ export class RivalRaceSystem extends System {
   /** Off during an online race: the other cars are people, not AI. */
   public enabled = true;
 
-  private ribbonCity: CitySim | null = null;
-  private ribbonMissionId = '';
-  private ribbonCircuitActive = false;
+  /** The racing lines, by race. */
+  public readonly lines = new RivalLines();
   private cachedRibbon: TrackRibbon | null = null;
   /** On an open race, the line's sample at each gate; empty on a circuit. */
   private gateSamples: number[] = [];
@@ -119,52 +80,11 @@ export class RivalRaceSystem extends System {
   private courseM = 0;
   private readonly speedProfiles = new Map<number, TrackSpeedProfile>();
 
-  private getOrBuildRibbon(city: CitySim, mission: ReturnType<MissionResource['manager']['getCurrentMission']>, course: RaceCourse): TrackRibbon | null {
-    const circuitActive = Boolean(city.circuitActive);
-    if (
-      this.cachedRibbon &&
-      this.ribbonCity === city &&
-      this.ribbonMissionId === runKey(mission) &&
-      this.ribbonCircuitActive === circuitActive
-    ) {
-      return this.cachedRibbon;
-    }
-    this.ribbonCity = city;
-    this.ribbonMissionId = runKey(mission);
-    this.ribbonCircuitActive = circuitActive;
-    if (!city.roadGraph || city.roadGraph.nodes.length === 0 || mission.checkpoints.length === 0) {
-      this.cachedRibbon = null;
-      return null;
-    }
-    const closed = mission.kind === 'circuit';
-    const corridor = new RoadCorridor(city, LINE.besideM);
-    const options: TrackRibbonOptions = {
-      closed,
-      roadGraph: city.roadGraph,
-      spatialGrid: city.spatialGrid,
-      stepM: LINE_STEP_M,
-      swingM: LINE.swingM,
-      getSurfaceGrip: (x, z) => surfaceFrictionFromCity(city, x, z),
-      roomAt: (x, z, tx, tz, halfStepM) => corridor.roomAt(x, z, tx, tz, halfStepM),
-    };
-    let loops: ReadonlyMap<number, { x: number; z: number }> = new Map();
-    if (closed) this.cachedRibbon = solveMissionRibbon(city.roadGraph, mission.spawn, mission.checkpoints, options);
-    else {
-      // An open race's line starts at the grid, like the course: one that began at the first junction could be too far off to follow.
-      const line = raceLine(city, course);
-      loops = line.loopStarts;
-      this.cachedRibbon = buildTrackRibbon(line.points, { ...options, halfWidthAt: line.halfWidthAt });
-    }
-    const { samples } = this.cachedRibbon;
-    this.gateSamples = closed ? [] : samplesAtGates(this.cachedRibbon, course);
-    this.passedSamples = this.gateSamples.map((at, gate) => {
-      const start = loops.get(gate);
-      if (!start) return at;
-      const off = (i: number) => Math.hypot(samples[i].cx - start.x, samples[i].cz - start.z);
-      let best = at;
-      for (let i = at; i >= 0 && at - i < LOOP_BACK_M / LINE_STEP_M; i--) if (off(i) < off(best)) best = i;
-      return best;
-    });
+  private getOrBuildRibbon(city: CitySim, mission: ReturnType<MissionResource['manager']['getCurrentMission']>): TrackRibbon | null {
+    const line = this.lines.of(city, mission);
+    this.cachedRibbon = line?.ribbon ?? null;
+    this.gateSamples = line?.gateSamples ?? [];
+    this.passedSamples = line?.passedSamples ?? [];
     return this.cachedRibbon;
   }
 
@@ -267,7 +187,7 @@ export class RivalRaceSystem extends System {
   /** Works out the racing line of the mission just chosen, so its first step does not have to. */
   public prepare(city: CitySim, manager: MissionResource['manager']): void {
     const mission = manager.getCurrentMission();
-    if (this.enabled && mission.hasRivals && mission.checkpoints.length > 0) this.getOrBuildRibbon(city, mission, manager.course);
+    if (this.enabled && mission.hasRivals && mission.checkpoints.length > 0) this.getOrBuildRibbon(city, mission);
   }
 
   public update(world: ECSWorld, ctx?: SystemContext): void {
@@ -296,7 +216,7 @@ export class RivalRaceSystem extends System {
     const hud = manager.getHudState(player.position, { x: 0, y: 0, z: -1 });
     const playerDist = manager.playerCourseDistance(player.position);
 
-    const ribbon = city ? this.getOrBuildRibbon(city, mission, course) : null;
+    const ribbon = city ? this.getOrBuildRibbon(city, mission) : null;
     const useRibbon = Boolean(ribbon && ribbon.samples.length >= 4 && ribbon.totalLengthM > 15);
 
     this.courseM = courseLength(course);

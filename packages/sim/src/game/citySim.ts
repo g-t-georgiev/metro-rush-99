@@ -158,10 +158,14 @@ export function createCitySim(bake: CityBake): CitySim {
     setCircuitMode(active: boolean): void {
       if (sim.circuitActive === active) return;
       sim.circuitActive = active;
-      activeStaticColliders.length = 0;
-      activeStaticColliders.push(...baseColliders);
-      if (active) activeStaticColliders.push(...bake.circuitColliders);
-      spatialGrid.build(activeStaticColliders);
+      // The barriers come last, so only they have to be put in or taken out, not the whole city.
+      if (active) {
+        activeStaticColliders.push(...bake.circuitColliders);
+        for (const barrier of bake.circuitColliders) spatialGrid.insert(barrier);
+      } else {
+        activeStaticColliders.length = baseColliders.length;
+        spatialGrid.removeLast(bake.circuitColliders);
+      }
     },
     updateDynamicWorld(elapsedTime: number): void {
       // Drawbridge cycle (drawbridge.ts): low leaves are ramps, raised ones a wall.

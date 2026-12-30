@@ -74,6 +74,7 @@ export function* worldPartSteps(canvas: HTMLCanvasElement, selection: CitySelect
   }
   yield { part: 'sidewalks', done: 0 };
   yield* prepareSidewalks(sim.city);
+  yield* sim.prepareRaces();
 
   const city = yield* cityWorldSteps(renderer, textures, sim.city, themeMapColors(theme), {
     streaming: true,

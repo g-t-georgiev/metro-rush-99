@@ -265,6 +265,8 @@ skill says something else, these rules win:
   first and compiled in parallel (`engine/programs.ts`: a pass lists its own in
   `..._PROGRAMS`), and `engine/warmUp.ts` draws each program and state once
   behind the loading screen: add a new material or blend state to its card.
+  What a race needs at its start is made there too: the rivals' lines (`Simulation.prepareRaces`, `RivalLines`; one
+  worked out at the start is the same) and the cars for class races (`GameWorld.prepareClassCars`).
   `ui/LoadingScreen.tsx` shows the bar (after 150 ms on a rebuild) and, if a
   step throws, the error with a Reload button.
 - `packages/sim` (`@metro/sim`) — the game with no presentation:
