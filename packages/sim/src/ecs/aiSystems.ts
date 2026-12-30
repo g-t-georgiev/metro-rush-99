@@ -97,7 +97,7 @@ export { RivalRaceSystem } from './rivals/rivalRaceSystem';
 export { PedestrianAISystem } from './pedestrians/pedestrianSystem';
 export { prepareSidewalks } from './pedestrians/sidewalks';
 export { keepPedestriansOutOfWalls } from './pedestrians/walls';
-import { CityResource, MissionResource } from './resources';
+import { CityResource, MissionResource, SignalDemandResource } from './resources';
 import { isSpotClear } from '../game/spotClear';
 import { type PlayerSeen, WayMaker } from './traffic/makeWay';
 
@@ -732,6 +732,7 @@ export class TrafficAISystem extends System {
     };
     const around = { city, people: this.pedPositions, cars: this.obstacles };
     const { makeWay } = difficultyLevel(this.difficulty);
+    const demand = world.getResource(SignalDemandResource)?.demand;
 
     for (let i = 0; i < agents.length; i++) {
       const id = agents[i];
@@ -915,6 +916,7 @@ export class TrafficAISystem extends System {
       const axis = approach?.axis ?? travelAxis(sx, sz, segNode.axisRad);
       const road = approach?.from ?? (segNode.signals ? curNode.id : axis);
       const light = signalLight(segNode, road, ctx.elapsedTime);
+      if (segNode.signals && typeof road === 'number') demand?.near(segNode.signals, approachKey(road, segNode.id), toJunction - stopM, Math.hypot(body.velocity.x, body.velocity.z));
       // Someone whose mind is elsewhere stands a little longer when it turns green.
       if (light !== 'green') brain.greenSec = brain.mood.startsLateSec;
       else brain.greenSec = Math.max(0, brain.greenSec - ctx.dt);

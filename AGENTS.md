@@ -146,7 +146,8 @@ skill says something else, these rules win:
   checkpoint's own yaw means nothing in a race);
   the Lights tool (L) shows a crossing's light plan as phases in order (`SignalPanel.tsx`, `SignalPreview.tsx`, `signalDraw.ts`);
   its pure edits are `signalEdits.ts`, judged by the game's own `ownPlan` (`signalPlans.ts`, faults told per turn): a plan with
-  a fault never gets into the level, and one that is what `automaticPlan` gives is taken out of it again;
+  a fault never gets into the level, and one that is what `automaticPlan` gives is taken out of it again (seconds set by hand stay,
+  even if they are the same, as waiting cars may not cut them short);
   `viewport.ts` is the 2D plan camera; `Preview3D.tsx` is the 3D view
   (Plan / Split / 3D in the toolbar), built with the game's own
   `createCityWorld` and `WebGL2Renderer` from the editor's bake and rebuilt
@@ -778,8 +779,16 @@ skill says something else, these rules win:
   waits inside; a group that would keep somebody waiting over `maxRedSec` is split. All cycles are the shared one or twice that. Ask `signalLight(node, from, t)`, `from` being the junction's
   neighbor the road comes from (`Approach.from`), never the cycle's constants; which roads have to be red before people cross is
   `CrosswalkSpan.stops`. A level can give a crossing its own phases (`signals`, named by places on the map, never node numbers):
-  one that is not safe, or keeps somebody waiting over `maxRedSec`, is refused, `bake.signalFaults` says why and the editor warns. The same roads named again get another turn. `withGreenNow` gives a road green on
-  request; nothing uses it yet. A light faces a road that cars arrive by, never one they only
+  one that is not safe, or keeps somebody waiting over `maxRedSec`, is refused, `bake.signalFaults` says why and the editor warns. The same roads named again get another turn.
+  The lights react (`ecs/traffic/signalControlSystem.ts`, numbers are `signals.react` and `signals.onCall` in the street rules):
+  whoever drives up to a light says so in `SignalDemand` (`game/signalDemand.ts`), `game/signalReact.ts` picks the road that gets
+  green sooner, and `withGreenNow` gives it: a `SignalCall` over the plan, which goes on after it where it would have been. A call
+  never shortens an amber, a red pause or a green under its least length. Never change a plan's `slots` while the game runs; calls
+  are linked (`before`), so that a rewind shows the lights as they were. In a level's own plan (`own`) the order stays and seconds
+  set by hand are kept (`leastSec`); only somebody on a call (`SignalDemand.onCall`) may break both. Nobody is
+  on one for now: police in a chase change no light, as `signals.onCall.police` is off. Where the player's inputs are
+  driven again without the other cars (`agentCollisions` off), as with server-run cars, all lights follow the plan, the same for
+  everybody; in other rooms each player has their own traffic and their own lights. A light faces a road that cars arrive by, never one they only
   leave by; its post is solid, so moving posts raises `DRIVE_RULES`. Who stops at red asks `signalSpeedLimit` with its own
   speed, and goes on to the next road only once `waitsAtJunction` (`game/stopAtLight.ts`) lets it. Cops with their lights off stop too.
   What is painted at a junction is `game/roadMarkings.ts`: a road's lines end where its cars stop (`bake.bareEnds`; the

@@ -42,8 +42,8 @@ describe('nobody waits on the road between two crossings that are one', () => {
   test('nobody waits on the road between two in Midtown', () => {
     const { nodes } = bakeLevel(getLevel('midtown'), GAME_CONTENT).roadGraph;
     const near = (x: number, z: number) => nodes.find((n) => Math.hypot(n.x - x, n.z - z) < 2)!;
-    const { longest, passed } = standing('midtown', -359, -1602, near(-353, -1618), near(-365, -1635), 100);
-    expect(passed).toBeGreaterThan(0);
+    const { longest, passed } = standing('midtown', -359, -1602, near(-353, -1618), near(-365, -1635), 240);
+    expect(passed).toBeGreaterThan(2);
     expect(longest).toBeLessThan(3);
   }, 60_000);
 

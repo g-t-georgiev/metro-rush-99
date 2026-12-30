@@ -121,7 +121,7 @@ const looks = (plan: SignalPlan): string =>
   JSON.stringify([
     plan.cycleSec,
     round(plan.offsetSec),
-    plan.slots.map((s) => [round(s.at), round(s.greenSec), Object.keys(plan.phaseOf).filter((k) => plan.phaseOf[Number(k)] === s.phase).sort()]),
+    plan.slots.map((s) => [round(s.at), round(s.greenSec), s.leastSec ?? 0, Object.keys(plan.phaseOf).filter((k) => plan.phaseOf[Number(k)] === s.phase).sort()]),
   ]);
 
 /** Works out what these turns come to, as the game will. */

@@ -57,6 +57,20 @@ export interface SignalSlot {
   phase: number;
   at: number;
   greenSec: number;
+  /** A level says how long this turn lasts: cars that wait elsewhere never cut it shorter. */
+  leastSec?: number;
+}
+
+/** What a crossing does instead of its plan between two times on the game's clock (`withGreenNow`). */
+export interface SignalCall {
+  fromSec: number;
+  untilSec: number;
+  /** The last turn of every phase before it, and at the end the one called for. */
+  runs: SignalSlot[];
+  /** For somebody on a call, not for a car that waits. */
+  urgent?: boolean;
+  /** The call before this one: a rewind goes back to it. */
+  before?: SignalCall;
 }
 
 /** All the lights of one crossing, or of a few close together that work as one (`signalPlans.ts`). A pure function of the clock. */
@@ -68,8 +82,10 @@ export interface SignalPlan {
   phaseOf: Record<number, number>;
   /** `[a][b]`: how long everything stays red from phase a's amber to phase b's green, s. */
   clearSec: number[][];
-  /** Between these two times this runs instead, on the game's clock (`withGreenNow`). */
-  call?: { fromSec: number; untilSec: number; runs: SignalSlot[] };
+  /** A level's own plan: its turns always come in the order it gives them, except for somebody on a call. */
+  own?: true;
+  /** The last call for green, if there was one. */
+  call?: SignalCall;
 }
 
 /** Who asks: the junction's neighbour the road comes from, or on a bare graph without plans the way the road runs. */
@@ -91,13 +107,25 @@ const wrap = (t: number, cycle: number): number => ((t % cycle) + cycle) % cycle
 /** On a bare graph: how long ago this way last turned green. */
 const sinceStart = (node: Readonly<CityRoadNode>, axis: RoadIn, t: number): number => wrap(t + signalOffsetSec(node) + (axis === 'ns' ? 0 : HALF_CYCLE), SIGNAL_CYCLE_SEC);
 
+/** The last call made by this time, whether it still runs or not. */
+export function lastCallAt(plan: Readonly<SignalPlan>, t: number): SignalCall | undefined {
+  let call = plan.call;
+  while (call && t < call.fromSec) call = call.before;
+  return call;
+}
+
+/** The call that a crossing follows at this time, if any. */
+export function callAt(plan: Readonly<SignalPlan>, t: number): SignalCall | undefined {
+  const call = lastCallAt(plan, t);
+  return call && t < call.untilSec ? call : undefined;
+}
+
 export function plannedLight(plan: Readonly<SignalPlan>, key: number, t: number): SignalLight {
   const phase = plan.phaseOf[key];
   if (phase === undefined) return 'green';
-  const { call } = plan;
-  const called = call !== undefined && t >= call.fromSec && t < call.untilSec;
-  const local = called ? t : wrap(t + plan.offsetSec, plan.cycleSec);
-  for (const s of called ? call.runs : plan.slots) {
+  const call = callAt(plan, t);
+  const local = call ? t : wrap(t + plan.offsetSec, plan.cycleSec);
+  for (const s of call ? call.runs : plan.slots) {
     if (s.phase !== phase) continue;
     const light = lightAt(local - s.at, s.greenSec);
     if (light !== 'red') return light;
@@ -114,11 +142,11 @@ export function redSecondsLeft(node: Readonly<CityRoadNode>, road: RoadIn, t: nu
 /** The same for a road by its key: also one that comes into another crossing of the group. */
 export function plannedRedLeft(plan: Readonly<SignalPlan>, key: number, t: number): number {
   if (plannedLight(plan, key, t) !== 'red') return 0;
-  const { call } = plan;
+  const call = callAt(plan, t);
   const phase = plan.phaseOf[key];
-  const from = call && t >= call.fromSec && t < call.untilSec ? call.untilSec : t;
+  const from = call ? call.untilSec : t;
   let next = Infinity;
-  if (from !== t) for (const s of call!.runs) if (s.phase === phase && s.at > t) next = Math.min(next, s.at - t);
+  if (call) for (const s of call.runs) if (s.phase === phase && s.at > t) next = Math.min(next, s.at - t);
   const local = wrap(from + plan.offsetSec, plan.cycleSec);
   for (const s of plan.slots) if (s.phase === phase) next = Math.min(next, from - t + wrap(s.at - local, plan.cycleSec));
   return next;
@@ -217,6 +245,17 @@ const TAIL_BRAKE = 4;
 /** Never fully stop for crossing traffic in followSpeedLimit so two mid-junction cars can clear. */
 const CROSSING_MIN_FRACTION = 0.25;
 
+/** Whether `other`, `along` ahead of `self` and going its way, has `self` ahead of it just the same and is the one to wait. */
+function goesFirst(self: Readonly<TrafficObstacle>, other: Readonly<TrafficObstacle>, along: number): boolean {
+  const fx = -Math.sin(other.headingRad);
+  const fz = -Math.cos(other.headingRad);
+  const dx = self.x - other.x;
+  const dz = self.z - other.z;
+  const back = dx * fx + dz * fz;
+  if (back <= 0 || Math.abs(dx * fz - dz * fx) > LANE_HALF_WIDTH_M) return false;
+  return along !== back ? along < back : dx !== 0 ? dx > 0 : dz > 0;
+}
+
 /**
  * Highest speed allowed by the vehicles ahead. A car queues behind traffic
  * going its way and slows (but never stops dead) for traffic crossing its path.
@@ -259,6 +298,8 @@ export function followSpeedLimit(
     // Oncoming lane traffic moving straight opposite isn't our lane follower queue unless practically colliding.
     if (headingDot < -0.7 && Math.abs(dx * fz - dz * fx) > 1.8) continue;
     const sameWay = headingDot > 0.7;
+    // Two who turn into one lane side by side each have the other ahead: whoever is further on goes first.
+    if (sameWay && goesFirst(self, o, along)) continue;
     const ramp = clamp((along - queueM) / (lookAheadM - queueM), 0, 1);
     const floor = sameWay ? 0 : CROSSING_MIN_FRACTION;
     limit = Math.min(limit, cruise * Math.max(floor, ramp));

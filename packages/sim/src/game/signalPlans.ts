@@ -3,7 +3,7 @@ import { CROSSING_SPEED, KERB_M } from './crosswalks';
 import { STREET_RULES } from './content/streetRules';
 import { type JunctionLegRoad, MOUTH_TO_BAR_M, MOUTH_TO_STOP_M, roomToWait } from './junctions';
 import type { CityRoadNode } from './cityBake';
-import { approachKey, isSignalized, SIGNAL_ALL_RED_SEC, SIGNAL_AMBER_SEC, SIGNAL_CYCLE_SEC, SIGNAL_GREEN_SEC, signalOffsetSec, type SignalPlan, type SignalSlot, travelAxis } from './trafficRules';
+import { approachKey, isSignalized, lastCallAt, SIGNAL_ALL_RED_SEC, SIGNAL_AMBER_SEC, SIGNAL_CYCLE_SEC, SIGNAL_GREEN_SEC, signalOffsetSec, type SignalPlan, type SignalSlot, travelAxis } from './trafficRules';
 
 /*
  * One plan for all the lights of a crossing, worked out from its roads: which
@@ -228,7 +228,7 @@ function timeSlots(order: readonly number[], cycles: number, clearSec: Clear, sh
   let at = 0;
   return order.map((phase, i) => {
     const greenSec = least[i] + (rest * free[i]) / parts;
-    const slot = { phase, at, greenSec };
+    const slot: SignalSlot = { phase, at, greenSec, ...(greens[i] !== undefined && { leastSec: greens[i] }) };
     at += greenSec + SIGNAL_AMBER_SEC + pauses[i];
     return slot;
   });
@@ -273,7 +273,7 @@ function layOut(ways: readonly WayIn[], phases: readonly (readonly number[])[], 
   const lead = ways[phases[order[0]][0]].road;
   const cross = travelAxis(lead.ux, lead.uz, lead.node.axisRad ?? 0) === 'ns' ? 0 : SIGNAL_CYCLE_SEC / 2;
   const phaseOf = Object.fromEntries(phases.flatMap((p, k) => p.map((i) => [ways[i].key, k])));
-  return { cycleSec: SIGNAL_CYCLE_SEC * cycles, offsetSec: signalOffsetSec(lead.node) + cross - (own?.startSec ?? 0), slots, phaseOf, clearSec };
+  return { cycleSec: SIGNAL_CYCLE_SEC * cycles, offsetSec: signalOffsetSec(lead.node) + cross - (own?.startSec ?? 0), slots, phaseOf, clearSec, ...(own && { own: true as const }) };
 }
 
 const clearTimes = (phases: readonly (readonly number[])[], conflicts: Conflicts): Clear =>
@@ -439,26 +439,36 @@ export function longestRed(plan: Readonly<SignalPlan>, keys: readonly number[]):
   return Math.max(...open.map((s, i) => (open[(i + 1) % open.length].at - s.at + (i + 1 === open.length ? plan.cycleSec : 0)) - s.greenSec - SIGNAL_AMBER_SEC));
 }
 
+/** The turns round a time, in order and on the game's clock: those that ran, the one that runs, those to come. */
+export function turnsRound(plan: Readonly<SignalPlan>, t: number): SignalSlot[] {
+  const start = t - (((t + plan.offsetSec) % plan.cycleSec) + plan.cycleSec) % plan.cycleSec;
+  const call = lastCallAt(plan, t);
+  const planned = [-1, 0, 1, 2, 3].flatMap((k) => plan.slots.map((s) => ({ ...s, at: start + k * plan.cycleSec + s.at })));
+  return call ? [...call.runs, ...planned.filter((s) => s.at >= call.untilSec - 1e-6)] : planned;
+}
+
 /**
  * The same plan with green for one road as soon as it is safe: the phase that
  * runs ends as always (amber, red), the road gets its green, and then the plan
- * goes on where it would have been by then.
+ * goes on where it would have been by then. Its own turn, if that would come
+ * next, is part of this green.
  */
 export function withGreenNow(plan: Readonly<SignalPlan>, key: number, t: number): SignalPlan {
   const phase = plan.phaseOf[key];
-  const local = (((t + plan.offsetSec) % plan.cycleSec) + plan.cycleSec) % plan.cycleSec;
-  const start = t - local;
-  // What ran before, runs now and comes later, on the game's clock.
-  const runs = [-1, 0, 1, 2].flatMap((k) => plan.slots.map((s) => ({ phase: s.phase, at: start + k * plan.cycleSec + s.at, greenSec: s.greenSec })));
+  const runs = turnsRound(plan, t);
   const past = runs.filter((r) => r.at <= t);
   const now = past[past.length - 1];
-  if (phase === undefined) return { ...plan };
+  if (phase === undefined || plan.slots.every((s) => s.phase === phase)) return { ...plan };
   // Green already: it stays so for long enough.
   const has = now.phase === phase && t < now.at + now.greenSec;
-  const kept = has ? past.slice(-3, -1) : [...past.slice(-3, -1), { ...now, greenSec: Math.min(now.greenSec, t - now.at) }];
+  const ran = has ? past.slice(0, -1) : [...past.slice(0, -1), { ...now, greenSec: Math.min(now.greenSec, t - now.at) }];
+  const kept = ran.filter((r, i) => i >= ran.length - 3 || !ran.slice(i + 1).some((o) => o.phase === r.phase));
   const over = (r: SignalSlot): number => r.at + r.greenSec + SIGNAL_AMBER_SEC;
   const at = has ? now.at : Math.max(t, ...kept.map((r) => over(r) + plan.clearSec[r.phase][phase]));
-  const next = runs.find((r) => r.at >= Math.max(at, t) + RULES.minGreenSec + SIGNAL_AMBER_SEC + plan.clearSec[phase][r.phase])!;
-  const called = { phase, at, greenSec: next.at - plan.clearSec[phase][next.phase] - SIGNAL_AMBER_SEC - at };
-  return { ...plan, call: { fromSec: t, untilSec: next.at, runs: [...kept, called] } };
+  // A length that a level has set goes with it.
+  const { leastSec } = has ? now : runs.find((r) => r.at > t && r.phase === phase)!;
+  const endSec = Math.max(at + (leastSec ?? RULES.minGreenSec), t + RULES.minGreenSec);
+  const next = runs.find((r) => r.phase !== phase && r.at >= endSec + SIGNAL_AMBER_SEC + plan.clearSec[phase][r.phase] - 1e-6)!;
+  const called: SignalSlot = { phase, at, greenSec: next.at - plan.clearSec[phase][next.phase] - SIGNAL_AMBER_SEC - at, ...(leastSec !== undefined && { leastSec }) };
+  return { ...plan, call: { fromSec: t, untilSec: next.at, runs: [...kept, called], ...(plan.call && { before: plan.call }) } };
 }
