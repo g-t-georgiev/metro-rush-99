@@ -82,6 +82,7 @@ export function removePath(doc: LevelDoc, index: number): EditResult {
 }
 
 export type PathFieldKey =
+  | 'name'
   | 'widthM'
   | 'kind'
   | 'curveRadiusM'

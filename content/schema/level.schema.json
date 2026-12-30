@@ -177,6 +177,12 @@
                 "maxLength": 64,
                 "pattern": "^[a-z0-9][a-z0-9_.-]*$"
               },
+              "name": {
+                "description": "the street, as on its signs, e.g. \"South Spring Street\"; streets only, never a business or a brand",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              },
               "points": {
                 "minItems": 2,
                 "type": "array",

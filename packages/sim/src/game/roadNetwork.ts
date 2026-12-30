@@ -27,6 +27,7 @@ export interface RoadPathSpec {
   kind?: 'street' | 'local' | 'freeway';
   /** Traffic drives only from the first point to the last. */
   oneWay?: boolean;
+  name?: string;
 }
 
 /** One stretch of road between two junctions or bends. */
@@ -42,6 +43,8 @@ export interface CityRoadEdge {
   local?: boolean;
   /** Traffic drives only from `a` to `b`. */
   oneWay?: boolean;
+  /** The street it is part of, as in the level (`streetNames.ts` words it). */
+  name?: string;
   /** Number of travel lanes per direction (all of them on a one-way road), derived from width and road class. */
   lanesPerSide?: number;
   /** Canonical right-hand travel lane offset from road centerline (m); one-way traffic also uses the left-hand mirror of it. */
@@ -342,7 +345,7 @@ export function addRoadPaths(nodes: CityRoadNode[], edges: CityRoadEdge[], paths
     const halfWidth = path.widthM * 0.5;
     const freeway = path.kind === 'freeway';
     const local = path.kind === 'local';
-    const oneWay = path.oneWay ? { oneWay: true } : {};
+    const own = { ...(path.oneWay ? { oneWay: true } : {}), ...(path.name ? { name: path.name } : {}) };
     const pts = expandPath(path.points, path.curveRadiusM ?? 0);
     for (let k = 0; k + 1 < pts.length; k++) {
       const [px, pz, py] = pts[k];
@@ -411,7 +414,7 @@ export function addRoadPaths(nodes: CityRoadNode[], edges: CityRoadEdge[], paths
       for (const c of cuts) {
         if (prev >= 0 && c.node !== prev && !nodes[prev].neighbors.includes(c.node)) {
           link(nodes, prev, c.node);
-          newEdge({ a: prev, b: c.node, halfWidth, path: true, freeway, local, ...oneWay });
+          newEdge({ a: prev, b: c.node, halfWidth, path: true, freeway, local, ...own });
         }
         prev = c.node;
       }

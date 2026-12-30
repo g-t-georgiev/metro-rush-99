@@ -159,7 +159,8 @@ skill says something else, these rules win:
   find any that is too near, `scripts/levels/clearSidewalks.ts <id>` mends a level;
   `osm/` turns OpenStreetMap data (OSM XML or Overpass JSON, `osmData.ts`)
   into a level (`osmToLevel.ts`: roads with bridge heights, water and
-  coastline, parks, plazas, buildings as our own prefabs, no OSM names),
+  coastline, parks, plazas, buildings as our own prefabs; the only names taken
+  from OSM are those of streets, never of a business, a brand or a building),
   used by the editor's "Import OSM…" dialog (`OsmImportDialog.tsx`, which
   can also fetch an area from Overpass, and expand the open level with it:
   `mergeOsmLevel` carries cut-off roads on from the old edge and, with
@@ -563,6 +564,10 @@ skill says something else, these rules win:
   `ecs/traffic/makeWay.ts` is how drivers make way: only for a player right behind them, in their
   path and going their way, who honks or comes up fast; signal first, over on the side away from the
   player, never toward one beside them. How soon is `makeWay` in the difficulty's file.
+  A road path can have a `name`, the real street's as on its signs (Georgi's choice, Dec 2026); it goes on to the graph's edges and
+  changes nothing else, so naming roads needs no new `revision`. `scripts/levels/nameRoads.ts <id> <OSM files>` names the roads the files
+  cover and leaves the rest as they are. Say where something is with `StreetNames` (`packages/sim/src/game/streetNames.ts`): `placeAt`
+  finds the street and the next crossing by road, `placeWords` says it ("on Spring Street near 5th Street", brief "on Spring near 5th").
   A road path can be `oneWay` (first point to last; `osm:import` reads it from
   OSM's tags). `packages/sim/src/game/oneWay.ts` works out where traffic and
   patrolling cops may go from each junction (`trafficWays`, `patrolWays`):

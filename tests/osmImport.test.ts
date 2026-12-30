@@ -152,11 +152,13 @@ describe('a level from OpenStreetMap', () => {
   const { level, report } = osmToLevel(parseOsm(MAP), { id: 'osm-test', name: 'OSM Test', halfExtent: 380 });
   const opened = openLevelData(level, 'levels/osm-test/level.json');
 
-  test('validates and bakes, credits OpenStreetMap, and carries no names', () => {
+  test('validates and bakes, credits OpenStreetMap, and carries no names but those of streets', () => {
     expect(opened.errors).toEqual([]);
     expect(level.attribution).toBe(OSM_ATTRIBUTION);
     expect(JSON.stringify(level)).not.toContain('Brand Store');
-    expect(JSON.stringify(level)).not.toContain('Some Avenue');
+    expect(level.roads.paths!.some((p) => p.name === 'Some Avenue')).toBe(true);
+    const { roads: _, ...rest } = level;
+    expect(JSON.stringify(rest)).not.toContain('Some Avenue');
     expect(level.missions?.[0]).toMatchObject({ kind: 'cruise', start: 'start' });
   });
 
