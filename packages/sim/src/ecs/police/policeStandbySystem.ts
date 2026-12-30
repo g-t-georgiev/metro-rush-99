@@ -1,5 +1,4 @@
-import { createRng } from '@metro/content';
-import { ECSWorld, EntityId, System, SystemContext } from '@metro/shared';
+import { ECSWorld, System, SystemContext } from '@metro/shared';
 import { clamp } from '../../engine/math';
 import type { AgentPhysicsBody } from '../../engine/physics';
 import type { CitySim } from '../../game/citySim';
@@ -7,7 +6,7 @@ import { approachOf } from '../../game/junctions';
 import { buildEdgeLookup, type CityRoadEdge, roadEdgeKey } from '../../game/roadNetwork';
 import { followSpeedLimit } from '../../game/trafficRules';
 import { crossesWater } from '../aiSystems';
-import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent, RouteFollowerComponent, SteeringComponent } from '../components';
+import { KinematicBodyComponent, PoliceBrainComponent, RouteFollowerComponent, SteeringComponent } from '../components';
 import { CityResource } from '../resources';
 import type { PoliceControlRoom } from './policeControlRoom';
 import { PoliceState } from './policeState';
@@ -40,13 +39,12 @@ const PULL_OUT_AHEAD_M = 7;
 /**
  * Has some of the free cops wait at the kerb with the engine running while the
  * others drive round: one that has driven long enough pulls over on the street
- * it is on, clear of the lane, and later drives on. PolicePatrolSystem drives
+ * it is on, clear of the lane, and later drives on. Who and for how long is CurbDesk's. PolicePatrolSystem drives
  * those who don't stand by; anything that puts one on a chase or a roadblock
  * ends it.
  */
 export class PoliceStandbySystem extends System {
   public readonly name = 'PoliceStandbySystem';
-  private readonly random = createRng(7);
   private edgesFor: readonly CityRoadEdge[] | undefined;
   private edges = new Map<string, CityRoadEdge>();
 
@@ -55,44 +53,28 @@ export class PoliceStandbySystem extends System {
   }
 
   public update(world: ECSWorld, ctx: SystemContext): void {
-    const { state: s } = this;
-    const { cops, player, escapeCops, waiting } = s.step;
+    const { state: s, control: { curbs } } = this;
+    const { cops } = s.step;
     const { city } = world.requireResource(CityResource);
-    const { share, cruiseSec, staySec } = s.tuning.standby;
     let parked = 0;
     for (const id of cops) if (world.requireComponent(id, PoliceBrainComponent).standby) parked++;
     for (let i = 0; i < cops.length; i++) {
       const id = cops[i];
       const p = world.requireComponent(id, PoliceBrainComponent);
-      const { body } = world.requireComponent(id, KinematicBodyComponent);
-      const free = world.requireComponent(id, ActiveComponent).active && !p.reserve && !p.wrecked && !p.chasing && !p.roadblock && !p.hunting && p.searchTimer <= 0 && !p.offRoute && !(waiting && i < escapeCops);
-      const far = Math.hypot(player.position.x - body.position.x, player.position.z - body.position.z) > this.state.tuning.patrol.maxM;
-      if (!free || far) {
-        if (p.standby) this.driveOn(world, id, p, cruiseSec);
+      if (!curbs.isFree(world, id, i)) {
+        if (p.standby) curbs.driveOn(world, id, p);
         continue;
       }
-      if (p.standbySec < 0) p.standbySec = this.random() < share ? 0 : this.between(cruiseSec);
+      const { body } = world.requireComponent(id, KinematicBodyComponent);
       const route = world.requireComponent(id, RouteFollowerComponent);
+      const due = curbs.isDue(p, parked, ctx.dt);
       if (!p.standby) {
-        p.standbySec = Math.max(0, p.standbySec - ctx.dt);
-        if (p.standbySec > 0 || parked >= Math.round(share * cops.length) || !this.pickSpot(world, city, p, route, body)) continue;
-        p.standby = true;
-        this.control.order(world, id, 'wait', 'curb', { x: p.standbyX, y: body.position.y, z: p.standbyZ });
-        p.standbySec = this.between(staySec);
+        if (!due || !this.pickSpot(world, city, p, route, body)) continue;
+        curbs.park(world, id, p);
         parked++;
       }
-      if (!this.wait(city, id, p, route, body, world.requireComponent(id, SteeringComponent), ctx.dt)) this.driveOn(world, id, p, cruiseSec);
+      if (!this.wait(city, id, p, route, body, world.requireComponent(id, SteeringComponent), ctx.dt)) curbs.driveOn(world, id, p);
     }
-  }
-
-  private driveOn(world: ECSWorld, id: EntityId, p: PoliceBrainComponent, cruiseSec: readonly [number, number]): void {
-    p.standby = false;
-    if (p.order.job === 'wait') this.control.order(world, id, 'patrol', 'drive-on');
-    p.standbySec = this.between(cruiseSec);
-  }
-
-  private between([lo, hi]: readonly [number, number]): number {
-    return lo + this.random() * (hi - lo);
   }
 
   /** The street a cop drives along and how far down it (x, z) is, with how far to the right of its middle. */
@@ -127,7 +109,7 @@ export class PoliceStandbySystem extends System {
     const lo = Math.max(st.alongM + DECIDE_M, stopM(to.id, from.id) + JUNCTION_CLEAR_M);
     const hi = st.lengthM - stopM(from.id, to.id) - JUNCTION_CLEAR_M;
     if (lo > hi) return false;
-    const at = this.between([lo, hi]);
+    const at = this.control.curbs.between([lo, hi]);
     const x = from.x + st.ux * at - st.uz * rightM;
     const z = from.z + st.uz * at + st.ux * rightM;
     // Nobody stands there, nor at the curb on the way over to it.

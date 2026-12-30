@@ -9,7 +9,6 @@ import { ActiveComponent, KinematicBodyComponent, PlayerVehicleComponent, Police
 import { CityResource, MissionResource } from '../resources';
 import { PoliceChaseSystem } from './policeChaseSystem';
 import { PoliceControlRoom } from './policeControlRoom';
-import { PoliceDispatchSystem } from './policeDispatchSystem';
 import { PoliceDriving } from './policeDriving';
 import { PoliceHuntSystem } from './policeHuntSystem';
 import { PoliceHeatSystem } from './policeHeatSystem';
@@ -37,11 +36,11 @@ export class PolicePursuitSystem extends System {
   public readonly name = 'PolicePursuitSystem';
   public readonly state = new PoliceState();
   /** Gives every order a unit gets. */
-  public readonly control = new PoliceControlRoom();
+  public readonly control = new PoliceControlRoom(this.state);
   /** The player's difficulty. */
   private base: DifficultyTier = this.state.difficulty;
   /** In the order they run. */
-  private readonly jobs: readonly System[];
+  private readonly jobs: readonly Pick<System, 'update'>[];
 
   constructor() {
     super();
@@ -53,7 +52,7 @@ export class PolicePursuitSystem extends System {
       new PoliceHeatSystem(state, control),
       new PoliceLearnSystem(state),
       new PoliceSpottedSystem(state),
-      new PoliceDispatchSystem(state, control),
+      control.calls,
       new PoliceRoadblockSystem(state, control),
       new PoliceTeamSystem(state),
       new PoliceStandbySystem(state, control),

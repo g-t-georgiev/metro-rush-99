@@ -84,7 +84,7 @@ export class PoliceState {
   /** Whether the player was told of this chase, and for how long after it another one is no news (PoliceSpottedSystem). */
   public spotted = false;
   public spottedRestSec = 0;
-  /** How many cars the chase takes now, and whether there is no free one near enough to call (PoliceDispatchSystem). */
+  /** How many cars the chase takes now, and whether there is no free one near enough to call (CallDesk). */
   public wantedCars = 0;
   public shortOfCars = false;
   /** By which streets the player got away before, and those taken in this chase (PoliceLearnSystem). Replaced, never changed. */

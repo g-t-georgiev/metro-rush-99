@@ -5,17 +5,41 @@ import { nearestNodeAt } from '../../game/roadRoute';
 import { KinematicBodyComponent, PoliceBrainComponent } from '../components';
 import { PoliceOrderEvent, PoliceReportEvent, type PoliceReportKind } from '../events';
 import { CityResource } from '../resources';
+import { BackupDesk } from './desks/backupDesk';
+import { BlockDesk } from './desks/blockDesk';
+import { CallDesk } from './desks/callDesk';
+import { CurbDesk } from './desks/curbDesk';
+import { SearchDesk } from './desks/searchDesk';
+import { SpecialDesk } from './desks/specialDesk';
+import type { PoliceState } from './policeState';
 
 export type PoliceNews = PoliceOrderEvent | PoliceReportEvent;
 
 /**
- * The police control room. Every order to a unit goes through here and nobody
+ * The police control room: its desks decide how many units go, which and for
+ * what; the police systems see to it that they get there. Every order to a unit goes through here and nobody
  * else writes one; each that changes something goes out as a
  * `PoliceOrderEvent`, and what is reported back as a `PoliceReportEvent`.
  */
 export class PoliceControlRoom {
   /** Orders and reports since the radio last listened, oldest first. */
   private news: PoliceNews[] = [];
+  /** Who decides what: each desk answers one question of which units go, and orders them. */
+  public readonly calls: CallDesk;
+  public readonly specials: SpecialDesk;
+  public readonly blocks: BlockDesk;
+  public readonly searches: SearchDesk;
+  public readonly curbs: CurbDesk;
+  public readonly backup: BackupDesk;
+
+  constructor(state: PoliceState) {
+    this.calls = new CallDesk(state, this);
+    this.specials = new SpecialDesk(state);
+    this.blocks = new BlockDesk(state, this);
+    this.searches = new SearchDesk(state, this);
+    this.curbs = new CurbDesk(state, this);
+    this.backup = new BackupDesk(state, this);
+  }
 
   /** Gives a unit a job, `to` a place if it has one. The job it has already is no news, unless it is sent somewhere else. */
   public order(world: ECSWorld, id: EntityId, job: PoliceJob, why: PoliceReason, to?: Readonly<Vec3>): void {
