@@ -61,7 +61,7 @@ export interface TailTargetSpawn {
 }
 
 export interface PedestrianLook {
-  /** `#rrggbb` colours; one mesh is built per distinct body and colours (`pedestrianMeshKey`). */
+  /** `#rrggbb` colours; there is one mesh per build, which takes these. */
   shirt: string;
   pants: string;
   skin: string;
@@ -241,16 +241,9 @@ function pedestrianLook(rng: () => number, prefab: PedestrianPrefab, theme: Them
   };
 }
 
-/** Which mesh a look is drawn with: one per distinct build and colours (height is a scale). */
-export function pedestrianMeshKey(look: Pick<PedestrianLook, 'build' | 'shirt' | 'pants' | 'skin'>): string {
-  return `${look.build}|${look.shirt}|${look.pants}|${look.skin}`;
-}
-
-/** One look per distinct mesh in a population, for mesh upload. */
-export function populationPedestrianLooks(pop: ResolvedPopulation): PedestrianLook[] {
-  const byKey = new Map<string, PedestrianLook>();
-  for (const p of [...pop.walkers, ...pop.crowd, ...pop.crossers]) byKey.set(pedestrianMeshKey(p), p);
-  return [...byKey.values()];
+/** The builds of a population's people, for mesh upload. */
+export function populationBuilds(pop: ResolvedPopulation): Set<PedestrianBuild> {
+  return new Set([...pop.walkers, ...pop.crowd, ...pop.crossers].map((p) => p.build));
 }
 
 /** Every distinct vehicle in a population, for mesh upload. */

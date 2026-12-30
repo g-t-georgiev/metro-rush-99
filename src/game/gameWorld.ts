@@ -550,6 +550,7 @@ export class GameWorld {
       texture: this.textures.white,
       worldMatrix: mat4.create(),
       tint: [0.25, 0.25, 0.3, 0.55],
+      instanced: true,
       boundingCenter: vec3.clone(this.vehicle.position),
       boundingScale: 3.0,
       castShadow: false,

@@ -58,7 +58,8 @@ skill says something else, these rules win:
   Street objects that stand still (lamps, posts, trees, signs, markings) are one instanced batch per kind,
   uploaded with `uploadInCells`: sorted by map square (`instanceCells.ts`), so that each view draws only the
   squares in sight and within the haze, and the shadow pass those in the sun's box. Things that move or are
-  switched use `uploadInstancedBatch`. The numbers are `content/catalog/drawDistance/default.json` (format
+  switched use `uploadInstancedBatch`. Render items marked `instanced` (people, round shadows) are drawn in one call per
+  mesh and pass (`instancedItems.ts`), each with its own matrix, tint and up to three `colors`. The numbers are `content/catalog/drawDistance/default.json` (format
   `metro-rush/draw-distance`). "Show frame rate" in the settings, or `?perf=1`, shows what a frame costs
   (`FrameMeter`, `FrameReadout`): nothing is measured while it is off.
   Car lamps are marked in the mesh, never found by color: every vertex has a
@@ -549,8 +550,8 @@ skill says something else, these rules win:
   that `MissionManager.step` judges them by.
   Pedestrian prefabs (`content/catalog/pedestrians/`) give a build, height
   range, shirt, trousers and skin; `population.ts` picks each person's look,
-  and the client builds one mesh per `pedestrianMeshKey` (height is a scale,
-  `PedestrianBodyComponent`). `population.pedestrians.crowds` gathers people
+  and the client has one mesh per build (height is a scale,
+  `PedestrianBodyComponent`; clothes and skin are the item's `colors`, for the parts the mesh marks with `paint`). `population.pedestrians.crowds` gathers people
   round a point: they stand facing it (`pauseSec`, `facing` on the brain) and
   shuffle a step now and then. `AgentVisualSyncSystem` adds the walk bob and
   the standing sway.

@@ -8,6 +8,8 @@ export interface MeshData {
   colors: Float32Array;
   /** The lamp each vertex belongs to (`LampKind`); left out of a mesh without lamps. */
   lamps?: Float32Array;
+  /** Which of the drawn item's own colors each vertex has, from 1 (0: the mesh's); left out of a mesh where none has one. */
+  paints?: Float32Array;
   indices: Uint16Array;
   /** On a car with its four wheels baked in: the indices of each, at the end. */
   wheelIndices?: number;
@@ -15,6 +17,11 @@ export interface MeshData {
 }
 
 export type RGB = [number, number, number];
+
+/** Stands for a color in a mesh: the item's own, the first, second or third of `RenderItem.colors`. */
+export function paint(which: 1 | 2 | 3): RGB {
+  return [-which, -which, -which];
+}
 
 export function computeBoundingRadius(positions: Float32Array): number {
   let maxSq = 0;
@@ -70,13 +77,16 @@ export function createBuilder(): MeshBuilder {
   const uv: number[] = [];
   const col: number[] = [];
   const lamps: number[] = [];
+  const paints: number[] = [];
   const idx: number[] = [];
 
   const pushVertex = (p: Vec3, n: Vec3, u: number, v: number, c: RGB): void => {
     pos.push(p.x, p.y, p.z);
     norm.push(n.x, n.y, n.z);
     uv.push(u, v);
-    col.push(c[0], c[1], c[2]);
+    paints.push(c[0] < 0 ? -c[0] : 0);
+    if (c[0] < 0) col.push(1, 1, 1);
+    else col.push(c[0], c[1], c[2]);
     lamps.push(builder.lamp);
   };
 
@@ -183,6 +193,7 @@ export function createBuilder(): MeshBuilder {
         uvs: new Float32Array(uv),
         colors: new Float32Array(col),
         ...(lamps.some((k) => k !== LampKind.None) ? { lamps: new Float32Array(lamps) } : {}),
+        ...(paints.some((p) => p > 0) ? { paints: new Float32Array(paints) } : {}),
         indices: new Uint16Array(idx),
         boundingRadius: computeBoundingRadius(positions),
       };
@@ -742,15 +753,6 @@ export function createElevatedTrainCarMesh(): MeshData {
   return b.build();
 }
 
-/**
- * Low-poly 1999 Pedestrian silhouette (ESRB E-rated agile jumper)
- */
-export interface PedestrianMeshLook {
-  pants?: RGB;
-  skin?: RGB;
-  build?: 'slim' | 'average' | 'broad';
-}
-
 /** Torso width and depth, and limb thickness, per build. */
 const PEDESTRIAN_BUILD = {
   slim: { torso: 0.4, depth: 0.22, limb: 0.15 },
@@ -758,12 +760,12 @@ const PEDESTRIAN_BUILD = {
   broad: { torso: 0.6, depth: 0.34, limb: 0.21 },
 } as const;
 
-export function createPedestrianMesh(shirtColor: RGB = [0.22, 0.56, 0.88], look: PedestrianMeshLook = {}): MeshData {
+/** A person of one build. Their clothes and skin are the item's own colors: shirt, trousers, skin. */
+export function createPedestrianMesh(build: keyof typeof PEDESTRIAN_BUILD): MeshData {
   const b = createBuilder();
-  const skin: RGB = look.skin ?? [0.88, 0.72, 0.58];
-  const pants: RGB = look.pants ?? [0.2, 0.24, 0.34];
+  const [shirt, pants, skin] = [paint(1), paint(2), paint(3)];
   const hair: RGB = [0.24, 0.17, 0.12];
-  const body = PEDESTRIAN_BUILD[look.build ?? 'average'];
+  const body = PEDESTRIAN_BUILD[build];
   const hip = body.torso / 4;
   const shoulder = body.torso / 2 + body.limb * 0.45;
 
@@ -771,10 +773,10 @@ export function createPedestrianMesh(shirtColor: RGB = [0.22, 0.56, 0.88], look:
   b.addSubBox(-hip, 0.4, 0, body.limb, 0.8, body.depth * 0.85, pants, pants);
   b.addSubBox(hip, 0.4, 0, body.limb, 0.8, body.depth * 0.85, pants, pants);
   // Torso
-  b.addSubBox(0, 1.08, 0, body.torso, 0.58, body.depth, shirtColor, shirtColor);
+  b.addSubBox(0, 1.08, 0, body.torso, 0.58, body.depth, shirt, shirt);
   // Arms (bare hands at the ends)
-  b.addSubBox(-shoulder, 1.1, 0, body.limb * 0.8, 0.44, body.limb * 0.9, shirtColor, shirtColor);
-  b.addSubBox(shoulder, 1.1, 0, body.limb * 0.8, 0.44, body.limb * 0.9, shirtColor, shirtColor);
+  b.addSubBox(-shoulder, 1.1, 0, body.limb * 0.8, 0.44, body.limb * 0.9, shirt, shirt);
+  b.addSubBox(shoulder, 1.1, 0, body.limb * 0.8, 0.44, body.limb * 0.9, shirt, shirt);
   b.addSubBox(-shoulder, 0.83, 0, body.limb * 0.7, 0.1, body.limb * 0.8, skin, skin);
   b.addSubBox(shoulder, 0.83, 0, body.limb * 0.7, 0.1, body.limb * 0.8, skin, skin);
   // Head

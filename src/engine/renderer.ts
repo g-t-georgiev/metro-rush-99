@@ -4,6 +4,7 @@ import { INSTANCE_FLOATS, type InstanceCell, sortIntoCells, visibleRuns } from '
 import { MeshData } from './mesh';
 import { WeatherMode } from './particles';
 import { GpuResourceTracker } from './gpuResources';
+import { bindMesh, InstancedItems } from './instancedItems';
 import { Camera } from '@metro/sim/engine/scene';
 import { createShadowFrustum, fitShadowFrustum, ShadowMap, shadowFocus, SHADOW_PROGRAMS } from './shadowMap';
 import type { BeaconState } from './lampKinds';
@@ -14,6 +15,7 @@ import {
   LAMP_ATTRIB,
   MATERIAL_KIND_ID,
   MaterialKind,
+  PAINT_ATTRIB,
   SCENE_FRAGMENT_SHADER,
   SceneUniforms,
 } from './sceneShader';
@@ -54,6 +56,8 @@ export interface GPUMesh {
   vboCol: WebGLBuffer;
   /** Which vertices are lamps, on a mesh that has any. */
   vboLamp?: WebGLBuffer;
+  /** Which vertices have one of the item's own colors, on a mesh that has any. */
+  vboPaint?: WebGLBuffer;
   ibo: WebGLBuffer;
   indexCount: number;
   /** On a car with its four wheels baked in: the indices of each, at the end. */
@@ -89,6 +93,10 @@ export interface RenderItem {
   reflectStrength?: number; // 1999 fake spherical chrome gloss pass
   /** Drawn into the sun's shadow map (default true). Flat ground and markers say false. */
   castShadow?: boolean;
+  /** Drawn in one call with all others of its mesh. Only for plain things: of an item's looks just the tint and `colors` count. */
+  instanced?: boolean;
+  /** The colors for the parts of its mesh that have none of their own (`paint`), for an `instanced` item. */
+  colors?: ReadonlyArray<readonly [number, number, number]>;
   /** Only drawn into the shadow map, not seen (the car's body while in the cockpit view). */
   shadowOnly?: boolean;
   /** Office facades: their texture marks windows that light up after dark. */
@@ -156,6 +164,7 @@ export function meshByteSize(data: MeshData): number {
     data.uvs.byteLength +
     data.colors.byteLength +
     (data.lamps?.byteLength ?? 0) +
+    (data.paints?.byteLength ?? 0) +
     data.indices.byteLength
   );
 }
@@ -255,6 +264,8 @@ export class WebGL2Renderer {
   private readonly insetBox: [number, number, number, number] = [0, 0, 0, 0];
   private readonly invViewProj = mat4.create();
   private readonly runs: number[] = [];
+  private readonly instanced: InstancedItems;
+  private readonly passInstanced: RenderItem[] = [];
   private readonly passVehicle: RenderItem[] = [];
   private readonly passTransparent: Array<{ item: RenderItem; distSq: number }> = [];
 
@@ -263,6 +274,7 @@ export class WebGL2Renderer {
     const gl = sceneContext(canvas);
     this.gl = gl;
     this.gpu = new GpuResourceTracker(gl);
+    this.instanced = new InstancedItems(gl, this.gpu);
 
     const link = (vs: string, fs: string) => programs.take(vs, fs);
     this.standardProgram = link(buildSceneVertexShader(false), SCENE_FRAGMENT_SHADER);
@@ -336,6 +348,7 @@ export class WebGL2Renderer {
     const vboUv = this.createAttribBuffer(2, 2, data.uvs);
     const vboCol = this.createAttribBuffer(3, 3, data.colors);
     const vboLamp = data.lamps ? this.createAttribBuffer(LAMP_ATTRIB, 1, data.lamps) : undefined;
+    const vboPaint = data.paints ? this.createAttribBuffer(PAINT_ATTRIB, 1, data.paints) : undefined;
 
     const ibo = gl.createBuffer();
     if (!ibo) throw new Error('Failed to create IBO');
@@ -352,6 +365,7 @@ export class WebGL2Renderer {
       vboUv,
       vboCol,
       ...(vboLamp ? { vboLamp } : {}),
+      ...(vboPaint ? { vboPaint } : {}),
       ibo,
       indexCount: data.indices.length,
       wheelIndices: data.wheelIndices,
@@ -361,12 +375,14 @@ export class WebGL2Renderer {
 
   public releaseMesh(mesh: GPUMesh | null | undefined): void {
     if (!mesh) return;
+    this.instanced.release(mesh);
     this.gpu.releaseVao(mesh.vao);
     this.gpu.releaseBuffer(mesh.vboPos);
     this.gpu.releaseBuffer(mesh.vboNorm);
     this.gpu.releaseBuffer(mesh.vboUv);
     this.gpu.releaseBuffer(mesh.vboCol);
     if (mesh.vboLamp) this.gpu.releaseBuffer(mesh.vboLamp);
+    if (mesh.vboPaint) this.gpu.releaseBuffer(mesh.vboPaint);
     this.gpu.releaseBuffer(mesh.ibo);
   }
 
@@ -393,18 +409,7 @@ export class WebGL2Renderer {
     this.gpu.vao(vao);
     gl.bindVertexArray(vao);
 
-    const bindMeshAttrib = (loc: number, size: number, buf: WebGLBuffer): void => {
-      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-      gl.enableVertexAttribArray(loc);
-      gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
-    };
-
-    bindMeshAttrib(0, 3, mesh.vboPos);
-    bindMeshAttrib(1, 3, mesh.vboNorm);
-    bindMeshAttrib(2, 2, mesh.vboUv);
-    bindMeshAttrib(3, 3, mesh.vboCol);
-
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.ibo);
+    bindMesh(gl, mesh);
 
     const data = new Float32Array(maxInstances * INSTANCE_FLOATS);
     const instanceBuffer = gl.createBuffer();
@@ -468,6 +473,11 @@ export class WebGL2Renderer {
     const gl = this.gl;
     const stride = INSTANCE_FLOATS * Float32Array.BYTES_PER_ELEMENT;
     for (let i = 0; i < 5; i++) gl.vertexAttribPointer(4 + i, 4, gl.FLOAT, false, stride, first * stride + i * 16);
+  }
+
+  private drawInstanced(items: readonly RenderItem[], useTexture?: (texture: WebGLTexture) => void): number {
+    for (const item of items) this.lastTriangles += item.mesh.indexCount / 3;
+    return this.instanced.draw(items, useTexture);
   }
 
   /** Draws what a view sees of a batch: all of it, or the squares inside `planes` and within `farM` of `eye`. Returns the draw calls. */
@@ -581,10 +591,16 @@ export class WebGL2Renderer {
 
     gl.useProgram(sm.program);
     gl.uniformMatrix4fv(sm.uLightViewProj, false, fr.viewProj);
+    const instanced = this.passInstanced;
+    instanced.length = 0;
     for (let i = 0; i < items.length; i++) {
       const item = items[i];
       if (item.castShadow === false) continue;
       if (!isSphereInFrustum(fr.frustum, item.boundingCenter, item.mesh.boundingRadius * item.boundingScale)) continue;
+      if (item.instanced) {
+        instanced.push(item);
+        continue;
+      }
       gl.uniformMatrix4fv(sm.uModel, false, item.worldMatrix);
       gl.bindVertexArray(item.mesh.vao);
       drawItem(gl, item);
@@ -594,6 +610,7 @@ export class WebGL2Renderer {
 
     gl.useProgram(sm.instancedProgram);
     gl.uniformMatrix4fv(sm.uLightViewProjInstanced, false, fr.viewProj);
+    drawCalls += this.drawInstanced(instanced);
     for (let i = 0; i < batches.length; i++) {
       const batch = batches[i];
       if (!batch.castShadow || batch.instanceCount <= 0) continue;
@@ -638,6 +655,7 @@ export class WebGL2Renderer {
     this.lastTriangles = 0;
     this.lastCulledCount = 0;
     this.insetBox.fill(0);
+    this.instanced.beginFrame();
     this.renderShadowMap(camera, items, batches);
     this.postActive = QUALITY_SETTINGS[this.quality].post !== 'off';
     if (this.postActive) {
@@ -743,12 +761,20 @@ export class WebGL2Renderer {
     const transparentItems = this.passTransparent;
     vehicleItems.length = 0;
     transparentItems.length = 0;
+    const instanced = this.passInstanced;
+    instanced.length = 0;
+    const useTexture = (texture: WebGLTexture): void => {
+      if (texture !== activeTex) gl.bindTexture(gl.TEXTURE_2D, (activeTex = texture));
+    };
+    let instancedReady = false;
+    const useInstanced = (): void => {
+      gl.useProgram(this.instancedProgram);
+      if (!instancedReady) this.applySharedUniforms(this.instUniforms, camera);
+      instancedReady = true;
+    };
 
     const bindAndDraw = (item: RenderItem): void => {
-      if (item.texture !== activeTex) {
-        gl.bindTexture(gl.TEXTURE_2D, item.texture);
-        activeTex = item.texture;
-      }
+      useTexture(item.texture);
 
       gl.uniformMatrix4fv(u.uModel, false, item.worldMatrix);
       gl.uniform4fv(u.uTint, item.tint);
@@ -810,6 +836,8 @@ export class WebGL2Renderer {
         transparentItems.push({ item, distSq });
       } else if (item.materialKind === 'car_paint' || item.materialKind === 'brake_rotor') {
         vehicleItems.push(item);
+      } else if (item.instanced) {
+        instanced.push(item);
       } else {
         bindAndDraw(item);
       }
@@ -820,6 +848,12 @@ export class WebGL2Renderer {
       bindAndDraw(vehicleItems[i]);
     }
 
+    if (instanced.length > 0) {
+      useInstanced();
+      drawCalls += this.drawInstanced(instanced, useTexture);
+      gl.useProgram(this.standardProgram);
+    }
+
     // Pass 2: Blended transmissive glass, blob shadows & transparent ghosts (back-to-front).
     if (transparentItems.length > 0) {
       if (transparentItems.length > 1) {
@@ -828,28 +862,29 @@ export class WebGL2Renderer {
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       gl.depthMask(false);
-      for (let i = 0; i < transparentItems.length; i++) {
-        bindAndDraw(transparentItems[i].item);
+      // Round shadows first: they lie on the ground, under all else that is seen through.
+      instanced.length = 0;
+      for (const { item } of transparentItems) if (item.instanced) instanced.push(item);
+      if (instanced.length > 0) {
+        useInstanced();
+        drawCalls += this.drawInstanced(instanced, useTexture);
+        gl.useProgram(this.standardProgram);
       }
+      for (const { item } of transparentItems) if (!item.instanced) bindAndDraw(item);
       gl.disable(gl.BLEND);
       gl.depthMask(true);
     }
 
     if (batches.length > 0) {
       const iu = this.instUniforms;
-      gl.useProgram(this.instancedProgram);
-      this.applySharedUniforms(iu, camera);
-      gl.activeTexture(gl.TEXTURE0);
+      useInstanced();
       const batchFarM = Math.min(this.fog.useExpFog ? Infinity : hazeEndM, this.drawLimits.farM[this.quality] ?? Infinity);
 
       for (let i = 0; i < batches.length; i++) {
         const batch = batches[i];
         if (batch.instanceCount <= 0) continue;
 
-        if (batch.texture !== activeTex) {
-          gl.bindTexture(gl.TEXTURE_2D, batch.texture);
-          activeTex = batch.texture;
-        }
+        useTexture(batch.texture);
         gl.uniform1f(iu.uEmissive, batch.emissive);
 
         drawCalls += this.drawBatch(batch, camera.frustum, camera.position, batchFarM);

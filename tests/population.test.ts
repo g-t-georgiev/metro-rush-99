@@ -16,7 +16,7 @@ import {
 } from '@metro/content';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { CONTENT_FILES } from '@metro/sim/game/content/contentFiles.generated';
-import { DEFAULT_LEVEL_ID, loadDefaultPopulation, pedestrianMeshKey, populationPedestrianLooks, resolvePopulation } from '@metro/sim/game/content/population';
+import { DEFAULT_LEVEL_ID, loadDefaultPopulation, populationBuilds, resolvePopulation } from '@metro/sim/game/content/population';
 import { findVehicleSpec, VEHICLE_ROSTER } from '@metro/sim/game/vehicles';
 
 const midtown = (): Level => GAME_CONTENT.get(ContentFormat.Level, DEFAULT_LEVEL_ID)!;
@@ -119,8 +119,10 @@ describe('pedestrian variety', () => {
     expect(new Set(all.map((p) => p.build)).size).toBe(3);
     expect(new Set(all.map((p) => p.heightScale)).size).toBeGreaterThan(10);
     expect(new Set(all.map((p) => p.skin)).size).toBeGreaterThan(2);
-    expect(populationPedestrianLooks(pop).length).toBeGreaterThan(10);
-    for (const look of populationPedestrianLooks(pop)) expect(pedestrianMeshKey(look)).toMatch(/^(slim|average|broad)\|#/);
+    const looks = [...all, ...pop.crowd];
+    expect(new Set(looks.map((p) => `${p.build} ${p.shirt} ${p.pants} ${p.skin}`)).size).toBeGreaterThan(10);
+    for (const p of looks) for (const color of [p.shirt, p.pants, p.skin]) expect(color).toMatch(/^#[0-9a-f]{6}$/i);
+    expect([...populationBuilds(pop)].sort()).toEqual(['average', 'broad', 'slim']);
   });
 });
 
