@@ -3,7 +3,7 @@ import { ECSWorld, EntityId, System, SystemContext } from '@metro/shared';
 import { Vec3 } from '../../engine/math';
 import { AgentPhysicsBody } from '../../engine/physics';
 import { CitySim } from '../../game/citySim';
-import { assignPursuitRoles, flankInterceptPoint, inTeamFrame, teamAim, TeamMove, teamPlace } from '../../game/policeTactics';
+import { flankInterceptPoint, inTeamFrame, teamAim, TeamMove, teamPlace } from '../../game/policeTactics';
 import { streetEnd, trustIn } from '../../game/escapeStreets';
 import { lightSpeedLimit } from '../../game/stopAtLight';
 import { nearestRoadNode } from '../../game/roadRoute';
@@ -12,7 +12,7 @@ import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent, Steering
 import { CityResource } from '../resources';
 import { PoliceDriving } from './policeDriving';
 import { LEVEL_APART_M, PoliceState, reserveUnit } from './policeState';
-import { inTeam } from './policeTeamSystem';
+import { inTeam } from './desks/teamDesk';
 
 /** It rolls back no faster than this to leave a gap, m/s. */
 const BACK_OFF_MS = 1.2;
@@ -25,7 +25,7 @@ const NOSE_TO_COS = 0.5;
 /** Each cop looks a different way round, and each leg yet another (radians; the golden angle never repeats). */
 const SEARCH_TURN_RAD = 2.4;
 
-/** Drives every cop who is not on patrol: after the player, to its place in the team, to where it looks for them, or standing at a roadblock. */
+/** Drives every cop who is not on patrol: after the player, to its place in the team, to where it looks for them, or standing at a roadblock. Who does what is ChaseDesk's and TeamDesk's. */
 export class PoliceChaseSystem extends System {
   public readonly name = 'PoliceChaseSystem';
   private readonly place = { x: 0, y: 0, z: 0 };
@@ -40,8 +40,6 @@ export class PoliceChaseSystem extends System {
     const { state: s } = this;
     const { cops, player, escapeCops, waiting: escapeWaiting, immune: policeImmune, felt, teamed } = s.step;
     const { city } = world.requireResource(CityResource);
-    const assignedRoles = assignPursuitRoles(s.chaseCandidates);
-    let chasingNow = false;
     let flankIndex = 0;
     for (let i = 0; i < cops.length; i++) {
       const id = cops[i];
@@ -67,13 +65,10 @@ export class PoliceChaseSystem extends System {
       const distToPlayer = Math.hypot(player.position.x - body.position.x, player.position.z - body.position.z);
 
       if (p.roadblock) {
-        p.role = 'blocker';
         // Parked across the street with the lights going: hold position.
         steer.stop();
       } else if (p.chasing) {
-        chasingNow = true;
         const placed = inTeam(s, id);
-        if (!placed) p.role = assignedRoles.get(id) ?? 'primary';
         const straight = sameLevel && distToPlayer < s.tuning.bust.brakeFromM && this.driving.straightThere(city, p, body.position, player.position, ctx.dt);
         // Round a car that stands still they stop and wait; in an escape they go for it.
         const roomM = s.playerStands && sameLevel ? this.roomToPlayer(world, cops, id, body, player.position, distToPlayer) : Infinity;
@@ -143,7 +138,6 @@ export class PoliceChaseSystem extends System {
       } else if (!policeImmune && p.searchTimer > 0 && p.heatTimer <= 0) {
         // Given up, but still driving on to the last place it was looking, before going back on patrol.
         p.searchTimer = Math.max(0, p.searchTimer - ctx.dt);
-        p.role = 'primary';
         const dLast = Math.hypot(p.lastKnownX - body.position.x, p.lastKnownZ - body.position.z);
         if (dLast < 14 || p.searchTimer <= 0) {
           p.searchTimer = 0;
@@ -166,8 +160,6 @@ export class PoliceChaseSystem extends System {
         }
       }
     }
-    s.anyChasing = chasingNow;
-    s.searching = chasingNow && !felt && !(s.step.escape && s.step.escape.toldSec > 0);
   }
 
   /** Metres a cop can still drive towards a player who stands still: up to them, or to the cop who got there before it. */

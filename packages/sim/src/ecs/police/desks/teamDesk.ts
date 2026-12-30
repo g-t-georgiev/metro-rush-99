@@ -1,21 +1,17 @@
-import { ECSWorld, EntityId, System, SystemContext } from '@metro/shared';
-import { Vec3 } from '../../engine/math';
-import { ChaseRoleCandidate, inTeamFrame, teamPlace } from '../../game/policeTactics';
-import { KinematicBodyComponent, PoliceBrainComponent } from '../components';
-import { KEEPS_PLACE, PoliceState } from './policeState';
+import type { ECSWorld, EntityId } from '@metro/shared';
+import { Vec3 } from '../../../engine/math';
+import { ChaseRoleCandidate, inTeamFrame, teamPlace } from '../../../game/policeTactics';
+import { KinematicBodyComponent, PoliceBrainComponent } from '../../components';
+import { KEEPS_PLACE, PoliceState } from '../policeState';
 
 /** Boxers this near their places have the player between them. */
 const IN_PLACE_M = 2.5;
 
-/** Has the cops round a fast player work together: one behind, one on either side, the rest in reserve, and when they squeeze or nudge. */
-export class PoliceTeamSystem extends System {
-  public readonly name = 'PoliceTeamSystem';
+/** Decides how the cops round a fast player work together: one behind, one on either side, the rest in reserve, and when they squeeze or nudge. */
+export class TeamDesk {
+  constructor(private readonly state: PoliceState) {}
 
-  constructor(private readonly state: PoliceState) {
-    super();
-  }
-
-  public update(world: ECSWorld, ctx: SystemContext): void {
+  public update(world: ECSWorld, ctx: { dt: number }): void {
     const { state: s } = this;
     s.step.teamed = s.step.felt && this.gather(world, s.step.player, s.step.speedMs, ctx.dt);
     if (s.step.teamed) return;

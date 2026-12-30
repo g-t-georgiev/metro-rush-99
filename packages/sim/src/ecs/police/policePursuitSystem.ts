@@ -22,7 +22,6 @@ import { liftRoadblock, PoliceRoadblockSystem } from './policeRoadblockSystem';
 import { PoliceSightSystem } from './policeSightSystem';
 import { PoliceStandbySystem } from './policeStandbySystem';
 import { ActiveRoadblock, PoliceState, replan } from './policeState';
-import { PoliceTeamSystem } from './policeTeamSystem';
 
 /** A car this far from its place in a roadblock no longer stands in it. */
 const BLOCK_MOVED_M = 2;
@@ -54,7 +53,8 @@ export class PolicePursuitSystem extends System {
       new PoliceSpottedSystem(state),
       control.calls,
       new PoliceRoadblockSystem(state, control),
-      new PoliceTeamSystem(state),
+      control.team,
+      control.chase,
       new PoliceStandbySystem(state, control),
       new PolicePatrolSystem(state),
       new PoliceHuntSystem(state, driving, control),

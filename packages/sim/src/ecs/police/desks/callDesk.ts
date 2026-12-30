@@ -2,7 +2,7 @@ import { atHeat } from '@metro/content';
 import type { ECSWorld, EntityId } from '@metro/shared';
 import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent } from '../../components';
 import type { PoliceControlRoom } from '../policeControlRoom';
-import { joinChase, type PoliceState } from '../policeState';
+import type { PoliceState } from '../policeState';
 
 /**
  * Sends more cars after a player whom a cop sees: the nearest free ones, from
@@ -19,7 +19,7 @@ export class CallDesk {
 
   public update(world: ECSWorld, { dt }: { dt: number }): void {
     const { state: s } = this;
-    const { escape, immune, felt, loseAfterSec } = s.step;
+    const { escape, immune, felt } = s.step;
     const { dispatch } = s.tuning;
     this.waitSec = Math.max(0, this.waitSec - dt);
     s.shortOfCars = false;
@@ -40,8 +40,7 @@ export class CallDesk {
       return;
     }
     if (this.waitSec > 0 || dist > dispatch.startM + dispatch.growMs * s.chaseAgeSec) return;
-    this.control.order(world, id, 'chase', 'called');
-    joinChase(world.requireComponent(id, PoliceBrainComponent), loseAfterSec);
+    this.control.chase.join(world, id, 'called');
     this.waitSec = dispatch.againSec;
   }
 

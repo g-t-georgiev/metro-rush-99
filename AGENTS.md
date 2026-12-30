@@ -620,7 +620,7 @@ skill says something else, these rules win:
   difficulty is only data. So is another heat: one more entry in each list of `heat`
   (`heatLevels`); read a list by heat with `atHeat`, whose last entry counts for all heats
   above it, and a roadblock's rules with `roadblockAt` (`roadblock.tighter`). From `team.minHeat` cops work together
-  (`updateTeam`): one behind, one either side, the rest in reserve; they
+  (`TeamDesk`): one behind, one either side, the rest in reserve; they
   squeeze in from the sides or nudge a rear wheel, with pauses between.
   A chase starts only from what a cop sees itself (`PoliceSightSystem.offends`:
   `notice.overLimitMs` over the road's own limit, see `speedLimitAt`, or driving
@@ -646,7 +646,7 @@ skill says something else, these rules win:
   Just before it begins `PoliceRecoverySystem.bringHunters` puts them on streets
   near the player, out of sight.
   `src/ecs/police/` in `@metro/sim` has one system per job (sight, heat,
-  dispatch, roadblock, team, standby, patrol, hunt, chase, radio) over one `PoliceState`; `PolicePursuitSystem`
+  roadblock, standby, patrol, hunt, chase, radio) over one `PoliceState`; `PolicePursuitSystem`
   runs them in that order and is what the rest of the game talks to.
   A cop's job is its order (`PoliceBrainComponent.order`, `game/policeOrders.ts`: patrol, wait, chase, block or search,
   why, where to, and what it goes on with after a roadblock). Only `PoliceControlRoom` (`ecs/police/policeControlRoom.ts`)
@@ -654,7 +654,8 @@ skill says something else, these rules win:
   `roadblock` and `hunting` are read from it. Each order that changes something goes out as a `PoliceOrderEvent`, with the
   unit's number, the reason and the places (position and road node); what is told back is a `PoliceReportEvent`.
   Tests that need a cop with a job use `tests/policeJobs.ts`.
-  Who goes is decided by its desks (`ecs/police/desks/`), one per question: `CallDesk` (more cars for a chase),
+  Who goes is decided by its desks (`ecs/police/desks/`), one per question: `ChaseDesk` (who joins a chase, who gives
+  up, everyone's part in it), `TeamDesk` (the places round the player, when to squeeze or nudge), `CallDesk` (more cars for a chase),
   `SpecialDesk`, `BlockDesk` (who stands in a roadblock and when they leave), `SearchDesk`, `CurbDesk` and `BackupDesk`
   (who is brought near, or is not needed any more). The systems only see to it: they find places, put cars there unseen and drive them. A new
   choice of units goes in a desk, never in a system.
@@ -673,7 +674,7 @@ skill says something else, these rules win:
   (`src/ui/minimap/racerMark.ts`); all other marks are round.
   Street racers in a race of their own have `racesOthers` instead: their usual round mark with a pink middle.
   Heavier and faster police cars come only in a hot chase: `reserve` in the police JSON names each one's vehicle, how
-  many are out by heat, their speed and their place in the team (`letSpecialsIn` in `policeTeamSystem.ts`).
+  many are out by heat, their speed and their place in the team (`letSpecialsIn` in `desks/teamDesk.ts`).
   `PoliceReserveSystem` brings them and sends them away out of sight; till then they are inactive. They carry
   `PoliceBrainComponent.reserve`, come after all other cops in every list and stay out of patrols' standby, roadblocks,
   dispatch and escapes. Whoever puts a police car somewhere unseen does it with `UnseenStreets`.

@@ -50,7 +50,7 @@ export interface PoliceStep {
   loseAfterSec: number;
   /** A cop on the chase sees the player or was rammed by them (PoliceSightSystem). */
   felt: boolean;
-  /** The cops round the player have places to keep (PoliceTeamSystem). */
+  /** The cops round the player have places to keep (TeamDesk). */
   teamed: boolean;
 }
 
