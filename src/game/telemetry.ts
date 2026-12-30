@@ -123,6 +123,7 @@ export interface TelemetrySnapshot {
   rearViewMirror: boolean;
   signalMode: SignalMode;
   touchGas: TouchGas;
+  vibration: boolean;
   retroMode: boolean;
   fogEnabled: boolean;
   graphicsQuality: GraphicsQuality;
@@ -455,6 +456,7 @@ export function buildTelemetry(src: TelemetrySources): TelemetrySnapshot {
     rearViewMirror: settings.rearViewMirror,
     signalMode: settings.signalMode,
     touchGas: settings.touchGas,
+    vibration: settings.vibration,
     retroMode: settings.retroMode,
     fogEnabled: settings.fogEnabled,
     graphicsQuality: settings.graphicsQuality,

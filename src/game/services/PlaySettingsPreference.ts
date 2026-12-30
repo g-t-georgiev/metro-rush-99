@@ -7,7 +7,7 @@ import { DEFAULT_SETTINGS, HEADLIGHTS_MODES, type WorldSettings } from './Settin
 export const PLAY_SETTINGS_STORAGE_KEY = 'metro_rush_99_play_settings_v1';
 
 /** How the player likes to drive and to see it. Time of day and weather are not among them: each start has the city's usual ones. */
-export type PlaySettings = Pick<WorldSettings, 'graphicsQuality' | 'cameraMode' | 'headlightsMode' | 'wideFov' | 'retroMode'> & {
+export type PlaySettings = Pick<WorldSettings, 'graphicsQuality' | 'cameraMode' | 'headlightsMode' | 'wideFov' | 'retroMode' | 'vibration'> & {
   gearbox: TransmissionMode;
 };
 
@@ -32,6 +32,7 @@ function checked(saved: unknown): PlaySettings {
     headlightsMode: oneOf(HEADLIGHTS_MODES, v.headlightsMode, DEFAULT_SETTINGS.headlightsMode),
     wideFov: flag(v.wideFov, DEFAULT_SETTINGS.wideFov),
     retroMode: flag(v.retroMode, DEFAULT_SETTINGS.retroMode),
+    vibration: flag(v.vibration, DEFAULT_SETTINGS.vibration),
     gearbox: oneOf(GEARBOXES, v.gearbox, 'auto'),
   };
 }
@@ -48,9 +49,9 @@ export class PlaySettingsPreference {
     }
   }
 
-  public save({ graphicsQuality, cameraMode, headlightsMode, wideFov, retroMode, gearbox }: Readonly<PlaySettings>): void {
+  public save({ graphicsQuality, cameraMode, headlightsMode, wideFov, retroMode, vibration, gearbox }: Readonly<PlaySettings>): void {
     try {
-      const kept: PlaySettings = { graphicsQuality, cameraMode, headlightsMode, wideFov, retroMode, gearbox };
+      const kept: PlaySettings = { graphicsQuality, cameraMode, headlightsMode, wideFov, retroMode, vibration, gearbox };
       this.store?.setItem(PLAY_SETTINGS_STORAGE_KEY, JSON.stringify(kept));
     } catch {
       // Storage full or disabled: the choice lasts for this session only.

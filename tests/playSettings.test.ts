@@ -6,17 +6,17 @@ const store = (saved?: string) => {
   const kept = new Map<string, string>(saved === undefined ? [] : [[PLAY_SETTINGS_STORAGE_KEY, saved]]);
   return { kept, getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) };
 };
-const USUAL: PlaySettings = { graphicsQuality: 'high', cameraMode: 'chase', headlightsMode: 'auto', wideFov: false, retroMode: false, gearbox: 'auto' };
+const USUAL: PlaySettings = { graphicsQuality: 'high', cameraMode: 'chase', headlightsMode: 'auto', wideFov: false, retroMode: false, vibration: true, gearbox: 'auto' };
 
 describe('how the player likes to drive', () => {
   test('a new player has what every start had before', () => {
     expect(new PlaySettingsPreference(store()).load()).toEqual(USUAL);
-    expect(DEFAULT_SETTINGS).toMatchObject({ graphicsQuality: 'high', cameraMode: 'chase', headlightsMode: 'auto', wideFov: false, retroMode: false });
+    expect(DEFAULT_SETTINGS).toMatchObject({ graphicsQuality: 'high', cameraMode: 'chase', headlightsMode: 'auto', wideFov: false, retroMode: false, vibration: true });
   });
 
   test('comes back at the next start, and nothing else is kept with it', () => {
     const device = store();
-    const chosen: PlaySettings = { graphicsQuality: 'medium', cameraMode: 'hood', headlightsMode: 'off', wideFov: true, retroMode: true, gearbox: 'manual' };
+    const chosen: PlaySettings = { graphicsQuality: 'medium', cameraMode: 'hood', headlightsMode: 'off', wideFov: true, retroMode: true, vibration: false, gearbox: 'manual' };
     new PlaySettingsPreference(device).save({ ...DEFAULT_SETTINGS, ...chosen, weather: 'snow' } as PlaySettings);
     expect(new PlaySettingsPreference(device).load()).toEqual(chosen);
     expect(Object.keys(JSON.parse(device.kept.get(PLAY_SETTINGS_STORAGE_KEY)!)).sort()).toEqual(Object.keys(chosen).sort());
