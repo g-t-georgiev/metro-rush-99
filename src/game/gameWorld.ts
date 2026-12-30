@@ -1119,6 +1119,7 @@ export class GameWorld {
   private meterFrames(on: boolean): void {
     this.meter?.gpu.dispose();
     this.meter = on ? { frames: new FrameMeter(), gpu: new GpuTimer(this.renderer.gl) } : null;
+    this.ecs.probe = this.meter?.frames ?? null;
   }
 
   private loadMirrorPreference(): boolean {
@@ -2131,10 +2132,10 @@ export class GameWorld {
   }
 
   private readonly step = (dt: number): void => {
-    if (!this.meter) return this.fixedUpdate(dt);
-    const from = performance.now();
+    const frames = this.meter?.frames;
+    frames?.beginStep();
     this.fixedUpdate(dt);
-    this.meter?.frames.simulated(performance.now() - from);
+    frames?.endStep();
   };
 
   private readonly draw = (alpha: number, fps: number, frameDt: number): void => {
@@ -2152,6 +2153,7 @@ export class GameWorld {
       width: renderer.gl.drawingBufferWidth,
       height: renderer.gl.drawingBufferHeight,
       quality: renderer.graphicsQuality,
+      gpuExact: meter.gpu.exact,
     });
     if (cost) this.events.emit('FRAME_COST', cost);
   };

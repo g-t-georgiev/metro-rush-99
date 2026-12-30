@@ -63,7 +63,9 @@ skill says something else, these rules win:
   `metro-rush/draw-distance`). Which blocks to load is worked out every few pictures or meters (`StreamingPace`, same file); their fades and
   uploads go on in each. What an item sets for itself in the scene shaders goes through `ItemUniforms` (`uniformValues.ts`), which sends
   only changes: never set one of those uniforms past it. "Show frame rate" in the settings, or `?perf=1`, shows what a frame costs
-  (`FrameMeter`, `FrameReadout`): nothing is measured while it is off.
+  (`FrameMeter`, `FrameReadout`): nothing is measured while it is off. It also names the longest step of
+  the last half second and the system that took most of it (`ECSWorld.probe`; one that runs jobs of its own tells it about each). Where the
+  browser has no timer for the graphics chip, it shows between which times after the last draw call the chip was done (`GpuTimer`).
   Car lamps are marked in the mesh, never found by color: every vertex has a
   lamp (`MeshData.lamps`, `LampKind` in `lampKinds.ts`: head, rear, signal,
   the two halves of a police roof bar). Draw one with `addLamp` in

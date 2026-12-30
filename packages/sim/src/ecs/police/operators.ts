@@ -19,6 +19,7 @@ export const ASK_AGAIN_SEC = 0.5;
  * hold up a smaller one that fits. Whoever joins the chase on their own, as they see the player, is led too and never turned away.
  */
 export class Operators {
+  public readonly name = 'PoliceOperators';
   /** For each who is on a call, the seconds left on it. */
   private busy: number[] = [];
   /** The calls that wait, the longest first, how many cars each needs, and how long ago it last asked. */

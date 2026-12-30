@@ -40,7 +40,7 @@ export class PolicePursuitSystem extends System {
   /** The player's difficulty. */
   private base: DifficultyTier = this.state.difficulty;
   /** In the order they run. */
-  private readonly jobs: readonly Pick<System, 'update'>[];
+  private readonly jobs: readonly Pick<System, 'name' | 'update'>[];
 
   constructor() {
     super();
@@ -189,7 +189,10 @@ export class PolicePursuitSystem extends System {
 
   public update(world: ECSWorld, ctx: SystemContext): void {
     if (!this.begin(world, ctx.dt)) return;
-    for (const job of this.jobs) job.update(world, ctx);
+    for (const job of this.jobs) {
+      job.update(world, ctx);
+      world.probe?.ran(job.name);
+    }
   }
 
   /** What every job wants to know about this step; false with no city or no player. */
