@@ -1,4 +1,5 @@
 import type { SoundBus, SoundDefinition } from '@metro/content';
+import { unwireWhenOver } from './audioNodes';
 
 /**
  * Plays sound definitions (`content/sounds/*.json`) on Web Audio. The engine
@@ -181,6 +182,12 @@ export class SoundPlayer {
       voice.source.start(start);
       if (end !== null) voice.source.stop(end + STOP_PAD_S);
     }
+
+    const built = voices.filter((voice) => voice !== null);
+    unwireWhenOver(
+      built.map((voice) => voice.source),
+      [...built.flatMap(({ source, filter, envelope, gain }) => (filter ? [source, filter, envelope, gain] : [source, envelope, gain])), soundGain, playGain, out],
+    );
 
     // Bindings that drive the same target add up; a param not set yet counts at the low end of its range.
     const values: Record<string, number> = {};

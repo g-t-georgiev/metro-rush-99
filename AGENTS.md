@@ -87,6 +87,9 @@ skill says something else, these rules win:
   (`MusicPlayer`) plays a radio station definition live, scheduling notes
   ahead of the audio clock, with an intensity (speed, police chase) that
   switches tracks and opens a filter.
+  Whatever starts a sound or a note hands its nodes to `unwireWhenOver` (`audioNodes.ts`), or they pile up in the mixer until a phone's
+  sound breaks up. What steps leave to be seen or heard only (uploads, the listener, the mix) is handed on once a picture, in
+  `GameWorld.handOnSteps`, never in a step: a slow phone runs four or more of them for one picture.
   The announcer (`src/game/announcer/`) speaks with the device's own voice (`DeviceSpeaker` in `src/engine/speech.ts`: only
   voices on the device, nothing before the first key or touch). What it says and when is
   `content/catalog/announcer/default.json` (format `metro-rush/announcer`): our own lines per moment (`ANNOUNCER_MOMENTS`).

@@ -1893,17 +1893,14 @@ export class GameWorld {
   /** Smoke, mist behind the cars and wheels off wrecks, for this much time played (below 0: played back). */
   private stepSpray(dt: number): void {
     this.smoke.step(dt, this.camera.position);
-    this.renderer.smoke.load(this.smoke, SMOKE_LOOK);
     this.lostWheels.step(dt);
     this.roadSpray.step(this.ecs, dt, { eye: this.camera.position, raining: this.settings.get().weather === 'rain', surfaceAt: this.sim.city.getSurfaceAt });
-    this.renderer.mist.load(this.roadSpray.puffs);
   }
 
   /** The air past cars in a slipstream; none while time runs back or in a replay. */
   private stepWind(dt: number): void {
     if (dt > 0) this.wind.step(this.ecs, dt, this.camera.position);
     else this.wind.clear();
-    this.renderer.streaks.load(this.wind);
   }
 
   private splash(): void {
@@ -2136,13 +2133,41 @@ export class GameWorld {
     frames?.beginStep();
     this.fixedUpdate(dt);
     frames?.endStep();
+    this.stepped = true;
   };
+
+  /** Steps have run since the last picture, and the last of them hears the world's sounds (not in a replay or a rewind). */
+  private stepped = false;
+  private worldHeard = false;
+
+  /**
+   * Hands on what steps leave to be seen and heard. A slow device runs several
+   * steps for a picture, all in one moment, and only the last one ever shows:
+   * so this is done once for all of them.
+   */
+  private handOnSteps(): void {
+    if (!this.stepped) return;
+    const { renderer, audio, camera: { position: eye, target } } = this;
+    this.particles.upload(renderer);
+    this.decals.upload(renderer);
+    renderer.smoke.load(this.smoke, SMOKE_LOOK);
+    renderer.mist.load(this.roadSpray.puffs);
+    renderer.streaks.load(this.wind);
+    audio.applyMix();
+    audio.setListener(eye.x, eye.y, eye.z, target.x - eye.x, target.y - eye.y, target.z - eye.z);
+    if (this.worldHeard) audio.updateEmitters(collectWorldSounds(this.ecs, eye.x, eye.y, eye.z, this.elapsedTime));
+    this.stepped = this.worldHeard = false;
+  }
 
   private readonly draw = (alpha: number, fps: number, frameDt: number): void => {
     const { meter, renderer } = this;
-    if (!meter) return this.render(alpha, fps, frameDt);
+    if (!meter) {
+      this.handOnSteps();
+      return this.render(alpha, fps, frameDt);
+    }
     const from = performance.now();
     meter.gpu.begin();
+    this.handOnSteps();
     this.render(alpha, fps, frameDt);
     meter.gpu.end();
     const now = performance.now();
@@ -2182,14 +2207,8 @@ export class GameWorld {
       this.city.updateVisuals(this.elapsedTime, this.camera.position);
       this.city.updatePropInstances(1);
       this.particles.update(dt);
-      this.particles.upload(this.renderer);
       this.stepSpray(dt);
       this.audio.update(idleDrive(getVehicleArchetype(this.activeVehicleId).engineSound));
-      const cam = this.camera;
-      this.audio.setListener(
-        cam.position.x, cam.position.y, cam.position.z,
-        cam.target.x - cam.position.x, cam.target.y - cam.position.y, cam.target.z - cam.position.z,
-      );
       return;
     }
 
@@ -2215,17 +2234,11 @@ export class GameWorld {
         this.vehicle.isNitroActive = false;
         rewindSmoke(this.ecs, this.vehicle, this.camera.position, this.puffSmokeBack);
         this.particles.stepReverse(dt * REWIND_PACE);
-        this.particles.upload(this.renderer);
         this.stepSpray(-dt * REWIND_PACE);
         this.stepWind(0);
         this.city.updateVisuals(this.elapsedTime, this.camera.position);
         this.city.updatePropInstances(1);
         this.audio.update(idleDrive(getVehicleArchetype(this.activeVehicleId).engineSound));
-        const cam = this.camera;
-        this.audio.setListener(
-          cam.position.x, cam.position.y, cam.position.z,
-          cam.target.x - cam.position.x, cam.target.y - cam.position.y, cam.target.z - cam.position.z,
-        );
         return;
       }
     }
@@ -2449,10 +2462,8 @@ export class GameWorld {
       this.settings.get().weather,
     );
     this.particles.update(dt);
-    this.particles.upload(this.renderer);
     this.stepSpray(dt);
     this.stepWind(dt);
-    this.decals.upload(this.renderer);
 
     // 2. Audio: multi-RPM engine DSP, overrun backfires, camera EQ, tunnel/bridge reverb & per-wheel stereo acoustics.
     const drive = this.input.getDriveInputs();
@@ -2515,12 +2526,7 @@ export class GameWorld {
         }
       },
     });
-    const cam = this.camera;
-    this.audio.setListener(
-      cam.position.x, cam.position.y, cam.position.z,
-      cam.target.x - cam.position.x, cam.target.y - cam.position.y, cam.target.z - cam.position.z,
-    );
-    this.audio.updateEmitters(collectWorldSounds(this.ecs, cam.position.x, cam.position.y, cam.position.z, this.elapsedTime));
+    this.worldHeard = true;
     this.audio.setMusicIntensity(musicIntensity(this.sim.anyPoliceChasing, speedMs));
   };
 
@@ -2734,10 +2740,8 @@ export class GameWorld {
       this.particles.spawnWeatherAround(this.camera.position.x, this.camera.position.y, this.camera.position.z, this.settings.get().weather);
       this.particles.update(stepDelta);
     }
-    this.particles.upload(this.renderer);
     this.stepSpray(rp.playing ? dt * rp.playbackSpeed : 0);
     this.stepWind(0);
-    this.decals.upload(this.renderer);
     this.city.updateVisuals(this.shownClock, this.camera.position);
     this.city.updatePropInstances(1);
 
@@ -2770,11 +2774,6 @@ export class GameWorld {
     } else {
       this.audio.update(idleDrive(focusSpec.engineSound));
     }
-    const cam = this.camera;
-    this.audio.setListener(
-      cam.position.x, cam.position.y, cam.position.z,
-      cam.target.x - cam.position.x, cam.target.y - cam.position.y, cam.target.z - cam.position.z,
-    );
     this.audio.updateEmitters([]);
   }
 

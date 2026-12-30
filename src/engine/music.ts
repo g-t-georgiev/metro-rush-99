@@ -1,5 +1,6 @@
 import { MUSIC_SCALES, StationDefinition, StationInstrument, StationTrack } from '@metro/content';
 import { clamp } from '@metro/sim/engine/math';
+import { unwireWhenOver } from './audioNodes';
 import { SILENT_GAIN } from './soundPlayer';
 
 /**
@@ -227,6 +228,7 @@ export class MusicPlayer {
       tail = pan;
     }
     tail.connect(out);
+    const nodes: AudioNode[] = [env, amp, tail];
 
     let into: AudioNode = env;
     if (inst.filter) {
@@ -236,6 +238,7 @@ export class MusicPlayer {
       if (inst.filter.q !== undefined) f.Q.value = inst.filter.q;
       if (inst.filter.gainDb !== undefined) f.gain.value = inst.filter.gainDb;
       f.connect(env);
+      nodes.push(f);
       into = f;
     }
 
@@ -247,6 +250,7 @@ export class MusicPlayer {
       b.connect(into);
       b.start(t, this.random() * 0.5);
       b.stop(end + STOP_PAD_S);
+      unwireWhenOver([b], [b, ...nodes]);
       return;
     }
     const copies = inst.unison?.voices ?? 1;
@@ -255,7 +259,9 @@ export class MusicPlayer {
     if (copyGain) {
       copyGain.gain.value = 1 / Math.sqrt(copies);
       copyGain.connect(into);
+      nodes.push(copyGain);
     }
+    const oscs: OscillatorNode[] = [];
     for (let c = 0; c < copies; c++) {
       const osc = ctx.createOscillator();
       osc.type = src.wave;
@@ -268,7 +274,9 @@ export class MusicPlayer {
       osc.connect(copyGain ?? into);
       osc.start(t);
       osc.stop(end + STOP_PAD_S);
+      oscs.push(osc);
     }
+    unwireWhenOver(oscs, [...oscs, ...nodes]);
   }
 
   /** Two seconds of noise per colour, looped; made once. */
