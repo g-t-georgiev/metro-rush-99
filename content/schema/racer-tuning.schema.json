@@ -374,6 +374,11 @@
               "minimum": 0,
               "description": "allowing for this much time to react, s"
             },
+            "steerSec": {
+              "type": "number",
+              "minimum": 0,
+              "description": "and this long, s, for the car to follow the wheel"
+            },
             "roomM": {
               "type": "number",
               "minimum": 0,
@@ -405,6 +410,7 @@
             "stillSec",
             "brakeMs2",
             "reactSec",
+            "steerSec",
             "roomM",
             "roomSec",
             "gapM",

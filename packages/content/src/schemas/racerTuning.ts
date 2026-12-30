@@ -64,6 +64,7 @@ export const RacerTuning = z.strictObject({
           stillSec: NonNegative.describe('and for this long after, s, so that one that gets pushed still counts'),
           brakeMs2: Positive.describe('they brake for it this hard, m/s²,'),
           reactSec: NonNegative.describe('allowing for this much time to react, s'),
+          steerSec: NonNegative.describe('and this long, s, for the car to follow the wheel'),
           roomM: NonNegative.describe('their way has to stay this clear of it, m,'),
           roomSec: NonNegative.describe('and this much more for each m/s they do, s,'),
           gapM: NonNegative.describe('or they stop this much short of that, m'),
