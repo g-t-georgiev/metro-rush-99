@@ -19,6 +19,7 @@ import c_catalog_hud_default from '../../../../../content/catalog/hud/default.js
 import c_catalog_lamps_default from '../../../../../content/catalog/lamps/default.json';
 import c_catalog_messages_default from '../../../../../content/catalog/messages/default.json';
 import c_catalog_missionRules_default from '../../../../../content/catalog/missionRules/default.json';
+import c_catalog_mixer_default from '../../../../../content/catalog/mixer/default.json';
 import c_catalog_moods_calm from '../../../../../content/catalog/moods/calm.json';
 import c_catalog_moods_distracted from '../../../../../content/catalog/moods/distracted.json';
 import c_catalog_moods_hurried from '../../../../../content/catalog/moods/hurried.json';
@@ -163,6 +164,7 @@ export const CONTENT_FILES: readonly ContentFile[] = [
   { source: 'catalog/lamps/default.json', data: c_catalog_lamps_default },
   { source: 'catalog/messages/default.json', data: c_catalog_messages_default },
   { source: 'catalog/missionRules/default.json', data: c_catalog_missionRules_default },
+  { source: 'catalog/mixer/default.json', data: c_catalog_mixer_default },
   { source: 'catalog/moods/calm.json', data: c_catalog_moods_calm },
   { source: 'catalog/moods/distracted.json', data: c_catalog_moods_distracted },
   { source: 'catalog/moods/hurried.json', data: c_catalog_moods_hurried },

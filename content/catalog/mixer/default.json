@@ -1,0 +1,12 @@
+{
+  "$schema": "../../schema/mixer.schema.json",
+  "format": "metro-rush/mixer",
+  "version": 1,
+  "id": "default",
+  "devices": {
+    "phone": { "bufferSec": 0.08, "musicAheadSec": 0.5, "hallSec": 0.4, "hallFrom": 0.1, "announcerVolume": 0 },
+    "others": { "bufferSec": 0, "musicAheadSec": 0.2, "hallSec": 0.85, "hallFrom": 0, "announcerVolume": 0.9 }
+  },
+  "silentBelow": 0.001,
+  "restSec": 1
+}

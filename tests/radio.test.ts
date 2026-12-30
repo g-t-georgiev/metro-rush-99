@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { degreeToMidi, notesForStep, stepSeconds } from '../src/engine/music';
 import { findStation, nextStationId, RADIO_OFF, radioStations, stationLabel } from '../src/game/content/stations';
+import { MIXER } from '../src/game/content/mixer';
 import { AudioPreference, validAudioSettings } from '../src/game/services/AudioPreference';
 import { DEFAULT_VOLUMES } from '../src/game/services/SettingsService';
 import { musicIntensity, outsideRpm } from '../src/game/worldSounds';
@@ -60,5 +61,15 @@ describe('world sounds and audio settings', () => {
     const pref = new AudioPreference(store);
     pref.save({ volumes: { ...DEFAULT_VOLUMES, engines: 0.3 }, radioStation: RADIO_OFF, policeRadio: false });
     expect(pref.load()).toEqual({ volumes: { ...DEFAULT_VOLUMES, engines: 0.3 }, radioStation: RADIO_OFF, policeRadio: false });
+  });
+
+  test('new players on a phone start with a silent announcer, a saved volume stays', () => {
+    const data = new Map<string, string>();
+    const store = { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) };
+    const phone = new AudioPreference(store, true);
+    expect(phone.load().volumes).toEqual({ ...DEFAULT_VOLUMES, voice: MIXER.devices.phone.announcerVolume });
+    expect(new AudioPreference(store, false).load().volumes).toEqual(DEFAULT_VOLUMES);
+    phone.save({ ...phone.load(), volumes: { ...DEFAULT_VOLUMES, voice: 0.7 } });
+    expect(phone.load().volumes.voice).toBe(0.7);
   });
 });

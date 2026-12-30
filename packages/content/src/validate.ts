@@ -24,6 +24,7 @@ import { DrawDistance } from './schemas/drawDistance';
 import { GateLook } from './schemas/gateLook';
 import { HudTuning } from './schemas/hudTuning';
 import { CatchUp } from './schemas/catchUp';
+import { Mixer } from './schemas/mixer';
 import { Sharpness } from './schemas/sharpness';
 import { Vibration } from './schemas/vibration';
 import { TouchButtons } from './schemas/touchButtons';
@@ -61,6 +62,7 @@ export const CONTENT_SCHEMAS = {
   [ContentFormat.DrawDistance]: DrawDistance,
   [ContentFormat.HudTuning]: HudTuning,
   [ContentFormat.CatchUp]: CatchUp,
+  [ContentFormat.Mixer]: Mixer,
   [ContentFormat.Sharpness]: Sharpness,
   [ContentFormat.Vibration]: Vibration,
   [ContentFormat.TouchButtons]: TouchButtons,

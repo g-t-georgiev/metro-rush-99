@@ -6,6 +6,7 @@ import { envelopeLength, mapBinding, SILENT_GAIN, SoundPlayer } from '../src/eng
 import { PEOPLE_TUNING } from '@metro/sim/game/content/peopleTuning';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { CONTENT_FILES } from '@metro/sim/game/content/contentFiles.generated';
+import { MIXER } from '../src/game/content/mixer';
 import { themeSoundId, themeSoundResolver } from '../src/game/content/sounds';
 import { getTheme } from '@metro/sim/game/content/themes';
 
@@ -182,6 +183,46 @@ describe('sound content', () => {
 });
 
 describe('sound player', () => {
+  test('a silent loop leaves the mixer after a while, is back at once when heard, and can be stopped while it rests', () => {
+    const ctx = new FakeContext();
+    const player = new SoundPlayer(ctx as unknown as AudioContext, () => ctx.destination as unknown as AudioNode, { rest: MIXER });
+    const handle = player.play(sound('tyre.screech'), { params: { level: 0 } })!;
+    const plugged = () => ctx.gains.some((g) => g.outputs.includes(ctx.destination));
+    handle.heardAt(0);
+    ctx.currentTime += MIXER.restSec - 0.01;
+    handle.heardAt(0);
+    expect(plugged()).toBe(true);
+    ctx.currentTime += 0.02;
+    handle.heardAt(0);
+    expect(plugged()).toBe(false);
+    handle.heardAt(0.5);
+    expect(plugged()).toBe(true);
+    // A short gap keeps it in.
+    handle.heardAt(0);
+    ctx.currentTime += MIXER.restSec / 2;
+    handle.heardAt(0.2);
+    ctx.currentTime += MIXER.restSec / 2 + 0.1;
+    handle.heardAt(0);
+    expect(plugged()).toBe(true);
+    ctx.currentTime += MIXER.restSec;
+    handle.heardAt(0);
+    expect(plugged()).toBe(false);
+    // Unplugged, it would never end and never be tidied up.
+    handle.stop();
+    expect(plugged()).toBe(true);
+  });
+
+  test('every loop that rests is silent at level 0, and has faded out by then', () => {
+    for (const cue of [SoundCue.Screech, SoundCue.Scuff, SoundCue.TyreRoll, SoundCue.TyreDirt, SoundCue.TyreWade, SoundCue.Nitro, SoundCue.Slipstream]) {
+      for (const theme of ['metro-1999', 'harbor-dusk']) {
+        const level = themeSoundResolver(getTheme(theme))(cue)!.params!.level;
+        expect([cue, level.drives.find((d) => d.target === 'master.gain')?.map[0]]).toEqual([cue, 0]);
+        // After six of its time constants a glide is at a quarter of a percent.
+        expect(level.smoothMs * 6).toBeLessThanOrEqual(MIXER.restSec * 1000);
+      }
+    }
+  });
+
   test('nothing of a sound or a note stays wired in once it is over', () => {
     const wired = (ctx: FakeContext) => [...ctx.gains, ...ctx.oscs, ...ctx.buffers, ...ctx.filters, ...ctx.panners].filter((n) => n.outputs.length > 0).length;
     const endAll = (ctx: FakeContext) => {
