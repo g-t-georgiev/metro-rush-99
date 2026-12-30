@@ -66,6 +66,7 @@ export class PoliceReserveSystem extends System {
       this.waitSec = RETRY_SEC;
       return;
     }
+    if (!this.police.control.operators.take('special')) return;
     world.requireComponent(id, ActiveComponent).active = true;
     this.streets.join(world, id, 'special', spot, Math.max(catchUp.speedMs, Math.hypot(velocity.x, velocity.z) * reserve.startShare));
     this.waitSec = reserve.againSec;

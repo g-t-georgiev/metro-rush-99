@@ -248,6 +248,32 @@
       "additionalProperties": false,
       "description": "how many cars a chase takes and where they come from; not in escape missions"
     },
+    "operators": {
+      "type": "object",
+      "properties": {
+        "most": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 12
+          },
+          "description": "no more of them than this at once, by heat"
+        },
+        "callSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "one is busy with a call for this long, s"
+        }
+      },
+      "required": [
+        "most",
+        "callSec"
+      ],
+      "additionalProperties": false,
+      "description": "who sees to the calls for more cars, special ones and roadblocks: with all of them busy the next call waits, so fewer operators mean that help arrives later"
+    },
     "lose": {
       "type": "object",
       "properties": {
@@ -1969,6 +1995,27 @@
             },
             "additionalProperties": false
           },
+          "operators": {
+            "type": "object",
+            "properties": {
+              "most": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 12
+                },
+                "description": "no more of them than this at once, by heat"
+              },
+              "callSec": {
+                "type": "number",
+                "minimum": 0,
+                "description": "one is busy with a call for this long, s"
+              }
+            },
+            "additionalProperties": false
+          },
           "lose": {
             "type": "object",
             "properties": {
@@ -3293,6 +3340,7 @@
     "patrol",
     "standby",
     "dispatch",
+    "operators",
     "lose",
     "radio",
     "search",

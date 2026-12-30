@@ -40,6 +40,7 @@ export class CallDesk {
       return;
     }
     if (this.waitSec > 0 || dist > dispatch.startM + dispatch.growMs * s.chaseAgeSec) return;
+    if (!this.control.operators.take('car')) return;
     this.control.chase.join(world, id, 'called');
     this.waitSec = dispatch.againSec;
   }
