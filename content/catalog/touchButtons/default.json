@@ -1,0 +1,9 @@
+{
+  "$schema": "../../schema/touch-buttons.schema.json",
+  "format": "metro-rush/touch-buttons",
+  "version": 1,
+  "id": "default",
+  "opacities": [1, 0.75, 0.5, 0.3],
+  "size": { "least": 0.8, "most": 1.6, "step": 0.1 },
+  "gapPx": 4
+}

@@ -1,13 +1,17 @@
-import { ArrowBigLeft, ArrowBigRight, ArrowLeft, ArrowRight, ChevronDown, ChevronUp, History, Megaphone } from 'lucide-react';
-import { type CSSProperties, type PointerEvent, type ReactNode, useEffect, useState } from 'react';
+import { type CSSProperties, type PointerEvent, useEffect, useState } from 'react';
 import { TransmissionMode } from '@metro/sim/engine/physics';
 import { GameAction, type TouchGas, TouchInputAdapter } from '../engine/input';
 import type { SignalMode } from '../game/carSignals';
 import type { HudButton, HudLayout } from '../ui/hud/hudLayout';
 import { toStage, useStage } from '../ui/stage';
+import { BUTTON_FACES, faceOf } from './touchButtonFaces';
 
 interface TouchControlsProps {
   layout: HudLayout;
+  /** The buttons' usual places, to tell how much larger each one was made. */
+  usual: HudLayout['buttons'];
+  /** How solid they are, 0..1. */
+  opacity: number;
   touchAdapter: TouchInputAdapter | null;
   transmissionMode: TransmissionMode;
   signalMode: SignalMode;
@@ -16,7 +20,7 @@ interface TouchControlsProps {
 }
 
 /** Round outlined pedals and steering, each where the HUD's layout puts it. */
-export function TouchControls({ layout, touchAdapter, transmissionMode, signalMode, gas, onRewindHeld }: TouchControlsProps) {
+export function TouchControls({ layout, usual, opacity, touchAdapter, transmissionMode, signalMode, gas, onRewindHeld }: TouchControlsProps) {
   const { buttons, scale } = layout;
   const stage = useStage();
   const [lit, setLit] = useState({ gas: false, nitro: false });
@@ -35,7 +39,7 @@ export function TouchControls({ layout, touchAdapter, transmissionMode, signalMo
     if (nitroAt) touchAdapter?.pedals.place(nitroAt);
   }, [touchAdapter, nitroAt]);
 
-  if (!touchAdapter || !buttons) return null;
+  if (!touchAdapter || !buttons || !usual) return null;
 
   const hold = (set: (held: boolean) => void) => ({
     onPointerDown: (e: PointerEvent) => {
@@ -78,30 +82,32 @@ export function TouchControls({ layout, touchAdapter, transmissionMode, signalMo
       touchAdapter.triggerPress(a);
     },
   });
-  const button = (at: HudButton, label: string, handlers: ReturnType<typeof hold> | ReturnType<typeof pedal> | ReturnType<typeof press>, face: ReactNode, fontPx = 14, r = buttons[at], on?: boolean) => {
-    const style: CSSProperties = { left: r.x, top: r.y, width: r.w, height: r.h, fontSize: fontPx * scale };
+  const button = (at: HudButton, handlers: ReturnType<typeof hold> | ReturnType<typeof pedal> | ReturnType<typeof press>, on?: boolean, place: HudButton = at) => {
+    const r = buttons[place];
+    const { face, fontSize } = faceOf(at, scale * (r.w / usual[place].w));
+    // N2O in the place of the gas has the letters of the gas.
+    const style: CSSProperties = { left: r.x, top: r.y, width: r.w, height: r.h, fontSize: place === at ? fontSize : fontSize * (BUTTON_FACES[place].fontPx / BUTTON_FACES[at].fontPx) };
     return (
-      <button key={at} type="button" aria-label={label} data-hud={at} data-on={on} {...handlers} className="hud-button hud-text absolute flex touch-none items-center justify-center rounded-full font-semibold" style={style}>
+      <button key={at} type="button" aria-label={BUTTON_FACES[at].label} data-hud={at} data-on={on} {...handlers} className="hud-button hud-text absolute flex touch-none items-center justify-center rounded-full font-semibold" style={style}>
         {face}
       </button>
     );
   };
-  const icon = (px: number) => ({ width: px * scale, height: px * scale, strokeWidth: 2.5 });
 
   return (
-    <div className="pointer-events-none absolute inset-0 z-20 touch-none select-none">
-      {button('steerLeft', 'Steer left', action('steerLeft'), <ArrowLeft {...icon(32)} />)}
-      {button('steerRight', 'Steer right', action('steerRight'), <ArrowRight {...icon(32)} />)}
-      {transmissionMode === 'manual' && button('shiftDown', 'Shift down', press('shiftDown'), <ChevronDown {...icon(24)} />)}
-      {transmissionMode === 'manual' && button('shiftUp', 'Shift up', press('shiftUp'), <ChevronUp {...icon(24)} />)}
-      {signalMode === 'manual' && button('signalLeft', 'Signal left', press('signalLeft'), <ArrowBigLeft {...icon(24)} className="hud-accent fill-current" />)}
-      {signalMode === 'manual' && button('signalRight', 'Signal right', press('signalRight'), <ArrowBigRight {...icon(24)} className="hud-accent fill-current" />)}
-      {gas === 'hand' && button('gas', 'Accelerate', pedal(), 'Gas', 20, buttons.gas, lit.gas)}
-      {button('brake', 'Brake or reverse', action('brake'), 'Brake', 17)}
-      {button('slide', 'Handbrake', action('handbrake'), 'Slide', 15)}
-      {button('nitro', 'N2O boost', pedal(), 'N2O', gas === 'auto' ? 20 : 17, nitroAt ?? buttons.nitro, lit.nitro)}
-      {button('horn', 'Horn', press('horn'), <Megaphone {...icon(20)} />)}
-      {button('rewind', 'Hold to rewind', hold(onRewindHeld), <History {...icon(22)} />)}
+    <div className="pointer-events-none absolute inset-0 z-20 touch-none select-none" style={{ '--button-opacity': opacity } as CSSProperties}>
+      {button('steerLeft', action('steerLeft'))}
+      {button('steerRight', action('steerRight'))}
+      {transmissionMode === 'manual' && button('shiftDown', press('shiftDown'))}
+      {transmissionMode === 'manual' && button('shiftUp', press('shiftUp'))}
+      {signalMode === 'manual' && button('signalLeft', press('signalLeft'))}
+      {signalMode === 'manual' && button('signalRight', press('signalRight'))}
+      {gas === 'hand' && button('gas', pedal(), lit.gas)}
+      {button('brake', action('brake'))}
+      {button('slide', action('handbrake'))}
+      {button('nitro', pedal(), lit.nitro, gas === 'auto' ? 'gas' : 'nitro')}
+      {button('horn', press('horn'))}
+      {button('rewind', hold(onRewindHeld))}
     </div>
   );
 }

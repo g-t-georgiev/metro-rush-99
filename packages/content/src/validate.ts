@@ -25,6 +25,7 @@ import { GateLook } from './schemas/gateLook';
 import { HudTuning } from './schemas/hudTuning';
 import { CatchUp } from './schemas/catchUp';
 import { Vibration } from './schemas/vibration';
+import { TouchButtons } from './schemas/touchButtons';
 import { PoliceRadio } from './schemas/policeRadio';
 import { ReplayRules } from './schemas/replayRules';
 import { Announcer } from './schemas/announcer';
@@ -60,6 +61,7 @@ export const CONTENT_SCHEMAS = {
   [ContentFormat.HudTuning]: HudTuning,
   [ContentFormat.CatchUp]: CatchUp,
   [ContentFormat.Vibration]: Vibration,
+  [ContentFormat.TouchButtons]: TouchButtons,
   [ContentFormat.ReplayRules]: ReplayRules,
   [ContentFormat.PoliceRadio]: PoliceRadio,
   [ContentFormat.BoostLook]: BoostLook,

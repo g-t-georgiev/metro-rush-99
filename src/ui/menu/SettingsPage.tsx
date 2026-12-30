@@ -37,7 +37,7 @@ function choiceClass(selected: boolean): string {
 }
 
 /** The player's own settings, the key bindings and the manual; test tools only in development builds. */
-export function SettingsPage({ touchEnabled, onToggleTouch }: { touchEnabled: boolean; onToggleTouch: () => void }) {
+export function SettingsPage({ touchEnabled, onToggleTouch, onMoveButtons }: { touchEnabled: boolean; onToggleTouch: () => void; onMoveButtons: () => void }) {
   const [section, setSection] = useState<Section>('game');
   return (
     <div className="mx-auto max-w-3xl space-y-4">
@@ -50,7 +50,7 @@ export function SettingsPage({ touchEnabled, onToggleTouch }: { touchEnabled: bo
       </div>
       {section === 'game' && <GameSettings />}
       {section === 'sound' && <AudioMixer />}
-      {section === 'controls' && <ControlsSection touchEnabled={touchEnabled} onToggleTouch={onToggleTouch} />}
+      {section === 'controls' && <ControlsSection touchEnabled={touchEnabled} onToggleTouch={onToggleTouch} onMoveButtons={onMoveButtons} />}
       {section === 'manual' && <ManualSection />}
       {section === 'test' && DEV_TOOLS && <TestTools />}
     </div>

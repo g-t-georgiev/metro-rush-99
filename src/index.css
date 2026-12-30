@@ -112,6 +112,7 @@
 .hud-button {
   pointer-events: auto;
   cursor: pointer;
+  opacity: var(--button-opacity, 1);
   border: 2px solid #fff;
   background: rgba(11, 14, 17, 0.35);
   box-shadow:
@@ -130,6 +131,7 @@
 
 .hud-button:active,
 .hud-button[data-on='true'] {
+  opacity: 1;
   background: #ffc02e;
 }
 

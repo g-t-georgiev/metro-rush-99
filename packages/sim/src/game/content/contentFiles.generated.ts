@@ -51,6 +51,7 @@ import c_catalog_structures_police_barrier from '../../../../../content/catalog/
 import c_catalog_structures_street_pole from '../../../../../content/catalog/structures/street_pole.json';
 import c_catalog_structures_stunt_deck from '../../../../../content/catalog/structures/stunt_deck.json';
 import c_catalog_structures_traffic_cone from '../../../../../content/catalog/structures/traffic_cone.json';
+import c_catalog_touchButtons_default from '../../../../../content/catalog/touchButtons/default.json';
 import c_catalog_traffic_bus from '../../../../../content/catalog/traffic/bus.json';
 import c_catalog_traffic_default from '../../../../../content/catalog/traffic/default.json';
 import c_catalog_traffic_pickup from '../../../../../content/catalog/traffic/pickup.json';
@@ -193,6 +194,7 @@ export const CONTENT_FILES: readonly ContentFile[] = [
   { source: 'catalog/structures/street_pole.json', data: c_catalog_structures_street_pole },
   { source: 'catalog/structures/stunt_deck.json', data: c_catalog_structures_stunt_deck },
   { source: 'catalog/structures/traffic_cone.json', data: c_catalog_structures_traffic_cone },
+  { source: 'catalog/touchButtons/default.json', data: c_catalog_touchButtons_default },
   { source: 'catalog/traffic/bus.json', data: c_catalog_traffic_bus },
   { source: 'catalog/traffic/default.json', data: c_catalog_traffic_default },
   { source: 'catalog/traffic/pickup.json', data: c_catalog_traffic_pickup },

@@ -315,6 +315,10 @@ skill says something else, these rules win:
     warning under it, goals and clock are at the bottom between the arrows and the horn, and a street
     racer's offer (`RaceOffer`) is a small button over the horn. With manual signals two more touch
     buttons show.
+  - The player can move and resize the touch buttons: `hud/ownButtons.ts` (pure) puts them over `hudLayout`'s usual places, kept as shares of
+    the usable screen (`services/ButtonPreference.ts`, sideways and upright apart), only where no read-out, message or other button is.
+    `ButtonEditor` is the screen for it. What each button shows is `components/touchButtonFaces.tsx`. The limits are
+    `content/catalog/touchButtons/default.json` (format `metro-rush/touch-buttons`).
   - How long each short message stays is `content/catalog/messages/default.json` (format
     `metro-rush/message-times`); a message that follows a game event uses `useNotice`.
   - `hudReadouts.ts` decides what is shown (only what applies: no damage bar on
