@@ -20,6 +20,7 @@ export * from './schemas/carLamps';
 export * from './schemas/messageTimes';
 export * from './schemas/announcer';
 export * from './schemas/policeRadio';
+export * from './schemas/drawDistance';
 export * from './schemas/gateLook';
 export * from './schemas/raceChoices';
 export * from './schemas/hudTuning';

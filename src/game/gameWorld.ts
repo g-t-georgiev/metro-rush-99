@@ -39,6 +39,7 @@ import { DetachablePartKey, RaycastVehicle, VehicleStateSnapshot, VehicleTuning 
 import { GPUMesh, GraphicsQuality, RenderItem, TimeOfDay, WebGL2Renderer } from '../engine/renderer';
 import { Camera, TransformNode } from '@metro/sim/engine/scene';
 import type { ProceduralTextureSet } from '../engine/textures';
+import { GpuTimer } from '../engine/gpuTimer';
 import { FixedTimestepLoop } from '../engine/time';
 import type { GameEvents } from './events/gameEvents';
 import { RealtimeClient } from '../network/RealtimeClient';
@@ -98,6 +99,8 @@ import { collectWorldSounds, musicIntensity } from './worldSounds';
 import { findStation } from './content/stations';
 import { AudioPreference } from './services/AudioPreference';
 import { SignalPreference } from './services/SignalPreference';
+import { FrameMeter } from './frameMeter';
+import { FrameReadoutPreference } from './services/FrameReadoutPreference';
 import { SpottedPreference } from './services/SpottedPreference';
 import { PlayerSignalSystem } from '../ecs/playerSignalSystem';
 import { DifficultyPreference } from './services/DifficultyPreference';
@@ -717,7 +720,8 @@ export class GameWorld {
       },
       onAudioChanged: (s) => this.audioPreference.save(s),
       onResolutionChanged: () => this.handleResize(),
-    }, { ...DEFAULT_SETTINGS, ...this.audioPreference.load(), rearViewMirror: this.loadMirrorPreference(), signalMode: this.signalPreference.load(), spottedGlance: this.spottedPreference.load() });
+    }, { ...DEFAULT_SETTINGS, ...this.audioPreference.load(), rearViewMirror: this.loadMirrorPreference(), signalMode: this.signalPreference.load(), spottedGlance: this.spottedPreference.load(), frameReadout: this.frameReadoutPreference.load(window.location.search) });
+    this.meterFrames(this.settings.get().frameReadout);
 
     this.sim.setDifficulty(this.difficultyPreference.load());
     this.applyGarageCustomization(this.activeVehicleId);
@@ -739,7 +743,7 @@ export class GameWorld {
       this.onlineRace.update(status.race, status.localPeerId),
     );
 
-    this.loop = new FixedTimestepLoop(this.fixedUpdate, this.render);
+    this.loop = new FixedTimestepLoop(this.step, this.draw);
   }
 
   /** Ready (or not) for the room's online race; picks the current race, or the city's first, if no race is chosen yet. */
@@ -1073,6 +1077,18 @@ export class GameWorld {
     this.spottedPreference.save(this.settings.get().spottedGlance);
   }
 
+  public toggleFrameReadout(): void {
+    this.settings.toggleFrameReadout();
+    const { frameReadout } = this.settings.get();
+    this.frameReadoutPreference.save(frameReadout);
+    this.meterFrames(frameReadout);
+  }
+
+  private meterFrames(on: boolean): void {
+    this.meter?.gpu.dispose();
+    this.meter = on ? { frames: new FrameMeter(), gpu: new GpuTimer(this.renderer.gl) } : null;
+  }
+
   private loadMirrorPreference(): boolean {
     try {
       const raw = window.localStorage.getItem('metro_rush_99_mirror_v1');
@@ -1138,6 +1154,9 @@ export class GameWorld {
   private announcedAt = performance.now();
   private readonly signalPreference = new SignalPreference();
   private readonly spottedPreference = new SpottedPreference();
+  private readonly frameReadoutPreference = new FrameReadoutPreference();
+  /** Only while the read-out of what a frame costs is on. */
+  private meter: { frames: FrameMeter; gpu: GpuTimer } | null = null;
   private readonly playerSignals = new PlayerSignalSystem(() => this.settings.get().signalMode);
   private readonly netPreference = new NetPreference();
   private readonly difficultyPreference = new DifficultyPreference();
@@ -2012,6 +2031,32 @@ export class GameWorld {
   private computeGearAndRpm(): GearReadout {
     return computeGearAndRpm(this.vehicle, this.input.getDriveInputs().throttle);
   }
+
+  private readonly step = (dt: number): void => {
+    if (!this.meter) return this.fixedUpdate(dt);
+    const from = performance.now();
+    this.fixedUpdate(dt);
+    this.meter?.frames.simulated(performance.now() - from);
+  };
+
+  private readonly draw = (alpha: number, fps: number, frameDt: number): void => {
+    const { meter, renderer } = this;
+    if (!meter) return this.render(alpha, fps, frameDt);
+    const from = performance.now();
+    meter.gpu.begin();
+    this.render(alpha, fps, frameDt);
+    meter.gpu.end();
+    const now = performance.now();
+    meter.frames.onGpu(meter.gpu.take());
+    const cost = meter.frames.drew(now, now - from, {
+      triangles: renderer.lastTriangles,
+      drawCalls: renderer.lastDrawCalls,
+      width: renderer.gl.drawingBufferWidth,
+      height: renderer.gl.drawingBufferHeight,
+      quality: renderer.graphicsQuality,
+    });
+    if (cost) this.events.emit('FRAME_COST', cost);
+  };
 
   private readonly fixedUpdate = (dt: number): void => {
     this.impactSoundCooldown = Math.max(0, this.impactSoundCooldown - dt);

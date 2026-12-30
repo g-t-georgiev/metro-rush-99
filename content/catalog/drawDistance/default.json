@@ -1,0 +1,10 @@
+{
+  "$schema": "../../schema/draw-distance.schema.json",
+  "format": "metro-rush/draw-distance",
+  "version": 1,
+  "id": "default",
+  "cellM": 160,
+  "pastHazeM": 85,
+  "joinTriangles": 2000,
+  "farM": {"low": 600, "medium": 900}
+}

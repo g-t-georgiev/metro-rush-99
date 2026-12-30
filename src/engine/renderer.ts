@@ -1,5 +1,6 @@
 import { ProgramSet } from './programs';
-import { isSphereInFrustum, mat4, Mat4, Vec3 } from '@metro/sim/engine/math';
+import { type Frustum, isSphereInFrustum, mat4, Mat4, Vec3 } from '@metro/sim/engine/math';
+import { INSTANCE_FLOATS, type InstanceCell, sortIntoCells, visibleRuns } from './instanceCells';
 import { MeshData } from './mesh';
 import { WeatherMode } from './particles';
 import { GpuResourceTracker } from './gpuResources';
@@ -68,6 +69,10 @@ export interface InstancedMeshBatch {
   maxInstances: number;
   instanceCount: number;
   data: Float32Array;
+  /** Which instances stand in which square of the map (`uploadInCells`); without them all are drawn. */
+  cells?: InstanceCell[];
+  /** The first instance its vertex array points at now. */
+  pointedAt: number;
   /** Drawn into the sun's shadow map (crates, poles, signals); false for stripes and particles. */
   castShadow: boolean;
   /** 0..1: glows at its own colour (lamp heads at night). */
@@ -122,6 +127,14 @@ export interface RenderItem {
   headlightsOn?: number;
   /** Which of the wheels baked into its mesh is left out (0..3), for a wreck. */
   lostWheel?: number;
+}
+
+/** How far things are drawn; the game's own are in the content (`DrawDistance`). */
+export interface DrawLimits {
+  cellM: number;
+  pastHazeM: number;
+  joinTriangles: number;
+  farM: Readonly<Partial<Record<GraphicsQuality, number>>>;
 }
 
 /** Draws an item's mesh, but for the wheel it has lost. */
@@ -214,7 +227,11 @@ export class WebGL2Renderer {
   /** Draw the sky gradient behind the city (the editor's plan-like 3D view may turn it off). */
   public skyEnabled = true;
 
+  /** How far the city is drawn (set before it is built). */
+  public drawLimits: DrawLimits = { cellM: Infinity, pastHazeM: 85, joinTriangles: 0, farM: {} };
+
   public lastDrawCalls = 0;
+  public lastTriangles = 0;
   public lastCulledCount = 0;
 
   private quality: GraphicsQuality = 'high';
@@ -237,6 +254,7 @@ export class WebGL2Renderer {
   /** Where an inset was drawn this frame: left, bottom, right, top, 0..1 from the bottom left. */
   private readonly insetBox: [number, number, number, number] = [0, 0, 0, 0];
   private readonly invViewProj = mat4.create();
+  private readonly runs: number[] = [];
   private readonly passVehicle: RenderItem[] = [];
   private readonly passTransparent: Array<{ item: RenderItem; distSq: number }> = [];
 
@@ -388,25 +406,18 @@ export class WebGL2Renderer {
 
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.ibo);
 
-    const strideFloats = 20;
-    const strideBytes = strideFloats * 4;
-    const data = new Float32Array(maxInstances * strideFloats);
+    const data = new Float32Array(maxInstances * INSTANCE_FLOATS);
     const instanceBuffer = gl.createBuffer();
     if (!instanceBuffer) throw new Error('Failed to create instance buffer');
     this.gpu.buffer(instanceBuffer);
     gl.bindBuffer(gl.ARRAY_BUFFER, instanceBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, data.byteLength, gl.DYNAMIC_DRAW);
 
-    for (let col = 0; col < 4; col++) {
-      const loc = 4 + col;
+    for (let loc = 4; loc <= 8; loc++) {
       gl.enableVertexAttribArray(loc);
-      gl.vertexAttribPointer(loc, 4, gl.FLOAT, false, strideBytes, col * 16);
       gl.vertexAttribDivisor(loc, 1);
     }
-
-    gl.enableVertexAttribArray(8);
-    gl.vertexAttribPointer(8, 4, gl.FLOAT, false, strideBytes, 64);
-    gl.vertexAttribDivisor(8, 1);
+    this.pointInstancesAt(0);
 
     gl.bindVertexArray(null);
 
@@ -418,6 +429,7 @@ export class WebGL2Renderer {
       maxInstances,
       instanceCount: 0,
       data,
+      pointedAt: 0,
       castShadow: true,
       emissive: 0,
     };
@@ -429,7 +441,7 @@ export class WebGL2Renderer {
     worldMatrix: Mat4,
     tint: [number, number, number, number] = [1, 1, 1, 1],
   ): void {
-    const offset = index * 20;
+    const offset = index * INSTANCE_FLOATS;
     batch.data.set(worldMatrix, offset);
     batch.data[offset + 16] = tint[0];
     batch.data[offset + 17] = tint[1];
@@ -442,7 +454,44 @@ export class WebGL2Renderer {
     batch.instanceCount = Math.min(count, batch.maxInstances);
     if (batch.instanceCount === 0) return;
     gl.bindBuffer(gl.ARRAY_BUFFER, batch.instanceBuffer);
-    gl.bufferSubData(gl.ARRAY_BUFFER, 0, batch.data.subarray(0, batch.instanceCount * 20));
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, batch.data.subarray(0, batch.instanceCount * INSTANCE_FLOATS));
+  }
+
+  /** Like `uploadInstancedBatch`, for things that stay where they are: sorted by map square, so that each view draws only those it sees. */
+  public uploadInCells(batch: InstancedMeshBatch, count: number): void {
+    batch.cells = sortIntoCells(batch.data, Math.min(count, batch.maxInstances), batch.mesh.boundingRadius, this.drawLimits.cellM);
+    this.uploadInstancedBatch(batch, count);
+  }
+
+  /** The bound vertex array reads its instances from `first` on (WebGL2 has no first instance in a draw call). */
+  private pointInstancesAt(first: number): void {
+    const gl = this.gl;
+    const stride = INSTANCE_FLOATS * Float32Array.BYTES_PER_ELEMENT;
+    for (let i = 0; i < 5; i++) gl.vertexAttribPointer(4 + i, 4, gl.FLOAT, false, stride, first * stride + i * 16);
+  }
+
+  /** Draws what a view sees of a batch: all of it, or the squares inside `planes` and within `farM` of `eye`. Returns the draw calls. */
+  private drawBatch(batch: InstancedMeshBatch, planes: Frustum, eye: Readonly<Vec3> | null, farM: number): number {
+    const gl = this.gl;
+    const { mesh } = batch;
+    const { runs } = this;
+    let n = 1;
+    runs[0] = 0;
+    runs[1] = batch.instanceCount;
+    if (batch.cells) n = visibleRuns(batch.cells, planes, eye, farM, (this.drawLimits.joinTriangles * 3) / mesh.indexCount, runs);
+    if (n === 0) return 0;
+    gl.bindVertexArray(batch.vao);
+    for (let i = 0; i < n; i++) {
+      const [from, count] = [runs[i * 2], runs[i * 2 + 1]];
+      if (from !== batch.pointedAt) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, batch.instanceBuffer);
+        this.pointInstancesAt(from);
+        batch.pointedAt = from;
+      }
+      gl.drawElementsInstanced(gl.TRIANGLES, mesh.indexCount, gl.UNSIGNED_SHORT, 0, count);
+      this.lastTriangles += (mesh.indexCount / 3) * count;
+    }
+    return n;
   }
 
   private applySharedUniforms(u: SceneUniforms, camera: Camera): void {
@@ -539,6 +588,7 @@ export class WebGL2Renderer {
       gl.uniformMatrix4fv(sm.uModel, false, item.worldMatrix);
       gl.bindVertexArray(item.mesh.vao);
       drawItem(gl, item);
+      this.lastTriangles += item.mesh.indexCount / 3;
       drawCalls++;
     }
 
@@ -547,9 +597,8 @@ export class WebGL2Renderer {
     for (let i = 0; i < batches.length; i++) {
       const batch = batches[i];
       if (!batch.castShadow || batch.instanceCount <= 0) continue;
-      gl.bindVertexArray(batch.vao);
-      gl.drawElementsInstanced(gl.TRIANGLES, batch.mesh.indexCount, gl.UNSIGNED_SHORT, 0, batch.instanceCount);
-      drawCalls++;
+      // By the light's box alone: what is out of view can still throw a shadow into it.
+      drawCalls += this.drawBatch(batch, fr.frustum, null, Infinity);
     }
 
     gl.bindVertexArray(null);
@@ -586,6 +635,7 @@ export class WebGL2Renderer {
   ): void {
     const gl = this.gl;
     this.lastDrawCalls = 0;
+    this.lastTriangles = 0;
     this.lastCulledCount = 0;
     this.insetBox.fill(0);
     this.renderShadowMap(camera, items, batches);
@@ -671,6 +721,7 @@ export class WebGL2Renderer {
     const gl = this.gl;
     let drawCalls = 0;
     let culled = 0;
+    const hazeEndM = this.fog.far + this.drawLimits.pastHazeM;
     const u = this.stdUniforms;
     const windowGlow = this.environment.windowGlow;
 
@@ -730,6 +781,7 @@ export class WebGL2Renderer {
 
       gl.bindVertexArray(item.mesh.vao);
       drawItem(gl, item);
+      this.lastTriangles += item.mesh.indexCount / 3;
       drawCalls++;
     };
 
@@ -743,7 +795,7 @@ export class WebGL2Renderer {
       const dz = item.boundingCenter.z - camera.position.z;
       const distSq = dx * dx + dy * dy + dz * dz;
       if (!item.noDistanceCull && !this.fog.useExpFog && this.fog.far < 800) {
-        const maxD = this.fog.far + 85 + radius;
+        const maxD = hazeEndM + radius;
         if (distSq > maxD * maxD) {
           culled++;
           continue;
@@ -788,6 +840,7 @@ export class WebGL2Renderer {
       gl.useProgram(this.instancedProgram);
       this.applySharedUniforms(iu, camera);
       gl.activeTexture(gl.TEXTURE0);
+      const batchFarM = Math.min(this.fog.useExpFog ? Infinity : hazeEndM, this.drawLimits.farM[this.quality] ?? Infinity);
 
       for (let i = 0; i < batches.length; i++) {
         const batch = batches[i];
@@ -799,15 +852,7 @@ export class WebGL2Renderer {
         }
         gl.uniform1f(iu.uEmissive, batch.emissive);
 
-        gl.bindVertexArray(batch.vao);
-        gl.drawElementsInstanced(
-          gl.TRIANGLES,
-          batch.mesh.indexCount,
-          gl.UNSIGNED_SHORT,
-          0,
-          batch.instanceCount,
-        );
-        drawCalls++;
+        drawCalls += this.drawBatch(batch, camera.frustum, camera.position, batchFarM);
       }
     }
 

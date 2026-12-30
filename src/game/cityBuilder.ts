@@ -697,7 +697,7 @@ export function* cityWorldSteps(
       mat4.fromPositionQuatScale(signMat, p, q, s);
       renderer.setInstanceTransform(neonSignBatch, i, signMat, ns.tint);
     }
-    renderer.uploadInstancedBatch(neonSignBatch, neonSigns.length);
+    renderer.uploadInCells(neonSignBatch, neonSigns.length);
   }
 
   // Street-level storefront awnings along commercial & mid-rise buildings.
@@ -722,7 +722,7 @@ export function* cityWorldSteps(
       mat4.fromPositionQuatScale(m, p, q, s);
       renderer.setInstanceTransform(awningBatch, ai++, m, aw.tint);
     }
-    renderer.uploadInstancedBatch(awningBatch, ai);
+    renderer.uploadInCells(awningBatch, ai);
   }
 
   yield at('dressing', 0.3);
@@ -909,7 +909,7 @@ export function* cityWorldSteps(
     mat4.fromPositionQuatScale(tmpMat, markPos, stripeRot, markSize);
     renderer.setInstanceTransform(crosswalkBatch, i, tmpMat, ZEBRA_TINT);
   });
-  renderer.uploadInstancedBatch(crosswalkBatch, markings.length);
+  renderer.uploadInCells(crosswalkBatch, markings.length);
 
   // Street lamps (roadmap 4.2): a post with an arm, and a head that glows after dark.
   yield at('dressing', 0.65);
@@ -938,8 +938,8 @@ export function* cityWorldSteps(
       mat4.fromPositionQuatScale(tmpMat, p, q, one);
       renderer.setInstanceTransform(lampHeadBatch, i, tmpMat, LAMP_TINT);
     });
-    renderer.uploadInstancedBatch(lampPostBatch, streetLamps.length);
-      renderer.uploadInstancedBatch(lampHeadBatch, streetLamps.length);
+    renderer.uploadInCells(lampPostBatch, streetLamps.length);
+    renderer.uploadInCells(lampHeadBatch, streetLamps.length);
   }
 
   yield at('dressing', 0.7);
@@ -999,7 +999,7 @@ export function* cityWorldSteps(
         mat4.fromPositionQuatScale(tmpMat, signPos, signTurn, unit);
         renderer.setInstanceTransform(batch, i, tmpMat, [1, 1, 1, 1]);
       });
-      renderer.uploadInstancedBatch(batch, items.length);
+      renderer.uploadInCells(batch, items.length);
       oneWayBatches.push(batch);
     };
     const signTurn = quat.identity();
@@ -1062,7 +1062,7 @@ export function* cityWorldSteps(
       mat4.fromPositionQuatScale(m, p, q, s);
       renderer.setInstanceTransform(palmBatch, i, m, tintOf(t));
     });
-    renderer.uploadInstancedBatch(palmBatch, palms.length);
+    renderer.uploadInCells(palmBatch, palms.length);
     canopies.forEach((t, i) => {
       quat.fromEulerYXZ(q, t.yaw, 0, 0);
       vec3.set(p, t.x, 0, t.z);
@@ -1070,7 +1070,7 @@ export function* cityWorldSteps(
       mat4.fromPositionQuatScale(m, p, q, s);
       renderer.setInstanceTransform(canopyBatch, i, m, tintOf(t));
     });
-    renderer.uploadInstancedBatch(canopyBatch, canopies.length);
+    renderer.uploadInCells(canopyBatch, canopies.length);
   }
 
   yield at('dressing', 0.9);
@@ -1095,7 +1095,7 @@ export function* cityWorldSteps(
       mat4.fromPositionQuatScale(m, p, q, one);
       renderer.setInstanceTransform(benchBatch, i, m, bTint);
     });
-    renderer.uploadInstancedBatch(benchBatch, benchSpots.length);
+    renderer.uploadInCells(benchBatch, benchSpots.length);
   }
 
   const grateBatch = renderer.createInstancedBatch(
@@ -1116,7 +1116,7 @@ export function* cityWorldSteps(
       mat4.fromPositionQuatScale(m, p, q, one);
       renderer.setInstanceTransform(grateBatch, i, m, gTint);
     });
-    renderer.uploadInstancedBatch(grateBatch, grateSpots.length);
+    renderer.uploadInCells(grateBatch, grateSpots.length);
   }
 
   const carQ = quat.identity();

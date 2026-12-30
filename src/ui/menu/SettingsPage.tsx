@@ -69,6 +69,7 @@ function GameSettings() {
     headlightsMode: s.headlightsMode,
     signalMode: s.signalMode,
     spottedGlance: s.spottedGlance,
+    frameReadout: s.frameReadout,
     graphicsQuality: s.graphicsQuality,
   }));
   // Landscape on Android comes with full screen, so whoever left it can go back in.
@@ -101,6 +102,7 @@ function GameSettings() {
         <Setting label="Look at police who spot you" value={t.spottedGlance ? 'On' : 'Off'} hotkey="" onClick={() => world?.toggleSpottedGlance()} />
         <Setting label="Mirror" value={t.rearViewMirror ? 'On' : 'Off'} hotkey="U" onClick={() => world?.toggleRearViewMirror()} />
         <Setting label="Wide view" value={t.wideFov ? 'On' : 'Off'} hotkey="Z" onClick={() => world?.toggleWideFov()} />
+        <Setting label="Show frame rate" value={t.frameReadout ? 'On' : 'Off'} hotkey="" onClick={() => world?.toggleFrameReadout()} />
         <Setting label="1999 low-res" value={t.retroMode ? 'On' : 'Off'} hotkey="V" onClick={() => world?.toggleRetroMode()} />
       </div>
       {(canFullScreen || installState === 'available') && (

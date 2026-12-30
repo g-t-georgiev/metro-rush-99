@@ -13,6 +13,7 @@ import { createProceduralTextures, ProceduralTextureSet } from '../../engine/tex
 import { warmUpSteps } from '../../engine/warmUp';
 import { AgentMeshes } from '../agentMeshes';
 import { CityWorld, cityWorldSteps } from '../cityBuilder';
+import { DRAW_DISTANCE } from '../content/drawDistance';
 import { themeAtmosphere, themeGrade, themeTextureLooks } from '../content/themeLooks';
 import type { CitySelection } from '../services/CityPreference';
 import { ProgressionService } from '../services/ProgressionService';
@@ -47,6 +48,7 @@ export function* worldPartSteps(canvas: HTMLCanvasElement, selection: CitySelect
   // The theme's sky, fog and colour grade (applied with the time of day by the settings).
   renderer.atmosphere = themeAtmosphere(theme);
   renderer.grade = themeGrade(theme);
+  renderer.drawLimits = DRAW_DISTANCE;
   yield { part: 'cars', done: 0 };
   const mipStreamer = new TextureMipStreamer(renderer.gl);
   own(() => mipStreamer.clear());

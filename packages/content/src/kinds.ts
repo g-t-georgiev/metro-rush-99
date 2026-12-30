@@ -245,6 +245,7 @@ export const ContentFormat = {
   CarLamps: 'metro-rush/car-lamps',
   MessageTimes: 'metro-rush/message-times',
   GateLook: 'metro-rush/gate-look',
+  DrawDistance: 'metro-rush/draw-distance',
   HudTuning: 'metro-rush/hud-tuning',
   BoostLook: 'metro-rush/boost-look',
   SpottedLook: 'metro-rush/spotted-look',

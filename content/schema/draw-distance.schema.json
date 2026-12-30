@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "format": {
+      "type": "string",
+      "const": "metro-rush/draw-distance"
+    },
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+    },
+    "cellM": {
+      "type": "number",
+      "minimum": 20,
+      "description": "street objects (trees, lamps, signs, ...) are drawn or left out together by squares of this size, m"
+    },
+    "pastHazeM": {
+      "type": "number",
+      "minimum": 0,
+      "description": "things are left out this far past the end of the haze, where they have its color, m"
+    },
+    "joinTriangles": {
+      "type": "number",
+      "minimum": 0,
+      "description": "squares left out between two that are drawn are drawn as well when they have at most this many triangles, as another draw call costs more"
+    },
+    "farM": {
+      "type": "object",
+      "properties": {
+        "low": {
+          "type": "number",
+          "minimum": 320
+        },
+        "medium": {
+          "type": "number",
+          "minimum": 320
+        },
+        "high": {
+          "type": "number",
+          "minimum": 320
+        }
+      },
+      "additionalProperties": false,
+      "description": "street objects are never drawn further off than this, m; matters only with the haze switched off. Left out: up to the haze"
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "id",
+    "cellM",
+    "pastHazeM",
+    "joinTriangles",
+    "farM"
+  ],
+  "additionalProperties": false,
+  "title": "metro-rush/draw-distance"
+}

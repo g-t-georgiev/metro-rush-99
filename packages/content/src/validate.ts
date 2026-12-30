@@ -19,6 +19,7 @@ import { Slipstream } from './schemas/slipstream';
 import { DamageHandling } from './schemas/damageHandling';
 import { RaceChoices } from './schemas/raceChoices';
 import { CarLamps } from './schemas/carLamps';
+import { DrawDistance } from './schemas/drawDistance';
 import { GateLook } from './schemas/gateLook';
 import { HudTuning } from './schemas/hudTuning';
 import { PoliceRadio } from './schemas/policeRadio';
@@ -52,6 +53,7 @@ export const CONTENT_SCHEMAS = {
   [ContentFormat.MessageTimes]: MessageTimes,
   [ContentFormat.Announcer]: Announcer,
   [ContentFormat.GateLook]: GateLook,
+  [ContentFormat.DrawDistance]: DrawDistance,
   [ContentFormat.HudTuning]: HudTuning,
   [ContentFormat.ReplayRules]: ReplayRules,
   [ContentFormat.PoliceRadio]: PoliceRadio,

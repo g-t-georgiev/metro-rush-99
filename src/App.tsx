@@ -7,6 +7,7 @@ import { keyName } from './ui/menu/keyName';
 import { MenuButtons } from './ui/hud/MenuButtons';
 import { MinimapPanel } from './ui/hud/MinimapPanel';
 import { DisabledNotice, RepairedNotice, RoomNotice } from './ui/hud/CarNotices';
+import { FrameReadout } from './ui/hud/FrameReadout';
 import { DriveHud } from './ui/hud/DriveHud';
 import { MissionNotes } from './ui/hud/MissionNotes';
 import { useHudLayout } from './ui/hud/useHudLayout';
@@ -120,6 +121,7 @@ export default function App() {
             <MinimapPanel layout={layout} onOpenMap={() => openMenu('map')} />
             <MenuButtons layout={layout} mapKey={mapKeys.length > 0 ? keyName(mapKeys[0]) : null} onMap={() => openMenu('map')} onMenu={() => openMenu(lastPage)} />
             <RaceOffer layout={layout} />
+            <FrameReadout layout={layout} />
             {layout.offer && <DuelQuestion layout={layout} />}
             {layout.events && (
               <div data-hud="events" className="absolute flex flex-col items-end gap-3 overflow-y-auto text-right" style={{ ...boxStyle(layout.events), fontSize: messagePx(layout.scale) }}>

@@ -129,7 +129,7 @@ export class SignalLights {
       mat4.fromPositionQuatScale(this.matrix, this.at, this.turn, this.size);
       this.renderer.setInstanceTransform(this.batches[side], counts[side]++, this.matrix, WHITE);
     }
-    counts.forEach((n, side) => this.renderer.uploadInstancedBatch(this.batches[side], n));
+    counts.forEach((n, side) => this.renderer.uploadInCells(this.batches[side], n));
   }
 
   private placeLamps(): void {

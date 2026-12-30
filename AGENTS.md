@@ -55,6 +55,12 @@ skill says something else, these rules win:
   medium and high set map size, light count and effects
   (`QUALITY_SETTINGS`). Items opt out of the shadow pass with
   `castShadow: false`; see-through items are drawn after the opaque ones.
+  Street objects that stand still (lamps, posts, trees, signs, markings) are one instanced batch per kind,
+  uploaded with `uploadInCells`: sorted by map square (`instanceCells.ts`), so that each view draws only the
+  squares in sight and within the haze, and the shadow pass those in the sun's box. Things that move or are
+  switched use `uploadInstancedBatch`. The numbers are `content/catalog/drawDistance/default.json` (format
+  `metro-rush/draw-distance`). "Show frame rate" in the settings, or `?perf=1`, shows what a frame costs
+  (`FrameMeter`, `FrameReadout`): nothing is measured while it is off.
   Car lamps are marked in the mesh, never found by color: every vertex has a
   lamp (`MeshData.lamps`, `LampKind` in `lampKinds.ts`: head, rear, signal,
   the two halves of a police roof bar). Draw one with `addLamp` in
