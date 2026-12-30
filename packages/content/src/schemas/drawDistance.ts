@@ -1,0 +1,15 @@
+import { z } from 'zod';
+import { ContentFormat } from '../kinds';
+import { header, NonNegative, Positive } from './common';
+
+/** How far the city is drawn. The game reads the one with id `default`. */
+export const DrawDistance = z.strictObject({
+  ...header(ContentFormat.DrawDistance),
+  cellM: Positive.min(20).describe('street objects (trees, lamps, signs, ...) are drawn or left out together by squares of this size, m'),
+  pastHazeM: NonNegative.describe('things are left out this far past the end of the haze, where they have its color, m'),
+  joinTriangles: NonNegative.describe('squares left out between two that are drawn are drawn as well when they have at most this many triangles, as another draw call costs more'),
+  farM: z
+    .strictObject({ low: Positive.min(320).optional(), medium: Positive.min(320).optional(), high: Positive.min(320).optional() })
+    .describe('street objects are never drawn further off than this, m; matters only with the haze switched off. Left out: up to the haze'),
+});
+export type DrawDistance = z.infer<typeof DrawDistance>;

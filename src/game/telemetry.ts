@@ -130,6 +130,7 @@ export interface TelemetrySnapshot {
   radioStation: string;
   policeRadio: boolean;
   spottedGlance: boolean;
+  frameReadout: boolean;
   headlightsMode: 'auto' | 'on' | 'off';
   timeOfDay: TimeOfDay;
   weather: WeatherMode;
@@ -458,6 +459,7 @@ export function buildTelemetry(src: TelemetrySources): TelemetrySnapshot {
     radioStation: settings.radioStation,
     policeRadio: settings.policeRadio,
     spottedGlance: settings.spottedGlance,
+    frameReadout: settings.frameReadout,
     headlightsMode: settings.headlightsMode,
     timeOfDay: settings.timeOfDay,
     weather: settings.weather,

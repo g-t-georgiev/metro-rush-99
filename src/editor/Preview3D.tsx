@@ -6,6 +6,7 @@ import { Camera } from '@metro/sim/engine/scene';
 import { createProceduralTextures } from '../engine/textures';
 import type { CityBake } from '@metro/sim/game/cityBake';
 import { CityWorld, createCitySim, createCityWorld } from '../game/cityBuilder';
+import { DRAW_DISTANCE } from '../game/content/drawDistance';
 import { themeAtmosphere, themeGrade, themeTextureLooks } from '../game/content/themeLooks';
 import { getTheme, themeMapColors } from '@metro/sim/game/content/themes';
 import { EntityOutline, pickEntity3D } from './entityPick';
@@ -159,6 +160,7 @@ export function Preview3D({
         renderer.fogEnabled = false;
         renderer.atmosphere = themeAtmosphere(theme);
         renderer.grade = themeGrade(theme);
+        renderer.drawLimits = DRAW_DISTANCE;
         renderer.applyEnvironment('noon', 'clear');
         renderer.fog = { ...renderer.fog, near: 4000, far: 6000 };
         const textures = createProceduralTextures(renderer.gl, themeTextureLooks(theme));

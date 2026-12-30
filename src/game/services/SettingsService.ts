@@ -45,6 +45,8 @@ export interface WorldSettings {
   policeRadio: boolean;
   /** Whether a siren and a glance of the camera show who spotted the player. */
   spottedGlance: boolean;
+  /** Whether what each frame costs is shown. */
+  frameReadout: boolean;
   /** The player's turn signals: by the wheels, or by two keys. */
   signalMode: SignalMode;
 }
@@ -66,6 +68,7 @@ export const DEFAULT_SETTINGS: Readonly<WorldSettings> = {
   radioStation: DEFAULT_STATION_ID,
   policeRadio: true,
   spottedGlance: true,
+  frameReadout: false,
   signalMode: 'auto',
 };
 
@@ -233,6 +236,10 @@ export class SettingsService {
 
   public toggleSpottedGlance(): void {
     this.state.spottedGlance = !this.state.spottedGlance;
+  }
+
+  public toggleFrameReadout(): void {
+    this.state.frameReadout = !this.state.frameReadout;
   }
 
   public setGraphicsQuality(quality: GraphicsQuality): void {

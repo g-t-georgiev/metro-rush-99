@@ -53,6 +53,8 @@ export interface HudLayout {
   /** Phones: the messages' room while there is no offer, down to the goals. */
   tallNotices: Rect | null;
   buttons: Record<HudButton, Rect> | null;
+  /** What the frames cost, for who has switched it on. */
+  frames: Rect;
   /** Text sizes, px. */
   font: { label: number; value: number; gear: number; speed: number; unit: number; small: number };
 }
@@ -125,8 +127,9 @@ function desktop(screen: Readonly<HudScreen>): HudLayout {
       ? { x: mid - half, y: noticesTop, w: half * 2, h: lowest - noticesTop }
       : { x: right(standings) + 12 * s, y: bottom(events) + 8 * s, w: x1 - right(standings) - 12 * s, h: lowest - bottom(events) - 8 * s };
 
+  const frames: Rect = { x: right(map) + 12 * s, y: base - Math.max(56, 60 * s), w: Math.min(220 * s, bars.x - 24 * s - right(map)), h: Math.max(56, 60 * s) };
   const font = { label: 20 * s, value: 52 * s, gear: 44 * s, speed: 116 * s, unit: 24 * s, small: 20 * s };
-  return { touch: false, scale: s, stats, target, warning: null, offer: null, tallNotices: null, time, gaps, map, credit, mirror, drive, bars, mapButton, menu, rivals: null, standings, standingsRow, events, notices, buttons: null, font };
+  return { touch: false, scale: s, stats, target, warning: null, offer: null, tallNotices: null, time, gaps, map, credit, mirror, drive, bars, mapButton, menu, rivals: null, standings, standingsRow, events, notices, buttons: null, frames, font };
 }
 
 /** A square measured from the usable area's right (or left) and bottom (or top) edges. */
@@ -215,7 +218,11 @@ function landscapeTouch(screen: Readonly<HudScreen>): HudLayout {
   const notices: Rect = { x: warning.x, y: ny, w: warning.w, h: offer.y - 6 * s - ny };
   const tallNotices: Rect = { ...notices, h: Math.min(stats.y, buttons.horn.y) - 6 * s - ny };
   const bars: Rect = { x: drive.x, y: bottom(drive) + 4 * s, w: Math.min(drive.w, buttons.nitro.x - 8 * s - drive.x), h: 46 * s };
-  return { touch: true, scale: s, stats, target, warning, time, gaps, map, credit, mirror, drive, bars, mapButton, menu, rivals, ...touchStandings(a, s, rivals), events: null, offer, notices, tallNotices, buttons, font: touchFont(s) };
+  // Beside the map, or on small phones without a mirror under it.
+  const frames: Rect = mirror
+    ? { x: right(map) + 6 * s, y: map.y, w: Math.min(190 * s, mirror.x - right(map) - 12 * s), h: Math.min(60 * s, warning.y - map.y - 2) }
+    : { x: x0, y: bottom(gaps), w: right(buttons.shiftUp) - x0, h: buttons.signalLeft.y - bottom(gaps) - 2 };
+  return { touch: true, scale: s, stats, target, warning, time, gaps, map, credit, mirror, drive, bars, mapButton, menu, rivals, ...touchStandings(a, s, rivals), events: null, offer, notices, tallNotices, buttons, frames, font: touchFont(s) };
 }
 
 /** A phone or tablet held upright: the read-outs in rows, the pedals in the corners. */
@@ -241,8 +248,9 @@ function uprightTouch(screen: Readonly<HudScreen>): HudLayout {
   const buttons = touchButtons(a, s, { ...PEDALS, steerLeft: { size: 72, left: 16, bottom: 24 }, steerRight: { size: 72, left: 96, bottom: 24 }, horn: { size: 44, right: 176, bottom: 116 } });
   buttons.horn.x = Math.min(buttons.horn.x, buttons.slide.x - buttons.horn.w - 4);
   buttons.rewind = { x: (right(map) + drive.x - small) / 2, y: drive.y, w: small, h: small };
+  const frames: Rect = { x: x0, y: bottom(map) + 3 * s, w: buttons.rewind.x - 6 * s - x0, h: row - bottom(map) - 5 * s };
   const ny = bottom(bars) + 8 * s;
   const notices: Rect = { x: x0, y: ny, w: x1 - x0, h: Math.min(buttons.nitro.y, buttons.signalRight.y) - 8 * s - ny };
   const credit: Rect = { x: x0, y: a.b - 17 * s, w: x1 - x0, h: 14 * s };
-  return { touch: true, scale: s, stats, target, warning: null, offer: null, tallNotices: null, time, gaps, map, credit, mirror, drive, bars, mapButton, menu, rivals, ...touchStandings(a, s, rivals), events: null, notices, buttons, font: touchFont(s) };
+  return { touch: true, scale: s, stats, target, warning: null, offer: null, tallNotices: null, time, gaps, map, credit, mirror, drive, bars, mapButton, menu, rivals, ...touchStandings(a, s, rivals), events: null, notices, buttons, frames, font: touchFont(s) };
 }

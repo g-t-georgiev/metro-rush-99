@@ -1,3 +1,4 @@
+import type { FrameCost } from '../frameMeter';
 import type { OutboxReport } from '../services/RunOutbox';
 import type { StorageHealthMetrics } from '@metro/storage';
 import type { NetworkStatusSnapshot } from '../../network/RealtimeClient';
@@ -31,6 +32,8 @@ export interface GameEventMap {
   WORLD_READY: { mapLayout: CityMapLayout; city: CitySelection };
   /** HUD snapshot, published at a fixed rate (GameWorld.TELEMETRY_HZ), not every frame. */
   TELEMETRY: TelemetrySnapshot;
+  /** What the last frames cost, twice a second while the read-out is on. */
+  FRAME_COST: FrameCost;
   NETWORK_STATUS: NetworkStatusSnapshot;
   STORAGE_STATUS: StorageHealthMetrics;
   /** The minimap key was pressed in game. */
