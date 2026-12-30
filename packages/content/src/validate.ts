@@ -13,7 +13,7 @@ import { SoundDefinition } from './schemas/sound';
 import { StationDefinition } from './schemas/station';
 import { StreetRules } from './schemas/streetRules';
 import { BoostLook } from './schemas/boostLook';
-import { SpottedLook } from './schemas/spottedLook';
+import { GlanceLook } from './schemas/glanceLook';
 import { RoadSpray } from './schemas/roadSpray';
 import { SmokeLook } from './schemas/smokeLook';
 import { Slipstream } from './schemas/slipstream';
@@ -59,7 +59,7 @@ export const CONTENT_SCHEMAS = {
   [ContentFormat.ReplayRules]: ReplayRules,
   [ContentFormat.PoliceRadio]: PoliceRadio,
   [ContentFormat.BoostLook]: BoostLook,
-  [ContentFormat.SpottedLook]: SpottedLook,
+  [ContentFormat.GlanceLook]: GlanceLook,
   [ContentFormat.RoadSpray]: RoadSpray,
   [ContentFormat.SmokeLook]: SmokeLook,
   [ContentFormat.Slipstream]: Slipstream,

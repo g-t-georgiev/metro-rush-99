@@ -13,6 +13,7 @@ import c_catalog_difficulty_hard from '../../../../../content/catalog/difficulty
 import c_catalog_difficulty_normal from '../../../../../content/catalog/difficulty/normal.json';
 import c_catalog_drawDistance_default from '../../../../../content/catalog/drawDistance/default.json';
 import c_catalog_gates_default from '../../../../../content/catalog/gates/default.json';
+import c_catalog_glance_rival from '../../../../../content/catalog/glance/rival.json';
 import c_catalog_hud_default from '../../../../../content/catalog/hud/default.json';
 import c_catalog_lamps_default from '../../../../../content/catalog/lamps/default.json';
 import c_catalog_messages_default from '../../../../../content/catalog/messages/default.json';
@@ -34,8 +35,6 @@ import c_catalog_radio_default from '../../../../../content/catalog/radio/defaul
 import c_catalog_replays_default from '../../../../../content/catalog/replays/default.json';
 import c_catalog_slipstream_default from '../../../../../content/catalog/slipstream/default.json';
 import c_catalog_smoke_default from '../../../../../content/catalog/smoke/default.json';
-import c_catalog_spotted_default from '../../../../../content/catalog/spotted/default.json';
-import c_catalog_spotted_rival from '../../../../../content/catalog/spotted/rival.json';
 import c_catalog_spray_default from '../../../../../content/catalog/spray/default.json';
 import c_catalog_streets_default from '../../../../../content/catalog/streets/default.json';
 import c_catalog_structures_barrel from '../../../../../content/catalog/structures/barrel.json';
@@ -154,6 +153,7 @@ export const CONTENT_FILES: readonly ContentFile[] = [
   { source: 'catalog/difficulty/normal.json', data: c_catalog_difficulty_normal },
   { source: 'catalog/drawDistance/default.json', data: c_catalog_drawDistance_default },
   { source: 'catalog/gates/default.json', data: c_catalog_gates_default },
+  { source: 'catalog/glance/rival.json', data: c_catalog_glance_rival },
   { source: 'catalog/hud/default.json', data: c_catalog_hud_default },
   { source: 'catalog/lamps/default.json', data: c_catalog_lamps_default },
   { source: 'catalog/messages/default.json', data: c_catalog_messages_default },
@@ -175,8 +175,6 @@ export const CONTENT_FILES: readonly ContentFile[] = [
   { source: 'catalog/replays/default.json', data: c_catalog_replays_default },
   { source: 'catalog/slipstream/default.json', data: c_catalog_slipstream_default },
   { source: 'catalog/smoke/default.json', data: c_catalog_smoke_default },
-  { source: 'catalog/spotted/default.json', data: c_catalog_spotted_default },
-  { source: 'catalog/spotted/rival.json', data: c_catalog_spotted_rival },
   { source: 'catalog/spray/default.json', data: c_catalog_spray_default },
   { source: 'catalog/streets/default.json', data: c_catalog_streets_default },
   { source: 'catalog/structures/barrel.json', data: c_catalog_structures_barrel },

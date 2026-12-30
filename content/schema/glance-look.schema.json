@@ -7,7 +7,7 @@
     },
     "format": {
       "type": "string",
-      "const": "metro-rush/spotted-look"
+      "const": "metro-rush/glance-look"
     },
     "version": {
       "type": "number",
@@ -64,5 +64,5 @@
     "besideDeg"
   ],
   "additionalProperties": false,
-  "title": "metro-rush/spotted-look"
+  "title": "metro-rush/glance-look"
 }

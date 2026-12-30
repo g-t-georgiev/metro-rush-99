@@ -68,7 +68,7 @@ function GameSettings() {
     retroMode: s.retroMode,
     headlightsMode: s.headlightsMode,
     signalMode: s.signalMode,
-    spottedGlance: s.spottedGlance,
+    spottedSiren: s.spottedSiren,
     frameReadout: s.frameReadout,
     graphicsQuality: s.graphicsQuality,
   }));
@@ -99,7 +99,7 @@ function GameSettings() {
         <Setting label="Gearbox" value={t.transmissionMode === 'manual' ? 'Manual (Q/E)' : 'Automatic'} hotkey="G" onClick={() => world?.toggleTransmission()} />
         <Setting label="Lights" value={t.headlightsMode} hotkey="H" onClick={() => world?.cycleHeadlights()} />
         <Setting label="Turn signals" value={t.signalMode === 'manual' ? 'Manual (, .)' : 'Automatic'} hotkey="" onClick={() => world?.toggleSignalMode()} />
-        <Setting label="Look at police who spot you" value={t.spottedGlance ? 'On' : 'Off'} hotkey="" onClick={() => world?.toggleSpottedGlance()} />
+        <Setting label="Siren when police spot you" value={t.spottedSiren ? 'On' : 'Off'} hotkey="" onClick={() => world?.toggleSpottedSiren()} />
         <Setting label="Mirror" value={t.rearViewMirror ? 'On' : 'Off'} hotkey="U" onClick={() => world?.toggleRearViewMirror()} />
         <Setting label="Wide view" value={t.wideFov ? 'On' : 'Off'} hotkey="Z" onClick={() => world?.toggleWideFov()} />
         <Setting label="Show frame rate" value={t.frameReadout ? 'On' : 'Off'} hotkey="" onClick={() => world?.toggleFrameReadout()} />

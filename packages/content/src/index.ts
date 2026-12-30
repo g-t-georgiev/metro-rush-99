@@ -26,7 +26,7 @@ export * from './schemas/raceChoices';
 export * from './schemas/hudTuning';
 export * from './schemas/replayRules';
 export * from './schemas/boostLook';
-export * from './schemas/spottedLook';
+export * from './schemas/glanceLook';
 export * from './schemas/roadSpray';
 export * from './schemas/smokeLook';
 export * from './schemas/slipstream';

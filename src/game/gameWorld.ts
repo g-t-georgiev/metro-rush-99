@@ -70,7 +70,7 @@ import type { AgentMeshes } from './agentMeshes';
 import type { WorldParts } from './loading/worldParts';
 import { ChaseCameraController } from './chaseCamera';
 import { BOOST_LOOK } from './content/boostLook';
-import { RIVAL_LOOK, SPOTTED_LOOK } from './content/spottedLook';
+import { RIVAL_LOOK } from './content/glanceLook';
 import { ANNOUNCER } from './content/announcer';
 import { Announcer } from './announcer/Announcer';
 import { DeviceSpeaker } from '../engine/speech';
@@ -84,7 +84,7 @@ import { SlipstreamWind } from './slipstreamWind';
 import { clearShare } from './replayView';
 import type { CarLook, Replay } from './replays/replayFile';
 import { BoostLookSystem } from '../ecs/boostLookSystem';
-import { SpottedLookSystem } from '../ecs/spottedLookSystem';
+import { GlanceSystem } from '../ecs/glanceSystem';
 import { BACKEND_ENABLED } from '../config/runtime';
 import { CityMapLayout, CityWorld } from './cityBuilder';
 import { getLevel, timeTrialTrack } from '@metro/sim/game/content/levels';
@@ -183,7 +183,7 @@ export class GameWorld {
   private readonly loop: FixedTimestepLoop;
   private readonly boostLook: BoostLookSystem;
   private readonly lostWheels: LostWheelSystem;
-  private readonly spottedLook = new SpottedLookSystem();
+  private readonly glances = new GlanceSystem();
   private readonly roadSpray = new RoadSpray(ROAD_SPRAY);
   private readonly wind = new SlipstreamWind(BOOST_LOOK.slipstream.streaks);
   private readonly renderSystem: WebGLRenderSystem;
@@ -218,7 +218,7 @@ export class GameWorld {
       onStart: ({ opponentId, opponentName }) => {
         this.audio.playRaceOn();
         const car = remoteCarOf(this.ecs, opponentId);
-        if (car !== null) this.spottedLook.glanceAt(car, RIVAL_LOOK);
+        if (car !== null) this.glances.glanceAt(car, RIVAL_LOOK);
         this.events.emit('STREET_RACE_STARTED', { name: opponentName });
         this.announcer.say('street-race');
       },
@@ -707,7 +707,7 @@ export class GameWorld {
       .addRenderSystem(this.lostWheels)
       .addRenderSystem(this.playerSignals)
       .addRenderSystem(this.boostLook)
-      .addRenderSystem(this.spottedLook)
+      .addRenderSystem(this.glances)
       .addRenderSystem(this.renderSystem);
 
     this.chaseCam.snapToVehicle(this.camera, this.vehicle);
@@ -726,7 +726,7 @@ export class GameWorld {
       },
       onAudioChanged: (s) => this.audioPreference.save(s),
       onResolutionChanged: () => this.handleResize(),
-    }, { ...DEFAULT_SETTINGS, ...this.audioPreference.load(), rearViewMirror: this.loadMirrorPreference(), signalMode: this.signalPreference.load(), touchGas: this.gasPreference.load(), spottedGlance: this.spottedPreference.load(), frameReadout: this.frameReadoutPreference.load(window.location.search) });
+    }, { ...DEFAULT_SETTINGS, ...this.audioPreference.load(), rearViewMirror: this.loadMirrorPreference(), signalMode: this.signalPreference.load(), touchGas: this.gasPreference.load(), spottedSiren: this.spottedPreference.load(), frameReadout: this.frameReadoutPreference.load(window.location.search) });
     this.meterFrames(this.settings.get().frameReadout);
 
     this.sim.setDifficulty(this.difficultyPreference.load());
@@ -1083,9 +1083,9 @@ export class GameWorld {
     this.gasPreference.save(this.settings.get().touchGas);
   }
 
-  public toggleSpottedGlance(): void {
-    this.settings.toggleSpottedGlance();
-    this.spottedPreference.save(this.settings.get().spottedGlance);
+  public toggleSpottedSiren(): void {
+    this.settings.toggleSpottedSiren();
+    this.spottedPreference.save(this.settings.get().spottedSiren);
   }
 
   public toggleFrameReadout(): void {
@@ -1363,7 +1363,7 @@ export class GameWorld {
     const race = this.sim.getRoamerChallenge();
     if (!race) return false;
     this.audio.playRaceOn();
-    this.spottedLook.glanceAt(race.roamerEntity, RIVAL_LOOK);
+    this.glances.glanceAt(race.roamerEntity, RIVAL_LOOK);
     this.events.emit('STREET_RACE_STARTED', { name: race.roamerName });
     this.announcer.say('street-race');
     this.emitTelemetry();
@@ -1834,14 +1834,11 @@ export class GameWorld {
     }
   }
 
-  /** A cop has just begun a chase: a short sign, a burst of siren and a glance at it. */
+  /** A cop has just begun a chase: a short sign and a burst of siren. */
   private showSpotted(): void {
-    const [spotted] = this.ecs.events.read(PoliceSpottedEvent);
-    if (!spotted) return;
+    if (this.ecs.events.read(PoliceSpottedEvent).length === 0) return;
     this.events.emit('POLICE_SPOTTED');
-    if (!this.settings.get().spottedGlance) return;
-    this.audio.playSpotted();
-    this.spottedLook.glanceAt(spotted.entity, SPOTTED_LOOK);
+    if (this.settings.get().spottedSiren) this.audio.playSpotted();
   }
 
   /** What the police say this step, on screen with a crackle. */
@@ -2201,7 +2198,7 @@ export class GameWorld {
       if (wantRewind && this.canRewind) {
         this.rewinding = true;
         this.sim.beginRewind();
-        this.spottedLook.stop();
+        this.glances.stop();
         this.audio.setRewindMode(true);
         this.emitTelemetry();
         return;
