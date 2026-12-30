@@ -16,18 +16,15 @@ const RETRY_SEC = 1;
  * that fell far behind in a chase joins it again from a street nearby (or
  * leaves it, if enough others are on the player), a
  * patrol car makes up the numbers when a chase is short of cars and none is
- * near enough to be called (PoliceDispatchSystem), and a
+ * near enough to be called, and a
  * wrecked one stays where it stopped until nobody looks, then is back on
- * patrol, repaired. Runs before PolicePursuitSystem.
+ * patrol, repaired. Which of them is BackupDesk's. Runs before PolicePursuitSystem.
  */
 export class PoliceRecoverySystem extends System {
   public readonly name = 'PoliceRecoverySystem';
   private waitSec = 0;
   /** How many of an escape's cops are still to be put near the player. */
   private toCome = 0;
-  /** How many cars are still to be put near a player who is about to be hunted, and whether that has begun. */
-  private toHunt = 0;
-  private huntNear = false;
   private readonly streets: UnseenStreets;
 
   constructor(private readonly police: PolicePursuitSystem) {
@@ -60,22 +57,15 @@ export class PoliceRecoverySystem extends System {
     const { position: at, velocity } = world.requireComponent(players[0], PlayerVehicleComponent).vehicle;
     this.waitSec = Math.max(0, this.waitSec - ctx.dt);
     const { police } = this;
+    const { backup } = police.control;
     const { catchUp, wreck } = police.tuning;
-    // They only catch up with a player one of them sees, and an escape is a matter of outrunning them.
     const escape = police.escapeNow(world);
-    const mayCatchUp = police.enabled && police.anyChasing && !police.searching && !escape && !police.arresting;
 
     const cops = world.query(PoliceBrainComponent, KinematicBodyComponent, ActiveComponent);
     if (!escape) this.toCome = 0;
     else if (this.waitSec === 0) this.bringOne(world, city, cops, escape, at, velocity);
     this.bringHunters(world, city, cops, at, velocity);
-    let onIt = 0;
-    const enough = police.wantedCars;
-    const near = cops.filter((id) => {
-      if (!world.requireComponent(id, PoliceBrainComponent).chasing) return false;
-      const { position } = world.requireComponent(id, KinematicBodyComponent).body;
-      return Math.hypot(position.x - at.x, position.z - at.z) <= catchUp.fromM;
-    }).length;
+    backup.count(world, cops, at, police.enabled && !escape);
     let idle = -1;
     for (const id of cops) {
       const brain = world.requireComponent(id, PoliceBrainComponent);
@@ -102,24 +92,15 @@ export class PoliceRecoverySystem extends System {
         this.streets.place(kin, spot, 0);
         continue;
       }
-      if (brain.chasing) onIt++;
-      else if (!brain.roadblock && !brain.reserve && idle < 0 && !this.streets.seen(city, at, body.position)) idle = id;
-      brain.behindSec = mayCatchUp && brain.chasing && !brain.roadblock && dist > catchUp.fromM ? brain.behindSec + ctx.dt : 0;
-      if (brain.behindSec < catchUp.afterSec || this.waitSec > 0 || this.streets.seen(city, at, body.position)) continue;
-      if (near >= enough) {
-        // The others manage without it.
-        police.control.endChase(world, id, 'enough');
-        brain.heatTimer = 0;
-        brain.behindSec = 0;
-        onIt--;
-        continue;
-      }
+      if (!brain.chasing && !brain.roadblock && !brain.reserve && idle < 0 && !this.streets.seen(city, at, body.position)) idle = id;
+      if (!backup.isBehind(brain, dist, ctx.dt) || this.waitSec > 0 || this.streets.seen(city, at, body.position)) continue;
+      if (backup.isSpare(world, id)) continue;
       const spot = this.spot(world, city, at, velocity, catchUp.minM, catchUp.maxM);
       if (!spot) continue;
       this.join(world, id, spot);
     }
 
-    if (!mayCatchUp || !police.shortOfCars || onIt >= enough || idle < 0 || this.waitSec > 0) return;
+    if (!backup.needsMore() || idle < 0 || this.waitSec > 0) return;
     const spot = this.spot(world, city, at, velocity, catchUp.minM, catchUp.maxM);
     if (!spot) return;
     this.join(world, idle, spot);
@@ -128,32 +109,16 @@ export class PoliceRecoverySystem extends System {
   /** Just before a hunt begins its cars are put on streets near the player, one a step. */
   private bringHunters(world: ECSWorld, city: CitySim, cops: readonly EntityId[], at: Vec3, velocity: Vec3): void {
     const { police } = this;
-    const { cars, bringSec, startM, speedMs } = police.tuning.hunt;
-    const { huntInSec } = police.state.step;
-    const soon = huntInSec <= bringSec;
-    if (soon && !this.huntNear) this.toHunt = cars;
-    this.huntNear = soon;
-    if (!soon || police.anyChasing) this.toHunt = 0;
-    if (this.toHunt === 0 || this.waitSec > 0) return;
-    const [minM, maxM] = startM;
-    const near = (id: EntityId) => {
-      const { position } = world.requireComponent(id, KinematicBodyComponent).body;
-      return Math.hypot(position.x - at.x, position.z - at.z) <= maxM;
-    };
-    const free = cops.filter((id) => {
-      const { wrecked, roadblock, reserve } = world.requireComponent(id, PoliceBrainComponent);
-      return !wrecked && !roadblock && !reserve && world.requireComponent(id, ActiveComponent).active;
-    });
-    const id = free.filter(near).length >= cars ? undefined : free.find((c) => !near(c) && !this.streets.seen(city, at, world.requireComponent(c, KinematicBodyComponent).body.position));
-    if (id === undefined) {
-      this.toHunt = 0;
-      return;
-    }
+    const { backup } = police.control;
+    if (!backup.huntIsShort() || this.waitSec > 0) return;
+    const { startM: [minM, maxM], speedMs } = police.tuning.hunt;
+    const id = backup.nextHunter(world, cops, at, (c) => this.streets.seen(city, at, world.requireComponent(c, KinematicBodyComponent).body.position));
+    if (id === undefined) return;
     const spot = this.spot(world, city, at, velocity, minM, maxM);
     if (!spot) return;
     world.requireComponent(id, PoliceBrainComponent).offRoute = true;
     this.streets.place(world.requireComponent(id, KinematicBodyComponent), spot, speedMs);
-    this.toHunt--;
+    backup.hunterCame();
   }
 
   /**
@@ -162,21 +127,17 @@ export class PoliceRecoverySystem extends System {
    * those left behind are brought again.
    */
   private bringOne(world: ECSWorld, city: CitySim, cops: readonly EntityId[], escape: { copCount: number; toldSec: number }, at: Vec3, velocity: Vec3): void {
-    const { hiddenSec, onRoad } = this.police.tuning.escape;
-    const away = (id: EntityId) => {
-      const { position } = world.requireComponent(id, KinematicBodyComponent).body;
-      return Math.hypot(position.x - at.x, position.z - at.z);
-    };
+    const { control: { backup }, tuning: { escape: { onRoad } } } = this.police;
+    const seen = (c: EntityId) => this.streets.seen(city, at, world.requireComponent(c, KinematicBodyComponent).body.position);
     const first = this.toCome > 0;
-    const id = first ? cops[this.toCome - 1] : escape.toldSec > 0 ? cops.slice(0, escape.copCount).find((c) => away(c) > onRoad.maxM && !this.streets.seen(city, at, world.requireComponent(c, KinematicBodyComponent).body.position)) : undefined;
+    const id = backup.nextForEscape(world, cops, escape, this.toCome, at, seen);
     if (id === undefined) return;
     const brain = world.requireComponent(id, PoliceBrainComponent);
     const kin = world.requireComponent(id, KinematicBodyComponent);
-    const { position } = kin.body;
     const there = world.requireComponent(id, ActiveComponent).active && !brain.wrecked;
-    if (!there || (away(id) > onRoad.maxM && !this.streets.seen(city, at, position))) {
+    if (!there || (backup.isTooFar(world, id, at) && !seen(id))) {
       // A wreck in view stays one.
-      const spot = brain.wrecked && this.streets.seen(city, at, position) ? null : this.spot(world, city, at, velocity, onRoad.minM, onRoad.maxM);
+      const spot = brain.wrecked && seen(id) ? null : this.spot(world, city, at, velocity, onRoad.minM, onRoad.maxM);
       if (!spot) {
         this.waitSec = RETRY_SEC;
         return;
@@ -189,8 +150,7 @@ export class PoliceRecoverySystem extends System {
       this.join(world, id, spot, 'escape', onRoad.speedMs);
       this.waitSec = onRoad.nextSec;
     }
-    this.police.control.order(world, id, 'chase', 'escape');
-    brain.heatTimer = hiddenSec;
+    backup.joinEscape(world, id);
     if (first) this.toCome--;
   }
 

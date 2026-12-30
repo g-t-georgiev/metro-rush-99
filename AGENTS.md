@@ -626,7 +626,7 @@ skill says something else, these rules win:
   `notice.overLimitMs` over the road's own limit, see `speedLimitAt`, or driving
   into something) or from being hit, wherever it stands (not from what it sees within
   `notice.afterEventSec` of the end of an event, as the player is still fast from the finish); once one is on,
-  every cop who sees the player joins. `PoliceDispatchSystem` calls the nearest
+  every cop who sees the player joins. `CallDesk` calls the nearest
   free cars, from further off the longer it lasts and more of them while nobody
   gets near (`dispatch`). Free cops cruise or wait at the kerb, clear of the lane
   (`PoliceStandbySystem`, `standby`). A rewind (`rewindBuffer.ts` in
@@ -654,6 +654,10 @@ skill says something else, these rules win:
   `roadblock` and `hunting` are read from it. Each order that changes something goes out as a `PoliceOrderEvent`, with the
   unit's number, the reason and the places (position and road node); what is told back is a `PoliceReportEvent`.
   Tests that need a cop with a job use `tests/policeJobs.ts`.
+  Who goes is decided by its desks (`ecs/police/desks/`), one per question: `CallDesk` (more cars for a chase),
+  `SpecialDesk`, `BlockDesk` (who stands in a roadblock and when they leave), `SearchDesk`, `CurbDesk` and `BackupDesk`
+  (who is brought near, or is not needed any more). The systems only see to it: they find places, put cars there unseen and drive them. A new
+  choice of units goes in a desk, never in a system.
   What the player hears of the police radio is made from these alone:
   `PoliceRadioSystem` picks one (`PoliceRadioEvent`), `src/game/policeRadio.ts` words it
   as seen from the player's car, `PoliceRadioNotice` shows it.

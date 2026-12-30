@@ -22,7 +22,7 @@ function setup() {
   const world = new ECSWorld();
   const state = new PoliceState();
   state.step.player = { position: vec3.create() } as RaycastVehicle;
-  const control = new PoliceControlRoom();
+  const control = new PoliceControlRoom(state);
   world.addFixedSystem(new PoliceReportSystem(state, control)).addFixedSystem(new PoliceRadioSystem(state, control));
   const cop = world.createEntity();
   const body: AgentPhysicsBody = { position: vec3.create(), velocity: vec3.create(), mass: 1400, radius: 1.7, stunTimer: 0, headingRad: 0 };

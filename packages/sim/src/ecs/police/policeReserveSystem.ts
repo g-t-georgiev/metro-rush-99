@@ -1,4 +1,3 @@
-import { atHeat } from '@metro/content';
 import { ECSWorld, EntityId, System, SystemContext } from '@metro/shared';
 import type { CitySim } from '../../game/citySim';
 import { ActiveComponent, KinematicBodyComponent, PlayerVehicleComponent, PoliceBrainComponent } from '../components';
@@ -12,7 +11,7 @@ const RETRY_SEC = 1;
 
 /**
  * The special police cars, heavier or faster than the rest, which only a hot
- * chase brings out (`reserve` in the police tuning). They wait switched off,
+ * chase brings out (`reserve` in the police tuning; which and when is SpecialDesk's). They wait switched off,
  * join the chase from streets nearby and go again once it is over, always out
  * of the player's sight. Runs before PolicePursuitSystem.
  */
@@ -40,7 +39,7 @@ export class PoliceReserveSystem extends System {
       if (!brain.reserve) continue;
       const active = world.requireComponent(id, ActiveComponent);
       const { body, vehicle } = world.requireComponent(id, KinematicBodyComponent);
-      if (active.active && this.isDone(brain) && !this.streets.seen(city, at, body.position)) {
+      if (active.active && this.police.control.specials.isDone(brain) && !this.streets.seen(city, at, body.position)) {
         active.active = false;
         vehicle?.repairAll();
         brain.wrecked = false;
@@ -51,31 +50,15 @@ export class PoliceReserveSystem extends System {
       // A wreck counts until it is gone, or each one stopped would bring the next at once.
       else out.set(brain.reserve, (out.get(brain.reserve) ?? 0) + 1);
     }
-    if (this.waitSec === 0 && waiting.length > 0 && this.isWanted(world)) this.bringOne(world, city, players[0], waiting, out);
-  }
-
-  /** Whether one has nothing left to do here. */
-  private isDone(brain: PoliceBrainComponent): boolean {
-    if (brain.wrecked) return brain.wreckedSec >= this.police.tuning.wreck.staySec;
-    return !brain.chasing && !brain.roadblock && brain.searchTimer <= 0;
-  }
-
-  /** Only for a player whom a cop sees; how many hunt in an escape is up to its mission. */
-  private isWanted(world: ECSWorld): boolean {
     const { police } = this;
-    return police.enabled && police.anyChasing && !police.searching && !police.arresting && !police.escapeNow(world);
+    if (this.waitSec > 0 || !police.enabled) return;
+    const next = police.control.specials.next(world, waiting, out, police.escapeNow(world) !== null);
+    if (next !== undefined) this.bring(world, city, players[0], next);
   }
 
-  private bringOne(world: ECSWorld, city: CitySim, playerId: EntityId, waiting: readonly EntityId[], out: ReadonlyMap<string, number>): void {
-    const { tuning, heatLevel, state } = this.police;
+  private bring(world: ECSWorld, city: CitySim, playerId: EntityId, id: EntityId): void {
+    const { tuning, state } = this.police;
     const { catchUp, reserve } = tuning;
-    // One of each kind before the second of any.
-    const count = (w: EntityId) => out.get(world.requireComponent(w, PoliceBrainComponent).reserve) ?? 0;
-    const id = [...waiting].sort((a, b) => count(a) - count(b)).find((w) => {
-      const unit = reserveUnit(state, world.requireComponent(w, PoliceBrainComponent));
-      return unit !== undefined && (out.get(unit.prefab) ?? 0) < atHeat(unit.cars, heatLevel);
-    });
-    if (id === undefined) return;
     const { position, velocity } = world.requireComponent(playerId, PlayerVehicleComponent).vehicle;
     const { offWayDeg } = reserveUnit(state, world.requireComponent(id, PoliceBrainComponent))!;
     const spot = this.streets.spot(world, city, position, velocity, ...reserve.fromM, Math.cos((offWayDeg * Math.PI) / 180));

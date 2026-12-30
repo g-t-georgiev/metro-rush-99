@@ -9,7 +9,7 @@ import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent, Steering
 import { CityResource } from '../resources';
 import type { PoliceControlRoom } from './policeControlRoom';
 import { PoliceDriving } from './policeDriving';
-import { PoliceState, replan } from './policeState';
+import { PoliceState } from './policeState';
 
 /** Bits of ground looked at in each step for dead ends: a count, not a time, so that every run goes alike. */
 const LOOKS_PER_STEP = 8;
@@ -20,7 +20,7 @@ const CORNER_M = 5;
 
 /**
  * Looks for a player who hides, where the mission orders it: every so often
- * somebody reports them, roughly, and the nearest free cars search the streets
+ * somebody reports them, roughly, and those SearchDesk sends search the streets
  * round that place, and look into the dead ends and yards there. Whoever sees
  * them gives chase; after it the search goes on from where they were last seen.
  */
@@ -48,7 +48,7 @@ export class PoliceHuntSystem extends System {
     const chasing = s.chaseCandidates.length > 0;
     // Those on a chase know where the player is, and call whom they need.
     if (!hunt || chasing) {
-      for (const id of cops) this.callOff(world, id);
+      for (const id of cops) this.control.searches.callOff(world, id);
       this.wasChasing = hunt && chasing;
       this.tipSec = 0;
       this.finding = null;
@@ -73,19 +73,11 @@ export class PoliceHuntSystem extends System {
     }
   }
 
-  private callOff(world: ECSWorld, id: EntityId): void {
-    const p = world.requireComponent(id, PoliceBrainComponent);
-    if (!p.hunting) return;
-    this.control.order(world, id, 'patrol', 'called-off');
-    p.lookIn = [];
-    p.offRoute = true;
-  }
-
-  /** A new report, and the cars that look into it: the nearest free ones. */
+  /** A new report, for SearchDesk to send cars there. */
   private report(world: ECSWorld, city: CitySim): void {
     const { state: s, tip } = this;
-    const { cops, player } = s.step;
-    const { cars, tipSec, tipOffM, areaM, deadEnd } = s.tuning.hunt;
+    const { player } = s.step;
+    const { tipSec, tipOffM, areaM, deadEnd } = s.tuning.hunt;
     if (this.wasChasing) Object.assign(tip, { x: s.seenX, y: s.seenY, z: s.seenZ });
     else {
       const angle = this.random() * Math.PI * 2;
@@ -95,28 +87,7 @@ export class PoliceHuntSystem extends System {
     this.tipSec = tipSec;
     this.deadEnds = [];
     this.finding = findWaysIn(city, { x: tip.x, z: tip.z }, areaM, deadEnd);
-    this.control.report(world, 'tip', tip);
-
-    const distance = (id: EntityId) => {
-      const { position } = world.requireComponent(id, KinematicBodyComponent).body;
-      return Math.hypot(position.x - tip.x, position.z - tip.z);
-    };
-    const free = cops.filter((id) => {
-      const p = world.requireComponent(id, PoliceBrainComponent);
-      return world.requireComponent(id, ActiveComponent).active && !p.wrecked && !p.roadblock;
-    });
-    const sent = new Set(free.sort((a, b) => distance(a) - distance(b)).slice(0, cars));
-    for (const id of cops) {
-      const p = world.requireComponent(id, PoliceBrainComponent);
-      if (!sent.has(id)) {
-        this.callOff(world, id);
-        continue;
-      }
-      this.control.order(world, id, 'search', 'tip', tip);
-      p.searchTimer = 0;
-      p.searchLeg = 0;
-      replan(p);
-    }
+    this.control.searches.send(world, tip);
   }
 
   /** Drives one car to a junction or a dead end near the reported place, then to another. */
@@ -124,7 +95,7 @@ export class PoliceHuntSystem extends System {
     const { state: s } = this;
     const steer = world.requireComponent(id, SteeringComponent);
     if (p.wrecked || !world.requireComponent(id, ActiveComponent).active) {
-      this.callOff(world, id);
+      this.control.searches.callOff(world, id);
       steer.stop();
       return;
     }
