@@ -42,7 +42,8 @@ import type { Steps } from '@metro/sim/engine/steps';
 import { Camera, TransformNode } from '@metro/sim/engine/scene';
 import type { ProceduralTextureSet } from '../engine/textures';
 import { GpuTimer } from '../engine/gpuTimer';
-import { FixedTimestepLoop } from '../engine/time';
+import { FIXED_DT, FixedTimestepLoop } from '../engine/time';
+import { CATCH_UP } from './content/catchUp';
 import type { GameEvents } from './events/gameEvents';
 import { RealtimeClient } from '../network/RealtimeClient';
 import { NetSessionParams, openRoomId, readNetSessionParams } from '../network/sessionParams';
@@ -749,7 +750,7 @@ export class GameWorld {
       this.onlineRace.update(status.race, status.localPeerId),
     );
 
-    this.loop = new FixedTimestepLoop(this.step, this.draw);
+    this.loop = new FixedTimestepLoop(this.step, this.draw, CATCH_UP, () => this.canPause);
   }
 
   /** Ready (or not) for the room's online race; picks the current race, or the city's first, if no race is chosen yet. */
@@ -1933,6 +1934,43 @@ export class GameWorld {
     return rosterOfClass(carClass).find((v) => this.isVehicleUnlocked(v.id));
   }
 
+  /**
+   * The world's first moments, before anybody sees it: the first steps
+   * take many times as long as later ones, as everybody plans their way and
+   * the browser has not compiled the code yet.
+   */
+  public *firstSteps(): Steps<void> {
+    const { firstSteps } = CATCH_UP;
+    for (let i = 0; i < firstSteps; i++) {
+      yield { part: 'drivers', done: (i / firstSteps) * 0.9 };
+      this.tellWhatIsSeen();
+      this.sim.step(FIXED_DT);
+    }
+    // There is nothing to go back to.
+    this.sim.rewind.clear();
+  }
+
+  /** What the player sees, for the world to move nobody in or out of it. */
+  private tellWhatIsSeen(): void {
+    const camView = this.camera;
+    const fdx = camView.target.x - camView.position.x;
+    const fdz = camView.target.z - camView.position.z;
+    const flen = Math.hypot(fdx, fdz) || 1;
+    const halfFovRad = ((camView.fovDeg * Math.PI) / 180) * 0.55;
+    this.sim.setBubbleView(
+      {
+        camX: camView.position.x,
+        camZ: camView.position.z,
+        fwdX: fdx / flen,
+        fwdZ: fdz / flen,
+        cosHalfFov: Math.cos(halfFovRad),
+        fogRangeM: this.renderer.fog.far || 520,
+      },
+      this.settings.get().timeOfDay,
+      clamp(this.lastFps / 58, 0.4, 1.0),
+    );
+  }
+
   /** Makes the cars the player would be given for this city's class races, so that no race does at its start. */
   public *prepareClassCars(): Steps<void> {
     for (const carClass of new Set(this.missions.list().map((m) => m.carClass))) {
@@ -2158,23 +2196,7 @@ export class GameWorld {
       }
     }
 
-    const camView = this.camera;
-    const fdx = camView.target.x - camView.position.x;
-    const fdz = camView.target.z - camView.position.z;
-    const flen = Math.hypot(fdx, fdz) || 1;
-    const halfFovRad = ((camView.fovDeg * Math.PI) / 180) * 0.55;
-    this.sim.setBubbleView(
-      {
-        camX: camView.position.x,
-        camZ: camView.position.z,
-        fwdX: fdx / flen,
-        fwdZ: fdz / flen,
-        cosHalfFov: Math.cos(halfFovRad),
-        fogRangeM: this.renderer.fog.far || 520,
-      },
-      this.settings.get().timeOfDay,
-      clamp(this.lastFps / 58, 0.4, 1.0),
-    );
+    this.tellWhatIsSeen();
 
     this.sim.replayHeadlightsOn = this.renderer.headlightPower > 0.05;
     this.sim.roamers.mayRaceEachOther = !this.prediction && this.realtime.alone;

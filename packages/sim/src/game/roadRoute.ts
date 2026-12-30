@@ -3,6 +3,7 @@ import { AGENT_STEP_HEIGHT, boxLocalPoint, StaticBoxCollider, StaticCollider } f
 import { BoxGrid } from './boxGrid';
 import type { CityRoadGraph, CityRoadNode } from './cityBake';
 import { type CityRoadEdge, distanceToEdge, edgeHeightAt } from './roadNetwork';
+import { lookAtRoadsNear, OpenJunctions } from './roadSearch';
 
 export interface RoutePoint {
   x: number;
@@ -136,36 +137,24 @@ function searchRoads(graph: CityRoadGraph, starts: readonly RouteEnd[], goals: r
   };
   const gScore = new Map<number, number>();
   const cameFrom = new Map<number, number>();
-  const open = new Set<number>();
-  const fScore = new Map<number, number>();
+  const open = new OpenJunctions(nodes.length);
   for (const { id, cost } of starts) {
     gScore.set(id, cost);
-    fScore.set(id, cost + h(id));
-    open.add(id);
+    open.put(id, cost + h(id));
   }
   /** The best goal reached so far, and what the whole way there costs. */
   let reached = -1;
   let reachedCost = Infinity;
 
-  while (open.size > 0) {
-    // The grid has a few dozen nodes, so a linear scan beats a heap here.
-    let current = -1;
-    let currentF = Infinity;
-    for (const id of open) {
-      const f = fScore.get(id) ?? Infinity;
-      if (f < currentF) {
-        currentF = f;
-        current = id;
-      }
-    }
-    if (currentF >= reachedCost) break;
+  for (let first = open.take(); first; first = open.take()) {
+    const { id: current, f } = first;
+    if (f >= reachedCost) break;
     const goal = goals.find((g) => g.id === current);
     if (goal && gScore.get(current)! + goal.cost < reachedCost) {
       reached = current;
       reachedCost = gScore.get(current)! + goal.cost;
       if (goals.length === 1) break;
     }
-    open.delete(current);
     const node = nodes[current];
     for (const next of node.neighbors) {
       const n = nodes[next];
@@ -175,8 +164,7 @@ function searchRoads(graph: CityRoadGraph, starts: readonly RouteEnd[], goals: r
       if (g < (gScore.get(next) ?? Infinity)) {
         cameFrom.set(next, current);
         gScore.set(next, g);
-        fScore.set(next, g + h(next));
-        open.add(next);
+        open.put(next, g + h(next));
       }
     }
   }
@@ -292,20 +280,40 @@ export const RAMP_SIDE_M = 0.6;
 /** A road square to the way the car faces counts as one this much further off, so crossing a junction keeps to the road driven. */
 const CROSSWISE_M = 4;
 
+type OnRoad = Pick<GuidedCar, 'x' | 'y' | 'z'> & Partial<GuidedCar>;
+
 /** The road the car is on: the nearest at its own height, along the way it faces, if that is known, where several meet. */
-function roadUnder(graph: CityRoadGraph, car: Pick<GuidedCar, 'x' | 'y' | 'z'> & Partial<GuidedCar>, piece?: readonly number[], levelM = Infinity, clearTo?: ClearTo): CityRoadEdge | null {
+function roadUnder(graph: CityRoadGraph, car: OnRoad, piece?: readonly number[], levelM = Infinity, clearTo?: ClearTo): CityRoadEdge | null {
+  let found: { road: CityRoadEdge | null; withinM: number } = { road: null, withinM: Infinity };
+  const near: NearRoad[] = [];
+  lookAtRoadsNear(graph, car.x, car.z, (roads) => {
+    near.length = 0;
+    found = nearestOf(graph, roads, car, piece, levelM, clearTo && near);
+    return found.withinM;
+  });
+  if (!clearTo) return found.road;
+  const { nodes } = graph;
+  return (near.find(({ e, beside }) => beside === 0 || canGetOnto(nodes[e.a], nodes[e.b], car, clearTo)) ?? near[0])?.e ?? null;
+}
+
+interface NearRoad {
+  e: CityRoadEdge;
+  score: number;
+  beside: number;
+}
+
+/** The best of `roads` for `roadUnder`, and how near another would have to be to change that. With `near` the best few go in there instead, to be looked at more closely, as that takes time. */
+function nearestOf(graph: CityRoadGraph, roads: readonly CityRoadEdge[], car: OnRoad, piece: readonly number[] | undefined, levelM: number, near?: NearRoad[]): { road: CityRoadEdge | null; withinM: number } {
   const { nodes } = graph;
   const { facingX = 0, facingZ = 0 } = car;
   const facing = Math.hypot(facingX, facingZ);
   let best: CityRoadEdge | null = null;
   let bestScore = Infinity;
-  // With `clearTo` the nearest few are kept and looked at more closely: that takes time.
-  const near: { e: CityRoadEdge; score: number; beside: number }[] = [];
-  for (const e of graph.edges ?? []) {
+  for (const e of roads) {
     // Across the ground there is no way up or down.
     if (piece && (piece[e.a] !== 0 || Math.abs(edgeHeightAt(nodes, e, car.x, car.z) - car.y) > ACROSS_GROUND_M)) continue;
     const beside = Math.max(0, distanceToEdge(nodes, e, car.x, car.z) - e.halfWidth);
-    if (beside >= (clearTo ? (near[ONTO_TRIES - 1]?.score ?? Infinity) : bestScore)) continue;
+    if (beside >= (near ? (near[ONTO_TRIES - 1]?.score ?? Infinity) : bestScore)) continue;
     const [a, b] = [nodes[e.a], nodes[e.b]];
     if (a.neighbors.length === 0 && b.neighbors.length === 0) continue; // closed at both ends
     const along = facing > 0 ? Math.abs((b.x - a.x) * facingX + (b.z - a.z) * facingZ) / ((Math.hypot(b.x - a.x, b.z - a.z) || 1) * facing) : 1;
@@ -313,7 +321,7 @@ function roadUnder(graph: CityRoadGraph, car: Pick<GuidedCar, 'x' | 'y' | 'z'> &
     // Beside a ramp there is no way up its side.
     if (apart > (beside > 0 ? Math.min(levelM, RAMP_SIDE_M) : levelM) && levelM < Infinity) continue;
     const score = beside + apart * OTHER_LEVEL_WEIGHT + (1 - along) * CROSSWISE_M;
-    if (clearTo) {
+    if (near) {
       const at = near.findIndex((n) => n.score > score);
       if (at >= 0 || near.length < ONTO_TRIES) near.splice(at < 0 ? near.length : at, 0, { e, score, beside });
       if (near.length > ONTO_TRIES) near.pop();
@@ -322,8 +330,7 @@ function roadUnder(graph: CityRoadGraph, car: Pick<GuidedCar, 'x' | 'y' | 'z'> &
       best = e;
     }
   }
-  if (!clearTo) return best;
-  return (near.find(({ e, beside }) => beside === 0 || canGetOnto(nodes[e.a], nodes[e.b], car, clearTo)) ?? near[0])?.e ?? null;
+  return { road: best, withinM: near ? (near[ONTO_TRIES - 1]?.score ?? Infinity) : bestScore };
 }
 
 /** Whether there is a clear way onto the road from `a` to `b`: to the nearest place on it, or one a little to either side of that. */

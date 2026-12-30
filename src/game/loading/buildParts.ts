@@ -17,7 +17,8 @@ export const BUILD_PARTS = {
   blocks: { weight: 30, line: 'Putting up the buildings' },
   dressing: { weight: 70, line: 'Planting the trees' },
   lamps: { weight: 140, line: 'Putting up the street lamps' },
-  picture: { weight: 80, line: 'Ready to roll' },
+  picture: { weight: 80, line: 'Waking up the drivers' },
+  drivers: { weight: 260, line: 'Ready to roll' },
 } as const satisfies Record<string, { weight: number; line: string }>;
 
 export const BUILD_WEIGHTS: Readonly<Record<string, number>> = Object.fromEntries(Object.entries(BUILD_PARTS).map(([part, { weight }]) => [part, weight]));

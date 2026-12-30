@@ -2,6 +2,7 @@
 import type { ContentFile } from '@metro/content';
 import c_catalog_announcer_default from '../../../../../content/catalog/announcer/default.json';
 import c_catalog_boost_default from '../../../../../content/catalog/boost/default.json';
+import c_catalog_catchUp_default from '../../../../../content/catalog/catchUp/default.json';
 import c_catalog_characters_closer from '../../../../../content/catalog/characters/closer.json';
 import c_catalog_characters_hothead from '../../../../../content/catalog/characters/hothead.json';
 import c_catalog_characters_precise from '../../../../../content/catalog/characters/precise.json';
@@ -142,6 +143,7 @@ import c_themes_metro_1999 from '../../../../../content/themes/metro-1999.json';
 export const CONTENT_FILES: readonly ContentFile[] = [
   { source: 'catalog/announcer/default.json', data: c_catalog_announcer_default },
   { source: 'catalog/boost/default.json', data: c_catalog_boost_default },
+  { source: 'catalog/catchUp/default.json', data: c_catalog_catchUp_default },
   { source: 'catalog/characters/closer.json', data: c_catalog_characters_closer },
   { source: 'catalog/characters/hothead.json', data: c_catalog_characters_hothead },
   { source: 'catalog/characters/precise.json', data: c_catalog_characters_precise },

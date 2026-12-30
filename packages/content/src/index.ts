@@ -24,6 +24,7 @@ export * from './schemas/drawDistance';
 export * from './schemas/gateLook';
 export * from './schemas/raceChoices';
 export * from './schemas/hudTuning';
+export * from './schemas/catchUp';
 export * from './schemas/replayRules';
 export * from './schemas/boostLook';
 export * from './schemas/glanceLook';

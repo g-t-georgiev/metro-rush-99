@@ -23,6 +23,7 @@ import { CarLamps } from './schemas/carLamps';
 import { DrawDistance } from './schemas/drawDistance';
 import { GateLook } from './schemas/gateLook';
 import { HudTuning } from './schemas/hudTuning';
+import { CatchUp } from './schemas/catchUp';
 import { PoliceRadio } from './schemas/policeRadio';
 import { ReplayRules } from './schemas/replayRules';
 import { Announcer } from './schemas/announcer';
@@ -56,6 +57,7 @@ export const CONTENT_SCHEMAS = {
   [ContentFormat.GateLook]: GateLook,
   [ContentFormat.DrawDistance]: DrawDistance,
   [ContentFormat.HudTuning]: HudTuning,
+  [ContentFormat.CatchUp]: CatchUp,
   [ContentFormat.ReplayRules]: ReplayRules,
   [ContentFormat.PoliceRadio]: PoliceRadio,
   [ContentFormat.BoostLook]: BoostLook,

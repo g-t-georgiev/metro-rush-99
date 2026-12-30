@@ -272,6 +272,10 @@ skill says something else, these rules win:
   behind the loading screen: add a new material or blend state to its card.
   What a race needs at its start is made there too: the rivals' lines (`Simulation.prepareRaces`, `RivalLines`; one
   worked out at the start is the same) and the cars for class races (`GameWorld.prepareClassCars`).
+  The world's first steps are run there as well (`GameWorld.firstSteps`; `firstSteps` in the catch-up numbers), as the first steps take many times as long as
+  later ones. While playing, a frame stops catching up once its steps took far longer than usual on that device (`CatchUpLimit` in
+  `engine/time.ts`, numbers in `content/catalog/catchUp/default.json`, format `metro-rush/catch-up`): after a slow moment the game
+  runs slower for a bit, and does not freeze. Never with others in the room, who share the clock.
   `ui/LoadingScreen.tsx` shows the bar (after 150 ms on a rebuild) and, if a
   step throws, the error with a Reload button.
 - `packages/sim` (`@metro/sim`) — the game with no presentation:
@@ -566,6 +570,8 @@ skill says something else, these rules win:
   the standing sway.
   Distances in code that thinks for drivers, police and people are `flatLength(x, z)` (`engine/math.ts`), as `Math.hypot` is five times
   as slow. The player's car, race gates and the bake keep `Math.hypot`: the two differ in the last digit, and recorded runs are checked.
+  Ways by road are found with `game/roadSearch.ts`: `OpenJunctions` for the search, `lookAtRoadsNear` for the road under a car.
+  Never go through all roads or junctions of a city in a step: one such look takes milliseconds on a phone.
   Quicker code for people or traffic must not change what anybody does: `bun run drive:fingerprint` before and after, on one
   computer, has to print the same lines. A quick look may only rule out what the full one would (`tests/quickLooks.test.ts`).
   `packages/sim/src/ecs/pedestrians/` has one class per job (hazards, reflexes, fear,
