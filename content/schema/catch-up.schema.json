@@ -18,6 +18,12 @@
       "maxLength": 64,
       "pattern": "^[a-z0-9][a-z0-9_.-]*$"
     },
+    "firstSteps": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 120,
+      "description": "so many steps of a new world are done behind the loading screen, as the first ones are the slowest; more make loading longer"
+    },
     "maxSteps": {
       "type": "integer",
       "minimum": 6,
@@ -47,6 +53,7 @@
     "format",
     "version",
     "id",
+    "firstSteps",
     "maxSteps",
     "leastMs",
     "timesUsual",

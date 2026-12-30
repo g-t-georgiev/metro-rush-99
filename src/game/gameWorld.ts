@@ -155,8 +155,6 @@ export interface GameSessionState {
 
 /** Crashes between AI cars are heard within this many metres of the camera. */
 const AGENT_CRASH_HEARING_M = 90;
-/** So many steps of a new world are done behind the loading screen. */
-const FIRST_STEPS = 30;
 /** The HUD's state comes many times a second; a longer gap was a pause, s. */
 const ANNOUNCER_LOOK_SEC = 0.25;
 
@@ -1937,13 +1935,14 @@ export class GameWorld {
   }
 
   /**
-   * The world's first half second, before anybody sees it: the first steps
+   * The world's first moments, before anybody sees it: the first steps
    * take many times as long as later ones, as everybody plans their way and
    * the browser has not compiled the code yet.
    */
   public *firstSteps(): Steps<void> {
-    for (let i = 0; i < FIRST_STEPS; i++) {
-      yield { part: 'drivers', done: (i / FIRST_STEPS) * 0.9 };
+    const { firstSteps } = CATCH_UP;
+    for (let i = 0; i < firstSteps; i++) {
+      yield { part: 'drivers', done: (i / firstSteps) * 0.9 };
       this.tellWhatIsSeen();
       this.sim.step(FIXED_DT);
     }
