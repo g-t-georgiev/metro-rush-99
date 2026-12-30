@@ -533,6 +533,11 @@ describe('Phase 8 — Dynamic Multi-RPM Engine Audio, Overrun & Per-Wheel Acoust
       },
     });
 
+    // Several steps may run for one picture: the mixer hears of the last one only, once told to.
+    const wet = ctx.gains.map((g) => g.gain.value);
+    audio.applyMix();
+    expect(ctx.gains.map((g) => g.gain.value)).not.toEqual(wet);
+
     const snap1 = audio.getDspSnapshot();
     expect(snap1).not.toBeNull();
     expect(snap1!.acoustics.kind).toBe('tunnel');

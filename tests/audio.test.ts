@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { buildCatalog, ContentFormat, parseContent, SoundDefinition } from '@metro/content';
 import { AudioEngine, idleDrive, SoundCue, tyreLevels } from '../src/engine/audio';
+import { MusicPlayer } from '../src/engine/music';
 import { envelopeLength, mapBinding, SILENT_GAIN, SoundPlayer } from '../src/engine/soundPlayer';
 import { PEOPLE_TUNING } from '@metro/sim/game/content/peopleTuning';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
@@ -43,6 +44,7 @@ class FakeGain extends FakeNode {
   gain = new FakeParam(1);
 }
 class FakeSource extends FakeNode {
+  onended: (() => void) | null = null;
   started: number | null = null;
   stopped: number | null = null;
   start(t = 0) {
@@ -180,6 +182,39 @@ describe('sound content', () => {
 });
 
 describe('sound player', () => {
+  test('nothing of a sound or a note stays wired in once it is over', () => {
+    const wired = (ctx: FakeContext) => [...ctx.gains, ...ctx.oscs, ...ctx.buffers, ...ctx.filters, ...ctx.panners].filter((n) => n.outputs.length > 0).length;
+    const endAll = (ctx: FakeContext) => {
+      for (const source of [...ctx.oscs, ...ctx.buffers]) source.onended?.();
+    };
+    for (const def of GAME_CONTENT.all(ContentFormat.Sound)) {
+      const ctx = new FakeContext();
+      const player = new SoundPlayer(ctx as unknown as AudioContext, () => ctx.destination as unknown as AudioNode);
+      const handle = player.play(def, { position: { x: 1, y: 0, z: 2 } });
+      if (!handle) continue;
+      const sources = [...ctx.oscs, ...ctx.buffers];
+      // Still heard while any of its voices goes on.
+      for (const source of sources.slice(1)) source.onended?.();
+      expect([def.id, ctx.panners[0].outputs.length]).toEqual([def.id, 1]);
+      sources[0].onended?.();
+      expect([def.id, wired(ctx)]).toEqual([def.id, 0]);
+    }
+    for (const station of GAME_CONTENT.all(ContentFormat.Station)) {
+      const ctx = new FakeContext();
+      const music = new MusicPlayer(ctx as unknown as AudioContext, ctx.destination as unknown as AudioNode, () => 0.5);
+      music.setIntensity(1);
+      music.setStation(station);
+      const before = wired(ctx);
+      for (let i = 0; i < 300; i++) {
+        ctx.currentTime += 1 / 30;
+        music.update();
+      }
+      expect(wired(ctx)).toBeGreaterThan(before + 20);
+      endAll(ctx);
+      expect([station.id, wired(ctx)]).toEqual([station.id, before]);
+    }
+  });
+
   test('bindings clamp, map linearly or exponentially', () => {
     expect(mapBinding(0.5, [0, 1], [52, 227])).toBe(139.5);
     expect(mapBinding(2, [0, 1], [52, 227])).toBe(227);

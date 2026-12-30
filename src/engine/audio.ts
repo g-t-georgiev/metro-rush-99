@@ -341,6 +341,12 @@ export class AudioEngine {
     return sound ? this.player.play(sound, options) : null;
   }
 
+  /** Sets the mixer to the last `update`; once a picture, as steps that run in one moment are never heard apart. */
+  public applyMix(): void {
+    const s = this.lastDspSnapshot;
+    if (s) this.dynamicGraph?.update(s.mix, s.perspective, s.acoustics, s.wheelMix);
+  }
+
   /** Feeds the player's car into its loops; call every step. */
   public update(drive: DriveSound): void {
     if (!this.initialized) return;
@@ -408,7 +414,6 @@ export class AudioEngine {
       wheelMix.panBias = 0;
     }
 
-    this.dynamicGraph?.update(mix, perspective, acoustics, wheelMix);
     this.lastDspSnapshot = {
       mix,
       perspective,
