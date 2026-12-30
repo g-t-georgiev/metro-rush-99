@@ -225,7 +225,7 @@ export class TrafficAISystem extends System {
   private readonly crossers: PersonOnRoad[] = [];
   private readonly reservations = new IntersectionReservationTable();
   private edgeLookupFor: readonly CityRoadEdge[] | undefined;
-  private edgeLookup = new Map<string, CityRoadEdge>();
+  private edgeLookup = new Map<number, CityRoadEdge>();
 
   private readonly exits = new TownExits();
   private readonly trips = new TripPlanner();
@@ -233,7 +233,7 @@ export class TrafficAISystem extends System {
   private readonly placed: Array<{ x: number; z: number }> = [];
   /** Which road nodes the player can see, worked out once per step: every car looking for a place asks about the same ones. */
   private readonly nodeSeen = new Map<number, boolean>();
-  /** Which nodes lie in the ring last asked about, for one step. */
+  /** Which nodes lie in the ring last asked about, for one step: 0 not looked at yet, 1 in it, 2 not. */
   private readonly ring = { of: null as CitySim['roadGraph']['nodes'] | null, minR: 0, maxR: 0, x: 0, z: 0, nodes: new Uint8Array() };
   private lastStats = { activeTraffic: 0, innerTraffic: 0, promotedPhysics: 0, targetQuota: 0 };
 
@@ -276,19 +276,25 @@ export class TrafficAISystem extends System {
     const inRing = this.ring;
     // Every car that waits for a place this step asks about the same ring.
     if (inRing.of !== nodes || inRing.minR !== minR || inRing.maxR !== maxR || inRing.x !== x || inRing.z !== z) {
-      inRing.nodes = Uint8Array.from(nodes, (n) => {
-        const d2 = (n.x - x) * (n.x - x) + (n.z - z) * (n.z - z);
-        return d2 >= minSq && d2 <= maxSq && isTrafficNode(n) && (n.y ?? 0) < 0.3 && trafficWays(n).some((to) => !this.exits.leadsToClosed(n.id, to)) ? 1 : 0;
-      });
+      if (inRing.nodes.length === nodes.length) inRing.nodes.fill(0);
+      else inRing.nodes = new Uint8Array(nodes.length);
       [inRing.of, inRing.minR, inRing.maxR, inRing.x, inRing.z] = [nodes, minR, maxR, x, z];
     }
+    const inIt = (n: RoadNode): boolean => {
+      const d2 = (n.x - x) * (n.x - x) + (n.z - z) * (n.z - z);
+      if (d2 < minSq || d2 > maxSq || !isTrafficNode(n) || (n.y ?? 0) >= 0.3) return false;
+      for (const to of trafficWays(n)) if (!this.exits.leadsToClosed(n.id, to)) return true;
+      return false;
+    };
     const start = Math.abs(seed) % nodes.length;
     for (let k = 0; k < nodes.length; k++) {
       const at = (start + k * 7) % nodes.length;
-      if (inRing.nodes[at] === 0) continue;
+      if (inRing.nodes[at] === 2) continue;
       const n = nodes[at];
-      if (!this.spotFree(n.x, n.z)) continue;
+      if (inRing.nodes[at] === 0) inRing.nodes[at] = inIt(n) ? 1 : 2;
+      if (inRing.nodes[at] === 2) continue;
       let seen = this.nodeSeen.get(n.id);
+      if (seen || !this.spotFree(n.x, n.z)) continue;
       if (seen === undefined) {
         seen = isSpotVisibleToPlayer(city, this.frustum, playerX, playerZ, n.x, n.z, this.losScratch);
         this.nodeSeen.set(n.id, seen);
@@ -415,8 +421,7 @@ export class TrafficAISystem extends System {
 
   /** Whether no car stands (or was just put) where another is about to be. */
   private spotFree(x: number, z: number): boolean {
-    const near = (p: { x: number; z: number }) => (p.x - x) ** 2 + (p.z - z) ** 2 < SPAWN_CLEAR_M * SPAWN_CLEAR_M;
-    return !this.obstacles.some(near) && !this.placed.some(near);
+    return !anyNear(this.obstacles, x, z) && !anyNear(this.placed, x, z);
   }
 
   /** Sends a car that has lost its road (pushed off, or down beside a ramp) along one it can reach. Gives how long it has been lost. */
@@ -704,13 +709,16 @@ export class TrafficAISystem extends System {
     const impacts = world.events.read(AgentImpactEvent);
     const honks = world.events.read(HonkEvent);
     const playerHonked = honks.some((h) => h.entity === -1);
-    this.pedPositions.length = 0;
     collectCrossers(world, ctx.dt, this.crossers);
     const pedIds = world.query(PedestrianBrainComponent);
     for (let k = 0; k < pedIds.length; k++) {
       const pPos = world.requireComponent(pedIds[k], PedestrianBrainComponent).position;
-      this.pedPositions.push({ x: pPos.x, y: pPos.y, z: pPos.z });
+      const p = (this.pedPositions[k] ??= { x: 0, y: 0, z: 0 });
+      p.x = pPos.x;
+      p.y = pPos.y;
+      p.z = pPos.z;
     }
+    this.pedPositions.length = pedIds.length;
     const playerFwd = quat.getForward(vec3.create(), player.rotation);
     const playerFootprint: CarFootprint = {
       x: player.position.x,
@@ -1237,6 +1245,11 @@ export class TrafficAISystem extends System {
       targetQuota: activeQuota,
     };
   }
+}
+
+function anyNear(things: readonly Readonly<{ x: number; z: number }>[], x: number, z: number): boolean {
+  for (const p of things) if ((p.x - x) ** 2 + (p.z - z) ** 2 < SPAWN_CLEAR_M * SPAWN_CLEAR_M) return true;
+  return false;
 }
 
 /** Snapshots every active AI vehicle (traffic, police, rivals) as a car-following obstacle, into pooled objects. */

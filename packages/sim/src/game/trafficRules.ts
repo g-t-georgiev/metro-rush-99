@@ -661,6 +661,9 @@ export const GRIDLOCK_CLEAR_SEC = STREET_RULES.jam.clearSec;
 
 /** Turning by more than about 140° is turning round (the cosine of it). */
 const TURN_ROUND_DOT = -0.77;
+/** The curve of a turn begins this far before the corner at most, m, and a driver looks for it this share of their aim earlier. */
+export const TURN_LEAD_MOST_M = 18;
+export const TURN_LOOK_SHARE = 0.6;
 
 /**
  * Computes a smooth cubic Bézier lane-center point around a junction turn from
@@ -700,10 +703,10 @@ export function sampleTurnSpline(
 
   // A circle touching both lanes meets them this far from the corner. Not for turning back: that is done at the end of the road, not before it.
   const round = dot > TURN_ROUND_DOT ? Math.min(18, radiusM * Math.sqrt((1 - dot) / (1 + dot))) : 0;
-  const lead = Math.min(18, inLen * 0.45, Math.max(8.5, halfWidth * 1.15, round));
+  const lead = Math.min(TURN_LEAD_MOST_M, inLen * 0.45, Math.max(8.5, halfWidth * 1.15, round));
   const exit = Math.min(18, outLen * 0.45, Math.max(8.5, halfWidth * 1.15, round));
   const remToJunc = inLen - distAlongIncoming;
-  if (remToJunc > lead + lookAheadM * 0.6) return null;
+  if (remToJunc > lead + lookAheadM * TURN_LOOK_SHARE) return null;
 
   // Incoming & outgoing right-hand perpendicular vectors.
   const rix = -uiz;

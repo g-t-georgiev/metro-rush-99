@@ -2,7 +2,7 @@ import { clamp } from '../engine/math';
 import type { CityRoadGraph } from './cityBake';
 import { aimSharpRight, planSharpRight } from './sharpTurn';
 import { signedTurn } from './trafficRouting';
-import { sampleTurnSpline } from './trafficRules';
+import { sampleTurnSpline, TURN_LEAD_MOST_M, TURN_LOOK_SHARE } from './trafficRules';
 
 /*
  * The curve a driver takes a turn on. Roads are drawn in short pieces, raised
@@ -68,13 +68,17 @@ function offOuterEdge({ radiusM, halfWidth, halfLength }: Readonly<CurveDriver>,
 
 /** The curve from `cur` over `at` to `nxt`, however short the pieces are that the two roads are drawn in; `toCorner` is how far before `at` the car is. */
 function curveThrough(nodes: readonly RoadNode[], cur: RoadNode, at: RoadNode, nxt: RoadNode, toCorner: number, car: Readonly<CurveDriver>): { x: number; z: number } | null {
+  const [inX, inZ, outX, outZ] = [at.x - cur.x, at.z - cur.z, nxt.x - at.x, nxt.z - at.z];
+  const right = inX * outZ - inZ * outX > 0;
+  // Most of the time a corner is still far off, and only one sharply to the right may begin that early.
+  const maybeSharp = right && inX * outX + inZ * outZ < 0;
+  if (!maybeSharp && toCorner > TURN_LEAD_MOST_M + car.carrot * TURN_LOOK_SHARE + 0.01) return null;
   const inRun = straightRun(nodes, at, cur);
-  if (car.spot && car.radiusM === 0) {
+  if (maybeSharp && car.spot && car.radiusM === 0) {
     const [come, go] = [car.roadTo(cur.id, at.id), car.roadTo(at.id, nxt.id)];
     const sharp = planSharpRight(cur, at, nxt, { ...come, runM: inRun }, { ...go, runM: straightRun(nodes, at, nxt) }, { halfWidth: car.halfWidth, circleM: car.spot.circleM });
     if (sharp) return aimSharpRight(sharp, car.spot, car.carrot);
   }
-  const right = (at.x - cur.x) * (nxt.z - at.z) - (at.z - cur.z) * (nxt.x - at.x) > 0;
   const lane = offOuterEdge(car, right, car.roadTo(cur.id, at.id));
   const swing = clamp(lane - car.halfWidth + SWING_OVER_M, 0, car.swingM);
   return sampleTurnSpline(pointToward(at, cur, inRun), at, pointToward(at, nxt, straightRun(nodes, at, nxt)), lane, car.halfRoad, inRun - toCorner, car.carrot, swing, car.radiusM, offOuterEdge(car, right, car.roadTo(at.id, nxt.id)));
