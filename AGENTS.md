@@ -564,6 +564,8 @@ skill says something else, these rules win:
   round a point: they stand facing it (`pauseSec`, `facing` on the brain) and
   shuffle a step now and then. `AgentVisualSyncSystem` adds the walk bob and
   the standing sway.
+  Distances in code that thinks for drivers, police and people are `flatLength(x, z)` (`engine/math.ts`), as `Math.hypot` is five times
+  as slow. The player's car, race gates and the bake keep `Math.hypot`: the two differ in the last digit, and recorded runs are checked.
   Quicker code for people or traffic must not change what anybody does: `bun run drive:fingerprint` before and after, on one
   computer, has to print the same lines. A quick look may only rule out what the full one would (`tests/quickLooks.test.ts`).
   `packages/sim/src/ecs/pedestrians/` has one class per job (hazards, reflexes, fear,
