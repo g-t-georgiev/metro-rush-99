@@ -8,6 +8,7 @@ import { VelocityCameraFrustum } from '../../game/trafficBubble';
 import { ActiveComponent, KinematicBodyComponent, PlayerVehicleComponent, PoliceBrainComponent, RouteFollowerComponent, SteeringComponent } from '../components';
 import { CityResource, MissionResource } from '../resources';
 import { PoliceChaseSystem } from './policeChaseSystem';
+import { PoliceControlRoom } from './policeControlRoom';
 import { PoliceDispatchSystem } from './policeDispatchSystem';
 import { PoliceDriving } from './policeDriving';
 import { PoliceHuntSystem } from './policeHuntSystem';
@@ -16,6 +17,7 @@ import { callOffHelicopter, PoliceHelicopterSystem } from './policeHelicopterSys
 import { PoliceLearnSystem } from './policeLearnSystem';
 import { PolicePatrolSystem } from './policePatrolSystem';
 import { PoliceRadioSystem } from './policeRadioSystem';
+import { PoliceReportSystem } from './policeReportSystem';
 import { PoliceSpottedSystem } from './policeSpottedSystem';
 import { liftRoadblock, PoliceRoadblockSystem } from './policeRoadblockSystem';
 import { PoliceSightSystem } from './policeSightSystem';
@@ -34,6 +36,8 @@ const BLOCK_MOVED_M = 2;
 export class PolicePursuitSystem extends System {
   public readonly name = 'PolicePursuitSystem';
   public readonly state = new PoliceState();
+  /** Gives every order a unit gets. */
+  public readonly control = new PoliceControlRoom();
   /** The player's difficulty. */
   private base: DifficultyTier = this.state.difficulty;
   /** In the order they run. */
@@ -41,22 +45,23 @@ export class PolicePursuitSystem extends System {
 
   constructor() {
     super();
-    const { state } = this;
+    const { state, control } = this;
     const driving = new PoliceDriving(state);
     this.jobs = [
-      new PoliceSightSystem(state),
-      new PoliceHelicopterSystem(state),
-      new PoliceHeatSystem(state),
+      new PoliceSightSystem(state, control),
+      new PoliceHelicopterSystem(state, control),
+      new PoliceHeatSystem(state, control),
       new PoliceLearnSystem(state),
       new PoliceSpottedSystem(state),
-      new PoliceDispatchSystem(state),
-      new PoliceRoadblockSystem(state),
+      new PoliceDispatchSystem(state, control),
+      new PoliceRoadblockSystem(state, control),
       new PoliceTeamSystem(state),
-      new PoliceStandbySystem(state),
+      new PoliceStandbySystem(state, control),
       new PolicePatrolSystem(state),
-      new PoliceHuntSystem(state, driving),
+      new PoliceHuntSystem(state, driving, control),
       new PoliceChaseSystem(state, driving),
-      new PoliceRadioSystem(state),
+      new PoliceReportSystem(state, control),
+      new PoliceRadioSystem(state, control),
     ];
   }
 
@@ -178,7 +183,7 @@ export class PolicePursuitSystem extends System {
       const at = world.requireComponent(id, KinematicBodyComponent).body.position;
       return Math.hypot(at.x - block.slots[i].x, at.z - block.slots[i].z) < BLOCK_MOVED_M;
     });
-    if (!stands) liftRoadblock(world, s);
+    if (!stands) liftRoadblock(world, s, this.control);
   }
 
   public update(world: ECSWorld, ctx: SystemContext): void {
@@ -219,8 +224,7 @@ export class PolicePursuitSystem extends System {
       step.escape.started = true;
       for (let i = 0; i < step.escapeCops; i++) {
         const p = world.requireComponent(step.cops[i], PoliceBrainComponent);
-        p.chasing = true;
-        p.roadblock = false;
+        this.control.order(world, step.cops[i], 'chase', 'escape');
         p.heatTimer = s.tuning.escape.hiddenSec;
       }
     }

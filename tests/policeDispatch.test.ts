@@ -23,6 +23,7 @@ import { speedLimitAt } from '@metro/sim/game/speedLimits';
 import { getVehicleArchetype } from '@metro/sim/game/vehicles';
 import { Simulation } from '@metro/sim/sim/Simulation';
 import type { CityWorld } from '../src/game/cityBuilder';
+import { CHASING, IN_BLOCK, ON_PATROL, WAITING } from './policeJobs';
 
 const DT = 1 / 60;
 const LIMIT_MS = 14;
@@ -56,7 +57,7 @@ function setup() {
     const body: AgentPhysicsBody = { position: vec3.create(x, 0.7, z), velocity: vec3.create(), mass: 1400, radius: 1.7, stunTimer: 0, headingRad: 0 };
     const id = world.createEntity();
     const brain = new PoliceBrainComponent();
-    brain.chasing = chasing;
+    Object.assign(brain, chasing ? CHASING : ON_PATROL);
     brain.heatTimer = chasing ? 10 : 0;
     const steer = new SteeringComponent();
     world
@@ -118,7 +119,7 @@ describe('what a cop minds', () => {
       const { id, brain, steer } = addCop(3, 100);
       vec3.set(player.velocity, 0, 0, -8);
       run(0.2);
-      if (how === 'parked') Object.assign(brain, { standby: true, standbyX: 3, standbyZ: 100, standbySec: 60 });
+      if (how === 'parked') Object.assign(brain, { ...WAITING, standby: true, standbyX: 3, standbyZ: 100, standbySec: 60 });
       if (how !== 'driving') steer.stop();
       expect(brain.chasing).toBe(false);
       hit(id, 0.5);
@@ -133,7 +134,7 @@ describe('what a cop minds', () => {
       const { player, addCop, run } = setup();
       addCop(0, 20, true);
       const { brain } = addCop(8, -30);
-      if (parked) Object.assign(brain, { standby: true, standbyX: 8, standbyZ: -30, standbySec: 60 });
+      if (parked) Object.assign(brain, { ...WAITING, standby: true, standbyX: 8, standbyZ: -30, standbySec: 60 });
       vec3.set(player.velocity, 0, 0, -5);
       run(0.5);
       expect(brain.chasing).toBe(true);
@@ -275,7 +276,7 @@ describe('rewinding with the police about', () => {
       }
     };
     drive(1);
-    for (const { brain } of near) Object.assign(brain, { chasing: true, heatTimer: 60 });
+    for (const { brain } of near) Object.assign(brain, { ...CHASING, heatTimer: 60 });
     drive(3);
     const heat = sim.police.heatLevel;
     drive(6);
@@ -328,11 +329,11 @@ describe('rewinding with the police about', () => {
     const [a, b, chaser] = copsOf(sim);
     sim.setPlayerInput(HOLD);
     sim.step(DT);
-    Object.assign(chaser.brain, { chasing: true, heatTimer: 60 });
+    Object.assign(chaser.brain, { ...CHASING, heatTimer: 60 });
     const slots = [a, b].map(({ body }) => ({ x: body.position.x, z: body.position.z }));
     const site = { x: slots[0].x, z: slots[0].z, dirX: 1, dirZ: 0 } as never;
     const setUp = () => {
-      for (const { brain } of [a, b]) brain.roadblock = true;
+      for (const { brain } of [a, b]) Object.assign(brain, IN_BLOCK);
       sim.police.roadblock = { site, cops: [a.id, b.id], slots, age: 0 };
     };
     setUp();

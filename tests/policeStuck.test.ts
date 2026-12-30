@@ -15,6 +15,7 @@ import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { lineOfSightClear } from '@metro/sim/game/roadRoute';
 import { Simulation } from '@metro/sim/sim/Simulation';
 import { MIDTOWN_LEVEL } from './midtown';
+import { CHASING } from './policeJobs';
 
 /* Bug report: "The police cars tend to get stuck into buildings." */
 
@@ -153,7 +154,7 @@ describe('police chase in Midtown', () => {
         // back on every step left those cops circling their nearest junction.
         const cop = sim.ecs.requireComponent(id, KinematicBodyComponent).body.position;
         if (!brain.roadblock && Math.hypot(cop.x - x, cop.z - z) < 170) {
-          brain.chasing = true;
+          Object.assign(brain, CHASING);
           brain.heatTimer = 10;
         }
       }

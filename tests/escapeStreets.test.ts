@@ -8,6 +8,7 @@ import { policeTuningFor } from '@metro/sim/game/content/policeTuning';
 import { exitBehind, knownExit, learnExits, streetEnd, trustIn } from '@metro/sim/game/escapeStreets';
 import { pickRoadblockSite } from '@metro/sim/game/policeTactics';
 import { Simulation } from '@metro/sim/sim/Simulation';
+import { CHASING } from './policeJobs';
 
 const DT = 1 / 60;
 const LEARN = policeTuningFor('hard').learn;
@@ -115,7 +116,7 @@ function drive(tier: 'normal' | 'hard') {
         // With the player, or far off where nobody sees anything.
         if (seen && k === 0) {
           Object.assign(body.position, { x: vehicle.position.x - dx * 9, y: 0.65, z: vehicle.position.z - dz * 9 });
-          brain.chasing = true;
+          Object.assign(brain, CHASING);
           brain.heatTimer = 60;
         } else if (!seen) Object.assign(body.position, { x: vehicle.position.x + 900 + k * 9, y: 0.65, z: vehicle.position.z + 900 });
       });

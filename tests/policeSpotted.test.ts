@@ -14,6 +14,7 @@ import { SpottedLookSystem, spottedAmount } from '../src/ecs/spottedLookSystem';
 import { ChaseCameraController, glanceTurn } from '../src/game/chaseCamera';
 import { SPOTTED_LOOK } from '../src/game/content/spottedLook';
 import { SpottedPreference } from '../src/game/services/SpottedPreference';
+import { CHASING } from './policeJobs';
 
 const DT = 1 / 60;
 const DEG = Math.PI / 180;
@@ -67,7 +68,7 @@ describe('the moment a chase begins', () => {
     const [id] = sim.ecs.query(PoliceBrainComponent, KinematicBodyComponent);
     const { body } = sim.ecs.requireComponent(id, KinematicBodyComponent);
     Object.assign(body.position, { x: position.x + 12, z: position.z });
-    Object.assign(sim.ecs.requireComponent(id, PoliceBrainComponent), { chasing: true, heatTimer: 5 });
+    Object.assign(sim.ecs.requireComponent(id, PoliceBrainComponent), { ...CHASING, heatTimer: 5 });
     let told = 0;
     for (let t = 0; t < 2; t += DT) {
       sim.step(DT);

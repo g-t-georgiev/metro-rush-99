@@ -7,6 +7,7 @@ import { quat, Quat, vec3, Vec3 } from '../engine/math';
 import { AgentPhysicsBody, RaycastVehicle } from '../engine/physics';
 import { TransformNode } from '../engine/scene';
 import type { CityRoadNode } from '../game/cityBake';
+import { FIRST_ORDER, type PoliceOrder } from '../game/policeOrders';
 import type { CrosswalkSpan } from '../game/crosswalks';
 import { racerCharacter } from '../game/content/racerCharacters';
 import { USUAL_MOOD } from '../game/content/driverMoods';
@@ -390,11 +391,10 @@ export class RoamerBrainComponent extends Component implements RouteDriver, Stan
 /** Police patrol / pursuit decision state. */
 export class PoliceBrainComponent extends Component {
   public static override readonly typeName = 'PoliceBrainComponent';
-  public chasing = false;
+  /** What it is told to do. Written by `PoliceControlRoom` alone (and by a rewind). */
+  public order: PoliceOrder = FIRST_ORDER;
   /** Seconds until this cop gives up; full again whenever one of them sees the player. */
   public heatTimer = 0;
-  /** Parked broadside across a street as part of a roadblock. */
-  public roadblock = false;
   /** Waiting beside a player who stands still. */
   public holding = false;
   /** After ramming the player, seconds left backing off before the next lunge. */
@@ -451,9 +451,7 @@ export class PoliceBrainComponent extends Component {
   /** Out of action until it is repaired out of sight (PoliceRecoverySystem), and for how long already. */
   public wrecked = false;
   public wreckedSec = 0;
-  /** Looking for a player who hides (PoliceHuntSystem). */
-  public hunting = false;
-  /** Waiting at the kerb, or on the way to that place: (standbyX, standbyZ). */
+  /** At the curb, or on the way to that place: (standbyX, standbyZ); PoliceStandbySystem's own, which gives the place up once it has another job. */
   public standby = false;
   public standbyX = 0;
   public standbyZ = 0;
@@ -465,8 +463,25 @@ export class PoliceBrainComponent extends Component {
   constructor(
     /** Which special car this is (its vehicle id), brought out by PoliceReserveSystem; empty for the usual ones. */
     public readonly reserve = '',
+    /** Its number, by which the control room knows it; 0 for one that has none. */
+    public readonly unit = 0,
   ) {
     super();
+  }
+
+  /** On the chase, or back on it once its roadblock is lifted. */
+  public get chasing(): boolean {
+    return this.order.job === 'chase' || this.order.then === 'chase';
+  }
+
+  /** Parked broadside across a street as part of a roadblock. */
+  public get roadblock(): boolean {
+    return this.order.job === 'block';
+  }
+
+  /** Looking for a player who hides (PoliceHuntSystem). */
+  public get hunting(): boolean {
+    return this.order.job === 'search';
   }
 }
 

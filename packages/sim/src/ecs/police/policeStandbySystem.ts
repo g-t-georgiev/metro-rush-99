@@ -1,5 +1,5 @@
 import { createRng } from '@metro/content';
-import { ECSWorld, System, SystemContext } from '@metro/shared';
+import { ECSWorld, EntityId, System, SystemContext } from '@metro/shared';
 import { clamp } from '../../engine/math';
 import type { AgentPhysicsBody } from '../../engine/physics';
 import type { CitySim } from '../../game/citySim';
@@ -9,6 +9,7 @@ import { followSpeedLimit } from '../../game/trafficRules';
 import { crossesWater } from '../aiSystems';
 import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent, RouteFollowerComponent, SteeringComponent } from '../components';
 import { CityResource } from '../resources';
+import type { PoliceControlRoom } from './policeControlRoom';
 import { PoliceState } from './policeState';
 
 /** From the middle of a parked car to the edge of the road: it may end up to 0.3 m further over than it aims. */
@@ -49,7 +50,7 @@ export class PoliceStandbySystem extends System {
   private edgesFor: readonly CityRoadEdge[] | undefined;
   private edges = new Map<string, CityRoadEdge>();
 
-  constructor(private readonly state: PoliceState) {
+  constructor(private readonly state: PoliceState, private readonly control: PoliceControlRoom) {
     super();
   }
 
@@ -67,7 +68,7 @@ export class PoliceStandbySystem extends System {
       const free = world.requireComponent(id, ActiveComponent).active && !p.reserve && !p.wrecked && !p.chasing && !p.roadblock && !p.hunting && p.searchTimer <= 0 && !p.offRoute && !(waiting && i < escapeCops);
       const far = Math.hypot(player.position.x - body.position.x, player.position.z - body.position.z) > this.state.tuning.patrol.maxM;
       if (!free || far) {
-        if (p.standby) this.driveOn(p, cruiseSec);
+        if (p.standby) this.driveOn(world, id, p, cruiseSec);
         continue;
       }
       if (p.standbySec < 0) p.standbySec = this.random() < share ? 0 : this.between(cruiseSec);
@@ -76,15 +77,17 @@ export class PoliceStandbySystem extends System {
         p.standbySec = Math.max(0, p.standbySec - ctx.dt);
         if (p.standbySec > 0 || parked >= Math.round(share * cops.length) || !this.pickSpot(world, city, p, route, body)) continue;
         p.standby = true;
+        this.control.order(world, id, 'wait', 'curb', { x: p.standbyX, y: body.position.y, z: p.standbyZ });
         p.standbySec = this.between(staySec);
         parked++;
       }
-      if (!this.wait(city, id, p, route, body, world.requireComponent(id, SteeringComponent), ctx.dt)) this.driveOn(p, cruiseSec);
+      if (!this.wait(city, id, p, route, body, world.requireComponent(id, SteeringComponent), ctx.dt)) this.driveOn(world, id, p, cruiseSec);
     }
   }
 
-  private driveOn(p: PoliceBrainComponent, cruiseSec: readonly [number, number]): void {
+  private driveOn(world: ECSWorld, id: EntityId, p: PoliceBrainComponent, cruiseSec: readonly [number, number]): void {
     p.standby = false;
+    if (p.order.job === 'wait') this.control.order(world, id, 'patrol', 'drive-on');
     p.standbySec = this.between(cruiseSec);
   }
 

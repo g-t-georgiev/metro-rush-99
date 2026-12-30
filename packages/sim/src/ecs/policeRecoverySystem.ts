@@ -1,6 +1,7 @@
 import { ECSWorld, EntityId, System, SystemContext } from '@metro/shared';
 import { Vec3 } from '../engine/math';
 import type { CitySim } from '../game/citySim';
+import type { PoliceReason } from '../game/policeOrders';
 import type { PatrolPose } from '../game/policeTactics';
 import type { PolicePursuitSystem } from './police/policePursuitSystem';
 import { UnseenStreets } from './police/unseenStreets';
@@ -31,7 +32,7 @@ export class PoliceRecoverySystem extends System {
 
   constructor(private readonly police: PolicePursuitSystem) {
     super();
-    this.streets = new UnseenStreets(police.state);
+    this.streets = new UnseenStreets(police.state, police.control);
   }
 
   /**
@@ -83,6 +84,7 @@ export class PoliceRecoverySystem extends System {
       if (vehicle && vehicle.disabledTimer > 0 && !brain.wrecked) {
         brain.wrecked = true;
         brain.wreckedSec = 0;
+        police.control.report(world, 'wrecked', body.position, id);
       }
       if (!world.requireComponent(id, ActiveComponent).active) continue;
       const dist = Math.hypot(body.position.x - at.x, body.position.z - at.z);
@@ -106,7 +108,7 @@ export class PoliceRecoverySystem extends System {
       if (brain.behindSec < catchUp.afterSec || this.waitSec > 0 || this.streets.seen(city, at, body.position)) continue;
       if (near >= enough) {
         // The others manage without it.
-        brain.chasing = false;
+        police.control.endChase(world, id, 'enough');
         brain.heatTimer = 0;
         brain.behindSec = 0;
         onIt--;
@@ -114,14 +116,13 @@ export class PoliceRecoverySystem extends System {
       }
       const spot = this.spot(world, city, at, velocity, catchUp.minM, catchUp.maxM);
       if (!spot) continue;
-      this.join(brain, kin, spot);
+      this.join(world, id, spot);
     }
 
     if (!mayCatchUp || !police.shortOfCars || onIt >= enough || idle < 0 || this.waitSec > 0) return;
     const spot = this.spot(world, city, at, velocity, catchUp.minM, catchUp.maxM);
     if (!spot) return;
-    this.join(world.requireComponent(idle, PoliceBrainComponent), world.requireComponent(idle, KinematicBodyComponent), spot);
-    police.state.calls.push({ kind: 'sent', x: spot.x, z: spot.z });
+    this.join(world, idle, spot);
   }
 
   /** Just before a hunt begins its cars are put on streets near the player, one a step. */
@@ -185,18 +186,17 @@ export class PoliceRecoverySystem extends System {
         brain.wrecked = false;
       }
       world.requireComponent(id, ActiveComponent).active = true;
-      this.join(brain, kin, spot, onRoad.speedMs);
+      this.join(world, id, spot, 'escape', onRoad.speedMs);
       this.waitSec = onRoad.nextSec;
     }
-    brain.chasing = true;
-    brain.roadblock = false;
+    this.police.control.order(world, id, 'chase', 'escape');
     brain.heatTimer = hiddenSec;
     if (first) this.toCome--;
   }
 
   /** Puts a cop on a street near the chase, already after the player. */
-  private join(brain: PoliceBrainComponent, kin: KinematicBodyComponent, spot: PatrolPose, speedMs = this.police.tuning.catchUp.speedMs): void {
-    this.streets.join(brain, kin, spot, speedMs);
+  private join(world: ECSWorld, id: EntityId, spot: PatrolPose, why: PoliceReason = 'brought', speedMs = this.police.tuning.catchUp.speedMs): void {
+    this.streets.join(world, id, why, spot, speedMs);
     this.waitSec = this.police.tuning.catchUp.againSec;
   }
 

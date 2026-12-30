@@ -36,6 +36,7 @@ import {
   STOP_LINE_M,
 } from '@metro/sim/game/trafficRules';
 import { getVehicleArchetype } from '@metro/sim/game/vehicles';
+import { CHASING } from './policeJobs';
 
 const DT = 1 / 60;
 const KESTREL = getVehicleArchetype('kestrel_gt');
@@ -281,7 +282,7 @@ describe('police shortcuts & elevated deck helpers', () => {
       .addComponent(id, RouteFollowerComponent, new RouteFollowerComponent(0, 1))
       .addComponent(id, PoliceBrainComponent, new PoliceBrainComponent());
     const brain = world.requireComponent(id, PoliceBrainComponent);
-    brain.chasing = true;
+    Object.assign(brain, CHASING);
     brain.heatTimer = 10;
 
     world.stepFixed(DT, 0);

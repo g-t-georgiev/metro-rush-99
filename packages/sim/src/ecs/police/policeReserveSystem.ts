@@ -24,7 +24,7 @@ export class PoliceReserveSystem extends System {
 
   constructor(private readonly police: PolicePursuitSystem) {
     super();
-    this.streets = new UnseenStreets(police.state);
+    this.streets = new UnseenStreets(police.state, police.control);
   }
 
   public update(world: ECSWorld, ctx: SystemContext): void {
@@ -84,8 +84,7 @@ export class PoliceReserveSystem extends System {
       return;
     }
     world.requireComponent(id, ActiveComponent).active = true;
-    this.streets.join(world.requireComponent(id, PoliceBrainComponent), world.requireComponent(id, KinematicBodyComponent), spot, Math.max(catchUp.speedMs, Math.hypot(velocity.x, velocity.z) * reserve.startShare));
-    state.calls.push({ kind: 'special', x: spot.x, z: spot.z });
+    this.streets.join(world, id, 'special', spot, Math.max(catchUp.speedMs, Math.hypot(velocity.x, velocity.z) * reserve.startShare));
     this.waitSec = reserve.againSec;
   }
 }

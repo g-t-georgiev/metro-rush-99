@@ -5,6 +5,7 @@ import type { CitySim } from '../../game/citySim';
 import { flyTowards, noteTrail, trailPoint } from '../../game/helicopterFlight';
 import { ActiveComponent, HelicopterComponent } from '../components';
 import { CityResource } from '../resources';
+import type { PoliceControlRoom } from './policeControlRoom';
 import { PoliceState } from './policeState';
 import { SightLine } from './sightLine';
 
@@ -57,7 +58,7 @@ export class PoliceHelicopterSystem extends System {
   private readonly along = vec3.create();
   private readonly roofs: StaticCollider[] = [];
 
-  constructor(private readonly state: PoliceState) {
+  constructor(private readonly state: PoliceState, private readonly control: PoliceControlRoom) {
     super();
   }
 
@@ -73,12 +74,12 @@ export class PoliceHelicopterSystem extends System {
       h.playerZ = at.z;
       if (h.phase === 'away') {
         h.restSec = Math.max(0, h.restSec - ctx.dt);
-        if (h.restSec === 0 && this.isWanted()) this.come(h);
+        if (h.restSec === 0 && this.isWanted()) this.come(world, h);
       } else if (jumped) {
         callOffHelicopter(world, n.restSec);
       } else {
         this.look(city, h, ctx.dt);
-        this.decide(h, ctx.dt);
+        this.decide(world, h, ctx.dt);
         this.fly(city, h, ctx.dt);
         if (h.sees) s.step.felt = true;
       }
@@ -98,8 +99,8 @@ export class PoliceHelicopterSystem extends System {
   }
 
   /** It turns up far behind the player and high above the roofs. */
-  private come(h: HelicopterComponent): void {
-    const { step, tuning, calls } = this.state;
+  private come(world: ECSWorld, h: HelicopterComponent): void {
+    const { step, tuning } = this.state;
     const { fromM, approachM } = tuning.helicopter;
     const { position: p, velocity: v } = step.player;
     const speed = Math.hypot(v.x, v.z);
@@ -115,7 +116,7 @@ export class PoliceHelicopterSystem extends System {
     h.sees = false;
     h.unseenSec = h.lookSec = h.overSec = 0;
     h.trail.length = 0;
-    calls.push({ kind: 'air', x: h.x, z: h.z });
+    this.control.report(world, 'air', h);
   }
 
   /** Whether it sees the player: near enough, no road over them and nothing solid between. */
@@ -169,7 +170,7 @@ export class PoliceHelicopterSystem extends System {
     h.way = 'high';
   }
 
-  private decide(h: HelicopterComponent, dt: number): void {
+  private decide(world: ECSWorld, h: HelicopterComponent, dt: number): void {
     const { state: s } = this;
     const n = s.tuning.helicopter;
     if (h.phase === 'leaving') {
@@ -185,13 +186,13 @@ export class PoliceHelicopterSystem extends System {
       this.leave(h);
     } else if (h.overSec > n.staySec) {
       this.leave(h);
-      s.calls.push({ kind: 'air-home', x: h.x, z: h.z });
+      this.control.report(world, 'air-home', h);
     } else if (h.sees) {
       h.phase = 'over';
     } else if (h.phase === 'over' && h.unseenSec > n.loseSec) {
       h.phase = 'searching';
       h.searchSec = 0;
-      s.calls.push({ kind: 'air-lost', x: s.seenX, z: s.seenZ });
+      this.control.report(world, 'air-lost', { x: s.seenX, y: s.seenY, z: s.seenZ });
     } else if (h.phase === 'searching' && (h.searchSec += dt) > n.searchSec) {
       this.leave(h);
     }

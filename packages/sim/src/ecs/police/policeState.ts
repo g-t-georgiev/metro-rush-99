@@ -4,7 +4,6 @@ import { RaycastVehicle } from '../../engine/physics';
 import { policeTuningFor } from '../../game/content/policeTuning';
 import { DifficultyTier } from '../../game/missions';
 import type { PoliceBrainComponent } from '../components';
-import type { PoliceRadioKind } from '../events';
 import type { EscapeExit, TakenExit } from '../../game/escapeStreets';
 import { ChaseRoleCandidate, RoadblockSite, TeamFrame } from '../../game/policeTactics';
 import { VelocityCameraFrustum } from '../../game/trafficBubble';
@@ -98,8 +97,6 @@ export class PoliceState {
   public onTo = -1;
   /** The junction where they decided not to count on the player's usual way; they think again at another. */
   public notAt = -1;
-  /** What there is to say over the radio this step (PoliceRadioSystem). */
-  public readonly calls: { kind: PoliceRadioKind; x: number; z: number }[] = [];
   /** The roadblock currently set up ahead of the player, if any. */
   public roadblock: ActiveRoadblock | null = null;
   /** Seconds until the next one may be set up. */
@@ -163,10 +160,8 @@ export function reserveUnit(s: Readonly<PoliceState>, p: Readonly<PoliceBrainCom
   return p.reserve ? s.tuning.reserve.units.find((u) => u.prefab === p.reserve) : undefined;
 }
 
-/** Puts a cop on the chase, wherever it stands, to give up `loseAfterSec` after nobody sees the player any more. */
+/** Has a cop who was just put on the chase begin it afresh, to give up `loseAfterSec` after nobody sees the player any more. */
 export function joinChase(p: PoliceBrainComponent, loseAfterSec: number): void {
-  p.chasing = true;
-  p.roadblock = false;
   p.heatTimer = loseAfterSec;
   replan(p);
 }

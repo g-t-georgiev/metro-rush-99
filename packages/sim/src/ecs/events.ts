@@ -1,4 +1,5 @@
 import { EntityId } from '@metro/shared';
+import type { PoliceJob, PolicePlace, PoliceReason } from '../game/policeOrders';
 
 /**
  * ECS events (per fixed step, double-buffered by `world.events`). These are
@@ -77,6 +78,37 @@ export class PoliceSpottedEvent {
     public readonly x: number,
     public readonly y: number,
     public readonly z: number,
+  ) {}
+}
+
+/** The control room gave a police car another job, or sent it somewhere else. */
+export class PoliceOrderEvent {
+  public static readonly typeName = 'PoliceOrderEvent';
+  public readonly kind = 'order';
+  constructor(
+    public readonly entity: EntityId,
+    /** Its number, the same as long as the city stands. */
+    public readonly unit: number,
+    public readonly from: PoliceJob,
+    public readonly job: PoliceJob,
+    public readonly why: PoliceReason,
+    /** Where the car is. */
+    public readonly at: PolicePlace,
+    /** Where it is sent, if to a place. */
+    public readonly to: PolicePlace | null,
+  ) {}
+}
+
+/** What is reported to the control room: a car was hit or wrecked, nobody sees the player, they do again or gave up, a witness saw one who hides, and what the helicopter does. */
+export type PoliceReportKind = 'hit' | 'wrecked' | 'lost' | 'found' | 'gave-up' | 'tip' | 'air' | 'air-lost' | 'air-home';
+
+export class PoliceReportEvent {
+  public static readonly typeName = 'PoliceReportEvent';
+  constructor(
+    public readonly kind: PoliceReportKind,
+    /** The number of the car it is about; 0 for none. */
+    public readonly unit: number,
+    public readonly at: PolicePlace,
   ) {}
 }
 

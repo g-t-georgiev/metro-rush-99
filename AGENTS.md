@@ -648,7 +648,13 @@ skill says something else, these rules win:
   `src/ecs/police/` in `@metro/sim` has one system per job (sight, heat,
   dispatch, roadblock, team, standby, patrol, hunt, chase, radio) over one `PoliceState`; `PolicePursuitSystem`
   runs them in that order and is what the rest of the game talks to.
-  What the player hears of the police radio goes through `state.calls`:
+  A cop's job is its order (`PoliceBrainComponent.order`, `game/policeOrders.ts`: patrol, wait, chase, block or search,
+  why, where to, and what it goes on with after a roadblock). Only `PoliceControlRoom` (`ecs/police/policeControlRoom.ts`)
+  gives one, as a new object, never changed in place, since rewinds keep it (`tests/policeOrders.test.ts`); `chasing`,
+  `roadblock` and `hunting` are read from it. Each order that changes something goes out as a `PoliceOrderEvent`, with the
+  unit's number, the reason and the places (position and road node); what is told back is a `PoliceReportEvent`.
+  Tests that need a cop with a job use `tests/policeJobs.ts`.
+  What the player hears of the police radio is made from these alone:
   `PoliceRadioSystem` picks one (`PoliceRadioEvent`), `src/game/policeRadio.ts` words it
   as seen from the player's car, `PoliceRadioNotice` shows it.
   The start of a chase is told once (`PoliceSpottedSystem`, `PoliceSpottedEvent`; not in an escape): a short

@@ -7,6 +7,7 @@ import { DEFAULT_RIDE_M, impactSpeed } from '../aiSystems';
 import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent, SteeringComponent } from '../components';
 import { AgentImpactEvent } from '../events';
 import { CityResource } from '../resources';
+import type { PoliceControlRoom } from './policeControlRoom';
 import { joinChase, PoliceState } from './policeState';
 import { endNudge } from './policeTeamSystem';
 import { SightLine } from './sightLine';
@@ -21,7 +22,7 @@ export class PoliceSightSystem extends System {
   public readonly name = 'PoliceSightSystem';
   private readonly sight = new SightLine();
 
-  constructor(private readonly state: PoliceState) {
+  constructor(private readonly state: PoliceState, private readonly control: PoliceControlRoom) {
     super();
   }
 
@@ -45,8 +46,7 @@ export class PoliceSightSystem extends System {
       const state = world.requireComponent(id, ActiveComponent);
       if (!p.reserve) state.active = i < activeQuota;
       if (!state.active || p.wrecked) {
-        p.chasing = false;
-        p.roadblock = false;
+        this.control.release(world, id, p.wrecked ? 'wrecked' : 'stand-down');
         p.role = 'patrol';
         p.searchTimer = 0;
         continue;
@@ -73,7 +73,7 @@ export class PoliceSightSystem extends System {
       this.look(city, p, body, player, distToPlayer < (p.chasing || p.roadblock ? range : noticeM), ctx.dt);
 
       if (policeImmune) {
-        p.chasing = false;
+        this.control.endChase(world, id, 'stand-down');
         p.heatTimer = 0;
         p.searchTimer = 0;
         p.role = 'patrol';
@@ -82,13 +82,19 @@ export class PoliceSightSystem extends System {
           if (p.chasing && impactMs > s.tuning.chase.ramMs) p.ramCooldown = s.tuning.chase.ramRecoverSec;
           if (s.nudge?.cop === id) endNudge(s);
           if (p.roadblock) s.noPinSec = s.tuning.roadblock.noPinSec;
+          // One hit after another is one piece of news.
+          if (s.recentImpactTimer === 0) this.control.report(world, 'hit', body.position, id);
+          this.control.order(world, id, 'chase', 'hit');
           joinChase(p, loseAfter);
           // It knows who that was, walls or not.
           felt = true;
           s.recentImpactTimer = 5.0;
         }
         // It minds what it sees; and once they are after somebody, every cop who sees them joins in.
-        if (!p.chasing && !p.roadblock && p.seesPlayer && (offends || chaseOn || s.step.hunt) && distToPlayer < noticeM) joinChase(p, loseAfter);
+        if (!p.chasing && !p.roadblock && p.seesPlayer && (offends || chaseOn || s.step.hunt) && distToPlayer < noticeM) {
+          this.control.order(world, id, 'chase', 'seen');
+          joinChase(p, loseAfter);
+        }
         if ((p.chasing || p.roadblock) && p.seesPlayer) felt = true;
       }
     }

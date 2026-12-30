@@ -7,6 +7,7 @@ import { freeRoamOf, MissionManager, missionsFromLevel, type MissionKind } from 
 import { Simulation } from '@metro/sim/sim/Simulation';
 import { hudReadouts } from '../src/ui/hud/hudReadouts';
 import { INITIAL_TELEMETRY } from '../src/ui/initialState';
+import { CHASING } from './policeJobs';
 
 const DT = 1 / 60;
 const FWD = { x: 0, y: 0, z: -1 };
@@ -164,7 +165,7 @@ describe('a chase in free roam', () => {
       const back = 40 + i * 9;
       Object.assign(body.position, { x: x + Math.sin(yawRad) * back, y, z: z + Math.cos(yawRad) * back });
       body.headingRad = yawRad;
-      Object.assign(sim.ecs.requireComponent(id, PoliceBrainComponent), { chasing: true, heatTimer: 10 });
+      Object.assign(sim.ecs.requireComponent(id, PoliceBrainComponent), { ...CHASING, heatTimer: 10 });
     });
     const holding = () => cops.filter((id) => sim.ecs.requireComponent(id, PoliceBrainComponent).holding).length;
     run(15);
@@ -188,7 +189,7 @@ describe('a chase in free roam', () => {
     const { x, y, z } = sim.vehicle.position;
     Object.assign(body.position, { x: x + Math.sin(spawn.yawRad) * 40, y, z: z + Math.cos(spawn.yawRad) * 40 });
     body.headingRad = spawn.yawRad;
-    Object.assign(brain, { chasing: true, heatTimer: 10 });
+    Object.assign(brain, { ...CHASING, heatTimer: 10 });
     let busted = 0;
     let hits = 0;
     for (let t = 0; t < 25; t += DT) {

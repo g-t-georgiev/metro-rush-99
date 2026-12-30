@@ -5,6 +5,7 @@ import { getLevel } from '@metro/sim/game/content/levels';
 import { distanceToEdge, edgeHeightAt } from '@metro/sim/game/roadNetwork';
 import { nearestRoadNode, planRoadRoute, type RoutePoint } from '@metro/sim/game/roadRoute';
 import { Simulation } from '@metro/sim/sim/Simulation';
+import { CHASING } from './policeJobs';
 
 interface Spot {
   x: number;
@@ -74,7 +75,7 @@ describe('cops and raised roads', () => {
         const way = planRoadRoute(graph, c.x, c.z, p.x, p.z, 1, { from: 0, to: 0 });
         if (way.some((w) => w.y! > 0.2) || way.reduce((sum, w, i) => sum + away(w, i ? way[i - 1] : c), 0) > 250) continue;
         tried++;
-        Object.assign(brain, { chasing: true, wrecked: false, holding: false, replanSec: 0, sightCheckSec: 0, straightCheckSec: 0 });
+        Object.assign(brain, { ...CHASING, wrecked: false, holding: false, replanSec: 0, sightCheckSec: 0, straightCheckSec: 0 });
         brain.route.length = 0;
         kin.vehicle?.repairAll();
         Object.assign(kin.body.position, { x: c.x, y: RIDE_M, z: c.z });
@@ -82,7 +83,7 @@ describe('cops and raised roads', () => {
         for (let t = 0; t < 60 * 30; t++) {
           sim.vehicle.reset(p.x, RIDE_M, p.z, 0);
           sim.police.roadblock = null;
-          Object.assign(brain, { chasing: true, heatTimer: 60, seesPlayer: true, lookSec: 1 });
+          Object.assign(brain, { ...CHASING, heatTimer: 60, seesPlayer: true, lookSec: 1 });
           cops.forEach((cop, k) => (sim.ecs.requireComponent(cop, ActiveComponent).active = k === 0));
           sim.step(1 / 60);
           if (away(kin.body.position, p) < 14 && kin.body.position.y < 2) {

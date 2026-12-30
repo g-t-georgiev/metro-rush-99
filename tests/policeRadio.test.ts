@@ -2,6 +2,10 @@ import { describe, expect, test } from 'bun:test';
 import { ECSWorld } from '@metro/shared';
 import { KinematicBodyComponent, PoliceBrainComponent } from '@metro/sim/ecs/components';
 import { PoliceRadioEvent } from '@metro/sim/ecs/events';
+import { PoliceControlRoom } from '@metro/sim/ecs/police/policeControlRoom';
+import { PoliceReportSystem } from '@metro/sim/ecs/police/policeReportSystem';
+import { vec3 } from '@metro/sim/engine/math';
+import type { AgentPhysicsBody, RaycastVehicle } from '@metro/sim/engine/physics';
 import { PoliceRadioSystem } from '@metro/sim/ecs/police/policeRadioSystem';
 import { PoliceState } from '@metro/sim/ecs/police/policeState';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
@@ -9,6 +13,7 @@ import { getLevel } from '@metro/sim/game/content/levels';
 import { POLICE_TUNING } from '@metro/sim/game/content/policeTuning';
 import { Simulation } from '@metro/sim/sim/Simulation';
 import { policeRadioLine, sideOf } from '../src/game/policeRadio';
+import { CHASING } from './policeJobs';
 
 const DT = 1 / 60;
 const { radio: RADIO } = POLICE_TUNING;
@@ -16,7 +21,18 @@ const { radio: RADIO } = POLICE_TUNING;
 function setup() {
   const world = new ECSWorld();
   const state = new PoliceState();
-  world.addFixedSystem(new PoliceRadioSystem(state));
+  state.step.player = { position: vec3.create() } as RaycastVehicle;
+  const control = new PoliceControlRoom();
+  world.addFixedSystem(new PoliceReportSystem(state, control)).addFixedSystem(new PoliceRadioSystem(state, control));
+  const cop = world.createEntity();
+  const body: AgentPhysicsBody = { position: vec3.create(), velocity: vec3.create(), mass: 1400, radius: 1.7, stunTimer: 0, headingRad: 0 };
+  world.addComponent(cop, KinematicBodyComponent, new KinematicBodyComponent(body)).addComponent(cop, PoliceBrainComponent, new PoliceBrainComponent('', 1));
+  /** One more car is called. */
+  const send = (): void => {
+    control.release(world, cop, 'lost');
+    control.order(world, cop, 'chase', 'called');
+  };
+  const block = (): void => control.order(world, cop, 'block', 'block', vec3.create(50, 0, 0));
   /** What is said in `sec`. */
   const listen = (sec: number, each?: () => void): string[] => {
     const said: string[] = [];
@@ -27,22 +43,22 @@ function setup() {
     }
     return said;
   };
-  return { state, listen };
+  return { state, listen, send, block };
 }
 
 describe('what the police say over the radio', () => {
   test('a car that is sent, but not one line for each of many', () => {
-    const { state, listen } = setup();
-    const send = () => void state.calls.push({ kind: 'sent', x: 0, z: 0 });
+    const { listen, send } = setup();
     expect(listen(RADIO.againSec - 1, send)).toEqual(['sent']);
     expect(listen(2, send)).toEqual(['sent']);
   });
 
   test('a roadblock at once, whatever was said before', () => {
-    const { state, listen } = setup();
-    state.calls.push({ kind: 'sent', x: 0, z: 0 });
+    const { listen, send, block } = setup();
+    send();
     listen(0.1);
-    state.calls.push({ kind: 'sent', x: 0, z: 0 }, { kind: 'block', x: 0, z: 0 });
+    send();
+    block();
     expect(listen(0.1)).toEqual(['block']);
   });
 
@@ -69,7 +85,7 @@ describe('what the police say over the radio', () => {
       const near = sim.ecs.requireComponent(cops[0], KinematicBodyComponent).body.position;
       // One stays on the player, who keeps moving on the spot: the others are called.
       if (i === 0) Object.assign(near, { x: x + 12, y, z });
-      Object.assign(sim.ecs.requireComponent(cops[0], PoliceBrainComponent), { chasing: true, heatTimer: 20 });
+      Object.assign(sim.ecs.requireComponent(cops[0], PoliceBrainComponent), { ...CHASING, heatTimer: 20 });
       sim.step(DT);
       said.push(...sim.ecs.events.read(PoliceRadioEvent).filter((e) => e.kind === 'sent'));
     }
