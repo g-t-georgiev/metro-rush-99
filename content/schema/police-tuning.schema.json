@@ -251,15 +251,62 @@
     "operators": {
       "type": "object",
       "properties": {
+        "start": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 12
+              },
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 12
+              }
+            ],
+            "items": false,
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "description": "so many are there as a chase begins, from the least to the most, by heat"
+        },
         "most": {
           "minItems": 1,
           "type": "array",
           "items": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 12
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 12
+              },
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 12
+              }
+            ],
+            "items": false,
+            "minItems": 2,
+            "maxItems": 2
           },
-          "description": "no more of them than this at once, by heat"
+          "description": "and never more than this in one chase, by heat; where in the two spans is drawn once for each chase"
+        },
+        "moreEverySec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "while a call waits, one more comes each time this has passed, s"
+        },
+        "unitsEach": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12,
+          "description": "one leads this many cars, those in a roadblock and special ones too; with as many out as all of them can lead, a new one is sent only once another is wrecked or has given up"
         },
         "callSec": {
           "type": "number",
@@ -268,11 +315,14 @@
         }
       },
       "required": [
+        "start",
         "most",
+        "moreEverySec",
+        "unitsEach",
         "callSec"
       ],
       "additionalProperties": false,
-      "description": "who sees to the calls for more cars, special ones and roadblocks: with all of them busy the next call waits, so fewer operators mean that help arrives later"
+      "description": "who sees to the calls for more cars, special ones and roadblocks, and leads those who go; the helicopter has its own, and in an escape the mission says how many cars there are"
     },
     "lose": {
       "type": "object",
@@ -1998,15 +2048,62 @@
           "operators": {
             "type": "object",
             "properties": {
+              "start": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 12
+                    },
+                    {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 12
+                    }
+                  ],
+                  "items": false,
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "description": "so many are there as a chase begins, from the least to the most, by heat"
+              },
               "most": {
                 "minItems": 1,
                 "type": "array",
                 "items": {
-                  "type": "integer",
-                  "minimum": 1,
-                  "maximum": 12
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 12
+                    },
+                    {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 12
+                    }
+                  ],
+                  "items": false,
+                  "minItems": 2,
+                  "maxItems": 2
                 },
-                "description": "no more of them than this at once, by heat"
+                "description": "and never more than this in one chase, by heat; where in the two spans is drawn once for each chase"
+              },
+              "moreEverySec": {
+                "type": "number",
+                "minimum": 0,
+                "description": "while a call waits, one more comes each time this has passed, s"
+              },
+              "unitsEach": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 12,
+                "description": "one leads this many cars, those in a roadblock and special ones too; with as many out as all of them can lead, a new one is sent only once another is wrecked or has given up"
               },
               "callSec": {
                 "type": "number",

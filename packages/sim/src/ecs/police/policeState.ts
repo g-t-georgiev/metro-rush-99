@@ -87,6 +87,10 @@ export class PoliceState {
   /** How many cars the chase takes now, and whether there is no free one near enough to call (CallDesk). */
   public wantedCars = 0;
   public shortOfCars = false;
+  /** How many operators see to this chase, 0 with none; which numbers were drawn for it, 0..1; how long until one more may come (Operators). */
+  public operators = 0;
+  public operatorsDrawn = 0;
+  public operatorsMoreSec = 0;
   /** By which streets the player got away before, and those taken in this chase (PoliceLearnSystem). Replaced, never changed. */
   public exits: readonly EscapeExit[] = [];
   public taken: readonly TakenExit[] = [];

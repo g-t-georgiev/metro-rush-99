@@ -14,6 +14,7 @@ import { CityResource } from '../resources';
 import { clearCurb } from '../traffic/parkedCarSystem';
 import { resumePatrol } from './policePatrolSystem';
 import type { PoliceControlRoom } from './policeControlRoom';
+import { ASK_AGAIN_SEC } from './operators';
 import { PoliceState } from './policeState';
 
 /** No parked car is left this near the edge of a roadblock, m. */
@@ -84,9 +85,10 @@ export class PoliceRoadblockSystem extends System {
     const roadY = site.y ?? 0;
     const heights = slots.map((s) => (city.groundHeightAt ? city.groundHeightAt(s.x, s.z, roadY + 0.5) : roadY));
     if (heights.some((h) => Math.abs(h - roadY) > 1)) return;
-    if (!this.control.operators.take('block')) {
-      // Its turn may come any moment.
-      s.roadblockRestSec = 0;
+    // Those from the chase are led already.
+    const fresh = available.filter((id) => !world.requireComponent(id, PoliceBrainComponent).chasing).length;
+    if (!this.control.operators.take('block', fresh)) {
+      s.roadblockRestSec = ASK_AGAIN_SEC;
       return;
     }
     clearCurb(world, site.x, site.z, (site.halfWidth ?? 10) + CURB_CLEAR_M);

@@ -3,6 +3,7 @@ import { Vec3 } from '../engine/math';
 import type { CitySim } from '../game/citySim';
 import type { PoliceReason } from '../game/policeOrders';
 import type { PatrolPose } from '../game/policeTactics';
+import { ASK_AGAIN_SEC } from './police/operators';
 import type { PolicePursuitSystem } from './police/policePursuitSystem';
 import { UnseenStreets } from './police/unseenStreets';
 import { ActiveComponent, KinematicBodyComponent, PlayerVehicleComponent, PoliceBrainComponent } from './components';
@@ -102,7 +103,11 @@ export class PoliceRecoverySystem extends System {
 
     if (!backup.needsMore() || idle < 0 || this.waitSec > 0) return;
     const spot = this.spot(world, city, at, velocity, catchUp.minM, catchUp.maxM);
-    if (!spot || !police.control.operators.take('car')) return;
+    if (!spot) return;
+    if (!police.control.operators.take('car')) {
+      this.waitSec = ASK_AGAIN_SEC;
+      return;
+    }
     this.join(world, idle, spot);
   }
 

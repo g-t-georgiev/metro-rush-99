@@ -128,6 +128,12 @@
     "air-home": {
       "call": {"by": "air", "say": ["Low on fuel, heading home.", "That's all I've got. Going back to refuel.", "I have to head back for fuel."]},
       "answer": {"by": "dispatch", "say": ["Thanks, Sky One. Safe flight.", "Copy, Sky One. We'll take it from here.", "Copy. Eyes on the road, everyone."]}
+    },
+    "operator": {
+      "call": {"by": "dispatch", "say": ["One more operator is on this chase now.", "Another operator just joined us.", "We have one more operator on this."]}
+    },
+    "full": {
+      "call": {"by": "dispatch", "say": ["We can't lead any more cars. Make do.", "That's all we can send. Make it count.", "No more cars for now. Hold on to them."]}
     }
   }
 }

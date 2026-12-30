@@ -691,8 +691,10 @@ skill says something else, these rules win:
   choice of units goes in a desk, never in a system.
   Patrols see the player's car through `PatrolPass` (`ecs/police/patrolPass.ts`) alone, as it is not among `state.obstacles`
   (a chase may ram it): they queue behind it and go round one left standing by the drivers' rules in `wayPast.ts`.
-  Calls for one more car, a special one or a roadblock take an operator (`control.operators.take`, `ecs/police/operators.ts`) for `callSec`; with all of
-  them busy (`operators.most` in the police JSON, per tier and heat) the call waits its turn and asks again. For now there are enough that none ever waits.
+  Calls for one more car, a special one or a roadblock take an operator (`control.operators.take(call, units)`, `ecs/police/operators.ts`), who is
+  busy for `callSec` and leads `unitsEach` cars, those who joined by themselves among them. A chase begins with one or two; while a call waits one more
+  comes every `moreEverySec`, up to the most drawn for that chase. Then a new car goes only for one that is wrecked or gave up. Whoever is turned away asks
+  again (`ASK_AGAIN_SEC`) and keeps its turn. In an escape the mission says how many cars there are. Numbers: `operators` in the police JSON, per tier.
   What the player hears of the police radio is made from these alone: `PoliceRadioSystem` has one side call and the other answer
   (`PoliceRadioEvent`, `answerSec` later, only if that car still has the order it was called for; at most `linesPerMin`, and nothing that is no news: `lostAgainSec`, `sameCarSec`), and
   `PoliceRadioTalk` (`src/game/policeRadio.ts`) words it. The lines are `content/catalog/radio/default.json` (format `metro-rush/police-radio`),
