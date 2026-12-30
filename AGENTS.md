@@ -384,7 +384,9 @@ skill says something else, these rules win:
   races, time trials) and serves `GET /api/levels` (`LevelPackInfo`, hidden
   levels left out) and `GET /api/levels/:id` (ETag = `levelVersion`, a
   16-hex fingerprint of the parsed level, the same in browser and server);
-  the dev server re-reads them per request. On the client
+  the dev server re-reads them per request. The city a race needs is baked ahead (`bakeAhead` in
+  `apps/server/src/content/bakedLevels.ts`, in slices after the start), as a whole bake at once keeps every room waiting;
+  get one with `bakedLevel`, never with `bakeLevel`. On the client
   `src/game/content/levelPacks.ts` (`levelPacks`) keeps downloads in IndexedDB
   `metro_rush_99_packs` and adds them to `GAME_CONTENT` in `main.tsx` before
   the first render; the Events page's `LevelPacksPanel` downloads, updates (a

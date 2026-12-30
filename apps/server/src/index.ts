@@ -11,6 +11,7 @@ async function main(): Promise<void> {
     host: config.host,
     dbPath: config.dbPath,
     trustProxy: config.trustProxy,
+    bakeAhead: true,
     iceServers: new IceServerProvider(config.ice),
     realtime: { authority: config.authority, limits: config.limits, trustProxy: config.trustProxy },
   });

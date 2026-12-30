@@ -2,6 +2,8 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { WsClientMessage, WsServerMessage } from '@metro/shared';
+import { getLevel } from '@metro/sim/game/content/levels';
+import { bakedLevel } from '../apps/server/src/content/bakedLevels';
 import { RealtimeHub } from '../apps/server/src/RealtimeHub';
 import { GameHost } from '../src/game/GameHost';
 import type { GameWorld } from '../src/game/gameWorld';
@@ -103,6 +105,8 @@ describe('rooms play one level (server)', () => {
   });
 
   test('a race on another level cannot be picked in the room', async () => {
+    // The running server has it ready; making it takes longer than anybody waits here.
+    bakedLevel(getLevel('midtown'));
     const url = await start();
     const a = await connect(url);
     join(a, 'track', 'midtown');
