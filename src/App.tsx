@@ -127,7 +127,7 @@ export default function App() {
       {!replayActive && (
         <>
           <DriveHud layout={layout} />
-          <RearViewMirrorFrame frame={layout.mirror} stage={stage} />
+          <RearViewMirrorFrame frame={layout.mirror} stage={stage} touch={layout.touch} />
           <div className="pointer-events-none absolute inset-0 z-10">
             <RaceStandingsList layout={layout} />
             <MinimapPanel layout={layout} onOpenMap={() => openMenu('map')} />
