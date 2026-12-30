@@ -14,7 +14,7 @@ export class PoliceHeatSystem extends System {
 
   public update(world: ECSWorld, ctx: SystemContext): void {
     const { state: s } = this;
-    const { cops, player, playerId, speedMs: playerSpeed, escape, escapeCops, waiting: escapeWaiting, immune: policeImmune, loseAfterSec: loseAfter, felt } = s.step;
+    const { cops, player, playerId, speedMs: playerSpeed, escape, escapeCops, waiting: escapeWaiting, immune: policeImmune, felt } = s.step;
     s.chaseCandidates.length = 0;
     // One cop who sees the player tells the others; with nobody seeing them, the clock runs.
     // A chase starts from where the player is then, seen or not.
@@ -39,29 +39,12 @@ export class PoliceHeatSystem extends System {
         const distToPlayer = Math.hypot(player.position.x - position.x, player.position.z - position.z);
         if (p.chasing) {
           p.offRoute = true;
-          if (known) {
-            p.heatTimer = Math.max(p.heatTimer, loseAfter);
-            p.searchLeg = 0;
-            if (!escape && distToPlayer > s.tuning.sight.dropOutM) {
-              this.control.endChase(world, id, 'too-far');
-              p.heatTimer = 0;
-            }
-          } else {
-            p.heatTimer = Math.max(0, Math.min(p.heatTimer, loseAfter) - ctx.dt);
-            if (p.heatTimer <= 0) {
-              this.control.endChase(world, id, 'lost');
-              p.searchTimer = s.tuning.lose.lingerSec;
-            }
-          }
+          this.control.chase.review(world, id, distToPlayer, known, ctx.dt);
         }
         if (p.chasing && !p.roadblock) {
           // One on another level is out of the team's reach, however near on the map.
           const reachM = distToPlayer + (Math.abs(player.position.y - position.y) > LEVEL_APART_M ? s.tuning.team.rangeM * KEEPS_PLACE : 0);
           s.chaseCandidates.push({ id, dist: reachM, inSight: p.playerInSight, wants: reserveUnit(s, p)?.place });
-        } else if (p.roadblock) {
-          p.role = 'blocker';
-        } else {
-          p.role = 'patrol';
         }
       }
     }

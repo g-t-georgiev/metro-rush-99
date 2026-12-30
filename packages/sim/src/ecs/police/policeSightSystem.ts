@@ -8,8 +8,8 @@ import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent, Steering
 import { AgentImpactEvent } from '../events';
 import { CityResource } from '../resources';
 import type { PoliceControlRoom } from './policeControlRoom';
-import { joinChase, PoliceState } from './policeState';
-import { endNudge } from './policeTeamSystem';
+import { PoliceState } from './policeState';
+import { endNudge } from './desks/teamDesk';
 import { SightLine } from './sightLine';
 
 /** From here a driver looks out, above the middle of the car. */
@@ -28,7 +28,7 @@ export class PoliceSightSystem extends System {
 
   public update(world: ECSWorld, ctx: SystemContext): void {
     const { state: s } = this;
-    const { cops, player, speedMs: playerSpeed, escape, escapeCops, waiting: escapeWaiting, immune: policeImmune, loseAfterSec: loseAfter } = s.step;
+    const { cops, player, speedMs: playerSpeed, escape, escapeCops, waiting: escapeWaiting, immune: policeImmune } = s.step;
     const { city } = world.requireResource(CityResource);
     // Being rammed (last step) puts a cop on the player's tail.
     const impacts = world.events.read(AgentImpactEvent);
@@ -47,7 +47,6 @@ export class PoliceSightSystem extends System {
       if (!p.reserve) state.active = i < activeQuota;
       if (!state.active || p.wrecked) {
         this.control.release(world, id, p.wrecked ? 'wrecked' : 'stand-down');
-        p.role = 'patrol';
         p.searchTimer = 0;
         continue;
       }
@@ -76,7 +75,6 @@ export class PoliceSightSystem extends System {
         this.control.endChase(world, id, 'stand-down');
         p.heatTimer = 0;
         p.searchTimer = 0;
-        p.role = 'patrol';
       } else {
         if (hitPlayer) {
           if (p.chasing && impactMs > s.tuning.chase.ramMs) p.ramCooldown = s.tuning.chase.ramRecoverSec;
@@ -84,17 +82,13 @@ export class PoliceSightSystem extends System {
           if (p.roadblock) s.noPinSec = s.tuning.roadblock.noPinSec;
           // One hit after another is one piece of news.
           if (s.recentImpactTimer === 0) this.control.report(world, 'hit', body.position, id);
-          this.control.order(world, id, 'chase', 'hit');
-          joinChase(p, loseAfter);
+          this.control.chase.join(world, id, 'hit');
           // It knows who that was, walls or not.
           felt = true;
           s.recentImpactTimer = 5.0;
         }
         // It minds what it sees; and once they are after somebody, every cop who sees them joins in.
-        if (!p.chasing && !p.roadblock && p.seesPlayer && (offends || chaseOn || s.step.hunt) && distToPlayer < noticeM) {
-          this.control.order(world, id, 'chase', 'seen');
-          joinChase(p, loseAfter);
-        }
+        if (!p.chasing && !p.roadblock && p.seesPlayer && (offends || chaseOn || s.step.hunt) && distToPlayer < noticeM) this.control.chase.join(world, id, 'seen');
         if ((p.chasing || p.roadblock) && p.seesPlayer) felt = true;
       }
     }

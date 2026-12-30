@@ -102,4 +102,37 @@ describe('the desks of the control room', () => {
     expect(backup.isSpare(ecs, late)).toBe(true);
     expect(brain(late).chasing).toBe(false);
   });
+
+  test('one on the chase gives up once nobody has seen the player for long enough, or when it is too far off', () => {
+    const { ecs, state, control, brain, usual: [a, b] } = setup();
+    state.step.loseAfterSec = 12;
+    state.step.escape = null;
+    for (const id of [a, b]) control.chase.join(ecs, id, 'seen');
+    control.chase.review(ecs, a, 50, false, 11);
+    expect(brain(a).chasing).toBe(true);
+    control.chase.review(ecs, a, 50, true, 1);
+    control.chase.review(ecs, a, 50, false, 11);
+    expect(brain(a).chasing).toBe(true);
+    control.chase.review(ecs, a, 50, false, 2);
+    expect([brain(a).chasing, brain(a).searchTimer]).toEqual([false, state.tuning.lose.lingerSec]);
+    control.chase.review(ecs, b, state.tuning.sight.dropOutM + 1, true, 1);
+    expect(brain(b).order).toMatchObject({ job: 'patrol', why: 'too-far' });
+  });
+
+  test('everyone on the chase has a part: the nearest goes for the player, two come from the sides, the rest hold back', () => {
+    const { ecs, state, control, brain, usual } = setup();
+    const [a, b, c, d, blocked] = usual;
+    for (const id of [a, b, c, d, blocked]) control.chase.join(ecs, id, 'seen');
+    control.order(ecs, blocked, 'block', 'block');
+    state.chaseCandidates.length = 0;
+    [d, c, b, a].forEach((id, i) => state.chaseCandidates.push({ id, dist: 40 - i * 5, inSight: true }));
+    control.chase.update(ecs);
+    expect([a, b, c, d, blocked].map((id) => brain(id).role)).toEqual(['primary', 'flanker', 'flanker', 'blocker', 'blocker']);
+    control.release(ecs, a, 'event');
+    expect(brain(a).role).toBe('patrol');
+    expect(state.anyChasing).toBe(true);
+    for (const id of [b, c, d]) control.release(ecs, id, 'event');
+    control.chase.update(ecs);
+    expect(state.anyChasing).toBe(false);
+  });
 });

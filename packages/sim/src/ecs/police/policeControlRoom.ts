@@ -8,9 +8,11 @@ import { CityResource } from '../resources';
 import { BackupDesk } from './desks/backupDesk';
 import { BlockDesk } from './desks/blockDesk';
 import { CallDesk } from './desks/callDesk';
+import { ChaseDesk } from './desks/chaseDesk';
 import { CurbDesk } from './desks/curbDesk';
 import { SearchDesk } from './desks/searchDesk';
 import { SpecialDesk } from './desks/specialDesk';
+import { TeamDesk } from './desks/teamDesk';
 import type { PoliceState } from './policeState';
 
 export type PoliceNews = PoliceOrderEvent | PoliceReportEvent;
@@ -25,6 +27,8 @@ export class PoliceControlRoom {
   /** Orders and reports since the radio last listened, oldest first. */
   private news: PoliceNews[] = [];
   /** Who decides what: each desk answers one question of which units go, and orders them. */
+  public readonly chase: ChaseDesk;
+  public readonly team: TeamDesk;
   public readonly calls: CallDesk;
   public readonly specials: SpecialDesk;
   public readonly blocks: BlockDesk;
@@ -33,6 +37,8 @@ export class PoliceControlRoom {
   public readonly backup: BackupDesk;
 
   constructor(state: PoliceState) {
+    this.chase = new ChaseDesk(state, this);
+    this.team = new TeamDesk(state);
     this.calls = new CallDesk(state, this);
     this.specials = new SpecialDesk(state);
     this.blocks = new BlockDesk(state, this);
@@ -85,6 +91,8 @@ export class PoliceControlRoom {
   private give(world: ECSWorld, id: EntityId, brain: PoliceBrainComponent, order: PoliceOrder): void {
     const { job: from } = brain.order;
     brain.order = order;
+    // What each does on the chase is worked out every step (ChaseDesk, TeamDesk).
+    if (order.job !== 'chase') brain.role = order.job === 'block' ? 'blocker' : 'patrol';
     const { position } = world.requireComponent(id, KinematicBodyComponent).body;
     this.tell(world, new PoliceOrderEvent(id, brain.unit, from, order.job, order.why, this.place(world, position), order.to));
   }

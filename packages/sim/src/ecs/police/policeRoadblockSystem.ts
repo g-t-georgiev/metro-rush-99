@@ -95,7 +95,6 @@ export class PoliceRoadblockSystem extends System {
       vec3.set(body.velocity, 0, 0, 0);
       body.stunTimer = 0;
       this.control.order(world, id, 'block', usual ? 'block-known' : 'block', { x: site.x, y: roadY, z: site.z });
-      world.requireComponent(id, PoliceBrainComponent).role = 'blocker';
     }
     // Raised roads have rails instead.
     if (city.roadBarriers && Math.abs(roadY) < 0.1) {

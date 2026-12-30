@@ -420,7 +420,7 @@ export class PoliceBrainComponent extends Component {
   public sightCheckSec = 0;
   /** Whether nothing stood between this cop and the player at the last check. */
   public playerInSight = true;
-  /** Tactical pursuit role assigned dynamically during chases. */
+  /** Its part in the chase, from the control room. */
   public role: 'patrol' | 'primary' | 'flanker' | 'blocker' = 'patrol';
   /** Whether it sees the player, near enough and with no wall between (`playerInSight` is whether it could drive straight at them). */
   public seesPlayer = false;
