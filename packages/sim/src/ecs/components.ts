@@ -457,6 +457,10 @@ export class PoliceBrainComponent extends Component {
   public standbyZ = 0;
   /** Seconds until it drives on, or while it drives until it next pulls over; under 0 until that is first decided. */
   public standbySec = -1;
+  /** On patrol: how long the player's standing car has held it up, s; the junction it drives to while it goes round that car, -1 when it does not; and how far right of the road's middle, m. */
+  public heldSec = 0;
+  public passOn = -1;
+  public passToM = 0;
   /** Off its patrol route: it goes to the nearest junction before patrolling again. */
   public offRoute = false;
 

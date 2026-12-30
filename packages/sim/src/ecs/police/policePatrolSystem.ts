@@ -21,6 +21,7 @@ import { turnCurveAim } from '../../game/turnCurve';
 import { minTurnRadiusFor } from '../agentSystems';
 import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent, RouteFollowerComponent, SteeringComponent } from '../components';
 import { CityResource } from '../resources';
+import { PatrolPass, type PatrolRoad } from './patrolPass';
 import { PoliceState } from './policeState';
 
 /** A car with real tires rolls out its last bit, so it aims to stand this far before the line, m. */
@@ -30,6 +31,7 @@ const STOP_EARLY_M = 1.2;
 export class PolicePatrolSystem extends System {
   public readonly name = 'PolicePatrolSystem';
   private readonly sightScratch: StaticCollider[] = [];
+  private readonly passer = new PatrolPass();
 
   constructor(private readonly state: PoliceState) {
     super();
@@ -41,13 +43,15 @@ export class PolicePatrolSystem extends System {
     const { city } = world.requireResource(CityResource);
     collectCrossers(world, ctx.dt, s.crossers);
     collectObstacles(world, s.obstacles, s.obstacleOf, s.obstaclePool);
+    this.passer.begin(player);
     for (let i = 0; i < cops.length; i++) {
       const id = cops[i];
       if (!world.requireComponent(id, ActiveComponent).active || (escapeWaiting && i < escapeCops)) continue;
       const p = world.requireComponent(id, PoliceBrainComponent);
       if (p.wrecked || p.roadblock || p.chasing || p.standby || p.hunting || (!policeImmune && p.searchTimer > 0 && p.heatTimer <= 0)) continue;
       const route = world.requireComponent(id, RouteFollowerComponent);
-      const { body } = world.requireComponent(id, KinematicBodyComponent);
+      const kin = world.requireComponent(id, KinematicBodyComponent);
+      const { body } = kin;
       const steer = world.requireComponent(id, SteeringComponent);
       const distToPlayer = Math.hypot(player.position.x - body.position.x, player.position.z - body.position.z);
       if (p.offRoute || this.lostRoad(city.roadGraph, route, body)) resumePatrol(city.roadGraph, route, body.position, body.headingRad);
@@ -78,7 +82,8 @@ export class PolicePatrolSystem extends System {
           }
         }
       }
-      this.patrol(id, city, route, body.position.x, body.position.z, i, ctx.elapsedTime, steer, body);
+      this.patrol(id, city, p, route, i, ctx, steer, kin);
+      this.passer.keepOff(p, kin, steer);
     }
   }
 
@@ -106,15 +111,17 @@ export class PolicePatrolSystem extends System {
   private patrol(
     id: number,
     city: CitySim,
+    p: PoliceBrainComponent,
     route: RouteFollowerComponent,
-    x: number,
-    z: number,
     index: number,
-    elapsedTime: number,
+    ctx: SystemContext,
     steer: SteeringComponent,
-    body: Readonly<AgentPhysicsBody>,
+    kin: KinematicBodyComponent,
     depth = 0,
   ): void {
+    const { elapsedTime } = ctx;
+    const { body } = kin;
+    const { x, z } = body.position;
     const { state: s } = this;
     const nodes = city.roadGraph.nodes;
     let tgt = nodes[route.targetNodeId];
@@ -132,7 +139,8 @@ export class PolicePatrolSystem extends System {
         route.nextNodeId = -1;
         tgt = nodes[route.targetNodeId];
       } else {
-        const limit = lightSpeedLimit(city.roadGraph, body.position, body.position.y - DEFAULT_RIDE_M, body.headingRad, speedNow, s.tuning.patrol.speedMs, elapsedTime);
+        let limit = lightSpeedLimit(city.roadGraph, body.position, body.position.y - DEFAULT_RIDE_M, body.headingRad, speedNow, s.tuning.patrol.speedMs, elapsedTime);
+        if (self) limit = Math.min(limit, this.passer.followMs(self, s.tuning.patrol.speedMs));
         steer.seek(tgt.x, tgt.z, limit, 2.6, s.tuning.patrol.cornerMs2);
         return;
       }
@@ -152,9 +160,9 @@ export class PolicePatrolSystem extends System {
     const uz = sz / sLen;
     const laneX = tgt.x - uz * route.laneOffset;
     const laneZ = tgt.z + ux * route.laneOffset;
-    if (Math.hypot(laneX - x, laneZ - z) < clamp(halfRoad * 0.85, 6.5, 10.5) && tgt.neighbors.length > 0 && depth < 2 && !waitsAtJunction(city.roadGraph, from.id, tgt.id, body.position, speedNow, elapsedTime)) {
+    if (Math.hypot(laneX - x, laneZ - z) < clamp(halfRoad * 0.85, 6.5, 10.5) && tgt.neighbors.length > 0 && depth < 2 && p.passOn !== tgt.id && !waitsAtJunction(city.roadGraph, from.id, tgt.id, body.position, speedNow, elapsedTime)) {
       advanceRoute(route, nodes, seed);
-      this.patrol(id, city, route, x, z, index, elapsedTime, steer, body, depth + 1);
+      this.patrol(id, city, p, route, index, ctx, steer, kin, depth + 1);
       return;
     }
     const distToCentre = ((tgt.x - x) * sx + (tgt.z - z) * sz) / sLen;
@@ -164,10 +172,16 @@ export class PolicePatrolSystem extends System {
     let speed = signalSpeedLimit(light, distToCentre + (approach?.beyondM ?? 0), s.tuning.patrol.speedMs, (approach?.stopM ?? STOP_LINE_M) + STOP_EARLY_M, speedNow);
     const bridgeLimit = drawbridgeSpeedLimit(city, from, tgt, x, s.tuning.patrol.speedMs, elapsedTime);
     if (bridgeLimit !== null) speed = Math.min(speed, bridgeLimit);
-    // Queue behind the cars ahead, as traffic does.
-    if (self) speed = Math.min(speed, followSpeedLimit(self, s.obstacles, s.tuning.patrol.speedMs));
+    const road: PatrolRoad = { from, to: tgt, edge, ux, uz, lane: route.laneOffset, light, toStopM: distToCentre + (approach?.beyondM ?? 0) - (approach?.stopM ?? STOP_LINE_M), toJunctionM: distToCentre };
+    const round = self ? this.passer.wayRound(p, kin, road, s.obstacles, self, ctx.dt) : null;
+    // Queue behind the cars ahead, as traffic does, the player's among them.
+    if (self) speed = Math.min(speed, followSpeedLimit(self, s.obstacles, s.tuning.patrol.speedMs), round === null ? this.passer.followMs(self, s.tuning.patrol.speedMs) : Infinity);
     speed = Math.min(speed, turnSpeedLimit(nodes, route, from, tgt, distToCentre, halfRoad, body.headingRad, DEFAULT_TRAFFIC_PROFILE.turning));
     if (self) speed = Math.min(speed, crossersSpeedLimit(nodes, route, from, tgt, distToCentre, self, body, steer, s.crossers, s.tuning.patrol.speedMs));
+    if (round !== null) {
+      this.passer.steer(body, road, round, speed, steer);
+      return;
+    }
     const along = (x - from.x) * ux + (z - from.z) * uz;
     const back = backToLane(edge, from, tgt, body.position, DEFAULT_TRAFFIC_PROFILE.lane);
     if (back) speed = Math.min(speed, back.speedMs);

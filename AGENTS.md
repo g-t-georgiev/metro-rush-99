@@ -662,6 +662,8 @@ skill says something else, these rules win:
   `SpecialDesk`, `BlockDesk` (who stands in a roadblock and when they leave), `SearchDesk`, `CurbDesk`, `BackupDesk`
   (who is brought near, or is not needed any more) and `AirDesk` (when the helicopter comes and goes). The systems only see to it: they find places, put cars there unseen and drive them. A new
   choice of units goes in a desk, never in a system.
+  Patrols see the player's car through `PatrolPass` (`ecs/police/patrolPass.ts`) alone, as it is not among `state.obstacles`
+  (a chase may ram it): they queue behind it and go round one left standing by the drivers' rules in `wayPast.ts`.
   What the player hears of the police radio is made from these alone:
   `PoliceRadioSystem` picks one (`PoliceRadioEvent`), `src/game/policeRadio.ts` words it
   as seen from the player's car, `PoliceRadioNotice` shows it.
