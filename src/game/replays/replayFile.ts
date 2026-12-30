@@ -13,6 +13,8 @@ const MAGIC = 'MR99RPLY';
 const FILE_VERSION = 1;
 const TEXT_HEAD = 'Metro Rush 99 replay. Open this file in the game: Events, Replays.';
 const MB = 1024 * 1024;
+/** Of one call for green: the last turn of each phase, and a few more. */
+const MOST_TURNS = 80;
 
 const num = z.number().min(-1e6).max(1e6);
 const timeSec = z.number().min(0).max(MAX_REPLAY_DURATION_SEC + 1);
@@ -51,6 +53,13 @@ export interface Replay {
 const HelicopterKey = z.object({ timeSec, here: z.boolean(), lit: z.boolean(), x: num, y: num, z: num, vx: num, vz: num, headingRad: num, aimX: num, aimY: num, aimZ: num });
 const ParkedKey = z.object({ timeSec, here: z.boolean(), x: num, y: num, z: num, headingRad: num, driving: z.boolean() });
 
+/** On the game's clock, s: a server's runs for months. */
+const clockSec = z.number().min(-1e6).max(1e9);
+const SignalKey = z.object({
+  timeSec,
+  call: z.object({ fromSec: clockSec, untilSec: clockSec, runs: z.array(z.object({ phase: z.number().int().min(0).max(63), at: clockSec, greenSec: z.number().min(0).max(1e6) })).max(MOST_TURNS) }).nullable(),
+});
+
 const Head = z.object({
   info: ReplayInfo,
   missionId: id,
@@ -74,6 +83,8 @@ const Head = z.object({
   ),
   helicopter: z.array(HelicopterKey),
   parked: z.array(z.tuple([z.number().int().min(0).max(10_000), z.array(ParkedKey)])),
+  /** Files from before the lights were recorded have none. */
+  signals: z.object({ startSec: clockSec, calls: z.array(z.tuple([z.number().int().min(0).max(10_000), z.array(SignalKey)])) }).optional(),
 });
 
 export type ReplayFileFault = 'not-a-replay' | 'newer' | 'too-big' | 'broken';
@@ -109,8 +120,8 @@ async function through(bytes: Uint8Array, stream: CompressionStream | Decompress
 }
 
 export async function packReplay({ info, recording }: Replay): Promise<Uint8Array> {
-  const { missionId, sampleHz, roster, events, helicopter, parked } = recording;
-  const head = new TextEncoder().encode(JSON.stringify({ info, missionId, sampleHz, roster, events, helicopter, parked: [...parked] }, short));
+  const { missionId, sampleHz, roster, events, helicopter, parked, signals } = recording;
+  const head = new TextEncoder().encode(JSON.stringify({ info, missionId, sampleHz, roster, events, helicopter, parked: [...parked], ...(signals && { signals: { startSec: signals.startSec, calls: [...signals.calls] } }) }, short));
   const start = MAGIC.length + 5;
   const out = new Uint8Array(start + head.length + recording.keyframeByteLength);
   out.set(new TextEncoder().encode(MAGIC));
@@ -146,10 +157,10 @@ export async function unpackReplay(file: Uint8Array): Promise<Replay> {
   const keyframeBytes = bytes.slice(start + headLength);
   const frames = head.success ? indexReplayFrames(keyframeBytes, head.data.roster.length) : null;
   if (!head.success || !frames) throw new ReplayFileError('broken');
-  const { info, parked, ...rest } = head.data;
+  const { info, parked, signals, ...rest } = head.data;
   return {
     info,
-    recording: { version: 1, levelId: info.levelId, ...rest, ...frames, parked: new Map(parked), keyframeBytes, keyframeByteLength: keyframeBytes.length, inputs: [] },
+    recording: { version: 1, levelId: info.levelId, ...rest, ...frames, parked: new Map(parked), ...(signals && { signals: { startSec: signals.startSec, calls: new Map(signals.calls) } }), keyframeBytes, keyframeByteLength: keyframeBytes.length, inputs: [] },
   };
 }
 
