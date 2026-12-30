@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "format": {
+      "type": "string",
+      "const": "metro-rush/catch-up"
+    },
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+    },
+    "maxSteps": {
+      "type": "integer",
+      "minimum": 6,
+      "maximum": 12,
+      "description": "at most so many steps of 1/60 s in one frame; 6 keep full speed down to 10 frames a second"
+    },
+    "leastMs": {
+      "type": "number",
+      "minimum": 20,
+      "maximum": 200,
+      "description": "a frame may always step for this long, ms"
+    },
+    "timesUsual": {
+      "type": "number",
+      "minimum": 1.2,
+      "maximum": 5,
+      "description": "and for as long as `maxSteps` usual steps take, times this: what a step usually takes is learned on each device"
+    },
+    "learn": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 0.5,
+      "description": "how much each step counts for what is usual, 0..1; slow ones count for little"
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "id",
+    "maxSteps",
+    "leastMs",
+    "timesUsual",
+    "learn"
+  ],
+  "additionalProperties": false,
+  "title": "metro-rush/catch-up"
+}

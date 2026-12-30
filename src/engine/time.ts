@@ -1,17 +1,38 @@
 export const FIXED_DT = 1 / 60;
 export const MAX_FRAME_DT = 0.1;
-/** At most so many steps to catch up in one frame. */
-const MAX_STEPS = 6;
-/**
- * And no further one once they took this long, ms. A slow moment (the first
- * chase, code the browser has not compiled yet) would else be made up for by
- * six slow steps at once: a freeze, and the next frame late as well. The game
- * runs slower for that moment instead.
- */
-export const CATCH_UP_MS = 50;
+
+/** The numbers of `metro-rush/catch-up`. */
+export interface CatchUpRules {
+  maxSteps: number;
+  leastMs: number;
+  timesUsual: number;
+  learn: number;
+}
 
 export type FixedUpdateFn = (dt: number) => void;
 export type RenderFn = (alpha: number, fps: number, frameDt: number) => void;
+
+/**
+ * How long a frame may step to catch up with the clock. A slow moment (the
+ * first chase, code the browser has not compiled yet) would else be made up
+ * for by six slow steps at once: a freeze, and the next frame late as well.
+ * It goes by what a step usually takes, so a slow phone keeps full speed.
+ */
+export class CatchUpLimit {
+  private usualMs: number | null = null;
+
+  constructor(public readonly rules: CatchUpRules) {}
+
+  /** How long a frame may step, ms. */
+  public get allowedMs(): number {
+    return Math.max(this.rules.leastMs, (this.usualMs ?? 0) * this.rules.maxSteps * this.rules.timesUsual);
+  }
+
+  public took(ms: number): void {
+    // A single slow step says little about the usual one.
+    this.usualMs = this.usualMs === null ? ms : this.usualMs + (Math.min(ms, this.usualMs * 2 + 1) - this.usualMs) * this.rules.learn;
+  }
+}
 
 export class FixedTimestepLoop {
   private rafId: number | null = null;
@@ -26,9 +47,15 @@ export class FixedTimestepLoop {
   private readonly onFixedUpdate: FixedUpdateFn;
   private readonly onRender: RenderFn;
 
-  constructor(onFixedUpdate: FixedUpdateFn, onRender: RenderFn) {
+  private readonly limit: CatchUpLimit;
+  /** False while others share the clock: the game may not run slower then. */
+  private readonly mayRunSlower: () => boolean;
+
+  constructor(onFixedUpdate: FixedUpdateFn, onRender: RenderFn, rules: CatchUpRules, mayRunSlower: () => boolean) {
     this.onFixedUpdate = onFixedUpdate;
     this.onRender = onRender;
+    this.limit = new CatchUpLimit(rules);
+    this.mayRunSlower = mayRunSlower;
   }
 
   public start(): void {
@@ -81,15 +108,21 @@ export class FixedTimestepLoop {
       this.frameCounter = 0;
     }
 
-    let substeps = 0;
+    const { maxSteps } = this.limit.rules;
     const from = performance.now();
-    while (this.accumulator >= FIXED_DT && substeps < MAX_STEPS && (substeps === 0 || performance.now() - from < CATCH_UP_MS)) {
+    const until = this.mayRunSlower() ? from + this.limit.allowedMs : Infinity;
+    let now = from;
+    let substeps = 0;
+    while (this.accumulator >= FIXED_DT && substeps < maxSteps && (substeps === 0 || now < until)) {
       this.onFixedUpdate(FIXED_DT);
       this.accumulator -= FIXED_DT;
       substeps++;
+      const after = performance.now();
+      this.limit.took(after - now);
+      now = after;
     }
 
-    if (substeps === MAX_STEPS || this.accumulator >= FIXED_DT) {
+    if (substeps === maxSteps || this.accumulator >= FIXED_DT) {
       this.accumulator = 0;
     }
 

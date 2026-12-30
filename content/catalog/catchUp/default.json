@@ -1,0 +1,10 @@
+{
+  "$schema": "../../schema/catch-up.schema.json",
+  "format": "metro-rush/catch-up",
+  "version": 1,
+  "id": "default",
+  "maxSteps": 6,
+  "leastMs": 50,
+  "timesUsual": 1.5,
+  "learn": 0.01
+}

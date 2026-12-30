@@ -43,6 +43,7 @@ import { Camera, TransformNode } from '@metro/sim/engine/scene';
 import type { ProceduralTextureSet } from '../engine/textures';
 import { GpuTimer } from '../engine/gpuTimer';
 import { FIXED_DT, FixedTimestepLoop } from '../engine/time';
+import { CATCH_UP } from './content/catchUp';
 import type { GameEvents } from './events/gameEvents';
 import { RealtimeClient } from '../network/RealtimeClient';
 import { NetSessionParams, openRoomId, readNetSessionParams } from '../network/sessionParams';
@@ -751,7 +752,7 @@ export class GameWorld {
       this.onlineRace.update(status.race, status.localPeerId),
     );
 
-    this.loop = new FixedTimestepLoop(this.step, this.draw);
+    this.loop = new FixedTimestepLoop(this.step, this.draw, CATCH_UP, () => this.canPause);
   }
 
   /** Ready (or not) for the room's online race; picks the current race, or the city's first, if no race is chosen yet. */

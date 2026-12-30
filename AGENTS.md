@@ -273,8 +273,9 @@ skill says something else, these rules win:
   What a race needs at its start is made there too: the rivals' lines (`Simulation.prepareRaces`, `RivalLines`; one
   worked out at the start is the same) and the cars for class races (`GameWorld.prepareClassCars`).
   The world's first half second is run there as well (`GameWorld.firstSteps`), as the first steps take many times as long as
-  later ones. While playing, a frame catches up for `CATCH_UP_MS` at most (`engine/time.ts`): after a slow moment the game
-  runs slower for a bit, and does not freeze.
+  later ones. While playing, a frame stops catching up once its steps took far longer than usual on that device (`CatchUpLimit` in
+  `engine/time.ts`, numbers in `content/catalog/catchUp/default.json`, format `metro-rush/catch-up`): after a slow moment the game
+  runs slower for a bit, and does not freeze. Never with others in the room, who share the clock.
   `ui/LoadingScreen.tsx` shows the bar (after 150 ms on a rebuild) and, if a
   step throws, the error with a Reload button.
 - `packages/sim` (`@metro/sim`) — the game with no presentation:
