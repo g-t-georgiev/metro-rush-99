@@ -18,7 +18,7 @@ const CHECK_STEPS = Math.max(1, Math.round(REACT.checkSec * STEPS_PER_SEC));
 
 /**
  * Lets the traffic lights react: green sooner for cars that wait while nobody
- * comes the other way, and for the police in a chase. It runs after all
+ * comes the other way, and for those on a call. It runs after all
  * drivers and before the people on foot, who then see the lights as they will
  * be. The calls made are kept with each plan for `keepSec`, so that a rewind
  * finds the lights as they were.
@@ -26,6 +26,8 @@ const CHECK_STEPS = Math.max(1, Math.round(REACT.checkSec * STEPS_PER_SEC));
 export class SignalControlSystem extends System {
   public readonly name = 'SignalControlSystem';
   public readonly demand = new SignalDemand();
+  /** Whether the police in a chase are on call. If not, they change no light: their siren gets them through. */
+  public policeOnCall = ON_CALL.police;
   private readonly changed = new Set<SignalPlan>();
   private steps = 0;
   private lastSec = 0;
@@ -104,7 +106,7 @@ export class SignalControlSystem extends System {
       if (cop.wrecked || cop.roadblock || cop.standby || world.getComponent(id, ActiveComponent)?.active === false) continue;
       const { body } = world.requireComponent(id, KinematicBodyComponent);
       const speedMs = Math.hypot(body.velocity.x, body.velocity.z);
-      if (cop.chasing && speedMs < ON_CALL.minMs) continue;
+      if (cop.chasing && (!this.policeOnCall || speedMs < ON_CALL.minMs)) continue;
       const ahead = junctionInFront(city.roadGraph, body.position, body.position.y - DEFAULT_RIDE_M, body.headingRad);
       const plan = ahead?.approach.node.signals;
       if (!plan) continue;

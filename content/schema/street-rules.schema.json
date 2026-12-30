@@ -204,6 +204,10 @@
         "onCall": {
           "type": "object",
           "properties": {
+            "police": {
+              "type": "boolean",
+              "description": "whether the police in a chase are on call; if not, they change no light"
+            },
             "minMs": {
               "type": "number",
               "minimum": 0,
@@ -226,13 +230,14 @@
             }
           },
           "required": [
+            "police",
             "minMs",
             "aheadSec",
             "leastGreenSec",
             "holdSec"
           ],
           "additionalProperties": false,
-          "description": "green for those on a call: the police in a chase"
+          "description": "green for those on a call, before they get to the light"
         },
         "drawn": {
           "type": "object",

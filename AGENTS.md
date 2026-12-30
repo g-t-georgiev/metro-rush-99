@@ -785,7 +785,8 @@ skill says something else, these rules win:
   green sooner, and `withGreenNow` gives it: a `SignalCall` over the plan, which goes on after it where it would have been. A call
   never shortens an amber, a red pause or a green under its least length. Never change a plan's `slots` while the game runs; calls
   are linked (`before`), so that a rewind shows the lights as they were. In a level's own plan (`own`) the order stays and seconds
-  set by hand are kept (`leastSec`); only police in a chase (`SignalDemand.onCall`) may break both. Where the player's inputs are
+  set by hand are kept (`leastSec`); only somebody on a call (`SignalDemand.onCall`) may break both. Nobody is
+  on one for now: police in a chase change no light, as `signals.onCall.police` is off. Where the player's inputs are
   driven again without the other cars (`agentCollisions` off), as with server-run cars, all lights follow the plan, the same for
   everybody; in other rooms each player has their own traffic and their own lights. A light faces a road that cars arrive by, never one they only
   leave by; its post is solid, so moving posts raises `DRIVE_RULES`. Who stops at red asks `signalSpeedLimit` with its own

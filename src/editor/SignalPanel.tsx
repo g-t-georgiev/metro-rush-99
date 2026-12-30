@@ -193,7 +193,7 @@ export function SignalPanel({ doc, crossing: c, onCommit, onLit }: { doc: LevelD
       {plan && (
         <p className="text-slate-400" data-testid="signal-cycle">
           Whole cycle: <span className="text-slate-200">{plan.cycleSec} s</span>
-          {plan.cycleSec > SIGNAL_CYCLE_SEC && `, ${plan.cycleSec / SIGNAL_CYCLE_SEC} times the city's ${SIGNAL_CYCLE_SEC} s`}. Seconds in gray are worked out: they take what the others leave. In the game, cars that wait get green sooner when nobody comes the other way: seconds you set are never cut short for them, and the order of a plan set by hand stays. Police in a chase get green at once.
+          {plan.cycleSec > SIGNAL_CYCLE_SEC && `, ${plan.cycleSec / SIGNAL_CYCLE_SEC} times the city's ${SIGNAL_CYCLE_SEC} s`}. Seconds in gray are worked out: they take what the others leave. In the game, cars that wait get green sooner when nobody comes the other way: seconds you set are never cut short for them, and the order of a plan set by hand stays.
         </p>
       )}
       {plan && faults.length === 0 && <SignalPreview crossing={c} plan={plan} />}

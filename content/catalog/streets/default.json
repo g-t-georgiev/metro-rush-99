@@ -6,7 +6,7 @@
   "signals": {"greenSec": 9, "amberSec": 2.5, "allRedSec": 1.5, "plan": {"closeCars": 3, "carM": 6.5, "minGreenSec": 5, "maxRedSec": 45, "clearMs": 11, "startMs": 14, "nearM": 25},
     "far": {"minM": 12, "maxM": 55, "asideDeg": 20, "offRoadM": [3.2, 1.65], "nextM": 60, "nextCos": 0.8, "clearM": 4, "markerM": 8, "walkM": 1.2},
     "react": {"checkSec": 0.25, "standingMs": 1, "queueM": 14, "waitSec": 1.5, "gapSec": 3.5, "gainSec": 3},
-    "onCall": {"minMs": 8, "aheadSec": 6, "leastGreenSec": 2, "holdSec": 6},
+    "onCall": {"police": false, "minMs": 8, "aheadSec": 6, "leastGreenSec": 2, "holdSec": 6},
     "drawn": {"wholeM": 300, "lampM": 800, "againM": 25}},
   "makeWay": {"minSpeedMs": 8.5, "closingMs": 3, "overlapM": 0.3, "centerM": 0.5, "forSec": 2.6, "pace": 0.42, "backMs": 2.2, "againSec": 2.4, "curbM": 1.6, "maxShiftM": 3.8, "peopleM": 6.5},
   "jam": {"afterSec": 7.5, "clearSec": 2.6},

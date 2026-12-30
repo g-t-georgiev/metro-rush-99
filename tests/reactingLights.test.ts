@@ -254,14 +254,17 @@ describe.each(['midtown', 'chicago'])('driving in %s', (cityId) => {
     for (const { plan } of crossings) expect(plan.call).toBeUndefined();
   }, 30_000);
 
-  test('a cop in a chase gets green ahead', () => {
+  test.each([true, false])('a cop in a chase gets green ahead only if the police are on call: %p', (onCall) => {
     const { sim, crossings } = start();
     const c = crossings.find((x) => x.nodes.length === 1 && x.ways.length === 4 && x.ways.every((w) => w.road.fullM > 80 && Math.abs(w.road.node.y ?? 0) < 0.1))!;
     const { road, key } = c.ways[0];
     const id = sim.ecs.query(PoliceBrainComponent, KinematicBodyComponent).find((e) => sim.ecs.getComponent(e, ActiveComponent)?.active !== false)!;
     const { body } = sim.ecs.requireComponent(id, KinematicBodyComponent);
     const cop = sim.ecs.requireComponent(id, PoliceBrainComponent);
-    const { signals } = sim as unknown as { signals: { update(w: typeof sim.ecs, ctx: { dt: number; elapsedTime: number }): void } };
+    const { signals } = sim as unknown as { signals: { policeOnCall: boolean; update(w: typeof sim.ecs, ctx: { dt: number; elapsedTime: number }): void } };
+    // As the game is, they are not.
+    expect(signals.policeOnCall).toBe(false);
+    signals.policeOnCall = onCall;
     cop.chasing = true;
     Object.assign(body.position, { x: road.node.x + road.ux * 70 + road.uz * 3, z: road.node.z + road.uz * 70 - road.ux * 3, y: 0.65 });
     body.headingRad = Math.atan2(road.ux, road.uz);
@@ -272,6 +275,19 @@ describe.each(['midtown', 'chicago'])('driving in %s', (cityId) => {
     const slot = c.plan.slots.find((s) => s.phase !== c.plan.phaseOf[key])!;
     const t = c.plan.cycleSec * 9 - c.plan.offsetSec + slot.at + ON_CALL.leastGreenSec + 0.1;
     for (let i = 0; i < 30; i++) signals.update(sim.ecs, { dt: DT, elapsedTime: t + i * DT });
+    if (!onCall) {
+      expect(c.plan.call).toBeUndefined();
+      // Nor does it count as a car that waits: standing at the line it is not seen either.
+      Object.assign(body.position, { x: road.node.x + road.ux * (ahead.approach.stopM + 4) + road.uz * 3, z: road.node.z + road.uz * (ahead.approach.stopM + 4) - road.ux * 3 });
+      Object.assign(body.velocity, { x: 0, z: 0 });
+      for (let i = 30; i < 15 * 60; i++) signals.update(sim.ecs, { dt: DT, elapsedTime: t + i * DT });
+      expect(c.plan.call).toBeUndefined();
+      // On patrol the same car is.
+      cop.chasing = false;
+      for (let i = 15 * 60; i < 60 * 60; i++) signals.update(sim.ecs, { dt: DT, elapsedTime: t + i * DT });
+      expect(c.plan.call).toBeDefined();
+      return;
+    }
     expect(c.plan.call?.urgent).toBe(true);
     expect(plannedLight(c.plan, key, c.plan.call!.fromSec + SIGNAL_AMBER_SEC + Math.max(...c.plan.clearSec.flat()) + 0.1)).toBe('green');
   }, 30_000);

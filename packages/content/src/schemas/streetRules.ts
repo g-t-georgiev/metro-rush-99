@@ -53,12 +53,13 @@ export const StreetRules = z.strictObject({
         .describe('green sooner for cars that wait while nobody comes the other way; the plan then goes on where it would have been'),
       onCall: z
         .strictObject({
+          police: z.boolean().describe('whether the police in a chase are on call; if not, they change no light'),
           minMs: NonNegative.describe('only for one at least this fast, m/s'),
           aheadSec: Positive.describe('their road turns green this long before they are at the stop line, s'),
           leastGreenSec: NonNegative.describe('the green of the others lasts at least this long, s'),
           holdSec: Positive.describe('of two who come from different sides the first has it for this long, s'),
         })
-        .describe('green for those on a call: the police in a chase'),
+        .describe('green for those on a call, before they get to the light'),
       drawn: z
         .strictObject({
           wholeM: Positive.describe('lights this near the camera are drawn whole, m'),

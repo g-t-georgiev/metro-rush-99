@@ -37,7 +37,7 @@ export class SignalDemand {
     if (speedMs < REACT.standingMs && toStopM < REACT.queueM) road.waitSec = Math.max(road.waitSec, (this.before.get(plan)?.get(key)?.waitSec ?? 0) + REACT.checkSec);
   }
 
-  /** Somebody on a call: an ambulance would say it here as the police do. */
+  /** Somebody on a call: an ambulance or a convoy would say it here, and so do the police if they are on call. */
   public onCall(plan: SignalPlan, key: number, toStopM: number, speedMs: number): void {
     if (toStopM < -OVER_LINE_M) return;
     const road = this.roadOf(plan, key);
