@@ -8,7 +8,7 @@
  * a restart (`registerServiceWorker.ts`), which tells it to take over.
  * No module imports at run time: this file is bundled on its own.
  */
-import { SKIP_WAITING, cacheNames, routeRequest, staleCaches } from './swRoutes';
+import { SKIP_WAITING, cacheNames, fontSheetOf, latinFontFiles, routeRequest, staleCaches } from './swRoutes';
 
 declare const __PRECACHE_MANIFEST__: { version: string; urls: string[] };
 
@@ -36,10 +36,16 @@ const sw = self as unknown as WorkerScope;
 const manifest = __PRECACHE_MANIFEST__;
 const scope = sw.registration.scope;
 const names = cacheNames(scope, manifest.version);
+/** An install waits no longer than this for the fonts, ms. */
+const FONTS_WAIT_MS = 15000;
 
 sw.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(names.precache).then((cache) => cache.addAll(manifest.urls.map((u) => new URL(u, scope).href))),
+    caches
+      .open(names.precache)
+      .then((cache) => cache.addAll(manifest.urls.map((u) => new URL(u, scope).href)))
+      // The first visit's own font requests come before there is a worker to keep them.
+      .then(() => Promise.race([keepFonts().catch(() => undefined), new Promise((done) => setTimeout(done, FONTS_WAIT_MS))])),
   );
 });
 
@@ -74,6 +80,25 @@ sw.addEventListener('fetch', (event) => {
   }
 });
 
+/** Fetches the game page's web fonts that are not kept yet. The game runs without them, so a failure is no matter. */
+async function keepFonts(): Promise<void> {
+  const html = await caches.match(new URL('index.html', scope).href, { cacheName: names.precache });
+  const sheet = html && fontSheetOf(await html.text());
+  if (!sheet) return;
+  const cache = await caches.open(names.runtime);
+  const keep = async (url: string): Promise<Response | null> => {
+    const kept = await cache.match(url, { ignoreVary: true });
+    // One kept for a plain link can't be read here, so it is fetched again.
+    if (kept && kept.type !== 'opaque') return kept;
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    await cache.put(url, res.clone());
+    return res;
+  };
+  const css = await keep(sheet);
+  if (css) await Promise.all(latinFontFiles(await css.text()).map(keep));
+}
+
 async function page(req: Request, path: string): Promise<Response> {
   const cached = await caches.match(new URL(path, scope).href, { cacheName: names.precache });
   return cached ?? fetch(req);
@@ -86,7 +111,7 @@ async function cacheFirst(req: Request): Promise<Response> {
 
 async function staleWhileRevalidate(req: Request): Promise<Response> {
   const cache = await caches.open(names.runtime);
-  const cached = await cache.match(req);
+  const cached = await cache.match(req, { ignoreVary: true });
   const fresh = fetch(req)
     .then((res) => {
       if (res.ok || res.type === 'opaque') void cache.put(req, res.clone());

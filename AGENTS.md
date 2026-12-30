@@ -391,7 +391,7 @@ skill says something else, these rules win:
   maps or server bundle) and a version hashed from their contents. Rules in
   `swRoutes.ts`: page loads get the cached game or editor page whatever the
   query, the game's files are cache-first, `/api/` and `/ws` always go to
-  the network, Google Fonts are cached as used. Cache names carry the scope
+  the network, the web fonts named in `index.html` are fetched at install (`keepFonts`) and refreshed as used. Cache names carry the scope
   (`metro-rush:<path>:<version>`), so Pages previews on one origin keep
   their own. `registerServiceWorker.ts` registers it in production builds
   only (dev unregisters any left over), checks for a new build hourly and

@@ -283,15 +283,15 @@ export class TimeTrialSession {
     }
   }
 
-  /** A mission's leaderboard; empty without a server. */
-  public async leaderboard(missionId: string): Promise<LeaderboardEntryDTO[]> {
-    if (!this.hooks.backend) return [];
+  /** A mission's leaderboard, or null when no server can be asked. */
+  public async leaderboard(missionId: string): Promise<LeaderboardEntryDTO[] | null> {
+    if (!this.hooks.backend) return null;
     try {
       const res = await this.http(`/api/leaderboard/${encodeURIComponent(this.hooks.levelId())}/${encodeURIComponent(missionId)}`);
-      if (!res.ok) return [];
+      if (!res.ok) return null;
       return ((await res.json()) as { entries: LeaderboardEntryDTO[] }).entries ?? [];
     } catch {
-      return [];
+      return null;
     }
   }
 

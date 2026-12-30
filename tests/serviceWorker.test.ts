@@ -9,7 +9,7 @@ import {
   SKIP_WAITING_MESSAGE,
   WorkerLike,
 } from '../src/pwa/registerServiceWorker';
-import { SKIP_WAITING, cacheNames, routeRequest, staleCaches } from '../src/pwa/swRoutes';
+import { SKIP_WAITING, cacheNames, fontSheetOf, latinFontFiles, routeRequest, staleCaches } from '../src/pwa/swRoutes';
 
 const SCOPE = 'https://example.github.io/metro-rush-99/b/dev/';
 const get = (url: string, mode = 'cors') => routeRequest({ url, method: 'GET', mode }, SCOPE);
@@ -37,6 +37,17 @@ describe('service worker routes', () => {
   test('web fonts are cached as they are used', () => {
     expect(get('https://fonts.googleapis.com/css2?family=Chakra+Petch')).toEqual({ kind: 'font' });
     expect(get('https://fonts.gstatic.com/s/x.woff2')).toEqual({ kind: 'font' });
+  });
+
+  test("the page's own font link gives the style sheet, and that the latin files, each once", () => {
+    const sheet = fontSheetOf(fs.readFileSync(path.join(import.meta.dir, '../index.html'), 'utf8'))!;
+    expect(sheet).toStartWith('https://fonts.googleapis.com/css2?family=');
+    expect(get(sheet)).toEqual({ kind: 'font' });
+    expect(fontSheetOf('<link href="https://a.example/x.css">')).toBeNull();
+
+    const face = (set: string, file: string) => `/* ${set} */\n@font-face {\n  src: url(https://fonts.gstatic.com/s/${file}.woff2) format('woff2');\n}\n`;
+    const css = face('latin-ext', 'a') + face('latin', 'b') + face('vietnamese', 'c') + face('latin', 'b') + face('latin', 'd');
+    expect(latinFontFiles(css)).toEqual(['https://fonts.gstatic.com/s/b.woff2', 'https://fonts.gstatic.com/s/d.woff2']);
   });
 
   test('an update deletes only its own scope\'s old caches', () => {
