@@ -5,8 +5,8 @@ const NONE: readonly never[] = [];
 
 /**
  * Moving things, filed again every step, for many askers who each care only
- * about what is close. `near` gives everything within `CELL_M` of a point (and
- * some a little further), in the order it was added. Clearing keeps the lists,
+ * about what is close. `near` gives everything within `reachM` of a point (and
+ * some further), in the order it was added. Clearing keeps the lists,
  * so a step allocates nothing once warm.
  */
 export class NearbyIndex<T> {
@@ -14,17 +14,20 @@ export class NearbyIndex<T> {
   private readonly cells = new Map<number, T[]>();
   private readonly used: T[][] = [];
 
+  /** `reachM`: up to `CELL_M`; the less, the quicker to file. */
+  constructor(private readonly reachM = CELL_M) {}
+
   public clear(): void {
     for (const cell of this.used) cell.length = 0;
     this.used.length = 0;
   }
 
   public add(x: number, z: number, item: T): void {
-    const ci = Math.floor(x / CELL_M);
-    const cj = Math.floor(z / CELL_M);
-    // Filed in the cells around it too, so asking is one lookup.
-    for (let i = ci - 1; i <= ci + 1; i++) {
-      for (let j = cj - 1; j <= cj + 1; j++) {
+    const r = this.reachM;
+    const [i1, j1] = [Math.floor((x + r) / CELL_M), Math.floor((z + r) / CELL_M)];
+    // Filed in every cell it is near to, so asking is one lookup.
+    for (let i = Math.floor((x - r) / CELL_M); i <= i1; i++) {
+      for (let j = Math.floor((z - r) / CELL_M); j <= j1; j++) {
         const k = cellKey(i, j);
         let cell = this.cells.get(k);
         if (!cell) this.cells.set(k, (cell = []));

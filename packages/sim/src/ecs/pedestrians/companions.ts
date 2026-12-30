@@ -77,16 +77,16 @@ export class PedestrianCompanions {
 
   /** Beside the first one; on their other side, behind them or right with them where a wall or the road is in the way. */
   private spotFor(with_: PedestrianCompanionComponent, lead: PedestrianBrainComponent, isBlocked: Blocked, onRoad?: (x: number, z: number) => boolean): { x: number; z: number } {
-    const [fx, fz] = [-Math.sin(lead.headingRad), -Math.cos(lead.headingRad)];
-    const put = (sideM: number, backM: number): void => {
-      this.place.x = lead.position.x - fz * sideM - fx * backM;
-      this.place.z = lead.position.z + fx * sideM - fz * backM;
-    };
-    const free = (): boolean => !isBlocked?.(this.place.x, this.place.z) && (lead.crossing !== null || !onRoad?.(this.place.x, this.place.z));
-    put(with_.sideM, with_.backM);
-    if (!free()) put(-with_.sideM, with_.backM);
-    if (!free()) put(0, GROUPS.behindM * with_.order);
-    if (!free()) put(0, 0);
-    return this.place;
+    const fx = -Math.sin(lead.headingRad);
+    const fz = -Math.cos(lead.headingRad);
+    const { place } = this;
+    for (let k = 0; k < 4; k++) {
+      const sideM = k === 0 ? with_.sideM : k === 1 ? -with_.sideM : 0;
+      const backM = k < 2 ? with_.backM : k === 2 ? GROUPS.behindM * with_.order : 0;
+      place.x = lead.position.x - fz * sideM - fx * backM;
+      place.z = lead.position.z + fx * sideM - fz * backM;
+      if (k < 3 && !isBlocked?.(place.x, place.z) && (lead.crossing !== null || !onRoad?.(place.x, place.z))) break;
+    }
+    return place;
   }
 }

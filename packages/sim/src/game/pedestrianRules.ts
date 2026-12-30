@@ -22,42 +22,62 @@ export interface PedestrianHazard {
 const { dive: DIVE, startle: STARTLE } = PEOPLE_TUNING;
 /** Max vertical gap between a ground walker (y≈0.8) and a threatening vehicle (ignores overpass traffic). */
 const MAX_THREAT_DY_M = 2.8;
+/** Whether something at this height (m) is down in the street with the walkers, not up on a road over it. */
+export const isOnStreetLevel = (y: number): boolean => Math.abs(y - 0.8) <= MAX_THREAT_DY_M;
 /** A hazard without a size is a car. */
 const CAR_HALF_WIDTH_M = 0.9;
 const CAR_HALF_LENGTH_M = 2;
 /** A path is followed in steps this long. */
 const PATH_STEP_SEC = 0.1;
+/** Room for rounding where a quick look may only rule out what the full one would, m. */
+const ROUNDING_M = 0.001;
 /** Turning slower than this (rad/s) is driving straight on. */
 const STRAIGHT_TURN = 0.02;
 
+/** What the two below give, used again for each call: people ask many times a step. */
+const AT = { x: 0, z: 0, vx: 0, vz: 0 };
+const GAP = { gap: 0, ahead: 0 };
+
 /** Where a vehicle turning at `turn` rad/s all the way has got to after `t` seconds, and which way it then moves. */
-function pathAt(h: Readonly<PedestrianHazard>, turn: number, t: number): { x: number; z: number; vx: number; vz: number } {
-  if (Math.abs(turn) <= STRAIGHT_TURN) return { x: h.x + h.vx * t, z: h.z + h.vz * t, vx: h.vx, vz: h.vz };
+function pathAt(h: Readonly<PedestrianHazard>, turn: number, t: number): Readonly<typeof AT> {
+  if (Math.abs(turn) <= STRAIGHT_TURN) {
+    AT.x = h.x + h.vx * t;
+    AT.z = h.z + h.vz * t;
+    AT.vx = h.vx;
+    AT.vz = h.vz;
+    return AT;
+  }
   const sin = Math.sin(turn * t);
   const cos = Math.cos(turn * t);
   const along = sin / turn;
   const across = (1 - cos) / turn;
-  return {
-    x: h.x + h.vx * along + h.vz * across,
-    z: h.z + h.vz * along - h.vx * across,
-    vx: h.vx * cos + h.vz * sin,
-    vz: h.vz * cos - h.vx * sin,
-  };
+  AT.x = h.x + h.vx * along + h.vz * across;
+  AT.z = h.z + h.vz * along - h.vx * across;
+  AT.vx = h.vx * cos + h.vz * sin;
+  AT.vz = h.vz * cos - h.vx * sin;
+  return AT;
 }
 
 /** Gap between (px, pz) and the sides of `h` when it is at `at`; `ahead` is how far the point is in front of its middle. */
-function gapTo(px: number, pz: number, h: Readonly<PedestrianHazard>, at: { x: number; z: number; vx: number; vz: number }): { gap: number; ahead: number } {
+function gapTo(px: number, pz: number, h: Readonly<PedestrianHazard>, at: Readonly<typeof AT>): Readonly<typeof GAP> {
   const speed = Math.hypot(at.vx, at.vz) || 1;
   const dx = px - at.x;
   const dz = pz - at.z;
   const ahead = (dx * at.vx + dz * at.vz) / speed;
   const side = Math.abs(dx * at.vz - dz * at.vx) / speed;
   const past = Math.max(0, Math.abs(ahead) - (h.halfLength ?? CAR_HALF_LENGTH_M));
-  return { gap: Math.hypot(past, Math.max(0, side - (h.halfWidth ?? CAR_HALF_WIDTH_M))), ahead };
+  GAP.gap = Math.hypot(past, Math.max(0, side - (h.halfWidth ?? CAR_HALF_WIDTH_M)));
+  GAP.ahead = ahead;
+  return GAP;
 }
 
 /** Seconds until `h`, turning at `turn` rad/s all the way, comes within `missM` of (px, pz); Infinity when it won't by `aheadSec`. */
 function timeToPass(px: number, pz: number, h: Readonly<PedestrianHazard>, turn: number, aheadSec: number, missM: number): number {
+  // Straight on it passes them as far to the side as they are now: no need to follow it.
+  if (Math.abs(turn) <= STRAIGHT_TURN) {
+    const side = Math.abs((px - h.x) * h.vz - (pz - h.z) * h.vx);
+    if (side > ((h.halfWidth ?? CAR_HALF_WIDTH_M) + missM + ROUNDING_M) * (Math.hypot(h.vx, h.vz) || 1)) return Infinity;
+  }
   for (let t = 0; t <= aheadSec + 1e-6; t += PATH_STEP_SEC) {
     const { gap, ahead } = gapTo(px, pz, h, pathAt(h, turn, t));
     // Level with them or past them at the start: what counts is a vehicle still coming.
@@ -73,7 +93,7 @@ function timeToPass(px: number, pz: number, h: Readonly<PedestrianHazard>, turn:
  * both the way it points and the way it is turning must lead to them.
  */
 function isComingAt(px: number, pz: number, h: Readonly<PedestrianHazard>, rangeM: number, aheadSec: number, missM: number): boolean {
-  if (h.y !== undefined && Math.abs(h.y - 0.8) > MAX_THREAT_DY_M) return false;
+  if (h.y !== undefined && !isOnStreetLevel(h.y)) return false;
   const dist = Math.hypot(px - h.x, pz - h.z);
   const speed = Math.hypot(h.vx, h.vz);
   if (dist > rangeM || speed < STARTLE.minSpeedMs) return false;
@@ -151,7 +171,7 @@ export function pickDive(px: number, pz: number, h: Readonly<PedestrianHazard>, 
 const SLIP_SEC = 0.4;
 const SLIP_ROOM_M = 0.3;
 /** Slower than this it only stands in the way. */
-const SLIP_MIN_MS = 0.3;
+export const SLIP_MIN_MS = 0.3;
 /** After a crash they are looked a clear place for in rings this far apart and this far out, m, in so many directions, with this much room. */
 const CLEAR_STEP_M = 0.2;
 const CLEAR_REACH_M = 6;
@@ -175,10 +195,13 @@ export function stepClear(
   dt: number,
   isBlocked?: (x: number, z: number) => boolean,
 ): { x: number; z: number } | null {
-  const speed = Math.hypot(h.vx, h.vz);
-  if (speed < SLIP_MIN_MS || (h.y !== undefined && Math.abs(h.y - 0.8) > MAX_THREAT_DY_M)) return null;
   const halfW = (h.halfWidth ?? CAR_HALF_WIDTH_M) + SLIP_ROOM_M;
   const halfL = (h.halfLength ?? CAR_HALF_LENGTH_M) + SLIP_ROOM_M;
+  // Nearly all of them are too far off to get here by then, whichever way they point.
+  const reach = halfW + halfL + ROUNDING_M;
+  if (Math.abs(px - h.x) > reach + Math.abs(vx - h.vx) * SLIP_SEC || Math.abs(pz - h.z) > reach + Math.abs(vz - h.vz) * SLIP_SEC) return null;
+  const speed = Math.hypot(h.vx, h.vz);
+  if (speed < SLIP_MIN_MS || (h.y !== undefined && !isOnStreetLevel(h.y))) return null;
   // In the frame of its body, moving with it.
   const along = (x: number, z: number): number => x * h.fx + z * h.fz;
   const across = (x: number, z: number): number => -x * h.fz + z * h.fx;
@@ -222,7 +245,8 @@ export function stepClear(
 
 type Box = Readonly<PedestrianHazard & { fx: number; fz: number }>;
 
-const isOn = (x: number, z: number, h: Box, roomM: number): boolean => {
+/** Whether (x, z) is on `h`, or less than `roomM` beside it. */
+export const isOn = (x: number, z: number, h: Box, roomM: number): boolean => {
   const [dx, dz] = [x - h.x, z - h.z];
   return Math.abs(dx * h.fx + dz * h.fz) < (h.halfLength ?? CAR_HALF_LENGTH_M) + roomM && Math.abs(-dx * h.fz + dz * h.fx) < (h.halfWidth ?? CAR_HALF_WIDTH_M) + roomM;
 };
@@ -233,7 +257,7 @@ const isOn = (x: number, z: number, h: Box, roomM: number): boolean => {
  * none does, or there is no such place.
  */
 export function clearSpot(px: number, pz: number, vehicles: readonly Box[], isBlocked?: (x: number, z: number) => boolean): { x: number; z: number } | null {
-  const about = vehicles.filter((h) => h.y === undefined || Math.abs(h.y - 0.8) <= MAX_THREAT_DY_M);
+  const about = vehicles.filter((h) => h.y === undefined || isOnStreetLevel(h.y));
   if (!about.some((h) => Math.hypot(h.vx, h.vz) >= SLIP_MIN_MS && isOn(px, pz, h, 0))) return null;
   for (let r = CLEAR_STEP_M; r <= CLEAR_REACH_M; r += CLEAR_STEP_M) {
     for (let k = 0; k < CLEAR_WAYS; k++) {
@@ -616,6 +640,14 @@ export function crosswalkQueueOffset(
 }
 
 /**
+ * Standing or no faster than this, a vehicle is walked round (from a fast one people leap); this
+ * near to its middle.
+ */
+export const AVOID_MAX_MS = 3.8;
+export const AVOID_RADIUS_M = 3.8;
+const NOTHING_NEAR = { sx: 0, sz: 0 } as const;
+
+/**
  * Dynamic pedestrian steering offset around stopped/yielded ground vehicles
  * and nearby street props. Strictly ignores elevated vehicles (> 2.8 m above ground).
  */
@@ -625,21 +657,22 @@ export function computePedestrianAvoidance(
   hazards: ReadonlyArray<Readonly<PedestrianHazard>>,
   hazardCount: number,
   props?: ReadonlyArray<{ position: { x: number; y: number; z: number }; radius?: number }>,
-): { sx: number; sz: number } {
+): Readonly<{ sx: number; sz: number }> {
+  if (hazardCount === 0 && !props?.length) return NOTHING_NEAR;
   let sx = 0;
   let sz = 0;
 
   for (let i = 0; i < hazardCount; i++) {
     const h = hazards[i];
-    const radius = 3.8;
+    const radius = AVOID_RADIUS_M;
     const dx = px - h.x;
     const dz = pz - h.z;
     // Nearly every vehicle is streets away: this check runs for each of them and each walker.
     if (dx > radius || dx < -radius || dz > radius || dz < -radius) continue;
-    if (h.y !== undefined && Math.abs(h.y - 0.8) > MAX_THREAT_DY_M) continue;
+    if (h.y !== undefined && !isOnStreetLevel(h.y)) continue;
     const speed = Math.hypot(h.vx, h.vz);
     // Only steer smoothly around stopped/slow cars (fast cars trigger dive/hop instead).
-    if (speed > 3.8) continue;
+    if (speed > AVOID_MAX_MS) continue;
     const dist = Math.hypot(dx, dz);
     if (dist > 0.05 && dist < radius) {
       const push = (1 - dist / radius) * 2.2;
