@@ -16,6 +16,7 @@ import { CityWorld, cityWorldSteps } from '../cityBuilder';
 import { DRAW_DISTANCE } from '../content/drawDistance';
 import { themeAtmosphere, themeGrade, themeTextureLooks } from '../content/themeLooks';
 import type { CitySelection } from '../services/CityPreference';
+import { PlaySettingsPreference } from '../services/PlaySettingsPreference';
 import { ProgressionService } from '../services/ProgressionService';
 
 /** What takes long to make for a `GameWorld`. It owns them from then on and frees them in `stop()`. */
@@ -43,7 +44,7 @@ export function* worldPartSteps(canvas: HTMLCanvasElement, selection: CitySelect
   const bake = yield* bakeLevelSteps(level, GAME_CONTENT);
   yield* programs.ready('shaders');
 
-  const renderer = new WebGL2Renderer(canvas, programs);
+  const renderer = new WebGL2Renderer(canvas, programs, new PlaySettingsPreference().load().graphicsQuality);
   own(() => renderer.dispose());
   // The theme's sky, fog and colour grade (applied with the time of day by the settings).
   renderer.atmosphere = themeAtmosphere(theme);
