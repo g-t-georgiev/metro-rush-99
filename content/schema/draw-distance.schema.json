@@ -28,6 +28,18 @@
       "minimum": 0,
       "description": "things are left out this far past the end of the haze, where they have its color, m"
     },
+    "planEveryFrames": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 60,
+      "description": "which blocks to load and to let go is worked out once in so many pictures"
+    },
+    "planEveryM": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 40,
+      "description": "and at once when the car has moved this far since, m: at top speed, after a rewind or a jump"
+    },
     "joinTriangles": {
       "type": "number",
       "minimum": 0,
@@ -59,6 +71,8 @@
     "id",
     "cellM",
     "pastHazeM",
+    "planEveryFrames",
+    "planEveryM",
     "joinTriangles",
     "farM"
   ],

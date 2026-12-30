@@ -5,6 +5,8 @@
   "id": "default",
   "cellM": 160,
   "pastHazeM": 85,
+  "planEveryFrames": 10,
+  "planEveryM": 12,
   "joinTriangles": 2000,
   "farM": {"low": 600, "medium": 900}
 }
