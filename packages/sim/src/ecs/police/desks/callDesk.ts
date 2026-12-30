@@ -12,6 +12,7 @@ import type { PoliceState } from '../policeState';
  * nobody near the player for a while it takes more of them.
  */
 export class CallDesk {
+  public readonly name = 'PoliceCallDesk';
   /** Seconds until the next call, and how long already no cop has been near the player. */
   private waitSec = 0;
   private aloneSec = 0;

@@ -9,6 +9,7 @@ const IN_PLACE_M = 2.5;
 
 /** Decides how the cops round a fast player work together: one behind, one on either side, the rest in reserve, and when they squeeze or nudge. */
 export class TeamDesk {
+  public readonly name = 'PoliceTeamDesk';
   constructor(private readonly state: PoliceState) {}
 
   public update(world: ECSWorld, ctx: { dt: number }): void {

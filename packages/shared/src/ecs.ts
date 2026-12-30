@@ -86,6 +86,11 @@ interface QueryNode {
   readonly next: Map<string, QueryNode>;
 }
 
+/** Told after each part of a step, to find out which one takes long. */
+export interface StepProbe {
+  ran(part: string): void;
+}
+
 export class ECSWorld {
   private nextEntityId = 1;
   private readonly activeEntities = new Set<EntityId>();
@@ -100,6 +105,9 @@ export class ECSWorld {
   private cachedAtVersion = 0;
 
   public readonly events = new WorldEvents();
+
+  /** Only while somebody wants to know what a step's time goes to. */
+  public probe: StepProbe | null = null;
 
   /** World-wide singletons (the city, the mission manager, settings). */
   public setResource<T extends object>(key: TypeKey<T>, value: T): this {
@@ -270,6 +278,7 @@ export class ECSWorld {
       const sys = this.systems[i];
       if (sys.enabled) {
         sys.update(this, ctx);
+        this.probe?.ran(sys.name);
       }
     }
     this.events.swap();

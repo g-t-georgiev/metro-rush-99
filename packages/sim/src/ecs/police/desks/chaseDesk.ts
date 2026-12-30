@@ -8,6 +8,7 @@ import { inTeam } from './teamDesk';
 
 /** Decides who is on the chase, from what the cops see and feel, who gives up, and what each does in it. */
 export class ChaseDesk {
+  public readonly name = 'PoliceChaseDesk';
   constructor(private readonly state: PoliceState, private readonly control: PoliceControlRoom) {}
 
   /** Puts a cop on the chase, to begin it afresh. */

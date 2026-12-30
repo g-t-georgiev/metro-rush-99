@@ -105,29 +105,39 @@ describe('street objects by map square', () => {
 });
 
 describe('the frame read-out', () => {
-  const drawn = { triangles: 496_400, drawCalls: 438, width: 1830, height: 824, quality: 'medium' };
+  const drawn = { triangles: 496_400, drawCalls: 438, width: 1830, height: 824, quality: 'medium', gpuExact: false };
 
   test('adds up half a second at a time', () => {
-    const meter = new FrameMeter();
+    let clock = 0;
+    const meter = new FrameMeter(() => clock);
+    /** A step whose systems take these, and 1 ms after them. */
+    const step = (...took: number[]) => {
+      meter.beginStep();
+      took.forEach((ms, i) => ((clock += ms), meter.ran(`Part${i}System`)));
+      clock += 1;
+      meter.endStep();
+    };
     expect(meter.drew(1000, 5, drawn)).toBeNull();
     let cost = null;
     let now = 1000;
     for (let i = 1; !cost; i++) {
-      meter.simulated(2);
-      meter.simulated(1);
+      step(0.5, 0.5);
+      step(...(i === 3 ? [2, 30, 4] : []));
       now += i === 4 ? 60 : 20;
       cost = meter.drew(now, 6, drawn);
     }
     expect(now - 1000).toBeGreaterThanOrEqual(FRAME_COST_EVERY_MS);
-    expect(cost).toMatchObject({ worstMs: 60, simMs: 3, drawMs: 6, gpuMs: null, triangles: 496_400 });
+    expect(cost).toMatchObject({ worstMs: 60, drawMs: 6, gpuMs: null, triangles: 496_400, slowest: { ms: 37, part: 'Part1System', partMs: 30 } });
+    expect(cost.simMs).toBeGreaterThan(3);
     expect(cost.fps * cost.frameMs).toBeCloseTo(1000, 6);
-    meter.onGpu([4, 6]);
-    expect(meter.drew(now + 500, 6, drawn)).toMatchObject({ worstMs: 500, simMs: 0, gpuMs: 5 });
+    meter.onGpu([{ least: 4, most: 8 }, { least: 6, most: 10 }]);
+    expect(meter.drew(now + 500, 6, drawn)).toMatchObject({ worstMs: 500, simMs: 0, gpuMs: { least: 5, most: 9 }, slowest: null });
   });
 
   test('has short lines', () => {
-    const lines = frameLines({ ...drawn, fps: 24.4, frameMs: 41, worstMs: 133.3, simMs: 9.4, drawMs: 21.2, gpuMs: 9.8 });
-    expect(lines).toEqual(['24 fps, 41 ms, worst 133', 'Sim 9.4, draw 21, GPU 9.8', '496k triangles, 438 calls', '1830x824, medium']);
+    const lines = frameLines({ ...drawn, fps: 24.4, frameMs: 41, worstMs: 133.3, simMs: 9.4, drawMs: 21.2, gpuMs: { least: 9.8, most: 14.2 }, slowest: { ms: 43, part: 'PoliceHuntSystem', partMs: 31.4 } });
+    expect(lines).toEqual(['24 fps, 41 ms, worst 133', 'Sim 9.4, draw 21, other 10', 'GPU done after 9.8 to 14, medium', '496k triangles, 438 calls, 1830x824', 'Longest step 43, PoliceHunt 31']);
+    expect(Math.max(...lines.map((l) => l.length))).toBeLessThanOrEqual(41);
   });
 
   test('is off until the player or the address asks for it', () => {
