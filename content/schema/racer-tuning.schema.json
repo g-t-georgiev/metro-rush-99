@@ -155,6 +155,12 @@
           "minimum": 0,
           "description": "a racing line may use this much of the curb, sidewalk or grass beside the road, m, where it is dry, level and clear"
         },
+        "pointsPerStep": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "description": "a street racer's next stretch of line (some 65 points) is worked out this many points a step, so that no single step takes long"
+        },
         "swingM": {
           "type": "number",
           "exclusiveMinimum": 0,
@@ -209,6 +215,7 @@
       },
       "required": [
         "besideM",
+        "pointsPerStep",
         "swingM",
         "walkerM",
         "aimSec",

@@ -66,6 +66,8 @@ export interface TrackRibbonOptions {
   stepM?: number;
   defaultHalfWidthM?: number;
   vehicleMarginM?: number;
+  /** Looking round a point for walls and roads takes a while: `trackRibbonSteps` offers a break after this many. */
+  pointsPerStep?: number;
   /** The line swings out for a bend over about this many metres. */
   swingM?: number;
   roadGraph?: CityRoadGraph;
@@ -273,15 +275,15 @@ export function buildTrackRibbon(centerPoints: ReadonlyArray<RoutePoint>, option
   return runSteps(trackRibbonSteps(centerPoints, options));
 }
 
-/** Looking round a point for walls and roads takes a while: a break after this many. */
 const POINTS_PER_STEP = 60;
 
-/** `buildTrackRibbon` in steps, for the loading screen. */
+/** `buildTrackRibbon` in steps, for the loading screen and for lines made while driving. */
 export function* trackRibbonSteps(centerPoints: ReadonlyArray<RoutePoint>, options: TrackRibbonOptions = {}): Steps<TrackRibbon> {
   const closed = Boolean(options.closed);
   const stepM = options.stepM ?? DEFAULT_STEP_M;
   const defaultHalfWidthM = options.defaultHalfWidthM ?? DEFAULT_HALF_WIDTH_M;
   const margin = options.vehicleMarginM ?? DEFAULT_MARGIN_M;
+  const pointsPerStep = options.pointsPerStep ?? POINTS_PER_STEP;
   const pts = resamplePolyline(centerPoints, closed, stepM);
   const n = pts.length;
   const samples: TrackRibbonSample[] = [];
@@ -289,7 +291,7 @@ export function* trackRibbonSteps(centerPoints: ReadonlyArray<RoutePoint>, optio
 
   let totalLengthM = 0;
   for (let i = 0; i < n; i++) {
-    if (i > 0 && i % POINTS_PER_STEP === 0) yield { part: 'races', done: i / n };
+    if (i > 0 && i % pointsPerStep === 0) yield { part: 'races', done: i / n };
     const curr = pts[i];
     const prev = pts[closed ? (i - 1 + n) % n : Math.max(0, i - 1)];
     const next = pts[closed ? (i + 1) % n : Math.min(n - 1, i + 1)];

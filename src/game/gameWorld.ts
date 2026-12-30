@@ -1905,23 +1905,32 @@ export class GameWorld {
     }
   }
 
+  /** What was said over the police radio in the steps since, one line a picture; a picture that starts the siren has none, as both take a moment to make. */
+  private readonly radioCalls: PoliceRadioEvent[] = [];
+  private sirenStarted = false;
+
   /** A cop has just begun a chase: a short sign and a burst of siren. */
   private showSpotted(): void {
     if (this.ecs.events.read(PoliceSpottedEvent).length === 0) return;
     this.events.emit('POLICE_SPOTTED');
-    if (this.settings.get().spottedSiren) this.audio.playSpotted();
+    if (!this.settings.get().spottedSiren) return;
+    this.audio.playSpotted();
+    this.sirenStarted = true;
   }
 
-  /** What the police say this step, on screen with a crackle. */
+  /** What the police say next, on screen with a crackle. */
   private playPoliceRadio(): void {
-    if (!this.settings.get().policeRadio) return;
-    for (const call of this.ecs.events.read(PoliceRadioEvent)) {
-      const { kind, part } = call;
-      const words = this.policeTalk.say(call, this.vehicle.position);
-      if (!words) continue;
-      this.audio.playPoliceRadio(part === 'call' && (kind === 'block' || kind === 'block-known'));
-      this.events.emit('POLICE_RADIO', { kind, part, ...words, place: placeNamed(call) });
+    if (this.sirenStarted) {
+      this.sirenStarted = false;
+      return;
     }
+    const call = this.radioCalls.shift();
+    if (!call || !this.settings.get().policeRadio) return;
+    const { kind, part } = call;
+    const words = this.policeTalk.say(call, this.vehicle.position);
+    if (!words) return;
+    this.audio.playPoliceRadio(part === 'call' && (kind === 'block' || kind === 'block-known'));
+    this.events.emit('POLICE_RADIO', { kind, part, ...words, place: placeNamed(call) });
   }
 
   private distanceTo(h: HonkEvent): number {
@@ -2197,6 +2206,7 @@ export class GameWorld {
     audio.applyMix();
     audio.setListener(eye.x, eye.y, eye.z, target.x - eye.x, target.y - eye.y, target.z - eye.z);
     if (this.worldHeard) audio.updateEmitters(collectWorldSounds(this.ecs, eye.x, eye.y, eye.z, this.elapsedTime));
+    this.playPoliceRadio();
     this.stepped = this.worldHeard = false;
   }
 
@@ -2331,7 +2341,7 @@ export class GameWorld {
     this.playShouts();
     this.playAgentCrashes();
     this.showSpotted();
-    this.playPoliceRadio();
+    this.radioCalls.push(...this.ecs.events.read(PoliceRadioEvent));
     if (stepEvents.splashed) this.splash();
     if (stepEvents.repaired) this.events.emit('CAR_PATCHED_UP');
     if (stepEvents.busted) this.audio.playCheckpoint(false);

@@ -96,7 +96,8 @@ skill says something else, these rules win:
   unplugged after a while, as a mixer works on silence as hard as on sound. How much sound is kept ready, how far ahead the radio plans,
   the echo and how loud the announcer starts, on a phone and elsewhere, is `content/catalog/mixer/default.json` (format
   `metro-rush/mixer`). What steps leave to be seen or heard only (uploads, the listener, the mix) is handed on once a picture, in
-  `GameWorld.handOnSteps`, never in a step: a slow phone runs four or more of them for one picture.
+  `GameWorld.handOnSteps`, never in a step: a slow phone runs four or more of them for one picture. New sounds of the world (sirens,
+  engines) start there one a picture, and so do lines of the police radio.
   The announcer (`src/game/announcer/`) speaks with the device's own voice (`DeviceSpeaker` in `src/engine/speech.ts`: only
   voices on the device, nothing before the first key or touch). What it says and when is
   `content/catalog/announcer/default.json` (format `metro-rush/announcer`): our own lines per moment (`ANNOUNCER_MOMENTS`).
@@ -815,7 +816,9 @@ skill says something else, these rules win:
   (round those that stand, behind slower and crossing ones, to the right of oncoming ones: `sim/linePass.ts`); a driver's
   `currentLateralOffsetM` is metres to the right of the line, not of the road's middle. The line's own speeds brake for
   bends: steer with `SteeringComponent.follow` there, as `seek` brakes for them a second time. Rivals have one line per
-  race; `ecs/streetPilot.ts` gives each street racer theirs along the next stretch of its way, one new one a step at most.
+  race; `ecs/streetPilot.ts` gives each street racer theirs along the next stretch of its way, one at a
+  time and only `line.pointsPerStep` points of it a step (they keep to the old one until it is done), as a whole one took several times as
+  long as the rest of the step.
   Now and then two or three street racers race each other: `ecs/streetRaces.ts` (`StreetRaces`, run by the roamer system)
   picks them near the player, has them close up on the way (`gather`), race to one place and part. While
   `RoamerBrainComponent.race` is set nobody can challenge them, and enough others are always left (`leaveFree`). An event,

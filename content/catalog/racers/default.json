@@ -14,7 +14,7 @@
     "keepM": 1
   },
   "route": {"reachM": 11, "reachSec": 0.72, "turnRoundM": 60, "turnRoundRaisedM": 400, "missedM": 14, "levelM": 1.5, "besideM": 6, "missedSec": 0.5, "sameSpotM": 15, "otherWayM": 40000},
-  "line": {"besideM": 1.5, "swingM": 18, "walkerM": 6, "aimSec": 0.55, "aimMinM": 7, "aimPerMissM": 1.2, "oncoming": {"lookSec": 2.5, "roomM": 0.8}, "reactSec": 0.2},
+  "line": {"besideM": 1.5, "pointsPerStep": 6, "swingM": 18, "walkerM": 6, "aimSec": 0.55, "aimMinM": 7, "aimPerMissM": 1.2, "oncoming": {"lookSec": 2.5, "roomM": 0.8}, "reactSec": 0.2},
   "standoff": {"longerBy": 1.5, "longest": 2, "goneM": 9, "patience": 3, "behindM": 2},
   "standing": {
     "belowMs": 4,
