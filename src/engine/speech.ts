@@ -41,6 +41,8 @@ export class DeviceSpeaker implements Speaker {
   private current: { said: SpeechSynthesisUtterance; begun: boolean; since: number } | null = null;
 
   private synth: SpeechSynthesis | null = null;
+  /** The device's voices, asked for once: a phone can have hundreds, and a line comes while driving. */
+  private voices: readonly SpeechSynthesisVoice[] = [];
 
   constructor(private readonly find: () => SpeechSynthesis | null = () => (typeof window !== 'undefined' ? (window.speechSynthesis ?? null) : null)) {}
 
@@ -49,14 +51,17 @@ export class DeviceSpeaker implements Speaker {
     this.synth = this.find();
     if (!this.synth) return;
     // Some browsers only look their voices up once asked, and iPhones speak only after a first word on a touch.
-    this.synth.getVoices();
+    this.voices = this.synth.getVoices();
+    this.synth.addEventListener?.('voiceschanged', () => {
+      this.voices = this.synth!.getVoices();
+    });
     const nothing = new SpeechSynthesisUtterance(' ');
     nothing.volume = 0;
     this.synth.speak(nothing);
   }
 
   public canSpeak(language: string): boolean {
-    return this.synth !== null && pickVoice(this.synth.getVoices(), language) !== null;
+    return this.voiceFor(language) !== null;
   }
 
   public get speaking(): boolean {
@@ -67,7 +72,7 @@ export class DeviceSpeaker implements Speaker {
   }
 
   public speak(text: string, manner: Readonly<SpeechManner>, volume: number): void {
-    const voice = this.synth && pickVoice(this.synth.getVoices(), manner.language);
+    const voice = this.voiceFor(manner.language);
     if (!voice) return;
     this.stop();
     const said = new SpeechSynthesisUtterance(text);
@@ -83,6 +88,13 @@ export class DeviceSpeaker implements Speaker {
     said.onend = over;
     said.onerror = over;
     this.synth!.speak(said);
+  }
+
+  private voiceFor(language: string): SpeechSynthesisVoice | null {
+    if (!this.synth) return null;
+    // Some browsers have none at first, and not all of them tell when they do.
+    if (this.voices.length === 0) this.voices = this.synth.getVoices();
+    return pickVoice(this.voices, language);
   }
 
   public stop(): void {

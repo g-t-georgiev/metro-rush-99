@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { ANNOUNCER_MOMENTS, type AnnouncerMoment } from '@metro/content';
-import { pickVoice, type Speaker } from '../src/engine/speech';
+import { DeviceSpeaker, pickVoice, type Speaker } from '../src/engine/speech';
 import { Announcer } from '../src/game/announcer/Announcer';
 import { LineDeck } from '../src/game/announcer/lineDeck';
 import { type AnnouncedView, MomentWatcher } from '../src/game/announcer/momentWatcher';
@@ -192,4 +192,39 @@ describe('the voice of the device', () => {
     // Never one that needs a connection.
     expect(pickVoice([german, online], 'en-US')).toBeNull();
   });
+});
+
+test('the device is asked for its voices once, and again only when it has none or says they changed', () => {
+  let asked = 0;
+  let voices: object[] = [];
+  const spoken: string[] = [];
+  const listeners: Array<() => void> = [];
+  const synth = {
+    speaking: false,
+    getVoices: () => (asked++, voices),
+    addEventListener: (_: string, heard: () => void) => listeners.push(heard),
+    speak: (said: { text: string }) => spoken.push(said.text),
+    cancel: () => {},
+  };
+  const scope = globalThis as { SpeechSynthesisUtterance?: unknown };
+  const before = scope.SpeechSynthesisUtterance;
+  scope.SpeechSynthesisUtterance = class {
+    constructor(public text: string) {}
+  };
+  try {
+    const speaker = new DeviceSpeaker(() => synth as unknown as SpeechSynthesis);
+    speaker.unlock();
+    expect(speaker.canSpeak('en-US')).toBe(false);
+    voices = [{ lang: 'en-US', localService: true, default: true }];
+    expect(speaker.canSpeak('en-US')).toBe(true);
+    const till = asked;
+    for (const line of ['a', 'b', 'c']) speaker.speak(line, { language: 'en-US', rate: 1, pitch: 1 }, 1);
+    expect(spoken.slice(1)).toEqual(['a', 'b', 'c']);
+    expect(asked).toBe(till);
+    voices = [{ lang: 'de-DE', localService: true, default: true }];
+    listeners.forEach((heard) => heard());
+    expect(speaker.canSpeak('en-US')).toBe(false);
+  } finally {
+    scope.SpeechSynthesisUtterance = before;
+  }
 });

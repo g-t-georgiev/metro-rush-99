@@ -1458,8 +1458,11 @@ export class GameWorld {
     this.loop.setPaused(paused);
     if (paused) {
       this.announcer.hush();
+      // No more steps to hand on: the car idles and the city goes quiet right now.
       this.audio.update(idleDrive(getVehicleArchetype(this.activeVehicleId).engineSound));
+      this.audio.applyMix();
       this.audio.updateEmitters([]);
+      this.worldHeard = false;
       this.sendLocalGhostSnapshot('menu');
       if (this.pausedGhostTimer === null) {
         this.pausedGhostTimer = window.setInterval(() => this.sendLocalGhostSnapshot('menu'), 250);
