@@ -46,7 +46,7 @@ const PULL_OUT_AHEAD_M = 7;
 export class PoliceStandbySystem extends System {
   public readonly name = 'PoliceStandbySystem';
   private edgesFor: readonly CityRoadEdge[] | undefined;
-  private edges = new Map<string, CityRoadEdge>();
+  private edges = new Map<number, CityRoadEdge>();
 
   constructor(private readonly state: PoliceState, private readonly control: PoliceControlRoom) {
     super();

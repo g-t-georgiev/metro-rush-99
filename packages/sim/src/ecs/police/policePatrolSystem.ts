@@ -88,7 +88,7 @@ export class PolicePatrolSystem extends System {
   }
 
   private edgesFor: readonly CityRoadEdge[] | undefined;
-  private edges = new Map<string, CityRoadEdge>();
+  private edges = new Map<number, CityRoadEdge>();
 
   private edgeBetween(graph: CitySim['roadGraph'], a: number, b: number): CityRoadEdge | undefined {
     if (this.edgesFor !== graph.edges) {

@@ -1,3 +1,4 @@
+import { cellKey as smallCellKey } from '../engine/cellKey';
 import type { CityRoadNode } from './cityBake';
 
 /*
@@ -444,14 +445,14 @@ const LANE_EDGE_CLEAR_M = 1.6;
 /** A one-way road at least this wide each side of its centre has two lanes. */
 const TWO_LANE_HALF_M = 4.6;
 
-/** Canonical symmetric key for an undirected road edge `(a, b)`. */
-export function roadEdgeKey(a: number, b: number): string {
-  return a < b ? `${a}:${b}` : `${b}:${a}`;
+/** Canonical symmetric key for an undirected road edge `(a, b)`: a number, as drivers look up roads many times a step. */
+export function roadEdgeKey(a: number, b: number): number {
+  return a < b ? smallCellKey(a, b) : smallCellKey(b, a);
 }
 
 /** Builds a fast O(1) lookup map from undirected edge key to `CityRoadEdge`. */
-export function buildEdgeLookup(edges: readonly CityRoadEdge[] | undefined): Map<string, CityRoadEdge> {
-  const map = new Map<string, CityRoadEdge>();
+export function buildEdgeLookup(edges: readonly CityRoadEdge[] | undefined): Map<number, CityRoadEdge> {
+  const map = new Map<number, CityRoadEdge>();
   if (!edges) return map;
   for (const e of edges) map.set(roadEdgeKey(e.a, e.b), e);
   return map;
