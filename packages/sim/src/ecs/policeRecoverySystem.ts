@@ -102,7 +102,7 @@ export class PoliceRecoverySystem extends System {
 
     if (!backup.needsMore() || idle < 0 || this.waitSec > 0) return;
     const spot = this.spot(world, city, at, velocity, catchUp.minM, catchUp.maxM);
-    if (!spot) return;
+    if (!spot || !police.control.operators.take('car')) return;
     this.join(world, idle, spot);
   }
 

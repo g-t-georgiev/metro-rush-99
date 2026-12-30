@@ -37,6 +37,10 @@
     "maxM": 300,
     "againSec": 4
   },
+  "operators": {
+    "most": [6],
+    "callSec": 3
+  },
   "lose": {
     "hiddenSec": [12, 19, 27, 32],
     "lingerSec": 4

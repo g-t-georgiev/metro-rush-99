@@ -80,6 +80,12 @@ const sections = {
       againSec: NonNegative.describe('seconds between two calls'),
     })
     .describe('how many cars a chase takes and where they come from; not in escape missions'),
+  operators: z
+    .strictObject({
+      most: perHeat(z.number().int().min(1).max(12)).describe('no more of them than this at once, by heat'),
+      callSec: NonNegative.describe('one is busy with a call for this long, s'),
+    })
+    .describe('who sees to the calls for more cars, special ones and roadblocks: with all of them busy the next call waits, so fewer operators mean that help arrives later'),
   lose: z.strictObject({
     hiddenSec: PerHeat.describe('out of every cop\'s sight for this long and the chase is over, by heat'),
     lingerSec: NonNegative.describe('lights off, a cop still drives on to where it was looking for this long'),
@@ -326,6 +332,7 @@ const TierNumbers = z.strictObject({
   patrol: sections.patrol.partial().optional(),
   standby: sections.standby.partial().optional(),
   dispatch: sections.dispatch.partial().optional(),
+  operators: sections.operators.partial().optional(),
   lose: sections.lose.partial().optional(),
   radio: sections.radio.partial().optional(),
   search: sections.search.partial().optional(),

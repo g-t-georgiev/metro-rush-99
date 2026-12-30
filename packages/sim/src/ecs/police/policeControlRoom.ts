@@ -15,6 +15,7 @@ import { EventDesk } from './desks/eventDesk';
 import { SearchDesk } from './desks/searchDesk';
 import { SpecialDesk } from './desks/specialDesk';
 import { TeamDesk } from './desks/teamDesk';
+import { Operators } from './operators';
 import type { PoliceState } from './policeState';
 
 export type PoliceNews = PoliceOrderEvent | PoliceReportEvent;
@@ -28,6 +29,8 @@ export type PoliceNews = PoliceOrderEvent | PoliceReportEvent;
 export class PoliceControlRoom {
   /** Orders and reports since the radio last listened, oldest first. */
   private news: PoliceNews[] = [];
+  /** Who sees to the calls for more units: while all are busy the next one waits. */
+  public readonly operators: Operators;
   /** Who decides what: each desk answers one question of which units go, and orders them. */
   public readonly events: EventDesk;
   public readonly chase: ChaseDesk;
@@ -41,6 +44,7 @@ export class PoliceControlRoom {
   public readonly air: AirDesk;
 
   constructor(state: PoliceState) {
+    this.operators = new Operators(state);
     this.events = new EventDesk(state, this);
     this.chase = new ChaseDesk(state, this);
     this.team = new TeamDesk(state);

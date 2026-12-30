@@ -84,6 +84,11 @@ export class PoliceRoadblockSystem extends System {
     const roadY = site.y ?? 0;
     const heights = slots.map((s) => (city.groundHeightAt ? city.groundHeightAt(s.x, s.z, roadY + 0.5) : roadY));
     if (heights.some((h) => Math.abs(h - roadY) > 1)) return;
+    if (!this.control.operators.take('block')) {
+      // Its turn may come any moment.
+      s.roadblockRestSec = 0;
+      return;
+    }
     clearCurb(world, site.x, site.z, (site.halfWidth ?? 10) + CURB_CLEAR_M);
     for (let i = 0; i < available.length; i++) {
       const id = available[i];
