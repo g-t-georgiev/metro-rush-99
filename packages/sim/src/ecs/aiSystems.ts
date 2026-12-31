@@ -91,7 +91,7 @@ import { waitsAtJunction } from '../game/stopAtLight';
 import { pickNextNode, signedTurn, type TurningCar, wayCost } from '../game/trafficRouting';
 import { TripPlanner } from './traffic/tripPlanner';
 import { minTurnRadiusFor } from './agentSystems';
-import { type DriverOnRoad, drivesInto, freeBehind, isPast, leftsOf, notPast, passBehindMs, planPass, PASS_AIM_M, rightsOf, roadFree, swingSpeed } from './traffic/wayPast';
+import { BACK_ROOM_M, type DriverOnRoad, drivesInto, freeBehind, isPast, leftsOf, notPast, PAST_MIDDLE_M, passBehindMs, planPass, PASS_AIM_M, rightsOf, roadFree, swingSpeed } from './traffic/wayPast';
 import { sharpTurnLeadM } from '../game/sharpTurn';
 
 export { RivalRaceSystem } from './rivals/rivalRaceSystem';
@@ -1181,7 +1181,7 @@ export class TrafficAISystem extends System {
         const { afterPlayerSec, backM, backMs, durationSec } = profile.swerve;
         const ways: number[] = [];
         const others = this.obstacles.filter((o) => o !== selfObs);
-        const roomM = mayEndInside ? toJunction : toStop;
+        const roomM = mayEndInside ? toJunction + PAST_MIDDLE_M + BACK_ROOM_M : toStop;
         for (const right of rightsOf(me, playerFootprint, profile.swerve)) {
           if (right - route.laneOffset < IN_LANE_M || (brain.stuckSec >= afterPlayerSec && roadFree(me, playerFootprint, right, roomM, others, profile.swerve))) ways.push(right);
         }
