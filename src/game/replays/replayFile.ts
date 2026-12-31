@@ -52,6 +52,7 @@ export interface Replay {
 
 const HelicopterKey = z.object({ timeSec, here: z.boolean(), lit: z.boolean(), x: num, y: num, z: num, vx: num, vz: num, headingRad: num, aimX: num, aimY: num, aimZ: num });
 const ParkedKey = z.object({ timeSec, here: z.boolean(), x: num, y: num, z: num, headingRad: num, driving: z.boolean() });
+const PersonKey = z.object({ timeSec, here: z.boolean(), x: num, y: num, z: num, headingRad: num, leap: z.number().min(-1).max(1) });
 
 /** On the game's clock, s: a server's runs for months. */
 const clockSec = z.number().min(-1e6).max(1e9);
@@ -83,6 +84,8 @@ const Head = z.object({
   ),
   helicopter: z.array(HelicopterKey),
   parked: z.array(z.tuple([z.number().int().min(0).max(10_000), z.array(ParkedKey)])),
+  /** Files from before people were noted have none. */
+  people: z.array(z.tuple([z.number().int().min(0).max(10_000), z.array(PersonKey)])).optional(),
   /** Files from before the lights were recorded have none. */
   signals: z.object({ startSec: clockSec, calls: z.array(z.tuple([z.number().int().min(0).max(10_000), z.array(SignalKey)])) }).optional(),
 });
@@ -120,8 +123,8 @@ async function through(bytes: Uint8Array, stream: CompressionStream | Decompress
 }
 
 export async function packReplay({ info, recording }: Replay): Promise<Uint8Array> {
-  const { missionId, sampleHz, roster, events, helicopter, parked, signals } = recording;
-  const head = new TextEncoder().encode(JSON.stringify({ info, missionId, sampleHz, roster, events, helicopter, parked: [...parked], ...(signals && { signals: { startSec: signals.startSec, calls: [...signals.calls] } }) }, short));
+  const { missionId, sampleHz, roster, events, helicopter, parked, people, signals } = recording;
+  const head = new TextEncoder().encode(JSON.stringify({ info, missionId, sampleHz, roster, events, helicopter, parked: [...parked], ...(people && { people: [...people] }), ...(signals && { signals: { startSec: signals.startSec, calls: [...signals.calls] } }) }, short));
   const start = MAGIC.length + 5;
   const out = new Uint8Array(start + head.length + recording.keyframeByteLength);
   out.set(new TextEncoder().encode(MAGIC));
@@ -157,10 +160,10 @@ export async function unpackReplay(file: Uint8Array): Promise<Replay> {
   const keyframeBytes = bytes.slice(start + headLength);
   const frames = head.success ? indexReplayFrames(keyframeBytes, head.data.roster.length) : null;
   if (!head.success || !frames) throw new ReplayFileError('broken');
-  const { info, parked, signals, ...rest } = head.data;
+  const { info, parked, people, signals, ...rest } = head.data;
   return {
     info,
-    recording: { version: 1, levelId: info.levelId, ...rest, ...frames, parked: new Map(parked), ...(signals && { signals: { startSec: signals.startSec, calls: new Map(signals.calls) } }), keyframeBytes, keyframeByteLength: keyframeBytes.length, inputs: [] },
+    recording: { version: 1, levelId: info.levelId, ...rest, ...frames, parked: new Map(parked), ...(people && { people: new Map(people) }), ...(signals && { signals: { startSec: signals.startSec, calls: new Map(signals.calls) } }), keyframeBytes, keyframeByteLength: keyframeBytes.length, inputs: [] },
   };
 }
 

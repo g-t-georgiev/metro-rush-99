@@ -42,6 +42,50 @@
       "maximum": 100,
       "description": "the largest replay file opened, MB; ten minutes with 20 cars take about 2"
     },
+    "people": {
+      "type": "object",
+      "properties": {
+        "withinM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 400,
+          "description": "people this near to the player are in the replay, m"
+        },
+        "atOnce": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 400,
+          "description": "no more of them than this at any moment; 0 leaves the replay without people"
+        },
+        "everySec": {
+          "type": "number",
+          "minimum": 0.05,
+          "maximum": 2,
+          "description": "how often it is noted where they are, s"
+        },
+        "strayM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 2,
+          "description": "who walks straight on needs no note until they are this far off that line, m"
+        },
+        "longestSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 60,
+          "description": "but there is one at least this often, s"
+        }
+      },
+      "required": [
+        "withinM",
+        "atOnce",
+        "everySec",
+        "strayM",
+        "longestSec"
+      ],
+      "additionalProperties": false,
+      "description": "the people on foot in a replay"
+    },
     "unpackedMb": {
       "type": "number",
       "exclusiveMinimum": 0,
@@ -57,6 +101,7 @@
     "kept",
     "titleLength",
     "fileMb",
+    "people",
     "unpackedMb"
   ],
   "additionalProperties": false,

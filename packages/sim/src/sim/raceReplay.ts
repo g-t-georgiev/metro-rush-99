@@ -1,3 +1,4 @@
+import type { ECSWorld } from '@metro/shared';
 import type { HelicopterComponent } from '../ecs/components';
 import type { DriveInputs } from '../engine/input/types';
 import { clamp, lerp, quat, Quat, vec3, Vec3 } from '../engine/math';
@@ -39,6 +40,7 @@ import type { AgentPhysicsBody } from '../engine/physics';
 import { REPLAY_RULES } from '../game/content/replayRules';
 import type { SignalPlan } from '../game/trafficRules';
 import { ReplaySignalNotes, type ReplaySignals } from './replaySignals';
+import { personAt, ReplayPeopleNotes, type ReplayPersonKey, type ReplayPersonPose } from './replayPeople';
 import { noteParkedCar, parkedCarAt, type ReplayParkedKey, type ReplayParkedPose } from './replayParkedCars';
 import { noteHelicopter, ReplayHelicopterKey, showHelicopterAt } from './replayHelicopter';
 
@@ -176,6 +178,8 @@ export interface RaceReplayRecording {
   readonly helicopter: readonly ReplayHelicopterKey[];
   /** The cars from the curb, by their place in the city's list of them: the same in every game of it. */
   readonly parked: ReadonlyMap<number, readonly ReplayParkedKey[]>;
+  /** The people near the player, by their place among the city's people; recordings from before they were noted have none. */
+  readonly people?: ReadonlyMap<number, readonly ReplayPersonKey[]>;
   /** The traffic lights; one kept before they were recorded has none. */
   readonly signals?: ReplaySignals;
   readonly rawCarFrameCount: number;
@@ -313,6 +317,7 @@ export class RaceReplayRecorder {
   private readonly helicopter: ReplayHelicopterKey[] = [];
   private readonly parked = new Map<number, ReplayParkedKey[]>();
   private readonly signals = new ReplaySignalNotes();
+  private readonly people = new ReplayPeopleNotes();
   private readonly inputs: number[] = [];
   private readonly prevCache: SlotQuantCache[];
 
@@ -374,6 +379,7 @@ export class RaceReplayRecorder {
     this.helicopter.length = 0;
     this.parked.clear();
     this.signals.clear();
+    this.people.clear();
     this.inputs.length = 0;
     this.inputSteps = 0;
     for (let i = 0; i < MAX_REPLAY_CARS; i++) {
@@ -431,6 +437,11 @@ export class RaceReplayRecorder {
   /** What the traffic lights go by, crossing by crossing (`crossingPlans`). */
   public recordSignals(worldTimeSec: number, plans: readonly Readonly<SignalPlan>[]): void {
     if (this.recording) this.signals.note(Math.max(0, worldTimeSec - this.startTimeSec), plans, worldTimeSec);
+  }
+
+  /** The people near the player, a few times a second. */
+  public recordPeople(worldTimeSec: number, world: ECSWorld, player: Readonly<{ x: number; z: number }>): void {
+    if (this.recording) this.people.note(Math.max(0, worldTimeSec - this.startTimeSec), world, player);
   }
 
   /** The police helicopter is no car and takes no slot. */
@@ -651,7 +662,7 @@ export class RaceReplayRecorder {
 
   /**
    * Drops what was before `timeSec`, from one anchor on: reading can start at any of them. What still counts at that
-   * moment stays: where the parked cars and the helicopter were, what the lights went by, and who stood wrecked.
+   * moment stays: where the parked cars, the people and the helicopter were, what the lights went by, and who stood wrecked.
    */
   private dropBefore(timeSec: number): void {
     const n = this.anchors.findIndex((a) => a.timeSec >= timeSec);
@@ -682,6 +693,7 @@ export class RaceReplayRecorder {
     dropOldNotes(this.helicopter, from);
     for (const keys of this.parked.values()) dropOldNotes(keys, from);
     for (const keys of this.signals.calls.values()) dropOldNotes(keys, from);
+    this.people.forget((keys) => dropOldNotes(keys, from));
 
     const most = Math.ceil((this.lastTimeSec - from) * INPUT_STEPS_PER_SEC);
     let runs = 0;
@@ -734,6 +746,7 @@ export class RaceReplayRecorder {
       events: since(this.events),
       helicopter: since(this.helicopter),
       parked: new Map([...this.parked].map(([index, keys]) => [index, since(keys)])),
+      people: new Map([...this.people.all(from)].map(([index, keys]) => [index, since(keys)])),
       signals: { startSec: this.startTimeSec + from, calls: new Map([...this.signals.calls].map(([index, keys]) => [index, since(keys)])) },
       rawCarFrameCount: this.rawCarFrameCount,
     };
@@ -782,6 +795,11 @@ export class RaceReplayPlayer {
   /** Where a car from the curb was at this moment of the replay, in `out`; false when it was not there. */
   public parkedCar(index: number, out: ReplayParkedPose): boolean {
     return parkedCarAt(this.data.parked.get(index) ?? [], this.currentTimeSec, out);
+  }
+
+  /** Where one of the people was at this moment of the replay, in `out`; false when they were not near. */
+  public person(index: number, out: ReplayPersonPose): boolean {
+    return personAt(this.data.people?.get(index) ?? [], this.currentTimeSec, out);
   }
 
   /** Puts the police helicopter where it was at this moment of the replay. */

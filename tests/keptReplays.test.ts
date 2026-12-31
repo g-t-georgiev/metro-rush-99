@@ -100,7 +100,7 @@ describe('a replay as a file', () => {
     expect(packed.length).toBeLessThan(150_000);
     const raw = Bun.gunzipSync(packed as Uint8Array<ArrayBuffer>);
     const head = JSON.parse(new TextDecoder().decode(raw.subarray(13, 13 + new DataView(raw.buffer, raw.byteOffset).getUint32(9, true))));
-    expect(Object.keys(head).sort()).toEqual(['events', 'helicopter', 'info', 'missionId', 'parked', 'roster', 'sampleHz', 'signals']);
+    expect(Object.keys(head).sort()).toEqual(['events', 'helicopter', 'info', 'missionId', 'parked', 'people', 'roster', 'sampleHz', 'signals']);
     expect(Object.keys(head.info).sort()).toEqual(['drivenAt', 'levelId', 'levelVersion', 'look', 'timeOfDay', 'title', 'weather']);
     expect(head.roster[0].name).toBe('Kestrel GT');
     expect(replayFileName(replay)).toBe('midtown-checkpoint-race-2026-12-29');
@@ -133,6 +133,9 @@ describe('a replay as a file', () => {
       (head) => void (head.signals.startSec = 'now'),
       (head) => void (head.signals.calls = [[0, [{ timeSec: 0, call: { fromSec: 0, untilSec: 9, runs: [{ phase: -1, at: 0, greenSec: 5 }] } }]]]),
       (head) => void (head.signals.calls = [[0, [{ timeSec: 0, call: { fromSec: 0, untilSec: 9, runs: Array(1000).fill({ phase: 0, at: 0, greenSec: 5 }) } }]]]),
+      (head) => void (head.people = [[-1, []]]),
+      (head) => void (head.people = [[0, [{ timeSec: 0, here: true, x: 1e300, y: 0, z: 0, headingRad: 0, leap: 0 }]]]),
+      (head) => void (head.people = [[0, [{ timeSec: 0, here: true, x: 0, y: 0, z: 0, headingRad: 0, leap: 40 }]]]),
       (_, frames) => frames.slice(0, frames.length - 1),
       (_, frames) => frames.slice(1),
       () => new Uint8Array(),

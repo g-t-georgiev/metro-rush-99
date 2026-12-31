@@ -12,6 +12,7 @@ import { createGateBarMesh, createGatePostMesh } from '../engine/gateMesh';
 import { GateMarkerSystem } from '../ecs/gateMarkerSystem';
 import { GATE_LOOK } from './content/gateLook';
 import { ReplayParkedCars } from './replayParkedCars';
+import { ReplayPeople } from './replayPeople';
 import { ReplaySignalShow } from '@metro/sim/sim/replaySignals';
 import { mostMarks, RaceGateMarks, walledAt } from './raceGateMarks';
 import { HelicopterLookSystem } from '../ecs/helicopterLookSystem';
@@ -278,6 +279,7 @@ export class GameWorld {
   /** The police helicopter of the recording, if it has one. */
   private replayHelicopter: number | null = null;
   private readonly replayParked = new ReplayParkedCars();
+  private readonly replayPeople = new ReplayPeople();
   private readonly replaySignals = new ReplaySignalShow();
   private readonly hiddenAiForReplay: Array<{ id: number; wasActive: boolean }> = [];
   private readonly replayOtherCarsScratch: ReplayCarPose[] = [];
@@ -1580,6 +1582,7 @@ export class GameWorld {
       this.dressPlayerFor(kept);
     }
     this.replayParked.begin(this.ecs);
+    this.replayPeople.begin(this.ecs);
     // On streets built anew since, the crossings are others.
     const sameStreets = replay.info.levelVersion === levelVersion(getLevel(replay.info.levelId));
     this.replaySignals.begin(this.sim.crossingPlans, sameStreets ? recording.signals?.calls : undefined);
@@ -1691,6 +1694,7 @@ export class GameWorld {
     }
     this.hiddenAiForReplay.length = 0;
     this.replayParked.end(this.ecs);
+    this.replayPeople.end(this.ecs);
     this.replaySignals.end();
 
     this.chaseCam.setReplayOverride(null, null);
@@ -2604,6 +2608,7 @@ export class GameWorld {
     if (!rp) return;
 
     this.replayParked.show(this.ecs, rp);
+    this.replayPeople.show(this.ecs, rp);
     if (this.replayHelicopter !== null) {
       const h = this.ecs.requireComponent(this.replayHelicopter, HelicopterComponent);
       rp.showHelicopter(h);
