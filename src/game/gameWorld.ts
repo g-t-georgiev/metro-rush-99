@@ -112,6 +112,7 @@ import { GasPreference } from './services/GasPreference';
 import { SignalPreference } from './services/SignalPreference';
 import { FrameMeter } from './frameMeter';
 import { FrameReadoutPreference } from './services/FrameReadoutPreference';
+import { DrawnSizePreference } from './services/DrawnSizePreference';
 import { PlaySettingsPreference } from './services/PlaySettingsPreference';
 import { SpottedPreference } from './services/SpottedPreference';
 import { PlayerSignalSystem } from '../ecs/playerSignalSystem';
@@ -1158,14 +1159,23 @@ export class GameWorld {
   }
 
   private readonly autoSharpness = new AutoSharpness(SHARPNESS);
+  private readonly drawnSize = new DrawnSizePreference();
+  /** The quality that the size drawn at was found for, and that size as it was last kept. */
+  private sizedFor: GraphicsQuality | null = null;
+  private keptSize = 1;
   private drawnAt = 0;
   private stepMs = 0;
 
   /** After each picture: tells what it cost, and draws the next ones at the size that suits this device. */
   private keepSharpness(drawMs: number, now: number): void {
     const { renderer, autoSharpness } = this;
-    const { sharpness, retroMode } = this.settings.get();
+    const { sharpness, retroMode, graphicsQuality } = this.settings.get();
     const auto = sharpness === 'auto' && !retroMode;
+    if (this.sizedFor !== graphicsQuality) {
+      this.sizedFor = graphicsQuality;
+      this.keptSize = this.drawnSize.load(graphicsQuality) ?? autoSharpness.share;
+      autoSharpness.startAt(this.keptSize);
+    }
     const tookMs = now - this.drawnAt;
     this.drawnAt = now;
     const workMs = this.stepMs + drawMs;
@@ -1173,6 +1183,10 @@ export class GameWorld {
     // A menu, or a page that was out of sight, says nothing about driving.
     if (auto && !this.loop.isPaused() && tookMs < LONGEST_PICTURE_MS) autoSharpness.frame(tookMs, workMs);
     else autoSharpness.forget();
+    if (auto && autoSharpness.provenShare !== this.keptSize) {
+      this.keptSize = autoSharpness.provenShare;
+      this.drawnSize.save(graphicsQuality, this.keptSize);
+    }
     const share = auto ? autoSharpness.share : 1;
     if (share === renderer.sharpness) return;
     renderer.sharpness = share;
