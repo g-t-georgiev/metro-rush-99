@@ -1,5 +1,5 @@
 import type { ECSWorld } from '@metro/shared';
-import { flatLength } from '../engine/math';
+import { clamp, flatLength } from '../engine/math';
 import type { AgentPhysicsBody } from '../engine/physics';
 import { RACER_TUNING } from '../game/content/racerTuning';
 import { ribbonTurnSignal, type TrafficObstacle } from '../game/trafficRules';
@@ -30,6 +30,7 @@ export interface LineMemory extends StandoffDriver {
   placeM: number;
   /** and how far the way there is free, m; below 0 with nobody in the way. */
   placeFreeM: number;
+  placeMs: number;
 }
 
 /** The cars about: those that stand are gone round, the others passed or followed. `going` holds the very ones of `all`. */
@@ -61,8 +62,8 @@ export interface LineOrders {
   looksAhead?: boolean;
 }
 
-/** A place on the road, m to the right of the line, and how far the way there is free. */
-type Place = { offLineM: number; freeM: number };
+/** A place on the road, m to the right of the line, how far the way there is free, and how fast at most (0 or none: any speed). */
+type Place = { offLineM: number; freeM: number; mostMs?: number };
 
 /** Drives a car along a racing line among other cars, rivals and street racers alike. */
 export class LinePilot {
@@ -109,7 +110,7 @@ export class LinePilot {
 
     const missM = (offLineM: number): number => at.lateralOffsetM - lateralAt(sample, offLineM, false);
     const along = (offLineM: number): AimAt => {
-      const farM = aimAheadM(speedMs, missM(offLineM));
+      const farM = aimPastM(speedMs, missM(offLineM));
       const points = alongLine(ribbon, at, offLineM);
       return (drivenM, out) => {
         points(drivenM + farM, out);
@@ -120,7 +121,7 @@ export class LinePilot {
     const found = this.keptPlace(d, speedMs * dt, () => go.looksAhead ? this.placeAhead(body, go.cornerMs2, stands?.offLineM ?? driver.wantedM, d.placeFreeM < 0 ? d.currentLateralOffsetM : d.placeM, driver.offLineM, along, (offLineM) => alongLine(ribbon, at, offLineM), (aheadM) => roadAt(ribbon.samples[advanceRibbonIndex(ribbon, at.sampleIndex, aheadM)]), cars, id) : null, id);
     if (found) d.currentLateralOffsetM = found.offLineM;
     const free = found?.freeM === Infinity;
-    const aheadM = aimAheadM(speedMs, missM(d.currentLateralOffsetM));
+    const aheadM = (found ? aimPastM : aimAheadM)(speedMs, missM(d.currentLateralOffsetM));
     const beside = aimOnLine(ribbon, at, aheadM, d.currentLateralOffsetM, false, this.aim);
     if (beside && walkerNear(world, this.aim.x, this.aim.z, LINE.walkerM)) aimOnLine(ribbon, at, aheadM, d.currentLateralOffsetM, true, this.aim);
     // Right in front of a car there is no more line to follow: round it as it stands. Where the line has no room it looks
@@ -134,6 +135,7 @@ export class LinePilot {
       decision.targetSpeedMs,
       go.limitMs,
       free ? Infinity : (stands?.limitMs ?? Infinity),
+      found?.mostMs || Infinity,
       round ? round.limitMs : found ? stopShortMs(body, found.freeM) : Infinity,
       go.heed?.(ways) ?? Infinity,
       behindOnLine(ribbon, at, driver, id, cars.going, go.brakeMs2),
@@ -152,13 +154,14 @@ export class LinePilot {
       d.lookInSteps = Math.max(0, d.lookInSteps - 1);
       if (d.placeFreeM < 0) return null;
       d.placeFreeM = Math.max(0, d.placeFreeM - drivenM);
-      return { offLineM: d.placeM, freeM: d.placeFreeM };
+      return { offLineM: d.placeM, freeM: d.placeFreeM, mostMs: d.placeMs };
     }
     const found = look();
     // Not all of them in the same step.
     d.lookInSteps = d.lookInSteps < 0 ? id % STANDING.ahead.everySteps : STANDING.ahead.everySteps - 1;
     d.placeM = found?.offLineM ?? 0;
     d.placeFreeM = found?.freeM ?? -1;
+    d.placeMs = found?.mostMs ?? 0;
     return found;
   }
 
@@ -199,11 +202,20 @@ export class LinePilot {
     let best: Place = { offLineM: keptM, freeM: freeWay(body, cornerMs2, along(keptM), standing, 0, lookM, ROUGH_M) };
     // One that only goes a bit further is not worth the way over to it: it would pull out and back in again.
     const beats = (offLineM: number, freeM: number): boolean => freeM > best.freeM + Math.abs(offLineM - best.offLineM);
+    // But it never stays on a line that leads into a car where another one is free: from there it only has to swing out further.
+    let leadsPast = lineFree(keptM, roomM);
     // The line is quickly looked at, the drive takes longer: so only a few are driven, and first where the line is free.
     const { everyM } = STANDING.ahead;
     let drives = STANDING.ahead.drives;
     const blocked: Place[] = [];
     const failed: number[] = [];
+    // Hardly moving, it also takes a gap that is only just wide enough, with no more room than it has to keep: at that pace
+    // it drives as it does in its head.
+    const tight = (): Place | null => {
+      if (speedMs > STANDING.ahead.tightMs * 1.25) return null;
+      const gap = best.freeM === Infinity ? best : blocked.find(({ offLineM }) => freeWay(body, cornerMs2, along(offLineM), standing, 0, lookM, ROUGH_M) === Infinity);
+      return gap ? { offLineM: gap.offLineM, freeM: Infinity, mostMs: STANDING.ahead.tightMs } : null;
+    };
     for (const offLineM of places) {
       if (failed.some((m) => Math.abs(m - offLineM) < everyM * 1.5)) continue;
       const lineM = lineFreeFor(self, onLine(offLineM), lookM, roomFor(speedMs) + roomM, standing);
@@ -214,15 +226,23 @@ export class LinePilot {
       const freeM = freeAt(offLineM, best.freeM);
       if (freeM === Infinity) return { offLineM, freeM };
       failed.push(offLineM);
-      if (beats(offLineM, freeM)) best = { offLineM, freeM };
-      if (--drives === 0) return best;
+      if (beats(offLineM, freeM) || (!leadsPast && freeM >= best.freeM - ROUGH_M)) {
+        best = { offLineM, freeM };
+        leadsPast = true;
+      }
+      if (--drives === 0) return tight() ?? best;
     }
+    const gap = tight();
+    if (gap) return gap;
     // None is free: the one whose line is for the longest, if it gets the car further than where it is.
     const furthest = blocked.reduce((a, b) => (b.freeM > a.freeM ? b : a), { offLineM: keptM, freeM: 0 });
     const freeM = Math.min(furthest.freeM, freeAt(furthest.offLineM, best.freeM));
     return beats(furthest.offLineM, freeM) ? { offLineM: furthest.offLineM, freeM } : best;
   }
 }
+
+/** How far ahead a driver aims on the way to a place beside a car that stands: a slow one swings out as hard as it can. */
+const aimPastM = (speedMs: number, missM: number): number => aimAheadM(speedMs, missM * clamp((speedMs - STANDING.belowMs) / STANDING.belowMs, 0, 1));
 
 /** Between which places the road lies there, m to the right of the line. */
 const roadAt = (s: Readonly<TrackRibbonSample>): { fromM: number; toM: number } => ({ fromM: lateralAt(s, -Infinity, false) - s.racingOffsetM, toM: lateralAt(s, Infinity, false) - s.racingOffsetM });

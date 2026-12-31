@@ -383,6 +383,8 @@ export class RoamerBrainComponent extends Component implements RouteDriver, Stan
   public lookInSteps = -1;
   public placeM = 0;
   public placeFreeM = -1;
+  /** It only fits through there this slowly, m/s; 0 is at any speed. */
+  public placeMs = 0;
   public overtaking = false;
   public drafting = false;
   /** Where it last got anywhere, and how long ago (s): one that is wedged is put back on the road out of sight. */
@@ -616,6 +618,8 @@ export class RivalBrainComponent extends Component implements GateProgress, Rout
   public lookInSteps = -1;
   public placeM = 0;
   public placeFreeM = -1;
+  /** It only fits through there this slowly, m/s; 0 is at any speed. */
+  public placeMs = 0;
   /** Cached sample hint index on the active TrackRibbon. */
   public ribbonSampleHint = -1;
   /** Once finished: how far along the race line it pulls up. */

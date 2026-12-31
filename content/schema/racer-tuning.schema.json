@@ -387,6 +387,11 @@
               "maximum": 12,
               "description": "driving at most so many ways past everybody each time,"
             },
+            "tightMs": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "they drive this slowly, m/s, through a gap that is only just wide enough,"
+            },
             "nearM": {
               "type": "number",
               "exclusiveMinimum": 0,
@@ -400,6 +405,7 @@
             "lookM",
             "everySteps",
             "drives",
+            "tightMs",
             "nearM"
           ],
           "additionalProperties": false,

@@ -13,6 +13,9 @@ const PATIENT_SEC = 60;
 /** This far on they are past, and this far from it they went another way, m. */
 const PAST_M = 12;
 const GONE_M = 60;
+/** Near enough to touch the car, middle to middle, m. */
+const BESIDE_M = 8;
+const isBeside = (a: Readonly<{ x: number; z: number }>, b: Readonly<{ x: number; z: number }>): boolean => Math.hypot(a.x - b.x, a.z - b.z) < BESIDE_M;
 /** How the player's car stands: so far to the right of the rivals' line, m, and turned by so much. */
 const POSES = [[0, 0], [1.5, Math.PI / 2], [-1.5, 0.8], [0, Math.PI]] as const;
 
@@ -48,7 +51,8 @@ for (const [city, race] of RACES) {
       for (let sec = 0; sec < PATIENT_SEC && left.size > 0; sec += DT) {
         const before = { x: position.x, z: position.z };
         sim.step(DT);
-        if (sec > 0.5) pushedM += Math.hypot(position.x - before.x, position.z - before.z);
+        // On a slope the car creeps by itself.
+        if (sec > 0.5 && rivals.some((id) => isBeside(sim.ecs.requireComponent(id, KinematicBodyComponent).body.position, position))) pushedM += Math.hypot(position.x - before.x, position.z - before.z);
         for (const id of left) {
           const { x, z } = sim.ecs.requireComponent(id, KinematicBodyComponent).body.position;
           const [dx, dz] = [x - at.cx, z - at.cz];

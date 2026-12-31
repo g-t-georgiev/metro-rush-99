@@ -66,6 +66,7 @@ export const RacerTuning = z.strictObject({
           lookM: NonNegative.describe('they look at least this far, m, however slow they are,'),
           everySteps: Positive.int().max(12).describe('once every so many steps,'),
           drives: Positive.int().max(12).describe('driving at most so many ways past everybody each time,'),
+          tightMs: Positive.describe('they drive this slowly, m/s, through a gap that is only just wide enough,'),
           nearM: Positive.describe('and only this near to the player, m, where it can be seen'),
         })
         .describe('how racers look for another way when a car stands on theirs, driving each in their head'),
