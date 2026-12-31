@@ -12,7 +12,7 @@ const DT = 1 / 60;
 const WIDE_M = 8;
 
 /** The player's car left standing in the lane of a street so wide (half of it, m), turned by `turnRad`, or `beforeLightM` before the middle of a junction with lights, and a cop on patrol who comes up behind it. */
-function comeUpBehind(level: string, halfWidth: number, nth: number, turnRad = 0, beforeLightM = 0) {
+function comeUpBehind(level: string, halfWidth: number, nth: number, turnRad = 0, beforeLightM = 0, toCurb: { playerMs: number } | null = null) {
   const sim = new Simulation({ level: getLevel(level), catalog: GAME_CONTENT, vehicleId: 'kestrel_gt' });
   sim.leaveEvent();
   const { nodes, edges = [] } = sim.city.roadGraph;
@@ -38,12 +38,22 @@ function comeUpBehind(level: string, halfWidth: number, nth: number, turnRad = 0
   kin.body.headingRad = yaw;
   kin.capturePrev();
   Object.assign(ecs.requireComponent(cop, RouteFollowerComponent), { currentNodeId: from.id, targetNodeId: to.id, nextNodeId: -1, prevNodeId: -1 });
+  if (toCurb) {
+    // On its way to a place at the curb past the player's car, which stands or rolls along.
+    const aside = edge.halfWidth - 1.25 - lane;
+    const place = spot(standsM + 25);
+    Object.assign(brain, { standby: true, standbyX: place.x - uz * aside, standbyZ: place.z + ux * aside, standbySec: 5 });
+    kin.body.velocity.x = ux * 11;
+    kin.body.velocity.z = uz * 11;
+  }
   const start = { ...sim.vehicle.position };
   const past = () => (kin.body.position.x - sim.vehicle.position.x) * ux + (kin.body.position.z - sim.vehicle.position.z) * uz;
   let touched = false;
   let sec = 0;
   for (; sec < 60 && past() < 6; sec += DT) {
-    sim.setPlayerInput({ throttle: 0, brake: 0, steer: 0, handbrake: true });
+    sim.setPlayerInput({ throttle: 0, brake: 0, steer: 0, handbrake: !toCurb?.playerMs });
+    if (toCurb?.playerMs) Object.assign(sim.vehicle.velocity, { x: ux * toCurb.playerMs, z: uz * toCurb.playerMs });
+    if (toCurb && sec > 9) break;
     sim.step(DT);
     touched ||= ecs.events.read(AgentImpactEvent).some((e) => e.entity === cop);
   }
@@ -67,6 +77,12 @@ describe('a cop on patrol and the player standing in the street', () => {
       // On a narrow street it has to wait until nobody comes the other way, which can take longer.
       if (halfWidth >= WIDE_M) expect(sec).toBeLessThan(60);
       expect(brain.chasing).toBe(false);
+    }, 30_000);
+  }
+
+  for (const playerMs of [0, 1.8, 4]) {
+    test(`on its way to the curb it brakes for the player's car, too, which ${playerMs ? `rolls at ${playerMs} m/s` : 'stands'}`, () => {
+      for (const nth of [0, 1, 2]) expect(comeUpBehind('midtown', WIDE_M, nth, 0, 0, { playerMs }).touched).toBe(false);
     }, 30_000);
   }
 });
