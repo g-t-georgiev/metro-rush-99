@@ -108,8 +108,8 @@ export function paintArcs(ctx: Ctx, rpm: number, n2o: number, burning: boolean):
 /** A nitro bottle left of where the N2O arc begins, standing level with that point, with a dark rim so that it shows on a pale road too. */
 function bottle(ctx: Ctx): void {
   ctx.save();
-  ctx.translate(6, 68);
-  ctx.scale(22 / 24, 22 / 24);
+  ctx.translate(6.9, 69.7);
+  ctx.scale(18 / 24, 18 / 24);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   for (const [color, width, alpha] of [[DARK, 5, 0.6], [BOTTLE, 2, 0.85]] as const) {
