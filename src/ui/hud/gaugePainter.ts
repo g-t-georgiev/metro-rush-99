@@ -103,31 +103,32 @@ export function paintArcs(ctx: Ctx, rpm: number, n2o: number, burning: boolean):
   bottle(ctx);
 }
 
-/** A faint nitro bottle where the N2O arc ends. */
+/** A small nitro bottle on the left, just above where the N2O arc begins, with a dark rim so that it shows on a pale road too. */
 function bottle(ctx: Ctx): void {
   ctx.save();
-  ctx.translate(152.75, 4.75);
-  ctx.rotate((14 * Math.PI) / 180);
-  ctx.scale(9.5 / 24, 9.5 / 24);
-  ctx.globalAlpha = 0.55;
-  ctx.strokeStyle = BOTTLE;
-  ctx.fillStyle = BOTTLE;
-  ctx.lineWidth = 2;
+  ctx.translate(6, 52.5);
+  ctx.rotate((20 * Math.PI) / 180);
+  ctx.scale(16 / 24, 16 / 24);
   ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(-3, 9);
-  ctx.lineTo(-3, -2.5);
-  ctx.quadraticCurveTo(-3, -5.5, 0, -5.5);
-  ctx.quadraticCurveTo(3, -5.5, 3, -2.5);
-  ctx.lineTo(3, 9);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(0, -5.5);
-  ctx.lineTo(0, -8.5);
-  ctx.moveTo(-2.5, -8.5);
-  ctx.lineTo(2.5, -8.5);
-  ctx.stroke();
+  ctx.lineJoin = 'round';
+  for (const [color, width, alpha] of [[DARK, 5, 0.6], [BOTTLE, 2, 0.85]] as const) {
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    ctx.moveTo(-3, 9);
+    ctx.lineTo(-3, -2.5);
+    ctx.quadraticCurveTo(-3, -5.5, 0, -5.5);
+    ctx.quadraticCurveTo(3, -5.5, 3, -2.5);
+    ctx.lineTo(3, 9);
+    ctx.closePath();
+    ctx.moveTo(0, -5.5);
+    ctx.lineTo(0, -8.5);
+    ctx.moveTo(-2.5, -8.5);
+    ctx.lineTo(2.5, -8.5);
+    ctx.stroke();
+    ctx.fill();
+  }
   ctx.restore();
 }
