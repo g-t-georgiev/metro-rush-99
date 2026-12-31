@@ -33,7 +33,7 @@ const SWEEP = 80;
 
 /** The rev arc's parts, and half the gap between two of them, in shares of its length. */
 const PARTS = 5;
-const HALF_GAP = 0.005;
+const HALF_GAP = 0.007;
 /** How many straight pieces a whole arc is made of. */
 const PIECES = 40;
 
@@ -89,7 +89,8 @@ function gradient(ctx: Ctx, arc: Arc, colors: readonly string[]): CanvasGradient
 /** Both arcs, with everything that never changes under them. `n2o` and `rpm` are shares, 0..1. */
 export function paintArcs(ctx: Ctx, rpm: number, n2o: number, burning: boolean): void {
   const all: Run = [0, 1];
-  fill(ctx, REVS, [all], DARK, 0.5, 1.2);
+  // Nothing is drawn between the parts, not even the dark under them: the street shows through.
+  fill(ctx, REVS, parts, DARK, 0.5, 1.2);
   fill(ctx, N2O, [all], DARK, 0.5, 1.1);
   fill(ctx, REVS, parts, '#FFFFFF', 0.28);
   const revs = parts.flatMap(([from, to]): Run[] => (from < rpm ? [[from, Math.min(to, rpm)]] : []));
