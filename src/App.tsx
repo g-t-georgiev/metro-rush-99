@@ -17,7 +17,7 @@ import { RearViewMirrorFrame } from './ui/hud/RearViewMirrorFrame';
 import { BigNotice } from './ui/hud/BigNotice';
 import { RaceStandingsList } from './ui/hud/RaceStandingsList';
 import { ClassRaceNotice } from './ui/hud/ClassRaceNotice';
-import { DuelCount, DuelQuestion } from './ui/hud/DuelNotices';
+import { DuelCount } from './ui/hud/DuelNotices';
 import { CourseNotice } from './ui/hud/CourseNotice';
 import { RaceOnNotice } from './ui/hud/RaceOnNotice';
 import { SmallGoalNotice } from './ui/hud/SmallGoalNotice';
@@ -26,17 +26,16 @@ import { PoliceRadioNotice } from './ui/hud/PoliceRadioNotice';
 import { StepNotice } from './ui/hud/StepNotice';
 import { RadioNotice } from './ui/hud/RadioNotice';
 import { SyncNotice } from './ui/hud/SyncNotice';
+import { Toolbar } from './ui/hud/Toolbar';
 import { TransitionNotice, TransitionOverlays } from './ui/hud/TransitionOverlays';
 import { UpdateNotice } from './ui/hud/UpdateNotice';
-import { raceOffer, RaceOffer } from './ui/hud/RaceOffer';
+import { RaceOffer } from './ui/hud/RaceOffer';
 import { RaceCountdown, RacePanel } from './ui/hud/RacePanel';
 import { ReplayOverlay } from './ui/hud/ReplayOverlay';
 import { useStage } from './ui/stage';
 import { useTelemetry } from './ui/useTelemetry';
 
 const boxStyle = (r: Rect) => ({ left: r.x, top: r.y, width: r.w, height: r.h });
-/** Messages are sized in `em`, so they grow with the read-outs. */
-const messagePx = (scale: number) => Math.max(14, Math.min(30, 16 * scale));
 
 function detectTouchDevice(): boolean {
   if (typeof window === 'undefined') return false;
@@ -68,13 +67,15 @@ export default function App() {
   const [touchEnabled, setTouchEnabled] = useState<boolean>(() => detectTouchDevice());
 
   const stage = useStage();
-  const { layout, board, held } = useHudLayout(touchEnabled, stage);
+  const { layout, board, held } = useHudLayout(touchEnabled, stage, transmissionMode === 'manual' || signalMode === 'manual');
   const { opacity } = useButtonLook();
   /** The touch buttons are being moved: the world stands still as for the menu. */
   const [movingButtons, setMovingButtons] = useState(false);
 
-  const offered = useTelemetry((s) => raceOffer(s) !== null);
-  const noticesBox = (!offered && layout.tallNotices) || layout.notices;
+  /** The small map: Tab or the toolbar switch it. */
+  const [mapShown, setMapShown] = useState(true);
+  const toggleMap = useCallback(() => setMapShown((v) => !v), []);
+  useGameEventListener('MINIMAP_TOGGLE_REQUESTED', toggleMap);
 
   const mapKeys = world?.input.getBindings().openWorldMap ?? [];
 
@@ -130,28 +131,28 @@ export default function App() {
           <RearViewMirrorFrame frame={layout.mirror} stage={stage} touch={layout.touch} />
           <div className="pointer-events-none absolute inset-0 z-10">
             <RaceStandingsList layout={layout} />
-            <MinimapPanel layout={layout} onOpenMap={() => openMenu('map')} />
+            <MinimapPanel layout={layout} visible={mapShown} onOpenMap={() => openMenu('map')} />
             <MenuButtons layout={layout} mapKey={mapKeys.length > 0 ? keyName(mapKeys[0]) : null} onMap={() => openMenu('map')} onMenu={() => openMenu(lastPage)} />
-            <RaceOffer layout={layout} />
+            {layout.offer && <RaceOffer layout={layout} />}
             <FrameReadout layout={layout} />
-            {layout.offer && <DuelQuestion layout={layout} />}
             {layout.events && (
-              <div data-hud="events" className="absolute flex flex-col items-end gap-3 overflow-y-auto text-right" style={{ ...boxStyle(layout.events), fontSize: messagePx(layout.scale) }}>
-                <MissionNotes layout={layout} />
+              <div data-hud="events" className="absolute flex flex-col items-end gap-3 overflow-y-auto text-left" style={{ ...boxStyle(layout.events), fontSize: layout.font.msg }}>
+                <RaceOffer layout={layout} />
+                <MissionNotes />
                 <RacePanel />
               </div>
             )}
           </div>
         </>
       )}
-      <div data-hud="notices" className="pointer-events-none absolute z-20 flex flex-col items-center gap-2 overflow-y-auto text-center" style={{ ...boxStyle(noticesBox), fontSize: messagePx(layout.scale) }}>
+      <div data-hud="notices" className="pointer-events-none absolute z-20 flex flex-col items-center gap-2 overflow-y-auto text-center" style={{ ...boxStyle(layout.notices), fontSize: layout.font.msg }}>
         <RaceCountdown />
         <BigNotice />
         <DisabledNotice />
         <RepairedNotice />
         <TransitionNotice />
         <ClassRaceNotice />
-        {!layout.events && !replayActive && <MissionNotes layout={layout} />}
+        {!layout.events && !replayActive && <MissionNotes />}
         {!layout.events && !replayActive && <RacePanel compact />}
         {!replayActive && <StepNotice />}
         {!replayActive && <SpottedNotice />}
@@ -159,7 +160,6 @@ export default function App() {
         {!replayActive && <CourseNotice />}
         {!replayActive && <SmallGoalNotice />}
         {!replayActive && <DuelCount />}
-        {!replayActive && !layout.offer && <DuelQuestion layout={layout} />}
         {!replayActive && <PoliceRadioNotice />}
         <RadioNotice />
         <RoomNotice />
@@ -167,10 +167,10 @@ export default function App() {
         <UpdateNotice />
       </div>
 
+      {!replayActive && !menu && !movingButtons && <Toolbar layout={layout} opacity={opacity} mapShown={mapShown} onToggleMap={toggleMap} />}
       {touchEnabled && !replayActive && !menu && !movingButtons && (
         <TouchControls
           layout={layout}
-          usual={board.usual.buttons}
           opacity={opacity}
           touchAdapter={world?.input.touch ?? null}
           transmissionMode={transmissionMode}

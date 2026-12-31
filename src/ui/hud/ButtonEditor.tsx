@@ -1,7 +1,7 @@
 import { Minus, Plus } from 'lucide-react';
 import { type PointerEvent, useEffect, useState } from 'react';
 import type { TransmissionMode } from '@metro/sim/engine/physics';
-import { BUTTON_FACES, faceOf } from '../../components/touchButtonFaces';
+import { BUTTON_FACES, faceOf, rimOf } from '../../components/touchButtonFaces';
 import type { TouchGas } from '../../engine/input';
 import type { SignalMode } from '../../game/carSignals';
 import type { Rect } from '../../game/mirrorLayout';
@@ -40,7 +40,7 @@ export function ButtonEditor({ layout, board, held, gas, transmissionMode, signa
   const [drag, setDrag] = useState<Drag | null>(null);
   // Another screen, or the same one turned: whatever was being dragged is let go.
   useEffect(() => setDrag(null), [board.usual]);
-  const { buttons, scale } = layout;
+  const { buttons } = layout;
   if (!buttons) return null;
 
   const save = (own: ButtonBoard['own']) => buttonPreference.setOwn(held, own);
@@ -75,13 +75,12 @@ export function ButtonEditor({ layout, board, held, gas, transmissionMode, signa
     onPointerCancel: () => setDrag(null),
   });
 
-  const room = layout.tallNotices ?? layout.notices;
   const change = (steps: -1 | 1) => picked && save(resizeButton(board, picked, steps));
   const tool = 'flex min-h-11 min-w-11 items-center justify-center rounded-full border px-3 text-sm font-semibold cursor-pointer disabled:opacity-35 disabled:pointer-events-none';
   const plain = `${tool} border-white/40 bg-slate-950/90 text-white`;
   return (
     <div className="absolute inset-0 z-30 touch-none select-none bg-slate-950/45" data-hud="button-editor">
-      <div className="absolute flex flex-col items-center gap-2 overflow-y-auto text-center" style={box(room)}>
+      <div className="absolute flex flex-col items-center gap-2 overflow-y-auto text-center" style={box(layout.notices)}>
         <p className="hud-text text-sm font-semibold" role="status">
           {picked ? BUTTON_FACES[faceFor(picked)].name : 'Drag a button. Tap one to change its size.'}
         </p>
@@ -104,7 +103,7 @@ export function ButtonEditor({ layout, board, held, gas, transmissionMode, signa
       {shown.map((b) => {
         const r = buttons[b];
         const at = drag?.button === b ? { ...r, x: drag.x, y: drag.y } : r;
-        const { face, fontSize } = faceOf(faceFor(b), scale * (r.w / board.usual.buttons![b].w));
+        const { face, fontSize } = faceOf(faceFor(b), r.w);
         return (
           <button
             key={b}
@@ -113,8 +112,8 @@ export function ButtonEditor({ layout, board, held, gas, transmissionMode, signa
             aria-pressed={picked === b}
             data-hud={b}
             {...handlers(b)}
-            className={`hud-button hud-text absolute flex touch-none items-center justify-center rounded-full font-semibold ${picked === b ? 'outline-3 outline-offset-2 outline-amber-400' : ''}`}
-            style={{ ...box(at), fontSize, opacity: unused(b) ? 0.5 : 1 }}
+            className={`hud-button hud-text absolute flex touch-none flex-col items-center justify-center rounded-full leading-none font-bold ${picked === b ? 'outline-3 outline-offset-2 outline-amber-400' : ''}`}
+            style={{ ...box(at), ...rimOf(faceFor(b), r.w), fontSize, opacity: unused(b) ? 0.5 : 1 }}
           >
             {face}
           </button>

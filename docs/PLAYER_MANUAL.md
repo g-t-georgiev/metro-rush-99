@@ -53,7 +53,7 @@ All controls can be rebound in the menu under **Settings → Controls**, and ana
 
 On a phone the game is always in landscape: hold it sideways. Where the browser allows it, your first tap also goes to full screen.
 
-The map and the menu are the two round buttons at the top right; in a race a third one shows the standings. Turn the pedals on the screen on or off in the menu under **Settings → Controls**. They are left/right steering pads, progressive throttle/brake pedals, handbrake, manual up/down paddles (when in Manual transmission), rewind, and horn.
+The map and the menu are the two buttons at the top right. The bar over the steering has three switches: the next camera, the mirror and the small map. A street racer nearby shows as a pink card at the bottom center (on tablets at the top right): tap it to race. Turn the pedals on the screen on or off in the menu under **Settings → Controls**. They are left/right steering pads, progressive throttle/brake pedals, handbrake, manual up/down paddles (when in Manual transmission), rewind, and horn.
 
 ---
 

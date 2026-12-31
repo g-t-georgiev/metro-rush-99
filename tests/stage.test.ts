@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { hudLayout } from '../src/ui/hud/hudLayout';
 import { type LockHost, lockLandscape } from '../src/ui/landscapeLock';
-import { rectOnStage, stageFor, toStage, type Viewport } from '../src/ui/stage';
+import { cameraSide, rectOnStage, stageFor, toStage, type Viewport } from '../src/ui/stage';
 
 const NONE = { top: 0, right: 0, bottom: 0, left: 0 };
 const phone = (width: number, height: number, over: Partial<Viewport> = {}): Viewport => ({ width, height, safe: NONE, coarse: true, upright: height > width, ...over });
@@ -28,7 +28,15 @@ describe('stage', () => {
   test('the notch at the top of an upright phone is at the left of the stage', () => {
     const s = stageFor(phone(390, 844, { safe: { top: 47, right: 1, bottom: 34, left: 2 } }));
     expect(s.safe).toEqual({ left: 47, right: 34, top: 1, bottom: 2 });
-    expect(hudLayout({ ...s, touch: true }).map.x).toBeGreaterThanOrEqual(47);
+    // What is as high up as the camera makes way for it.
+    expect(hudLayout({ ...s, touch: true }).standings.x).toBeGreaterThanOrEqual(47);
+  });
+
+  test('a phone on its side keeps only the side of its camera free', () => {
+    const both = { top: 0, right: 62, bottom: 20, left: 62 };
+    expect([cameraSide(both, 90), cameraSide(both, -90)]).toEqual([{ ...both, right: 0 }, { ...both, left: 0 }]);
+    // Upright, or where it is not known: both, to be sure. One side alone is right already.
+    expect([cameraSide(both, 0), cameraSide(both, undefined), cameraSide({ ...both, left: 30, right: 0 }, -90)]).toEqual([both, both, { ...both, left: 30, right: 0 }]);
   });
 
   test('touches land on the button drawn under the finger', () => {

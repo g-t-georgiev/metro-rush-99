@@ -10,7 +10,7 @@ interface MenuButtonsProps {
   onMenu: () => void;
 }
 
-/** Map and Menu at the top right: words and their keys on a desktop, bare icons where there are fingers. */
+/** Map and Menu at the top right: with their keys where there is a keyboard. */
 export function MenuButtons({ layout, mapKey, onMap, onMenu }: MenuButtonsProps) {
   const button = (at: Rect, id: string, label: string, hotkey: string | null, icon: ReactNode, onClick: () => void) => (
     <button
@@ -18,19 +18,15 @@ export function MenuButtons({ layout, mapKey, onMap, onMenu }: MenuButtonsProps)
       data-hud={id}
       onClick={onClick}
       aria-label={label}
-      className="hud-button hud-text absolute flex items-center justify-center rounded-full font-semibold"
-      style={{ left: at.x, top: at.y, width: at.w, height: at.h, fontSize: at.h * 0.5, gap: '0.4em' }}
+      className="hud-button hud-touch hud-text absolute flex items-center justify-center rounded-full font-semibold"
+      style={{ left: at.x, top: at.y, width: at.w, height: at.h, fontSize: layout.font.line, gap: '0.4em' }}
     >
       {icon}
-      {!layout.touch && (
-        <>
-          <span>{label}</span>
-          {hotkey && <span className="text-[0.8em] opacity-75">{hotkey}</span>}
-        </>
-      )}
+      <span>{label}</span>
+      {!layout.touch && hotkey && <kbd className="rounded-[3px] border border-white/70 px-[0.3em] text-[0.76em] leading-snug [font-family:inherit]">{hotkey}</kbd>}
     </button>
   );
-  const icon = layout.touch ? { width: '50%', height: '50%' } : { width: '1.1em', height: '1.1em' };
+  const icon = { width: layout.menu.h * 0.5, height: layout.menu.h * 0.5 };
   return (
     <>
       {button(layout.mapButton, 'mapButton', 'Map', mapKey, <MapIcon style={icon} />, onMap)}

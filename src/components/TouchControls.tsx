@@ -4,12 +4,10 @@ import { GameAction, type TouchGas, TouchInputAdapter } from '../engine/input';
 import type { SignalMode } from '../game/carSignals';
 import type { HudButton, HudLayout } from '../ui/hud/hudLayout';
 import { toStage, useStage } from '../ui/stage';
-import { BUTTON_FACES, faceOf } from './touchButtonFaces';
+import { BUTTON_FACES, faceOf, rimOf } from './touchButtonFaces';
 
 interface TouchControlsProps {
   layout: HudLayout;
-  /** The buttons' usual places, to tell how much larger each one was made. */
-  usual: HudLayout['buttons'];
   /** How solid they are, 0..1. */
   opacity: number;
   touchAdapter: TouchInputAdapter | null;
@@ -20,8 +18,8 @@ interface TouchControlsProps {
 }
 
 /** Round outlined pedals and steering, each where the HUD's layout puts it. */
-export function TouchControls({ layout, usual, opacity, touchAdapter, transmissionMode, signalMode, gas, onRewindHeld }: TouchControlsProps) {
-  const { buttons, scale } = layout;
+export function TouchControls({ layout, opacity, touchAdapter, transmissionMode, signalMode, gas, onRewindHeld }: TouchControlsProps) {
+  const { buttons } = layout;
   const stage = useStage();
   const [lit, setLit] = useState({ gas: false, nitro: false });
   // With automatic gas N2O has the big button to itself.
@@ -39,7 +37,7 @@ export function TouchControls({ layout, usual, opacity, touchAdapter, transmissi
     if (nitroAt) touchAdapter?.pedals.place(nitroAt);
   }, [touchAdapter, nitroAt]);
 
-  if (!touchAdapter || !buttons || !usual) return null;
+  if (!touchAdapter || !buttons) return null;
 
   const hold = (set: (held: boolean) => void) => ({
     onPointerDown: (e: PointerEvent) => {
@@ -84,11 +82,10 @@ export function TouchControls({ layout, usual, opacity, touchAdapter, transmissi
   });
   const button = (at: HudButton, handlers: ReturnType<typeof hold> | ReturnType<typeof pedal> | ReturnType<typeof press>, on?: boolean, place: HudButton = at) => {
     const r = buttons[place];
-    const { face, fontSize } = faceOf(at, scale * (r.w / usual[place].w));
-    // N2O in the place of the gas has the letters of the gas.
-    const style: CSSProperties = { left: r.x, top: r.y, width: r.w, height: r.h, fontSize: place === at ? fontSize : fontSize * (BUTTON_FACES[place].fontPx / BUTTON_FACES[at].fontPx) };
+    const { face, fontSize } = faceOf(at, r.w);
+    const style: CSSProperties = { left: r.x, top: r.y, width: r.w, height: r.h, fontSize, ...rimOf(at, r.w) };
     return (
-      <button key={at} type="button" aria-label={BUTTON_FACES[at].label} data-hud={at} data-on={on} {...handlers} className="hud-button hud-text absolute flex touch-none items-center justify-center rounded-full font-semibold" style={style}>
+      <button key={at} type="button" aria-label={BUTTON_FACES[at].label} data-hud={at} data-on={on} {...handlers} className="hud-button hud-touch hud-text absolute flex touch-none flex-col items-center justify-center rounded-full leading-none font-bold" style={style}>
         {face}
       </button>
     );
