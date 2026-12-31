@@ -14,10 +14,15 @@ describe('stage', () => {
     expect(stageFor(phone(390, 740))).toMatchObject({ turned: true, width: 740, height: 390 });
   });
 
-  test('desktop windows, touch laptops and tablets are never turned', () => {
+  test('desktop windows and touch laptops are never turned', () => {
     expect(stageFor(phone(500, 900, { coarse: false })).turned).toBe(false);
     expect(stageFor(phone(1200, 1900, { coarse: false })).turned).toBe(false);
-    expect(stageFor(phone(768, 1024)).turned).toBe(false);
+  });
+
+  test('a tablet held upright gets a landscape stage too, but not half of one that lies down', () => {
+    expect(stageFor(phone(820, 1180))).toMatchObject({ turned: true, width: 1180, height: 820 });
+    expect(stageFor(phone(1180, 820)).turned).toBe(false);
+    expect(stageFor(phone(585, 820, { upright: false })).turned).toBe(false);
   });
 
   test('a phone lying down is not turned by a window that is narrow for another reason', () => {

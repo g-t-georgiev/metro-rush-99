@@ -1,9 +1,9 @@
 import { useSyncExternalStore } from 'react';
-import { PHONE_MAX_SIDE_PX } from '../config/device';
+import { isHandheld } from '../config/device';
 
 /**
  * The stage is the box the whole game is drawn in: picture, HUD and menus. It
- * is the window, except on a phone held upright, where it is the window turned
+ * is the window, except on a phone or tablet held upright, where it is the window turned
  * a quarter to the right, so the game is always in landscape. Everything in it
  * is laid out in stage pixels; pointer positions come in window pixels, so
  * whoever reads `clientX` turns them with `toStage` first.
@@ -28,12 +28,12 @@ export interface Viewport {
   safe: Insets;
   /** Touch is the main way in: no desktop window or touch laptop. */
   coarse: boolean;
-  /** How the device is held, which a keyboard on the screen does not change. */
+  /** How the device is held, which neither a keyboard on the screen nor half a tablet's screen changes. */
   upright: boolean;
 }
 
 export function stageFor({ width, height, safe, coarse, upright }: Readonly<Viewport>): Stage {
-  if (!coarse || !upright || width >= height || width >= PHONE_MAX_SIDE_PX) return { turned: false, width, height, safe };
+  if (!coarse || !upright || width >= height) return { turned: false, width, height, safe };
   return { turned: true, width: height, height: width, safe: { top: safe.right, right: safe.bottom, bottom: safe.left, left: safe.top } };
 }
 
@@ -75,7 +75,7 @@ function safeInsets(): Insets {
 function readViewport(): Viewport {
   const { innerWidth: width, innerHeight: height } = window;
   const held = window.screen.orientation?.type;
-  return { width, height, safe: cameraSide(safeInsets(), window.orientation), coarse: window.matchMedia?.('(pointer: coarse)').matches ?? false, upright: held ? held.startsWith('portrait') : width < height };
+  return { width, height, safe: cameraSide(safeInsets(), window.orientation), coarse: isHandheld(), upright: held ? held.startsWith('portrait') : width < height };
 }
 
 const isTyping = () => document.activeElement instanceof HTMLElement && document.activeElement.matches('input:not([type=range]), textarea');
