@@ -34,6 +34,8 @@ const WIDER_M = [0, 1, 2];
 const BACK_STEP_M = 1;
 /** Room a driver wants in its own lane past the car it goes round, m, and the time it takes to get back there. */
 export const BACK_ROOM_M = 8;
+/** Who may end in the junction, where there is no lane to be back in yet, is past the other car by this far after its middle at the latest, m. */
+export const PAST_MIDDLE_M = 2;
 const RETURN_SEC = 1.3;
 /** How fast it takes somebody coming the other way to be, m/s, and how long before they are there it lets those behind go first. */
 const ONCOMING_MS = 14;

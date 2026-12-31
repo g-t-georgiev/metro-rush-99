@@ -6,8 +6,8 @@ import { buildEdgeLookup, roadEdgeKey } from '@metro/sim/game/roadNetwork';
 import { Simulation } from '@metro/sim/sim/Simulation';
 
 const DT = 1 / 60;
-/** The player's car stands so far before the middle of the junction, m: about at the stop line. */
-const AT_LINE_M = 17;
+/** The player's car stands so far before the middle of the junction, m: about at the stop line, or well over it. */
+const STANDS_M = { 'at the stop line': 17, 'over the stop line': 11 } as const;
 const PATIENT_SEC = 100;
 /** Which lane the driver and the player are in: one of two on a one-way street, or the only one of a two-way street. */
 type Lane = 'left' | 'right' | 'two-way';
@@ -21,7 +21,7 @@ interface Driver {
 }
 
 /** A driver 45 to 80 m before a light, at a place that is not `used` yet and where nobody stands. */
-function driverToMeet(sim: Simulation, edges: ReturnType<typeof buildEdgeLookup>, lane: Lane, used: ReadonlySet<number>): Driver | null {
+function driverToMeet(sim: Simulation, edges: ReturnType<typeof buildEdgeLookup>, lane: Lane, standsM: number, used: ReadonlySet<number>): Driver | null {
   const { nodes } = sim.city.roadGraph;
   const cars = sim.ecs.query(KinematicBodyComponent, ActiveComponent).filter((id) => sim.ecs.requireComponent(id, ActiveComponent).active);
   for (const id of cars) {
@@ -36,7 +36,7 @@ function driverToMeet(sim: Simulation, edges: ReturnType<typeof buildEdgeLookup>
     const [dirX, dirZ] = [(b.x - a.x) / len, (b.z - a.z) / len];
     const left = (b.x - position.x) * dirX + (b.z - position.z) * dirZ;
     if (len < 60 || left < 45 || left > 80) continue;
-    const at = { x: b.x - dirX * AT_LINE_M - dirZ * route.laneOffset, z: b.z - dirZ * AT_LINE_M + dirX * route.laneOffset };
+    const at = { x: b.x - dirX * standsM - dirZ * route.laneOffset, z: b.z - dirZ * standsM + dirX * route.laneOffset };
     if (cars.some((o) => { const p = sim.ecs.requireComponent(o, KinematicBodyComponent).body.position; return Math.hypot(p.x - at.x, p.z - at.z) < 9; })) continue;
     return { id, node: b.id, at, dirX, dirZ };
   }
@@ -44,8 +44,8 @@ function driverToMeet(sim: Simulation, edges: ReturnType<typeof buildEdgeLookup>
 }
 
 for (const city of ['midtown', 'chicago']) {
-  for (const lane of ['left', 'right', 'two-way'] as const) {
-    test(`${city}, ${lane}: drivers get past the player's car that stands at the stop line, and nobody pushes it`, () => {
+  for (const lane of ['left', 'right', 'two-way'] as const) for (const [where, standsM] of Object.entries(STANDS_M)) {
+    test(`${city}, ${lane}: drivers get past the player's car that stands ${where}, and nobody pushes it`, () => {
       const sim = new Simulation({ level: getLevel(city), catalog: GAME_CONTENT, vehicleId: 'kestrel_gt' });
       sim.leaveEvent();
       sim.step(DT);
@@ -56,7 +56,7 @@ for (const city of ['midtown', 'chicago']) {
       for (let n = 0; n < 4; n++) {
         let driver: Driver | null = null;
         for (let step = 0; step < 7200 && !driver; step++) {
-          driver = driverToMeet(sim, edges, lane, used);
+          driver = driverToMeet(sim, edges, lane, standsM, used);
           if (!driver) sim.step(DT);
         }
         if (!driver) break;
