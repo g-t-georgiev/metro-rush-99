@@ -72,7 +72,7 @@ export class HazardField {
   public canSee(city: CitySim | undefined, px: number, pz: number, x: number, z: number): boolean {
     if (!city?.spatialGrid) return true;
     this.walls.length = 0;
-    for (const c of city.spatialGrid.queryRadius(px, pz, flatLength(x - px, z - pz), this.colliders)) if (c.kind === 'box' && c.max.y > EYE_HEIGHT_M) this.walls.push(c);
+    for (const c of city.spatialGrid.near(px, pz, flatLength(x - px, z - pz), this.colliders)) if (c.kind === 'box' && c.max.y > EYE_HEIGHT_M) this.walls.push(c);
     return lineOfSightClear(this.walls, px, pz, x, z);
   }
 

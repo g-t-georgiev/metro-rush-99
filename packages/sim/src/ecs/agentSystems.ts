@@ -11,6 +11,7 @@ import {
   resolveVehicleAgentCollision,
   RaycastVehicle,
   StaticCollider,
+  type SpatialHashGrid,
 } from '../engine/physics';
 import { PropGrid } from '../engine/propGrid';
 import { CAR_CLIMB_M } from '../game/deckWalls';
@@ -329,7 +330,7 @@ export class AgentLocomotionSystem extends System {
   private steerToward(
     body: AgentPhysicsBody,
     steer: SteeringComponent,
-    grid: { queryRadius(x: number, z: number, r: number, out: StaticCollider[]): StaticCollider[] } | undefined,
+    grid: Pick<SpatialHashGrid, 'near'> | undefined,
     dt: number,
   ): void {
     const dx = steer.targetX - body.position.x;
@@ -366,7 +367,7 @@ export class AgentLocomotionSystem extends System {
     let speedMul = 1.0;
     if (grid) {
       this.nearby.length = 0;
-      const cols = grid.queryRadius(body.position.x + fx * WHISKER_M * 0.5, body.position.z + fz * WHISKER_M * 0.5, WHISKER_M * 0.5 + 0.1, this.nearby);
+      const cols = grid.near(body.position.x + fx * WHISKER_M * 0.5, body.position.z + fz * WHISKER_M * 0.5, WHISKER_M * 0.5 + 0.1, this.nearby);
       vec3.set(this.probeOrigin, body.position.x, Math.max(0.7, body.position.y), body.position.z);
       vec3.set(this.probeDir, fx, 0, fz);
       const hit = raycastWorld(this.probeOrigin, this.probeDir, WHISKER_M, cols);
@@ -481,7 +482,7 @@ export class AgentStaticCollisionSystem extends System {
       if (!isActive(world, id)) continue;
       const { body } = world.requireComponent(id, KinematicBodyComponent);
       this.nearby.length = 0;
-      const cols = city.spatialGrid.queryRadius(body.position.x, body.position.z, body.radius + 4, this.nearby);
+      const cols = city.spatialGrid.near(body.position.x, body.position.z, body.radius + 4, this.nearby);
       resolveAgentStaticCollision(body, cols);
 
       // The city edge stops the body like a wall would: no speed left into it, so

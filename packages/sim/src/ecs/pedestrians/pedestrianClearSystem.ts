@@ -1,10 +1,11 @@
 import { type ECSWorld, type EntityId, System } from '@metro/shared';
 import { flatLength } from '../../engine/math';
 import type { StaticCollider } from '../../engine/physics';
+import { NearbyIndex } from '../../game/nearbyIndex';
 import { clearSpot, isOn, SLIP_MIN_MS } from '../../game/pedestrianRules';
 import { PedestrianBrainComponent, PlayerVehicleComponent } from '../components';
 import { CityResource } from '../resources';
-import { HazardField } from './hazards';
+import { type Hazard, HazardField } from './hazards';
 import { pointInsideWallOrWater } from './walls';
 
 /**
@@ -17,8 +18,7 @@ export class PedestrianClearSystem extends System {
   public override readonly phase = 'collision';
   private readonly field = new HazardField();
   private readonly walls: StaticCollider[] = [];
-  /** Where everybody is, packed: each moving vehicle is held against all of them. */
-  private at = new Float64Array(0);
+  private readonly moving = new NearbyIndex<Hazard>();
   private readonly hit = new Set<number>();
 
   public update(world: ECSWorld): void {
@@ -42,23 +42,12 @@ export class PedestrianClearSystem extends System {
   /** Whom a moving vehicle stands on. */
   private findHit(world: ECSWorld, ids: readonly EntityId[]): void {
     this.hit.clear();
-    if (this.at.length < ids.length * 2) this.at = new Float64Array(ids.length * 2);
-    const { at } = this;
+    this.moving.clear();
+    // Each is filed only where its own body reaches: mostly one square, and most people have none in theirs.
+    for (const h of this.field.vehicles) if (flatLength(h.vx, h.vz) >= SLIP_MIN_MS) this.moving.add(h.x, h.z, h, h.halfWidth + h.halfLength);
     for (let i = 0; i < ids.length; i++) {
-      const { position } = world.requireComponent(ids[i], PedestrianBrainComponent);
-      at[i * 2] = position.x;
-      at[i * 2 + 1] = position.z;
-    }
-    for (const h of this.field.vehicles) {
-      if (flatLength(h.vx, h.vz) < SLIP_MIN_MS) continue;
-      const reach = h.halfWidth + h.halfLength;
-      const { x, z } = h;
-      for (let i = 0; i < ids.length; i++) {
-        const dx = at[i * 2] - x;
-        if (dx > reach || dx < -reach) continue;
-        const dz = at[i * 2 + 1] - z;
-        if (dz <= reach && dz >= -reach && isOn(at[i * 2], at[i * 2 + 1], h, 0)) this.hit.add(i);
-      }
+      const { x, z } = world.requireComponent(ids[i], PedestrianBrainComponent).position;
+      for (const h of this.moving.near(x, z)) if (isOn(x, z, h, 0)) this.hit.add(i);
     }
   }
 }

@@ -45,7 +45,7 @@ export class PoliceDriving {
     const low = Math.max(0, Math.min(at.y, player.y) - DEFAULT_RIDE_M);
     const high = Math.max(0, Math.max(at.y, player.y) - DEFAULT_RIDE_M);
     const reach = flatLength(player.x - at.x, player.z - at.z) / 2 + 2;
-    const cols = city.spatialGrid.queryRadius((at.x + player.x) / 2, (at.z + player.z) / 2, reach, this.nearby);
+    const cols = city.spatialGrid.near((at.x + player.x) / 2, (at.z + player.z) / 2, reach, this.nearby);
     p.straightClear = lineOfSightClear(cols, at.x, at.z, player.x, player.z, low, high) && !crossesWater(city, at.x, at.z, player.x, player.z, high + DEFAULT_RIDE_M) && staysOnLevel(city, at.x, at.y, at.z, player.x, player.y, player.z);
     return p.straightClear;
   }

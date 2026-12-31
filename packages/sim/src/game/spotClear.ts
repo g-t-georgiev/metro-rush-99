@@ -8,7 +8,7 @@ const local = { x: 0, z: 0 };
 export function isSpotClear(city: CitySim, x: number, y: number, z: number, clearanceM: number, scratch: StaticCollider[]): boolean {
   if (!city.spatialGrid) return true;
   scratch.length = 0;
-  for (const c of city.spatialGrid.queryRadius(x, z, clearanceM + 1.4, scratch)) {
+  for (const c of city.spatialGrid.near(x, z, clearanceM + 1.4, scratch)) {
     if (c.kind !== 'box' || c.max.y <= y - 0.3 || c.min.y >= y + 1.8) continue;
     const pt = c.turn ? boxLocalPoint(c.turn, x, z, local) : { x, z };
     const dx = pt.x - clamp(pt.x, c.min.x, c.max.x);

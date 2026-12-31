@@ -180,7 +180,7 @@ export class RivalRaceSystem extends System {
     if (dist > 165) return false;
     if (!city.spatialGrid) return dist <= 120;
     this.losScratch.length = 0;
-    const cols = city.spatialGrid.queryRadius((px + ax) * 0.5, (pz + az) * 0.5, dist * 0.5 + 4, this.losScratch);
+    const cols = city.spatialGrid.near((px + ax) * 0.5, (pz + az) * 0.5, dist * 0.5 + 4, this.losScratch);
     return lineOfSightClear(cols, px, pz, ax, az);
   }
 
@@ -539,7 +539,7 @@ export class RivalRaceSystem extends System {
         const midX = (x + cand.x) * 0.5;
         const midZ = (z + cand.z) * 0.5;
         const reach = flatLength(cand.x - x, cand.z - z) * 0.5 + 4;
-        const cols = city.spatialGrid.queryRadius(midX, midZ, reach, this.losScratch);
+        const cols = city.spatialGrid.near(midX, midZ, reach, this.losScratch);
         if (lineOfSightClear(cols, x, z, cand.x, cand.z) && !crossesWater(city, x, z, cand.x, cand.z)) {
           r.routeIndex = k;
           wp = cand;

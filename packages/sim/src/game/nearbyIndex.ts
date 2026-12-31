@@ -23,8 +23,8 @@ export class NearbyIndex<T> {
     this.used.length = 0;
   }
 
-  public add(x: number, z: number, item: T): void {
-    const r = this.reachM;
+  /** `r`: how far this one matters, if that is less. */
+  public add(x: number, z: number, item: T, r = this.reachM): void {
     const [i1, j1] = [Math.floor((x + r) / CELL_M), Math.floor((z + r) / CELL_M)];
     // Filed in every cell it is near to, so asking is one lookup.
     for (let i = Math.floor((x - r) / CELL_M); i <= i1; i++) {

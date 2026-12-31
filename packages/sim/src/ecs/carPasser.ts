@@ -43,7 +43,7 @@ export class CarPasser {
     const midX = (ax + bx) * 0.5;
     const midZ = (az + bz) * 0.5;
     const reach = flatLength(bx - ax, bz - az) * 0.5 + 4;
-    const cols = city.spatialGrid.queryRadius(midX, midZ, reach, this.nearby);
+    const cols = city.spatialGrid.near(midX, midZ, reach, this.nearby);
     const len = flatLength(bx - ax, bz - az) || 1;
     const ox = (-(bz - az) / len) * CAR_HALF_LANE_M;
     const oz = ((bx - ax) / len) * CAR_HALF_LANE_M;
@@ -94,7 +94,7 @@ export class CarPasser {
     const all = this.inWay;
     all.length = 0;
     for (const o of others) all.push(o);
-    for (const c of city.spatialGrid.queryRadius(x, z, POST_LOOK_M, this.nearby)) {
+    for (const c of city.spatialGrid.near(x, z, POST_LOOK_M, this.nearby)) {
       if (c.kind !== 'box' || c.max.y < y || c.min.y > y + 1) continue;
       const halfX = (c.max.x - c.min.x) / 2;
       const halfZ = (c.max.z - c.min.z) / 2;
