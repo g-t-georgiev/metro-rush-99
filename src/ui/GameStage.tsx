@@ -1,11 +1,11 @@
 import { type ReactNode, useEffect } from 'react';
-import { isPhone } from '../config/device';
+import { isHandheld } from '../config/device';
 import { runsInstalled } from '../pwa/installPrompt';
 import { browserLockHost, lockLandscape } from './landscapeLock';
 import { useStage } from './stage';
 
 /**
- * The box the whole game sits in (`stage.ts`), turned on a phone held upright.
+ * The box the whole game sits in (`stage.ts`), turned on a phone or tablet held upright.
  * Sizes inside it are asked of the stage, not the window: `cqw`/`cqh` for
  * `vw`/`vh`, and the `stage-sm:`, `stage-md:`, `stage-lg:` and `stage-wide:`
  * variants for `sm:`, `md:`, `lg:` and `landscape:`.
@@ -15,7 +15,7 @@ export function GameStage({ children }: { children: ReactNode }) {
 
   // The first tap also asks Android to hold the screen in landscape. Once: leaving full screen is the player's choice.
   useEffect(() => {
-    if (!isPhone()) return;
+    if (!isHandheld()) return;
     const onTap = () => void lockLandscape(browserLockHost(runsInstalled(window as unknown as Parameters<typeof runsInstalled>[0])));
     window.addEventListener('click', onTap, { once: true });
     return () => window.removeEventListener('click', onTap);

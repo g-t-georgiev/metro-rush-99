@@ -328,7 +328,7 @@ skill says something else, these rules win:
     position; add a rect there, and `tests/hud.test.ts` checks that nothing
     overlaps on 30 screens. Every part keeps its place whether it shows or not. Sizes
     grow with the screen between a smallest and a largest one.
-  - There is one arrangement each for desktop, tablet and phone (and one for touch windows higher than wide). Desktop and tablet
+  - There is one arrangement each for desktop, tablet and phone (and one for touch windows higher than wide, such as half a tablet). Desktop and tablet
     are alike: goals, best run and rivals at the left, `events` at the right, small map, clock and gauge along the bottom. On phones
     the goals are at the right under Map and Menu, the rivals under the small map, and the clock at the bottom center shares its
     place with the racer's card (`RaceOffer`), as no race is offered during an event. Phones use the strips beside the camera; only
@@ -387,8 +387,8 @@ skill says something else, these rules win:
   then, both only until it closes. Of a long drive the recorder holds the last minutes (`dropBefore` in `raceReplay.ts`, from
   an anchor on; whatever has a state of its own has to stay right there). Limits: `content/catalog/replays/default.json` (format `metro-rush/replay-rules`).
   The game sits in a stage (`GameStage.tsx`, `stage.ts`): the window, or on a
-  phone held upright the window turned a quarter, so phones always play in
-  landscape (tablets, touch laptops and tall desktop windows are never
+  phone or tablet held upright the window turned a quarter, so both always play in
+  landscape (touch laptops, tall desktop windows and half of a tablet's screen are never
   turned). The first tap also asks Android for full screen and a landscape
   lock (`landscapeLock.ts`). Inside the stage never ask the window: use `cqw`
   and `cqh` for `vw` and `vh`, `stage-sm:`, `stage-md:`, `stage-lg:` and
