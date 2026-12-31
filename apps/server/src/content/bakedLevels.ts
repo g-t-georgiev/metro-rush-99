@@ -12,9 +12,9 @@ const bakes = new WeakMap<Level, CityBake>();
 const begun = new WeakMap<Level, Steps<CityBake>>();
 
 /**
- * A level's bake, made once and shared, without what is only for drawing it: the referee, the time trial check and
- * the server-run cars all need it. One that is being made ahead of time is
- * finished at once, from where it is.
+ * A level's bake, made once and shared: the referee, the time trial check and
+ * the server-run cars all need it. What is only for drawing it is let go. One
+ * that is being made ahead of time is finished at once, from where it is.
  */
 export function bakedLevel(level: Level): CityBake {
   let bake = bakes.get(level);

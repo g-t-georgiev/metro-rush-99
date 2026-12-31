@@ -1,5 +1,6 @@
 import { runSteps, type Steps } from './steps';
-import { SpatialHashGrid, type StaticCollider } from './physics';
+import { type GridCell, SpatialHashGrid, type StaticCollider } from './physics';
+import { SquareLists } from './squareLists';
 
 /** Everything of a kind of wall but its numbers: one wall of that kind, as a pattern. */
 type Pattern = StaticCollider;
@@ -39,13 +40,7 @@ export class PackedWalls {
   private readonly startOf: Uint32Array;
   private numbers = new Float64Array(0);
   private readonly moving = new Map<number, StaticCollider>();
-  /** The squares, row by row: where each one's walls begin in `inCells`. */
-  private cellStarts = new Uint32Array(1);
-  private inCells = new Uint32Array(0);
-  private left = 0;
-  private top = 0;
-  private across = 0;
-  private down = 0;
+  private squares = new SquareLists(() => {});
   private at = 0;
 
   private constructor(count: number, public readonly cellSize: number) {
@@ -69,7 +64,12 @@ export class PackedWalls {
     }
     packed.numbers = Float64Array.from(numbers);
     yield { part, done: from + (1 - from) * 0.8 };
-    packed.sortIntoCells(walls);
+    packed.squares = new SquareLists((put) =>
+      walls.forEach((wall, i) => {
+        const { ix0, ix1, iz0, iz1 } = SpatialHashGrid.cellsOf(wall, cellSize);
+        for (let ix = ix0; ix <= ix1; ix++) for (let iz = iz0; iz <= iz1; iz++) put(ix, iz, i);
+      }),
+    );
     return packed;
   }
 
@@ -87,36 +87,13 @@ export class PackedWalls {
     this.patternOf[i] = pattern;
   }
 
-  private sortIntoCells(walls: readonly StaticCollider[]): void {
-    if (walls.length === 0) return;
-    const cells = walls.map((wall) => SpatialHashGrid.cellsOf(wall, this.cellSize));
-    let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
-    for (const c of cells) {
-      left = Math.min(left, c.ix0);
-      top = Math.min(top, c.iz0);
-      right = Math.max(right, c.ix1);
-      bottom = Math.max(bottom, c.iz1);
-    }
-    [this.left, this.top, this.across, this.down] = [left, top, right - left + 1, bottom - top + 1];
-    const eachCell = (look: (cell: number, wall: number) => void): void =>
-      cells.forEach((c, wall) => {
-        for (let ix = c.ix0; ix <= c.ix1; ix++) for (let iz = c.iz0; iz <= c.iz1; iz++) look((ix - this.left) * this.down + iz - this.top, wall);
-      });
-    this.cellStarts = new Uint32Array(this.across * this.down + 1);
-    eachCell((cell) => this.cellStarts[cell + 1]++);
-    for (let i = 1; i < this.cellStarts.length; i++) this.cellStarts[i] += this.cellStarts[i - 1];
-    this.inCells = new Uint32Array(this.cellStarts[this.cellStarts.length - 1]);
-    const next = this.cellStarts.slice();
-    eachCell((cell, wall) => (this.inCells[next[cell]++] = wall));
-  }
-
   public get count(): number {
     return this.patternOf.length;
   }
 
   /** The room it takes, bytes. */
   public get bytes(): number {
-    return [this.patternOf, this.startOf, this.numbers, this.cellStarts, this.inCells].reduce((sum, a) => sum + a.byteLength, 0);
+    return [this.patternOf, this.startOf, this.numbers].reduce((sum, a) => sum + a.byteLength, this.squares.bytes);
   }
 
   /** Every wall, in the order they were put in. All of them are made anew, so ask once. */
@@ -124,15 +101,10 @@ export class PackedWalls {
     return Array.from({ length: this.count }, (_, i) => this.open(i));
   }
 
-  /** Adds the walls of a square to `walls`, and their numbers to `ids`. */
-  public openCell(ix: number, iz: number, walls: StaticCollider[], ids: number[]): void {
-    const [x, z] = [ix - this.left, iz - this.top];
-    if (x < 0 || z < 0 || x >= this.across || z >= this.down) return;
-    const cell = x * this.down + z;
-    for (let i = this.cellStarts[cell]; i < this.cellStarts[cell + 1]; i++) {
-      walls.push(this.open(this.inCells[i]));
-      ids.push(this.inCells[i]);
-    }
+  /** The walls of a square, made anew, with their numbers; null for one that has none. */
+  public openCell(ix: number, iz: number): GridCell | null {
+    const ids = this.squares.of(ix, iz);
+    return ids && { walls: Array.from(ids, (i) => this.open(i)), ids: Array.from(ids) };
   }
 
   private open(wall: number): StaticCollider {

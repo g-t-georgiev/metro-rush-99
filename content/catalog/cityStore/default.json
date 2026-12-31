@@ -3,5 +3,6 @@
   "format": "metro-rush/city-store",
   "version": 1,
   "id": "default",
-  "walls": {"openSquares": 2048}
+  "walls": {"openSquares": 2048},
+  "roads": {"openSquares": 2048}
 }

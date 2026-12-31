@@ -1,5 +1,8 @@
 import { cellKey as smallCellKey } from '../engine/cellKey';
 import { flatLength } from '../engine/math';
+import { OpenSquares } from '../engine/openSquares';
+import { SquareLists } from '../engine/squareLists';
+import { CITY_STORE } from './content/cityStore';
 import type { CityRoadNode } from './cityBake';
 
 /*
@@ -566,45 +569,59 @@ export function isWithin(nodes: readonly CityRoadNode[], e: EdgeBand, x: number,
   return !isBeyond(nodes, e, x, z, reachM) && distanceToEdge(nodes, e, x, z) < reachM;
 }
 
-/** Size of an `EdgeIndex` cell, metres. */
+/** Size of the squares in which roads are looked up, metres. */
 const INDEX_CELL_M = 32;
-const indexes = new WeakMap<readonly EdgeBand[], Map<number, EdgeBand[]>>();
 const NONE: readonly never[] = [];
+
+/** A list of roads by square: which ones, as numbers, and the squares asked about of late ready to use. */
+interface RoadsBySquare {
+  /** As the list was when it was sorted. */
+  roads: readonly EdgeBand[];
+  lists: SquareLists;
+  open: OpenSquares<readonly EdgeBand[]>;
+}
+const bySquare = new WeakMap<readonly EdgeBand[], RoadsBySquare>();
 
 function cellKey(ix: number, iz: number): number {
   return (ix + 4096) * 8192 + (iz + 4096);
 }
 
-/**
- * The edges of `edges` whose road could cover (x, z): a grid of buckets built
- * once per list (a city has hundreds of stretches, and every wheel asks).
- */
-export function edgesNear<E extends EdgeBand>(nodes: readonly CityRoadNode[], edges: readonly E[], x: number, z: number): readonly E[] {
-  let index = indexes.get(edges) as Map<number, E[]> | undefined;
-  if (!index) {
-    index = new Map();
-    for (const e of edges) {
+/** Puts every road in the squares its band passes through. */
+function sortBySquare(nodes: readonly CityRoadNode[], edges: readonly EdgeBand[]): RoadsBySquare {
+  const lists = new SquareLists((put) =>
+    edges.forEach((e, i) => {
       const A = nodes[e.a];
       const B = nodes[e.b];
       const r = e.halfWidth + 0.5;
-      const ix0 = Math.floor((Math.min(A.x, B.x) - r) / INDEX_CELL_M);
       const ix1 = Math.floor((Math.max(A.x, B.x) + r) / INDEX_CELL_M);
-      const iz0 = Math.floor((Math.min(A.z, B.z) - r) / INDEX_CELL_M);
       const iz1 = Math.floor((Math.max(A.z, B.z) + r) / INDEX_CELL_M);
-      for (let ix = ix0; ix <= ix1; ix++) {
-        for (let iz = iz0; iz <= iz1; iz++) {
-          // Only the cells the stretch's band actually passes through.
-          const cx = (ix + 0.5) * INDEX_CELL_M;
-          const cz = (iz + 0.5) * INDEX_CELL_M;
-          if (distanceToEdge(nodes, e, cx, cz) > r + INDEX_CELL_M * 0.7072) continue;
-          const key = cellKey(ix, iz);
-          let bucket = index.get(key);
-          if (!bucket) index.set(key, (bucket = []));
-          bucket.push(e);
+      for (let ix = Math.floor((Math.min(A.x, B.x) - r) / INDEX_CELL_M); ix <= ix1; ix++) {
+        for (let iz = Math.floor((Math.min(A.z, B.z) - r) / INDEX_CELL_M); iz <= iz1; iz++) {
+          if (distanceToEdge(nodes, e, (ix + 0.5) * INDEX_CELL_M, (iz + 0.5) * INDEX_CELL_M) <= r + INDEX_CELL_M * 0.7072) put(ix, iz, i);
         }
       }
-    }
-    indexes.set(edges, index);
+    }),
+  );
+  return { roads: edges.slice(), lists, open: new OpenSquares(CITY_STORE.roads.openSquares) };
+}
+
+/**
+ * The edges of `edges` whose road could cover (x, z), in their order there. The
+ * squares are worked out once per list (a city has hundreds of stretches, and
+ * every wheel asks).
+ */
+export function edgesNear<E extends EdgeBand>(nodes: readonly CityRoadNode[], edges: readonly E[], x: number, z: number): readonly E[] {
+  const sorted = bySquare.get(edges);
+  const roads = sorted ?? sortBySquare(nodes, edges);
+  if (!sorted) bySquare.set(edges, roads);
+  const ix = Math.floor(x / INDEX_CELL_M);
+  const iz = Math.floor(z / INDEX_CELL_M);
+  const key = cellKey(ix, iz);
+  let near = roads.open.get(key) as readonly E[] | undefined;
+  if (!near) {
+    const list = roads.lists.of(ix, iz);
+    if (!list) return NONE;
+    roads.open.set(key, (near = Array.from(list, (i) => roads.roads[i] as E)));
   }
-  return index.get(cellKey(Math.floor(x / INDEX_CELL_M), Math.floor(z / INDEX_CELL_M))) ?? NONE;
+  return near;
 }

@@ -190,6 +190,7 @@ export function* cityWorldSteps(
   /** Marks a place for a break; `done` is a rough share of the roads or of the dressing. */
   const at = (part: 'roadworks' | 'dressing', done: number) => ({ part, done });
   const { bake } = sim;
+  // To be let go once the city is drawn: no function in here may use it, or those that live on would keep it.
   const looks = looksOf(bake);
   const { halfExtent, avenuesX, streetsZ } = bake;
   const staticRenderItems: RenderItem[] = [];
@@ -351,11 +352,12 @@ export function* cityWorldSteps(
     if (!ribbon) continue;
     const mx = (roadNodes[e.a].x + roadNodes[e.b].x) * 0.5;
     const mz = (roadNodes[e.a].z + roadNodes[e.b].z) * 0.5;
-    const { top, body } = createRibbonDeckMeshes(ribbon, looks.deckSideRails.get(e) ?? [], mx, mz, {
+    const sideRails = looks.deckSideRails;
+    const { top, body } = createRibbonDeckMeshes(ribbon, sideRails.get(e) ?? [], mx, mz, {
       thicknessM: DECK_THICKNESS_M,
       railHeightM: DECK_RAIL_HEIGHT_M,
       railWidthM: RAIL_VIS_W,
-      railGoesOn: (side, end) => railGoesOn(roadNodes, bake.deckEdges, looks.deckSideRails, ribbon, side, end),
+      railGoesOn: (side, end) => railGoesOn(roadNodes, bake.deckEdges, sideRails, ribbon, side, end),
     });
     // Separate highway/ramp tiers cleanly so overlapping/merging decks never Z-fight at distance; one height for a whole run.
     const widest = runWidth.get(ribbon.run) ?? e.halfWidth;

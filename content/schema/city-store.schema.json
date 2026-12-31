@@ -33,13 +33,30 @@
       ],
       "additionalProperties": false,
       "description": "what cars and people run into"
+    },
+    "roads": {
+      "type": "object",
+      "properties": {
+        "openSquares": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 9007199254740991,
+          "description": "the same for the roads, sidewalks and raised roads of each list of them, in squares of 32 m"
+        }
+      },
+      "required": [
+        "openSquares"
+      ],
+      "additionalProperties": false,
+      "description": "what is under the wheels"
     }
   },
   "required": [
     "format",
     "version",
     "id",
-    "walls"
+    "walls",
+    "roads"
   ],
   "additionalProperties": false,
   "title": "metro-rush/city-store"

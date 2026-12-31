@@ -3,14 +3,17 @@ import { type CityRoadEdge, distanceToEdge, edgesNear } from './roadNetwork';
 
 /** A square of the map, m: small enough that most of a street is made of whole ones. */
 const TILE_M = 4;
-/** As many squares a side as cover any city, 4 km out from its middle. */
-const SIDE = 2048;
+/** They are kept in blocks of so many a side, made when somebody first asks about one of them. */
+const BLOCK = 32;
+/** As many blocks a side as cover any city, 4 km out from its middle. */
+const SIDE = 64;
+const HALF = (SIDE * BLOCK) / 2;
 /** The corners have to be on the road by this much, m, so that no rounding decides. */
 const INSIDE_M = 0.01;
 const [UNKNOWN, ROAD, MIXED] = [0, 1, 2];
 
 /** What each square is, worked out when somebody first asks. */
-const tilesOf = new WeakMap<readonly CityRoadEdge[], Uint8Array>();
+const blocksOf = new WeakMap<readonly CityRoadEdge[], (Uint8Array | undefined)[]>();
 
 /**
  * Whether (x, z) lies in a square that one road covers whole: a quick yes for
@@ -19,13 +22,14 @@ const tilesOf = new WeakMap<readonly CityRoadEdge[], Uint8Array>();
  * of a square on it has all the rest of it too.
  */
 export function onPlainRoad(nodes: readonly CityRoadNode[], edges: readonly CityRoadEdge[], x: number, z: number): boolean {
-  const ix = Math.floor(x / TILE_M) + SIDE / 2;
-  const iz = Math.floor(z / TILE_M) + SIDE / 2;
-  if (ix < 0 || iz < 0 || ix >= SIDE || iz >= SIDE) return false;
-  let tiles = tilesOf.get(edges);
-  if (!tiles) tilesOf.set(edges, (tiles = new Uint8Array(SIDE * SIDE)));
-  const at = ix * SIDE + iz;
-  if (tiles[at] === UNKNOWN) tiles[at] = coveredWhole(nodes, edges, (ix - SIDE / 2) * TILE_M, (iz - SIDE / 2) * TILE_M) ? ROAD : MIXED;
+  const ix = Math.floor(x / TILE_M) + HALF;
+  const iz = Math.floor(z / TILE_M) + HALF;
+  if (ix < 0 || iz < 0 || ix >= HALF * 2 || iz >= HALF * 2) return false;
+  let blocks = blocksOf.get(edges);
+  if (!blocks) blocksOf.set(edges, (blocks = new Array<Uint8Array | undefined>(SIDE * SIDE).fill(undefined)));
+  const tiles = (blocks[Math.floor(ix / BLOCK) * SIDE + Math.floor(iz / BLOCK)] ??= new Uint8Array(BLOCK * BLOCK));
+  const at = (ix % BLOCK) * BLOCK + (iz % BLOCK);
+  if (tiles[at] === UNKNOWN) tiles[at] = coveredWhole(nodes, edges, (ix - HALF) * TILE_M, (iz - HALF) * TILE_M) ? ROAD : MIXED;
   return tiles[at] === ROAD;
 }
 
