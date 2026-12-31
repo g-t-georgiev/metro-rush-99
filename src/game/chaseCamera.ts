@@ -7,28 +7,6 @@ export type CameraMode = 'chase' | 'far' | 'hood' | 'cockpit';
 
 export const CAMERA_MODES: readonly CameraMode[] = ['chase', 'far', 'hood', 'cockpit'];
 
-/** A short look to the side, at (x, z). */
-export interface CameraGlance {
-  x: number;
-  z: number;
-  /** How far it has got, 0..1. */
-  amount: number;
-  zoomDeg: number;
-  /** The most it turns, and how far round something may be for it to turn at all. */
-  turnDeg: number;
-  besideDeg: number;
-}
-
-const DEG = Math.PI / 180;
-
-/** How far a view that looks along (dirX, dirZ) turns for a glance, radians; above 0 to the right. */
-export function glanceTurn(dirX: number, dirZ: number, toX: number, toZ: number, { amount, turnDeg, besideDeg }: Pick<CameraGlance, 'amount' | 'turnDeg' | 'besideDeg'>): number {
-  const angle = Math.atan2(dirX * toZ - dirZ * toX, dirX * toX + dirZ * toZ);
-  // The last third of the way round it turns less and less, so that it never flips from one side to the other.
-  const share = clamp((besideDeg * DEG - Math.abs(angle)) / ((besideDeg * DEG) / 3), 0, 1);
-  return clamp(angle, -turnDeg * DEG, turnDeg * DEG) * share * amount;
-}
-
 export class ChaseCameraController {
   public mode: CameraMode = 'chase';
   public wideFov = false;
@@ -36,12 +14,6 @@ export class ChaseCameraController {
   public boosting = false;
   /** How much a slipstream pulls the player along, 0..1. */
   public tow = 0;
-  /** What it looks at for a moment. */
-  public glance: CameraGlance | null = null;
-  /** The view without the glance, which the next frame goes on from. */
-  private readonly restTarget = vec3.create();
-  private restFovDeg = 0;
-  private glanced = false;
   private smoothedYawForward = vec3.create(0, 0, -1);
   private initialized = false;
   private swapCutRemaining = 0;
@@ -121,36 +93,9 @@ export class ChaseCameraController {
       vehicle.position.z + fwd.z * 3.5,
     );
     this.initialized = true;
-    this.glanced = false;
   }
 
   public update(camera: Camera, vehicle: RaycastVehicle, interpPos: Readonly<Vec3>, dt: number): void {
-    if (this.glanced) {
-      vec3.copy(camera.target, this.restTarget);
-      camera.fovDeg = this.restFovDeg;
-      this.glanced = false;
-    }
-    this.follow(camera, vehicle, interpPos, dt);
-    if (this.glance && !this.isOverridden && this.swapCutRemaining <= 0) this.applyGlance(camera, this.glance);
-  }
-
-  private applyGlance(camera: Camera, glance: Readonly<CameraGlance>): void {
-    const { position, target } = camera;
-    vec3.copy(this.restTarget, target);
-    this.restFovDeg = camera.fovDeg;
-    this.glanced = true;
-    const dx = target.x - position.x;
-    const dz = target.z - position.z;
-    const turn = glanceTurn(dx, dz, glance.x - position.x, glance.z - position.z, glance);
-    const cos = Math.cos(turn);
-    const sin = Math.sin(turn);
-    target.x = position.x + dx * cos - dz * sin;
-    target.z = position.z + dx * sin + dz * cos;
-    camera.fovDeg -= glance.zoomDeg * glance.amount;
-    camera.updateMatrices();
-  }
-
-  private follow(camera: Camera, vehicle: RaycastVehicle, interpPos: Readonly<Vec3>, dt: number): void {
     if (this.replayOverrideActive) {
       vec3.copy(camera.position, this.replayPos);
       vec3.copy(camera.target, this.replayTarget);
