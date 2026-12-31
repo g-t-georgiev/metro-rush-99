@@ -1,5 +1,3 @@
-import { ENGINE_REDLINE_NORM } from '@metro/sim/engine/physics';
-
 /** Archivo Narrow for all of the HUD. */
 export const HUD_FONT = '"Archivo Narrow", "Archivo", "Arial Narrow", Arial, sans-serif';
 
@@ -17,7 +15,6 @@ export const REV_COLORS = ['#FFE95C', '#FFD02E', '#FF9A1F', '#FF5A22', '#FF2430'
 const N2O_COLORS = ['#A5F6FF', '#35D6FF', '#1E9BFF', '#3B62FF'] as const;
 const N2O_GLOW = '#1EA7FF';
 const DARK = '#0B0E11';
-const RED_ZONE = '#FF2430';
 const BOTTLE = '#DDF6FF';
 
 /** A stretch of an ellipse that gets wider along the way, inward from its outer edge. */
@@ -95,7 +92,6 @@ export function paintArcs(ctx: Ctx, rpm: number, n2o: number, burning: boolean):
   fill(ctx, REVS, [all], DARK, 0.5, 1.2);
   fill(ctx, N2O, [all], DARK, 0.5, 1.1);
   fill(ctx, REVS, parts, '#FFFFFF', 0.28);
-  fill(ctx, REVS, [[ENGINE_REDLINE_NORM, 1]], RED_ZONE, 0.42);
   const revs = parts.flatMap(([from, to]): Run[] => (from < rpm ? [[from, Math.min(to, rpm)]] : []));
   if (revs.length > 0) fill(ctx, REVS, revs, gradient(ctx, REVS, REV_COLORS));
   fill(ctx, N2O, [all], '#FFFFFF', 0.24);
