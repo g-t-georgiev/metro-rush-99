@@ -640,7 +640,7 @@ skill says something else, these rules win:
   player at a light or in a queue just waits (`waitsItsTurn`); it goes round a
   parked one only when `canPass` finds the oncoming lane clear for the whole
   manoeuvre and room to be back in its lane before the stop line. After `swerve.fedUpSec` behind the
-  player's standing car at a green light (`heldSec`, counted on through the reds) it may end in the junction, or that one car shuts
+  player's standing car at a green light (`heldSec`, counted on through the reds, of which only the first seconds count) it may end in the junction, or that one car shuts
   the streets round it: only while it stays green, with nobody crossing or coming.
   How a driver gets past the player's standing car is `ecs/traffic/wayPast.ts`: on its right where the road has room (at once
   if that is still its own lane), else on the left. It drives the way in its head first, on the circle the car really turns, and

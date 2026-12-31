@@ -255,7 +255,7 @@ export class TrafficBrainComponent extends Component {
   public thinksAtOnce = true;
   /** Seconds held up by something that is not moving. */
   public stuckSec = 0;
-  /** How long the player's standing car has held it up at a green light, through the reds in between, s. */
+  /** How long the player's standing car has held it up at a light, s: all of the green, and only the first seconds of the red. */
   public heldSec = 0;
   /** Seconds off its road, counted back down while on it. */
   public lostSec = 0;

@@ -1126,6 +1126,8 @@ export class TrafficAISystem extends System {
       // A green phase is short: whom the player still holds up at the next one has not calmed down in between.
       if (blockedBy === 'player' && blockerStill && brain.swerveTimer === 0 && brain.yieldTimer === 0) brain.heldSec += dt;
       else if (!playerWaits || flatLength(player.velocity.x, player.velocity.z) >= STANDING_MS) brain.heldSec = 0;
+      // Standing at the red counts too, but never so much that the player has no time to drive off at green.
+      else if (brain.heldSec < profile.swerve.fedUpSec - profile.swerve.afterGreenSec) brain.heldSec += dt;
       const toStop = toJunction - stopM;
       // Whoever has had enough of the player goes round even if it is only back in its lane in the junction: while
       // it stays green for long enough, with nobody crossing and nothing standing in there.
@@ -1158,13 +1160,14 @@ export class TrafficAISystem extends System {
         const { afterPlayerSec, backM, backMs, durationSec } = profile.swerve;
         const ways: number[] = [];
         const others = this.obstacles.filter((o) => o !== selfObs);
+        const roomM = mayEndInside ? toJunction : toStop;
         for (const right of rightsOf(me, playerFootprint, profile.swerve)) {
-          if (right - route.laneOffset < IN_LANE_M || (brain.stuckSec >= afterPlayerSec && roadFree(me, playerFootprint, right, toStop, others, profile.swerve))) ways.push(right);
+          if (right - route.laneOffset < IN_LANE_M || (brain.stuckSec >= afterPlayerSec && roadFree(me, playerFootprint, right, roomM, others, profile.swerve))) ways.push(right);
         }
         // Out on the left one at a time: who comes the other way and has waited less stays put meanwhile.
         if ((brain.stuckSec >= patienceSec || mayEndInside) && this.mayPullOut(world, id, segUx, segUz)) {
           for (const left of leftsOf(me, playerFootprint, overM, profile.swerve)) {
-            if (roadFree(me, playerFootprint, left, mayEndInside ? toJunction : toStop, others, profile.swerve)) ways.push(left);
+            if (roadFree(me, playerFootprint, left, roomM, others, profile.swerve)) ways.push(left);
           }
         }
         if (ways.length > 0) {

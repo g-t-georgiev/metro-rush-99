@@ -42,7 +42,7 @@ export const TrafficProfile = z.strictObject({
     curbM: NonNegative.describe('and to the edge of the road, m'),
     backM: Positive.describe('too near to swing out, it backs up this far at the most, m'),
     backMs: Positive.describe('how fast it backs then, m/s'),
-    fedUpSec: Positive.describe('it goes round only where it is back in its lane before the stop line; after this long, s, behind the player at a green light it may end in the junction'),
+    fedUpSec: Positive.describe('it goes round only where it is back in its lane before the stop line; after this long, s, behind the player standing at a light it may end in the junction. Of the time at red only so much counts that afterGreenSec of green are still needed'),
   }),
   honk: z.strictObject({
     pitch: Positive.max(3).describe('horn pitch; 1 is a car, lower is deeper'),

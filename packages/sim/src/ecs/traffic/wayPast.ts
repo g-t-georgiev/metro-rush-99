@@ -38,10 +38,16 @@ const RETURN_SEC = 1.3;
 /** How fast it takes somebody coming the other way to be, m/s, and how long before they are there it lets those behind go first. */
 const ONCOMING_MS = 14;
 const BEHIND_SEC = 2.5;
+/** Turned against the road by more than this (the cosine), a car comes the other way; else it only crosses. */
+const COMES = -0.5;
 /** Two cars whose middles are this far apart sideways are in lanes of their own, m. */
 const LANE_ROOM_M = 2.6;
+/** ...but one that comes up from behind may still drift over: a driver leaves it this much, m. */
+const BEHIND_ROOM_M = 3.2;
 /** Slower than this is standing, m/s. */
 const STANDS_MS = 1.5;
+/** Slower than this, m/s, a car that rolls on beside the other one would still be there when the driver comes. */
+const CREEPS_MS = 6;
 /** Never nearer than this to a standing car, m. */
 const TOUCH_M = 0.15;
 /** ...and planned with some more, as nobody drives quite the line they had in mind. */
@@ -119,11 +125,14 @@ export function roadFree(me: Readonly<DriverOnRoad>, car: Readonly<CarFootprint>
     const on = dx * me.dirX + dz * me.dirZ;
     const right = me.from + dz * me.dirX - dx * me.dirZ;
     const speed = o.speedMs ?? 0;
-    const same = -Math.sin(o.headingRad) * me.dirX - Math.cos(o.headingRad) * me.dirZ > 0;
+    const facing = -Math.sin(o.headingRad) * me.dirX - Math.cos(o.headingRad) * me.dirZ;
+    const same = facing > 0;
+    const comes = facing < COMES && Math.abs(right) < me.halfRoad;
     // Whoever comes the other way keeps their whole half while somebody is over the middle.
-    const inTheWay = Math.abs(right - lateral) < LANE_ROOM_M || (!same && right < lateral && lateral < me.self.halfWidth);
+    const inTheWay = Math.abs(right - lateral) < (same && on < 0 ? BEHIND_ROOM_M : LANE_ROOM_M) || (comes && right < lateral && lateral < me.self.halfWidth);
     if (speed >= STANDS_MS && inTheWay) {
-      if (same ? on < 0 && on > -speed * BEHIND_SEC && Math.abs(right - me.from) > LANE_ROOM_M / 2 : on > -me.self.halfLength * 2 && on < backM + ONCOMING_MS * (durationSec + RETURN_SEC)) return false;
+      if (same && on >= 0 && on < backM && speed < CREEPS_MS) return false;
+      if (same ? on < 0 && on > -speed * BEHIND_SEC && Math.abs(right - me.from) > LANE_ROOM_M / 2 : on > -me.self.halfLength * 2 && on < backM + (comes ? ONCOMING_MS * (durationSec + RETURN_SEC) : BACK_ROOM_M)) return false;
     }
     if (on > ahead + 1 && on < backM + me.self.halfLength && Math.abs(right - me.lane) < LANE_ROOM_M) return false;
   }
