@@ -21,6 +21,8 @@ export const REWIND_CAPTURE_HZ = 20;
 export const REWIND_INTERVAL_TICKS = 3; // 60 Hz / 3 = 20 Hz
 const CAPTURES_PER_MEMORY = REWIND_CAPTURE_HZ / MEMORY_HZ;
 const MAX_DELTA_PROPS = 128;
+/** Every moment has room for so many props; one with more of them gets more. */
+const USUAL_PROPS = 8;
 const MAX_NEARBY_AGENTS = 48;
 const AGENT_CAPTURE_RADIUS_M = 160;
 
@@ -70,6 +72,24 @@ export interface RewindSlot {
   agentVel: Float32Array;
   agentHeading: Float32Array;
   agentStun: Float32Array;
+}
+
+type PropRoom = Pick<RewindSlot, 'propIndices' | 'propPos' | 'propRot' | 'propVel' | 'propAngVel' | 'propFlags'>;
+
+const roomForProps = (count: number): PropRoom => ({
+  propIndices: new Int32Array(count),
+  propPos: new Float32Array(count * 3),
+  propRot: new Float32Array(count * 4),
+  propVel: new Float32Array(count * 3),
+  propAngVel: new Float32Array(count * 3),
+  propFlags: new Uint8Array(count),
+});
+
+/** Twice the room for props, with those already in it. */
+function growProps(slot: RewindSlot): void {
+  const room = roomForProps(slot.propIndices.length * 2);
+  for (const key of Object.keys(room) as (keyof PropRoom)[]) room[key].set(slot[key]);
+  Object.assign(slot, room);
 }
 
 function createRewindSlot(defaultMissionId: string): RewindSlot {
@@ -128,12 +148,7 @@ function createRewindSlot(defaultMissionId: string): RewindSlot {
       tailCloseSec: 0,
     },
     propDeltaCount: 0,
-    propIndices: new Int32Array(MAX_DELTA_PROPS),
-    propPos: new Float32Array(MAX_DELTA_PROPS * 3),
-    propRot: new Float32Array(MAX_DELTA_PROPS * 4),
-    propVel: new Float32Array(MAX_DELTA_PROPS * 3),
-    propAngVel: new Float32Array(MAX_DELTA_PROPS * 3),
-    propFlags: new Uint8Array(MAX_DELTA_PROPS),
+    ...roomForProps(USUAL_PROPS),
     agentCount: 0,
     agentIds: new Int32Array(MAX_NEARBY_AGENTS),
     agentPos: new Float32Array(MAX_NEARBY_AGENTS * 3),
@@ -205,6 +220,11 @@ export class RewindRingBuffer {
     this.propTouchMask = new Uint8Array(propCap);
     this.propSlotLookupA = new Int16Array(propCap).fill(-1);
     this.propSlotLookupB = new Int16Array(propCap).fill(-1);
+  }
+
+  /** The room that the other drivers' part takes, bytes. */
+  public get memoryBytes(): number {
+    return this.memory.bytes;
   }
 
   public get length(): number {
@@ -304,6 +324,7 @@ export class RewindRingBuffer {
     for (let i = 0; i < props.length && pCount < MAX_DELTA_PROPS; i++) {
       const p = props[i];
       if (!propWasDisturbed(p)) continue;
+      if (pCount === slot.propIndices.length) growProps(slot);
       slot.propIndices[pCount] = i;
       const p3 = pCount * 3;
       const p4 = pCount * 4;

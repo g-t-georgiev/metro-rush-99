@@ -22,11 +22,26 @@ export class PlainFields {
     }
   }
 
-  public putBack(to: object, row: readonly unknown[]): void {
+  /** How many there are. */
+  public get count(): number {
+    return this.keys?.length ?? 0;
+  }
+
+  /** Hands them on one by one, in the order that `putBack` takes them in. */
+  public each(from: object, put: (value: unknown) => void): void {
+    this.keys ??= Object.keys(from).filter((k) => !this.except.includes(k));
+    for (const key of this.keys) {
+      const v = (from as Record<string, unknown>)[key];
+      put(isPlain(v) ? v : NOT_PLAIN);
+    }
+  }
+
+  /** Puts back the fields that `row` holds from `at` on. */
+  public putBack(to: object, row: readonly unknown[], at = 0): void {
     if (!this.keys) return;
     const fields = to as Record<string, unknown>;
     for (let i = 0; i < this.keys.length; i++) {
-      if (row[i] !== NOT_PLAIN && isPlain(fields[this.keys[i]])) fields[this.keys[i]] = row[i];
+      if (row[at + i] !== NOT_PLAIN && isPlain(fields[this.keys[i]])) fields[this.keys[i]] = row[at + i];
     }
   }
 }

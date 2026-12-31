@@ -7,6 +7,7 @@ import { clamp, lerp } from '../engine/math';
 import type { RaycastVehicle } from '../engine/physics';
 import type { CitySim } from '../game/citySim';
 import type { PoliceOrder } from '../game/policeOrders';
+import { CellStore } from './cellStore';
 import { PlainFields } from './plainFields';
 
 /** How often it is written, a second. What drivers have in mind changes slowly. */
@@ -37,8 +38,8 @@ interface CarHurt {
   hood: boolean;
 }
 
+/** A driver as read back. */
 interface DriverMemory {
-  id: number;
   x: number;
   y: number;
   z: number;
@@ -47,11 +48,7 @@ interface DriverMemory {
   velY: number;
   velZ: number;
   stunSec: number;
-  parts: unknown[][];
-  has: boolean[];
   hurt: CarHurt;
-  /** What a police car was told to do. */
-  order: PoliceOrder | null;
 }
 
 interface PoliceMemory {
@@ -68,8 +65,13 @@ interface PoliceMemory {
 
 interface Memory {
   time: number;
+  /** Every driver's id, and where their blocks in `rows` begin; one more tells where the last one's end. */
   count: number;
-  drivers: DriverMemory[];
+  ids: Int32Array;
+  starts: Int32Array;
+  rows: Int32Array;
+  /** What each police car was told to do, by driver. */
+  orders: (PoliceOrder | null)[];
   police: PoliceMemory;
   helicopter: { fields: unknown[]; x: number; y: number; z: number };
   barriers: number[];
@@ -87,23 +89,32 @@ const unhurt = (): CarHurt => ({ health: 100, engineHealth: 100, engineHeat: 0, 
 const NO_CAR = { ...unhurt(), deformLevels: [0, 0, 0, 0], detachedParts: { frontBumper: false, rearBumper: false, spoiler: false, hood: false } };
 const scratch = unhurt();
 
-const newDriver = (): DriverMemory => ({
-  id: -1, x: 0, y: 0, z: 0, headingRad: 0, velX: 0, velY: 0, velZ: 0, stunSec: 0,
-  parts: PARTS.map(() => []),
-  has: PARTS.map(() => false),
-  hurt: unhurt(),
-  order: null,
-});
+const newDriver = (): DriverMemory => ({ x: 0, y: 0, z: 0, headingRad: 0, velX: 0, velY: 0, velZ: 0, stunSec: 0, hurt: unhurt() });
+/** In a driver's row: which parts it has, where the car is, how fast, and how hurt it is come first; then the parts. The first block says where. */
+const HAS = 0;
+const FIRST_PART = 21;
+const ROOM_FOR = { drivers: 192, blocks: 1536 };
 
 const newMemory = (): Memory => ({
   time: 0,
   count: 0,
-  drivers: [],
+  ids: new Int32Array(ROOM_FOR.drivers),
+  starts: new Int32Array(ROOM_FOR.drivers + 1),
+  rows: new Int32Array(ROOM_FOR.blocks),
+  orders: [],
   police: { fields: [], roadblock: null, roadblockAge: 0, exits: [], taken: [], escape: null, escapeStarted: false, escapeToldSec: 0, toCome: 0 },
   helicopter: { fields: [], x: 0, y: 0, z: 0 },
   barriers: [],
   cones: [],
 });
+
+/** `list` with room for `count` more past the first `used`. */
+function withRoom(list: Int32Array, used: number, count: number): Int32Array {
+  if (used + count <= list.length) return list;
+  const longer = new Int32Array(Math.max(list.length * 2, used + count));
+  longer.set(list);
+  return longer;
+}
 
 /** A car that moves without physics cannot be hurt. */
 function noteHurt(v: RaycastVehicle | typeof NO_CAR, out: CarHurt): void {
@@ -131,18 +142,32 @@ function hurtAgain(v: RaycastVehicle, was: CarHurt): void {
  * mission and the poses of the cars nearby; this puts back everybody at the
  * wheel, near and far, with what they had in mind and how hurt their cars were
  * (police and rivals, traffic, the car to tail), and the chase with its heat
- * and roadblock. Its memories are reused, so driving allocates nothing.
+ * and roadblock. What did not change since the last memory is kept only once
+ * (`CellStore`), as most drivers change little in a fifth of a second.
  */
 export class RewindMemory {
   private readonly ring: Memory[] = [];
   private head = 0;
   private count = 0;
-  private readonly later = new Map<number, DriverMemory>();
+  private readonly store = new CellStore();
+  private readonly put = (value: unknown): void => this.store.put(value);
+  /** Where each driver is in the memory after the one that is put back. */
+  private readonly later = new Map<number, number>();
+  private readonly cells: unknown[] = [];
+  private readonly now = newDriver();
+  private readonly then = newDriver();
 
   constructor(private readonly capacity: number) {}
 
+  /** The room it takes for what the drivers had in mind, bytes. */
+  public get bytes(): number {
+    return this.ring.reduce((sum, m) => sum + m.ids.byteLength + m.starts.byteLength + m.rows.byteLength, this.store.bytes);
+  }
+
   public clear(): void {
     this.head = this.count = 0;
+    for (const m of this.ring) m.count = 0;
+    this.store.clear();
   }
 
   /** Forgets what came after `time`. */
@@ -150,7 +175,13 @@ export class RewindMemory {
     while (this.count > 1 && this.at(this.count - 1).time > time) {
       this.head = (this.head + this.capacity - 1) % this.capacity;
       this.count--;
+      this.empty(this.ring[this.head]);
     }
+  }
+
+  private empty(m: Memory): void {
+    this.store.release(m.rows, 0, m.count > 0 ? m.starts[m.count] : 0);
+    m.count = 0;
   }
 
   private at(i: number): Memory {
@@ -158,12 +189,14 @@ export class RewindMemory {
   }
 
   public keep({ ecs, city, police, recovery }: Remembered, time: number): void {
+    if (this.store.full) this.clear();
+    const before = this.count > 0 ? this.at(this.count - 1) : null;
     const m = (this.ring[this.head] ??= newMemory());
+    this.empty(m);
     this.head = (this.head + 1) % this.capacity;
     this.count = Math.min(this.capacity, this.count + 1);
     m.time = time;
-    m.count = 0;
-    for (const type of DRIVERS) for (const id of ecs.query(type, KinematicBodyComponent)) this.keepDriver(ecs, id, (m.drivers[m.count++] ??= newDriver()));
+    for (const type of DRIVERS) for (const id of ecs.query(type, KinematicBodyComponent)) this.keepDriver(ecs, id, m, before);
 
     const { state } = police;
     POLICE_FIELDS.keep(state, m.police.fields);
@@ -184,20 +217,59 @@ export class RewindMemory {
     city.cones?.keep(m.cones);
   }
 
-  private keepDriver(ecs: ECSWorld, id: number, d: DriverMemory): void {
+  private keepDriver(ecs: ECSWorld, id: number, m: Memory, before: Memory | null): void {
+    const { store, put } = this;
     const { body, vehicle } = ecs.requireComponent(id, KinematicBodyComponent);
-    d.id = id;
-    ({ x: d.x, y: d.y, z: d.z } = body.position);
-    ({ x: d.velX, y: d.velY, z: d.velZ } = body.velocity);
-    d.headingRad = body.headingRad;
-    d.stunSec = body.stunTimer;
-    noteHurt(vehicle ?? NO_CAR, d.hurt);
-    d.order = ecs.getComponent(id, PoliceBrainComponent)?.order ?? null;
-    for (let i = 0; i < PARTS.length; i++) {
-      const part = ecs.getComponent(id, PARTS[i].type);
-      d.has[i] = !!part;
-      if (part) PARTS[i].fields.keep(part, d.parts[i]);
-    }
+    let has = 0;
+    for (let i = 0; i < PARTS.length; i++) if (ecs.getComponent(id, PARTS[i].type)) has |= 1 << i;
+    const { position, velocity } = body;
+    put(has);
+    put(position.x);
+    put(position.y);
+    put(position.z);
+    put(body.headingRad);
+    put(velocity.x);
+    put(velocity.y);
+    put(velocity.z);
+    put(body.stunTimer);
+    const { health, engineHealth, engineHeat, disabledTimer, deformLevels, detachedParts } = vehicle ?? NO_CAR;
+    put(health);
+    put(engineHealth);
+    put(engineHeat);
+    put(disabledTimer);
+    for (let i = 0; i < 4; i++) put(deformLevels[i]);
+    put(detachedParts.frontBumper);
+    put(detachedParts.rearBumper);
+    put(detachedParts.spoiler);
+    put(detachedParts.hood);
+    for (let i = 0; i < PARTS.length; i++) if (has & (1 << i)) PARTS[i].fields.each(ecs.requireComponent(id, PARTS[i].type), put);
+
+    const k = m.count++;
+    m.ids = withRoom(m.ids, k, 1);
+    m.starts = withRoom(m.starts, k, 2);
+    if (k === 0) m.starts[0] = 0;
+    const at = m.starts[k];
+    const { blocks } = store;
+    m.rows = withRoom(m.rows, at, blocks);
+    m.ids[k] = id;
+    m.starts[k + 1] = at + blocks;
+    m.orders[k] = ecs.getComponent(id, PoliceBrainComponent)?.order ?? null;
+    // The same drivers come in the same order nearly every time.
+    const known = before !== null && k < before.count && before.ids[k] === id;
+    if (known) store.keep(m.rows, at, before.rows, before.starts[k], before.starts[k + 1]);
+    else store.keep(m.rows, at, m.rows, 0, 0);
+  }
+
+  /** Reads where a driver was, and with `all` the rest of them too, into `cells`. */
+  private readDriver(m: Memory, k: number, out: DriverMemory, all: boolean): void {
+    const { cells } = this;
+    this.store.read(m.rows, m.starts[k], all ? m.starts[k + 1] : m.starts[k] + 1, cells);
+    [, out.x, out.y, out.z, out.headingRad, out.velX, out.velY, out.velZ] = cells as number[];
+    if (!all) return;
+    const { hurt } = out;
+    [, , , , , , , , out.stunSec, hurt.health, hurt.engineHealth, hurt.engineHeat, hurt.disabledTimer] = cells as number[];
+    for (let i = 0; i < 4; i++) hurt.deform[i] = cells[13 + i] as number;
+    [hurt.frontBumper, hurt.rearBumper, hurt.spoiler, hurt.hood] = cells.slice(17, FIRST_PART) as boolean[];
   }
 
   /** The world as it was at `time`: the cars where they were, the rest as last remembered before that. */
@@ -209,8 +281,13 @@ export class RewindMemory {
     const next = i + 1 < this.count ? this.at(i + 1) : m;
     const t = next === m ? 0 : clamp((time - m.time) / (next.time - m.time), 0, 1);
     this.later.clear();
-    for (let k = 0; k < next.count; k++) this.later.set(next.drivers[k].id, next.drivers[k]);
-    for (let k = 0; k < m.count; k++) this.putDriverBack(ecs, m.drivers[k], this.later.get(m.drivers[k].id) ?? m.drivers[k], t);
+    for (let k = 0; k < next.count; k++) this.later.set(next.ids[k], k);
+    for (let k = 0; k < m.count; k++) {
+      const after = this.later.get(m.ids[k]);
+      this.readDriver(after === undefined ? m : next, after ?? k, this.then, false);
+      this.readDriver(m, k, this.now, true);
+      this.putDriverBack(ecs, m.ids[k], m.orders[k], t);
+    }
 
     const { state } = police;
     POLICE_FIELDS.putBack(state, m.police.fields);
@@ -242,20 +319,27 @@ export class RewindMemory {
     city.cones?.putBack(m.cones);
   }
 
-  private putDriverBack(ecs: ECSWorld, d: DriverMemory, next: DriverMemory, t: number): void {
-    const kin = ecs.getComponent(d.id, KinematicBodyComponent);
+  /** Puts back the driver just read into `now`, `cells` and `then`. */
+  private putDriverBack(ecs: ECSWorld, id: number, order: PoliceOrder | null, t: number): void {
+    const { cells, now: d, then: next } = this;
+    const kin = ecs.getComponent(id, KinematicBodyComponent);
     if (!kin) return;
+    const has = cells[HAS] as number;
+    let at = FIRST_PART;
     for (let i = 0; i < PARTS.length; i++) {
-      const part = d.has[i] ? ecs.getComponent(d.id, PARTS[i].type) : undefined;
-      if (part) PARTS[i].fields.putBack(part, d.parts[i]);
+      if (!(has & (1 << i))) continue;
+      const { type, fields } = PARTS[i];
+      const part = ecs.getComponent(id, type);
+      if (part) fields.putBack(part, cells, at);
+      at += fields.count;
     }
-    const cop = ecs.getComponent(d.id, PoliceBrainComponent);
-    if (cop && d.order) cop.order = d.order;
-    const rival = ecs.getComponent(d.id, RivalBrainComponent);
+    const cop = ecs.getComponent(id, PoliceBrainComponent);
+    if (cop && order) cop.order = order;
+    const rival = ecs.getComponent(id, RivalBrainComponent);
     if (rival) rival.clearRoute();
-    const racer = ecs.getComponent(d.id, RoamerBrainComponent);
+    const racer = ecs.getComponent(id, RoamerBrainComponent);
     if (racer) racer.route = [];
-    const tailed = ecs.getComponent(d.id, TailTargetComponent);
+    const tailed = ecs.getComponent(id, TailTargetComponent);
     if (tailed) tailed.routeKey = -1;
 
     const { body } = kin;
