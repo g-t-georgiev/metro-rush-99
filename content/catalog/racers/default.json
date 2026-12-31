@@ -22,7 +22,7 @@
     "noseM": 1,
     "backAfterSec": 0.5,
     "backSec": 2,
-    "ahead": {"everyM": 0.8, "mostM": 6.4, "changeM": 1.5, "roomM": 0.2, "lookM": 20, "everySteps": 4, "drives": 8, "nearM": 80},
+    "ahead": {"everyM": 0.8, "mostM": 12, "roomM": 0.2, "lookM": 20, "everySteps": 4, "drives": 8, "nearM": 80},
     "player": {"belowMs": 1.5, "stillSec": 1, "brakeMs2": 7, "reactSec": 0.1, "steerSec": 0.45, "roomM": 0.3, "roomSec": 0.025, "gapM": 1.5, "backAfterSec": 0.6, "behindM": 2}
   },
   "race": {
@@ -36,6 +36,7 @@
     "turnQueue": {"fromM": 30, "gapM": 3},
     "oncoming": {"lookSec": 2.2, "roomM": 0.5, "leastMs": 4},
     "detour": {"afterSec": 4, "awayM": 25, "onLineM": 5, "mostSec": 60},
+    "squeeze": {"nearM": 15, "awayM": 30, "afterSec": 10},
     "lost": {"gainM": 15, "afterSec": 9, "againSec": 2, "clearM": 12, "speedMs": 8}
   },
   "rollOut": {"firstM": 85, "gapM": 11, "endM": 6, "speedMs": 14, "brakeMs2": 3},

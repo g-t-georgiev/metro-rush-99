@@ -106,10 +106,16 @@ export function lineFreeFor(self: Readonly<CarFootprint>, pointAt: (alongM: numb
   return Infinity;
 }
 
-/** The places to try beside `wantedM`, the nearest first: every `everyM` up to `mostM` to either side, and rather on the side of `keptM`, where it is already. */
-export function placesBeside(wantedM: number, keptM: number, { everyM, mostM, changeM }: Readonly<{ everyM: number; mostM: number; changeM: number }>): number[] {
+/**
+ * The places to try beside `wantedM`, those first that are the least way from `atM`, where the car is, and from there back
+ * to where it wants to be: every `everyM` up to `mostM` to either side, as far as the road goes (`fromM` to `toM`, both edges included).
+ */
+export function placesBeside(wantedM: number, atM: number, { fromM, toM }: Readonly<{ fromM: number; toM: number }>, { everyM, mostM }: Readonly<{ everyM: number; mostM: number }>): number[] {
   const places: number[] = [];
-  for (let m = everyM; m <= mostM + 1e-6; m += everyM) places.push(wantedM - m, wantedM + m);
-  const cost = (m: number): number => Math.abs(m - wantedM) + ((m - wantedM) * (keptM - wantedM) < 0 ? changeM : 0);
+  for (const [side, edgeM] of [[-1, wantedM - fromM], [1, toM - wantedM]]) {
+    for (let m = everyM; m < edgeM && m <= mostM + 1e-6; m += everyM) places.push(wantedM + side * m);
+    if (edgeM > 0 && edgeM <= mostM) places.push(wantedM + side * edgeM);
+  }
+  const cost = (m: number): number => Math.abs(m - atM) + Math.abs(m - wantedM);
   return places.sort((a, b) => cost(a) - cost(b));
 }

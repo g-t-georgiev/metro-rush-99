@@ -365,11 +365,6 @@
               "maximum": 12,
               "description": "up to so far on either side of the one they want, m;"
             },
-            "changeM": {
-              "type": "number",
-              "minimum": 0,
-              "description": "going over to the other side than they are on counts as so much further, m"
-            },
             "roomM": {
               "type": "number",
               "minimum": 0,
@@ -401,7 +396,6 @@
           "required": [
             "everyM",
             "mostM",
-            "changeM",
             "roomM",
             "lookM",
             "everySteps",
@@ -409,7 +403,7 @@
             "nearM"
           ],
           "additionalProperties": false,
-          "description": "how street racers look for another way when a car stands on theirs, driving each in their head"
+          "description": "how racers look for another way when a car stands on theirs, driving each in their head"
         },
         "player": {
           "type": "object",
@@ -679,6 +673,33 @@
           "additionalProperties": false,
           "description": "pushed off the line, or below it"
         },
+        "squeeze": {
+          "type": "object",
+          "properties": {
+            "nearM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "this near to the player's standing car, m,"
+            },
+            "awayM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "and no further off than this since, m,"
+            },
+            "afterSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "for this long, s, they squeeze past it, even if that takes a push"
+            }
+          },
+          "required": [
+            "nearM",
+            "awayM",
+            "afterSec"
+          ],
+          "additionalProperties": false,
+          "description": "one that finds no way round the player, so that none is ever stuck"
+        },
         "lost": {
           "type": "object",
           "properties": {
@@ -730,6 +751,7 @@
         "turnQueue",
         "oncoming",
         "detour",
+        "squeeze",
         "lost"
       ],
       "additionalProperties": false,

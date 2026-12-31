@@ -639,6 +639,10 @@ export class RivalBrainComponent extends Component implements GateProgress, Rout
   public waitSec = 0;
   public metId = -2;
   public meetings = 0;
+  /** Held in front of the player's standing car for this long, s (`PlayerCarGuard`). */
+  public heldByPlayerSec = 0;
+  /** And right by it for this long, s, without getting away. */
+  public byPlayerSec = 0;
   /** How far along the course it was when it last got further, m, and how long ago that is (RivalRecovery). */
   public gainedM = -Infinity;
   public noGainSec = 0;

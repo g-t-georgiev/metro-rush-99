@@ -5,7 +5,7 @@ import { CarPasser } from '@metro/sim/ecs/carPasser';
 import { ActiveComponent, KinematicBodyComponent, RoamerBrainComponent } from '@metro/sim/ecs/components';
 import { putCar } from '@metro/sim/ecs/putCar';
 import { oncomingLimit, turnQueueLimit } from '@metro/sim/ecs/rivals/raceManners';
-import { type BoxedCar, keepStandoff, type StandoffDriver } from '@metro/sim/ecs/rivals/standoff';
+import { type BoxedCar, keepStandoff, letOut, type StandoffDriver } from '@metro/sim/ecs/rivals/standoff';
 import { type RouteDriver, RouteKeeper } from '@metro/sim/ecs/routeKeeper';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { getLevel } from '@metro/sim/game/content/levels';
@@ -180,6 +180,18 @@ describe('two cars that ran into each other', () => {
     // With nothing behind it, it tries another way in the end.
     for (let i = 0; i < 40 / DT && kin.reverseSec === 0; i++) keepStandoff(5, kin, d, others.slice(0, 1), false, DT);
     expect(kin.reverseSec).toBeGreaterThan(0);
+  });
+
+  test('where a queue keeps one from backing off, its last car makes room first', () => {
+    const queue = [0, 5.5, 11].map((z, id) => ({ id, kin: kinOf(bodyAt(0, z, 0)), driver: mind() }));
+    const boxes = queue.map((c) => boxOf(c.id, c.kin.body));
+    letOut(queue[0], queue, boxes);
+    expect(queue.map((c) => c.kin.reverseSec > 0)).toEqual([false, false, true]);
+    expect(queue[2].driver.waitSec).toBeGreaterThan(queue[2].kin.reverseSec);
+    // One that is on its way already is not asked again.
+    const { reverseSec } = queue[2].kin;
+    letOut(queue[0], queue, boxes);
+    expect(queue[2].kin.reverseSec).toBe(reverseSec);
   });
 });
 

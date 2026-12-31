@@ -837,10 +837,13 @@ skill says something else, these rules win:
   Street racers never push the player's standing car: `ecs/playerCarGuard.ts` drives each one's way on in its head as far as it
   takes to stop (its car follows the wheel only after `steerSec`), brakes it for that car and backs it off for room to go round; its numbers are `standing.player` in the racer
   tuning. A moving player is raced as before.
+  Race rivals mind it the same way, with the same guard. Where others right behind keep one from backing off, `letOut` in
+  `ecs/rivals/standoff.ts` has the last of the queue make room first, and one that does not get past for `race.squeeze` squeezes
+  through, so that none is ever stuck (`tests/rivalsAndStandingPlayer.test.ts`).
   How far a way is free is worked out in one place, `ecs/lookAhead.ts` (pure: `freeFor` drives a way in the head on the circle the car
   really turns, with full outlines, against cars beside and behind too and to where the moving ones will be; `lineFreeFor` asks the same
   of the line itself, as a car follows it closer the slower it gets). The guard uses it for its braking, and `LinePilot.placeAhead` to pick
-  another place on the road in time where a car stands on a street racer's way: only near the player, with a standing car about, once every
+  another place on the road in time where a car stands on a street racer's or a rival's way: only near the player, with a standing car about, once every
   `everySteps` steps and one racer's search a step, as a search costs up to a millisecond. Its numbers are `standing.ahead`. Never write another check of this kind beside it.
   Street racers pick the next place before they get to the last (`RouteKeeper.goOn`), only junctions a road leads on from
   (`junctionsWithWaysOn`), so that the line goes on and they never turn round. How fast street racers are on each

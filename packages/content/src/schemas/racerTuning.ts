@@ -62,14 +62,13 @@ export const RacerTuning = z.strictObject({
         .strictObject({
           everyM: Positive.min(0.2).describe('they try a place on the road every so many metres'),
           mostM: Positive.max(12).describe('up to so far on either side of the one they want, m;'),
-          changeM: NonNegative.describe('going over to the other side than they are on counts as so much further, m'),
           roomM: NonNegative.describe('and so much more room than they have to keep, m, makes a place a good one;'),
           lookM: NonNegative.describe('they look at least this far, m, however slow they are,'),
           everySteps: Positive.int().max(12).describe('once every so many steps,'),
           drives: Positive.int().max(12).describe('driving at most so many ways past everybody each time,'),
           nearM: Positive.describe('and only this near to the player, m, where it can be seen'),
         })
-        .describe('how street racers look for another way when a car stands on theirs, driving each in their head'),
+        .describe('how racers look for another way when a car stands on theirs, driving each in their head'),
       player: z
         .strictObject({
           belowMs: Positive.describe("the player's car stands when slower than this, m/s,"),
@@ -129,6 +128,13 @@ export const RacerTuning = z.strictObject({
           mostSec: Positive.describe('but if it takes longer than this, s, it counts as lost'),
         })
         .describe('pushed off the line, or below it'),
+      squeeze: z
+        .strictObject({
+          nearM: Positive.describe("this near to the player's standing car, m,"),
+          awayM: Positive.describe('and no further off than this since, m,'),
+          afterSec: Positive.describe('for this long, s, they squeeze past it, even if that takes a push'),
+        })
+        .describe('one that finds no way round the player, so that none is ever stuck'),
       lost: z
         .strictObject({
           gainM: Positive.describe('a rival that gets no more than this further along the course, m,'),
