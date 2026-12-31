@@ -6,37 +6,25 @@ import type { RadioMark } from '../minimap/radioMark';
 import { useTelemetry } from '../useTelemetry';
 import type { HudLayout } from './hudLayout';
 
-/** The round map (Tab hides it, a click opens the full one) and the map data credit, which stays up either way. */
+/** The round map: Tab hides it, a click opens the full one. */
 export function MinimapPanel({ layout, onOpenMap }: { layout: HudLayout; onOpenMap: () => void }) {
   const [visible, setVisible] = useState(true);
   useGameEventListener('MINIMAP_TOGGLE_REQUESTED', () => setVisible((v) => !v));
   const mapLayout = useGameEvent('WORLD_READY')?.mapLayout ?? null;
-  const { map, credit, scale } = layout;
+  const { map } = layout;
+  if (!visible) return null;
 
   return (
-    <>
-      {visible && (
-        <button
-          type="button"
-          data-hud="minimap"
-          onClick={onOpenMap}
-          className="pointer-events-auto absolute cursor-pointer rounded-full focus-visible:outline-3 focus-visible:outline-[#ffc02e]"
-          style={{ left: map.x, top: map.y, width: map.w, height: map.h }}
-          title="Open the map (M)"
-        >
-          <LiveMinimap layout={mapLayout} sizePx={map.w} />
-        </button>
-      )}
-      {mapLayout?.attribution && (
-        <p
-          className="hud-text absolute overflow-hidden"
-          style={{ left: credit.x, top: credit.y, maxWidth: credit.w, maxHeight: credit.h, fontSize: Math.max(8, Math.min(12, 10 * scale)), lineHeight: 1.1 }}
-          data-testid="map-attribution"
-        >
-          {mapLayout.attribution}
-        </p>
-      )}
-    </>
+    <button
+      type="button"
+      data-hud="minimap"
+      onClick={onOpenMap}
+      className="pointer-events-auto absolute cursor-pointer rounded-full focus-visible:outline-3 focus-visible:outline-[#ffc02e]"
+      style={{ left: map.x, top: map.y, width: map.w, height: map.h }}
+      title="Open the map (M)"
+    >
+      <LiveMinimap layout={mapLayout} sizePx={map.w} />
+    </button>
   );
 }
 

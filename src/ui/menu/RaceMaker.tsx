@@ -5,6 +5,7 @@ import { planOwnRace } from '@metro/sim/game/ownRace';
 import type { RaceDraft } from '../../game/services/OwnRaces';
 import { useGameEvent, useGameWorld } from '../../hooks';
 import { HUD_COLORS } from '../hud/hudPainter';
+import { MapCredit } from '../MapCredit';
 import { getStage, rectOnStage, toStage, useStage } from '../stage';
 import { drawCityMap, fitCanvas } from './cityMapDrawing';
 import { CANVAS_PX, mapToWorld, worldToMap } from './mapView';
@@ -276,7 +277,7 @@ export function RaceMaker({ editId, onClose, onDrive }: { editId: string | null;
         <p className="text-xs leading-snug text-slate-400">
           Your races are kept on this device. They count toward nothing in the garage and have no small goals or leaderboard, only your own best time. Two fingers or the wheel zoom the map.
         </p>
-        {mapLayout?.attribution && <p className="mt-auto text-[10px] text-slate-400">{mapLayout.attribution}</p>}
+        <MapCredit text={mapLayout?.attribution} className="mt-auto text-[10px] text-slate-400" />
       </div>
     </div>
   );
