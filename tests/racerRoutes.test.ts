@@ -96,7 +96,7 @@ function town(cols: number, rows: number, size: number, open: (a: number, b: num
 }
 
 const emptyCity = (roadGraph: CityRoadGraph): CitySim =>
-  ({ roadGraph, spatialGrid: { queryRadius: () => [] }, isWaterAt: () => false, groundHeightAt: () => 0 }) as unknown as CitySim;
+  ({ roadGraph, spatialGrid: { near: () => [], queryRadius: () => [] }, isWaterAt: () => false, groundHeightAt: () => 0 }) as unknown as CitySim;
 
 const driver = (): RouteDriver => ({ route: [], routeIndex: 0, offWaySec: 0, wedgeX: 0, wedgeZ: 0, wedges: 0, backing: false });
 
@@ -187,7 +187,7 @@ test('a street racer drops back from a car it touches instead of pushing it alon
   const me = bodyAt(0, 0, 0, 0, 20);
   const ahead = (z: number) => [{ x: 0, y: RIDE_M, z, headingRad: 0, speedMs: 20, halfLength: 2.2, halfWidth: 1 }];
   // No room beside it.
-  const city = { ...emptyCity(town(2, 2, 100)), spatialGrid: { queryRadius: () => [] }, isWaterAt: (x: number) => Math.abs(x) > 1.5 } as unknown as CitySim;
+  const city = { ...emptyCity(town(2, 2, 100)), isWaterAt: (x: number) => Math.abs(x) > 1.5 } as unknown as CitySim;
   const limit = (z: number) => new CarPasser().past(city, me, { x: 0, z: -100 }, ahead(z), RACER_TUNING.pass, 0).limitMs;
   expect(limit(-4.6)).toBeLessThan(20);
   expect(limit(-12)).toBeGreaterThanOrEqual(20);

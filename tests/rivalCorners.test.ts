@@ -146,7 +146,7 @@ test('something in the way of one half of the nose is passed on the other side, 
     const car = new RaycastVehicle(0, 0.6, 0);
     car.forwardSpeedMs = 15;
     const out = { throttle: 1, brake: 0, steer: 0, handbrake: false };
-    eyes.apply(car, { queryRadius: () => [post] }, 0, -60, out);
+    eyes.apply(car, { near: () => [post] }, 0, -60, out);
     return out.steer;
   };
   expect(steer(-1.1)).toBeLessThan(0);

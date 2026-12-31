@@ -120,7 +120,7 @@ describe('giving way to people', () => {
 describe('moving cars out of sight', () => {
   const seen = (box: { minY: number; maxY: number; minZ: number; maxZ: number }) => {
     const wall = { kind: 'box', min: { x: 40, y: box.minY, z: box.minZ }, max: { x: 50, y: box.maxY, z: box.maxZ } } as unknown as StaticCollider;
-    const city = { spatialGrid: { queryRadius: (_x: number, _z: number, _r: number, out: StaticCollider[]) => (out.push(wall), out) } } as unknown as Pick<CitySim, 'spatialGrid'>;
+    const city = { spatialGrid: { near: () => [wall] } } as unknown as Pick<CitySim, 'spatialGrid'>;
     return isSpotVisibleToPlayer(city, null, 0, 0, 100, 0, []);
   };
 

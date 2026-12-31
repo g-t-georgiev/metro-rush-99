@@ -119,11 +119,7 @@ describe('people in the city', () => {
       // The walker right of a wall 6 m wide; the car honks through it, or from the open side.
       const box = { kind: 'box' as const, min: { x: -3, y: 0, z: -20 }, max: { x: 3, y: 20, z: 20 } };
       const grid = s.city.spatialGrid;
-      grid.queryRadius = (_x, _z, _r, out = []) => {
-        out.length = 0;
-        out.push(box);
-        return out;
-      };
+      grid.near = () => [box];
       vec3.set(ped.position, 5, 0, 0);
       ped.hopTimer = ped.hopCooldown = ped.diveTimer = 0;
       const x = behind ? -5 : 15;
