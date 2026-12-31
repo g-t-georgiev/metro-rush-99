@@ -4,7 +4,8 @@ import type { AgentPhysicsBody } from '../../engine/physics';
 import type { CitySim } from '../../game/citySim';
 import { approachOf } from '../../game/junctions';
 import { buildEdgeLookup, type CityRoadEdge, roadEdgeKey } from '../../game/roadNetwork';
-import { followSpeedLimit } from '../../game/trafficRules';
+import { followSpeedLimit, type TrafficObstacle } from '../../game/trafficRules';
+import { vehicleHeading } from '../../sim/aiDriver';
 import { crossesWater } from '../aiSystems';
 import { KinematicBodyComponent, PoliceBrainComponent, RouteFollowerComponent, SteeringComponent } from '../components';
 import { CityResource } from '../resources';
@@ -47,6 +48,8 @@ export class PoliceStandbySystem extends System {
   public readonly name = 'PoliceStandbySystem';
   private edgesFor: readonly CityRoadEdge[] | undefined;
   private edges = new Map<number, CityRoadEdge>();
+  /** The player's car: `PoliceState.obstacles` leaves it out, as a chase may ram it. */
+  private readonly player: TrafficObstacle = { x: 0, y: 0, z: 0, headingRad: 0, speedMs: 0 };
 
   constructor(private readonly state: PoliceState, private readonly control: PoliceControlRoom) {
     super();
@@ -54,7 +57,9 @@ export class PoliceStandbySystem extends System {
 
   public update(world: ECSWorld, ctx: SystemContext): void {
     const { state: s, control: { curbs } } = this;
-    const { cops } = s.step;
+    const { cops, player, speedMs } = s.step;
+    const { position: { x, y, z }, config: { halfWidth, halfLength } } = player;
+    Object.assign(this.player, { x, y, z, headingRad: vehicleHeading(player), speedMs, halfWidth, halfLength });
     const { city } = world.requireResource(CityResource);
     let parked = 0;
     for (const id of cops) if (world.requireComponent(id, PoliceBrainComponent).standby) parked++;
@@ -113,13 +118,13 @@ export class PoliceStandbySystem extends System {
     const x = from.x + st.ux * at - st.uz * rightM;
     const z = from.z + st.uz * at + st.ux * rightM;
     // Nobody stands there, nor at the curb on the way over to it.
-    const stands = this.state.obstacles.some((o) => {
+    const isInWay = (o: Readonly<TrafficObstacle>): boolean => {
       if ((o.speedMs ?? 0) >= 1) return false;
       const before = (x - o.x) * st.ux + (z - o.z) * st.uz;
       const aside = Math.abs((o.x - x) * st.uz - (o.z - z) * st.ux);
       return flatLength(o.x - x, o.z - z) < SPOT_CLEAR_M || (before > 0 && before < PULL_OVER_M + CAR_LENGTH_M && aside < PASSING_M - 0.5);
-    });
-    if (stands) return false;
+    };
+    if (isInWay(this.player) || this.state.obstacles.some(isInWay)) return false;
     // Nor is anyone else on the way there.
     const taken = this.state.step.cops.some((id) => {
       const o = world.requireComponent(id, PoliceBrainComponent);
@@ -150,7 +155,7 @@ export class PoliceStandbySystem extends System {
     const self = this.state.obstacleOf.get(id);
     let speed = Math.min(this.state.tuning.patrol.speedMs, Math.sqrt(2 * PULL_OVER_MS2 * leftM));
     if (self) {
-      const room = followSpeedLimit(self, this.state.obstacles, this.state.tuning.patrol.speedMs);
+      const room = followSpeedLimit(self, [this.player], followSpeedLimit(self, this.state.obstacles, this.state.tuning.patrol.speedMs));
       // Somebody stands in the way: not here, then.
       if (room < BLOCKED_MS) return false;
       speed = Math.min(speed, room);
