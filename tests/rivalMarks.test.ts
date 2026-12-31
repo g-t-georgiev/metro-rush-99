@@ -6,7 +6,6 @@ import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { getLevel } from '@metro/sim/game/content/levels';
 import { Simulation } from '@metro/sim/sim/Simulation';
 import { RemoteVehicleComponent } from '../src/ecs/presentationComponents';
-import { RIVAL_LOOK } from '../src/game/content/glanceLook';
 import { collectMinimapMarkers, type RaceInProgress } from '../src/game/telemetry';
 import { drawRacerMark } from '../src/ui/minimap/racerMark';
 
@@ -73,8 +72,7 @@ describe('the start of a street race', () => {
     expect(race.distanceRemainingM).toBeGreaterThan(200);
   }, 30_000);
 
-  test('its look is short and its sound is there in every theme', () => {
-    expect(RIVAL_LOOK.inSec + RIVAL_LOOK.holdSec + RIVAL_LOOK.outSec).toBeLessThan(1);
+  test('its sound is there in every theme', () => {
     for (const theme of GAME_CONTENT.all(ContentFormat.Theme)) {
       const sound = theme.sounds?.['race-on'];
       if (theme.id === 'metro-1999' || sound) expect(GAME_CONTENT.get(ContentFormat.Sound, sound!)).toBeDefined();

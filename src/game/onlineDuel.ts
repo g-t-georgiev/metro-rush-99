@@ -1,4 +1,4 @@
-import type { DuelStateDTO, ECSWorld, EntityId } from '@metro/shared';
+import type { DuelStateDTO, ECSWorld } from '@metro/shared';
 import { TransformComponent } from '@metro/sim/ecs/components';
 import { findVehicleSpec } from '@metro/sim/game/vehicles';
 import { RemoteVehicleComponent } from '../ecs/presentationComponents';
@@ -113,11 +113,6 @@ export class OnlineDuelSync {
 
 /** Whether it was the other player, not the place, that kept a race from being. */
 const saidNo = (outcome: DuelStateDTO['outcome']): boolean => outcome === 'declined' || outcome === 'unanswered' || outcome === 'busy';
-
-/** The car of another player, if it is in the world. */
-export function remoteCarOf(world: ECSWorld, peerId: string): EntityId | null {
-  return world.query(RemoteVehicleComponent).find((id) => world.requireComponent(id, RemoteVehicleComponent).peerId === peerId) ?? null;
-}
 
 /** The nearest player's car within `withinM` that can be raced; ghosts cannot. */
 export function playerNearby(world: ECSWorld, from: { x: number; y: number; z: number }, withinM: number, canAsk: (peerId: string) => boolean): PlayerNearby | null {

@@ -254,7 +254,6 @@ export const ContentFormat = {
   Vibration: 'metro-rush/vibration',
   TouchButtons: 'metro-rush/touch-buttons',
   BoostLook: 'metro-rush/boost-look',
-  GlanceLook: 'metro-rush/glance-look',
   RoadSpray: 'metro-rush/road-spray',
   SmokeLook: 'metro-rush/smoke-look',
   Slipstream: 'metro-rush/slipstream',

@@ -763,9 +763,7 @@ skill says something else, these rules win:
   The start of a chase is told once (`PoliceSpottedSystem`, `PoliceSpottedEvent`; not in an escape): a short
   sign, the sound cue `spotted` and the radio. The camera does nothing then (Georgi's choice, Dec 2026). A setting
   turns the burst of siren off (`SpottedPreference`).
-  "Race them" sounds the cue `race-on`, shows `RaceOnNotice` and has the camera glance at the street racer, under a second in
-  all and not with reduced motion (`src/ecs/glanceSystem.ts`, `glance` in `chaseCamera.ts`; numbers in
-  `content/catalog/glance/rival.json`, format `metro-rush/glance-look`).
+  "Race them" sounds the cue `race-on` and shows `RaceOnNotice`. The camera does nothing then either (Georgi's choice, Dec 2026).
   Whom the player races is `racing` on a map marker (`collectMinimapMarkers`: rivals of a running event, the street
   racer picked, the players of an online race). Both maps draw it as a pink diamond, `drawRacerMark`
   (`src/ui/minimap/racerMark.ts`); all other marks are round.

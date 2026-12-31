@@ -31,7 +31,6 @@ export * from './schemas/vibration';
 export * from './schemas/touchButtons';
 export * from './schemas/replayRules';
 export * from './schemas/boostLook';
-export * from './schemas/glanceLook';
 export * from './schemas/roadSpray';
 export * from './schemas/smokeLook';
 export * from './schemas/cityStore';

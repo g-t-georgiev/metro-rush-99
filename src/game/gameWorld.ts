@@ -52,7 +52,7 @@ import { CATCH_UP } from './content/catchUp';
 import type { GameEvents } from './events/gameEvents';
 import { RealtimeClient } from '../network/RealtimeClient';
 import { NetSessionParams, openRoomId, readNetSessionParams } from '../network/sessionParams';
-import { OnlineDuelSync, type PlayerNearby, playerNearby, remoteCarOf } from './onlineDuel';
+import { OnlineDuelSync, type PlayerNearby, playerNearby } from './onlineDuel';
 import { OnlineRaceSync } from './onlineRace';
 import { RACER_TUNING } from '@metro/sim/game/content/racerTuning';
 import { onlineRacers, type Racer, RaceStandings, type StandingRow } from './raceStandings';
@@ -76,7 +76,6 @@ import type { AgentMeshes } from './agentMeshes';
 import type { WorldParts } from './loading/worldParts';
 import { ChaseCameraController } from './chaseCamera';
 import { BOOST_LOOK } from './content/boostLook';
-import { RIVAL_LOOK } from './content/glanceLook';
 import { ANNOUNCER } from './content/announcer';
 import { Announcer } from './announcer/Announcer';
 import { AutoSharpness } from '../engine/autoSharpness';
@@ -91,7 +90,6 @@ import { SlipstreamWind } from './slipstreamWind';
 import { clearShare } from './replayView';
 import type { CarLook, Replay } from './replays/replayFile';
 import { BoostLookSystem, wantsLessMotion } from '../ecs/boostLookSystem';
-import { GlanceSystem } from '../ecs/glanceSystem';
 import { BACKEND_ENABLED } from '../config/runtime';
 import { CityMapLayout, CityWorld } from './cityBuilder';
 import { getLevel, timeTrialTrack } from '@metro/sim/game/content/levels';
@@ -194,7 +192,6 @@ export class GameWorld {
   private readonly loop: FixedTimestepLoop;
   private readonly boostLook: BoostLookSystem;
   private readonly lostWheels: LostWheelSystem;
-  private readonly glances = new GlanceSystem();
   private readonly roadSpray = new RoadSpray(ROAD_SPRAY);
   private readonly wind = new SlipstreamWind(BOOST_LOOK.slipstream.streaks);
   private readonly renderSystem: WebGLRenderSystem;
@@ -226,10 +223,8 @@ export class GameWorld {
       answer: (yes, busy) => this.realtime.answerDuel(yes, busy),
       leave: () => this.realtime.leaveDuel(),
       onAsked: () => this.audio.playRaceOn(),
-      onStart: ({ opponentId, opponentName }) => {
+      onStart: ({ opponentName }) => {
         this.audio.playRaceOn();
-        const car = remoteCarOf(this.ecs, opponentId);
-        if (car !== null) this.glances.glanceAt(car, RIVAL_LOOK);
         this.events.emit('STREET_RACE_STARTED', { name: opponentName });
         this.announcer.say('street-race');
       },
@@ -718,7 +713,6 @@ export class GameWorld {
       .addRenderSystem(this.lostWheels)
       .addRenderSystem(this.playerSignals)
       .addRenderSystem(this.boostLook)
-      .addRenderSystem(this.glances)
       .addRenderSystem(this.renderSystem);
 
     this.chaseCam.snapToVehicle(this.camera, this.vehicle);
@@ -1439,13 +1433,12 @@ export class GameWorld {
     return near !== null && this.onlineDuel.ask(near.peerId, performance.now());
   }
 
-  /** Races the street racer nearby, if there is one: a rising tone, a glance at them and who it is against. */
+  /** Races the street racer nearby, if there is one: a rising tone and who it is against. */
   private beginStreetRace(): boolean {
     if (this.onlineDuel.racing || !this.sim.triggerNearestRoamerChallenge()) return false;
     const race = this.sim.getRoamerChallenge();
     if (!race) return false;
     this.audio.playRaceOn();
-    this.glances.glanceAt(race.roamerEntity, RIVAL_LOOK);
     this.events.emit('STREET_RACE_STARTED', { name: race.roamerName });
     this.announcer.say('street-race');
     this.emitTelemetry();
@@ -2339,7 +2332,6 @@ export class GameWorld {
       if (wantRewind && this.canRewind) {
         this.rewinding = true;
         this.sim.beginRewind();
-        this.glances.stop();
         this.audio.setRewindMode(true);
         this.emitTelemetry();
         return;
