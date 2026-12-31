@@ -23,7 +23,8 @@ import { findVehicleSpec, isPoliceCar, VEHICLE_ROSTER, VehicleArchetypeId, Vehic
 import { CarPasser, type WayPast } from './carPasser';
 import { type BoxedCar, keepStandoff } from './rivals/standoff';
 import { junctionsWithWaysOn } from '../game/roadRoute';
-import { aimAtPoint, type AimAt, PlayerCarGuard } from './playerCarGuard';
+import { aimAtPoint, type AimAt } from './lookAhead';
+import { PlayerCarGuard } from './playerCarGuard';
 import { RouteKeeper } from './routeKeeper';
 import { racesHard, StreetPilot, streetPace } from './streetPilot';
 import { StreetRaces } from './streetRaces';
@@ -647,7 +648,7 @@ export class RoamerDirectorSystem extends System {
         brain.heldByPlayerSec = this.guard.holdBack(kin, steer, heededMs, brain.heldByPlayerSec, this.dynamicObstacles, ctx.dt);
         if (!backed && brain.heldByPlayerSec === 0 && heededMs === 0 && kin.reverseSec > 0) this.ways.makesRoom(kin.body, brain);
       };
-      if (wp && this.pilot.drive(world, city, id, brain, kin, steer, pace, this.cars, (aim, full) => this.roundCar(city, brain, kin.body, aim, full), heed, ctx.dt)) {
+      if (wp && this.pilot.drive(world, city, id, brain, kin, steer, pace, this.cars, (aim, full) => this.roundCar(city, brain, kin.body, aim, full), heed, distToPlayer < STANDING.ahead.nearM, ctx.dt)) {
         holdBack();
         continue;
       }

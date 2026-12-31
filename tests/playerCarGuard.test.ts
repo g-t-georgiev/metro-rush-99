@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
-import { type AimAt, PlayerCarGuard } from '@metro/sim/ecs/playerCarGuard';
+import type { AimAt } from '@metro/sim/ecs/lookAhead';
+import { PlayerCarGuard } from '@metro/sim/ecs/playerCarGuard';
 import type { AgentPhysicsBody, RaycastVehicle } from '@metro/sim/engine/physics';
 import { quat } from '@metro/sim/engine/math';
 
