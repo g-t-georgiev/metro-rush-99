@@ -10,7 +10,7 @@ import { radioStations, RADIO_OFF, stationLabel } from '../../game/content/stati
 import { useGameEvent, useGameHost, useGameWorld } from '../../hooks';
 import { installPrompt } from '../../pwa/installPrompt';
 import { useInstallState } from '../../pwa/useInstallPrompt';
-import { isPhone } from '../../config/device';
+import { isHandheld } from '../../config/device';
 import { browserLockHost, lockLandscape } from '../landscapeLock';
 import { MapCredit } from '../MapCredit';
 import { useTelemetry } from '../useTelemetry';
@@ -77,7 +77,7 @@ function GameSettings() {
     sharpness: s.sharpness,
   }));
   // Landscape on Android comes with full screen, so whoever left it can go back in.
-  const canFullScreen = installState !== 'installed' && isPhone() && document.fullscreenEnabled && !document.fullscreenElement;
+  const canFullScreen = installState !== 'installed' && isHandheld() && document.fullscreenEnabled && !document.fullscreenElement;
   return (
     <section className="space-y-4">
       <div>
