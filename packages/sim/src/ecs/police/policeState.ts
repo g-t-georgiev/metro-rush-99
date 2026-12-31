@@ -103,6 +103,8 @@ export class PoliceState {
   public notAt = -1;
   /** The roadblock currently set up ahead of the player, if any. */
   public roadblock: ActiveRoadblock | null = null;
+  /** A cop who came from the front stands across the street, or is about to: that counts as one too (FrontDesk). */
+  public frontBlock = false;
   /** Seconds until the next one may be set up. */
   public roadblockRestSec = 4;
   /**

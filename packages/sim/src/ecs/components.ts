@@ -7,6 +7,7 @@ import { quat, Quat, vec3, Vec3 } from '../engine/math';
 import { AgentPhysicsBody, RaycastVehicle } from '../engine/physics';
 import { TransformNode } from '../engine/scene';
 import type { CityRoadNode } from '../game/cityBake';
+import type { FrontMove } from '../game/policeFront';
 import { FIRST_ORDER, type PoliceOrder } from '../game/policeOrders';
 import type { CrosswalkSpan } from '../game/crosswalks';
 import { racerCharacter } from '../game/content/racerCharacters';
@@ -464,6 +465,15 @@ export class PoliceBrainComponent extends Component {
   /** Nothing solid or wet stands on the straight line to the player, and the seconds until that is looked at again. */
   public straightClear = true;
   public straightCheckSec = 0;
+  /** What it does about a player who comes toward it (FrontDesk), and for how long already. */
+  public front: FrontMove = 'none';
+  public frontSec = 0;
+  /** Whether the way to them was clear when it last looked, and seconds until it looks again. */
+  public frontClear = false;
+  public frontCheckSec = 0;
+  /** Swinging across the street: slow enough to turn; and there. */
+  public frontTurning = false;
+  public frontStands = false;
   /** Seconds it has been far behind the chase. */
   public behindSec = 0;
   /** Out of action until it is repaired out of sight (PoliceRecoverySystem), and for how long already. */

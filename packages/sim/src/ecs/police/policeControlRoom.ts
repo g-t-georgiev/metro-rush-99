@@ -12,6 +12,7 @@ import { CallDesk } from './desks/callDesk';
 import { ChaseDesk } from './desks/chaseDesk';
 import { CurbDesk } from './desks/curbDesk';
 import { EventDesk } from './desks/eventDesk';
+import { FrontDesk } from './desks/frontDesk';
 import { SearchDesk } from './desks/searchDesk';
 import { SpecialDesk } from './desks/specialDesk';
 import { TeamDesk } from './desks/teamDesk';
@@ -35,6 +36,7 @@ export class PoliceControlRoom {
   public readonly events: EventDesk;
   public readonly chase: ChaseDesk;
   public readonly team: TeamDesk;
+  public readonly front: FrontDesk;
   public readonly calls: CallDesk;
   public readonly specials: SpecialDesk;
   public readonly blocks: BlockDesk;
@@ -48,6 +50,7 @@ export class PoliceControlRoom {
     this.events = new EventDesk(state, this);
     this.chase = new ChaseDesk(state, this);
     this.team = new TeamDesk(state);
+    this.front = new FrontDesk(state);
     this.calls = new CallDesk(state, this);
     this.specials = new SpecialDesk(state);
     this.blocks = new BlockDesk(state, this);

@@ -14,7 +14,7 @@ export class BlockDesk {
 
   public isWanted(): boolean {
     const { state: s } = this;
-    return s.anyChasing && !s.searching && s.heatLevel >= s.tuning.roadblock.minHeat && s.roadblockRestSec <= 0;
+    return s.anyChasing && !s.searching && !s.frontBlock && s.heatLevel >= s.tuning.roadblock.minHeat && s.roadblockRestSec <= 0;
   }
 
   /** The cars for a roadblock at `site`: those of the chase who are furthest behind, then the free ones nearest to it. Null with fewer than `wanted`, as half a roadblock stops nobody. */
