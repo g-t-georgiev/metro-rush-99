@@ -10,7 +10,8 @@
     "swingM": 0.4
   },
   "gap": {
-    "queueM": 9.5
+    "queueM": 9.5,
+    "playerM": 3.6
   },
   "honk": {
     "pitch": 0.9

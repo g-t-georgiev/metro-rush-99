@@ -1073,7 +1073,8 @@ export class TrafficAISystem extends System {
       const overM = Math.min(profile.swerve.offsetM, route.laneOffset + (edge?.halfWidth ?? Infinity) / 2);
       let playerBlocking = false;
       let playerWaits = false;
-      const roomToPass = ROOM_TO_PASS_M + (body.halfLength ?? body.radius * 1.15) + player.config.halfLength;
+      const halvesM = (body.halfLength ?? body.radius * 1.15) + player.config.halfLength;
+      const roomToPass = ROOM_TO_PASS_M + halvesM;
       const lookM = Math.max(14, roomToPass + 3);
       if (flatLength(pdx, pdz) < lookM + 1) {
         const alongP = blockedAhead(
@@ -1097,7 +1098,7 @@ export class TrafficAISystem extends System {
           const parked = !waits && mayGoRound && Math.abs(pdy) < SAME_LEVEL_M && flatLength(player.velocity.x, player.velocity.z) < STANDING_MS;
           if (blockedBy !== 'oncoming') blockedBy = waits ? null : alongP < (parked ? roomToPass + 2 : 10) ? 'player' : blockedBy;
           // Behind someone who is not about to drive off, it leaves itself the room to steer round them. One that is getting out of the way must keep rolling to do it.
-          if (!brain.dodging || brain.yieldOffset <= 0) desiredSpeed = Math.min(desiredSpeed, alongP < (parked ? roomToPass : 6.5) ? 0 : postedCruise * 0.35);
+          if (!brain.dodging || brain.yieldOffset <= 0) desiredSpeed = Math.min(desiredSpeed, alongP < (parked ? roomToPass : halvesM + profile.gap.playerM) ? 0 : postedCruise * 0.35);
         }
       }
 

@@ -30,6 +30,7 @@ export const TrafficProfile = z.strictObject({
     lookAheadM: Positive.describe('how far ahead it looks for other vehicles, m'),
     queueM: Positive.describe('kept to the car in front, middle to middle, m'),
     tailM: NonNegative.describe('left to the tail of a car standing across the lane, m'),
+    playerM: Positive.describe('left to the tail of the player\'s car waiting at a light, m: enough to steer out from behind it later'),
   }),
   swerve: z.strictObject({
     afterPlayerSec: Positive.describe('waits this long behind the parked player before pulling out, away from junctions'),

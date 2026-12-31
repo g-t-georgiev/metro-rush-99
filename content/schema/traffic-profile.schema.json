@@ -130,12 +130,18 @@
           "type": "number",
           "minimum": 0,
           "description": "left to the tail of a car standing across the lane, m"
+        },
+        "playerM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "left to the tail of the player's car waiting at a light, m: enough to steer out from behind it later"
         }
       },
       "required": [
         "lookAheadM",
         "queueM",
-        "tailM"
+        "tailM",
+        "playerM"
       ],
       "additionalProperties": false
     },
