@@ -707,7 +707,8 @@ skill says something else, these rules win:
   (`PoliceStandbySystem`, `standby`). A rewind (`rewindBuffer.ts` in
   `packages/sim/src/sim/`: the player, the mission, props and the cars nearby, 20 times a second) also
   puts back what every driver had in mind and how hurt their cars were, the chase, its heat and its
-  roadblock (`rewindMemory.ts`, 5 times a second). Plain fields of the brains and of `PoliceState` are kept
+  roadblock (`rewindMemory.ts`, 5 times a second). What the drivers had in mind is kept as numbers in a `CellStore`
+  (`cellStore.ts`), and what is the same as in the memory before only once. Plain fields of the brains and of `PoliceState` are kept
   by themselves; a list or an object that must go back needs its own line there. Smoke goes on while time
   runs back (`rewindSmoke` in `src/game/damageSmoke.ts`).
   A chasing cop goes no faster than `PoliceDriving.limitMs`: what its own tyres hold in

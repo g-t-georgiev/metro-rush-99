@@ -283,3 +283,11 @@ describe('smoke while time runs back', () => {
     expect(Math.hypot(puffs.at(-1)!.at[0] - 10, puffs.at(-1)!.at[2] + 5)).toBeLessThan(0.4);
   });
 });
+
+test('what the drivers had in mind takes little room, however long the drive', () => {
+  const sim = simOf();
+  drive(sim, 45, { throttle: 0.6, brake: 0, steer: 0.1, handbrake: false });
+  expect(sim.rewind.memoryBytes).toBeGreaterThan(100_000);
+  // Kept as objects it was about 40 MB.
+  expect(sim.rewind.memoryBytes).toBeLessThan(8 * 1024 * 1024);
+}, 30_000);
