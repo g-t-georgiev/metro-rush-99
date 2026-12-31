@@ -39,7 +39,7 @@ describe('people catching up with their line', () => {
 describe('the ramp at Midtown (1245, -1060)', () => {
   test('has no rail in its lanes: the freeway beside it joins the same junction', () => {
     const bake = bakeLevel(getLevel('midtown'), GAME_CONTENT);
-    const inLane = bake.baseColliders.filter((c) => {
+    const inLane = bake.walls.list().filter((c) => {
       if (c.kind !== 'box' || !c.barrier) return false;
       const x = (c.min.x + c.max.x) / 2;
       const z = (c.min.z + c.max.z) / 2;

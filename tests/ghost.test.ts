@@ -12,6 +12,7 @@ import {
 import type { Level } from '@metro/content';
 import { bakeLevel } from '@metro/sim/game/cityBake';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
+import { CITY_STORE } from '@metro/sim/game/content/cityStore';
 import { getLevel, timeTrialTrack } from '@metro/sim/game/content/levels';
 import { missionsFromLevel } from '@metro/sim/game/missions';
 import { OUTDATED_RUN, replayRun, ReplayLevel } from '@metro/sim/sim/ghostReplay';
@@ -137,6 +138,19 @@ describe('time trial recordings', () => {
     const today = replayRun({ ...moved, rules: DRIVE_RULES }, REPLAY_LEVEL);
     expect(today.ok).toBe(false);
     expect(today).not.toEqual({ ok: false, reason: OUTDATED_RUN });
+  });
+
+  test('a run holds up on a server that keeps nearly none of the walls open', () => {
+    const rec = recordSprint();
+    const usual = CITY_STORE.walls.openSquares;
+    const whole = replayRun(rec, REPLAY_LEVEL);
+    CITY_STORE.walls.openSquares = 2;
+    try {
+      expect(whole.ok).toBe(true);
+      expect(replayRun(rec, REPLAY_LEVEL)).toEqual(whole);
+    } finally {
+      CITY_STORE.walls.openSquares = usual;
+    }
   });
 
   test('a dented car is driven again just as it was', () => {

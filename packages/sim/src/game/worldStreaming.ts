@@ -222,7 +222,7 @@ export class HierarchicalSectorGrid {
 
   constructor(public readonly fineCellM = FINE_SECTOR_SIZE_M) {}
 
-  public static fromBake(bake: Pick<CityBake, 'pieces' | 'roadGraph' | 'baseColliders'>, fineCellM = FINE_SECTOR_SIZE_M): HierarchicalSectorGrid {
+  public static fromBake(bake: Pick<CityBake, 'pieces' | 'roadGraph' | 'walls'>, fineCellM = FINE_SECTOR_SIZE_M): HierarchicalSectorGrid {
     const grid = new HierarchicalSectorGrid(fineCellM);
     const ensureFine = (x: number, z: number): FineSectorData => {
       const { tx, tz, key } = fineSectorCoords(x, z, fineCellM);
@@ -279,8 +279,7 @@ export class HierarchicalSectorGrid {
       f.estimatedBytes += 1024;
     }
 
-    for (let i = 0; i < bake.baseColliders.length; i++) {
-      const col = bake.baseColliders[i];
+    for (const col of bake.walls.list()) {
       const cx = col.kind === 'box' ? (col.min.x + col.max.x) * 0.5 : col.center.x;
       const cz = col.kind === 'box' ? (col.min.z + col.max.z) * 0.5 : col.center.z;
       const f = ensureFine(cx, cz);

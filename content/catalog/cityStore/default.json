@@ -1,0 +1,7 @@
+{
+  "$schema": "../../schema/city-store.schema.json",
+  "format": "metro-rush/city-store",
+  "version": 1,
+  "id": "default",
+  "walls": {"openSquares": 2048}
+}

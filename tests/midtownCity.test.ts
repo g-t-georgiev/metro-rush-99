@@ -21,7 +21,7 @@ const level = getLevel('midtown');
 const bake = bakeLevel(level, GAME_CONTENT);
 const city = createCitySim(bake);
 const missions = missionsFromLevel(level);
-const buildings = bake.baseColliders.filter((c) => c.kind === 'box' && c.max.y > 3);
+const buildings = bake.walls.list().filter((c) => c.kind === 'box' && c.max.y > 3);
 
 function insideBox(c: StaticCollider, x: number, z: number, pad = 0): boolean {
   if (c.kind !== 'box') return false;

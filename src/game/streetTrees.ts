@@ -42,7 +42,7 @@ export function inBox(grid: BoxGrid, x: number, z: number, pad: number): boolean
 
 /** The boxes that street dressing keeps clear of. */
 export const wallGrid = (bake: CityBake): BoxGrid =>
-  new BoxGrid(bake.baseColliders.filter((c): c is StaticBoxCollider => c.kind === 'box' && c.max.y > 2.5), WALL_PAD_M);
+  new BoxGrid(bake.walls.list().filter((c): c is StaticBoxCollider => c.kind === 'box' && c.max.y > 2.5), WALL_PAD_M);
 
 /**
  * Trees along one side of every street with a sidewalk: none on a road, in

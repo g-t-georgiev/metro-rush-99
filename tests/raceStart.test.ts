@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { createRng } from '@metro/content';
-import type { StaticCollider } from '@metro/sim/engine/physics';
+import { SpatialHashGrid, type StaticCollider } from '@metro/sim/engine/physics';
 import { runSteps } from '@metro/sim/engine/steps';
 import { createCitySim } from '@metro/sim/game/citySim';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
@@ -51,20 +51,20 @@ for (const id of ['midtown', 'chicago']) {
 
     test('closing and opening the streets leaves the walls as if put up anew, in the same order', () => {
       const city = createCitySim(bake);
-      const fresh = createCitySim(bake);
+      const fresh = new SpatialHashGrid(bake.walls.cellSize);
       const rng = createRng(3);
       const spots = [...bake.circuitColliders.slice(0, 40).map((c) => [c.min.x, c.min.z]), ...Array.from({ length: 200 }, () => [rng() * 3000 - 1500, rng() * 3000 - 1500])];
       const same = () => spots.every(([x, z]) => {
         const [a, b]: StaticCollider[][] = [[], []];
         city.spatialGrid.queryRadius(x, z, 30, a);
-        fresh.spatialGrid.queryRadius(x, z, 30, b);
-        return a.length === b.length && a.every((c, i) => c === b[i]);
+        fresh.queryRadius(x, z, 30, b);
+        return a.length === b.length && Bun.deepEquals(a, b, true);
       });
-      const whole = [...fresh.staticColliders];
+      const whole = bake.walls.list();
       for (const closed of [true, false, true, false]) {
         city.setCircuitMode(closed);
-        fresh.spatialGrid.build(closed ? [...whole, ...bake.circuitColliders] : whole);
-        expect([closed, same(), city.staticColliders.length]).toEqual([closed, true, whole.length + (closed ? bake.circuitColliders.length : 0)]);
+        fresh.build(closed ? [...whole, ...bake.circuitColliders] : whole);
+        expect([closed, same(), city.allWalls().length]).toEqual([closed, true, whole.length + (closed ? bake.circuitColliders.length : 0)]);
       }
     });
   });

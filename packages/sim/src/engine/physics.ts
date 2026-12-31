@@ -153,29 +153,50 @@ const BLOCK_CELLS = 4;
 const BLOCK_FAR = 2048;
 const MOST_BLOCKS = 1024;
 
+/** One square of the grid: what stands in it, and beside each its number, to mark the ones a query has already taken. */
+export interface GridCell {
+  walls: StaticCollider[];
+  ids: number[];
+}
+
 export class SpatialHashGrid {
   private readonly cellSize: number;
-  private readonly cells = new Map<number, StaticCollider[]>();
-  /** Beside each cell: its colliders' numbers, to mark the ones a query has already taken. */
-  private readonly cellIds = new Map<number, number[]>();
+  private readonly cells = new Map<number, GridCell>();
   private readonly ids = new Map<StaticCollider, number>();
   /** What `near` gave for each block of cells asked about, until the grid changes. */
   private readonly blocks = new Map<number, readonly StaticCollider[]>();
   private takenAt = new Uint32Array(0);
   private queryNo = 0;
+  /** The number of the first one put in. */
+  protected firstId = 0;
 
   constructor(cellSize = 32) {
     this.cellSize = cellSize;
   }
 
   public clear(): void {
-    this.blocks.clear();
+    this.changed();
     this.cells.clear();
-    this.cellIds.clear();
     this.ids.clear();
   }
 
-  private getBoundsXZ(col: StaticCollider): { minX: number; maxX: number; minZ: number; maxZ: number } {
+  /** What stands in a square; nothing for one where nothing was put. */
+  protected cell(_ix: number, _iz: number, key: number): GridCell | undefined {
+    return this.cells.get(key);
+  }
+
+  /** What was put together from the squares does not hold any more. */
+  protected changed(): void {
+    this.blocks.clear();
+  }
+
+  /** The squares that a collider stands in, first and last ones. */
+  public static cellsOf(col: StaticCollider, cellSize: number): { ix0: number; ix1: number; iz0: number; iz1: number } {
+    const b = SpatialHashGrid.getBoundsXZ(col);
+    return { ix0: Math.floor(b.minX / cellSize), ix1: Math.floor(b.maxX / cellSize), iz0: Math.floor(b.minZ / cellSize), iz1: Math.floor(b.maxZ / cellSize) };
+  }
+
+  private static getBoundsXZ(col: StaticCollider): { minX: number; maxX: number; minZ: number; maxZ: number } {
     if (col.kind === 'box') {
       const t = col.turn;
       if (!t) return { minX: col.min.x, maxX: col.max.x, minZ: col.min.z, maxZ: col.max.z };
@@ -195,41 +216,33 @@ export class SpatialHashGrid {
   }
 
   public insert(col: StaticCollider): void {
-    this.blocks.clear();
-    const b = this.getBoundsXZ(col);
-    const ix0 = Math.floor(b.minX / this.cellSize);
-    const ix1 = Math.floor(b.maxX / this.cellSize);
-    const iz0 = Math.floor(b.minZ / this.cellSize);
-    const iz1 = Math.floor(b.maxZ / this.cellSize);
+    this.changed();
+    const { ix0, ix1, iz0, iz1 } = SpatialHashGrid.cellsOf(col, this.cellSize);
     let id = this.ids.get(col);
-    if (id === undefined) this.ids.set(col, (id = this.ids.size));
+    if (id === undefined) this.ids.set(col, (id = this.firstId + this.ids.size));
 
     for (let ix = ix0; ix <= ix1; ix++) {
       for (let iz = iz0; iz <= iz1; iz++) {
         const key = cellKey(ix, iz);
         let bucket = this.cells.get(key);
-        if (!bucket) {
-          bucket = [];
-          this.cells.set(key, bucket);
-          this.cellIds.set(key, []);
-        }
-        bucket.push(col);
-        this.cellIds.get(key)!.push(id);
+        if (!bucket) this.cells.set(key, (bucket = { walls: [], ids: [] }));
+        bucket.walls.push(col);
+        bucket.ids.push(id);
       }
     }
   }
 
   /** Takes out the colliders put in last, which leaves the grid as it was before them. */
   public removeLast(colliders: readonly StaticCollider[]): void {
-    this.blocks.clear();
+    this.changed();
     for (let i = colliders.length - 1; i >= 0; i--) {
       const col = colliders[i];
-      const b = this.getBoundsXZ(col);
-      for (let ix = Math.floor(b.minX / this.cellSize); ix <= Math.floor(b.maxX / this.cellSize); ix++) {
-        for (let iz = Math.floor(b.minZ / this.cellSize); iz <= Math.floor(b.maxZ / this.cellSize); iz++) {
-          const key = cellKey(ix, iz);
-          this.cells.get(key)!.pop();
-          this.cellIds.get(key)!.pop();
+      const { ix0, ix1, iz0, iz1 } = SpatialHashGrid.cellsOf(col, this.cellSize);
+      for (let ix = ix0; ix <= ix1; ix++) {
+        for (let iz = iz0; iz <= iz1; iz++) {
+          const bucket = this.cells.get(cellKey(ix, iz))!;
+          bucket.walls.pop();
+          bucket.ids.pop();
         }
       }
       this.ids.delete(col);
@@ -249,7 +262,7 @@ export class SpatialHashGrid {
     const iz = Math.floor((z - radius) / this.cellSize);
     const nx = Math.floor((x + radius) / this.cellSize) - ix;
     const nz = Math.floor((z + radius) / this.cellSize) - iz;
-    if (nx === 0 && nz === 0) return this.cells.get(cellKey(ix, iz)) ?? NO_COLLIDERS;
+    if (nx === 0 && nz === 0) return this.cell(ix, iz, cellKey(ix, iz))?.walls ?? NO_COLLIDERS;
     if (nx >= BLOCK_CELLS || nz >= BLOCK_CELLS || Math.abs(ix) >= BLOCK_FAR || Math.abs(iz) >= BLOCK_FAR) return this.queryRadius(x, z, radius, out);
     const key = (((ix + BLOCK_FAR) * 2 * BLOCK_FAR + iz + BLOCK_FAR) * BLOCK_CELLS + nx) * BLOCK_CELLS + nz;
     let block = this.blocks.get(key);
@@ -269,29 +282,29 @@ export class SpatialHashGrid {
     const iz1 = Math.floor((z + radius) / this.cellSize);
 
     if (ix0 === ix1 && iz0 === iz1) {
-      const bucket = this.cells.get(cellKey(ix0, iz0));
-      if (bucket) {
-        for (let i = 0; i < bucket.length; i++) out.push(bucket[i]);
+      const only = this.cell(ix0, iz0, cellKey(ix0, iz0));
+      if (only) {
+        for (let i = 0; i < only.walls.length; i++) out.push(only.walls[i]);
       }
       return out;
     }
 
-    if (this.takenAt.length < this.ids.size || this.queryNo === 0xffffffff) {
-      this.takenAt = new Uint32Array(this.ids.size);
+    const count = this.firstId + this.ids.size;
+    if (this.takenAt.length < count || this.queryNo === 0xffffffff) {
+      this.takenAt = new Uint32Array(count);
       this.queryNo = 0;
     }
     const { takenAt } = this;
     const queryNo = ++this.queryNo;
     for (let ix = ix0; ix <= ix1; ix++) {
       for (let iz = iz0; iz <= iz1; iz++) {
-        const key = cellKey(ix, iz);
-        const bucket = this.cells.get(key);
+        const bucket = this.cell(ix, iz, cellKey(ix, iz));
         if (!bucket) continue;
-        const ids = this.cellIds.get(key)!;
-        for (let i = 0; i < bucket.length; i++) {
+        const { walls, ids } = bucket;
+        for (let i = 0; i < walls.length; i++) {
           if (takenAt[ids[i]] === queryNo) continue;
           takenAt[ids[i]] = queryNo;
-          out.push(bucket[i]);
+          out.push(walls[i]);
         }
       }
     }

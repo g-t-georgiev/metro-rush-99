@@ -1,3 +1,4 @@
+import { PackedWalls } from '@metro/sim/engine/packedWalls';
 import { describe, expect, test } from 'bun:test';
 import { createRng } from '@metro/content';
 import { auditLevelGeometry, levelWarnings } from '../src/editor/levelWarnings';
@@ -48,7 +49,7 @@ describe('the editor still finds what is wrong in a whole city', () => {
   test('every rail with no collider', () => {
     const { bake } = open(copy());
     expect(auditLevelGeometry(bake!, 1800).missingRailColliders).toBe(0);
-    const bare = { ...bake!, baseColliders: bake!.baseColliders.filter((c) => c.kind !== 'box') };
+    const bare = { ...bake!, walls: PackedWalls.of(bake!.walls.list().filter((c) => c.kind !== 'box'), new Set(), bake!.walls.cellSize) };
     expect(auditLevelGeometry(bare, 1800).missingRailColliders).toBeGreaterThan(1000);
   });
 });

@@ -336,10 +336,10 @@ export function auditLevelGeometry(bake: CityBake, halfExtent: number): LevelGeo
     }
   }
 
-  // Rail parity check against solid box colliders in `bake.baseColliders`.
+  // Rail parity check against solid box colliders in `bake.walls.list()`.
   const centreOf = (c: { min: { x: number; z: number }; max: { x: number; z: number } }) => ({ x: (c.min.x + c.max.x) * 0.5, z: (c.min.z + c.max.z) * 0.5 });
   const boxes = new PlaceIndex(
-    bake.baseColliders.filter((c) => c.kind === 'box'),
+    bake.walls.list().filter((c) => c.kind === 'box'),
     (c) => lineBounds(centreOf(c).x, centreOf(c).z, centreOf(c).x, centreOf(c).z),
   );
   let missingRailColliders = 0;
