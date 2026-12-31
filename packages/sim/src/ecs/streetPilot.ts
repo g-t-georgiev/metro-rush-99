@@ -86,6 +86,7 @@ export class StreetPilot {
   private city: CitySim | null = null;
 
   public beginStep(): void {
+    this.pilot.beginStep();
     const { job } = this;
     if (!job) return;
     if (job.ribbon) {
@@ -97,7 +98,7 @@ export class StreetPilot {
   }
 
   /** One step along its line; false where it has none, or is too far off it. */
-  public drive(world: ECSWorld, city: CitySim, id: EntityId, brain: RoamerBrainComponent, kin: KinematicBodyComponent, steer: SteeringComponent, pace: StreetPace, cars: CarsAbout, round: LineOrders['round'], heed: LineOrders['heed'], dt: number): boolean {
+  public drive(world: ECSWorld, city: CitySim, id: EntityId, brain: RoamerBrainComponent, kin: KinematicBodyComponent, steer: SteeringComponent, pace: StreetPace, cars: CarsAbout, round: LineOrders['round'], heed: LineOrders['heed'], looksAhead: boolean, dt: number): boolean {
     const { body } = kin;
     const { x, z } = body.position;
     const line = this.lineFor(city, id, brain, x, z);
@@ -122,6 +123,7 @@ export class StreetPilot {
       aggression: pace.aggression,
       round,
       heed,
+      looksAhead,
     }, dt);
     return true;
   }

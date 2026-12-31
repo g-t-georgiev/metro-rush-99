@@ -46,6 +46,27 @@ export function aimOnLine(ribbon: TrackRibbon, at: Readonly<RibbonProjection>, a
   return wa > a.rightBoundM - DEFAULT_MARGIN_M || wa < DEFAULT_MARGIN_M - a.leftBoundM || wb > b.rightBoundM - DEFAULT_MARGIN_M || wb < DEFAULT_MARGIN_M - b.leftBoundM;
 }
 
+/** Points along the line as `aimOnLine` gives them, for one who asks for them further and further on: it goes on from the last one. */
+export function alongLine(ribbon: TrackRibbon, at: Readonly<RibbonProjection>, offLineM: number): (aheadM: number, out: { x: number; z: number }) => boolean {
+  const { samples, closed } = ribbon;
+  const cursor = { ...at };
+  let fromM = 0;
+  return (aheadM, out) => {
+    if (aheadM < fromM) {
+      Object.assign(cursor, at);
+      fromM = 0;
+    }
+    for (;;) {
+      const toNextM = samples[cursor.sampleIndex].s + samples[cursor.sampleIndex].segLenM - cursor.s;
+      if (aheadM - fromM <= toNextM || (!closed && cursor.sampleIndex >= samples.length - 1)) break;
+      cursor.sampleIndex = (cursor.sampleIndex + 1) % samples.length;
+      cursor.s = samples[cursor.sampleIndex].s;
+      fromM += toNextM;
+    }
+    return aimOnLine(ribbon, cursor, aheadM - fromM, offLineM, false, out);
+  };
+}
+
 /** The speed the profile allows where the car will be once its driver has reacted. */
 export function lineSpeed(ribbon: TrackRibbon, profile: TrackSpeedProfile, at: Readonly<RibbonProjection>, speedMs: number): number {
   const { samples, closed } = ribbon;
