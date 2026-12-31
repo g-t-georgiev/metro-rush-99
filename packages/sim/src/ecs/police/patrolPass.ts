@@ -7,7 +7,7 @@ import { type CarFootprint, followSpeedLimit, type SignalLight, type TrafficObst
 import { vehicleHeading } from '../../sim/aiDriver';
 import { minTurnRadiusFor } from '../agentSystems';
 import type { KinematicBodyComponent, PoliceBrainComponent, SteeringComponent } from '../components';
-import { type DriverOnRoad, drivesInto, freeBehind, leftsOf, notPast, PASS_AIM_M, planPass, rightsOf, roadFree, swingSpeed } from '../traffic/wayPast';
+import { BACK_ROOM_M, type DriverOnRoad, drivesInto, freeBehind, leftsOf, notPast, PASS_AIM_M, planPass, rightsOf, roadFree, swingSpeed } from '../traffic/wayPast';
 
 const { swerve: SWERVE, gap: GAP } = DEFAULT_TRAFFIC_PROFILE;
 /** Slower than this, m/s, the player stands. */
@@ -34,6 +34,8 @@ export interface PatrolRoad {
   uz: number;
   lane: number;
   light: SignalLight;
+  /** Whether it is still green once a car that sets off now is at the line. */
+  staysGreen: boolean;
   /** To the stop line, and to the middle of the junction, m. */
   toStopM: number;
   toJunctionM: number;
@@ -74,13 +76,18 @@ export class PatrolPass {
       p.heldSec = 0;
       return null;
     }
+    const stands = flatLength(kin.body.velocity.x, kin.body.velocity.z) < STANDS_MS;
     // One who only waits at the light, or in the queue for it, holds nobody up.
     const rest = others.filter((o) => o !== self);
-    if (waitsItsTurn(car.x, car.z, car.y, ux, uz, road.toStopM - ((car.x - me.self.x) * ux + (car.z - me.self.z) * uz), road.light, rest)) return null;
-    if (flatLength(kin.body.velocity.x, kin.body.velocity.z) < STANDS_MS) p.heldSec += dt;
+    if (waitsItsTurn(car.x, car.z, car.y, ux, uz, road.toStopM - ((car.x - me.self.x) * ux + (car.z - me.self.z) * uz), road.light, rest)) {
+      // As for other drivers, some of the wait at red counts, or a car left standing at a light would hold it for several greens.
+      if (stands && p.heldSec < SWERVE.fedUpSec - SWERVE.afterGreenSec) p.heldSec += dt;
+      return null;
+    }
+    if (stands) p.heldSec += dt;
     if (p.heldSec < SWERVE.afterPlayerSec || kin.reverseSec > 0) return null;
-    // Whoever has waited long enough may be back in its lane only in the junction, on green.
-    const roomM = road.light === 'green' && p.heldSec >= SWERVE.fedUpSec ? road.toJunctionM : road.toStopM;
+    // Whoever has waited long enough may end in the junction, on green: past the car by its middle, where there is no lane to be back in yet.
+    const roomM = road.staysGreen && p.heldSec >= SWERVE.fedUpSec ? road.toJunctionM + BACK_ROOM_M : road.toStopM;
     const outM = Math.min(SWERVE.offsetM, road.lane + road.edge.halfWidth / 2);
     const ways = [...rightsOf(me, car, SWERVE), ...(p.heldSec >= SWERVE.afterGreenSec ? leftsOf(me, car, outM, SWERVE) : [])].filter((to) => roadFree(me, car, to, roomM, rest, SWERVE));
     if (ways.length === 0) return null;

@@ -33,7 +33,7 @@ const WIDER_M = [0, 1, 2];
 /** It tries backing by steps of this, m. */
 const BACK_STEP_M = 1;
 /** Room a driver wants in its own lane past the car it goes round, m, and the time it takes to get back there. */
-const BACK_ROOM_M = 8;
+export const BACK_ROOM_M = 8;
 const RETURN_SEC = 1.3;
 /** How fast it takes somebody coming the other way to be, m/s, and how long before they are there it lets those behind go first. */
 const ONCOMING_MS = 14;
