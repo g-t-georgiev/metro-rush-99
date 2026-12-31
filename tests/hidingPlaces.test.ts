@@ -104,8 +104,8 @@ describe('police who hunt', () => {
 
   describe('look into dead ends, and come out again', () => {
     const { headStartSec, deadEnd } = policeTuningFor('hard').hunt;
-    // Where the cops happen to be decides how soon they come by a dead end, so not one hunt alone.
-    const starts = [0, 1, 3, 5];
+    // Where the cops happen to be decides how soon they come by a dead end, so and it takes a few hunts to tell.
+    const starts = [0, 1, 2, 3, 4, 5, 6, 7];
     const looks: number[] = [];
 
     for (const afterSec of starts) {
