@@ -193,6 +193,40 @@ export function createWheelMesh(
   return b.build();
 }
 
+/**
+ * `createWheelMesh` for far away, with under a third of its triangles: only what shows of
+ * that one, facing the same way. Its tread, brake and dish face inward, so one looks through
+ * the near side at the far one's: change that in both, or cars change as they come near.
+ */
+export function createPlainWheelMesh(radius: number, width: number): MeshData {
+  const b = createBuilder();
+  const segs = 16;
+  const hw = width * 0.5;
+  const { lip, dish } = RIM_SPECS.alloy;
+  // Brake disc, caliper and hub cap, as they run together.
+  const brake: RGB = [0.61, 0.49, 0.46];
+  const at = (x: number, r: number, i: number) => {
+    const a = (i / segs) * Math.PI * 2;
+    return { x: x * hw, y: Math.cos(a) * r * radius, z: Math.sin(a) * r * radius };
+  };
+  for (let i = 0; i < segs; i++) {
+    const out = at(0, 1 / radius, i + 0.5);
+    b.addQuad(at(-0.82, 1, i), at(0.82, 1, i), at(0.82, 1, i + 1), at(-0.82, 1, i + 1), out, [0.13, 0.14, 0.165]);
+    b.addQuad(at(0.74, 0.57, i), at(-0.74, 0.57, i), at(-0.74, 0.57, i + 1), at(0.74, 0.57, i + 1), { x: 0, y: -out.y, z: -out.z }, [0.15, 0.16, 0.19]);
+    for (const side of [1, -1]) {
+      const [p, q] = side > 0 ? [i, i + 1] : [i + 1, i];
+      const ring = (x0: number, r0: number, x1: number, r1: number, nx: number, nr: number, color: RGB) =>
+        b.addQuad(at(side * x0, r0, p), at(side * x1, r1, p), at(side * x1, r1, q), at(side * x0, r0, q), { x: side * nx, y: out.y * nr, z: out.z * nr }, color);
+      ring(0.98, 0.955, 0.82, 1, 0.65, 0.76, [0.14, 0.15, 0.18]);
+      ring(0.9, 0.66, 0.98, 0.955, 1, 0, [0.12, 0.13, 0.15]);
+      ring(0.74, 0.57, 0.9, 0.66, 0.78, -0.62, lip);
+      ring(0.54, 0.57, 0.54, 0.46, 1, 0, dish);
+      b.addTri({ x: side * 0.54 * hw, y: 0, z: 0 }, at(side * 0.54, 0.46, q), at(side * 0.54, 0.46, p), { x: side, y: 0, z: 0 }, brake);
+    }
+  }
+  return b.build();
+}
+
 /** Where a car's wheels are drawn, relative to its body origin (`wheelLayoutOf`). */
 export interface WheelLayout {
   trackX: number;

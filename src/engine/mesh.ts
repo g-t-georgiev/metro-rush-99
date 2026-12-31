@@ -13,6 +13,8 @@ export interface MeshData {
   indices: Uint16Array;
   /** On a car with its four wheels baked in: the indices of each, at the end. */
   wheelIndices?: number;
+  /** A simpler one of the same thing, for when it is far away. */
+  far?: MeshData;
   boundingRadius: number;
 }
 
@@ -855,6 +857,7 @@ export {
   createArcadeCarBodyMesh,
   createCockpitDashMesh,
   createVehicleBodyMesh,
+  createPlainWheelMesh,
   createWheelMesh,
 } from './vehicleMesh';
 export type { RimFinish, RimSpokeCount, WheelLayout } from './vehicleMesh';

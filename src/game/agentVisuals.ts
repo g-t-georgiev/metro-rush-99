@@ -4,7 +4,7 @@ import type { PedestrianBrainComponent } from '@metro/sim/ecs/components';
 import { EngineSoundComponent, PedestrianBodyComponent, RenderableComponent, ShadowCasterComponent } from '../ecs/presentationComponents';
 import type { PedestrianLook } from '@metro/sim/game/content/population';
 import { mat4, vec3 } from '@metro/sim/engine/math';
-import { createVehicleBodyMesh, createWheelMesh, MeshData, mergeMeshes, wheelLayoutOf } from '../engine/mesh';
+import { createPlainWheelMesh, createVehicleBodyMesh, createWheelMesh, MeshData, mergeMeshes, wheelLayoutOf } from '../engine/mesh';
 import { AgentPhysicsBody } from '@metro/sim/engine/physics';
 import type { GPUMesh, RenderItem } from '../engine/renderer';
 import type { AgentDresser, AgentVehicleLook } from '@metro/sim/game/prefabs';
@@ -26,24 +26,28 @@ export function neutralTrafficPaintColor(spec: VehicleArchetypeSpec): [number, n
 /**
  * One-draw mesh for an AI car: its body plus four wheels where the player's
  * car carries them at rest (AI cars ride at `restRideHeight`, wheels touching
- * the ground). The wheels don't spin or steer; AI cars are seen from a distance.
+ * the ground). The wheels don't spin or steer; AI cars are seen from a distance,
+ * and from further off with plain wheels (`far`).
  */
 export function createAgentVehicleMesh(
   spec: VehicleArchetypeSpec,
   primaryColor: [number, number, number] = spec.primaryColor,
 ): MeshData {
-  const wheel = createWheelMesh(spec.wheelRadius, spec.wheelWidth);
   const at = wheelLayoutOf(spec);
-  const wheelAt = (x: number, z: number) => ({ mesh: wheel, offset: { x, y: at.centerY, z }, flipY: x < 0 });
-  const mesh = mergeMeshes([
-    { mesh: createVehicleBodyMesh(spec.bodyStyle, primaryColor, at), offset: { x: 0, y: 0, z: 0 } },
-    wheelAt(-at.trackX, at.frontZ),
-    wheelAt(at.trackX, at.frontZ),
-    wheelAt(-at.trackX, at.rearZ),
-    wheelAt(at.trackX, at.rearZ),
-  ]);
-  // The wheels stay last, in this order: a wreck is drawn without one of them.
-  return { ...mesh, wheelIndices: wheel.indices.length };
+  const body = createVehicleBodyMesh(spec.bodyStyle, primaryColor, at);
+  const withWheels = (wheel: MeshData): MeshData => {
+    const wheelAt = (x: number, z: number) => ({ mesh: wheel, offset: { x, y: at.centerY, z }, flipY: x < 0 });
+    const mesh = mergeMeshes([
+      { mesh: body, offset: { x: 0, y: 0, z: 0 } },
+      wheelAt(-at.trackX, at.frontZ),
+      wheelAt(at.trackX, at.frontZ),
+      wheelAt(-at.trackX, at.rearZ),
+      wheelAt(at.trackX, at.rearZ),
+    ]);
+    // The wheels stay last, in this order: a wreck is drawn without one of them.
+    return { ...mesh, wheelIndices: wheel.indices.length };
+  };
+  return { ...withWheels(createWheelMesh(spec.wheelRadius, spec.wheelWidth)), far: withWheels(createPlainWheelMesh(spec.wheelRadius, spec.wheelWidth)) };
 }
 
 export interface AgentLookAssets {
