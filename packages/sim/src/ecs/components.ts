@@ -263,6 +263,8 @@ export class TrafficBrainComponent extends Component {
   public swerveTimer = 0;
   /** Where it drives meanwhile, m right of the middle of the road. */
   public swerveToM = 0;
+  /** Swung out for the player's standing car from afar: back in its lane as soon as it is past. */
+  public passesAhead = false;
   /** The player's standing car is right in the way it steers: it stops. */
   public noseShut = false;
   /** Seconds left of pulling onto the shoulder/curb apron to give way to the player. */

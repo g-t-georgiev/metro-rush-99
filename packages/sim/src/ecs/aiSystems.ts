@@ -91,7 +91,7 @@ import { waitsAtJunction } from '../game/stopAtLight';
 import { pickNextNode, signedTurn, type TurningCar, wayCost } from '../game/trafficRouting';
 import { TripPlanner } from './traffic/tripPlanner';
 import { minTurnRadiusFor } from './agentSystems';
-import { type DriverOnRoad, drivesInto, freeBehind, leftsOf, notPast, planPass, PASS_AIM_M, rightsOf, roadFree, swingSpeed } from './traffic/wayPast';
+import { type DriverOnRoad, drivesInto, freeBehind, isPast, leftsOf, notPast, passBehindMs, planPass, PASS_AIM_M, rightsOf, roadFree, swingSpeed } from './traffic/wayPast';
 import { sharpTurnLeadM } from '../game/sharpTurn';
 
 export { RivalRaceSystem } from './rivals/rivalRaceSystem';
@@ -551,10 +551,10 @@ export class TrafficAISystem extends System {
   }
 
   /** The cars that stand within reach of a driver, the player's among them. */
-  private standingNear(self: Readonly<TrafficObstacle>, player: Readonly<CarFootprint>): CarFootprint[] {
+  private standingNear(self: Readonly<TrafficObstacle>, player: Readonly<CarFootprint>, reachM = STANDING_NEAR_M): CarFootprint[] {
     const near: CarFootprint[] = [player as CarFootprint];
     for (const o of this.obstacles) {
-      if (o === self || (o.speedMs ?? 0) > STANDING_MS || flatLength(o.x - self.x, o.z - self.z) > STANDING_NEAR_M) continue;
+      if (o === self || (o.speedMs ?? 0) > STANDING_MS || flatLength(o.x - self.x, o.z - self.z) > reachM) continue;
       near.push({ x: o.x, y: o.y ?? 0, z: o.z, headingRad: o.headingRad, halfWidth: o.halfWidth ?? 1, halfLength: o.halfLength ?? 2.2 });
     }
     return near;
@@ -562,6 +562,26 @@ export class TrafficAISystem extends System {
 
   /** Who went out last to the left of the player's standing car, and which way they were going. */
   private pullingOut: { id: number; dirX: number; dirZ: number } | null = null;
+
+  /** For how long the player's car has been standing, s. */
+  private playerStoodSec = 0;
+
+  /**
+   * The way past the player's standing car for a driver who still drives up to it: how far right of the road's middle,
+   * and in how many seconds they are beside it. Null while none is free, or there is somebody in between.
+   */
+  private wayPastAhead(me: DriverOnRoad, player: Readonly<CarFootprint>, self: Readonly<TrafficObstacle>, farM: number, speedMs: number, outM: number, roomM: number, mayPullOut: boolean, swerve: TrafficProfile['swerve']): { lateral: number; inSec: number } | null {
+    const next = standingAhead(self, me.dirX, me.dirZ, farM, this.obstacles);
+    if (next) return null;
+    const inSec = farM / Math.max(speedMs, STANDING_MS);
+    const others = this.obstacles.filter((o) => o !== self);
+    const later = { ...swerve, durationSec: swerve.durationSec + inSec };
+    const ways = rightsOf(me, player, swerve).filter((to) => to - me.lane < IN_LANE_M || roadFree(me, player, to, roomM, others, later));
+    if (mayPullOut) ways.push(...leftsOf(me, player, outM, swerve).filter((to) => roadFree(me, player, to, roomM, others, later)));
+    const driveM = farM + PASS_AIM_M * 3;
+    const way = ways.length > 0 ? planPass(me, ways, this.standingNear(self, player, driveM), 0, driveM) : null;
+    return way && { lateral: way.lateral, inSec };
+  }
 
   /** Whether nobody who comes the other way is on the way round the player's car already. */
   private mayPullOut(world: ECSWorld, id: number, ux: number, uz: number): boolean {
@@ -712,6 +732,7 @@ export class TrafficAISystem extends System {
     }
 
     collectObstacles(world, this.obstacles, this.obstacleOf, this.obstaclePool);
+    this.playerStoodSec = flatLength(player.velocity.x, player.velocity.z) < STANDING_MS ? this.playerStoodSec + ctx.dt : 0;
     const impacts = world.events.read(AgentImpactEvent);
     const honks = world.events.read(HonkEvent);
     const playerHonked = honks.some((h) => h.entity === -1);
@@ -1188,6 +1209,22 @@ export class TrafficAISystem extends System {
         }
       }
 
+      // Seen in time, one that has stood for a while is passed without stopping behind it first.
+      if (mayGoRound && playerStands && this.playerStoodSec >= profile.swerve.aheadSec && blockedBy === null && brain.swerveTimer === 0 && brain.yieldTimer === 0 && !waitingForBridge && kin.reverseSec === 0) {
+        const farM = pdx * segUx + pdz * segUz;
+        const inLane = farM > 0 && farM < profile.swerve.aheadM && Math.abs(pdy) < SAME_LEVEL_M && blockedAhead({ ...me.self, headingRad: Math.atan2(-segUx, -segUz) }, playerFootprint, profile.swerve.aheadM) !== null;
+        if (inLane && !waitsItsTurn(player.position.x, player.position.z, player.position.y, sx, sz, toStop - farM, light, this.obstacles)) {
+          const way = this.wayPastAhead(me, playerFootprint, selfObs, farM, Math.min(speedNow, passMs), overM, toStop, this.mayPullOut(world, id, segUx, segUz), profile.swerve);
+          if (way) {
+            brain.swerveTimer = profile.swerve.durationSec + way.inSec;
+            brain.swerveToM = way.lateral;
+            brain.passesAhead = true;
+            brain.stuckSec = 0;
+            if (way.lateral < route.laneOffset) this.pullingOut = { id, dirX: segUx, dirZ: segUz };
+          }
+        }
+      }
+
       // Continuous pure-pursuit point along the road lane centerline so cars never cut across curbs or wander out of lane.
       const along = (body.position.x - curNode.x) * segUx + (body.position.z - curNode.z) * segUz;
       const maxCarrot = Math.min(18, Math.max(7.5, (edge?.halfWidth ?? 10) * 1.4));
@@ -1195,7 +1232,9 @@ export class TrafficAISystem extends System {
       // Back in lane for the junction.
       // Not before it is past the player's car, though, or it would cut back into it.
       if (brain.swerveTimer > 0 && playerStands && notPast(me, playerFootprint)) brain.swerveTimer = Math.max(brain.swerveTimer, 2 * dt);
+      else if (brain.passesAhead && isPast(me, playerFootprint)) brain.swerveTimer = 0;
       else if (distToCentre < SWERVE_END_M && brain.swerveToM < route.laneOffset) brain.swerveTimer = 0;
+      if (brain.swerveTimer === 0) brain.passesAhead = false;
       // A driver making way signals first and only then moves over.
       const over = brain.yieldWait > 0 ? 0 : brain.yieldOffset;
       const isPullingOut = brain.swerveTimer > 0 || Math.abs(over) > 0.05;
@@ -1218,6 +1257,7 @@ export class TrafficAISystem extends System {
         const pass = Math.min(
           signalSpeedLimit(light, toJunction, postedCruise, stopM, speedNow),
           playerStands && notPast(me, playerFootprint) ? Math.min(passMs, swingSpeed(me.circleM)) : passMs,
+          passBehindMs(me, lateral, this.obstacles, profile.turning),
           peopleLimit,
         );
         steer.seek(

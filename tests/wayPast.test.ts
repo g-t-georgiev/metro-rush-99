@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
-import { type DriverOnRoad, carsTouch, drivesInto, freeBehind, getsBy, leftsOf, planPass, rightsOf, roadFree } from '@metro/sim/ecs/traffic/wayPast';
+import { type DriverOnRoad, carsTouch, drivesInto, freeBehind, getsBy, isPast, leftsOf, passBehindMs, planPass, rightsOf, roadFree } from '@metro/sim/ecs/traffic/wayPast';
 import { DEFAULT_TRAFFIC_PROFILE } from '@metro/sim/game/content/trafficProfiles';
 import type { CarFootprint, TrafficObstacle } from '@metro/sim/game/trafficRules';
 
-const { swerve } = DEFAULT_TRAFFIC_PROFILE;
+const { swerve, turning } = DEFAULT_TRAFFIC_PROFILE;
 const LANE = 3;
 /** Driving to -z, so right is +x. */
 const driver = (z = 0, halfRoad = 7): DriverOnRoad => ({ self: car(LANE, z), dirX: 0, dirZ: -1, from: LANE, lane: LANE, halfRoad, circleM: 4.4 });
@@ -63,4 +63,21 @@ test('a driver sees when the next metres end in the other car', () => {
   expect(drivesInto(self, LANE, -20, circleM, car(LANE, -5.5), 2.4)).toBe(true);
   expect(drivesInto(self, LANE, -20, circleM, car(LANE, -9), 2.4)).toBe(false);
   expect(drivesInto(self, LANE, -20, circleM, car(0, -5.5), 2.4)).toBe(false);
+});
+
+test('on its way past, a driver minds those who go past before it, not who stands elsewhere or comes the other way', () => {
+  const lateral = -2;
+  const behind = (o: TrafficObstacle): number => passBehindMs(driver(), lateral, [o], turning);
+  expect(behind(seen(-2, -8, 0, 0))).toBeLessThan(5);
+  expect(behind(seen(-2, -5, 0, 0))).toBe(0);
+  expect(behind(seen(-2, -8, 0, 7))).toBeGreaterThan(behind(seen(-2, -8, 0, 0)));
+  // One that brakes hard is still not run into.
+  expect(behind(seen(-2, -6, 0, 7))).toBeLessThan(7);
+  for (const o of [seen(LANE, -8, 0, 0), seen(-2, 8, 0, 0), seen(-2, -8, Math.PI, 7), seen(-2, -8, 0, 0, true)]) expect(behind(o)).toBe(Infinity);
+});
+
+test('a driver is past a car once its own tail is', () => {
+  expect(isPast(driver(-3), car(LANE, 0))).toBe(false);
+  expect(isPast(driver(-5), car(LANE, 0))).toBe(true);
+  expect(isPast(driver(20), car(LANE, 0))).toBe(false);
 });

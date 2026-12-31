@@ -652,7 +652,9 @@ skill says something else, these rules win:
   How a driver gets past the player's standing car is `ecs/traffic/wayPast.ts`: on its right where the road has room (at once
   if that is still its own lane), else on the left. It drives the way in its head first, on the circle the car really turns, and
   backs a little if it is too near to swing out; `roadFree` minds only cars that move, as those that stand are in the way or
-  not. Of two who come from both sides the one who has waited longest goes first. No driver may ever push that car: whatever it
+  not. Of two who come from both sides the one who has waited longest goes first. Seen in time (`wayPastAhead`, once
+  the car has stood for `swerve.aheadSec`, from `swerve.aheadM` on), it is passed without stopping behind it first, and the driver is back in its lane as soon as
+  its tail is clear; on the way past everybody minds who goes past before them (`passBehindMs`). No driver may ever push that car: whatever it
   steers for, `drivesInto` stops it short.
   Parked cars are traffic entities with a `ParkedCarComponent`, more than the usual number: `ParkedCarSystem`
   (`ecs/traffic/parkedCarSystem.ts`) puts them on the places of `game/curbSpots.ts` round the player, out of sight, and has
