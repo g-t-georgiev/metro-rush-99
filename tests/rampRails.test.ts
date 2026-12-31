@@ -32,7 +32,7 @@ for (const id of ['midtown', 'chicago'] as const) {
     const { nodes, edges = [] } = bake.roadGraph;
 
     test('neither they nor a signal post stand in the way from one road through a junction onto the next', () => {
-      const boxes = new BoxGrid(bake.baseColliders.filter((c): c is StaticBoxCollider => c.kind === 'box'), 1);
+      const boxes = new BoxGrid(bake.walls.list().filter((c): c is StaticBoxCollider => c.kind === 'box'), 1);
       const at = { x: 0, z: 0 };
       const blocked = new Set<string>();
       const look = (x: number, z: number, y: number, way: string) => {
@@ -186,7 +186,7 @@ for (const id of ['midtown', 'chicago'] as const) {
     }, 60_000);
 
     test('a rail stands nearly everywhere a car is held at the edge, so that it shows why', () => {
-      const boxes = new BoxGrid(bake.baseColliders.filter((c): c is StaticBoxCollider => c.kind === 'box'), 1);
+      const boxes = new BoxGrid(bake.walls.list().filter((c): c is StaticBoxCollider => c.kind === 'box'), 1);
       const at = { x: 0, z: 0 };
       const rail = (x: number, z: number, y: number) =>
         boxes.near(x, z).some((c) => {
@@ -277,7 +277,7 @@ for (const id of ['midtown', 'chicago'] as const) {
       };
       // A stunt ramp the level places on its own is no part of a road.
       const stunts = getLevel(id).entities.flatMap((e) => (e.kind === 'ramp' ? [e.at] : []));
-      const slabs = bake.baseColliders.filter((c): c is StaticRampCollider => c.kind === 'ramp' && !stunts.some((at) => at[0] === c.center.x && at[2] === c.center.z));
+      const slabs = bake.walls.list().filter((c): c is StaticRampCollider => c.kind === 'ramp' && !stunts.some((at) => at[0] === c.center.x && at[2] === c.center.z));
       const wedges = new Set(bake.deckWedges.map((w) => w.collider));
       const openEnds = bake.elevatedEdgeExits.map((x) => nodes[x.node]);
       const inTheAir: string[] = [];

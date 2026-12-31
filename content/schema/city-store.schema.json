@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "format": {
+      "type": "string",
+      "const": "metro-rush/city-store"
+    },
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+    },
+    "walls": {
+      "type": "object",
+      "properties": {
+        "openSquares": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 9007199254740991,
+          "description": "squares of 36 m of which the walls are open at once, at most; the ones nobody asked for of late are let go"
+        }
+      },
+      "required": [
+        "openSquares"
+      ],
+      "additionalProperties": false,
+      "description": "what cars and people run into"
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "id",
+    "walls"
+  ],
+  "additionalProperties": false,
+  "title": "metro-rush/city-store"
+}

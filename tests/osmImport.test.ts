@@ -215,7 +215,7 @@ describe('a level from OpenStreetMap', () => {
     // The bake's collider matches the footprint: the turned building's far corner is solid.
     const [cx, cz] = rect(-150, -100, 40, 20, Math.PI / 6)[1];
     const inward = { x: cx + (-150 - cx) * 0.1, z: cz + (-100 - cz) * 0.1 };
-    expect(opened.bake!.baseColliders.some((c) => c.kind === 'box' && c.turn && Math.abs(c.turn.cx + 150) < 1 && insideTurned(c, inward.x, inward.z))).toBe(true);
+    expect(opened.bake!.walls.list().some((c) => c.kind === 'box' && c.turn && Math.abs(c.turn.cx + 150) < 1 && insideTurned(c, inward.x, inward.z))).toBe(true);
   });
 
   test('play starts on a street near the middle', () => {

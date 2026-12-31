@@ -127,7 +127,7 @@ describe.each(['midtown', 'chicago'])('markings and lights at the junctions of %
 
   test('every far light has its post, and every road keeps its near one', () => {
     for (const h of bake.signalHeads.filter((o) => o.far)) {
-      expect(bake.baseColliders.some((c) => c.kind === 'box' && Math.abs((c.min.x + c.max.x) / 2 - h.x) < 0.01 && Math.abs((c.min.z + c.max.z) / 2 - h.z) < 0.01)).toBe(true);
+      expect(bake.walls.list().some((c) => c.kind === 'box' && Math.abs((c.min.x + c.max.x) / 2 - h.x) < 0.01 && Math.abs((c.min.z + c.max.z) / 2 - h.z) < 0.01)).toBe(true);
       expect(bake.signalHeads.some((o) => !o.far && o.node === h.node && nodes[h.node.id].signals!.phaseOf[approachKey(o.from, h.node.id)] === nodes[h.node.id].signals!.phaseOf[approachKey(h.from, h.node.id)])).toBe(true);
     }
   });

@@ -16,6 +16,7 @@ import { BoostLook } from './schemas/boostLook';
 import { GlanceLook } from './schemas/glanceLook';
 import { RoadSpray } from './schemas/roadSpray';
 import { SmokeLook } from './schemas/smokeLook';
+import { CityStore } from './schemas/cityStore';
 import { Slipstream } from './schemas/slipstream';
 import { DamageHandling } from './schemas/damageHandling';
 import { RaceChoices } from './schemas/raceChoices';
@@ -72,6 +73,7 @@ export const CONTENT_SCHEMAS = {
   [ContentFormat.GlanceLook]: GlanceLook,
   [ContentFormat.RoadSpray]: RoadSpray,
   [ContentFormat.SmokeLook]: SmokeLook,
+  [ContentFormat.CityStore]: CityStore,
   [ContentFormat.Slipstream]: Slipstream,
   [ContentFormat.DamageHandling]: DamageHandling,
   [ContentFormat.RaceChoices]: RaceChoices,

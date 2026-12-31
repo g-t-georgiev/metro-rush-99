@@ -81,7 +81,7 @@ for (const { id, kept, added } of CITIES) {
     });
 
     test('looking boxes up by place finds the same ones as looking through them all', () => {
-      const boxes = bake.baseColliders.filter((c): c is StaticBoxCollider => c.kind === 'box');
+      const boxes = bake.walls.list().filter((c): c is StaticBoxCollider => c.kind === 'box');
       const pad = 1.3;
       const grid = new BoxGrid(boxes, pad);
       const covers = (c: StaticBoxCollider, x: number, z: number) => {

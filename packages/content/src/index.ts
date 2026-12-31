@@ -34,6 +34,7 @@ export * from './schemas/boostLook';
 export * from './schemas/glanceLook';
 export * from './schemas/roadSpray';
 export * from './schemas/smokeLook';
+export * from './schemas/cityStore';
 export * from './schemas/slipstream';
 export * from './schemas/damageHandling';
 export * from './schemas/structure';

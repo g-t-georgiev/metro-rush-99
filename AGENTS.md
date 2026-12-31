@@ -609,6 +609,11 @@ skill says something else, these rules win:
   think in every step.
   Quicker code for people or traffic must not change what anybody does: `bun run drive:fingerprint` before and after, on one
   computer, has to print the same lines. A quick look may only rule out what the full one would (`tests/quickLooks.test.ts`).
+  A city's walls are kept packed as numbers (`bake.walls`, `engine/packedWalls.ts`), shared by all rooms of a server, and `WallGrid`
+  (`engine/wallGrid.ts`) opens them square by square when somebody asks. That is only a store: an answer must never depend on what is open, so
+  never hold on to a wall from one step to the next, tell two apart by `===` or change one (only the drawbridge's move, `partsOf`).
+  `bake.walls.list()` and `city.allWalls()` make all of them anew: ask once. How many squares stay open is
+  `content/catalog/cityStore/default.json` (format `metro-rush/city-store`).
   Ask for the walls about with `spatialGrid.near`, which hands out a list the grid keeps: read it, never change it (`queryRadius` copies into a
   list of your own). Wheels on a road are told by `onPlainRoad` (`game/plainRoad.ts`) first; `tests/innerCalls.test.ts` holds such shortcuts to the long way.
   `packages/sim/src/ecs/pedestrians/` has one class per job (hazards, reflexes, fear,

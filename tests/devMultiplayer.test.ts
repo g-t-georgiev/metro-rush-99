@@ -173,7 +173,7 @@ describe('headless bot', () => {
       const bot = new HeadlessBot({ url: 'ws://unused', roomId: 'r', name: 'Bot', color: [1, 0, 0], levelId: 'midtown', seed });
       // Its own AI traffic is invisible to everyone else, so it must not shove the bot about.
       expect(bot.sim.agentCollisions).toBe(false);
-      const boxes = new BoxGrid(bot.sim.city.staticColliders.filter((c): c is StaticBoxCollider => c.kind === 'box' && c.max.y > 1.5));
+      const boxes = new BoxGrid(bot.sim.city.allWalls().filter((c): c is StaticBoxCollider => c.kind === 'box' && c.max.y > 1.5));
       const v = bot.sim.vehicle;
       let last = { x: v.position.x, z: v.position.z };
       for (let i = 0; i < 60 * 120; i++) {

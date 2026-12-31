@@ -27,7 +27,7 @@ if (!parsed.ok) throw new Error(parsed.errors.join('\n'));
 const bake = bakeLevel(parsed.value as Level, GAME_CONTENT);
 const city = createCitySim(bake);
 const nodes = bake.roadGraph.nodes;
-const buildings = bake.baseColliders.filter((c) => c.kind === 'box' && c.max.y > 1);
+const buildings = bake.walls.list().filter((c) => c.kind === 'box' && c.max.y > 1);
 const limit = (doc.bounds?.halfExtent ?? 1100) - 90;
 const r1 = (v: number) => Math.round(v * 10) / 10;
 const r4 = (v: number) => Math.round(v * 10000) / 10000;

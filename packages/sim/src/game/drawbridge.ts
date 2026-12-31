@@ -56,6 +56,9 @@ export interface DrawbridgeColliders {
   rails: DrawbridgeRail[];
 }
 
+/** All of them, in the order they are put in. */
+export const partsOf = (d: Readonly<DrawbridgeColliders>): (StaticRampCollider | StaticBoxCollider)[] => [d.westRamp, d.eastRamp, d.westWall, d.eastWall, ...d.rails.map((r) => r.box)];
+
 export interface DrawbridgeRail {
   box: StaticBoxCollider;
   /** Where the piece starts and ends, in metres from its leaf's hinge along the ground. */

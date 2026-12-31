@@ -248,6 +248,7 @@ export const ContentFormat = {
   DrawDistance: 'metro-rush/draw-distance',
   HudTuning: 'metro-rush/hud-tuning',
   CatchUp: 'metro-rush/catch-up',
+  CityStore: 'metro-rush/city-store',
   Mixer: 'metro-rush/mixer',
   Sharpness: 'metro-rush/sharpness',
   Vibration: 'metro-rush/vibration',

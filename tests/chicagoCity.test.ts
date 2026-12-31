@@ -18,7 +18,7 @@ const level = getLevel('chicago');
 const bake = bakeLevel(level, GAME_CONTENT);
 const city = createCitySim(bake);
 const missions = missionsFromLevel(level);
-const buildings = bake.baseColliders.filter((c) => c.kind === 'box' && c.max.y > 3);
+const buildings = bake.walls.list().filter((c) => c.kind === 'box' && c.max.y > 3);
 const insideBuilding = (x: number, z: number) =>
   buildings.some((c) => {
     if (c.kind !== 'box') return false;

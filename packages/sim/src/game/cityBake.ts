@@ -24,6 +24,7 @@ import {
   StaticCollider,
   SurfaceType,
 } from '../engine/physics';
+import { PackedWalls } from '../engine/packedWalls';
 import type { SlabSurface } from '../engine/slabSurface';
 import { Crosswalk, CROSSWALK_WIDTH_M, roadCrosswalks } from './crosswalks';
 import { leadsIn, planSignals } from './signalPlans';
@@ -32,7 +33,7 @@ import { onPlainRoad } from './plainRoad';
 import { STREET_RULES } from './content/streetRules';
 import { bareEnds, liesOn, type StopLine, stopLines } from './roadMarkings';
 import { Approach, approachKey, junctionApproaches, type JunctionLegRoad, junctionRoads, MOUTH_TO_STOP_M, roomToWait } from './junctions';
-import { bridgeRails, createDrawbridgeRails, createDrawbridgeWalls, DrawbridgeColliders, isDrawbridgeBlocking } from './drawbridge';
+import { bridgeRails, createDrawbridgeRails, createDrawbridgeWalls, DrawbridgeColliders, isDrawbridgeBlocking, partsOf } from './drawbridge';
 import { quayWalls, RespawnPose, RiverLayout, riverRespawn } from './river';
 import { BoxGrid } from './boxGrid';
 import { closeBlockedRoadNodes } from './roadRoute';
@@ -286,11 +287,11 @@ export interface CityBake {
   river: RiverLayout | null;
   bridges: BridgeDeck[];
   drawbridge: DrawbridgeLayout | null;
-  /** Posed every step by the drawbridge cycle; part of `baseColliders`. */
+  /** Posed every step by the drawbridge cycle; among `walls`. */
   drawbridgeColliders: DrawbridgeColliders | null;
   transit: TransitLoop | null;
   /** Colliders present in every mode. */
-  baseColliders: StaticCollider[];
+  walls: PackedWalls;
   /** Extra colliders while a circuit race runs. */
   circuitColliders: StaticBoxCollider[];
   props: PropSeed[];
@@ -302,6 +303,9 @@ export interface CityBake {
   /** Optional LiDAR / DEM elevation grid from `level.elevation`. */
   elevation?: ElevationGrid;
 }
+
+/** The squares in which walls are looked up, m. Another size gives them in another order, and recorded runs would not hold up. */
+const WALL_CELL_M = 36;
 
 /** Half the width of every avenue and street (roads are 20 m wide). */
 export const ROAD_HALF_WIDTH_M = 10;
@@ -550,13 +554,7 @@ export function* bakeLevelSteps(level: Level, catalog: ContentCatalog): Steps<Ci
           ...createDrawbridgeWalls(x, leaf, z, e.widthM),
           rails: createDrawbridgeRails(x, leaf, z, e.widthM),
         };
-        baseColliders.push(
-          drawbridgeColliders.westRamp,
-          drawbridgeColliders.eastRamp,
-          drawbridgeColliders.westWall,
-          drawbridgeColliders.eastWall,
-          ...drawbridgeColliders.rails.map((r) => r.box),
-        );
+        baseColliders.push(...partsOf(drawbridgeColliders));
         // The deck plus a few metres of approach on each bank.
         blocks.push({ x, z, w: leaf * 2 + 6, d: e.widthM, h: 0, kind: 'bridge', color: '#f59e0b' });
         break;
@@ -1001,6 +999,8 @@ export function* bakeLevelSteps(level: Level, catalog: ContentCatalog): Steps<Ci
     }
   }
   yield { part: 'streets', done: 0.95 };
+  const walls = new PackedWalls(baseColliders, new Set(drawbridgeColliders ? partsOf(drawbridgeColliders) : []), WALL_CELL_M);
+  yield { part: 'streets', done: 0.98 };
   const lawns = grassAreas.flatMap((r) => splitAroundRoads(r, avenuesX, streetsZ, ROAD_HALF_WIDTH_M));
   const loop = transit as TransitLoop | null;
 
@@ -1048,7 +1048,7 @@ export function* bakeLevelSteps(level: Level, catalog: ContentCatalog): Steps<Ci
     drawbridge,
     drawbridgeColliders,
     transit: loop,
-    baseColliders,
+    walls,
     circuitColliders,
     props,
     mapLayout: {

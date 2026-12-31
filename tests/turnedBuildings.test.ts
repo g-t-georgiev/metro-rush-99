@@ -120,7 +120,7 @@ describe('baking a turned building', () => {
       entities: [...(doc.entities ?? []), { kind: 'building', prefab: 'glass_tower', id: 'leaning', at: [-75, 0, -75], size: [20, 40, 10], yawRad: 0.4 }],
     } as LevelDoc;
     const bake = openLevelData(level, 'turned.json').bake!;
-    const box = bake.baseColliders.find((c) => c.kind === 'box' && c.turn && Math.abs(c.turn.cx + 75) < 1e-9 && Math.abs(c.turn.cz + 75) < 1e-9);
+    const box = bake.walls.list().find((c) => c.kind === 'box' && c.turn && Math.abs(c.turn.cx + 75) < 1e-9 && Math.abs(c.turn.cz + 75) < 1e-9);
     expect(box).toBeDefined();
     expect(box!.kind === 'box' && box!.turn!.yaw).toBeCloseTo(0.4);
     const block = bake.mapLayout.blocks.find((b) => b.kind === 'building' && b.x === -75 && b.z === -75)!;

@@ -76,7 +76,7 @@ describe('city bake', () => {
     expect(bake.mapLayout.elLoopRect).toBeNull();
     for (const n of bake.roadGraph.nodes) expect(n.neighbors).toHaveLength(2);
     expect(bake.props.map((p) => Math.round(p.y * 100) / 100)).toEqual([0.65, 1.95, 3.25]);
-    expect(bake.baseColliders.some((c) => c.kind === 'box' && c.max.y === 30)).toBe(true);
+    expect(bake.walls.list().some((c) => c.kind === 'box' && c.max.y === 30)).toBe(true);
   });
 
   test('a structure placed as the wrong kind is reported', () => {

@@ -39,7 +39,7 @@ describe('overpass guardrails, clearance & street lights', () => {
       const level = GAME_CONTENT.get(ContentFormat.Level, cityId)!;
       const bake = bakeLevel(level as Level, GAME_CONTENT);
       const nodes = bake.roadGraph.nodes;
-      const boxes = bake.baseColliders.filter((c): c is StaticBoxCollider => c.kind === 'box');
+      const boxes = bake.walls.list().filter((c): c is StaticBoxCollider => c.kind === 'box');
       let checkedSides = 0;
       let missingSides = 0;
 
