@@ -910,6 +910,7 @@ export class Simulation {
 
   private captureReplayFrame(): void {
     this.raceReplay.recordSignals(this.elapsedTime, this.crossingPlans);
+    this.raceReplay.recordPeople(this.elapsedTime, this.ecs, this.vehicle.position);
     for (const id of this.ecs.query(HelicopterComponent)) this.raceReplay.recordHelicopter(this.elapsedTime, this.ecs.requireComponent(id, HelicopterComponent));
     let parked = 0;
     for (const id of this.ecs.query(ParkedCarComponent, KinematicBodyComponent)) {
