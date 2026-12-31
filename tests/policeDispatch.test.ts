@@ -212,9 +212,9 @@ const HOLD = { throttle: 0, brake: 1, steer: 0, handbrake: true };
 describe('cops who wait at the kerb', () => {
   for (const city of CITIES) {
     test(`${city}: some do, clear of the lane, while others drive, and traffic goes by`, () => {
-      // How many streets near the player have room at the kerb varies, so look from two places.
+      // How many streets near the player have room at the kerb varies, so look from three places.
       let waited = 0;
-      for (const place of [null, { x: 0, z: 0 }]) {
+      for (const place of [null, { x: 0, z: 0 }, city === 'chicago' ? { x: 900, z: 200 } : { x: -600, z: 200 }]) {
         const sim = simOf(city);
         if (place) sim.settleAtPose(place.x, place.z, 0, undefined, false);
         const cops = copsOf(sim);
@@ -251,7 +251,7 @@ describe('cops who wait at the kerb', () => {
         expect(most).toBeLessThanOrEqual(Math.round(POLICE_TUNING.standby.share * cops.length));
         expect(stuckSec).toBeLessThan(3);
       }
-      expect(waited).toBeGreaterThan(5);
+      expect(waited).toBeGreaterThan(7);
     }, 60_000);
   }
 });

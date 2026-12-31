@@ -832,6 +832,10 @@ skill says something else, these rules win:
   in. Right turns sharper than a square corner have an arc of their own (`game/sharpTurn.ts`), begun early enough to come out in
   the lane. `game/railSweep.ts` drives a vehicle's body through a raised turn on that curve once and remembers whether it
   touches a rail: such a way costs `routing.railCost`.
+  On a one-way road a turn is taken from the lane on its side and ends in it (`game/turnLanes.ts`): `LaneChooser`
+  (`ecs/traffic/laneChooser.ts`, traffic and patrols) has a driver get over in time (`RouteFollowerComponent.side`), if that lane is
+  free, and else go on by a way their own lane leads to. A long vehicle never swings out before a turn: it comes out of a right one
+  wide (`turning.swingM`) and lets whoever comes there go first. The numbers are `lanes` in the street rules.
   `game/lanes.ts` holds a driver's lane, where cars start in it and which road
   a lost car joins; traffic and patrolling cops share the corner speeds, turn
   curves and braking for people on crossings (`turnSpeedLimit`, `turnCurveAim`,

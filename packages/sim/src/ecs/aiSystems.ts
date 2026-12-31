@@ -87,6 +87,8 @@ import { backToLane, noseToNose, shouldTurnAbout } from '../game/laneKeeping';
 import { TownExits } from '../game/townExits';
 import { isTrafficNode, patrolWays, trafficWays } from '../game/oneWay';
 import { laneFor, laneToJoin, START_STREET_M } from '../game/lanes';
+import { hasTwoLanes, isMetComingOut, laneForTurn } from '../game/turnLanes';
+import { LaneChooser, sideAfter } from './traffic/laneChooser';
 import { waitsAtJunction } from '../game/stopAtLight';
 import { pickNextNode, signedTurn, type TurningCar, wayCost } from '../game/trafficRouting';
 import { TripPlanner } from './traffic/tripPlanner';
@@ -237,6 +239,7 @@ export class TrafficAISystem extends System {
   private readonly trips = new TripPlanner();
   /** Where cars were put this step, so two never land on one spot. */
   private readonly placed: Array<{ x: number; z: number }> = [];
+  private readonly lanes = new LaneChooser();
   /** Which road nodes the player can see, worked out once per step: every car looking for a place asks about the same ones. */
   private readonly nodeSeen = new Map<number, boolean>();
   /** Which nodes lie in the ring last asked about, for one step: 0 not looked at yet, 1 in it, 2 not. */
@@ -336,6 +339,8 @@ export class TrafficAISystem extends System {
     const nextNode = nodes[nextId];
     if (!nextNode) return false;
 
+    route.side = 0;
+    route.changesLane = false;
     route.laneOffset = laneFor(this.getEdge(city.roadGraph, node.id, nextId), entityId, 4.2);
     const dx = nextNode.x - node.x;
     const dz = nextNode.z - node.z;
@@ -377,7 +382,7 @@ export class TrafficAISystem extends System {
 
   /** How far to the right a car keeps on the road it is on, m. */
   public laneOf(city: CitySim, id: number, route: Readonly<RouteFollowerComponent>): number {
-    return laneFor(this.getEdge(city.roadGraph, route.currentNodeId, route.targetNodeId), id, 4.2);
+    return laneFor(this.getEdge(city.roadGraph, route.currentNodeId, route.targetNodeId), id, 4.2, route.side);
   }
 
   /** What each way on from the junction ahead costs this car (see trafficRouting.ts). */
@@ -388,7 +393,7 @@ export class TrafficAISystem extends System {
       profile,
       radiusM: minTurnRadiusFor(body),
       halfWidth: body.halfWidth ?? 0.9,
-      laneOn: (edge) => laneFor(edge, id, route.laneOffset),
+      laneOn: (edge) => laneFor(edge, id, route.laneOffset, route.side),
     };
     const { railCost } = profile.routing;
     const turner = railCost > 0 ? { ...this.turner(city, id, route, profile, body, SWEEP_AIM_M), circleM: minTurnRadiusFor(body) } : null;
@@ -405,7 +410,7 @@ export class TrafficAISystem extends System {
     return {
       roadTo: (a, b) => {
         const road = this.getEdge(city.roadGraph, a, b);
-        return { lane: laneFor(road, id, route.laneOffset), halfWidth: road?.halfWidth ?? 8 };
+        return { lane: this.laneInTurn(city, id, route, road, a, b), halfWidth: road?.halfWidth ?? 8 };
       },
       halfRoad: this.getEdge(city.roadGraph, route.currentNodeId, route.targetNodeId)?.halfWidth ?? 8,
       carrot,
@@ -415,6 +420,15 @@ export class TrafficAISystem extends System {
       radiusM: turning.swingM > 0 ? minTurnRadiusFor(body) : 0,
       spot: { x: body.position.x, z: body.position.z, circleM: minTurnRadiusFor(body) },
     };
+  }
+
+  /** The lane on the road from `a` to `b`, the one it is on, came by or turns into. */
+  private laneInTurn(city: CitySim, id: number, route: Readonly<RouteFollowerComponent>, road: CityRoadEdge | undefined, a: number, b: number): number {
+    // On the way over to another lane it is where it is.
+    if (a === route.currentNodeId && b === route.targetNodeId) return route.laneOffset;
+    const { nodes } = city.roadGraph;
+    const side = a === route.targetNodeId ? sideAfter(nodes, route.currentNodeId, a, b, route.side) : route.side;
+    return laneFor(road, id, route.laneOffset, side);
   }
 
   private railsOf(city: CitySim): RailSweep {
@@ -489,7 +503,7 @@ export class TrafficAISystem extends System {
     const inX = -back.dirX;
     const inZ = -back.dirZ;
     const body = kin.body;
-    route.laneOffset = laneFor(this.getEdge(city.roadGraph, back.node, back.inner), entityId, route.laneOffset);
+    route.laneOffset = laneFor(this.getEdge(city.roadGraph, back.node, back.inner), entityId, route.laneOffset, route.side);
     body.position.x = back.x - inZ * route.laneOffset;
     body.position.z = back.z + inX * route.laneOffset;
     const backY = city.roadGraph.nodes[back.node]?.y ?? 0;
@@ -759,6 +773,7 @@ export class TrafficAISystem extends System {
       halfLength: player.config.halfLength,
     };
 
+    const playerInLane = { ...playerFootprint, speedMs: flatLength(player.velocity.x, player.velocity.z) };
     const playerSeen: PlayerSeen = {
       ...player.position,
       velX: player.velocity.x,
@@ -883,7 +898,7 @@ export class TrafficAISystem extends System {
       if (!curNode || !tgtNode) continue;
 
       if (!edge || (edge.a !== tgtNode.id && edge.b !== tgtNode.id) || (edge.a !== curNode.id && edge.b !== curNode.id)) edge = this.getEdge(city.roadGraph, curNode.id, tgtNode.id);
-      route.laneOffset = laneFor(edge, id, route.laneOffset);
+      LaneChooser.keep(route, edge, id, flatLength(body.velocity.x, body.velocity.z) * dt);
 
       let segDx = tgtNode.x - curNode.x;
       let segDz = tgtNode.z - curNode.z;
@@ -925,7 +940,7 @@ export class TrafficAISystem extends System {
         tgtNode = nodes[route.targetNodeId];
         if (!curNode || !tgtNode) continue;
         edge = this.getEdge(city.roadGraph, curNode.id, tgtNode.id);
-        route.laneOffset = laneFor(edge, id, route.laneOffset);
+        LaneChooser.keep(route, edge, id, 0);
         segDx = tgtNode.x - curNode.x;
         segDz = tgtNode.z - curNode.z;
         segLen = flatLength(segDx, segDz) || 1;
@@ -969,6 +984,13 @@ export class TrafficAISystem extends System {
       if (light !== 'green') brain.greenSec = brain.mood.startsLateSec;
       else brain.greenSec = Math.max(0, brain.greenSec - dt);
       const selfObs = this.obstacleOf.get(id)!;
+      if (hasTwoLanes(edge)) {
+        this.lanes.choose(city.roadGraph, { id, route, edge, self: selfObs, dirX: segUx, dirZ: segUz, toStopM: toJunction - stopM, isLong: profile.turning.swingM > 0 }, this.obstacles, playerInLane, (fits) => {
+          const costs = this.wayCosts(city, id, route, brain, body);
+          const ways = trafficWays(tgtNode).filter((n) => n !== curNode.id && fits(n) && costs(n) < Infinity);
+          return ways.length > 0 ? pickNextNode(ways, curNode.id, turnSeed, costs) : -1;
+        });
+      }
       const postedCruise = edgeSpeedLimit(edge, brain.cruiseSpeed, profile.speed.fastRoadFactor);
       const trafficLimit = followSpeedLimit(selfObs, this.obstacles, postedCruise, profile.gap);
       if (brain.gridlockClearTimer > 0) brain.gridlockClearTimer = Math.max(0, brain.gridlockClearTimer - dt);
@@ -1005,6 +1027,11 @@ export class TrafficAISystem extends System {
       let desiredSpeed = Math.min(signalSpeedLimit(light, toJunction, postedCruise, stopM, speedNow), trafficLimit, clearLimit, yieldLimit);
       if (reservationHold || (brain.greenSec > 0 && speedNow < STANDING_AT_LIGHT_MS)) {
         desiredSpeed = Math.min(desiredSpeed, signalSpeedLimit('red', toJunction, postedCruise, stopM));
+      }
+      // A long vehicle needs the other half of a two-way road to come out of a right turn: whoever comes there goes first.
+      const into = profile.turning.swingM > 0 && toJunction > stopM && brain.gridlockClearTimer <= 0 && route.nextNodeId >= 0 ? nodes[route.nextNodeId] : undefined;
+      if (into && laneForTurn(curNode, tgtNode, into) === 1 && !this.getEdge(city.roadGraph, tgtNode.id, into.id)?.oneWay && isMetComingOut(tgtNode, into, selfObs, this.obstacles)) {
+        desiredSpeed = Math.min(desiredSpeed, signalSpeedLimit('red', toJunction, postedCruise, stopM, speedNow));
       }
       // Brake in time for the turn ahead, and for people crossing.
       const halfRoad = edge?.halfWidth ?? 8;
@@ -1046,7 +1073,8 @@ export class TrafficAISystem extends System {
       const overM = Math.min(profile.swerve.offsetM, route.laneOffset + (edge?.halfWidth ?? Infinity) / 2);
       let playerBlocking = false;
       let playerWaits = false;
-      const roomToPass = ROOM_TO_PASS_M + (body.halfLength ?? body.radius * 1.15) + player.config.halfLength;
+      const halvesM = (body.halfLength ?? body.radius * 1.15) + player.config.halfLength;
+      const roomToPass = ROOM_TO_PASS_M + halvesM;
       const lookM = Math.max(14, roomToPass + 3);
       if (flatLength(pdx, pdz) < lookM + 1) {
         const alongP = blockedAhead(
@@ -1070,7 +1098,7 @@ export class TrafficAISystem extends System {
           const parked = !waits && mayGoRound && Math.abs(pdy) < SAME_LEVEL_M && flatLength(player.velocity.x, player.velocity.z) < STANDING_MS;
           if (blockedBy !== 'oncoming') blockedBy = waits ? null : alongP < (parked ? roomToPass + 2 : 10) ? 'player' : blockedBy;
           // Behind someone who is not about to drive off, it leaves itself the room to steer round them. One that is getting out of the way must keep rolling to do it.
-          if (!brain.dodging || brain.yieldOffset <= 0) desiredSpeed = Math.min(desiredSpeed, alongP < (parked ? roomToPass : 6.5) ? 0 : postedCruise * 0.35);
+          if (!brain.dodging || brain.yieldOffset <= 0) desiredSpeed = Math.min(desiredSpeed, alongP < (parked ? roomToPass : halvesM + profile.gap.playerM) ? 0 : postedCruise * 0.35);
         }
       }
 
@@ -1535,6 +1563,7 @@ export function advanceRoute(route: RouteFollowerComponent, nodes: CitySim['road
   const tgt = nodes[route.targetNodeId];
   const ways = patrolWays(tgt);
   const next = route.nextNodeId >= 0 && ways.includes(route.nextNodeId) ? route.nextNodeId : pickNextNode(gentleWays(nodes, route.currentNodeId, tgt, ways), route.currentNodeId, seed);
+  route.side = sideAfter(nodes, route.currentNodeId, route.targetNodeId, next, route.side);
   route.prevNodeId = route.currentNodeId;
   route.currentNodeId = route.targetNodeId;
   route.targetNodeId = next;
@@ -1589,6 +1618,7 @@ function advanceRouteStreamed(
   const next = route.nextNodeId >= 0 && trafficWays(tgt).includes(route.nextNodeId)
     ? route.nextNodeId
     : pickStreamedNode(nodes, tgt, route.currentNodeId, seed, playerX, playerZ, halfExtent, costOf, onTrip);
+  route.side = sideAfter(nodes, route.currentNodeId, route.targetNodeId, next, route.side);
   route.prevNodeId = route.currentNodeId;
   route.currentNodeId = route.targetNodeId;
   route.targetNodeId = next;

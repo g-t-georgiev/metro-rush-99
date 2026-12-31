@@ -39,6 +39,7 @@ import { BoxGrid } from './boxGrid';
 import { closeBlockedRoadNodes } from './roadRoute';
 import { isSignalized, type SignalPlan } from './trafficRules';
 import { markTrafficDirections } from './oneWay';
+import { markDoubleTurns } from './turnLanes';
 import { hexToRgb } from './vehicles';
 import type { DeckWall } from './deckWalls';
 import { DeckWedge, WedgeIndex } from './deckWedges';
@@ -88,6 +89,8 @@ export interface CityRoadNode {
   /** On a network with one-way roads: the neighbours traffic may drive on to, and cops on patrol (`oneWay.ts`). */
   trafficOut?: number[];
   patrolOut?: number[];
+  /** The neighbours whose road has two lanes that both turn here (`turnLanes.ts`). */
+  doubleTurns?: number[];
   /**
    * How the junction is turned, radians (0: its roads run north-south and
    * east-west). Signals, crosswalks and which way counts as "along" use it.
@@ -794,6 +797,7 @@ export function* bakeLevelSteps(level: Level, catalog: ContentCatalog): Steps<Ci
 
   const edgeExits = findEdgeExits(nodes, edges, halfExtent);
   markTrafficDirections(nodes, edges, [...edgeExits, ...elevatedEdgeExits].map((e) => e.node));
+  markDoubleTurns(nodes, edges);
 
   const legRoads = junctionRoads(nodes, edges);
   let signalFaults = planSignals(nodes, legRoads, level.signals);

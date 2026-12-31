@@ -669,8 +669,7 @@ export const TURN_LOOK_SHARE = 0.6;
  * Computes a smooth cubic Bézier lane-center point around a junction turn from
  * the incoming right-hand lane (`cur -> tgt`) to the outgoing right-hand lane
  * (`tgt -> nxt`). Returns null when straight ahead (< ~22°) or outside lead range.
- * Before a right turn a long vehicle swings out by `swingM`, away from the
- * corner, and it starts early enough for the tightest circle it drives (`radiusM`).
+ * A long vehicle starts early enough for the tightest circle it drives (`radiusM`).
  * The road it turns into can have its lane elsewhere (`outOffset`).
  */
 export function sampleTurnSpline(
@@ -681,7 +680,6 @@ export function sampleTurnSpline(
   halfWidth: number,
   distAlongIncoming: number,
   lookAheadM: number,
-  swingM = 0,
   radiusM = 0,
   outOffset = laneOffset,
 ): { x: number; z: number } | null {
@@ -714,9 +712,8 @@ export function sampleTurnSpline(
   const rox = -uoz;
   const roz = uox;
 
-  const swing = uix * uoz - uiz * uox > 0 ? swingM : 0;
-  const p0x = tgt.x - uix * lead + rix * (laneOffset - swing);
-  const p0z = tgt.z - uiz * lead + riz * (laneOffset - swing);
+  const p0x = tgt.x - uix * lead + rix * laneOffset;
+  const p0z = tgt.z - uiz * lead + riz * laneOffset;
   const p3x = tgt.x + uox * exit + rox * outOffset;
   const p3z = tgt.z + uoz * exit + roz * outOffset;
 

@@ -9,6 +9,7 @@
     "onCall": {"police": false, "minMs": 8, "aheadSec": 6, "leastGreenSec": 2, "holdSec": 6},
     "drawn": {"wholeM": 300, "lampM": 800, "againM": 25}},
   "makeWay": {"minSpeedMs": 8.5, "closingMs": 3, "overlapM": 0.3, "centerM": 0.5, "forSec": 2.6, "pace": 0.42, "backMs": 2.2, "againSec": 2.4, "curbM": 1.6, "maxShiftM": 3.8, "peopleM": 6.5},
+  "lanes": {"turnRad": 0.6, "changeM": 20, "sidePerM": 0.28, "gapM": 3, "closingSec": 1.5, "sideM": 0.3, "metMs": 1, "metM": 14, "metSec": 1.5, "metSideM": 10},
   "think": {"eachStepM": 60, "midEvery": 2, "farM": 140, "farEvery": 4},
   "jam": {"afterSec": 7.5, "clearSec": 2.6},
   "horn": {"oncomingSec": 0.14, "playerSec": 0.8, "queueSec": 4, "restSec": 4, "heardM": 70},

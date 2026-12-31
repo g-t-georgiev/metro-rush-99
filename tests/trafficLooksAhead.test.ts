@@ -28,7 +28,7 @@ function driverToMeet(sim: Simulation, edges: ReturnType<typeof buildEdgeLookup>
     if (leftM < AHEAD_M + 50) continue;
     const at = { x: b.x - dirX * (leftM - AHEAD_M) - dirZ * route.laneOffset, z: b.z - dirZ * (leftM - AHEAD_M) + dirX * route.laneOffset };
     if (drivers.some((o) => o.id !== id && Math.hypot(o.body.position.x - at.x, o.body.position.z - at.z) < ALONE_M)) continue;
-    return { id, body, at, dirX, dirZ };
+    return { id, body, route, at, dirX, dirZ };
   }
   return null;
 }
@@ -46,8 +46,10 @@ for (const city of ['midtown', 'chicago']) {
       sim.step(DT);
       const driver = step > 60 ? driverToMeet(sim, edges, met) : null;
       if (!driver) continue;
-      const { id, body, at, dirX, dirZ } = driver;
+      const { id, body, route, at, dirX, dirZ } = driver;
       met.add(id);
+      // One that is just changing lanes comes back to the new one.
+      const laneM = route.laneOffset;
       sim.settleAtPose(at.x, at.z, Math.atan2(-dirX, -dirZ), undefined, false);
       const pastM = (): number => (body.position.x - at.x) * dirX + (body.position.z - at.z) * dirZ;
       let slowestMs = Infinity;
@@ -56,7 +58,7 @@ for (const city of ['midtown', 'chicago']) {
         if (pastM() < 8) slowestMs = Math.min(slowestMs, Math.hypot(body.velocity.x, body.velocity.z));
       }
       if (slowestMs < 1) stopped++;
-      else expect(Math.abs((body.position.x - at.x) * -dirZ + (body.position.z - at.z) * dirX)).toBeLessThan(2);
+      else expect(Math.abs((body.position.x - at.x) * -dirZ + (body.position.z - at.z) * dirX - (route.laneOffset - laneM))).toBeLessThan(2);
     }
     expect(met.size).toBe(MEETINGS);
     // Without looking ahead most of them do. Now and then somebody comes the other way.

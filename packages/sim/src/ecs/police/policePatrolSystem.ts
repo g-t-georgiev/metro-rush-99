@@ -21,6 +21,8 @@ import { turnCurveAim } from '../../game/turnCurve';
 import { minTurnRadiusFor } from '../agentSystems';
 import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent, RouteFollowerComponent, SteeringComponent } from '../components';
 import { CityResource } from '../resources';
+import { vehicleHeading } from '../../sim/aiDriver';
+import { LaneChooser, sideAfter } from '../traffic/laneChooser';
 import { PatrolPass, type PatrolRoad } from './patrolPass';
 import { PoliceState } from './policeState';
 
@@ -35,6 +37,7 @@ export class PolicePatrolSystem extends System {
   public readonly name = 'PolicePatrolSystem';
   private readonly sightScratch: StaticCollider[] = [];
   private readonly passer = new PatrolPass();
+  private readonly lanes = new LaneChooser();
 
   constructor(private readonly state: PoliceState) {
     super();
@@ -155,7 +158,7 @@ export class PolicePatrolSystem extends System {
       [from, tgt] = [tgt, from];
     }
     const halfRoad = edge?.halfWidth ?? 8;
-    route.laneOffset = laneFor(edge, id, route.laneOffset);
+    LaneChooser.keep(route, edge, id, speedNow * ctx.dt);
     const sx = tgt.x - from.x;
     const sz = tgt.z - from.z;
     const sLen = flatLength(sx, sz) || 1;
@@ -178,6 +181,14 @@ export class PolicePatrolSystem extends System {
     if (bridgeLimit !== null) speed = Math.min(speed, bridgeLimit);
     const toJunctionM = distToCentre + (approach?.beyondM ?? 0);
     const toStopM = toJunctionM - (approach?.stopM ?? STOP_LINE_M);
+    if (self && depth === 0) {
+      const { player, speedMs } = s.step;
+      const me = { ...player.position, headingRad: vehicleHeading(player), halfWidth: player.config.halfWidth, halfLength: player.config.halfLength, speedMs };
+      this.lanes.choose(city.roadGraph, { id, route, edge, self, dirX: ux, dirZ: uz, toStopM }, s.obstacles, me, (fits) => {
+        const ways = patrolWays(tgt).filter((n) => n !== from.id && fits(n));
+        return ways.length > 0 ? pickNextNode(ways, from.id, seed) : -1;
+      });
+    }
     const staysGreen = light === 'green' && signalLight(junction, lit, elapsedTime + Math.max(0, toStopM) / PASS_MS + PASS_START_SEC) === 'green';
     const road: PatrolRoad = { from, to: tgt, edge, ux, uz, lane: route.laneOffset, light, staysGreen, toStopM, toJunctionM };
     const round = self ? this.passer.wayRound(p, kin, road, s.obstacles, self, ctx.dt) : null;
@@ -197,7 +208,8 @@ export class PolicePatrolSystem extends System {
     const curve = turnCurveAim(nodes, route, from, tgt, along, {
       roadTo: (a, b) => {
         const road = this.edgeBetween(city.roadGraph, a, b);
-        return { lane: laneFor(road, id, route.laneOffset), halfWidth: road?.halfWidth ?? 8 };
+        const on = a === from.id && b === tgt.id;
+        return { lane: on ? route.laneOffset : laneFor(road, id, route.laneOffset, a === tgt.id ? sideAfter(nodes, from.id, a, b, route.side) : route.side), halfWidth: road?.halfWidth ?? 8 };
       },
       halfRoad,
       carrot,

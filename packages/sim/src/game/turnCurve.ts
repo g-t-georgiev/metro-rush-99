@@ -1,4 +1,4 @@
-import { clamp, flatLength } from '../engine/math';
+import { flatLength } from '../engine/math';
 import type { CityRoadGraph } from './cityBake';
 import { aimSharpRight, planSharpRight } from './sharpTurn';
 import { signedTurn } from './trafficRouting';
@@ -14,8 +14,6 @@ type RoadNode = CityRoadGraph['nodes'][number];
 
 /** A turn is over this far past its junction. */
 export const TURN_EXIT_M = 10;
-/** Swinging out for a turn, a long vehicle goes this far over the middle of the road at most. */
-const SWING_OVER_M = 0.4;
 /** On the outside of a turn a long vehicle's tail keeps this far off the edge, m. */
 const OUTER_ROOM_M = 0.8;
 /** A road is drawn in short pieces: one that bends by less than this goes straight on. */
@@ -51,7 +49,7 @@ export interface CurveDriver {
   carrot: number;
   halfWidth: number;
   halfLength: number;
-  /** It swings out by this much at most before a right turn, and drives no tighter circle than this; 0 for a car. */
+  /** It comes out of a right turn this much wide of its lane, and drives no tighter circle than this; 0 for a car. */
   swingM: number;
   radiusM: number;
   /** Where a car is and the tightest circle it can drive: it takes a sharp right turn on an arc (`sharpTurn.ts`). */
@@ -80,8 +78,9 @@ function curveThrough(nodes: readonly RoadNode[], cur: RoadNode, at: RoadNode, n
     if (sharp) return aimSharpRight(sharp, car.spot, car.carrot);
   }
   const lane = offOuterEdge(car, right, car.roadTo(cur.id, at.id));
-  const swing = clamp(lane - car.halfWidth + SWING_OVER_M, 0, car.swingM);
-  return sampleTurnSpline(pointToward(at, cur, inRun), at, pointToward(at, nxt, straightRun(nodes, at, nxt)), lane, car.halfRoad, inRun - toCorner, car.carrot, swing, car.radiusM, offOuterEdge(car, right, car.roadTo(at.id, nxt.id)));
+  // Right turns: into the road from its own lane, and wide only on the way out of it.
+  const laneOut = offOuterEdge(car, right, car.roadTo(at.id, nxt.id)) - (right ? car.swingM : 0);
+  return sampleTurnSpline(pointToward(at, cur, inRun), at, pointToward(at, nxt, straightRun(nodes, at, nxt)), lane, car.halfRoad, inRun - toCorner, car.carrot, car.radiusM, laneOut);
 }
 
 /** Where to steer on the curve of a turn: the rest of the one just begun, else the one ahead; null on the straight. */

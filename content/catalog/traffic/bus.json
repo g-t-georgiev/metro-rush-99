@@ -14,7 +14,8 @@
   "gap": {
     "lookAheadM": 28,
     "queueM": 12,
-    "tailM": 2
+    "tailM": 2,
+    "playerM": 5.2
   },
   "swerve": {
     "afterPlayerSec": 3,

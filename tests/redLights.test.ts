@@ -12,6 +12,9 @@ const DT = 1 / 60;
 const IN_M = 3;
 /** The light may have just turned: a car too close to stop on amber drives on. */
 const JUST_TURNED_SEC = 1.5;
+/** Faster by this much from one step to the next, a car was hit from behind: it did not drive in by itself, m/s. */
+const SHOVED_MS = 2;
+const SHOVED_SEC = 3;
 
 const start = (city: string) => new Simulation({ level: getLevel(city), catalog: GAME_CONTENT, vehicleId: 'kestrel_gt' });
 /** How far the car is from the stop line, and how far beside the way in. */
@@ -25,6 +28,8 @@ function watch(city: string, sec: number): Record<'cop' | 'car', { crossed: numb
   const lit = nodes.filter((n) => isSignalized(n) && (n.y ?? 0) < 1 && Math.hypot(n.x, n.z) < 1000);
   const seen = { cop: { crossed: 0, onRed: [] as string[] }, car: { crossed: 0, onRed: [] as string[] } };
   const coming = new Map<number, { way: Approach; m: number }>();
+  const paces = new Map<number, number>();
+  const shovedAt = new Map<number, number>();
   for (let step = 0; step < sec * 60; step++) {
     if (step % 1200 === 0) {
       const at = lit[((step / 1200) * 37) % lit.length];
@@ -38,7 +43,15 @@ function watch(city: string, sec: number): Record<'cop' | 'car', { crossed: numb
         coming.delete(id);
         continue;
       }
-      const { x, z } = ecs.requireComponent(id, KinematicBodyComponent).body.position;
+      const { position, velocity } = ecs.requireComponent(id, KinematicBodyComponent).body;
+      const { x, z } = position;
+      const pace = Math.hypot(velocity.x, velocity.z);
+      if (pace - (paces.get(id) ?? pace) > SHOVED_MS) shovedAt.set(id, step);
+      paces.set(id, pace);
+      if (step - (shovedAt.get(id) ?? -Infinity) < SHOVED_SEC * 60) {
+        coming.delete(id);
+        continue;
+      }
       const was = coming.get(id);
       if (was) {
         const { m, aside } = toLine(was.way, x, z);

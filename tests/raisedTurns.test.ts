@@ -58,13 +58,18 @@ describe('turns on raised roads', () => {
     expect(straightRun(nodes, nodes[0], nodes[EAST])).toBe(12);
   });
 
-  test('a bus begins its turn before the last short piece of its road', () => {
+  test('a bus begins its turn at the start of the last short piece of its road, and never swings out before it', () => {
     const nodes = crossing();
     const bus = driver('traffic_bus_green', 6, 3);
-    // 11 m before the junction, on the last piece: it already heads for the curve, a point off its lane.
-    const aim = turnCurveAim(nodes, { prevNodeId: SOUTH + 1, nextNodeId: EAST }, nodes[SOUTH], nodes[0], 1, bus);
-    expect(aim).not.toBeNull();
-    expect(aim!.x).not.toBeCloseTo(3, 1);
+    // From 11 m before the junction on it heads for the curve, at first in its lane (3 m right) and then toward the corner.
+    let before = 3;
+    for (const along of [1, 2, 4, 6, 8]) {
+      const aim = turnCurveAim(nodes, { prevNodeId: SOUTH + 1, nextNodeId: EAST }, nodes[SOUTH], nodes[0], along, bus);
+      expect(aim).not.toBeNull();
+      expect(aim!.x).toBeGreaterThan(before);
+      before = aim!.x;
+    }
+    expect(before).toBeGreaterThan(3.9);
   });
 
   test('a turn is too tight for a bus where the road is narrow, and fits where it is wide', () => {
@@ -75,11 +80,11 @@ describe('turns on raised roads', () => {
     for (const to of [EAST, WEST]) expect(wide.touches(driver('traffic_bus_green', 9, 4.2), SOUTH, 0, to)).toBe(false);
   });
 
-  test('swinging out gets a bus through a turn that it would touch the rail in otherwise', () => {
-    const sweep = () => new RailSweep(crossing(), rails(4.2));
-    const bus = driver('traffic_bus_green', 4.2, 2.1);
+  test('coming out wide gets a bus through a turn that it would touch the rail in otherwise', () => {
+    const sweep = () => new RailSweep(crossing(), rails(4.4));
+    const bus = driver('traffic_bus_green', 4.4, 2.2);
     expect(sweep().touches(bus, SOUTH, 0, EAST)).toBe(false);
-    expect(sweep().touches({ ...bus, swingM: 0, radiusM: 0 }, SOUTH, 0, EAST)).toBe(true);
+    expect(sweep().touches({ ...bus, swingM: 0 }, SOUTH, 0, EAST)).toBe(true);
   });
 
   test('streets on the ground have no rails to touch', () => {

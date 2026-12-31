@@ -19,7 +19,7 @@ export const TrafficProfile = z.strictObject({
     cornerAccel: Positive.describe('sideways push it plans its corner speed for, m/s²'),
     brakeAccel: Positive.describe('how hard it brakes for a corner, m/s²'),
     tightRightMs: Positive.describe('fastest it takes a sharp right turn, m/s'),
-    swingM: NonNegative.max(4).describe('how far it swings out before a right turn, m; one that swings also turns in early enough for its tightest circle'),
+    swingM: NonNegative.max(4).describe('how far wide of its lane it comes out of a right turn, m, as a long vehicle has to; it never swings out before one. One that does also turns in early enough for its tightest circle'),
   }),
   lane: z.strictObject({
     returnMs: Positive.describe('fastest it drives while it is on the wrong side of a two-way road, m/s'),
@@ -30,6 +30,7 @@ export const TrafficProfile = z.strictObject({
     lookAheadM: Positive.describe('how far ahead it looks for other vehicles, m'),
     queueM: Positive.describe('kept to the car in front, middle to middle, m'),
     tailM: NonNegative.describe('left to the tail of a car standing across the lane, m'),
+    playerM: Positive.describe('left to the tail of the player\'s car waiting at a light, m: enough to steer out from behind it later'),
   }),
   swerve: z.strictObject({
     afterPlayerSec: Positive.describe('waits this long behind the parked player before pulling out, away from junctions'),

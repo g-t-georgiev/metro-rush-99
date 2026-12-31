@@ -2,6 +2,7 @@ import { clamp } from '../engine/math';
 import type { CityRoadGraph } from './cityBake';
 import { trafficWays } from './oneWay';
 import { type CityRoadEdge, edgeHeightAt, edgesNear } from './roadNetwork';
+import type { LaneSide } from './turnLanes';
 
 /** The right-hand lane of a road that does not say where its lanes are, metres from its centre line. */
 export const DEFAULT_LANE_M = 4.2;
@@ -18,11 +19,12 @@ const JOIN_LEFT_M = 6;
 
 /**
  * How far right of a road's centre line this driver keeps: its right-hand
- * lane, or on a wide one-way road either lane (each driver has a side).
+ * lane, or on a wide one-way road the one on `side` (each driver has a side of their own while that is 0).
  */
-export function laneFor(edge: CityRoadEdge | undefined, id: number, current: number): number {
+export function laneFor(edge: CityRoadEdge | undefined, id: number, current: number, side: LaneSide = 0): number {
   if (edge?.laneOffsetM === undefined) return current;
-  return edge.oneWay && id % 2 === 1 ? -edge.laneOffsetM : edge.laneOffsetM;
+  const left = side === 0 ? id % 2 === 1 : side < 0;
+  return edge.oneWay && left ? -edge.laneOffsetM : edge.laneOffsetM;
 }
 
 /** A place in the lane from node `from` to node `to`, `along` metres down it, facing the way it goes. */
