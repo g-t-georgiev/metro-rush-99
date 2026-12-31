@@ -614,6 +614,10 @@ skill says something else, these rules win:
   never hold on to a wall from one step to the next, tell two apart by `===` or change one (only the drawbridge's move, `partsOf`).
   `bake.walls.list()` and `city.allWalls()` make all of them anew: ask once. How many squares stay open is
   `content/catalog/cityStore/default.json` (format `metro-rush/city-store`).
+  Which roads are near a place (`edgesNear`) is kept the same way: numbers by square (`SquareLists`), opened when asked for (`OpenSquares`).
+  What only drawing a city needs is `bake.looks` (`looksOf`): the game lets go of it once the city is drawn and a server at once (`forgetLooks`),
+  and whatever draws a city again bakes it again. Whatever a function that lives on uses of the one it is made in keeps all that any
+  function in there uses, so work out big things for drawing in a function of their own, as `roadTileSteps` (`src/game/roadTiles.ts`) does.
   Ask for the walls about with `spatialGrid.near`, which hands out a list the grid keeps: read it, never change it (`queryRadius` copies into a
   list of your own). Wheels on a road are told by `onPlainRoad` (`game/plainRoad.ts`) first; `tests/innerCalls.test.ts` holds such shortcuts to the long way.
   `packages/sim/src/ecs/pedestrians/` has one class per job (hazards, reflexes, fear,
