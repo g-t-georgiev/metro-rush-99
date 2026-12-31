@@ -2,6 +2,7 @@
 export interface SharpnessRules {
   shares: readonly number[];
   lookSec: number;
+  startSec: number;
   settleSec: number;
   slowMs: number;
   fastMs: number;
@@ -10,6 +11,8 @@ export interface SharpnessRules {
   gain: number;
   calmSec: number;
   againSec: number;
+  againTimes: number;
+  sharperAgainSec: number;
   againMostSec: number;
 }
 
@@ -18,8 +21,12 @@ class Attempt {
   private notBefore = 0;
   private pauseSec: number;
 
-  constructor(private readonly rules: SharpnessRules) {
-    this.pauseSec = rules.againSec;
+  constructor(
+    private readonly firstSec: number,
+    private readonly times: number,
+    private readonly mostSec: number,
+  ) {
+    this.pauseSec = firstSec;
   }
 
   public allowed(now: number): boolean {
@@ -28,11 +35,11 @@ class Attempt {
 
   public failed(now: number): void {
     this.notBefore = now + this.pauseSec;
-    this.pauseSec = Math.min(this.pauseSec * 2, this.rules.againMostSec);
+    this.pauseSec = Math.min(this.pauseSec * this.times, this.mostSec);
   }
 
   public worked(): void {
-    this.pauseSec = this.rules.againSec;
+    this.pauseSec = this.firstSec;
   }
 }
 
@@ -41,7 +48,9 @@ class Attempt {
  * and how much of that were the game's own calculations; the rest is waiting,
  * for the graphics chip or for something that a smaller picture would not
  * help. So each change is a trial: one that does not cut the waiting is taken
- * back, and not tried again for long.
+ * back, and tried again after ever longer pauses. The first pause is short:
+ * right after loading, or as the streets fill, a picture may get heavier during
+ * the trial, which then looks as if it had not helped.
  */
 export class AutoSharpness {
   private step = 0;
@@ -56,10 +65,29 @@ export class AutoSharpness {
   private sharperAt = -Infinity;
   private readonly smaller: Attempt;
   private readonly sharper: Attempt;
+  /** The step it was at when no trial was on. */
+  private proven = 0;
 
   constructor(private readonly rules: SharpnessRules) {
-    this.smaller = new Attempt(rules);
-    this.sharper = new Attempt(rules);
+    this.smaller = new Attempt(rules.againSec, rules.againTimes, rules.againMostSec);
+    this.sharper = new Attempt(rules.sharperAgainSec, 2, rules.againMostSec);
+    this.settleTill = rules.startSec;
+  }
+
+  /** Goes on from the size that suited this device before; one it does not know is left out. */
+  public startAt(share: number): void {
+    const step = this.rules.shares.indexOf(share);
+    if (step < 0) return;
+    this.step = this.proven = step;
+    this.trial = null;
+    this.calmSec = 0;
+    this.settleTill = this.clock + this.rules.startSec;
+    this.forget();
+  }
+
+  /** The size that held up: not one that is still on trial. */
+  public get provenShare(): number {
+    return this.rules.shares[this.proven];
   }
 
   /** The share of the full width and height to draw at. */
@@ -97,12 +125,13 @@ export class AutoSharpness {
       const attempt = down ? this.smaller : this.sharper;
       if (down ? frameMs > rules.slowMs && waitMs > trial.waitMs * (1 - rules.gain) : held) {
         attempt.failed(clock);
-        this.step = trial.from;
+        this.step = this.proven = trial.from;
         this.calmSec = 0;
         return;
       }
       if (down) attempt.worked();
     }
+    this.proven = this.step;
     const room = frameMs <= rules.fastMs || waitMs <= frameMs * rules.roomShare;
     this.calmSec = room ? this.calmSec + sec : 0;
     if (held && this.step < rules.shares.length - 1 && this.smaller.allowed(clock)) this.change('smaller', waitMs);

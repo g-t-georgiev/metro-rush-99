@@ -100,6 +100,12 @@
       "maximum": 20,
       "description": "it judges by the average of so many seconds"
     },
+    "startSec": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 20,
+      "description": "it leaves out the first seconds of driving, while the city still fills"
+    },
     "settleSec": {
       "type": "number",
       "minimum": 0,
@@ -144,15 +150,27 @@
     },
     "againSec": {
       "type": "number",
+      "minimum": 3,
+      "maximum": 600,
+      "description": "a smaller picture that did not help is tried again after so long,"
+    },
+    "againTimes": {
+      "type": "number",
+      "minimum": 1,
+      "maximum": 10,
+      "description": "and so many times as long after each further time"
+    },
+    "sharperAgainSec": {
+      "type": "number",
       "minimum": 10,
       "maximum": 600,
-      "description": "a change that did not work out is tried again after so long; twice as long after each further time"
+      "description": "a sharper picture that was too slow is tried again after so long; twice as long after each further time"
     },
     "againMostSec": {
       "type": "number",
       "minimum": 10,
       "maximum": 3600,
-      "description": "but never longer than this"
+      "description": "but neither ever waits longer than this"
     }
   },
   "required": [
@@ -162,6 +180,7 @@
     "newPlayers",
     "shares",
     "lookSec",
+    "startSec",
     "settleSec",
     "slowMs",
     "fastMs",
@@ -170,6 +189,8 @@
     "gain",
     "calmSec",
     "againSec",
+    "againTimes",
+    "sharperAgainSec",
     "againMostSec"
   ],
   "additionalProperties": false,
