@@ -11,6 +11,9 @@ import { ActiveComponent, KinematicBodyComponent, PedestrianBrainComponent, Play
 const HALF_LENGTH_M = 2.2;
 const HALF_WIDTH_M = 0.95;
 
+/** A hair under the speed a pocket needs, squared, so that rounding changes nothing. */
+const TOO_SLOW_SQ = (SLIPSTREAM.pocket.fromMs * 0.999) ** 2;
+
 type Lead = SlipCar & { id: EntityId | null };
 
 /** Gives everybody who races the pull of the cars ahead of them, by one rule, for the step to come. */
@@ -21,6 +24,7 @@ export class SlipstreamSystem extends System {
   public playerToo = true;
   /** Cars that are not part of this simulation (other players), to sit behind as well. */
   public others: readonly SlipCar[] = [];
+  /** Those fast enough to matter. */
   private readonly leads: Lead[] = [];
   private count = 0;
 
@@ -75,6 +79,8 @@ export class SlipstreamSystem extends System {
     headingRad: number,
     { halfLength = HALF_LENGTH_M, halfWidth = HALF_WIDTH_M }: Readonly<{ halfLength?: number; halfWidth?: number }>,
   ): void {
+    // Too slow to pull anybody along or to be pulled, whichever way it faces.
+    if (v.x * v.x + v.z * v.z < TOO_SLOW_SQ) return;
     const lead = (this.leads[this.count++] ??= { id: null, x: 0, y: 0, z: 0, vx: 0, vz: 0, headingRad: 0, halfLength: 0, halfWidth: 0 });
     lead.id = id;
     lead.x = x;

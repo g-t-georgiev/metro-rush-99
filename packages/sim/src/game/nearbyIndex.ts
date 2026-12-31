@@ -18,7 +18,8 @@ export class NearbyIndex<T> {
   constructor(private readonly reachM = CELL_M) {}
 
   public clear(): void {
-    for (const cell of this.used) cell.length = 0;
+    // Taken out one by one: setting the length to 0 is a slow call in the browsers, and a cell holds only a few.
+    for (const cell of this.used) while (cell.length > 0) cell.pop();
     this.used.length = 0;
   }
 
