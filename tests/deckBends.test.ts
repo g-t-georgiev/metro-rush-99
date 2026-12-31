@@ -1,3 +1,4 @@
+import { looksOf } from '@metro/sim/game/cityBake';
 import { describe, expect, test } from 'bun:test';
 import { bakeLevel, type CityRoadNode } from '@metro/sim/game/cityBake';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
@@ -33,7 +34,7 @@ for (const id of ['midtown', 'chicago']) {
 
     test('run on into each other without a corner that sticks out', () => {
       const at = new Map<number, CityRoadEdge[]>();
-      for (const e of bake.deckRibbons.keys()) for (const n of [e.a, e.b]) at.set(n, [...(at.get(n) ?? []), e]);
+      for (const e of looksOf(bake).deckRibbons.keys()) for (const n of [e.a, e.b]) at.set(n, [...(at.get(n) ?? []), e]);
       const out: string[] = [];
       let joints = 0;
       let kept = 0;
@@ -41,7 +42,7 @@ for (const id of ['midtown', 'chicago']) {
       for (const [n, roads] of at) {
         if (roads.length !== 2 || nodes[n].neighbors.length !== 2) continue;
         const corners = roads.map((e) => {
-          const ribbon = bake.deckRibbons.get(e)!;
+          const ribbon = looksOf(bake).deckRibbons.get(e)!;
           const end = e.a === n ? 0 : 1;
           return { ribbon, joined: ribbon.joined[end], left: ribbonPoint(ribbon, end === 0 ? -1 : 1, end), right: ribbonPoint(ribbon, end === 0 ? 1 : -1, end) };
         });
@@ -62,8 +63,8 @@ for (const id of ['midtown', 'chicago']) {
 
     test('have no short piece of rail that stands alone', () => {
       const rails: Array<{ p: Point; q: Point; y: number }> = [];
-      for (const [e, spans] of bake.deckSideRails) {
-        const ribbon = bake.deckRibbons.get(e)!;
+      for (const [e, spans] of looksOf(bake).deckSideRails) {
+        const ribbon = looksOf(bake).deckRibbons.get(e)!;
         for (const s of spans) {
           for (const [side, on] of [[-1, s.left], [1, s.right]] as const) {
             if (!on) continue;
@@ -72,7 +73,7 @@ for (const id of ['midtown', 'chicago']) {
           }
         }
       }
-      for (const r of bake.deckPadRails) {
+      for (const r of looksOf(bake).deckPadRails) {
         const [dx, dz] = [(Math.cos(r.yaw) * r.width) / 2, (-Math.sin(r.yaw) * r.width) / 2];
         rails.push({ p: { x: r.x - dx, z: r.z - dz }, q: { x: r.x + dx, z: r.z + dz }, y: r.y });
       }

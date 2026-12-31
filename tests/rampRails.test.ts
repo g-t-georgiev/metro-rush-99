@@ -1,3 +1,4 @@
+import { looksOf } from '@metro/sim/game/cityBake';
 import { describe, expect, test } from 'bun:test';
 import { boxLocalPoint, createBoxCollider, createRampCollider, getRampSurfaceAt, RaycastVehicle, StaticBoxCollider, StaticRampCollider, vehicleConfigFromSpec } from '@metro/sim/engine/physics';
 import { slabHeightAt } from '@metro/sim/engine/slabSurface';
@@ -77,10 +78,10 @@ for (const id of ['midtown', 'chicago'] as const) {
     test('no rail of a junction stands across a lane, and hardly any across the edge of a road', () => {
       const across: string[] = [];
       const inLane: string[] = [];
-      for (const w of bake.deckPadRails) {
+      for (const w of looksOf(bake).deckPadRails) {
         const [alongX, alongZ] = [Math.cos(w.yaw), -Math.sin(w.yaw)];
         let [edge, lane] = [false, false];
-        for (const [e, r] of bake.deckRibbons) {
+        for (const [e, r] of looksOf(bake).deckRibbons) {
           if (Math.hypot(r.x - w.x, r.z - w.z) > r.length + 20 || Math.abs(alongX * r.ux + alongZ * r.uz) > Math.cos(Math.PI / 6)) continue;
           for (let k = -1; k <= 1; k += 0.1) {
             const [x, z] = [w.x + (alongX * w.width * k) / 2, w.z + (alongZ * w.width * k) / 2];
@@ -198,7 +199,7 @@ for (const id of ['midtown', 'chicago'] as const) {
       /** Whether some road or junction a car can get onto is at (x, z). */
       const goesOn = (x: number, z: number, y: number) =>
         edgesNear(nodes, edges, x, z).some((e) => {
-          const ribbon = bake.deckRibbons.get(e);
+          const ribbon = looksOf(bake).deckRibbons.get(e);
           if (Math.abs(edgeHeightAt(nodes, e, x, z) - y) < 1.75 && (ribbon ? insideRibbon(ribbon, x, z) : distanceToEdge(nodes, e, x, z) < e.halfWidth)) return true;
           return [e.a, e.b].some((id) => {
             const pad = bake.deckPads.get(id);
@@ -223,7 +224,7 @@ for (const id of ['midtown', 'chicago'] as const) {
           if (!guarded) bare.push(`${Math.round(x)}, ${Math.round(z)}`);
         }
       };
-      for (const [e, ribbon] of bake.deckRibbons) {
+      for (const [e, ribbon] of looksOf(bake).deckRibbons) {
         if (Math.max(nodeY(nodes[e.a]), nodeY(nodes[e.b])) < 0.75) continue;
         for (const side of [-1, 1] as const) {
           ribbon.sections.slice(1).forEach((s, i) => {
@@ -235,7 +236,7 @@ for (const id of ['midtown', 'chicago'] as const) {
       }
       for (const [id, pad] of bake.deckPads) {
         const n = nodes[id];
-        const joined = [...bake.deckRibbons.values()].filter((r) => (r.edge.a === id || r.edge.b === id) && ribbonJoinedAt(r, id));
+        const joined = [...looksOf(bake).deckRibbons.values()].filter((r) => (r.edge.a === id || r.edge.b === id) && ribbonJoinedAt(r, id));
         if (joined.length > 0) {
           // No edge of its own: it lies inside the two roads it is between.
           for (const p of pad) expect(joined.some((r) => distanceToOutline(r.outline, n.x + p.x - r.x, n.z + p.z - r.z) < 0.1)).toBe(true);
@@ -265,7 +266,7 @@ for (const id of ['midtown', 'chicago'] as const) {
           const [ux, uz] = [(b.x - a.x) / len, (b.z - a.z) / len];
           const along = (x - a.x) * ux + (z - a.z) * uz;
           const across = Math.abs((x - a.x) * uz - (z - a.z) * ux);
-          const ribbon = bake.deckRibbons.get(e);
+          const ribbon = looksOf(bake).deckRibbons.get(e);
           const away = () => (ribbon ? distanceToOutline(ribbon.outline, x - ribbon.x, z - ribbon.z) : Math.hypot(Math.max(0, -along, along - len), Math.max(0, across - e.halfWidth)));
           if (Math.abs(edgeHeightAt(nodes, e, x, z) - y) < step) off = Math.min(off, away());
           for (const n of [a, b]) {
@@ -300,7 +301,7 @@ for (const id of ['midtown', 'chicago'] as const) {
       expect(points).toBeGreaterThan(50_000);
       expect(inTheAir).toEqual([]);
 
-      const loose = bake.deckPadRails.filter((r) => {
+      const loose = looksOf(bake).deckPadRails.filter((r) => {
         const [outX, outZ] = [Math.sin(r.yaw), Math.cos(r.yaw)];
         return [-0.4, 0, 0.4].some((t) => {
           const [x, z] = [r.x + outZ * r.width * t - outX * 0.35, r.z - outX * r.width * t - outZ * 0.35];

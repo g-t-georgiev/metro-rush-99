@@ -1,3 +1,4 @@
+import { looksOf } from '@metro/sim/game/cityBake';
 import { describe, expect, test } from 'bun:test';
 import { bakeLevel } from '@metro/sim/game/cityBake';
 import { createCitySim } from '@metro/sim/game/citySim';
@@ -53,7 +54,7 @@ describe('overpass guardrails, clearance & street lights', () => {
         if (len < 0.5) continue;
         const ya = nodeY(A);
         const yb = nodeY(B);
-        const spans = bake.deckSideRails.get(e)!;
+        const spans = looksOf(bake).deckSideRails.get(e)!;
         for (const sp of spans) {
           const tMid = (sp.t0 + sp.t1) * 0.5;
           const yMid = ya + (yb - ya) * tMid;
@@ -63,14 +64,14 @@ describe('overpass guardrails, clearance & street lights', () => {
           ] as const) {
             if (!active) continue;
             checkedSides++;
-            const { x: px, z: pz } = ribbonPoint(bake.deckRibbons.get(e)!, sign, tMid, RAIL_VIS_W * 0.5);
+            const { x: px, z: pz } = ribbonPoint(looksOf(bake).deckRibbons.get(e)!, sign, tMid, RAIL_VIS_W * 0.5);
             const hit = boxes.some((b) => insideBox(b, px, yMid + 0.5, pz, 0.1));
             if (!hit) missingSides++;
           }
         }
       }
 
-      for (const pr of bake.deckPadRails) {
+      for (const pr of looksOf(bake).deckPadRails) {
         checkedSides++;
         const hit = boxes.some((b) => insideBox(b, pr.x, pr.y + pr.visHeight * 0.5, pr.z, 0.1));
         if (!hit) missingSides++;

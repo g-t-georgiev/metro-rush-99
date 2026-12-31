@@ -225,7 +225,25 @@ export interface TransitLoop {
   train: { cars: number; speedMs: number; carSpacingM: number };
 }
 
+/** What only drawing the city needs. Whoever has drawn it, or never will, can let it go. */
+export interface CityLooks {
+  /** The pillars under them. */
+  deckPillars: DeckPillar[];
+  /** Exposed raised bend/junction perimeter barriers matching box colliders 1:1. */
+  deckPadRails: DeckPadRail[];
+  /** Walls round the spaces under raised roads that are too low for a vehicle, drawn and solid. */
+  deckWalls: readonly DeckWall[];
+  /** The raised roads' own side rails. */
+  deckSideRails: ReadonlyMap<CityRoadEdge, readonly DeckRailSpan[]>;
+  /** The shape of each raised road, drawn and solid. */
+  deckRibbons: DeckRibbons;
+  /** How many metres at the two ends of a stretch of road (`a` first) are paved without lines; those not in here are lined all along. */
+  bareEnds: ReadonlyMap<CityRoadEdge, readonly [number, number]>;
+}
+
 export interface CityBake {
+  /** Null once it was let go (`forgetLooks`). */
+  looks: CityLooks | null;
   levelId: string;
   halfExtent: number;
   avenuesX: number[];
@@ -235,10 +253,6 @@ export interface CityBake {
   pathEdges: CityRoadEdge[];
   /** Roads up on decks (freeways and their ramps): drawn as raised slabs, driven on through their colliders. */
   deckEdges: CityRoadEdge[];
-  /** The pillars under them. */
-  deckPillars: DeckPillar[];
-  /** Exposed raised bend/junction perimeter barriers matching box colliders 1:1. */
-  deckPadRails: DeckPadRail[];
   /** The slab at each raised junction and bend, as corners round its node. */
   deckPads: ReadonlyMap<number, PadOutline>;
   /** The top of each of those slabs, which follows its roads. */
@@ -246,15 +260,7 @@ export interface CityBake {
   /** Slopes beside the higher of two raised roads that part, drawn and solid. */
   deckWedges: readonly DeckWedge[];
   deckWedgeIndex: WedgeIndex;
-  /** Walls round the spaces under raised roads that are too low for a vehicle, drawn and solid. */
-  deckWalls: readonly DeckWall[];
-  /** The raised roads' own side rails. */
-  deckSideRails: ReadonlyMap<CityRoadEdge, readonly DeckRailSpan[]>;
-  /** The shape of each raised road, drawn and solid. */
-  deckRibbons: DeckRibbons;
   signalHeads: SignalHead[];
-  /** How many metres at the two ends of a stretch of road (`a` first) are paved without lines; those not in here are lined all along. */
-  bareEnds: ReadonlyMap<CityRoadEdge, readonly [number, number]>;
   /** Plans for lights that the level asks for and that would not be safe, or cannot be: the crossing keeps its own. */
   signalFaults: string[];
   /** Paved ground (sidewalks and plazas). */
@@ -306,6 +312,18 @@ export interface CityBake {
 
 /** The squares in which walls are looked up, m. Another size gives them in another order, and recorded runs would not hold up. */
 const WALL_CELL_M = 36;
+
+/** What is only for drawing the city, of a bake that still has it. */
+export function looksOf(bake: Pick<CityBake, 'looks' | 'levelId'>): CityLooks {
+  if (!bake.looks) throw new Error(`The looks of "${bake.levelId}" were let go: bake it again to draw it`);
+  return bake.looks;
+}
+
+/** Lets go of what is only for drawing: a server does so at once, the game once its city is drawn. */
+export function forgetLooks(bake: CityBake): CityBake {
+  bake.looks = null;
+  return bake;
+}
 
 /** Half the width of every avenue and street (roads are 20 m wide). */
 export const ROAD_HALF_WIDTH_M = 10;
@@ -1005,6 +1023,14 @@ export function* bakeLevelSteps(level: Level, catalog: ContentCatalog): Steps<Ci
 
   return {
     levelId: level.id,
+    looks: {
+      deckPillars: decks.pillars,
+      deckPadRails: decks.padRails,
+      deckWalls: decks.walls,
+      deckSideRails: decks.sideRails,
+      deckRibbons: decks.ribbons,
+      bareEnds: bareEnds(legRoads),
+    },
     halfExtent,
     avenuesX,
     streetsZ,
@@ -1017,17 +1043,11 @@ export function* bakeLevelSteps(level: Level, catalog: ContentCatalog): Steps<Ci
     },
     pathEdges,
     deckEdges,
-    deckPillars: decks.pillars,
-    deckPadRails: decks.padRails,
     deckPads: decks.pads,
     deckSlabs: decks.slabs,
     deckWedges: decks.wedges,
     deckWedgeIndex: new WedgeIndex(decks.wedges),
-    deckWalls: decks.walls,
-    deckSideRails: decks.sideRails,
-    deckRibbons: decks.ribbons,
     signalHeads,
-    bareEnds: bareEnds(legRoads),
     signalFaults,
     pavedRects,
     grassAreas,

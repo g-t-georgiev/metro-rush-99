@@ -1,3 +1,4 @@
+import { looksOf } from '@metro/sim/game/cityBake';
 import { describe, expect, test } from 'bun:test';
 import { insideRibbon } from '@metro/sim/game/deckRibbon';
 import { vec3 } from '@metro/sim/engine/math';
@@ -85,7 +86,7 @@ describe('single spots where cars got stuck, dropped or clipped things', () => {
           const reach = e.halfWidth;
           if (l.x < Math.min(a.x, b.x) - reach || l.x > Math.max(a.x, b.x) + reach || l.z < Math.min(a.z, b.z) - reach || l.z > Math.max(a.z, b.z) + reach) return false;
           if (Math.max(nodeY(a), nodeY(b)) < l.y - 1 || distanceToEdge(nodes, e, l.x, l.z) > e.halfWidth - 0.05) return false;
-          const ribbon = bake.deckRibbons.get(e);
+          const ribbon = looksOf(bake).deckRibbons.get(e);
           if (ribbon && !insideRibbon(ribbon, l.x, l.z)) return false;
           const y = edgeHeightAt(nodes, e, l.x, l.z);
           return y > l.y - 1 && y < l.y + LAMP_HEIGHT_M;

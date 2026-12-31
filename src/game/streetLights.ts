@@ -1,3 +1,4 @@
+import { looksOf } from '@metro/sim/game/cityBake';
 import { ribbonPoint } from '@metro/sim/game/deckRibbon';
 import { cellKey } from '@metro/sim/engine/cellKey';
 import { runSteps, type Steps } from '@metro/sim/engine/steps';
@@ -75,6 +76,7 @@ export function placeStreetLamps(bake: CityBake, site: LampSite): StreetLamp[] {
 /** `placeStreetLamps`, with places to take a break. */
 export function* streetLampSteps(bake: CityBake, site: LampSite): Steps<StreetLamp[]> {
   const lamps: StreetLamp[] = [];
+  const looks = looksOf(bake);
   const nodes = bake.roadGraph.nodes;
   const cells = new Map<number, StreetLamp[]>();
   const CELL = LAMP_SPACING_M;
@@ -194,7 +196,7 @@ export function* streetLampSteps(bake: CityBake, site: LampSite): Steps<StreetLa
       const uz = dz / len;
       const ya = A.y ?? 0;
       const yb = B.y ?? 0;
-      const ribbon = deck ? bake.deckRibbons.get(e) : undefined;
+      const ribbon = deck ? looks.deckRibbons.get(e) : undefined;
       const setback = deck ? e.halfWidth + 0.15 : e.halfWidth + KERB_SETBACK_M;
       const spacing = deck ? DECK_LAMP_SPACING_M : LAMP_SPACING_M;
       for (let t = STEP_M * 0.5; t < len; t += STEP_M) {

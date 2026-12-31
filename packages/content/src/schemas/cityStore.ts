@@ -10,5 +10,10 @@ export const CityStore = z.strictObject({
       openSquares: z.int().min(2).describe('squares of 36 m of which the walls are open at once, at most; the ones nobody asked for of late are let go'),
     })
     .describe('what cars and people run into'),
+  roads: z
+    .strictObject({
+      openSquares: z.int().min(2).describe('the same for the roads, sidewalks and raised roads of each list of them, in squares of 32 m'),
+    })
+    .describe('what is under the wheels'),
 });
 export type CityStore = z.infer<typeof CityStore>;

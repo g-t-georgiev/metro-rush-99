@@ -3,7 +3,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Level } from '@metro/content';
 import type { WsServerMessage } from '@metro/shared';
-import { bakeLevel } from '@metro/sim/game/cityBake';
+import { bakeLevel, looksOf } from '@metro/sim/game/cityBake';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { getLevel } from '@metro/sim/game/content/levels';
 import { bakeAhead, bakedLevel, isBaked } from '../apps/server/src/content/bakedLevels';
@@ -43,6 +43,18 @@ describe('the server bakes its cities ahead', () => {
     expect(answers).toBe(10);
   }, 30_000);
 
+  test('what is only for drawing is let go, whichever way a city is made', async () => {
+    const [ahead, asked] = [fresh('midtown-classic'), fresh('midtown-classic')];
+    atEnd.push(bakeAhead([ahead]));
+    while (!isBaked(ahead)) await pause(20);
+    for (const level of [ahead, asked]) {
+      expect(bakedLevel(level).looks).toBeNull();
+      expect(() => looksOf(bakedLevel(level))).toThrow('bake it again');
+    }
+    // One that somebody makes for drawing, as the game does for every rebuild, has it all.
+    expect(looksOf(bakeLevel(ahead, GAME_CONTENT)).deckWalls).toBeDefined();
+  }, 30_000);
+
   test('whoever needs a city before it is ready gets it at once, and the same one from then on', async () => {
     const [first, second] = [fresh('midtown-classic'), fresh('midtown')];
     atEnd.push(bakeAhead([second, first]));
@@ -51,7 +63,7 @@ describe('the server bakes its cities ahead', () => {
     // The other one is baked in the middle of it.
     const other = bakedLevel(first);
     const bake = bakedLevel(second);
-    expect(Bun.deepEquals(bake, bakeLevel(second, GAME_CONTENT))).toBe(true);
+    expect(Bun.deepEquals(bake, { ...bakeLevel(second, GAME_CONTENT), looks: null })).toBe(true);
     await pause(60);
     expect(bakedLevel(second)).toBe(bake);
     expect(bakedLevel(first)).toBe(other);
