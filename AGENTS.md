@@ -591,6 +591,11 @@ skill says something else, these rules win:
   checkpoints; stay between `minDistanceM` and `maxDistanceM`). `MissionSystem`
   fills a `MissionWorldState` (damage, stunt points, cops, the tailed car)
   that `MissionManager.step` judges them by.
+  Walkers live round the player: `PeopleStream` (`packages/sim/src/ecs/pedestrians/peopleStream.ts`) puts who is far off down on
+  a sidewalk nearer to them, only if neither place is in view, mirror included. Crowds and whoever is on a crossing stay. How near,
+  and how many are out by time of day, is `around` in the people tuning, times `people` in the difficulty's file (`peopleOut` in
+  `game/streetFullness.ts`); who is not out is inactive, so ask `isAbout` (`ecs/walkersNear.ts`). A rewind puts everybody back
+  (`sim/peopleMemory.ts`): a list or an object in `PedestrianBrainComponent` that must go back needs its own line there.
   Pedestrian prefabs (`content/catalog/pedestrians/`) give a build, height
   range, shirt, trousers and skin; `population.ts` picks each person's look,
   and the client has one mesh per build (height is a scale,

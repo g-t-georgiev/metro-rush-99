@@ -20,7 +20,7 @@ interface Driver {
   dirZ: number;
 }
 
-/** A driver 45 to 80 m before a light, at a place that is not `used` yet and where nobody stands. */
+/** A driver 45 to 80 m before a light, at a place that is not `used` yet, with nobody there or on the way. */
 function driverToMeet(sim: Simulation, edges: ReturnType<typeof buildEdgeLookup>, lane: Lane, standsM: number, used: ReadonlySet<number>): Driver | null {
   const { nodes } = sim.city.roadGraph;
   const cars = sim.ecs.query(KinematicBodyComponent, ActiveComponent).filter((id) => sim.ecs.requireComponent(id, ActiveComponent).active);
@@ -38,6 +38,12 @@ function driverToMeet(sim: Simulation, edges: ReturnType<typeof buildEdgeLookup>
     if (len < 60 || left < 45 || left > 80) continue;
     const at = { x: b.x - dirX * standsM - dirZ * route.laneOffset, z: b.z - dirZ * standsM + dirX * route.laneOffset };
     if (cars.some((o) => { const p = sim.ecs.requireComponent(o, KinematicBodyComponent).body.position; return Math.hypot(p.x - at.x, p.z - at.z) < 9; })) continue;
+    // The next one to get there: whoever is behind others in the lane waits for each of them first.
+    const isBetween = ({ x, z }: { x: number; z: number }): boolean => {
+      const toGo = (b.x - x) * dirX + (b.z - z) * dirZ;
+      return toGo < left - 1 && toGo > standsM && Math.abs((z - at.z) * dirX - (x - at.x) * dirZ) < 2;
+    };
+    if (cars.some((o) => isBetween(sim.ecs.requireComponent(o, KinematicBodyComponent).body.position))) continue;
     return { id, node: b.id, at, dirX, dirZ };
   }
   return null;

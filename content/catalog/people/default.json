@@ -4,6 +4,18 @@
   "version": 1,
   "id": "default",
   "groups": {"share": 0.4, "largest": 3, "besideM": 0.8, "behindM": 1, "hurryBy": 0.6, "waitM": 3, "waitPace": 0.5},
+  "around": {
+    "cityHalfM": 700,
+    "beyondM": 300,
+    "ringM": [110, 260],
+    "marginM": 20,
+    "aheadM": 90,
+    "fullSpeedMs": 25,
+    "everySteps": 12,
+    "perStep": 1,
+    "tries": 10,
+    "out": {"morning": 1, "noon": 1, "evening": 1, "night": 1}
+  },
   "fear": {
     "dive": 1,
     "startle": 0.55,

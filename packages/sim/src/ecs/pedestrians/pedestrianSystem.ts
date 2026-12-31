@@ -1,10 +1,8 @@
 import { type ECSWorld, System, type SystemContext } from '@metro/shared';
-import { flatLength, lerp, vec3 } from '../../engine/math';
+import { flatLength, vec3 } from '../../engine/math';
 import type { StaticCollider } from '../../engine/physics';
-import type { CitySim } from '../../game/citySim';
 import { PEOPLE_TUNING } from '../../game/content/peopleTuning';
 import type { SidewalkNetwork } from '../../game/pedestrianRules';
-import { isSpotVisibleToPlayer, type VelocityCameraFrustum } from '../../game/trafficBubble';
 import { PedestrianBrainComponent, PedestrianCompanionComponent, PlayerVehicleComponent } from '../components';
 import { HonkEvent } from '../events';
 import { CityResource } from '../resources';
@@ -14,19 +12,14 @@ import { HazardField } from './hazards';
 import { PedestrianReflexes } from './reflexes';
 import { PedestrianShouts } from './shouts';
 import { stepsToNextTurn } from '../thinkTurns';
-import { getSidewalkNetwork, placeOnStrip, settleWalkers } from './sidewalks';
+import { isAbout } from '../walkersNear';
+import { PeopleStream } from './peopleStream';
+import { getSidewalkNetwork, settleWalkers } from './sidewalks';
 import { PedestrianWalk } from './walking';
 import { keepPedestrianOutOfWalls, pedestrianBody, pointInsideWallOrWater } from './walls';
 
 /** A walker takes a few centimetres a step, so these needn't be checked on every one. */
 const WALL_CHECK_EVERY_STEPS = 4;
-const STREAM_EVERY_STEPS = 12;
-/** Walkers further from the player than this are put down again in a ring round them, out of view. */
-const STREAM_BEYOND_M = 440;
-const STREAM_RING_M = [160, 380] as const;
-const STREAM_TRIES = 24;
-/** Smaller cities keep everyone where they are. */
-const STREAM_CITY_HALF_M = 700;
 
 /**
  * Runs the people of the city: each job (what they fear, how they react, walk
@@ -34,8 +27,8 @@ const STREAM_CITY_HALF_M = 700;
  */
 export class PedestrianAISystem extends System {
   public readonly name = 'PedestrianAISystem';
-  /** The player's camera, so nobody is moved into or out of view. */
-  public frustum: VelocityCameraFrustum | null = null;
+  /** Who is moved nearer to the player, and how many are out. */
+  public readonly around = new PeopleStream();
   private readonly field = new HazardField();
   private readonly reflexes = new PedestrianReflexes(this.field);
   private readonly fear = new PedestrianFear();
@@ -45,6 +38,8 @@ export class PedestrianAISystem extends System {
   private readonly nearbyColliders: StaticCollider[] = [];
   private readonly checkColliders: StaticCollider[] = [];
   private readonly peds: PedestrianBrainComponent[] = [];
+  /** Those of them who are out. */
+  private readonly about: PedestrianBrainComponent[] = [];
   private readonly body = pedestrianBody();
   private settledFor: SidewalkNetwork | null = null;
   /** Counts steps, to share the slower checks out between walkers. */
@@ -63,9 +58,13 @@ export class PedestrianAISystem extends System {
 
     const honks = world.events.read(HonkEvent);
     const ids = world.query(PedestrianBrainComponent);
-    this.peds.length = 0;
-    for (const id of ids) this.peds.push(world.requireComponent(id, PedestrianBrainComponent));
-    this.fear.update(world, this.peds, player, ctx.dt);
+    this.peds.length = this.about.length = 0;
+    for (const id of ids) {
+      const ped = world.requireComponent(id, PedestrianBrainComponent);
+      this.peds.push(ped);
+      if (isAbout(world, id)) this.about.push(ped);
+    }
+    this.fear.update(world, this.about, player, ctx.dt);
 
     const isBlocked = city ? (x: number, z: number) => pointInsideWallOrWater(city, x, z, this.checkColliders) : undefined;
     const net = getSidewalkNetwork(city?.bake, isBlocked);
@@ -76,11 +75,15 @@ export class PedestrianAISystem extends System {
       this.companions.gather(world, isBlocked, onRoad);
     }
     this.companions.update(world);
-    const streams = city !== undefined && city.halfExtent >= STREAM_CITY_HALF_M && net !== null && net.segments.length > 0;
+    this.around.begin(world);
 
     for (let i = 0; i < ids.length; i++) {
       const ped = this.peds[i];
       const follows = world.hasComponent(ids[i], PedestrianCompanionComponent);
+      if (!follows && city && net && (this.tick + i) % PEOPLE_TUNING.around.everySteps === 0 && this.around.update(world, ids[i], i, player, city, net)) {
+        this.companions.gather(world, isBlocked, onRoad, ids[i]);
+      }
+      if (!isAbout(world, ids[i])) continue;
       // Start of this step's pose, for render interpolation (AgentVisualSyncSystem).
       vec3.copy(ped.prevPosition, ped.position);
       ped.prevHeadingRad = ped.headingRad;
@@ -102,10 +105,6 @@ export class PedestrianAISystem extends System {
       const dt = steps * ctx.dt;
       ped.hopCooldown = Math.max(0, ped.hopCooldown - dt);
       ped.shoutRestSec = Math.max(0, ped.shoutRestSec - dt);
-
-      if (streams && !follows && (this.tick + i) % STREAM_EVERY_STEPS === 0 && this.stream(ped, i, player, city, net, ctx.elapsedTime)) {
-        this.companions.gather(world, isBlocked, onRoad, ids[i]);
-      }
 
       if (!this.reflexes.animate(ped, dt)) {
         const { x, z } = ped.position;
@@ -131,28 +130,6 @@ export class PedestrianAISystem extends System {
     if (ped.crossing && (follows || (ped.walkT > 0 && ped.walkT < 1))) return 1;
     const { x, z } = ped.crossing?.node ?? ped.position;
     return stepsToNextTurn(PEOPLE_TUNING.think, flatLength(x - vehicle.position.x, z - vehicle.position.z), this.tick, ped.crossing?.node.id ?? i);
-  }
-
-  /** Moves a far-off walker to a sidewalk nearer the player, out of view; false when they stay. */
-  private stream(ped: PedestrianBrainComponent, i: number, { vehicle }: PlayerVehicleComponent, city: CitySim, { segments }: SidewalkNetwork, elapsedSec: number): boolean {
-    const { x, z } = vehicle.position;
-    if (ped.crossing !== null || ped.pauseMaxSec > 0 || ped.diveTimer > 0 || ped.hopTimer > 0) return false;
-    if (flatLength(ped.position.x - x, ped.position.z - z) <= STREAM_BEYOND_M) return false;
-    const step = Math.max(1, Math.floor(segments.length / STREAM_TRIES));
-    const start = (i * 13 + Math.floor(elapsedSec * 5)) % segments.length;
-    for (let k = 0; k < STREAM_TRIES; k++) {
-      const seg = segments[(start + k * step) % segments.length];
-      if (seg.crossing) continue;
-      const walkT = 0.25 + ((i * 17) % 50) * 0.01;
-      const px = lerp(seg.ax, seg.bx, walkT);
-      const pz = lerp(seg.az, seg.bz, walkT);
-      const d = flatLength(px - x, pz - z);
-      if (d < STREAM_RING_M[0] || d > STREAM_RING_M[1]) continue;
-      if (isSpotVisibleToPlayer(city, this.frustum, x, z, px, pz, this.checkColliders)) continue;
-      placeOnStrip(ped, seg, walkT, i % 2 === 0 ? 1 : -1);
-      return true;
-    }
-    return false;
   }
 }
 

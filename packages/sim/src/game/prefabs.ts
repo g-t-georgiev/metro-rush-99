@@ -339,7 +339,7 @@ export class EntityFactory {
   private addPedestrian(look: PedestrianLook, brain: PedestrianBrainComponent): EntityId {
     const eid = this.ecs.createEntity();
     brain.voice = look.voice ?? null;
-    this.ecs.addComponent(eid, PedestrianBrainComponent, brain);
+    this.ecs.addComponent(eid, PedestrianBrainComponent, brain).addComponent(eid, ActiveComponent, new ActiveComponent(true));
     this.dresser?.dressPedestrian(this.ecs, eid, look, brain);
     return eid;
   }

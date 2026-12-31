@@ -50,10 +50,11 @@ describe('nobody waits on the road between two crossings that are one', () => {
   test('nor in the group of three slanted Midtown crossings', () => {
     const { nodes } = bakeLevel(getLevel('midtown'), GAME_CONTENT).roadGraph;
     const near = (x: number, z: number) => nodes.find((n) => Math.hypot(n.x - x, n.z - z) < 1)!;
-    const { longest, passed } = standing('midtown', 1625, -478, near(1570.6, -495.9), near(1536.2, -530.2), 240);
-    expect(passed).toBeGreaterThan(0);
-    expect(longest).toBeLessThan(3);
-  }, 60_000);
+    // Few come this way: seen from one place it may be none.
+    const seen = [[1625, -478], [1595, -463]].map(([x, z]) => standing('midtown', x, z, near(1570.6, -495.9), near(1536.2, -530.2), 240));
+    expect(seen[0].passed + seen[1].passed).toBeGreaterThan(0);
+    for (const { longest } of seen) expect(longest).toBeLessThan(3);
+  }, 120_000);
 
   test('nor between the two in Chicago', () => {
     const { nodes } = bakeLevel(getLevel('chicago'), GAME_CONTENT).roadGraph;

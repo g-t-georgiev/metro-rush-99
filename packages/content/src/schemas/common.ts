@@ -47,3 +47,6 @@ export const ThinkRate = z.strictObject({
   farEvery: z.number().int().min(1).max(8).describe('namely every so many steps'),
 });
 export type ThinkRate = z.infer<typeof ThinkRate>;
+
+/** One value for each time of day. */
+export const byTime = <T extends z.ZodType>(value: T) => z.strictObject({ morning: value, noon: value, evening: value, night: value });

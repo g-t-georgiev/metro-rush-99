@@ -10,6 +10,7 @@
   "hideSec": 45,
   "makeWay": {"honkM": 50, "aheadSec": 3.6, "signalSec": 0.35},
   "cars": {"parked": 1, "moving": 1},
+  "people": 1,
   "street": {"topSpeed": 0.86, "cornering": 0.7},
   "rivals": {
     "topSpeedFactor": 0.86,

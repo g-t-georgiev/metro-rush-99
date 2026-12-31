@@ -285,7 +285,8 @@ export class Simulation {
     this.roamers.frustum = frustum;
     this.police.frustum = frustum;
     this.rivals.recovery.frustum = frustum;
-    this.pedestrians.frustum = frustum;
+    this.pedestrians.around.frustum = frustum;
+    this.pedestrians.around.timeOfDay = timeOfDay;
     this.roamers.frameBudgetScale = frameBudgetScale;
   }
 
@@ -1087,6 +1088,7 @@ export class Simulation {
     this.rivals.difficulty = diff;
     this.roamers.difficulty = diff;
     this.traffic.difficulty = diff;
+    this.pedestrians.around.difficulty = diff;
     this.slipstream.difficulty = diff;
     this.vehicle.difficultyDamageScale = difficultyLevel(diff).damageFactor;
   }
