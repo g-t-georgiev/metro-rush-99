@@ -999,8 +999,7 @@ export function* bakeLevelSteps(level: Level, catalog: ContentCatalog): Steps<Ci
     }
   }
   yield { part: 'streets', done: 0.95 };
-  const walls = new PackedWalls(baseColliders, new Set(drawbridgeColliders ? partsOf(drawbridgeColliders) : []), WALL_CELL_M);
-  yield { part: 'streets', done: 0.98 };
+  const walls = yield* PackedWalls.steps(baseColliders, new Set(drawbridgeColliders ? partsOf(drawbridgeColliders) : []), WALL_CELL_M, 'streets', 0.95);
   const lawns = grassAreas.flatMap((r) => splitAroundRoads(r, avenuesX, streetsZ, ROAD_HALF_WIDTH_M));
   const loop = transit as TransitLoop | null;
 

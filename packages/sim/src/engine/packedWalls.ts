@@ -1,7 +1,11 @@
+import { runSteps, type Steps } from './steps';
 import { SpatialHashGrid, type StaticCollider } from './physics';
 
 /** Everything of a kind of wall but its numbers: one wall of that kind, as a pattern. */
 type Pattern = StaticCollider;
+
+/** Packing pauses after so many walls. */
+const AT_A_TIME = 4000;
 
 /** Writes the numbers of `value` to `numbers`, in order, and the rest of it to `rest`. */
 function takeApart(value: unknown, numbers: number[], rest: string[]): void {
@@ -33,38 +37,59 @@ export class PackedWalls {
   private readonly patternOf: Uint32Array;
   /** Where each wall's numbers begin in `numbers`. */
   private readonly startOf: Uint32Array;
-  private readonly numbers: Float64Array;
+  private numbers = new Float64Array(0);
   private readonly moving = new Map<number, StaticCollider>();
   /** The squares, row by row: where each one's walls begin in `inCells`. */
-  private readonly cellStarts: Uint32Array;
-  private readonly inCells: Uint32Array;
-  private readonly left: number;
-  private readonly top: number;
-  private readonly across: number;
-  private readonly down: number;
+  private cellStarts = new Uint32Array(1);
+  private inCells = new Uint32Array(0);
+  private left = 0;
+  private top = 0;
+  private across = 0;
+  private down = 0;
   private at = 0;
 
-  constructor(walls: readonly StaticCollider[], moving: ReadonlySet<StaticCollider>, public readonly cellSize: number) {
-    this.patternOf = new Uint32Array(walls.length);
-    this.startOf = new Uint32Array(walls.length);
+  private constructor(count: number, public readonly cellSize: number) {
+    this.patternOf = new Uint32Array(count);
+    this.startOf = new Uint32Array(count);
+  }
+
+  /** Packs `walls`; those in `moving` stay the very objects they are. `cellSize` is that of the squares, m. */
+  public static of(walls: readonly StaticCollider[], moving: ReadonlySet<StaticCollider>, cellSize: number): PackedWalls {
+    return runSteps(PackedWalls.steps(walls, moving, cellSize, ''));
+  }
+
+  /** The same with breaks, as a stretch at the end of the loading part `part`: from `from` on. */
+  public static *steps(walls: readonly StaticCollider[], moving: ReadonlySet<StaticCollider>, cellSize: number, part: string, from = 0): Steps<PackedWalls> {
+    const packed = new PackedWalls(walls.length, cellSize);
     const known = new Map<string, number>();
     const numbers: number[] = [];
-    walls.forEach((wall, i) => {
-      if (moving.has(wall)) {
-        this.moving.set(i, wall);
-        return;
-      }
-      const rest: string[] = [];
-      this.startOf[i] = numbers.length;
-      takeApart(wall, numbers, rest);
-      const key = rest.join('\n');
-      let pattern = known.get(key);
-      if (pattern === undefined) known.set(key, (pattern = this.patterns.push(structuredClone(wall)) - 1));
-      this.patternOf[i] = pattern;
-    });
-    this.numbers = Float64Array.from(numbers);
+    for (let i = 0; i < walls.length; i++) {
+      if (i % AT_A_TIME === AT_A_TIME - 1) yield { part, done: from + (1 - from) * 0.8 * (i / walls.length) };
+      packed.take(i, walls[i], moving.has(walls[i]), known, numbers);
+    }
+    packed.numbers = Float64Array.from(numbers);
+    yield { part, done: from + (1 - from) * 0.8 };
+    packed.sortIntoCells(walls);
+    return packed;
+  }
 
-    const cells = walls.map((wall) => SpatialHashGrid.cellsOf(wall, cellSize));
+  private take(i: number, wall: StaticCollider, moves: boolean, known: Map<string, number>, numbers: number[]): void {
+    if (moves) {
+      this.moving.set(i, wall);
+      return;
+    }
+    const rest: string[] = [];
+    this.startOf[i] = numbers.length;
+    takeApart(wall, numbers, rest);
+    const key = rest.join('\n');
+    let pattern = known.get(key);
+    if (pattern === undefined) known.set(key, (pattern = this.patterns.push(structuredClone(wall)) - 1));
+    this.patternOf[i] = pattern;
+  }
+
+  private sortIntoCells(walls: readonly StaticCollider[]): void {
+    if (walls.length === 0) return;
+    const cells = walls.map((wall) => SpatialHashGrid.cellsOf(wall, this.cellSize));
     let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
     for (const c of cells) {
       left = Math.min(left, c.ix0);
@@ -72,8 +97,7 @@ export class PackedWalls {
       right = Math.max(right, c.ix1);
       bottom = Math.max(bottom, c.iz1);
     }
-    [this.left, this.top] = walls.length > 0 ? [left, top] : [0, 0];
-    [this.across, this.down] = walls.length > 0 ? [right - left + 1, bottom - top + 1] : [0, 0];
+    [this.left, this.top, this.across, this.down] = [left, top, right - left + 1, bottom - top + 1];
     const eachCell = (look: (cell: number, wall: number) => void): void =>
       cells.forEach((c, wall) => {
         for (let ix = c.ix0; ix <= c.ix1; ix++) for (let iz = c.iz0; iz <= c.iz1; iz++) look((ix - this.left) * this.down + iz - this.top, wall);

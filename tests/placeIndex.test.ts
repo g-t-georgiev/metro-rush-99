@@ -49,7 +49,7 @@ describe('the editor still finds what is wrong in a whole city', () => {
   test('every rail with no collider', () => {
     const { bake } = open(copy());
     expect(auditLevelGeometry(bake!, 1800).missingRailColliders).toBe(0);
-    const bare = { ...bake!, walls: new PackedWalls(bake!.walls.list().filter((c) => c.kind !== 'box'), new Set(), bake!.walls.cellSize) };
+    const bare = { ...bake!, walls: PackedWalls.of(bake!.walls.list().filter((c) => c.kind !== 'box'), new Set(), bake!.walls.cellSize) };
     expect(auditLevelGeometry(bare, 1800).missingRailColliders).toBeGreaterThan(1000);
   });
 });
