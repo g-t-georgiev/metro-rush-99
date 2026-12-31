@@ -1,3 +1,4 @@
+import { looksOf } from '@metro/sim/game/cityBake';
 import { ribbonPoint } from '@metro/sim/game/deckRibbon';
 import { ContentCatalog, Level, missionSteps, stepDoubts } from '@metro/content';
 import { CityBake, ROAD_HALF_WIDTH_M, SIDEWALK_M, surfaceAt } from '@metro/sim/game/cityBake';
@@ -231,10 +232,11 @@ export interface LevelGeometryAudit {
  * - Steep ramps (> 12 %)
  * - Insufficient vertical clearance (< 4.5 m) at crossing roads
  * - Non-parallel overlapping coplanar deck segments
- * - Missing physical rail colliders for the drawn side rails (`bake.deckSideRails`)
+ * - Missing physical rail colliders for the drawn side rails (`looks.deckSideRails`)
  * - Interior dead-end streets (excluding perimeter exits/stubs)
  */
 export function auditLevelGeometry(bake: CityBake, halfExtent: number): LevelGeometryAudit {
+  const looks = looksOf(bake);
   const gNodes = bake.roadGraph.nodes;
   const gEdges = bake.roadGraph.edges ?? [];
   const steepEdges: LevelGeometryAudit['steepEdges'] = [];
@@ -349,9 +351,9 @@ export function auditLevelGeometry(bake: CityBake, halfExtent: number): LevelGeo
     const dz = b.z - a.z;
     const len = Math.hypot(dx, dz);
     if (len < 0.5) continue;
-    const ribbon = bake.deckRibbons.get(e);
+    const ribbon = looks.deckRibbons.get(e);
     if (!ribbon) continue;
-    const spans = bake.deckSideRails.get(e) ?? [];
+    const spans = looks.deckSideRails.get(e) ?? [];
     for (const s of spans) {
       if (!s.left && !s.right) continue;
       const tMid = (s.t0 + s.t1) * 0.5;

@@ -31,7 +31,7 @@ import { quayWalls } from '@metro/sim/game/river';
 import { AreaPolygon, triangulate } from '@metro/sim/game/areas';
 import { DECK_THICKNESS_M } from '@metro/sim/game/deckWalls';
 import { PILLAR_HALF_M, RAIL_VIS_W, railGoesOn } from '@metro/sim/game/roadDecks';
-import { SIDEWALK_M } from '@metro/sim/game/cityBake';
+import { looksOf, SIDEWALK_M } from '@metro/sim/game/cityBake';
 import { RaisedRoadIndex } from './raisedRoads';
 import { capFacets, type CapStrip } from './roadCaps';
 import { SignalLights } from './signalLights';
@@ -190,6 +190,7 @@ export function* cityWorldSteps(
   /** Marks a place for a break; `done` is a rough share of the roads or of the dressing. */
   const at = (part: 'roadworks' | 'dressing', done: number) => ({ part, done });
   const { bake } = sim;
+  const looks = looksOf(bake);
   const { halfExtent, avenuesX, streetsZ } = bake;
   const staticRenderItems: RenderItem[] = [];
   const streamedRenderItems: RenderItem[] = [];
@@ -284,7 +285,7 @@ export function* cityWorldSteps(
       bucket.push({ mesh: createPlaneMesh(e.halfWidth * 2, long, 1, Math.max(1, Math.round(long / 20)), [1, 1, 1]), x: A.x + dx * at, y, z: A.z + dz * at, yaw: Math.atan2(dx, dz) });
     };
     // Lines end where a junction begins: it is bare inside.
-    const [bareA, bareB] = bake.bareEnds.get(e) ?? [0, 0];
+    const [bareA, bareB] = looks.bareEnds.get(e) ?? [0, 0];
     if (e.local || len - bareA - bareB < 8) pave(roadTile.roadPlain, 0, len, roadY - (e.local ? 0 : BARE_BELOW_M));
     else {
       pave(e.oneWay ? roadTile.roadOneWay : roadTile.road, bareA, len - bareB, roadY);
@@ -338,23 +339,23 @@ export function* cityWorldSteps(
   const deckAt = new Map<number, Array<CityBake['deckEdges'][number]>>();
   for (const e of bake.deckEdges) for (const id of [e.a, e.b]) deckAt.set(id, [...(deckAt.get(id) ?? []), e]);
   const joinedDeck = (e: CityBake['deckEdges'][number], id: number): boolean => {
-    const ribbon = bake.deckRibbons.get(e);
+    const ribbon = looks.deckRibbons.get(e);
     return ribbon !== undefined && ribbonJoinedAt(ribbon, id);
   };
   const runWidth = new Map<number, number>();
-  for (const { run, edge } of bake.deckRibbons.values()) runWidth.set(run, Math.max(runWidth.get(run) ?? 0, edge.halfWidth));
+  for (const { run, edge } of looks.deckRibbons.values()) runWidth.set(run, Math.max(runWidth.get(run) ?? 0, edge.halfWidth));
   for (let di = 0; di < bake.deckEdges.length; di++) {
     if (di % 8 === 0) yield at('roadworks', 0.25 + (di / bake.deckEdges.length) * 0.2);
     const e = bake.deckEdges[di];
-    const ribbon = bake.deckRibbons.get(e);
+    const ribbon = looks.deckRibbons.get(e);
     if (!ribbon) continue;
     const mx = (roadNodes[e.a].x + roadNodes[e.b].x) * 0.5;
     const mz = (roadNodes[e.a].z + roadNodes[e.b].z) * 0.5;
-    const { top, body } = createRibbonDeckMeshes(ribbon, bake.deckSideRails.get(e) ?? [], mx, mz, {
+    const { top, body } = createRibbonDeckMeshes(ribbon, looks.deckSideRails.get(e) ?? [], mx, mz, {
       thicknessM: DECK_THICKNESS_M,
       railHeightM: DECK_RAIL_HEIGHT_M,
       railWidthM: RAIL_VIS_W,
-      railGoesOn: (side, end) => railGoesOn(roadNodes, bake.deckEdges, bake.deckSideRails, ribbon, side, end),
+      railGoesOn: (side, end) => railGoesOn(roadNodes, bake.deckEdges, looks.deckSideRails, ribbon, side, end),
     });
     // Separate highway/ramp tiers cleanly so overlapping/merging decks never Z-fight at distance; one height for a whole run.
     const widest = runWidth.get(ribbon.run) ?? e.halfWidth;
@@ -382,7 +383,7 @@ export function* cityWorldSteps(
     tileOf(x, z).roadPlain.push({ mesh: createFacetMesh([w.corners], { x, z }), x, y: 0.045, z });
   }
   yield at('roadworks', 0.475);
-  for (const w of bake.deckWalls) {
+  for (const w of looks.deckWalls) {
     // Drawn up to just inside the slab, whose own side shows above that.
     const [y0, y1] = [w.y0, w.y1].map((y) => Math.max(0, y - DECK_THICKNESS_M + 0.1));
     if (y0 === 0 && y1 === 0) continue;
@@ -393,7 +394,7 @@ export function* cityWorldSteps(
     tileOf(x, z).concrete.push({ mesh, x, y: 0, z, yaw: Math.atan2(w.outX, w.outZ) });
   }
   yield at('roadworks', 0.48);
-  for (const r of bake.deckPadRails) {
+  for (const r of looks.deckPadRails) {
     const rail = createBoxMesh(r.width, r.visHeight, r.visDepth, [1, 1, 1], Math.max(1, Math.round(r.width / 4)));
     tileOf(r.x, r.z).concrete.push({ mesh: rail, x: r.x, y: r.y + r.visHeight * 0.5, z: r.z, yaw: r.yaw });
   }
@@ -406,7 +407,7 @@ export function* cityWorldSteps(
     tile.road.push({ mesh: top, x: b.x, y: WATER_BRIDGE_Y, z: b.z, yaw: b.yawRad });
     tile.concrete.push({ mesh: body, x: b.x, y: WATER_BRIDGE_Y, z: b.z, yaw: b.yawRad });
   }
-  for (const p of bake.deckPillars) {
+  for (const p of looks.deckPillars) {
     const pillar = createBoxMesh(PILLAR_HALF_M * 2, p.top, PILLAR_HALF_M * 2, [1, 1, 1], Math.max(1, Math.round(p.top / 4)));
     tileOf(p.x, p.z).concrete.push({ mesh: pillar, x: p.x, y: p.top * 0.5, z: p.z });
   }

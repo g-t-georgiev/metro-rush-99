@@ -1,3 +1,4 @@
+import { looksOf } from '@metro/sim/game/cityBake';
 import { describe, expect, test } from 'bun:test';
 import type { Level } from '@metro/content';
 import { ActiveComponent, KinematicBodyComponent, RouteFollowerComponent, TrafficBrainComponent } from '@metro/sim/ecs/components';
@@ -80,8 +81,8 @@ describe('raised roads', () => {
     expect(isSignalized(landing)).toBe(true);
     // Still one network, and pillars stand clear of the streets.
     expect(bake.deckEdges.length).toBeGreaterThan(5);
-    expect(bake.deckPillars.length).toBeGreaterThan(3);
-    for (const p of bake.deckPillars) expect(surfaceAt(bake, p.x, p.z, 0)).not.toBe('water');
+    expect(looksOf(bake).deckPillars.length).toBeGreaterThan(3);
+    for (const p of looksOf(bake).deckPillars) expect(surfaceAt(bake, p.x, p.z, 0)).not.toBe('water');
   });
 
   test('a car on a deck reads the deck; the street under it reads the street', () => {

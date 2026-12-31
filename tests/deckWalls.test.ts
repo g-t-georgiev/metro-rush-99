@@ -1,3 +1,4 @@
+import { looksOf } from '@metro/sim/game/cityBake';
 import { describe, expect, test } from 'bun:test';
 import type { StaticBoxCollider } from '@metro/sim/engine/physics';
 import { restRideHeight } from '@metro/sim/engine/physics';
@@ -63,9 +64,9 @@ describe('raised roads are solid from below', () => {
     const { bake, nodes, free, drive } = open(id);
 
     test(`${id}: what is drawn of a wall is what is solid`, () => {
-      expect(bake.deckWalls.length).toBeGreaterThan(1000);
+      expect(looksOf(bake).deckWalls.length).toBeGreaterThan(1000);
       const solid = new Set(bake.walls.list().map((c) => JSON.stringify(c)));
-      for (const w of bake.deckWalls) {
+      for (const w of looksOf(bake).deckWalls) {
         const box = w.collider;
         expect(solid.has(JSON.stringify(box))).toBe(true);
         expect(box.min.y).toBe(0);

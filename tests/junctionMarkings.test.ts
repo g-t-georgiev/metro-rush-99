@@ -1,3 +1,4 @@
+import { looksOf } from '@metro/sim/game/cityBake';
 import { describe, expect, test } from 'bun:test';
 import { bakeLevel, type SignalHead, SIGNAL_AHEAD_M, SIGNAL_ASIDE, SIGNAL_LAMP_OUT_M } from '@metro/sim/game/cityBake';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
@@ -44,7 +45,7 @@ describe.each(['midtown', 'chicago'])('markings and lights at the junctions of %
       // Metres of bare road from the middle of the junction out.
       let bare = 0;
       for (const { edge, from, len } of r.pieces) {
-        const ends = bake.bareEnds.get(edge) ?? [0, 0];
+        const ends = looksOf(bake).bareEnds.get(edge) ?? [0, 0];
         const m = Math.min(len, ends[edge.a === from ? 0 : 1]);
         bare += m;
         if (m < len) break;

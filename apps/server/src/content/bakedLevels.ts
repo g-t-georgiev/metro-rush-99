@@ -1,6 +1,6 @@
 import type { Level } from '@metro/content';
 import { runSteps, type Steps } from '@metro/sim/engine/steps';
-import { bakeLevelSteps, CityBake } from '@metro/sim/game/cityBake';
+import { bakeLevelSteps, CityBake, forgetLooks } from '@metro/sim/game/cityBake';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 
 /** Ahead of time it bakes this long at a time, then leaves the server alone for this long, ms. */
@@ -12,7 +12,7 @@ const bakes = new WeakMap<Level, CityBake>();
 const begun = new WeakMap<Level, Steps<CityBake>>();
 
 /**
- * A level's bake, made once and shared: the referee, the time trial check and
+ * A level's bake, made once and shared, without what is only for drawing it: the referee, the time trial check and
  * the server-run cars all need it. One that is being made ahead of time is
  * finished at once, from where it is.
  */
@@ -21,7 +21,7 @@ export function bakedLevel(level: Level): CityBake {
   if (!bake) {
     const steps = begun.get(level) ?? bakeLevelSteps(level, GAME_CONTENT);
     begun.delete(level);
-    bakes.set(level, (bake = runSteps(steps)));
+    bakes.set(level, (bake = forgetLooks(runSteps(steps))));
   }
   return bake;
 }
@@ -50,7 +50,7 @@ export function bakeAhead(levels: readonly Level[]): () => void {
       do {
         const next = steps.next();
         if (!next.done) continue;
-        bakes.set(level, next.value);
+        bakes.set(level, forgetLooks(next.value));
         begun.delete(level);
         break;
       } while (performance.now() < until);

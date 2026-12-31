@@ -1,6 +1,6 @@
 import type { Steps } from '@metro/sim/engine/steps';
 import { prepareSidewalks } from '@metro/sim/ecs/aiSystems';
-import { bakeLevelSteps } from '@metro/sim/game/cityBake';
+import { bakeLevelSteps, forgetLooks } from '@metro/sim/game/cityBake';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { getLevel } from '@metro/sim/game/content/levels';
 import { resolvePopulation } from '@metro/sim/game/content/population';
@@ -83,6 +83,8 @@ export function* worldPartSteps(canvas: HTMLCanvasElement, selection: CitySelect
     initialFocus: sim.vehicle.position,
     own,
   });
+  // It is drawn now, and whatever changes its looks makes it anew.
+  forgetLooks(bake);
 
   renderer.resize(canvas.clientWidth || window.innerWidth, canvas.clientHeight || window.innerHeight);
   yield* warmUpSteps(renderer, textures.white);
