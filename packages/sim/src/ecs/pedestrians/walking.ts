@@ -1,4 +1,3 @@
-import type { SystemContext } from '@metro/shared';
 import { flatLength, lerp, vec3 } from '../../engine/math';
 import type { DynamicPropBody } from '../../engine/physics';
 import type { CitySim } from '../../game/citySim';
@@ -33,9 +32,11 @@ export class PedestrianWalk {
     this.queues.clear();
   }
 
-  public walk(ped: PedestrianBrainComponent, hazards: readonly Hazard[], ctx: SystemContext, city: CitySim | undefined, net: SidewalkNetwork | null, isBlocked?: (x: number, z: number) => boolean): void {
+  /** Walks on for so many steps of `stepSec`, to where that many walks of one step would lead. */
+  public walk(ped: PedestrianBrainComponent, hazards: readonly Hazard[], steps: number, stepSec: number, elapsedSec: number, city: CitySim | undefined, net: SidewalkNetwork | null, isBlocked?: (x: number, z: number) => boolean): void {
+    const dt = steps * stepSec;
     if (ped.pauseSec > 0) {
-      this.stand(ped, ctx.dt);
+      this.stand(ped, dt);
       return;
     }
     if (isAlarmed(ped)) this.turnBack(ped);
@@ -44,12 +45,16 @@ export class PedestrianWalk {
     const segLen = flatLength(ped.homeB.x - ped.homeA.x, ped.homeB.z - ped.homeA.z) || 1;
     // A crosser at the curb waits for the traffic they cross to have a long enough red.
     const atCurb = (ped.walkT <= 0 && ped.walkDir > 0) || (ped.walkT >= 1 && ped.walkDir < 0);
-    const waiting = ped.crossing !== null && atCurb && !mayStartCrossing(ped.crossing.node, ped.crossing.span, ctx.elapsedTime);
+    const waiting = ped.crossing !== null && atCurb && !mayStartCrossing(ped.crossing.node, ped.crossing.span, elapsedSec);
     // Knocked off their line (a dive, a parked car): they walk back to it before going on.
     const offLine = flatLength(lerp(ped.homeA.x, ped.homeB.x, ped.walkT) - ped.position.x, lerp(ped.homeA.z, ped.homeB.z, ped.walkT) - ped.position.z);
-    if (!waiting && offLine < OFF_LINE_M) ped.walkT += (pace / segLen) * ped.walkDir * ctx.dt;
+    const fromT = ped.walkT;
+    if (!waiting && offLine < OFF_LINE_M) ped.walkT += (pace / segLen) * ped.walkDir * dt;
     // At the end they walk to: one knocked off the start of a leg still has it all to walk.
     const arrived = ped.walkDir > 0 ? ped.walkT >= 1 : ped.walkT <= 0;
+    // How far the point they follow comes in each step.
+    const onX = arrived ? 0 : ((ped.homeB.x - ped.homeA.x) * (ped.walkT - fromT)) / steps;
+    const onZ = arrived ? 0 : ((ped.homeB.z - ped.homeA.z) * (ped.walkT - fromT)) / steps;
     if (!waiting && arrived) this.nextLeg(ped, net, isBlocked);
     let targetX = lerp(ped.homeA.x, ped.homeB.x, ped.walkT);
     let targetZ = lerp(ped.homeA.z, ped.homeB.z, ped.walkT);
@@ -72,11 +77,13 @@ export class PedestrianWalk {
       targetZ += avoid.sz * 0.85;
     }
     // Capped per step, so nobody slides across a block after a corner or a dive.
-    const dx = targetX - ped.position.x;
-    const dz = targetZ - ped.position.z;
-    const far = flatLength(dx, dz);
-    if (far > 0.001) {
-      const move = Math.min(far * Math.min(1, 4 * ctx.dt), Math.max(pace * CATCH_UP_PACE, CATCH_UP_MIN_MS) * ctx.dt);
+    const mostM = Math.max(pace * CATCH_UP_PACE, CATCH_UP_MIN_MS) * stepSec;
+    for (let left = steps - 1; left >= 0; left--) {
+      const dx = targetX - onX * left - ped.position.x;
+      const dz = targetZ - onZ * left - ped.position.z;
+      const far = flatLength(dx, dz);
+      if (far <= 0.001) continue;
+      const move = Math.min(far * Math.min(1, 4 * stepSec), mostM);
       ped.position.x += (dx / far) * move;
       ped.position.z += (dz / far) * move;
     }

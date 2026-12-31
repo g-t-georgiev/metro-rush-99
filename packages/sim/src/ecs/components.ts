@@ -249,6 +249,10 @@ export class TrafficBrainComponent extends Component {
   public static override readonly typeName = 'TrafficBrainComponent';
   /** How fed up the driver is (honkRules.ts). */
   public readonly honk: HonkState = createHonkState();
+  /** Seconds since the driver last thought (`thinksNow`). */
+  public sinceThoughtSec = 0;
+  /** Just put here: the driver has to look round at once. */
+  public thinksAtOnce = true;
   /** Seconds held up by something that is not moving. */
   public stuckSec = 0;
   /** How long the player's standing car has held it up at a green light, through the reds in between, s. */
@@ -306,6 +310,8 @@ export class TrafficBrainComponent extends Component {
 
   /** Put somewhere else, with nothing behind them and nowhere to go yet. */
   public startOver(): void {
+    this.sinceThoughtSec = 0;
+    this.thinksAtOnce = true;
     this.stuckSec = 0;
     this.heldSec = 0;
     this.lostSec = 0;
@@ -675,6 +681,12 @@ export class PedestrianBrainComponent extends Component {
   /** Position and heading at the start of the last fixed step (for render interpolation). */
   public readonly prevPosition: Vec3 = vec3.create();
   public prevHeadingRad = 0;
+  /** Somebody or something stood in their way when they last looked. */
+  public hemmedIn = false;
+  /** What is left of the way they last chose, m a step, and for how many steps: then they think again. */
+  public glideX = 0;
+  public glideZ = 0;
+  public glideSteps = 0;
   public readonly homeA: Vec3 = vec3.create();
   public readonly homeB: Vec3 = vec3.create();
   public headingRad = 0;

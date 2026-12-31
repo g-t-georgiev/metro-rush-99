@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ContentFormat } from '../kinds';
-import { header, NonNegative, Positive, Unit } from './common';
+import { header, NonNegative, Positive, ThinkRate, Unit } from './common';
 
 /** Never more parked cars than this around the player, whatever the time and difficulty say. */
 export const MAX_PARKED_CARS = 80;
@@ -85,6 +85,7 @@ export const StreetRules = z.strictObject({
       peopleM: NonNegative.describe('nor within this of somebody on foot, m'),
     })
     .describe('pulling over for the player; how soon is under `makeWay` of the difficulty'),
+  think: ThinkRate.describe('how often drivers in traffic think; one who was hit or honked at does at once'),
   jam: z
     .strictObject({
       afterSec: Positive.describe('a driver who has stood at a green light for this long, s,'),

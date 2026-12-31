@@ -356,6 +356,41 @@
       "additionalProperties": false,
       "description": "pulling over for the player; how soon is under `makeWay` of the difficulty"
     },
+    "think": {
+      "type": "object",
+      "properties": {
+        "eachStepM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "nearer to the player than this, m, they think every step"
+        },
+        "midEvery": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4,
+          "description": "further off, every so many steps"
+        },
+        "farM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "from here on, m, even less often"
+        },
+        "farEvery": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8,
+          "description": "namely every so many steps"
+        }
+      },
+      "required": [
+        "eachStepM",
+        "midEvery",
+        "farM",
+        "farEvery"
+      ],
+      "additionalProperties": false,
+      "description": "how often drivers in traffic think; one who was hit or honked at does at once"
+    },
     "jam": {
       "type": "object",
       "properties": {
@@ -754,6 +789,7 @@
     "id",
     "signals",
     "makeWay",
+    "think",
     "jam",
     "horn",
     "trips",

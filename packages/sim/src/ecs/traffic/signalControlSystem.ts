@@ -49,7 +49,12 @@ export class SignalControlSystem extends System {
     if (!city || !this.on) return this.demand.drop();
     if (t < this.lastSec) this.goBackTo(t);
     this.lastSec = t;
-    if (++this.steps % CHECK_STEPS !== 0) return this.demand.drop();
+    const step = ++this.steps % CHECK_STEPS;
+    if (step !== 0) {
+      // Not every driver thinks in the step of the look: what the last few steps saw counts.
+      if (step < CHECK_STEPS - STREET_RULES.think.farEvery) this.demand.drop();
+      return;
+    }
     this.lookAtPlayer(world, city);
     this.lookAtPolice(world, city);
     let walked: Map<SignalPlan, Set<number>> | null = null;

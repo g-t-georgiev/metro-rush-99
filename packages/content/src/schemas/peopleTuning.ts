@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ContentFormat } from '../kinds';
-import { header, NonNegative, Positive, Unit } from './common';
+import { header, NonNegative, Positive, ThinkRate, Unit } from './common';
 
 /** How the people on the sidewalks keep company, take fright and shout. The game reads the one with id `default`. */
 export const PeopleTuning = z.strictObject({
@@ -57,6 +57,7 @@ export const PeopleTuning = z.strictObject({
       hornRestSec: NonNegative.describe('and the next one no sooner than this after a horn, s'),
     })
     .describe('starting at a vehicle or a horn'),
+  think: ThinkRate.describe('how often people walk on and look round them; one in the middle of a leap does so every step, and nobody is ever run over in between'),
   crossing: z.strictObject({
     speedMs: Positive.describe('how fast people cross the road, m/s'),
   }),

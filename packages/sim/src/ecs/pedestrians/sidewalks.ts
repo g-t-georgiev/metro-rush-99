@@ -47,6 +47,7 @@ export function placeOnStrip(ped: PedestrianBrainComponent, seg: SidewalkSegment
   ped.routeSegKey = seg.key;
   ped.errandQueue.length = 0;
   ped.crossing = null;
+  ped.glideSteps = 0;
   ped.walkSpeed = ped.baseWalkSpeed;
   vec3.set(ped.position, lerp(seg.ax, seg.bx, walkT), 0, lerp(seg.az, seg.bz, walkT));
   ped.headingRad = Math.atan2(-(seg.bx - seg.ax) * walkDir, -(seg.bz - seg.az) * walkDir);

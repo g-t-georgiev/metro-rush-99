@@ -51,20 +51,20 @@ export class PlayerCarGuard {
     const speedMs = flatLength(body.velocity.x, body.velocity.z);
     const lookM = (speedMs * speedMs) / (2 * RULES.brakeMs2) + speedMs * RULES.reactSec + RULES.gapM + STEP_M * 2;
     if (flatLength(car.x - body.position.x, car.z - body.position.z) > lookM + (body.halfLength ?? 2.2) + car.halfLength + 2) return Infinity;
-    // As wide as it turns at this speed, and as tight as it will once it slows down.
+    // As wide and as late as it turns at this speed, and as tight as it will once it slows down.
     const tightM = minTurnRadiusFor(body);
-    return Math.min(this.limitOn(body, speedMs, lookM, tightM, aimAt), this.limitOn(body, speedMs, lookM, Math.max(tightM, (speedMs * speedMs) / cornerMs2), aimAt));
+    return Math.min(this.limitOn(body, speedMs, lookM, tightM, 0, aimAt), this.limitOn(body, speedMs, lookM, Math.max(tightM, (speedMs * speedMs) / cornerMs2), speedMs * RULES.steerSec, aimAt));
   }
 
-  /** The same for one way of turning, on circles of `circleM` at the tightest. */
-  private limitOn(body: Readonly<AgentPhysicsBody>, speedMs: number, lookM: number, circleM: number, aimAt: AimAt): number {
+  /** The same for one way of turning: on circles of `circleM` at the tightest, and only once it has driven `lateM` on. */
+  private limitOn(body: Readonly<AgentPhysicsBody>, speedMs: number, lookM: number, circleM: number, lateM: number, aimAt: AimAt): number {
     const { car } = this;
     const at = boxOf(body);
     const before = flatLength(car.x - at.x, car.z - at.z);
     const roomM = RULES.roomM + speedMs * RULES.roomSec;
     const touches = carsTouch(at, car, RULES.roomM);
     for (let drivenM = 0; drivenM < lookM; ) {
-      if (aimAt(drivenM, this.aim)) {
+      if (drivenM >= lateM && aimAt(drivenM, this.aim)) {
         const wish = Math.atan2(at.x - this.aim.x, at.z - this.aim.z);
         at.headingRad += clamp(Math.atan2(Math.sin(wish - at.headingRad), Math.cos(wish - at.headingRad)), -STEP_M / circleM, STEP_M / circleM);
       }
