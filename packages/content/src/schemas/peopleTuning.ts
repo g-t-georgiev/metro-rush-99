@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ContentFormat } from '../kinds';
-import { header, NonNegative, Positive, ThinkRate, Unit } from './common';
+import { byTime, header, NonNegative, Positive, ThinkRate, Unit } from './common';
 
 /** How the people on the sidewalks keep company, take fright and shout. The game reads the one with id `default`. */
 export const PeopleTuning = z.strictObject({
@@ -16,6 +16,21 @@ export const PeopleTuning = z.strictObject({
       waitPace: Unit.describe('to this share of the usual pace'),
     })
     .describe('friends who walk together'),
+  around: z
+    .strictObject({
+      cityHalfM: Positive.describe('cities smaller than this from the middle to the edge keep everyone where they are, m'),
+      beyondM: Positive.describe('walkers further from the player than this are put down nearer, m,'),
+      ringM: z.tuple([Positive.min(45), Positive]).describe('no nearer than the first, and looked for up to the second round a point ahead of the player, m'),
+      marginM: NonNegative.describe('and at least this much inside `beyondM`, so that they do not have to go again at once, m'),
+      aheadM: NonNegative.describe('that point is up to this far ahead on the way the player goes, m,'),
+      fullSpeedMs: Positive.describe('at this speed or more, m/s'),
+      everySteps: z.number().int().min(1).describe('each walker is looked at once in so many steps'),
+      perStep: z.number().int().min(1).describe('and no more than so many are moved in one step'),
+      tries: z.number().int().min(1).describe('places looked at for each of them; with none out of view they stay until the next time'),
+      out: byTime(Unit).describe('how many of the walkers are out by time of day: 1 is all the level has. Each difficulty has a factor of its own on top (`people`)'),
+    })
+    .refine((a) => a.ringM[0] < a.ringM[1] && a.ringM[0] < a.beyondM - a.marginM, { path: ['ringM'], error: 'the ring has to begin inside `beyondM` less the margin' })
+    .describe('walkers live round the player: they come and go only out of view, mirror included. Crowds and whoever is on a crossing stay where they are'),
   fear: z
     .strictObject({
       dive: Unit.describe('fear of someone who had to leap clear of a car'),

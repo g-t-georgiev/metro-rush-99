@@ -8,6 +8,7 @@ import type { RaycastVehicle } from '../engine/physics';
 import type { CitySim } from '../game/citySim';
 import type { PoliceOrder } from '../game/policeOrders';
 import { CellStore } from './cellStore';
+import { PeopleMemory } from './peopleMemory';
 import { PlainFields } from './plainFields';
 
 /** How often it is written, a second. What drivers have in mind changes slowly. */
@@ -81,6 +82,7 @@ interface Memory {
 export interface Remembered {
   readonly ecs: ECSWorld;
   readonly city: CitySim;
+  readonly vehicle: { readonly position: { x: number; z: number } };
   readonly police: PolicePursuitSystem;
   readonly recovery: PoliceRecoverySystem;
 }
@@ -143,7 +145,8 @@ function hurtAgain(v: RaycastVehicle, was: CarHurt): void {
  * wheel, near and far, with what they had in mind and how hurt their cars were
  * (police and rivals, traffic, the car to tail), and the chase with its heat
  * and roadblock. What did not change since the last memory is kept only once
- * (`CellStore`), as most drivers change little in a fifth of a second.
+ * (`CellStore`), as most drivers change little in a fifth of a second. The
+ * people on foot are `PeopleMemory`'s.
  */
 export class RewindMemory {
   private readonly ring: Memory[] = [];
@@ -157,21 +160,27 @@ export class RewindMemory {
   private readonly now = newDriver();
   private readonly then = newDriver();
 
-  constructor(private readonly capacity: number) {}
+  private readonly people: PeopleMemory;
 
-  /** The room it takes for what the drivers had in mind, bytes. */
+  constructor(private readonly capacity: number) {
+    this.people = new PeopleMemory(capacity);
+  }
+
+  /** The room it takes for what the drivers had in mind and for the people, bytes. */
   public get bytes(): number {
-    return this.ring.reduce((sum, m) => sum + m.ids.byteLength + m.starts.byteLength + m.rows.byteLength, this.store.bytes);
+    return this.ring.reduce((sum, m) => sum + m.ids.byteLength + m.starts.byteLength + m.rows.byteLength, this.store.bytes + this.people.bytes);
   }
 
   public clear(): void {
     this.head = this.count = 0;
     for (const m of this.ring) m.count = 0;
     this.store.clear();
+    this.people.clear();
   }
 
   /** Forgets what came after `time`. */
   public forgetAfter(time: number): void {
+    this.people.forgetAfter(time);
     while (this.count > 1 && this.at(this.count - 1).time > time) {
       this.head = (this.head + this.capacity - 1) % this.capacity;
       this.count--;
@@ -188,7 +197,8 @@ export class RewindMemory {
     return this.ring[(this.head - this.count + i + this.capacity) % this.capacity];
   }
 
-  public keep({ ecs, city, police, recovery }: Remembered, time: number): void {
+  public keep({ ecs, city, vehicle, police, recovery }: Remembered, time: number): void {
+    this.people.keep(ecs, vehicle.position, time);
     if (this.store.full) this.clear();
     const before = this.count > 0 ? this.at(this.count - 1) : null;
     const m = (this.ring[this.head] ??= newMemory());
@@ -274,6 +284,7 @@ export class RewindMemory {
 
   /** The world as it was at `time`: the cars where they were, the rest as last remembered before that. */
   public putBack({ ecs, city, police, recovery }: Remembered, time: number): void {
+    this.people.putBack(ecs, time);
     if (this.count === 0) return;
     let i = this.count - 1;
     while (i > 0 && this.at(i).time > time) i--;

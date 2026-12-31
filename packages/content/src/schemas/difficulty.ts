@@ -30,6 +30,7 @@ export const DifficultyLevel = z.strictObject({
       moving: NonNegative.describe('times the number of moving cars at that time of day (street rules, `moving`)'),
     })
     .describe('how full the streets are; 1 is as the street rules say'),
+  people: NonNegative.describe('times how many of the walkers are out at that time of day (people tuning, `around.out`)'),
   street: z
     .strictObject({
       topSpeed: Positive.describe('times their own speed'),

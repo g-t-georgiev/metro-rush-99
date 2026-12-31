@@ -1,12 +1,9 @@
 import { z } from 'zod';
 import { ContentFormat } from '../kinds';
-import { header, NonNegative, Positive, ThinkRate, Unit } from './common';
+import { byTime, header, NonNegative, Positive, ThinkRate, Unit } from './common';
 
 /** Never more parked cars than this around the player, whatever the time and difficulty say. */
 export const MAX_PARKED_CARS = 80;
-
-/** One value for each time of day. */
-const byTime = <T extends z.ZodType>(value: T) => z.strictObject({ morning: value, noon: value, evening: value, night: value });
 
 /** What all drivers and walkers in the streets go by, whatever they drive. The game reads the one with id `default`. */
 export const StreetRules = z.strictObject({

@@ -90,6 +90,7 @@ import { laneFor, laneToJoin, START_STREET_M } from '../game/lanes';
 import { waitsAtJunction } from '../game/stopAtLight';
 import { pickNextNode, signedTurn, type TurningCar, wayCost } from '../game/trafficRouting';
 import { TripPlanner } from './traffic/tripPlanner';
+import { isAbout } from './walkersNear';
 import { minTurnRadiusFor } from './agentSystems';
 import { BACK_ROOM_M, type DriverOnRoad, drivesInto, freeBehind, isPast, leftsOf, notPast, PAST_MIDDLE_M, passBehindMs, planPass, PASS_AIM_M, rightsOf, roadFree, swingSpeed } from './traffic/wayPast';
 import { sharpTurnLeadM } from '../game/sharpTurn';
@@ -738,14 +739,16 @@ export class TrafficAISystem extends System {
     const playerHonked = honks.some((h) => h.entity === -1);
     collectCrossers(world, ctx.dt, this.crossers);
     const pedIds = world.query(PedestrianBrainComponent);
-    for (let k = 0; k < pedIds.length; k++) {
-      const pPos = world.requireComponent(pedIds[k], PedestrianBrainComponent).position;
-      const p = (this.pedPositions[k] ??= { x: 0, y: 0, z: 0 });
+    let people = 0;
+    for (const id of pedIds) {
+      if (!isAbout(world, id)) continue;
+      const pPos = world.requireComponent(id, PedestrianBrainComponent).position;
+      const p = (this.pedPositions[people++] ??= { x: 0, y: 0, z: 0 });
       p.x = pPos.x;
       p.y = pPos.y;
       p.z = pPos.z;
     }
-    this.pedPositions.length = pedIds.length;
+    this.pedPositions.length = people;
     const playerFwd = quat.getForward(vec3.create(), player.rotation);
     const playerFootprint: CarFootprint = {
       x: player.position.x,

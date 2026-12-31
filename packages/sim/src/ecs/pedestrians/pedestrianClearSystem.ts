@@ -5,6 +5,7 @@ import { NearbyIndex } from '../../game/nearbyIndex';
 import { clearSpot, isOn, SLIP_MIN_MS } from '../../game/pedestrianRules';
 import { PedestrianBrainComponent, PlayerVehicleComponent } from '../components';
 import { CityResource } from '../resources';
+import { isAbout } from '../walkersNear';
 import { type Hazard, HazardField } from './hazards';
 import { pointInsideWallOrWater } from './walls';
 
@@ -46,6 +47,7 @@ export class PedestrianClearSystem extends System {
     // Each is filed only where its own body reaches: mostly one square, and most people have none in theirs.
     for (const h of this.field.vehicles) if (flatLength(h.vx, h.vz) >= SLIP_MIN_MS) this.moving.add(h.x, h.z, h, h.halfWidth + h.halfLength);
     for (let i = 0; i < ids.length; i++) {
+      if (!isAbout(world, ids[i])) continue;
       const { x, z } = world.requireComponent(ids[i], PedestrianBrainComponent).position;
       for (const h of this.moving.near(x, z)) if (isOn(x, z, h, 0)) this.hit.add(i);
     }
