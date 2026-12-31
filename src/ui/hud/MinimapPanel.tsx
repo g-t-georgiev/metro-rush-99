@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { Minimap2D } from '../../components/Minimap2D';
 import type { CityMapLayout } from '@metro/sim/game/cityBake';
 import { useGameEvent, useGameEventListener } from '../../hooks';
@@ -6,10 +6,8 @@ import type { RadioMark } from '../minimap/radioMark';
 import { useTelemetry } from '../useTelemetry';
 import type { HudLayout } from './hudLayout';
 
-/** The round map: Tab hides it, a click opens the full one. */
-export function MinimapPanel({ layout, onOpenMap }: { layout: HudLayout; onOpenMap: () => void }) {
-  const [visible, setVisible] = useState(true);
-  useGameEventListener('MINIMAP_TOGGLE_REQUESTED', () => setVisible((v) => !v));
+/** The round map: a click opens the full one. */
+export function MinimapPanel({ layout, visible, onOpenMap }: { layout: HudLayout; visible: boolean; onOpenMap: () => void }) {
   const mapLayout = useGameEvent('WORLD_READY')?.mapLayout ?? null;
   const { map } = layout;
   if (!visible) return null;

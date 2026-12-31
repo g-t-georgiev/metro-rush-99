@@ -1,5 +1,5 @@
-import { ENGINE_REDLINE_NORM } from '@metro/sim/engine/physics';
 import type { Rect } from '../../game/mirrorLayout';
+import { colorAlong, GAUGE, paintArcs, REV_COLORS } from './gaugePainter';
 import type { HudLayout } from './hudLayout';
 import type { HudReadouts, Readout } from './hudReadouts';
 
@@ -8,14 +8,16 @@ export const HUD_COLORS = {
   text: '#FFFFFF',
   dark: '#0B0E11',
   accent: '#FFC02E',
+  /** A chase's flash and a raised bridge on the maps. */
   redline: '#A8402F',
+  /** Past the redline. */
+  over: '#FF5A3C',
   player: '#D9480F',
   others: '#5AA9E6',
   /** The cars the player races. */
   racing: '#FF5CC8',
   /** Gates that repair the car. */
   pit: '#22D3EE',
-  track: '#9AA3AB',
 } as const;
 
 export const HUD_FONT = '"Archivo Narrow", "Archivo", "Arial Narrow", Arial, sans-serif';
@@ -24,26 +26,12 @@ type Ctx = CanvasRenderingContext2D;
 /** How far outlines and shadows reach past what they belong to. */
 const SHADOW_PX = 14;
 /** The parts of the picture that are drawn apart, each only when what it shows changes. */
-type Region = 'stats' | 'target' | 'time' | 'gaps' | 'bars' | 'drive';
+type Region = 'stats' | 'target' | 'warning' | 'time' | 'gaps' | 'bars' | 'drive';
+type Weight = 500 | 600 | 700;
+type Align = 'left' | 'right' | 'center';
 
-/** The rev curve in a unit box: flat at idle, climbing towards the redline. Even steps along its length. */
-const REV_CURVE: ReadonlyArray<readonly [number, number]> = (() => {
-  const raw: Array<[number, number]> = [];
-  for (let i = 0; i <= 200; i++) {
-    const t = i / 200;
-    const u = 1 - t;
-    // Cubic Bezier from bottom left to top right.
-    raw.push([3 * u * u * t * 0.45 + 3 * u * t * t * 0.76 + t ** 3, u ** 3 + 3 * u * u * t * 0.96 + 3 * u * t * t * 0.6]);
-  }
-  const at = [0];
-  for (let i = 1; i < raw.length; i++) at.push(at[i - 1] + Math.hypot(raw[i][0] - raw[i - 1][0], (raw[i][1] - raw[i - 1][1]) * 0.24));
-  const total = at[at.length - 1];
-  let k = 0;
-  return Array.from({ length: 101 }, (_, i) => {
-    while (k < at.length - 1 && at[k] < (i / 100) * total) k++;
-    return raw[k];
-  });
-})();
+/** From the middle of a line of text down to its baseline, times the text's size. */
+const BASE = 0.34;
 
 /** Draws the read-outs on a transparent canvas over the game, a region at a time. */
 export class HudPainter {
@@ -73,17 +61,13 @@ export class HudPainter {
     const share = (v: number | null) => (v === null ? null : Math.round(v * 50));
     const revs = Math.round(Math.max(0, Math.min(1, rpm)) * 150) / 150;
     const regions: Array<{ name: Region; key: string; box: Rect; draw: () => void }> = [
-      {
-        name: 'target',
-        key: JSON.stringify([r.target?.text, arrow, r.warning]),
-        box: l.warning ? union(l.target, l.warning) : l.target,
-        draw: () => this.lines(r),
-      },
+      { name: 'target', key: JSON.stringify([r.target?.text, arrow]), box: l.target, draw: () => this.target(r) },
+      { name: 'warning', key: JSON.stringify(r.warning), box: l.warning, draw: () => r.warning && this.warning(r.warning) },
       { name: 'stats', key: JSON.stringify(r.stats), box: l.stats, draw: () => this.stats(r.stats) },
       { name: 'time', key: JSON.stringify(r.time), box: l.time, draw: () => r.time && this.time(r.time) },
       { name: 'gaps', key: JSON.stringify(r.gaps), box: l.gaps, draw: () => this.gaps(r.gaps) },
-      { name: 'bars', key: JSON.stringify([share(r.damage), share(r.nitro), r.trouble]), box: l.bars, draw: () => this.bars(r) },
-      { name: 'drive', key: JSON.stringify([revs, r.gear, r.shift, r.speed]), box: l.drive, draw: () => this.drive(r, revs) },
+      { name: 'bars', key: JSON.stringify([share(r.damage), r.trouble]), box: l.bars, draw: () => this.bars(r) },
+      { name: 'drive', key: JSON.stringify([revs, share(r.nitro), r.burning, r.gear, r.box, r.shift, r.speed]), box: l.drive, draw: () => this.drive(r, revs) },
     ].map((g) => ({ ...g, name: g.name as Region, box: grow(g.box, SHADOW_PX) }));
 
     const dirty = new Set(regions.filter((g) => this.keys.get(g.name) !== g.key));
@@ -107,32 +91,32 @@ export class HudPainter {
     return true;
   }
 
-  private setFont(px: number, weight: 500 | 600 | 700): void {
-    this.ctx.font = `${weight} ${px}px ${HUD_FONT}`;
+  private setFont(px: number, weight: Weight, slanted = false): void {
+    this.ctx.font = `${slanted ? 'italic ' : ''}${weight} ${px}px ${HUD_FONT}`;
   }
 
   /** White (or accent) text with a crisp dark outline and a soft shadow. */
-  private text(value: string, x: number, y: number, px: number, weight: 500 | 600 | 700, align: 'left' | 'right' | 'center' = 'left', color: string = HUD_COLORS.text): void {
+  private text(value: string, x: number, y: number, px: number, weight: Weight, align: Align = 'left', color: string = HUD_COLORS.text, slanted = false): void {
     const { ctx, dpr } = this;
-    this.setFont(px, weight);
+    this.setFont(px, weight, slanted);
     ctx.textAlign = align;
     ctx.textBaseline = 'alphabetic';
     ctx.lineJoin = 'round';
     ctx.strokeStyle = HUD_COLORS.dark;
     ctx.lineWidth = outlinePx(px);
-    ctx.shadowColor = 'rgba(11,14,17,.85)';
-    ctx.shadowBlur = 8 * dpr;
-    ctx.shadowOffsetY = 2 * dpr;
+    ctx.shadowColor = 'rgba(11,14,17,.8)';
+    ctx.shadowBlur = 6 * dpr;
+    ctx.shadowOffsetY = dpr;
     ctx.strokeText(value, x, y);
     ctx.shadowColor = 'transparent';
-    ctx.strokeText(value, x, y);
     ctx.fillStyle = color;
     ctx.fillText(value, x, y);
   }
 
+  /** A row of labels over their values, on the side the layout gives. */
   private stats(stats: readonly Readout[]): void {
-    const { stats: box, font, touch, scale } = this.layout;
-    const gap = (touch ? 22 : 40) * scale;
+    const { stats: box, font, touch, scale, infoAlign } = this.layout;
+    const gap = (touch ? 14 : 22) * scale;
     const widths = (value: number) =>
       stats.map((s) => {
         this.setFont(font.label, 500);
@@ -150,39 +134,70 @@ export class HudPainter {
       space = Math.max(gap * 0.4, space * 0.92);
       w = widths(value);
     }
-    let x = box.x;
+    const toRight = infoAlign === 'right';
+    let x = toRight ? box.x + box.w - total() : box.x;
     stats.forEach((s, i) => {
-      const color = s.warn ? HUD_COLORS.accent : HUD_COLORS.text;
-      this.text(s.label, x, box.y + font.label * 0.85, font.label, 500);
-      this.text(s.value, x, box.y + box.h - font.value * 0.1, value, 700, 'left', color);
+      const at = toRight ? x + w[i] : x;
+      this.text(s.label, at, box.y + font.label * 0.9, font.label, 500, infoAlign);
+      this.text(s.value, at, box.y + box.h - font.value * 0.2, value, 700, infoAlign, s.warn ? HUD_COLORS.accent : HUD_COLORS.text);
       x += w[i] + space;
     });
   }
 
-  private lines(r: Readonly<HudReadouts>): void {
-    const { target: box, warning, font } = this.layout;
-    const px = font.small;
-    const line = warning ? box.h : box.h / 2;
-    if (r.target) {
-      const size = px * 0.42;
-      this.arrow(box.x + size, box.y + line * 0.5, size, r.target.bearingRad);
-      this.text(this.fit(r.target.text, box.w - px * 1.3, px), box.x + px * 1.3, box.y + line * 0.5 + px * 0.34, px, 500);
-    }
-    if (!r.warning) return;
-    if (warning) {
-      const at = r.target ? warning : box;
-      this.text(r.warning, warning.x + warning.w / 2, at.y + at.h * 0.5 + px * 0.34, px, 700, 'center', HUD_COLORS.accent);
-    } else this.text(r.warning, box.x, box.y + (r.target ? line * 1.5 : line * 0.5) + px * 0.34, px, 700, 'left', HUD_COLORS.accent);
+  /** The next stop: which way, its name and, in amber, how far. */
+  private target({ target }: Readonly<HudReadouts>): void {
+    if (!target) return;
+    const { target: box, font, infoAlign } = this.layout;
+    const px = font.line;
+    const room = px * 1.25;
+    const base = box.y + box.h / 2 + px * BASE;
+    const [name, far] = splitDistance(this.fit(target.text, box.w - room, px));
+    this.setFont(px, 600);
+    const nameW = name ? this.ctx.measureText(`${name} `).width : 0;
+    const total = nameW + this.ctx.measureText(far).width;
+    const x = infoAlign === 'right' ? box.x + box.w - total : box.x + room;
+    this.arrow(x - room + px * 0.45, box.y + box.h / 2, px * 0.42, target.bearingRad);
+    if (name) this.text(name, x, base, px, 600);
+    this.text(far, x + nameW, base, px, 600, 'left', name ? HUD_COLORS.accent : HUD_COLORS.text);
+  }
+
+  /** Dark words on an amber pill, in the middle over the messages. */
+  private warning(words: string): void {
+    const { ctx } = this;
+    const { warning: box, font } = this.layout;
+    const px = font.msg;
+    this.setFont(px, 700);
+    const w = Math.min(box.w, ctx.measureText(words).width + px * 1.6);
+    const mid = box.x + box.w / 2;
+    this.pill(mid - w / 2 - 1, box.y - 1, w + 2, box.h + 2, HUD_COLORS.dark);
+    this.pill(mid - w / 2, box.y, w, box.h, HUD_COLORS.accent);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = HUD_COLORS.dark;
+    ctx.fillText(words, mid, box.y + box.h / 2 + px * BASE);
+  }
+
+  /** A bar with round ends. */
+  private pill(x: number, y: number, w: number, h: number, color: string): void {
+    const { ctx } = this;
+    if (w <= 0) return;
+    const r = Math.min(h, w) / 2;
+    ctx.beginPath();
+    ctx.arc(x + r, y + h / 2, r, Math.PI / 2, Math.PI * 1.5);
+    ctx.arc(x + w - r, y + h / 2, r, -Math.PI / 2, Math.PI / 2);
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
   }
 
   /** Cuts a street's name, never the distance at the end. */
   private fit(text: string, width: number, px: number): string {
-    this.setFont(px, 500);
+    this.setFont(px, 600);
     if (this.ctx.measureText(text).width <= width) return text;
-    const [, name, dist] = /^(.*?)( \d+ m)$/.exec(text) ?? [text, text, ''];
+    const [name, far] = splitDistance(text);
     let cut = name;
-    while (cut.length > 1 && this.ctx.measureText(`${cut}…${dist}`).width > width) cut = cut.slice(0, -1).trimEnd();
-    return cut.length > 2 ? `${cut}…${dist}` : dist.trim();
+    while (cut.length > 1 && this.ctx.measureText(`${cut}… ${far}`).width > width) cut = cut.slice(0, -1).trimEnd();
+    return cut.length > 2 ? `${cut}… ${far}` : far;
   }
 
   private arrow(x: number, y: number, size: number, turn: number): void {
@@ -198,7 +213,7 @@ export class HudPainter {
     ctx.closePath();
     ctx.lineJoin = 'round';
     ctx.strokeStyle = HUD_COLORS.dark;
-    ctx.lineWidth = 3.5 * Math.max(1, this.layout.scale);
+    ctx.lineWidth = Math.max(2, size * 0.4);
     ctx.stroke();
     ctx.fillStyle = HUD_COLORS.accent;
     ctx.fill();
@@ -206,114 +221,104 @@ export class HudPainter {
   }
 
   private time(t: Readout): void {
-    const { time: box, font, touch } = this.layout;
-    const align = touch && this.layout.buttons ? 'left' : 'right';
-    const x = align === 'left' ? box.x : box.x + box.w;
-    this.text(t.label, x, box.y + font.label * 0.85, font.label, 500, align);
-    this.text(t.value, x, box.y + box.h - font.value * 0.1, font.value, 700, align, t.warn ? HUD_COLORS.accent : HUD_COLORS.text);
+    const { time: box, font } = this.layout;
+    const x = box.x + box.w / 2;
+    // Both lines together in the middle, where the place is higher than they are.
+    const spare = (box.h - font.label * 1.15 - font.clock * 1.12) / 2;
+    this.text(t.label, x, box.y + spare + font.label * 0.9, font.label, 500, 'center');
+    this.text(t.value, x, box.y + box.h - spare - font.clock * 0.2, font.clock, 700, 'center', t.warn ? HUD_COLORS.accent : HUD_COLORS.text);
   }
 
   private gaps(rows: readonly Readout[]): void {
-    const { gaps: box, font } = this.layout;
-    const px = font.small;
-    const stacked = box.w < px * 12;
-    const line = stacked ? box.h / 3 : box.h;
-    let { x, y } = box;
-    for (const { label, value, warn } of rows) {
-      const base = y + line / 2 + px * 0.34;
+    const { gaps: box, font, infoAlign } = this.layout;
+    const px = font.line;
+    const base = box.y + box.h / 2 + px * BASE;
+    this.setFont(px, 700);
+    const widths = rows.map(({ label, value }) => [this.ctx.measureText(`${label} `).width, this.ctx.measureText(value).width]);
+    const total = widths.reduce((sum, [a, b]) => sum + a + b, 0) + px * 0.5 * Math.max(0, rows.length - 1);
+    let x = infoAlign === 'right' ? box.x + box.w - total : box.x;
+    rows.forEach(({ label, value, warn }, i) => {
       this.text(label, x, base, px, 500);
-      const at = x + (stacked ? px * 3.1 : this.ctx.measureText(`${label} `).width);
-      this.text(value, at, base, px, 700, 'left', warn ? HUD_COLORS.accent : HUD_COLORS.text);
-      if (stacked) y += line;
-      else x = at + this.ctx.measureText(value).width + px * 0.5;
-    }
+      this.text(value, x + widths[i][0], base, px, 700, 'left', warn ? HUD_COLORS.accent : HUD_COLORS.text);
+      x += widths[i][0] + widths[i][1] + px * 0.5;
+    });
   }
 
-  /** From the bottom up: damage, N2O, then what is wrong with the engine. */
+  /** Over (on phones under) the gauge, from the right: the damage bar, its name, then what is wrong with the engine. */
   private bars(r: Readonly<HudReadouts>): void {
-    const { bars: box, font, touch, scale } = this.layout;
-    const rows: Array<[string, number]> = [];
-    if (r.damage !== null) rows.push(['Damage', r.damage]);
-    if (r.nitro !== null) rows.push(['N2O', r.nitro]);
-    if (touch) {
-      const line = box.h / 3;
-      let y = box.y;
-      for (const [label, share] of rows) {
-        this.text(label, box.x, y + font.small * 0.85, font.small, 500);
-        this.bar({ x: box.x + box.w * 0.42, y: y + font.small * 0.25, w: box.w * 0.58, h: 6 * scale }, share);
-        y += line;
-      }
-      if (r.trouble) this.text(r.trouble, box.x, y + font.small * 0.85, font.small, 700, 'left', HUD_COLORS.accent);
-      return;
+    const { bars: box } = this.layout;
+    const px = Math.max(10, box.h * 0.78);
+    const base = box.y + box.h / 2 + px * BASE;
+    let x = box.x + box.w;
+    if (r.damage !== null) {
+      const w = box.h * 3.2;
+      const h = Math.max(4, box.h * 0.34);
+      const y = box.y + (box.h - h) / 2;
+      this.pill(x - w - 1, y - 1, w + 2, h + 2, HUD_COLORS.dark);
+      this.pill(x - w, y, w, h, 'rgba(255,255,255,.35)');
+      this.pill(x - w, y, Math.max(h, w * Math.max(0, Math.min(1, r.damage))), h, colorAlong(REV_COLORS, r.damage));
+      x -= w + box.h * 0.5;
+      this.text('Damage', x, base, px, 600, 'right');
+      x -= this.ctx.measureText('Damage').width + box.h * 0.5;
     }
-    let y = box.y + box.h;
-    for (const [label, share] of rows) {
-      this.bar({ x: box.x, y: y - 8 * scale, w: box.w, h: 8 * scale }, share);
-      this.text(label, box.x, y - 15 * scale, font.small, 500);
-      y -= 42 * scale;
-    }
-    if (r.trouble) this.text(r.trouble, box.x, y - 2 * scale, font.small, 700, 'left', HUD_COLORS.accent);
+    if (r.trouble) this.text(r.trouble, x, base, px, 700, 'right', HUD_COLORS.accent);
   }
 
-  private bar(b: Rect, share: number): void {
-    const { ctx } = this;
-    const edge = 2 * Math.max(1, this.layout.scale);
-    ctx.fillStyle = HUD_COLORS.dark;
-    ctx.fillRect(b.x - edge, b.y - edge, b.w + edge * 2, b.h + edge * 2);
-    ctx.fillStyle = HUD_COLORS.track;
-    ctx.fillRect(b.x, b.y, b.w, b.h);
-    ctx.fillStyle = HUD_COLORS.accent;
-    ctx.fillRect(b.x, b.y, b.w * Math.max(0, Math.min(1, share)), b.h);
-  }
-
+  /** The two arcs, and inside them the gear with the gearbox beside it, the speed and its unit. */
   private drive(r: Readonly<HudReadouts>, rpm: number): void {
-    const { drive: box, font, touch, scale } = this.layout;
+    const { drive: box } = this.layout;
     const { ctx } = this;
-    const curveH = (touch ? 30 : 70) * scale;
-    const edge = (touch ? 8 : 12) * scale;
-    const x = (i: number) => box.x + edge / 2 + REV_CURVE[i][0] * (box.w - edge);
-    const y = (i: number) => box.y + edge / 2 + REV_CURVE[i][1] * (curveH - edge);
-    const stroke = (from: number, to: number, width: number, color: string) => {
-      if (to <= from) return;
-      ctx.beginPath();
-      ctx.moveTo(x(from), y(from));
-      for (let i = from + 1; i <= to; i++) ctx.lineTo(x(i), y(i));
-      ctx.lineWidth = width;
-      ctx.strokeStyle = color;
-      ctx.stroke();
-    };
-    ctx.lineJoin = 'round';
-    ctx.lineCap = 'butt';
-    const line = (touch ? 5 : 8) * scale;
-    const red = Math.round(ENGINE_REDLINE_NORM * 100);
-    stroke(0, 100, edge, HUD_COLORS.dark);
-    stroke(0, red, line, HUD_COLORS.track);
-    stroke(red, 100, line, HUD_COLORS.redline);
-    stroke(0, Math.round(rpm * 100), line, r.shift === 'now' ? HUD_COLORS.accent : HUD_COLORS.text);
+    const k = box.w / GAUGE.w;
+    ctx.save();
+    ctx.translate(box.x, box.y);
+    ctx.scale(k, k);
+    paintArcs(ctx, rpm, r.nitro, r.burning);
+    ctx.restore();
 
-    const base = box.y + box.h - 5 * scale;
-    this.setFont(font.unit, 500);
-    const unit = ctx.measureText('km/h').width;
-    this.text(r.gear, box.x + 4 * scale, base, font.gear, 700, 'left', r.shift ? HUD_COLORS.accent : HUD_COLORS.text);
-    if (r.shift) this.arrow(box.x + 4 * scale + font.gear * 0.45, base - font.gear * 1.15, font.gear * 0.26, 0);
-    this.text(String(r.speed), box.x + box.w - unit - 8 * scale, base, font.speed, 700, 'right');
-    this.text('km/h', box.x + box.w - 2 * scale, base, font.unit, 500, 'right');
+    const right = box.x + box.w;
+    const gearMid = box.y + 49 * k;
+    // The gearbox: small letters in a frame.
+    const small = Math.max(8.5, 10 * k);
+    this.setFont(small, 700);
+    const frameW = ctx.measureText(r.box).width + 5.6 * k;
+    const frameH = small + 5.2 * k;
+    ctx.beginPath();
+    ctx.rect(right - frameW, gearMid - frameH / 2, frameW, frameH);
+    ctx.fillStyle = 'rgba(11,14,17,.5)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,.8)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    // Its frame sets it off already.
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = HUD_COLORS.text;
+    ctx.fillText(r.box, right - frameW / 2, gearMid + small * BASE);
+
+    const color = r.shift === 'now' ? HUD_COLORS.over : HUD_COLORS.accent;
+    const gearX = right - frameW - 7 * k;
+    this.text(r.gear, gearX, gearMid + 25 * k * BASE, 25 * k, 700, 'right', color, true);
+    if (r.shift) this.arrow(gearX - ctx.measureText(r.gear).width - 9 * k, gearMid, 5 * k, 0);
+
+    const base = box.y + 99.5 * k;
+    this.text(String(r.speed), right - 32 * k, base, 47 * k, 700, 'right', HUD_COLORS.text, true);
+    this.text('km/h', right, base, Math.max(10, 12 * k), 600, 'right', HUD_COLORS.text, true);
   }
+}
+
+/** A stop's name and the distance after it. */
+function splitDistance(text: string): [name: string, far: string] {
+  const [, name, far] = /^(?:(.*) )?(\d+ m)$/.exec(text) ?? [text, text, ''];
+  return [name ?? '', far];
 }
 
 /** The outline's width: strong enough to see on small text, not so heavy it closes big digits. */
 export function outlinePx(px: number): number {
-  return Math.max(3, Math.min(8, px * 0.13));
+  return Math.max(2, Math.min(6, px * 0.08));
 }
 
 const grow = (r: Rect, by: number): Rect => ({ x: r.x - by, y: r.y - by, w: r.w + by * 2, h: r.h + by * 2 });
 
 export function overlaps(a: Rect, b: Rect): boolean {
   return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
-}
-
-function union(a: Rect, b: Rect): Rect {
-  const x = Math.min(a.x, b.x);
-  const y = Math.min(a.y, b.y);
-  return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
 }

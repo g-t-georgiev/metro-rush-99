@@ -56,7 +56,7 @@ export function RacePanel({ compact = false }: { compact?: boolean }) {
   const copsWaitS = Math.ceil((race.copsInMs - (race.phase === 'racing' ? sinceMs : 0)) / 1000);
 
   return (
-      <div className="hud-text w-full max-w-[20em] text-[0.875em]">
+      <div className="hud-text hud-glass w-full max-w-[22em] shrink-0 text-[0.9em]">
         <div className="flex items-center justify-between gap-2">
           <span className="flex items-center gap-1.5 font-bold text-[1em]">
             {race.phase === 'results' ? (

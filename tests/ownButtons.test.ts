@@ -1,13 +1,14 @@
 import { describe, expect, test } from 'bun:test';
 import { TOUCH_BUTTONS } from '../src/game/content/touchButtons';
 import { BUTTONS_STORAGE_KEY, ButtonPreference } from '../src/game/services/ButtonPreference';
-import { type HudButton, hudLayout, type HudLayout, type HudScreen, MIN_TOUCH_PX } from '../src/ui/hud/hudLayout';
+import type { Rect } from '../src/game/mirrorLayout';
+import { buttonArea, type HudButton, hudLayout, type HudLayout, type HudScreen, MIN_TOUCH_PX } from '../src/ui/hud/hudLayout';
 import { overlaps } from '../src/ui/hud/hudPainter';
 import { type ButtonBoard, canResize, dropPlace, moveButton, type OwnButtons, resizeButton, withOwnButtons } from '../src/ui/hud/ownButtons';
 
 const NOTCH = { top: 0, right: 47, bottom: 21, left: 47 };
 const NONE = { top: 0, right: 0, bottom: 0, left: 0 };
-const screen = (width: number, height: number, safe = NONE): HudScreen => ({ width, height, touch: true, safe });
+const screen = (width: number, height: number, safe = NONE): HudScreen => ({ width, height, touch: true, safe, gears: true });
 const PHONE = screen(844, 390);
 const SCREENS = [PHONE, screen(844, 390, NOTCH), screen(915, 412), screen(667, 375), screen(568, 320), screen(932, 430, NOTCH), screen(1024, 768), screen(390, 844), screen(360, 640), screen(768, 1024)];
 const BUTTONS = Object.keys(hudLayout(PHONE).buttons!) as HudButton[];
@@ -17,13 +18,14 @@ const laid = ({ usual, screen: s, own }: ButtonBoard) => withOwnButtons(usual, s
 
 /** As the layout's own test: nothing on top of anything, nothing off the screen, no button too small for a finger. */
 function faults(l: HudLayout, s: HudScreen): string[] {
-  const { stats, target, time, gaps, map, mirror, drive, bars, mapButton, menu, rivals, events, notices, tallNotices, warning, offer, frames } = l;
-  const still = { stats, target, time, gaps, map, mirror, drive, bars, mapButton, menu, rivals, events, notices, tallNotices, warning, offer, frames };
+  const { touch: _, scale: __, infoAlign: ___, standingsRow: ____, font: _____, buttons: ______, cameras, ...rest } = l;
+  const still: Record<string, Rect | null> = { ...rest, ...Object.fromEntries(cameras.map((c, i) => [`camera ${i}`, c])) };
+  const area = buttonArea(s);
   const out: string[] = [];
   for (const b of BUTTONS) {
     const r = l.buttons![b];
     if (r.w < MIN_TOUCH_PX - 0.01 || r.w !== r.h) out.push(`${b} is ${r.w} by ${r.h}`);
-    if (r.x < s.safe.left - 0.1 || r.y < s.safe.top - 0.1 || r.x + r.w > s.width - s.safe.right + 0.1 || r.y + r.h > s.height - s.safe.bottom + 0.1) out.push(`${b} leaves the screen`);
+    if (r.x < area.l - 0.1 || r.y < area.t - 0.1 || r.x + r.w > area.r + 0.1 || r.y + r.h > area.b + 0.1) out.push(`${b} leaves the screen`);
     for (const [name, q] of Object.entries(still)) if (q && overlaps(r, q)) out.push(`${b} is on ${name}`);
     for (const c of BUTTONS) if (b < c && overlaps(r, l.buttons![c])) out.push(`${b} is on ${c}`);
   }
@@ -84,12 +86,12 @@ describe('buttons where the player wants them', () => {
   test('the gas takes N2O along; N2O goes alone', () => {
     const tablet = screen(1180, 820);
     const { gas, nitro } = hudLayout(tablet).buttons!;
-    const b = laid(board(tablet, moveButton(board(tablet), 'gas', gas.x - 5, gas.y - 60))).buttons!;
-    expect(b.gas.y).toBeCloseTo(gas.y - 60, 0);
+    const b = laid(board(tablet, moveButton(board(tablet), 'gas', gas.x - 5, gas.y - 6))).buttons!;
+    expect(b.gas.y).toBeCloseTo(gas.y - 6, 0);
     expect(b.nitro.y - b.gas.y).toBeCloseTo(nitro.y - gas.y, 0);
-    const alone = laid(board(tablet, moveButton(board(tablet), 'nitro', nitro.x, nitro.y - 50))).buttons!;
+    const alone = laid(board(tablet, moveButton(board(tablet), 'nitro', nitro.x, nitro.y - 6))).buttons!;
     expect(alone.gas).toEqual(gas);
-    expect(alone.nitro.y).toBeCloseTo(nitro.y - 50, 0);
+    expect(alone.nitro.y).toBeCloseTo(nitro.y - 6, 0);
   });
 
   test('sizes stop at their limits', () => {
@@ -98,8 +100,9 @@ describe('buttons where the player wants them', () => {
     let own: OwnButtons = {};
     for (let i = 0; i < 30 && canResize(board(tablet, own), 'brake', -1); i++) own = resizeButton(board(tablet, own), 'brake', -1);
     expect(laid(board(tablet, own)).buttons!.brake.w).toBeCloseTo(Math.max(MIN_TOUCH_PX, usual * TOUCH_BUTTONS.size.least), 1);
-    // On a small phone the horn is as small as a finger allows already.
-    expect(canResize(board(screen(568, 320)), 'horn', -1)).toBe(false);
+    // On a small phone the horn is soon as small as a finger allows.
+    const small = screen(568, 320);
+    expect(canResize(board(small, resizeButton(board(small), 'horn', -1)), 'horn', -1)).toBe(false);
   });
 });
 

@@ -8,15 +8,13 @@ import { formatOrdinal } from '../format';
 import { setupWords } from '../menu/RaceSetupPanel';
 import { useTelemetry } from '../useTelemetry';
 import { duelLine } from './duelText';
-import type { HudLayout } from './hudLayout';
 import { formatClock } from './hudReadouts';
 import { NoteButton } from './NoteButton';
-import { offerName, raceOffer } from './RaceOffer';
 
 /** What a mission has to say in words, and its buttons: the start, how it ended, the time trial, a street challenge. The numbers are on the canvas (`DriveHud`). */
-export function MissionNotes({ layout }: { layout: HudLayout }) {
+export function MissionNotes() {
   const world = useGameWorld();
-  const { mission, difficulty, trial, stickShiftMode, cleanShifts, overRevEvents, engineHealth, roamers, replayAvailable, offer, duel, toGoM } = useTelemetry((s) => ({
+  const { mission, difficulty, trial, stickShiftMode, cleanShifts, overRevEvents, engineHealth, roamers, replayAvailable, duel, toGoM } = useTelemetry((s) => ({
     mission: s.mission,
     difficulty: s.difficulty,
     trial: s.timeTrial,
@@ -26,7 +24,6 @@ export function MissionNotes({ layout }: { layout: HudLayout }) {
     engineHealth: s.engineHealth,
     roamers: s.roamers,
     replayAvailable: s.replayAvailable,
-    offer: raceOffer(s),
     duel: s.duel,
     toGoM: s.duel?.finish ? Math.round(Math.hypot(s.duel.finish.x - s.playerX, s.duel.finish.z - s.playerZ)) : 0,
   }));
@@ -38,7 +35,7 @@ export function MissionNotes({ layout }: { layout: HudLayout }) {
   const duelNews = duel && duelLine(duel, toGoM);
 
   return (
-    <div data-hud="mission" className="hud-text flex w-full flex-col gap-1 text-[1em] leading-tight">
+    <div data-hud="mission" className="hud-text hud-glass flex w-full shrink-0 flex-col gap-1 text-[1em] leading-tight">
       {mission.status === 'idle' && mission.kind !== 'cruise' && (
         <>
           <div className="text-[1.25em] font-bold">{mission.title}</div>
@@ -103,19 +100,6 @@ export function MissionNotes({ layout }: { layout: HudLayout }) {
         </div>
       )}
       {duelNews && <div>{duelNews}</div>}
-      {offer && !layout.offer && (
-        <>
-          <div>
-            {offerName(offer)} in a {offer.vehicleName}, {Math.round(offer.distanceM)} m away
-          </div>
-          <div className="hud-actions">
-            <NoteButton onClick={() => world?.raceNearby()}>
-              {'peerId' in offer ? 'Ask to race' : 'Race them'}
-              {!layout.touch && ' (B)'}
-            </NoteButton>
-          </div>
-        </>
-      )}
       {stickShiftMode && !over && <div className="text-[0.875em]">{cleanShifts} clean shifts</div>}
     </div>
   );

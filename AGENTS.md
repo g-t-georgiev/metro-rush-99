@@ -321,16 +321,19 @@ skill says something else, these rules win:
 - `src/ui/` — HUD panels (`hud/`) and the full-screen menu (`menu/`).
   Each panel reads only the telemetry fields it shows via `useTelemetry`, so
   `App.tsx` is just layout and menu state.
-  The driving HUD is bare numbers straight on the picture (Georgi's choice,
-  Dec 2026): no panels, boxes, dials or glow. Its rules:
+  The driving HUD (Georgi's design, Dec 31, 2026) is numbers straight on the picture round a gauge, everything out at
+  the edges. Dark glass (`hud-glass`) is only under what has several lines to read. Its rules:
   - `hud/hudLayout.ts` (`hudLayout(screen)`, pure) places everything: read-outs,
     map, mirror, touch buttons, messages. Never give a HUD part its own screen
     position; add a rect there, and `tests/hud.test.ts` checks that nothing
-    overlaps or leaves the safe area on 17 screens.
-  - On phones held sideways (`landscapeTouch`) the mirror is at the top edge with the target line and the
-    warning under it, goals and clock are at the bottom between the arrows and the horn, and a street
-    racer's offer (`RaceOffer`) is a small button over the horn. With manual signals two more touch
-    buttons show.
+    overlaps on 30 screens. Every part keeps its place whether it shows or not. Sizes
+    grow with the screen between a smallest and a largest one.
+  - There is one arrangement each for desktop, tablet and phone (and one for touch windows higher than wide). Desktop and tablet
+    are alike: goals, best run and rivals at the left, `events` at the right, small map, clock and gauge along the bottom. On phones
+    the goals are at the right under Map and Menu, the rivals under the small map, and the clock at the bottom center shares its
+    place with the racer's card (`RaceOffer`), as no race is offered during an event. Phones use the strips beside the camera; only
+    what is as high up as the camera (`cameras`) steps inward, on the one side it is on (`cameraSide` in `stage.ts`).
+  - `Toolbar` over the steering has the switches of touch screens: next camera, mirror, small map.
   - The player can move and resize the touch buttons: `hud/ownButtons.ts` (pure) puts them over `hudLayout`'s usual places, kept as shares of
     the usable screen (`services/ButtonPreference.ts`, sideways and upright apart), only where no read-out, message or other button is.
     `ButtonEditor` is the screen for it. What each button shows is `components/touchButtonFaces.tsx`. The limits are
@@ -341,22 +344,22 @@ skill says something else, these rules win:
     an undamaged car, no clock in cruise), `hudPainter.ts` draws it on one
     canvas and repaints a region only when its value changes. `DriveHud` feeds
     it from TELEMETRY without React.
-  - `gaps` is one line (three short ones on phones): seconds to the car ahead and behind, from the standings, and to
-    the run to beat, which is the ghost's in a time trial and else the player's best. Best runs are kept with every
+  - `gaugePainter.ts` draws the gauge's two arcs in its own units: revs from yellow to red, and N2O in blue over them.
+  - `gaps` is the run to beat, which is the ghost's in a time trial and else the player's best (seconds to other cars are in the
+    standings). Best runs are kept with every
     gate's time by `services/BestRunStore.ts` (local storage, per layout and `runKey`; not in a play-test).
   - The sign to change up (manual, gears 1 to 4) starts at `shiftFromRpm` in `content/catalog/hud/default.json`
-    (format `metro-rush/hud-tuning`); past the redline the rev line turns amber too.
+    (format `metro-rush/hud-tuning`); past the redline the gear turns red.
   - Text is Archivo Narrow, white (amber for a warning) with a dark outline
     and a soft shadow: `HudPainter` on the canvas, the `hud-text`,
     `hud-accent` and `hud-button` classes in the DOM. It has to read on snow
     and at noon, so check there.
   - `RaceStandingsList` is the race standings: `game/raceStandings.ts` (pure)
     ranks the cars and works out the seconds between them, and telemetry
-    carries the rows only in a race against others. It is the one part with a
-    background; how see-through that is, is `STANDINGS_OPACITY`. On touch
-    screens a button opens it, and the next touch anywhere closes it.
+    carries the rows only in a race against others. How see-through they are is
+    `STANDINGS_OPACITY`. Where not all of them fit, `rowsAround` picks those round the player.
   - Short messages go in the one centred notices stack in `App.tsx`, never in
-    a box of their own. Actions that are not for driving go in the menu.
+    a place of their own. Actions that are not for driving go in the menu.
   The menu (`menu/GameMenu.tsx`, Georgi's choice, Dec 2026) is one full-screen
   page with Map, Events, Missions, Garage, Online and Settings along the top and Drive at
   the right; Map (M) and Menu (Esc) at the top right of the HUD open it, and
@@ -372,7 +375,7 @@ skill says something else, these rules win:
   of every branch but `main` are. Without them a city
   always loads in its own theme.
   The garage is `menu/garage/` (the page, the turntable, one file per tab); its buttons are `Choice` and
-  `Swatch` in `parts.tsx`. The replay's controls (`hud/ReplayOverlay.tsx`) are bare on the picture like the HUD.
+  `Swatch` in `parts.tsx`. The replay's controls (`hud/ReplayOverlay.tsx`) are bare on the picture.
   Sliders are `hud-slider` with `--done`. No replay camera stands in or behind a wall: `ReplayCameraDirector`
   asks `clearShare` (`game/replayView.ts`), so give a new camera its place before that check.
   Replays are kept and shared by `src/game/replays/`: `replayFile.ts` packs one (gzip; as text for a phone's share sheet)
