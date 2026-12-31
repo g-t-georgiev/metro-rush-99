@@ -25,7 +25,7 @@ export interface DriverOnRoad {
 export const PASS_AIM_M = 5;
 /** Sideways grip a driver uses to swing out, m/s². */
 const SWING_GRIP_MS2 = 6;
-/** One step of the drive in its head, and how far that goes, m. */
+/** One step of the drive in its head, and how far that goes past a car right in front, m. */
 const STEP_M = 0.4;
 const DRIVE_M = 26;
 /** Steering for further out than it takes, m, gets a car there sooner. */
@@ -48,6 +48,10 @@ const BEHIND_ROOM_M = 3.2;
 const STANDS_MS = 1.5;
 /** Slower than this, m/s, a car that rolls on beside the other one would still be there when the driver comes. */
 const CREEPS_MS = 6;
+/** Going past behind another driver, it keeps this far from their tail, m. */
+const FOLLOW_M = 1.5;
+/** ...and reckons that they may brake this many times as hard as it does, for a car that stands. */
+const HARDER = 2;
 /** Never nearer than this to a standing car, m. */
 const TOUCH_M = 0.15;
 /** ...and planned with some more, as nobody drives quite the line they had in mind. */
@@ -139,13 +143,27 @@ export function roadFree(me: Readonly<DriverOnRoad>, car: Readonly<CarFootprint>
   return true;
 }
 
-/** The first of `ways` that gets by all of `standing`, from where the car is or from up to `backM` behind it; null where there is none. */
-export function planPass(me: Readonly<DriverOnRoad>, ways: readonly number[], standing: readonly Readonly<CarFootprint>[], backM: number): { lateral: number; backM: number } | null {
+/** How fast a driver on its way past at `lateral` may go at most, so as not to run into whoever goes past there before it, m/s. */
+export function passBehindMs(me: Readonly<DriverOnRoad>, lateral: number, others: readonly Readonly<TrafficObstacle>[], { brakeAccel }: Readonly<TrafficProfile['turning']>): number {
+  let limit = Infinity;
+  for (const o of others) {
+    const [dx, dz] = [o.x - me.self.x, o.z - me.self.z];
+    const on = dx * me.dirX + dz * me.dirZ;
+    if (o.parked || on <= 0 || on > DRIVE_M || Math.abs((o.y ?? me.self.y) - me.self.y) > LEVEL_M) continue;
+    if (Math.abs(me.from + dz * me.dirX - dx * me.dirZ - lateral) > LANE_ROOM_M || -Math.sin(o.headingRad) * me.dirX - Math.cos(o.headingRad) * me.dirZ < -COMES) continue;
+    const freeM = Math.max(0, on - me.self.halfLength - (o.halfLength ?? 2.2) - FOLLOW_M);
+    limit = Math.min(limit, Math.sqrt((o.speedMs ?? 0) ** 2 / HARDER + 2 * brakeAccel * freeM));
+  }
+  return limit;
+}
+
+/** The first of `ways` that gets by all of `standing` for `driveM` on, from where the car is or from up to `backM` behind it; null where there is none. */
+export function planPass(me: Readonly<DriverOnRoad>, ways: readonly number[], standing: readonly Readonly<CarFootprint>[], backM: number, driveM = DRIVE_M): { lateral: number; backM: number } | null {
   const [fx, fz] = [-Math.sin(me.self.headingRad), -Math.cos(me.self.headingRad)];
   for (let back = 0; back <= backM; back += BACK_STEP_M) {
     const from = me.from - (fz * me.dirX - fx * me.dirZ) * back;
     const there = back === 0 ? me : { ...me, from, self: { ...me.self, x: me.self.x - fx * back, z: me.self.z - fz * back } };
-    for (const lateral of ways) if (getsBy(there, lateral, standing)) return { lateral, backM: back };
+    for (const lateral of ways) if (getsBy(there, lateral, standing, driveM)) return { lateral, backM: back };
   }
   return null;
 }
@@ -156,16 +174,22 @@ export function notPast(me: Readonly<DriverOnRoad>, car: Readonly<CarFootprint>)
   return ahead > -(along + me.self.halfLength) && ahead < PASS_AIM_M * 2;
 }
 
+/** Whether a driver is past `car`, with its own tail too. */
+export function isPast(me: Readonly<DriverOnRoad>, car: Readonly<CarFootprint>): boolean {
+  const { ahead, along } = placeOf(me, car);
+  return ahead <= -(along + me.self.halfLength);
+}
+
 /**
  * Drives on in its head, over to `lateral` metres right of the road's middle,
  * until past them all: whether it gets by without touching any of `standing`.
  */
-export function getsBy(me: Readonly<DriverOnRoad>, lateral: number, standing: readonly Readonly<CarFootprint>[]): boolean {
+export function getsBy(me: Readonly<DriverOnRoad>, lateral: number, standing: readonly Readonly<CarFootprint>[], driveM = DRIVE_M): boolean {
   const { dirX, dirZ, circleM } = me;
   const at = { ...me.self };
   let from = me.from;
   if (standing.some((o) => carsTouch(at, o, PLAN_ROOM_M))) return false;
-  for (let driven = 0; driven < DRIVE_M; driven += STEP_M) {
+  for (let driven = 0; driven < driveM; driven += STEP_M) {
     const over = lateral - from;
     const wish = Math.atan2(-(dirX * PASS_AIM_M - dirZ * over), -(dirZ * PASS_AIM_M + dirX * over));
     turnTo(at, wish, circleM);

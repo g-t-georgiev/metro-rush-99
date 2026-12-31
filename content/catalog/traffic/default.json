@@ -36,7 +36,9 @@
     "curbM": 0.4,
     "backM": 6,
     "backMs": 2.5,
-    "fedUpSec": 10
+    "fedUpSec": 10,
+    "aheadSec": 2.5,
+    "aheadM": 32
   },
   "honk": {
     "pitch": 1,

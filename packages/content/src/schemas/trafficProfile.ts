@@ -43,6 +43,8 @@ export const TrafficProfile = z.strictObject({
     backM: Positive.describe('too near to swing out, it backs up this far at the most, m'),
     backMs: Positive.describe('how fast it backs then, m/s'),
     fedUpSec: Positive.describe('it goes round only where it is back in its lane before the stop line; after this long, s, behind the player standing at a light it may end in the junction. Of the time at red only so much counts that afterGreenSec of green are still needed'),
+    aheadSec: Positive.describe("the player's car having stood for this long, s, it goes round it without stopping behind it first,"),
+    aheadM: Positive.describe('from this far on, m, where the way is free'),
   }),
   honk: z.strictObject({
     pitch: Positive.max(3).describe('horn pitch; 1 is a car, lower is deeper'),
