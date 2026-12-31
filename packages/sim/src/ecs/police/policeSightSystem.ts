@@ -79,7 +79,7 @@ export class PoliceSightSystem extends System {
         if (hitPlayer) {
           if (p.chasing && impactMs > s.tuning.chase.ramMs) p.ramCooldown = s.tuning.chase.ramRecoverSec;
           if (s.nudge?.cop === id) endNudge(s);
-          if (p.roadblock) s.noPinSec = s.tuning.roadblock.noPinSec;
+          if (p.roadblock || p.front === 'swing') s.noPinSec = s.tuning.roadblock.noPinSec;
           // One hit after another is one piece of news.
           if (s.recentImpactTimer === 0) this.control.report(world, 'hit', body.position, id);
           this.control.chase.join(world, id, 'hit');

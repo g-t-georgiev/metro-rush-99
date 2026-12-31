@@ -176,6 +176,30 @@ const sections = {
       restBehindM: Positive.describe('to this far behind the player, m'),
     })
     .describe('one cop behind, two boxing the player in'),
+  front: z
+    .strictObject({
+      minHeat: Heat.describe('from this heat on; before that a cop who comes toward the player just goes for them'),
+      minPlayerMs: Positive.describe('only for a player going at least this fast, m/s'),
+      leastMs: NonNegative.describe('and a cop coming at them at least this fast, m/s'),
+      fromM: Positive.describe('they think about it from this far away on, m'),
+      sideM: Positive.describe('a cop this far beside the player\'s line still counts as in front, m'),
+      sidePerM: NonNegative.describe('and so much further for each meter between them'),
+      swingShare: perHeat(Unit).describe('how often it stands across the street, if there is time, by heat (0..1)'),
+      brakeMs2: Positive.describe('it counts on braking this hard for that, m/s²'),
+      swingMs: Positive.describe('down to this speed to swing round, m/s'),
+      turnSec: Positive.describe('and on this long for the turn, s'),
+      readySec: NonNegative.describe('it only does so if the player has this long left once it stands there, s'),
+      earlySec: Positive.describe('and at most this much longer, or it would show too early what it is up to, s'),
+      fastMs: Positive.describe('for a player faster than this it starts earlier, as they need longer to stop, m/s'),
+      fastSecPerMs: NonNegative.describe('by so much for each m/s over that, s'),
+      staySec: Positive.describe('it stands there or waits in its lane no longer than this, s'),
+      meetsM: NonNegative.describe('unless the player is this near by then, m'),
+      decideSec: Positive.describe('without the time to swing it decides this long before they meet, s,'),
+      ramShare: perHeat(Unit).describe('how often it goes straight for the player, by heat (0..1); else it brakes and keeps to its lane'),
+      ramMs: Positive.describe('how fast it goes for them, m/s'),
+      holdMs: NonNegative.describe('how fast it still is after braking in its lane, m/s'),
+    })
+    .describe('a cop who comes at the player from the front'),
   nudge: z
     .strictObject({
       againSec: Positive.describe('seconds between two tries'),
@@ -348,6 +372,7 @@ const TierNumbers = z.strictObject({
   pass: sections.pass.partial().optional(),
   posts: sections.posts.partial().optional(),
   team: sections.team.partial().optional(),
+  front: sections.front.partial().optional(),
   nudge: sections.nudge.partial().optional(),
   catchUp: sections.catchUp.partial().optional(),
   reserve: sections.reserve.partial().optional(),
@@ -402,6 +427,8 @@ function heatFaults(n: Numbers): { path: (string | number)[]; message: string }[
     [['chase', 'heatFactor'], n.chase.heatFactor],
     [['chase', 'flank', 'leadSec'], n.chase.flank.leadSec],
     [['chase', 'flank', 'sideM'], n.chase.flank.sideM],
+    [['front', 'swingShare'], n.front.swingShare],
+    [['front', 'ramShare'], n.front.ramShare],
     [['corner', 'gripShare'], n.corner.gripShare],
     [['corner', 'misjudgeShare'], n.corner.misjudgeShare],
     ...n.reserve.units.map((u, i): [string[], readonly unknown[]] => [['reserve', 'units', String(i), 'cars'], u.cars]),
@@ -409,6 +436,7 @@ function heatFaults(n: Numbers): { path: (string | number)[]; message: string }[
   for (const [path, list] of lists) if (list.length > levels) faults.push({ path, message: `there are only ${levels} heats` });
   const heats: [(string | number)[], number][] = [
     [['team', 'minHeat'], n.team.minHeat],
+    [['front', 'minHeat'], n.front.minHeat],
     [['chase', 'flank', 'minHeat'], n.chase.flank.minHeat],
     [['helicopter', 'minHeat'], n.helicopter.minHeat],
     [['roadblock', 'minHeat'], n.roadblock.minHeat],

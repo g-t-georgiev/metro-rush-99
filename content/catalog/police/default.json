@@ -120,6 +120,28 @@
     "squeezeAgainSec": 6.5,
     "restBehindM": 8
   },
+  "front": {
+    "minHeat": 2,
+    "minPlayerMs": 8,
+    "leastMs": 4,
+    "fromM": 320,
+    "sideM": 14,
+    "sidePerM": 0.1,
+    "swingShare": [0, 0.8, 0.8],
+    "brakeMs2": 15,
+    "swingMs": 6,
+    "turnSec": 1.3,
+    "readySec": 0.8,
+    "earlySec": 0.7,
+    "fastMs": 20,
+    "fastSecPerMs": 0.1,
+    "staySec": 7,
+    "meetsM": 30,
+    "decideSec": 1.6,
+    "ramShare": [0, 0, 1],
+    "ramMs": 14,
+    "holdMs": 3
+  },
   "nudge": {
     "againSec": 8,
     "behindM": 3.4,

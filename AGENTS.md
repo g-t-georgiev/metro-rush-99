@@ -711,6 +711,10 @@ skill says something else, these rules win:
   above it, and a roadblock's rules with `roadblockAt` (`roadblock.tighter`). From `team.minHeat` cops work together
   (`TeamDesk`): one behind, one either side, the rest in reserve; they
   squeeze in from the sides or nudge a rear wheel, with pauses between.
+  A cop who comes at the player from the front has no place in that team until they are past, and never turns round ahead of
+  them: `FrontDesk` decides (`PoliceBrainComponent.front`) whether it stands across the street, if there is time enough for the
+  player to see it, brakes in its lane or goes straight for them, and `FrontDriver` drives it (`front` in the police JSON;
+  `game/policeFront.ts` works out the time). One across the street counts as a roadblock: never beside another.
   A chase starts only from what a cop sees itself (`PoliceSightSystem.offends`:
   `notice.overLimitMs` over the road's own limit, see `speedLimitAt`, or driving
   into something) or from being hit, wherever it stands (not from what it sees within

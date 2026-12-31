@@ -837,6 +837,146 @@
       "additionalProperties": false,
       "description": "one cop behind, two boxing the player in"
     },
+    "front": {
+      "type": "object",
+      "properties": {
+        "minHeat": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "from this heat on; before that a cop who comes toward the player just goes for them"
+        },
+        "minPlayerMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "only for a player going at least this fast, m/s"
+        },
+        "leastMs": {
+          "type": "number",
+          "minimum": 0,
+          "description": "and a cop coming at them at least this fast, m/s"
+        },
+        "fromM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "they think about it from this far away on, m"
+        },
+        "sideM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "a cop this far beside the player's line still counts as in front, m"
+        },
+        "sidePerM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "and so much further for each meter between them"
+        },
+        "swingShare": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "description": "how often it stands across the street, if there is time, by heat (0..1)"
+        },
+        "brakeMs2": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "it counts on braking this hard for that, m/s²"
+        },
+        "swingMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "down to this speed to swing round, m/s"
+        },
+        "turnSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "and on this long for the turn, s"
+        },
+        "readySec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "it only does so if the player has this long left once it stands there, s"
+        },
+        "earlySec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "and at most this much longer, or it would show too early what it is up to, s"
+        },
+        "fastMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "for a player faster than this it starts earlier, as they need longer to stop, m/s"
+        },
+        "fastSecPerMs": {
+          "type": "number",
+          "minimum": 0,
+          "description": "by so much for each m/s over that, s"
+        },
+        "staySec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "it stands there or waits in its lane no longer than this, s"
+        },
+        "meetsM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "unless the player is this near by then, m"
+        },
+        "decideSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "without the time to swing it decides this long before they meet, s,"
+        },
+        "ramShare": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "description": "how often it goes straight for the player, by heat (0..1); else it brakes and keeps to its lane"
+        },
+        "ramMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "how fast it goes for them, m/s"
+        },
+        "holdMs": {
+          "type": "number",
+          "minimum": 0,
+          "description": "how fast it still is after braking in its lane, m/s"
+        }
+      },
+      "required": [
+        "minHeat",
+        "minPlayerMs",
+        "leastMs",
+        "fromM",
+        "sideM",
+        "sidePerM",
+        "swingShare",
+        "brakeMs2",
+        "swingMs",
+        "turnSec",
+        "readySec",
+        "earlySec",
+        "fastMs",
+        "fastSecPerMs",
+        "staySec",
+        "meetsM",
+        "decideSec",
+        "ramShare",
+        "ramMs",
+        "holdMs"
+      ],
+      "additionalProperties": false,
+      "description": "a cop who comes at the player from the front"
+    },
     "nudge": {
       "type": "object",
       "properties": {
@@ -2545,6 +2685,123 @@
             },
             "additionalProperties": false
           },
+          "front": {
+            "type": "object",
+            "properties": {
+              "minHeat": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "description": "from this heat on; before that a cop who comes toward the player just goes for them"
+              },
+              "minPlayerMs": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "only for a player going at least this fast, m/s"
+              },
+              "leastMs": {
+                "type": "number",
+                "minimum": 0,
+                "description": "and a cop coming at them at least this fast, m/s"
+              },
+              "fromM": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "they think about it from this far away on, m"
+              },
+              "sideM": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "a cop this far beside the player's line still counts as in front, m"
+              },
+              "sidePerM": {
+                "type": "number",
+                "minimum": 0,
+                "description": "and so much further for each meter between them"
+              },
+              "swingShare": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "description": "how often it stands across the street, if there is time, by heat (0..1)"
+              },
+              "brakeMs2": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "it counts on braking this hard for that, m/s²"
+              },
+              "swingMs": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "down to this speed to swing round, m/s"
+              },
+              "turnSec": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "and on this long for the turn, s"
+              },
+              "readySec": {
+                "type": "number",
+                "minimum": 0,
+                "description": "it only does so if the player has this long left once it stands there, s"
+              },
+              "earlySec": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "and at most this much longer, or it would show too early what it is up to, s"
+              },
+              "fastMs": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "for a player faster than this it starts earlier, as they need longer to stop, m/s"
+              },
+              "fastSecPerMs": {
+                "type": "number",
+                "minimum": 0,
+                "description": "by so much for each m/s over that, s"
+              },
+              "staySec": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "it stands there or waits in its lane no longer than this, s"
+              },
+              "meetsM": {
+                "type": "number",
+                "minimum": 0,
+                "description": "unless the player is this near by then, m"
+              },
+              "decideSec": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "without the time to swing it decides this long before they meet, s,"
+              },
+              "ramShare": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "description": "how often it goes straight for the player, by heat (0..1); else it brakes and keeps to its lane"
+              },
+              "ramMs": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "how fast it goes for them, m/s"
+              },
+              "holdMs": {
+                "type": "number",
+                "minimum": 0,
+                "description": "how fast it still is after braking in its lane, m/s"
+              }
+            },
+            "additionalProperties": false
+          },
           "nudge": {
             "type": "object",
             "properties": {
@@ -3447,6 +3704,7 @@
     "pass",
     "posts",
     "team",
+    "front",
     "nudge",
     "catchUp",
     "reserve",

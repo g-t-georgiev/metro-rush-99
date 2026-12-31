@@ -3,7 +3,7 @@ import { ECSWorld, EntityId, System, SystemContext } from '@metro/shared';
 import { flatLength, Vec3 } from '../../engine/math';
 import { AgentPhysicsBody } from '../../engine/physics';
 import { CitySim } from '../../game/citySim';
-import { flankInterceptPoint, inTeamFrame, teamAim, TeamMove, teamPlace } from '../../game/policeTactics';
+import { flankInterceptPoint, inTeamFrame, teamAim, type TeamFrame, TeamMove, teamPlace } from '../../game/policeTactics';
 import { streetEnd, trustIn } from '../../game/escapeStreets';
 import { lightSpeedLimit } from '../../game/stopAtLight';
 import { nearestRoadNode } from '../../game/roadRoute';
@@ -11,6 +11,7 @@ import { crossesWater, DEFAULT_RIDE_M } from '../aiSystems';
 import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent, SteeringComponent } from '../components';
 import { CityResource } from '../resources';
 import { PoliceDriving } from './policeDriving';
+import { FrontDriver } from './frontDriver';
 import { PostWatch } from './postWatch';
 import { LEVEL_APART_M, PoliceState, reserveUnit } from './policeState';
 import { inTeam } from './desks/teamDesk';
@@ -31,11 +32,15 @@ export class PoliceChaseSystem extends System {
   public readonly name = 'PoliceChaseSystem';
   private readonly place = { x: 0, y: 0, z: 0 };
   private readonly posts = new PostWatch();
+  private readonly front: FrontDriver;
 
   constructor(private readonly state: PoliceState,
     private readonly driving: PoliceDriving,
+    /** The player, as FrontDesk sees them. */
+    private readonly ahead: Readonly<TeamFrame>,
   ) {
     super();
+    this.front = new FrontDriver(state, driving);
   }
 
   public update(world: ECSWorld, ctx: SystemContext): void {
@@ -45,7 +50,7 @@ export class PoliceChaseSystem extends System {
     const { city } = world.requireResource(CityResource);
     for (const id of cops) {
       const p = world.requireComponent(id, PoliceBrainComponent);
-      if (!p.chasing || p.roadblock || p.wrecked || p.holding || !world.requireComponent(id, ActiveComponent).active) continue;
+      if (!p.chasing || p.roadblock || p.wrecked || p.holding || p.frontTurning || !world.requireComponent(id, ActiveComponent).active) continue;
       const kin = world.requireComponent(id, KinematicBodyComponent);
       const { x, z } = kin.body.position;
       if (flatLength(player.position.x - x, player.position.z - z) >= posts.beyondM) this.posts.keepClear(city, kin, world.requireComponent(id, SteeringComponent), posts);
@@ -111,7 +116,8 @@ export class PoliceChaseSystem extends System {
         p.lastKnownX = player.position.x;
         p.lastKnownY = player.position.y;
         p.lastKnownZ = player.position.z;
-        if (teamed && sameLevel && (placed || distToPlayer < s.tuning.team.rangeM) && this.driveInTeam(city, id, p, body, chaseSpeed, cornerAccel, steer, ctx.dt)) continue;
+        if (this.front.drive(city, p, body, this.ahead, chaseSpeed, cornerAccel, steer)) continue;
+        if (p.front === 'none' && teamed && sameLevel && (placed || distToPlayer < s.tuning.team.rangeM) && this.driveInTeam(city, id, p, body, chaseSpeed, cornerAccel, steer, ctx.dt)) continue;
         // Straight at the player across pavement and grass is fine; across the river is not.
         const ramX = player.position.x + player.velocity.x * 0.12;
         const ramZ = player.position.z + player.velocity.z * 0.12;
