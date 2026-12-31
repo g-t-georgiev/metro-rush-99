@@ -73,6 +73,7 @@ describe('roads out of town', () => {
       Object.assign(sim.ecs.requireComponent(ids[i], RouteFollowerComponent), { currentNodeId: e.inner, targetNodeId: e.node, nextNodeId: -1, prevNodeId: -1 });
     });
     const last = new Map(ids.map((id) => [id, { ...sim.ecs.requireComponent(id, KinematicBodyComponent).body.position }]));
+    const lostSec = new Map(ids.map((id) => [id, 0]));
     const p = sim.vehicle.position;
     let reentries = 0;
     for (let i = 0; i < 60 * 90; i++) {
@@ -82,11 +83,12 @@ describe('roads out of town', () => {
         const was = last.get(id)!;
         if (Math.hypot(now.x - was.x, now.z - was.z) > 40) {
           reentries++;
-          // Out of the player's sight, at a road out of town.
+          // Out of the player's sight, at a road out of town, but for one that lost its way and is put back on a street.
           expect(Math.hypot(now.x - p.x, now.z - p.z)).toBeGreaterThan(150);
-          expect(Math.max(Math.abs(now.x), Math.abs(now.z))).toBeGreaterThan(bake.halfExtent - 40);
+          if (lostSec.get(id)! < 9.9) expect(Math.max(Math.abs(now.x), Math.abs(now.z))).toBeGreaterThan(bake.halfExtent - 40);
         }
         last.set(id, { ...now });
+        lostSec.set(id, sim.ecs.requireComponent(id, TrafficBrainComponent).lostSec);
       }
     }
     expect(reentries).toBeGreaterThan(0);

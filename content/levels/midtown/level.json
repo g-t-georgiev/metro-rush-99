@@ -21782,6 +21782,17 @@
         "kind": "freeway",
         "oneWay": true,
         "name": "Harbor Freeway"
+      },
+      {
+        "points": [
+          [557.2, -1788, 21],
+          [628.3, -1689.3, 21],
+          [689.8, -1602.2, 12.12]
+        ],
+        "widthM": 13,
+        "kind": "freeway",
+        "oneWay": true,
+        "name": "Hollywood Freeway"
       }
     ]
   },

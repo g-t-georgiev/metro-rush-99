@@ -299,7 +299,7 @@ describe('rewinding with the police about', () => {
     const sim = simOf('midtown');
     const cops = copsOf(sim);
     const step = () => {
-      sim.setPlayerInput(HOLD);
+      sim.setPlayerInput({ ...HOLD, brake: 0 });
       sim.step(DT);
     };
     // One on its way to the kerb, with the player on the same street: only what is near them is put back.
@@ -310,9 +310,12 @@ describe('rewinding with the police about', () => {
     }
     const { brain, body, route } = cop!;
     const spot = { x: brain.standbyX, z: brain.standbyZ };
-    const { nodes: at } = sim.city.roadGraph;
+    const { nodes: at, edges } = sim.city.roadGraph;
     const [a, b] = [at[route.currentNodeId], at[route.targetNodeId]];
-    sim.vehicle.reset((a.x + b.x) / 2, 1, (a.z + b.z) / 2, body.headingRad);
+    // On the sidewalk to the left: a car put down on the road may be run into, which begins a chase.
+    const { halfWidth } = edges!.find((e) => (e.a === a.id && e.b === b.id) || (e.a === b.id && e.b === a.id))!;
+    const aside = (halfWidth + 2) / Math.hypot(b.x - a.x, b.z - a.z);
+    sim.vehicle.reset((a.x + b.x) / 2 + (b.z - a.z) * aside, 1, (a.z + b.z) / 2 - (b.x - a.x) * aside, body.headingRad);
     for (let i = 0; i < 30 * 60 && !isParked(cop!); i++) step();
     expect(isParked(cop!)).toBe(true);
     for (let i = 0; i < 60; i++) step();

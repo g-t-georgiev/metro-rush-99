@@ -5,6 +5,7 @@ import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { getLevel } from '@metro/sim/game/content/levels';
 import { backToLane, noseToNose, placeOnRoad, shouldTurnAbout } from '@metro/sim/game/laneKeeping';
 import { buildEdgeLookup, roadEdgeKey } from '@metro/sim/game/roadNetwork';
+import { signalLight } from '@metro/sim/game/trafficRules';
 import { boundForExits } from '@metro/sim/game/townExits';
 import { Simulation } from '@metro/sim/sim/Simulation';
 
@@ -80,7 +81,9 @@ for (const id of ['midtown', 'chicago']) {
           const push = pushed.get(car);
           if (push) {
             push.back ||= at.right > 0 && at.facing > 0.5;
-            if (!push.back) push.sec += DT;
+            // One that came back only as far as the stop line by the time it is red has to wait there.
+            const atRed = Math.hypot(at.body.velocity.x, at.body.velocity.z) < 0.5 && signalLight(at.to, at.from.id, sim.elapsedTime) !== 'green';
+            if (!push.back && !atRed) push.sec += DT;
             if (push.sec > 8) slow.push(push.from);
             // A cop has another go: there are few of them.
             if (push.back && cop && i * DT > push.atSec + 10) pushed.delete(car);
