@@ -26,6 +26,9 @@ import { PoliceState } from './policeState';
 
 /** A car with real tires rolls out its last bit, so it aims to stand this far before the line, m. */
 const STOP_EARLY_M = 1.2;
+/** About how fast it goes round a car, m/s, and how long it takes to get going, s. */
+const PASS_MS = 6;
+const PASS_START_SEC = 1.5;
 
 /** Drives the cops who are after nobody: in their lane, junction to junction, and never far from the player. */
 export class PolicePatrolSystem extends System {
@@ -168,11 +171,15 @@ export class PolicePatrolSystem extends System {
     const distToCentre = ((tgt.x - x) * sx + (tgt.z - z) * sz) / sLen;
     const approach = approachOf(city.roadGraph, from.id, tgt.id);
     const junction = approach?.node ?? tgt;
-    const light = signalLight(junction, approach?.from ?? (junction.signals ? from.id : travelAxis(sx, sz, tgt.axisRad)), elapsedTime);
+    const lit = approach?.from ?? (junction.signals ? from.id : travelAxis(sx, sz, tgt.axisRad));
+    const light = signalLight(junction, lit, elapsedTime);
     let speed = signalSpeedLimit(light, distToCentre + (approach?.beyondM ?? 0), s.tuning.patrol.speedMs, (approach?.stopM ?? STOP_LINE_M) + STOP_EARLY_M, speedNow);
     const bridgeLimit = drawbridgeSpeedLimit(city, from, tgt, x, s.tuning.patrol.speedMs, elapsedTime);
     if (bridgeLimit !== null) speed = Math.min(speed, bridgeLimit);
-    const road: PatrolRoad = { from, to: tgt, edge, ux, uz, lane: route.laneOffset, light, toStopM: distToCentre + (approach?.beyondM ?? 0) - (approach?.stopM ?? STOP_LINE_M), toJunctionM: distToCentre };
+    const toJunctionM = distToCentre + (approach?.beyondM ?? 0);
+    const toStopM = toJunctionM - (approach?.stopM ?? STOP_LINE_M);
+    const staysGreen = light === 'green' && signalLight(junction, lit, elapsedTime + Math.max(0, toStopM) / PASS_MS + PASS_START_SEC) === 'green';
+    const road: PatrolRoad = { from, to: tgt, edge, ux, uz, lane: route.laneOffset, light, staysGreen, toStopM, toJunctionM };
     const round = self ? this.passer.wayRound(p, kin, road, s.obstacles, self, ctx.dt) : null;
     // Queue behind the cars ahead, as traffic does, the player's among them.
     if (self) speed = Math.min(speed, followSpeedLimit(self, s.obstacles, s.tuning.patrol.speedMs), round === null ? this.passer.followMs(self, s.tuning.patrol.speedMs) : Infinity);

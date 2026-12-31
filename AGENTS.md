@@ -737,7 +737,8 @@ skill says something else, these rules win:
   (who is brought near, or is not needed any more) and `AirDesk` (when the helicopter comes and goes). The systems only see to it: they find places, put cars there unseen and drive them. A new
   choice of units goes in a desk, never in a system.
   Patrols see the player's car through `PatrolPass` (`ecs/police/patrolPass.ts`) alone, as it is not among `state.obstacles`
-  (a chase may ram it): they queue behind it and go round one left standing by the drivers' rules in `wayPast.ts`.
+  (a chase may ram it): they queue behind it and go round one left standing by the drivers' rules in `wayPast.ts`,
+  also at a light: part of the wait at red counts, and on a green that stays they may end by the middle of the junction.
   Calls for one more car, a special one or a roadblock take an operator (`control.operators.take(call, units)`, `ecs/police/operators.ts`), who is
   busy for `callSec` and leads `unitsEach` cars, those who joined by themselves among them. A chase begins with one or two; while a call waits one more
   comes every `moreEverySec`, up to the most drawn for that chase. Then a new car goes only for one that is wrecked or gave up. Whoever is turned away asks

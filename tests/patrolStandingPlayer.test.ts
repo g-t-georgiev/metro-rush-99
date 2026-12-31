@@ -11,29 +11,30 @@ const DT = 1 / 60;
 /** Half the width of a street with room to go round a car at any time, m. */
 const WIDE_M = 8;
 
-/** The player's car left standing in the lane of a street at least so wide (half of it, m), turned by `turnRad`, and a cop on patrol who comes up behind it. */
-function comeUpBehind(level: string, halfWidth: number, nth: number, turnRad = 0) {
+/** The player's car left standing in the lane of a street so wide (half of it, m), turned by `turnRad`, or `beforeLightM` before the middle of a junction with lights, and a cop on patrol who comes up behind it. */
+function comeUpBehind(level: string, halfWidth: number, nth: number, turnRad = 0, beforeLightM = 0) {
   const sim = new Simulation({ level: getLevel(level), catalog: GAME_CONTENT, vehicleId: 'kestrel_gt' });
   sim.leaveEvent();
   const { nodes, edges = [] } = sim.city.roadGraph;
   const streets = edges.flatMap((edge) => {
     const [from, to] = [nodes[edge.a], nodes[edge.b]];
     const len = Math.hypot(to.x - from.x, to.z - from.z);
-    const fits = Math.abs(edge.halfWidth - halfWidth) < 0.1 && len > 120 && (from.y ?? 0) < 0.1 && (to.y ?? 0) < 0.1 && patrolWays(from).includes(to.id);
-    return fits ? [{ edge, from, to, ux: (to.x - from.x) / len, uz: (to.z - from.z) / len }] : [];
+    const fits = Math.abs(edge.halfWidth - halfWidth) < 0.1 && len > 120 && (from.y ?? 0) < 0.1 && (to.y ?? 0) < 0.1 && patrolWays(from).includes(to.id) && (beforeLightM === 0 || !!to.signals);
+    return fits ? [{ edge, from, to, len, ux: (to.x - from.x) / len, uz: (to.z - from.z) / len }] : [];
   });
-  const { edge, from, to, ux, uz } = streets[nth];
+  const { edge, from, to, len, ux, uz } = streets[nth];
   const { ecs } = sim;
   const cop = ecs.query(PoliceBrainComponent, KinematicBodyComponent, ActiveComponent)[0];
   const lane = laneFor(edge, cop, 0);
   const spot = (m: number) => ({ x: from.x + ux * m - uz * lane, z: from.z + uz * m + ux * lane });
   const yaw = Math.atan2(-ux, -uz);
-  const at = spot(65);
+  const standsM = beforeLightM > 0 ? len - beforeLightM : 65;
+  const at = spot(standsM);
   sim.settleAtPose(at.x, at.z, yaw + turnRad, undefined, false);
   const brain = ecs.requireComponent(cop, PoliceBrainComponent);
   const kin = ecs.requireComponent(cop, KinematicBodyComponent);
   Object.assign(brain, { standby: false, standbySec: 999, offRoute: false });
-  Object.assign(kin.body.position, spot(20));
+  Object.assign(kin.body.position, spot(standsM - 45));
   kin.body.headingRad = yaw;
   kin.capturePrev();
   Object.assign(ecs.requireComponent(cop, RouteFollowerComponent), { currentNodeId: from.id, targetNodeId: to.id, nextNodeId: -1, prevNodeId: -1 });
@@ -50,6 +51,14 @@ function comeUpBehind(level: string, halfWidth: number, nth: number, turnRad = 0
 }
 
 describe('a cop on patrol and the player standing in the street', () => {
+  for (const [level, nth] of [['midtown', 0], ['midtown', 1], ['chicago', 0], ['chicago', 1]] as const) {
+    test(`${level} ${nth}: gets past the player's car that stands over the stop line, too`, () => {
+      const { sec, touched, pushedM } = comeUpBehind(level, WIDE_M, nth, 0, 11);
+      expect(touched).toBe(false);
+      expect(pushedM).toBeLessThan(0.3);
+      expect(sec).toBeLessThan(60);
+    }, 30_000);
+  }
   for (const [level, halfWidth, nth, turnRad] of [['chicago', 8, 0, 0], ['chicago', 5, 1, 0], ['midtown', 8, 2, 0.5], ['midtown', 5, 0, 0]] as const) {
     test(`${level}, a street ${halfWidth * 2} m wide${turnRad ? ', the car at an angle' : ''}: stops behind it${WIDE_M <= halfWidth ? ', then goes round it' : ''}`, () => {
       const { sec, touched, pushedM, brain } = comeUpBehind(level, halfWidth, nth, turnRad);
