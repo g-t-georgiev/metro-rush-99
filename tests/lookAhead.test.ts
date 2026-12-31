@@ -63,8 +63,11 @@ test('a line over the corner of a standing car is not free, one past its side is
   expect(lineFreeFor(me, line(2.6), 60, 0.3, [car(30, 0)])).toBe(Infinity);
 });
 
-test('the nearest places come first, and rather on the side where the car is already', () => {
-  const rule = { everyM: 1, mostM: 3, changeM: 1.5 };
-  expect(placesBeside(0, 2, rule)).toEqual([1, 2, -1, 3, -2, -3]);
-  expect(placesBeside(0, -2, rule)).toEqual([-1, -2, 1, -3, 2, 3]);
+test('the places on the side where the car is come first, and none is off the road', () => {
+  const rule = { everyM: 1, mostM: 3 };
+  const wide = { fromM: -9, toM: 9 };
+  expect(placesBeside(0, 2, wide, rule)).toEqual([1, 2, -1, 3, -2, -3]);
+  expect(placesBeside(0, -2, wide, rule)).toEqual([-1, -2, -3, 1, 2, 3]);
+  // The very edge of the road is one of them.
+  expect(placesBeside(0, 2, { fromM: -1.4, toM: 2.5 }, rule)).toEqual([1, 2, 2.5, -1, -1.4]);
 });

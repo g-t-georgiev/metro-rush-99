@@ -3,6 +3,7 @@ import type { AgentPhysicsBody } from '../../engine/physics';
 import { RACER_TUNING } from '../../game/content/racerTuning';
 import type { DynamicObstacle } from '../../sim/overtakeAvoidance';
 import type { KinematicBodyComponent } from '../components';
+import { freeBehind } from '../traffic/wayPast';
 
 const { standing: STANDING, standoff: STANDOFF } = RACER_TUNING;
 
@@ -68,4 +69,35 @@ export function keepStandoff(id: number, kin: KinematicBodyComponent, d: Standof
   if (waits) d.waitSec = STANDING.backSec * longer;
   else kin.reverseSec = STANDING.backSec * longer;
   return waits;
+}
+
+/** A driver with its car. */
+export interface DrivenCar {
+  id: number;
+  kin: KinematicBodyComponent;
+  driver: StandoffDriver;
+}
+
+/**
+ * One that is held in front of a car and has another right behind it cannot
+ * back off, and the one behind waits for it to go on: neither would ever move
+ * again. So the last of the queue backs off first, and stands until those
+ * before it had their turn.
+ */
+export function letOut(held: Readonly<DrivenCar>, racers: readonly Readonly<DrivenCar>[], others: readonly Readonly<BoxedCar>[], asked: Set<number> = new Set([held.id])): void {
+  const at = boxOf(held.kin.body);
+  for (const behind of racers) {
+    const { id, kin, driver } = behind;
+    if (asked.has(id) || kin.reverseSec > 0 || driver.waitSec > 0) continue;
+    const { x, z } = kin.body.velocity;
+    if (flatLength(x, z) > STANDING.belowMs || freeBehind(at, STANDOFF.behindM, [boxOf(kin.body)])) continue;
+    asked.add(id);
+    if (!freeBehind(boxOf(kin.body), STANDOFF.behindM, others.filter((o) => o.id !== id))) {
+      letOut(behind, racers, others, asked);
+      continue;
+    }
+    kin.reverseSec = STANDING.backSec;
+    driver.metId = held.id;
+    driver.waitSec = STANDING.backSec * 2;
+  }
 }
