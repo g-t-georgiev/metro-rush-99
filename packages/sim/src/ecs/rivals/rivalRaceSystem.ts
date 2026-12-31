@@ -30,19 +30,22 @@ import { RACER_TUNING } from '../../game/content/racerTuning';
 import { CityResource, MissionResource } from '../resources';
 import { noteDetour, noteGain, RivalRecovery } from './rivalRecovery';
 import { BendSlips } from './bendSlips';
-import { type BoxedCar as RaceCar, keepStandoff } from './standoff';
+import { type BoxedCar as RaceCar, type DrivenCar, keepStandoff, letOut } from './standoff';
 import { oncomingLimit, type OnLine, turnQueueLimit } from './raceManners';
 import { RouteKeeper } from '../routeKeeper';
 import { LINE_STEP_M, RivalLines } from './rivalLines';
 import { RivalWayRound } from './wayRound';
 import { LinePilot } from '../linePilot';
+import { type AimAt, aimAtPoint } from '../lookAhead';
+import { PlayerCarGuard } from '../playerCarGuard';
 
 /** Rivals aim a little wide of a gate's middle; and further than this in a step is a reset, not driving. */
 const RIVAL_GATES = { slackM: 3.5, anyWay: true, inOrder: true };
 const RIVAL_JUMP_M = 6;
 /** In the loop at a gate a car gets on by this much at a time, m. */
 const LOOP_ON_M = 20;
-const { race: RACE, rollOut: ROLL_OUT, route: ROUTE } = RACER_TUNING;
+const { race: RACE, rollOut: ROLL_OUT, route: ROUTE, standing: STANDING } = RACER_TUNING;
+const { squeeze: SQUEEZE } = RACE;
 /** However tight the corner, a rival aims at least this far ahead. */
 const RIVAL_AIM_MIN_M = 9;
 
@@ -65,6 +68,7 @@ export class RivalRaceSystem extends System {
   private parked = 0;
 
   private readonly pilot = new LinePilot();
+  private readonly guard = new PlayerCarGuard();
   private readonly losScratch: StaticCollider[] = [];
   private readonly raceObstacles: RaceCar[] = [];
   /** Those that do not stand: a car that does is `RivalWayRound`'s alone. Two minds about its side would steer straight into it. */
@@ -86,6 +90,16 @@ export class RivalRaceSystem extends System {
     this.gateSamples = line?.gateSamples ?? [];
     this.passedSamples = line?.passedSamples ?? [];
     return this.cachedRibbon;
+  }
+
+  /** Holds a rival back in front of the player's standing car; where others keep it from backing off, they make room first. */
+  private holdBack(world: ECSWorld, me: DrivenCar, r: RivalBrainComponent, steer: SteeringComponent, heededMs: number, dt: number): void {
+    r.heldByPlayerSec = this.guard.holdBack(me.kin, steer, heededMs, r.heldByPlayerSec, this.raceObstacles, dt);
+    if (r.heldByPlayerSec < STANDING.player.backAfterSec) return;
+    const racers = world.query(RivalBrainComponent, KinematicBodyComponent, ActiveComponent)
+      .filter((id) => world.requireComponent(id, ActiveComponent).active)
+      .map((id) => ({ id, kin: world.requireComponent(id, KinematicBodyComponent), driver: world.requireComponent(id, RivalBrainComponent) }));
+    letOut(me, racers, this.raceObstacles);
   }
 
   private collectDynamicObstacles(world: ECSWorld, player: PlayerVehicleComponent['vehicle']): void {
@@ -223,6 +237,9 @@ export class RivalRaceSystem extends System {
     if (useRibbon) {
       this.collectDynamicObstacles(world, player);
     }
+    this.pilot.beginStep();
+    this.guard.begin(player, dt);
+    const playerStands = flatLength(player.velocity.x, player.velocity.z) < STANDING.belowMs;
 
     const packLanes = [-0.36, 0.36, -0.65, 0.65, 0] as const;
     let racing = 0;
@@ -278,6 +295,13 @@ export class RivalRaceSystem extends System {
             // What the weather leaves of their tires' grip.
             const wet = kin.vehicle?.weatherGripMultiplier ?? 1;
             const cornerMs2 = RACE.cornerMs2 * wet;
+            // One that does not get past for long squeezes through, whatever it touches: nobody is ever held up for good.
+            const toPlayerM = flatLength(player.position.x - body.position.x, player.position.z - body.position.z);
+            if (toPlayerM > SQUEEZE.awayM || !playerStands) r.byPlayerSec = 0;
+            else if (toPlayerM < SQUEEZE.nearM) r.byPlayerSec += dt;
+            const careful = r.byPlayerSec < SQUEEZE.afterSec;
+            let heededMs = Infinity;
+            const heed = (ways: readonly AimAt[]): number => (heededMs = Math.min(...ways.map((way) => this.guard.limitMs(body, cornerMs2, way))));
             let steeredViaRibbon = false;
 
             if (city && useRibbon && ribbon) {
@@ -291,7 +315,7 @@ export class RivalRaceSystem extends System {
               noteGain(r, doneM, dt);
               if (!ribbon.closed && this.recovery.update(world, city, id, r, ribbon, passedAt, player.position)) continue;
 
-              if (!ribbon.closed && this.takeDetour(city, id, r, kin, steer, target, proj, ribbon, { topMs: baseTopSpeed, speedNow, cornerMs2 }, dt)) continue;
+              if (!ribbon.closed && this.takeDetour(world, city, id, r, kin, steer, target, proj, ribbon, { topMs: baseTopSpeed, speedNow, cornerMs2 }, dt)) continue;
 
               if (proj.distSq <= 75 * 75) {
                 const gapMeters = playerDist - doneM;
@@ -372,7 +396,10 @@ export class RivalRaceSystem extends System {
                   // A driver who has just missed the bend closes no door.
                   defends: r.slipSec > 0 ? 0 : r.character.race.defends,
                   round: (aim) => this.wayRound.past(city, r, kin, aim),
+                  heed: careful ? heed : undefined,
+                  looksAhead: careful && toPlayerM < STANDING.ahead.nearM,
                 }, dt);
+                this.holdBack(world, { id, kin, driver: r }, r, steer, heededMs, dt);
                 steer.setRaceModifiers(
                   pace.steadied ? 'assisted' : 'physics',
                   clamp(pacing.shiftThrottleScale, 0.5, 1.08),
@@ -426,7 +453,7 @@ export class RivalRaceSystem extends System {
    * A rival that gets no further on the line, pushed off it or below the ramp it is on, drives to its next checkpoint by
    * road from where it is, until it is on the line again. True while it does.
    */
-  private takeDetour(city: CitySim, id: number, r: RivalBrainComponent, kin: KinematicBodyComponent, steer: SteeringComponent, target: Readonly<{ x: number; z: number }>, proj: Readonly<RibbonProjection>, ribbon: TrackRibbon, go: Readonly<{ topMs: number; speedNow: number; cornerMs2: number }>, dt: number): boolean {
+  private takeDetour(world: ECSWorld, city: CitySim, id: number, r: RivalBrainComponent, kin: KinematicBodyComponent, steer: SteeringComponent, target: Readonly<{ x: number; z: number }>, proj: Readonly<RibbonProjection>, ribbon: TrackRibbon, go: Readonly<{ topMs: number; speedNow: number; cornerMs2: number }>, dt: number): boolean {
     const { body } = kin;
     const { x, z } = body.position;
     const key = r.lap * 1000 + r.checkpointIndex;
@@ -460,10 +487,12 @@ export class RivalRaceSystem extends System {
     const round = this.wayRound.past(city, r, kin, aim);
     const at = round ?? aim;
     const comingMs = oncomingLimit(id, { ...body.position, speedMs: go.speedNow, halfLength: body.halfLength ?? 2.2, halfWidth: body.halfWidth ?? 1 }, at, this.goingObstacles);
-    steer.seek(at.x, at.z, Math.min(go.topMs, round?.limitMs ?? Infinity, comingMs), 3.6, go.cornerMs2);
+    const heededMs = r.byPlayerSec < SQUEEZE.afterSec ? this.guard.limitMs(body, go.cornerMs2, aimAtPoint(body, at)) : Infinity;
+    steer.seek(at.x, at.z, Math.min(go.topMs, round?.limitMs ?? Infinity, comingMs, heededMs), 3.6, go.cornerMs2);
     const after = line ? wp : r.route[r.routeIndex + 1];
     if (!round && after) steer.then(after.x, after.z);
     if (keepStandoff(id, kin, r, this.raceObstacles, r.passM !== 0, dt)) steer.targetSpeed = 0;
+    this.holdBack(world, { id, kin, driver: r }, r, steer, heededMs, dt);
     steer.signal = turnSignalAhead(body.position, wp, r.route[r.routeIndex + 1]);
     r.overtaking = r.drafting = r.defending = r.hiddenBoostActive = false;
     return true;
