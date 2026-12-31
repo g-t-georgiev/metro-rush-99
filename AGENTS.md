@@ -60,7 +60,9 @@ skill says something else, these rules win:
   squares in sight and within the haze, and the shadow pass those in the sun's box. Things that move or are
   switched use `uploadInstancedBatch`. Render items marked `instanced` (people, round shadows) are drawn in one call per
   mesh and pass (`instancedItems.ts`), each with its own matrix, tint and up to three `colors`. The numbers are `content/catalog/drawDistance/default.json` (format
-  `metro-rush/draw-distance`). Which blocks to load is worked out every few pictures or meters (`StreamingPace`, same file); their fades and
+  `metro-rush/draw-distance`). A mesh can bring a simpler one for far away (`MeshData.far`): `meshInView` picks it from
+  `simpleFromM` on, by how big the item looks in that view. AI cars have one with plain wheels (`createPlainWheelMesh`); an imported model brings
+  its own. It has to look the same at that distance, so change both together. Which blocks to load is worked out every few pictures or meters (`StreamingPace`, same file); their fades and
   uploads go on in each. What an item sets for itself in the scene shaders goes through `ItemUniforms` (`uniformValues.ts`), which sends
   only changes: never set one of those uniforms past it. "Show frame rate" in the settings, or `?perf=1`, shows what a frame costs
   (`FrameMeter`, `FrameReadout`): nothing is measured while it is off. It also names the longest step of

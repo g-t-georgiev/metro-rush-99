@@ -45,6 +45,11 @@
       "minimum": 0,
       "description": "squares left out between two that are drawn are drawn as well when they have at most this many triangles, as another draw call costs more"
     },
+    "simpleFromM": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "cars that have a simpler model for far away (plain wheels) are drawn with it from this far off, m, in the usual view; further off when the camera zooms in"
+    },
     "farM": {
       "type": "object",
       "properties": {
@@ -74,6 +79,7 @@
     "planEveryFrames",
     "planEveryM",
     "joinTriangles",
+    "simpleFromM",
     "farM"
   ],
   "additionalProperties": false,

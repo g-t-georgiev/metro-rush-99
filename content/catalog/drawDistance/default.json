@@ -8,5 +8,6 @@
   "planEveryFrames": 10,
   "planEveryM": 12,
   "joinTriangles": 2000,
+  "simpleFromM": 70,
   "farM": {"low": 600, "medium": 900}
 }

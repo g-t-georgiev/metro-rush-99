@@ -65,6 +65,8 @@ export interface GPUMesh {
   indexCount: number;
   /** On a car with its four wheels baked in: the indices of each, at the end. */
   wheelIndices?: number;
+  /** A simpler one, drawn instead from `DrawLimits.simpleFromM` on. */
+  far?: GPUMesh;
   boundingRadius: number;
 }
 
@@ -145,11 +147,12 @@ export interface DrawLimits {
   cellM: number;
   pastHazeM: number;
   joinTriangles: number;
+  simpleFromM: number;
   farM: Readonly<Partial<Record<GraphicsQuality, number>>>;
 }
 
 /** Draws an item's mesh, but for the wheel it has lost. */
-function drawItem(gl: WebGL2RenderingContext, { mesh, lostWheel }: Readonly<RenderItem>): void {
+function drawItem(gl: WebGL2RenderingContext, mesh: GPUMesh, lostWheel: number | undefined): void {
   if (lostWheel === undefined || !mesh.wheelIndices) {
     gl.drawElements(gl.TRIANGLES, mesh.indexCount, gl.UNSIGNED_SHORT, 0);
     return;
@@ -158,6 +161,17 @@ function drawItem(gl: WebGL2RenderingContext, { mesh, lostWheel }: Readonly<Rend
   const after = from + mesh.wheelIndices;
   gl.drawElements(gl.TRIANGLES, from, gl.UNSIGNED_SHORT, 0);
   if (after < mesh.indexCount) gl.drawElements(gl.TRIANGLES, mesh.indexCount - after, gl.UNSIGNED_SHORT, after * Uint16Array.BYTES_PER_ELEMENT);
+}
+
+/** `DrawLimits.simpleFromM` goes for this view; one half as wide shows things twice as big. */
+const USUAL_VIEW_DEG = 62;
+
+/** The mesh to draw an item with: its simpler one, if it has any and looks small enough in this view. */
+export function meshInView({ mesh, boundingCenter: c }: Pick<RenderItem, 'mesh' | 'boundingCenter'>, camera: Pick<Camera, 'position' | 'fovDeg'>, simpleFromM: number): GPUMesh {
+  if (!mesh.far) return mesh;
+  const p = camera.position;
+  const from = (simpleFromM * Math.tan((USUAL_VIEW_DEG * Math.PI) / 360)) / Math.tan((camera.fovDeg * Math.PI) / 360);
+  return (c.x - p.x) ** 2 + (c.y - p.y) ** 2 + (c.z - p.z) ** 2 >= from * from ? mesh.far : mesh;
 }
 
 export function meshByteSize(data: MeshData): number {
@@ -244,7 +258,7 @@ export class WebGL2Renderer {
   public skyEnabled = true;
 
   /** How far the city is drawn (set before it is built). */
-  public drawLimits: DrawLimits = { cellM: Infinity, pastHazeM: 85, joinTriangles: 0, farM: {} };
+  public drawLimits: DrawLimits = { cellM: Infinity, pastHazeM: 85, joinTriangles: 0, simpleFromM: Infinity, farM: {} };
 
   public lastDrawCalls = 0;
   public lastTriangles = 0;
@@ -381,12 +395,14 @@ export class WebGL2Renderer {
       ibo,
       indexCount: data.indices.length,
       wheelIndices: data.wheelIndices,
+      ...(data.far ? { far: this.uploadMesh(data.far) } : {}),
       boundingRadius: data.boundingRadius,
     };
   }
 
   public releaseMesh(mesh: GPUMesh | null | undefined): void {
     if (!mesh) return;
+    this.releaseMesh(mesh.far);
     this.instanced.release(mesh);
     this.gpu.releaseVao(mesh.vao);
     this.gpu.releaseBuffer(mesh.vboPos);
@@ -615,9 +631,10 @@ export class WebGL2Renderer {
         continue;
       }
       gl.uniformMatrix4fv(sm.uModel, false, item.worldMatrix);
-      gl.bindVertexArray(item.mesh.vao);
-      drawItem(gl, item);
-      this.lastTriangles += item.mesh.indexCount / 3;
+      const mesh = meshInView(item, camera, this.drawLimits.simpleFromM);
+      gl.bindVertexArray(mesh.vao);
+      drawItem(gl, mesh, item.lostWheel);
+      this.lastTriangles += mesh.indexCount / 3;
       drawCalls++;
     }
 
@@ -809,9 +826,10 @@ export class WebGL2Renderer {
       own.signalState.set(item.signalState ?? 0);
       own.beacon.set(item.beacon ?? 0);
 
-      gl.bindVertexArray(item.mesh.vao);
-      drawItem(gl, item);
-      this.lastTriangles += item.mesh.indexCount / 3;
+      const mesh = meshInView(item, camera, this.drawLimits.simpleFromM);
+      gl.bindVertexArray(mesh.vao);
+      drawItem(gl, mesh, item.lostWheel);
+      this.lastTriangles += mesh.indexCount / 3;
       drawCalls++;
     };
 
