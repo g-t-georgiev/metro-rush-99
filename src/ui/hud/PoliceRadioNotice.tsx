@@ -20,7 +20,7 @@ export function PoliceRadioNotice() {
   });
   if (lines.length === 0) return null;
   return (
-    <div role="log" className="flex shrink-0 flex-col gap-2">
+    <div role="log" className="flex shrink-0 flex-col gap-[3px]">
       {lines.map((line) => (
         <RadioLine key={line.id} line={line} />
       ))}
