@@ -33,7 +33,7 @@ const SWEEP = 80;
 
 /** The rev arc's parts, and half the gap between two of them, in shares of its length. */
 const PARTS = 5;
-const HALF_GAP = 0.007;
+const HALF_GAP = 0.005;
 /** How many straight pieces a whole arc is made of. */
 const PIECES = 40;
 
