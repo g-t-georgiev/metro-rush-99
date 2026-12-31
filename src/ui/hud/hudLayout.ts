@@ -143,7 +143,7 @@ function desktop({ width: W, height: H, safe }: Readonly<HudScreen>): HudLayout 
   const b = H - safe.bottom - 16 * s;
   const mid = W / 2;
   const f = sizes(s);
-  const font: Font = { label: f(15, 12, 36), value: f(31, 24, 75), line: f(16.5, 13, 40), row: f(15.5, 12.5, 37), msg: f(16, 13, 38), clock: f(54, Math.min(40, W / 15), 130) };
+  const font: Font = { label: f(15, 12, 36), value: f(31, 24, 75), line: f(16.5, 13, 40), row: f(15.5, 12.5, 37), msg: f(16, 13, 38), clock: Math.min(f(54, 40, 130), W / 17.4) };
 
   const bh = f(36, 30, 86);
   const menuW = Math.max(114 * s, 88);
@@ -159,7 +159,7 @@ function desktop({ width: W, height: H, safe }: Readonly<HudScreen>): HudLayout 
 
   // The bottom edge is one line: the small map, the clock, and the gauge with the damage row on top of it.
   const map: Rect = { x: l, y: b - 200 * s, w: 200 * s, h: 200 * s };
-  const drive: Rect = { x: r - 262 * s, y: b - 179 * s, w: 262 * s, h: 179 * s };
+  const drive: Rect = { x: r - 288.5 * s, y: b - 179 * s, w: 288.5 * s, h: 179 * s };
   const bars: Rect = { ...drive, y: drive.y - 21 * s, h: 17 * s };
   const half = Math.min(115 * s, mid - right(map) - g, drive.x - g - mid);
   const clockH = readoutH(font, font.clock);
@@ -228,7 +228,7 @@ function tablet({ width: W, height: H, safe }: Readonly<HudScreen>): HudLayout {
   const toolsH = Math.max(44 * s, 36);
   const tools: Rect = { x: l, y: buttons.steerLeft.y - 14 * s - toolsH, w: 176 * s, h: toolsH };
 
-  const drive: Rect = { x: r - 244 * s, y: buttons.nitro.y - 179 * s, w: 244 * s, h: 167 * s };
+  const drive: Rect = { x: r - 268.7 * s, y: buttons.nitro.y - 179 * s, w: 268.7 * s, h: 167 * s };
   const bars: Rect = { ...drive, y: drive.y - 19 * s, h: 16 * s };
   // As tall as from the damage row's top edge down to the switches.
   const mapSize = tools.y - 14 * s - bars.y;
@@ -314,7 +314,7 @@ function phone({ width: W, height: H, safe, gears }: Readonly<HudScreen>): HudLa
 
   const gaugeY = Math.max(t + 144 * f, bottom(lines.gaps) + 6);
   const gaugeR = W - clear(safe.right, gaugeY, 113 * f);
-  const drive: Rect = { x: gaugeR - 138.7 * f, y: gaugeY, w: 138.7 * f, h: 94.8 * f };
+  const drive: Rect = { x: gaugeR - 152.7 * f, y: gaugeY, w: 152.7 * f, h: 94.8 * f };
   const bars: Rect = { x: gaugeR - 158.7 * f, y: gaugeY + 97 * f, w: 158.7 * f, h: Math.max(14 * f, 12) };
   const rivalsY = Math.max(t + 144 * f, bottom(map) + 8);
   const rivalsTo = tools.y - 10 * f;
@@ -345,8 +345,8 @@ function uprightTouch({ width: W, height: H, safe }: Readonly<HudScreen>): HudLa
   const mapButton: Rect = { x: menu.x - g - 74 * s, y: t, w: 74 * s, h: 36 * s };
   const mirrorW = Math.min(r - right(map) - g, 256 * s);
   const mirror: Rect = { x: r - mirrorW, y: bottom(menu) + g, w: mirrorW, h: mirrorW / 4 };
-  const lines = info(l, bottom(map) + g, r - l - 150 * s, font, 4 * s);
-  const drive: Rect = { x: r - 140 * s, y: lines.stats.y, w: 140 * s, h: 96 * s };
+  const lines = info(l, bottom(map) + g, r - l - 164 * s, font, 4 * s);
+  const drive: Rect = { x: r - 154.2 * s, y: lines.stats.y, w: 154.2 * s, h: 96 * s };
   const bars: Rect = { x: r - 180 * s, y: bottom(drive) + 4 * s, w: 180 * s, h: 15 * s };
   const clockH = readoutH(font);
   const time: Rect = { x: r - 120 * s, y: bottom(bars) + g, w: 120 * s, h: clockH };

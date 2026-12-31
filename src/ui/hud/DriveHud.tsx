@@ -3,7 +3,8 @@ import type { TelemetrySnapshot } from '../../game/telemetry';
 import { useGameHost } from '../../hooks/GameHostContext';
 import { INITIAL_NETWORK, INITIAL_TELEMETRY } from '../initialState';
 import type { HudLayout } from './hudLayout';
-import { HUD_FONT, HudPainter } from './hudPainter';
+import { HUD_FONT } from './gaugePainter';
+import { HudPainter } from './hudPainter';
 import { hudReadouts, hudText, onlinePlace } from './hudReadouts';
 
 /** How fast the rev line catches up with telemetry, per second. */

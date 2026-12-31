@@ -1,11 +1,16 @@
 import { ENGINE_REDLINE_NORM } from '@metro/sim/engine/physics';
 
+/** Archivo Narrow for all of the HUD. */
+export const HUD_FONT = '"Archivo Narrow", "Archivo", "Arial Narrow", Arial, sans-serif';
+
 /**
  * The arcs of the gauge: the engine's revs from yellow through orange to red,
  * in five parts, and over them the N2O left, in blue. All in the gauge's own
  * units, `GAUGE` wide and high; the painter scales them to their place.
  */
-export const GAUGE = { w: 158, h: 108 } as const;
+export const GAUGE = { w: 174, h: 108 } as const;
+/** The bottle's room, left of where the arcs begin. */
+const BOTTLE_W = GAUGE.w - 158;
 
 /** Colours along an arc, from its start to its end. */
 export const REV_COLORS = ['#FFE95C', '#FFD02E', '#FF9A1F', '#FF5A22', '#FF2430'] as const;
@@ -22,7 +27,7 @@ interface Arc {
   from: number;
   to: number;
 }
-const CENTER = { x: 146, y: 98 };
+const CENTER = { x: BOTTLE_W + 146, y: 98 };
 const REVS: Arc = { rx: 142, ry: 78, from: 1.6, to: 8.5 };
 const N2O: Arc = { rx: 150, ry: 86, from: 1, to: 3.4 };
 /** Where the arcs begin and end, degrees: from the far left over the top to a little past it. */
@@ -101,14 +106,14 @@ export function paintArcs(ctx: Ctx, rpm: number, n2o: number, burning: boolean):
     fill(ctx, N2O, [left], gradient(ctx, N2O, N2O_COLORS), 1, burning ? 0.4 : 0);
   }
   bottle(ctx);
+  word(ctx);
 }
 
-/** A small nitro bottle on the left, just above where the N2O arc begins, with a dark rim so that it shows on a pale road too. */
+/** A nitro bottle left of where the N2O arc begins, standing level with that point, with a dark rim so that it shows on a pale road too. */
 function bottle(ctx: Ctx): void {
   ctx.save();
-  ctx.translate(6, 52.5);
-  ctx.rotate((20 * Math.PI) / 180);
-  ctx.scale(16 / 24, 16 / 24);
+  ctx.translate(6, 68);
+  ctx.scale(22 / 24, 22 / 24);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   for (const [color, width, alpha] of [[DARK, 5, 0.6], [BOTTLE, 2, 0.85]] as const) {
@@ -130,5 +135,22 @@ function bottle(ctx: Ctx): void {
     ctx.stroke();
     ctx.fill();
   }
+  ctx.restore();
+}
+
+/** What the blue arc is, over its far end. */
+function word(ctx: Ctx): void {
+  ctx.save();
+  ctx.font = `italic 700 10.5px ${HUD_FONT}`;
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  ctx.globalAlpha = 0.7;
+  ctx.lineWidth = 2.2;
+  ctx.strokeStyle = DARK;
+  ctx.strokeText('N2O', GAUGE.w - 1, 4);
+  ctx.globalAlpha = 0.95;
+  ctx.fillStyle = BOTTLE;
+  ctx.fillText('N2O', GAUGE.w - 1, 4);
   ctx.restore();
 }

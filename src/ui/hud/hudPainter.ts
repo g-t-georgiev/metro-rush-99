@@ -1,5 +1,5 @@
 import type { Rect } from '../../game/mirrorLayout';
-import { colorAlong, GAUGE, paintArcs, REV_COLORS } from './gaugePainter';
+import { colorAlong, GAUGE, HUD_FONT, paintArcs, REV_COLORS } from './gaugePainter';
 import type { HudLayout } from './hudLayout';
 import type { HudReadouts, Readout } from './hudReadouts';
 
@@ -19,8 +19,6 @@ export const HUD_COLORS = {
   /** Gates that repair the car. */
   pit: '#22D3EE',
 } as const;
-
-export const HUD_FONT = '"Archivo Narrow", "Archivo", "Arial Narrow", Arial, sans-serif';
 
 type Ctx = CanvasRenderingContext2D;
 /** How far outlines and shadows reach past what they belong to. */

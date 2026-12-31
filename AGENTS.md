@@ -344,7 +344,7 @@ skill says something else, these rules win:
     an undamaged car, no clock in cruise), `hudPainter.ts` draws it on one
     canvas and repaints a region only when its value changes. `DriveHud` feeds
     it from TELEMETRY without React.
-  - `gaugePainter.ts` draws the gauge's two arcs in its own units: revs from yellow to red, and N2O in blue over them.
+  - `gaugePainter.ts` draws the gauge's two arcs in its own units: revs from yellow to red, and N2O in blue over them, with a bottle left of their start (part of the gauge's width).
   - `gaps` is the run to beat, which is the ghost's in a time trial and else the player's best (seconds to other cars are in the
     standings). Best runs are kept with every
     gate's time by `services/BestRunStore.ts` (local storage, per layout and `runKey`; not in a play-test).

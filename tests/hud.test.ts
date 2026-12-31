@@ -98,14 +98,14 @@ describe('HUD layout', () => {
   test('matches the drawn design at its own three sizes', () => {
     const at = (r: { x: number; y: number; w: number; h: number }) => [r.x, r.y, r.w, r.h].map((v) => Math.round(v));
     const d = hudLayout(screen(1280, 720));
-    expect([at(d.stats), at(d.map), at(d.drive), at(d.mirror)]).toEqual([[18, 16, 330, 52], [18, 504, 200, 200], [1000, 525, 262, 179], [480, 16, 320, 80]]);
+    expect([at(d.stats), at(d.map), at(d.drive), at(d.mirror)]).toEqual([[18, 16, 330, 52], [18, 504, 200, 200], [974, 525, 289, 179], [480, 16, 320, 80]]);
     expect(d.font).toMatchObject({ label: 15, value: 31, line: 16.5, msg: 16, clock: 54 });
     // Map, clock and gauge end on one line; the damage row lies on the gauge, level with the map's top edge.
     expect(new Set([d.map, d.time, d.drive].map((r) => Math.round(r.y + r.h)))).toEqual(new Set([704]));
     expect(Math.round(d.bars.y)).toBe(Math.round(d.map.y));
 
     const t = hudLayout(screen(1180, 820, true));
-    expect([at(t.map), at(t.drive), at(t.tools!)]).toEqual([[18, 422, 220, 220], [918, 441, 244, 167], [18, 656, 176, 44]]);
+    expect([at(t.map), at(t.drive), at(t.tools!)]).toEqual([[18, 422, 220, 220], [893, 441, 269, 167], [18, 656, 176, 44]]);
     expect(t.map.y).toBeCloseTo(t.bars.y, 5);
 
     const p = hudLayout(screen(956, 440, true));
@@ -311,7 +311,7 @@ describe('HUD painter', () => {
     expect(painter.paint(r, 0.5)).toBe(false);
     expect(drawn).toEqual([]);
     painter.paint({ ...r, speed: 51 }, 0.5);
-    expect(drawn).toEqual([r.box, r.gear, '51', 'km/h']);
+    expect(drawn).toEqual(['N2O', r.box, r.gear, '51', 'km/h']);
   });
 
   test('a region that touches the one redrawn is redrawn with it, so neither loses its edge', () => {
