@@ -8,6 +8,7 @@ import { AgentPhysicsBody, RaycastVehicle } from '../engine/physics';
 import { TransformNode } from '../engine/scene';
 import type { CityRoadNode } from '../game/cityBake';
 import type { FrontMove } from '../game/policeFront';
+import type { LaneSide } from '../game/turnLanes';
 import { FIRST_ORDER, type PoliceOrder } from '../game/policeOrders';
 import type { CrosswalkSpan } from '../game/crosswalks';
 import { racerCharacter } from '../game/content/racerCharacters';
@@ -243,6 +244,9 @@ export class RouteFollowerComponent extends Component {
   public nextNodeId = -1;
   /** The junction before the current one, so the turn just begun is finished smoothly; -1 when there is none. */
   public prevNodeId = -1;
+  /** The lane it keeps to on one-way roads (0: the driver's own), and whether it is still getting over to it. */
+  public side: LaneSide = 0;
+  public changesLane = false;
 }
 
 /** Civilian traffic decision state. */

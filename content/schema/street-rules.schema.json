@@ -356,6 +356,76 @@
       "additionalProperties": false,
       "description": "pulling over for the player; how soon is under `makeWay` of the difficulty"
     },
+    "lanes": {
+      "type": "object",
+      "properties": {
+        "turnRad": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "a way on that bends by less than this goes straight on and may be taken from either lane of a one-way road, rad"
+        },
+        "changeM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "drivers get over to the lane for their turn no later than this far before the line where cars stop, m; after that they go on by a way their own lane leads to"
+        },
+        "sidePerM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "description": "and by so much to the side for each meter they drive, m"
+        },
+        "gapM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "only if nobody in that lane is within this of their bumpers, m,"
+        },
+        "closingSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "or would be after this long, s"
+        },
+        "sideM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "nor within this of their side once they are there, m"
+        },
+        "metMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "a long vehicle waits before a right turn into a two-way road for whoever comes toward it there at this speed or more, m/s,"
+        },
+        "metM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "this near the junction, m,"
+        },
+        "metSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "or as near as they drive in this long, s,"
+        },
+        "metSideM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "up to this far on their side of the middle, m"
+        }
+      },
+      "required": [
+        "turnRad",
+        "changeM",
+        "sidePerM",
+        "gapM",
+        "closingSec",
+        "sideM",
+        "metMs",
+        "metM",
+        "metSec",
+        "metSideM"
+      ],
+      "additionalProperties": false,
+      "description": "which lane of a one-way road a turn is taken from: right turns from the right one, left turns from the left one"
+    },
     "think": {
       "type": "object",
       "properties": {
@@ -789,6 +859,7 @@
     "id",
     "signals",
     "makeWay",
+    "lanes",
     "think",
     "jam",
     "horn",

@@ -10,6 +10,7 @@ import { createHonkState, stepHonk } from '@metro/sim/game/honkRules';
 import type { CityRoadEdge } from '@metro/sim/game/roadNetwork';
 import { kerbOverlap, pickNextNode, turnsStraightBack, type TurningCar, wayCost } from '@metro/sim/game/trafficRouting';
 import { followSpeedLimit, sampleTurnSpline } from '@metro/sim/game/trafficRules';
+import { turnCurveAim } from '@metro/sim/game/turnCurve';
 import { findVehicleSpec } from '@metro/sim/game/vehicles';
 import { Simulation } from '@metro/sim/sim/Simulation';
 
@@ -71,16 +72,19 @@ describe('traffic profiles', () => {
     expect(wait('oncoming', BUS.honk.patience)).toBe(wait('oncoming', 1));
   });
 
-  test('a long vehicle swings out before a right turn and not before a left one', () => {
-    const [from, at, right, left] = [{ x: 0, z: 100 }, { x: 0, z: 0 }, { x: 100, z: 0 }, { x: -100, z: 0 }];
-    const start = (to: { x: number; z: number }, swing: number) => sampleTurnSpline(from, at, to, 4.2, 8, 86, 8, swing)!.x;
-    expect(start(right, 1.6)).toBeLessThan(start(right, 0) - 1);
-    expect(start(left, 1.6)).toBe(start(left, 0));
+  test('a long vehicle goes into a turn from its own lane, and comes out wide of a right one only', () => {
+    const nodes = [node(0, 0, 100, [1]), node(1, 0, 0, [0, 2, 3]), node(2, 100, 0, [1]), node(3, -100, 0, [1])];
+    const car = (swingM: number) => ({ roadTo: () => ({ lane: 4.2, halfWidth: 9 }), halfRoad: 8, carrot: 8, halfWidth: 1.2, halfLength: 5, swingM, radiusM: 9 });
+    const into = (to: number, swingM: number) => turnCurveAim(nodes, { prevNodeId: -1, nextNodeId: to }, nodes[0], nodes[1], 88, car(swingM))!;
+    const out = (to: number, swingM: number) => turnCurveAim(nodes, { prevNodeId: 0, nextNodeId: -1 }, nodes[1], nodes[to], 5, car(swingM))!;
+    for (const to of [2, 3]) expect(Math.abs(into(to, 1.6).x - into(to, 0).x)).toBeLessThan(0.3);
+    expect(out(2, 1.6).z).toBeLessThan(out(2, 0).z - 1);
+    expect(out(3, 1.6).z).toBe(out(3, 0).z);
   });
 
   test('a long vehicle starts a sharp turn sooner, but turns round only at the end of the road', () => {
     const [from, at] = [{ x: 0, z: 100 }, { x: 0, z: 0 }];
-    const begun = (to: { x: number; z: number }, radius: number) => sampleTurnSpline(from, at, to, 4.2, 8, 82, 8, 0, radius) !== null;
+    const begun = (to: { x: number; z: number }, radius: number) => sampleTurnSpline(from, at, to, 4.2, 8, 82, 8, radius) !== null;
     const sharp = { x: 80, z: 60 };
     expect(begun(sharp, 0)).toBe(false);
     expect(begun(sharp, 9)).toBe(true);

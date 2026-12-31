@@ -82,6 +82,20 @@ export const StreetRules = z.strictObject({
       peopleM: NonNegative.describe('nor within this of somebody on foot, m'),
     })
     .describe('pulling over for the player; how soon is under `makeWay` of the difficulty'),
+  lanes: z
+    .strictObject({
+      turnRad: Positive.describe('a way on that bends by less than this goes straight on and may be taken from either lane of a one-way road, rad'),
+      changeM: NonNegative.describe('drivers get over to the lane for their turn no later than this far before the line where cars stop, m; after that they go on by a way their own lane leads to'),
+      sidePerM: Positive.max(1).describe('and by so much to the side for each meter they drive, m'),
+      gapM: NonNegative.describe('only if nobody in that lane is within this of their bumpers, m,'),
+      closingSec: NonNegative.describe('or would be after this long, s'),
+      sideM: NonNegative.describe('nor within this of their side once they are there, m'),
+      metMs: Positive.describe('a long vehicle waits before a right turn into a two-way road for whoever comes toward it there at this speed or more, m/s,'),
+      metM: NonNegative.describe('this near the junction, m,'),
+      metSec: NonNegative.describe('or as near as they drive in this long, s,'),
+      metSideM: Positive.describe('up to this far on their side of the middle, m'),
+    })
+    .describe('which lane of a one-way road a turn is taken from: right turns from the right one, left turns from the left one'),
   think: ThinkRate.describe('how often drivers in traffic think; one who was hit or honked at does at once'),
   jam: z
     .strictObject({

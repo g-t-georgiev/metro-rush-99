@@ -93,7 +93,7 @@ export function wayCost(
     const edgeOut = edgeOf(at, to);
     const right = turn > 0;
     const swing = right ? turning.swingM : 0;
-    const over = kerbOverlap(turn, insideRoom(edgeIn, car.laneOn(edgeIn), right) + swing, insideRoom(edgeOut, car.laneOn(edgeOut), right) + swing, car.radiusM * STEER_SLACK, car.halfWidth);
+    const over = kerbOverlap(turn, insideRoom(edgeIn, car.laneOn(edgeIn), right), insideRoom(edgeOut, car.laneOn(edgeOut), right) + swing, car.radiusM * STEER_SLACK, car.halfWidth);
     cost += routing.overKerbCost * over;
   }
   if (routing.turnBackCost > 0) {

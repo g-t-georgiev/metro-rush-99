@@ -75,7 +75,7 @@
           "type": "number",
           "minimum": 0,
           "maximum": 4,
-          "description": "how far it swings out before a right turn, m; one that swings also turns in early enough for its tightest circle"
+          "description": "how far wide of its lane it comes out of a right turn, m, as a long vehicle has to; it never swings out before one. One that does also turns in early enough for its tightest circle"
         }
       },
       "required": [
