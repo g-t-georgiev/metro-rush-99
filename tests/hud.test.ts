@@ -35,9 +35,9 @@ const SCREENS: Array<[string, HudScreen]> = [
 ];
 
 function parts(l: HudLayout) {
-  const { stats, target, time, gaps, map, credit, mirror, drive, bars, mapButton, menu, rivals, standings, events, notices, warning, offer, buttons, frames } = l;
+  const { stats, target, time, gaps, map, mirror, drive, bars, mapButton, menu, rivals, standings, events, notices, warning, offer, buttons, frames } = l;
   // On touch screens the standings open over the rest for a moment.
-  return Object.entries({ stats, target, time, gaps, map, credit, mirror, drive, bars, mapButton, menu, rivals, standings: rivals ? null : standings, events, notices, warning, offer, frames, ...buttons }).filter((e): e is [string, NonNullable<(typeof e)[1]>] => e[1] !== null);
+  return Object.entries({ stats, target, time, gaps, map, mirror, drive, bars, mapButton, menu, rivals, standings: rivals ? null : standings, events, notices, warning, offer, frames, ...buttons }).filter((e): e is [string, NonNullable<(typeof e)[1]>] => e[1] !== null);
 }
 
 describe('HUD layout', () => {

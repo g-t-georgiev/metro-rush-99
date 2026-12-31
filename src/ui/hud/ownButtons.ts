@@ -32,8 +32,8 @@ const usable = ({ width, height, safe }: Readonly<HudScreen>): Area => ({ l: saf
 
 /** Everything on the driving screen that a button may not cover. The standings only open for a glance. */
 function readouts(l: HudLayout): Rect[] {
-  const { stats, target, warning, time, gaps, map, credit, mirror, drive, bars, mapButton, menu, rivals, events, offer, notices, tallNotices, frames } = l;
-  return [stats, target, warning, time, gaps, map, credit, mirror, drive, bars, mapButton, menu, rivals, events, offer, notices, tallNotices, frames].filter((r) => r !== null);
+  const { stats, target, warning, time, gaps, map, mirror, drive, bars, mapButton, menu, rivals, events, offer, notices, tallNotices, frames } = l;
+  return [stats, target, warning, time, gaps, map, mirror, drive, bars, mapButton, menu, rivals, events, offer, notices, tallNotices, frames].filter((r) => r !== null);
 }
 
 const near = (a: Rect, b: Rect, gap: number): boolean => a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;

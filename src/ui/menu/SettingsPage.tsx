@@ -12,6 +12,7 @@ import { installPrompt } from '../../pwa/installPrompt';
 import { useInstallState } from '../../pwa/useInstallPrompt';
 import { isPhone } from '../../config/device';
 import { browserLockHost, lockLandscape } from '../landscapeLock';
+import { MapCredit } from '../MapCredit';
 import { useTelemetry } from '../useTelemetry';
 import { ControlsSection } from './ControlsSection';
 import { ManualSection } from './ManualSection';
@@ -39,6 +40,7 @@ function choiceClass(selected: boolean): string {
 /** The player's own settings, the key bindings and the manual; test tools only in development builds. */
 export function SettingsPage({ touchEnabled, onToggleTouch, onMoveButtons }: { touchEnabled: boolean; onToggleTouch: () => void; onMoveButtons: () => void }) {
   const [section, setSection] = useState<Section>('game');
+  const mapCredit = useGameEvent('WORLD_READY')?.mapLayout.attribution;
   return (
     <div className="mx-auto max-w-3xl space-y-4">
       <div className="flex flex-wrap gap-1.5" role="group" aria-label="Settings">
@@ -53,6 +55,7 @@ export function SettingsPage({ touchEnabled, onToggleTouch, onMoveButtons }: { t
       {section === 'controls' && <ControlsSection touchEnabled={touchEnabled} onToggleTouch={onToggleTouch} onMoveButtons={onMoveButtons} />}
       {section === 'manual' && <ManualSection />}
       {section === 'test' && DEV_TOOLS && <TestTools />}
+      <MapCredit text={mapCredit} className="border-t border-white/10 pt-3 text-xs text-slate-400" />
     </div>
   );
 }

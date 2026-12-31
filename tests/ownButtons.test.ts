@@ -17,8 +17,8 @@ const laid = ({ usual, screen: s, own }: ButtonBoard) => withOwnButtons(usual, s
 
 /** As the layout's own test: nothing on top of anything, nothing off the screen, no button too small for a finger. */
 function faults(l: HudLayout, s: HudScreen): string[] {
-  const { stats, target, time, gaps, map, credit, mirror, drive, bars, mapButton, menu, rivals, events, notices, tallNotices, warning, offer, frames } = l;
-  const still = { stats, target, time, gaps, map, credit, mirror, drive, bars, mapButton, menu, rivals, events, notices, tallNotices, warning, offer, frames };
+  const { stats, target, time, gaps, map, mirror, drive, bars, mapButton, menu, rivals, events, notices, tallNotices, warning, offer, frames } = l;
+  const still = { stats, target, time, gaps, map, mirror, drive, bars, mapButton, menu, rivals, events, notices, tallNotices, warning, offer, frames };
   const out: string[] = [];
   for (const b of BUTTONS) {
     const r = l.buttons![b];

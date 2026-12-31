@@ -80,6 +80,7 @@ import {
 import { PlanView, worldToScreen } from './viewport';
 import { probeDevSave, saveToRepo } from './devSave';
 import { Preview3D, PreviewSelection } from './Preview3D';
+import { MapCredit } from '../ui/MapCredit';
 import { OsmImportDialog } from './OsmImportDialog';
 import { VehicleAssemblyPanel } from './VehicleAssemblyPanel';
 import { TrackSurfacePanel } from './TrackSurfacePanel';
@@ -1254,6 +1255,7 @@ export function EditorApp() {
               }}
               over={barOverPlan}
             />
+            <MapCredit text={doc?.attribution} className="pointer-events-none absolute bottom-3 right-14 bg-slate-950/80 px-1.5 text-[11px] text-slate-400" />
             <div className="absolute left-2 right-2 top-2 flex flex-col gap-1.5 items-start pointer-events-none [&>*]:pointer-events-auto" role="toolbar" aria-label="Tools">
               <div className="flex flex-wrap bg-slate-950/90 border border-slate-700">
                 {TOOLS.map(([name, label, key]) => (

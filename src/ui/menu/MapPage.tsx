@@ -18,6 +18,7 @@ import { useTelemetry } from '../useTelemetry';
 import { HUD_COLORS } from '../hud/hudPainter';
 import { drawPitMark } from '../minimap/pitMark';
 import { drawRacerMark } from '../minimap/racerMark';
+import { MapCredit } from '../MapCredit';
 import { getStage, rectOnStage, toStage, useStage } from '../stage';
 import { LockNote } from './LockNote';
 import { OnlineNote } from './OnlineNote';
@@ -641,7 +642,7 @@ export function MapPage({ onDrive }: { onDrive: () => void }) {
             );
           })}
         </ul>
-        {mapLayout?.attribution && <p className="text-[10px] text-slate-400">{mapLayout.attribution}</p>}
+        <MapCredit text={mapLayout?.attribution} className="text-[10px] text-slate-400" />
       </div>
     </div>
   );

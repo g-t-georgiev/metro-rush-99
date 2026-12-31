@@ -198,8 +198,8 @@ skill says something else, these rules win:
   `mergeOsmLevel` carries cut-off roads on from the old edge and, with
   `keepInside`, leaves the area already mapped as it is) and by `bun run osm:import <file>
   --id <id>`; an imported level carries the ODbL credit in its
-  `attribution` field, shown at the bottom left (`HudLayout.credit`). Keep that credit on any
-  level built from OSM data;
+  `attribution` field, shown by `MapCredit` on the loading screen, the Map page, in Settings and in the editor,
+  not on the driving screen (Georgi's choice, Dec 2026). Keep that credit on any level built from OSM data;
   `planDraw.ts` draws the bake; `devSave.ts` talks to the dev-only save
   endpoint (`scripts/devLevelApi.ts`, a Vite plugin: `PUT
   /api/dev/levels/:id` writes `content/levels/<id>/level.json` with
