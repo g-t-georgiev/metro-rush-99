@@ -66,7 +66,7 @@ export class PostWatch {
     const heading = vehicleHeading(v);
     this.posts.length = 0;
     const reach = reachM + v.config.halfLength + 1;
-    for (const c of city.spatialGrid.queryRadius(x, z, reach, this.nearby)) {
+    for (const c of city.spatialGrid.near(x, z, reach, this.nearby)) {
       if (c.kind !== 'box' || c.max.y < y || c.min.y > y + 1 || !isPost(c)) continue;
       const half = Math.max(c.max.x - c.min.x, c.max.z - c.min.z) / 2;
       const post = { x: (c.min.x + c.max.x) / 2, z: (c.min.z + c.max.z) / 2, half };

@@ -1613,13 +1613,15 @@ function laneAfterStreamed(
 const STANDING_AT_LIGHT_MS = 1;
 
 /** True when the straight line between two points runs over open water (the river, away from its bridges). */
-export function crossesWater(city: Partial<Pick<CitySim, 'getSurfaceAt'>>, x0: number, z0: number, x1: number, z1: number, y?: number): boolean {
+export function crossesWater(city: Partial<Pick<CitySim, 'getSurfaceAt' | 'isWaterAt'>>, x0: number, z0: number, x1: number, z1: number, y?: number): boolean {
   if (!city.getSurfaceAt) return false; // bare test cities have no surfaces
   const len = flatLength(x1 - x0, z1 - z0);
   const n = Math.max(1, Math.ceil(len / 3));
   for (let k = 0; k <= n; k++) {
     const t = k / n;
-    if (city.getSurfaceAt(x0 + (x1 - x0) * t, z0 + (z1 - z0) * t, y) === 'water') return true;
+    const [x, z] = [x0 + (x1 - x0) * t, z0 + (z1 - z0) * t];
+    // Where there is no water at all, a road above changes nothing.
+    if (city.isWaterAt?.(x, z) !== false && city.getSurfaceAt(x, z, y) === 'water') return true;
   }
   return false;
 }

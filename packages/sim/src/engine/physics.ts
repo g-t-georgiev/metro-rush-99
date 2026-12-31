@@ -148,12 +148,19 @@ const NO_COLLIDERS: readonly StaticCollider[] = [];
  * Broadphase 2D XZ Spatial Hash Grid for fast O(1) collision queries across
  * hundreds of city skyscrapers, sidewalk curbs, and ramps.
  */
+/** Blocks of fewer cells a side than this are kept, this many of them, as far out as this many cells: any map, and the key is a small whole number. */
+const BLOCK_CELLS = 4;
+const BLOCK_FAR = 2048;
+const MOST_BLOCKS = 1024;
+
 export class SpatialHashGrid {
   private readonly cellSize: number;
   private readonly cells = new Map<number, StaticCollider[]>();
   /** Beside each cell: its colliders' numbers, to mark the ones a query has already taken. */
   private readonly cellIds = new Map<number, number[]>();
   private readonly ids = new Map<StaticCollider, number>();
+  /** What `near` gave for each block of cells asked about, until the grid changes. */
+  private readonly blocks = new Map<number, readonly StaticCollider[]>();
   private takenAt = new Uint32Array(0);
   private queryNo = 0;
 
@@ -162,6 +169,7 @@ export class SpatialHashGrid {
   }
 
   public clear(): void {
+    this.blocks.clear();
     this.cells.clear();
     this.cellIds.clear();
     this.ids.clear();
@@ -187,6 +195,7 @@ export class SpatialHashGrid {
   }
 
   public insert(col: StaticCollider): void {
+    this.blocks.clear();
     const b = this.getBoundsXZ(col);
     const ix0 = Math.floor(b.minX / this.cellSize);
     const ix1 = Math.floor(b.maxX / this.cellSize);
@@ -212,6 +221,7 @@ export class SpatialHashGrid {
 
   /** Takes out the colliders put in last, which leaves the grid as it was before them. */
   public removeLast(colliders: readonly StaticCollider[]): void {
+    this.blocks.clear();
     for (let i = colliders.length - 1; i >= 0; i--) {
       const col = colliders[i];
       const b = this.getBoundsXZ(col);
@@ -233,12 +243,21 @@ export class SpatialHashGrid {
     }
   }
 
-  /** `queryRadius`, only to be read: mostly the grid's own list, which saves copying it into `out`. */
+  /** `queryRadius`, only to be read: the same colliders in the same order, from the grid's own list or one it keeps, as who asks is mostly still where they were. `out` is for wide ones. */
   public near(x: number, z: number, radius: number, out: StaticCollider[]): readonly StaticCollider[] {
     const ix = Math.floor((x - radius) / this.cellSize);
     const iz = Math.floor((z - radius) / this.cellSize);
-    if (ix === Math.floor((x + radius) / this.cellSize) && iz === Math.floor((z + radius) / this.cellSize)) return this.cells.get(cellKey(ix, iz)) ?? NO_COLLIDERS;
-    return this.queryRadius(x, z, radius, out);
+    const nx = Math.floor((x + radius) / this.cellSize) - ix;
+    const nz = Math.floor((z + radius) / this.cellSize) - iz;
+    if (nx === 0 && nz === 0) return this.cells.get(cellKey(ix, iz)) ?? NO_COLLIDERS;
+    if (nx >= BLOCK_CELLS || nz >= BLOCK_CELLS || Math.abs(ix) >= BLOCK_FAR || Math.abs(iz) >= BLOCK_FAR) return this.queryRadius(x, z, radius, out);
+    const key = (((ix + BLOCK_FAR) * 2 * BLOCK_FAR + iz + BLOCK_FAR) * BLOCK_CELLS + nx) * BLOCK_CELLS + nz;
+    let block = this.blocks.get(key);
+    if (!block) {
+      if (this.blocks.size >= MOST_BLOCKS) this.blocks.clear();
+      this.blocks.set(key, (block = this.queryRadius(x, z, radius, [])));
+    }
+    return block;
   }
 
   public queryRadius(x: number, z: number, radius: number, out: StaticCollider[]): StaticCollider[] {
@@ -1495,7 +1514,7 @@ export class RaycastVehicle {
 
     const colliders =
       collidersOrGrid instanceof SpatialHashGrid
-        ? collidersOrGrid.queryRadius(this.position.x, this.position.z, 26, this.nearbyScratch)
+        ? collidersOrGrid.near(this.position.x, this.position.z, 26, this.nearbyScratch)
         : collidersOrGrid;
     this.gatherUnderWheels(colliders);
 

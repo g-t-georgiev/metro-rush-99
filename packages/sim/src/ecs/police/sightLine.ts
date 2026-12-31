@@ -24,7 +24,7 @@ export class SightLine {
     const dist = Math.hypot(this.way.x, this.way.y, this.way.z);
     if (dist < 1) return true;
     vec3.scale(this.way, this.way, 1 / dist);
-    const cols = city.spatialGrid.queryRadius((a.x + b.x) / 2, (a.z + b.z) / 2, dist / 2 + 2, this.near);
+    const cols = city.spatialGrid.near((a.x + b.x) / 2, (a.z + b.z) / 2, dist / 2 + 2, this.near);
     this.solid.length = 0;
     for (const c of cols) if (hidesCar(c)) this.solid.push(c);
     return raycastWorld(this.from, this.way, dist, this.solid) === null;

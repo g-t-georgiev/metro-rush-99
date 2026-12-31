@@ -1,5 +1,5 @@
 import { clamp, vec3, Vec3 } from '../engine/math';
-import { raycastWorld, RaycastVehicle, StaticCollider } from '../engine/physics';
+import { raycastWorld, RaycastVehicle, type SpatialHashGrid, StaticCollider } from '../engine/physics';
 
 /*
  * The driver of an AI car. Brains say where to go and how fast (a steering
@@ -216,7 +216,7 @@ export class AiLookAhead {
 
   public apply(
     v: RaycastVehicle,
-    grid: { queryRadius(x: number, z: number, r: number, out: StaticCollider[]): StaticCollider[] },
+    grid: Pick<SpatialHashGrid, 'near'>,
     targetX: number,
     targetZ: number,
     out: AiDriveInputs,
@@ -230,8 +230,8 @@ export class AiLookAhead {
     const { x, y, z } = v.position;
     const toTarget = Math.hypot(targetX - x, targetZ - z);
     this.nearby.length = 0;
-    const cols = grid.queryRadius(x + fx * reach * 0.5, z + fz * reach * 0.5, reach * 0.5 + 4, this.nearby);
-    if (postsClear) for (let i = cols.length - 1; i >= 0; i--) if (isPost(cols[i])) cols.splice(i, 1);
+    let cols = grid.near(x + fx * reach * 0.5, z + fz * reach * 0.5, reach * 0.5 + 4, this.nearby);
+    if (postsClear) cols = cols.filter((c) => !isPost(c));
     const half = v.config.halfWidth + 0.25;
     let best = Infinity;
     let onLeft = false;

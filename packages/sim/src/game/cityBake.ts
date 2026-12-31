@@ -28,6 +28,7 @@ import type { SlabSurface } from '../engine/slabSurface';
 import { Crosswalk, CROSSWALK_WIDTH_M, roadCrosswalks } from './crosswalks';
 import { leadsIn, planSignals } from './signalPlans';
 import { farSpot, isWaitedOn, KeptClear, LitCrossings } from './farLights';
+import { onPlainRoad } from './plainRoad';
 import { STREET_RULES } from './content/streetRules';
 import { bareEnds, liesOn, type StopLine, stopLines } from './roadMarkings';
 import { Approach, approachKey, junctionApproaches, type JunctionLegRoad, junctionRoads, MOUTH_TO_STOP_M, roomToWait } from './junctions';
@@ -1115,6 +1116,7 @@ export function surfaceAt(bake: CityBake, x: number, z: number, drawbridgeOpenRa
     return 'water';
   }
   // A path road runs over whatever ground it crosses.
+  if (onPlainRoad(bake.roadGraph.nodes, bake.pathEdges, x, z)) return 'asphalt';
   for (const e of edgesNear(bake.roadGraph.nodes, bake.pathEdges, x, z)) if (coversPoint(bake.roadGraph.nodes, e, x, z)) return 'asphalt';
   // Water of any shape, except where a road crosses it on a bridge.
   if (bake.water.areas.length > 0 && bake.water.covers(x, z)) return onGroundRoad(bake, x, z) ? 'asphalt' : 'water';

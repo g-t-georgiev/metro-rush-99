@@ -604,6 +604,8 @@ skill says something else, these rules win:
   think in every step.
   Quicker code for people or traffic must not change what anybody does: `bun run drive:fingerprint` before and after, on one
   computer, has to print the same lines. A quick look may only rule out what the full one would (`tests/quickLooks.test.ts`).
+  Ask for the walls about with `spatialGrid.near`, which hands out a list the grid keeps: read it, never change it (`queryRadius` copies into a
+  list of your own). Wheels on a road are told by `onPlainRoad` (`game/plainRoad.ts`) first; `tests/innerCalls.test.ts` holds such shortcuts to the long way.
   `packages/sim/src/ecs/pedestrians/` has one class per job (hazards, reflexes, fear,
   shouts, companions, walking); `PedestrianAISystem` runs them. Nobody is ever run
   over: after everything else `keepClear` (`stepClear` in `pedestrianRules.ts`) moves

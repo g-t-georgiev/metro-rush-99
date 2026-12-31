@@ -145,14 +145,9 @@ export function isSpotVisibleToPlayer(
   const range = frustum ? (isInCameraFrustum(frustum, x, z) ? frustum.fogRangeM : MIRROR_RANGE_M) : HEADLESS_RANGE_M;
   if (dist > range) return false;
   scratch.length = 0;
-  const cols = city.spatialGrid.queryRadius((eyeX + x) * 0.5, (eyeZ + z) * 0.5, dist * 0.5 + 4, scratch);
+  const all = city.spatialGrid.near((eyeX + x) * 0.5, (eyeZ + z) * 0.5, dist * 0.5 + 4, scratch);
   // Only something taller than a car that stands on the ground hides one: barriers, low walls and raised roads don't.
-  let tall = 0;
-  for (let i = 0; i < cols.length; i++) {
-    const c = cols[i];
-    if (c.kind === 'box' && c.max.y > SIGHT_BLOCK_M && c.min.y < SIGHT_UNDER_M) cols[tall++] = c;
-  }
-  cols.length = tall;
+  const cols = all.filter((c) => c.kind === 'box' && c.max.y > SIGHT_BLOCK_M && c.min.y < SIGHT_UNDER_M);
   if (lineOfSightClear(cols, eyeX, eyeZ, x, z)) return true;
   // Behind a corner with its middle, a car can still stick out on either side.
   const sideX = (-(z - eyeZ) / dist) * SIGHT_SIDE_M;
