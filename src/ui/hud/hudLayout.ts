@@ -133,7 +133,8 @@ function messages(x: number, y: number, w: number, to: number, f: Readonly<Font>
 const sizes = (s: number) => (px: number, lo: number, hi: number) => clamp(px * s, lo, hi);
 
 function desktop({ width: W, height: H, safe }: Readonly<HudScreen>): HudLayout {
-  const s = clamp(Math.min(W / 1280, H / 720), 0.78, 2.4);
+  // A window narrower than a small one shrinks on, or the map, the clock and the gauge would not fit beside each other.
+  const s = Math.min(clamp(Math.min(W / 1280, H / 720), 0.78, 2.4), (0.78 * W) / 600);
   const spare = Math.max(0, W - H * MAX_ASPECT) / 2;
   const g = 8 * s;
   const l = Math.max(spare, safe.left) + 18 * s;
@@ -142,11 +143,13 @@ function desktop({ width: W, height: H, safe }: Readonly<HudScreen>): HudLayout 
   const b = H - safe.bottom - 16 * s;
   const mid = W / 2;
   const f = sizes(s);
-  const font: Font = { label: f(15, 12, 36), value: f(31, 24, 75), line: f(16.5, 13, 40), row: f(15.5, 12.5, 37), msg: f(16, 13, 38), clock: f(54, 40, 130) };
+  const font: Font = { label: f(15, 12, 36), value: f(31, 24, 75), line: f(16.5, 13, 40), row: f(15.5, 12.5, 37), msg: f(16, 13, 38), clock: f(54, Math.min(40, W / 15), 130) };
 
   const bh = f(36, 30, 86);
-  const menu: Rect = { x: r - 114 * s, y: t, w: 114 * s, h: bh };
-  const mapButton: Rect = { x: menu.x - g - 96 * s, y: t, w: 96 * s, h: bh };
+  const menuW = Math.max(114 * s, 88);
+  const mapW = Math.max(96 * s, 74);
+  const menu: Rect = { x: r - menuW, y: t, w: menuW, h: bh };
+  const mapButton: Rect = { x: menu.x - g - mapW, y: t, w: mapW, h: bh };
   const mirror: Rect = { x: mid - 160 * s, y: t, w: 320 * s, h: 80 * s };
   // In a narrow window the mirror goes under the rest of the top row.
   const narrow = right(mirror) + g > mapButton.x;
@@ -162,8 +165,8 @@ function desktop({ width: W, height: H, safe }: Readonly<HudScreen>): HudLayout 
   const clockH = readoutH(font, font.clock);
   const time: Rect = { x: mid - half, y: b - clockH, w: half * 2, h: clockH };
 
-  const rivals = standings(l, Math.max(bottom(lines.gaps) + g, under), 230 * s, map.y - g * 2, font);
-  const eventsW = (W < 1100 ? 290 : 350) * s;
+  const rivals = standings(l, Math.max(bottom(lines.gaps) + g, under), Math.max(230 * s, 150), map.y - g * 2, font);
+  const eventsW = Math.max((W < 1100 ? 290 : 350) * s, 200);
   const eventsTop = Math.max(t + bh + g * 1.5, under);
   const eventsBottom = narrow ? (eventsTop + bars.y) / 2 : bars.y - g * 1.5;
   const events: Rect = { x: r - eventsW, y: eventsTop, w: eventsW, h: eventsBottom - eventsTop };

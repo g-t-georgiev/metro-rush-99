@@ -23,6 +23,9 @@ const SCREENS: Array<[string, HudScreen]> = [
   ['desktop 1024x768', screen(1024, 768)],
   ['desktop window 800x600', screen(800, 600)],
   ['tall desktop window 600x900', screen(600, 900)],
+  ['narrow desktop window 500x900', screen(500, 900)],
+  ['narrow desktop window 420x800', screen(420, 800)],
+  ['desktop window 800x1000', screen(800, 1000)],
   ['phone 844x390', screen(844, 390, true)],
   ['phone with a notch 844x390', screen(844, 390, true, NOTCH)],
   ['phone 915x412', screen(915, 412, true)],
@@ -271,6 +274,14 @@ describe('HUD painter', () => {
           expect([name, kind, label, l.infoAlign === 'right' ? d.x <= l.stats.x + l.stats.w + 0.01 && d.x - d.w >= l.stats.x - 0.01 : d.x + d.w <= l.stats.x + l.stats.w + 0.01, d.px >= l.font.label * 0.9]).toEqual([name, kind, label, true, true]);
         }
       }
+    }
+  });
+
+  test('the longest clock and the widest gauge keep apart, in the narrowest window too', () => {
+    // Seven characters of about 0.46 times their height.
+    for (const [name, s] of SCREENS) {
+      const { time, font } = hudLayout(s);
+      expect([name, time.w >= 7 * 0.45 * font.clock]).toEqual([name, true]);
     }
   });
 

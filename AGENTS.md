@@ -326,7 +326,7 @@ skill says something else, these rules win:
   - `hud/hudLayout.ts` (`hudLayout(screen)`, pure) places everything: read-outs,
     map, mirror, touch buttons, messages. Never give a HUD part its own screen
     position; add a rect there, and `tests/hud.test.ts` checks that nothing
-    overlaps on 27 screens. Every part keeps its place whether it shows or not. Sizes
+    overlaps on 30 screens. Every part keeps its place whether it shows or not. Sizes
     grow with the screen between a smallest and a largest one.
   - There is one arrangement each for desktop, tablet and phone (and one for touch windows higher than wide). Desktop and tablet
     are alike: goals, best run and rivals at the left, `events` at the right, small map, clock and gauge along the bottom. On phones
