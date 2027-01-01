@@ -3,6 +3,7 @@ import type { Steps } from '@metro/sim/engine/steps';
 import { type CityBake, looksOf, SIDEWALK_M } from '@metro/sim/game/cityBake';
 import { ribbonJoinedAt } from '@metro/sim/game/deckRibbon';
 import { DECK_THICKNESS_M } from '@metro/sim/game/deckWalls';
+import { type ElevatedEdgeExit, exitHeightAt, sideReachM } from '@metro/sim/game/edgeExits';
 import { PILLAR_HALF_M, RAIL_VIS_W, railGoesOn } from '@metro/sim/game/roadDecks';
 import { createRibbonDeckMeshes } from '../engine/deckMesh';
 import {
@@ -28,6 +29,8 @@ const WATER_BRIDGE_Y = 0.055;
 const ROAD_TILE_M = 160;
 /** Roads at any angle lie over sidewalks and lawns (0.035 and 0.03), with clear layer separation by road class. */
 const PATH_ROAD_Y = 0.042;
+/** A low raised road that came down outside the city lies this much over the other ways out, which it may cross. */
+const LOW_WAY_OUT_ABOVE_M = 0.02;
 /** The bare road inside a junction lies this much under the lined road, still over the round caps. */
 const BARE_BELOW_M = 0.0012;
 /** Sidewalks beside path streets: over parks and plazas (0.006, 0.011), under water (0.016) and the road. */
@@ -259,6 +262,33 @@ export function* roadTileSteps(bake: CityBake): Steps<RoadTile[]> {
     }
   }
   yield at('roadworks', 0.49);
+  /** A low one comes down to the ground past the edge, walled in below, and goes on there as a road like any other. */
+  const lowWayOut = (ex: ElevatedEdgeExit, lengthM: number, tierOffset: number, yaw: number): void => {
+    const footY = PATH_ROAD_Y + LOW_WAY_OUT_ABOVE_M;
+    const downM = ex.y / ex.down;
+    const at = (outM: number) => ({ x: ex.edgeX + ex.dirX * outM, z: ex.edgeZ + ex.dirZ * outM });
+    const paved = (p: { x: number; z: number }) => (oneWayEnds.has(ex.node) ? tileOf(p.x, p.z).roadOneWay : tileOf(p.x, p.z).road);
+    const topY = ex.y + tierOffset;
+    const mid = at(downM / 2);
+    const { top, body } = createDeckMeshes(downM, ex.halfWidth, footY - topY, DECK_THICKNESS_M, DECK_RAIL_HEIGHT_M);
+    paved(mid).push({ mesh: top, ...mid, y: (topY + footY) / 2, yaw });
+    tileOf(mid.x, mid.z).concrete.push({ mesh: body, ...mid, y: (topY + footY) / 2, yaw });
+    const flatM = lengthM - downM;
+    const flat = at(downM + flatM / 2);
+    paved(flat).push({ mesh: createPlaneMesh(ex.halfWidth * 2, flatM, 1, Math.max(1, Math.round(flatM / 20)), [1, 1, 1]), ...flat, y: footY, yaw });
+    for (const side of [-1, 1] as const) {
+      // Up to the map edge the city's own walls stand there.
+      const fromM = sideReachM(ex, side);
+      if (fromM >= downM) continue;
+      const wallY = (outM: number) => Math.max(0, exitHeightAt(ex, outM) - DECK_THICKNESS_M + 0.1);
+      const p = at((fromM + downM) / 2);
+      // Seen from in front its left end is the far one on the left side of the road, and the near one on the right side.
+      const [left, right] = side < 0 ? [wallY(downM), wallY(fromM)] : [wallY(fromM), wallY(downM)];
+      if (left === 0 && right === 0) continue;
+      const [outX, outZ] = [-ex.dirZ * side, ex.dirX * side];
+      tileOf(p.x, p.z).concrete.push({ mesh: createSlopedWallMesh(downM - fromM, left, right), x: p.x + outX * ex.halfWidth, y: 0, z: p.z + outZ * ex.halfWidth, yaw: Math.atan2(outX, outZ) });
+    }
+  };
   // Elevated highways clipped near the border continue smoothly to a border viaduct barrier and out toward the horizon.
   for (const ex of bake.elevatedEdgeExits) {
     const gapLen = Math.hypot(ex.edgeX - ex.x, ex.edgeZ - ex.z);
@@ -273,6 +303,10 @@ export function* roadTileSteps(bake: CityBake): Steps<RoadTile[]> {
       tile.concrete.push({ mesh: body, x: mx, y: ex.y + tierOffset, z: mz, yaw });
     }
     const extLen = Math.min(OUTSKIRTS_M, 200);
+    if (ex.down > 0) {
+      lowWayOut(ex, extLen, tierOffset, yaw);
+      continue;
+    }
     const ox = ex.edgeX + ex.dirX * (extLen * 0.5);
     const oz = ex.edgeZ + ex.dirZ * (extLen * 0.5);
     const { top: outTop, body: outBody } = createDeckMeshes(extLen, ex.halfWidth, 0, DECK_THICKNESS_M, DECK_RAIL_HEIGHT_M);

@@ -241,7 +241,9 @@ skill says something else, these rules win:
   rail piece under 4.1 m on its own;
   `deckWalls.ts` closes the space under a raised road wherever the tallest
   vehicle has no room (`DECK_HEADROOM_M`): walls along its sides and one across,
-  the same list drawn and solid, never across a street. A road more than
+  the same list drawn and solid, never across a street. Its last piece up to the map edge (`elevatedEdgeExits`) is closed the same
+  way, and past the edge it comes down to the ground (`exitHeightAt`, `exits.downGrade` in the street rules) before it meets another
+  way out: whatever stands or drives there takes its height from that. A road more than
   `CAR_CLIMB_M` above a car's wheels is over it: AI code that asks
   `groundHeightAt` where a car stands passes the wheels' height and that limit; `scripts/levels/levelForks.ts <id>` levels the ramps of a
   city where they split and join (run it on a freshly imported level, not on its

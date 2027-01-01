@@ -37,6 +37,8 @@ export interface ElevatedEdgeExit {
   x: number;
   z: number;
   y: number;
+  /** How much it comes down per metre past the map edge; 0 for one that stays up. */
+  down: number;
   dirX: number;
   dirZ: number;
   edgeX: number;
@@ -44,6 +46,15 @@ export interface ElevatedEdgeExit {
   side: 'north' | 'south' | 'east' | 'west';
   halfWidth: number;
   freeway: boolean;
+}
+
+/** The height of a raised way out of town, `outM` past the map edge along it (below 0: still in town). */
+export const exitHeightAt = (e: Pick<ElevatedEdgeExit, 'y' | 'down'>, outM: number): number => Math.max(0, e.y - Math.max(0, outM) * e.down);
+
+/** How far past the middle of its end a side of the road crosses the map edge: at a slant, one side does so sooner. */
+export function sideReachM(e: Pick<EdgeExit, 'side' | 'dirX' | 'dirZ' | 'halfWidth'>, side: -1 | 1): number {
+  const slant = e.side === 'north' || e.side === 'south' ? -e.dirX / e.dirZ : e.dirZ / e.dirX;
+  return slant * e.halfWidth * side;
 }
 
 function buildBoundaryStub(
@@ -100,12 +111,14 @@ export function findGroundBoundaryStubs(
 
 /**
  * Elevated dead ends near the map edge pointing outward, so freeways continue cleanly to a
- * border viaduct barrier instead of ending in mid-air inside the wall.
+ * border viaduct barrier instead of ending in mid-air inside the wall. One lower than `down.belowM` comes down to the
+ * ground outside, so that it does not stand across the other ways out.
  */
 export function findElevatedEdgeExits(
   nodes: readonly CityRoadNode[],
   edges: readonly CityRoadEdge[],
   halfExtent: number,
+  down: { belowM: number; grade: number } = { belowM: 0, grade: 0 },
 ): ElevatedEdgeExit[] {
   const exits: ElevatedEdgeExit[] = [];
   for (const n of nodes) {
@@ -113,7 +126,7 @@ export function findElevatedEdgeExits(
     if (ny <= 0.5) continue;
     const stub = buildBoundaryStub(nodes, edges, n, halfExtent);
     if (!stub) continue;
-    exits.push({ ...stub, y: ny });
+    exits.push({ ...stub, y: ny, down: ny < down.belowM ? down.grade : 0 });
   }
   return exits;
 }

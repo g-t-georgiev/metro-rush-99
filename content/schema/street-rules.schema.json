@@ -562,6 +562,12 @@
           "maximum": 195,
           "description": "and on a raised road, m (drawn 200 m on)"
         },
+        "downGrade": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 0.2,
+          "description": "how steeply a low raised road comes down to the ground past the edge, m per m: before it meets another road out of town"
+        },
         "openM": {
           "type": "number",
           "exclusiveMinimum": 0,
@@ -600,6 +606,7 @@
         "gateMs",
         "outM",
         "raisedOutM",
+        "downGrade",
         "openM",
         "openSec",
         "liftDeg",
