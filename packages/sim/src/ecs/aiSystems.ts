@@ -556,7 +556,7 @@ export class TrafficAISystem extends System {
     return true;
   }
 
-  /** Drives on past the end of a road out of town, through the gate, until nobody sees it or it is far enough out to go. */
+  /** Drives on past the end of a one-way road out of town, through the gate, until nobody sees it or it is far enough out to go. */
   private driveOnOut(city: CitySim, id: number, route: RouteFollowerComponent, brain: TrafficBrainComponent, kin: KinematicBodyComponent, steer: SteeringComponent, player: Readonly<TrafficObstacle>, seed: number, dt: number): void {
     const exit = this.exits.byNode.get(brain.leavesBy);
     if (!exit) {
@@ -565,12 +565,14 @@ export class TrafficAISystem extends System {
     }
     if (this.driveOutOfTown(city, route, brain, kin, id, player, seed)) return;
     const { position } = kin.body;
-    const { gateMs, outM } = STREET_RULES.exits;
+    const { gateMs } = STREET_RULES.exits;
     const { dirX, dirZ } = exit;
     const outsideM = (position.x - exit.edgeX) * dirX + (position.z - exit.edgeZ) * dirZ;
     // From the end of the road on there is no ground for a car's own physics, only the road as it is drawn.
     this.letGoOfPhysics(kin);
-    const roadY = (city.roadGraph.nodes[exit.node].y ?? 0) + (kin.body.rideHeight ?? DEFAULT_RIDE_M);
+    const raisedM = city.roadGraph.nodes[exit.node].y ?? 0;
+    const outM = raisedM > 0.5 ? STREET_RULES.exits.raisedOutM : STREET_RULES.exits.outM;
+    const roadY = raisedM + (kin.body.rideHeight ?? DEFAULT_RIDE_M);
     position.y += clamp(roadY - position.y, -ONTO_ROAD_MS * dt, ONTO_ROAD_MS * dt);
     if (outsideM > outM) {
       const ring = effectiveBubbleConfig(city.halfExtent, this.bubbleConfig);
@@ -995,12 +997,12 @@ export class TrafficAISystem extends System {
       const turnedIn = nextNode !== undefined && isOnRoad(tgtNode, nextNode, body, this.getEdge(city.roadGraph, tgtNode.id, nextNode.id)?.halfWidth ?? 8);
       if (reached && tgtNode.neighbors.length === 1) {
         if (this.driveOutOfTown(city, route, brain, kin, id, player.position, turnSeed)) continue;
-        if (STREET_RULES.exits.gate && this.exits.byNode.size > 1 && this.exits.byNode.has(tgtNode.id)) {
-          brain.leavesBy = tgtNode.id;
-          this.driveOnOut(city, id, route, brain, kin, steer, playerInLane, turnSeed, dt);
-          continue;
-        }
         if (tgtNode.trafficOut?.length === 0 && this.exits.byNode.has(tgtNode.id)) {
+          if (STREET_RULES.exits.gate && this.exits.byNode.size > 1) {
+            brain.leavesBy = tgtNode.id;
+            this.driveOnOut(city, id, route, brain, kin, steer, playerInLane, turnSeed, dt);
+            continue;
+          }
           // One-way out of town: it waits at the closed gate until nobody sees it leave.
           steer.stop();
           continue;

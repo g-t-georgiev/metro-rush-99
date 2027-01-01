@@ -4,7 +4,7 @@ import { STREET_RULES } from '@metro/sim/game/content/streetRules';
 import type { RenderItem } from '../engine/renderer';
 
 /*
- * The gates in the barriers where roads leave town. Each is one or two arms that lift for traffic on its way out.
+ * The gates in the barriers where one-way roads leave town: two arms that lift for traffic on its way out.
  * They are only looks: the edge of the map holds the player, whether a gate is open or not.
  */
 
@@ -40,28 +40,24 @@ export interface ExitGate {
 
 type Exit = CityBake['edgeExits'][number] & { y?: number };
 
-/** The gate on a road out of town, across the whole road or on its right half only if the other one leads in. The barrier runs along (`lineX`, `lineZ`). */
-export function exitGate(exit: Readonly<Exit>, isOneWay: boolean, lineX: number, lineZ: number): ExitGate {
+/** The gate across a one-way road out of town. The barrier runs along (`lineX`, `lineZ`). */
+export function exitGate(exit: Readonly<Exit>, lineX: number, lineZ: number): ExitGate {
   const { dirX, dirZ, halfWidth, y = 0 } = exit;
   // How much the road crosses the barrier head on: at a slant the gap is wider.
   const across = Math.max(Math.abs(dirX * lineZ - dirZ * lineX), LEAST_ACROSS);
   const half = halfWidth / across;
   const out = y > 0 ? 0 : EXIT_BARRIER_OUT_M / across;
   const [x, z] = [exit.edgeX + dirX * out, exit.edgeZ + dirZ * out];
-  // To the right of whoever drives out.
-  const right = Math.sign(-dirZ * lineX + dirX * lineZ) || 1;
-  const arms = (isOneWay ? [1, -1] : [right]).map((side) => ({ x: x + lineX * half * side, y, z: z + lineZ * half * side, alongX: -lineX * side, alongZ: -lineZ * side, lengthM: half }));
-  const [a, b] = isOneWay ? [-half, half] : [Math.min(0, right * half), Math.max(0, right * half)];
-  return { x, y, z, dirX, dirZ, halfWidth, arms, from: a, to: b };
+  const arms = [1, -1].map((side) => ({ x: x + lineX * half * side, y, z: z + lineZ * half * side, alongX: -lineX * side, alongZ: -lineZ * side, lengthM: half }));
+  return { x, y, z, dirX, dirZ, halfWidth, arms, from: -half, to: half };
 }
 
-/** The gate for each road out of town that traffic leaves by, by the junction it ends at; none if they stay shut. */
+/** The gate for each road that only leads out of town, by the junction it ends at; none if they stay shut. */
 export function exitGates(bake: Pick<CityBake, 'edgeExits' | 'elevatedEdgeExits' | 'roadGraph'>): Map<number, ExitGate> {
   const gates = new Map<number, ExitGate>();
   if (!RULES.gate) return gates;
   const add = (exit: Readonly<Exit>, lineX: number, lineZ: number): void => {
-    const out = bake.roadGraph.nodes[exit.node].trafficOut;
-    if (out === undefined || out.length === 0) gates.set(exit.node, exitGate(exit, out !== undefined, lineX, lineZ));
+    if (bake.roadGraph.nodes[exit.node].trafficOut?.length === 0) gates.set(exit.node, exitGate(exit, lineX, lineZ));
   };
   for (const e of bake.edgeExits) add(e, e.side === 'north' || e.side === 'south' ? 1 : 0, e.side === 'north' || e.side === 'south' ? 0 : 1);
   for (const e of bake.elevatedEdgeExits) add(e, -e.dirZ, e.dirX);

@@ -14,18 +14,14 @@ describe('the gate on a road out of town', () => {
   // East over the edge at x = 400; the barrier runs along z.
   const exit: EdgeExit = { node: 1, inner: 0, x: 390, z: 0, dirX: 1, dirZ: 0, edgeX: 400, edgeZ: 0, side: 'east', halfWidth: 8, freeway: false };
 
-  test('has two arms over a one-way road, and one over the right half of a road for both ways', () => {
-    const wide = exitGate(exit, true, 0, 1);
+  test('has two arms that meet over the middle of the road', () => {
+    const wide = exitGate(exit, 0, 1);
     expect(wide.arms.map((a) => [a.z, a.alongZ, a.lengthM])).toEqual([[8, -1, 8], [-8, 1, 8]]);
     expect([wide.from, wide.to]).toEqual([-8, 8]);
-    // Whoever drives east has the south (+z) on their right.
-    const both = exitGate(exit, false, 0, 1);
-    expect(both.arms.map((a) => [a.z, a.alongZ])).toEqual([[8, -1]]);
-    expect([both.from, both.to]).toEqual([0, 8]);
   });
 
   test('opens for a car on its way out and until it is through, not for one that comes in or stands aside', () => {
-    const gate = exitGate(exit, true, 0, 1);
+    const gate = exitGate(exit, 0, 1);
     const east = -Math.PI / 2;
     const wants = (x: number, z: number, headingRad: number) => wantsThrough(gate, { x, y: 0.6, z, headingRad });
     expect([wants(400 - RULES.openM - 2, 3, east), wants(395 - RULES.openM / 2, 3, east), wants(403, 3, east), wants(412, 3, east)]).toEqual([false, true, true, false]);
@@ -40,6 +36,7 @@ function driveOut(city: string, pick: (sim: Simulation) => EdgeExit, { fromM, be
   const exit = pick(sim);
   const { dirX, dirZ } = exit;
   const roadY = (exit as { y?: number }).y ?? 0;
+  const outM = roadY > 0 ? RULES.raisedOutM : RULES.outM;
   const yaw = Math.atan2(-dirX, -dirZ);
   const [x, z] = [exit.edgeX - dirX * behindM - dirZ * asideM, exit.edgeZ - dirZ * behindM + dirX * asideM];
   sim.settleAtPose(x, z, yaw, roadY || undefined, false);
@@ -54,7 +51,7 @@ function driveOut(city: string, pick: (sim: Simulation) => EdgeExit, { fromM, be
   Object.assign(body.position, { x: exit.edgeX - dirX * fromM - dirZ * 3, y: roadY + 0.65, z: exit.edgeZ - dirZ * fromM + dirX * 3 });
   body.headingRad = yaw;
   let [furthest, stood] = [-fromM, 0];
-  for (let i = 0; i < 40 / DT && furthest < RULES.outM - 10; i++) {
+  for (let i = 0; i < 40 / DT && furthest < outM - 10; i++) {
     sim.step(DT);
     const outside = (body.position.x - exit.edgeX) * dirX + (body.position.z - exit.edgeZ) * dirZ;
     // In view it never jumps, and it stays at the height of the road.
@@ -63,7 +60,7 @@ function driveOut(city: string, pick: (sim: Simulation) => EdgeExit, { fromM, be
     furthest = outside;
     if (Math.hypot(body.velocity.x, body.velocity.z) < 0.5) stood++;
   }
-  expect(furthest).toBeGreaterThan(RULES.outM - 12);
+  expect(furthest).toBeGreaterThan(outM - 12);
   expect(stood * DT).toBeLessThan(3);
   // Out there it goes, back into town.
   for (let i = 0; i < 10 / DT; i++) sim.step(DT);

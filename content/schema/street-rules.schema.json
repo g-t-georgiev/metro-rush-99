@@ -553,8 +553,14 @@
         "outM": {
           "type": "number",
           "exclusiveMinimum": 0,
-          "maximum": 260,
-          "description": "this far past the edge they are taken out, seen or not, m (the road is drawn 280 m on, a raised one 200 m)"
+          "maximum": 270,
+          "description": "this far past the edge they are taken out, seen or not, m (the road is drawn 280 m on)"
+        },
+        "raisedOutM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 195,
+          "description": "and on a raised road, m (drawn 200 m on)"
         },
         "openM": {
           "type": "number",
@@ -593,6 +599,7 @@
         "unseenM",
         "gateMs",
         "outM",
+        "raisedOutM",
         "openM",
         "openSec",
         "liftDeg",

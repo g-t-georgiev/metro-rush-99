@@ -13,7 +13,7 @@
   "think": {"eachStepM": 60, "midEvery": 2, "farM": 140, "farEvery": 4},
   "jam": {"afterSec": 7.5, "clearSec": 2.6},
   "horn": {"oncomingSec": 0.14, "playerSec": 0.8, "queueSec": 4, "restSec": 4, "heardM": 70},
-  "exits": {"gate": true, "unseenM": 25, "gateMs": 8, "outM": 190, "openM": 26, "openSec": 1.2, "liftDeg": 82, "armAtM": 0.95, "armHighM": 0.3, "armThickM": 0.16},
+  "exits": {"gate": true, "unseenM": 25, "gateMs": 8, "outM": 250, "raisedOutM": 190, "openM": 26, "openSec": 1.2, "liftDeg": 82, "armAtM": 0.95, "armHighM": 0.3, "armThickM": 0.16},
   "trips": {"places": 24, "exits": 8, "perStep": 500, "choices": 3, "leastM": 400, "arriveM": 60, "detourCost": 0.08, "mostDetourM": 600, "awayM": 460, "pastM": 300},
   "moving": {"morning": 1.1, "noon": 1, "evening": 1.15, "night": 0.58},
   "parked": {

@@ -844,7 +844,7 @@ skill says something else, these rules win:
   `crossersSpeedLimit` in `aiSystems.ts`), so change them for both.
   `game/laneKeeping.ts` gets a car that was pushed, spun or came wide out of a turn
   back to its own side (traffic and patrols; `lane` in the traffic profile; in traffic, one that stands nose to nose there backs off, `noseToNose`), and
-  traffic that comes to the end of a road out of town drives on past the edge (`driveOnOut`, `TrafficBrainComponent.leavesBy`: only such a
+  traffic that comes to the end of a one-way road out of town drives on past the edge (at the others it turns round) (`driveOnOut`, `TrafficBrainComponent.leavesBy`: only such a
   car passes it, and only on the road as it is drawn) and is put back in elsewhere as soon as nobody sees it. The barrier lifts for it:
   `src/game/exitGates.ts` and `src/ecs/exitGateSystem.ts`, looks only, as the edge holds the player whether a gate is open or not. The numbers
   are `exits` in the street rules; with `gate: false` the barriers stay shut, and `game/townExits.ts` closes a one-way road
