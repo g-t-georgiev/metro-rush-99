@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent, RouteFollowerComponent, TrafficBrainComponent } from '@metro/sim/ecs/components';
+import { ActiveComponent, KinematicBodyComponent, ParkedCarComponent, PoliceBrainComponent, RouteFollowerComponent, TrafficBrainComponent } from '@metro/sim/ecs/components';
 import type { CityRoadGraph, CityRoadNode } from '@metro/sim/game/cityBake';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { getLevel } from '@metro/sim/game/content/levels';
@@ -107,6 +107,54 @@ for (const id of ['midtown', 'chicago']) {
     expect([...pushed.values()].filter((p) => !p.back)).toEqual([]);
   }, 30_000);
 }
+
+describe('a driver pushed past the turn they meant to take', () => {
+  /** Puts a driver who comes from `a` to `at` and means to go on to `meant` 25 m into the road to `to` instead, and gives their route after `sec`. */
+  function pushed(sim: Simulation, a: number, at: number, meant: number, to: number, sec: number): RouteFollowerComponent {
+    const { nodes } = sim.city.roadGraph;
+    const [id] = sim.ecs.query(TrafficBrainComponent, RouteFollowerComponent, KinematicBodyComponent, ActiveComponent).filter((car) => sim.ecs.requireComponent(car, ActiveComponent).active && !sim.ecs.getComponent(car, ParkedCarComponent)?.parked);
+    const route = sim.ecs.requireComponent(id, RouteFollowerComponent);
+    Object.assign(route, { prevNodeId: -1, currentNodeId: a, targetNodeId: at });
+    route.goOnTo(meant);
+    const kin = sim.ecs.requireComponent(id, KinematicBodyComponent);
+    const len = Math.hypot(nodes[to].x - nodes[at].x, nodes[to].z - nodes[at].z);
+    const [ux, uz] = [(nodes[to].x - nodes[at].x) / len, (nodes[to].z - nodes[at].z) / len];
+    Object.assign(kin.body.position, { x: nodes[at].x + ux * 25 - uz * 3, z: nodes[at].z + uz * 25 + ux * 3 });
+    Object.assign(kin.body.velocity, { x: ux * 6, z: uz * 6 });
+    kin.body.headingRad = Math.atan2(-ux, -uz);
+    kin.capturePrev();
+    for (let i = 0; i < sec / DT; i++) sim.step(DT);
+    return route;
+  }
+
+  const start = (): Simulation => {
+    const sim = new Simulation({ level: getLevel('midtown'), catalog: GAME_CONTENT, vehicleId: 'kestrel_gt' });
+    sim.leaveEvent();
+    for (let i = 0; i < 30; i++) sim.step(DT);
+    return sim;
+  };
+
+  test('goes on along the road they are in now, at once', () => {
+    // From the south into the crossing at (58, 77): meant to turn into the street to 286, pushed on into the one to 284.
+    const route = pushed(start(), 369, 283, 286, 284, 0.2);
+    expect([route.currentNodeId, route.targetNodeId]).toEqual([283, 284]);
+  });
+
+  test('but turns round where it only leads to a closed gate', () => {
+    const sim = start();
+    const { nodes } = sim.city.roadGraph;
+    const gates = nodes.filter((n) => n.trafficOut?.length === 0 && n.neighbors.length === 1 && (n.y ?? 0) < 0.3);
+    // One with another street beside it at the last junction.
+    const gate = gates.find((n) => (nodes[n.neighbors[0]].trafficOut?.length ?? 0) > 1 && Math.hypot(nodes[n.neighbors[0]].x - n.x, nodes[n.neighbors[0]].z - n.z) > 50)!;
+    const at = nodes[gate.neighbors[0]];
+    const meant = at.trafficOut!.find((n) => n !== gate.id)!;
+    const from = at.neighbors.find((n) => n !== gate.id && n !== meant)!;
+    // The player waits at the gate, so nobody can leave by it.
+    sim.settleAtPose(gate.x + 12, gate.z, 0, undefined, false);
+    const route = pushed(sim, from, at.id, meant, gate.id, 0.2);
+    expect([route.currentNodeId, route.targetNodeId, route.nextNodeId]).toEqual([gate.id, at.id, meant]);
+  });
+});
 
 describe('one-way roads out of town', () => {
   const node = (id: number, trafficOut: number[]): CityRoadNode => ({ id, x: id * 50, z: 0, neighbors: trafficOut, trafficOut });

@@ -16,7 +16,7 @@ import { isSpotVisibleToPlayer } from '../../game/trafficBubble';
 import { lightSpeedLimit, waitsAtJunction } from '../../game/stopAtLight';
 import { pickNextNode } from '../../game/trafficRouting';
 import { followSpeedLimit, signalLight, signalSpeedLimit, STOP_LINE_M, travelAxis, turnSignalForAngle } from '../../game/trafficRules';
-import { advanceRoute, collectCrossers, collectObstacles, crossersSpeedLimit, DEFAULT_RIDE_M, drawbridgeSpeedLimit, laneAfter, LOST_ASIDE_M, turnAbout, turnSpeedLimit } from '../aiSystems';
+import { advanceRoute, collectCrossers, collectObstacles, crossersSpeedLimit, DEFAULT_RIDE_M, drawbridgeSpeedLimit, gentleWays, laneAfter, LOST_ASIDE_M, turnAbout, turnSpeedLimit } from '../aiSystems';
 import { turnCurveAim } from '../../game/turnCurve';
 import { minTurnRadiusFor } from '../agentSystems';
 import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent, RouteFollowerComponent, SteeringComponent } from '../components';
@@ -81,7 +81,7 @@ export class PolicePatrolSystem extends System {
               vec3.set(body.velocity, 0, 0, 0);
               route.currentNodeId = cand.id;
               route.targetNodeId = nextId;
-              route.nextNodeId = -1;
+              route.goOnTo(-1);
               route.prevNodeId = -1;
               world.requireComponent(id, KinematicBodyComponent).capturePrev();
             }
@@ -142,7 +142,7 @@ export class PolicePatrolSystem extends System {
       // Just back from a chase: first to the middle of the nearest junction, then on from there.
       if (flatLength(tgt.x - x, tgt.z - z) < 11 && tgt.neighbors.length > 0) {
         route.targetNodeId = pickNextNode(patrolWays(tgt), -1, seed);
-        route.nextNodeId = -1;
+        route.goOnTo(-1);
         tgt = nodes[route.targetNodeId];
       } else {
         let limit = lightSpeedLimit(city.roadGraph, body.position, body.position.y - DEFAULT_RIDE_M, body.headingRad, speedNow, s.tuning.patrol.speedMs, elapsedTime);
@@ -184,9 +184,13 @@ export class PolicePatrolSystem extends System {
     if (self && depth === 0) {
       const { player, speedMs } = s.step;
       const me = { ...player.position, headingRad: vehicleHeading(player), halfWidth: player.config.halfWidth, halfLength: player.config.halfLength, speedMs };
-      this.lanes.choose(city.roadGraph, { id, route, edge, self, dirX: ux, dirZ: uz, toStopM }, s.obstacles, me, (fits) => {
-        const ways = patrolWays(tgt).filter((n) => n !== from.id && fits(n));
-        return ways.length > 0 ? pickNextNode(ways, from.id, seed) : -1;
+      this.lanes.choose(city.roadGraph, { id, route, edge, self, dirX: ux, dirZ: uz, toStopM }, s.obstacles, me, {
+        road: (a, b) => this.edgeBetween(city.roadGraph, a, b),
+        from: (at) => patrolWays(nodes[at]),
+        pick: (a, at, fits) => {
+          const ways = (at === tgt.id ? patrolWays(tgt) : gentleWays(nodes, a, nodes[at], patrolWays(nodes[at]))).filter((n) => n !== a && fits(n));
+          return ways.length > 0 ? pickNextNode(ways, a, seed) : -1;
+        },
       });
     }
     const staysGreen = light === 'green' && signalLight(junction, lit, elapsedTime + Math.max(0, toStopM) / PASS_MS + PASS_START_SEC) === 'green';
@@ -245,7 +249,7 @@ export function resumePatrol(
   headingRad: number,
 ): void {
   route.prevNodeId = -1;
-  route.nextNodeId = -1;
+  route.goOnTo(-1);
   const road = laneToJoin(graph, at.x, at.y - DEFAULT_RIDE_M, at.z, headingRad, patrolWays);
   if (road) {
     route.currentNodeId = road.from;

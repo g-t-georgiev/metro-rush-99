@@ -231,7 +231,8 @@ export class ParkedCarSystem extends System {
     kin.capturePrev();
     Object.assign(parked, { parked: true, x: s.x, z: s.z, rank: s.rank, leavingSec: -1, knocked: false, alarmSec: 0 });
     const route = world.requireComponent(id, RouteFollowerComponent);
-    Object.assign(route, { currentNodeId: s.from, targetNodeId: s.to, nextNodeId: -1, prevNodeId: -1 });
+    Object.assign(route, { currentNodeId: s.from, targetNodeId: s.to, prevNodeId: -1 });
+    route.goOnTo(-1);
     route.laneOffset = this.traffic.laneOf(world.requireResource(CityResource).city, id, route);
     world.requireComponent(id, TrafficBrainComponent).startOver();
     // How far it is from its lane: it drives over to it when it leaves.

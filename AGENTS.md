@@ -834,7 +834,8 @@ skill says something else, these rules win:
   touches a rail: such a way costs `routing.railCost`.
   On a one-way road a turn is taken from the lane on its side and ends in it (`game/turnLanes.ts`): `LaneChooser`
   (`ecs/traffic/laneChooser.ts`, traffic and patrols) has a driver get over in time (`RouteFollowerComponent.side`), if that lane is
-  free, and else go on by a way their own lane leads to. A long vehicle never swings out before a turn: it comes out of a right one
+  free, and else go on by a way their own lane leads to. Where the road after the junction is too short to get over on, it picks the turn
+  after that too (`thenNodeId`) and has them in its lane one street before; change a route's plan with `goOnTo` and `advance` only. A long vehicle never swings out before a turn: it comes out of a right one
   wide (`turning.swingM`) and lets whoever comes there go first. Where two one-way roads are drawn so close that the left lane of one
   runs into the other (`leftIsMet`, from `markMetLanes`), drivers keep to the right lane but for a left turn just ahead. The numbers are `lanes` in the street rules.
   `game/lanes.ts` holds a driver's lane, where cars start in it and which road
@@ -845,6 +846,8 @@ skill says something else, these rules win:
   back to its own side (traffic and patrols; `lane` in the traffic profile; in traffic, one that stands nose to nose there backs off, `noseToNose`), and
   `game/townExits.ts` closes a one-way road out of town while the player could see
   cars leave by it: drivers take another way before it, or they would queue at the gate.
+  A driver pushed past their turn into another road takes that one at once and plans on from there (`takeRoadShovedOnto`); only where it
+  leads to a closed gate do they turn back.
   `ecs/carPasser.ts` gets a driver in a hurry past the cars in its way (chasing cops,
   street racers), the player's among them; what street racers and race rivals do is in
   `content/catalog/racers/default.json` (format `metro-rush/racer-tuning`).

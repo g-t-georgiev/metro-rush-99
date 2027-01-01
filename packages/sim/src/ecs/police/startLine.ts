@@ -29,6 +29,6 @@ export function parkBehindStart(world: ECSWorld, city: CitySim, cops: readonly E
     if (node < 0) return;
     route.currentNodeId = node;
     route.targetNodeId = node;
-    route.nextNodeId = -1;
+    route.goOnTo(-1);
   });
 }

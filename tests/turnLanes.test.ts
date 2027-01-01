@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { ActiveComponent, KinematicBodyComponent, ParkedCarComponent, RouteFollowerComponent, TrafficBrainComponent } from '@metro/sim/ecs/components';
-import { LaneChooser } from '@metro/sim/ecs/traffic/laneChooser';
+import { LaneChooser, type WaysOn } from '@metro/sim/ecs/traffic/laneChooser';
 import type { CityRoadNode } from '@metro/sim/game/cityBake';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { getLevel } from '@metro/sim/game/content/levels';
@@ -17,6 +17,9 @@ const EDGE = { a: 0, b: 1, oneWay: true, halfWidth: 8, laneOffsetM: 3.6 } as Cit
 const FAR_AWAY = { x: 900, y: 0, z: 900, headingRad: 0, halfWidth: 1, halfLength: 2, speedMs: 0 };
 const car = (x: number, z: number, speedMs = 10, headingRad = 0): TrafficObstacle => ({ x, z, headingRad, y: 0, speedMs, halfLength: 2.2, halfWidth: 0.95 });
 
+/** Ways on where only the junction ahead matters. */
+const onlyThis = (pick: (fits: (to: number) => boolean) => number): WaysOn => ({ road: () => undefined, from: () => [], pick: (_from, _at, fits) => pick(fits) });
+
 describe('the lane for a turn', () => {
   test('is that on its side, either for straight on, and there is a choice only on a wide one-way road', () => {
     expect([2, 3, 4].map((to) => laneForTurn(nodes[0], nodes[1], nodes[to]))).toEqual([-1, 1, 0]);
@@ -31,7 +34,7 @@ describe('the lane for a turn', () => {
     route.side = -1;
     route.nextNodeId = next;
     const self = car(-EDGE.laneOffsetM!, toStopM + 10);
-    new LaneChooser().choose({ nodes }, { id: 2, route, edge, self, dirX: 0, dirZ: -1, toStopM }, [self, ...others], FAR_AWAY, (fits) => [2, 3, 4].find(fits) ?? -1);
+    new LaneChooser().choose({ nodes }, { id: 2, route, edge, self, dirX: 0, dirZ: -1, toStopM }, [self, ...others], FAR_AWAY, onlyThis((fits) => [2, 3, 4].find(fits) ?? -1));
     return route;
   }
 
@@ -46,7 +49,7 @@ describe('the lane for a turn', () => {
       const route = new RouteFollowerComponent(0, 1, side * 3.6);
       Object.assign(route, { side, nextNodeId: 2 });
       const self = car(side * 3.6, 70);
-      new LaneChooser().choose({ nodes: at }, { id: 2, route, edge: EDGE, self, dirX: 0, dirZ: -1, toStopM: 60, isLong }, [self], FAR_AWAY, () => -1);
+      new LaneChooser().choose({ nodes: at }, { id: 2, route, edge: EDGE, self, dirX: 0, dirZ: -1, toStopM: 60, isLong }, [self], FAR_AWAY, onlyThis(() => -1));
       return route.side;
     };
     expect([lane(-1, false), lane(1, false), lane(-1, true), lane(1, true)]).toEqual([-1, 1, 1, 1]);
@@ -63,6 +66,43 @@ describe('the lane for a turn', () => {
     const route = choose(8);
     expect(route.side).toBe(-1);
     expect(laneForTurn(nodes[0], nodes[1], nodes[route.nextNodeId])).not.toBe(1);
+  });
+
+  describe('two junctions ahead', () => {
+    // North over the crossing 1 to another, `pieceM` on, where 5 is to the left, 6 to the right and 7 straight on.
+    const ahead = (pieceM: number) => [...nodes.slice(0, 4), node(4, 0, -pieceM, [1, 5, 6, 7]), node(5, -90, -pieceM, [4]), node(6, 90, -pieceM, [4]), node(7, 0, -pieceM - 90, [4])];
+    /** A driver in the left lane who goes straight on over the first and is to go to one of `liked` after that, the first best. */
+    function drive(pieceM: number, toStopM: number, liked: number[], edge = EDGE, next = 4) {
+      const at = ahead(pieceM);
+      const route = new RouteFollowerComponent(0, 1, -3.6);
+      Object.assign(route, { side: -1, nextNodeId: next });
+      const self = car(-3.6, toStopM + 10);
+      const ways: WaysOn = { road: (a, b) => (a === 1 && b === 4 ? { ...EDGE, a, b } : undefined), from: (n) => (n === 4 ? [5, 6, 7] : []), pick: (_a, n, fits) => (n === 4 ? liked.find(fits) ?? -1 : -1) };
+      new LaneChooser().choose({ nodes: at }, { id: 2, route, edge, self, dirX: 0, dirZ: -1, toStopM }, [self], FAR_AWAY, ways);
+      return route;
+    }
+
+    test('the lane is the one the second turn starts from, if the road there is too short to get over', () => {
+      expect(drive(16, 60, [6])).toMatchObject({ nextNodeId: 4, thenAtId: 4, thenNodeId: 6, side: 1, changesLane: true });
+      expect(drive(150, 60, [6])).toMatchObject({ thenNodeId: -1, side: -1, changesLane: false });
+      // From a road with one lane they come straight into it.
+      expect(drive(16, 60, [6], { ...EDGE, oneWay: false })).toMatchObject({ side: 1, changesLane: false });
+    });
+
+    test('too late to get over, they take a second way their lane leads to', () => {
+      expect(drive(16, 8, [6, 5])).toMatchObject({ nextNodeId: 4, thenNodeId: 5, side: -1 });
+      // None there: they go as they meant to.
+      expect(drive(16, 8, [6])).toMatchObject({ thenNodeId: 6, side: -1 });
+    });
+
+    test('they keep to it past the first junction, and forget it once they mean to go elsewhere', () => {
+      const route = drive(16, 60, [6]);
+      route.advance(4);
+      expect(route).toMatchObject({ prevNodeId: 0, currentNodeId: 1, targetNodeId: 4, nextNodeId: 6, thenAtId: -1 });
+      const other = drive(16, 60, [6]);
+      other.goOnTo(3);
+      expect(other).toMatchObject({ nextNodeId: 3, thenAtId: -1, thenNodeId: -1 });
+    });
   });
 
   test('beside oncoming cars it is the right one, but for a left turn just ahead', () => {
