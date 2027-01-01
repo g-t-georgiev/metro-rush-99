@@ -737,6 +737,8 @@ skill says something else, these rules win:
   has it brake for (`pass`). Never give a cop more engine or grip than its car has.
   Lamp posts stand where bends lead, off that straight line: `PostWatch` (`ecs/police/postWatch.ts`, `posts`) drives the bend ahead in
   its head, as such a car really answers its driver, steers a little to the side of a post on it, and tells the driver's own eyes (`postsClear`).
+  Their way ends on a road at the player's own height (`toTheirLevel` in `roadRoute.ts`; the junctions they search too), and only with none near on the
+  nearest one, so that a raised road or ramp beside the player does not draw them up.
   Chasing cops look ahead for other cars, never for the player's: `CarWatch` (`ecs/police/carWatch.ts`, `cars`) tries a few places to either
   side in its head (`ecs/lookAhead.ts`), takes the cheapest and brakes where none is free. Some do not look for a while (`missShare`, per
   tier), which is how to balance it; `lookSec: 0` switches it off.

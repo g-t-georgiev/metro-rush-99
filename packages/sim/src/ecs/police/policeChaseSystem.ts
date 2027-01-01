@@ -283,7 +283,7 @@ export class PoliceChaseSystem extends System {
         const angle = Math.atan2(s.seenVz, s.seenVx) + (index + p.searchLeg) * SEARCH_TURN_RAD;
         x += Math.cos(angle) * reach;
         z += Math.sin(angle) * reach;
-        const node = nodes[this.usualWay(nodes, index + p.searchLeg) ?? nearestRoadNode(city.roadGraph, x, z)];
+        const node = nodes[this.usualWay(nodes, index + p.searchLeg) ?? nearestRoadNode(city.roadGraph, x, z, s.seenY - DEFAULT_RIDE_M)];
         if (node) {
           ({ x, z } = node);
           y = (node.y ?? 0) + DEFAULT_RIDE_M;
