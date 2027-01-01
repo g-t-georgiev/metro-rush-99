@@ -53,6 +53,12 @@
       "exclusiveMinimum": 0,
       "description": "a line of police radio"
     },
+    "policeRadioLines": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 5,
+      "description": "at most so many of them at once: a new one takes the place of the oldest"
+    },
     "radioMarkSec": {
       "type": "number",
       "exclusiveMinimum": 0,
@@ -90,6 +96,7 @@
     "courseNewsSec",
     "smallGoalSec",
     "policeRadioSec",
+    "policeRadioLines",
     "radioMarkSec",
     "stationSec",
     "stepDoneSec",

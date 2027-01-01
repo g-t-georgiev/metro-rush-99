@@ -6,16 +6,13 @@ import { useGameEventListener } from '../../hooks';
 
 type Line = GameEventMap['POLICE_RADIO'] & { id: number };
 
-/** More at once than this nobody reads while driving: the oldest makes room. */
-const MOST_LINES = 3;
-
-/** What the police say over the radio: a box for every line, the newest at the bottom, each gone after its own time. */
+/** What the police say over the radio: a box for every line, the newest at the bottom, each gone after its own time or when a newer one needs its place. */
 export function PoliceRadioNotice() {
   const [lines, setLines] = useState<readonly Line[]>([]);
   const said = useRef(0);
   useGameEventListener('POLICE_RADIO', (line) => {
     const id = ++said.current;
-    setLines((shown) => [...shown, { ...line, id }].slice(-MOST_LINES));
+    setLines((shown) => [...shown, { ...line, id }].slice(-MESSAGE_TIMES.policeRadioLines));
     setTimeout(() => setLines((shown) => shown.filter((other) => other.id !== id)), MESSAGE_TIMES.policeRadioSec * 1000);
   });
   if (lines.length === 0) return null;
