@@ -533,6 +533,83 @@
       "additionalProperties": false,
       "description": "when drivers honk"
     },
+    "exits": {
+      "type": "object",
+      "properties": {
+        "gate": {
+          "type": "boolean",
+          "description": "the barrier across a road out of town lifts for traffic, which drives on out of sight; false: it stays shut, and cars wait there until nobody sees them"
+        },
+        "unseenM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "a driver nobody sees at the end of such a road comes back in by another at once, if the player is at least this far off, m"
+        },
+        "gateMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "how fast they drive through the gate, m/s"
+        },
+        "outM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 270,
+          "description": "this far past the edge they are taken out, seen or not, m (the road is drawn 280 m on)"
+        },
+        "raisedOutM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 195,
+          "description": "and on a raised road, m (drawn 200 m on)"
+        },
+        "openM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "the gate lifts for a car within this of it on its way out, m"
+        },
+        "openSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "which takes so long, s"
+        },
+        "liftDeg": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 90,
+          "description": "how far it lifts, degrees"
+        },
+        "armAtM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "how high its arms are while it is shut, m,"
+        },
+        "armHighM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "how high each arm is from edge to edge, m,"
+        },
+        "armThickM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "and how thick, m"
+        }
+      },
+      "required": [
+        "gate",
+        "unseenM",
+        "gateMs",
+        "outM",
+        "raisedOutM",
+        "openM",
+        "openSec",
+        "liftDeg",
+        "armAtM",
+        "armHighM",
+        "armThickM"
+      ],
+      "additionalProperties": false,
+      "description": "roads out of town"
+    },
     "trips": {
       "type": "object",
       "properties": {
@@ -875,6 +952,7 @@
     "think",
     "jam",
     "horn",
+    "exits",
     "trips",
     "moving",
     "parked"

@@ -9,7 +9,9 @@ import {
 } from '@metro/storage';
 import { AgentVisualSyncSystem, PoliceLightsSystem } from '../ecs/agentVisualSystems';
 import { createGateBarMesh, createGatePostMesh } from '../engine/gateMesh';
+import { ExitGateSystem } from '../ecs/exitGateSystem';
 import { GateMarkerSystem } from '../ecs/gateMarkerSystem';
+import { STREET_RULES } from '@metro/sim/game/content/streetRules';
 import { GATE_LOOK } from './content/gateLook';
 import { ReplayParkedCars } from './replayParkedCars';
 import { ReplayPeople } from './replayPeople';
@@ -711,6 +713,7 @@ export class GameWorld {
       .addRenderSystem(new AgentVisualSyncSystem())
       .addRenderSystem(new PoliceLightsSystem())
       .addRenderSystem(new HelicopterLookSystem())
+      .addRenderSystem(new ExitGateSystem(this.city.exitGates, this.city.halfExtent - STREET_RULES.exits.openM - 10, () => this.replayPlayer !== null))
       .addRenderSystem(new GateMarkerSystem(new RaceGateMarks(this.city.roadGraph, GATE_LOOK.widestCorner, (x, z) => walledAt(this.city.spatialGrid, x, z)), GATE_LOOK, (x, z) => this.city.groundHeightAt(x, z), streetFinish))
       .addRenderSystem(this.lostWheels)
       .addRenderSystem(this.playerSignals)

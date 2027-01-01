@@ -277,6 +277,8 @@ export class TrafficBrainComponent extends Component {
   public sinceThoughtSec = 0;
   /** Just put here: the driver has to look round at once. */
   public thinksAtOnce = true;
+  /** Driving out of town past the end of this road (the junction it ends at), or -1: the edge of the map does not hold it. */
+  public leavesBy = -1;
   /** Seconds held up by something that is not moving. */
   public stuckSec = 0;
   /** How long the player's standing car has held it up at a light, s: all of the green, and only the first seconds of the red. */
@@ -336,6 +338,7 @@ export class TrafficBrainComponent extends Component {
 
   /** Put somewhere else, with nothing behind them and nowhere to go yet. */
   public startOver(): void {
+    this.leavesBy = -1;
     this.sinceThoughtSec = 0;
     this.thinksAtOnce = true;
     this.stuckSec = 0;

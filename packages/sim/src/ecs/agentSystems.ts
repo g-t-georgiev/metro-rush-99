@@ -1,5 +1,5 @@
 import { setupGrip } from '../game/raceSetup';
-import { ECSWorld, System, SystemContext } from '@metro/shared';
+import { ECSWorld, type EntityId, System, SystemContext } from '@metro/shared';
 import { clamp, flatLength, lerp, vec3, Vec3 } from '../engine/math';
 import {
   AgentPhysicsBody,
@@ -36,6 +36,7 @@ import {
   RivalBrainComponent,
   SteeringComponent,
   REVERSE_MS,
+  TrafficBrainComponent,
 } from './components';
 import { AgentCrashEvent, AgentImpactEvent, AgentPropSmashEvent } from './events';
 import { CityResource, MissionResource } from './resources';
@@ -180,7 +181,8 @@ export class AgentLocomotionSystem extends System {
       body.position.x += body.velocity.x * dt;
       body.position.z += body.velocity.z * dt;
       // Ground-clamp kinematic agents onto bridge decks, freeway ramps, and hills (passing current Y so decks resolve cleanly).
-      if (city?.groundHeightAt) {
+      // Past the end of a road out of town there is only the road as it is drawn: whoever drives out there keeps its height (`driveOnOut`).
+      if (city?.groundHeightAt && !leavesTown(world, id)) {
         const ride = body.rideHeight ?? 0.65;
         const prevGround = body.position.y - ride;
         const nextGround = city.groundHeightAt(body.position.x, body.position.z, prevGround, CAR_CLIMB_M);
@@ -468,6 +470,9 @@ export class AgentTrafficCollisionSystem extends System {
   }
 }
 
+/** Whether a car is on its way out of town, past the end of a road. */
+const leavesTown = (world: ECSWorld, id: EntityId): boolean => (world.getComponent(id, TrafficBrainComponent)?.leavesBy ?? -1) >= 0;
+
 export class AgentStaticCollisionSystem extends System {
   public readonly name = 'AgentStaticCollisionSystem';
   public override readonly phase = 'collision';
@@ -479,7 +484,8 @@ export class AgentStaticCollisionSystem extends System {
     const agents = world.query(KinematicBodyComponent);
     for (let i = 0; i < agents.length; i++) {
       const id = agents[i];
-      if (!isActive(world, id)) continue;
+      // The barrier at the edge lifts for whoever drives out of town, and holds all others.
+      if (!isActive(world, id) || leavesTown(world, id)) continue;
       const { body } = world.requireComponent(id, KinematicBodyComponent);
       this.nearby.length = 0;
       const cols = city.spatialGrid.near(body.position.x, body.position.z, body.radius + 4, this.nearby);

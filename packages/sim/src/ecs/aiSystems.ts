@@ -187,11 +187,15 @@ const TAIL_WAIT_FOR_PLAYER = MISSION_RULES.tail.waitPace;
 const TAIL_CORNER_ACCEL = MISSION_RULES.tail.cornerMs2;
 /** Tail missions: the target drives round this many times as far rather than against a one-way road. */
 const TAIL_WRONG_WAY_COST = 6;
-/** Traffic drives out of town only where the player is at least this far away... */
-const LEAVE_UNSEEN_M = 90;
 /** This far before a junction a driver can still pick another way on. */
 const RETHINK_M = 25;
-/** ...and comes back in where the player is at least this far away. */
+/** Past the edge by this much, a car on its way out is through the gate and drives on at its usual pace... */
+const GATE_CLEAR_M = 6;
+/** ...aiming so far ahead, m. */
+const OUT_AIM_M = 14;
+/** It settles at the height of that road this fast, m/s. */
+const ONTO_ROAD_MS = 1;
+/** Who left town comes back in where the player is at least this far away. */
 const REENTER_UNSEEN_M = 160;
 /** This far below the ramp it is meant to be climbing, a car has missed it. */
 const MISSED_RAMP_M = 0.6;
@@ -522,8 +526,8 @@ export class TrafficAISystem extends System {
     seed: number,
   ): boolean {
     if (this.exits.byNode.size < 2) return false;
-    const out = this.exits.byNode.get(route.targetNodeId);
-    if (!out || flatLength(out.x - player.x, out.z - player.z) < LEAVE_UNSEEN_M) return false;
+    const out = this.exits.byNode.get(brain.leavesBy >= 0 ? brain.leavesBy : route.targetNodeId);
+    if (!out || flatLength(kin.body.position.x - player.x, kin.body.position.z - player.z) < STREET_RULES.exits.unseenM) return false;
     if (isSpotVisibleToPlayer(city, this.frustum, player.x, player.z, kin.body.position.x, kin.body.position.z, this.losScratch)) {
       return false;
     }
@@ -550,6 +554,35 @@ export class TrafficAISystem extends System {
     route.prevNodeId = -1;
     brain.startOver();
     return true;
+  }
+
+  /** Drives on past the end of a one-way road out of town, through the gate, until nobody sees it or it is far enough out to go. */
+  private driveOnOut(city: CitySim, id: number, route: RouteFollowerComponent, brain: TrafficBrainComponent, kin: KinematicBodyComponent, steer: SteeringComponent, player: Readonly<TrafficObstacle>, seed: number, dt: number): void {
+    const exit = this.exits.byNode.get(brain.leavesBy);
+    if (!exit) {
+      brain.leavesBy = -1;
+      return;
+    }
+    if (this.driveOutOfTown(city, route, brain, kin, id, player, seed)) return;
+    const { position } = kin.body;
+    const { gateMs } = STREET_RULES.exits;
+    const { dirX, dirZ } = exit;
+    const outsideM = (position.x - exit.edgeX) * dirX + (position.z - exit.edgeZ) * dirZ;
+    // From the end of the road on there is no ground for a car's own physics, only the road as it is drawn.
+    this.letGoOfPhysics(kin);
+    const raisedM = city.roadGraph.nodes[exit.node].y ?? 0;
+    const outM = raisedM > 0.5 ? STREET_RULES.exits.raisedOutM : STREET_RULES.exits.outM;
+    const roadY = raisedM + (kin.body.rideHeight ?? DEFAULT_RIDE_M);
+    position.y += clamp(roadY - position.y, -ONTO_ROAD_MS * dt, ONTO_ROAD_MS * dt);
+    if (outsideM > outM) {
+      const ring = effectiveBubbleConfig(city.halfExtent, this.bubbleConfig);
+      if (this.respawnInOuterRing(city, route, brain, kin, id, player.x, player.z, ring.innerRadiusM * 0.85, ring.outerSpawnRadiusM, seed)) return;
+    }
+    const self = this.obstacleOf.get(id);
+    const wishMs = outsideM > outM ? 0 : outsideM < GATE_CLEAR_M ? Math.min(gateMs, brain.cruiseSpeed) : brain.cruiseSpeed;
+    const ms = self ? followSpeedLimit(self, [...this.obstacles, player], wishMs, brain.profile.gap) : wishMs;
+    const aimM = outsideM + OUT_AIM_M;
+    steer.seek(exit.edgeX + dirX * aimM - dirZ * route.laneOffset, exit.edgeZ + dirZ * aimM + dirX * route.laneOffset, ms, 2.6, brain.profile.turning.cornerAccel);
   }
 
   /**
@@ -723,7 +756,7 @@ export class TrafficAISystem extends System {
     this.nodeSeen.clear();
     this.ring.of = null;
     const { x: px, z: pz } = player.position;
-    this.exits.begin(city, (e) => flatLength(e.x - px, e.z - pz) < LEAVE_UNSEEN_M || isSpotVisibleToPlayer(city, this.frustum, px, pz, e.x, e.z, this.losScratch));
+    this.exits.begin(city, (e) => !STREET_RULES.exits.gate && (flatLength(e.x - px, e.z - pz) < STREET_RULES.exits.unseenM || isSpotVisibleToPlayer(city, this.frustum, px, pz, e.x, e.z, this.losScratch)));
     this.trips.begin(city, this.exits, player.position);
     const canRecycleOuterBubble = useSpatialBubble && (this.frustum !== null || (city.bake?.edgeExits?.length ?? 0) < 2);
     let innerTraffic = 0;
@@ -913,6 +946,11 @@ export class TrafficAISystem extends System {
         }
       }
 
+      if (brain.leavesBy >= 0) {
+        this.driveOnOut(city, id, route, brain, kin, steer, playerInLane, i + Math.floor(ctx.elapsedTime * 3), dt);
+        continue;
+      }
+
       let edge = this.getEdge(city.roadGraph, route.currentNodeId, route.targetNodeId);
       if (this.findBack(city, route, edge, brain, kin, dt) >= LOST_GIVE_UP_SEC) {
         const { x, z } = body.position;
@@ -960,6 +998,11 @@ export class TrafficAISystem extends System {
       if (reached && tgtNode.neighbors.length === 1) {
         if (this.driveOutOfTown(city, route, brain, kin, id, player.position, turnSeed)) continue;
         if (tgtNode.trafficOut?.length === 0 && this.exits.byNode.has(tgtNode.id)) {
+          if (STREET_RULES.exits.gate && this.exits.byNode.size > 1) {
+            brain.leavesBy = tgtNode.id;
+            this.driveOnOut(city, id, route, brain, kin, steer, playerInLane, turnSeed, dt);
+            continue;
+          }
           // One-way out of town: it waits at the closed gate until nobody sees it leave.
           steer.stop();
           continue;
