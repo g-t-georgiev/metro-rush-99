@@ -299,7 +299,7 @@ skill says something else, these rules win:
   later ones. While playing, a frame stops catching up once its steps took far longer than usual on that device (`CatchUpLimit` in
   `engine/time.ts`, numbers in `content/catalog/catchUp/default.json`, format `metro-rush/catch-up`): after a slow moment the game
   runs slower for a bit, and does not freeze. Never with others in the room, who share the clock.
-  `ui/LoadingScreen.tsx` shows the bar (after 150 ms on a rebuild) and, if a
+  `ui/LoadingScreen.tsx` shows the bar from the page's first picture on (`App` draws no HUD while no world is running) and, if a
   step throws, the error with a Reload button.
 - `packages/sim` (`@metro/sim`) — the game with no presentation:
   `sim/Simulation.ts` (city, player car, AI and mission, stepped from player

@@ -1,27 +1,12 @@
-import { useEffect, useState } from 'react';
 import { getLevel } from '@metro/sim/game/content/levels';
 import { buildLine } from '../game/loading/buildParts';
 import { useGameEvent, useHostState } from '../hooks/gameHooks';
 import { MapCredit } from './MapCredit';
+import { screenFor } from './screenFor';
 
-/** A rebuild shorter than this shows nothing at all. */
-const SHOW_AFTER_MS = 150;
-
-/** Covers the game while its world is built: the city, how far it is, and what it is doing. */
+/** Covers the game from the page's first picture on, and whenever its world is built again: the city, how far it is, and what it is doing. */
 export function LoadingScreen() {
-  const loading = useHostState().status === 'loading';
-  // Before the first world there is nothing to look at meanwhile.
-  const first = useGameEvent('WORLD_READY') === undefined;
-  const [late, setLate] = useState(false);
-  useEffect(() => {
-    if (!loading) return;
-    const timer = setTimeout(() => setLate(true), SHOW_AFTER_MS);
-    return () => {
-      clearTimeout(timer);
-      setLate(false);
-    };
-  }, [loading]);
-  return loading && (first || late) ? <LoadingBar /> : null;
+  return screenFor(useHostState().status) === 'loading' ? <LoadingBar /> : null;
 }
 
 function LoadingBar() {
@@ -52,7 +37,7 @@ function LoadingBar() {
 /** The world could not be built, or the graphics card is away. */
 export function HostProblem() {
   const { status, errorMessage } = useHostState();
-  if (status !== 'error' && status !== 'context-lost') return null;
+  if (screenFor(status) !== 'problem') return null;
   const failed = status === 'error';
   return (
     <div role="alert" className="absolute inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#0b0e12] p-6 font-hud text-white">

@@ -9,6 +9,7 @@ import type { GameWorld } from '../src/game/gameWorld';
 import { type BuildClock, BuildRunner } from '../src/game/loading/BuildRunner';
 import { BUILD_PARTS, BUILD_WEIGHTS, buildLine } from '../src/game/loading/buildParts';
 import { CityPreference } from '../src/game/services/CityPreference';
+import { screenFor } from '../src/ui/screenFor';
 
 /** A clock moved by hand: every look at it takes 4 ms, and breaks end when the test says so. */
 class HandClock implements BuildClock {
@@ -293,6 +294,28 @@ describe('GameHost while a world is being built', () => {
       clock.runAll();
       expect(log.slice(-3)).toEqual(['build chicago/metro-1999', 'preferences midtown/harbor-dusk', 'start chicago/metro-1999 in chicago-open']);
       expect(log.filter((l) => l.startsWith('start'))).toHaveLength(1);
+    } finally {
+      restore();
+    }
+  });
+
+  test('the HUD is there only while a world runs; the loading screen from the first picture on', () => {
+    const { host, clock, canvas, restore, fire } = setup();
+    try {
+      const shown = [screenFor(host.getState().status)];
+      host.events.on('HOST_STATE', (s) => screenFor(s.status) !== shown.at(-1) && shown.push(screenFor(s.status)));
+      host.attach(canvas);
+      clock.runAll();
+      expect(shown).toEqual(['loading', 'hud']);
+      // Another city: covered at once, not a moment later.
+      host.selectCity({ levelId: 'chicago', themeId: 'metro-1999' });
+      expect(shown.at(-1)).toBe('loading');
+      clock.runAll();
+      fire('webglcontextlost');
+      fire('webglcontextrestored');
+      clock.runAll();
+      expect(shown).toEqual(['loading', 'hud', 'loading', 'hud', 'problem', 'loading', 'hud']);
+      expect(screenFor('error')).toBe('problem');
     } finally {
       restore();
     }

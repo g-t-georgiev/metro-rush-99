@@ -32,6 +32,7 @@ import { UpdateNotice } from './ui/hud/UpdateNotice';
 import { RaceOffer } from './ui/hud/RaceOffer';
 import { RaceCountdown, RacePanel } from './ui/hud/RacePanel';
 import { ReplayOverlay } from './ui/hud/ReplayOverlay';
+import { screenFor } from './ui/screenFor';
 import { useStage } from './ui/stage';
 import { useTelemetry } from './ui/useTelemetry';
 
@@ -54,7 +55,10 @@ function detectTouchDevice(): boolean {
 export default function App() {
   const canvasRef = useGameCanvas();
   const world = useGameWorld();
-  const loading = useHostState().status === 'loading';
+  const { status } = useHostState();
+  const loading = status === 'loading';
+  /** With no world there is nothing to read or to steer: no HUD then, whatever covers the picture. */
+  const driving = screenFor(status) === 'hud';
   const retroMode = useTelemetry((s) => s.retroMode);
   const transmissionMode = useTelemetry((s) => s.transmissionMode);
   const signalMode = useTelemetry((s) => s.signalMode);
@@ -123,9 +127,9 @@ export default function App() {
       {/* Full-Viewport WebGL2 City Canvas */}
       <canvas ref={canvasRef} className={`w-full h-full block touch-none ${retroMode ? 'pixelated-canvas' : ''}`} />
       <TransitionOverlays />
-      {replayActive && <ReplayOverlay />}
+      {driving && replayActive && <ReplayOverlay />}
 
-      {!replayActive && (
+      {driving && !replayActive && (
         <>
           <DriveHud layout={layout} />
           <RearViewMirrorFrame frame={layout.mirror} stage={stage} touch={layout.touch} />
@@ -167,8 +171,8 @@ export default function App() {
         <UpdateNotice />
       </div>
 
-      {!replayActive && !menu && !movingButtons && <Toolbar layout={layout} opacity={opacity} mapShown={mapShown} onToggleMap={toggleMap} />}
-      {touchEnabled && !replayActive && !menu && !movingButtons && (
+      {driving && !replayActive && !menu && !movingButtons && <Toolbar layout={layout} opacity={opacity} mapShown={mapShown} onToggleMap={toggleMap} />}
+      {driving && touchEnabled && !replayActive && !menu && !movingButtons && (
         <TouchControls
           layout={layout}
           opacity={opacity}
