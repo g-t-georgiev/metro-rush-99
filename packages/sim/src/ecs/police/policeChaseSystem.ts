@@ -2,19 +2,22 @@ import { atHeat } from '@metro/content';
 import { ECSWorld, EntityId, System, SystemContext } from '@metro/shared';
 import { flatLength, Vec3 } from '../../engine/math';
 import { AgentPhysicsBody } from '../../engine/physics';
+import type { CityRoadNode } from '../../game/cityBake';
 import { CitySim } from '../../game/citySim';
 import { flankInterceptPoint, inTeamFrame, teamAim, type TeamFrame, TeamMove, teamPlace } from '../../game/policeTactics';
 import { streetEnd, trustIn } from '../../game/escapeStreets';
 import { lightSpeedLimit } from '../../game/stopAtLight';
 import { nearestRoadNode } from '../../game/roadRoute';
 import { crossesWater, DEFAULT_RIDE_M } from '../aiSystems';
-import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent, SteeringComponent } from '../components';
+import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent, RouteFollowerComponent, SteeringComponent } from '../components';
 import { CityResource } from '../resources';
+import { GapEntry } from './gapEntry';
 import { PoliceDriving } from './policeDriving';
 import { CarWatch } from './carWatch';
 import { FrontDriver } from './frontDriver';
 import { PostWatch } from './postWatch';
 import { LEVEL_APART_M, PoliceState, reserveUnit } from './policeState';
+import { YardExit } from './yardExit';
 import { inTeam } from './desks/teamDesk';
 
 /** It rolls back no faster than this to leave a gap, m/s. */
@@ -34,6 +37,8 @@ export class PoliceChaseSystem extends System {
   private readonly place = { x: 0, y: 0, z: 0 };
   private readonly posts = new PostWatch();
   private readonly cars: CarWatch;
+  private readonly gaps: GapEntry;
+  private readonly yards = new YardExit();
   private readonly front: FrontDriver;
 
   constructor(private readonly state: PoliceState,
@@ -44,22 +49,27 @@ export class PoliceChaseSystem extends System {
     super();
     this.front = new FrontDriver(state, driving);
     this.cars = new CarWatch(state, driving);
+    this.gaps = new GapEntry(state, driving);
   }
 
   public update(world: ECSWorld, ctx: SystemContext): void {
     this.driveAll(world, ctx);
     const { cops, player } = this.state.step;
-    const { posts, cars } = this.state.tuning;
+    const { posts, cars, gap, patrol } = this.state.tuning;
     const { city } = world.requireResource(CityResource);
     this.cars.beginStep();
     for (let i = 0; i < cops.length; i++) {
       const id = cops[i];
       const p = world.requireComponent(id, PoliceBrainComponent);
-      if (!p.chasing || p.roadblock || p.wrecked || p.holding || p.frontTurning || !world.requireComponent(id, ActiveComponent).active) continue;
+      if (!p.chasing && p.searchTimer <= 0) continue;
+      if (p.roadblock || p.wrecked || p.holding || p.frontTurning || !world.requireComponent(id, ActiveComponent).active) continue;
       const kin = world.requireComponent(id, KinematicBodyComponent);
       const { x, z } = kin.body.position;
       const steer = world.requireComponent(id, SteeringComponent);
       const toPlayerM = flatLength(player.position.x - x, player.position.z - z);
+      // The player is gone from there: whoever is still in the gap backs out of it.
+      if (p.gapPart === 'none' && (!this.state.step.felt || toPlayerM > gap.fromM)) this.yards.drive(city, p, world.requireComponent(id, RouteFollowerComponent), kin, steer, this.state.obstacleOf.get(id), this.state.obstacles, patrol.backOut, ctx.dt);
+      if (!p.chasing) continue;
       if (toPlayerM >= cars.beyondM) this.cars.keepClear(world, city, id, i, p, kin, steer, ctx.dt);
       if (toPlayerM >= posts.beyondM) this.posts.keepClear(city, kin, steer, posts);
     }
@@ -70,6 +80,7 @@ export class PoliceChaseSystem extends System {
     const { cops, player, escapeCops, waiting: escapeWaiting, immune: policeImmune, felt, teamed } = s.step;
     const { city } = world.requireResource(CityResource);
     let flankIndex = 0;
+    this.gaps.begin(world);
     for (let i = 0; i < cops.length; i++) {
       const id = cops[i];
       if (!world.requireComponent(id, ActiveComponent).active) continue;
@@ -107,16 +118,18 @@ export class PoliceChaseSystem extends System {
           this.holdBeside(body, world.requireComponent(id, KinematicBodyComponent), player.position, distToPlayer, steer);
           continue;
         }
+        if (p.gapPart === 'wait' && this.gaps.drive(world, city, id, p, kin, steer, distToPlayer, cornerAccel, ctx.dt)) continue;
         if (s.playerStands && straight && felt) {
           // Up to a stopped car, braking for it: at full tilt the cop would fly past and have to come round again.
           const left = Math.max(0, roomM);
           steer.seek(player.position.x, player.position.z, s.tuning.bust.creepMs + Math.sqrt(2 * s.tuning.bust.brakeMs2 * left), 3.2, cornerAccel);
           continue;
         }
+        if (!straight && this.gaps.drive(world, city, id, p, kin, steer, distToPlayer, cornerAccel, ctx.dt)) continue;
         const baseSpeed = s.tuning.chase.speedMs * (reserveUnit(s, p)?.speedFactor ?? 1);
         const chaseSpeed = baseSpeed * atHeat(s.tuning.chase.heatFactor, s.heatLevel) * (kin.vehicle?.pull.topSpeed ?? 1);
         if (!felt) {
-          const place = this.searchPlace(city, p, i, body, ctx.dt);
+          const place = this.searchPlace(world, city, id, p, i, body, ctx.dt);
           const wp = this.driving.chaseWaypoint(city, p, kin, place.x, place.y, place.z, ctx.dt);
           steer.seek(wp.x, wp.z, Math.min(s.tuning.search.speedMs, this.driving.limitMs), 3.2, cornerAccel);
           continue;
@@ -267,13 +280,42 @@ export class PoliceChaseSystem extends System {
     return exit && s.random() < trustIn(exit, learn) ? streetEnd(nodes, exit.at, exit.to) : null;
   }
 
-  /** Where a cop looks for a player nobody sees: where they were last seen heading, then junctions ever further round that. */
-  private searchPlace(city: CitySim, p: PoliceBrainComponent, index: number, body: Readonly<AgentPhysicsBody>, dt: number): Readonly<Vec3> {
+  /** A junction on the other side of where the player was last seen, for the second nearest cop: it comes to that place from there, as the nearest does from here. Null for all others. */
+  private farSide(world: ECSWorld, city: CitySim, me: EntityId): Readonly<CityRoadNode> | null {
+    const { state: s } = this;
+    const near = s.chaseCandidates
+      .map(({ id }) => ({ id, at: world.requireComponent(id, KinematicBodyComponent).body.position }))
+      .map(({ id, at }) => ({ id, at, offM: flatLength(at.x - s.seenX, at.z - s.seenZ) }))
+      .sort((a, b) => a.offM - b.offM || a.id - b.id);
+    if (near[1]?.id !== me || near[0].offM < 1) return null;
+    const { at, offM } = near[0];
+    const { sideM } = s.tuning.search;
+    const node = city.roadGraph.nodes[nearestRoadNode(city.roadGraph, s.seenX + ((s.seenX - at.x) / offM) * sideM, s.seenZ + ((s.seenZ - at.z) / offM) * sideM, s.seenY - DEFAULT_RIDE_M)];
+    // With no road on that side it is no use.
+    return node && (node.x - s.seenX) * (s.seenX - at.x) + (node.z - s.seenZ) * (s.seenZ - at.z) > 0 ? node : null;
+  }
+
+  /** Where a cop looks for a player nobody sees: where they were last seen heading, from two sides, then junctions ever further round that. */
+  private searchPlace(world: ECSWorld, city: CitySim, id: EntityId, p: PoliceBrainComponent, index: number, body: Readonly<AgentPhysicsBody>, dt: number): Readonly<Vec3> {
     const { state: s } = this;
     const { nodes } = city.roadGraph;
-    const { startM, growMs, maxM, guessSec, reachedM, legSec } = s.tuning.search;
+    const { startM, growMs, maxM, guessSec, sidesSec, reachedM, legSec } = s.tuning.search;
     p.searchLegSec += dt;
-    const there = flatLength(p.lastKnownX - body.position.x, p.lastKnownZ - body.position.z) < reachedM;
+    let there = flatLength(p.lastKnownX - body.position.x, p.lastKnownZ - body.position.z) < reachedM;
+    if (p.searchLeg === 0) p.searchSided = p.searchRound = false;
+    else if (p.searchRound && (there || p.searchLegSec > legSec)) {
+      // Round on the other side: now to the place itself.
+      p.searchRound = there = false;
+      this.searchAt(p, s.seenX + s.seenVx * guessSec, s.seenY, s.seenZ + s.seenVz * guessSec);
+    } else if (p.searchLeg === 1 && !p.searchSided && s.hiddenSec >= sidesSec) {
+      p.searchSided = true;
+      const round = this.farSide(world, city, id);
+      if (round) {
+        p.searchRound = true;
+        there = false;
+        this.searchAt(p, round.x, (round.y ?? 0) + DEFAULT_RIDE_M, round.z);
+      }
+    }
     if (p.searchLeg === 0 || there || p.searchLegSec > legSec) {
       let x = s.seenX + s.seenVx * guessSec;
       let y = s.seenY;
@@ -289,17 +331,17 @@ export class PoliceChaseSystem extends System {
           y = (node.y ?? 0) + DEFAULT_RIDE_M;
         }
       }
-      p.lastKnownX = x;
-      p.lastKnownY = y;
-      p.lastKnownZ = z;
+      this.searchAt(p, x, y, z);
       p.searchLeg++;
-      p.searchLegSec = 0;
-      p.replanSec = 0;
-      p.sightCheckSec = 0;
     }
     this.place.x = p.lastKnownX;
     this.place.y = p.lastKnownY;
     this.place.z = p.lastKnownZ;
     return this.place;
+  }
+
+  private searchAt(p: PoliceBrainComponent, x: number, y: number, z: number): void {
+    Object.assign(p, { lastKnownX: x, lastKnownY: y, lastKnownZ: z });
+    p.searchLegSec = p.replanSec = p.sightCheckSec = 0;
   }
 }

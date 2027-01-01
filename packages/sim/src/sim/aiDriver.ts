@@ -162,9 +162,17 @@ export function driveToward(v: RaycastVehicle, t: AiDriveTarget, out: AiDriveInp
  * hold the brake, which stops the car and then engages reverse just as it
  * does for the player, steering so the nose swings toward the target.
  */
-export function backOutInputs(v: RaycastVehicle, targetX: number, targetZ: number, out: AiDriveInputs): AiDriveInputs {
+export function backOutInputs(v: RaycastVehicle, targetX: number, targetZ: number, out: AiDriveInputs, tailFirstMs = 0): AiDriveInputs {
   const err = angleDiff(vehicleHeading(v), Math.atan2(-(targetX - v.position.x), -(targetZ - v.position.z)));
   out.throttle = 0;
+  if (tailFirstMs > 0) {
+    // Tail to the target, at no more than this speed.
+    const off = angleDiff(vehicleHeading(v), Math.atan2(targetX - v.position.x, targetZ - v.position.z));
+    out.brake = v.forwardSpeedMs < -tailFirstMs ? 0 : 1;
+    out.handbrake = false;
+    out.steer = clamp(-off * 2, -1, 1);
+    return out;
+  }
   // Back out at walking pace or so, not flat out.
   out.brake = v.forwardSpeedMs < -5 ? 0 : 1;
   out.handbrake = false;

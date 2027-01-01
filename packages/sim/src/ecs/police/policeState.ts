@@ -176,6 +176,8 @@ export function joinChase(p: PoliceBrainComponent, loseAfterSec: number): void {
 export function replan(p: PoliceBrainComponent): void {
   p.route.length = 0;
   p.lookIn = [];
+  p.gapPart = 'none';
+  p.jamSec = 0;
   p.goingX = p.goingZ = p.turnSec = 0;
   p.replanSec = p.sightCheckSec = p.lookSec = 0;
 }

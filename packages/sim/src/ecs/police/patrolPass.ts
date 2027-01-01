@@ -147,4 +147,4 @@ export class PatrolPass {
 }
 
 const asObstacle = ({ position: { x, y, z }, headingRad, halfWidth, halfLength }: Readonly<AgentPhysicsBody>): TrafficObstacle => ({ x, y, z, headingRad, halfWidth, halfLength });
-const footprint = (o: Readonly<TrafficObstacle>): CarFootprint => ({ x: o.x, y: o.y ?? 0, z: o.z, headingRad: o.headingRad, halfWidth: o.halfWidth ?? 1, halfLength: o.halfLength ?? 2.2 });
+export const footprint = (o: Readonly<TrafficObstacle>): CarFootprint => ({ x: o.x, y: o.y ?? 0, z: o.z, headingRad: o.headingRad, halfWidth: o.halfWidth ?? 1, halfLength: o.halfLength ?? 2.2 });

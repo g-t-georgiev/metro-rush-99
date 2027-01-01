@@ -10,7 +10,7 @@ import { backToLane, shouldTurnAbout } from '../../game/laneKeeping';
 import { laneFor, laneToJoin } from '../../game/lanes';
 import { isPatrolNode, patrolWays } from '../../game/oneWay';
 import { pickSpacedPatrolNode } from '../../game/policeTactics';
-import { buildEdgeLookup, CityRoadEdge, distanceToEdge, roadEdgeKey } from '../../game/roadNetwork';
+import { buildEdgeLookup, CityRoadEdge, distanceToEdge, edgeHeightAt, roadEdgeKey } from '../../game/roadNetwork';
 import { nearestNodeAt } from '../../game/roadRoute';
 import { isSpotVisibleToPlayer } from '../../game/trafficBubble';
 import { lightSpeedLimit, waitsAtJunction } from '../../game/stopAtLight';
@@ -24,7 +24,8 @@ import { CityResource } from '../resources';
 import { vehicleHeading } from '../../sim/aiDriver';
 import { LaneChooser, sideAfter } from '../traffic/laneChooser';
 import { PatrolPass, type PatrolRoad } from './patrolPass';
-import { PoliceState } from './policeState';
+import { LEVEL_APART_M, PoliceState } from './policeState';
+import { YardExit } from './yardExit';
 
 /** A car with real tires rolls out its last bit, so it aims to stand this far before the line, m. */
 const STOP_EARLY_M = 1.2;
@@ -38,6 +39,7 @@ export class PolicePatrolSystem extends System {
   private readonly sightScratch: StaticCollider[] = [];
   private readonly passer = new PatrolPass();
   private readonly lanes = new LaneChooser();
+  private readonly yards = new YardExit();
 
   constructor(private readonly state: PoliceState) {
     super();
@@ -90,6 +92,7 @@ export class PolicePatrolSystem extends System {
       }
       this.patrol(id, city, p, route, i, ctx, steer, kin);
       this.passer.keepOff(p, kin, steer);
+      this.yards.drive(city, p, route, kin, steer, s.obstacleOf.get(id), s.obstacles, s.tuning.patrol.backOut, ctx.dt);
     }
   }
 
@@ -104,10 +107,11 @@ export class PolicePatrolSystem extends System {
     return this.edges.get(roadEdgeKey(a, b));
   }
 
-  /** Whether a cop on its way down a road is no longer on it (pushed off, say). */
+  /** Whether a cop on its way down a road is no longer on it: pushed off, say, or on the ground beside a raised one. */
   private lostRoad(graph: CitySim['roadGraph'], route: Readonly<RouteFollowerComponent>, { position }: Readonly<AgentPhysicsBody>): boolean {
     const edge = route.currentNodeId === route.targetNodeId ? undefined : this.edgeBetween(graph, route.currentNodeId, route.targetNodeId);
-    return edge !== undefined && distanceToEdge(graph.nodes, edge, position.x, position.z) > edge.halfWidth + LOST_ASIDE_M;
+    if (edge === undefined) return false;
+    return distanceToEdge(graph.nodes, edge, position.x, position.z) > edge.halfWidth + LOST_ASIDE_M || Math.abs(edgeHeightAt(graph.nodes, edge, position.x, position.z) - (position.y - DEFAULT_RIDE_M)) > LEVEL_APART_M;
   }
 
   /**

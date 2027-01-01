@@ -171,6 +171,8 @@ export class SteeringComponent extends Component {
   public postsClear = false;
   /** Handbrake on once it is nearly at a stop, so that it does not roll on; set after `seek`, which clears it. */
   public hold = false;
+  /** While it reverses: tail to the target, to back out of a narrow place, not its nose; set after `seek`, which clears it. */
+  public tailFirst = false;
 
   public seek(x: number, z: number, speed: number, turnRate: number, cornerAccel = 6.5): void {
     this.hasTarget = true;
@@ -183,6 +185,7 @@ export class SteeringComponent extends Component {
     this.onLine = false;
     this.signal = 0;
     this.hold = false;
+    this.tailFirst = false;
     this.postsClear = false;
     this.steeringMode = 'physics';
     this.throttleScale = 1;
@@ -221,6 +224,7 @@ export class SteeringComponent extends Component {
     this.targetSpeed = 0;
     this.signal = 0;
     this.hold = false;
+    this.tailFirst = false;
     this.postsClear = false;
     this.steeringMode = 'physics';
     this.throttleScale = 1;
@@ -484,6 +488,9 @@ export class PoliceBrainComponent extends Component {
   public searchLegSec = 0;
   /** How many such places it has been sent to since the player was last seen. */
   public searchLeg = 0;
+  /** On its way to the far side of the first place, to come to it from there; and whether that was decided already. */
+  public searchRound = false;
+  public searchSided = false;
   /** The way into a dead end it looks into, from the street on, and where on it the cop is; back out once past the end. */
   public lookIn: { x: number; z: number }[] = [];
   public lookInStep = 0;
@@ -521,6 +528,13 @@ export class PoliceBrainComponent extends Component {
   public heldSec = 0;
   public passOn = -1;
   public passToM = 0;
+  /** Its part round a player who stands in a gap or a yard (GapEntry): driving in or waiting at an end of it; by which way, how many wait there before it, and the next corner. */
+  public gapPart: 'none' | 'enter' | 'wait' = 'none';
+  public gapWay = 0;
+  public gapPlace = 0;
+  public gapStep = 0;
+  /** Off the road, how long it has got nowhere, s (YardExit). */
+  public jamSec = 0;
   /** Off its patrol route: it goes to the nearest junction before patrolling again. */
   public offRoute = false;
 

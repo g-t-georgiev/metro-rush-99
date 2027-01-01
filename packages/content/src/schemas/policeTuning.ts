@@ -63,6 +63,13 @@ const sections = {
       maxM: Positive.describe('one this far from the player is put on a street nearer by, out of sight, m'),
       backM: Span.describe('at this distance, m, from the least to the most'),
       apartM: NonNegative.describe('and this far from the other free ones, m'),
+      backOut: z
+        .strictObject({
+          afterSec: Positive.describe('after getting nowhere for this long, s'),
+          speedMs: Positive.describe('it backs out at this speed, m/s'),
+          stuckSec: Positive.describe('and, up against something for this long, tries forward again for as long, s'),
+        })
+        .describe('one left off the road after a chase, in a yard or a gap too narrow to turn in, backs out'),
     })
     .describe('cops who are after nobody'),
   standby: z
@@ -107,12 +114,27 @@ const sections = {
       spottedAgainSec: NonNegative.describe('a chase that begins this soon after the last one is no news: no sign that they spotted the player, s'),
     })
     .describe('what the player hears of the police radio'),
+  gap: z
+    .strictObject({
+      fromM: Positive.describe('for cops within this far of the player, m'),
+      most: z.number().int().min(1).max(4).describe('so many ways in are looked for'),
+      apartM: Positive.describe('which begin at least this far from each other on the street, m'),
+      cells: z.number().int().min(50).max(3000).describe('looking at this many bits of ground at most, each 2 by 2 m'),
+      looksPerStep: z.number().int().min(1).max(30).describe('and at this many a step'),
+      speedMs: Positive.describe('one drives in at this speed, m/s'),
+      waitM: Positive.describe('the others wait this far from a mouth, m'),
+      wayRoundM: Positive.describe('nobody is sent to an end further off by road than this, m'),
+      queueM: Positive.describe('each one more behind it this much further, m'),
+    })
+    .describe('round a player who stands off the street with no straight way to them: one goes in, the others wait at the ends'),
   search: z.strictObject({
     speedMs: Positive.describe('how fast they look, m/s'),
     startM: Positive.describe('they look this far round where the player was last seen at first, m'),
     growMs: NonNegative.describe('and that much further each second, m/s'),
     maxM: Positive.describe('but no further than this, m'),
     guessSec: NonNegative.describe('first they look where the player would be if they had driven on for this long, s'),
+    sidesSec: NonNegative.describe('after this long unseen the second nearest goes round to come to that place from its other side, s'),
+    sideM: Positive.describe('by a junction about this far past it, m'),
     reachedM: Positive.describe('this near a place they have looked there, m'),
     legSec: Positive.describe('and after this long they go on to the next one anyway, s'),
   }),
