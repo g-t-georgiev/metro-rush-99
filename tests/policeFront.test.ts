@@ -63,28 +63,24 @@ function meet(ms: number, gapM: number, heat: number, tier: DifficultyTier = 'no
 }
 
 describe('a cop who comes at the player from the front', () => {
-  test('stands across the street in time to be seen, with time enough', () => {
-    for (const [ms, gapM] of [[12, 120], [12, 200], [20, 200], [28, 200], [34, 200]]) {
-      const { stood, turnedAway, moves } = meet(ms, gapM, 2);
-      expect(moves).toContain('swing');
-      // The player can still stop.
-      expect(stood!.alongM).toBeGreaterThan(20);
-      expect(stood!.alongM / ms).toBeGreaterThan(front.readySec);
-      expect(Math.abs(stood!.nose)).toBeLessThan(0.45);
-      expect(Math.abs(stood!.rightM)).toBeLessThan(2.5);
-      expect(turnedAway).toBe(false);
-    }
+  test.each([[12, 120], [12, 200], [20, 200], [28, 200], [34, 200]])('stands across the street in time to be seen, with time enough, at %i m/s from %i m', (ms, gapM) => {
+    const { stood, turnedAway, moves } = meet(ms, gapM, 2);
+    expect(moves).toContain('swing');
+    // The player can still stop.
+    expect(stood!.alongM).toBeGreaterThan(20);
+    expect(stood!.alongM / ms).toBeGreaterThan(front.readySec);
+    expect(Math.abs(stood!.nose)).toBeLessThan(0.45);
+    expect(Math.abs(stood!.rightM)).toBeLessThan(2.5);
+    expect(turnedAway).toBe(false);
   });
 
-  test('without that time it brakes in its lane at heat 2, and goes after the player once they are past', () => {
-    for (const ms of [20, 28, 34]) {
-      const seen = meet(ms, 60, 2);
-      expect(seen.moves).toContain('hold');
-      expect(seen.moves).not.toContain('ram');
-      expect(seen.turnedAway).toBe(false);
-      expect(seen.passedM!).toBeLessThan(-3);
-      expect(seen.followed).toBe(true);
-    }
+  test.each([20, 28, 34])('without that time it brakes in its lane at heat 2, and goes after the player once they are past, at %i m/s', (ms) => {
+    const seen = meet(ms, 60, 2);
+    expect(seen.moves).toContain('hold');
+    expect(seen.moves).not.toContain('ram');
+    expect(seen.turnedAway).toBe(false);
+    expect(seen.passedM!).toBeLessThan(-3);
+    expect(seen.followed).toBe(true);
   });
 
   test('and goes straight for them at heat 3', () => {
