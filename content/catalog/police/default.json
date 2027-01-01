@@ -98,6 +98,18 @@
     "maxSideM": 7,
     "brakeMs2": 8
   },
+  "cars": {
+    "lookSec": 1.8,
+    "everySteps": 2,
+    "roomM": 0.3,
+    "steerSec": 0.2,
+    "sidesM": [1.8, 3.2, 5],
+    "changeCost": 0.5,
+    "brakeMs2": 9,
+    "beyondM": 0,
+    "missShare": [0],
+    "missSec": 4
+  },
   "posts": {
     "lookSec": 0.9,
     "roomM": 0.15,

@@ -150,6 +150,20 @@ const sections = {
     })
     .describe('bends in a chase'),
   pass: Passing.describe('other cars in the way in a chase'),
+  cars: z
+    .strictObject({
+      lookSec: NonNegative.describe('a chasing cop drives its way this far ahead in its head, s, and minds where other cops, wrecks and traffic will be by then; 0: it does not'),
+      everySteps: z.number().int().min(1).describe('once in so many steps'),
+      roomM: NonNegative.describe('leaves this much room to them, m'),
+      steerSec: NonNegative.describe('its car follows the wheel only after this long, s'),
+      sidesM: z.array(Positive).describe('with one on its way it tries these places to either side, m; with none free it brakes'),
+      changeCost: NonNegative.describe('going over to another place counts as this much per metre against it'),
+      brakeMs2: Positive.describe('it brakes this hard, m/s²'),
+      beyondM: NonNegative.describe('only this far from the player and more, m'),
+      missShare: perHeat(Unit).describe('how many cops do not look, by heat (0..1)'),
+      missSec: Positive.describe('each time for this long, s'),
+    })
+    .describe('looking ahead for other cars in a chase; the player\'s car is not among them'),
   posts: z
     .strictObject({
       lookSec: NonNegative.describe('a chasing cop drives this far ahead in its head, s, to see lamp and signal posts on the way it turns; 0: it does not'),
@@ -370,6 +384,7 @@ const TierNumbers = z.strictObject({
   chase: sections.chase.partial().optional(),
   corner: sections.corner.partial().optional(),
   pass: sections.pass.partial().optional(),
+  cars: sections.cars.partial().optional(),
   posts: sections.posts.partial().optional(),
   team: sections.team.partial().optional(),
   front: sections.front.partial().optional(),

@@ -11,6 +11,7 @@ import { crossesWater, DEFAULT_RIDE_M } from '../aiSystems';
 import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent, SteeringComponent } from '../components';
 import { CityResource } from '../resources';
 import { PoliceDriving } from './policeDriving';
+import { CarWatch } from './carWatch';
 import { FrontDriver } from './frontDriver';
 import { PostWatch } from './postWatch';
 import { LEVEL_APART_M, PoliceState, reserveUnit } from './policeState';
@@ -32,6 +33,7 @@ export class PoliceChaseSystem extends System {
   public readonly name = 'PoliceChaseSystem';
   private readonly place = { x: 0, y: 0, z: 0 };
   private readonly posts = new PostWatch();
+  private readonly cars: CarWatch;
   private readonly front: FrontDriver;
 
   constructor(private readonly state: PoliceState,
@@ -41,19 +43,25 @@ export class PoliceChaseSystem extends System {
   ) {
     super();
     this.front = new FrontDriver(state, driving);
+    this.cars = new CarWatch(state, driving);
   }
 
   public update(world: ECSWorld, ctx: SystemContext): void {
     this.driveAll(world, ctx);
     const { cops, player } = this.state.step;
-    const { posts } = this.state.tuning;
+    const { posts, cars } = this.state.tuning;
     const { city } = world.requireResource(CityResource);
-    for (const id of cops) {
+    this.cars.beginStep();
+    for (let i = 0; i < cops.length; i++) {
+      const id = cops[i];
       const p = world.requireComponent(id, PoliceBrainComponent);
       if (!p.chasing || p.roadblock || p.wrecked || p.holding || p.frontTurning || !world.requireComponent(id, ActiveComponent).active) continue;
       const kin = world.requireComponent(id, KinematicBodyComponent);
       const { x, z } = kin.body.position;
-      if (flatLength(player.position.x - x, player.position.z - z) >= posts.beyondM) this.posts.keepClear(city, kin, world.requireComponent(id, SteeringComponent), posts);
+      const steer = world.requireComponent(id, SteeringComponent);
+      const toPlayerM = flatLength(player.position.x - x, player.position.z - z);
+      if (toPlayerM >= cars.beyondM) this.cars.keepClear(world, city, id, i, p, kin, steer, ctx.dt);
+      if (toPlayerM >= posts.beyondM) this.posts.keepClear(city, kin, steer, posts);
     }
   }
 
