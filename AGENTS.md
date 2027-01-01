@@ -747,6 +747,9 @@ skill says something else, these rules win:
   Chasing cops look ahead for other cars, never for the player's: `CarWatch` (`ecs/police/carWatch.ts`, `cars`) tries a few places to either
   side in its head (`ecs/lookAhead.ts`), takes the cheapest and brakes where none is free. Some do not look for a while (`missShare`, per
   tier), which is how to balance it; `lookSec: 0` switches it off.
+  What a chasing cop decides about other cars and posts comes from one look a step: `PoliceState.carsAbout` (`SurroundingsReader` in
+  `ecs/driving/surroundings.ts`) and `addPostsNear` there, over the posts the wall grid keeps (`postsNear`). The look only tells what is
+  there, never what to do: give a new judge of the way these, not a pass of its own over all cars or walls.
   In a `hunt` mission `PoliceHuntSystem` has the player reported every so often, roughly, and the
   nearest free cars search round that place; how eagerly is `hunt` in the police JSON, per tier.
   They look at junctions and into dead ends and yards (`game/hidingPlaces.ts`: walls most of the way round,

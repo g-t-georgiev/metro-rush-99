@@ -1,9 +1,11 @@
 import type { PoliceTuning } from '@metro/content';
 import { clamp, flatLength } from '../../engine/math';
-import type { RaycastVehicle, StaticCollider } from '../../engine/physics';
+import type { RaycastVehicle } from '../../engine/physics';
+import type { Post } from '../../engine/posts';
 import type { CitySim } from '../../game/citySim';
-import { angleDiff, fullLockYaw, isPost, turnInSpeed, vehicleHeading, yawToward } from '../../sim/aiDriver';
+import { angleDiff, fullLockYaw, turnInSpeed, vehicleHeading, yawToward } from '../../sim/aiDriver';
 import type { KinematicBodyComponent, SteeringComponent } from '../components';
+import { addPostsNear } from '../driving/surroundings';
 
 /** One step of the drive in its head, s. */
 const STEP_SEC = 0.06;
@@ -24,7 +26,7 @@ const AIM_M = 12;
  * in its head, and with a post on it steers a little to the side, or brakes.
  */
 export class PostWatch {
-  private readonly nearby: StaticCollider[] = [];
+  private readonly nearby: Post[] = [];
   private readonly posts: { x: number; z: number; half: number }[] = [];
 
   public keepClear(city: CitySim, { vehicle: v, reverseSec, body }: Readonly<KinematicBodyComponent>, steer: SteeringComponent, rules: Readonly<PoliceTuning['posts']>): void {
@@ -66,10 +68,11 @@ export class PostWatch {
     const heading = vehicleHeading(v);
     this.posts.length = 0;
     const reach = reachM + v.config.halfLength + 1;
-    for (const c of city.spatialGrid.near(x, z, reach, this.nearby)) {
-      if (c.kind !== 'box' || c.max.y < y || c.min.y > y + 1 || !isPost(c)) continue;
-      const half = Math.max(c.max.x - c.min.x, c.max.z - c.min.z) / 2;
-      const post = { x: (c.min.x + c.max.x) / 2, z: (c.min.z + c.max.z) / 2, half };
+    this.nearby.length = 0;
+    addPostsNear(city, x, y, z, reach, this.nearby);
+    for (const { x: postX, z: postZ, halfWidth, halfLength } of this.nearby) {
+      const half = Math.max(halfWidth, halfLength);
+      const post = { x: postX, z: postZ, half };
       // One it is beside already is none it can still steer clear of.
       if (!nearCar(v, post.x - x, post.z - z, -Math.sin(heading), -Math.cos(heading), half + roomM)) this.posts.push(post);
     }

@@ -57,7 +57,7 @@ export class PoliceDriving {
 
   /** Steers a cop past the cars between it and `target`, or has it brake behind them: `limitMs` is how fast it may go. */
   public pass(city: CitySim, p: PoliceBrainComponent, body: Readonly<AgentPhysicsBody>, target: { x: number; z: number }): { x: number; z: number } {
-    const way = this.passer.past(city, body, target, this.state.obstacles, this.state.tuning.pass, p.passM);
+    const way = this.passer.past(city, body, target, this.state.carsAbout(body), this.state.tuning.pass, p.passM);
     p.passM = way.offsetM;
     this.limitMs = Math.min(this.limitMs, way.limitMs);
     return way;

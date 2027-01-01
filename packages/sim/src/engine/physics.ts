@@ -3,6 +3,7 @@ import { SURFACE_MATERIAL_SPECS, SurfaceMaterialID } from '@metro/content';
 import { DrivetrainType, VehicleArchetypeId, VehicleArchetypeSpec } from '../game/vehicles';
 import { clamp, EPSILON, lerp, quat, Quat, vec3, Vec3 } from './math';
 import { type DentPull, dentSteer } from './dentPull';
+import { type Post, postsAmong } from './posts';
 import { PropGrid } from './propGrid';
 import { slabHeightAt, SlabSurface } from './slabSurface';
 
@@ -165,6 +166,8 @@ export class SpatialHashGrid {
   private readonly ids = new Map<StaticCollider, number>();
   /** What `near` gave for each block of cells asked about, until the grid changes. */
   private readonly blocks = new Map<number, readonly StaticCollider[]>();
+  /** The same for `postsNear`. */
+  private readonly posts = new Map<number, readonly Post[]>();
   private takenAt = new Uint32Array(0);
   private queryNo = 0;
   /** The number of the first one put in. */
@@ -188,6 +191,7 @@ export class SpatialHashGrid {
   /** What was put together from the squares does not hold any more. */
   protected changed(): void {
     this.blocks.clear();
+    this.posts.clear();
   }
 
   /** The squares that a collider stands in, first and last ones. */
@@ -271,6 +275,23 @@ export class SpatialHashGrid {
       this.blocks.set(key, (block = this.queryRadius(x, z, radius, [])));
     }
     return block;
+  }
+
+  /** The lamp posts and the like among what `near` gives, in its order; only to be read. */
+  public postsNear(x: number, z: number, radius: number): readonly Post[] {
+    const ix = Math.floor((x - radius) / this.cellSize);
+    const iz = Math.floor((z - radius) / this.cellSize);
+    const nx = Math.floor((x + radius) / this.cellSize) - ix;
+    const nz = Math.floor((z + radius) / this.cellSize) - iz;
+    if (nx >= BLOCK_CELLS || nz >= BLOCK_CELLS || Math.abs(ix) >= BLOCK_FAR || Math.abs(iz) >= BLOCK_FAR) return postsAmong(this.queryRadius(x, z, radius, []));
+    const key = (((ix + BLOCK_FAR) * 2 * BLOCK_FAR + iz + BLOCK_FAR) * BLOCK_CELLS + nx) * BLOCK_CELLS + nz;
+    let posts = this.posts.get(key);
+    if (!posts) {
+      if (this.posts.size >= MOST_BLOCKS) this.posts.clear();
+      posts = postsAmong(this.queryRadius(x, z, radius, []));
+      this.posts.set(key, posts);
+    }
+    return posts;
   }
 
   public queryRadius(x: number, z: number, radius: number, out: StaticCollider[]): StaticCollider[] {

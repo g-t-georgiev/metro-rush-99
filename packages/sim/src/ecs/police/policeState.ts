@@ -1,9 +1,10 @@
 import { createRng, DEFAULT_DIFFICULTY, PoliceTuning } from '@metro/content';
 import { EntityId } from '@metro/shared';
-import { RaycastVehicle } from '../../engine/physics';
+import { AgentPhysicsBody, RaycastVehicle } from '../../engine/physics';
 import { policeTuningFor } from '../../game/content/policeTuning';
 import { DifficultyTier } from '../../game/missions';
 import type { PoliceBrainComponent } from '../components';
+import { SurroundingsReader } from '../driving/surroundings';
 import type { EscapeExit, TakenExit } from '../../game/escapeStreets';
 import { ChaseRoleCandidate, RoadblockSite, TeamFrame } from '../../game/policeTactics';
 import { VelocityCameraFrustum } from '../../game/trafficBubble';
@@ -137,6 +138,8 @@ export class PoliceState {
   public readonly obstacles: TrafficObstacle[] = [];
   public readonly obstacleOf = new Map<number, TrafficObstacle>();
   public readonly obstaclePool: TrafficObstacle[] = [];
+  /** What each cop sees of them; `begin` it once they were looked up anew. */
+  public readonly surroundings = new SurroundingsReader();
   /** Everyone crossing a road right now. */
   public readonly crossers: PersonOnRoad[] = [];
   public readonly chaseCandidates: ChaseRoleCandidate[] = [];
@@ -145,6 +148,12 @@ export class PoliceState {
   public playerStands = false;
   /** Reset by PolicePursuitSystem before the police systems run. */
   public readonly step: PoliceStep = { cops: [], player: null!, playerId: -1, speedMs: 0, wasMs: 0, escape: null, escapeCops: 0, hunt: false, huntInSec: Infinity, waiting: false, immune: false, grace: false, loseAfterSec: 0, felt: false, teamed: false };
+
+  /** The other cars that matter to a chasing cop in this step, from one look for everything it decides; never the player's. */
+  public carsAbout(body: Readonly<AgentPhysicsBody>): readonly TrafficObstacle[] {
+    const { pass, cars } = this.tuning;
+    return this.surroundings.carsFor(body, this.obstacles, Math.max(pass.lookSec, cars.lookSec));
+  }
 
   public get difficulty(): DifficultyTier {
     return this.level;

@@ -51,6 +51,7 @@ export class PolicePatrolSystem extends System {
     const { city } = world.requireResource(CityResource);
     collectCrossers(world, ctx.dt, s.crossers);
     collectObstacles(world, s.obstacles, s.obstacleOf, s.obstaclePool);
+    s.surroundings.begin();
     this.passer.begin(player);
     for (let i = 0; i < cops.length; i++) {
       const id = cops[i];
