@@ -1,5 +1,5 @@
 import { cellKey } from '../engine/cellKey';
-import { clamp } from '../engine/math';
+import { clamp, flatLength } from '../engine/math';
 import { RaycastVehicle, StaticCollider } from '../engine/physics';
 import type { CitySim } from './citySim';
 import { lineOfSightClear } from './roadRoute';
@@ -94,7 +94,7 @@ export function computeTrafficBubbleCenter(
   maxBiasM = DEFAULT_BUBBLE_RING_CONFIG.velocityBiasMaxM,
   leadSec = 2.1,
 ): { x: number; z: number } {
-  const speed = Math.hypot(vx, vz);
+  const speed = flatLength(vx, vz);
   if (speed < 3) {
     out.x = playerX;
     out.z = playerZ;
@@ -115,7 +115,7 @@ export function isInCameraFrustum(
 ): boolean {
   const dx = x - frustum.camX;
   const dz = z - frustum.camZ;
-  const dist = Math.hypot(dx, dz);
+  const dist = flatLength(dx, dz);
   if (dist < 18) return true;
   const dot = (dx / dist) * frustum.fwdX + (dz / dist) * frustum.fwdZ;
   return dot >= frustum.cosHalfFov - marginCos;
@@ -135,46 +135,24 @@ export function isSpotVisibleToPlayer(
   z: number,
   scratch: StaticCollider[],
 ): boolean {
-  const distToPlayer = Math.hypot(x - playerX, z - playerZ);
+  const distToPlayer = flatLength(x - playerX, z - playerZ);
   if (distToPlayer < 45) return true;
 
   // Ahead of the camera as far as the fog lets it see; behind it, what the mirror shows.
   const eyeX = frustum ? frustum.camX : playerX;
   const eyeZ = frustum ? frustum.camZ : playerZ;
-  const dist = Math.hypot(x - eyeX, z - eyeZ);
+  const dist = flatLength(x - eyeX, z - eyeZ);
   const range = frustum ? (isInCameraFrustum(frustum, x, z) ? frustum.fogRangeM : MIRROR_RANGE_M) : HEADLESS_RANGE_M;
   if (dist > range) return false;
   scratch.length = 0;
-  const cols = city.spatialGrid.queryRadius((eyeX + x) * 0.5, (eyeZ + z) * 0.5, dist * 0.5 + 4, scratch);
+  const all = city.spatialGrid.near((eyeX + x) * 0.5, (eyeZ + z) * 0.5, dist * 0.5 + 4, scratch);
   // Only something taller than a car that stands on the ground hides one: barriers, low walls and raised roads don't.
-  let tall = 0;
-  for (let i = 0; i < cols.length; i++) {
-    const c = cols[i];
-    if (c.kind === 'box' && c.max.y > SIGHT_BLOCK_M && c.min.y < SIGHT_UNDER_M) cols[tall++] = c;
-  }
-  cols.length = tall;
+  const cols = all.filter((c) => c.kind === 'box' && c.max.y > SIGHT_BLOCK_M && c.min.y < SIGHT_UNDER_M);
   if (lineOfSightClear(cols, eyeX, eyeZ, x, z)) return true;
   // Behind a corner with its middle, a car can still stick out on either side.
   const sideX = (-(z - eyeZ) / dist) * SIGHT_SIDE_M;
   const sideZ = ((x - eyeX) / dist) * SIGHT_SIDE_M;
   return lineOfSightClear(cols, eyeX, eyeZ, x + sideX, z + sideZ) || lineOfSightClear(cols, eyeX, eyeZ, x - sideX, z - sideZ);
-}
-
-export type BubbleTimeOfDay = 'morning' | 'noon' | 'evening' | 'night';
-
-/** Rush-hour morning/evening bump vs quieter night streets. */
-export function timeOfDayTrafficMultiplier(tod: BubbleTimeOfDay): number {
-  switch (tod) {
-    case 'morning':
-      return 1.1;
-    case 'evening':
-      return 1.15;
-    case 'night':
-      return 0.58;
-    case 'noon':
-    default:
-      return 1.0;
-  }
 }
 
 /** Junctions near each square of the map, in their own order; asked for every step. */
@@ -239,7 +217,8 @@ export interface DynamicQuotaParams {
   poolSize: number;
   baseDensity: number;
   zoneDensityFactor: number;
-  timeOfDay: BubbleTimeOfDay;
+  /** Times the usual number, by time of day and difficulty (`movingFullness`). */
+  fullness: number;
   frameBudgetScale: number;
   raceThinningFactor: number;
 }
@@ -251,7 +230,7 @@ export function computeDynamicTrafficQuota(p: DynamicQuotaParams): number {
     p.poolSize *
     clamp(p.baseDensity, 0, 1) *
     p.zoneDensityFactor *
-    timeOfDayTrafficMultiplier(p.timeOfDay) *
+    p.fullness *
     clamp(p.frameBudgetScale, 0.35, 1) *
     p.raceThinningFactor;
   return clamp(Math.round(raw), 1, p.poolSize);

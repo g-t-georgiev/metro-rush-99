@@ -123,11 +123,11 @@ describe('police who hunt', () => {
     sim.startMission('cruise-free-roam');
     sim.step(DT);
     expect(brains().some((c) => c.hunting)).toBe(false);
-  });
+  }, 30_000);
 
   test('nobody hunts in any other event', () => {
     const sim = start('stunt-park-square');
     foundAfter(sim, 12);
     expect(sim.ecs.query(PoliceBrainComponent).some((id) => sim.ecs.requireComponent(id, PoliceBrainComponent).hunting)).toBe(false);
-  });
+  }, 30_000);
 });

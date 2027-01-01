@@ -2,6 +2,7 @@ import { cellKey } from './cellKey';
 import { SURFACE_MATERIAL_SPECS, SurfaceMaterialID } from '@metro/content';
 import { DrivetrainType, VehicleArchetypeId, VehicleArchetypeSpec } from '../game/vehicles';
 import { clamp, EPSILON, lerp, quat, Quat, vec3, Vec3 } from './math';
+import { type DentPull, dentSteer } from './dentPull';
 import { PropGrid } from './propGrid';
 import { slabHeightAt, SlabSurface } from './slabSurface';
 
@@ -141,30 +142,61 @@ export function createRampCollider(
   return ramp;
 }
 
+const NO_COLLIDERS: readonly StaticCollider[] = [];
+
 /**
  * Broadphase 2D XZ Spatial Hash Grid for fast O(1) collision queries across
  * hundreds of city skyscrapers, sidewalk curbs, and ramps.
  */
+/** Blocks of fewer cells a side than this are kept, this many of them, as far out as this many cells: any map, and the key is a small whole number. */
+const BLOCK_CELLS = 4;
+const BLOCK_FAR = 2048;
+const MOST_BLOCKS = 1024;
+
+/** One square of the grid: what stands in it, and beside each its number, to mark the ones a query has already taken. */
+export interface GridCell {
+  walls: StaticCollider[];
+  ids: number[];
+}
+
 export class SpatialHashGrid {
   private readonly cellSize: number;
-  private readonly cells = new Map<number, StaticCollider[]>();
-  /** Beside each cell: its colliders' numbers, to mark the ones a query has already taken. */
-  private readonly cellIds = new Map<number, number[]>();
+  private readonly cells = new Map<number, GridCell>();
   private readonly ids = new Map<StaticCollider, number>();
+  /** What `near` gave for each block of cells asked about, until the grid changes. */
+  private readonly blocks = new Map<number, readonly StaticCollider[]>();
   private takenAt = new Uint32Array(0);
   private queryNo = 0;
+  /** The number of the first one put in. */
+  protected firstId = 0;
 
   constructor(cellSize = 32) {
     this.cellSize = cellSize;
   }
 
   public clear(): void {
+    this.changed();
     this.cells.clear();
-    this.cellIds.clear();
     this.ids.clear();
   }
 
-  private getBoundsXZ(col: StaticCollider): { minX: number; maxX: number; minZ: number; maxZ: number } {
+  /** What stands in a square; nothing for one where nothing was put. */
+  protected cell(_ix: number, _iz: number, key: number): GridCell | undefined {
+    return this.cells.get(key);
+  }
+
+  /** What was put together from the squares does not hold any more. */
+  protected changed(): void {
+    this.blocks.clear();
+  }
+
+  /** The squares that a collider stands in, first and last ones. */
+  public static cellsOf(col: StaticCollider, cellSize: number): { ix0: number; ix1: number; iz0: number; iz1: number } {
+    const b = SpatialHashGrid.getBoundsXZ(col);
+    return { ix0: Math.floor(b.minX / cellSize), ix1: Math.floor(b.maxX / cellSize), iz0: Math.floor(b.minZ / cellSize), iz1: Math.floor(b.maxZ / cellSize) };
+  }
+
+  private static getBoundsXZ(col: StaticCollider): { minX: number; maxX: number; minZ: number; maxZ: number } {
     if (col.kind === 'box') {
       const t = col.turn;
       if (!t) return { minX: col.min.x, maxX: col.max.x, minZ: col.min.z, maxZ: col.max.z };
@@ -184,26 +216,36 @@ export class SpatialHashGrid {
   }
 
   public insert(col: StaticCollider): void {
-    const b = this.getBoundsXZ(col);
-    const ix0 = Math.floor(b.minX / this.cellSize);
-    const ix1 = Math.floor(b.maxX / this.cellSize);
-    const iz0 = Math.floor(b.minZ / this.cellSize);
-    const iz1 = Math.floor(b.maxZ / this.cellSize);
+    this.changed();
+    const { ix0, ix1, iz0, iz1 } = SpatialHashGrid.cellsOf(col, this.cellSize);
     let id = this.ids.get(col);
-    if (id === undefined) this.ids.set(col, (id = this.ids.size));
+    if (id === undefined) this.ids.set(col, (id = this.firstId + this.ids.size));
 
     for (let ix = ix0; ix <= ix1; ix++) {
       for (let iz = iz0; iz <= iz1; iz++) {
         const key = cellKey(ix, iz);
         let bucket = this.cells.get(key);
-        if (!bucket) {
-          bucket = [];
-          this.cells.set(key, bucket);
-          this.cellIds.set(key, []);
-        }
-        bucket.push(col);
-        this.cellIds.get(key)!.push(id);
+        if (!bucket) this.cells.set(key, (bucket = { walls: [], ids: [] }));
+        bucket.walls.push(col);
+        bucket.ids.push(id);
       }
+    }
+  }
+
+  /** Takes out the colliders put in last, which leaves the grid as it was before them. */
+  public removeLast(colliders: readonly StaticCollider[]): void {
+    this.changed();
+    for (let i = colliders.length - 1; i >= 0; i--) {
+      const col = colliders[i];
+      const { ix0, ix1, iz0, iz1 } = SpatialHashGrid.cellsOf(col, this.cellSize);
+      for (let ix = ix0; ix <= ix1; ix++) {
+        for (let iz = iz0; iz <= iz1; iz++) {
+          const bucket = this.cells.get(cellKey(ix, iz))!;
+          bucket.walls.pop();
+          bucket.ids.pop();
+        }
+      }
+      this.ids.delete(col);
     }
   }
 
@@ -212,6 +254,23 @@ export class SpatialHashGrid {
     for (let i = 0; i < colliders.length; i++) {
       this.insert(colliders[i]);
     }
+  }
+
+  /** `queryRadius`, only to be read: the same colliders in the same order, from the grid's own list or one it keeps, as who asks is mostly still where they were. `out` is for wide ones. */
+  public near(x: number, z: number, radius: number, out: StaticCollider[]): readonly StaticCollider[] {
+    const ix = Math.floor((x - radius) / this.cellSize);
+    const iz = Math.floor((z - radius) / this.cellSize);
+    const nx = Math.floor((x + radius) / this.cellSize) - ix;
+    const nz = Math.floor((z + radius) / this.cellSize) - iz;
+    if (nx === 0 && nz === 0) return this.cell(ix, iz, cellKey(ix, iz))?.walls ?? NO_COLLIDERS;
+    if (nx >= BLOCK_CELLS || nz >= BLOCK_CELLS || Math.abs(ix) >= BLOCK_FAR || Math.abs(iz) >= BLOCK_FAR) return this.queryRadius(x, z, radius, out);
+    const key = (((ix + BLOCK_FAR) * 2 * BLOCK_FAR + iz + BLOCK_FAR) * BLOCK_CELLS + nx) * BLOCK_CELLS + nz;
+    let block = this.blocks.get(key);
+    if (!block) {
+      if (this.blocks.size >= MOST_BLOCKS) this.blocks.clear();
+      this.blocks.set(key, (block = this.queryRadius(x, z, radius, [])));
+    }
+    return block;
   }
 
   public queryRadius(x: number, z: number, radius: number, out: StaticCollider[]): StaticCollider[] {
@@ -223,29 +282,29 @@ export class SpatialHashGrid {
     const iz1 = Math.floor((z + radius) / this.cellSize);
 
     if (ix0 === ix1 && iz0 === iz1) {
-      const bucket = this.cells.get(cellKey(ix0, iz0));
-      if (bucket) {
-        for (let i = 0; i < bucket.length; i++) out.push(bucket[i]);
+      const only = this.cell(ix0, iz0, cellKey(ix0, iz0));
+      if (only) {
+        for (let i = 0; i < only.walls.length; i++) out.push(only.walls[i]);
       }
       return out;
     }
 
-    if (this.takenAt.length < this.ids.size || this.queryNo === 0xffffffff) {
-      this.takenAt = new Uint32Array(this.ids.size);
+    const count = this.firstId + this.ids.size;
+    if (this.takenAt.length < count || this.queryNo === 0xffffffff) {
+      this.takenAt = new Uint32Array(count);
       this.queryNo = 0;
     }
     const { takenAt } = this;
     const queryNo = ++this.queryNo;
     for (let ix = ix0; ix <= ix1; ix++) {
       for (let iz = iz0; iz <= iz1; iz++) {
-        const key = cellKey(ix, iz);
-        const bucket = this.cells.get(key);
+        const bucket = this.cell(ix, iz, cellKey(ix, iz));
         if (!bucket) continue;
-        const ids = this.cellIds.get(key)!;
-        for (let i = 0; i < bucket.length; i++) {
+        const { walls, ids } = bucket;
+        for (let i = 0; i < walls.length; i++) {
           if (takenAt[ids[i]] === queryNo) continue;
           takenAt[ids[i]] = queryNo;
-          out.push(bucket[i]);
+          out.push(walls[i]);
         }
       }
     }
@@ -467,6 +526,8 @@ function outOfReach(col: StaticCollider, x: number, z: number, reachX: number, r
 const RAMP_MARGIN_M = 2;
 /** Rounding never makes the first look and the full test disagree. */
 const REACH_MARGIN_M = 0.01;
+/** How far past its own size a car's wheels may look for ground in one step: what it drives in a step, and the length of the look. */
+const WHEELS_SLACK_M = 5;
 
 export function raycastWorld(
   origin: Readonly<Vec3>,
@@ -628,7 +689,7 @@ export function raycastWorld(
   return null;
 }
 
-export type PropKind = 'crate' | 'barrel' | 'pole' | 'hydrant' | 'barrier';
+export type PropKind = 'crate' | 'barrel' | 'pole' | 'hydrant' | 'barrier' | 'cone';
 
 export interface DynamicPropBody {
   id: number;
@@ -650,7 +711,7 @@ export interface DynamicPropBody {
   /** True once a rigid joint/anchor constraint has snapped from an impact. */
   jointBroken: boolean;
   tint: [number, number, number, number];
-  /** Not in the city now: neither drawn nor in anyone's way (see roadBarriers.ts). */
+  /** Not in the city now: neither drawn nor in anyone's way (see propStore.ts). */
   stored?: boolean;
 }
 
@@ -964,12 +1025,16 @@ export class RaycastVehicle {
   public nitro = 1.0;
   public isNitroActive = false;
   public nitroLocked = false;
+  /** How much more the car has just now behind another one (see `SlipstreamSystem`); 1 on its own. */
+  public readonly pull = { topSpeed: 1, engine: 1 };
   public isOverRevving = false;
   public cleanShifts = 0;
   public overRevEvents = 0;
   private wasOverRevving = false;
   public disabledTimer = 0;
   public difficultyDamageScale = 1.0;
+  /** A dented side pulls the car to it; null for the cars of the AI, which would only steer against it. */
+  public dentPull: Readonly<DentPull> | null = null;
   public currentSurface: SurfaceType = 'asphalt';
   public weatherGripMultiplier = 1.0;
   public lastImpactDeltaV = 0;
@@ -1001,6 +1066,10 @@ export class RaycastVehicle {
   private readonly tmpWheelAnchor = vec3.create();
   private readonly tmpWheelR = vec3.create();
   private readonly nearbyScratch: StaticCollider[] = [];
+  /** Those of them the wheels can get to in this step, in the same order, and round where: `wheelsReach` to each side. */
+  private readonly underWheels: StaticCollider[] = [];
+  private readonly wheelsAt = { x: 0, z: 0 };
+  private wheelsReach = -1;
   private readonly hullScratch: Array<{ x: number; z: number }> = [
     { x: 0, z: 0 },
     { x: 0, z: 0 },
@@ -1295,6 +1364,7 @@ export class RaycastVehicle {
     this.engineTempC = 86;
     this.nitro = 1.0;
     this.isNitroActive = false;
+    this.pull.topSpeed = this.pull.engine = 1;
     this.isOverRevving = false;
     this.wasOverRevving = false;
     this.cleanShifts = 0;
@@ -1457,8 +1527,9 @@ export class RaycastVehicle {
 
     const colliders =
       collidersOrGrid instanceof SpatialHashGrid
-        ? collidersOrGrid.queryRadius(this.position.x, this.position.z, 26, this.nearbyScratch)
+        ? collidersOrGrid.near(this.position.x, this.position.z, 26, this.nearbyScratch)
         : collidersOrGrid;
+    this.gatherUnderWheels(colliders);
 
     const steps =
       subStepsOverride !== undefined
@@ -1470,6 +1541,24 @@ export class RaycastVehicle {
     }
 
     this.resolvePropCollisions(props);
+  }
+
+  /** Downtown hundreds of colliders are near, and a car's wheels look down on them up to twelve times a step: once is enough to leave out all that is too far off. */
+  private gatherUnderWheels(colliders: readonly StaticCollider[]): void {
+    const { x, z } = this.position;
+    this.wheelsAt.x = x;
+    this.wheelsAt.z = z;
+    this.wheelsReach = this.config.halfLength + this.config.halfWidth + WHEELS_SLACK_M;
+    // To be left out for sure, not by rounding.
+    const reach = this.wheelsReach + REACH_MARGIN_M;
+    this.underWheels.length = 0;
+    for (let i = 0; i < colliders.length; i++) if (!outOfReach(colliders[i], x, z, reach, reach)) this.underWheels.push(colliders[i]);
+  }
+
+  /** What a ray of this length from here may hit: the few gathered for the step, or all of them for a car thrown further than that. */
+  private rayColliders(from: Readonly<Vec3>, length: number, all: readonly StaticCollider[]): readonly StaticCollider[] {
+    const off = Math.max(Math.abs(from.x - this.wheelsAt.x), Math.abs(from.z - this.wheelsAt.z));
+    return off + length + REACH_MARGIN_M <= this.wheelsReach ? this.underWheels : all;
   }
 
   private stepSubstep(
@@ -1518,9 +1607,10 @@ export class RaycastVehicle {
     const speedAbs = vec3.len(this.velocity);
     const speedNorm = clamp(speedAbs / cfg.topSpeedMs, 0, 1);
     const maxSteerAngle = lerp(cfg.maxSteerRad, cfg.maxSteerRad * 0.44, Math.pow(speedNorm, 0.75));
-    const frontSteerAngle = this.steerInputSmoothed * maxSteerAngle;
-
     this.forwardSpeedMs = vec3.dot(this.velocity, this.tmpForward);
+    const pulled = this.dentPull ? dentSteer(this.deformLevels, this.forwardSpeedMs, this.dentPull) : 0;
+    const steer = clamp(this.steerInputSmoothed + pulled, -1, 1);
+    const frontSteerAngle = steer * maxSteerAngle;
     const lateralSpeed = vec3.dot(this.velocity, this.tmpRight);
     const yawRate = vec3.dot(this.angularVelocity, this.tmpUp);
     this.bumpTravelM += Math.abs(this.forwardSpeedMs) * dt;
@@ -1546,7 +1636,7 @@ export class RaycastVehicle {
       vec3.copy(rVec, worldAnchor);
       vec3.add(worldAnchor, worldAnchor, this.position);
 
-      const hit = raycastWorld(worldAnchor, this.tmpDown, rayMax, colliders);
+      const hit = raycastWorld(worldAnchor, this.tmpDown, rayMax, this.rayColliders(worldAnchor, rayMax, colliders));
       w.steerAngle = w.isFront ? frontSteerAngle : 0;
 
       if (hit) {
@@ -1703,8 +1793,8 @@ export class RaycastVehicle {
       this.nitro = clamp(this.nitro + recharge * dt, 0, 1);
     }
 
-    const effectiveTopSpeed = cfg.topSpeedMs * enginePowerScale * (wantNitro ? 1.14 : 1);
-    const effectiveEngineForce = cfg.engineForce * engineForceScale * (wantNitro ? 1.38 : 1);
+    const effectiveTopSpeed = cfg.topSpeedMs * enginePowerScale * (wantNitro ? 1.14 : 1) * this.pull.topSpeed;
+    const effectiveEngineForce = cfg.engineForce * engineForceScale * (wantNitro ? 1.38 : 1) * this.pull.engine;
 
     if (this.transmissionMode === 'manual' && this.manualGear >= 1 && !disabled) {
       const gearCeiling = Math.max(1, effectiveTopSpeed * (MANUAL_GEAR_TOP_FRACTIONS[this.manualGear] ?? 1.0));
@@ -1838,7 +1928,7 @@ export class RaycastVehicle {
       const drivetrainYawFactor = cfg.drivetrain === 'FWD' ? 0.92 : cfg.drivetrain === 'RWD' ? 1.06 : 1.0;
       const driftTurnBoost = effHandbrake ? 1.38 : 1.0;
       const targetYawRate =
-        this.steerInputSmoothed *
+        steer *
         2.95 *
         steerSpeedFactor *
         forwardSign *

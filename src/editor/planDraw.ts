@@ -1,6 +1,6 @@
 import { type Level, type Material, stopsOf } from '@metro/content';
 import { CityBake } from '@metro/sim/game/cityBake';
-import type { PlanGate } from './gateEdits';
+import type { missionExtras, PlanGate } from './gateEdits';
 import { DEFAULT_CHECKPOINT_RADIUS_M } from '@metro/sim/game/missions';
 import {
   solveMissionRibbon,
@@ -43,8 +43,12 @@ export interface PlanScene {
   layers: PlanLayers;
   /** The mission whose route is drawn, if any. */
   missionId?: string | null;
+  /** The step whose places are being picked: those of the others are drawn faint. */
+  step?: number;
   /** That mission's race gates, in order, as the game works them out. */
   gates?: readonly PlanGate[];
+  /** Its slalom and pit gates. */
+  extras?: ReturnType<typeof missionExtras>;
   /** Draws 160 m streaming grid cells for world-partition budget inspection. */
   showStreamingCells?: boolean;
   /** Draws the solved Outside-Apex-Outside TrackRibbon and braking zones for the selected mission. */
@@ -88,7 +92,7 @@ function getEditorRacingLine(
 /** A mission's route: the start marker, then each checkpoint, in world metres. */
 export interface MissionRoute {
   start: { x: number; z: number; y: number; yawRad: number } | null;
-  checkpoints: Array<{ id: string; x: number; z: number; y: number; yawRad: number; radius: number }>;
+  checkpoints: Array<{ id: string; x: number; z: number; y: number; yawRad: number; radius: number; step?: number; label: string }>;
 }
 
 
@@ -114,6 +118,7 @@ const C = {
   marker: '#22d3ee',
   start: '#4ade80',
   checkpoint: '#f472b6',
+  pit: '#60a5fa',
   zone: 'rgba(167,139,250,0.9)',
   label: '#e2e8f0',
 };
@@ -126,9 +131,12 @@ export function missionRoute(level: Level, missionId: string): MissionRoute {
   const s = markers.get(mission.start);
   return {
     start: s ? { x: s.at[0], z: s.at[2], y: s.at[1], yawRad: s.yawRad } : null,
-    checkpoints: [...mission.checkpoints, ...(mission.steps ?? []).flatMap((step) => step.goals.flatMap(stopsOf))].flatMap((id) => {
-      const m = markers.get(id);
-      return m ? [{ id, x: m.at[0], z: m.at[2], y: m.at[1], yawRad: m.yawRad, radius: m.radius ?? DEFAULT_CHECKPOINT_RADIUS_M }] : [];
+    checkpoints: [
+      ...mission.checkpoints.map((id, i) => ({ id, label: String(i + 1) })),
+      ...(mission.steps ?? []).flatMap((s, step) => s.goals.flatMap(stopsOf).map((id, i) => ({ id, step, label: `${step + 1}.${i + 1}` }))),
+    ].flatMap((stop) => {
+      const m = markers.get(stop.id);
+      return m ? [{ ...stop, x: m.at[0], z: m.at[2], y: m.at[1], yawRad: m.yawRad, radius: m.radius ?? DEFAULT_CHECKPOINT_RADIUS_M }] : [];
     }),
   };
 }
@@ -424,6 +432,20 @@ export function drawPlan(ctx: CanvasRenderingContext2D, view: PlanView, scene: P
       ctx.stroke();
     });
 
+    ctx.lineWidth = 2 * px;
+    for (const { x, z, nx, nz, halfM } of scene.extras?.slalom ?? []) {
+      ctx.beginPath();
+      ctx.moveTo(x - nz * halfM, z + nx * halfM);
+      ctx.lineTo(x + nz * halfM, z - nx * halfM);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = C.pit;
+    for (const { x, z, radius } of scene.extras?.pits ?? []) {
+      ctx.beginPath();
+      ctx.arc(x, z, radius, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
     if (scene.showRacingLine && scene.missionId) {
       const mDef = routeMission;
       const solved = getEditorRacingLine(
@@ -533,19 +555,21 @@ export function drawPlan(ctx: CanvasRenderingContext2D, view: PlanView, scene: P
       ctx.fillStyle = '#0f172a';
       ctx.fillText('S', ps.x, ps.y - 16);
     }
-    route.checkpoints.forEach((c, i) => {
+    for (const c of route.checkpoints) {
       const p = worldToScreen(view, c.x, c.z);
+      ctx.globalAlpha = scene.step === undefined || c.step === scene.step ? 1 : 0.35;
       ctx.fillStyle = C.checkpoint;
       ctx.beginPath();
-      ctx.arc(p.x, p.y - 16, 8, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y - 16, c.step === undefined ? 8 : 11, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = '#0f172a';
-      ctx.fillText(String(i + 1), p.x, p.y - 16);
+      ctx.fillText(c.label, p.x, p.y - 16);
       if (Math.abs(c.y) >= 0.5) {
         ctx.fillStyle = '#fcd34d';
         ctx.fillText(`+${c.y.toFixed(0)}m`, p.x, p.y + 15);
       }
-    });
+    }
+    ctx.globalAlpha = 1;
     ctx.textAlign = 'start';
   }
 }

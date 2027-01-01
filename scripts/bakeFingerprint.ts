@@ -37,6 +37,7 @@ const packs = fs.readdirSync(packsDir).flatMap((id): Level[] => {
 
 for (const level of [...GAME_CONTENT.all(ContentFormat.Level), ...packs]) {
   const bake = bakeLevel(level, GAME_CONTENT);
-  for (const [part, value] of Object.entries(bake)) console.log(`${level.id}.${part} ${print(value)}`);
+  const { looks, walls, ...rest } = bake;
+  for (const [part, value] of Object.entries({ ...rest, ...looks, walls: walls.list() })) console.log(`${level.id}.${part} ${print(value)}`);
   console.log(`${level.id}.streetLamps ${print(placeStreetLamps(bake, createCitySim(bake)))}`);
 }

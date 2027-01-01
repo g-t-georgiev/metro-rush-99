@@ -5,7 +5,7 @@ import { AgentCrashEvent, ShoutEvent } from '@metro/sim/ecs/events';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { getLevel } from '@metro/sim/game/content/levels';
 import { PEOPLE_TUNING } from '@metro/sim/game/content/peopleTuning';
-import { stepClear } from '@metro/sim/game/pedestrianRules';
+import { clearSpot, stepClear } from '@metro/sim/game/pedestrianRules';
 import { Simulation } from '@metro/sim/sim/Simulation';
 
 const DT = 1 / 60;
@@ -19,9 +19,9 @@ function city(id = 'chicago') {
   return { sim, ids, peds: ids.map((p) => sim.ecs.requireComponent(p, PedestrianBrainComponent)) };
 }
 
-describe('slipping clear of a vehicle', () => {
-  const car = (x: number, vx: number) => ({ x, z: 0, vx, vz: 0, y: 0.8, fx: 1, fz: 0, halfWidth: 0.9, halfLength: 2 });
+const car = (x: number, vx: number) => ({ x, z: 0, vx, vz: 0, y: 0.8, fx: 1, fz: 0, halfWidth: 0.9, halfLength: 2 });
 
+describe('slipping clear of a vehicle', () => {
   test('only from one that would touch them, and to the nearer side', () => {
     expect(stepClear(8, 0.3, 0, 0, car(0, 10), DT)).toBeNull();
     expect(stepClear(3, 2, 0, 0, car(0, 20), DT)).toBeNull();
@@ -52,6 +52,14 @@ describe('slipping clear of a vehicle', () => {
 });
 
 describe('nobody is ever run over', () => {
+  test('someone between two cars that crash into each other is clear of both', () => {
+    const [left, right] = [{ ...car(0, 20), z: -0.8 }, { ...car(0, -20), z: 0.8 }];
+    const to = clearSpot(0, 0.1, [left, right])!;
+    for (const h of [left, right]) expect(clearSpot(to.x, to.z, [h])).toBeNull();
+    expect(Math.hypot(to.x, to.z)).toBeLessThan(3.5);
+    expect(clearSpot(0, 3, [left, right])).toBeNull();
+  });
+
   for (const id of ['midtown', 'chicago']) {
     test(`driving straight at people in ${id}, turning after them and swerving in late`, () => {
       const { sim, peds } = city(id);

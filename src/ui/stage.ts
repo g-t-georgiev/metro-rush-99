@@ -1,8 +1,9 @@
 import { useSyncExternalStore } from 'react';
+import { isHandheld } from '../config/device';
 
 /**
  * The stage is the box the whole game is drawn in: picture, HUD and menus. It
- * is the window, except on a phone held upright, where it is the window turned
+ * is the window, except on a phone or tablet held upright, where it is the window turned
  * a quarter to the right, so the game is always in landscape. Everything in it
  * is laid out in stage pixels; pointer positions come in window pixels, so
  * whoever reads `clientX` turns them with `toStage` first.
@@ -27,15 +28,12 @@ export interface Viewport {
   safe: Insets;
   /** Touch is the main way in: no desktop window or touch laptop. */
   coarse: boolean;
-  /** How the device is held, which a keyboard on the screen does not change. */
+  /** How the device is held, which neither a keyboard on the screen nor half a tablet's screen changes. */
   upright: boolean;
 }
 
-/** Tablets have room for the game either way up; anything narrower than this is a phone. */
-export const PHONE_MAX_SIDE_PX = 600;
-
 export function stageFor({ width, height, safe, coarse, upright }: Readonly<Viewport>): Stage {
-  if (!coarse || !upright || width >= height || width >= PHONE_MAX_SIDE_PX) return { turned: false, width, height, safe };
+  if (!coarse || !upright || width >= height) return { turned: false, width, height, safe };
   return { turned: true, width: height, height: width, safe: { top: safe.right, right: safe.bottom, bottom: safe.left, left: safe.top } };
 }
 
@@ -49,6 +47,16 @@ type Box = Readonly<{ left: number; top: number; width: number; height: number }
 /** An element's `getBoundingClientRect()` in stage pixels. */
 export function rectOnStage(stage: Readonly<Stage>, r: Box): { x: number; y: number; w: number; h: number } {
   return stage.turned ? { x: r.top, y: stage.height - r.left - r.width, w: r.height, h: r.width } : { x: r.left, y: r.top, w: r.width, h: r.height };
+}
+
+/**
+ * A phone on its side tells of its camera on both sides, however it is held;
+ * only the side it is on has to be kept free. `turn` is `window.orientation`:
+ * 90 with the camera on the left, -90 with it on the right.
+ */
+export function cameraSide(safe: Readonly<Insets>, turn: number | undefined): Insets {
+  if (safe.left === 0 || safe.left !== safe.right || Math.abs(turn ?? 0) !== 90) return { ...safe };
+  return turn === 90 ? { ...safe, right: 0 } : { ...safe, left: 0 };
 }
 
 /** The safe insets only exist in CSS, so an element's padding carries them over. */
@@ -67,7 +75,7 @@ function safeInsets(): Insets {
 function readViewport(): Viewport {
   const { innerWidth: width, innerHeight: height } = window;
   const held = window.screen.orientation?.type;
-  return { width, height, safe: safeInsets(), coarse: window.matchMedia?.('(pointer: coarse)').matches ?? false, upright: held ? held.startsWith('portrait') : width < height };
+  return { width, height, safe: cameraSide(safeInsets(), window.orientation), coarse: isHandheld(), upright: held ? held.startsWith('portrait') : width < height };
 }
 
 const isTyping = () => document.activeElement instanceof HTMLElement && document.activeElement.matches('input:not([type=range]), textarea');

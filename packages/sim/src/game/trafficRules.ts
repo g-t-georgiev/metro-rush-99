@@ -1,5 +1,7 @@
+import { advanceRibbonIndex, type TrackRibbon } from '../sim/racingLine';
+import { CAR_LAMPS } from './content/carLamps';
 import { STREET_RULES } from './content/streetRules';
-import { clamp } from '../engine/math';
+import { clamp, flatLength } from '../engine/math';
 import type { TrafficProfile } from '@metro/content';
 import type { CityRoadNode } from './cityBake';
 import { DEFAULT_TRAFFIC_PROFILE } from './content/trafficProfiles';
@@ -29,6 +31,9 @@ export const STOP_LINE_M = 18;
 const AMBER_COMMIT_M = 4.5;
 /** Distance over which a car brakes from cruise to a stop. */
 const BRAKE_RAMP_M = 26;
+/** A car that rolls slower than this, no further than this over the line, was stopping there and stays: it has not driven in. */
+const ROLLED_OVER_MS = 3;
+const ROLLED_OVER_M = 4;
 
 /** Only real junctions get lights; a corner with two roads is just a bend. */
 export function isSignalized(node: Readonly<CityRoadNode>): boolean {
@@ -44,14 +49,107 @@ export function signalOffsetSec(node: Readonly<CityRoadNode>): number {
   return ((wave % SIGNAL_CYCLE_SEC) + SIGNAL_CYCLE_SEC) % SIGNAL_CYCLE_SEC;
 }
 
-/** The light that traffic travelling along `axis` sees at `node` at time `t` (seconds). */
-export function signalLight(node: Readonly<CityRoadNode>, axis: SignalAxis, t: number): SignalLight {
+/** The road from `from` to `to`, as a number. */
+export const approachKey = (from: number, to: number): number => from * 1_000_003 + to;
+
+/** One turn in a plan: this phase gets green at `at`, then amber. */
+export interface SignalSlot {
+  phase: number;
+  at: number;
+  greenSec: number;
+  /** A level says how long this turn lasts: cars that wait elsewhere never cut it shorter. */
+  leastSec?: number;
+}
+
+/** What a crossing does instead of its plan between two times on the game's clock (`withGreenNow`). */
+export interface SignalCall {
+  fromSec: number;
+  untilSec: number;
+  /** The last turn of every phase before it, and at the end the one called for. */
+  runs: SignalSlot[];
+  /** For somebody on a call, not for a car that waits. */
+  urgent?: boolean;
+  /** The call before this one: a rewind goes back to it. */
+  before?: SignalCall;
+}
+
+/** All the lights of one crossing, or of a few close together that work as one (`signalPlans.ts`). A pure function of the clock. */
+export interface SignalPlan {
+  cycleSec: number;
+  offsetSec: number;
+  slots: SignalSlot[];
+  /** The phase each road in belongs to, by `approachKey`. */
+  phaseOf: Record<number, number>;
+  /** `[a][b]`: how long everything stays red from phase a's amber to phase b's green, s. */
+  clearSec: number[][];
+  /** A level's own plan: its turns always come in the order it gives them, except for somebody on a call. */
+  own?: true;
+  /** The last call for green, if there was one. */
+  call?: SignalCall;
+}
+
+/** Who asks: the junction's neighbour the road comes from, or on a bare graph without plans the way the road runs. */
+export type RoadIn = number | SignalAxis;
+
+/** The light at `node` for those who come in by this road, at time `t` (seconds). A road without one is free. */
+export function signalLight(node: Readonly<CityRoadNode>, road: RoadIn, t: number): SignalLight {
   if (!isSignalized(node)) return 'green';
-  const phase = (((t + signalOffsetSec(node)) % SIGNAL_CYCLE_SEC) + SIGNAL_CYCLE_SEC) % SIGNAL_CYCLE_SEC;
-  const local = axis === 'ns' ? phase : (phase + HALF_CYCLE) % SIGNAL_CYCLE_SEC;
-  if (local < SIGNAL_GREEN_SEC) return 'green';
-  if (local < SIGNAL_GREEN_SEC + SIGNAL_AMBER_SEC) return 'amber';
+  if (node.signals) {
+    if (typeof road !== 'number') throw new Error(`junction ${node.id} has a plan: ask for the light of a road, not of "${road}"`);
+    return plannedLight(node.signals, approachKey(road, node.id), t);
+  }
+  const local = sinceStart(node, road, t);
+  return lightAt(local, SIGNAL_GREEN_SEC);
+}
+
+const lightAt = (sinceGreen: number, greenSec: number): SignalLight => (sinceGreen < 0 ? 'red' : sinceGreen < greenSec ? 'green' : sinceGreen < greenSec + SIGNAL_AMBER_SEC ? 'amber' : 'red');
+const wrap = (t: number, cycle: number): number => ((t % cycle) + cycle) % cycle;
+/** On a bare graph: how long ago this way last turned green. */
+const sinceStart = (node: Readonly<CityRoadNode>, axis: RoadIn, t: number): number => wrap(t + signalOffsetSec(node) + (axis === 'ns' ? 0 : HALF_CYCLE), SIGNAL_CYCLE_SEC);
+
+/** The last call made by this time, whether it still runs or not. */
+export function lastCallAt(plan: Readonly<SignalPlan>, t: number): SignalCall | undefined {
+  let call = plan.call;
+  while (call && t < call.fromSec) call = call.before;
+  return call;
+}
+
+/** The call that a crossing follows at this time, if any. */
+export function callAt(plan: Readonly<SignalPlan>, t: number): SignalCall | undefined {
+  const call = lastCallAt(plan, t);
+  return call && t < call.untilSec ? call : undefined;
+}
+
+export function plannedLight(plan: Readonly<SignalPlan>, key: number, t: number): SignalLight {
+  const phase = plan.phaseOf[key];
+  if (phase === undefined) return 'green';
+  const call = callAt(plan, t);
+  const local = call ? t : wrap(t + plan.offsetSec, plan.cycleSec);
+  for (const s of call ? call.runs : plan.slots) {
+    if (s.phase !== phase) continue;
+    const light = lightAt(local - s.at, s.greenSec);
+    if (light !== 'red') return light;
+  }
   return 'red';
+}
+
+/** Seconds of red left for a road in, 0 unless it is red now. */
+export function redSecondsLeft(node: Readonly<CityRoadNode>, road: RoadIn, t: number): number {
+  if (!isSignalized(node) || signalLight(node, road, t) !== 'red') return 0;
+  return node.signals && typeof road === 'number' ? plannedRedLeft(node.signals, approachKey(road, node.id), t) : SIGNAL_CYCLE_SEC - sinceStart(node, road, t);
+}
+
+/** The same for a road by its key: also one that comes into another crossing of the group. */
+export function plannedRedLeft(plan: Readonly<SignalPlan>, key: number, t: number): number {
+  if (plannedLight(plan, key, t) !== 'red') return 0;
+  const call = callAt(plan, t);
+  const phase = plan.phaseOf[key];
+  const from = call ? call.untilSec : t;
+  let next = Infinity;
+  if (call) for (const s of call.runs) if (s.phase === phase && s.at > t) next = Math.min(next, s.at - t);
+  const local = wrap(from + plan.offsetSec, plan.cycleSec);
+  for (const s of plan.slots) if (s.phase === phase) next = Math.min(next, from - t + wrap(s.at - local, plan.cycleSec));
+  return next;
 }
 
 /** Which way a road segment runs, in the frame of the junction it meets (`axisRad`, 0 for the grid). */
@@ -64,10 +162,12 @@ export function travelAxis(dx: number, dz: number, axisRad = 0): SignalAxis {
  * Highest speed allowed for a car `distToCentre` metres (along its road) short
  * of a junction showing `light`. Green, or a car already past the stop line,
  * drives on; amber stops only when there is room; red brakes to the stop line.
+ * One that came to its stop a little over the line (`speedMs`) still waits.
  */
-export function signalSpeedLimit(light: SignalLight, distToCentre: number, cruise: number, stopM = STOP_LINE_M): number {
+export function signalSpeedLimit(light: SignalLight, distToCentre: number, cruise: number, stopM = STOP_LINE_M, speedMs = Infinity): number {
   if (light === 'green') return cruise;
   const toStopLine = distToCentre - stopM;
+  if (light === 'red' && speedMs < ROLLED_OVER_MS && toStopLine <= 0 && toStopLine > -ROLLED_OVER_M) return 0;
   if (toStopLine < -1) return cruise; // already in the box: clear it
   if (light === 'amber' && toStopLine < AMBER_COMMIT_M) return cruise;
   return cruise * clamp(toStopLine / BRAKE_RAMP_M, 0, 1);
@@ -96,6 +196,8 @@ export interface TrafficObstacle {
   /** Half its length, if known: a car stopped in its turn still has its tail in the lane it left. */
   halfLength?: number;
   halfWidth?: number;
+  /** Parked at the curb, where it leaves the lane beside it free: only who leaves the lane has to mind it. */
+  parked?: boolean;
 }
 
 /** A car as the box it fills, for telling whether it is in another's way. */
@@ -143,6 +245,17 @@ const TAIL_BRAKE = 4;
 /** Never fully stop for crossing traffic in followSpeedLimit so two mid-junction cars can clear. */
 const CROSSING_MIN_FRACTION = 0.25;
 
+/** Whether `other`, `along` ahead of `self` and going its way, has `self` ahead of it just the same and is the one to wait. */
+function goesFirst(self: Readonly<TrafficObstacle>, other: Readonly<TrafficObstacle>, along: number): boolean {
+  const fx = -Math.sin(other.headingRad);
+  const fz = -Math.cos(other.headingRad);
+  const dx = self.x - other.x;
+  const dz = self.z - other.z;
+  const back = dx * fx + dz * fz;
+  if (back <= 0 || Math.abs(dx * fz - dz * fx) > LANE_HALF_WIDTH_M) return false;
+  return along !== back ? along < back : dx !== 0 ? dx > 0 : dz > 0;
+}
+
 /**
  * Highest speed allowed by the vehicles ahead. A car queues behind traffic
  * going its way and slows (but never stops dead) for traffic crossing its path.
@@ -162,6 +275,7 @@ export function followSpeedLimit(
   let limit = cruise;
   for (let i = 0; i < others.length; i++) {
     const o = others[i];
+    if (o.parked) continue;
     const dx = o.x - self.x;
     const dz = o.z - self.z;
     // Most cars are nowhere near.
@@ -184,11 +298,21 @@ export function followSpeedLimit(
     // Oncoming lane traffic moving straight opposite isn't our lane follower queue unless practically colliding.
     if (headingDot < -0.7 && Math.abs(dx * fz - dz * fx) > 1.8) continue;
     const sameWay = headingDot > 0.7;
+    // Two who turn into one lane side by side each have the other ahead: whoever is further on goes first.
+    if (sameWay && goesFirst(self, o, along)) continue;
     const ramp = clamp((along - queueM) / (lookAheadM - queueM), 0, 1);
     const floor = sameWay ? 0 : CROSSING_MIN_FRACTION;
     limit = Math.min(limit, cruise * Math.max(floor, ramp));
   }
   return limit;
+}
+
+/** Whether anyone is on the road within `aheadM` ahead of a car, on either side of it. */
+export function someoneCrossing(self: Readonly<{ x: number; z: number }>, ux: number, uz: number, aheadM: number, besideM: number, people: readonly Readonly<PersonOnRoad>[]): boolean {
+  return people.some(({ x, z }) => {
+    const along = (x - self.x) * ux + (z - self.z) * uz;
+    return along > 0 && along < aheadM && Math.abs((x - self.x) * uz - (z - self.z) * ux) < besideM;
+  });
 }
 
 /** Someone on foot in the road, and how they move (m/s). */
@@ -226,7 +350,7 @@ export function peopleSpeedLimit(
   halfWidth: number,
   halfLength: number,
 ): number {
-  const viaLen = Math.hypot(via.x - self.x, via.z - self.z);
+  const viaLen = flatLength(via.x - self.x, via.z - self.z);
   const inX = viaLen > 0.1 ? (via.x - self.x) / viaLen : -Math.sin(self.headingRad);
   const inZ = viaLen > 0.1 ? (via.z - self.z) / viaLen : -Math.cos(self.headingRad);
   const room = halfWidth + PEOPLE_SIDE_M;
@@ -273,7 +397,7 @@ export function intersectionClearanceSpeedLimit(
   const toStopLine = distToCentre - stopM;
   if (toStopLine < -1 || toStopLine > 26) return cruise;
 
-  const sLen = Math.hypot(segDx, segDz);
+  const sLen = flatLength(segDx, segDz);
   if (sLen < 1e-4) return cruise;
   const ux = segDx / sLen;
   const uz = segDz / sLen;
@@ -288,6 +412,7 @@ export function intersectionClearanceSpeedLimit(
   const reach = Math.max(boxRadius, 24 + Math.abs(laneOffset) + LANE_HALF_WIDTH_M);
   for (let i = 0; i < others.length; i++) {
     const o = others[i];
+    if (o.parked) continue;
     if (Math.abs(o.x - targetNode.x) > reach || Math.abs(o.z - targetNode.z) > reach || o === self) continue;
     if (Math.abs((o.y ?? 0) - (self.y ?? 0)) > 2.5) continue;
 
@@ -326,6 +451,7 @@ export function countQueueAhead(
   let count = 0;
   for (let i = 0; i < others.length; i++) {
     const o = others[i];
+    if (o.parked) continue;
     if (o === self) continue;
     if (Math.abs((o.y ?? 0) - (self.y ?? 0)) > 2.5) continue;
     const dx = o.x - self.x;
@@ -350,7 +476,7 @@ export function detectOncomingThreat(
   playerFwd: { x: number; z: number },
 ): boolean {
   if (Math.abs(playerPos.y - (self.y ?? 0)) > 2.5) return false;
-  const pSpeed = Math.hypot(playerVel.x, playerVel.z);
+  const pSpeed = flatLength(playerVel.x, playerVel.z);
   if (pSpeed < 6.5) return false;
 
   const fx = -Math.sin(self.headingRad);
@@ -364,7 +490,7 @@ export function detectOncomingThreat(
   if (lateral > 3.8) return false;
 
   // Player velocity & forward pointing directly toward this AI car (opposite to self heading).
-  const dist = Math.hypot(dx, dz) || 1;
+  const dist = flatLength(dx, dz) || 1;
   const towardAiDot = (playerVel.x / pSpeed) * (-dx / dist) + (playerVel.z / pSpeed) * (-dz / dist);
   const headOnDot = playerFwd.x * fx + playerFwd.z * fz;
   return towardAiDot > 0.78 && headOnDot < -0.55;
@@ -373,7 +499,7 @@ export function detectOncomingThreat(
 /**
  * Is the lane `offsetLeft` metres to the left of a car at (x, z) heading
  * along (fx, fz) free of `others` from just behind it to `lookAhead` ahead?
- * Used before pulling out into the oncoming lane.
+ * Used before pulling out into the oncoming lane. One that stands there only counts up to `standingAhead`.
  */
 export function laneClear(
   x: number,
@@ -381,17 +507,18 @@ export function laneClear(
   fx: number,
   fz: number,
   offsetLeft: number,
-  others: readonly Readonly<{ x: number; z: number }>[],
+  others: readonly Readonly<{ x: number; z: number; speedMs?: number }>[],
   lookAhead = 32,
+  standingAhead = lookAhead,
 ): boolean {
-  const len = Math.hypot(fx, fz) || 1;
+  const len = flatLength(fx, fz) || 1;
   const ux = fx / len;
   const uz = fz / len;
   for (const o of others) {
     const dx = o.x - x;
     const dz = o.z - z;
     const along = dx * ux + dz * uz;
-    if (along < -4 || along > lookAhead) continue;
+    if (along < -4 || along > (o.speedMs !== undefined && o.speedMs < STANDING_MS ? standingAhead : lookAhead)) continue;
     // Right is (-uz, ux); left offset is the negative of that.
     const left = -(dx * -uz + dz * ux);
     if (Math.abs(left - offsetLeft) < LANE_HALF_WIDTH_M) return false;
@@ -408,7 +535,7 @@ const PASS_ONCOMING_MS = 14;
 /** Getting back into its lane takes this long on top of the pull-out itself. */
 const PASS_RETURN_SEC = 1.3;
 
-type RoadUser = Readonly<Pick<TrafficObstacle, 'x' | 'z' | 'y' | 'speedMs'>>;
+type RoadUser = Readonly<Pick<TrafficObstacle, 'x' | 'z' | 'y' | 'speedMs'> & Partial<Pick<TrafficObstacle, 'headingRad'>>>;
 
 /** The nearest of `others` ahead in the lane of (x, z), driving along the unit direction (ux, uz), at most `reach` on; null if there is none. */
 function nextInLane(x: number, z: number, y: number, ux: number, uz: number, reach: number, others: readonly RoadUser[]): { along: number; o: RoadUser } | null {
@@ -423,15 +550,21 @@ function nextInLane(x: number, z: number, y: number, ux: number, uz: number, rea
   return best;
 }
 
+/** Turned against the road by more than this (the cosine), a car faces those who come along it. */
+const FACES_US = -0.5;
+
 /**
  * Whether a car standing at (x, z) only waits its turn: at a light that is not
  * green with nothing but standing cars up to the line, or behind another
- * standing car. `toStopM` is how far its middle is from the stop line.
+ * standing car. One that faces the other way is no queue: it may well stand
+ * there for this very car. `toStopM` is how far its middle is from the stop line.
  */
 export function waitsItsTurn(x: number, z: number, y: number, ux: number, uz: number, toStopM: number, light: SignalLight, others: readonly RoadUser[]): boolean {
   if (light !== 'green' && toStopM > -QUEUE_LINE_M && toStopM < QUEUE_LINE_M) return true;
   const next = nextInLane(x, z, y, ux, uz, QUEUE_NEXT_M, others);
-  return next !== null && (next.o.speedMs ?? 0) < STANDING_MS;
+  if (next === null || (next.o.speedMs ?? 0) >= STANDING_MS) return false;
+  const { headingRad } = next.o;
+  return headingRad === undefined || -Math.sin(headingRad) * ux - Math.cos(headingRad) * uz > FACES_US;
 }
 
 /**
@@ -447,11 +580,11 @@ export function canPass(
   blockerHalfLengthM: number,
   toStopM: number,
   swerve: Readonly<TrafficProfile['swerve']>,
-  others: readonly Readonly<{ x: number; z: number }>[],
+  others: readonly Readonly<{ x: number; z: number; speedMs?: number }>[],
 ): boolean {
   const backM = blockerM + blockerHalfLengthM + self.halfLength + PASS_BACK_M;
   if (backM > toStopM) return false;
-  if (!laneClear(self.x, self.z, ux, uz, swerve.offsetM, others, backM + PASS_ONCOMING_MS * (swerve.durationSec + PASS_RETURN_SEC))) return false;
+  if (!laneClear(self.x, self.z, ux, uz, swerve.offsetM, others, backM + PASS_ONCOMING_MS * (swerve.durationSec + PASS_RETURN_SEC), backM + self.halfLength)) return false;
   for (const o of others) {
     const dx = o.x - self.x;
     const dz = o.z - self.z;
@@ -503,6 +636,7 @@ export function rightOfWaySpeedLimit(
   const checkRadiusSq = 32 * 32;
   for (let i = 0; i < others.length; i++) {
     const o = others[i];
+    if (o.parked) continue;
     if (o === self) continue;
     if (Math.abs((o.y ?? 0) - (self.y ?? 0)) > 2.5) continue;
     const dx = o.x - targetNode.x;
@@ -526,24 +660,23 @@ export function rightOfWaySpeedLimit(
 }
 
 /** Yield/pull-aside & anti-gridlock tuning constants. */
-export const YIELD_DURATION_SEC = STREET_RULES.makeWay.forSec;
-export const YIELD_COOLDOWN_SEC = STREET_RULES.makeWay.againSec;
 export const YIELD_CURB_EXTRA_M = STREET_RULES.makeWay.curbM;
 export const YIELD_MAX_SHIFT_M = STREET_RULES.makeWay.maxShiftM;
-export const YIELD_PED_CLEAR_M = STREET_RULES.makeWay.peopleM;
-export const YIELD_HONK_RANGE_M = STREET_RULES.makeWay.honkM;
 export const GRIDLOCK_TIMEOUT_SEC = STREET_RULES.jam.afterSec;
 export const GRIDLOCK_CLEAR_SEC = STREET_RULES.jam.clearSec;
 
 /** Turning by more than about 140° is turning round (the cosine of it). */
 const TURN_ROUND_DOT = -0.77;
+/** The curve of a turn begins this far before the corner at most, m, and a driver looks for it this share of their aim earlier. */
+export const TURN_LEAD_MOST_M = 18;
+export const TURN_LOOK_SHARE = 0.6;
 
 /**
  * Computes a smooth cubic Bézier lane-center point around a junction turn from
  * the incoming right-hand lane (`cur -> tgt`) to the outgoing right-hand lane
  * (`tgt -> nxt`). Returns null when straight ahead (< ~22°) or outside lead range.
- * Before a right turn a long vehicle swings out by `swingM`, away from the
- * corner, and it starts early enough for the tightest circle it drives (`radiusM`).
+ * A long vehicle starts early enough for the tightest circle it drives (`radiusM`).
+ * The road it turns into can have its lane elsewhere (`outOffset`).
  */
 export function sampleTurnSpline(
   cur: { x: number; z: number },
@@ -553,15 +686,15 @@ export function sampleTurnSpline(
   halfWidth: number,
   distAlongIncoming: number,
   lookAheadM: number,
-  swingM = 0,
   radiusM = 0,
+  outOffset = laneOffset,
 ): { x: number; z: number } | null {
   const inDx = tgt.x - cur.x;
   const inDz = tgt.z - cur.z;
-  const inLen = Math.hypot(inDx, inDz);
+  const inLen = flatLength(inDx, inDz);
   const outDx = nxt.x - tgt.x;
   const outDz = nxt.z - tgt.z;
-  const outLen = Math.hypot(outDx, outDz);
+  const outLen = flatLength(outDx, outDz);
   if (inLen < 12 || outLen < 10) return null;
 
   const uix = inDx / inLen;
@@ -574,10 +707,10 @@ export function sampleTurnSpline(
 
   // A circle touching both lanes meets them this far from the corner. Not for turning back: that is done at the end of the road, not before it.
   const round = dot > TURN_ROUND_DOT ? Math.min(18, radiusM * Math.sqrt((1 - dot) / (1 + dot))) : 0;
-  const lead = Math.min(18, inLen * 0.45, Math.max(8.5, halfWidth * 1.15, round));
+  const lead = Math.min(TURN_LEAD_MOST_M, inLen * 0.45, Math.max(8.5, halfWidth * 1.15, round));
   const exit = Math.min(18, outLen * 0.45, Math.max(8.5, halfWidth * 1.15, round));
   const remToJunc = inLen - distAlongIncoming;
-  if (remToJunc > lead + lookAheadM * 0.6) return null;
+  if (remToJunc > lead + lookAheadM * TURN_LOOK_SHARE) return null;
 
   // Incoming & outgoing right-hand perpendicular vectors.
   const rix = -uiz;
@@ -585,11 +718,10 @@ export function sampleTurnSpline(
   const rox = -uoz;
   const roz = uox;
 
-  const swing = uix * uoz - uiz * uox > 0 ? swingM : 0;
-  const p0x = tgt.x - uix * lead + rix * (laneOffset - swing);
-  const p0z = tgt.z - uiz * lead + riz * (laneOffset - swing);
-  const p3x = tgt.x + uox * exit + rox * laneOffset;
-  const p3z = tgt.z + uoz * exit + roz * laneOffset;
+  const p0x = tgt.x - uix * lead + rix * laneOffset;
+  const p0z = tgt.z - uiz * lead + riz * laneOffset;
+  const p3x = tgt.x + uox * exit + rox * outOffset;
+  const p3z = tgt.z + uoz * exit + roz * outOffset;
 
   const handle = Math.min(lead, exit) * 0.62;
   const p1x = p0x + uix * handle;
@@ -630,7 +762,7 @@ export function headOnThreat(
   dodging = false,
 ): { rightM: number } | null {
   if (Math.abs(otherPos.y - (self.y ?? 0)) > 2.5) return null;
-  const speed = Math.hypot(otherVel.x, otherVel.z);
+  const speed = flatLength(otherVel.x, otherVel.z);
   if (speed < 6.5) return null;
   const fx = -Math.sin(self.headingRad);
   const fz = -Math.cos(self.headingRad);
@@ -650,44 +782,6 @@ export function headOnThreat(
 }
 
 /**
- * Returns `'ahead'` or `'oncoming'` when the player car is charging rapidly
- * toward a civilian car in its corridor (so it pulls onto the shoulder/apron).
- */
-export function detectPlayerYieldTrigger(
-  self: Readonly<TrafficObstacle>,
-  playerPos: { x: number; y: number; z: number },
-  playerVel: { x: number; z: number },
-  playerFwd: { x: number; z: number },
-): 'ahead' | 'oncoming' | null {
-  if (Math.abs(playerPos.y - (self.y ?? 0)) > 2.8) return null;
-  const pSpeed = Math.hypot(playerVel.x, playerVel.z);
-  if (pSpeed < 8.5) return null;
-
-  const dx = self.x - playerPos.x;
-  const dz = self.z - playerPos.z;
-  const dist = Math.hypot(dx, dz);
-  if (dist < 2.5 || dist > 36) return null;
-
-  // Player must actually be driving toward this car.
-  const pvDot = (playerVel.x * dx + playerVel.z * dz) / (pSpeed * dist);
-  if (pvDot < 0.82) return null;
-
-  const pfx = playerFwd.x;
-  const pfz = playerFwd.z;
-  const prx = -pfz;
-  const prz = pfx;
-  const lat = Math.abs(dx * prx + dz * prz);
-  if (lat > 4.2) return null;
-
-  const sfx = -Math.sin(self.headingRad);
-  const sfz = -Math.cos(self.headingRad);
-  const headDot = sfx * pfx + sfz * pfz;
-  if (headDot > 0.55) return 'ahead';
-  if (headDot < -0.55) return 'oncoming';
-  return null;
-}
-
-/**
  * When the player charges fast into an upcoming junction, crossing AI cars
  * either brake short behind the stop line or accelerate cleanly through if
  * already past the point of no return.
@@ -702,12 +796,12 @@ export function detectCrossroadYield(
 ): 'brake' | 'clear' | null {
   if (Math.abs(playerPos.y - (self.y ?? 0)) > 2.8) return null;
   if (distToCentre < 0 || distToCentre > 36) return null;
-  const pSpeed = Math.hypot(playerVel.x, playerVel.z);
+  const pSpeed = flatLength(playerVel.x, playerVel.z);
   if (pSpeed < 10.5) return null;
 
   const pdx = targetNode.x - playerPos.x;
   const pdz = targetNode.z - playerPos.z;
-  const pDist = Math.hypot(pdx, pdz);
+  const pDist = flatLength(pdx, pdz);
   if (pDist < 3 || pDist > 42) return null;
   // Player heading toward the same junction.
   const towardJunc = (playerVel.x * pdx + playerVel.z * pdz) / (pSpeed * pDist);
@@ -727,7 +821,8 @@ export const RESERVATION_TTL_SEC = 2.5;
 
 export interface LaneReservation {
   ownerId: number;
-  axis: SignalAxis;
+  /** The way it runs, or its phase where the junction has a plan: others with the same may go in with it. */
+  axis: SignalAxis | number;
   laneKey: number;
   expiresAt: number;
 }
@@ -759,7 +854,7 @@ export class IntersectionReservationTable {
   }
 
   /** Returns true when no active ticket from another vehicle conflicts on a perpendicular axis. */
-  public canEnter(nodeId: number, ownerId: number, axis: SignalAxis, now: number): boolean {
+  public canEnter(nodeId: number, ownerId: number, axis: SignalAxis | number, now: number): boolean {
     const list = this.byNode.get(nodeId);
     if (!list) return true;
     for (let i = 0; i < list.length; i++) {
@@ -774,7 +869,7 @@ export class IntersectionReservationTable {
   public reserve(
     nodeId: number,
     ownerId: number,
-    axis: SignalAxis,
+    axis: SignalAxis | number,
     laneKey: number,
     now: number,
     ttlSec = RESERVATION_TTL_SEC,
@@ -825,6 +920,26 @@ export class IntersectionReservationTable {
   }
 }
 
+/** The turn a driver at `at` signals on the way to `corner` and from there to `next`: none until it is near. */
+export function turnSignalAhead(
+  at: Readonly<{ x: number; z: number }>,
+  corner: Readonly<{ x: number; z: number }>,
+  next: Readonly<{ x: number; z: number }> | undefined,
+): -1 | 0 | 1 {
+  return next && flatLength(corner.x - at.x, corner.z - at.z) < CAR_LAMPS.signals.aheadM ? turnSignalForAngle(at, corner, next) : 0;
+}
+
+/** Less than this and a race line only bends: cosine of the turn (about 40 degrees). */
+const RIBBON_TURN_COS = 0.77;
+
+/** The turn a driver on a race line signals: where the line leads `aheadM` further on, unless it only bends. */
+export function ribbonTurnSignal(ribbon: TrackRibbon, fromIndex: number): -1 | 0 | 1 {
+  const from = ribbon.samples[fromIndex];
+  const to = ribbon.samples[advanceRibbonIndex(ribbon, fromIndex, CAR_LAMPS.signals.aheadM)];
+  if (!from || !to || from.tx * to.tx + from.tz * to.tz > RIBBON_TURN_COS) return 0;
+  return from.tx * to.tz - from.tz * to.tx >= 0 ? 1 : -1;
+}
+
 /** Returns `-1` (left), `1` (right), or `0` (straight) for the upcoming junction turn. */
 export function turnSignalForAngle(
   cur: { x: number; z: number },
@@ -835,8 +950,8 @@ export function turnSignalForAngle(
   const iz = tgt.z - cur.z;
   const ox = nxt.x - tgt.x;
   const oz = nxt.z - tgt.z;
-  const il = Math.hypot(ix, iz);
-  const ol = Math.hypot(ox, oz);
+  const il = flatLength(ix, iz);
+  const ol = flatLength(ox, oz);
   if (il < 4 || ol < 4) return 0;
   const uix = ix / il;
   const uiz = iz / il;

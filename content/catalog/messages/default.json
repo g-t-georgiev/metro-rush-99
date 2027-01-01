@@ -1,0 +1,19 @@
+{
+  "$schema": "../../schema/message-times.schema.json",
+  "format": "metro-rush/message-times",
+  "version": 1,
+  "id": "default",
+  "repairedSec": 3.5,
+  "classRaceSec": 3.5,
+  "spottedSec": 1.6,
+  "raceOnSec": 2,
+  "courseNewsSec": 1.6,
+  "smallGoalSec": 2.5,
+  "policeRadioSec": 2.5,
+  "policeRadioLines": 2,
+  "radioMarkSec": 7,
+  "stationSec": 3,
+  "stepDoneSec": 8,
+  "runsSentSec": 7,
+  "offlineReadySec": 4
+}

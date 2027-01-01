@@ -1,3 +1,8 @@
+import { cellKey as smallCellKey } from '../engine/cellKey';
+import { flatLength } from '../engine/math';
+import { OpenSquares } from '../engine/openSquares';
+import { SquareLists } from '../engine/squareLists';
+import { CITY_STORE } from './content/cityStore';
 import type { CityRoadNode } from './cityBake';
 
 /*
@@ -27,6 +32,7 @@ export interface RoadPathSpec {
   kind?: 'street' | 'local' | 'freeway';
   /** Traffic drives only from the first point to the last. */
   oneWay?: boolean;
+  name?: string;
 }
 
 /** One stretch of road between two junctions or bends. */
@@ -42,10 +48,14 @@ export interface CityRoadEdge {
   local?: boolean;
   /** Traffic drives only from `a` to `b`. */
   oneWay?: boolean;
+  /** The street it is part of, as in the level (`streetNames.ts` words it). */
+  name?: string;
   /** Number of travel lanes per direction (all of them on a one-way road), derived from width and road class. */
   lanesPerSide?: number;
   /** Canonical right-hand travel lane offset from road centerline (m); one-way traffic also uses the left-hand mirror of it. */
   laneOffsetM?: number;
+  /** The left lane of this one-way road runs into a lane of a road the other way beside it: drivers keep to the right one. */
+  leftIsMet?: true;
   /** Posted cruise speed limit along this edge (m/s). */
   speedLimitMs?: number;
   /** True when entering an arterial junction without signals (yield right-of-way). */
@@ -342,7 +352,7 @@ export function addRoadPaths(nodes: CityRoadNode[], edges: CityRoadEdge[], paths
     const halfWidth = path.widthM * 0.5;
     const freeway = path.kind === 'freeway';
     const local = path.kind === 'local';
-    const oneWay = path.oneWay ? { oneWay: true } : {};
+    const own = { ...(path.oneWay ? { oneWay: true } : {}), ...(path.name ? { name: path.name } : {}) };
     const pts = expandPath(path.points, path.curveRadiusM ?? 0);
     for (let k = 0; k + 1 < pts.length; k++) {
       const [px, pz, py] = pts[k];
@@ -411,7 +421,7 @@ export function addRoadPaths(nodes: CityRoadNode[], edges: CityRoadEdge[], paths
       for (const c of cuts) {
         if (prev >= 0 && c.node !== prev && !nodes[prev].neighbors.includes(c.node)) {
           link(nodes, prev, c.node);
-          newEdge({ a: prev, b: c.node, halfWidth, path: true, freeway, local, ...oneWay });
+          newEdge({ a: prev, b: c.node, halfWidth, path: true, freeway, local, ...own });
         }
         prev = c.node;
       }
@@ -441,14 +451,14 @@ const LANE_EDGE_CLEAR_M = 1.6;
 /** A one-way road at least this wide each side of its centre has two lanes. */
 const TWO_LANE_HALF_M = 4.6;
 
-/** Canonical symmetric key for an undirected road edge `(a, b)`. */
-export function roadEdgeKey(a: number, b: number): string {
-  return a < b ? `${a}:${b}` : `${b}:${a}`;
+/** Canonical symmetric key for an undirected road edge `(a, b)`: a number, as drivers look up roads many times a step. */
+export function roadEdgeKey(a: number, b: number): number {
+  return a < b ? smallCellKey(a, b) : smallCellKey(b, a);
 }
 
 /** Builds a fast O(1) lookup map from undirected edge key to `CityRoadEdge`. */
-export function buildEdgeLookup(edges: readonly CityRoadEdge[] | undefined): Map<string, CityRoadEdge> {
-  const map = new Map<string, CityRoadEdge>();
+export function buildEdgeLookup(edges: readonly CityRoadEdge[] | undefined): Map<number, CityRoadEdge> {
+  const map = new Map<number, CityRoadEdge>();
   if (!edges) return map;
   for (const e of edges) map.set(roadEdgeKey(e.a, e.b), e);
   return map;
@@ -526,7 +536,7 @@ export function distanceToEdge(nodes: readonly CityRoadNode[], e: EdgeBand, x: n
   const lz = B.z - A.z;
   const len2 = lx * lx + lz * lz || 1;
   const t = Math.max(0, Math.min(1, ((x - A.x) * lx + (z - A.z) * lz) / len2));
-  return Math.hypot(A.x + lx * t - x, A.z + lz * t - z);
+  return flatLength(A.x + lx * t - x, A.z + lz * t - z);
 }
 
 /** (dx, dz) in world terms, turned into a junction's own frame (whose roads run along its x and z). */
@@ -561,45 +571,59 @@ export function isWithin(nodes: readonly CityRoadNode[], e: EdgeBand, x: number,
   return !isBeyond(nodes, e, x, z, reachM) && distanceToEdge(nodes, e, x, z) < reachM;
 }
 
-/** Size of an `EdgeIndex` cell, metres. */
+/** Size of the squares in which roads are looked up, metres. */
 const INDEX_CELL_M = 32;
-const indexes = new WeakMap<readonly EdgeBand[], Map<number, EdgeBand[]>>();
 const NONE: readonly never[] = [];
+
+/** A list of roads by square: which ones, as numbers, and the squares asked about of late ready to use. */
+interface RoadsBySquare {
+  /** As the list was when it was sorted. */
+  roads: readonly EdgeBand[];
+  lists: SquareLists;
+  open: OpenSquares<readonly EdgeBand[]>;
+}
+const bySquare = new WeakMap<readonly EdgeBand[], RoadsBySquare>();
 
 function cellKey(ix: number, iz: number): number {
   return (ix + 4096) * 8192 + (iz + 4096);
 }
 
-/**
- * The edges of `edges` whose road could cover (x, z): a grid of buckets built
- * once per list (a city has hundreds of stretches, and every wheel asks).
- */
-export function edgesNear<E extends EdgeBand>(nodes: readonly CityRoadNode[], edges: readonly E[], x: number, z: number): readonly E[] {
-  let index = indexes.get(edges) as Map<number, E[]> | undefined;
-  if (!index) {
-    index = new Map();
-    for (const e of edges) {
+/** Puts every road in the squares its band passes through. */
+function sortBySquare(nodes: readonly CityRoadNode[], edges: readonly EdgeBand[]): RoadsBySquare {
+  const lists = new SquareLists((put) =>
+    edges.forEach((e, i) => {
       const A = nodes[e.a];
       const B = nodes[e.b];
       const r = e.halfWidth + 0.5;
-      const ix0 = Math.floor((Math.min(A.x, B.x) - r) / INDEX_CELL_M);
       const ix1 = Math.floor((Math.max(A.x, B.x) + r) / INDEX_CELL_M);
-      const iz0 = Math.floor((Math.min(A.z, B.z) - r) / INDEX_CELL_M);
       const iz1 = Math.floor((Math.max(A.z, B.z) + r) / INDEX_CELL_M);
-      for (let ix = ix0; ix <= ix1; ix++) {
-        for (let iz = iz0; iz <= iz1; iz++) {
-          // Only the cells the stretch's band actually passes through.
-          const cx = (ix + 0.5) * INDEX_CELL_M;
-          const cz = (iz + 0.5) * INDEX_CELL_M;
-          if (distanceToEdge(nodes, e, cx, cz) > r + INDEX_CELL_M * 0.7072) continue;
-          const key = cellKey(ix, iz);
-          let bucket = index.get(key);
-          if (!bucket) index.set(key, (bucket = []));
-          bucket.push(e);
+      for (let ix = Math.floor((Math.min(A.x, B.x) - r) / INDEX_CELL_M); ix <= ix1; ix++) {
+        for (let iz = Math.floor((Math.min(A.z, B.z) - r) / INDEX_CELL_M); iz <= iz1; iz++) {
+          if (distanceToEdge(nodes, e, (ix + 0.5) * INDEX_CELL_M, (iz + 0.5) * INDEX_CELL_M) <= r + INDEX_CELL_M * 0.7072) put(ix, iz, i);
         }
       }
-    }
-    indexes.set(edges, index);
+    }),
+  );
+  return { roads: edges.slice(), lists, open: new OpenSquares(CITY_STORE.roads.openSquares) };
+}
+
+/**
+ * The edges of `edges` whose road could cover (x, z), in their order there. The
+ * squares are worked out once per list (a city has hundreds of stretches, and
+ * every wheel asks).
+ */
+export function edgesNear<E extends EdgeBand>(nodes: readonly CityRoadNode[], edges: readonly E[], x: number, z: number): readonly E[] {
+  const sorted = bySquare.get(edges);
+  const roads = sorted ?? sortBySquare(nodes, edges);
+  if (!sorted) bySquare.set(edges, roads);
+  const ix = Math.floor(x / INDEX_CELL_M);
+  const iz = Math.floor(z / INDEX_CELL_M);
+  const key = cellKey(ix, iz);
+  let near = roads.open.get(key) as readonly E[] | undefined;
+  if (!near) {
+    const list = roads.lists.of(ix, iz);
+    if (!list) return NONE;
+    roads.open.set(key, (near = Array.from(list, (i) => roads.roads[i] as E)));
   }
-  return index.get(cellKey(Math.floor(x / INDEX_CELL_M), Math.floor(z / INDEX_CELL_M))) ?? NONE;
+  return near;
 }

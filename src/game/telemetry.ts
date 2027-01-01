@@ -1,8 +1,12 @@
+import type { DuelHud, PlayerNearby } from './onlineDuel';
+import type { CarClass } from '@metro/content';
 import { ECSWorld } from '@metro/shared';
 import type { MixerVolumes } from './services/SettingsService';
 import {
   ActiveComponent,
+  HelicopterComponent,
   KinematicBodyComponent,
+  ParkedCarComponent,
   PoliceBrainComponent,
   RivalBrainComponent,
   RoamerBrainComponent,
@@ -35,6 +39,8 @@ import type { StandingRow } from './raceStandings';
 import { SPLASH_MESSAGE } from '@metro/sim/game/river';
 import type { CityRoadGraph } from '@metro/sim/game/cityBake';
 import { GuidedCar, planGuideRoute, RoutePoint } from '@metro/sim/game/roadRoute';
+import type { SignalMode } from './carSignals';
+import type { TouchGas } from '../engine/input';
 import type { WorldSettings } from './services/SettingsService';
 import type { DrivetrainType, VehicleArchetypeId, VehicleArchetypeSpec } from '@metro/sim/game/vehicles';
 
@@ -48,13 +54,29 @@ export interface MinimapPeerPose {
   name: string;
   x: number;
   z: number;
+  /** In the race the player is in. */
+  racing?: boolean;
 }
 
 export interface MinimapAgentMarker {
   x: number;
   z: number;
-  kind: 'traffic' | 'police' | 'rival' | 'roamer' | 'train' | 'tail';
+  kind: 'traffic' | 'police' | 'rival' | 'roamer' | 'train' | 'tail' | 'helicopter';
   chasing?: boolean;
+  /** In the race the player is in. */
+  racing?: boolean;
+  /** A street racer in a race with other street racers. */
+  racesOthers?: boolean;
+}
+
+const RACING = { racing: true } as const;
+
+/** Whom the player races right now. */
+export interface RaceInProgress {
+  /** An event that AI rivals race in, for which class of cars (none: all of them), and how many if the player chose that. */
+  rivals?: { carClass?: CarClass; opponents?: number } | null;
+  /** The players in the online race, by peer id. */
+  peers?: ReadonlySet<string>;
 }
 
 export interface ReplayCarSummary {
@@ -99,14 +121,20 @@ export interface TelemetrySnapshot {
   cameraMode: CameraMode;
   wideFov: boolean;
   rearViewMirror: boolean;
+  signalMode: SignalMode;
+  touchGas: TouchGas;
+  vibration: boolean;
   retroMode: boolean;
   fogEnabled: boolean;
   graphicsQuality: GraphicsQuality;
+  sharpness: WorldSettings['sharpness'];
   /** Mixer volumes, 0..1 per channel. */
   volumes: MixerVolumes;
   /** Radio station id, or `off`. */
   radioStation: string;
   policeRadio: boolean;
+  spottedSiren: boolean;
+  frameReadout: boolean;
   headlightsMode: 'auto' | 'on' | 'off';
   timeOfDay: TimeOfDay;
   weather: WeatherMode;
@@ -136,6 +164,12 @@ export interface TelemetrySnapshot {
   aiMarkers: MinimapAgentMarker[];
   bubbleTrafficCount: number;
   roamers: RoamerTelemetrySummary;
+  /** The race with another player, from the question to its result. */
+  duel: DuelHud | null;
+  /** Another player who can be asked for a race now. */
+  playerNearby: PlayerNearby | null;
+  /** The finish of a race met on the road, against a street racer or another player. */
+  streetFinish: { x: number; z: number } | null;
   mission: MissionHudState;
   gpsPath: RoutePoint[];
   /** The places in a race against others, first to last; null outside one. */
@@ -161,12 +195,8 @@ export interface TelemetrySnapshot {
   replaySpeed: number;
   replayCameraMode: ReplayCameraMode;
   replayDirectorShot: ReplayShotKind;
-  replayDirectorCaption: string;
   replayFocusSlot: number;
   replayFocusName: string;
-  replayCarCount: number;
-  replayEventCount: number;
-  replayMemoryKb: number;
   replayCars: readonly ReplayCarSummary[];
 }
 
@@ -236,6 +266,7 @@ export function computeGearAndRpm(vehicle: GearboxView, throttle: number): GearR
 export function collectMinimapMarkers(
   ecs: ECSWorld,
   trainPose: { x: number; z: number },
+  race: Readonly<RaceInProgress> = {},
 ): { remotePeers: MinimapPeerPose[]; aiMarkers: MinimapAgentMarker[] } {
   const remotePeers: MinimapPeerPose[] = [];
   const remoteEntities = ecs.query(RemoteVehicleComponent, TransformComponent);
@@ -243,7 +274,7 @@ export function collectMinimapMarkers(
     const remote = ecs.requireComponent(remoteEntities[i], RemoteVehicleComponent);
     if (!remote.ghost && (remote.outOfBubble || remote.ghostAlpha <= 0.03)) continue;
     const tf = ecs.requireComponent(remoteEntities[i], TransformComponent);
-    remotePeers.push({ peerId: remote.peerId, name: remote.name, x: tf.position.x, z: tf.position.z });
+    remotePeers.push({ peerId: remote.peerId, name: remote.name, x: tf.position.x, z: tf.position.z, ...(!remote.ghost && race.peers?.has(remote.peerId) ? RACING : {}) });
   }
 
   const aiMarkers: MinimapAgentMarker[] = [{ x: trainPose.x, z: trainPose.z, kind: 'train' }];
@@ -258,14 +289,20 @@ export function collectMinimapMarkers(
       if (cop.wrecked) continue;
       aiMarkers.push({ x: position.x, z: position.z, kind: 'police', chasing: cop.chasing });
     } else if (ecs.hasComponent(id, RivalBrainComponent)) {
-      aiMarkers.push({ x: position.x, z: position.z, kind: 'rival' });
+      const racing = !!race.rivals && ecs.requireComponent(id, RivalBrainComponent).racesIn(race.rivals.carClass, race.rivals.opponents);
+      aiMarkers.push({ x: position.x, z: position.z, kind: 'rival', ...(racing ? RACING : {}) });
     } else if (ecs.hasComponent(id, RoamerBrainComponent)) {
-      aiMarkers.push({ x: position.x, z: position.z, kind: 'roamer' });
+      const racer = ecs.requireComponent(id, RoamerBrainComponent);
+      aiMarkers.push({ x: position.x, z: position.z, kind: 'roamer', ...(racer.challenged ? RACING : racer.race === 'race' ? { racesOthers: true } : {}) });
     } else if (ecs.hasComponent(id, TailTargetComponent)) {
       aiMarkers.push({ x: position.x, z: position.z, kind: 'tail' });
-    } else if (ecs.hasComponent(id, TrafficBrainComponent)) {
+    } else if (ecs.hasComponent(id, TrafficBrainComponent) && !ecs.getComponent(id, ParkedCarComponent)?.parked) {
       aiMarkers.push({ x: position.x, z: position.z, kind: 'traffic' });
     }
+  }
+  for (const id of ecs.query(HelicopterComponent, ActiveComponent)) {
+    const { x, z } = ecs.requireComponent(id, HelicopterComponent);
+    if (ecs.requireComponent(id, ActiveComponent).active) aiMarkers.push({ x, z, kind: 'helicopter' });
   }
   return { remotePeers, aiMarkers };
 }
@@ -313,6 +350,11 @@ export interface TelemetrySources {
   fastTravelProgress?: number;
   carSwapping?: boolean;
   roamers?: RoamerTelemetrySummary;
+  duel?: DuelHud | null;
+  /** The finish of a race with another player. */
+  duelFinish?: { x: number; z: number } | null;
+  playerNearby?: PlayerNearby | null;
+  race?: RaceInProgress;
   replayAvailable?: boolean;
   replayActive?: boolean;
   replayPlaying?: boolean;
@@ -321,12 +363,8 @@ export interface TelemetrySources {
   replaySpeed?: number;
   replayCameraMode?: ReplayCameraMode;
   replayDirectorShot?: ReplayShotKind;
-  replayDirectorCaption?: string;
   replayFocusSlot?: number;
   replayFocusName?: string;
-  replayCarCount?: number;
-  replayEventCount?: number;
-  replayMemoryKb?: number;
   replayCars?: readonly ReplayCarSummary[];
 }
 
@@ -366,14 +404,14 @@ export function buildTelemetry(src: TelemetrySources): TelemetrySnapshot {
   const { vehicle, spec, settings } = src;
   const speedMs = Math.abs(vehicle.forwardSpeedMs);
   quat.getForward(tmpForward, vehicle.rotation);
-  const { remotePeers, aiMarkers } = collectMinimapMarkers(src.ecs, src.city.trainPose);
+  const { remotePeers, aiMarkers } = collectMinimapMarkers(src.ecs, src.city.trainPose, src.race);
   const missionHud = src.missions.getHudState(vehicle.position, tmpForward);
+  const challenge = src.roamers?.challenge;
+  const streetFinish = src.duelFinish ?? (challenge?.status === 'active' ? { x: challenge.finishX, z: challenge.finishZ } : null);
   const gpsTarget =
     missionHud.targetPosition && missionHud.status === 'active'
       ? missionHud.targetPosition
-      : src.roamers?.challenge?.status === 'active'
-        ? { x: src.roamers.challenge.finishX, z: src.roamers.challenge.finishZ }
-        : null;
+      : streetFinish;
 
   return {
     speedKmh: Math.round(speedMs * 3.6),
@@ -417,12 +455,18 @@ export function buildTelemetry(src: TelemetrySources): TelemetrySnapshot {
     cameraMode: settings.cameraMode,
     wideFov: settings.wideFov,
     rearViewMirror: settings.rearViewMirror,
+    signalMode: settings.signalMode,
+    touchGas: settings.touchGas,
+    vibration: settings.vibration,
     retroMode: settings.retroMode,
     fogEnabled: settings.fogEnabled,
     graphicsQuality: settings.graphicsQuality,
+    sharpness: settings.sharpness,
     volumes: settings.volumes,
     radioStation: settings.radioStation,
     policeRadio: settings.policeRadio,
+    spottedSiren: settings.spottedSiren,
+    frameReadout: settings.frameReadout,
     headlightsMode: settings.headlightsMode,
     timeOfDay: settings.timeOfDay,
     weather: settings.weather,
@@ -447,6 +491,9 @@ export function buildTelemetry(src: TelemetrySources): TelemetrySnapshot {
     remotePeers,
     aiMarkers,
     bubbleTrafficCount: aiMarkers.filter((m) => m.kind === 'traffic').length,
+    duel: src.duel ?? null,
+    playerNearby: src.playerNearby ?? null,
+    streetFinish,
     roamers: src.roamers ?? {
       activeCount: 0,
       promotedCount: 0,
@@ -488,12 +535,8 @@ export function buildTelemetry(src: TelemetrySources): TelemetrySnapshot {
     replaySpeed: src.replaySpeed ?? 1,
     replayCameraMode: src.replayCameraMode ?? 'auto',
     replayDirectorShot: src.replayDirectorShot ?? 'trackside',
-    replayDirectorCaption: src.replayDirectorCaption ?? 'Trackside Telephoto',
     replayFocusSlot: src.replayFocusSlot ?? 0,
     replayFocusName: src.replayFocusName ?? spec.name,
-    replayCarCount: src.replayCarCount ?? 1,
-    replayEventCount: src.replayEventCount ?? 0,
-    replayMemoryKb: src.replayMemoryKb ?? 0,
     replayCars: src.replayCars ?? [],
   };
 }

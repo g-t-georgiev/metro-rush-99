@@ -6,6 +6,7 @@
   "name": "Old Midtown",
   "theme": "metro-1999",
   "seed": 1999,
+  "farLights": false,
   "bounds": {
     "halfExtent": 320
   },

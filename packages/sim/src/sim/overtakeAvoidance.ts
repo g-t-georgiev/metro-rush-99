@@ -1,4 +1,6 @@
 import { clamp } from '../engine/math';
+import { SLIPSTREAM } from '../game/content/slipstream';
+import { pullAt } from '../game/slipstream';
 import { CORRIDOR_LANE_FRACTIONS, corridorFractionToOffset, TrackRibbonSample } from './racingLine';
 
 /**
@@ -15,6 +17,8 @@ export interface DynamicObstacle {
   vz: number;
   radius: number;
   headingRad: number;
+  /** In a race as well (see `MovingCar`). */
+  racing?: boolean;
 }
 
 export interface OvertakeEvalInput {
@@ -37,6 +41,14 @@ export interface OvertakeEvalInput {
   aggression: number;
   /** Dynamic cars (rivals, player, traffic, police) to scan. */
   obstacles: readonly Readonly<DynamicObstacle>[];
+  /** Times the room they leave another car, behind it and beside it (1 if left out). */
+  room?: number;
+  /** How far over they go to close the inside of a bend, 0..1; by their aggression if left out. */
+  defends?: number;
+  /** How fast it moves over, m/s; by its aggression if left out. */
+  sideMs?: number;
+  /** Its place on the road is settled, as beside a car that stands there: it neither pulls out nor defends. */
+  settled?: boolean;
   dt: number;
 }
 
@@ -51,15 +63,18 @@ export interface OvertakeDecision {
   drafting: boolean;
   /** True while subtly holding the inside apex line to defend against a trailing car. */
   defending: boolean;
-  /** Aero speed/accel boost factor (>= 1.0 while drafting cleanly behind a moving car). */
+  /** Times as fast it may count on going behind a moving car; the pull itself comes from `SlipstreamSystem`. */
   draftBoost: number;
 }
 
 const VEHICLE_MARGIN_M = 1.65;
-const CORRIDOR_CLEARANCE_HALF_M = 2.65;
+/** Two cars side by side, middle to middle, and the air between them. */
+const SIDE_BY_SIDE_M = 1.9;
+const SIDE_AIR_M = 0.75;
 const LEVEL_HEIGHT_DIFF_M = 2.5;
 const MIN_GAP_M = 7.5;
 const DRAFT_MIN_SPEED_MS = 11.5;
+const CAR_LENGTH_M = 4.4;
 /** A car ahead slower than this is parked, and is passed at walking pace or a little more. */
 const PARKED_MS = 1;
 const SQUEEZE_PAST_MS = 5;
@@ -69,6 +84,9 @@ export function evaluateRibbonOvertake(input: OvertakeEvalInput): OvertakeDecisi
   const minOff = -Math.max(0.25, sample.leftBoundM - VEHICLE_MARGIN_M);
   const maxOff = Math.max(0.25, sample.rightBoundM - VEHICLE_MARGIN_M);
   const selfSpeed = Math.hypot(input.vx, input.vz);
+  const room = input.room ?? 1;
+  const defends = input.defends ?? clamp(0.65 * input.aggression, 0.35, 0.85);
+  const minGapM = MIN_GAP_M * room;
   const lookAheadM = 16 + selfSpeed * 1.45;
   let preferred = clamp(input.preferredOffsetM, minOff, maxOff);
 
@@ -96,14 +114,14 @@ export function evaluateRibbonOvertake(input: OvertakeEvalInput): OvertakeDecisi
     }
   }
   const curv = sample.curvatureSigned;
-  if (trailingThreat && Math.abs(curv) > 0.006) {
+  if (!input.settled && trailingThreat && defends > 0 && Math.abs(curv) > 0.006) {
     const insideSign = curv >= 0 ? 1 : -1;
     const insideOff = clamp(
       corridorFractionToOffset(sample, insideSign * 0.42, VEHICLE_MARGIN_M),
       minOff,
       maxOff,
     );
-    preferred = lerpSafe(preferred, insideOff, clamp(0.65 * input.aggression, 0.35, 0.85));
+    preferred = lerpSafe(preferred, insideOff, defends);
     defending = true;
   }
 
@@ -132,7 +150,7 @@ export function evaluateRibbonOvertake(input: OvertakeEvalInput): OvertakeDecisi
       const relX = o.x + o.vx * 0.45 - sample.cx;
       const relZ = o.z + o.vz * 0.45 - sample.cz;
       const obsOffset = relX * nx + relZ * nz;
-      const clearance = CORRIDOR_CLEARANCE_HALF_M + Math.max(0, o.radius - 1.5);
+      const clearance = SIDE_BY_SIDE_M + SIDE_AIR_M * room + Math.max(0, o.radius - 1.5);
 
       if (Math.abs(obsOffset - candOffset) < clearance) {
         if (along < 0 && closing <= 0) continue; // already beside/behind and pulling away
@@ -158,7 +176,7 @@ export function evaluateRibbonOvertake(input: OvertakeEvalInput): OvertakeDecisi
   let draftBoost = 1.0;
   let targetSpeedMs = input.targetSpeedMs;
 
-  if (checkOffset.blocked && (checkOffset.blockerSpeed < input.targetSpeedMs - 0.8 || checkOffset.minAlong < 15)) {
+  if (!input.settled && checkOffset.blocked && (checkOffset.blockerSpeed < input.targetSpeedMs - 0.8 || checkOffset.minAlong < 2 * minGapM)) {
     // Multi-car overtake scoring across every lateral corridor on the ribbon.
     let bestCandidate = preferred;
     let bestScore = -Infinity;
@@ -198,23 +216,22 @@ export function evaluateRibbonOvertake(input: OvertakeEvalInput): OvertakeDecisi
       // All corridors congested: follow the best scored lane safely and engage slipstream drafting.
       targetOffset = bestCandidate;
       const along = checkOffset.minAlong;
-      if (along < MIN_GAP_M + 12) {
-        const gapFrac = clamp((along - MIN_GAP_M) / 14, 0, 1);
+      if (along < minGapM + 12) {
+        const gapFrac = clamp((along - minGapM) / 14, 0, 1);
         const follow = lerpSafe(checkOffset.blockerSpeed * 0.9, checkOffset.blockerSpeed + 1.5, gapFrac);
         // Behind a parked car (a racer who has finished, say) waiting would last for ever: edge past it.
         targetSpeedMs = Math.min(targetSpeedMs, checkOffset.blockerSpeed < PARKED_MS ? Math.max(follow, SQUEEZE_PAST_MS) : follow);
       }
       if (checkOffset.blockerSpeed >= DRAFT_MIN_SPEED_MS && along >= 4 && along <= 30) {
         drafting = true;
-        // Stronger aero pocket boost in the 8–18 m sweet spot, tapering smoothly toward 30 m.
-        const pocketFactor = clamp(1 - Math.max(0, along - 14) / 18, 0.35, 1.0);
-        draftBoost = 1.0 + clamp(0.075 * input.aggression * pocketFactor, 0.03, 0.095);
+        // What the pull there will add (SlipstreamSystem gives it), counted from the other car's tail.
+        draftBoost = 1 + SLIPSTREAM.topSpeed * pullAt(along - CAR_LENGTH_M, SLIPSTREAM.pocket);
         targetSpeedMs = Math.min(targetSpeedMs * draftBoost, checkOffset.blockerSpeed + 3.0);
       }
     }
   }
 
-  const blendRate = (overtaking ? 5.2 : defending ? 3.8 : 3.2) * clamp(input.aggression, 0.65, 1.3);
+  const blendRate = input.sideMs ?? (overtaking ? 5.2 : defending ? 3.8 : 3.2) * clamp(input.aggression, 0.65, 1.3);
   const maxStep = blendRate * input.dt;
   const diff = clamp(targetOffset - input.currentOffsetM, -maxStep, maxStep);
   const lateralOffsetM = clamp(input.currentOffsetM + diff, minOff, maxOff);

@@ -1,21 +1,9 @@
-import { useEffect, useState } from 'react';
-import { useGameEventListener } from '../../hooks';
-import type { GameEventMap } from '../../game/events/gameEvents';
-
-/** How long the notice shows, ms. */
-const SHOW_MS = 3500;
+import { MESSAGE_TIMES } from '../../game/content/messageTimes';
+import { useNotice } from './useNotice';
 
 /** Says so when a class race puts the player in a car of its class. */
 export function ClassRaceNotice() {
-  const [swap, setSwap] = useState<GameEventMap['CAR_SWAPPED'] | null>(null);
-  useGameEventListener('CAR_SWAPPED', setSwap);
-
-  useEffect(() => {
-    if (!swap) return;
-    const timer = setTimeout(() => setSwap(null), SHOW_MS);
-    return () => clearTimeout(timer);
-  }, [swap]);
-
+  const [swap] = useNotice('CAR_SWAPPED', MESSAGE_TIMES.classRaceSec);
   if (!swap) return null;
   return (
     <div role="status" className="hud-text text-center text-[1em]">

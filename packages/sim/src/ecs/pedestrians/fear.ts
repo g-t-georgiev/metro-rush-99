@@ -1,4 +1,5 @@
 import type { ECSWorld } from '@metro/shared';
+import { flatLength } from '../../engine/math';
 import { PEOPLE_TUNING } from '../../game/content/peopleTuning';
 import { NearbyIndex } from '../../game/nearbyIndex';
 import type { PedestrianBrainComponent, PlayerVehicleComponent } from '../components';
@@ -34,7 +35,7 @@ export class PedestrianFear {
     // One up on a freeway is not theirs to mind.
     if (y > 3) return;
     for (const ped of peds) {
-      if (ped.fear >= FEAR.crash || Math.hypot(ped.position.x - x, ped.position.z - z) > FEAR.crashRangeM) continue;
+      if (ped.fear >= FEAR.crash || flatLength(ped.position.x - x, ped.position.z - z) > FEAR.crashRangeM) continue;
       ped.fear = FEAR.crash;
       ped.scare.x = x;
       ped.scare.z = z;
@@ -53,7 +54,7 @@ export class PedestrianFear {
     for (const ped of peds) {
       for (const from of this.afraid.near(ped.position.x, ped.position.z)) {
         const caught = from.fear * FEAR.spreadShare;
-        if (from === ped || caught <= ped.fear || Math.hypot(from.position.x - ped.position.x, from.position.z - ped.position.z) > FEAR.spreadM) continue;
+        if (from === ped || caught <= ped.fear || flatLength(from.position.x - ped.position.x, from.position.z - ped.position.z) > FEAR.spreadM) continue;
         ped.fear = caught;
         ped.scare.x = from.scare.x;
         ped.scare.z = from.scare.z;

@@ -27,7 +27,7 @@ if (!parsed.ok) throw new Error(parsed.errors.join('\n'));
 const bake = bakeLevel(parsed.value as Level, GAME_CONTENT);
 const city = createCitySim(bake);
 const nodes = bake.roadGraph.nodes;
-const buildings = bake.baseColliders.filter((c) => c.kind === 'box' && c.max.y > 1);
+const buildings = bake.walls.list().filter((c) => c.kind === 'box' && c.max.y > 1);
 const limit = (doc.bounds?.halfExtent ?? 1100) - 90;
 const r1 = (v: number) => Math.round(v * 10) / 10;
 const r4 = (v: number) => Math.round(v * 10000) / 10000;
@@ -312,7 +312,8 @@ const crowds = crowdSpots.map((s, i) => ({ at: [r1(s.x), r1(s.z)], radius: 6, co
 const population = {
   traffic: { ...midtown.population.traffic, count: 76 },
   police: { count: 8, prefab: 'interceptor_gt' },
-  rivals: midtown.population.rivals.filter((r: { class?: string }) => !r.class),
+  // The last two join only where the player asks for more opponents: no race here is for their class.
+  rivals: midtown.population.rivals.filter((r: { name: string; class?: string }) => !r.class || ['Strata Noir', 'Rumbler Blaze'].includes(r.name)),
   pedestrians: { count: 140, crossers: 28, pool: midtown.population.pedestrians.pool, paths, crowds },
 };
 

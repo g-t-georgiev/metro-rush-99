@@ -17,12 +17,14 @@
   },
   "lane": {
     "returnMs": 8,
-    "returnAimM": 8
+    "returnAimM": 8,
+    "noseM": 1.2
   },
   "gap": {
     "lookAheadM": 22,
     "queueM": 9,
-    "tailM": 1.5
+    "tailM": 1.5,
+    "playerM": 2.4
   },
   "swerve": {
     "afterPlayerSec": 1.5,
@@ -30,7 +32,14 @@
     "afterTrafficSec": 5,
     "durationSec": 3.2,
     "speedFactor": 0.5,
-    "offsetM": 8.4
+    "offsetM": 8.4,
+    "sideM": 0.5,
+    "curbM": 0.4,
+    "backM": 6,
+    "backMs": 2.5,
+    "fedUpSec": 10,
+    "aheadSec": 2.5,
+    "aheadM": 32
   },
   "honk": {
     "pitch": 1,
@@ -38,6 +47,7 @@
   },
   "routing": {
     "overKerbCost": 4,
+    "railCost": 40,
     "turnBackCost": 8
   }
 }

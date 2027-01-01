@@ -1,0 +1,201 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "format": {
+      "type": "string",
+      "const": "metro-rush/race-choices"
+    },
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+    },
+    "laps": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 20
+      },
+      "description": "laps offered on a circuit, besides its own number"
+    },
+    "opponents": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 7
+      },
+      "description": "opponents offered, besides the usual number, as far as the city has drivers"
+    },
+    "practice": {
+      "type": "object",
+      "properties": {
+        "traffic": {
+          "type": "boolean",
+          "description": "true: the streets are as busy as in the race; false: empty"
+        },
+        "police": {
+          "type": "boolean",
+          "description": "true: the police are as in the race, though an arrest ends nothing; false: they mind nothing"
+        }
+      },
+      "required": [
+        "traffic",
+        "police"
+      ],
+      "additionalProperties": false,
+      "description": "a race driven alone to learn the way"
+    },
+    "own": {
+      "type": "object",
+      "properties": {
+        "stops": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 30,
+          "description": "start, checkpoints and finish together, at most"
+        },
+        "snapM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "a tap on the map means the nearest junction, no further off than this, m"
+        },
+        "apartM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "from one stop to the next at least this, as the crow flies, m"
+        },
+        "mostM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "no longer than this over all laps, m"
+        },
+        "laps": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20,
+          "description": "laps of a loop before the player chooses"
+        },
+        "kept": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200,
+          "description": "races kept for each city"
+        },
+        "aroundBlock": {
+          "type": "object",
+          "properties": {
+            "times": {
+              "type": "number",
+              "minimum": 1,
+              "description": "at most this many times as long as the way back,"
+            },
+            "moreM": {
+              "type": "number",
+              "minimum": 0,
+              "description": "or this much longer, m"
+            }
+          },
+          "required": [
+            "times",
+            "moreM"
+          ],
+          "additionalProperties": false,
+          "description": "from a checkpoint the race goes on round the block, not back the way it came, if that is no longer than this"
+        },
+        "grid": {
+          "type": "object",
+          "properties": {
+            "behindM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "straight road behind the first car, for the others, m"
+            },
+            "aheadM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "and ahead of it, m"
+            },
+            "withinM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "all of it no further than this from the start, along the road, m"
+            },
+            "roadM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "and the road at least this wide, m"
+            }
+          },
+          "required": [
+            "behindM",
+            "aheadM",
+            "withinM",
+            "roadM"
+          ],
+          "additionalProperties": false,
+          "description": "where the cars line up"
+        }
+      },
+      "required": [
+        "stops",
+        "snapM",
+        "apartM",
+        "mostM",
+        "laps",
+        "kept",
+        "aroundBlock",
+        "grid"
+      ],
+      "additionalProperties": false,
+      "description": "races the player draws on the map"
+    },
+    "weatherGrip": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "enum": [
+          "clear",
+          "cloudy",
+          "rain",
+          "snow"
+        ]
+      },
+      "additionalProperties": {
+        "type": "number",
+        "minimum": 0.35,
+        "maximum": 1
+      },
+      "required": [
+        "clear",
+        "cloudy",
+        "rain",
+        "snow"
+      ],
+      "description": "how much of their grip tires keep in each weather"
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "id",
+    "laps",
+    "opponents",
+    "practice",
+    "own",
+    "weatherGrip"
+  ],
+  "additionalProperties": false,
+  "title": "metro-rush/race-choices"
+}

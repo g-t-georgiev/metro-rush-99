@@ -37,11 +37,18 @@ export const SoundCue = {
   TyreRoll: 'tyre-roll',
   TyreDirt: 'tyre-dirt',
   TyreWade: 'tyre-wade',
+  Nitro: 'nitro',
+  NitroStart: 'nitro-start',
+  NitroEnd: 'nitro-end',
+  Slipstream: 'slipstream',
   RadioTune: 'radio-tune',
   PoliceRadio: 'police-radio',
+  Spotted: 'spotted',
+  RaceOn: 'race-on',
   Horn: 'horn',
   Checkpoint: 'checkpoint',
   Finish: 'finish',
+  Missed: 'missed',
 } as const;
 export type SoundCue = (typeof SoundCue)[keyof typeof SoundCue];
 
@@ -50,11 +57,11 @@ export type SoundResolver = (cue: string) => SoundDefinition | undefined;
 
 /** The mixer's channels: the master plus one per bus (roadmap 4.5). */
 export type MixerChannel = 'master' | SoundBus;
-export const MIXER_CHANNELS: readonly MixerChannel[] = ['master', 'engines', 'sfx', 'sirens', 'ui', 'music'];
+export const MIXER_CHANNELS: readonly MixerChannel[] = ['master', 'engines', 'sfx', 'sirens', 'ui', 'music', 'voice'];
 
 /** Master output level at a master volume of 1. */
 const MASTER_GAIN = 0.28;
-const BUSES: readonly SoundBus[] = ['engines', 'sfx', 'sirens', 'ui', 'music'];
+const BUSES: readonly SoundBus[] = ['engines', 'sfx', 'sirens', 'ui', 'music', 'voice'];
 /** Impacts above this intensity (0..1) crunch metal instead of thudding. */
 const HEAVY_IMPACT = 0.38;
 
@@ -70,6 +77,10 @@ export interface DriveSound {
   throttle: number;
   /** m/s, unsigned. */
   speedMs: number;
+  /** Nitro is burning; left out when nobody drives, which ends it without a sound. */
+  nitro?: boolean;
+  /** How much a car ahead pulls it along, 0..1. */
+  tow?: number;
   /** Sliding sideways (drift, handbrake). */
   skidding: boolean;
   surface: TyreSurface;
@@ -131,6 +142,12 @@ export interface AudioEngineOptions extends SoundPlayerOptions {
   createContext?: () => AudioContext | null;
   /** Enables or forces the Phase 8 Web Audio DSP graph when supported (default: auto-detect context nodes). */
   enableDynamicDsp?: boolean;
+  /** How much sound the browser keeps ready, s; left out: the least it can do. */
+  bufferSec?: number;
+  /** How far ahead the radio plans its notes, s. */
+  musicAheadSec?: number;
+  /** The echo between walls; left out: the usual one, all the time. */
+  hall?: { sec: number; from: number };
 }
 
 export interface AudioDspSnapshot {
@@ -173,6 +190,9 @@ export class AudioEngine {
   private screech: SoundHandle | null = null;
   private scuff: SoundHandle | null = null;
   private roll: SoundHandle | null = null;
+  private nitro: SoundHandle | null = null;
+  private nitroOn = false;
+  private wind: SoundHandle | null = null;
   private dirt: SoundHandle | null = null;
   private wade: SoundHandle | null = null;
   private readonly emitters = new Map<string | number, LiveEmitter>();
@@ -182,6 +202,7 @@ export class AudioEngine {
   private readonly busVolumes = new Map<SoundBus, number>();
   private station: StationDefinition | null = null;
   private musicIntensity = 0;
+  private musicShare = 1;
   private initialized = false;
   private kerbCooldown = 0;
   private kerbLeftCooldown = 0;
@@ -216,7 +237,7 @@ export class AudioEngine {
       return;
     }
     try {
-      const ctx = (this.options.createContext ?? defaultContext)();
+      const ctx = (this.options.createContext ?? (() => defaultContext(this.options.bufferSec)))();
       if (!ctx) return;
       this.ctx = ctx;
 
@@ -226,7 +247,7 @@ export class AudioEngine {
       this.masterGain = master;
       for (const bus of BUSES) {
         const g = ctx.createGain();
-        g.gain.value = this.busVolumes.get(bus) ?? 1;
+        g.gain.value = this.busLevel(bus);
         g.connect(master);
         this.buses.set(bus, g);
       }
@@ -241,7 +262,9 @@ export class AudioEngine {
       this.roll = this.startLoop(SoundCue.TyreRoll, { params: { speed: 0, level: 0 } });
       this.dirt = this.startLoop(SoundCue.TyreDirt, { params: { speed: 0, level: 0 } });
       this.wade = this.startLoop(SoundCue.TyreWade, { params: { speed: 0, level: 0 } });
-      this.music = new MusicPlayer(ctx, this.buses.get('music') ?? master, this.options.random);
+      this.nitro = this.startLoop(SoundCue.Nitro, { params: { level: 0 } });
+      this.wind = this.startLoop(SoundCue.Slipstream, { params: { level: 0 } });
+      this.music = new MusicPlayer(ctx, this.buses.get('music') ?? master, this.options.random, this.options.musicAheadSec);
       this.music.setStation(this.station);
       this.music.setIntensity(this.musicIntensity);
       if (this.options.enableDynamicDsp === true || (this.options.enableDynamicDsp !== false && hasFullWebAudioDsp(ctx))) {
@@ -250,6 +273,7 @@ export class AudioEngine {
           this.buses.get('engines') ?? master,
           this.buses.get('sfx') ?? master,
           this.options.random,
+          this.options,
         );
       }
       this.initialized = true;
@@ -273,7 +297,18 @@ export class AudioEngine {
     }
     this.busVolumes.set(channel, v);
     const g = this.buses.get(channel);
-    if (g && this.ctx) g.gain.setTargetAtTime(v, this.ctx.currentTime, 0.04);
+    if (g && this.ctx) g.gain.setTargetAtTime(this.busLevel(channel), this.ctx.currentTime, 0.04);
+  }
+
+  private busLevel(bus: SoundBus): number {
+    return (this.busVolumes.get(bus) ?? 1) * (bus === 'music' ? this.musicShare : 1);
+  }
+
+  /** The radio at this share of its volume, to let a voice through; 1 for all of it. */
+  public setMusicShare(share: number): void {
+    this.musicShare = clamp(share, 0, 1);
+    const g = this.buses.get('music');
+    if (g && this.ctx) g.gain.setTargetAtTime(this.busLevel('music'), this.ctx.currentTime, 0.12);
   }
 
   /** Where the player hears from (the camera) and which way it faces. */
@@ -313,6 +348,12 @@ export class AudioEngine {
     return sound ? this.player.play(sound, options) : null;
   }
 
+  /** Sets the mixer to the last `update`; once a picture, as steps that run in one moment are never heard apart. */
+  public applyMix(): void {
+    const s = this.lastDspSnapshot;
+    if (s) this.dynamicGraph?.update(s.mix, s.perspective, s.acoustics, s.wheelMix);
+  }
+
   /** Feeds the player's car into its loops; call every step. */
   public update(drive: DriveSound): void {
     if (!this.initialized) return;
@@ -329,16 +370,26 @@ export class AudioEngine {
     this.engine?.setParam('rpm', drive.rpm);
     this.engine?.setParam('throttle', drive.throttle);
 
+    this.burnNitro(drive.nitro);
+    this.wind?.setParam('level', drive.tow ?? 0);
+    this.wind?.heardAt(drive.tow ?? 0);
+
     const levels = surfaceAudioMix(drive);
     const speed = drive.speedMs;
     this.screech?.setParam('level', levels.screech);
+    this.screech?.heardAt(levels.screech);
     this.scuff?.setParam('level', levels.scuff);
+    this.scuff?.heardAt(levels.scuff);
     this.roll?.setParam('speed', speed);
-    this.roll?.setParam('level', Math.max(levels.roll, levels.kerbThump * 0.9));
+    const roll = Math.max(levels.roll, levels.kerbThump * 0.9);
+    this.roll?.setParam('level', roll);
+    this.roll?.heardAt(roll);
     this.dirt?.setParam('speed', speed);
     this.dirt?.setParam('level', levels.dirt);
+    this.dirt?.heardAt(levels.dirt);
     this.wade?.setParam('speed', speed);
     this.wade?.setParam('level', levels.wade);
+    this.wade?.heardAt(levels.wade);
 
     const now = this.ctx?.currentTime ?? 0;
     const dt = drive.dt ?? 1 / 60;
@@ -377,7 +428,6 @@ export class AudioEngine {
       wheelMix.panBias = 0;
     }
 
-    this.dynamicGraph?.update(mix, perspective, acoustics, wheelMix);
     this.lastDspSnapshot = {
       mix,
       perspective,
@@ -448,13 +498,24 @@ export class AudioEngine {
     this.music?.update();
   }
 
+  /** A kick as it lights, a roar while it burns, a puff as it goes out. */
+  private burnNitro(on: boolean | undefined): void {
+    if (on && !this.nitroOn) this.playCue(SoundCue.NitroStart);
+    else if (on === false && this.nitroOn) this.playCue(SoundCue.NitroEnd);
+    this.nitroOn = !!on;
+    this.nitro?.setParam('level', on ? 1 : 0);
+    this.nitro?.heardAt(on ? 1 : 0);
+  }
+
   /**
    * Places this step's world loops. A key seen for the first time starts its
-   * sound, one seen before moves, and one missing this step stops.
+   * sound, one seen before moves, and one missing this step stops. Only one
+   * starts a call, as each takes a moment to build; the others follow.
    */
   public updateEmitters(emitters: readonly SoundEmitter[]): void {
     if (!this.initialized) return;
     for (const live of this.emitters.values()) live.seen = false;
+    let started = false;
     for (const e of emitters) {
       let live = this.emitters.get(e.key);
       if (live && live.sound !== e.sound) {
@@ -463,6 +524,8 @@ export class AudioEngine {
         live = undefined;
       }
       if (!live) {
+        if (started) continue;
+        started = true;
         const handle = this.startLoop(e.sound, { position: { x: e.x, y: e.y, z: e.z }, params: e.params, gain: e.gain, spatial: e.spatial });
         if (!handle) continue;
         live = { sound: e.sound, handle, seen: true };
@@ -516,18 +579,34 @@ export class AudioEngine {
     this.playCue(SoundCue.Horn, { gain: clamp(volume, 0, 1), pitch, position: at, spatial: { refDistance: 10 } });
   }
 
-  /** Someone on the sidewalk crying out: `sound` is their voice, `pitch` higher for shorter people. */
-  public playShout(sound: string, volume: number, pitch: number, at: SoundPosition): void {
-    this.playCue(sound, { gain: clamp(volume, 0, 1), pitch, position: at, spatial: { refDistance: 6 } });
+  /** Someone on the sidewalk crying out: `sound` is their voice, `pitch` higher for shorter people, at full volume up to `nearM` away. */
+  public playShout(sound: string, volume: number, pitch: number, at: SoundPosition, nearM: number): void {
+    this.playCue(sound, { gain: Math.max(0, volume), pitch, position: at, spatial: { refDistance: nearM } });
   }
 
   public playCheckpoint(isFinish = false): void {
     this.playCue(isFinish ? SoundCue.Finish : SoundCue.Checkpoint);
   }
 
+  /** A slalom gate: a short tick when it is passed, a low one when it is missed. */
+  public playSlalomGate(missed: boolean): void {
+    if (missed) this.playCue(SoundCue.Missed);
+    else this.playCue(SoundCue.Checkpoint, { pitch: 1.5 });
+  }
+
   /** The crackle before a line over the police radio; an urgent one is higher. */
   public playPoliceRadio(urgent: boolean): void {
     this.playCue(SoundCue.PoliceRadio, { pitch: urgent ? 1.2 : 1 });
+  }
+
+  /** Two short whoops of a siren: the police have seen the player. */
+  public playSpotted(): void {
+    this.playCue(SoundCue.Spotted);
+  }
+
+  /** A rising tone: a race with a street racer is on. */
+  public playRaceOn(): void {
+    this.playCue(SoundCue.RaceOn);
   }
 
   /** Preloads audio assets for a sound id or cue (used during garage vehicle hover). */
@@ -614,7 +693,7 @@ export class AudioEngine {
       this.ctx = null;
     }
     this.player = null;
-    this.engine = this.screech = this.scuff = this.roll = this.dirt = this.wade = null;
+    this.engine = this.screech = this.scuff = this.roll = this.dirt = this.wade = this.nitro = this.wind = null;
     this.engineSound = null;
     this.emitters.clear();
     this.buses.clear();
@@ -694,8 +773,8 @@ export function surfaceAudioMix(drive: DriveSound): {
   return { screech, scuff, roll, dirt, wade, kerbThump, scrape };
 }
 
-function defaultContext(): AudioContext | null {
+function defaultContext(bufferSec = 0): AudioContext | null {
   if (typeof window === 'undefined') return null;
   const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-  return AudioCtx ? new AudioCtx() : null;
+  return AudioCtx ? new AudioCtx({ latencyHint: bufferSec > 0 ? bufferSec : 'interactive' }) : null;
 }

@@ -3,6 +3,7 @@ import { createBoxCollider, StaticBoxCollider } from '../engine/physics';
 import { slabHeightAt, SlabSurface } from '../engine/slabSurface';
 import type { CityRoadNode } from './cityBake';
 import { type DeckRibbons, insideRibbon, ribbonPoint, ribbonShareAt } from './deckRibbon';
+import { type ElevatedEdgeExit, exitHeightAt, sideReachM } from './edgeExits';
 import { insideOutline } from './padOutline';
 import { CityRoadEdge, edgeHeightAt, edgesNear, isWithin, nodeY } from './roadNetwork';
 
@@ -66,10 +67,12 @@ interface DeckPlan {
   pads: ReadonlyMap<number, ReadonlyArray<Point>>;
   slabs: ReadonlyMap<number, SlabSurface>;
   ribbons: DeckRibbons;
+  /** The raised roads out of town: each goes on from its last point to the map edge. */
+  exits: readonly ElevatedEdgeExit[];
 }
 
 /** Walls round every space under the raised roads that is too low for a vehicle. A street that runs through it stays open. */
-export function* bakeDeckWalls({ nodes, decks, groundRoads, pads, slabs, ribbons }: DeckPlan): Steps<DeckWall[]> {
+export function* bakeDeckWalls({ nodes, decks, groundRoads, pads, slabs, ribbons, exits }: DeckPlan): Steps<DeckWall[]> {
   const walls: DeckWall[] = [];
   const lowPad = (id: number) => pads.has(id) && nodeY(nodes[id]) < DECK_OPEN_FROM_M;
   /** Whether the space below (x, z) is closed by a road that a car could cross over to from one at `y`. */
@@ -151,6 +154,17 @@ export function* bakeDeckWalls({ nodes, decks, groundRoads, pads, slabs, ribbons
     cutsOf(1).forEach((t, i, cuts) => i > 0 && face(ribbonPoint(ribbon, 1, t), ribbonPoint(ribbon, 1, cuts[i - 1])));
     face(ribbonPoint(ribbon, -1, cutAt(-1, t1)), ribbonPoint(ribbon, 1, cutAt(1, t1)));
     face(ribbonPoint(ribbon, 1, cutAt(1, t0)), ribbonPoint(ribbon, -1, cutAt(-1, t0)));
+  }
+  // The last piece of a road out of town, from its last point on: either side as far as the map goes.
+  for (const e of exits.filter(({ y }) => y < DECK_OPEN_FROM_M)) {
+    const pieceM = Math.hypot(e.edgeX - e.x, e.edgeZ - e.z);
+    for (const side of [-1, 1] as const) {
+      const [outX, outZ] = [-e.dirZ * side, e.dirX * side];
+      const lengthM = pieceM + sideReachM(e, side);
+      if (lengthM < SHORT_M) continue;
+      const from = { x: e.x + outX * e.halfWidth, z: e.z + outZ * e.halfWidth };
+      walk(from, { x: from.x + e.dirX * lengthM, z: from.z + e.dirZ * lengthM }, outX, outZ, (x, z) => exitHeightAt(e, (x - e.edgeX) * e.dirX + (z - e.edgeZ) * e.dirZ));
+    }
   }
   for (const [id, outline] of pads) {
     if (!lowPad(id)) continue;

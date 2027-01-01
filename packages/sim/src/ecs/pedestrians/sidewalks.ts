@@ -1,5 +1,5 @@
 import type { ECSWorld } from '@metro/shared';
-import { lerp, vec3 } from '../../engine/math';
+import { flatLength, lerp, vec3 } from '../../engine/math';
 import type { StaticCollider } from '../../engine/physics';
 import type { Steps } from '../../engine/steps';
 import type { CityBake } from '../../game/cityBake';
@@ -47,6 +47,7 @@ export function placeOnStrip(ped: PedestrianBrainComponent, seg: SidewalkSegment
   ped.routeSegKey = seg.key;
   ped.errandQueue.length = 0;
   ped.crossing = null;
+  ped.glideSteps = 0;
   ped.walkSpeed = ped.baseWalkSpeed;
   vec3.set(ped.position, lerp(seg.ax, seg.bx, walkT), 0, lerp(seg.az, seg.bz, walkT));
   ped.headingRad = Math.atan2(-(seg.bx - seg.ax) * walkDir, -(seg.bz - seg.az) * walkDir);
@@ -66,7 +67,7 @@ export function settleWalkers(world: ECSWorld, net: SidewalkNetwork): void {
     let bestDist = Infinity;
     for (const seg of net.segments) {
       if (seg.crossing) continue;
-      const d = Math.hypot((seg.ax + seg.bx) * 0.5 - ped.position.x, (seg.az + seg.bz) * 0.5 - ped.position.z);
+      const d = flatLength((seg.ax + seg.bx) * 0.5 - ped.position.x, (seg.az + seg.bz) * 0.5 - ped.position.z);
       if (d < bestDist) {
         best = seg;
         bestDist = d;

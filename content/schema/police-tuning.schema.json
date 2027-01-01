@@ -45,6 +45,11 @@
           "type": "number",
           "exclusiveMinimum": 0,
           "description": "or somebody's car this hard, m/s"
+        },
+        "afterEventSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "for this long after an event is over they mind none of that, s: the player is still fast from the finish"
         }
       },
       "required": [
@@ -52,7 +57,8 @@
         "overLimitMs",
         "offRoadMs",
         "bumpMs",
-        "carBumpMs"
+        "carBumpMs",
+        "afterEventSec"
       ],
       "additionalProperties": false
     },
@@ -121,6 +127,33 @@
           "type": "number",
           "minimum": 0,
           "description": "and this far from the other free ones, m"
+        },
+        "backOut": {
+          "type": "object",
+          "properties": {
+            "afterSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "after getting nowhere for this long, s"
+            },
+            "speedMs": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "it backs out at this speed, m/s"
+            },
+            "stuckSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "and, up against something for this long, tries forward again for as long, s"
+            }
+          },
+          "required": [
+            "afterSec",
+            "speedMs",
+            "stuckSec"
+          ],
+          "additionalProperties": false,
+          "description": "one left off the road after a chase, in a yard or a gap too narrow to turn in, backs out"
         }
       },
       "required": [
@@ -128,7 +161,8 @@
         "cornerMs2",
         "maxM",
         "backM",
-        "apartM"
+        "apartM",
+        "backOut"
       ],
       "additionalProperties": false,
       "description": "cops who are after nobody"
@@ -242,6 +276,82 @@
       "additionalProperties": false,
       "description": "how many cars a chase takes and where they come from; not in escape missions"
     },
+    "operators": {
+      "type": "object",
+      "properties": {
+        "start": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 12
+              },
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 12
+              }
+            ],
+            "items": false,
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "description": "so many are there as a chase begins, from the least to the most, by heat"
+        },
+        "most": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 12
+              },
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 12
+              }
+            ],
+            "items": false,
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "description": "and never more than this in one chase, by heat; where in the two spans is drawn once for each chase"
+        },
+        "moreEverySec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "while a call waits, one more comes each time this has passed, s"
+        },
+        "unitsEach": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12,
+          "description": "one leads this many cars, those in a roadblock and special ones too; with as many out as all of them can lead, a new one is sent only once another is wrecked or has given up"
+        },
+        "callSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "one is busy with a call for this long, s"
+        }
+      },
+      "required": [
+        "start",
+        "most",
+        "moreEverySec",
+        "unitsEach",
+        "callSec"
+      ],
+      "additionalProperties": false,
+      "description": "who sees to the calls for more cars, special ones and roadblocks, and leads those who go; the helicopter has its own, and in an escape the mission says how many cars there are"
+    },
     "lose": {
       "type": "object",
       "properties": {
@@ -277,15 +387,112 @@
         "againSec": {
           "type": "number",
           "minimum": 0,
-          "description": "at least this long between two lines about cars being sent, s"
+          "description": "at least this long between two calls that can wait, like one more car being sent, s"
+        },
+        "answerSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "a call is answered after this long, s"
+        },
+        "lostAgainSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "once they said that they see the player again, no word of having lost them for this long, s"
+        },
+        "sameCarSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "the call for the same special car is not heard again for this long, s"
+        },
+        "linesPerMin": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 9007199254740991,
+          "description": "never more lines than this in a minute, answers included"
+        },
+        "spottedAgainSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "a chase that begins this soon after the last one is no news: no sign that they spotted the player, s"
         }
       },
       "required": [
         "lostSec",
-        "againSec"
+        "againSec",
+        "answerSec",
+        "lostAgainSec",
+        "sameCarSec",
+        "linesPerMin",
+        "spottedAgainSec"
       ],
       "additionalProperties": false,
       "description": "what the player hears of the police radio"
+    },
+    "gap": {
+      "type": "object",
+      "properties": {
+        "fromM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "for cops within this far of the player, m"
+        },
+        "most": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4,
+          "description": "so many ways in are looked for"
+        },
+        "apartM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "which begin at least this far from each other on the street, m"
+        },
+        "cells": {
+          "type": "integer",
+          "minimum": 50,
+          "maximum": 3000,
+          "description": "looking at this many bits of ground at most, each 2 by 2 m"
+        },
+        "looksPerStep": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 30,
+          "description": "and at this many a step"
+        },
+        "speedMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "one drives in at this speed, m/s"
+        },
+        "waitM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "the others wait this far from a mouth, m"
+        },
+        "wayRoundM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "nobody is sent to an end further off by road than this, m"
+        },
+        "queueM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "each one more behind it this much further, m"
+        }
+      },
+      "required": [
+        "fromM",
+        "most",
+        "apartM",
+        "cells",
+        "looksPerStep",
+        "speedMs",
+        "waitM",
+        "wayRoundM",
+        "queueM"
+      ],
+      "additionalProperties": false,
+      "description": "round a player who stands off the street with no straight way to them: one goes in, the others wait at the ends"
     },
     "search": {
       "type": "object",
@@ -315,6 +522,16 @@
           "minimum": 0,
           "description": "first they look where the player would be if they had driven on for this long, s"
         },
+        "sidesSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "after this long unseen the second nearest goes round to come to that place from its other side, s"
+        },
+        "sideM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "by a junction about this far past it, m"
+        },
         "reachedM": {
           "type": "number",
           "exclusiveMinimum": 0,
@@ -332,6 +549,8 @@
         "growMs",
         "maxM",
         "guessSec",
+        "sidesSec",
+        "sideM",
         "reachedM",
         "legSec"
       ],
@@ -572,6 +791,16 @@
           "description": "counts on moving over this fast, m/s, and slows down where that would be too late",
           "type": "number",
           "exclusiveMinimum": 0
+        },
+        "lagSec": {
+          "description": "and on this long until the car is where the wheel points it, s",
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "keepM": {
+          "description": "nearer than this behind a car, m, they drop back instead of pushing it along (left out: they push)",
+          "type": "number",
+          "exclusiveMinimum": 0
         }
       },
       "required": [
@@ -583,6 +812,126 @@
       ],
       "additionalProperties": false,
       "description": "other cars in the way in a chase"
+    },
+    "cars": {
+      "type": "object",
+      "properties": {
+        "lookSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "a chasing cop drives its way this far ahead in its head, s, and minds where other cops, wrecks and traffic will be by then; 0: it does not"
+        },
+        "everySteps": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "once in so many steps"
+        },
+        "roomM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "leaves this much room to them, m"
+        },
+        "steerSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "its car follows the wheel only after this long, s"
+        },
+        "sidesM": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "description": "with one on its way it tries these places to either side, m; with none free it brakes"
+        },
+        "changeCost": {
+          "type": "number",
+          "minimum": 0,
+          "description": "going over to another place counts as this much per metre against it"
+        },
+        "brakeMs2": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "it brakes this hard, m/s²"
+        },
+        "beyondM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "only this far from the player and more, m"
+        },
+        "missShare": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "description": "how many cops do not look, by heat (0..1)"
+        },
+        "missSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "each time for this long, s"
+        }
+      },
+      "required": [
+        "lookSec",
+        "everySteps",
+        "roomM",
+        "steerSec",
+        "sidesM",
+        "changeCost",
+        "brakeMs2",
+        "beyondM",
+        "missShare",
+        "missSec"
+      ],
+      "additionalProperties": false,
+      "description": "looking ahead for other cars in a chase; the player's car is not among them"
+    },
+    "posts": {
+      "type": "object",
+      "properties": {
+        "lookSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "a chasing cop drives this far ahead in its head, s, to see lamp and signal posts on the way it turns; 0: it does not"
+        },
+        "roomM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "leaves this much room to them, m"
+        },
+        "beyondM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "only this far from the player and more, m: nearer, it goes for them whatever stands there"
+        },
+        "turnDeg": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "description": "and steers this many degrees to either side of where it wants to go, the first that gets by; with none it brakes"
+        },
+        "brakeMs2": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "this hard, m/s²"
+        }
+      },
+      "required": [
+        "lookSec",
+        "roomM",
+        "beyondM",
+        "turnDeg",
+        "brakeMs2"
+      ],
+      "additionalProperties": false,
+      "description": "lamp posts and traffic lights in a chase"
     },
     "team": {
       "type": "object",
@@ -671,6 +1020,146 @@
       ],
       "additionalProperties": false,
       "description": "one cop behind, two boxing the player in"
+    },
+    "front": {
+      "type": "object",
+      "properties": {
+        "minHeat": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "from this heat on; before that a cop who comes toward the player just goes for them"
+        },
+        "minPlayerMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "only for a player going at least this fast, m/s"
+        },
+        "leastMs": {
+          "type": "number",
+          "minimum": 0,
+          "description": "and a cop coming at them at least this fast, m/s"
+        },
+        "fromM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "they think about it from this far away on, m"
+        },
+        "sideM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "a cop this far beside the player's line still counts as in front, m"
+        },
+        "sidePerM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "and so much further for each meter between them"
+        },
+        "swingShare": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "description": "how often it stands across the street, if there is time, by heat (0..1)"
+        },
+        "brakeMs2": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "it counts on braking this hard for that, m/s²"
+        },
+        "swingMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "down to this speed to swing round, m/s"
+        },
+        "turnSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "and on this long for the turn, s"
+        },
+        "readySec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "it only does so if the player has this long left once it stands there, s"
+        },
+        "earlySec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "and at most this much longer, or it would show too early what it is up to, s"
+        },
+        "fastMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "for a player faster than this it starts earlier, as they need longer to stop, m/s"
+        },
+        "fastSecPerMs": {
+          "type": "number",
+          "minimum": 0,
+          "description": "by so much for each m/s over that, s"
+        },
+        "staySec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "it stands there or waits in its lane no longer than this, s"
+        },
+        "meetsM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "unless the player is this near by then, m"
+        },
+        "decideSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "without the time to swing it decides this long before they meet, s,"
+        },
+        "ramShare": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "description": "how often it goes straight for the player, by heat (0..1); else it brakes and keeps to its lane"
+        },
+        "ramMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "how fast it goes for them, m/s"
+        },
+        "holdMs": {
+          "type": "number",
+          "minimum": 0,
+          "description": "how fast it still is after braking in its lane, m/s"
+        }
+      },
+      "required": [
+        "minHeat",
+        "minPlayerMs",
+        "leastMs",
+        "fromM",
+        "sideM",
+        "sidePerM",
+        "swingShare",
+        "brakeMs2",
+        "swingMs",
+        "turnSec",
+        "readySec",
+        "earlySec",
+        "fastMs",
+        "fastSecPerMs",
+        "staySec",
+        "meetsM",
+        "decideSec",
+        "ramShare",
+        "ramMs",
+        "holdMs"
+      ],
+      "additionalProperties": false,
+      "description": "a cop who comes at the player from the front"
     },
     "nudge": {
       "type": "object",
@@ -767,6 +1256,266 @@
       ],
       "additionalProperties": false,
       "description": "cops left behind, out of the player's sight; not in escape missions"
+    },
+    "reserve": {
+      "type": "object",
+      "properties": {
+        "againSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "seconds from one of them to the next"
+        },
+        "fromM": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          ],
+          "items": false,
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "they come from streets this far from the player, where they cannot be seen, m"
+        },
+        "startShare": {
+          "type": "number",
+          "minimum": 0,
+          "description": "already going this many times as fast as the player, so they are not left behind at once; never slower than in catchUp"
+        },
+        "units": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "prefab": {
+                "type": "string",
+                "minLength": 1,
+                "description": "a vehicle with the police role"
+              },
+              "cars": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4
+                },
+                "description": "at most this many of them are out at a time, by heat"
+              },
+              "speedFactor": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "they chase this many times as fast as the other cops"
+              },
+              "offWayDeg": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 180,
+                "description": "it starts at least this many degrees off the way the player is going; 180 is right behind them"
+              },
+              "place": {
+                "type": "string",
+                "enum": [
+                  "behind",
+                  "beside"
+                ],
+                "description": "near the player they take this place in the team, from a usual car if need be"
+              }
+            },
+            "required": [
+              "prefab",
+              "cars",
+              "speedFactor",
+              "offWayDeg",
+              "place"
+            ],
+            "additionalProperties": false
+          },
+          "description": "the cars, each kind once"
+        }
+      },
+      "required": [
+        "againSec",
+        "fromM",
+        "startShare",
+        "units"
+      ],
+      "additionalProperties": false,
+      "description": "special police cars that only a hot chase brings out; not in escape missions"
+    },
+    "helicopter": {
+      "type": "object",
+      "properties": {
+        "minHeat": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "it comes from this heat on"
+        },
+        "fromM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "from this far behind the player, and it is gone once this far away again, m"
+        },
+        "approachM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "flying this high on the way, m"
+        },
+        "descendM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "it comes down this near its place, m"
+        },
+        "heightM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "to this far above the street, m"
+        },
+        "behindM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "its place is this far back on the way the player took, m"
+        },
+        "front": {
+          "type": "object",
+          "properties": {
+            "aheadM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "this far ahead, m"
+            },
+            "heightM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "this far above the street, m"
+            },
+            "minMs": {
+              "type": "number",
+              "minimum": 0,
+              "description": "of a player at least this fast, m/s"
+            }
+          },
+          "required": [
+            "aheadM",
+            "heightM",
+            "minMs"
+          ],
+          "additionalProperties": false,
+          "description": "along a straight street it flies in front instead, where they see it"
+        },
+        "speedMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "how fast it flies, m/s"
+        },
+        "accelMs2": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "how quickly it gets there and slows down, m/s²"
+        },
+        "climbMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "how fast it climbs and sinks, m/s"
+        },
+        "sightM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "it sees the player from this near, m, unless a raised road or a building is in the way"
+        },
+        "checkSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "how often it looks"
+        },
+        "loseSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "out of its view for this long and it has lost them"
+        },
+        "searchSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "then it searches round the last place for this long and flies home"
+        },
+        "circleM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "its light goes round that place this far out, m"
+        },
+        "spotM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "and finds the player this near the light, m"
+        },
+        "staySec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "it flies home after this long anyway"
+        },
+        "restSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "and does not come back for this long"
+        },
+        "light": {
+          "type": "object",
+          "properties": {
+            "reachM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "how far it reaches, m"
+            },
+            "cone": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "how narrow it is: the cosine of half its angle"
+            },
+            "power": {
+              "type": "number",
+              "minimum": 0,
+              "description": "how bright it is"
+            }
+          },
+          "required": [
+            "reachM",
+            "cone",
+            "power"
+          ],
+          "additionalProperties": false,
+          "description": "its searchlight, when cars have their lights on"
+        }
+      },
+      "required": [
+        "minHeat",
+        "fromM",
+        "approachM",
+        "descendM",
+        "heightM",
+        "behindM",
+        "front",
+        "speedMs",
+        "accelMs2",
+        "climbMs",
+        "sightM",
+        "checkSec",
+        "loseSec",
+        "searchSec",
+        "circleM",
+        "spotM",
+        "staySec",
+        "restSec",
+        "light"
+      ],
+      "additionalProperties": false,
+      "description": "the police helicopter, which tells all cops where the player is; not in escape and hiding missions"
     },
     "wreck": {
       "type": "object",
@@ -1078,6 +1827,60 @@
       ],
       "additionalProperties": false
     },
+    "learn": {
+      "type": "object",
+      "properties": {
+        "streets": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "they remember so many ways out of a junction by which the player got away, until the game is closed or the city changes; 0: they learn nothing"
+        },
+        "beforeSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "those taken this long before the last cop lost sight of the player, s,"
+        },
+        "afterSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "and this long after, s"
+        },
+        "fade": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "with every new escape the older ones count this many times as much (0..1)"
+        },
+        "trustPerTime": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "how likely they count on one, for each time it was used (0..1): a roadblock stands further down that street"
+        },
+        "maxAheadM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "no further than this down the road from the player, m, where they cannot see it yet"
+        },
+        "searchM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "and cops who look for the player drive there first, if it is this near to where they were last seen, m"
+        }
+      },
+      "required": [
+        "streets",
+        "beforeSec",
+        "afterSec",
+        "fade",
+        "trustPerTime",
+        "maxAheadM",
+        "searchM"
+      ],
+      "additionalProperties": false,
+      "description": "learning how the player gets away"
+    },
     "bust": {
       "type": "object",
       "properties": {
@@ -1213,6 +2016,74 @@
           "type": "number",
           "exclusiveMinimum": 0,
           "description": "they see the player from this near, if nothing is in the way, m"
+        },
+        "startM": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          ],
+          "items": false,
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "it begins with that many cars on streets out of sight, no nearer than the first and no further than the second, m"
+        },
+        "bringSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "they are put there this long before it begins, s"
+        },
+        "deadEndShare": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "so much of the time they look into a dead end or yard next, not at a junction, 0..1"
+        },
+        "deadEnd": {
+          "type": "object",
+          "properties": {
+            "offRoadM": {
+              "type": "number",
+              "minimum": 0,
+              "description": "at least this far from any street, m"
+            },
+            "wallM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "walls count up to this far away, m"
+            },
+            "walls": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 8,
+              "description": "with walls in so many of the eight directions"
+            },
+            "speedMs": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "they drive in at this speed, m/s"
+            },
+            "mostSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "and give up after this long, s"
+            }
+          },
+          "required": [
+            "offRoadM",
+            "wallM",
+            "walls",
+            "speedMs",
+            "mostSec"
+          ],
+          "additionalProperties": false,
+          "description": "what counts as one"
         }
       },
       "required": [
@@ -1223,7 +2094,11 @@
         "areaM",
         "legSec",
         "speedMs",
-        "sightM"
+        "sightM",
+        "startM",
+        "bringSec",
+        "deadEndShare",
+        "deadEnd"
       ],
       "additionalProperties": false,
       "description": "missions to stay hidden: how eagerly the police look for a player nobody sees"
@@ -1328,6 +2203,11 @@
                 "type": "number",
                 "exclusiveMinimum": 0,
                 "description": "or somebody's car this hard, m/s"
+              },
+              "afterEventSec": {
+                "type": "number",
+                "minimum": 0,
+                "description": "for this long after an event is over they mind none of that, s: the player is still fast from the finish"
               }
             },
             "additionalProperties": false
@@ -1392,6 +2272,33 @@
                 "type": "number",
                 "minimum": 0,
                 "description": "and this far from the other free ones, m"
+              },
+              "backOut": {
+                "type": "object",
+                "properties": {
+                  "afterSec": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "after getting nowhere for this long, s"
+                  },
+                  "speedMs": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "it backs out at this speed, m/s"
+                  },
+                  "stuckSec": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "and, up against something for this long, tries forward again for as long, s"
+                  }
+                },
+                "required": [
+                  "afterSec",
+                  "speedMs",
+                  "stuckSec"
+                ],
+                "additionalProperties": false,
+                "description": "one left off the road after a chase, in a yard or a gap too narrow to turn in, backs out"
               }
             },
             "additionalProperties": false
@@ -1489,6 +2396,74 @@
             },
             "additionalProperties": false
           },
+          "operators": {
+            "type": "object",
+            "properties": {
+              "start": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 12
+                    },
+                    {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 12
+                    }
+                  ],
+                  "items": false,
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "description": "so many are there as a chase begins, from the least to the most, by heat"
+              },
+              "most": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 12
+                    },
+                    {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 12
+                    }
+                  ],
+                  "items": false,
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "description": "and never more than this in one chase, by heat; where in the two spans is drawn once for each chase"
+              },
+              "moreEverySec": {
+                "type": "number",
+                "minimum": 0,
+                "description": "while a call waits, one more comes each time this has passed, s"
+              },
+              "unitsEach": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 12,
+                "description": "one leads this many cars, those in a roadblock and special ones too; with as many out as all of them can lead, a new one is sent only once another is wrecked or has given up"
+              },
+              "callSec": {
+                "type": "number",
+                "minimum": 0,
+                "description": "one is busy with a call for this long, s"
+              }
+            },
+            "additionalProperties": false
+          },
           "lose": {
             "type": "object",
             "properties": {
@@ -1520,7 +2495,33 @@
               "againSec": {
                 "type": "number",
                 "minimum": 0,
-                "description": "at least this long between two lines about cars being sent, s"
+                "description": "at least this long between two calls that can wait, like one more car being sent, s"
+              },
+              "answerSec": {
+                "type": "number",
+                "minimum": 0,
+                "description": "a call is answered after this long, s"
+              },
+              "lostAgainSec": {
+                "type": "number",
+                "minimum": 0,
+                "description": "once they said that they see the player again, no word of having lost them for this long, s"
+              },
+              "sameCarSec": {
+                "type": "number",
+                "minimum": 0,
+                "description": "the call for the same special car is not heard again for this long, s"
+              },
+              "linesPerMin": {
+                "type": "integer",
+                "minimum": 2,
+                "maximum": 9007199254740991,
+                "description": "never more lines than this in a minute, answers included"
+              },
+              "spottedAgainSec": {
+                "type": "number",
+                "minimum": 0,
+                "description": "a chase that begins this soon after the last one is no news: no sign that they spotted the player, s"
               }
             },
             "additionalProperties": false
@@ -1552,6 +2553,16 @@
                 "type": "number",
                 "minimum": 0,
                 "description": "first they look where the player would be if they had driven on for this long, s"
+              },
+              "sidesSec": {
+                "type": "number",
+                "minimum": 0,
+                "description": "after this long unseen the second nearest goes round to come to that place from its other side, s"
+              },
+              "sideM": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "by a junction about this far past it, m"
               },
               "reachedM": {
                 "type": "number",
@@ -1775,6 +2786,115 @@
                 "description": "counts on moving over this fast, m/s, and slows down where that would be too late",
                 "type": "number",
                 "exclusiveMinimum": 0
+              },
+              "lagSec": {
+                "description": "and on this long until the car is where the wheel points it, s",
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "keepM": {
+                "description": "nearer than this behind a car, m, they drop back instead of pushing it along (left out: they push)",
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            },
+            "additionalProperties": false
+          },
+          "cars": {
+            "type": "object",
+            "properties": {
+              "lookSec": {
+                "type": "number",
+                "minimum": 0,
+                "description": "a chasing cop drives its way this far ahead in its head, s, and minds where other cops, wrecks and traffic will be by then; 0: it does not"
+              },
+              "everySteps": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "description": "once in so many steps"
+              },
+              "roomM": {
+                "type": "number",
+                "minimum": 0,
+                "description": "leaves this much room to them, m"
+              },
+              "steerSec": {
+                "type": "number",
+                "minimum": 0,
+                "description": "its car follows the wheel only after this long, s"
+              },
+              "sidesM": {
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "description": "with one on its way it tries these places to either side, m; with none free it brakes"
+              },
+              "changeCost": {
+                "type": "number",
+                "minimum": 0,
+                "description": "going over to another place counts as this much per metre against it"
+              },
+              "brakeMs2": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "it brakes this hard, m/s²"
+              },
+              "beyondM": {
+                "type": "number",
+                "minimum": 0,
+                "description": "only this far from the player and more, m"
+              },
+              "missShare": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "description": "how many cops do not look, by heat (0..1)"
+              },
+              "missSec": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "each time for this long, s"
+              }
+            },
+            "additionalProperties": false
+          },
+          "posts": {
+            "type": "object",
+            "properties": {
+              "lookSec": {
+                "type": "number",
+                "minimum": 0,
+                "description": "a chasing cop drives this far ahead in its head, s, to see lamp and signal posts on the way it turns; 0: it does not"
+              },
+              "roomM": {
+                "type": "number",
+                "minimum": 0,
+                "description": "leaves this much room to them, m"
+              },
+              "beyondM": {
+                "type": "number",
+                "minimum": 0,
+                "description": "only this far from the player and more, m: nearer, it goes for them whatever stands there"
+              },
+              "turnDeg": {
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "description": "and steers this many degrees to either side of where it wants to go, the first that gets by; with none it brakes"
+              },
+              "brakeMs2": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "this hard, m/s²"
               }
             },
             "additionalProperties": false
@@ -1847,6 +2967,123 @@
                 "type": "number",
                 "exclusiveMinimum": 0,
                 "description": "to this far behind the player, m"
+              }
+            },
+            "additionalProperties": false
+          },
+          "front": {
+            "type": "object",
+            "properties": {
+              "minHeat": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "description": "from this heat on; before that a cop who comes toward the player just goes for them"
+              },
+              "minPlayerMs": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "only for a player going at least this fast, m/s"
+              },
+              "leastMs": {
+                "type": "number",
+                "minimum": 0,
+                "description": "and a cop coming at them at least this fast, m/s"
+              },
+              "fromM": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "they think about it from this far away on, m"
+              },
+              "sideM": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "a cop this far beside the player's line still counts as in front, m"
+              },
+              "sidePerM": {
+                "type": "number",
+                "minimum": 0,
+                "description": "and so much further for each meter between them"
+              },
+              "swingShare": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "description": "how often it stands across the street, if there is time, by heat (0..1)"
+              },
+              "brakeMs2": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "it counts on braking this hard for that, m/s²"
+              },
+              "swingMs": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "down to this speed to swing round, m/s"
+              },
+              "turnSec": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "and on this long for the turn, s"
+              },
+              "readySec": {
+                "type": "number",
+                "minimum": 0,
+                "description": "it only does so if the player has this long left once it stands there, s"
+              },
+              "earlySec": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "and at most this much longer, or it would show too early what it is up to, s"
+              },
+              "fastMs": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "for a player faster than this it starts earlier, as they need longer to stop, m/s"
+              },
+              "fastSecPerMs": {
+                "type": "number",
+                "minimum": 0,
+                "description": "by so much for each m/s over that, s"
+              },
+              "staySec": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "it stands there or waits in its lane no longer than this, s"
+              },
+              "meetsM": {
+                "type": "number",
+                "minimum": 0,
+                "description": "unless the player is this near by then, m"
+              },
+              "decideSec": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "without the time to swing it decides this long before they meet, s,"
+              },
+              "ramShare": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "description": "how often it goes straight for the player, by heat (0..1); else it brakes and keeps to its lane"
+              },
+              "ramMs": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "how fast it goes for them, m/s"
+              },
+              "holdMs": {
+                "type": "number",
+                "minimum": 0,
+                "description": "how fast it still is after braking in its lane, m/s"
               }
             },
             "additionalProperties": false
@@ -1924,6 +3161,237 @@
                 "type": "number",
                 "exclusiveMinimum": 0,
                 "description": "with no other car this near, m"
+              }
+            },
+            "additionalProperties": false
+          },
+          "reserve": {
+            "type": "object",
+            "properties": {
+              "againSec": {
+                "type": "number",
+                "minimum": 0,
+                "description": "seconds from one of them to the next"
+              },
+              "fromM": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  }
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2,
+                "description": "they come from streets this far from the player, where they cannot be seen, m"
+              },
+              "startShare": {
+                "type": "number",
+                "minimum": 0,
+                "description": "already going this many times as fast as the player, so they are not left behind at once; never slower than in catchUp"
+              },
+              "units": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "prefab": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "a vehicle with the police role"
+                    },
+                    "cars": {
+                      "minItems": 1,
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4
+                      },
+                      "description": "at most this many of them are out at a time, by heat"
+                    },
+                    "speedFactor": {
+                      "type": "number",
+                      "exclusiveMinimum": 0,
+                      "description": "they chase this many times as fast as the other cops"
+                    },
+                    "offWayDeg": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 180,
+                      "description": "it starts at least this many degrees off the way the player is going; 180 is right behind them"
+                    },
+                    "place": {
+                      "type": "string",
+                      "enum": [
+                        "behind",
+                        "beside"
+                      ],
+                      "description": "near the player they take this place in the team, from a usual car if need be"
+                    }
+                  },
+                  "required": [
+                    "prefab",
+                    "cars",
+                    "speedFactor",
+                    "offWayDeg",
+                    "place"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "the cars, each kind once"
+              }
+            },
+            "additionalProperties": false
+          },
+          "helicopter": {
+            "type": "object",
+            "properties": {
+              "minHeat": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "description": "it comes from this heat on"
+              },
+              "fromM": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "from this far behind the player, and it is gone once this far away again, m"
+              },
+              "approachM": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "flying this high on the way, m"
+              },
+              "descendM": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "it comes down this near its place, m"
+              },
+              "heightM": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "to this far above the street, m"
+              },
+              "behindM": {
+                "type": "number",
+                "minimum": 0,
+                "description": "its place is this far back on the way the player took, m"
+              },
+              "front": {
+                "type": "object",
+                "properties": {
+                  "aheadM": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "this far ahead, m"
+                  },
+                  "heightM": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "this far above the street, m"
+                  },
+                  "minMs": {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "of a player at least this fast, m/s"
+                  }
+                },
+                "required": [
+                  "aheadM",
+                  "heightM",
+                  "minMs"
+                ],
+                "additionalProperties": false,
+                "description": "along a straight street it flies in front instead, where they see it"
+              },
+              "speedMs": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "how fast it flies, m/s"
+              },
+              "accelMs2": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "how quickly it gets there and slows down, m/s²"
+              },
+              "climbMs": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "how fast it climbs and sinks, m/s"
+              },
+              "sightM": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "it sees the player from this near, m, unless a raised road or a building is in the way"
+              },
+              "checkSec": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "how often it looks"
+              },
+              "loseSec": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "out of its view for this long and it has lost them"
+              },
+              "searchSec": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "then it searches round the last place for this long and flies home"
+              },
+              "circleM": {
+                "type": "number",
+                "minimum": 0,
+                "description": "its light goes round that place this far out, m"
+              },
+              "spotM": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "and finds the player this near the light, m"
+              },
+              "staySec": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "it flies home after this long anyway"
+              },
+              "restSec": {
+                "type": "number",
+                "minimum": 0,
+                "description": "and does not come back for this long"
+              },
+              "light": {
+                "type": "object",
+                "properties": {
+                  "reachM": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "how far it reaches, m"
+                  },
+                  "cone": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1,
+                    "description": "how narrow it is: the cosine of half its angle"
+                  },
+                  "power": {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "how bright it is"
+                  }
+                },
+                "required": [
+                  "reachM",
+                  "cone",
+                  "power"
+                ],
+                "additionalProperties": false,
+                "description": "its searchlight, when cars have their lights on"
               }
             },
             "additionalProperties": false
@@ -2208,6 +3676,50 @@
             },
             "additionalProperties": false
           },
+          "learn": {
+            "type": "object",
+            "properties": {
+              "streets": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100,
+                "description": "they remember so many ways out of a junction by which the player got away, until the game is closed or the city changes; 0: they learn nothing"
+              },
+              "beforeSec": {
+                "type": "number",
+                "minimum": 0,
+                "description": "those taken this long before the last cop lost sight of the player, s,"
+              },
+              "afterSec": {
+                "type": "number",
+                "minimum": 0,
+                "description": "and this long after, s"
+              },
+              "fade": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "description": "with every new escape the older ones count this many times as much (0..1)"
+              },
+              "trustPerTime": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "description": "how likely they count on one, for each time it was used (0..1): a roadblock stands further down that street"
+              },
+              "maxAheadM": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "no further than this down the road from the player, m, where they cannot see it yet"
+              },
+              "searchM": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "and cops who look for the player drive there first, if it is this near to where they were last seen, m"
+              }
+            },
+            "additionalProperties": false
+          },
           "bust": {
             "type": "object",
             "properties": {
@@ -2326,6 +3838,74 @@
                 "type": "number",
                 "exclusiveMinimum": 0,
                 "description": "they see the player from this near, if nothing is in the way, m"
+              },
+              "startM": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  }
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2,
+                "description": "it begins with that many cars on streets out of sight, no nearer than the first and no further than the second, m"
+              },
+              "bringSec": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "they are put there this long before it begins, s"
+              },
+              "deadEndShare": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "description": "so much of the time they look into a dead end or yard next, not at a junction, 0..1"
+              },
+              "deadEnd": {
+                "type": "object",
+                "properties": {
+                  "offRoadM": {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "at least this far from any street, m"
+                  },
+                  "wallM": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "walls count up to this far away, m"
+                  },
+                  "walls": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 8,
+                    "description": "with walls in so many of the eight directions"
+                  },
+                  "speedMs": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "they drive in at this speed, m/s"
+                  },
+                  "mostSec": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "and give up after this long, s"
+                  }
+                },
+                "required": [
+                  "offRoadM",
+                  "wallM",
+                  "walls",
+                  "speedMs",
+                  "mostSec"
+                ],
+                "additionalProperties": false,
+                "description": "what counts as one"
               }
             },
             "additionalProperties": false
@@ -2400,18 +3980,26 @@
     "patrol",
     "standby",
     "dispatch",
+    "operators",
     "lose",
     "radio",
+    "gap",
     "search",
     "heat",
     "chase",
     "corner",
     "pass",
+    "cars",
+    "posts",
     "team",
+    "front",
     "nudge",
     "catchUp",
+    "reserve",
+    "helicopter",
     "wreck",
     "roadblock",
+    "learn",
     "bust",
     "hunt",
     "escape",

@@ -1,0 +1,198 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "format": {
+      "type": "string",
+      "const": "metro-rush/sharpness"
+    },
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+    },
+    "newPlayers": {
+      "type": "object",
+      "properties": {
+        "phone": {
+          "type": "object",
+          "properties": {
+            "graphicsQuality": {
+              "type": "string",
+              "enum": [
+                "low",
+                "medium",
+                "high"
+              ]
+            },
+            "sharpness": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "full"
+              ],
+              "description": "`auto`: the picture is drawn smaller while the graphics chip is what holds the game up; `full`: never"
+            }
+          },
+          "required": [
+            "graphicsQuality",
+            "sharpness"
+          ],
+          "additionalProperties": false,
+          "description": "a touch screen of a phone's size"
+        },
+        "others": {
+          "type": "object",
+          "properties": {
+            "graphicsQuality": {
+              "type": "string",
+              "enum": [
+                "low",
+                "medium",
+                "high"
+              ]
+            },
+            "sharpness": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "full"
+              ],
+              "description": "`auto`: the picture is drawn smaller while the graphics chip is what holds the game up; `full`: never"
+            }
+          },
+          "required": [
+            "graphicsQuality",
+            "sharpness"
+          ],
+          "additionalProperties": false,
+          "description": "computers and tablets"
+        }
+      },
+      "required": [
+        "phone",
+        "others"
+      ],
+      "additionalProperties": false,
+      "description": "what holds until the player chooses something else; a saved choice always stays"
+    },
+    "shares": {
+      "minItems": 2,
+      "maxItems": 8,
+      "type": "array",
+      "items": {
+        "type": "number",
+        "minimum": 0.4,
+        "maximum": 1
+      },
+      "description": "the steps: the share of the full width and height, from 1 down to the least"
+    },
+    "lookSec": {
+      "type": "number",
+      "minimum": 1,
+      "maximum": 20,
+      "description": "it judges by the average of so many seconds"
+    },
+    "startSec": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 20,
+      "description": "it leaves out the first seconds of driving, while the city still fills"
+    },
+    "settleSec": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 5,
+      "description": "after a change it leaves out so many seconds"
+    },
+    "slowMs": {
+      "type": "number",
+      "minimum": 10,
+      "maximum": 60,
+      "description": "a picture that takes longer than this is slow, ms"
+    },
+    "fastMs": {
+      "type": "number",
+      "minimum": 8,
+      "maximum": 60,
+      "description": "at this or less there is room for a sharper one, ms"
+    },
+    "waitShare": {
+      "type": "number",
+      "minimum": 0.1,
+      "maximum": 0.9,
+      "description": "slow pictures are drawn smaller only if at least this share of their time is spent waiting and not on the game's own calculations"
+    },
+    "roomShare": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 0.5,
+      "description": "with this share of waiting or less the chip holds nothing up, so there is room as well"
+    },
+    "gain": {
+      "type": "number",
+      "minimum": 0.02,
+      "maximum": 0.5,
+      "description": "a smaller picture has to cut the waiting by this share, or the sharper one comes back"
+    },
+    "calmSec": {
+      "type": "number",
+      "minimum": 3,
+      "maximum": 120,
+      "description": "there has to be room for so long before it gets sharper"
+    },
+    "againSec": {
+      "type": "number",
+      "minimum": 3,
+      "maximum": 600,
+      "description": "a smaller picture that did not help is tried again after so long,"
+    },
+    "againTimes": {
+      "type": "number",
+      "minimum": 1,
+      "maximum": 10,
+      "description": "and so many times as long after each further time"
+    },
+    "sharperAgainSec": {
+      "type": "number",
+      "minimum": 10,
+      "maximum": 600,
+      "description": "a sharper picture that was too slow is tried again after so long; twice as long after each further time"
+    },
+    "againMostSec": {
+      "type": "number",
+      "minimum": 10,
+      "maximum": 3600,
+      "description": "but neither ever waits longer than this"
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "id",
+    "newPlayers",
+    "shares",
+    "lookSec",
+    "startSec",
+    "settleSec",
+    "slowMs",
+    "fastMs",
+    "waitShare",
+    "roomShare",
+    "gain",
+    "calmSec",
+    "againSec",
+    "againTimes",
+    "sharperAgainSec",
+    "againMostSec"
+  ],
+  "additionalProperties": false,
+  "title": "metro-rush/sharpness"
+}

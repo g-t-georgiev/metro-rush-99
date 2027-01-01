@@ -3,7 +3,8 @@ import type { TelemetrySnapshot } from '../../game/telemetry';
 import { useGameHost } from '../../hooks/GameHostContext';
 import { INITIAL_NETWORK, INITIAL_TELEMETRY } from '../initialState';
 import type { HudLayout } from './hudLayout';
-import { HUD_FONT, HudPainter } from './hudPainter';
+import { HUD_FONT } from './gaugePainter';
+import { HudPainter } from './hudPainter';
 import { hudReadouts, hudText, onlinePlace } from './hudReadouts';
 
 /** How fast the rev line catches up with telemetry, per second. */
@@ -70,7 +71,7 @@ export function DriveHud({ layout }: { layout: HudLayout }) {
 
     // The first drawing may be in the fallback font.
     let live = true;
-    const weights = [500, 700].map((w) => document.fonts?.load(`${w} 20px ${HUD_FONT}`));
+    const weights = ['500', '600', '700', 'italic 600', 'italic 700'].map((w) => document.fonts?.load(`${w} 20px ${HUD_FONT}`));
     void Promise.all(weights)
       .then(() => {
         if (!live) return;

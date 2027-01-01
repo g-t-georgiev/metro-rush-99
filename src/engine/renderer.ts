@@ -1,22 +1,31 @@
 import { ProgramSet } from './programs';
-import { isSphereInFrustum, mat4, Mat4, Vec3 } from '@metro/sim/engine/math';
+import { type Frustum, isSphereInFrustum, mat4, Mat4, Vec3 } from '@metro/sim/engine/math';
+import { INSTANCE_FLOATS, type InstanceCell, sortIntoCells, visibleRuns } from './instanceCells';
 import { MeshData } from './mesh';
 import { WeatherMode } from './particles';
 import { GpuResourceTracker } from './gpuResources';
+import { bindMesh, InstancedItems } from './instancedItems';
 import { Camera } from '@metro/sim/engine/scene';
 import { createShadowFrustum, fitShadowFrustum, ShadowMap, shadowFocus, SHADOW_PROGRAMS } from './shadowMap';
+import type { BeaconState } from './lampKinds';
 import { applyThemeAtmosphere, Environment, environmentFor, ThemeAtmosphere, TimeOfDay } from './environment';
 import {
   buildSceneVertexShader,
   getSceneUniforms,
+  LAMP_ATTRIB,
   MATERIAL_KIND_ID,
   MaterialKind,
+  PAINT_ATTRIB,
   SCENE_FRAGMENT_SHADER,
   SceneUniforms,
 } from './sceneShader';
+import { ItemUniforms } from './uniformValues';
 import { SceneLightSet } from './lights';
 import { SkyPass, SKY_PROGRAMS } from './sky';
-import { ColorGrade, NEUTRAL_GRADE, PostProcessor, POST_PROGRAMS } from './postProcess';
+import { MistPass, MIST_PROGRAMS } from './mist';
+import { SMOKE_PROGRAMS, SmokePass } from './smokePass';
+import { StreakPass, STREAK_PROGRAMS } from './streaks';
+import { ColorGrade, NEUTRAL_GRADE, NO_SPEED_BLUR, PostProcessor, POST_PROGRAMS, SpeedBlur } from './postProcess';
 
 export type { TimeOfDay } from './environment';
 
@@ -36,6 +45,7 @@ export const QUALITY_SETTINGS: Readonly<
   medium: { shadowMapSize: 1024, shadowRadiusM: 70, lights: 10, post: 'medium' },
   high: { shadowMapSize: 2048, shadowRadiusM: 95, lights: 16, post: 'high' },
 };
+const NO_DEFORM: readonly number[] = [0, 0, 0, 0];
 /** How far the sun's box reaches towards the sun: tall towers up-sun still cast into it. */
 const SHADOW_DEPTH_M = 600;
 const SHADOW_MAX_RADIUS_M = 420;
@@ -47,8 +57,16 @@ export interface GPUMesh {
   vboNorm: WebGLBuffer;
   vboUv: WebGLBuffer;
   vboCol: WebGLBuffer;
+  /** Which vertices are lamps, on a mesh that has any. */
+  vboLamp?: WebGLBuffer;
+  /** Which vertices have one of the item's own colors, on a mesh that has any. */
+  vboPaint?: WebGLBuffer;
   ibo: WebGLBuffer;
   indexCount: number;
+  /** On a car with its four wheels baked in: the indices of each, at the end. */
+  wheelIndices?: number;
+  /** A simpler one, drawn instead from `DrawLimits.simpleFromM` on. */
+  far?: GPUMesh;
   boundingRadius: number;
 }
 
@@ -60,6 +78,10 @@ export interface InstancedMeshBatch {
   maxInstances: number;
   instanceCount: number;
   data: Float32Array;
+  /** Which instances stand in which square of the map (`uploadInCells`); without them all are drawn. */
+  cells?: InstanceCell[];
+  /** The first instance its vertex array points at now. */
+  pointedAt: number;
   /** Drawn into the sun's shadow map (crates, poles, signals); false for stripes and particles. */
   castShadow: boolean;
   /** 0..1: glows at its own colour (lamp heads at night). */
@@ -76,6 +98,10 @@ export interface RenderItem {
   reflectStrength?: number; // 1999 fake spherical chrome gloss pass
   /** Drawn into the sun's shadow map (default true). Flat ground and markers say false. */
   castShadow?: boolean;
+  /** Drawn in one call with all others of its mesh. Only for plain things: of an item's looks just the tint and `colors` count. */
+  instanced?: boolean;
+  /** The colors for the parts of its mesh that have none of their own (`paint`), for an `instanced` item. */
+  colors?: ReadonlyArray<readonly [number, number, number]>;
   /** Only drawn into the shadow map, not seen (the car's body while in the cockpit view). */
   shadowOnly?: boolean;
   /** Office facades: their texture marks windows that light up after dark. */
@@ -108,8 +134,44 @@ export interface RenderItem {
   braking?: number;
   /** Per-item amber turn-signal / hazard blinker (-1 left, 0 off, 1 right, 2 hazards). */
   signalState?: number;
+  /** Which half of a police roof bar is lit (default none). */
+  beacon?: BeaconState;
   /** Per-item headlight/taillight running override (0..1; defaults to renderer headlightPower); -1 for a wreck, whose lamps and light bar are all dead. */
   headlightsOn?: number;
+  /** Which of the wheels baked into its mesh is left out (0..3), for a wreck. */
+  lostWheel?: number;
+}
+
+/** How far things are drawn; the game's own are in the content (`DrawDistance`). */
+export interface DrawLimits {
+  cellM: number;
+  pastHazeM: number;
+  joinTriangles: number;
+  simpleFromM: number;
+  farM: Readonly<Partial<Record<GraphicsQuality, number>>>;
+}
+
+/** Draws an item's mesh, but for the wheel it has lost. */
+function drawItem(gl: WebGL2RenderingContext, mesh: GPUMesh, lostWheel: number | undefined): void {
+  if (lostWheel === undefined || !mesh.wheelIndices) {
+    gl.drawElements(gl.TRIANGLES, mesh.indexCount, gl.UNSIGNED_SHORT, 0);
+    return;
+  }
+  const from = mesh.indexCount - (4 - lostWheel) * mesh.wheelIndices;
+  const after = from + mesh.wheelIndices;
+  gl.drawElements(gl.TRIANGLES, from, gl.UNSIGNED_SHORT, 0);
+  if (after < mesh.indexCount) gl.drawElements(gl.TRIANGLES, mesh.indexCount - after, gl.UNSIGNED_SHORT, after * Uint16Array.BYTES_PER_ELEMENT);
+}
+
+/** `DrawLimits.simpleFromM` goes for this view; one half as wide shows things twice as big. */
+const USUAL_VIEW_DEG = 62;
+
+/** The mesh to draw an item with: its simpler one, if it has any and looks small enough in this view. */
+export function meshInView({ mesh, boundingCenter: c }: Pick<RenderItem, 'mesh' | 'boundingCenter'>, camera: Pick<Camera, 'position' | 'fovDeg'>, simpleFromM: number): GPUMesh {
+  if (!mesh.far) return mesh;
+  const p = camera.position;
+  const from = (simpleFromM * Math.tan((USUAL_VIEW_DEG * Math.PI) / 360)) / Math.tan((camera.fovDeg * Math.PI) / 360);
+  return (c.x - p.x) ** 2 + (c.y - p.y) ** 2 + (c.z - p.z) ** 2 >= from * from ? mesh.far : mesh;
 }
 
 export function meshByteSize(data: MeshData): number {
@@ -118,6 +180,8 @@ export function meshByteSize(data: MeshData): number {
     data.normals.byteLength +
     data.uvs.byteLength +
     data.colors.byteLength +
+    (data.lamps?.byteLength ?? 0) +
+    (data.paints?.byteLength ?? 0) +
     data.indices.byteLength
   );
 }
@@ -144,7 +208,7 @@ function sceneContext(canvas: HTMLCanvasElement): WebGL2RenderingContext {
 /** Starts every program the renderer needs, all at once; pass the set to its constructor when they are ready. */
 export function startRendererPrograms(canvas: HTMLCanvasElement): ProgramSet {
   const scene = [false, true].map((instanced) => ({ vs: buildSceneVertexShader(instanced), fs: SCENE_FRAGMENT_SHADER }));
-  return new ProgramSet(sceneContext(canvas), [...scene, ...SHADOW_PROGRAMS, ...SKY_PROGRAMS, ...POST_PROGRAMS]);
+  return new ProgramSet(sceneContext(canvas), [...scene, ...SHADOW_PROGRAMS, ...SKY_PROGRAMS, ...MIST_PROGRAMS, ...SMOKE_PROGRAMS, ...STREAK_PROGRAMS, ...POST_PROGRAMS]);
 }
 
 export class WebGL2Renderer {
@@ -156,8 +220,12 @@ export class WebGL2Renderer {
   private readonly instancedProgram: WebGLProgram;
   private readonly stdUniforms: SceneUniforms;
   private readonly instUniforms: SceneUniforms;
+  private readonly stdOwn: ItemUniforms;
+  private readonly instOwn: ItemUniforms;
 
   public retroResolutionScale = 1.0;
+  /** The share of the full width and height that is drawn; call `resize` after a change. */
+  public sharpness = 1;
   public fogEnabled = true;
   public fog: FogSettings = {
     color: [0.56, 0.75, 0.94],
@@ -189,10 +257,14 @@ export class WebGL2Renderer {
   /** Draw the sky gradient behind the city (the editor's plan-like 3D view may turn it off). */
   public skyEnabled = true;
 
+  /** How far the city is drawn (set before it is built). */
+  public drawLimits: DrawLimits = { cellM: Infinity, pastHazeM: 85, joinTriangles: 0, simpleFromM: Infinity, farM: {} };
+
   public lastDrawCalls = 0;
+  public lastTriangles = 0;
   public lastCulledCount = 0;
 
-  private quality: GraphicsQuality = 'high';
+  private quality: GraphicsQuality;
   private readonly shadowMap: ShadowMap;
   private readonly shadowFrustum = createShadowFrustum();
   private readonly shadowCenter = { x: 0, y: 0, z: 0 };
@@ -201,26 +273,44 @@ export class WebGL2Renderer {
   /** Whether a shadow map was drawn this frame (false on low quality or with no sun). */
   private shadowsLive = false;
   private readonly sky: SkyPass;
+  /** Road spray: what it was last handed is drawn over the solid things of every view. */
+  public readonly mist: MistPass;
+  public readonly smoke: SmokePass;
+  public readonly streaks: StreakPass;
   private readonly post: PostProcessor;
   /** The frame is being drawn into the post-processing target (shown by `present`). */
   private postActive = false;
+  /** Blur toward the edges of the picture (medium and high quality); insets stay sharp. */
+  public readonly speedBlur: SpeedBlur = { ...NO_SPEED_BLUR };
+  /** Where an inset was drawn this frame: left, bottom, right, top, 0..1 from the bottom left. */
+  private readonly insetBox: [number, number, number, number] = [0, 0, 0, 0];
   private readonly invViewProj = mat4.create();
+  private readonly runs: number[] = [];
+  private readonly instanced: InstancedItems;
+  private readonly passInstanced: RenderItem[] = [];
   private readonly passVehicle: RenderItem[] = [];
   private readonly passTransparent: Array<{ item: RenderItem; distSq: number }> = [];
 
-  constructor(canvas: HTMLCanvasElement, programs: ProgramSet = startRendererPrograms(canvas)) {
+  constructor(canvas: HTMLCanvasElement, programs: ProgramSet = startRendererPrograms(canvas), quality: GraphicsQuality = 'high') {
     this.canvas = canvas;
+    this.quality = quality;
     const gl = sceneContext(canvas);
     this.gl = gl;
     this.gpu = new GpuResourceTracker(gl);
+    this.instanced = new InstancedItems(gl, this.gpu);
 
     const link = (vs: string, fs: string) => programs.take(vs, fs);
     this.standardProgram = link(buildSceneVertexShader(false), SCENE_FRAGMENT_SHADER);
     this.instancedProgram = link(buildSceneVertexShader(true), SCENE_FRAGMENT_SHADER);
     this.stdUniforms = getSceneUniforms(gl, this.standardProgram);
     this.instUniforms = getSceneUniforms(gl, this.instancedProgram);
+    this.stdOwn = new ItemUniforms(gl, this.stdUniforms);
+    this.instOwn = new ItemUniforms(gl, this.instUniforms);
     this.shadowMap = new ShadowMap(gl, link, QUALITY_SETTINGS[this.quality].shadowMapSize || 1);
     this.sky = new SkyPass(gl, link);
+    this.mist = new MistPass(gl, link);
+    this.smoke = new SmokePass(gl, link);
+    this.streaks = new StreakPass(gl, link);
     this.post = new PostProcessor(gl, link);
     this.lights.limit = QUALITY_SETTINGS[this.quality].lights;
 
@@ -262,7 +352,7 @@ export class WebGL2Renderer {
 
   public resize(widthCss: number, heightCss: number): void {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const scale = this.retroResolutionScale;
+    const scale = this.retroResolutionScale * this.sharpness;
     const targetW = Math.max(1, Math.floor(widthCss * dpr * scale));
     const targetH = Math.max(1, Math.floor(heightCss * dpr * scale));
     if (this.canvas.width !== targetW || this.canvas.height !== targetH) {
@@ -283,6 +373,8 @@ export class WebGL2Renderer {
     const vboNorm = this.createAttribBuffer(1, 3, data.normals);
     const vboUv = this.createAttribBuffer(2, 2, data.uvs);
     const vboCol = this.createAttribBuffer(3, 3, data.colors);
+    const vboLamp = data.lamps ? this.createAttribBuffer(LAMP_ATTRIB, 1, data.lamps) : undefined;
+    const vboPaint = data.paints ? this.createAttribBuffer(PAINT_ATTRIB, 1, data.paints) : undefined;
 
     const ibo = gl.createBuffer();
     if (!ibo) throw new Error('Failed to create IBO');
@@ -298,19 +390,27 @@ export class WebGL2Renderer {
       vboNorm,
       vboUv,
       vboCol,
+      ...(vboLamp ? { vboLamp } : {}),
+      ...(vboPaint ? { vboPaint } : {}),
       ibo,
       indexCount: data.indices.length,
+      wheelIndices: data.wheelIndices,
+      ...(data.far ? { far: this.uploadMesh(data.far) } : {}),
       boundingRadius: data.boundingRadius,
     };
   }
 
   public releaseMesh(mesh: GPUMesh | null | undefined): void {
     if (!mesh) return;
+    this.releaseMesh(mesh.far);
+    this.instanced.release(mesh);
     this.gpu.releaseVao(mesh.vao);
     this.gpu.releaseBuffer(mesh.vboPos);
     this.gpu.releaseBuffer(mesh.vboNorm);
     this.gpu.releaseBuffer(mesh.vboUv);
     this.gpu.releaseBuffer(mesh.vboCol);
+    if (mesh.vboLamp) this.gpu.releaseBuffer(mesh.vboLamp);
+    if (mesh.vboPaint) this.gpu.releaseBuffer(mesh.vboPaint);
     this.gpu.releaseBuffer(mesh.ibo);
   }
 
@@ -337,38 +437,20 @@ export class WebGL2Renderer {
     this.gpu.vao(vao);
     gl.bindVertexArray(vao);
 
-    const bindMeshAttrib = (loc: number, size: number, buf: WebGLBuffer): void => {
-      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-      gl.enableVertexAttribArray(loc);
-      gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
-    };
+    bindMesh(gl, mesh);
 
-    bindMeshAttrib(0, 3, mesh.vboPos);
-    bindMeshAttrib(1, 3, mesh.vboNorm);
-    bindMeshAttrib(2, 2, mesh.vboUv);
-    bindMeshAttrib(3, 3, mesh.vboCol);
-
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.ibo);
-
-    const strideFloats = 20;
-    const strideBytes = strideFloats * 4;
-    const data = new Float32Array(maxInstances * strideFloats);
+    const data = new Float32Array(maxInstances * INSTANCE_FLOATS);
     const instanceBuffer = gl.createBuffer();
     if (!instanceBuffer) throw new Error('Failed to create instance buffer');
     this.gpu.buffer(instanceBuffer);
     gl.bindBuffer(gl.ARRAY_BUFFER, instanceBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, data.byteLength, gl.DYNAMIC_DRAW);
 
-    for (let col = 0; col < 4; col++) {
-      const loc = 4 + col;
+    for (let loc = 4; loc <= 8; loc++) {
       gl.enableVertexAttribArray(loc);
-      gl.vertexAttribPointer(loc, 4, gl.FLOAT, false, strideBytes, col * 16);
       gl.vertexAttribDivisor(loc, 1);
     }
-
-    gl.enableVertexAttribArray(8);
-    gl.vertexAttribPointer(8, 4, gl.FLOAT, false, strideBytes, 64);
-    gl.vertexAttribDivisor(8, 1);
+    this.pointInstancesAt(0);
 
     gl.bindVertexArray(null);
 
@@ -380,6 +462,7 @@ export class WebGL2Renderer {
       maxInstances,
       instanceCount: 0,
       data,
+      pointedAt: 0,
       castShadow: true,
       emissive: 0,
     };
@@ -391,7 +474,7 @@ export class WebGL2Renderer {
     worldMatrix: Mat4,
     tint: [number, number, number, number] = [1, 1, 1, 1],
   ): void {
-    const offset = index * 20;
+    const offset = index * INSTANCE_FLOATS;
     batch.data.set(worldMatrix, offset);
     batch.data[offset + 16] = tint[0];
     batch.data[offset + 17] = tint[1];
@@ -404,10 +487,52 @@ export class WebGL2Renderer {
     batch.instanceCount = Math.min(count, batch.maxInstances);
     if (batch.instanceCount === 0) return;
     gl.bindBuffer(gl.ARRAY_BUFFER, batch.instanceBuffer);
-    gl.bufferSubData(gl.ARRAY_BUFFER, 0, batch.data.subarray(0, batch.instanceCount * 20));
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, batch.data.subarray(0, batch.instanceCount * INSTANCE_FLOATS));
   }
 
-  private applySharedUniforms(u: SceneUniforms, camera: Camera): void {
+  /** Like `uploadInstancedBatch`, for things that stay where they are: sorted by map square, so that each view draws only those it sees. */
+  public uploadInCells(batch: InstancedMeshBatch, count: number): void {
+    batch.cells = sortIntoCells(batch.data, Math.min(count, batch.maxInstances), batch.mesh.boundingRadius, this.drawLimits.cellM);
+    this.uploadInstancedBatch(batch, count);
+  }
+
+  /** The bound vertex array reads its instances from `first` on (WebGL2 has no first instance in a draw call). */
+  private pointInstancesAt(first: number): void {
+    const gl = this.gl;
+    const stride = INSTANCE_FLOATS * Float32Array.BYTES_PER_ELEMENT;
+    for (let i = 0; i < 5; i++) gl.vertexAttribPointer(4 + i, 4, gl.FLOAT, false, stride, first * stride + i * 16);
+  }
+
+  private drawInstanced(items: readonly RenderItem[], useTexture?: (texture: WebGLTexture) => void): number {
+    for (const item of items) this.lastTriangles += item.mesh.indexCount / 3;
+    return this.instanced.draw(items, useTexture);
+  }
+
+  /** Draws what a view sees of a batch: all of it, or the squares inside `planes` and within `farM` of `eye`. Returns the draw calls. */
+  private drawBatch(batch: InstancedMeshBatch, planes: Frustum, eye: Readonly<Vec3> | null, farM: number): number {
+    const gl = this.gl;
+    const { mesh } = batch;
+    const { runs } = this;
+    let n = 1;
+    runs[0] = 0;
+    runs[1] = batch.instanceCount;
+    if (batch.cells) n = visibleRuns(batch.cells, planes, eye, farM, (this.drawLimits.joinTriangles * 3) / mesh.indexCount, runs);
+    if (n === 0) return 0;
+    gl.bindVertexArray(batch.vao);
+    for (let i = 0; i < n; i++) {
+      const [from, count] = [runs[i * 2], runs[i * 2 + 1]];
+      if (from !== batch.pointedAt) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, batch.instanceBuffer);
+        this.pointInstancesAt(from);
+        batch.pointedAt = from;
+      }
+      gl.drawElementsInstanced(gl.TRIANGLES, mesh.indexCount, gl.UNSIGNED_SHORT, 0, count);
+      this.lastTriangles += (mesh.indexCount / 3) * count;
+    }
+    return n;
+  }
+
+  private applySharedUniforms(u: SceneUniforms, own: ItemUniforms, camera: Camera): void {
     const gl = this.gl;
     gl.uniformMatrix4fv(u.uViewProj, false, camera.viewProjMatrix);
     gl.uniformMatrix4fv(u.uView, false, camera.viewMatrix);
@@ -422,7 +547,6 @@ export class WebGL2Renderer {
     gl.uniform3fv(u.uSunColor, this.sunColor);
     gl.uniform3fv(u.uSkyColor, this.skyAmbient);
     gl.uniform3fv(u.uGroundColor, this.groundAmbient);
-    gl.uniform1f(u.uReflectStrength, 0);
 
     gl.uniform3fv(u.uFogColor, this.fog.color);
     gl.uniform1f(u.uFogNear, this.fog.near);
@@ -452,25 +576,27 @@ export class WebGL2Renderer {
     gl.uniform1f(u.uWetness, env.wetness);
     gl.uniform1f(u.uSnowCover, env.snowCover);
     gl.uniform3f(u.uSkyReflect, env.zenithColor[0] * 0.5 + env.fogColor[0] * 0.5, env.zenithColor[1] * 0.5 + env.fogColor[1] * 0.5, env.zenithColor[2] * 0.5 + env.fogColor[2] * 0.5);
-    gl.uniform1f(u.uEmissive, 0);
-    gl.uniform1f(u.uWindowGlow, 0);
     gl.uniform1f(u.uTime, (performance.now() * 0.001) % 3600);
 
     // Phase 2 modern PBR shared defaults (overridden per RenderItem in standard draw loop).
     gl.uniform1i(u.uPbrEnabled, this.quality === 'low' ? 0 : 1);
-    gl.uniform1i(u.uMaterialKind, MATERIAL_KIND_ID.standard);
-    gl.uniform4f(u.uDeform, 0, 0, 0, 0);
-    gl.uniform1f(u.uBrakeHeat, 0);
-    gl.uniform1f(u.uMudGrime, 0);
-    gl.uniform1f(u.uPuddleDepth, env.wetness * 0.85);
-    gl.uniform1f(u.uLodFade, 1);
-    gl.uniform1f(u.uGlassTint, 0.35);
-    gl.uniform1f(u.uRoughness, 0.78);
-    gl.uniform1f(u.uMetallic, 0);
-    gl.uniform1f(u.uClearcoat, 0);
-    gl.uniform1f(u.uHeadlightsOn, Math.min(1, Math.max(0, this.headlightPower)));
-    gl.uniform1f(u.uBraking, Math.min(1, Math.max(0, this.brakingIntensity)));
-    gl.uniform1f(u.uSignalState, 0);
+    own.reflectStrength.set(0);
+    own.emissive.set(0);
+    own.windowGlow.set(0);
+    own.materialKind.set(MATERIAL_KIND_ID.standard);
+    own.deform.set(NO_DEFORM);
+    own.brakeHeat.set(0);
+    own.mudGrime.set(0);
+    own.puddleDepth.set(env.wetness * 0.85);
+    own.lodFade.set(1);
+    own.glassTint.set(0.35);
+    own.roughness.set(0.78);
+    own.metallic.set(0);
+    own.clearcoat.set(0);
+    own.headlightsOn.set(Math.min(1, Math.max(0, this.headlightPower)));
+    own.braking.set(Math.min(1, Math.max(0, this.brakingIntensity)));
+    own.signalState.set(0);
+    own.beacon.set(0);
   }
 
   /**
@@ -494,24 +620,32 @@ export class WebGL2Renderer {
 
     gl.useProgram(sm.program);
     gl.uniformMatrix4fv(sm.uLightViewProj, false, fr.viewProj);
+    const instanced = this.passInstanced;
+    instanced.length = 0;
     for (let i = 0; i < items.length; i++) {
       const item = items[i];
       if (item.castShadow === false) continue;
       if (!isSphereInFrustum(fr.frustum, item.boundingCenter, item.mesh.boundingRadius * item.boundingScale)) continue;
+      if (item.instanced) {
+        instanced.push(item);
+        continue;
+      }
       gl.uniformMatrix4fv(sm.uModel, false, item.worldMatrix);
-      gl.bindVertexArray(item.mesh.vao);
-      gl.drawElements(gl.TRIANGLES, item.mesh.indexCount, gl.UNSIGNED_SHORT, 0);
+      const mesh = meshInView(item, camera, this.drawLimits.simpleFromM);
+      gl.bindVertexArray(mesh.vao);
+      drawItem(gl, mesh, item.lostWheel);
+      this.lastTriangles += mesh.indexCount / 3;
       drawCalls++;
     }
 
     gl.useProgram(sm.instancedProgram);
     gl.uniformMatrix4fv(sm.uLightViewProjInstanced, false, fr.viewProj);
+    drawCalls += this.drawInstanced(instanced);
     for (let i = 0; i < batches.length; i++) {
       const batch = batches[i];
       if (!batch.castShadow || batch.instanceCount <= 0) continue;
-      gl.bindVertexArray(batch.vao);
-      gl.drawElementsInstanced(gl.TRIANGLES, batch.mesh.indexCount, gl.UNSIGNED_SHORT, 0, batch.instanceCount);
-      drawCalls++;
+      // By the light's box alone: what is out of view can still throw a shadow into it.
+      drawCalls += this.drawBatch(batch, fr.frustum, null, Infinity);
     }
 
     gl.bindVertexArray(null);
@@ -548,7 +682,10 @@ export class WebGL2Renderer {
   ): void {
     const gl = this.gl;
     this.lastDrawCalls = 0;
+    this.lastTriangles = 0;
     this.lastCulledCount = 0;
+    this.insetBox.fill(0);
+    this.instanced.beginFrame();
     this.renderShadowMap(camera, items, batches);
     this.postActive = QUALITY_SETTINGS[this.quality].post !== 'off';
     if (this.postActive) {
@@ -562,6 +699,18 @@ export class WebGL2Renderer {
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     this.drawSky(camera);
     this.drawScene(camera, items, batches);
+    this.drawMist(camera);
+  }
+
+  private drawMist(camera: Camera): void {
+    const { skyAmbient: sky, sunColor: sun, fog } = this;
+    const lit = (i: 0 | 1 | 2) => Math.min(1, sky[i] * 1.15 + sun[i] * 0.3);
+    if (this.mist.draw(camera, { color: [lit(0), lit(1), lit(2)], fogNear: fog.near, fogFar: fog.far })) this.lastDrawCalls++;
+    const [sx, sy, sz] = this.sunDirection;
+    const far = Math.hypot(sx, sy, sz) || 1;
+    if (this.smoke.draw(camera, { sun, sunDir: [sx / far, sy / far, sz / far], sky, ground: this.groundAmbient, fogNear: fog.near, fogFar: fog.far })) this.lastDrawCalls++;
+    // Never darker than the air behind it, or it would not show at night.
+    if (this.streaks.draw(camera, [0.55 + 0.45 * lit(0), 0.55 + 0.45 * lit(1), 0.55 + 0.45 * lit(2)])) this.lastDrawCalls++;
   }
 
   /** Put the frame on the canvas: bloom, the theme's grade and anti-aliasing (nothing on low quality). */
@@ -569,7 +718,7 @@ export class WebGL2Renderer {
     if (!this.postActive) return;
     this.postActive = false;
     const env = this.environment;
-    this.post.present(QUALITY_SETTINGS[this.quality].post, this.grade, env.bloom, env.bloomThreshold);
+    this.post.present(QUALITY_SETTINGS[this.quality].post, this.grade, env.bloom, env.bloomThreshold, this.speedBlur, this.insetBox);
   }
 
   /** Draw items over what is already on the canvas, never hidden by it (editor gizmos). */
@@ -598,6 +747,7 @@ export class WebGL2Renderer {
     const pw = Math.max(1, Math.round(rect.w * cw));
     const ph = Math.max(1, Math.round(rect.h * ch));
     const py = ch - Math.round(rect.y * ch) - ph; // GL's origin is bottom-left
+    [this.insetBox[0], this.insetBox[1], this.insetBox[2], this.insetBox[3]] = [px / cw, py / ch, (px + pw) / cw, (py + ph) / ch];
     gl.enable(gl.SCISSOR_TEST);
     gl.scissor(px, py, pw, ph);
     gl.viewport(px, py, pw, ph);
@@ -608,6 +758,7 @@ export class WebGL2Renderer {
     // Flipping x reverses triangle winding, so the front faces flip too.
     if (mirrored) gl.frontFace(gl.CW);
     this.drawScene(camera, items, batches);
+    this.drawMist(camera);
     if (mirrored) gl.frontFace(gl.CCW);
     gl.disable(gl.SCISSOR_TEST);
     gl.viewport(0, 0, cw, ch);
@@ -621,62 +772,64 @@ export class WebGL2Renderer {
     const gl = this.gl;
     let drawCalls = 0;
     let culled = 0;
+    const hazeEndM = this.fog.far + this.drawLimits.pastHazeM;
     const u = this.stdUniforms;
+    const own = this.stdOwn;
     const windowGlow = this.environment.windowGlow;
 
     gl.useProgram(this.standardProgram);
-    this.applySharedUniforms(u, camera);
+    this.applySharedUniforms(u, own, camera);
     gl.activeTexture(gl.TEXTURE0);
 
     let activeTex: WebGLTexture | null = null;
-    let glow = 0;
-    let emissive = 0;
-    let activeKind: number = MATERIAL_KIND_ID.standard;
     const defaultBraking = Math.min(1, Math.max(0, this.brakingIntensity));
     const defaultHeadlights = Math.min(1, Math.max(0, this.headlightPower));
-    let activeBraking = defaultBraking;
-    let activeHeadlights = defaultHeadlights;
-    let activeSignal = 0;
     const vehicleItems = this.passVehicle;
     const transparentItems = this.passTransparent;
     vehicleItems.length = 0;
     transparentItems.length = 0;
+    const instanced = this.passInstanced;
+    instanced.length = 0;
+    const useTexture = (texture: WebGLTexture): void => {
+      if (texture !== activeTex) gl.bindTexture(gl.TEXTURE_2D, (activeTex = texture));
+    };
+    let instancedReady = false;
+    const useInstanced = (): void => {
+      gl.useProgram(this.instancedProgram);
+      if (!instancedReady) this.applySharedUniforms(this.instUniforms, this.instOwn, camera);
+      instancedReady = true;
+    };
 
     const bindAndDraw = (item: RenderItem): void => {
-      if (item.texture !== activeTex) {
-        gl.bindTexture(gl.TEXTURE_2D, item.texture);
-        activeTex = item.texture;
-      }
+      useTexture(item.texture);
 
       gl.uniformMatrix4fv(u.uModel, false, item.worldMatrix);
-      gl.uniform4fv(u.uTint, item.tint);
-      gl.uniform1f(u.uReflectStrength, item.reflectStrength ?? 0);
-      const itemGlow = item.litWindows ? windowGlow : 0;
-      if (itemGlow !== glow) gl.uniform1f(u.uWindowGlow, (glow = itemGlow));
-      const itemEmissive = item.emissive ?? 0;
-      if (itemEmissive !== emissive) gl.uniform1f(u.uEmissive, (emissive = itemEmissive));
+      own.tint.set(item.tint);
+      own.reflectStrength.set(item.reflectStrength ?? 0);
+      own.windowGlow.set(item.litWindows ? windowGlow : 0);
+      own.emissive.set(item.emissive ?? 0);
 
       const kind = MATERIAL_KIND_ID[item.materialKind ?? 'standard'];
-      if (kind !== activeKind) gl.uniform1i(u.uMaterialKind, (activeKind = kind));
-      if (item.deform) gl.uniform4fv(u.uDeform, item.deform);
-      else gl.uniform4f(u.uDeform, 0, 0, 0, 0);
-      gl.uniform1f(u.uBrakeHeat, item.brakeHeat ?? 0);
-      gl.uniform1f(u.uMudGrime, item.mudGrime ?? 0);
-      gl.uniform1f(u.uPuddleDepth, item.puddleDepth ?? this.environment.wetness * 0.85);
-      gl.uniform1f(u.uLodFade, item.lodFade ?? 1);
-      gl.uniform1f(u.uGlassTint, item.glassTint ?? 0.35);
-      gl.uniform1f(u.uRoughness, item.roughness ?? (kind === MATERIAL_KIND_ID.car_paint ? 0.24 : 0.78));
-      gl.uniform1f(u.uMetallic, item.metallic ?? (kind === MATERIAL_KIND_ID.car_paint ? 0.48 : 0));
-      gl.uniform1f(u.uClearcoat, item.clearcoat ?? (kind === MATERIAL_KIND_ID.car_paint ? 0.95 : 0));
-      const itemBraking = item.braking !== undefined ? Math.min(1, Math.max(0, item.braking)) : defaultBraking;
-      if (itemBraking !== activeBraking) gl.uniform1f(u.uBraking, (activeBraking = itemBraking));
-      const itemHeadlights = item.headlightsOn !== undefined ? Math.min(1, Math.max(-1, item.headlightsOn)) : defaultHeadlights;
-      if (itemHeadlights !== activeHeadlights) gl.uniform1f(u.uHeadlightsOn, (activeHeadlights = itemHeadlights));
-      const itemSignal = item.signalState ?? 0;
-      if (itemSignal !== activeSignal) gl.uniform1f(u.uSignalState, (activeSignal = itemSignal));
+      const isPaint = kind === MATERIAL_KIND_ID.car_paint;
+      own.materialKind.set(kind);
+      own.deform.set(item.deform ?? NO_DEFORM);
+      own.brakeHeat.set(item.brakeHeat ?? 0);
+      own.mudGrime.set(item.mudGrime ?? 0);
+      own.puddleDepth.set(item.puddleDepth ?? this.environment.wetness * 0.85);
+      own.lodFade.set(item.lodFade ?? 1);
+      own.glassTint.set(item.glassTint ?? 0.35);
+      own.roughness.set(item.roughness ?? (isPaint ? 0.24 : 0.78));
+      own.metallic.set(item.metallic ?? (isPaint ? 0.48 : 0));
+      own.clearcoat.set(item.clearcoat ?? (isPaint ? 0.95 : 0));
+      own.braking.set(item.braking !== undefined ? Math.min(1, Math.max(0, item.braking)) : defaultBraking);
+      own.headlightsOn.set(item.headlightsOn !== undefined ? Math.min(1, Math.max(-1, item.headlightsOn)) : defaultHeadlights);
+      own.signalState.set(item.signalState ?? 0);
+      own.beacon.set(item.beacon ?? 0);
 
-      gl.bindVertexArray(item.mesh.vao);
-      gl.drawElements(gl.TRIANGLES, item.mesh.indexCount, gl.UNSIGNED_SHORT, 0);
+      const mesh = meshInView(item, camera, this.drawLimits.simpleFromM);
+      gl.bindVertexArray(mesh.vao);
+      drawItem(gl, mesh, item.lostWheel);
+      this.lastTriangles += mesh.indexCount / 3;
       drawCalls++;
     };
 
@@ -690,7 +843,7 @@ export class WebGL2Renderer {
       const dz = item.boundingCenter.z - camera.position.z;
       const distSq = dx * dx + dy * dy + dz * dz;
       if (!item.noDistanceCull && !this.fog.useExpFog && this.fog.far < 800) {
-        const maxD = this.fog.far + 85 + radius;
+        const maxD = hazeEndM + radius;
         if (distSq > maxD * maxD) {
           culled++;
           continue;
@@ -705,6 +858,8 @@ export class WebGL2Renderer {
         transparentItems.push({ item, distSq });
       } else if (item.materialKind === 'car_paint' || item.materialKind === 'brake_rotor') {
         vehicleItems.push(item);
+      } else if (item.instanced) {
+        instanced.push(item);
       } else {
         bindAndDraw(item);
       }
@@ -715,6 +870,12 @@ export class WebGL2Renderer {
       bindAndDraw(vehicleItems[i]);
     }
 
+    if (instanced.length > 0) {
+      useInstanced();
+      drawCalls += this.drawInstanced(instanced, useTexture);
+      gl.useProgram(this.standardProgram);
+    }
+
     // Pass 2: Blended transmissive glass, blob shadows & transparent ghosts (back-to-front).
     if (transparentItems.length > 0) {
       if (transparentItems.length > 1) {
@@ -723,38 +884,31 @@ export class WebGL2Renderer {
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       gl.depthMask(false);
-      for (let i = 0; i < transparentItems.length; i++) {
-        bindAndDraw(transparentItems[i].item);
+      // Round shadows first: they lie on the ground, under all else that is seen through.
+      instanced.length = 0;
+      for (const { item } of transparentItems) if (item.instanced) instanced.push(item);
+      if (instanced.length > 0) {
+        useInstanced();
+        drawCalls += this.drawInstanced(instanced, useTexture);
+        gl.useProgram(this.standardProgram);
       }
+      for (const { item } of transparentItems) if (!item.instanced) bindAndDraw(item);
       gl.disable(gl.BLEND);
       gl.depthMask(true);
     }
 
     if (batches.length > 0) {
-      const iu = this.instUniforms;
-      gl.useProgram(this.instancedProgram);
-      this.applySharedUniforms(iu, camera);
-      gl.activeTexture(gl.TEXTURE0);
+      useInstanced();
+      const batchFarM = Math.min(this.fog.useExpFog ? Infinity : hazeEndM, this.drawLimits.farM[this.quality] ?? Infinity);
 
       for (let i = 0; i < batches.length; i++) {
         const batch = batches[i];
         if (batch.instanceCount <= 0) continue;
 
-        if (batch.texture !== activeTex) {
-          gl.bindTexture(gl.TEXTURE_2D, batch.texture);
-          activeTex = batch.texture;
-        }
-        gl.uniform1f(iu.uEmissive, batch.emissive);
+        useTexture(batch.texture);
+        this.instOwn.emissive.set(batch.emissive);
 
-        gl.bindVertexArray(batch.vao);
-        gl.drawElementsInstanced(
-          gl.TRIANGLES,
-          batch.mesh.indexCount,
-          gl.UNSIGNED_SHORT,
-          0,
-          batch.instanceCount,
-        );
-        drawCalls++;
+        drawCalls += this.drawBatch(batch, camera.frustum, camera.position, batchFarM);
       }
     }
 
@@ -778,6 +932,9 @@ export class WebGL2Renderer {
     this.gpu.disposeAll();
     this.shadowMap.dispose();
     this.sky.dispose();
+    this.mist.dispose();
+    this.smoke.dispose();
+    this.streaks.dispose();
     this.post.dispose();
     gl.deleteProgram(this.standardProgram);
     gl.deleteProgram(this.instancedProgram);

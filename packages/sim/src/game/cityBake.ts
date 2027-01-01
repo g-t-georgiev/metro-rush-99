@@ -24,17 +24,24 @@ import {
   StaticCollider,
   SurfaceType,
 } from '../engine/physics';
+import { PackedWalls } from '../engine/packedWalls';
 import type { SlabSurface } from '../engine/slabSurface';
-import { Crosswalk, roadCrosswalks } from './crosswalks';
-import { Approach, approachKey, approachOf, junctionApproaches, junctionRoads } from './junctions';
-import { bridgeRails, createDrawbridgeRails, createDrawbridgeWalls, DrawbridgeColliders, isDrawbridgeBlocking } from './drawbridge';
+import { Crosswalk, CROSSWALK_WIDTH_M, roadCrosswalks } from './crosswalks';
+import { leadsIn, planSignals } from './signalPlans';
+import { farSpot, isWaitedOn, KeptClear, LitCrossings } from './farLights';
+import { onPlainRoad } from './plainRoad';
+import { STREET_RULES } from './content/streetRules';
+import { bareEnds, liesOn, type StopLine, stopLines } from './roadMarkings';
+import { Approach, approachKey, junctionApproaches, type JunctionLegRoad, junctionRoads, MOUTH_TO_STOP_M, roomToWait } from './junctions';
+import { bridgeRails, createDrawbridgeRails, createDrawbridgeWalls, DrawbridgeColliders, isDrawbridgeBlocking, partsOf } from './drawbridge';
 import { quayWalls, RespawnPose, RiverLayout, riverRespawn } from './river';
 import { BoxGrid } from './boxGrid';
 import { closeBlockedRoadNodes } from './roadRoute';
-import { isSignalized, SignalAxis, travelAxis } from './trafficRules';
+import { isSignalized, type SignalPlan } from './trafficRules';
 import { markTrafficDirections } from './oneWay';
+import { markDoubleTurns, markMetLanes } from './turnLanes';
 import { hexToRgb } from './vehicles';
-import type { DeckWall } from './deckWalls';
+import { DECK_OPEN_FROM_M, type DeckWall } from './deckWalls';
 import { DeckWedge, WedgeIndex } from './deckWedges';
 import { roundDeckBends } from './deckBends';
 import { type DeckRibbons, easeDeckWidths } from './deckRibbon';
@@ -82,6 +89,8 @@ export interface CityRoadNode {
   /** On a network with one-way roads: the neighbours traffic may drive on to, and cops on patrol (`oneWay.ts`). */
   trafficOut?: number[];
   patrolOut?: number[];
+  /** The neighbours whose road has two lanes that both turn here (`turnLanes.ts`). */
+  doubleTurns?: number[];
   /**
    * How the junction is turned, radians (0: its roads run north-south and
    * east-west). Signals, crosswalks and which way counts as "along" use it.
@@ -91,6 +100,8 @@ export interface CityRoadNode {
   y?: number;
   /** No traffic lights here, however many roads meet (freeway merges, raised junctions). */
   noSignal?: boolean;
+  /** The plan its lights follow, one object for all crossings of a group (`signalPlans.ts`); missing on a bare graph. */
+  signals?: SignalPlan;
 }
 
 export interface CityRoadGraph {
@@ -99,6 +110,8 @@ export interface CityRoadGraph {
   edges?: CityRoadEdge[];
   /** Painted crosswalks; tests that build a bare graph may leave this out. */
   crosswalks?: Crosswalk[];
+  /** The painted lines cars wait behind; missing on a bare graph. */
+  stopLines?: StopLine[];
   /** The junction each stretch of road leads up to and where cars stop for it (`approachOf`); missing on a bare graph. */
   approaches?: ReadonlyMap<number, Approach>;
 }
@@ -178,10 +191,15 @@ export interface PropSeed {
 
 export interface SignalHead {
   node: CityRoadNode;
-  axis: SignalAxis;
+  /** The neighbour whose road it is for. */
+  from: number;
   x: number;
   z: number;
   yawRad?: number;
+  /** It stands on its drivers' left: its arm reaches the other way, over the road. */
+  left?: boolean;
+  /** The second light of its road, across the crossing (`farLights.ts`). */
+  far?: boolean;
 }
 
 export interface BridgeDeck {
@@ -210,7 +228,25 @@ export interface TransitLoop {
   train: { cars: number; speedMs: number; carSpacingM: number };
 }
 
+/** What only drawing the city needs. Whoever has drawn it, or never will, can let it go. */
+export interface CityLooks {
+  /** The pillars under them. */
+  deckPillars: DeckPillar[];
+  /** Exposed raised bend/junction perimeter barriers matching box colliders 1:1. */
+  deckPadRails: DeckPadRail[];
+  /** Walls round the spaces under raised roads that are too low for a vehicle, drawn and solid. */
+  deckWalls: readonly DeckWall[];
+  /** The raised roads' own side rails. */
+  deckSideRails: ReadonlyMap<CityRoadEdge, readonly DeckRailSpan[]>;
+  /** The shape of each raised road, drawn and solid. */
+  deckRibbons: DeckRibbons;
+  /** How many metres at the two ends of a stretch of road (`a` first) are paved without lines; those not in here are lined all along. */
+  bareEnds: ReadonlyMap<CityRoadEdge, readonly [number, number]>;
+}
+
 export interface CityBake {
+  /** Null once it was let go (`forgetLooks`). */
+  looks: CityLooks | null;
   levelId: string;
   halfExtent: number;
   avenuesX: number[];
@@ -220,10 +256,6 @@ export interface CityBake {
   pathEdges: CityRoadEdge[];
   /** Roads up on decks (freeways and their ramps): drawn as raised slabs, driven on through their colliders. */
   deckEdges: CityRoadEdge[];
-  /** The pillars under them. */
-  deckPillars: DeckPillar[];
-  /** Exposed raised bend/junction perimeter barriers matching box colliders 1:1. */
-  deckPadRails: DeckPadRail[];
   /** The slab at each raised junction and bend, as corners round its node. */
   deckPads: ReadonlyMap<number, PadOutline>;
   /** The top of each of those slabs, which follows its roads. */
@@ -231,13 +263,9 @@ export interface CityBake {
   /** Slopes beside the higher of two raised roads that part, drawn and solid. */
   deckWedges: readonly DeckWedge[];
   deckWedgeIndex: WedgeIndex;
-  /** Walls round the spaces under raised roads that are too low for a vehicle, drawn and solid. */
-  deckWalls: readonly DeckWall[];
-  /** The raised roads' own side rails. */
-  deckSideRails: ReadonlyMap<CityRoadEdge, readonly DeckRailSpan[]>;
-  /** The shape of each raised road, drawn and solid. */
-  deckRibbons: DeckRibbons;
   signalHeads: SignalHead[];
+  /** Plans for lights that the level asks for and that would not be safe, or cannot be: the crossing keeps its own. */
+  signalFaults: string[];
   /** Paved ground (sidewalks and plazas). */
   pavedRects: GroundRect[];
   /** Grass areas as placed, before roads are cut out of them. */
@@ -268,11 +296,11 @@ export interface CityBake {
   river: RiverLayout | null;
   bridges: BridgeDeck[];
   drawbridge: DrawbridgeLayout | null;
-  /** Posed every step by the drawbridge cycle; part of `baseColliders`. */
+  /** Posed every step by the drawbridge cycle; among `walls`. */
   drawbridgeColliders: DrawbridgeColliders | null;
   transit: TransitLoop | null;
   /** Colliders present in every mode. */
-  baseColliders: StaticCollider[];
+  walls: PackedWalls;
   /** Extra colliders while a circuit race runs. */
   circuitColliders: StaticBoxCollider[];
   props: PropSeed[];
@@ -285,6 +313,21 @@ export interface CityBake {
   elevation?: ElevationGrid;
 }
 
+/** The squares in which walls are looked up, m. Another size gives them in another order, and recorded runs would not hold up. */
+const WALL_CELL_M = 36;
+
+/** What is only for drawing the city, of a bake that still has it. */
+export function looksOf(bake: Pick<CityBake, 'looks' | 'levelId'>): CityLooks {
+  if (!bake.looks) throw new Error(`The looks of "${bake.levelId}" were let go: bake it again to draw it`);
+  return bake.looks;
+}
+
+/** Lets go of what is only for drawing: a server does so at once, the game once its city is drawn. */
+export function forgetLooks(bake: CityBake): CityBake {
+  bake.looks = null;
+  return bake;
+}
+
 /** Half the width of every avenue and street (roads are 20 m wide). */
 export const ROAD_HALF_WIDTH_M = 10;
 /** Curb setback from road edge for signal poles, metres. */
@@ -294,6 +337,14 @@ const SIGNAL_CURB_CLEARANCES_M = [3.2, SIGNAL_CURB_CLEARANCE_M];
 const SIGNAL_POST_HEIGHT_M = 6.8;
 /** How far back from the junction a light may stand when its corner has no room. */
 const SIGNAL_SET_BACK_M = 30;
+/** Where the lamps over the road hang, from the post (the mesh in the client's `cityBuilder.ts`), m. */
+export const SIGNAL_LAMP_OUT_M = 3.15;
+/** They are at least this far ahead of the middle of a car that waits, and no more than this times as far aside as ahead. */
+export const SIGNAL_AHEAD_M = 2.5;
+export const SIGNAL_ASIDE = 2.5;
+const signalPost = (x: number, z: number): StaticCollider => ({ kind: 'box', min: { x: x - 0.2, y: 0, z: z - 0.2 }, max: { x: x + 0.2, y: SIGNAL_POST_HEIGHT_M, z: z + 0.2 } });
+/** A light serves a road whose drivers see it no more than 40 degrees from the side. */
+const SIGNAL_FACES_COS = Math.cos((40 * Math.PI) / 180);
 /** A fixed bridge deck runs from just under the road to this height. */
 const BRIDGE_DECK_TOP_M = 0.6;
 /** Drawbridge leaves are drawn and posed from this height. */
@@ -308,7 +359,7 @@ const SURFACE_MAP: Partial<Record<GroundSurface, { kind: CityBlockRect['kind']; 
   grass: { kind: 'park', color: '#2e7d32', material: 'grass' },
   plaza: { kind: 'plaza', color: '#64748b', material: 'paving' },
 };
-const PROP_KINDS: Record<string, PropKind> = { crate: 'crate', barrel: 'barrel', pole: 'pole', hydrant: 'hydrant', barrier: 'barrier' };
+const PROP_KINDS: Record<string, PropKind> = { crate: 'crate', barrel: 'barrel', pole: 'pole', hydrant: 'hydrant', barrier: 'barrier', cone: 'cone' };
 
 /**
  * One road node per intersection, linked to its grid neighbours. Where a river
@@ -524,13 +575,7 @@ export function* bakeLevelSteps(level: Level, catalog: ContentCatalog): Steps<Ci
           ...createDrawbridgeWalls(x, leaf, z, e.widthM),
           rails: createDrawbridgeRails(x, leaf, z, e.widthM),
         };
-        baseColliders.push(
-          drawbridgeColliders.westRamp,
-          drawbridgeColliders.eastRamp,
-          drawbridgeColliders.westWall,
-          drawbridgeColliders.eastWall,
-          ...drawbridgeColliders.rails.map((r) => r.box),
-        );
+        baseColliders.push(...partsOf(drawbridgeColliders));
         // The deck plus a few metres of approach on each bank.
         blocks.push({ x, z, w: leaf * 2 + 6, d: e.widthM, h: 0, kind: 'bridge', color: '#f59e0b' });
         break;
@@ -628,8 +673,8 @@ export function* bakeLevelSteps(level: Level, catalog: ContentCatalog): Steps<Ci
   const pathEdges = edges.filter((e) => e.path && !isDeckEdge(nodes, e));
   const groundEdges = edges.filter((e) => !isDeckEdge(nodes, e));
   const sidewalkEdges = pathEdges.filter((e) => !e.freeway).map((e) => ({ ...e, halfWidth: e.halfWidth + SIDEWALK_M }));
-  const elevatedEdgeExits = findElevatedEdgeExits(nodes, edges, halfExtent);
-  const decks = yield* roadDeckSteps(nodes, edges, new Set(elevatedEdgeExits.map((x) => x.node)));
+  const elevatedEdgeExits = findElevatedEdgeExits(nodes, edges, halfExtent, { belowM: DECK_OPEN_FROM_M, grade: STREET_RULES.exits.downGrade });
+  const decks = yield* roadDeckSteps(nodes, edges, new Set(elevatedEdgeExits.map((x) => x.node)), elevatedEdgeExits);
   baseColliders.push(...decks.colliders);
   const groundBoundaryStubs = findGroundBoundaryStubs(nodes, edges, halfExtent);
   for (const ex of elevatedEdgeExits) {
@@ -752,9 +797,11 @@ export function* bakeLevelSteps(level: Level, catalog: ContentCatalog): Steps<Ci
 
   const edgeExits = findEdgeExits(nodes, edges, halfExtent);
   markTrafficDirections(nodes, edges, [...edgeExits, ...elevatedEdgeExits].map((e) => e.node));
+  markDoubleTurns(nodes, edges);
+  markMetLanes(nodes, edges);
 
   const legRoads = junctionRoads(nodes, edges);
-  const approaches = junctionApproaches(nodes, edges, legRoads);
+  let signalFaults = planSignals(nodes, legRoads, level.signals);
   yield { part: 'streets', done: 0.4 };
   const signalHeads: SignalHead[] = [];
   const signalPosts: StaticCollider[] = [];
@@ -775,16 +822,31 @@ export function* bakeLevelSteps(level: Level, catalog: ContentCatalog): Steps<Ci
       signalPosts.splice(i, 1);
     }
   };
-  const addSignalHead = (node: CityRoadNode, axis: SignalAxis, x: number, z: number, yawRad: number): void => {
-    signalHeads.push({ node, axis, x, z, yawRad });
-    const post: StaticCollider = { kind: 'box', min: { x: x - 0.2, y: 0, z: z - 0.2 }, max: { x: x + 0.2, y: SIGNAL_POST_HEIGHT_M, z: z + 0.2 } };
+  const addSignalHead = (node: CityRoadNode, from: number, x: number, z: number, yawRad: number): void => {
+    const road = legRoads.get(node.id)?.find((r) => r.to === from);
+    const left = road !== undefined && (x - node.x) * road.uz - (z - node.z) * road.ux < 0;
+    signalHeads.push({ node, from, x, z, yawRad, ...(left ? { left } : {}) });
+    const post = signalPost(x, z);
     signalPosts.push(post);
     baseColliders.push(post);
   };
-  for (const node of nodes) {
-    if (!isSignalized(node)) continue;
-    yield { part: 'streets', done: 0.4 + (node.id / nodes.length) * 0.4 };
-    const legs: Array<{ dirX: number; dirZ: number; angle: number; halfWidth: number; axis: SignalAxis }> = [];
+  /** Whether those who come by this road look at the light's front. */
+  const facesRoad = (h: Pick<SignalHead, 'yawRad'>, road: Readonly<{ ux: number; uz: number }>): boolean => Math.sin(h.yawRad ?? 0) * road.ux + Math.cos(h.yawRad ?? 0) * road.uz > SIGNAL_FACES_COS;
+  const samePhase = (node: CityRoadNode, a: number, b: number): boolean => node.signals?.phaseOf[approachKey(a, node.id)] === node.signals?.phaseOf[approachKey(b, node.id)];
+  /** Whether a driver who waits on this road sees the light past the stop line, not beside or behind the car. */
+  const sees = (road: Readonly<JunctionLegRoad>, h: Pick<SignalHead, 'x' | 'z' | 'yawRad' | 'left'>): boolean => {
+    const car = road.at(road.mouthM + MOUTH_TO_STOP_M);
+    if (!car) return false;
+    const lampM = h.left ? SIGNAL_LAMP_OUT_M : -SIGNAL_LAMP_OUT_M;
+    const [dx, dz] = [h.x - car.x, h.z - car.z];
+    const ahead = -(dx * car.ux + dz * car.uz);
+    // From the middle of the lanes that come in.
+    const aside = dx * car.uz - dz * car.ux + lampM - (road.edge.oneWay ? 0 : car.edge.halfWidth / 2);
+    return ahead >= SIGNAL_AHEAD_M && Math.abs(aside) <= ahead * SIGNAL_ASIDE && facesRoad(h, car);
+  };
+  const waits = (road: Readonly<JunctionLegRoad>): boolean => leadsIn(road) && !road.joins && roomToWait(road);
+  const placeSignals = (node: CityRoadNode): void => {
+    const legs: Array<{ to: number; dirX: number; dirZ: number; angle: number; halfWidth: number; leadsIn: boolean }> = [];
     for (const nbrId of node.neighbors) {
       const nbr = nodes[nbrId];
       if (!nbr || (nbr.y ?? 0) > DECK_MIN_Y_M) continue;
@@ -796,16 +858,17 @@ export function* bakeLevelSteps(level: Level, catalog: ContentCatalog): Steps<Ci
       const dirZ = dz / len;
       const edge = findGroundEdge(node.id, nbrId);
       legs.push({
+        to: nbrId,
         dirX,
         dirZ,
         angle: Math.atan2(dirX, dirZ),
         halfWidth: edge?.halfWidth ?? ROAD_HALF_WIDTH_M,
-        axis: travelAxis(dirX, dirZ, node.axisRad ?? 0),
+        leadsIn: !(edge?.oneWay && edge.a === node.id) && !legRoads.get(node.id)?.some((r) => r.joins && r.to === nbrId),
       });
     }
     legs.sort((a, b) => a.angle - b.angle);
 
-    const had = signalHeads.length;
+    let cornerFree = false;
     for (let i = 0; legs.length >= 3 && i < legs.length; i++) {
       const eA = legs[i];
       const eB = legs[(i + 1) % legs.length];
@@ -837,61 +900,142 @@ export function* bakeLevelSteps(level: Level, catalog: ContentCatalog): Steps<Ci
         const x = node.x + px * reach;
         const z = node.z + pz * reach;
         if (!postFits(x, z)) continue;
-        addSignalHead(node, eA.axis, x, z, Math.atan2(eA.dirX, eA.dirZ));
+        cornerFree = true;
+        // Nobody comes by a road that traffic only leaves by: a light there would face away from everyone.
+        if (eA.leadsIn) addSignalHead(node, eA.to, x, z, Math.atan2(eA.dirX, eA.dirZ));
         break;
       }
     }
-    // Every road in needs a light its drivers can see: with no room at the corner, a post beside the road a little way back.
-    // (A small junction with no light at all is better off without: see below.)
-    if (signalHeads.length === had && node.neighbors.length < 4) continue;
+    // Every road in needs a light that faces its drivers: with no room at the corner, or none there, a post beside the road
+    // a little way back. (A small junction with no free corner at all is better off without: see below.)
+    if (!cornerFree && node.neighbors.length < 4) return;
     for (const road of legRoads.get(node.id) ?? []) {
-      if (road.edge.oneWay && road.edge.a === node.id) continue;
-      const axis = travelAxis(road.ux, road.uz, node.axisRad ?? 0);
-      if (signalHeads.some((h) => h.node === node && h.axis === axis)) continue;
-      const yaw = Math.atan2(road.ux, road.uz);
-      const place = (cx: number, cz: number, ux: number, uz: number, off: number): boolean => {
+      if (!leadsIn(road) || road.joins) continue;
+      // On a link too short to wait on nobody stops, so it needs none, unless the junction would have no light at all.
+      if (!roomToWait(road) && signalHeads.some((h) => h.node === node)) continue;
+      if (signalHeads.some((h) => h.node === node && samePhase(node, h.from, road.to) && (roomToWait(road) ? sees(road, h) : facesRoad(h, road)))) continue;
+      // One of its own that nobody sees while they wait gives way to a better one.
+      const poor = signalHeads.filter((h) => h.node === node && h.from === road.to);
+      dropSignals((h) => poor.includes(h));
+      // Toward the drivers who wait, also where the road bends just before.
+      const wait = road.at(road.mouthM + MOUTH_TO_STOP_M) ?? road;
+      const yaw = Math.atan2(wait.ux, wait.uz);
+      const place = (cx: number, cz: number, ux: number, uz: number, off: number, seen = true): boolean => {
         const x = cx + uz * off;
         const z = cz - ux * off;
-        if (!postFits(x, z)) return false;
-        addSignalHead(node, axis, x, z, yaw);
+        if (!postFits(x, z) || (seen && roomToWait(road) && !sees(road, { x, z, yawRad: yaw, left: off < 0 }))) return false;
+        addSignalHead(node, road.to, x, z, yaw);
         return true;
       };
       let placed = false;
+      // Beside the road, short of the junction or just past it, where the driver looks ...
+      for (let m = road.mouthM + 1; !placed && roomToWait(road) && m > -SIGNAL_SET_BACK_M; m--) {
+        const spot = m > 0 ? road.at(m) : { x: node.x + road.ux * m, z: node.z + road.uz * m, ux: road.ux, uz: road.uz, edge: road.edge };
+        if (!spot) continue;
+        const off = spot.edge.halfWidth + SIGNAL_CURB_CLEARANCE_M;
+        for (let more = 0; !placed && more <= 14; more += 2) placed = place(spot.x, spot.z, spot.ux, spot.uz, off + more) || place(spot.x, spot.z, spot.ux, spot.uz, -off - more);
+      }
+      if (!placed && poor.length > 0) {
+        for (const h of poor) addSignalHead(node, h.from, h.x, h.z, h.yawRad!);
+        placed = true;
+      }
+      // ... else wherever there is room.
       for (let m = road.mouthM + 1; !placed && m < road.mouthM + SIGNAL_SET_BACK_M; m++) {
         const spot = road.at(m);
         if (!spot) break;
         const off = spot.edge.halfWidth + SIGNAL_CURB_CLEARANCE_M;
         // On the drivers' right first, then across the road.
-        placed = place(spot.x, spot.z, spot.ux, spot.uz, off) || place(spot.x, spot.z, spot.ux, spot.uz, -off);
+        placed = place(spot.x, spot.z, spot.ux, spot.uz, off, false) || place(spot.x, spot.z, spot.ux, spot.uz, -off, false);
       }
       // Else past the junction, in front of the drivers.
       for (let m = 6; !placed && m < SIGNAL_SET_BACK_M; m++) {
         const x = node.x - road.ux * m;
         const z = node.z - road.uz * m;
-        for (let off = 0; !placed && off <= 14; off += 2) placed = place(x, z, road.ux, road.uz, off) || place(x, z, road.ux, road.uz, -off);
+        for (let off = 0; !placed && off <= 14; off += 2) placed = place(x, z, road.ux, road.uz, off, false) || place(x, z, road.ux, road.uz, -off, false);
       }
     }
   }
 
-  // A light nobody can see is none: there the side road gives way instead.
-  const lit = new Set(signalHeads.map((h) => approachKey(h.node.id, h.axis === 'ns' ? 0 : 1)));
-  for (const [id, legs] of legRoads) {
-    const node = nodes[id];
+  for (const node of nodes) {
     if (!isSignalized(node)) continue;
-    const seen = legs.every((l) => (l.edge.oneWay && l.edge.a === id) || approachOf({ approaches }, l.to, id)?.stopM === Infinity || lit.has(approachKey(id, travelAxis(l.ux, l.uz, node.axisRad ?? 0) === 'ns' ? 0 : 1)));
-    if (!seen || !signalHeads.some((h) => h.node === node)) node.noSignal = true;
+    yield { part: 'streets', done: 0.4 + (node.id / nodes.length) * 0.4 };
+    placeSignals(node);
   }
-  dropSignals((h) => h.node.noSignal === true);
+  // A light nobody can see is none: there the side road gives way instead. Those it worked together with then need another plan.
+  for (;;) {
+    const at = new Map<number, SignalHead[]>();
+    for (const h of signalHeads) (at.get(h.node.id) ?? at.set(h.node.id, []).get(h.node.id)!).push(h);
+    const again = new Set<SignalPlan>();
+    for (const [id, legs] of legRoads) {
+      const node = nodes[id];
+      if (!isSignalized(node) || !node.signals) continue;
+      const heads = at.get(id) ?? [];
+      if (legs.every((l) => !waits(l) || heads.some((h) => samePhase(node, h.from, l.to))) && (heads.length > 0 || legs.some((l) => l.joins))) continue;
+      node.noSignal = true;
+      again.add(node.signals);
+    }
+    if (again.size === 0) break;
+    const redo = nodes.filter((n) => n.signals && again.has(n.signals));
+    dropSignals((h) => redo.includes(h.node));
+    signalFaults = planSignals(nodes, legRoads, level.signals);
+    for (const n of redo) if (isSignalized(n)) placeSignals(n);
+  }
+  const approaches = junctionApproaches(nodes, edges, legRoads);
   yield { part: 'streets', done: 0.8 };
   annotateRoadGraphEdges(nodes, edges);
   yield { part: 'streets', done: 0.9 };
   // No zebra stripes across a road through a park.
-  const crosswalks = roadCrosswalks(nodes, edges, legRoads, (x, z) => grassAreas.some((r) => inRect(r, x, z)) || grassIndex.covers(x, z) || water.covers(x, z));
+  const lines = stopLines(nodes, legRoads);
+  const crosswalks = roadCrosswalks(nodes, edges, legRoads, (x, z) => grassAreas.some((r) => inRect(r, x, z)) || grassIndex.covers(x, z) || water.covers(x, z)).filter((c) => !lines.some((l) => liesOn(l, c)));
+  // Across the crossing, now that its paint is known.
+  const { clearM, markerM, walkM } = STREET_RULES.signals.far;
+  const keptClear = new KeptClear();
+  for (const h of signalHeads) keptClear.add(h, h, clearM);
+  for (const { span } of crosswalks) keptClear.add(span.a, span.b, CROSSWALK_WIDTH_M / 2 + clearM);
+  for (const e of level.entities) if (e.kind === 'marker') keptClear.add({ x: e.at[0], z: e.at[2] }, { x: e.at[0], z: e.at[2] }, markerM);
+  for (const [ax, az, bx, bz] of level.population.pedestrians?.paths ?? []) keptClear.add({ x: ax, z: az }, { x: bx, z: bz }, walkM);
+  const litCrossings = new LitCrossings(nodes);
+  const farGround = {
+    lampOutM: SIGNAL_LAMP_OUT_M,
+    // Most places are on a road or too near one: that is asked first.
+    fits: (x: number, z: number, offRoadM: number): boolean =>
+      !edgesNear(nodes, groundEdges, x, z).some((e) => distanceToEdge(nodes, e, x, z) < e.halfWidth + offRoadM) && !keptClear.covers(x, z) && postFits(x, z),
+    hidden: (x0: number, z0: number, x1: number, z1: number): boolean => {
+      const len = Math.hypot(x1 - x0, z1 - z0);
+      for (let m = 2; m < len; m += 2) {
+        const [x, z] = [x0 + ((x1 - x0) * m) / len, z0 + ((z1 - z0) * m) / len];
+        if (inTallBox(x, z) || edgesNear(nodes, deckEdges, x, z).some((d) => distanceToEdge(nodes, d, x, z) < d.halfWidth && edgeHeightAt(nodes, d, x, z) < SIGNAL_POST_HEIGHT_M + 1)) return true;
+      }
+      return false;
+    },
+  };
+  let looked = 0;
+  for (const legs of level.farLights === false ? [] : legRoads.values()) {
+    for (const road of legs) {
+      if (!isWaitedOn(road)) continue;
+      if (++looked % 100 === 0) yield { part: 'streets', done: 0.9 + 0.05 * Math.min(1, looked / 1000) };
+      const spot = farSpot(road, legs, litCrossings, farGround);
+      if (typeof spot === 'string') continue;
+      signalHeads.push({ node: road.node, from: road.to, x: spot.x, z: spot.z, yawRad: spot.yawRad, far: true, ...(spot.left ? { left: true } : {}) });
+      baseColliders.push(signalPost(spot.x, spot.z));
+      keptClear.add(spot, spot, clearM);
+    }
+  }
+  yield { part: 'streets', done: 0.95 };
+  const walls = yield* PackedWalls.steps(baseColliders, new Set(drawbridgeColliders ? partsOf(drawbridgeColliders) : []), WALL_CELL_M, 'streets', 0.95);
   const lawns = grassAreas.flatMap((r) => splitAroundRoads(r, avenuesX, streetsZ, ROAD_HALF_WIDTH_M));
   const loop = transit as TransitLoop | null;
 
   return {
     levelId: level.id,
+    looks: {
+      deckPillars: decks.pillars,
+      deckPadRails: decks.padRails,
+      deckWalls: decks.walls,
+      deckSideRails: decks.sideRails,
+      deckRibbons: decks.ribbons,
+      bareEnds: bareEnds(legRoads),
+    },
     halfExtent,
     avenuesX,
     streetsZ,
@@ -899,20 +1043,17 @@ export function* bakeLevelSteps(level: Level, catalog: ContentCatalog): Steps<Ci
       nodes,
       edges,
       crosswalks,
+      stopLines: lines,
       approaches,
     },
     pathEdges,
     deckEdges,
-    deckPillars: decks.pillars,
-    deckPadRails: decks.padRails,
     deckPads: decks.pads,
     deckSlabs: decks.slabs,
     deckWedges: decks.wedges,
     deckWedgeIndex: new WedgeIndex(decks.wedges),
-    deckWalls: decks.walls,
-    deckSideRails: decks.sideRails,
-    deckRibbons: decks.ribbons,
     signalHeads,
+    signalFaults,
     pavedRects,
     grassAreas,
     lawns,
@@ -931,7 +1072,7 @@ export function* bakeLevelSteps(level: Level, catalog: ContentCatalog): Steps<Ci
     drawbridge,
     drawbridgeColliders,
     transit: loop,
-    baseColliders,
+    walls,
     circuitColliders,
     props,
     mapLayout: {
@@ -999,6 +1140,7 @@ export function surfaceAt(bake: CityBake, x: number, z: number, drawbridgeOpenRa
     return 'water';
   }
   // A path road runs over whatever ground it crosses.
+  if (onPlainRoad(bake.roadGraph.nodes, bake.pathEdges, x, z)) return 'asphalt';
   for (const e of edgesNear(bake.roadGraph.nodes, bake.pathEdges, x, z)) if (coversPoint(bake.roadGraph.nodes, e, x, z)) return 'asphalt';
   // Water of any shape, except where a road crosses it on a bridge.
   if (bake.water.areas.length > 0 && bake.water.covers(x, z)) return onGroundRoad(bake, x, z) ? 'asphalt' : 'water';

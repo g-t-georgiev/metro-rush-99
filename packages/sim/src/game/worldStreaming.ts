@@ -222,7 +222,7 @@ export class HierarchicalSectorGrid {
 
   constructor(public readonly fineCellM = FINE_SECTOR_SIZE_M) {}
 
-  public static fromBake(bake: Pick<CityBake, 'pieces' | 'roadGraph' | 'baseColliders'>, fineCellM = FINE_SECTOR_SIZE_M): HierarchicalSectorGrid {
+  public static fromBake(bake: Pick<CityBake, 'pieces' | 'roadGraph' | 'walls'>, fineCellM = FINE_SECTOR_SIZE_M): HierarchicalSectorGrid {
     const grid = new HierarchicalSectorGrid(fineCellM);
     const ensureFine = (x: number, z: number): FineSectorData => {
       const { tx, tz, key } = fineSectorCoords(x, z, fineCellM);
@@ -279,8 +279,7 @@ export class HierarchicalSectorGrid {
       f.estimatedBytes += 1024;
     }
 
-    for (let i = 0; i < bake.baseColliders.length; i++) {
-      const col = bake.baseColliders[i];
+    for (const col of bake.walls.list()) {
       const cx = col.kind === 'box' ? (col.min.x + col.max.x) * 0.5 : col.center.x;
       const cz = col.kind === 'box' ? (col.min.z + col.max.z) * 0.5 : col.center.z;
       const f = ensureFine(cx, cz);
@@ -494,6 +493,31 @@ const VALID_STAGE_STEPS: Readonly<Record<StreamingAssetStage, readonly Streaming
 };
 
 /**
+ * When to work out again which sectors are wanted: it takes a good part of a
+ * picture's time on a phone, and in a few pictures the car hardly moves.
+ */
+export class StreamingPace {
+  private waited = 0;
+  private x = NaN;
+  private z = NaN;
+
+  constructor(private readonly everyFrames: number, private readonly everyM: number) {}
+
+  /** Asked once a picture: how many pictures have gone by since the last plan if a new one is due, else 0. */
+  public due(x: number, z: number): number {
+    this.waited++;
+    // Also true the first time, with no place yet.
+    const moved = !(Math.hypot(x - this.x, z - this.z) < this.everyM);
+    if (!moved && this.waited < this.everyFrames) return 0;
+    const frames = this.waited;
+    this.waited = 0;
+    this.x = x;
+    this.z = z;
+    return frames;
+  }
+}
+
+/**
  * Pure 5-stage sector streaming state machine with strict eviction hysteresis
  * (R_load < R_unload) and ahead-of-time road/collision priority ordering.
  */
@@ -581,14 +605,16 @@ export class WorldStreamingStateMachine {
   /**
    * Evaluates distances + velocity/road lookahead with strict hysteresis.
    * Returns sectors that should begin background reading and sectors safe to evict.
+   * `frames`: how many pictures have gone by since the last time.
    */
   public evaluate(
     playerPos: Readonly<Vec3>,
     playerVel: Readonly<Vec3>,
     playerFwd: Readonly<Vec3>,
     roadGraph: Pick<CityRoadGraph, 'nodes'>,
+    frames = 1,
   ): SectorTransitionStats {
-    this.frameCounter++;
+    this.frameCounter += frames;
     if (this.pinnedTarget?.expiresAtFrame !== null && this.pinnedTarget && this.frameCounter > this.pinnedTarget.expiresAtFrame) {
       this.pinnedTarget = null;
     }

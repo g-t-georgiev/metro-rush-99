@@ -17,8 +17,8 @@ permissions:
   contents: read
 
 jobs:
-  build:
-    name: Type check, test & build
+  check:
+    name: Type check & build
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -34,9 +34,6 @@ jobs:
       - name: Type check
         run: bun run lint
 
-      - name: Unit tests
-        run: bun run test
-
       - name: Build
         run: bun run build
 
@@ -45,6 +42,46 @@ jobs:
           name: dist
           path: dist
           retention-days: 7
+
+  # Side by side, as all of them take one machine about 12 minutes. For another part add its number to the list.
+  tests:
+    name: Tests, part ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      # One failure should not hide those of the other parts.
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Unit tests
+        run: bun run test --part ${{ matrix.part }}/${{ strategy.job-total }}
+
+  # The branch rules of dev and main ask for a check of exactly this name. It always runs: a check that is skipped
+  # counts as passed there.
+  build:
+    name: Type check, test & build
+    if: always()
+    needs: [check, tests]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Everything passed
+        env:
+          CHECK: ${{ needs.check.result }}
+          TESTS: ${{ needs.tests.result }}
+        run: |
+          echo "type check and build: $CHECK, tests: $TESTS"
+          [ "$CHECK" = success ] && [ "$TESTS" = success ]
 
   image:
     name: Docker image builds and starts

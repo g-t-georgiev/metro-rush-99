@@ -8,10 +8,11 @@
     "overLimitMs": 13.5,
     "offRoadMs": 30,
     "bumpMs": 6.5,
-    "carBumpMs": 3.5
+    "carBumpMs": 3.5,
+    "afterEventSec": 8
   },
   "sight": {
-    "rangeM": 140,
+    "rangeM": 180,
     "checkSec": 0.25,
     "dropOutM": 320
   },
@@ -20,7 +21,8 @@
     "cornerMs2": 6.5,
     "maxM": 480,
     "backM": [190, 380],
-    "apartM": 120
+    "apartM": 120,
+    "backOut": {"afterSec": 1.5, "speedMs": 4, "stuckSec": 2}
   },
   "standby": {
     "share": 0.5,
@@ -28,7 +30,7 @@
     "staySec": [60, 150]
   },
   "dispatch": {
-    "cars": [1, 3, 4],
+    "cars": [1, 3, 4, 5],
     "aloneSec": 10,
     "extraCars": 2,
     "startM": 180,
@@ -36,27 +38,42 @@
     "maxM": 300,
     "againSec": 4
   },
+  "operators": {
+    "start": [[1, 2]],
+    "most": [[4, 5]],
+    "moreEverySec": 1.5,
+    "unitsEach": 3,
+    "callSec": 3
+  },
   "lose": {
-    "hiddenSec": [12, 19, 27],
+    "hiddenSec": [12, 19, 27, 32],
     "lingerSec": 4
   },
   "radio": {
     "lostSec": 1.5,
-    "againSec": 8
+    "againSec": 8,
+    "answerSec": 2,
+    "lostAgainSec": 8,
+    "sameCarSec": 45,
+    "linesPerMin": 12,
+    "spottedAgainSec": 10
   },
+  "gap": {"fromM": 60, "most": 2, "apartM": 30, "cells": 700, "looksPerStep": 6, "speedMs": 7, "waitM": 9, "wayRoundM": 350, "queueM": 7},
   "search": {
     "speedMs": 23,
     "startM": 30,
     "growMs": 8,
     "maxM": 200,
     "guessSec": 1.5,
+    "sidesSec": 1.5,
+    "sideM": 45,
     "reachedM": 16,
     "legSec": 7
   },
   "heat": {
-    "afterSec": [20, 60],
-    "hitAfterSec": [0, 45],
-    "cops": [3, 5],
+    "afterSec": [20, 60, 120],
+    "hitAfterSec": [0, 45, 100],
+    "cops": [3, 5, 12],
     "fastMs": 34
   },
   "chase": {
@@ -85,6 +102,25 @@
     "maxSideM": 7,
     "brakeMs2": 8
   },
+  "cars": {
+    "lookSec": 1.8,
+    "everySteps": 2,
+    "roomM": 0.3,
+    "steerSec": 0.2,
+    "sidesM": [1.8, 3.2, 5],
+    "changeCost": 0.5,
+    "brakeMs2": 9,
+    "beyondM": 0,
+    "missShare": [0],
+    "missSec": 4
+  },
+  "posts": {
+    "lookSec": 0.9,
+    "roomM": 0.15,
+    "beyondM": 45,
+    "turnDeg": [8, 16, 28, 42],
+    "brakeMs2": 8
+  },
   "team": {
     "minHeat": 2,
     "rangeM": 45,
@@ -99,6 +135,28 @@
     "squeezeSec": 5,
     "squeezeAgainSec": 6.5,
     "restBehindM": 8
+  },
+  "front": {
+    "minHeat": 2,
+    "minPlayerMs": 8,
+    "leastMs": 4,
+    "fromM": 320,
+    "sideM": 14,
+    "sidePerM": 0.1,
+    "swingShare": [0, 0.8, 0.8],
+    "brakeMs2": 15,
+    "swingMs": 6,
+    "turnSec": 1.3,
+    "readySec": 0.8,
+    "earlySec": 0.7,
+    "fastMs": 20,
+    "fastSecPerMs": 0.1,
+    "staySec": 7,
+    "meetsM": 30,
+    "decideSec": 1.6,
+    "ramShare": [0, 0, 1],
+    "ramMs": 14,
+    "holdMs": 3
   },
   "nudge": {
     "againSec": 8,
@@ -116,6 +174,36 @@
     "speedMs": 18,
     "againSec": 8,
     "clearM": 14
+  },
+  "reserve": {
+    "againSec": 9,
+    "fromM": [80, 170],
+    "startShare": 1,
+    "units": [
+      {"prefab": "police_arrow", "cars": [0, 0, 1], "speedFactor": 1.12, "offWayDeg": 15, "place": "beside"},
+      {"prefab": "police_bulwark", "cars": [0, 0, 1, 2], "speedFactor": 1, "offWayDeg": 75, "place": "behind"}
+    ]
+  },
+  "helicopter": {
+    "minHeat": 4,
+    "fromM": 380,
+    "approachM": 140,
+    "descendM": 45,
+    "heightM": 34,
+    "behindM": 26,
+    "front": {"aheadM": 65, "heightM": 15, "minMs": 10},
+    "speedMs": 64,
+    "accelMs2": 22,
+    "climbMs": 24,
+    "sightM": 130,
+    "checkSec": 0.2,
+    "loseSec": 3.5,
+    "searchSec": 12,
+    "circleM": 22,
+    "spotM": 24,
+    "staySec": 60,
+    "restSec": 45,
+    "light": {"reachM": 75, "cone": 0.9, "power": 2.6}
   },
   "wreck": {
     "hitFactor": 1,
@@ -144,7 +232,16 @@
     "joinTurnM": 120,
     "againSec": 25,
     "noPinSec": 2.5,
-    "tighter": [{"heat": 3, "againSec": 18}]
+    "tighter": [{"heat": 3, "openMarginM": [0.4, 0.7], "againSec": 18}, {"heat": 4, "openMarginM": [0.35, 0.55], "againSec": 15}]
+  },
+  "learn": {
+    "streets": 0,
+    "beforeSec": 10,
+    "afterSec": 12,
+    "fade": 0.75,
+    "trustPerTime": 0.45,
+    "maxAheadM": 330,
+    "searchM": 260
   },
   "bust": {
     "inFreeRoam": false,
@@ -170,7 +267,11 @@
     "areaM": 130,
     "legSec": 14,
     "speedMs": 17,
-    "sightM": 50
+    "sightM": 50,
+    "startM": [90, 190],
+    "bringSec": 4,
+    "deadEndShare": 0.5,
+    "deadEnd": {"offRoadM": 5, "wallM": 30, "walls": 4, "speedMs": 8, "mostSec": 25}
   },
   "escape": {
     "sightM": 60,
@@ -180,28 +281,53 @@
   "tiers": {
     "easy": {
       "notice": {"rangeM": 42, "overLimitMs": 16, "offRoadMs": 34, "carBumpMs": 4},
-      "lose": {"hiddenSec": [10, 17, 25]},
-      "heat": {"cops": [3, 6]},
+      "sight": {"rangeM": 150},
+      "lose": {"hiddenSec": [10, 17, 25, 29]},
+      "heat": {"afterSec": [20, 60, 150], "hitAfterSec": [0, 45, 130], "cops": [3, 6, 12]},
       "chase": {"speedMs": 34, "lungeFactor": 1.15},
-      "dispatch": {"cars": [1, 3, 4], "aloneSec": 12, "extraCars": 1, "startM": 160, "growMs": 3, "againSec": 5},
+      "dispatch": {"cars": [1, 3, 4, 4], "aloneSec": 12, "extraCars": 1, "startM": 160, "growMs": 3, "againSec": 5},
+      "operators": {"start": [[1, 1]], "most": [[2, 2]], "moreEverySec": 6},
       "team": {"squeezeAgainSec": 8},
       "nudge": {"againSec": 10},
-      "roadblock": {"againSec": 30, "openMarginM": [0.8, 1.3], "kerbShare": 0.5, "tighter": [{"heat": 3, "againSec": 22}]},
+      "roadblock": {"againSec": 30, "openMarginM": [0.8, 1.3], "kerbShare": 0.5, "tighter": [{"heat": 3, "openMarginM": [0.65, 1.05], "againSec": 22}, {"heat": 4, "openMarginM": [0.55, 0.85], "againSec": 19}]},
       "catchUp": {"againSec": 10},
-      "hunt": {"headStartSec": 12, "cars": 3, "tipSec": 28, "tipOffM": 130, "speedMs": 15, "sightM": 42}
+      "helicopter": {"loseSec": 2.5, "searchSec": 9, "spotM": 18, "staySec": 45, "restSec": 70},
+      "reserve": {
+        "againSec": 14,
+        "fromM": [80, 170],
+        "startShare": 1,
+        "units": [
+          {"prefab": "police_arrow", "cars": [0, 0, 1], "speedFactor": 1.08, "offWayDeg": 15, "place": "beside"},
+          {"prefab": "police_bulwark", "cars": [0, 0, 1, 2], "speedFactor": 0.95, "offWayDeg": 75, "place": "behind"}
+        ]
+      },
+      "hunt": {"headStartSec": 12, "cars": 3, "tipSec": 28, "tipOffM": 130, "speedMs": 15, "sightM": 42, "startM": [130, 260], "deadEndShare": 0.15}
     },
     "normal": {},
     "hard": {
       "notice": {"rangeM": 48, "overLimitMs": 11, "offRoadMs": 27, "carBumpMs": 3},
-      "lose": {"hiddenSec": [13, 21, 30]},
-      "heat": {"cops": [3, 4]},
+      "sight": {"rangeM": 220},
+      "lose": {"hiddenSec": [13, 21, 30, 36]},
+      "heat": {"afterSec": [20, 60, 105], "hitAfterSec": [0, 45, 90], "cops": [3, 4, 11]},
       "chase": {"speedMs": 43, "lungeFactor": 1.3},
-      "dispatch": {"cars": [2, 4, 5], "aloneSec": 8, "extraCars": 2, "startM": 200, "growMs": 5, "againSec": 3},
+      "dispatch": {"cars": [2, 4, 5, 6], "aloneSec": 8, "extraCars": 2, "startM": 200, "growMs": 5, "againSec": 3},
+      "operators": {"start": [[2, 2]], "most": [[5, 6]], "moreEverySec": 1},
       "team": {"squeezeAgainSec": 5},
       "nudge": {"againSec": 6},
-      "roadblock": {"againSec": 20, "openMarginM": [0.3, 0.5], "kerbShare": 0, "closeBesideM": 4, "tighter": [{"heat": 3, "againSec": 14}]},
+      "roadblock": {"againSec": 20, "openMarginM": [0.3, 0.5], "kerbShare": 0, "closeBesideM": 4, "tighter": [{"heat": 3, "openMarginM": [0.25, 0.4], "againSec": 14}, {"heat": 4, "openMarginM": [0.2, 0.32], "againSec": 11}]},
+      "learn": {"streets": 24},
       "catchUp": {"againSec": 6},
-      "hunt": {"headStartSec": 6, "cars": 5, "tipSec": 17, "tipOffM": 60, "areaM": 110, "speedMs": 19, "sightM": 58}
+      "helicopter": {"loseSec": 4.5, "searchSec": 16, "spotM": 30, "staySec": 90, "restSec": 30},
+      "reserve": {
+        "againSec": 6,
+        "fromM": [80, 170],
+        "startShare": 1,
+        "units": [
+          {"prefab": "police_arrow", "cars": [0, 0, 1, 2], "speedFactor": 1.15, "offWayDeg": 15, "place": "beside"},
+          {"prefab": "police_bulwark", "cars": [0, 0, 2], "speedFactor": 1, "offWayDeg": 75, "place": "behind"}
+        ]
+      },
+      "hunt": {"headStartSec": 6, "cars": 5, "tipSec": 17, "tipOffM": 60, "areaM": 110, "speedMs": 19, "sightM": 58, "startM": [70, 150], "deadEndShare": 0.65}
     }
   }
 }

@@ -1,4 +1,5 @@
 import type { SoundBus, SoundDefinition } from '@metro/content';
+import { Plug, type RestRules, unwireWhenOver } from './audioNodes';
 
 /**
  * Plays sound definitions (`content/sounds/*.json`) on Web Audio. The engine
@@ -68,6 +69,8 @@ export interface SoundHandle {
   setPosition(x: number, y: number, z: number): void;
   /** Sets the play level (what `PlayOptions.gain` started), gliding briefly. */
   setGain(gain: number): void;
+  /** How loud a loop is now, 0..1: one that stays at 0 costs nothing after a while. Call it every step or picture. */
+  heardAt(level: number): void;
   /** Releases the voices (their envelope release, else a short fade). */
   stop(): void;
 }
@@ -80,6 +83,8 @@ export interface SoundPlayerOptions {
   loadSample?: SampleLoader;
   /** Jitter, variants and noise; defaults to Math.random. */
   random?: () => number;
+  /** When a loop nobody hears rests; without it they never do. */
+  rest?: Readonly<RestRules>;
 }
 
 interface BuiltVoice {
@@ -95,6 +100,7 @@ interface BuiltVoice {
 export class SoundPlayer {
   private readonly loadSample: SampleLoader;
   private readonly random: () => number;
+  private readonly rest: Readonly<RestRules> | undefined;
   private readonly samples = new Map<string, AudioBuffer | 'loading' | 'failed'>();
   private readonly noise = new Map<string, AudioBuffer>();
 
@@ -104,6 +110,7 @@ export class SoundPlayer {
     options: SoundPlayerOptions = {},
   ) {
     this.random = options.random ?? Math.random;
+    this.rest = options.rest;
     this.loadSample =
       options.loadSample ??
       (async (url) => {
@@ -165,7 +172,9 @@ export class SoundPlayer {
       playGain.connect(panner);
       out = panner;
     }
-    out.connect(this.busOut(sound.bus));
+    const bus = this.busOut(sound.bus);
+    out.connect(bus);
+    const plug = this.rest && sound.loop ? new Plug(out, bus, this.rest) : null;
 
     const voices: (BuiltVoice | null)[] = sound.voices.map((def) => this.buildVoice(def, sound.loop, pitch, soundGain));
     if (voices.every((x) => x === null)) {
@@ -181,6 +190,12 @@ export class SoundPlayer {
       voice.source.start(start);
       if (end !== null) voice.source.stop(end + STOP_PAD_S);
     }
+
+    const built = voices.filter((voice) => voice !== null);
+    unwireWhenOver(
+      built.map((voice) => voice.source),
+      [...built.flatMap(({ source, filter, envelope, gain }) => (filter ? [source, filter, envelope, gain] : [source, envelope, gain])), soundGain, playGain, out],
+    );
 
     // Bindings that drive the same target add up; a param not set yet counts at the low end of its range.
     const values: Record<string, number> = {};
@@ -221,6 +236,9 @@ export class SoundPlayer {
         if (stopped || !Number.isFinite(gain)) return;
         playGain.gain.setTargetAtTime(Math.max(0, gain), ctx.currentTime, 0.05);
       },
+      heardAt: (level) => {
+        if (!stopped) plug?.level(level, ctx.currentTime);
+      },
       setParam: (name, value) => {
         if (stopped || !sound.params?.[name] || !Number.isFinite(value) || values[name] === value) return;
         values[name] = value;
@@ -229,6 +247,7 @@ export class SoundPlayer {
       stop: () => {
         if (stopped) return;
         stopped = true;
+        plug?.plugIn();
         const t = ctx.currentTime;
         for (const voice of voices) {
           if (!voice) continue;

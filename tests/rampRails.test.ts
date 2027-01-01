@@ -1,3 +1,4 @@
+import { looksOf } from '@metro/sim/game/cityBake';
 import { describe, expect, test } from 'bun:test';
 import { boxLocalPoint, createBoxCollider, createRampCollider, getRampSurfaceAt, RaycastVehicle, StaticBoxCollider, StaticRampCollider, vehicleConfigFromSpec } from '@metro/sim/engine/physics';
 import { slabHeightAt } from '@metro/sim/engine/slabSurface';
@@ -13,6 +14,8 @@ import { getVehicleArchetype } from '@metro/sim/game/vehicles';
 import { PlayerCar } from '@metro/sim/sim/playerCar';
 
 const DT = 1 / 60;
+/** Each city is baked once for the whole file; nothing here changes a bake. */
+const BAKES = { midtown: bakeLevel(getLevel('midtown'), GAME_CONTENT), chicago: bakeLevel(getLevel('chicago'), GAME_CONTENT) };
 const kestrel = () => new RaycastVehicle(0, 0.65, 0, 0, vehicleConfigFromSpec(getVehicleArchetype('kestrel_gt')));
 
 /** Metres of raised road edge that may lack a rail. */
@@ -24,13 +27,13 @@ const BUS_SIDE_M = 1.55;
 /** Rails across the outermost strip of a road, where no lane is (23 and 29 before wide roads came in for narrow ones): they may only get fewer. */
 const ACROSS_THE_EDGE: Record<string, number> = { midtown: 3, chicago: 0 };
 
-for (const id of ['midtown', 'chicago']) {
+for (const id of ['midtown', 'chicago'] as const) {
   describe(`the rails of ${id}'s raised roads`, () => {
-    const bake = bakeLevel(getLevel(id), GAME_CONTENT);
+    const bake = BAKES[id];
     const { nodes, edges = [] } = bake.roadGraph;
 
     test('neither they nor a signal post stand in the way from one road through a junction onto the next', () => {
-      const boxes = new BoxGrid(bake.baseColliders.filter((c): c is StaticBoxCollider => c.kind === 'box'), 1);
+      const boxes = new BoxGrid(bake.walls.list().filter((c): c is StaticBoxCollider => c.kind === 'box'), 1);
       const at = { x: 0, z: 0 };
       const blocked = new Set<string>();
       const look = (x: number, z: number, y: number, way: string) => {
@@ -75,10 +78,10 @@ for (const id of ['midtown', 'chicago']) {
     test('no rail of a junction stands across a lane, and hardly any across the edge of a road', () => {
       const across: string[] = [];
       const inLane: string[] = [];
-      for (const w of bake.deckPadRails) {
+      for (const w of looksOf(bake).deckPadRails) {
         const [alongX, alongZ] = [Math.cos(w.yaw), -Math.sin(w.yaw)];
         let [edge, lane] = [false, false];
-        for (const [e, r] of bake.deckRibbons) {
+        for (const [e, r] of looksOf(bake).deckRibbons) {
           if (Math.hypot(r.x - w.x, r.z - w.z) > r.length + 20 || Math.abs(alongX * r.ux + alongZ * r.uz) > Math.cos(Math.PI / 6)) continue;
           for (let k = -1; k <= 1; k += 0.1) {
             const [x, z] = [w.x + (alongX * w.width * k) / 2, w.z + (alongZ * w.width * k) / 2];
@@ -184,7 +187,7 @@ for (const id of ['midtown', 'chicago']) {
     }, 60_000);
 
     test('a rail stands nearly everywhere a car is held at the edge, so that it shows why', () => {
-      const boxes = new BoxGrid(bake.baseColliders.filter((c): c is StaticBoxCollider => c.kind === 'box'), 1);
+      const boxes = new BoxGrid(bake.walls.list().filter((c): c is StaticBoxCollider => c.kind === 'box'), 1);
       const at = { x: 0, z: 0 };
       const rail = (x: number, z: number, y: number) =>
         boxes.near(x, z).some((c) => {
@@ -196,7 +199,7 @@ for (const id of ['midtown', 'chicago']) {
       /** Whether some road or junction a car can get onto is at (x, z). */
       const goesOn = (x: number, z: number, y: number) =>
         edgesNear(nodes, edges, x, z).some((e) => {
-          const ribbon = bake.deckRibbons.get(e);
+          const ribbon = looksOf(bake).deckRibbons.get(e);
           if (Math.abs(edgeHeightAt(nodes, e, x, z) - y) < 1.75 && (ribbon ? insideRibbon(ribbon, x, z) : distanceToEdge(nodes, e, x, z) < e.halfWidth)) return true;
           return [e.a, e.b].some((id) => {
             const pad = bake.deckPads.get(id);
@@ -221,7 +224,7 @@ for (const id of ['midtown', 'chicago']) {
           if (!guarded) bare.push(`${Math.round(x)}, ${Math.round(z)}`);
         }
       };
-      for (const [e, ribbon] of bake.deckRibbons) {
+      for (const [e, ribbon] of looksOf(bake).deckRibbons) {
         if (Math.max(nodeY(nodes[e.a]), nodeY(nodes[e.b])) < 0.75) continue;
         for (const side of [-1, 1] as const) {
           ribbon.sections.slice(1).forEach((s, i) => {
@@ -233,7 +236,7 @@ for (const id of ['midtown', 'chicago']) {
       }
       for (const [id, pad] of bake.deckPads) {
         const n = nodes[id];
-        const joined = [...bake.deckRibbons.values()].filter((r) => (r.edge.a === id || r.edge.b === id) && ribbonJoinedAt(r, id));
+        const joined = [...looksOf(bake).deckRibbons.values()].filter((r) => (r.edge.a === id || r.edge.b === id) && ribbonJoinedAt(r, id));
         if (joined.length > 0) {
           // No edge of its own: it lies inside the two roads it is between.
           for (const p of pad) expect(joined.some((r) => distanceToOutline(r.outline, n.x + p.x - r.x, n.z + p.z - r.z) < 0.1)).toBe(true);
@@ -263,7 +266,7 @@ for (const id of ['midtown', 'chicago']) {
           const [ux, uz] = [(b.x - a.x) / len, (b.z - a.z) / len];
           const along = (x - a.x) * ux + (z - a.z) * uz;
           const across = Math.abs((x - a.x) * uz - (z - a.z) * ux);
-          const ribbon = bake.deckRibbons.get(e);
+          const ribbon = looksOf(bake).deckRibbons.get(e);
           const away = () => (ribbon ? distanceToOutline(ribbon.outline, x - ribbon.x, z - ribbon.z) : Math.hypot(Math.max(0, -along, along - len), Math.max(0, across - e.halfWidth)));
           if (Math.abs(edgeHeightAt(nodes, e, x, z) - y) < step) off = Math.min(off, away());
           for (const n of [a, b]) {
@@ -275,7 +278,7 @@ for (const id of ['midtown', 'chicago']) {
       };
       // A stunt ramp the level places on its own is no part of a road.
       const stunts = getLevel(id).entities.flatMap((e) => (e.kind === 'ramp' ? [e.at] : []));
-      const slabs = bake.baseColliders.filter((c): c is StaticRampCollider => c.kind === 'ramp' && !stunts.some((at) => at[0] === c.center.x && at[2] === c.center.z));
+      const slabs = bake.walls.list().filter((c): c is StaticRampCollider => c.kind === 'ramp' && !stunts.some((at) => at[0] === c.center.x && at[2] === c.center.z));
       const wedges = new Set(bake.deckWedges.map((w) => w.collider));
       const openEnds = bake.elevatedEdgeExits.map((x) => nodes[x.node]);
       const inTheAir: string[] = [];
@@ -298,7 +301,7 @@ for (const id of ['midtown', 'chicago']) {
       expect(points).toBeGreaterThan(50_000);
       expect(inTheAir).toEqual([]);
 
-      const loose = bake.deckPadRails.filter((r) => {
+      const loose = looksOf(bake).deckPadRails.filter((r) => {
         const [outX, outZ] = [Math.sin(r.yaw), Math.cos(r.yaw)];
         return [-0.4, 0, 0.4].some((t) => {
           const [x, z] = [r.x + outZ * r.width * t - outX * 0.35, r.z - outX * r.width * t - outZ * 0.35];
@@ -357,7 +360,7 @@ function distanceToOutline(outline: ReadonlyArray<{ x: number; z: number }>, x: 
 }
 
 test('the barriers of the bridges over water in Chicago keep cars out of it', () => {
-  const bake = bakeLevel(getLevel('chicago'), GAME_CONTENT);
+  const bake = BAKES.chicago;
   const city = createCitySim(bake);
   expect(bake.waterBridges.length).toBeGreaterThan(0);
   for (const b of bake.waterBridges) {
@@ -408,7 +411,7 @@ describe('a crash barrier', () => {
   });
 
   test('ending in the ramp near (-831, -675) in Chicago does not stop a car', () => {
-    const bake = bakeLevel(getLevel('chicago'), GAME_CONTENT);
+    const bake = BAKES.chicago;
     const v = kestrel();
     const car = new PlayerCar(v, createCitySim(bake));
     // Coming down past the junction, slanting towards the edge.
@@ -461,7 +464,7 @@ describe('a crash barrier', () => {
 
   test('beside another raised road does not lead a car down onto it (near (-261, 1731) in Chicago)', () => {
     const v = kestrel();
-    const bake = bakeLevel(getLevel('chicago'), GAME_CONTENT);
+    const bake = BAKES.chicago;
     const { nodes, edges = [] } = bake.roadGraph;
     const car = new PlayerCar(v, createCitySim(bake));
     v.reset(-285, 7.62, 1734.7, -Math.PI / 2);
@@ -479,7 +482,7 @@ describe('a crash barrier', () => {
     ['midtown', -372, -539.6, -4, 0.5],
     ['chicago', -1470.9, -1360.5, 2, 9],
   ] as const)('is not needed where two ramps lie side by side: %s, crossing over never puts a car inside one', (id, x, z, dirX, dirZ) => {
-    const bake = bakeLevel(getLevel(id), GAME_CONTENT);
+    const bake = BAKES[id];
     const { nodes, edges = [] } = bake.roadGraph;
     const v = kestrel();
     const car = new PlayerCar(v, createCitySim(bake));

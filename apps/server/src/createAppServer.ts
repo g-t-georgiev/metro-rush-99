@@ -1,12 +1,15 @@
 import http from 'node:http';
 import path from 'node:path';
 import express from 'express';
+import { ContentFormat } from '@metro/content';
+import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { StorageController, MemoryAdapter } from '@metro/storage';
 import { ServerSQLiteAdapter } from '@metro/storage/server';
 import { RealtimeHub, RealtimeHubOptions } from './RealtimeHub';
 import { createStorageRouter } from './StorageRoutes';
 import { IceServerProvider } from './iceServers';
 import { createTimeTrialRouter, TimeTrialRouterOptions } from './leaderboard/timeTrialRoutes';
+import { bakeAhead } from './content/bakedLevels';
 import { createLevelPackRouter, LevelPackLibrary, loadLevelPacks } from './content/levelPacks';
 
 export interface AppServerHandle {
@@ -32,6 +35,8 @@ export interface AppServerOptions {
   iceServers?: IceServerProvider;
   /** Where the level packs are read from; `content/` under the working directory by default. */
   contentDir?: string;
+  /** Bake the levels it offers right after the start, in the background, so that nobody waits for the first race on one. */
+  bakeAhead?: boolean;
 }
 
 export async function startAppServer(port?: number, options: AppServerOptions = {}): Promise<AppServerHandle> {
@@ -150,9 +155,14 @@ export async function startAppServer(port?: number, options: AppServerOptions = 
     });
   });
 
+  const stopBaking = options.bakeAhead
+    ? bakeAhead(levelPacks.list().flatMap(({ id }) => GAME_CONTENT.get(ContentFormat.Level, id) ?? []))
+    : () => undefined;
+
   const close = async (): Promise<void> => {
     if (closing) return;
     closing = true;
+    stopBaking();
     hub.drain();
     hub.dispose();
     await new Promise<void>((resolve) => server.close(() => resolve()));

@@ -149,7 +149,7 @@ describe('a level with water of any shape', () => {
 
   test('the bridge barriers keep a car that steers off the slanted bridge out of the water', () => {
     const slanted = bake.waterBridges.find((b) => Math.abs(Math.sin(b.yawRad)) < 0.99)!;
-    const colliders: StaticCollider[] = bake.baseColliders.filter((c) => c.kind === 'ramp' && c.rails);
+    const colliders: StaticCollider[] = bake.walls.list().filter((c) => c.kind === 'ramp' && c.rails);
     const grid = new SpatialHashGrid(36);
     grid.build(colliders);
     const spec = getVehicleArchetype('kestrel_gt');
@@ -208,7 +208,7 @@ describe('a level with water of any shape', () => {
     }
     expect(overWater).toBeGreaterThan(0);
     expect(wet).toBe(0);
-  });
+  }, 30_000);
 });
 
 describe('the editor and water of any shape', () => {

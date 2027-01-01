@@ -44,6 +44,11 @@ export function isRaceMission(m: { kind: string; checkpoints: readonly unknown[]
   return RACE_MISSION_KINDS.includes(m.kind) && m.checkpoints.length > 0;
 }
 
+/** One that can be raced online: a slalom's penalties and a pit gate's repairs are only known to the player's own game, a step of a longer mission is no race of its own, and one the player drew is known to nobody else. */
+export function racesOnline(m: { kind: string; checkpoints: readonly unknown[]; slalom?: unknown; pits?: unknown; stage?: unknown; own?: unknown }): boolean {
+  return isRaceMission(m) && !m.slalom && !m.pits && !m.stage && !m.own;
+}
+
 /** `m:ss.s` for a race time. */
 export function formatRaceTime(ms: number): string {
   const tenths = Math.round(Math.max(0, ms) / 100);
@@ -61,6 +66,8 @@ export interface RacerDTO {
   slot: number;
   /** Next checkpoint to pass on this lap, 0-based. */
   checkpointIndex: number;
+  /** Where any order goes: which checkpoints are passed, bit i for checkpoint i. */
+  gatesTaken?: number;
   /** Current lap, from 1. */
   lap: number;
   /** Race time at the finish line, by the server's clock; null while racing or out. */

@@ -1,6 +1,6 @@
 import { atHeat } from '@metro/content';
 import { createRng } from '@metro/content';
-import { Vec3 } from '../../engine/math';
+import { flatLength, Vec3 } from '../../engine/math';
 import { AgentPhysicsBody, RaycastVehicle, StaticCollider } from '../../engine/physics';
 import { CitySim } from '../../game/citySim';
 import { lineOfSightClear, planRoadRoute, type RoutePoint } from '../../game/roadRoute';
@@ -44,8 +44,8 @@ export class PoliceDriving {
     p.straightCheckSec = s.tuning.sight.checkSec;
     const low = Math.max(0, Math.min(at.y, player.y) - DEFAULT_RIDE_M);
     const high = Math.max(0, Math.max(at.y, player.y) - DEFAULT_RIDE_M);
-    const reach = Math.hypot(player.x - at.x, player.z - at.z) / 2 + 2;
-    const cols = city.spatialGrid.queryRadius((at.x + player.x) / 2, (at.z + player.z) / 2, reach, this.nearby);
+    const reach = flatLength(player.x - at.x, player.z - at.z) / 2 + 2;
+    const cols = city.spatialGrid.near((at.x + player.x) / 2, (at.z + player.z) / 2, reach, this.nearby);
     p.straightClear = lineOfSightClear(cols, at.x, at.z, player.x, player.z, low, high) && !crossesWater(city, at.x, at.z, player.x, player.z, high + DEFAULT_RIDE_M) && staysOnLevel(city, at.x, at.y, at.z, player.x, player.y, player.z);
     return p.straightClear;
   }
@@ -79,7 +79,7 @@ export class PoliceDriving {
     for (let i = p.routeIndex; i + 1 < p.route.length; i++) {
       const at = p.route[i];
       const next = p.route[i + 1];
-      along += Math.hypot(at.x - fromX, at.z - fromZ);
+      along += flatLength(at.x - fromX, at.z - fromZ);
       if (along > corner.lookM) break;
       if (i === p.routeIndex && (at.node ?? -1) !== p.bendNode) {
         p.bendNode = at.node ?? -1;
@@ -109,10 +109,10 @@ export class PoliceDriving {
   ): { x: number; z: number } {
     const { x, y, z } = body.position;
     const { headingRad } = body;
-    const speed = Math.hypot(body.velocity.x, body.velocity.z);
+    const speed = flatLength(body.velocity.x, body.velocity.z);
     let wp = this.nextPoint(city, p, x, y, z, headingRad, speed, leadX, leadY, leadZ, dt);
     // Sight comes and goes behind a corner or a lorry: only one that sees the player turns round for them at once.
-    const ahead = Math.hypot(p.goingToX - x, p.goingToZ - z);
+    const ahead = flatLength(p.goingToX - x, p.goingToZ - z);
     const back = (wp.x - x) * p.goingX + (wp.z - z) * p.goingZ < 0;
     p.turnSec = back && !p.playerInSight ? p.turnSec + dt : 0;
     // One that hardly moves is stuck, and needs another way now.
@@ -151,12 +151,13 @@ export class PoliceDriving {
       p.route = planRoadRoute(city.roadGraph, x, z, leadX, leadZ, 1, {
         from: y - DEFAULT_RIDE_M,
         to: leadY - DEFAULT_RIDE_M,
+        toTheirLevel: true,
         going: { x: p.goingX, z: p.goingZ, turnRoundM: s.tuning.chase.turnRoundM, node },
       });
       p.routeIndex = 0;
     }
     let wp = p.route[p.routeIndex];
-    while (p.routeIndex < p.route.length - 1 && Math.hypot(wp.x - x, wp.z - z) < waypointRadius(CHASE_WAYPOINT_RADIUS, speed)) {
+    while (p.routeIndex < p.route.length - 1 && flatLength(wp.x - x, wp.z - z) < waypointRadius(CHASE_WAYPOINT_RADIUS, speed)) {
       wp = p.route[++p.routeIndex];
     }
     // Diagonal shortcut / string-pull across open plazas, parks & alleys when on street level.
@@ -164,9 +165,9 @@ export class PoliceDriving {
       const maxJump = Math.min(p.route.length - 1, p.routeIndex + 3);
       for (let k = maxJump; k > p.routeIndex; k--) {
         const cand = p.route[k];
-        const away = Math.hypot(cand.x - x, cand.z - z);
+        const away = flatLength(cand.x - x, cand.z - z);
         // Only one that leads on: one it turns back for is lost from sight as it turns, and then it turns back again.
-        if ((cand.x - x) * p.goingX + (cand.z - z) * p.goingZ < SHORTCUT_COS * away * Math.hypot(p.goingX, p.goingZ)) continue;
+        if ((cand.x - x) * p.goingX + (cand.z - z) * p.goingZ < SHORTCUT_COS * away * flatLength(p.goingX, p.goingZ)) continue;
         if (away <= 130 && this.corridorClear(city, x, y, z, cand.x, (cand.y ?? 0) + DEFAULT_RIDE_M, cand.z)) {
           p.routeIndex = k;
           wp = cand;

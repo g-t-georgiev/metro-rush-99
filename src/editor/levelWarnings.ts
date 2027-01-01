@@ -1,3 +1,4 @@
+import { looksOf } from '@metro/sim/game/cityBake';
 import { ribbonPoint } from '@metro/sim/game/deckRibbon';
 import { ContentCatalog, Level, missionSteps, stepDoubts } from '@metro/content';
 import { CityBake, ROAD_HALF_WIDTH_M, SIDEWALK_M, surfaceAt } from '@metro/sim/game/cityBake';
@@ -6,6 +7,7 @@ import { RAIL_VIS_W } from '@metro/sim/game/roadDecks';
 import { DECK_MIN_Y_M, edgesFromNodes, nodeY } from '@metro/sim/game/roadNetwork';
 import { CurbIndex, curbsOf, LEAST_WALK_M, WALK_SLACK_M } from './buildingSetback';
 import { entityAnchor, LevelDoc } from './levelEdits';
+import { unpickedSteps } from './routeEdits';
 import { findRoadOverlaps, RoadLine } from './roadOverlaps';
 import { entityOutlines, EntityShape, pickEntity } from './entityPick';
 import { lineBounds, PlaceIndex, PlanBounds } from './placeIndex';
@@ -129,7 +131,7 @@ function pathLabel(p: RoadLine, index: number): string {
 }
 
 export function levelWarnings(doc: LevelDoc, catalog: ContentCatalog, bake: CityBake): LevelWarning[] {
-  const out: LevelWarning[] = [];
+  const out: LevelWarning[] = bake.signalFaults.map((message) => ({ message }));
   const h = doc.bounds.halfExtent;
   const roads = new PlaceIndex(roadBands(bake), (r) => lineBounds(r.ax, r.az, r.bx, r.bz, r.halfWidth));
   const curbs = new CurbIndex(curbsOf(bake.roadGraph.nodes, bake.sidewalkEdges, SIDEWALK_M));
@@ -182,6 +184,7 @@ export function levelWarnings(doc: LevelDoc, catalog: ContentCatalog, bake: City
     }
     const read = Level.shape.missions.safeParse([m]).data?.[0];
     for (const doubt of (read && missionSteps(read)?.flatMap(stepDoubts)) || []) out.push({ message: `mission "${m.id}": ${doubt}`, mission: i });
+    for (const title of unpickedSteps(doc, i)) out.push({ message: `mission "${m.id}": the step "${title}" leads only to its own start: pick its checkpoints`, mission: i });
     if (NEEDS_CHECKPOINTS.has(m.kind) && (m.checkpoints ?? []).length === 0) {
       out.push({ message: `${m.kind} mission "${m.id}" has no checkpoints`, mission: i });
     }
@@ -229,10 +232,11 @@ export interface LevelGeometryAudit {
  * - Steep ramps (> 12 %)
  * - Insufficient vertical clearance (< 4.5 m) at crossing roads
  * - Non-parallel overlapping coplanar deck segments
- * - Missing physical rail colliders for the drawn side rails (`bake.deckSideRails`)
+ * - Missing physical rail colliders for the drawn side rails (`looks.deckSideRails`)
  * - Interior dead-end streets (excluding perimeter exits/stubs)
  */
 export function auditLevelGeometry(bake: CityBake, halfExtent: number): LevelGeometryAudit {
+  const looks = looksOf(bake);
   const gNodes = bake.roadGraph.nodes;
   const gEdges = bake.roadGraph.edges ?? [];
   const steepEdges: LevelGeometryAudit['steepEdges'] = [];
@@ -334,10 +338,10 @@ export function auditLevelGeometry(bake: CityBake, halfExtent: number): LevelGeo
     }
   }
 
-  // Rail parity check against solid box colliders in `bake.baseColliders`.
+  // Rail parity check against solid box colliders in `bake.walls.list()`.
   const centreOf = (c: { min: { x: number; z: number }; max: { x: number; z: number } }) => ({ x: (c.min.x + c.max.x) * 0.5, z: (c.min.z + c.max.z) * 0.5 });
   const boxes = new PlaceIndex(
-    bake.baseColliders.filter((c) => c.kind === 'box'),
+    bake.walls.list().filter((c) => c.kind === 'box'),
     (c) => lineBounds(centreOf(c).x, centreOf(c).z, centreOf(c).x, centreOf(c).z),
   );
   let missingRailColliders = 0;
@@ -347,9 +351,9 @@ export function auditLevelGeometry(bake: CityBake, halfExtent: number): LevelGeo
     const dz = b.z - a.z;
     const len = Math.hypot(dx, dz);
     if (len < 0.5) continue;
-    const ribbon = bake.deckRibbons.get(e);
+    const ribbon = looks.deckRibbons.get(e);
     if (!ribbon) continue;
-    const spans = bake.deckSideRails.get(e) ?? [];
+    const spans = looks.deckSideRails.get(e) ?? [];
     for (const s of spans) {
       if (!s.left && !s.right) continue;
       const tMid = (s.t0 + s.t1) * 0.5;

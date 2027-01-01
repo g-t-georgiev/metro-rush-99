@@ -1,9 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 import { buildCatalog, ContentFormat, parseContent, SoundDefinition } from '@metro/content';
 import { AudioEngine, idleDrive, SoundCue, tyreLevels } from '../src/engine/audio';
+import { MusicPlayer } from '../src/engine/music';
 import { envelopeLength, mapBinding, SILENT_GAIN, SoundPlayer } from '../src/engine/soundPlayer';
+import { PEOPLE_TUNING } from '@metro/sim/game/content/peopleTuning';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { CONTENT_FILES } from '@metro/sim/game/content/contentFiles.generated';
+import { MIXER } from '../src/game/content/mixer';
 import { themeSoundId, themeSoundResolver } from '../src/game/content/sounds';
 import { getTheme } from '@metro/sim/game/content/themes';
 
@@ -42,6 +45,7 @@ class FakeGain extends FakeNode {
   gain = new FakeParam(1);
 }
 class FakeSource extends FakeNode {
+  onended: (() => void) | null = null;
   started: number | null = null;
   stopped: number | null = null;
   start(t = 0) {
@@ -149,7 +153,7 @@ function sound(id: string): SoundDefinition {
 
 describe('sound content', () => {
   test('every bundled sound parses and every theme cue resolves', () => {
-    expect(GAME_CONTENT.all(ContentFormat.Sound).length).toBe(27);
+    expect(GAME_CONTENT.all(ContentFormat.Sound).length).toBe(35);
     for (const cue of Object.values(SoundCue)) {
       expect(themeSoundResolver(getTheme('metro-1999'))(cue)).toBeDefined();
       expect(themeSoundResolver(getTheme('harbor-dusk'))(cue)).toBeDefined();
@@ -179,6 +183,79 @@ describe('sound content', () => {
 });
 
 describe('sound player', () => {
+  test('a silent loop leaves the mixer after a while, is back at once when heard, and can be stopped while it rests', () => {
+    const ctx = new FakeContext();
+    const player = new SoundPlayer(ctx as unknown as AudioContext, () => ctx.destination as unknown as AudioNode, { rest: MIXER });
+    const handle = player.play(sound('tyre.screech'), { params: { level: 0 } })!;
+    const plugged = () => ctx.gains.some((g) => g.outputs.includes(ctx.destination));
+    handle.heardAt(0);
+    ctx.currentTime += MIXER.restSec - 0.01;
+    handle.heardAt(0);
+    expect(plugged()).toBe(true);
+    ctx.currentTime += 0.02;
+    handle.heardAt(0);
+    expect(plugged()).toBe(false);
+    handle.heardAt(0.5);
+    expect(plugged()).toBe(true);
+    // A short gap keeps it in.
+    handle.heardAt(0);
+    ctx.currentTime += MIXER.restSec / 2;
+    handle.heardAt(0.2);
+    ctx.currentTime += MIXER.restSec / 2 + 0.1;
+    handle.heardAt(0);
+    expect(plugged()).toBe(true);
+    ctx.currentTime += MIXER.restSec;
+    handle.heardAt(0);
+    expect(plugged()).toBe(false);
+    // Unplugged, it would never end and never be tidied up.
+    handle.stop();
+    expect(plugged()).toBe(true);
+  });
+
+  test('every loop that rests is silent at level 0, and has faded out by then', () => {
+    for (const cue of [SoundCue.Screech, SoundCue.Scuff, SoundCue.TyreRoll, SoundCue.TyreDirt, SoundCue.TyreWade, SoundCue.Nitro, SoundCue.Slipstream]) {
+      for (const theme of ['metro-1999', 'harbor-dusk']) {
+        const level = themeSoundResolver(getTheme(theme))(cue)!.params!.level;
+        expect([cue, level.drives.find((d) => d.target === 'master.gain')?.map[0]]).toEqual([cue, 0]);
+        // After six of its time constants a glide is at a quarter of a percent.
+        expect(level.smoothMs * 6).toBeLessThanOrEqual(MIXER.restSec * 1000);
+      }
+    }
+  });
+
+  test('nothing of a sound or a note stays wired in once it is over', () => {
+    const wired = (ctx: FakeContext) => [...ctx.gains, ...ctx.oscs, ...ctx.buffers, ...ctx.filters, ...ctx.panners].filter((n) => n.outputs.length > 0).length;
+    const endAll = (ctx: FakeContext) => {
+      for (const source of [...ctx.oscs, ...ctx.buffers]) source.onended?.();
+    };
+    for (const def of GAME_CONTENT.all(ContentFormat.Sound)) {
+      const ctx = new FakeContext();
+      const player = new SoundPlayer(ctx as unknown as AudioContext, () => ctx.destination as unknown as AudioNode);
+      const handle = player.play(def, { position: { x: 1, y: 0, z: 2 } });
+      if (!handle) continue;
+      const sources = [...ctx.oscs, ...ctx.buffers];
+      // Still heard while any of its voices goes on.
+      for (const source of sources.slice(1)) source.onended?.();
+      expect([def.id, ctx.panners[0].outputs.length]).toEqual([def.id, 1]);
+      sources[0].onended?.();
+      expect([def.id, wired(ctx)]).toEqual([def.id, 0]);
+    }
+    for (const station of GAME_CONTENT.all(ContentFormat.Station)) {
+      const ctx = new FakeContext();
+      const music = new MusicPlayer(ctx as unknown as AudioContext, ctx.destination as unknown as AudioNode, () => 0.5);
+      music.setIntensity(1);
+      music.setStation(station);
+      const before = wired(ctx);
+      for (let i = 0; i < 300; i++) {
+        ctx.currentTime += 1 / 30;
+        music.update();
+      }
+      expect(wired(ctx)).toBeGreaterThan(before + 20);
+      endAll(ctx);
+      expect([station.id, wired(ctx)]).toEqual([station.id, before]);
+    }
+  });
+
   test('bindings clamp, map linearly or exponentially', () => {
     expect(mapBinding(0.5, [0, 1], [52, 227])).toBe(139.5);
     expect(mapBinding(2, [0, 1], [52, 227])).toBe(227);
@@ -291,6 +368,36 @@ describe('audio engine plays the old sounds from data', () => {
     expect(tyreLevels({ ...idleDrive('engine'), speedMs: 20, grounded: false })).toEqual({ screech: 0, scuff: 0, roll: 0, dirt: 0, wade: 0 });
   });
 
+  test('nitro kicks in, roars while it burns, and puffs out once', () => {
+    const { ctx, audio } = engineWith('metro-1999');
+    const drive = { ...idleDrive('engine'), speedMs: 30, throttle: 1 };
+    const roar = () => {
+      // The loop's lowpassed rumble, through envelope and voice gain to the sound's own level.
+      let n: FakeNode = ctx.filters.find((f) => f.type === 'lowpass' && f.frequency.events.length > 0 && f.Q.value === 1.2)!;
+      for (let i = 0; i < 3; i++) n = n.outputs[0];
+      return latest((n as FakeGain).gain);
+    };
+    audio.update({ ...drive, nitro: false });
+    near(roar(), 0);
+    const voices = () => ctx.oscs.length + ctx.buffers.length;
+    const quiet = voices();
+    audio.update({ ...drive, nitro: true });
+    expect(roar()).toBeGreaterThan(0.5);
+    const lit = voices();
+    expect(lit - quiet).toBe(sound('nitro.start').voices.length);
+    for (let i = 0; i < 30; i++) audio.update({ ...drive, nitro: true });
+    expect(voices()).toBe(lit);
+    audio.update({ ...drive, nitro: false });
+    near(roar(), 0);
+    expect(voices() - lit).toBe(sound('nitro.end').voices.length);
+    // Paused while it burns: the roar stops, without the puff.
+    audio.update({ ...drive, nitro: true });
+    const again = voices();
+    audio.update(idleDrive('engine'));
+    near(roar(), 0);
+    expect(voices()).toBe(again);
+  });
+
   test('world emitters start, move and stop by key; sirens are placed', () => {
     const { ctx, audio } = engineWith('metro-1999');
     const panners: FakeSpatial[] = (ctx as unknown as { panners: FakeSpatial[] }).panners;
@@ -304,6 +411,15 @@ describe('audio engine plays the old sounds from data', () => {
     expect(panners[0].positionZ.value).toBe(5);
     audio.updateEmitters([]);
     expect(audio.emitterCount).toBe(0);
+  });
+
+  test('of several new world sounds one starts at a time, and all of them do', () => {
+    const { audio } = engineWith('metro-1999');
+    const sirens = [1, 2, 3].map((n) => ({ key: `siren:${n}`, sound: 'siren', x: n, y: 1, z: 0 }));
+    for (const playing of [1, 2, 3, 3]) {
+      audio.updateEmitters(sirens);
+      expect(audio.emitterCount).toBe(playing);
+    }
   });
 
   test('impact: a bump thuds (clamped loudness, pitch variant, glide and decay)', () => {
@@ -321,6 +437,22 @@ describe('audio engine plays the old sounds from data', () => {
     const play = ((osc.outputs[0] as FakeGain).outputs[0].outputs[0].outputs[0] as FakeGain).gain;
     near(play.value, 0.42);
     near(osc.stopped!, 10.19);
+  });
+
+  test('shouts: louder than the sound as it is, at full volume from the sidewalk to the camera behind the car', () => {
+    const { nearM, leapVolume, startledVolume } = PEOPLE_TUNING.shout;
+    expect([leapVolume > startledVolume, startledVolume > 1, nearM > 10]).toEqual([true, true, true]);
+    for (const id of ['voice.hey', 'voice.whoa', 'voice.yelp']) {
+      const { ctx, audio } = engineWith('metro-1999');
+      const before = ctx.gains.length;
+      audio.playShout(id, leapVolume, 1, { x: 3, y: 1.6, z: -8 }, nearM);
+      const [master, play] = ctx.gains.slice(before).map((g) => g.gain.value);
+      const { gain, variants } = sound(id);
+      near(master, gain);
+      const [lo, hi] = variants!.gain!;
+      near(play, leapVolume * (lo + hi) / 2);
+      expect(ctx.panners[ctx.panners.length - 1].refDistance).toBe(nearM);
+    }
   });
 
   test('horn: per-theme notes, transposed with pitch, panned', () => {

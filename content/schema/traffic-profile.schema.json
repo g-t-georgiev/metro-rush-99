@@ -75,7 +75,7 @@
           "type": "number",
           "minimum": 0,
           "maximum": 4,
-          "description": "how far it swings out before a right turn, m; one that swings also turns in early enough for its tightest circle"
+          "description": "how far wide of its lane it comes out of a right turn, m, as a long vehicle has to; it never swings out before one. One that does also turns in early enough for its tightest circle"
         }
       },
       "required": [
@@ -99,11 +99,17 @@
           "type": "number",
           "minimum": 4,
           "description": "how far ahead in its own lane it steers for then, m: nearer is a sharper way back"
+        },
+        "noseM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "a car that faces it this near its nose there, m, and it backs off to swing round"
         }
       },
       "required": [
         "returnMs",
-        "returnAimM"
+        "returnAimM",
+        "noseM"
       ],
       "additionalProperties": false
     },
@@ -124,12 +130,18 @@
           "type": "number",
           "minimum": 0,
           "description": "left to the tail of a car standing across the lane, m"
+        },
+        "playerM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "left to the tail of the player's car waiting at a light, m: enough to steer out from behind it later"
         }
       },
       "required": [
         "lookAheadM",
         "queueM",
-        "tailM"
+        "tailM",
+        "playerM"
       ],
       "additionalProperties": false
     },
@@ -165,7 +177,42 @@
         "offsetM": {
           "type": "number",
           "exclusiveMinimum": 0,
-          "description": "how far left of its lane it pulls out, m"
+          "description": "how far left of its lane it pulls out, m; on a narrower street only to the middle of the other half"
+        },
+        "sideM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "room it keeps to the side of the player's standing car, m"
+        },
+        "curbM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "and to the edge of the road, m"
+        },
+        "backM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "too near to swing out, it backs up this far at the most, m"
+        },
+        "backMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "how fast it backs then, m/s"
+        },
+        "fedUpSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "it goes round only where it is back in its lane before the stop line; after this long, s, behind the player standing at a light it may end in the junction. Of the time at red only so much counts that afterGreenSec of green are still needed"
+        },
+        "aheadSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "the player's car having stood for this long, s, it goes round it without stopping behind it first,"
+        },
+        "aheadM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "from this far on, m, where the way is free"
         }
       },
       "required": [
@@ -174,7 +221,14 @@
         "afterTrafficSec",
         "durationSec",
         "speedFactor",
-        "offsetM"
+        "offsetM",
+        "sideM",
+        "curbM",
+        "backM",
+        "backMs",
+        "fedUpSec",
+        "aheadSec",
+        "aheadM"
       ],
       "additionalProperties": false
     },
@@ -208,6 +262,11 @@
           "minimum": 0,
           "description": "for each metre its body would cut over the kerb in the turn"
         },
+        "railCost": {
+          "type": "number",
+          "minimum": 0,
+          "description": "for a turn on a raised road in which its body would touch a rail"
+        },
         "turnBackCost": {
           "type": "number",
           "minimum": 0,
@@ -216,6 +275,7 @@
       },
       "required": [
         "overKerbCost",
+        "railCost",
         "turnBackCost"
       ],
       "additionalProperties": false

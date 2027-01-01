@@ -80,16 +80,15 @@
   font-variant-numeric: tabular-nums;
   color: #fff;
   text-shadow:
-    1.5px 0 0 #0b0e11,
-    -1.5px 0 0 #0b0e11,
-    0 1.5px 0 #0b0e11,
-    0 -1.5px 0 #0b0e11,
-    1.1px 1.1px 0 #0b0e11,
-    -1.1px 1.1px 0 #0b0e11,
-    1.1px -1.1px 0 #0b0e11,
-    -1.1px -1.1px 0 #0b0e11,
-    0 0 3px #0b0e11,
-    0 2px 8px rgba(11, 14, 17, 0.85);
+    1px 0 0 #0b0e11,
+    -1px 0 0 #0b0e11,
+    0 1px 0 #0b0e11,
+    0 -1px 0 #0b0e11,
+    0.7px 0.7px 0 #0b0e11,
+    -0.7px 0.7px 0 #0b0e11,
+    0.7px -0.7px 0 #0b0e11,
+    -0.7px -0.7px 0 #0b0e11,
+    0 1px 5px rgba(11, 14, 17, 0.8);
 }
 
 .hud-actions {
@@ -101,7 +100,15 @@
 }
 
 [data-hud='events'] .hud-actions {
-  justify-content: flex-end;
+  justify-content: flex-start;
+}
+
+/* Several lines that have to be read while driving: on dark glass, and nothing at all while there is nothing to say. */
+.hud-glass:not(:empty) {
+  padding: 0.5em 0.8em;
+  border: 1px solid var(--glass-edge, rgba(255, 255, 255, 0.3));
+  border-radius: 7px;
+  background: rgba(11, 14, 17, 0.66);
 }
 
 .hud-accent {
@@ -112,27 +119,82 @@
 .hud-button {
   pointer-events: auto;
   cursor: pointer;
-  border: 2px solid #fff;
-  background: rgba(11, 14, 17, 0.35);
+  opacity: var(--button-opacity, 1);
+  border: 1.5px solid rgba(255, 255, 255, 0.92);
+  background: rgba(11, 14, 17, 0.5);
   box-shadow:
-    0 0 0 1.5px #0b0e11,
-    inset 0 0 0 1.5px #0b0e11,
-    0 2px 8px rgba(11, 14, 17, 0.6);
+    0 0 0 1px rgba(11, 14, 17, 0.7),
+    0 2px 6px rgba(11, 14, 17, 0.45);
 }
 
 .hud-button svg {
-  filter: drop-shadow(0 0 1px #0b0e11) drop-shadow(0 0 1px #0b0e11) drop-shadow(0 0 1.5px #0b0e11);
+  filter: drop-shadow(0 0 1px #0b0e11);
+}
+
+/* A finger that lands a little beside it still counts. */
+.hud-touch::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+  border-radius: inherit;
 }
 
 .hud-button:hover {
   background: rgba(11, 14, 17, 0.6);
 }
 
-.hud-button:active {
+.hud-button:active,
+.hud-button[data-on='true'] {
+  opacity: 1;
   background: #ffc02e;
+  color: #0b0e11;
+  text-shadow: none;
+}
+
+.hud-button:active svg,
+.hud-button[data-on='true'] svg {
+  color: #0b0e11 !important;
+  filter: none;
+}
+
+/* The thumb has slid off it, onto the button that is lit now. */
+.hud-button[data-on='false']:active {
+  background: rgba(11, 14, 17, 0.6);
+  color: #fff;
 }
 
 .hud-button:focus-visible {
+  outline: 3px solid #ffc02e;
+  outline-offset: 2px;
+}
+
+/* A slider on the picture or in the menu: `--done` is how much of it lies behind the knob. */
+.hud-slider {
+  pointer-events: auto;
+  cursor: pointer;
+  appearance: none;
+  height: 32px;
+  background: linear-gradient(to right, #ffc02e var(--done, 0%), rgba(255, 255, 255, 0.55) var(--done, 0%)) center / 100% 5px no-repeat;
+  filter: drop-shadow(0 0 1px #0b0e11) drop-shadow(0 0 1.5px #0b0e11);
+}
+
+.hud-slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #fff;
+}
+
+.hud-slider::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+}
+
+.hud-slider:focus-visible {
   outline: 3px solid #ffc02e;
   outline-offset: 2px;
 }

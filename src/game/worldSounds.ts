@@ -1,5 +1,5 @@
 import { ECSWorld } from '@metro/shared';
-import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent } from '@metro/sim/ecs/components';
+import { ActiveComponent, HelicopterComponent, KinematicBodyComponent, ParkedCarComponent, PoliceBrainComponent } from '@metro/sim/ecs/components';
 import { EngineSoundComponent, RemoteVehicleComponent } from '../ecs/presentationComponents';
 import { SoundCue, SoundEmitter } from '../engine/audio';
 import { clamp } from '@metro/sim/engine/math';
@@ -17,6 +17,9 @@ const SIREN_WAIL_RATE = 5.2;
 /** Other cars' engines play quieter than the player's own. */
 const AI_ENGINE_GAIN = 0.6;
 const ENGINE_SPATIAL = { refDistance: 5, rolloff: 1.3 };
+/** The helicopter's rotor, a sound of its own; it carries far. */
+const ROTOR_SOUND = 'rotor.police';
+const ROTOR_SPATIAL = { refDistance: 45, rolloff: 1.4 };
 const SIREN_SPATIAL = { refDistance: 22, rolloff: 1 };
 /** Rough rev of a car seen from outside: climbs through each "gear" of this many m/s. */
 const GEAR_SPAN_MS = 11;
@@ -38,7 +41,7 @@ interface Candidate {
 /**
  * This step's sounds out in the world, around the listener (roadmap 4.5):
  * the nearest AI and remote cars' engines, and the nearest chasing police
- * cars' sirens. Ghosts are silent. Pure over the ECS world, so it is tested
+ * cars' sirens, and the police helicopter. Ghosts are silent. Pure over the ECS world, so it is tested
  * without audio.
  */
 export function collectWorldSounds(world: ECSWorld, lx: number, ly: number, lz: number, elapsedTime: number): SoundEmitter[] {
@@ -50,7 +53,7 @@ export function collectWorldSounds(world: ECSWorld, lx: number, ly: number, lz: 
   const cars = world.query(EngineSoundComponent, KinematicBodyComponent);
   for (let i = 0; i < cars.length; i++) {
     const id = cars[i];
-    if (world.getComponent(id, ActiveComponent)?.active === false) continue;
+    if (world.getComponent(id, ActiveComponent)?.active === false || world.getComponent(id, ParkedCarComponent)?.parked) continue;
     const kin = world.requireComponent(id, KinematicBodyComponent);
     const p = kin.body.position;
     const d2 = (p.x - lx) ** 2 + (p.y - ly) ** 2 + (p.z - lz) ** 2;
@@ -111,12 +114,18 @@ export function collectWorldSounds(world: ECSWorld, lx: number, ly: number, lz: 
     });
   }
 
+  const rotors: SoundEmitter[] = [];
+  for (const id of world.query(HelicopterComponent, ActiveComponent)) {
+    const { x, y, z } = world.requireComponent(id, HelicopterComponent);
+    if (world.requireComponent(id, ActiveComponent).active) rotors.push({ key: `rotor:${id}`, sound: ROTOR_SOUND, x, y, z, spatial: ROTOR_SPATIAL });
+  }
+
   const nearest = (list: Candidate[], n: number) =>
     list
       .sort((a, b) => a.d2 - b.d2)
       .slice(0, n)
       .map((c) => c.emitter);
-  return [...nearest(engines, MAX_ENGINES), ...nearest(sirens, MAX_SIRENS)];
+  return [...nearest(engines, MAX_ENGINES), ...nearest(sirens, MAX_SIRENS), ...rotors];
 }
 
 /** How driven the radio plays: a chase is 1, otherwise it rises with speed up to 0.55. */

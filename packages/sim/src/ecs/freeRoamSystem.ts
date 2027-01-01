@@ -1,3 +1,4 @@
+import { flatLength } from '../engine/math';
 import { MISSION_RULES } from '../game/content/missionRules';
 import { closesStreets } from '../game/mission/blocks';
 import { ECSWorld, System, SystemContext } from '@metro/shared';
@@ -6,6 +7,9 @@ import { CityResource, MissionResource } from './resources';
 
 /** When an event's result leaves the screen: shown this long, and the player this far on. */
 export const RESULT_NOTE = MISSION_RULES.resultNote;
+
+/** An event's cones are taken away behind the player's back, this far off, m. */
+const CONES_GONE_M = 200;
 
 /**
  * Takes the player from an event back into free roam. The moment one is won or
@@ -29,6 +33,8 @@ export class FreeRoamSystem extends System {
     city.setCircuitMode(manager.eventRunning && closesStreets(manager.getCurrentMission()));
 
     const { position } = world.requireComponent(players[0], PlayerVehicleComponent).vehicle;
+    // An event's cones go once nobody is near enough to see them do so.
+    if (!manager.eventRunning) city.cones?.clearFar(position.x, position.z, CONES_GONE_M);
     if (!manager.resultShown) {
       this.shownSec = 0;
       return;
@@ -38,6 +44,6 @@ export class FreeRoamSystem extends System {
       this.endZ = position.z;
     }
     this.shownSec += ctx.dt;
-    if (this.shownSec >= RESULT_NOTE.minSec && Math.hypot(position.x - this.endX, position.z - this.endZ) >= RESULT_NOTE.driveOffM) manager.enterFreeRoam();
+    if (this.shownSec >= RESULT_NOTE.minSec && flatLength(position.x - this.endX, position.z - this.endZ) >= RESULT_NOTE.driveOffM) manager.enterFreeRoam();
   }
 }

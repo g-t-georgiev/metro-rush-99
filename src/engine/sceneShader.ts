@@ -13,7 +13,15 @@
  *   - Authentic 1999 Gouraud vertex lighting + planar blob shadows + linear distance fog.
  */
 
+import { LampKind } from './lampKinds';
+
 export const MAX_SCENE_LIGHTS = 16;
+
+/** Where a mesh's lamps go in: clear of the instance matrix and tint (4 to 8). */
+export const LAMP_ATTRIB = 9;
+/** Which of an instance's own colors a vertex has (`MeshData.paints`), and from where on those colors go in. */
+export const PAINT_ATTRIB = 10;
+export const COLOR_ATTRIB = 11;
 
 export const MATERIAL_KIND_ID = {
   standard: 0,
@@ -73,6 +81,7 @@ export const SCENE_UNIFORMS = [
   'uHeadlightsOn',
   'uBraking',
   'uSignalState',
+  'uBeacon',
 ] as const;
 
 export type SceneUniformName = (typeof SCENE_UNIFORMS)[number];
@@ -92,17 +101,26 @@ layout(location = 5) in vec4 aInstanceM1;
 layout(location = 6) in vec4 aInstanceM2;
 layout(location = 7) in vec4 aInstanceM3;
 layout(location = 8) in vec4 aInstanceTint;
+// 1 to 3: the vertex has that one of the instance's own colors (0, also without the array: its own).
+layout(location = ${PAINT_ATTRIB}) in float aPaint;
+layout(location = ${COLOR_ATTRIB}) in vec3 aInstanceColor1;
+layout(location = ${COLOR_ATTRIB + 1}) in vec3 aInstanceColor2;
+layout(location = ${COLOR_ATTRIB + 2}) in vec3 aInstanceColor3;
 `
     : `
+layout(location = ${LAMP_ATTRIB}) in float aLamp;
 uniform mat4 uModel;
 uniform vec4 uTint;
 `;
 
   const modelExpr = instanced
     ? `mat4 model = mat4(aInstanceM0, aInstanceM1, aInstanceM2, aInstanceM3);
-  vec4 tint = aInstanceTint;`
+  vec4 tint = aInstanceTint;
+  int paint = int(aPaint + 0.5);
+  vec3 color = paint == 1 ? aInstanceColor1 : paint == 2 ? aInstanceColor2 : paint == 3 ? aInstanceColor3 : aColor;`
     : `mat4 model = uModel;
-  vec4 tint = uTint;`;
+  vec4 tint = uTint;
+  vec3 color = aColor;`;
 
   const deformBlock = instanced
     ? `vec3 localPos = aPosition;
@@ -158,6 +176,7 @@ out vec3 vNormal;
 out vec3 vEnvGloss;
 out float vViewDist;
 out float vAlpha;
+flat out int vLamp;
 
 void main() {
   ${modelExpr}
@@ -170,8 +189,8 @@ void main() {
   float hemi = worldNormal.y * 0.5 + 0.5;
   vAmbient = mix(uGroundColor, uSkyColor, hemi);
   vSunLight = uSunColor * ndotl;
-  vBase = aColor * tint.rgb;
-  vVertexColor = aColor;
+  vBase = color * tint.rgb;
+  vVertexColor = color;
   vLocalPos = localPos;
 
   // Fake spherical chrome reflection for Low (1999) mode.
@@ -184,6 +203,7 @@ void main() {
   vShadowPos = shadowClip.xyz * 0.5 + 0.5;
 
   vAlpha = tint.a;
+  vLamp = ${instanced ? '0' : 'int(aLamp + 0.5)'};
   vUv = aUv;
   vWorldPos = worldPos.xyz;
   vNormal = worldNormal;
@@ -242,6 +262,7 @@ uniform float uClearcoat;
 uniform float uHeadlightsOn;
 uniform float uBraking;
 uniform float uSignalState;
+uniform float uBeacon;
 
 in vec2 vUv;
 in vec3 vBase;
@@ -255,8 +276,31 @@ in vec3 vNormal;
 in vec3 vEnvGloss;
 in float vViewDist;
 in float vAlpha;
+flat in int vLamp;
 
 out vec4 fragColor;
+
+// The light a lamp of a car gives off (LampKind). A wreck has no power for
+// its lamps, not even the glow of a lens (uHeadlightsOn = -1).
+vec3 lampGlow() {
+  if (vLamp == 0 || uHeadlightsOn < -0.5) return vec3(0.0);
+  bool signals = uSignalState > 1.5 || (uSignalState < -0.5 && vLocalPos.x < 0.0) || (uSignalState > 0.5 && uSignalState < 1.5 && vLocalPos.x > 0.0);
+  float blink = signals ? 1.0 : 0.0;
+  if (vLamp == ${LampKind.Head}) return vec3(2.9, 2.7, 2.15) * (0.2 + 0.95 * uHeadlightsOn);
+  if (vLamp == ${LampKind.Rear}) {
+    float amber = abs(vLocalPos.x) > 0.52 ? blink : 0.0;
+    return mix(vec3(2.6, 0.16, 0.12) * (0.22 + 0.45 * uHeadlightsOn + 1.05 * uBraking), vec3(2.7, 1.25, 0.10) * 1.45, amber);
+  }
+  if (vLamp == ${LampKind.Signal}) return vec3(2.4, 1.05, 0.08) * (0.12 + 0.45 * uHeadlightsOn + 1.85 * blink);
+  bool lit = vLamp == ${LampKind.BeaconRed} ? uBeacon > 0.5 && uBeacon < 1.5 : uBeacon > 1.5;
+  return lit ? vVertexColor * 4.2 : vec3(0.0);
+}
+
+// A car's own roof bar or headlights must not shine through its roof into its
+// windows (these lights throw no shadows): nothing this near lights a car up.
+float clearOfOwnLamps(float dist) {
+  return smoothstep(0.8, 2.6, dist);
+}
 
 // 3x3 PCF shadow map filtering.
 float sunVisibility() {
@@ -433,7 +477,7 @@ void main() {
       float ndl = clamp(dot(n, l) * 0.8 + 0.2, 0.0, 1.0);
       light += uLightColor[i].rgb * atten * spot * ndl;
     }
-    vec3 shaded = albedo * light + vEnvGloss;
+    vec3 shaded = albedo * light + vEnvGloss + min(lampGlow() * 0.5, vec3(1.2));
     if (uWindowGlow > 0.0) {
       float mask = clamp((1.0 - texel.a) * 5.0, 0.0, 1.0);
       float winCell = hash12(floor(vWorldPos.xz * 0.31) + floor(vWorldPos.y * 0.27) * 19.7);
@@ -461,45 +505,14 @@ void main() {
     float minC = min(vVertexColor.r, min(vVertexColor.g, vVertexColor.b));
     float sat = maxC - minC;
 
-    bool isHeadlight = vLocalPos.z < -0.7 && vVertexColor.r > 0.85 && vVertexColor.g > 0.80 && vVertexColor.b > 0.55;
-    bool isTaillight = vLocalPos.z > 0.7 && vVertexColor.r > 0.75 && vVertexColor.g < 0.30 && vVertexColor.b < 0.30;
-    bool isIndicator = vLocalPos.z < -0.7 && vVertexColor.r > 0.85 && vVertexColor.g > 0.45 && vVertexColor.g < 0.75 && vVertexColor.b < 0.25;
-    bool isSirenBar = vLocalPos.y > 0.96 && abs(vLocalPos.z - 0.18) < 0.35 && ((vVertexColor.r > 0.8 && vVertexColor.b < 0.3) || (vVertexColor.b > 0.8 && vVertexColor.r < 0.3));
-    bool isChrome = !isHeadlight && maxC > 0.76 && sat < 0.14;
+    bool isChrome = maxC > 0.76 && sat < 0.14;
     bool isDarkTrim = maxC < 0.24;
 
-    // A wreck has no power for its lamps, not even the glow of a lens (headlightsOn = -1).
-    float power = step(-0.5, uHeadlightsOn);
-    float sigBoost = 0.0;
-    if (uSignalState > 1.5) sigBoost = 1.0;
-    else if (uSignalState < -0.5 && vLocalPos.x < 0.0) sigBoost = 1.0;
-    else if (uSignalState > 0.5 && vLocalPos.x > 0.0) sigBoost = 1.0;
-
-    if (isHeadlight) {
-      roughness = 0.08;
-      metallic = 0.1;
-      clearcoat = 1.0;
-      emissiveHdr += power * vec3(2.9, 2.7, 2.15) * (0.2 + 0.95 * uHeadlightsOn);
-    } else if (isTaillight) {
+    if (vLamp != 0) {
       roughness = 0.10;
       metallic = 0.05;
       clearcoat = 1.0;
-      float rearBlink = (abs(vLocalPos.x) > 0.52) ? sigBoost : 0.0;
-      emissiveHdr += power * mix(
-        vec3(2.6, 0.16, 0.12) * (0.22 + 0.45 * uHeadlightsOn + 1.05 * uBraking),
-        vec3(2.7, 1.25, 0.10) * 1.45,
-        rearBlink
-      );
-    } else if (isIndicator) {
-      roughness = 0.12;
-      metallic = 0.05;
-      clearcoat = 0.9;
-      emissiveHdr += power * vec3(2.4, 1.05, 0.08) * (0.12 + 0.45 * uHeadlightsOn + 1.85 * sigBoost);
-    } else if (isSirenBar) {
-      roughness = 0.08;
-      metallic = 0.1;
-      clearcoat = 1.0;
-      emissiveHdr += power * vVertexColor * 2.1;
+      emissiveHdr += lampGlow();
     } else if (isChrome) {
       roughness = 0.12;
       metallic = 0.94;
@@ -570,7 +583,7 @@ void main() {
       if (dist >= reach) continue;
       vec3 l = d / max(dist, 1e-3);
       float atten = (1.0 - dist / reach);
-      atten *= atten;
+      atten *= atten * clearOfOwnLamps(dist);
       float cone = uLightDir[i].w;
       float spot = cone < -1.0 ? 1.0 : smoothstep(cone, cone + 0.14, dot(-l, uLightDir[i].xyz));
       vec3 H = normalize(toEye + l);
@@ -656,6 +669,7 @@ void main() {
     vec3 L = d / max(dist, 1e-3);
     float atten = 1.0 - dist / reach;
     atten *= atten;
+    if (isVehicleSurface) atten *= clearOfOwnLamps(dist);
     float cone = uLightDir[i].w;
     float spot = cone < -1.0 ? 1.0 : smoothstep(cone, cone + 0.14, dot(-L, uLightDir[i].xyz));
     vec3 radiance = uLightColor[i].rgb * atten * spot * 2.6;

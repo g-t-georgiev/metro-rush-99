@@ -264,7 +264,7 @@ describe('the player’s mission', () => {
       const [x, z] = m <= 100 ? [0, 100 - m] : m <= 300 ? [m - 100, 0] : m <= 500 ? [200, m - 300] : [200 - (m - 500), 200];
       return { t: m / 25, x, z };
     });
-    expect(splitsAlong(course, samples).map((t) => +t.toFixed(2))).toEqual([3.6, 11.6, 19.6, 27.6]);
+    expect(splitsAlong(course, samples).splits.map((t) => +t.toFixed(2))).toEqual([3.6, 11.6, 19.6, 27.6]);
   });
 });
 

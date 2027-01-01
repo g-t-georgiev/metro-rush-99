@@ -1,0 +1,7 @@
+{
+  "$schema": "../../schema/hud-tuning.schema.json",
+  "format": "metro-rush/hud-tuning",
+  "version": 1,
+  "id": "default",
+  "shiftFromRpm": 0.7
+}

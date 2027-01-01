@@ -8,7 +8,7 @@ import {
   SystemContext,
 } from '@metro/shared';
 import { GameInputController } from '../engine/input';
-import { clamp, mat4, quat, vec3, Vec3 } from '@metro/sim/engine/math';
+import { clamp, Mat4, mat4, quat, vec3, Vec3 } from '@metro/sim/engine/math';
 import { ParticleSystem } from '../engine/particles';
 import { DetachablePartKey, intersectObb2D, ObbHit2D, restRideHeight } from '@metro/sim/engine/physics';
 import { findVehicleSpec } from '@metro/sim/game/vehicles';
@@ -22,7 +22,9 @@ import { mirrorView } from '../game/mirrorLayout';
 import { RealtimeClient } from '../network/RealtimeClient';
 import {
   ActiveComponent,
+  HelicopterComponent,
   KinematicBodyComponent,
+  ParkedCarComponent,
   PoliceBrainComponent,
   PlayerVehicleComponent,
   TransformComponent,
@@ -30,15 +32,22 @@ import {
 } from '@metro/sim/ecs/components';
 import {
   CameraRigComponent,
-  MissionBeaconComponent,
+  GateMarkerComponent,
   PlayerVisualComponent,
   RemoteVehicleComponent,
   RenderableComponent,
   ShadowCasterComponent,
 } from './presentationComponents';
 import { MissionResource } from '@metro/sim/ecs/resources';
+import { beaconFlashes } from '@metro/sim/ecs/police/beacon';
+import { CAR_LAMPS } from '@metro/sim/game/content/carLamps';
+import { POLICE_TUNING } from '@metro/sim/game/content/policeTuning';
 import { stoppingInputs } from '../game/autoStop';
+import { beaconState } from '../game/carSignals';
 import type { CityWorld } from '../game/cityBuilder';
+
+const BEACON_RED = [1, 0.07, 0.055] as const;
+const BEACON_BLUE = [0.08, 0.17, 1] as const;
 
 export class InputSystem extends System {
   public readonly name = 'InputSystem';
@@ -61,6 +70,7 @@ export class InputSystem extends System {
     onHorn: () => void;
     onToggleRearViewMirror?: () => void;
     onOpenWorldMap?: () => void;
+    onSignal?: (dir: -1 | 1) => void;
   };
 
   constructor(
@@ -82,6 +92,7 @@ export class InputSystem extends System {
       onHorn: () => void;
       onToggleRearViewMirror?: () => void;
       onOpenWorldMap?: () => void;
+      onSignal?: (dir: -1 | 1) => void;
     },
     private readonly forwardSpeedMs: () => number = () => 0,
   ) {
@@ -108,6 +119,8 @@ export class InputSystem extends System {
     if (this.controller.wasPressed('horn')) this.actions.onHorn();
     if (this.controller.wasPressed('toggleRearViewMirror')) this.actions.onToggleRearViewMirror?.();
     if (this.controller.wasPressed('openWorldMap')) this.actions.onOpenWorldMap?.();
+    if (this.controller.wasPressed('signalLeft')) this.actions.onSignal?.(-1);
+    if (this.controller.wasPressed('signalRight')) this.actions.onSignal?.(1);
 
     const drive = this.controller.suspended ? stoppingInputs(this.forwardSpeedMs()) : this.controller.getDriveInputs();
     const entities = world.query(VehicleInputComponent);
@@ -646,7 +659,7 @@ export class WebGLRenderSystem extends System {
   private readonly particles: ParticleSystem;
   private readonly city: CityWorld;
   private readonly decals?: DecalRingBuffer;
-  private readonly roamerChallenge?: () => { status: string; finishX: number; finishZ: number } | null;
+  private readonly streetFinish?: () => { x: number; z: number } | null;
   private readonly forwardTmp = vec3.create();
   private readonly streamForwardTmp = vec3.create();
 
@@ -656,7 +669,7 @@ export class WebGLRenderSystem extends System {
     particles: ParticleSystem,
     city: CityWorld,
     decals?: DecalRingBuffer,
-    roamerChallenge?: () => { status: string; finishX: number; finishZ: number } | null,
+    streetFinish?: () => { x: number; z: number } | null,
   ) {
     super();
     this.renderer = renderer;
@@ -664,42 +677,28 @@ export class WebGLRenderSystem extends System {
     this.particles = particles;
     this.city = city;
     this.decals = decals;
-    this.roamerChallenge = roamerChallenge;
+    this.streetFinish = streetFinish;
   }
 
-  /** The beacon over the mission's next target (or active H2H finish) and the arrow over the player's roof. */
-  private poseMissionMarkers(world: ECSWorld, elapsedTime: number): void {
+  /** The arrow over the player's roof, to the mission's next target (or a street race's finish). */
+  private poseTargetArrow(world: ECSWorld, elapsedTime: number): void {
     const players = world.query(PlayerVisualComponent);
-    const beacons = world.query(MissionBeaconComponent);
     const missions = world.getResource(MissionResource);
-    if (players.length === 0 || beacons.length === 0 || !missions) return;
+    if (players.length === 0 || !missions) return;
     const pComp = world.requireComponent(players[0], PlayerVisualComponent);
     const { vehicle } = pComp;
-    const beacon = world.requireComponent(beacons[0], MissionBeaconComponent);
     quat.getForward(this.forwardTmp, vehicle.rotation);
     const hud = missions.manager.getHudState(vehicle.position, this.forwardTmp);
-    const challenge = this.roamerChallenge?.() ?? null;
     const camRig = world.getComponent(players[0], CameraRigComponent);
     if (camRig?.controller.isOverridden) {
-      beacon.visible = false;
       pComp.arrowVisible = false;
       return;
     }
     const targetPos =
       hud.targetPosition && (hud.status === 'active' || hud.status === 'idle')
         ? hud.targetPosition
-        : challenge && challenge.status === 'active'
-          ? { x: challenge.finishX, z: challenge.finishZ }
-          : null;
+        : (this.streetFinish?.() ?? null);
     if (targetPos) {
-      beacon.visible = true;
-      const bob = Math.sin(elapsedTime * 4) * 0.7;
-      vec3.set(beacon.beaconNode.position, targetPos.x, 7.5 + bob, targetPos.z);
-      quat.fromEulerYXZ(beacon.beaconNode.rotation, elapsedTime * 1.8, 0, 0);
-      mat4.fromPositionQuatScale(beacon.beaconItem.worldMatrix, beacon.beaconNode.position, beacon.beaconNode.rotation, { x: 1, y: 1, z: 1 });
-      vec3.copy(beacon.beaconItem.boundingCenter, beacon.beaconNode.position);
-
-      // The floating arrow above the player's roof points at the checkpoint or H2H finish.
       pComp.arrowVisible = true;
       const targetYaw = Math.atan2(vehicle.position.x - targetPos.x, vehicle.position.z - targetPos.z);
       vec3.set(
@@ -712,7 +711,6 @@ export class WebGLRenderSystem extends System {
       mat4.fromPositionQuatScale(pComp.arrowRenderItem.worldMatrix, pComp.arrowNode.position, pComp.arrowNode.rotation, { x: 1, y: 1, z: 1 });
       vec3.copy(pComp.arrowRenderItem.boundingCenter, pComp.arrowNode.position);
     } else {
-      beacon.visible = false;
       pComp.arrowVisible = false;
     }
   }
@@ -735,7 +733,7 @@ export class WebGLRenderSystem extends System {
     // --- Stage 3: Update Scene Transforms, Streaming & Shader State ---
     {
       const { city } = this;
-      city.updateVisuals(ctx.elapsedTime);
+      city.updateVisuals(ctx.elapsedTime, this.camera.position);
       city.updatePropInstances(ctx.alpha);
       if (city.updateStreaming) {
         const players = world.query(PlayerVehicleComponent);
@@ -780,13 +778,10 @@ export class WebGLRenderSystem extends System {
       pushAll(batches, city.batches);
     }
 
-    this.poseMissionMarkers(world, ctx.elapsedTime);
-    const beacons = world.query(MissionBeaconComponent);
-    for (let i = 0; i < beacons.length; i++) {
-      const b = world.requireComponent(beacons[i], MissionBeaconComponent);
-      if (b.visible) {
-        items.push(b.beaconItem);
-      }
+    this.poseTargetArrow(world, ctx.elapsedTime);
+    for (const id of world.query(GateMarkerComponent)) {
+      const gate = world.requireComponent(id, GateMarkerComponent);
+      if (gate.visible) pushAll(items, gate.items);
     }
 
     // Blob shadows only where the sun's shadow map is off (low quality).
@@ -801,7 +796,7 @@ export class WebGLRenderSystem extends System {
       const rItems = world.requireComponent(id, RenderableComponent).items;
       if (world.hasComponent(id, KinematicBodyComponent)) {
         const cop = world.getComponent(id, PoliceBrainComponent);
-        const hl = cop?.wrecked ? -1 : cop?.chasing ? 1 : aiHeadlights;
+        const hl = cop?.wrecked || world.getComponent(id, ParkedCarComponent)?.empty ? -1 : cop?.chasing ? 1 : aiHeadlights;
         for (let k = 0; k < rItems.length; k++) rItems[k].headlightsOn = hl;
       }
       pushAll(items, rItems);
@@ -854,7 +849,7 @@ export class WebGLRenderSystem extends System {
       const squashZ = 1 - (dl[0] + dl[1]) * 0.04;
       const squashX = 1 - (dl[2] + dl[3]) * 0.035;
       vec3.set(car.bodyNode.scale, squashX, 1, squashZ);
-      quat.fromEulerYXZ(car.bodyNode.rotation, 0, car.vehicle.visualPitch, car.vehicle.visualRoll);
+      quat.fromEulerYXZ(car.bodyNode.rotation, 0, car.vehicle.visualPitch + car.leanPitch, car.vehicle.visualRoll + car.leanRoll);
 
       const syncDeform = (item: RenderItem): void => {
         if (!item.deform) item.deform = [dl[0], dl[1], dl[2], dl[3]];
@@ -970,6 +965,7 @@ export class WebGLRenderSystem extends System {
           }
         }
         for (let wIdx = 0; wIdx < 4; wIdx++) {
+          if (wIdx === car.lostWheel) continue;
           const wm = car.wheelNodes[wIdx].worldMatrix;
           vec3.set(car.wheelRenderItems[wIdx].boundingCenter, wm[12], wm[13], wm[14]);
           items.push(car.wheelRenderItems[wIdx]);
@@ -1090,11 +1086,13 @@ export class WebGLRenderSystem extends System {
           ? 1
           : 0;
       for (let r = 0; r < remote.renderItems.length; r++) {
+        if (r - 1 === remote.lostWheel) continue;
         const rItem = remote.renderItems[r];
         rItem.tint[3] = alpha;
         rItem.castShadow = castShadow;
         rItem.braking = remoteBrake;
         rItem.headlightsOn = remoteHeadlights;
+        rItem.beacon = remote.beaconOn ? beaconState(ctx.elapsedTime, CAR_LAMPS.beacon) : 0;
         vec3.copy(rItem.boundingCenter, interpPos);
         items.push(rItem);
       }
@@ -1104,11 +1102,25 @@ export class WebGLRenderSystem extends System {
     this.collectLights(world, ctx.elapsedTime, players.length > 0);
     this.renderer.renderFrame(this.camera, items, batches);
 
-    if (this.mirrorEnabled && players.length > 0) {
+    if (this.mirrorEnabled && !this.inReplay && players.length > 0) {
       const car = world.requireComponent(players[0], PlayerVehicleComponent).vehicle;
       this.drawRearViewMirror(items, batches, car.config.halfLength);
     }
     this.renderer.present();
+  }
+
+  /** The light one half of a flashing roof bar throws on the street. */
+  private offerBeacon(m: Mat4, elapsedTime: number): void {
+    const { heightM, asideM, reachM, power } = CAR_LAMPS.beacon;
+    const red = beaconState(elapsedTime, CAR_LAMPS.beacon) === 1;
+    const x = red ? -asideM : asideM;
+    const [r, g, b] = red ? BEACON_RED : BEACON_BLUE;
+    this.renderer.lights.offer(
+      m[0] * x + m[4] * heightM + m[12],
+      m[1] * x + m[5] * heightM + m[13],
+      m[2] * x + m[6] * heightM + m[14],
+      reachM, r * power, g * power, b * power,
+    );
   }
 
   /**
@@ -1130,27 +1142,34 @@ export class WebGLRenderSystem extends System {
       lights.reserve(p[0], p[1], p[2], 56, 1.0 * k, 0.94 * k, 0.75 * k, d[0], d[1] - 0.1, d[2], 0.76);
     }
 
-    // Police beacons flash red and blue while chasing, day or night.
+    // Police beacons flash red and blue in a chase or at a roadblock, day or night.
     const police = world.query(PoliceBrainComponent, RenderableComponent);
-    const flash = Math.floor(elapsedTime * 6) % 2 === 0;
     for (let i = 0; i < police.length; i++) {
       const id = police[i];
       if (world.getComponent(id, ActiveComponent)?.active === false) continue;
-      if (!world.requireComponent(id, PoliceBrainComponent).chasing) continue;
-      const m = world.requireComponent(id, RenderableComponent).items[0].worldMatrix;
-      if (flash) lights.offer(m[12], m[13] + 1.9, m[14], 16, 2.2, 0.15, 0.12);
-      else lights.offer(m[12], m[13] + 1.9, m[14], 16, 0.2, 0.4, 2.4);
+      if (!beaconFlashes(world.requireComponent(id, PoliceBrainComponent))) continue;
+      this.offerBeacon(world.requireComponent(id, RenderableComponent).items[0].worldMatrix, elapsedTime);
     }
 
     const carK = env.carLights;
     if (carK > 0.01) {
+      // The helicopter's searchlight, on whom it follows or round where it looks for them.
+      for (const id of world.query(HelicopterComponent, ActiveComponent)) {
+        const h = world.requireComponent(id, HelicopterComponent);
+        if (!world.requireComponent(id, ActiveComponent).active || (h.phase !== 'over' && h.phase !== 'searching')) continue;
+        const { reachM, cone, power } = POLICE_TUNING.helicopter.light;
+        const k = power * carK;
+        const [dx, dy, dz] = [h.aimX - h.x, h.aimY - h.y, h.aimZ - h.z];
+        const far = Math.hypot(dx, dy, dz) || 1;
+        lights.reserve(h.x, h.y - 1, h.z, reachM, k, k, k * 1.05, dx / far, dy / far, dz / far, cone);
+      }
       // Other cars' headlights: a spot ahead of each body (render items face -z).
       const cars = world.query(KinematicBodyComponent, RenderableComponent);
       for (let i = 0; i < cars.length; i++) {
         const id = cars[i];
         const kin = world.requireComponent(id, KinematicBodyComponent);
         if (!kin.vehicle || world.getComponent(id, ActiveComponent)?.active === false) continue;
-        if (world.getComponent(id, PoliceBrainComponent)?.wrecked) continue;
+        if (world.getComponent(id, PoliceBrainComponent)?.wrecked || world.getComponent(id, ParkedCarComponent)?.empty) continue;
         const m = world.requireComponent(id, RenderableComponent).items[0].worldMatrix;
         const fx = -m[8];
         const fz = -m[10];
@@ -1162,6 +1181,7 @@ export class WebGLRenderSystem extends System {
     for (let i = 0; i < remotes.length; i++) {
       const remote = world.requireComponent(remotes[i], RemoteVehicleComponent);
       if (remote.ghost || remote.wrecked || remote.outOfBubble || remote.ghostAlpha <= 0.03) continue;
+      if (remote.beaconOn) this.offerBeacon(remote.bodyNode.worldMatrix, elapsedTime);
       const remoteK = remote.headlightsKnown ? (remote.headlightsOn ? Math.max(carK, 0.75) : 0) : carK;
       if (remoteK <= 0.01) continue;
       const m = remote.bodyNode.worldMatrix;
@@ -1179,7 +1199,10 @@ export class WebGLRenderSystem extends System {
     }
   }
 
+  /** The player's own setting. */
   public mirrorEnabled = true;
+  /** A replay is on the screen, filmed by cameras that have no mirror. */
+  public inReplay = false;
   private readonly mirrorCamera = (() => {
     const cam = new Camera();
     cam.mirrored = true;

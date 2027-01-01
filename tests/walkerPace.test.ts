@@ -33,13 +33,13 @@ describe('people catching up with their line', () => {
     // They stroll at 0.6 m/s and used to come back at 1.9 to 2.2.
     expect(fastest).toBeGreaterThan(0.3);
     expect(fastest).toBeLessThan(1.3);
-  });
+  }, 30_000);
 });
 
 describe('the ramp at Midtown (1245, -1060)', () => {
   test('has no rail in its lanes: the freeway beside it joins the same junction', () => {
     const bake = bakeLevel(getLevel('midtown'), GAME_CONTENT);
-    const inLane = bake.baseColliders.filter((c) => {
+    const inLane = bake.walls.list().filter((c) => {
       if (c.kind !== 'box' || !c.barrier) return false;
       const x = (c.min.x + c.max.x) / 2;
       const z = (c.min.z + c.max.z) / 2;

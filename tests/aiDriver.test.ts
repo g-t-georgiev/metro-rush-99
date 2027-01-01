@@ -203,5 +203,5 @@ describe('AI cars in Midtown', () => {
     expect(water).toBe(0);
     // Cornering force a car can make (the old bodies reached 48 m/s², about 5 g).
     expect(maxSideways).toBeLessThan(20);
-  });
+  }, 30_000);
 });

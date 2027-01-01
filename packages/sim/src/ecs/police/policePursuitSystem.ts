@@ -1,6 +1,7 @@
 import { atHeat } from '@metro/content';
 import { PoliceTuning } from '@metro/content';
 import { ECSWorld, System, SystemContext } from '@metro/shared';
+import { flatLength } from '../../engine/math';
 import { shiftedTier } from '../../game/content/difficulty';
 import { stepOf } from '../../game/mission/blocks';
 import { DifficultyTier } from '../../game/missions';
@@ -8,17 +9,20 @@ import { VelocityCameraFrustum } from '../../game/trafficBubble';
 import { ActiveComponent, KinematicBodyComponent, PlayerVehicleComponent, PoliceBrainComponent, RouteFollowerComponent, SteeringComponent } from '../components';
 import { CityResource, MissionResource } from '../resources';
 import { PoliceChaseSystem } from './policeChaseSystem';
-import { PoliceDispatchSystem } from './policeDispatchSystem';
+import { PoliceControlRoom } from './policeControlRoom';
 import { PoliceDriving } from './policeDriving';
 import { PoliceHuntSystem } from './policeHuntSystem';
 import { PoliceHeatSystem } from './policeHeatSystem';
+import { callOffHelicopter, PoliceHelicopterSystem } from './policeHelicopterSystem';
+import { PoliceLearnSystem } from './policeLearnSystem';
 import { PolicePatrolSystem } from './policePatrolSystem';
 import { PoliceRadioSystem } from './policeRadioSystem';
+import { PoliceReportSystem } from './policeReportSystem';
+import { PoliceSpottedSystem } from './policeSpottedSystem';
 import { liftRoadblock, PoliceRoadblockSystem } from './policeRoadblockSystem';
 import { PoliceSightSystem } from './policeSightSystem';
 import { PoliceStandbySystem } from './policeStandbySystem';
 import { ActiveRoadblock, PoliceState, replan } from './policeState';
-import { PoliceTeamSystem } from './policeTeamSystem';
 
 /** A car this far from its place in a roadblock no longer stands in it. */
 const BLOCK_MOVED_M = 2;
@@ -31,26 +35,35 @@ const BLOCK_MOVED_M = 2;
 export class PolicePursuitSystem extends System {
   public readonly name = 'PolicePursuitSystem';
   public readonly state = new PoliceState();
+  /** Gives every order a unit gets. */
+  public readonly control = new PoliceControlRoom(this.state);
   /** The player's difficulty. */
   private base: DifficultyTier = this.state.difficulty;
   /** In the order they run. */
-  private readonly jobs: readonly System[];
+  private readonly jobs: readonly Pick<System, 'name' | 'update'>[];
 
   constructor() {
     super();
-    const { state } = this;
+    const { state, control } = this;
     const driving = new PoliceDriving(state);
     this.jobs = [
-      new PoliceSightSystem(state),
-      new PoliceHeatSystem(state),
-      new PoliceDispatchSystem(state),
-      new PoliceRoadblockSystem(state),
-      new PoliceTeamSystem(state),
-      new PoliceStandbySystem(state),
+      new PoliceSightSystem(state, control),
+      new PoliceHelicopterSystem(state, control),
+      new PoliceHeatSystem(state, control),
+      new PoliceLearnSystem(state),
+      new PoliceSpottedSystem(state),
+      control.operators,
+      control.calls,
+      new PoliceRoadblockSystem(state, control),
+      { name: control.front.name, update: (world, ctx) => control.front.update(world, ctx, (at, x, z) => driving.corridorClear(world.requireResource(CityResource).city, at.x, at.y, at.z, x, at.y, z)) },
+      control.team,
+      control.chase,
+      new PoliceStandbySystem(state, control),
       new PolicePatrolSystem(state),
-      new PoliceHuntSystem(state, driving),
-      new PoliceChaseSystem(state, driving),
-      new PoliceRadioSystem(state),
+      new PoliceHuntSystem(state, driving, control),
+      new PoliceChaseSystem(state, driving, control.front.frame),
+      new PoliceReportSystem(state, control),
+      new PoliceRadioSystem(state, control),
     ];
   }
 
@@ -147,15 +160,20 @@ export class PolicePursuitSystem extends System {
     return this.state.heatLevel;
   }
 
+  /** The helicopter is gone at once, as for a time trial. */
+  public callOffHelicopter(world: ECSWorld): void {
+    callOffHelicopter(world, this.tuning.helicopter.restSec);
+  }
+
   /** Ends every chase, and starts none for `sec` seconds. */
   public standDown(sec: number): void {
     this.state.standDown(sec);
   }
 
   /**
-   * After a rewind, which puts cars back but not what the police know: the
-   * chase and its heat go on. Everyone picks their way afresh, and a roadblock
-   * whose cars no longer stand where they were put is over.
+   * After a rewind, which puts back the cars, the chase, its heat and its
+   * roadblock (`RewindMemory`): everyone picks their way afresh, and a
+   * roadblock whose cars do not stand where they were put is over.
    */
   public afterRewind(world: ECSWorld): void {
     const { state: s } = this;
@@ -165,14 +183,17 @@ export class PolicePursuitSystem extends System {
     const stands = block.cops.every((id, i) => {
       if (!world.getComponent(id, PoliceBrainComponent)?.roadblock) return true;
       const at = world.requireComponent(id, KinematicBodyComponent).body.position;
-      return Math.hypot(at.x - block.slots[i].x, at.z - block.slots[i].z) < BLOCK_MOVED_M;
+      return flatLength(at.x - block.slots[i].x, at.z - block.slots[i].z) < BLOCK_MOVED_M;
     });
-    if (!stands) liftRoadblock(world, s);
+    if (!stands) liftRoadblock(world, s, this.control);
   }
 
   public update(world: ECSWorld, ctx: SystemContext): void {
     if (!this.begin(world, ctx.dt)) return;
-    for (const job of this.jobs) job.update(world, ctx);
+    for (const job of this.jobs) {
+      job.update(world, ctx);
+      world.probe?.ran(job.name);
+    }
   }
 
   /** What every job wants to know about this step; false with no city or no player. */
@@ -188,12 +209,15 @@ export class PolicePursuitSystem extends System {
     step.playerId = players[0];
     step.player = player;
     step.wasMs = step.speedMs;
-    step.speedMs = Math.hypot(player.velocity.x, player.velocity.z);
+    step.speedMs = flatLength(player.velocity.x, player.velocity.z);
     step.escape = this.escapeNow(world);
     s.calmSec = Math.max(0, s.calmSec - dt);
+    step.grace = !missions?.eventRunning && s.graceSec > 0;
+    s.graceSec = missions?.eventRunning ? s.tuning.notice.afterEventSec : Math.max(0, s.graceSec - dt);
     s.noPinSec = Math.max(0, s.noPinSec - dt);
     s.recentImpactTimer = Math.max(0, s.recentImpactTimer - dt);
-    step.hunt = scene?.police === 'hunt' && missions?.state === 'active' && missions.elapsed >= s.tuning.hunt.headStartSec;
+    step.huntInSec = scene?.police === 'hunt' && missions?.state === 'active' ? s.tuning.hunt.headStartSec - missions.elapsed : Infinity;
+    step.hunt = step.huntInSec <= 0;
     step.immune = (player.config.archetypeId === 'interceptor_gt' || s.calmSec > 0 || scene?.police === 'off') && !step.escape && !step.hunt;
     step.loseAfterSec = step.escape ? s.tuning.escape.hiddenSec : atHeat(s.tuning.lose.hiddenSec, s.heatLevel);
     step.cops = world.query(PoliceBrainComponent, RouteFollowerComponent, KinematicBodyComponent, SteeringComponent, ActiveComponent);
@@ -201,15 +225,7 @@ export class PolicePursuitSystem extends System {
     const missionState = missions?.state ?? 'active';
     // The escape's cops wait behind the start line, then all set off at once.
     step.waiting = step.escape !== null && missionState === 'idle';
-    if (step.escape && !step.escape.started && missionState === 'active') {
-      step.escape.started = true;
-      for (let i = 0; i < step.escapeCops; i++) {
-        const p = world.requireComponent(step.cops[i], PoliceBrainComponent);
-        p.chasing = true;
-        p.roadblock = false;
-        p.heatTimer = s.tuning.escape.hiddenSec;
-      }
-    }
+    if (missionState === 'active') this.control.events.startEscape(world);
     return true;
   }
 }

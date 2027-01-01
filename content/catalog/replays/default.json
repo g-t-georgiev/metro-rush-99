@@ -1,0 +1,18 @@
+{
+  "$schema": "../../schema/replay-rules.schema.json",
+  "format": "metro-rush/replay-rules",
+  "version": 1,
+  "id": "default",
+  "lastMin": 10,
+  "kept": 30,
+  "titleLength": 40,
+  "fileMb": 12,
+  "unpackedMb": 60,
+  "people": {
+    "withinM": 180,
+    "atOnce": 100,
+    "everySec": 0.2,
+    "strayM": 0.15,
+    "longestSec": 10
+  }
+}

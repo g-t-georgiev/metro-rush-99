@@ -6,11 +6,32 @@ import { MissionRules } from './schemas/missionRules';
 import { PedestrianPrefab } from './schemas/pedestrian';
 import { PoliceTuning } from './schemas/policeTuning';
 import { RacerCharacter } from './schemas/racerCharacter';
+import { DriverMood } from './schemas/driverMood';
 import { PeopleTuning } from './schemas/peopleTuning';
 import { RacerTuning } from './schemas/racerTuning';
 import { SoundDefinition } from './schemas/sound';
 import { StationDefinition } from './schemas/station';
 import { StreetRules } from './schemas/streetRules';
+import { BoostLook } from './schemas/boostLook';
+import { RoadSpray } from './schemas/roadSpray';
+import { SmokeLook } from './schemas/smokeLook';
+import { CityStore } from './schemas/cityStore';
+import { Slipstream } from './schemas/slipstream';
+import { DamageHandling } from './schemas/damageHandling';
+import { RaceChoices } from './schemas/raceChoices';
+import { CarLamps } from './schemas/carLamps';
+import { DrawDistance } from './schemas/drawDistance';
+import { GateLook } from './schemas/gateLook';
+import { HudTuning } from './schemas/hudTuning';
+import { CatchUp } from './schemas/catchUp';
+import { Mixer } from './schemas/mixer';
+import { Sharpness } from './schemas/sharpness';
+import { Vibration } from './schemas/vibration';
+import { TouchButtons } from './schemas/touchButtons';
+import { PoliceRadio } from './schemas/policeRadio';
+import { ReplayRules } from './schemas/replayRules';
+import { Announcer } from './schemas/announcer';
+import { MessageTimes } from './schemas/messageTimes';
 import { StructurePrefab } from './schemas/structure';
 import { Theme } from './schemas/theme';
 import { TrafficProfile } from './schemas/trafficProfile';
@@ -30,9 +51,30 @@ export const CONTENT_SCHEMAS = {
   [ContentFormat.Difficulty]: DifficultyLevel,
   [ContentFormat.RacerTuning]: RacerTuning,
   [ContentFormat.RacerCharacter]: RacerCharacter,
+  [ContentFormat.DriverMood]: DriverMood,
   [ContentFormat.PeopleTuning]: PeopleTuning,
   [ContentFormat.MissionRules]: MissionRules,
   [ContentFormat.StreetRules]: StreetRules,
+  [ContentFormat.CarLamps]: CarLamps,
+  [ContentFormat.MessageTimes]: MessageTimes,
+  [ContentFormat.Announcer]: Announcer,
+  [ContentFormat.GateLook]: GateLook,
+  [ContentFormat.DrawDistance]: DrawDistance,
+  [ContentFormat.HudTuning]: HudTuning,
+  [ContentFormat.CatchUp]: CatchUp,
+  [ContentFormat.Mixer]: Mixer,
+  [ContentFormat.Sharpness]: Sharpness,
+  [ContentFormat.Vibration]: Vibration,
+  [ContentFormat.TouchButtons]: TouchButtons,
+  [ContentFormat.ReplayRules]: ReplayRules,
+  [ContentFormat.PoliceRadio]: PoliceRadio,
+  [ContentFormat.BoostLook]: BoostLook,
+  [ContentFormat.RoadSpray]: RoadSpray,
+  [ContentFormat.SmokeLook]: SmokeLook,
+  [ContentFormat.CityStore]: CityStore,
+  [ContentFormat.Slipstream]: Slipstream,
+  [ContentFormat.DamageHandling]: DamageHandling,
+  [ContentFormat.RaceChoices]: RaceChoices,
 } as const satisfies Record<ContentFormat, z.ZodType>;
 
 /** Parsed value for each format, with defaults filled in. */

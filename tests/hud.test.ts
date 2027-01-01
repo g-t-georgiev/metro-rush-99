@@ -2,14 +2,18 @@ import { describe, expect, test } from 'bun:test';
 import type { RaceStateDTO } from '@metro/shared';
 import { INITIAL_TELEMETRY } from '../src/ui/initialState';
 import type { TelemetrySnapshot } from '../src/game/telemetry';
-import { type HudLayout, hudLayout, type HudScreen, MAX_RACERS } from '../src/ui/hud/hudLayout';
+import { type HudLayout, hudLayout, type HudScreen, MAX_RACERS, MIN_TOUCH_PX, rowsAround } from '../src/ui/hud/hudLayout';
+import type { Rect } from '../src/game/mirrorLayout';
 import { HUD_COLORS, HudPainter, outlinePx, overlaps } from '../src/ui/hud/hudPainter';
+import { HUD_TUNING } from '../src/game/content/hudTuning';
 import { formatClock, hudReadouts, hudText, onlinePlace } from '../src/ui/hud/hudReadouts';
 
 const NO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
 const screen = (width: number, height: number, touch = false, safe = NO_INSETS): HudScreen => ({ width, height, touch, safe });
-/** A phone with a notch on the left and a home bar. */
+/** A phone with a camera in the screen and a home bar, which says so on both sides. */
 const NOTCH = { top: 0, right: 47, bottom: 21, left: 47 };
+/** With the camera on the left only. */
+const ISLAND = { top: 0, right: 0, bottom: 20, left: 62 };
 
 const SCREENS: Array<[string, HudScreen]> = [
   ['desktop 1280x720', screen(1280, 720)],
@@ -19,72 +23,115 @@ const SCREENS: Array<[string, HudScreen]> = [
   ['desktop 1024x768', screen(1024, 768)],
   ['desktop window 800x600', screen(800, 600)],
   ['tall desktop window 600x900', screen(600, 900)],
+  ['narrow desktop window 500x900', screen(500, 900)],
+  ['narrow desktop window 420x800', screen(420, 800)],
+  ['desktop window 800x1000', screen(800, 1000)],
   ['phone 844x390', screen(844, 390, true)],
   ['phone with a notch 844x390', screen(844, 390, true, NOTCH)],
+  ['phone 915x412', screen(915, 412, true)],
+  ['phone with a notch 915x412', screen(915, 412, true, NOTCH)],
   ['phone 667x375', screen(667, 375, true)],
+  ['phone 956x440', screen(956, 440, true, ISLAND)],
+  ['phone 956x440, camera on the right', screen(956, 440, true, { ...ISLAND, left: 0, right: 62 })],
+  ['phone 874x402', screen(874, 402, true, ISLAND)],
+  ['phone with a hole 780x360', screen(780, 360, true, { ...NO_INSETS, left: 30 })],
   ['small phone 568x320', screen(568, 320, true)],
   ['long phone 932x430', screen(932, 430, true, NOTCH)],
   ['tablet 1024x768', screen(1024, 768, true)],
+  ['tablet 1133x744', screen(1133, 744, true, { ...NO_INSETS, bottom: 20 })],
+  ['tablet 1280x800', screen(1280, 800, true)],
+  ['tablet 1366x1024', screen(1366, 1024, true)],
+  ['small tablet 960x600', screen(960, 600, true)],
   ['tablet 1180x820', screen(1180, 820, true)],
   ['upright phone 390x844', screen(390, 844, true, { top: 47, right: 0, bottom: 34, left: 0 })],
   ['upright phone 360x640', screen(360, 640, true)],
   ['upright tablet 768x1024', screen(768, 1024, true)],
 ];
 
-function parts(l: HudLayout) {
-  const { stats, target, time, map, credit, mirror, drive, bars, mapButton, menu, rivals, standings, events, notices, buttons } = l;
-  // On touch screens the standings open over the rest for a moment.
-  return Object.entries({ stats, target, time, map, credit, mirror, drive, bars, mapButton, menu, rivals, standings: rivals ? null : standings, events, notices, ...buttons }).filter((e): e is [string, NonNullable<(typeof e)[1]>] => e[1] !== null);
+/** Every element with a place of its own. The clock and the racer's card share theirs on phones, as no race is offered during an event. */
+function parts(l: HudLayout, gears = true) {
+  const { touch: _, scale: __, infoAlign: ___, standingsRow: ____, font: _____, buttons, cameras, time, offer, ...rest } = l;
+  const all = { ...rest, time, offer: offer && overlaps(offer, time) ? null : offer, ...Object.fromEntries(cameras.map((c, i) => [`camera ${i}`, c])), ...buttons };
+  return Object.entries(all).filter((e): e is [string, Rect] => e[1] !== null && (gears || !/^(shift|signal)/.test(e[0])));
 }
 
 describe('HUD layout', () => {
   for (const [name, s] of SCREENS) {
     test(`${name}: nothing overlaps or leaves the screen`, () => {
-      const all = parts(hudLayout(s));
-      for (const [a, r] of all) {
-        expect([a, r.w > 0 && r.h > 0]).toEqual([a, true]);
-        const inside = r.x >= s.safe.left && r.y >= s.safe.top && r.x + r.w <= s.width - s.safe.right + 0.01 && r.y + r.h <= s.height - s.safe.bottom + 0.01;
-        expect([a, inside]).toEqual([a, true]);
-        for (const [b, q] of all) if (a < b) expect([a, b, overlaps(r, q)]).toEqual([a, b, false]);
+      for (const gears of [true, false]) {
+        const all = parts(hudLayout({ ...s, gears }), gears);
+        for (const [a, r] of all) {
+          expect([a, r.w > 0 && r.h > 0]).toEqual([a, true]);
+          const inside = r.x >= 0 && r.y >= s.safe.top && r.x + r.w <= s.width + 0.01 && r.y + r.h <= s.height + 0.01;
+          expect([a, inside]).toEqual([a, true]);
+          for (const [b, q] of all) if (a < b) expect([a, b, overlaps(r, q)]).toEqual([a, b, false]);
+        }
       }
     });
   }
 
-  test('every touch button is big enough for a finger', () => {
+  test('phones use the strips beside the camera, all others keep off the edges they are told to', () => {
+    for (const [name, s] of SCREENS) {
+      const l = hudLayout(s);
+      if (l.cameras.length > 0) continue;
+      for (const [a, r] of parts(l)) expect([name, a, r.x >= s.safe.left && r.x + r.w <= s.width - s.safe.right + 0.01 && r.y + r.h <= s.height - s.safe.bottom + 0.01]).toEqual([name, a, true]);
+    }
+    const camera = hudLayout(screen(956, 440, true, ISLAND));
+    const without = hudLayout(screen(956, 440, true));
+    // Only what is as high up as the camera makes way for it.
+    expect(camera.standings.x).toBeGreaterThan(without.standings.x + 30);
+    expect([camera.map.x, camera.tools!.x, camera.drive.x, camera.buttons!.steerLeft.x]).toEqual([without.map.x, without.tools!.x, without.drive.x, without.buttons!.steerLeft.x]);
+  });
+
+  test('no button is too small for a finger', () => {
     for (const [name, s] of SCREENS) {
       const l = hudLayout(s);
       if (!l.buttons) continue;
-      for (const [b, r] of Object.entries({ map: l.mapButton, menu: l.menu, rivals: l.rivals!, ...l.buttons })) expect([name, b, Math.min(r.w, r.h) >= 44]).toEqual([name, b, true]);
+      for (const [b, r] of Object.entries(l.buttons)) expect([name, b, r.w === r.h && r.w >= MIN_TOUCH_PX]).toEqual([name, b, true]);
+      for (const b of ['steerLeft', 'steerRight', 'gas', 'brake'] as const) expect([name, b, l.buttons[b].w >= 40]).toEqual([name, b, true]);
+      // Drawn lower than a finger, but wide, and with nothing right under them.
+      for (const r of [l.menu, l.mapButton]) expect([name, r.h >= 27 && r.w >= 50]).toEqual([name, true]);
+      expect([name, l.tools!.h >= 27 && l.tools!.w / 3 >= 38]).toEqual([name, true]);
     }
   });
 
-  test('matches the drawn design at its own two sizes', () => {
+  test('matches the drawn design at its own three sizes', () => {
+    const at = (r: { x: number; y: number; w: number; h: number }) => [r.x, r.y, r.w, r.h].map((v) => Math.round(v));
     const d = hudLayout(screen(1280, 720));
-    expect([d.stats.x, d.stats.y]).toEqual([36, 30]);
-    expect(d.map).toEqual({ x: 36, y: 488, w: 200, h: 200 });
-    expect([1280 - d.drive.x - d.drive.w, 720 - d.drive.y - d.drive.h, d.drive.w]).toEqual([36, 32, 300]);
-    expect([1280 - d.bars.x - d.bars.w, 720 - d.bars.y - d.bars.h, d.bars.w]).toEqual([372, 34, 110]);
-    expect(d.font).toMatchObject({ label: 20, value: 52, gear: 44, speed: 116, unit: 24 });
+    expect([at(d.stats), at(d.map), at(d.drive), at(d.mirror)]).toEqual([[18, 16, 330, 52], [18, 504, 200, 200], [974, 525, 289, 179], [480, 16, 320, 80]]);
+    expect(d.font).toMatchObject({ label: 15, value: 31, line: 16.5, msg: 16, clock: 54 });
+    // Map, clock and gauge end on one line; the damage row lies on the gauge, level with the map's top edge.
+    expect(new Set([d.map, d.time, d.drive].map((r) => Math.round(r.y + r.h)))).toEqual(new Set([704]));
+    expect(Math.round(d.bars.y)).toBe(Math.round(d.map.y));
 
-    const p = hudLayout(screen(844, 390, true));
-    const at = (r: { x: number; y: number; w: number }) => [r.x, r.y, r.w];
-    expect(at(p.map)).toEqual([24, 14, 96]);
-    expect([p.stats.x, p.stats.y, p.time.x]).toEqual([136, 18, 392]);
-    expect(at(p.drive)).toEqual([610, 62, 152]);
+    const t = hudLayout(screen(1180, 820, true));
+    expect([at(t.map), at(t.drive), at(t.tools!)]).toEqual([[18, 422, 220, 220], [893, 441, 269, 167], [18, 656, 176, 44]]);
+    expect(t.map.y).toBeCloseTo(t.bars.y, 5);
+
+    const p = hudLayout(screen(956, 440, true));
+    expect([at(p.map), at(p.mirror), at(p.tools!)]).toEqual([[17, 13, 114, 114], [364, 14, 227, 51], [17, 325, 128, 28]]);
+    // The goals at the top right under the buttons, the gauge under them with the damage under it, the clock at the bottom.
+    expect([p.infoAlign, p.stats.y > p.menu.y + p.menu.h, p.drive.y > p.gaps.y + p.gaps.h, p.bars.y > p.drive.y + p.drive.h]).toEqual(['right', true, true, true]);
+    expect([p.time, p.time.x + p.time.w / 2]).toEqual([p.offer!, 478]);
     const b = p.buttons!;
-    expect([at(b.steerLeft), at(b.steerRight), at(b.brake), at(b.gas), at(b.slide)]).toEqual([[24, 298, 72], [108, 298, 72], [664, 306, 64], [740, 286, 84], [676, 236, 52]]);
-    expect([at(p.menu), at(p.mapButton), at(p.rivals!)]).toEqual([[780, 14, 44], [728, 14, 44], [676, 14, 44]]);
-    expect([d.menu.x + d.menu.w, d.menu.y, d.time.y]).toEqual([1244, 30, 76]);
-    expect([d.standings.x, d.standings.w, d.standingsRow]).toEqual([36, 220, { h: 26, gap: 2, font: 17 }]);
-    expect([p.standings.x + p.standings.w, p.standings.w, p.standingsRow.h]).toEqual([668, 186, 22]);
+    expect([b.steerLeft, b.steerRight, b.gas, b.nitro, b.slide, b.brake].map((r) => at(r).slice(0, 3))).toEqual([[17, 363, 67], [101, 363, 67], [861, 352, 78], [830, 291, 61], [763, 308, 56], [788, 372, 58]]);
   });
 
-  test('a full grid fits in the standings, readable, on every screen', () => {
+  test('the standings have room for a few cars everywhere and for a full grid on most screens, readable', () => {
+    const few: string[] = [];
     for (const [name, s] of SCREENS) {
       const { standings: box, standingsRow: row } = hudLayout(s);
-      const fits = MAX_RACERS * (row.h + row.gap) <= box.h + 0.01 && box.x >= s.safe.left && box.y >= s.safe.top && box.x + box.w <= s.width - s.safe.right && box.y + box.h <= s.height - s.safe.bottom;
-      expect([name, fits, row.font >= 9, row.font < row.h]).toEqual([name, true, true, true]);
+      expect([name, box.h]).toEqual([name, expect.closeTo(row.rows * (row.h + row.gap) - row.gap, 5)]);
+      expect([name, row.rows >= 5, row.font >= 11, row.font < row.h]).toEqual([name, true, true, true]);
+      if (row.rows < MAX_RACERS) few.push(name);
     }
+    expect(few).toEqual(['phone with a hole 780x360', 'small phone 568x320']);
+  });
+
+  test('where not everybody fits, the player has as many ahead as behind', () => {
+    expect(rowsAround(8, 3, 8)).toEqual([0, 8]);
+    expect([rowsAround(8, 0, 5), rowsAround(8, 3, 5), rowsAround(8, 7, 5)]).toEqual([[0, 5], [1, 6], [3, 8]]);
+    expect([rowsAround(3, 2, 5), rowsAround(8, -1, 5), rowsAround(0, -1, 5)]).toEqual([[0, 3], [0, 5], [0, 0]]);
   });
 
   test('grows smoothly, with no jump from one width to the next', () => {
@@ -137,12 +184,13 @@ describe('HUD read-outs', () => {
     expect(hudReadouts(t({}, { kind: 'blitz', timeRemainingSec: 84.63 })).time).toEqual({ label: 'Time left', value: '1:24.6', warn: false });
     expect(hudReadouts(t({}, { kind: 'blitz', timeRemainingSec: 9.2 })).time?.warn).toBe(true);
     expect(hudReadouts(t({}, { kind: 'circuit', timeRemainingSec: 0, elapsedSec: 61 })).time).toEqual({ label: 'Time', value: '1:01.0' });
+    expect(hudReadouts(t({}, { kind: 'circuit', timeRemainingSec: 0, elapsedSec: 61, setup: { practice: true }, totalRacers: 1 })).time).toEqual({ label: 'Practice', value: '1:01.0' });
     expect([formatClock(0), formatClock(59.99), formatClock(600)]).toEqual(['0:00.0', '0:59.9', '10:00.0']);
   });
 
-  test('damage, N2O and engine trouble appear only when there is something to say', () => {
+  test('damage and engine trouble appear only when there is something to say', () => {
     const fine = hudReadouts(t({ health: 100, engineHealth: 100, nitro: 1 }));
-    expect([fine.damage, fine.nitro, fine.trouble, fine.warning]).toEqual([null, null, null, null]);
+    expect([fine.damage, fine.nitro, fine.trouble, fine.warning]).toEqual([null, 1, null, null]);
     const hurt = hudReadouts(t({ health: 70, engineHealth: 40, nitro: 0.5, policeChasing: true }));
     expect(hurt.damage).toBeCloseTo(0.6);
     expect([hurt.nitro, hurt.trouble, hurt.warning]).toEqual([0.5, 'Engine failing', 'Police chasing you']);
@@ -152,8 +200,22 @@ describe('HUD read-outs', () => {
   });
 
   test('a manual gearbox says when to change up, an automatic does not', () => {
-    expect(hudReadouts(t({ transmissionMode: 'manual', rpmNorm: 0.95 })).shift).toBe(true);
-    expect(hudReadouts(t({ transmissionMode: 'auto', rpmNorm: 0.95 })).shift).toBe(false);
+    const sign = (gear: string, rpmNorm: number, transmissionMode: 'manual' | 'auto' = 'manual') => hudReadouts(t({ transmissionMode, gear, rpmNorm })).shift;
+    expect([sign('M2', 0.5), sign('M2', HUD_TUNING.shiftFromRpm), sign('M2', 0.95)]).toEqual([null, 'soon', 'now']);
+    expect(['manual', 'auto'].map((m) => hudReadouts(t({ transmissionMode: m as 'manual' | 'auto' })).box)).toEqual(['MT', 'AT']);
+    // Nothing to change up to.
+    expect([sign('M5', 0.95), sign('R', 0.95), sign('N', 0.9)]).toEqual([null, null, null]);
+    expect(sign('3', 0.95, 'auto')).toBeNull();
+  });
+
+  test('the run to beat: its time until the first gate, then how far off it you are', () => {
+    const gaps = (mission: Partial<TelemetrySnapshot['mission']>, over: Partial<TelemetrySnapshot> = {}) => hudReadouts(t(over, { kind: 'blitz', timeToBeatSec: 72.34, ...mission })).gaps;
+    expect(gaps({})).toEqual([{ label: 'Best', value: '1:12.3' }]);
+    expect(gaps({ behindBestSec: 0.84 })).toEqual([{ label: 'Best', value: '+0.8', warn: true }]);
+    expect(gaps({ behindBestSec: -1.2 })).toEqual([{ label: 'Best', value: '-1.2', warn: false }]);
+    expect(gaps({ timeToBeatSec: null })).toEqual([]);
+    const timeTrial = { missionId: 'x', ghost: { name: 'Ann', timeMs: 72340 }, personalBestMs: null, result: null };
+    expect(gaps({}, { timeTrial })[0].label).toBe('Ghost');
   });
 
   test('screen readers get the same in words', () => {
@@ -164,16 +226,81 @@ describe('HUD read-outs', () => {
 });
 
 describe('HUD painter', () => {
+  const createLinearGradient = () => ({ addColorStop: () => undefined });
   /** A canvas that only counts. */
   const fakeContext = () => {
     const drawn: string[] = [];
-    const ctx = new Proxy({ canvas: { width: 100, height: 100 } } as Record<string, unknown>, {
+    const ctx = new Proxy({ canvas: { width: 100, height: 100 }, createLinearGradient } as Record<string, unknown>, {
       get: (o, k: string) =>
         k in o ? o[k] : k === 'measureText' ? (s: string) => ({ width: s.length * 10 }) : (...args: unknown[]) => void (k === 'fillText' && drawn.push(String(args[0]))),
       set: (o, k: string, v) => ((o[k] = v), true),
     });
     return { ctx: ctx as unknown as CanvasRenderingContext2D, drawn };
   };
+
+  test('a saved step fits with its button on every touch screen', () => {
+    for (const [name, s] of SCREENS) {
+      const l = hudLayout(s);
+      // As `StepNotice` sizes it: two lines, the second one larger, and a 48 px button.
+      if (l.touch) expect([name, l.notices.h >= l.font.msg * 2.25 * 1.25 + 6 + 48]).toEqual([name, true]);
+    }
+  });
+
+  test('long goals fit on phones, as large as their names, and stay off the edge they are lined up on', () => {
+    // Letters about as wide as Archivo Narrow's.
+    const measured = () => {
+      const drawn: Array<{ text: string; x: number; w: number; px: number }> = [];
+      const o: Record<string, unknown> = { canvas: { width: 100, height: 100 }, createLinearGradient, font: '' };
+      const px = () => Number(/([\d.]+)px/.exec(o.font as string)![1]);
+      const ctx = new Proxy(o, {
+        get: (_, k: string) => (k in o ? o[k] : k === 'measureText' ? (s: string) => ({ width: s.length * px() * 0.46 }) : (...a: unknown[]) => void (k === 'fillText' && drawn.push({ text: String(a[0]), x: a[1] as number, w: String(a[0]).length * px() * 0.46, px: px() }))),
+        set: (_, k: string, v) => ((o[k] = v), true),
+      });
+      return { ctx: ctx as unknown as CanvasRenderingContext2D, drawn };
+    };
+    const cases = {
+      tail: [{ label: 'Stop', value: '1/2' }, { label: 'Distance', value: '142 m (20-160)' }],
+      delivery: [{ label: 'Drop', value: '2/12' }, { label: 'Cargo', value: '100%' }],
+      race: [{ label: 'Place', value: '12/12' }, { label: 'Lap', value: '3/3' }, { label: 'Checkpoint', value: '10/12' }],
+      stunt: [{ label: 'Stunt score', value: '12500 / 15000 x4' }],
+    };
+    for (const [name, s] of SCREENS.filter(([n]) => n.includes('phone'))) {
+      const l = hudLayout(s);
+      for (const [kind, stats] of Object.entries(cases)) {
+        const { ctx, drawn } = measured();
+        new HudPainter(ctx, l, 1).paint({ ...hudReadouts({ ...INITIAL_TELEMETRY }), stats }, 0.5);
+        for (const { label, value } of stats) {
+          const d = drawn.find((x) => x.text === value)!;
+          expect([name, kind, label, l.infoAlign === 'right' ? d.x <= l.stats.x + l.stats.w + 0.01 && d.x - d.w >= l.stats.x - 0.01 : d.x + d.w <= l.stats.x + l.stats.w + 0.01, d.px >= l.font.label * 0.9]).toEqual([name, kind, label, true, true]);
+        }
+      }
+    }
+  });
+
+  test('the longest clock and the widest gauge keep apart, in the narrowest window too', () => {
+    // Seven characters of about 0.46 times their height.
+    for (const [name, s] of SCREENS) {
+      const { time, font } = hudLayout(s);
+      expect([name, time.w >= 7 * 0.45 * font.clock]).toEqual([name, true]);
+    }
+  });
+
+  test('the run to beat fits where it is drawn', () => {
+    const { ctx } = fakeContext();
+    for (const [name, s] of SCREENS) {
+      const l = hudLayout(s);
+      const drawn: Array<{ text: string; right: number }> = [];
+      const o: Record<string, unknown> = { canvas: { width: 100, height: 100 }, createLinearGradient, font: '', textAlign: 'left' };
+      const wide = (text: string) => text.length * Number(/([\d.]+)px/.exec(o.font as string)![1]) * 0.46;
+      const measured = new Proxy(ctx, {
+        get: (_, k: string) => (k in o ? o[k] : k === 'measureText' ? (text: string) => ({ width: wide(text) }) : (...a: unknown[]) => void (k === 'fillText' && drawn.push({ text: String(a[0]), right: o.textAlign === 'left' ? (a[1] as number) + wide(String(a[0])) : wide(String(a[0])) }))),
+        set: (_, k: string, v) => ((o[k] = v), true),
+      });
+      new HudPainter(measured, l, 1).paint({ ...hudReadouts({ ...INITIAL_TELEMETRY }), gaps: [{ label: 'Ghost', value: '+10.1' }] }, 0.5);
+      const right = (text: string) => drawn.find((d) => d.text === text)!.right;
+      expect([name, right('+10.1') <= l.gaps.x + l.gaps.w + 0.01]).toEqual([name, true]);
+    }
+  });
 
   test('draws again only what changed', () => {
     const { ctx, drawn } = fakeContext();
@@ -184,7 +311,7 @@ describe('HUD painter', () => {
     expect(painter.paint(r, 0.5)).toBe(false);
     expect(drawn).toEqual([]);
     painter.paint({ ...r, speed: 51 }, 0.5);
-    expect(drawn).toEqual([r.gear, '51', 'km/h']);
+    expect(drawn).toEqual(['N2O', r.box, r.gear, '51', 'km/h']);
   });
 
   test('a region that touches the one redrawn is redrawn with it, so neither loses its edge', () => {

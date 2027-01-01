@@ -20,3 +20,19 @@ test('finds everything within reach, in the order it was added, step after step'
     }
   }
 });
+
+test('filed for a shorter reach, all within that is still found, in order', () => {
+  const rng = createRng(8);
+  const at = () => (rng() - 0.5) * 200;
+  const index = new NearbyIndex<{ n: number; x: number; z: number }>(3.8);
+  const cars = Array.from({ length: 400 }, (_, n) => ({ n, x: at(), z: at() }));
+  for (const c of cars) index.add(c.x, c.z, c);
+  let seen = 0;
+  for (let i = 0; i < 2000; i++) {
+    const [x, z] = [at(), at()];
+    const reach = (c: { x: number; z: number }) => Math.abs(c.x - x) <= 3.8 && Math.abs(c.z - z) <= 3.8;
+    expect(index.near(x, z).filter(reach)).toEqual(cars.filter(reach));
+    seen += cars.filter(reach).length;
+  }
+  expect(seen).toBeGreaterThan(500);
+});

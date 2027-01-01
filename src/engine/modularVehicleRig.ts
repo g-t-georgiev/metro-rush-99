@@ -3,7 +3,9 @@ import { Vec3 } from '@metro/sim/engine/math';
 import { VehicleArchetypeSpec } from '@metro/sim/game/vehicles';
 import { generateLodChain, generateSimplifiedCollider, LodChain, SimplifiedColliderHull } from './lodGenerator';
 import { createBuilder, MeshData, mergeMeshes, RGB } from './mesh';
+import { LampKind } from './lampKinds';
 import {
+  addLamp,
   createCockpitDashMesh,
   createVehicleBodyMesh,
   createVehicleBodyMeshes,
@@ -13,6 +15,13 @@ import {
   wheelLayoutOf,
 } from './vehicleMesh';
 import { cutWheelHousings } from './wheelArches';
+
+/** Where a police car's roof bar is. */
+const ROOF_BARS: Partial<Record<BodyStyle, { y: number; z: number }>> = {
+  cruiser: { y: 1.08, z: 0.18 },
+  'police-truck': { y: 1.66, z: 0 },
+  'police-coupe': { y: 0.96, z: 0.22 },
+};
 
 export interface ModularWheelAssembly {
   /** Rim + tire (rotates with wheel spin AND turns with steering angle). */
@@ -303,7 +312,7 @@ function buildKitPart(
       b.addSubBox(w * 0.48, lowY + 0.07, frontZ - 0.05, 0.05, 0.12, 0.18, trim, trim);
     } else if (variant === 'rally') {
       b.addSubBox(0, lowY + 0.05, frontZ - 0.1, w * 0.78, 0.14, 0.14, alloy, trim);
-      b.addSubBox(0, lowY + 0.18, frontZ - 0.08, 0.9, 0.08, 0.08, [1, 0.96, 0.75], trim);
+      addLamp(b, LampKind.Head, 0, lowY + 0.18, frontZ - 0.08, 0.9, 0.08, 0.08);
     } else {
       b.addSubBox(0, lowY + 0.02, frontZ - 0.02, w, 0.12, 0.08, mat, trim);
     }
@@ -454,10 +463,11 @@ export function buildModularVehicleRig(
     { role: 'taillight', localPos: { x: -spec.halfWidth * 0.66, y: 0.31, z: spec.halfLength }, color: [0.95, 0.14, 0.12] },
     { role: 'taillight', localPos: { x: spec.halfWidth * 0.66, y: 0.31, z: spec.halfLength }, color: [0.95, 0.14, 0.12] },
   ];
-  if (spec.bodyStyle === 'cruiser') {
+  const bar = ROOF_BARS[spec.bodyStyle];
+  if (bar) {
     lightEmitters.push(
-      { role: 'siren', localPos: { x: -0.34, y: 1.08, z: 0.18 }, color: [1, 0.16, 0.14] },
-      { role: 'siren', localPos: { x: 0.34, y: 1.08, z: 0.18 }, color: [0.16, 0.48, 1] },
+      { role: 'siren', localPos: { x: -0.34, ...bar }, color: [1, 0.16, 0.14] },
+      { role: 'siren', localPos: { x: 0.34, ...bar }, color: [0.16, 0.48, 1] },
     );
   }
 

@@ -108,10 +108,11 @@ describe('Pedestrian Sidewalk Routing & Wall Keep-Out', () => {
 
       let trapped = 0;
       const tmp = { x: 0, z: 0 };
+      const walls = sim.city.allWalls();
       for (const id of peds) {
         const ped = sim.ecs.requireComponent(id, PedestrianBrainComponent);
         const pos = ped.position;
-        for (const c of sim.city.staticColliders) {
+        for (const c of walls) {
           if (c.kind !== 'box' || c.max.y <= 1.2 || c.min.y > 1.8) continue;
           const pt = c.turn ? boxLocalPoint(c.turn, pos.x, pos.z, tmp) : { x: pos.x, z: pos.z };
           if (pt.x > c.min.x + 0.15 && pt.x < c.max.x - 0.15 && pt.z > c.min.z + 0.15 && pt.z < c.max.z - 0.15) {

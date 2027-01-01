@@ -45,7 +45,7 @@ export interface LaneStep {
 export function laneSteps(bake: CityBake): { ledges: LaneStep[]; ways: number } {
   const { nodes, edges = [] } = bake.roadGraph;
   const slabs = new Map<string, StaticRampCollider[]>();
-  for (const c of bake.baseColliders) {
+  for (const c of bake.walls.list()) {
     if (c.kind !== 'ramp') continue;
     const reach = Math.hypot(c.width, c.length) / 2;
     for (let i = Math.floor((c.center.x - reach) / CELL_M); i <= (c.center.x + reach) / CELL_M; i++)

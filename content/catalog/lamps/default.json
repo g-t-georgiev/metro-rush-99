@@ -1,0 +1,9 @@
+{
+  "$schema": "../../schema/car-lamps.schema.json",
+  "format": "metro-rush/car-lamps",
+  "version": 1,
+  "id": "default",
+  "signals": {"flashesPerSec": 2.5, "holdSec": 0.7, "aheadM": 38},
+  "player": {"onDeg": 8, "offDeg": 3, "afterSec": 0.3, "minKmh": 8, "maxKmh": 75},
+  "beacon": {"flashesPerSec": 3, "heightM": 1.6, "asideM": 0.34, "reachM": 16, "power": 2.4}
+}

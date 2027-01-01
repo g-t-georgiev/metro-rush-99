@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent, RouteFollowerComponent, TrafficBrainComponent } from '@metro/sim/ecs/components';
+import { ActiveComponent, KinematicBodyComponent, ParkedCarComponent, PoliceBrainComponent, RouteFollowerComponent, TrafficBrainComponent } from '@metro/sim/ecs/components';
 import type { StaticCollider } from '@metro/sim/engine/physics';
 import type { CityRoadGraph } from '@metro/sim/game/cityBake';
 import type { CitySim } from '@metro/sim/game/citySim';
@@ -22,6 +22,7 @@ for (const id of ['midtown', 'chicago']) {
       for (const brain of [TrafficBrainComponent, PoliceBrainComponent]) {
         const at: Array<{ x: number; z: number }> = [];
         for (const car of sim.ecs.query(brain, KinematicBodyComponent, RouteFollowerComponent)) {
+          if (sim.ecs.hasComponent(car, ParkedCarComponent)) continue;
           const { body } = sim.ecs.requireComponent(car, KinematicBodyComponent);
           const route = sim.ecs.requireComponent(car, RouteFollowerComponent);
           const a = nodes[route.currentNodeId];
@@ -119,7 +120,7 @@ describe('giving way to people', () => {
 describe('moving cars out of sight', () => {
   const seen = (box: { minY: number; maxY: number; minZ: number; maxZ: number }) => {
     const wall = { kind: 'box', min: { x: 40, y: box.minY, z: box.minZ }, max: { x: 50, y: box.maxY, z: box.maxZ } } as unknown as StaticCollider;
-    const city = { spatialGrid: { queryRadius: (_x: number, _z: number, _r: number, out: StaticCollider[]) => (out.push(wall), out) } } as unknown as Pick<CitySim, 'spatialGrid'>;
+    const city = { spatialGrid: { near: () => [wall] } } as unknown as Pick<CitySim, 'spatialGrid'>;
     return isSpotVisibleToPlayer(city, null, 0, 0, 100, 0, []);
   };
 

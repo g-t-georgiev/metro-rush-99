@@ -27,7 +27,7 @@ export class ParticleSystem {
     this.maxParticles = maxParticles;
     const unitCube: GPUMesh = renderer.uploadMesh(createBoxMesh(1, 1, 1, [1, 1, 1], 1));
     this.batch = renderer.createInstancedBatch(unitCube, whiteTexture, maxParticles);
-    // Smoke, sparks and rain: too small and short-lived to be worth a shadow.
+    // Sparks, dirt and rain: too small and short-lived to be worth a shadow.
     this.batch.castShadow = false;
 
     for (let i = 0; i < maxParticles; i++) {
@@ -71,41 +71,6 @@ export class ParticleSystem {
     p.gravity = gravity;
   }
 
-  public spawnDriftSmoke(x: number, y: number, z: number, color: [number, number, number] = [0.85, 0.87, 0.9]): void {
-    this.spawn(
-      x + (Math.random() - 0.5) * 0.4,
-      y + 0.15,
-      z + (Math.random() - 0.5) * 0.4,
-      (Math.random() - 0.5) * 1.6,
-      0.8 + Math.random() * 1.1,
-      (Math.random() - 0.5) * 1.6,
-      0.45,
-      0.38,
-      0.45,
-      [color[0], color[1], color[2], 0.85],
-      0.55,
-      0.4,
-    );
-  }
-
-  public spawnDamageSmoke(x: number, y: number, z: number, healthRatio: number): void {
-    const shade = healthRatio < 0.25 ? 0.16 : healthRatio < 0.5 ? 0.35 : 0.68;
-    this.spawn(
-      x + (Math.random() - 0.5) * 0.4,
-      y + 0.45,
-      z + (Math.random() - 0.5) * 0.4,
-      (Math.random() - 0.5) * 1.1,
-      2.4 + Math.random() * 1.8,
-      (Math.random() - 0.5) * 1.1,
-      0.48,
-      0.48,
-      0.48,
-      [shade, shade, shade, 0.9],
-      0.75,
-      0.5,
-    );
-  }
-
   public spawnSparks(x: number, y: number, z: number, count = 8): void {
     for (let i = 0; i < count; i++) {
       this.spawn(
@@ -123,23 +88,6 @@ export class ParticleSystem {
         -20,
       );
     }
-  }
-
-  public spawnWaterSpray(x: number, y: number, z: number, vx: number, vz: number): void {
-    this.spawn(
-      x + (Math.random() - 0.5) * 0.35,
-      y + 0.12,
-      z + (Math.random() - 0.5) * 0.35,
-      vx * 0.15 + (Math.random() - 0.5) * 2.4,
-      1.6 + Math.random() * 1.8,
-      vz * 0.15 + (Math.random() - 0.5) * 2.4,
-      0.38,
-      0.34,
-      0.38,
-      [0.72, 0.82, 0.94, 0.55],
-      0.42,
-      -5.5,
-    );
   }
 
   public spawnDirtPlume(x: number, y: number, z: number, vx: number, vz: number): void {
@@ -289,7 +237,7 @@ export class ParticleSystem {
   }
 
   /**
-   * Rewinds active smoke/spark/spray particles backward cleanly during Time Rewind
+   * Rewinds active spark/spray particles backward cleanly during Time Rewind
    * without allocating new particle entries.
    */
   public stepReverse(dt: number): InstancedMeshBatch {
@@ -309,7 +257,7 @@ export class ParticleSystem {
       p.pos.z -= p.vel.z * dt;
       p.vel.y -= p.gravity * dt;
 
-      const fade = Math.max(0.05, 1 - p.age / p.life);
+      const fade = Math.max(0, 1 - p.age / p.life);
       const grow = p.gravity >= 0 && p.scale.x > 0.3 ? 1 + (p.age / p.life) * 0.8 : 1;
       mat4.fromPositionQuatScale(this.tmpMat, p.pos, this.tmpQuat, {
         x: p.scale.x * grow * fade,

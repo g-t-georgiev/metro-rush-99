@@ -7,6 +7,7 @@ import { MISSION_RULES } from '@metro/sim/game/content/missionRules';
 import { copBeside } from '@metro/sim/ecs/police/copBeside';
 import { POLICE_TUNING } from '@metro/sim/game/content/policeTuning';
 import { Simulation } from '@metro/sim/sim/Simulation';
+import { CHASING } from './policeJobs';
 
 const DT = 1 / 60;
 const BUST = POLICE_TUNING.bust;
@@ -24,7 +25,7 @@ function press(sec: number, awayM = 5): { busted: number; released: number } {
     const { body } = sim.ecs.requireComponent(cop, KinematicBodyComponent);
     Object.assign(body.position, { x: x + awayM, y, z });
     Object.assign(body.velocity, { x: 0, y: 0, z: 0 });
-    Object.assign(brain(cop), { chasing: true, heatTimer: 5 });
+    Object.assign(brain(cop), { ...CHASING, heatTimer: 5 });
     const e = sim.step(DT);
     if (e.busted) out.busted++;
     if (e.released) {
@@ -88,7 +89,7 @@ describe('busted, where the rule is on', () => {
     const spawn = sim.missions.getCurrentMission().spawn;
     Object.assign(body.position, { x: x + Math.sin(spawn.yawRad) * 40, y, z: z + Math.cos(spawn.yawRad) * 40 });
     body.headingRad = spawn.yawRad;
-    Object.assign(brain(cop), { chasing: true, heatTimer: 10 });
+    Object.assign(brain(cop), { ...CHASING, heatTimer: 10 });
     let sec = 0;
     while (!sim.busted && sec < 12) {
       sim.step(DT);
@@ -153,7 +154,7 @@ describe('an event with its own rule for an arrest', () => {
     const above = (upM: number) => {
       const { x, y, z } = vehicle.position;
       Object.assign(sim.ecs.requireComponent(cop, KinematicBodyComponent).body.position, { x: x + 4, y: y + upM, z });
-      Object.assign(brain(cop), { chasing: true, seesPlayer: true });
+      Object.assign(brain(cop), { ...CHASING, seesPlayer: true });
       return [BUST, MISSION_RULES.arrest].map((rule) => copBeside(sim.ecs, vehicle, rule));
     };
     expect(above(0)).toEqual([true, true]);

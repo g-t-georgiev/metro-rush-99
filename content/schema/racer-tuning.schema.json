@@ -56,6 +56,16 @@
           "description": "counts on moving over this fast, m/s, and slows down where that would be too late",
           "type": "number",
           "exclusiveMinimum": 0
+        },
+        "lagSec": {
+          "description": "and on this long until the car is where the wheel points it, s",
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "keepM": {
+          "description": "nearer than this behind a car, m, they drop back instead of pushing it along (left out: they push)",
+          "type": "number",
+          "exclusiveMinimum": 0
         }
       },
       "required": [
@@ -67,6 +77,196 @@
       ],
       "additionalProperties": false,
       "description": "cars in the way of a street racer"
+    },
+    "route": {
+      "type": "object",
+      "properties": {
+        "reachM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "a junction this near is reached, m"
+        },
+        "reachSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "or as near as they get in this long, s"
+        },
+        "turnRoundM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "turning round costs them as much as this many metres of road"
+        },
+        "turnRoundRaisedM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "and on a raised road, between its rails, as this many,"
+        },
+        "missedM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "further than this from their way, m,"
+        },
+        "levelM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "or this far above or below it, m,"
+        },
+        "besideM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "or beside a ramp, this far from the middle of it, m,"
+        },
+        "missedSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "for this long, s, and not coming back, they plan another from where they are"
+        },
+        "sameSpotM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "wedged again no further than this from the last time, m,"
+        },
+        "otherWayM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "they leave by another road, unless that is this much longer, m"
+        }
+      },
+      "required": [
+        "reachM",
+        "reachSec",
+        "turnRoundM",
+        "turnRoundRaisedM",
+        "missedM",
+        "levelM",
+        "besideM",
+        "missedSec",
+        "sameSpotM",
+        "otherWayM"
+      ],
+      "additionalProperties": false,
+      "description": "keeping to the way they planned"
+    },
+    "line": {
+      "type": "object",
+      "properties": {
+        "besideM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "a racing line may use this much of the curb, sidewalk or grass beside the road, m, where it is dry, level and clear"
+        },
+        "pointsPerStep": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "description": "a street racer's next stretch of line (some 65 points) is worked out this many points a step, so that no single step takes long"
+        },
+        "swingM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "it swings out for a bend over about this many metres, and is in the middle of the road else"
+        },
+        "walkerM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "but not with anyone on foot this near to it, m"
+        },
+        "aimSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "they steer for the place on it they reach in this long, s,"
+        },
+        "aimMinM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "at least this far ahead, m,"
+        },
+        "aimPerMissM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "and this much further for each metre they are off it"
+        },
+        "oncoming": {
+          "type": "object",
+          "properties": {
+            "lookSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "this long before they would meet, s"
+            },
+            "roomM": {
+              "type": "number",
+              "minimum": 0,
+              "description": "leaving this much between them, m"
+            }
+          },
+          "required": [
+            "lookSec",
+            "roomM"
+          ],
+          "additionalProperties": false,
+          "description": "they keep to the right for a car that comes the other way"
+        },
+        "reactSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "they slow down and speed up for what is this far ahead, s"
+        }
+      },
+      "required": [
+        "besideM",
+        "pointsPerStep",
+        "swingM",
+        "walkerM",
+        "aimSec",
+        "aimMinM",
+        "aimPerMissM",
+        "oncoming",
+        "reactSec"
+      ],
+      "additionalProperties": false,
+      "description": "following a racing line; rivals and street racers alike"
+    },
+    "standoff": {
+      "type": "object",
+      "properties": {
+        "longerBy": {
+          "type": "number",
+          "minimum": 1,
+          "description": "two cars that run into each other again back off and wait this many times as long,"
+        },
+        "longest": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5,
+          "description": "and again, up to so many times"
+        },
+        "goneM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "nobody waits for a car this far off, m"
+        },
+        "patience": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "behind one there is no way past they wait so many times before they back off"
+        },
+        "behindM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "and not at all with a car this near behind them, m"
+        }
+      },
+      "required": [
+        "longerBy",
+        "longest",
+        "goneM",
+        "patience",
+        "behindM"
+      ],
+      "additionalProperties": false,
+      "description": "two cars nose to nose; the first time goes by `standing`"
     },
     "standing": {
       "type": "object",
@@ -114,6 +314,16 @@
               "description": "counts on moving over this fast, m/s, and slows down where that would be too late",
               "type": "number",
               "exclusiveMinimum": 0
+            },
+            "lagSec": {
+              "description": "and on this long until the car is where the wheel points it, s",
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "keepM": {
+              "description": "nearer than this behind a car, m, they drop back instead of pushing it along (left out: they push)",
+              "type": "number",
+              "exclusiveMinimum": 0
             }
           },
           "required": [
@@ -140,6 +350,135 @@
           "type": "number",
           "exclusiveMinimum": 0,
           "description": "they back off for this long, s, stopping and changing gear included, and go round"
+        },
+        "ahead": {
+          "type": "object",
+          "properties": {
+            "everyM": {
+              "type": "number",
+              "minimum": 0.2,
+              "description": "they try a place on the road every so many metres"
+            },
+            "mostM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 12,
+              "description": "up to so far on either side of the one they want, m;"
+            },
+            "roomM": {
+              "type": "number",
+              "minimum": 0,
+              "description": "and so much more room than they have to keep, m, makes a place a good one;"
+            },
+            "lookM": {
+              "type": "number",
+              "minimum": 0,
+              "description": "they look at least this far, m, however slow they are,"
+            },
+            "everySteps": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 12,
+              "description": "once every so many steps,"
+            },
+            "drives": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 12,
+              "description": "driving at most so many ways past everybody each time,"
+            },
+            "tightMs": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "they drive this slowly, m/s, through a gap that is only just wide enough,"
+            },
+            "nearM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "and only this near to the player, m, where it can be seen"
+            }
+          },
+          "required": [
+            "everyM",
+            "mostM",
+            "roomM",
+            "lookM",
+            "everySteps",
+            "drives",
+            "tightMs",
+            "nearM"
+          ],
+          "additionalProperties": false,
+          "description": "how racers look for another way when a car stands on theirs, driving each in their head"
+        },
+        "player": {
+          "type": "object",
+          "properties": {
+            "belowMs": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "the player's car stands when slower than this, m/s,"
+            },
+            "stillSec": {
+              "type": "number",
+              "minimum": 0,
+              "description": "and for this long after, s, so that one that gets pushed still counts"
+            },
+            "brakeMs2": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "they brake for it this hard, m/s²,"
+            },
+            "reactSec": {
+              "type": "number",
+              "minimum": 0,
+              "description": "allowing for this much time to react, s"
+            },
+            "steerSec": {
+              "type": "number",
+              "minimum": 0,
+              "description": "and this long, s, for the car to follow the wheel"
+            },
+            "roomM": {
+              "type": "number",
+              "minimum": 0,
+              "description": "their way has to stay this clear of it, m,"
+            },
+            "roomSec": {
+              "type": "number",
+              "minimum": 0,
+              "description": "and this much more for each m/s they do, s,"
+            },
+            "gapM": {
+              "type": "number",
+              "minimum": 0,
+              "description": "or they stop this much short of that, m"
+            },
+            "backAfterSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "held in front of it for this long, s, they back off for room to swing out,"
+            },
+            "behindM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "with this much free behind them, m"
+            }
+          },
+          "required": [
+            "belowMs",
+            "stillSec",
+            "brakeMs2",
+            "reactSec",
+            "steerSec",
+            "roomM",
+            "roomSec",
+            "gapM",
+            "backAfterSec",
+            "behindM"
+          ],
+          "additionalProperties": false,
+          "description": "how street racers keep from pushing the player's standing car"
         }
       },
       "required": [
@@ -147,7 +486,9 @@
         "pass",
         "noseM",
         "backAfterSec",
-        "backSec"
+        "backSec",
+        "ahead",
+        "player"
       ],
       "additionalProperties": false,
       "description": "race rivals and a car that stands on their line, the player's too"
@@ -185,6 +526,224 @@
           "minimum": 0,
           "maximum": 1,
           "description": "and this much of the way over to it when side by side"
+        },
+        "slip": {
+          "type": "object",
+          "properties": {
+            "fromMs": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "a bend counts if they have to slow down by this much for it, m/s,"
+            },
+            "apartM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "and the last one that did was this far back, m"
+            },
+            "pressedM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "someone this near behind them, m,"
+            },
+            "pressedTimes": {
+              "type": "number",
+              "minimum": 1,
+              "description": "makes it this many times as likely"
+            },
+            "lateBy": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 1.5,
+              "description": "they come in this many times too fast,"
+            },
+            "lateSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "for this long, s,"
+            },
+            "wideM": {
+              "type": "number",
+              "minimum": 0,
+              "description": "this far to the outside, m,"
+            },
+            "lostBy": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 1,
+              "description": "and then do only this much of the speed the bend allows, and no more than they got down to,"
+            },
+            "leastMs": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "but not under this, m/s,"
+            },
+            "lostSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "for this long once they stop slowing down, s"
+            }
+          },
+          "required": [
+            "fromMs",
+            "apartM",
+            "pressedM",
+            "pressedTimes",
+            "lateBy",
+            "lateSec",
+            "wideM",
+            "lostBy",
+            "leastMs",
+            "lostSec"
+          ],
+          "additionalProperties": false,
+          "description": "getting a bend wrong; how often is up to the character"
+        },
+        "turnQueue": {
+          "type": "object",
+          "properties": {
+            "fromM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "this far before a turn back at a checkpoint, m, they fall in one after another"
+            },
+            "gapM": {
+              "type": "number",
+              "minimum": 0,
+              "description": "with this much air between them, m"
+            }
+          },
+          "required": [
+            "fromM",
+            "gapM"
+          ],
+          "additionalProperties": false,
+          "description": "where the course goes back the way it came"
+        },
+        "oncoming": {
+          "type": "object",
+          "properties": {
+            "lookSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "they brake for a car they would meet within this long, s,"
+            },
+            "roomM": {
+              "type": "number",
+              "minimum": 0,
+              "description": "or pass with less air than this, m,"
+            },
+            "leastMs": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "but never slow down to less than this for it, m/s"
+            }
+          },
+          "required": [
+            "lookSec",
+            "roomM",
+            "leastMs"
+          ],
+          "additionalProperties": false,
+          "description": "cars that come at them or drive across their way"
+        },
+        "detour": {
+          "type": "object",
+          "properties": {
+            "afterSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "one that has got no further for this long, s, drives to its next checkpoint by road,"
+            },
+            "awayM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "until it is this far from there, m,"
+            },
+            "onLineM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "and this near to the race line again, m,"
+            },
+            "mostSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "but if it takes longer than this, s, it counts as lost"
+            }
+          },
+          "required": [
+            "afterSec",
+            "awayM",
+            "onLineM",
+            "mostSec"
+          ],
+          "additionalProperties": false,
+          "description": "pushed off the line, or below it"
+        },
+        "squeeze": {
+          "type": "object",
+          "properties": {
+            "nearM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "this near to the player's standing car, m,"
+            },
+            "awayM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "and no further off than this since, m,"
+            },
+            "afterSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "for this long, s, they squeeze past it, even if that takes a push"
+            }
+          },
+          "required": [
+            "nearM",
+            "awayM",
+            "afterSec"
+          ],
+          "additionalProperties": false,
+          "description": "one that finds no way round the player, so that none is ever stuck"
+        },
+        "lost": {
+          "type": "object",
+          "properties": {
+            "gainM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "a rival that gets no more than this further along the course, m,"
+            },
+            "afterSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "for this long, s, is put back on the line where nobody sees it,"
+            },
+            "againSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "or tries again after this long, s,"
+            },
+            "clearM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "this far from any other car, m,"
+            },
+            "speedMs": {
+              "type": "number",
+              "minimum": 0,
+              "description": "and goes on at this speed, m/s"
+            }
+          },
+          "required": [
+            "gainM",
+            "afterSec",
+            "againSec",
+            "clearM",
+            "speedMs"
+          ],
+          "additionalProperties": false,
+          "description": "getting stuck, as beside a ramp"
         }
       },
       "required": [
@@ -193,7 +752,13 @@
         "cornerMs2",
         "mostCornering",
         "packM",
-        "packShare"
+        "packShare",
+        "slip",
+        "turnQueue",
+        "oncoming",
+        "detour",
+        "squeeze",
+        "lost"
       ],
       "additionalProperties": false,
       "description": "rivals in a race; how good they are is up to the difficulty"
@@ -252,22 +817,118 @@
           "maximum": 9007199254740991,
           "description": "and at most this many"
         },
+        "topShare": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "this share of their car's top speed, times their character's, is as fast as they go,"
+        },
+        "topMs": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          ],
+          "items": false,
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "but in this range, m/s"
+        },
+        "grip": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "they plan their bends for this much grip; 1 is dry asphalt,"
+        },
+        "brakeMs2": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "and to brake this hard, m/s²"
+        },
+        "confidence": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "they use this share of that grip"
+        },
+        "confidenceSkill": {
+          "type": "number",
+          "minimum": 0,
+          "description": "and this much more for each point of cornering their character has"
+        },
+        "aggression": {
+          "type": "number",
+          "minimum": 0,
+          "description": "how readily they pull out to pass, 1 is as a rival on normal"
+        },
+        "aggressionSkill": {
+          "type": "number",
+          "minimum": 0,
+          "description": "and this much more for each point of aggression"
+        },
+        "nextM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "this near to where they are going, m, they pick the next place, so as to know the bends to come"
+        },
         "cornerMs2": {
           "type": "number",
           "exclusiveMinimum": 0,
-          "description": "they corner this hard, m/s²,"
+          "description": "off their line they corner this hard, m/s²,"
         },
         "cornerSkillMs2": {
           "type": "number",
           "minimum": 0,
-          "description": "and this much harder for each point of cornering their character has"
+          "description": "and this much harder for each point of cornering"
+        },
+        "onLineM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "further than this from the middle of the road after a bend, m,"
+        },
+        "backAimM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "they steer for a point on it at least this far ahead, m,"
+        },
+        "backAimSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "and as far as they get in this long, s"
+        },
+        "offRoadM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "further than this beside the road, m,"
+        },
+        "offRoadMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "they go no faster than this until they are back on it, m/s"
         }
       },
       "required": [
         "fewest",
         "most",
+        "topShare",
+        "topMs",
+        "grip",
+        "brakeMs2",
+        "confidence",
+        "confidenceSkill",
+        "aggression",
+        "aggressionSkill",
+        "nextM",
         "cornerMs2",
-        "cornerSkillMs2"
+        "cornerSkillMs2",
+        "onLineM",
+        "backAimM",
+        "backAimSec",
+        "offRoadM",
+        "offRoadMs"
       ],
       "additionalProperties": false,
       "description": "street racers out in the city"
@@ -388,6 +1049,51 @@
           "type": "number",
           "minimum": 0,
           "description": "and this much more for each point of aggression"
+        },
+        "online": {
+          "type": "object",
+          "properties": {
+            "inviteM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "another player this near can be asked, m"
+            },
+            "lagM": {
+              "type": "number",
+              "minimum": 0,
+              "description": "the server allows this much more, as cars move on while a message travels, m"
+            },
+            "answerSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "they have this long to answer, s"
+            },
+            "againSec": {
+              "type": "number",
+              "minimum": 0,
+              "description": "after a no, or no answer, the same player cannot be asked by the same one for this long, s"
+            },
+            "countSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "the count before the race, while both drive on, s"
+            },
+            "jumpM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "a car put this much nearer to the finish other than by driving has lost, m"
+            }
+          },
+          "required": [
+            "inviteM",
+            "lagM",
+            "answerSec",
+            "againSec",
+            "countSec",
+            "jumpM"
+          ],
+          "additionalProperties": false,
+          "description": "a race between two players who met on the road; its finish and its longest time are those above"
         }
       },
       "required": [
@@ -408,10 +1114,135 @@
         "cornerMs2",
         "cornerSkillMs2",
         "aggression",
-        "aggressionSkill"
+        "aggressionSkill",
+        "online"
       ],
       "additionalProperties": false,
-      "description": "a race against a street racer"
+      "description": "a race against a street racer or another player"
+    },
+    "among": {
+      "type": "object",
+      "properties": {
+        "everySec": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          ],
+          "items": false,
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "from one race to the next, s"
+        },
+        "tryAgainSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "with nobody fit for one, they look again after this long, s"
+        },
+        "seenM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "they start no further than this from the player, m,"
+        },
+        "nearM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "and this near to each other, m"
+        },
+        "thirdShare": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "so many of the races are between three, if there is a third; the others between two"
+        },
+        "leaveFree": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "at least this many street racers are left for the player to challenge"
+        },
+        "wayM": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          ],
+          "items": false,
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "the finish is this far off, as the crow flies, m"
+        },
+        "gather": {
+          "type": "object",
+          "properties": {
+            "joinM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "their ways have to become one within this much road, m"
+            },
+            "waitPace": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 1,
+              "description": "whoever is ahead drives at this share of its pace"
+            },
+            "togetherM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "until they are all this near to each other, m; then they race"
+            },
+            "mostSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "if that takes longer than this, s, nothing comes of it"
+            }
+          },
+          "required": [
+            "joinM",
+            "waitPace",
+            "togetherM",
+            "mostSec"
+          ],
+          "additionalProperties": false,
+          "description": "closing up on the way"
+        },
+        "mostSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "a race is over after this long, s"
+        },
+        "afterFirstSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "and this long after the first one is there, s"
+        }
+      },
+      "required": [
+        "everySec",
+        "tryAgainSec",
+        "seenM",
+        "nearM",
+        "thirdShare",
+        "leaveFree",
+        "wayM",
+        "gather",
+        "mostSec",
+        "afterFirstSec"
+      ],
+      "additionalProperties": false,
+      "description": "races that street racers have among themselves; they drive as in a duel, and the finish is as near as there"
     }
   },
   "required": [
@@ -419,11 +1250,15 @@
     "version",
     "id",
     "pass",
+    "route",
+    "line",
+    "standoff",
     "standing",
     "race",
     "rollOut",
     "street",
-    "duel"
+    "duel",
+    "among"
   ],
   "additionalProperties": false,
   "title": "metro-rush/racer-tuning"

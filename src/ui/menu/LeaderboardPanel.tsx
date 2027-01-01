@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { formatRaceTime, LeaderboardEntryDTO } from '@metro/shared';
 import { Ghost, Timer, Trophy } from 'lucide-react';
+import { BACKEND_ENABLED } from '../../config/runtime';
 import { useGameWorld } from '../../hooks';
+import { noBoardWords } from '../onlineWords';
 import { useTelemetry } from '../useTelemetry';
 
 /**
@@ -11,7 +13,7 @@ import { useTelemetry } from '../useTelemetry';
 export function LeaderboardPanel({ missionId, onStarted }: { missionId: string; onStarted: () => void }) {
   const world = useGameWorld();
   const result = useTelemetry((s) => s.timeTrial?.result?.phase ?? null);
-  const [entries, setEntries] = useState<LeaderboardEntryDTO[] | null>(null);
+  const [entries, setEntries] = useState<LeaderboardEntryDTO[] | 'loading' | null>('loading');
   const [pb, setPb] = useState<number | null>(null);
 
   // Reload when the mission changes or a run has just been saved.
@@ -40,7 +42,8 @@ export function LeaderboardPanel({ missionId, onStarted }: { missionId: string; 
         </span>
       </div>
       <p className="text-[11px] text-slate-400 leading-snug">
-        Just you and a ghost: no traffic, police or rivals. Finish to post a checked time.
+        Just you and a ghost: no traffic, police or rivals, and always the standard race.{' '}
+        {BACKEND_ENABLED ? 'Finish to post a checked time.' : 'Your best time stays on this device.'}
       </p>
       <div className="grid grid-cols-2 gap-1.5">
         <button
@@ -63,6 +66,8 @@ export function LeaderboardPanel({ missionId, onStarted }: { missionId: string; 
         <Trophy className="w-3.5 h-3.5" /> Leaderboard
       </div>
       {entries === null ? (
+        <div className="text-[11px] text-slate-400">{noBoardWords(BACKEND_ENABLED)}</div>
+      ) : entries === 'loading' ? (
         <div className="text-[11px] text-slate-500">Loading…</div>
       ) : entries.length === 0 ? (
         <div className="text-[11px] text-slate-500">No checked times yet. Set the first.</div>

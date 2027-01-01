@@ -1,0 +1,22 @@
+{
+  "$schema": "../schema/sound.schema.json",
+  "format": "metro-rush/sound",
+  "version": 1,
+  "id": "nitro.start",
+  "bus": "sfx",
+  "gain": 1,
+  "voices": [
+    {
+      "source": {"type": "oscillator", "wave": "sine", "freqHz": 130, "glide": {"toHz": 42, "ms": 260}},
+      "envelope": {"attackMs": 4, "decayMs": 340, "sustain": 0, "releaseMs": 0},
+      "gain": 0.8
+    },
+    {
+      "source": {"type": "noise", "color": "white"},
+      "filter": {"type": "bandpass", "freqHz": 2600, "q": 0.5},
+      "envelope": {"attackMs": 12, "decayMs": 900, "sustain": 0, "releaseMs": 0},
+      "gain": 1
+    }
+  ],
+  "variants": {"pitch": [0.95, 1.06]}
+}

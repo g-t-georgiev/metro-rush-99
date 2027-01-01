@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "format": {
+      "type": "string",
+      "const": "metro-rush/driver-mood"
+    },
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 20
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160
+    },
+    "share": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "how many drivers feel like this, against the shares of the other moods"
+    },
+    "pace": {
+      "type": "number",
+      "minimum": 0.5,
+      "maximum": 1.6,
+      "description": "times the cruise speed of their vehicle"
+    },
+    "braking": {
+      "type": "number",
+      "minimum": 0.5,
+      "maximum": 1.6,
+      "description": "times how hard they brake for a corner: below 1 they slow down sooner"
+    },
+    "roomM": {
+      "type": "number",
+      "minimum": -1,
+      "maximum": 4,
+      "description": "more (or less) room than usual to the car in front, m"
+    },
+    "patience": {
+      "type": "number",
+      "minimum": 0.5,
+      "maximum": 1.6,
+      "description": "times as long before they honk at a hold-up or pull out round it"
+    },
+    "notices": {
+      "type": "number",
+      "minimum": 0.5,
+      "maximum": 1.6,
+      "description": "times as far off that they notice a player who wants past"
+    },
+    "startsLateSec": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 2,
+      "description": "stands this long at a light that has turned green, s"
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "id",
+    "name",
+    "description",
+    "share",
+    "pace",
+    "braking",
+    "roomM",
+    "patience",
+    "notices",
+    "startsLateSec"
+  ],
+  "additionalProperties": false,
+  "title": "metro-rush/driver-mood"
+}

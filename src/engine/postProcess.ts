@@ -2,7 +2,8 @@
  * Post-processing (roadmap 4.3): the scene is drawn into an off-screen target
  * (half floats where the GPU can render them, so lamps and the sun's glint
  * can go past white), then one pass puts it on the canvas with bloom, a
- * per-theme colour grade, a vignette and, on high quality, FXAA.
+ * per-theme colour grade, a vignette, a blur toward the edges for speed
+ * (`SpeedBlur`) and, on high quality, FXAA.
  *
  * Bloom: a bright pass at a quarter of the size, blurred both ways; high
  * quality adds a second, wider level at an eighth.
@@ -38,6 +39,20 @@ export const NEUTRAL_GRADE: Readonly<ColorGrade> = {
 };
 
 export type PostQuality = 'off' | 'medium' | 'high';
+
+/** The picture drawn out toward its edges, for speed. Its numbers come from content. */
+export interface SpeedBlur {
+  /** 0 none .. 1 all of it. */
+  amount: number;
+  /** How far the edge is drawn out, as a share of the way to the center. */
+  strength: number;
+  /** Sharp up to here: 0 the center, 1 the edge of the screen. */
+  clear: number;
+  centerY: number;
+  samples: Readonly<Record<Exclude<PostQuality, 'off'>, number>>;
+}
+
+export const NO_SPEED_BLUR: Readonly<SpeedBlur> = { amount: 0, strength: 0, clear: 1, centerY: 0.5, samples: { medium: 2, high: 2 } };
 
 const FULLSCREEN_VS = `#version 300 es
 precision highp float;
@@ -116,6 +131,9 @@ uniform vec3 uTint;
 uniform vec3 uLift;
 uniform float uVignette;
 uniform int uFxaa;
+uniform vec4 uBlur;
+uniform int uBlurSamples;
+uniform vec4 uSharpBox;
 in vec2 vUv;
 out vec4 fragColor;
 
@@ -143,6 +161,26 @@ vec3 sceneColor(vec2 uv) {
   return (lB < lMin || lB > lMax) ? a : b;
 }
 
+bool sharp(vec2 uv) {
+  return all(greaterThanEqual(uv, uSharpBox.xy)) && all(lessThan(uv, uSharpBox.zw));
+}
+
+// uBlur: amount, strength, clear radius, height of the center.
+vec3 speedBlur(vec3 here) {
+  vec2 out_ = vUv - vec2(0.5, uBlur.w);
+  float k = uBlur.x * smoothstep(uBlur.z, 1.15, length(out_) * 2.0);
+  if (k < 0.004 || sharp(vUv)) return here;
+  vec2 way = out_ * uBlur.y * k;
+  // Start each pixel's looks a little apart, or they show as copies of the picture.
+  float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  vec3 sum = here;
+  for (int i = 0; i < uBlurSamples; i++) {
+    vec2 uv = vUv - way * (float(i) + jitter) / float(uBlurSamples);
+    sum += sharp(uv) ? here : texture(uScene, uv).rgb;
+  }
+  return sum / float(uBlurSamples + 1);
+}
+
 vec3 acesFilmic(vec3 x) {
   float a = 2.51;
   float b = 0.03;
@@ -154,6 +192,7 @@ vec3 acesFilmic(vec3 x) {
 
 void main() {
   vec3 c = sceneColor(vUv);
+  if (uBlur.x > 0.0) c = speedBlur(c);
   vec3 bloom = texture(uBloom1, vUv).rgb + texture(uBloom2, vUv).rgb * uBloom2Weight;
   c += bloom * uBloomStrength;
   c *= uExposure;
@@ -229,7 +268,14 @@ export class PostProcessor {
   }
 
   /** Bloom, grade and put the picture on the canvas. */
-  public present(quality: PostQuality, grade: Readonly<ColorGrade>, bloomStrength: number, bloomThreshold: number): void {
+  public present(
+    quality: PostQuality,
+    grade: Readonly<ColorGrade>,
+    bloomStrength: number,
+    bloomThreshold: number,
+    blur: Readonly<SpeedBlur> = NO_SPEED_BLUR,
+    sharpBox: readonly [number, number, number, number] = [0, 0, 0, 0],
+  ): void {
     const gl = this.gl;
     const scene = this.scene;
     if (!scene || !this.bloomA || !this.bloomB) return;
@@ -270,6 +316,9 @@ export class PostProcessor {
     gl.uniform3fv(u('uLift'), grade.lift);
     gl.uniform1f(u('uVignette'), grade.vignette);
     gl.uniform1i(u('uFxaa'), quality === 'high' ? 1 : 0);
+    gl.uniform4f(u('uBlur'), blur.amount, blur.strength, blur.clear, blur.centerY);
+    gl.uniform1i(u('uBlurSamples'), quality === 'high' ? blur.samples.high : blur.samples.medium);
+    gl.uniform4f(u('uSharpBox'), ...sharpBox);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     gl.bindVertexArray(null);

@@ -216,7 +216,7 @@ const doc: LevelDoc = { ...merged, roads: { ...merged.roads, paths: roads }, ent
 const bake = bakeOf(doc);
 const city = createCitySim(bake);
 const nodes = bake.roadGraph.nodes;
-const buildings = bake.baseColliders.filter((c) => c.kind === 'box' && c.max.y > 1);
+const buildings = bake.walls.list().filter((c) => c.kind === 'box' && c.max.y > 1);
 const limit = NEW_HALF_M - 90;
 const inside = (x: number, z: number, pad = 1.5) =>
   buildings.some((c) => {

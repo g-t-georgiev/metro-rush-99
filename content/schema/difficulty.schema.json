@@ -45,6 +45,81 @@
       "maximum": 120,
       "description": "in a mission to stay hidden, this long out of the police's sight wins it, s"
     },
+    "makeWay": {
+      "type": "object",
+      "properties": {
+        "honkM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "drivers right ahead who hear the player honk this near pull over, m"
+        },
+        "aheadSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "or see the player come up on them, this long before they would meet, s"
+        },
+        "signalSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "they signal for this long before they move, s"
+        }
+      },
+      "required": [
+        "honkM",
+        "aheadSec",
+        "signalSec"
+      ],
+      "additionalProperties": false,
+      "description": "how readily drivers make way for the player"
+    },
+    "cars": {
+      "type": "object",
+      "properties": {
+        "parked": {
+          "type": "number",
+          "minimum": 0,
+          "description": "times how full the curbs are at that time of day (street rules, `parked.share` and `parked.cars`)"
+        },
+        "moving": {
+          "type": "number",
+          "minimum": 0,
+          "description": "times the number of moving cars at that time of day (street rules, `moving`)"
+        }
+      },
+      "required": [
+        "parked",
+        "moving"
+      ],
+      "additionalProperties": false,
+      "description": "how full the streets are; 1 is as the street rules say"
+    },
+    "people": {
+      "type": "number",
+      "minimum": 0,
+      "description": "times how many of the walkers are out at that time of day (people tuning, `around.out`)"
+    },
+    "street": {
+      "type": "object",
+      "properties": {
+        "topSpeed": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "times their own speed"
+        },
+        "cornering": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1.35,
+          "description": "times the grip they trust in a bend"
+        }
+      },
+      "required": [
+        "topSpeed",
+        "cornering"
+      ],
+      "additionalProperties": false,
+      "description": "street racers, on their own and against the player"
+    },
     "rivals": {
       "type": "object",
       "properties": {
@@ -80,8 +155,8 @@
         "cornering": {
           "type": "number",
           "exclusiveMinimum": 0,
-          "maximum": 1.05,
-          "description": "share of the grip they trust in a bend"
+          "maximum": 1.35,
+          "description": "times the grip in the racer tuning they trust in a bend; tires hold more than that"
         },
         "corneringSpread": {
           "type": "number",
@@ -167,6 +242,10 @@
     "timeFactor",
     "damageFactor",
     "hideSec",
+    "makeWay",
+    "cars",
+    "people",
+    "street",
     "rivals"
   ],
   "additionalProperties": false,

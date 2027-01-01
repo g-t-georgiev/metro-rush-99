@@ -70,7 +70,8 @@ export class PedestrianReflexes {
    */
   public keepClear(ped: PedestrianBrainComponent, hazards: readonly Hazard[], dt: number, isBlocked?: (x: number, z: number) => boolean): boolean {
     let moved = false;
-    const [vx, vz] = ped.diveTimer > 0 ? [ped.diveVel.x, ped.diveVel.z] : [0, 0];
+    const vx = ped.diveTimer > 0 ? ped.diveVel.x : 0;
+    const vz = ped.diveTimer > 0 ? ped.diveVel.z : 0;
     for (const hz of hazards) {
       const to = stepClear(ped.position.x, ped.position.z, vx, vz, hz, dt, isBlocked);
       if (!to) continue;

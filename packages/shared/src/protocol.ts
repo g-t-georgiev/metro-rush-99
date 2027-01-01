@@ -1,3 +1,4 @@
+import type { DuelStateDTO } from './duel';
 import type { InputBatchDTO, NetAuthority } from './netsim';
 import type { SimStateWire } from './simCodec';
 import type { RaceMode, RaceStateDTO } from './race';
@@ -132,6 +133,8 @@ export type WsClientMessage =
       missionId: string;
       /** 'race' when absent. In cops and robbers any mission will do: only its start is used. */
       mode?: RaceMode;
+      /** Only if nobody has picked one yet: sent along with a Ready, it must not undo what others did meanwhile. */
+      ifNone?: boolean;
     }
   | {
       /** Ready or not for the selected race. A client on another level cannot be ready. */
@@ -140,6 +143,21 @@ export type WsClientMessage =
       levelId: string;
       /** The car the client races in; a class race refuses a car of another class. */
       vehicleId?: string;
+    }
+  | {
+      /** Ask a player nearby for a race to a finish the server picks; asking one who has just asked is a yes. */
+      type: 'duel:ask';
+      targetPeerId: string;
+    }
+  | {
+      /** The answer to that; `busy` when it is the game that says no, as its player is in an event. */
+      type: 'duel:answer';
+      yes: boolean;
+      busy?: boolean;
+    }
+  | {
+      /** Takes a question back, or gives up the race. */
+      type: 'duel:leave';
     }
   | {
       /** The player's newest inputs, when the server runs the cars (see `netsim.ts`). */
@@ -175,6 +193,12 @@ export type WsServerMessage =
       type: 'race:state';
       roomId: string;
       race: RaceStateDTO;
+    }
+  | {
+      /** The race with another player the receiver is in, or asked for; null when there is none (any more). */
+      type: 'duel:state';
+      roomId: string;
+      duel: DuelStateDTO | null;
     }
   | {
       type: 'room:peer_joined';

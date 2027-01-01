@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import type { AgentPhysicsBody } from '@metro/sim/engine/physics';
 import { quat, vec3 } from '@metro/sim/engine/math';
 import {
   decodeFloat16,
@@ -23,6 +24,8 @@ import {
   RaceReplayRecorder,
   type ReplayCarSampleInput,
 } from '@metro/sim/sim/raceReplay';
+import { HelicopterComponent } from '@metro/sim/ecs/components';
+import { indexReplayFrames } from '@metro/sim/sim/replayFrames';
 import { ReplayCameraDirector } from '@metro/sim/sim/replayDirector';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { Simulation } from '@metro/sim/sim/Simulation';
@@ -233,16 +236,69 @@ describe('Phase 7: Hybrid RaceReplayRecorder & RaceReplayPlayer', () => {
     expect(car0End!.position.x).toBeGreaterThan(10_000);
   });
 
-  test('ignores excess frames past 10-minute cap and avoids invalid delta mask corruption', () => {
+  test('keeps the last minutes of a longer drive, and all that belongs to them', () => {
     expect(REPLAY_MASK_POS).toBe(1);
     const rec = new RaceReplayRecorder(20);
     rec.startSession('midtown', 'cruise', 0, [
       { slot: 0, vehicleId: 'kestrel_gt', name: 'Player', color: [1, 0, 0], role: 'player' },
     ]);
-    const s = makeSample(0, 0, 0);
-    expect(rec.captureKeyFrame(0, [s])).toBe(true);
-    expect(rec.captureKeyFrame(MAX_REPLAY_DURATION_SEC + 1, [s])).toBe(false);
-    expect(rec.recordedFrameCount).toBe(1);
+    const car = { position: vec3.create(77, 0, 0), headingRad: 0 } as unknown as AgentPhysicsBody;
+    const heli = new HelicopterComponent();
+    const total = MAX_REPLAY_DURATION_SEC + 95;
+    const cut = total - MAX_REPLAY_DURATION_SEC;
+    const at = (t: number) => ({ ...makeSample(0, 0), x: t * 3 });
+    // One car wrecked long ago and still so, one repaired since; a parked car that has not moved since the start.
+    rec.recordEvent(5, 'wrecked', 1, 0, 0, 0);
+    rec.recordEvent(6, 'wrecked', 2, 0, 0, 0);
+    rec.recordEvent(30, 'repaired', 2, 0, 0, 0);
+    rec.recordEvent(40, 'collision', 0, 0, 0, 0);
+    rec.recordEvent(total - 10, 'collision', 0, 0, 0, 0);
+    rec.recordParkedCar(0, 4, car, true, false);
+    for (let i = 0; i <= total * 20; i++) {
+      const t = i / 20;
+      heli.phase = t > 20 ? 'over' : 'away';
+      heli.x = t;
+      rec.recordHelicopter(t, heli);
+      for (let k = 0; k < 3; k++) rec.recordInputStep({ throttle: 1, brake: 0, steer: Math.sin(t), handbrake: false }, false, 3);
+      expect(rec.captureKeyFrame(t, [at(t)])).toBe(true);
+    }
+    // Never much more than what it is for.
+    expect(rec.recordedFrameCount).toBeLessThan((MAX_REPLAY_DURATION_SEC + 40) * 20);
+
+    const kept = rec.buildRecording();
+    expect(kept.durationSec).toBeLessThanOrEqual(MAX_REPLAY_DURATION_SEC);
+    expect(kept.durationSec).toBeGreaterThan(MAX_REPLAY_DURATION_SEC - 2.1);
+    expect(kept.frameTimes[0]).toBe(0);
+    const from = total - kept.durationSec;
+    expect(from).toBeGreaterThanOrEqual(cut);
+    // It reads as a file from anybody has to.
+    const index = indexReplayFrames(kept.keyframeBytes, 1)!;
+    expect(index.frameCount).toBe(kept.frameCount);
+    expect(index.rawCarFrameCount).toBe(kept.rawCarFrameCount);
+    expect(index.anchors.map((a) => [a.frameIndex, a.byteOffset])).toEqual(kept.anchors.map((a) => [a.frameIndex, a.byteOffset]));
+    const player = new RaceReplayPlayer(kept);
+    const seen = new HelicopterComponent();
+    const parked = { x: 0, y: 0, z: 0, headingRad: 0, driving: false };
+    for (const t of [0, 1.23, 100, kept.durationSec / 2, kept.durationSec]) {
+      player.seek(t);
+      expect(player.getCarPose(0)!.position.x).toBeCloseTo((from + t) * 3, 1);
+      player.showHelicopter(seen);
+      expect(seen.x).toBeCloseTo(from + t, 0);
+      expect(player.parkedCar(4, parked) && parked.x).toBe(77);
+      expect([player.isWrecked(1), player.isWrecked(2)]).toEqual([true, false]);
+    }
+    expect(kept.events.filter((e) => e.tag === 'collision').map((e) => Math.round(e.timeSec))).toEqual([Math.round(total - 10 - from)]);
+    let steps = 0;
+    for (let i = 0; i < kept.inputs.length; i += 5) steps += kept.inputs[i];
+    expect(Math.abs(steps / 60 - kept.durationSec)).toBeLessThan(0.2);
+  });
+
+  test('begins at the start of a drive that is short enough', () => {
+    const rec = new RaceReplayRecorder(20);
+    rec.startSession('midtown', 'cruise', 50, [{ slot: 0, vehicleId: 'kestrel_gt', name: 'Player', color: [1, 0, 0], role: 'player' }]);
+    for (let i = 0; i <= 600; i++) rec.captureKeyFrame(50 + i / 20, [makeSample(0, i / 20)]);
+    const kept = rec.buildRecording();
+    expect([kept.frameCount, kept.durationSec]).toEqual([601, 30]);
   });
 });
 

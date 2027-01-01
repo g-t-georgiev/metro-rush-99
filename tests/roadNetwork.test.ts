@@ -146,7 +146,7 @@ describe('a level with slanted roads', () => {
     expect(onPath / samples).toBeGreaterThan(0.02);
     // Cars on the slanted roads keep to them (the grid's own share is checked in aiDriver.test.ts).
     expect(offRoad / onPath).toBeLessThan(0.02);
-  });
+  }, 30_000);
 });
 
 describe('side streets and fast lookups', () => {

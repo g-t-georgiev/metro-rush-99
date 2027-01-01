@@ -1,5 +1,6 @@
-import { ECSWorld, System, SystemContext } from '@metro/shared';
-import { clamp, lerp, vec3, Vec3 } from '../engine/math';
+import { setupGrip } from '../game/raceSetup';
+import { ECSWorld, type EntityId, System, SystemContext } from '@metro/shared';
+import { clamp, flatLength, lerp, vec3, Vec3 } from '../engine/math';
 import {
   AgentPhysicsBody,
   DynamicPropBody,
@@ -10,6 +11,7 @@ import {
   resolveVehicleAgentCollision,
   RaycastVehicle,
   StaticCollider,
+  type SpatialHashGrid,
 } from '../engine/physics';
 import { PropGrid } from '../engine/propGrid';
 import { CAR_CLIMB_M } from '../game/deckWalls';
@@ -30,10 +32,14 @@ import {
   ActiveComponent,
   KinematicBodyComponent,
   PlayerVehicleComponent,
+  PoliceBrainComponent,
+  RivalBrainComponent,
   SteeringComponent,
+  REVERSE_MS,
+  TrafficBrainComponent,
 } from './components';
 import { AgentCrashEvent, AgentImpactEvent, AgentPropSmashEvent } from './events';
-import { CityResource } from './resources';
+import { CityResource, MissionResource } from './resources';
 
 /** Two AI cars closing faster than this, m/s, make a crash sound. */
 export const AUDIBLE_CRASH_MS = 3;
@@ -65,7 +71,6 @@ const TELEPORT_M = 3;
 const WEDGED_AFTER_SEC = 0.8;
 /** How long a pinned body reverses, swinging its nose toward the target. */
 const REVERSE_SEC = 1.1;
-const REVERSE_SPEED = 7;
 /** Sideways grip of a car knocked loose: it skids off instead of standing like a wall. */
 const KNOCKED_GRIP = 0.25;
 /** Asked to go faster than this to somewhere further off than this, a car means to get on: a bus takes a turn at 4 m/s. */
@@ -84,13 +89,14 @@ const CAR_REVERSE_SEC = 2;
  */
 function watchForWedge(kin: KinematicBodyComponent, steer: SteeringComponent, dt: number, reverseFor = REVERSE_SEC, grinding = false): void {
   const { body } = kin;
-  const speed = Math.hypot(body.velocity.x, body.velocity.z);
-  const toTarget = Math.hypot(steer.targetX - body.position.x, steer.targetZ - body.position.z);
+  const speed = flatLength(body.velocity.x, body.velocity.z);
+  const toTarget = flatLength(steer.targetX - body.position.x, steer.targetZ - body.position.z);
   const pinned = steer.targetSpeed > WANTS_ON_MS && toTarget > WANTS_ON_M && (grinding || speed < Math.max(1.5, steer.targetSpeed * 0.12));
   kin.wedgedSec = pinned ? kin.wedgedSec + dt : 0;
   if (kin.wedgedSec >= WEDGED_AFTER_SEC) {
     kin.wedgedSec = 0;
     kin.reverseSec = reverseFor;
+    kin.reverseMs = REVERSE_MS;
   }
 }
 
@@ -99,14 +105,17 @@ export function minTurnRadiusFor(body: Readonly<AgentPhysicsBody>): number {
   return Math.max(4.0, (body.halfLength ?? 2.2) * 2.0);
 }
 
+/** A car that is to hold still has its handbrake on below this, m/s: any faster it would slide. */
+const HOLD_BELOW_MS = 3;
+
 /** Reverse away from whatever pinned the body, turning proportionally to reverse speed so it never pivots in place. */
-function backOut(body: AgentPhysicsBody, steer: SteeringComponent, dt: number): void {
-  const speedNow = Math.hypot(body.velocity.x, body.velocity.z);
+function backOut(body: AgentPhysicsBody, steer: SteeringComponent, backMs: number, dt: number): void {
+  const speedNow = flatLength(body.velocity.x, body.velocity.z);
   const desiredHeading = Math.atan2(-(steer.targetX - body.position.x), -(steer.targetZ - body.position.z));
   const turn = Math.min(steer.turnRate, speedNow / minTurnRadiusFor(body)) * dt;
   body.headingRad += clamp(angleDiff(body.headingRad, desiredHeading), -turn, turn);
-  const vx = Math.sin(body.headingRad) * REVERSE_SPEED;
-  const vz = Math.cos(body.headingRad) * REVERSE_SPEED;
+  const vx = Math.sin(body.headingRad) * backMs;
+  const vz = Math.cos(body.headingRad) * backMs;
   const k = 1 - Math.exp(-8 * dt);
   body.velocity.x = lerp(body.velocity.x, vx, k);
   body.velocity.z = lerp(body.velocity.z, vz, k);
@@ -134,6 +143,9 @@ export class AgentLocomotionSystem extends System {
     const players = world.query(PlayerVehicleComponent);
     const playerPos = players.length > 0 ? world.requireComponent(players[0], PlayerVehicleComponent).vehicle.position : null;
     const dt = ctx.dt;
+    // A race's own weather slows its drivers and the police like the player; the rest drive slowly enough.
+    const race = world.getResource(MissionResource)?.manager.getCurrentMission();
+    const grip = race ? setupGrip(race) : 1;
 
     for (let i = 0; i < agents.length; i++) {
       const id = agents[i];
@@ -145,6 +157,7 @@ export class AgentLocomotionSystem extends System {
       const steer = world.requireComponent(id, SteeringComponent);
 
       if (kin.vehicle && city) {
+        kin.vehicle.weatherGripMultiplier = grip !== 1 && (world.hasComponent(id, RivalBrainComponent) || world.hasComponent(id, PoliceBrainComponent)) ? grip : 1;
         this.driveCar(kin, kin.vehicle, steer, city, dt, playerPos);
         continue;
       }
@@ -159,7 +172,7 @@ export class AgentLocomotionSystem extends System {
         body.velocity.z *= Math.pow(0.2, dt);
       } else if (kin.reverseSec > 0) {
         kin.reverseSec = Math.max(0, kin.reverseSec - dt);
-        backOut(body, steer, dt);
+        backOut(body, steer, kin.reverseMs, dt);
       } else {
         watchForWedge(kin, steer, dt);
         this.steerToward(body, steer, city?.spatialGrid, dt);
@@ -168,7 +181,8 @@ export class AgentLocomotionSystem extends System {
       body.position.x += body.velocity.x * dt;
       body.position.z += body.velocity.z * dt;
       // Ground-clamp kinematic agents onto bridge decks, freeway ramps, and hills (passing current Y so decks resolve cleanly).
-      if (city?.groundHeightAt) {
+      // Past the end of a road out of town there is only the road as it is drawn: whoever drives out there keeps its height (`driveOnOut`).
+      if (city?.groundHeightAt && !leavesTown(world, id)) {
         const ride = body.rideHeight ?? 0.65;
         const prevGround = body.position.y - ride;
         const nextGround = city.groundHeightAt(body.position.x, body.position.z, prevGround, CAR_CLIMB_M);
@@ -197,7 +211,7 @@ export class AgentLocomotionSystem extends System {
     playerPos: Readonly<Vec3> | null,
   ): void {
     const { body } = kin;
-    const moved = Math.hypot(body.position.x - kin.syncedX, body.position.z - kin.syncedZ);
+    const moved = flatLength(body.position.x - kin.syncedX, body.position.z - kin.syncedZ);
     if (moved > TELEPORT_M || body.headingRad !== kin.syncedHeadingRad) {
       // Put somewhere on purpose (respawn, roadblock, race grid): the car goes there, at rest.
       const { health, deformLevels } = v;
@@ -226,10 +240,11 @@ export class AgentLocomotionSystem extends System {
       this.target.z = v.position.z;
       this.target.speed = 0;
       this.target.next = null;
+      this.target.onLine = false;
       driveToward(v, this.target, inputs);
     } else if (kin.reverseSec > 0) {
       kin.reverseSec = Math.max(0, kin.reverseSec - dt);
-      backOutInputs(v, steer.targetX, steer.targetZ, inputs);
+      backOutInputs(v, steer.targetX, steer.targetZ, inputs, steer.tailFirst ? kin.reverseMs : 0);
     } else {
       // A car needs its stop and the pause before reverse engages, then room to swing round.
       watchForWedge(kin, steer, dt, CAR_REVERSE_SEC, v.grindsOnWall);
@@ -238,6 +253,7 @@ export class AgentLocomotionSystem extends System {
       t.z = steer.targetZ;
       t.speed = steer.targetSpeed;
       t.cornerAccel = steer.cornerAccel;
+      t.onLine = steer.onLine;
       if (steer.hasNext) {
         this.nextPoint.x = steer.nextX;
         this.nextPoint.z = steer.nextZ;
@@ -246,7 +262,8 @@ export class AgentLocomotionSystem extends System {
         t.next = null;
       }
       driveToward(v, t, inputs);
-      this.eyes.apply(v, city.spatialGrid, steer.targetX, steer.targetZ, inputs);
+      this.eyes.apply(v, city.spatialGrid, steer.targetX, steer.targetZ, inputs, steer.postsClear);
+      if (steer.hold && Math.abs(v.forwardSpeedMs) < HOLD_BELOW_MS) inputs.handbrake = true;
       if (steer.throttleScale !== 1 && inputs.throttle > 0) {
         inputs.throttle = clamp(inputs.throttle * steer.throttleScale, 0, 1);
       }
@@ -260,10 +277,9 @@ export class AgentLocomotionSystem extends System {
       if (dx * dx + dz * dz < 80 * 80) aiSubSteps = 3;
     }
 
-    const aeroDraftBonus = steer.throttleScale > 1.001 ? 1 + (steer.throttleScale - 1) * 0.6 : 1;
     const origForce = v.config.engineForce;
     const origGrip = v.config.lateralGrip;
-    v.config.engineForce = origForce * clamp(steer.engineBoost * aeroDraftBonus, 0.8, 1.35);
+    v.config.engineForce = origForce * clamp(steer.engineBoost, 0.8, 1.35);
     v.config.lateralGrip = origGrip * (body.stunTimer > 0 ? KNOCKED_GRIP : clamp(steer.gripBoost, 0.85, 1.25));
     try {
       v.step(
@@ -316,13 +332,13 @@ export class AgentLocomotionSystem extends System {
   private steerToward(
     body: AgentPhysicsBody,
     steer: SteeringComponent,
-    grid: { queryRadius(x: number, z: number, r: number, out: StaticCollider[]): StaticCollider[] } | undefined,
+    grid: Pick<SpatialHashGrid, 'near'> | undefined,
     dt: number,
   ): void {
     const dx = steer.targetX - body.position.x;
     const dz = steer.targetZ - body.position.z;
     const desiredHeading = Math.atan2(-dx, -dz);
-    const speedNow = Math.hypot(body.velocity.x, body.velocity.z);
+    const speedNow = flatLength(body.velocity.x, body.velocity.z);
     // Ackermann/bicycle kinematics + lateral-G tire grip ceiling: a stopped car cannot rotate in place.
     const kinematicYawLimit = speedNow / minTurnRadiusFor(body);
     const gripYawLimit = speedNow > 0.5 ? steer.cornerAccel / speedNow : kinematicYawLimit;
@@ -341,7 +357,7 @@ export class AgentLocomotionSystem extends System {
       targetSpd = Math.min(targetSpd, Math.max(4.5, cornerSpeed(headingErr, steer.cornerAccel)));
     }
     if (steer.hasNext) {
-      const distTgt = Math.hypot(dx, dz);
+      const distTgt = flatLength(dx, dz);
       const turnAngle = Math.abs(aiAngleDiff(desiredHeading, Math.atan2(-(steer.nextX - steer.targetX), -(steer.nextZ - steer.targetZ))));
       const cap = cornerSpeed(turnAngle, steer.cornerAccel);
       if (Number.isFinite(cap) && distTgt < 42) {
@@ -353,7 +369,7 @@ export class AgentLocomotionSystem extends System {
     let speedMul = 1.0;
     if (grid) {
       this.nearby.length = 0;
-      const cols = grid.queryRadius(body.position.x + fx * WHISKER_M * 0.5, body.position.z + fz * WHISKER_M * 0.5, WHISKER_M * 0.5 + 0.1, this.nearby);
+      const cols = grid.near(body.position.x + fx * WHISKER_M * 0.5, body.position.z + fz * WHISKER_M * 0.5, WHISKER_M * 0.5 + 0.1, this.nearby);
       vec3.set(this.probeOrigin, body.position.x, Math.max(0.7, body.position.y), body.position.z);
       vec3.set(this.probeDir, fx, 0, fz);
       const hit = raycastWorld(this.probeOrigin, this.probeDir, WHISKER_M, cols);
@@ -413,7 +429,7 @@ export class AgentTrafficCollisionSystem extends System {
       const kin = world.requireComponent(agents[i], KinematicBodyComponent);
       const { body } = kin;
       bodies.push(body);
-      spans.push(body.halfLength !== undefined && body.halfWidth !== undefined ? Math.hypot(body.halfLength, body.halfWidth) : body.radius);
+      spans.push(body.halfLength !== undefined && body.halfWidth !== undefined ? flatLength(body.halfLength, body.halfWidth) : body.radius);
       onWheels.push(kin.vehicle !== null);
     }
 
@@ -454,6 +470,9 @@ export class AgentTrafficCollisionSystem extends System {
   }
 }
 
+/** Whether a car is on its way out of town, past the end of a road. */
+const leavesTown = (world: ECSWorld, id: EntityId): boolean => (world.getComponent(id, TrafficBrainComponent)?.leavesBy ?? -1) >= 0;
+
 export class AgentStaticCollisionSystem extends System {
   public readonly name = 'AgentStaticCollisionSystem';
   public override readonly phase = 'collision';
@@ -465,10 +484,11 @@ export class AgentStaticCollisionSystem extends System {
     const agents = world.query(KinematicBodyComponent);
     for (let i = 0; i < agents.length; i++) {
       const id = agents[i];
-      if (!isActive(world, id)) continue;
+      // The barrier at the edge lifts for whoever drives out of town, and holds all others.
+      if (!isActive(world, id) || leavesTown(world, id)) continue;
       const { body } = world.requireComponent(id, KinematicBodyComponent);
       this.nearby.length = 0;
-      const cols = city.spatialGrid.queryRadius(body.position.x, body.position.z, body.radius + 4, this.nearby);
+      const cols = city.spatialGrid.near(body.position.x, body.position.z, body.radius + 4, this.nearby);
       resolveAgentStaticCollision(body, cols);
 
       // The city edge stops the body like a wall would: no speed left into it, so

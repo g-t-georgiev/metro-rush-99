@@ -1,0 +1,15 @@
+{
+  "$schema": "../../schema/driver-mood.schema.json",
+  "format": "metro-rush/driver-mood",
+  "version": 1,
+  "id": "distracted",
+  "name": "Distracted",
+  "description": "Mind elsewhere: starts late at a green light and sees you late",
+  "share": 2,
+  "pace": 0.94,
+  "braking": 1,
+  "roomM": -0.6,
+  "patience": 1,
+  "notices": 0.6,
+  "startsLateSec": 1.2
+}

@@ -1,0 +1,20 @@
+{
+  "$schema": "../schema/sound.schema.json",
+  "format": "metro-rush/sound",
+  "version": 1,
+  "id": "ui.missed",
+  "bus": "ui",
+  "gain": 0.12,
+  "voices": [
+    {
+      "source": {"type": "oscillator", "wave": "square", "freqHz": 220},
+      "envelope": {"attackMs": 0, "decayMs": 140, "sustain": 0, "releaseMs": 0},
+      "delayMs": 0
+    },
+    {
+      "source": {"type": "oscillator", "wave": "square", "freqHz": 155.56},
+      "envelope": {"attackMs": 0, "decayMs": 240, "sustain": 0, "releaseMs": 0},
+      "delayMs": 110
+    }
+  ]
+}

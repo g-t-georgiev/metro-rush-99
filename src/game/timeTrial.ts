@@ -168,8 +168,10 @@ export class TimeTrialSession {
     const { sim } = this.hooks;
     sim.agentCollisions = !on;
     sim.police.enabled = !on;
+    if (on) sim.police.callOffHelicopter(sim.ecs);
     sim.rivals.enabled = !on;
     sim.roamers.enabled = !on;
+    if (on) sim.roamers.sendAway(sim.ecs);
     sim.vehicle.nitroLocked = on;
     if (on) sim.vehicle.isNitroActive = false;
   }
@@ -281,15 +283,15 @@ export class TimeTrialSession {
     }
   }
 
-  /** A mission's leaderboard; empty without a server. */
-  public async leaderboard(missionId: string): Promise<LeaderboardEntryDTO[]> {
-    if (!this.hooks.backend) return [];
+  /** A mission's leaderboard, or null when no server can be asked. */
+  public async leaderboard(missionId: string): Promise<LeaderboardEntryDTO[] | null> {
+    if (!this.hooks.backend) return null;
     try {
       const res = await this.http(`/api/leaderboard/${encodeURIComponent(this.hooks.levelId())}/${encodeURIComponent(missionId)}`);
-      if (!res.ok) return [];
+      if (!res.ok) return null;
       return ((await res.json()) as { entries: LeaderboardEntryDTO[] }).entries ?? [];
     } catch {
-      return [];
+      return null;
     }
   }
 

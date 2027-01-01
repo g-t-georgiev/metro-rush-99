@@ -1,0 +1,21 @@
+{
+  "$schema": "../schema/sound.schema.json",
+  "format": "metro-rush/sound",
+  "version": 1,
+  "id": "siren.spotted",
+  "bus": "sirens",
+  "gain": 0.34,
+  "voices": [
+    {
+      "source": {"type": "oscillator", "wave": "square", "freqHz": 520, "glide": {"toHz": 1250, "ms": 190}},
+      "filter": {"type": "lowpass", "freqHz": 2200},
+      "envelope": {"attackMs": 8, "decayMs": 290, "sustain": 0, "releaseMs": 0}
+    },
+    {
+      "source": {"type": "oscillator", "wave": "square", "freqHz": 560, "glide": {"toHz": 1400, "ms": 260}},
+      "filter": {"type": "lowpass", "freqHz": 2400},
+      "envelope": {"attackMs": 8, "decayMs": 480, "sustain": 0, "releaseMs": 0},
+      "delayMs": 300
+    }
+  ]
+}

@@ -1,8 +1,10 @@
 import { describe, expect, test } from 'bun:test';
+import type { PedestrianBuild } from '@metro/content';
 import { ECSWorld } from '@metro/shared';
 import {
   ActiveComponent,
   KinematicBodyComponent,
+  ParkedCarComponent,
   PedestrianBrainComponent,
   PoliceBrainComponent,
   RivalBrainComponent,
@@ -14,7 +16,7 @@ import type { GPUMesh } from '../src/engine/renderer';
 import type { CityRoadGraph } from '../src/game/cityBuilder';
 import { midtownRoadNodes } from './midtown';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
-import { loadDefaultPopulation, pedestrianMeshKey, populationPedestrianLooks, populationVehicles } from '@metro/sim/game/content/population';
+import { loadDefaultPopulation, populationBuilds, populationVehicles } from '@metro/sim/game/content/population';
 import { createAgentDresser } from '../src/game/agentVisuals';
 import { EntityFactory } from '@metro/sim/game/prefabs';
 import { isSignalized } from '@metro/sim/game/trafficRules';
@@ -23,8 +25,10 @@ import type { VehicleArchetypeId } from '@metro/sim/game/vehicles';
 const fakeMesh = (): GPUMesh => ({}) as GPUMesh;
 
 const population = loadDefaultPopulation(GAME_CONTENT);
-const TRAFFIC_COUNT = population.traffic.length;
-const POLICE_COUNT = population.police.length;
+const PARKED_COUNT = population.parked.length;
+const TRAFFIC_COUNT = population.traffic.length + PARKED_COUNT;
+const RESERVE_COUNT = population.policeReserve.length;
+const POLICE_COUNT = population.police.length + RESERVE_COUNT;
 const RIVAL_COUNT = population.rivals.length;
 const TAIL_COUNT = population.tailTargets.length;
 const WALKER_COUNT = population.walkers.length + population.crowd.length;
@@ -32,11 +36,11 @@ const WALKER_COUNT = population.walkers.length + population.crowd.length;
 function makeFactory(ecs: ECSWorld): EntityFactory {
   const vehicleMeshes = new Map<VehicleArchetypeId, GPUMesh>();
   for (const spec of populationVehicles(population)) vehicleMeshes.set(spec.id, fakeMesh());
-  const pedestrianMeshes = new Map<string, GPUMesh>();
-  for (const look of populationPedestrianLooks(population)) pedestrianMeshes.set(pedestrianMeshKey(look), fakeMesh());
+  const pedestrianMeshes = new Map<PedestrianBuild, GPUMesh>();
+  for (const build of populationBuilds(population)) pedestrianMeshes.set(build, fakeMesh());
   return new EntityFactory(
     ecs,
-    createAgentDresser({ vehicleMeshes, shadowMesh: fakeMesh(), pedestrianMeshes, whiteTexture: {} as WebGLTexture }),
+    createAgentDresser({ vehicleMeshes, shadowMesh: fakeMesh(), helicopterMeshes: [], pedestrianMeshes, whiteTexture: {} as WebGLTexture }),
     population,
   );
 }
@@ -53,6 +57,7 @@ describe('EntityFactory', () => {
     expect(ecs.query(TrafficBrainComponent, RouteFollowerComponent, KinematicBodyComponent, ActiveComponent)).toHaveLength(
       TRAFFIC_COUNT,
     );
+    expect(ecs.query(ParkedCarComponent, TrafficBrainComponent)).toHaveLength(PARKED_COUNT);
     expect(ecs.query(PoliceBrainComponent, RouteFollowerComponent, KinematicBodyComponent, ActiveComponent)).toHaveLength(
       POLICE_COUNT,
     );
@@ -84,8 +89,9 @@ describe('EntityFactory', () => {
     for (const id of ecs.query(RivalBrainComponent)) {
       expect(ecs.requireComponent(id, ActiveComponent).active).toBe(false);
     }
+    // Parked cars wait until there is a place for them near the player.
     for (const id of ecs.query(TrafficBrainComponent)) {
-      expect(ecs.requireComponent(id, ActiveComponent).active).toBe(true);
+      expect(ecs.requireComponent(id, ActiveComponent).active).toBe(!ecs.hasComponent(id, ParkedCarComponent));
     }
   });
 

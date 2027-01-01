@@ -1,0 +1,215 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "format": {
+      "type": "string",
+      "const": "metro-rush/smoke-look"
+    },
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+    },
+    "most": {
+      "type": "integer",
+      "minimum": 16,
+      "maximum": 1024,
+      "description": "puffs there can be at once"
+    },
+    "goneAtM": {
+      "type": "number",
+      "minimum": 0,
+      "description": "nearer to the camera than this a puff is not seen, so that none fills the picture, m"
+    },
+    "fullAtM": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "and from here on it is seen in full, m"
+    },
+    "softness": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "how gently a puff ends at its edge: 1 is a clear ball, 2 and more a blur"
+    },
+    "shadedSide": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "description": "how much darker its side away from the sun is, 0..1"
+    },
+    "churn": {
+      "type": "number",
+      "minimum": 0,
+      "description": "how far the pattern in it moves over its life, in widths of the pattern"
+    },
+    "roadFadeM": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "it fades out over this much above the road, so that the road does not cut it off, m"
+    },
+    "tires": {
+      "type": "object",
+      "properties": {
+        "lifeSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "how long a puff lasts, s"
+        },
+        "sizeM": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          ],
+          "items": false,
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "how wide one starts and ends, m"
+        },
+        "opacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "how much of what is behind it a fresh one hides, 0..1; it thins out over its life"
+        },
+        "riseMs": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "number",
+              "minimum": 0
+            }
+          ],
+          "items": false,
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "how fast they go up, from the slowest to the fastest, m/s"
+        },
+        "spreadMs": {
+          "type": "number",
+          "minimum": 0,
+          "description": "how fast at most one drifts to any side, m/s"
+        },
+        "drawnAlong": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "how much of the car's speed it keeps, 0..1"
+        }
+      },
+      "required": [
+        "lifeSec",
+        "sizeM",
+        "opacity",
+        "riseMs",
+        "spreadMs",
+        "drawnAlong"
+      ],
+      "additionalProperties": false
+    },
+    "damage": {
+      "type": "object",
+      "properties": {
+        "lifeSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "how long a puff lasts, s"
+        },
+        "sizeM": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          ],
+          "items": false,
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "how wide one starts and ends, m"
+        },
+        "opacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "how much of what is behind it a fresh one hides, 0..1; it thins out over its life"
+        },
+        "riseMs": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "number",
+              "minimum": 0
+            }
+          ],
+          "items": false,
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "how fast they go up, from the slowest to the fastest, m/s"
+        },
+        "spreadMs": {
+          "type": "number",
+          "minimum": 0,
+          "description": "how fast at most one drifts to any side, m/s"
+        },
+        "drawnAlong": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "how much of the car's speed it keeps, 0..1"
+        }
+      },
+      "required": [
+        "lifeSec",
+        "sizeM",
+        "opacity",
+        "riseMs",
+        "spreadMs",
+        "drawnAlong"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "id",
+    "most",
+    "goneAtM",
+    "fullAtM",
+    "softness",
+    "shadedSide",
+    "churn",
+    "roadFadeM",
+    "tires",
+    "damage"
+  ],
+  "additionalProperties": false,
+  "title": "metro-rush/smoke-look"
+}

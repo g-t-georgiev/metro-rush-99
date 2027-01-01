@@ -38,6 +38,7 @@ async function main(): Promise<void> {
   }
 
   const { server, hub } = await startAppServer(opts.port, {
+    bakeAhead: true,
     realtime: { netConditions: opts.net, authority: opts.authority },
   });
   const { latencyMs, jitterMs, loss } = opts.net;

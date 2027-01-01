@@ -60,6 +60,85 @@
       ],
       "additionalProperties": false
     },
+    "signals": {
+      "maxItems": 200,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "at": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "z": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "x",
+              "z"
+            ],
+            "additionalProperties": false
+          },
+          "phases": {
+            "minItems": 1,
+            "maxItems": 12,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "roads": {
+                  "minItems": 1,
+                  "maxItems": 8,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "x": {
+                        "type": "number"
+                      },
+                      "z": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "x",
+                      "z"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "greenSec": {
+                  "type": "number",
+                  "minimum": 4,
+                  "maximum": 60
+                }
+              },
+              "required": [
+                "roads"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "startSec": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 104
+          }
+        },
+        "required": [
+          "at",
+          "phases"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "farLights": {
+      "description": "false: no second traffic light across the crossings (small cities, where its posts are in the way of a chase); left out, they are there",
+      "type": "boolean"
+    },
     "roads": {
       "type": "object",
       "properties": {
@@ -97,6 +176,12 @@
                 "type": "string",
                 "maxLength": 64,
                 "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+              },
+              "name": {
+                "description": "the street, as on its signs, e.g. \"South Spring Street\"; streets only, never a business or a brand",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
               },
               "points": {
                 "minItems": 2,
@@ -1263,6 +1348,13 @@
               "pattern": "^[a-z0-9][a-z0-9_.-]*$"
             }
           },
+          "order": {
+            "type": "string",
+            "enum": [
+              "fixed",
+              "any"
+            ]
+          },
           "timeLimitSec": {
             "default": 0,
             "anyOf": [
@@ -1342,6 +1434,218 @@
               "failed",
               "restart-nearby"
             ]
+          },
+          "slalom": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "pattern": "^[a-z0-9][a-z0-9_.-]*$",
+                  "description": "marker where the row begins"
+                },
+                "to": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "pattern": "^[a-z0-9][a-z0-9_.-]*$",
+                  "description": "marker where it ends, straight ahead on level ground"
+                },
+                "gates": {
+                  "type": "integer",
+                  "minimum": 2,
+                  "maximum": 24,
+                  "description": "how many, evenly from one end to the other"
+                },
+                "sideM": {
+                  "description": "how far off the line each stands, m; left out, as in the mission rules",
+                  "type": "number",
+                  "minimum": 0
+                },
+                "openM": {
+                  "description": "from cone to cone, m; left out, as in the mission rules",
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "after": {
+                  "description": "the checkpoint that has to be taken before this row counts; needed where the same line is driven again, as on the way back",
+                  "type": "string",
+                  "maxLength": 64,
+                  "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+                }
+              },
+              "required": [
+                "from",
+                "to",
+                "gates"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "timeBonus": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "at": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "pattern": "^[a-z0-9][a-z0-9_.-]*$",
+                  "description": "the checkpoint, one of this step"
+                },
+                "sec": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "description": "seconds it adds to the time left, scaled by difficulty"
+                }
+              },
+              "required": [
+                "at",
+                "sec"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "pits": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+            }
+          },
+          "traffic": {
+            "type": "string",
+            "enum": [
+              "usual",
+              "off"
+            ]
+          },
+          "smallGoals": {
+            "minItems": 1,
+            "maxItems": 3,
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "const": "clean"
+                    },
+                    "maxDamage": {
+                      "type": "number",
+                      "exclusiveMinimum": 0,
+                      "maximum": 99,
+                      "description": "the car may take this much damage, % of a sound car"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "maxDamage"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "const": "speed"
+                    },
+                    "kmh": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991,
+                      "description": "the speed to reach, km/h"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "kmh"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "const": "stunts"
+                    },
+                    "points": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991,
+                      "description": "points for jumps and drifts, as in a stunt show"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "points"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "const": "smash"
+                    },
+                    "count": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991,
+                      "description": "things to smash on the way"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "count"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "const": "no-nitro"
+                    }
+                  },
+                  "required": [
+                    "type"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "const": "lead"
+                    },
+                    "at": {
+                      "type": "string",
+                      "maxLength": 64,
+                      "pattern": "^[a-z0-9][a-z0-9_.-]*$",
+                      "description": "the checkpoint to pass first of all, the first time round; not the finish"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "at"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
           },
           "targetScore": {
             "type": "integer",
@@ -1430,6 +1734,15 @@
                             },
                             "description": "markers, passed in order"
                           },
+                          "order": {
+                            "default": "fixed",
+                            "description": "any: as the player likes, but the last one last",
+                            "type": "string",
+                            "enum": [
+                              "fixed",
+                              "any"
+                            ]
+                          },
                           "laps": {
                             "default": 1,
                             "type": "integer",
@@ -1440,6 +1753,56 @@
                             "default": false,
                             "description": "a circuit: gates count one way only",
                             "type": "boolean"
+                          },
+                          "slalom": {
+                            "description": "rows of cones on the way, in the order they are driven",
+                            "minItems": 1,
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "from": {
+                                  "type": "string",
+                                  "maxLength": 64,
+                                  "pattern": "^[a-z0-9][a-z0-9_.-]*$",
+                                  "description": "marker where the row begins"
+                                },
+                                "to": {
+                                  "type": "string",
+                                  "maxLength": 64,
+                                  "pattern": "^[a-z0-9][a-z0-9_.-]*$",
+                                  "description": "marker where it ends, straight ahead on level ground"
+                                },
+                                "gates": {
+                                  "type": "integer",
+                                  "minimum": 2,
+                                  "maximum": 24,
+                                  "description": "how many, evenly from one end to the other"
+                                },
+                                "sideM": {
+                                  "description": "how far off the line each stands, m; left out, as in the mission rules",
+                                  "type": "number",
+                                  "minimum": 0
+                                },
+                                "openM": {
+                                  "description": "from cone to cone, m; left out, as in the mission rules",
+                                  "type": "number",
+                                  "exclusiveMinimum": 0
+                                },
+                                "after": {
+                                  "description": "the checkpoint that has to be taken before this row counts; needed where the same line is driven again, as on the way back",
+                                  "type": "string",
+                                  "maxLength": 64,
+                                  "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+                                }
+                              },
+                              "required": [
+                                "from",
+                                "to",
+                                "gates"
+                              ],
+                              "additionalProperties": false
+                            }
                           }
                         },
                         "required": [
@@ -1636,6 +1999,32 @@
                                 }
                               }
                             ]
+                          },
+                          "bonus": {
+                            "description": "checkpoints that add to it",
+                            "minItems": 1,
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "at": {
+                                  "type": "string",
+                                  "maxLength": 64,
+                                  "pattern": "^[a-z0-9][a-z0-9_.-]*$",
+                                  "description": "the checkpoint, one of this step"
+                                },
+                                "sec": {
+                                  "type": "number",
+                                  "exclusiveMinimum": 0,
+                                  "description": "seconds it adds to the time left, scaled by difficulty"
+                                }
+                              },
+                              "required": [
+                                "at",
+                                "sec"
+                              ],
+                              "additionalProperties": false
+                            }
                           }
                         },
                         "required": [
@@ -1773,6 +2162,24 @@
                       "default": false,
                       "description": "everything breakable is put back at the start",
                       "type": "boolean"
+                    },
+                    "traffic": {
+                      "description": "off: nobody else drives in the streets",
+                      "type": "string",
+                      "enum": [
+                        "usual",
+                        "off"
+                      ]
+                    },
+                    "pits": {
+                      "description": "markers of pit gates: driving through one repairs the car and fills its nitro; nobody has to",
+                      "minItems": 1,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 64,
+                        "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+                      }
                     }
                   },
                   "additionalProperties": false

@@ -35,12 +35,247 @@
           "type": "number",
           "minimum": 0,
           "description": "then red both ways, s, before the other way gets its green"
+        },
+        "plan": {
+          "type": "object",
+          "properties": {
+            "closeCars": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "where fewer cars than this can wait between two crossings, they are one crossing with one plan"
+            },
+            "carM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "room a waiting car takes up, its gap included, m"
+            },
+            "minGreenSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "no phase is shorter than this, s; else the cycle gets longer"
+            },
+            "maxRedSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "nobody should wait longer than this for green, s: a group of close crossings that takes longer is split"
+            },
+            "clearMs": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "the last car in is taken to drive on this fast, m/s: it has to be out of the way of the next"
+            },
+            "startMs": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "the first of the next is taken to come this fast, m/s"
+            },
+            "nearM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "a plan in a level belongs to the crossing no further than this from its place, m"
+            }
+          },
+          "required": [
+            "closeCars",
+            "carM",
+            "minGreenSec",
+            "maxRedSec",
+            "clearMs",
+            "startMs",
+            "nearM"
+          ],
+          "additionalProperties": false,
+          "description": "how the lights of a crossing share the time; all cycles are as long as two phases, or a multiple of that"
+        },
+        "far": {
+          "type": "object",
+          "properties": {
+            "minM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "at least this far past the stop line, m"
+            },
+            "maxM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "and no further, m"
+            },
+            "asideDeg": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 60,
+              "description": "its lamps are no further than this to the side of where a waiting driver looks, degrees"
+            },
+            "offRoadM": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "description": "the post stands this far off every road, m: the first that has room"
+            },
+            "nextM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "none where the next crossing with lights ahead is nearer than this, middle to middle, m: it would be taken for its light"
+            },
+            "nextCos": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "a crossing counts as ahead within this angle of the way the driver looks (its cosine)"
+            },
+            "clearM": {
+              "type": "number",
+              "minimum": 0,
+              "description": "free ground between it and any other post or a crosswalk, m"
+            },
+            "markerM": {
+              "type": "number",
+              "minimum": 0,
+              "description": "and around the places of missions, m"
+            },
+            "walkM": {
+              "type": "number",
+              "minimum": 0,
+              "description": "and beside the paths people walk, m"
+            }
+          },
+          "required": [
+            "minM",
+            "maxM",
+            "asideDeg",
+            "offRoadM",
+            "nextM",
+            "nextCos",
+            "clearM",
+            "markerM",
+            "walkM"
+          ],
+          "additionalProperties": false,
+          "description": "the second light of a road, across the crossing"
+        },
+        "react": {
+          "type": "object",
+          "properties": {
+            "checkSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "every crossing looks round this often, s"
+            },
+            "standingMs": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "a car slower than this stands, m/s"
+            },
+            "queueM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "and waits at the light if it is no further than this before the stop line, m"
+            },
+            "waitSec": {
+              "type": "number",
+              "minimum": 0,
+              "description": "one that has waited this long gets green sooner, s"
+            },
+            "gapSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "if nobody who has green would be at the stop line within this, s"
+            },
+            "gainSec": {
+              "type": "number",
+              "minimum": 0,
+              "description": "and only if it saves them at least this, s"
+            }
+          },
+          "required": [
+            "checkSec",
+            "standingMs",
+            "queueM",
+            "waitSec",
+            "gapSec",
+            "gainSec"
+          ],
+          "additionalProperties": false,
+          "description": "green sooner for cars that wait while nobody comes the other way; the plan then goes on where it would have been"
+        },
+        "onCall": {
+          "type": "object",
+          "properties": {
+            "police": {
+              "type": "boolean",
+              "description": "whether the police in a chase are on call; if not, they change no light"
+            },
+            "minMs": {
+              "type": "number",
+              "minimum": 0,
+              "description": "only for one at least this fast, m/s"
+            },
+            "aheadSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "their road turns green this long before they are at the stop line, s"
+            },
+            "leastGreenSec": {
+              "type": "number",
+              "minimum": 0,
+              "description": "the green of the others lasts at least this long, s"
+            },
+            "holdSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "of two who come from different sides the first has it for this long, s"
+            }
+          },
+          "required": [
+            "police",
+            "minMs",
+            "aheadSec",
+            "leastGreenSec",
+            "holdSec"
+          ],
+          "additionalProperties": false,
+          "description": "green for those on a call, before they get to the light"
+        },
+        "drawn": {
+          "type": "object",
+          "properties": {
+            "wholeM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "lights this near the camera are drawn whole, m"
+            },
+            "lampM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "further off only the lamp over the road, up to this, m; past it nothing"
+            },
+            "againM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "they are picked again once the camera has moved this far, m"
+            }
+          },
+          "required": [
+            "wholeM",
+            "lampM",
+            "againM"
+          ],
+          "additionalProperties": false,
+          "description": "how far off the lights are drawn"
         }
       },
       "required": [
         "greenSec",
         "amberSec",
-        "allRedSec"
+        "allRedSec",
+        "plan",
+        "far",
+        "react",
+        "onCall",
+        "drawn"
       ],
       "additionalProperties": false,
       "description": "traffic lights"
@@ -48,15 +283,41 @@
     "makeWay": {
       "type": "object",
       "properties": {
-        "honkM": {
+        "minSpeedMs": {
           "type": "number",
           "exclusiveMinimum": 0,
-          "description": "drivers this near who hear the player honk pull over, m"
+          "description": "without a honk only for a player at least this fast, m/s"
+        },
+        "closingMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "and faster than them by this, m/s"
+        },
+        "overlapM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "in the way are only cars the player would touch or miss by less than this, m"
+        },
+        "centerM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "a player no further to one side than this is straight behind: they go right, else left, m"
         },
         "forSec": {
           "type": "number",
           "exclusiveMinimum": 0,
-          "description": "for this long, s"
+          "description": "aside for this long, s, and until the player is past"
+        },
+        "pace": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "once aside, at this share of their usual pace"
+        },
+        "backMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "back to their lane at up to this, m/s"
         },
         "againSec": {
           "type": "number",
@@ -80,15 +341,137 @@
         }
       },
       "required": [
-        "honkM",
+        "minSpeedMs",
+        "closingMs",
+        "overlapM",
+        "centerM",
         "forSec",
+        "pace",
+        "backMs",
         "againSec",
         "curbM",
         "maxShiftM",
         "peopleM"
       ],
       "additionalProperties": false,
-      "description": "pulling over for the player"
+      "description": "pulling over for the player; how soon is under `makeWay` of the difficulty"
+    },
+    "lanes": {
+      "type": "object",
+      "properties": {
+        "turnRad": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "a way on that bends by less than this goes straight on and may be taken from either lane of a one-way road, rad"
+        },
+        "changeM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "drivers get over to the lane for their turn no later than this far before the line where cars stop, m; after that they go on by a way their own lane leads to"
+        },
+        "sidePerM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "description": "and by so much to the side for each meter they drive, m"
+        },
+        "gapM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "only if nobody in that lane is within this of their bumpers, m,"
+        },
+        "closingSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "or would be after this long, s"
+        },
+        "sideM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "nor within this of their side once they are there, m"
+        },
+        "oncomingM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "where the left lane of a one-way road is this near to the lane of a road the other way, middle to middle, drivers keep to the right one, m"
+        },
+        "leftM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "and get over for a left turn there only from this far before the line where cars stop, m"
+        },
+        "metMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "a long vehicle waits before a right turn into a two-way road for whoever comes toward it there at this speed or more, m/s,"
+        },
+        "metM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "this near the junction, m,"
+        },
+        "metSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "or as near as they drive in this long, s,"
+        },
+        "metSideM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "up to this far on their side of the middle, m"
+        }
+      },
+      "required": [
+        "turnRad",
+        "changeM",
+        "sidePerM",
+        "gapM",
+        "closingSec",
+        "sideM",
+        "oncomingM",
+        "leftM",
+        "metMs",
+        "metM",
+        "metSec",
+        "metSideM"
+      ],
+      "additionalProperties": false,
+      "description": "which lane of a one-way road a turn is taken from: right turns from the right one, left turns from the left one"
+    },
+    "think": {
+      "type": "object",
+      "properties": {
+        "eachStepM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "nearer to the player than this, m, they think every step"
+        },
+        "midEvery": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4,
+          "description": "further off, every so many steps"
+        },
+        "farM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "from here on, m, even less often"
+        },
+        "farEvery": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8,
+          "description": "namely every so many steps"
+        }
+      },
+      "required": [
+        "eachStepM",
+        "midEvery",
+        "farM",
+        "farEvery"
+      ],
+      "additionalProperties": false,
+      "description": "how often drivers in traffic think; one who was hit or honked at does at once"
     },
     "jam": {
       "type": "object",
@@ -149,6 +532,421 @@
       ],
       "additionalProperties": false,
       "description": "when drivers honk"
+    },
+    "exits": {
+      "type": "object",
+      "properties": {
+        "gate": {
+          "type": "boolean",
+          "description": "the barrier across a road out of town lifts for traffic, which drives on out of sight; false: it stays shut, and cars wait there until nobody sees them"
+        },
+        "unseenM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "a driver nobody sees at the end of such a road comes back in by another at once, if the player is at least this far off, m"
+        },
+        "gateMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "how fast they drive through the gate, m/s"
+        },
+        "outM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 270,
+          "description": "this far past the edge they are taken out, seen or not, m (the road is drawn 280 m on)"
+        },
+        "raisedOutM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 195,
+          "description": "and on a raised road, m (drawn 200 m on)"
+        },
+        "downGrade": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 0.2,
+          "description": "how steeply a low raised road comes down to the ground past the edge, m per m: before it meets another road out of town"
+        },
+        "openM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "the gate lifts for a car within this of it on its way out, m"
+        },
+        "openSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "which takes so long, s"
+        },
+        "liftDeg": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 90,
+          "description": "how far it lifts, degrees"
+        },
+        "armAtM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "how high its arms are while it is shut, m,"
+        },
+        "armHighM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "how high each arm is from edge to edge, m,"
+        },
+        "armThickM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "and how thick, m"
+        }
+      },
+      "required": [
+        "gate",
+        "unseenM",
+        "gateMs",
+        "outM",
+        "raisedOutM",
+        "downGrade",
+        "openM",
+        "openSec",
+        "liftDeg",
+        "armAtM",
+        "armHighM",
+        "armThickM"
+      ],
+      "additionalProperties": false,
+      "description": "roads out of town"
+    },
+    "trips": {
+      "type": "object",
+      "properties": {
+        "places": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60,
+          "description": "junctions in town that drivers go to, spread over the city"
+        },
+        "exits": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 60,
+          "description": "and roads out of town"
+        },
+        "perStep": {
+          "type": "integer",
+          "minimum": 50,
+          "maximum": 9007199254740991,
+          "description": "junctions looked at per step while the distances are worked out, after a city has loaded"
+        },
+        "choices": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10,
+          "description": "of so many places a driver takes the one whose way there leads nearest past the player"
+        },
+        "leastM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "nowhere nearer than this by road, m"
+        },
+        "arriveM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "there once this near by road, m"
+        },
+        "detourCost": {
+          "type": "number",
+          "minimum": 0,
+          "description": "what each metre further than the shortest way counts against a way on at a junction (see `routing` in the traffic profiles)"
+        },
+        "mostDetourM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "detours longer than this count no more, m"
+        },
+        "awayM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "a driver this far from the player makes another plan, m"
+        },
+        "pastM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "unless the way there leads within this of the player, m"
+        }
+      },
+      "required": [
+        "places",
+        "exits",
+        "perStep",
+        "choices",
+        "leastM",
+        "arriveM",
+        "detourCost",
+        "mostDetourM",
+        "awayM",
+        "pastM"
+      ],
+      "additionalProperties": false,
+      "description": "where drivers go"
+    },
+    "moving": {
+      "type": "object",
+      "properties": {
+        "morning": {
+          "type": "number",
+          "minimum": 0
+        },
+        "noon": {
+          "type": "number",
+          "minimum": 0
+        },
+        "evening": {
+          "type": "number",
+          "minimum": 0
+        },
+        "night": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "morning",
+        "noon",
+        "evening",
+        "night"
+      ],
+      "additionalProperties": false,
+      "description": "moving cars by time of day, times the usual number; 1 is the usual, and there are never more than the level has. Each difficulty has a factor of its own on top (`cars.moving`)"
+    },
+    "parked": {
+      "type": "object",
+      "properties": {
+        "share": {
+          "type": "object",
+          "properties": {
+            "morning": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "noon": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "evening": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "night": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          },
+          "required": [
+            "morning",
+            "noon",
+            "evening",
+            "night"
+          ],
+          "additionalProperties": false,
+          "description": "how full the curbs are by time of day: 0 is an empty curb, 1 every place taken. A higher number keeps the places of a lower one and adds more. Each difficulty has a factor of its own on top (`cars.parked`)"
+        },
+        "cars": {
+          "type": "object",
+          "properties": {
+            "morning": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 80
+            },
+            "noon": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 80
+            },
+            "evening": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 80
+            },
+            "night": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 80
+            }
+          },
+          "required": [
+            "morning",
+            "noon",
+            "evening",
+            "night"
+          ],
+          "additionalProperties": false,
+          "description": "and at most so many parked cars around the player at once, by time of day; with a higher share this has to go up as well. Fewer with less traffic and on a slow device"
+        },
+        "spacingM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "from one place to the next, m"
+        },
+        "curbM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "from the middle of a parked car to the curb, m"
+        },
+        "freeM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "at least this much of the street stays free beside them, m: a narrow one has them on one side or not at all"
+        },
+        "junctionM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "none within this of where cars wait at a junction, m"
+        },
+        "missionM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "nor of a start, checkpoint or other place of a mission, m"
+        },
+        "startM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "nor this near the start of one, where cars set off side by side, m"
+        },
+        "mostLengthM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "longer vehicles never park there, m"
+        },
+        "fillM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "they stand within this of the player, m"
+        },
+        "ahead": {
+          "type": "object",
+          "properties": {
+            "wideM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "places this near the line the player drives along, m, ..."
+            },
+            "counts": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 1,
+              "description": "... count as this share of how far off they are, so that the street ahead fills up beyond the haze"
+            }
+          },
+          "required": [
+            "wideM",
+            "counts"
+          ],
+          "additionalProperties": false
+        },
+        "dropM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "and are gone, unseen, beyond this, m"
+        },
+        "alarmSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "one that was hit flashes its lights for this long, s"
+        },
+        "knockedM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "moved further than this from its place it has been hit, m"
+        },
+        "leave": {
+          "type": "object",
+          "properties": {
+            "everySec": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                }
+              ],
+              "items": false,
+              "minItems": 2,
+              "maxItems": 2,
+              "description": "one drives off about this often, s"
+            },
+            "signalSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "after signaling for this long, s"
+            },
+            "playerM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "never with the player nearer than this, m"
+            },
+            "withinM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "nor further than this, m"
+            },
+            "policeM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "nor with a police car after somebody within this, m"
+            },
+            "behindM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "and only with nobody this far behind in the lane, m"
+            },
+            "aheadM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "or ahead at the curb, m"
+            }
+          },
+          "required": [
+            "everySec",
+            "signalSec",
+            "playerM",
+            "withinM",
+            "policeM",
+            "behindM",
+            "aheadM"
+          ],
+          "additionalProperties": false,
+          "description": "cars that pull out"
+        }
+      },
+      "required": [
+        "share",
+        "cars",
+        "spacingM",
+        "curbM",
+        "freeM",
+        "junctionM",
+        "missionM",
+        "startM",
+        "mostLengthM",
+        "fillM",
+        "ahead",
+        "dropM",
+        "alarmSec",
+        "knockedM",
+        "leave"
+      ],
+      "additionalProperties": false,
+      "description": "cars at the curb"
     }
   },
   "required": [
@@ -157,8 +955,14 @@
     "id",
     "signals",
     "makeWay",
+    "lanes",
+    "think",
     "jam",
-    "horn"
+    "horn",
+    "exits",
+    "trips",
+    "moving",
+    "parked"
   ],
   "additionalProperties": false,
   "title": "metro-rush/street-rules"

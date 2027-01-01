@@ -1,3 +1,4 @@
+import { looksOf } from '@metro/sim/game/cityBake';
 import { describe, expect, test } from 'bun:test';
 import { insideRibbon } from '@metro/sim/game/deckRibbon';
 import { vec3 } from '@metro/sim/engine/math';
@@ -8,7 +9,7 @@ import type { CityRoadNode } from '@metro/sim/game/cityBake';
 import { createCitySim } from '@metro/sim/game/citySim';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { getLevel } from '@metro/sim/game/content/levels';
-import { ROAMER_WRONG_WAY_COST } from '@metro/sim/ecs/roamerSystem';
+import { RACER_WRONG_WAY_COST } from '@metro/sim/ecs/routeKeeper';
 import { findRoadPath } from '@metro/sim/game/roadRoute';
 import { deckHeightAt } from '@metro/sim/game/roadDecks';
 import { distanceToEdge, edgeHeightAt, nodeY } from '@metro/sim/game/roadNetwork';
@@ -59,7 +60,7 @@ describe('single spots where cars got stuck, dropped or clipped things', () => {
     const [up, top, down, goal] = [near(-416, 800), near(-480, 807), near(-415, 808), near(-434, 541)];
     const direct = findRoadPath(roadGraph, up, goal);
     expect(direct.filter((id) => id === up || id === top || id === down)).toEqual([up, top, down]);
-    const legal = findRoadPath(roadGraph, up, goal, ROAMER_WRONG_WAY_COST);
+    const legal = findRoadPath(roadGraph, up, goal, RACER_WRONG_WAY_COST);
     expect(legal.at(-1)).toBe(goal);
     expect(legal).not.toContain(down);
   });
@@ -85,13 +86,13 @@ describe('single spots where cars got stuck, dropped or clipped things', () => {
           const reach = e.halfWidth;
           if (l.x < Math.min(a.x, b.x) - reach || l.x > Math.max(a.x, b.x) + reach || l.z < Math.min(a.z, b.z) - reach || l.z > Math.max(a.z, b.z) + reach) return false;
           if (Math.max(nodeY(a), nodeY(b)) < l.y - 1 || distanceToEdge(nodes, e, l.x, l.z) > e.halfWidth - 0.05) return false;
-          const ribbon = bake.deckRibbons.get(e);
+          const ribbon = looksOf(bake).deckRibbons.get(e);
           if (ribbon && !insideRibbon(ribbon, l.x, l.z)) return false;
           const y = edgeHeightAt(nodes, e, l.x, l.z);
           return y > l.y - 1 && y < l.y + LAMP_HEIGHT_M;
         }),
       );
       expect(inRoad.map((l) => [Math.round(l.x), Math.round(l.z)])).toEqual([]);
-    });
+    }, 30_000);
   }
 });

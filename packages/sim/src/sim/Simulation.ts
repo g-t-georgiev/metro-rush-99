@@ -1,8 +1,13 @@
+import type { Steps } from '../engine/steps';
 import { runKey } from '../game/mission/stages';
-import { createRng, type ContentCatalog, type Level, type Theme } from '@metro/content';
+import { createRng, type ContentCatalog, type Level, type Theme, type TimeOfDay } from '@metro/content';
 import { ECSWorld, EntityId } from '@metro/shared';
 import { keepPedestriansOutOfWalls, PedestrianAISystem, RivalRaceSystem, TailTargetSystem, TrafficAISystem } from '../ecs/aiSystems';
+import { PedestrianClearSystem } from '../ecs/pedestrians/pedestrianClearSystem';
+import { beaconFlashes } from '../ecs/police/beacon';
 import { PolicePursuitSystem } from '../ecs/police/policePursuitSystem';
+import { ParkedCarSystem } from '../ecs/traffic/parkedCarSystem';
+import { SignalControlSystem } from '../ecs/traffic/signalControlSystem';
 import {
   AgentLocomotionSystem,
   AgentPlayerCollisionSystem,
@@ -12,38 +17,45 @@ import {
 import { PoliceBustSystem } from '../ecs/policeBustSystem';
 import { FreeRoamSystem } from '../ecs/freeRoamSystem';
 import { PoliceRecoverySystem } from '../ecs/policeRecoverySystem';
+import { PoliceReserveSystem } from '../ecs/police/policeReserveSystem';
+import { parkBehindStart } from '../ecs/police/startLine';
 import { RoamerChallengeCandidate, RoamerChallengeState, RoamerDirectorSystem, RoamerTelemetrySummary } from '../ecs/roamerSystem';
 import {
   ActiveComponent,
+  HelicopterComponent,
   KinematicBodyComponent,
+  ParkedCarComponent,
   PlayerVehicleComponent,
+  SlipstreamComponent,
   PoliceBrainComponent,
   RivalBrainComponent,
   RoamerBrainComponent,
-  RouteFollowerComponent,
-  SteeringComponent,
   TailTargetComponent,
   TrafficBrainComponent,
   TransformComponent,
   VehicleInputComponent,
 } from '../ecs/components';
 import { AgentCrashEvent } from '../ecs/events';
-import { CityResource, MissionResource } from '../ecs/resources';
+import { CityResource, MissionResource, SignalDemandResource } from '../ecs/resources';
 import { MissionSystem, PropSimulationSystem, VehiclePhysicsSystem } from '../ecs/simSystems';
 import type { DriveInputs } from '../engine/input/types';
 import { clamp, quat, Quat, vec3, Vec3 } from '../engine/math';
+import { SlipstreamSystem } from '../ecs/slipstreamSystem';
 import { RaycastVehicle } from '../engine/physics';
 import { pickBustSpot } from '../game/bustSpot';
 import { bakeLevel, type CityBake } from '../game/cityBake';
 import { CitySim, createCitySim } from '../game/citySim';
 import { resolvePopulation, ResolvedPopulation } from '../game/content/population';
+import { STREET_RULES } from '../game/content/streetRules';
 import { difficultyLevel } from '../game/content/difficulty';
-import { closesStreets, goalOf, stepOf } from '../game/mission/blocks';
-import { DEFAULT_ESCAPE_COPS, DifficultyTier, MissionDefinition, MissionManager, missionsFromLevel } from '../game/missions';
+import { closesStreets, goalOf, noTraffic, stepOf } from '../game/mission/blocks';
+import { layCones } from '../game/slalomCones';
+import type { RaceSetup } from '../game/raceSetup';
+import { DifficultyTier, MissionDefinition, MissionManager, missionsFromLevel } from '../game/missions';
 import { resetGateProgress } from '../game/raceGates';
-import { nearestRoadNode } from '../game/roadRoute';
+import { missionPlaces } from '../game/curbSpots';
 import { AgentDresser, EntityFactory } from '../game/prefabs';
-import type { BubbleTimeOfDay, VelocityCameraFrustum } from '../game/trafficBubble';
+import type { VelocityCameraFrustum } from '../game/trafficBubble';
 import { findVehicleSpec, getVehicleArchetype, VehicleArchetypeId, VehicleArchetypeSpec } from '../game/vehicles';
 import { CarPose, PlayerCar } from './playerCar';
 import {
@@ -53,6 +65,8 @@ import {
   ReplayCarRosterEntry,
   ReplayCarSampleInput,
 } from './raceReplay';
+import { crossingPlans } from './replaySignals';
+import type { SignalPlan } from '../game/trafficRules';
 import { DEFAULT_REWIND_DURATION_SEC, RewindRingBuffer } from './rewindBuffer';
 
 /** A correction moving the car further than this is shown as the jump it is. */
@@ -105,10 +119,12 @@ export class Simulation {
   public readonly playerEntity: EntityId;
 
   public readonly traffic: TrafficAISystem;
+  /** Cars at the curb. */
+  private readonly parked: ParkedCarSystem;
   public readonly police: PolicePursuitSystem;
   /** "Busted"; its `enabled` says whether the rule is on at all. */
   public readonly bust: PoliceBustSystem;
-  private readonly recovery: PoliceRecoverySystem;
+  public readonly recovery: PoliceRecoverySystem;
   private readonly freeRoam = new FreeRoamSystem();
   public readonly rivals: RivalRaceSystem;
   public readonly roamers: RoamerDirectorSystem;
@@ -132,7 +148,12 @@ export class Simulation {
   private readonly levelId: string;
   private readonly input: VehicleInputComponent;
   private readonly agentPlayerCollisions = new AgentPlayerCollisionSystem();
+  /** The pull behind the car ahead, for everybody who races. */
+  public readonly slipstream = new SlipstreamSystem();
   private readonly vehiclePhysics = new VehiclePhysicsSystem();
+  /** The plan of every signaled crossing, always in the same order. */
+  public readonly crossingPlans: SignalPlan[];
+  private readonly signals = new SignalControlSystem(DEFAULT_REWIND_DURATION_SEC);
 
   private readonly replaySlotEntities: Array<EntityId | null> = [];
   private readonly replayEntityToSlot = new Map<EntityId, number>();
@@ -186,6 +207,7 @@ export class Simulation {
     const { level, catalog } = options;
     this.levelId = level.id;
     this.city = createCitySim(options.bake ?? bakeLevel(level, catalog));
+    this.crossingPlans = crossingPlans(this.city.roadGraph);
     this.missions = new MissionManager(missionsFromLevel(level), this.city.roadGraph);
     const first = this.missions.getCurrentMission();
     this.city.setCircuitMode(closesStreets(first));
@@ -196,7 +218,8 @@ export class Simulation {
 
     this.ecs
       .setResource(CityResource, new CityResource(this.city))
-      .setResource(MissionResource, new MissionResource(this.missions));
+      .setResource(MissionResource, new MissionResource(this.missions))
+      .setResource(SignalDemandResource, new SignalDemandResource(this.signals.demand));
 
     // The player's car.
     this.playerEntity = this.ecs.createEntity();
@@ -204,7 +227,8 @@ export class Simulation {
     this.ecs
       .addComponent(this.playerEntity, TransformComponent, new TransformComponent())
       .addComponent(this.playerEntity, VehicleInputComponent, this.input)
-      .addComponent(this.playerEntity, PlayerVehicleComponent, new PlayerVehicleComponent(this.vehicle));
+      .addComponent(this.playerEntity, PlayerVehicleComponent, new PlayerVehicleComponent(this.vehicle))
+      .addComponent(this.playerEntity, SlipstreamComponent, new SlipstreamComponent('player'));
     this.showPlayerWhereItIs();
 
     // AI traffic, police, rivals and pedestrians.
@@ -214,29 +238,36 @@ export class Simulation {
     keepPedestriansOutOfWalls(this.ecs, this.city);
 
     this.traffic = new TrafficAISystem();
+    this.parked = new ParkedCarSystem(this.traffic, missionPlaces(level, STREET_RULES.parked));
     this.police = new PolicePursuitSystem();
     this.police.random = createRng(options.level.seed);
     this.bust = new PoliceBustSystem(this.police);
     this.recovery = new PoliceRecoverySystem(this.police);
     this.rivals = new RivalRaceSystem();
+    this.rivals.random = createRng(options.level.seed);
     this.roamers = new RoamerDirectorSystem();
     this.roamers.dresser = agentDresser;
     this.roamers.onPrefetchVehicle = options.onPrefetchVehicle ?? null;
     this.pedestrians = new PedestrianAISystem();
     this.ecs
+      .addFixedSystem(this.slipstream)
       .addFixedSystem(this.vehiclePhysics)
       .addFixedSystem(new PropSimulationSystem())
       .addFixedSystem(this.traffic)
+      .addFixedSystem(this.parked)
       .addFixedSystem(this.recovery)
+      .addFixedSystem(new PoliceReserveSystem(this.police))
       .addFixedSystem(this.police)
       .addFixedSystem(this.rivals)
       .addFixedSystem(this.roamers)
       .addFixedSystem(new TailTargetSystem())
+      .addFixedSystem(this.signals)
       .addFixedSystem(this.pedestrians)
       .addFixedSystem(new AgentLocomotionSystem())
       .addFixedSystem(new AgentTrafficCollisionSystem())
       .addFixedSystem(new AgentStaticCollisionSystem())
       .addFixedSystem(this.agentPlayerCollisions)
+      .addFixedSystem(new PedestrianClearSystem())
       .addFixedSystem(new MissionSystem())
       .addFixedSystem(this.freeRoam)
       .addFixedSystem(this.bust);
@@ -247,13 +278,15 @@ export class Simulation {
   }
 
   /** Syncs camera frustum, time of day, and performance budget into the traffic & roamer bubble directors. */
-  public setBubbleView(frustum: VelocityCameraFrustum | null, timeOfDay: BubbleTimeOfDay, frameBudgetScale: number): void {
+  public setBubbleView(frustum: VelocityCameraFrustum | null, timeOfDay: TimeOfDay, frameBudgetScale: number): void {
     this.traffic.frustum = frustum;
     this.traffic.timeOfDay = timeOfDay;
     this.traffic.frameBudgetScale = frameBudgetScale;
     this.roamers.frustum = frustum;
     this.police.frustum = frustum;
-    this.pedestrians.frustum = frustum;
+    this.rivals.recovery.frustum = frustum;
+    this.pedestrians.around.frustum = frustum;
+    this.pedestrians.around.timeOfDay = timeOfDay;
     this.roamers.frameBudgetScale = frameBudgetScale;
   }
 
@@ -302,7 +335,8 @@ export class Simulation {
   /**
    * Whether AI traffic, police and pedestrians push the player's car about.
    * Off when the server owns the car's physics: it has no traffic, so a bump
-   * here would only be undone by its next correction.
+   * here would only be undone by its next correction. The pull behind other
+   * cars goes with it, and so do traffic lights that react.
    */
   public get agentCollisions(): boolean {
     return this.agentPlayerCollisions.enabled;
@@ -310,6 +344,10 @@ export class Simulation {
 
   public set agentCollisions(on: boolean) {
     this.agentPlayerCollisions.enabled = on;
+    this.slipstream.playerToo = on;
+    this.parked.allowed = on;
+    this.signals.allowed = on;
+    if (!on) this.parked.startAfresh(this.ecs);
   }
 
   /**
@@ -428,6 +466,7 @@ export class Simulation {
   }
 
   public stepRewind(dt: number, speedMultiplier = 2.5): boolean {
+    this.slipstream.rest(this.ecs);
     return this.rewind.stepRewind(this, dt, speedMultiplier);
   }
 
@@ -444,6 +483,7 @@ export class Simulation {
     this.car.loadState({ sinkTimer: 0, sinkAt: { x: 0, y: 0, z: 0 } });
     if (repair) this.vehicle.repairAll();
     this.vehicle.settleToGroundHeight(x, z, yawRad, this.city.groundHeightAt, hintY);
+    this.parked.startAfresh(this.ecs);
     this.showPlayerWhereItIs();
     this.prevReplayGear = null;
   }
@@ -459,12 +499,19 @@ export class Simulation {
 
   public resetVehicle(): void {
     this.car.teleport(this.missions.getCurrentMission().spawn);
+    this.parked.startAfresh(this.ecs);
     this.showPlayerWhereItIs();
     this.prevReplayGear = null;
   }
 
-  public startMission(id: string): MissionDefinition {
-    return this.applyMissionStart(this.missions.startMissionById(id, this.vehicle.propsSmashed));
+  /** Works out the city's races ahead, so that none has to at its start. */
+  public prepareRaces(): Steps<void> {
+    return this.rivals.lines.prepare(this.city, this.missions.list());
+  }
+
+  /** `setup`: a race as the player wants it; left out, the standard one. */
+  public startMission(id: string, setup?: RaceSetup): MissionDefinition {
+    return this.applyMissionStart(this.missions.startMissionById(id, this.vehicle.propsSmashed, setup));
   }
 
   /** Gives up the event being driven, or puts its result away: free roam from where the car is. */
@@ -494,10 +541,13 @@ export class Simulation {
     this.bust.clear();
     this.recovery.comeFromAround(0);
     this.police.standDown(0);
-    // Things already smashed never count twice.
-    if (stepOf(m)?.scene.freshProps) this.resetArenaProps();
+    // Things already smashed never count twice: whoever has to smash some finds them whole.
+    if (stepOf(m)?.scene.freshProps || m.smallGoals?.some((g) => g.type === 'smash')) this.resetArenaProps();
     this.city.setCircuitMode(closesStreets(m));
+    layCones(this.city, m, this.missions.laterSteps);
+    if (noTraffic(m)) for (const id of this.ecs.query(TrafficBrainComponent, ActiveComponent)) this.ecs.requireComponent(id, ActiveComponent).active = false;
     this.car.teleport(m.spawn);
+    this.parked.startAfresh(this.ecs);
     this.showPlayerWhereItIs();
     this.vehicle.cleanShifts = 0;
     this.vehicle.overRevEvents = 0;
@@ -523,18 +573,12 @@ export class Simulation {
     this.bust.clear();
     if (m.hasRivals) this.resetRivalsForMission();
     this.resetTailTargets(m);
-    const escape = goalOf(m, 'lose-police');
-    this.police.escape = escape ? { copCount: this.escapeCops(escape.cops), started: false, toldSec: this.police.tuning.escape.onRoad.toldSec } : null;
-    this.recovery.comeFromAround(escape ? this.police.escape!.copCount : 0);
+    this.recovery.comeFromAround(this.police.control.events.planEscape(this.ecs, goalOf(m, 'lose-police'), true).length);
     // A finished step is behind them: no rewinding into it.
     this.rewind.clear();
     this.rewind.recordIfDue(this, true);
     this.restartReplaySession();
     this.rivals.prepare(this.city, this.missions);
-  }
-
-  private escapeCops(wanted = DEFAULT_ESCAPE_COPS): number {
-    return Math.min(this.ecs.query(PoliceBrainComponent, RouteFollowerComponent, KinematicBodyComponent, SteeringComponent).length, wanted);
   }
 
   /** Starts a fresh bit-packed race replay session anchored to the active player + nearby AI cars. */
@@ -573,7 +617,7 @@ export class Simulation {
     for (let i = 0; i < rivals.length && roster.length < MAX_REPLAY_CARS; i++) {
       const id = rivals[i];
       const r = this.ecs.requireComponent(id, RivalBrainComponent);
-      if (!r.racesIn(m.carClass)) continue;
+      if (!r.racesIn(m.carClass, m.setup?.opponents)) continue;
       const kin = this.ecs.requireComponent(id, KinematicBodyComponent);
       const vId = kin.vehicle?.config.archetypeId ?? 'kestrel_gt';
       const spec = findVehicleSpec(vId) ?? playerSpec;
@@ -609,6 +653,8 @@ export class Simulation {
     const traffic = this.ecs.query(TrafficBrainComponent, KinematicBodyComponent);
     for (let i = 0; i < traffic.length && roster.length < MAX_REPLAY_CARS; i++) {
       const id = traffic[i];
+      // Those have a list of their own.
+      if (this.ecs.hasComponent(id, ParkedCarComponent)) continue;
       const tb = this.ecs.requireComponent(id, TrafficBrainComponent);
       const spec = findVehicleSpec(tb.archetypeId);
       addEntitySlot(
@@ -853,16 +899,23 @@ export class Simulation {
   private recordReplayWrecks(): void {
     this.replaySlotEntities.forEach((eid, slot) => {
       if (eid === null || !this.ecs.hasEntity(eid)) return;
-      const wrecked = this.ecs.getComponent(eid, PoliceBrainComponent)?.wrecked ?? false;
+      const wrecked = slot === 0 ? this.vehicle.disabledTimer > 0 : (this.ecs.getComponent(eid, PoliceBrainComponent)?.wrecked ?? false);
       if (wrecked === this.replayWrecks.has(slot)) return;
       if (wrecked) this.replayWrecks.add(slot);
       else this.replayWrecks.delete(slot);
-      const { x, y, z } = this.ecs.requireComponent(eid, KinematicBodyComponent).body.position;
+      const { x, y, z } = slot === 0 ? this.vehicle.position : this.ecs.requireComponent(eid, KinematicBodyComponent).body.position;
       this.raceReplay.recordEvent(this.elapsedTime, wrecked ? 'wrecked' : 'repaired', slot, x, y, z);
     });
   }
 
   private captureReplayFrame(): void {
+    this.raceReplay.recordSignals(this.elapsedTime, this.crossingPlans);
+    this.raceReplay.recordPeople(this.elapsedTime, this.ecs, this.vehicle.position);
+    for (const id of this.ecs.query(HelicopterComponent)) this.raceReplay.recordHelicopter(this.elapsedTime, this.ecs.requireComponent(id, HelicopterComponent));
+    let parked = 0;
+    for (const id of this.ecs.query(ParkedCarComponent, KinematicBodyComponent)) {
+      this.raceReplay.recordParkedCar(this.elapsedTime, parked++, this.ecs.requireComponent(id, KinematicBodyComponent).body, this.ecs.getComponent(id, ActiveComponent)?.active !== false, !this.ecs.requireComponent(id, ParkedCarComponent).empty);
+    }
     this.replaySamplesActive.length = 0;
     const inp = this.input.inputs;
     const v = this.vehicle;
@@ -914,6 +967,8 @@ export class Simulation {
       if (this.ecs.getComponent(eid, ActiveComponent)?.active === false) continue;
       const kin = this.ecs.getComponent(eid, KinematicBodyComponent);
       if (!kin) continue;
+      const cop = this.ecs.getComponent(eid, PoliceBrainComponent);
+      sample.beaconOn = cop !== undefined && beaconFlashes(cop);
 
       if (kin.vehicle) {
         const kv = kin.vehicle;
@@ -1015,50 +1070,11 @@ export class Simulation {
    * mission calls off every chase.
    */
   private setUpEscape(m: MissionDefinition): void {
-    const cops = this.ecs.query(PoliceBrainComponent, RouteFollowerComponent, KinematicBodyComponent, SteeringComponent);
-    for (let i = 0; i < cops.length; i++) {
-      const p = this.ecs.requireComponent(cops[i], PoliceBrainComponent);
-      p.chasing = false;
-      p.heatTimer = 0;
-      p.searchTimer = 0;
-      p.offRoute = true;
-      p.roadblock = false;
-      p.route.length = 0;
-      if (p.wrecked) {
-        p.wrecked = false;
-        this.ecs.requireComponent(cops[i], KinematicBodyComponent).vehicle?.repairAll();
-      }
-    }
+    const { events } = this.police.control;
+    events.clear(this.ecs);
     this.police.roadblock = null;
     this.city.roadBarriers.clear();
-    const escape = goalOf(m, 'lose-police');
-    if (!escape) {
-      this.police.escape = null;
-      return;
-    }
-    const copCount = this.escapeCops(escape.cops);
-    this.police.escape = { copCount, started: false, toldSec: 0 };
-    const fwdX = -Math.sin(m.spawn.yawRad);
-    const fwdZ = -Math.cos(m.spawn.yawRad);
-    const rightX = Math.cos(m.spawn.yawRad);
-    const rightZ = -Math.sin(m.spawn.yawRad);
-    for (let i = 0; i < copCount; i++) {
-      const body = this.ecs.requireComponent(cops[i], KinematicBodyComponent).body;
-      const side = (i % 2 === 0 ? -1 : 1) * 3.6;
-      const back = 16 + Math.floor(i / 2) * 8;
-      body.stunTimer = 0;
-      vec3.set(body.velocity, 0, 0, 0);
-      vec3.set(body.position, m.spawn.x + rightX * side - fwdX * back, body.rideHeight ?? 0.65, m.spawn.z + rightZ * side - fwdZ * back);
-      body.headingRad = m.spawn.yawRad;
-      // Patrol picks up from the nearest junction once the chase is over.
-      const route = this.ecs.requireComponent(cops[i], RouteFollowerComponent);
-      const node = nearestRoadNode(this.city.roadGraph, body.position.x, body.position.z);
-      if (node >= 0) {
-        route.currentNodeId = node;
-        route.targetNodeId = node;
-        route.nextNodeId = -1;
-      }
-    }
+    parkBehindStart(this.ecs, this.city, events.planEscape(this.ecs, goalOf(m, 'lose-police')), m.spawn);
   }
 
   public resetArenaProps(): void {
@@ -1071,6 +1087,10 @@ export class Simulation {
     this.missions.difficulty = diff;
     this.police.difficulty = diff;
     this.rivals.difficulty = diff;
+    this.roamers.difficulty = diff;
+    this.traffic.difficulty = diff;
+    this.pedestrians.around.difficulty = diff;
+    this.slipstream.difficulty = diff;
     this.vehicle.difficultyDamageScale = difficultyLevel(diff).damageFactor;
   }
 
@@ -1089,11 +1109,13 @@ export class Simulation {
       const r = this.ecs.requireComponent(rivals[i], RivalBrainComponent);
       // In free roam nobody waits on the grid.
       if (m === this.missions.freeRoam) this.ecs.requireComponent(rivals[i], ActiveComponent).active = false;
-      if (!r.racesIn(m.carClass)) continue;
-      const body = this.ecs.requireComponent(rivals[i], KinematicBodyComponent).body;
+      if (!r.racesIn(m.carClass, m.setup?.opponents)) continue;
+      const kin = this.ecs.requireComponent(rivals[i], KinematicBodyComponent);
+      const { body } = kin;
       resetGateProgress(r);
       r.laneSlotFraction = packLanes[slot % packLanes.length];
       r.clearRoute();
+      kin.reverseSec = kin.wedgedSec = 0;
       body.stunTimer = 0;
       vec3.set(body.velocity, 0, 0, 0);
       const side = (slot % 2 === 0 ? -1 : 1) * 3.8;

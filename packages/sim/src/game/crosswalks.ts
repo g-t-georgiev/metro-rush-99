@@ -1,15 +1,11 @@
 import { PEOPLE_TUNING } from './content/peopleTuning';
 import type { CityRoadNode } from './cityBake';
-import { JunctionLegRoad, MOUTH_TO_CROSSING_M, MOUTH_TO_STOP_M } from './junctions';
+import { CROSSWALK_WIDTH_M, outlinesMeet, JunctionLegRoad, MOUTH_TO_CROSSING_M, MOUTH_TO_STOP_M } from './junctions';
 import { CityRoadEdge, distanceToEdge, edgesNear, fromJunctionFrame, toJunctionFrame } from './roadNetwork';
 import {
-  signalLight,
   SignalAxis,
-  SIGNAL_CYCLE_SEC,
-  signalOffsetSec,
-  SIGNAL_GREEN_SEC,
-  SIGNAL_AMBER_SEC,
-  SIGNAL_ALL_RED_SEC,
+  plannedRedLeft,
+  redSecondsLeft,
   isSignalized,
 } from './trafficRules';
 
@@ -22,7 +18,7 @@ import {
 /** Centre of the crosswalk band, measured from the junction centre (stop line is further out). */
 export const CROSSWALK_OFFSET_M = 13.5;
 /** Width of the band along the road. */
-export const CROSSWALK_WIDTH_M = 3;
+export { CROSSWALK_WIDTH_M };
 /** Where a crossing starts and ends: on the sidewalk, past the 20 m road. */
 export const CURB_M = 12.5;
 /** Pedestrians on a crosswalk walk briskly. */
@@ -56,6 +52,8 @@ export interface CrosswalkSpan {
   b: { x: number; z: number };
   /** The direction the crossed traffic travels: it must be red for people to cross. */
   trafficAxis: SignalAxis;
+  /** Where the junction has a plan: the roads in (`approachKey`) whose traffic drives over it, all of which must be red. */
+  stops?: number[];
 }
 
 /** The crosswalk over the `leg` road of `node` (legs are in the junction's own frame). */
@@ -104,22 +102,15 @@ function crosswalkSpanLocal(leg: JunctionLeg): CrosswalkSpan {
   }
 }
 
-/** Seconds of red left for traffic on `axis` at `node` (0 unless it is red now). */
-export function redSecondsLeft(node: Readonly<CityRoadNode>, axis: SignalAxis, t: number): number {
-  if (!isSignalized(node) || signalLight(node, axis, t) !== 'red') return 0;
-  const half = SIGNAL_GREEN_SEC + SIGNAL_AMBER_SEC + SIGNAL_ALL_RED_SEC;
-  const phase = (((t + signalOffsetSec(node)) % SIGNAL_CYCLE_SEC) + SIGNAL_CYCLE_SEC) % SIGNAL_CYCLE_SEC;
-  const local = axis === 'ns' ? phase : (phase + half) % SIGNAL_CYCLE_SEC;
-  return SIGNAL_CYCLE_SEC - local;
-}
-
 /**
  * May a pedestrian step off the curb now? Only while the crossed traffic has
  * red, and enough of it left to reach the far side at crossing pace.
  */
 export function mayStartCrossing(node: Readonly<CityRoadNode>, span: Readonly<CrosswalkSpan>, t: number): boolean {
   const length = Math.hypot(span.b.x - span.a.x, span.b.z - span.a.z);
-  return redSecondsLeft(node, span.trafficAxis, t) >= length / CROSSING_SPEED;
+  const { signals } = node;
+  const left = signals && span.stops ? Math.min(Infinity, ...span.stops.map((key) => plannedRedLeft(signals, key, t))) : redSecondsLeft(node, span.trafficAxis, t);
+  return left >= length / CROSSING_SPEED;
 }
 
 export interface Crosswalk {
@@ -128,14 +119,10 @@ export interface Crosswalk {
   span: CrosswalkSpan;
   /** Half the width of the road it crosses (missing on a grid of 20 m roads). */
   halfWidth?: number;
-  /** The line cars wait behind, across the lanes that come in; missing where cars only leave. */
-  stopBar?: { a: { x: number; z: number }; b: { x: number; z: number } };
 }
 
 /** The sidewalk starts here, past the road's edge: where people wait to cross. */
-const KERB_M = 2.5;
-/** From a road's mouth to the middle of the painted stop line. */
-const MOUTH_TO_BAR_M = MOUTH_TO_CROSSING_M + 3.2;
+export const KERB_M = 2.5;
 
 /**
  * The crossings of a city whose roads have widths of their own: one straight
@@ -154,7 +141,7 @@ export function roadCrosswalks(
     if (!isSignalized(node)) continue;
     for (const road of roads.get(node.id) ?? []) {
       const mid = road.at(road.mouthM + MOUTH_TO_CROSSING_M);
-      if (!mid || road.lengthM < road.mouthM + MOUTH_TO_STOP_M || road.edge.freeway || (nodes[road.to].y ?? 0) > 0.3) continue;
+      if (!mid || road.noWalk || road.lengthM < road.mouthM + MOUTH_TO_STOP_M || road.edge.freeway || (nodes[road.to].y ?? 0) > 0.3) continue;
       if (isOffRoad(mid.x, mid.z)) continue;
       const half = mid.edge.halfWidth;
       const clear = [-1, -0.5, 0, 0.5, 1].every((t) => {
@@ -171,21 +158,21 @@ export function roadCrosswalks(
       const crossing: Crosswalk = {
         node,
         leg: ns ? (f.z < 0 ? 'n' : 's') : f.x > 0 ? 'e' : 'w',
-        span: { a: point(-side, half + KERB_M), b: point(side, half + KERB_M), trafficAxis: ns ? 'ns' : 'ew' },
+        span: { a: point(-side, half + KERB_M), b: point(side, half + KERB_M), trafficAxis: ns ? 'ns' : 'ew', ...(road.walkStops ? { stops: road.walkStops } : {}) },
         halfWidth: half,
       };
-      const bar = road.at(road.mouthM + MOUTH_TO_BAR_M);
-      const leaves = road.edge.oneWay && road.edge.a === node.id;
-      if (bar && !leaves) {
-        // Cars come in on the left of someone looking out from the junction; on a one-way road, all across.
-        const w = bar.edge.halfWidth - 0.4;
-        const at = (m: number) => ({ x: bar.x + bar.uz * m, z: bar.z - bar.ux * m });
-        crossing.stopBar = { a: at(road.edge.oneWay ? -w : 0.3), b: at(w) };
-      }
       out.push(crossing);
     }
   }
-  return out;
+  return out.filter((c, i) => !out.some((o, k) => k !== i && o.node === c.node && (o.halfWidth! > c.halfWidth! || (o.halfWidth === c.halfWidth && k < i)) && outlinesMeet(crosswalkGround(c), crosswalkGround(o))));
+}
+
+/** The ground a crossing takes up between the curbs. */
+export function crosswalkGround({ span: { a, b }, halfWidth = 10 }: Readonly<Crosswalk>): { x: number; z: number }[] {
+  const len = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+  const [ux, uz] = [(b.x - a.x) / len, (b.z - a.z) / len];
+  const [x, z, w] = [(a.x + b.x) / 2, (a.z + b.z) / 2, CROSSWALK_WIDTH_M / 2];
+  return [[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([s, t]) => ({ x: x + ux * halfWidth * s - uz * w * t, z: z + uz * halfWidth * s + ux * w * t }));
 }
 
 /**

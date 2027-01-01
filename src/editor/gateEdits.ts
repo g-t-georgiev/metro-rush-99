@@ -1,6 +1,8 @@
 import { type Level, missionMarkers, stopsOf } from '@metro/content';
 import type { CityBake } from '@metro/sim/game/cityBake';
-import { missionsFromLevel } from '@metro/sim/game/missions';
+import { type MissionDefinition, missionsFromLevel } from '@metro/sim/game/missions';
+import type { PitGate } from '@metro/sim/game/pits';
+import type { SlalomGate } from '@metro/sim/game/slalom';
 import { RaceGate, raceCourse } from '@metro/sim/game/raceGates';
 import { EditResult, LevelDoc, setEntityField } from './levelEdits';
 
@@ -21,13 +23,28 @@ export interface PlanGate {
 /** Turning a gate by its handle goes in 5° steps. */
 const GATE_SNAP = Math.PI / 36;
 
+type MissionDef = Level['missions'][number];
+
+/** A mission as the game has it; null while a marker it names is missing. */
+function playable(level: Level, def: MissionDef): MissionDefinition | null {
+  const markers = new Set(level.entities.flatMap((e) => (e.kind === 'marker' ? [e.id] : [])));
+  if (missionMarkers(def).some((id) => !markers.has(id))) return null;
+  // Built from this one mission, so a broken one elsewhere does not hide it.
+  return missionsFromLevel({ ...level, missions: [def] })[0] ?? null;
+}
+
+/** What stands along a mission's course besides its checkpoints. */
+export function missionExtras(level: Level, missionId: string): { slalom: SlalomGate[]; pits: PitGate[] } {
+  const def = level.missions.find((m) => m.id === missionId);
+  const mission = def && playable(level, def);
+  const runs = mission ? (mission.stages ?? [mission]) : [];
+  return { slalom: runs.flatMap((r) => r.slalom ?? []), pits: runs.flatMap((r) => r.pits ?? []) };
+}
+
 /** The mission's gates in order, from the game's own rules. */
 export function missionGates(level: Level, bake: CityBake, missionId: string): PlanGate[] {
   const def = level.missions.find((m) => m.id === missionId);
-  const markers = new Set(level.entities.flatMap((e) => (e.kind === 'marker' ? [e.id] : [])));
-  if (def && missionMarkers(def).some((id) => !markers.has(id))) return [];
-  // Built from this one mission, so a broken one elsewhere does not hide it.
-  const mission = def && missionsFromLevel({ ...level, missions: [def] })[0];
+  const mission = def && playable(level, def);
   if (!def || !mission) return [];
   // Each step of a mission of several has a course of its own.
   const runs = (mission.stages ?? [mission]).map((run, i) => ({ run, ids: def.steps ? def.steps[i].goals.flatMap(stopsOf) : def.checkpoints }));

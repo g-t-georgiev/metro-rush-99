@@ -25,7 +25,7 @@ export interface AdaptivePacingInput {
 export interface AdaptivePacingModifiers {
   /** Scalar >= 0.8 on overtaking urgency and lane-change commit rate. */
   aggressionScale: number;
-  /** Cornering lateral-G confidence in [0.85, 1.05] used in v = sqrt(mu * g * R). */
+  /** Cornering lateral-G confidence, about what the difficulty gives, used in v = sqrt(mu * g * R). */
   corneringConfidence: number;
   /** Braking margin (>1 brakes earlier, <1 trails brakes deeper into corners). */
   brakingMargin: number;
@@ -64,15 +64,15 @@ export function computeAdaptivePacing(input: AdaptivePacingInput): AdaptivePacin
     // Trailing behind the player: subtly sharpen cornering commitment, late braking & overtaking aggression.
     const behindT = smoothstep(neutralBandM, pace.behindFullM, effectiveGap);
     aggressionScale = clamp(aggressionScale + behindT * 0.24, 0.8, 1.32);
-    corneringConfidence = clamp(corneringConfidence + behindT * pace.corneringSpread, 0.85, 1.05);
-    brakingMargin = clamp(brakingMargin - behindT * 0.08, 0.9, 1.12);
+    corneringConfidence = corneringConfidence + behindT * pace.corneringSpread;
+    brakingMargin = brakingMargin - behindT * 0.08;
     shiftThrottleScale = clamp(shiftThrottleScale + behindT * (1.0 - shiftThrottleScale), 0.85, 1.0);
   } else if (effectiveGap < -neutralBandM) {
     // Ahead of the player: subtly ease shift timing, earlier braking safety margin, lower aggression.
     const aheadT = smoothstep(neutralBandM, pace.aheadFullM, -effectiveGap);
     aggressionScale = clamp(aggressionScale - aheadT * 0.14, 0.78, 1.2);
-    corneringConfidence = clamp(corneringConfidence - aheadT * pace.corneringSpread, 0.84, 1.04);
-    brakingMargin = clamp(brakingMargin + aheadT * 0.08, 0.92, 1.14);
+    corneringConfidence = corneringConfidence - aheadT * pace.corneringSpread;
+    brakingMargin = brakingMargin + aheadT * 0.08;
     shiftThrottleScale = clamp(shiftThrottleScale - aheadT * pace.throttleEase, 0.82, 1.0);
     if (!input.visibleToPlayer && -effectiveGap > 110) {
       const hiddenSlow = smoothstep(110, 260, -effectiveGap);

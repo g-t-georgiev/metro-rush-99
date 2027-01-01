@@ -72,6 +72,118 @@
       "additionalProperties": false,
       "description": "friends who walk together"
     },
+    "around": {
+      "type": "object",
+      "properties": {
+        "cityHalfM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "cities smaller than this from the middle to the edge keep everyone where they are, m"
+        },
+        "beyondM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "walkers further from the player than this are put down nearer, m,"
+        },
+        "ringM": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number",
+              "minimum": 45
+            },
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          ],
+          "items": false,
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "no nearer than the first, and looked for up to the second round a point ahead of the player, m"
+        },
+        "marginM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "and at least this much inside `beyondM`, so that they do not have to go again at once, m"
+        },
+        "aheadM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "that point is up to this far ahead on the way the player goes, m,"
+        },
+        "fullSpeedMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "at this speed or more, m/s"
+        },
+        "everySteps": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "each walker is looked at once in so many steps"
+        },
+        "perStep": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "and no more than so many are moved in one step"
+        },
+        "tries": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "places looked at for each of them; with none out of view they stay until the next time"
+        },
+        "out": {
+          "type": "object",
+          "properties": {
+            "morning": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "noon": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "evening": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "night": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          },
+          "required": [
+            "morning",
+            "noon",
+            "evening",
+            "night"
+          ],
+          "additionalProperties": false,
+          "description": "how many of the walkers are out by time of day: 1 is all the level has. Each difficulty has a factor of its own on top (`people`)"
+        }
+      },
+      "required": [
+        "cityHalfM",
+        "beyondM",
+        "ringM",
+        "marginM",
+        "aheadM",
+        "fullSpeedMs",
+        "everySteps",
+        "perStep",
+        "tries",
+        "out"
+      ],
+      "additionalProperties": false,
+      "description": "walkers live round the player: they come and go only out of view, mirror included. Crowds and whoever is on a crossing stay where they are"
+    },
     "fear": {
       "type": "object",
       "properties": {
@@ -279,6 +391,41 @@
       "additionalProperties": false,
       "description": "starting at a vehicle or a horn"
     },
+    "think": {
+      "type": "object",
+      "properties": {
+        "eachStepM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "nearer to the player than this, m, they think every step"
+        },
+        "midEvery": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4,
+          "description": "further off, every so many steps"
+        },
+        "farM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "from here on, m, even less often"
+        },
+        "farEvery": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8,
+          "description": "namely every so many steps"
+        }
+      },
+      "required": [
+        "eachStepM",
+        "midEvery",
+        "farM",
+        "farEvery"
+      ],
+      "additionalProperties": false,
+      "description": "how often people walk on and look round them; one in the middle of a leap does so every step, and nobody is ever run over in between"
+    },
     "crossing": {
       "type": "object",
       "properties": {
@@ -343,13 +490,33 @@
           "type": "number",
           "exclusiveMinimum": 0,
           "description": "heard this far off"
+        },
+        "nearM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "full volume up to this far from the camera, which is itself some meters behind the car"
+        },
+        "leapVolume": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 4,
+          "description": "of someone who leaps: 1 is the sound as it is, and an engine drowns that"
+        },
+        "startledVolume": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 4,
+          "description": "of someone only startled"
         }
       },
       "required": [
         "startledShare",
         "restSec",
         "apartSec",
-        "rangeM"
+        "rangeM",
+        "nearM",
+        "leapVolume",
+        "startledVolume"
       ],
       "additionalProperties": false,
       "description": "shouts, with the sound the pedestrian names as `voice`"
@@ -360,9 +527,11 @@
     "version",
     "id",
     "groups",
+    "around",
     "fear",
     "dive",
     "startle",
+    "think",
     "crossing",
     "crowd",
     "shout"

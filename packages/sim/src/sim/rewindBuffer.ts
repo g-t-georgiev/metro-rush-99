@@ -9,14 +9,20 @@ import { clamp, lerp, quat, Quat, vec3, Vec3 } from '../engine/math';
 import type { DynamicPropBody, RaycastVehicle, VehicleDynamics } from '../engine/physics';
 import type { CitySim } from '../game/citySim';
 import type { MissionManager, MissionProgressSnapshot } from '../game/missions';
+import type { PolicePursuitSystem } from '../ecs/police/policePursuitSystem';
+import type { PoliceRecoverySystem } from '../ecs/policeRecoverySystem';
 import type { PlayerCar } from './playerCar';
+import { MEMORY_HZ, PUT_ELSEWHERE_M, RewindMemory, standCarOnBody } from './rewindMemory';
 
 export const MIN_REWIND_DURATION_SEC = 15;
 export const MAX_REWIND_DURATION_SEC = 60;
 export const DEFAULT_REWIND_DURATION_SEC = 30;
 export const REWIND_CAPTURE_HZ = 20;
 export const REWIND_INTERVAL_TICKS = 3; // 60 Hz / 3 = 20 Hz
+const CAPTURES_PER_MEMORY = REWIND_CAPTURE_HZ / MEMORY_HZ;
 const MAX_DELTA_PROPS = 128;
+/** Every moment has room for so many props; one with more of them gets more. */
+const USUAL_PROPS = 8;
 const MAX_NEARBY_AGENTS = 48;
 const AGENT_CAPTURE_RADIUS_M = 160;
 
@@ -26,6 +32,8 @@ export interface RewindTarget {
   readonly missions: MissionManager;
   readonly vehicle: RaycastVehicle;
   readonly car: PlayerCar;
+  readonly police: PolicePursuitSystem;
+  readonly recovery: PoliceRecoverySystem;
   readonly playerEntity: number;
   elapsedTime: number;
   topSpeedKmh: number;
@@ -64,6 +72,24 @@ export interface RewindSlot {
   agentVel: Float32Array;
   agentHeading: Float32Array;
   agentStun: Float32Array;
+}
+
+type PropRoom = Pick<RewindSlot, 'propIndices' | 'propPos' | 'propRot' | 'propVel' | 'propAngVel' | 'propFlags'>;
+
+const roomForProps = (count: number): PropRoom => ({
+  propIndices: new Int32Array(count),
+  propPos: new Float32Array(count * 3),
+  propRot: new Float32Array(count * 4),
+  propVel: new Float32Array(count * 3),
+  propAngVel: new Float32Array(count * 3),
+  propFlags: new Uint8Array(count),
+});
+
+/** Twice the room for props, with those already in it. */
+function growProps(slot: RewindSlot): void {
+  const room = roomForProps(slot.propIndices.length * 2);
+  for (const key of Object.keys(room) as (keyof PropRoom)[]) room[key].set(slot[key]);
+  Object.assign(slot, room);
 }
 
 function createRewindSlot(defaultMissionId: string): RewindSlot {
@@ -122,12 +148,7 @@ function createRewindSlot(defaultMissionId: string): RewindSlot {
       tailCloseSec: 0,
     },
     propDeltaCount: 0,
-    propIndices: new Int32Array(MAX_DELTA_PROPS),
-    propPos: new Float32Array(MAX_DELTA_PROPS * 3),
-    propRot: new Float32Array(MAX_DELTA_PROPS * 4),
-    propVel: new Float32Array(MAX_DELTA_PROPS * 3),
-    propAngVel: new Float32Array(MAX_DELTA_PROPS * 3),
-    propFlags: new Uint8Array(MAX_DELTA_PROPS),
+    ...roomForProps(USUAL_PROPS),
     agentCount: 0,
     agentIds: new Int32Array(MAX_NEARBY_AGENTS),
     agentPos: new Float32Array(MAX_NEARBY_AGENTS * 3),
@@ -169,6 +190,9 @@ export class RewindRingBuffer {
   private ticksSinceCapture = REWIND_INTERVAL_TICKS;
   private active = false;
   private cursorFloat = 0;
+  /** What the drivers and the police had in mind, and how hurt their cars were. */
+  private readonly memory: RewindMemory;
+  private capturesSinceMemory = 0;
 
   public totalCaptures = 0;
   public overwrites = 0;
@@ -191,10 +215,16 @@ export class RewindRingBuffer {
     for (let i = 0; i < this.capacity; i++) {
       this.slots[i] = createRewindSlot(defaultMissionId);
     }
+    this.memory = new RewindMemory(Math.ceil(this.capacity / CAPTURES_PER_MEMORY) + 2);
     const propCap = Math.max(64, propCountHint);
     this.propTouchMask = new Uint8Array(propCap);
     this.propSlotLookupA = new Int16Array(propCap).fill(-1);
     this.propSlotLookupB = new Int16Array(propCap).fill(-1);
+  }
+
+  /** The room that the other drivers' part takes, bytes. */
+  public get memoryBytes(): number {
+    return this.memory.bytes;
   }
 
   public get length(): number {
@@ -234,6 +264,8 @@ export class RewindRingBuffer {
     this.ticksSinceCapture = REWIND_INTERVAL_TICKS;
     this.active = false;
     this.cursorFloat = 0;
+    this.memory.clear();
+    this.capturesSinceMemory = CAPTURES_PER_MEMORY;
   }
 
   public recordIfDue(target: RewindTarget, force = false): boolean {
@@ -242,6 +274,10 @@ export class RewindRingBuffer {
     if (!force && this.ticksSinceCapture < REWIND_INTERVAL_TICKS) return false;
     this.ticksSinceCapture = 0;
     this.captureIntoNextSlot(target);
+    if (force || ++this.capturesSinceMemory >= CAPTURES_PER_MEMORY) {
+      this.capturesSinceMemory = 0;
+      this.memory.keep(target, target.elapsedTime);
+    }
     return true;
   }
 
@@ -288,6 +324,7 @@ export class RewindRingBuffer {
     for (let i = 0; i < props.length && pCount < MAX_DELTA_PROPS; i++) {
       const p = props[i];
       if (!propWasDisturbed(p)) continue;
+      if (pCount === slot.propIndices.length) growProps(slot);
       slot.propIndices[pCount] = i;
       const p3 = pCount * 3;
       const p4 = pCount * 4;
@@ -376,6 +413,8 @@ export class RewindRingBuffer {
       this.head = (start + keepCount) % this.capacity;
       this.count = keepCount;
     }
+    this.memory.forgetAfter(target.elapsedTime);
+    this.capturesSinceMemory = 0;
     this.ticksSinceCapture = 0;
     this.active = false;
   }
@@ -460,6 +499,8 @@ export class RewindRingBuffer {
     target.topSpeedKmh = discrete.topSpeedKmh;
     target.missions.restore(discrete.mission);
     target.city.updateDynamicWorld(target.elapsedTime);
+    // Before the props, as barriers go back into store, and before the finer poses of the cars nearby.
+    this.memory.putBack(target, target.elapsedTime);
 
     // 2. Restore / interpolate dynamic props via delta indices + home fallback.
     const props = target.city.props;
@@ -598,7 +639,8 @@ export class RewindRingBuffer {
         const b3 = ib * 3;
         vec3.set(this.scratchPosA, slotA.agentPos[a3], slotA.agentPos[a3 + 1], slotA.agentPos[a3 + 2]);
         vec3.set(this.scratchPosB, slotB.agentPos[b3], slotB.agentPos[b3 + 1], slotB.agentPos[b3 + 2]);
-        vec3.lerp(kin.body.position, this.scratchPosA, this.scratchPosB, t);
+        const s = vec3.distance(this.scratchPosA, this.scratchPosB) > PUT_ELSEWHERE_M ? 0 : t;
+        vec3.lerp(kin.body.position, this.scratchPosA, this.scratchPosB, s);
         kin.body.velocity.x = lerp(slotA.agentVel[a3], slotB.agentVel[b3], t);
         kin.body.velocity.y = lerp(slotA.agentVel[a3 + 1], slotB.agentVel[b3 + 1], t);
         kin.body.velocity.z = lerp(slotA.agentVel[a3 + 2], slotB.agentVel[b3 + 2], t);
@@ -610,13 +652,7 @@ export class RewindRingBuffer {
         kin.body.headingRad = slotA.agentHeading[i];
         kin.body.stunTimer = slotA.agentStun[i];
       }
-      kin.prevX = kin.body.position.x;
-      kin.prevZ = kin.body.position.z;
-      kin.prevHeadingRad = kin.body.headingRad;
-      kin.syncedX = kin.body.position.x;
-      kin.syncedZ = kin.body.position.z;
-      kin.syncedHeadingRad = kin.body.headingRad;
-      kin.vehicle?.reset(kin.body.position.x, kin.body.position.y, kin.body.position.z, kin.body.headingRad);
+      standCarOnBody(kin);
     }
   }
 }

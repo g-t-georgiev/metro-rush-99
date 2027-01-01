@@ -56,7 +56,6 @@ describe('Phase 6: TrackRibbon & Outside-Apex-Outside racing line', () => {
       stepM: 10,
       defaultHalfWidthM: 10,
       vehicleMarginM: 1.65,
-      iterations: 40,
     });
 
     expect(ribbon.samples.length).toBeGreaterThan(20);
@@ -110,7 +109,6 @@ describe('Phase 6: TrackRibbon & Outside-Apex-Outside racing line', () => {
       stepM: 10,
       defaultHalfWidthM: 10,
       vehicleMarginM: 1.65,
-      iterations: 40,
     });
 
     let firstTurnIdx = 0;
@@ -178,7 +176,6 @@ describe('Phase 6: Backward braking curve solver v = sqrt(mu * g * R)', () => {
       closed: true,
       stepM: 10,
       defaultHalfWidthM: 10,
-      iterations: 36,
     });
 
     const dry = solveSpeedProfile(ribbon, {

@@ -86,10 +86,33 @@ interface QueryNode {
   readonly next: Map<string, QueryNode>;
 }
 
+/** Told after each part of a step, to find out which one takes long. */
+export interface StepProbe {
+  ran(part: string): void;
+}
+
+/** One kind of component: who has it, in the order they got it, and the same by the entity's number, which is quicker to look up. */
+class ComponentStore {
+  public readonly byEntity = new Map<EntityId, object>();
+  public readonly at: (object | undefined)[] = [];
+
+  public set(id: EntityId, component: object): void {
+    this.byEntity.set(id, component);
+    while (this.at.length <= id) this.at.push(undefined);
+    this.at[id] = component;
+  }
+
+  public delete(id: EntityId): boolean {
+    if (!this.byEntity.delete(id)) return false;
+    this.at[id] = undefined;
+    return true;
+  }
+}
+
 export class ECSWorld {
   private nextEntityId = 1;
   private readonly activeEntities = new Set<EntityId>();
-  private readonly componentStores = new Map<string, Map<EntityId, object>>();
+  private readonly componentStores = new Map<string, ComponentStore>();
   private readonly systems: System[] = [];
   private readonly renderSystems: System[] = [];
   private readonly resources = new Map<string, object>();
@@ -100,6 +123,9 @@ export class ECSWorld {
   private cachedAtVersion = 0;
 
   public readonly events = new WorldEvents();
+
+  /** Only while somebody wants to know what a step's time goes to. */
+  public probe: StepProbe | null = null;
 
   /** World-wide singletons (the city, the mission manager, settings). */
   public setResource<T extends object>(key: TypeKey<T>, value: T): this {
@@ -154,10 +180,10 @@ export class ECSWorld {
     }
     let store = this.componentStores.get(ctor.typeName);
     if (!store) {
-      store = new Map<EntityId, object>();
+      store = new ComponentStore();
       this.componentStores.set(ctor.typeName, store);
     }
-    if (!store.has(entityId)) this.touchStructure();
+    if (!store.byEntity.has(entityId)) this.touchStructure();
     store.set(entityId, component);
     return this;
   }
@@ -166,7 +192,7 @@ export class ECSWorld {
     entityId: EntityId,
     ctor: ComponentConstructor<T>,
   ): T | undefined {
-    return this.componentStores.get(ctor.typeName)?.get(entityId) as T | undefined;
+    return this.componentStores.get(ctor.typeName)?.at[entityId] as T | undefined;
   }
 
   public requireComponent<T extends object>(
@@ -191,7 +217,7 @@ export class ECSWorld {
     entityId: EntityId,
     ctor: ComponentConstructor<T>,
   ): boolean {
-    return this.componentStores.get(ctor.typeName)?.has(entityId) ?? false;
+    return this.componentStores.get(ctor.typeName)?.at[entityId] !== undefined;
   }
 
   /**
@@ -219,7 +245,7 @@ export class ECSWorld {
     // Pick smallest store for fast intersection
     let smallestStore: Map<EntityId, object> | undefined;
     for (let i = 0; i < ctors.length; i++) {
-      const store = this.componentStores.get(ctors[i].typeName);
+      const store = this.componentStores.get(ctors[i].typeName)?.byEntity;
       if (!store || store.size === 0) return [];
       if (!smallestStore || store.size < smallestStore.size) {
         smallestStore = store;
@@ -231,7 +257,7 @@ export class ECSWorld {
     for (const entityId of smallestStore.keys()) {
       let matchesAll = true;
       for (let i = 0; i < ctors.length; i++) {
-        if (!this.componentStores.get(ctors[i].typeName)?.has(entityId)) {
+        if (!this.componentStores.get(ctors[i].typeName)?.byEntity.has(entityId)) {
           matchesAll = false;
           break;
         }
@@ -270,6 +296,7 @@ export class ECSWorld {
       const sys = this.systems[i];
       if (sys.enabled) {
         sys.update(this, ctx);
+        this.probe?.ran(sys.name);
       }
     }
     this.events.swap();

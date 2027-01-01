@@ -1,17 +1,10 @@
-import type { CityBake } from '@metro/sim/game/cityBake';
-import { ribbonJoinedAt } from '@metro/sim/game/deckRibbon';
-import { createRibbonDeckMeshes } from '../engine/deckMesh';
 import { runSteps, type Steps } from '@metro/sim/engine/steps';
 import { Material } from '@metro/content';
 import { mat4, Mat4, quat, vec3, Vec3 } from '@metro/sim/engine/math';
 import {
   createBoxMesh,
   createCylinderMesh,
-  createDeckMeshes,
   createFlatMesh,
-  createFacetMesh,
-  createSlopedWallMesh,
-  createJunctionPadMesh,
   mergePlacedMeshes,
   MeshData,
   PlacedMesh,
@@ -21,19 +14,19 @@ import {
 } from '../engine/mesh';
 import { GPUMesh, InstancedMeshBatch, RenderItem, WebGL2Renderer } from '../engine/renderer';
 import { ProceduralTextureSet } from '../engine/textures';
-import { slabHeightAt } from '@metro/sim/engine/slabSurface';
 import { CityMapLayout, RGBA, StaticPiece } from '@metro/sim/game/cityBake';
 import { CitySim, trainLoopPoint } from '@metro/sim/game/citySim';
 import { CROSSWALK_WIDTH_M } from '@metro/sim/game/crosswalks';
+import { STOP_LINE_HALF_M } from '@metro/sim/game/roadMarkings';
+import { STREET_RULES } from '@metro/sim/game/content/streetRules';
+import { type DrawnGate, EXIT_BARRIER_OUT_M, exitGates, LEAST_ACROSS, poseGate } from './exitGates';
 import { BRIDGE_RAIL_HEIGHT_M, BRIDGE_RAIL_IN_M } from '@metro/sim/game/drawbridge';
 import { quayWalls } from '@metro/sim/game/river';
 import { AreaPolygon, triangulate } from '@metro/sim/game/areas';
-import { SignalLight, signalLight } from '@metro/sim/game/trafficRules';
-import { DECK_THICKNESS_M } from '@metro/sim/game/deckWalls';
-import { PILLAR_HALF_M, RAIL_VIS_W, railGoesOn } from '@metro/sim/game/roadDecks';
 import { SIDEWALK_M } from '@metro/sim/game/cityBake';
 import { RaisedRoadIndex } from './raisedRoads';
-import { signalMastScale } from './signalMasts';
+import { roadTileSteps } from './roadTiles';
+import { SignalLights } from './signalLights';
 import { ARROW_LENGTH_M, oneWayArrows, oneWaySigns, SIGN_HALF_M, SIGN_HEIGHT_M } from './oneWaySigns';
 import { createArrowMesh, createNoEntrySignMesh, createOneWaySignMesh } from '../engine/oneWayMeshes';
 import { inBox, placeStreetTrees, StreetTree, wallGrid } from './streetTrees';
@@ -47,20 +40,8 @@ import {
   CityStreamingDirector,
 } from './worldStreamingRuntime';
 
-/** Crash barriers along raised roads. */
-const DECK_RAIL_HEIGHT_M = 1.05;
-/** A bridge over water of any shape: its slab, and its road just above the roads that lead onto it. */
-const WATER_BRIDGE_THICKNESS_M = 0.8;
-const WATER_BRIDGE_Y = 0.055;
-/** Road pieces are merged into one mesh per tile this size (drawn and culled together). */
-const ROAD_TILE_M = 160;
-/** Roads at any angle lie over sidewalks and lawns (0.035 and 0.03), with clear layer separation by road class. */
-const PATH_ROAD_Y = 0.042;
 /** Paint on a one-way road: just over the highest of the road layers. */
 const ARROW_Y = 0.062;
-/** Sidewalks beside path streets: over parks and plazas (0.006, 0.011), under water (0.016) and the road. */
-const SIDEWALK_Y = 0.014;
-const SIDEWALK_TILE_M = 6;
 
 export type {
   CityBake,
@@ -88,8 +69,8 @@ export interface CityWorld extends CitySim {
   barrelBatch: InstancedMeshBatch;
   poleBatch: InstancedMeshBatch;
   hydrantBatch: InstancedMeshBatch;
-  /** Traffic signal posts and lamps at every junction (lamps change with the cycle). */
-  signalBatch: InstancedMeshBatch;
+  /** Traffic light posts and lamps (lamps change with the cycle). */
+  signals: SignalLights;
   /** Zebra stripes of every crosswalk (static). */
   crosswalkBatch: InstancedMeshBatch;
   /** Street lamps (visual only): where they stand and where their light comes from. */
@@ -113,8 +94,10 @@ export interface CityWorld extends CitySim {
   ) => void;
   /** Disposes streaming workers and pools when the world unmounts. */
   disposeVisuals?: () => void;
-  /** Poses the signals, drawbridge leaves and train cars from the sim's state at `elapsedTime`. */
-  updateVisuals: (elapsedTime: number) => void;
+  /** The gates at the edge of the map, moved by `ExitGateSystem`. */
+  exitGates: DrawnGate[];
+  /** Poses the signals, drawbridge leaves and train cars from the sim's state at `elapsedTime`; `eye`: only the lights near the camera are drawn. */
+  updateVisuals: (elapsedTime: number, eye?: Readonly<Vec3>) => void;
   updatePropInstances: (alpha: number) => void;
 }
 
@@ -134,13 +117,6 @@ const ZEBRA_STRIPE_PITCH_M = 2;
 const ZEBRA_STRIPE_WIDTH_M = 1;
 const ZEBRA_TINT: RGBA = [0.9, 0.9, 0.86, 1];
 /** Tints above 1 keep the lit lamp bright under dim lighting. */
-const SIGNAL_LAMP_TINT: Record<SignalLight, RGBA> = {
-  red: [3.6, 0.32, 0.25, 1],
-  amber: [3.4, 2.1, 0.22, 1],
-  green: [0.3, 3.2, 0.95, 1],
-};
-const SIGNAL_CANTILEVER_LAMP_Y: Record<SignalLight, number> = { red: 5.78, amber: 5.35, green: 4.92 };
-const SIGNAL_POST_LAMP_Y: Record<SignalLight, number> = { red: 4.0, amber: 3.65, green: 3.3 };
 /** Grass texture repeats every this many metres. */
 const GRASS_TILE_M = 136 / 14;
 /** Facade textures repeat about every 10 m; other materials four times across. */
@@ -234,244 +210,46 @@ export function* cityWorldSteps(
   for (const sz of streetsZ) {
     pushItem(staticRenderItems, roadMesh, textures.asphaltRoad, 0, 0.025, sz, { yawRad: Math.PI * 0.5, boundingY: 0, boundingScale: 1.5, castShadow: false });
   }
-  // Roads at any angle and raised roads, merged into one mesh per tile and texture (a
-  // city has hundreds of stretches): ground strips with round caps at the joins, then
-  // deck slabs with crash barriers, round pads over raised joins, and pillars.
-  const tiles = new Map<string, { x: number; z: number; road: PlacedMesh[]; roadPlain: PlacedMesh[]; roadOneWay: PlacedMesh[]; concrete: PlacedMesh[]; walk: PlacedMesh[] }>();
-  const tileOf = (x: number, z: number) => {
-    const tx = Math.floor(x / ROAD_TILE_M);
-    const tz = Math.floor(z / ROAD_TILE_M);
-    const key = `${tx},${tz}`;
-    let t = tiles.get(key);
-    if (!t) tiles.set(key, (t = { x: (tx + 0.5) * ROAD_TILE_M, z: (tz + 0.5) * ROAD_TILE_M, road: [], roadPlain: [], roadOneWay: [], concrete: [], walk: [] }));
-    return t;
-  };
+  // The roads. A function of its own works them out: what it needs only for that goes when it is done,
+  // while everything that any function in here uses stays for as long as the city does.
   const { nodes: roadNodes } = bake.roadGraph;
-  const capMeshes = new Map<string, MeshData>();
-  const capMesh = (r: number, h: number): MeshData => {
-    const key = `${r}:${h}`;
-    let m = capMeshes.get(key);
-    if (!m) capMeshes.set(key, (m = createCylinderMesh(r, r, h, 20, [1, 1, 1])));
-    return m;
-  };
-  const boundaryStubNodes = new Set<number>();
-  for (const s of bake.groundBoundaryStubs) boundaryStubNodes.add(s.node);
-  for (const s of bake.elevatedEdgeExits) boundaryStubNodes.add(s.node);
-
-  /** Dead ends at the map edge whose road is one-way: the bit drawn on past them is marked the same. */
-  const oneWayEnds = new Set<number>();
-  for (const e of bake.roadGraph.edges ?? []) if (e.oneWay) for (const id of [e.a, e.b]) if (boundaryStubNodes.has(id)) oneWayEnds.add(id);
-  for (const x of bake.edgeExits) if (bake.pathEdges.some((e) => e.oneWay && (e.a === x.node || e.b === x.node))) oneWayEnds.add(x.node);
-
-  const capped = new Set<string>();
-  for (let ei = 0; ei < bake.pathEdges.length; ei++) {
-    if (ei % 8 === 0) yield at('roadworks', (ei / bake.pathEdges.length) * 0.15);
-    const e = bake.pathEdges[ei];
-    const A = roadNodes[e.a];
-    const B = roadNodes[e.b];
-    const dx = B.x - A.x;
-    const dz = B.z - A.z;
-    const len = Math.hypot(dx, dz);
-    if (len < 0.5) continue;
-    // Micro-layer road classes & crossings so overlapping quads never Z-fight.
-    const roadY = e.freeway
-      ? PATH_ROAD_Y + 0.006 + (ei % 4) * 0.00035
-      : e.local
-        ? PATH_ROAD_Y - 0.006 + (ei % 6) * 0.00035
-        : PATH_ROAD_Y + (ei % 8) * 0.00045;
-    const strip = createPlaneMesh(e.halfWidth * 2, len, 1, Math.max(1, Math.round(len / 20)), [1, 1, 1]);
-    const roadTile = tileOf((A.x + B.x) * 0.5, (A.z + B.z) * 0.5);
-    const roadBucket = e.local || len < 14 ? roadTile.roadPlain : e.oneWay ? roadTile.roadOneWay : roadTile.road;
-    roadBucket.push({ mesh: strip, x: (A.x + B.x) * 0.5, y: roadY, z: (A.z + B.z) * 0.5, yaw: Math.atan2(dx, dz) });
-    for (const n of [A, B]) {
-      if (boundaryStubNodes.has(n.id)) continue;
-      const key = `${n.id}:${e.halfWidth}`;
-      if (capped.has(key)) continue;
-      capped.add(key);
-      tileOf(n.x, n.z).roadPlain.push({ mesh: capMesh(e.halfWidth, 0.02), x: n.x, y: (e.local ? 0.025 : 0.0305), z: n.z });
-    }
-  }
-  // Sidewalks along the streets drawn as paths (one mesh per tile, like the roads).
-  const kerbed = new Set<string>();
-  for (let si = 0; si < bake.sidewalkEdges.length; si++) {
-    if (si % 8 === 0) yield at('roadworks', 0.15 + (si / bake.sidewalkEdges.length) * 0.1);
-    const e = bake.sidewalkEdges[si];
-    const A = roadNodes[e.a];
-    const B = roadNodes[e.b];
-    const dx = B.x - A.x;
-    const dz = B.z - A.z;
-    const len = Math.hypot(dx, dz);
-    if (len < 0.5) continue;
-    const w = e.halfWidth * 2;
-    const walkY = SIDEWALK_Y + (si % 4) * 0.0003;
-    const strip = createPlaneMesh(w, len, Math.max(1, Math.round(w / SIDEWALK_TILE_M)), Math.max(1, Math.round(len / SIDEWALK_TILE_M)), [1, 1, 1]);
-    tileOf((A.x + B.x) * 0.5, (A.z + B.z) * 0.5).walk.push({ mesh: strip, x: (A.x + B.x) * 0.5, y: walkY, z: (A.z + B.z) * 0.5, yaw: Math.atan2(dx, dz) });
-    for (const n of [A, B]) {
-      if (boundaryStubNodes.has(n.id)) continue;
-      const key = `${n.id}:${e.halfWidth}`;
-      if (kerbed.has(key)) continue;
-      kerbed.add(key);
-      tileOf(n.x, n.z).walk.push({ mesh: capMesh(e.halfWidth, 0.01), x: n.x, y: SIDEWALK_Y - 0.003, z: n.z });
-    }
-  }
-  const deckAt = new Map<number, Array<CityBake['deckEdges'][number]>>();
-  for (const e of bake.deckEdges) for (const id of [e.a, e.b]) deckAt.set(id, [...(deckAt.get(id) ?? []), e]);
-  const joinedDeck = (e: CityBake['deckEdges'][number], id: number): boolean => {
-    const ribbon = bake.deckRibbons.get(e);
-    return ribbon !== undefined && ribbonJoinedAt(ribbon, id);
-  };
-  const runWidth = new Map<number, number>();
-  for (const { run, edge } of bake.deckRibbons.values()) runWidth.set(run, Math.max(runWidth.get(run) ?? 0, edge.halfWidth));
-  for (let di = 0; di < bake.deckEdges.length; di++) {
-    if (di % 8 === 0) yield at('roadworks', 0.25 + (di / bake.deckEdges.length) * 0.2);
-    const e = bake.deckEdges[di];
-    const ribbon = bake.deckRibbons.get(e);
-    if (!ribbon) continue;
-    const mx = (roadNodes[e.a].x + roadNodes[e.b].x) * 0.5;
-    const mz = (roadNodes[e.a].z + roadNodes[e.b].z) * 0.5;
-    const { top, body } = createRibbonDeckMeshes(ribbon, bake.deckSideRails.get(e) ?? [], mx, mz, {
-      thicknessM: DECK_THICKNESS_M,
-      railHeightM: DECK_RAIL_HEIGHT_M,
-      railWidthM: RAIL_VIS_W,
-      railGoesOn: (side, end) => railGoesOn(roadNodes, bake.deckEdges, bake.deckSideRails, ribbon, side, end),
-    });
-    // Separate highway/ramp tiers cleanly so overlapping/merging decks never Z-fight at distance; one height for a whole run.
-    const widest = runWidth.get(ribbon.run) ?? e.halfWidth;
-    const y = (widest >= 9 ? 0.042 : widest >= 6 ? 0.026 : 0.012) + (ribbon.run % 5) * 0.0018;
-    const tile = tileOf(mx, mz);
-    (e.oneWay ? tile.roadOneWay : tile.road).push({ mesh: top, x: mx, y, z: mz });
-    tile.concrete.push({ mesh: body, x: mx, y, z: mz });
-  }
-  yield at('roadworks', 0.45);
-  for (const [id, outline] of bake.deckPads) {
-    // Where one road runs on into the next there is nothing between them to draw.
-    if (boundaryStubNodes.has(id) || deckAt.get(id)?.some((e) => joinedDeck(e, id))) continue;
-    const n = roadNodes[id];
-    const y = n.y ?? 0;
-    // Recessed cleanly beneath the decks it joins.
-    const { top, body } = createJunctionPadMesh(outline, DECK_THICKNESS_M, (x, z) => slabHeightAt(bake.deckSlabs.get(id)!, n.x + x, n.z + z) - y);
-    const tile = tileOf(n.x, n.z);
-    tile.roadPlain.push({ mesh: top, x: n.x, y: y + 0.008, z: n.z });
-    tile.concrete.push({ mesh: body, x: n.x, y: y + 0.006, z: n.z });
-  }
-  yield at('roadworks', 0.47);
-  // The wedges beside roads that part, a hair over the road they lie on.
-  for (const w of bake.deckWedges) {
-    const { x, z } = w.collider.center;
-    tileOf(x, z).roadPlain.push({ mesh: createFacetMesh([w.corners], { x, z }), x, y: 0.045, z });
-  }
-  yield at('roadworks', 0.475);
-  for (const w of bake.deckWalls) {
-    // Drawn up to just inside the slab, whose own side shows above that.
-    const [y0, y1] = [w.y0, w.y1].map((y) => Math.max(0, y - DECK_THICKNESS_M + 0.1));
-    if (y0 === 0 && y1 === 0) continue;
-    // Its -x end, as seen from in front: the left one.
-    const [left, right] = (w.to.x - w.from.x) * w.outZ - (w.to.z - w.from.z) * w.outX > 0 ? [y0, y1] : [y1, y0];
-    const mesh = createSlopedWallMesh(Math.hypot(w.to.x - w.from.x, w.to.z - w.from.z), left, right);
-    const [x, z] = [(w.from.x + w.to.x) * 0.5, (w.from.z + w.to.z) * 0.5];
-    tileOf(x, z).concrete.push({ mesh, x, y: 0, z, yaw: Math.atan2(w.outX, w.outZ) });
-  }
-  yield at('roadworks', 0.48);
-  for (const r of bake.deckPadRails) {
-    const rail = createBoxMesh(r.width, r.visHeight, r.visDepth, [1, 1, 1], Math.max(1, Math.round(r.width / 4)));
-    tileOf(r.x, r.z).concrete.push({ mesh: rail, x: r.x, y: r.y + r.visHeight * 0.5, z: r.z, yaw: r.yaw });
-  }
-  yield at('roadworks', 0.485);
-  // Bridges over water of any shape: a flat deck with barriers, the road's own surface on top.
-  for (const b of bake.waterBridges) {
-    const { top, body } = createDeckMeshes(b.lengthM, b.widthM * 0.5, 0, WATER_BRIDGE_THICKNESS_M, DECK_RAIL_HEIGHT_M);
-    const tile = tileOf(b.x, b.z);
-    // The deck meshes run along local +z; the bridge's yaw is a ramp collider's (facing -z), the same line.
-    tile.road.push({ mesh: top, x: b.x, y: WATER_BRIDGE_Y, z: b.z, yaw: b.yawRad });
-    tile.concrete.push({ mesh: body, x: b.x, y: WATER_BRIDGE_Y, z: b.z, yaw: b.yawRad });
-  }
-  for (const p of bake.deckPillars) {
-    const pillar = createBoxMesh(PILLAR_HALF_M * 2, p.top, PILLAR_HALF_M * 2, [1, 1, 1], Math.max(1, Math.round(p.top / 4)));
-    tileOf(p.x, p.z).concrete.push({ mesh: pillar, x: p.x, y: p.top * 0.5, z: p.z });
-  }
-  // Close every clamped interior border stub up to the map wall so no road ends 12 m short of the border.
-  for (let si = 0; si < bake.groundBoundaryStubs.length; si++) {
-    const s = bake.groundBoundaryStubs[si];
-    const gapLen = Math.hypot(s.edgeX - s.x, s.edgeZ - s.z);
-    if (gapLen < 0.25) continue;
-    const mx = (s.x + s.edgeX) * 0.5;
-    const mz = (s.z + s.edgeZ) * 0.5;
-    const yaw = Math.atan2(s.dirX, s.dirZ);
-    const roadY = s.freeway ? PATH_ROAD_Y + 0.005 : PATH_ROAD_Y - 0.001;
-    const stubTile = tileOf(mx, mz);
-    (oneWayEnds.has(s.node) ? stubTile.roadOneWay : stubTile.road).push({
-      mesh: createPlaneMesh(s.halfWidth * 2, gapLen + 0.4, 1, Math.max(1, Math.round(gapLen / 12)), [1, 1, 1]),
-      x: mx,
-      y: roadY,
-      z: mz,
-      yaw,
-    });
-    if (!s.freeway) {
-      const w = (s.halfWidth + SIDEWALK_M) * 2;
-      tileOf(mx, mz).walk.push({
-        mesh: createPlaneMesh(w, gapLen + 0.4, Math.max(1, Math.round(w / SIDEWALK_TILE_M)), Math.max(1, Math.round(gapLen / SIDEWALK_TILE_M)), [1, 1, 1]),
-        x: mx,
-        y: SIDEWALK_Y - 0.0005,
-        z: mz,
-        yaw,
-      });
-    }
-  }
-  yield at('roadworks', 0.49);
-  // Elevated highways clipped near the border continue smoothly to a border viaduct barrier and out toward the horizon.
+  const roadTiles = yield* roadTileSteps(bake);
+  // Where a raised road is cut off at the border, a barrier across it.
+  const gatesOut = exitGates(bake);
   for (const ex of bake.elevatedEdgeExits) {
-    const gapLen = Math.hypot(ex.edgeX - ex.x, ex.edgeZ - ex.z);
-    const yaw = Math.atan2(ex.dirX, ex.dirZ);
-    const tierOffset = ex.halfWidth >= 9 ? 0.016 : ex.halfWidth >= 6 ? 0.012 : 0.008;
-    if (gapLen >= 0.25) {
-      const mx = (ex.x + ex.edgeX) * 0.5;
-      const mz = (ex.z + ex.edgeZ) * 0.5;
-      const { top, body } = createDeckMeshes(gapLen + 0.4, ex.halfWidth, 0, DECK_THICKNESS_M, DECK_RAIL_HEIGHT_M);
-      const tile = tileOf(mx, mz);
-      (oneWayEnds.has(ex.node) ? tile.roadOneWay : tile.road).push({ mesh: top, x: mx, y: ex.y + tierOffset, z: mz, yaw });
-      tile.concrete.push({ mesh: body, x: mx, y: ex.y + tierOffset, z: mz, yaw });
+    const gate = gatesOut.get(ex.node);
+    const halfM = ex.halfWidth - 0.3;
+    for (const [a, b] of wallRuns(-halfM, halfM, gate ? [[gate.from, gate.to]] : [])) {
+      if (b - a < 0.5) continue;
+      const mid = (a + b) / 2;
+      pushItem(
+        staticRenderItems,
+        renderer.uploadMesh(createBoxMesh(b - a, EXIT_BARRIER_HEIGHT_M, 0.7, [1, 1, 1], Math.max(1, (b - a) / 3))),
+        textures.rampHazard,
+        ex.edgeX - ex.dirZ * mid,
+        ex.y + EXIT_BARRIER_HEIGHT_M * 0.5,
+        ex.edgeZ + ex.dirX * mid,
+        { yawRad: Math.atan2(ex.dirX, ex.dirZ), boundingScale: 1.3 },
+      );
     }
-    const extLen = Math.min(OUTSKIRTS_M, 200);
-    const ox = ex.edgeX + ex.dirX * (extLen * 0.5);
-    const oz = ex.edgeZ + ex.dirZ * (extLen * 0.5);
-    const { top: outTop, body: outBody } = createDeckMeshes(extLen, ex.halfWidth, 0, DECK_THICKNESS_M, DECK_RAIL_HEIGHT_M);
-    const outTile = tileOf(ox, oz);
-    (oneWayEnds.has(ex.node) ? outTile.roadOneWay : outTile.road).push({ mesh: outTop, x: ox, y: ex.y + tierOffset, z: oz, yaw });
-    outTile.concrete.push({ mesh: outBody, x: ox, y: ex.y + tierOffset, z: oz, yaw });
-    pushItem(
-      staticRenderItems,
-      renderer.uploadMesh(createBoxMesh(ex.halfWidth * 2 - 0.6, EXIT_BARRIER_HEIGHT_M, 0.7, [1, 1, 1], Math.max(1, ex.halfWidth / 1.5))),
-      textures.rampHazard,
-      ex.edgeX,
-      ex.y + EXIT_BARRIER_HEIGHT_M * 0.5,
-      ex.edgeZ,
-      { yawRad: yaw, boundingScale: 1.3 },
-    );
   }
-  // The roads out of town run on from the wall gap into the fog (deduped near close exits).
-  const drawnExits: Array<{ side: string; at: number }> = [];
-  for (let xi = 0; xi < bake.edgeExits.length; xi++) {
-    const x = bake.edgeExits[xi];
-    const at = x.side === 'north' || x.side === 'south' ? x.edgeX : x.edgeZ;
-    if (drawnExits.some((d) => d.side === x.side && Math.abs(d.at - at) < 16)) continue;
-    drawnExits.push({ side: x.side, at });
-    const len = OUTSKIRTS_M;
-    const steps = Math.ceil(len / ROAD_TILE_M);
-    const exitY = PATH_ROAD_Y - 0.001 + (xi % 3) * 0.0003;
-    // Start outside the interior node (from edgeX/edgeZ outward) so it never overlaps town streets.
-    for (let i = 0; i < steps; i++) {
-      const s0 = (i * len) / steps;
-      const s1 = ((i + 1) * len) / steps;
-      const mx = x.edgeX + x.dirX * (s0 + s1) * 0.5;
-      const mz = x.edgeZ + x.dirZ * (s0 + s1) * 0.5;
-      const strip = createPlaneMesh(x.halfWidth * 2, s1 - s0, 1, Math.max(1, Math.round((s1 - s0) / 20)), [1, 1, 1]);
-      const outTile = tileOf(mx, mz);
-      (oneWayEnds.has(x.node) ? outTile.roadOneWay : outTile.road).push({ mesh: strip, x: mx, y: exitY, z: mz, yaw: Math.atan2(x.dirX, x.dirZ) });
-    }
+  // The gates in those barriers and in the ones at ground level: arms on posts.
+  const drawnGates: DrawnGate[] = [];
+  const { armAtM, armHighM, armThickM } = STREET_RULES.exits;
+  for (const gate of gatesOut.values()) {
+    const arms = gate.arms.map((arm) => {
+      const postM = armAtM + armHighM;
+      pushItem(staticRenderItems, renderer.uploadMesh(createBoxMesh(armThickM * 2.5, postM, armThickM * 2.5, [1, 1, 1], 0)), textures.concreteWall, arm.x, arm.y + postM / 2, arm.z);
+      const mesh = renderer.uploadMesh(createBoxMesh(arm.lengthM, armHighM, armThickM, [1, 1, 1], Math.max(1, arm.lengthM / 2.5)));
+      return pushItem(staticRenderItems, mesh, textures.rampHazard, arm.x, arm.y, arm.z, { boundingScale: 1.3 });
+    });
+    const drawn: DrawnGate = { gate, arms, open: 0 };
+    poseGate(drawn);
+    drawnGates.push(drawn);
   }
   let tilesDone = 0;
-  for (const t of tiles.values()) {
-    const done = 0.5 + (tilesDone++ / tiles.size) * 0.5;
+  for (const t of roadTiles) {
+    const done = 0.5 + (tilesDone++ / roadTiles.length) * 0.5;
     for (const [parts, texture] of [
       [t.walk, textures.sidewalkTile],
       [t.roadPlain, textures.asphaltPlain],
@@ -552,7 +330,7 @@ export function* cityWorldSteps(
       .filter((x) => x.side === side)
       .map((x) => {
         // The road crosses the wall at a slant: the gap is wider by 1 / cos of the angle.
-        const across = Math.max(Math.abs(alongX ? x.dirZ : x.dirX), 0.35);
+        const across = Math.max(Math.abs(alongX ? x.dirZ : x.dirX), LEAST_ACROSS);
         const half = (x.halfWidth + (x.freeway ? 1 : SIDEWALK_M + 1)) / across;
         const at = alongX ? x.edgeX : x.edgeZ;
         return [at - half, at + half] as [number, number];
@@ -569,7 +347,12 @@ export function* cityWorldSteps(
       const mid = (a + b) * 0.5;
       pushItem(staticRenderItems, mesh, textures.concreteWall, alongX ? mid : fixed, wallH * 0.5, alongX ? fixed : mid, { boundingScale: 1.5 });
     }
-    for (const [a, b] of mergeRuns(gaps)) {
+    const gates = bake.edgeExits.flatMap((x) => {
+      const gate = x.side === side ? gatesOut.get(x.node) : undefined;
+      const at = gate && (alongX ? gate.x : gate.z);
+      return gate && at !== undefined ? [[at + gate.from, at + gate.to] as [number, number]] : [];
+    });
+    for (const [a, b] of mergeRuns(gaps).flatMap(([from, to]) => wallRuns(from, to, gates))) {
       const len = Math.min(b, halfExtent + wallT) - Math.max(a, -halfExtent - wallT);
       if (len < 0.5) continue;
       const mesh = renderer.uploadMesh(
@@ -578,7 +361,7 @@ export function* cityWorldSteps(
           : createBoxMesh(0.6, EXIT_BARRIER_HEIGHT_M, len, [1, 1, 1], Math.max(1, len / 2.5)),
       );
       const mid = (Math.max(a, -halfExtent - wallT) + Math.min(b, halfExtent + wallT)) * 0.5;
-      const line = side === 'north' || side === 'west' ? -halfExtent - 0.3 : halfExtent + 0.3;
+      const line = side === 'north' || side === 'west' ? -halfExtent - EXIT_BARRIER_OUT_M : halfExtent + EXIT_BARRIER_OUT_M;
       pushItem(staticRenderItems, mesh, textures.rampHazard, alongX ? mid : line, EXIT_BARRIER_HEIGHT_M * 0.5, alongX ? line : mid, { boundingScale: 1.3 });
     }
   }
@@ -676,7 +459,7 @@ export function* cityWorldSteps(
       mat4.fromPositionQuatScale(signMat, p, q, s);
       renderer.setInstanceTransform(neonSignBatch, i, signMat, ns.tint);
     }
-    renderer.uploadInstancedBatch(neonSignBatch, neonSigns.length);
+    renderer.uploadInCells(neonSignBatch, neonSigns.length);
   }
 
   // Street-level storefront awnings along commercial & mid-rise buildings.
@@ -701,7 +484,7 @@ export function* cityWorldSteps(
       mat4.fromPositionQuatScale(m, p, q, s);
       renderer.setInstanceTransform(awningBatch, ai++, m, aw.tint);
     }
-    renderer.uploadInstancedBatch(awningBatch, ai);
+    renderer.uploadInCells(awningBatch, ai);
   }
 
   yield at('dressing', 0.3);
@@ -782,6 +565,15 @@ export function* cityWorldSteps(
     ]),
   );
 
+  const coneMesh = renderer.uploadMesh(
+    mergePlacedMeshes([
+      { mesh: createBoxMesh(0.44, 0.06, 0.44, [0.12, 0.12, 0.13]), x: 0, y: -0.35, z: 0 },
+      { mesh: createCylinderMesh(0.1, 0.17, 0.3, 8, [0.95, 0.36, 0.06]), x: 0, y: -0.17, z: 0 },
+      { mesh: createCylinderMesh(0.07, 0.1, 0.16, 8, [0.95, 0.95, 0.95]), x: 0, y: 0.06, z: 0 },
+      { mesh: createCylinderMesh(0.03, 0.07, 0.24, 8, [0.95, 0.36, 0.06]), x: 0, y: 0.26, z: 0 },
+    ]),
+  );
+
   const seeds = bake.props;
   const { props } = sim;
 
@@ -791,6 +583,7 @@ export function* cityWorldSteps(
   const poleBatch = renderer.createInstancedBatch(poleMesh, textures.white, countOf('pole'));
   const hydrantBatch = renderer.createInstancedBatch(hydrantMesh, textures.hydrantRed, countOf('hydrant'));
   const barrierBatch = renderer.createInstancedBatch(barrierMesh, textures.white, props.filter((p) => p.kind === 'barrier').length);
+  const coneBatch = renderer.createInstancedBatch(coneMesh, textures.white, props.filter((p) => p.kind === 'cone').length);
 
   const tmpPos = vec3.create();
   const tmpRot = quat.identity();
@@ -803,6 +596,7 @@ export function* cityWorldSteps(
     let pi = 0;
     let hi = 0;
     let ri = 0;
+    let ni = 0;
     for (let i = 0; i < props.length; i++) {
       const p = props[i];
       if (p.stored) continue;
@@ -813,6 +607,7 @@ export function* cityWorldSteps(
       else if (p.kind === 'barrel') renderer.setInstanceTransform(barrelBatch, bi++, tmpMat, p.tint);
       else if (p.kind === 'pole') renderer.setInstanceTransform(poleBatch, pi++, tmpMat, p.tint);
       else if (p.kind === 'hydrant') renderer.setInstanceTransform(hydrantBatch, hi++, tmpMat, p.tint);
+      else if (p.kind === 'cone') renderer.setInstanceTransform(coneBatch, ni++, tmpMat, p.tint);
       else renderer.setInstanceTransform(barrierBatch, ri++, tmpMat, p.tint);
     }
     renderer.uploadInstancedBatch(crateBatch, ci);
@@ -820,122 +615,19 @@ export function* cityWorldSteps(
     renderer.uploadInstancedBatch(poleBatch, pi);
     renderer.uploadInstancedBatch(hydrantBatch, hi);
     renderer.uploadInstancedBatch(barrierBatch, ri);
+    renderer.uploadInstancedBatch(coneBatch, ni);
   };
   updatePropInstances(1);
 
   yield at('dressing', 0.45);
-  // 10. Traffic signals: cantilever mast pole + dark visored housing (static batch),
-  // plus active glowing lenses on the cantilever, pole head, and pedestrian walk/don't-walk box.
+  // 10. Traffic signals.
   const raised = new RaisedRoadIndex(bake);
-  const { signalHeads } = bake;
-  const signalPostMesh = renderer.uploadMesh(
-    mergePlacedMeshes([
-      // Cast base flange
-      { mesh: createBoxMesh(0.42, 0.18, 0.42, [0.22, 0.24, 0.27]), x: 0, y: 0.09, z: 0 },
-      // Upright pole
-      { mesh: createCylinderMesh(0.11, 0.14, 6.1, 8, [0.22, 0.24, 0.27]), x: 0, y: 3.1, z: 0 },
-      // Pedestrian crosswalk call box
-      { mesh: createBoxMesh(0.24, 0.48, 0.22, [0.85, 0.72, 0.15]), x: 0, y: 1.45, z: 0.16 },
-      // Pedestrian WALK / DON'T WALK head housing
-      { mesh: createBoxMesh(0.28, 0.34, 0.22, [0.09, 0.1, 0.12]), x: 0, y: 2.38, z: 0.18 },
-      // Overhead cantilever mast arm reaching out over the roadway along local -x
-      { mesh: createBoxMesh(4.2, 0.15, 0.15, [0.24, 0.26, 0.3]), x: -2.0, y: 6.05, z: 0 },
-      // Diagonal truss gusset
-      { mesh: createBoxMesh(0.9, 0.12, 0.12, [0.22, 0.24, 0.27]), x: -0.45, y: 5.75, z: 0 },
-      // Primary cantilever signal housing & visors
-      { mesh: createBoxMesh(0.54, 1.42, 0.42, [0.09, 0.09, 0.11]), x: -3.15, y: 5.35, z: 0.04 },
-      { mesh: createBoxMesh(0.52, 0.12, 0.26, [0.06, 0.06, 0.08]), x: -3.15, y: 5.98, z: 0.28 },
-      { mesh: createBoxMesh(0.52, 0.12, 0.26, [0.06, 0.06, 0.08]), x: -3.15, y: 5.55, z: 0.28 },
-      { mesh: createBoxMesh(0.52, 0.12, 0.26, [0.06, 0.06, 0.08]), x: -3.15, y: 5.12, z: 0.28 },
-      // Secondary pole-mounted signal housing & visors
-      { mesh: createBoxMesh(0.46, 1.16, 0.34, [0.09, 0.09, 0.11]), x: 0, y: 3.65, z: 0.22 },
-      { mesh: createBoxMesh(0.44, 0.1, 0.22, [0.06, 0.06, 0.08]), x: 0, y: 4.18, z: 0.42 },
-      { mesh: createBoxMesh(0.44, 0.1, 0.22, [0.06, 0.06, 0.08]), x: 0, y: 3.83, z: 0.42 },
-      { mesh: createBoxMesh(0.44, 0.1, 0.22, [0.06, 0.06, 0.08]), x: 0, y: 3.48, z: 0.42 },
-    ]),
-  );
-  /** How tall each is drawn, to stay below a road over it. */
-  const mastScales = signalHeads.map((h) => signalMastScale(h, raised));
-  const signalPostBatch = renderer.createInstancedBatch(signalPostMesh, textures.white, Math.max(1, signalHeads.length));
-  {
-    const q = quat.identity();
-    const p = vec3.create();
-    const size = vec3.create(1, 1, 1);
-    const whiteTint: RGBA = [1, 1, 1, 1];
-    for (let i = 0; i < signalHeads.length; i++) {
-      const sh = signalHeads[i];
-      quat.fromEulerYXZ(q, sh.yawRad ?? 0, 0, 0);
-      vec3.set(p, sh.x, 0, sh.z);
-      vec3.set(size, 1, mastScales[i], 1);
-      mat4.fromPositionQuatScale(tmpMat, p, q, size);
-      renderer.setInstanceTransform(signalPostBatch, i, tmpMat, whiteTint);
-    }
-    renderer.uploadInstancedBatch(signalPostBatch, signalHeads.length);
-  }
-  const signalBatch = renderer.createInstancedBatch(
-    renderer.uploadMesh(createBoxMesh(1, 1, 1, [1, 1, 1])),
-    textures.white,
-    Math.max(1, signalHeads.length * 3),
-  );
-  signalBatch.castShadow = false;
-  signalBatch.emissive = 0.9;
-  const WALK_TINT: RGBA = [2.4, 2.8, 3.0, 1];
-  const DONT_WALK_TINT: RGBA = [3.1, 0.88, 0.14, 1];
-  const signalShown: Array<SignalLight | null> = signalHeads.map(() => null);
-  const signalRot = quat.identity();
-  const signalPos = vec3.create();
-  const signalScale = vec3.create();
-  const updateSignals = (elapsedTime: number): void => {
-    let changed = false;
-    for (let i = 0; i < signalHeads.length; i++) {
-      const light = signalLight(signalHeads[i].node, signalHeads[i].axis, elapsedTime);
-      if (light !== signalShown[i]) {
-        signalShown[i] = light;
-        changed = true;
-      }
-    }
-    if (!changed) return;
-    let k = 0;
-    for (let i = 0; i < signalHeads.length; i++) {
-      const sh = signalHeads[i];
-      const yaw = sh.yawRad ?? 0;
-      const tall = mastScales[i];
-      const cy = Math.cos(yaw);
-      const sy = Math.sin(yaw);
-      const light = signalShown[i] ?? 'red';
-      const tint = SIGNAL_LAMP_TINT[light];
-      quat.fromEulerYXZ(signalRot, yaw, 0, 0);
-
-      // Overhead cantilever lit lens at local (-3.15, slotY, +0.26)
-      const lx1 = -3.15;
-      const lz1 = 0.26;
-      vec3.set(signalPos, sh.x + lx1 * cy + lz1 * sy, SIGNAL_CANTILEVER_LAMP_Y[light] * tall, sh.z - lx1 * sy + lz1 * cy);
-      vec3.set(signalScale, 0.34, 0.32, 0.14);
-      mat4.fromPositionQuatScale(tmpMat, signalPos, signalRot, signalScale);
-      renderer.setInstanceTransform(signalBatch, k++, tmpMat, tint);
-
-      // Post-mounted lit lens at local (0, slotY, +0.40)
-      const lz2 = 0.4;
-      vec3.set(signalPos, sh.x + lz2 * sy, SIGNAL_POST_LAMP_Y[light] * tall, sh.z + lz2 * cy);
-      vec3.set(signalScale, 0.28, 0.26, 0.12);
-      mat4.fromPositionQuatScale(tmpMat, signalPos, signalRot, signalScale);
-      renderer.setInstanceTransform(signalBatch, k++, tmpMat, tint);
-
-      // Pedestrian WALK (white/cyan when traffic stopped) / DON'T WALK (amber-orange) indicator
-      const lz3 = 0.295;
-      vec3.set(signalPos, sh.x + lz3 * sy, 2.38 * tall, sh.z + lz3 * cy);
-      vec3.set(signalScale, 0.2, 0.24, 0.06);
-      mat4.fromPositionQuatScale(tmpMat, signalPos, signalRot, signalScale);
-      renderer.setInstanceTransform(signalBatch, k++, tmpMat, light === 'red' ? WALK_TINT : DONT_WALK_TINT);
-    }
-    renderer.uploadInstancedBatch(signalBatch, k);
-  };
-  updateSignals(0);
+  const signals = new SignalLights(renderer, textures.white, bake.signalHeads, raised);
 
   yield at('dressing', 0.55);
   // 11. Continental crosswalks (zebra stripes + approaching lane stop bars) over every paved road leg.
-  const markings: Array<{ x: number; z: number; sx: number; sz: number; yaw: number }> = [];
-  for (const { node, span, halfWidth, stopBar } of bake.roadGraph.crosswalks ?? []) {
+  const markings: Array<{ x: number; y?: number; z: number; sx: number; sz: number; yaw: number }> = [];
+  for (const { node, span, halfWidth } of bake.roadGraph.crosswalks ?? []) {
     const len = Math.hypot(span.b.x - span.a.x, span.b.z - span.a.z) || 1;
     const ux = (span.b.x - span.a.x) / len;
     const uz = (span.b.z - span.a.z) / len;
@@ -947,12 +639,8 @@ export function* cityWorldSteps(
       const off = k * ZEBRA_STRIPE_PITCH_M;
       markings.push({ x: cx + ux * off, z: cz + uz * off, sx: ZEBRA_STRIPE_WIDTH_M, sz: CROSSWALK_WIDTH_M, yaw });
     }
-    if (halfWidth !== undefined) {
-      if (!stopBar) continue;
-      const { a, b } = stopBar;
-      markings.push({ x: (a.x + b.x) * 0.5, z: (a.z + b.z) * 0.5, sx: Math.hypot(b.x - a.x, b.z - a.z), sz: 0.58, yaw: Math.atan2(a.z - b.z, b.x - a.x) });
-      continue;
-    }
+    // Streets with widths of their own have their stop lines apart, below.
+    if (halfWidth !== undefined) continue;
     // White stop bar 3.2m ahead of the crosswalk across the approaching right-hand lane.
     const awayX = cx - node.x;
     const awayZ = cz - node.z;
@@ -964,7 +652,12 @@ export function* cityWorldSteps(
     const barZ = cz + az * 3.2 - ax * 4.6;
     markings.push({ x: barX, z: barZ, sx: 8.6, sz: 0.58, yaw: Math.atan2(-ax, az) });
   }
+  for (const { a, b, y } of bake.roadGraph.stopLines ?? []) {
+    markings.push({ x: (a.x + b.x) * 0.5, y, z: (a.z + b.z) * 0.5, sx: Math.hypot(b.x - a.x, b.z - a.z), sz: STOP_LINE_HALF_M * 2, yaw: Math.atan2(a.z - b.z, b.x - a.x) });
+  }
   const stripeRot = quat.identity();
+  const markPos = vec3.create();
+  const markSize = vec3.create();
   const crosswalkBatch = renderer.createInstancedBatch(
     renderer.uploadMesh(createBoxMesh(1, 1, 1, [1, 1, 1])),
     textures.white,
@@ -972,13 +665,13 @@ export function* cityWorldSteps(
   );
   crosswalkBatch.castShadow = false;
   markings.forEach((st, i) => {
-    vec3.set(signalPos, st.x, 0.056, st.z);
-    vec3.set(signalScale, st.sx, 0.012, st.sz);
+    vec3.set(markPos, st.x, 0.056 + (st.y ?? 0), st.z);
+    vec3.set(markSize, st.sx, 0.012, st.sz);
     quat.fromEulerYXZ(stripeRot, st.yaw, 0, 0);
-    mat4.fromPositionQuatScale(tmpMat, signalPos, stripeRot, signalScale);
+    mat4.fromPositionQuatScale(tmpMat, markPos, stripeRot, markSize);
     renderer.setInstanceTransform(crosswalkBatch, i, tmpMat, ZEBRA_TINT);
   });
-  renderer.uploadInstancedBatch(crosswalkBatch, markings.length);
+  renderer.uploadInCells(crosswalkBatch, markings.length);
 
   // Street lamps (roadmap 4.2): a post with an arm, and a head that glows after dark.
   yield at('dressing', 0.65);
@@ -1007,8 +700,8 @@ export function* cityWorldSteps(
       mat4.fromPositionQuatScale(tmpMat, p, q, one);
       renderer.setInstanceTransform(lampHeadBatch, i, tmpMat, LAMP_TINT);
     });
-    renderer.uploadInstancedBatch(lampPostBatch, streetLamps.length);
-      renderer.uploadInstancedBatch(lampHeadBatch, streetLamps.length);
+    renderer.uploadInCells(lampPostBatch, streetLamps.length);
+    renderer.uploadInCells(lampHeadBatch, streetLamps.length);
   }
 
   yield at('dressing', 0.7);
@@ -1068,7 +761,7 @@ export function* cityWorldSteps(
         mat4.fromPositionQuatScale(tmpMat, signPos, signTurn, unit);
         renderer.setInstanceTransform(batch, i, tmpMat, [1, 1, 1, 1]);
       });
-      renderer.uploadInstancedBatch(batch, items.length);
+      renderer.uploadInCells(batch, items.length);
       oneWayBatches.push(batch);
     };
     const signTurn = quat.identity();
@@ -1131,7 +824,7 @@ export function* cityWorldSteps(
       mat4.fromPositionQuatScale(m, p, q, s);
       renderer.setInstanceTransform(palmBatch, i, m, tintOf(t));
     });
-    renderer.uploadInstancedBatch(palmBatch, palms.length);
+    renderer.uploadInCells(palmBatch, palms.length);
     canopies.forEach((t, i) => {
       quat.fromEulerYXZ(q, t.yaw, 0, 0);
       vec3.set(p, t.x, 0, t.z);
@@ -1139,7 +832,7 @@ export function* cityWorldSteps(
       mat4.fromPositionQuatScale(m, p, q, s);
       renderer.setInstanceTransform(canopyBatch, i, m, tintOf(t));
     });
-    renderer.uploadInstancedBatch(canopyBatch, canopies.length);
+    renderer.uploadInCells(canopyBatch, canopies.length);
   }
 
   yield at('dressing', 0.9);
@@ -1164,7 +857,7 @@ export function* cityWorldSteps(
       mat4.fromPositionQuatScale(m, p, q, one);
       renderer.setInstanceTransform(benchBatch, i, m, bTint);
     });
-    renderer.uploadInstancedBatch(benchBatch, benchSpots.length);
+    renderer.uploadInCells(benchBatch, benchSpots.length);
   }
 
   const grateBatch = renderer.createInstancedBatch(
@@ -1185,14 +878,14 @@ export function* cityWorldSteps(
       mat4.fromPositionQuatScale(m, p, q, one);
       renderer.setInstanceTransform(grateBatch, i, m, gTint);
     });
-    renderer.uploadInstancedBatch(grateBatch, grateSpots.length);
+    renderer.uploadInCells(grateBatch, grateSpots.length);
   }
 
   const carQ = quat.identity();
   const carPos = vec3.create();
 
-  const updateVisuals = (elapsedTime: number): void => {
-    updateSignals(elapsedTime);
+  const updateVisuals = (elapsedTime: number, eye?: Readonly<Vec3>): void => {
+    signals.update(elapsedTime, eye);
     // 1. Drawbridge leaves, at the angle the sim set.
     const { drawbridge } = bake;
     if (drawbridge && leaves) {
@@ -1239,7 +932,7 @@ export function* cityWorldSteps(
     barrelBatch,
     poleBatch,
     hydrantBatch,
-    signalBatch,
+    signals,
     crosswalkBatch,
     streetLamps,
     lampPostBatch,
@@ -1250,8 +943,8 @@ export function* cityWorldSteps(
       poleBatch,
       hydrantBatch,
       barrierBatch,
-      signalPostBatch,
-      signalBatch,
+      coneBatch,
+      ...signals.batches,
       crosswalkBatch,
       lampPostBatch,
       lampHeadBatch,
@@ -1295,6 +988,7 @@ export function* cityWorldSteps(
           },
         }
       : {}),
+    exitGates: drawnGates,
     updateVisuals,
     updatePropInstances,
   };

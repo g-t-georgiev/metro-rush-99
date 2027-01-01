@@ -113,6 +113,24 @@ function oneWayDirection(tags: Tags): 1 | -1 | 0 {
   return implied ? 1 : 0;
 }
 
+/** Streets named after a venue or a business, and lanes of a road that are no street of their own: they go without a name. */
+const LEFT_OUT = /\bL\. ?A\. Live\b|\bMerchandise Mart\b|\b(Express ?Lanes|Bus Lane)$/i;
+
+/** The name of a street: the street's own, or a freeway's number. Nothing else on the map gives a name. */
+export function streetNameOf(tags: Tags): string | undefined {
+  const name = (tags.name ?? (tags.highway === 'motorway' ? tags.ref : undefined))?.split(';')[0].trim();
+  return name && name.length <= 60 && !LEFT_OUT.test(name) ? name : undefined;
+}
+
+/** What a road on the map becomes in a level; null for one that is left out. */
+export function roadOf(tags: Tags): { widthM: number; kind: 'street' | 'local' | 'freeway'; oneWay: 1 | -1 | 0 } | null {
+  const cls = ROAD_CLASSES[tags.highway ?? ''];
+  if (!cls || tags.area === 'yes' || isTunnel(tags)) return null;
+  const lanes = Number.parseFloat(tags.lanes ?? '');
+  const widthM = Number.isFinite(lanes) && lanes > 0 ? Math.max(cls.widthM * 0.6, Math.min(32, lanes * LANE_M + 2)) : cls.widthM;
+  return { widthM: Math.round(widthM), kind: cls.kind, oneWay: oneWayDirection(tags) };
+}
+
 /** The same road with its points in the opposite order. */
 function reversedWay(w: OsmWay): OsmWay {
   return {
@@ -151,6 +169,7 @@ export function osmToLevel(data: OsmData, opts: OsmImportOptions): { level: Leve
     widthM: number;
     kind: 'street' | 'local' | 'freeway';
     oneWay: boolean;
+    name: string | undefined;
     layer: number;
     deck: number;
     nodeIds?: number[];
@@ -160,12 +179,10 @@ export function osmToLevel(data: OsmData, opts: OsmImportOptions): { level: Leve
   const roadWays: RoadWay[] = [];
   const groundEles: number[] = [];
   for (const way of data.ways) {
-    const cls = ROAD_CLASSES[way.tags.highway ?? ''];
-    const oneWay = oneWayDirection(way.tags);
+    const road = roadOf(way.tags);
+    if (!road || way.coords.length < 2) continue;
+    const { widthM, kind, oneWay } = road;
     const w = oneWay < 0 ? reversedWay(way) : way;
-    if (!cls || w.coords.length < 2 || w.tags.area === 'yes' || isTunnel(w.tags)) continue;
-    const lanes = Number.parseFloat(w.tags.lanes ?? '');
-    const widthM = Number.isFinite(lanes) && lanes > 0 ? Math.max(cls.widthM * 0.6, Math.min(32, lanes * LANE_M + 2)) : cls.widthM;
     const rawLayer = Number.parseInt(w.tags.layer ?? '', 10);
     const hasPosLayer = Number.isFinite(rawLayer) && rawLayer > 0;
     const bridge = isBridge(w.tags) || w.tags.man_made === 'bridge' || w.tags.bridge === 'viaduct';
@@ -184,9 +201,10 @@ export function osmToLevel(data: OsmData, opts: OsmImportOptions): { level: Leve
     const interpolatedEles = w.nodeEles ? interpolateNodeEles(projected, w.nodeEles) : undefined;
     roadWays.push({
       pts: projected,
-      widthM: Math.round(widthM),
-      kind: cls.kind,
+      widthM,
+      kind,
       oneWay: oneWay !== 0,
+      name: streetNameOf(w.tags),
       layer,
       deck,
       nodeIds: w.nodeIds,
@@ -366,6 +384,7 @@ export function osmToLevel(data: OsmData, opts: OsmImportOptions): { level: Leve
       if (r.widthM !== 20) path.widthM = r.widthM;
       if (r.kind !== 'street') path.kind = r.kind;
       if (r.oneWay) path.oneWay = true;
+      if (r.name) path.name = r.name;
       paths.push(path);
       report.roads++;
       if (clean.some((p) => (p[2] ?? 0) > 0)) report.raisedRoads++;

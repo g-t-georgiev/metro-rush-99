@@ -51,9 +51,9 @@ All controls can be rebound in the menu under **Settings → Controls**, and ana
 
 ### Mobile & Touch Mode
 
-On a phone the game is always in landscape: hold it sideways. Where the browser allows it, your first tap also goes to full screen.
+On a phone or tablet the game is always in landscape: hold it sideways. Where the browser allows it, your first tap also goes to full screen.
 
-The map and the menu are the two round buttons at the top right; in a race a third one shows the standings. Turn the pedals on the screen on or off in the menu under **Settings → Controls**. They are left/right steering pads, progressive throttle/brake pedals, handbrake, manual up/down paddles (when in Manual transmission), rewind, and horn.
+The map and the menu are the two buttons at the top right. The bar over the steering has three switches: the next camera, the mirror and the small map. A street racer nearby shows as a pink card at the bottom center (on tablets at the top right): tap it to race. Turn the pedals on the screen on or off in the menu under **Settings → Controls**. They are left/right steering pads, progressive throttle/brake pedals, handbrake, manual up/down paddles (when in Manual transmission), rewind, and horn.
 
 ---
 
@@ -72,7 +72,10 @@ Complete events on **Easy**, **Normal** or **Hard** (chosen in **Events**; wins 
 9. **Tail the Courier:** Shadow a fast courier through city traffic while staying strictly inside the min/max distance band—lose them or crowd their bumper and the contract fails.
 10. **Rampage (Street Sweep / Smash-Up):** Smash as many destructible street props (meters, mailboxes, cones, hydrants, barriers) as possible before time runs out.
 11. **Time Trials & Ghosts:** Run any solo Blitz, Checkpoint, or Circuit race as a verified Time Trial. Server-replayed personal bests save verified times and spawn a translucent racing ghost on future attempts.
-12. **Online Races & Cops and Robbers:** Join open city lobbies (`midtown-open`, `chicago-open`) or custom rooms to run multiplayer races or **Cops & Robbers**, where one robber gets a 5-second head start and tries to survive 3 minutes while cops coordinate a 3-second pin under 40 km/h.
+12. **Your Own Races:** `Events`, **Make a race**. Tap street corners on the map: the first is the start, the last the finish. Drag a point to move it, tap the start again (or press **Loop**) for a loop with laps. The road between the points is worked out for you. Your races stay on this device, can be changed and deleted, and have their own best time, but they count toward nothing in the garage and have no leaderboard.
+13. **Online Races & Cops and Robbers:** Join open city lobbies (`midtown-open`, `chicago-open`) or custom rooms to run multiplayer races or **Cops & Robbers**, where one robber gets a 5-second head start and tries to survive 3 minutes while cops coordinate a 3-second pin under 40 km/h.
+
+**Replays:** Press **Replay** after an event, or **Watch replay** in `Events`, and choose the car, camera and speed. After a long drive it shows the last 10 minutes. **Keep** saves it on this device (up to 30), **Share** sends it as a file. Kept replays, and files from friends, are under `Events`, **Replays**.
 
 ---
 
@@ -126,7 +129,8 @@ All players start with **7 unlocked cars** across four classes (**Compact**, **S
 
 - **Modern WebGL2 PBR Pipeline:** Per-pixel PCF directional sun shadows, dynamic headlights/taillights/police lightbars (`16` active scene lights), clearcoat + metallic-flake car paint, transmissive glass, thermal glowing brake discs under hard braking, live road wetness/snow uniforms, and bloom/vignette/FXAA post-processing.
 - **Quality & Retro Toggle:** Choose **Low (1999 Retro)**, **Medium**, or **High** in the **World** tab, or toggle **1999 Mode (`V`)** anytime for crisp software-era pixels, blob shadows, and classic linear distance fog.
-- **6-Bus Audio & Procedural Radio:** Independent sliders for **Master**, **Engine**, **Tyres**, **Effects**, **City**, and **Radio** (`World` tab). Spatialized Web Audio synthesis simulates engine load/exhaust crackle, wheel slip squeal/gravel/water wade, and four live multi-track procedural radio stations (**Boulevard 92.3**, **Breakline 104.7**, **KRSH 99.1**, **Low Tide 88.4**) whose intensity responds to your speed and police chases.
+- **Announcer:** Comments on your races, crashes, jumps and police chases with your device's own voice. A device without an English voice stays silent. Turn it down or off with its slider (`Settings`, `Sound`).
+- **Mixer & Procedural Radio:** Sliders for **Master**, **Engines**, **Effects**, **Sirens**, **Interface**, **Radio**, and **Announcer** (`Settings`, `Sound`). Spatialized Web Audio synthesis simulates engine load/exhaust crackle, wheel slip squeal/gravel/water wade, and four live multi-track procedural radio stations (**Boulevard 92.3**, **Breakline 104.7**, **KRSH 99.1**, **Low Tide 88.4**) whose intensity responds to your speed and police chases.
 
 ---
 

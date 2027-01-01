@@ -6,6 +6,7 @@ import { Camera } from '@metro/sim/engine/scene';
 import { createProceduralTextures } from '../engine/textures';
 import type { CityBake } from '@metro/sim/game/cityBake';
 import { CityWorld, createCitySim, createCityWorld } from '../game/cityBuilder';
+import { DRAW_DISTANCE } from '../game/content/drawDistance';
 import { themeAtmosphere, themeGrade, themeTextureLooks } from '../game/content/themeLooks';
 import { getTheme, themeMapColors } from '@metro/sim/game/content/themes';
 import { EntityOutline, pickEntity3D } from './entityPick';
@@ -20,6 +21,7 @@ import {
   Point3,
   projectPoint,
   pxPerMetreAt,
+  Ray,
   rayGround,
   viewRay,
   zoomOrbit,
@@ -54,8 +56,8 @@ export interface Preview3DProps {
   carrying: boolean;
   /** Bumped to frame the whole level again. */
   fitKey: number;
-  /** `add` (Shift) adds it to what is selected, or takes it out. */
-  onSelect: (index: number | null, add: boolean) => void;
+  /** `add` (Shift) adds it to what is selected, or takes it out; `ray` is the click itself. */
+  onSelect: (index: number | null, add: boolean, ray: Ray) => void;
   /** The selection's middle is dragged to (x, z). */
   onMove: (x: number, z: number) => void;
   /** The selection is turned to face (dx, dz) from its middle. */
@@ -158,6 +160,7 @@ export function Preview3D({
         renderer.fogEnabled = false;
         renderer.atmosphere = themeAtmosphere(theme);
         renderer.grade = themeGrade(theme);
+        renderer.drawLimits = DRAW_DISTANCE;
         renderer.applyEnvironment('noon', 'clear');
         renderer.fog = { ...renderer.fog, near: 4000, far: 6000 };
         const textures = createProceduralTextures(renderer.gl, themeTextureLooks(theme));
@@ -398,7 +401,7 @@ export function Preview3D({
     const kept = e.type !== 'pointercancel';
     drag.current = null;
     if (d && kept && d.mode !== 'rotate' && d.pick !== undefined && Math.hypot(e.clientX - d.downX, e.clientY - d.downY) < CLICK_SLOP_PX) {
-      latest.current.onSelect(d.pick, 'add' in d && !!d.add);
+      latest.current.onSelect(d.pick, 'add' in d && !!d.add, pointer(e).ray);
     } else if (d && !('lastX' in d)) latest.current.onDrop(kept);
     setHover(null);
   };

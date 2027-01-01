@@ -13,51 +13,60 @@ const faults = (t: PoliceTuning) => {
   const result = parseContent(t, 'police');
   return result.ok ? [] : result.errors;
 };
-const fourth = (t: PoliceTuning) => {
+const fifth = (t: PoliceTuning) => {
   for (const heat of [t.heat, t.tiers.easy!.heat!, t.tiers.hard!.heat!]) {
-    if (heat.afterSec) heat.afterSec.push(120);
-    if (heat.hitAfterSec) heat.hitAfterSec.push(100);
-    heat.cops!.push(7);
+    if (heat.afterSec) heat.afterSec.push(240);
+    if (heat.hitAfterSec) heat.hitAfterSec.push(200);
+    heat.cops!.push(15);
   }
-  t.roadblock.tighter.push({ heat: 4, openMarginM: [0.2, 0.3], againSec: 10 });
+  t.roadblock.tighter.push({ heat: 5, openMarginM: [0.2, 0.3], againSec: 10 });
 };
 
 describe('how hot a chase can get comes from the police file', () => {
-  test('there are three heats today, on every difficulty', () => {
+  test('there are four heats today, on every difficulty', () => {
     expect(faults(POLICE_TUNING)).toEqual([]);
     for (const tier of DIFFICULTY_TIERS) {
       const { heat } = policeTuningFor(tier);
-      expect(heatLevels({ heat })).toBe(3);
-      expect(computeHeatLevel(6, 1000, 60, true, heat)).toBe(3);
+      expect(heatLevels({ heat })).toBe(4);
+      expect(computeHeatLevel(6, 1000, 60, true, heat)).toBe(4);
     }
   });
 
-  test('a fourth is one more entry per list, and lists without one keep their last number', () => {
-    const t = edited(fourth);
+  test('a fifth is one more entry per list, and lists without one keep their last number', () => {
+    const t = edited(fifth);
     expect(faults(t)).toEqual([]);
-    expect(heatLevels(t)).toBe(4);
-    expect(computeHeatLevel(1, 119, 20, false, t.heat)).toBe(3);
-    expect(computeHeatLevel(1, 121, 20, false, t.heat)).toBe(4);
-    expect(computeHeatLevel(7, 1, 20, false, t.heat)).toBe(4);
-    expect(atHeat(t.chase.heatFactor, 4)).toBe(atHeat(t.chase.heatFactor, 3));
-    expect(roadblockAt(t, 3).openMarginM).toEqual(POLICE_TUNING.roadblock.openMarginM);
-    expect(roadblockAt(t, 4)).toMatchObject({ openMarginM: [0.2, 0.3], againSec: 10, minHeat: 2 });
+    expect(heatLevels(t)).toBe(5);
+    expect(computeHeatLevel(1, 239, 20, false, t.heat)).toBe(4);
+    expect(computeHeatLevel(1, 241, 20, false, t.heat)).toBe(5);
+    expect(computeHeatLevel(15, 1, 20, false, t.heat)).toBe(5);
+    expect(atHeat(t.chase.heatFactor, 5)).toBe(atHeat(t.chase.heatFactor, 3));
+    expect(roadblockAt(t, 3).openMarginM).toEqual(POLICE_TUNING.roadblock.tighter[0].openMarginM!);
+    expect(roadblockAt(t, 5)).toMatchObject({ openMarginM: [0.2, 0.3], againSec: 10, minHeat: 2 });
   });
 
-  test('roadblocks come sooner at the top heat than below it', () => {
+  test('roadblocks come sooner and leave less room with every heat, and with every difficulty', () => {
     for (const tier of DIFFICULTY_TIERS) {
       const t = policeTuningFor(tier);
       expect(roadblockAt(t, 2).againSec).toBe(t.roadblock.againSec);
-      expect(roadblockAt(t, 3).againSec).toBeLessThan(t.roadblock.againSec);
+      for (let heat = 3; heat <= heatLevels(t); heat++) {
+        const [now, before] = [roadblockAt(t, heat), roadblockAt(t, heat - 1)];
+        expect(now.againSec).toBeLessThan(before.againSec);
+        for (const i of [0, 1]) expect(now.openMarginM[i]).toBeLessThan(before.openMarginM[i]);
+      }
+    }
+    for (let heat = 2; heat <= heatLevels(POLICE_TUNING); heat++) {
+      const [easy, normal, hard] = (['easy', 'normal', 'hard'] as const).map((tier) => roadblockAt(policeTuningFor(tier), heat).openMarginM[1]);
+      expect(easy).toBeGreaterThan(normal);
+      expect(normal).toBeGreaterThan(hard);
     }
   });
 
   test('numbers for heats that do not exist, and lists that do not match, are refused', () => {
-    expect(faults(edited((t) => t.heat.afterSec.push(120))).join()).toContain('same number of entries');
-    expect(faults(edited((t) => t.chase.heatFactor.push(1.2, 1.3))).join()).toContain('only 3 heats');
-    expect(faults(edited((t) => t.roadblock.tighter.push({ heat: 4 }))).join()).toContain('only 3 heats');
-    expect(faults(edited((t) => void (t.team.minHeat = 4))).join()).toContain('only 3 heats');
-    // Four in the base, but one difficulty still lists three.
-    expect(faults(edited((t) => (fourth(t), t.tiers.hard!.heat!.cops!.pop()))).join()).toContain('tiers.hard');
+    expect(faults(edited((t) => t.heat.afterSec.push(240))).join()).toContain('same number of entries');
+    expect(faults(edited((t) => t.chase.heatFactor.push(1.2, 1.3))).join()).toContain('only 4 heats');
+    expect(faults(edited((t) => t.roadblock.tighter.push({ heat: 5 }))).join()).toContain('only 4 heats');
+    expect(faults(edited((t) => void (t.team.minHeat = 5))).join()).toContain('only 4 heats');
+    // Five in the base, but one difficulty still lists four.
+    expect(faults(edited((t) => (fifth(t), t.tiers.hard!.heat!.cops!.pop()))).join()).toContain('tiers.hard');
   });
 });

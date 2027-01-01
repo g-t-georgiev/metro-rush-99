@@ -1,6 +1,6 @@
 import type { Steps } from '@metro/sim/engine/steps';
 import { prepareSidewalks } from '@metro/sim/ecs/aiSystems';
-import { bakeLevelSteps } from '@metro/sim/game/cityBake';
+import { bakeLevelSteps, forgetLooks } from '@metro/sim/game/cityBake';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { getLevel } from '@metro/sim/game/content/levels';
 import { resolvePopulation } from '@metro/sim/game/content/population';
@@ -13,8 +13,10 @@ import { createProceduralTextures, ProceduralTextureSet } from '../../engine/tex
 import { warmUpSteps } from '../../engine/warmUp';
 import { AgentMeshes } from '../agentMeshes';
 import { CityWorld, cityWorldSteps } from '../cityBuilder';
+import { DRAW_DISTANCE } from '../content/drawDistance';
 import { themeAtmosphere, themeGrade, themeTextureLooks } from '../content/themeLooks';
 import type { CitySelection } from '../services/CityPreference';
+import { PlaySettingsPreference } from '../services/PlaySettingsPreference';
 import { ProgressionService } from '../services/ProgressionService';
 
 /** What takes long to make for a `GameWorld`. It owns them from then on and frees them in `stop()`. */
@@ -42,11 +44,12 @@ export function* worldPartSteps(canvas: HTMLCanvasElement, selection: CitySelect
   const bake = yield* bakeLevelSteps(level, GAME_CONTENT);
   yield* programs.ready('shaders');
 
-  const renderer = new WebGL2Renderer(canvas, programs);
+  const renderer = new WebGL2Renderer(canvas, programs, new PlaySettingsPreference().load().graphicsQuality);
   own(() => renderer.dispose());
   // The theme's sky, fog and colour grade (applied with the time of day by the settings).
   renderer.atmosphere = themeAtmosphere(theme);
   renderer.grade = themeGrade(theme);
+  renderer.drawLimits = DRAW_DISTANCE;
   yield { part: 'cars', done: 0 };
   const mipStreamer = new TextureMipStreamer(renderer.gl);
   own(() => mipStreamer.clear());
@@ -72,6 +75,7 @@ export function* worldPartSteps(canvas: HTMLCanvasElement, selection: CitySelect
   }
   yield { part: 'sidewalks', done: 0 };
   yield* prepareSidewalks(sim.city);
+  yield* sim.prepareRaces();
 
   const city = yield* cityWorldSteps(renderer, textures, sim.city, themeMapColors(theme), {
     streaming: true,
@@ -79,6 +83,8 @@ export function* worldPartSteps(canvas: HTMLCanvasElement, selection: CitySelect
     initialFocus: sim.vehicle.position,
     own,
   });
+  // It is drawn now, and whatever changes its looks makes it anew.
+  forgetLooks(bake);
 
   renderer.resize(canvas.clientWidth || window.innerWidth, canvas.clientHeight || window.innerHeight);
   yield* warmUpSteps(renderer, textures.white);

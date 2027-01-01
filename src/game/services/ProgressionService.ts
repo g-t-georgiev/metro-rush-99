@@ -1,3 +1,4 @@
+import type { SmallGoalType } from '@metro/content';
 import { getLevel, listLevels } from '@metro/sim/game/content/levels';
 import { type MissionDefinition, MissionKind, missionsFromLevel } from '@metro/sim/game/missions';
 import { DEFAULT_VEHICLE_ID, getVehicleArchetype, isKnownVehicleId, VehicleArchetypeId } from '@metro/sim/game/vehicles';
@@ -34,6 +35,8 @@ export class ProgressionService {
   private readonly wonMissions = new Set<string>();
   /** Steps finished in missions of several that are not won yet. One record per mission, whatever the difficulty. */
   private readonly doneSteps = new Map<string, Set<string>>();
+  /** Small goals reached in a win, by event. */
+  private readonly smallGoals = new Map<string, Set<string>>();
   /** Win count from saves made before wins were tracked per mission; kept so no one loses a car. */
   private legacyWins = 0;
   private unlockAllFlag = false;
@@ -102,6 +105,22 @@ export class ProgressionService {
     if (this.doneSteps.delete(missionId)) this.save();
   }
 
+  /** Keeps the small goals reached in a win; how many of them are new. */
+  public recordSmallGoals(missionId: string, types: readonly SmallGoalType[]): number {
+    const done = this.smallGoals.get(missionId) ?? new Set<string>();
+    const before = done.size;
+    for (const type of types) done.add(type);
+    if (done.size > before) {
+      this.smallGoals.set(missionId, done);
+      this.save();
+    }
+    return done.size - before;
+  }
+
+  public isSmallGoalDone(missionId: string, type: SmallGoalType): boolean {
+    return this.smallGoals.get(missionId)?.has(type) ?? false;
+  }
+
   public toggleUnlockAll(): void {
     this.unlockAllFlag = !this.unlockAllFlag;
     this.save();
@@ -116,6 +135,7 @@ export class ProgressionService {
           legacyWins?: unknown;
           wonMissions?: unknown;
           steps?: unknown;
+          smallGoals?: unknown;
           unlockAll?: unknown;
           vehicleId?: unknown;
         };
@@ -126,11 +146,8 @@ export class ProgressionService {
           // A save from before per-mission tracking: honour its count, capped at the races there are.
           this.legacyWins = toWinCount(parsed.missionWins);
         }
-        if (typeof parsed.steps === 'object' && parsed.steps !== null) {
-          for (const [mission, ids] of Object.entries(parsed.steps)) {
-            if (Array.isArray(ids)) this.doneSteps.set(mission, new Set(ids.filter((id) => typeof id === 'string')));
-          }
-        }
+        readSets(parsed.steps, this.doneSteps);
+        readSets(parsed.smallGoals, this.smallGoals);
         if (typeof parsed.unlockAll === 'boolean') this.unlockAllFlag = parsed.unlockAll;
         if (typeof parsed.vehicleId === 'string' && isKnownVehicleId(parsed.vehicleId)) {
           this.vehicle = parsed.vehicleId;
@@ -151,7 +168,8 @@ export class ProgressionService {
           missionWins: this.missionWins,
           legacyWins: this.legacyWins,
           wonMissions: [...this.wonMissions],
-          ...(this.doneSteps.size > 0 ? { steps: Object.fromEntries([...this.doneSteps].map(([mission, ids]) => [mission, [...ids]])) } : {}),
+          ...(this.doneSteps.size > 0 ? { steps: writeSets(this.doneSteps) } : {}),
+          ...(this.smallGoals.size > 0 ? { smallGoals: writeSets(this.smallGoals) } : {}),
           unlockAll: this.unlockAllFlag,
           vehicleId: this.vehicle,
         }),
@@ -159,6 +177,16 @@ export class ProgressionService {
     } catch {
       // Quota or disabled storage: progression just won't persist.
     }
+  }
+}
+
+/** What is kept by mission, as saved: a list of ids for each. */
+const writeSets = (sets: ReadonlyMap<string, ReadonlySet<string>>): Record<string, string[]> => Object.fromEntries([...sets].map(([mission, ids]) => [mission, [...ids]]));
+
+function readSets(saved: unknown, into: Map<string, Set<string>>): void {
+  if (typeof saved !== 'object' || saved === null) return;
+  for (const [mission, ids] of Object.entries(saved)) {
+    if (Array.isArray(ids)) into.set(mission, new Set(ids.filter((id) => typeof id === 'string')));
   }
 }
 

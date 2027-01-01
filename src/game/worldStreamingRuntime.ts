@@ -10,6 +10,7 @@ import {
   HierarchicalSectorGrid,
   ObjectPool,
   SectorTransitionStats,
+  StreamingPace,
   WorldStreamingStateMachine,
 } from '@metro/sim/game/worldStreaming';
 import { GpuBudgetFrameStats, GpuUploadBudget } from '../engine/gpuUploadBudget';
@@ -18,6 +19,7 @@ import { TextureMipStreamer } from '../engine/mipStreamer';
 import { GPUMesh, meshByteSize, RenderItem, WebGL2Renderer } from '../engine/renderer';
 import { StreamingWorkerClient } from '../engine/streamingWorker';
 import { ProceduralTextureSet } from '../engine/textures';
+import { DRAW_DISTANCE } from './content/drawDistance';
 
 const FACADE_MATERIALS: ReadonlySet<Material> = new Set(['glass', 'brick', 'limestone']);
 
@@ -309,7 +311,6 @@ export interface StreamingDirectorMetrics {
   poolInUse: number;
   poolCapacity: number;
   poolPeakInUse: number;
-  collisionReady: boolean;
   activeFineSectors: number;
   activeHlodSectors: number;
   renderedFineItems: number;
@@ -335,6 +336,7 @@ export class CityStreamingDirector {
   private readonly activeHlodItems = new Map<string, RenderItem>();
   private readonly activeFineByCoarse = new Map<string, Set<string>>();
   private readonly inflightTokens = new Map<string, number>();
+  private readonly pace = new StreamingPace(DRAW_DISTANCE.planEveryFrames, DRAW_DISTANCE.planEveryM);
   private nextToken = 1;
   private disposed = false;
 
@@ -344,7 +346,6 @@ export class CityStreamingDirector {
     poolInUse: 0,
     poolCapacity: 0,
     poolPeakInUse: 0,
-    collisionReady: true,
     activeFineSectors: 0,
     activeHlodSectors: 0,
     renderedFineItems: 0,
@@ -612,24 +613,15 @@ export class CityStreamingDirector {
     });
   }
 
-  /**
-   * Advances velocity/road-spline lookahead, schedules async worker reads,
-   * enforces VRAM upload/unmap budgets, updates mip-tier promotions, and outputs
-   * active fine & HLOD render items with smooth Bayer 4x4 dithered cross-fades.
-   */
-  public step(
+  /** Works out which sectors are wanted now, starts reading the new ones and lets go of those left behind. */
+  private plan(
     playerPos: Readonly<Vec3>,
     playerVel: Readonly<Vec3>,
     playerFwd: Readonly<Vec3>,
-    cameraPos: Readonly<Vec3>,
     roadGraph: Pick<CityRoadGraph, 'nodes'>,
-    useDither: boolean,
-    outItems: RenderItem[],
+    frames: number,
   ): void {
-    outItems.length = 0;
-    if (this.disposed) return;
-
-    const stats = this.stateMachine.evaluate(playerPos, playerVel, playerFwd, roadGraph);
+    const stats = this.stateMachine.evaluate(playerPos, playerVel, playerFwd, roadGraph, frames);
 
     for (let i = 0; i < stats.requestedReads.length; i++) {
       const key = stats.requestedReads[i];
@@ -653,9 +645,31 @@ export class CityStreamingDirector {
       this.mipStreamer.requestDistanceTier('buildingBrick', nearDist + 30, this.budget);
       this.mipStreamer.requestDistanceTier('buildingLimestone', nearDist + 30, this.budget);
     }
+    this.metrics.lastStats = stats;
+  }
+
+  /**
+   * Advances velocity/road-spline lookahead, schedules async worker reads,
+   * enforces VRAM upload/unmap budgets, updates mip-tier promotions, and outputs
+   * active fine & HLOD render items with smooth Bayer 4x4 dithered cross-fades.
+   */
+  public step(
+    playerPos: Readonly<Vec3>,
+    playerVel: Readonly<Vec3>,
+    playerFwd: Readonly<Vec3>,
+    cameraPos: Readonly<Vec3>,
+    roadGraph: Pick<CityRoadGraph, 'nodes'>,
+    useDither: boolean,
+    outItems: RenderItem[],
+  ): void {
+    outItems.length = 0;
+    if (this.disposed) return;
+
+    // The blocks themselves, their uploads and their fades go on in every picture.
+    const frames = this.pace.due(playerPos.x, playerPos.z);
+    if (frames > 0) this.plan(playerPos, playerVel, playerFwd, roadGraph, frames);
 
     const budgetStats = this.budget.processFrame();
-    const collisionCheck = this.stateMachine.isCollisionPathReady(playerPos, playerVel, playerFwd, roadGraph);
 
     let fineDrawn = 0;
     let hlodDrawn = 0;
@@ -723,11 +737,9 @@ export class CityStreamingDirector {
       }
     }
 
-    this.metrics.lastStats = stats;
     this.metrics.lastBudgetStats = budgetStats;
     this.metrics.poolInUse = this.slotPool.inUseCount;
     this.metrics.poolPeakInUse = this.slotPool.peakInUse;
-    this.metrics.collisionReady = collisionCheck.ready;
     this.metrics.activeFineSectors = activeFine;
     this.metrics.activeHlodSectors = activeHlod;
     this.metrics.renderedFineItems = fineDrawn;

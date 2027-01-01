@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Check, Flag, Siren, Trophy, Users } from 'lucide-react';
-import { formatRaceTime, PURSUIT_TIME_MS, RACE_MISSION_KINDS, RacerDTO, RaceStateDTO } from '@metro/shared';
+import { formatRaceTime, PURSUIT_TIME_MS, RacerDTO, RaceStateDTO } from '@metro/shared';
 import { useGameEvent, useGameWorld } from '../../hooks';
 import { formatOrdinal } from '../format';
 import { INITIAL_NETWORK } from '../initialState';
@@ -34,12 +34,16 @@ export function RacePanel({ compact = false }: { compact?: boolean }) {
   const world = useGameWorld();
   const network = useGameEvent('NETWORK_STATUS', INITIAL_NETWORK);
   const mission = useTelemetry((s) => s.mission);
+  const duelling = useTelemetry((s) => s.duel !== null && s.duel.phase !== 'over');
   const race = network.race;
   const live = race !== null && race.phase !== 'lobby';
   const now = useTicker(live);
   if (!race || network.wsState !== 'connected') return null;
   const me = race.racers.find((r) => r.peerId === network.localPeerId) ?? null;
   if (race.phase === 'lobby' && race.racers.length < 2 && !me?.ready) return null;
+
+  // A race with one of the players goes on: its question and its count need the room.
+  if (race.phase === 'lobby' && duelling) return null;
 
   const racing = race.phase === 'racing' || race.phase === 'countdown';
   if (compact && racing && race.mode !== 'pursuit') return null;
@@ -48,11 +52,11 @@ export function RacePanel({ compact = false }: { compact?: boolean }) {
   const levelId = world?.citySelection.levelId ?? null;
   const otherLevel = race.levelId !== null && race.levelId !== levelId;
   const pursuit = race.mode === 'pursuit';
-  const raceHere = RACE_MISSION_KINDS.includes(mission.kind) && !mission.stage;
+  const raceHere = mission.racesOnline;
   const copsWaitS = Math.ceil((race.copsInMs - (race.phase === 'racing' ? sinceMs : 0)) / 1000);
 
   return (
-      <div className="hud-text w-full max-w-[20em] text-[0.875em]">
+      <div className="hud-text hud-glass w-full max-w-[22em] shrink-0 text-[0.9em]">
         <div className="flex items-center justify-between gap-2">
           <span className="flex items-center gap-1.5 font-bold text-[1em]">
             {race.phase === 'results' ? (

@@ -1,0 +1,21 @@
+{
+  "$schema": "../schema/sound.schema.json",
+  "format": "metro-rush/sound",
+  "version": 1,
+  "id": "ui.race-on",
+  "bus": "ui",
+  "gain": 0.16,
+  "voices": [
+    {
+      "source": {"type": "oscillator", "wave": "sawtooth", "freqHz": 196, "glide": {"toHz": 392, "ms": 260}},
+      "filter": {"type": "lowpass", "freqHz": 1800},
+      "envelope": {"attackMs": 10, "decayMs": 380, "sustain": 0, "releaseMs": 0}
+    },
+    {
+      "source": {"type": "oscillator", "wave": "square", "freqHz": 587.33},
+      "filter": {"type": "lowpass", "freqHz": 2600},
+      "envelope": {"attackMs": 4, "decayMs": 420, "sustain": 0, "releaseMs": 0},
+      "delayMs": 260
+    }
+  ]
+}

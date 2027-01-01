@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'bun:test';
-import { createRng } from '@metro/content';
+import { createRng, heatLevels } from '@metro/content';
 import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent, SteeringComponent } from '@metro/sim/ecs/components';
 import { AgentImpactEvent } from '@metro/sim/ecs/events';
 import { raycastWorld } from '@metro/sim/engine/physics';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { getLevel } from '@metro/sim/game/content/levels';
-import { POLICE_TUNING, policeTuningFor } from '@metro/sim/game/content/policeTuning';
+import { POLICE_TUNING, policeTuningFor, roadblockAt } from '@metro/sim/game/content/policeTuning';
 import type { RoadblockSite } from '@metro/sim/game/policeTactics';
 import { roadblockSlots } from '@metro/sim/game/roadblockShape';
 import { driveToward } from '@metro/sim/sim/aiDriver';
@@ -41,8 +41,8 @@ function range() {
   const input = { throttle: 0, brake: 0, steer: 0, handbrake: false };
 
   /** How often it touches a car; null where the way is not between two cars. */
-  return (tier: string, seed: number, speedMs: number, offM: number): number | null => {
-    const slots = roadblockSlots(site, size, 2 * vehicle.config.halfWidth, policeTuningFor(tier).roadblock, createRng(seed))!;
+  return (tier: string, seed: number, speedMs: number, offM: number, heat = 2): number | null => {
+    const slots = roadblockSlots(site, size, 2 * vehicle.config.halfWidth, roadblockAt(policeTuningFor(tier), heat), createRng(seed))!;
     const spans = slots
       .map((s) => {
         const across = (x: number, z: number) => -x * site.dirZ + z * site.dirX;
@@ -87,16 +87,18 @@ function range() {
 
 describe('driving through a roadblock', () => {
   const run = range();
-  const runs = (tier: string, speedMs: number, offM: number) =>
-    Array.from({ length: 12 }, (_, seed) => run(tier, seed, speedMs, seed % 2 ? offM : -offM)).filter((h) => h !== null);
+  const runs = (tier: string, speedMs: number, offM: number, heat = 2) =>
+    Array.from({ length: 12 }, (_, seed) => run(tier, seed, speedMs, seed % 2 ? offM : -offM, heat)).filter((h) => h !== null);
 
-  test('slow and lined up, a car gets through untouched at every difficulty', () => {
+  test('slow and lined up, a car gets through untouched at every difficulty and heat', () => {
     for (const tier of Object.keys(POLICE_TUNING.tiers)) {
-      const hits = runs(tier, 8, 0);
-      expect(hits.length).toBeGreaterThan(3);
-      expect(hits).toEqual(hits.map(() => 0));
+      for (let heat = POLICE_TUNING.roadblock.minHeat; heat <= heatLevels(POLICE_TUNING); heat++) {
+        const hits = runs(tier, 8, 0, heat);
+        expect(hits.length).toBeGreaterThan(3);
+        expect(hits).toEqual(hits.map(() => 0));
+      }
     }
-  }, 30_000);
+  }, 60_000);
 
   test('at chase speed 35 cm off the line mostly clips a car on the hardest, never on the easiest', () => {
     const [easy, hard] = [runs('easy', 30, 0.35), runs('hard', 30, 0.35)];

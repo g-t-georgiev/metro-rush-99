@@ -1,4 +1,4 @@
-import { ContentFormat, formatContentJson, ONE_STEP_FIELDS, SURFACE_MATERIAL_IDS } from '@metro/content';
+import { ContentFormat, formatContentJson, type GoalType, ONE_STEP_FIELDS, SURFACE_MATERIAL_IDS } from '@metro/content';
 import { ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { groundHeightAt, ROAD_HALF_WIDTH_M } from '@metro/sim/game/cityBake';
 import { DEFAULT_CHECKPOINT_RADIUS_M } from '@metro/sim/game/missions';
@@ -13,27 +13,26 @@ import { describeEdit, entityName, namesOf } from './editNames';
 import { canTurn, duplicateEntities, entitiesInBox, groupCentre, moveEntities, removeEntities, turnEntities } from './groupEdits';
 import { outlineBounds, placeBar, SelectionBar } from './SelectionBar';
 import { ShortcutList } from './ShortcutList';
-import { gateHandles, gateMission, gateWith, missionGates, PlanGate, resetGate, setGateYaw, turnGate, widenGate } from './gateEdits';
+import { crossingOnRay, crossingOutlines, drawCrossings } from './signalDraw';
+import { crossingAt, type LightCrossing, lightCrossings } from './signalEdits';
+import { SignalPanel } from './SignalPanel';
+import { gateHandles, gateMission, gateWith, missionExtras, missionGates, PlanGate, resetGate, setGateYaw, turnGate, widenGate } from './gateEdits';
 import { Inspector } from './Inspector';
 import { missionChoices, populationChoices } from './fieldChoices';
 import { MissionBlocks } from './MissionBlocks';
-import { nextStep, splitIntoSteps, whyOneStep } from './stepEdits';
+import { appendRouteCheckpoint, clearCheckpoints, hasRoute, lastWaypoint, removeCheckpoint, removeCheckpointByMarker, routeOf, type RoutePlace } from './routeEdits';
+import { MissionRoutePanel, StepPicker } from './MissionRoutePanel';
+import { addStep, nextStep, splitIntoSteps, STEP_KINDS, whyOneStep } from './stepEdits';
 import { SchemaForm } from './SchemaForm';
 import { levelFields, missionFields, populationFields } from './schemaFields';
 import { errorTarget, levelWarnings, missionFault } from './levelWarnings';
 import {
   addMission,
   addRoad,
-  appendRouteCheckpoint,
-  clearCheckpoints,
-  missionLastWaypoint,
-  removeCheckpoint,
-  removeCheckpointByMarker,
   removeMission,
   setLevelField,
   setMissionField,
   setPopulationField,
-  shiftCheckpoint,
   shiftMission,
   hasYaw,
   placeEntity,
@@ -81,6 +80,7 @@ import {
 import { PlanView, worldToScreen } from './viewport';
 import { probeDevSave, saveToRepo } from './devSave';
 import { Preview3D, PreviewSelection } from './Preview3D';
+import { MapCredit } from '../ui/MapCredit';
 import { OsmImportDialog } from './OsmImportDialog';
 import { VehicleAssemblyPanel } from './VehicleAssemblyPanel';
 import { TrackSurfacePanel } from './TrackSurfacePanel';
@@ -120,6 +120,7 @@ export function EditorApp() {
   );
   const [themeId, setThemeId] = useState(() => opened.level?.theme ?? DEFAULT_THEME_ID);
   const [missionId, setMissionId] = useState<string | null>(() => opened.level?.missions[0]?.id ?? null);
+  const [stepIndex, setStepIndex] = useState(0);
   const [layers, setLayers] = useState<PlanLayers>(ALL_LAYERS);
   const [fitKey, setFitKey] = useState(0);
   const [cursor, setCursor] = useState<{ x: number; z: number } | null>(null);
@@ -171,6 +172,9 @@ export function EditorApp() {
   const [showStreamingCells, setShowStreamingCells] = useState(false);
   const [showRacingLine, setShowRacingLine] = useState(false);
   const [flyingPathIndex, setFlyingPathIndex] = useState<number | null>(null);
+  /** Where the crossing is whose traffic lights are shown, and which of its roads (`LightCrossing.ways`) to show with green. */
+  const [lightsAt, setLightsAt] = useState<{ x: number; z: number } | null>(null);
+  const [pointedRoads, setLitRoads] = useState<readonly number[]>([]);
   /** The drag in progress with the select tool: moving the selection (from where), or turning it. */
   const grab = useRef<{ mode: 'move' | 'rotate' | 'gate-way' | 'gate-width'; x: number; z: number; moved: boolean } | null>(null);
   const painted = useRef(new Set<string>());
@@ -191,6 +195,7 @@ export function EditorApp() {
     setPending(null);
     setCarry(null);
     setSelectedPath(null);
+    setLightsAt(null);
     setDraft(null);
     const level = next.parseErrors ? null : openLevelData(next.data, next.source).level;
     if (level) {
@@ -558,6 +563,11 @@ export function EditorApp() {
   };
   const warnings = useMemo(() => (doc && opened.bake ? levelWarnings(doc, opened.catalog, opened.bake) : []), [doc, opened]);
   const missionIndex = doc?.missions?.findIndex((m) => m.id === missionId) ?? -1;
+  /** Whose checkpoints the plan shows and the tool picks: the mission's, or those of one of its steps. */
+  const missionSteps = doc?.missions?.[missionIndex]?.steps;
+  const pickedStep = missionSteps && (missionSteps[stepIndex] && hasRoute(missionSteps[stepIndex]) ? stepIndex : Math.max(0, missionSteps.findIndex(hasRoute)));
+  const place: RoutePlace = { mission: missionIndex, step: pickedStep };
+  const route = doc ? routeOf(doc, place) : null;
   const markerIds = useMemo(
     () => (doc?.entities ?? []).flatMap((e) => (e.kind === 'marker' ? [e.id] : [])),
     [doc],
@@ -572,6 +582,17 @@ export function EditorApp() {
       setTab('missions');
     }
   };
+
+  const crossings = useMemo(() => (toolName === 'lights' && doc && opened.bake ? lightCrossings(doc, opened.bake) : []), [toolName, doc, opened.bake]);
+  const crossing = useMemo(() => lightsAt && crossingAt(crossings, lightsAt.x, lightsAt.z, SAME_CROSSING_M), [crossings, lightsAt]);
+  const litRoads = useMemo(() => (crossing ? pointedRoads.filter((w) => crossing.ways[w]) : []), [crossing, pointedRoads]);
+  const pickCrossing = (c: LightCrossing | null) => {
+    setSelected(null);
+    setLightsAt(c && { x: c.nodes[0].x, z: c.nodes[0].z });
+    setLitRoads([]);
+    if (c) setTab('edit');
+  };
+  const crossingMarks = useMemo(() => (crossing ? crossingOutlines(crossing, litRoads) : []), [crossing, litRoads]);
 
   const overPicked = toolName === 'select' && !!cursor && pickEntity(pickedOutlines, cursor.x, cursor.z, zoom) !== null;
   const tool = useMemo<PlanTool | null>(() => {
@@ -716,6 +737,17 @@ export function EditorApp() {
         },
       };
     }
+    if (toolName === 'lights') {
+      const near = (w: { x: number; z: number }, pxPerM: number) => crossingAt(crossings, w.x, w.z, Math.max(CROSSING_REACH_M, CROSSING_REACH_PX / pxPerM));
+      const hovered = cursor && near(cursor, zoom);
+      return {
+        cursor: hovered ? 'cursor-pointer' : 'cursor-default',
+        // Drags pan the plan, a click picks.
+        down: () => false,
+        tap: (w, pxPerM) => pickCrossing(near(w, pxPerM)),
+        overlay: (ctx, view) => drawCrossings(ctx, view, crossings, crossing, hovered, litRoads),
+      };
+    }
     if (toolName === 'checkpoint') {
       const markersOnly = new Set(['marker']);
       const snapElevation = (wx: number, wz: number) =>
@@ -728,26 +760,23 @@ export function EditorApp() {
             if (missionIndex < 0) return false;
             if (hit !== null) {
               const id = doc.entities![hit].id!;
-              const r = removeCheckpointByMarker(doc, missionIndex, id);
+              const r = removeCheckpointByMarker(doc, place, id);
               if (r.ok) {
                 commit(r);
                 return true;
               }
             }
-            const list = doc.missions![missionIndex]?.checkpoints ?? [];
-            if (list.length > 0) {
-              commit(removeCheckpoint(doc, missionIndex, list.length - 1));
-              return true;
-            }
-            return false;
+            if (!route || route.stops.length === 0) return false;
+            commit(removeCheckpoint(doc, place, route.stops.length - 1));
+            return true;
           }
           if (button !== 0) return false;
           let targetDoc = doc;
-          let targetIdx = missionIndex;
-          if (targetIdx < 0) {
-            const firstRaceIdx = (doc.missions ?? []).findIndex((m) => m.kind !== 'cruise');
+          let target = place;
+          if (missionIndex < 0) {
+            const firstRaceIdx = (doc.missions ?? []).findIndex((m) => m.kind !== 'cruise' && !m.steps);
             if (firstRaceIdx >= 0) {
-              targetIdx = firstRaceIdx;
+              target = { mission: firstRaceIdx };
               setMissionId(doc.missions![firstRaceIdx].id);
             } else {
               const created = addMission(doc);
@@ -756,13 +785,13 @@ export function EditorApp() {
                 return true;
               }
               targetDoc = created.doc;
-              targetIdx = targetDoc.missions!.length - 1;
-              setMissionId(targetDoc.missions![targetIdx].id);
+              target = { mission: targetDoc.missions!.length - 1 };
+              setMissionId(targetDoc.missions![target.mission].id);
             }
           }
           if (hit !== null) {
             commit(
-              appendRouteCheckpoint(targetDoc, opened.catalog, targetIdx, {
+              appendRouteCheckpoint(targetDoc, opened.catalog, target, {
                 x: w.x,
                 z: w.z,
                 existingMarkerId: doc.entities![hit].id!,
@@ -774,7 +803,7 @@ export function EditorApp() {
           const sz = Math.round(w.z);
           const y = snapElevation(sx, sz);
           commit(
-            appendRouteCheckpoint(targetDoc, opened.catalog, targetIdx, {
+            appendRouteCheckpoint(targetDoc, opened.catalog, target, {
               x: sx,
               z: sz,
               y,
@@ -796,7 +825,7 @@ export function EditorApp() {
           if (!cursor) return;
           const sx = Math.round(cursor.x);
           const sz = Math.round(cursor.z);
-          const prev = missionIndex >= 0 ? missionLastWaypoint(doc, missionIndex) : null;
+          const prev = lastWaypoint(doc, place);
           const c = worldToScreen(view, sx, sz);
           if (prev) {
             const p0 = worldToScreen(view, prev.x, prev.z);
@@ -1029,7 +1058,7 @@ export function EditorApp() {
         }
       },
     };
-  }, [doc, live, pending, carry, box, picked, pickedOutlines, overPicked, gate, turnsItself, toolName, axis, fill, dragRoad, cursor, cells, opened.catalog, opened.bake, outlines, selected, placing, missionIndex, draft, selectedPath, pathStyle, pathHeight, areaKind, channelWidth, checkpointRadius, checkpointAutoOrient]);
+  }, [doc, live, pending, carry, box, picked, pickedOutlines, overPicked, gate, turnsItself, toolName, axis, fill, dragRoad, cursor, cells, opened.catalog, opened.bake, outlines, selected, placing, missionIndex, draft, selectedPath, pathStyle, pathHeight, areaKind, channelWidth, checkpointRadius, checkpointAutoOrient, crossings, crossing, litRoads, zoom]);
 
 
   const scene = useMemo<PlanScene | null>(() => {
@@ -1042,11 +1071,13 @@ export function EditorApp() {
       mapColors: themeMapColors(theme, opened.catalog),
       layers,
       missionId,
+      step: toolName === 'checkpoint' ? pickedStep : undefined,
       gates: missionId ? missionGates(opened.level, opened.bake, missionId) : [],
+      extras: missionId ? missionExtras(opened.level, missionId) : undefined,
       showStreamingCells,
       showRacingLine,
     };
-  }, [opened, themeId, layers, missionId, showStreamingCells, showRacingLine]);
+  }, [opened, themeId, layers, missionId, pickedStep, toolName, showStreamingCells, showRacingLine]);
 
   const undoes = history.index > 0 ? (current.edit ?? 'the last change') : null;
   const redoes = history.stack[history.index + 1] ? (history.stack[history.index + 1].edit ?? 'the next change') : null;
@@ -1224,6 +1255,7 @@ export function EditorApp() {
               }}
               over={barOverPlan}
             />
+            <MapCredit text={doc?.attribution} className="pointer-events-none absolute bottom-3 right-14 bg-slate-950/80 px-1.5 text-[11px] text-slate-400" />
             <div className="absolute left-2 right-2 top-2 flex flex-col gap-1.5 items-start pointer-events-none [&>*]:pointer-events-auto" role="toolbar" aria-label="Tools">
               <div className="flex flex-wrap bg-slate-950/90 border border-slate-700">
                 {TOOLS.map(([name, label, key]) => (
@@ -1250,6 +1282,11 @@ export function EditorApp() {
                       : picked.length > 0
                       ? 'Drag it to move it · Shift-click to select more'
                       : 'Click a building, prop or marker to change it · drag to look around'}
+                </p>
+              )}
+              {toolName === 'lights' && (
+                <p className="bg-slate-950/90 border border-slate-700 px-2 py-1 text-xs text-slate-300" data-testid="lights-hint">
+                  {crossing ? 'Point at a phase to see its roads · click another crossing to change it' : 'Click a crossing to see and change its traffic lights'} · orange ones are set by hand
                 </p>
               )}
               {toolName === 'road' && (
@@ -1338,6 +1375,7 @@ export function EditorApp() {
                       ))}
                     </select>
                   </label>
+                  {missionSteps && <StepPicker steps={missionSteps} step={pickedStep!} onPick={setStepIndex} className="bg-slate-900 border border-slate-700 px-1 max-w-44" />}
                   <button
                     type="button"
                     className="px-1.5 py-0.5 border border-slate-700 hover:border-pink-400 text-pink-200 cursor-pointer"
@@ -1373,27 +1411,26 @@ export function EditorApp() {
                   </label>
                   <button
                     type="button"
-                    disabled={missionIndex < 0 || (doc.missions?.[missionIndex]?.checkpoints?.length ?? 0) === 0}
+                    disabled={!route || route.stops.length <= route.least}
                     className="px-1.5 py-0.5 border border-slate-700 hover:border-amber-400 disabled:opacity-40 cursor-pointer"
                     onClick={() => {
-                      const list = doc.missions?.[missionIndex]?.checkpoints ?? [];
-                      if (missionIndex >= 0 && list.length > 0) commit(removeCheckpoint(doc, missionIndex, list.length - 1));
+                      if (route) commit(removeCheckpoint(doc, place, route.stops.length - 1));
                     }}
                   >
                     Undo last
                   </button>
                   <button
                     type="button"
-                    disabled={missionIndex < 0 || (doc.missions?.[missionIndex]?.checkpoints?.length ?? 0) === 0}
+                    disabled={!route || route.stops.length === 0}
                     className="px-1.5 py-0.5 border border-rose-800 text-rose-300 hover:border-rose-400 disabled:opacity-40 cursor-pointer"
                     onClick={() => {
-                      if (missionIndex >= 0) commit(clearCheckpoints(doc, missionIndex));
+                      commit(clearCheckpoints(doc, place));
                     }}
                   >
                     Clear
                   </button>
                   <span className="text-slate-500 w-full">
-                    Click road or ground to add checkpoint (snaps to bridges/decks); click existing marker to attach; right-click checkpoint to remove.
+                    Click road or ground to add checkpoint (snaps to bridges/decks); click existing marker to attach; right-click checkpoint to remove. In a mission of several steps, choose the step first.
                   </span>
                 </div>
               )}
@@ -1424,8 +1461,8 @@ export function EditorApp() {
               <Preview3D
                 bake={opened.bake}
                 themeId={themeId}
-                outlines={outlines}
-                selection={previewSelection}
+                outlines={toolName === 'lights' ? NO_OUTLINES : outlines}
+                selection={toolName === 'lights' ? null : previewSelection}
                 fitKey={fitKey}
                 flyThroughPath={
                   doc && flyingPathIndex !== null && pathList(doc)[flyingPathIndex]
@@ -1433,10 +1470,14 @@ export function EditorApp() {
                     : null
                 }
                 onStopFlyThrough={() => setFlyingPathIndex(null)}
-                picked={pickedOutlines}
-                bar={bar}
+                picked={toolName === 'lights' ? crossingMarks : pickedOutlines}
+                bar={toolName === 'lights' ? null : bar}
                 carrying={!!carry}
-                onSelect={(i, add) => {
+                onSelect={(i, add, ray) => {
+                  if (toolName === 'lights') {
+                    pickCrossing(crossingOnRay(crossings, ray, CROSSING_REACH_M));
+                    return;
+                  }
                   select(i, add);
                   if (i !== null) setToolName('select');
                 }}
@@ -1519,9 +1560,11 @@ export function EditorApp() {
             return (
               <section className="p-3 border-b border-slate-800 space-y-2" aria-labelledby="road-h" data-testid="road-inspector">
                 <h2 id="road-h" className="text-xs font-semibold text-amber-400">
-                  Road {p.id ? `"${p.id}"` : sp + 1}
+                  {p.name ?? `Road ${p.id ? `"${p.id}"` : sp + 1}`}
                 </h2>
                 <div className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-1 items-center text-xs">
+                  <label htmlFor="road-name" className="text-slate-400">Name</label>
+                  <input id="road-name" key={`${sp}:${p.name ?? ''}`} type="text" maxLength={60} placeholder="none" className="bg-slate-900 border border-slate-700 px-1" defaultValue={p.name ?? ''} onBlur={(e) => { const name = e.target.value.trim() || undefined; if (name !== p.name) commit(setPathField(doc, sp, 'name', name)); }} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
                   <label htmlFor="road-width" className="text-slate-400">Width (m)</label>
                   <input id="road-width" type="number" min={4} step={2} className="bg-slate-900 border border-slate-700 px-1" value={p.widthM ?? 20} onChange={(e) => commit(setPathField(doc, sp, 'widthM', Number(e.target.value) === 20 ? undefined : Math.max(4, Number(e.target.value) || 4)))} />
                   <label htmlFor="road-kind" className="text-slate-400">Kind</label>
@@ -1606,6 +1649,8 @@ export function EditorApp() {
               </section>
             );
           })()}
+
+          {tab === 'edit' && doc && toolName === 'lights' && crossing && <SignalPanel key={`${lightsAt!.x},${lightsAt!.z}`} doc={doc} crossing={crossing} onCommit={commit} onLit={setLitRoads} />}
 
           {tab === 'edit' && live && picked.length > 1 && (
             <section className="p-3 border-b border-slate-800" aria-labelledby="group-h" data-testid="group">
@@ -1775,10 +1820,25 @@ export function EditorApp() {
                         doubts={warnings.filter((w) => w.mission === missionIndex).map((w) => w.message)}
                       />
                     )}
-                    {!m.steps && !whyOneStep(m) && (
-                      <button type="button" className="text-xs px-2 py-0.5 border border-slate-700 hover:border-amber-400" onClick={() => commit(checkedEdit(splitIntoSteps(doc, missionIndex)), 'Split into steps')}>
-                        Split into steps
-                      </button>
+                    {!whyOneStep(m) && (
+                      <select
+                        aria-label={m.steps ? 'Add a step' : 'Split into steps'}
+                        className="text-xs px-1 py-0.5 bg-slate-950 border border-slate-700 hover:border-amber-400"
+                        value=""
+                        onChange={(e) => {
+                          const kind = e.target.value as GoalType;
+                          const next = m.steps ? addStep(doc, missionIndex, kind) : splitIntoSteps(doc, missionIndex, kind);
+                          commit(checkedEdit(next), m.steps ? 'Add a step' : 'Split into steps');
+                          setStepIndex(m.steps?.length ?? 1);
+                        }}
+                      >
+                        <option value="">{m.steps ? '+ Add a step…' : 'Split into steps, and then…'}</option>
+                        {Object.entries(STEP_KINDS).map(([kind, { label }]) => (
+                          <option key={kind} value={kind}>
+                            {label}
+                          </option>
+                        ))}
+                      </select>
                     )}
                     <SchemaForm
                       fields={missionFields().filter((f) => (m.steps ? !ONE_STEP.has(f.key) || f.key in m : f.key !== 'checkpoints' && f.key !== 'steps'))}
@@ -1791,37 +1851,14 @@ export function EditorApp() {
                         if (key === 'id' && typeof value === 'string') setMissionId(value);
                       }}
                     />
-                    {!m.steps && <div className="flex items-center">
-                      <span className="text-xs text-slate-400">Checkpoints</span>
-                      <button
-                        type="button"
-                        aria-pressed={toolName === 'checkpoint'}
-                        onClick={() => setToolName(toolName === 'checkpoint' ? 'select' : 'checkpoint')}
-                        className={`ml-auto text-xs px-2 py-0.5 border ${toolName === 'checkpoint' ? 'border-pink-400 text-pink-200 bg-pink-500/10' : 'border-slate-700 hover:border-pink-400'}`}
-                      >
-                        {toolName === 'checkpoint' ? 'Done picking' : 'Pick on plan'}
-                      </button>
-                    </div>}
-                    {toolName === 'checkpoint' && (
-                      <p className="text-xs text-pink-200/80">Click a marker to add it, or empty ground to add a new marker there.</p>
-                    )}
-                    <ol className="space-y-1">
-                      {(m.checkpoints ?? []).map((c, j) => (
-                        <li key={`${c}-${j}`} className="flex items-center gap-1 text-xs">
-                          <span className="w-5 text-right text-pink-300 font-semibold">{j + 1}</span>
-                          <span className="flex-1 font-mono truncate">{c}</span>
-                          <button type="button" aria-label={`checkpoint ${j + 1} up`} className="px-1 text-slate-500 hover:text-amber-300" onClick={() => commit(shiftCheckpoint(doc, missionIndex, j, -1))}>
-                            ↑
-                          </button>
-                          <button type="button" aria-label={`checkpoint ${j + 1} down`} className="px-1 text-slate-500 hover:text-amber-300" onClick={() => commit(shiftCheckpoint(doc, missionIndex, j, 1))}>
-                            ↓
-                          </button>
-                          <button type="button" aria-label={`remove checkpoint ${j + 1}`} className="px-1 text-slate-500 hover:text-rose-300" onClick={() => commit(removeCheckpoint(doc, missionIndex, j))}>
-                            ×
-                          </button>
-                        </li>
-                      ))}
-                    </ol>
+                    <MissionRoutePanel
+                      doc={doc}
+                      place={place}
+                      picking={toolName === 'checkpoint'}
+                      onPick={() => setToolName(toolName === 'checkpoint' ? 'select' : 'checkpoint')}
+                      onStep={setStepIndex}
+                      onCommit={commit}
+                    />
                     <button
                       type="button"
                       className="text-xs px-2 py-0.5 border border-rose-800 text-rose-300 hover:border-rose-400"
@@ -1924,7 +1961,7 @@ export function EditorApp() {
   );
 }
 
-type ToolName = 'pan' | 'select' | 'place' | 'road' | 'path' | 'area' | 'paint' | 'checkpoint';
+type ToolName = 'pan' | 'select' | 'place' | 'road' | 'path' | 'area' | 'paint' | 'checkpoint' | 'lights';
 type SideTab = 'edit' | 'missions' | 'population' | 'level' | 'rig' | 'surface' | 'profile';
 const SIDE_TABS: Array<[SideTab, string]> = [
   ['edit', 'Entities'],
@@ -1945,8 +1982,15 @@ const TOOLS: Array<[ToolName, string, string]> = [
   ['area', 'Areas', 'a'],
   ['paint', 'Blocks', 'b'],
   ['checkpoint', 'Checkpoints', 'c'],
+  ['lights', 'Lights', 'l'],
 ];
-const TOOL_KEYS: Record<string, ToolName> = { v: 'pan', escape: 'select', s: 'select', r: 'road', p: 'path', a: 'area', b: 'paint', c: 'checkpoint' };
+const TOOL_KEYS: Record<string, ToolName> = { v: 'pan', escape: 'select', s: 'select', r: 'road', p: 'path', a: 'area', b: 'paint', c: 'checkpoint', l: 'lights' };
+/** A click this near a crossing's middle means it, m or on a zoomed-out plan px. */
+const CROSSING_REACH_M = 30;
+const CROSSING_REACH_PX = 14;
+/** After an edit the crossing picked is the one still in its place. */
+const SAME_CROSSING_M = 2;
+const NO_OUTLINES: [] = [];
 /** Two clicks on one spot within this long finish a road or outline. */
 const DOUBLE_CLICK_MS = 400;
 const AREA_KINDS: Array<[AreaKind, string]> = [

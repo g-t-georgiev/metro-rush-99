@@ -1,15 +1,29 @@
 import { Vec3 } from '@metro/sim/engine/math';
+import { LampKind } from './lampKinds';
 
 export interface MeshData {
   positions: Float32Array;
   normals: Float32Array;
   uvs: Float32Array;
   colors: Float32Array;
+  /** The lamp each vertex belongs to (`LampKind`); left out of a mesh without lamps. */
+  lamps?: Float32Array;
+  /** Which of the drawn item's own colors each vertex has, from 1 (0: the mesh's); left out of a mesh where none has one. */
+  paints?: Float32Array;
   indices: Uint16Array;
+  /** On a car with its four wheels baked in: the indices of each, at the end. */
+  wheelIndices?: number;
+  /** A simpler one of the same thing, for when it is far away. */
+  far?: MeshData;
   boundingRadius: number;
 }
 
 export type RGB = [number, number, number];
+
+/** Stands for a color in a mesh: the item's own, the first, second or third of `RenderItem.colors`. */
+export function paint(which: 1 | 2 | 3): RGB {
+  return [-which, -which, -which];
+}
 
 export function computeBoundingRadius(positions: Float32Array): number {
   let maxSq = 0;
@@ -28,7 +42,10 @@ export interface MeshBuilder {
   norm: number[];
   uv: number[];
   col: number[];
+  lamps: number[];
   idx: number[];
+  /** What is added from here on is this lamp. */
+  lamp: LampKind;
   addQuad(
     p0: Vec3,
     p1: Vec3,
@@ -61,13 +78,18 @@ export function createBuilder(): MeshBuilder {
   const norm: number[] = [];
   const uv: number[] = [];
   const col: number[] = [];
+  const lamps: number[] = [];
+  const paints: number[] = [];
   const idx: number[] = [];
 
   const pushVertex = (p: Vec3, n: Vec3, u: number, v: number, c: RGB): void => {
     pos.push(p.x, p.y, p.z);
     norm.push(n.x, n.y, n.z);
     uv.push(u, v);
-    col.push(c[0], c[1], c[2]);
+    paints.push(c[0] < 0 ? -c[0] : 0);
+    if (c[0] < 0) col.push(1, 1, 1);
+    else col.push(c[0], c[1], c[2]);
+    lamps.push(builder.lamp);
   };
 
   const builder: MeshBuilder = {
@@ -75,7 +97,9 @@ export function createBuilder(): MeshBuilder {
     norm,
     uv,
     col,
+    lamps,
     idx,
+    lamp: LampKind.None,
     addQuad(p0, p1, p2, p3, n, c, uvScaleU = 1, uvScaleV = 1) {
       const base = pos.length / 3;
       pushVertex(p0, n, 0, 0, c);
@@ -170,6 +194,8 @@ export function createBuilder(): MeshBuilder {
         normals: new Float32Array(norm),
         uvs: new Float32Array(uv),
         colors: new Float32Array(col),
+        ...(lamps.some((k) => k !== LampKind.None) ? { lamps: new Float32Array(lamps) } : {}),
+        ...(paints.some((p) => p > 0) ? { paints: new Float32Array(paints) } : {}),
         indices: new Uint16Array(idx),
         boundingRadius: computeBoundingRadius(positions),
       };
@@ -683,6 +709,7 @@ export function mergeMeshes(parts: readonly MeshPart[]): MeshData {
   const uvs = new Float32Array(vertexCount * 2);
   const colors = new Float32Array(vertexCount * 3);
   const indices = new Uint16Array(indexCount);
+  const lamps = parts.some((p) => p.mesh.lamps) ? new Float32Array(positions.length / 3) : null;
   let v = 0;
   let ix = 0;
   for (const { mesh, offset, flipY } of parts) {
@@ -698,11 +725,12 @@ export function mergeMeshes(parts: readonly MeshPart[]): MeshData {
     }
     uvs.set(mesh.uvs, v * 2);
     colors.set(mesh.colors, v * 3);
+    if (mesh.lamps) lamps?.set(mesh.lamps, v);
     for (let i = 0; i < mesh.indices.length; i++) indices[ix + i] = mesh.indices[i] + v;
     v += n;
     ix += mesh.indices.length;
   }
-  return { positions, normals, uvs, colors, indices, boundingRadius: computeBoundingRadius(positions) };
+  return { positions, normals, uvs, colors, ...(lamps ? { lamps } : {}), indices, boundingRadius: computeBoundingRadius(positions) };
 }
 
 /**
@@ -727,15 +755,6 @@ export function createElevatedTrainCarMesh(): MeshData {
   return b.build();
 }
 
-/**
- * Low-poly 1999 Pedestrian silhouette (ESRB E-rated agile jumper)
- */
-export interface PedestrianMeshLook {
-  pants?: RGB;
-  skin?: RGB;
-  build?: 'slim' | 'average' | 'broad';
-}
-
 /** Torso width and depth, and limb thickness, per build. */
 const PEDESTRIAN_BUILD = {
   slim: { torso: 0.4, depth: 0.22, limb: 0.15 },
@@ -743,12 +762,12 @@ const PEDESTRIAN_BUILD = {
   broad: { torso: 0.6, depth: 0.34, limb: 0.21 },
 } as const;
 
-export function createPedestrianMesh(shirtColor: RGB = [0.22, 0.56, 0.88], look: PedestrianMeshLook = {}): MeshData {
+/** A person of one build. Their clothes and skin are the item's own colors: shirt, trousers, skin. */
+export function createPedestrianMesh(build: keyof typeof PEDESTRIAN_BUILD): MeshData {
   const b = createBuilder();
-  const skin: RGB = look.skin ?? [0.88, 0.72, 0.58];
-  const pants: RGB = look.pants ?? [0.2, 0.24, 0.34];
+  const [shirt, pants, skin] = [paint(1), paint(2), paint(3)];
   const hair: RGB = [0.24, 0.17, 0.12];
-  const body = PEDESTRIAN_BUILD[look.build ?? 'average'];
+  const body = PEDESTRIAN_BUILD[build];
   const hip = body.torso / 4;
   const shoulder = body.torso / 2 + body.limb * 0.45;
 
@@ -756,10 +775,10 @@ export function createPedestrianMesh(shirtColor: RGB = [0.22, 0.56, 0.88], look:
   b.addSubBox(-hip, 0.4, 0, body.limb, 0.8, body.depth * 0.85, pants, pants);
   b.addSubBox(hip, 0.4, 0, body.limb, 0.8, body.depth * 0.85, pants, pants);
   // Torso
-  b.addSubBox(0, 1.08, 0, body.torso, 0.58, body.depth, shirtColor, shirtColor);
+  b.addSubBox(0, 1.08, 0, body.torso, 0.58, body.depth, shirt, shirt);
   // Arms (bare hands at the ends)
-  b.addSubBox(-shoulder, 1.1, 0, body.limb * 0.8, 0.44, body.limb * 0.9, shirtColor, shirtColor);
-  b.addSubBox(shoulder, 1.1, 0, body.limb * 0.8, 0.44, body.limb * 0.9, shirtColor, shirtColor);
+  b.addSubBox(-shoulder, 1.1, 0, body.limb * 0.8, 0.44, body.limb * 0.9, shirt, shirt);
+  b.addSubBox(shoulder, 1.1, 0, body.limb * 0.8, 0.44, body.limb * 0.9, shirt, shirt);
   b.addSubBox(-shoulder, 0.83, 0, body.limb * 0.7, 0.1, body.limb * 0.8, skin, skin);
   b.addSubBox(shoulder, 0.83, 0, body.limb * 0.7, 0.1, body.limb * 0.8, skin, skin);
   // Head
@@ -838,6 +857,7 @@ export {
   createArcadeCarBodyMesh,
   createCockpitDashMesh,
   createVehicleBodyMesh,
+  createPlainWheelMesh,
   createWheelMesh,
 } from './vehicleMesh';
 export type { RimFinish, RimSpokeCount, WheelLayout } from './vehicleMesh';

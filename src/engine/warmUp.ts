@@ -4,6 +4,8 @@ import type { Steps } from '@metro/sim/engine/steps';
 import { createBoxMesh } from './mesh';
 import type { RenderItem, TimeOfDay, WebGL2Renderer } from './renderer';
 import { MATERIAL_KIND_ID, type MaterialKind } from './sceneShader';
+import { MistPuffs } from './mist';
+import { SMOKE_FLOATS } from './smoke';
 import type { WeatherMode } from './particles';
 
 /** The settings a frame's shaders branch on: sun and shadows, lamps and wet roads, snow. */
@@ -47,19 +49,28 @@ export function* warmUpSteps(renderer: WebGL2Renderer, texture: WebGLTexture): S
   for (const materialKind of Object.keys(MATERIAL_KIND_ID) as MaterialKind[]) {
     for (const alpha of [1, 0.5]) {
       add({ materialKind }, alpha);
-      add({ materialKind, deform: [1, 1, 1, 1], mudGrime: 1, reflectStrength: 0.4, braking: 1, headlightsOn: 1, signalState: 2 }, alpha);
+      add({ materialKind, deform: [1, 1, 1, 1], mudGrime: 1, reflectStrength: 0.4, braking: 1, headlightsOn: 1, signalState: 2, beacon: 1 }, alpha);
     }
   }
   add({ materialKind: 'brake_rotor', brakeHeat: 1 });
   add({ litWindows: true });
   add({ emissive: 1, puddleDepth: 1 });
   add({ lodFade: 0.5 });
+  for (const alpha of [1, 0.5]) add({ instanced: true, colors: [[1, 1, 1]] }, alpha);
 
   const batch = renderer.createInstancedBatch(mesh, texture, 2);
   for (const [i, alpha] of [1, 0.5].entries()) {
     renderer.setInstanceTransform(batch, i, mat4.fromPositionQuatScale(mat4.create(), { x: i, y: -1, z: 0 }, { x: 0, y: 0, z: 0, w: 1 }, { x: 0.5, y: 0.5, z: 0.5 }), [1, 1, 1, alpha]);
   }
   renderer.uploadInstancedBatch(batch, 2);
+
+  const mist = new MistPuffs({ lifeSec: 1, sizeM: [1, 1], opacity: 1 }, 1);
+  mist.add(0, 0, 1, 0, 0, 0, 1, 0);
+  mist.step(0.5);
+  renderer.mist.load(mist);
+  const puff = new Float32Array(SMOKE_FLOATS).fill(1);
+  renderer.smoke.load({ data: puff, count: 1 });
+  renderer.streaks.load({ data: new Float32Array([0, 0, 1, 0, 0, 2, 0.1, 1]), count: 1 });
 
   for (const [i, [timeOfDay, weather]] of SCENES.entries()) {
     renderer.applyEnvironment(timeOfDay, weather);
@@ -68,5 +79,9 @@ export function* warmUpSteps(renderer: WebGL2Renderer, texture: WebGLTexture): S
     renderer.present();
     yield { part: 'picture', done: ((i + 1) / SCENES.length) * 0.6 };
   }
+  mist.clear();
+  renderer.mist.load(mist);
+  renderer.smoke.load({ data: puff, count: 0 });
+  renderer.streaks.load({ data: new Float32Array(0), count: 0 });
   renderer.releaseMesh(mesh);
 }

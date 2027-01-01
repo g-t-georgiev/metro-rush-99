@@ -2,14 +2,17 @@ import { isPatrolNode, isTrafficNode, patrolWays, trafficWays } from './oneWay';
 import { ECSWorld, EntityId } from '@metro/shared';
 import {
   ActiveComponent,
+  HelicopterComponent,
   KinematicBodyComponent,
   PedestrianBrainComponent,
   PedestrianCompanionComponent,
   PoliceBrainComponent,
   RivalBrainComponent,
+  SlipstreamComponent,
   RouteFollowerComponent,
   SteeringComponent,
   TailTargetComponent,
+  ParkedCarComponent,
   TrafficBrainComponent,
 } from '../ecs/components';
 import { vec3 } from '../engine/math';
@@ -17,7 +20,7 @@ import { AgentPhysicsBody, RaycastVehicle, restRideHeight, vehicleConfigFromSpec
 import { CityRoadGraph } from './cityBake';
 import { cityCrosswalks, CROSSING_SPEED } from './crosswalks';
 import { PEOPLE_TUNING } from './content/peopleTuning';
-import type { PedestrianLook, ResolvedPopulation } from './content/population';
+import type { PedestrianLook, ResolvedPopulation, TrafficSpawn } from './content/population';
 import { DEFAULT_LANE_M, laneFor, lanePose, START_STREET_M } from './lanes';
 import { buildEdgeLookup, roadEdgeKey } from './roadNetwork';
 import { generateTrafficPlateCode, pickTrafficPaintTint } from './trafficBubble';
@@ -94,6 +97,7 @@ export interface AgentVehicleLook {
 export interface AgentDresser {
   dressVehicle(ecs: ECSWorld, eid: EntityId, body: AgentPhysicsBody, look: AgentVehicleLook): void;
   dressPedestrian(ecs: ECSWorld, eid: EntityId, look: PedestrianLook, brain: PedestrianBrainComponent): void;
+  dressHelicopter(ecs: ECSWorld, eid: EntityId): void;
 }
 
 /**
@@ -102,6 +106,8 @@ export interface AgentDresser {
  * about behaviour.
  */
 export class EntityFactory {
+  private patrolLanes: ReturnType<typeof laneStarts> | null = null;
+
   constructor(
     private readonly ecs: ECSWorld,
     /** Adds the entities' looks; null for a headless simulation (the game server, tests). */
@@ -117,6 +123,18 @@ export class EntityFactory {
     this.spawnPedestrians();
     this.spawnCrowds();
     this.spawnCrosswalkPedestrians(roadGraph);
+    this.spawnPoliceReserve(roadGraph);
+    this.spawnHelicopter();
+    this.spawnParked(roadGraph);
+  }
+
+  /** One waits, switched off, for a chase hot enough. */
+  public spawnHelicopter(): EntityId | null {
+    if (this.population.police.length === 0) return null;
+    const eid = this.ecs.createEntity();
+    this.ecs.addComponent(eid, HelicopterComponent, new HelicopterComponent()).addComponent(eid, ActiveComponent, new ActiveComponent(false));
+    this.dresser?.dressHelicopter(this.ecs, eid);
+    return eid;
   }
 
   public spawnTraffic(roadGraph: CityRoadGraph): EntityId[] {
@@ -124,49 +142,49 @@ export class EntityFactory {
     const ids: EntityId[] = [];
     if (nodes.length === 0) return ids;
     const starts = laneStarts(roadGraph, nodes, trafficWays);
-    this.population.traffic.forEach(({ spec, cruiseSpeedMs, profile }, i) => {
+    this.population.traffic.forEach((spawn, i) => {
       const start = starts(i, i * 2 + 1);
-      const eid = this.ecs.createEntity();
-      const tint =
-        spec.id === 'taxi'
-          ? ([1, 0.88, 0.25, 1] as RGBA)
-          : spec.bodyStyle === 'bus'
-            ? ([1, 1, 1, 1] as RGBA)
-            : pickTrafficPaintTint(i * 13 + spec.id.length);
-      this.addVehicleParts(eid, {
-        body: makeBody(
-          start.x,
-          restRideHeight(spec),
-          start.z,
-          spec.mass,
-          Math.max(1.4, (spec.halfLength + spec.halfWidth) * 0.52),
-          spec,
-          start.headingRad,
-        ),
-        spec,
-        tint,
-        reflectStrength: 0.25,
-        shadowAlpha: 0.5,
-        shadow: vehicleShadow(spec),
-        active: true,
-        kinematicOnly: true,
-      });
-      const brain = new TrafficBrainComponent(spec.id, cruiseSpeedMs, profile);
-      brain.paintTint = tint;
-      brain.plateCode = generateTrafficPlateCode(i + 17);
-      this.ecs
-        .addComponent(eid, RouteFollowerComponent, new RouteFollowerComponent(start.from, start.to))
-        .addComponent(eid, TrafficBrainComponent, brain);
+      const eid = this.spawnTrafficCar(spawn, i, start.x, start.z, start.headingRad, true);
+      this.ecs.addComponent(eid, RouteFollowerComponent, new RouteFollowerComponent(start.from, start.to));
       ids.push(eid);
     });
     return ids;
   }
 
+  /** Cars for the curb, all put away: ParkedCarSystem has them stand where there is room. */
+  public spawnParked(roadGraph: CityRoadGraph): EntityId[] {
+    if (roadGraph.nodes.length === 0) return [];
+    return this.population.parked.map((spawn, i) => {
+      const eid = this.spawnTrafficCar(spawn, this.population.traffic.length + i, 0, 0, 0, false);
+      this.ecs.addComponent(eid, RouteFollowerComponent, new RouteFollowerComponent(0, 0)).addComponent(eid, ParkedCarComponent, new ParkedCarComponent());
+      return eid;
+    });
+  }
+
+  private spawnTrafficCar({ spec, cruiseSpeedMs, profile, mood }: TrafficSpawn, i: number, x: number, z: number, headingRad: number, active: boolean): EntityId {
+    const eid = this.ecs.createEntity();
+    const tint: RGBA = spec.id === 'taxi' ? [1, 0.88, 0.25, 1] : spec.bodyStyle === 'bus' ? [1, 1, 1, 1] : pickTrafficPaintTint(i * 13 + spec.id.length);
+    this.addVehicleParts(eid, {
+      body: makeBody(x, restRideHeight(spec), z, spec.mass, Math.max(1.4, (spec.halfLength + spec.halfWidth) * 0.52), spec, headingRad),
+      spec,
+      tint,
+      reflectStrength: 0.25,
+      shadowAlpha: 0.5,
+      shadow: vehicleShadow(spec),
+      active,
+      kinematicOnly: true,
+    });
+    const brain = new TrafficBrainComponent(spec.id, cruiseSpeedMs, profile, mood);
+    brain.paintTint = tint;
+    brain.plateCode = generateTrafficPlateCode(i + 17);
+    this.ecs.addComponent(eid, TrafficBrainComponent, brain);
+    return eid;
+  }
+
   public spawnPolice(roadGraph: CityRoadGraph): EntityId[] {
-    const nodes = openNodes(roadGraph).filter(isPatrolNode);
     const ids: EntityId[] = [];
-    if (nodes.length === 0) return ids;
-    const starts = laneStarts(roadGraph, nodes, patrolWays);
+    const starts = this.patrolStarts(roadGraph);
+    if (!starts) return ids;
     this.population.police.forEach((spec, i) => {
       const start = starts(i, i * 7 + 3);
       const eid = this.ecs.createEntity();
@@ -181,15 +199,48 @@ export class EntityFactory {
       });
       this.ecs
         .addComponent(eid, RouteFollowerComponent, new RouteFollowerComponent(start.from, start.to))
-        .addComponent(eid, PoliceBrainComponent, new PoliceBrainComponent());
+        .addComponent(eid, PoliceBrainComponent, new PoliceBrainComponent('', i + 1))
+        .addComponent(eid, SlipstreamComponent, new SlipstreamComponent('police'));
       ids.push(eid);
     });
     return ids;
   }
 
+  /** Where police cars start, one after the other; null in a city with no streets for them. */
+  private patrolStarts(roadGraph: CityRoadGraph): ReturnType<typeof laneStarts> | null {
+    if (this.patrolLanes) return this.patrolLanes;
+    const nodes = openNodes(roadGraph).filter(isPatrolNode);
+    return nodes.length === 0 ? null : (this.patrolLanes = laneStarts(roadGraph, nodes, patrolWays));
+  }
+
+  /** The special police cars wait switched off, each in a lane of its own; PoliceReserveSystem brings them. */
+  public spawnPoliceReserve(roadGraph: CityRoadGraph): EntityId[] {
+    const starts = this.patrolStarts(roadGraph);
+    if (!starts) return [];
+    return this.population.policeReserve.map((spec, k) => {
+      const i = this.population.police.length + k;
+      const start = starts(i, i * 7 + 3);
+      const eid = this.ecs.createEntity();
+      this.addVehicleParts(eid, {
+        body: makeBody(start.x, restRideHeight(spec), start.z, spec.mass, POLICE_RADIUS, spec, start.headingRad),
+        spec,
+        tint: [1, 1, 1, 1],
+        reflectStrength: 0.35,
+        shadowAlpha: 0.55,
+        shadow: vehicleShadow(spec),
+        active: false,
+      });
+      this.ecs
+        .addComponent(eid, RouteFollowerComponent, new RouteFollowerComponent(start.from, start.to))
+        .addComponent(eid, PoliceBrainComponent, new PoliceBrainComponent(spec.id, i + 1))
+        .addComponent(eid, SlipstreamComponent, new SlipstreamComponent('police'));
+      return eid;
+    });
+  }
+
   /** Rivals start parked and inactive; a race mission switches them on. */
   public spawnRivals(): EntityId[] {
-    return this.population.rivals.map(({ name, spec, speedMs, carClass, character }) => {
+    return this.population.rivals.map(({ name, spec, speedMs, carClass, character, rank }) => {
       const eid = this.ecs.createEntity();
       this.addVehicleParts(eid, {
         body: makeBody(-30, restRideHeight(spec), 60, spec.mass, RIVAL_RADIUS, spec),
@@ -200,7 +251,9 @@ export class EntityFactory {
         shadow: vehicleShadow(spec),
         active: false,
       });
-      this.ecs.addComponent(eid, RivalBrainComponent, new RivalBrainComponent(name, speedMs, carClass, character));
+      this.ecs
+        .addComponent(eid, RivalBrainComponent, new RivalBrainComponent(name, speedMs, carClass, character, rank))
+        .addComponent(eid, SlipstreamComponent, new SlipstreamComponent('racers'));
       return eid;
     });
   }
@@ -286,7 +339,7 @@ export class EntityFactory {
   private addPedestrian(look: PedestrianLook, brain: PedestrianBrainComponent): EntityId {
     const eid = this.ecs.createEntity();
     brain.voice = look.voice ?? null;
-    this.ecs.addComponent(eid, PedestrianBrainComponent, brain);
+    this.ecs.addComponent(eid, PedestrianBrainComponent, brain).addComponent(eid, ActiveComponent, new ActiveComponent(true));
     this.dresser?.dressPedestrian(this.ecs, eid, look, brain);
     return eid;
   }

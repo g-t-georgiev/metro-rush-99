@@ -1,7 +1,6 @@
 import { ContentCatalog, ContentFormat, createRng, Level, missionMarkers, renameMissionMarkers } from '@metro/content';
 import type { z } from 'zod';
 import { levelGrid, ROAD_HALF_WIDTH_M } from '@metro/sim/game/cityBake';
-import { DEFAULT_CHECKPOINT_RADIUS_M } from '@metro/sim/game/missions';
 
 /**
  * Edits on a level as it is written in its file (defaults left out), so an
@@ -253,7 +252,7 @@ function lotBuildings(
 /** Entity positions snap to this many metres when moved or placed. */
 export const MOVE_SNAP_M = 1;
 
-const snap = (v: number, step = MOVE_SNAP_M) => Math.round(v / step) * step;
+export const snap = (v: number, step = MOVE_SNAP_M) => Math.round(v / step) * step;
 
 function withEntity(doc: LevelDoc, index: number, entity: EntityDoc): LevelDoc {
   const entities = [...(doc.entities ?? [])];
@@ -472,100 +471,6 @@ export function setMissionField(doc: LevelDoc, index: number, key: string, value
   return { ok: true, doc: withMission(doc, index, next as MissionDoc) };
 }
 
-/** Checkpoints go into the steps of a mission that has some, in its form. */
-const IN_STEPS: EditResult = { ok: false, error: 'this mission has steps: set the checkpoints of a step in the form' };
-
-/** Appends a marker to a mission's checkpoints (a marker can't follow itself). */
-export function addCheckpoint(doc: LevelDoc, index: number, markerId: string): EditResult {
-  const m = missionAt(doc, index);
-  if (!m) return { ok: false, error: `no mission ${index}` };
-  if (m.steps) return IN_STEPS;
-  const list = m.checkpoints ?? [];
-  if (list.at(-1) === markerId) return { ok: false, error: `"${markerId}" is already the last checkpoint` };
-  return { ok: true, doc: withMission(doc, index, { ...m, checkpoints: [...list, markerId] }) };
-}
-
-export function removeCheckpoint(doc: LevelDoc, index: number, at: number): EditResult {
-  const m = missionAt(doc, index);
-  if (!m) return { ok: false, error: `no mission ${index}` };
-  return { ok: true, doc: withMission(doc, index, { ...m, checkpoints: (m.checkpoints ?? []).filter((_, i) => i !== at) }) };
-}
-
-export function shiftCheckpoint(doc: LevelDoc, index: number, at: number, by: -1 | 1): EditResult {
-  const m = missionAt(doc, index);
-  const list = [...(m?.checkpoints ?? [])];
-  const to = at + by;
-  if (!m || !list[at] || to < 0 || to >= list.length) return { ok: true, doc };
-  [list[at], list[to]] = [list[to], list[at]];
-  return { ok: true, doc: withMission(doc, index, { ...m, checkpoints: list }) };
-}
-
-/** Coordinates of a mission's last waypoint (its last checkpoint, or its start marker). */
-export function missionLastWaypoint(doc: LevelDoc, index: number): { id: string; x: number; y: number; z: number } | null {
-  const m = missionAt(doc, index);
-  if (!m) return null;
-  const targetId = m.checkpoints && m.checkpoints.length > 0 ? m.checkpoints[m.checkpoints.length - 1] : m.start;
-  const marker = (doc.entities ?? []).find((e) => e.kind === 'marker' && e.id === targetId);
-  if (!marker || marker.kind !== 'marker') return null;
-  return { id: marker.id, x: marker.at[0], y: marker.at[1], z: marker.at[2] };
-}
-
-export interface RouteCheckpointInput {
-  x: number;
-  z: number;
-  y?: number;
-  radius?: number;
-  autoOrient?: boolean;
-  existingMarkerId?: string;
-}
-
-/**
- * Adds a checkpoint stop along a mission route on the map. Attaches `existingMarkerId`
- * when supplied, or drops a new marker at (`x`, `y ?? 0`, `z`) oriented forward from
- * the previous waypoint along the route.
- */
-export function appendRouteCheckpoint(
-  doc: LevelDoc,
-  catalog: ContentCatalog,
-  index: number,
-  input: RouteCheckpointInput,
-): EditResult {
-  const m = missionAt(doc, index);
-  if (!m) return { ok: false, error: `no mission ${index}` };
-  if (m.steps) return IN_STEPS;
-  if (input.existingMarkerId) return addCheckpoint(doc, index, input.existingMarkerId);
-  const sx = snap(input.x);
-  const sz = snap(input.z);
-  const prev = missionLastWaypoint(doc, index);
-  let yawRad: number | undefined;
-  if (input.autoOrient !== false && prev && Math.hypot(sx - prev.x, sz - prev.z) >= 1) {
-    yawRad = waypointYawFromTo(prev.x, prev.z, sx, sz);
-  }
-  const radius =
-    input.radius !== undefined && Math.abs(input.radius - DEFAULT_CHECKPOINT_RADIUS_M) > 1e-6 ? input.radius : undefined;
-  const placed = placeEntity(doc, catalog, null, sx, sz, { y: input.y, yawRad, radius });
-  if (!placed.ok) return placed;
-  const id = placed.doc.entities!.at(-1)!.id!;
-  return addCheckpoint(placed.doc, index, id);
-}
-
-/** Removes the last occurrence of `markerId` from a mission's checkpoints. */
-export function removeCheckpointByMarker(doc: LevelDoc, index: number, markerId: string): EditResult {
-  const m = missionAt(doc, index);
-  if (!m) return { ok: false, error: `no mission ${index}` };
-  const list = m.checkpoints ?? [];
-  const at = list.lastIndexOf(markerId);
-  if (at < 0) return { ok: false, error: `"${markerId}" is not in this mission's route` };
-  return removeCheckpoint(doc, index, at);
-}
-
-export function clearCheckpoints(doc: LevelDoc, index: number): EditResult {
-  const m = missionAt(doc, index);
-  if (!m) return { ok: false, error: `no mission ${index}` };
-  if ((m.checkpoints ?? []).length === 0) return { ok: true, doc };
-  return { ok: true, doc: withMission(doc, index, { ...m, checkpoints: [] }) };
-}
-
 /** Sets (or removes) one field of the level's population. */
 export function setPopulationField(doc: LevelDoc, key: string, value: unknown): EditResult {
   const next = { ...(doc.population ?? {}) } as Record<string, unknown>;
@@ -576,7 +481,7 @@ export function setPopulationField(doc: LevelDoc, key: string, value: unknown): 
 
 /** Sets (or removes) one top-level field of the level (name, theme, seed, bounds). */
 export function setLevelField(doc: LevelDoc, key: string, value: unknown): EditResult {
-  if (['format', 'version', 'roads', 'entities', 'missions', 'population'].includes(key)) {
+  if (['format', 'version', 'roads', 'signals', 'entities', 'missions', 'population'].includes(key)) {
     return { ok: false, error: `"${key}" is edited with its own tools` };
   }
   const next = { ...doc } as Record<string, unknown>;

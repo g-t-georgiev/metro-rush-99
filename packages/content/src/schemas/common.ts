@@ -38,3 +38,15 @@ export const prefabBase = {
   name: z.string().min(1).max(60),
   extends: Id.optional(),
 };
+
+/** How often somebody thinks, by how far from the player they are: a thought costs most of what they cost, and moving goes on every step. */
+export const ThinkRate = z.strictObject({
+  eachStepM: Positive.describe('nearer to the player than this, m, they think every step'),
+  midEvery: z.number().int().min(1).max(4).describe('further off, every so many steps'),
+  farM: Positive.describe('from here on, m, even less often'),
+  farEvery: z.number().int().min(1).max(8).describe('namely every so many steps'),
+});
+export type ThinkRate = z.infer<typeof ThinkRate>;
+
+/** One value for each time of day. */
+export const byTime = <T extends z.ZodType>(value: T) => z.strictObject({ morning: value, noon: value, evening: value, night: value });

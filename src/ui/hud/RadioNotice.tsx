@@ -1,9 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import { MESSAGE_TIMES } from '../../game/content/messageTimes';
 import { findStation, stationLabel } from '../../game/content/stations';
 import { useTelemetry } from '../useTelemetry';
-
-/** How long the dial shows after a station change, ms. */
-const SHOW_MS = 3000;
 
 /** The radio dial: shown for a moment when the station changes (N, or the menu's Settings). */
 export function RadioNotice() {
@@ -18,7 +16,7 @@ export function RadioNotice() {
       return;
     }
     setShown(station);
-    const timer = setTimeout(() => setShown(null), SHOW_MS);
+    const timer = setTimeout(() => setShown(null), MESSAGE_TIMES.stationSec * 1000);
     return () => clearTimeout(timer);
   }, [station]);
 

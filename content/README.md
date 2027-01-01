@@ -78,7 +78,7 @@ Formats: `metro-rush/vehicle`, `metro-rush/traffic-profile`, `metro-rush/police-
   gain per play. Audio files go in `public/sounds/` and a sample's `url` is
   relative to the page, e.g. `"sounds/crash.ogg"`.
 - A theme's `sounds` maps game cues to sound ids: `engine`, `engine-heavy`,
-  `screech`, `siren`, `impact`, `horn`, `checkpoint`, `finish`. A cue a
+  `screech`, `siren`, `impact`, `nitro`, `horn`, `checkpoint`, `finish`. A cue a
   theme leaves out plays the Metro 1999 sound; Harbor Dusk only swaps the
   horn.
 - `src/game/cityBake.ts` bakes a level into the road graph, colliders,

@@ -23,6 +23,7 @@ import { speedLimitAt } from '@metro/sim/game/speedLimits';
 import { getVehicleArchetype } from '@metro/sim/game/vehicles';
 import { Simulation } from '@metro/sim/sim/Simulation';
 import type { CityWorld } from '../src/game/cityBuilder';
+import { CHASING, IN_BLOCK, ON_PATROL, WAITING } from './policeJobs';
 
 const DT = 1 / 60;
 const LIMIT_MS = 14;
@@ -56,7 +57,7 @@ function setup() {
     const body: AgentPhysicsBody = { position: vec3.create(x, 0.7, z), velocity: vec3.create(), mass: 1400, radius: 1.7, stunTimer: 0, headingRad: 0 };
     const id = world.createEntity();
     const brain = new PoliceBrainComponent();
-    brain.chasing = chasing;
+    Object.assign(brain, chasing ? CHASING : ON_PATROL);
     brain.heatTimer = chasing ? 10 : 0;
     const steer = new SteeringComponent();
     world
@@ -118,7 +119,7 @@ describe('what a cop minds', () => {
       const { id, brain, steer } = addCop(3, 100);
       vec3.set(player.velocity, 0, 0, -8);
       run(0.2);
-      if (how === 'parked') Object.assign(brain, { standby: true, standbyX: 3, standbyZ: 100, standbySec: 60 });
+      if (how === 'parked') Object.assign(brain, { ...WAITING, standby: true, standbyX: 3, standbyZ: 100, standbySec: 60 });
       if (how !== 'driving') steer.stop();
       expect(brain.chasing).toBe(false);
       hit(id, 0.5);
@@ -133,7 +134,7 @@ describe('what a cop minds', () => {
       const { player, addCop, run } = setup();
       addCop(0, 20, true);
       const { brain } = addCop(8, -30);
-      if (parked) Object.assign(brain, { standby: true, standbyX: 8, standbyZ: -30, standbySec: 60 });
+      if (parked) Object.assign(brain, { ...WAITING, standby: true, standbyX: 8, standbyZ: -30, standbySec: 60 });
       vec3.set(player.velocity, 0, 0, -5);
       run(0.5);
       expect(brain.chasing).toBe(true);
@@ -211,9 +212,9 @@ const HOLD = { throttle: 0, brake: 1, steer: 0, handbrake: true };
 describe('cops who wait at the kerb', () => {
   for (const city of CITIES) {
     test(`${city}: some do, clear of the lane, while others drive, and traffic goes by`, () => {
-      // How many streets near the player have room at the kerb varies, so look from two places.
+      // How many streets near the player have room at the kerb varies, so look from three places.
       let waited = 0;
-      for (const place of [null, { x: 0, z: 0 }]) {
+      for (const place of [null, { x: 0, z: 0 }, city === 'chicago' ? { x: 900, z: 200 } : { x: -600, z: 200 }]) {
         const sim = simOf(city);
         if (place) sim.settleAtPose(place.x, place.z, 0, undefined, false);
         const cops = copsOf(sim);
@@ -250,7 +251,7 @@ describe('cops who wait at the kerb', () => {
         expect(most).toBeLessThanOrEqual(Math.round(POLICE_TUNING.standby.share * cops.length));
         expect(stuckSec).toBeLessThan(3);
       }
-      expect(waited).toBeGreaterThan(5);
+      expect(waited).toBeGreaterThan(7);
     }, 60_000);
   }
 });
@@ -275,13 +276,15 @@ describe('rewinding with the police about', () => {
       }
     };
     drive(1);
-    for (const { brain } of near) Object.assign(brain, { chasing: true, heatTimer: 60 });
-    drive(9);
+    for (const { brain } of near) Object.assign(brain, { ...CHASING, heatTimer: 60 });
+    drive(3);
     const heat = sim.police.heatLevel;
+    drive(6);
+    sim.police.state.heatLevel = heat + 1;
     expect(sim.police.anyChasing).toBe(true);
     rewind(sim, 6);
     drive(DT);
-    // The heat is left as it was: only the cars went back.
+    // The heat goes back with the cars.
     expect(sim.police.heatLevel).toBe(heat);
     const was = near.map(({ body }) => ({ ...body.position }));
     drive(12);
@@ -296,7 +299,7 @@ describe('rewinding with the police about', () => {
     const sim = simOf('midtown');
     const cops = copsOf(sim);
     const step = () => {
-      sim.setPlayerInput(HOLD);
+      sim.setPlayerInput({ ...HOLD, brake: 0 });
       sim.step(DT);
     };
     // One on its way to the kerb, with the player on the same street: only what is near them is put back.
@@ -307,9 +310,12 @@ describe('rewinding with the police about', () => {
     }
     const { brain, body, route } = cop!;
     const spot = { x: brain.standbyX, z: brain.standbyZ };
-    const { nodes: at } = sim.city.roadGraph;
+    const { nodes: at, edges } = sim.city.roadGraph;
     const [a, b] = [at[route.currentNodeId], at[route.targetNodeId]];
-    sim.vehicle.reset((a.x + b.x) / 2, 1, (a.z + b.z) / 2, body.headingRad);
+    // On the sidewalk to the left: a car put down on the road may be run into, which begins a chase.
+    const { halfWidth } = edges!.find((e) => (e.a === a.id && e.b === b.id) || (e.a === b.id && e.b === a.id))!;
+    const aside = (halfWidth + 2) / Math.hypot(b.x - a.x, b.z - a.z);
+    sim.vehicle.reset((a.x + b.x) / 2 + (b.z - a.z) * aside, 1, (a.z + b.z) / 2 - (b.x - a.x) * aside, body.headingRad);
     for (let i = 0; i < 30 * 60 && !isParked(cop!); i++) step();
     expect(isParked(cop!)).toBe(true);
     for (let i = 0; i < 60; i++) step();
@@ -326,11 +332,11 @@ describe('rewinding with the police about', () => {
     const [a, b, chaser] = copsOf(sim);
     sim.setPlayerInput(HOLD);
     sim.step(DT);
-    Object.assign(chaser.brain, { chasing: true, heatTimer: 60 });
+    Object.assign(chaser.brain, { ...CHASING, heatTimer: 60 });
     const slots = [a, b].map(({ body }) => ({ x: body.position.x, z: body.position.z }));
     const site = { x: slots[0].x, z: slots[0].z, dirX: 1, dirZ: 0 } as never;
     const setUp = () => {
-      for (const { brain } of [a, b]) brain.roadblock = true;
+      for (const { brain } of [a, b]) Object.assign(brain, IN_BLOCK);
       sim.police.roadblock = { site, cops: [a.id, b.id], slots, age: 0 };
     };
     setUp();

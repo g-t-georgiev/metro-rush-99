@@ -4,7 +4,7 @@ import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { getLevel } from '@metro/sim/game/content/levels';
 
 const LOSE: Goal = { type: 'lose-police', cops: 3, clearSec: 10 };
-const GATES: Goal = { type: 'gates', checkpoints: ['a'], laps: 1, loop: false };
+const GATES: Goal = { type: 'gates', checkpoints: ['a'], order: 'fixed', laps: 1, loop: false };
 const SMASH: Goal = { type: 'smash', count: 15, near: [] };
 const STUNTS: Goal = { type: 'stunts', points: 2000 };
 const FOLLOW: Goal = { type: 'follow', prefab: 'car', start: 's', stops: ['a'], speedMs: 14, maxDistanceM: 90, minDistanceM: 14 };
@@ -125,7 +125,7 @@ describe('blocks that clash', () => {
     expect(stepClashes(inScene(step([GATES]), { streets: 'closed' }))).toEqual(['closed streets and police cannot go together: they cannot reach a fenced track']);
     for (const { m } of missions) {
       const scene = missionSteps(m)?.[0].scene;
-      if (scene) expect([m.id, scene.police]).toEqual([m.id, m.kind === 'circuit' ? 'off' : m.kind === 'hide' ? 'hunt' : 'normal']);
+      if (scene) expect([m.id, scene.police]).toEqual([m.id, m.kind === 'circuit' || m.slalom ? 'off' : m.kind === 'hide' ? 'hunt' : 'normal']);
     }
     expect(midtown('circuit', { police: 'normal' }).checked.ok).toBe(false);
     expect(midtown('blitz', { police: 'off' }).checked.ok).toBe(true);

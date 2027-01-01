@@ -63,6 +63,8 @@ export const BodyStyle = {
   Rally: 'rally',
   Van: 'van',
   Dune: 'dune',
+  PoliceTruck: 'police-truck',
+  PoliceCoupe: 'police-coupe',
 } as const;
 export type BodyStyle = ValueOf<typeof BodyStyle>;
 export const BODY_STYLES = valuesOf(BodyStyle);
@@ -150,6 +152,10 @@ export const DifficultyTier = {
 } as const;
 export type DifficultyTier = ValueOf<typeof DifficultyTier>;
 export const DIFFICULTY_TIERS = valuesOf(DifficultyTier);
+
+export const TimeOfDay = { Morning: 'morning', Noon: 'noon', Evening: 'evening', Night: 'night' } as const;
+export type TimeOfDay = ValueOf<typeof TimeOfDay>;
+export const TIMES_OF_DAY = valuesOf(TimeOfDay);
 /** What a new player starts on. */
 export const DEFAULT_DIFFICULTY: DifficultyTier = DifficultyTier.Normal;
 
@@ -200,6 +206,7 @@ export const SoundBus = {
   Sirens: 'sirens',
   Ui: 'ui',
   Music: 'music',
+  Voice: 'voice',
 } as const;
 export type SoundBus = ValueOf<typeof SoundBus>;
 export const SOUND_BUSES = valuesOf(SoundBus);
@@ -231,12 +238,71 @@ export const ContentFormat = {
   Difficulty: 'metro-rush/difficulty',
   RacerTuning: 'metro-rush/racer-tuning',
   RacerCharacter: 'metro-rush/racer-character',
+  DriverMood: 'metro-rush/driver-mood',
   PeopleTuning: 'metro-rush/people-tuning',
   MissionRules: 'metro-rush/mission-rules',
   StreetRules: 'metro-rush/street-rules',
+  CarLamps: 'metro-rush/car-lamps',
+  MessageTimes: 'metro-rush/message-times',
+  GateLook: 'metro-rush/gate-look',
+  DrawDistance: 'metro-rush/draw-distance',
+  HudTuning: 'metro-rush/hud-tuning',
+  CatchUp: 'metro-rush/catch-up',
+  CityStore: 'metro-rush/city-store',
+  Mixer: 'metro-rush/mixer',
+  Sharpness: 'metro-rush/sharpness',
+  Vibration: 'metro-rush/vibration',
+  TouchButtons: 'metro-rush/touch-buttons',
+  BoostLook: 'metro-rush/boost-look',
+  RoadSpray: 'metro-rush/road-spray',
+  SmokeLook: 'metro-rush/smoke-look',
+  Slipstream: 'metro-rush/slipstream',
+  DamageHandling: 'metro-rush/damage-handling',
+  RaceChoices: 'metro-rush/race-choices',
+  Announcer: 'metro-rush/announcer',
+  ReplayRules: 'metro-rush/replay-rules',
+  PoliceRadio: 'metro-rush/police-radio',
 } as const;
 export type ContentFormat = ValueOf<typeof ContentFormat>;
 export const CONTENT_FORMATS = valuesOf(ContentFormat);
+
+/**
+ * What the police talk about over the radio: a chase begins, a car or a special one is sent, one was hit or wrecked, a roadblock is set up
+ * (maybe on a street the player got away by before), nobody sees the player, somebody does again, they gave up, somebody reports one who hides,
+ * and what the helicopter does.
+ */
+export const RADIO_KINDS = ['seen', 'sent', 'special', 'hit', 'wrecked', 'block', 'block-known', 'lost', 'found', 'gave-up', 'tip', 'air', 'air-lost', 'air-found', 'air-home', 'operator', 'full'] as const;
+export type RadioKind = (typeof RADIO_KINDS)[number];
+
+/** Moments the announcer has lines for. */
+export const ANNOUNCER_MOMENTS = [
+  'start',
+  'lead',
+  'lead-lost',
+  'last-lap',
+  'last-gate',
+  'time-short',
+  'step-done',
+  'won',
+  'new-best',
+  'beaten',
+  'time-up',
+  'wrecked',
+  'busted',
+  'failed',
+  'street-race',
+  'street-won',
+  'street-lost',
+  'chase',
+  'escaped',
+  'crash',
+  'jump',
+] as const;
+export type AnnouncerMoment = (typeof ANNOUNCER_MOMENTS)[number];
+
+/** What the weather can be. */
+export const WEATHERS = ['clear', 'cloudy', 'rain', 'snow'] as const;
+export type Weather = (typeof WEATHERS)[number];
 
 /**
  * Runtime-behavior asset taxonomy (PDF 01): assets grouped by how they behave

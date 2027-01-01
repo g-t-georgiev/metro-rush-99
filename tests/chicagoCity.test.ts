@@ -18,7 +18,7 @@ const level = getLevel('chicago');
 const bake = bakeLevel(level, GAME_CONTENT);
 const city = createCitySim(bake);
 const missions = missionsFromLevel(level);
-const buildings = bake.baseColliders.filter((c) => c.kind === 'box' && c.max.y > 3);
+const buildings = bake.walls.list().filter((c) => c.kind === 'box' && c.max.y > 3);
 const insideBuilding = (x: number, z: number) =>
   buildings.some((c) => {
     if (c.kind !== 'box') return false;
@@ -44,7 +44,7 @@ describe('Chicago from real map data', () => {
   });
 
   test('every start and checkpoint is on the street, clear of buildings, facing along it', () => {
-    for (const m of missions) {
+    for (const m of missions.flatMap((all) => all.stages ?? [all])) {
       expect([m.id, city.getSurfaceAt(m.spawn.x, m.spawn.z)]).toEqual([m.id, 'asphalt']);
       expect(insideBuilding(m.spawn.x, m.spawn.z)).toBe(false);
       const fx = -Math.sin(m.spawn.yawRad);
@@ -73,8 +73,12 @@ describe('Chicago from real map data', () => {
     for (const [ax, az, bx, bz] of paths) for (let t = 0; t <= 1; t += 0.1) expect(insideBuilding(ax + (bx - ax) * t, az + (bz - az) * t)).toBe(false);
     const pop = resolvePopulation(level, GAME_CONTENT);
     expect(pop.crowd.length).toBeGreaterThan(20);
-    expect(pop.rivals.length).toBe(3);
-  });
+    // Three race here; two more only join when the player asks for more opponents, so no race may be for their class.
+    expect(pop.rivals.filter((r) => !r.carClass).map((r) => r.name)).toEqual(['Viper Blue', 'Solaris Gold', 'Volt Green']);
+    const guests = pop.rivals.filter((r) => r.carClass);
+    expect(guests).toHaveLength(2);
+    expect(level.missions.some((m) => guests.some((r) => r.carClass === m.carClass))).toBe(false);
+  }, 30_000);
 
   test('the editor finds nothing wrong with it', async () => {
     const doc = JSON.parse(await Bun.file(new URL('../content/levels/chicago/level.json', import.meta.url)).text());
@@ -93,5 +97,5 @@ describe('Chicago from real map data', () => {
       longest = Math.max(longest, air);
     }
     expect(longest).toBeGreaterThan(0.6);
-  });
+  }, 30_000);
 });

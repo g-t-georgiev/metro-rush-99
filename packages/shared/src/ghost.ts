@@ -35,9 +35,22 @@ export function runDifficulty(value: unknown): RunDifficulty | null {
   return typeof value === 'string' && Object.hasOwn(OLD_DIFFICULTY, value) ? OLD_DIFFICULTY[value] : null;
 }
 
+/**
+ * How cars drive, as a number: raise it with every change that makes an old
+ * recording drive differently, so its driver is told why it can't be posted.
+ * 2: dents pull the steering.
+ * 3: traffic light posts stand elsewhere on one-way streets.
+ * 4: every crossing has one plan for its lights: posts moved or gone, none between crossings close together.
+ * 5: a second light stands across most crossings, with a post of its own.
+ * 6: the space under the last piece of a low raised road out of town is walled off.
+ */
+export const DRIVE_RULES = 6;
+
 /** One time-trial run as the client drove it. */
 export interface RunRecordingDTO {
   v: 1;
+  /** The `DRIVE_RULES` it was driven by; 1 for recordings that do not say. */
+  rules: number;
   levelId: string;
   missionId: string;
   difficulty: RunDifficulty;
@@ -242,6 +255,8 @@ export function parseRunRecording(raw: unknown): RunRecordingDTO | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Record<string, unknown>;
   if (r.v !== 1) return null;
+  const rules = r.rules ?? 1;
+  if (!Number.isInteger(rules) || (rules as number) < 1) return null;
   const ids = [r.levelId, r.missionId, r.vehicleId];
   if (!ids.every((id) => typeof id === 'string' && id.length > 0 && id.length <= 64)) return null;
   const difficulty = runDifficulty(r.difficulty);
@@ -270,6 +285,7 @@ export function parseRunRecording(raw: unknown): RunRecordingDTO | null {
   }
   return {
     v: 1,
+    rules: rules as number,
     levelId: r.levelId as string,
     missionId: r.missionId as string,
     difficulty,

@@ -1,0 +1,15 @@
+{
+  "$schema": "../../schema/driver-mood.schema.json",
+  "format": "metro-rush/driver-mood",
+  "version": 1,
+  "id": "usual",
+  "name": "Usual",
+  "description": "Drives like most people",
+  "share": 10,
+  "pace": 1,
+  "braking": 1,
+  "roomM": 0,
+  "patience": 1,
+  "notices": 1,
+  "startsLateSec": 0
+}

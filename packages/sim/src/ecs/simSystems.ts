@@ -14,6 +14,7 @@ import {
 } from './components';
 import { goalOf } from '../game/mission/blocks';
 import { emptyWorldState, MissionWorldState, playerStartedDriving } from '../game/missions';
+import { servePit } from '../game/pits';
 import { StuntMeter } from '../game/stuntScore';
 import { MISSION_RULES } from '../game/content/missionRules';
 import { copBeside } from './police/copBeside';
@@ -131,16 +132,22 @@ export class MissionSystem extends System {
     this.lastHealth = vehicle.health;
     const speedMs = Math.hypot(vehicle.velocity.x, vehicle.velocity.z);
     w.stuntPoints =
-      goalOf(mission, 'stunts')
+      goalOf(mission, 'stunts') || mission.smallGoals?.some((g) => g.type === 'stunts')
         ? this.stunts.step(
             { airborne: vehicle.groundedCount === 0, drifting: vehicle.isDrifting, speedMs, impactDeltaV: vehicle.lastImpactDeltaV },
             ctx.dt,
           )
         : 0;
+    w.speedMs = speedMs;
+    w.nitro = vehicle.isNitroActive;
     this.countCops(world, vehicle);
     w.tailTarget = goalOf(mission, 'follow') ? this.tailTarget(world, runKey(mission)) : null;
 
     manager.step(vehicle.position, this.forwardTmp, vehicle.propsSmashed, ctx.dt, playerStarted, vehicle.disabledTimer > 0, w);
+    if (manager.takePit()) {
+      servePit(vehicle);
+      this.lastHealth = vehicle.health;
+    }
   }
 
   /** The stunt chain multiplier now, for the HUD. */

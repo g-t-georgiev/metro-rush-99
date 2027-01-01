@@ -165,8 +165,8 @@ describe('the side rails of the bridges', () => {
   });
 
   test('the fixed bridge of the old city has them too', () => {
-    const { baseColliders, bridges } = bakeMidtown();
-    const list = baseColliders.filter((c) => c.kind === 'box' && c.barrier && Math.abs((c.min.z + c.max.z) / 2 - bridges[0].z) < bridges[0].widthM);
+    const { walls, bridges } = bakeMidtown();
+    const list = walls.list().filter((c) => c.kind === 'box' && c.barrier && Math.abs((c.min.z + c.max.z) / 2 - bridges[0].z) < bridges[0].widthM);
     expect(list.length).toBe(2);
   });
 });

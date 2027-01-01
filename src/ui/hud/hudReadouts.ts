@@ -1,5 +1,6 @@
 import { ENGINE_REDLINE_NORM } from '@metro/sim/engine/physics';
 import { isEventRunning } from '@metro/sim/game/missions';
+import { HUD_TUNING } from '../../game/content/hudTuning';
 import type { RaceStateDTO } from '@metro/shared';
 import type { TelemetrySnapshot } from '../../game/telemetry';
 
@@ -15,16 +16,22 @@ export interface Readout {
 export interface HudReadouts {
   stats: Readout[];
   time: Readout | null;
+  /** The run to beat. The cars in the race are in the standings. */
+  gaps: Readout[];
   /** The next stop: its name and distance, and which way it lies from the car's nose. */
   target: { text: string; bearingRad: number } | null;
   warning: string | null;
   /** Shares 0..1; null while there is nothing to say. */
   damage: number | null;
-  nitro: number | null;
+  /** N2O left, 0..1, and whether it is being used. */
+  nitro: number;
+  burning: boolean;
   trouble: string | null;
   gear: string;
-  /** Past the redline in a manual box: change up. */
-  shift: boolean;
+  /** The gearbox: automatic or manual. */
+  box: 'AT' | 'MT';
+  /** A manual box: time to change up, or past the redline already. */
+  shift: 'soon' | 'now' | null;
   speed: number;
 }
 
@@ -47,7 +54,7 @@ export function formatClock(sec: number): string {
 
 type Source = Pick<
   TelemetrySnapshot,
-  'mission' | 'bustLeftSec' | 'policeChasing' | 'policeSearching' | 'health' | 'engineHealth' | 'engineHeat' | 'engineTempC' | 'nitro' | 'nitroActive' | 'gear' | 'transmissionMode' | 'overRevving' | 'rpmNorm' | 'speedKmh'
+  'mission' | 'timeTrial' | 'bustLeftSec' | 'policeChasing' | 'policeSearching' | 'health' | 'engineHealth' | 'engineHeat' | 'engineTempC' | 'nitro' | 'nitroActive' | 'gear' | 'transmissionMode' | 'overRevving' | 'rpmNorm' | 'speedKmh'
 >;
 
 /** Your standing in the room's online race, which the local mission (alone on the road) does not know. */
@@ -56,6 +63,22 @@ export function onlinePlace(race: Readonly<RaceStateDTO> | null, localPeerId: st
   const grid = race.racers.filter((r) => r.slot >= 0);
   const at = grid.findIndex((r) => r.peerId === localPeerId);
   return at < 0 || grid.length < 2 ? null : { place: at + 1, of: grid.length };
+}
+
+/** The run to beat: its time until the first gate, then how far off it the player is. */
+function besideBest({ mission: m, timeTrial }: Readonly<Pick<Source, 'mission' | 'timeTrial'>>): Readout[] {
+  if (m.timeToBeatSec === null) return [];
+  const label = timeTrial?.ghost ? 'Ghost' : 'Best';
+  const off = m.behindBestSec;
+  if (off === null) return [{ label, value: formatClock(m.timeToBeatSec) }];
+  return [{ label, value: `${off > 0 ? '+' : '-'}${Math.abs(off).toFixed(1)}`, warn: off > 0 }];
+}
+
+/** Only where there is a gear to change up to. */
+function shiftSign(t: Readonly<Pick<Source, 'transmissionMode' | 'gear' | 'overRevving' | 'rpmNorm'>>): HudReadouts['shift'] {
+  if (t.transmissionMode !== 'manual' || !/^M[1-4]$/.test(t.gear)) return null;
+  if (t.overRevving || t.rpmNorm >= ENGINE_REDLINE_NORM) return 'now';
+  return t.rpmNorm >= HUD_TUNING.shiftFromRpm ? 'soon' : null;
 }
 
 export function hudReadouts(t: Readonly<Source>, online: Place | null = null): HudReadouts {
@@ -84,11 +107,13 @@ export function hudReadouts(t: Readonly<Source>, online: Place | null = null): H
         ? null
         : timed
           ? { label: 'Time left', value: formatClock(m.timeRemainingSec), warn: m.status === 'active' && m.timeRemainingSec < 10 }
-          : { label: 'Time', value: formatClock(m.elapsedSec) },
-    target: stop && m.targetPosition ? { text: `${m.targetLabel} ${m.distanceMeters} m`.trim(), bearingRad: m.bearingRad } : null,
+          : { label: m.setup?.practice ? 'Practice' : 'Time', value: formatClock(m.elapsedSec) },
+    gaps: running ? besideBest(t) : [],
+    target: stop && m.targetPosition ? { text: `${m.targetLabel}${m.targetBonusSec > 0 ? ` +${m.targetBonusSec} s,` : ''} ${m.distanceMeters} m`.trim(), bearingRad: m.bearingRad } : null,
     warning: running && m.wrongWay ? 'Wrong way. Turn around' : t.policeSearching ? 'Police lost you. Stay hidden' : t.policeChasing ? 'Police chasing you' : null,
     damage: integrity < 100 ? 1 - integrity / 100 : null,
-    nitro: t.nitroActive || t.nitro < 0.995 ? t.nitro : null,
+    nitro: t.nitro,
+    burning: t.nitroActive,
     trouble:
       t.engineHeat >= HOT_ENGINE_HEAT || t.engineTempC >= HOT_ENGINE_C
         ? 'Overheating'
@@ -98,7 +123,8 @@ export function hudReadouts(t: Readonly<Source>, online: Place | null = null): H
             ? 'Low power'
             : null,
     gear: t.gear,
-    shift: t.transmissionMode === 'manual' && (t.overRevving || t.rpmNorm >= ENGINE_REDLINE_NORM),
+    box: t.transmissionMode === 'manual' ? 'MT' : 'AT',
+    shift: shiftSign(t),
     speed: t.speedKmh,
   };
 }
@@ -106,12 +132,13 @@ export function hudReadouts(t: Readonly<Source>, online: Place | null = null): H
 /** The same in one sentence each, for screen readers. */
 export function hudText(r: Readonly<HudReadouts>): string {
   const bits = r.stats.map((s) => `${s.label} ${s.value.replace('/', ' of ')}`);
+  bits.push(...r.gaps.map((g) => `${g.label} ${g.value}`));
   if (r.time) bits.push(`${r.time.label} ${r.time.value}`);
   if (r.target) bits.push(`Next: ${r.target.text}`);
   if (r.warning) bits.push(r.warning);
   bits.push(`${r.speed} km/h, gear ${r.gear}`);
   if (r.damage !== null) bits.push(`Damage ${Math.round(r.damage * 100)}%`);
-  if (r.nitro !== null) bits.push(`N2O ${Math.round(r.nitro * 100)}%`);
+  if (r.nitro < 0.995) bits.push(`N2O ${Math.round(r.nitro * 100)}%`);
   if (r.trouble) bits.push(r.trouble);
   return bits.join('. ');
 }

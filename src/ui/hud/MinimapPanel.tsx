@@ -1,41 +1,28 @@
-import { useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { Minimap2D } from '../../components/Minimap2D';
 import type { CityMapLayout } from '@metro/sim/game/cityBake';
 import { useGameEvent, useGameEventListener } from '../../hooks';
+import type { RadioMark } from '../minimap/radioMark';
 import { useTelemetry } from '../useTelemetry';
 import type { HudLayout } from './hudLayout';
 
-/** The round map (Tab hides it, a click opens the full one) and the map data credit, which stays up either way. */
-export function MinimapPanel({ layout, onOpenMap }: { layout: HudLayout; onOpenMap: () => void }) {
-  const [visible, setVisible] = useState(true);
-  useGameEventListener('MINIMAP_TOGGLE_REQUESTED', () => setVisible((v) => !v));
+/** The round map: a click opens the full one. */
+export function MinimapPanel({ layout, visible, onOpenMap }: { layout: HudLayout; visible: boolean; onOpenMap: () => void }) {
   const mapLayout = useGameEvent('WORLD_READY')?.mapLayout ?? null;
-  const { map, credit, scale } = layout;
+  const { map } = layout;
+  if (!visible) return null;
 
   return (
-    <>
-      {visible && (
-        <button
-          type="button"
-          data-hud="minimap"
-          onClick={onOpenMap}
-          className="pointer-events-auto absolute cursor-pointer rounded-full focus-visible:outline-3 focus-visible:outline-[#ffc02e]"
-          style={{ left: map.x, top: map.y, width: map.w, height: map.h }}
-          title="Open the map (M)"
-        >
-          <LiveMinimap layout={mapLayout} sizePx={map.w} />
-        </button>
-      )}
-      {mapLayout?.attribution && (
-        <p
-          className="hud-text absolute overflow-hidden"
-          style={{ left: credit.x, top: credit.y, maxWidth: credit.w, maxHeight: credit.h, fontSize: Math.max(8, Math.min(12, 10 * scale)), lineHeight: 1.1 }}
-          data-testid="map-attribution"
-        >
-          {mapLayout.attribution}
-        </p>
-      )}
-    </>
+    <button
+      type="button"
+      data-hud="minimap"
+      onClick={onOpenMap}
+      className="pointer-events-auto absolute cursor-pointer rounded-full focus-visible:outline-3 focus-visible:outline-[#ffc02e]"
+      style={{ left: map.x, top: map.y, width: map.w, height: map.h }}
+      title="Open the map (M)"
+    >
+      <LiveMinimap layout={mapLayout} sizePx={map.w} />
+    </button>
   );
 }
 
@@ -51,7 +38,14 @@ function LiveMinimap({ layout, sizePx }: { layout: CityMapLayout | null; sizePx:
     gpsPath: s.gpsPath,
     remotePeers: s.remotePeers,
     aiMarkers: s.aiMarkers,
-    roamerChallenge: s.roamers.challenge,
+    streetFinish: s.streetFinish,
   }));
-  return <Minimap2D layout={layout} sizePx={sizePx} {...t} />;
+  const radioMarks = useRef<RadioMark[]>([]);
+  useEffect(() => {
+    radioMarks.current = [];
+  }, [layout]);
+  useGameEventListener('POLICE_RADIO', ({ kind, place }) => {
+    if (place) radioMarks.current.push({ ...place, block: kind === 'block' || kind === 'block-known', sinceMs: performance.now() });
+  });
+  return <Minimap2D layout={layout} sizePx={sizePx} radioMarks={radioMarks} {...t} />;
 }

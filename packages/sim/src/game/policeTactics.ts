@@ -1,4 +1,5 @@
 import { atHeat, type PoliceTuning } from '@metro/content';
+import { flatLength } from '../engine/math';
 import type { CityRoadNode } from './cityBake';
 import type { CityRoadEdge } from './roadNetwork';
 import { POLICE_TUNING } from './content/policeTuning';
@@ -42,14 +43,14 @@ export interface RoadblockSlot {
 type RoadGraph = Readonly<{ nodes: readonly CityRoadNode[]; edges?: readonly CityRoadEdge[] }>;
 
 /** The road the player is driving along, as the junction behind and the one ahead. */
-function roadUnder(graph: RoadGraph, x: number, y: number, z: number, ux: number, uz: number): { from: CityRoadNode; to: CityRoadNode } | null {
+export function roadUnder(graph: RoadGraph, x: number, y: number, z: number, ux: number, uz: number): { from: CityRoadNode; to: CityRoadNode } | null {
   const { nodes, edges } = graph;
   let best: { from: CityRoadNode; to: CityRoadNode } | null = null;
   let bestOff = Infinity;
   const consider = (A: CityRoadNode, B: CityRoadNode, halfWidth: number): void => {
     const dx = B.x - A.x;
     const dz = B.z - A.z;
-    const len = Math.hypot(dx, dz) || 1;
+    const len = flatLength(dx, dz) || 1;
     const dot = (dx * ux + dz * uz) / len;
     if (Math.abs(dot) < ALONG_ROAD_DOT) return;
     const along = ((x - A.x) * dx + (z - A.z) * dz) / len;
@@ -71,6 +72,11 @@ function roadUnder(graph: RoadGraph, x: number, y: number, z: number, ux: number
  * bends included, and stops short of the first junction far enough ahead, or
  * part way along a long road without one. Null when the player is off the road
  * or not moving, or the street ends or turns off too soon.
+ *
+ * With a `way` it goes by what is known of the player instead: `turnAt` says how
+ * they will go on from `at`, coming from `from` (null: straight on, as far as
+ * anybody knows). The block stands somewhere after the first such turn, at the
+ * first place that `fits`, or nowhere.
  */
 export function pickRoadblockSite(
   graph: RoadGraph,
@@ -78,30 +84,33 @@ export function pickRoadblockSite(
   moveX: number,
   moveZ: number,
   tuning: Readonly<PoliceTuning['roadblock']> = POLICE_TUNING.roadblock,
+  way?: Readonly<{ turnAt: (from: CityRoadNode, at: CityRoadNode) => CityRoadNode | null; fits: (site: RoadblockSite) => boolean }>,
 ): RoadblockSite | null {
-  const speed = Math.hypot(moveX, moveZ);
+  const speed = flatLength(moveX, moveZ);
   if (speed < 1e-3) return null;
   const { nodes, edges } = graph;
   const road = roadUnder(graph, player.x, player.y ?? 0, player.z, moveX / speed, moveZ / speed);
   if (!road) return null;
   let { from, to } = road;
-  const len0 = Math.hypot(to.x - from.x, to.z - from.z) || 1;
+  const len0 = flatLength(to.x - from.x, to.z - from.z) || 1;
   // Metres of road from the player to the start of this piece (behind them at first).
   let start = -((player.x - from.x) * (to.x - from.x) + (player.z - from.z) * (to.z - from.z)) / len0;
+  // The block goes no nearer than this; not before the turn.
+  let least = way ? Infinity : -Infinity;
   while (start < tuning.maxAheadM) {
     const dx = to.x - from.x;
     const dz = to.z - from.z;
-    const len = Math.hypot(dx, dz) || 1;
+    const len = flatLength(dx, dz) || 1;
     const end = start + len;
     const junction = to.neighbors.length > 2;
     // Before a junction in reach, or else as soon as the road piece allows.
     let at = end - BLOCK_BEFORE_JUNCTION_M;
     if (!junction || end < tuning.minAheadM || end > tuning.maxAheadM) at = Math.max(tuning.minAheadM, start + BLOCK_BEFORE_JUNCTION_M);
     const room = junction && at === end - BLOCK_BEFORE_JUNCTION_M ? at >= start + BLOCK_FROM_END_M : at <= end - (junction ? BLOCK_BEFORE_JUNCTION_M : BLOCK_FROM_END_M);
-    if (room && end >= tuning.minAheadM && at <= tuning.maxAheadM) {
+    if (room && at >= least && end >= tuning.minAheadM && at <= tuning.maxAheadM) {
       const t = (at - start) / len;
       const edge = edges?.find((e) => (e.a === from.id && e.b === to.id) || (e.a === to.id && e.b === from.id));
-      return {
+      const site: RoadblockSite = {
         x: from.x + dx * t,
         z: from.z + dz * t,
         y: (from.y ?? 0) + ((to.y ?? 0) - (from.y ?? 0)) * t,
@@ -109,16 +118,20 @@ export function pickRoadblockSite(
         dirZ: dz / len,
         halfWidth: edge?.halfWidth ?? DEFAULT_HALF_WIDTH_M,
       };
+      if (!way || way.fits(site)) return site;
     }
     // On along the same street.
-    let next: CityRoadNode | null = null;
+    let next: CityRoadNode | null = way && junction ? way.turnAt(from, to) : null;
+    if (next) least = end + BLOCK_BEFORE_JUNCTION_M;
+    const turned = next !== null;
     let bestDot = SAME_STREET_DOT;
     for (const k of to.neighbors) {
+      if (turned) break;
       const n = nodes[k];
       if (!n || k === from.id) continue;
       const nx = n.x - to.x;
       const nz = n.z - to.z;
-      const dot = (nx * dx + nz * dz) / ((Math.hypot(nx, nz) || 1) * len);
+      const dot = (nx * dx + nz * dz) / ((flatLength(nx, nz) || 1) * len);
       if (dot > bestDot) {
         bestDot = dot;
         next = n;
@@ -146,8 +159,8 @@ export function leavesRoadblock(
 ): boolean {
   const { joinPastM, joinStopM, joinTurnM } = tuning.roadblock;
   if (distancePastRoadblock(site, player.x, player.z) > joinPastM) return true;
-  const dist = Math.hypot(player.x - site.x, player.z - site.z);
-  if (dist < joinStopM && Math.hypot(velocity.x, velocity.z) < tuning.bust.speedMs) return true;
+  const dist = flatLength(player.x - site.x, player.z - site.z);
+  if (dist < joinStopM && flatLength(velocity.x, velocity.z) < tuning.bust.speedMs) return true;
   return dist < joinTurnM && velocity.x * site.dirX + velocity.z * site.dirZ < -tuning.bust.speedMs;
 }
 
@@ -157,6 +170,8 @@ export interface ChaseRoleCandidate {
   id: number;
   dist: number;
   inSight: boolean;
+  /** The place in the team a special car takes, ahead of the usual ones. */
+  wants?: 'behind' | 'beside';
 }
 
 /**
@@ -212,7 +227,7 @@ export function flankInterceptPoint(
   heatLevel: number,
   flank: Readonly<PoliceTuning['chase']['flank']> = POLICE_TUNING.chase.flank,
 ): { x: number; z: number } {
-  const spd = Math.hypot(playerVx, playerVz);
+  const spd = flatLength(playerVx, playerVz);
   const leadSec = atHeat(flank.leadSec, heatLevel);
   const lx = playerX + playerVx * leadSec;
   const lz = playerZ + playerVz * leadSec;
@@ -254,7 +269,7 @@ export function pickSpacedPatrolNode(
   for (let k = 0; k < Math.min(36, nodes.length); k++) {
     const cand = nodes[(start + k * step) % nodes.length];
     if (!cand || cand.neighbors.length === 0 || (cand.y ?? 0) >= 0.3) continue;
-    const d = Math.hypot(cand.x - playerX, cand.z - playerZ);
+    const d = flatLength(cand.x - playerX, cand.z - playerZ);
     if (d < minR || d > maxR) continue;
     let nearestSq = Infinity;
     for (let j = 0; j < otherCops.length; j++) {
@@ -362,7 +377,8 @@ const AHEAD_DOT = 0.25;
 /**
  * A street junction between `minM` and `maxM` from the player, not ahead of
  * them, that `free` allows (out of sight, no car on it), facing the road that
- * leads their way. `seed` varies where the search starts.
+ * leads their way. `seed` varies where the search starts, `aheadDot` how far
+ * ahead is too far (the cosine of the angle).
  */
 export function pickCatchUpSpot(
   nodes: readonly CityRoadNode[],
@@ -372,8 +388,9 @@ export function pickCatchUpSpot(
   maxM: number,
   seed: number,
   free: (x: number, z: number) => boolean,
+  aheadDot = AHEAD_DOT,
 ): PatrolPose | null {
-  const speed = Math.hypot(velocity.x, velocity.z);
+  const speed = flatLength(velocity.x, velocity.z);
   let tried = 0;
   for (let k = 0; k < nodes.length && tried < SPOTS_TRIED; k++) {
     // A step that shares no factor with most lengths: neighbours in the list are neighbours in the city.
@@ -381,9 +398,9 @@ export function pickCatchUpSpot(
     if ((n.y ?? 0) >= 0.3 || n.neighbors.length < 2) continue;
     const dx = n.x - player.x;
     const dz = n.z - player.z;
-    const dist = Math.hypot(dx, dz);
+    const dist = flatLength(dx, dz);
     if (dist < minM || dist > maxM) continue;
-    if (speed > 3 && (dx * velocity.x + dz * velocity.z) / (dist * speed) > AHEAD_DOT) continue;
+    if (speed > 3 && (dx * velocity.x + dz * velocity.z) / (dist * speed) > aheadDot) continue;
     tried++;
     if (!free(n.x, n.z)) continue;
     let headingRad = 0;
@@ -393,7 +410,7 @@ export function pickCatchUpSpot(
       if (!to) continue;
       const lx = to.x - n.x;
       const lz = to.z - n.z;
-      const dot = -(lx * dx + lz * dz) / ((Math.hypot(lx, lz) || 1) * dist);
+      const dot = -(lx * dx + lz * dz) / ((flatLength(lx, lz) || 1) * dist);
       if (dot > best) {
         best = dot;
         headingRad = Math.atan2(-lx, -lz);

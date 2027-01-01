@@ -1,4 +1,6 @@
+import type { RadioKind } from '@metro/content';
 import { EntityId } from '@metro/shared';
+import type { PoliceJob, PolicePlace, PoliceReason } from '../game/policeOrders';
 
 /**
  * ECS events (per fixed step, double-buffered by `world.events`). These are
@@ -69,16 +71,73 @@ export class AgentPropSmashEvent {
   ) {}
 }
 
-/** What the police radio tells: one more car is sent, a roadblock is set up, they lost sight of the player, or somebody reports one who hides. */
-export type PoliceRadioKind = 'sent' | 'block' | 'lost' | 'tip';
+/** A cop has just begun a chase: the one nearest to the player, and where it is. */
+export class PoliceSpottedEvent {
+  public static readonly typeName = 'PoliceSpottedEvent';
+  constructor(
+    public readonly entity: number,
+    public readonly x: number,
+    public readonly y: number,
+    public readonly z: number,
+  ) {}
+}
 
-/** The police said something over the radio this step. */
+/** The control room gave a police car another job, or sent it somewhere else. */
+export class PoliceOrderEvent {
+  public static readonly typeName = 'PoliceOrderEvent';
+  public readonly kind = 'order';
+  constructor(
+    public readonly entity: EntityId,
+    /** Its number, the same as long as the city stands. */
+    public readonly unit: number,
+    public readonly from: PoliceJob,
+    public readonly job: PoliceJob,
+    public readonly why: PoliceReason,
+    /** Where the car is. */
+    public readonly at: PolicePlace,
+    /** Where it is sent, if to a place. */
+    public readonly to: PolicePlace | null,
+  ) {}
+}
+
+/** What is reported to the control room: a car was hit or wrecked, nobody sees the player, they do again or gave up, a witness saw one who hides, and what the helicopter does. */
+export type PoliceReportKind = 'hit' | 'wrecked' | 'lost' | 'found' | 'gave-up' | 'tip' | 'air' | 'air-lost' | 'air-home' | 'operator' | 'full';
+
+export class PoliceReportEvent {
+  public static readonly typeName = 'PoliceReportEvent';
+  constructor(
+    public readonly kind: PoliceReportKind,
+    /** The number of the car it is about; 0 for none. */
+    public readonly unit: number,
+    public readonly at: PolicePlace,
+  ) {}
+}
+
+export interface RadioPlace {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+}
+
+/** A police car on the radio, as it is while the line is said: its number, its vehicle if it is a special one (else empty), where it is and how it moves. */
+export interface RadioUnit extends RadioPlace {
+  readonly no: number;
+  readonly special: string;
+  readonly vx: number;
+  readonly vz: number;
+}
+
+/** A line over the police radio: a call, or what the other side answers to the last one. */
 export class PoliceRadioEvent {
   public static readonly typeName = 'PoliceRadioEvent';
   constructor(
-    public readonly kind: PoliceRadioKind,
-    /** Where the car or the roadblock is, or where the player was last seen. */
-    public readonly x: number,
-    public readonly z: number,
+    public readonly kind: RadioKind,
+    public readonly part: 'call' | 'answer',
+    /** The car it is about, or null. */
+    public readonly unit: RadioUnit | null,
+    /** The roadblock, or where the player is or was last seen. */
+    public readonly place: RadioPlace | null,
+    /** The player, for who sees them. */
+    public readonly suspect: (RadioPlace & { readonly vx: number; readonly vz: number }) | null,
   ) {}
 }

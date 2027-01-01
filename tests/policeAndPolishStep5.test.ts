@@ -36,6 +36,7 @@ import { auditLevelGeometry } from '../src/editor/levelWarnings';
 import { AgentVisualSyncSystem } from '../src/ecs/agentVisualSystems';
 import { RenderableComponent } from '../src/ecs/presentationComponents';
 import type { RenderItem } from '../src/engine/renderer';
+import { CHASING, ON_PATROL } from './policeJobs';
 
 function makeWorld(nodes: CityRoadNode[], colliders: StaticCollider[] = [], vehicleId: 'kestrel_gt' | 'interceptor_gt' = 'kestrel_gt') {
   const world = new ECSWorld();
@@ -122,7 +123,7 @@ describe('Step 4 — turn-signal blinkers & per-lane intersection reservations',
       { id: 0, x: 0, z: 120, y: 0, neighbors: [1] },
       { id: 1, x: 0, z: -120, y: 0, neighbors: [0] },
     ];
-    const { world } = makeWorld(nodes);
+    const { world, player } = makeWorld(nodes);
     const traffic = new TrafficAISystem();
     traffic.density = 1;
     world.addFixedSystem(traffic);
@@ -150,6 +151,7 @@ describe('Step 4 — turn-signal blinkers & per-lane intersection reservations',
       .addComponent(id, ActiveComponent, new ActiveComponent(true))
       .addComponent(id, RenderableComponent, new RenderableComponent([fakeItem]));
 
+    vec3.set(player.position, 4.2, 0.7, 24);
     world.events.send(HonkEvent, new HonkEvent(-1, 4.2, 24, 1.12, 0.7));
     world.stepFixed(1 / 60, 0);
     expect(brain.signalDir).toBe(1); // pulling right onto clear shoulder/apron
@@ -174,6 +176,7 @@ describe('Step 4 — turn-signal blinkers & per-lane intersection reservations',
       .addComponent(e2, KinematicBodyComponent, new KinematicBodyComponent({ ...body, position: vec3.create(4.2, 0.7, 10), velocity: vec3.create() }))
       .addComponent(e2, SteeringComponent, new SteeringComponent())
       .addComponent(e2, ActiveComponent, new ActiveComponent(true));
+    vec3.set(blocked.player.position, 4.2, 0.7, 24);
     blocked.world.events.send(HonkEvent, new HonkEvent(-1, 4.2, 24, 1.12, 0.7));
     blocked.world.stepFixed(1 / 60, 0);
     expect(b2.signalDir).toBe(2);
@@ -243,7 +246,7 @@ describe('Step 5 — Police AI heat, tactical roles, flanking, search sweeps & p
     const c2 = addCop(world, 25, 75);
     const c3 = addCop(world, -25, 115);
     const c4 = addCop(world, 0, 155);
-    c1.brain.chasing = c2.brain.chasing = c3.brain.chasing = c4.brain.chasing = true;
+    for (const { brain } of [c1, c2, c3, c4]) Object.assign(brain, CHASING);
     c1.brain.heatTimer = c2.brain.heatTimer = c3.brain.heatTimer = c4.brain.heatTimer = 5;
     player.velocity.z = -20;
 
@@ -255,13 +258,13 @@ describe('Step 5 — Police AI heat, tactical roles, flanking, search sweeps & p
     expect(c4.brain.role).toBe('blocker');
 
     // Sightline-loss search sweep: once heatTimer expires, cop sweeps toward last known position.
-    c1.brain.chasing = false;
+    Object.assign(c1.brain, ON_PATROL);
     c1.brain.heatTimer = 0;
     c1.brain.lastKnownX = 120;
     c1.brain.lastKnownZ = -80;
     c1.brain.searchTimer = 6.0;
     c1.brain.playerInSight = false;
-    c2.brain.chasing = c3.brain.chasing = c4.brain.chasing = false;
+    for (const { brain } of [c2, c3, c4]) Object.assign(brain, ON_PATROL);
     c2.brain.heatTimer = c3.brain.heatTimer = c4.brain.heatTimer = 0;
     c2.brain.searchTimer = c3.brain.searchTimer = c4.brain.searchTimer = 0;
     world.stepFixed(1 / 60, 1);

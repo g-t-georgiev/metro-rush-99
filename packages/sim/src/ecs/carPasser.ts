@@ -1,4 +1,5 @@
 import type { Passing } from '@metro/content';
+import { flatLength } from '../engine/math';
 import type { AgentPhysicsBody, StaticCollider } from '../engine/physics';
 import type { CitySim } from '../game/citySim';
 import { planPass } from '../game/passTraffic';
@@ -15,6 +16,8 @@ const PASS_AIM_SEC = 0.6;
 /** It stays this far behind a car it cannot pass, m, and never goes slower than this for it, m/s: it gives it a push. */
 const PASS_GAP_M = 2;
 const PASS_CREEP_MS = 2;
+/** Dropping back from a car it touches, it goes at this share of that one's pace. */
+const DROP_BACK = 0.8;
 /** Posts up to this thick, and this far ahead at most, m: beyond that there is time to see. */
 const POST_HALF_M = 0.6;
 const POST_LOOK_M = 12;
@@ -39,9 +42,9 @@ export class CarPasser {
     const high = Math.max(0, Math.max(ay, by) - DEFAULT_RIDE_M);
     const midX = (ax + bx) * 0.5;
     const midZ = (az + bz) * 0.5;
-    const reach = Math.hypot(bx - ax, bz - az) * 0.5 + 4;
-    const cols = city.spatialGrid.queryRadius(midX, midZ, reach, this.nearby);
-    const len = Math.hypot(bx - ax, bz - az) || 1;
+    const reach = flatLength(bx - ax, bz - az) * 0.5 + 4;
+    const cols = city.spatialGrid.near(midX, midZ, reach, this.nearby);
+    const len = flatLength(bx - ax, bz - az) || 1;
     const ox = (-(bz - az) / len) * CAR_HALF_LANE_M;
     const oz = ((bx - ax) / len) * CAR_HALF_LANE_M;
     return (
@@ -61,7 +64,7 @@ export class CarPasser {
   public past(city: CitySim, body: Readonly<AgentPhysicsBody>, target: Readonly<{ x: number; z: number }>, others: readonly TrafficObstacle[], rules: Readonly<Passing>, passingM: number): WayPast {
     const { x, y, z } = body.position;
     const straight: WayPast = { x: target.x, z: target.z, offsetM: 0, limitMs: Infinity };
-    const dist = Math.hypot(target.x - x, target.z - z);
+    const dist = flatLength(target.x - x, target.z - z);
     if (dist < PASS_MIN_M) return { ...straight, offsetM: passingM };
     const ux = (target.x - x) / dist;
     const uz = (target.z - z) / dist;
@@ -75,6 +78,7 @@ export class CarPasser {
       const { gapM, speedMs: theirMs } = plan.behind;
       // Right up against something that will not move there is nothing to wait for: it pushes, or backs out.
       if (theirMs < 1 && gapM < PASS_GAP_M) return straight;
+      if (rules.keepM !== undefined && gapM < rules.keepM) return { ...straight, limitMs: Math.max(PASS_CREEP_MS, theirMs * DROP_BACK) };
       return { ...straight, limitMs: Math.max(PASS_CREEP_MS, Math.max(0, theirMs) + Math.sqrt(2 * rules.brakeMs2 * Math.max(0, gapM - PASS_GAP_M))) };
     }
     // Over gently: turned too far off its way, it would have to slow down.
@@ -90,7 +94,7 @@ export class CarPasser {
     const all = this.inWay;
     all.length = 0;
     for (const o of others) all.push(o);
-    for (const c of city.spatialGrid.queryRadius(x, z, POST_LOOK_M, this.nearby)) {
+    for (const c of city.spatialGrid.near(x, z, POST_LOOK_M, this.nearby)) {
       if (c.kind !== 'box' || c.max.y < y || c.min.y > y + 1) continue;
       const halfX = (c.max.x - c.min.x) / 2;
       const halfZ = (c.max.z - c.min.z) / 2;

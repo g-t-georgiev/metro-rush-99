@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  DRIVE_RULES,
   ghostSamples,
   KEYFRAME_STEPS,
   parseRunRecording,
@@ -11,9 +12,13 @@ import {
 import type { Level } from '@metro/content';
 import { bakeLevel } from '@metro/sim/game/cityBake';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
+import { CITY_STORE } from '@metro/sim/game/content/cityStore';
 import { getLevel, timeTrialTrack } from '@metro/sim/game/content/levels';
 import { missionsFromLevel } from '@metro/sim/game/missions';
-import { replayRun, ReplayLevel } from '@metro/sim/sim/ghostReplay';
+import { OUTDATED_RUN, replayRun, ReplayLevel } from '@metro/sim/sim/ghostReplay';
+import { RaycastVehicle } from '@metro/sim/engine/physics';
+import { createCitySim } from '@metro/sim/game/citySim';
+import { PlayerCar } from '@metro/sim/sim/playerCar';
 import { RunRecorder } from '../src/sim/runRecorder';
 import { Simulation } from '@metro/sim/sim/Simulation';
 import { MIDTOWN_LEVEL } from './midtown';
@@ -119,6 +124,45 @@ describe('time trial recordings', () => {
     for (const s of runInputSteps(rec.inputs)) if (n++ < KEYFRAME_STEPS * 2) pushRunInputs(short.inputs, s);
     short.keyframes = short.keyframes.slice(0, 2);
     expect(replayRun(short, REPLAY_LEVEL)).toEqual({ ok: false, reason: 'The run does not reach the finish' });
+  });
+
+  test('one driven before an update that no longer holds up is told so; one that still does is posted', () => {
+    const run = recordSprint();
+    const old = parseRunRecording(JSON.parse(JSON.stringify({ ...run, rules: undefined })))!;
+    expect([run.rules, old.rules]).toEqual([DRIVE_RULES, 1]);
+    expect(replayRun(old, REPLAY_LEVEL).ok).toBe(true);
+    const moved = structuredClone(old);
+    moved.keyframes[1].position[0] += 3;
+    expect(replayRun(moved, REPLAY_LEVEL)).toEqual({ ok: false, reason: OUTDATED_RUN });
+    // The same with today's rules is no matter of updates.
+    const today = replayRun({ ...moved, rules: DRIVE_RULES }, REPLAY_LEVEL);
+    expect(today.ok).toBe(false);
+    expect(today).not.toEqual({ ok: false, reason: OUTDATED_RUN });
+  });
+
+  test('a run holds up on a server that keeps nearly none of the walls open', () => {
+    const rec = recordSprint();
+    const usual = CITY_STORE.walls.openSquares;
+    const whole = replayRun(rec, REPLAY_LEVEL);
+    CITY_STORE.walls.openSquares = 2;
+    try {
+      expect(whole.ok).toBe(true);
+      expect(replayRun(rec, REPLAY_LEVEL)).toEqual(whole);
+    } finally {
+      CITY_STORE.walls.openSquares = usual;
+    }
+  });
+
+  test('a dented car is driven again just as it was', () => {
+    const city = createCitySim(REPLAY_LEVEL.bake);
+    const spawn = REPLAY_LEVEL.missions.find((m) => m.id === 'test-sprint')!.spawn;
+    const cars = [0, 1].map(() => new PlayerCar(new RaycastVehicle(), city));
+    for (const car of cars) {
+      car.teleport({ ...spawn });
+      car.vehicle.deformLevels = [0.4, 0, 0, 0.9];
+      for (let i = 0; i < 180; i++) car.step({ throttle: 1, brake: 0, steer: 0, handbrake: false }, 1 / 60);
+    }
+    expect(cars[0].vehicle.position).toEqual(cars[1].vehicle.position);
   });
 
   test('a run that is not a race, or with a car the game does not have, is refused', () => {

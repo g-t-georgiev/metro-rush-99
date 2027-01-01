@@ -19,6 +19,7 @@ import type { CityRoadNode } from '@metro/sim/game/cityBake';
 import { distancePastRoadblock, leavesRoadblock, pickRoadblockSite } from '@metro/sim/game/policeTactics';
 import { POLICE_TUNING } from '@metro/sim/game/content/policeTuning';
 import { getVehicleArchetype } from '@metro/sim/game/vehicles';
+import { CHASING } from './policeJobs';
 
 const DT = 1 / 60;
 const nodes = midtownRoadNodes();
@@ -108,7 +109,7 @@ function setup(walls: StaticCollider[] = []) {
 
 const chase = (world: ECSWorld, id: number) => {
   const brain = world.requireComponent(id, PoliceBrainComponent);
-  brain.chasing = true;
+  Object.assign(brain, CHASING);
   brain.heatTimer = POLICE_TUNING.lose.hiddenSec[0];
 };
 

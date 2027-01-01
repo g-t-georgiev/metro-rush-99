@@ -10,18 +10,37 @@
     "maxSideM": 7,
     "brakeMs2": 8,
     "overBy": 0.6,
-    "sideMs": 3.5
+    "sideMs": 3.5,
+    "keepM": 1
   },
+  "route": {"reachM": 11, "reachSec": 0.72, "turnRoundM": 60, "turnRoundRaisedM": 400, "missedM": 14, "levelM": 1.5, "besideM": 6, "missedSec": 0.5, "sameSpotM": 15, "otherWayM": 40000},
+  "line": {"besideM": 1.5, "pointsPerStep": 6, "swingM": 18, "walkerM": 6, "aimSec": 0.55, "aimMinM": 7, "aimPerMissM": 1.2, "oncoming": {"lookSec": 2.5, "roomM": 0.8}, "reactSec": 0.2},
+  "standoff": {"longerBy": 1.5, "longest": 2, "goneM": 9, "patience": 3, "behindM": 2},
   "standing": {
     "belowMs": 4,
-    "pass": {"lookSec": 2.4, "lookMinM": 8, "roomM": 0.7, "maxSideM": 7, "brakeMs2": 8, "overBy": 0.6, "sideMs": 3.5},
+    "pass": {"lookSec": 2.4, "lookMinM": 8, "roomM": 0.7, "maxSideM": 7, "brakeMs2": 8, "overBy": 0.6, "sideMs": 3.5, "lagSec": 0.6},
     "noseM": 1,
     "backAfterSec": 0.5,
-    "backSec": 2
+    "backSec": 2,
+    "ahead": {"everyM": 0.8, "mostM": 12, "roomM": 0.2, "lookM": 20, "everySteps": 4, "drives": 8, "tightMs": 3, "nearM": 80},
+    "player": {"belowMs": 1.5, "stillSec": 1, "brakeMs2": 7, "reactSec": 0.1, "steerSec": 0.45, "roomM": 0.3, "roomSec": 0.025, "gapM": 1.5, "backAfterSec": 0.6, "behindM": 2}
   },
-  "race": {"grip": 1.05, "brakeMs2": 11.5, "cornerMs2": 9, "mostCornering": 1.05, "packM": 20, "packShare": 0.72},
+  "race": {
+    "grip": 1.05,
+    "brakeMs2": 11.5,
+    "cornerMs2": 9,
+    "mostCornering": 1.35,
+    "packM": 20,
+    "packShare": 0.72,
+    "slip": {"fromMs": 5, "apartM": 60, "pressedM": 16, "pressedTimes": 1.8, "lateBy": 1.15, "lateSec": 0.8, "wideM": 3, "lostBy": 0.8, "leastMs": 7, "lostSec": 1.6},
+    "turnQueue": {"fromM": 30, "gapM": 3},
+    "oncoming": {"lookSec": 2.2, "roomM": 0.5, "leastMs": 4},
+    "detour": {"afterSec": 4, "awayM": 25, "onLineM": 5, "mostSec": 60},
+    "squeeze": {"nearM": 15, "awayM": 30, "afterSec": 10},
+    "lost": {"gainM": 15, "afterSec": 9, "againSec": 2, "clearM": 12, "speedMs": 8}
+  },
   "rollOut": {"firstM": 85, "gapM": 11, "endM": 6, "speedMs": 14, "brakeMs2": 3},
-  "street": {"fewest": 4, "most": 12, "cornerMs2": 6.5, "cornerSkillMs2": 4.5},
+  "street": {"fewest": 4, "most": 12, "topShare": 0.68, "topMs": [18, 38], "grip": 1.05, "brakeMs2": 10, "confidence": 0.75, "confidenceSkill": 0.35, "aggression": 0.6, "aggressionSkill": 0.4, "nextM": 110, "cornerMs2": 6.5, "cornerSkillMs2": 4.5, "onLineM": 2, "backAimM": 12, "backAimSec": 0.8, "offRoadM": 1.5, "offRoadMs": 10},
   "duel": {
     "offerM": 58,
     "nearShare": 0.45,
@@ -40,6 +59,19 @@
     "cornerMs2": 6.8,
     "cornerSkillMs2": 4.2,
     "aggression": 0.7,
-    "aggressionSkill": 0.5
+    "aggressionSkill": 0.5,
+    "online": {"inviteM": 58, "lagM": 40, "answerSec": 12, "againSec": 30, "countSec": 3, "jumpM": 15}
+  },
+  "among": {
+    "everySec": [30, 80],
+    "tryAgainSec": 4,
+    "seenM": 220,
+    "nearM": 220,
+    "thirdShare": 0.6,
+    "leaveFree": 2,
+    "wayM": [450, 900],
+    "gather": {"joinM": 300, "waitPace": 0.45, "togetherM": 24, "mostSec": 30},
+    "mostSec": 90,
+    "afterFirstSec": 8
   }
 }

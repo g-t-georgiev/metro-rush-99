@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "format": {
+      "type": "string",
+      "const": "metro-rush/vibration"
+    },
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+    },
+    "crash": {
+      "type": "object",
+      "properties": {
+        "fromMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "a crash that changes the speed of the player's car by less is not felt, m/s"
+        },
+        "fullMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "and one of this much or more gets the longest pulse, m/s"
+        },
+        "shortestMs": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 200,
+          "description": "the pulse of the weakest crash, thousandths of a second"
+        },
+        "longestMs": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 200,
+          "description": "and of the hardest, thousandths of a second"
+        }
+      },
+      "required": [
+        "fromMs",
+        "fullMs",
+        "shortestMs",
+        "longestMs"
+      ],
+      "additionalProperties": false
+    },
+    "nitroMs": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 200,
+      "description": "the tick when nitro lights, thousandths of a second; 0 for none"
+    },
+    "pauseSec": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 5,
+      "description": "after a pulse there is no other for so long, s, so that scraping along a wall does not buzz"
+    },
+    "harder": {
+      "type": "number",
+      "minimum": 1,
+      "maximum": 10,
+      "description": "unless a crash is this many times as hard as the last one felt"
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "id",
+    "crash",
+    "nitroMs",
+    "pauseSec",
+    "harder"
+  ],
+  "additionalProperties": false,
+  "title": "metro-rush/vibration"
+}

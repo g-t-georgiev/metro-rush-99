@@ -3,8 +3,22 @@
   "format": "metro-rush/street-rules",
   "version": 1,
   "id": "default",
-  "signals": {"greenSec": 9, "amberSec": 2.5, "allRedSec": 1.5},
-  "makeWay": {"honkM": 42, "forSec": 2.6, "againSec": 2.4, "curbM": 1.6, "maxShiftM": 3.8, "peopleM": 6.5},
+  "signals": {"greenSec": 9, "amberSec": 2.5, "allRedSec": 1.5, "plan": {"closeCars": 3, "carM": 6.5, "minGreenSec": 5, "maxRedSec": 45, "clearMs": 11, "startMs": 14, "nearM": 25},
+    "far": {"minM": 12, "maxM": 55, "asideDeg": 20, "offRoadM": [3.2, 1.65], "nextM": 60, "nextCos": 0.8, "clearM": 4, "markerM": 8, "walkM": 1.2},
+    "react": {"checkSec": 0.25, "standingMs": 1, "queueM": 14, "waitSec": 1.5, "gapSec": 3.5, "gainSec": 3},
+    "onCall": {"police": false, "minMs": 8, "aheadSec": 6, "leastGreenSec": 2, "holdSec": 6},
+    "drawn": {"wholeM": 300, "lampM": 800, "againM": 25}},
+  "makeWay": {"minSpeedMs": 8.5, "closingMs": 3, "overlapM": 0.3, "centerM": 0.5, "forSec": 2.6, "pace": 0.42, "backMs": 2.2, "againSec": 2.4, "curbM": 1.6, "maxShiftM": 3.8, "peopleM": 6.5},
+  "lanes": {"turnRad": 0.6, "changeM": 20, "sidePerM": 0.28, "gapM": 3, "closingSec": 1.5, "sideM": 0.3, "oncomingM": 2.8, "leftM": 45, "metMs": 1, "metM": 14, "metSec": 1.5, "metSideM": 10},
+  "think": {"eachStepM": 60, "midEvery": 2, "farM": 140, "farEvery": 4},
   "jam": {"afterSec": 7.5, "clearSec": 2.6},
-  "horn": {"oncomingSec": 0.14, "playerSec": 0.8, "queueSec": 4, "restSec": 4, "heardM": 70}
+  "horn": {"oncomingSec": 0.14, "playerSec": 0.8, "queueSec": 4, "restSec": 4, "heardM": 70},
+  "exits": {"gate": true, "unseenM": 25, "gateMs": 8, "outM": 250, "raisedOutM": 190, "downGrade": 0.1, "openM": 26, "openSec": 1.2, "liftDeg": 82, "armAtM": 0.95, "armHighM": 0.3, "armThickM": 0.16},
+  "trips": {"places": 24, "exits": 8, "perStep": 500, "choices": 3, "leastM": 400, "arriveM": 60, "detourCost": 0.08, "mostDetourM": 600, "awayM": 460, "pastM": 300},
+  "moving": {"morning": 1.1, "noon": 1, "evening": 1.15, "night": 0.58},
+  "parked": {
+    "share": {"morning": 0.22, "noon": 0.22, "evening": 0.22, "night": 0.22},
+    "cars": {"morning": 40, "noon": 40, "evening": 40, "night": 40},
+    "spacingM": 7, "curbM": 1.25, "freeM": 7, "junctionM": 14, "missionM": 30, "startM": 90, "mostLengthM": 5.4, "fillM": 230, "ahead": { "wideM": 25, "counts": 0.35 }, "dropM": 290, "alarmSec": 9, "knockedM": 0.5, "leave": {"everySec": [15, 40], "signalSec": 2, "playerM": 45, "withinM": 160, "policeM": 90, "behindM": 40, "aheadM": 26}
+  }
 }

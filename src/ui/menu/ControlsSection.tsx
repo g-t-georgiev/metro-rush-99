@@ -6,11 +6,19 @@ import {
   KeyBindingMap,
 } from '../../engine/input';
 import { useGameWorld } from '../../hooks';
+import { TOUCH_BUTTONS } from '../../game/content/touchButtons';
+import { buttonPreference } from '../../game/services/ButtonPreference';
+import { useButtonLook } from '../hud/useHudLayout';
+import { useTelemetry } from '../useTelemetry';
 import { keyName } from './keyName';
 
 /** Which devices drive the car, the touch pedals, and the key for each action. */
-export function ControlsSection({ touchEnabled, onToggleTouch }: { touchEnabled: boolean; onToggleTouch: () => void }) {
-  const controller = useGameWorld()?.input ?? null;
+export function ControlsSection({ touchEnabled, onToggleTouch, onMoveButtons }: { touchEnabled: boolean; onToggleTouch: () => void; onMoveButtons: () => void }) {
+  const world = useGameWorld();
+  const controller = world?.input ?? null;
+  const touchGas = useTelemetry((s) => s.touchGas);
+  const vibration = useTelemetry((s) => s.vibration);
+  const { opacity } = useButtonLook();
   const [bindings, setBindings] = useState<KeyBindingMap | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [listeningAction, setListeningAction] = useState<GameAction | null>(null);
@@ -115,6 +123,72 @@ export function ControlsSection({ touchEnabled, onToggleTouch }: { touchEnabled:
             {touchEnabled ? 'Shown' : 'Hidden'}
           </button>
         </div>
+        {touchEnabled && (
+          <div className="flex items-center justify-between gap-3 bg-slate-900/70 border border-white/10 px-3 py-2">
+            <span className="text-xs text-slate-200">
+              Gas
+              <span className="block text-slate-400">Automatic: the car drives by itself from your first touch until you hold Brake.</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => world?.toggleTouchGas()}
+              className={`shrink-0 px-3 py-1 text-xs font-semibold cursor-pointer ${touchGas === 'auto' ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-300'}`}
+            >
+              {touchGas === 'auto' ? 'Automatic' : 'By hand'}
+            </button>
+          </div>
+        )}
+        {touchEnabled && (
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-900/70 border border-white/10 px-3 py-2">
+            <span className="text-xs text-slate-200">Button opacity</span>
+            <div className="flex gap-1.5" role="group" aria-label="Button opacity">
+              {TOUCH_BUTTONS.opacities.map((o) => (
+                <button
+                  key={o}
+                  type="button"
+                  aria-pressed={o === opacity}
+                  onClick={() => buttonPreference.setOpacity(o)}
+                  className={`shrink-0 px-3 py-1 text-xs font-semibold cursor-pointer ${o === opacity ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-300'}`}
+                >
+                  {Math.round(o * 100)}%
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        {touchEnabled && (
+          <div className="flex items-center justify-between gap-3 bg-slate-900/70 border border-white/10 px-3 py-2">
+            <span className="text-xs text-slate-200">
+              Button places
+              <span className="block text-slate-400">
+                {world?.canPause === false ? 'Only while nobody else is in the room, as the game has to stop for it.' : 'Drag each button to where your thumbs are, and make it larger or smaller.'}
+              </span>
+            </span>
+            <button
+              type="button"
+              disabled={!world?.canPause}
+              onClick={onMoveButtons}
+              className="shrink-0 px-3 py-1 text-xs font-semibold cursor-pointer bg-slate-800 text-slate-200 disabled:opacity-40 disabled:pointer-events-none"
+            >
+              Move buttons
+            </button>
+          </div>
+        )}
+        {touchEnabled && world?.canVibrate && (
+          <div className="flex items-center justify-between gap-3 bg-slate-900/70 border border-white/10 px-3 py-2">
+            <span className="text-xs text-slate-200">
+              Vibration
+              <span className="block text-slate-400">A short pulse for a crash, and a tick when N2O starts.</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => world.toggleVibration()}
+              className={`shrink-0 px-3 py-1 text-xs font-semibold cursor-pointer ${vibration ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-300'}`}
+            >
+              {vibration ? 'On' : 'Off'}
+            </button>
+          </div>
+        )}
       </section>
 
       {/* Mappable Keyboard Actions */}

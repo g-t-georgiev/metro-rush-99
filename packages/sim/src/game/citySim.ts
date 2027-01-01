@@ -1,10 +1,13 @@
 import { quat, vec3, Vec3 } from '../engine/math';
 import { DynamicPropBody, SpatialHashGrid, StaticCollider, SurfaceType } from '../engine/physics';
+import { WallGrid } from '../engine/wallGrid';
 import { PropGrid } from '../engine/propGrid';
 import { RoadBarriers } from './roadBarriers';
+import { SlalomCones } from './slalomCones';
 import { CityBake, CityRoadGraph, groundHeightAt, onGroundRoad, isWaterAt, surfaceAt, surfaceMaterialAt, waterRespawn } from './cityBake';
 import { drawbridgeAngleRad, drawbridgeOpenRatio, poseDrawbridgeColliders } from './drawbridge';
 import type { RespawnPose, RiverLayout } from './river';
+import { CITY_STORE } from './content/cityStore';
 import { computeStreamingLookahead, HierarchicalSectorGrid } from './worldStreaming';
 
 /**
@@ -18,13 +21,16 @@ export interface CitySim {
   bake: CityBake;
   halfExtent: number;
   spatialGrid: SpatialHashGrid;
-  staticColliders: StaticCollider[];
+  /** Everything solid that stands now, the closed circuit's barriers last. Made anew, so ask once. */
+  allWalls: () => StaticCollider[];
   circuitActive: boolean;
   props: DynamicPropBody[];
   /** Spatial index over `props`, rebuilt every fixed step after they move. */
   propGrid: PropGrid;
   /** What the police close the pavement beside a roadblock with; also among `props`. */
   roadBarriers: RoadBarriers;
+  /** Cones for events with a slalom. */
+  cones: SlalomCones;
   roadGraph: CityRoadGraph;
   /** Hierarchical fine/coarse streaming grid built on demand from the bake. */
   getStreamingGrid: () => HierarchicalSectorGrid;
@@ -59,10 +65,7 @@ export interface CitySim {
 }
 
 export function createCitySim(bake: CityBake): CitySim {
-  const baseColliders = bake.baseColliders;
-  const activeStaticColliders: StaticCollider[] = [...baseColliders];
-  const spatialGrid = new SpatialHashGrid(36);
-  spatialGrid.build(activeStaticColliders);
+  const spatialGrid = new WallGrid(bake.walls, CITY_STORE.walls.openSquares);
 
   const seeds = bake.props;
   const props: DynamicPropBody[] = seeds.map((seed, i) => ({
@@ -85,6 +88,8 @@ export function createCitySim(bake: CityBake): CitySim {
   }));
   const roadBarriers = new RoadBarriers(props.length + 1);
   props.push(...roadBarriers.props);
+  const cones = new SlalomCones(props.length + 1);
+  props.push(...cones.props);
   const snapPropsHome = (): void => {
     for (let i = 0; i < props.length; i++) {
       const p = props[i];
@@ -116,17 +121,18 @@ export function createCitySim(bake: CityBake): CitySim {
     bake,
     halfExtent: bake.halfExtent,
     spatialGrid,
-    staticColliders: activeStaticColliders,
+    allWalls: () => [...bake.walls.list(), ...(sim.circuitActive ? bake.circuitColliders : [])],
     circuitActive: false,
     props,
     propGrid,
     roadBarriers,
+    cones,
     roadGraph: bake.roadGraph,
     getStreamingGrid,
     verifyPathCollisionReady(position: Readonly<Vec3>, velocity: Readonly<Vec3>, forward: Readonly<Vec3>): boolean {
       const grid = getStreamingGrid();
       const pred = computeStreamingLookahead(position, velocity, forward, bake.roadGraph, { fineCellM: grid.fineCellM });
-      return pred.priorityFineSectors.size > 0 && activeStaticColliders.length >= baseColliders.length;
+      return pred.priorityFineSectors.size > 0;
     },
     drawbridgeAngleRad: 0,
     drawbridge: bake.drawbridge ?? undefined,
@@ -152,10 +158,12 @@ export function createCitySim(bake: CityBake): CitySim {
     setCircuitMode(active: boolean): void {
       if (sim.circuitActive === active) return;
       sim.circuitActive = active;
-      activeStaticColliders.length = 0;
-      activeStaticColliders.push(...baseColliders);
-      if (active) activeStaticColliders.push(...bake.circuitColliders);
-      spatialGrid.build(activeStaticColliders);
+      // The barriers come last, so only they have to be put in or taken out, not the whole city.
+      if (active) {
+        for (const barrier of bake.circuitColliders) spatialGrid.insert(barrier);
+      } else {
+        spatialGrid.removeLast(bake.circuitColliders);
+      }
     },
     updateDynamicWorld(elapsedTime: number): void {
       // Drawbridge cycle (drawbridge.ts): low leaves are ramps, raised ones a wall.

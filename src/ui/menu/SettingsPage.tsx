@@ -1,3 +1,4 @@
+import { DifficultyButtons } from './DifficultyButtons';
 import { useState } from 'react';
 import { listThemes } from '@metro/sim/game/content/themes';
 import { Download, Maximize } from 'lucide-react';
@@ -9,8 +10,9 @@ import { radioStations, RADIO_OFF, stationLabel } from '../../game/content/stati
 import { useGameEvent, useGameHost, useGameWorld } from '../../hooks';
 import { installPrompt } from '../../pwa/installPrompt';
 import { useInstallState } from '../../pwa/useInstallPrompt';
-import { isPhone } from '../GameStage';
+import { isHandheld } from '../../config/device';
 import { browserLockHost, lockLandscape } from '../landscapeLock';
+import { MapCredit } from '../MapCredit';
 import { useTelemetry } from '../useTelemetry';
 import { ControlsSection } from './ControlsSection';
 import { ManualSection } from './ManualSection';
@@ -36,8 +38,9 @@ function choiceClass(selected: boolean): string {
 }
 
 /** The player's own settings, the key bindings and the manual; test tools only in development builds. */
-export function SettingsPage({ touchEnabled, onToggleTouch }: { touchEnabled: boolean; onToggleTouch: () => void }) {
+export function SettingsPage({ touchEnabled, onToggleTouch, onMoveButtons }: { touchEnabled: boolean; onToggleTouch: () => void; onMoveButtons: () => void }) {
   const [section, setSection] = useState<Section>('game');
+  const mapCredit = useGameEvent('WORLD_READY')?.mapLayout.attribution;
   return (
     <div className="mx-auto max-w-3xl space-y-4">
       <div className="flex flex-wrap gap-1.5" role="group" aria-label="Settings">
@@ -49,9 +52,10 @@ export function SettingsPage({ touchEnabled, onToggleTouch }: { touchEnabled: bo
       </div>
       {section === 'game' && <GameSettings />}
       {section === 'sound' && <AudioMixer />}
-      {section === 'controls' && <ControlsSection touchEnabled={touchEnabled} onToggleTouch={onToggleTouch} />}
+      {section === 'controls' && <ControlsSection touchEnabled={touchEnabled} onToggleTouch={onToggleTouch} onMoveButtons={onMoveButtons} />}
       {section === 'manual' && <ManualSection />}
       {section === 'test' && DEV_TOOLS && <TestTools />}
+      <MapCredit text={mapCredit} className="border-t border-white/10 pt-3 text-xs text-slate-400" />
     </div>
   );
 }
@@ -66,12 +70,22 @@ function GameSettings() {
     rearViewMirror: s.rearViewMirror,
     retroMode: s.retroMode,
     headlightsMode: s.headlightsMode,
+    signalMode: s.signalMode,
+    spottedSiren: s.spottedSiren,
+    frameReadout: s.frameReadout,
     graphicsQuality: s.graphicsQuality,
+    sharpness: s.sharpness,
   }));
   // Landscape on Android comes with full screen, so whoever left it can go back in.
-  const canFullScreen = installState !== 'installed' && isPhone() && document.fullscreenEnabled && !document.fullscreenElement;
+  const canFullScreen = installState !== 'installed' && isHandheld() && document.fullscreenEnabled && !document.fullscreenElement;
   return (
     <section className="space-y-4">
+      <div>
+        <h3 className={heading}>Difficulty</h3>
+        <div className="grid grid-cols-3 gap-1.5">
+          <DifficultyButtons />
+        </div>
+      </div>
       <div>
         <h3 className={heading} title="Low: 1999 blob shadows, no effects. Medium and high: sun shadows and the post-processing pass.">
           Graphics quality
@@ -85,11 +99,15 @@ function GameSettings() {
         </div>
       </div>
       <div className="grid grid-cols-2 gap-1.5 stage-sm:grid-cols-3">
+        <Setting label="Sharpness" value={t.sharpness === 'auto' ? 'Automatic' : 'Full'} hotkey="" onClick={() => world?.toggleSharpness()} />
         <Setting label="Camera" value={t.cameraMode} hotkey="C" onClick={() => world?.cycleCamera()} />
         <Setting label="Gearbox" value={t.transmissionMode === 'manual' ? 'Manual (Q/E)' : 'Automatic'} hotkey="G" onClick={() => world?.toggleTransmission()} />
         <Setting label="Lights" value={t.headlightsMode} hotkey="H" onClick={() => world?.cycleHeadlights()} />
+        <Setting label="Turn signals" value={t.signalMode === 'manual' ? 'Manual (, .)' : 'Automatic'} hotkey="" onClick={() => world?.toggleSignalMode()} />
+        <Setting label="Siren when police spot you" value={t.spottedSiren ? 'On' : 'Off'} hotkey="" onClick={() => world?.toggleSpottedSiren()} />
         <Setting label="Mirror" value={t.rearViewMirror ? 'On' : 'Off'} hotkey="U" onClick={() => world?.toggleRearViewMirror()} />
         <Setting label="Wide view" value={t.wideFov ? 'On' : 'Off'} hotkey="Z" onClick={() => world?.toggleWideFov()} />
+        <Setting label="Show frame rate" value={t.frameReadout ? 'On' : 'Off'} hotkey="" onClick={() => world?.toggleFrameReadout()} />
         <Setting label="1999 low-res" value={t.retroMode ? 'On' : 'Off'} hotkey="V" onClick={() => world?.toggleRetroMode()} />
       </div>
       {(canFullScreen || installState === 'available') && (
@@ -199,6 +217,7 @@ const MIXER_LABELS: Record<MixerChannel, string> = {
   sirens: 'Sirens',
   ui: 'Interface',
   music: 'Radio',
+  voice: 'Announcer',
 };
 
 /** The audio mixer (roadmap 4.5) and the radio dial; remembered between sessions. */
@@ -211,6 +230,7 @@ function AudioMixer() {
     sirens: Math.round(s.volumes.sirens * 100),
     ui: Math.round(s.volumes.ui * 100),
     music: Math.round(s.volumes.music * 100),
+    voice: Math.round(s.volumes.voice * 100),
     radioStation: s.radioStation,
     policeRadio: s.policeRadio,
     audioMuted: s.audioMuted,
@@ -225,6 +245,7 @@ function AudioMixer() {
       {MIXER_CHANNELS.map((channel) => (
         <Slider key={channel} label={MIXER_LABELS[channel]} pct={t[channel]} onChange={(v) => world?.setVolume(channel, v)} />
       ))}
+      {world && !world.announcer.hasVoice && <p className="text-xs text-zinc-400">This device has no English voice of its own, so the announcer stays silent.</p>}
       <h3 className={`${heading} pt-1`} title="N cycles stations while driving">Radio</h3>
       <div className="grid grid-cols-2 gap-1.5">
         {stations.map((id) => (

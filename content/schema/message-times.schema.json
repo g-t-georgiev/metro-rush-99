@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "format": {
+      "type": "string",
+      "const": "metro-rush/message-times"
+    },
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+    },
+    "repairedSec": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "the car was repaired after a wreck"
+    },
+    "classRaceSec": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "a class race put the player in another car"
+    },
+    "spottedSec": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "the police have just spotted the player"
+    },
+    "raceOnSec": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "a race with a street racer has just begun"
+    },
+    "courseNewsSec": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "a checkpoint gave time, a slalom gate was missed or a pit gate repaired the car"
+    },
+    "smallGoalSec": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "a small goal of an event was reached, or can no longer be"
+    },
+    "policeRadioSec": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "a line of police radio"
+    },
+    "policeRadioLines": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 5,
+      "description": "at most so many of them at once: a new one takes the place of the oldest"
+    },
+    "radioMarkSec": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "the mark on the small map where the police radio said something is"
+    },
+    "stationSec": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "the radio station just picked"
+    },
+    "stepDoneSec": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "a step of a mission is saved, with a button to stop there"
+    },
+    "runsSentSec": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "what the server made of runs won offline"
+    },
+    "offlineReadySec": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "the game now works offline"
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "id",
+    "repairedSec",
+    "classRaceSec",
+    "spottedSec",
+    "raceOnSec",
+    "courseNewsSec",
+    "smallGoalSec",
+    "policeRadioSec",
+    "policeRadioLines",
+    "radioMarkSec",
+    "stationSec",
+    "stepDoneSec",
+    "runsSentSec",
+    "offlineReadySec"
+  ],
+  "additionalProperties": false,
+  "title": "metro-rush/message-times"
+}

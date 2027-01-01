@@ -15,6 +15,7 @@ import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { lineOfSightClear } from '@metro/sim/game/roadRoute';
 import { Simulation } from '@metro/sim/sim/Simulation';
 import { MIDTOWN_LEVEL } from './midtown';
+import { CHASING } from './policeJobs';
 
 /* Bug report: "The police cars tend to get stuck into buildings." */
 
@@ -119,12 +120,13 @@ describe('AI bodies do not stay pinned against walls', () => {
 });
 
 describe('police chase in Midtown', () => {
-  test('chasing cops follow the roads instead of parking against buildings', () => {
+  /** A minute of chase from the `start`th junction: how long cops were after the player, and how much of that they stood still far off. */
+  const chase = (start: number) => {
     const sim = new Simulation({ level: MIDTOWN_LEVEL, catalog: GAME_CONTENT, vehicleId: 'kestrel_gt' });
     const graph = sim.city.roadGraph;
     const open = graph.nodes.filter((n) => n.neighbors.length > 0);
     // The player drives a fixed loop of streets at 24 m/s (held on the road, so the test only measures the cops).
-    let from = open[0];
+    let from = open[start % open.length];
     let to = graph.nodes[from.neighbors[0]];
     let t = 0;
     let turn = 0;
@@ -152,7 +154,7 @@ describe('police chase in Midtown', () => {
         // back on every step left those cops circling their nearest junction.
         const cop = sim.ecs.requireComponent(id, KinematicBodyComponent).body.position;
         if (!brain.roadblock && Math.hypot(cop.x - x, cop.z - z) < 170) {
-          brain.chasing = true;
+          Object.assign(brain, CHASING);
           brain.heatTimer = 10;
         }
       }
@@ -169,8 +171,21 @@ describe('police chase in Midtown', () => {
         if (far && b.stunTimer <= 0 && Math.hypot(b.velocity.x, b.velocity.z) < 3) pinnedSteps++;
       }
     }
+    return { copSteps, pinnedSteps };
+  };
+
+  test('chasing cops follow the roads instead of parking against buildings', () => {
+    let copSteps = 0;
+    let pinnedSteps = 0;
+    // From many places, counted together: in a few chases the odd cop that is rammed and has to turn round would
+    // decide it. One place alone gives anything from 0.4 to 7.5%, and five of them 2.5 to 5.3%.
+    for (const start of [0, 7, 14, 21, 28, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13]) {
+      const run = chase(start);
+      expect(run.copSteps).toBeGreaterThan(0);
+      copSteps += run.copSteps;
+      pinnedSteps += run.pinnedSteps;
+    }
     // Before the fix cops spent 60-80% of a chase like this stopped against a wall.
-    expect(copSteps).toBeGreaterThan(0);
     expect(pinnedSteps / copSteps).toBeLessThan(0.05);
-  });
+  }, 120_000);
 });

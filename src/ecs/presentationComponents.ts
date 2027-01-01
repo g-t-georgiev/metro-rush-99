@@ -1,7 +1,7 @@
 import { Component, TransportKind } from '@metro/shared';
 import { vec3, type Vec3 } from '@metro/sim/engine/math';
 import { RaycastVehicle } from '@metro/sim/engine/physics';
-import type { RenderItem } from '../engine/renderer';
+import type { GPUMesh, RenderItem } from '../engine/renderer';
 import { TransformNode } from '@metro/sim/engine/scene';
 import { PlaybackClock, SnapshotBuffer } from '../engine/snapshotBuffer';
 import type { ChaseCameraController } from '../game/chaseCamera';
@@ -48,6 +48,10 @@ export class PlayerVisualComponent extends Component {
   public arrowVisible = false;
   /** Where this car's wheels are drawn; null draws them where the physics has them. */
   public wheelLayout: WheelLayout | null = null;
+  /** The wheel a wreck lost (0..3), and how it leans on that corner (`LostWheelSystem`). */
+  public lostWheel: number | null = null;
+  public leanPitch = 0;
+  public leanRoll = 0;
 
   constructor(
     vehicle: RaycastVehicle,
@@ -100,6 +104,10 @@ export class RemoteVehicleComponent extends Component {
   public headlightsKnown = false;
   /** Broken down for good: every lamp is out. */
   public wrecked = false;
+  /** The wheel a wreck lost (0..3). */
+  public lostWheel: number | null = null;
+  /** Its police roof bar flashes (a cop in a replay). */
+  public beaconOn = false;
   public remoteGhosted = false;
   public ghostReason: 'menu' | 'speedzone' | 'phase' | null = null;
   public phaseAgeSec = 0;
@@ -181,16 +189,17 @@ export class CameraRigComponent extends Component {
   }
 }
 
-/** The floating checkpoint beacon (client only); the render system places it at the mission's next target. */
-export class MissionBeaconComponent extends Component {
-  public static override readonly typeName = 'MissionBeaconComponent';
-  public readonly beaconItem: RenderItem;
-  public readonly beaconNode: TransformNode = new TransformNode();
+/** One gate over a checkpoint (client only): two posts and the bar between them, placed by `GateMarkerSystem`. */
+export class GateMarkerComponent extends Component {
+  public static override readonly typeName = 'GateMarkerComponent';
   public visible = false;
 
-  constructor(beaconItem: RenderItem) {
+  constructor(
+    public readonly items: readonly [left: RenderItem, right: RenderItem, bar: RenderItem],
+    public readonly plainBar: GPUMesh,
+    public readonly finishBar: GPUMesh,
+  ) {
     super();
-    this.beaconItem = beaconItem;
   }
 }
 

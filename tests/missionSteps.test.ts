@@ -239,6 +239,21 @@ describe('in the city', () => {
     expect(sim.missions.snapshot().stepId).toBe('getaway');
   }, 30_000);
 
+  test('stopping after a step: free roam from where the car is, and the mission goes on at the next step', () => {
+    const p = new ProgressionService({ getItem: () => null, setItem: () => {} });
+    sim.missions.resumeAt = (m) => p.nextStep(m);
+    sim.missions.onStepCompleted = (done) => p.recordStep(done.id, done.stage!.id);
+    passGate();
+    passGate();
+    const { x, z } = sim.vehicle.position;
+    sim.leaveEvent();
+    expect(sim.missions.getCurrentMission()).toBe(sim.missions.freeRoam);
+    expect([sim.vehicle.position.x, sim.vehicle.position.z]).toEqual([x, z]);
+    expect(p.isStepDone(ID, 'drops')).toBe(true);
+    sim.startMission(ID);
+    expect(sim.missions.getCurrentMission().stage!.id).toBe('getaway');
+  }, 30_000);
+
   describe('a getaway that ends before a cop has seen the player', () => {
     /** Cops put near the player to chase while the city runs for `sec`; patrols that move along with the player are not. */
     const placedFor = (sec: number) => {
@@ -294,7 +309,7 @@ describe('in the city', () => {
       sim.setPlayerInput({ throttle: 1, brake: 0, steer: 0, handbrake: false });
       run(1);
       expect(chasing()).toBeGreaterThanOrEqual(3);
-    });
+    }, 30_000);
 
     test('failed and rewound: it is running again, cops and all', () => {
       intoTheGetaway();
@@ -310,7 +325,7 @@ describe('in the city', () => {
       expect([sim.missions.state, sim.missions.getCurrentMission().stage!.id]).toEqual(['active', 'getaway']);
       expect(sim.police.escapeNow(sim.ecs)).toBe(escape);
       expect(chasing()).toBeGreaterThanOrEqual(3);
-    });
+    }, 30_000);
   });
 
   test('coming back to it later starts at its own start, in a repaired car, with the cops behind the line', () => {

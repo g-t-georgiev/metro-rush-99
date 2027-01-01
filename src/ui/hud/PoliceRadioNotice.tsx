@@ -1,23 +1,39 @@
-import { useEffect, useState } from 'react';
-import { useGameEventListener } from '../../hooks';
+import { Radio } from 'lucide-react';
+import { type CSSProperties, useRef, useState } from 'react';
 import type { GameEventMap } from '../../game/events/gameEvents';
+import { MESSAGE_TIMES } from '../../game/content/messageTimes';
+import { useGameEventListener } from '../../hooks';
 
-/** How long a line stays, ms. */
-const SHOW_MS = 4000;
+type Line = GameEventMap['POLICE_RADIO'] & { id: number };
 
-/** What the police just said over the radio; a roadblock stands out, there is something to do about it. */
+/** What the police say over the radio: a box for every line, the newest at the bottom, each gone after its own time or when a newer one needs its place. */
 export function PoliceRadioNotice() {
-  const [line, setLine] = useState<GameEventMap['POLICE_RADIO'] | null>(null);
-  useGameEventListener('POLICE_RADIO', setLine);
-  useEffect(() => {
-    if (!line) return;
-    const timer = setTimeout(() => setLine(null), SHOW_MS);
-    return () => clearTimeout(timer);
-  }, [line]);
-  if (!line) return null;
+  const [lines, setLines] = useState<readonly Line[]>([]);
+  const said = useRef(0);
+  useGameEventListener('POLICE_RADIO', (line) => {
+    const id = ++said.current;
+    setLines((shown) => [...shown, { ...line, id }].slice(-MESSAGE_TIMES.policeRadioLines));
+    setTimeout(() => setLines((shown) => shown.filter((other) => other.id !== id)), MESSAGE_TIMES.policeRadioSec * 1000);
+  });
+  if (lines.length === 0) return null;
   return (
-    <div role="status" className={`hud-text text-[1em] font-bold ${line.kind === 'block' ? 'hud-accent' : ''}`}>
-      {line.text}
+    <div role="log" className="flex shrink-0 flex-col gap-[3px]">
+      {lines.map((line) => (
+        <RadioLine key={line.id} line={line} />
+      ))}
+    </div>
+  );
+}
+
+/** The call for a roadblock stands out, there is something to do about it. */
+function RadioLine({ line: { kind, part, who, text } }: { line: Line }) {
+  const alarm = part === 'call' && (kind === 'block' || kind === 'block-known');
+  return (
+    <div className="hud-text hud-glass flex items-center gap-[0.65em] text-left text-[1em] font-medium" style={{ '--glass-edge': alarm ? 'rgba(255, 192, 46, 0.5)' : 'rgba(124, 196, 255, 0.47)' } as CSSProperties}>
+      <Radio className={`h-[1.3em] w-[1.3em] shrink-0 ${alarm ? 'hud-accent' : 'text-[#7cc4ff]'}`} />
+      <p className="leading-snug">
+        <b className={alarm ? 'hud-accent' : 'text-[#7cc4ff]'}>{who}</b> {text}
+      </p>
     </div>
   );
 }

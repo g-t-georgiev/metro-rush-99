@@ -23,6 +23,70 @@
       "exclusiveMinimum": 0,
       "description": "a checkpoint without a radius of its own is this wide, m from its middle"
     },
+    "anyOrder": {
+      "type": "object",
+      "properties": {
+        "switchShare": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "the arrow changes to another checkpoint once that is this share of the way to the one it points at"
+        }
+      },
+      "required": [
+        "switchShare"
+      ],
+      "additionalProperties": false,
+      "description": "events whose checkpoints may be taken in any order"
+    },
+    "slalom": {
+      "type": "object",
+      "properties": {
+        "missedSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "a gate missed adds this much to the clock, s"
+        },
+        "sideM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "each gate stands this far off the middle line, in turn right and left, m; a row can give its own"
+        },
+        "openM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "from cone to cone, m; a row can give its own"
+        },
+        "streetM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "a car that comes past a gate within this counts as having missed it; further off it is in another street, m"
+        }
+      },
+      "required": [
+        "missedSec",
+        "sideM",
+        "openM",
+        "streetM"
+      ],
+      "additionalProperties": false,
+      "description": "rows of narrow gates between cones"
+    },
+    "pit": {
+      "type": "object",
+      "properties": {
+        "radiusM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "a pit gate without a radius of its own is this wide, m from its middle"
+        }
+      },
+      "required": [
+        "radiusM"
+      ],
+      "additionalProperties": false,
+      "description": "gates that repair the car and fill its nitro"
+    },
     "resultNote": {
       "type": "object",
       "properties": {
@@ -214,6 +278,9 @@
     "version",
     "id",
     "checkpointRadiusM",
+    "anyOrder",
+    "slalom",
+    "pit",
     "resultNote",
     "delivery",
     "escape",

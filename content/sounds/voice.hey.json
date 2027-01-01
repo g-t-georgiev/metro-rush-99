@@ -4,7 +4,7 @@
   "version": 1,
   "id": "voice.hey",
   "bus": "sfx",
-  "gain": 0.32,
+  "gain": 1,
   "voices": [
     {
       "source": {"type": "oscillator", "wave": "sawtooth", "freqHz": 210, "jitterCents": 60, "glide": {"toHz": 330, "ms": 190}},

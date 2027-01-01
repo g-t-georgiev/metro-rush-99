@@ -1,24 +1,31 @@
+import { fullestCurb } from '../streetFullness';
 import { runKey } from '../mission/stages';
+import { type RivalRank, rivalRanks } from '../raceSetup';
 import {
   CarClass,
   PedestrianBuild,
   ContentCatalog,
   ContentFormat,
+  DriverMood,
   createRng,
   Level,
   pickOne,
   pickWeighted,
   RacerCharacter,
+  reservePool,
   PedestrianPrefab,
   sampleRange,
   Theme,
   TrafficProfile,
 } from '@metro/content';
-import { buildVehicleRoster, VehicleArchetypeSpec } from '../vehicles';
+import { buildVehicleRoster, findVehicleSpec, isPoliceCar, VehicleArchetypeSpec } from '../vehicles';
+import { dealMoods, profileInMood } from './driverMoods';
 import { DEFAULT_LEVEL_ID, getLevel } from './levels';
+import { POLICE_TUNING } from './policeTuning';
 import { racerCharacter } from './racerCharacters';
 import { DEFAULT_THEME_ID, getTheme, resolveColorRef } from './themes';
 import { PEOPLE_TUNING } from './peopleTuning';
+import { STREET_RULES } from './streetRules';
 import { trafficProfile } from './trafficProfiles';
 
 export { DEFAULT_LEVEL_ID };
@@ -32,8 +39,9 @@ const DEFAULT_SKIN = ['#f1c9a5', '#e0ac85', '#c68863', '#8d5a3b', '#5c3a24'];
 export interface TrafficSpawn {
   spec: VehicleArchetypeSpec;
   cruiseSpeedMs: number;
-  /** How this type of vehicle drives. */
+  /** How this type of vehicle drives with this driver. */
   profile: TrafficProfile;
+  mood: DriverMood;
 }
 
 export interface RivalSpawn {
@@ -43,6 +51,7 @@ export interface RivalSpawn {
   /** Races only in class races of this class; null for the open races. */
   carClass: CarClass | null;
   character: RacerCharacter;
+  rank: RivalRank;
 }
 
 /** The car to follow in a `tail` mission, or in one step of a mission. */
@@ -52,7 +61,7 @@ export interface TailTargetSpawn {
 }
 
 export interface PedestrianLook {
-  /** `#rrggbb` colours; one mesh is built per distinct body and colours (`pedestrianMeshKey`). */
+  /** `#rrggbb` colours; there is one mesh per build, which takes these. */
   shirt: string;
   pants: string;
   skin: string;
@@ -88,7 +97,11 @@ export interface WalkerSpawn extends PedestrianLook {
  */
 export interface ResolvedPopulation {
   traffic: TrafficSpawn[];
+  /** Cars that stand at the curb, and how they drive when they leave. */
+  parked: TrafficSpawn[];
   police: VehicleArchetypeSpec[];
+  /** Special police cars that only a hot chase brings out; none where there are no police. */
+  policeReserve: VehicleArchetypeSpec[];
   rivals: RivalSpawn[];
   /** One car per `tail` mission or step. */
   tailTargets: TailTargetSpawn[];
@@ -99,6 +112,8 @@ export interface ResolvedPopulation {
 }
 
 const GROUP_SEED = 7331;
+const MOOD_SEED = 4219;
+const PARKED_SEED = 6151;
 /** Walkers past the first lap of paths step this far off the line, so two don't overlap. */
 const SECOND_LAP_OFFSET_M = 3.5;
 
@@ -119,19 +134,32 @@ export function resolvePopulation(level: Level, catalog: ContentCatalog, theme?:
   };
   const pop = level.population;
 
+  const driven = (spec: VehicleArchetypeSpec, mood: DriverMood): TrafficSpawn => {
+    const profile = trafficProfile(spec.trafficProfile, catalog);
+    return { spec, cruiseSpeedMs: (spec.cruiseSpeedMs ?? profile.speed.cruiseMs) * mood.pace, profile: profileInMood(profile, mood), mood };
+  };
+
   const traffic: TrafficSpawn[] = [];
   if (pop.traffic) {
-    for (let i = 0; i < pop.traffic.count; i++) {
-      const spec = vehicle(pickWeighted(rng, pop.traffic.pool).prefab);
-      const profile = trafficProfile(spec.trafficProfile, catalog);
-      traffic.push({ spec, cruiseSpeedMs: spec.cruiseSpeedMs ?? profile.speed.cruiseMs, profile });
-    }
+    // Dealt with numbers of their own: every car stays the car it was.
+    const moods = dealMoods(pop.traffic.count, createRng(level.seed + MOOD_SEED));
+    for (const mood of moods) traffic.push(driven(vehicle(pickWeighted(rng, pop.traffic.pool).prefab), mood));
+  }
+
+  const parked: TrafficSpawn[] = [];
+  const short = pop.traffic?.pool.filter((w) => vehicle(w.prefab).halfLength * 2 <= STREET_RULES.parked.mostLengthM) ?? [];
+  if (short.length > 0) {
+    // Numbers of their own here, too.
+    const own = createRng(level.seed + PARKED_SEED);
+    for (const mood of dealMoods(fullestCurb().cars, own)) parked.push(driven(vehicle(pickWeighted(own, short).prefab), mood));
   }
 
   const police: VehicleArchetypeSpec[] = [];
   if (pop.police) for (let i = 0; i < pop.police.count; i++) police.push(vehicle(pop.police.prefab));
+  const policeReserve = police.length > 0 ? [...reservePool(POLICE_TUNING)].flatMap(([prefab, cars]) => new Array<VehicleArchetypeSpec>(cars).fill(policeCar(prefab))) : [];
 
-  const rivals: RivalSpawn[] = (pop.rivals ?? []).map((r) => ({ name: r.name, spec: vehicle(r.prefab), speedMs: r.speedMs, carClass: r.class ?? null, character: racerCharacter(r.character) }));
+  const ranks = rivalRanks(pop.rivals ?? []);
+  const rivals: RivalSpawn[] = (pop.rivals ?? []).map((r, i) => ({ name: r.name, spec: vehicle(r.prefab), speedMs: r.speedMs, carClass: r.class ?? null, character: racerCharacter(r.character), rank: ranks[i] }));
 
   const tailTargets: TailTargetSpawn[] = [];
   for (const m of level.missions) {
@@ -171,7 +199,14 @@ export function resolvePopulation(level: Level, catalog: ContentCatalog, theme?:
     }
   }
 
-  return { traffic, police, rivals, tailTargets, walkers, crowd, crossers };
+  return { traffic, parked, police, policeReserve, rivals, tailTargets, walkers, crowd, crossers };
+}
+
+/** From the game's own catalog: a level pack need not know the special cars. */
+function policeCar(prefab: string): VehicleArchetypeSpec {
+  const spec = findVehicleSpec(prefab);
+  if (!spec || !isPoliceCar(spec)) throw new Error(`The police tuning names "${prefab}", which is no police car`);
+  return spec;
 }
 
 /** Has some of the walkers go in twos and threes. Its own dice, so the rest of the city stays as it was. */
@@ -206,22 +241,15 @@ function pedestrianLook(rng: () => number, prefab: PedestrianPrefab, theme: Them
   };
 }
 
-/** Which mesh a look is drawn with: one per distinct build and colours (height is a scale). */
-export function pedestrianMeshKey(look: Pick<PedestrianLook, 'build' | 'shirt' | 'pants' | 'skin'>): string {
-  return `${look.build}|${look.shirt}|${look.pants}|${look.skin}`;
-}
-
-/** One look per distinct mesh in a population, for mesh upload. */
-export function populationPedestrianLooks(pop: ResolvedPopulation): PedestrianLook[] {
-  const byKey = new Map<string, PedestrianLook>();
-  for (const p of [...pop.walkers, ...pop.crowd, ...pop.crossers]) byKey.set(pedestrianMeshKey(p), p);
-  return [...byKey.values()];
+/** The builds of a population's people, for mesh upload. */
+export function populationBuilds(pop: ResolvedPopulation): Set<PedestrianBuild> {
+  return new Set([...pop.walkers, ...pop.crowd, ...pop.crossers].map((p) => p.build));
 }
 
 /** Every distinct vehicle in a population, for mesh upload. */
 export function populationVehicles(pop: ResolvedPopulation): VehicleArchetypeSpec[] {
   const byId = new Map<string, VehicleArchetypeSpec>();
-  for (const s of [...pop.traffic.map((t) => t.spec), ...pop.police, ...pop.rivals.map((r) => r.spec), ...pop.tailTargets.map((t) => t.spec)]) byId.set(s.id, s);
+  for (const s of [...pop.traffic.map((t) => t.spec), ...pop.parked.map((t) => t.spec), ...pop.police, ...pop.policeReserve, ...pop.rivals.map((r) => r.spec), ...pop.tailTargets.map((t) => t.spec)]) byId.set(s.id, s);
   return [...byId.values()];
 }
 
