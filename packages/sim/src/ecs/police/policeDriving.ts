@@ -151,6 +151,7 @@ export class PoliceDriving {
       p.route = planRoadRoute(city.roadGraph, x, z, leadX, leadZ, 1, {
         from: y - DEFAULT_RIDE_M,
         to: leadY - DEFAULT_RIDE_M,
+        toTheirLevel: true,
         going: { x: p.goingX, z: p.goingZ, turnRoundM: s.tuning.chase.turnRoundM, node },
       });
       p.routeIndex = 0;

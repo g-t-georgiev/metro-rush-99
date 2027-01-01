@@ -97,3 +97,31 @@ describe('cops and raised roads', () => {
     }, 40_000);
   }
 });
+
+describe('a player in the gap beside the West 23rd Street ramp', () => {
+  // 5 m wide, between a building and the ramp, which is over 3 m up there.
+  const gap: Spot = { x: -1735.5, y: 0, z: 1702 };
+  const { sim } = open('midtown');
+  const graph = sim.city.roadGraph;
+  const { nodes, edges = [] } = graph;
+  const ramp = edges.filter((e) => Math.abs(edgeHeightAt(nodes, e, gap.x, gap.z) - 3.3) < 1 && distanceToEdge(nodes, e, gap.x, gap.z) < e.halfWidth + 6).sort((a, b) => distanceToEdge(nodes, a, gap.x, gap.z) - distanceToEdge(nodes, b, gap.x, gap.z))[0];
+  const from = nodes.filter((n) => (n.y ?? 0) < 0.1 && n.neighbors.length > 2 && away(n, gap) > 60 && away(n, gap) < 260);
+  const way = (c: { x: number; z: number }, p: Spot): RoutePoint[] => planRoadRoute(graph, c.x, c.z, p.x, p.z, 1, { from: 0, to: p.y, toTheirLevel: true });
+
+  test('the police come along the street, not up the ramp', () => {
+    expect(ramp).toBeDefined();
+    expect(from.length).toBeGreaterThan(5);
+    const ends = from.map((c) => way(c, gap).at(-2)?.y ?? 0);
+    expect(Math.max(...ends)).toBeLessThanOrEqual(2);
+    expect(nodes[nearestRoadNode(graph, gap.x, gap.z, 0)].y ?? 0).toBeLessThanOrEqual(2);
+  });
+
+  test('and up the ramp for a player on it', () => {
+    const [a, b] = [nodes[ramp.a], nodes[ramp.b]];
+    const on = { x: (a.x + b.x) / 2, y: ((a.y ?? 0) + (b.y ?? 0)) / 2, z: (a.z + b.z) / 2 };
+    for (const c of from) {
+      const last = way(c, on).at(-2)!;
+      expect([a, b].some((n) => away(n, last) < 0.1)).toBe(true);
+    }
+  });
+});

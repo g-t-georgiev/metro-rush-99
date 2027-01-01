@@ -20,6 +20,8 @@ export type ClearTo = (x: number, y: number, z: number) => boolean;
 export interface RouteHeights {
   readonly from: number;
   readonly to: number;
+  /** The target is somebody to get to: a road they are not on the level of, or a ramp they stand beside, is only the last choice for the end of the way. */
+  readonly toTheirLevel?: boolean;
   /**
    * Which way the car is going, if turning round is to count, as this many
    * metres: the route then starts at whichever end of its road is the shorter
@@ -81,10 +83,17 @@ export function junctionsWithWaysOn(graph: CityRoadGraph): ReadonlySet<number> {
   return on;
 }
 
-/** Id of the open road node closest to (x, z), or -1 for an empty graph. */
-export function nearestRoadNode(graph: CityRoadGraph, x: number, z: number): number {
+/** A road no further than this above or below somebody is on their level. */
+const THEIR_LEVEL_M = 2;
+/** With nothing on their level within this far, it is the nearest road after all. */
+const THEIR_LEVEL_WITHIN_M = 90;
+
+/** Id of the open road node closest to (x, z), or -1 for an empty graph. With `level`, the height of a road, one about that high, if there is any near. */
+export function nearestRoadNode(graph: CityRoadGraph, x: number, z: number, level?: number): number {
   let best = -1;
   let bestDist = Infinity;
+  let onLevel = -1;
+  let onLevelDist = THEIR_LEVEL_WITHIN_M ** 2;
   for (const node of graph.nodes) {
     if (node.neighbors.length === 0) continue; // closed junction
     const d = (node.x - x) ** 2 + (node.z - z) ** 2;
@@ -92,8 +101,12 @@ export function nearestRoadNode(graph: CityRoadGraph, x: number, z: number): num
       bestDist = d;
       best = node.id;
     }
+    if (level !== undefined && d < onLevelDist && Math.abs((node.y ?? 0) - level) <= THEIR_LEVEL_M) {
+      onLevelDist = d;
+      onLevel = node.id;
+    }
   }
-  return best;
+  return onLevel < 0 ? best : onLevel;
 }
 
 /**
@@ -197,7 +210,7 @@ export function planRoadRoute(
   const target: RoutePoint = heights ? { x: toX, z: toZ, y: heights.to } : { x: toX, z: toZ };
   // Both on one road: straight on.
   let startRoad = heights ? roadUnder(graph, { x: fromX, y: heights.from, z: fromZ, facingX: heights.going?.x, facingZ: heights.going?.z }, undefined, heights.going?.levelM, heights.going?.clearTo) : null;
-  let endRoad = heights ? roadUnder(graph, { x: toX, y: heights.to, z: toZ }) : null;
+  let endRoad = heights ? ((heights.toTheirLevel && roadOnLevel(graph, { x: toX, y: heights.to, z: toZ })) || roadUnder(graph, { x: toX, y: heights.to, z: toZ })) : null;
   if (startRoad && startRoad === endRoad) return [target];
   if (heights && startRoad && endRoad) {
     // One of them is on a few streets that nothing else leads to: from the nearest road that does, across the ground.
@@ -294,6 +307,12 @@ function roadUnder(graph: CityRoadGraph, car: OnRoad, piece?: readonly number[],
   if (!clearTo) return found.road;
   const { nodes } = graph;
   return (near.find(({ e, beside }) => beside === 0 || canGetOnto(nodes[e.a], nodes[e.b], car, clearTo)) ?? near[0])?.e ?? null;
+}
+
+/** The nearest road on somebody's level that they could drive onto from where they are, or null if there is none near. */
+function roadOnLevel(graph: CityRoadGraph, at: Pick<GuidedCar, 'x' | 'y' | 'z'>): CityRoadEdge | null {
+  const road = roadUnder(graph, at, undefined, THEIR_LEVEL_M);
+  return road && distanceToEdge(graph.nodes, road, at.x, at.z) - road.halfWidth < THEIR_LEVEL_WITHIN_M ? road : null;
 }
 
 interface NearRoad {
