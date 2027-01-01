@@ -14,8 +14,6 @@ import type { PoliceState } from './policeState';
 const HARMLESS_MS = 4;
 /** One slower than this stands, and gives way to nobody, m/s. */
 const STANDS_MS = 1;
-/** Cars further apart in height than this are on different roads, m. */
-const LEVEL_M = 2.5;
 /** It aims at least this far ahead, m and s, or going to the side would be a jerk. */
 const AIM_M = 12;
 const AIM_SEC = 0.8;
@@ -97,7 +95,7 @@ export class CarWatch {
 
   /** The cars a cop has to mind, and how they move: all but the cops behind it, who give way. */
   private carsFor(world: ECSWorld, id: EntityId, body: Readonly<AgentPhysicsBody>, drive: Readonly<Drive>): readonly CarAbout[] {
-    const { obstacles, obstacleOf, step: { cops, player } } = this.state;
+    const { obstacleOf, step: { cops, player } } = this.state;
     const { x, y, z } = body.position;
     const ownM = flatLength(player.position.x - x, player.position.z - z);
     this.givesWay.clear();
@@ -110,8 +108,8 @@ export class CarWatch {
     const own = obstacleOf.get(id);
     const [fx, fz] = [-Math.sin(body.headingRad), -Math.cos(body.headingRad)];
     this.cars.length = 0;
-    for (const o of obstacles) {
-      if (o === own || Math.abs((o.y ?? y) - y) > LEVEL_M) continue;
+    for (const o of this.state.carsAbout(body)) {
+      if (o === own) continue;
       const [dx, dz] = [o.x - x, o.z - z];
       const ms = o.speedMs ?? 0;
       const reach = drive.lookM + ms * (drive.lookM / drive.speedMs) + 6;

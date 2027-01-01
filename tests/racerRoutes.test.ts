@@ -96,7 +96,7 @@ function town(cols: number, rows: number, size: number, open: (a: number, b: num
 }
 
 const emptyCity = (roadGraph: CityRoadGraph): CitySim =>
-  ({ roadGraph, spatialGrid: { near: () => [], queryRadius: () => [] }, isWaterAt: () => false, groundHeightAt: () => 0 }) as unknown as CitySim;
+  ({ roadGraph, spatialGrid: { near: () => [], postsNear: () => [], queryRadius: () => [] }, isWaterAt: () => false, groundHeightAt: () => 0 }) as unknown as CitySim;
 
 const driver = (): RouteDriver => ({ route: [], routeIndex: 0, offWaySec: 0, wedgeX: 0, wedgeZ: 0, wedges: 0, backing: false });
 

@@ -1,4 +1,5 @@
 import { clamp, vec3, Vec3 } from '../engine/math';
+import { isPost } from '../engine/posts';
 import { raycastWorld, RaycastVehicle, type SpatialHashGrid, StaticCollider } from '../engine/physics';
 
 /*
@@ -197,14 +198,6 @@ export function avoidObstacle(out: AiDriveInputs, distance: number, speed: numbe
     out.throttle = 0;
     out.brake = Math.max(out.brake, 0.7);
   }
-}
-
-/** Posts and poles are no thicker than this, half of it, m; anything more is a wall. */
-const POST_HALF_M = 0.6;
-
-/** Whether something solid is a lamp post, a traffic light or the like. */
-export function isPost(c: Readonly<StaticCollider>): boolean {
-  return c.kind === 'box' && Math.max(c.max.x - c.min.x, c.max.z - c.min.z) / 2 <= POST_HALF_M;
 }
 
 /** Probes across the nose: corners, mid-quarters, and center so narrow poles cannot slip between rays. */
