@@ -181,8 +181,8 @@ export class AgentLocomotionSystem extends System {
       body.position.x += body.velocity.x * dt;
       body.position.z += body.velocity.z * dt;
       // Ground-clamp kinematic agents onto bridge decks, freeway ramps, and hills (passing current Y so decks resolve cleanly).
-      // Past the edge of the map there is only the road it drives out on, as high as where it left.
-      if (city?.groundHeightAt && !(isPast(body, city.halfExtent) && leavesTown(world, id))) {
+      // Past the end of a road out of town there is only the road as it is drawn: whoever drives out there keeps its height (`driveOnOut`).
+      if (city?.groundHeightAt && !leavesTown(world, id)) {
         const ride = body.rideHeight ?? 0.65;
         const prevGround = body.position.y - ride;
         const nextGround = city.groundHeightAt(body.position.x, body.position.z, prevGround, CAR_CLIMB_M);
@@ -470,8 +470,6 @@ export class AgentTrafficCollisionSystem extends System {
   }
 }
 
-const isPast = ({ position }: Readonly<AgentPhysicsBody>, boundM: number): boolean => Math.abs(position.x) > boundM || Math.abs(position.z) > boundM;
-
 /** Whether a car is on its way out of town, past the end of a road. */
 const leavesTown = (world: ECSWorld, id: EntityId): boolean => (world.getComponent(id, TrafficBrainComponent)?.leavesBy ?? -1) >= 0;
 
@@ -486,7 +484,8 @@ export class AgentStaticCollisionSystem extends System {
     const agents = world.query(KinematicBodyComponent);
     for (let i = 0; i < agents.length; i++) {
       const id = agents[i];
-      if (!isActive(world, id)) continue;
+      // The barrier at the edge lifts for whoever drives out of town, and holds all others.
+      if (!isActive(world, id) || leavesTown(world, id)) continue;
       const { body } = world.requireComponent(id, KinematicBodyComponent);
       this.nearby.length = 0;
       const cols = city.spatialGrid.near(body.position.x, body.position.z, body.radius + 4, this.nearby);
@@ -495,7 +494,6 @@ export class AgentStaticCollisionSystem extends System {
       // The city edge stops the body like a wall would: no speed left into it, so
       // a car pressing on the edge reads as pinned (see watchForWedge).
       const bound = city.halfExtent - body.radius - 2;
-      if (!isPast(body, bound) || leavesTown(world, id)) continue;
       if (Math.abs(body.position.x) > bound) {
         body.position.x = clamp(body.position.x, -bound, bound);
         if (body.velocity.x * body.position.x > 0) body.velocity.x = 0;

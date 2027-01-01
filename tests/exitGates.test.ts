@@ -33,41 +33,53 @@ describe('the gate on a road out of town', () => {
   });
 });
 
+/** A car on its way out by `exit`, `fromM` before the edge, with the player watching from (behindM, asideM) of it: how far out it gets and how long it stands. */
+function driveOut(city: string, pick: (sim: Simulation) => EdgeExit, { fromM, behindM, asideM }: { fromM: number; behindM: number; asideM: number }) {
+  const sim = new Simulation({ level: getLevel(city), catalog: GAME_CONTENT, vehicleId: 'kestrel_gt' });
+  sim.leaveEvent();
+  const exit = pick(sim);
+  const { dirX, dirZ } = exit;
+  const roadY = (exit as { y?: number }).y ?? 0;
+  const yaw = Math.atan2(-dirX, -dirZ);
+  const [x, z] = [exit.edgeX - dirX * behindM - dirZ * asideM, exit.edgeZ - dirZ * behindM + dirX * asideM];
+  sim.settleAtPose(x, z, yaw, roadY || undefined, false);
+  sim.setBubbleView({ camX: x, camZ: z, fwdX: dirX, fwdZ: dirZ, cosHalfFov: 0.6, fogRangeM: 520 }, 'noon', 1);
+  sim.setPlayerInput({ throttle: 0, brake: 0, steer: 0, handbrake: true });
+  sim.step(DT);
+  const [id] = sim.ecs.query(TrafficBrainComponent, RouteFollowerComponent, KinematicBodyComponent).filter((c) => sim.ecs.requireComponent(c, ActiveComponent).active && !sim.ecs.getComponent(c, ParkedCarComponent)?.parked);
+  const { body } = sim.ecs.requireComponent(id, KinematicBodyComponent);
+  const route = sim.ecs.requireComponent(id, RouteFollowerComponent);
+  Object.assign(route, { currentNodeId: exit.inner, targetNodeId: exit.node, prevNodeId: -1 });
+  route.goOnTo(-1);
+  Object.assign(body.position, { x: exit.edgeX - dirX * fromM - dirZ * 3, y: roadY + 0.65, z: exit.edgeZ - dirZ * fromM + dirX * 3 });
+  body.headingRad = yaw;
+  let [furthest, stood] = [-fromM, 0];
+  for (let i = 0; i < 40 / DT && furthest < RULES.outM - 10; i++) {
+    sim.step(DT);
+    const outside = (body.position.x - exit.edgeX) * dirX + (body.position.z - exit.edgeZ) * dirZ;
+    // In view it never jumps, and it stays at the height of the road.
+    expect(Math.abs(outside - furthest)).toBeLessThan(1);
+    expect(Math.abs(body.position.y - 0.65 - roadY)).toBeLessThan(0.6);
+    furthest = outside;
+    if (Math.hypot(body.velocity.x, body.velocity.z) < 0.5) stood++;
+  }
+  expect(furthest).toBeGreaterThan(RULES.outM - 12);
+  expect(stood * DT).toBeLessThan(3);
+  // Out there it goes, back into town.
+  for (let i = 0; i < 10 / DT; i++) sim.step(DT);
+  expect(Math.max(Math.abs(body.position.x), Math.abs(body.position.z))).toBeLessThan(sim.city.halfExtent + 30);
+}
+
 describe('traffic at the edge of the map', () => {
   for (const city of ['midtown', 'chicago']) {
     test(`${city}: drives on out through the gate while the player watches, and nobody waits there`, () => {
-      const sim = new Simulation({ level: getLevel(city), catalog: GAME_CONTENT, vehicleId: 'kestrel_gt' });
-      sim.leaveEvent();
-      const { nodes } = sim.city.roadGraph;
-      const { halfExtent, bake } = sim.city;
-      const exit = bake.edgeExits.find((e) => exitGates(bake).has(e.node) && Math.hypot(nodes[e.inner].x - e.x, nodes[e.inner].z - e.z) > 60)!;
-      const [x, z] = [exit.x - exit.dirX * 30 - exit.dirZ * 14, exit.z - exit.dirZ * 30 + exit.dirX * 14];
-      sim.settleAtPose(x, z, Math.atan2(-exit.dirX, -exit.dirZ), undefined, false);
-      sim.setBubbleView({ camX: x, camZ: z, fwdX: exit.dirX, fwdZ: exit.dirZ, cosHalfFov: 0.6, fogRangeM: 520 }, 'noon', 1);
-      sim.setPlayerInput({ throttle: 0, brake: 0, steer: 0, handbrake: true });
-      sim.step(DT);
-      // One of them on its way out, 50 m before the edge.
-      const [id] = sim.ecs.query(TrafficBrainComponent, RouteFollowerComponent, KinematicBodyComponent).filter((c) => sim.ecs.requireComponent(c, ActiveComponent).active && !sim.ecs.getComponent(c, ParkedCarComponent)?.parked);
-      const { body } = sim.ecs.requireComponent(id, KinematicBodyComponent);
-      const route = sim.ecs.requireComponent(id, RouteFollowerComponent);
-      Object.assign(route, { currentNodeId: exit.inner, targetNodeId: exit.node, prevNodeId: -1 });
-      route.goOnTo(-1);
-      Object.assign(body.position, { x: exit.edgeX - exit.dirX * 50 - exit.dirZ * 3, z: exit.edgeZ - exit.dirZ * 50 + exit.dirX * 3 });
-      body.headingRad = Math.atan2(-exit.dirX, -exit.dirZ);
-      let [furthest, stood] = [-50, 0];
-      for (let i = 0; i < 40 / DT && furthest < RULES.outM - 10; i++) {
-        sim.step(DT);
-        const outside = (body.position.x - exit.edgeX) * exit.dirX + (body.position.z - exit.edgeZ) * exit.dirZ;
-        // In view it never jumps, and it stays at the height of the road.
-        expect(outside - furthest).toBeLessThan(1);
-        expect(Math.abs(body.position.y - 0.65)).toBeLessThan(0.6);
-        furthest = outside;
-        if (Math.hypot(body.velocity.x, body.velocity.z) < 0.5) stood++;
-      }
-      expect(furthest).toBeGreaterThan(RULES.outM - 12);
-      expect(stood * DT).toBeLessThan(3);
-      for (let i = 0; i < 10 / DT; i++) sim.step(DT);
-      expect(Math.max(Math.abs(body.position.x), Math.abs(body.position.z))).toBeLessThan(halfExtent + 30);
+      const pick = ({ city: { bake, roadGraph: { nodes } } }: Simulation) => bake.edgeExits.find((e) => exitGates(bake).has(e.node) && Math.hypot(nodes[e.inner].x - e.x, nodes[e.inner].z - e.z) > 60)!;
+      driveOut(city, pick, { fromM: 50, behindM: 40, asideM: 14 });
     }, 60_000);
   }
+
+  test('the same on a raised road, at its height', () => {
+    const level = ['midtown', 'chicago'].find((c) => new Simulation({ level: getLevel(c), catalog: GAME_CONTENT, vehicleId: 'kestrel_gt' }).city.bake.elevatedEdgeExits.some((e) => e.y > 3))!;
+    driveOut(level, ({ city: { bake } }) => bake.elevatedEdgeExits.find((e) => e.y > 3 && exitGates(bake).has(e.node))!, { fromM: 20, behindM: 45, asideM: -3 });
+  }, 60_000);
 });

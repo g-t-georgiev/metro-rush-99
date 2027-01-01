@@ -193,6 +193,8 @@ const RETHINK_M = 25;
 const GATE_CLEAR_M = 6;
 /** ...aiming so far ahead, m. */
 const OUT_AIM_M = 14;
+/** It settles at the height of that road this fast, m/s. */
+const ONTO_ROAD_MS = 1;
 /** Who left town comes back in where the player is at least this far away. */
 const REENTER_UNSEEN_M = 160;
 /** This far below the ramp it is meant to be climbing, a car has missed it. */
@@ -555,7 +557,7 @@ export class TrafficAISystem extends System {
   }
 
   /** Drives on past the end of a road out of town, through the gate, until nobody sees it or it is far enough out to go. */
-  private driveOnOut(city: CitySim, id: number, route: RouteFollowerComponent, brain: TrafficBrainComponent, kin: KinematicBodyComponent, steer: SteeringComponent, player: Readonly<TrafficObstacle>, seed: number): void {
+  private driveOnOut(city: CitySim, id: number, route: RouteFollowerComponent, brain: TrafficBrainComponent, kin: KinematicBodyComponent, steer: SteeringComponent, player: Readonly<TrafficObstacle>, seed: number, dt: number): void {
     const exit = this.exits.byNode.get(brain.leavesBy);
     if (!exit) {
       brain.leavesBy = -1;
@@ -566,8 +568,10 @@ export class TrafficAISystem extends System {
     const { gateMs, outM } = STREET_RULES.exits;
     const { dirX, dirZ } = exit;
     const outsideM = (position.x - exit.edgeX) * dirX + (position.z - exit.edgeZ) * dirZ;
-    // Out there is no ground for a car's own physics, only the road as it is drawn.
-    if (outsideM > 0) this.letGoOfPhysics(kin);
+    // From the end of the road on there is no ground for a car's own physics, only the road as it is drawn.
+    this.letGoOfPhysics(kin);
+    const roadY = (city.roadGraph.nodes[exit.node].y ?? 0) + (kin.body.rideHeight ?? DEFAULT_RIDE_M);
+    position.y += clamp(roadY - position.y, -ONTO_ROAD_MS * dt, ONTO_ROAD_MS * dt);
     if (outsideM > outM) {
       const ring = effectiveBubbleConfig(city.halfExtent, this.bubbleConfig);
       if (this.respawnInOuterRing(city, route, brain, kin, id, player.x, player.z, ring.innerRadiusM * 0.85, ring.outerSpawnRadiusM, seed)) return;
@@ -941,7 +945,7 @@ export class TrafficAISystem extends System {
       }
 
       if (brain.leavesBy >= 0) {
-        this.driveOnOut(city, id, route, brain, kin, steer, playerInLane, i + Math.floor(ctx.elapsedTime * 3));
+        this.driveOnOut(city, id, route, brain, kin, steer, playerInLane, i + Math.floor(ctx.elapsedTime * 3), dt);
         continue;
       }
 
@@ -992,9 +996,8 @@ export class TrafficAISystem extends System {
       if (reached && tgtNode.neighbors.length === 1) {
         if (this.driveOutOfTown(city, route, brain, kin, id, player.position, turnSeed)) continue;
         if (STREET_RULES.exits.gate && this.exits.byNode.size > 1 && this.exits.byNode.has(tgtNode.id)) {
-          this.letGoOfPhysics(kin);
           brain.leavesBy = tgtNode.id;
-          this.driveOnOut(city, id, route, brain, kin, steer, playerInLane, turnSeed);
+          this.driveOnOut(city, id, route, brain, kin, steer, playerInLane, turnSeed, dt);
           continue;
         }
         if (tgtNode.trafficOut?.length === 0 && this.exits.byNode.has(tgtNode.id)) {
