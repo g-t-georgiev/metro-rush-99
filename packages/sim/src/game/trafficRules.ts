@@ -535,7 +535,7 @@ const PASS_ONCOMING_MS = 14;
 /** Getting back into its lane takes this long on top of the pull-out itself. */
 const PASS_RETURN_SEC = 1.3;
 
-type RoadUser = Readonly<Pick<TrafficObstacle, 'x' | 'z' | 'y' | 'speedMs'>>;
+type RoadUser = Readonly<Pick<TrafficObstacle, 'x' | 'z' | 'y' | 'speedMs'> & Partial<Pick<TrafficObstacle, 'headingRad'>>>;
 
 /** The nearest of `others` ahead in the lane of (x, z), driving along the unit direction (ux, uz), at most `reach` on; null if there is none. */
 function nextInLane(x: number, z: number, y: number, ux: number, uz: number, reach: number, others: readonly RoadUser[]): { along: number; o: RoadUser } | null {
@@ -550,15 +550,21 @@ function nextInLane(x: number, z: number, y: number, ux: number, uz: number, rea
   return best;
 }
 
+/** Turned against the road by more than this (the cosine), a car faces those who come along it. */
+const FACES_US = -0.5;
+
 /**
  * Whether a car standing at (x, z) only waits its turn: at a light that is not
  * green with nothing but standing cars up to the line, or behind another
- * standing car. `toStopM` is how far its middle is from the stop line.
+ * standing car. One that faces the other way is no queue: it may well stand
+ * there for this very car. `toStopM` is how far its middle is from the stop line.
  */
 export function waitsItsTurn(x: number, z: number, y: number, ux: number, uz: number, toStopM: number, light: SignalLight, others: readonly RoadUser[]): boolean {
   if (light !== 'green' && toStopM > -QUEUE_LINE_M && toStopM < QUEUE_LINE_M) return true;
   const next = nextInLane(x, z, y, ux, uz, QUEUE_NEXT_M, others);
-  return next !== null && (next.o.speedMs ?? 0) < STANDING_MS;
+  if (next === null || (next.o.speedMs ?? 0) >= STANDING_MS) return false;
+  const { headingRad } = next.o;
+  return headingRad === undefined || -Math.sin(headingRad) * ux - Math.cos(headingRad) * uz > FACES_US;
 }
 
 /**
