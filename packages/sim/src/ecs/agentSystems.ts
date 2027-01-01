@@ -1,5 +1,5 @@
 import { setupGrip } from '../game/raceSetup';
-import { ECSWorld, System, SystemContext } from '@metro/shared';
+import { ECSWorld, type EntityId, System, SystemContext } from '@metro/shared';
 import { clamp, flatLength, lerp, vec3, Vec3 } from '../engine/math';
 import {
   AgentPhysicsBody,
@@ -36,6 +36,7 @@ import {
   RivalBrainComponent,
   SteeringComponent,
   REVERSE_MS,
+  TrafficBrainComponent,
 } from './components';
 import { AgentCrashEvent, AgentImpactEvent, AgentPropSmashEvent } from './events';
 import { CityResource, MissionResource } from './resources';
@@ -180,7 +181,8 @@ export class AgentLocomotionSystem extends System {
       body.position.x += body.velocity.x * dt;
       body.position.z += body.velocity.z * dt;
       // Ground-clamp kinematic agents onto bridge decks, freeway ramps, and hills (passing current Y so decks resolve cleanly).
-      if (city?.groundHeightAt) {
+      // Past the edge of the map there is only the road it drives out on, as high as where it left.
+      if (city?.groundHeightAt && !(isPast(body, city.halfExtent) && leavesTown(world, id))) {
         const ride = body.rideHeight ?? 0.65;
         const prevGround = body.position.y - ride;
         const nextGround = city.groundHeightAt(body.position.x, body.position.z, prevGround, CAR_CLIMB_M);
@@ -468,6 +470,11 @@ export class AgentTrafficCollisionSystem extends System {
   }
 }
 
+const isPast = ({ position }: Readonly<AgentPhysicsBody>, boundM: number): boolean => Math.abs(position.x) > boundM || Math.abs(position.z) > boundM;
+
+/** Whether a car is on its way out of town, past the end of a road. */
+const leavesTown = (world: ECSWorld, id: EntityId): boolean => (world.getComponent(id, TrafficBrainComponent)?.leavesBy ?? -1) >= 0;
+
 export class AgentStaticCollisionSystem extends System {
   public readonly name = 'AgentStaticCollisionSystem';
   public override readonly phase = 'collision';
@@ -488,6 +495,7 @@ export class AgentStaticCollisionSystem extends System {
       // The city edge stops the body like a wall would: no speed left into it, so
       // a car pressing on the edge reads as pinned (see watchForWedge).
       const bound = city.halfExtent - body.radius - 2;
+      if (!isPast(body, bound) || leavesTown(world, id)) continue;
       if (Math.abs(body.position.x) > bound) {
         body.position.x = clamp(body.position.x, -bound, bound);
         if (body.velocity.x * body.position.x > 0) body.velocity.x = 0;

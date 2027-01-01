@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { ActiveComponent, KinematicBodyComponent, ParkedCarComponent, PoliceBrainComponent, RouteFollowerComponent, TrafficBrainComponent } from '@metro/sim/ecs/components';
 import type { CityRoadGraph, CityRoadNode } from '@metro/sim/game/cityBake';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
+import { STREET_RULES } from '@metro/sim/game/content/streetRules';
 import { getLevel } from '@metro/sim/game/content/levels';
 import { backToLane, noseToNose, placeOnRoad, shouldTurnAbout } from '@metro/sim/game/laneKeeping';
 import { buildEdgeLookup, roadEdgeKey } from '@metro/sim/game/roadNetwork';
@@ -140,7 +141,9 @@ describe('a driver pushed past the turn they meant to take', () => {
     expect([route.currentNodeId, route.targetNodeId]).toEqual([283, 284]);
   });
 
-  test('but turns round where it only leads to a closed gate', () => {
+  test('but turns round where it only leads to a gate that stays shut', () => {
+    const { gate: lifts } = STREET_RULES.exits;
+    Object.assign(STREET_RULES.exits, { gate: false });
     const sim = start();
     const { nodes } = sim.city.roadGraph;
     const gates = nodes.filter((n) => n.trafficOut?.length === 0 && n.neighbors.length === 1 && (n.y ?? 0) < 0.3);
@@ -152,6 +155,7 @@ describe('a driver pushed past the turn they meant to take', () => {
     // The player waits at the gate, so nobody can leave by it.
     sim.settleAtPose(gate.x + 12, gate.z, 0, undefined, false);
     const route = pushed(sim, from, at.id, meant, gate.id, 0.2);
+    Object.assign(STREET_RULES.exits, { gate: lifts });
     expect([route.currentNodeId, route.targetNodeId, route.nextNodeId]).toEqual([gate.id, at.id, meant]);
   });
 });

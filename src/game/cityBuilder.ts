@@ -18,6 +18,8 @@ import { CityMapLayout, RGBA, StaticPiece } from '@metro/sim/game/cityBake';
 import { CitySim, trainLoopPoint } from '@metro/sim/game/citySim';
 import { CROSSWALK_WIDTH_M } from '@metro/sim/game/crosswalks';
 import { STOP_LINE_HALF_M } from '@metro/sim/game/roadMarkings';
+import { STREET_RULES } from '@metro/sim/game/content/streetRules';
+import { type DrawnGate, EXIT_BARRIER_OUT_M, exitGates, LEAST_ACROSS, poseGate } from './exitGates';
 import { BRIDGE_RAIL_HEIGHT_M, BRIDGE_RAIL_IN_M } from '@metro/sim/game/drawbridge';
 import { quayWalls } from '@metro/sim/game/river';
 import { AreaPolygon, triangulate } from '@metro/sim/game/areas';
@@ -92,6 +94,8 @@ export interface CityWorld extends CitySim {
   ) => void;
   /** Disposes streaming workers and pools when the world unmounts. */
   disposeVisuals?: () => void;
+  /** The gates at the edge of the map, moved by `ExitGateSystem`. */
+  exitGates: DrawnGate[];
   /** Poses the signals, drawbridge leaves and train cars from the sim's state at `elapsedTime`; `eye`: only the lights near the camera are drawn. */
   updateVisuals: (elapsedTime: number, eye?: Readonly<Vec3>) => void;
   updatePropInstances: (alpha: number) => void;
@@ -211,16 +215,37 @@ export function* cityWorldSteps(
   const { nodes: roadNodes } = bake.roadGraph;
   const roadTiles = yield* roadTileSteps(bake);
   // Where a raised road is cut off at the border, a barrier across it.
+  const gatesOut = exitGates(bake);
   for (const ex of bake.elevatedEdgeExits) {
-    pushItem(
-      staticRenderItems,
-      renderer.uploadMesh(createBoxMesh(ex.halfWidth * 2 - 0.6, EXIT_BARRIER_HEIGHT_M, 0.7, [1, 1, 1], Math.max(1, ex.halfWidth / 1.5))),
-      textures.rampHazard,
-      ex.edgeX,
-      ex.y + EXIT_BARRIER_HEIGHT_M * 0.5,
-      ex.edgeZ,
-      { yawRad: Math.atan2(ex.dirX, ex.dirZ), boundingScale: 1.3 },
-    );
+    const gate = gatesOut.get(ex.node);
+    const halfM = ex.halfWidth - 0.3;
+    for (const [a, b] of wallRuns(-halfM, halfM, gate ? [[gate.from, gate.to]] : [])) {
+      if (b - a < 0.5) continue;
+      const mid = (a + b) / 2;
+      pushItem(
+        staticRenderItems,
+        renderer.uploadMesh(createBoxMesh(b - a, EXIT_BARRIER_HEIGHT_M, 0.7, [1, 1, 1], Math.max(1, (b - a) / 3))),
+        textures.rampHazard,
+        ex.edgeX - ex.dirZ * mid,
+        ex.y + EXIT_BARRIER_HEIGHT_M * 0.5,
+        ex.edgeZ + ex.dirX * mid,
+        { yawRad: Math.atan2(ex.dirX, ex.dirZ), boundingScale: 1.3 },
+      );
+    }
+  }
+  // The gates in those barriers and in the ones at ground level: arms on posts.
+  const drawnGates: DrawnGate[] = [];
+  const { armAtM, armHighM, armThickM } = STREET_RULES.exits;
+  for (const gate of gatesOut.values()) {
+    const arms = gate.arms.map((arm) => {
+      const postM = armAtM + armHighM;
+      pushItem(staticRenderItems, renderer.uploadMesh(createBoxMesh(armThickM * 2.5, postM, armThickM * 2.5, [1, 1, 1], 0)), textures.concreteWall, arm.x, arm.y + postM / 2, arm.z);
+      const mesh = renderer.uploadMesh(createBoxMesh(arm.lengthM, armHighM, armThickM, [1, 1, 1], Math.max(1, arm.lengthM / 2.5)));
+      return pushItem(staticRenderItems, mesh, textures.rampHazard, arm.x, arm.y, arm.z, { boundingScale: 1.3 });
+    });
+    const drawn: DrawnGate = { gate, arms, open: 0 };
+    poseGate(drawn);
+    drawnGates.push(drawn);
   }
   let tilesDone = 0;
   for (const t of roadTiles) {
@@ -305,7 +330,7 @@ export function* cityWorldSteps(
       .filter((x) => x.side === side)
       .map((x) => {
         // The road crosses the wall at a slant: the gap is wider by 1 / cos of the angle.
-        const across = Math.max(Math.abs(alongX ? x.dirZ : x.dirX), 0.35);
+        const across = Math.max(Math.abs(alongX ? x.dirZ : x.dirX), LEAST_ACROSS);
         const half = (x.halfWidth + (x.freeway ? 1 : SIDEWALK_M + 1)) / across;
         const at = alongX ? x.edgeX : x.edgeZ;
         return [at - half, at + half] as [number, number];
@@ -322,7 +347,12 @@ export function* cityWorldSteps(
       const mid = (a + b) * 0.5;
       pushItem(staticRenderItems, mesh, textures.concreteWall, alongX ? mid : fixed, wallH * 0.5, alongX ? fixed : mid, { boundingScale: 1.5 });
     }
-    for (const [a, b] of mergeRuns(gaps)) {
+    const gates = bake.edgeExits.flatMap((x) => {
+      const gate = x.side === side ? gatesOut.get(x.node) : undefined;
+      const at = gate && (alongX ? gate.x : gate.z);
+      return gate && at !== undefined ? [[at + gate.from, at + gate.to] as [number, number]] : [];
+    });
+    for (const [a, b] of mergeRuns(gaps).flatMap(([from, to]) => wallRuns(from, to, gates))) {
       const len = Math.min(b, halfExtent + wallT) - Math.max(a, -halfExtent - wallT);
       if (len < 0.5) continue;
       const mesh = renderer.uploadMesh(
@@ -331,7 +361,7 @@ export function* cityWorldSteps(
           : createBoxMesh(0.6, EXIT_BARRIER_HEIGHT_M, len, [1, 1, 1], Math.max(1, len / 2.5)),
       );
       const mid = (Math.max(a, -halfExtent - wallT) + Math.min(b, halfExtent + wallT)) * 0.5;
-      const line = side === 'north' || side === 'west' ? -halfExtent - 0.3 : halfExtent + 0.3;
+      const line = side === 'north' || side === 'west' ? -halfExtent - EXIT_BARRIER_OUT_M : halfExtent + EXIT_BARRIER_OUT_M;
       pushItem(staticRenderItems, mesh, textures.rampHazard, alongX ? mid : line, EXIT_BARRIER_HEIGHT_M * 0.5, alongX ? line : mid, { boundingScale: 1.3 });
     }
   }
@@ -958,6 +988,7 @@ export function* cityWorldSteps(
           },
         }
       : {}),
+    exitGates: drawnGates,
     updateVisuals,
     updatePropInstances,
   };

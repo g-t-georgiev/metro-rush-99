@@ -114,6 +114,20 @@ export const StreetRules = z.strictObject({
       heardM: Positive.describe('heard this far off, m'),
     })
     .describe('when drivers honk'),
+  exits: z
+    .strictObject({
+      gate: z.boolean().describe('the barrier across a road out of town lifts for traffic, which drives on out of sight; false: it stays shut, and cars wait there until nobody sees them'),
+      unseenM: NonNegative.describe('a driver nobody sees at the end of such a road comes back in by another at once, if the player is at least this far off, m'),
+      gateMs: Positive.describe('how fast they drive through the gate, m/s'),
+      outM: Positive.max(260).describe('this far past the edge they are taken out, seen or not, m (the road is drawn 280 m on, a raised one 200 m)'),
+      openM: Positive.describe('the gate lifts for a car within this of it on its way out, m'),
+      openSec: Positive.describe('which takes so long, s'),
+      liftDeg: Positive.max(90).describe('how far it lifts, degrees'),
+      armAtM: Positive.describe('how high its arms are while it is shut, m,'),
+      armHighM: Positive.describe('how high each arm is from edge to edge, m,'),
+      armThickM: Positive.describe('and how thick, m'),
+    })
+    .describe('roads out of town'),
   trips: z
     .strictObject({
       places: z.number().int().min(1).max(60).describe('junctions in town that drivers go to, spread over the city'),
