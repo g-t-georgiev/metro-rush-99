@@ -247,6 +247,25 @@ export class RouteFollowerComponent extends Component {
   /** The lane it keeps to on one-way roads (0: the driver's own), and whether it is still getting over to it. */
   public side: LaneSide = 0;
   public changesLane = false;
+  /** The turn meant at a junction further on, where the road before it is too short to change lanes on; -1 for none. */
+  public thenAtId = -1;
+  public thenNodeId = -1;
+
+  /** Means to go on to `to` (-1: picked later) after the junction ahead, and forgets what was to come after that. */
+  public goOnTo(to: number): void {
+    this.nextNodeId = to;
+    this.thenAtId = -1;
+    this.thenNodeId = -1;
+  }
+
+  /** Goes on past the junction ahead to `next`, with the turn meant there if there is one. */
+  public advance(next: number): void {
+    this.prevNodeId = this.currentNodeId;
+    this.currentNodeId = this.targetNodeId;
+    this.targetNodeId = next;
+    if (this.thenAtId === next) this.goOnTo(this.thenNodeId);
+    else this.nextNodeId = -1;
+  }
 }
 
 /** Civilian traffic decision state. */

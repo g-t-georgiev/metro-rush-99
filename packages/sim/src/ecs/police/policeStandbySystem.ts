@@ -105,7 +105,8 @@ export class PoliceStandbySystem extends System {
     const st = this.street(city, route, body.position.x, body.position.z);
     if (!st || st.edge.freeway || (st.from.y ?? 0) > 0.05 || (st.to.y ?? 0) > 0.05) return false;
     const rightM = st.edge.halfWidth - KERB_M;
-    if (rightM - Math.abs(route.laneOffset) < PASSING_M || Math.abs(st.rightM - route.laneOffset) > 2) return false;
+    // On its way over to another lane it is in none: what counts is the lane beside the curb.
+    if (route.changesLane || rightM - Math.max(Math.abs(route.laneOffset), st.edge.laneOffsetM ?? 0) < PASSING_M || Math.abs(st.rightM - route.laneOffset) > 2) return false;
     const { from, to } = st;
     const stopM = (a: number, b: number): number => {
       const m = approachOf(city.roadGraph, a, b)?.stopM ?? 10;
