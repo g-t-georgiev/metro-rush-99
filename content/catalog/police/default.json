@@ -12,7 +12,7 @@
     "afterEventSec": 8
   },
   "sight": {
-    "rangeM": 140,
+    "rangeM": 180,
     "checkSec": 0.25,
     "dropOutM": 320
   },
@@ -21,7 +21,8 @@
     "cornerMs2": 6.5,
     "maxM": 480,
     "backM": [190, 380],
-    "apartM": 120
+    "apartM": 120,
+    "backOut": {"afterSec": 1.5, "speedMs": 4, "stuckSec": 2}
   },
   "standby": {
     "share": 0.5,
@@ -57,12 +58,15 @@
     "linesPerMin": 12,
     "spottedAgainSec": 10
   },
+  "gap": {"fromM": 60, "most": 2, "apartM": 30, "cells": 700, "looksPerStep": 6, "speedMs": 7, "waitM": 9, "wayRoundM": 350, "queueM": 7},
   "search": {
     "speedMs": 23,
     "startM": 30,
     "growMs": 8,
     "maxM": 200,
     "guessSec": 1.5,
+    "sidesSec": 1.5,
+    "sideM": 45,
     "reachedM": 16,
     "legSec": 7
   },
@@ -277,6 +281,7 @@
   "tiers": {
     "easy": {
       "notice": {"rangeM": 42, "overLimitMs": 16, "offRoadMs": 34, "carBumpMs": 4},
+      "sight": {"rangeM": 150},
       "lose": {"hiddenSec": [10, 17, 25, 29]},
       "heat": {"afterSec": [20, 60, 150], "hitAfterSec": [0, 45, 130], "cops": [3, 6, 12]},
       "chase": {"speedMs": 34, "lungeFactor": 1.15},
@@ -301,6 +306,7 @@
     "normal": {},
     "hard": {
       "notice": {"rangeM": 48, "overLimitMs": 11, "offRoadMs": 27, "carBumpMs": 3},
+      "sight": {"rangeM": 220},
       "lose": {"hiddenSec": [13, 21, 30, 36]},
       "heat": {"afterSec": [20, 60, 105], "hitAfterSec": [0, 45, 90], "cops": [3, 4, 11]},
       "chase": {"speedMs": 43, "lungeFactor": 1.3},

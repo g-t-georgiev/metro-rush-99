@@ -244,7 +244,7 @@ export class AgentLocomotionSystem extends System {
       driveToward(v, this.target, inputs);
     } else if (kin.reverseSec > 0) {
       kin.reverseSec = Math.max(0, kin.reverseSec - dt);
-      backOutInputs(v, steer.targetX, steer.targetZ, inputs);
+      backOutInputs(v, steer.targetX, steer.targetZ, inputs, steer.tailFirst ? kin.reverseMs : 0);
     } else {
       // A car needs its stop and the pause before reverse engages, then room to swing round.
       watchForWedge(kin, steer, dt, CAR_REVERSE_SEC, v.grindsOnWall);

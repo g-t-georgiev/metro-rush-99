@@ -127,6 +127,33 @@
           "type": "number",
           "minimum": 0,
           "description": "and this far from the other free ones, m"
+        },
+        "backOut": {
+          "type": "object",
+          "properties": {
+            "afterSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "after getting nowhere for this long, s"
+            },
+            "speedMs": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "it backs out at this speed, m/s"
+            },
+            "stuckSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "and, up against something for this long, tries forward again for as long, s"
+            }
+          },
+          "required": [
+            "afterSec",
+            "speedMs",
+            "stuckSec"
+          ],
+          "additionalProperties": false,
+          "description": "one left off the road after a chase, in a yard or a gap too narrow to turn in, backs out"
         }
       },
       "required": [
@@ -134,7 +161,8 @@
         "cornerMs2",
         "maxM",
         "backM",
-        "apartM"
+        "apartM",
+        "backOut"
       ],
       "additionalProperties": false,
       "description": "cops who are after nobody"
@@ -400,6 +428,72 @@
       "additionalProperties": false,
       "description": "what the player hears of the police radio"
     },
+    "gap": {
+      "type": "object",
+      "properties": {
+        "fromM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "for cops within this far of the player, m"
+        },
+        "most": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4,
+          "description": "so many ways in are looked for"
+        },
+        "apartM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "which begin at least this far from each other on the street, m"
+        },
+        "cells": {
+          "type": "integer",
+          "minimum": 50,
+          "maximum": 3000,
+          "description": "looking at this many bits of ground at most, each 2 by 2 m"
+        },
+        "looksPerStep": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 30,
+          "description": "and at this many a step"
+        },
+        "speedMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "one drives in at this speed, m/s"
+        },
+        "waitM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "the others wait this far from a mouth, m"
+        },
+        "wayRoundM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "nobody is sent to an end further off by road than this, m"
+        },
+        "queueM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "each one more behind it this much further, m"
+        }
+      },
+      "required": [
+        "fromM",
+        "most",
+        "apartM",
+        "cells",
+        "looksPerStep",
+        "speedMs",
+        "waitM",
+        "wayRoundM",
+        "queueM"
+      ],
+      "additionalProperties": false,
+      "description": "round a player who stands off the street with no straight way to them: one goes in, the others wait at the ends"
+    },
     "search": {
       "type": "object",
       "properties": {
@@ -428,6 +522,16 @@
           "minimum": 0,
           "description": "first they look where the player would be if they had driven on for this long, s"
         },
+        "sidesSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "after this long unseen the second nearest goes round to come to that place from its other side, s"
+        },
+        "sideM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "by a junction about this far past it, m"
+        },
         "reachedM": {
           "type": "number",
           "exclusiveMinimum": 0,
@@ -445,6 +549,8 @@
         "growMs",
         "maxM",
         "guessSec",
+        "sidesSec",
+        "sideM",
         "reachedM",
         "legSec"
       ],
@@ -2166,6 +2272,33 @@
                 "type": "number",
                 "minimum": 0,
                 "description": "and this far from the other free ones, m"
+              },
+              "backOut": {
+                "type": "object",
+                "properties": {
+                  "afterSec": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "after getting nowhere for this long, s"
+                  },
+                  "speedMs": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "it backs out at this speed, m/s"
+                  },
+                  "stuckSec": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "and, up against something for this long, tries forward again for as long, s"
+                  }
+                },
+                "required": [
+                  "afterSec",
+                  "speedMs",
+                  "stuckSec"
+                ],
+                "additionalProperties": false,
+                "description": "one left off the road after a chase, in a yard or a gap too narrow to turn in, backs out"
               }
             },
             "additionalProperties": false
@@ -2420,6 +2553,16 @@
                 "type": "number",
                 "minimum": 0,
                 "description": "first they look where the player would be if they had driven on for this long, s"
+              },
+              "sidesSec": {
+                "type": "number",
+                "minimum": 0,
+                "description": "after this long unseen the second nearest goes round to come to that place from its other side, s"
+              },
+              "sideM": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "by a junction about this far past it, m"
               },
               "reachedM": {
                 "type": "number",
@@ -3840,6 +3983,7 @@
     "operators",
     "lose",
     "radio",
+    "gap",
     "search",
     "heat",
     "chase",

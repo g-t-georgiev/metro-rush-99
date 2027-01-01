@@ -739,6 +739,11 @@ skill says something else, these rules win:
   its head, as such a car really answers its driver, steers a little to the side of a post on it, and tells the driver's own eyes (`postsClear`).
   Their way ends on a road at the player's own height (`toTheirLevel` in `roadRoute.ts`; the junctions they search too), and only with none near on the
   nearest one, so that a raised road or ramp beside the player does not draw them up.
+  Nobody knows where the player is unless a cop or the helicopter sees them (`sight.rangeM`, per tier, and a clear line), which then tells all on
+  the chase (`PoliceStep.felt`): never have one notice them through a wall (Georgi's choice, Jan 2027). Once lost, the two nearest come to the last
+  place from both its sides (`search.sidesSec`, `farSide`). Round a player who stands in a gap or a yard, `GapEntry` (`ecs/police/gapEntry.ts`, `gap`) has
+  one cop drive in by the ways `game/waysIn.ts` finds and the others wait at the ends. Whoever is left in such a place backs out tail first:
+  `YardExit` (`ecs/police/yardExit.ts`, `patrol.backOut`).
   Chasing cops look ahead for other cars, never for the player's: `CarWatch` (`ecs/police/carWatch.ts`, `cars`) tries a few places to either
   side in its head (`ecs/lookAhead.ts`), takes the cheapest and brakes where none is free. Some do not look for a while (`missShare`, per
   tier), which is how to balance it; `lookSec: 0` switches it off.

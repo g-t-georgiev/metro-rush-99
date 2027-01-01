@@ -33,7 +33,7 @@ function chase(tier: 'easy' | 'normal' | 'hard' = 'normal') {
         const cop = ecs.requireComponent(cops[0], PoliceBrainComponent);
         const { position: p } = ecs.requireComponent(cops[0], KinematicBodyComponent).body;
         // Far off it knows nothing itself, but it is still on the chase.
-        Object.assign(p, { x: vehicle.position.x + (opts.copSees ? 6 : 170), z: vehicle.position.z + 6 });
+        Object.assign(p, { x: vehicle.position.x + (opts.copSees ? 6 : POLICE_TUNING.sight.rangeM + 30), z: vehicle.position.z + 6 });
         Object.assign(cop, CHASING);
         cop.heatTimer = 30;
         // Nor does any other cop come by meanwhile.
@@ -105,6 +105,13 @@ describe('the police helicopter', () => {
     c.step(2);
     expect(c.h.sees).toBe(true);
     expect(c.sim.police.searching).toBe(false);
+    // What it sees, every cop on the chase knows.
+    const chasing = c.sim.ecs.query(PoliceBrainComponent).map((id) => c.sim.ecs.requireComponent(id, PoliceBrainComponent)).filter((b) => b.chasing);
+    expect(chasing.length).toBeGreaterThan(0);
+    for (const b of chasing) {
+      expect(b.seesPlayer).toBe(false);
+      expect(b.searchLeg).toBe(0);
+    }
 
     // Under the road, as if driven there: no jump, or it would be sent away.
     const at = underARoad(c.sim);
