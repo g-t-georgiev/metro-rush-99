@@ -52,6 +52,8 @@ export interface LineOrders {
   /** How hard it corners off its line, m/s². */
   cornerMs2: number;
   aggression: number;
+  /** Whether it is in a race now. */
+  racing: boolean;
   room?: number;
   defends?: number;
   /** Round a car it stands nose to nose with, or one on a line that is `full`; null when there is none. */
@@ -84,7 +86,7 @@ export class LinePilot {
     const [halfWidth, halfLength] = [body.halfWidth ?? 1, body.halfLength ?? 2.2];
     // Everyone keeps to the line itself; what they decide is only how far off it to go.
     const lineM = lateralAt(go.look, 0, true);
-    let driver: LineDriver = { y, speedMs, halfWidth, halfLength, offLineM: at.lateralOffsetM - lateralAt(sample, 0, true), sidewaysMs: body.velocity.x * sample.nx + body.velocity.z * sample.nz, sideM: d.currentLateralOffsetM, wantedM: go.offsetM - lineM };
+    let driver: LineDriver = { y, speedMs, halfWidth, halfLength, offLineM: at.lateralOffsetM - lateralAt(sample, 0, true), sidewaysMs: body.velocity.x * sample.nx + body.velocity.z * sample.nz, sideM: d.currentLateralOffsetM, wantedM: go.offsetM - lineM, racing: go.racing };
     const right = keepRight(ribbon, at, driver, id, cars.going, LINE.oncoming);
     if (right !== null) driver = { ...driver, wantedM: right };
     const stands = passStanding(ribbon, at, driver, cars.standing, STANDING.pass);
@@ -138,7 +140,7 @@ export class LinePilot {
       found?.mostMs || Infinity,
       round ? round.limitMs : found ? stopShortMs(body, found.freeM) : Infinity,
       go.heed?.(ways) ?? Infinity,
-      behindOnLine(ribbon, at, driver, id, cars.going, go.brakeMs2),
+      behindOnLine(ribbon, at, driver, id, cars.going, go.brakeMs2, LINE.reactSec),
       oncomingLimit(id, { x, y, z, speedMs, halfLength, halfWidth }, to, cars.going),
     );
     if (round) steer.seek(to.x, to.z, targetMs, TURN_RATE, go.cornerMs2);

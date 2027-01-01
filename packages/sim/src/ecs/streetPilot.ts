@@ -121,6 +121,7 @@ export class StreetPilot {
       brakeMs2: pace.brakeMs2,
       cornerMs2: pace.cornerMs2,
       aggression: pace.aggression,
+      racing: racesHard(brain),
       round,
       heed,
       looksAhead,

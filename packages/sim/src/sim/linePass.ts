@@ -17,6 +17,8 @@ export interface LineDriver {
   readonly sidewaysMs?: number;
   /** To which side of it it is on its way already, m. */
   readonly sideM: number;
+  /** In a race, where braking early for everybody would cost it the place. */
+  readonly racing?: boolean;
 }
 
 /** A car on its way. */
@@ -24,6 +26,8 @@ export interface MovingCar extends TrafficObstacle {
   id: number;
   vx: number;
   vz: number;
+  /** In a race as well: whoever races it fights it for the place, and brakes for it only where it is already. */
+  racing?: boolean;
 }
 
 export interface LinePass {
@@ -97,10 +101,11 @@ function onLineAhead(ribbon: TrackRibbon, at: Readonly<RibbonProjection>, y: num
 
 /**
  * How fast to go at most so as not to run into a car that goes the same way ahead on the line, as one that slows down for
- * a bend, or one that drives across it; braking at `brakeMs2`. Infinity with none in the way.
+ * a bend, or one that drives across it; braking at `brakeMs2`. It minds those between here and where it is on its way to as
+ * well, in time to react (`reactSec`): who gives up a pass steers back in behind them. Infinity with none in the way.
  */
-export function behindOnLine(ribbon: TrackRibbon, at: Readonly<RibbonProjection>, me: LineDriver, selfId: number, going: readonly Readonly<MovingCar>[], brakeMs2: number): number {
-  const lookM = me.halfLength * 2 + (me.speedMs * me.speedMs) / (2 * brakeMs2);
+export function behindOnLine(ribbon: TrackRibbon, at: Readonly<RibbonProjection>, me: LineDriver, selfId: number, going: readonly Readonly<MovingCar>[], brakeMs2: number, reactSec = 0): number {
+  const lookM = me.halfLength * 2 + (me.speedMs * me.speedMs) / (2 * brakeMs2) + me.speedMs * reactSec;
   let limit = Infinity;
   for (const o of going) {
     if (o.id === selfId) continue;
@@ -116,8 +121,12 @@ export function behindOnLine(ribbon: TrackRibbon, at: Readonly<RibbonProjection>
     const over = crosses ? ((o.vx * car.sample.nx + o.vz * car.sample.nz) * Math.max(0, gapM)) / Math.max(me.speedMs, speed) : 0;
     const [lo, hi] = [car.sideM + Math.min(0, over), car.sideM + Math.max(0, over)];
     const apart = car.halfAcross + me.halfWidth + FOLLOW_ROOM_M;
-    if (me.offLineM < lo - apart || me.offLineM > hi + apart) continue;
-    limit = Math.min(limit, Math.max(0, theirs) + Math.sqrt(2 * brakeMs2 * Math.max(0, gapM - FOLLOW_GAP_M)));
+    // Racing, it bets on those that cross to be gone by the time it is over there.
+    const whereItIs = o.racing || (crosses && me.racing);
+    const toM = whereItIs ? me.offLineM : me.sideM;
+    if (Math.max(me.offLineM, toM) < lo - apart || Math.min(me.offLineM, toM) > hi + apart) continue;
+    const lateM = whereItIs ? 0 : Math.max(0, me.speedMs - Math.max(0, theirs)) * reactSec;
+    limit = Math.min(limit, Math.max(0, theirs) + Math.sqrt(2 * brakeMs2 * Math.max(0, gapM - lateM - FOLLOW_GAP_M)));
   }
   return limit;
 }
