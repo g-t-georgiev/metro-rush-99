@@ -41,7 +41,7 @@ import { isSignalized, type SignalPlan } from './trafficRules';
 import { markTrafficDirections } from './oneWay';
 import { markDoubleTurns, markMetLanes } from './turnLanes';
 import { hexToRgb } from './vehicles';
-import type { DeckWall } from './deckWalls';
+import { DECK_OPEN_FROM_M, type DeckWall } from './deckWalls';
 import { DeckWedge, WedgeIndex } from './deckWedges';
 import { roundDeckBends } from './deckBends';
 import { type DeckRibbons, easeDeckWidths } from './deckRibbon';
@@ -673,8 +673,8 @@ export function* bakeLevelSteps(level: Level, catalog: ContentCatalog): Steps<Ci
   const pathEdges = edges.filter((e) => e.path && !isDeckEdge(nodes, e));
   const groundEdges = edges.filter((e) => !isDeckEdge(nodes, e));
   const sidewalkEdges = pathEdges.filter((e) => !e.freeway).map((e) => ({ ...e, halfWidth: e.halfWidth + SIDEWALK_M }));
-  const elevatedEdgeExits = findElevatedEdgeExits(nodes, edges, halfExtent);
-  const decks = yield* roadDeckSteps(nodes, edges, new Set(elevatedEdgeExits.map((x) => x.node)));
+  const elevatedEdgeExits = findElevatedEdgeExits(nodes, edges, halfExtent, { belowM: DECK_OPEN_FROM_M, grade: STREET_RULES.exits.downGrade });
+  const decks = yield* roadDeckSteps(nodes, edges, new Set(elevatedEdgeExits.map((x) => x.node)), elevatedEdgeExits);
   baseColliders.push(...decks.colliders);
   const groundBoundaryStubs = findGroundBoundaryStubs(nodes, edges, halfExtent);
   for (const ex of elevatedEdgeExits) {

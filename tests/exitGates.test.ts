@@ -3,7 +3,7 @@ import { ActiveComponent, KinematicBodyComponent, ParkedCarComponent, RouteFollo
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { getLevel } from '@metro/sim/game/content/levels';
 import { STREET_RULES } from '@metro/sim/game/content/streetRules';
-import type { EdgeExit } from '@metro/sim/game/edgeExits';
+import { type EdgeExit, exitHeightAt } from '@metro/sim/game/edgeExits';
 import { Simulation } from '@metro/sim/sim/Simulation';
 import { exitGate, exitGates, wantsThrough } from '../src/game/exitGates';
 
@@ -36,6 +36,7 @@ function driveOut(city: string, pick: (sim: Simulation) => EdgeExit, { fromM, be
   const exit = pick(sim);
   const { dirX, dirZ } = exit;
   const roadY = (exit as { y?: number }).y ?? 0;
+  const { down = 0 } = exit as { down?: number };
   const outM = roadY > 0 ? RULES.raisedOutM : RULES.outM;
   const yaw = Math.atan2(-dirX, -dirZ);
   const [x, z] = [exit.edgeX - dirX * behindM - dirZ * asideM, exit.edgeZ - dirZ * behindM + dirX * asideM];
@@ -56,7 +57,7 @@ function driveOut(city: string, pick: (sim: Simulation) => EdgeExit, { fromM, be
     const outside = (body.position.x - exit.edgeX) * dirX + (body.position.z - exit.edgeZ) * dirZ;
     // In view it never jumps, and it stays at the height of the road.
     expect(Math.abs(outside - furthest)).toBeLessThan(1);
-    expect(Math.abs(body.position.y - 0.65 - roadY)).toBeLessThan(0.6);
+    expect(Math.abs(body.position.y - 0.65 - exitHeightAt({ y: roadY, down }, outside))).toBeLessThan(0.6);
     furthest = outside;
     if (Math.hypot(body.velocity.x, body.velocity.z) < 0.5) stood++;
   }
@@ -78,5 +79,9 @@ describe('traffic at the edge of the map', () => {
   test('the same on a raised road, at its height', () => {
     const level = ['midtown', 'chicago'].find((c) => new Simulation({ level: getLevel(c), catalog: GAME_CONTENT, vehicleId: 'kestrel_gt' }).city.bake.elevatedEdgeExits.some((e) => e.y > 3))!;
     driveOut(level, ({ city: { bake } }) => bake.elevatedEdgeExits.find((e) => e.y > 3 && exitGates(bake).has(e.node))!, { fromM: 20, behindM: 45, asideM: -3 });
+  }, 60_000);
+
+  test('and on a low one, which comes down to the ground outside', () => {
+    driveOut('chicago', ({ city: { bake } }) => bake.elevatedEdgeExits.find((e) => e.y > 3 && e.down > 0 && exitGates(bake).has(e.node))!, { fromM: 8, behindM: 20, asideM: 0 });
   }, 60_000);
 });

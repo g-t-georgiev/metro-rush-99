@@ -42,8 +42,9 @@ export function runDifficulty(value: unknown): RunDifficulty | null {
  * 3: traffic light posts stand elsewhere on one-way streets.
  * 4: every crossing has one plan for its lights: posts moved or gone, none between crossings close together.
  * 5: a second light stands across most crossings, with a post of its own.
+ * 6: the space under the last piece of a low raised road out of town is walled off.
  */
-export const DRIVE_RULES = 5;
+export const DRIVE_RULES = 6;
 
 /** One time-trial run as the client drove it. */
 export interface RunRecordingDTO {

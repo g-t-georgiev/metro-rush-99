@@ -82,7 +82,7 @@ import {
   TrafficBrainComponent,
 } from './components';
 import { AgentImpactEvent, HonkEvent } from './events';
-import { reentryExit } from '../game/edgeExits';
+import { exitHeightAt, reentryExit } from '../game/edgeExits';
 import { backToLane, noseToNose, shouldTurnAbout } from '../game/laneKeeping';
 import { TownExits } from '../game/townExits';
 import { isTrafficNode, patrolWays, trafficWays } from '../game/oneWay';
@@ -572,8 +572,10 @@ export class TrafficAISystem extends System {
     this.letGoOfPhysics(kin);
     const raisedM = city.roadGraph.nodes[exit.node].y ?? 0;
     const outM = raisedM > 0.5 ? STREET_RULES.exits.raisedOutM : STREET_RULES.exits.outM;
-    const roadY = raisedM + (kin.body.rideHeight ?? DEFAULT_RIDE_M);
-    position.y += clamp(roadY - position.y, -ONTO_ROAD_MS * dt, ONTO_ROAD_MS * dt);
+    const raised = raisedM > 0.5 ? city.bake.elevatedEdgeExits.find((e) => e.node === exit.node) : undefined;
+    const roadY = (raised ? exitHeightAt(raised, outsideM) : raisedM) + (kin.body.rideHeight ?? DEFAULT_RIDE_M);
+    const climbM = (ONTO_ROAD_MS + Math.hypot(kin.body.velocity.x, kin.body.velocity.z) * (raised?.down ?? 0)) * dt;
+    position.y += clamp(roadY - position.y, -climbM, climbM);
     if (outsideM > outM) {
       const ring = effectiveBubbleConfig(city.halfExtent, this.bubbleConfig);
       if (this.respawnInOuterRing(city, route, brain, kin, id, player.x, player.z, ring.innerRadiusM * 0.85, ring.outerSpawnRadiusM, seed)) return;

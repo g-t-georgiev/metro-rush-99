@@ -121,6 +121,7 @@ export const StreetRules = z.strictObject({
       gateMs: Positive.describe('how fast they drive through the gate, m/s'),
       outM: Positive.max(270).describe('this far past the edge they are taken out, seen or not, m (the road is drawn 280 m on)'),
       raisedOutM: Positive.max(195).describe('and on a raised road, m (drawn 200 m on)'),
+      downGrade: Positive.max(0.2).describe('how steeply a low raised road comes down to the ground past the edge, m per m: before it meets another road out of town'),
       openM: Positive.describe('the gate lifts for a car within this of it on its way out, m'),
       openSec: Positive.describe('which takes so long, s'),
       liftDeg: Positive.max(90).describe('how far it lifts, degrees'),

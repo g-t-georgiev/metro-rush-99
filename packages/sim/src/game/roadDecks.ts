@@ -3,6 +3,7 @@ import { runSteps, type Steps } from '../engine/steps';
 import { boxLocalPoint, createBoxCollider, createRampCollider, PAD_RIM_M, StaticBoxCollider, StaticCollider } from '../engine/physics';
 import { slabHeightAt, SlabRoad, SlabSurface } from '../engine/slabSurface';
 import { BoxGrid } from './boxGrid';
+import type { ElevatedEdgeExit } from './edgeExits';
 import { bakeDeckWalls, DECK_OPEN_FROM_M, DECK_THICKNESS_M, DeckWall } from './deckWalls';
 import { bakeDeckWedges, DeckWedge, WedgeIndex } from './deckWedges';
 import { bakeDeckRibbons, type DeckRibbon, type DeckRibbons, GOES_ON_FROM, halfOn, insideRibbon, NARROWING, ribbonEndHalf, ribbonJoinedAt, ribbonPoint, ROUND_BEND_FROM, SIDE_BY_SIDE, U_TURN_FROM } from './deckRibbon';
@@ -1057,7 +1058,7 @@ function solidOutline(r: DeckRibbon, centreX: number, centreZ: number): PadOutli
   });
 }
 
-export function* roadDeckSteps(nodes: readonly CityRoadNode[], edges: readonly CityRoadEdge[], openEnds: ReadonlySet<number> = new Set()): Steps<RoadDecks> {
+export function* roadDeckSteps(nodes: readonly CityRoadNode[], edges: readonly CityRoadEdge[], openEnds: ReadonlySet<number> = new Set(), exits: readonly ElevatedEdgeExit[] = []): Steps<RoadDecks> {
   const colliders: StaticCollider[] = [];
   const pillars: DeckPillar[] = [];
   const padRails: DeckPadRail[] = [];
@@ -1240,7 +1241,7 @@ export function* roadDeckSteps(nodes: readonly CityRoadNode[], edges: readonly C
   for (const r of yield* bareOutline(nodes, decks, groundRoads, boxes, openEnds, pads, slabs, ribbons)) addPadRail(r.from, r.to, r.outX, r.outZ, r.y0, r.y1, r.foot === 'on-top' ? 0 : 0.25);
   const wedges = yield* bakeDeckWedges({ nodes, decks, groundRoads, pads, slabs, ribbons });
   for (const w of wedges) colliders.push(w.collider);
-  const walls = yield* bakeDeckWalls({ nodes, decks, groundRoads, pads, slabs, ribbons });
+  const walls = yield* bakeDeckWalls({ nodes, decks, groundRoads, pads, slabs, ribbons, exits });
   for (const w of walls) colliders.push(w.collider);
   return { colliders, pillars, padRails, pads, slabs, wedges, walls, sideRails, ribbons };
 }
