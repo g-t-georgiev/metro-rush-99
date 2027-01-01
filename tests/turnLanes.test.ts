@@ -7,7 +7,7 @@ import { getLevel } from '@metro/sim/game/content/levels';
 import { buildEdgeLookup, type CityRoadEdge, roadEdgeKey } from '@metro/sim/game/roadNetwork';
 import { signedTurn } from '@metro/sim/game/trafficRouting';
 import type { TrafficObstacle } from '@metro/sim/game/trafficRules';
-import { hasTwoLanes, isMetComingOut, markDoubleTurns, laneForTurn, laneIsFree } from '@metro/sim/game/turnLanes';
+import { hasTwoLanes, isMetComingOut, markDoubleTurns, markMetLanes, laneForTurn, laneIsFree } from '@metro/sim/game/turnLanes';
 import { Simulation } from '@metro/sim/sim/Simulation';
 
 const node = (id: number, x: number, z: number, neighbors: number[]) => ({ id, x, z, neighbors }) as unknown as CityRoadNode;
@@ -26,12 +26,12 @@ describe('the lane for a turn', () => {
   });
 
   /** A driver in the left lane who means to turn right, `toStopM` before the line. */
-  function choose(toStopM: number, others: TrafficObstacle[] = [], next = 3) {
+  function choose(toStopM: number, others: TrafficObstacle[] = [], next = 3, edge = EDGE) {
     const route = new RouteFollowerComponent(0, 1, -EDGE.laneOffsetM!);
     route.side = -1;
     route.nextNodeId = next;
     const self = car(-EDGE.laneOffsetM!, toStopM + 10);
-    new LaneChooser().choose({ nodes }, { id: 2, route, edge: EDGE, self, dirX: 0, dirZ: -1, toStopM }, [self, ...others], FAR_AWAY, (fits) => [2, 3, 4].find(fits) ?? -1);
+    new LaneChooser().choose({ nodes }, { id: 2, route, edge, self, dirX: 0, dirZ: -1, toStopM }, [self, ...others], FAR_AWAY, (fits) => [2, 3, 4].find(fits) ?? -1);
     return route;
   }
 
@@ -63,6 +63,28 @@ describe('the lane for a turn', () => {
     const route = choose(8);
     expect(route.side).toBe(-1);
     expect(laneForTurn(nodes[0], nodes[1], nodes[route.nextNodeId])).not.toBe(1);
+  });
+
+  test('beside oncoming cars it is the right one, but for a left turn just ahead', () => {
+    const beside = { ...EDGE, leftIsMet: true as const };
+    expect(choose(60, [], 4, beside)).toMatchObject({ side: 1, changesLane: true });
+    expect(choose(60, [], 2, beside)).toMatchObject({ side: 1, changesLane: true });
+    expect(choose(40, [], 2, beside)).toMatchObject({ side: -1, changesLane: false });
+    expect(choose(60, [car(3.6, 70)], 4, beside)).toMatchObject({ side: -1, changesLane: false });
+  });
+
+  test('a road close beside the left lane counts only if its cars come toward it', () => {
+    // Another road `x` to the left, from its first point to its second.
+    const met = (x: number, back: boolean, road: Partial<CityRoadEdge> = {}, y = 0) => {
+      const at = [node(0, 0, 100, [1]), node(1, 0, 0, [0]), { ...node(2, x, back ? 100 : 0, [3]), y }, { ...node(3, x, back ? 0 : 100, [2]), y }];
+      const mine = { ...EDGE };
+      markMetLanes(at, [mine, { ...EDGE, a: 2, b: 3, ...road }]);
+      return mine.leftIsMet === true;
+    };
+    expect([met(-7, false), met(-7, true), met(-16, false), met(-7, false, {}, 6)]).toEqual([true, false, false, false]);
+    // A road for both ways: its near lane goes our way, whichever way it is drawn.
+    const both = { oneWay: false, laneOffsetM: 3.6 };
+    expect([met(-7.2, false, both), met(-7.2, true, both), met(-1, false, both), met(-1, true, both)]).toEqual([false, false, true, true]);
   });
 
   test('they get over bit by bit as they drive, and not at all while they stand', () => {

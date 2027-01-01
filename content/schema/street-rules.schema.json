@@ -390,6 +390,16 @@
           "minimum": 0,
           "description": "nor within this of their side once they are there, m"
         },
+        "oncomingM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "where the left lane of a one-way road is this near to the lane of a road the other way, middle to middle, drivers keep to the right one, m"
+        },
+        "leftM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "and get over for a left turn there only from this far before the line where cars stop, m"
+        },
         "metMs": {
           "type": "number",
           "exclusiveMinimum": 0,
@@ -418,6 +428,8 @@
         "gapM",
         "closingSec",
         "sideM",
+        "oncomingM",
+        "leftM",
         "metMs",
         "metM",
         "metSec",

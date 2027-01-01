@@ -90,6 +90,8 @@ export const StreetRules = z.strictObject({
       gapM: NonNegative.describe('only if nobody in that lane is within this of their bumpers, m,'),
       closingSec: NonNegative.describe('or would be after this long, s'),
       sideM: NonNegative.describe('nor within this of their side once they are there, m'),
+      oncomingM: Positive.describe('where the left lane of a one-way road is this near to the lane of a road the other way, middle to middle, drivers keep to the right one, m'),
+      leftM: Positive.describe('and get over for a left turn there only from this far before the line where cars stop, m'),
       metMs: Positive.describe('a long vehicle waits before a right turn into a two-way road for whoever comes toward it there at this speed or more, m/s,'),
       metM: NonNegative.describe('this near the junction, m,'),
       metSec: NonNegative.describe('or as near as they drive in this long, s,'),
