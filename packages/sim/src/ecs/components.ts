@@ -459,6 +459,12 @@ export class PoliceBrainComponent extends Component {
   /** The bend it is coming to (a junction), and how many times too fast it takes that one. */
   public bendNode = -1;
   public bendFactor = 1;
+  /** Where it goes beside its way for the cars on it, m to the right, how far on it aims, how fast at most, and whether it looks out for them at all just now (see CarWatch). */
+  public carSideM = 0;
+  public carAimM = 0;
+  public carLimitMs = Infinity;
+  public missesCars = false;
+  public carsMissedSec = 0;
   /** Seconds until the chase route is planned again. */
   public replanSec = 0;
   /** Seconds until the line of sight to the player is checked again. */
