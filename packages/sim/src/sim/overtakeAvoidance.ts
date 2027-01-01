@@ -17,6 +17,8 @@ export interface DynamicObstacle {
   vz: number;
   radius: number;
   headingRad: number;
+  /** In a race as well (see `MovingCar`). */
+  racing?: boolean;
 }
 
 export interface OvertakeEvalInput {

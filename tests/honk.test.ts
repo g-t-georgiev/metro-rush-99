@@ -302,6 +302,9 @@ describe('behind the player at a junction', () => {
     const ahead = [{ x: -26, z: 0, speedMs: 0 }];
     expect(waitsItsTurn(-33, 0, 0, 1, 0, 25, 'green', ahead)).toBe(true);
     expect(waitsItsTurn(-33, 0, 0, 1, 0, 25, 'green', [{ ...ahead[0], speedMs: 8 }])).toBe(false);
+    // One that faces the player is no queue: it waits for the very driver who asks.
+    expect(waitsItsTurn(-33, 0, 0, 1, 0, 25, 'green', [{ ...ahead[0], headingRad: -Math.PI / 2 }])).toBe(true);
+    expect(waitsItsTurn(-33, 0, 0, 1, 0, 25, 'green', [{ ...ahead[0], headingRad: Math.PI / 2 }])).toBe(false);
     expect(waitsItsTurn(-33, 0, 0, 1, 0, 25, 'red', [])).toBe(false); // parked, well short of the line
     expect(waitsItsTurn(-15, 0, 0, 1, 0, 5, 'red', [])).toBe(true);
   });

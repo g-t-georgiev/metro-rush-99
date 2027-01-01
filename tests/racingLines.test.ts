@@ -81,6 +81,28 @@ describe('cars on the line ahead', () => {
     expect(behindOnLine(ribbon, at(ribbon), driver(), 1, [car(6, -45, 3, 0)], 10)).toBe(Infinity);
   });
 
+  test('brakes in time for one it steers back in behind, but fights one it races for the place', () => {
+    const ribbon = straight();
+    // Still beside it, on its way back to the line.
+    const back = driver({ offLineM: 3.5, sideM: 0 });
+    const slow = car(0, -60, 0, -8);
+    expect(behindOnLine(ribbon, at(ribbon), back, 1, [slow], 10)).toBeLessThan(35);
+    expect(behindOnLine(ribbon, at(ribbon), back, 1, [{ ...slow, racing: true }], 10)).toBe(Infinity);
+    // Past it on the way out, it goes by at speed.
+    expect(behindOnLine(ribbon, at(ribbon), driver({ offLineM: 3.5, sideM: 3.5 }), 1, [slow], 10)).toBe(Infinity);
+    // And it allows for the time it takes to react.
+    expect(behindOnLine(ribbon, at(ribbon), back, 1, [slow], 10, 0.2)).toBeLessThan(behindOnLine(ribbon, at(ribbon), back, 1, [slow], 10));
+  });
+
+  test('in a race it brakes for one that crosses only on its own way', () => {
+    const ribbon = straight();
+    const over = { offLineM: 6, sideM: 0 };
+    const crosser = car(-3, -45, 3, 0);
+    expect(behindOnLine(ribbon, at(ribbon), driver(over), 1, [crosser], 10)).toBeLessThan(30);
+    expect(behindOnLine(ribbon, at(ribbon), driver({ ...over, racing: true }), 1, [crosser], 10)).toBe(Infinity);
+    expect(behindOnLine(ribbon, at(ribbon), driver({ racing: true }), 1, [crosser], 10)).toBeLessThan(30);
+  });
+
   test('sees one further up a ramp, and none on the road below it', () => {
     const ramp = straight(20);
     const me = driver({ y: 2.6 });

@@ -854,7 +854,9 @@ skill says something else, these rules win:
   tuning) where that is dry, level and clear. `ecs/linePilot.ts` is the one place that drives a car along it among others
   (round those that stand, behind slower and crossing ones, to the right of oncoming ones: `sim/linePass.ts`); a driver's
   `currentLateralOffsetM` is metres to the right of the line, not of the road's middle. The line's own speeds brake for
-  bends: steer with `SteeringComponent.follow` there, as `seek` brakes for them a second time. Rivals have one line per
+  bends: steer with `SteeringComponent.follow` there, as `seek` brakes for them a second time. For cars ahead
+  it brakes by where it is heading too (`behindOnLine`): who gives up a pass steers back in behind them. Cars in a race (`racing`) fight
+  each other for the place, so that does not hold between them. Rivals have one line per
   race; `ecs/streetPilot.ts` gives each street racer theirs along the next stretch of its way, one at a
   time and only `line.pointsPerStep` points of it a step (they keep to the old one until it is done), as a whole one took several times as
   long as the rest of the step.

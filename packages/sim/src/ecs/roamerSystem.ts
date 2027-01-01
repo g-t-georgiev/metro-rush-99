@@ -446,6 +446,7 @@ export class RoamerDirectorSystem extends System {
     pObs.vz = player.velocity.z;
     pObs.radius = Math.max(1.5, (player.config.halfLength + player.config.halfWidth) * 0.52);
     pObs.headingRad = vehicleHeading(player);
+    pObs.racing = this.challenge !== null;
     this.dynamicObstacles.push(pObs);
     const { halfLength, halfWidth } = player.config;
     Object.assign(pObs, { halfLength, halfWidth });
@@ -472,6 +473,8 @@ export class RoamerDirectorSystem extends System {
       dyn.vz = body.velocity.z;
       dyn.radius = body.radius;
       dyn.headingRad = body.headingRad;
+      const roamer = world.getComponent(id, RoamerBrainComponent);
+      dyn.racing = roamer !== undefined && racesHard(roamer);
       dyn.halfLength = body.halfLength ?? 2.2;
       dyn.halfWidth = body.halfWidth ?? 1;
       this.dynamicObstacles.push(dyn);

@@ -153,6 +153,7 @@ export class RivalRaceSystem extends System {
 
     this.wayRound.begin();
     this.goingObstacles.length = 0;
+    out[0].racing = true;
     if (!this.wayRound.mind(out[0])) this.goingObstacles.push(out[0]);
     const vehicles = world.query(KinematicBodyComponent, SteeringComponent, ActiveComponent);
     for (let i = 0; i < vehicles.length; i++) {
@@ -175,6 +176,7 @@ export class RivalRaceSystem extends System {
       // Rivals still racing slow down for a turn or wait on the grid: those are passed, not gone round.
       const latest = out[out.length - 1];
       const racing = world.getComponent(id, RivalBrainComponent)?.finished === false;
+      latest.racing = racing;
       if (racing || !this.wayRound.mind(latest)) this.goingObstacles.push(latest);
     }
   }
@@ -392,6 +394,7 @@ export class RivalRaceSystem extends System {
                   brakeMs2: RACE.brakeMs2 * wet,
                   cornerMs2: cornerMs2 * Math.min(RACE.mostCornering, pacing.corneringConfidence * form),
                   aggression: pacing.aggressionScale,
+                  racing: true,
                   room: r.character.race.room,
                   // A driver who has just missed the bend closes no door.
                   defends: r.slipSec > 0 ? 0 : r.character.race.defends,
