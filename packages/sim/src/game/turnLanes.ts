@@ -2,7 +2,7 @@ import { flatLength } from '../engine/math';
 import { STREET_RULES } from './content/streetRules';
 import type { CityRoadNode } from './cityBake';
 import { trafficWays } from './oneWay';
-import { buildEdgeLookup, type CityRoadEdge, roadEdgeKey } from './roadNetwork';
+import { buildEdgeLookup, type CityRoadEdge, edgeHeightAt, edgesNear, ROAD_LEVEL_M, roadEdgeKey } from './roadNetwork';
 import { signedTurn } from './trafficRouting';
 import type { CarFootprint, TrafficObstacle } from './trafficRules';
 
@@ -43,6 +43,45 @@ export function markDoubleTurns(nodes: readonly CityRoadNode[], edges: readonly 
     if (ways.length !== 1 || !hasTwoLanes(lookup.get(roadEdgeKey(at.id, ways[0])))) continue;
     if (laneForTurn(from, at, nodes[ways[0]]) !== 0) (at.doubleTurns ??= []).push(from.id);
   }
+}
+
+/** Along a road every this many metres is looked at for one beside it. */
+const LOOK_EVERY_M = 4;
+/** Roads that meet at more than this angle cross: they do not run beside each other. */
+const BESIDE_COS = Math.cos(0.45);
+
+/** Notes the one-way roads whose left lane runs into a lane the other way of a road drawn close beside it, over a quarter of their length or more. */
+export function markMetLanes(nodes: readonly CityRoadNode[], edges: readonly CityRoadEdge[]): void {
+  for (const edge of edges) {
+    if (!hasTwoLanes(edge)) continue;
+    const [a, b] = [nodes[edge.a], nodes[edge.b]];
+    const len = flatLength(b.x - a.x, b.z - a.z) || 1;
+    const [ux, uz] = [(b.x - a.x) / len, (b.z - a.z) / len];
+    let [looks, met] = [0, 0];
+    for (let along = Math.min(LOOK_EVERY_M, len) / 2; along < len; along += LOOK_EVERY_M) {
+      const [x, z] = [a.x + ux * along + uz * edge.laneOffsetM!, a.z + uz * along - ux * edge.laneOffsetM!];
+      const y = edgeHeightAt(nodes, edge, x, z);
+      looks++;
+      if (edgesNear(nodes, edges, x, z).some((o) => o !== edge && comesToward(nodes, o, x, y, z, ux, uz))) met++;
+    }
+    if (met * 4 >= looks) edge.leftIsMet = true;
+  }
+}
+
+/** Whether a lane of `road` against the way (`ux`, `uz`) passes too near to (x, z). */
+function comesToward(nodes: readonly CityRoadNode[], road: Readonly<CityRoadEdge>, x: number, y: number, z: number, ux: number, uz: number): boolean {
+  const [a, b] = [nodes[road.a], nodes[road.b]];
+  const len = flatLength(b.x - a.x, b.z - a.z) || 1;
+  const [ox, oz] = [(b.x - a.x) / len, (b.z - a.z) / len];
+  const same = ox * ux + oz * uz;
+  if (Math.abs(same) < BESIDE_COS || (road.oneWay && same > 0)) return false;
+  const along = (x - a.x) * ox + (z - a.z) * oz;
+  if (along < 0 || along > len || Math.abs(edgeHeightAt(nodes, road, x, z) - y) > ROAD_LEVEL_M) return false;
+  const right = -(x - a.x) * oz + (z - a.z) * ox;
+  const lane = road.laneOffsetM ?? 0;
+  // A road for both ways has only its lane on the other side of the middle come toward us.
+  const lanes = road.oneWay ? [lane, -lane] : [same > 0 ? -lane : lane];
+  return lanes.some((at) => Math.abs(right - at) < RULES.oncomingM);
 }
 
 /** Whether a driver who goes (`dirX`, `dirZ`) finds the lane `rightM` to their right free: nobody beside them, just ahead, or coming up fast from behind. */

@@ -835,7 +835,8 @@ skill says something else, these rules win:
   On a one-way road a turn is taken from the lane on its side and ends in it (`game/turnLanes.ts`): `LaneChooser`
   (`ecs/traffic/laneChooser.ts`, traffic and patrols) has a driver get over in time (`RouteFollowerComponent.side`), if that lane is
   free, and else go on by a way their own lane leads to. A long vehicle never swings out before a turn: it comes out of a right one
-  wide (`turning.swingM`) and lets whoever comes there go first. The numbers are `lanes` in the street rules.
+  wide (`turning.swingM`) and lets whoever comes there go first. Where two one-way roads are drawn so close that the left lane of one
+  runs into the other (`leftIsMet`, from `markMetLanes`), drivers keep to the right lane but for a left turn just ahead. The numbers are `lanes` in the street rules.
   `game/lanes.ts` holds a driver's lane, where cars start in it and which road
   a lost car joins; traffic and patrolling cops share the corner speeds, turn
   curves and braking for people on crossings (`turnSpeedLimit`, `turnCurveAim`,

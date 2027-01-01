@@ -54,6 +54,8 @@ export interface CityRoadEdge {
   lanesPerSide?: number;
   /** Canonical right-hand travel lane offset from road centerline (m); one-way traffic also uses the left-hand mirror of it. */
   laneOffsetM?: number;
+  /** The left lane of this one-way road runs into a lane of a road the other way beside it: drivers keep to the right one. */
+  leftIsMet?: true;
   /** Posted cruise speed limit along this edge (m/s). */
   speedLimitMs?: number;
   /** True when entering an arterial junction without signals (yield right-of-way). */

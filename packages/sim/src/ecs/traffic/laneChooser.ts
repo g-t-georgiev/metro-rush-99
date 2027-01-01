@@ -46,10 +46,13 @@ export class LaneChooser {
     const { nodes } = graph;
     const [from, at] = [nodes[route.currentNodeId], nodes[route.targetNodeId]];
     const laneOf = (to: number): LaneSide => laneForTurn(from, at, nodes[to]);
-    const wanted: LaneSide = car.isLong && at.doubleTurns?.includes(from.id) && signedTurn(from, at, nodes[route.nextNodeId]) < 0 ? 1 : laneOf(route.nextNodeId);
+    const forTurn: LaneSide = car.isLong && at.doubleTurns?.includes(from.id) && signedTurn(from, at, nodes[route.nextNodeId]) < 0 ? 1 : laneOf(route.nextNodeId);
+    // Beside oncoming cars the left lane is only for a left turn just ahead.
+    const keepsRight = edge!.leftIsMet === true && (forTurn === 0 || car.toStopM > RULES.leftM);
+    const wanted: LaneSide = keepsRight ? 1 : forTurn;
     const now: LaneSide = laneFor(edge, id, 0, route.side) < 0 ? -1 : 1;
     if (wanted === 0 || wanted === now) return;
-    if (car.toStopM > RULES.changeM) {
+    if (keepsRight || car.toStopM > RULES.changeM) {
       const over = wanted * edge!.laneOffsetM! - route.laneOffset;
       if (!laneIsFree(car.self, car.dirX, car.dirZ, over, others, player)) return;
       route.side = wanted;

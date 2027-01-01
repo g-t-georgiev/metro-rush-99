@@ -39,7 +39,7 @@ import { BoxGrid } from './boxGrid';
 import { closeBlockedRoadNodes } from './roadRoute';
 import { isSignalized, type SignalPlan } from './trafficRules';
 import { markTrafficDirections } from './oneWay';
-import { markDoubleTurns } from './turnLanes';
+import { markDoubleTurns, markMetLanes } from './turnLanes';
 import { hexToRgb } from './vehicles';
 import type { DeckWall } from './deckWalls';
 import { DeckWedge, WedgeIndex } from './deckWedges';
@@ -798,6 +798,7 @@ export function* bakeLevelSteps(level: Level, catalog: ContentCatalog): Steps<Ci
   const edgeExits = findEdgeExits(nodes, edges, halfExtent);
   markTrafficDirections(nodes, edges, [...edgeExits, ...elevatedEdgeExits].map((e) => e.node));
   markDoubleTurns(nodes, edges);
+  markMetLanes(nodes, edges);
 
   const legRoads = junctionRoads(nodes, edges);
   let signalFaults = planSignals(nodes, legRoads, level.signals);
