@@ -11,6 +11,7 @@ import { CityResource, MissionResource } from '../resources';
 import { PoliceChaseSystem } from './policeChaseSystem';
 import { PoliceControlRoom } from './policeControlRoom';
 import { PoliceDriving } from './policeDriving';
+import { PoliceJamSystem } from './policeJamSystem';
 import { PoliceHuntSystem } from './policeHuntSystem';
 import { PoliceHeatSystem } from './policeHeatSystem';
 import { callOffHelicopter, PoliceHelicopterSystem } from './policeHelicopterSystem';
@@ -56,6 +57,8 @@ export class PolicePursuitSystem extends System {
       control.calls,
       new PoliceRoadblockSystem(state, control),
       { name: control.front.name, update: (world, ctx) => control.front.update(world, ctx, (at, x, z) => driving.corridorClear(world.requireResource(CityResource).city, at.x, at.y, at.z, x, at.y, z)) },
+      new PoliceJamSystem(state),
+      control.handOvers,
       { name: control.intercepts.name, update: (world, ctx) => control.intercepts.update(world, ctx, (city, from, headingRad, to) => driving.roadM(city, from, headingRad, to)) },
       control.team,
       control.chase,

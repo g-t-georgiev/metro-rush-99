@@ -83,6 +83,9 @@ class Interceptions {
 /** Counts what chasing cops run into, from where they are and how they slow down alone: it changes nothing. */
 class CopDriving {
   public readonly cuts = new Interceptions();
+  /** How often one was stuck and its part went to another. */
+  public handOvers = 0;
+  private readonly out = new Set<EntityId>();
   public readonly hits = { cop: 0, car: 0, touch: 0, post: 0, wall: 0, player: 0 };
   public km = 0;
   public copSteps = 0;
@@ -128,6 +131,9 @@ class CopDriving {
       const me = box(own);
       const nearPlayer = carsTouch(me, player, 0.4);
       this.cuts.look(id, p, me, player);
+      if (p.outSec > 0 && !this.out.has(id)) this.handOvers++;
+      if (p.outSec > 0) this.out.add(id);
+      else this.out.delete(id);
       const other = this.obstacles.find((o) => o !== own && Math.abs(o.x - me.x) < 14 && Math.abs(o.z - me.z) < 14 && carsTouch(me, box(o), TOUCH_M));
       if (other && !this.touching.has(id)) this.hits[closingMs(own, other) < CRASH_MS ? 'touch' : cops.has(other) ? 'cop' : 'car']++;
       if (other) this.touching.add(id);
@@ -249,7 +255,7 @@ console.log(JSON.stringify({
   level: levelId, scene, tier, seed: Number(seed), numbers,
   hitsPerKm: Object.fromEntries(Object.entries(hits).map(([what, n]) => [what, perKm(n)])),
   standingPct: percent(standing, copSteps), unseenPct: percent(unseen, chased), copKm: Number(km.toFixed(1)), copMs: Number(((km * 1000) / Math.max(DT, copSteps * DT)).toFixed(1)),
-  chasedSec: Math.round(chased * DT), gotAwayAtSec: counted.gotAwayAtSec, cutOff: counted.cuts.count,
+  chasedSec: Math.round(chased * DT), gotAwayAtSec: counted.gotAwayAtSec, cutOff: counted.cuts.count, handOvers: counted.handOvers,
   playerKm: Number(playerKm.toFixed(2)), playerStandingPct: percent(playerStood, Number(seconds) * 60), pinned,
   policeMs: { average: Number((costs.reduce((a, b) => a + b, 0) / costs.length).toFixed(3)), worst1Pct: Number(costs[Math.floor(costs.length * 0.99)].toFixed(3)) },
 }));

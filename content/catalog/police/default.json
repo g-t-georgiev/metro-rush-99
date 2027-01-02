@@ -173,12 +173,28 @@
     "tries": 2,
     "paceShare": 0.45,
     "readySec": 1.5,
+    "trustSec": 4,
+    "doubt": 0.5,
     "sideM": 55,
     "clearM": 70,
     "reachedM": 5,
     "graceSec": 1.5,
     "staySec": 9,
     "againSec": 12
+  },
+  "jams": {
+    "everySec": 1,
+    "rangeM": 320,
+    "fromCars": 3,
+    "carM": 12,
+    "wreckM": 90,
+    "blockM": 200,
+    "mostM": 250
+  },
+  "stuck": {
+    "afterSec": 3,
+    "movedM": 3,
+    "restSec": 8
   },
   "nudge": {
     "againSec": 8,

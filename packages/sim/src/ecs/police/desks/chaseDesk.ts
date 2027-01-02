@@ -39,14 +39,16 @@ export class ChaseDesk {
   public update(world: ECSWorld): void {
     const { state: s } = this;
     const { cops, escapeCops, waiting, escape, felt } = s.step;
-    const roles = assignPursuitRoles(s.chaseCandidates);
+    // Whoever was stuck gets a part only if there is nobody else.
+    const free = s.chaseCandidates.filter(({ id }) => world.requireComponent(id, PoliceBrainComponent).outSec <= 0);
+    const roles = assignPursuitRoles(free.length > 0 ? free : s.chaseCandidates);
     s.anyChasing = false;
     for (let i = 0; i < cops.length; i++) {
       const id = cops[i];
       const p = world.requireComponent(id, PoliceBrainComponent);
       if (!p.chasing || p.roadblock || p.wrecked || (waiting && i < escapeCops) || !world.requireComponent(id, ActiveComponent).active) continue;
       s.anyChasing = true;
-      if (!inTeam(s, id)) p.role = p.cutNode >= 0 ? 'interceptor' : (roles.get(id) ?? 'primary');
+      if (!inTeam(s, id)) p.role = p.cutNode >= 0 ? 'interceptor' : (roles.get(id) ?? (p.outSec > 0 ? 'blocker' : 'primary'));
     }
     s.searching = s.anyChasing && !felt && !(escape && escape.toldSec > 0);
   }

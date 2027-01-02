@@ -5,6 +5,7 @@ import { AgentPhysicsBody, RaycastVehicle, StaticCollider } from '../../engine/p
 import type { CityRoadNode } from '../../game/cityBake';
 import { CitySim } from '../../game/citySim';
 import { wrongWayCost } from '../../game/drivingRules';
+import { roadEdgeKey } from '../../game/roadNetwork';
 import { lineOfSightClear, planRoadRoute, type RoutePoint } from '../../game/roadRoute';
 import { crossesWater, DEFAULT_RIDE_M, staysOnLevel, waypointRadius } from '../aiSystems';
 import { angleDiff, cornerSpeed } from '../../sim/aiDriver';
@@ -70,16 +71,17 @@ export class PoliceDriving {
 
   /** How far a cop who chases has to drive to a junction, turning round included, m. */
   public roadM({ roadGraph }: CitySim, at: Readonly<Vec3>, headingRad: number, { id, x, y = 0, z }: Readonly<CityRoadNode>): number {
-    const { rules, tuning } = this.state;
+    const { rules, tolls, tuning } = this.state;
     const going = { x: -Math.sin(headingRad), z: -Math.cos(headingRad), turnRoundM: tuning.chase.turnRoundM };
-    const way = planRoadRoute(roadGraph, at.x, at.z, x, z, wrongWayCost(rules.chase), { from: at.y - DEFAULT_RIDE_M, to: y, going });
+    const way = planRoadRoute(roadGraph, at.x, at.z, x, z, wrongWayCost(rules.chase), { from: at.y - DEFAULT_RIDE_M, to: y, going, tolls });
     const [first] = way;
     // No way by road is only a straight line to the place.
     if (way.length === 1 && first.node !== id && flatLength(x - at.x, z - at.z) > ON_THE_SPOT_M) return Infinity;
     let m = (first.x - at.x) * going.x + (first.z - at.z) * going.z < 0 ? going.turnRoundM : 0;
-    let from: { x: number; z: number } = at;
+    let from: RoutePoint = { x: at.x, z: at.z };
     for (const to of way) {
       m += flatLength(to.x - from.x, to.z - from.z);
+      if (from.node !== undefined && to.node !== undefined) m += tolls.get(roadEdgeKey(from.node, to.node)) ?? 0;
       from = to;
     }
     return m;
@@ -175,6 +177,7 @@ export class PoliceDriving {
         from: y - DEFAULT_RIDE_M,
         to: leadY - DEFAULT_RIDE_M,
         toTheirLevel: true,
+        tolls: s.tolls,
         going: { x: p.goingX, z: p.goingZ, turnRoundM: s.tuning.chase.turnRoundM, node },
       });
       p.routeIndex = 0;

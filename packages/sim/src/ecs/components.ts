@@ -498,6 +498,11 @@ export class PoliceBrainComponent extends Component {
   public cutZ = 0;
   public cutSec = 0;
   public cutLostSec = 0;
+  /** Where it stood when it last got somewhere and for how long it has not since, s, and for how long more it is given no part in the chase as it was stuck (HandOverDesk). */
+  public stuckX = 0;
+  public stuckZ = 0;
+  public stuckSec = 0;
+  public outSec = 0;
   /** Whether it sees the player, near enough and with no wall between (`playerInSight` is whether it could drive straight at them). */
   public seesPlayer = false;
   /** Where it is looking: first where the player was last seen, then places further and further round it. */

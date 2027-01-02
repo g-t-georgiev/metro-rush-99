@@ -63,7 +63,7 @@ export class InterceptDesk {
       if (this.goesOn(world, id, p, dt)) out++;
       else this.letGo(p);
     }
-    this.wanted = s.step.felt && s.interceptRestSec === 0 && this.playerMs() >= intercept.minPlayerMs && out < atHeat(intercept.cars, s.heatLevel);
+    this.wanted = (s.step.felt || (s.anyChasing && s.hiddenSec < intercept.trustSec)) && s.interceptRestSec === 0 && this.playerMs() >= intercept.minPlayerMs && out < atHeat(intercept.cars, s.heatLevel);
     if (looks && this.wanted) this.send(world, city, roadTo);
   }
 
@@ -74,7 +74,8 @@ export class InterceptDesk {
    */
   public sideStreet(world: ECSWorld, { roadGraph: { nodes } }: CitySim, free: (x: number, z: number) => boolean): { spot: PatrolPose; place: JunctionAhead } | null {
     if (!this.wanted) return null;
-    const { intercept: { readySec, sideM } } = this.state.tuning;
+    const { sideM } = this.state.tuning.intercept;
+    const readySec = this.readySec();
     for (const place of this.places(world)) {
       if (this.spareSec(place, sideM) < readySec) continue;
       const spot = sideStreetSpots(nodes, place, sideM).find(({ x, z }) => free(x, z));
@@ -113,7 +114,7 @@ export class InterceptDesk {
     const { graceSec, staySec } = s.tuning.intercept;
     // One who meets them head on does what FrontDesk says.
     if (!p.chasing || p.roadblock || p.wrecked || inTeam(s, id) || p.front === 'swing' || p.front === 'hold' || p.front === 'ram') return false;
-    if (s.arresting || s.playerStands || p.cutSec > staySec || !world.requireComponent(id, ActiveComponent).active) return false;
+    if (s.arresting || s.playerStands || p.cutSec > staySec || s.hiddenSec > staySec || !world.requireComponent(id, ActiveComponent).active) return false;
     p.cutLostSec = this.ahead.some(({ node }) => node.id === p.cutNode) ? 0 : p.cutLostSec + dt;
     return p.cutLostSec <= graceSec;
   }
@@ -130,7 +131,7 @@ export class InterceptDesk {
     for (let i = 0; i < Math.min(intercept.tries, chances.length); i++) {
       const { id, place } = chances[this.turn++ % chances.length];
       const { body } = world.requireComponent(id, KinematicBodyComponent);
-      if (this.spareSec(place, roadTo(city, body.position, body.headingRad, place.node)) < intercept.readySec) continue;
+      if (this.spareSec(place, roadTo(city, body.position, body.headingRad, place.node)) < this.readySec()) continue;
       if (!world.requireComponent(id, PoliceBrainComponent).chasing) {
         if (!this.control.operators.take('car')) return;
         this.control.chase.join(world, id, 'called');
@@ -155,9 +156,15 @@ export class InterceptDesk {
   /** Who could be where before the player, going by the straight line: those with the most time to spare first. */
   private chances(world: ECSWorld): Chance[] {
     const { state: s } = this;
-    const { intercept: { fromM, readySec } } = s.tuning;
+    const { fromM } = s.tuning.intercept;
+    const readySec = this.readySec();
     const places = this.places(world);
-    const nearestM = Math.min(...s.chaseCandidates.map((c) => c.dist));
+    // All by where the player was last seen: where they really are is not known.
+    const awayM = (id: EntityId): number => {
+      const { x, z } = world.requireComponent(id, KinematicBodyComponent).body.position;
+      return flatLength(x - s.seenX, z - s.seenZ);
+    };
+    const nearestM = Math.min(...s.chaseCandidates.map((c) => awayM(c.id)));
     const chances: Chance[] = [];
     // With a car missing in the chase, a free one may be called for this.
     const short = !s.step.escape && s.chaseCandidates.length < s.wantedCars;
@@ -165,9 +172,9 @@ export class InterceptDesk {
       const p = world.requireComponent(id, PoliceBrainComponent);
       if (p.reserve || p.wrecked || p.roadblock || !(p.chasing || short) || !world.requireComponent(id, ActiveComponent).active) continue;
       const { x, z } = world.requireComponent(id, KinematicBodyComponent).body.position;
-      const dist = flatLength(x - s.seenX, z - s.seenZ);
+      const dist = awayM(id);
       // Somebody has to stay behind them.
-      if (dist < fromM || (p.chasing && dist <= nearestM) || p.cutNode >= 0 || p.front !== 'none' || p.gapPart !== 'none' || inTeam(s, id)) continue;
+      if (dist < fromM || (p.chasing && dist <= nearestM) || p.cutNode >= 0 || p.front !== 'none' || p.gapPart !== 'none' || p.outSec > 0 || inTeam(s, id)) continue;
       for (const place of places) {
         const spareSec = this.spareSec(place, flatLength(place.node.x - x, place.node.z - z));
         if (spareSec >= readySec) chances.push({ id, place, spareSec });
@@ -176,10 +183,16 @@ export class InterceptDesk {
     return chances.sort((a, b) => b.spareSec - a.spareSec || a.id - b.id);
   }
 
+  /** How long before the player somebody has to be there, s: the longer ago they were seen, the less is sure. */
+  private readySec(): number {
+    const { hiddenSec, tuning: { intercept } } = this.state;
+    return intercept.readySec + intercept.doubt * hiddenSec;
+  }
+
   /** How long before the player somebody is there who has `wayM` to drive, s. */
   private spareSec({ alongM }: JunctionAhead, wayM: number): number {
     const { state: s } = this;
     const { chase, intercept } = s.tuning;
-    return alongM / Math.max(intercept.expectMs, this.playerMs()) - wayM / (chase.speedMs * atHeat(chase.heatFactor, s.heatLevel) * intercept.paceShare);
+    return alongM / Math.max(intercept.expectMs, this.playerMs()) - s.hiddenSec - wayM / (chase.speedMs * atHeat(chase.heatFactor, s.heatLevel) * intercept.paceShare);
   }
 }

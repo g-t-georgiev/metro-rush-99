@@ -802,6 +802,10 @@ skill says something else, these rules win:
   down their street as it was when a cop last saw them, never where they really go, and only if it is there first. It is one far off in the chase, a free
   one where the chase is short of cars, or a car `PoliceRecoverySystem` brings back anyway, which then comes out of a side street, unseen until then.
   In an escape nobody is brought for it. The numbers are `intercept` in the police JSON; `cars` 0 switches it off.
+  With nobody seeing the player an old sighting counts for less by the second (`doubt`, `trustSec`). Roads with a queue, a wreck, a stuck cop or a roadblock
+  count as longer for cops on a chase (`PoliceState.tolls`, kept by `PoliceJamSystem`, `jams`; pass it on as `RouteHeights.tolls`).
+  A cop who wants to drive and gets nowhere says so and is given no part for a while, so that another takes it (`HandOverDesk`, `outSec`, `stuck`): whoever
+  deals out parts has to ask `outSec`.
   The start of a chase is told once (`PoliceSpottedSystem`, `PoliceSpottedEvent`; not in an escape): a short
   sign, the sound cue `spotted` and the radio. The camera does nothing then (Georgi's choice, Dec 2026). A setting
   turns the burst of siren off (`SpottedPreference`).
