@@ -68,18 +68,6 @@ export const RacerTuning = z.strictObject({
       noseM: Positive.describe('nose to nose with it is this near, m;'),
       backAfterSec: Positive.describe('after this long, s,'),
       backSec: Positive.describe('they back off for this long, s, stopping and changing gear included, and go round'),
-      ahead: z
-        .strictObject({
-          everyM: Positive.min(0.2).describe('they try a place on the road every so many metres'),
-          mostM: Positive.max(12).describe('up to so far on either side of the one they want, m;'),
-          roomM: NonNegative.describe('and so much more room than they have to keep, m, makes a place a good one;'),
-          lookM: NonNegative.describe('they look at least this far, m, however slow they are,'),
-          everySteps: Positive.int().max(12).describe('once every so many steps,'),
-          drives: Positive.int().max(12).describe('driving at most so many ways past everybody each time,'),
-          tightMs: Positive.describe('they drive this slowly, m/s, through a gap that is only just wide enough,'),
-          nearM: Positive.describe('and only this near to the player, m, where it can be seen'),
-        })
-        .describe('how racers look for another way when a car stands on theirs, driving each in their head'),
       player: z
         .strictObject({
           belowMs: Positive.describe("the player's car stands when slower than this, m/s,"),

@@ -1,8 +1,7 @@
-import type { Passing } from '@metro/content';
-import { clamp, flatLength } from '../engine/math';
+import { flatLength } from '../engine/math';
 import type { TrafficObstacle } from '../game/trafficRules';
 import { lateralAt } from './lineFollow';
-import { DEFAULT_MARGIN_M, type RibbonProjection, type TrackRibbon, type TrackRibbonSample } from './racingLine';
+import type { RibbonProjection, TrackRibbon, TrackRibbonSample } from './racingLine';
 
 /** A driver following a racing line. */
 export interface LineDriver {
@@ -13,8 +12,6 @@ export interface LineDriver {
   /** How far to the right of the line it is, m; and how far it would like to be. */
   readonly offLineM: number;
   readonly wantedM: number;
-  /** How fast it is moving to the right of it now, m/s. */
-  readonly sidewaysMs?: number;
   /** To which side of it it is on its way already, m. */
   readonly sideM: number;
   /** In a race, where braking early for everybody would cost it the place. */
@@ -30,13 +27,6 @@ export interface MovingCar extends TrafficObstacle {
   racing?: boolean;
 }
 
-export interface LinePass {
-  offLineM: number;
-  limitMs: number;
-  /** There is no way past in the room the line has: it stops behind them, or goes round further out. */
-  full?: boolean;
-}
-
 /** Cars further apart in height than this are on different roads. */
 const LEVEL_M = 2.5;
 /** And further from the line than this, m, not on its road. */
@@ -46,16 +36,6 @@ const JUST_PAST_M = 0.05;
 /** Following, it leaves this much air ahead and minds cars it would pass closer than this, m. */
 const FOLLOW_GAP_M = 1.5;
 const FOLLOW_ROOM_M = 0.2;
-/** Changing sides counts as this much further to go, m. */
-const CHANGE_COST_M = 1.5;
-/** Beside a car already, it minds only this much less of the room it likes to have. */
-const BESIDE_SHARE = 0.7;
-/** Where the road is too narrow for all of that room, this share of it has to do. */
-const TIGHT_SHARE = 0.4;
-/** It stops this far behind a car it cannot pass, m, so that there is room to swing out, and creeps up to it no slower than this, m/s. */
-const STOP_GAP_M = 5;
-const CREEP_MS = 2;
-
 /** Where a car is as seen from a driver further back on the line. */
 interface OnLineCar {
   sample: TrackRibbonSample;
@@ -153,70 +133,6 @@ export function keepRight(ribbon: TrackRibbon, at: Readonly<RibbonProjection>, m
     over = Math.max(over ?? -Infinity, Math.min(car.sideM + apart, right));
   }
   return over !== null && over > me.wantedM ? over : null;
-}
-
-/**
- * How to get past the cars that stand on the line ahead, seen along the line and so round bends too: how far off the
- * line to go, over in time, or behind them where the road is full. Null with none in the way.
- */
-export function passStanding(ribbon: TrackRibbon, at: Readonly<RibbonProjection>, me: LineDriver, standing: readonly Readonly<TrafficObstacle>[], rules: Readonly<Passing>): LinePass | null {
-  if (standing.length === 0) return null;
-  const lookM = Math.max(rules.lookMinM, me.speedMs * rules.lookSec) + me.halfLength;
-  const blocked: { sideM: number; halfM: number; gapM: number }[] = [];
-  let roomLo = -Infinity;
-  let roomHi = Infinity;
-  let beside = false;
-  let touching = false;
-  for (const o of standing) {
-    const car = onLineAhead(ribbon, at, me.y, lookM + (o.halfLength ?? 2.2), o);
-    if (!car) continue;
-    const { sample: s, alongM: along, halfAlong, sideM: side } = car;
-    // Itself.
-    if (Math.abs(along) < 0.5 && Math.abs(side - me.offLineM) < 0.5) continue;
-    // One beside it counts until it is past.
-    if (along < -halfAlong - me.halfLength || along - halfAlong > lookM) continue;
-    const line = lateralAt(s, 0, true);
-    const half = car.halfAcross + me.halfWidth + rules.roomM;
-    const [lo, hi] = [-(s.leftBoundM - DEFAULT_MARGIN_M) - line, s.rightBoundM - DEFAULT_MARGIN_M - line];
-    if (side - half > hi || side + half < lo) continue;
-    const gapM = along - halfAlong - me.halfLength;
-    if (gapM <= 0) {
-      // Beside it already: on past it, on the side it is on.
-      if (me.offLineM > side) roomLo = Math.max(roomLo, side + half - rules.roomM * BESIDE_SHARE);
-      else roomHi = Math.min(roomHi, side - half + rules.roomM * BESIDE_SHARE);
-      beside = true;
-      touching ||= Math.abs(me.offLineM - side) < car.halfAcross + me.halfWidth;
-      continue;
-    }
-    roomLo = Math.max(roomLo, lo);
-    roomHi = Math.min(roomHi, hi);
-    blocked.push({ sideM: side, halfM: half, gapM });
-  }
-  if (blocked.length === 0 && !beside) return null;
-  const inWay = (offset: number, lessM = 0) => blocked.filter((b) => Math.abs(offset - b.sideM) < b.halfM - lessM - 1e-6);
-  const wanted = roomLo < roomHi ? clamp(me.wantedM, roomLo, roomHi) : me.offLineM;
-  // A car that is sweeping across the road ends up further over than it is now.
-  const soonM = me.offLineM + (me.sidewaysMs ?? 0) * (rules.lagSec ?? 0);
-  const gapM = Math.max(0, Math.min(...[...inWay(me.offLineM), ...inWay(soonM)].map((b) => b.gapM)));
-  // Only so fast that it is over in time.
-  const goOver = (offLineM: number): LinePass => {
-    const over = Math.max(Math.abs(offLineM - me.offLineM), Math.abs(offLineM - soonM));
-    const overSec = rules.sideMs ? over / rules.sideMs + (rules.lagSec ?? 0) * Math.min(1, over) : 0;
-    return { offLineM, limitMs: touching ? CREEP_MS : overSec > 0 && Number.isFinite(gapM) ? Math.max(CREEP_MS, gapM / overSec) : Infinity };
-  };
-  if (inWay(wanted).length === 0) return goOver(wanted);
-  // The side of the nearest car it is on its way to already is the one it stays with.
-  const nearest = blocked.reduce((a, b) => (b.gapM < a.gapM ? b : a)).sideM;
-  const cost = (offset: number) => Math.abs(offset - me.offLineM) + ((offset - nearest) * (me.sideM - nearest) < 0 ? CHANGE_COST_M : 0);
-  const waysWith = (lessM: number) =>
-    blocked
-      .flatMap((b) => [b.sideM - b.halfM + lessM, b.sideM + b.halfM - lessM])
-      .filter((offset) => offset >= roomLo && offset <= roomHi && inWay(offset, lessM).length === 0)
-      .sort((a, b) => cost(a) - cost(b));
-  const roomy = waysWith(0);
-  const ways = roomy.length > 0 ? roomy : waysWith(rules.roomM * (1 - TIGHT_SHARE));
-  if (ways.length === 0) return { offLineM: clamp(me.offLineM, roomLo, Math.max(roomLo, roomHi)), limitMs: Math.max(CREEP_MS, Math.sqrt(2 * rules.brakeMs2 * Math.max(0, gapM - STOP_GAP_M))), full: true };
-  return goOver(ways[0]);
 }
 
 /** The places right beside the cars ahead on the line, m to the right of it: with so much room, and no more, a car fits past them there. They are all on this road. */

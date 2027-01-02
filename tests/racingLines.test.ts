@@ -8,12 +8,13 @@ import { getLevel } from '@metro/sim/game/content/levels';
 import { RACER_TUNING } from '@metro/sim/game/content/racerTuning';
 import { junctionsWithWaysOn, planRoadRoute } from '@metro/sim/game/roadRoute';
 import { aimOnLine, lateralAt, lineSpeed } from '@metro/sim/sim/lineFollow';
-import { behindOnLine, keepRight, type LineDriver, type MovingCar, passStanding } from '@metro/sim/sim/linePass';
+import { behindOnLine, keepRight, type LineDriver, type MovingCar } from '@metro/sim/sim/linePass';
 import { buildTrackRibbon, projectOntoRibbon, solveSpeedProfile } from '@metro/sim/sim/racingLine';
+import { SpatialHashGrid, type StaticCollider } from '@metro/sim/engine/physics';
 import { RoadCorridor } from '@metro/sim/sim/roadCorridor';
 import { Simulation } from '@metro/sim/sim/Simulation';
 
-const { line: LINE, standing: STANDING } = RACER_TUNING;
+const { line: LINE } = RACER_TUNING;
 const BESIDE_M = drivingRules('rival').besideM;
 const wide = (roadM: number) => () => ({ left: { roadM, lineM: roadM }, right: { roadM, lineM: roadM } });
 /** A straight road to the north, 8 m to either side, rising by `climb` over its 200 m. */
@@ -120,33 +121,6 @@ describe('cars on the line ahead', () => {
     expect(keepRight(ribbon, at(ribbon), driver(), 1, [car(4, -90, 0, 25)], LINE.oncoming) ?? 0).toBeLessThanOrEqual(7);
     expect(keepRight(ribbon, at(ribbon), driver(), 1, [car(-4, -90, 0, 25)], LINE.oncoming)).toBeNull();
   });
-
-  test('goes round one that stands, by the shorter side', () => {
-    const ribbon = straight();
-    const way = passStanding(ribbon, at(ribbon), driver(), [{ x: 1, y: 0.6, z: -50, headingRad: 0, halfLength: 2.2, halfWidth: 1 }], STANDING.pass)!;
-    expect(way.offLineM).toBeLessThan(-1);
-    expect(passStanding(ribbon, at(ribbon), driver(), [{ x: 7, y: 0.6, z: -50, headingRad: 0, halfLength: 2.2, halfWidth: 1 }], STANDING.pass)?.offLineM ?? 0).toBe(0);
-  });
-
-  test('is only so fast that it is out of the way of one that stands in time', () => {
-    const ribbon = straight();
-    const stands = [{ x: 0, y: 0.6, z: -40, headingRad: 0, halfLength: 2.2, halfWidth: 1 }];
-    const pass = (over: Partial<LineDriver>) => passStanding(ribbon, at(ribbon), driver(over), stands, STANDING.pass)!;
-    // Its place beside the car is clear, but it is not there yet.
-    expect(pass({ wantedM: 4 }).offLineM).toBe(4);
-    expect(pass({ wantedM: 4 }).limitMs).toBeLessThan(15);
-    expect(pass({ wantedM: 4, offLineM: 4 }).limitMs).toBe(Infinity);
-    // Beside it now, but sweeping across in front of it.
-    expect(pass({ wantedM: 4, offLineM: 4, sidewaysMs: -5 }).limitMs).toBeLessThan(30);
-  });
-
-  test('gets past one on a narrow street with less room than it likes', () => {
-    const narrow = buildTrackRibbon([{ x: 0, z: 0 }, { x: 0, z: -200 }], { stepM: 5, roomAt: wide(4) });
-    const stands = [{ x: -0.1, y: 0.6, z: -50, headingRad: 0, halfLength: 2.2, halfWidth: 1 }];
-    const way = passStanding(narrow, at(narrow), driver(), stands, STANDING.pass)!;
-    expect(way.offLineM).toBeGreaterThan(1.9);
-    expect(way.offLineM).toBeLessThan(2.6);
-  });
 });
 
 describe('the room a line has in the city', () => {
@@ -174,6 +148,20 @@ describe('the room a line has in the city', () => {
       }
     }
     expect(strips).toBeGreaterThan(50);
+  });
+
+  test('ends well beside a rail that begins further on, and only there', () => {
+    const rail = (x: number, z: number): StaticCollider => ({ kind: 'box', min: { x: x - 0.1, y: 0, z: z - 4 }, max: { x: x + 0.1, y: 1, z: z + 4 }, barrier: { x: -1, z: 0 } });
+    const grid = new SpatialHashGrid(36);
+    grid.build([rail(5.5, -60)]);
+    const street = { nodes: [{ id: 0, x: 0, z: 0, y: 0 }, { id: 1, x: 0, z: -200, y: 0 }], edges: [{ a: 0, b: 1, halfWidth: 6 }] };
+    const open = { roadGraph: street, spatialGrid: grid, getSurfaceAt: () => 'asphalt', groundHeightAt: () => 0 } as unknown as typeof city;
+    const at = (z: number) => new RoadCorridor(open, BESIDE_M).roomAt(0, z, 0, -1, 2.5);
+    expect(at(-10).right.lineM).toBeGreaterThan(6);
+    expect(at(-40).right.lineM).toBeLessThan(4);
+    expect(at(-40).left.lineM).toBeGreaterThan(6);
+    // Past it the road is open again.
+    expect(at(-80).right.lineM).toBeGreaterThan(6);
   });
 
   test('street racers go on from where they were going, and never back', () => {

@@ -11,7 +11,7 @@ const CAR_LENGTH_M = 5;
 
 /**
  * Gets a rival round a car that stands on its line, the player's too: past it
- * where there is room, braking where there is none yet (`keepStandoff` backs off once nose to nose). Cars that race on are `evaluateRibbonOvertake`'s to pass.
+ * where there is room, braking where there is none yet (`keepStandoff` backs off once nose to nose). On its line `LineWays` passes them first.
  */
 export class RivalWayRound {
   private readonly passer = new CarPasser();

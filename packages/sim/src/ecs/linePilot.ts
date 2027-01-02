@@ -93,7 +93,8 @@ export class LinePilot {
       round ? round.limitMs : d.wayLimitMs,
       // A way that is free is free of the player's car too, and driven as the car really turns.
       (round || !d.wayClear || speedMs < STANDING.belowMs ? go.heed?.([way]) : undefined) ?? Infinity,
-      behindOnLine(ribbon, at, { ...driver, sideM: d.currentLateralOffsetM }, id, cars.going, go.brakeMs2, LINE.reactSec),
+      // So it is of those that move: past them it may steer back in, and is not to brake for them then.
+      d.wayClear ? Infinity : behindOnLine(ribbon, at, { ...driver, sideM: d.currentLateralOffsetM }, id, cars.going, go.brakeMs2, LINE.reactSec),
     );
     if (round) steer.seek(to.x, to.z, targetMs, TURN_RATE, go.cornerMs2);
     else steer.follow(to.x, to.z, targetMs, TURN_RATE, go.cornerMs2);

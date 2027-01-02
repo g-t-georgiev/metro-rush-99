@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { type AimAt, type CarAbout, type Drive, freeFor, lineFreeFor, placesBeside } from '@metro/sim/ecs/lookAhead';
+import { type AimAt, type CarAbout, type Drive, freeFor } from '@metro/sim/ecs/lookAhead';
 
 /** A lane's width, m. */
 const LANE_M = 3.6;
@@ -55,19 +55,4 @@ describe('looking ahead', () => {
   test('a car on the deck above is not in the way', () => {
     expect(free(0, [{ ...car(30, 0), y: 6 }])).toBe(Infinity);
   });
-});
-
-test('a line over the corner of a standing car is not free, one past its side is', () => {
-  const line = (rightM: number) => (alongM: number, out: { x: number; z: number }): void => void Object.assign(out, { x: rightM, z: -alongM });
-  expect(lineFreeFor(me, line(1.8), 60, 0.3, [car(30, 0)])).toBeLessThan(30);
-  expect(lineFreeFor(me, line(2.6), 60, 0.3, [car(30, 0)])).toBe(Infinity);
-});
-
-test('the places on the side where the car is come first, and none is off the road', () => {
-  const rule = { everyM: 1, mostM: 3 };
-  const wide = { fromM: -9, toM: 9 };
-  expect(placesBeside(0, 2, wide, rule)).toEqual([1, 2, -1, 3, -2, -3]);
-  expect(placesBeside(0, -2, wide, rule)).toEqual([-1, -2, -3, 1, 2, 3]);
-  // The very edge of the road is one of them.
-  expect(placesBeside(0, 2, { fromM: -1.4, toM: 2.5 }, rule)).toEqual([1, 2, 2.5, -1, -1.4]);
 });

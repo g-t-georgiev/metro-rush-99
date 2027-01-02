@@ -51,7 +51,6 @@
     "noseM": 1,
     "backAfterSec": 0.5,
     "backSec": 2,
-    "ahead": {"everyM": 0.8, "mostM": 12, "roomM": 0.2, "lookM": 20, "everySteps": 4, "drives": 8, "tightMs": 3, "nearM": 80},
     "player": {"belowMs": 1.5, "stillSec": 1, "brakeMs2": 7, "reactSec": 0.1, "steerSec": 0.45, "roomM": 0.3, "roomSec": 0.025, "gapM": 1.5, "backAfterSec": 0.6, "behindM": 2}
   },
   "race": {

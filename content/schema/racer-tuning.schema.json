@@ -557,66 +557,6 @@
           "exclusiveMinimum": 0,
           "description": "they back off for this long, s, stopping and changing gear included, and go round"
         },
-        "ahead": {
-          "type": "object",
-          "properties": {
-            "everyM": {
-              "type": "number",
-              "minimum": 0.2,
-              "description": "they try a place on the road every so many metres"
-            },
-            "mostM": {
-              "type": "number",
-              "exclusiveMinimum": 0,
-              "maximum": 12,
-              "description": "up to so far on either side of the one they want, m;"
-            },
-            "roomM": {
-              "type": "number",
-              "minimum": 0,
-              "description": "and so much more room than they have to keep, m, makes a place a good one;"
-            },
-            "lookM": {
-              "type": "number",
-              "minimum": 0,
-              "description": "they look at least this far, m, however slow they are,"
-            },
-            "everySteps": {
-              "type": "integer",
-              "exclusiveMinimum": 0,
-              "maximum": 12,
-              "description": "once every so many steps,"
-            },
-            "drives": {
-              "type": "integer",
-              "exclusiveMinimum": 0,
-              "maximum": 12,
-              "description": "driving at most so many ways past everybody each time,"
-            },
-            "tightMs": {
-              "type": "number",
-              "exclusiveMinimum": 0,
-              "description": "they drive this slowly, m/s, through a gap that is only just wide enough,"
-            },
-            "nearM": {
-              "type": "number",
-              "exclusiveMinimum": 0,
-              "description": "and only this near to the player, m, where it can be seen"
-            }
-          },
-          "required": [
-            "everyM",
-            "mostM",
-            "roomM",
-            "lookM",
-            "everySteps",
-            "drives",
-            "tightMs",
-            "nearM"
-          ],
-          "additionalProperties": false,
-          "description": "how racers look for another way when a car stands on theirs, driving each in their head"
-        },
         "player": {
           "type": "object",
           "properties": {
@@ -693,7 +633,6 @@
         "noseM",
         "backAfterSec",
         "backSec",
-        "ahead",
         "player"
       ],
       "additionalProperties": false,
