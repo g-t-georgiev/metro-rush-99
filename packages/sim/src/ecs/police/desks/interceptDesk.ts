@@ -159,7 +159,12 @@ export class InterceptDesk {
     const { fromM } = s.tuning.intercept;
     const readySec = this.readySec();
     const places = this.places(world);
-    const nearestM = Math.min(...s.chaseCandidates.map((c) => c.dist));
+    // All by where the player was last seen: where they really are is not known.
+    const awayM = (id: EntityId): number => {
+      const { x, z } = world.requireComponent(id, KinematicBodyComponent).body.position;
+      return flatLength(x - s.seenX, z - s.seenZ);
+    };
+    const nearestM = Math.min(...s.chaseCandidates.map((c) => awayM(c.id)));
     const chances: Chance[] = [];
     // With a car missing in the chase, a free one may be called for this.
     const short = !s.step.escape && s.chaseCandidates.length < s.wantedCars;
@@ -167,7 +172,7 @@ export class InterceptDesk {
       const p = world.requireComponent(id, PoliceBrainComponent);
       if (p.reserve || p.wrecked || p.roadblock || !(p.chasing || short) || !world.requireComponent(id, ActiveComponent).active) continue;
       const { x, z } = world.requireComponent(id, KinematicBodyComponent).body.position;
-      const dist = flatLength(x - s.seenX, z - s.seenZ);
+      const dist = awayM(id);
       // Somebody has to stay behind them.
       if (dist < fromM || (p.chasing && dist <= nearestM) || p.cutNode >= 0 || p.front !== 'none' || p.gapPart !== 'none' || p.outSec > 0 || inTeam(s, id)) continue;
       for (const place of places) {
