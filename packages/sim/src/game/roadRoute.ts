@@ -4,6 +4,7 @@ import { BoxGrid } from './boxGrid';
 import type { CityRoadGraph, CityRoadNode } from './cityBake';
 import { type CityRoadEdge, distanceToEdge, edgeHeightAt, roadEdgeKey } from './roadNetwork';
 import { lookAtRoadsNear, OpenJunctions } from './roadSearch';
+import { withoutPassing } from './shortcutRoads';
 
 export interface RoutePoint {
   x: number;
@@ -27,6 +28,8 @@ export interface RouteHeights {
   readonly toTheirLevel?: boolean;
   /** Roads that count as longer than they are. */
   readonly tolls?: RoadTolls;
+  /** On roads with shortcuts (`roadsFor`): how many meters one has to save (`shortcutPrice`). */
+  readonly shortcutM?: number;
   /**
    * Which way the car is going, if turning round is to count, as this many
    * metres: the route then starts at whichever end of its road is the shorter
@@ -120,23 +123,23 @@ export function nearestRoadNode(graph: CityRoadGraph, x: number, z: number, leve
  * the two are not connected. `wrongWayCost` over 1 makes going against a
  * one-way road count as that many times its length.
  */
-export function findRoadPath(graph: CityRoadGraph, fromId: number, toId: number, wrongWayCost = 1): number[] {
+export function findRoadPath(graph: CityRoadGraph, fromId: number, toId: number, wrongWayCost = 1, shortcutM = 0): number[] {
   const { nodes } = graph;
   if (!nodes[fromId] || !nodes[toId]) return [];
   if (fromId === toId) return [fromId];
-  return searchRoads(graph, [{ id: fromId, cost: 0 }], [{ id: toId, cost: 0 }], wrongWayCost);
+  return searchRoads(graph, [{ id: fromId, cost: 0 }], [{ id: toId, cost: 0 }], wrongWayCost, -1, undefined, undefined, shortcutM);
 }
 
 /**
  * Like `findRoadPath`, but not back to `backTo`, the junction the driver comes from, nor through the start again: the
  * way round the block. [] if there is none.
  */
-export function findRoadPathOn(graph: CityRoadGraph, backTo: number, fromId: number, toId: number, wrongWayCost = 1): number[] {
+export function findRoadPathOn(graph: CityRoadGraph, backTo: number, fromId: number, toId: number, wrongWayCost = 1, shortcutM = 0): number[] {
   const { nodes } = graph;
   const from = nodes[fromId];
-  const starts = from.neighbors.filter((id) => id !== backTo).map((id) => ({ id, cost: Math.hypot(nodes[id].x - from.x, nodes[id].z - from.z) * (from.trafficOut?.includes(id) === false ? wrongWayCost : 1) }));
-  const path = starts.length === 0 ? [] : searchRoads(graph, starts, [{ id: toId, cost: 0 }], wrongWayCost, fromId);
-  return path.length === 0 ? [] : [fromId, ...path];
+  const starts = from.neighbors.filter((id) => id !== backTo).map((id) => ({ id, cost: Math.hypot(nodes[id].x - from.x, nodes[id].z - from.z) * (from.trafficOut?.includes(id) === false ? wrongWayCost : 1) + priceOf(graph, fromId, id, undefined, shortcutM) }));
+  const path = starts.length === 0 ? [] : searchRoads(graph, starts, [{ id: toId, cost: 0 }], wrongWayCost, fromId, undefined, undefined, shortcutM);
+  return path.length === 0 ? [] : withoutPassing(graph, [fromId, ...path]);
 }
 
 /** A junction a route may start or end at, and what it costs to get there from the car, or from there to the target. */
@@ -145,8 +148,16 @@ interface RouteEnd {
   cost: number;
 }
 
+/** What a stretch of road costs besides its length: what it is jammed with, and a share of the price at either end of a shortcut. */
+function priceOf({ ways }: CityRoadGraph, a: number, b: number, tolls: RoadTolls | undefined, shortcutM: number): number {
+  if (!ways && !tolls) return 0;
+  const key = roadEdgeKey(a, b);
+  const part = ways?.partOf.get(key);
+  return (tolls?.get(part?.road ?? key) ?? 0) * (part?.share ?? 1) + (ways?.tolls.get(key) ?? 0) * shortcutM;
+}
+
 /** The cheapest way from any of `starts` to any of `goals`; each list holds a few. Never through `closed`, and by `avoid` only if nothing else is less than so much longer. */
-function searchRoads(graph: CityRoadGraph, starts: readonly RouteEnd[], goals: readonly RouteEnd[], wrongWayCost: number, closed = -1, avoid?: { readonly node: number; readonly costM: number }, tolls?: RoadTolls): number[] {
+function searchRoads(graph: CityRoadGraph, starts: readonly RouteEnd[], goals: readonly RouteEnd[], wrongWayCost: number, closed = -1, avoid?: { readonly node: number; readonly costM: number }, tolls?: RoadTolls, shortcutM = 0): number[] {
   const { nodes } = graph;
   const h = (id: number) => {
     let least = Infinity;
@@ -178,7 +189,7 @@ function searchRoads(graph: CityRoadGraph, starts: readonly RouteEnd[], goals: r
       const n = nodes[next];
       if (!n || next === closed) continue;
       const cost = wrongWayCost > 1 && node.trafficOut && !node.trafficOut.includes(next) ? wrongWayCost : 1;
-      const g = (gScore.get(current) ?? Infinity) + Math.hypot(n.x - node.x, n.z - node.z) * cost + (next === avoid?.node ? avoid.costM : 0) + (tolls?.get(roadEdgeKey(current, next)) ?? 0);
+      const g = (gScore.get(current) ?? Infinity) + Math.hypot(n.x - node.x, n.z - node.z) * cost + (next === avoid?.node ? avoid.costM : 0) + priceOf(graph, current, next, tolls, shortcutM);
       if (g < (gScore.get(next) ?? Infinity)) {
         cameFrom.set(next, current);
         gScore.set(next, g);
@@ -240,14 +251,15 @@ export function planRoadRoute(
       else starts.push({ id: ahead.id, cost });
     }
     for (const end of starts) if (end.id === going.avoid?.node) end.cost += going.avoid.costM;
-    ids = searchRoads(graph, starts, openEnds(graph, endRoad, toX, toZ), wrongWayCost, -1, going.avoid, heights.tolls);
+    ids = searchRoads(graph, starts, openEnds(graph, endRoad, toX, toZ), wrongWayCost, -1, going.avoid, heights.tolls, heights.shortcutM);
   } else {
     const startId = startRoad ? nearerEnd(graph, startRoad, fromX, fromZ) : nearestRoadNode(graph, fromX, fromZ);
     const endId = endRoad ? nearerEnd(graph, endRoad, toX, toZ) : nearestRoadNode(graph, toX, toZ);
     if (startId < 0 || endId < 0) return [target];
-    ids = findRoadPath(graph, startId, endId, wrongWayCost);
+    ids = findRoadPath(graph, startId, endId, wrongWayCost, heights?.shortcutM);
   }
   if (ids.length === 0) return [target];
+  ids = withoutPassing(graph, ids);
 
   const points: RoutePoint[] = ids.map((id) => {
     const { x, z, y = 0 } = graph.nodes[id];

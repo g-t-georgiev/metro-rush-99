@@ -41,6 +41,7 @@ import { isSignalized, type SignalPlan } from './trafficRules';
 import { markTrafficDirections } from './oneWay';
 import { markDoubleTurns, markMetLanes } from './turnLanes';
 import { hexToRgb } from './vehicles';
+import type { ShortcutWays } from './shortcutRoads';
 import { layShortcuts, type Shortcut } from './shortcuts';
 import { DECK_OPEN_FROM_M, type DeckWall } from './deckWalls';
 import { DeckWedge, WedgeIndex } from './deckWedges';
@@ -115,6 +116,8 @@ export interface CityRoadGraph {
   stopLines?: StopLine[];
   /** The junction each stretch of road leads up to and where cars stop for it (`approachOf`); missing on a bare graph. */
   approaches?: ReadonlyMap<number, Approach>;
+  /** Only on the roads with shortcuts (`roadsFor`): what is known of those. */
+  ways?: ShortcutWays;
 }
 
 export interface CityMapLayout {
@@ -253,7 +256,7 @@ export interface CityBake {
   avenuesX: number[];
   streetsZ: number[];
   roadGraph: CityRoadGraph;
-  /** Ways across open ground for racers and chasing cops, apart from the roads. */
+  /** Ways across open ground for racers and chasing cops, apart from the roads (`roadsFor`). */
   shortcuts: Shortcut[];
   /** The roads laid from level paths on the ground: drawn as their own strips, and road surface wherever they run. */
   pathEdges: CityRoadEdge[];

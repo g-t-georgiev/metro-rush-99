@@ -83,9 +83,18 @@
       "minimum": 0,
       "description": "its racing line may use this much of the curb, sidewalk or grass beside the road, m, where it is dry, level and clear"
     },
-    "cutsAcross": {
-      "type": "boolean",
-      "description": "on its way by road it cuts corners over open ground, where nothing stands in between"
+    "shortcuts": {
+      "anyOf": [
+        {
+          "type": "string",
+          "const": "never"
+        },
+        {
+          "type": "number",
+          "minimum": 0
+        }
+      ],
+      "description": "takes a shortcut drawn on the map (`roads.shortcuts` of the level) that saves at least so many meters, or \"never\" one"
     }
   },
   "required": [
@@ -102,7 +111,7 @@
     "givesWay",
     "keepsJunctionsClear",
     "besideM",
-    "cutsAcross"
+    "shortcuts"
   ],
   "additionalProperties": false,
   "title": "metro-rush/driving-rules"

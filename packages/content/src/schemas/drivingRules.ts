@@ -12,17 +12,17 @@ const ON_THE_ROAD = { besideM: 0 } as const;
 
 /** What is so for a kind of driver whatever its file says, as its driving is made that way, and why. */
 const SETTLED: Record<DriverKind, { readonly is: Readonly<Record<string, unknown>>; readonly why: string }> = {
-  traffic: { is: { ...ON_THE_ROAD, oneWay: 'never', cutsAcross: false }, why: 'traffic goes from junction to junction by the ways that are allowed' },
-  patrol: { is: { ...ON_THE_ROAD, oneWay: 'never', cutsAcross: false }, why: 'a patrol goes from junction to junction by the ways that are allowed' },
+  traffic: { is: { ...ON_THE_ROAD, oneWay: 'never', shortcuts: 'never' }, why: 'traffic goes from junction to junction by the ways that are allowed' },
+  patrol: { is: { ...ON_THE_ROAD, oneWay: 'never', shortcuts: 'never' }, why: 'a patrol goes from junction to junction by the ways that are allowed' },
   'off-duty': {
     is: { ...NO_LANE, ...ON_THE_ROAD },
     why: 'a cop who gave up a chase follows no lane until back on patrol',
   },
   chase: { is: { ...NO_MANNERS, ...ON_THE_ROAD }, why: 'a cop in a chase only looks for a way through' },
   hunt: { is: { ...NO_MANNERS, ...ON_THE_ROAD }, why: 'a cop on a hunt only looks for a way through' },
-  racer: { is: { ...NO_MANNERS, cutsAcross: false }, why: 'a street racer follows a racing line along its way by road' },
+  racer: { is: NO_MANNERS, why: 'a street racer follows a racing line along its way by road' },
   rival: { is: NO_MANNERS, why: 'a rival follows a racing line' },
-  tail: { is: { ...NO_MANNERS, ...ON_THE_ROAD, cutsAcross: false }, why: 'the car to follow goes by road from stop to stop' },
+  tail: { is: { ...NO_MANNERS, ...ON_THE_ROAD, shortcuts: 'never' }, why: 'the car to follow goes by road from stop to stop' },
 };
 
 /**
@@ -45,7 +45,7 @@ export const DrivingRules = z
     givesWay: Minds.describe('lets others go first at junctions without lights and where it joins a bigger road'),
     keepsJunctionsClear: Minds.describe('waits until nobody is in its way on a junction, and behind it there is room, before it drives onto it'),
     besideM: NonNegative.describe('its racing line may use this much of the curb, sidewalk or grass beside the road, m, where it is dry, level and clear'),
-    cutsAcross: Minds.describe('on its way by road it cuts corners over open ground, where nothing stands in between'),
+    shortcuts: z.union([z.literal('never'), NonNegative]).describe('takes a shortcut drawn on the map (`roads.shortcuts` of the level) that saves at least so many meters, or "never" one'),
   })
   .superRefine((rules, ctx) => {
     const { is, why } = SETTLED[rules.id];

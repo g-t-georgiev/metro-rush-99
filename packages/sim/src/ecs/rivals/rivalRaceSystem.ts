@@ -7,7 +7,9 @@ import { difficultyLevel } from '../../game/content/difficulty';
 import type { DifficultyTier } from '../../game/missions';
 import { racePaceOf, paceAt } from '../../game/content/racerCharacters';
 import { advanceGates, courseDistance, courseLength, gatesPassed } from '../../game/raceGates';
+import { wrongWayCost } from '../../game/drivingRules';
 import { lineOfSightClear, planRoadRoute } from '../../game/roadRoute';
+import { roadsFor, shortcutPrice } from '../../game/shortcutRoads';
 import { turnSignalAhead } from '../../game/trafficRules';
 import { computeAdaptivePacing } from '../../sim/adaptivePacing';
 import { vehicleHeading } from '../../sim/aiDriver';
@@ -24,7 +26,7 @@ import {
   type TrackRibbon,
   type TrackSpeedProfile,
 } from '../../sim/racingLine';
-import { crossesWater, leavesUnseen, RIVAL_REPLAN_DISTANCE, RIVAL_WAYPOINT_RADIUS, waypointRadius } from '../aiSystems';
+import { DEFAULT_RIDE_M, leavesUnseen, RIVAL_REPLAN_DISTANCE, RIVAL_WAYPOINT_RADIUS, waypointRadius } from '../aiSystems';
 import { ActiveComponent, KinematicBodyComponent, PedestrianBrainComponent, PlayerVehicleComponent, RivalBrainComponent, SteeringComponent } from '../components';
 import { drivingRules } from '../../game/content/drivingRules';
 import { RACER_TUNING } from '../../game/content/racerTuning';
@@ -539,7 +541,7 @@ export class RivalRaceSystem extends System {
   }
 
   /**
-   * Fallback road waypoint router with string-pull corner shortcuts when open ground is clear.
+   * Its way by road where it has no line to follow.
    */
   private nextWaypoint(
     city: CitySim | undefined,
@@ -548,15 +550,16 @@ export class RivalRaceSystem extends System {
     y: number,
     z: number,
     speed: number,
-    target: { x: number; z: number },
+    target: { x: number; y?: number; z: number },
     graph: CityResource['city']['roadGraph'] | undefined,
   ): { x: number; z: number } {
     if (!graph) return target;
     const key = r.lap * 1000 + r.checkpointIndex;
     let wp = r.route[r.routeIndex];
     if (r.routeKey !== key || !wp || flatLength(wp.x - x, wp.z - z) > RIVAL_REPLAN_DISTANCE) {
-      // One-way roads count like any other here, as in the race's own course (`raceCourse`), not by the driver's rules.
-      r.route = planRoadRoute(graph, x, z, target.x, target.z);
+      const rules = drivingRules('rival');
+      const roads = city ? roadsFor(city, rules) : graph;
+      r.route = planRoadRoute(roads, x, z, target.x, target.z, wrongWayCost(rules), { from: y - DEFAULT_RIDE_M, to: target.y ?? 0, shortcutM: shortcutPrice(rules) });
       r.routeIndex = 0;
       r.routeKey = key;
       wp = r.route[0];
@@ -564,22 +567,6 @@ export class RivalRaceSystem extends System {
     // Advance past reached corners; the last point is the checkpoint itself.
     while (r.routeIndex < r.route.length - 1 && flatLength(wp.x - x, wp.z - z) < waypointRadius(RIVAL_WAYPOINT_RADIUS, speed)) {
       wp = r.route[++r.routeIndex];
-    }
-    if (drivingRules('rival').cutsAcross && city && y < 2.2 && r.route.length > r.routeIndex + 1) {
-      const maxJump = Math.min(r.route.length - 1, r.routeIndex + 2);
-      for (let k = maxJump; k > r.routeIndex; k--) {
-        const cand = r.route[k];
-        if (flatLength(cand.x - x, cand.z - z) > 120) continue;
-        const midX = (x + cand.x) * 0.5;
-        const midZ = (z + cand.z) * 0.5;
-        const reach = flatLength(cand.x - x, cand.z - z) * 0.5 + 4;
-        const cols = city.spatialGrid.near(midX, midZ, reach, this.losScratch);
-        if (lineOfSightClear(cols, x, z, cand.x, cand.z) && !crossesWater(city, x, z, cand.x, cand.z)) {
-          r.routeIndex = k;
-          wp = cand;
-          break;
-        }
-      }
     }
     return wp ?? target;
   }

@@ -18,6 +18,7 @@ import { DRAWBRIDGE_CYCLE_SEC } from '@metro/sim/game/drawbridge';
 import { wrongWayCost } from '@metro/sim/game/drivingRules';
 import { type Approach, approachKey } from '@metro/sim/game/junctions';
 import type { CityRoadEdge } from '@metro/sim/game/roadNetwork';
+import { layShortcuts } from '@metro/sim/game/shortcuts';
 import { signalLight, wearOutPatience } from '@metro/sim/game/trafficRules';
 import { getVehicleArchetype } from '@metro/sim/game/vehicles';
 import { ON_PATROL } from './policeJobs';
@@ -195,19 +196,25 @@ describe('the way by road', () => {
     expect(nodes(drivingRules(kind).oneWay)).toContain(3);
   });
 
-  test('only a cop who may cut across leaves out a corner', () => {
-    const city = cityOf(
-      [
-        { id: 0, x: 0, z: 100, neighbors: [1] },
-        { id: 1, x: 0, z: 0, neighbors: [0, 2] },
-        { id: 2, x: 100, z: 0, neighbors: [1, 3] },
-        { id: 3, x: 100, z: -100, neighbors: [2] },
-      ] as CityRoadNode[],
-      [wall(60, -30, 8)],
-    );
-    const to = (cutsAcross: boolean) => chased(city, at(0, 75, 0), 100, -100, { ...drivingRules('chase'), cutsAcross }).goesTo;
-    expect(to(true)).toMatchObject({ x: 100, z: 0 });
-    expect(to(false)).toMatchObject({ x: 0, z: 0 });
+  test('only a cop who may take a shortcut leaves out a corner by it, and only where that saves enough', () => {
+    const nodes = [
+      { id: 0, x: 0, z: 100, neighbors: [1] },
+      { id: 1, x: 0, z: 0, neighbors: [0, 2] },
+      { id: 2, x: 100, z: 0, neighbors: [1, 3] },
+      { id: 3, x: 100, z: -100, neighbors: [2] },
+    ] as CityRoadNode[];
+    const edges = [[0, 1], [1, 2], [2, 3]].map(([a, b]) => ({ a, b, halfWidth: 8 })) as CityRoadEdge[];
+    const city = cityOf(nodes, [wall(60, -30, 8)]);
+    city.roadGraph = { nodes, edges };
+    city.shortcuts = layShortcuts(city.roadGraph, [{ points: [{ x: 0, z: 60 }, { x: 60, z: 0 }] }]).filter((s) => s !== null);
+    const middle = (shortcuts: DrivingRules['shortcuts']) => {
+      const brain = new PoliceBrainComponent();
+      new PoliceDriving(new PoliceState()).chaseWaypoint(city, brain, new KinematicBodyComponent(at(0, 95, 0)), 100, 0.65, -100, DT, { ...drivingRules('chase'), shortcuts });
+      return brain.route.some((p) => p.x > 15 && p.x < 45 && p.z > 15 && p.z < 45);
+    };
+    expect(middle(20)).toBe(true);
+    expect(middle(50)).toBe(false);
+    expect(middle('never')).toBe(false);
   });
 });
 

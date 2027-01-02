@@ -653,7 +653,10 @@ skill says something else, these rules win:
   finds the street and the next crossing by road, `placeWords` says it ("on Spring Street near 5th Street", brief "on Spring near 5th").
   Ways across open ground (`roads.shortcuts`, `packages/sim/src/game/shortcuts.ts`) are control points with a smooth curve through them, each
   with its height and width. They are no roads: the bake keeps them apart (`bake.shortcuts`), nobody draws them in the game, and parked cars and
-  trees keep off them (`onShortcut`). `sampleSpline` (`engine/spline.ts`, centripetal Catmull-Rom) is the one curve function: whatever is drawn,
+  trees keep off them (`onShortcut`). Racing drivers and chasing cops plan on `roadsFor(city, rules)` (`game/shortcutRoads.ts`), the city's roads with
+  the shortcuts added: its new nodes come after the city's own, so never look one of its numbers up in `city.roadGraph`. How many meters one has to save
+  is `shortcuts` in the driving rules. No driver ever works out a way across open ground of its own, and there are none on closed circuits.
+  `scripts/levels/findShortcuts.ts <id>` looks for places for more. `bun scripts/raceDrive.ts` prints how the rivals of a race drove. `sampleSpline` (`engine/spline.ts`, centripetal Catmull-Rom) is the one curve function: whatever is drawn,
   driven or checked along a curve samples it there, never with a curve of its own.
   A road path can be `oneWay` (first point to last; `osm:import` reads it from
   OSM's tags). `packages/sim/src/game/oneWay.ts` works out where traffic and
@@ -689,7 +692,7 @@ skill says something else, these rules win:
   and how often one leaves is `parked` in the street rules. How full the streets are goes by the time of day: `parked.share`,
   `parked.cars` and, for moving cars, `moving`, times `cars` in the difficulty's file; ask `game/streetFullness.ts`.
   What each kind of driver minds on the road (red lights, the drawbridge, people crossing, one-way roads, lanes, giving
-  way, ground beside the road, cutting across open ground) is `content/catalog/driving/<kind>.json` (format `metro-rush/driving-rules`, kinds in `DRIVER_KINDS`; `off-duty` is a
+  way, ground beside the road, shortcuts) is `content/catalog/driving/<kind>.json` (format `metro-rush/driving-rules`, kinds in `DRIVER_KINDS`; `off-duty` is a
   cop who gave up a chase). The course of a race (`raceCourse`, `raceLine`) is no driver's way and never asks them. Systems ask the rules through `game/drivingRules.ts` or the key itself, never what kind of
   driver it is. Which rules a cop goes by follows from what it does now, so nothing is kept for rewinds. A key that does
   nothing for a kind is settled in the schema (`SETTLED`), which then refuses any other value: take it out there once the
