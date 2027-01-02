@@ -1184,6 +1184,124 @@
       "additionalProperties": false,
       "description": "a cop who comes at the player from the front"
     },
+    "intercept": {
+      "type": "object",
+      "properties": {
+        "cars": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4
+          },
+          "description": "at most this many at a time, by heat; 0: none"
+        },
+        "fromM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "only cops at least this far from the player, and never the nearest one, m"
+        },
+        "aheadM": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          ],
+          "items": false,
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "to a junction at this distance down the street the player drives along, m, from the least to the most"
+        },
+        "minPlayerMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "of a player at least this fast, m/s"
+        },
+        "expectMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "they count on the player going at least this fast on the way there, as one who slows for a corner soon speeds up, m/s"
+        },
+        "everySec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "they look for such a place this often, s"
+        },
+        "tries": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 6,
+          "description": "and work out the way for this many cops and places each time"
+        },
+        "paceShare": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "they count on getting there at this share of their speed in a chase (0..1)"
+        },
+        "readySec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "and go only if they are there this long before the player, s"
+        },
+        "sideM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "a car brought back to the chase out of sight may come from a side street of such a junction, this far down it, m"
+        },
+        "clearM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "never this near to a roadblock or to where another one goes, m"
+        },
+        "reachedM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "it stops this near the middle of the junction, m"
+        },
+        "graceSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "once the player has passed it or turned off for this long, it goes after them again, s"
+        },
+        "staySec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "it stands there no longer than this, s"
+        },
+        "againSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "seconds until the next one is sent"
+        }
+      },
+      "required": [
+        "cars",
+        "fromM",
+        "aheadM",
+        "minPlayerMs",
+        "expectMs",
+        "everySec",
+        "tries",
+        "paceShare",
+        "readySec",
+        "sideM",
+        "clearM",
+        "reachedM",
+        "graceSec",
+        "staySec",
+        "againSec"
+      ],
+      "additionalProperties": false,
+      "description": "a cop far from the player drives round by other streets to a junction ahead of them, and stands in their way"
+    },
     "nudge": {
       "type": "object",
       "properties": {
@@ -3131,6 +3249,106 @@
             },
             "additionalProperties": false
           },
+          "intercept": {
+            "type": "object",
+            "properties": {
+              "cars": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4
+                },
+                "description": "at most this many at a time, by heat; 0: none"
+              },
+              "fromM": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "only cops at least this far from the player, and never the nearest one, m"
+              },
+              "aheadM": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  }
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2,
+                "description": "to a junction at this distance down the street the player drives along, m, from the least to the most"
+              },
+              "minPlayerMs": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "of a player at least this fast, m/s"
+              },
+              "expectMs": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "they count on the player going at least this fast on the way there, as one who slows for a corner soon speeds up, m/s"
+              },
+              "everySec": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "they look for such a place this often, s"
+              },
+              "tries": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 6,
+                "description": "and work out the way for this many cops and places each time"
+              },
+              "paceShare": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "description": "they count on getting there at this share of their speed in a chase (0..1)"
+              },
+              "readySec": {
+                "type": "number",
+                "minimum": 0,
+                "description": "and go only if they are there this long before the player, s"
+              },
+              "sideM": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "a car brought back to the chase out of sight may come from a side street of such a junction, this far down it, m"
+              },
+              "clearM": {
+                "type": "number",
+                "minimum": 0,
+                "description": "never this near to a roadblock or to where another one goes, m"
+              },
+              "reachedM": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "it stops this near the middle of the junction, m"
+              },
+              "graceSec": {
+                "type": "number",
+                "minimum": 0,
+                "description": "once the player has passed it or turned off for this long, it goes after them again, s"
+              },
+              "staySec": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "it stands there no longer than this, s"
+              },
+              "againSec": {
+                "type": "number",
+                "minimum": 0,
+                "description": "seconds until the next one is sent"
+              }
+            },
+            "additionalProperties": false
+          },
           "nudge": {
             "type": "object",
             "properties": {
@@ -4034,6 +4252,7 @@
     "ways",
     "team",
     "front",
+    "intercept",
     "nudge",
     "catchUp",
     "reserve",

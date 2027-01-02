@@ -46,7 +46,7 @@ export class ChaseDesk {
       const p = world.requireComponent(id, PoliceBrainComponent);
       if (!p.chasing || p.roadblock || p.wrecked || (waiting && i < escapeCops) || !world.requireComponent(id, ActiveComponent).active) continue;
       s.anyChasing = true;
-      if (!inTeam(s, id)) p.role = roles.get(id) ?? 'primary';
+      if (!inTeam(s, id)) p.role = p.cutNode >= 0 ? 'interceptor' : (roles.get(id) ?? 'primary');
     }
     s.searching = s.anyChasing && !felt && !(escape && escape.toldSec > 0);
   }

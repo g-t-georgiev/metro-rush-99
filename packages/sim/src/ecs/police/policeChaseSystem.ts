@@ -6,6 +6,7 @@ import type { TeamFrame } from '../../game/policeTactics';
 import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent, RouteFollowerComponent, SteeringComponent } from '../components';
 import { CityResource } from '../resources';
 import { type CopTurn, driveBy, type PoliceBehavior } from './behaviors/behavior';
+import { CutOff } from './behaviors/cutOff';
 import { DriveOn } from './behaviors/driveOn';
 import { FrontDriver } from './behaviors/frontDriver';
 import { GapEntry } from './behaviors/gapEntry';
@@ -40,6 +41,7 @@ export class PoliceChaseSystem extends System {
       gaps.waiting,
       new PullUp(state),
       gaps,
+      new CutOff(state, driving),
       new SearchAround(state, driving),
       new FrontDriver(state, ahead),
       new TeamPlace(state, driving),

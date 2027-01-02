@@ -35,8 +35,8 @@ export class TeamDesk {
     f.speedMs = speed;
 
     // Everyone keeps their job until they fall away: the nearest cop changes all the time while they jostle for places.
-    // Whoever still comes toward the player joins them once they are past.
-    const near = s.chaseCandidates.filter((c) => c.dist < s.tuning.team.rangeM && world.requireComponent(c.id, PoliceBrainComponent).front === 'none').sort((a, b) => a.dist - b.dist);
+    // Whoever still comes toward the player, or cuts them off, joins them once they are past.
+    const near = s.chaseCandidates.filter((c) => c.dist < s.tuning.team.rangeM && isFree(world.requireComponent(c.id, PoliceBrainComponent))).sort((a, b) => a.dist - b.dist);
     const stays = (id: number): boolean => s.chaseCandidates.some((c) => c.id === id && c.dist < s.tuning.team.rangeM * KEEPS_PLACE);
     this.letSpecialsIn(world, near);
     if (!stays(s.tail)) s.tail = near.find((c) => c.id !== s.boxers[0] && c.id !== s.boxers[1])?.id ?? -1;
@@ -102,6 +102,11 @@ export class TeamDesk {
       if (!taken(s.boxers[k])) s.boxers[k] = id;
     }
   }
+}
+
+/** One who comes at the player from the front, or stands in their way, has something else to do. */
+function isFree({ front, cutNode }: Readonly<PoliceBrainComponent>): boolean {
+  return front === 'none' && cutNode < 0;
 }
 
 /** Whether a cop has a place of its own round the player. */

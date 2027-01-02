@@ -2,6 +2,7 @@ import { atHeat, type DrivingRules } from '@metro/content';
 import { createRng } from '@metro/content';
 import { flatLength, Vec3 } from '../../engine/math';
 import { AgentPhysicsBody, RaycastVehicle, StaticCollider } from '../../engine/physics';
+import type { CityRoadNode } from '../../game/cityBake';
 import { CitySim } from '../../game/citySim';
 import { wrongWayCost } from '../../game/drivingRules';
 import { lineOfSightClear, planRoadRoute, type RoutePoint } from '../../game/roadRoute';
@@ -25,6 +26,8 @@ const SHORTCUT_COS = 0.5;
 const CHASE_WAYPOINT_RADIUS = 10;
 /** It has to be slow enough this far before the middle of a bend, m. */
 const BEND_BEFORE_M = 9;
+/** From here a place is reached without a way by road, m. */
+const ON_THE_SPOT_M = 120;
 /** Of a cop with no car of its own to ask (tests), m/s². */
 const DEFAULT_GRIP = 13;
 
@@ -63,6 +66,23 @@ export class PoliceDriving {
   /** Whether a car can drive straight from a to b, see CarPasser. */
   public corridorClear(city: CitySim, ax: number, ay: number, az: number, bx: number, by: number, bz: number): boolean {
     return this.passer.corridorClear(city, ax, ay, az, bx, by, bz);
+  }
+
+  /** How far a cop who chases has to drive to a junction, turning round included, m. */
+  public roadM({ roadGraph }: CitySim, at: Readonly<Vec3>, headingRad: number, { id, x, y = 0, z }: Readonly<CityRoadNode>): number {
+    const { rules, tuning } = this.state;
+    const going = { x: -Math.sin(headingRad), z: -Math.cos(headingRad), turnRoundM: tuning.chase.turnRoundM };
+    const way = planRoadRoute(roadGraph, at.x, at.z, x, z, wrongWayCost(rules.chase), { from: at.y - DEFAULT_RIDE_M, to: y, going });
+    const [first] = way;
+    // No way by road is only a straight line to the place.
+    if (way.length === 1 && first.node !== id && flatLength(x - at.x, z - at.z) > ON_THE_SPOT_M) return Infinity;
+    let m = (first.x - at.x) * going.x + (first.z - at.z) * going.z < 0 ? going.turnRoundM : 0;
+    let from: { x: number; z: number } = at;
+    for (const to of way) {
+      m += flatLength(to.x - from.x, to.z - from.z);
+      from = to;
+    }
+    return m;
   }
 
   /** How hard a cop corners, m/s²: as much of its car's grip, in this weather, as it dares to use now. */
