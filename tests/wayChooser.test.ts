@@ -135,7 +135,8 @@ describe('the chooser weighs all that is on the way at once', () => {
   });
 
   test('with nothing on the way it drives as if nobody looked', () => {
-    const [chosen, judged] = [drive('chooser', {}), drive('judges', {})];
+    // The player stands, and is nothing to go round here.
+    const [chosen, judged] = [drive('chooser', { ways: { gentleMs: 0 } }), drive('judges', {})];
     expect(chosen.clear).toBe(true);
     expect(chosen.aside).toBeCloseTo(0, 3);
     expect(chosen.aheadM).toBeCloseTo(judged.aheadM, 3);
@@ -153,13 +154,18 @@ describe('the player on the way', () => {
   const player: [number, number] = [0.4, -60];
 
   test('is hit by one that means to, and by one that takes no notice', () => {
-    for (const contact of ['wanted', 'ignore'] as const) expect(drive('chooser', { player, contact, sec: 4 }).touched).toContain('player');
+    for (const contact of ['wanted', 'ignore'] as const) expect(drive('chooser', { player, contact, sec: 4, ways: { gentleMs: 0 } }).touched).toContain('player');
   });
 
   test('one that means to goes round another car first', () => {
     const { touched } = drive('chooser', { player, contact: 'wanted', cars: [{ x: 0.2, z: -32 }], sec: 4 });
     expect(touched).toContain('player');
     expect(touched).not.toContain('car');
+  });
+
+  test('is not while they stand, but by one that means to', () => {
+    // `gentleMs`: whoever has no order to hit a slow player goes round them.
+    expect(drive('chooser', { player, contact: 'ignore', sec: 4 }).touched).not.toContain('player');
   });
 
   test('is not by one that is to keep off', () => {
@@ -171,8 +177,8 @@ describe('the rules decide, not the code', () => {
   test('near the player a post may count for nothing', () => {
     const scene: Scene = { player: [0, -40], posts: [[0.6, -30]], sec: 2 };
     // The driver's eyes still see it; the chooser does not go round it.
-    expect(drive('chooser', { ...scene, ways: { nearPostShare: 0 } }).chosenM).toBe(0);
-    expect(drive('chooser', { ...scene, ways: { nearPostShare: 1 } }).chosenM).toBeGreaterThan(1);
+    expect(drive('chooser', { ...scene, ways: { gentleMs: 0, nearPostShare: 0 } }).chosenM).toBe(0);
+    expect(drive('chooser', { ...scene, ways: { gentleMs: 0, nearPostShare: 1 } }).chosenM).toBeGreaterThan(1);
   });
 
   test('one that does not look drives into the car ahead', () => {
@@ -180,10 +186,10 @@ describe('the rules decide, not the code', () => {
     expect(drive('chooser', { cars, ways: { missShare: [1] } }).touched).toContain('car');
   });
 
-  test('the switch is off, and every difficulty can have its own numbers', () => {
-    for (const tier of ['easy', 'normal', 'hard']) expect(policeTuningFor(tier).ways.use).toBe('judges');
+  test('it is on, and every difficulty can have its own numbers', () => {
+    for (const tier of ['easy', 'normal', 'hard']) expect(policeTuningFor(tier).ways.use).toBe('chooser');
     const { tiers, ...numbers } = POLICE_TUNING;
-    const easy = policeTierNumbers({ ...numbers, tiers: { ...tiers, easy: { ways: { use: 'chooser', carCost: 5 } } } }, 'easy');
-    expect([easy.ways.use, easy.ways.carCost, easy.ways.lookSec]).toEqual(['chooser', 5, POLICE_TUNING.ways.lookSec]);
+    const easy = policeTierNumbers({ ...numbers, tiers: { ...tiers, easy: { ways: { use: 'judges', carCost: 5 } } } }, 'easy');
+    expect([easy.ways.use, easy.ways.carCost, easy.ways.lookSec]).toEqual(['judges', 5, POLICE_TUNING.ways.lookSec]);
   });
 });

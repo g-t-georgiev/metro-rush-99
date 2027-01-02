@@ -122,10 +122,11 @@
     "brakeMs2": 8
   },
   "ways": {
-    "use": "judges",
+    "use": "chooser",
     "lookSec": 1.8,
-    "stepSec": 0.09,
+    "stepSec": 0.12,
     "everySteps": 2,
+    "calmSteps": 4,
     "sidesM": [1.2, 2.4, 3.8, 5.6],
     "aimM": 12,
     "aimSec": 0.8,
@@ -147,6 +148,7 @@
     "contactGain": 30,
     "nearM": 45,
     "nearPostShare": 0.25,
+    "gentleMs": 8,
     "missShare": [0],
     "missSec": 4
   },

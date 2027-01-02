@@ -200,6 +200,7 @@ const sections = {
     use: z.enum(['judges', 'chooser']).describe('who has the last word on a chasing cop\'s way: the judges one after another (pass, cars, posts above), or the chooser, which weighs all of it at once by the numbers here'),
     nearM: NonNegative.describe('this near the player, m, a cop goes for them and minds posts less:'),
     nearPostShare: Unit.describe('a post counts for this share of what it costs, and nobody brakes for one'),
+    gentleMs: NonNegative.describe('while the player is slower than this, m/s, a cop who does not mean to hit them goes round their car, so that they are not shoved about and shut in'),
     missShare: perHeat(Unit).describe('how many cops do not look out for other cars, by heat (0..1)'),
     missSec: Positive.describe('each time for this long, s'),
   }).describe('how a chasing cop chooses its way'),
