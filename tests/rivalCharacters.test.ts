@@ -41,7 +41,7 @@ describe('racing characters', () => {
       const own = racePaceOf(sprinter, pace);
       expect(own.topSpeedFactor).toBeCloseTo(pace.topSpeedFactor * sprinter.race.topSpeed, 6);
       expect(own.cornering).toBeLessThan(pace.cornering);
-      expect(own.hidden).toEqual(pace.hidden);
+      expect(own.slowDown).toBe(pace.slowDown);
       expect(racePaceOf(sprinter, pace)).toBe(own);
     }
   });

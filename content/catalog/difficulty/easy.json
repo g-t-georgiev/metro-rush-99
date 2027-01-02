@@ -24,6 +24,11 @@
     "braking": 1.25,
     "throttle": 0.94,
     "throttleEase": 0.12,
-    "hidden": {"slowDown": 0.14, "engine": 0.18, "grip": 0.09, "topSpeed": 0.05}
+    "slowDown": 0.14
+  },
+  "help": {
+    "rivals": {"fromM": 90, "fullM": 260, "engine": 0.18, "grip": 0.09, "topSpeed": 0.05},
+    "racers": {"fromM": 90, "fullM": 260, "engine": 0.12, "grip": 0.06, "topSpeed": 0.04},
+    "police": {"fromM": 120, "fullM": 280, "engine": 0.04, "grip": 0.02, "topSpeed": 0.02}
   }
 }

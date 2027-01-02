@@ -750,7 +750,10 @@ skill says something else, these rules win:
   runs back (`rewindSmoke` in `src/game/damageSmoke.ts`).
   A chasing cop goes no faster than `PoliceDriving.limitMs`: what its own tyres hold in
   the bends ahead (`corner`: `gripShare` and how often it misjudges one, per heat level). What stands or drives on its way
-  is for `WayChooser` (below). Never give a cop more engine or grip than its car has.
+  is for `WayChooser` (below). No driver's car is ever better than it is, but for
+  `helpFor` (`game/help.ts`): a share more engine, grip and top speed for who is far behind the player, and only while the player cannot see
+  them. It is one rule for race rivals, a street racer who races the player, and cops who follow them while the police see them; how much is
+  `help` in the difficulty's file, the least for cops. Never give anybody more in another way.
   Their way ends on a road at the player's own height (`toTheirLevel` in `roadRoute.ts`; the junctions they search too), and only with none near on the
   nearest one, so that a raised road or ramp beside the player does not draw them up.
   Nobody knows where the player is unless a cop or the helicopter sees them (`sight.rangeM`, per tier, and a clear line), which then tells all on

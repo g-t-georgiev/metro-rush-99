@@ -7,6 +7,7 @@ import { difficultyLevel } from '../../game/content/difficulty';
 import type { DifficultyTier } from '../../game/missions';
 import { racePaceOf, paceAt } from '../../game/content/racerCharacters';
 import { advanceGates, courseDistance, courseLength, gatesPassed } from '../../game/raceGates';
+import { helpFor } from '../../game/help';
 import { wrongWayCost } from '../../game/drivingRules';
 import { lineOfSightClear, planRoadRoute } from '../../game/roadRoute';
 import { roadsFor, shortcutPrice } from '../../game/shortcutRoads';
@@ -339,13 +340,14 @@ export class RivalRaceSystem extends System {
                   pace,
                   referenceSpeedMs: speedNow,
                 });
-                r.hiddenBoostActive = pacing.hiddenEngineBoost > 1.005 || pacing.hiddenGripBoost > 1.005;
+                const help = helpFor(difficultyLevel(this.difficulty).help.rivals, gapMeters, () => this.recovery.seen(city, player.position, body.position));
+                r.hiddenBoostActive = help.engine > 1.005 || help.grip > 1.005;
 
                 const existingProf = this.speedProfiles.get(id);
                 const prof = solveSpeedProfileInto(
                   ribbon,
                   {
-                    topSpeedMs: baseTopSpeed * pacing.topSpeedScale * (kin.vehicle?.pull.topSpeed ?? 1),
+                    topSpeedMs: baseTopSpeed * pacing.topSpeedScale * help.topSpeed * (kin.vehicle?.pull.topSpeed ?? 1),
                     mu: RACE.grip * wet,
                     brakeDecelMs2: RACE.brakeMs2 * wet,
                     corneringConfidence: Math.min(RACE.mostCornering, pacing.corneringConfidence * form),
@@ -409,8 +411,8 @@ export class RivalRaceSystem extends System {
                 steer.setRaceModifiers(
                   pace.steadied ? 'assisted' : 'physics',
                   clamp(pacing.shiftThrottleScale, 0.5, 1.08),
-                  pacing.hiddenEngineBoost,
-                  pacing.hiddenGripBoost,
+                  help.engine,
+                  help.grip,
                 );
                 steeredViaRibbon = true;
               }

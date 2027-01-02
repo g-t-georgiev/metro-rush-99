@@ -5,6 +5,17 @@ import { header, NonNegative, Positive, Unit } from './common';
 /** No difficulty asks for longer hiding than this, so that a mission's time limit can be checked without knowing them. */
 export const MAX_HIDE_SEC = 120;
 
+const CatchUpHelp = z
+  .strictObject({
+    fromM: Positive.describe('from this far behind the player on, m,'),
+    fullM: Positive.describe('and all of it from here on, m'),
+    engine: NonNegative.max(0.35).describe('engine power goes up by up to this share,'),
+    grip: NonNegative.max(0.25).describe('grip by this,'),
+    topSpeed: NonNegative.max(0.25).describe('and top speed by this'),
+  })
+  .refine((h) => h.fullM > h.fromM, { message: 'has to be further than fromM', path: ['fullM'] });
+export type CatchUpHelp = z.infer<typeof CatchUpHelp>;
+
 /**
  * One difficulty level (`content/catalog/difficulty/<level>.json`): how much
  * time events give, what a crash costs and how the race rivals drive. What the
@@ -49,14 +60,14 @@ export const DifficultyLevel = z.strictObject({
     braking: Positive.describe('how early they brake for a bend: above 1 earlier, below 1 later'),
     throttle: Unit.describe('share of full throttle they use level with the player'),
     throttleEase: Unit.describe('and how much less well ahead of them'),
-    hidden: z
-      .strictObject({
-        slowDown: Unit.describe('far ahead, top speed goes down by up to this share'),
-        engine: NonNegative.describe('far behind, engine power goes up by up to this share,'),
-        grip: NonNegative.describe('grip by this,'),
-        topSpeed: NonNegative.describe('and top speed by this'),
-      })
-      .describe('help for rivals the player cannot see, to keep a race close'),
+    slowDown: Unit.describe('far ahead and away from the player, top speed goes down by up to this share'),
   }),
+  help: z
+    .strictObject({
+      rivals: CatchUpHelp.describe('rivals of a race, by how far they are behind along the course'),
+      racers: CatchUpHelp.describe('a street racer who races the player, by how much further they have to the finish'),
+      police: CatchUpHelp.describe('cops who follow the player, as long as any of them sees the player'),
+    })
+    .describe('what a car gets that is far behind, and only while the player cannot see it'),
 });
 export type DifficultyLevel = z.infer<typeof DifficultyLevel>;

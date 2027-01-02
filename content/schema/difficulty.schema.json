@@ -181,39 +181,11 @@
           "maximum": 1,
           "description": "and how much less well ahead of them"
         },
-        "hidden": {
-          "type": "object",
-          "properties": {
-            "slowDown": {
-              "type": "number",
-              "minimum": 0,
-              "maximum": 1,
-              "description": "far ahead, top speed goes down by up to this share"
-            },
-            "engine": {
-              "type": "number",
-              "minimum": 0,
-              "description": "far behind, engine power goes up by up to this share,"
-            },
-            "grip": {
-              "type": "number",
-              "minimum": 0,
-              "description": "grip by this,"
-            },
-            "topSpeed": {
-              "type": "number",
-              "minimum": 0,
-              "description": "and top speed by this"
-            }
-          },
-          "required": [
-            "slowDown",
-            "engine",
-            "grip",
-            "topSpeed"
-          ],
-          "additionalProperties": false,
-          "description": "help for rivals the player cannot see, to keep a race close"
+        "slowDown": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "far ahead and away from the player, top speed goes down by up to this share"
         }
       },
       "required": [
@@ -228,9 +200,147 @@
         "braking",
         "throttle",
         "throttleEase",
-        "hidden"
+        "slowDown"
       ],
       "additionalProperties": false
+    },
+    "help": {
+      "type": "object",
+      "properties": {
+        "rivals": {
+          "type": "object",
+          "properties": {
+            "fromM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "from this far behind the player on, m,"
+            },
+            "fullM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "and all of it from here on, m"
+            },
+            "engine": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 0.35,
+              "description": "engine power goes up by up to this share,"
+            },
+            "grip": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 0.25,
+              "description": "grip by this,"
+            },
+            "topSpeed": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 0.25,
+              "description": "and top speed by this"
+            }
+          },
+          "required": [
+            "fromM",
+            "fullM",
+            "engine",
+            "grip",
+            "topSpeed"
+          ],
+          "additionalProperties": false,
+          "description": "rivals of a race, by how far they are behind along the course"
+        },
+        "racers": {
+          "type": "object",
+          "properties": {
+            "fromM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "from this far behind the player on, m,"
+            },
+            "fullM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "and all of it from here on, m"
+            },
+            "engine": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 0.35,
+              "description": "engine power goes up by up to this share,"
+            },
+            "grip": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 0.25,
+              "description": "grip by this,"
+            },
+            "topSpeed": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 0.25,
+              "description": "and top speed by this"
+            }
+          },
+          "required": [
+            "fromM",
+            "fullM",
+            "engine",
+            "grip",
+            "topSpeed"
+          ],
+          "additionalProperties": false,
+          "description": "a street racer who races the player, by how much further they have to the finish"
+        },
+        "police": {
+          "type": "object",
+          "properties": {
+            "fromM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "from this far behind the player on, m,"
+            },
+            "fullM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "and all of it from here on, m"
+            },
+            "engine": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 0.35,
+              "description": "engine power goes up by up to this share,"
+            },
+            "grip": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 0.25,
+              "description": "grip by this,"
+            },
+            "topSpeed": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 0.25,
+              "description": "and top speed by this"
+            }
+          },
+          "required": [
+            "fromM",
+            "fullM",
+            "engine",
+            "grip",
+            "topSpeed"
+          ],
+          "additionalProperties": false,
+          "description": "cops who follow the player, as long as any of them sees the player"
+        }
+      },
+      "required": [
+        "rivals",
+        "racers",
+        "police"
+      ],
+      "additionalProperties": false,
+      "description": "what a car gets that is far behind, and only while the player cannot see it"
     }
   },
   "required": [
@@ -246,7 +356,8 @@
     "cars",
     "people",
     "street",
-    "rivals"
+    "rivals",
+    "help"
   ],
   "additionalProperties": false,
   "title": "metro-rush/difficulty"

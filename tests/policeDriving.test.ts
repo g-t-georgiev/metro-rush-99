@@ -7,6 +7,7 @@ import { vec3 } from '@metro/sim/engine/math';
 import { AgentPhysicsBody, SpatialHashGrid, StaticCollider } from '@metro/sim/engine/physics';
 import type { CityRoadNode } from '@metro/sim/game/cityBake';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
+import { difficultyLevel } from '@metro/sim/game/content/difficulty';
 import { getLevel } from '@metro/sim/game/content/levels';
 import { POLICE_TUNING, policeTuningFor } from '@metro/sim/game/content/policeTuning';
 import type { CitySim } from '@metro/sim/game/citySim';
@@ -119,7 +120,7 @@ describe('braking for bends', () => {
   });
 });
 
-describe('no cop ever gets more engine or grip than its car has', () => {
+describe('a cop near the player or in their view has no more engine or grip than its car', () => {
   const sim = new Simulation({ level: getLevel('midtown'), catalog: GAME_CONTENT, vehicleId: 'kestrel_gt' });
   const cops = sim.ecs.query(PoliceBrainComponent, SteeringComponent);
   // One chase in parts, each going on where the last one ended, or it takes nearly as long as one test may.
@@ -129,7 +130,14 @@ describe('no cop ever gets more engine or grip than its car has', () => {
       sim.step(1 / 60);
       for (const id of cops) {
         const { engineBoost, gripBoost, throttleScale } = sim.ecs.requireComponent(id, SteeringComponent);
-        expect([engineBoost, gripBoost, throttleScale]).toEqual([1, 1, 1]);
+        expect(throttleScale).toBe(1);
+        if (engineBoost === 1 && gripBoost === 1) continue;
+        // More only far off, unseen, and while the police know where the player is.
+        const { x, z } = sim.ecs.requireComponent(id, KinematicBodyComponent).body.position;
+        const { police: most } = difficultyLevel(sim.missions.difficulty).help;
+        expect(Math.hypot(x - sim.vehicle.position.x, z - sim.vehicle.position.z)).toBeGreaterThan(most.fromM - 2);
+        expect(engineBoost).toBeLessThanOrEqual(1 + most.engine);
+        expect(gripBoost).toBeLessThanOrEqual(1 + most.grip);
       }
     }
   });

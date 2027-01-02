@@ -14,7 +14,7 @@
 import { createRng } from '@metro/content';
 import type { EntityId } from '@metro/shared';
 import { collectObstacles } from '@metro/sim/ecs/aiSystems';
-import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent } from '@metro/sim/ecs/components';
+import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent, SteeringComponent } from '@metro/sim/ecs/components';
 import { carsTouch } from '@metro/sim/ecs/traffic/wayPast';
 import { isInCarsWay } from '@metro/sim/engine/posts';
 import type { DifficultyTier } from '@metro/sim/game/missions';
@@ -89,6 +89,8 @@ class CopDriving {
   public readonly hits = { cop: 0, car: 0, touch: 0, post: 0, wall: 0, player: 0 };
   public km = 0;
   public copSteps = 0;
+  /** Steps in which a cop far behind had more from its car. */
+  public helped = 0;
   public standing = 0;
   public chased = 0;
   public unseen = 0;
@@ -128,6 +130,7 @@ class CopDriving {
       this.copSteps++;
       this.km += (ms * DT) / 1000;
       if (ms < STANDS_MS && !p.holding) this.standing++;
+      if (ecs.requireComponent(id, SteeringComponent).engineBoost > 1) this.helped++;
       const me = box(own);
       const nearPlayer = carsTouch(me, player, 0.4);
       this.cuts.look(id, p, me, player);
@@ -248,13 +251,13 @@ for (let i = 0; i < Number(seconds) * 60; i++) {
 }
 
 costs.sort((a, b) => a - b);
-const { hits, km, copSteps, standing, chased, unseen } = counted;
+const { hits, km, copSteps, standing, chased, unseen, helped } = counted;
 const perKm = (n: number): number => Number((n / Math.max(0.001, km)).toFixed(2));
 const percent = (n: number, of: number): number => Number(((100 * n) / Math.max(1, of)).toFixed(1));
 console.log(JSON.stringify({
   level: levelId, scene, tier, seed: Number(seed), numbers,
   hitsPerKm: Object.fromEntries(Object.entries(hits).map(([what, n]) => [what, perKm(n)])),
-  standingPct: percent(standing, copSteps), unseenPct: percent(unseen, chased), copKm: Number(km.toFixed(1)), copMs: Number(((km * 1000) / Math.max(DT, copSteps * DT)).toFixed(1)),
+  standingPct: percent(standing, copSteps), helpedPct: percent(helped, copSteps), unseenPct: percent(unseen, chased), copKm: Number(km.toFixed(1)), copMs: Number(((km * 1000) / Math.max(DT, copSteps * DT)).toFixed(1)),
   chasedSec: Math.round(chased * DT), gotAwayAtSec: counted.gotAwayAtSec, cutOff: counted.cuts.count, handOvers: counted.handOvers,
   playerKm: Number(playerKm.toFixed(2)), playerStandingPct: percent(playerStood, Number(seconds) * 60), pinned,
   policeMs: { average: Number((costs.reduce((a, b) => a + b, 0) / costs.length).toFixed(3)), worst1Pct: Number(costs[Math.floor(costs.length * 0.99)].toFixed(3)) },

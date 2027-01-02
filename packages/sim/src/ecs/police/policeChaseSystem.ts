@@ -16,6 +16,7 @@ import { Pursue } from './behaviors/pursue';
 import { Ram } from './behaviors/ram';
 import { SearchAround } from './behaviors/searchAround';
 import { TeamPlace } from './behaviors/teamPlace';
+import { copHelp } from './copHelp';
 import type { PoliceDriving } from './policeDriving';
 import { LEVEL_APART_M, type PoliceState, reserveUnit } from './policeState';
 import { YardExit } from './yardExit';
@@ -82,9 +83,14 @@ export class PoliceChaseSystem extends System {
       const p = world.requireComponent(id, PoliceBrainComponent);
       // Behind the line of an escape, out of action, or parked across the street with the lights going.
       if ((waiting && i < escapeCops) || p.wrecked || p.roadblock) world.requireComponent(id, SteeringComponent).stop();
-      else if (p.chasing) driveBy(this.chase, this.turnOf(world, city, id, i, p, ctx));
+      else if (p.chasing) this.chaseOn(this.turnOf(world, city, id, i, p, ctx));
       else if (!immune && p.searchTimer > 0 && p.heatTimer <= 0) driveBy(this.afterwards, this.turnOf(world, city, id, i, p, ctx));
     }
+  }
+
+  private chaseOn(cop: CopTurn): void {
+    driveBy(this.chase, cop);
+    cop.steer.setHelp(cop.help);
   }
 
   private turnOf(world: ECSWorld, city: CitySim, id: EntityId, index: number, brain: PoliceBrainComponent, { dt, elapsedTime }: SystemContext): CopTurn {
@@ -94,6 +100,7 @@ export class PoliceChaseSystem extends System {
     const { body } = kin;
     const sameLevel = Math.abs(player.y - body.position.y) <= LEVEL_APART_M;
     const toPlayerM = flatLength(player.x - body.position.x, player.z - body.position.z);
+    const help = copHelp(city, s, brain, body.position);
     const baseMs = s.tuning.chase.speedMs * (reserveUnit(s, brain)?.speedFactor ?? 1);
     return {
       world,
@@ -109,7 +116,8 @@ export class PoliceChaseSystem extends System {
       toPlayerM,
       straight: brain.chasing && sameLevel && toPlayerM < s.tuning.bust.brakeFromM && driving.straightThere(city, brain, body.position, player, dt),
       baseMs,
-      chaseMs: baseMs * atHeat(s.tuning.chase.heatFactor, s.heatLevel) * (kin.vehicle?.pull.topSpeed ?? 1),
+      chaseMs: baseMs * atHeat(s.tuning.chase.heatFactor, s.heatLevel) * (kin.vehicle?.pull.topSpeed ?? 1) * help.topSpeed,
+      help,
       roomM: Infinity,
       dt,
       elapsedTime,
