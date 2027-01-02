@@ -2,6 +2,7 @@ import { ReactNode, useEffect, useRef, useState } from 'react';
 import { mat4, quat } from '@metro/sim/engine/math';
 import { createBoxMesh } from '../engine/mesh';
 import { GPUMesh, RenderItem, WebGL2Renderer } from '../engine/renderer';
+import type { SplinePoint } from '@metro/sim/engine/spline';
 import { Camera } from '@metro/sim/engine/scene';
 import { createProceduralTextures } from '../engine/textures';
 import type { CityBake } from '@metro/sim/game/cityBake';
@@ -45,6 +46,8 @@ export interface PreviewSelection {
 
 export interface Preview3DProps {
   bake: CityBake | null;
+  /** Ways across open ground, drawn as bands over it: the game never shows them. */
+  shortcuts: ReadonlyArray<readonly SplinePoint[]>;
   themeId: string;
   outlines: readonly EntityOutline[];
   selection: PreviewSelection | null;
@@ -99,6 +102,7 @@ const COLORS: Record<GizmoPart, [number, number, number]> = {
  */
 export function Preview3D({
   bake,
+  shortcuts,
   themeId,
   outlines,
   selection,
@@ -274,6 +278,7 @@ export function Preview3D({
       s.renderer.renderFrame(cam, items, c.batches);
       const over = outlines[hovered ?? -1];
       const marks = [
+        ...shortcutItems(s, shortcuts),
         ...(over && !picked.some((o) => o.index === over.index) ? edgeItems(s, [over], view.distance, HOVER_COLOR) : []),
         ...edgeItems(s, picked, view.distance, PICKED_COLOR),
         ...(gizmo && !carrying ? gizmoItems(s, gizmo, activePart) : []),
@@ -300,7 +305,7 @@ export function Preview3D({
           : '';
       }
     });
-  }, [view, size, built, gizmo?.center.x, gizmo?.center.z, gizmo?.size, gizmo?.canRotate, picked, hovered, outlines, carrying, bar !== null, activePart, flyThroughPath]);
+  }, [view, size, built, gizmo?.center.x, gizmo?.center.z, gizmo?.size, gizmo?.canRotate, picked, hovered, outlines, shortcuts, carrying, bar !== null, activePart, flyThroughPath]);
 
   /** Pointer position as a ray, and in viewport pixels. */
   const pointer = (e: { clientX: number; clientY: number }) => {
@@ -484,6 +489,27 @@ function edgeItems(s: Scene, outlines: readonly EntityOutline[], cameraDistance:
     }
   }
   return items;
+}
+
+/** Off the ground, so that it shows. */
+const SHORTCUT_LIFT_M = 0.25;
+const SHORTCUT_TINT: [number, number, number, number] = [0.85, 0.5, 0.15, 1];
+
+/** Each piece of a shortcut's curve as a flat box of its width. */
+function shortcutItems(s: Scene, shortcuts: ReadonlyArray<readonly SplinePoint[]>): RenderItem[] {
+  return shortcuts.flatMap((curve) =>
+    curve.slice(1).map((b, i) => {
+      const a = curve[i];
+      const len = Math.hypot(b.x - a.x, b.z - a.z);
+      const widthM = (a.widthM + b.widthM) / 2;
+      const middle = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 + SHORTCUT_LIFT_M, z: (a.z + b.z) / 2 };
+      const worldMatrix = mat4.create();
+      const turn = quat.identity();
+      quat.fromEulerYXZ(turn, Math.atan2(-(b.z - a.z), b.x - a.x), 0, 0);
+      mat4.fromPositionQuatScale(worldMatrix, middle, turn, { x: len, y: 0.05, z: widthM });
+      return { mesh: s.box, texture: s.white, worldMatrix, tint: SHORTCUT_TINT, boundingCenter: middle, boundingScale: len + widthM };
+    }),
+  );
 }
 
 /** The gizmo as boxes: two arrows, a ring of segments, and a centre block. */

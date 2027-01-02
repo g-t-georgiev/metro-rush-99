@@ -41,6 +41,7 @@ import { isSignalized, type SignalPlan } from './trafficRules';
 import { markTrafficDirections } from './oneWay';
 import { markDoubleTurns, markMetLanes } from './turnLanes';
 import { hexToRgb } from './vehicles';
+import { layShortcuts, type Shortcut } from './shortcuts';
 import { DECK_OPEN_FROM_M, type DeckWall } from './deckWalls';
 import { DeckWedge, WedgeIndex } from './deckWedges';
 import { roundDeckBends } from './deckBends';
@@ -252,6 +253,8 @@ export interface CityBake {
   avenuesX: number[];
   streetsZ: number[];
   roadGraph: CityRoadGraph;
+  /** Ways across open ground for racers and chasing cops, apart from the roads. */
+  shortcuts: Shortcut[];
   /** The roads laid from level paths on the ground: drawn as their own strips, and road surface wherever they run. */
   pathEdges: CityRoadEdge[];
   /** Roads up on decks (freeways and their ramps): drawn as raised slabs, driven on through their colliders. */
@@ -1025,6 +1028,7 @@ export function* bakeLevelSteps(level: Level, catalog: ContentCatalog): Steps<Ci
   const walls = yield* PackedWalls.steps(baseColliders, new Set(drawbridgeColliders ? partsOf(drawbridgeColliders) : []), WALL_CELL_M, 'streets', 0.95);
   const lawns = grassAreas.flatMap((r) => splitAroundRoads(r, avenuesX, streetsZ, ROAD_HALF_WIDTH_M));
   const loop = transit as TransitLoop | null;
+  const shortcuts = layShortcuts({ nodes, edges }, level.roads.shortcuts ?? []).filter((s) => s !== null);
 
   return {
     levelId: level.id,
@@ -1046,6 +1050,7 @@ export function* bakeLevelSteps(level: Level, catalog: ContentCatalog): Steps<Ci
       stopLines: lines,
       approaches,
     },
+    shortcuts,
     pathEdges,
     deckEdges,
     deckPads: decks.pads,

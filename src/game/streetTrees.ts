@@ -1,6 +1,7 @@
 import type { StaticBoxCollider, SurfaceType } from '@metro/sim/engine/physics';
 import { BoxGrid } from '@metro/sim/game/boxGrid';
 import type { CityBake } from '@metro/sim/game/cityBake';
+import { onShortcut } from '@metro/sim/game/shortcuts';
 import { RaisedRoadIndex } from './raisedRoads';
 
 /** A palm or a round tree on the sidewalk (visual only). */
@@ -21,6 +22,8 @@ export const crownRadius = (t: Pick<StreetTree, 'palm' | 'scale'>): number => (t
 
 /** Trees keep this far off a wall. */
 const WALL_PAD_M = 1.3;
+/** A trunk keeps this far off a way across open ground. */
+const TRUNK_M = 0.5;
 /** None within this distance of a street's ends. */
 const END_CLEAR_M = 18;
 
@@ -46,7 +49,7 @@ export const wallGrid = (bake: CityBake): BoxGrid =>
 
 /**
  * Trees along one side of every street with a sidewalk: none on a road, in
- * water, by a wall, or with any of its leaves under or in a raised road,
+ * water, by a wall, on a shortcut, or with any of its leaves under or in a raised road,
  * however high that is.
  */
 export function placeStreetTrees(
@@ -76,7 +79,7 @@ export function placeStreetTrees(
       if (surface === 'asphalt' || surface === 'water' || inBox(walls, x, z, WALL_PAD_M)) continue;
       const seed = Math.abs(Math.round(x * 3.1 + z * 5.7));
       const tree = { x, z, yaw: (seed % 6) * 1.05, scale: 0.88 + (seed % 5) * 0.07, palm: palmCity && seed % 5 !== 0, seed };
-      if (raised.lowestOver(x, z, crownRadius(tree)) === null) trees.push(tree);
+      if (!onShortcut(bake.shortcuts, x, z, TRUNK_M) && raised.lowestOver(x, z, crownRadius(tree)) === null) trees.push(tree);
     }
   });
   return trees;

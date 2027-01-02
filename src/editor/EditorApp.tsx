@@ -77,6 +77,10 @@ import {
   setPathPointHeight,
   snapPathPoint,
 } from './pathEdits';
+import { DOUBLE_CLICK_MS, drawHandles, HANDLE_PX, handleAt, strokePath } from './planHandles';
+import { addShortcut, curveOf, removeShortcut, shortcutList } from './shortcutEdits';
+import { ShortcutPanel } from './ShortcutPanel';
+import { type ShortcutDesk, shortcutTool } from './shortcutTool';
 import { PlanView, worldToScreen } from './viewport';
 import { probeDevSave, saveToRepo } from './devSave';
 import { Preview3D, PreviewSelection } from './Preview3D';
@@ -151,6 +155,8 @@ export function EditorApp() {
   const [showKeys, setShowKeys] = useState(false);
   /** The road at any angle picked with the roads-at-any-angle tool. */
   const [selectedPath, setSelectedPath] = useState<number | null>(null);
+  const [selectedShortcut, setSelectedShortcut] = useState<number | null>(null);
+  const shortcutHeld = useRef<ShortcutDesk['held']>({ click: null, drag: null });
   /** Points of a road or outline being drawn, in order, with the tool drawing them (another tool drops them). */
   const [drafted, setDrafted] = useState<{ tool: ToolName; points: Array<[number, number]> } | null>(null);
   const draft = drafted && drafted.tool === toolName ? drafted.points : null;
@@ -195,6 +201,7 @@ export function EditorApp() {
     setPending(null);
     setCarry(null);
     setSelectedPath(null);
+    setSelectedShortcut(null);
     setLightsAt(null);
     setDraft(null);
     const level = next.parseErrors ? null : openLevelData(next.data, next.source).level;
@@ -258,6 +265,7 @@ export function EditorApp() {
   const letGo = () => {
     grab.current = null;
     pointDrag.current = null;
+    shortcutHeld.current.drag = null;
     setPending(null);
     setBox(null);
     if (carry) setPicked(carry.before);
@@ -380,6 +388,10 @@ export function EditorApp() {
         setSelectedPath(pathList(r.doc).length - 1);
         setSelected(null);
       }
+    } else if (toolName === 'shortcut') {
+      const r = addShortcut(doc, pts);
+      commit(r);
+      if (r.ok) setSelectedShortcut(shortcutList(r.doc).length - 1);
     } else if (toolName === 'area') {
       const r = addArea(doc, areaKind, pts, channelWidth);
       commit(r);
@@ -393,7 +405,7 @@ export function EditorApp() {
 
   const endNudge = useRef(() => {});
   endNudge.current = () => {
-    if (pendingNow.current && !carry && !grab.current && !pointDrag.current) drop();
+    if (pendingNow.current && !carry && !grab.current && !pointDrag.current && !shortcutHeld.current.drag) drop();
   };
   const keyHandler = useRef<(e: KeyboardEvent) => void>(() => {});
   keyHandler.current = (e: KeyboardEvent) => {
@@ -407,7 +419,7 @@ export function EditorApp() {
     const target = e.target as HTMLElement | null;
     if (target && /^(INPUT|SELECT|TEXTAREA)$/.test(target.tagName)) return;
     // Nothing else while something is held, but Esc and undo put it back.
-    const held = carry || grab.current || pointDrag.current || box;
+    const held = carry || grab.current || pointDrag.current || shortcutHeld.current.drag || box;
     if (held && !mod) {
       if (e.key === 'Escape') letGo();
       return;
@@ -438,6 +450,18 @@ export function EditorApp() {
       }
       if (e.key === 'Escape') {
         setSelectedPath(null);
+        return;
+      }
+    }
+    if (toolName === 'shortcut' && selectedShortcut !== null && doc) {
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        commit(removeShortcut(doc, selectedShortcut));
+        setSelectedShortcut(null);
+        return;
+      }
+      if (e.key === 'Escape') {
+        setSelectedShortcut(null);
         return;
       }
     }
@@ -572,7 +596,13 @@ export function EditorApp() {
     () => (doc?.entities ?? []).flatMap((e) => (e.kind === 'marker' ? [e.id] : [])),
     [doc],
   );
-  const goTo = (t: { entity?: number; mission?: number }) => {
+  const goTo = (t: { entity?: number; mission?: number; shortcut?: number }) => {
+    if (t.shortcut !== undefined) {
+      setToolName('shortcut');
+      setSelectedShortcut(t.shortcut);
+      setTab('edit');
+      return;
+    }
     if (t.entity !== undefined) {
       setSelected(t.entity);
       setTab('edit');
@@ -583,6 +613,8 @@ export function EditorApp() {
     }
   };
 
+  /** As they are dragged, for the 3D view. */
+  const shortcutCurves = useMemo(() => (live ? shortcutList(live).map((s) => curveOf(opened.bake, s).curve) : []), [live?.roads.shortcuts, opened.bake]);
   const crossings = useMemo(() => (toolName === 'lights' && doc && opened.bake ? lightCrossings(doc, opened.bake) : []), [toolName, doc, opened.bake]);
   const crossing = useMemo(() => lightsAt && crossingAt(crossings, lightsAt.x, lightsAt.z, SAME_CROSSING_M), [crossings, lightsAt]);
   const litRoads = useMemo(() => (crossing ? pointedRoads.filter((w) => crossing.ways[w]) : []), [crossing, pointedRoads]);
@@ -901,6 +933,28 @@ export function EditorApp() {
         },
       };
     }
+    if (toolName === 'shortcut') {
+      return shortcutTool({
+        doc,
+        live: live!,
+        bake: opened.bake,
+        selected: selectedShortcut,
+        select: (index) => {
+          setSelectedShortcut(index);
+          setSelected(null);
+          if (index !== null) setTab('edit');
+        },
+        draft,
+        setDraft,
+        finishDraft,
+        held: shortcutHeld.current,
+        commit,
+        preview: (r) => preview(r, []),
+        drop,
+        letGo,
+        cursor,
+      });
+    }
     if (toolName === 'path' || toolName === 'area') {
       const isPath = toolName === 'path';
       const sp = isPath && selectedPath !== null && pathList(doc)[selectedPath] ? selectedPath : null;
@@ -1058,7 +1112,7 @@ export function EditorApp() {
         }
       },
     };
-  }, [doc, live, pending, carry, box, picked, pickedOutlines, overPicked, gate, turnsItself, toolName, axis, fill, dragRoad, cursor, cells, opened.catalog, opened.bake, outlines, selected, placing, missionIndex, draft, selectedPath, pathStyle, pathHeight, areaKind, channelWidth, checkpointRadius, checkpointAutoOrient, crossings, crossing, litRoads, zoom]);
+  }, [doc, live, pending, carry, box, picked, pickedOutlines, overPicked, gate, turnsItself, toolName, axis, fill, dragRoad, cursor, cells, opened.catalog, opened.bake, outlines, selected, placing, missionIndex, draft, selectedPath, selectedShortcut, pathStyle, pathHeight, areaKind, channelWidth, checkpointRadius, checkpointAutoOrient, crossings, crossing, litRoads, zoom]);
 
 
   const scene = useMemo<PlanScene | null>(() => {
@@ -1337,6 +1391,13 @@ export function EditorApp() {
                   </span>
                 </div>
               )}
+              {toolName === 'shortcut' && (
+                <p className="bg-slate-950/90 border border-slate-700 px-2 py-1 text-xs text-slate-500 max-w-[42rem]" data-testid="shortcut-options">
+                  {draft
+                    ? 'Click to add points, the last one on a road; double-click, Enter or right-click to finish; Backspace undoes a point, Esc cancels'
+                    : 'Click a road at ground level to start a shortcut across open ground, click one to edit its points (drag, right-click to remove, drag a middle dot to add)'}
+                </p>
+              )}
               {toolName === 'area' && (
                 <div className="flex flex-wrap items-center gap-2 bg-slate-950/90 border border-slate-700 px-2 py-1 text-xs text-slate-300 max-w-[42rem]" data-testid="area-options">
                   {AREA_KINDS.map(([k, label]) => (
@@ -1461,6 +1522,7 @@ export function EditorApp() {
               <Preview3D
                 bake={opened.bake}
                 themeId={themeId}
+                shortcuts={shortcutCurves}
                 outlines={toolName === 'lights' ? NO_OUTLINES : outlines}
                 selection={toolName === 'lights' ? null : previewSelection}
                 fitKey={fitKey}
@@ -1649,6 +1711,10 @@ export function EditorApp() {
               </section>
             );
           })()}
+
+          {tab === 'edit' && doc && toolName === 'shortcut' && selectedShortcut !== null && shortcutList(doc)[selectedShortcut] && (
+            <ShortcutPanel doc={doc} bake={opened.bake} index={selectedShortcut} onCommit={commit} onDelete={() => setSelectedShortcut(null)} />
+          )}
 
           {tab === 'edit' && doc && toolName === 'lights' && crossing && <SignalPanel key={`${lightsAt!.x},${lightsAt!.z}`} doc={doc} crossing={crossing} onCommit={commit} onLit={setLitRoads} />}
 
@@ -1961,7 +2027,7 @@ export function EditorApp() {
   );
 }
 
-type ToolName = 'pan' | 'select' | 'place' | 'road' | 'path' | 'area' | 'paint' | 'checkpoint' | 'lights';
+type ToolName = 'pan' | 'select' | 'place' | 'road' | 'path' | 'area' | 'paint' | 'checkpoint' | 'lights' | 'shortcut';
 type SideTab = 'edit' | 'missions' | 'population' | 'level' | 'rig' | 'surface' | 'profile';
 const SIDE_TABS: Array<[SideTab, string]> = [
   ['edit', 'Entities'],
@@ -1979,20 +2045,19 @@ const TOOLS: Array<[ToolName, string, string]> = [
   ['select', 'Select', 's'],
   ['road', 'Grid', 'r'],
   ['path', 'Roads', 'p'],
+  ['shortcut', 'Shortcuts', 'k'],
   ['area', 'Areas', 'a'],
   ['paint', 'Blocks', 'b'],
   ['checkpoint', 'Checkpoints', 'c'],
   ['lights', 'Lights', 'l'],
 ];
-const TOOL_KEYS: Record<string, ToolName> = { v: 'pan', escape: 'select', s: 'select', r: 'road', p: 'path', a: 'area', b: 'paint', c: 'checkpoint', l: 'lights' };
+const TOOL_KEYS: Record<string, ToolName> = { v: 'pan', escape: 'select', s: 'select', r: 'road', p: 'path', k: 'shortcut', a: 'area', b: 'paint', c: 'checkpoint', l: 'lights' };
 /** A click this near a crossing's middle means it, m or on a zoomed-out plan px. */
 const CROSSING_REACH_M = 30;
 const CROSSING_REACH_PX = 14;
 /** After an edit the crossing picked is the one still in its place. */
 const SAME_CROSSING_M = 2;
 const NO_OUTLINES: [] = [];
-/** Two clicks on one spot within this long finish a road or outline. */
-const DOUBLE_CLICK_MS = 400;
 const AREA_KINDS: Array<[AreaKind, string]> = [
   ['water', 'Water'],
   ['channel', 'River'],
@@ -2008,8 +2073,6 @@ const PATH_KINDS: Array<[PathStyle['kind'], string]> = [
 ];
 /** The palette item that places a marker rather than a structure. */
 const MARKER_ITEM = '__marker';
-/** Rotate handle size and distance beyond the outline, in screen pixels. */
-const HANDLE_PX = 9;
 const HANDLE_GAP_PX = 22;
 /** The gate's arrow reaches this far past its ring. */
 const GATE_GAP_PX = 34;
@@ -2201,70 +2264,6 @@ function strokeCell(ctx: CanvasRenderingContext2D, view: PlanView, c: { x0: numb
   const a = worldToScreen(view, c.x0, c.z0);
   const b = worldToScreen(view, c.x1, c.z1);
   ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
-}
-
-/** Which point handle (or side middle, `mid`) is under (x, z), within a few pixels. */
-function handleAt(h: { corners: Array<[number, number]>; mids: Array<[number, number]> }, w: { x: number; z: number }, pxPerM: number): { k: number; mid: boolean } | null {
-  const r = HANDLE_PX / pxPerM;
-  const k = h.corners.findIndex(([x, z]) => Math.hypot(x - w.x, z - w.z) <= r);
-  if (k >= 0) return { k, mid: false };
-  const m = h.mids.findIndex(([x, z]) => Math.hypot(x - w.x, z - w.z) <= r * 0.8);
-  return m >= 0 ? { k: m, mid: true } : null;
-}
-
-/** Square handles on the points, small round ones on each side's middle; a raised point shows its height. */
-function drawHandles(
-  ctx: CanvasRenderingContext2D,
-  view: PlanView,
-  h: { corners: Array<[number, number]>; mids: Array<[number, number]> },
-  heights?: number[],
-): void {
-  ctx.lineWidth = 1.5;
-  for (const [x, z] of h.mids) {
-    const c = worldToScreen(view, x, z);
-    ctx.fillStyle = 'rgba(15,23,42,0.85)';
-    ctx.strokeStyle = '#f59e0b';
-    ctx.beginPath();
-    ctx.arc(c.x, c.y, HANDLE_PX * 0.45, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-  }
-  ctx.font = '700 11px "JetBrains Mono", monospace';
-  h.corners.forEach(([x, z], i) => {
-    const c = worldToScreen(view, x, z);
-    const s = HANDLE_PX * 0.7;
-    ctx.fillStyle = '#f59e0b';
-    ctx.strokeStyle = '#0f172a';
-    ctx.fillRect(c.x - s, c.y - s, s * 2, s * 2);
-    ctx.strokeRect(c.x - s, c.y - s, s * 2, s * 2);
-    const y = heights?.[i] ?? 0;
-    if (y > 0) {
-      ctx.fillStyle = '#fde68a';
-      ctx.fillText(`${y} m`, c.x + s + 3, c.y - s);
-    }
-  });
-}
-
-/** A road's band along its points, in screen pixels. */
-function strokePath(ctx: CanvasRenderingContext2D, view: PlanView, p: { points: ReadonlyArray<readonly number[]>; widthM?: number }, color: string, alpha = 0.35): void {
-  if (p.points.length < 2) return;
-  ctx.save();
-  ctx.beginPath();
-  p.points.forEach((q, i) => {
-    const c = worldToScreen(view, q[0], q[1]);
-    if (i === 0) ctx.moveTo(c.x, c.y);
-    else ctx.lineTo(c.x, c.y);
-  });
-  ctx.lineJoin = 'round';
-  ctx.lineCap = 'round';
-  ctx.globalAlpha = alpha;
-  ctx.strokeStyle = color;
-  ctx.lineWidth = Math.max(3, (p.widthM ?? 20) * view.pxPerM);
-  ctx.stroke();
-  ctx.globalAlpha = 1;
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-  ctx.restore();
 }
 
 function fillOutline(ctx: CanvasRenderingContext2D, view: PlanView, pts: ReadonlyArray<readonly [number, number]>, color: string, alpha: number, closed: boolean): void {

@@ -29,6 +29,7 @@ const GROUPS: Array<[string, Array<[string, string]>]> = [
       ['V', 'Pan'],
       ['R', 'Grid: straight roads'],
       ['P', 'Roads at any angle'],
+      ['K', 'Shortcuts for racers and police'],
       ['A', 'Areas: water, parks'],
       ['B', 'Blocks'],
       ['C', 'Checkpoints'],
