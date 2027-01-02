@@ -8,6 +8,7 @@ import { CityBake, CityRoadGraph, groundHeightAt, onGroundRoad, isWaterAt, surfa
 import { drawbridgeAngleRad, drawbridgeOpenRatio, poseDrawbridgeColliders } from './drawbridge';
 import type { RespawnPose, RiverLayout } from './river';
 import { CITY_STORE } from './content/cityStore';
+import type { Shortcut } from './shortcuts';
 import { computeStreamingLookahead, HierarchicalSectorGrid } from './worldStreaming';
 
 /**
@@ -32,6 +33,8 @@ export interface CitySim {
   /** Cones for events with a slalom. */
   cones: SlalomCones;
   roadGraph: CityRoadGraph;
+  /** Ways across open ground; ask `roadsFor`, which knows who may use them. */
+  shortcuts: readonly Shortcut[];
   /** Hierarchical fine/coarse streaming grid built on demand from the bake. */
   getStreamingGrid: () => HierarchicalSectorGrid;
   /** Checks that static colliders along the velocity/road lookahead path are spatially indexed. */
@@ -128,6 +131,7 @@ export function createCitySim(bake: CityBake): CitySim {
     roadBarriers,
     cones,
     roadGraph: bake.roadGraph,
+    shortcuts: bake.shortcuts,
     getStreamingGrid,
     verifyPathCollisionReady(position: Readonly<Vec3>, velocity: Readonly<Vec3>, forward: Readonly<Vec3>): boolean {
       const grid = getStreamingGrid();

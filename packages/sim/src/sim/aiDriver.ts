@@ -1,4 +1,5 @@
 import { clamp, vec3, Vec3 } from '../engine/math';
+import { isPost } from '../engine/posts';
 import { raycastWorld, RaycastVehicle, type SpatialHashGrid, StaticCollider } from '../engine/physics';
 
 /*
@@ -70,6 +71,11 @@ function lineYaw(v: RaycastVehicle, dx: number, dz: number, dist: number): numbe
   const speed = Math.hypot(vx, vz);
   if (speed < 1) return 0;
   return (2 * (vz * dx - vx * dz)) / (dist * dist);
+}
+
+/** The same for a car driven in the head, going (vx, vz). */
+export function circleYaw(vx: number, vz: number, dx: number, dz: number): number {
+  return vx * vx + vz * vz < 1 ? 0 : (2 * (vz * dx - vx * dz)) / (dx * dx + dz * dz);
 }
 
 /** The fastest a driver goes who is `err` radians off a target `dist` metres away. */
@@ -199,13 +205,8 @@ export function avoidObstacle(out: AiDriveInputs, distance: number, speed: numbe
   }
 }
 
-/** Posts and poles are no thicker than this, half of it, m; anything more is a wall. */
-const POST_HALF_M = 0.6;
-
-/** Whether something solid is a lamp post, a traffic light or the like. */
-export function isPost(c: Readonly<StaticCollider>): boolean {
-  return c.kind === 'box' && Math.max(c.max.x - c.min.x, c.max.z - c.min.z) / 2 <= POST_HALF_M;
-}
+/** On a way known to be free the eyes still see this far at least, m. */
+const CLOSE_M = 1.5;
 
 /** Probes across the nose: corners, mid-quarters, and center so narrow poles cannot slip between rays. */
 const PROBE_SIDES = [-1, -0.5, 0, 0.5, 1] as const;
@@ -229,9 +230,10 @@ export class AiLookAhead {
     targetZ: number,
     out: AiDriveInputs,
     postsClear = false,
+    withinSec = Infinity,
   ): void {
     const speed = Math.max(0, v.forwardSpeedMs);
-    const reach = 5 + speed * 0.9;
+    const reach = withinSec === Infinity ? 5 + speed * 0.9 : Math.min(5 + speed * 0.9, CLOSE_M + speed * withinSec);
     const heading = vehicleHeading(v);
     const fx = -Math.sin(heading);
     const fz = -Math.cos(heading);

@@ -35,11 +35,12 @@ export class TeamDesk {
     f.speedMs = speed;
 
     // Everyone keeps their job until they fall away: the nearest cop changes all the time while they jostle for places.
-    // Whoever still comes toward the player joins them once they are past.
-    const near = s.chaseCandidates.filter((c) => c.dist < s.tuning.team.rangeM && world.requireComponent(c.id, PoliceBrainComponent).front === 'none').sort((a, b) => a.dist - b.dist);
-    const stays = (id: number): boolean => s.chaseCandidates.some((c) => c.id === id && c.dist < s.tuning.team.rangeM * KEEPS_PLACE);
+    // Whoever still comes toward the player, or cuts them off, joins them once they are past.
+    const near = s.chaseCandidates.filter((c) => c.dist < s.tuning.team.rangeM && isFree(world.requireComponent(c.id, PoliceBrainComponent))).sort((a, b) => a.dist - b.dist);
+    const stays = (id: number): boolean => s.chaseCandidates.some((c) => c.id === id && c.dist < s.tuning.team.rangeM * KEEPS_PLACE) && world.requireComponent(id, PoliceBrainComponent).outSec <= 0;
     this.letSpecialsIn(world, near);
-    if (!stays(s.tail)) s.tail = near.find((c) => c.id !== s.boxers[0] && c.id !== s.boxers[1])?.id ?? -1;
+    // With nobody in reserve one from the side drops back: somebody has to follow.
+    if (!stays(s.tail)) s.tail = (near.find((c) => c.id !== s.boxers[0] && c.id !== s.boxers[1]) ?? near[0])?.id ?? -1;
     for (const k of [0, 1] as const) if (s.boxers[k] === s.tail || !stays(s.boxers[k])) s.boxers[k] = -1;
     for (const { id } of near) {
       if (id === s.tail || id === s.boxers[0] || id === s.boxers[1]) continue;
@@ -102,6 +103,11 @@ export class TeamDesk {
       if (!taken(s.boxers[k])) s.boxers[k] = id;
     }
   }
+}
+
+/** One who comes at the player from the front, or stands in their way, has something else to do, and one who was stuck is given nothing for now. */
+function isFree({ front, cutNode, outSec }: Readonly<PoliceBrainComponent>): boolean {
+  return front === 'none' && cutNode < 0 && outSec <= 0;
 }
 
 /** Whether a cop has a place of its own round the player. */

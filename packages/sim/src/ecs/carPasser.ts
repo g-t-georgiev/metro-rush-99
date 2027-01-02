@@ -6,6 +6,7 @@ import { planPass } from '../game/passTraffic';
 import { lineOfSightClear } from '../game/roadRoute';
 import type { TrafficObstacle } from '../game/trafficRules';
 import { crossesWater, DEFAULT_RIDE_M, SAME_ROAD_M, staysOnLevel } from './aiSystems';
+import { addPostsNear } from './driving/surroundings';
 
 /** Half the width a car needs to drive straight at something: the car plus a little room. */
 const CAR_HALF_LANE_M = 1.6;
@@ -18,8 +19,7 @@ const PASS_GAP_M = 2;
 const PASS_CREEP_MS = 2;
 /** Dropping back from a car it touches, it goes at this share of that one's pace. */
 const DROP_BACK = 0.8;
-/** Posts up to this thick, and this far ahead at most, m: beyond that there is time to see. */
-const POST_HALF_M = 0.6;
+/** It minds posts this far ahead at most, m: beyond that there is time to see. */
 const POST_LOOK_M = 12;
 
 /** Where to steer to get past the cars ahead, how far that is to the side, and how fast to go at most. */
@@ -94,13 +94,7 @@ export class CarPasser {
     const all = this.inWay;
     all.length = 0;
     for (const o of others) all.push(o);
-    for (const c of city.spatialGrid.near(x, z, POST_LOOK_M, this.nearby)) {
-      if (c.kind !== 'box' || c.max.y < y || c.min.y > y + 1) continue;
-      const halfX = (c.max.x - c.min.x) / 2;
-      const halfZ = (c.max.z - c.min.z) / 2;
-      if (halfX > POST_HALF_M || halfZ > POST_HALF_M) continue;
-      all.push({ x: c.min.x + halfX, y, z: c.min.z + halfZ, headingRad: 0, speedMs: 0, halfWidth: halfX, halfLength: halfZ });
-    }
+    addPostsNear(city, x, y, z, POST_LOOK_M, all);
     return all;
   }
 }

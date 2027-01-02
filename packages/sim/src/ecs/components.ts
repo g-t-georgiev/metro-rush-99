@@ -1,3 +1,4 @@
+import type { Contact } from './driving/wayChooser';
 import { PEOPLE_TUNING } from '../game/content/peopleTuning';
 import type { RoutePoint } from '../game/roadRoute';
 import type { CarClass, DriverMood, RacerCharacter, TrafficProfile } from '@metro/content';
@@ -16,6 +17,7 @@ import { USUAL_MOOD } from '../game/content/driverMoods';
 import { DEFAULT_TRAFFIC_PROFILE } from '../game/content/trafficProfiles';
 import { createHonkState, HonkState } from '../game/honkRules';
 import type { GateProgress } from '../game/raceGates';
+import type { Help } from '../game/help';
 import type { RivalRank } from '../game/raceSetup';
 import { VehicleArchetypeId } from '../game/vehicles';
 import type { StandoffDriver } from './rivals/standoff';
@@ -161,14 +163,17 @@ export class SteeringComponent extends Component {
   public steeringMode: AiSteeringMode = 'physics';
   /** Throttle/shift modulation scalar (<= 1.0 when visible; up to 1.08 in slipstream draft). */
   public throttleScale = 1;
-  /** Out-of-sight rubber-banding engine boost (strictly 1.0 while visible to player). */
+  /** Times its car's engine power and grip (`game/help.ts`): more than 1 only far behind, where the player cannot see it. */
   public engineBoost = 1;
-  /** Out-of-sight rubber-banding lateral grip boost (strictly 1.0 while visible to player). */
   public gripBoost = 1;
   /** The turn it signals; set after `seek`, which clears it. */
   public signal: TurnSignal = 0;
-  /** The way there was driven in its head already and touches no lamp post (`PostWatch`): the driver's eyes need not steer round those. */
+  /** The way there was driven in its head already and touches no lamp post (`PoliceWays`): the driver's eyes need not steer round those. */
   public postsClear = false;
+  /** That way is free of walls too: the eyes only see what is nearer than this, s, in case it does not go as planned; set after `seek`, which clears it. */
+  public eyesSec = Infinity;
+  /** What it does about the player's car on its way (`WayChooser`); set after `seek`, which clears it. */
+  public contact: Contact = 'ignore';
   /** Handbrake on once it is nearly at a stop, so that it does not roll on; set after `seek`, which clears it. */
   public hold = false;
   /** While it reverses: tail to the target, to back out of a narrow place, not its nose; set after `seek`, which clears it. */
@@ -187,6 +192,8 @@ export class SteeringComponent extends Component {
     this.hold = false;
     this.tailFirst = false;
     this.postsClear = false;
+    this.eyesSec = Infinity;
+    this.contact = 'ignore';
     this.steeringMode = 'physics';
     this.throttleScale = 1;
     this.engineBoost = 1;
@@ -212,6 +219,12 @@ export class SteeringComponent extends Component {
     this.gripBoost = gripBoost;
   }
 
+  /** After `seek`, which clears it. */
+  public setHelp({ engine, grip }: Readonly<Pick<Help, 'engine' | 'grip'>>): void {
+    this.engineBoost = engine;
+    this.gripBoost = grip;
+  }
+
   /** After `seek`: the road goes on to (x, z) past the target. */
   public then(x: number, z: number): void {
     this.hasNext = true;
@@ -226,6 +239,8 @@ export class SteeringComponent extends Component {
     this.hold = false;
     this.tailFirst = false;
     this.postsClear = false;
+    this.eyesSec = Infinity;
+    this.contact = 'ignore';
     this.steeringMode = 'physics';
     this.throttleScale = 1;
     this.engineBoost = 1;
@@ -412,12 +427,13 @@ export class RoamerBrainComponent extends Component implements RouteDriver, Stan
   public assetReady = true;
   public assetWarmProgress = 1;
   public currentLateralOffsetM = 0;
-  /** What it found when it last looked ahead for a way round who stands (`LineMemory`). */
-  public lookInSteps = -1;
-  public placeM = 0;
-  public placeFreeM = -1;
-  /** It only fits through there this slowly, m/s; 0 is at any speed. */
-  public placeMs = 0;
+  /** What it found when it last looked at the ways open to it (`LineWayMemory`). */
+  public wayInSteps = -1;
+  public waySideM = 0;
+  public wayHoldSec = 0;
+  public wayAside = false;
+  public wayLimitMs = Infinity;
+  public wayClear = true;
   public overtaking = false;
   public drafting = false;
   /** Where it last got anywhere, and how long ago (s): one that is wedged is put back on the road out of sight. */
@@ -458,17 +474,22 @@ export class PoliceBrainComponent extends Component {
   public goingToX = 0;
   public goingToZ = 0;
   public turnSec = 0;
-  /** How far it moves over to pass the cars ahead, m, right of its way. */
-  public passM = 0;
   /** The bend it is coming to (a junction), and how many times too fast it takes that one. */
   public bendNode = -1;
   public bendFactor = 1;
-  /** Where it goes beside its way for the cars on it, m to the right, how far on it aims, how fast at most, and whether it looks out for them at all just now (see CarWatch). */
-  public carSideM = 0;
-  public carAimM = 0;
-  public carLimitMs = Infinity;
+  /** Whether it looks out for other cars at all just now, and for how long, s. */
   public missesCars = false;
   public carsMissedSec = 0;
+  /** The way it chose last (`PoliceWays`): how far beside the one to its goal, m to the right, and how far on it aims, how fast at most, whether it is free, how long it keeps to it, s, and in how many steps it looks again (-1: has not yet). */
+  public waySideM = 0;
+  public wayAimM = 0;
+  public wayLimitMs = Infinity;
+  public wayClear = false;
+  public wayHoldSec = 0;
+  public wayInSteps = -1;
+  /** Where it was going when it last looked. */
+  public wayGoalX = 0;
+  public wayGoalZ = 0;
   /** Seconds until the chase route is planned again. */
   public replanSec = 0;
   /** Seconds until the line of sight to the player is checked again. */
@@ -476,7 +497,19 @@ export class PoliceBrainComponent extends Component {
   /** Whether nothing stood between this cop and the player at the last check. */
   public playerInSight = true;
   /** Its part in the chase, from the control room. */
-  public role: 'patrol' | 'primary' | 'flanker' | 'blocker' = 'patrol';
+  public role: 'patrol' | 'primary' | 'flanker' | 'blocker' | 'interceptor' = 'patrol';
+  /** The junction where it is to cut the player off, -1 for none, where that is, how long it has stood there and for how long the player has not been on the way to it any more, s (InterceptDesk). */
+  public cutNode = -1;
+  public cutX = 0;
+  public cutY = 0;
+  public cutZ = 0;
+  public cutSec = 0;
+  public cutLostSec = 0;
+  /** Where it stood when it last got somewhere and for how long it has not since, s, and for how long more it is given no part in the chase as it was stuck (HandOverDesk). */
+  public stuckX = 0;
+  public stuckZ = 0;
+  public stuckSec = 0;
+  public outSec = 0;
   /** Whether it sees the player, near enough and with no wall between (`playerInSight` is whether it could drive straight at them). */
   public seesPlayer = false;
   /** Where it is looking: first where the player was last seen, then places further and further round it. */
@@ -532,9 +565,14 @@ export class PoliceBrainComponent extends Component {
   public gapPart: 'none' | 'enter' | 'wait' = 'none';
   public gapWay = 0;
   public gapPlace = 0;
+  /** One who waits and was pushed into the mouth, or stands behind such a one, backs off to its place, and stands there. */
+  public gapBacks = false;
   public gapStep = 0;
   /** Off the road, how long it has got nowhere, s (YardExit). */
   public jamSec = 0;
+  /** On patrol: its patience at a junction that does not clear (`wearOutPatience`). */
+  public gridlockSec = 0;
+  public gridlockClearTimer = 0;
   /** Off its patrol route: it goes to the nearest junction before patrolling again. */
   public offRoute = false;
 
@@ -672,12 +710,13 @@ export class RivalBrainComponent extends Component implements GateProgress, Rout
   public laneSlotFraction = 0;
   /** Smoothly blended lateral corridor offset (m) from track centerline. */
   public currentLateralOffsetM = 0;
-  /** What it found when it last looked ahead for a way round who stands (`LineMemory`). */
-  public lookInSteps = -1;
-  public placeM = 0;
-  public placeFreeM = -1;
-  /** It only fits through there this slowly, m/s; 0 is at any speed. */
-  public placeMs = 0;
+  /** What it found when it last looked at the ways open to it (`LineWayMemory`). */
+  public wayInSteps = -1;
+  public waySideM = 0;
+  public wayHoldSec = 0;
+  public wayAside = false;
+  public wayLimitMs = Infinity;
+  public wayClear = true;
   /** Cached sample hint index on the active TrackRibbon. */
   public ribbonSampleHint = -1;
   /** Once finished: how far along the race line it pulls up. */

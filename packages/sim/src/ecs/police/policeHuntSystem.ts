@@ -118,8 +118,9 @@ export class PoliceHuntSystem extends System {
       p.lastKnownY = node ? (node.y ?? 0) + DEFAULT_RIDE_M : this.tip.y;
       p.lastKnownZ = node?.z ?? this.tip.z;
     }
-    const way = this.driving.chaseWaypoint(city, p, kin, p.lastKnownX, p.lastKnownY, p.lastKnownZ, dt);
+    const way = this.driving.chaseWaypoint(city, p, kin, p.lastKnownX, p.lastKnownY, p.lastKnownZ, dt, s.rules.hunt);
     steer.seek(way.x, way.z, Math.min(hunt.speedMs, this.driving.limitMs, this.toMouth(p, x, z)), 3.2, this.driving.grip(kin.vehicle));
+    this.driving.ways.steer(world, city, id, s.step.cops.indexOf(id), p, kin, steer, dt);
   }
 
   /** How fast it may come up to the mouth of a dead end, braking in time to turn in, m/s. */

@@ -1,9 +1,11 @@
 import type { ECSWorld, EntityId } from '@metro/shared';
 import { clamp, flatLength } from '../engine/math';
 import type { CitySim } from '../game/citySim';
+import { drivingRules } from '../game/content/drivingRules';
 import { RACER_TUNING } from '../game/content/racerTuning';
 import type { Steps } from '../engine/steps';
 import type { RoutePoint } from '../game/roadRoute';
+import { roadsFor } from '../game/shortcutRoads';
 import { lateralAt, lineSpeed } from '../sim/lineFollow';
 import { advanceRibbonIndex, projectOntoRibbon, solveSpeedProfileInto, type TrackRibbon, trackRibbonSteps, type TrackSpeedProfile } from '../sim/racingLine';
 import { RoadCorridor } from '../sim/roadCorridor';
@@ -20,6 +22,9 @@ const LINE_LEFT_M = 130;
 const OFF_LINE_M = 9;
 /** Or facing this far away from where it goes (a cosine): in a hairpin the line is round before the car is. */
 const FACING_COS = -0.3;
+/** How far over it goes to close the inside of a bend (0..1), by its aggression. */
+const DEFENDS = 0.65;
+const DEFENDS_BETWEEN = [0.35, 0.85] as const;
 /** It picks its place on the road for what is this long ahead, s, and at least this far, m. */
 const LOOK_SEC = 0.85;
 const LOOK_MIN_M = 22;
@@ -86,7 +91,6 @@ export class StreetPilot {
   private city: CitySim | null = null;
 
   public beginStep(): void {
-    this.pilot.beginStep();
     const { job } = this;
     if (!job) return;
     if (job.ribbon) {
@@ -98,7 +102,7 @@ export class StreetPilot {
   }
 
   /** One step along its line; false where it has none, or is too far off it. */
-  public drive(world: ECSWorld, city: CitySim, id: EntityId, brain: RoamerBrainComponent, kin: KinematicBodyComponent, steer: SteeringComponent, pace: StreetPace, cars: CarsAbout, round: LineOrders['round'], heed: LineOrders['heed'], looksAhead: boolean, dt: number): boolean {
+  public drive(world: ECSWorld, city: CitySim, id: EntityId, brain: RoamerBrainComponent, kin: KinematicBodyComponent, steer: SteeringComponent, pace: StreetPace, cars: CarsAbout, round: LineOrders['round'], heed: LineOrders['heed'], dt: number): boolean {
     const { body } = kin;
     const { x, z } = body.position;
     const line = this.lineFor(city, id, brain, x, z);
@@ -118,13 +122,13 @@ export class StreetPilot {
       offsetM: lateralAt(look, 0, true),
       speedMs: lineSpeed(ribbon, line.profile, at, speedMs),
       limitMs: Infinity,
+      speeds: line.profile.targetSpeeds,
       brakeMs2: pace.brakeMs2,
       cornerMs2: pace.cornerMs2,
-      aggression: pace.aggression,
       racing: racesHard(brain),
+      defends: clamp(pace.aggression * DEFENDS, ...DEFENDS_BETWEEN),
       round,
       heed,
-      looksAhead,
     }, dt);
     return true;
   }
@@ -133,7 +137,8 @@ export class StreetPilot {
   private lineFor(city: CitySim, id: EntityId, brain: RoamerBrainComponent, x: number, z: number): StreetLine | null {
     if (city !== this.city) {
       this.city = city;
-      this.corridor = new RoadCorridor(city, LINE.besideM);
+      const rules = drivingRules('racer');
+      this.corridor = new RoadCorridor(city, rules.besideM, roadsFor(city, rules));
       this.lines.clear();
       this.job = null;
     }
@@ -166,7 +171,7 @@ export class StreetPilot {
       this.lines.delete(id);
       return null;
     }
-    const steps = trackRibbonSteps(points, { stepM: LINE_STEP_M, pointsPerStep: LINE.pointsPerStep, swingM: LINE.swingM, roomAt: (px, pz, tx, tz, half, y) => corridor.roomAt(px, pz, tx, tz, half, y) });
+    const steps = trackRibbonSteps(points, { stepM: LINE_STEP_M, pointsPerStep: LINE.pointsPerStep, swingM: LINE.swingM, roomAt: (px, pz, tx, tz, half, y) => corridor.roomAt(px, pz, tx, tz, half, y), getSurfaceGrip: (px, pz) => corridor.shortcutGrip(px, pz) });
     return { id, route, toIndex: to, legM, steps, ribbon: null, waited: 0 };
   }
 

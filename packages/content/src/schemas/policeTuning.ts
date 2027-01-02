@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { ContentFormat, DIFFICULTY_TIERS } from '../kinds';
 import { header, NonNegative, Positive, Unit } from './common';
-import { Passing } from './passing';
+import { WayRules } from './ways';
 
 /** One entry for each heat of a chase, from heat 1 up; the last one also counts for every heat above it. */
 const perHeat = <T extends z.ZodType>(entry: T) => z.array(entry).min(1);
@@ -123,6 +123,8 @@ const sections = {
       looksPerStep: z.number().int().min(1).max(30).describe('and at this many a step'),
       speedMs: Positive.describe('one drives in at this speed, m/s'),
       waitM: Positive.describe('the others wait this far from a mouth, m'),
+      backM: Positive.describe('one that was pushed this much nearer to it than its place backs off again, m'),
+      backMs: Positive.describe('at this speed, m/s'),
       wayRoundM: Positive.describe('nobody is sent to an end further off by road than this, m'),
       queueM: Positive.describe('each one more behind it this much further, m'),
     })
@@ -171,30 +173,13 @@ const sections = {
       misjudgeBy: Positive.min(1).describe('those it takes this many times too fast'),
     })
     .describe('bends in a chase'),
-  pass: Passing.describe('other cars in the way in a chase'),
-  cars: z
-    .strictObject({
-      lookSec: NonNegative.describe('a chasing cop drives its way this far ahead in its head, s, and minds where other cops, wrecks and traffic will be by then; 0: it does not'),
-      everySteps: z.number().int().min(1).describe('once in so many steps'),
-      roomM: NonNegative.describe('leaves this much room to them, m'),
-      steerSec: NonNegative.describe('its car follows the wheel only after this long, s'),
-      sidesM: z.array(Positive).describe('with one on its way it tries these places to either side, m; with none free it brakes'),
-      changeCost: NonNegative.describe('going over to another place counts as this much per metre against it'),
-      brakeMs2: Positive.describe('it brakes this hard, m/s²'),
-      beyondM: NonNegative.describe('only this far from the player and more, m'),
-      missShare: perHeat(Unit).describe('how many cops do not look, by heat (0..1)'),
-      missSec: Positive.describe('each time for this long, s'),
-    })
-    .describe('looking ahead for other cars in a chase; the player\'s car is not among them'),
-  posts: z
-    .strictObject({
-      lookSec: NonNegative.describe('a chasing cop drives this far ahead in its head, s, to see lamp and signal posts on the way it turns; 0: it does not'),
-      roomM: NonNegative.describe('leaves this much room to them, m'),
-      beyondM: NonNegative.describe('only this far from the player and more, m: nearer, it goes for them whatever stands there'),
-      turnDeg: z.array(Positive).describe('and steers this many degrees to either side of where it wants to go, the first that gets by; with none it brakes'),
-      brakeMs2: Positive.describe('this hard, m/s²'),
-    })
-    .describe('lamp posts and traffic lights in a chase'),
+  ways: WayRules.extend({
+    nearM: NonNegative.describe('this near the player, m, a cop goes for them and minds posts less:'),
+    nearPostShare: Unit.describe('a post counts for this share of what it costs, and nobody brakes for one'),
+    gentleMs: NonNegative.describe('while the player is slower than this, m/s, a cop who does not mean to hit them goes round their car, so that they are not shoved about and shut in'),
+    missShare: perHeat(Unit).describe('how many cops do not look out for other cars, by heat (0..1)'),
+    missSec: Positive.describe('each time for this long, s'),
+  }).describe('how a chasing cop chooses its way'),
   team: z
     .strictObject({
       minHeat: Heat.describe('they work together from this heat on; before that they just ram'),
@@ -236,6 +221,45 @@ const sections = {
       holdMs: NonNegative.describe('how fast it still is after braking in its lane, m/s'),
     })
     .describe('a cop who comes at the player from the front'),
+  intercept: z
+    .strictObject({
+      cars: perHeat(z.number().int().min(0).max(4)).describe('at most this many at a time, by heat; 0: none'),
+      fromM: Positive.describe('only cops at least this far from the player, and never the nearest one, m'),
+      aheadM: Span.describe('to a junction at this distance down the street the player drives along, m, from the least to the most'),
+      minPlayerMs: Positive.describe('of a player at least this fast, m/s'),
+      expectMs: Positive.describe('they count on the player going at least this fast on the way there, as one who slows for a corner soon speeds up, m/s'),
+      everySec: Positive.describe('they look for such a place this often, s'),
+      tries: z.number().int().min(1).max(6).describe('and work out the way for this many cops and places each time'),
+      paceShare: Unit.describe('they count on getting there at this share of their speed in a chase (0..1)'),
+      readySec: NonNegative.describe('and go only if they are there this long before the player, s'),
+      trustSec: NonNegative.describe('with nobody seeing the player they still go by the last sighting for this long, s'),
+      doubt: NonNegative.describe('for each second since then they have to be there that many seconds earlier'),
+      sideM: Positive.describe('a car brought back to the chase out of sight may come from a side street of such a junction, this far down it, m'),
+      clearM: NonNegative.describe('never this near to a roadblock or to where another one goes, m'),
+      reachedM: Positive.describe('it stops this near the middle of the junction, m'),
+      graceSec: NonNegative.describe('once the player has passed it or turned off for this long, it goes after them again, s'),
+      staySec: Positive.describe('it stands there no longer than this, s'),
+      againSec: NonNegative.describe('seconds until the next one is sent'),
+    })
+    .describe('a cop far from the player drives round by other streets to a junction ahead of them, and stands in their way'),
+  jams: z
+    .strictObject({
+      everySec: Positive.describe('the roads round the chase are looked over this often, s'),
+      rangeM: Positive.describe('within this far of the player, m'),
+      fromCars: z.number().int().min(1).describe('so many standing cars on one road are a queue'),
+      carM: NonNegative.describe('each of them makes it count as this much longer, m'),
+      wreckM: NonNegative.describe('a wreck or a cop who is stuck there, m'),
+      blockM: NonNegative.describe('a roadblock there, m'),
+      mostM: NonNegative.describe('and no road by more than this, m'),
+    })
+    .describe('roads that are hard to get through count as longer for cops on a chase, who then go round them if that is not much further'),
+  stuck: z
+    .strictObject({
+      afterSec: Positive.describe('a cop who wants to drive and gets no further for this long is stuck, s'),
+      movedM: Positive.describe('no further than this, m'),
+      restSec: NonNegative.describe('its part goes to another, and it gets none for this long, s; 0: nobody hands over'),
+    })
+    .describe('a cop on the chase who is stuck'),
   nudge: z
     .strictObject({
       againSec: Positive.describe('seconds between two tries'),
@@ -393,6 +417,7 @@ const sections = {
 
 /** Any of the numbers above, section by section. */
 const TierNumbers = z.strictObject({
+  ways: sections.ways.partial().optional(),
   notice: sections.notice.partial().optional(),
   sight: sections.sight.partial().optional(),
   patrol: sections.patrol.partial().optional(),
@@ -405,11 +430,11 @@ const TierNumbers = z.strictObject({
   heat: sections.heat.partial().optional(),
   chase: sections.chase.partial().optional(),
   corner: sections.corner.partial().optional(),
-  pass: sections.pass.partial().optional(),
-  cars: sections.cars.partial().optional(),
-  posts: sections.posts.partial().optional(),
   team: sections.team.partial().optional(),
   front: sections.front.partial().optional(),
+  intercept: sections.intercept.partial().optional(),
+  jams: sections.jams.partial().optional(),
+  stuck: sections.stuck.partial().optional(),
   nudge: sections.nudge.partial().optional(),
   catchUp: sections.catchUp.partial().optional(),
   reserve: sections.reserve.partial().optional(),
@@ -466,6 +491,7 @@ function heatFaults(n: Numbers): { path: (string | number)[]; message: string }[
     [['chase', 'flank', 'sideM'], n.chase.flank.sideM],
     [['front', 'swingShare'], n.front.swingShare],
     [['front', 'ramShare'], n.front.ramShare],
+    [['intercept', 'cars'], n.intercept.cars],
     [['corner', 'gripShare'], n.corner.gripShare],
     [['corner', 'misjudgeShare'], n.corner.misjudgeShare],
     ...n.reserve.units.map((u, i): [string[], readonly unknown[]] => [['reserve', 'units', String(i), 'cars'], u.cars]),

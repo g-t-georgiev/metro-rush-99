@@ -3,7 +3,7 @@ import { runKey } from '../game/mission/stages';
 import { CAR_LAMPS } from '../game/content/carLamps';
 import { MISSION_RULES } from '../game/content/missionRules';
 import { noTraffic } from '../game/mission/blocks';
-import type { DifficultyTier, TimeOfDay, TrafficProfile } from '@metro/content';
+import type { DifficultyTier, DrivingRules, TimeOfDay, TrafficProfile } from '@metro/content';
 import { DEFAULT_DIFFICULTY } from '@metro/content';
 import { difficultyLevel } from '../game/content/difficulty';
 import { makeWayInMood } from '../game/content/driverMoods';
@@ -15,6 +15,8 @@ import { BlockReason, stepHonk } from '../game/honkRules';
 import type { CitySim } from '../game/citySim';
 import type { StaticCollider, AgentPhysicsBody } from '../engine/physics';
 import { drawbridgeGateClosed } from '../game/drawbridge';
+import { givingWay, lightFor, wrongWayCost } from '../game/drivingRules';
+import { drivingRules } from '../game/content/drivingRules';
 import { CAR_CLIMB_M } from '../game/deckWalls';
 import { approachOf, DEFAULT_STOP_M } from '../game/junctions';
 import { planRoadRoute } from '../game/roadRoute';
@@ -48,8 +50,8 @@ import {
   followSpeedLimit,
   blockedAhead,
   CarFootprint,
-  GRIDLOCK_CLEAR_SEC,
-  GRIDLOCK_TIMEOUT_SEC,
+  STUCK_MS,
+  wearOutPatience,
   intersectionClearanceSpeedLimit,
   IntersectionReservationTable,
   canPass,
@@ -57,8 +59,6 @@ import {
   waitsItsTurn,
   rightOfWaySpeedLimit,
   approachKey,
-  isSignalized,
-  signalLight,
   signalSpeedLimit,
   TrafficObstacle,
   travelAxis,
@@ -88,6 +88,7 @@ import { TownExits } from '../game/townExits';
 import { isTrafficNode, patrolWays, trafficWays } from '../game/oneWay';
 import { laneFor, laneToJoin, START_STREET_M } from '../game/lanes';
 import { isMetComingOut, laneForTurn } from '../game/turnLanes';
+import { CarsOnRoad, type RoadCar } from './driving/carsOnRoad';
 import { LaneChooser, sideAfter } from './traffic/laneChooser';
 import { waitsAtJunction } from '../game/stopAtLight';
 import { pickNextNode, signedTurn, type TurningCar, wayCost } from '../game/trafficRouting';
@@ -145,6 +146,12 @@ const NOSE_ROOM_M = 2.4;
 const CAR_CIRCLE_M = 4.4;
 /** A car that pulls out loses about this much getting up to speed. */
 const PASS_START_SEC = 1.5;
+/**
+ * How far a driver looks for other cars, m, and how many seconds further for those that move: as far as anything asks that
+ * they decide on their way, which is at most the other side of the junction they come to. Nearer would change how they
+ * drive; `tests/carsOnRoad.test.ts` holds it to that.
+ */
+const LOOK = { nearM: 130, movingSec: 1.5 } as const;
 /** A car going round something is back in its lane this far before the junction. */
 const SWERVE_END_M = 12;
 /** Dodging a car head on: how close ahead the driver steers for (closer is sharper), at which part of cruise, and for how long after. */
@@ -174,7 +181,6 @@ const SWEEP_AIM_M = 8;
 /** A car is through its turn once it faces within this of along the road. */
 const TURN_DONE_RAD = 0.2;
 /** What a side road without lights does where it meets the road running through. */
-const GIVES_WAY = { yieldsToArterial: true } as const;
 
 /** A rival counts a road waypoint as reached inside this radius (metres). */
 export const RIVAL_WAYPOINT_RADIUS = 9;
@@ -185,8 +191,6 @@ export const TAIL_STOP_WAIT_SEC = MISSION_RULES.tail.stopSec;
 /** Tail missions: the target eases to this share of its speed while the player trails far behind. */
 const TAIL_WAIT_FOR_PLAYER = MISSION_RULES.tail.waitPace;
 const TAIL_CORNER_ACCEL = MISSION_RULES.tail.cornerMs2;
-/** Tail missions: the target drives round this many times as far rather than against a one-way road. */
-const TAIL_WRONG_WAY_COST = 6;
 /** This far before a junction a driver can still pick another way on. */
 const RETHINK_M = 25;
 /** Past the edge by this much, a car on its way out is through the gate and drives on at its usual pace... */
@@ -209,6 +213,8 @@ const SPAWN_CLEAR_M = 14;
 
 export class TrafficAISystem extends System {
   public readonly name = 'TrafficAISystem';
+  /** What these drivers mind on the road. */
+  public rules: DrivingRules = drivingRules('traffic');
   public density = 0.75; // 0..1 fraction of spawned traffic active
   public difficulty: DifficultyTier = DEFAULT_DIFFICULTY;
   /** Optional player camera frustum for occlusion-checked bubble spawning/recycling. */
@@ -225,9 +231,9 @@ export class TrafficAISystem extends System {
   public readonly bubbleCenter = { x: 0, z: 0 };
 
   /** Reused per step: every active AI vehicle, for car-following. */
-  private readonly obstacles: TrafficObstacle[] = [];
-  private readonly obstacleOf = new Map<number, TrafficObstacle>();
-  private readonly obstaclePool: TrafficObstacle[] = [];
+  private readonly cars = new CarsOnRoad();
+  /** Those near the driver who thinks just now. */
+  private readonly near: RoadCar[] = [];
   private readonly losScratch: StaticCollider[] = [];
   private readonly wayMaker = new WayMaker();
   /** Counts steps, for whose turn it is to think. */
@@ -445,7 +451,7 @@ export class TrafficAISystem extends System {
 
   /** Whether no car stands (or was just put) where another is about to be. */
   private spotFree(x: number, z: number): boolean {
-    return !anyNear(this.obstacles, x, z) && !anyNear(this.placed, x, z);
+    return !anyNear(this.cars.all, x, z) && !anyNear(this.placed, x, z);
   }
 
   /**
@@ -580,9 +586,9 @@ export class TrafficAISystem extends System {
       const ring = effectiveBubbleConfig(city.halfExtent, this.bubbleConfig);
       if (this.respawnInOuterRing(city, route, brain, kin, id, player.x, player.z, ring.innerRadiusM * 0.85, ring.outerSpawnRadiusM, seed)) return;
     }
-    const self = this.obstacleOf.get(id);
+    const self = this.cars.byId.get(id);
     const wishMs = outsideM > outM ? 0 : outsideM < GATE_CLEAR_M ? Math.min(gateMs, brain.cruiseSpeed) : brain.cruiseSpeed;
-    const ms = self ? followSpeedLimit(self, [...this.obstacles, player], wishMs, brain.profile.gap) : wishMs;
+    const ms = self ? followSpeedLimit(self, [...this.cars.all, player], wishMs, brain.profile.gap) : wishMs;
     const aimM = outsideM + OUT_AIM_M;
     steer.seek(exit.edgeX + dirX * aimM - dirZ * route.laneOffset, exit.edgeZ + dirZ * aimM + dirX * route.laneOffset, ms, 2.6, brain.profile.turning.cornerAccel);
   }
@@ -621,7 +627,7 @@ export class TrafficAISystem extends System {
       const to = laneOffset + shift;
       if (shift <= 0.25) return 0;
       if (this.pedPositions.some((p) => Math.abs(p.y - (self.y ?? 0)) < 2.5 && inBand(p.x, p.z, to, DODGE_PEOPLE_M, 4))) continue;
-      if (this.obstacles.some((o) => o !== self && Math.abs((o.y ?? 0) - (self.y ?? 0)) < 2.5 && inBand(o.x, o.z, to, DODGE_CARS_M, 8))) continue;
+      if (this.cars.all.some((o) => o !== self && Math.abs((o.y ?? 0) - (self.y ?? 0)) < 2.5 && inBand(o.x, o.z, to, DODGE_CARS_M, 8))) continue;
       let clear = true;
       for (let ahead = 6; clear && ahead <= reach; ahead += 3) {
         const side = to - from;
@@ -635,7 +641,7 @@ export class TrafficAISystem extends System {
   /** The cars that stand within reach of a driver, the player's among them. */
   private standingNear(self: Readonly<TrafficObstacle>, player: Readonly<CarFootprint>, reachM = STANDING_NEAR_M): CarFootprint[] {
     const near: CarFootprint[] = [player as CarFootprint];
-    for (const o of this.obstacles) {
+    for (const o of this.cars.all) {
       if (o === self || (o.speedMs ?? 0) > STANDING_MS || flatLength(o.x - self.x, o.z - self.z) > reachM) continue;
       near.push({ x: o.x, y: o.y ?? 0, z: o.z, headingRad: o.headingRad, halfWidth: o.halfWidth ?? 1, halfLength: o.halfLength ?? 2.2 });
     }
@@ -653,10 +659,10 @@ export class TrafficAISystem extends System {
    * and in how many seconds they are beside it. Null while none is free, or there is somebody in between.
    */
   private wayPastAhead(me: DriverOnRoad, player: Readonly<CarFootprint>, self: Readonly<TrafficObstacle>, farM: number, speedMs: number, outM: number, roomM: number, mayPullOut: boolean, swerve: TrafficProfile['swerve']): { lateral: number; inSec: number } | null {
-    const next = standingAhead(self, me.dirX, me.dirZ, farM, this.obstacles);
+    const next = standingAhead(self, me.dirX, me.dirZ, farM, this.cars.all);
     if (next) return null;
     const inSec = farM / Math.max(speedMs, STANDING_MS);
-    const others = this.obstacles.filter((o) => o !== self);
+    const others = this.cars.all.filter((o) => o !== self);
     const later = { ...swerve, durationSec: swerve.durationSec + inSec };
     const ways = rightsOf(me, player, swerve).filter((to) => to - me.lane < IN_LANE_M || roadFree(me, player, to, roomM, others, later));
     if (mayPullOut) ways.push(...leftsOf(me, player, outM, swerve).filter((to) => roadFree(me, player, to, roomM, others, later)));
@@ -677,7 +683,7 @@ export class TrafficAISystem extends System {
   private roomBehind(self: Readonly<CarFootprint>, backM: number): number {
     const reach = backM + self.halfLength + 1;
     if (this.pedPositions.some((p) => flatLength(p.x - self.x, p.z - self.z) < reach)) return 0;
-    const cars = this.obstacles.filter((o) => flatLength(o.x - self.x, o.z - self.z) < STANDING_NEAR_M).map((o) => ({ x: o.x, y: o.y ?? 0, z: o.z, headingRad: o.headingRad, halfWidth: o.halfWidth ?? 1, halfLength: o.halfLength ?? 2.2 }));
+    const cars = this.cars.all.filter((o) => flatLength(o.x - self.x, o.z - self.z) < STANDING_NEAR_M).map((o) => ({ x: o.x, y: o.y ?? 0, z: o.z, headingRad: o.headingRad, halfWidth: o.halfWidth ?? 1, halfLength: o.halfLength ?? 2.2 }));
     let room = backM;
     while (room > 0 && !freeBehind(self, room, cars)) room -= 1;
     return Math.max(0, room);
@@ -689,7 +695,7 @@ export class TrafficAISystem extends System {
     const me = this.passPlayer;
     Object.assign(me, { x, y, z, speedMs: flatLength(player.velocity.x, player.velocity.z), halfLength: player.config.halfLength });
     this.passOthers.length = 0;
-    for (const o of this.obstacles) if (o !== self) this.passOthers.push(o);
+    for (const o of this.cars.all) if (o !== self) this.passOthers.push(o);
     this.passOthers.push(me);
     const blocker = standingAhead(self, ux, uz, reach, this.passOthers);
     return blocker !== null && canPass({ x: self.x, z: self.z, halfLength: self.halfLength ?? 2.2 }, ux, uz, blocker.along, blocker.halfLength, toStop, swerve, this.passOthers);
@@ -704,6 +710,7 @@ export class TrafficAISystem extends System {
     if (!cityRes || players.length === 0) return;
 
     const { city } = cityRes;
+    const { rules } = this;
     const { vehicle: player } = world.requireComponent(players[0], PlayerVehicleComponent);
     const nodes = city.roadGraph.nodes;
     if (nodes.length === 0) return;
@@ -813,7 +820,7 @@ export class TrafficAISystem extends System {
       }
     }
 
-    collectObstacles(world, this.obstacles, this.obstacleOf, this.obstaclePool);
+    this.cars.collect(world);
     this.playerStoodSec = flatLength(player.velocity.x, player.velocity.z) < STANDING_MS ? this.playerStoodSec + ctx.dt : 0;
     const impacts = world.events.read(AgentImpactEvent);
     const honks = world.events.read(HonkEvent);
@@ -850,7 +857,7 @@ export class TrafficAISystem extends System {
       halfWidth: player.config.halfWidth,
       halfLength: player.config.halfLength,
     };
-    const around = { city, people: this.pedPositions, cars: this.obstacles };
+    const around = { city, people: this.pedPositions, cars: this.near };
     const { makeWay } = difficultyLevel(this.difficulty);
     const demand = world.getResource(SignalDemandResource)?.demand;
 
@@ -1011,7 +1018,7 @@ export class TrafficAISystem extends System {
         }
       }
       const speedNow = flatLength(body.velocity.x, body.velocity.z);
-      if ((reached || turnedIn) && tgtNode.neighbors.length > 0 && !waitsAtJunction(city.roadGraph, curNode.id, tgtNode.id, body.position, speedNow, ctx.elapsedTime)) {
+      if ((reached || turnedIn) && tgtNode.neighbors.length > 0 && !(rules.stopsAtRed && waitsAtJunction(city.roadGraph, curNode.id, tgtNode.id, body.position, speedNow, ctx.elapsedTime))) {
         advanceRouteStreamed(route, nodes, turnSeed, player.position.x, player.position.z, city.halfExtent, this.wayCosts(city, id, route, brain, body), brain.trip >= 0);
         curNode = nodes[route.currentNodeId];
         tgtNode = nodes[route.targetNodeId];
@@ -1055,13 +1062,15 @@ export class TrafficAISystem extends System {
       const toJunction = distToCentre + (approach?.beyondM ?? 0);
       const axis = approach?.axis ?? travelAxis(sx, sz, segNode.axisRad);
       const road = approach?.from ?? (segNode.signals ? curNode.id : axis);
-      const light = signalLight(segNode, road, ctx.elapsedTime);
-      if (segNode.signals && typeof road === 'number') demand?.near(segNode.signals, approachKey(road, segNode.id), toJunction - stopM, flatLength(body.velocity.x, body.velocity.z));
+      const light = lightFor(rules, segNode, road, ctx.elapsedTime);
+      if (rules.stopsAtRed && segNode.signals && typeof road === 'number') demand?.near(segNode.signals, approachKey(road, segNode.id), toJunction - stopM, flatLength(body.velocity.x, body.velocity.z));
       // Someone whose mind is elsewhere stands a little longer when it turns green.
       if (light !== 'green') brain.greenSec = brain.mood.startsLateSec;
       else brain.greenSec = Math.max(0, brain.greenSec - dt);
-      const selfObs = this.obstacleOf.get(id)!;
-      this.lanes.choose(city.roadGraph, { id, route, edge, self: selfObs, dirX: segUx, dirZ: segUz, toStopM: toJunction - stopM, isLong: profile.turning.swingM > 0 }, this.obstacles, playerInLane, {
+      const selfObs = this.cars.byId.get(id)!;
+      // One look for all it decides on its way; only a way past somebody has to be free further off than this.
+      const near = this.cars.near(selfObs.x, selfObs.z, LOOK.nearM, LOOK.movingSec, this.near);
+      if (rules.keepsLane) this.lanes.choose(city.roadGraph, { id, route, edge, self: selfObs, dirX: segUx, dirZ: segUz, toStopM: toJunction - stopM, isLong: profile.turning.swingM > 0 }, near, playerInLane, {
         road: (a, b) => this.getEdge(city.roadGraph, a, b),
         from: (at) => trafficWays(nodes[at]),
         pick: (from, at, fits) => {
@@ -1073,10 +1082,10 @@ export class TrafficAISystem extends System {
         },
       });
       const postedCruise = edgeSpeedLimit(edge, brain.cruiseSpeed, profile.speed.fastRoadFactor);
-      const trafficLimit = followSpeedLimit(selfObs, this.obstacles, postedCruise, profile.gap);
+      const trafficLimit = followSpeedLimit(selfObs, near, postedCruise, profile.gap);
       if (brain.gridlockClearTimer > 0) brain.gridlockClearTimer = Math.max(0, brain.gridlockClearTimer - dt);
       const clearLimit =
-        brain.gridlockClearTimer > 0
+        !rules.keepsJunctionsClear || brain.gridlockClearTimer > 0
           ? postedCruise
           : intersectionClearanceSpeedLimit(
               selfObs,
@@ -1084,7 +1093,7 @@ export class TrafficAISystem extends System {
               sx,
               sz,
               toJunction,
-              this.obstacles,
+              near,
               postedCruise,
               route.laneOffset,
               stopM,
@@ -1094,7 +1103,7 @@ export class TrafficAISystem extends System {
       const plan = segNode.signals;
       const together = plan ? plan.phaseOf[approachKey(Number(road), segNode.id)] : axis;
       // On a road between two crossings that work as one nobody asks: it has to be clear anyway.
-      if (segNode.neighbors.length >= 3 && together !== undefined) {
+      if (rules.keepsJunctionsClear && segNode.neighbors.length >= 3 && together !== undefined) {
         if (toJunction > 26 || toJunction < -6) {
           this.reservations.release(id, segNode.id);
         } else if (light !== 'red' && brain.gridlockClearTimer <= 0) {
@@ -1103,27 +1112,26 @@ export class TrafficAISystem extends System {
           if (!ok && toJunction > 8) reservationHold = true;
         }
       }
-      const giving = approach?.givesWay && !isSignalized(segNode) ? GIVES_WAY : edge;
-      const yieldLimit = rightOfWaySpeedLimit(selfObs, segNode, giving, toJunction, this.obstacles, postedCruise, stopM);
+      const yieldLimit = rightOfWaySpeedLimit(selfObs, segNode, givingWay(rules, approach, segNode, edge), toJunction, near, postedCruise, stopM);
       let desiredSpeed = Math.min(signalSpeedLimit(light, toJunction, postedCruise, stopM, speedNow), trafficLimit, clearLimit, yieldLimit);
       if (reservationHold || (brain.greenSec > 0 && speedNow < STANDING_AT_LIGHT_MS)) {
         desiredSpeed = Math.min(desiredSpeed, signalSpeedLimit('red', toJunction, postedCruise, stopM));
       }
       // A long vehicle needs the other half of a two-way road to come out of a right turn: whoever comes there goes first.
-      const into = profile.turning.swingM > 0 && toJunction > stopM && brain.gridlockClearTimer <= 0 && route.nextNodeId >= 0 ? nodes[route.nextNodeId] : undefined;
-      if (into && laneForTurn(curNode, tgtNode, into) === 1 && !this.getEdge(city.roadGraph, tgtNode.id, into.id)?.oneWay && isMetComingOut(tgtNode, into, selfObs, this.obstacles)) {
+      const into = rules.givesWay && profile.turning.swingM > 0 && toJunction > stopM && brain.gridlockClearTimer <= 0 && route.nextNodeId >= 0 ? nodes[route.nextNodeId] : undefined;
+      if (into && laneForTurn(curNode, tgtNode, into) === 1 && !this.getEdge(city.roadGraph, tgtNode.id, into.id)?.oneWay && isMetComingOut(tgtNode, into, selfObs, near)) {
         desiredSpeed = Math.min(desiredSpeed, signalSpeedLimit('red', toJunction, postedCruise, stopM, speedNow));
       }
       // Brake in time for the turn ahead, and for people crossing.
       const halfRoad = edge?.halfWidth ?? 8;
-      const peopleLimit = crossersSpeedLimit(nodes, route, curNode, tgtNode, distToCentre, selfObs, body, steer, this.crossers, postedCruise);
+      const peopleLimit = rules.brakesForPeople ? crossersSpeedLimit(nodes, route, curNode, tgtNode, distToCentre, selfObs, body, steer, this.crossers, postedCruise) : postedCruise;
       desiredSpeed = Math.min(
         desiredSpeed,
         turnSpeedLimit(nodes, route, curNode, tgtNode, distToCentre, halfRoad, body.headingRad, profile.turning),
         peopleLimit,
       );
       // Hold short of the drawbridge while it is up or about to go up.
-      const bridgeLimit = drawbridgeSpeedLimit(city, curNode, tgtNode, body.position.x, postedCruise, ctx.elapsedTime);
+      const bridgeLimit = rules.stopsForDrawbridge ? drawbridgeSpeedLimit(city, curNode, tgtNode, body.position.x, postedCruise, ctx.elapsedTime) : null;
       const waitingForBridge = bridgeLimit !== null;
       if (bridgeLimit !== null) desiredSpeed = Math.min(desiredSpeed, bridgeLimit);
 
@@ -1174,7 +1182,7 @@ export class TrafficAISystem extends System {
           playerBlocking = true;
           // One who only waits at the light, or in the queue for it, holds nobody up.
           const playerToStop = toJunction - stopM - (pdx * sx + pdz * sz);
-          const waits = waitsItsTurn(player.position.x, player.position.z, player.position.y, sx, sz, playerToStop, light, this.obstacles);
+          const waits = waitsItsTurn(player.position.x, player.position.z, player.position.y, sx, sz, playerToStop, light, near);
           playerWaits = waits;
           const parked = !waits && mayGoRound && Math.abs(pdy) < SAME_LEVEL_M && flatLength(player.velocity.x, player.velocity.z) < STANDING_MS;
           if (blockedBy !== 'oncoming') blockedBy = waits ? null : alongP < (parked ? roomToPass + 2 : 10) ? 'player' : blockedBy;
@@ -1186,15 +1194,7 @@ export class TrafficAISystem extends System {
       if (brain.noseShut && !playerWaits && blockedBy !== 'oncoming') blockedBy = 'player';
 
       // Anti-gridlock recovery: if stuck dead at a green light, temporarily drain the junction box.
-      if (!waitingForBridge && light === 'green' && speedNow < 0.8 && !playerBlocking && brain.yieldTimer <= 0) {
-        brain.gridlockSec += dt;
-        if (brain.gridlockSec >= GRIDLOCK_TIMEOUT_SEC) {
-          brain.gridlockSec = 0;
-          brain.gridlockClearTimer = GRIDLOCK_CLEAR_SEC;
-        }
-      } else {
-        brain.gridlockSec = 0;
-      }
+      wearOutPatience(brain, !waitingForBridge && light === 'green' && speedNow < STUCK_MS && !playerBlocking && brain.yieldTimer <= 0, dt);
 
       // Crossroad fast-approach yield: brake short before the stop line or clear briskly if already committed.
       const crossYield = detectCrossroadYield(selfObs, segNode, toJunction, player.position, player.velocity, stopM);
@@ -1269,7 +1269,7 @@ export class TrafficAISystem extends System {
         blockedBy === 'player' &&
         light === 'green' &&
         brain.heldSec >= profile.swerve.fedUpSec &&
-        signalLight(segNode, road, ctx.elapsedTime + Math.max(0, toStop) / passMs + PASS_START_SEC) === 'green' &&
+        lightFor(rules, segNode, road, ctx.elapsedTime + Math.max(0, toStop) / passMs + PASS_START_SEC) === 'green' &&
         !someoneCrossing(selfObs, segUx, segUz, toJunction, halfRoad * 2, this.crossers) &&
         clearLimit >= passMs;
       const patienceSec = blockedBy === 'traffic' ? profile.swerve.afterTrafficSec : toStop < NEAR_JUNCTION_M ? profile.swerve.afterGreenSec : profile.swerve.afterPlayerSec;
@@ -1292,7 +1292,7 @@ export class TrafficAISystem extends System {
       if (mayGoRound && blockedBy === 'player' && playerStands && brain.swerveTimer === 0 && !waitingForBridge && kin.reverseSec === 0) {
         const { afterPlayerSec, backM, backMs, durationSec } = profile.swerve;
         const ways: number[] = [];
-        const others = this.obstacles.filter((o) => o !== selfObs);
+        const others = this.cars.all.filter((o) => o !== selfObs);
         const roomM = mayEndInside ? toJunction + PAST_MIDDLE_M + BACK_ROOM_M : toStop;
         for (const right of rightsOf(me, playerFootprint, profile.swerve)) {
           if (right - route.laneOffset < IN_LANE_M || (brain.stuckSec >= afterPlayerSec && roadFree(me, playerFootprint, right, roomM, others, profile.swerve))) ways.push(right);
@@ -1325,7 +1325,7 @@ export class TrafficAISystem extends System {
       if (mayGoRound && playerStands && this.playerStoodSec >= profile.swerve.aheadSec && blockedBy === null && brain.swerveTimer === 0 && brain.yieldTimer === 0 && !waitingForBridge && kin.reverseSec === 0) {
         const farM = pdx * segUx + pdz * segUz;
         const inLane = farM > 0 && farM < profile.swerve.aheadM && Math.abs(pdy) < SAME_LEVEL_M && blockedAhead({ ...me.self, headingRad: Math.atan2(-segUx, -segUz) }, playerFootprint, profile.swerve.aheadM) !== null;
-        if (inLane && !waitsItsTurn(player.position.x, player.position.z, player.position.y, sx, sz, toStop - farM, light, this.obstacles)) {
+        if (inLane && !waitsItsTurn(player.position.x, player.position.z, player.position.y, sx, sz, toStop - farM, light, near)) {
           const way = this.wayPastAhead(me, playerFootprint, selfObs, farM, Math.min(speedNow, passMs), overM, toStop, this.mayPullOut(world, id, segUx, segUz), profile.swerve);
           if (way) {
             brain.swerveTimer = profile.swerve.durationSec + way.inSec;
@@ -1350,11 +1350,11 @@ export class TrafficAISystem extends System {
       // A driver making way signals first and only then moves over.
       const over = brain.yieldWait > 0 ? 0 : brain.yieldOffset;
       const isPullingOut = brain.swerveTimer > 0 || Math.abs(over) > 0.05;
-      const back = isPullingOut || brain.dodging ? null : backToLane(edge, curNode, tgtNode, body.position, profile.lane);
+      const back = isPullingOut || brain.dodging || !rules.keepsLane ? null : backToLane(edge, curNode, tgtNode, body.position, profile.lane);
       if (back) {
         desiredSpeed = Math.min(desiredSpeed, back.speedMs);
         // Nose to nose with one who has the right of way there: back off for room to swing round.
-        if (kin.reverseSec === 0 && noseToNose(selfObs, this.obstacles, profile.lane.noseM)) {
+        if (kin.reverseSec === 0 && noseToNose(selfObs, near, profile.lane.noseM)) {
           kin.reverseMs = profile.swerve.backMs;
           kin.reverseSec = this.roomBehind(me.self, profile.swerve.backM) / kin.reverseMs;
         }
@@ -1369,7 +1369,7 @@ export class TrafficAISystem extends System {
         const pass = Math.min(
           signalSpeedLimit(light, toJunction, postedCruise, stopM, speedNow),
           playerStands && notPast(me, playerFootprint) ? Math.min(passMs, swingSpeed(me.circleM)) : passMs,
-          passBehindMs(me, lateral, this.obstacles, profile.turning),
+          passBehindMs(me, lateral, near, profile.turning),
           peopleLimit,
         );
         steer.seek(
@@ -1381,7 +1381,7 @@ export class TrafficAISystem extends System {
         steered = true;
       }
 
-      const queuePos = blockedBy === 'traffic' ? countQueueAhead(selfObs, this.obstacles) : 0;
+      const queuePos = blockedBy === 'traffic' ? countQueueAhead(selfObs, near) : 0;
       if (stepHonk(brain.honk, blockedBy, hitByPlayer, dt, queuePos, id + 1, profile.honk.patience)) {
         const pitch = profile.honk.pitch * (1 + ((id % 3) - 1) * 0.06);
         world.events.send(HonkEvent, new HonkEvent(id, body.position.x, body.position.z, pitch, body.position.y, body.headingRad));
@@ -1428,40 +1428,6 @@ export class TrafficAISystem extends System {
 function anyNear(things: readonly Readonly<{ x: number; z: number }>[], x: number, z: number): boolean {
   for (const p of things) if ((p.x - x) ** 2 + (p.z - z) ** 2 < SPAWN_CLEAR_M * SPAWN_CLEAR_M) return true;
   return false;
-}
-
-/** Snapshots every active AI vehicle (traffic, police, rivals) as a car-following obstacle, into pooled objects. */
-export function collectObstacles(
-  world: ECSWorld,
-  obstacles: TrafficObstacle[],
-  obstacleOf: Map<number, TrafficObstacle>,
-  pool: TrafficObstacle[],
-): void {
-  obstacles.length = 0;
-  obstacleOf.clear();
-  const vehicles = world.query(KinematicBodyComponent, SteeringComponent, ActiveComponent);
-  for (let i = 0; i < vehicles.length; i++) {
-    const id = vehicles[i];
-    if (!world.requireComponent(id, ActiveComponent).active) continue;
-    if (world.hasComponent(id, PedestrianBrainComponent)) continue;
-    const { body } = world.requireComponent(id, KinematicBodyComponent);
-    let o = pool[obstacles.length];
-    if (!o) {
-      o = { x: 0, z: 0, headingRad: 0 };
-      pool.push(o);
-    }
-    o.x = body.position.x;
-    o.z = body.position.z;
-    o.y = body.position.y;
-    o.headingRad = body.headingRad;
-    o.speedMs = flatLength(body.velocity.x, body.velocity.z);
-    o.halfLength = body.halfLength ?? 2.2;
-    o.halfWidth = body.halfWidth ?? 1;
-    const curb = world.getComponent(id, ParkedCarComponent);
-    o.parked = curb !== undefined && curb.parked && !curb.knocked;
-    obstacles.push(o);
-    obstacleOf.set(id, o);
-  }
 }
 
 /** Fractions of `YIELD_MAX_SHIFT_M` a dodging driver tries, widest first. */
@@ -1820,6 +1786,7 @@ export function leavesUnseen(world: ECSWorld, city: CitySim | undefined, manager
  */
 export class TailTargetSystem extends System {
   public readonly name = 'TailTargetSystem';
+  public rules: DrivingRules = drivingRules('tail');
   private readonly scratch: StaticCollider[] = [];
 
   public update(world: ECSWorld, ctx: SystemContext): void {
@@ -1879,7 +1846,7 @@ export class TailTargetSystem extends System {
     if (!graph) return target;
     let wp = t.route[t.routeIndex];
     if (t.routeKey !== t.stopIndex || !wp || flatLength(wp.x - x, wp.z - z) > RIVAL_REPLAN_DISTANCE) {
-      t.route = planRoadRoute(graph, x, z, target.x, target.z, TAIL_WRONG_WAY_COST);
+      t.route = planRoadRoute(graph, x, z, target.x, target.z, wrongWayCost(this.rules));
       t.routeIndex = 0;
       t.routeKey = t.stopIndex;
       wp = t.route[0];

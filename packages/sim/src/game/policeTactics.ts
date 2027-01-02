@@ -123,26 +123,93 @@ export function pickRoadblockSite(
     // On along the same street.
     let next: CityRoadNode | null = way && junction ? way.turnAt(from, to) : null;
     if (next) least = end + BLOCK_BEFORE_JUNCTION_M;
-    const turned = next !== null;
-    let bestDot = SAME_STREET_DOT;
-    for (const k of to.neighbors) {
-      if (turned) break;
-      const n = nodes[k];
-      if (!n || k === from.id) continue;
-      const nx = n.x - to.x;
-      const nz = n.z - to.z;
-      const dot = (nx * dx + nz * dz) / ((flatLength(nx, nz) || 1) * len);
-      if (dot > bestDot) {
-        bestDot = dot;
-        next = n;
-      }
-    }
+    next ??= straightOn(nodes, from, to);
     if (!next) return null;
     start = end;
     from = to;
     to = next;
   }
   return null;
+}
+
+/** The same street beyond `at` for one who comes from `from`; null where it ends or only others lead on. */
+function straightOn(nodes: readonly CityRoadNode[], from: CityRoadNode, at: CityRoadNode): CityRoadNode | null {
+  const dx = at.x - from.x;
+  const dz = at.z - from.z;
+  const len = flatLength(dx, dz) || 1;
+  let next: CityRoadNode | null = null;
+  let bestDot = SAME_STREET_DOT;
+  for (const k of at.neighbors) {
+    const n = nodes[k];
+    if (!n || k === from.id) continue;
+    const nx = n.x - at.x;
+    const nz = n.z - at.z;
+    const dot = (nx * dx + nz * dz) / ((flatLength(nx, nz) || 1) * len);
+    if (dot > bestDot) {
+      bestDot = dot;
+      next = n;
+    }
+  }
+  return next;
+}
+
+/** A junction on the street somebody drives along, and how far down it. */
+export interface JunctionAhead {
+  readonly node: CityRoadNode;
+  readonly alongM: number;
+  /** The way the street comes to it. */
+  readonly dirX: number;
+  readonly dirZ: number;
+}
+
+/** Lower than this a road lies on the ground, m. */
+const GROUND_M = 0.3;
+/** A street that leaves a junction at more than about 45 degrees to the player's crosses it (the cosine). */
+const SIDE_STREET_DOT = 0.7;
+/** A street is drawn in no more pieces than this over the distances looked at. */
+const MOST_PIECES = 80;
+
+/** The junctions down the street from (x, z) on, the nearest first, bends included: as far as anybody can tell who does not know where the driver will turn. */
+export function junctionsAhead(nodes: readonly CityRoadNode[], road: Readonly<{ from: CityRoadNode; to: CityRoadNode }>, x: number, z: number, maxM: number): JunctionAhead[] {
+  const found: JunctionAhead[] = [];
+  let { from, to } = road;
+  let alongM = -((x - from.x) * (to.x - from.x) + (z - from.z) * (to.z - from.z)) / (flatLength(to.x - from.x, to.z - from.z) || 1);
+  for (let i = 0; i < MOST_PIECES; i++) {
+    const len = flatLength(to.x - from.x, to.z - from.z) || 1;
+    alongM += len;
+    if (alongM > maxM) break;
+    if (to.neighbors.length > 2) found.push({ node: to, alongM, dirX: (to.x - from.x) / len, dirZ: (to.z - from.z) / len });
+    const next = straightOn(nodes, from, to);
+    if (!next) break;
+    [from, to] = [to, next];
+  }
+  return found;
+}
+
+/** Where a car stands `m` down each street that crosses the player's at a junction ahead, facing the junction; only on the ground. */
+export function sideStreetSpots(nodes: readonly CityRoadNode[], { node, dirX, dirZ }: JunctionAhead, m: number): PatrolPose[] {
+  const spots: PatrolPose[] = [];
+  if ((node.y ?? 0) >= GROUND_M) return spots;
+  for (const k of node.neighbors) {
+    let [from, to] = [node, nodes[k]];
+    const len = flatLength(to.x - from.x, to.z - from.z) || 1;
+    if (Math.abs((to.x - from.x) * dirX + (to.z - from.z) * dirZ) / len > SIDE_STREET_DOT) continue;
+    let leftM = m;
+    for (let i = 0; i < MOST_PIECES; i++) {
+      const pieceM = flatLength(to.x - from.x, to.z - from.z) || 1;
+      if ((to.y ?? 0) >= GROUND_M) break;
+      if (leftM <= pieceM) {
+        const [dx, dz] = [(to.x - from.x) / pieceM, (to.z - from.z) / pieceM];
+        spots.push({ x: from.x + dx * leftM, y: from.y ?? 0, z: from.z + dz * leftM, headingRad: Math.atan2(dx, dz) });
+        break;
+      }
+      leftM -= pieceM;
+      const next = straightOn(nodes, from, to);
+      if (!next) break;
+      [from, to] = [to, next];
+    }
+  }
+  return spots;
 }
 
 /** How far the player has driven past a roadblock (negative while still approaching). */
@@ -164,7 +231,7 @@ export function leavesRoadblock(
   return dist < joinTurnM && velocity.x * site.dirX + velocity.z * site.dirZ < -tuning.bust.speedMs;
 }
 
-export type PoliceRole = 'patrol' | 'primary' | 'flanker' | 'blocker';
+export type PoliceRole = 'patrol' | 'primary' | 'flanker' | 'blocker' | 'interceptor';
 
 export interface ChaseRoleCandidate {
   id: number;

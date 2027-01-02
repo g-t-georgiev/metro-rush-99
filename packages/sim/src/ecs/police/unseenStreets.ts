@@ -24,14 +24,17 @@ export class UnseenStreets {
 
   /** A free junction out of sight, behind the player or to the side; null when there is none. */
   public spot(world: ECSWorld, city: CitySim, player: { x: number; y: number; z: number }, velocity: { x: number; z: number }, minM: number, maxM: number, aheadDot?: number): PatrolPose | null {
+    return pickCatchUpSpot(city.roadGraph.nodes, player, velocity, minM, maxM, this.tries++, this.isFree(world, city, player), aheadDot);
+  }
+
+  /** Tells whether a place is out of sight with no car near it. */
+  public isFree(world: ECSWorld, city: CitySim, player: { x: number; y: number; z: number }): (x: number, z: number) => boolean {
     const cars = world
       .query(KinematicBodyComponent)
       .filter((id) => world.getComponent(id, ActiveComponent)?.active !== false)
       .map((id) => world.requireComponent(id, KinematicBodyComponent).body.position);
     const { clearM } = this.state.tuning.catchUp;
-    return pickCatchUpSpot(city.roadGraph.nodes, player, velocity, minM, maxM, this.tries++, (x, z) => {
-      return !cars.some((c) => flatLength(c.x - x, c.z - z) < clearM) && !this.seen(city, player, { x, z });
-    }, aheadDot);
+    return (x, z) => !cars.some((c) => flatLength(c.x - x, c.z - z) < clearM) && !this.seen(city, player, { x, z });
   }
 
   /** Puts a car there, already going at `speedMs`. */

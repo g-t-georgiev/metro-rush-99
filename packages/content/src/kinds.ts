@@ -224,6 +224,10 @@ export const MUSIC_SCALES = {
 export type MusicScale = keyof typeof MUSIC_SCALES;
 export const MUSIC_SCALE_NAMES = Object.keys(MUSIC_SCALES) as MusicScale[];
 
+/** The kinds of driver that have road rules of their own (`content/catalog/driving/`): `off-duty` is a cop who gave up a chase, `hunt` one who looks for a player who hides, `racer` a street racer, `rival` one in a race, `tail` the car to follow in a mission. */
+export const DRIVER_KINDS = ['traffic', 'patrol', 'off-duty', 'chase', 'hunt', 'racer', 'rival', 'tail'] as const;
+export type DriverKind = (typeof DRIVER_KINDS)[number];
+
 /** The `format` tag every content file starts with; it selects the schema. */
 export const ContentFormat = {
   Vehicle: 'metro-rush/vehicle',
@@ -234,6 +238,7 @@ export const ContentFormat = {
   Sound: 'metro-rush/sound',
   Station: 'metro-rush/station',
   TrafficProfile: 'metro-rush/traffic-profile',
+  DrivingRules: 'metro-rush/driving-rules',
   PoliceTuning: 'metro-rush/police-tuning',
   Difficulty: 'metro-rush/difficulty',
   RacerTuning: 'metro-rush/racer-tuning',
@@ -271,7 +276,7 @@ export const CONTENT_FORMATS = valuesOf(ContentFormat);
  * (maybe on a street the player got away by before), nobody sees the player, somebody does again, they gave up, somebody reports one who hides,
  * and what the helicopter does.
  */
-export const RADIO_KINDS = ['seen', 'sent', 'special', 'hit', 'wrecked', 'block', 'block-known', 'lost', 'found', 'gave-up', 'tip', 'air', 'air-lost', 'air-found', 'air-home', 'operator', 'full'] as const;
+export const RADIO_KINDS = ['seen', 'sent', 'special', 'cut-off', 'stuck', 'hit', 'wrecked', 'block', 'block-known', 'lost', 'found', 'gave-up', 'tip', 'air', 'air-lost', 'air-found', 'air-home', 'operator', 'full'] as const;
 export type RadioKind = (typeof RADIO_KINDS)[number];
 
 /** Moments the announcer has lines for. */

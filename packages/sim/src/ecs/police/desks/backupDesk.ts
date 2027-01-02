@@ -41,7 +41,7 @@ export class BackupDesk {
   public isBehind(brain: PoliceBrainComponent, dist: number, dt: number): boolean {
     const { catchUp } = this.state.tuning;
     if (brain.chasing) this.onIt++;
-    brain.behindSec = this.mayCatchUp && brain.chasing && !brain.roadblock && dist > catchUp.fromM ? brain.behindSec + dt : 0;
+    brain.behindSec = this.mayCatchUp && brain.chasing && !brain.roadblock && brain.cutNode < 0 && dist > catchUp.fromM ? brain.behindSec + dt : 0;
     return brain.behindSec >= catchUp.afterSec;
   }
 

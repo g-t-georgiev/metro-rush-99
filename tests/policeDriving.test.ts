@@ -1,11 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 import { KinematicBodyComponent, PoliceBrainComponent, SteeringComponent } from '@metro/sim/ecs/components';
+import { drivingRules } from '@metro/sim/game/content/drivingRules';
 import { PoliceDriving } from '@metro/sim/ecs/police/policeDriving';
 import { PoliceState } from '@metro/sim/ecs/police/policeState';
 import { vec3 } from '@metro/sim/engine/math';
 import { AgentPhysicsBody, SpatialHashGrid, StaticCollider } from '@metro/sim/engine/physics';
 import type { CityRoadNode } from '@metro/sim/game/cityBake';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
+import { difficultyLevel } from '@metro/sim/game/content/difficulty';
 import { getLevel } from '@metro/sim/game/content/levels';
 import { POLICE_TUNING, policeTuningFor } from '@metro/sim/game/content/policeTuning';
 import type { CitySim } from '@metro/sim/game/citySim';
@@ -14,7 +16,9 @@ import type { TrafficObstacle } from '@metro/sim/game/trafficRules';
 import { Simulation } from '@metro/sim/sim/Simulation';
 import { CHASING } from './policeJobs';
 
-const { pass: PASS, corner: CORNER } = POLICE_TUNING;
+const { corner: CORNER } = POLICE_TUNING;
+/** Street racers and rivals get past others by this rule; the numbers are only for these tests. */
+const PASS = { lookSec: 1.6, lookMinM: 6, roomM: 0.7, maxSideM: 7, brakeMs2: 8 };
 
 describe('getting past the cars ahead', () => {
   /** Northbound (-z) at 25 m/s; right is +x. */
@@ -82,7 +86,7 @@ describe('braking for bends', () => {
     change(s);
     const driving = new PoliceDriving(s);
     const body: AgentPhysicsBody = { position: vec3.create(0, 0.65, distM), velocity: vec3.create(0, 0, distM < 20 ? -8 : -30), mass: 1400, radius: 1.7, stunTimer: 0, headingRad: 0 };
-    driving.chaseWaypoint(city, new PoliceBrainComponent(), new KinematicBodyComponent(body), 190, 0.65, 0, 1 / 60);
+    driving.chaseWaypoint(city, new PoliceBrainComponent(), new KinematicBodyComponent(body), 190, 0.65, 0, 1 / 60, drivingRules('chase'));
     return driving.limitMs;
   };
 
@@ -116,7 +120,7 @@ describe('braking for bends', () => {
   });
 });
 
-describe('no cop ever gets more engine or grip than its car has', () => {
+describe('a cop near the player or in their view has no more engine or grip than its car', () => {
   const sim = new Simulation({ level: getLevel('midtown'), catalog: GAME_CONTENT, vehicleId: 'kestrel_gt' });
   const cops = sim.ecs.query(PoliceBrainComponent, SteeringComponent);
   // One chase in parts, each going on where the last one ended, or it takes nearly as long as one test may.
@@ -126,7 +130,14 @@ describe('no cop ever gets more engine or grip than its car has', () => {
       sim.step(1 / 60);
       for (const id of cops) {
         const { engineBoost, gripBoost, throttleScale } = sim.ecs.requireComponent(id, SteeringComponent);
-        expect([engineBoost, gripBoost, throttleScale]).toEqual([1, 1, 1]);
+        expect(throttleScale).toBe(1);
+        if (engineBoost === 1 && gripBoost === 1) continue;
+        // More only far off, unseen, and while the police know where the player is.
+        const { x, z } = sim.ecs.requireComponent(id, KinematicBodyComponent).body.position;
+        const { police: most } = difficultyLevel(sim.missions.difficulty).help;
+        expect(Math.hypot(x - sim.vehicle.position.x, z - sim.vehicle.position.z)).toBeGreaterThan(most.fromM - 2);
+        expect(engineBoost).toBeLessThanOrEqual(1 + most.engine);
+        expect(gripBoost).toBeLessThanOrEqual(1 + most.grip);
       }
     }
   });

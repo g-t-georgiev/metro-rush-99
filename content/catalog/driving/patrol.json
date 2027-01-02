@@ -1,0 +1,9 @@
+{
+  "$schema": "../../schema/driving-rules.schema.json",
+  "format": "metro-rush/driving-rules",
+  "version": 1,
+  "id": "patrol",
+  "extends": "traffic",
+  "name": "Police on patrol",
+  "description": "Cops who are after nobody."
+}

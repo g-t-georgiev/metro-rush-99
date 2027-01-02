@@ -42,6 +42,22 @@
         "plain": ["Make room. I'm coming in."]
       }
     },
+    "cut-off": {
+      "call": {
+        "by": "unit",
+        "say": ["I'll cut them off {place}.", "Heading them off {place}.", "I'll get in their way {place}."],
+        "plain": ["I'll get ahead of them and cut them off."]
+      },
+      "answer": {"by": "dispatch", "say": ["Copy, {unit}. Get there first.", "Go, {unit}. We keep them busy.", "Good thinking, {unit}. Be quick."]}
+    },
+    "stuck": {
+      "call": {
+        "by": "unit",
+        "say": ["I'm stuck {place}.", "I can't get through {place}.", "No way through {place}."],
+        "plain": ["I'm stuck. Somebody take over."]
+      },
+      "answer": {"by": "dispatch", "say": ["Copy, {unit}. Others take over.", "Understood, {unit}. Join in when you can.", "Got it, {unit}. We send another."]}
+    },
     "hit": {
       "call": {
         "by": "unit",

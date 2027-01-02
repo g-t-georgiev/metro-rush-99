@@ -58,7 +58,7 @@
     "linesPerMin": 12,
     "spottedAgainSec": 10
   },
-  "gap": {"fromM": 60, "most": 2, "apartM": 30, "cells": 700, "looksPerStep": 6, "speedMs": 7, "waitM": 9, "wayRoundM": 350, "queueM": 7},
+  "gap": {"fromM": 60, "most": 2, "apartM": 30, "cells": 700, "looksPerStep": 6, "speedMs": 7, "waitM": 9, "backM": 3, "backMs": 2, "wayRoundM": 350, "queueM": 7},
   "search": {
     "speedMs": 23,
     "startM": 30,
@@ -95,31 +95,36 @@
     "misjudgeShare": [0.02, 0.06, 0.12],
     "misjudgeBy": 1.6
   },
-  "pass": {
-    "lookSec": 1.6,
-    "lookMinM": 6,
-    "roomM": 0.7,
-    "maxSideM": 7,
-    "brakeMs2": 8
-  },
-  "cars": {
+  "ways": {
     "lookSec": 1.8,
-    "everySteps": 2,
+    "stepSec": 0.12,
+    "everySteps": 3,
+    "calmSteps": 4,
+    "jumpM": 5,
+    "sidesM": [1.2, 2.4, 3.8, 5.6],
+    "aimM": 12,
+    "aimSec": 0.8,
+    "slower": [0.7, 0.45],
+    "holdSec": 0.4,
     "roomM": 0.3,
-    "steerSec": 0.2,
-    "sidesM": [1.8, 3.2, 5],
-    "changeCost": 0.5,
+    "postRoomM": 0.15,
+    "gapM": 2,
     "brakeMs2": 9,
-    "beyondM": 0,
+    "eyesSec": 0.4,
+    "sideCost": 1,
+    "changeCost": 0.5,
+    "slowerCost": 0.5,
+    "carCost": 20,
+    "wallCost": 30,
+    "postCost": 15,
+    "personCost": 2,
+    "offRoadCost": 1,
+    "contactGain": 30,
+    "nearM": 45,
+    "nearPostShare": 0.25,
+    "gentleMs": 8,
     "missShare": [0],
     "missSec": 4
-  },
-  "posts": {
-    "lookSec": 0.9,
-    "roomM": 0.15,
-    "beyondM": 45,
-    "turnDeg": [8, 16, 28, 42],
-    "brakeMs2": 8
   },
   "team": {
     "minHeat": 2,
@@ -157,6 +162,39 @@
     "ramShare": [0, 0, 1],
     "ramMs": 14,
     "holdMs": 3
+  },
+  "intercept": {
+    "cars": [0, 1],
+    "fromM": 60,
+    "aheadM": [90, 420],
+    "minPlayerMs": 9,
+    "expectMs": 20,
+    "everySec": 0.5,
+    "tries": 2,
+    "paceShare": 0.45,
+    "readySec": 1.5,
+    "trustSec": 4,
+    "doubt": 0.5,
+    "sideM": 55,
+    "clearM": 70,
+    "reachedM": 5,
+    "graceSec": 1.5,
+    "staySec": 9,
+    "againSec": 12
+  },
+  "jams": {
+    "everySec": 1,
+    "rangeM": 320,
+    "fromCars": 3,
+    "carM": 12,
+    "wreckM": 90,
+    "blockM": 200,
+    "mostM": 250
+  },
+  "stuck": {
+    "afterSec": 3,
+    "movedM": 3,
+    "restSec": 8
   },
   "nudge": {
     "againSec": 8,
@@ -288,6 +326,7 @@
       "dispatch": {"cars": [1, 3, 4, 4], "aloneSec": 12, "extraCars": 1, "startM": 160, "growMs": 3, "againSec": 5},
       "operators": {"start": [[1, 1]], "most": [[2, 2]], "moreEverySec": 6},
       "team": {"squeezeAgainSec": 8},
+      "intercept": {"againSec": 20},
       "nudge": {"againSec": 10},
       "roadblock": {"againSec": 30, "openMarginM": [0.8, 1.3], "kerbShare": 0.5, "tighter": [{"heat": 3, "openMarginM": [0.65, 1.05], "againSec": 22}, {"heat": 4, "openMarginM": [0.55, 0.85], "againSec": 19}]},
       "catchUp": {"againSec": 10},
@@ -313,6 +352,7 @@
       "dispatch": {"cars": [2, 4, 5, 6], "aloneSec": 8, "extraCars": 2, "startM": 200, "growMs": 5, "againSec": 3},
       "operators": {"start": [[2, 2]], "most": [[5, 6]], "moreEverySec": 1},
       "team": {"squeezeAgainSec": 5},
+      "intercept": {"cars": [0, 2], "againSec": 8},
       "nudge": {"againSec": 6},
       "roadblock": {"againSec": 20, "openMarginM": [0.3, 0.5], "kerbShare": 0, "closeBesideM": 4, "tighter": [{"heat": 3, "openMarginM": [0.25, 0.4], "againSec": 14}, {"heat": 4, "openMarginM": [0.2, 0.32], "againSec": 11}]},
       "learn": {"streets": 24},

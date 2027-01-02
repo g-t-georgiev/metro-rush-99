@@ -6,6 +6,7 @@ import { ActiveComponent, KinematicBodyComponent, RoamerBrainComponent } from '@
 import { putCar } from '@metro/sim/ecs/putCar';
 import { oncomingLimit, turnQueueLimit } from '@metro/sim/ecs/rivals/raceManners';
 import { type BoxedCar, keepStandoff, letOut, type StandoffDriver } from '@metro/sim/ecs/rivals/standoff';
+import { drivingRules } from '@metro/sim/game/content/drivingRules';
 import { type RouteDriver, RouteKeeper } from '@metro/sim/ecs/routeKeeper';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { getLevel } from '@metro/sim/game/content/levels';
@@ -96,12 +97,12 @@ function town(cols: number, rows: number, size: number, open: (a: number, b: num
 }
 
 const emptyCity = (roadGraph: CityRoadGraph): CitySim =>
-  ({ roadGraph, spatialGrid: { near: () => [], queryRadius: () => [] }, isWaterAt: () => false, groundHeightAt: () => 0 }) as unknown as CitySim;
+  ({ roadGraph, spatialGrid: { near: () => [], postsNear: () => [], queryRadius: () => [] }, isWaterAt: () => false, groundHeightAt: () => 0 }) as unknown as CitySim;
 
 const driver = (): RouteDriver => ({ route: [], routeIndex: 0, offWaySec: 0, wedgeX: 0, wedgeZ: 0, wedges: 0, backing: false });
 
 describe('a racer who missed the turn', () => {
-  const ways = new RouteKeeper();
+  const ways = new RouteKeeper(drivingRules('racer'));
   /** It should have turned at (100, 0) toward `to`, and is past it, going on along +x. */
   function missed(graph: CityRoadGraph, to: { x: number; z: number }) {
     const body = bodyAt(130, 0, -Math.PI / 2, 0, 20);

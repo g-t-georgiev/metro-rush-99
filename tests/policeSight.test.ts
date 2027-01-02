@@ -189,6 +189,31 @@ describe('a narrow gap', () => {
     const waiting = cops.filter((c) => c.brain.gapPart === 'wait');
     expect(waiting.length).toBeGreaterThan(1);
     for (const { kin } of waiting) expect(Math.hypot(kin.body.velocity.x, kin.body.velocity.z)).toBeLessThan(1);
+    // Clear of the mouth they wait at, which is here: half a car and half a width, or nobody gets in past them.
+    for (const { kin: { body: { position: at } } } of waiting) expect(Math.hypot(at.x + 1718, at.z - 1672)).toBeGreaterThan(4);
+  }, 60_000);
+
+  test('one who waits and is pushed into the mouth backs out of it again', () => {
+    const { sim, cops, put, run, off } = midtown();
+    sim.settleAtPose(GAP.x, GAP.z, 0, undefined, false);
+    const [inside, waits] = cops;
+    for (const c of cops.slice(2)) put(c, GAP.x + 900, GAP.z);
+    put(inside, -1727, 1669);
+    put(waits, -1700, 1676);
+    for (const c of [inside, waits]) {
+      Object.assign(c.brain, CHASING);
+      c.brain.heatTimer = 30;
+    }
+    run(6);
+    expect(waits.brain.gapPart).toBe('wait');
+    const mouth = { x: -1717.5, y: 0, z: 1672 };
+    Object.assign(waits.kin.body.position, { x: mouth.x + 0.5, z: mouth.z });
+    vec3.set(waits.kin.body.velocity, 0, 0, 0);
+    expect(off(waits, mouth)).toBeLessThan(1);
+    run(8);
+    expect(waits.brain.gapPart).toBe('wait');
+    expect(off(waits, mouth)).toBeGreaterThan(6);
+    expect(Math.hypot(waits.kin.body.velocity.x, waits.kin.body.velocity.z)).toBeLessThan(1);
   }, 60_000);
 
   test('cops left in there after a chase back out to the road, with the player far off', () => {

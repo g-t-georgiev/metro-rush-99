@@ -1,10 +1,14 @@
-import { createRng, DEFAULT_DIFFICULTY, PoliceTuning } from '@metro/content';
+import { createRng, DEFAULT_DIFFICULTY, type DrivingRules, PoliceTuning } from '@metro/content';
 import { EntityId } from '@metro/shared';
-import { RaycastVehicle } from '../../engine/physics';
+import { AgentPhysicsBody, RaycastVehicle } from '../../engine/physics';
+import { drivingRules } from '../../game/content/drivingRules';
 import { policeTuningFor } from '../../game/content/policeTuning';
 import { DifficultyTier } from '../../game/missions';
 import type { PoliceBrainComponent } from '../components';
+import { CarsOnRoad } from '../driving/carsOnRoad';
+import { SurroundingsReader } from '../driving/surroundings';
 import type { EscapeExit, TakenExit } from '../../game/escapeStreets';
+import type { RoadTolls } from '../../game/roadRoute';
 import { ChaseRoleCandidate, RoadblockSite, TeamFrame } from '../../game/policeTactics';
 import { VelocityCameraFrustum } from '../../game/trafficBubble';
 import { PersonOnRoad, TrafficObstacle } from '../../game/trafficRules';
@@ -65,6 +69,8 @@ export class PoliceState {
   private level: DifficultyTier = DEFAULT_DIFFICULTY;
   /** The police numbers for this difficulty. */
   public tuning: Readonly<PoliceTuning> = policeTuningFor(this.level);
+  /** What cops mind on the road, by what they are doing. */
+  public readonly rules: Record<'patrol' | 'off-duty' | 'chase' | 'hunt', DrivingRules> = { patrol: drivingRules('patrol'), 'off-duty': drivingRules('off-duty'), chase: drivingRules('chase'), hunt: drivingRules('hunt') };
   /** Picks how each roadblock stands; seeded, so runs repeat. */
   public random: () => number = createRng(1);
   public anyChasing = false;
@@ -112,6 +118,10 @@ export class PoliceState {
    * from the moment the mission starts, interceptor or not.
    */
   public escape: PoliceState['step']['escape'] = null;
+  /** Roads hard to get through now (PoliceJamSystem). Replaced, never changed. */
+  public tolls: RoadTolls = new Map();
+  /** Seconds until the next cop may be sent to cut the player off (InterceptDesk). */
+  public interceptRestSec = 0;
   /** Seconds left in which nobody rams a player who just broke through one. */
   public noPinSec = 0;
   /** Who follows the player, and who boxes them in from the left and the right; -1 for nobody. */
@@ -134,9 +144,11 @@ export class PoliceState {
   public frustum: VelocityCameraFrustum | null = null;
   public recentImpactTimer = 0;
   /** Every active AI vehicle, for a patrolling cop to queue behind (see followSpeedLimit). */
-  public readonly obstacles: TrafficObstacle[] = [];
-  public readonly obstacleOf = new Map<number, TrafficObstacle>();
-  public readonly obstaclePool: TrafficObstacle[] = [];
+  public readonly cars = new CarsOnRoad();
+  public readonly obstacles: TrafficObstacle[] = this.cars.all;
+  public readonly obstacleOf: Map<number, TrafficObstacle> = this.cars.byId;
+  /** What each cop sees of them; `begin` it once they were looked up anew. */
+  public readonly surroundings = new SurroundingsReader();
   /** Everyone crossing a road right now. */
   public readonly crossers: PersonOnRoad[] = [];
   public readonly chaseCandidates: ChaseRoleCandidate[] = [];
@@ -145,6 +157,11 @@ export class PoliceState {
   public playerStands = false;
   /** Reset by PolicePursuitSystem before the police systems run. */
   public readonly step: PoliceStep = { cops: [], player: null!, playerId: -1, speedMs: 0, wasMs: 0, escape: null, escapeCops: 0, hunt: false, huntInSec: Infinity, waiting: false, immune: false, grace: false, loseAfterSec: 0, felt: false, teamed: false };
+
+  /** The other cars that matter to a chasing cop in this step, from one look for everything it decides; never the player's. */
+  public carsAbout(body: Readonly<AgentPhysicsBody>): readonly TrafficObstacle[] {
+    return this.surroundings.carsFor(body, this.obstacles, this.tuning.ways.lookSec);
+  }
 
   public get difficulty(): DifficultyTier {
     return this.level;

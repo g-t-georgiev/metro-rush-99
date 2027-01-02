@@ -1,0 +1,17 @@
+{
+  "$schema": "../../schema/driving-rules.schema.json",
+  "format": "metro-rush/driving-rules",
+  "version": 1,
+  "id": "racer",
+  "name": "Street racers",
+  "description": "Drivers who race for themselves in free roam, and against the player when asked.",
+  "stopsAtRed": false,
+  "stopsForDrawbridge": false,
+  "brakesForPeople": false,
+  "oneWay": 40,
+  "keepsLane": false,
+  "givesWay": false,
+  "keepsJunctionsClear": false,
+  "besideM": 1.5,
+  "shortcuts": 40
+}

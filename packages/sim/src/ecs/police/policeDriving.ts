@@ -1,40 +1,53 @@
-import { atHeat } from '@metro/content';
+import { atHeat, type DrivingRules } from '@metro/content';
 import { createRng } from '@metro/content';
 import { flatLength, Vec3 } from '../../engine/math';
 import { AgentPhysicsBody, RaycastVehicle, StaticCollider } from '../../engine/physics';
+import type { CityRoadNode } from '../../game/cityBake';
 import { CitySim } from '../../game/citySim';
+import { wrongWayCost } from '../../game/drivingRules';
+import { roadEdgeKey } from '../../game/roadNetwork';
+import { roadsFor, shortcutPrice } from '../../game/shortcutRoads';
 import { lineOfSightClear, planRoadRoute, type RoutePoint } from '../../game/roadRoute';
 import { crossesWater, DEFAULT_RIDE_M, staysOnLevel, waypointRadius } from '../aiSystems';
 import { angleDiff, cornerSpeed } from '../../sim/aiDriver';
 import { CarPasser } from '../carPasser';
 import { KinematicBodyComponent, PoliceBrainComponent } from '../components';
 import { PoliceState } from './policeState';
+import { PoliceWays } from './policeWays';
+
+/** What of a cop's rules counts for its way by road. */
+type RouteRules = Readonly<Pick<DrivingRules, 'oneWay' | 'shortcuts'>>;
 
 /** Slower than this a chasing cop is hardly moving, m/s. */
 const ROLLING_MS = 5;
 /** How often a cop with no line of sight replans its road route to the player. */
 const CHASE_REPLAN_SEC = 1.0;
-/** A shortcut leads no further off the way it is going than this (cosine: 60 degrees). */
-const SHORTCUT_COS = 0.5;
 /** A cop counts a chase waypoint as reached inside this radius (metres). */
 const CHASE_WAYPOINT_RADIUS = 10;
 /** It has to be slow enough this far before the middle of a bend, m. */
 const BEND_BEFORE_M = 9;
+/** From here a place is reached without a way by road, m. */
+const ON_THE_SPOT_M = 120;
 /** Of a cop with no car of its own to ask (tests), m/s². */
 const DEFAULT_GRIP = 13;
 
-/** Finds a chasing cop its way: straight there where it can, by road where it cannot, round stopped cars. */
+/** Finds a chasing cop its way: straight there where it can, by road where it cannot. What is on it is PoliceWays'. */
 export class PoliceDriving {
   private readonly nearby: StaticCollider[] = [];
   /** Reused for the direct-seek waypoint, so a chase step allocates nothing. */
   private readonly leadPoint = { x: 0, z: 0 };
 
-  /** How fast the way it last gave out may be driven, m/s: the bends on it and the cars in front. */
+  /** How fast the way it last gave out may be driven for its bends, m/s. */
   public limitMs = Infinity;
   private readonly random = createRng(11);
   private readonly passer = new CarPasser();
 
-  constructor(private readonly state: PoliceState) {}
+  /** Has a cop go there by the best way past all that is on it, once its goal is set. */
+  public readonly ways: PoliceWays;
+
+  constructor(private readonly state: PoliceState) {
+    this.ways = new PoliceWays(state);
+  }
 
   /** Whether nothing solid or wet is between a cop and the player near it, looked at every so often. */
   public straightThere(city: CitySim, p: PoliceBrainComponent, at: Readonly<Vec3>, player: Readonly<Vec3>, dt: number): boolean {
@@ -55,12 +68,22 @@ export class PoliceDriving {
     return this.passer.corridorClear(city, ax, ay, az, bx, by, bz);
   }
 
-  /** Steers a cop past the cars between it and `target`, or has it brake behind them: `limitMs` is how fast it may go. */
-  public pass(city: CitySim, p: PoliceBrainComponent, body: Readonly<AgentPhysicsBody>, target: { x: number; z: number }): { x: number; z: number } {
-    const way = this.passer.past(city, body, target, this.state.obstacles, this.state.tuning.pass, p.passM);
-    p.passM = way.offsetM;
-    this.limitMs = Math.min(this.limitMs, way.limitMs);
-    return way;
+  /** How far a cop who chases has to drive to a junction, turning round included, m. */
+  public roadM(city: CitySim, at: Readonly<Vec3>, headingRad: number, { id, x, y = 0, z }: Readonly<CityRoadNode>): number {
+    const { rules, tolls, tuning } = this.state;
+    const going = { x: -Math.sin(headingRad), z: -Math.cos(headingRad), turnRoundM: tuning.chase.turnRoundM };
+    const way = planRoadRoute(roadsFor(city, rules.chase), at.x, at.z, x, z, wrongWayCost(rules.chase), { from: at.y - DEFAULT_RIDE_M, to: y, going, tolls, shortcutM: shortcutPrice(rules.chase) });
+    const [first] = way;
+    // No way by road is only a straight line to the place.
+    if (way.length === 1 && first.node !== id && flatLength(x - at.x, z - at.z) > ON_THE_SPOT_M) return Infinity;
+    let m = (first.x - at.x) * going.x + (first.z - at.z) * going.z < 0 ? going.turnRoundM : 0;
+    let from: RoutePoint = { x: at.x, z: at.z };
+    for (const to of way) {
+      m += flatLength(to.x - from.x, to.z - from.z);
+      if (from.node !== undefined && to.node !== undefined) m += tolls.get(roadEdgeKey(from.node, to.node)) ?? 0;
+      from = to;
+    }
+    return m;
   }
 
   /** How hard a cop corners, m/s²: as much of its car's grip, in this weather, as it dares to use now. */
@@ -95,8 +118,7 @@ export class PoliceDriving {
 
   /**
    * Where a chasing cop steers: straight at the player while nothing stands
-   * in between, or string-pulling shortcuts across open parks/plazas when following
-   * a road route, weaving around stalled traffic and respecting red lights only on patrol.
+   * in between, else along its way by road, and by the shortcuts drawn on the map.
    */
   public chaseWaypoint(
     city: CitySim,
@@ -106,11 +128,12 @@ export class PoliceDriving {
     leadY: number,
     leadZ: number,
     dt: number,
+    rules: RouteRules,
   ): { x: number; z: number } {
     const { x, y, z } = body.position;
     const { headingRad } = body;
     const speed = flatLength(body.velocity.x, body.velocity.z);
-    let wp = this.nextPoint(city, p, x, y, z, headingRad, speed, leadX, leadY, leadZ, dt);
+    let wp = this.nextPoint(city, p, x, y, z, headingRad, speed, leadX, leadY, leadZ, dt, rules);
     // Sight comes and goes behind a corner or a lorry: only one that sees the player turns round for them at once.
     const ahead = flatLength(p.goingToX - x, p.goingToZ - z);
     const back = (wp.x - x) * p.goingX + (wp.z - z) * p.goingZ < 0;
@@ -123,10 +146,10 @@ export class PoliceDriving {
     p.goingX = wp.x - x;
     p.goingZ = wp.z - z;
     this.limitMs = p.playerInSight ? Infinity : this.bendLimit(p, body, vehicle);
-    return this.pass(city, p, body, wp);
+    return wp;
   }
 
-  private nextPoint(city: CitySim, p: PoliceBrainComponent, x: number, y: number, z: number, headingRad: number, speed: number, leadX: number, leadY: number, leadZ: number, dt: number): { x: number; z: number } {
+  private nextPoint(city: CitySim, p: PoliceBrainComponent, x: number, y: number, z: number, headingRad: number, speed: number, leadX: number, leadY: number, leadZ: number, dt: number, rules: RouteRules): { x: number; z: number } {
     const { state: s } = this;
     p.sightCheckSec -= dt;
     if (p.sightCheckSec <= 0) {
@@ -148,10 +171,12 @@ export class PoliceDriving {
       if (p.goingX === 0 && p.goingZ === 0) [p.goingX, p.goingZ] = [-Math.sin(headingRad), -Math.cos(headingRad)];
       const next: RoutePoint | undefined = p.route[p.routeIndex];
       const node = next?.node !== undefined && this.corridorClear(city, x, y, z, next.x, (next.y ?? 0) + DEFAULT_RIDE_M, next.z) ? next.node : undefined;
-      p.route = planRoadRoute(city.roadGraph, x, z, leadX, leadZ, 1, {
+      p.route = planRoadRoute(roadsFor(city, rules), x, z, leadX, leadZ, wrongWayCost(rules), {
         from: y - DEFAULT_RIDE_M,
         to: leadY - DEFAULT_RIDE_M,
         toTheirLevel: true,
+        tolls: s.tolls,
+        shortcutM: shortcutPrice(rules),
         going: { x: p.goingX, z: p.goingZ, turnRoundM: s.tuning.chase.turnRoundM, node },
       });
       p.routeIndex = 0;
@@ -159,21 +184,6 @@ export class PoliceDriving {
     let wp = p.route[p.routeIndex];
     while (p.routeIndex < p.route.length - 1 && flatLength(wp.x - x, wp.z - z) < waypointRadius(CHASE_WAYPOINT_RADIUS, speed)) {
       wp = p.route[++p.routeIndex];
-    }
-    // Diagonal shortcut / string-pull across open plazas, parks & alleys when on street level.
-    if (y < 2.2 && p.route.length > p.routeIndex + 1) {
-      const maxJump = Math.min(p.route.length - 1, p.routeIndex + 3);
-      for (let k = maxJump; k > p.routeIndex; k--) {
-        const cand = p.route[k];
-        const away = flatLength(cand.x - x, cand.z - z);
-        // Only one that leads on: one it turns back for is lost from sight as it turns, and then it turns back again.
-        if ((cand.x - x) * p.goingX + (cand.z - z) * p.goingZ < SHORTCUT_COS * away * flatLength(p.goingX, p.goingZ)) continue;
-        if (away <= 130 && this.corridorClear(city, x, y, z, cand.x, (cand.y ?? 0) + DEFAULT_RIDE_M, cand.z)) {
-          p.routeIndex = k;
-          wp = cand;
-          break;
-        }
-      }
     }
     return wp ?? this.leadPoint;
   }

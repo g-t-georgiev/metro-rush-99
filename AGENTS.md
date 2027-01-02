@@ -176,6 +176,8 @@ skill says something else, these rules win:
   `gateEdits.ts` gives the plan its race gates from the game's own
   `raceCourse` and edits a marker's `gate` with handles on the map (a
   checkpoint's own yaw means nothing in a race);
+  the Shortcuts tool (K, `shortcutTool.ts`, its edits in `shortcutEdits.ts`) draws ways across open ground, as curves that follow a dragged point
+  at once, on the plan and in 3D; the warnings name one that cars cannot drive (`shortcutFaults`);
   the Lights tool (L) shows a crossing's light plan as phases in order (`SignalPanel.tsx`, `SignalPreview.tsx`, `signalDraw.ts`);
   its pure edits are `signalEdits.ts`, judged by the game's own `ownPlan` (`signalPlans.ts`, faults told per turn): a plan with
   a fault never gets into the level, and one that is what `automaticPlan` gives is taken out of it again (seconds set by hand stay,
@@ -649,10 +651,18 @@ skill says something else, these rules win:
   changes nothing else, so naming roads needs no new `revision`. `scripts/levels/nameRoads.ts <id> <OSM files>` names the roads the files
   cover and leaves the rest as they are. Say where something is with `StreetNames` (`packages/sim/src/game/streetNames.ts`): `placeAt`
   finds the street and the next crossing by road, `placeWords` says it ("on Spring Street near 5th Street", brief "on Spring near 5th").
+  Ways across open ground (`roads.shortcuts`, `packages/sim/src/game/shortcuts.ts`) are control points with a smooth curve through them, each
+  with its height and width. They are no roads: the bake keeps them apart (`bake.shortcuts`), nobody draws them in the game, and parked cars and
+  trees keep off them (`onShortcut`). Racing drivers and chasing cops plan on `roadsFor(city, rules)` (`game/shortcutRoads.ts`), the city's roads with
+  the shortcuts added: its new nodes come after the city's own, so never look one of its numbers up in `city.roadGraph`. How many meters one has to save
+  is `shortcuts` in the driving rules. No driver ever works out a way across open ground of its own, and there are none on closed circuits.
+  `scripts/levels/findShortcuts.ts <id>` looks for places for more. `bun scripts/raceDrive.ts` prints how the rivals of a race drove. `sampleSpline` (`engine/spline.ts`, centripetal Catmull-Rom) is the one curve function: whatever is drawn,
+  driven or checked along a curve samples it there, never with a curve of its own.
   A road path can be `oneWay` (first point to last; `osm:import` reads it from
   OSM's tags). `packages/sim/src/game/oneWay.ts` works out where traffic and
   patrolling cops may go from each junction (`trafficWays`, `patrolWays`):
-  they never drive against a one-way road or into one they can't leave.
+  they never drive against a one-way road or into one they can't leave. A lost car joins such a road (`laneToJoin`)
+  only with no other near, as it would have to come back along it.
   How each type of traffic drives is content: `content/catalog/traffic/*.json`
   (format `metro-rush/traffic-profile`; `default` for cars, and `pickup`,
   `truck` and `bus` extend it) holds its speeds, corners and swing, gaps,
@@ -681,6 +691,13 @@ skill says something else, these rules win:
   the other cars (`agentCollisions` off). Whatever is put on a street out of sight calls `clearCurb` first. Where they stand
   and how often one leaves is `parked` in the street rules. How full the streets are goes by the time of day: `parked.share`,
   `parked.cars` and, for moving cars, `moving`, times `cars` in the difficulty's file; ask `game/streetFullness.ts`.
+  What each kind of driver minds on the road (red lights, the drawbridge, people crossing, one-way roads, lanes, giving
+  way, ground beside the road, shortcuts) is `content/catalog/driving/<kind>.json` (format `metro-rush/driving-rules`, kinds in `DRIVER_KINDS`; `off-duty` is a
+  cop who gave up a chase). The course of a race (`raceCourse`, `raceLine`) is no driver's way and never asks them. Systems ask the rules through `game/drivingRules.ts` or the key itself, never what kind of
+  driver it is. Which rules a cop goes by follows from what it does now, so nothing is kept for rewinds. A key that does
+  nothing for a kind is settled in the schema (`SETTLED`), which then refuses any other value: take it out there once the
+  code for it exists. `tests/drivingRules.test.ts` has one scene per key.
+  Whoever waits for a junction to clear wears out their patience (`wearOutPatience`), or two could wait for each other for good.
   How the driver of an ordinary car feels is content too: `content/catalog/moods/*.json` (format
   `metro-rush/driver-mood`), dealt by `share` when the population is resolved. `profileInMood` works a mood into
   the car's own `profile`, so the traffic system never asks for a mood by name. All moods together have to average 1
@@ -732,21 +749,33 @@ skill says something else, these rules win:
   by themselves; a list or an object that must go back needs its own line there. Smoke goes on while time
   runs back (`rewindSmoke` in `src/game/damageSmoke.ts`).
   A chasing cop goes no faster than `PoliceDriving.limitMs`: what its own tyres hold in
-  the bends ahead (`corner`: `gripShare` and how often it misjudges one, per heat level)
-  and the cars and lamp posts in its way, which `game/passTraffic.ts` steers it round or
-  has it brake for (`pass`). Never give a cop more engine or grip than its car has.
-  Lamp posts stand where bends lead, off that straight line: `PostWatch` (`ecs/police/postWatch.ts`, `posts`) drives the bend ahead in
-  its head, as such a car really answers its driver, steers a little to the side of a post on it, and tells the driver's own eyes (`postsClear`).
+  the bends ahead (`corner`: `gripShare` and how often it misjudges one, per heat level). What stands or drives on its way
+  is for `WayChooser` (below). No driver's car is ever better than it is, but for
+  `helpFor` (`game/help.ts`): a share more engine, grip and top speed for who is far behind the player, and only while the player cannot see
+  them. It is one rule for race rivals, a street racer who races the player, and cops who follow them while the police see them; how much is
+  `help` in the difficulty's file, the least for cops. Never give anybody more in another way.
   Their way ends on a road at the player's own height (`toTheirLevel` in `roadRoute.ts`; the junctions they search too), and only with none near on the
   nearest one, so that a raised road or ramp beside the player does not draw them up.
   Nobody knows where the player is unless a cop or the helicopter sees them (`sight.rangeM`, per tier, and a clear line), which then tells all on
   the chase (`PoliceStep.felt`): never have one notice them through a wall (Georgi's choice, Jan 2027). Once lost, the two nearest come to the last
-  place from both its sides (`search.sidesSec`, `farSide`). Round a player who stands in a gap or a yard, `GapEntry` (`ecs/police/gapEntry.ts`, `gap`) has
-  one cop drive in by the ways `game/waysIn.ts` finds and the others wait at the ends. Whoever is left in such a place backs out tail first:
+  place from both its sides (`search.sidesSec`, `farSide`). Round a player who stands in a gap or a yard, `GapEntry` (`ecs/police/behaviors/gapEntry.ts`, `gap`) has
+  one cop drive in by the ways `game/waysIn.ts` finds and the others wait at the ends (one pushed into a mouth backs out again). Whoever is left in such a place backs out tail first:
   `YardExit` (`ecs/police/yardExit.ts`, `patrol.backOut`).
-  Chasing cops look ahead for other cars, never for the player's: `CarWatch` (`ecs/police/carWatch.ts`, `cars`) tries a few places to either
-  side in its head (`ecs/lookAhead.ts`), takes the cheapest and brakes where none is free. Some do not look for a while (`missShare`, per
-  tier), which is how to balance it; `lookSec: 0` switches it off.
+  Who is on the road is one list for every AI driver: `CarsOnRoad` (`ecs/driving/carsOnRoad.ts`), which traffic, police, race rivals and street
+  racers each `collect` at their turn. Traffic asks it once per thought for the cars `near` and decides everything on its way from those (`LOOK` in
+  `aiSystems.ts`): a new rule that looks further has to raise it. Traffic's choices (lanes, lights, giving way, going round somebody) are rules of
+  their own and not the `WayChooser`'s.
+  What a chasing cop decides about other cars and posts comes from one look a step: `PoliceState.carsAbout` (`SurroundingsReader` in
+  `ecs/driving/surroundings.ts`) and `addPostsNear` there, over the posts the wall grid keeps (`postsNear`). The look only tells what is
+  there, never what to do: give the chooser more to weigh, never add a check of the way after it.
+  `WayChooser` (`ecs/driving/wayChooser.ts`) chooses a driver's way from that look: it drives the way to the goal and some beside it in its
+  head (`DriveInHead`, fitted to how the cars really answer the wheel) and adds up what each costs, cars, walls, posts and people in
+  one sum. It knows no kind of driver: that is in the rules (`WayRules` in `@metro/content`) and in `SteeringComponent.contact`, which whoever
+  sets the goal sets after `seek` (`avoid`, `ignore` or `wanted`; it comes with the job, never with the car). `PoliceWays` asks it for the
+  cops; round a player slower than `gentleMs` whoever has no order to hit them goes past. `WallsAbout` holds its ways against the walls: a
+  shortcut that says what `lineOfSightClear` says. A cop looks every few steps (`everySteps`, `calmSteps`), and at once when its goal jumps (`jumpM`).
+  The numbers are `ways` in the police JSON, per tier; some cops do not look out for other cars for a while (`missShare`), which is how to balance
+  it. `bun scripts/policeDrive.ts` prints what cops run into: drive the same seeds before and after a change, and many, as single drives swing widely.
   In a `hunt` mission `PoliceHuntSystem` has the player reported every so often, roughly, and the
   nearest free cars search round that place; how eagerly is `hunt` in the police JSON, per tier.
   They look at junctions and into dead ends and yards (`game/hidingPlaces.ts`: walls most of the way round,
@@ -762,6 +791,10 @@ skill says something else, these rules win:
   `roadblock` and `hunting` are read from it. Each order that changes something goes out as a `PoliceOrderEvent`, with the
   unit's number, the reason and the places (position and road node); what is told back is a `PoliceReportEvent`.
   Tests that need a cop with a job use `tests/policeJobs.ts`.
+  What a cop on the chase does is a list of behaviors (`ecs/police/behaviors/`, one class each: hold beside, pull up, go into
+  a gap, search, meet from the front, take a place in the team, ram, pursue), the most pressing first: `PoliceChaseSystem` has each
+  cop do the first that fits (`CopTurn` is what all of them ask about). Something new a cop can do is a class in that folder and a
+  line in the list, never a branch in the system; who gets which part stays with the desks.
   Who goes is decided by its desks (`ecs/police/desks/`), one per question: `EventDesk` (how many are on duty,
   who hunts in an escape), `ChaseDesk` (who joins a chase, who gives
   up, everyone's part in it), `TeamDesk` (the places round the player, when to squeeze or nudge), `CallDesk` (more cars for a chase),
@@ -781,6 +814,14 @@ skill says something else, these rules win:
   with several wordings each; whatever is filled in must be so at that moment. Places are said by street, ways by the compass (north is -z, as on
   the maps), never left or right. No line is longer than `maxChars`. The place it names gets a mark on the small map for
   `radioMarkSec` (message times): four corners, with a bar across for a roadblock (`src/ui/minimap/radioMark.ts`), on the rim if it is out of range.
+  From heat 2 on `InterceptDesk` has a cop cut the player off (`PoliceBrainComponent.cutNode`, role `interceptor`, behavior `CutOff`): at a junction
+  down their street as it was when a cop last saw them, never where they really go, and only if it is there first. It is one far off in the chase, a free
+  one where the chase is short of cars, or a car `PoliceRecoverySystem` brings back anyway, which then comes out of a side street, unseen until then.
+  In an escape nobody is brought for it. The numbers are `intercept` in the police JSON; `cars` 0 switches it off.
+  With nobody seeing the player an old sighting counts for less by the second (`doubt`, `trustSec`). Roads with a queue, a wreck, a stuck cop or a roadblock
+  count as longer for cops on a chase (`PoliceState.tolls`, kept by `PoliceJamSystem`, `jams`; pass it on as `RouteHeights.tolls`).
+  A cop who wants to drive and gets nowhere says so and is given no part for a while, so that another takes it (`HandOverDesk`, `outSec`, `stuck`): whoever
+  deals out parts has to ask `outSec`.
   The start of a chase is told once (`PoliceSpottedSystem`, `PoliceSpottedEvent`; not in an escape): a short
   sign, the sound cue `spotted` and the radio. The camera does nothing then (Georgi's choice, Dec 2026). A setting
   turns the burst of siren off (`SpottedPreference`).
@@ -868,13 +909,16 @@ skill says something else, these rules win:
   `content/catalog/racers/default.json` (format `metro-rush/racer-tuning`).
   Rivals and street racers drive a racing line (`packages/sim/src/sim/racingLine.ts`): wide in, past the inside, wide out
   (the line that bends least, `leastCurvature.ts`; it swings out over `line.swingM`, else it is in the middle),
-  in the room `RoadCorridor` (`roadCorridor.ts`) gives it: the asphalt and a strip beside it (`line.besideM` in the racer
-  tuning) where that is dry, level and clear. `ecs/linePilot.ts` is the one place that drives a car along it among others
-  (round those that stand, behind slower and crossing ones, to the right of oncoming ones: `sim/linePass.ts`); a driver's
+  in the room `RoadCorridor` (`roadCorridor.ts`) gives it: the asphalt and a strip beside it (`besideM` in the driving
+  rules) where that is dry, level and clear. `ecs/linePilot.ts` is the one place that drives a car along it among others;
+  the line keeps clear of where a rail begins further on, as it must never leave a road beside which the ground is not level for long. A driver's
   `currentLateralOffsetM` is metres to the right of the line, not of the road's middle. The line's own speeds brake for
-  bends: steer with `SteeringComponent.follow` there, as `seek` brakes for them a second time. For cars ahead
-  it brakes by where it is heading too (`behindOnLine`): who gives up a pass steers back in behind them. Cars in a race (`racing`) fight
-  each other for the place, so that does not hold between them. Rivals have one line per
+  bends: steer with `SteeringComponent.follow` there, as `seek` brakes for them a second time. Its place on
+  the road among others comes from the same `WayChooser` as the cops': `LineWays` (`ecs/driving/lineWays.ts`) asks it for the best place beside
+  the line (`LineCourse` in `courses.ts`, a cop's straight way is a `GoalCourse`), and for a tight gap once nothing else is free. The head drives by the line's own
+  speeds and is fitted to racing cars (`ON_LINE` in `driveInHead.ts`; `tests/lineWays.test.ts` holds it to the real car). The numbers are `ways` in the racer
+  tuning. A way it found free is free of moving cars as well: only without one does `behindOnLine` (`sim/linePass.ts`) brake for those ahead, or a driver would
+  brake in the middle of passing. `keepRight` beside it says where a driver would rather be with somebody coming. Never add a check of the way after the chooser. Rivals have one line per
   race; `ecs/streetPilot.ts` gives each street racer theirs along the next stretch of its way, one at a
   time and only `line.pointsPerStep` points of it a step (they keep to the old one until it is done), as a whole one took several times as
   long as the rest of the step.
@@ -889,11 +933,9 @@ skill says something else, these rules win:
   Race rivals mind it the same way, with the same guard. Where others right behind keep one from backing off, `letOut` in
   `ecs/rivals/standoff.ts` has the last of the queue make room first, and one that does not get past for `race.squeeze` squeezes
   through, so that none is ever stuck (`tests/rivalsAndStandingPlayer.test.ts`).
-  How far a way is free is worked out in one place, `ecs/lookAhead.ts` (pure: `freeFor` drives a way in the head on the circle the car
-  really turns, with full outlines, against cars beside and behind too and to where the moving ones will be; `lineFreeFor` asks the same
-  of the line itself, as a car follows it closer the slower it gets). The guard uses it for its braking, and `LinePilot.placeAhead` to pick
-  another place on the road in time where a car stands on a street racer's or a rival's way: only near the player, with a standing car about, once every
-  `everySteps` steps and one racer's search a step, as a search costs up to a millisecond. Its numbers are `standing.ahead`. Never write another check of this kind beside it.
+  How far one way is free is worked out in `ecs/lookAhead.ts` (pure: `freeFor` drives a way in the head on the circle the car
+  really turns, with full outlines, against cars beside and behind too and to where the moving ones will be), for the guard's braking. Which way
+  to take is for `WayChooser` alone. Never write another check of this kind beside them.
   Street racers pick the next place before they get to the last (`RouteKeeper.goOn`), only junctions a road leads on from
   (`junctionsWithWaysOn`), so that the line goes on and they never turn round. How fast street racers are on each
   difficulty is `street` in its file, on their own and against the player.
@@ -907,9 +949,8 @@ skill says something else, these rules win:
   taken wrong has to cost ground, so its lost time counts from when the car stops slowing down.
   `ecs/rivals/rivalRaceSystem.ts` races the rivals; `wayRound.ts` beside it gets one round
   a car that stands on its line (brake, pass, or back off when nose to nose; the
-  `standing` numbers of the racer tuning). Cars that race on are passed by
-  `evaluateRibbonOvertake`, which must not see a standing one: with two minds about the
-  side the rival drives straight into it.
+  `standing` numbers of the racer tuning). Rivals who are done
+  roll out by `evaluateRibbonOvertake`; nobody races by it any more.
   `ecs/routeKeeper.ts` keeps street racers on their way by road, and rivals who lost the race line (`takeDetour`): it plans
   from the road the car can get onto (its height, its heading, nothing in between) and again once a turn is missed, the car
   is wedged or on another level; after two tries in one place it goes another way. Never send a racer straight for a

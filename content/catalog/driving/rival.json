@@ -1,0 +1,10 @@
+{
+  "$schema": "../../schema/driving-rules.schema.json",
+  "format": "metro-rush/driving-rules",
+  "version": 1,
+  "id": "rival",
+  "extends": "racer",
+  "name": "Race rivals",
+  "description": "Opponents in an event.",
+  "shortcuts": 40
+}

@@ -1,6 +1,7 @@
 import { AGENT_STEP_HEIGHT, boxWorldDir, type StaticBoxCollider, type StaticCollider } from '../engine/physics';
 import type { CitySim } from '../game/citySim';
-import { type CityRoadEdge, distanceToEdge, edgeHeightAt, edgesNear } from '../game/roadNetwork';
+import type { CityRoadGraph } from '../game/cityBake';
+import { type CityRoadEdge, distanceToEdge, edgeHeightAt, edgesNear, roadEdgeKey } from '../game/roadNetwork';
 
 /*
  * How much room there is on either side of a line along a road: the asphalt,
@@ -30,6 +31,13 @@ const NO_ROAD_M = 4;
 const LEVEL_M = 1;
 /** A road higher than this has no ground beside it. */
 const GROUND_M = 0.3;
+/** Where a rail begins within this far on, the line keeps so much further from it than from one beside it, m. */
+const RAIL_AHEAD_M = 30;
+const RAIL_ROOM_M = 2.5;
+/** A piece of rail whose middle is no further on than this is beside the line, m. */
+const RAIL_LONG_M = 5;
+/** One nearer to the middle than this stands across the road, and one further beside it than this is another road's, m. */
+const RAIL_BESIDE_M = 2;
 /** Solid things count as high up as a car is, m. */
 const CAR_HEIGHT_M = 1.3;
 /** The road that runs along the line is the one meant, not one that crosses it: worth this many metres. */
@@ -37,19 +45,32 @@ const ALONG_M = 6;
 /** And each metre it is above or below it as many. */
 const PER_LEVEL_M = 3;
 
+/** How much of a tire's grip the ground at (x, z) leaves. */
+export function groundGrip(city: Pick<CitySim, 'getSurfaceAt'>, x: number, z: number): number {
+  if (!city.getSurfaceAt) return 1.0;
+  const surf = city.getSurfaceAt(x, z);
+  if (surf === 'sidewalk') return 0.92;
+  if (surf === 'grass') return 0.62;
+  if (surf === 'water') return 0.35;
+  return 1.0;
+}
+
 export class RoadCorridor {
   private readonly near: StaticCollider[] = [];
+  private readonly scratch: StaticCollider[] = [];
+  private readonly ahead: StaticBoxCollider[] = [];
   private readonly turned = { x: 0, z: 0 };
 
-  /** `besideM`: how much of the strip beside the road the line may use. */
+  /** `besideM`: how much of the strip beside the road the line may use. `roads`: those the line may be on, with shortcuts or without (`roadsFor`). */
   constructor(
     private readonly city: CorridorCity,
     private readonly besideM: number,
+    private readonly roads: CityRoadGraph = city.roadGraph,
   ) {}
 
   /** The room round (x, z) on a line along (tx, tz), for `halfStepM` of it either way; `lineY` is how high its road is, where that is known. */
   public roomAt(x: number, z: number, tx: number, tz: number, halfStepM: number, lineY?: number): CorridorRoom {
-    const { nodes, edges } = this.city.roadGraph;
+    const { nodes, edges } = this.roads;
     let own = null;
     let best = Infinity;
     for (const e of edges ? edgesNear(nodes, edges, x, z) : []) {
@@ -61,19 +82,37 @@ export class RoadCorridor {
     }
     const y = own ? edgeHeightAt(nodes, own, x, z) : 0;
     const halfWidth = own?.halfWidth ?? NO_ROAD_M;
+    // Across open ground there is no more room than the map says.
+    const besideM = own && this.roads.ways?.pieces.has(roadEdgeKey(own.a, own.b)) ? 0 : this.besideM;
     this.near.length = 0;
-    this.city.spatialGrid.queryRadius(x, z, halfWidth + this.besideM + halfStepM + 1, this.near);
+    this.city.spatialGrid.queryRadius(x, z, halfWidth + besideM + halfStepM + 1, this.near);
+    this.ahead.length = 0;
+    const mid = RAIL_AHEAD_M / 2;
+    for (const c of this.city.spatialGrid.near(x + tx * mid, z + tz * mid, mid + halfWidth, this.scratch)) if (c.kind === 'box' && c.barrier) this.ahead.push(c);
     const side = (nx: number, nz: number): SideRoom => {
       const roadM = own ? this.roadTo(x, z, nx, nz, y, own) : halfWidth;
-      const solidM = this.solidAt(x, z, nx, nz, y, halfStepM);
-      return { roadM: Math.min(roadM, solidM), lineM: Math.min(roadM + this.stripFrom(x, z, nx, nz, y, roadM), solidM) };
+      const solidM = Math.min(this.solidAt(x, z, nx, nz, y, halfStepM), this.railAhead(x, z, tx, tz, nx, nz, y, halfWidth));
+      return { roadM: Math.min(roadM, solidM), lineM: Math.min(roadM + this.stripFrom(x, z, nx, nz, y, roadM, besideM), solidM) };
     };
     return { left: side(tz, -tx), right: side(-tz, tx) };
   }
 
+  /** What the ground leaves of the grip where a shortcut runs; 1 on the roads. */
+  public shortcutGrip(x: number, z: number): number {
+    const { nodes, edges, ways } = this.roads;
+    if (!ways || !edges) return 1;
+    let across = false;
+    for (const e of edgesNear(nodes, edges, x, z)) {
+      if (distanceToEdge(nodes, e, x, z) > e.halfWidth) continue;
+      if (!ways.pieces.has(roadEdgeKey(e.a, e.b))) return 1;
+      across = true;
+    }
+    return across ? groundGrip(this.city, x, z) : 1;
+  }
+
   /** How far the asphalt goes on at this height, up to the road's own half width. */
   private roadTo(x: number, z: number, nx: number, nz: number, y: number, own: CityRoadEdge): number {
-    const { nodes, edges } = this.city.roadGraph;
+    const { nodes, edges } = this.roads;
     const mostM = own.halfWidth;
     const holds = (e: CityRoadEdge, px: number, pz: number) => distanceToEdge(nodes, e, px, pz) <= e.halfWidth + 1e-3 && Math.abs(edgeHeightAt(nodes, e, px, pz) - y) < LEVEL_M;
     let far = 0;
@@ -87,16 +126,31 @@ export class RoadCorridor {
   }
 
   /** How much of the strip past the road can be driven on. */
-  private stripFrom(x: number, z: number, nx: number, nz: number, y: number, fromM: number): number {
+  private stripFrom(x: number, z: number, nx: number, nz: number, y: number, fromM: number, besideM: number): number {
     if (y > GROUND_M) return 0;
     let wide = 0;
-    while (wide < this.besideM) {
-      const next = Math.min(this.besideM, wide + STEP_M);
+    while (wide < besideM) {
+      const next = Math.min(besideM, wide + STEP_M);
       const [px, pz] = [x + nx * (fromM + next), z + nz * (fromM + next)];
       if (this.city.getSurfaceAt(px, pz, 0) === 'water' || Math.abs(this.city.groundHeightAt(px, pz, 0, GROUND_M)) > GROUND_M) break;
       wide = next;
     }
     return wide;
+  }
+
+  /** How far over a line may be where a rail begins further on, so that a car that comes wide out of a bend does not end up on the wrong side of it. */
+  private railAhead(x: number, z: number, tx: number, tz: number, nx: number, nz: number, y: number, halfWidth: number): number {
+    let nearest = Infinity;
+    for (const c of this.ahead) {
+      const [dx, dz] = [(c.min.x + c.max.x) / 2 - x, (c.min.z + c.max.z) / 2 - z];
+      const along = dx * tx + dz * tz;
+      const side = dx * nx + dz * nz;
+      if (along < 0 || along > RAIL_AHEAD_M || side < RAIL_BESIDE_M || side > halfWidth + RAIL_BESIDE_M || c.min.y > y + CAR_HEIGHT_M) continue;
+      // Beside a rail already: it is kept off that one.
+      if (along < RAIL_LONG_M) return Infinity;
+      nearest = Math.min(nearest, side - RAIL_ROOM_M);
+    }
+    return Math.max(nearest, RAIL_BESIDE_M);
   }
 
   /** How far off the nearest wall or post on that side is, beside this piece of the line. */

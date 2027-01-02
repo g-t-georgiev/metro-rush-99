@@ -28,7 +28,7 @@ interface Blanks {
 /** The place a call tells of, for the mark on the small map: where a car comes from, a roadblock stands or somebody was seen; null for none. */
 export function placeNamed({ kind, part, unit, place }: Pick<PoliceRadioEvent, 'kind' | 'part' | 'unit' | 'place'>): { x: number; z: number } | null {
   if (part === 'answer') return null;
-  const at = kind === 'sent' || kind === 'special' ? unit : kind === 'block' || kind === 'block-known' || kind === 'tip' || kind === 'air-lost' ? place : null;
+  const at = kind === 'sent' || kind === 'special' ? unit : kind === 'block' || kind === 'block-known' || kind === 'cut-off' || kind === 'tip' || kind === 'air-lost' ? place : null;
   return at && { x: at.x, z: at.z };
 }
 

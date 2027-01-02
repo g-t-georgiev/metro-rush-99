@@ -44,6 +44,9 @@ const GroundPlacement = z.strictObject({
 /** A point `[x, z]` of an outline or a centre line. */
 const Point2 = z.tuple([Finite, Finite]);
 
+/** How wide a shortcut is where its file does not say, m. */
+export const SHORTCUT_WIDTH_M = 7;
+
 /** Ground of any shape (a park, a plaza, a paved lot): an outline of `[x, z]` points. */
 const GroundArea = z.strictObject({
   kind: z.literal('ground'),
@@ -297,6 +300,22 @@ export const Level = z.strictObject({
         }),
       )
       .default([]),
+    /**
+     * Ways across open ground from one road to another, for racers, race rivals and police on a chase only:
+     * not drawn in the game, and never used by traffic. Both ends are on roads at ground level.
+     */
+    shortcuts: z
+      .array(
+        z.strictObject({
+          id: Id.optional(),
+          points: z
+            .array(z.strictObject({ x: Finite, z: Finite, y: NonNegative.default(0).describe('height, metres'), widthM: Positive.default(SHORTCUT_WIDTH_M).describe('how much room there is, metres: a racing line swings out no further') }))
+            .min(2)
+            .describe('control points: a smooth curve (`sampleSpline`) runs through all of them'),
+        }),
+      )
+      .max(200)
+      .optional(),
     laneWidthM: Positive.optional(),
     speedLimitKmh: Positive.optional(),
   }),

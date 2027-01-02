@@ -331,7 +331,7 @@ describe('Phase 6: Multi-line corridor overtaking & slipstream drafting', () => 
 });
 
 describe('Phase 6: Adaptive Pacing & Assisted Steering stabilization', () => {
-  test('strictly locks hidden engine/grip boosts to 1.0 while visibleToPlayer === true', () => {
+  test('never lets a rival near the player drive faster than its car', () => {
     for (const { rivals: pace } of DIFFICULTY_LEVELS) {
       for (const gapMeters of [-300, -120, 0, 120, 350]) {
         const p = computeAdaptivePacing({
@@ -340,23 +340,20 @@ describe('Phase 6: Adaptive Pacing & Assisted Steering stabilization', () => {
           pace,
           referenceSpeedMs: 32,
         });
-        expect(p.hiddenEngineBoost).toBe(1.0);
-        expect(p.hiddenGripBoost).toBe(1.0);
         expect(p.shiftThrottleScale).toBeLessThanOrEqual(1.0);
         expect(p.topSpeedScale).toBe(1.0);
       }
     }
   });
 
-  test('applies catch-up boost only when trailing far out-of-sight and eases runaway unseen leaders', () => {
+  test('eases runaway unseen leaders, and nobody who trails', () => {
     const trailingFar = computeAdaptivePacing({
       gapMeters: 250,
       visibleToPlayer: false,
       pace: difficultyLevel('hard').rivals,
       referenceSpeedMs: 28,
     });
-    expect(trailingFar.hiddenEngineBoost).toBeGreaterThan(1.1);
-    expect(trailingFar.hiddenGripBoost).toBeGreaterThan(1.05);
+    expect(trailingFar.topSpeedScale).toBe(1.0);
 
     const leadingFar = computeAdaptivePacing({
       gapMeters: -250,
@@ -364,8 +361,6 @@ describe('Phase 6: Adaptive Pacing & Assisted Steering stabilization', () => {
       pace: difficultyLevel('easy').rivals,
       referenceSpeedMs: 30,
     });
-    expect(leadingFar.hiddenEngineBoost).toBe(1.0);
-    expect(leadingFar.hiddenGripBoost).toBe(1.0);
     expect(leadingFar.topSpeedScale).toBeLessThan(0.95);
   });
 
