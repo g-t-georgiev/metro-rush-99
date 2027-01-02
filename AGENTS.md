@@ -652,7 +652,8 @@ skill says something else, these rules win:
   A road path can be `oneWay` (first point to last; `osm:import` reads it from
   OSM's tags). `packages/sim/src/game/oneWay.ts` works out where traffic and
   patrolling cops may go from each junction (`trafficWays`, `patrolWays`):
-  they never drive against a one-way road or into one they can't leave.
+  they never drive against a one-way road or into one they can't leave. A lost car joins such a road (`laneToJoin`)
+  only with no other near, as it would have to come back along it.
   How each type of traffic drives is content: `content/catalog/traffic/*.json`
   (format `metro-rush/traffic-profile`; `default` for cars, and `pickup`,
   `truck` and `bus` extend it) holds its speeds, corners and swing, gaps,
@@ -687,6 +688,7 @@ skill says something else, these rules win:
   driver it is. Which rules a cop goes by follows from what it does now, so nothing is kept for rewinds. A key that does
   nothing for a kind is settled in the schema (`SETTLED`), which then refuses any other value: take it out there once the
   code for it exists. `tests/drivingRules.test.ts` has one scene per key.
+  Whoever waits for a junction to clear wears out their patience (`wearOutPatience`), or two could wait for each other for good.
   How the driver of an ordinary car feels is content too: `content/catalog/moods/*.json` (format
   `metro-rush/driver-mood`), dealt by `share` when the population is resolved. `profileInMood` works a mood into
   the car's own `profile`, so the traffic system never asks for a mood by name. All moods together have to average 1

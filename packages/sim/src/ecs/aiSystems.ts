@@ -50,8 +50,8 @@ import {
   followSpeedLimit,
   blockedAhead,
   CarFootprint,
-  GRIDLOCK_CLEAR_SEC,
-  GRIDLOCK_TIMEOUT_SEC,
+  STUCK_MS,
+  wearOutPatience,
   intersectionClearanceSpeedLimit,
   IntersectionReservationTable,
   canPass,
@@ -1185,15 +1185,7 @@ export class TrafficAISystem extends System {
       if (brain.noseShut && !playerWaits && blockedBy !== 'oncoming') blockedBy = 'player';
 
       // Anti-gridlock recovery: if stuck dead at a green light, temporarily drain the junction box.
-      if (!waitingForBridge && light === 'green' && speedNow < 0.8 && !playerBlocking && brain.yieldTimer <= 0) {
-        brain.gridlockSec += dt;
-        if (brain.gridlockSec >= GRIDLOCK_TIMEOUT_SEC) {
-          brain.gridlockSec = 0;
-          brain.gridlockClearTimer = GRIDLOCK_CLEAR_SEC;
-        }
-      } else {
-        brain.gridlockSec = 0;
-      }
+      wearOutPatience(brain, !waitingForBridge && light === 'green' && speedNow < STUCK_MS && !playerBlocking && brain.yieldTimer <= 0, dt);
 
       // Crossroad fast-approach yield: brake short before the stop line or clear briskly if already committed.
       const crossYield = detectCrossroadYield(selfObs, segNode, toJunction, player.position, player.velocity, stopM);

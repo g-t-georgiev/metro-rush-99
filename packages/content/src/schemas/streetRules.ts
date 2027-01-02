@@ -103,6 +103,7 @@ export const StreetRules = z.strictObject({
     .strictObject({
       afterSec: Positive.describe('a driver who has stood at a green light for this long, s,'),
       clearSec: Positive.describe('drives on without minding the junction for this long, s'),
+      gapM: Positive.describe('a patrol that has waited as long where it has to give way then lets only those go first who are this near to the junction, m'),
     })
     .describe('cars that block each other'),
   horn: z

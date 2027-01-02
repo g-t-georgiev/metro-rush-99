@@ -29,7 +29,7 @@ import {
   VehiclePhysicsPool,
 } from '@metro/sim/game/trafficBubble';
 import { movingFullness } from '@metro/sim/game/streetFullness';
-import { edgeSpeedLimit, rightOfWaySpeedLimit, STOP_LINE_M } from '@metro/sim/game/trafficRules';
+import { edgeSpeedLimit, IMPATIENT_LOOK_M, rightOfWaySpeedLimit, STOP_LINE_M } from '@metro/sim/game/trafficRules';
 import { RealtimeHub, selectRelevantPeersFor } from '../apps/server/src/RealtimeHub';
 import { RemoteVehicleComponent } from '../src/ecs/presentationComponents';
 import { NetworkSyncSystem, spawnRemoteCar } from '../src/ecs/systems';
@@ -142,6 +142,15 @@ describe('Phase 5: Concentric Traffic Bubbles, AI Roamers & Multiplayer Ghosting
     );
     expect(yieldSpeed).toBeLessThanOrEqual(16 * 0.55);
     expect(mergeSpeed).toBeLessThanOrEqual(16 * 0.55);
+  });
+
+  test('who has waited long enough lets only those go first who are near', () => {
+    const me = { x: 0, z: STOP_LINE_M + 4, headingRad: 0, speedMs: 0 };
+    const junction = { id: 1, x: 0, z: 0, neighbors: [0, 2, 3, 4], axisRad: 0 };
+    const limit = (x: number, lookM?: number) => rightOfWaySpeedLimit(me, junction, { yieldsToArterial: true }, STOP_LINE_M + 4, [{ x, z: 0, headingRad: Math.PI / 2, speedMs: 12 }], 16, STOP_LINE_M, lookM);
+    expect(limit(25)).toBeLessThan(16);
+    expect(limit(25, IMPATIENT_LOOK_M)).toBe(16);
+    expect(limit(10, IMPATIENT_LOOK_M)).toBeLessThan(16);
   });
 
   test('civilian traffic starts kinematic, promotes to pooled RaycastVehicle on impact, and recycles cleanly in outer ring', () => {
