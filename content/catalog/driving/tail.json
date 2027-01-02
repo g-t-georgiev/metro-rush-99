@@ -1,0 +1,17 @@
+{
+  "$schema": "../../schema/driving-rules.schema.json",
+  "format": "metro-rush/driving-rules",
+  "version": 1,
+  "id": "tail",
+  "name": "Car to follow",
+  "description": "The car a mission has the player follow.",
+  "stopsAtRed": false,
+  "stopsForDrawbridge": false,
+  "brakesForPeople": false,
+  "oneWay": 6,
+  "keepsLane": false,
+  "givesWay": false,
+  "keepsJunctionsClear": false,
+  "besideM": 0,
+  "cutsAcross": false
+}

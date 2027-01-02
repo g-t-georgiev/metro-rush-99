@@ -5,6 +5,7 @@ import { CitySim } from '../../game/citySim';
 import { DEFAULT_TRAFFIC_PROFILE } from '../../game/content/trafficProfiles';
 import { CAR_LAMPS } from '../../game/content/carLamps';
 import { CAR_CLIMB_M } from '../../game/deckWalls';
+import { givingWay, lightFor } from '../../game/drivingRules';
 import { approachOf } from '../../game/junctions';
 import { backToLane, shouldTurnAbout } from '../../game/laneKeeping';
 import { laneFor, laneToJoin } from '../../game/lanes';
@@ -15,7 +16,7 @@ import { nearestNodeAt } from '../../game/roadRoute';
 import { isSpotVisibleToPlayer } from '../../game/trafficBubble';
 import { lightSpeedLimit, waitsAtJunction } from '../../game/stopAtLight';
 import { pickNextNode } from '../../game/trafficRouting';
-import { followSpeedLimit, signalLight, signalSpeedLimit, STOP_LINE_M, travelAxis, turnSignalForAngle } from '../../game/trafficRules';
+import { followSpeedLimit, intersectionClearanceSpeedLimit, rightOfWaySpeedLimit, signalSpeedLimit, STOP_LINE_M, travelAxis, turnSignalForAngle } from '../../game/trafficRules';
 import { advanceRoute, collectCrossers, collectObstacles, crossersSpeedLimit, DEFAULT_RIDE_M, drawbridgeSpeedLimit, gentleWays, laneAfter, LOST_ASIDE_M, turnAbout, turnSpeedLimit } from '../aiSystems';
 import { turnCurveAim } from '../../game/turnCurve';
 import { minTurnRadiusFor } from '../agentSystems';
@@ -134,6 +135,7 @@ export class PolicePatrolSystem extends System {
     const { body } = kin;
     const { x, z } = body.position;
     const { state: s } = this;
+    const rules = s.rules.patrol;
     const nodes = city.roadGraph.nodes;
     let tgt = nodes[route.targetNodeId];
     const self = s.obstacleOf.get(id);
@@ -150,7 +152,7 @@ export class PolicePatrolSystem extends System {
         route.goOnTo(-1);
         tgt = nodes[route.targetNodeId];
       } else {
-        let limit = lightSpeedLimit(city.roadGraph, body.position, body.position.y - DEFAULT_RIDE_M, body.headingRad, speedNow, s.tuning.patrol.speedMs, elapsedTime);
+        let limit = rules.stopsAtRed ? lightSpeedLimit(city.roadGraph, body.position, body.position.y - DEFAULT_RIDE_M, body.headingRad, speedNow, s.tuning.patrol.speedMs, elapsedTime) : s.tuning.patrol.speedMs;
         if (self) limit = Math.min(limit, this.passer.followMs(self, s.tuning.patrol.speedMs));
         steer.seek(tgt.x, tgt.z, limit, 2.6, s.tuning.patrol.cornerMs2);
         return;
@@ -171,7 +173,7 @@ export class PolicePatrolSystem extends System {
     const uz = sz / sLen;
     const laneX = tgt.x - uz * route.laneOffset;
     const laneZ = tgt.z + ux * route.laneOffset;
-    if (flatLength(laneX - x, laneZ - z) < clamp(halfRoad * 0.85, 6.5, 10.5) && tgt.neighbors.length > 0 && depth < 2 && p.passOn !== tgt.id && !waitsAtJunction(city.roadGraph, from.id, tgt.id, body.position, speedNow, elapsedTime)) {
+    if (flatLength(laneX - x, laneZ - z) < clamp(halfRoad * 0.85, 6.5, 10.5) && tgt.neighbors.length > 0 && depth < 2 && p.passOn !== tgt.id && !(rules.stopsAtRed && waitsAtJunction(city.roadGraph, from.id, tgt.id, body.position, speedNow, elapsedTime))) {
       advanceRoute(route, nodes, seed);
       this.patrol(id, city, p, route, index, ctx, steer, kin, depth + 1);
       return;
@@ -180,13 +182,13 @@ export class PolicePatrolSystem extends System {
     const approach = approachOf(city.roadGraph, from.id, tgt.id);
     const junction = approach?.node ?? tgt;
     const lit = approach?.from ?? (junction.signals ? from.id : travelAxis(sx, sz, tgt.axisRad));
-    const light = signalLight(junction, lit, elapsedTime);
+    const light = lightFor(rules, junction, lit, elapsedTime);
     let speed = signalSpeedLimit(light, distToCentre + (approach?.beyondM ?? 0), s.tuning.patrol.speedMs, (approach?.stopM ?? STOP_LINE_M) + STOP_EARLY_M, speedNow);
-    const bridgeLimit = drawbridgeSpeedLimit(city, from, tgt, x, s.tuning.patrol.speedMs, elapsedTime);
+    const bridgeLimit = rules.stopsForDrawbridge ? drawbridgeSpeedLimit(city, from, tgt, x, s.tuning.patrol.speedMs, elapsedTime) : null;
     if (bridgeLimit !== null) speed = Math.min(speed, bridgeLimit);
     const toJunctionM = distToCentre + (approach?.beyondM ?? 0);
     const toStopM = toJunctionM - (approach?.stopM ?? STOP_LINE_M);
-    if (self && depth === 0) {
+    if (self && depth === 0 && rules.keepsLane) {
       const { player, speedMs } = s.step;
       const me = { ...player.position, headingRad: vehicleHeading(player), halfWidth: player.config.halfWidth, halfLength: player.config.halfLength, speedMs };
       this.lanes.choose(city.roadGraph, { id, route, edge, self, dirX: ux, dirZ: uz, toStopM }, s.obstacles, me, {
@@ -198,19 +200,21 @@ export class PolicePatrolSystem extends System {
         },
       });
     }
-    const staysGreen = light === 'green' && signalLight(junction, lit, elapsedTime + Math.max(0, toStopM) / PASS_MS + PASS_START_SEC) === 'green';
+    const staysGreen = light === 'green' && lightFor(rules, junction, lit, elapsedTime + Math.max(0, toStopM) / PASS_MS + PASS_START_SEC) === 'green';
     const road: PatrolRoad = { from, to: tgt, edge, ux, uz, lane: route.laneOffset, light, staysGreen, toStopM, toJunctionM };
     const round = self ? this.passer.wayRound(p, kin, road, s.obstacles, self, ctx.dt) : null;
     // Queue behind the cars ahead, as traffic does, the player's among them.
     if (self) speed = Math.min(speed, followSpeedLimit(self, s.obstacles, s.tuning.patrol.speedMs), round === null ? this.passer.followMs(self, s.tuning.patrol.speedMs) : Infinity);
     speed = Math.min(speed, turnSpeedLimit(nodes, route, from, tgt, distToCentre, halfRoad, body.headingRad, DEFAULT_TRAFFIC_PROFILE.turning));
-    if (self) speed = Math.min(speed, crossersSpeedLimit(nodes, route, from, tgt, distToCentre, self, body, steer, s.crossers, s.tuning.patrol.speedMs));
+    if (self && rules.givesWay) speed = Math.min(speed, rightOfWaySpeedLimit(self, junction, givingWay(rules, approach, junction, edge), toJunctionM, s.obstacles, s.tuning.patrol.speedMs, approach?.stopM));
+    if (self && rules.keepsJunctionsClear) speed = Math.min(speed, intersectionClearanceSpeedLimit(self, junction, approach?.dirX ?? ux, approach?.dirZ ?? uz, toJunctionM, s.obstacles, s.tuning.patrol.speedMs, route.laneOffset, approach?.stopM));
+    if (self && rules.brakesForPeople) speed = Math.min(speed, crossersSpeedLimit(nodes, route, from, tgt, distToCentre, self, body, steer, s.crossers, s.tuning.patrol.speedMs));
     if (round !== null) {
       this.passer.steer(body, road, round, speed, steer);
       return;
     }
     const along = (x - from.x) * ux + (z - from.z) * uz;
-    const back = backToLane(edge, from, tgt, body.position, DEFAULT_TRAFFIC_PROFILE.lane);
+    const back = rules.keepsLane ? backToLane(edge, from, tgt, body.position, DEFAULT_TRAFFIC_PROFILE.lane) : null;
     if (back) speed = Math.min(speed, back.speedMs);
     const carrot = back?.aimM ?? clamp(8 + speedNow * 0.4, 8, 16);
     const aheadT = clamp(along + carrot, 2, sLen);

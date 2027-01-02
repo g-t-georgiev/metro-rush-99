@@ -150,11 +150,6 @@
     "line": {
       "type": "object",
       "properties": {
-        "besideM": {
-          "type": "number",
-          "minimum": 0,
-          "description": "a racing line may use this much of the curb, sidewalk or grass beside the road, m, where it is dry, level and clear"
-        },
         "pointsPerStep": {
           "type": "integer",
           "minimum": 1,
@@ -169,7 +164,7 @@
         "walkerM": {
           "type": "number",
           "minimum": 0,
-          "description": "but not with anyone on foot this near to it, m"
+          "description": "the strip beside the road that a racing line may use (`besideM` in the driving rules) is left alone with anyone on foot this near to it, m"
         },
         "aimSec": {
           "type": "number",
@@ -214,7 +209,6 @@
         }
       },
       "required": [
-        "besideM",
         "pointsPerStep",
         "swingM",
         "walkerM",

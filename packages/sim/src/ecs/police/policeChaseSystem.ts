@@ -6,9 +6,11 @@ import type { CityRoadNode } from '../../game/cityBake';
 import { CitySim } from '../../game/citySim';
 import { flankInterceptPoint, inTeamFrame, teamAim, type TeamFrame, TeamMove, teamPlace } from '../../game/policeTactics';
 import { streetEnd, trustIn } from '../../game/escapeStreets';
+import { laneToJoin } from '../../game/lanes';
+import { patrolWays } from '../../game/oneWay';
 import { lightSpeedLimit } from '../../game/stopAtLight';
 import { nearestRoadNode } from '../../game/roadRoute';
-import { crossesWater, DEFAULT_RIDE_M } from '../aiSystems';
+import { crossesWater, DEFAULT_RIDE_M, drawbridgeSpeedLimit } from '../aiSystems';
 import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent, RouteFollowerComponent, SteeringComponent } from '../components';
 import { CityResource } from '../resources';
 import { GapEntry } from './gapEntry';
@@ -123,7 +125,7 @@ export class PoliceChaseSystem extends System {
         const chaseSpeed = baseSpeed * atHeat(s.tuning.chase.heatFactor, s.heatLevel) * (kin.vehicle?.pull.topSpeed ?? 1);
         if (!felt) {
           const place = this.searchPlace(world, city, id, p, i, body, ctx.dt);
-          const wp = this.driving.chaseWaypoint(city, p, kin, place.x, place.y, place.z, ctx.dt);
+          const wp = this.driving.chaseWaypoint(city, p, kin, place.x, place.y, place.z, ctx.dt, s.rules.chase);
           steer.seek(wp.x, wp.z, Math.min(s.tuning.search.speedMs, this.driving.limitMs), 3.2, cornerAccel);
           continue;
         }
@@ -169,6 +171,7 @@ export class PoliceChaseSystem extends System {
             player.position.y,
             goalZ,
             ctx.dt,
+            s.rules.chase,
           );
           steer.seek(wp.x, wp.z, Math.min(chaseSpeed, this.driving.limitMs), 3.6, cornerAccel);
         }
@@ -180,6 +183,7 @@ export class PoliceChaseSystem extends System {
           p.searchTimer = 0;
           p.offRoute = true;
         } else {
+          const rules = s.rules['off-duty'];
           const wp = this.driving.chaseWaypoint(
             city,
             p,
@@ -188,10 +192,12 @@ export class PoliceChaseSystem extends System {
             p.lastKnownY,
             p.lastKnownZ,
             ctx.dt,
+            rules,
           );
-          // With the lights off it is a car like any other: it stops at red.
+          // With the lights off it is a car like any other.
           const cruise = s.tuning.patrol.speedMs * 1.45;
-          const limit = lightSpeedLimit(city.roadGraph, body.position, body.position.y - DEFAULT_RIDE_M, body.headingRad, flatLength(body.velocity.x, body.velocity.z), cruise, ctx.elapsedTime);
+          const light = rules.stopsAtRed ? lightSpeedLimit(city.roadGraph, body.position, body.position.y - DEFAULT_RIDE_M, body.headingRad, flatLength(body.velocity.x, body.velocity.z), cruise, ctx.elapsedTime) : cruise;
+          const limit = Math.min(light, rules.stopsForDrawbridge ? bridgeLimit(city, body, cruise, ctx.elapsedTime) : cruise);
           steer.seek(wp.x, wp.z, Math.min(limit, this.driving.limitMs), 3.2, cornerAccel);
           continue;
         }
@@ -338,4 +344,12 @@ export class PoliceChaseSystem extends System {
     Object.assign(p, { lastKnownX: x, lastKnownY: y, lastKnownZ: z });
     p.searchLegSec = p.replanSec = p.sightCheckSec = 0;
   }
+}
+
+/** The highest speed the drawbridge allows a cop that follows no route, by the road it is on and the way it faces. */
+function bridgeLimit(city: CitySim, { position, headingRad }: Readonly<AgentPhysicsBody>, cruise: number, elapsedTime: number): number {
+  const road = laneToJoin(city.roadGraph, position.x, position.y - DEFAULT_RIDE_M, position.z, headingRad, patrolWays);
+  if (!road) return cruise;
+  const { nodes } = city.roadGraph;
+  return drawbridgeSpeedLimit(city, nodes[road.from], nodes[road.to], position.x, cruise, elapsedTime) ?? cruise;
 }

@@ -1,14 +1,14 @@
+import type { DrivingRules } from '@metro/content';
 import { clamp, flatLength } from '../engine/math';
 import type { AgentPhysicsBody } from '../engine/physics';
 import type { CitySim } from '../game/citySim';
 import { RACER_TUNING } from '../game/content/racerTuning';
+import { wrongWayCost } from '../game/drivingRules';
 import { findRoadPathOn, planRoadRoute, RAMP_SIDE_M, roadStartBefore, type RoutePoint } from '../game/roadRoute';
 import { CarPasser } from './carPasser';
 import type { KinematicBodyComponent } from './components';
 
 const { route: ROUTE, street: STREET } = RACER_TUNING;
-/** Against a one-way road only where there is no other way (each metre counts as this many): a car cannot turn from one ramp down the next. */
-export const RACER_WRONG_WAY_COST = 40;
 /** Closing in on its line at least this fast, a car is on its way back to it, m/s. */
 const CLOSING_MS = 1;
 /** Where the usual place on the line is behind a corner, nearer ones are tried, and then some further back: the way onto a ramp is at its foot. */
@@ -32,6 +32,11 @@ export interface RouteDriver {
 /** Keeps a racing driver on its way by road, and plans another from where it is once that one is lost. */
 export class RouteKeeper {
   private readonly passer = new CarPasser();
+  private readonly wrongWayCost: number;
+
+  constructor(rules: Readonly<Pick<DrivingRules, 'oneWay'>>) {
+    this.wrongWayCost = wrongWayCost(rules);
+  }
 
   /**
    * The quickest way to `to` from where the car is: by the road under it, not
@@ -45,7 +50,7 @@ export class RouteKeeper {
     const clearTo = (toX: number, toY: number, toZ: number): boolean => this.passer.corridorClear(city, x, body.position.y, z, toX, toY + body.position.y - y, toZ);
     const failed = d.wedges >= 2 ? d.route[d.routeIndex]?.node : undefined;
     const avoid = failed === undefined ? undefined : { node: failed, costM: ROUTE.otherWayM };
-    const way = planRoadRoute(city.roadGraph, x, z, to.x, to.z, RACER_WRONG_WAY_COST, { from: y, to: to.y ?? 0, going: { ...going, avoid, clearTo } });
+    const way = planRoadRoute(city.roadGraph, x, z, to.x, to.z, this.wrongWayCost, { from: y, to: to.y ?? 0, going: { ...going, avoid, clearTo } });
     // The line starts with that road: straight for its end a car could cut through a building.
     const first = way[0]?.node;
     const start = first === undefined ? null : roadStartBefore(city.roadGraph, { x, y, z }, first);
@@ -60,7 +65,7 @@ export class RouteKeeper {
     const end = nodes[endId];
     let last = d.route.length - 1;
     while (last > 0 && flatLength(d.route[last].x - end.x, d.route[last].z - end.z) < 1) last--;
-    const [, ...more] = findRoadPathOn(roadGraph, d.route[last].node ?? -1, endId, toId, RACER_WRONG_WAY_COST);
+    const [, ...more] = findRoadPathOn(roadGraph, d.route[last].node ?? -1, endId, toId, this.wrongWayCost);
     if (more.length === 0) return false;
     const passed = Math.max(0, d.routeIndex - 1);
     d.route = [...d.route.slice(passed, last + 1), ...[endId, ...more].map((node) => ({ x: nodes[node].x, z: nodes[node].z, y: nodes[node].y ?? 0, node }))];

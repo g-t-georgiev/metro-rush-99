@@ -14,6 +14,14 @@ import c_catalog_difficulty_easy from '../../../../../content/catalog/difficulty
 import c_catalog_difficulty_hard from '../../../../../content/catalog/difficulty/hard.json';
 import c_catalog_difficulty_normal from '../../../../../content/catalog/difficulty/normal.json';
 import c_catalog_drawDistance_default from '../../../../../content/catalog/drawDistance/default.json';
+import c_catalog_driving_chase from '../../../../../content/catalog/driving/chase.json';
+import c_catalog_driving_hunt from '../../../../../content/catalog/driving/hunt.json';
+import c_catalog_driving_off_duty from '../../../../../content/catalog/driving/off-duty.json';
+import c_catalog_driving_patrol from '../../../../../content/catalog/driving/patrol.json';
+import c_catalog_driving_racer from '../../../../../content/catalog/driving/racer.json';
+import c_catalog_driving_rival from '../../../../../content/catalog/driving/rival.json';
+import c_catalog_driving_tail from '../../../../../content/catalog/driving/tail.json';
+import c_catalog_driving_traffic from '../../../../../content/catalog/driving/traffic.json';
 import c_catalog_gates_default from '../../../../../content/catalog/gates/default.json';
 import c_catalog_hud_default from '../../../../../content/catalog/hud/default.json';
 import c_catalog_lamps_default from '../../../../../content/catalog/lamps/default.json';
@@ -159,6 +167,14 @@ export const CONTENT_FILES: readonly ContentFile[] = [
   { source: 'catalog/difficulty/hard.json', data: c_catalog_difficulty_hard },
   { source: 'catalog/difficulty/normal.json', data: c_catalog_difficulty_normal },
   { source: 'catalog/drawDistance/default.json', data: c_catalog_drawDistance_default },
+  { source: 'catalog/driving/chase.json', data: c_catalog_driving_chase },
+  { source: 'catalog/driving/hunt.json', data: c_catalog_driving_hunt },
+  { source: 'catalog/driving/off-duty.json', data: c_catalog_driving_off_duty },
+  { source: 'catalog/driving/patrol.json', data: c_catalog_driving_patrol },
+  { source: 'catalog/driving/racer.json', data: c_catalog_driving_racer },
+  { source: 'catalog/driving/rival.json', data: c_catalog_driving_rival },
+  { source: 'catalog/driving/tail.json', data: c_catalog_driving_tail },
+  { source: 'catalog/driving/traffic.json', data: c_catalog_driving_traffic },
   { source: 'catalog/gates/default.json', data: c_catalog_gates_default },
   { source: 'catalog/hud/default.json', data: c_catalog_hud_default },
   { source: 'catalog/lamps/default.json', data: c_catalog_lamps_default },

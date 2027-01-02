@@ -1,8 +1,9 @@
-import { atHeat } from '@metro/content';
+import { atHeat, type DrivingRules } from '@metro/content';
 import { createRng } from '@metro/content';
 import { flatLength, Vec3 } from '../../engine/math';
 import { AgentPhysicsBody, RaycastVehicle, StaticCollider } from '../../engine/physics';
 import { CitySim } from '../../game/citySim';
+import { wrongWayCost } from '../../game/drivingRules';
 import { lineOfSightClear, planRoadRoute, type RoutePoint } from '../../game/roadRoute';
 import { crossesWater, DEFAULT_RIDE_M, staysOnLevel, waypointRadius } from '../aiSystems';
 import { angleDiff, cornerSpeed } from '../../sim/aiDriver';
@@ -10,6 +11,9 @@ import { CarPasser } from '../carPasser';
 import { KinematicBodyComponent, PoliceBrainComponent } from '../components';
 import { PoliceState } from './policeState';
 import { PoliceWays } from './policeWays';
+
+/** What of a cop's rules counts for its way by road. */
+type RouteRules = Readonly<Pick<DrivingRules, 'oneWay' | 'cutsAcross'>>;
 
 /** Slower than this a chasing cop is hardly moving, m/s. */
 const ROLLING_MS = 5;
@@ -104,11 +108,12 @@ export class PoliceDriving {
     leadY: number,
     leadZ: number,
     dt: number,
+    rules: RouteRules,
   ): { x: number; z: number } {
     const { x, y, z } = body.position;
     const { headingRad } = body;
     const speed = flatLength(body.velocity.x, body.velocity.z);
-    let wp = this.nextPoint(city, p, x, y, z, headingRad, speed, leadX, leadY, leadZ, dt);
+    let wp = this.nextPoint(city, p, x, y, z, headingRad, speed, leadX, leadY, leadZ, dt, rules);
     // Sight comes and goes behind a corner or a lorry: only one that sees the player turns round for them at once.
     const ahead = flatLength(p.goingToX - x, p.goingToZ - z);
     const back = (wp.x - x) * p.goingX + (wp.z - z) * p.goingZ < 0;
@@ -124,7 +129,7 @@ export class PoliceDriving {
     return wp;
   }
 
-  private nextPoint(city: CitySim, p: PoliceBrainComponent, x: number, y: number, z: number, headingRad: number, speed: number, leadX: number, leadY: number, leadZ: number, dt: number): { x: number; z: number } {
+  private nextPoint(city: CitySim, p: PoliceBrainComponent, x: number, y: number, z: number, headingRad: number, speed: number, leadX: number, leadY: number, leadZ: number, dt: number, rules: RouteRules): { x: number; z: number } {
     const { state: s } = this;
     p.sightCheckSec -= dt;
     if (p.sightCheckSec <= 0) {
@@ -146,7 +151,7 @@ export class PoliceDriving {
       if (p.goingX === 0 && p.goingZ === 0) [p.goingX, p.goingZ] = [-Math.sin(headingRad), -Math.cos(headingRad)];
       const next: RoutePoint | undefined = p.route[p.routeIndex];
       const node = next?.node !== undefined && this.corridorClear(city, x, y, z, next.x, (next.y ?? 0) + DEFAULT_RIDE_M, next.z) ? next.node : undefined;
-      p.route = planRoadRoute(city.roadGraph, x, z, leadX, leadZ, 1, {
+      p.route = planRoadRoute(city.roadGraph, x, z, leadX, leadZ, wrongWayCost(rules), {
         from: y - DEFAULT_RIDE_M,
         to: leadY - DEFAULT_RIDE_M,
         toTheirLevel: true,
@@ -159,7 +164,7 @@ export class PoliceDriving {
       wp = p.route[++p.routeIndex];
     }
     // Diagonal shortcut / string-pull across open plazas, parks & alleys when on street level.
-    if (y < 2.2 && p.route.length > p.routeIndex + 1) {
+    if (rules.cutsAcross && y < 2.2 && p.route.length > p.routeIndex + 1) {
       const maxJump = Math.min(p.route.length - 1, p.routeIndex + 3);
       for (let k = maxJump; k > p.routeIndex; k--) {
         const cand = p.route[k];

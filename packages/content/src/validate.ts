@@ -35,6 +35,7 @@ import { MessageTimes } from './schemas/messageTimes';
 import { StructurePrefab } from './schemas/structure';
 import { Theme } from './schemas/theme';
 import { TrafficProfile } from './schemas/trafficProfile';
+import { DrivingRules } from './schemas/drivingRules';
 import { VehiclePrefab } from './schemas/vehicle';
 
 /** The schema for each content format. */
@@ -47,6 +48,7 @@ export const CONTENT_SCHEMAS = {
   [ContentFormat.Sound]: SoundDefinition,
   [ContentFormat.Station]: StationDefinition,
   [ContentFormat.TrafficProfile]: TrafficProfile,
+  [ContentFormat.DrivingRules]: DrivingRules,
   [ContentFormat.PoliceTuning]: PoliceTuning,
   [ContentFormat.Difficulty]: DifficultyLevel,
   [ContentFormat.RacerTuning]: RacerTuning,

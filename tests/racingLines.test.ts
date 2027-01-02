@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { ActiveComponent, KinematicBodyComponent, RoamerBrainComponent } from '@metro/sim/ecs/components';
+import { drivingRules } from '@metro/sim/game/content/drivingRules';
 import { RouteKeeper } from '@metro/sim/ecs/routeKeeper';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { difficultyLevel } from '@metro/sim/game/content/difficulty';
@@ -13,6 +14,7 @@ import { RoadCorridor } from '@metro/sim/sim/roadCorridor';
 import { Simulation } from '@metro/sim/sim/Simulation';
 
 const { line: LINE, standing: STANDING } = RACER_TUNING;
+const BESIDE_M = drivingRules('rival').besideM;
 const wide = (roadM: number) => () => ({ left: { roadM, lineM: roadM }, right: { roadM, lineM: roadM } });
 /** A straight road to the north, 8 m to either side, rising by `climb` over its 200 m. */
 const straight = (climb = 0) => buildTrackRibbon([{ x: 0, z: 0, y: 0 }, { x: 0, z: -200, y: climb }], { stepM: 5, roomAt: wide(8) });
@@ -152,7 +154,7 @@ describe('the room a line has in the city', () => {
   const { city } = sim;
 
   test('is the road and a strip beside it, dry, level and never through a wall', () => {
-    const corridor = new RoadCorridor(city, LINE.besideM);
+    const corridor = new RoadCorridor(city, BESIDE_M);
     const { nodes, edges = [] } = city.roadGraph;
     let strips = 0;
     for (const e of edges.filter((_, i) => i % 9 === 0)) {
@@ -164,7 +166,7 @@ describe('the room a line has in the city', () => {
       const y = ((a.y ?? 0) + (b.y ?? 0)) / 2;
       const room = corridor.roomAt(x, z, tx, tz, 2.5, y);
       for (const [side, sx, sz] of [[room.left, tz, -tx], [room.right, -tz, tx]] as const) {
-        expect(side.lineM).toBeLessThanOrEqual(side.roadM + LINE.besideM + 1e-6);
+        expect(side.lineM).toBeLessThanOrEqual(side.roadM + BESIDE_M + 1e-6);
         if (side.lineM <= side.roadM) continue;
         strips++;
         expect(y).toBeLessThan(0.5);
@@ -178,7 +180,7 @@ describe('the room a line has in the city', () => {
     const { nodes } = city.roadGraph;
     const on = junctionsWithWaysOn(city.roadGraph);
     const places = nodes.filter((n) => on.has(n.id) && (n.y ?? 0) < 0.3);
-    const ways = new RouteKeeper();
+    const ways = new RouteKeeper(drivingRules('racer'));
     let went = 0;
     for (let i = 0; i < 40; i++) {
       const [from, mid, to] = [0, 1, 2].map((k) => places[(i * 37 + k * 211) % places.length]);
