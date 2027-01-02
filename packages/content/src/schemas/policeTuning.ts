@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import { ContentFormat, DIFFICULTY_TIERS } from '../kinds';
 import { header, NonNegative, Positive, Unit } from './common';
-import { Passing } from './passing';
 import { WayRules } from './ways';
 
 /** One entry for each heat of a chase, from heat 1 up; the last one also counts for every heat above it. */
@@ -172,32 +171,7 @@ const sections = {
       misjudgeBy: Positive.min(1).describe('those it takes this many times too fast'),
     })
     .describe('bends in a chase'),
-  pass: Passing.describe('other cars in the way in a chase'),
-  cars: z
-    .strictObject({
-      lookSec: NonNegative.describe('a chasing cop drives its way this far ahead in its head, s, and minds where other cops, wrecks and traffic will be by then; 0: it does not'),
-      everySteps: z.number().int().min(1).describe('once in so many steps'),
-      roomM: NonNegative.describe('leaves this much room to them, m'),
-      steerSec: NonNegative.describe('its car follows the wheel only after this long, s'),
-      sidesM: z.array(Positive).describe('with one on its way it tries these places to either side, m; with none free it brakes'),
-      changeCost: NonNegative.describe('going over to another place counts as this much per metre against it'),
-      brakeMs2: Positive.describe('it brakes this hard, m/s²'),
-      beyondM: NonNegative.describe('only this far from the player and more, m'),
-      missShare: perHeat(Unit).describe('how many cops do not look, by heat (0..1)'),
-      missSec: Positive.describe('each time for this long, s'),
-    })
-    .describe('looking ahead for other cars in a chase; the player\'s car is not among them'),
-  posts: z
-    .strictObject({
-      lookSec: NonNegative.describe('a chasing cop drives this far ahead in its head, s, to see lamp and signal posts on the way it turns; 0: it does not'),
-      roomM: NonNegative.describe('leaves this much room to them, m'),
-      beyondM: NonNegative.describe('only this far from the player and more, m: nearer, it goes for them whatever stands there'),
-      turnDeg: z.array(Positive).describe('and steers this many degrees to either side of where it wants to go, the first that gets by; with none it brakes'),
-      brakeMs2: Positive.describe('this hard, m/s²'),
-    })
-    .describe('lamp posts and traffic lights in a chase'),
   ways: WayRules.extend({
-    use: z.enum(['judges', 'chooser']).describe('who has the last word on a chasing cop\'s way: the judges one after another (pass, cars, posts above), or the chooser, which weighs all of it at once by the numbers here'),
     nearM: NonNegative.describe('this near the player, m, a cop goes for them and minds posts less:'),
     nearPostShare: Unit.describe('a post counts for this share of what it costs, and nobody brakes for one'),
     gentleMs: NonNegative.describe('while the player is slower than this, m/s, a cop who does not mean to hit them goes round their car, so that they are not shoved about and shut in'),
@@ -415,9 +389,6 @@ const TierNumbers = z.strictObject({
   heat: sections.heat.partial().optional(),
   chase: sections.chase.partial().optional(),
   corner: sections.corner.partial().optional(),
-  pass: sections.pass.partial().optional(),
-  cars: sections.cars.partial().optional(),
-  posts: sections.posts.partial().optional(),
   team: sections.team.partial().optional(),
   front: sections.front.partial().optional(),
   nudge: sections.nudge.partial().optional(),
