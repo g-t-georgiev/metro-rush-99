@@ -652,7 +652,8 @@ skill says something else, these rules win:
   A road path can be `oneWay` (first point to last; `osm:import` reads it from
   OSM's tags). `packages/sim/src/game/oneWay.ts` works out where traffic and
   patrolling cops may go from each junction (`trafficWays`, `patrolWays`):
-  they never drive against a one-way road or into one they can't leave.
+  they never drive against a one-way road or into one they can't leave. A lost car joins such a road (`laneToJoin`)
+  only with no other near, as it would have to come back along it.
   How each type of traffic drives is content: `content/catalog/traffic/*.json`
   (format `metro-rush/traffic-profile`; `default` for cars, and `pickup`,
   `truck` and `bus` extend it) holds its speeds, corners and swing, gaps,

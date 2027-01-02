@@ -485,11 +485,17 @@
           "type": "number",
           "exclusiveMinimum": 0,
           "description": "drives on without minding the junction for this long, s"
+        },
+        "gapM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "a patrol that has waited as long where it has to give way then lets only those go first who are this near to the junction, m"
         }
       },
       "required": [
         "afterSec",
-        "clearSec"
+        "clearSec",
+        "gapM"
       ],
       "additionalProperties": false,
       "description": "cars that block each other"

@@ -614,6 +614,10 @@ export function edgeSpeedLimit(
 
 /** This far past the middle of a junction, a crossing car is out of the way. */
 const PASSED_JUNCTION_M = 9;
+/** Whoever comes along this near to the junction goes first, m. */
+const GIVE_WAY_LOOK_M = 32;
+/** The same for a driver who has run out of patience (`wearOutPatience`): a smaller gap will do. */
+export const IMPATIENT_LOOK_M = STREET_RULES.jam.gapM;
 
 /**
  * Enforces intersection right-of-way (local side streets yielding to unsignalized
@@ -627,13 +631,14 @@ export function rightOfWaySpeedLimit(
   others: readonly Readonly<TrafficObstacle>[],
   cruise: number,
   stopM = STOP_LINE_M,
+  lookM = GIVE_WAY_LOOK_M,
 ): number {
   if (!edge || (!edge.yieldsToArterial && !edge.isMerge)) return cruise;
   const toYieldLine = distToCentre - stopM;
   if (toYieldLine < -1 || toYieldLine > 28) return cruise;
   const fx = -Math.sin(self.headingRad);
   const fz = -Math.cos(self.headingRad);
-  const checkRadiusSq = 32 * 32;
+  const checkRadiusSq = lookM * lookM;
   for (let i = 0; i < others.length; i++) {
     const o = others[i];
     if (o.parked) continue;

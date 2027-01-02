@@ -6,6 +6,7 @@ import type { CitySim } from '@metro/sim/game/citySim';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { getLevel } from '@metro/sim/game/content/levels';
 import { laneToJoin } from '@metro/sim/game/lanes';
+import { patrolWays } from '@metro/sim/game/oneWay';
 import { distanceToEdge } from '@metro/sim/game/roadNetwork';
 import { planRoadRoute } from '@metro/sim/game/roadRoute';
 import { isSpotVisibleToPlayer } from '@metro/sim/game/trafficBubble';
@@ -87,6 +88,20 @@ describe('finding back to a road', () => {
     expect(laneToJoin(GRAPH, 50, 0, 14, -Math.PI / 2)).toEqual({ from: 0, to: 1 });
     expect(laneToJoin(GRAPH, 50, 0, 14, Math.PI / 2)).toEqual({ from: 1, to: 0 });
     expect(laneToJoin(GRAPH, 50, 8, 14, -Math.PI / 2)).toEqual({ from: 3, to: 4 });
+  });
+
+  test('a road that leads nowhere is joined only when no other is near', () => {
+    const nodes = (ways: number[]) => [
+      { id: 0, x: 0, z: 0, neighbors: [1], patrolOut: [1] },
+      { id: 1, x: 100, z: 0, neighbors: [0], patrolOut: [0] },
+      { id: 2, x: 0, z: 8, neighbors: [3], patrolOut: ways },
+      { id: 3, x: 100, z: 8, neighbors: [2], patrolOut: ways.map(() => 2) },
+    ];
+    const edges = [{ a: 0, b: 1, halfWidth: 4 }, { a: 2, b: 3, halfWidth: 4 }];
+    const join = (ways: number[], on = edges) => laneToJoin({ nodes: nodes(ways), edges: on } as unknown as CityRoadGraph, 50, 0, 7, -Math.PI / 2, patrolWays);
+    expect(join([3])).toEqual({ from: 2, to: 3 });
+    expect(join([])).toEqual({ from: 0, to: 1 });
+    expect(join([], edges.slice(1))).toEqual({ from: 2, to: 3 });
   });
 
   test('a route starts at the nearest corner unless the car is on the road already', () => {

@@ -11,7 +11,7 @@ import type { TrafficObstacle } from './trafficRules';
  * again. Traffic and cops on patrol share these rules.
  */
 
-/** Nearer than this to either end of a road a car is still turning in or out of it. */
+/** Nearer than this to a junction at either end of a road a car is still turning in or out of it. */
 const JUNCTION_ROOM_M = 14;
 /** Facing at least this much back down the road (cosine) is facing the wrong way. */
 const FACING_BACK = -0.3;
@@ -35,7 +35,9 @@ export function placeOnRoad(a: Point, b: Point, at: Point, headingRad: number): 
 export function shouldTurnAbout(graph: CityRoadGraph, edge: CityRoadEdge | undefined, from: number, to: number, ways: readonly number[], at: Point, headingRad: number): boolean {
   if (!edge || edge.oneWay || !ways.includes(from)) return false;
   const { along, length, facing } = placeOnRoad(graph.nodes[from], graph.nodes[to], at, headingRad);
-  return facing < FACING_BACK && along > JUNCTION_ROOM_M && length - along > JUNCTION_ROOM_M && distanceToEdge(graph.nodes, edge, at.x, at.z) < edge.halfWidth;
+  // A bend is no junction: the road only goes on there, often in pieces shorter than that room.
+  const roomAt = (node: number) => (graph.nodes[node].neighbors.length === 2 ? 0 : JUNCTION_ROOM_M);
+  return facing < FACING_BACK && along > roomAt(from) && length - along > roomAt(to) && distanceToEdge(graph.nodes, edge, at.x, at.z) < edge.halfWidth;
 }
 
 /** How a driver on the wrong side of a two-way road gets back: no faster than `speedMs`, steering for a point `aimM` ahead in its lane; null when it is on its own side. */
