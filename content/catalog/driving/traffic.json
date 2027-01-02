@@ -1,0 +1,15 @@
+{
+  "$schema": "../../schema/driving-rules.schema.json",
+  "format": "metro-rush/driving-rules",
+  "version": 1,
+  "id": "traffic",
+  "name": "Traffic",
+  "description": "Ordinary cars, trucks and buses.",
+  "stopsAtRed": true,
+  "stopsForDrawbridge": true,
+  "brakesForPeople": true,
+  "oneWay": "never",
+  "keepsLane": true,
+  "givesWay": true,
+  "keepsJunctionsClear": true
+}

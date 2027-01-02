@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "format": {
+      "type": "string",
+      "const": "metro-rush/driving-rules"
+    },
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "enum": [
+        "traffic",
+        "patrol",
+        "off-duty"
+      ]
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 60
+    },
+    "extends": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "stopsAtRed": {
+      "type": "boolean",
+      "description": "stops at red and amber lights; who does not drives as if all of them were green"
+    },
+    "stopsForDrawbridge": {
+      "type": "boolean",
+      "description": "stops short of the drawbridge while it is up or about to go up"
+    },
+    "brakesForPeople": {
+      "type": "boolean",
+      "description": "stops short of people who cross the road"
+    },
+    "oneWay": {
+      "anyOf": [
+        {
+          "type": "string",
+          "const": "never"
+        },
+        {
+          "type": "number",
+          "minimum": 1
+        }
+      ],
+      "description": "\"never\" drives against a one-way road, or counts each meter of one as so many: 1 minds them no more than any other"
+    },
+    "keepsLane": {
+      "type": "boolean",
+      "description": "gets into the lane its next turn is made from, and back to its own side of the road when it came off it"
+    },
+    "givesWay": {
+      "type": "boolean",
+      "description": "lets others go first at junctions without lights and where it joins a bigger road"
+    },
+    "keepsJunctionsClear": {
+      "type": "boolean",
+      "description": "waits until nobody is in its way on a junction, and behind it there is room, before it drives onto it"
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "id",
+    "name",
+    "description",
+    "stopsAtRed",
+    "stopsForDrawbridge",
+    "brakesForPeople",
+    "oneWay",
+    "keepsLane",
+    "givesWay",
+    "keepsJunctionsClear"
+  ],
+  "additionalProperties": false,
+  "title": "metro-rush/driving-rules"
+}

@@ -1,0 +1,15 @@
+{
+  "$schema": "../../schema/driving-rules.schema.json",
+  "format": "metro-rush/driving-rules",
+  "version": 1,
+  "id": "off-duty",
+  "name": "Police after a chase",
+  "description": "Cops who gave up a chase and, with their lights off, drive on to where they last looked before they go back on patrol.",
+  "stopsAtRed": true,
+  "stopsForDrawbridge": false,
+  "brakesForPeople": false,
+  "oneWay": 1,
+  "keepsLane": false,
+  "givesWay": false,
+  "keepsJunctionsClear": false
+}

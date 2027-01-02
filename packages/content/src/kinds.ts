@@ -224,6 +224,10 @@ export const MUSIC_SCALES = {
 export type MusicScale = keyof typeof MUSIC_SCALES;
 export const MUSIC_SCALE_NAMES = Object.keys(MUSIC_SCALES) as MusicScale[];
 
+/** The kinds of driver that have road rules of their own (`content/catalog/driving/`); `off-duty` is a cop who gave up a chase. */
+export const DRIVER_KINDS = ['traffic', 'patrol', 'off-duty'] as const;
+export type DriverKind = (typeof DRIVER_KINDS)[number];
+
 /** The `format` tag every content file starts with; it selects the schema. */
 export const ContentFormat = {
   Vehicle: 'metro-rush/vehicle',
@@ -234,6 +238,7 @@ export const ContentFormat = {
   Sound: 'metro-rush/sound',
   Station: 'metro-rush/station',
   TrafficProfile: 'metro-rush/traffic-profile',
+  DrivingRules: 'metro-rush/driving-rules',
   PoliceTuning: 'metro-rush/police-tuning',
   Difficulty: 'metro-rush/difficulty',
   RacerTuning: 'metro-rush/racer-tuning',

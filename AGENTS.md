@@ -681,6 +681,12 @@ skill says something else, these rules win:
   the other cars (`agentCollisions` off). Whatever is put on a street out of sight calls `clearCurb` first. Where they stand
   and how often one leaves is `parked` in the street rules. How full the streets are goes by the time of day: `parked.share`,
   `parked.cars` and, for moving cars, `moving`, times `cars` in the difficulty's file; ask `game/streetFullness.ts`.
+  What each kind of driver minds on the road (red lights, the drawbridge, people crossing, one-way roads, lanes, giving
+  way) is `content/catalog/driving/<kind>.json` (format `metro-rush/driving-rules`, kinds in `DRIVER_KINDS`; `off-duty` is a
+  cop who gave up a chase). Systems ask the rules through `game/drivingRules.ts` or the key itself, never what kind of
+  driver it is. Which rules a cop goes by follows from what it does now, so nothing is kept for rewinds. A key that does
+  nothing for a kind is settled in the schema (`SETTLED`), which then refuses any other value: take it out there once the
+  code for it exists. `tests/drivingRules.test.ts` has one scene per key.
   How the driver of an ordinary car feels is content too: `content/catalog/moods/*.json` (format
   `metro-rush/driver-mood`), dealt by `share` when the population is resolved. `profileInMood` works a mood into
   the car's own `profile`, so the traffic system never asks for a mood by name. All moods together have to average 1

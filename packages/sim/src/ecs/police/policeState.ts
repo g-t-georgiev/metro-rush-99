@@ -1,6 +1,7 @@
-import { createRng, DEFAULT_DIFFICULTY, PoliceTuning } from '@metro/content';
+import { createRng, DEFAULT_DIFFICULTY, type DrivingRules, PoliceTuning } from '@metro/content';
 import { EntityId } from '@metro/shared';
 import { AgentPhysicsBody, RaycastVehicle } from '../../engine/physics';
+import { drivingRules } from '../../game/content/drivingRules';
 import { policeTuningFor } from '../../game/content/policeTuning';
 import { DifficultyTier } from '../../game/missions';
 import type { PoliceBrainComponent } from '../components';
@@ -66,6 +67,8 @@ export class PoliceState {
   private level: DifficultyTier = DEFAULT_DIFFICULTY;
   /** The police numbers for this difficulty. */
   public tuning: Readonly<PoliceTuning> = policeTuningFor(this.level);
+  /** What cops mind on the road, by what they are doing. */
+  public readonly rules: Record<'patrol' | 'off-duty', DrivingRules> = { patrol: drivingRules('patrol'), 'off-duty': drivingRules('off-duty') };
   /** Picks how each roadblock stands; seeded, so runs repeat. */
   public random: () => number = createRng(1);
   public anyChasing = false;

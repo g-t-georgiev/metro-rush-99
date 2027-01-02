@@ -104,11 +104,12 @@ export class PoliceDriving {
     leadY: number,
     leadZ: number,
     dt: number,
+    wrongWayCost = 1,
   ): { x: number; z: number } {
     const { x, y, z } = body.position;
     const { headingRad } = body;
     const speed = flatLength(body.velocity.x, body.velocity.z);
-    let wp = this.nextPoint(city, p, x, y, z, headingRad, speed, leadX, leadY, leadZ, dt);
+    let wp = this.nextPoint(city, p, x, y, z, headingRad, speed, leadX, leadY, leadZ, dt, wrongWayCost);
     // Sight comes and goes behind a corner or a lorry: only one that sees the player turns round for them at once.
     const ahead = flatLength(p.goingToX - x, p.goingToZ - z);
     const back = (wp.x - x) * p.goingX + (wp.z - z) * p.goingZ < 0;
@@ -124,7 +125,7 @@ export class PoliceDriving {
     return wp;
   }
 
-  private nextPoint(city: CitySim, p: PoliceBrainComponent, x: number, y: number, z: number, headingRad: number, speed: number, leadX: number, leadY: number, leadZ: number, dt: number): { x: number; z: number } {
+  private nextPoint(city: CitySim, p: PoliceBrainComponent, x: number, y: number, z: number, headingRad: number, speed: number, leadX: number, leadY: number, leadZ: number, dt: number, wrongWayCost: number): { x: number; z: number } {
     const { state: s } = this;
     p.sightCheckSec -= dt;
     if (p.sightCheckSec <= 0) {
@@ -146,7 +147,7 @@ export class PoliceDriving {
       if (p.goingX === 0 && p.goingZ === 0) [p.goingX, p.goingZ] = [-Math.sin(headingRad), -Math.cos(headingRad)];
       const next: RoutePoint | undefined = p.route[p.routeIndex];
       const node = next?.node !== undefined && this.corridorClear(city, x, y, z, next.x, (next.y ?? 0) + DEFAULT_RIDE_M, next.z) ? next.node : undefined;
-      p.route = planRoadRoute(city.roadGraph, x, z, leadX, leadZ, 1, {
+      p.route = planRoadRoute(city.roadGraph, x, z, leadX, leadZ, wrongWayCost, {
         from: y - DEFAULT_RIDE_M,
         to: leadY - DEFAULT_RIDE_M,
         toTheirLevel: true,
