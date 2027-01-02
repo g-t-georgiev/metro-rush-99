@@ -13,11 +13,12 @@ import { type AgentPhysicsBody, RaycastVehicle, SpatialHashGrid, type StaticColl
 import type { CityRoadNode } from '@metro/sim/game/cityBake';
 import type { CitySim } from '@metro/sim/game/citySim';
 import { drivingRules } from '@metro/sim/game/content/drivingRules';
+import { STREET_RULES } from '@metro/sim/game/content/streetRules';
 import { DRAWBRIDGE_CYCLE_SEC } from '@metro/sim/game/drawbridge';
 import { wrongWayCost } from '@metro/sim/game/drivingRules';
 import { type Approach, approachKey } from '@metro/sim/game/junctions';
 import type { CityRoadEdge } from '@metro/sim/game/roadNetwork';
-import { signalLight } from '@metro/sim/game/trafficRules';
+import { signalLight, wearOutPatience } from '@metro/sim/game/trafficRules';
 import { getVehicleArchetype } from '@metro/sim/game/vehicles';
 import { ON_PATROL } from './policeJobs';
 
@@ -134,6 +135,20 @@ describe('a rule in the file is what the driver does', () => {
     expect(wrongWayCost({ oneWay: 'never' })).toBeGreaterThan(100);
     expect(wrongWayCost({ oneWay: 40 })).toBe(40);
   });
+});
+
+test('a driver whom nothing holds but a junction that stays full goes on after a while, and waits again at the next', () => {
+  const driver = { gridlockSec: 0, gridlockClearTimer: 0 };
+  let sec = 0;
+  while (driver.gridlockClearTimer === 0 && sec < 60) {
+    wearOutPatience(driver, true, DT);
+    sec += DT;
+  }
+  expect(sec).toBeCloseTo(STREET_RULES.jam.afterSec, 1);
+  expect(driver).toEqual({ gridlockSec: 0, gridlockClearTimer: STREET_RULES.jam.clearSec });
+  driver.gridlockSec = 2;
+  wearOutPatience(driver, false, DT);
+  expect(driver.gridlockSec).toBe(0);
 });
 
 describe('the way by road', () => {

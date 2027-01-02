@@ -16,7 +16,7 @@ import { nearestNodeAt } from '../../game/roadRoute';
 import { isSpotVisibleToPlayer } from '../../game/trafficBubble';
 import { lightSpeedLimit, waitsAtJunction } from '../../game/stopAtLight';
 import { pickNextNode } from '../../game/trafficRouting';
-import { followSpeedLimit, intersectionClearanceSpeedLimit, rightOfWaySpeedLimit, signalSpeedLimit, STOP_LINE_M, travelAxis, turnSignalForAngle } from '../../game/trafficRules';
+import { followSpeedLimit, intersectionClearanceSpeedLimit, rightOfWaySpeedLimit, signalSpeedLimit, STOP_LINE_M, STUCK_MS, travelAxis, turnSignalForAngle, wearOutPatience } from '../../game/trafficRules';
 import { advanceRoute, collectCrossers, collectObstacles, crossersSpeedLimit, DEFAULT_RIDE_M, drawbridgeSpeedLimit, gentleWays, laneAfter, LOST_ASIDE_M, turnAbout, turnSpeedLimit } from '../aiSystems';
 import { turnCurveAim } from '../../game/turnCurve';
 import { minTurnRadiusFor } from '../agentSystems';
@@ -207,7 +207,9 @@ export class PolicePatrolSystem extends System {
     if (self) speed = Math.min(speed, followSpeedLimit(self, s.obstacles, s.tuning.patrol.speedMs), round === null ? this.passer.followMs(self, s.tuning.patrol.speedMs) : Infinity);
     speed = Math.min(speed, turnSpeedLimit(nodes, route, from, tgt, distToCentre, halfRoad, body.headingRad, DEFAULT_TRAFFIC_PROFILE.turning));
     if (self && rules.givesWay) speed = Math.min(speed, rightOfWaySpeedLimit(self, junction, givingWay(rules, approach, junction, edge), toJunctionM, s.obstacles, s.tuning.patrol.speedMs, approach?.stopM));
-    if (self && rules.keepsJunctionsClear) speed = Math.min(speed, intersectionClearanceSpeedLimit(self, junction, approach?.dirX ?? ux, approach?.dirZ ?? uz, toJunctionM, s.obstacles, s.tuning.patrol.speedMs, route.laneOffset, approach?.stopM));
+    p.gridlockClearTimer = Math.max(0, p.gridlockClearTimer - ctx.dt);
+    wearOutPatience(p, bridgeLimit === null && light === 'green' && speedNow < STUCK_MS && p.heldSec === 0, ctx.dt);
+    if (self && rules.keepsJunctionsClear && p.gridlockClearTimer === 0) speed = Math.min(speed, intersectionClearanceSpeedLimit(self, junction, approach?.dirX ?? ux, approach?.dirZ ?? uz, toJunctionM, s.obstacles, s.tuning.patrol.speedMs, route.laneOffset, approach?.stopM));
     if (self && rules.brakesForPeople) speed = Math.min(speed, crossersSpeedLimit(nodes, route, from, tgt, distToCentre, self, body, steer, s.crossers, s.tuning.patrol.speedMs));
     if (round !== null) {
       this.passer.steer(body, road, round, speed, steer);

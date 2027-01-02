@@ -663,7 +663,23 @@ export function rightOfWaySpeedLimit(
 export const YIELD_CURB_EXTRA_M = STREET_RULES.makeWay.curbM;
 export const YIELD_MAX_SHIFT_M = STREET_RULES.makeWay.maxShiftM;
 export const GRIDLOCK_TIMEOUT_SEC = STREET_RULES.jam.afterSec;
-export const GRIDLOCK_CLEAR_SEC = STREET_RULES.jam.clearSec;
+const GRIDLOCK_CLEAR_SEC = STREET_RULES.jam.clearSec;
+/** Slower than this a driver stands at a junction, m/s. */
+export const STUCK_MS = 0.8;
+
+/** How long a driver has stood with nothing telling them to, s, and for how long they now drive on without waiting for the junction to clear. */
+export interface Patience {
+  gridlockSec: number;
+  gridlockClearTimer: number;
+}
+
+/** Counts that: after a while a driver goes on anyway, or two could wait for each other for good. */
+export function wearOutPatience(driver: Patience, stands: boolean, dt: number): void {
+  driver.gridlockSec = stands ? driver.gridlockSec + dt : 0;
+  if (driver.gridlockSec < GRIDLOCK_TIMEOUT_SEC) return;
+  driver.gridlockSec = 0;
+  driver.gridlockClearTimer = GRIDLOCK_CLEAR_SEC;
+}
 
 /** Turning by more than about 140° is turning round (the cosine of it). */
 const TURN_ROUND_DOT = -0.77;
