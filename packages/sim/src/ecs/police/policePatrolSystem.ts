@@ -17,7 +17,7 @@ import { isSpotVisibleToPlayer } from '../../game/trafficBubble';
 import { lightSpeedLimit, waitsAtJunction } from '../../game/stopAtLight';
 import { pickNextNode } from '../../game/trafficRouting';
 import { followSpeedLimit, IMPATIENT_LOOK_M, intersectionClearanceSpeedLimit, rightOfWaySpeedLimit, signalSpeedLimit, STOP_LINE_M, STUCK_MS, travelAxis, turnSignalForAngle, wearOutPatience } from '../../game/trafficRules';
-import { advanceRoute, collectCrossers, collectObstacles, crossersSpeedLimit, DEFAULT_RIDE_M, drawbridgeSpeedLimit, gentleWays, laneAfter, LOST_ASIDE_M, turnAbout, turnSpeedLimit } from '../aiSystems';
+import { advanceRoute, collectCrossers, crossersSpeedLimit, DEFAULT_RIDE_M, drawbridgeSpeedLimit, gentleWays, laneAfter, LOST_ASIDE_M, turnAbout, turnSpeedLimit } from '../aiSystems';
 import { turnCurveAim } from '../../game/turnCurve';
 import { minTurnRadiusFor } from '../agentSystems';
 import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent, RouteFollowerComponent, SteeringComponent } from '../components';
@@ -52,7 +52,7 @@ export class PolicePatrolSystem extends System {
     const { cops, player, escapeCops, waiting: escapeWaiting, immune: policeImmune } = s.step;
     const { city } = world.requireResource(CityResource);
     collectCrossers(world, ctx.dt, s.crossers);
-    collectObstacles(world, s.obstacles, s.obstacleOf, s.obstaclePool);
+    s.cars.collect(world);
     s.surroundings.begin();
     this.passer.begin(player);
     for (let i = 0; i < cops.length; i++) {

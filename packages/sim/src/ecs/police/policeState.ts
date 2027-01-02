@@ -5,6 +5,7 @@ import { drivingRules } from '../../game/content/drivingRules';
 import { policeTuningFor } from '../../game/content/policeTuning';
 import { DifficultyTier } from '../../game/missions';
 import type { PoliceBrainComponent } from '../components';
+import { CarsOnRoad } from '../driving/carsOnRoad';
 import { SurroundingsReader } from '../driving/surroundings';
 import type { EscapeExit, TakenExit } from '../../game/escapeStreets';
 import type { RoadTolls } from '../../game/roadRoute';
@@ -143,9 +144,9 @@ export class PoliceState {
   public frustum: VelocityCameraFrustum | null = null;
   public recentImpactTimer = 0;
   /** Every active AI vehicle, for a patrolling cop to queue behind (see followSpeedLimit). */
-  public readonly obstacles: TrafficObstacle[] = [];
-  public readonly obstacleOf = new Map<number, TrafficObstacle>();
-  public readonly obstaclePool: TrafficObstacle[] = [];
+  public readonly cars = new CarsOnRoad();
+  public readonly obstacles: TrafficObstacle[] = this.cars.all;
+  public readonly obstacleOf: Map<number, TrafficObstacle> = this.cars.byId;
   /** What each cop sees of them; `begin` it once they were looked up anew. */
   public readonly surroundings = new SurroundingsReader();
   /** Everyone crossing a road right now. */

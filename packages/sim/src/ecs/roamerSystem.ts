@@ -19,11 +19,12 @@ import {
   VehiclePhysicsPool,
   VelocityCameraFrustum,
 } from '../game/trafficBubble';
-import { type TrafficObstacle, turnSignalAhead } from '../game/trafficRules';
+import { turnSignalAhead } from '../game/trafficRules';
 import { vehicleHeading } from '../sim/aiDriver';
 import { findVehicleSpec, isPoliceCar, VEHICLE_ROSTER, VehicleArchetypeId, VehicleArchetypeSpec } from '../game/vehicles';
 import { CarPasser, type WayPast } from './carPasser';
-import { type BoxedCar, keepStandoff } from './rivals/standoff';
+import { CarsOnRoad, PLAYER_CAR, type RoadCar } from './driving/carsOnRoad';
+import { keepStandoff } from './rivals/standoff';
 import { junctionsWithWaysOn } from '../game/roadRoute';
 import { aimAtPoint, type AimAt } from './lookAhead';
 import { PlayerCarGuard } from './playerCarGuard';
@@ -37,7 +38,6 @@ import { DEFAULT_DIFFICULTY } from '@metro/content';
 import {
   ActiveComponent,
   KinematicBodyComponent,
-  PedestrianBrainComponent,
   PlayerVehicleComponent,
   RoamerBrainComponent,
   SlipstreamComponent,
@@ -132,19 +132,16 @@ export class RoamerDirectorSystem extends System {
   private readonly losScratch: StaticCollider[] = [];
   private readonly passer = new CarPasser();
   private readonly ways = new RouteKeeper(drivingRules('racer'));
-  private readonly obstacles: TrafficObstacle[] = [];
-  private readonly obstaclePool: TrafficObstacle[] = [];
-  private readonly dynamicObstacles: BoxedCar[] = [];
-  private readonly dynamicObstaclePool: BoxedCar[] = [];
+  private readonly onRoad = new CarsOnRoad();
   /** Where each has last looked for a way on to. */
   private readonly triedNodes: number[] = [];
   private readonly pilot = new StreetPilot();
   private readonly guard = new PlayerCarGuard();
   /** Races they have among themselves. */
   public readonly races = new StreetRaces(this.ways);
-  private readonly standing: TrafficObstacle[] = [];
-  private readonly going: BoxedCar[] = [];
-  private readonly cars: CarsAbout = { all: this.dynamicObstacles, going: this.going };
+  private readonly standing: RoadCar[] = [];
+  private readonly going: RoadCar[] = [];
+  private readonly cars: CarsAbout = { all: this.onRoad.all, going: this.going };
 
   public getChallenge(): RoamerChallengeState | null {
     return this.challenge ? { ...this.challenge } : null;
@@ -418,74 +415,16 @@ export class RoamerDirectorSystem extends System {
     return fallback;
   }
 
-  private addObstacle(at: Readonly<Vec3>, headingRad: number, speedMs: number, halfLength = 2.2, halfWidth = 1): void {
-    let o = this.obstaclePool[this.obstacles.length];
-    if (!o) {
-      o = { x: 0, z: 0, headingRad: 0 };
-      this.obstaclePool.push(o);
-    }
-    Object.assign(o, { x: at.x, y: at.y, z: at.z, headingRad, speedMs, halfLength, halfWidth });
-    this.obstacles.push(o);
-  }
-
-  /** Every car a street racer has to mind, the player's among them. */
-  private collectTrafficObstacles(world: ECSWorld, player: PlayerVehicleComponent['vehicle']): void {
-    this.obstacles.length = 0;
-    this.dynamicObstacles.length = 0;
+  /** Looks at everybody on the road, the player's car among them, and tells those that stand from those that go. */
+  private lookAround(world: ECSWorld, player: PlayerVehicleComponent['vehicle']): void {
+    this.onRoad.collect(world, player);
     this.standing.length = 0;
     this.going.length = 0;
-
-    let pObs = this.dynamicObstaclePool[0];
-    if (!pObs) {
-      pObs = { id: -1, x: 0, y: 0, z: 0, vx: 0, vz: 0, radius: 1.8, headingRad: 0, halfLength: 2.2, halfWidth: 1 };
-      this.dynamicObstaclePool.push(pObs);
+    for (const car of this.onRoad.all) {
+      const roamer = world.getComponent(car.id, RoamerBrainComponent);
+      car.racing = car.id === PLAYER_CAR ? this.challenge !== null : roamer !== undefined && racesHard(roamer);
+      (car.speedMs > STANDING.belowMs ? this.going : this.standing).push(car);
     }
-    pObs.id = -1;
-    pObs.x = player.position.x;
-    pObs.y = player.position.y;
-    pObs.z = player.position.z;
-    pObs.vx = player.velocity.x;
-    pObs.vz = player.velocity.z;
-    pObs.radius = Math.max(1.5, (player.config.halfLength + player.config.halfWidth) * 0.52);
-    pObs.headingRad = vehicleHeading(player);
-    pObs.racing = this.challenge !== null;
-    this.dynamicObstacles.push(pObs);
-    const { halfLength, halfWidth } = player.config;
-    Object.assign(pObs, { halfLength, halfWidth });
-    this.addObstacle(player.position, pObs.headingRad, flatLength(player.velocity.x, player.velocity.z), halfLength, halfWidth);
-
-    const agents = world.query(KinematicBodyComponent, ActiveComponent);
-    for (let i = 0; i < agents.length; i++) {
-      const id = agents[i];
-      if (!world.requireComponent(id, ActiveComponent).active) continue;
-      if (world.hasComponent(id, PedestrianBrainComponent)) continue;
-      const { body } = world.requireComponent(id, KinematicBodyComponent);
-      this.addObstacle(body.position, body.headingRad, flatLength(body.velocity.x, body.velocity.z), body.halfLength, body.halfWidth);
-
-      let dyn = this.dynamicObstaclePool[this.dynamicObstacles.length];
-      if (!dyn) {
-        dyn = { id: 0, x: 0, y: 0, z: 0, vx: 0, vz: 0, radius: 1.8, headingRad: 0, halfLength: 2.2, halfWidth: 1 };
-        this.dynamicObstaclePool.push(dyn);
-      }
-      dyn.id = id;
-      dyn.x = body.position.x;
-      dyn.y = body.position.y;
-      dyn.z = body.position.z;
-      dyn.vx = body.velocity.x;
-      dyn.vz = body.velocity.z;
-      dyn.radius = body.radius;
-      dyn.headingRad = body.headingRad;
-      const roamer = world.getComponent(id, RoamerBrainComponent);
-      dyn.racing = roamer !== undefined && racesHard(roamer);
-      dyn.halfLength = body.halfLength ?? 2.2;
-      dyn.halfWidth = body.halfWidth ?? 1;
-      this.dynamicObstacles.push(dyn);
-    }
-    // The two lists hold the same cars in the same order.
-    this.dynamicObstacles.forEach((o, i) => {
-      if (flatLength(o.vx, o.vz) > STANDING.belowMs) this.going.push(o);
-      else this.standing.push(this.obstacles[i]);
-    });
   }
 
   /** Round the cars it stands in front of, or comes up to on a line that is `full`; null with none in its way. */
@@ -499,7 +438,7 @@ export class RoamerDirectorSystem extends System {
   }
 
   private pastCars(city: CitySim, brain: RoamerBrainComponent, body: Readonly<AgentPhysicsBody>, target: Readonly<{ x: number; z: number }>): WayPast {
-    const way = this.passer.past(city, body, target, this.obstacles, RACER_TUNING.pass, brain.passM);
+    const way = this.passer.past(city, body, target, this.onRoad.all, RACER_TUNING.pass, brain.passM);
     brain.passM = way.offsetM;
     return way;
   }
@@ -546,7 +485,7 @@ export class RoamerDirectorSystem extends System {
       Math.min(MAX_ACTIVE_ROAMERS, roamers.length),
     );
     const innerPromoteM = Math.min(ring.innerRadiusM, 200);
-    this.collectTrafficObstacles(world, player);
+    this.lookAround(world, player);
     this.pilot.beginStep();
     this.guard.begin(player, ctx.dt);
     this.races.update(world, city, player.position, this.mayRaceEachOther && !this.challenge, ctx.dt);
@@ -660,7 +599,7 @@ export class RoamerDirectorSystem extends System {
       const heed = (ways: readonly AimAt[]): number => (heededMs = Math.min(...ways.map((way) => this.guard.limitMs(kin.body, pace.cornerMs2, way))));
       const holdBack = (): void => {
         const backed = kin.reverseSec > 0;
-        brain.heldByPlayerSec = this.guard.holdBack(kin, steer, heededMs, brain.heldByPlayerSec, this.dynamicObstacles, ctx.dt);
+        brain.heldByPlayerSec = this.guard.holdBack(kin, steer, heededMs, brain.heldByPlayerSec, this.onRoad.all, ctx.dt);
         if (!backed && brain.heldByPlayerSec === 0 && heededMs === 0 && kin.reverseSec > 0) this.ways.makesRoom(kin.body, brain);
       };
       if (wp && this.pilot.drive(world, city, id, brain, kin, steer, pace, this.cars, (aim, full) => this.roundCar(city, brain, kin.body, aim, full), heed, ctx.dt)) {
@@ -676,7 +615,7 @@ export class RoamerDirectorSystem extends System {
         const cornerAccel = STREET.cornerMs2 + brain.personality.cornering * STREET.cornerSkillMs2;
         const line = brain.passM === 0 ? this.ways.backToLine(city, kin.body, brain, speedNow) : null;
         const way = this.pastCars(city, brain, kin.body, line ?? wp);
-        const stands = keepStandoff(id, kin, brain, this.dynamicObstacles, brain.passM !== 0, ctx.dt);
+        const stands = keepStandoff(id, kin, brain, this.onRoad.all, brain.passM !== 0, ctx.dt);
         steer.seek(way.x, way.z, stands ? 0 : Math.min(brain.baseSpeedMs * paceBoost, way.limitMs, heed([aimAtPoint(kin.body, way)]), isBesideRoad(city, kin.body.position) ? STREET.offRoadMs : Infinity), 3.4, cornerAccel);
         const nextWp = brain.route[brain.routeIndex + 1];
         if (line) steer.then(wp.x, wp.z);
