@@ -3,6 +3,7 @@ import { ECSWorld, EntityId, System, SystemContext } from '@metro/shared';
 import { clamp, flatLength, type Vec3, vec3 } from '../engine/math';
 import { AgentPhysicsBody, restRideHeight, StaticCollider } from '../engine/physics';
 import type { CitySim } from '../game/citySim';
+import { type Help, helpFor, NO_HELP } from '../game/help';
 import { RACER_CHARACTERS } from '../game/content/racerCharacters';
 import { drivingRules } from '../game/content/drivingRules';
 import { RACER_TUNING } from '../game/content/racerTuning';
@@ -503,6 +504,14 @@ export class RoamerDirectorSystem extends System {
     return way;
   }
 
+  /** What the one who races the player gets when far behind them. */
+  private helpOf(city: CitySim, id: EntityId, at: Readonly<Vec3>, player: Readonly<Vec3>): Help {
+    const ch = this.challenge;
+    if (ch?.status !== 'active' || ch.roamerEntity !== id) return NO_HELP;
+    const behindM = flatLength(ch.finishX - at.x, ch.finishZ - at.z) - flatLength(ch.finishX - player.x, ch.finishZ - player.z);
+    return helpFor(difficultyLevel(this.difficulty).help.racers, behindM, () => isSpotVisibleToPlayer(city, this.frustum, player.x, player.z, at.x, at.z, this.losScratch));
+  }
+
   public update(world: ECSWorld, ctx: SystemContext): void {
     const city = world.getResource(CityResource)?.city;
     const players = world.query(PlayerVehicleComponent);
@@ -645,6 +654,8 @@ export class RoamerDirectorSystem extends System {
       const wp = brain.route[brain.routeIndex];
 
       const pace = streetPace(brain, difficultyLevel(this.difficulty).street);
+      const help = this.helpOf(city, id, kin.body.position, player.position);
+      pace.topMs *= help.topSpeed;
       let heededMs = Infinity;
       const heed = (ways: readonly AimAt[]): number => (heededMs = Math.min(...ways.map((way) => this.guard.limitMs(kin.body, pace.cornerMs2, way))));
       const holdBack = (): void => {
@@ -654,6 +665,7 @@ export class RoamerDirectorSystem extends System {
       };
       if (wp && this.pilot.drive(world, city, id, brain, kin, steer, pace, this.cars, (aim, full) => this.roundCar(city, brain, kin.body, aim, full), heed, distToPlayer < STANDING.ahead.nearM, ctx.dt)) {
         holdBack();
+        steer.setHelp(help);
         continue;
       }
 
@@ -671,6 +683,7 @@ export class RoamerDirectorSystem extends System {
         else if (nextWp) steer.then(nextWp.x, nextWp.z);
         steer.signal = turnSignalAhead(kin.body.position, wp, nextWp);
         holdBack();
+        steer.setHelp(help);
       } else {
         brain.overtaking = false;
         brain.drafting = false;

@@ -28,7 +28,9 @@ describe('easy, normal and hard', () => {
     rises('rival cornering', of((l) => l.rivals.cornering));
     rises('rival throttle', of((l) => l.rivals.throttle));
     rises('rival braking later', of((l) => -l.rivals.braking));
-    rises('rival help out of sight', of((l) => l.rivals.hidden.engine));
+    for (const who of ['rivals', 'racers', 'police'] as const) rises(`help for ${who} far behind`, of((l) => l.help[who].engine));
+    // Cops get the least of it.
+    for (const { help } of DIFFICULTY_LEVELS) for (const key of ['engine', 'grip', 'topSpeed'] as const) expect(help.police[key]).toBeLessThan(help.racers[key]);
   });
 
   test('so do the police, and there is always a way through a roadblock', () => {

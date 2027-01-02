@@ -1,6 +1,7 @@
 import type { ECSWorld, EntityId } from '@metro/shared';
 import type { AgentPhysicsBody } from '../../../engine/physics';
 import type { CitySim } from '../../../game/citySim';
+import type { Help } from '../../../game/help';
 import type { KinematicBodyComponent, PoliceBrainComponent, SteeringComponent } from '../../components';
 
 /** One cop's turn in a step: who it is, and what every behavior asks about first. */
@@ -20,7 +21,9 @@ export interface CopTurn {
   readonly toPlayerM: number;
   /** Near them, with nothing in between. */
   readonly straight: boolean;
-  /** What its car is good for on a chase, m/s, and with the heat and a slipstream. */
+  /** More from its car, far behind the player. */
+  readonly help: Help;
+  /** What its car is good for on a chase, m/s, and with the heat, a slipstream and that help. */
   readonly baseMs: number;
   readonly chaseMs: number;
   /** How far it can drive up to a player who stands still, m (HoldBeside). */

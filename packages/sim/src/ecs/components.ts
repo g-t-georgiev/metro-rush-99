@@ -17,6 +17,7 @@ import { USUAL_MOOD } from '../game/content/driverMoods';
 import { DEFAULT_TRAFFIC_PROFILE } from '../game/content/trafficProfiles';
 import { createHonkState, HonkState } from '../game/honkRules';
 import type { GateProgress } from '../game/raceGates';
+import type { Help } from '../game/help';
 import type { RivalRank } from '../game/raceSetup';
 import { VehicleArchetypeId } from '../game/vehicles';
 import type { StandoffDriver } from './rivals/standoff';
@@ -162,9 +163,8 @@ export class SteeringComponent extends Component {
   public steeringMode: AiSteeringMode = 'physics';
   /** Throttle/shift modulation scalar (<= 1.0 when visible; up to 1.08 in slipstream draft). */
   public throttleScale = 1;
-  /** Out-of-sight rubber-banding engine boost (strictly 1.0 while visible to player). */
+  /** Times its car's engine power and grip (`game/help.ts`): more than 1 only far behind, where the player cannot see it. */
   public engineBoost = 1;
-  /** Out-of-sight rubber-banding lateral grip boost (strictly 1.0 while visible to player). */
   public gripBoost = 1;
   /** The turn it signals; set after `seek`, which clears it. */
   public signal: TurnSignal = 0;
@@ -217,6 +217,12 @@ export class SteeringComponent extends Component {
     this.throttleScale = throttleScale;
     this.engineBoost = engineBoost;
     this.gripBoost = gripBoost;
+  }
+
+  /** After `seek`, which clears it. */
+  public setHelp({ engine, grip }: Readonly<Pick<Help, 'engine' | 'grip'>>): void {
+    this.engineBoost = engine;
+    this.gripBoost = grip;
   }
 
   /** After `seek`: the road goes on to (x, z) past the target. */

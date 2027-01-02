@@ -63,7 +63,8 @@ export class RivalRecovery {
     return false;
   }
 
-  private seen(city: CitySim, player: Readonly<{ x: number; z: number }>, at: Readonly<{ x: number; z: number }>): boolean {
+  /** Whether the player can see that place. */
+  public seen(city: CitySim, player: Readonly<{ x: number; z: number }>, at: Readonly<{ x: number; z: number }>): boolean {
     return isSpotVisibleToPlayer(city, this.frustum, player.x, player.z, at.x, at.z, this.scratch);
   }
 

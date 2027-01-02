@@ -4,11 +4,9 @@ import { clamp } from '../engine/math';
 /**
  * Adaptive racing pacing & rubber-banding envelopes (PDF 06 Part 1.3).
  *
- * Close/visible rivals only vary realistic human-like traits (aggression,
- * cornering confidence, braking margin, shift/throttle timing) and strictly
- * preserve speed limits and tire physics. Stronger catch-up torque/grip boosts
- * engage only when an AI falls far behind AND out of player line of sight,
- * decaying smoothly back to 1.0 before returning into view.
+ * Rivals only vary realistic human-like traits (aggression, cornering
+ * confidence, braking margin, shift/throttle timing), and ease off far ahead.
+ * Their car stays what it is: a better one far behind is `helpFor` (game/help.ts).
  */
 
 export interface AdaptivePacingInput {
@@ -31,11 +29,7 @@ export interface AdaptivePacingModifiers {
   brakingMargin: number;
   /** Throttle/upshift pace scalar in [0.84, 1.0]; never >1.0 while visible. */
   shiftThrottleScale: number;
-  /** Torque boost strictly 1.0 when visible; ramps up when far behind out-of-sight. */
-  hiddenEngineBoost: number;
-  /** Lateral grip boost strictly 1.0 when visible; ramps up when far behind out-of-sight. */
-  hiddenGripBoost: number;
-  /** Target top-speed multiplier (< 1 slows runaway leaders politely; <= 1.0 while visible). */
+  /** Target top-speed multiplier (< 1 slows runaway leaders politely). */
   topSpeedScale: number;
 }
 
@@ -76,18 +70,8 @@ export function computeAdaptivePacing(input: AdaptivePacingInput): AdaptivePacin
     shiftThrottleScale = clamp(shiftThrottleScale - aheadT * pace.throttleEase, 0.82, 1.0);
     if (!input.visibleToPlayer && -effectiveGap > 110) {
       const hiddenSlow = smoothstep(110, 260, -effectiveGap);
-      topSpeedScale = clamp(1.0 - hiddenSlow * pace.hidden.slowDown, 0.84, 1.0);
+      topSpeedScale = clamp(1.0 - hiddenSlow * pace.slowDown, 0.84, 1.0);
     }
-  }
-
-  // Strictly enforce zero artificial engine/grip boosts while visible to the player.
-  let hiddenEngineBoost = 1.0;
-  let hiddenGripBoost = 1.0;
-  if (!input.visibleToPlayer && effectiveGap > 90) {
-    const outOfSightT = smoothstep(90, 260, effectiveGap);
-    hiddenEngineBoost = 1.0 + outOfSightT * pace.hidden.engine;
-    hiddenGripBoost = 1.0 + outOfSightT * pace.hidden.grip;
-    topSpeedScale = 1.0 + outOfSightT * pace.hidden.topSpeed;
   }
 
   return {
@@ -95,8 +79,6 @@ export function computeAdaptivePacing(input: AdaptivePacingInput): AdaptivePacin
     corneringConfidence,
     brakingMargin,
     shiftThrottleScale,
-    hiddenEngineBoost,
-    hiddenGripBoost,
     topSpeedScale,
   };
 }
