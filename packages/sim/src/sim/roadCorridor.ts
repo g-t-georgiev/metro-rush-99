@@ -1,6 +1,7 @@
 import { AGENT_STEP_HEIGHT, boxWorldDir, type StaticBoxCollider, type StaticCollider } from '../engine/physics';
 import type { CitySim } from '../game/citySim';
-import { type CityRoadEdge, distanceToEdge, edgeHeightAt, edgesNear } from '../game/roadNetwork';
+import type { CityRoadGraph } from '../game/cityBake';
+import { type CityRoadEdge, distanceToEdge, edgeHeightAt, edgesNear, roadEdgeKey } from '../game/roadNetwork';
 
 /*
  * How much room there is on either side of a line along a road: the asphalt,
@@ -37,19 +38,30 @@ const ALONG_M = 6;
 /** And each metre it is above or below it as many. */
 const PER_LEVEL_M = 3;
 
+/** How much of a tire's grip the ground at (x, z) leaves. */
+export function groundGrip(city: Pick<CitySim, 'getSurfaceAt'>, x: number, z: number): number {
+  if (!city.getSurfaceAt) return 1.0;
+  const surf = city.getSurfaceAt(x, z);
+  if (surf === 'sidewalk') return 0.92;
+  if (surf === 'grass') return 0.62;
+  if (surf === 'water') return 0.35;
+  return 1.0;
+}
+
 export class RoadCorridor {
   private readonly near: StaticCollider[] = [];
   private readonly turned = { x: 0, z: 0 };
 
-  /** `besideM`: how much of the strip beside the road the line may use. */
+  /** `besideM`: how much of the strip beside the road the line may use. `roads`: those the line may be on, with shortcuts or without (`roadsFor`). */
   constructor(
     private readonly city: CorridorCity,
     private readonly besideM: number,
+    private readonly roads: CityRoadGraph = city.roadGraph,
   ) {}
 
   /** The room round (x, z) on a line along (tx, tz), for `halfStepM` of it either way; `lineY` is how high its road is, where that is known. */
   public roomAt(x: number, z: number, tx: number, tz: number, halfStepM: number, lineY?: number): CorridorRoom {
-    const { nodes, edges } = this.city.roadGraph;
+    const { nodes, edges } = this.roads;
     let own = null;
     let best = Infinity;
     for (const e of edges ? edgesNear(nodes, edges, x, z) : []) {
@@ -61,19 +73,34 @@ export class RoadCorridor {
     }
     const y = own ? edgeHeightAt(nodes, own, x, z) : 0;
     const halfWidth = own?.halfWidth ?? NO_ROAD_M;
+    // Across open ground there is no more room than the map says.
+    const besideM = own && this.roads.ways?.pieces.has(roadEdgeKey(own.a, own.b)) ? 0 : this.besideM;
     this.near.length = 0;
-    this.city.spatialGrid.queryRadius(x, z, halfWidth + this.besideM + halfStepM + 1, this.near);
+    this.city.spatialGrid.queryRadius(x, z, halfWidth + besideM + halfStepM + 1, this.near);
     const side = (nx: number, nz: number): SideRoom => {
       const roadM = own ? this.roadTo(x, z, nx, nz, y, own) : halfWidth;
       const solidM = this.solidAt(x, z, nx, nz, y, halfStepM);
-      return { roadM: Math.min(roadM, solidM), lineM: Math.min(roadM + this.stripFrom(x, z, nx, nz, y, roadM), solidM) };
+      return { roadM: Math.min(roadM, solidM), lineM: Math.min(roadM + this.stripFrom(x, z, nx, nz, y, roadM, besideM), solidM) };
     };
     return { left: side(tz, -tx), right: side(-tz, tx) };
   }
 
+  /** What the ground leaves of the grip where a shortcut runs; 1 on the roads. */
+  public shortcutGrip(x: number, z: number): number {
+    const { nodes, edges, ways } = this.roads;
+    if (!ways || !edges) return 1;
+    let across = false;
+    for (const e of edgesNear(nodes, edges, x, z)) {
+      if (distanceToEdge(nodes, e, x, z) > e.halfWidth) continue;
+      if (!ways.pieces.has(roadEdgeKey(e.a, e.b))) return 1;
+      across = true;
+    }
+    return across ? groundGrip(this.city, x, z) : 1;
+  }
+
   /** How far the asphalt goes on at this height, up to the road's own half width. */
   private roadTo(x: number, z: number, nx: number, nz: number, y: number, own: CityRoadEdge): number {
-    const { nodes, edges } = this.city.roadGraph;
+    const { nodes, edges } = this.roads;
     const mostM = own.halfWidth;
     const holds = (e: CityRoadEdge, px: number, pz: number) => distanceToEdge(nodes, e, px, pz) <= e.halfWidth + 1e-3 && Math.abs(edgeHeightAt(nodes, e, px, pz) - y) < LEVEL_M;
     let far = 0;
@@ -87,11 +114,11 @@ export class RoadCorridor {
   }
 
   /** How much of the strip past the road can be driven on. */
-  private stripFrom(x: number, z: number, nx: number, nz: number, y: number, fromM: number): number {
+  private stripFrom(x: number, z: number, nx: number, nz: number, y: number, fromM: number, besideM: number): number {
     if (y > GROUND_M) return 0;
     let wide = 0;
-    while (wide < this.besideM) {
-      const next = Math.min(this.besideM, wide + STEP_M);
+    while (wide < besideM) {
+      const next = Math.min(besideM, wide + STEP_M);
       const [px, pz] = [x + nx * (fromM + next), z + nz * (fromM + next)];
       if (this.city.getSurfaceAt(px, pz, 0) === 'water' || Math.abs(this.city.groundHeightAt(px, pz, 0, GROUND_M)) > GROUND_M) break;
       wide = next;

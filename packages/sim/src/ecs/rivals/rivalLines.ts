@@ -7,9 +7,10 @@ import { closesStreets } from '../../game/mission/blocks';
 import { runKey } from '../../game/mission/stages';
 import type { MissionDefinition } from '../../game/missions';
 import { raceCourse, type RaceCourse } from '../../game/raceGates';
-import { legsDriven, raceLine } from '../../sim/raceLine';
+import { roadsFor } from '../../game/shortcutRoads';
+import { legsByShortcut, legsDriven, raceLine } from '../../sim/raceLine';
 import { missionWay, type TrackRibbon, type TrackRibbonOptions, trackRibbonSteps } from '../../sim/racingLine';
-import { RoadCorridor } from '../../sim/roadCorridor';
+import { groundGrip, RoadCorridor } from '../../sim/roadCorridor';
 
 /** The race line's points are this far apart, m. */
 export const LINE_STEP_M = 5;
@@ -24,15 +25,6 @@ export interface RivalLine {
   gateSamples: number[];
   /** The first sample a car can be at once through each gate: the same, or where the loop round it begins. */
   passedSamples: number[];
-}
-
-function surfaceFrictionFromCity(city: CitySim, x: number, z: number): number {
-  if (!city.getSurfaceAt) return 1.0;
-  const surf = city.getSurfaceAt(x, z);
-  if (surf === 'sidewalk') return 0.92;
-  if (surf === 'grass') return 0.62;
-  if (surf === 'water') return 0.35;
-  return 1.0;
 }
 
 /** The line's sample nearest each gate, counted on over the laps, looking on from the gate before, as the line may come by a place twice. */
@@ -57,21 +49,22 @@ function samplesAtGates(ribbon: TrackRibbon, course: RaceCourse): number[] {
 
 function* rivalLineSteps(city: CitySim, mission: MissionDefinition): Steps<RivalLine> {
   const closed = mission.kind === 'circuit';
-  const corridor = new RoadCorridor(city, drivingRules('rival').besideM);
+  const rules = drivingRules('rival');
+  const corridor = new RoadCorridor(city, rules.besideM, roadsFor(city, rules));
   const options: TrackRibbonOptions = {
     closed,
     roadGraph: city.roadGraph,
     spatialGrid: city.spatialGrid,
     stepM: LINE_STEP_M,
     swingM: LINE.swingM,
-    getSurfaceGrip: (x, z) => surfaceFrictionFromCity(city, x, z),
+    getSurfaceGrip: (x, z) => groundGrip(city, x, z),
     roomAt: (x, z, tx, tz, halfStepM) => corridor.roomAt(x, z, tx, tz, halfStepM),
   };
   if (closed) return { ribbon: yield* trackRibbonSteps(missionWay(city.roadGraph, mission.spawn, mission.checkpoints, true), options), gateSamples: [], passedSamples: [] };
   const course = raceCourse(mission, city.roadGraph);
   yield { part: 'races', done: 0 };
   // An open race's line starts at the grid, like the course: one that began at the first junction could be too far off to follow.
-  const line = raceLine(city, course);
+  const line = raceLine(city, course, mission.own ? undefined : legsByShortcut(city, course, mission.spawn, rules));
   yield { part: 'races', done: 0 };
   const ribbon = yield* trackRibbonSteps(line.points, { ...options, halfWidthAt: line.halfWidthAt });
   const { samples } = ribbon;

@@ -13,5 +13,5 @@
   "givesWay": false,
   "keepsJunctionsClear": false,
   "besideM": 1.5,
-  "cutsAcross": false
+  "shortcuts": 40
 }

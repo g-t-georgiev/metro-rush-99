@@ -33,7 +33,7 @@ export interface CitySim {
   /** Cones for events with a slalom. */
   cones: SlalomCones;
   roadGraph: CityRoadGraph;
-  /** Ways across open ground. */
+  /** Ways across open ground; ask `roadsFor`, which knows who may use them. */
   shortcuts: readonly Shortcut[];
   /** Hierarchical fine/coarse streaming grid built on demand from the bake. */
   getStreamingGrid: () => HierarchicalSectorGrid;

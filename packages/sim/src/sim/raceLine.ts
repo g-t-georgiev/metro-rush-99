@@ -1,9 +1,14 @@
+import type { DrivingRules } from '@metro/content';
 import { clamp } from '../engine/math';
 import { raycastWorld, StaticCollider } from '../engine/physics';
 import type { CityRoadGraph } from '../game/cityBake';
 import type { CitySim } from '../game/citySim';
 import { patrolWays } from '../game/oneWay';
+import type { MissionDefinition } from '../game/missions';
 import type { RaceCourse } from '../game/raceGates';
+import { distanceToEdge, edgeHeightAt, edgesNear } from '../game/roadNetwork';
+import { planRoadRoute } from '../game/roadRoute';
+import { roadsFor, shortcutPrice, usesShortcut } from '../game/shortcutRoads';
 
 /*
  * The way an open race is driven, as points for the racing line: the course's
@@ -145,9 +150,49 @@ export function runOutPoints(graph: CityRoadGraph, from: Point, dir: Point): Poi
 /** The roads from gate to gate, one after the other over all laps. */
 export const legsDriven = ({ legs, wrap, laps }: RaceCourse): RaceCourse['legs'] => (wrap ? [...legs, ...Array.from({ length: laps - 1 }, () => [wrap, ...legs.slice(1)]).flat()] : legs);
 
-/** The points an open race's line is drawn through, lap after lap. */
-export function raceLine(city: CitySim, course: RaceCourse): RaceLine {
-  const legs = legsDriven(course).map((leg) => leg.points as readonly Point[]);
+/** Starting a leg the other way than the car faces counts as this much more way, m. */
+const TURN_ROUND_M = 60;
+
+/** The height of the road whose middle is nearest to a point of the course. */
+function roadHeightAt({ roadGraph: { nodes, edges = [] } }: CitySim, { x, z }: Point): number {
+  let [y, near] = [0, Infinity];
+  for (const e of edgesNear(nodes, edges, x, z)) {
+    const off = distanceToEdge(nodes, e, x, z);
+    if (off < near) [y, near] = [edgeHeightAt(nodes, e, x, z), off];
+  }
+  return y;
+}
+
+/**
+ * The same roads as `legsDriven`, but from gate to gate by a shortcut drawn on the map where that saves as much as the
+ * driver asks for. That is only the way they drive: the course, and how far along it somebody is, stay as they are.
+ */
+export function legsByShortcut(city: CitySim, course: RaceCourse, spawn: Readonly<MissionDefinition['spawn']>, rules: Readonly<Pick<DrivingRules, 'shortcuts'>>): (readonly Point[])[] {
+  const roads = roadsFor(city, rules);
+  const legs = legsDriven(course);
+  if (!roads.ways) return legs.map((leg) => leg.points);
+  let facing = { x: -Math.sin(spawn.yawRad), z: -Math.cos(spawn.yawRad) };
+  return legs.map(({ points, lengthM }) => {
+    const [from, to] = [points[0], points[points.length - 1]];
+    const way = planRoadRoute(roads, from.x, from.z, to.x, to.z, 1, {
+      from: roadHeightAt(city, from),
+      to: roadHeightAt(city, to),
+      shortcutM: shortcutPrice(rules),
+      going: { ...facing, turnRoundM: TURN_ROUND_M },
+    });
+    const driven = [from, ...way.map(({ x, z }) => ({ x, z }))].filter((p, k, all) => k === 0 || Math.hypot(p.x - all[k - 1].x, p.z - all[k - 1].z) > 0.5);
+    let wayM = 0;
+    for (let k = 1; k < driven.length; k++) wayM += Math.hypot(driven[k].x - driven[k - 1].x, driven[k].z - driven[k - 1].z);
+    const better = usesShortcut(roads, way.flatMap((p) => (p.node === undefined ? [] : [p.node]))) && wayM + shortcutPrice(rules) <= lengthM;
+    const leg = better ? driven : points;
+    const back = directionAlong([...leg].reverse(), TELL_M);
+    if (back) facing = { x: -back.x, z: -back.z };
+    return leg;
+  });
+}
+
+/** The points an open race's line is drawn through, lap after lap; `legs` are the ways from gate to gate if they are not the course's own. */
+export function raceLine(city: CitySim, course: RaceCourse, legs: readonly (readonly Point[])[] = legsDriven(course).map((leg) => leg.points)): RaceLine {
   const loops: { centre: Point; radius: number }[] = [];
   const loopStarts = new Map<number, Point>();
   const scratch: StaticCollider[] = [];

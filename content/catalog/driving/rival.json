@@ -6,5 +6,5 @@
   "extends": "racer",
   "name": "Race rivals",
   "description": "Opponents in an event.",
-  "cutsAcross": true
+  "shortcuts": 40
 }

@@ -5,6 +5,7 @@ import type { CitySim } from '../game/citySim';
 import { RACER_TUNING } from '../game/content/racerTuning';
 import { wrongWayCost } from '../game/drivingRules';
 import { findRoadPathOn, planRoadRoute, RAMP_SIDE_M, roadStartBefore, type RoutePoint } from '../game/roadRoute';
+import { roadsFor, shortcutPrice } from '../game/shortcutRoads';
 import { CarPasser } from './carPasser';
 import type { KinematicBodyComponent } from './components';
 
@@ -34,8 +35,11 @@ export class RouteKeeper {
   private readonly passer = new CarPasser();
   private readonly wrongWayCost: number;
 
-  constructor(rules: Readonly<Pick<DrivingRules, 'oneWay'>>) {
+  private readonly shortcutM: number;
+
+  constructor(private readonly rules: Readonly<Pick<DrivingRules, 'oneWay' | 'shortcuts'>>) {
     this.wrongWayCost = wrongWayCost(rules);
+    this.shortcutM = shortcutPrice(rules);
   }
 
   /**
@@ -50,22 +54,24 @@ export class RouteKeeper {
     const clearTo = (toX: number, toY: number, toZ: number): boolean => this.passer.corridorClear(city, x, body.position.y, z, toX, toY + body.position.y - y, toZ);
     const failed = d.wedges >= 2 ? d.route[d.routeIndex]?.node : undefined;
     const avoid = failed === undefined ? undefined : { node: failed, costM: ROUTE.otherWayM };
-    const way = planRoadRoute(city.roadGraph, x, z, to.x, to.z, this.wrongWayCost, { from: y, to: to.y ?? 0, going: { ...going, avoid, clearTo } });
+    const roads = roadsFor(city, this.rules);
+    const way = planRoadRoute(roads, x, z, to.x, to.z, this.wrongWayCost, { from: y, to: to.y ?? 0, shortcutM: this.shortcutM, going: { ...going, avoid, clearTo } });
     // The line starts with that road: straight for its end a car could cut through a building.
     const first = way[0]?.node;
-    const start = first === undefined ? null : roadStartBefore(city.roadGraph, { x, y, z }, first);
+    const start = first === undefined ? null : roadStartBefore(roads, { x, y, z }, first);
     d.route = start ? [start, ...way] : way;
     d.routeIndex = start ? 1 : 0;
     d.offWaySec = 0;
   }
 
   /** Goes on from the junction `endId`, where its way ends, to `toId`, so that the way there, and its line, stay as they are; false if it would have to turn round. */
-  public goOn({ roadGraph }: CitySim, d: RouteDriver, endId: number, toId: number): boolean {
-    const { nodes } = roadGraph;
+  public goOn(city: CitySim, d: RouteDriver, endId: number, toId: number): boolean {
+    const roads = roadsFor(city, this.rules);
+    const { nodes } = roads;
     const end = nodes[endId];
     let last = d.route.length - 1;
     while (last > 0 && flatLength(d.route[last].x - end.x, d.route[last].z - end.z) < 1) last--;
-    const [, ...more] = findRoadPathOn(roadGraph, d.route[last].node ?? -1, endId, toId, this.wrongWayCost);
+    const [, ...more] = findRoadPathOn(roads, d.route[last].node ?? -1, endId, toId, this.wrongWayCost, this.shortcutM);
     if (more.length === 0) return false;
     const passed = Math.max(0, d.routeIndex - 1);
     d.route = [...d.route.slice(passed, last + 1), ...[endId, ...more].map((node) => ({ x: nodes[node].x, z: nodes[node].z, y: nodes[node].y ?? 0, node }))];

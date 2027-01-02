@@ -5,6 +5,7 @@ import { drivingRules } from '../game/content/drivingRules';
 import { RACER_TUNING } from '../game/content/racerTuning';
 import type { Steps } from '../engine/steps';
 import type { RoutePoint } from '../game/roadRoute';
+import { roadsFor } from '../game/shortcutRoads';
 import { lateralAt, lineSpeed } from '../sim/lineFollow';
 import { advanceRibbonIndex, projectOntoRibbon, solveSpeedProfileInto, type TrackRibbon, trackRibbonSteps, type TrackSpeedProfile } from '../sim/racingLine';
 import { RoadCorridor } from '../sim/roadCorridor';
@@ -134,7 +135,8 @@ export class StreetPilot {
   private lineFor(city: CitySim, id: EntityId, brain: RoamerBrainComponent, x: number, z: number): StreetLine | null {
     if (city !== this.city) {
       this.city = city;
-      this.corridor = new RoadCorridor(city, drivingRules('racer').besideM);
+      const rules = drivingRules('racer');
+      this.corridor = new RoadCorridor(city, rules.besideM, roadsFor(city, rules));
       this.lines.clear();
       this.job = null;
     }
@@ -167,7 +169,7 @@ export class StreetPilot {
       this.lines.delete(id);
       return null;
     }
-    const steps = trackRibbonSteps(points, { stepM: LINE_STEP_M, pointsPerStep: LINE.pointsPerStep, swingM: LINE.swingM, roomAt: (px, pz, tx, tz, half, y) => corridor.roomAt(px, pz, tx, tz, half, y) });
+    const steps = trackRibbonSteps(points, { stepM: LINE_STEP_M, pointsPerStep: LINE.pointsPerStep, swingM: LINE.swingM, roomAt: (px, pz, tx, tz, half, y) => corridor.roomAt(px, pz, tx, tz, half, y), getSurfaceGrip: (px, pz) => corridor.shortcutGrip(px, pz) });
     return { id, route, toIndex: to, legM, steps, ribbon: null, waited: 0 };
   }
 
