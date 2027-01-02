@@ -96,19 +96,28 @@ export class PoliceRecoverySystem extends System {
       if (!brain.chasing && !brain.roadblock && !brain.reserve && idle < 0 && !this.streets.seen(city, at, body.position)) idle = id;
       if (!backup.isBehind(brain, dist, ctx.dt) || this.waitSec > 0 || this.streets.seen(city, at, body.position)) continue;
       if (backup.isSpare(world, id)) continue;
-      const spot = this.spot(world, city, at, velocity, catchUp.minM, catchUp.maxM);
+      const ahead = this.aheadOf(world, city, at);
+      const spot = ahead?.spot ?? this.spot(world, city, at, velocity, catchUp.minM, catchUp.maxM);
       if (!spot) continue;
       this.join(world, id, spot);
+      if (ahead) police.control.intercepts.take(world, id, ahead.place);
     }
 
     if (!backup.needsMore() || idle < 0 || this.waitSec > 0) return;
-    const spot = this.spot(world, city, at, velocity, catchUp.minM, catchUp.maxM);
+    const ahead = this.aheadOf(world, city, at);
+    const spot = ahead?.spot ?? this.spot(world, city, at, velocity, catchUp.minM, catchUp.maxM);
     if (!spot) return;
     if (!police.control.operators.take('car')) {
       this.waitSec = ASK_AGAIN_SEC;
       return;
     }
     this.join(world, idle, spot);
+    if (ahead) police.control.intercepts.take(world, idle, ahead.place);
+  }
+
+  /** A side street ahead of the player from where a car can cut them off, if InterceptDesk wants one to. */
+  private aheadOf(world: ECSWorld, city: CitySim, at: Readonly<Vec3>): ReturnType<PolicePursuitSystem['control']['intercepts']['sideStreet']> {
+    return this.police.control.intercepts.sideStreet(world, city, this.streets.isFree(world, city, at));
   }
 
   /** Just before a hunt begins its cars are put on streets near the player, one a step. */

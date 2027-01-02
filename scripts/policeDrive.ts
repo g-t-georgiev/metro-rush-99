@@ -1,14 +1,15 @@
 /**
- * Drives an escape from the police without a picture and prints how the cops
+ * Drives an escape from the police, or a chase in free roam, without a picture and prints how the cops
  * drove: how often they ran into cars, posts and walls for each kilometer, how
  * long they stood, how long they kept the chase up, how much of it the player
- * was unseen, when they got away, and what the police cost a step. To compare
+ * was unseen, when they got away, how often one went to cut the player off and what came of it, and what the police cost a step. To compare
  * two ways of driving, run both with the same seeds: one drive by itself says
  * little.
  *
- *   bun scripts/policeDrive.ts [level] [easy|normal|hard] [seed] [seconds] [numbers]
+ *   bun scripts/policeDrive.ts [level] [easy|normal|hard] [seed] [seconds] [numbers] [escape|roam]
  *
- * Numbers are others to try in `ways` of the police tuning, as JSON: '{"roomM": 0.6}'.
+ * Numbers are others to try in `ways` of the police tuning, as JSON: '{"roomM": 0.6}', or in any section of it by its name:
+ * '{"intercept": {"cars": [0]}}'.
  */
 import { createRng } from '@metro/content';
 import type { EntityId } from '@metro/shared';
@@ -47,8 +48,41 @@ function closingMs(a: Readonly<TrafficObstacle>, b: Readonly<TrafficObstacle>): 
   return Math.hypot(Math.sin(a.headingRad) * aMs - Math.sin(b.headingRad) * bMs, Math.cos(a.headingRad) * aMs - Math.cos(b.headingRad) * bMs);
 }
 
+/** How near the player passes a cop who stands in their way, m. */
+const PASSES_M = 15;
+
+/** Counts the cops who go to cut the player off: how many were sent, got there in time, had the player come by, and were run into there. */
+class Interceptions {
+  public readonly count = { sent: 0, there: 0, passed: 0, hit: 0 };
+  private readonly now = new Map<EntityId, { node: number; there: boolean; passed: boolean; hit: boolean }>();
+
+  public look(id: EntityId, { cutNode, cutSec }: Readonly<PoliceBrainComponent>, cop: Readonly<CarFootprint>, player: Readonly<CarFootprint>): void {
+    let it = this.now.get(id);
+    if (cutNode < 0) {
+      this.now.delete(id);
+      return;
+    }
+    if (it?.node !== cutNode) {
+      this.now.set(id, (it = { node: cutNode, there: false, passed: false, hit: false }));
+      this.count.sent++;
+    }
+    if (cutSec <= 0) return;
+    if (!it.there) this.count.there++;
+    it.there = true;
+    if (!it.passed && Math.hypot(cop.x - player.x, cop.z - player.z) < PASSES_M) {
+      it.passed = true;
+      this.count.passed++;
+    }
+    if (!it.hit && carsTouch(cop, player, TOUCH_M)) {
+      it.hit = true;
+      this.count.hit++;
+    }
+  }
+}
+
 /** Counts what chasing cops run into, from where they are and how they slow down alone: it changes nothing. */
 class CopDriving {
+  public readonly cuts = new Interceptions();
   public readonly hits = { cop: 0, car: 0, touch: 0, post: 0, wall: 0, player: 0 };
   public km = 0;
   public copSteps = 0;
@@ -74,6 +108,7 @@ class CopDriving {
   public count({ ecs, city, vehicle }: Simulation): void {
     collectObstacles(ecs, this.obstacles, this.obstacleOf, this.pool);
     const cops = new Set(ecs.query(PoliceBrainComponent).map((id) => this.obstacleOf.get(id)));
+    const player: CarFootprint = { x: vehicle.position.x, y: vehicle.position.y, z: vehicle.position.z, headingRad: vehicleHeading(vehicle), halfWidth: vehicle.config.halfWidth, halfLength: vehicle.config.halfLength };
     let [chasing, seen] = [false, false];
     for (const id of ecs.query(PoliceBrainComponent, KinematicBodyComponent)) {
       const p = ecs.requireComponent(id, PoliceBrainComponent);
@@ -91,7 +126,8 @@ class CopDriving {
       this.km += (ms * DT) / 1000;
       if (ms < STANDS_MS && !p.holding) this.standing++;
       const me = box(own);
-      const nearPlayer = carsTouch(me, { x: vehicle.position.x, y: vehicle.position.y, z: vehicle.position.z, headingRad: vehicleHeading(vehicle), halfWidth: vehicle.config.halfWidth, halfLength: vehicle.config.halfLength }, 0.4);
+      const nearPlayer = carsTouch(me, player, 0.4);
+      this.cuts.look(id, p, me, player);
       const other = this.obstacles.find((o) => o !== own && Math.abs(o.x - me.x) < 14 && Math.abs(o.z - me.z) < 14 && carsTouch(me, box(o), TOUCH_M));
       if (other && !this.touching.has(id)) this.hits[closingMs(own, other) < CRASH_MS ? 'touch' : cops.has(other) ? 'cop' : 'car']++;
       if (other) this.touching.add(id);
@@ -110,15 +146,21 @@ class CopDriving {
   }
 }
 
-const [levelId = 'midtown', tier = 'normal', seed = '1', seconds = '60', numbers = '{}'] = process.argv.slice(2);
+const [levelId = 'midtown', tier = 'normal', seed = '1', seconds = '60', numbers = '{}', scene = 'escape'] = process.argv.slice(2);
 const level = getLevel(levelId);
 const sim = new Simulation({ level, catalog: GAME_CONTENT, vehicleId: 'kestrel_gt' });
 const { vehicle, police } = sim;
 sim.setDifficulty(tier as DifficultyTier);
-Object.assign(police.tuning.ways, JSON.parse(numbers));
+for (const [key, value] of Object.entries(JSON.parse(numbers) as Record<string, unknown>)) Object.assign(key in police.tuning.ways ? police.tuning.ways : police.tuning[key as 'ways'], key in police.tuning.ways ? { [key]: value } : value);
 const event = level.missions.find((m) => m.kind === 'escape');
 if (!event) throw new Error(`No escape in ${levelId}.`);
-sim.startMission(event.id);
+/** Starts the event anew; free roam just goes on. */
+function begin(): void {
+  if (scene === 'roam') sim.leaveEvent();
+  else sim.startMission(event!.id);
+}
+begin();
+police.density = 1;
 
 const costs: number[] = [];
 const update = police.update.bind(police);
@@ -176,8 +218,8 @@ for (let i = 0; i < Number(seconds) * 60; i++) {
     driveToward(vehicle, { x: waypoint.x, z: waypoint.z, speed: 34, next: after, cornerAccel: 7 }, inputs);
     eyes.apply(vehicle, sim.city.spatialGrid, waypoint.x, waypoint.z, inputs);
   }
-  if (!sim.missions.eventRunning) {
-    sim.startMission(event.id);
+  if (scene !== 'roam' && !sim.missions.eventRunning) {
+    begin();
     counted.startAgain();
   }
   if (vehicle.health < 40) vehicle.repairAll();
@@ -190,7 +232,7 @@ for (let i = 0; i < Number(seconds) * 60; i++) {
   if (Math.hypot(vehicle.position.x - was.x, vehicle.position.z - was.z) < PINNED_M) {
     // Held by cops, a drive only says how they push.
     pinned++;
-    sim.startMission(event.id);
+    begin();
     counted.startAgain();
     wander = new RoadWanderer(sim.city.roadGraph, random);
     goal = nextGoal();
@@ -204,10 +246,10 @@ const { hits, km, copSteps, standing, chased, unseen } = counted;
 const perKm = (n: number): number => Number((n / Math.max(0.001, km)).toFixed(2));
 const percent = (n: number, of: number): number => Number(((100 * n) / Math.max(1, of)).toFixed(1));
 console.log(JSON.stringify({
-  level: levelId, tier, seed: Number(seed), numbers,
+  level: levelId, scene, tier, seed: Number(seed), numbers,
   hitsPerKm: Object.fromEntries(Object.entries(hits).map(([what, n]) => [what, perKm(n)])),
   standingPct: percent(standing, copSteps), unseenPct: percent(unseen, chased), copKm: Number(km.toFixed(1)), copMs: Number(((km * 1000) / Math.max(DT, copSteps * DT)).toFixed(1)),
-  chasedSec: Math.round(chased * DT), gotAwayAtSec: counted.gotAwayAtSec,
+  chasedSec: Math.round(chased * DT), gotAwayAtSec: counted.gotAwayAtSec, cutOff: counted.cuts.count,
   playerKm: Number(playerKm.toFixed(2)), playerStandingPct: percent(playerStood, Number(seconds) * 60), pinned,
   policeMs: { average: Number((costs.reduce((a, b) => a + b, 0) / costs.length).toFixed(3)), worst1Pct: Number(costs[Math.floor(costs.length * 0.99)].toFixed(3)) },
 }));

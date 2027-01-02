@@ -276,7 +276,7 @@ export const CONTENT_FORMATS = valuesOf(ContentFormat);
  * (maybe on a street the player got away by before), nobody sees the player, somebody does again, they gave up, somebody reports one who hides,
  * and what the helicopter does.
  */
-export const RADIO_KINDS = ['seen', 'sent', 'special', 'hit', 'wrecked', 'block', 'block-known', 'lost', 'found', 'gave-up', 'tip', 'air', 'air-lost', 'air-found', 'air-home', 'operator', 'full'] as const;
+export const RADIO_KINDS = ['seen', 'sent', 'special', 'cut-off', 'hit', 'wrecked', 'block', 'block-known', 'lost', 'found', 'gave-up', 'tip', 'air', 'air-lost', 'air-found', 'air-home', 'operator', 'full'] as const;
 export type RadioKind = (typeof RADIO_KINDS)[number];
 
 /** Moments the announcer has lines for. */

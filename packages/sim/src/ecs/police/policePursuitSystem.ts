@@ -56,6 +56,7 @@ export class PolicePursuitSystem extends System {
       control.calls,
       new PoliceRoadblockSystem(state, control),
       { name: control.front.name, update: (world, ctx) => control.front.update(world, ctx, (at, x, z) => driving.corridorClear(world.requireResource(CityResource).city, at.x, at.y, at.z, x, at.y, z)) },
+      { name: control.intercepts.name, update: (world, ctx) => control.intercepts.update(world, ctx, (city, from, headingRad, to) => driving.roadM(city, from, headingRad, to)) },
       control.team,
       control.chase,
       new PoliceStandbySystem(state, control),

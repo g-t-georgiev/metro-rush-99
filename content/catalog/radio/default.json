@@ -42,6 +42,14 @@
         "plain": ["Make room. I'm coming in."]
       }
     },
+    "cut-off": {
+      "call": {
+        "by": "unit",
+        "say": ["I'll cut them off {place}.", "Heading them off {place}.", "I'll get in their way {place}."],
+        "plain": ["I'll get ahead of them and cut them off."]
+      },
+      "answer": {"by": "dispatch", "say": ["Copy, {unit}. Get there first.", "Go, {unit}. We keep them busy.", "Good thinking, {unit}. Be quick."]}
+    },
     "hit": {
       "call": {
         "by": "unit",

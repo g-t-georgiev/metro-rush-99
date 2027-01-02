@@ -490,7 +490,14 @@ export class PoliceBrainComponent extends Component {
   /** Whether nothing stood between this cop and the player at the last check. */
   public playerInSight = true;
   /** Its part in the chase, from the control room. */
-  public role: 'patrol' | 'primary' | 'flanker' | 'blocker' = 'patrol';
+  public role: 'patrol' | 'primary' | 'flanker' | 'blocker' | 'interceptor' = 'patrol';
+  /** The junction where it is to cut the player off, -1 for none, where that is, how long it has stood there and for how long the player has not been on the way to it any more, s (InterceptDesk). */
+  public cutNode = -1;
+  public cutX = 0;
+  public cutY = 0;
+  public cutZ = 0;
+  public cutSec = 0;
+  public cutLostSec = 0;
   /** Whether it sees the player, near enough and with no wall between (`playerInSight` is whether it could drive straight at them). */
   public seesPlayer = false;
   /** Where it is looking: first where the player was last seen, then places further and further round it. */

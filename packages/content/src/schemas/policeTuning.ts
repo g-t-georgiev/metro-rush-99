@@ -219,6 +219,25 @@ const sections = {
       holdMs: NonNegative.describe('how fast it still is after braking in its lane, m/s'),
     })
     .describe('a cop who comes at the player from the front'),
+  intercept: z
+    .strictObject({
+      cars: perHeat(z.number().int().min(0).max(4)).describe('at most this many at a time, by heat; 0: none'),
+      fromM: Positive.describe('only cops at least this far from the player, and never the nearest one, m'),
+      aheadM: Span.describe('to a junction at this distance down the street the player drives along, m, from the least to the most'),
+      minPlayerMs: Positive.describe('of a player at least this fast, m/s'),
+      expectMs: Positive.describe('they count on the player going at least this fast on the way there, as one who slows for a corner soon speeds up, m/s'),
+      everySec: Positive.describe('they look for such a place this often, s'),
+      tries: z.number().int().min(1).max(6).describe('and work out the way for this many cops and places each time'),
+      paceShare: Unit.describe('they count on getting there at this share of their speed in a chase (0..1)'),
+      readySec: NonNegative.describe('and go only if they are there this long before the player, s'),
+      sideM: Positive.describe('a car brought back to the chase out of sight may come from a side street of such a junction, this far down it, m'),
+      clearM: NonNegative.describe('never this near to a roadblock or to where another one goes, m'),
+      reachedM: Positive.describe('it stops this near the middle of the junction, m'),
+      graceSec: NonNegative.describe('once the player has passed it or turned off for this long, it goes after them again, s'),
+      staySec: Positive.describe('it stands there no longer than this, s'),
+      againSec: NonNegative.describe('seconds until the next one is sent'),
+    })
+    .describe('a cop far from the player drives round by other streets to a junction ahead of them, and stands in their way'),
   nudge: z
     .strictObject({
       againSec: Positive.describe('seconds between two tries'),
@@ -391,6 +410,7 @@ const TierNumbers = z.strictObject({
   corner: sections.corner.partial().optional(),
   team: sections.team.partial().optional(),
   front: sections.front.partial().optional(),
+  intercept: sections.intercept.partial().optional(),
   nudge: sections.nudge.partial().optional(),
   catchUp: sections.catchUp.partial().optional(),
   reserve: sections.reserve.partial().optional(),
@@ -447,6 +467,7 @@ function heatFaults(n: Numbers): { path: (string | number)[]; message: string }[
     [['chase', 'flank', 'sideM'], n.chase.flank.sideM],
     [['front', 'swingShare'], n.front.swingShare],
     [['front', 'ramShare'], n.front.ramShare],
+    [['intercept', 'cars'], n.intercept.cars],
     [['corner', 'gripShare'], n.corner.gripShare],
     [['corner', 'misjudgeShare'], n.corner.misjudgeShare],
     ...n.reserve.units.map((u, i): [string[], readonly unknown[]] => [['reserve', 'units', String(i), 'cars'], u.cars]),

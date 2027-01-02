@@ -116,6 +116,8 @@ export class PoliceState {
    * from the moment the mission starts, interceptor or not.
    */
   public escape: PoliceState['step']['escape'] = null;
+  /** Seconds until the next cop may be sent to cut the player off (InterceptDesk). */
+  public interceptRestSec = 0;
   /** Seconds left in which nobody rams a player who just broke through one. */
   public noPinSec = 0;
   /** Who follows the player, and who boxes them in from the left and the right; -1 for nobody. */

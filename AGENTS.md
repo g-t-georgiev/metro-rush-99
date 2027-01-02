@@ -796,6 +796,10 @@ skill says something else, these rules win:
   with several wordings each; whatever is filled in must be so at that moment. Places are said by street, ways by the compass (north is -z, as on
   the maps), never left or right. No line is longer than `maxChars`. The place it names gets a mark on the small map for
   `radioMarkSec` (message times): four corners, with a bar across for a roadblock (`src/ui/minimap/radioMark.ts`), on the rim if it is out of range.
+  From heat 2 on `InterceptDesk` has a cop cut the player off (`PoliceBrainComponent.cutNode`, role `interceptor`, behavior `CutOff`): at a junction
+  down their street as it was when a cop last saw them, never where they really go, and only if it is there first. It is one far off in the chase, a free
+  one where the chase is short of cars, or a car `PoliceRecoverySystem` brings back anyway, which then comes out of a side street, unseen until then.
+  In an escape nobody is brought for it. The numbers are `intercept` in the police JSON; `cars` 0 switches it off.
   The start of a chase is told once (`PoliceSpottedSystem`, `PoliceSpottedEvent`; not in an escape): a short
   sign, the sound cue `spotted` and the radio. The camera does nothing then (Georgi's choice, Dec 2026). A setting
   turns the burst of siren off (`SpottedPreference`).
