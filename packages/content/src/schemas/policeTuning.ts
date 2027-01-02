@@ -230,6 +230,8 @@ const sections = {
       tries: z.number().int().min(1).max(6).describe('and work out the way for this many cops and places each time'),
       paceShare: Unit.describe('they count on getting there at this share of their speed in a chase (0..1)'),
       readySec: NonNegative.describe('and go only if they are there this long before the player, s'),
+      trustSec: NonNegative.describe('with nobody seeing the player they still go by the last sighting for this long, s'),
+      doubt: NonNegative.describe('for each second since then they have to be there that many seconds earlier'),
       sideM: Positive.describe('a car brought back to the chase out of sight may come from a side street of such a junction, this far down it, m'),
       clearM: NonNegative.describe('never this near to a roadblock or to where another one goes, m'),
       reachedM: Positive.describe('it stops this near the middle of the junction, m'),
@@ -238,6 +240,24 @@ const sections = {
       againSec: NonNegative.describe('seconds until the next one is sent'),
     })
     .describe('a cop far from the player drives round by other streets to a junction ahead of them, and stands in their way'),
+  jams: z
+    .strictObject({
+      everySec: Positive.describe('the roads round the chase are looked over this often, s'),
+      rangeM: Positive.describe('within this far of the player, m'),
+      fromCars: z.number().int().min(1).describe('so many standing cars on one road are a queue'),
+      carM: NonNegative.describe('each of them makes it count as this much longer, m'),
+      wreckM: NonNegative.describe('a wreck or a cop who is stuck there, m'),
+      blockM: NonNegative.describe('a roadblock there, m'),
+      mostM: NonNegative.describe('and no road by more than this, m'),
+    })
+    .describe('roads that are hard to get through count as longer for cops on a chase, who then go round them if that is not much further'),
+  stuck: z
+    .strictObject({
+      afterSec: Positive.describe('a cop who wants to drive and gets no further for this long is stuck, s'),
+      movedM: Positive.describe('no further than this, m'),
+      restSec: NonNegative.describe('its part goes to another, and it gets none for this long, s; 0: nobody hands over'),
+    })
+    .describe('a cop on the chase who is stuck'),
   nudge: z
     .strictObject({
       againSec: Positive.describe('seconds between two tries'),
@@ -411,6 +431,8 @@ const TierNumbers = z.strictObject({
   team: sections.team.partial().optional(),
   front: sections.front.partial().optional(),
   intercept: sections.intercept.partial().optional(),
+  jams: sections.jams.partial().optional(),
+  stuck: sections.stuck.partial().optional(),
   nudge: sections.nudge.partial().optional(),
   catchUp: sections.catchUp.partial().optional(),
   reserve: sections.reserve.partial().optional(),

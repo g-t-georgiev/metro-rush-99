@@ -101,7 +101,7 @@ export class PoliceOrderEvent {
 }
 
 /** What is reported to the control room: a car was hit or wrecked, or goes to cut the player off, nobody sees the player, they do again or gave up, a witness saw one who hides, and what the helicopter does. */
-export type PoliceReportKind = 'hit' | 'cut-off' | 'wrecked' | 'lost' | 'found' | 'gave-up' | 'tip' | 'air' | 'air-lost' | 'air-home' | 'operator' | 'full';
+export type PoliceReportKind = 'hit' | 'cut-off' | 'stuck' | 'wrecked' | 'lost' | 'found' | 'gave-up' | 'tip' | 'air' | 'air-lost' | 'air-home' | 'operator' | 'full';
 
 export class PoliceReportEvent {
   public static readonly typeName = 'PoliceReportEvent';

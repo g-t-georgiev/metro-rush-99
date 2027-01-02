@@ -1251,6 +1251,16 @@
           "minimum": 0,
           "description": "and go only if they are there this long before the player, s"
         },
+        "trustSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "with nobody seeing the player they still go by the last sighting for this long, s"
+        },
+        "doubt": {
+          "type": "number",
+          "minimum": 0,
+          "description": "for each second since then they have to be there that many seconds earlier"
+        },
         "sideM": {
           "type": "number",
           "exclusiveMinimum": 0,
@@ -1292,6 +1302,8 @@
         "tries",
         "paceShare",
         "readySec",
+        "trustSec",
+        "doubt",
         "sideM",
         "clearM",
         "reachedM",
@@ -1301,6 +1313,85 @@
       ],
       "additionalProperties": false,
       "description": "a cop far from the player drives round by other streets to a junction ahead of them, and stands in their way"
+    },
+    "jams": {
+      "type": "object",
+      "properties": {
+        "everySec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "the roads round the chase are looked over this often, s"
+        },
+        "rangeM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "within this far of the player, m"
+        },
+        "fromCars": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "so many standing cars on one road are a queue"
+        },
+        "carM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "each of them makes it count as this much longer, m"
+        },
+        "wreckM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "a wreck or a cop who is stuck there, m"
+        },
+        "blockM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "a roadblock there, m"
+        },
+        "mostM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "and no road by more than this, m"
+        }
+      },
+      "required": [
+        "everySec",
+        "rangeM",
+        "fromCars",
+        "carM",
+        "wreckM",
+        "blockM",
+        "mostM"
+      ],
+      "additionalProperties": false,
+      "description": "roads that are hard to get through count as longer for cops on a chase, who then go round them if that is not much further"
+    },
+    "stuck": {
+      "type": "object",
+      "properties": {
+        "afterSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "a cop who wants to drive and gets no further for this long is stuck, s"
+        },
+        "movedM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "no further than this, m"
+        },
+        "restSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "its part goes to another, and it gets none for this long, s; 0: nobody hands over"
+        }
+      },
+      "required": [
+        "afterSec",
+        "movedM",
+        "restSec"
+      ],
+      "additionalProperties": false,
+      "description": "a cop on the chase who is stuck"
     },
     "nudge": {
       "type": "object",
@@ -3316,6 +3407,16 @@
                 "minimum": 0,
                 "description": "and go only if they are there this long before the player, s"
               },
+              "trustSec": {
+                "type": "number",
+                "minimum": 0,
+                "description": "with nobody seeing the player they still go by the last sighting for this long, s"
+              },
+              "doubt": {
+                "type": "number",
+                "minimum": 0,
+                "description": "for each second since then they have to be there that many seconds earlier"
+              },
               "sideM": {
                 "type": "number",
                 "exclusiveMinimum": 0,
@@ -3345,6 +3446,69 @@
                 "type": "number",
                 "minimum": 0,
                 "description": "seconds until the next one is sent"
+              }
+            },
+            "additionalProperties": false
+          },
+          "jams": {
+            "type": "object",
+            "properties": {
+              "everySec": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "the roads round the chase are looked over this often, s"
+              },
+              "rangeM": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "within this far of the player, m"
+              },
+              "fromCars": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "description": "so many standing cars on one road are a queue"
+              },
+              "carM": {
+                "type": "number",
+                "minimum": 0,
+                "description": "each of them makes it count as this much longer, m"
+              },
+              "wreckM": {
+                "type": "number",
+                "minimum": 0,
+                "description": "a wreck or a cop who is stuck there, m"
+              },
+              "blockM": {
+                "type": "number",
+                "minimum": 0,
+                "description": "a roadblock there, m"
+              },
+              "mostM": {
+                "type": "number",
+                "minimum": 0,
+                "description": "and no road by more than this, m"
+              }
+            },
+            "additionalProperties": false
+          },
+          "stuck": {
+            "type": "object",
+            "properties": {
+              "afterSec": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "a cop who wants to drive and gets no further for this long is stuck, s"
+              },
+              "movedM": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "no further than this, m"
+              },
+              "restSec": {
+                "type": "number",
+                "minimum": 0,
+                "description": "its part goes to another, and it gets none for this long, s; 0: nobody hands over"
               }
             },
             "additionalProperties": false
@@ -4253,6 +4417,8 @@
     "team",
     "front",
     "intercept",
+    "jams",
+    "stuck",
     "nudge",
     "catchUp",
     "reserve",

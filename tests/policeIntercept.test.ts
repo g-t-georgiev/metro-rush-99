@@ -1,78 +1,9 @@
 import { describe, expect, test } from 'bun:test';
-import { ECSWorld } from '@metro/shared';
-import { AgentLocomotionSystem } from '@metro/sim/ecs/agentSystems';
-import { ActiveComponent, KinematicBodyComponent, PlayerVehicleComponent, PoliceBrainComponent, RouteFollowerComponent, SteeringComponent } from '@metro/sim/ecs/components';
-import { PolicePursuitSystem } from '@metro/sim/ecs/police/policePursuitSystem';
-import { CityResource } from '@metro/sim/ecs/resources';
-import { vec3 } from '@metro/sim/engine/math';
-import { AgentPhysicsBody, RaycastVehicle, SpatialHashGrid } from '@metro/sim/engine/physics';
-import type { CityRoadNode } from '@metro/sim/game/cityBake';
+import { PoliceBrainComponent } from '@metro/sim/ecs/components';
+import type { PolicePursuitSystem } from '@metro/sim/ecs/police/policePursuitSystem';
 import { policeTuningFor } from '@metro/sim/game/content/policeTuning';
 import { junctionsAhead, sideStreetSpots } from '@metro/sim/game/policeTactics';
-import type { CityRoadEdge } from '@metro/sim/game/roadNetwork';
-import { getVehicleArchetype } from '@metro/sim/game/vehicles';
-import type { CityWorld } from '../src/game/cityBuilder';
-import { CHASING } from './policeJobs';
-
-const DT = 1 / 60;
-
-/** A square grid of streets, 100 m apart, with (0, 0) in the middle. */
-const SIZE = 15;
-const HALF = (SIZE - 1) / 2;
-const nodes: CityRoadNode[] = [];
-const edges: CityRoadEdge[] = [];
-for (let r = 0; r < SIZE; r++) {
-  for (let c = 0; c < SIZE; c++) {
-    const id = r * SIZE + c;
-    const neighbors = [c > 0 && id - 1, c < SIZE - 1 && id + 1, r > 0 && id - SIZE, r < SIZE - 1 && id + SIZE].filter((n) => n !== false);
-    nodes.push({ id, x: (c - HALF) * 100, z: (r - HALF) * 100, neighbors });
-    for (const b of neighbors) if (b > id) edges.push({ a: id, b, halfWidth: 7, path: false });
-  }
-}
-const nodeAt = (x: number, z: number) => nodes.find((n) => n.x === x && n.z === z)!;
-
-/** A player who drives up the street x = 0, toward -z, from z = 340, with one cop right behind them. */
-function setup() {
-  const world = new ECSWorld();
-  const spatialGrid = new SpatialHashGrid(36);
-  spatialGrid.build([]);
-  const city = { spatialGrid, roadGraph: { nodes, edges } } as unknown as CityWorld;
-  world.setResource(CityResource, new CityResource(city));
-  const player = new RaycastVehicle(0, 0.7, 340, 0);
-  player.applyArchetype(getVehicleArchetype('kestrel_gt'));
-  world.addComponent(world.createEntity(), PlayerVehicleComponent, new PlayerVehicleComponent(player));
-  const police = new PolicePursuitSystem();
-  police.density = 1;
-  world.addFixedSystem(police).addFixedSystem(new AgentLocomotionSystem());
-  const addCop = (x: number, z: number, headingRad = 0) => {
-    const body: AgentPhysicsBody = { position: vec3.create(x, 0.7, z), velocity: vec3.create(), mass: 1400, radius: 1.7, stunTimer: 0, headingRad };
-    const id = world.createEntity();
-    const brain = Object.assign(new PoliceBrainComponent(), CHASING, { heatTimer: 10 });
-    world
-      .addComponent(id, KinematicBodyComponent, new KinematicBodyComponent(body, null))
-      .addComponent(id, SteeringComponent, new SteeringComponent())
-      .addComponent(id, ActiveComponent, new ActiveComponent(true))
-      .addComponent(id, RouteFollowerComponent, new RouteFollowerComponent(0, 1))
-      .addComponent(id, PoliceBrainComponent, brain);
-    return { id, body, brain };
-  };
-  const reports: string[] = [];
-  const report = police.control.report.bind(police.control);
-  police.control.report = (...args) => {
-    reports.push(args[1]);
-    report(...args);
-  };
-  const drive = (sec: number, [vx, vz]: readonly [number, number], each?: () => void) => {
-    vec3.set(player.velocity, vx, 0, vz);
-    for (let i = 0; i < sec / DT; i++) {
-      player.position.x += vx * DT;
-      player.position.z += vz * DT;
-      world.stepFixed(DT, i * DT);
-      each?.();
-    }
-  };
-  return { world, city, player, police, addCop, drive, reports };
-}
+import { DT, nodeAt, nodes, setup } from './policeGrid';
 
 /** Runs `fn` with so many interceptors at most, by heat; the tuning is shared, so it is put back. */
 function withCars({ tuning: { intercept } }: PolicePursuitSystem, cars: number[], fn: () => void): void {
@@ -154,16 +85,33 @@ describe('the interceptor', () => {
     expect(reports).not.toContain('cut-off');
   });
 
-  test('nobody is sent while no cop sees the player', () => {
+  test('nobody is sent once no cop has seen the player for a while', () => {
     const { aside, world, city, drive, police } = chase();
     withCars(police, [0], () => drive(1, [0, -20]));
     police.state.step.felt = false;
+    police.state.hiddenSec = police.tuning.intercept.trustSec;
     police.control.intercepts.update(world, { dt: 1 }, () => 1);
     expect(aside.brain.cutNode).toBe(-1);
     expect(police.control.intercepts.sideStreet(world, city, () => true)).toBeNull();
     police.state.step.felt = true;
+    police.state.hiddenSec = 0;
     police.control.intercepts.update(world, { dt: 1 }, () => 1);
     expect(aside.brain.cutNode).toBeGreaterThanOrEqual(0);
+  });
+
+  test('the longer ago the player was seen, the earlier it has to be there, and after a while nobody is sent', () => {
+    const sentAfter = (hiddenSec: number, wayM: number): boolean => {
+      const { aside, world, drive, police } = chase();
+      withCars(police, [0], () => drive(1, [0, -20]));
+      police.state.step.felt = false;
+      police.state.hiddenSec = hiddenSec;
+      police.control.intercepts.update(world, { dt: 1 }, () => wayM);
+      return aside.brain.cutNode >= 0;
+    };
+    const { trustSec } = policeTuningFor('normal').intercept;
+    expect([0, trustSec - 0.5, trustSec].map((sec) => sentAfter(sec, 100))).toEqual([true, true, false]);
+    // Enough time for a longer way just now, but not with the player out of sight for a while.
+    expect([0, trustSec - 0.5].map((sec) => sentAfter(sec, 190))).toEqual([true, false]);
   });
 
   test('a car brought back to the chase comes from a side street that is free, or not at all', () => {

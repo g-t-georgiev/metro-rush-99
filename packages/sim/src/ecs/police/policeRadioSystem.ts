@@ -135,6 +135,7 @@ export class PoliceRadioSystem extends System {
       case 'hit':
       case 'wrecked':
       case 'cut-off':
+      case 'stuck':
         return { kind, id: s.step.cops.find((c) => world.requireComponent(c, PoliceBrainComponent).unit === unit) ?? -1, place: at };
       case 'tip':
         return { kind, id: this.nearestTo(world, at, (p) => p.hunting), place: at };

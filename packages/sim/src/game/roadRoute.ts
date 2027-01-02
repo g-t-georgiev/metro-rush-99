@@ -2,7 +2,7 @@ import { clamp } from '../engine/math';
 import { AGENT_STEP_HEIGHT, boxLocalPoint, StaticBoxCollider, StaticCollider } from '../engine/physics';
 import { BoxGrid } from './boxGrid';
 import type { CityRoadGraph, CityRoadNode } from './cityBake';
-import { type CityRoadEdge, distanceToEdge, edgeHeightAt } from './roadNetwork';
+import { type CityRoadEdge, distanceToEdge, edgeHeightAt, roadEdgeKey } from './roadNetwork';
 import { lookAtRoadsNear, OpenJunctions } from './roadSearch';
 
 export interface RoutePoint {
@@ -16,12 +16,17 @@ export interface RoutePoint {
 /** Whether a car could drive straight to a place from where it is. */
 export type ClearTo = (x: number, y: number, z: number) => boolean;
 
+/** How many meters longer a stretch of road counts, by its `roadEdgeKey`: one that is blocked or jammed. */
+export type RoadTolls = ReadonlyMap<number, number>;
+
 /** How high the road is that a car starts from, and the one the target is on. */
 export interface RouteHeights {
   readonly from: number;
   readonly to: number;
   /** The target is somebody to get to: a road they are not on the level of, or a ramp they stand beside, is only the last choice for the end of the way. */
   readonly toTheirLevel?: boolean;
+  /** Roads that count as longer than they are. */
+  readonly tolls?: RoadTolls;
   /**
    * Which way the car is going, if turning round is to count, as this many
    * metres: the route then starts at whichever end of its road is the shorter
@@ -141,7 +146,7 @@ interface RouteEnd {
 }
 
 /** The cheapest way from any of `starts` to any of `goals`; each list holds a few. Never through `closed`, and by `avoid` only if nothing else is less than so much longer. */
-function searchRoads(graph: CityRoadGraph, starts: readonly RouteEnd[], goals: readonly RouteEnd[], wrongWayCost: number, closed = -1, avoid?: { readonly node: number; readonly costM: number }): number[] {
+function searchRoads(graph: CityRoadGraph, starts: readonly RouteEnd[], goals: readonly RouteEnd[], wrongWayCost: number, closed = -1, avoid?: { readonly node: number; readonly costM: number }, tolls?: RoadTolls): number[] {
   const { nodes } = graph;
   const h = (id: number) => {
     let least = Infinity;
@@ -173,7 +178,7 @@ function searchRoads(graph: CityRoadGraph, starts: readonly RouteEnd[], goals: r
       const n = nodes[next];
       if (!n || next === closed) continue;
       const cost = wrongWayCost > 1 && node.trafficOut && !node.trafficOut.includes(next) ? wrongWayCost : 1;
-      const g = (gScore.get(current) ?? Infinity) + Math.hypot(n.x - node.x, n.z - node.z) * cost + (next === avoid?.node ? avoid.costM : 0);
+      const g = (gScore.get(current) ?? Infinity) + Math.hypot(n.x - node.x, n.z - node.z) * cost + (next === avoid?.node ? avoid.costM : 0) + (tolls?.get(roadEdgeKey(current, next)) ?? 0);
       if (g < (gScore.get(next) ?? Infinity)) {
         cameFrom.set(next, current);
         gScore.set(next, g);
@@ -235,7 +240,7 @@ export function planRoadRoute(
       else starts.push({ id: ahead.id, cost });
     }
     for (const end of starts) if (end.id === going.avoid?.node) end.cost += going.avoid.costM;
-    ids = searchRoads(graph, starts, openEnds(graph, endRoad, toX, toZ), wrongWayCost, -1, going.avoid);
+    ids = searchRoads(graph, starts, openEnds(graph, endRoad, toX, toZ), wrongWayCost, -1, going.avoid, heights.tolls);
   } else {
     const startId = startRoad ? nearerEnd(graph, startRoad, fromX, fromZ) : nearestRoadNode(graph, fromX, fromZ);
     const endId = endRoad ? nearerEnd(graph, endRoad, toX, toZ) : nearestRoadNode(graph, toX, toZ);
