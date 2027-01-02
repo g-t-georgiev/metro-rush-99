@@ -79,6 +79,25 @@ const CAR_LENGTH_M = 4.4;
 const PARKED_MS = 1;
 const SQUEEZE_PAST_MS = 5;
 
+/** Where a driver goes, m to the right of the road's middle, to close the inside of the bend at `sample` to one who comes up from behind; null where there is nobody to close it to. */
+export function shutDoor(me: Pick<OvertakeEvalInput, 'selfId' | 'x' | 'y' | 'z' | 'vx' | 'vz' | 'preferredOffsetM' | 'sample' | 'obstacles'>, defends: number): number | null {
+  const { sample, obstacles } = me;
+  const curv = sample.curvatureSigned;
+  if (defends <= 0 || Math.abs(curv) <= 0.006) return null;
+  const selfSpeed = Math.hypot(me.vx, me.vz);
+  const comes = obstacles.some((o) => {
+    if (o.id === me.selfId || Math.abs(o.y - me.y) > LEVEL_HEIGHT_DIFF_M) return false;
+    const [dx, dz] = [o.x - me.x, o.z - me.z];
+    const along = dx * sample.tx + dz * sample.tz;
+    return along <= -2 && along >= -24 && Math.abs(dx * sample.nx + dz * sample.nz) < 6.5 && o.vx * sample.tx + o.vz * sample.tz >= selfSpeed - 1.5;
+  });
+  if (!comes) return null;
+  const minOff = -Math.max(0.25, sample.leftBoundM - VEHICLE_MARGIN_M);
+  const maxOff = Math.max(0.25, sample.rightBoundM - VEHICLE_MARGIN_M);
+  const inside = clamp(corridorFractionToOffset(sample, Math.sign(curv) * 0.42, VEHICLE_MARGIN_M), minOff, maxOff);
+  return lerpSafe(clamp(me.preferredOffsetM, minOff, maxOff), inside, defends);
+}
+
 export function evaluateRibbonOvertake(input: OvertakeEvalInput): OvertakeDecision {
   const { sample, obstacles, selfId } = input;
   const minOff = -Math.max(0.25, sample.leftBoundM - VEHICLE_MARGIN_M);
@@ -94,36 +113,12 @@ export function evaluateRibbonOvertake(input: OvertakeEvalInput): OvertakeDecisi
   const tz = sample.tz;
   const nx = sample.nx;
   const nz = sample.nz;
+  const curv = sample.curvatureSigned;
 
   // Defensive inside-line positioning when a fast rival/player closes from behind into a corner.
-  let defending = false;
-  let trailingThreat = false;
-  for (let i = 0; i < obstacles.length; i++) {
-    const o = obstacles[i];
-    if (o.id === selfId) continue;
-    if (Math.abs(o.y - input.y) > LEVEL_HEIGHT_DIFF_M) continue;
-    const dx = o.x - input.x;
-    const dz = o.z - input.z;
-    const along = dx * tx + dz * tz;
-    if (along > -2 || along < -24) continue;
-    const obsSpeed = o.vx * tx + o.vz * tz;
-    const lat = Math.abs(dx * nx + dz * nz);
-    if (lat < 6.5 && obsSpeed >= selfSpeed - 1.5) {
-      trailingThreat = true;
-      break;
-    }
-  }
-  const curv = sample.curvatureSigned;
-  if (!input.settled && trailingThreat && defends > 0 && Math.abs(curv) > 0.006) {
-    const insideSign = curv >= 0 ? 1 : -1;
-    const insideOff = clamp(
-      corridorFractionToOffset(sample, insideSign * 0.42, VEHICLE_MARGIN_M),
-      minOff,
-      maxOff,
-    );
-    preferred = lerpSafe(preferred, insideOff, defends);
-    defending = true;
-  }
+  const shut = input.settled ? null : shutDoor(input, defends);
+  let defending = shut !== null;
+  if (shut !== null) preferred = clamp(shut, minOff, maxOff);
 
   const isCorridorBlocked = (
     candOffset: number,

@@ -427,12 +427,13 @@ export class RoamerBrainComponent extends Component implements RouteDriver, Stan
   public assetReady = true;
   public assetWarmProgress = 1;
   public currentLateralOffsetM = 0;
-  /** What it found when it last looked ahead for a way round who stands (`LineMemory`). */
-  public lookInSteps = -1;
-  public placeM = 0;
-  public placeFreeM = -1;
-  /** It only fits through there this slowly, m/s; 0 is at any speed. */
-  public placeMs = 0;
+  /** What it found when it last looked at the ways open to it (`LineWayMemory`). */
+  public wayInSteps = -1;
+  public waySideM = 0;
+  public wayHoldSec = 0;
+  public wayAside = false;
+  public wayLimitMs = Infinity;
+  public wayClear = true;
   public overtaking = false;
   public drafting = false;
   /** Where it last got anywhere, and how long ago (s): one that is wedged is put back on the road out of sight. */
@@ -707,12 +708,13 @@ export class RivalBrainComponent extends Component implements GateProgress, Rout
   public laneSlotFraction = 0;
   /** Smoothly blended lateral corridor offset (m) from track centerline. */
   public currentLateralOffsetM = 0;
-  /** What it found when it last looked ahead for a way round who stands (`LineMemory`). */
-  public lookInSteps = -1;
-  public placeM = 0;
-  public placeFreeM = -1;
-  /** It only fits through there this slowly, m/s; 0 is at any speed. */
-  public placeMs = 0;
+  /** What it found when it last looked at the ways open to it (`LineWayMemory`). */
+  public wayInSteps = -1;
+  public waySideM = 0;
+  public wayHoldSec = 0;
+  public wayAside = false;
+  public wayLimitMs = Infinity;
+  public wayClear = true;
   /** Cached sample hint index on the active TrackRibbon. */
   public ribbonSampleHint = -1;
   /** Once finished: how far along the race line it pulls up. */

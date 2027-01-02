@@ -243,7 +243,6 @@ export class RivalRaceSystem extends System {
     if (useRibbon) {
       this.collectDynamicObstacles(world, player);
     }
-    this.pilot.beginStep();
     this.guard.begin(player, dt);
     const playerStands = flatLength(player.velocity.x, player.velocity.z) < STANDING.belowMs;
 
@@ -391,21 +390,21 @@ export class RivalRaceSystem extends System {
                 );
                 // To the right of the line is positive, and so is a bend to the right.
                 const wantedOffsetM = lineOffsetM - Math.sign(lookSample.curvatureSigned) * bend.wideM;
-                r.defending = this.pilot.drive(world, id, kin, steer, r, ribbon, proj, { all: this.raceObstacles, going: this.goingObstacles, standing: this.wayRound.cars }, {
+                r.defending = this.pilot.drive(world, id, kin, steer, r, ribbon, proj, { all: this.raceObstacles, going: this.goingObstacles }, {
                   look: lookSample,
                   offsetM: wantedOffsetM,
-                  speedMs: Math.min(ribbonSpeed * bend.speed, bend.limitMs),
-                  limitMs: queueMs,
+                  speedMs: ribbonSpeed * bend.speed,
+                  limitMs: Math.min(queueMs, bend.limitMs),
+                  speeds: prof.targetSpeeds,
                   brakeMs2: RACE.brakeMs2 * wet,
                   cornerMs2: cornerMs2 * Math.min(RACE.mostCornering, pacing.corneringConfidence * form),
-                  aggression: pacing.aggressionScale,
                   racing: true,
                   room: r.character.race.room,
                   // A driver who has just missed the bend closes no door.
                   defends: r.slipSec > 0 ? 0 : r.character.race.defends,
                   round: (aim) => this.wayRound.past(city, r, kin, aim),
                   heed: careful ? heed : undefined,
-                  looksAhead: careful && toPlayerM < STANDING.ahead.nearM,
+                  shoves: !careful,
                 }, dt);
                 this.holdBack(world, { id, kin, driver: r }, r, steer, heededMs, dt);
                 steer.setRaceModifiers(

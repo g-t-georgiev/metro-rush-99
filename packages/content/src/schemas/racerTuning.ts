@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { ContentFormat } from '../kinds';
 import { header, NonNegative, Positive, Unit } from './common';
 import { Passing } from './passing';
+import { WayRules } from './ways';
 
 /** From the least to the most. */
 const Between = z.tuple([Positive, Positive]).refine(([lo, hi]) => lo <= hi, 'from the least to the most');
@@ -10,6 +11,16 @@ const Between = z.tuple([Positive, Positive]).refine(([lo, hi]) => lo <= hi, 'fr
 export const RacerTuning = z.strictObject({
   ...header(ContentFormat.RacerTuning),
   pass: Passing.describe('cars in the way of a street racer'),
+  ways: WayRules.extend({
+    sideMs: Positive.describe('they move over this fast, m/s, and count on it'),
+    tight: z.object({
+      ms: Positive.describe('this slowly, m/s'),
+      roomM: Positive.describe('with this much room, m'),
+      lookSec: Positive.describe('looking this far ahead, s'),
+      stepSec: Positive.describe('in steps of this, s'),
+    }).describe('hardly moving and with no way free, they also take a gap that is only just wide enough'),
+    roomSec: z.number().min(0).describe('they leave others so much more room, m, for each m/s they are fast'),
+  }).describe('how racers and rivals choose their place beside the racing line'),
   route: z
     .strictObject({
       reachM: Positive.describe('a junction this near is reached, m'),

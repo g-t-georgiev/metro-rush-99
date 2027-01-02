@@ -41,6 +41,8 @@ export interface LinePass {
 const LEVEL_M = 2.5;
 /** And further from the line than this, m, not on its road. */
 const NEAR_LINE_M = 30;
+/** So that it is past a car and not just touching the room it leaves it, m. */
+const JUST_PAST_M = 0.05;
 /** Following, it leaves this much air ahead and minds cars it would pass closer than this, m. */
 const FOLLOW_GAP_M = 1.5;
 const FOLLOW_ROOM_M = 0.2;
@@ -66,8 +68,8 @@ interface OnLineCar {
   sideM: number;
 }
 
-/** Where `o` is on the next `lookM` of the line, round bends too; null if it is not. */
-function onLineAhead(ribbon: TrackRibbon, at: Readonly<RibbonProjection>, y: number, lookM: number, o: Readonly<TrafficObstacle>): OnLineCar | null {
+/** Where `o` is on the next `lookM` of the line, round bends too; null if it is not. Without a `y` it is known to be on this road. */
+function onLineAhead(ribbon: TrackRibbon, at: Readonly<RibbonProjection>, y: number | null, lookM: number, o: Readonly<TrafficObstacle>): OnLineCar | null {
   const { samples, closed } = ribbon;
   const from = samples[at.sampleIndex];
   if (flatLength(o.x - from.cx, o.z - from.cz) > lookM + NEAR_LINE_M) return null;
@@ -85,7 +87,7 @@ function onLineAhead(ribbon: TrackRibbon, at: Readonly<RibbonProjection>, y: num
   if (!s) return null;
   // On a ramp a car ahead is higher or lower, and yet on the same road.
   const climbM = (s.y ?? 0) - ((s.y === undefined ? undefined : from.y) ?? s.y ?? 0);
-  if (Math.abs((o.y ?? y) - y - climbM) > LEVEL_M) return null;
+  if (y !== null && Math.abs((o.y ?? y) - y - climbM) > LEVEL_M) return null;
   const [dx, dz] = [o.x - s.cx, o.z - s.cz];
   const ahead = Math.abs(-Math.sin(o.headingRad) * s.tx - Math.cos(o.headingRad) * s.tz);
   const across = Math.sqrt(Math.max(0, 1 - ahead * ahead));
@@ -215,4 +217,14 @@ export function passStanding(ribbon: TrackRibbon, at: Readonly<RibbonProjection>
   const ways = roomy.length > 0 ? roomy : waysWith(rules.roomM * (1 - TIGHT_SHARE));
   if (ways.length === 0) return { offLineM: clamp(me.offLineM, roomLo, Math.max(roomLo, roomHi)), limitMs: Math.max(CREEP_MS, Math.sqrt(2 * rules.brakeMs2 * Math.max(0, gapM - STOP_GAP_M))), full: true };
   return goOver(ways[0]);
+}
+
+/** The places right beside the cars ahead on the line, m to the right of it: with so much room, and no more, a car fits past them there. They are all on this road. */
+export function placesBesideCars(ribbon: TrackRibbon, at: Readonly<RibbonProjection>, lookM: number, cars: readonly Readonly<TrafficObstacle>[], halfWidth: number, roomM: number): number[] {
+  return cars.flatMap((o) => {
+    const car = onLineAhead(ribbon, at, null, lookM, o);
+    if (!car) return [];
+    const apart = car.halfAcross + halfWidth + roomM + JUST_PAST_M;
+    return [car.sideM - apart, car.sideM + apart];
+  });
 }
