@@ -24,18 +24,18 @@ const BEND_BEFORE_M = 9;
 /** Of a cop with no car of its own to ask (tests), m/s². */
 const DEFAULT_GRIP = 13;
 
-/** Finds a chasing cop its way: straight there where it can, by road where it cannot, round stopped cars. */
+/** Finds a chasing cop its way: straight there where it can, by road where it cannot. What is on it is PoliceWays'. */
 export class PoliceDriving {
   private readonly nearby: StaticCollider[] = [];
   /** Reused for the direct-seek waypoint, so a chase step allocates nothing. */
   private readonly leadPoint = { x: 0, z: 0 };
 
-  /** How fast the way it last gave out may be driven, m/s: the bends on it and the cars in front. */
+  /** How fast the way it last gave out may be driven for its bends, m/s. */
   public limitMs = Infinity;
   private readonly random = createRng(11);
   private readonly passer = new CarPasser();
 
-  /** Chooses a chasing cop's way round all that is on it, where the tuning says so (`ways.use`). */
+  /** Has a cop go there by the best way past all that is on it, once its goal is set. */
   public readonly ways: PoliceWays;
 
   constructor(private readonly state: PoliceState) {
@@ -59,16 +59,6 @@ export class PoliceDriving {
   /** Whether a car can drive straight from a to b, see CarPasser. */
   public corridorClear(city: CitySim, ax: number, ay: number, az: number, bx: number, by: number, bz: number): boolean {
     return this.passer.corridorClear(city, ax, ay, az, bx, by, bz);
-  }
-
-  /** Steers a cop past the cars between it and `target`, or has it brake behind them: `limitMs` is how fast it may go. */
-  public pass(city: CitySim, p: PoliceBrainComponent, body: Readonly<AgentPhysicsBody>, target: { x: number; z: number }): { x: number; z: number } {
-    // The chooser sees to that, with all the rest.
-    if (this.state.tuning.ways.use === 'chooser') return target;
-    const way = this.passer.past(city, body, target, this.state.carsAbout(body), this.state.tuning.pass, p.passM);
-    p.passM = way.offsetM;
-    this.limitMs = Math.min(this.limitMs, way.limitMs);
-    return way;
   }
 
   /** How hard a cop corners, m/s²: as much of its car's grip, in this weather, as it dares to use now. */
@@ -104,7 +94,7 @@ export class PoliceDriving {
   /**
    * Where a chasing cop steers: straight at the player while nothing stands
    * in between, or string-pulling shortcuts across open parks/plazas when following
-   * a road route, weaving around stalled traffic and respecting red lights only on patrol.
+   * a road route.
    */
   public chaseWaypoint(
     city: CitySim,
@@ -131,7 +121,7 @@ export class PoliceDriving {
     p.goingX = wp.x - x;
     p.goingZ = wp.z - z;
     this.limitMs = p.playerInSight ? Infinity : this.bendLimit(p, body, vehicle);
-    return this.pass(city, p, body, wp);
+    return wp;
   }
 
   private nextPoint(city: CitySim, p: PoliceBrainComponent, x: number, y: number, z: number, headingRad: number, speed: number, leadX: number, leadY: number, leadZ: number, dt: number): { x: number; z: number } {

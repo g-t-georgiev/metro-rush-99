@@ -14,7 +14,9 @@ import type { TrafficObstacle } from '@metro/sim/game/trafficRules';
 import { Simulation } from '@metro/sim/sim/Simulation';
 import { CHASING } from './policeJobs';
 
-const { pass: PASS, corner: CORNER } = POLICE_TUNING;
+const { corner: CORNER } = POLICE_TUNING;
+/** Street racers and rivals get past others by this rule; the numbers are only for these tests. */
+const PASS = { lookSec: 1.6, lookMinM: 6, roomM: 0.7, maxSideM: 7, brakeMs2: 8 };
 
 describe('getting past the cars ahead', () => {
   /** Northbound (-z) at 25 m/s; right is +x. */

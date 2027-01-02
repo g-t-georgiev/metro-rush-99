@@ -168,7 +168,7 @@ export class SteeringComponent extends Component {
   public gripBoost = 1;
   /** The turn it signals; set after `seek`, which clears it. */
   public signal: TurnSignal = 0;
-  /** The way there was driven in its head already and touches no lamp post (`PostWatch`): the driver's eyes need not steer round those. */
+  /** The way there was driven in its head already and touches no lamp post (`PoliceWays`): the driver's eyes need not steer round those. */
   public postsClear = false;
   /** That way is free of walls too: the eyes only see what is nearer than this, s, in case it does not go as planned; set after `seek`, which clears it. */
   public eyesSec = Infinity;
@@ -467,15 +467,10 @@ export class PoliceBrainComponent extends Component {
   public goingToX = 0;
   public goingToZ = 0;
   public turnSec = 0;
-  /** How far it moves over to pass the cars ahead, m, right of its way. */
-  public passM = 0;
   /** The bend it is coming to (a junction), and how many times too fast it takes that one. */
   public bendNode = -1;
   public bendFactor = 1;
-  /** Where it goes beside its way for the cars on it, m to the right, how far on it aims, how fast at most, and whether it looks out for them at all just now (see CarWatch). */
-  public carSideM = 0;
-  public carAimM = 0;
-  public carLimitMs = Infinity;
+  /** Whether it looks out for other cars at all just now, and for how long, s. */
   public missesCars = false;
   public carsMissedSec = 0;
   /** The way it chose last (`PoliceWays`): how far beside the one to its goal, m to the right, and how far on it aims, how fast at most, whether it is free, how long it keeps to it, s, and in how many steps it looks again (-1: has not yet). */

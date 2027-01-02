@@ -4,13 +4,15 @@ import { addPostsNear, SurroundingsReader } from '@metro/sim/ecs/driving/surroun
 import { vec3 } from '@metro/sim/engine/math';
 import { type AgentPhysicsBody, SpatialHashGrid, type StaticCollider } from '@metro/sim/engine/physics';
 import { isPost, type Post } from '@metro/sim/engine/posts';
-import { POLICE_TUNING } from '@metro/sim/game/content/policeTuning';
 import { planPass } from '@metro/sim/game/passTraffic';
 import type { TrafficObstacle } from '@metro/sim/game/trafficRules';
 
 const LOOK_SEC = 1.8;
 const bodyAt = (x: number, z: number, ms = 20): AgentPhysicsBody => ({ position: vec3.create(x, 0.65, z), velocity: vec3.create(0, 0, -ms), mass: 1400, radius: 1.7, stunTimer: 0, headingRad: 0 });
 const carAt = (x: number, z: number, more: Partial<TrafficObstacle> = {}): TrafficObstacle => ({ x, y: 0.65, z, headingRad: 0, speedMs: 0, halfWidth: 1, halfLength: 2.2, ...more });
+
+/** How one who passes others by `planPass` looks ahead. */
+const PASS = { lookSec: 1.6, lookMinM: 6, roomM: 0.7, maxSideM: 7, brakeMs2: 8 };
 
 describe('the cars a driver sees', () => {
   test('leaves out only cars that no pass would mind', () => {
@@ -24,8 +26,8 @@ describe('the cars a driver sees', () => {
       const all = Array.from({ length: 30 }, () => carAt(between(-220, 220), between(-320, 40), { headingRad: between(-4, 4), speedMs: between(0, 40), halfLength: between(1.9, 6), halfWidth: between(0.8, 1.4) }));
       const seen = reader.carsFor(body, all, LOOK_SEC);
       const me = { x: 0, y: 0.65, z: 0, ux: 0, uz: -1, speedMs: -body.velocity.z, halfWidth: 1, halfLength: 2.2, offsetM: 0 };
-      const plan = planPass(me, all, POLICE_TUNING.pass, () => true);
-      expect(planPass(me, seen, POLICE_TUNING.pass, () => true)).toEqual(plan);
+      const plan = planPass(me, all, PASS, () => true);
+      expect(planPass(me, seen, PASS, () => true)).toEqual(plan);
       if (plan) minded++;
       left += all.length - seen.length;
     }

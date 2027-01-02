@@ -753,186 +753,6 @@
       "additionalProperties": false,
       "description": "bends in a chase"
     },
-    "pass": {
-      "type": "object",
-      "properties": {
-        "lookSec": {
-          "type": "number",
-          "exclusiveMinimum": 0,
-          "description": "minds the cars it would reach within this long, s,"
-        },
-        "lookMinM": {
-          "type": "number",
-          "exclusiveMinimum": 0,
-          "description": "and all this near ahead, m"
-        },
-        "roomM": {
-          "type": "number",
-          "minimum": 0,
-          "description": "leaves this much room to them, m"
-        },
-        "maxSideM": {
-          "type": "number",
-          "exclusiveMinimum": 0,
-          "description": "and moves over by this much at most to get past, m; with no gap it brakes"
-        },
-        "brakeMs2": {
-          "type": "number",
-          "exclusiveMinimum": 0,
-          "description": "this hard, m/s²"
-        },
-        "overBy": {
-          "description": "wants to be over once it has done this part of the way to the car; without it, just as it gets there",
-          "type": "number",
-          "minimum": 0,
-          "maximum": 1
-        },
-        "sideMs": {
-          "description": "counts on moving over this fast, m/s, and slows down where that would be too late",
-          "type": "number",
-          "exclusiveMinimum": 0
-        },
-        "lagSec": {
-          "description": "and on this long until the car is where the wheel points it, s",
-          "type": "number",
-          "exclusiveMinimum": 0
-        },
-        "keepM": {
-          "description": "nearer than this behind a car, m, they drop back instead of pushing it along (left out: they push)",
-          "type": "number",
-          "exclusiveMinimum": 0
-        }
-      },
-      "required": [
-        "lookSec",
-        "lookMinM",
-        "roomM",
-        "maxSideM",
-        "brakeMs2"
-      ],
-      "additionalProperties": false,
-      "description": "other cars in the way in a chase"
-    },
-    "cars": {
-      "type": "object",
-      "properties": {
-        "lookSec": {
-          "type": "number",
-          "minimum": 0,
-          "description": "a chasing cop drives its way this far ahead in its head, s, and minds where other cops, wrecks and traffic will be by then; 0: it does not"
-        },
-        "everySteps": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 9007199254740991,
-          "description": "once in so many steps"
-        },
-        "roomM": {
-          "type": "number",
-          "minimum": 0,
-          "description": "leaves this much room to them, m"
-        },
-        "steerSec": {
-          "type": "number",
-          "minimum": 0,
-          "description": "its car follows the wheel only after this long, s"
-        },
-        "sidesM": {
-          "type": "array",
-          "items": {
-            "type": "number",
-            "exclusiveMinimum": 0
-          },
-          "description": "with one on its way it tries these places to either side, m; with none free it brakes"
-        },
-        "changeCost": {
-          "type": "number",
-          "minimum": 0,
-          "description": "going over to another place counts as this much per metre against it"
-        },
-        "brakeMs2": {
-          "type": "number",
-          "exclusiveMinimum": 0,
-          "description": "it brakes this hard, m/s²"
-        },
-        "beyondM": {
-          "type": "number",
-          "minimum": 0,
-          "description": "only this far from the player and more, m"
-        },
-        "missShare": {
-          "minItems": 1,
-          "type": "array",
-          "items": {
-            "type": "number",
-            "minimum": 0,
-            "maximum": 1
-          },
-          "description": "how many cops do not look, by heat (0..1)"
-        },
-        "missSec": {
-          "type": "number",
-          "exclusiveMinimum": 0,
-          "description": "each time for this long, s"
-        }
-      },
-      "required": [
-        "lookSec",
-        "everySteps",
-        "roomM",
-        "steerSec",
-        "sidesM",
-        "changeCost",
-        "brakeMs2",
-        "beyondM",
-        "missShare",
-        "missSec"
-      ],
-      "additionalProperties": false,
-      "description": "looking ahead for other cars in a chase; the player's car is not among them"
-    },
-    "posts": {
-      "type": "object",
-      "properties": {
-        "lookSec": {
-          "type": "number",
-          "minimum": 0,
-          "description": "a chasing cop drives this far ahead in its head, s, to see lamp and signal posts on the way it turns; 0: it does not"
-        },
-        "roomM": {
-          "type": "number",
-          "minimum": 0,
-          "description": "leaves this much room to them, m"
-        },
-        "beyondM": {
-          "type": "number",
-          "minimum": 0,
-          "description": "only this far from the player and more, m: nearer, it goes for them whatever stands there"
-        },
-        "turnDeg": {
-          "type": "array",
-          "items": {
-            "type": "number",
-            "exclusiveMinimum": 0
-          },
-          "description": "and steers this many degrees to either side of where it wants to go, the first that gets by; with none it brakes"
-        },
-        "brakeMs2": {
-          "type": "number",
-          "exclusiveMinimum": 0,
-          "description": "this hard, m/s²"
-        }
-      },
-      "required": [
-        "lookSec",
-        "roomM",
-        "beyondM",
-        "turnDeg",
-        "brakeMs2"
-      ],
-      "additionalProperties": false,
-      "description": "lamp posts and traffic lights in a chase"
-    },
     "ways": {
       "type": "object",
       "properties": {
@@ -1070,14 +890,6 @@
           "minimum": 0,
           "description": "what hitting the player is worth to one who means to"
         },
-        "use": {
-          "type": "string",
-          "enum": [
-            "judges",
-            "chooser"
-          ],
-          "description": "who has the last word on a chasing cop's way: the judges one after another (pass, cars, posts above), or the chooser, which weighs all of it at once by the numbers here"
-        },
         "nearM": {
           "type": "number",
           "minimum": 0,
@@ -1135,7 +947,6 @@
         "personCost",
         "offRoadCost",
         "contactGain",
-        "use",
         "nearM",
         "nearPostShare",
         "gentleMs",
@@ -2525,14 +2336,6 @@
                 "minimum": 0,
                 "description": "what hitting the player is worth to one who means to"
               },
-              "use": {
-                "type": "string",
-                "enum": [
-                  "judges",
-                  "chooser"
-                ],
-                "description": "who has the last word on a chasing cop's way: the judges one after another (pass, cars, posts above), or the chooser, which weighs all of it at once by the numbers here"
-              },
               "nearM": {
                 "type": "number",
                 "minimum": 0,
@@ -3135,157 +2938,6 @@
                 "type": "number",
                 "minimum": 1,
                 "description": "those it takes this many times too fast"
-              }
-            },
-            "additionalProperties": false
-          },
-          "pass": {
-            "type": "object",
-            "properties": {
-              "lookSec": {
-                "type": "number",
-                "exclusiveMinimum": 0,
-                "description": "minds the cars it would reach within this long, s,"
-              },
-              "lookMinM": {
-                "type": "number",
-                "exclusiveMinimum": 0,
-                "description": "and all this near ahead, m"
-              },
-              "roomM": {
-                "type": "number",
-                "minimum": 0,
-                "description": "leaves this much room to them, m"
-              },
-              "maxSideM": {
-                "type": "number",
-                "exclusiveMinimum": 0,
-                "description": "and moves over by this much at most to get past, m; with no gap it brakes"
-              },
-              "brakeMs2": {
-                "type": "number",
-                "exclusiveMinimum": 0,
-                "description": "this hard, m/s²"
-              },
-              "overBy": {
-                "description": "wants to be over once it has done this part of the way to the car; without it, just as it gets there",
-                "type": "number",
-                "minimum": 0,
-                "maximum": 1
-              },
-              "sideMs": {
-                "description": "counts on moving over this fast, m/s, and slows down where that would be too late",
-                "type": "number",
-                "exclusiveMinimum": 0
-              },
-              "lagSec": {
-                "description": "and on this long until the car is where the wheel points it, s",
-                "type": "number",
-                "exclusiveMinimum": 0
-              },
-              "keepM": {
-                "description": "nearer than this behind a car, m, they drop back instead of pushing it along (left out: they push)",
-                "type": "number",
-                "exclusiveMinimum": 0
-              }
-            },
-            "additionalProperties": false
-          },
-          "cars": {
-            "type": "object",
-            "properties": {
-              "lookSec": {
-                "type": "number",
-                "minimum": 0,
-                "description": "a chasing cop drives its way this far ahead in its head, s, and minds where other cops, wrecks and traffic will be by then; 0: it does not"
-              },
-              "everySteps": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 9007199254740991,
-                "description": "once in so many steps"
-              },
-              "roomM": {
-                "type": "number",
-                "minimum": 0,
-                "description": "leaves this much room to them, m"
-              },
-              "steerSec": {
-                "type": "number",
-                "minimum": 0,
-                "description": "its car follows the wheel only after this long, s"
-              },
-              "sidesM": {
-                "type": "array",
-                "items": {
-                  "type": "number",
-                  "exclusiveMinimum": 0
-                },
-                "description": "with one on its way it tries these places to either side, m; with none free it brakes"
-              },
-              "changeCost": {
-                "type": "number",
-                "minimum": 0,
-                "description": "going over to another place counts as this much per metre against it"
-              },
-              "brakeMs2": {
-                "type": "number",
-                "exclusiveMinimum": 0,
-                "description": "it brakes this hard, m/s²"
-              },
-              "beyondM": {
-                "type": "number",
-                "minimum": 0,
-                "description": "only this far from the player and more, m"
-              },
-              "missShare": {
-                "minItems": 1,
-                "type": "array",
-                "items": {
-                  "type": "number",
-                  "minimum": 0,
-                  "maximum": 1
-                },
-                "description": "how many cops do not look, by heat (0..1)"
-              },
-              "missSec": {
-                "type": "number",
-                "exclusiveMinimum": 0,
-                "description": "each time for this long, s"
-              }
-            },
-            "additionalProperties": false
-          },
-          "posts": {
-            "type": "object",
-            "properties": {
-              "lookSec": {
-                "type": "number",
-                "minimum": 0,
-                "description": "a chasing cop drives this far ahead in its head, s, to see lamp and signal posts on the way it turns; 0: it does not"
-              },
-              "roomM": {
-                "type": "number",
-                "minimum": 0,
-                "description": "leaves this much room to them, m"
-              },
-              "beyondM": {
-                "type": "number",
-                "minimum": 0,
-                "description": "only this far from the player and more, m: nearer, it goes for them whatever stands there"
-              },
-              "turnDeg": {
-                "type": "array",
-                "items": {
-                  "type": "number",
-                  "exclusiveMinimum": 0
-                },
-                "description": "and steers this many degrees to either side of where it wants to go, the first that gets by; with none it brakes"
-              },
-              "brakeMs2": {
-                "type": "number",
-                "exclusiveMinimum": 0,
-                "description": "this hard, m/s²"
               }
             },
             "additionalProperties": false
@@ -4379,9 +4031,6 @@
     "heat",
     "chase",
     "corner",
-    "pass",
-    "cars",
-    "posts",
     "ways",
     "team",
     "front",

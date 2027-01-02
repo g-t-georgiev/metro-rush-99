@@ -13,9 +13,7 @@ import { ActiveComponent, KinematicBodyComponent, PoliceBrainComponent, RouteFol
 import { CityResource } from '../resources';
 import { GapEntry } from './gapEntry';
 import { PoliceDriving } from './policeDriving';
-import { CarWatch } from './carWatch';
 import { FrontDriver } from './frontDriver';
-import { PostWatch } from './postWatch';
 import { LEVEL_APART_M, PoliceState, reserveUnit } from './policeState';
 import { YardExit } from './yardExit';
 import { inTeam } from './desks/teamDesk';
@@ -35,8 +33,6 @@ const SEARCH_TURN_RAD = 2.4;
 export class PoliceChaseSystem extends System {
   public readonly name = 'PoliceChaseSystem';
   private readonly place = { x: 0, y: 0, z: 0 };
-  private readonly posts = new PostWatch();
-  private readonly cars: CarWatch;
   private readonly gaps: GapEntry;
   private readonly yards = new YardExit();
   private readonly front: FrontDriver;
@@ -47,17 +43,15 @@ export class PoliceChaseSystem extends System {
     private readonly ahead: Readonly<TeamFrame>,
   ) {
     super();
-    this.front = new FrontDriver(state, driving);
-    this.cars = new CarWatch(state, driving);
+    this.front = new FrontDriver(state);
     this.gaps = new GapEntry(state, driving);
   }
 
   public update(world: ECSWorld, ctx: SystemContext): void {
     this.driveAll(world, ctx);
     const { cops, player } = this.state.step;
-    const { posts, cars, gap, patrol, ways } = this.state.tuning;
+    const { gap, patrol } = this.state.tuning;
     const { city } = world.requireResource(CityResource);
-    this.cars.beginStep();
     for (let i = 0; i < cops.length; i++) {
       const id = cops[i];
       const p = world.requireComponent(id, PoliceBrainComponent);
@@ -69,13 +63,8 @@ export class PoliceChaseSystem extends System {
       const toPlayerM = flatLength(player.position.x - x, player.position.z - z);
       // The player is gone from there: whoever is still in the gap backs out of it.
       if (p.gapPart === 'none' && (!this.state.step.felt || toPlayerM > gap.fromM)) this.yards.drive(city, p, world.requireComponent(id, RouteFollowerComponent), kin, steer, this.state.obstacleOf.get(id), this.state.obstacles, patrol.backOut, ctx.dt);
-      if (ways.use === 'chooser') {
-        this.driving.ways.steer(world, city, id, i, p, kin, steer, ctx.dt);
-        continue;
-      }
-      if (!p.chasing) continue;
-      if (toPlayerM >= cars.beyondM) this.cars.keepClear(world, city, id, i, p, kin, steer, ctx.dt);
-      if (toPlayerM >= posts.beyondM) this.posts.keepClear(city, kin, steer, posts);
+      // After everything that sets its goal.
+      this.driving.ways.steer(world, city, id, i, p, kin, steer, ctx.dt);
     }
   }
 
@@ -141,7 +130,7 @@ export class PoliceChaseSystem extends System {
         p.lastKnownX = player.position.x;
         p.lastKnownY = player.position.y;
         p.lastKnownZ = player.position.z;
-        if (this.front.drive(city, p, body, this.ahead, chaseSpeed, cornerAccel, steer)) continue;
+        if (this.front.drive(p, body, this.ahead, chaseSpeed, cornerAccel, steer)) continue;
         if (p.front === 'none' && teamed && sameLevel && (placed || distToPlayer < s.tuning.team.rangeM) && this.driveInTeam(city, id, p, body, chaseSpeed, cornerAccel, steer, ctx.dt)) continue;
         // Straight at the player across pavement and grass is fine; across the river is not.
         const ramX = player.position.x + player.velocity.x * 0.12;
@@ -270,11 +259,7 @@ export class PoliceChaseSystem extends System {
       aim = teamAim(f, x, z, ownMs, 'follow', p.side, s.tuning);
       if (move === 'follow' || !this.driving.corridorClear(city, x, y, z, aim.x, y, aim.z)) return false;
     }
-    // Whoever follows goes round the traffic; one beside the player or turning in for a nudge holds its place.
-    let to: { x: number; z: number } = aim;
-    this.driving.limitMs = Infinity;
-    if (move === 'follow' || move === 'reserve' || move === 'rest') to = this.driving.pass(city, p, body, aim);
-    steer.seek(to.x, to.z, Math.min(aim.speedMs, topMs, this.driving.limitMs), 3.6, cornerAccel);
+    steer.seek(aim.x, aim.z, Math.min(aim.speedMs, topMs), 3.6, cornerAccel);
     steer.contact = move === 'squeeze' || move === 'turnIn' ? 'wanted' : move === 'rest' ? 'avoid' : 'ignore';
     return true;
   }

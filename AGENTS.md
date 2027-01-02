@@ -732,11 +732,8 @@ skill says something else, these rules win:
   by themselves; a list or an object that must go back needs its own line there. Smoke goes on while time
   runs back (`rewindSmoke` in `src/game/damageSmoke.ts`).
   A chasing cop goes no faster than `PoliceDriving.limitMs`: what its own tyres hold in
-  the bends ahead (`corner`: `gripShare` and how often it misjudges one, per heat level)
-  and the cars and lamp posts in its way, which `game/passTraffic.ts` steers it round or
-  has it brake for (`pass`). Never give a cop more engine or grip than its car has.
-  Lamp posts stand where bends lead, off that straight line: `PostWatch` (`ecs/police/postWatch.ts`, `posts`) drives the bend ahead in
-  its head, as such a car really answers its driver, steers a little to the side of a post on it, and tells the driver's own eyes (`postsClear`).
+  the bends ahead (`corner`: `gripShare` and how often it misjudges one, per heat level). What stands or drives on its way
+  is for `WayChooser` (below). Never give a cop more engine or grip than its car has.
   Their way ends on a road at the player's own height (`toTheirLevel` in `roadRoute.ts`; the junctions they search too), and only with none near on the
   nearest one, so that a raised road or ramp beside the player does not draw them up.
   Nobody knows where the player is unless a cop or the helicopter sees them (`sight.rangeM`, per tier, and a clear line), which then tells all on
@@ -744,20 +741,17 @@ skill says something else, these rules win:
   place from both its sides (`search.sidesSec`, `farSide`). Round a player who stands in a gap or a yard, `GapEntry` (`ecs/police/gapEntry.ts`, `gap`) has
   one cop drive in by the ways `game/waysIn.ts` finds and the others wait at the ends. Whoever is left in such a place backs out tail first:
   `YardExit` (`ecs/police/yardExit.ts`, `patrol.backOut`).
-  Chasing cops look ahead for other cars, never for the player's: `CarWatch` (`ecs/police/carWatch.ts`, `cars`) tries a few places to either
-  side in its head (`ecs/lookAhead.ts`), takes the cheapest and brakes where none is free. Some do not look for a while (`missShare`, per
-  tier), which is how to balance it; `lookSec: 0` switches it off.
   What a chasing cop decides about other cars and posts comes from one look a step: `PoliceState.carsAbout` (`SurroundingsReader` in
   `ecs/driving/surroundings.ts`) and `addPostsNear` there, over the posts the wall grid keeps (`postsNear`). The look only tells what is
-  there, never what to do: give a new judge of the way these, not a pass of its own over all cars or walls.
+  there, never what to do: give the chooser more to weigh, never add a check of the way after it.
   `WayChooser` (`ecs/driving/wayChooser.ts`) chooses a driver's way from that look: it drives the way to the goal and some beside it in its
   head (`DriveInHead`, fitted to how the police cars really answer the wheel) and adds up what each costs, cars, walls, posts and people in
   one sum. It knows no kind of driver: that is in the rules (`WayRules` in `@metro/content`) and in `SteeringComponent.contact`, which whoever
   sets the goal sets after `seek` (`avoid`, `ignore` or `wanted`; it comes with the job, never with the car). `PoliceWays` asks it for the
   cops; round a player slower than `gentleMs` whoever has no order to hit them goes past. `WallsAbout` holds its ways against the walls: a
   shortcut that says what `lineOfSightClear` says. A cop looks every few steps (`everySteps`, `calmSteps`), and at once when its goal jumps (`jumpM`).
-  `ways.use` in the police JSON, per tier, can still be `judges` (`CarPasser.past`, then
-  `CarWatch`, `PostWatch`), to compare: `bun scripts/policeDrive.ts` prints what cops run into, for one or the other.
+  The numbers are `ways` in the police JSON, per tier; some cops do not look out for other cars for a while (`missShare`), which is how to balance
+  it. `bun scripts/policeDrive.ts` prints what cops run into: drive the same seeds before and after a change, and many, as single drives swing widely.
   In a `hunt` mission `PoliceHuntSystem` has the player reported every so often, roughly, and the
   nearest free cars search round that place; how eagerly is `hunt` in the police JSON, per tier.
   They look at junctions and into dead ends and yards (`game/hidingPlaces.ts`: walls most of the way round,

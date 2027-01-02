@@ -6,10 +6,9 @@
  * two ways of driving, run both with the same seeds: one drive by itself says
  * little.
  *
- *   bun scripts/policeDrive.ts [level] [easy|normal|hard] [seed] [seconds] [judges|chooser] [numbers]
+ *   bun scripts/policeDrive.ts [level] [easy|normal|hard] [seed] [seconds] [numbers]
  *
- * `judges` or `chooser` is `ways.use` of the police tuning; left out, it is as in the file. Numbers are others
- * to try in `ways`, as JSON: '{"roomM": 0.6}'.
+ * Numbers are others to try in `ways` of the police tuning, as JSON: '{"roomM": 0.6}'.
  */
 import { createRng } from '@metro/content';
 import type { EntityId } from '@metro/shared';
@@ -111,12 +110,12 @@ class CopDriving {
   }
 }
 
-const [levelId = 'midtown', tier = 'normal', seed = '1', seconds = '60', use, numbers = '{}'] = process.argv.slice(2);
+const [levelId = 'midtown', tier = 'normal', seed = '1', seconds = '60', numbers = '{}'] = process.argv.slice(2);
 const level = getLevel(levelId);
 const sim = new Simulation({ level, catalog: GAME_CONTENT, vehicleId: 'kestrel_gt' });
 const { vehicle, police } = sim;
 sim.setDifficulty(tier as DifficultyTier);
-if (use) Object.assign(police.tuning.ways, { use, ...JSON.parse(numbers) });
+Object.assign(police.tuning.ways, JSON.parse(numbers));
 const event = level.missions.find((m) => m.kind === 'escape');
 if (!event) throw new Error(`No escape in ${levelId}.`);
 sim.startMission(event.id);
@@ -205,7 +204,7 @@ const { hits, km, copSteps, standing, chased, unseen } = counted;
 const perKm = (n: number): number => Number((n / Math.max(0.001, km)).toFixed(2));
 const percent = (n: number, of: number): number => Number(((100 * n) / Math.max(1, of)).toFixed(1));
 console.log(JSON.stringify({
-  level: levelId, tier, seed: Number(seed), use: police.tuning.ways.use,
+  level: levelId, tier, seed: Number(seed), numbers,
   hitsPerKm: Object.fromEntries(Object.entries(hits).map(([what, n]) => [what, perKm(n)])),
   standingPct: percent(standing, copSteps), unseenPct: percent(unseen, chased), copKm: Number(km.toFixed(1)), copMs: Number(((km * 1000) / Math.max(DT, copSteps * DT)).toFixed(1)),
   chasedSec: Math.round(chased * DT), gotAwayAtSec: counted.gotAwayAtSec,

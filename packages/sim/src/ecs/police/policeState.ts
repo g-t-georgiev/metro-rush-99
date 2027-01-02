@@ -151,8 +151,7 @@ export class PoliceState {
 
   /** The other cars that matter to a chasing cop in this step, from one look for everything it decides; never the player's. */
   public carsAbout(body: Readonly<AgentPhysicsBody>): readonly TrafficObstacle[] {
-    const { pass, cars } = this.tuning;
-    return this.surroundings.carsFor(body, this.obstacles, Math.max(pass.lookSec, cars.lookSec));
+    return this.surroundings.carsFor(body, this.obstacles, this.tuning.ways.lookSec);
   }
 
   public get difficulty(): DifficultyTier {
