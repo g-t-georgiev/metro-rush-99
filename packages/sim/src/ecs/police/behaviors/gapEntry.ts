@@ -1,14 +1,15 @@
 import type { ECSWorld, EntityId } from '@metro/shared';
-import { flatLength, type Vec3 } from '../../engine/math';
-import type { CitySim } from '../../game/citySim';
-import { wrongWayCost } from '../../game/drivingRules';
-import { planRoadRoute } from '../../game/roadRoute';
-import { findWaysTo, type WayIn } from '../../game/waysIn';
-import { DEFAULT_RIDE_M } from '../aiSystems';
-import { ActiveComponent, type KinematicBodyComponent, PoliceBrainComponent, type SteeringComponent } from '../components';
-import { CityResource } from '../resources';
-import type { PoliceDriving } from './policeDriving';
-import type { PoliceState } from './policeState';
+import { flatLength, type Vec3 } from '../../../engine/math';
+import type { CitySim } from '../../../game/citySim';
+import { wrongWayCost } from '../../../game/drivingRules';
+import { planRoadRoute } from '../../../game/roadRoute';
+import { findWaysTo, type WayIn } from '../../../game/waysIn';
+import { DEFAULT_RIDE_M } from '../../aiSystems';
+import { ActiveComponent, type KinematicBodyComponent, PoliceBrainComponent } from '../../components';
+import { CityResource } from '../../resources';
+import type { PoliceDriving } from '../policeDriving';
+import type { PoliceState } from '../policeState';
+import type { CopTurn, PoliceBehavior } from './behavior';
 
 /** The player has moved on from where the ways were looked for, m. */
 const MOVED_M = 2.5;
@@ -20,7 +21,10 @@ const CORNER_M = 3;
  * in a gap or a yard: one drives in round the corners, the others wait at the
  * ends of it, clear of the mouths, and do not press against the walls.
  */
-export class GapEntry {
+export class GapEntry implements PoliceBehavior {
+  public readonly name = 'gap-entry';
+  /** Who waits at an end of it goes on waiting, even with a clear line to the player: this comes before pulling up to them. */
+  public readonly waiting: PoliceBehavior = { name: 'gap-wait', drive: (cop) => cop.brain.gapPart === 'wait' && this.goIn(cop) };
   private ways: readonly WayIn[] = [];
   private finding: ReturnType<typeof findWaysTo> | null = null;
   /** Where the player stood when they were looked for, and whether that holds. */
@@ -46,8 +50,12 @@ export class GapEntry {
     for (const id of step.cops) world.requireComponent(id, PoliceBrainComponent).gapPart = 'none';
   }
 
+  public drive(cop: CopTurn): boolean {
+    return !cop.straight && this.goIn(cop);
+  }
+
   /** Drives a cop near such a player. False when it is to go on as usual. */
-  public drive(world: ECSWorld, city: CitySim, id: EntityId, p: PoliceBrainComponent, kin: KinematicBodyComponent, steer: SteeringComponent, distM: number, cornerAccel: number, dt: number): boolean {
+  private goIn({ world, city, id, brain: p, kin, steer, toPlayerM: distM, cornerAccel, dt }: CopTurn): boolean {
     const { state: s } = this;
     const { gap } = s.tuning;
     // The way round to the other end may lead further off.

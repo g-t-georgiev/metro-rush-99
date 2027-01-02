@@ -1,8 +1,9 @@
-import { flatLength } from '../../engine/math';
-import type { AgentPhysicsBody } from '../../engine/physics';
-import { inTeamFrame, type TeamFrame } from '../../game/policeTactics';
-import type { PoliceBrainComponent, SteeringComponent } from '../components';
-import type { PoliceState } from './policeState';
+import { flatLength } from '../../../engine/math';
+import type { AgentPhysicsBody } from '../../../engine/physics';
+import { inTeamFrame, type TeamFrame } from '../../../game/policeTactics';
+import type { PoliceBrainComponent, SteeringComponent } from '../../components';
+import type { PoliceState } from '../policeState';
+import type { CopTurn, PoliceBehavior } from './behavior';
 
 /** It steers for a point this far ahead, m. */
 const AIM_AHEAD_M = 14;
@@ -15,11 +16,16 @@ const SLOWED_MS = 1.5;
 const TURN_RATE = 3.6;
 
 /** Drives a cop that comes at the player from the front, as FrontDesk decided. */
-export class FrontDriver {
-  constructor(private readonly state: PoliceState) {}
+export class FrontDriver implements PoliceBehavior {
+  public readonly name = 'front';
 
-  /** `f` is the player. False if it is to go on as in any chase. */
-  public drive(p: PoliceBrainComponent, body: Readonly<AgentPhysicsBody>, f: Readonly<TeamFrame>, chaseMs: number, cornerAccel: number, steer: SteeringComponent): boolean {
+  constructor(private readonly state: PoliceState,
+    /** The player, as FrontDesk sees them. */
+    private readonly ahead: Readonly<TeamFrame>,
+  ) {}
+
+  public drive({ brain: p, body, chaseMs, cornerAccel, steer }: CopTurn): boolean {
+    const f = this.ahead;
     switch (p.front) {
       case 'none':
       case 'come':
