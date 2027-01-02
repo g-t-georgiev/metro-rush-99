@@ -155,6 +155,13 @@ describe('the chooser weighs all that is on the way at once', () => {
     expect(shut.aheadM).toBeGreaterThan(25);
     expect(shut.slowest).toBeLessThan(3);
   });
+
+  test('nose to nose with one that stands it does not wait for good: it goes on, no faster than does little harm', () => {
+    const shut = drive('chooser', { cars: [{ z: -40, headingRad: Math.PI }], walls: [[-9, -2.2, -200, -5], [2.2, 9, -200, -5]] });
+    expect(shut.touched).toEqual(['car']);
+    expect(shut.slowest).toBeGreaterThan(2);
+    expect(shut.slowest).toBeLessThan(4.5);
+  });
 });
 
 describe('the player on the way', () => {

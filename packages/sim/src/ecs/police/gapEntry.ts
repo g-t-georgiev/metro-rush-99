@@ -59,8 +59,9 @@ export class GapEntry {
     const { x, z } = kin.body.position;
     const [mouth] = way;
     const toMouthM = flatLength(mouth.x - x, mouth.z - z);
+    const placeM = gap.waitM + p.gapPlace * gap.queueM;
     if (p.gapPart === 'wait') {
-      if (toMouthM <= gap.waitM + p.gapPlace * gap.queueM) {
+      if (toMouthM <= placeM) {
         steer.stop();
         return true;
       }
@@ -76,7 +77,9 @@ export class GapEntry {
       }
     }
     const on = this.driving.chaseWaypoint(city, p, kin, mouth.x, this.place.y + DEFAULT_RIDE_M, mouth.z, dt);
-    const slowMs = Math.sqrt(gap.speedMs ** 2 + 2 * s.tuning.bust.brakeMs2 * toMouthM);
+    // Who waits stands by the time it is at its place, or it would roll on into the mouth.
+    const { brakeMs2, creepMs } = s.tuning.bust;
+    const slowMs = p.gapPart === 'wait' ? creepMs + Math.sqrt(2 * brakeMs2 * (toMouthM - placeM)) : Math.sqrt(gap.speedMs ** 2 + 2 * brakeMs2 * toMouthM);
     steer.seek(on.x, on.z, Math.min(slowMs, this.driving.limitMs), 3.2, cornerAccel);
     if (p.gapPart === 'wait') steer.contact = 'avoid';
     return true;
