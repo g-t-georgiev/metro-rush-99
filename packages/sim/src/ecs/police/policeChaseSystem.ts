@@ -55,7 +55,7 @@ export class PoliceChaseSystem extends System {
   public update(world: ECSWorld, ctx: SystemContext): void {
     this.driveAll(world, ctx);
     const { cops, player } = this.state.step;
-    const { posts, cars, gap, patrol } = this.state.tuning;
+    const { posts, cars, gap, patrol, ways } = this.state.tuning;
     const { city } = world.requireResource(CityResource);
     this.cars.beginStep();
     for (let i = 0; i < cops.length; i++) {
@@ -69,6 +69,10 @@ export class PoliceChaseSystem extends System {
       const toPlayerM = flatLength(player.position.x - x, player.position.z - z);
       // The player is gone from there: whoever is still in the gap backs out of it.
       if (p.gapPart === 'none' && (!this.state.step.felt || toPlayerM > gap.fromM)) this.yards.drive(city, p, world.requireComponent(id, RouteFollowerComponent), kin, steer, this.state.obstacleOf.get(id), this.state.obstacles, patrol.backOut, ctx.dt);
+      if (ways.use === 'chooser') {
+        this.driving.ways.steer(world, city, id, i, p, kin, steer, ctx.dt);
+        continue;
+      }
       if (!p.chasing) continue;
       if (toPlayerM >= cars.beyondM) this.cars.keepClear(world, city, id, i, p, kin, steer, ctx.dt);
       if (toPlayerM >= posts.beyondM) this.posts.keepClear(city, kin, steer, posts);
@@ -156,6 +160,7 @@ export class PoliceChaseSystem extends System {
         } else if (closeIn && p.role === 'primary') {
           // Primary pursuer lunges for a PIT / ram.
           steer.seek(ramX, ramZ, baseSpeed * s.tuning.chase.lungeFactor, 4.6, cornerAccel);
+          steer.contact = 'wanted';
         } else {
           let goalX = player.position.x + player.velocity.x * 0.4;
           let goalZ = player.position.z + player.velocity.z * 0.4;
@@ -267,6 +272,7 @@ export class PoliceChaseSystem extends System {
     this.driving.limitMs = Infinity;
     if (move === 'follow' || move === 'reserve' || move === 'rest') to = this.driving.pass(city, p, body, aim);
     steer.seek(to.x, to.z, Math.min(aim.speedMs, topMs, this.driving.limitMs), 3.6, cornerAccel);
+    steer.contact = move === 'squeeze' || move === 'turnIn' ? 'wanted' : move === 'rest' ? 'avoid' : 'ignore';
     return true;
   }
 

@@ -200,6 +200,9 @@ export function avoidObstacle(out: AiDriveInputs, distance: number, speed: numbe
   }
 }
 
+/** On a way known to be free the eyes still see this far at least, m. */
+const CLOSE_M = 1.5;
+
 /** Probes across the nose: corners, mid-quarters, and center so narrow poles cannot slip between rays. */
 const PROBE_SIDES = [-1, -0.5, 0, 0.5, 1] as const;
 
@@ -222,9 +225,10 @@ export class AiLookAhead {
     targetZ: number,
     out: AiDriveInputs,
     postsClear = false,
+    withinSec = Infinity,
   ): void {
     const speed = Math.max(0, v.forwardSpeedMs);
-    const reach = 5 + speed * 0.9;
+    const reach = withinSec === Infinity ? 5 + speed * 0.9 : Math.min(5 + speed * 0.9, CLOSE_M + speed * withinSec);
     const heading = vehicleHeading(v);
     const fx = -Math.sin(heading);
     const fz = -Math.cos(heading);

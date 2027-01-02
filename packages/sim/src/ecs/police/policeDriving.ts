@@ -9,6 +9,7 @@ import { angleDiff, cornerSpeed } from '../../sim/aiDriver';
 import { CarPasser } from '../carPasser';
 import { KinematicBodyComponent, PoliceBrainComponent } from '../components';
 import { PoliceState } from './policeState';
+import { PoliceWays } from './policeWays';
 
 /** Slower than this a chasing cop is hardly moving, m/s. */
 const ROLLING_MS = 5;
@@ -34,7 +35,12 @@ export class PoliceDriving {
   private readonly random = createRng(11);
   private readonly passer = new CarPasser();
 
-  constructor(private readonly state: PoliceState) {}
+  /** Chooses a chasing cop's way round all that is on it, where the tuning says so (`ways.use`). */
+  public readonly ways: PoliceWays;
+
+  constructor(private readonly state: PoliceState) {
+    this.ways = new PoliceWays(state);
+  }
 
   /** Whether nothing solid or wet is between a cop and the player near it, looked at every so often. */
   public straightThere(city: CitySim, p: PoliceBrainComponent, at: Readonly<Vec3>, player: Readonly<Vec3>, dt: number): boolean {
@@ -57,6 +63,8 @@ export class PoliceDriving {
 
   /** Steers a cop past the cars between it and `target`, or has it brake behind them: `limitMs` is how fast it may go. */
   public pass(city: CitySim, p: PoliceBrainComponent, body: Readonly<AgentPhysicsBody>, target: { x: number; z: number }): { x: number; z: number } {
+    // The chooser sees to that, with all the rest.
+    if (this.state.tuning.ways.use === 'chooser') return target;
     const way = this.passer.past(city, body, target, this.state.carsAbout(body), this.state.tuning.pass, p.passM);
     p.passM = way.offsetM;
     this.limitMs = Math.min(this.limitMs, way.limitMs);

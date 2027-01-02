@@ -933,6 +933,199 @@
       "additionalProperties": false,
       "description": "lamp posts and traffic lights in a chase"
     },
+    "ways": {
+      "type": "object",
+      "properties": {
+        "lookSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 4,
+          "description": "it drives each way this far ahead in its head, s,"
+        },
+        "stepSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 0.12,
+          "description": "in steps of this, s"
+        },
+        "everySteps": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 6,
+          "description": "looks once in so many steps of the game"
+        },
+        "sidesM": {
+          "minItems": 1,
+          "maxItems": 6,
+          "type": "array",
+          "items": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "description": "tries these places beside its way, m, either side"
+        },
+        "aimM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "and is over there this far on, m,"
+        },
+        "aimSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "or after this long, s, whichever is further"
+        },
+        "slower": {
+          "maxItems": 3,
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "description": "with no way free it tries the best ones at these shares of its speed"
+        },
+        "holdSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "stays with a way beside its own for this long while that is free, s"
+        },
+        "roomM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "leaves this much room to other cars, m"
+        },
+        "postRoomM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "and this much to lamp posts and signals, m"
+        },
+        "gapM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "stops this far short of what it cannot get round, m"
+        },
+        "brakeMs2": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "brakes this hard for what is on the way it takes, m/s²"
+        },
+        "eyesSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "on a way found free its eyes still see what is nearer than this, s, and brake and steer for it"
+        },
+        "sideCost": {
+          "type": "number",
+          "minimum": 0,
+          "description": "what it costs to go beside its way, per metre"
+        },
+        "changeCost": {
+          "type": "number",
+          "minimum": 0,
+          "description": "to go elsewhere than until now, per metre"
+        },
+        "slowerCost": {
+          "type": "number",
+          "minimum": 0,
+          "description": "to go slower, per m/s"
+        },
+        "carCost": {
+          "type": "number",
+          "minimum": 0,
+          "description": "to hit a car at 10 m/s; twice as fast is four times that"
+        },
+        "wallCost": {
+          "type": "number",
+          "minimum": 0,
+          "description": "a wall"
+        },
+        "postCost": {
+          "type": "number",
+          "minimum": 0,
+          "description": "a lamp post or signal"
+        },
+        "personCost": {
+          "type": "number",
+          "minimum": 0,
+          "description": "to pass close by somebody on foot"
+        },
+        "offRoadCost": {
+          "type": "number",
+          "minimum": 0,
+          "description": "to leave the road"
+        },
+        "contactGain": {
+          "type": "number",
+          "minimum": 0,
+          "description": "what hitting the player is worth to one who means to"
+        },
+        "use": {
+          "type": "string",
+          "enum": [
+            "judges",
+            "chooser"
+          ],
+          "description": "who has the last word on a chasing cop's way: the judges one after another (pass, cars, posts above), or the chooser, which weighs all of it at once by the numbers here"
+        },
+        "nearM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "this near the player, m, a cop goes for them and minds posts less:"
+        },
+        "nearPostShare": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "a post counts for this share of what it costs, and nobody brakes for one"
+        },
+        "missShare": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "description": "how many cops do not look out for other cars, by heat (0..1)"
+        },
+        "missSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "each time for this long, s"
+        }
+      },
+      "required": [
+        "lookSec",
+        "stepSec",
+        "everySteps",
+        "sidesM",
+        "aimM",
+        "aimSec",
+        "slower",
+        "holdSec",
+        "roomM",
+        "postRoomM",
+        "gapM",
+        "brakeMs2",
+        "eyesSec",
+        "sideCost",
+        "changeCost",
+        "slowerCost",
+        "carCost",
+        "wallCost",
+        "postCost",
+        "personCost",
+        "offRoadCost",
+        "contactGain",
+        "use",
+        "nearM",
+        "nearPostShare",
+        "missShare",
+        "missSec"
+      ],
+      "additionalProperties": false,
+      "description": "how a chasing cop chooses its way"
+    },
     "team": {
       "type": "object",
       "properties": {
@@ -2176,6 +2369,169 @@
       "additionalProperties": {
         "type": "object",
         "properties": {
+          "ways": {
+            "type": "object",
+            "properties": {
+              "lookSec": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 4,
+                "description": "it drives each way this far ahead in its head, s,"
+              },
+              "stepSec": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 0.12,
+                "description": "in steps of this, s"
+              },
+              "everySteps": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 6,
+                "description": "looks once in so many steps of the game"
+              },
+              "sidesM": {
+                "minItems": 1,
+                "maxItems": 6,
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "description": "tries these places beside its way, m, either side"
+              },
+              "aimM": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "and is over there this far on, m,"
+              },
+              "aimSec": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "or after this long, s, whichever is further"
+              },
+              "slower": {
+                "maxItems": 3,
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "description": "with no way free it tries the best ones at these shares of its speed"
+              },
+              "holdSec": {
+                "type": "number",
+                "minimum": 0,
+                "description": "stays with a way beside its own for this long while that is free, s"
+              },
+              "roomM": {
+                "type": "number",
+                "minimum": 0,
+                "description": "leaves this much room to other cars, m"
+              },
+              "postRoomM": {
+                "type": "number",
+                "minimum": 0,
+                "description": "and this much to lamp posts and signals, m"
+              },
+              "gapM": {
+                "type": "number",
+                "minimum": 0,
+                "description": "stops this far short of what it cannot get round, m"
+              },
+              "brakeMs2": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "brakes this hard for what is on the way it takes, m/s²"
+              },
+              "eyesSec": {
+                "type": "number",
+                "minimum": 0,
+                "description": "on a way found free its eyes still see what is nearer than this, s, and brake and steer for it"
+              },
+              "sideCost": {
+                "type": "number",
+                "minimum": 0,
+                "description": "what it costs to go beside its way, per metre"
+              },
+              "changeCost": {
+                "type": "number",
+                "minimum": 0,
+                "description": "to go elsewhere than until now, per metre"
+              },
+              "slowerCost": {
+                "type": "number",
+                "minimum": 0,
+                "description": "to go slower, per m/s"
+              },
+              "carCost": {
+                "type": "number",
+                "minimum": 0,
+                "description": "to hit a car at 10 m/s; twice as fast is four times that"
+              },
+              "wallCost": {
+                "type": "number",
+                "minimum": 0,
+                "description": "a wall"
+              },
+              "postCost": {
+                "type": "number",
+                "minimum": 0,
+                "description": "a lamp post or signal"
+              },
+              "personCost": {
+                "type": "number",
+                "minimum": 0,
+                "description": "to pass close by somebody on foot"
+              },
+              "offRoadCost": {
+                "type": "number",
+                "minimum": 0,
+                "description": "to leave the road"
+              },
+              "contactGain": {
+                "type": "number",
+                "minimum": 0,
+                "description": "what hitting the player is worth to one who means to"
+              },
+              "use": {
+                "type": "string",
+                "enum": [
+                  "judges",
+                  "chooser"
+                ],
+                "description": "who has the last word on a chasing cop's way: the judges one after another (pass, cars, posts above), or the chooser, which weighs all of it at once by the numbers here"
+              },
+              "nearM": {
+                "type": "number",
+                "minimum": 0,
+                "description": "this near the player, m, a cop goes for them and minds posts less:"
+              },
+              "nearPostShare": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "description": "a post counts for this share of what it costs, and nobody brakes for one"
+              },
+              "missShare": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "description": "how many cops do not look out for other cars, by heat (0..1)"
+              },
+              "missSec": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "each time for this long, s"
+              }
+            },
+            "additionalProperties": false
+          },
           "notice": {
             "type": "object",
             "properties": {
@@ -3991,6 +4347,7 @@
     "pass",
     "cars",
     "posts",
+    "ways",
     "team",
     "front",
     "nudge",

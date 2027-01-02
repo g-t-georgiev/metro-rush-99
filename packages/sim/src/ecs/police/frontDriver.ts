@@ -37,6 +37,7 @@ export class FrontDriver {
         const { x, z } = body.position;
         const sec = flatLength(f.x - x, f.z - z) / Math.max(1, f.speedMs + flatLength(body.velocity.x, body.velocity.z));
         steer.seek(f.x + f.dirX * f.speedMs * sec, f.z + f.dirZ * f.speedMs * sec, Math.min(ramMs, chaseMs), TURN_RATE, cornerAccel);
+        steer.contact = 'wanted';
         return true;
       }
     }

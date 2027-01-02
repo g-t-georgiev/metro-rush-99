@@ -78,6 +78,7 @@ export class GapEntry {
     const on = this.driving.chaseWaypoint(city, p, kin, mouth.x, this.place.y + DEFAULT_RIDE_M, mouth.z, dt);
     const slowMs = Math.sqrt(gap.speedMs ** 2 + 2 * s.tuning.bust.brakeMs2 * toMouthM);
     steer.seek(on.x, on.z, Math.min(slowMs, this.driving.limitMs), 3.2, cornerAccel);
+    if (p.gapPart === 'wait') steer.contact = 'avoid';
     return true;
   }
 
