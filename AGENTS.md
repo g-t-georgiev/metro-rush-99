@@ -746,7 +746,7 @@ skill says something else, these rules win:
   nearest one, so that a raised road or ramp beside the player does not draw them up.
   Nobody knows where the player is unless a cop or the helicopter sees them (`sight.rangeM`, per tier, and a clear line), which then tells all on
   the chase (`PoliceStep.felt`): never have one notice them through a wall (Georgi's choice, Jan 2027). Once lost, the two nearest come to the last
-  place from both its sides (`search.sidesSec`, `farSide`). Round a player who stands in a gap or a yard, `GapEntry` (`ecs/police/gapEntry.ts`, `gap`) has
+  place from both its sides (`search.sidesSec`, `farSide`). Round a player who stands in a gap or a yard, `GapEntry` (`ecs/police/behaviors/gapEntry.ts`, `gap`) has
   one cop drive in by the ways `game/waysIn.ts` finds and the others wait at the ends. Whoever is left in such a place backs out tail first:
   `YardExit` (`ecs/police/yardExit.ts`, `patrol.backOut`).
   What a chasing cop decides about other cars and posts comes from one look a step: `PoliceState.carsAbout` (`SurroundingsReader` in
@@ -775,6 +775,10 @@ skill says something else, these rules win:
   `roadblock` and `hunting` are read from it. Each order that changes something goes out as a `PoliceOrderEvent`, with the
   unit's number, the reason and the places (position and road node); what is told back is a `PoliceReportEvent`.
   Tests that need a cop with a job use `tests/policeJobs.ts`.
+  What a cop on the chase does is a list of behaviors (`ecs/police/behaviors/`, one class each: hold beside, pull up, go into
+  a gap, search, meet from the front, take a place in the team, ram, pursue), the most pressing first: `PoliceChaseSystem` has each
+  cop do the first that fits (`CopTurn` is what all of them ask about). Something new a cop can do is a class in that folder and a
+  line in the list, never a branch in the system; who gets which part stays with the desks.
   Who goes is decided by its desks (`ecs/police/desks/`), one per question: `EventDesk` (how many are on duty,
   who hunts in an escape), `ChaseDesk` (who joins a chase, who gives
   up, everyone's part in it), `TeamDesk` (the places round the player, when to squeeze or nudge), `CallDesk` (more cars for a chase),
