@@ -565,6 +565,8 @@ export class PoliceBrainComponent extends Component {
   public gapPart: 'none' | 'enter' | 'wait' = 'none';
   public gapWay = 0;
   public gapPlace = 0;
+  /** One who waits and was pushed into the mouth, or stands behind such a one, backs off to its place, and stands there. */
+  public gapBacks = false;
   public gapStep = 0;
   /** Off the road, how long it has got nowhere, s (YardExit). */
   public jamSec = 0;

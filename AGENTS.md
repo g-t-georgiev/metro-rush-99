@@ -759,7 +759,7 @@ skill says something else, these rules win:
   Nobody knows where the player is unless a cop or the helicopter sees them (`sight.rangeM`, per tier, and a clear line), which then tells all on
   the chase (`PoliceStep.felt`): never have one notice them through a wall (Georgi's choice, Jan 2027). Once lost, the two nearest come to the last
   place from both its sides (`search.sidesSec`, `farSide`). Round a player who stands in a gap or a yard, `GapEntry` (`ecs/police/behaviors/gapEntry.ts`, `gap`) has
-  one cop drive in by the ways `game/waysIn.ts` finds and the others wait at the ends. Whoever is left in such a place backs out tail first:
+  one cop drive in by the ways `game/waysIn.ts` finds and the others wait at the ends (one pushed into a mouth backs out again). Whoever is left in such a place backs out tail first:
   `YardExit` (`ecs/police/yardExit.ts`, `patrol.backOut`).
   What a chasing cop decides about other cars and posts comes from one look a step: `PoliceState.carsAbout` (`SurroundingsReader` in
   `ecs/driving/surroundings.ts`) and `addPostsNear` there, over the posts the wall grid keeps (`postsNear`). The look only tells what is

@@ -27,6 +27,8 @@ const DECIDE_M = 40;
 const THERE_M = 1;
 /** Pushed this far from it, it drives on. */
 const MOVED_M = 4;
+/** Pushed this far over the curb from it, too. */
+const OVER_CURB_M = 0.33;
 /** Held to less than this by the cars ahead, it gives the place up, m/s. */
 const BLOCKED_MS = 0.5;
 /** Room for the car itself where it starts to pull over, m. */
@@ -149,7 +151,7 @@ export class PoliceStandbySystem extends System {
     if (leftM < -MOVED_M || Math.abs(st.rightM) > st.edge.halfWidth + MOVED_M || Math.abs(spotRightM) > st.edge.halfWidth) return false;
     if (leftM <= THERE_M) {
       steer.stop();
-      if (Math.abs(st.rightM - spotRightM) > MOVED_M) return false;
+      if (Math.abs(st.rightM - spotRightM) > MOVED_M || st.rightM - spotRightM > OVER_CURB_M) return false;
       p.standbySec -= dt;
       return p.standbySec > 0 || !this.mayPullOut(id, st.ux, st.uz, x, z, spotRightM - route.laneOffset);
     }
