@@ -176,6 +176,8 @@ skill says something else, these rules win:
   `gateEdits.ts` gives the plan its race gates from the game's own
   `raceCourse` and edits a marker's `gate` with handles on the map (a
   checkpoint's own yaw means nothing in a race);
+  the Shortcuts tool (K, `shortcutTool.ts`, its edits in `shortcutEdits.ts`) draws ways across open ground, as curves that follow a dragged point
+  at once, on the plan and in 3D; the warnings name one that cars cannot drive (`shortcutFaults`);
   the Lights tool (L) shows a crossing's light plan as phases in order (`SignalPanel.tsx`, `SignalPreview.tsx`, `signalDraw.ts`);
   its pure edits are `signalEdits.ts`, judged by the game's own `ownPlan` (`signalPlans.ts`, faults told per turn): a plan with
   a fault never gets into the level, and one that is what `automaticPlan` gives is taken out of it again (seconds set by hand stay,
@@ -649,6 +651,10 @@ skill says something else, these rules win:
   changes nothing else, so naming roads needs no new `revision`. `scripts/levels/nameRoads.ts <id> <OSM files>` names the roads the files
   cover and leaves the rest as they are. Say where something is with `StreetNames` (`packages/sim/src/game/streetNames.ts`): `placeAt`
   finds the street and the next crossing by road, `placeWords` says it ("on Spring Street near 5th Street", brief "on Spring near 5th").
+  Ways across open ground (`roads.shortcuts`, `packages/sim/src/game/shortcuts.ts`) are control points with a smooth curve through them, each
+  with its height and width. They are no roads: the bake keeps them apart (`bake.shortcuts`), nobody draws them in the game, and parked cars and
+  trees keep off them (`onShortcut`). `sampleSpline` (`engine/spline.ts`, centripetal Catmull-Rom) is the one curve function: whatever is drawn,
+  driven or checked along a curve samples it there, never with a curve of its own.
   A road path can be `oneWay` (first point to last; `osm:import` reads it from
   OSM's tags). `packages/sim/src/game/oneWay.ts` works out where traffic and
   patrolling cops may go from each junction (`trafficWays`, `patrolWays`):

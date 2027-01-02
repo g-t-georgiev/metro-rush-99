@@ -311,6 +311,57 @@
             "additionalProperties": false
           }
         },
+        "shortcuts": {
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 64,
+                "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+              },
+              "points": {
+                "minItems": 2,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "x": {
+                      "type": "number"
+                    },
+                    "z": {
+                      "type": "number"
+                    },
+                    "y": {
+                      "default": 0,
+                      "description": "height, metres",
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "widthM": {
+                      "default": 7,
+                      "description": "how much room there is, metres: a racing line swings out no further",
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    }
+                  },
+                  "required": [
+                    "x",
+                    "z"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "control points: a smooth curve (`sampleSpline`) runs through all of them"
+              }
+            },
+            "required": [
+              "points"
+            ],
+            "additionalProperties": false
+          }
+        },
         "laneWidthM": {
           "type": "number",
           "exclusiveMinimum": 0

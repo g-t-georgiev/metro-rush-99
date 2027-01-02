@@ -4,6 +4,7 @@ import { ContentCatalog, Level, missionSteps, stepDoubts } from '@metro/content'
 import { CityBake, ROAD_HALF_WIDTH_M, SIDEWALK_M, surfaceAt } from '@metro/sim/game/cityBake';
 import { DECK_THICKNESS_M } from '@metro/sim/game/deckWalls';
 import { RAIL_VIS_W } from '@metro/sim/game/roadDecks';
+import { shortcutFaults } from '@metro/sim/game/shortcutFaults';
 import { DECK_MIN_Y_M, edgesFromNodes, nodeY } from '@metro/sim/game/roadNetwork';
 import { CurbIndex, curbsOf, LEAST_WALK_M, WALK_SLACK_M } from './buildingSetback';
 import { entityAnchor, LevelDoc } from './levelEdits';
@@ -22,6 +23,7 @@ export interface LevelWarning {
   /** What to select when the warning is clicked. */
   entity?: number;
   mission?: number;
+  shortcut?: number;
 }
 
 /** Kinds that must keep off the roads. Ramps, props, landmarks (the stunt deck) and markers may stand on them. */
@@ -132,6 +134,9 @@ function pathLabel(p: RoadLine, index: number): string {
 
 export function levelWarnings(doc: LevelDoc, catalog: ContentCatalog, bake: CityBake): LevelWarning[] {
   const out: LevelWarning[] = bake.signalFaults.map((message) => ({ message }));
+  shortcutFaults(bake, doc.roads.shortcuts ?? []).forEach((fault, i) => {
+    if (fault) out.push({ message: `shortcut ${i + 1}: ${fault}`, shortcut: i });
+  });
   const h = doc.bounds.halfExtent;
   const roads = new PlaceIndex(roadBands(bake), (r) => lineBounds(r.ax, r.az, r.bx, r.bz, r.halfWidth));
   const curbs = new CurbIndex(curbsOf(bake.roadGraph.nodes, bake.sidewalkEdges, SIDEWALK_M));

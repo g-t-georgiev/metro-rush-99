@@ -113,6 +113,7 @@ const C = {
   roadLine: 'rgba(250,204,21,0.45)',
   bridge: '#94a3b8',
   drawbridge: '#f59e0b',
+  shortcut: 'rgb(163,113,60)',
   prop: '#fbbf24',
   transit: 'rgba(148,163,184,0.85)',
   marker: '#22d3ee',
@@ -248,6 +249,17 @@ export function drawPlan(ctx: CanvasRenderingContext2D, view: PlanView, scene: P
       ctx.moveTo(ax, az);
       ctx.lineTo(bx, bz);
       ctx.stroke();
+    }
+    // Ways across open ground: only racers and chasing cops know them.
+    ctx.strokeStyle = C.shortcut;
+    for (const { points } of bake.shortcuts) {
+      for (let i = 1; i < points.length; i++) {
+        ctx.lineWidth = (points[i - 1].widthM + points[i].widthM) / 2;
+        ctx.beginPath();
+        ctx.moveTo(points[i - 1].x, points[i - 1].z);
+        ctx.lineTo(points[i].x, points[i].z);
+        ctx.stroke();
+      }
     }
     if (bake.drawbridge) {
       const d = bake.drawbridge;

@@ -4,6 +4,7 @@ import type { CitySim } from './citySim';
 import { approachOf } from './junctions';
 import { type CityRoadEdge, distanceToEdge, edgesNear } from './roadNetwork';
 import { fullestCurb } from './streetFullness';
+import { onShortcut } from './shortcuts';
 import { isSpotClear } from './spotClear';
 
 /** The lane beside a parked car is at least this far from it, middle to middle: drivers queue behind whatever stands nearer. */
@@ -15,6 +16,8 @@ const DEAD_END_M = 25;
 /** Nothing solid this near the middle of a place, nor anything loose, m. */
 const SOLID_CLEAR_M = 1.6;
 const LOOSE_CLEAR_M = 3.2;
+/** Room kept from a way across open ground, whose end is at the curb. */
+const SHORTCUT_CLEAR_M = 3.5;
 /** Raised roads and their ramps have no curb. */
 const GROUND_M = 0.05;
 
@@ -132,6 +135,7 @@ export class CurbSpots {
     const { nodes, edges } = city.roadGraph;
     const near = (p: { x: number; z: number }, m: number): boolean => (p.x - x) ** 2 + (p.z - z) ** 2 < m * m;
     if (this.keepClear.some((p) => near(p, p.clearM))) return false;
+    if (onShortcut(city.shortcuts ?? [], x, z, SHORTCUT_CLEAR_M)) return false;
     if (edgesNear(nodes, edges!, x, z).some((o) => o !== e && distanceToEdge(nodes, o, x, z) < o.halfWidth + 1)) return false;
     if (city.getSurfaceAt(x, z) === 'water' || Math.abs(city.groundHeightAt(x, z, 0.5)) > GROUND_M * 4) return false;
     if (city.bake.props.some((p) => near(p, LOOSE_CLEAR_M))) return false;

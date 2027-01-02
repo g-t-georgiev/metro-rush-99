@@ -38,6 +38,10 @@ export function describeEdit(before: LevelDoc, after: LevelDoc, catalog: Content
     return `${what} ${namesOf(changed.map((c) => c.to), catalog)}`;
   }
   if (before.roads !== after.roads) {
+    if (before.roads.shortcuts !== after.roads.shortcuts) {
+      const n = (after.roads.shortcuts?.length ?? 0) - (before.roads.shortcuts?.length ?? 0);
+      return n > 0 ? 'add shortcut' : n < 0 ? 'delete shortcut' : 'change shortcut';
+    }
     const n = roadCount(after) - roadCount(before);
     return n > 0 ? 'add road' : n < 0 ? 'delete road' : 'change road';
   }
