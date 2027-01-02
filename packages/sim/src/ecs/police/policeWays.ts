@@ -58,7 +58,12 @@ export class PoliceWays {
       p.missesCars = this.random() < atHeat(rules.missShare, this.state.heatLevel);
     }
     if (p.wayInSteps < 0) p.wayInSteps = index % rules.everySteps;
+    else if (flatLength(steer.targetX - p.wayGoalX, steer.targetZ - p.wayGoalZ) > rules.jumpM) {
+      // What it found was for another way: that one may be clear no more, and its place beside it means nothing here.
+      p.wayInSteps = p.wayHoldSec = 0;
+    }
     if (p.wayInSteps-- <= 0) {
+      [p.wayGoalX, p.wayGoalZ] = [steer.targetX, steer.targetZ];
       const way = this.chooser.choose(this.question(world, city, id, p, kin, car, steer), rules);
       if (Math.abs(way.sideM - p.waySideM) > ON_WAY_M) p.wayHoldSec = way.sideM === 0 ? 0 : rules.holdSec;
       p.wayInSteps = (way.clear && way.sideM === 0 ? rules.calmSteps : rules.everySteps) - 1;

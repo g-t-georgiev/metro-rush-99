@@ -157,12 +157,12 @@ export class WayChooser {
       const at = sec + rules.stepSec;
       [self.x, self.z, self.headingRad] = [x0 + drive.x, z0 + drive.z, drive.headingRad];
       const late = 1 - (LATE * at) / rules.lookSec;
-      if (player && q.contact !== 'ignore' && this.touches(player, at, rules.roomM)) {
+      if (player && q.contact !== 'ignore' && this.touches(player, at, rules.roomM, rules.stepSec)) {
         if (q.contact === 'wanted') hit.cost -= rules.contactGain * late;
         else this.met(hit, player, rules.carCost * late);
         break;
       }
-      const other = cars.find((c) => this.touches(c, at, rules.roomM) && !this.leavesBehind(c, at, x0, y, z0, rules.roomM, car));
+      const other = cars.find((c) => this.touches(c, at, rules.roomM, rules.stepSec) && !this.leavesBehind(c, at, x0, y, z0, rules.roomM, car));
       if (other) {
         this.met(hit, other, rules.carCost * late);
         break;
@@ -195,9 +195,15 @@ export class WayChooser {
     return hit;
   }
 
-  /** Whether the car, where it is by then, comes too near another. */
-  private touches(c: Readonly<CarAbout>, sec: number, roomM: number): boolean {
+  /**
+   * Whether the car, where it is by then, comes too near another. One that
+   * crosses its way goes on between two looks: it gets that much more room, or
+   * it would be missed where it only meets a corner.
+   */
+  private touches(c: Readonly<CarAbout>, sec: number, leastM: number, stepSec: number): boolean {
     const { self, there } = this;
+    const across = Math.abs(c.vx * Math.cos(self.headingRad) - c.vz * Math.sin(self.headingRad));
+    const roomM = leastM + (across * stepSec) / 2;
     there.x = c.x + c.vx * sec;
     there.z = c.z + c.vz * sec;
     const reach = self.halfLength + self.halfWidth + c.halfLength + c.halfWidth + roomM;

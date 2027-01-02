@@ -30,6 +30,8 @@ interface Scene {
   walls?: [number, number, number, number][];
   /** Where the player is; they stand. */
   player?: [number, number];
+  /** Where its goal is from this second on instead. */
+  then?: { sec: number; x: number; z: number };
   ways?: Partial<PoliceState['tuning']['ways']>;
   contact?: SteeringComponent['contact'];
   sec?: number;
@@ -39,7 +41,7 @@ const sim = new Simulation({ level: getLevel('midtown-classic'), catalog: GAME_C
 const box = (x0: number, x1: number, z0: number, z1: number): StaticCollider => ({ kind: 'box', min: { x: x0, y: 0, z: z0 }, max: { x: x1, y: 6, z: z1 } });
 
 /** A cop's car on an open square, heading north (-z) for the player: what it touches on its way there, how near it comes and how slow it gets. */
-function drive(use: Use, { ms = 20, cars = [], posts = [], walls = [], player = [0, -160], ways = {}, contact = 'ignore', sec = 5 }: Scene) {
+function drive(use: Use, { ms = 20, cars = [], posts = [], walls = [], player = [0, -160], ways = {}, contact = 'ignore', sec = 5, then }: Scene) {
   const world = new ECSWorld();
   const spatialGrid = new SpatialHashGrid(36);
   const solids = [...posts.map(([x, z]) => box(x - 0.15, x + 0.15, z - 0.15, z + 0.15)), ...walls.map((w) => box(...w))];
@@ -71,15 +73,17 @@ function drive(use: Use, { ms = 20, cars = [], posts = [], walls = [], player = 
   const inputs = { throttle: 0, brake: 0, steer: 0, handbrake: false };
   const props = new PropGrid([]);
   const touched = { car: false, post: false, wall: false, player: false };
-  let [slowest, aside, chosenM] = [ms, 0, 0];
+  let [slowest, aside, chosenM, staleM] = [ms, 0, 0, 0];
   for (let i = 0; i < sec * 60; i++) {
     state.surroundings.begin();
     driving.limitMs = Infinity;
-    const to = driving.pass(city, p, body, { x: playerX, z: playerZ });
+    const to = driving.pass(city, p, body, then && i >= then.sec * 60 ? then : { x: playerX, z: playerZ });
     steer.seek(to.x, to.z, Math.min(30, driving.limitMs), 3.2, 13);
     steer.contact = contact;
-    if (use === 'chooser') driving.ways.steer(world, city, id, 0, p, kin, steer, DT);
-    else {
+    if (use === 'chooser') {
+      driving.ways.steer(world, city, id, 0, p, kin, steer, DT);
+      staleM = Math.max(staleM, Math.hypot(to.x - p.wayGoalX, to.z - p.wayGoalZ));
+    } else {
       carWatch.beginStep();
       carWatch.keepClear(world, city, id, 0, p, kin, steer, DT);
       if (playerZ - car.position.z < -45) postWatch.keepClear(city, kin, steer, state.tuning.posts);
@@ -106,7 +110,7 @@ function drive(use: Use, { ms = 20, cars = [], posts = [], walls = [], player = 
     chosenM = Math.max(chosenM, Math.abs(p.waySideM));
     if (Math.abs(car.position.x) > Math.abs(aside)) aside = car.position.x;
   }
-  return { touched: (Object.keys(touched) as (keyof typeof touched)[]).filter((k) => touched[k]), aheadM: -car.position.z, slowest, aside, chosenM, clear: p.wayClear };
+  return { touched: (Object.keys(touched) as (keyof typeof touched)[]).filter((k) => touched[k]), aheadM: -car.position.z, slowest, aside, chosenM, staleM, clear: p.wayClear };
 }
 
 /** A car beside a post, a wall beside a slower car: what the judges, one after another, could not weigh against each other. */
@@ -128,10 +132,13 @@ const SCENES: Record<string, Scene> = {
 
 describe('the chooser weighs all that is on the way at once', () => {
   test.each(Object.entries(SCENES))('%s: it touches nothing', (_, scene) => {
-    const { touched, aheadM } = drive('chooser', scene);
-    expect(touched).toEqual([]);
-    // And it got somewhere.
-    expect(aheadM).toBeGreaterThan(30);
+    // However often it looks: none of it may be luck.
+    for (const everySteps of [1, 2, 3, 4]) {
+      const { touched, aheadM } = drive('chooser', { ...scene, ways: { everySteps } });
+      expect(touched).toEqual([]);
+      // And it got somewhere.
+      expect(aheadM).toBeGreaterThan(30);
+    }
   });
 
   test('with nothing on the way it drives as if nobody looked', () => {
@@ -179,6 +186,13 @@ describe('the rules decide, not the code', () => {
     // The driver's eyes still see it; the chooser does not go round it.
     expect(drive('chooser', { ...scene, ways: { gentleMs: 0, nearPostShare: 0 } }).chosenM).toBe(0);
     expect(drive('chooser', { ...scene, ways: { gentleMs: 0, nearPostShare: 1 } }).chosenM).toBeGreaterThan(1);
+  });
+
+  test('it looks at once when its goal jumps, however long it would wait', () => {
+    const then = { sec: 1.02, x: 60, z: -60 };
+    const late: Scene['ways'] = { calmSteps: 12, everySteps: 6 };
+    expect(drive('chooser', { then, sec: 2, ways: late }).staleM).toBeLessThanOrEqual(POLICE_TUNING.ways.jumpM);
+    expect(drive('chooser', { then, sec: 2, ways: { ...late, jumpM: 1000 } }).staleM).toBeGreaterThan(50);
   });
 
   test('one that does not look drives into the car ahead', () => {
