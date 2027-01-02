@@ -58,7 +58,7 @@
     "linesPerMin": 12,
     "spottedAgainSec": 10
   },
-  "gap": {"fromM": 60, "most": 2, "apartM": 30, "cells": 700, "looksPerStep": 6, "speedMs": 7, "waitM": 9, "wayRoundM": 350, "queueM": 7},
+  "gap": {"fromM": 60, "most": 2, "apartM": 30, "cells": 700, "looksPerStep": 6, "speedMs": 7, "waitM": 9, "backM": 3, "backMs": 2, "wayRoundM": 350, "queueM": 7},
   "search": {
     "speedMs": 23,
     "startM": 30,

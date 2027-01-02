@@ -39,6 +39,7 @@ sim.setDifficulty(tier as DifficultyTier);
 const random = createRng(Number(seed));
 sim.rivals.random = createRng(Number(seed) + 1000);
 sim.startMission(raceId);
+const { course } = missions;
 sim.police.density = 0;
 
 const { carClass, setup } = missions.getCurrentMission();
@@ -66,7 +67,7 @@ function playerGoal(): { x: number; z: number } | null {
 
 const began = performance.now();
 let t = 0;
-for (; t < Number(seconds) && rivals.some((r) => !r.brain.finished); t += DT) {
+for (; t < Number(seconds) && missions.getCurrentMission().id === raceId && rivals.some((r) => !r.brain.finished); t += DT) {
   const { position } = vehicle;
   const heading = vehicleHeading(vehicle);
   const [fwdX, fwdZ] = [-Math.sin(heading), -Math.cos(heading)];
@@ -108,11 +109,11 @@ for (; t < Number(seconds) && rivals.some((r) => !r.brain.finished); t += DT) {
 
 const round = (n: number, digits = 0): number => Number(n.toFixed(digits));
 console.log(JSON.stringify({
-  level: levelId, race: raceId, tier, seed: Number(seed), courseM: round(courseLength(missions.course)), playerMs: round(playerMs, 1), status: missions.state,
+  level: levelId, race: raceId, tier, seed: Number(seed), courseM: round(courseLength(course)), playerMs: round(playerMs, 1), status: missions.getCurrentMission().id === raceId ? missions.state : 'over',
   playerDoneM: round(missions.playerCourseDistance(vehicle.position)), stepMs: round((performance.now() - began) / (t / DT), 2),
   rivals: rivals.map(({ brain, kin, km, standing, hits, besideM, shortcutM, back, boosted, steps, shortcuts }) => ({
     who: brain.character.id, finishSec: brain.finished ? round(brain.lastGateTime, 1) : null,
-    doneM: round(courseDistance(missions.course, brain, kin.body.position.x, kin.body.position.z)), ms: round((km * 1000) / Math.max(DT, steps * DT), 1),
+    doneM: round(courseDistance(course, brain, kin.body.position.x, kin.body.position.z)), ms: round((km * 1000) / Math.max(DT, steps * DT), 1),
     standingSec: round(standing * DT, 1), hitsPerKm: round(hits / Math.max(0.001, km), 2), besideRoadM: round(besideM), onShortcutM: round(shortcutM), shortcuts: [...shortcuts],
     detours: back, boostedSec: round(boosted * DT, 1),
   })),

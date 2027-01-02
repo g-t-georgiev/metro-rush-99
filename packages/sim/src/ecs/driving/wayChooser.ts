@@ -1,11 +1,11 @@
 import type { WayRules } from '@metro/content';
 import { flatLength } from '../../engine/math';
-import type { RaycastVehicle } from '../../engine/physics';
 import type { Post } from '../../engine/posts';
 import type { PersonOnRoad } from '../../game/trafficRules';
 import type { CarAbout } from '../lookAhead';
 import { carsTouch } from '../traffic/wayPast';
-import { DriveInHead } from './driveInHead';
+import type { Course } from './courses';
+import { type DrivenCar, DriveInHead } from './driveInHead';
 
 /** Slower than this, m/s, a hit does little harm; and as slow as this it creeps up behind a car that stands. */
 const HARMLESS_MS = 4;
@@ -32,10 +32,10 @@ export type Contact = 'avoid' | 'ignore' | 'wanted';
 
 /** What a driver wants, and what is about: one look, which every way is held against. */
 export interface WayQuestion {
-  car: Readonly<RaycastVehicle>;
-  /** Where to, how fast at most, and how hard it corners, m/s². */
-  goalX: number;
-  goalZ: number;
+  car: Readonly<DrivenCar>;
+  /** Its way, where beside that it would like to be, m to the right, how fast at most, and how hard it corners, m/s². */
+  course: Course;
+  wantedM: number;
   speedMs: number;
   cornerAccel: number;
   cars: readonly Readonly<CarAbout>[];
@@ -44,17 +44,19 @@ export interface WayQuestion {
   posts: readonly Readonly<Post>[];
   /** How much posts count, 0..1. */
   postShare: number;
+  /** Times the room it leaves other cars, and how far short of one it stops. */
+  roomShare: number;
   people: readonly Readonly<PersonOnRoad>[];
   /** Whether nothing solid, posts aside, is on a line; (x, z) are in the world. */
   open(ax: number, az: number, bx: number, bz: number): boolean;
-  /** What is under the wheels on the straight way there: nothing to drive on, or what it costs. */
-  ground(x: number, z: number): number | null;
   /** Where it was going beside its way until now, m to the right, and whether it is to stay there while that is free. */
   keptM: number;
   hold: boolean;
+  /** Places to try besides those of the rules, m to the right of its way, as where a gap is. */
+  gapsM: readonly number[];
 }
 
-/** The way to go: `sideM` to the right of the one to the goal once `aimM` on, no faster than `limitMs`. */
+/** The way to go: `sideM` to the right of its course once `aimM` on, no faster than `limitMs`. */
 export interface Way {
   sideM: number;
   aimM: number;
@@ -74,7 +76,7 @@ interface Hit {
 }
 
 /**
- * Chooses a driver's way. It tries the one to the goal and some beside it, each
+ * Chooses a driver's way. It tries the one it wants and some beside it, each
  * driven in the head as the car really turns, and adds up what every one costs:
  * cars, walls, posts and people on it, all in one sum, so that what is good for
  * one is never bad for another. It knows nothing of who drives; that is in the
@@ -82,6 +84,7 @@ interface Hit {
  */
 export class WayChooser {
   private readonly drive = new DriveInHead();
+  private readonly aim = { x: 0, z: 0, mostMs: Infinity };
   private readonly way: Way = { sideM: 0, aimM: 0, limitMs: Infinity, clear: true };
   private readonly self = { x: 0, y: 0, z: 0, headingRad: 0, halfWidth: 1, halfLength: 2.2 };
   private readonly there: CarAbout = { x: 0, y: 0, z: 0, headingRad: 0, halfWidth: 1, halfLength: 2.2, vx: 0, vz: 0 };
@@ -92,18 +95,19 @@ export class WayChooser {
   public choose(q: Readonly<WayQuestion>, rules: Readonly<WayRules>): Readonly<Way> {
     const ownMs = Math.max(0, q.car.forwardSpeedMs);
     const aimM = Math.max(rules.aimM, ownMs * rules.aimSec);
-    const costOf = (sideM: number): number => Math.abs(sideM) * rules.sideCost + Math.abs(sideM - q.keptM) * rules.changeCost;
-    if (q.hold && q.keptM !== 0) {
-      const kept = this.along(q, rules, q.keptM, aimM, q.speedMs);
-      if (kept && kept.freeM === Infinity) return this.answer(q.keptM, aimM, kept, rules);
+    const { wantedM, keptM } = q;
+    const costOf = (sideM: number): number => Math.abs(sideM - wantedM) * rules.sideCost + Math.abs(sideM - keptM) * rules.changeCost;
+    if (q.hold && keptM !== wantedM) {
+      const kept = this.along(q, rules, keptM, aimM, q.speedMs);
+      if (kept && kept.freeM === Infinity) return this.answer(q, keptM, aimM, kept, rules);
     }
-    const straight = this.along(q, rules, 0, aimM, q.speedMs)!;
-    if (straight.freeM === Infinity && straight.cost <= 0) return this.answer(0, aimM, straight, rules);
+    const straight = this.along(q, rules, wantedM, aimM, q.speedMs)!;
+    if (straight.freeM === Infinity && straight.cost <= 0) return this.answer(q, wantedM, aimM, straight, rules);
     // Beside what is in the way by the time it gets there.
     const overM = straight.freeM === Infinity ? aimM : Math.max(aimM, straight.freeM);
-    let best = { sideM: 0, hit: straight, sum: costOf(0) + straight.cost, mostMs: Infinity };
+    let best = { sideM: wantedM, hit: straight, sum: costOf(wantedM) + straight.cost, mostMs: Infinity };
     const tried = [best];
-    const sides = [...rules.sidesM.flatMap((m) => [m, -m]), ...(q.keptM === 0 ? [] : [q.keptM])].sort((a, b) => costOf(a) - costOf(b));
+    const sides = [...rules.sidesM.flatMap((m) => [wantedM + m, wantedM - m]), ...(keptM === wantedM ? [] : [keptM]), ...q.gapsM].sort((a, b) => costOf(a) - costOf(b));
     for (const sideM of sides) {
       // Those after it only cost more.
       if (costOf(sideM) >= best.sum) break;
@@ -125,54 +129,49 @@ export class WayChooser {
         }
       }
     }
-    return this.answer(best.sideM, overM, best.hit, rules, best.mostMs);
+    return this.answer(q, best.sideM, overM, best.hit, rules, best.mostMs);
   }
 
-  private answer(sideM: number, aimM: number, { freeM, thereMs, light }: Readonly<Hit>, { brakeMs2, gapM }: Readonly<WayRules>, mostMs = Infinity): Way {
+  private answer({ roomShare }: Readonly<WayQuestion>, sideM: number, aimM: number, { freeM, thereMs, light }: Readonly<Hit>, { brakeMs2, gapM }: Readonly<WayRules>, mostMs = Infinity): Way {
     const clear = freeM === Infinity;
-    const limitMs = clear || light ? mostMs : Math.min(mostMs, Math.sqrt(thereMs ** 2 + 2 * brakeMs2 * Math.max(0, freeM - gapM)));
+    const limitMs = clear || light ? mostMs : Math.min(mostMs, Math.sqrt(thereMs ** 2 + 2 * brakeMs2 * Math.max(0, freeM - gapM * Math.min(1, roomShare))));
     return Object.assign(this.way, { sideM, aimM, limitMs, clear });
   }
 
-  /** What is on the way that leads `sideM` beside the one to the goal within `aimM`; null where there is no ground for it. */
+  /** What is on the way that leads `sideM` beside its course within `aimM`; null where there is no ground for it. */
   private along(q: Readonly<WayQuestion>, rules: Readonly<WayRules>, sideM: number, aimM: number, mostMs: number): Hit | null {
-    const { car, cars, player, posts, people } = q;
+    const { car, course, cars, player, posts, people } = q;
     const { x: x0, y, z: z0 } = car.position;
     const { halfWidth, halfLength, topSpeedMs } = car.config;
-    const [gx, gz] = [q.goalX - x0, q.goalZ - z0];
-    const goalM = flatLength(gx, gz) || 1;
-    const [ux, uz] = [gx / goalM, gz / goalM];
-    const [overX, overZ] = sideM === 0 ? [gx, gz] : [ux * aimM - uz * sideM, uz * aimM + ux * sideM];
-    const overM = sideM === 0 ? goalM : aimM;
-    const ground = sideM === 0 ? 0 : q.ground(x0 + overX, z0 + overZ);
-    if (ground === null) return null;
-    const { drive, self } = this;
+    const way = course.beside(sideM, aimM, sideM === q.wantedM);
+    if (!way) return null;
+    const roomM = rules.roomM * q.roomShare;
+    const { drive, self, aim } = this;
     drive.start(car);
     Object.assign(self, { y, halfWidth, halfLength });
     // One it touches already is only in the way if this does not lead away from it.
     this.startHeading = drive.headingRad;
-    const hit: Hit = { cost: ground, freeM: Infinity, thereMs: HARMLESS_MS, light: false };
+    const hit: Hit = { cost: way.ground, freeM: Infinity, thereMs: HARMLESS_MS, light: false };
     let near = 0;
     let [pieceX, pieceZ, pieceM, pieceSec, pieceRoom] = [x0, z0, 0, 0, -WALL_ROOM_M];
     for (let sec = 0; sec < rules.lookSec; sec += rules.stepSec) {
-      // Past that point it goes straight on, the way to the goal.
-      const past = drive.x * ux + drive.z * uz > overM - 2;
-      drive.step(past ? drive.x + ux * 30 : overX, past ? drive.z + uz * 30 : overZ, mostMs, q.cornerAccel, topSpeedMs, rules.stepSec);
+      way.steerFor(drive, aim);
+      drive.step(aim.x, aim.z, Math.min(mostMs, aim.mostMs), q.cornerAccel, topSpeedMs, rules.stepSec, course.onLine);
       const at = sec + rules.stepSec;
       [self.x, self.z, self.headingRad] = [x0 + drive.x, z0 + drive.z, drive.headingRad];
       const late = 1 - (LATE * at) / rules.lookSec;
-      if (player && q.contact !== 'ignore' && this.touches(player, at, rules.roomM, rules.stepSec)) {
+      if (player && q.contact !== 'ignore' && this.touches(player, at, roomM, rules.stepSec)) {
         if (q.contact === 'wanted') hit.cost -= rules.contactGain * late;
         else this.met(hit, player, rules.carCost * late);
         break;
       }
-      const other = cars.find((c) => this.touches(c, at, rules.roomM, rules.stepSec) && !this.leavesBehind(c, at, x0, y, z0, rules.roomM, car));
+      const other = cars.find((c) => this.touches(c, at, roomM, rules.stepSec) && !this.leavesBehind(c, at, x0, y, z0, roomM, car));
       if (other) {
         this.met(hit, other, rules.carCost * late);
         break;
       }
       // What stands past the goal is none of its business: it turns off there, or looks again.
-      if (drive.drivenM <= goalM) {
+      if (drive.drivenM <= course.endM) {
         const post = posts.find((p) => this.hitsPost(p, rules.postRoomM));
         if (post) {
           Object.assign(hit, { freeM: drive.drivenM, light: q.postShare < 1 });
@@ -219,7 +218,7 @@ export class WayChooser {
   }
 
   /** Whether the car was that near already and is on its way away from it. */
-  private leavesBehind(c: Readonly<CarAbout>, sec: number, x: number, y: number, z: number, roomM: number, { config }: Readonly<RaycastVehicle>): boolean {
+  private leavesBehind(c: Readonly<CarAbout>, sec: number, x: number, y: number, z: number, roomM: number, { config }: Readonly<DrivenCar>): boolean {
     const farM = flatLength(c.x - x, c.z - z);
     if (farM > config.halfLength + config.halfWidth + c.halfLength + c.halfWidth + roomM) return false;
     if (!carsTouch({ x, y, z, headingRad: this.startHeading, halfWidth: config.halfWidth, halfLength: config.halfLength }, c, roomM)) return false;

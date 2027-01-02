@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { ContentFormat } from '../kinds';
 import { header, NonNegative, Positive, Unit } from './common';
 import { Passing } from './passing';
+import { WayRules } from './ways';
 
 /** From the least to the most. */
 const Between = z.tuple([Positive, Positive]).refine(([lo, hi]) => lo <= hi, 'from the least to the most');
@@ -10,6 +11,16 @@ const Between = z.tuple([Positive, Positive]).refine(([lo, hi]) => lo <= hi, 'fr
 export const RacerTuning = z.strictObject({
   ...header(ContentFormat.RacerTuning),
   pass: Passing.describe('cars in the way of a street racer'),
+  ways: WayRules.extend({
+    sideMs: Positive.describe('they move over this fast, m/s, and count on it'),
+    tight: z.object({
+      ms: Positive.describe('this slowly, m/s'),
+      roomM: Positive.describe('with this much room, m'),
+      lookSec: Positive.describe('looking this far ahead, s'),
+      stepSec: Positive.describe('in steps of this, s'),
+    }).describe('hardly moving and with no way free, they also take a gap that is only just wide enough'),
+    roomSec: z.number().min(0).describe('they leave others so much more room, m, for each m/s they are fast'),
+  }).describe('how racers and rivals choose their place beside the racing line'),
   route: z
     .strictObject({
       reachM: Positive.describe('a junction this near is reached, m'),
@@ -57,18 +68,6 @@ export const RacerTuning = z.strictObject({
       noseM: Positive.describe('nose to nose with it is this near, m;'),
       backAfterSec: Positive.describe('after this long, s,'),
       backSec: Positive.describe('they back off for this long, s, stopping and changing gear included, and go round'),
-      ahead: z
-        .strictObject({
-          everyM: Positive.min(0.2).describe('they try a place on the road every so many metres'),
-          mostM: Positive.max(12).describe('up to so far on either side of the one they want, m;'),
-          roomM: NonNegative.describe('and so much more room than they have to keep, m, makes a place a good one;'),
-          lookM: NonNegative.describe('they look at least this far, m, however slow they are,'),
-          everySteps: Positive.int().max(12).describe('once every so many steps,'),
-          drives: Positive.int().max(12).describe('driving at most so many ways past everybody each time,'),
-          tightMs: Positive.describe('they drive this slowly, m/s, through a gap that is only just wide enough,'),
-          nearM: Positive.describe('and only this near to the player, m, where it can be seen'),
-        })
-        .describe('how racers look for another way when a car stands on theirs, driving each in their head'),
       player: z
         .strictObject({
           belowMs: Positive.describe("the player's car stands when slower than this, m/s,"),

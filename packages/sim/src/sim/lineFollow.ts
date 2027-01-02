@@ -8,8 +8,10 @@ import { DEFAULT_MARGIN_M, type RibbonProjection, type TrackRibbon, type TrackRi
  * driver keeps, to pass or to have a lane of their own in a pack.
  */
 
-const { line: LINE } = RACER_TUNING;
+const { line: LINE, standing: STANDING } = RACER_TUNING;
 
+/** Who moves over is behind the place they go to by up to this, m. */
+const MOVING_OVER_M = 3;
 /** Off the line on purpose, a car stays on the asphalt. */
 const ON_LINE_M = 0.3;
 
@@ -25,6 +27,11 @@ export function lateralAt(s: Readonly<TrackRibbonSample>, offLineM: number, road
 /** How far ahead a driver aims, m: further the faster, and the further off the line they are. */
 export function aimAheadM(speedMs: number, missM: number): number {
   return Math.max(LINE.aimMinM, speedMs * LINE.aimSec) + Math.abs(missM) * LINE.aimPerMissM;
+}
+
+/** The same for one among other cars: a slow one swings out as hard as it can, and who is just moving over aims no further for that. */
+export function aimPastM(speedMs: number, missM: number): number {
+  return aimAheadM(speedMs, Math.max(0, Math.abs(missM) - MOVING_OVER_M) * clamp((speedMs - STANDING.belowMs) / STANDING.belowMs, 0, 1));
 }
 
 /** Writes the place `aheadM` past the car's own along the line to `out`; returns whether that is beside the road. */
@@ -48,10 +55,16 @@ export function aimOnLine(ribbon: TrackRibbon, at: Readonly<RibbonProjection>, a
 
 /** Points along the line as `aimOnLine` gives them, for one who asks for them further and further on: it goes on from the last one. */
 export function alongLine(ribbon: TrackRibbon, at: Readonly<RibbonProjection>, offLineM: number): (aheadM: number, out: { x: number; z: number }) => boolean {
+  const point = alongLineOver(ribbon, at);
+  return (aheadM, out) => point(aheadM, offLineM, out);
+}
+
+/** The same for one who moves over on the way. */
+export function alongLineOver(ribbon: TrackRibbon, at: Readonly<RibbonProjection>): (aheadM: number, offLineM: number, out: { x: number; z: number }) => boolean {
   const { samples, closed } = ribbon;
   const cursor = { ...at };
   let fromM = 0;
-  return (aheadM, out) => {
+  return (aheadM, offLineM, out) => {
     if (aheadM < fromM) {
       Object.assign(cursor, at);
       fromM = 0;

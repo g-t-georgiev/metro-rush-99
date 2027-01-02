@@ -759,13 +759,13 @@ skill says something else, these rules win:
   Nobody knows where the player is unless a cop or the helicopter sees them (`sight.rangeM`, per tier, and a clear line), which then tells all on
   the chase (`PoliceStep.felt`): never have one notice them through a wall (Georgi's choice, Jan 2027). Once lost, the two nearest come to the last
   place from both its sides (`search.sidesSec`, `farSide`). Round a player who stands in a gap or a yard, `GapEntry` (`ecs/police/behaviors/gapEntry.ts`, `gap`) has
-  one cop drive in by the ways `game/waysIn.ts` finds and the others wait at the ends. Whoever is left in such a place backs out tail first:
+  one cop drive in by the ways `game/waysIn.ts` finds and the others wait at the ends (one pushed into a mouth backs out again). Whoever is left in such a place backs out tail first:
   `YardExit` (`ecs/police/yardExit.ts`, `patrol.backOut`).
   What a chasing cop decides about other cars and posts comes from one look a step: `PoliceState.carsAbout` (`SurroundingsReader` in
   `ecs/driving/surroundings.ts`) and `addPostsNear` there, over the posts the wall grid keeps (`postsNear`). The look only tells what is
   there, never what to do: give the chooser more to weigh, never add a check of the way after it.
   `WayChooser` (`ecs/driving/wayChooser.ts`) chooses a driver's way from that look: it drives the way to the goal and some beside it in its
-  head (`DriveInHead`, fitted to how the police cars really answer the wheel) and adds up what each costs, cars, walls, posts and people in
+  head (`DriveInHead`, fitted to how the cars really answer the wheel) and adds up what each costs, cars, walls, posts and people in
   one sum. It knows no kind of driver: that is in the rules (`WayRules` in `@metro/content`) and in `SteeringComponent.contact`, which whoever
   sets the goal sets after `seek` (`avoid`, `ignore` or `wanted`; it comes with the job, never with the car). `PoliceWays` asks it for the
   cops; round a player slower than `gentleMs` whoever has no order to hit them goes past. `WallsAbout` holds its ways against the walls: a
@@ -906,12 +906,15 @@ skill says something else, these rules win:
   Rivals and street racers drive a racing line (`packages/sim/src/sim/racingLine.ts`): wide in, past the inside, wide out
   (the line that bends least, `leastCurvature.ts`; it swings out over `line.swingM`, else it is in the middle),
   in the room `RoadCorridor` (`roadCorridor.ts`) gives it: the asphalt and a strip beside it (`besideM` in the driving
-  rules) where that is dry, level and clear. `ecs/linePilot.ts` is the one place that drives a car along it among others
-  (round those that stand, behind slower and crossing ones, to the right of oncoming ones: `sim/linePass.ts`); a driver's
+  rules) where that is dry, level and clear. `ecs/linePilot.ts` is the one place that drives a car along it among others;
+  the line keeps clear of where a rail begins further on, as it must never leave a road beside which the ground is not level for long. A driver's
   `currentLateralOffsetM` is metres to the right of the line, not of the road's middle. The line's own speeds brake for
-  bends: steer with `SteeringComponent.follow` there, as `seek` brakes for them a second time. For cars ahead
-  it brakes by where it is heading too (`behindOnLine`): who gives up a pass steers back in behind them. Cars in a race (`racing`) fight
-  each other for the place, so that does not hold between them. Rivals have one line per
+  bends: steer with `SteeringComponent.follow` there, as `seek` brakes for them a second time. Its place on
+  the road among others comes from the same `WayChooser` as the cops': `LineWays` (`ecs/driving/lineWays.ts`) asks it for the best place beside
+  the line (`LineCourse` in `courses.ts`, a cop's straight way is a `GoalCourse`), and for a tight gap once nothing else is free. The head drives by the line's own
+  speeds and is fitted to racing cars (`ON_LINE` in `driveInHead.ts`; `tests/lineWays.test.ts` holds it to the real car). The numbers are `ways` in the racer
+  tuning. A way it found free is free of moving cars as well: only without one does `behindOnLine` (`sim/linePass.ts`) brake for those ahead, or a driver would
+  brake in the middle of passing. `keepRight` beside it says where a driver would rather be with somebody coming. Never add a check of the way after the chooser. Rivals have one line per
   race; `ecs/streetPilot.ts` gives each street racer theirs along the next stretch of its way, one at a
   time and only `line.pointsPerStep` points of it a step (they keep to the old one until it is done), as a whole one took several times as
   long as the rest of the step.
@@ -926,11 +929,9 @@ skill says something else, these rules win:
   Race rivals mind it the same way, with the same guard. Where others right behind keep one from backing off, `letOut` in
   `ecs/rivals/standoff.ts` has the last of the queue make room first, and one that does not get past for `race.squeeze` squeezes
   through, so that none is ever stuck (`tests/rivalsAndStandingPlayer.test.ts`).
-  How far a way is free is worked out in one place, `ecs/lookAhead.ts` (pure: `freeFor` drives a way in the head on the circle the car
-  really turns, with full outlines, against cars beside and behind too and to where the moving ones will be; `lineFreeFor` asks the same
-  of the line itself, as a car follows it closer the slower it gets). The guard uses it for its braking, and `LinePilot.placeAhead` to pick
-  another place on the road in time where a car stands on a street racer's or a rival's way: only near the player, with a standing car about, once every
-  `everySteps` steps and one racer's search a step, as a search costs up to a millisecond. Its numbers are `standing.ahead`. Never write another check of this kind beside it.
+  How far one way is free is worked out in `ecs/lookAhead.ts` (pure: `freeFor` drives a way in the head on the circle the car
+  really turns, with full outlines, against cars beside and behind too and to where the moving ones will be), for the guard's braking. Which way
+  to take is for `WayChooser` alone. Never write another check of this kind beside them.
   Street racers pick the next place before they get to the last (`RouteKeeper.goOn`), only junctions a road leads on from
   (`junctionsWithWaysOn`), so that the line goes on and they never turn round. How fast street racers are on each
   difficulty is `street` in its file, on their own and against the player.
@@ -944,9 +945,8 @@ skill says something else, these rules win:
   taken wrong has to cost ground, so its lost time counts from when the car stops slowing down.
   `ecs/rivals/rivalRaceSystem.ts` races the rivals; `wayRound.ts` beside it gets one round
   a car that stands on its line (brake, pass, or back off when nose to nose; the
-  `standing` numbers of the racer tuning). Cars that race on are passed by
-  `evaluateRibbonOvertake`, which must not see a standing one: with two minds about the
-  side the rival drives straight into it.
+  `standing` numbers of the racer tuning). Rivals who are done
+  roll out by `evaluateRibbonOvertake`; nobody races by it any more.
   `ecs/routeKeeper.ts` keeps street racers on their way by road, and rivals who lost the race line (`takeDetour`): it plans
   from the road the car can get onto (its height, its heading, nothing in between) and again once a turn is missed, the car
   is wedged or on another level; after two tries in one place it goes another way. Never send a racer straight for a

@@ -123,6 +123,8 @@ const sections = {
       looksPerStep: z.number().int().min(1).max(30).describe('and at this many a step'),
       speedMs: Positive.describe('one drives in at this speed, m/s'),
       waitM: Positive.describe('the others wait this far from a mouth, m'),
+      backM: Positive.describe('one that was pushed this much nearer to it than its place backs off again, m'),
+      backMs: Positive.describe('at this speed, m/s'),
       wayRoundM: Positive.describe('nobody is sent to an end further off by road than this, m'),
       queueM: Positive.describe('each one more behind it this much further, m'),
     })

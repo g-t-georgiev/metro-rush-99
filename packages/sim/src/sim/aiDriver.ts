@@ -73,6 +73,11 @@ function lineYaw(v: RaycastVehicle, dx: number, dz: number, dist: number): numbe
   return (2 * (vz * dx - vx * dz)) / (dist * dist);
 }
 
+/** The same for a car driven in the head, going (vx, vz). */
+export function circleYaw(vx: number, vz: number, dx: number, dz: number): number {
+  return vx * vx + vz * vz < 1 ? 0 : (2 * (vz * dx - vx * dz)) / (dx * dx + dz * dz);
+}
+
 /** The fastest a driver goes who is `err` radians off a target `dist` metres away. */
 export function turnInSpeed(err: number, dist: number, cornerAccel: number): number {
   let ms = Infinity;

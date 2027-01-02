@@ -469,6 +469,16 @@
           "exclusiveMinimum": 0,
           "description": "the others wait this far from a mouth, m"
         },
+        "backM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "one that was pushed this much nearer to it than its place backs off again, m"
+        },
+        "backMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "at this speed, m/s"
+        },
         "wayRoundM": {
           "type": "number",
           "exclusiveMinimum": 0,
@@ -488,6 +498,8 @@
         "looksPerStep",
         "speedMs",
         "waitM",
+        "backM",
+        "backMs",
         "wayRoundM",
         "queueM"
       ],

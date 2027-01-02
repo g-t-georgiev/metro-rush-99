@@ -6,6 +6,7 @@ import type { Post } from '../../engine/posts';
 import type { CitySim } from '../../game/citySim';
 import { crossesWater, DEFAULT_RIDE_M, staysOnLevel } from '../aiSystems';
 import type { KinematicBodyComponent, PoliceBrainComponent, SteeringComponent } from '../components';
+import { GoalCourse } from '../driving/courses';
 import { addPostsNear } from '../driving/surroundings';
 import { WallsAbout } from '../driving/wallsAbout';
 import { WayChooser, type WayQuestion } from '../driving/wayChooser';
@@ -96,8 +97,11 @@ export class PoliceWays {
     let looked = false;
     return {
       car,
-      goalX: steer.targetX,
-      goalZ: steer.targetZ,
+      course: new GoalCourse(car.position, steer.targetX, steer.targetZ, (toX, toZ) => {
+        if (crossesWater(city, x, z, toX, toZ, y) || !staysOnLevel(city, x, y, z, toX, y, toZ)) return null;
+        return city.getSurfaceAt && city.getSurfaceAt(toX, toZ, y) !== 'asphalt' ? rules.offRoadCost : 0;
+      }),
+      wantedM: 0,
       speedMs: steer.targetSpeed,
       cornerAccel: steer.cornerAccel,
       cars: p.missesCars ? [] : this.minds.around(world, id, body, lookM, lookMs),
@@ -105,18 +109,16 @@ export class PoliceWays {
       contact,
       posts: this.posts,
       postShare: near ? rules.nearPostShare : 1,
+      roomShare: 1,
       people: crossers,
       open: (ax, az, bx, bz) => {
         if (!looked) this.walls.look(city, x, z, Math.max(0, y - DEFAULT_RIDE_M), lookM + GAINS_M);
         looked = true;
         return this.walls.clear(ax, az, bx, bz);
       },
-      ground: (toX, toZ) => {
-        if (crossesWater(city, x, z, toX, toZ, y) || !staysOnLevel(city, x, y, z, toX, y, toZ)) return null;
-        return city.getSurfaceAt && city.getSurfaceAt(toX, toZ, y) !== 'asphalt' ? rules.offRoadCost : 0;
-      },
       keptM: p.waySideM,
       hold: p.wayHoldSec > 0,
+      gapsM: [],
     };
   }
 

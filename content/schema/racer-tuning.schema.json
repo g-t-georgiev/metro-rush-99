@@ -78,6 +78,218 @@
       "additionalProperties": false,
       "description": "cars in the way of a street racer"
     },
+    "ways": {
+      "type": "object",
+      "properties": {
+        "lookSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 4,
+          "description": "it drives each way this far ahead in its head, s,"
+        },
+        "stepSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 0.12,
+          "description": "in steps of this, s"
+        },
+        "everySteps": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 6,
+          "description": "looks once in so many steps of the game"
+        },
+        "calmSteps": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12,
+          "description": "and once in so many while nothing is on its way"
+        },
+        "jumpM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "but at once when where it is going has moved further than this since, m"
+        },
+        "sidesM": {
+          "minItems": 1,
+          "maxItems": 6,
+          "type": "array",
+          "items": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "description": "tries these places beside its way, m, either side"
+        },
+        "aimM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "and is over there this far on, m,"
+        },
+        "aimSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "or after this long, s, whichever is further"
+        },
+        "slower": {
+          "maxItems": 3,
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "description": "with no way free it tries the best ones at these shares of its speed"
+        },
+        "holdSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "stays with a way beside its own for this long while that is free, s"
+        },
+        "roomM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "leaves this much room to other cars, m"
+        },
+        "postRoomM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "and this much to lamp posts and signals, m"
+        },
+        "gapM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "stops this far short of what it cannot get round, m"
+        },
+        "brakeMs2": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "brakes this hard for what is on the way it takes, m/s²"
+        },
+        "eyesSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "on a way found free its eyes still see what is nearer than this, s, and brake and steer for it"
+        },
+        "sideCost": {
+          "type": "number",
+          "minimum": 0,
+          "description": "what it costs to go beside its way, per metre"
+        },
+        "changeCost": {
+          "type": "number",
+          "minimum": 0,
+          "description": "to go elsewhere than until now, per metre"
+        },
+        "slowerCost": {
+          "type": "number",
+          "minimum": 0,
+          "description": "to go slower, per m/s"
+        },
+        "carCost": {
+          "type": "number",
+          "minimum": 0,
+          "description": "to hit a car at 10 m/s; twice as fast is four times that"
+        },
+        "wallCost": {
+          "type": "number",
+          "minimum": 0,
+          "description": "a wall"
+        },
+        "postCost": {
+          "type": "number",
+          "minimum": 0,
+          "description": "a lamp post or signal"
+        },
+        "personCost": {
+          "type": "number",
+          "minimum": 0,
+          "description": "to pass close by somebody on foot"
+        },
+        "offRoadCost": {
+          "type": "number",
+          "minimum": 0,
+          "description": "to leave the road"
+        },
+        "contactGain": {
+          "type": "number",
+          "minimum": 0,
+          "description": "what hitting the player is worth to one who means to"
+        },
+        "sideMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "they move over this fast, m/s, and count on it"
+        },
+        "tight": {
+          "type": "object",
+          "properties": {
+            "ms": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "this slowly, m/s"
+            },
+            "roomM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "with this much room, m"
+            },
+            "lookSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "looking this far ahead, s"
+            },
+            "stepSec": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "in steps of this, s"
+            }
+          },
+          "required": [
+            "ms",
+            "roomM",
+            "lookSec",
+            "stepSec"
+          ],
+          "description": "hardly moving and with no way free, they also take a gap that is only just wide enough"
+        },
+        "roomSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "they leave others so much more room, m, for each m/s they are fast"
+        }
+      },
+      "required": [
+        "lookSec",
+        "stepSec",
+        "everySteps",
+        "calmSteps",
+        "jumpM",
+        "sidesM",
+        "aimM",
+        "aimSec",
+        "slower",
+        "holdSec",
+        "roomM",
+        "postRoomM",
+        "gapM",
+        "brakeMs2",
+        "eyesSec",
+        "sideCost",
+        "changeCost",
+        "slowerCost",
+        "carCost",
+        "wallCost",
+        "postCost",
+        "personCost",
+        "offRoadCost",
+        "contactGain",
+        "sideMs",
+        "tight",
+        "roomSec"
+      ],
+      "additionalProperties": false,
+      "description": "how racers and rivals choose their place beside the racing line"
+    },
     "route": {
       "type": "object",
       "properties": {
@@ -345,66 +557,6 @@
           "exclusiveMinimum": 0,
           "description": "they back off for this long, s, stopping and changing gear included, and go round"
         },
-        "ahead": {
-          "type": "object",
-          "properties": {
-            "everyM": {
-              "type": "number",
-              "minimum": 0.2,
-              "description": "they try a place on the road every so many metres"
-            },
-            "mostM": {
-              "type": "number",
-              "exclusiveMinimum": 0,
-              "maximum": 12,
-              "description": "up to so far on either side of the one they want, m;"
-            },
-            "roomM": {
-              "type": "number",
-              "minimum": 0,
-              "description": "and so much more room than they have to keep, m, makes a place a good one;"
-            },
-            "lookM": {
-              "type": "number",
-              "minimum": 0,
-              "description": "they look at least this far, m, however slow they are,"
-            },
-            "everySteps": {
-              "type": "integer",
-              "exclusiveMinimum": 0,
-              "maximum": 12,
-              "description": "once every so many steps,"
-            },
-            "drives": {
-              "type": "integer",
-              "exclusiveMinimum": 0,
-              "maximum": 12,
-              "description": "driving at most so many ways past everybody each time,"
-            },
-            "tightMs": {
-              "type": "number",
-              "exclusiveMinimum": 0,
-              "description": "they drive this slowly, m/s, through a gap that is only just wide enough,"
-            },
-            "nearM": {
-              "type": "number",
-              "exclusiveMinimum": 0,
-              "description": "and only this near to the player, m, where it can be seen"
-            }
-          },
-          "required": [
-            "everyM",
-            "mostM",
-            "roomM",
-            "lookM",
-            "everySteps",
-            "drives",
-            "tightMs",
-            "nearM"
-          ],
-          "additionalProperties": false,
-          "description": "how racers look for another way when a car stands on theirs, driving each in their head"
-        },
         "player": {
           "type": "object",
           "properties": {
@@ -481,7 +633,6 @@
         "noseM",
         "backAfterSec",
         "backSec",
-        "ahead",
         "player"
       ],
       "additionalProperties": false,
@@ -1244,6 +1395,7 @@
     "version",
     "id",
     "pass",
+    "ways",
     "route",
     "line",
     "standoff",

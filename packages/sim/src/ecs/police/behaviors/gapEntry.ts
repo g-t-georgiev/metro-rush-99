@@ -5,7 +5,9 @@ import { wrongWayCost } from '../../../game/drivingRules';
 import { planRoadRoute } from '../../../game/roadRoute';
 import { findWaysTo, type WayIn } from '../../../game/waysIn';
 import { DEFAULT_RIDE_M } from '../../aiSystems';
-import { ActiveComponent, type KinematicBodyComponent, PoliceBrainComponent } from '../../components';
+import { ActiveComponent, type KinematicBodyComponent, PoliceBrainComponent, type SteeringComponent } from '../../components';
+import { freeBehind } from '../../traffic/wayPast';
+import { footprint } from '../patrolPass';
 import { CityResource } from '../../resources';
 import type { PoliceDriving } from '../policeDriving';
 import type { PoliceState } from '../policeState';
@@ -15,6 +17,11 @@ import type { CopTurn, PoliceBehavior } from './behavior';
 const MOVED_M = 2.5;
 /** A corner of the way in is reached within this, m. */
 const CORNER_M = 3;
+/** Who backs off does so for this long at a time, s, as long as there is this much room behind it, m. */
+const GO_ON_SEC = 0.25;
+const ROOM_M = 1;
+/** It lets the car roll out this far short of its place, m. */
+const BACK_THERE_M = 1.5;
 
 /**
  * Cops round a player who stands off the street with no straight way to them,
@@ -70,10 +77,15 @@ export class GapEntry implements PoliceBehavior {
     const toMouthM = flatLength(mouth.x - x, mouth.z - z);
     const placeM = gap.waitM + p.gapPlace * gap.queueM;
     if (p.gapPart === 'wait') {
-      if (toMouthM <= placeM) {
+      // One that backed rolls on a little past its place: no reason to drive up again.
+      if (toMouthM <= placeM + (p.gapBacks ? gap.queueM : 0)) {
         steer.stop();
+        if (toMouthM < placeM - gap.backM && this.isMouthShut(world, p.gapWay, mouth)) p.gapBacks = true;
+        if (p.gapBacks && toMouthM < placeM - BACK_THERE_M) this.backOff(id, kin, steer, mouth, placeM);
+        else if (p.gapBacks) kin.reverseSec = 0;
         return true;
       }
+      p.gapBacks = false;
     } else {
       if (p.gapStep < way.length && flatLength(way[p.gapStep].x - x, way[p.gapStep].z - z) < CORNER_M) p.gapStep++;
       if (p.gapStep > 0) {
@@ -92,6 +104,35 @@ export class GapEntry implements PoliceBehavior {
     steer.seek(on.x, on.z, Math.min(slowMs, this.driving.limitMs), 3.2, cornerAccel);
     if (p.gapPart === 'wait') steer.contact = 'avoid';
     return true;
+  }
+
+  /** Whether one of those who wait at an end stands in its mouth, because somebody ran into it. */
+  private isMouthShut(world: ECSWorld, way: number, mouth: WayIn[number]): boolean {
+    const { step: { cops }, obstacleOf, tuning: { gap } } = this.state;
+    return cops.some((id) => {
+      const p = world.requireComponent(id, PoliceBrainComponent);
+      const car = obstacleOf.get(id);
+      return car !== undefined && p.gapPart === 'wait' && p.gapWay === way && flatLength(car.x - mouth.x, car.z - mouth.z) < gap.waitM - gap.backM;
+    });
+  }
+
+  /** Backs one off to its place, tail first, as far as there is room: so the last of a queue goes first. */
+  private backOff(id: EntityId, kin: KinematicBodyComponent, steer: SteeringComponent, mouth: WayIn[number], placeM: number): void {
+    const self = this.state.obstacleOf.get(id);
+    if (!self) return;
+    const { gap } = this.state.tuning;
+    const me = footprint(self);
+    const to = { x: me.x + Math.sin(me.headingRad) * placeM, z: me.z + Math.cos(me.headingRad) * placeM };
+    // Out to where it came from, also from just past the mouth; one that stands the other way round would back into the gap.
+    const leadsOut = flatLength(to.x - mouth.x, to.z - mouth.z) > placeM - gap.backM;
+    if (!leadsOut || !freeBehind(me, ROOM_M, this.state.obstacles.filter((o) => o !== self).map(footprint))) {
+      kin.reverseSec = 0;
+      return;
+    }
+    steer.seek(to.x, to.z, gap.backMs, steer.turnRate);
+    steer.tailFirst = true;
+    kin.reverseMs = gap.backMs;
+    kin.reverseSec = Math.max(kin.reverseSec, GO_ON_SEC);
   }
 
   private start(city: CitySim): void {
@@ -142,6 +183,7 @@ export class GapEntry implements PoliceBehavior {
     p.gapWay = order[0].i;
     p.gapPlace = waiting[p.gapWay];
     p.gapStep = 0;
+    p.gapBacks = false;
     p.replanSec = p.sightCheckSec = 0;
   }
 }

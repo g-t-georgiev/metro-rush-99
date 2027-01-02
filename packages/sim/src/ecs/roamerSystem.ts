@@ -144,7 +144,7 @@ export class RoamerDirectorSystem extends System {
   public readonly races = new StreetRaces(this.ways);
   private readonly standing: TrafficObstacle[] = [];
   private readonly going: BoxedCar[] = [];
-  private readonly cars: CarsAbout = { all: this.dynamicObstacles, going: this.going, standing: this.standing };
+  private readonly cars: CarsAbout = { all: this.dynamicObstacles, going: this.going };
 
   public getChallenge(): RoamerChallengeState | null {
     return this.challenge ? { ...this.challenge } : null;
@@ -663,7 +663,7 @@ export class RoamerDirectorSystem extends System {
         brain.heldByPlayerSec = this.guard.holdBack(kin, steer, heededMs, brain.heldByPlayerSec, this.dynamicObstacles, ctx.dt);
         if (!backed && brain.heldByPlayerSec === 0 && heededMs === 0 && kin.reverseSec > 0) this.ways.makesRoom(kin.body, brain);
       };
-      if (wp && this.pilot.drive(world, city, id, brain, kin, steer, pace, this.cars, (aim, full) => this.roundCar(city, brain, kin.body, aim, full), heed, distToPlayer < STANDING.ahead.nearM, ctx.dt)) {
+      if (wp && this.pilot.drive(world, city, id, brain, kin, steer, pace, this.cars, (aim, full) => this.roundCar(city, brain, kin.body, aim, full), heed, ctx.dt)) {
         holdBack();
         steer.setHelp(help);
         continue;

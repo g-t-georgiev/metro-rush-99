@@ -5,14 +5,12 @@ import { carsTouch } from './traffic/wayPast';
 /*
  * How far a driver's way is free. It is driven in the head, on the circle the
  * car really turns, with the full outlines of the cars about and to where they
- * will be by then: beside and behind as much as ahead. It decides nothing; who
- * drives tries one way after the other and takes one that is free.
+ * will be by then: beside and behind as much as ahead. It decides nothing:
+ * which way to take is for `WayChooser`.
  */
 
 /** One step of the drive in the head, m. */
 export const STEP_M = 0.8;
-/** One along a line, m. */
-const LINE_STEP_M = 1.5;
 /** Who comes to a stop in the head is still taken to go this fast, m/s, or the others would be anywhere. */
 const LEAST_MS = 3;
 
@@ -85,37 +83,4 @@ export function freeFor(self: Readonly<CarFootprint>, aimAt: AimAt, { speedMs, l
     }
   }
   return Infinity;
-}
-
-/**
- * How far a line is free for a car that would follow it exactly, m; Infinity where it is within `lookM`. A driver cuts
- * the bends of a line at speed and follows it closer the slower they get, so both have to be free. Whoever is behind by
- * then is passed, and where the line goes after that is not asked yet.
- */
-export function lineFreeFor(self: Readonly<CarFootprint>, pointAt: (alongM: number, out: { x: number; z: number }) => unknown, lookM: number, roomM: number, cars: readonly Readonly<CarFootprint>[]): number {
-  const at = { ...self };
-  pointAt(0, aim);
-  for (let alongM = LINE_STEP_M; alongM < lookM; alongM += LINE_STEP_M) {
-    const [x, z] = [aim.x, aim.z];
-    pointAt(alongM, aim);
-    const [dx, dz] = [aim.x - x, aim.z - z];
-    if (dx === 0 && dz === 0) break;
-    [at.x, at.z, at.headingRad] = [aim.x, aim.z, Math.atan2(-dx, -dz)];
-    if (cars.some((car) => (car.x - at.x) * dx + (car.z - at.z) * dz > 0 && carsTouch(at, car, roomM))) return alongM;
-  }
-  return Infinity;
-}
-
-/**
- * The places to try beside `wantedM`, those first that are the least way from `atM`, where the car is, and from there back
- * to where it wants to be: every `everyM` up to `mostM` to either side, as far as the road goes (`fromM` to `toM`, both edges included).
- */
-export function placesBeside(wantedM: number, atM: number, { fromM, toM }: Readonly<{ fromM: number; toM: number }>, { everyM, mostM }: Readonly<{ everyM: number; mostM: number }>): number[] {
-  const places: number[] = [];
-  for (const [side, edgeM] of [[-1, wantedM - fromM], [1, toM - wantedM]]) {
-    for (let m = everyM; m < edgeM && m <= mostM + 1e-6; m += everyM) places.push(wantedM + side * m);
-    if (edgeM > 0 && edgeM <= mostM) places.push(wantedM + side * edgeM);
-  }
-  const cost = (m: number): number => Math.abs(m - atM) + Math.abs(m - wantedM);
-  return places.sort((a, b) => cost(a) - cost(b));
 }
