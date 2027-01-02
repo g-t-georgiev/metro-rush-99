@@ -7,6 +7,7 @@ export * from './schemas/missionBlocks';
 export * from './schemas/smallGoals';
 export * from './schemas/missionRules';
 export * from './schemas/passing';
+export * from './schemas/ways';
 export * from './schemas/pedestrian';
 export * from './schemas/policeTuning';
 export * from './schemas/racerCharacter';

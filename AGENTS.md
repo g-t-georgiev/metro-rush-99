@@ -750,6 +750,12 @@ skill says something else, these rules win:
   What a chasing cop decides about other cars and posts comes from one look a step: `PoliceState.carsAbout` (`SurroundingsReader` in
   `ecs/driving/surroundings.ts`) and `addPostsNear` there, over the posts the wall grid keeps (`postsNear`). The look only tells what is
   there, never what to do: give a new judge of the way these, not a pass of its own over all cars or walls.
+  `WayChooser` (`ecs/driving/wayChooser.ts`) chooses a driver's way from that look: it drives the way to the goal and some beside it in its
+  head (`DriveInHead`, fitted to how the police cars really answer the wheel) and adds up what each costs, cars, walls, posts and people in
+  one sum. It knows no kind of driver: that is in the rules (`WayRules` in `@metro/content`) and in `SteeringComponent.contact`, which whoever
+  sets the goal sets after `seek` (`avoid`, `ignore` or `wanted`; it comes with the job, never with the car). `PoliceWays` asks it for the
+  cops. It is off: `ways.use` in the police JSON is `judges` (`CarPasser.past`, then `CarWatch`, `PostWatch`), per tier, until the two are
+  compared. `bun scripts/policeDrive.ts` prints what cops run into, for one or the other.
   In a `hunt` mission `PoliceHuntSystem` has the player reported every so often, roughly, and the
   nearest free cars search round that place; how eagerly is `hunt` in the police JSON, per tier.
   They look at junctions and into dead ends and yards (`game/hidingPlaces.ts`: walls most of the way round,

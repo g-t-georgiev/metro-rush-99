@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { ContentFormat, DIFFICULTY_TIERS } from '../kinds';
 import { header, NonNegative, Positive, Unit } from './common';
 import { Passing } from './passing';
+import { WayRules } from './ways';
 
 /** One entry for each heat of a chase, from heat 1 up; the last one also counts for every heat above it. */
 const perHeat = <T extends z.ZodType>(entry: T) => z.array(entry).min(1);
@@ -195,6 +196,13 @@ const sections = {
       brakeMs2: Positive.describe('this hard, m/s²'),
     })
     .describe('lamp posts and traffic lights in a chase'),
+  ways: WayRules.extend({
+    use: z.enum(['judges', 'chooser']).describe('who has the last word on a chasing cop\'s way: the judges one after another (pass, cars, posts above), or the chooser, which weighs all of it at once by the numbers here'),
+    nearM: NonNegative.describe('this near the player, m, a cop goes for them and minds posts less:'),
+    nearPostShare: Unit.describe('a post counts for this share of what it costs, and nobody brakes for one'),
+    missShare: perHeat(Unit).describe('how many cops do not look out for other cars, by heat (0..1)'),
+    missSec: Positive.describe('each time for this long, s'),
+  }).describe('how a chasing cop chooses its way'),
   team: z
     .strictObject({
       minHeat: Heat.describe('they work together from this heat on; before that they just ram'),
@@ -393,6 +401,7 @@ const sections = {
 
 /** Any of the numbers above, section by section. */
 const TierNumbers = z.strictObject({
+  ways: sections.ways.partial().optional(),
   notice: sections.notice.partial().optional(),
   sight: sections.sight.partial().optional(),
   patrol: sections.patrol.partial().optional(),

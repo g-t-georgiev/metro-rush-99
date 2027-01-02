@@ -1,3 +1,4 @@
+import type { Contact } from './driving/wayChooser';
 import { PEOPLE_TUNING } from '../game/content/peopleTuning';
 import type { RoutePoint } from '../game/roadRoute';
 import type { CarClass, DriverMood, RacerCharacter, TrafficProfile } from '@metro/content';
@@ -169,6 +170,10 @@ export class SteeringComponent extends Component {
   public signal: TurnSignal = 0;
   /** The way there was driven in its head already and touches no lamp post (`PostWatch`): the driver's eyes need not steer round those. */
   public postsClear = false;
+  /** That way is free of walls too: the eyes only see what is nearer than this, s, in case it does not go as planned; set after `seek`, which clears it. */
+  public eyesSec = Infinity;
+  /** What it does about the player's car on its way (`WayChooser`); set after `seek`, which clears it. */
+  public contact: Contact = 'ignore';
   /** Handbrake on once it is nearly at a stop, so that it does not roll on; set after `seek`, which clears it. */
   public hold = false;
   /** While it reverses: tail to the target, to back out of a narrow place, not its nose; set after `seek`, which clears it. */
@@ -187,6 +192,8 @@ export class SteeringComponent extends Component {
     this.hold = false;
     this.tailFirst = false;
     this.postsClear = false;
+    this.eyesSec = Infinity;
+    this.contact = 'ignore';
     this.steeringMode = 'physics';
     this.throttleScale = 1;
     this.engineBoost = 1;
@@ -226,6 +233,8 @@ export class SteeringComponent extends Component {
     this.hold = false;
     this.tailFirst = false;
     this.postsClear = false;
+    this.eyesSec = Infinity;
+    this.contact = 'ignore';
     this.steeringMode = 'physics';
     this.throttleScale = 1;
     this.engineBoost = 1;
@@ -469,6 +478,13 @@ export class PoliceBrainComponent extends Component {
   public carLimitMs = Infinity;
   public missesCars = false;
   public carsMissedSec = 0;
+  /** The way it chose last (`PoliceWays`): how far beside the one to its goal, m to the right, and how far on it aims, how fast at most, whether it is free, how long it keeps to it, s, and in how many steps it looks again (-1: has not yet). */
+  public waySideM = 0;
+  public wayAimM = 0;
+  public wayLimitMs = Infinity;
+  public wayClear = false;
+  public wayHoldSec = 0;
+  public wayInSteps = -1;
   /** Seconds until the chase route is planned again. */
   public replanSec = 0;
   /** Seconds until the line of sight to the player is checked again. */

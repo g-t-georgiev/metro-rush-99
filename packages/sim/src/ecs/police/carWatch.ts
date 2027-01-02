@@ -3,17 +3,15 @@ import type { ECSWorld, EntityId } from '@metro/shared';
 import { flatLength } from '../../engine/math';
 import type { AgentPhysicsBody } from '../../engine/physics';
 import type { CitySim } from '../../game/citySim';
-import type { TrafficObstacle } from '../../game/trafficRules';
 import { minTurnRadiusFor } from '../agentSystems';
 import { KinematicBodyComponent, PoliceBrainComponent, SteeringComponent } from '../components';
-import { aimAtPoint, type CarAbout, type Drive, freeFor } from '../lookAhead';
+import { aimAtPoint, type Drive, freeFor } from '../lookAhead';
+import { CarsToMind } from './carsToMind';
 import type { PoliceDriving } from './policeDriving';
 import type { PoliceState } from './policeState';
 
 /** Slower than this a cop has time to see for itself, m/s. */
 const HARMLESS_MS = 4;
-/** One slower than this stands, and gives way to nobody, m/s. */
-const STANDS_MS = 1;
 /** It aims at least this far ahead, m and s, or going to the side would be a jerk. */
 const AIM_M = 12;
 const AIM_SEC = 0.8;
@@ -27,11 +25,12 @@ const STEP_M = 1.5;
  */
 export class CarWatch {
   private readonly random = createRng(23);
-  private readonly cars: CarAbout[] = [];
-  private readonly givesWay = new Set<TrafficObstacle>();
+  private readonly minds: CarsToMind;
   private step = 0;
 
-  constructor(private readonly state: PoliceState, private readonly driving: PoliceDriving) {}
+  constructor(private readonly state: PoliceState, private readonly driving: PoliceDriving) {
+    this.minds = new CarsToMind(state);
+  }
 
   public beginStep(): void {
     this.step++;
@@ -68,7 +67,7 @@ export class CarWatch {
   private pick(world: ECSWorld, city: CitySim, id: EntityId, p: PoliceBrainComponent, body: Readonly<AgentPhysicsBody>, drive: Readonly<Drive>, placeAt: (sideM: number, aimM: number) => { x: number; z: number }): number {
     const { cars: rules } = this.state.tuning;
     p.carLimitMs = Infinity;
-    const cars = this.carsFor(world, id, body, drive);
+    const cars = this.minds.around(world, id, body, drive.lookM, drive.speedMs);
     if (cars.length === 0) return 0;
     const { x, y, z } = body.position;
     const self = { x, y, z, headingRad: body.headingRad, halfWidth: body.halfWidth ?? 1, halfLength: body.halfLength ?? 2.2 };
@@ -91,32 +90,5 @@ export class CarWatch {
     // No way is free: the longest one, and slow enough to do little harm at its end.
     p.carLimitMs = Math.sqrt(HARMLESS_MS ** 2 + 2 * rules.brakeMs2 * bestM);
     return best;
-  }
-
-  /** The cars a cop has to mind, and how they move: all but the cops behind it, who give way. */
-  private carsFor(world: ECSWorld, id: EntityId, body: Readonly<AgentPhysicsBody>, drive: Readonly<Drive>): readonly CarAbout[] {
-    const { obstacleOf, step: { cops, player } } = this.state;
-    const { x, y, z } = body.position;
-    const ownM = flatLength(player.position.x - x, player.position.z - z);
-    this.givesWay.clear();
-    for (const cop of cops) {
-      const o = obstacleOf.get(cop);
-      if (!o || cop === id) continue;
-      const p = world.requireComponent(cop, PoliceBrainComponent);
-      if (p.chasing && !p.wrecked && (o.speedMs ?? 0) > STANDS_MS && flatLength(player.position.x - o.x, player.position.z - o.z) > ownM) this.givesWay.add(o);
-    }
-    const own = obstacleOf.get(id);
-    const [fx, fz] = [-Math.sin(body.headingRad), -Math.cos(body.headingRad)];
-    this.cars.length = 0;
-    for (const o of this.state.carsAbout(body)) {
-      if (o === own) continue;
-      const [dx, dz] = [o.x - x, o.z - z];
-      const ms = o.speedMs ?? 0;
-      const reach = drive.lookM + ms * (drive.lookM / drive.speedMs) + 6;
-      // Whoever is behind minds us, not we them.
-      if (Math.abs(dx) > reach || Math.abs(dz) > reach || dx * fx + dz * fz < 0 || this.givesWay.has(o)) continue;
-      this.cars.push({ x: o.x, y: o.y ?? y, z: o.z, headingRad: o.headingRad, halfWidth: o.halfWidth ?? 1, halfLength: o.halfLength ?? 2.2, vx: -Math.sin(o.headingRad) * ms, vz: -Math.cos(o.headingRad) * ms });
-    }
-    return this.cars;
   }
 }
