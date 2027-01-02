@@ -11,5 +11,7 @@
   "oneWay": "never",
   "keepsLane": true,
   "givesWay": true,
-  "keepsJunctionsClear": true
+  "keepsJunctionsClear": true,
+  "besideM": 0,
+  "cutsAcross": false
 }

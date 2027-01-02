@@ -1,0 +1,17 @@
+{
+  "$schema": "../../schema/driving-rules.schema.json",
+  "format": "metro-rush/driving-rules",
+  "version": 1,
+  "id": "chase",
+  "name": "Police in a chase",
+  "description": "Cops who are after the player, or search for them in a chase.",
+  "stopsAtRed": false,
+  "stopsForDrawbridge": false,
+  "brakesForPeople": false,
+  "oneWay": 1,
+  "keepsLane": false,
+  "givesWay": false,
+  "keepsJunctionsClear": false,
+  "besideM": 0,
+  "cutsAcross": true
+}

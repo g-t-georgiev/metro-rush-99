@@ -18,7 +18,12 @@
       "enum": [
         "traffic",
         "patrol",
-        "off-duty"
+        "off-duty",
+        "chase",
+        "hunt",
+        "racer",
+        "rival",
+        "tail"
       ]
     },
     "name": {
@@ -72,6 +77,15 @@
     "keepsJunctionsClear": {
       "type": "boolean",
       "description": "waits until nobody is in its way on a junction, and behind it there is room, before it drives onto it"
+    },
+    "besideM": {
+      "type": "number",
+      "minimum": 0,
+      "description": "its racing line may use this much of the curb, sidewalk or grass beside the road, m, where it is dry, level and clear"
+    },
+    "cutsAcross": {
+      "type": "boolean",
+      "description": "on its way by road it cuts corners over open ground, where nothing stands in between"
     }
   },
   "required": [
@@ -86,7 +100,9 @@
     "oneWay",
     "keepsLane",
     "givesWay",
-    "keepsJunctionsClear"
+    "keepsJunctionsClear",
+    "besideM",
+    "cutsAcross"
   ],
   "additionalProperties": false,
   "title": "metro-rush/driving-rules"

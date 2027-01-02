@@ -26,6 +26,7 @@ import {
 } from '../../sim/racingLine';
 import { crossesWater, leavesUnseen, RIVAL_REPLAN_DISTANCE, RIVAL_WAYPOINT_RADIUS, waypointRadius } from '../aiSystems';
 import { ActiveComponent, KinematicBodyComponent, PedestrianBrainComponent, PlayerVehicleComponent, RivalBrainComponent, SteeringComponent } from '../components';
+import { drivingRules } from '../../game/content/drivingRules';
 import { RACER_TUNING } from '../../game/content/racerTuning';
 import { CityResource, MissionResource } from '../resources';
 import { noteDetour, noteGain, RivalRecovery } from './rivalRecovery';
@@ -76,7 +77,7 @@ export class RivalRaceSystem extends System {
   private readonly raceObstaclePool: RaceCar[] = [];
   private readonly wayRound = new RivalWayRound();
   private readonly slips = new BendSlips();
-  private readonly ways = new RouteKeeper();
+  private readonly ways = new RouteKeeper(drivingRules('rival'));
   /** The rivals still racing on an open line, by entity. */
   private readonly onLine = new Map<number, OnLine>();
   /** Brings those who got stuck back to the line, unseen. */
@@ -554,6 +555,7 @@ export class RivalRaceSystem extends System {
     const key = r.lap * 1000 + r.checkpointIndex;
     let wp = r.route[r.routeIndex];
     if (r.routeKey !== key || !wp || flatLength(wp.x - x, wp.z - z) > RIVAL_REPLAN_DISTANCE) {
+      // One-way roads count like any other here, as in the race's own course (`raceCourse`), not by the driver's rules.
       r.route = planRoadRoute(graph, x, z, target.x, target.z);
       r.routeIndex = 0;
       r.routeKey = key;
@@ -563,7 +565,7 @@ export class RivalRaceSystem extends System {
     while (r.routeIndex < r.route.length - 1 && flatLength(wp.x - x, wp.z - z) < waypointRadius(RIVAL_WAYPOINT_RADIUS, speed)) {
       wp = r.route[++r.routeIndex];
     }
-    if (city && y < 2.2 && r.route.length > r.routeIndex + 1) {
+    if (drivingRules('rival').cutsAcross && city && y < 2.2 && r.route.length > r.routeIndex + 1) {
       const maxJump = Math.min(r.route.length - 1, r.routeIndex + 2);
       for (let k = maxJump; k > r.routeIndex; k--) {
         const cand = r.route[k];

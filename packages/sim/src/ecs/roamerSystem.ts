@@ -4,6 +4,7 @@ import { clamp, flatLength, type Vec3, vec3 } from '../engine/math';
 import { AgentPhysicsBody, restRideHeight, StaticCollider } from '../engine/physics';
 import type { CitySim } from '../game/citySim';
 import { RACER_CHARACTERS } from '../game/content/racerCharacters';
+import { drivingRules } from '../game/content/drivingRules';
 import { RACER_TUNING } from '../game/content/racerTuning';
 import { AgentDresser, vehicleShadow } from '../game/prefabs';
 import { distanceToEdge, edgesNear } from '../game/roadNetwork';
@@ -129,7 +130,7 @@ export class RoamerDirectorSystem extends System {
   private readonly loadedSpecs = new Set<VehicleArchetypeId>();
   private readonly losScratch: StaticCollider[] = [];
   private readonly passer = new CarPasser();
-  private readonly ways = new RouteKeeper();
+  private readonly ways = new RouteKeeper(drivingRules('racer'));
   private readonly obstacles: TrafficObstacle[] = [];
   private readonly obstaclePool: TrafficObstacle[] = [];
   private readonly dynamicObstacles: BoxedCar[] = [];

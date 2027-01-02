@@ -1,6 +1,7 @@
 import type { ECSWorld, EntityId } from '@metro/shared';
 import { flatLength, type Vec3 } from '../../engine/math';
 import type { CitySim } from '../../game/citySim';
+import { wrongWayCost } from '../../game/drivingRules';
 import { planRoadRoute } from '../../game/roadRoute';
 import { findWaysTo, type WayIn } from '../../game/waysIn';
 import { DEFAULT_RIDE_M } from '../aiSystems';
@@ -76,7 +77,7 @@ export class GapEntry {
         return true;
       }
     }
-    const on = this.driving.chaseWaypoint(city, p, kin, mouth.x, this.place.y + DEFAULT_RIDE_M, mouth.z, dt);
+    const on = this.driving.chaseWaypoint(city, p, kin, mouth.x, this.place.y + DEFAULT_RIDE_M, mouth.z, dt, s.rules.chase);
     // Who waits stands by the time it is at its place, or it would roll on into the mouth.
     const { brakeMs2, creepMs } = s.tuning.bust;
     const slowMs = p.gapPart === 'wait' ? creepMs + Math.sqrt(2 * brakeMs2 * (toMouthM - placeM)) : Math.sqrt(gap.speedMs ** 2 + 2 * brakeMs2 * toMouthM);
@@ -108,7 +109,7 @@ export class GapEntry {
   private roadM({ roadGraph }: CitySim, at: Readonly<Vec3>, mouth: WayIn[number]): number {
     let m = 0;
     let from: { x: number; z: number } = at;
-    for (const to of planRoadRoute(roadGraph, at.x, at.z, mouth.x, mouth.z, 1, { from: at.y - DEFAULT_RIDE_M, to: this.place.y, toTheirLevel: true })) {
+    for (const to of planRoadRoute(roadGraph, at.x, at.z, mouth.x, mouth.z, wrongWayCost(this.state.rules.chase), { from: at.y - DEFAULT_RIDE_M, to: this.place.y, toTheirLevel: true })) {
       m += flatLength(to.x - from.x, to.z - from.z);
       from = to;
     }

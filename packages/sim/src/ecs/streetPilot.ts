@@ -1,6 +1,7 @@
 import type { ECSWorld, EntityId } from '@metro/shared';
 import { clamp, flatLength } from '../engine/math';
 import type { CitySim } from '../game/citySim';
+import { drivingRules } from '../game/content/drivingRules';
 import { RACER_TUNING } from '../game/content/racerTuning';
 import type { Steps } from '../engine/steps';
 import type { RoutePoint } from '../game/roadRoute';
@@ -133,7 +134,7 @@ export class StreetPilot {
   private lineFor(city: CitySim, id: EntityId, brain: RoamerBrainComponent, x: number, z: number): StreetLine | null {
     if (city !== this.city) {
       this.city = city;
-      this.corridor = new RoadCorridor(city, LINE.besideM);
+      this.corridor = new RoadCorridor(city, drivingRules('racer').besideM);
       this.lines.clear();
       this.job = null;
     }

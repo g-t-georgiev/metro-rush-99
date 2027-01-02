@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { KinematicBodyComponent, PoliceBrainComponent, SteeringComponent } from '@metro/sim/ecs/components';
+import { drivingRules } from '@metro/sim/game/content/drivingRules';
 import { PoliceDriving } from '@metro/sim/ecs/police/policeDriving';
 import { PoliceState } from '@metro/sim/ecs/police/policeState';
 import { vec3 } from '@metro/sim/engine/math';
@@ -84,7 +85,7 @@ describe('braking for bends', () => {
     change(s);
     const driving = new PoliceDriving(s);
     const body: AgentPhysicsBody = { position: vec3.create(0, 0.65, distM), velocity: vec3.create(0, 0, distM < 20 ? -8 : -30), mass: 1400, radius: 1.7, stunTimer: 0, headingRad: 0 };
-    driving.chaseWaypoint(city, new PoliceBrainComponent(), new KinematicBodyComponent(body), 190, 0.65, 0, 1 / 60);
+    driving.chaseWaypoint(city, new PoliceBrainComponent(), new KinematicBodyComponent(body), 190, 0.65, 0, 1 / 60, drivingRules('chase'));
     return driving.limitMs;
   };
 

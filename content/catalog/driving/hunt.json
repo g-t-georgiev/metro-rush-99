@@ -1,0 +1,9 @@
+{
+  "$schema": "../../schema/driving-rules.schema.json",
+  "format": "metro-rush/driving-rules",
+  "version": 1,
+  "id": "hunt",
+  "extends": "chase",
+  "name": "Police on a hunt",
+  "description": "Cops who look for a player who hides, in a mission that says so."
+}

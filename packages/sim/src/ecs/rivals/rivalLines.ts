@@ -1,6 +1,7 @@
 import { flatLength } from '../../engine/math';
 import { runSteps, type Steps } from '../../engine/steps';
 import type { CitySim } from '../../game/citySim';
+import { drivingRules } from '../../game/content/drivingRules';
 import { RACER_TUNING } from '../../game/content/racerTuning';
 import { closesStreets } from '../../game/mission/blocks';
 import { runKey } from '../../game/mission/stages';
@@ -56,7 +57,7 @@ function samplesAtGates(ribbon: TrackRibbon, course: RaceCourse): number[] {
 
 function* rivalLineSteps(city: CitySim, mission: MissionDefinition): Steps<RivalLine> {
   const closed = mission.kind === 'circuit';
-  const corridor = new RoadCorridor(city, LINE.besideM);
+  const corridor = new RoadCorridor(city, drivingRules('rival').besideM);
   const options: TrackRibbonOptions = {
     closed,
     roadGraph: city.roadGraph,

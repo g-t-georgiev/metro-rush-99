@@ -3,11 +3,15 @@ import { buildCatalog, ContentFormat, DRIVER_KINDS, type DriverKind, type Drivin
 import { ECSWorld } from '@metro/shared';
 import { TrafficAISystem } from '@metro/sim/ecs/aiSystems';
 import { ActiveComponent, KinematicBodyComponent, PedestrianBrainComponent, PlayerVehicleComponent, PoliceBrainComponent, RouteFollowerComponent, SteeringComponent, TrafficBrainComponent } from '@metro/sim/ecs/components';
+import { PoliceDriving } from '@metro/sim/ecs/police/policeDriving';
 import { PolicePursuitSystem } from '@metro/sim/ecs/police/policePursuitSystem';
+import { PoliceState } from '@metro/sim/ecs/police/policeState';
 import { CityResource } from '@metro/sim/ecs/resources';
+import { type RouteDriver, RouteKeeper } from '@metro/sim/ecs/routeKeeper';
 import { vec3 } from '@metro/sim/engine/math';
-import { type AgentPhysicsBody, RaycastVehicle, SpatialHashGrid } from '@metro/sim/engine/physics';
+import { type AgentPhysicsBody, RaycastVehicle, SpatialHashGrid, type StaticCollider } from '@metro/sim/engine/physics';
 import type { CityRoadNode } from '@metro/sim/game/cityBake';
+import type { CitySim } from '@metro/sim/game/citySim';
 import { drivingRules } from '@metro/sim/game/content/drivingRules';
 import { DRAWBRIDGE_CYCLE_SEC } from '@metro/sim/game/drawbridge';
 import { wrongWayCost } from '@metro/sim/game/drivingRules';
@@ -84,7 +88,8 @@ function speedOf(kind: DriverKind, scene: Scene, other: Partial<DrivingRules> = 
     walker.crossing = { node: nodes[0] } as PedestrianBrainComponent['crossing'];
     world.addComponent(world.createEntity(), PedestrianBrainComponent, walker);
   }
-  if (kind === 'traffic') {
+  if (kind !== 'patrol' && kind !== 'off-duty') {
+    if (kind !== 'traffic') throw new Error(`no scene for ${kind}`);
     world.addComponent(id, TrafficBrainComponent, new TrafficBrainComponent('buggy98', 14));
     const traffic = new TrafficAISystem();
     traffic.density = 1;
@@ -128,6 +133,66 @@ describe('a rule in the file is what the driver does', () => {
   test('who never drives against a one-way road takes any other way first', () => {
     expect(wrongWayCost({ oneWay: 'never' })).toBeGreaterThan(100);
     expect(wrongWayCost({ oneWay: 40 })).toBe(40);
+  });
+});
+
+describe('the way by road', () => {
+  const cityOf = (nodes: CityRoadNode[], walls: StaticCollider[]): CitySim => {
+    const spatialGrid = new SpatialHashGrid(36);
+    spatialGrid.build(walls);
+    return { spatialGrid, roadGraph: { nodes }, isWaterAt: () => false, groundHeightAt: () => 0 } as unknown as CitySim;
+  };
+  const wall = (x: number, z: number, half: number): StaticCollider => ({ kind: 'box', min: { x: x - half, y: 0, z: z - half }, max: { x: x + half, y: 20, z: z + half } });
+  const at = (x: number, z: number, headingRad: number): AgentPhysicsBody => ({ position: vec3.create(x, 0.65, z), velocity: vec3.create(), mass: 1400, radius: 1.7, stunTimer: 0, headingRad });
+
+  /** From (0, 0) to (200, 0) straight on is one-way the other way; the way round is twice as long. */
+  const oneWayTown = (): CitySim =>
+    cityOf(
+      [
+        { id: 0, x: 0, z: 0, neighbors: [1, 2], trafficOut: [2], patrolOut: [2] },
+        { id: 1, x: 200, z: 0, neighbors: [0, 3] },
+        { id: 2, x: 0, z: 100, neighbors: [0, 3] },
+        { id: 3, x: 200, z: 100, neighbors: [1, 2] },
+      ] as CityRoadNode[],
+      [wall(100, 0, 15)],
+    );
+
+  const chased = (city: CitySim, from: AgentPhysicsBody, toX: number, toZ: number, rules: DrivingRules): { nodes: (number | undefined)[]; goesTo: { x: number; z: number } } => {
+    const brain = new PoliceBrainComponent();
+    const goesTo = { ...new PoliceDriving(new PoliceState()).chaseWaypoint(city, brain, new KinematicBodyComponent(from), toX, 0.65, toZ, DT, rules) };
+    return { nodes: brain.route.map((r) => r.node), goesTo };
+  };
+
+  test.each(['chase', 'hunt', 'off-duty'] as const)('%s: a cop minds one-way roads as much as its rules say', (kind) => {
+    const nodes = (oneWay: DrivingRules['oneWay']) => chased(oneWayTown(), at(0, 5, 0), 200, 0, { ...drivingRules(kind), oneWay }).nodes;
+    expect(nodes(1)).not.toContain(3);
+    expect(nodes(40)).toContain(3);
+    expect(nodes('never')).toContain(3);
+  });
+
+  test.each(['racer', 'rival'] as const)('%s: so does one who races', (kind) => {
+    const nodes = (oneWay: DrivingRules['oneWay']) => {
+      const d: RouteDriver = { route: [], routeIndex: 0, offWaySec: 0, wedgeX: 0, wedgeZ: 0, wedges: 0, backing: false };
+      new RouteKeeper({ ...drivingRules(kind), oneWay }).plan(oneWayTown(), at(0, 5, 0), d, { x: 200, z: 0 });
+      return d.route.map((r) => r.node);
+    };
+    expect(nodes(1)).not.toContain(3);
+    expect(nodes(drivingRules(kind).oneWay)).toContain(3);
+  });
+
+  test('only a cop who may cut across leaves out a corner', () => {
+    const city = cityOf(
+      [
+        { id: 0, x: 0, z: 100, neighbors: [1] },
+        { id: 1, x: 0, z: 0, neighbors: [0, 2] },
+        { id: 2, x: 100, z: 0, neighbors: [1, 3] },
+        { id: 3, x: 100, z: -100, neighbors: [2] },
+      ] as CityRoadNode[],
+      [wall(60, -30, 8)],
+    );
+    const to = (cutsAcross: boolean) => chased(city, at(0, 75, 0), 100, -100, { ...drivingRules('chase'), cutsAcross }).goesTo;
+    expect(to(true)).toMatchObject({ x: 100, z: 0 });
+    expect(to(false)).toMatchObject({ x: 0, z: 0 });
   });
 });
 

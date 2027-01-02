@@ -6,7 +6,6 @@ import type { CityRoadNode } from '../../game/cityBake';
 import { CitySim } from '../../game/citySim';
 import { flankInterceptPoint, inTeamFrame, teamAim, type TeamFrame, TeamMove, teamPlace } from '../../game/policeTactics';
 import { streetEnd, trustIn } from '../../game/escapeStreets';
-import { wrongWayCost } from '../../game/drivingRules';
 import { laneToJoin } from '../../game/lanes';
 import { patrolWays } from '../../game/oneWay';
 import { lightSpeedLimit } from '../../game/stopAtLight';
@@ -126,7 +125,7 @@ export class PoliceChaseSystem extends System {
         const chaseSpeed = baseSpeed * atHeat(s.tuning.chase.heatFactor, s.heatLevel) * (kin.vehicle?.pull.topSpeed ?? 1);
         if (!felt) {
           const place = this.searchPlace(world, city, id, p, i, body, ctx.dt);
-          const wp = this.driving.chaseWaypoint(city, p, kin, place.x, place.y, place.z, ctx.dt);
+          const wp = this.driving.chaseWaypoint(city, p, kin, place.x, place.y, place.z, ctx.dt, s.rules.chase);
           steer.seek(wp.x, wp.z, Math.min(s.tuning.search.speedMs, this.driving.limitMs), 3.2, cornerAccel);
           continue;
         }
@@ -172,6 +171,7 @@ export class PoliceChaseSystem extends System {
             player.position.y,
             goalZ,
             ctx.dt,
+            s.rules.chase,
           );
           steer.seek(wp.x, wp.z, Math.min(chaseSpeed, this.driving.limitMs), 3.6, cornerAccel);
         }
@@ -192,7 +192,7 @@ export class PoliceChaseSystem extends System {
             p.lastKnownY,
             p.lastKnownZ,
             ctx.dt,
-            wrongWayCost(rules),
+            rules,
           );
           // With the lights off it is a car like any other.
           const cruise = s.tuning.patrol.speedMs * 1.45;

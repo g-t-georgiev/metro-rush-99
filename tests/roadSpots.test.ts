@@ -9,7 +9,8 @@ import type { CityRoadNode } from '@metro/sim/game/cityBake';
 import { createCitySim } from '@metro/sim/game/citySim';
 import { GAME_CONTENT } from '@metro/sim/game/content/catalog';
 import { getLevel } from '@metro/sim/game/content/levels';
-import { RACER_WRONG_WAY_COST } from '@metro/sim/ecs/routeKeeper';
+import { drivingRules } from '@metro/sim/game/content/drivingRules';
+import { wrongWayCost } from '@metro/sim/game/drivingRules';
 import { findRoadPath } from '@metro/sim/game/roadRoute';
 import { deckHeightAt } from '@metro/sim/game/roadDecks';
 import { distanceToEdge, edgeHeightAt, nodeY } from '@metro/sim/game/roadNetwork';
@@ -60,7 +61,7 @@ describe('single spots where cars got stuck, dropped or clipped things', () => {
     const [up, top, down, goal] = [near(-416, 800), near(-480, 807), near(-415, 808), near(-434, 541)];
     const direct = findRoadPath(roadGraph, up, goal);
     expect(direct.filter((id) => id === up || id === top || id === down)).toEqual([up, top, down]);
-    const legal = findRoadPath(roadGraph, up, goal, RACER_WRONG_WAY_COST);
+    const legal = findRoadPath(roadGraph, up, goal, wrongWayCost(drivingRules('racer')));
     expect(legal.at(-1)).toBe(goal);
     expect(legal).not.toContain(down);
   });

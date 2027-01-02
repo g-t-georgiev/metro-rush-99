@@ -68,7 +68,7 @@ export class PoliceState {
   /** The police numbers for this difficulty. */
   public tuning: Readonly<PoliceTuning> = policeTuningFor(this.level);
   /** What cops mind on the road, by what they are doing. */
-  public readonly rules: Record<'patrol' | 'off-duty', DrivingRules> = { patrol: drivingRules('patrol'), 'off-duty': drivingRules('off-duty') };
+  public readonly rules: Record<'patrol' | 'off-duty' | 'chase' | 'hunt', DrivingRules> = { patrol: drivingRules('patrol'), 'off-duty': drivingRules('off-duty'), chase: drivingRules('chase'), hunt: drivingRules('hunt') };
   /** Picks how each roadblock stands; seeded, so runs repeat. */
   public random: () => number = createRng(1);
   public anyChasing = false;

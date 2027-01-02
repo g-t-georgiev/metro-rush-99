@@ -224,8 +224,8 @@ export const MUSIC_SCALES = {
 export type MusicScale = keyof typeof MUSIC_SCALES;
 export const MUSIC_SCALE_NAMES = Object.keys(MUSIC_SCALES) as MusicScale[];
 
-/** The kinds of driver that have road rules of their own (`content/catalog/driving/`); `off-duty` is a cop who gave up a chase. */
-export const DRIVER_KINDS = ['traffic', 'patrol', 'off-duty'] as const;
+/** The kinds of driver that have road rules of their own (`content/catalog/driving/`): `off-duty` is a cop who gave up a chase, `hunt` one who looks for a player who hides, `racer` a street racer, `rival` one in a race, `tail` the car to follow in a mission. */
+export const DRIVER_KINDS = ['traffic', 'patrol', 'off-duty', 'chase', 'hunt', 'racer', 'rival', 'tail'] as const;
 export type DriverKind = (typeof DRIVER_KINDS)[number];
 
 /** The `format` tag every content file starts with; it selects the schema. */

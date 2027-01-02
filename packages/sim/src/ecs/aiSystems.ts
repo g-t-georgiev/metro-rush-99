@@ -15,7 +15,7 @@ import { BlockReason, stepHonk } from '../game/honkRules';
 import type { CitySim } from '../game/citySim';
 import type { StaticCollider, AgentPhysicsBody } from '../engine/physics';
 import { drawbridgeGateClosed } from '../game/drawbridge';
-import { givingWay, lightFor } from '../game/drivingRules';
+import { givingWay, lightFor, wrongWayCost } from '../game/drivingRules';
 import { drivingRules } from '../game/content/drivingRules';
 import { CAR_CLIMB_M } from '../game/deckWalls';
 import { approachOf, DEFAULT_STOP_M } from '../game/junctions';
@@ -184,8 +184,6 @@ export const TAIL_STOP_WAIT_SEC = MISSION_RULES.tail.stopSec;
 /** Tail missions: the target eases to this share of its speed while the player trails far behind. */
 const TAIL_WAIT_FOR_PLAYER = MISSION_RULES.tail.waitPace;
 const TAIL_CORNER_ACCEL = MISSION_RULES.tail.cornerMs2;
-/** Tail missions: the target drives round this many times as far rather than against a one-way road. */
-const TAIL_WRONG_WAY_COST = 6;
 /** This far before a junction a driver can still pick another way on. */
 const RETHINK_M = 25;
 /** Past the edge by this much, a car on its way out is through the gate and drives on at its usual pace... */
@@ -1821,6 +1819,7 @@ export function leavesUnseen(world: ECSWorld, city: CitySim | undefined, manager
  */
 export class TailTargetSystem extends System {
   public readonly name = 'TailTargetSystem';
+  public rules: DrivingRules = drivingRules('tail');
   private readonly scratch: StaticCollider[] = [];
 
   public update(world: ECSWorld, ctx: SystemContext): void {
@@ -1880,7 +1879,7 @@ export class TailTargetSystem extends System {
     if (!graph) return target;
     let wp = t.route[t.routeIndex];
     if (t.routeKey !== t.stopIndex || !wp || flatLength(wp.x - x, wp.z - z) > RIVAL_REPLAN_DISTANCE) {
-      t.route = planRoadRoute(graph, x, z, target.x, target.z, TAIL_WRONG_WAY_COST);
+      t.route = planRoadRoute(graph, x, z, target.x, target.z, wrongWayCost(this.rules));
       t.routeIndex = 0;
       t.routeKey = t.stopIndex;
       wp = t.route[0];

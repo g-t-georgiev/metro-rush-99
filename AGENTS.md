@@ -682,8 +682,8 @@ skill says something else, these rules win:
   and how often one leaves is `parked` in the street rules. How full the streets are goes by the time of day: `parked.share`,
   `parked.cars` and, for moving cars, `moving`, times `cars` in the difficulty's file; ask `game/streetFullness.ts`.
   What each kind of driver minds on the road (red lights, the drawbridge, people crossing, one-way roads, lanes, giving
-  way) is `content/catalog/driving/<kind>.json` (format `metro-rush/driving-rules`, kinds in `DRIVER_KINDS`; `off-duty` is a
-  cop who gave up a chase). Systems ask the rules through `game/drivingRules.ts` or the key itself, never what kind of
+  way, ground beside the road, cutting across open ground) is `content/catalog/driving/<kind>.json` (format `metro-rush/driving-rules`, kinds in `DRIVER_KINDS`; `off-duty` is a
+  cop who gave up a chase). The course of a race (`raceCourse`, `raceLine`) is no driver's way and never asks them. Systems ask the rules through `game/drivingRules.ts` or the key itself, never what kind of
   driver it is. Which rules a cop goes by follows from what it does now, so nothing is kept for rewinds. A key that does
   nothing for a kind is settled in the schema (`SETTLED`), which then refuses any other value: take it out there once the
   code for it exists. `tests/drivingRules.test.ts` has one scene per key.
@@ -879,8 +879,8 @@ skill says something else, these rules win:
   `content/catalog/racers/default.json` (format `metro-rush/racer-tuning`).
   Rivals and street racers drive a racing line (`packages/sim/src/sim/racingLine.ts`): wide in, past the inside, wide out
   (the line that bends least, `leastCurvature.ts`; it swings out over `line.swingM`, else it is in the middle),
-  in the room `RoadCorridor` (`roadCorridor.ts`) gives it: the asphalt and a strip beside it (`line.besideM` in the racer
-  tuning) where that is dry, level and clear. `ecs/linePilot.ts` is the one place that drives a car along it among others
+  in the room `RoadCorridor` (`roadCorridor.ts`) gives it: the asphalt and a strip beside it (`besideM` in the driving
+  rules) where that is dry, level and clear. `ecs/linePilot.ts` is the one place that drives a car along it among others
   (round those that stand, behind slower and crossing ones, to the right of oncoming ones: `sim/linePass.ts`); a driver's
   `currentLateralOffsetM` is metres to the right of the line, not of the road's middle. The line's own speeds brake for
   bends: steer with `SteeringComponent.follow` there, as `seek` brakes for them a second time. For cars ahead
